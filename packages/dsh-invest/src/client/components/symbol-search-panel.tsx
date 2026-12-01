@@ -1302,14 +1302,22 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     }).catch(() => undefined);
   }, [loadQuotes, quoteOf]);
 
+  /*
+   * 预测市场不走报价/迷你走势：同一个事件的候选会有上百个，而 spark 每个标的
+   * 都要单独打一次概率历史（Polymarket 的 CLOB 历史被 2.2s 一条的全局节流串行化），
+   * 结果是把随后图表自己的历史请求排到几分钟之后。事件行的概率已经有目录价格。
+   */
   useEffect(() => {
     requestQuotes(filtered.slice(0, 10)
+      .filter((symbol) => symbol.eventId === undefined)
       .map((symbol) => primaryOf(symbol)?.instrumentId)
       .filter((id): id is string => id !== undefined));
   }, [filtered, primaryOf, requestQuotes]);
 
   useEffect(() => {
-    requestQuotes(venueRows.map((row) => row.instrumentId));
+    requestQuotes(venueRows
+      .filter((row) => row.eventId === undefined)
+      .map((row) => row.instrumentId));
   }, [requestQuotes, venueRows]);
 
   const toggle = (instrumentId: string): void => {
@@ -1642,7 +1650,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             ) : visible.map((symbol) => {
               const primary = primaryOf(symbol);
               if (primary === undefined) return null;
-              const quote = quoteOf(primary.instrumentId);
+              const quote = symbol.eventId === undefined ? quoteOf(primary.instrumentId) : undefined;
               const checked = symbol.eventId === undefined
                 ? symbol.entries.some((entry) => selected.has(entry.instrumentId))
                 : eventOutcomeRows(symbol.entries).every((entry) => selected.has(entry.instrumentId) || existingIds.has(entry.instrumentId));
@@ -1745,7 +1753,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 </div>
                 <div className="dsh-invest-watchlist-add-venues">
                   {venueRows.map((row) => {
-                    const quote = quoteOf(row.instrumentId);
+                    const quote = row.eventId === undefined ? quoteOf(row.instrumentId) : undefined;
                     const checked = selected.has(row.instrumentId);
                     const probability = row.eventId === undefined
                       ? undefined

@@ -15,6 +15,7 @@ import type {
   NativeIndicatorContribution,
   NativeIndicatorInstance,
 } from '../../shared/chart-contributions/types.ts';
+import { tickerOfChartSymbol } from './prediction-view.ts';
 
 export const PREDICTION_OVERLAY_CONTRIBUTION_ID = 'dsh-invest:prediction-overlay';
 export const PREDICTION_OVERLAY_TYPE = domIdOf(PREDICTION_OVERLAY_CONTRIBUTION_ID);
@@ -76,6 +77,19 @@ export function setPredictionOverlayData(
   for (const listener of DATA_LISTENERS) listener();
 }
 
+/**
+ * 当前标的/周期已预取的全部 outcome 序列。
+ *
+ * `[]` 表示预取完成但没有一条可画的历史；`undefined` 表示还没预取。面板用这个
+ * 区分「正在读取」与「没有成交」。
+ */
+export function predictionOverlayData(
+  symbol: string,
+  timeframe: string,
+): readonly PredictionOverlaySeries[] | undefined {
+  return OVERLAY_DATA.get(keyOf(symbol, timeframe));
+}
+
 /** 切标的/销毁时清掉，避免旧图残留。 */
 export function clearPredictionOverlayData(symbol: string, timeframe: string): void {
   OVERLAY_DATA.delete(keyOf(symbol, timeframe));
@@ -107,9 +121,11 @@ function instance(): NativeIndicatorInstance {
 
   const draw = (): void => {
     if (api === undefined) return;
-    const data = OVERLAY_DATA.get(keyOf(api.symbol, api.timeframe)) ?? [];
+    const data = predictionOverlayData(api.symbol, api.timeframe) ?? [];
+    const selected = tickerOfChartSymbol(api.symbol);
     const base = api.bars();
     const series = data
+      .filter((item) => item.ticker !== selected)
       .map((item, index) => {
         const points = pointsOf(item.bars, base);
         if (points.every((point) => point.value === null)) return undefined;
@@ -133,11 +149,6 @@ function instance(): NativeIndicatorInstance {
       api = next;
       offData = subscribePredictionOverlayData(() => { if (api !== undefined) draw(); });
       draw();
-      // 切换 market 的瞬间 Vela 可能还在 switchingMarket；补两帧再 emit。
-      setTimeout(() => { if (api !== undefined) draw(); }, 600);
-      setTimeout(() => { if (api !== undefined) draw(); }, 2_000);
-      setTimeout(() => { if (api !== undefined) draw(); }, 6_000);
-      setTimeout(() => { if (api !== undefined) draw(); }, 15_000);
     },
     onBars() { draw(); },
     onViewport() {},

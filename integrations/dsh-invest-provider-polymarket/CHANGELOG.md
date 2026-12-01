@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `profile` 增加结构化的 `prediction` 字段（结算时间与 closed），供图表面板倒计时/结算标记使用；既有 sections 不变。
+
 ## 0.1.0 - 2026-11-17
 
 - 首个版本:向 `ctx.invest.provideVenues` 注册 venue `polymarket`(预测市场)。

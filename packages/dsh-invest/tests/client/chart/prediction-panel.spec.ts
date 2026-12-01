@@ -3,8 +3,8 @@ import { predictionPanelAction, predictionPanelContribution } from '../../../src
 import type { PanelApi } from '../../../src/shared/chart-contributions/types.ts';
 
 const rows = [
-  { ticker: '561974.1', description: 'Will Vance win? · No', type: 'prediction' },
-  { ticker: '561974.0', description: 'Will Vance win? · Yes', type: 'prediction' },
+  { ticker: '561974.1', description: 'Will Vance win? · No', type: 'prediction', price: 0.62 },
+  { ticker: '561974.0', description: 'Will Vance win? · Yes', type: 'prediction', price: 0.38 },
 ];
 
 function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {

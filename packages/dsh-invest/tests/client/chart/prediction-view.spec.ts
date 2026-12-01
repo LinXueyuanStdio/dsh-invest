@@ -68,6 +68,15 @@ describe('predictionGroupOf：/events 多 outcome', () => {
     expect(group?.outcomes[0]?.selected).toBe(true);
   });
 
+  it('多市场事件用候选人名做 label，而不是整句问题', () => {
+    const rows = [
+      { ticker: 'a', description: 'Will Gavin Newsom win the 2028 Democratic presidential nomination? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Democratic Presidential Nominee 2028', outcomeIndex: 0 },
+      { ticker: 'b', description: 'Will Pete Buttigieg win the 2028 Democratic presidential nomination? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Democratic Presidential Nominee 2028', outcomeIndex: 0 },
+    ];
+    const group = predictionGroupOf('POLYMARKET:a', rows);
+    expect(group?.outcomes.map((one) => one.label)).toEqual(['Gavin Newsom', 'Pete Buttigieg']);
+  });
+
   it('选中的 No 仍保留，不被 Yes 过滤掉', () => {
     const rows = [
       { ticker: 'a', description: 'Candidate A? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },

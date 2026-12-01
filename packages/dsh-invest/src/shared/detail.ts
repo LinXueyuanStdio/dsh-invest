@@ -235,6 +235,14 @@ export type ProfileSection =
       readonly text: string;
     };
 
+/** 预测市场简况里的结构化结算事实（其余字段是给人读的文本）。 */
+export interface PredictionProfileFacts {
+  /** 结算时刻（epoch ms）；上游没给日期时缺席。 */
+  readonly endDate?: number;
+  /** 市场已关闭（等待或已完成结算）。 */
+  readonly closed: boolean;
+}
+
 /** 一份简况/F10。 */
 export interface ProfileDocument {
   /** 公司简称（面板标题优先用它）。 */
@@ -245,6 +253,8 @@ export interface ProfileDocument {
   readonly sections: readonly ProfileSection[];
   /** 可选段读取失败时的可读说明；整体仍然是 ready。 */
   readonly warnings?: readonly string[];
+  /** 预测市场专用；其它标的缺席。 */
+  readonly prediction?: PredictionProfileFacts;
 }
 
 /** 盘口的一档。`volume` 统一成「股/份」，不是手。 */
