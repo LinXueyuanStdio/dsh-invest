@@ -968,6 +968,8 @@ export interface InvestHandlerExtras {
   skillAvailable?: () => boolean;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
+  /** 数据源注册的 revision;`/sources` 的 ETag 与投影缓存用它失效。 */
+  pluginSourcesRevision?: () => number;
   /** provider 注册的配置（字段 + 后端实现）；缺席时 `/provider-config*` 回 503。 */
   providerConfigs?: ProviderConfigRegistry;
   /**
@@ -1941,6 +1943,8 @@ export function createInvestHandler(
   extras?: InvestHandlerExtras,
 ): (req: HttpRequestLike, res: HttpResponseLike) => void | Promise<void> {
   const log = createLogger(extras?.log, 'dsh-invest');
+  /** `/sources` 的整份 JSON:按注册 revision 失效,浏览器 60 秒内直接用缓存。 */
+  let sourcesBody: { revision: number; body: string } | undefined;
   return async (req, res) => {
     const method = (req.method ?? 'GET').toUpperCase();
     // req.url 通常是路由前缀之后的相对路径(宿主已按前缀派发),但两种形态都容错:
@@ -2610,7 +2614,23 @@ export function createInvestHandler(
         return;
       }
       try {
-        sendJson(res, 200, { sources: extras.pluginSources() });
+        const revision = extras.pluginSourcesRevision?.() ?? 0;
+        const etag = `"sources-${revision}"`;
+        if (req.headers?.['if-none-match'] === etag) {
+          res.statusCode = 304;
+          res.setHeader('etag', etag);
+          res.setHeader('cache-control', 'private, max-age=60');
+          res.end();
+          return;
+        }
+        if (sourcesBody === undefined || sourcesBody.revision !== revision) {
+          sourcesBody = { revision, body: JSON.stringify({ sources: extras.pluginSources() }) };
+        }
+        res.statusCode = 200;
+        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('cache-control', 'private, max-age=60');
+        res.setHeader('etag', etag);
+        res.end(sourcesBody.body);
       } catch (error) {
         sendError(res, route, 500, 'not-implemented', `读取插件数据源失败:${describeError(error)}`);
       }
@@ -5212,6 +5232,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
           updateCheck: (hints, force) => runtime.updateCheck(hints, { force }),
           pluginSources: () => sourceRegistry.list(),
+          pluginSourcesRevision: () => investRuntime.revision(),
           providerConfigs,
           workspaceRoot: (hints) => resolveWorkspace.resolve(hints),
           runtime: (hints) => runtimeSampler.read(hints),

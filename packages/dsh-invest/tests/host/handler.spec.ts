@@ -51,7 +51,7 @@ interface FakeResponse {
  */
 function call(
   handler: Handler,
-  options: { method?: string; url?: string; address?: string } = {},
+  options: { method?: string; url?: string; address?: string; headers?: Record<string, string> } = {},
 ): FakeResponse {
   const res: FakeResponse = {
     statusCode: 0,
@@ -67,6 +67,7 @@ function call(
   (handler as (req: unknown, res: unknown) => void)({
     method: options.method ?? 'GET',
     url: options.url ?? '/',
+    headers: options.headers ?? {},
     socket: { remoteAddress: options.address ?? '127.0.0.1' },
   }, response);
   return res;
@@ -1040,6 +1041,20 @@ describe('插件数据源清单', () => {
     }) as Handler, { url: '/sources' });
     expect(broken.statusCode).toBe(500);
     await Promise.resolve();
+  });
+
+  test('GET /sources 带 ETag 与 60 秒缓存;If-None-Match 命中回 304', () => {
+    const h = createInvestHandler(DEFAULT_PREFS, undefined, {
+      pluginSources: () => [{ id: 'plugin-x', label: { zh: '插件', en: 'Plugin' } }],
+      pluginSourcesRevision: () => 7,
+    }) as Handler;
+    const first = call(h, { url: '/sources' });
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['etag']).toBe('"sources-7"');
+    expect(first.headers['cache-control']).toBe('private, max-age=60');
+    const second = call(h, { url: '/sources', headers: { 'if-none-match': '"sources-7"' } });
+    expect(second.statusCode).toBe(304);
+    expect(second.body).toBe('');
   });
 });
 
