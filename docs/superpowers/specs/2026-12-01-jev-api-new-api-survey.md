@@ -10,7 +10,7 @@
 
 ## 0 · 一句话
 
-官方直连 `$42 / 十亿输入 token`（= **$0.042/百万**），输出免费，是本次核实到的**最低价**——所有第三方站都在它上面加价 **1.5～14 倍**，没有一家更便宜。
+官方直连 `$42 / 十亿输入 token`（= **$0.042/百万**），输出免费，是本次核实到的**最低价**；OpenRouter、Venice 按同价转售，其余第三方站加价 **1.5～14 倍**。
 new-api **核心不支持** Jev：`/v1/systemone` 只能由官方 TypeSafe 任务插件声明后挂上来，插件硬编码只认 4 个官方模型名；[issue #7727](https://github.com/QuantumNous/new-api/issues/7727) 仍 **open**（2026-10-10，无实质修复）。
 
 ---
@@ -43,6 +43,17 @@ new-api **核心不支持** Jev：`/v1/systemone` 只能由官方 TypeSafe 任�
 ### 1.4 转售是否被允许
 
 **官方明确禁止。** MCA §2.3「License Restrictions」(a)：不得 `sell, lease, loan, distribute, sublicense, disclose, or otherwise offer or make the Services available as a standalone service`（[MCA](https://typesafe.ai/legal/mca)）。把 Jev 包成一个对外售卖的 API 站，正落在这一条上。
+
+### 1.5 同价的正规转售平台
+
+不属于「便宜渠道」，但换支付方式时有用——标价与官方相同（$0.042/M 输入、输出免费），不开发自己的 Jev：
+
+| 平台 | 端点与模型 | 说明 |
+|---|---|---|
+| [OpenRouter](https://openrouter.ai/docs/guides/community/jev) | `POST /api/alpha/decisions` 或 `POST /api/v1/systemone`，模型 `typesafe/jev-1.14`（别名 `~typesafe/jev-latest`） | 无需 TypeSafe 账号，按 OpenRouter 账户计费；262K 上下文，[模型页](https://openrouter.ai/typesafe/jev-1.14) 标 $0.042/$0 |
+| [Venice](https://docs.venice.ai/models/jev) | `POST /api/v1/decisions`，模型 `jev-latest` | $0.042 / Free，匿名化，Beta |
+
+OpenRouter 的 System One 面接受裸 Jev 名（`jev-latest` 映射到 `~typesafe/jev-latest`），所以 new-api 插件把 baseUrl 指到 `https://openrouter.ai/api` 在协议上对得上（未实测）；Venice 只有 `/api/v1/decisions`，插件接不了。OpenRouter 另一个面 `/api/alpha/decisions` 是它自己的 Decisions 协议，同样接不了。
 
 ---
 
@@ -124,7 +135,7 @@ new-api **核心不支持** Jev：`/v1/systemone` 只能由官方 TypeSafe 任�
 
 **想用 Jev，只有三条路：**
 
-1. **官方直连**（推荐）：`https://api.typesafe.ai/v1/systemone`，$0.042/M 输入、输出免费，官方 SDK 开箱可用。[官网](https://typesafe.ai/) · [Models](https://docs.typesafe.ai/models)
+1. **官方直连**（推荐）：`https://api.typesafe.ai/v1/systemone`，$0.042/M 输入、输出免费，官方 SDK 开箱可用；不想开 TypeSafe 账号就走 OpenRouter / Venice，同价（§1.5）。[官网](https://typesafe.ai/) · [Models](https://docs.typesafe.ai/models)
 2. **第三方转发**：单价 $0.06～$0.66/M，全部贵于官方。最便宜的候选是 iajev.com（≈$0.0625/M，但价目表不自洽）与 jevmodel.org（$0.15/M 年付）；用它们只买到「小额预付 + 换 baseURL + 可能支持加密货币」这点便利。
 3. **new-api 网关**：必须先装官方 TypeSafe 插件（插件码 `10006660`，v1.2.0），频道选 Task Plugin (61)；只吃 4 个官方模型名，价格由管理员自己配。级联到另一台 new-api 时那台也要装。
 
@@ -142,6 +153,7 @@ new-api **核心不支持** Jev：`/v1/systemone` 只能由官方 TypeSafe 任�
 ## 5 · 来源
 
 - 官方：[Models（价格/别名/限流）](https://docs.typesafe.ai/models) · [System One API](https://docs.typesafe.ai/api/system-one) · [错误码](https://docs.typesafe.ai/api/errors) · [Quick start](https://docs.typesafe.ai/introduction/quickstart) · [Python SDK 常量](https://docs.typesafe.ai/sdk/python/api/constants) · [OpenAPI](https://api.typesafe.ai/openapi.json) · [官网定价文案](https://typesafe.ai/) · [MCA §2.3](https://typesafe.ai/legal/mca)
+- 同价平台：[OpenRouter Jev 文档](https://openrouter.ai/docs/guides/community/jev) · [TypeSafe SDK 指到 OpenRouter](https://openrouter.ai/docs/guides/community/typesafe-sdk) · [价格页](https://openrouter.ai/typesafe/jev-1.14) · [Venice Jev](https://docs.venice.ai/models/jev)
 - new-api 核心：[relay-router.go](https://github.com/QuantumNous/new-api/blob/main/router/relay-router.go) · [pluginkit/routing.go](https://github.com/QuantumNous/new-api/blob/main/pluginkit/routing.go) · [ollama relay](https://github.com/QuantumNous/new-api/blob/main/relay/channel/ollama/relay-ollama.go) · [model_ratio.go](https://github.com/QuantumNous/new-api/blob/main/setting/ratio_setting/model_ratio.go)
 - new-api issue：[#7727](https://github.com/QuantumNous/new-api/issues/7727) · [#8506](https://github.com/QuantumNous/new-api/issues/8506) · [#8241](https://github.com/QuantumNous/new-api/issues/8241) · [#7442](https://github.com/QuantumNous/new-api/issues/7442)
 - 插件：[new-api-plugins / typesafe](https://github.com/QuantumNous/new-api-plugins/tree/main/plugins/tasks/typesafe) · [plugin.js 1.2.0](https://github.com/QuantumNous/new-api-plugins/blob/main/plugins/tasks/typesafe/1.2.0/plugin.js) · [issue #3](https://github.com/QuantumNous/new-api-plugins/issues/3) · [市场 API](https://newapi.pro/api/v1/plugins/typesafe) · [市场页](https://newapi.pro/zh/plugins)
