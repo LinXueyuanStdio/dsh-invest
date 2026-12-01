@@ -7,6 +7,7 @@ interface Harness {
   readonly datasets: DatasetProvider[][];
   readonly configs: ProviderConfigBackend[];
   readonly effects: string[];
+  readonly actions: { name: string }[];
 }
 
 function harness(withDatasets = true): Harness {
@@ -14,7 +15,12 @@ function harness(withDatasets = true): Harness {
   const datasets: DatasetProvider[][] = [];
   const configs: ProviderConfigBackend[] = [];
   const effects: string[] = [];
+  const actions: { name: string }[] = [];
   const ctx = {
+    inject(deps: readonly string[], callback: (injected: { get(name: string): unknown }) => unknown) {
+      if (!deps.includes('investActions')) return undefined;
+      return callback({ get: () => ({ register: (action: { name: string }) => { actions.push(action); return () => undefined; } }) });
+    },
     effect(callback: () => (() => void) | void, label?: string) {
       if (label !== undefined) effects.push(label);
       const dispose = callback();
@@ -45,7 +51,7 @@ function harness(withDatasets = true): Harness {
     },
   };
   apply(ctx as never);
-  return { venues, datasets, configs, effects };
+  return { venues, datasets, configs, effects, actions };
 }
 
 describe('插件入口', () => {
@@ -64,7 +70,13 @@ describe('插件入口', () => {
     ]));
     expect(h.datasets[0]!.every((one) => one.plugin === name)).toBe(true);
     expect(h.configs.map((one) => one.id)).toEqual(['finnhub']);
-    expect(h.effects).toEqual(['finnhub:venues', 'finnhub:datasets', 'dsh-invest-provider-finnhub:provider-config']);
+    expect(h.effects).toEqual([
+      'finnhub:venues',
+      'finnhub:datasets',
+      'dsh-invest-provider-finnhub:provider-config',
+      'finnhub:actions',
+    ]);
+    expect(h.actions.map((one) => one.name)).toEqual(['finnhub.download_filing']);
   });
 
   it('宿主没有 provideDatasets 时不拖垮行情注册', () => {

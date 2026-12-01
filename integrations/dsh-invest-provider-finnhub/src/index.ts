@@ -15,6 +15,7 @@ import type { InvestHostCtx } from 'dsh-invest';
 import { readPlan, type ConfigInput } from './config.ts';
 import type { FinnhubAuthOptions } from './host/auth.ts';
 import { finnhubDatasets } from './host/datasets/index.ts';
+import { finnhubDownloadAction } from './host/actions.ts';
 import { createTokenGate } from './host/gate.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { GATE_WAIT_MS, GATE_WINDOW_MS, PLAN_BUDGET, PLUGIN_NAME } from './shared/descriptor.ts';
@@ -87,6 +88,24 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
   }, 'finnhub:datasets');
 
   registerProviderConfig(ctx, (message) => log.warn(message));
+
+  /** 老核心没有 `ctx.inject` 时少一条下载动作，行情与 dataset 不受影响。 */
+  const dynamic = ctx as unknown as {
+    inject?: (deps: readonly string[], callback: (injected: { get(name: string): unknown }) => unknown) => unknown;
+  };
+  dynamic.inject?.(['investActions'], (injected) => {
+    const registry = injected.get('investActions') as {
+      register(action: ReturnType<typeof finnhubDownloadAction>): () => void;
+    } | undefined;
+    if (registry === undefined) return undefined;
+    return ctx.effect(
+      () => registry.register(finnhubDownloadAction({
+        auth,
+        ...(ctx.invest.fetchBytes === undefined ? {} : { fetchBytes: ctx.invest.fetchBytes }),
+      })),
+      'finnhub:actions',
+    );
+  });
 
   log.info(`数据源 finnhub 已注册（Key: FINNHUB_API_KEY；配额档 ${plan}，${PLAN_BUDGET[plan]} 次/分；K 线需要付费档）`);
 }
