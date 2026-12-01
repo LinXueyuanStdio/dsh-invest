@@ -143,3 +143,12 @@ createWatchlistResources(api: WatchlistApi, cache?: WatchlistCache, storage?: St
 | 切页时的请求 | 每次 3 条（watchlist / fields / sources） | 0；`/sources` 由 HTTP 缓存兜住 |
 | 切回自选（保活后） | 190–350 ms | 133–270 ms（机器负载噪声大；结构上不再重挂、不再发请求） |
 | 详情面板 | 默认挂 Vela 图 + 盘口 | 未选中时不挂，右栏空态提示 |
+
+### 第三批：持仓页签与未选中状态（2026-12-02）
+
+- **持仓页签的标的 id 带场所**：执行器报的成交/持仓往往只有 `BTC/USDT`，
+  组合视图（`portfolioViews` / `strategyNav`）按成交所属账户的执行器场所补成
+  `binance:BTC/USDT`；已经带场所的 id 原样保留。裸 id 会让报价服务分组为空，
+  界面只剩一句「所有报价源都没有返回这批标的」。
+- **没选中行不占右栏**：详情分栏只在真有选中行时出现；空态提示会把列表挤窄一半，
+  已删除。`detail.paneEmpty` 文案随之移除。
