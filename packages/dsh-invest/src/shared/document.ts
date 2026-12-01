@@ -24,6 +24,11 @@ export interface ChartView {
 /** 图表上的一个脚本指标。 */
 export interface Study {
   id: string;
+  /**
+   * 所属 cell(Vela 的多 cell 布局里一格一个)。老文档没有这一项,
+   * 读的时候归到当时的活动 cell。
+   */
+  cellId?: string;
   language: string;
   visible: boolean;
   title: string;

@@ -39,7 +39,7 @@ import {
   type FetchResponseLike,
   type Shell,
 } from '../../../src/client/shell.ts';
-import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../../src/shared/document.ts';
 import { parseInstrumentRef, symbolOfInstrument } from '../../../src/shared/invest/identity.ts';
 
 /** 测试里的文档按 `VENUE[:MARKET]:TICKER` 造：`instrument` 与派生 `symbol` 一起给。 */
@@ -1019,6 +1019,69 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
     await settle();
 
     expect(controller().calls.addStudy.map((study) => study.id)).toEqual(['s_root']);
+    view.unmount();
+  });
+
+  it('只铺活动 cell 的 studies', async () => {
+    fake.cellId = 'c2';
+    const document: ChartDocument = {
+      ...DEFAULT_CHART_DOCUMENT,
+      workspace: {
+        version: 1,
+        activeCellId: 'c2',
+        charts: [
+          { id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+          { id: 'c2', symbol: 'BINANCE:ETHUSDT', timeframe: '60' },
+        ],
+      },
+      studies: [
+        { id: 's_c1', cellId: 'c1', language: 'pine', visible: true, title: '甲', source: 'plot(1)' },
+        { id: 's_c2', cellId: 'c2', language: 'pine', visible: true, title: '乙', source: 'plot(2)' },
+      ],
+    };
+    mountTestShell([okDocument(document)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    expect(controller().calls.addStudy.map((study) => study.id)).toEqual(['s_c2']);
+    view.unmount();
+  });
+
+  it('保存 studies 时按 cell 合并,不动别的 cell', async () => {
+    fake.cellId = 'c2';
+    const document: ChartDocument = {
+      ...DEFAULT_CHART_DOCUMENT,
+      workspace: {
+        version: 1,
+        activeCellId: 'c2',
+        charts: [
+          { id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+          { id: 'c2', symbol: 'BINANCE:ETHUSDT', timeframe: '60' },
+        ],
+      },
+      studies: [
+        { id: 's_c1', cellId: 'c1', language: 'pine', visible: true, title: '甲', source: 'plot(1)' },
+        { id: 's_c2', cellId: 'c2', language: 'pine', visible: true, title: '乙', source: 'plot(2)' },
+      ],
+    };
+    const server = mountTestShell([okDocument(document)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitStudies([
+        { id: 's_c2', cellId: 'c2', language: 'pine', visible: true, title: '乙', source: 'plot(3)' },
+      ]);
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    });
+
+    const patches = server.writes.map((body) => body['patch'] as Record<string, unknown> | undefined);
+    const last = [...patches].reverse().find((patch) => Array.isArray(patch?.['studies']));
+    expect(last?.['studies']).toEqual([
+      { id: 's_c1', cellId: 'c1', language: 'pine', visible: true, title: '甲', source: 'plot(1)' },
+      { id: 's_c2', cellId: 'c2', language: 'pine', visible: true, title: '乙', source: 'plot(3)' },
+    ]);
+    expect((last?.['studies'] as Study[]).length).toBe(2);
     view.unmount();
   });
 

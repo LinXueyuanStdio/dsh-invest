@@ -526,7 +526,7 @@ describe('挂载', () => {
     expect(ws.setLayout).toHaveBeenCalledWith(definition);
     controller.setSync('crosshair', true);
     expect(ws.sync.set).toHaveBeenCalledWith('crosshair', true);
-    expect(active).toHaveBeenLastCalledWith('BINANCE:BTCUSDT', '60');
+    expect(active).toHaveBeenLastCalledWith('BINANCE:BTCUSDT', '60', undefined, 'c1');
 
     const listener = vi.fn();
     controller.onStatus(listener);

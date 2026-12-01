@@ -73,6 +73,8 @@ export const fake = {
   bars: [] as IndicatorBar[],
   /** 让 `addStudy` 拒绝:验证"图上的内容没恢复"不会把整页弄挂。 */
   failAddStudy: false,
+  /** `activeCellId()` 的返回值;多 cell 用例自己设。 */
+  cellId: null as string | null,
   /** 让工厂本身抛错:模拟 WebGL/Canvas 不可用或 CSP 拒绝。 */
   failCreate: false,
   /** 让 `mount` 抛错:模拟"控制器造出来了、但容器挂不上"。 */
@@ -89,6 +91,7 @@ export const fake = {
     fake.asOf = undefined;
     fake.bars = [];
     fake.failAddStudy = false;
+    fake.cellId = null;
     fake.failCreate = false;
     fake.failMount = false;
     fake.failSetSymbol = false;
@@ -173,6 +176,10 @@ function makeController(
 
     async runScript(): Promise<IndicatorOutput> {
       return { plots: [] };
+    },
+
+    activeCellId() {
+      return fake.cellId;
     },
 
     async addStudy(study) {

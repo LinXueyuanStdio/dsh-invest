@@ -167,6 +167,10 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
       return initial.output ?? { plots: [] };
     },
 
+    activeCellId() {
+      return null;
+    },
+
     async addStudy(study) {
       calls.addStudy.push(study);
       if (initial.errors?.addStudy !== undefined) throw initial.errors.addStudy;
