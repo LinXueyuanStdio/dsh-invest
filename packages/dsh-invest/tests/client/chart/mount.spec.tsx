@@ -1279,12 +1279,21 @@ describe('状态行', () => {
     controller.destroy();
   });
 
-  it('data:unresolved → unresolved(重试的对象是解析)', () => {
+  it('活动标的 data:unresolved → unresolved(重试的对象是解析)', () => {
     const { controller } = mounted();
     const listener = vi.fn();
     controller.onStatus(listener);
-    workspace().cellObject.chart.emit('data:unresolved', { symbol: 'FOO:bar', providers: [] });
-    expect(listener).toHaveBeenCalledWith({ kind: 'unresolved', symbol: 'FOO:bar' });
+    workspace().cellObject.chart.emit('data:unresolved', { symbol: 'BINANCE:BTCUSDT', providers: [] });
+    expect(listener).toHaveBeenCalledWith({ kind: 'unresolved', symbol: 'BINANCE:BTCUSDT' });
+    controller.destroy();
+  });
+
+  it('别的标的解析失败不动这一页的状态(叠加 K 线/别的 cell 自己说话)', () => {
+    const { controller } = mounted();
+    const listener = vi.fn();
+    controller.onStatus(listener);
+    workspace().cellObject.chart.emit('data:unresolved', { symbol: 'SZSE:159367', providers: [] });
+    expect(listener).not.toHaveBeenCalled();
     controller.destroy();
   });
 

@@ -106,7 +106,7 @@ export const DICT_ZH = {
   'settings.open': '打开设置',
 
   'chart.guide.unavailable': '检查网络或代理，或确认该标的的数据源已启用、对应插件已加载，然后刷新页面。',
-  'chart.guide.unresolved': '当前标的无法解析；确认它的数据源已启用、对应插件已加载，或刷新页面。',
+  'chart.guide.unresolved': '{symbol} 无法解析；确认它的数据源已启用、对应插件已加载，或刷新页面。',
   'chart.action.settings': '打开设置',
   'chart.action.refresh': '刷新页面',
   'chart.alt.pick': '换一个数据源：',

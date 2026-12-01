@@ -1475,7 +1475,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const cardBody = status.kind === 'loading'
     ? undefined
     : status.kind === 'unresolved'
-      ? t('chart.guide.unresolved')
+      ? t('chart.guide.unresolved', { symbol: status.symbol })
       : initFailed
         ? (detail ?? t('chart.notice.initFailed', { reason: status.message }))
         : t('chart.guide.unavailable');

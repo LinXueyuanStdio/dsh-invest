@@ -49,6 +49,7 @@ import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
 import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
+import { reportToHost } from '../diagnostics.ts';
 import { actionError } from './actions.ts';
 import {
   clientChartProviderOf,
@@ -290,6 +291,24 @@ export function createVelaProviders(
  */
 export function seriesKey(provider: string, ticker: string, timeframe: string): string {
   return `${provider}|${ticker}|${timeframe}`;
+}
+
+/**
+ * 这次解析失败是不是活动标的自己的。
+ *
+ * 只比 venue 与 ticker:市场段一处有一处没有(文档里 `tencent:600580`、工作区里
+ * `tencent:stock:600580`)时它们仍是同一只票。写法认不出来时按"是"处理 ——
+ * 宁可多给一次说明,也不要把真正的失败吞掉。
+ * @param failed - 解析失败的那个串。
+ * @param active - 活动标的的串。
+ * @returns 属于活动标的时为 true。
+ */
+function isActiveSymbolFailure(failed: string, active: string): boolean {
+  const a = parseInstrumentRef(failed);
+  const b = parseInstrumentRef(active);
+  if (a === undefined || b === undefined) return true;
+  return a.venue.trim().toLowerCase() === b.venue.trim().toLowerCase()
+    && a.ticker.trim().toUpperCase() === b.ticker.trim().toUpperCase();
 }
 
 /** 标注的默认排版;`text.value` 是我们唯一映射的字段。 */
@@ -789,6 +808,7 @@ export function createVelaController(
     statusOff = undefined;
     if (cell === undefined) return;
     const chart = cell.chart;
+    const activeSymbol = cell.symbol;
     const armFallback = (delay: number): void => {
       if (statusFallback !== undefined) clearTimeout(statusFallback);
       statusFallback = setTimeout(() => {
@@ -816,7 +836,13 @@ export function createVelaController(
       chart.on('data:unresolved', ({ symbol }) => {
         if (statusFallback !== undefined) clearTimeout(statusFallback);
         statusFallback = undefined;
-        emitStatus({ kind: 'unresolved', symbol });
+        /*
+         * 图表的 feed 会把注册表里**任何**标的的解析失败转发过来(叠加 K 线、
+         * 同一 workspace 的别的 cell)。状态行说的是活动标的:别的标的解析不了
+         * 不该把整页按成"当前标的无法解析",而它自己会在所在的面板里说话。
+         */
+        reportToHost('chart.unresolved', { symbol, active: activeSymbol });
+        if (isActiveSymbolFailure(symbol, activeSymbol)) emitStatus({ kind: 'unresolved', symbol });
       }),
     ];
     // 首次挂载可能已经错过 load:end;给一个短兜底,不把页面钉在加载中。
