@@ -110,7 +110,7 @@ export const DICT_EN = {
   'settings.open': 'Open settings',
 
   'chart.guide.unavailable': 'Check the network or proxy, or make sure the symbol’s data source is enabled and its plugin is loaded, then refresh.',
-  'chart.guide.unresolved': 'This symbol cannot be resolved; make sure its data source is enabled and its plugin is loaded, or refresh.',
+  'chart.guide.unresolved': '{symbol} cannot be resolved; make sure its data source is enabled and its plugin is loaded, or refresh.',
   'chart.action.settings': 'Open settings',
   'chart.action.refresh': 'Refresh',
   'chart.alt.pick': 'Try another source:',

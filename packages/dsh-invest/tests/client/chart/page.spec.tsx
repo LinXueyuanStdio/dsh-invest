@@ -727,7 +727,7 @@ describe('第一行的状态与引导', () => {
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unresolved', symbol: 'FOO:bar' }); });
-    expect(view.text()).toContain(DICT_ZH['chart.guide.unresolved']);
+    expect(view.text()).toContain(interpolate(DICT_ZH['chart.guide.unresolved'], { symbol: 'FOO:bar' }));
 
     const settings = view.queryAll('.dsh-invest-chart-empty-action')[0] as HTMLButtonElement;
     await flush(() => { settings.click(); });
