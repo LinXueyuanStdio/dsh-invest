@@ -35,9 +35,14 @@ export interface PredictionGroup {
   readonly outcomes: readonly PredictionOutcomeView[];
 }
 
-/** 去掉 provider 前缀，留下源侧 ticker。 */
+/**
+ * 去掉 venue 与可选的市场段，留下源侧 ticker。
+ *
+ * 结构化标的会写成 `VENUE:MARKET:TICKER`（`polymarket:prediction:559652`）；
+ * 预测历史/目录只认最后一段。
+ */
 export function tickerOfChartSymbol(symbol: string): string {
-  const at = symbol.indexOf(':');
+  const at = symbol.lastIndexOf(':');
   return (at < 0 ? symbol : symbol.slice(at + 1)).trim();
 }
 

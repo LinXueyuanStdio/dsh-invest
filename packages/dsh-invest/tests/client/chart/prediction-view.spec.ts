@@ -41,6 +41,7 @@ describe('predictionGroupOf', () => {
 describe('tickerOfChartSymbol', () => {
   it('去掉 provider 前缀', () => {
     expect(tickerOfChartSymbol('POLYMARKET:561974.1')).toBe('561974.1');
+    expect(tickerOfChartSymbol('polymarket:prediction:559652')).toBe('559652');
     expect(tickerOfChartSymbol('561974.1')).toBe('561974.1');
   });
 });

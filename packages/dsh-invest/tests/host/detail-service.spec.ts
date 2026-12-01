@@ -274,6 +274,34 @@ describe('profile 合并（同一 section 的多个 provider 拼接）', () => {
     expect(data.sections.find((one) => one.id === 'holders')?.title).toBe('F10-holders');
   });
 
+  test('结构化 prediction 事实随主来源保留', async () => {
+    const first = vi.fn(async (): Promise<DetailResult<unknown>> => ({
+      ok: true,
+      asOf: 10,
+      data: {
+        title: 'T',
+        sections: [],
+        prediction: { endDate: 1_800_000_000_000, closed: false },
+      },
+    }));
+    const second = vi.fn(async (): Promise<DetailResult<unknown>> => ({
+      ok: true,
+      asOf: 11,
+      data: { title: 'U', sections: [] },
+    }));
+    const { service } = serviceOf([
+      profile('a:poly', first, 100),
+      profile('a:other', second, 120),
+    ]);
+    const result = await service.read('profile', query, {});
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toMatchObject({
+      title: 'T',
+      prediction: { endDate: 1_800_000_000_000, closed: false },
+    });
+  });
+
   test('第二个源失败不影响合并；第一个源的 warnings 保留', async () => {
     const first = vi.fn(async (): Promise<DetailResult<unknown>> => ({
       ok: true,
