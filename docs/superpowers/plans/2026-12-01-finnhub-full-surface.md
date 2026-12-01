@@ -99,7 +99,7 @@ integrations/dsh-invest-provider-finnhub/
 - Create: `src/host/datasets/factory.ts`
 - Create: `src/host/datasets/{index,company,financials,ownership}.ts`
 - Delete: `src/host/datasets.ts`
-- Modify: `src/index.ts`（import 与注册调用）
+- Modify: `src/host/http.ts`（`requestJson` 支持 `method` / `body`）、`src/index.ts`（import 与注册调用）
 - Test: `tests/endpoints.spec.ts`, `tests/datasets-factory.spec.ts`; rewrite `tests/datasets.spec.ts` → `tests/datasets-company.spec.ts` / `datasets-financials.spec.ts` / `datasets-ownership.spec.ts` 的既有四个用例
 
 **Interfaces:**
@@ -440,7 +440,7 @@ git commit -m "feat(provider-finnhub): 行情与标的 dataset"
 **Files:**
 - Create: `src/host/datasets/company.ts`
 - Modify: `src/host/datasets/index.ts`、`src/host/detail.ts`（`/stock/profile` 合并）
-- Test: `tests/datasets-company.spec.ts`; extend `tests/detail.spec.ts`
+- Test: `tests/datasets-company.spec.ts`（Task 1 已建，追加）; extend `tests/detail.spec.ts`
 
 **Interfaces:**
 - ids：`finnhub:executives`、`peers`、`company-metrics`（既有）、`price-metrics`、`similarity-index`、`revenue-breakdown`、`revenue-kpi`、`esg`、`esg-history`、`earnings-quality`、`supply-chain`、`investment-theme`、`sector-metrics`、`market-cap-history`、`employee-history`、`bank-branches`、`airline-price-index`
@@ -459,7 +459,7 @@ git commit -m "feat(provider-finnhub): 行情与标的 dataset"
 **Files:**
 - Create: `src/host/datasets/financials.ts`
 - Modify: `src/host/datasets/index.ts`
-- Test: `tests/datasets-financials.spec.ts`; move existing earnings/recommendation cases here
+- Test: `tests/datasets-financials.spec.ts`（Task 1 已建，追加）; move existing earnings/recommendation cases here
 
 **Interfaces:**
 - ids：`finnhub:financials`、`financials-reported`、`earnings-surprises`（既有）、`earnings-calendar`、`ipo-calendar`、`recommendation`（既有）、`price-target`、`price-target-history`、`upgrade-downgrade`、`estimate-revenue` / `-ebitda` / `-ebit` / `-net-income` / `-pretax-income` / `-gross-income` / `-dps` / `-fcf` / `-capex` / `-ocf` / `-eps`、`dividends`、`dividends-basic`、`splits`
@@ -477,7 +477,7 @@ git commit -m "feat(provider-finnhub): 行情与标的 dataset"
 **Files:**
 - Create: `src/host/datasets/ownership.ts`、`src/host/actions.ts`
 - Modify: `src/host/datasets/index.ts`、`src/index.ts`（注册 `investActions`）
-- Test: `tests/datasets-ownership.spec.ts`、`tests/actions.spec.ts`
+- Test: `tests/datasets-ownership.spec.ts`（Task 1 已建，追加）、`tests/actions.spec.ts`
 
 **Interfaces:**
 - ids：`finnhub:insider-transactions`（既有）、`insider-sentiment`、`ownership`、`fund-ownership`、`institution-profile`、`institution-portfolio`、`institutional-ownership`、`filings`、`filing-sentiment`、`international-filings`、`global-filings-search`（POST）、`global-filings-search-in-filing`（POST）、`global-filings-filter`
