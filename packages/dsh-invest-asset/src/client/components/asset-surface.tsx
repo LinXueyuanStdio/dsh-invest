@@ -44,7 +44,7 @@ import { useAssetSettings, type AssetSettingsStore } from '../settings.ts';
 import { AssetBook } from './book.tsx';
 import { AssetHero } from './hero.tsx';
 import { EmptyBlock } from './shared.tsx';
-import { ErrorBanner, FailureList, Reconciliation } from './warnings.tsx';
+import { ErrorBanner, FailureList, Reconciliation, RECON_TTL_MS } from './warnings.tsx';
 
 /** 展示面 props。 */
 export interface AssetSurfaceProps {
@@ -206,6 +206,9 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   // 排序/筛选是**整页**的镜头:切组合、切切片都保持,用户不用重选一次。
   const [positionSort, setPositionSort] = useState<PositionSort>('exposure');
   const [sideFilter, setSideFilter] = useState<PositionSide>('all');
+  // 对账是警告:用户关掉或倒计时到点就不再画,同一次挂载里不因为轮询再冒出来。
+  const [reconHidden, setReconHidden] = useState(false);
+  const reconExpiresAt = useRef<number | undefined>(undefined);
   const sliceTouched = useRef(false);
   const sliceSettled = useRef(false);
 
@@ -216,8 +219,20 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const composition = compositionOf(current);
   const concentration = concentrationOf(current, slice === 'account' ? totals.equity : totals.gross);
   const reconRows = prefs.showReconciliation ? reconciliationRowsOf(views) : [];
+  const hasRecon = reconRows.length > 0;
   const failures = state.data?.failures ?? NO_FAILURES;
   const expandedId = current.find((view) => view.id === expanded[slice])?.id ?? current[0]?.id;
+
+  /*
+   * 倒计时是**后台**的:窗口最小化、页面不可见都不暂停,到点就消失;
+   * 主动关闭与到点走同一条路。
+   */
+  if (!hasRecon || reconHidden) {
+    reconExpiresAt.current = undefined;
+  } else if (reconExpiresAt.current === undefined) {
+    reconExpiresAt.current = Date.now() + RECON_TTL_MS;
+  }
+  const reconDeadline = reconExpiresAt.current;
 
   /*
    * 打开时落在有数据的切片:账户切片只收非 paper 账户,而多数用户的数据在策略侧。
@@ -329,11 +344,16 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
           {...(concentration === undefined ? {} : { concentration })}
           t={t}
         />
-        <Reconciliation
-          rows={reconRows}
-          showPortfolio={new Set(reconRows.map((row) => row.portfolioId)).size > 1}
-          t={t}
-        />
+        {reconDeadline !== undefined ? (
+          <Reconciliation
+            rows={reconRows}
+            showPortfolio={new Set(reconRows.map((row) => row.portfolioId)).size > 1}
+            expiresAt={reconDeadline}
+            onExpire={() => { setReconHidden(true); }}
+            onDismiss={() => { setReconHidden(true); }}
+            t={t}
+          />
+        ) : null}
         <AssetBook
           views={current}
           {...(expandedId === undefined ? {} : { expandedId })}
