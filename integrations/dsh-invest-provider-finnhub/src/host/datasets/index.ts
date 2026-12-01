@@ -5,12 +5,14 @@ import { createDatasets, type DatasetOptions, type JsonDatasetSpec } from './fac
 import { companyDatasets } from './company.ts';
 import { financialsDatasets } from './financials.ts';
 import { marketDatasets } from './market.ts';
+import { newsDatasets } from './news.ts';
 import { ownershipDatasets } from './ownership.ts';
 
 /** 当前接线的 dataset 声明。 */
 export function datasetSpecs(): readonly JsonDatasetSpec[] {
   return [
     ...marketDatasets(),
+    ...newsDatasets(),
     ...companyDatasets(),
     ...financialsDatasets(),
     ...ownershipDatasets(),
