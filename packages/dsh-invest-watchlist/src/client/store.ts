@@ -291,7 +291,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       document: seededDocument.document,
       quotes,
       lastUpdated: seededQuotes?.at ?? 0,
-      stale: false,
+      stale: seededDocument.source !== 'file',
       selected: null,
       refreshing: false,
       visible: false,
