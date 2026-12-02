@@ -26,6 +26,8 @@ export interface MuxHealthInput {
   readonly dropped: number;
   /** 已写出的帧数。 */
   readonly framesOut: number;
+  /** 数据车道按 kind 的投递计数(累计);回答「哪一根订阅在刷宿主」。 */
+  readonly pushedByKind?: Readonly<Record<string, number>>;
   /** 目录里声明的 kind 数。 */
   readonly kinds: number;
   /** 目录里的 kind id（按注册顺序）。用于排查「目录被装配两次」这类环境问题。 */
@@ -42,6 +44,8 @@ export interface MuxHealth {
   readonly refs: number;
   readonly dropped: number;
   readonly framesOut: number;
+  /** 数据车道按 kind 的投递计数（累计）。 */
+  readonly pushedByKind?: Readonly<Record<string, number>>;
   readonly kinds: number;
   /** 目录里的 kind id（按注册顺序）。用于排查「目录被装配两次」这类环境问题。 */
   readonly kindIds: readonly string[];
@@ -64,6 +68,7 @@ export function muxHealthOf(input: MuxHealthInput): MuxHealth {
     refs: input.refs,
     dropped: input.dropped,
     framesOut: input.framesOut,
+    ...(input.pushedByKind === undefined ? {} : { pushedByKind: input.pushedByKind }),
     kinds: input.kinds,
     kindIds: input.kindIds ?? [],
     datasets: input.datasets,

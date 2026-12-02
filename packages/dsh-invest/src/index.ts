@@ -5732,6 +5732,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               refs: shared.refs,
               dropped: stats.dropped,
               framesOut: stats.framesOut,
+              ...(stats.pushedByKind === undefined ? {} : { pushedByKind: stats.pushedByKind }),
               kinds: kindRegistry.kinds().length,
               kindIds: kindRegistry.kinds().map((info) => info.id),
               datasets: investRuntime.datasets().length,

@@ -187,6 +187,8 @@ export interface MuxServerStats {
   readonly dropped: number;
   /** 成功写入的帧数。 */
   readonly framesOut: number;
+  /** 数据车道按 kind 的投递计数（累计）。 */
+  readonly pushedByKind?: Readonly<Record<string, number>>;
 }
 
 /** 一条连接的内部状态。 */
@@ -326,6 +328,8 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
   let epochSeq = 0;
   let dropped = 0;
   let framesOut = 0;
+  /** 数据车道按 kind 的投递计数;一根订阅把宿主跑满时,这里能说出是哪一种。 */
+  const pushedByKind = new Map<string, number>();
   let timer: ReturnType<typeof setInterval> | undefined;
   let closed = false;
 
@@ -440,8 +444,15 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
   /** 入队一条帧。 */
   function enqueue(conn: Connection, lane: 'control' | 'data', text: string, id?: string): void {
     if (conn.closed) return;
-    if (lane === 'control') conn.control.push(text);
-    else conn.data.push({ id: id ?? '', text });
+    if (lane === 'control') {
+      conn.control.push(text);
+    } else {
+      conn.data.push({ id: id ?? '', text });
+      if (id !== undefined) {
+        const kind = conn.subscriptions.get(id)?.kind;
+        if (kind !== undefined) pushedByKind.set(kind, (pushedByKind.get(kind) ?? 0) + 1);
+      }
+    }
     schedulePump(conn);
   }
 
@@ -938,7 +949,13 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
     stats() {
       let subscriptions = 0;
       for (const conn of connections.values()) subscriptions += conn.subscriptions.size;
-      return { sockets: connections.size, subscriptions, dropped, framesOut };
+      return {
+        sockets: connections.size,
+        subscriptions,
+        dropped,
+        framesOut,
+        pushedByKind: Object.fromEntries(pushedByKind),
+      };
     },
     close() {
       if (closed) return;
