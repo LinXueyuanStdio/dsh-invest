@@ -2311,14 +2311,10 @@ export function createInvestHandler(
         ...(lakeDeps === undefined ? {} : { lake: lakeDeps }),
         ...(extras?.liveSession === undefined
           ? {}
-          : { liveSession: (input) => extras.liveSession!({
-            ...(sessionHintOf(req) === undefined ? {} : { sessionId: sessionHintOf(req) }),
-          }, input) }),
+          : { liveSession: (input) => extras.liveSession!(sessionHintOf(req), input) }),
         ...(extras?.liveSessionStatus === undefined
           ? {}
-          : { liveSessionStatus: () => extras.liveSessionStatus!({
-            ...(sessionHintOf(req) === undefined ? {} : { sessionId: sessionHintOf(req) }),
-          }) }),
+          : { liveSessionStatus: () => extras.liveSessionStatus!(sessionHintOf(req)) }),
       });
       return;
     }
@@ -3823,11 +3819,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const restoreOnBoot = resolveRestoreOnBoot(config);
 
   const executorStackFor = (root: string): ExecutorStack => {
-    const cached = executorStacks.get(root);
+    /*
+     * 键用**数据根**而不是工作区字符串：同一目录经符号链接/未规范化路径进来时，
+     * 两个 root 会解析到同一个库；按 root 缓存会建出两个栈、两个 SQLite 连接，
+     * 打开同一条会话时就会撞上自己的目录锁。
+     */
+    const stackKey = investDir(root);
+    const cached = executorStacks.get(stackKey);
     if (cached !== undefined) return cached;
-    const cachedBroker = executorApprovals.get(root);
+    const cachedBroker = executorApprovals.get(stackKey);
     const broker = cachedBroker ?? createExecutorApprovalBroker();
-    if (cachedBroker === undefined) executorApprovals.set(root, broker);
+    if (cachedBroker === undefined) executorApprovals.set(stackKey, broker);
     const persistence = createSqliteExecutorSessionPersistence({
       root: join(investDir(root), 'executor-sessions'),
       onWarning: (message) => { log.warn(message); },
@@ -4144,7 +4146,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         void host.dispose();
       },
     };
-    executorStacks.set(root, stack);
+    executorStacks.set(stackKey, stack);
     if (restoreOnBoot) {
       void host.restoreRunning().then((results) => {
         for (const result of results) {
@@ -5268,12 +5270,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           decideExecutorApproval: async (hints, id, actionId, outcome) => {
             const root = await resolveWorkspace.resolve(hints);
             executorStackFor(root);
-            return executorApprovals.get(root)?.decide(id, actionId, outcome) ?? false;
+            return executorApprovals.get(investDir(root))?.decide(id, actionId, outcome) ?? false;
           },
           setExecutorApprovalPolicy: async (hints, id, actionId, policy) => {
             const root = await resolveWorkspace.resolve(hints);
             executorStackFor(root);
-            return executorApprovals.get(root)?.setPolicy(id, actionId, policy) ?? false;
+            return executorApprovals.get(investDir(root))?.setPolicy(id, actionId, policy) ?? false;
           },
           controlExecutorSession: async (hints, id) => executorHostFor(await resolveWorkspace.resolve(hints)).stop(id),
           fireExecutorWebhook: async (hints, id, triggerId, input) =>
