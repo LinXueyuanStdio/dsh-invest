@@ -11,7 +11,7 @@ const BASE = '/dsh-invest/executor-sessions';
  * 页面在 `view` 回来之前只有骨架；没有时限时骨架可以无限转（实测桌面端
  * 曾出现 10s+ 的「正在读取交易状态…」）。读取类接口 5s，创建/提交类留 15s。
  */
-const READ_TIMEOUT_MS = 5_000;
+const READ_TIMEOUT_MS = 30_000;
 const WRITE_TIMEOUT_MS = 30_000;
 
 async function call<T>(path: string, init: RequestInit = {}, timeoutMs = WRITE_TIMEOUT_MS): Promise<T> {
