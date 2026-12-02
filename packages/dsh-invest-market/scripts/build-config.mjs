@@ -11,6 +11,7 @@ import {
   CLIENT_EXTERNAL,
   CLIENT_FOOTER,
   clientBanner,
+  clientChunkBanner,
 } from '../../dsh-invest/scripts/esbuild-config.mjs';
 
 /** 本包清单(banner id 与 files 自检都要用)。 */
@@ -18,8 +19,14 @@ export const pkg = JSON.parse(await readFile(new URL('../package.json', import.m
 
 export { CLIENT_EXTERNAL, CLIENT_FOOTER };
 
+/** 行情页正文的按需 chunk 文件名;`client.` 前缀与宿主的路由规则绑定。 */
+export const CLIENT_CHUNK_FILE = 'client.market.js';
+
 /** 浏览器半的 banner:包名必须是本包,否则 Desktop 拒绝加载。 */
 export const CLIENT_BANNER = clientBanner(pkg.name);
+
+/** 按需 chunk 的 banner:同一个包名,多一个 `chunk` 字段。 */
+export const CLIENT_CHUNK_BANNER = clientChunkBanner(pkg.name, CLIENT_CHUNK_FILE);
 
 /** host 半:node 20 ESM。 */
 export const HOST_BUILD = {
@@ -60,6 +67,25 @@ export const CLIENT_BUILD = {
   mainFields: ['browser', 'module', 'main'],
   charset: 'utf8',
   sourcemap: true,
+  minifyWhitespace: true,
   banner: { js: CLIENT_BANNER },
+  footer: { js: CLIENT_FOOTER },
+};
+
+/** 行情页正文:与父 bundle 同一套 externals,构建后由 `require.async` 取回。 */
+export const CLIENT_CHUNK_BUILD = {
+  entryPoints: ['src/client/chunks/market-surface.ts'],
+  outfile: `lib/${CLIENT_CHUNK_FILE}`,
+  bundle: true,
+  format: 'cjs',
+  platform: 'browser',
+  target: ['es2022'],
+  jsx: 'automatic',
+  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
+  mainFields: ['browser', 'module', 'main'],
+  charset: 'utf8',
+  sourcemap: true,
+  minifyWhitespace: true,
+  banner: { js: CLIENT_CHUNK_BANNER },
   footer: { js: CLIENT_FOOTER },
 };

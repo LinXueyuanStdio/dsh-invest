@@ -77,6 +77,32 @@ export const MARKET_CSS = `
   line-height: 1.45;
 }
 
+.dsh-invest-market-chunk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 160px;
+  height: 100%;
+  color: var(--market-text-soft);
+  font-size: 13px;
+}
+
+.dsh-invest-market-chunk-retry {
+  padding: 4px 12px;
+  border: 1px solid var(--market-border);
+  border-radius: 6px;
+  background: var(--market-card);
+  color: var(--market-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-market-chunk-retry:hover {
+  background: var(--market-card-hover);
+}
+
 .dsh-invest-market-root .is-up {
   color: var(--market-up);
 }

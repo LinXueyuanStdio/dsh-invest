@@ -26,6 +26,7 @@ describe('包清单', () => {
     for (const one of [
       'lib/index.js',
       'lib/client.js',
+      'lib/client.market.js',
       'cordis.patch.yml',
       'locale/*.json',
       'icon.svg',

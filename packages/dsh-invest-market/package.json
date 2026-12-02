@@ -31,6 +31,7 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/client.market.js",
     "lib/shared/scenes.js",
     "lib/**/*.d.ts",
     "cordis.patch.yml",
@@ -77,7 +78,7 @@
     "test:watch": "vitest",
     "verify": "node scripts/verify.mjs",
     "verify:plugin": "node scripts/verify-plugin.mjs",
-    "check": "node --check lib/index.js && node --check lib/client.js",
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/client.market.js",
     "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify && pnpm run verify:plugin && pnpm run test",
     "prepublishOnly": "pnpm run check:all",
     "build:types": "node scripts/build-types.mjs"

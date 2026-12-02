@@ -48,7 +48,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'README.md', 'THIRD-PARTY-NOTICES.md', 'icon.svg']) {
+  for (const one of ['lib/index.js', 'lib/client.js', 'lib/client.market.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'README.md', 'THIRD-PARTY-NOTICES.md', 'icon.svg']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter((one) => one.endsWith('.map') || one.startsWith('src/') || one.startsWith('scripts/') || one.startsWith('tests/') || one.startsWith('node_modules/'));

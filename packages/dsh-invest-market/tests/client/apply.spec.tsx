@@ -9,6 +9,15 @@ import { apply, MARKET_NAV_ID, name } from '../../src/client/index.tsx';
 import type { LocaleFace } from '../../src/client/types.ts';
 import { flush, mount } from './helpers/kit.ts';
 
+/*
+ * 组件树在按需 chunk 里。这里把 chunk 边界换成同步导出，测的是 apply 注册出来的
+ * 页面行为，不是 DSH 的 chunk 路由；chunk 的产物形状由 scripts/verify.mjs 守。
+ */
+vi.mock('../../src/client/chunk.ts', async () => {
+  const { MarketSurface } = await import('../../src/client/components/market-surface.tsx');
+  return { loadClientChunk: async () => ({ MarketSurface }), CHUNK_REV: 'test' };
+});
+
 afterEach(() => {
   document.head.innerHTML = '';
 });
