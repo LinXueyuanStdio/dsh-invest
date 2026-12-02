@@ -22,6 +22,7 @@ import type {
 } from 'dsh-invest';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
+import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import {
   createClientCache,
   isNotCoveredError,
@@ -204,6 +205,7 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
 
   return {
     id: options.id,
+    calendar: TWENTY_FOUR_SEVEN_CALENDAR,
     implementation: 'ccxt',
     marketTypes,
     kinds: ['trade'],

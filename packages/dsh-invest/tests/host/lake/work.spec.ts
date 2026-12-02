@@ -8,13 +8,16 @@ import { seriesIdOf } from '../../../src/host/lake/paths.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import type { SeriesKey } from '../../../src/host/lake/types.ts';
 import { planWork, marketKeyOf, targetEnd, targetStart, type PlanWorkDeps, type WorkItem } from '../../../src/host/lake/work.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
 const NOW = T0 + 250 * DAY;
 
 /** 24x7 的市场：`lastClosedBar` 是 UTC floor 减一根，断言好写。 */
-const MARKET: Market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade', 'markPrice'] });
+const MARKET: Market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade', 'markPrice'],
+calendar: ALWAYS_OPEN_CALENDAR,
+});
 const USDM_KEY = marketKeyOf('binance', 'usdm');
 const USDM_MARKETS: ReadonlyMap<string, Market> = new Map([[USDM_KEY, MARKET]]);
 const SYMBOL = 'BTCUSDT';

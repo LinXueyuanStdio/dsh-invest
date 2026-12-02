@@ -393,7 +393,13 @@ export interface LakeCaps {
   readonly markets: readonly MarketKey[];
   readonly kinds: readonly DataKind[];
   readonly weightPerMinute: number;
-  readonly calendars?: Readonly<Record<MarketKey, MarketCalendar>>;
+  /**
+   * 每个湖市场一份交易日历；`markets` 里的每一项都必须有。
+   *
+   * 24x7 市场也要显式给（UTC 全天开市），不要靠核心补缺省 —— 缺省会让
+   * 「忘了配」与「真的 24x7」不可区分，空页结算与回填排期都会失去依据。
+   */
+  readonly calendars: Readonly<Record<MarketKey, MarketCalendar>>;
   /**
    * 显式声明「这些市场只回填、没有可读的 history 切面」。
    * 只有确实只采集不读的场景才该打开；它让 V7（lake ⊆ history）放行。

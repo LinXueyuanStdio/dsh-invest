@@ -3,6 +3,7 @@ import { InvestError } from '../../../src/shared/invest/errors.ts';
 import { validateManifest } from '../../../src/shared/invest/validation.ts';
 import type { HistoryCaps, VenueManifest } from '../../../src/shared/invest/manifest.ts';
 import { sampleManifest } from './helpers.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const codeOf = (fn: () => unknown): string => {
   try { fn(); return '(no error)'; } catch (error) { return error instanceof InvestError ? error.code : '(wrong type)'; }
@@ -97,7 +98,7 @@ describe('validateManifest', () => {
 
   it('lake 切面：caps 必须自洽；lake-only 需要 backfillOnly', () => {
     const create = () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never;
-    const lake = (caps: Record<string, unknown>) => ({ caps, create });
+    const lake = (caps: Record<string, unknown>) => ({ caps: { calendars: { etf: ALWAYS_OPEN_CALENDAR }, ...caps }, create });
     const ok = sampleManifest({
       facets: { lake: lake({ markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, backfillOnly: true }) as never },
     });
@@ -129,7 +130,13 @@ describe('validateManifest', () => {
   it('lake map/maps：二者不能同现、maps 键必须已声明、字段不能为空', () => {
     const create = () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never;
     const lake = (extra: Record<string, unknown>) => ({
-      caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, backfillOnly: true },
+      caps: {
+        markets: ['etf'],
+        kinds: ['trade'],
+        weightPerMinute: 60,
+        calendars: { etf: ALWAYS_OPEN_CALENDAR },
+        backfillOnly: true,
+      },
       create,
       ...extra,
     });
@@ -161,7 +168,7 @@ describe('validateManifest', () => {
     const manifest = sampleManifest({
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           maps: {},
           create,
         },

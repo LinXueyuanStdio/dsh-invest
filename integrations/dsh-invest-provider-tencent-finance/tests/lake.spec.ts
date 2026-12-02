@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { BarRequest, FetchJson } from 'dsh-invest';
 import { DAILY_BASE_URL } from '../src/shared/descriptor.ts';
 import { marketOfDriver } from '../../../packages/dsh-invest/src/host/lake/market.ts';
-import { createTencentStockDriver, tencentDailyUrl } from '../src/host/lake.ts';
+import { LAKE_CALENDAR, createTencentStockDriver, tencentDailyUrl } from '../src/host/lake.ts';
 
 /** 一根日线:腾讯顺序是 [date, open, close, high, low, volume]。 */
 function day(date: string, open = '10.00', close = '11.00', high = '12.00', low = '9.00', volume = '100'): string[] {
@@ -194,6 +194,16 @@ describe('fetchBars', () => {
       body: { code: 0, data: { sh600519: { qfqday: [], qt: { sh600519: [] } } } },
     }), () => 0);
     await expect(unknown.fetchBars(request)).rejects.toThrow(/代码可能不存在/);
+  });
+});
+
+describe('lake calendar', () => {
+  it('覆盖 2016–2030：历史国庆/春节与周末都休市', () => {
+    expect(LAKE_CALENDAR.holidays).toEqual(expect.arrayContaining([
+      '2016-10-03', '2022-10-03', '2022-10-07', '2023-01-23',
+    ]));
+    // 周末由生成器补进来，2016 也要在。
+    expect(LAKE_CALENDAR.holidays).toContain('2016-01-02');
   });
 });
 

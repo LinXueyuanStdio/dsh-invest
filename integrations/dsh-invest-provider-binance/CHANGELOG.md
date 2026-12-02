@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 湖驱动与 `lake.caps.calendars` 显式提供 24×7 交易日历（UTC 全天开市）。
+
 - **市场身份迁到规范市场键**：湖与执行器 id 里的 `usdm` / `coinm` 统一改成
   `linear-usdt` / `inverse-btc`（`marketKey()` 的口径）。执行器自带的 `marketType` 与
   **paper/live/testnet 的 id 段都按市场键命名**（`paper:binance:linear-usdt` /

@@ -33,6 +33,7 @@ import type {
   MarketMeta,
   VenueDriver,
 } from '../../../src/host/lake/venues/types.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -112,6 +113,7 @@ function fakeDriver(options: FakeDriverOptions): VenueDriver & Partial<MarketMet
       id: 'fake',
       marketTypes: [options.marketType],
       kinds: ['trade'],
+      calendar: options.calendar ?? ALWAYS_OPEN_CALENDAR,
       limits: { weightPerMinute: 100_000, cost: () => 1 },
       listInstruments: async () => instruments,
       fetchBars: async (request: BarRequest): Promise<BarPage> => {

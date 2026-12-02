@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { projectVenueInfo, supports, type VenueCaps } from '../../../src/shared/invest/projection.ts';
 import { sampleManifest } from './helpers.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 describe('projectVenueInfo', () => {
   it('把 markets 折成规范市场键，并把省略的 caps.markets 补成全部市场', () => {
@@ -54,7 +55,7 @@ describe('supports', () => {
     const all: VenueCaps = {
       snapshot: { markets: ['spot'] },
       stream: { channels: ['bars'], markets: ['spot'], timeframes: ['1m'], unwatch: true },
-      lake: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1 },
+      lake: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1, calendars: { spot: ALWAYS_OPEN_CALENDAR } },
       execution: { modes: ['live'], markets: ['spot'], methods: ['createOrder'] },
       detail: { sections: ['news'] },
     };

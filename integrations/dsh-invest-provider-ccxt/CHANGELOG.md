@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 湖驱动与 `lake.caps.calendars` 显式提供 24×7 交易日历（UTC 全天开市）。
+
 - **执行器票据按市场分派**：`CcxtTicket` 只认 `perp`/`spot`，而 ccxt 执行器的 kind 是市场键
   （`linear-usdt`）—— USDT 永续与币本位一直落进最小表单，既没有盘口也没有 TP/SL。现在读
   执行器自带的 `marketType`（不从 id 拆），`spot` / `linear-*` / `prediction` 走通用票据，并把

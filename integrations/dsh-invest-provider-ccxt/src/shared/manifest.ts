@@ -28,7 +28,9 @@ import type {
   ExecutionFacet,
   ExecutionMode,
   LakeFacet,
+  MarketCalendar,
   MarketDecl,
+  MarketKey,
   Resolution,
   StreamChannel,
   StreamFacet,
@@ -38,6 +40,7 @@ import type {
   Venue,
   VenueManifest,
 } from 'dsh-invest';
+import { TWENTY_FOUR_SEVEN_CALENDAR } from './calendar.ts';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
 import { ccxtCredentials, type CredentialStoreFactory } from '../host/exchange.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf, executorIdFor } from '../host/exchange.ts';
@@ -427,7 +430,12 @@ function lakeOfSource(source: CcxtSource): LakeFacet {
   if (key === undefined) throw new Error(`ccxt ${source.id} 的市场 '${source.market}' 没有规范键`);
   const marketKey = key;
   return {
-    caps: { markets: [marketKey], kinds: ['trade'], weightPerMinute: weightPerMinuteOf(undefined) },
+    caps: {
+      markets: [marketKey],
+      kinds: ['trade'],
+      weightPerMinute: weightPerMinuteOf(undefined),
+      calendars: { [marketKey]: TWENTY_FOUR_SEVEN_CALENDAR },
+    },
     // 湖把 ccxt 的 `BTC/USDT` 当单个路径段，所以读写两侧必须用同一份编码。
     map: { venue: source.id, marketType: source.market, ticker: encodeLakeSymbol },
     create(port) {
@@ -706,6 +714,7 @@ function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFac
       markets: lakeMarketTypes,
       kinds: ['trade'],
       weightPerMinute: weightPerMinuteOf(info.rateLimitMs),
+      calendars: Object.fromEntries(lakeMarketTypes.map((market) => [market, TWENTY_FOUR_SEVEN_CALENDAR])) as Readonly<Record<MarketKey, MarketCalendar>>,
     },
     // 长尾可能同时有 spot 与 perp，`Venue` 的市场轴表达不了；只在唯一市场时供热读。
     ...(lakeMarketTypes.length === 1

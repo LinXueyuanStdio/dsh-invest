@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCatalogSourceRegistry, catalogStatusOf } from '../../../src/host/catalog/sources.ts';
 import type { CatalogRow } from '../../../src/shared/invest/catalog.ts';
 import type { VenueManifest } from '../../../src/shared/invest/manifest.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 function manifest(): VenueManifest {
   return {
@@ -24,7 +25,7 @@ function manifest(): VenueManifest {
         }],
       },
       lake: {
-        caps: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1 },
+        caps: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1, calendars: { spot: ALWAYS_OPEN_CALENDAR } },
         map: { venue: 'okx', marketType: 'spot' },
         create: () => [],
       },

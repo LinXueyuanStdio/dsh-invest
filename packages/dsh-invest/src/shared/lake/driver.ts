@@ -99,7 +99,14 @@ export interface BarSource {
   readonly implementation?: string;
   readonly marketTypes: readonly string[];
   readonly kinds: readonly DataKind[];
-  readonly calendar?: MarketCalendar;
+  /**
+   * 交易日历：必填。
+   *
+   * 24x7 市场也要显式给一份 `{ timezone: 'UTC', sessions: [00:00–24:00] }` ——
+   * 缺省成 24x7 会让「日历忘了配」和「真的 24x7」长得一样，回填与空页判定
+   * 都失去依据。
+   */
+  readonly calendar: MarketCalendar;
   readonly limits: {
     readonly weightPerMinute: number;
     cost(request: BarRequest): number;
@@ -139,6 +146,13 @@ export interface MarketCalendar {
   readonly sessions: readonly MarketSession[];
   readonly holidays: readonly string[];
 }
+
+/** 24x7 市场的日历；provider 仍须在驱动与 caps 里显式引用。 */
+export const ALWAYS_OPEN_CALENDAR: MarketCalendar = Object.freeze({
+  timezone: 'UTC',
+  sessions: Object.freeze([{ open: '00:00', close: '24:00' }]) as readonly MarketSession[],
+  holidays: Object.freeze([]) as readonly string[],
+});
 
 /** provider 可选提供的市场元数据。 */
 export interface MarketMeta {

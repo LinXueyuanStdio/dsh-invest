@@ -28,6 +28,9 @@ export function createVenueRegistry(): VenueRegistry {
     register(driver: VenueDriver): () => void {
       if (driver.id === '') throw new TypeError('lake: driver id 不能为空');
       if (driver.bars === undefined) throw new TypeError(`lake: driver ${driver.id} 没有 bars`);
+      if (driver.bars.calendar === undefined) {
+        throw new TypeError(`lake: driver ${driver.id} 没有交易日历（24x7 市场也要显式声明）`);
+      }
       if (driver.marketTypes.length === 0) throw new TypeError(`lake: driver ${driver.id} 没有 marketTypes`);
       if (driver.kinds.length === 0) throw new TypeError(`lake: driver ${driver.id} 没有 kinds`);
       const keys: string[] = [];

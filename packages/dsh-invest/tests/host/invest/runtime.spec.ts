@@ -7,6 +7,7 @@ import { InvestError } from '../../../src/shared/invest/errors.ts';
 import { fakeBars } from '../lake/helpers.ts';
 
 import { sampleManifest } from '../../shared/invest/helpers.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 /** 一条最小运行时；`taken` 模拟旧注册表里已经直接注册的源。 */
 function harness(taken: string[] = []) {
@@ -261,7 +262,7 @@ describe('provideVenue(s)', () => {
       display: { zh: label, en: label },
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
       },
@@ -284,7 +285,7 @@ describe('provideVenue(s)', () => {
       display: { zh: label, en: label },
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
       },
@@ -305,7 +306,7 @@ describe('provideVenue(s)', () => {
     const manifest = sampleManifest({
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           create: () => [
             { id: 'dup', marketTypes: ['etf'], kinds: ['trade'], bars: fakeBars('dup', ['etf']) },
             { id: 'dup', marketTypes: ['etf'], kinds: ['trade'], bars: fakeBars('dup', ['etf']) },
@@ -354,7 +355,7 @@ describe('provideVenue(s)', () => {
     const manifest = sampleManifest({
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
         execution: {
@@ -387,7 +388,7 @@ describe('provideVenue(s)', () => {
       display: { zh: id, en: id },
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           create: () => ({ id, marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
         execution: {
@@ -458,7 +459,7 @@ describe('provideVenue(s)', () => {
       display: { zh: label, en: label },
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
         execution: {
@@ -494,7 +495,7 @@ describe('provideVenue(s)', () => {
         ...base.facets,
         catalog: { caps: {}, list: async () => [{ ticker: '510050' }] },
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR } },
           maps: { etf: { venue: 'sse', marketType: 'etf' } },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
@@ -521,7 +522,7 @@ describe('provideVenue(s)', () => {
       facets: {
         ...base.facets,
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR } },
           map: { venue: 'sse', marketType: 'etf' },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
@@ -606,7 +607,7 @@ describe('provideVenue(s)', () => {
     const handle = runtime.provideVenue(sampleManifest({
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
         execution: {

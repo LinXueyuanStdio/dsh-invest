@@ -4,6 +4,7 @@ import { InvestError } from '../../../src/shared/invest/errors.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
 import type { HistoryFacet } from '../../../src/shared/invest/manifest.ts';
 import { epochMs } from '../../../src/shared/market/time.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const port = { fetchJson: async () => ({ status: 200, body: {} }) };
 
@@ -286,7 +287,7 @@ describe('projectSource 的湖热读映射', () => {
       facets: {
         ...base.facets,
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60 },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, calendars: { etf: ALWAYS_OPEN_CALENDAR } },
           map: { venue: 'sse', marketType: 'etf', ticker: (ticker) => ticker.toLowerCase() },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
@@ -308,7 +309,7 @@ describe('projectSource 的湖热读映射', () => {
       facets: {
         ...base.facets,
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, backfillOnly: true },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, calendars: { etf: ALWAYS_OPEN_CALENDAR }, backfillOnly: true },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
       },

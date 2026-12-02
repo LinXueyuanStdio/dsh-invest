@@ -13,6 +13,7 @@ import { createLakeRuntime } from '../../../src/host/lake/index.ts';
 import type { FetchJson } from '../../../src/host/feed/index.ts';
 import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
 import { readIntents } from '../../../src/host/lake/intents.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const NOW = Date.UTC(2026, 10, 5, 2, 0, 0);
 const DAY = 86_400_000;
@@ -85,6 +86,7 @@ describe('lake legacy routes under read-only', () => {
 function fakeDriver() {
   const driver = {
     id: 'fake', marketTypes: ['spot'], kinds: ['trade' as DataKind],
+    calendar: ALWAYS_OPEN_CALENDAR,
     limits: { weightPerMinute: 100, cost: () => 1 },
     listInstruments: async () => [{
       schemaVersion: 1 as const, instrumentId: 'fake:spot:AAA', venue: 'fake', marketType: 'spot',

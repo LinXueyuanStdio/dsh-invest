@@ -396,9 +396,7 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
               ...manifest.facets.lake.caps,
               markets: [...manifest.facets.lake.caps.markets],
               kinds: [...manifest.facets.lake.caps.kinds],
-              ...(manifest.facets.lake.caps.calendars === undefined
-                ? {}
-                : { calendars: { ...manifest.facets.lake.caps.calendars } }),
+              calendars: { ...manifest.facets.lake.caps.calendars },
               ...(manifest.facets.lake.caps.backfillOnlyMarkets === undefined
                 ? {}
                 : { backfillOnlyMarkets: [...manifest.facets.lake.caps.backfillOnlyMarkets] }),

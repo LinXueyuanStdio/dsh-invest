@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { healthMap, healthOfMarket, impossibleForMarket, type HealthFacts } from '../../../src/host/lake/health.ts';
 import type { Intent } from '../../../src/host/lake/intents.ts';
 import { createMarket } from '../../../src/host/lake/market.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const NOW = Date.UTC(2026, 10, 5, 12, 0, 0);
 const DAY = 86_400_000;
@@ -11,6 +12,8 @@ const market = createMarket({
   marketType: 'usdm',
   kinds: ['trade'],
   timeframes: ['5m', '1d'],
+
+calendar: ALWAYS_OPEN_CALENDAR,
 });
 
 function intent(overrides: Partial<Intent> & Pick<Intent, 'id' | 'target'>): Intent {

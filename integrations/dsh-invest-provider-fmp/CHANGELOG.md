@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 湖切面显式提供美股交易日历（`lake.caps.calendars` 现在必填）。
+
 - 诊断改走宿主 context 的 `ctx.logger`（缺席时 console 后备）；不再直接写 console。
 
 ## 0.2.0 - 2026-11-16
