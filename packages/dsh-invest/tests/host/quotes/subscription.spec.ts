@@ -107,6 +107,53 @@ describe('createQuotesSubscription', () => {
     expect(frames).toHaveLength(2);
   });
 
+  test('只有日线的场所按日线节奏轮询,不跟 refreshSec', async () => {
+    vi.useFakeTimers();
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('sse:510300', 10)] }));
+    createQuotesSubscription({
+      rows: [{ id: 'sse:510300' }],
+      fields: ['price'],
+      refreshSec: 5,
+      facetOf: () => undefined,
+      streamOf: () => undefined,
+      hub: {} as never,
+      quoteService: { readRows },
+      schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      emit: () => {},
+      error: () => {},
+      intradayOf: (venue) => venue !== 'sse',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readRows).toHaveBeenCalledTimes(1);
+    // 5 秒的 refreshSec 对它不起作用:要等日线缓存那一档(60 秒)。
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(readRows).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(readRows).toHaveBeenCalledTimes(2);
+  });
+
+  test('有分时的场所仍按 refreshSec 轮询', async () => {
+    vi.useFakeTimers();
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a:1', 10)] }));
+    createQuotesSubscription({
+      rows: [{ id: 'a:1' }],
+      fields: ['price'],
+      refreshSec: 5,
+      facetOf: () => undefined,
+      streamOf: () => undefined,
+      hub: {} as never,
+      quoteService: { readRows },
+      schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      emit: () => {},
+      error: () => {},
+      intradayOf: () => true,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readRows).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(readRows).toHaveBeenCalledTimes(2);
+  });
+
   test('没有 push 能力的 ticker 走 facet 轮询，不开 hub 订阅', async () => {
     vi.useFakeTimers();
     const subscribe = vi.fn(async () => ({ key: 'a:1', stop() {} }));

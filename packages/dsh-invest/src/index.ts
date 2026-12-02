@@ -5590,6 +5590,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               hub: investHub,
               quoteService,
               marketOf: (venue, ticker) => investRuntime.venueObjects().find((one) => one.id === venue)?.marketOf?.(ticker),
+              /*
+               * 只有日线的场所(SSE 的 ETF 等)不需要按 refreshSec 轮询:分时价格
+               * 不会变,日线本身缓存 60 秒。查询不到 venue 时按有分时处理。
+               */
+              intradayOf: (venue) => {
+                const found = investRuntime.venueObjects().find((one) => one.id === venue);
+                return found === undefined
+                  || found.timeframes.some((timeframe) => timeframe !== 'D' && timeframe !== 'W' && timeframe !== 'M');
+              },
               schedule: (fn, ms) => {
                 const timer = setTimeout(fn, ms);
                 (timer as { unref?: () => void }).unref?.();
