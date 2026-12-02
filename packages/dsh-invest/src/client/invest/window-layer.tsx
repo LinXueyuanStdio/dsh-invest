@@ -20,7 +20,7 @@
  * 2. **量不到帧就不夹。** 帧尺寸来自本层自己的 `clientWidth/Height`;量到 0(还没布局、
  *    或被 display:none 遮着)时若照样夹取,每个窗口都会被甩到角上。
  * 3. **最小化 = 收成一条标题栏,而不是消失。** 没有任务栏时消失就再也拿不回来。
- *    真正的任务栏是 [U-09](../../../../docs/architecture/04-window-manager.md#u-09) 的待决项。
+ *    真正的任务栏是 [U-08](../../../../docs/architecture/04-window-manager.md#u-08) 的未做项。
  *
  * ## 调度器是**必填 prop**
  *

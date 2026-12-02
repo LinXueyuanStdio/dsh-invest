@@ -575,9 +575,9 @@ curl -s http://127.0.0.1:<port>/dsh-invest/health | jq .traffic
 - **依赖两个宿主 UI peer，范围 `>=0.2.0-rc.2`。** 声明它们就等于让 harness 的插件兼容
   预检开始审查本插件，这也是唯一能表达「低于 0.2.0-rc.2 不装」的方式；代价是低版本宿主上
   **静默不加载**（见「宿主版本要求」一节）。服务面仍然全走可选接缝、在使用点再证形状；
-  原语只在真的用得上时才 value-import（目前是窗口的关闭图标），而且**必须**是真 import ——
-  只声明 peer 而不使用，等于让预检开始读我们却换不到任何东西。`dockkit`（`DockSurface`）
-  是下一个使用者，它对宿主行为的验证清单见架构文档 04 §2.6.9。
+  原语只在真的用得上时才 value-import（窗口的关闭图标、通知的图标与关闭按钮），而且**必须**
+  是真 import —— 只声明 peer 而不使用，等于让预检开始读我们却换不到任何东西。`dockkit`
+  目前没有使用（只出现在 `package.json` 的 peer/dev）。
 - **`ctx.inject` 不会为一个可选能力停下。** `sidebarRightTabs`、`locale`、`configForms`
   全是延迟注入，用之前再证形状；缺了只是降级（没有 tab / 界面走英文 / 用默认偏好），
   而不是让 fiber 一直 pending。

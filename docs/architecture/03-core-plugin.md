@@ -208,11 +208,10 @@ interface InvestWorkbenchService {
 而所有真问题（生命周期、作用域、持久化、错误态）都发生在那个二等接口上。
 better-sidebar 明确 dogfood 了这条（内建 6 tab / 3 viewer 与第三方走同一服务）。
 
-## 6 · 已裁决与现状（2026-11-27）
+## 6 · 已裁决与现状（2026-12-02）
 
-1. **布局落盘**：已定**布局走浏览器 `localStorage`**（[04 §5](./04-window-manager.md)），
-   但完整 layout store 尚未实现；今天落盘的只有一级导航偏好（`dsh-invest:nav:v1`）、
-   上次路径与 dataset 快照（[13](./13-layout-state.md) 的现状校正）。
+1. **布局落盘**：窗口与页面栈只在内存里，reload 归零；今天落盘的只有一级导航偏好
+   （`dsh-invest:nav:v1`）、上次路径与 dataset 快照（[13](./13-layout-state.md) 记录现状）。
    用户数据（自选、设置、图表、账户、策略、执行会话）走工作区/全局文件，不进宿主 domain。
 2. **HTTP 面**：已经是对非插件消费者承诺的入口（`/dsh-invest/*`，loopback 门，
    `{ok,value}` / `{ok,error}` 信封）；出站 wire schema 仍是缺口（§2.3）。

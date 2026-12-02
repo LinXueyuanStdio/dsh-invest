@@ -3,7 +3,6 @@
 > ⚠️ **分期方式（你的裁定，2026-10）**：**先把最终目标定下来，再拆 v1 / v2 各做什么。**
 > 所以本文的 M0–M7 是**实现里程碑**（一块能力做到能被验证），**不是**产品分期。
 > 也不要把"因为难就先不做"写进架构文档 —— 那是**用排期当设计理由**，而它是最难回头的一类决定。
-> 终局形状见 [04 §2.6](./04-window-manager.md)（tab 的两种容器：pane 与浮窗）。
 
 
 > 投资插件天生靠近三样危险物：**钱、凭据、外部命令**。
@@ -245,7 +244,7 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
 - ⬜ **会话作用域的窗口层**：`sessionScope()` 已经写好（`client/invest/scope.ts:66`），
   但**没有任何调用方** —— `shell.overlay` 上只挂了一个全局层（`globalScope()`）。
 - ⬜ **窗口布局落盘**：没有 per-scope 的窗口布局记录、没有 200ms 去抖、没有
-  `?dsh-invest-reset` 逃生口（[13](./13-layout-state.md) 仍是设计稿）。
+  `?dsh-invest-reset` 逃生口（[13](./13-layout-state.md) 记录现状：布局尚未落盘）。
   现存最接近的一处是导航偏好 `dsh-invest:nav:v1`（`client/nav-storage.ts:27`），
   它存的是页面**顺序/显隐**，不是窗口几何。
 - ⬜ **三个内建 widget**：`registerWindowType` / `registerWidget` 只出现在类型声明里

@@ -20,7 +20,7 @@
 >
 > 历史计划：`docs/superpowers/plans/2026-11-19-page-stack.md`（实施记录，不是现状）。
 > 触发：卡片详情与标的详情都塞在 tab 的小块里；用户要求详情作为整页，窄屏的标的详情走页面管理。
-> 前置阅读：`04-window-manager.md`、`06-plugin-contract.md`、`13-layout-state.md`、`docs/home/arch.html` §10.1（D9）。
+> 前置阅读：`04-window-manager.md`、`06-plugin-contract.md`、`13-layout-state.md`（布局现状）、`docs/home/arch.html` §10.1（D9）。
 
 ## 0. 问题（2026-11-19）与现状（2026-11-27）
 

@@ -850,7 +850,7 @@ cancel: (reason?: string) => {
 ⚠️ **第 2 步失败怎么办？** —— `done` 仍然**不 reject**；返回
 `{ status: 'failed', detail: '回测已完成，但结果没能存下来：<原因>' }`。
 理由：`status: 'succeeded'` 是一个**承诺**（"结果在 §9 的那张表里"），
-存不下就不能承诺（[13 §14.3](./13-layout-state.md) 的"不许撒谎"是同一条纪律）。
+存不下就不能承诺；这也是回测记录"不许撒谎"的同一条纪律。
 
 ### 6.6 结果落盘 → 详情页
 
@@ -1252,7 +1252,7 @@ export interface BacktestRecord {
 记录键 = <单射编码后的 workspaceId> + 分隔 + <记录局部 id>
 ```
 
-而 [13 §3.2 第 3 条](./13-layout-state.md) 已经**点名了一个现存的 bug**：
+现存四张表的键有一个已知缺口：
 
 > ⚠️ **用户数据表目前还没有"工作区"这一段。** `watchlistKey(instrument, venue)`（`domains.ts:63-65`）
 > 与 `holdingKey`、`fillKey`、`providerKey` 的复合键里**没有 workspace** …
@@ -1282,7 +1282,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 | # | 推论 | 依据 |
 |---|---|---|
 | 1 | **删一个工作区 = 按前缀删记录**（不是删 domain） | [05 §10.1④](./05-data.md) 逐字 |
-| 2 | **`workspaceId` 必须是第一个 part**（顺序有意义） | 同上；[13 §3.2 第 3 条](./13-layout-state.md) 逐字"必须加进 `toRecordKey(...parts)`" |
+| 2 | **`workspaceId` 必须是第一个 part**（顺序有意义） | 同上；`workspaceId` 必须进 `toRecordKey(...parts)` |
 | 3 | **"全部工作区"是一个聚合视图，不是一个空 workspaceId** | [05 §10.3](./05-data.md) 逐字：*"`global` 是'全部工作区'，不是'没有工作区'"* |
 | 4 | **回测记录*不进* `global`：它天然属于一个工作区** | 它的输入（universe、数据源、成本模型）全是工作区级的（[05 §10.4](./05-data.md)：`providerConfig` 是"必须按工作区分区、否则功能不成立"的那张） |
 
@@ -1314,43 +1314,41 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 **长得一样、数据源不同** —— 这正是 [11 §6](./11-layering.md) 那句
 *"界面长得一样，用户才会相信这三者是同一件事的三种跑法"* 的落地。
 
-### 9.5 版本与迁移（**引 [13 §10](./13-layout-state.md) 的纪律**）
+### 9.5 版本与迁移
 
 > ⚠️ **未落地**：没有加 `backtestRuns` 表，所以 `INVEST_DOMAIN.version` 仍是
 > `1`（`domains.ts` 的 `defineInvestDomain({ version: 1, … })`）、没有 bump、
-> 也没有 `compatibleVersions` 迁移要写。下面"第四处版本号"是设计稿。
+> 也没有 `compatibleVersions` 迁移要写。下面"第三处版本号"是设计稿。
 
-[13 §10.1](./13-layout-state.md) 说清了**三处版本号别混**，我们这是**第四处**，所以要**显式对齐**：
+本仓库现在有两处版本号，回测记录是**第三处**，要**显式对齐**：
 
 | # | 版本号 | 在哪 | 谁判定 | 它管什么 |
 |---|---|---|---|---|
-| 1 | 键级 `v1` | `localStorage` 键 | 我们 | 布局格式（[13 §10.1①](./13-layout-state.md)） |
-| 2 | payload `version` | `ScopeLayout.version` | 我们 | 布局迁移链（同上 ②） |
-| 3 | **domain `version`** | `INVEST_DOMAIN.version`（`domains.ts:153`）+ `compatibleVersions` | **宿主** | **所有**用户数据表（同上 ③） |
-| 4 | **`BacktestRecord.version`** | 记录里 | **我们** | **回测记录自己的形状**（本文新增） |
+| 1 | 键级 `v1` | `localStorage` 键 | 我们 | 浏览器偏好格式（如 `dsh-invest:nav:v1`） |
+| 2 | **domain `version`** | `INVEST_DOMAIN.version`（`domains.ts:153`）+ `compatibleVersions` | **宿主** | **所有**用户数据表 |
+| 3 | **`BacktestRecord.version`** | 记录里 | **我们** | **回测记录自己的形状**（本文新增） |
 
 **四条纪律**：
 
 1. **`BacktestRecord.version` 与 domain `version` 是两个东西，绝不共用一个常量**
-   （[13 §10.1](./13-layout-state.md) 的判词逐字：*"永远不要让布局的 version 与 domain 的 version
-   共用一个常量/一份定义 … 共用会诱使人'顺手一起改'"*）。
-   它们 bump 的时机完全不同：domain 是"表结构变了"，记录版本是"这条记录的形状变了"。
-2. **⚠️ 第 3 处（domain version）是最危险的一处。**
+   （共用会诱使人顺手一起改）。它们 bump 的时机完全不同：domain 是"表结构变了"，
+   记录版本是"这条记录的形状变了"。
+2. **⚠️ domain version 是最危险的一处。**
    [05 §3.4](./05-data.md) 逐字：*"`per-record` 后端只接受 `version ∪ compatibleVersions` 里列出的记录版本，
-   **不在列表里的记录会被直接丢弃（不是报错）**"*；而 [13 §10.5](./13-layout-state.md) 说得更狠：
-   我们的四张表**刻意不给** `invalidRecords: 'backup-and-skip'`（`shape.ts:119-120`：
-   用户数据是权威数据，不给这个开关）⇒ 坏记录会让**整次 open 拒绝**。
+   **不在列表里的记录会被直接丢弃（不是报错）**"*；我们的四张表**刻意不给**
+   `invalidRecords: 'backup-and-skip'`（`shape.ts:119-120`：用户数据是权威数据，不给这个开关）
+   ⇒ 坏记录会让**整次 open 拒绝**。
    ⇒ **加 `backtestRuns` 表 = bump domain version = 必须同时写 `compatibleVersions` 或迁移。**
-3. **`BacktestRecord.version` 的 bump 判据照抄 [13 §10.3](./13-layout-state.md)**：
+3. **`BacktestRecord.version` 的 bump 判据**：
    | 情形 | bump？ |
    |---|---|
    | 新增**可选**字段且有缺省 | **不 bump** |
    | 既有字段的**含义**变了 | **必须** |
    | 字段**删除或改名** | **必须**（删除可靠白名单，**改名必须**） |
    | 字段的**类型/取值域**变了 | **必须** |
-4. **载入时逐字段白名单重建**（[13 §7](./13-layout-state.md) 的三条总纪律）：
+4. **载入时逐字段白名单重建**：
    未知字段**丢弃**（旧版本的临时字段不该诈尸）；字段缺失/类型不对（**非结构性**）⇒ 降级到默认；
-   结构性错 ⇒ **整条记录**回落成"不可读"（**不删除**，[13 §10.4 第 3 条](./13-layout-state.md)）。
+   结构性错 ⇒ **整条记录**回落成"不可读"（**不删除**）。
 
 ### 9.6 nautilus 的对照：**它的输入不可序列化，结果只有单向**
 
@@ -1369,7 +1367,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 2. **`#[serde(default, deny_unknown_fields)]` 这个组合直接抄**：
    **缺字段给默认**（前向兼容：旧记录在新版本里能读）+ **多字段报错**（后向诚实：
    新记录在旧版本里**响亮地失败**，而不是静默丢掉那些不认识的字段）。
-   它是 [13 §7](./13-layout-state.md) "白名单重建"的**声明式版本**，
+   它是"白名单重建"的**声明式版本**，
    而我们已经有 `selfCheckDomain`（`shape.ts` 的模块加载期往返自检）做同一件事的**校验式版本**。
    ⇒ 两者**并存**：声明负责运行时宽容度，`selfCheckDomain` 负责"TS 接口加了字段但 schema 忘了"
    （[07 §7 第 1 条](./07-trust-and-roadmap.md) 那条最便宜的裁决）。
@@ -1403,7 +1401,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 
 | 路 | 席位 | 优点 | 缺点 |
 |---|---|---|---|
-| **A. 也在 `main` 里**（列表页内部导航） | `main` 的一个内部视图 | 不需要 sessionId；`tab.meta` 式导航（[13 §2.1](./13-layout-state.md) 的 `Tab.meta`） | 不能"一边看盘一边看回测" |
+| **A. 也在 `main` 里**（列表页内部导航） | `main` 的一个内部视图 | 不需要 sessionId；页面内导航 | 不能"一边看盘一边看回测" |
 | **B. 在会话作用域的右侧栏 tab** | `sidebar.right.pane.tab`（**scope: 'session'**） | **拿得到 `sessionId`**（`H/packages/client/ui-sidebar-right/src/client/contract/slots.ts:59-64`：`{ kind: 'keyed', scope: 'session', … }`）⇒ §10.3 的矛盾消失 | 右侧栏窄（净值曲线要能看） |
 | **C. 一个**窗口**（[04](./04-window-manager.md) 的窗口类型）** | `shell.overlay` 或画布 | 能并排、能浮 | ⚠️ [10 §4](./10-reference-review.md) 里 `canvas` 是独立插件；窗口的 `scope` 又是 `session`/`global`（[06 §2.1](./06-plugin-contract.md)），**绕不开同一个 owner 问题** |
 
@@ -1537,7 +1535,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 | 16 | **取消是幂等的** | 单测 | 连按两次 `cancel()`（`JobHooks.cancel` 契约逐字 *"Must be synchronous, idempotent"*，`jobs-types.ts`）⇒ 第二次无异常、状态不变 |
 | 17 | **`cancel` 不抛** | 单测 | 在"worker 已经死掉"的状态下 `cancel()` ⇒ 不抛（否则宿主的 `cancelForTeardown` 会打 *"work may be orphaned"*，`jobs-local.ts:672-680`） |
 | 18 | **`done` 绝不 reject** | 单测 | 让 `dispose()` 抛 ⇒ `done` 仍 resolve 成一个 `JobOutcome`（`tool-workflow.ts:295-297` 的形态） |
-| 19 | **`succeeded` 必须意味着结果已落盘** | 单测 | 让存储写失败 ⇒ `done` 返回 `{status:'failed', detail:'回测已完成，但结果没能存下来：…'}`（§6.5；[13 §14.3](./13-layout-state.md) 的"不许撒谎"） |
+| 19 | **`succeeded` 必须意味着结果已落盘** | 单测 | 让存储写失败 ⇒ `done` 返回 `{status:'failed', detail:'回测已完成，但结果没能存下来：…'}`（§6.5） |
 | 20 | **第 11 个并发 job 得到可断言文案** | 单测 | 假 jobs registry 报"每 owner 上限 10" ⇒ 界面文本里出现"你已经…"（不是裸异常） |
 | 21 | **进度是一行、明细走 log** | 单测 | 断言 `updateProgress` 的入参**不含换行**；`append` 只在"成交/阶段/警告"时被调 |
 | 22 | **ring 不会被打满** | 单测 | 一次 1000 步的 run ⇒ 断言 `append` 的总字节数 < 一个上限（并断言**逐笔明细不在 ring 里**） |
@@ -1562,9 +1560,9 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 |---|---|---|---|
 | 32 | **记录键含 workspace 且 workspace 是第一个 part** | 单测 | `backtestRunKey('ws-A', 'r1')` 的**反解**（`fromRecordKey`，`shape.ts:77-83`）逐 part 相等；并断言"按前缀删 `ws-A`"**不影响** `ws-B` 的记录 |
 | 33 | **round-trip 稳定** | 单测 | `record` → 规范字节 → 读回 → 再写字节 ⇒ **逐字节相同**（照 `nt/backtest-result.rs:1433-1437`：紧凑与 pretty 只有前者合法） |
-| 34 | **逐字段白名单重建** | 单测 | 造一份含未知字段的旧记录 ⇒ 未知字段**不出现**在重建结果里；含非法字段（非结构性）⇒ 降级到默认；结构性错 ⇒ 整条不可读**但磁盘上那份还在**（[13 §7、§10.4](./13-layout-state.md)） |
+| 34 | **逐字段白名单重建** | 单测 | 造一份含未知字段的旧记录 ⇒ 未知字段**不出现**在重建结果里；含非法字段（非结构性）⇒ 降级到默认；结构性错 ⇒ 整条不可读**但磁盘上那份还在** |
 | 35 | **domain version 一 bump 而不声明 compatibleVersions ⇒ 记录被丢弃** | 单测（**故意的**） | 这条断言宿主的行为（`[05 §3.4]` 逐字），存在的意义是**提醒实现者"bump 必须配套"** |
-| 36 | **`BacktestRecord.version` 与 domain version 不共用常量** | **构建期/静态检查** | 一条 lint 断言：两个常量不同名、不同模块（[13 §10.1](./13-layout-state.md) 的纪律） |
+| 36 | **`BacktestRecord.version` 与 domain version 不共用常量** | **构建期/静态检查** | 一条 lint 断言：两个常量不同名、不同模块 |
 | 37 | **回测的成交不进 `fills`** | 单测 | 跑一次 run ⇒ 断言 `fills` 表**零新增**（§9.4） |
 
 ### 12.6 UI（§10）
@@ -1584,7 +1582,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 | 43 | **真机跑一次完整回测**：真 `dsh web` + Playwright —— 点「跑一次」→ 看到 `StateDot ongoing` + 一行进度 → 点两次「停止」→ 进度停止且按钮回到平静态 → 再跑一次 → 详情页画出净值曲线与指标；全程**无 `pageerror`、无 console error** | **e2e** |
 
 **依据**：jsdom 复现不了 `StateDot` 的动画、ring 的实时流、以及 `main` 席位的真实挂载
-（[13 §15 第 18 条](./13-layout-state.md) 的同一条理由）。
+（同一条理由）。
 
 ---
 
@@ -1685,7 +1683,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 |---|---|---|---|
 | 1 | [§7.3](#73-让出点的实现形状照-listts) | `WORK_SLICE_MS` 可注入 | 我们的 `frame-batch.ts:22-24` 同一条纪律（"调度器必须注入"），据此推广到回测的分片调度器 |
 | 2 | [§9.3](#93-键怎么按工作区分区) | `backtestRunKey` 的第一个 part 是 workspaceId | [05 §10.1④](./05-data.md) 要求"删一个工作区 = 按前缀删记录"，而 `toRecordKey` 的 part 顺序有意义 ⇒ 前缀只能是第一个 part |
-| 3 | [§9.5](#95-版本与迁移引-13-10-的纪律) | `BacktestRecord.version` 是"第四处版本号" | [13 §10.1](./13-layout-state.md) 列了三处（键级 / payload / domain），回测记录的形状版本不属于其中任何一处，但它必须存在 |
+| 3 | [§9.5](#95-版本与迁移) | `BacktestRecord.version` 是"第三处版本号" | 前两处是键级 / domain，回测记录的形状版本不属于其中任何一处，但它必须存在 |
 | 4 | [§10.2](#102-进度视觉statedot--一行文本没有进度条组件) | `stopping` 复用 `ui-jobs` 的 attention 色 | `JobListAction.tsx:93-96` 的注释与 `:97-105` 的 `dotState()` 逐字是 `'stopping' → 'warning'`；但那是它的选择，我们照抄是"减少两个界面之间的差异"，不是被契约要求 |
 | 5 | [§10.3](#103--owner--sessionid-矛盾必须摆出来不替你们选) | 第四条路（host 半决定 owner） | `ui-jobs` 的 `kill` 已经是"client 只传 id，owner 在 host 侧解析"（`service.ts:73-76` + `jobs-local.ts:206`）。推广这条形状**需要一次设计确认**（RPC 上下文里有没有 sessionId），所以它是推断而不是结论 |
 | 6 | [§3.1](#31-要跑通一次回测最少需要什么) | `Instrument` 的"精度与 tick"是新增字段 | 契约层现有 `ids.ts` 的 `InstrumentId` 是身份标识；撮合要校验精度（`nt/matching-engine.rs:1472-1488`），而我们的 `Instrument` 目前没有这两个字段 —— 这是**缺口**，不是既有决定 |

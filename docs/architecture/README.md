@@ -3,10 +3,11 @@
 > 一句话：**一个核心插件 + 一族平级插件**。核心提供三样东西——
 > **数据基础架构**（host 半）、**窗口管理器**（client 半）与**交易/回测的宿主实现**；
 > 首页、行情、自选、资产、Pine、执行会话页签与各数据源**都是各自独立的插件**。
-> 原设想里「金融画布 / 画板 / dashboard / 回测引擎 / AI 交易引擎各占一个插件位」已不成立：
+> 原设想里「金融画布 / 画板 / dashboard / 回测引擎 / AI 交易引擎各占一个插件位」没有按此落地：
 > 回测与交易的账本/执行编排落在核心 [`host/backtest`](../../packages/dsh-invest/src/host/backtest/) /
-> [`host/trading`](../../packages/dsh-invest/src/host/trading/)（真实下单仍在 provider 执行器里），
-> 画布 / 画板 / dashboard 由窗口管理器与图表接缝承载（[11 §3](./11-layering.md)）。
+> [`host/trading`](../../packages/dsh-invest/src/host/trading/)（真实下单仍在 provider 执行器里）；
+> 金融画布是独立页面插件 [`dsh-invest-canvas`](../../packages/dsh-invest-canvas)；画板与 dashboard 未实现，
+> 窗口层只承载浮窗（[04](./04-window-manager.md)、[11 §3](./11-layering.md)）。
 
 ## 一页纸
 
@@ -75,7 +76,7 @@
 | 01 | [覆盖模型](01-scope.md) | 「全市场·全生命周期·时空全覆盖」的**可判定定义**与术语表 |
 | 02 | [仓库与包边界](02-repo.md) | monorepo 布局、三条依赖铁律、类型产物策略、构建与门禁 |
 | 03 | [核心插件](03-core-plugin.md) | 双半装载、两个服务面、与宿主槽位的映射、生命周期与版本协商 |
-| 04 | [窗口管理器](04-window-manager.md) | 窗口模型、承载面、几何写法、持久化、画布、明确的非目标 |
+| 04 | [窗口管理器](04-window-manager.md) | 窗口模型、承载面与层叠、帧坐标与 clamp、交互写法、持久化现状、画布、非目标与未做 |
 | 05 | [数据基础架构](05-data.md) | **分层目标与当前五块**、标识模型、Parquet 湖与滚动缓存、venue manifest 契约、归一化四条铁律 |
 | 06 | [子插件契约](06-plugin-contract.md) | 注册面（window / widget / dataView / nav / pages / instrumentDetail / chart 14 接缝）、描述符、数据声明、六条红线、两种真实插件形状 |
 | 07 | [信任与路线图](07-trust-and-roadmap.md) | T0–T3 信任等级**与现在的落点**、凭据与密钥纪律、审计、版本策略、M0–M7（已落地 / 剩余） |
@@ -83,7 +84,7 @@
 | 10 | [参照项目评审](10-reference-review.md) | 第二轮：OpenTerminal / stock-research-system / dsh-quant / nautilus_trader |
 | 11 | [层级与架构](11-layering.md) | **三段生命周期**、交易的「一套策略 × 三种执行器」、**插件层级**（核心 → 平级应用/数据源插件；回测与交易执行在核心 host） |
 | 12 | [用户数据](12-user-data.md) | **四类数据的认识论分类**（谁说的 / 能不能被推翻）与**现在的落点**（工作区文件 / 账本 / 凭据域），以及**还缺哪几张** |
-| 13 | [布局状态链路](13-layout-state.md) | 布局状态的设计稿：store 契约、reducer 清单、每分片 200ms 去抖、逐字段反序列化矩阵、版本与迁移、计数器三道防线、逃生口语义、与 `DockSurface` 的接缝、验收清单；**现状**是 nav 用 `localStorage`（`dsh-invest:nav:v1`），完整 layout store 尚未落盘 |
+| 13 | [布局状态：现状](13-layout-state.md) | 浏览器里已有的键（导航、路径、dataset 快照、子插件偏好）与失败行为；只在内存里的状态（窗口、页面栈）；窗口/页面布局仍未落盘 |
 | 14 | [回测](14-backtest.md) | 回测的完整规格：**用固定 as-of 取数把防前视从"运行纪律"变成"数据契约的性质"**、三种执行器与 `Executor` 契约归谁、最小组件清单、12 个注册面（照 `systemPrompt.section` / `llm.registerAdapter`）、**照 `ctx.jobs` 的生命周期**（进度一行 / 取消真 abort / `done` 不 reject）、执行位置三选一、确定性 13 个来源与"顺序 = 注册顺序"、结果记录与按工作区分区、UI 席位与 `owner`/`sessionId` 矛盾、验收清单。**现状**：核心 `host/backtest` 的 host 动作 + `ctx.investBacktestEngines` 注册面，不是独立包 |
 | 15 | [工作区／全局文件存储与整体架构](15-cache-and-architecture.md) | **任务 A**：**权威是文件** —— 工作区级产物（`fill` / `holding` / `providerConfig` / 回测结果）落**工作区目录**，`watchlist` 落**全局文件夹**；⇒ **不引入 cache 层**（nautilus 的 cache 是"从 event store 导出的写穿投影"，我们没有要导出的东西）、**不引入 event store 子系统**（不需要"再捕获一份"）、**`InvestDomainSpec` 整体退役**（四张表全部离开 domain）；`FileStore` 端口形状（窄必需 6，`append` 与 `replace` 是**两个原语**）+ 注册语义（adapter 模板）+ **四条要自建的能力**（原子写 / 版本戳与迁移 / 健康三态 / 往返自检）+ ★ **IO 端口是地基：不许第二套 `fs` 访问**；★ **`stock-research-system` 的存储实测**（核实的结论：**零 SQL / 零 ORM / 零迁移，走纯文件** ⇒ "文件路线"的**正面先例**）给出**六组我们漏掉的字段**（`revision`/`lastChange`、`source`、`evidence`、配对原始计数 b/c、改动前后**完整**快照、**rollup 双写**）、**三条写盘约定**（tmp+rename / **它不防丢更新** / 上限必须如实披露）、**三档失败语义**（缓存静默降级 / 台账不阻断 / **配置必须报**）；**任务 B**：对照 nautilus 的 `common`/`system` 分层、**遍历式构建期依赖断言**（我们**缺**的规则是"契约不得 import 实现"+ 更硬的"`node:fs` 只许出现在 IO 端口实现里"）、单写者 vs **会话/工作区两条分区轴**、窄必需该抄判据不该抄比例、配置纪律（`deny_unknown_fields` vs `.loose()`，以及**两者都抓不到的第三类**）、**与既有文档的 17 条差异** |
 | 16 | [存储证据与决策](16-storage-evidence.md) | **只记证据、不写结论**的四份调研汇总（nautilus / dsh-git / better-sidebar / stock-research-system）：容器与作用域、失败通道、密钥纪律、版本与迁移的逐条行号证据；裁决已写回 [15 §8](15-cache-and-architecture.md) |

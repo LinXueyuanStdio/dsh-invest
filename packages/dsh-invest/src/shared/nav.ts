@@ -1,9 +1,9 @@
 /**
  * 一级导航的**用户偏好**：形状、校验与合并规则（双半共享）。
  *
- * 落盘位置是浏览器 `localStorage`（键 `dsh-invest:nav:v1`），与图表布局同一层：
- * 导航顺序与显隐是「这台机器上的我」，不该跟着工作区/账号/备份走（见
- * `docs/architecture/13-layout-state.md` §1）。
+ * 落盘位置是浏览器 `localStorage`（键 `dsh-invest:nav:v1`），与路径、dataset 快照
+ * 这些查看偏好同一层：导航顺序与显隐是「这台机器上的我」，不该跟着工作区/账号/备份走
+ * （见 `docs/architecture/13-layout-state.md`）。
  *
  * 这里刻意只有纯函数：`nav-storage.ts` 用 `normalizeNavPreferenceInput` 校验写入、
  * `normalizeNavPreferencesDocument` 读回，`mergeNavPreferences` 把「注册表里有什么」

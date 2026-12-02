@@ -307,7 +307,7 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 | **`01-scope.md:221` 引用了一个不存在的 `D-14`**，把 `U-01` 说成「已裁定」而台账里它还是待裁决 | `U-01` 标成 ✅ 已裁定并指向 `D-04`；`01-scope` 改引 `U-01`。**`D-14` 现在是真号**（见下一行），不再是幽灵 |
 | **三处把 U 号写成了 D 号**：`08:30`（应为 [U-07](./architecture/08-engineering.md#u-07)）、`08:107`（应为 [U-11](../COMPATIBILITY.md#u-11)）、`08:153`（应为 [U-04](./architecture/08-engineering.md#u-04)） | 三处都改对 |
 | **另有三处把「B+C 数据源」记成 `D-04`**（`D-04` 是"核心 = 包"，数据源是 `D-02`）：`02-repo.md:116`、`12-user-data.md:26`、`:55` | 三处都改成 `D-02` |
-| **八个开放问题没有并进 09**，只散在各篇的「待你裁决」段里 | 并入原台账 §2.1 为 **`U-16`–`U-20`**（联动位默认值 / `home` 建议还是强制 / `paper`·`live` 归属 / 策略载体 / 订单意图+`unknown` 表）；`12` 的 tab 列表与 dashboard 状态那两条由 **`U-06`** 分流 —— 它在本轮**已被裁定**：**布局 + tab 列表进浏览器 `localStorage`，dashboard 等用户数据进 host storage domain**（注意这个结论**推翻了 [U-06](./architecture/04-window-manager.md#u-06) 自己的推荐**，原台账已按裁定改写，`D-13` 也补了范围限定）。原台账另加了编号纪律段：`D-xx` 只给已定、`U-xx` 只给待裁决、插入加后缀不重排 |
+| **八个开放问题没有并进 09**，只散在各篇的「待你裁决」段里 | 并入原台账 §2.1 为 **`U-16`–`U-20`**（联动位默认值 / `home` 建议还是强制 / `paper`·`live` 归属 / 策略载体 / 订单意图+`unknown` 表）；`12` 的 tab 列表与 dashboard 状态那两条由 **`U-06`** 分流 —— 它在本轮**已被裁定**：**布局 + tab 列表进浏览器 `localStorage`，dashboard 等用户数据进 host storage domain**（布局这一半没有实现，现状见 [13](./architecture/13-layout-state.md)）（注意这个结论**推翻了 U-06 自己的推荐**，原台账已按裁定改写，`D-13` 也补了范围限定）。原台账另加了编号纪律段：`D-xx` 只给已定、`U-xx` 只给待裁决、插入加后缀不重排 |
 | **`07:123` 自相矛盾**：说 `open()`/读写/三态「未做」，紧接着的 `:124-127` 把它们标成 ✅，而 `src/index.ts` 确实回报 `storage` | 改成一句指向下一格的正常说法 |
 | **`COMPATIBILITY §1` 的标题与表格滞后于它自己的正文**（正文写了「2026-10 修正」，标题仍是「没有准入门禁」） | 标题改为**「有准入门禁(2026-10 起)」**，表格补上两个 `dsh-*` peer 与「被预检审查」列，并把 `skippedBundles` 那段提为小节重点 |
 
@@ -331,7 +331,7 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 | 11 | **缓存键没有工作区维度**（`05` 要求缓存绝不跨工作区命中） | 潜在设计缺口 | 无待裁（`05` 已要求，实现未跟上） |
 | 12 | **子插件族 / 类型契约面** | 未开始 | [`U-05`](./architecture/02-repo.md#u-05) |
 | 13 | **门禁已开，但两个 peer 里有一个还没被用到**：`ui-primitives` 有真实 value import（关闭图标），而 `ui-dockkit` **在 `src`/`tests`/`scripts` 里一次都没被 import** | 决定与实现一致（[U-11](../COMPATIBILITY.md#u-11) 明确要两个），但**收益目前只有一个图标** | 决定已下（[`U-11`](../COMPATIBILITY.md#u-11) ✅ 已定）；要收窄范围得先改决定 |
-| 14 | **布局落盘与会话作用域窗口层**：规格已写到"照着敲代码"的粒度（[04 §5.0](./architecture/04-window-manager.md) + [13](./architecture/13-layout-state.md)，落点已定为 `localStorage`），**实现未做** | 决定已下（[U-06](./architecture/04-window-manager.md#u-06)），代码未动 | 无待裁；`07` M2 的 ⬜ 项 |
+| 14 | **布局落盘与会话作用域窗口层**：窗口与页面栈只在内存，布局落盘未做（[04 §5](./architecture/04-window-manager.md) + [13](./architecture/13-layout-state.md)） | 代码未动 | 无待裁；`07` M2 的 ⬜ 项 |
 
 ### 3.2 几条要多说两句的
 
@@ -360,12 +360,12 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 （第 5 条是 JSX 标识符检查）；而 [`08 §3.1`](./architecture/08-engineering.md) 列的「五条」里
 那条纯度门**并不存在**。）
 
-**第 10 · 窗口层的位置。** [`04 §3`](./architecture/04-window-manager.md) 已经用证据裁定：
-外壳**必须**挂在会话作用域的席位（`sidebar.right.pane.tab`）上，因为工作区要从 `sessionId` 推出来，
-而 **root 席位（含 `shell.overlay`）拿不到 `sessionId`** —— 它把「挂在 `shell.overlay`」
-明确改判为**错的位置**。而代码**仍然挂在那里**（`src/client/index.ts` 的 `dsh-invest.windows` 席位），
-[`07` M2](./architecture/07-trust-and-roadmap.md) 也把它记成一个还没做的 ⬜ 项。
-这不是「缺一个功能」，是**现行实现已被自己的文档推翻**，值得单独记一笔。
+**第 10 · 窗口层的位置。** [`04 §0.6`](./architecture/04-window-manager.md) 已用证据说明：
+外壳挂在会话作用域的席位（`sidebar.right.pane.tab`）上，因为工作区要从 `sessionId` 推出来，
+而 **root 席位（含 `shell.overlay`）拿不到 `sessionId`**；窗口层今天仍在 `shell.overlay`，
+只画 `global` 浮窗（`src/client/index.ts` 的 `dsh-invest.windows` 席位），
+[`07` M2](./architecture/07-trust-and-roadmap.md) 把它记成一个还没做的 ⬜ 项。
+这属于承载面尚未落地，不是缺一个可有可无的功能。
 
 **第 11 · 缓存键缺工作区维度。** [`05-data.md:259`](./architecture/05-data.md) 把这条标成
 「★ 缓存绝不能跨工作区命中。**这条比①更硬，而且错了不会报错**」。

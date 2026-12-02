@@ -316,10 +316,9 @@ cordis.patch.yml             the bundle patch that inserts the plugin row into a
   0.2.0-rc.2", and the price is that an older host **skips the plugin silently** (see "Host
   version requirement" above). The service surfaces are still reached through optional seams
   and re-proved at the point of use; a primitive is value-imported only where it is genuinely
-  used (today, the window's close icon), and that import **must be real** — declaring a peer
-  without using it only makes the preflight read us in exchange for nothing. `dockkit`
-  (`DockSurface`) is the next consumer; its acceptance checklist against the host's behaviour
-  is architecture doc 04 §2.6.9.
+  used (the window close icon, the notification icons and close button), and that import
+  **must be real** — declaring a peer without using it only makes the preflight read us in
+  exchange for nothing. `dockkit` is unused (it appears only in `package.json` peer/dev).
 - **`ctx.inject` never blocks on an optional capability.** `sidebarRightTabs`, `locale` and
   `configForms` are all deferred, and each is re-proved before use; a missing one degrades
   (no tab / English / default preferences) instead of leaving the fiber pending.
