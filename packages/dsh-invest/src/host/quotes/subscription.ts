@@ -29,6 +29,13 @@ export interface QuotesSubscriptionOptions {
   readonly hub: Pick<InvestHub, 'subscribe'>;
   readonly quoteService: Pick<QuoteService, 'readRows'>;
   readonly marketOf?: (venue: string, ticker: string) => string | undefined;
+  /**
+   * 这个 venue 有没有分时数据。
+   *
+   * 只有日线的场所(例如 SSE 的 ETF)分时价格不会变,按 refreshSec 轮询纯属浪费:
+   * 日线本身缓存 60 秒,轮询节奏跟着它走就够了。缺省当作有分时。
+   */
+  readonly intradayOf?: (venue: string) => boolean;
   readonly schedule: (fn: () => void, ms: number) => () => void;
   readonly now?: () => number;
   readonly emit: (frame: { quotes: readonly WatchlistQuote[] }, meta: { asOf: number }) => void;
@@ -233,6 +240,9 @@ function mergeTicker(
  * @param options - 行、字段、上游与回调。
  * @returns 句柄；`stop()` 后不再发帧。
  */
+/** 只有日线时的轮询节奏;与 `bar-quotes` 的日线缓存 TTL 对齐。 */
+const DAILY_ONLY_POLL_MS = 60_000;
+
 export function createQuotesSubscription(options: QuotesSubscriptionOptions): QuotesSubscription {
   const now = options.now ?? Date.now;
   const intervalMs = options.refreshSec * 1_000;
@@ -304,6 +314,9 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   };
 
   const startPoll = (group: Group, supported: readonly string[]): void => {
+    const cadence = options.intradayOf?.(group.venue) === false
+      ? Math.max(intervalMs, DAILY_ONLY_POLL_MS)
+      : intervalMs;
     let cancel: (() => void) | undefined;
     let inFlight = false;
     const run = async (): Promise<void> => {
@@ -319,11 +332,11 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
         reportedError = true;
         options.error('upstream-error', `报价源 ${group.venue} 不可用`);
       }
-      cancel = options.schedule(() => { void run(); }, intervalMs);
+      cancel = options.schedule(() => { void run(); }, cadence);
     };
     pollNow.push(() => { void run(); });
     cleanups.add(() => { cancel?.(); });
-    cancel = options.schedule(() => { void run(); }, intervalMs);
+    cancel = options.schedule(() => { void run(); }, cadence);
   };
 
   const startTicker = async (group: Group, row: QuoteReadRow, supported: readonly string[]): Promise<void> => {
