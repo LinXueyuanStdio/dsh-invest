@@ -222,6 +222,34 @@ function disposerOf(value: unknown): (() => void) | undefined {
   return undefined;
 }
 
+/** 长任务观察器只装一次。 */
+let longTasksObserved = false;
+
+/**
+ * 观察 ≥1 秒的主线程长任务,各写一条诊断。
+ *
+ * 切页「卡住几秒」在浏览器里就是一条长任务;事后只能靠 client.log 复现它。
+ * @param thresholdMs - 低于它不记(默认 1000)。
+ */
+export function observeLongTasks(thresholdMs = 1000): void {
+  if (longTasksObserved || typeof PerformanceObserver !== 'function') return;
+  longTasksObserved = true;
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (entry.duration < thresholdMs) continue;
+        const page = document.querySelector('[data-page]')?.getAttribute('data-page');
+        reportToHost('ui.longtask', {
+          ms: Math.round(entry.duration),
+          ...(page === null || page === undefined ? {} : { page }),
+        });
+      }
+    }).observe({ type: 'longtask', buffered: true });
+  } catch {
+    /* 没有 longtask 的内核:少一条诊断,不影响页面 */
+  }
+}
+
 /** 重置桥与计数(只给测试用)。 */
 export function resetDiagnosticsForTest(): void {
   active?.dispose();
