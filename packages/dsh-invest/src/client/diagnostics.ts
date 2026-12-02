@@ -277,9 +277,21 @@ export function observeLongTasks(thresholdMs = 1000): void {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries() as Array<PerformanceEntry & {
         readonly blockingDuration?: number;
+        readonly renderStart?: number;
+        readonly styleAndLayoutStart?: number;
         readonly scripts?: readonly LoafScript[];
       }>) {
         if (entry.duration < 500) continue;
+        /*
+         * 8 秒级的长帧在 LoAF 里常常没有脚本归属 —— 那是绘制/布局或 GC。把
+         * render/style-layout 的起点记下来,才能分开「脚本跑满」与「排版跑满」。
+         */
+        const renderMs = entry.renderStart === undefined
+          ? undefined
+          : Math.round(entry.startTime + entry.duration - entry.renderStart);
+        const layoutMs = entry.renderStart === undefined || entry.styleAndLayoutStart === undefined
+          ? undefined
+          : Math.round(entry.startTime + entry.duration - entry.styleAndLayoutStart);
         const scripts = (entry.scripts ?? [])
           .map((script) => ({
             fn: script.sourceFunctionName,
@@ -293,6 +305,8 @@ export function observeLongTasks(thresholdMs = 1000): void {
         reportToHost('ui.loaf', {
           ms: Math.round(entry.duration),
           blocking: Math.round(entry.blockingDuration ?? 0),
+          ...(renderMs === undefined ? {} : { renderMs }),
+          ...(layoutMs === undefined ? {} : { layoutMs }),
           ...(visiblePageId() === undefined ? {} : { page: visiblePageId() }),
           ...(scripts.length === 0 ? {} : { scripts }),
         });

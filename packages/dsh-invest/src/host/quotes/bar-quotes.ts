@@ -150,6 +150,15 @@ function hintsFor(scope: WatchlistScope): { cwd: string } {
 /** 行情名的查询上限:超过就先显示 ticker(目录读取在后台继续)。 */
 const NAME_LOOKUP_TIMEOUT_MS = 1_500;
 
+/**
+ * 场所明确说不支持的周期。
+ *
+ * 每次询价都会重读分钟线(读不到再退小时线),对不支持的场所就是每 5 秒两次必败
+ * 的上游调用 —— 它们不会自己变好。记一段时间,期间不再问。
+ */
+const unsupportedTimeframes = new Map<string, number>();
+const UNSUPPORTED_TTL_MS = 10 * 60_000;
+
 /** 一次可选读取的结果:调用方决定失败是致命还是降级。 */
 type BarRead =
   | { readonly ok: true; readonly bars: readonly FeedBar[] }
@@ -166,6 +175,14 @@ async function readBars(
   window?: { readonly from: number; readonly to: number },
   ttlMs?: number,
 ): Promise<BarRead> {
+  const unsupportedKey = `${parsed.venue}\u0000${timeframe}`;
+  const unsupportedUntil = unsupportedTimeframes.get(unsupportedKey);
+  if (unsupportedUntil !== undefined) {
+    if (Date.now() < unsupportedUntil) {
+      return { ok: false, message: `${parsed.venue} 不支持周期 ${timeframe}` };
+    }
+    unsupportedTimeframes.delete(unsupportedKey);
+  }
   try {
     const result = await feed.bars({
       venue: parsed.venue,
@@ -179,6 +196,10 @@ async function readBars(
     return { ok: true, bars: result.bars };
   } catch (error) {
     const message = describeError(error);
+    const code = typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { readonly code?: unknown }).code)
+      : '';
+    if (code === 'not-covered') unsupportedTimeframes.set(unsupportedKey, Date.now() + UNSUPPORTED_TTL_MS);
     warn(`[dsh-invest] 自选 ${parsed.venue}:${parsed.ticker} 的${label}读取失败:${message}`);
     return { ok: false, message };
   }

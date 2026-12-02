@@ -158,6 +158,29 @@ describe('instrumentId 解析', () => {
 });
 
 describe('真实行情', () => {
+  it('场所说不支持的周期不再每轮重问(自选每 5 秒会询一次价)', async () => {
+    const calls: string[] = [];
+    const feed: HostFeed = {
+      async bars(query: FeedQuery): Promise<FeedResult> {
+        calls.push(query.timeframe);
+        if (query.timeframe === '1' || query.timeframe === '60') {
+          throw Object.assign(new Error(`venue ${query.venue} 不支持周期 ${query.timeframe}`), { code: 'not-covered' });
+        }
+        return { asOf: FRESH, bars: dailyBars() };
+      },
+      async symbolInfo() { return { description: 'NOFEED' }; },
+    } as unknown as HostFeed;
+    const source = createFeedQuoteSource({ feed: async () => feed, now: () => FRESH });
+    const first = await source.quote({ scope, instrumentIds: ['nofeed:510300'] as never });
+    expect(first).toHaveLength(1);
+    const afterFirst = calls.length;
+    await source.quote({ scope, instrumentIds: ['nofeed:510300'] as never });
+    expect(calls.filter((timeframe) => timeframe === '1')).toHaveLength(1);
+    expect(calls.filter((timeframe) => timeframe === '60')).toHaveLength(1);
+    expect(calls.filter((timeframe) => timeframe === 'D')).toHaveLength(2);
+    expect(afterFirst).toBe(3);
+  });
+
   it('最新价来自 1 分钟线;前收来自 D-1;开高低量来自 D', async () => {
     const { feed } = makeRuntime({ feed: makeFeed() });
     const source = createFeedQuoteSource({ feed, now: () => FRESH });
