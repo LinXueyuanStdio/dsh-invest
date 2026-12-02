@@ -2,7 +2,7 @@
  * 资产表面:加载态、hero、构成带、账户/策略切换、组合账目、对账与可重试失败。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { AssetSurface } from '../../src/client/components/asset-surface.tsx';
@@ -10,6 +10,7 @@ import { RECON_TTL_MS } from '../../src/client/components/warnings.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import { createAssetSettings } from '../../src/client/settings.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
+import { writePortfolioCache } from '../../src/client/portfolio-cache.ts';
 import type { InstrumentId } from 'dsh-invest/client/service';
 import type { AssetError, AssetPortfolio, InvestPortfoliosApi, InvestQuotesApi } from '../../src/client/types.ts';
 import type { LiveSessionApi } from '../../src/client/live-session-api.ts';
@@ -17,6 +18,11 @@ import { ACCOUNT_WIRE, BODY, STRATEGY_WIRE, type PortfoliosFrameFixture } from '
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
+
+beforeEach(() => {
+  // 缓存跨用例不该互相看见:这里是同一个 jsdom。
+  window.localStorage.clear();
+});
 
 afterEach(() => {
   mounted?.unmount();
@@ -200,6 +206,47 @@ describe('加载与 hero', () => {
     await settle();
     expect(view.queryAll('.dsh-invest-asset-book-row')).toHaveLength(0);
     expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(2);
+  });
+});
+
+describe('挂载时的缓存', () => {
+  it('先画上次成功的那一帧,不空着等第一帧', () => {
+    writePortfolioCache('/work/demo', {
+      portfolios: BODY.portfolios,
+      failures: BODY.failures,
+      updatedAt: 1_760_000_000_000,
+    });
+    const view = render(silentApi());
+    const text = view.text();
+    expect(text).toContain('$10,500.00');
+    expect(text).toContain('Paper · Main');
+    expect(text).not.toContain(DICT_EN['asset.loading']);
+    // 缓存只负责先画:读还在路上,刷新按钮仍然转。
+    expect(view.query('.dsh-invest-asset-icon-button.is-refreshing')).not.toBeNull();
+  });
+
+  it('新帧写回缓存,下一次挂载先画它', async () => {
+    const first = render(fakeApi());
+    await settle();
+    expect(first.text()).toContain('$10,500.00');
+    first.unmount();
+    mounted = undefined;
+
+    const second = render(silentApi());
+    expect(second.text()).toContain('$10,500.00');
+    expect(second.text()).not.toContain(DICT_EN['asset.loading']);
+  });
+
+  it('缓存的那一帧不是今天时,更新时刻带日期', () => {
+    const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60_000;
+    writePortfolioCache('/work/demo', {
+      portfolios: BODY.portfolios,
+      failures: [],
+      updatedAt: threeDaysAgo,
+    });
+    const view = render(silentApi());
+    const header = view.query('.dsh-invest-asset-updated');
+    expect(header?.textContent).toMatch(/\d{2}-\d{2} \d{2}:\d{2}/);
   });
 });
 

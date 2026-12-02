@@ -29,7 +29,7 @@ import type {
   InvestPortfoliosApi,
   InvestQuotesApi,
 } from '../types.ts';
-import { formatClock } from '../format.ts';
+import { formatClock, formatDateTime, sameLocalDay } from '../format.ts';
 import {
   compositionOf,
   concentrationOf,
@@ -44,6 +44,7 @@ import {
   type PositionSort,
 } from '../model.ts';
 import { useAssetKit, type LocaleSource } from '../viewkit.ts';
+import { readPortfolioCache, writePortfolioCache } from '../portfolio-cache.ts';
 import { useAssetSettings, type AssetSettingsStore } from '../settings.ts';
 import { observePanelVisibility } from '../visibility.ts';
 import { AssetBook } from './book.tsx';
@@ -104,6 +105,24 @@ const NO_FAILURES: readonly AssetFailure[] = [];
 /** 一次读取的初始状态。 */
 function initialState(): SurfaceState {
   return { status: 'loading', refreshing: true, updatedAt: 0 };
+}
+
+/**
+ * 挂载时的起点:有上次成功的一帧就先画它,读还在路上。
+ *
+ * 交易所慢的时候,空页比旧数据更糟 —— 旧数据的时刻会如实画在页头。
+ * @param workspace - 当前工作区。
+ * @returns 展示状态。
+ */
+function initialStateFor(workspace: string | undefined): SurfaceState {
+  const cached = readPortfolioCache(workspace);
+  if (cached === undefined) return initialState();
+  return {
+    status: 'ready',
+    data: { portfolios: cached.portfolios, failures: cached.failures },
+    refreshing: true,
+    updatedAt: cached.updatedAt,
+  };
 }
 
 /** 没有报价时的稳定空表。 */
@@ -184,7 +203,7 @@ function usePortfolios(
   unavailableText: { readonly current: string },
   notify: () => void,
 ): { state: SurfaceState; refresh: () => void } {
-  const [state, setState] = useState<SurfaceState>(initialState);
+  const [state, setState] = useState<SurfaceState>(() => initialStateFor(workspace));
   const [attempt, setAttempt] = useState(0);
   const subRef = useRef<{ stop(): void; refresh(): void } | undefined>(undefined);
   const downRef = useRef(false);
@@ -208,18 +227,24 @@ function usePortfolios(
     const scopeChanged = scopeRef.current !== workspace;
     scopeRef.current = workspace;
     setState((prev) => (scopeChanged
-      ? initialState()
+      ? initialStateFor(workspace)
       : { ...prev, status: prev.data === undefined ? 'loading' : prev.status, refreshing: true, error: undefined }));
     const sub = api?.subscribe({
       ...(workspace === undefined ? {} : { workspace }),
     }, {
       onPortfolios(frame, meta) {
         downRef.current = false;
+        const updatedAt = meta.asOf ?? Date.now();
         setState({
           status: 'ready',
           data: { portfolios: frame.portfolios, failures: frame.failures },
           refreshing: false,
-          updatedAt: meta.asOf ?? Date.now(),
+          updatedAt,
+        });
+        writePortfolioCache(workspace, {
+          portfolios: frame.portfolios,
+          failures: frame.failures,
+          updatedAt,
         });
         if (notifyNext.current) {
           notifyNext.current = false;
@@ -572,7 +597,11 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
           )}
           <span className="dsh-invest-asset-updated">
             {updatedAt > 0
-              ? t('asset.updated', { time: formatClock(updatedAt, locale) })
+              ? t('asset.updated', {
+                time: sameLocalDay(updatedAt, Date.now())
+                  ? formatClock(updatedAt, locale)
+                  : formatDateTime(updatedAt, locale),
+              })
               : t('asset.neverUpdated')}
           </span>
           <button

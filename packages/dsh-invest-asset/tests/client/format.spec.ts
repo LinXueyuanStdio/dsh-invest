@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MISSING,
   formatClock,
+  formatDateTime,
   formatMoney,
   formatMultiple,
   formatPct,
@@ -15,6 +16,7 @@ import {
   formatSignedMoney,
   formatWeight,
   pnlTone,
+  sameLocalDay,
 } from '../../src/client/format.ts';
 
 describe('金额', () => {
@@ -87,6 +89,28 @@ describe('时间与配色', () => {
       second: '2-digit',
       hour12: false,
     }).format(at));
+  });
+
+  it('跨天的时间带月日,不把昨天的帧说成今天', () => {
+    expect(formatDateTime(0)).toBe(MISSING);
+    expect(formatDateTime(Number.NaN)).toBe(MISSING);
+    const at = Date.UTC(2026, 11, 1, 13, 47);
+    // 期望值用同一个 Intl 口径算,不绑定跑测试的机器在哪个时区。
+    const parts = new Intl.DateTimeFormat('en-US', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(at);
+    const pick = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
+    expect(formatDateTime(at)).toBe(`${pick('month')}-${pick('day')} ${pick('hour')}:${pick('minute')}`);
+  });
+
+  it('sameLocalDay 只认同一个本地日期', () => {
+    const noon = new Date(2026, 11, 1, 12, 0, 0).getTime();
+    expect(sameLocalDay(noon, noon + 60 * 60_000)).toBe(true);
+    expect(sameLocalDay(noon - 13 * 60 * 60_000, noon)).toBe(false);
   });
 
   it('0 是 flat,NaN 不冒充 up', () => {
