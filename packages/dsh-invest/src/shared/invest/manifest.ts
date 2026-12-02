@@ -21,7 +21,7 @@ import type { ExecutorScope, TradingExecutor } from '../../host/trading/executor
 import type { ExchangeAdapter } from '../../host/trading/exchange-registry.ts';
 import type { DetailLive, DetailLivePorts, DetailPorts } from '../../shared/detail.ts';
 import type { LocalizedText } from '../locale.ts';
-import type { CatalogField } from './catalog.ts';
+import type { CatalogErrorCode, CatalogField } from './catalog.ts';
 import type {
   DepthSnapshot,
   DetailQuery,
@@ -227,6 +227,13 @@ export interface HistoryCaps {
 export interface CatalogFacet {
   readonly caps: CatalogCaps;
   list(market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]>;
+  /**
+   * 把 provider 的异常折成目录错误码。
+   *
+   * 缺凭据 / 凭据无效 / 无权限要显式说出来：宿主据此暂停自动刷新。缺省时宿主按
+   * 错误上的 `code` 与 HTTP 状态兜底（401/403/402/404 与常见的 token 文案）。
+   */
+  classifyError?(error: unknown): CatalogErrorCode | undefined;
 }
 
 /** 一次历史读取。 */

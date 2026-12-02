@@ -60,13 +60,29 @@ function runOf(slot: CatalogSlotState | undefined): ScheduleRunView | undefined 
   };
 }
 
+/** 暂停自动刷新时给用户的下一步。 */
+function blockedText(code: string | undefined): LocalizedText {
+  if (code === 'unconfigured') {
+    return { zh: '缺少凭据，已暂停自动刷新', en: 'Missing credential; auto refresh paused' };
+  }
+  if (code === 'unauthorized') {
+    return { zh: '凭据无效，已暂停自动刷新', en: 'Credential rejected; auto refresh paused' };
+  }
+  if (code === 'forbidden') {
+    return { zh: '凭据无权限，已暂停自动刷新', en: 'Credential lacks permission; auto refresh paused' };
+  }
+  return { zh: '源不支持该目录，已暂停自动刷新', en: 'Source does not cover this catalog; auto refresh paused' };
+}
+
 /** 一个 slot 的声明子项。 */
 function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefined): ScheduleChild {
   const nextAt = instantOf(slot?.nextRefreshAt);
   const lastRun = runOf(slot);
   const detail: LocalizedText = slot === undefined
     ? { zh: '等待首次刷新', en: 'Waiting for first refresh' }
-    : slot.generation <= 0
+    : slot.blocked === true
+      ? blockedText(slot.lastError?.code)
+      : slot.generation <= 0
       ? slot.state === 'failed'
         ? { zh: '首次刷新失败', en: 'First refresh failed' }
         : { zh: '等待首次刷新', en: 'Waiting for first refresh' }
@@ -80,7 +96,7 @@ function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefine
     id: declaration.id,
     title: declaration.title,
     cadence: cadenceText(declaration.cadence),
-    status: slot?.state === 'failed' ? 'error' : 'active',
+    status: slot?.blocked === true ? 'paused' : slot?.state === 'failed' ? 'error' : 'active',
     ...(nextAt === undefined ? {} : { nextAt }),
     ...(lastRun === undefined ? {} : { lastRun }),
     detail,
@@ -122,7 +138,9 @@ export function catalogScheduleDeclaration(catalog: CatalogService): SchedulePro
     cadence: CADENCE,
     status: () => {
       if (!catalog.available()) return 'disabled';
-      return [...snapshot().states.values()].some((slot) => slot.state === 'failed') ? 'error' : 'active';
+      const states = [...snapshot().states.values()];
+      if (states.some((slot) => slot.state === 'failed' && slot.blocked !== true)) return 'error';
+      return states.some((slot) => slot.state === 'failed') ? 'paused' : 'active';
     },
     nextAt: () => {
       let next: number | undefined;

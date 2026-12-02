@@ -52,6 +52,7 @@ function service(): CatalogService {
     revision: () => 7,
     scheduler: () => ({ running: true, pending: 0, active: 0, queued: 0, inflight: 0, lastTickMs: 0 }),
     slotForVenue: () => undefined,
+    resume: () => 0,
   };
 }
 

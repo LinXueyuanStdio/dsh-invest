@@ -105,13 +105,19 @@ function statusBody(service: CatalogService, withSources = false): Record<string
     warming: {
       running,
       total: slots.length,
-      done: slots.filter((slot) => slot.state !== 'refreshing' && slot.state !== 'failed').length,
-      failed: slots.filter((slot) => slot.state === 'failed').length,
+      done: slots.filter((slot) => slot.blocked === true
+        || (slot.state !== 'refreshing' && slot.state !== 'failed')).length,
+      failed: slots.filter((slot) => slot.state === 'failed' && slot.blocked !== true).length,
+      blocked: slots.filter((slot) => slot.blocked === true).length,
       pending: scheduler.pending,
       active: scheduler.active,
       failures: slots
         .filter((slot) => slot.lastError !== undefined)
-        .map((slot) => ({ venue: slot.id, message: slot.lastError!.message })),
+        .map((slot) => ({
+          venue: slot.id,
+          message: slot.lastError!.message,
+          ...(slot.blocked === true ? { blocked: true } : {}),
+        })),
     },
   };
 }

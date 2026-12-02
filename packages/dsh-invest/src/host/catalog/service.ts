@@ -38,6 +38,8 @@ export interface CatalogServiceOptions {
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
   readonly concurrency?: number;
+  /** 启动/挂载时检查一个 venue 现在有没有可用凭据；只用于恢复 unconfigured 的 slot。 */
+  readonly credentialsReady?: (venue: string) => boolean | Promise<boolean>;
 }
 
 /** 服务面。 */
@@ -71,6 +73,8 @@ export interface CatalogService {
   subscribe(listener: (event: CatalogEvent) => void): () => void;
   registerVenue(registration: CatalogVenueRegistration): () => void;
   slotForVenue(venue: string, market?: string): string | undefined;
+  /** 配置变化后恢复某个 venue 被暂停的 slot；返回恢复的数量。 */
+  resume(venue: string): number;
 }
 
 /**
@@ -109,9 +113,29 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
   });
 
+  /**
+   * 只恢复 `unconfigured` 的 slot：启动时凭据已经在了（例如改了 .env 后重启）。
+   * `unauthorized` / `forbidden` 需要配置写入的通知或手动刷新，不能靠“还在不在”判断。
+   */
+  const rearm = (ids: readonly string[]): void => {
+    if (options.credentialsReady === undefined) return;
+    for (const id of ids) {
+      const state = store.slot(id);
+      if (state?.blocked !== true || state.lastError?.code !== 'unconfigured') continue;
+      void Promise.resolve(options.credentialsReady(state.venue))
+        .then((ready) => {
+          if (ready) coordinator.refresh([id], { force: true });
+        })
+        .catch(() => { /* 配置读不出来就等下一次写入通知 */ });
+    }
+  };
+
   return {
     available: () => store.available(),
-    start: () => coordinator.start(),
+    start() {
+      coordinator.start();
+      rearm(registry.slots().map((slot) => slot.id));
+    },
     close() {
       void coordinator.stop();
       registry.dispose();
@@ -195,6 +219,7 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
        */
       const fresh: string[] = [];
       const due: string[] = [];
+      const blocked: string[] = [];
       for (const slot of slots) {
         const decl = registry.slot(slot);
         if (decl === undefined) continue;
@@ -204,12 +229,28 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
           fresh.push(slot);
           continue;
         }
+        if (state.blocked === true) {
+          blocked.push(slot);
+          continue;
+        }
         if (state.nextRefreshAt === undefined || state.nextRefreshAt <= now()) due.push(slot);
       }
       if (fresh.length > 0) coordinator.warm(fresh);
       if (due.length > 0) coordinator.refresh(due);
+      if (blocked.length > 0) rearm(blocked);
       return dispose;
     },
     slotForVenue: (venue, market) => registry.slotFor(venue, market)?.id,
+    resume(venue) {
+      const wanted = venue.trim();
+      if (wanted === '') return 0;
+      const ids = registry.slots()
+        .filter((slot) => slot.venue === wanted || slot.venue.startsWith(`${wanted}.`))
+        .map((slot) => slot.id)
+        .filter((id) => store.slot(id)?.blocked === true);
+      if (ids.length === 0) return 0;
+      coordinator.refresh(ids, { force: true });
+      return ids.length;
+    },
   };
 }

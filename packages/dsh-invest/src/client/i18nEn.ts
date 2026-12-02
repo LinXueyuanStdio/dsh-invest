@@ -1864,6 +1864,7 @@ export const DICT_EN = {
   'add.manualFailed': 'Could not add',
   'add.indexing': 'Indexing {done}/{total}',
   'add.indexFailed': '{n} sources failed to index: {venues}',
+  'add.indexBlocked': '{n} sources paused (missing credential or permission)',
   'add.results': '{n} results',
   'add.favourites': 'Favourites',
   'add.market.cn': 'A-shares',

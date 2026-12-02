@@ -570,3 +570,96 @@ describe('catalog coordinator: 租约与事件', () => {
     expect(seen).not.toContain('revision');
   });
 });
+
+describe('catalog coordinator: 配置类错误', () => {
+  it('缺凭据标 blocked、清掉下一次，不再自动重试', async () => {
+    const scheduled: Array<{ nextRefreshAt?: number | null; blocked?: boolean; state?: string }> = [];
+    const store = {
+      snapshot: () => undefined,
+      claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
+      release: () => {},
+      due: () => [],
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: () => undefined,
+      schedule: (_id: string, next: { nextRefreshAt?: number | null; blocked?: boolean; state?: string }) => {
+        scheduled.push(next);
+      },
+      record: () => {},
+      commit: async () => { throw new Error('should not commit'); },
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const source = {
+      id: 'provider:sse:etf',
+      classifyError: () => 'unconfigured' as const,
+      read: async () => { throw new Error('缺少 Token'); },
+    };
+    const registry = {
+      slot: () => slot, slots: () => [slot], sources: () => [source],
+    } as unknown as CatalogSourceRegistry;
+    const service = createCatalogCoordinator({
+      store, registry,
+      arbiter: { order: async () => [source] } as unknown as CatalogArbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+      groupSpacingMs: 0,
+    });
+    service.start();
+    service.refresh([slot.id]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await service.stop();
+    expect(scheduled).toContainEqual(expect.objectContaining({
+      nextRefreshAt: null,
+      blocked: true,
+      state: 'failed',
+    }));
+  });
+
+  it('启动时不重排 blocked 的 slot', async () => {
+    const reads: string[] = [];
+    const blocked = {
+      id: slot.id, venue: 'sse', market: 'etf', generation: 0, rows: 0,
+      asOf: 1, indexedAt: 1, bytes: 0, digest: '', state: 'failed', stale: false,
+      missing: [], source: '', contributors: [], blocked: true, failures: 1,
+      lastError: { code: 'unconfigured', message: '缺少 Token', at: 1 },
+    };
+    const store = {
+      snapshot: () => undefined,
+      claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
+      release: () => {},
+      due: () => [],
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: () => blocked,
+      schedule: () => {},
+      record: () => {},
+      commit: async () => { throw new Error('should not commit'); },
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const registry = {
+      slot: () => slot,
+      slots: () => [slot],
+      sources: () => [{ id: 'provider:sse:etf', read: async () => { reads.push(slot.id); throw new Error('x'); } }],
+    } as unknown as CatalogSourceRegistry;
+    const service = createCatalogCoordinator({
+      store, registry,
+      arbiter: { order: async (_decl: CatalogSlotDecl, sources: readonly unknown[]) => sources } as unknown as CatalogArbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+      warmSpacingMs: 0,
+      groupSpacingMs: 0,
+    });
+    service.start();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await service.stop();
+    expect(reads).toEqual([]);
+  });
+});

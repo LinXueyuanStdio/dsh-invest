@@ -62,6 +62,27 @@ describe('catalog 的内置任务声明', () => {
     expect(declaration.nextAt()).toBeUndefined();
   });
 
+  it('被暂停的 slot 说清原因，且没有 nextAt', () => {
+    const declaration = catalogScheduleDeclaration(catalogOf(
+      [decl('sse:equity', 'sse', 'equity')],
+      [slot({
+        blocked: true,
+        state: 'failed',
+        lastError: { code: 'unconfigured', message: '缺少 Token', at: 1 },
+        failures: 1,
+      })],
+    ));
+    const child = declaration.children?.()[0];
+    expect(child?.detail).toEqual({
+      zh: '缺少凭据，已暂停自动刷新',
+      en: 'Missing credential; auto refresh paused',
+    });
+    expect(child?.status).toBe('paused');
+    expect(child?.nextAt).toBeUndefined();
+    expect(declaration.status()).toBe('paused');
+    expect(declaration.nextAt()).toBeUndefined();
+  });
+
   it('以最早的下次刷新为 nextAt，并补上 slot 状态', () => {
     const declaration = catalogScheduleDeclaration(catalogOf(
       [decl('sse:equity', 'sse', 'equity'), decl('sse:etf', 'sse', 'etf')],

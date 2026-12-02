@@ -36,13 +36,40 @@ export type CatalogInstrumentStatus = (typeof CATALOG_STATUSES)[number];
 /** 一个 slot 当前处于哪一个可见状态。 */
 export type CatalogState = 'active' | 'stale' | 'degraded' | 'refreshing' | 'failed';
 
-/** 目录读取失败码；与数据集面同一套可重试语义。 */
+/** 目录读取失败码；配置/凭据类错误不会自动重试。 */
 export type CatalogErrorCode =
   | 'rate-limited'
   | 'not-covered'
   | 'unconfigured'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'bad-args'
   | 'upstream-error'
   | 'malformed';
+
+/**
+ * 重试不会变好的错误码。
+ *
+ * 缺 token、token 无效、token 没权限、源本来就不覆盖这个市场：这些要等用户改配置、
+ * 换 token 或 provider 升级，自动轮询只会反复撞同一面墙。
+ */
+export const CATALOG_BLOCKING_ERROR_CODES = [
+  'unconfigured',
+  'unauthorized',
+  'forbidden',
+  'not-covered',
+  'bad-args',
+] as const;
+
+/**
+ * 这个错误码是否应该暂停自动刷新。
+ * @param code - 目录错误码。
+ * @returns 属于配置/权限类时为 true。
+ */
+export function isCatalogBlockingError(code: string | undefined): boolean {
+  return code !== undefined
+    && (CATALOG_BLOCKING_ERROR_CODES as readonly string[]).includes(code);
+}
 
 /** 标准化后的目录行。 */
 export interface CatalogRow {
@@ -167,6 +194,8 @@ export interface CatalogSlotState {
   readonly failures?: number;
   /** 连续几代内容没有变化；成功提交时递增，内容变化时归零。 */
   readonly unchangedStreak?: number;
+  /** 配置/权限类错误，自动刷新已暂停；下一次只在配置变化或手动刷新时尝试。 */
+  readonly blocked?: boolean;
 }
 
 /** 目录行的一次读取上下文。 */
