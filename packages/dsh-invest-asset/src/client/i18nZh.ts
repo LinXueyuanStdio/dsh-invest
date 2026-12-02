@@ -19,7 +19,6 @@ export const DICT_ZH = {
   'asset.retry': '重试',
   'asset.updated': '更新于 {time}',
   'asset.neverUpdated': '尚未读取',
-  'asset.autoHint': '每 {sec} 秒刷新一次',
   'asset.subscriptionUnavailable': '资产订阅不可用。',
   'asset.notify.refreshed': '资产已刷新。',
 
@@ -108,8 +107,6 @@ export const DICT_ZH = {
   'settings.title': '资产',
   'settings.loading': '正在读取设置…',
   'settings.unavailable': '设置服务不可用;当前显示默认值。',
-  'settings.refreshSec': '刷新间隔(秒)',
-  'settings.refreshSecHint': '1–300 秒',
   'settings.density': '密度',
   'settings.densityComfortable': '舒适',
   'settings.densityCompact': '紧凑',

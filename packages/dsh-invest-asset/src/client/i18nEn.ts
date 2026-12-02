@@ -20,7 +20,6 @@ export const DICT_EN = {
   'asset.retry': 'Retry',
   'asset.updated': 'Updated {time}',
   'asset.neverUpdated': 'Not read yet',
-  'asset.autoHint': 'Refreshes every {sec}s',
   'asset.subscriptionUnavailable': 'Asset subscription is unavailable.',
   'asset.notify.refreshed': 'Assets refreshed.',
 
@@ -109,8 +108,6 @@ export const DICT_EN = {
   'settings.title': 'Assets',
   'settings.loading': 'Reading settings…',
   'settings.unavailable': 'Settings service unavailable; showing defaults.',
-  'settings.refreshSec': 'Refresh interval (seconds)',
-  'settings.refreshSecHint': '1–300 seconds',
   'settings.density': 'Density',
   'settings.densityComfortable': 'Comfortable',
   'settings.densityCompact': 'Compact',
