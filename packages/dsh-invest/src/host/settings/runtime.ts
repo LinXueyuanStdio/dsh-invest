@@ -3,7 +3,8 @@
  *
  * 这一层存在的理由是把「设置」与「依赖它的出站」绑在**同一个根**上:
  *
- * · 设置文件在 `<workspace>/.dsh/invest/settings.json`,工作区按会话解析;
+ * · 全局设置 `~/.dsh/invest/settings.json` 放数据源/连接，工作区
+ *   `<workspace>/.dsh/invest/settings.json` 只放 proxy;
  * · 行情缓存与出站探针都必须用**这个工作区**的代理/数据源配置;
  * · 改完设置后,下一次取行情要拿到按新配置建好的实例(否则代理或 baseUrl 的改动
  *   要重启宿主才生效)。
@@ -30,9 +31,9 @@ import { createSharedFeed, type LakeReaderLike } from '../feed/shared-feed.ts';
 import type { LiveRegistry } from '../feed/live-registry.ts';
 import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
 import { hostGate as processHostGate, type HostGate, type HostGateSnapshot } from '../feed/host-gate.ts';
-import { globalCacheDir, investDir } from '../paths.ts';
+import { globalCacheDir, globalInvestDir, investDir } from '../paths.ts';
 import type { WorkspaceHints } from '../workspace.ts';
-import { createSettingsStore, type SettingsStore } from './store.ts';
+import { createSettingsStore, createSplitSettingsStore, type SettingsStore } from './store.ts';
 
 /** 构造参数。 */
 export interface InvestRuntimeOptions {
@@ -122,12 +123,30 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
   const stores = new Map<string, SettingsStore>();
   const feeds = new Map<string, FeedEntry>();
+  /*
+   * 全局设置（除 proxy 外）只有一份；工作区 settings 只写 proxy。
+   * 全局 store 必须跨根共用，否则两个工作区各缓存一份，后写的覆盖先写的。
+   */
+  const globalSettingsFile = join(globalInvestDir(), 'settings.json');
+  const globalSettingsStore = createSettingsStore({
+    file: globalSettingsFile,
+    warn,
+    projectWrite: (settings) => {
+      const { proxy: _proxy, ...rest } = settings;
+      return rest;
+    },
+  });
 
   /** 根 → 设置存储(同一根必须共用同一个实例,否则内存缓存会互相覆盖)。 */
   const storeFor = (root: string): SettingsStore => {
     let store = stores.get(root);
     if (store === undefined) {
-      store = createSettingsStore({ file: join(investDir(root), 'settings.json'), warn });
+      store = createSplitSettingsStore({
+        globalFile: globalSettingsFile,
+        globalStore: globalSettingsStore,
+        workspaceFile: join(investDir(root), 'settings.json'),
+        warn,
+      });
       stores.set(root, store);
     }
     return store;
