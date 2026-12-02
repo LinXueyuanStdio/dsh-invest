@@ -34,6 +34,7 @@
  */
 
 import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import {
@@ -257,7 +258,13 @@ import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts
 import { watchlistFieldCatalog, type WatchlistFieldDecl } from './shared/watchlist-fields.ts';
 import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
-import { SESSION_HEADER, WORKSPACE_HEADER, decodeWorkspaceHeader } from './shared/session.ts';
+import {
+  LIVE_EXECUTOR_SESSION_ID,
+  SESSION_HEADER,
+  WORKSPACE_HEADER,
+  decodeWorkspaceHeader,
+  isLiveExecutorSession,
+} from './shared/session.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
 import {
   INVEST_API_VERSION,
@@ -1098,10 +1105,10 @@ export interface InvestHandlerExtras {
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
   /** 工作区实盘会话；缺席时 `POST /trading/live-session` 回 503。 */
   liveSession?: (hints: WorkspaceHints, input: { readonly agentSessionId?: string }) => Promise<
-    | { readonly ok: true; readonly executorSessionId: string; readonly reused: boolean }
+    | { readonly ok: true; readonly reused: boolean }
     | { readonly ok: false; readonly code: string; readonly message: string }
   >;
-  liveSessionStatus?: (hints: WorkspaceHints) => Promise<{ readonly running: boolean; readonly executorSessionId?: string }>;
+  liveSessionStatus?: (hints: WorkspaceHints) => Promise<{ readonly running: boolean }>;
   /** 新的执行会话 HTTP 面；缺席时 `/executor-sessions*` 回 503。 */
   executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
   /** 执行会话的权益曲线；按账户采样，`agent`/`account` 是读取过滤。 */
@@ -4169,14 +4176,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
 
   /**
-   * 全局实盘会话的数据根：`~/.dsh/invest/live`。
+   * 全局实盘会话的数据根：`~/.dsh/invest/live`，固定 id `live`。
    *
-   * 它只有一条 running 的会话；old generations 留在同一个库里作历史。账户与执行器
-   * 仍来自创建它的工作区，工作区路径写在 header 的 `policies.live` 里。
+   * 只有一条日志，没有创建/停止/换代；账户与执行器仍来自创建它的工作区，
+   * 工作区路径写在 header 的 `policies.live` 里。
    */
-  const LIVE_SESSION_PREFIX = 'es_live_';
   const liveDataDir = (): string => join(globalInvestDir(), 'live');
-  const isLiveSessionId = (id: string): boolean => id.startsWith(LIVE_SESSION_PREFIX);
   let livePersistence: ExecutorSessionPersistence | undefined;
   const livePersistenceFor = (): ExecutorSessionPersistence => {
     livePersistence ??= createSqliteExecutorSessionPersistence({
@@ -4185,7 +4190,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
     return livePersistence;
   };
-  const liveWorkspaces = new Map<string, string>();
+  let liveWorkspaceCache: string | undefined;
 
   function liveWorkspaceOf(header: ExecutorSessionHeader): string | undefined {
     const value = header.policies['live']?.value;
@@ -4194,36 +4199,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return typeof workspace === 'string' && workspace.startsWith('/') ? workspace : undefined;
   }
 
-  async function liveRecords(): Promise<readonly {
-    readonly sessionId: string;
-    readonly state: string;
-    readonly header: ExecutorSessionHeader;
-  }[]> {
-    const persistence = livePersistenceFor();
-    const rows: Array<{ sessionId: string; state: string; header: ExecutorSessionHeader }> = [];
-    for (const summary of await persistence.list()) {
-      const header = await persistence.readHeader(summary.sessionId);
-      if (header !== undefined) {
-        rows.push({ sessionId: summary.sessionId, state: summary.state, header });
-        const workspace = liveWorkspaceOf(header);
-        if (workspace !== undefined) liveWorkspaces.set(summary.sessionId, workspace);
-      }
-    }
-    return rows;
-  }
-
-  async function liveWorkspaceFor(id: string, fallback: string): Promise<string> {
-    const cached = liveWorkspaces.get(id);
-    if (cached !== undefined) return cached;
-    const header = await livePersistenceFor().readHeader(id).catch(() => undefined);
+  async function liveWorkspaceFor(fallback: string): Promise<string> {
+    if (liveWorkspaceCache !== undefined) return liveWorkspaceCache;
+    const header = await livePersistenceFor().readHeader(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
     const workspace = (header === undefined ? undefined : liveWorkspaceOf(header)) ?? fallback;
-    liveWorkspaces.set(id, workspace);
+    liveWorkspaceCache = workspace;
     return workspace;
   }
 
-  /** 一条实盘会话所属的执行会话栈；它的数据根固定是 `~/.dsh/invest/live`。 */
-  async function liveStackFor(id: string, fallbackRoot: string): Promise<ExecutorStack> {
-    return executorStackFor(await liveWorkspaceFor(id, fallbackRoot), liveDataDir());
+  /** 实盘会话所属的执行会话栈；数据根固定是 `~/.dsh/invest/live`。 */
+  async function liveStackFor(fallbackRoot: string): Promise<ExecutorStack> {
+    return executorStackFor(await liveWorkspaceFor(fallbackRoot), liveDataDir());
   }
 
   const executorHostFor = (root: string): ExecutorSessionHost => executorStackFor(root).host;
@@ -4235,7 +4221,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 重读整份日志 —— 那个值只有 session 句柄给得了，persistence 的读是异步的。
    */
   const executorApiFor = async (root: string, id: string): Promise<ExecutorSessionApi> => {
-    const stack = isLiveSessionId(id) ? await liveStackFor(id, root) : executorStackFor(root);
+    const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
     const cached = executorApis.get(`${stack.key}\u0000${id}`);
     if (cached !== undefined) return cached;
     const { host, persistence } = stack;
@@ -4337,7 +4323,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
-    const store = isLiveSessionId(executorSessionId) ? equityStoreForData(liveDataDir()) : equityStoreFor(root);
+    const store = isLiveExecutorSession(executorSessionId) ? equityStoreForData(liveDataDir()) : equityStoreFor(root);
     const api = await executorApiFor(root, executorSessionId).catch(() => undefined);
     const view = api === undefined ? undefined : await api.snapshot(executorSessionId).catch(() => undefined);
     if (view !== undefined) {
@@ -4386,7 +4372,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
     };
     const stackOf = async (id: string): Promise<ExecutorStack> =>
-      (isLiveSessionId(id) ? await liveStackFor(id, root) : executorStackFor(root));
+      (isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root));
     return {
       async list() {
         const host = executorHostFor(root);
@@ -4412,6 +4398,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         return rows;
       },
       async stop(id) {
+        if (isLiveExecutorSession(id)) return false;
         const stack = await stackOf(id);
         const changed = await stack.host.stop(id);
         if (changed) executorApis.delete(`${stack.key}\u0000${id}`);
@@ -4483,6 +4470,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         try {
           if (input.purpose === 'live') {
             throw new Error('live session is managed from the asset page');
+          }
+          if (input.sessionId === LIVE_EXECUTOR_SESSION_ID) {
+            throw new Error('session id "live" is reserved');
           }
           const liveAccounts = input.accounts.filter((account) => account.mode === 'live');
           if (liveAccounts.length > 0) {
@@ -4569,27 +4559,30 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     };
   };
   /**
-   * 全局实盘会话：账户由当前工作区已连接的 live 交易所派生，没有策略。
+   * 全局实盘会话：固定 id `live`，数据在 `~/.dsh/invest/live`。
    *
-   * 数据在 `~/.dsh/invest/live`，全机只有一条 running；换工作区打开时复用它，
-   * 执行器与账户仍来自创建它的那个工作区（header 的 `policies.live.workspace`）。
+   * 它只有一条日志，没有创建/停止/换代；已经存在就直接复用。创建它的工作区
+   * 写在 `policies.live.workspace`，执行器与账户仍从那个工作区取。
    */
   const liveSessionFor = async (
     hints: WorkspaceHints,
     agentSessionId?: string,
   ): Promise<
-    | { readonly ok: true; readonly executorSessionId: string; readonly reused: boolean }
+    | { readonly ok: true; readonly reused: boolean }
     | { readonly ok: false; readonly code: string; readonly message: string }
   > => {
     const currentRoot = await resolveWorkspace.resolve(hints);
-    const records = await liveRecords();
-    const running = records.find((record) => record.state === 'running');
-    if (running !== undefined) {
-      const stack = await liveStackFor(running.sessionId, currentRoot);
-      if (agentSessionId !== undefined && agentSessionId !== '') {
-        await stack.host.link(running.sessionId, agentSessionId);
+    const existing = await livePersistenceFor().readHeader(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
+    if (existing !== undefined) {
+      const stat = await livePersistenceFor().stat(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
+      if (stat?.state !== 'running') {
+        return { ok: false, code: 'live-session-terminal', message: '实盘会话不在运行状态。' };
       }
-      return { ok: true, executorSessionId: running.sessionId, reused: true };
+      const stack = await liveStackFor(currentRoot);
+      if (agentSessionId !== undefined && agentSessionId !== '') {
+        await stack.host.link(LIVE_EXECUTOR_SESSION_ID, agentSessionId);
+      }
+      return { ok: true, reused: true };
     }
     const runtime = tradingRuntimeFor(currentRoot);
     const accounts = (await runtime.accounts.read()).items
@@ -4631,15 +4624,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         instruments: [],
       });
     }
-    const previous = records
-      .filter((record) => record.header.purpose === 'live')
-      .map((record) => record.header.generation);
-    const generation = previous.length === 0 ? 1 : Math.max(...previous) + 1;
     const riskMode = accounts.some((account) => account.defaultRiskRuleId === 'human-approval')
       ? 'human-approval'
       : accounts[0]!.defaultRiskRuleId;
     const header = buildExecutorSessionHeader({
-      sessionId: `${LIVE_SESSION_PREFIX}${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+      sessionId: LIVE_EXECUTOR_SESSION_ID,
       by: 'human',
       purpose: 'live',
       ...(agentSessionId === undefined || agentSessionId === '' ? {} : { agents: [agentSessionId] }),
@@ -4649,21 +4638,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         scheduler: { version: 1, value: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
         live: { version: 1, value: { workspace: currentRoot } },
       },
-      generation,
     });
     const stack = executorStackFor(currentRoot, liveDataDir());
-    const handle = await stack.host.create(header, 'human');
-    liveWorkspaces.set(handle.id, currentRoot);
-    return { ok: true, executorSessionId: handle.id, reused: false };
+    await stack.host.create(header, 'human');
+    liveWorkspaceCache = currentRoot;
+    return { ok: true, reused: false };
   };
 
   const liveSessionStatusFor = async (
     _hints: WorkspaceHints,
-  ): Promise<{ readonly running: boolean; readonly executorSessionId?: string }> => {
-    const running = (await liveRecords()).find((record) => record.state === 'running');
-    return running === undefined
-      ? { running: false }
-      : { running: true, executorSessionId: running.sessionId };
+  ): Promise<{ readonly running: boolean }> => {
+    if (!existsSync(join(liveDataDir(), 'sessions.sqlite'))) return { running: false };
+    const stat = await livePersistenceFor().stat(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
+    return { running: stat?.state === 'running' };
   };
   /* v8 ignore stop */
   const riskRules = createRiskRuleRegistry();
@@ -5333,21 +5320,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           executorEquity: executorEquityFor,
           decideExecutorApproval: async (hints, id, actionId, outcome) => {
             const root = await resolveWorkspace.resolve(hints);
-            const stack = isLiveSessionId(id) ? await liveStackFor(id, root) : executorStackFor(root);
+            const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
             return executorApprovals.get(stack.key)?.decide(id, actionId, outcome) ?? false;
           },
           setExecutorApprovalPolicy: async (hints, id, actionId, policy) => {
             const root = await resolveWorkspace.resolve(hints);
-            const stack = isLiveSessionId(id) ? await liveStackFor(id, root) : executorStackFor(root);
+            const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
             return executorApprovals.get(stack.key)?.setPolicy(id, actionId, policy) ?? false;
           },
           controlExecutorSession: async (hints, id) => {
+            if (isLiveExecutorSession(id)) return false;
             const root = await resolveWorkspace.resolve(hints);
-            return (isLiveSessionId(id) ? await liveStackFor(id, root) : executorStackFor(root)).host.stop(id);
+            return executorStackFor(root).host.stop(id);
           },
           fireExecutorWebhook: async (hints, id, triggerId, input) => {
             const root = await resolveWorkspace.resolve(hints);
-            return (isLiveSessionId(id) ? await liveStackFor(id, root) : executorStackFor(root)).host.fireWebhook(id, triggerId, input);
+            return (isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root)).host.fireWebhook(id, triggerId, input);
           },
           exchanges: exchangesFor,
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),

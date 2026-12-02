@@ -1,8 +1,8 @@
 /**
- * 用户故事：实盘执行会话是全机的，数据落在 `~/.dsh/invest/live`。
+ * 用户故事：实盘执行会话是全机唯一的 `live`，数据落在 `~/.dsh/invest/live`。
  *
  * 隔离工作区里写一张已连接的 live 账户卡（执行器用 Binance 的现货 live 工厂），
- * 点「实盘」后应当创建一条 `es_live_` 会话，页面能打开，库在临时 DSH_HOME 下。
+ * 点「实盘」后应当创建固定 id `live` 的会话，页面能打开，库在临时 DSH_HOME 下。
  */
 
 import { mkdir, stat, writeFile } from 'node:fs/promises';
@@ -43,11 +43,12 @@ test.describe('US-9 全局实盘会话', () => {
     await surface.locator('.dsh-invest-asset-live-button').click();
     const created = await post;
     expect(created.status()).toBe(200);
-    const body = await created.json() as { executorSessionId: string; reused: boolean };
-    expect(body.executorSessionId).toMatch(/^es_live_/);
+    const body = await created.json() as { reused: boolean };
     expect(body.reused).toBe(false);
 
     await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 20_000 });
+    // 实盘没有 Stop。
+    await expect(page.getByRole('button', { name: /Stop|停止/ })).toHaveCount(0);
     await expect(errors, errors.join('\n')).toEqual([]);
     expect((await stat(join(home, 'invest', 'live', 'sessions.sqlite'))).isFile()).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('us9-live-global.png'), fullPage: true });
@@ -65,9 +66,9 @@ test.describe('US-9 全局实盘会话', () => {
     await button.click();
     const created = await post;
     expect(created.status()).toBe(200);
-    const body = await created.json() as { executorSessionId: string; reused: boolean };
+    const body = await created.json() as { reused: boolean };
     expect(body.reused).toBe(true);
-    expect(body.executorSessionId).toMatch(/^es_live_/);
     await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: /Stop|停止/ })).toHaveCount(0);
   });
 });

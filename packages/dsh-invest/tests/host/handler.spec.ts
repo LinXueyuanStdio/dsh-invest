@@ -1532,7 +1532,7 @@ describe('实盘会话路由', () => {
       trading: async () => createTestRuntime({ root }),
       liveSession: async (hints) => {
         seen.push(hints);
-        return { ok: true, executorSessionId: 'es_live', reused: false };
+        return { ok: true, reused: false };
       },
       liveSessionStatus: async (hints) => {
         seen.push(hints);
@@ -1545,7 +1545,7 @@ describe('实盘会话路由', () => {
     };
     const created = await request(custom, { method: 'POST', url: '/trading/live-session', headers, body: '{}' });
     expect(created.statusCode).toBe(200);
-    expect(json(created)).toMatchObject({ ok: true, executorSessionId: 'es_live' });
+    expect(json(created)).toMatchObject({ ok: true, reused: false });
     const status = await request(custom, { url: '/trading/live-session', headers });
     expect(status.statusCode).toBe(200);
     expect(json(status)).toEqual({ running: false });

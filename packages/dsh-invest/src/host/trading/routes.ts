@@ -150,10 +150,10 @@ export async function handleTradingRoute(
     readonly instrumentIdOf?: (venue: string, ticker: string) => string | undefined;
     /** 工作区实盘会话：账户由已连接的 live 交易所派生。 */
     readonly liveSession?: (input: { readonly agentSessionId?: string }) => Promise<
-      | { readonly ok: true; readonly executorSessionId: string; readonly reused: boolean }
+      | { readonly ok: true; readonly reused: boolean }
       | { readonly ok: false; readonly code: string; readonly message: string }
     >;
-    readonly liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }>;
+    readonly liveSessionStatus?: () => Promise<{ readonly running: boolean }>;
   } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
