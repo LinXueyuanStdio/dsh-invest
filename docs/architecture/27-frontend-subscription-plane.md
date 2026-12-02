@@ -362,9 +362,8 @@ schema/id）；默认推给所有 linked agent（违反不订阅不推送）；�
 ### D-75 · 资产页订阅组合视图
 
 **决定**：新增核心自有 kind `portfolios`（structured key：`refreshSec` + 可选 `workspace`，delivery latest，v1）。
-宿主侧一条订阅：首帧读一次 `runtime.portfolioViews()`，之后由执行会话 `fill/fill` append 与账户/策略写入
-触发重算，按 `refreshSec` 节流成最新快照。资产页删掉页面侧 `setTimeout` 链，`refreshSec` 从「轮询间隔」
-改成「推送节流下限」，手动刷新走 `refresh` 帧。
+宿主侧一条订阅：首帧读一次 `runtime.portfolioViews()`，之后按 `refreshSec` 周期重读（D-76 修订了
+原先「成交/写入才重算」的触发方式）。资产页删掉页面侧 `setTimeout` 链，手动刷新走 `refresh` 帧。
 
 **为什么**：组合是核心从成交与账户快照派生的视图；私有 kind 给的是交易所原始流（没有账户/策略轴、
 paper 不可用、长桥的 balance/positions 是 30s 快照），在浏览器里拼装会把成交重放与对账复制一份。
@@ -410,3 +409,14 @@ paper 不可用、长桥的 balance/positions 是 30s 快照），在浏览器�
 - 上游广播池（前一篇）：[`docs/websocket/index.html`](../websocket/index.html)
 - 数据源插件契约：[17-data-source-plugins.md](./17-data-source-plugins.md)
 - 存储与架构裁定：[15-cache-and-architecture.md](./15-cache-and-architecture.md)
+
+### D-76 · 组合视图按周期重读（D-75 的修订）
+
+**决定**：`portfolios` 订阅按 `refreshSec` 周期重读 `runtime.portfolioViews()`；`refreshSec` 回到
+「轮询周期」的原语义。成交/账户写入不再单独驱动一条上游。
+
+**为什么**：持仓的现价与未实现盈亏取场地的标记价，价格变化不产生任何写入事件。只挂 `fill/fill`
+会让资产页的现价、市值与盈亏停在上一次成交的时刻，看起来像数据链路断了。
+
+**后果**：每个活跃订阅每个周期读一次账户快照（live 账户会打一次交易所 REST）；同一工作区与周期的
+多个页面仍由 mux 身份合并成一条上游。`refreshSec` 上限仍是 300 秒。

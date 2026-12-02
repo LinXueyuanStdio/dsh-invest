@@ -1,5 +1,5 @@
 /**
- * 组合 kind：只收 refreshSec 与 workspace，身份含工作区与节流值。
+ * 组合 kind：只收 refreshSec 与 workspace，身份含工作区与刷新周期。
  * @module tests/host/mux/kinds/portfolios
  */
 
@@ -62,7 +62,7 @@ describe('规划器', () => {
     });
   });
 
-  test('身份含工作区与节流值；同身份可共用上游', async () => {
+  test('身份含工作区与刷新周期；同身份可共用上游', async () => {
     const planner = createPortfoliosPlanner({
       workspaceOf: async () => '/work/demo',
       openSubscription: () => ({ stop() {}, mode: 'stream', intervalMs: 5_000 }),

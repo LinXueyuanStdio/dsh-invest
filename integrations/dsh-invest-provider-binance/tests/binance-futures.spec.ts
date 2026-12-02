@@ -383,6 +383,28 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
   });
 
+  it('account 行不带 markPrice 时从 notional 还原标记价', async () => {
+    const { fetch } = exchange({
+      '/fapi/v2/account': () => reply({
+        totalWalletBalance: '10',
+        totalMarginBalance: '50',
+        positions: [
+          { symbol: 'BTCUSDT', positionAmt: '2', entryPrice: '100', notional: '240' },
+          { symbol: 'ETHUSDT', positionAmt: '-2', entryPrice: '100', unrealizedProfit: '-40' },
+        ],
+      }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
+      cash: 10,
+      equity: 50,
+      positions: [
+        { instrumentId: 'BTC/USDT:USDT', qty: 2, avgPrice: 100, markPrice: 120, notional: 240 },
+        { instrumentId: 'ETH/USDT:USDT', qty: -2, avgPrice: 100, markPrice: 120, notional: 240 },
+      ],
+    });
+  });
+
   it('最多读 maxPositions 个仓位,认不出的符号原样保留', async () => {
     const responses: Record<string, unknown> = {
       totalWalletBalance: '1',

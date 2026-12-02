@@ -1,11 +1,11 @@
 /**
- * 组合视图的宿主订阅：首帧读一次全量，之后由变更信号驱动重算。
+ * 组合视图的宿主订阅：首帧立刻读一次，之后按 `refreshSec` 周期重读。
  *
- * `refreshSec` 是推送节流的**下限**：一次落定后，这段时间内的变更合并成一次尾随
- * 重算；手动 `refresh()` 绕过节流。没有定时链 —— 没有变更就没有上游读取。
+ * 为什么不是「有变更才读」：持仓估值用的是场地的标记价，价格自己会动，而价格
+ * 变化不产生任何写入事件。只挂在 `fill/fill` 上，页面的现价、未实现盈亏与权益
+ * 就会停在上一次成交的时刻。周期重读把行情变化一并带出来。
  *
- * 上游是 `runtime.portfolioViews()`（成交重放 + 账户快照）。变更信号由装配侧接：
- * 执行会话的 `fill/fill` append 与账户/策略写入。
+ * 上游是 `runtime.portfolioViews()`（成交重放 + 账户快照）。
  *
  * @module dsh-invest/host/trading/portfolio-stream
  */
@@ -21,9 +21,7 @@ export interface PortfolioSnapshot {
 /** 构造参数。 */
 export interface PortfolioStreamOptions {
   readonly read: () => Promise<PortfolioSnapshot>;
-  /** 变更信号；缺席时只有首帧与手动刷新。 */
-  readonly watchChanges?: (listener: () => void) => () => void;
-  /** 推送节流下限（秒）。 */
+  /** 重读周期（秒），也是两次推送之间的最小间隔。 */
   readonly refreshSec: number;
   readonly emit: (frame: PortfolioSnapshot, meta: { readonly asOf: number }) => void;
   readonly status?: (state: 'live' | 'retrying' | 'down') => void;
@@ -41,18 +39,13 @@ export interface PortfolioSubscription {
   readonly intervalMs: number;
 }
 
-/** 只有成交会改变组合视图；订单状态与检查点不会。 */
-export function changesPortfolios(eventType: string): boolean {
-  return eventType === 'fill/fill';
-}
-
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 /**
  * 造一条组合订阅。
- * @param options - 读面、变更信号、节流与回调。
+ * @param options - 读面、变更信号、周期与回调。
  * @returns 句柄；`stop()` 后不再发帧。
  */
 export function createPortfolioSubscription(options: PortfolioStreamOptions): PortfolioSubscription {
@@ -60,29 +53,32 @@ export function createPortfolioSubscription(options: PortfolioStreamOptions): Po
   const intervalMs = Math.max(1, Math.round(options.refreshSec)) * 1_000;
   let stopped = false;
   let reading = false;
-  /** 读的过程中又来了变更：落定后再跑一轮（按节流）。 */
-  let rerun = false;
   /** 读的过程中手动刷新：落定后立刻再读一次。 */
   let rerunImmediate = false;
-  /** 已排的尾随重算；同一时刻最多一个。 */
+  /** 已排的下一拍；同一时刻最多一个。 */
   let pending = false;
   let cancel: (() => void) | undefined;
-  let lastEmitAt = 0;
   let reportedError = false;
+
+  const scheduleNext = (): void => {
+    if (stopped || pending) return;
+    pending = true;
+    cancel = options.schedule(() => {
+      pending = false;
+      cancel = undefined;
+      void run();
+    }, intervalMs);
+  };
 
   const run = async (): Promise<void> => {
     if (stopped) return;
-    if (reading) {
-      rerun = true;
-      return;
-    }
+    if (reading) return;
     reading = true;
     try {
       const snapshot = await options.read();
       if (stopped) return;
-      lastEmitAt = now();
       reportedError = false;
-      options.emit(snapshot, { asOf: lastEmitAt });
+      options.emit(snapshot, { asOf: now() });
     } catch (error) {
       if (stopped) return;
       if (!reportedError) {
@@ -94,42 +90,13 @@ export function createPortfolioSubscription(options: PortfolioStreamOptions): Po
       if (stopped) return;
       if (rerunImmediate) {
         rerunImmediate = false;
-        rerun = false;
         void run();
         return;
       }
-      if (rerun) {
-        rerun = false;
-        schedule();
-      }
+      scheduleNext();
     }
   };
 
-  const schedule = (): void => {
-    if (stopped || pending) return;
-    pending = true;
-    const wait = Math.max(0, lastEmitAt + intervalMs - now());
-    cancel = options.schedule(() => {
-      pending = false;
-      cancel = undefined;
-      void run();
-    }, wait);
-  };
-
-  const changed = (): void => {
-    if (stopped) return;
-    if (reading) {
-      rerun = true;
-      return;
-    }
-    if (now() - lastEmitAt >= intervalMs) {
-      void run();
-      return;
-    }
-    schedule();
-  };
-
-  const unwatch = options.watchChanges?.(changed);
   void run();
 
   return {
@@ -138,7 +105,6 @@ export function createPortfolioSubscription(options: PortfolioStreamOptions): Po
       stopped = true;
       cancel?.();
       cancel = undefined;
-      unwatch?.();
     },
     refresh() {
       if (stopped) return;
@@ -147,7 +113,6 @@ export function createPortfolioSubscription(options: PortfolioStreamOptions): Po
         cancel = undefined;
         pending = false;
       }
-      rerun = false;
       if (reading) {
         rerunImmediate = true;
         return;

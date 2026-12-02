@@ -96,6 +96,15 @@ test.describe('US-2 资产页的版面', () => {
     await rows.nth(0).click();
     await expect(surface.locator('.dsh-invest-asset-position')).toHaveCount(3);
 
+    // 收起全部:再点一次已展开的行,两个组合都收起来,页面不自动弹回第一个。
+    await rows.nth(0).click();
+    await expect(rows.nth(0)).toHaveAttribute('aria-expanded', 'false');
+    await expect(rows.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    await expect(surface.locator('.dsh-invest-asset-position')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('asset-collapsed.png'), fullPage: true });
+    await rows.nth(0).click();
+    await expect(surface.locator('.dsh-invest-asset-position')).toHaveCount(3);
+
     // 深色:背景交给宿主令牌,不能还是白底。
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(200);

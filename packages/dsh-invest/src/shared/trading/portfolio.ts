@@ -212,14 +212,22 @@ export function buildAccountPortfolio(input: {
 }): PortfolioView {
   const equity = input.equity;
   const rows = input.positions
-    .map((position) => ({
-      instrumentId: position.instrumentId,
-      qty: position.qty,
-      avgPrice: position.avgPrice,
-      markPrice: position.markPrice,
-      notional: position.notional,
-      unrealizedPnl: (position.markPrice - position.avgPrice) * position.qty,
-    }))
+    .map((position) => {
+      /*
+       * `HoldingView.notional` 是**敞口大小**（空头也取正），风控的 reduce-only
+       * 判据依赖它。组合视图要的是有符号名义，net 才对得上多空；符号从 qty 补，
+       * 金额本身仍用执行器给的口径（COIN-M 的 notional 不是 qty × 标记价）。
+       */
+      const notional = position.qty < 0 ? -Math.abs(position.notional) : Math.abs(position.notional);
+      return {
+        instrumentId: position.instrumentId,
+        qty: position.qty,
+        avgPrice: position.avgPrice,
+        markPrice: position.markPrice,
+        notional,
+        unrealizedPnl: (position.markPrice - position.avgPrice) * position.qty,
+      };
+    })
     .sort((left, right) => (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0));
   const positions: PortfolioPosition[] = rows.map((position) => ({
     ...position,

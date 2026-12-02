@@ -583,7 +583,17 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         // 空仓的 positionAmt 是 0;它们不是「持仓」,画出来只会是噪声。
         if (symbol === '' || qty === 0) continue;
         const avgPrice = rest.numberField(position, 'entryPrice') ?? 0;
-        const markPrice = rest.numberField(position, 'markPrice') ?? avgPrice;
+        /*
+         * `/fapi/v2/account` 的 position 行不带 `markPrice`：只读它会让现价永远等于
+         * 开仓价、未实现盈亏恒为 0。这一行同时给了 `notional`（= 标记价 × 数量）
+         * 与 `unrealizedProfit`，从任一个都能还原出当下的标记价。
+         */
+        const notional = rest.numberField(position, 'notional');
+        const unrealized = rest.numberField(position, 'unrealizedProfit');
+        const markPrice = rest.numberField(position, 'markPrice')
+          ?? (notional !== undefined && qty !== 0 ? Math.abs(notional / qty) : undefined)
+          ?? (unrealized !== undefined && qty !== 0 ? avgPrice + unrealized / qty : undefined)
+          ?? avgPrice;
         const liquidationPrice = rest.numberField(position, 'liquidationPrice');
         const leverage = rest.numberField(position, 'leverage');
         const marginType = position['marginType'];
@@ -593,7 +603,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           avgPrice,
           markPrice,
           // 空头 qty 为负,但敞口是正的:notional 不跟着符号走。
-          notional: Math.abs(qty) * markPrice,
+          notional: notional ?? Math.abs(qty) * markPrice,
           // 强平价 0 表示这个仓位没有强平风险,不画成 "0.00"。
           ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice }),
           ...(leverage === undefined ? {} : { leverage }),

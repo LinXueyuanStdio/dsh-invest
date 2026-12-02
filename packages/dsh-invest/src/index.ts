@@ -176,7 +176,7 @@ import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/ex
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
 import { createPortfoliosPlanner, PORTFOLIOS_KIND_INFO } from './host/mux/kinds/portfolios.ts';
 import { createWatchlistPlanner, WATCHLIST_KIND_INFO } from './host/mux/kinds/watchlist.ts';
-import { changesPortfolios, createPortfolioSubscription } from './host/trading/portfolio-stream.ts';
+import { createPortfolioSubscription } from './host/trading/portfolio-stream.ts';
 import { createQuotesSubscription } from './host/quotes/subscription.ts';
 import { createFeedQuoteSource } from './host/quotes/bar-quotes.ts';
 import { createQuoteService, type QuoteService } from './host/quotes/service.ts';
@@ -5476,8 +5476,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             apiFor: (sessionId) => executorSessionsFor(sessionId === undefined ? {} : { sessionId }),
           });
           /*
-           * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后由成交 append 与
-           * 账户/策略写入触发重算；`refreshSec` 只做节流下限。
+           * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后按 `refreshSec`
+           * 周期重读。标记价会自己动，没有写入事件可挂，所以必须有这一拍。
            */
           const portfoliosPlanner = createPortfoliosPlanner({
             workspaceOf: async (sessionId, workspace) => resolveWorkspace.resolve({
@@ -5486,20 +5486,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             }),
             openSubscription: (input) => {
               const root = input.workspace;
-              const watchChanges = (listener: () => void): (() => void) => {
-                const unwatchTrading = tradingRuntimeFor(root).watchChanges(listener);
-                const unwatchAppend = executorHostFor(root).watchAppendAll((_executorSessionId, event) => {
-                  if (changesPortfolios(event.type)) listener();
-                });
-                return () => {
-                  unwatchTrading();
-                  unwatchAppend();
-                };
-              };
               return createPortfolioSubscription({
                 ...input,
                 read: () => tradingRuntimeFor(root).portfolioViews(),
-                watchChanges,
                 schedule: (fn, ms) => {
                   const timer = setTimeout(fn, ms);
                   (timer as { unref?: () => void }).unref?.();
