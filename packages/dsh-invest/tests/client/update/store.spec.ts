@@ -69,6 +69,71 @@ describe('createInvestUpdateStore', () => {
     store.dispose();
   });
 
+  it('自动检查延迟到首屏之后:订阅不当场问,到点才问一次', async () => {
+    vi.useFakeTimers();
+    try {
+      const request = vi.fn(async () => AVAILABLE);
+      const store = createInvestUpdateStore({
+        request,
+        install: async () => ({ kind: 'applied' }),
+        storage: memoryStorage(),
+        events: eventsTarget(),
+        autoCheckDelayMs: 10_000,
+      });
+      store.subscribe(() => {});
+      expect(request).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(request).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(request).toHaveBeenCalledTimes(1);
+      store.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('到点前手动查过,到点不再重复问', async () => {
+    vi.useFakeTimers();
+    try {
+      const request = vi.fn(async () => AVAILABLE);
+      const store = createInvestUpdateStore({
+        request,
+        install: async () => ({ kind: 'applied' }),
+        storage: memoryStorage(),
+        events: eventsTarget(),
+        autoCheckDelayMs: 10_000,
+      });
+      store.subscribe(() => {});
+      await store.check({ force: true });
+      expect(request).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(request).toHaveBeenCalledTimes(1);
+      store.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('dispose 取消还没到点的自动检查', async () => {
+    vi.useFakeTimers();
+    try {
+      const request = vi.fn(async () => AVAILABLE);
+      const store = createInvestUpdateStore({
+        request,
+        install: async () => ({ kind: 'applied' }),
+        storage: memoryStorage(),
+        events: eventsTarget(),
+        autoCheckDelayMs: 10_000,
+      });
+      store.subscribe(() => {});
+      store.dispose();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('检查失败 → phase error,按钮据此不画', async () => {
     const store = createInvestUpdateStore({
       request: async () => { throw new Error('offline'); },

@@ -303,6 +303,11 @@ export function apply(ctx: ClientCtx): void {
   const getService = typeof ctx.get === 'function' ? (name: string) => ctx.get?.(name) : undefined;
   const update = createInvestUpdateStore({
     request: createUpdateRequest(),
+    /*
+     * 首页挂载只读缓存里的结果；registry 检查挪到首屏之后。检查要问 registry，
+     * 宿主那边可能跑 pnpm（秒级），排在首屏数据前面会把打开面板拖慢。
+     */
+    autoCheckDelayMs: 10_000,
     install: (input) => createUpdateInstallPort(getService ? () => getService('remote') : undefined).install(input),
     /*
      * 通道偏好就住在这个 store 旁边:读的是偏好快照,写走同一条受围栏的写入。

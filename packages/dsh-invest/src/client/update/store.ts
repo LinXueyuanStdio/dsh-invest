@@ -58,6 +58,15 @@ export interface InvestUpdateStoreOptions {
   readonly events?: UpdateEventTarget | undefined;
   /** 诊断出口。 */
   readonly warn?: (message: string) => void;
+  /**
+   * 第一次订阅后延迟多久才自动检查（毫秒）；0 = 订阅时立即查。
+   *
+   * 检查要问 registry（宿主那边可能 `pnpm view`，秒级）。首页挂载就查会把首屏
+   * 自己的数据请求排在它后面，所以生产装配把它挪到首屏之后。
+   */
+  readonly autoCheckDelayMs?: number;
+  /** 延迟调度器（测试注入）。 */
+  readonly schedule?: (fn: () => void, ms: number) => () => void;
 }
 
 /** 事件目标的最小切面:浏览器 `window` 与测试替身都满足。 */
@@ -138,6 +147,11 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
   const now = options.now ?? (() => Date.now());
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
   const events = options.events === undefined ? defaultEvents() : options.events;
+  const autoCheckDelayMs = options.autoCheckDelayMs ?? 0;
+  const schedule = options.schedule ?? ((fn: () => void, ms: number): (() => void) => {
+    const timer = setTimeout(fn, ms);
+    return () => { clearTimeout(timer); };
+  });
   const listeners = new Set<() => void>();
   const channelPort = options.channel;
   const readChannel = (): UpdateChannel => (channelPort === undefined ? DEFAULT_UPDATE_CHANNEL : channelPort.read());
@@ -151,6 +165,8 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
   };
   let started = false;
   let disposed = false;
+  /** 还没到点的自动检查；dispose 时取消。 */
+  let cancelAutoCheck: (() => void) | undefined;
   let checking: Promise<void> | undefined;
   let updating = false;
 
@@ -281,7 +297,18 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
       void runCheck(true);
       return;
     }
-    void runCheck(false);
+    if (autoCheckDelayMs <= 0) {
+      void runCheck(false);
+      return;
+    }
+    /*
+     * 首屏之后才问 registry。到点时若已经手动查过(check 有值),不再打第二次。
+     */
+    cancelAutoCheck = schedule(() => {
+      cancelAutoCheck = undefined;
+      if (disposed || state.check !== undefined) return;
+      void runCheck(false);
+    }, autoCheckDelayMs);
   };
 
   const detachChannel = channelPort?.subscribe?.(() => { syncChannel(); });
@@ -393,6 +420,8 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
 
     dispose() {
       disposed = true;
+      cancelAutoCheck?.();
+      cancelAutoCheck = undefined;
       try {
         detachChannel?.();
       } catch {
