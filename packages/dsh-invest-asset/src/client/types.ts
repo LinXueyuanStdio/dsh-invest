@@ -14,8 +14,10 @@
 export type {
   InvestNavPageProps,
   InvestPortfoliosApi,
+  InvestQuotesApi,
   InvestScope,
   InvestWorkbenchServiceLike,
+  QuoteReadRow,
   PortfolioExecutor as AssetExecutorIdentity,
   PortfolioPosition as AssetPosition,
   PortfolioReconciliationRow as AssetReconciliationRow,

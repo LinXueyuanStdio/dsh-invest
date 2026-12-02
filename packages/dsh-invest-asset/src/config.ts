@@ -10,14 +10,9 @@
 
 import z from '@deepseek-ai/schemastery';
 
-import {
-  DEFAULT_PREFS,
-  REFRESH_SEC_MAX,
-  REFRESH_SEC_MIN,
-  type AssetPrefs,
-} from './shared/prefs.ts';
+import { DEFAULT_PREFS, type AssetPrefs } from './shared/prefs.ts';
 
-export { DEFAULT_PREFS, PREF_FIELDS, REFRESH_SEC_MAX, REFRESH_SEC_MIN, type AssetPrefs } from './shared/prefs.ts';
+export { DEFAULT_PREFS, PREF_FIELDS, type AssetPrefs } from './shared/prefs.ts';
 
 /**
  * 在宿主真的提供 `.volatile()` 时标上它(老 schemastery 上退化为不可在线编辑)。
@@ -36,9 +31,6 @@ export function volatileField<S extends z>(field: S): S {
  * `tests/host/config.spec.ts` 逐项比对来守。
  */
 export const Config = z.object({
-  refreshSec: volatileField(
-    z.number().min(REFRESH_SEC_MIN).max(REFRESH_SEC_MAX).default(DEFAULT_PREFS.refreshSec).loose(),
-  ),
   density: volatileField(
     z.union(['compact', 'comfortable'] as const).default(DEFAULT_PREFS.density).loose(),
   ),
@@ -75,15 +67,10 @@ export function currentValue(field: unknown): unknown {
  * @returns 偏好。
  */
 export function resolvePrefs(config: ConfigInput | undefined): AssetPrefs {
-  const refreshSec = currentValue(config?.refreshSec);
   const density = currentValue(config?.density);
   const defaultSlice = currentValue(config?.defaultSlice);
   const showReconciliation = currentValue(config?.showReconciliation);
   return {
-    refreshSec: typeof refreshSec === 'number' && Number.isFinite(refreshSec)
-      && refreshSec >= REFRESH_SEC_MIN && refreshSec <= REFRESH_SEC_MAX
-      ? Math.round(refreshSec)
-      : DEFAULT_PREFS.refreshSec,
     density: density === 'compact' ? 'compact' : DEFAULT_PREFS.density,
     defaultSlice: defaultSlice === 'strategy' ? 'strategy' : DEFAULT_PREFS.defaultSlice,
     showReconciliation: typeof showReconciliation === 'boolean'

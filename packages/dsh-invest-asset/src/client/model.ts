@@ -7,7 +7,7 @@
  * @module dsh-invest-asset/client/model
  */
 
-import type { AssetPortfolio, AssetPosition, AssetReconciliationRow } from './types.ts';
+import type { AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteReadRow } from './types.ts';
 
 /** 切片维度。 */
 export type AssetSlice = 'account' | 'strategy';
@@ -270,4 +270,114 @@ export function reconciliationRowsOf(views: readonly AssetPortfolio[]): readonly
         ? 1
         : left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0;
   });
+}
+
+/** 报价行的身份：场所 + 交易面标的。 */
+export function quoteRowId(venue: string, instrumentId: string): string {
+  return `${venue}:${instrumentId}`;
+}
+
+/**
+ * 组合里所有持仓标的的报价行。
+ *
+ * id 以 `venue:` 开头、以 `instrumentId` 结尾，报价订阅据此拆出场所并把源侧
+ * ticker 还原成 provider 认的写法；`market` 只在账户执行器声明了市场键时给。
+ * @param views - 当前全部组合切片。
+ * @returns 去重后的报价行。
+ */
+export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteReadRow[] {
+  const rows = new Map<string, QuoteReadRow>();
+  for (const view of views) {
+    const market = view.executor?.marketType;
+    for (const position of view.positions) {
+      const venue = position.venue?.trim() ?? '';
+      if (venue === '' || position.qty === 0) continue;
+      const id = quoteRowId(venue, position.instrumentId);
+      if (rows.has(id)) continue;
+      rows.set(id, {
+        id,
+        venue,
+        ticker: position.instrumentId,
+        ...(market === undefined ? {} : { market }),
+      });
+    }
+  }
+  return [...rows.values()];
+}
+
+/** 一条报价推送的标记价：键是 {@link quoteRowId}。 */
+export type AssetMarks = ReadonlyMap<string, number>;
+
+/** 把一个持仓按新的标记价重估。 */
+function remarkPosition(position: AssetPosition, markPrice: number): AssetPosition | undefined {
+  if (!(markPrice > 0) || !(position.markPrice > 0) || markPrice === position.markPrice) return undefined;
+  // 数量、均价与执行器给的 notional 口径不变，只按标记价的比例缩放名义价值
+  // （COIN-M 的 notional 不是 qty × markPrice，不能重算成 qty × mark）。
+  const unrealizedPnl = (markPrice - position.avgPrice) * position.qty;
+  return {
+    ...position,
+    markPrice,
+    notional: position.notional * (markPrice / position.markPrice),
+    unrealizedPnl: unrealizedPnl === 0 ? 0 : unrealizedPnl,
+  };
+}
+
+/**
+ * 把报价里的最新价合进组合视图。
+ *
+ * 只改由行情决定的那几个数：标记价、名义价值、未实现盈亏、敞口与权重。现金与
+ * 已实现盈亏仍来自最近一次账本读；权益按未实现盈亏的增量平移（保证金账户的
+ * 保证金余额就是这么动的）。
+ * @param views - 宿主给的组合切片。
+ * @param marks - 标记价（键见 {@link quoteRowId}）。
+ * @param asOf - 这一帧的观测时刻。
+ * @returns 合过价的切片；没有命中任何标记价时原样返回。
+ */
+export function viewsWithMarks(
+  views: readonly AssetPortfolio[],
+  marks: AssetMarks,
+  asOf: number,
+): readonly AssetPortfolio[] {
+  if (marks.size === 0) return views;
+  let any = false;
+  const next = views.map((view) => {
+    let changed = false;
+    const positions = view.positions.map((position) => {
+      const venue = position.venue?.trim() ?? '';
+      if (venue === '') return position;
+      const mark = marks.get(quoteRowId(venue, position.instrumentId));
+      if (mark === undefined) return position;
+      const remarked = remarkPosition(position, mark);
+      if (remarked === undefined) return position;
+      changed = true;
+      return remarked;
+    });
+    if (!changed) return view;
+    any = true;
+    let unrealizedPnl = 0;
+    let net = 0;
+    let gross = 0;
+    for (const position of positions) {
+      unrealizedPnl += position.unrealizedPnl;
+      net += position.notional;
+      gross += Math.abs(position.notional);
+    }
+    const equity = view.equity === undefined
+      ? undefined
+      : view.equity + (unrealizedPnl - view.unrealizedPnl);
+    const denominator = view.scope.kind === 'account' ? equity : gross;
+    const weighted = positions.map((position) => ({
+      ...position,
+      weight: denominator === undefined || denominator === 0 ? 0 : position.notional / denominator,
+    }));
+    return {
+      ...view,
+      asOf,
+      positions: weighted,
+      exposure: { net, gross },
+      unrealizedPnl,
+      ...(equity === undefined ? {} : { equity }),
+    } satisfies AssetPortfolio;
+  });
+  return any ? next : views;
 }

@@ -10,7 +10,8 @@ import { RECON_TTL_MS } from '../../src/client/components/warnings.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import { createAssetSettings } from '../../src/client/settings.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
-import type { AssetError, AssetPortfolio, InvestPortfoliosApi } from '../../src/client/types.ts';
+import type { InstrumentId } from 'dsh-invest/client/service';
+import type { AssetError, AssetPortfolio, InvestPortfoliosApi, InvestQuotesApi } from '../../src/client/types.ts';
 import type { LiveSessionApi } from '../../src/client/live-session-api.ts';
 import { ACCOUNT_WIRE, BODY, STRATEGY_WIRE, type PortfoliosFrameFixture } from './helpers/fixtures.ts';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
@@ -334,8 +335,7 @@ describe('对账', () => {
   it('后台倒计时到点后整块消失', async () => {
     vi.useFakeTimers();
     try {
-      // 节流放到 300s:只让对账自己的倒计时在这段时间里走完。
-      const view = render(fakeApi(), readySettings({ refreshSec: 300 }));
+      const view = render(fakeApi(), readySettings());
       await settle();
       expect(view.query('.dsh-invest-asset-recon')).not.toBeNull();
       await flush(async () => { await vi.advanceTimersByTimeAsync(RECON_TTL_MS + 1_000); });
@@ -456,11 +456,128 @@ describe('多个组合', () => {
     expect(view.queryAll('.dsh-invest-asset-book-meta')).toHaveLength(0);
   });
 
+  it('空组合不参与计算时间比较', async () => {
+    const empty: AssetPortfolio = {
+      ...second,
+      positions: [],
+      exposure: { net: 0, gross: 0 },
+      unrealizedPnl: 0,
+      asOf: ACCOUNT_WIRE.asOf - 120_000,
+    };
+    const view = render(fakeApi({ portfolios: [ACCOUNT_WIRE, empty], failures: [] }));
+    await settle();
+    expect(view.queryAll('.dsh-invest-asset-book-meta')).toHaveLength(0);
+  });
+
   it('组合的计算时间不一致时,每行才显示自己的时间', async () => {
     const stale = { ...second, asOf: ACCOUNT_WIRE.asOf - 120_000 };
     const view = render(fakeApi({ portfolios: [ACCOUNT_WIRE, stale], failures: [] }));
     await settle();
     expect(view.queryAll('.dsh-invest-asset-book-meta')).toHaveLength(2);
+  });
+});
+
+describe('现价订阅', () => {
+  const marked: AssetPortfolio = {
+    ...ACCOUNT_WIRE,
+    executor: {
+      executorId: 'live:binance:linear-usdt',
+      pluginId: 'binance',
+      kind: 'perp',
+      venue: 'binance',
+      mode: 'live',
+      marketType: 'linear-usdt',
+    },
+    positions: ACCOUNT_WIRE.positions.map((position) => ({ ...position, venue: 'binance' })),
+  };
+
+  /** 一条可控的报价订阅。 */
+  function quoteApi(): {
+    readonly api: InvestQuotesApi;
+    emit(prices: Readonly<Record<string, number>>): void;
+    readonly subscribes: number;
+    readonly stops: number;
+    readonly rows: readonly { readonly id: string; readonly venue?: string }[];
+  } {
+    let handlers: Parameters<NonNullable<InvestQuotesApi['subscribeRows']>>[1] | undefined;
+    let subscribes = 0;
+    let stops = 0;
+    let rows: readonly { readonly id: string; readonly venue?: string }[] = [];
+    const quote = (instrumentId: string, price: number) => ({
+      instrumentId: instrumentId as InstrumentId, price, prevClose: price, pct: 0, chg: 0,
+      providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
+    });
+    const api: InvestQuotesApi = {
+      subscribe() { return undefined; },
+      subscribeRows(need, next) {
+        subscribes += 1;
+        rows = need.rows;
+        handlers = next;
+        queueMicrotask(() => {
+          next.onQuotes([
+            quote('binance:BTC/USDT', 70_000),
+            quote('binance:ETH/USDT', 3_000),
+          ]);
+        });
+        return () => { stops += 1; };
+      },
+    };
+    return {
+      api,
+      emit(prices) {
+        handlers?.onQuotes(Object.entries(prices).map(([instrumentId, price]) => quote(instrumentId, price)));
+      },
+      get subscribes() { return subscribes; },
+      get stops() { return stops; },
+      get rows() { return rows; },
+    };
+  }
+
+  it('持仓标的走报价订阅,现价与盈亏跟着推送走', async () => {
+    const quotes = quoteApi();
+    mounted = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi({ portfolios: [marked], failures: [] }).api,
+      quotes: quotes.api,
+      workspace: '/work/demo',
+    }));
+    await settle();
+
+    // 行按场所 + 交易面标的给出，报价的 id 与它一一对应。
+    expect(quotes.rows).toEqual([
+      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { id: 'binance:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
+    ]);
+    expect(mounted.text()).toContain('$10,800.00');
+    expect(mounted.text()).toContain('Mark 70,000.00');
+    expect(mounted.text()).toContain('+$1,000.00');
+
+    // 下一帧只改 BTC：权益随未实现盈亏平移。
+    await flush(() => { quotes.emit({ 'binance:BTC/USDT': 72_000, 'binance:ETH/USDT': 3_000 }); });
+    expect(mounted.text()).toContain('$11,000.00');
+    expect(mounted.text()).toContain('Mark 72,000.00');
+    expect(mounted.text()).toContain('+$1,200.00');
+  });
+
+  it('页面隐藏时两条订阅都退订', async () => {
+    const quotes = quoteApi();
+    mounted = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi({ portfolios: [marked], failures: [] }).api,
+      quotes: quotes.api,
+      workspace: '/work/demo',
+    }));
+    await settle();
+    expect(quotes.subscribes).toBe(1);
+
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await flush(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(quotes.stops).toBe(1);
+    hidden.mockRestore();
   });
 });
 

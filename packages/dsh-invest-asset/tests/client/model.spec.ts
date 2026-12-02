@@ -8,14 +8,16 @@ import {
   concentrationOf,
   positionRowsOf,
   preferredSliceOf,
+  quoteRowsOf,
   reconciliationIssuesOf,
   reconciliationRowsOf,
   sliceViews,
   totalsOf,
+  viewsWithMarks,
   visiblePositionRows,
 } from '../../src/client/model.ts';
 import type { AssetPortfolio } from '../../src/client/types.ts';
-import { ACCOUNT_WIRE, BODY } from './helpers/fixtures.ts';
+import { ACCOUNT_WIRE, BODY, STRATEGY_WIRE } from './helpers/fixtures.ts';
 
 /** 用同一份夹具,而不是手写第二份形状(避免夹具漂移)。 */
 function parsed(): readonly AssetPortfolio[] {
@@ -198,5 +200,63 @@ describe('visiblePositionRows', () => {
     expect(ids('exposure', 'short')).toEqual(['BBB']);
     expect(ids('pnl', 'long')).toEqual(['CCC', 'AAA']);
     expect(ids('pnl', 'short')).toEqual(['BBB']);
+  });
+});
+
+describe('quoteRowsOf / viewsWithMarks', () => {
+  const account: AssetPortfolio = {
+    ...ACCOUNT_WIRE,
+    executor: {
+      executorId: 'live:binance:linear-usdt',
+      pluginId: 'binance',
+      kind: 'perp',
+      venue: 'binance',
+      mode: 'live',
+      marketType: 'linear-usdt',
+    },
+    positions: ACCOUNT_WIRE.positions.map((position) => ({ ...position, venue: 'binance' })),
+  };
+
+  it('持仓标的折成报价行,按场所+标的去重', () => {
+    const rows = quoteRowsOf([account, { ...account, id: 'acct:second' }]);
+    expect(rows).toEqual([
+      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { id: 'binance:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
+    ]);
+  });
+
+  it('按标记价重估名义价值、盈亏、敞口、权重与权益', () => {
+    const views = viewsWithMarks([account], new Map([
+      ['binance:BTC/USDT', 70_000],
+      ['binance:ETH/USDT', 3_000],
+    ]), 1_800_000_000_000);
+    const view = views[0]!;
+    expect(view.asOf).toBe(1_800_000_000_000);
+    expect(view.positions[0]).toMatchObject({ markPrice: 70_000, notional: 7_000, unrealizedPnl: 1_000 });
+    expect(view.positions[1]).toMatchObject({ markPrice: 3_000, notional: -3_000, unrealizedPnl: 0 });
+    expect(view.exposure).toEqual({ net: 4_000, gross: 10_000 });
+    expect(view.unrealizedPnl).toBe(1_000);
+    // 权益随未实现盈亏平移:10,500 + (1,000 - 700)。
+    expect(view.equity).toBe(10_800);
+    expect(view.positions.map((position) => position.weight)).toEqual([7_000 / 10_800, -3_000 / 10_800]);
+  });
+
+  it('策略的权重按毛敞口算,没有权益可平移', () => {
+    const strategy: AssetPortfolio = {
+      ...STRATEGY_WIRE,
+      positions: STRATEGY_WIRE.positions.map((position) => ({ ...position, venue: 'binance' })),
+    };
+    const views = viewsWithMarks([strategy], new Map([['binance:SOL/USDT', 120]]), 1_800_000_000_000);
+    const view = views[0]!;
+    expect(view.positions[0]).toMatchObject({ markPrice: 120, notional: 1_200, unrealizedPnl: 200, weight: 1 });
+    expect(view.exposure).toEqual({ net: 1_200, gross: 1_200 });
+    expect(view.equity).toBeUndefined();
+  });
+
+  it('没有命中的标记价时原样返回同一份视图', () => {
+    const input = [account];
+    const views = viewsWithMarks(input, new Map([['binance:DOGE/USDT', 1]]), 1_800_000_000_000);
+    expect(views).toBe(input);
+    expect(views[0]).toBe(account);
   });
 });

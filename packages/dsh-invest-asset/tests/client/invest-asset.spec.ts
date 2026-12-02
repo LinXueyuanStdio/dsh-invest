@@ -27,11 +27,11 @@ describe('createInvestAssetService', () => {
     const onPortfolios = vi.fn();
     const service = createInvestAssetService({ portfolios: () => portfolios });
 
-    const sub = service.subscribe({ refreshSec: 10, workspace: '/work/demo' }, { onPortfolios });
+    const sub = service.subscribe({ workspace: '/work/demo' }, { onPortfolios });
     expect(sub).toBe(handle);
     expect(subscribe).toHaveBeenCalledTimes(1);
     const [options] = subscribe.mock.calls[0] as unknown as [Record<string, unknown>];
-    expect(options).toEqual({ refreshSec: 10, workspace: '/work/demo' });
+    expect(options).toEqual({ workspace: '/work/demo' });
 
     expect(onPortfolios).toHaveBeenCalledWith({
       portfolios: [

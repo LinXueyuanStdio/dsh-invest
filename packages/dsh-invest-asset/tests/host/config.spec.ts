@@ -30,8 +30,7 @@ describe('Config', () => {
     }
   });
 
-  it('默认 refreshSec 是 5,默认分类是账户', () => {
-    expect(DEFAULT_PREFS.refreshSec).toBe(5);
+  it('默认分类是账户', () => {
     expect(DEFAULT_PREFS.defaultSlice).toBe('account');
   });
 
@@ -68,17 +67,11 @@ describe('currentValue 与 resolvePrefs', () => {
   it('认识的值就用,不认识/缺失退回默认', () => {
     expect(resolvePrefs(undefined)).toEqual(DEFAULT_PREFS);
     expect(resolvePrefs({
-      refreshSec: { get: () => 30 },
       density: { get: () => 'compact' },
       defaultSlice: { get: () => 'strategy' },
       showReconciliation: { get: () => false },
-    })).toEqual({ refreshSec: 30, density: 'compact', defaultSlice: 'strategy', showReconciliation: false });
-    expect(resolvePrefs({ refreshSec: 0, density: 'roomy', defaultSlice: 'x', showReconciliation: 'yes' }))
+    })).toEqual({ density: 'compact', defaultSlice: 'strategy', showReconciliation: false });
+    expect(resolvePrefs({ density: 'roomy', defaultSlice: 'x', showReconciliation: 'yes' }))
       .toEqual(DEFAULT_PREFS);
-    // 越界退回默认(与 schema 的 min/max + loose 一致),不悄悄夹到边界。
-    expect(resolvePrefs({ refreshSec: 1000 }).refreshSec).toBe(5);
-    expect(resolvePrefs({ refreshSec: 0 }).refreshSec).toBe(5);
-    expect(resolvePrefs({ refreshSec: 2.6 }).refreshSec).toBe(3);
-    expect(resolvePrefs({ refreshSec: Number.NaN }).refreshSec).toBe(5);
   });
 });

@@ -58,8 +58,6 @@ export type InvestAssetStatus = 'live' | 'retrying' | 'down';
 
 /** 订阅选项。 */
 export interface InvestAssetSubscribeOptions {
-  /** 推送节流下限（秒）；宿主不会比它更快。 */
-  readonly refreshSec?: number;
   /** 页面所在工作区的绝对路径；缺省按当前会话解析。 */
   readonly workspace?: string;
 }
@@ -82,7 +80,7 @@ export interface InvestAssetSubscription {
 export interface InvestAssetService {
   /**
    * 订阅组合视图。
-   * @param options - 节流下限与工作区。
+   * @param options - 工作区。
    * @param handlers - 帧/状态/错误。
    * @returns 句柄；`undefined` = 这个部署没有组合订阅能力。
    */

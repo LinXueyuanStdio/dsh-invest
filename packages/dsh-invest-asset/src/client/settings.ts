@@ -12,13 +12,7 @@ import { useSyncExternalStore } from 'react';
 import { asRecord } from './services.ts';
 import type { SettingsScopeLike } from './types.ts';
 
-import {
-  DEFAULT_PREFS,
-  PREF_FIELDS,
-  REFRESH_SEC_MAX,
-  REFRESH_SEC_MIN,
-  type AssetPrefs,
-} from '../shared/prefs.ts';
+import { DEFAULT_PREFS, PREF_FIELDS, type AssetPrefs } from '../shared/prefs.ts';
 
 export { DEFAULT_PREFS, PREF_FIELDS, type AssetPrefs };
 
@@ -47,15 +41,10 @@ export interface AssetSettingsStore {
 export function prefsOf(value: unknown): Partial<AssetPrefs> {
   const record = asRecord(value);
   if (record === null) return {};
-  const refreshSec = record['refreshSec'];
   const density = record['density'];
   const defaultSlice = record['defaultSlice'];
   const showReconciliation = record['showReconciliation'];
   return {
-    ...(typeof refreshSec === 'number' && Number.isFinite(refreshSec)
-      && refreshSec >= REFRESH_SEC_MIN && refreshSec <= REFRESH_SEC_MAX
-      ? { refreshSec: Math.round(refreshSec) }
-      : {}),
     ...(density === 'compact' || density === 'comfortable' ? { density } : {}),
     ...(defaultSlice === 'account' || defaultSlice === 'strategy' ? { defaultSlice } : {}),
     ...(typeof showReconciliation === 'boolean' ? { showReconciliation } : {}),

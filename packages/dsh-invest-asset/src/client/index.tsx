@@ -271,6 +271,7 @@ export function apply(ctx: ClientCtx): void {
       liveSession,
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(invest?.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
+      ...(invest?.quotes === undefined ? {} : { quotes: invest.quotes }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       onOpenExecutorSession: () => {
         const current = investHolder.getSnapshot();
@@ -418,6 +419,7 @@ export function apply(ctx: ClientCtx): void {
             localeSource,
             settings,
             ...(invest.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
+            ...(invest.quotes === undefined ? {} : { quotes: invest.quotes }),
             onNotify: (message) => notify(message),
           }),
         }));

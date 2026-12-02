@@ -1,11 +1,9 @@
 /**
- * 组合视图的宿主订阅：首帧立刻读一次，之后按 `refreshSec` 周期重读。
+ * 组合视图的宿主订阅：首帧读一次全量，之后由变更信号驱动重算。
  *
- * 为什么不是「有变更才读」：持仓估值用的是场地的标记价，价格自己会动，而价格
- * 变化不产生任何写入事件。只挂在 `fill/fill` 上，页面的现价、未实现盈亏与权益
- * 就会停在上一次成交的时刻。周期重读把行情变化一并带出来。
- *
- * 上游是 `runtime.portfolioViews()`（成交重放 + 账户快照）。
+ * 上游是 `runtime.portfolioViews()`（成交重放 + 账户快照）。组合的结构（持仓、
+ * 现金、已实现盈亏）只在成交与账户/策略写入时变；现价由 `quotes` 订阅单独推送，
+ * 资产页把两者合起来，这里不做定时重读。
  *
  * @module dsh-invest/host/trading/portfolio-stream
  */
@@ -21,12 +19,11 @@ export interface PortfolioSnapshot {
 /** 构造参数。 */
 export interface PortfolioStreamOptions {
   readonly read: () => Promise<PortfolioSnapshot>;
-  /** 重读周期（秒），也是两次推送之间的最小间隔。 */
-  readonly refreshSec: number;
+  /** 变更信号；缺席时只有首帧与手动刷新。 */
+  readonly watchChanges?: (listener: () => void) => () => void;
   readonly emit: (frame: PortfolioSnapshot, meta: { readonly asOf: number }) => void;
   readonly status?: (state: 'live' | 'retrying' | 'down') => void;
   readonly error: (code: string, message: string) => void;
-  readonly schedule: (fn: () => void, ms: number) => () => void;
   readonly now?: () => number;
 }
 
@@ -36,7 +33,11 @@ export interface PortfolioSubscription {
   /** 立即重算一次（手动刷新）。 */
   refresh(): void;
   readonly mode: 'stream';
-  readonly intervalMs: number;
+}
+
+/** 只有成交会改变组合视图；订单状态与检查点不会。 */
+export function changesPortfolios(eventType: string): boolean {
+  return eventType === 'fill/fill';
 }
 
 function messageOf(error: unknown): string {
@@ -45,30 +46,18 @@ function messageOf(error: unknown): string {
 
 /**
  * 造一条组合订阅。
- * @param options - 读面、变更信号、周期与回调。
+ * @param options - 读面、变更信号与回调。
  * @returns 句柄；`stop()` 后不再发帧。
  */
 export function createPortfolioSubscription(options: PortfolioStreamOptions): PortfolioSubscription {
   const now = options.now ?? Date.now;
-  const intervalMs = Math.max(1, Math.round(options.refreshSec)) * 1_000;
   let stopped = false;
   let reading = false;
+  /** 读的过程中又来了变更：落定后再跑一轮。 */
+  let rerun = false;
   /** 读的过程中手动刷新：落定后立刻再读一次。 */
   let rerunImmediate = false;
-  /** 已排的下一拍；同一时刻最多一个。 */
-  let pending = false;
-  let cancel: (() => void) | undefined;
   let reportedError = false;
-
-  const scheduleNext = (): void => {
-    if (stopped || pending) return;
-    pending = true;
-    cancel = options.schedule(() => {
-      pending = false;
-      cancel = undefined;
-      void run();
-    }, intervalMs);
-  };
 
   const run = async (): Promise<void> => {
     if (stopped) return;
@@ -90,29 +79,37 @@ export function createPortfolioSubscription(options: PortfolioStreamOptions): Po
       if (stopped) return;
       if (rerunImmediate) {
         rerunImmediate = false;
+        rerun = false;
         void run();
         return;
       }
-      scheduleNext();
+      if (rerun) {
+        rerun = false;
+        void run();
+      }
     }
   };
 
+  const changed = (): void => {
+    if (stopped) return;
+    if (reading) {
+      rerun = true;
+      return;
+    }
+    void run();
+  };
+
+  const unwatch = options.watchChanges?.(changed);
   void run();
 
   return {
     stop() {
       if (stopped) return;
       stopped = true;
-      cancel?.();
-      cancel = undefined;
+      unwatch?.();
     },
     refresh() {
       if (stopped) return;
-      if (pending) {
-        cancel?.();
-        cancel = undefined;
-        pending = false;
-      }
       if (reading) {
         rerunImmediate = true;
         return;
@@ -120,6 +117,5 @@ export function createPortfolioSubscription(options: PortfolioStreamOptions): Po
       void run();
     },
     mode: 'stream',
-    intervalMs,
   };
 }

@@ -960,7 +960,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const positionRead = usePositions(positionsSource, positionsMode, {
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     visible: props.visible && panelVisible,
-    refreshSec: prefs.refreshSec,
     unavailableText: t('positions.unavailable'),
   });
   /*
