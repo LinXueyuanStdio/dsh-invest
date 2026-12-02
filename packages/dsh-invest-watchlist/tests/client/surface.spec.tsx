@@ -4049,41 +4049,6 @@ describe('动态分组', () => {
 
 
 
-  it('面板可见且到期时自动跑一次,上次更新时间推进后不再连跑', async () => {
-    const base = baseDocument();
-    const doc = {
-      ...base,
-      groups: [{
-        ...base.groups[0]!,
-        dynamic: {
-          prompt: 'p', provider: 'deepseek-account', model: 'deepseek-flash',
-          sources: ['binance'],
-          autoRefresh: true, intervalSec: 60, lastRunAt: Date.now() - 120_000, lastStatus: 'ok' as const,
-        },
-      }, ...base.groups.slice(1)],
-    };
-    const mock = makeFetch(doc);
-    const baseFetch = mock.fetch;
-    let runs = 0;
-    const dynamicFetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
-      if (url.includes('/dynamic/run')) {
-        runs += 1;
-        // 真实 host 会写回 lastRunAt;这里模拟这次推进,避免同一 due 触发下一轮。
-        (doc.groups[0]!.dynamic as { lastRunAt?: number }).lastRunAt = Date.now();
-        return { ok: true, status: 200, json: async () => ({ groupId: 'g1' }) };
-      }
-      if (url.includes('exchangeInfo')) {
-        return { ok: true, status: 200, json: async () => ({ symbols: [{ symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', status: 'TRADING' }] }) };
-      }
-      return baseFetch(url, init);
-    });
-    vi.stubGlobal('fetch', dynamicFetch);
-    const { view } = render({ scope: { kind: 'workspace', workspace: '/w', sessionId: 's' } });
-    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
-    expect(runs).toBe(1);
-    view.unmount();
-  });
-
 });
 
 /**

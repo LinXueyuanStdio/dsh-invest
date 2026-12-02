@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- **动态分组的自动更新改由 core 调度**：每个动态分组注册成一条 driven schedule（`ctx.investSchedule.define`），到点由宿主执行，面板关掉也照常刷新；不再由客户端在面板可见时用 `setTimeout` 排期。这些任务以 owner `dsh-invest-watchlist` 出现在「我的 → 自动化任务」的内置分节，带下次时点与上次结果。
 - **自选主表改成按需 chunk**：启动只加载导航、窗口、命令、列与设置这层薄壳
   （`lib/client.js` 从 888KB 降到 214KB）；主表、分组、详情、弹层与 Grid Lite
   （`lib/client.watchlist.js` 538KB）在第一次打开自选页、窗口或侧栏面板时由

@@ -129,8 +129,10 @@ pnpm dev:web                                       # 重启 dsh web
 - 动态分组元数据（prompt/provider/model/sources/mode/filter/autoRefresh/intervalSec/
   lastRunAt/lastStatus）存在当前工作区的 `.dsh/invest/watchlist.json` 的 group 上；
   刷新/自动更新会原子写回。
-- 表格上方显示「上次更新」与刷新按钮；自动更新在自选面板打开且可见时调度，
-  面板关闭/离线停表。
+- 表格上方显示「上次更新」与刷新按钮；自动更新由 host 把每个动态分组注册成 core 的
+  定时任务（`ctx.investSchedule.define`），面板关掉也照常到点运行。这些任务以
+  owner `dsh-invest-watchlist` 出现在「我的 → 自动化任务」的内置分节，可查看下次时点与
+  上次结果。
 - 模型调用失败时**不会**留下一个空分组（新建失败直接报错）；已存在的分组会记录
   `lastStatus: 'error'` 与可读原因。
 - 已知限制：`dynamicScreen` 目前只开在 crypto 源上；模型默认项来自宿主，如果 provider

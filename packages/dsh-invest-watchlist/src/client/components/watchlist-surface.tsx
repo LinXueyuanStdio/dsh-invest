@@ -1230,23 +1230,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     await runGroupDynamic(group);
   }, [activeGroup, document, runGroupDynamic]);
 
-  /**
-   * 自动更新：面板可见时，为**所有**到期的动态分组排一个最近的定时器。
-   * 这样切到别的分组也继续更新；面板关闭/离线时停表（不补发错过的周期）。
-   */
-  useEffect(() => {
-    if (!props.visible) return undefined;
-    const due = (document?.groups ?? []).flatMap((group): Array<{ group: WatchlistGroup; at: number }> => {
-      const dynamic = group.dynamic;
-      if (dynamic === undefined || !dynamic.autoRefresh) return [];
-      return [{ group, at: (dynamic.lastRunAt ?? 0) + dynamic.intervalSec * 1_000 }];
-    }).sort((a, b) => a.at - b.at);
-    const first = due[0];
-    if (first === undefined) return undefined;
-    if (first.at <= Date.now()) { void runGroupDynamic(first.group); return undefined; }
-    const timer = setTimeout(() => { void runGroupDynamic(first.group); }, Math.max(1_000, first.at - Date.now()));
-    return () => { clearTimeout(timer); };
-  }, [document, props.visible, runGroupDynamic]);
   /*
    * 行模式是**视图层**的变换,排在排序之后:聚合/分组都不改变 membership,也不
    * 改文档。聚合的代表行是第一行(视图顺序),见 grouping.ts 的规则。

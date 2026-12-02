@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { InvestScheduleService } from 'dsh-invest';
+import type { DrivenSchedule, InvestScheduleService } from 'dsh-invest';
 import type { WatchlistDocument, WatchlistHostService, WatchlistScope } from 'dsh-invest/client/service';
-import { declareDynamicGroups } from '../../src/host/dynamic-schedule.ts';
+import { driveDynamicGroups } from '../../src/host/dynamic-schedule.ts';
 
 const NOW = Date.parse('2026-11-30T12:00:00Z');
 
@@ -46,96 +46,151 @@ function fakeService(documents: Map<string, WatchlistDocument>) {
       listeners.set(key, set);
       return () => { set.delete(listener); };
     },
-    notify(scope: WatchlistScope) {
-      const key = scope.kind === 'global' ? 'global' : `workspace:${scope.workspace}`;
-      for (const listener of listeners.get(key) ?? []) listener();
-    },
   };
-  return { service: service as unknown as Pick<WatchlistHostService, 'get' | 'subscribe'>, listeners, notify: service.notify };
+  const notify = (scope: WatchlistScope): void => {
+    const key = scope.kind === 'global' ? 'global' : `workspace:${scope.workspace}`;
+    for (const listener of listeners.get(key) ?? []) listener();
+  };
+  return { service: service as unknown as Pick<WatchlistHostService, 'get' | 'subscribe'>, notify };
 }
 
 function fakeScheduler() {
-  let declaration: unknown;
-  const dispose = vi.fn();
+  const definitions = new Map<string, DrivenSchedule>();
   const touch = vi.fn();
   return {
-    scheduler: {
-      declare(spec: unknown) { declaration = spec; return dispose; },
-      touch,
-    } as unknown as Pick<InvestScheduleService, 'declare' | 'touch'>,
-    get declaration() { return declaration; },
-    dispose,
+    definitions,
     touch,
+    scheduler: {
+      define(spec: DrivenSchedule) {
+        definitions.set(spec.id, spec);
+        return () => { definitions.delete(spec.id); };
+      },
+      touch,
+    } as unknown as Pick<InvestScheduleService, 'define' | 'touch'>,
   };
 }
 
 const flush = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
 
-describe('动态分组投影', () => {
-  it('按作用域聚合 children，状态/下次/上次来自分组', async () => {
-    const documents = new Map<string, WatchlistDocument>([
-      ['global', documentOf({ groups: [] })],
-      ['workspace:/tmp/ws', documentOf()],
-    ]);
-    const { service } = fakeService(documents);
-    const scheduler = fakeScheduler();
-    const dispose = declareDynamicGroups({
-      service,
-      scheduler: scheduler.scheduler,
-      workspaces: { list: () => [{ path: '/tmp/ws' }] },
-    });
+const WS: WatchlistScope = { kind: 'workspace', workspace: '/tmp/ws' };
+const ID = 'watchlist:dynamic:workspace:/tmp/ws:g-ai';
+
+function start(documents: Map<string, WatchlistDocument>) {
+  const { service, notify } = fakeService(documents);
+  const scheduler = fakeScheduler();
+  const runGroup = vi.fn(async () => {});
+  const schedules = driveDynamicGroups({
+    service,
+    scheduler: scheduler.scheduler,
+    runGroup,
+    workspaces: { list: () => [{ path: '/tmp/ws' }] },
+  });
+  return { ...scheduler, notify, runGroup, dispose: schedules.dispose, track: schedules.track };
+}
+
+describe('动态分组排期', () => {
+  it('每个动态分组一条 driven schedule，含标题/周期/下次/上次', async () => {
+    const documents = new Map<string, WatchlistDocument>([['workspace:/tmp/ws', documentOf()]]);
+    const { definitions, runGroup, dispose } = start(documents);
     await flush();
-    const spec = scheduler.declaration as {
-      id: string;
-      status(): string;
-      nextAt(): string | undefined;
-      lastRun(): { ok: boolean } | undefined;
-      children(): readonly { id: string; title: { zh: string }; status: string; detail?: { zh: string } }[];
-    };
-    expect(spec.id).toBe('watchlist:dynamic-groups');
-    expect(spec.status()).toBe('active');
-    expect(spec.nextAt()).toBeDefined();
-    expect(spec.lastRun()?.ok).toBe(true);
-    expect(spec.children()).toHaveLength(1);
-    expect(spec.children()[0]).toMatchObject({
-      id: 'workspace:/tmp/ws:g-ai',
-      title: { zh: 'AI 选股' },
-      status: 'active',
-      detail: { zh: 'ws' },
+
+    const spec = definitions.get(ID);
+    expect(spec).toBeDefined();
+    expect(spec?.owner).toBe('dsh-invest-watchlist');
+    expect(spec?.origin).toBe('plugin');
+    expect(spec?.title).toEqual({ zh: 'AI 选股', en: 'AI 选股' });
+    expect(spec?.cadence).toEqual({ zh: '每 5 分钟', en: 'Every 5m' });
+    expect(spec?.status?.()).toBe('active');
+    expect(spec?.lastRun?.()?.ok).toBe(true);
+    expect(spec?.dueAt?.(NOW)).toBe(NOW - 60_000 + 300_000);
+
+    const outcome = await spec?.run({
+      at: NOW,
+      scheduledAt: spec.dueAt(NOW) ?? NOW,
+      cause: 'due',
+      signal: new AbortController().signal,
     });
+    expect(outcome).toEqual({ ok: true });
+    expect(runGroup).toHaveBeenCalledWith(WS, 'g-ai');
+    // 不依赖文档写回：一次尝试之后 dueAt 必须向前走，不能留在过去空转。
+    expect(spec?.dueAt?.(NOW)).toBeGreaterThan(NOW);
+
     dispose();
-    expect(scheduler.dispose).toHaveBeenCalledTimes(1);
+    expect(definitions.size).toBe(0);
   });
 
-  it('分组变化后 children 跟着变；没有动态分组时撤销投影', async () => {
-    const documents = new Map<string, WatchlistDocument>([['workspace:/tmp/ws', documentOf()]]);
-    const { service, notify } = fakeService(documents);
-    const scheduler = fakeScheduler();
-    declareDynamicGroups({
-      service,
-      scheduler: scheduler.scheduler,
-      workspaces: { list: () => [{ path: '/tmp/ws' }] },
-    });
-    await flush();
-    documents.set('workspace:/tmp/ws', documentOf({
+  it('autoRefresh 关掉时保留条目但显示暂停，也不会到点执行', async () => {
+    const documents = new Map<string, WatchlistDocument>([['workspace:/tmp/ws', documentOf({
       groups: [{
         id: 'g-ai', name: 'AI 选股', parentId: null, order: 0,
         dynamic: {
           prompt: 'x', provider: 'p', model: 'm',
-          autoRefresh: false, intervalSec: 600, lastRunAt: NOW, lastStatus: 'error', lastError: 'LLM 超时',
+          autoRefresh: false, intervalSec: 600, lastRunAt: NOW, lastStatus: 'ok',
+        },
+      }],
+    })]]);
+    const { definitions, runGroup, dispose } = start(documents);
+    await flush();
+
+    const spec = definitions.get(ID);
+    expect(spec?.status?.()).toBe('paused');
+    expect(spec?.dueAt?.(NOW)).toBeUndefined();
+    const outcome = await spec?.run({
+      at: NOW,
+      scheduledAt: NOW,
+      cause: 'due',
+      signal: new AbortController().signal,
+    });
+    expect(outcome).toEqual({ ok: true });
+    expect(runGroup).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('启动后出现的工作区可以补登记', async () => {
+    const documents = new Map<string, WatchlistDocument>([['workspace:/tmp/ws', documentOf()]]);
+    const { service } = fakeService(documents);
+    const scheduler = fakeScheduler();
+    const schedules = driveDynamicGroups({
+      service,
+      scheduler: scheduler.scheduler,
+      runGroup: vi.fn(async () => {}),
+      workspaces: { list: () => [] },
+    });
+    await flush();
+    expect(scheduler.definitions.size).toBe(0);
+    schedules.track(WS);
+    await flush();
+    expect(scheduler.definitions.has(ID)).toBe(true);
+    schedules.dispose();
+    expect(scheduler.definitions.size).toBe(0);
+  });
+
+  it('名字/周期变化时重定义，分组删掉时撤销', async () => {
+    const documents = new Map<string, WatchlistDocument>([['workspace:/tmp/ws', documentOf()]]);
+    const { definitions, notify, dispose } = start(documents);
+    await flush();
+    const before = definitions.get(ID);
+
+    documents.set('workspace:/tmp/ws', documentOf({
+      groups: [{
+        id: 'g-ai', name: '成交额榜', parentId: null, order: 0,
+        dynamic: {
+          prompt: 'x', provider: 'p', model: 'm',
+          autoRefresh: true, intervalSec: 3_600, lastRunAt: NOW, lastStatus: 'ok',
         },
       }],
     }));
-    notify({ kind: 'workspace', workspace: '/tmp/ws' });
+    notify(WS);
     await flush();
-    const spec = scheduler.declaration as { status(): string; children(): readonly { status: string; lastRun?: { error?: string } }[] };
-    expect(spec.status()).toBe('error');
-    expect(spec.children()[0]?.status).toBe('error');
-    expect(spec.children()[0]?.lastRun?.error).toBe('LLM 超时');
+    const after = definitions.get(ID);
+    expect(after).not.toBe(before);
+    expect(after?.title).toEqual({ zh: '成交额榜', en: '成交额榜' });
+    expect(after?.cadence).toEqual({ zh: '每 1 小时', en: 'Every 1h' });
 
     documents.set('workspace:/tmp/ws', documentOf({ groups: [] }));
-    notify({ kind: 'workspace', workspace: '/tmp/ws' });
+    notify(WS);
     await flush();
-    expect(scheduler.dispose).toHaveBeenCalledTimes(1);
+    expect(definitions.size).toBe(0);
+    dispose();
   });
 });
