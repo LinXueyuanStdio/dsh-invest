@@ -190,6 +190,13 @@ export interface ExecutorSessionHost {
   ): Promise<ExecutorSessionHandle>;
   /** 打开已有会话；缺席返回 undefined，日志里仍是 running 才会接管。 */
   open(executorSessionId: string): Promise<ExecutorSessionHandle | undefined>;
+  /**
+   * 后台恢复一条 running 的会话。
+   *
+   * 读侧（页面/快照/历史）只读日志，不拿 attach 当读的门：交易所对账可能要几十秒，
+   * 把它塞进 GET 会让首屏一直停在骨架上。同一会话只启动一次；失败只 warn。
+   */
+  resume(executorSessionId: string): void;
   /** 先停循环再写终态，让 scheduler/stopped 排在 session/stopped 之前。 */
   stop(executorSessionId: string, reason?: string): Promise<boolean>;
   link(executorSessionId: string, agentSessionId: string): Promise<boolean>;
@@ -285,6 +292,10 @@ export function createExecutorSessionHost(
    * 否则对账定时器会一直扫到一条已经停掉的会话。
    */
   const active = new Set<string>();
+  /** 后台 resume 的在途 promise；同一会话只接一次，失败后清掉以便下次读重试。 */
+  const resuming = new Map<string, Promise<void>>();
+  /** 同一次 attach 的恢复只跑一次；并发的 open/resume 共用同一个 promise。 */
+  const recovering = new Map<string, Promise<void>>();
   /** 同一会话的 fire/rebase 串行，避免两次 fire 读到同一份旧状态。 */
   const triggerChains = new Map<string, Promise<void>>();
   /** market.watch 的跨 bar 基线；按会话分开，重启后第一次 tick 只播种。 */
@@ -515,6 +526,19 @@ export function createExecutorSessionHost(
     await restoreSubscriptions(handle, snapshot);
   }
 
+  /** attach 之后的恢复只做一次；`open` 被并发调用时不能重复注入/回查订单。 */
+  function recoverOnce(handle: ExecutorSessionHandle): Promise<void> {
+    const existing = recovering.get(handle.id);
+    if (existing !== undefined) return existing;
+    const run = recoverSession(handle).catch((error: unknown) => {
+      warn(`[dsh-invest] session recovery failed for ${handle.id}:${describeError(error)}`);
+    }).finally(() => {
+      if (recovering.get(handle.id) === run) recovering.delete(handle.id);
+    });
+    recovering.set(handle.id, run);
+    return run;
+  }
+
   async function restoreSubscriptions(
     handle: ExecutorSessionHandle,
     snapshot: ReturnType<typeof projectExecutorSession>,
@@ -585,9 +609,7 @@ export function createExecutorSessionHost(
         await runtime.opened(handle);
         // opened 对 created/终态是 no-op，只有 running 的句柄才是真正接住了循环。
         if (handle.state === 'running') {
-          await recoverSession(handle).catch((error: unknown) => {
-            warn(`[dsh-invest] session recovery failed for ${handle.id}:${describeError(error)}`);
-          });
+          await recoverOnce(handle);
           active.add(handle.id);
         }
         return handle;
@@ -610,6 +632,16 @@ export function createExecutorSessionHost(
         await service.close(handle.id).catch(() => undefined);
         throw error;
       }
+    },
+
+    resume(executorSessionId) {
+      if (active.has(executorSessionId) || resuming.has(executorSessionId)) return;
+      const run = host.open(executorSessionId).then(() => undefined).catch((error: unknown) => {
+        warn(`[dsh-invest] executor session resume failed for ${executorSessionId}:${describeError(error)}`);
+      }).finally(() => {
+        if (resuming.get(executorSessionId) === run) resuming.delete(executorSessionId);
+      });
+      resuming.set(executorSessionId, run);
     },
 
     async recordAgentTurn(executorSessionId, input) {

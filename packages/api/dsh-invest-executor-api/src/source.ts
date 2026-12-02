@@ -7,8 +7,8 @@ export interface ExecutorSessionRecord {
   readonly id: string;
   readonly header: ExecutorSessionHeader;
   events(options?: { fromSeq?: number; toSeq?: number; limit?: number }): AsyncIterable<ExecutorEvent>;
-  /** 日志当前末尾 seq；有它才能只读检查点之后的尾部。 */
-  lastSeq?(): number;
+  /** 日志当前末尾 seq；有它才能只读检查点之后的尾部。允许异步读（读侧不打开句柄）。 */
+  lastSeq?(): number | Promise<number>;
 }
 
 export interface ExecutorSessionSource {

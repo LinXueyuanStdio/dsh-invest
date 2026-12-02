@@ -8,8 +8,8 @@ const BASE = '/dsh-invest/executor-sessions';
  * 单次 JSON 读取的时限。
  *
  * 流（view/journal SSE）不在这里：它们是长连接，不能按一次请求计时。
- * 页面在 `view` 回来之前只有骨架；没有时限时骨架可以无限转（实测桌面端
- * 曾出现 10s+ 的「正在读取交易状态…」）。读取类接口 5s，创建/提交类留 15s。
+ * 页面在 `view` 回来之前只有骨架；没有时限时骨架可以无限转。读侧现在只读日志
+ * （恢复在后台跑），30s 是给宿主机重启后第一次读留的余量，创建/提交同值。
  */
 const READ_TIMEOUT_MS = 30_000;
 const WRITE_TIMEOUT_MS = 30_000;

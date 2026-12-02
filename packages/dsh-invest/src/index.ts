@@ -198,8 +198,8 @@ import {
   type ExecutorAccount, type ExecutorReceipt, type Executor, type InboxItem,
   type PendingExecutorEvent, type PumpAuthorize,
 } from 'dsh-invest-executor';
-import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionLinkView, type ExecutorSessionRecord, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
-import { createExecutorBridge } from 'dsh-invest-executor-bridge';
+import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionLinkView, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
+import { createExecutorBridge, type ExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ApprovalGate, RiskGate } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { sessionDirectory } from 'dsh-invest-executor-session-persistence-jsonl';
@@ -231,6 +231,7 @@ import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './hos
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
+import { createReadOnlySessionSource } from './host/trading/executor-session-source.ts';
 import type { TriggerFireResult } from './host/trading/executor-session-triggers.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
@@ -4269,9 +4270,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   }
 
   /*
-   * 预热：宿主重启后第一条实盘页面请求要等 buildExecutors + recover/reconcile，
-   * 5 秒的读超时会先到。启动时如果已有 running 的 live，就先把栈建起来，
-   * `restoreRunning` 在后台把它接上；页面之后再打开就不用等这段。
+   * 预热：宿主重启后先把已有 running 的 live 栈建起来，省掉第一条页面请求里的
+   * persistence 懒开库。这里**不 attach** —— `restoreOnBoot` 默认 false，恢复由
+   * 页面读侧的后台 `resume` 触发，GET 只读日志、不等 buildExecutors/reconcile。
    */
   void (async () => {
     if (!existsSync(join(liveDataDir(), 'sessions.sqlite'))) return;
@@ -4288,41 +4289,37 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /**
    * 一条会话的 v2 读取面。
    *
-   * 这里仍然 `host.open`：v1 的 api 也是靠 open 把 running 的会话重新接上（打开页面即恢复），
-   * 而 v2 的 live 流（journal / eventStream）需要一个**同步的** `lastSeq` 才能只在新事件时
-   * 重读整份日志 —— 那个值只有 session 句柄给得了，persistence 的读是异步的。
+   * 读侧**不 open**：`host.open` 会顺带 attach，而 attach 要连交易所、跑恢复前的对账；
+   * 把它塞进 GET 会让首屏停在骨架上几十秒（实测一次 Binance 对账 27s）。页面照旧
+   * 「打开即恢复」，但恢复走 {@link ExecutorSessionHost.resume} 的后台路径，快照只读日志。
    */
   const executorApiFor = async (root: string, id: string): Promise<ExecutorSessionApi> => {
     const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
     const cached = executorApis.get(`${stack.key}\u0000${id}`);
     if (cached !== undefined) return cached;
     const { host, persistence } = stack;
-    const opened = await host.open(id);
-    if (opened === undefined) log.warn(`executor session open missing: ${id} root=${root}`);
-    const compose = host.composeOf(id);
     /*
      * bridge 只读 `actions()/submit()/inbox()`，v1 与 v2 在这三处等价（`ActionCall` 是
      * v1 的超集）；只有 `recordResult` 的第三参数不同，所以类型上必须显式断言。把 bridge
      * 换成 v2 面属于 API 包的后续任务，不在这里复制一份。
+     *
+     * 装配是后台完成的，所以 bridge 必须每次按**当前** compose 取：缓存一份在创建
+     * API 时还是空的 stub，恢复完成后下单会一直报 missing-target。
      */
-    const bridge = compose === undefined
-      ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
-      : createExecutorBridge(compose);
+    const attachedBridge = (): ExecutorBridge => {
+      const compose = host.composeOf(id);
+      return compose === undefined
+        ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
+        : createExecutorBridge(compose);
+    };
+    const bridge: ExecutorBridge = {
+      listActions: () => attachedBridge().listActions(),
+      inbox: () => attachedBridge().inbox(),
+      submit: (call) => attachedBridge().submit(call),
+    };
     const api = createExecutorSessionApi({
       bridge,
-      sessions: {
-        async get(executorSessionId): Promise<ExecutorSessionRecord | undefined> {
-          const handle = await host.open(executorSessionId);
-          if (handle === undefined) return undefined;
-          // 记录必须包着句柄：`lastSeq` 是活值，live 轮询靠它判断日志有没有长。
-          return {
-            id: handle.id,
-            header: handle.header,
-            events: (options) => handle.events(options),
-            lastSeq: () => handle.lastSeq,
-          };
-        },
-      },
+      sessions: createReadOnlySessionSource({ persistence, host }),
       now: () => Date.now(),
       live: true,
       pollMs: 1_000,

@@ -232,7 +232,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
   };
 
   const replayOf = async (record: ExecutorSessionRecord): Promise<SessionReplay> => {
-    const lastSeq = record.lastSeq?.();
+    const lastSeq = await record.lastSeq?.();
     const cached = replays.get(record.id);
     if (cached !== undefined && lastSeq !== undefined && cached.lastSeq === lastSeq) {
       replays.delete(record.id);
