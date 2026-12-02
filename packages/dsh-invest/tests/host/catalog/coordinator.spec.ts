@@ -168,6 +168,123 @@ describe('catalog demand budget', () => {
   });
 });
 
+describe('catalog due starvation', () => {
+  it('到期但 asOf 还在保留期内的 slot 仍会刷新，不会被反复跳过占住队头', async () => {
+    const decl: CatalogSlotDecl = {
+      ...slot,
+      cadence: { kind: 'interval', softTtlMs: 1_000 },
+      retention: { softTtlMs: 60_000, hardTtlMs: 120_000, keepGenerations: 3 },
+    };
+    const state = {
+      id: decl.id, asOf: 1_000, nextRefreshAt: 1_000, state: 'active',
+      generation: 1, rows: 1, stale: false, digest: '',
+    };
+    const reads: string[] = [];
+    const scheduled: number[] = [];
+    const store = {
+      snapshot: () => ({
+        slot: decl.id, generation: 1, asOf: state.asOf, stale: false, rows: 1, digest: '',
+        iterate: async function* () {},
+      }),
+      claim: () => true,
+      release: () => {},
+      due: (at: number) => (state.nextRefreshAt <= at ? [state] : []),
+      nextDueAt: () => state.nextRefreshAt,
+      slot: () => state,
+      schedule: (_id: string, next: { nextRefreshAt?: number | null }) => {
+        if (typeof next.nextRefreshAt === 'number') {
+          state.nextRefreshAt = next.nextRefreshAt;
+          scheduled.push(next.nextRefreshAt);
+        }
+      },
+      record: () => {},
+      commit: () => ({ generation: 2, rows: 1, digest: '', bytes: 0 }),
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const registry = {
+      slot: () => decl,
+      slots: () => [decl],
+      sources: () => [{
+        id: 'provider:sse:etf',
+        read: async () => {
+          reads.push(decl.id);
+          return {
+            asOf: 1_000,
+            rows: (async function* () {
+              yield [{ ticker: '510050', market: 'etf', assetClass: 'etf' as const, base: '510050', quote: '' }];
+            })(),
+          };
+        },
+      }],
+    } as unknown as CatalogSourceRegistry;
+    const arbiter = {
+      order: async (_decl: CatalogSlotDecl, sources: readonly unknown[]) => sources,
+    } as unknown as CatalogArbiter;
+    const service = createCatalogCoordinator({
+      store, registry, arbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+    });
+    service.start();
+    const deadline = Date.now() + 1_500;
+    while (reads.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await service.stop();
+    expect(reads).toEqual([decl.id]);
+    expect(scheduled.length).toBeGreaterThan(0);
+  });
+
+  it('来源不在本部署里的 due slot 会被推后，不会一直占住队头', async () => {
+    const state = {
+      id: 'gone:spot', asOf: 1_000, nextRefreshAt: 1_000, state: 'active',
+      generation: 1, rows: 1, stale: false, digest: '',
+    };
+    const scheduled: number[] = [];
+    const store = {
+      due: (at: number) => (state.nextRefreshAt <= at ? [state] : []),
+      nextDueAt: () => state.nextRefreshAt,
+      slot: () => state,
+      schedule: (_id: string, next: { nextRefreshAt?: number | null }) => {
+        if (typeof next.nextRefreshAt === 'number') {
+          state.nextRefreshAt = next.nextRefreshAt;
+          scheduled.push(next.nextRefreshAt);
+        }
+      },
+      claim: () => true,
+      release: () => {},
+      snapshot: () => undefined,
+      record: () => {},
+      commit: () => { throw new Error('should not commit'); },
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const registry = {
+      slot: () => undefined,
+      slots: () => [],
+      sources: () => [],
+    } as unknown as CatalogSourceRegistry;
+    const service = createCatalogCoordinator({
+      store, registry,
+      arbiter: { order: async () => [] } as unknown as CatalogArbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+    });
+    service.start();
+    const deadline = Date.now() + 1_500;
+    while (scheduled.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await service.stop();
+    expect(scheduled[0]).toBeGreaterThan(1_000);
+  });
+});
+
 describe('catalog egress', () => {
   it('目录源拿到本机 WebSocket 出站', async () => {
     let opener: unknown;
