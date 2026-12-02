@@ -17,7 +17,7 @@ export interface LiveSessionState {
 
 /** 打开/复用的结果。 */
 export type LiveSessionOpenResult =
-  | { readonly ok: true; readonly executorSessionId: string; readonly reused: boolean }
+  | { readonly ok: true; readonly reused: boolean }
   | { readonly ok: false; readonly code: string; readonly message: string; readonly retryable: boolean };
 
 /** 面。 */
@@ -91,11 +91,7 @@ export function createLiveSessionApi(options: {
             retryable: response.status === 0 || response.status >= 500,
           };
         }
-        const executorSessionId = typeof payload?.['executorSessionId'] === 'string' ? payload['executorSessionId'] : undefined;
-        if (executorSessionId === undefined) {
-          return { ok: false, code: 'shape', message: '响应缺少 executorSessionId。', retryable: true };
-        }
-        return { ok: true, executorSessionId, reused: payload?.['reused'] === true };
+        return { ok: true, reused: payload?.['reused'] === true };
       } catch (error) {
         return {
           ok: false,

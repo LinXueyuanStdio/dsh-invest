@@ -28,6 +28,7 @@ import {
   ASSET_NAV_ID,
   ASSET_WINDOW_ID,
   EXECUTOR_SESSION_PAGE,
+  LIVE_EXECUTOR_SESSION_ID,
   NAMESPACE,
   SETTINGS_SLOT,
 } from './constants.ts';
@@ -271,11 +272,11 @@ export function apply(ctx: ClientCtx): void {
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(invest?.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-      onOpenExecutorSession: (executorSessionId) => {
+      onOpenExecutorSession: () => {
         const current = investHolder.getSnapshot();
         current?.pages?.open({
           kind: EXECUTOR_SESSION_PAGE,
-          params: { executorSessionId },
+          params: { executorSessionId: LIVE_EXECUTOR_SESSION_ID },
         });
       },
       onNotify: (message) => notify(message),

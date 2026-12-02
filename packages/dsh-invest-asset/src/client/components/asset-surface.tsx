@@ -61,8 +61,8 @@ export interface AssetSurfaceProps {
   readonly liveSession?: LiveSessionApi;
   /** 当前 agent session；打开实盘时写进 header.agents。 */
   readonly sessionId?: string;
-  /** 打开执行会话整页。 */
-  readonly onOpenExecutorSession?: (executorSessionId: string) => void;
+  /** 打开实盘执行会话整页。 */
+  readonly onOpenExecutorSession?: () => void;
 }
 
 /** 一次成功读取的数据。 */
@@ -314,7 +314,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     void api.open(props.sessionId).then((result) => {
       if (result.ok) {
         setLive({ running: true, busy: false });
-        props.onOpenExecutorSession?.(result.executorSessionId);
+        props.onOpenExecutorSession?.();
         return;
       }
       const key = result.code === 'no-live-accounts'

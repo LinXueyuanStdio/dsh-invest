@@ -621,10 +621,10 @@ describe('实盘入口', () => {
       read: async () => ({ running: false }),
       open: async (agentSessionId) => {
         openedAgents.push(agentSessionId ?? '');
-        return { ok: true, executorSessionId: 'es_live', reused: false };
+        return { ok: true, reused: false };
       },
     };
-    let openedPage = '';
+    let openedPage = false;
     const view = mount(createElement(AssetSurface, {
       localeSource: createLocaleSource(),
       settings: readySettings(),
@@ -633,7 +633,7 @@ describe('实盘入口', () => {
       workspace: '/work/demo',
       liveSession: live,
       sessionId: 'agent_1',
-      onOpenExecutorSession: (executorSessionId) => { openedPage = executorSessionId; },
+      onOpenExecutorSession: () => { openedPage = true; },
     }));
     await settle();
     const button = view.query('.dsh-invest-asset-live-button') as HTMLElement | null;
@@ -641,7 +641,7 @@ describe('实盘入口', () => {
     expect(button?.textContent).toContain(DICT_EN['asset.live.open']);
     await flush(() => { button?.click(); });
     expect(openedAgents).toEqual(['agent_1']);
-    expect(openedPage).toBe('es_live');
+    expect(openedPage).toBe(true);
     view.unmount();
   });
 

@@ -22,3 +22,6 @@ export const SETTINGS_SLOT = 'plugins.bundle.config';
  * `import type` 核心，所以这里留一份值。改一处必须同时改另一处。
  */
 export const EXECUTOR_SESSION_PAGE = 'executor-session';
+
+/** 实盘执行会话的固定 id；与核心 `shared/session.ts` 的常量同值。 */
+export const LIVE_EXECUTOR_SESSION_ID = 'live';

@@ -65,3 +65,16 @@ export function decodeWorkspaceHeader(value: string | undefined): string | undef
     return text;
   }
 }
+
+/**
+ * 实盘执行会话的固定 id（全机唯一）。
+ *
+ * 它没有「新建 / 选择 / 停止」这些动作：数据固定在 `~/.dsh/invest/live`，宿主与
+ * 页面都按这个常量寻址。
+ */
+export const LIVE_EXECUTOR_SESSION_ID = 'live';
+
+/** 这个 id 是不是实盘会话。 */
+export function isLiveExecutorSession(sessionId: string): boolean {
+  return sessionId === LIVE_EXECUTOR_SESSION_ID;
+}
