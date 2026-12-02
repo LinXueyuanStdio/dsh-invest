@@ -10,6 +10,8 @@ test('encodes ids injectively into one safe segment', () => {
 
 test('builds the documented layout', () => {
   expect(sessionDirectory('/r', 'es_1')).toBe('/r/es_1');
+  // 全局实盘会话：根目录就叫 live，不再多一层 live/live。
+  expect(sessionDirectory('/home/x/.dsh/invest/live', 'live')).toBe('/home/x/.dsh/invest/live');
   expect(sessionFile('/r/es_1')).toBe('/r/es_1/session.jsonl');
 });
 

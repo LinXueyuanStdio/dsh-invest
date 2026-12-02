@@ -176,12 +176,10 @@ async function listSummaries(
     throw io(`cannot read ${directory}`, error);
   }
   const summaries: ExecutorSessionSummary[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const session = join(directory, entry.name);
+  const collect = async (session: string): Promise<void> => {
     try {
       const file = sessionFile(session);
-      if (!(await stat(file).then(() => true, () => false))) continue;
+      if (!(await stat(file).then(() => true, () => false))) return;
       const loaded = await readSession(file, options);
       summaries.push({
         sessionId: loaded.header.sessionId,
@@ -197,6 +195,15 @@ async function listSummaries(
         detail: error instanceof Error ? error.message : String(error),
       });
     }
+  };
+  /*
+   * 根目录自己也可能是一个会话目录：全局实盘会话是 `<root>/session.jsonl`，
+   * 不走 `<root>/<id>/` 那一层。
+   */
+  await collect(directory);
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    await collect(join(directory, entry.name));
   }
   return summaries.sort((left, right) => left.createdAt - right.createdAt || left.sessionId.localeCompare(right.sessionId));
 }

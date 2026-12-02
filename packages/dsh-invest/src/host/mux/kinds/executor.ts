@@ -21,11 +21,12 @@ import type {
   ExecutorViewEvent,
 } from 'dsh-invest-executor-api';
 import type { KindInfo } from '../../../shared/mux/wire.ts';
+import type { AccountEquityPoint } from '../../trading/executor-session-equity.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxHandle, MuxSink } from '../server.ts';
 
-/** 本文件负责的两个 kind。 */
-export const EXECUTOR_KIND_IDS = ['exec-view', 'exec-journal'] as const;
+/** 本文件负责的三个 kind。 */
+export const EXECUTOR_KIND_IDS = ['exec-view', 'exec-journal', 'exec-equity'] as const;
 
 /** 执行会话 kind。 */
 export type ExecutorKindId = (typeof EXECUTOR_KIND_IDS)[number];
@@ -34,6 +35,7 @@ export type ExecutorKindId = (typeof EXECUTOR_KIND_IDS)[number];
 export const EXECUTOR_KIND_INFOS: readonly KindInfo[] = [
   { id: 'exec-view', title: { zh: '执行视图', en: 'Execution view' }, key: 'structured', delivery: 'latest', version: 1 },
   { id: 'exec-journal', title: { zh: '执行日志', en: 'Execution journal' }, key: 'structured', delivery: 'journal', version: 1 },
+  { id: 'exec-equity', title: { zh: '权益曲线', en: 'Equity curve' }, key: 'structured', delivery: 'latest', version: 1 },
 ];
 
 /** 归一后的 key。 */
@@ -51,6 +53,11 @@ export interface ExecutorPlannerOptions {
   readonly schedule?: (fn: () => void, ms: number) => () => void;
   /** 第 n 次重连前的等待；缺省 1s 起、上限 10s。 */
   readonly retryDelayMs?: (attempt: number) => number;
+  /**
+   * 合成权益历史；`agentSessionId` 是发起订阅的连接所属的 agent session（解析工作区用）。
+   * 缺席时这条 kind 报 `not-implemented`。
+   */
+  readonly equityOf?: (sessionId: string, agentSessionId?: string) => Promise<readonly AccountEquityPoint[] | undefined>;
 }
 
 /** 造一个 `bad-args`：server 会把它折成一条 `err(bad-args)`。 */
@@ -304,6 +311,93 @@ export function createExecutorPlanners(
     };
   };
 
+  /** 能改变权益的事件；其余事件不触发重算。 */
+  const EQUITY_EVENTS = new Set(['fill/fill', 'book/snapshot', 'reconcile/snapshot']);
+
+  const equity: MuxPlanner = async (request) => {
+    const base = await prepare('exec-equity', request, 0);
+    if (options.equityOf === undefined) {
+      throw Object.assign(new Error('这个部署没有权益历史'), { code: 'not-implemented' });
+    }
+    return {
+      identity: base.identity,
+      open: async (sink: MuxSink): Promise<MuxHandle> => {
+        let stopped = false;
+        let generation = 0;
+        let attempt = 0;
+        let recompute: (() => void) | undefined;
+        let reconnect: (() => void) | undefined;
+        let iterator: AsyncIterator<ExecutorJournalFrame> | undefined;
+
+        const push = async (): Promise<void> => {
+          if (stopped) return;
+          try {
+            const points = await options.equityOf!(base.key.sessionId, request.sessionId);
+            if (stopped || points === undefined) return;
+            sink.status('live');
+            sink.push({ points });
+          } catch (error) {
+            if (stopped) return;
+            const code = codeOf(error);
+            sink.error(code, messageOf(error));
+            if (TERMINAL_CODES.has(code)) sink.status('down');
+          }
+        };
+
+        /** 一帧事件之后重算一次；1.2s 内的事件合并成一次。 */
+        const schedulePush = (): void => {
+          if (stopped || recompute !== undefined) return;
+          recompute = schedule(() => {
+            recompute = undefined;
+            void push();
+          }, 1_200);
+        };
+
+        const pump = async (): Promise<void> => {
+          const mine = ++generation;
+          try {
+            const view = await base.api.snapshot(base.key.sessionId);
+            if (stopped || mine !== generation) return;
+            iterator = base.api.journal(base.key.sessionId, view.asOfSeq + 1)[Symbol.asyncIterator]();
+            for (;;) {
+              const next = await iterator.next();
+              if (stopped || mine !== generation || next.done === true) break;
+              const frame = next.value;
+              attempt = 0;
+              if (frame.type === 'opened') { schedulePush(); continue; }
+              const type = frame.entry.type;
+              if (EQUITY_EVENTS.has(type) || type.startsWith('session/')) schedulePush();
+            }
+          } catch {
+            // 断流：按退避节奏重开；这不是客户端该看到的状态。
+          }
+          if (!stopped) {
+            attempt += 1;
+            reconnect = schedule(() => {
+              reconnect = undefined;
+              void pump();
+            }, delay(attempt));
+          }
+        };
+
+        void push();
+        void pump();
+        return {
+          mode: 'stream',
+          stop: () => {
+            if (stopped) return;
+            stopped = true;
+            generation += 1;
+            recompute?.();
+            reconnect?.();
+            void iterator?.return?.();
+          },
+          refresh: () => { void push(); },
+        };
+      },
+    };
+  };
+
   const journal: MuxPlanner = async (request) => {
     const base = await prepare('exec-journal', request, 1);
     /** 本次上游的起点；缺口/超前时会被夹到日志末尾之后（见下）。 */
@@ -340,5 +434,6 @@ export function createExecutorPlanners(
   return new Map<ExecutorKindId, MuxPlanner>([
     ['exec-view', view],
     ['exec-journal', journal],
+    ['exec-equity', equity],
   ]);
 }

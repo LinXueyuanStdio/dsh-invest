@@ -1,184 +1,455 @@
 /**
- * 执行会话的权益采样：按账户把「读到账户快照的时刻」落成一条 JSONL。
+ * 执行会话的权益历史：从会话日志里的 venue 快照与成交，加上持仓标的的历史收盘价，
+ * 合成一条按账户的曲线。
  *
- * 曲线是账户的事实，不拿成交重算——入金/出金、资金费率与手续费都会让重算对不上。
- * 采样点带 `agentSessionId`：多 agent 连同一会话时，界面可以按 agent 看各自在线期间的段。
+ * 为什么不再按读取采样：读取只发生在有人看着页面时，曲线会随「页面开没开」缺块；
+ * 采到的 `equity - positionsValue` 对永续是错的（开仓不是现金流出）。真正的事实已经
+ * 在日志里：对账/成交后写入的 `book/snapshot`、每轮对账的 `reconcile/snapshot`
+ * 都带 venue 的现金与权益。这里只负责把它们之间的空白用历史 bar 的收盘价标出来。
+ *
+ * 口径：
+ * - 快照是锚：现金、权益、持仓直接取 venue 的值；
+ * - 快照之间按成交重放持仓，用 bar 收盘价标市值；
+ * - 现货 `equity = cash + Σ qty×mark`，永续 `equity = cash + Σ qty×(mark - avg)`。
  *
  * @module dsh-invest/host/trading/executor-session-equity
  */
 
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import { applyFill } from '../../shared/trading/portfolio.ts';
 
-/** 一条采样点；`EquityPoint` 的 wire 形状 = 去掉 `accountId`/`agentSessionId`。 */
-export interface ExecutorEquityPoint {
+/** 一个账户在某时刻的权益。 */
+export interface AccountEquityPoint {
   readonly at: number;
   readonly accountId: string;
-  readonly agentSessionId?: string;
   readonly equity: number;
   readonly cash: number;
   readonly positionsValue: number;
 }
 
-/** 读取过滤。`agent`/`account` 省略 = 全部；同一 `at` 的多账户点由调用方聚合。 */
-export interface ExecutorEquityQuery {
-  readonly agent?: string;
+/** 合成用的一个账户。 */
+export interface EquityAccount {
+  readonly accountId: string;
+  /** 现货与衍生品的现金口径不同，不能混算。 */
+  readonly market: 'spot' | 'perp';
+  /** 日志里没有快照时的起点（paper 账户有）。 */
+  readonly initialCash?: number;
+}
+
+/** 合成入参。 */
+export interface EquityHistoryInput {
+  /** 会话日志，按 seq 升序。 */
+  readonly events: readonly ExecutorEvent[];
+  readonly accounts: readonly EquityAccount[];
+  /** 某个账户某个标的历史收盘价；没有数据时返回空表。 */
+  readonly marksOf: (accountId: string, instrument: string) => Promise<readonly EquityMark[]>;
+  readonly now: number;
+  /** 时间轴上限；超出时等距抽样，保留首尾。 */
+  readonly maxPoints?: number;
+}
+
+/** 一条历史收盘价。 */
+export interface EquityMark {
+  readonly at: number;
+  readonly price: number;
+}
+
+/** 读取过滤；口径与旧接口一致。 */
+export interface EquityQuery {
   readonly account?: string;
   readonly limit?: number;
 }
 
-export interface ExecutorSessionEquityStore {
-  /** 追加采样点；按账户节流（同一账户在 `minIntervalMs` 内只留一条）。 */
-  sample(executorSessionId: string, points: readonly ExecutorEquityPoint[]): Promise<void>;
-  /** 按时间升序读回；`limit` 取最后 N 条。 */
-  read(executorSessionId: string, query?: ExecutorEquityQuery): Promise<readonly ExecutorEquityPoint[]>;
-}
-
-export interface ExecutorSessionEquityOptions {
-  /** 会话的采样文件路径。 */
-  readonly fileOf: (executorSessionId: string) => string;
-  readonly now?: () => number;
-  readonly minIntervalMs?: number;
-  readonly maxPoints?: number;
-}
-
-const DEFAULT_MIN_INTERVAL_MS = 15_000;
-const DEFAULT_MAX_POINTS = 20_000;
+const DEFAULT_MAX_POINTS = 2_000;
 const DEFAULT_LIMIT = 500;
 
-function finiteNumber(value: unknown): number | undefined {
+interface FillFact {
+  readonly at: number;
+  readonly seq: number;
+  readonly accountId: string;
+  readonly instrument: string;
+  readonly side: 'buy' | 'sell';
+  readonly qty: number;
+  readonly price: number;
+  readonly fee: number;
+}
+
+interface SnapshotPosition {
+  readonly instrument: string;
+  readonly qty: number;
+  readonly avg: number;
+  readonly mark?: number;
+}
+
+interface SnapshotFact {
+  readonly at: number;
+  readonly seq: number;
+  readonly accountId: string;
+  readonly positions: readonly SnapshotPosition[];
+  readonly cash?: number;
+  readonly equity?: number;
+}
+
+function finite(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-/** 一行 JSON 收成采样点；坏行/缺字段一律丢掉。 */
-function pointOf(raw: unknown): ExecutorEquityPoint | undefined {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
-  const record = raw as Record<string, unknown>;
-  const at = finiteNumber(record['at']);
-  const equity = finiteNumber(record['equity']);
-  const cash = finiteNumber(record['cash']);
-  const positionsValue = finiteNumber(record['positionsValue']);
-  const accountId = record['accountId'];
-  if (at === undefined || equity === undefined || cash === undefined || positionsValue === undefined) return undefined;
-  if (typeof accountId !== 'string' || accountId === '') return undefined;
-  const agentSessionId = record['agentSessionId'];
-  return {
-    at,
-    accountId,
-    ...(typeof agentSessionId === 'string' && agentSessionId !== '' ? { agentSessionId } : {}),
-    equity,
-    cash,
-    positionsValue,
-  };
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-function clampLimit(value: number | undefined): number {
-  if (value === undefined || !Number.isInteger(value) || value <= 0) return DEFAULT_LIMIT;
-  return Math.min(value, DEFAULT_MAX_POINTS);
+function sideOf(value: unknown): 'buy' | 'sell' | undefined {
+  return value === 'buy' || value === 'sell' ? value : undefined;
+}
+
+/** 一条事件的数据行；监听器层的 `data` 可能缺席。 */
+function dataOf(event: ExecutorEvent): Record<string, unknown> | undefined {
+  const data = (event as { readonly data?: unknown }).data;
+  return typeof data === 'object' && data !== null && !Array.isArray(data)
+    ? data as Record<string, unknown>
+    : undefined;
+}
+
+function positionsOf(raw: unknown): readonly SnapshotPosition[] {
+  if (!Array.isArray(raw)) return [];
+  const positions: SnapshotPosition[] = [];
+  for (const row of raw) {
+    if (typeof row !== 'object' || row === null) continue;
+    const record = row as Record<string, unknown>;
+    const instrument = text(record['instrument']);
+    const qty = finite(record['qty']);
+    const avg = finite(record['avg']);
+    if (instrument === undefined || qty === undefined || avg === undefined) continue;
+    const mark = finite(record['mark']);
+    positions.push({ instrument, qty, avg, ...(mark === undefined ? {} : { mark }) });
+  }
+  return positions;
+}
+
+interface ParsedLog {
+  readonly fills: readonly FillFact[];
+  readonly snapshots: readonly SnapshotFact[];
+  readonly sessionStart: number | undefined;
+}
+
+/** 把日志收成两类事实；订单行只用来补成交的标的/方向。 */
+function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
+  const orders = new Map<string, { readonly instrument?: string; readonly side?: 'buy' | 'sell' }>();
+  const fills: FillFact[] = [];
+  const snapshots: SnapshotFact[] = [];
+  let sessionStart: number | undefined;
+  for (const event of events) {
+    if (sessionStart === undefined && event.type === 'session/created') sessionStart = event.at;
+    const data = dataOf(event);
+    if (data === undefined) continue;
+    if (event.type.startsWith('order/')) {
+      const clientOrderId = text(data['clientOrderId']);
+      if (clientOrderId !== undefined) {
+        const instrument = text(data['instrument']);
+        const side = sideOf(data['side']);
+        orders.set(clientOrderId, {
+          ...(instrument === undefined ? {} : { instrument }),
+          ...(side === undefined ? {} : { side }),
+        });
+      }
+      continue;
+    }
+    if (event.type === 'fill/fill') {
+      const accountId = text(data['accountId']);
+      const clientOrderId = text(data['clientOrderId']);
+      const order = clientOrderId === undefined ? undefined : orders.get(clientOrderId);
+      const instrument = text(data['instrument']) ?? order?.instrument;
+      const side = sideOf(data['side']) ?? order?.side;
+      const qty = finite(data['qty']);
+      const price = finite(data['price']);
+      if (accountId === undefined || instrument === undefined || side === undefined) continue;
+      if (qty === undefined || qty <= 0 || price === undefined || price <= 0) continue;
+      const fee = finite(data['fee']) ?? 0;
+      fills.push({ at: event.at, seq: event.seq, accountId, instrument, side, qty, price, fee });
+      continue;
+    }
+    if (event.type === 'book/snapshot' || event.type === 'reconcile/snapshot') {
+      const accountId = text(data['accountId']);
+      if (accountId === undefined) continue;
+      const balances = typeof data['balances'] === 'object' && data['balances'] !== null
+        ? data['balances'] as Record<string, unknown>
+        : undefined;
+      const positions = positionsOf(data['positions']);
+      if (balances === undefined && positions.length === 0) continue;
+      const cash = balances === undefined ? undefined : finite(balances['cash']);
+      const equity = balances === undefined ? undefined : finite(balances['equity']);
+      snapshots.push({
+        at: event.at,
+        seq: event.seq,
+        accountId,
+        positions,
+        ...(cash === undefined ? {} : { cash }),
+        ...(equity === undefined ? {} : { equity }),
+      });
+    }
+  }
+  fills.sort((left, right) => (left.at === right.at ? left.seq - right.seq : left.at - right.at));
+  snapshots.sort((left, right) => (left.at === right.at ? left.seq - right.seq : left.at - right.at));
+  return { fills, snapshots, sessionStart };
+}
+
+interface MarkSeries {
+  readonly times: readonly number[];
+  readonly prices: readonly number[];
+}
+
+/** 把多来源的 mark 合成一条按时间升序、同一时刻只留一条的序列。 */
+function mergeMarks(marks: readonly EquityMark[]): MarkSeries {
+  const byAt = new Map<number, number>();
+  for (const mark of marks) {
+    if (!Number.isFinite(mark.at) || !Number.isFinite(mark.price) || mark.price <= 0) continue;
+    byAt.set(mark.at, mark.price);
+  }
+  const times = [...byAt.keys()].sort((left, right) => left - right);
+  return { times, prices: times.map((at) => byAt.get(at)!) };
+}
+
+/** 最近一个不晚于 `at` 的收盘价。 */
+function priceAt(series: MarkSeries, at: number): number | undefined {
+  let low = 0;
+  let high = series.times.length - 1;
+  let found: number | undefined;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const time = series.times[middle]!;
+    if (time <= at) {
+      found = series.prices[middle];
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found;
+}
+
+/** 时间轴超上限时等距抽样；首尾一定保留。 */
+function sampleTimes(times: readonly number[], maxPoints: number): readonly number[] {
+  if (times.length <= maxPoints) return times;
+  const kept: number[] = [];
+  const step = (times.length - 1) / (maxPoints - 1);
+  for (let index = 0; index < maxPoints; index += 1) {
+    kept.push(times[Math.round(index * step)]!);
+  }
+  return [...new Set(kept)];
+}
+
+interface AccountSeriesInput {
+  readonly account: EquityAccount;
+  readonly fills: readonly FillFact[];
+  readonly snapshots: readonly SnapshotFact[];
+  readonly times: readonly number[];
+  readonly marks: ReadonlyMap<string, MarkSeries>;
+  readonly now: number;
+}
+
+interface AccountState {
+  readonly positions: Map<string, { qty: number; avgPrice: number }>;
+  cash: number;
+  anchorEquity?: number;
+  floatingAnchor: number;
+  realizedSince: number;
+}
+
+function floatingOf(
+  positions: ReadonlyMap<string, { qty: number; avgPrice: number }>,
+  marks: ReadonlyMap<string, MarkSeries>,
+  at: number,
+): number {
+  let total = 0;
+  for (const [instrument, position] of positions) {
+    const mark = priceAt(marks.get(instrument) ?? { times: [], prices: [] }, at) ?? position.avgPrice;
+    total += position.qty * (mark - position.avgPrice);
+  }
+  return total;
+}
+
+/** 单个账户在这条公共时间轴上的点。 */
+function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
+  const { account } = input;
+  const fills = input.fills.filter((row) => row.accountId === account.accountId);
+  const snapshots = input.snapshots.filter((row) => row.accountId === account.accountId);
+  let fillIndex = 0;
+  let snapshotIndex = 0;
+  const state: AccountState = {
+    positions: new Map(),
+    cash: 0,
+    floatingAnchor: 0,
+    realizedSince: 0,
+  };
+  let started = false;
+  const points: AccountEquityPoint[] = [];
+
+  const applySnapshot = (snapshot: SnapshotFact): void => {
+    state.positions.clear();
+    for (const position of snapshot.positions) {
+      if (position.qty === 0) continue;
+      state.positions.set(position.instrument, { qty: position.qty, avgPrice: position.avg });
+    }
+    const cash = snapshot.cash ?? state.cash;
+    state.cash = cash;
+    const value = snapshot.positions.reduce((sum, position) => {
+      const mark = position.mark ?? priceAt(input.marks.get(position.instrument) ?? { times: [], prices: [] }, snapshot.at) ?? position.avg;
+      return sum + position.qty * mark;
+    }, 0);
+    state.anchorEquity = snapshot.equity ?? cash + value;
+    state.floatingAnchor = floatingOf(state.positions, input.marks, snapshot.at);
+    state.realizedSince = 0;
+  };
+
+  const applyFillFact = (fill: FillFact): void => {
+    const signed = fill.side === 'buy' ? fill.qty : -fill.qty;
+    const realized = applyFill(state.positions, {
+      instrumentId: fill.instrument,
+      side: fill.side,
+      qty: fill.qty,
+      price: fill.price,
+      fee: fill.fee,
+    });
+    // `applyFill` 的已实现盈亏已经扣过手续费，不能再扣一次。
+    state.realizedSince += realized;
+    // 现货按现金流记现金；永续的开仓不动现金，只把已实现盈亏记进钱包余额。
+    state.cash += account.market === 'spot' ? -signed * fill.price - fill.fee : realized;
+  };
+
+  for (const at of input.times) {
+    while (fillIndex < fills.length && fills[fillIndex]!.at <= at) {
+      applyFillFact(fills[fillIndex]!);
+      fillIndex += 1;
+    }
+    while (snapshotIndex < snapshots.length && snapshots[snapshotIndex]!.at <= at) {
+      applySnapshot(snapshots[snapshotIndex]!);
+      snapshotIndex += 1;
+    }
+    if (state.anchorEquity === undefined) {
+      // 还没有 venue 快照：paper 账户用 header 的初始资金起算。
+      if (account.initialCash !== undefined && account.initialCash > 0 && !started) {
+        state.cash = account.initialCash;
+        state.anchorEquity = account.initialCash;
+        started = true;
+      } else {
+        continue;
+      }
+    }
+    const positionsValue = [...state.positions].reduce((sum, [instrument, position]) => {
+      const mark = priceAt(input.marks.get(instrument) ?? { times: [], prices: [] }, at) ?? position.avgPrice;
+      return sum + position.qty * mark;
+    }, 0);
+    const floating = floatingOf(state.positions, input.marks, at);
+    const equity = account.market === 'spot'
+      ? state.cash + positionsValue
+      : state.anchorEquity + state.realizedSince + (floating - state.floatingAnchor);
+    if (!Number.isFinite(equity)) continue;
+    points.push({ at, accountId: account.accountId, equity, cash: state.cash, positionsValue });
+  }
+  return points;
 }
 
 /**
- * 建一个采样存储。
- * @param options - 文件路径、时钟与节流/上限。
- * @returns 采样与读取面。
+ * 合成权益历史。
+ * @param input - 日志、账户与历史 bar。
+ * @returns 每个账户的权益点，按时间升序；账户在快照之前没有点。
  */
-export function createExecutorSessionEquityStore(
-  options: ExecutorSessionEquityOptions,
-): ExecutorSessionEquityStore {
-  const now = options.now ?? Date.now;
-  const minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS;
-  const maxPoints = options.maxPoints ?? DEFAULT_MAX_POINTS;
-  /** 每个会话、每个账户最后一次写入的时刻。 */
-  const lastAt = new Map<string, Map<string, number>>();
-  /** 已写行数（首次采样时从文件数一次）。 */
-  const counts = new Map<string, number>();
-  /** 同一会话的写入串行，避免两次 append 交错。 */
-  const chains = new Map<string, Promise<void>>();
+export async function buildEquityHistory(input: EquityHistoryInput): Promise<readonly AccountEquityPoint[]> {
+  const { fills, snapshots, sessionStart } = parseLog(input.events);
+  const instrumentsByAccount = new Map<string, Set<string>>();
+  for (const fill of fills) {
+    const set = instrumentsByAccount.get(fill.accountId) ?? new Set<string>();
+    set.add(fill.instrument);
+    instrumentsByAccount.set(fill.accountId, set);
+  }
+  for (const snapshot of snapshots) {
+    const set = instrumentsByAccount.get(snapshot.accountId) ?? new Set<string>();
+    for (const position of snapshot.positions) set.add(position.instrument);
+    instrumentsByAccount.set(snapshot.accountId, set);
+  }
 
-  const fileOf = (executorSessionId: string): string => options.fileOf(executorSessionId);
-
-  const linesOf = async (file: string): Promise<string[]> => {
-    try {
-      return (await readFile(file, 'utf8')).split('\n').filter((line) => line.trim() !== '');
-    } catch {
-      return [];
+  const marksByAccount = new Map<string, Map<string, MarkSeries>>();
+  const allTimes = new Set<number>();
+  for (const account of input.accounts) {
+    const series = new Map<string, MarkSeries>();
+    for (const instrument of instrumentsByAccount.get(account.accountId) ?? []) {
+      const bars = await input.marksOf(account.accountId, instrument).catch(() => []);
+      const marks: EquityMark[] = [...bars];
+      for (const snapshot of snapshots) {
+        if (snapshot.accountId !== account.accountId) continue;
+        const position = snapshot.positions.find((row) => row.instrument === instrument);
+        if (position?.mark !== undefined) marks.push({ at: snapshot.at, price: position.mark });
+      }
+      for (const fill of fills) {
+        if (fill.accountId === account.accountId && fill.instrument === instrument) {
+          marks.push({ at: fill.at, price: fill.price });
+        }
+      }
+      const merged = mergeMarks(marks);
+      series.set(instrument, merged);
+      for (const time of merged.times) if (time <= input.now) allTimes.add(time);
     }
-  };
+    marksByAccount.set(account.accountId, series);
+  }
 
-  const countOf = async (executorSessionId: string, file: string): Promise<number> => {
-    const cached = counts.get(executorSessionId);
-    if (cached !== undefined) return cached;
-    const total = (await linesOf(file)).length;
-    counts.set(executorSessionId, total);
-    return total;
-  };
+  const startCandidates: number[] = [];
+  for (const snapshot of snapshots) startCandidates.push(snapshot.at);
+  for (const account of input.accounts) {
+    if (account.initialCash !== undefined) startCandidates.push(sessionStart ?? input.now);
+  }
+  const start = startCandidates.length === 0 ? undefined : Math.min(...startCandidates);
+  for (const snapshot of snapshots) allTimes.add(snapshot.at);
+  for (const fill of fills) allTimes.add(fill.at);
+  if (start !== undefined) allTimes.add(start);
+  allTimes.add(input.now);
 
-  /** 超过上限时只留最后 `maxPoints` 行；写临时文件再 rename，读方不会看到半份。 */
-  const trim = async (executorSessionId: string, file: string): Promise<void> => {
-    const lines = await linesOf(file);
-    if (lines.length <= maxPoints) {
-      counts.set(executorSessionId, lines.length);
-      return;
-    }
-    const kept = lines.slice(-maxPoints);
-    const temporary = `${file}.tmp`;
-    await writeFile(temporary, `${kept.join('\n')}\n`, 'utf8');
-    await rename(temporary, file);
-    counts.set(executorSessionId, kept.length);
-  };
+  const times = sampleTimes(
+    [...allTimes]
+      .filter((time) => Number.isFinite(time) && time <= input.now && (start === undefined || time >= start))
+      .sort((left, right) => left - right),
+    input.maxPoints ?? DEFAULT_MAX_POINTS,
+  );
+  const points: AccountEquityPoint[] = [];
+  for (const account of input.accounts) {
+    points.push(...accountPoints({
+      account,
+      fills,
+      snapshots,
+      times,
+      marks: marksByAccount.get(account.accountId) ?? new Map(),
+      now: input.now,
+    }));
+  }
+  return points.sort((left, right) => (left.at === right.at ? (left.accountId < right.accountId ? -1 : 1) : left.at - right.at));
+}
 
-  const serialized = (executorSessionId: string, work: () => Promise<void>): Promise<void> => {
-    const previous = chains.get(executorSessionId) ?? Promise.resolve();
-    const next = previous.then(work, work);
-    const tail = next.then(() => undefined, () => undefined);
-    chains.set(executorSessionId, tail);
-    void tail.then(() => {
-      if (chains.get(executorSessionId) === tail) chains.delete(executorSessionId);
+/**
+ * 按时刻汇总多个账户，作为一条曲线的点。
+ * @param points - `buildEquityHistory` 的产物。
+ * @param query - 账户过滤与条数上限。
+ * @returns 升序的点；同一时刻的多个账户相加。
+ */
+export function aggregateEquity(
+  points: readonly AccountEquityPoint[],
+  query: EquityQuery = {},
+): readonly { readonly at: number; readonly equity: number; readonly cash: number; readonly positionsValue: number }[] {
+  const filtered = query.account === undefined || query.account === ''
+    ? points
+    : points.filter((point) => point.accountId === query.account);
+  const byAt = new Map<number, { equity: number; cash: number; positionsValue: number }>();
+  for (const point of filtered) {
+    const current = byAt.get(point.at) ?? { equity: 0, cash: 0, positionsValue: 0 };
+    byAt.set(point.at, {
+      equity: current.equity + point.equity,
+      cash: current.cash + point.cash,
+      positionsValue: current.positionsValue + point.positionsValue,
     });
-    return next;
-  };
-
-  return {
-    async sample(executorSessionId, points) {
-      const file = fileOf(executorSessionId);
-      const at = now();
-      const perAccount = lastAt.get(executorSessionId) ?? new Map<string, number>();
-      const fresh = points.filter((point) => {
-        if (!Number.isFinite(point.equity) || point.accountId === '') return false;
-        const last = perAccount.get(point.accountId);
-        return last === undefined || at - last >= minIntervalMs;
-      });
-      if (fresh.length === 0) return;
-      for (const point of fresh) perAccount.set(point.accountId, at);
-      lastAt.set(executorSessionId, perAccount);
-      await serialized(executorSessionId, async () => {
-        await mkdir(dirname(file), { recursive: true }).catch(() => undefined);
-        const body = `${fresh.map((point) => JSON.stringify(point)).join('\n')}\n`;
-        try {
-          await appendFile(file, body, 'utf8');
-        } catch {
-          return;
-        }
-        const count = (await countOf(executorSessionId, file)) + fresh.length;
-        counts.set(executorSessionId, count);
-        if (count > maxPoints) await trim(executorSessionId, file).catch(() => undefined);
-      });
-    },
-
-    async read(executorSessionId, query = {}) {
-      const file = fileOf(executorSessionId);
-      const rows = (await linesOf(file)).flatMap((line) => {
-        try {
-          const point = pointOf(JSON.parse(line));
-          return point === undefined ? [] : [point];
-        } catch {
-          return [];
-        }
-      });
-      const kept = rows.filter((point) =>
-        (query.agent === undefined || point.agentSessionId === query.agent)
-        && (query.account === undefined || point.accountId === query.account));
-      return kept.slice(-clampLimit(query.limit));
-    },
-  };
+  }
+  const rows = [...byAt.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([at, value]) => ({ at, ...value }));
+  const limit = query.limit === undefined || !Number.isInteger(query.limit) || query.limit <= 0
+    ? DEFAULT_LIMIT
+    : Math.min(query.limit, DEFAULT_MAX_POINTS);
+  return rows.slice(-limit);
 }

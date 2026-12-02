@@ -3,7 +3,7 @@ import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { SessionLifecycleError } from 'dsh-invest-executor-session';
 import type { TriggerFireResult } from './executor-session-triggers.ts';
-import type { ExecutorEquityQuery } from './executor-session-equity.ts';
+import type { EquityQuery } from './executor-session-equity.ts';
 
 
 export interface HostRequestLike {
@@ -31,10 +31,10 @@ export interface ExecutorApiHostOptions {
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
   readonly controlSession?: (executorSessionId: string) => boolean | Promise<boolean>;
-  /** 新执行会话的权益曲线；GET 时按账户采样一次再返回。 */
+  /** 执行会话的权益曲线：从日志与历史 bar 合成。 */
   readonly readEquity?: (
     executorSessionId: string,
-    query: ExecutorEquityQuery,
+    query: EquityQuery,
   ) => Promise<{ readonly points: readonly { readonly at: number; readonly equity: number; readonly cash: number; readonly positionsValue: number }[] }>;
   /** external.webhook 的握手：触发 ID 来自路径，鉴权/去重头交给会话层。 */
   readonly fireWebhook?: (

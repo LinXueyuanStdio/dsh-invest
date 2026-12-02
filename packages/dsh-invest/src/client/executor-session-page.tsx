@@ -8,7 +8,8 @@ import { orderChartSymbol } from './chart/order-chart-model.ts';
 import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
-import { controlExecutorSession, decideExecutorSessionApproval, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
+import type { ExecutorEquityPointView } from './executor-session-api.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { createBookFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
@@ -137,7 +138,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [approvalError, setApprovalError] = useState<ApprovalDecisionError | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const [auxTick, setAuxTick] = useState(0);
+  /* 权益推送到达时顺手刷一次账户汇总；没有定时器。 */
+  const [statsTick, setStatsTick] = useState(0);
   const [streamDown, setStreamDown] = useState(false);
   const [joining, setJoining] = useState(false);
   /*
@@ -154,14 +156,20 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   /** 宿主的「切会话」能力可能晚到/缺席；缺席时徽标只报状态，不做一次空点击。 */
   const openSession = useSyncExternalStore(subscribeNavigation, getOpenSession, getOpenSession);
   const [tradeStats, setTradeStats] = useState<Readonly<Record<string, TradeAccountStat>>>({});
-  const [equityPoints, setEquityPoints] = useState<readonly EquityPoint[]>([]);
+  /* 宿主推整份按账户的序列；账户筛选与汇总是这一帧的纯函数。 */
+  const [equityAll, setEquityAll] = useState<readonly ExecutorEquityPointView[]>([]);
   const [equityLoading, setEquityLoading] = useState(true);
   const [equityError, setEquityError] = useState<string | undefined>(undefined);
   const [equityUnsupported, setEquityUnsupported] = useState(false);
+  /* 订阅端口放弃后才置真：降级读只在这条路上发生。 */
+  const [equityDown, setEquityDown] = useState(false);
   const [equityAttempt, setEquityAttempt] = useState(0);
-  /* 权益曲线的两个筛选：空 = 全部。选择变化重新取数（host 按 agent/账户过滤采样）。 */
-  const [equityAgent, setEquityAgent] = useState<string | undefined>(undefined);
+  /* 账户筛选：空 = 全部（客户端按账户汇总，宿主只推一份序列）。 */
   const [equityAccount, setEquityAccount] = useState<string | undefined>(undefined);
+  const equityPoints: readonly EquityPoint[] = useMemo(
+    () => equitySeriesOf(equityAll, equityAccount),
+    [equityAll, equityAccount],
+  );
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
   const [executorInfos, setExecutorInfos] = useState<Readonly<Record<string, ExecutorInfo>>>({});
   /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
@@ -191,12 +199,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       if (refreshesExecutorSession(action)) setNonce((value) => value + 1);
     });
   }, [executorSessionId]);
-
-  /* 主视图走 SSE；这个 3s 心跳只刷新权益/统计这类小接口。 */
-  useEffect(() => {
-    const timer = setInterval(() => { setAuxTick((value) => value + 1); }, 3_000);
-    return () => { clearInterval(timer); };
-  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -320,36 +322,58 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       setTradeStats(next);
     });
     return () => { alive = false; };
-    // view 里的账户集合变化才重读；轮询用 nonce 触发。
-  }, [executorSessionId, auxTick, nonce, accountKey]);
+    // view 里的账户集合变化、显示动作、或权益推送（成交/对账）时重读；没有定时器。
+  }, [executorSessionId, nonce, accountKey, statsTick]);
 
   /*
-   * 账户市值曲线：host 在 GET 时按需追加一个采样点，所以和视图同一轮轮询即可。
-   * 曲线是 Vela 实例，留在 core（旧详情页同一个组件），会话 UI 只负责给它位置。
+   * 权益曲线由宿主按会话日志合成，日志变化后推一帧完整序列；页面不轮询。
+   * mux 层放弃时才退回 HTTP 读取（旧宿主没有这个 kind 也能画出曲线）。
    */
   useEffect(() => {
     let alive = true;
     setEquityLoading(true);
+    const stop = subscribeExecutorEquity(executorSessionId, {
+      onPoints: (points) => {
+        if (!alive) return;
+        setEquityAll(points);
+        setEquityDown(false);
+        setEquityUnsupported(false);
+        setEquityError(undefined);
+        setEquityLoading(false);
+        setStatsTick((value) => value + 1);
+      },
+      onError: (error) => { if (alive) setEquityError(error.message); },
+      onDown: () => { if (alive) setEquityDown(true); },
+    });
+    return () => { alive = false; stop(); };
+  }, [executorSessionId, equityAttempt]);
+
+  /* 降级：连接层放弃时按账户读一次 HTTP；账户切换也只在这条路上重读。 */
+  useEffect(() => {
+    if (!equityDown) return undefined;
+    let alive = true;
+    setEquityLoading(true);
     void readExecutorSessionEquity(executorSessionId, {
-      ...(equityAgent === undefined ? {} : { agent: equityAgent }),
       ...(equityAccount === undefined ? {} : { account: equityAccount }),
       limit: 500,
     }).then((body) => {
       if (!alive) return;
-      const points = body.points.filter((point): point is EquityPoint =>
-        Number.isFinite(point.at) && Number.isFinite(point.equity)
-        && Number.isFinite(point.cash) && Number.isFinite(point.positionsValue));
-      setEquityPoints(points);
+      const points = body.points
+        .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.equity)
+          && Number.isFinite(point.cash) && Number.isFinite(point.positionsValue))
+        .map((point) => ({ ...point, ...(equityAccount === undefined ? {} : { accountId: equityAccount }) }));
+      setEquityAll(points);
       setEquityUnsupported(false);
       setEquityError(undefined);
+      setStatsTick((value) => value + 1);
     }).catch((reason: unknown) => {
       if (!alive) return;
       const message = reason instanceof Error ? reason.message : String(reason);
-      if (message.includes('404')) { setEquityUnsupported(true); setEquityError(undefined); }
+      if (message.includes('404')) setEquityUnsupported(true);
       else setEquityError(message);
     }).finally(() => { if (alive) setEquityLoading(false); });
     return () => { alive = false; };
-  }, [executorSessionId, auxTick, nonce, equityAttempt, equityAgent, equityAccount]);
+  }, [equityDown, executorSessionId, equityAccount]);
 
   useEffect(() => {
     let alive = true;
@@ -496,18 +520,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
         })
         .finally(() => { setJoining(false); });
     };
-  const equityAgents = linkedAgentIds.map((sessionId) => {
-    const row = agentSessions.find((entry) => entry.sessionId === sessionId);
-    return { sessionId, ...(row?.title === undefined ? {} : { title: row.title }) };
-  });
   const equityAccounts = view.accounts.map((account) => ({ accountId: account.accountId, label: account.label }));
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page data-executor-session-id={executorSessionId}>
       <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { currentInvestService()?.openInstrument(orderChartSymbol(subject) ?? subject.instrument); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
-      agents={equityAgents}
-      {...(equityAgent === undefined ? {} : { agent: equityAgent })}
-      onAgentChange={(value: string) => { setEquityAgent(value === '' ? undefined : value); }}
       accounts={equityAccounts}
       {...(equityAccount === undefined ? {} : { account: equityAccount })}
       onAccountChange={(value: string) => { setEquityAccount(value === '' ? undefined : value); }}

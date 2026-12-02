@@ -1,4 +1,4 @@
-import { join, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 
 export type SessionPathErrorCode = 'invalid-root' | 'invalid-id' | 'escape';
 
@@ -27,10 +27,16 @@ export function sessionRoot(root: string): string {
   return resolve(root);
 }
 
-/** `<root>/<encoded id>`。 */
+/**
+ * 一个 session 的目录。
+ *
+ * 全局实盘会话的数据根本身就是 `~/.dsh/invest/live`（以会话 id 命名），再拼一层
+ * 就是 `live/live`。根目录已经以这个 id 结尾时直接用它。
+ */
 export function sessionDirectory(root: string, sessionId: string): string {
   if (!idOk(sessionId)) throw new SessionPathError('invalid-id', sessionId);
   const base = sessionRoot(root);
+  if (basename(base) === sessionId) return base;
   const directory = join(base, encodePathSegment(sessionId));
   const prefix = base.endsWith(sep) ? base : base + sep;
   if (!directory.startsWith(prefix)) throw new SessionPathError('escape', directory);
