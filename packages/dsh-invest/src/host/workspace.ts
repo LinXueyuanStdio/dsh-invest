@@ -5,8 +5,11 @@
  *
  * 1. 工具调用方给出的 cwd(`exec.agent.session.header.cwd`);
  * 2. 请求头声明的 session id 对应的 cwd(`ctx.sessions.get(id).header.cwd`);
- * 3. `DSH_INVEST_WORKSPACE` —— 刻意的测试/headless 覆盖;
- * 4. `process.cwd()` —— **只在会话完全拿不到时**才用,并且大声告警。
+ * 3. 同一个 session 的持久化 header(`ctx.sessionQuery`)—— 页面可能打开一个
+ *    尚未变活的会话;
+ * 4. 请求头 `x-dsh-invest-workspace`(客户端已知的工作区);
+ * 5. `DSH_INVEST_WORKSPACE` —— 刻意的测试/headless 覆盖;
+ * 6. `process.cwd()` —— **只在会话完全拿不到时**才用,并且大声告警。
  *
  * 第 3 步排在会话之后是刻意的:显式覆盖只用于「这里根本没有会话」的部署。
  * 如果让环境变量压过会话,一台设过该变量的机器上所有会话会静默共用一份
@@ -56,6 +59,13 @@ export interface WorkspaceRegistryLike {
   resolveByPath(path: string): Promise<WorkspaceLike | undefined>;
 }
 
+/** 宿主 `ctx.sessionQuery` 的最小切面(只读持久化会话头)。 */
+export interface SessionQueryLike {
+  filterSessions(
+    filters: readonly { readonly kind: 'id'; readonly values: readonly string[] }[],
+  ): Promise<readonly { readonly header?: { readonly cwd?: unknown } }[]>;
+}
+
 /** 一次解析的线索。 */
 export interface WorkspaceHints {
   /** 工具调用方的工作区(工具 `exec` 里的 session cwd)。 */
@@ -72,6 +82,13 @@ export interface WorkspaceResolverDeps {
   readonly sessions?: () => SessionsLike | undefined;
   /** `ctx.workspaceRegistry` 服务(可选,只用于规范化)。 */
   readonly workspaces?: () => WorkspaceRegistryLike | undefined;
+  /**
+   * 持久化会话头的 cwd(可选)。
+   *
+   * `ctx.sessions` 只含活动会话；页面打开一个已落盘但未加载的会话时，
+   * `ctx.sessions.get` 拿不到它，但 `ctx.sessionQuery` 能读到同一份 header。
+   */
+  readonly persistedCwd?: (sessionId: string) => Promise<unknown> | unknown;
   /** 显式覆盖(可选)。 */
   readonly env?: () => string | undefined;
   /** 最后回退(可选;测试注入)。 */
@@ -116,6 +133,17 @@ export function workspaceRegistryOf(value: unknown): WorkspaceRegistryLike | und
 }
 
 /**
+ * 收窄成 `ctx.sessionQuery` 的形状。
+ * @param value - 注入到的服务值。
+ * @returns 会话查询服务,或 undefined。
+ */
+export function sessionQueryOf(value: unknown): SessionQueryLike | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const filterSessions = (value as { filterSessions?: unknown }).filterSessions;
+  return typeof filterSessions === 'function' ? (value as SessionQueryLike) : undefined;
+}
+
+/**
  * 一个值是不是可以当工作区根的绝对路径。
  *
  * 相对路径**不能**凑合:`chart.json` 会跟着进程的当前目录漂移,而进程目录可能
@@ -149,6 +177,10 @@ export function createWorkspaceResolver(deps: WorkspaceResolverDeps = {}): Works
   const cwdOf = deps.cwd ?? (() => process.cwd());
   /** 没有会话时的回退每个 resolver 只吼一次：轮询接口会把它刷成日志洪水。 */
   let fallbackWarned = false;
+  /** 同一个会话的 cwd 缺失也只吼一次；页面轮询会重复同一条。 */
+  const warnedSessions = new Set<string>();
+  /** 持久化 cwd 的成功结果；避免每次请求都扫一遍 sessionQuery。 */
+  const persistedCwds = new Map<string, string>();
 
   /**
    * 尽力规范化。
@@ -185,9 +217,25 @@ export function createWorkspaceResolver(deps: WorkspaceResolverDeps = {}): Works
           warn,
         );
         if (sessionCwd !== undefined) return canonical(sessionCwd);
-        // 声明了会话却拿不到 cwd:继续回退,但说清楚是哪一步没成 —— 否则
-        // 「为什么文件落在 home」只能靠猜。
-        warn(`[dsh-invest] session ${sessionId} 没有可用的 cwd,继续回退(检查 ctx.sessions)。`);
+        /*
+         * 活动会话里没有，不代表会话不存在：页面可能打开的是已落盘、尚未加载
+         * 的会话。`ctx.sessionQuery` 读的是同一份 header，不必等它变活。
+         */
+        const cached = persistedCwds.get(sessionId);
+        if (cached !== undefined) return canonical(cached);
+        if (deps.persistedCwd !== undefined) {
+          let persisted: unknown;
+          try {
+            persisted = await deps.persistedCwd(sessionId);
+          } catch {
+            persisted = undefined;
+          }
+          const persistedCwd = absolutePath(persisted, `session ${sessionId} 的持久化 cwd`, warn);
+          if (persistedCwd !== undefined) {
+            persistedCwds.set(sessionId, persistedCwd);
+            return canonical(persistedCwd);
+          }
+        }
       }
 
       /*
@@ -197,6 +245,13 @@ export function createWorkspaceResolver(deps: WorkspaceResolverDeps = {}): Works
        */
       const headerWorkspace = absolutePath(hints.workspace, '客户端 workspace 头', warn);
       if (headerWorkspace !== undefined) return canonical(headerWorkspace);
+
+      if (sessionId !== undefined && !warnedSessions.has(sessionId)) {
+        warnedSessions.add(sessionId);
+        // 声明了会话却连持久化头与客户端 workspace 都没有:继续回退,但说清楚
+        // 是哪一步没成 —— 否则「为什么文件落在 home」只能靠猜。
+        warn(`[dsh-invest] session ${sessionId} 没有可用的 cwd,继续回退(检查 ctx.sessions / sessionQuery / workspace 头)。`);
+      }
 
       const configured = absolutePath(envOf(), 'DSH_INVEST_WORKSPACE', warn);
       if (configured !== undefined) return configured;

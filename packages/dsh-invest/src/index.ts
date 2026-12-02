@@ -247,8 +247,10 @@ import { testProxyConnection } from './host/feed/egress.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import {
   createWorkspaceResolver,
+  sessionQueryOf,
   sessionsOf,
   workspaceRegistryOf,
+  type SessionQueryLike,
   type SessionsLike,
   type WorkspaceHints,
   type WorkspaceRegistryLike,
@@ -3347,9 +3349,34 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   } catch (error) {
     log.warn(`workspaceRegistry 接线失败(路径不做规范化):${String(error)}`);
   }
+  /*
+   * 持久化会话头：页面可能打开一个尚未变活的会话，ctx.sessions 里没有它，
+   * 但 sessionQuery 能读到同一份 header 的 cwd。
+   */
+  let sessionQueryService: SessionQueryLike | undefined;
+  try {
+    const fiber = ctx.inject(['sessionQuery'], (injected) => {
+      sessionQueryService = sessionQueryOf(injected.get('sessionQuery'));
+      if (sessionQueryService === undefined) {
+        log.warn('sessionQuery 到了但形状不符,持久化 cwd 不回退。');
+      }
+      return () => { sessionQueryService = undefined; };
+    });
+    if (fiber !== undefined && typeof fiber.dispose === 'function') {
+      disposers.push(() => fiber.dispose?.());
+    }
+  } catch (error) {
+    log.warn(`sessionQuery 接线失败(持久化 cwd 不回退):${String(error)}`);
+  }
   const resolveWorkspace = createWorkspaceResolver({
     sessions: () => sessionsService,
     workspaces: () => workspacesService,
+    persistedCwd: async (sessionId) => {
+      const query = sessionQueryService;
+      if (query === undefined) return undefined;
+      const rows = await query.filterSessions([{ kind: 'id', values: [sessionId] }]);
+      return rows[0]?.header?.cwd;
+    },
     warn: (message) => log.warn(message),
   });
   /*
