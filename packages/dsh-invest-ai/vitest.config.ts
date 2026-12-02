@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
@@ -22,6 +23,13 @@ export default defineConfig({
           include: ['tests/client/**/*.spec.{ts,tsx}'],
           environment: 'jsdom',
           setupFiles: ['tests/client/setup.ts'],
+        },
+        // 宿主原语真身带 CSS module 与未声明的运行期依赖;jsdom 里只顶替模块名。
+        resolve: {
+          alias: [{
+            find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
+            replacement: fileURLToPath(new URL('./tests/client/primitives-stub.tsx', import.meta.url)),
+          }],
         },
       },
     ],

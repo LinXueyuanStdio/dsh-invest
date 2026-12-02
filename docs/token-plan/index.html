@@ -3,54 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Plan · 模型、余额与充值 — dsh-invest 设计文档</title>
+<title>Token Plan · 额度、模型与续费 — dsh-invest 设计文档</title>
 <style>
   :root {
-    --bg: #0a0d12;
-    --bg-soft: #0d1218;
-    --panel: #0f151b;
-    --panel-2: #131b23;
-    --panel-3: #18222c;
-    --line: #22303d;
-    --line-2: #304454;
-    --ink: #e8eef5;
-    --ink-2: #c3cfdb;
-    --muted: #8b9bab;
-    --faint: #5f7182;
-    --mint: #7ee0c3;
-    --mint-2: #3fc3a0;
-    --mint-soft: rgba(126, 224, 195, 0.10);
-    --amber: #f0b35c;
-    --amber-soft: rgba(240, 179, 92, 0.10);
-    --rose: #f58aa0;
-    --rose-soft: rgba(245, 138, 160, 0.10);
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    --bg: #0a1014;
+    --bg-soft: #0d161b;
+    --panel: #101a20;
+    --panel-2: #142129;
+    --panel-3: #1a2932;
+    --line: #22343d;
+    --line-2: #314a55;
+    --ink: #e9f0f2;
+    --ink-2: #c2d0d5;
+    --muted: #8ba0a8;
+    --faint: #5e747d;
+    --brass: #dca94e;
+    --brass-2: #b9852f;
+    --brass-soft: rgba(220, 169, 78, 0.12);
+    --link: #8fc0d6;
+    --danger: #e07a67;
+    --danger-soft: rgba(224, 122, 103, 0.10);
+    --ok: #67b392;
+    --mask: rgba(4, 9, 12, 0.66);
+    --sans: "Avenir Next", "Segoe UI", "PingFang SC", "Hiragino Sans GB",
             "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "STSong", serif;
-    --maxw: 1120px;
-    --shadow: 0 28px 80px rgba(0, 0, 0, 0.46);
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --maxw: 1180px;
+    --shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
   }
   html[data-theme="light"] {
-    --bg: #f6f5f0;
-    --bg-soft: #efeee8;
+    --bg: #edefe9;
+    --bg-soft: #e6e9e1;
     --panel: #ffffff;
-    --panel-2: #fbfaf6;
-    --panel-3: #f2f0e9;
-    --line: #dfe3e8;
-    --line-2: #c8d0d8;
-    --ink: #192026;
-    --ink-2: #37424c;
-    --muted: #64717d;
-    --faint: #8b97a2;
-    --mint: #0f8f72;
-    --mint-2: #0b715b;
-    --mint-soft: rgba(15, 143, 114, 0.09);
-    --amber: #9a6510;
-    --amber-soft: rgba(154, 101, 16, 0.09);
-    --rose: #b23a48;
-    --rose-soft: rgba(178, 58, 72, 0.08);
-    --shadow: 0 24px 70px rgba(25, 32, 38, 0.10);
+    --panel-2: #f8f8f3;
+    --panel-3: #eef0e9;
+    --line: #d5dbd4;
+    --line-2: #bcc6be;
+    --ink: #16201e;
+    --ink-2: #33423e;
+    --muted: #5f706b;
+    --faint: #8a9994;
+    --brass: #8c5c15;
+    --brass-2: #6f4a10;
+    --brass-soft: rgba(140, 92, 21, 0.10);
+    --link: #1f6f8b;
+    --danger: #b5473a;
+    --danger-soft: rgba(181, 71, 58, 0.08);
+    --ok: #2e7d5b;
+    --mask: rgba(28, 35, 32, 0.38);
+    --shadow: 0 24px 70px rgba(22, 32, 30, 0.14);
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -58,14 +59,13 @@
     margin: 0;
     color: var(--ink);
     background:
-      radial-gradient(1100px 560px at 88% -10%, rgba(126, 224, 195, 0.10), transparent 58%),
-      radial-gradient(900px 520px at -10% 16%, rgba(126, 160, 255, 0.06), transparent 54%),
-      var(--bg);
-    font: 15px/1.78 var(--sans);
+      radial-gradient(900px 480px at 92% -8%, rgba(220, 169, 78, 0.08), transparent 60%),
+      linear-gradient(180deg, var(--bg-soft), var(--bg) 520px);
+    font: 14.5px/1.72 var(--sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  a { color: var(--mint); text-decoration: none; }
+  a { color: var(--link); text-decoration: none; }
   a:hover { text-decoration: underline; text-underline-offset: 3px; }
   code, pre, kbd { font-family: var(--mono); }
   code {
@@ -74,160 +74,223 @@
     border-radius: 5px;
     background: var(--bg-soft);
     color: var(--ink-2);
-    font-size: 0.9em;
+    font-size: 0.88em;
   }
   .shell {
     display: grid;
-    grid-template-columns: 228px minmax(0, 1fr);
-    gap: 52px;
-    width: min(var(--maxw), calc(100% - 48px));
+    grid-template-columns: 208px minmax(0, 1fr);
+    gap: 58px;
+    width: min(var(--maxw), calc(100% - 56px));
     margin: 0 auto;
-    padding: 44px 0 96px;
+    padding: 52px 0 110px;
   }
-  .toc {
-    position: sticky;
-    top: 28px;
-    align-self: start;
-    padding-top: 8px;
-  }
+
+  /* ── index ───────────────────────────────────────────── */
+  .toc { position: sticky; top: 32px; align-self: start; padding-top: 6px; }
   .toc-title {
     margin: 0 0 14px;
     color: var(--faint);
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font: 10.5px/1.4 var(--mono);
+    letter-spacing: 0.16em;
     text-transform: uppercase;
   }
   .toc ol { margin: 0; padding: 0; list-style: none; }
-  .toc li { margin: 0 0 2px; }
+  .toc li { margin: 0 0 1px; }
   .toc a {
     display: flex;
     gap: 10px;
     padding: 5px 8px;
-    border-radius: 6px;
+    border-left: 1px solid transparent;
     color: var(--muted);
-    font-size: 13px;
+    font-size: 12.5px;
     line-height: 1.4;
   }
-  .toc a:hover { color: var(--ink); background: var(--panel); text-decoration: none; }
-  .toc .no { color: var(--faint); font: 11px/1.8 var(--mono); }
+  .toc a:hover { color: var(--ink); border-left-color: var(--brass); text-decoration: none; }
+  .toc .no { color: var(--faint); font: 10.5px/1.8 var(--mono); }
   .toc-foot {
     margin-top: 22px;
-    padding: 12px;
+    padding: 12px 13px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 3px;
     color: var(--muted);
-    font-size: 12px;
-    line-height: 1.55;
+    font-size: 11.5px;
+    line-height: 1.6;
   }
-  .toc-foot b { color: var(--ink-2); font-weight: 500; }
+  .toc-foot b { color: var(--ink-2); font-weight: 550; }
+
+  /* ── doc type ────────────────────────────────────────── */
   .doc { min-width: 0; }
   .kicker {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    margin: 0 0 18px;
-    color: var(--mint);
-    font: 12px/1.4 var(--mono);
+    gap: 9px;
+    margin: 0 0 20px;
+    color: var(--brass);
+    font: 11.5px/1.4 var(--mono);
+    letter-spacing: 0.04em;
   }
-  .kicker::before {
-    content: "";
-    width: 22px;
-    height: 1px;
-    background: currentColor;
+  .kicker::before { content: ""; width: 26px; height: 1px; background: currentColor; }
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 250px;
+    gap: 44px;
+    align-items: end;
+    padding-bottom: 38px;
+    border-bottom: 1px solid var(--line);
   }
   h1 {
-    max-width: 840px;
-    margin: 0 0 20px;
-    font: 500 clamp(38px, 5.6vw, 66px)/1.04 var(--serif);
-    letter-spacing: -0.025em;
+    max-width: 780px;
+    margin: 0 0 22px;
+    font-size: clamp(38px, 5.2vw, 62px);
+    font-weight: 640;
+    line-height: 1.02;
+    letter-spacing: -0.045em;
   }
-  h1 em { font-style: italic; color: var(--mint); }
+  h1 span { display: block; }
+  h1 span + span { color: var(--ink-2); }
   .lede {
-    max-width: 680px;
-    margin: 0 0 28px;
+    max-width: 620px;
+    margin: 0;
     color: var(--ink-2);
-    font-size: 16px;
-    line-height: 1.75;
+    font-size: 15.5px;
+    line-height: 1.78;
   }
   .meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 18px;
-    padding: 14px 0 22px;
-    border-top: 1px solid var(--line);
+    gap: 6px 20px;
+    margin-top: 26px;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: 12px;
   }
   .meta span { display: inline-flex; gap: 7px; align-items: baseline; }
-  .meta b { color: var(--ink-2); font-weight: 500; }
+  .meta b { color: var(--ink-2); font-weight: 550; }
+
+  /* vertical quota gauge: the page's one loud object */
+  .hero-gauge {
+    padding: 18px 18px 16px;
+    border: 1px solid var(--line);
+    border-top: 2px solid var(--brass);
+    background: var(--panel);
+  }
+  .gauge-amount {
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    margin-bottom: 16px;
+    font: 600 34px/1 var(--sans);
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .gauge-amount small { color: var(--brass); font: 400 15px/1 var(--mono); }
+  .gauge-amount em {
+    margin-left: auto;
+    color: var(--muted);
+    font: 400 10.5px/1.4 var(--mono);
+    letter-spacing: 0.04em;
+  }
+  .gauge {
+    position: relative;
+    height: 156px;
+    margin-bottom: 12px;
+    border-left: 1px solid var(--line-2);
+  }
+  .gauge::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to top,
+      color-mix(in srgb, var(--line-2) 76%, transparent) 0 1px,
+      transparent 1px 25%
+    );
+    pointer-events: none;
+  }
+  .gauge-fill {
+    position: absolute;
+    inset: auto 0 0;
+    height: 62%;
+    background: linear-gradient(to top, var(--brass), color-mix(in srgb, var(--brass) 55%, transparent));
+    opacity: 0.88;
+  }
+  .gauge-fill::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: var(--brass);
+  }
+  .gauge-cap {
+    margin: 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+  }
+  .gauge-cap b { color: var(--ink-2); font-weight: 550; }
+
   h2 {
     display: flex;
     align-items: baseline;
     gap: 14px;
-    margin: 54px 0 16px;
+    margin: 58px 0 16px;
     padding-bottom: 10px;
     border-bottom: 1px solid var(--line);
-    font-size: 21px;
-    font-weight: 550;
-    letter-spacing: -0.01em;
+    font-size: 20px;
+    font-weight: 580;
+    letter-spacing: -0.012em;
   }
-  h2 .no {
-    color: var(--faint);
-    font: 12px/1.6 var(--mono);
-    letter-spacing: 0.02em;
-  }
-  h3 { margin: 30px 0 10px; font-size: 15.5px; font-weight: 550; }
+  h2 .no { color: var(--brass); font: 11px/1.6 var(--mono); letter-spacing: 0.04em; }
+  h3 { margin: 30px 0 10px; font-size: 15px; font-weight: 580; }
   p { margin: 0 0 14px; color: var(--ink-2); }
   .doc > p, .doc > ul, .doc > ol { max-width: 760px; }
-  ul, ol { padding-left: 22px; }
+  ul, ol { padding-left: 21px; }
   li { margin: 5px 0; color: var(--ink-2); }
   li::marker { color: var(--faint); }
-  strong { color: var(--ink); font-weight: 550; }
+  strong { color: var(--ink); font-weight: 580; }
   .callout {
     margin: 20px 0;
-    padding: 16px 18px;
+    padding: 15px 17px;
     border: 1px solid var(--line);
-    border-left: 2px solid var(--mint);
-    border-radius: 0 10px 10px 0;
-    background: linear-gradient(90deg, var(--mint-soft), transparent 72%);
+    border-left: 2px solid var(--brass);
+    background: linear-gradient(90deg, var(--brass-soft), transparent 70%);
     color: var(--ink-2);
-    font-size: 13.5px;
+    font-size: 13px;
     line-height: 1.7;
   }
   .callout b { color: var(--ink); }
-  .callout.warn { border-left-color: var(--amber); background: linear-gradient(90deg, var(--amber-soft), transparent 72%); }
-  .callout.bad { border-left-color: var(--rose); background: linear-gradient(90deg, var(--rose-soft), transparent 72%); }
+  .callout.warn { border-left-color: var(--danger); background: linear-gradient(90deg, var(--danger-soft), transparent 70%); }
 
-  /* ── interactive demo ─────────────────────────────────── */
+  /* ── interactive demo ────────────────────────────────── */
   .demo {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 250px;
-    gap: 22px;
+    grid-template-columns: minmax(0, 1fr) 238px;
+    gap: 24px;
     align-items: start;
-    margin: 22px 0 10px;
+    margin: 24px 0 10px;
     padding: 18px;
     border: 1px solid var(--line);
-    border-radius: 18px;
     background: var(--bg-soft);
   }
   .demo-stage {
     display: flex;
     justify-content: center;
     align-items: flex-start;
-    min-height: 660px;
+    min-height: 700px;
     padding: 18px;
-    border-radius: 14px;
+    border: 1px solid var(--line);
     background:
-      linear-gradient(180deg, rgba(126, 224, 195, 0.035), transparent 40%),
+      repeating-linear-gradient(135deg, transparent 0 9px, rgba(128, 128, 128, 0.035) 9px 10px),
       var(--panel-2);
     overflow: auto;
   }
   .device {
     width: 560px;
     max-width: 100%;
-    min-height: 620px;
     border: 1px solid var(--line-2);
-    border-radius: 16px;
     background: var(--panel);
     box-shadow: var(--shadow);
     overflow: hidden;
@@ -235,76 +298,70 @@
     transition: width 180ms ease;
   }
   .device[data-width="narrow"] { width: 390px; }
-  .demo-controls { position: sticky; top: 22px; }
-  .control-group + .control-group { margin-top: 18px; }
+  .device[data-width="narrow"] .tp { min-height: 800px; }
+  .demo-controls { position: sticky; top: 24px; }
+  .control-group + .control-group { margin-top: 16px; }
   .control-label {
-    margin: 0 0 8px;
+    margin: 0 0 7px;
     color: var(--faint);
-    font: 11px/1.4 var(--mono);
-    letter-spacing: 0.08em;
+    font: 10.5px/1.4 var(--mono);
+    letter-spacing: 0.1em;
   }
   .seg {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 3px;
     padding: 3px;
     border: 1px solid var(--line);
-    border-radius: 9px;
     background: var(--panel);
   }
   .seg button {
     flex: 1 1 auto;
     min-height: 30px;
-    padding: 4px 9px;
+    padding: 4px 8px;
     border: 0;
-    border-radius: 6px;
     color: var(--muted);
     background: transparent;
     font: inherit;
-    font-size: 12px;
+    font-size: 11.5px;
     cursor: pointer;
   }
   .seg button[aria-pressed="true"] {
     color: var(--ink);
     background: var(--panel-3);
-    box-shadow: inset 0 0 0 1px var(--line-2);
+    box-shadow: inset 0 -2px 0 var(--brass);
   }
-  .seg button:focus-visible { outline: 2px solid var(--mint); outline-offset: 1px; }
-  .demo-note {
-    margin: 14px 0 0;
-    color: var(--muted);
-    font-size: 11.5px;
-    line-height: 1.6;
-  }
-  .demo-note code { font-size: 10.5px; }
+  .seg button:focus-visible { outline: 2px solid var(--brass); outline-offset: 1px; }
+  .demo-note { margin: 14px 0 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
+  .demo-note code { font-size: 10px; }
 
-  /* ── product mock ─────────────────────────────────────── */
+  /* ── product mock ────────────────────────────────────── */
   .tp {
     --t-ink: var(--ink);
     --t-ink-2: var(--ink-2);
     --t-muted: var(--muted);
     --t-line: var(--line);
     --t-line-2: var(--line-2);
-    --t-surface: rgba(128, 128, 128, 0.06);
-    --t-surface-2: rgba(128, 128, 128, 0.10);
-    --t-accent: var(--mint);
-    --t-ok: #35b98a;
-    --t-warn: var(--amber);
-    --t-bad: var(--rose);
-    --t-primary: var(--mint);
-    --t-on-primary: #07120f;
+    --t-surface: rgba(128, 128, 128, 0.07);
+    --t-surface-2: rgba(128, 128, 128, 0.11);
+    --t-brass: var(--brass);
+    --t-brass-soft: var(--brass-soft);
+    --t-danger: var(--danger);
+    --t-ok: var(--ok);
+    --t-primary: var(--ink);
+    --t-on-primary: var(--bg);
+    position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 620px;
+    min-height: 660px;
     color: var(--t-ink);
     background: var(--panel);
     font: 13px/1.5 var(--sans);
   }
-  html[data-theme="light"] .tp { --t-on-primary: #04251d; }
   .tp-head {
     position: sticky;
     top: 0;
-    z-index: 2;
+    z-index: 3;
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr) auto;
     align-items: center;
@@ -312,60 +369,41 @@
     min-height: 52px;
     padding: 8px 16px;
     border-bottom: 1px solid var(--t-line);
-    background: color-mix(in srgb, var(--panel) 86%, transparent);
-    backdrop-filter: blur(10px);
+    background: var(--panel);
   }
-  .tp-back {
+  .tp-back, .tp-icon-btn {
     display: grid;
     place-items: center;
     width: 30px;
     height: 30px;
     border: 0;
-    border-radius: 8px;
     color: var(--t-ink-2);
     background: transparent;
     cursor: pointer;
   }
-  .tp-back:hover { background: var(--t-surface); }
+  .tp-back:hover, .tp-icon-btn:hover { background: var(--t-surface); }
   .tp-title { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
   .tp-head-actions { display: flex; align-items: center; gap: 6px; }
-  .tp-icon-btn {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    color: var(--t-muted);
-    background: transparent;
-    cursor: pointer;
-  }
-  .tp-icon-btn:hover { color: var(--t-ink); background: var(--t-surface); }
   .tp-body { padding: 16px 18px 26px; }
-  .tp-account {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 0 0 16px;
-  }
+
+  .tp-account { display: flex; align-items: center; gap: 10px; padding: 0 0 15px; }
   .tp-avatar {
     display: grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    color: var(--t-accent);
-    background: var(--t-surface-2);
-    font: 600 13px/1 var(--mono);
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--t-brass);
+    color: var(--t-brass);
+    font: 600 12px/1 var(--mono);
   }
   .tp-account-name { display: flex; flex-direction: column; min-width: 0; }
-  .tp-account-name b { font-size: 13.5px; font-weight: 550; }
+  .tp-account-name b { font-size: 13.5px; font-weight: 580; }
   .tp-account-name span { color: var(--t-muted); font-size: 11.5px; }
   .tp-account-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
   .tp-state { display: inline-flex; align-items: center; gap: 6px; color: var(--t-muted); font-size: 11.5px; }
   .tp-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--t-muted); }
   .tp-state[data-state="ok"] .tp-dot { background: var(--t-ok); }
-  .tp-state[data-state="warn"] .tp-dot { background: var(--t-warn); }
   .tp-text-btn {
     padding: 2px 0;
     border: 0;
@@ -377,29 +415,25 @@
   }
   .tp-text-btn:hover { color: var(--t-ink); }
 
-  .tp-balance {
-    padding: 16px 0 14px;
-    border-top: 1px solid var(--t-line);
-    border-bottom: 1px solid var(--t-line);
-  }
+  .tp-balance { padding: 15px 0 13px; border-top: 1px solid var(--t-line); border-bottom: 1px solid var(--t-line); }
   .tp-balance-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .tp-eyebrow { color: var(--t-muted); font-size: 11.5px; letter-spacing: 0.02em; }
-  .tp-currency { color: var(--t-muted); font: 11px/1.4 var(--mono); }
+  .tp-eyebrow { color: var(--t-muted); font-size: 11.5px; }
+  .tp-currency { color: var(--t-muted); font: 10.5px/1.4 var(--mono); }
   .tp-amount {
     display: flex;
     align-items: baseline;
     gap: 4px;
     margin: 4px 0 12px;
     font: 600 40px/1.05 var(--sans);
-    letter-spacing: -0.035em;
+    letter-spacing: -0.04em;
     font-variant-numeric: tabular-nums;
   }
   .tp-amount small { color: var(--t-muted); font: 400 15px/1.2 var(--mono); letter-spacing: 0; }
+  .tp-amount[data-tone="warn"] { color: var(--t-danger); }
   .tp-meter {
     position: relative;
-    height: 8px;
+    height: 6px;
     margin: 0 0 7px;
-    border-radius: 99px;
     background: var(--t-surface-2);
     overflow: hidden;
   }
@@ -407,84 +441,51 @@
     position: absolute;
     inset: 0 auto 0 0;
     width: 62%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--t-accent), color-mix(in srgb, var(--t-accent) 62%, var(--t-ink)));
+    background: linear-gradient(90deg, var(--t-brass), color-mix(in srgb, var(--t-brass) 60%, var(--t-ink)));
   }
-  .tp[data-state="low"] .tp-meter > i { width: 4%; background: var(--t-warn); }
-  .tp-meter-ticks {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    justify-content: space-between;
-    padding: 0 2px;
-    pointer-events: none;
-  }
-  .tp-meter-ticks span { width: 1px; height: 100%; background: color-mix(in srgb, var(--panel) 55%, transparent); }
-  .tp-meter-caption {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    color: var(--t-muted);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-  }
-  .tp-ledger { margin: 14px 0 0; padding: 0; list-style: none; }
-  .tp-ledger li {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-height: 25px;
-    color: var(--t-ink-2);
-    font-size: 12.5px;
-  }
-  .tp-ledger .lead {
-    flex: 1 1 auto;
-    min-width: 12px;
-    border-bottom: 1px dotted color-mix(in srgb, var(--t-line-2) 72%, transparent);
-    transform: translateY(-4px);
-  }
+  .tp[data-state="low"] .tp-meter > i { width: 4%; background: var(--t-danger); }
+  .tp-meter-ticks { position: absolute; inset: 0; display: flex; justify-content: space-between; padding: 0 2px; pointer-events: none; }
+  .tp-meter-ticks span { width: 1px; height: 100%; background: color-mix(in srgb, var(--panel) 60%, transparent); }
+  .tp-meter-caption { display: flex; justify-content: space-between; gap: 10px; color: var(--t-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tp-ledger { margin: 13px 0 0; padding: 0; list-style: none; }
+  .tp-ledger li { display: flex; align-items: baseline; gap: 8px; min-height: 25px; color: var(--t-ink-2); font-size: 12.5px; }
+  .tp-ledger .lead { flex: 1 1 auto; min-width: 12px; border-bottom: 1px dotted color-mix(in srgb, var(--t-line-2) 72%, transparent); transform: translateY(-4px); }
   .tp-ledger .val { color: var(--t-ink); font-variant-numeric: tabular-nums; }
   .tp-ledger .val.muted { color: var(--t-muted); }
-  .tp-ledger .val.warn { color: var(--t-warn); }
+  .tp-ledger .val.warn { color: var(--t-danger); }
   .tp-failure {
     display: flex;
     align-items: flex-start;
     gap: 9px;
-    margin-top: 13px;
+    margin-top: 12px;
     padding: 10px 11px;
-    border: 1px solid color-mix(in srgb, var(--t-warn) 34%, var(--t-line));
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--t-warn) 7%, transparent);
+    border: 1px solid color-mix(in srgb, var(--t-danger) 34%, var(--t-line));
+    background: var(--danger-soft);
     color: var(--t-ink-2);
     font-size: 12px;
     line-height: 1.5;
   }
-  .tp-failure svg { flex: none; margin-top: 1px; color: var(--t-warn); }
-  .tp-failure b { color: var(--t-warn); font-weight: 550; }
-  .tp[data-state="ready"] .tp-failure { display: none; }
+  .tp-failure svg { flex: none; margin-top: 1px; color: var(--t-danger); }
+  .tp-failure b { color: var(--t-danger); font-weight: 580; }
+  .tp[data-state="ready"] .tp-failure,
+  .tp[data-state="ready"] .tp-failure-row { display: none; }
 
-  .tp-section { margin-top: 22px; }
-  .tp-section-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    margin: 0 0 9px;
-  }
-  .tp-section-title { margin: 0; font-size: 12.5px; font-weight: 550; }
+  .tp-section { margin-top: 21px; }
+  .tp-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 9px; }
+  .tp-section-title { margin: 0; font-size: 12.5px; font-weight: 580; }
   .tp-section-note { color: var(--t-muted); font-size: 11px; }
   .tp-plan {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px 16px;
     align-items: center;
-    padding: 12px 13px;
+    padding: 11px 13px;
     border: 1px solid var(--t-line);
-    border-radius: 10px;
+    border-left: 2px solid var(--t-brass);
     background: var(--t-surface);
   }
   .tp-plan-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .tp-plan-name b { font-size: 13px; font-weight: 550; }
+  .tp-plan-name b { font-size: 13px; font-weight: 580; }
   .tp-plan-name span { color: var(--t-muted); font-size: 11.5px; }
   .tp-plan-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .tp-button {
@@ -492,10 +493,9 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    min-height: 30px;
+    min-height: 32px;
     padding: 4px 11px;
     border: 1px solid var(--t-line-2);
-    border-radius: 7px;
     color: var(--t-ink);
     background: transparent;
     font: inherit;
@@ -504,18 +504,9 @@
     white-space: nowrap;
   }
   .tp-button:hover { background: var(--t-surface-2); }
-  .tp-button.primary {
-    border-color: var(--t-primary);
-    color: var(--t-on-primary);
-    background: var(--t-primary);
-    font-weight: 550;
-  }
-  .tp-button.primary:hover { filter: brightness(1.06); }
-  .tp-button.warn {
-    border-color: color-mix(in srgb, var(--t-warn) 55%, var(--t-line-2));
-    color: var(--t-warn);
-  }
-  .tp-button:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
+  .tp-button.primary { border-color: var(--t-primary); color: var(--t-on-primary); background: var(--t-primary); font-weight: 580; }
+  .tp-button.primary:hover { filter: brightness(1.08); }
+  .tp-button:focus-visible { outline: 2px solid var(--t-brass); outline-offset: 2px; }
   .tp-models { display: flex; flex-wrap: wrap; gap: 6px; }
   .tp-chip {
     display: inline-flex;
@@ -524,7 +515,6 @@
     max-width: 100%;
     padding: 4px 8px;
     border: 1px solid var(--t-line);
-    border-radius: 6px;
     color: var(--t-ink-2);
     background: var(--t-surface);
     font: 11.5px/1.6 var(--mono);
@@ -535,18 +525,8 @@
   .tp-chip::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--t-ok); }
   .tp-chip.more { color: var(--t-muted); background: transparent; }
   .tp-chip.more::before { display: none; }
-  .tp-models-hint {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    margin: 9px 0 0;
-    color: var(--t-muted);
-    font-size: 11.5px;
-    line-height: 1.5;
-  }
-  .tp-models-hint svg { flex: none; color: var(--t-accent); }
-  .tp-models-hint code { font-size: 10.5px; }
-
+  .tp-models-hint { display: flex; align-items: flex-start; gap: 7px; margin: 9px 0 0; color: var(--t-muted); font-size: 11.5px; line-height: 1.5; }
+  .tp-models-hint svg { flex: none; margin-top: 1px; color: var(--t-brass); }
   .tp-foot {
     display: flex;
     flex-wrap: wrap;
@@ -558,49 +538,22 @@
     font-size: 11px;
     line-height: 1.55;
   }
-  .tp-foot code { font-size: 10.5px; color: var(--t-ink-2); background: transparent; border: 0; padding: 0; }
-  .tp-mask { letter-spacing: 0.02em; }
+  .tp-foot code { border: 0; padding: 0; background: transparent; font-size: 10.5px; color: var(--t-ink-2); }
 
-  /* login */
-  .tp-auth { padding: 6px 0 2px; }
-  .tp-auth-lead { max-width: 40ch; margin: 0 0 16px; color: var(--t-ink-2); font-size: 13px; line-height: 1.65; }
-  .tp-tabs { display: flex; gap: 16px; margin-bottom: 15px; border-bottom: 1px solid var(--t-line); }
-  .tp-tab {
-    padding: 0 0 8px;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    color: var(--t-muted);
-    background: transparent;
-    font: inherit;
-    font-size: 12.5px;
-    cursor: pointer;
-  }
-  .tp-tab[aria-pressed="true"] { border-bottom-color: var(--t-ink); color: var(--t-ink); }
-  .tp-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
-  .tp-field label { color: var(--t-muted); font-size: 11.5px; }
-  .tp-input {
-    width: 100%;
-    min-height: 34px;
-    padding: 6px 9px;
-    border: 1px solid var(--t-line-2);
-    border-radius: 7px;
-    color: var(--t-ink);
-    background: var(--t-surface);
-    font: inherit;
-    font-size: 13px;
-  }
-  .tp-input:focus { outline: 2px solid color-mix(in srgb, var(--t-accent) 65%, transparent); outline-offset: 1px; border-color: var(--t-accent); }
-  .tp-auth-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 15px; }
-  .tp-auth-note { margin: 12px 0 0; color: var(--t-muted); font-size: 11px; line-height: 1.55; }
-  .tp-auth-alt { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--t-line); }
+  /* signed-out cover */
+  .tp-auth { padding: 2px 0; }
+  .tp-auth-lead { max-width: 40ch; margin: 0 0 18px; color: var(--t-ink-2); font-size: 13px; line-height: 1.68; }
+  .tp-auth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tp-auth-alt { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--t-line); }
   .tp-auth-alt p { margin: 0 0 7px; color: var(--t-muted); font-size: 11.5px; }
+  .tp-links { display: flex; flex-wrap: wrap; gap: 14px; }
   .tp-link {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     padding: 0;
     border: 0;
-    color: var(--t-accent);
+    color: var(--t-brass);
     background: transparent;
     font: inherit;
     font-size: 12px;
@@ -610,40 +563,120 @@
   .tp[data-state="ready"] .tp-auth,
   .tp[data-state="low"] .tp-auth { display: none; }
   .tp[data-state="logged-out"] .tp-signed-in { display: none; }
-  .tp[data-state="logged-out"] .tp-account-name span { color: var(--t-muted); }
 
-  /* narrow */
+  /* host Modal mock: same geometry as references/deepseek-harness Modal */
+  .tp-dialog-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .tp-dialog-layer[hidden] { display: none; }
+  .tp-dialog-mask { position: absolute; inset: 0; background: var(--mask); backdrop-filter: blur(2px); }
+  .tp-dialog {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    width: min(380px, 100%);
+    max-height: 100%;
+    overflow: auto;
+    padding: 0 0 24px;
+    border-radius: 16px;
+    background: var(--panel-2);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.48);
+  }
+  .tp-dialog-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 22px 14px 12px 24px;
+  }
+  .tp-dialog-title { margin: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
+  .tp-dialog-close {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    color: var(--t-muted);
+    background: transparent;
+    cursor: pointer;
+  }
+  .tp-dialog-close:hover { color: var(--t-ink); background: var(--t-surface); }
+  .tp-dialog-desc { margin: 0; padding: 0 24px; color: var(--t-ink-2); font-size: 13px; line-height: 1.6; }
+  .tp-dialog-body { display: flex; flex-direction: column; margin-top: 18px; padding: 0 24px; }
+  .tp-seg { display: flex; gap: 3px; margin: 0 0 14px; padding: 3px; border: 1px solid var(--t-line); background: var(--t-surface); }
+  .tp-seg button {
+    flex: 1 1 auto;
+    min-height: 30px;
+    padding: 4px 8px;
+    border: 0;
+    color: var(--t-muted);
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .tp-seg button[aria-selected="true"] { color: var(--t-ink); background: var(--t-surface-2); box-shadow: inset 0 0 0 1px var(--t-line-2); }
+  .tp-seg button:focus-visible { outline: 2px solid var(--t-brass); outline-offset: 1px; }
+  .tp-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 11px; }
+  .tp-field[hidden] { display: none; }
+  .tp-field label { color: var(--t-muted); font-size: 11.5px; }
+  .tp-input {
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 9px;
+    border: 1px solid var(--t-line-2);
+    border-radius: 6px;
+    color: var(--t-ink);
+    background: var(--t-surface);
+    font: inherit;
+    font-size: 13px;
+  }
+  .tp-input:focus { outline: 2px solid color-mix(in srgb, var(--t-brass) 65%, transparent); outline-offset: 1px; border-color: var(--t-brass); }
+  .tp-submit { width: 100%; min-height: 36px; margin-top: 2px; }
+  .tp-dialog-note { margin: 9px 0 0; color: var(--t-muted); font-size: 11px; line-height: 1.55; }
+  .tp-dialog-alt { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--t-line); }
+  .tp-dialog-alt > span { display: block; margin-bottom: 8px; color: var(--t-muted); font-size: 11.5px; }
+  .tp-dialog-error { margin: 10px 0 0; color: var(--t-danger); font-size: 12px; }
+  .tp-dialog-error[hidden] { display: none; }
+
   @container (max-width: 480px) {
     .tp-head { padding: 8px 10px; }
     .tp-body { padding: 12px 12px 22px; }
-    .tp-amount { font-size: 34px; }
-    .tp-account { padding-bottom: 12px; }
+    .tp-amount { font-size: 33px; }
     .tp-plan { grid-template-columns: minmax(0, 1fr); }
     .tp-plan-actions { justify-content: flex-start; }
     .tp-plan-actions .tp-button { flex: 1 1 auto; }
-    .tp-auth-actions .tp-button.primary { flex: 1 1 100%; }
-    .tp-chip { font-size: 11px; }
-    .tp-failure { font-size: 11.5px; }
-    .tp-models-hint { align-items: flex-start; }
+    .tp-auth-actions .tp-button { flex: 1 1 0; }
+    .tp-dialog-layer { padding: 24px; }
+    .tp-dialog-head { padding: 20px 12px 10px 20px; }
+    .tp-dialog-desc, .tp-dialog-body { padding-left: 20px; padding-right: 20px; }
+    .tp-field label { font-size: 12px; }
+    .tp-input { min-height: 40px; font-size: 16px; }
+    .tp-seg button { min-height: 40px; }
+    .tp-submit { min-height: 42px; }
   }
 
-  /* ── tables and spec blocks ───────────────────────────── */
-  .table-wrap { margin: 18px 0 6px; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  /* ── tables and spec blocks ──────────────────────────── */
+  .table-wrap { margin: 18px 0 6px; overflow-x: auto; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   th, td { padding: 10px 13px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-  th { color: var(--faint); font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; background: var(--bg-soft); }
+  th { color: var(--faint); font-size: 10.5px; font-weight: 500; letter-spacing: 0.06em; background: var(--bg-soft); }
   tr:last-child td { border-bottom: 0; }
   td { color: var(--ink-2); }
   td code { white-space: nowrap; }
   .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 18px 0; }
-  .card {
-    padding: 15px 16px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--panel);
-  }
-  .card h4 { margin: 0 0 7px; font-size: 13px; font-weight: 550; }
-  .card p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+  .card { padding: 15px 16px; border: 1px solid var(--line); background: var(--panel); }
+  .card h4 { margin: 0 0 7px; font-size: 13px; font-weight: 580; }
+  .card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
   .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
   .swatch {
     display: inline-flex;
@@ -651,59 +684,63 @@
     gap: 7px;
     padding: 5px 8px;
     border: 1px solid var(--line);
-    border-radius: 7px;
     color: var(--muted);
-    font: 11px/1.4 var(--mono);
+    font: 10.5px/1.4 var(--mono);
   }
-  .swatch i { width: 12px; height: 12px; border-radius: 3px; background: var(--sw); }
+  .swatch i { width: 12px; height: 12px; background: var(--sw); }
   .checklist { margin: 16px 0 0; padding: 0; list-style: none; }
   .checklist li {
     display: grid;
-    grid-template-columns: 18px minmax(0, 1fr);
+    grid-template-columns: 16px minmax(0, 1fr);
     gap: 9px;
     padding: 7px 0;
     border-bottom: 1px dashed color-mix(in srgb, var(--line) 72%, transparent);
     color: var(--ink-2);
-    font-size: 13px;
+    font-size: 12.5px;
   }
-  .checklist li::before { content: "—"; color: var(--faint); font-family: var(--mono); }
+  .checklist li::before { content: "—"; color: var(--brass); font-family: var(--mono); }
   .checklist li:last-child { border-bottom: 0; }
   .wire {
     margin: 16px 0;
     padding: 14px 16px;
     border: 1px solid var(--line);
-    border-radius: 10px;
     background: var(--bg-soft);
     color: var(--ink-2);
-    font: 12px/1.7 var(--mono);
+    font: 11.5px/1.75 var(--mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .wire b { color: var(--mint); font-weight: 500; }
+  .wire b { color: var(--brass); font-weight: 500; }
   .footer {
     margin-top: 64px;
     padding-top: 18px;
     border-top: 1px solid var(--line);
     color: var(--faint);
-    font-size: 12px;
+    font-size: 11.5px;
   }
-  @media (max-width: 980px) {
-    .shell { grid-template-columns: minmax(0, 1fr); gap: 0; width: min(760px, calc(100% - 32px)); padding-top: 26px; }
-    .toc { position: static; margin-bottom: 26px; }
+  @media (max-width: 1000px) {
+    .shell { grid-template-columns: minmax(0, 1fr); gap: 0; width: min(760px, calc(100% - 36px)); padding-top: 30px; }
+    .toc { position: static; margin-bottom: 28px; }
     .toc ol { display: flex; flex-wrap: wrap; gap: 2px 4px; }
     .toc li { margin: 0; }
     .toc a { padding: 4px 7px; }
     .toc-foot { display: none; }
+    .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .hero-gauge { max-width: 320px; }
     .demo { grid-template-columns: minmax(0, 1fr); }
     .demo-controls { position: static; display: flex; flex-wrap: wrap; gap: 16px; }
     .control-group + .control-group { margin-top: 0; }
   }
   @media (max-width: 620px) {
     .shell { width: calc(100% - 24px); }
-    h1 { font-size: 38px; }
+    h1 { font-size: 36px; }
     .cols { grid-template-columns: minmax(0, 1fr); }
     .demo { padding: 10px; }
     .demo-stage { padding: 8px; min-height: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .device { transition: none; }
   }
 </style>
 </head>
@@ -714,7 +751,7 @@
     <ol>
       <li><a href="#summary"><span class="no">00</span>一页结论</a></li>
       <li><a href="#entry"><span class="no">01</span>入口与边界</a></li>
-      <li><a href="#states"><span class="no">02</span>五种状态</a></li>
+      <li><a href="#states"><span class="no">02</span>状态与登录流</a></li>
       <li><a href="#page"><span class="no">03</span>详情页结构</a></li>
       <li><a href="#visual"><span class="no">04</span>视觉与窄屏</a></li>
       <li><a href="#models"><span class="no">05</span>模型选择器</a></li>
@@ -725,34 +762,44 @@
     </ol>
     <div class="toc-foot">
       <b>设计稿</b><br>
-      目标包 <code>packages/dsh-invest-ai</code><br>
+      包 <code>packages/dsh-invest-ai</code><br>
       入口 <code>dsh-invest-me.items</code><br>
-      页面 <code>me:token-plan</code>
+      页面 <code>me:token-plan</code><br>
+      登录 <code>Modal</code>
     </div>
   </aside>
 
   <main class="doc">
-    <p class="kicker">dsh-invest · token plan</p>
-    <h1>把模型、余额与充值<br><em>放进同一张账单</em>。</h1>
-    <p class="lede">
-      用户在 ai.dsh-invest.com 有一份 token 额度。登录后，可用模型直接进入
-      DSH 对话框右下角的模型选择器；「我的」里留一行余额摘要，点开是一张可操作的账单：
-      看额度、看本期用量、看最近一次失败，去充值，或用余额续期。
-    </p>
-    <div class="meta">
-      <span><b>位置</b> 我的 → Token Plan</span>
-      <span><b>页面</b> 宿主 page stack</span>
-      <span><b>模型</b> 宿主 provider 注册</span>
-      <span><b>支付</b> 留在网页</span>
-    </div>
+    <header>
+      <p class="kicker">dsh-invest · token plan</p>
+      <div class="hero">
+        <div>
+          <h1><span>额度、模型与续费，</span><span>放在同一张账单上。</span></h1>
+          <p class="lede">
+            用户在 ai.dsh-invest.com 有一份 token 额度。登录后，可用模型直接进入对话框右下角的
+            模型选择器；「我的」里留一行余额摘要，点开是一张可操作的账单：看额度、看本期用量、
+            看最近一次失败，去充值，或用余额续期。登录与注册在宿主 Modal 里完成，支付仍留在站点。
+          </p>
+          <div class="meta">
+            <span><b>位置</b> 我的 → Token Plan</span>
+            <span><b>页面</b> 宿主 page stack</span>
+            <span><b>登录</b> 宿主 Modal</span>
+            <span><b>模型</b> 宿主 provider</span>
+          </div>
+        </div>
+        <div class="hero-gauge" aria-label="额度仪表示例：本期已用 62%">
+          <div class="gauge-amount"><small>$</small>12.40<em>剩余</em></div>
+          <div class="gauge" aria-hidden="true"><div class="gauge-fill"></div></div>
+          <p class="gauge-cap"><b>本期已用 62%</b><br>本期总额 $5.20 · 12 月 28 日结束</p>
+        </div>
+      </div>
+    </header>
 
     <section id="summary">
       <h2><span class="no">00</span>一页结论</h2>
-      <p>
-        首版只做四件事，且都在同一处收口：
-      </p>
+      <p>首版只做四件事，且都在同一处收口：</p>
       <ul>
-        <li><strong>登录</strong>：邮箱/密码走本机 host 代理；登录态与 API key 只落宿主凭据域。</li>
+        <li><strong>登录</strong>：未登录页只留一句说明与两个入口；登录/注册表单放进宿主 <code>Modal</code>，邮箱/密码走本机 host 代理，登录态与 API key 只落宿主凭据域。</li>
         <li><strong>选模型</strong>：登录后从后端取模型清单，注册成宿主 LLM provider，模型出现在对话框的模型选择器里。不另画下拉。</li>
         <li><strong>看余额</strong>：剩余额度、本期已用、最近一次失败，一行状态；详情页展开。</li>
         <li><strong>去充值</strong>：只给入口和跳转；余额支付走 new-api 的订阅余额接口，支付页面留在 ai.dsh-invest.com。</li>
@@ -772,7 +819,7 @@
       <div class="cols">
         <div class="card">
           <h4>行（Me list）</h4>
-          <p>标题 <code>Token Plan</code>；状态 <code>剩余 $12.40 · 本期已用 $3.20</code>；未登录 <code>登录后可用模型</code>；失败时 <code>额度不足 · 去看看</code>，语气 warn。</p>
+          <p>标题 <code>Token Plan</code>；登录后 <code>剩余 $12.40 · 本期已用 $3.20</code>；未登录 <code>登录后可用模型</code>；失败时 <code>额度不足 · 去看看</code>，语气 warn。</p>
         </div>
         <div class="card">
           <h4>页（page stack）</h4>
@@ -782,18 +829,23 @@
       <div class="callout warn">
         <b>边界：</b>不做模型请求中转代理。DSH 的 LLM adapter 直接请求 <code>ai.dsh-invest.com/v1/chat/completions</code>；本机 host 只代理账户类接口（登录、模型清单、余额、订阅），并把 token 留在宿主凭据域。
       </div>
+      <p>
+        手机上状态行只占一行：<code>nowrap</code> + <code>text-overflow: ellipsis</code>，
+        超出省略，不把行撑高，也不横向滚动。完整金额与失败原因在详情页。
+      </p>
     </section>
 
     <section id="states">
-      <h2><span class="no">02</span>五种状态</h2>
+      <h2><span class="no">02</span>状态与登录流</h2>
       <p>
-        可切换的设计稿。窄屏按钮把面板压到 390px，验证单列重排：金额、账单行、套餐按钮、模型云依次落成一行，状态行自然换行，不横向滚动。
+        可切换的设计稿。登录/注册不是页面里的常驻表单，而是宿主 <code>Modal</code>：
+        页面保持安静，弹窗负责一次只做一件事。窄屏按钮把面板压到 390px，验证单列重排与弹窗几何。
       </p>
 
       <div class="demo">
         <div class="demo-stage">
           <div class="device" id="device">
-            <div class="tp" id="tp" data-state="ready">
+            <div class="tp" id="tp" data-state="logged-out">
               <header class="tp-head">
                 <button class="tp-back" type="button" aria-label="返回">
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -807,7 +859,7 @@
               </header>
 
               <div class="tp-body">
-                <!-- 登录态 -->
+                <!-- 已登录 -->
                 <div class="tp-signed-in">
                   <div class="tp-account">
                     <span class="tp-avatar" aria-hidden="true">L</span>
@@ -824,19 +876,19 @@
                   <div class="tp-balance">
                     <div class="tp-balance-top">
                       <span class="tp-eyebrow">剩余额度</span>
-                      <span class="tp-currency">USD · 1 额度 = $0.000002</span>
+                      <span class="tp-currency">1 额度 = $0.000002</span>
                     </div>
                     <div class="tp-amount"><small>$</small><span id="amount">12.40</span></div>
                     <div class="tp-meter" aria-hidden="true">
                       <i></i>
                       <div class="tp-meter-ticks"><span></span><span></span><span></span><span></span><span></span></div>
                     </div>
-                    <div class="tp-meter-caption"><span>本期已用 62%</span><span>期末 12 月 28 日</span></div>
+                    <div class="tp-meter-caption"><span>本期已用 62%</span><span>本期结束 12 月 28 日</span></div>
 
                     <ul class="tp-ledger">
                       <li><span>本期已用</span><span class="lead"></span><span class="val">$3.20</span></li>
                       <li><span>本期总额</span><span class="lead"></span><span class="val muted">$5.20</span></li>
-                      <li><span>最近一次失败</span><span class="lead"></span><span class="val warn">额度不足 · 2 分钟前</span></li>
+                      <li class="tp-failure-row"><span>最近一次失败</span><span class="lead"></span><span class="val warn">额度不足 · 2 分钟前</span></li>
                     </ul>
                     <div class="tp-failure">
                       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.5 14 13H2L8 2.5Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6v3.2M8 11.2v.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
@@ -847,12 +899,12 @@
                   <section class="tp-section">
                     <div class="tp-section-head">
                       <h3 class="tp-section-title">当前套餐</h3>
-                      <span class="tp-section-note">Pro 月付 · 自动续期关闭</span>
+                      <span class="tp-section-note">12 月 28 日到期</span>
                     </div>
                     <div class="tp-plan">
                       <span class="tp-plan-name">
                         <b>Pro 月付</b>
-                        <span>12 月 28 日到期 · 每月 5.00 额度</span>
+                        <span>本期 $5.20 · 自动续期关闭</span>
                       </span>
                       <span class="tp-plan-actions">
                         <button class="tp-button" type="button">用余额续期</button>
@@ -883,7 +935,7 @@
 
                   <div class="tp-foot">
                     <span>凭据保存在本机凭据域</span>
-                    <span><code class="tp-mask">sk-••••••••••••4f2a</code></span>
+                    <span><code>sk-••••••••••••4f2a</code></span>
                     <span><code>ai.dsh-invest.com/v1</code></span>
                   </div>
                 </div>
@@ -891,36 +943,71 @@
                 <!-- 未登录 -->
                 <div class="tp-auth">
                   <div class="tp-account">
-                    <span class="tp-avatar" aria-hidden="true">L</span>
+                    <span class="tp-avatar" aria-hidden="true">T</span>
                     <span class="tp-account-name">
                       <b>Token Plan</b>
-                      <span>还没有登录</span>
+                      <span>登录后可用模型</span>
                     </span>
                     <span class="tp-account-right">
                       <span class="tp-state"><i class="tp-dot"></i>未登录</span>
                     </span>
                   </div>
                   <p class="tp-auth-lead">登录后，可用模型会直接出现在对话框的模型选择器里。</p>
-                  <div class="tp-tabs" role="tablist" aria-label="登录方式">
-                    <button class="tp-tab" type="button" role="tab" aria-pressed="true" data-tab="login">密码登录</button>
-                    <button class="tp-tab" type="button" role="tab" aria-pressed="false" data-tab="register">注册</button>
-                  </div>
-                  <div class="tp-field">
-                    <label for="tp-user">用户名</label>
-                    <input class="tp-input" id="tp-user" type="text" autocomplete="username" placeholder="linxy">
-                  </div>
-                  <div class="tp-field">
-                    <label for="tp-pass">密码</label>
-                    <input class="tp-input" id="tp-pass" type="password" autocomplete="current-password" placeholder="••••••••">
-                  </div>
                   <div class="tp-auth-actions">
-                    <button class="tp-button primary" type="button">登录</button>
-                    <button class="tp-link" type="button">在网页注册</button>
+                    <button class="tp-button primary" type="button" data-open-auth="login">登录</button>
+                    <button class="tp-button" type="button" data-open-auth="register">注册</button>
                   </div>
-                  <p class="tp-auth-note">密码只用于这一次登录，不会保存。</p>
                   <div class="tp-auth-alt">
-                    <p>这个部署启用了 OAuth 时，会出现「在浏览器登录」；否则用上面的密码登录。</p>
-                    <button class="tp-link" type="button">在浏览器登录</button>
+                    <p>登录 / 注册也可以留在网页完成。</p>
+                    <div class="tp-links">
+                      <button class="tp-link" type="button">在网页登录 <span aria-hidden="true">↗</span></button>
+                      <button class="tp-link" type="button">在网页注册 <span aria-hidden="true">↗</span></button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 宿主 Modal 的视觉替身 -->
+              <div class="tp-dialog-layer" id="auth-layer" hidden>
+                <div class="tp-dialog-mask" data-close-auth></div>
+                <div class="tp-dialog" role="dialog" aria-modal="true" aria-labelledby="tp-dialog-title">
+                  <div class="tp-dialog-head">
+                    <h2 class="tp-dialog-title" id="tp-dialog-title">登录 Token Plan</h2>
+                    <button class="tp-dialog-close" type="button" data-close-auth aria-label="关闭">
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                    </button>
+                  </div>
+                  <p class="tp-dialog-desc">登录后，可用模型会直接出现在对话框的模型选择器里。</p>
+                  <div class="tp-dialog-body">
+                    <div class="tp-seg" role="tablist" aria-label="登录方式">
+                      <button type="button" role="tab" aria-selected="true" data-mode="login">密码登录</button>
+                      <button type="button" role="tab" aria-selected="false" data-mode="register">注册</button>
+                    </div>
+                    <form id="tp-auth-form">
+                      <div class="tp-field">
+                        <label for="tp-user">用户名</label>
+                        <input class="tp-input" id="tp-user" type="text" autocomplete="username" placeholder="linxy">
+                      </div>
+                      <div class="tp-field" data-only="register" hidden>
+                        <label for="tp-email">邮箱</label>
+                        <input class="tp-input" id="tp-email" type="email" autocomplete="email" placeholder="you@example.com">
+                      </div>
+                      <div class="tp-field">
+                        <label for="tp-pass">密码</label>
+                        <input class="tp-input" id="tp-pass" type="password" autocomplete="current-password" placeholder="••••••••">
+                      </div>
+                      <div class="tp-field" data-only="register" hidden>
+                        <label for="tp-code">验证码</label>
+                        <input class="tp-input" id="tp-code" type="text" inputmode="numeric" autocomplete="one-time-code">
+                      </div>
+                      <button class="tp-button primary tp-submit" type="submit" id="tp-submit">登录</button>
+                    </form>
+                    <p class="tp-dialog-note">密码只用于这一次登录，不会保存。</p>
+                    <p class="tp-dialog-error" role="status" hidden id="tp-error"></p>
+                    <div class="tp-dialog-alt">
+                      <span>或</span>
+                      <button class="tp-button" type="button">在浏览器登录 · github</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -932,9 +1019,17 @@
           <div class="control-group">
             <p class="control-label">状态</p>
             <div class="seg" role="group" aria-label="状态">
-              <button type="button" data-set-state="logged-out" aria-pressed="false">未登录</button>
-              <button type="button" data-set-state="ready" aria-pressed="true">已登录</button>
+              <button type="button" data-set-state="logged-out" aria-pressed="true">未登录</button>
+              <button type="button" data-set-state="ready" aria-pressed="false">已登录</button>
               <button type="button" data-set-state="low" aria-pressed="false">额度不足</button>
+            </div>
+          </div>
+          <div class="control-group">
+            <p class="control-label">弹窗</p>
+            <div class="seg" role="group" aria-label="弹窗">
+              <button type="button" data-dialog="login">登录</button>
+              <button type="button" data-dialog="register">注册</button>
+              <button type="button" data-dialog="close">关闭</button>
             </div>
           </div>
           <div class="control-group">
@@ -952,7 +1047,8 @@
             </div>
           </div>
           <p class="demo-note">
-            窄屏不是把桌面版缩小：套餐按钮改为整行、金额降一档、状态与失败原因换行。实际实现用容器查询，不用视口宽度。
+            登录/注册是宿主 <code>Modal</code> 替身：380px 卡片、24px 边距、Esc/遮罩关闭。
+            窄屏改为 342px 卡片、输入 16px、按钮 40px。
           </p>
         </div>
       </div>
@@ -964,8 +1060,14 @@
             <tr>
               <td>未登录</td>
               <td><code>登录后可用模型</code></td>
-              <td>密码登录 / 注册；可用时给 OAuth 入口；网页注册链接</td>
-              <td>空的模型列表；写死的余额 0</td>
+              <td>一句说明；登录 / 注册两个入口；网页登录/注册链接</td>
+              <td>常驻表单；空的模型列表；写死的余额 0</td>
+            </tr>
+            <tr>
+              <td>登录 / 注册弹窗</td>
+              <td>不变（弹窗不改变行）</td>
+              <td>宿主 Modal：标题、关闭键、密码登录／注册两段、字段、主操作、错误</td>
+              <td>把注册做成另开页面；把密码写进 localStorage</td>
             </tr>
             <tr>
               <td>加载中</td>
@@ -994,11 +1096,20 @@
           </tbody>
         </table>
       </div>
+
+      <h3 id="auth-flow">登录流</h3>
+      <ol>
+        <li>页面 → 点「登录」或「注册」，弹窗按点的那个入口打开对应分段。</li>
+        <li>弹窗内可随时在「密码登录 / 注册」之间切换；切换只改字段与标题，不提交。</li>
+        <li>提交后：成功则弹窗关闭、页面读到登录态；需要两步验证时同一弹窗换成验证码段；失败在弹窗内给可读原因。</li>
+        <li>关闭：右上角、Esc、点遮罩。宿主 Modal 负责焦点归还与「只关最上层」。</li>
+        <li>浏览器 OAuth（站点启用时）放在弹窗下半段，不新开页面；网页登录/注册链接留在未登录页。</li>
+      </ol>
     </section>
 
     <section id="page">
       <h2><span class="no">03</span>详情页结构</h2>
-      <p>从上到下五段，信息密度递减。每一段只回答一个问题。</p>
+      <p>登录后从上到下五段，信息密度递减。每一段只回答一个问题。</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>段</th><th>回答的问题</th><th>内容</th><th>动作</th></tr></thead>
@@ -1036,6 +1147,11 @@
           </tbody>
         </table>
       </div>
+      <h3>未登录页</h3>
+      <p>
+        账户行 + 一句说明 + 登录/注册两个按钮 + 网页登录/注册链接。字段与弹窗不在这页出现；
+        页面在登录成功后由 SSE 切到账单，不需要刷新。
+      </p>
       <h3>余额大数字的规则</h3>
       <ul>
         <li>显示用户钱包剩余额度，按 <code>quota_per_unit</code> 换算成站点货币；货币符号与小数位来自 <code>/api/status</code>，缺省 USD、两位小数。</li>
@@ -1048,32 +1164,53 @@
     <section id="visual">
       <h2><span class="no">04</span>视觉与窄屏</h2>
       <p>
-        版式借「对账单」而不是「仪表盘」：一条细线分隔账户与余额，金额独占一行，下面用点线引导的账目行。
-        整页只有两个强视觉：金额，以及「去充值」按钮；其余退到细线与弱色。模型清单像一份 manifest，不做彩色卡片。
+        版式是一张对账单：账户与余额用细线分开，金额独占一行，下面用点线引导的账目行。
+        整页只有一个强视觉（金额），黄铜色只出现在额度、仪表与主操作附近；其余退到细线与弱色。
+        登录弹窗沿用宿主 Modal 的中性材质，不把品牌色刷满整个卡片。
       </p>
       <div class="swatches" aria-label="色板">
-        <span class="swatch"><i style="--sw:#7ee0c3"></i>accent / 余额</span>
-        <span class="swatch"><i style="--sw:#f0b35c"></i>warn / 低额度与失败</span>
-        <span class="swatch"><i style="--sw:#f58aa0"></i>bad / 凭据失效</span>
-        <span class="swatch"><i style="--sw:#8b9bab"></i>muted / 注释</span>
-        <span class="swatch"><i style="--sw:#22303d"></i>line / 分隔</span>
+        <span class="swatch"><i style="--sw:#dca94e"></i>brass / 额度与主操作</span>
+        <span class="swatch"><i style="--sw:#0a1014"></i>petrol / 深色底</span>
+        <span class="swatch"><i style="--sw:#edefe9"></i>paper / 浅色底</span>
+        <span class="swatch"><i style="--sw:#e07a67"></i>danger / 低额度与失败</span>
+        <span class="swatch"><i style="--sw:#8fc0d6"></i>link / 网页入口</span>
       </div>
       <div class="cols">
         <div class="card">
           <h4>字体</h4>
-          <p>沿用宿主 13px 基准；金额 34–40px、字重 600、负字距；模型 id 与凭据用等宽字体；正文不超过 1.5 行高。</p>
+          <p>沿用宿主 13px 基准；金额 33–40px、字重 600、负字距；模型 id、凭据与额度换算用等宽字体；正文不超过 1.6 行高。</p>
         </div>
         <div class="card">
           <h4>几何</h4>
-          <p>面板 16px 圆角；输入与按钮 7–8px；套餐块 10px。只有余额条是胶囊形，其它保持同一档圆角。焦点环 2px accent。</p>
+          <p>页面内控件 6–8px 圆角，对账单块 0–2px 描边；只有额度仪表是胶囊/刻度形。弹窗沿用宿主 16px 卡片圆角与 24px 内边距。</p>
         </div>
       </div>
+
+      <h3>宿主 Modal 的落点</h3>
+      <p>
+        登录/注册用 <code>@deepseek-ai/dsh-client-ui-primitives</code> 的 <code>Modal</code>：
+        portal 到 <code>document.body</code>、自带遮罩、Esc 只关最上层、关闭后焦点回触发按钮。
+        插件只提供卡片内容，不复制这套行为。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>部分</th><th>桌面</th><th>390px</th></tr></thead>
+          <tbody>
+            <tr><td>卡片</td><td><code>min(380px, 100%)</code>，16px 圆角</td><td>342px（视口 − 2×24）</td></tr>
+            <tr><td>标题行</td><td>16/24、500；关闭键 28×28</td><td>同左；左右内边距收 4px</td></tr>
+            <tr><td>内容</td><td>24px 左右内边距</td><td>20px 左右内边距</td></tr>
+            <tr><td>字段</td><td>34px 高、13px</td><td>40px 高、16px（避免 iOS 聚焦放大）</td></tr>
+            <tr><td>按钮</td><td>32–36px</td><td>≥40px；主操作整行</td></tr>
+          </tbody>
+        </table>
+      </div>
+
       <h3>窄屏（≤480px 容器）</h3>
       <ul>
-        <li>单列；金额降到 34px；消耗条与账目行保持全宽。</li>
+        <li>单列；金额降到 33px；消耗条与账目行保持全宽。</li>
         <li>套餐动作换行后每个按钮 <code>flex: 1 1 auto</code>；主按钮不缩小、不变成图标。</li>
-        <li>状态行允许换行，不省略失败原因；模型 chip 允许两行后自然换行，不横向滚动。</li>
-        <li>输入框在 <code>pointer: coarse</code> 下 16px 字号，触控目标 ≥40px。</li>
+        <li>「我的」行状态单行截断（<code>nowrap</code> + <code>ellipsis</code>），不换行、不横向滚动；完整账单在详情页。</li>
+        <li>弹窗 342px 宽；输入框在 <code>pointer: coarse</code> 下 16px，触控目标 ≥40px。</li>
         <li>hover 只在 <code>@media (hover: hover)</code> 下启用；触摸后不留背景。</li>
       </ul>
     </section>
@@ -1148,32 +1285,38 @@
           </tbody>
         </table>
       </div>
-      <div class="callout bad">
+      <div class="callout warn">
         <b>支付不在 DSH 里完成。</b>「去充值」只打开 <code>ai.dsh-invest.com/wallet</code>；「用余额续期」调用站点已有的订阅余额接口，失败时保留原余额并返回可读原因。
       </div>
     </section>
 
     <section id="copy">
       <h2><span class="no">08</span>文案表</h2>
-      <p>所有界面文案走 <code>ctx.locale</code> 双语字典，key 以 <code>ai.</code> 开头。下面只列会出现在首版的主句。</p>
+      <p>界面文案走 <code>ctx.locale</code> 双语字典，命名空间 <code>dsh-invest-ai</code>。下面只列会出现在首版的主句。</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>key</th><th>中文</th><th>English</th></tr></thead>
           <tbody>
-            <tr><td><code>ai.entry.title</code></td><td>Token Plan</td><td>Token Plan</td></tr>
-            <tr><td><code>ai.entry.loggedOut</code></td><td>登录后可用模型</td><td>Sign in to use models</td></tr>
-            <tr><td><code>ai.entry.status</code></td><td>剩余 {remaining} · 本期已用 {used}</td><td>{remaining} left · {used} used this period</td></tr>
-            <tr><td><code>ai.entry.low</code></td><td>额度不足 · 去看看</td><td>Low balance · Open</td></tr>
-            <tr><td><code>ai.entry.failed</code></td><td>余额读取失败</td><td>Balance unavailable</td></tr>
-            <tr><td><code>ai.login.lead</code></td><td>登录后，可用模型会直接出现在对话框的模型选择器里。</td><td>Sign in and your models appear in the composer's model picker.</td></tr>
-            <tr><td><code>ai.login.note</code></td><td>密码只用于这一次登录，不会保存。</td><td>Your password is used once and never stored.</td></tr>
-            <tr><td><code>ai.balance.remaining</code></td><td>剩余额度</td><td>Remaining</td></tr>
-            <tr><td><code>ai.balance.used</code></td><td>本期已用</td><td>Used this period</td></tr>
-            <tr><td><code>ai.balance.failure</code></td><td>最近一次失败</td><td>Last failure</td></tr>
-            <tr><td><code>ai.models.hint</code></td><td>在对话框右下角的模型选择器里切换。这里只列清单，不另画下拉。</td><td>Switch in the composer's model picker. This list is a manifest, not another dropdown.</td></tr>
-            <tr><td><code>ai.recharge.open</code></td><td>去充值</td><td>Add funds</td></tr>
-            <tr><td><code>ai.recharge.balance</code></td><td>用余额续期</td><td>Renew with balance</td></tr>
-            <tr><td><code>ai.credentials.note</code></td><td>凭据保存在本机凭据域</td><td>Credentials stay in the host credential store</td></tr>
+            <tr><td><code>entry.title</code></td><td>Token Plan</td><td>Token Plan</td></tr>
+            <tr><td><code>entry.loggedOut</code></td><td>登录后可用模型</td><td>Sign in to use models</td></tr>
+            <tr><td><code>entry.status</code></td><td>剩余 {remaining} · 本期已用 {used}</td><td>{remaining} left · {used} used this period</td></tr>
+            <tr><td><code>entry.low</code></td><td>额度不足 · 去看看</td><td>Low balance · Open</td></tr>
+            <tr><td><code>entry.failed</code></td><td>余额读取失败</td><td>Balance unavailable</td></tr>
+            <tr><td><code>login.lead</code></td><td>登录后，可用模型会直接出现在对话框的模型选择器里。</td><td>Sign in and your models appear in the composer’s model picker.</td></tr>
+            <tr><td><code>login.dialog.login</code></td><td>登录 Token Plan</td><td>Sign in to Token Plan</td></tr>
+            <tr><td><code>login.dialog.register</code></td><td>注册 Token Plan</td><td>Create a Token Plan account</td></tr>
+            <tr><td><code>login.tab.login</code></td><td>密码登录</td><td>Password</td></tr>
+            <tr><td><code>login.tab.register</code></td><td>注册</td><td>Register</td></tr>
+            <tr><td><code>login.close</code></td><td>关闭</td><td>Close</td></tr>
+            <tr><td><code>login.or</code></td><td>或</td><td>or</td></tr>
+            <tr><td><code>login.note</code></td><td>密码只用于这一次登录，不会保存。</td><td>Your password is used once and never stored.</td></tr>
+            <tr><td><code>balance.remaining</code></td><td>剩余额度</td><td>Remaining</td></tr>
+            <tr><td><code>balance.used</code></td><td>本期已用</td><td>Used this period</td></tr>
+            <tr><td><code>balance.failure</code></td><td>最近一次失败</td><td>Last failure</td></tr>
+            <tr><td><code>models.hint</code></td><td>在对话框右下角的模型选择器里切换。这里只列清单，不另画下拉。</td><td>Switch in the composer’s model picker. This list is a manifest, not another dropdown.</td></tr>
+            <tr><td><code>recharge.open</code></td><td>去充值</td><td>Add funds</td></tr>
+            <tr><td><code>plan.renew</code></td><td>用余额续期</td><td>Renew with balance</td></tr>
+            <tr><td><code>credentials.note</code></td><td>凭据保存在本机凭据域</td><td>Credentials stay in the host credential store</td></tr>
           </tbody>
         </table>
       </div>
@@ -1185,16 +1328,17 @@
     <section id="accept">
       <h2><span class="no">09</span>验收</h2>
       <ul class="checklist">
-        <li>「我的」列表出现 <code>Token Plan</code> 一行，窄屏下状态换行且不横向滚动。</li>
+        <li>「我的」列表出现 <code>Token Plan</code> 一行；390px 下状态单行截断、不换行、不横向滚动。</li>
         <li>点击行压入 <code>me:token-plan</code>；返回、Esc、边缘滑动、浏览器返回都能退回「我的」。</li>
-        <li>未登录：不注册 provider，模型选择器里没有空组；页面显示登录表单与网页注册入口。</li>
-        <li>登录成功：模型选择器出现 <code>Token Plan</code> 组，模型名与后端清单一致；对话能直接发请求。</li>
+        <li>未登录：只显示说明、登录/注册按钮与网页入口；不注册 provider，模型选择器里没有空组。</li>
+        <li>登录/注册在宿主 <code>Modal</code> 里完成；Esc、遮罩、关闭键都能退回，焦点回到触发按钮。</li>
+        <li>登录成功：弹窗关闭，余额、本期用量、模型数出现；模型选择器出现 <code>dsh-invest Token Plan</code> 组，模型名与后端清单一致。</li>
+        <li>390px：条目状态单行；详情页无横向溢出；弹窗 342px、输入 16px、主操作在视口内。</li>
         <li>余额：剩余额度与本期已用来自 <code>/status</code>，刷新不丢当前登录态；失败原因可读。</li>
         <li>充值：<code>去充值</code> 打开站点钱包页；<code>用余额续期</code> 只调用站点订阅余额接口，不接支付。</li>
         <li>凭据：token 不出现在 workspace 配置、页面文本、日志或错误消息里；退出后凭据被清理。</li>
         <li>数据态：加载、失败、空模型、低额度都有可断言文本与重试入口，不出现永恒的转圈。</li>
-        <li>中英文各走一遍；没有语言服务时回退英文，不显示 key。</li>
-        <li>只跑本包测试与 <code>check:all</code>；不跑全量。</li>
+        <li>e2e：<code>e2e/me/02-token-plan.spec.ts</code> 在桌面与 390px 各跑一遍，上游走本地替身。</li>
       </ul>
     </section>
 
@@ -1207,51 +1351,124 @@
 <script>
   const tp = document.getElementById('tp');
   const device = document.getElementById('device');
-  const buttons = Array.from(document.querySelectorAll('[data-set-state], [data-set-width], [data-set-theme]'));
+  const layer = document.getElementById('auth-layer');
+  const title = document.getElementById('tp-dialog-title');
+  const submit = document.getElementById('tp-submit');
+  const error = document.getElementById('tp-error');
+  const form = document.getElementById('tp-auth-form');
+  const modeButtons = Array.from(document.querySelectorAll('[data-mode]'));
+  const registerOnly = Array.from(document.querySelectorAll('[data-only="register"]'));
+  const stateButtons = Array.from(document.querySelectorAll('[data-set-state]'));
+  const widthButtons = Array.from(document.querySelectorAll('[data-set-width]'));
+  const themeButtons = Array.from(document.querySelectorAll('[data-set-theme]'));
+  const amount = document.getElementById('amount');
+  let mode = 'login';
 
-  function press(group, value) {
+  function press(buttons, group, value) {
     buttons.forEach((button) => {
-      if (button.dataset[group] !== undefined) {
-        button.setAttribute('aria-pressed', String(button.dataset[group] === value));
-      }
+      button.setAttribute('aria-pressed', String(button.dataset[group] === value));
     });
   }
 
-  buttons.forEach((button) => {
+  function applyMode() {
+    const register = mode === 'register';
+    title.textContent = register ? '注册 Token Plan' : '登录 Token Plan';
+    submit.textContent = register ? '注册' : '登录';
+    registerOnly.forEach((field) => { field.hidden = !register; });
+    modeButtons.forEach((button) => {
+      button.setAttribute('aria-selected', String(button.dataset.mode === mode));
+    });
+    error.hidden = true;
+  }
+
+  function openDialog(next) {
+    if (tp.dataset.state !== 'logged-out') tp.dataset.state = 'logged-out';
+    mode = next;
+    applyMode();
+    layer.hidden = false;
+    document.getElementById('tp-user').focus();
+  }
+
+  function closeDialog() {
+    layer.hidden = true;
+  }
+
+  document.querySelectorAll('[data-set-state]').forEach((button) => {
     button.addEventListener('click', () => {
-      if (button.dataset.setState) {
-        const state = button.dataset.setState;
-        tp.dataset.state = state;
-        press('setState', state);
-        if (state === 'low') {
-          document.getElementById('amount').textContent = '0.40';
-        } else {
-          document.getElementById('amount').textContent = '12.40';
-        }
-      }
-      if (button.dataset.setWidth) {
-        const width = button.dataset.setWidth;
-        device.dataset.width = width;
-        press('setWidth', width);
-      }
-      if (button.dataset.setTheme) {
-        const theme = button.dataset.setTheme;
-        document.documentElement.dataset.theme = theme;
-        press('setTheme', theme);
-      }
+      const state = button.dataset.setState;
+      tp.dataset.state = state;
+      press(stateButtons, 'setState', state);
+      closeDialog();
+      amount.textContent = state === 'low' ? '0.40' : '12.40';
+      amount.closest('.tp-amount').dataset.tone = state === 'low' ? 'warn' : '';
     });
   });
 
-  document.querySelectorAll('.tp-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.tp-tab').forEach((one) => {
-        one.setAttribute('aria-pressed', String(one === tab));
-      });
-      const label = tab.dataset.tab === 'register' ? '注册' : '密码登录';
-      const primary = document.querySelector('.tp-auth-actions .tp-button.primary');
-      if (primary) primary.textContent = label;
+  widthButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const width = button.dataset.setWidth;
+      device.dataset.width = width;
+      press(widthButtons, 'setWidth', width);
     });
   });
+
+  themeButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const theme = button.dataset.setTheme;
+      document.documentElement.dataset.theme = theme;
+      press(themeButtons, 'setTheme', theme);
+    });
+  });
+
+  document.querySelectorAll('[data-open-auth]').forEach((button) => {
+    button.addEventListener('click', () => { openDialog(button.dataset.openAuth); });
+  });
+
+  document.querySelectorAll('[data-dialog]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const action = button.dataset.dialog;
+      if (action === 'close') closeDialog();
+      else openDialog(action);
+    });
+  });
+
+  document.querySelectorAll('[data-close-auth]').forEach((button) => {
+    button.addEventListener('click', closeDialog);
+  });
+
+  modeButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      mode = button.dataset.mode;
+      applyMode();
+    });
+  });
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const user = document.getElementById('tp-user').value.trim();
+    const pass = document.getElementById('tp-pass').value;
+    if (user === '' || pass === '') {
+      error.textContent = '用户名或密码不正确。';
+      error.hidden = false;
+      return;
+    }
+    submit.textContent = '请稍候…';
+    window.setTimeout(() => {
+      closeDialog();
+      tp.dataset.state = 'ready';
+      press(stateButtons, 'setState', 'ready');
+      amount.textContent = '12.40';
+      amount.closest('.tp-amount').dataset.tone = '';
+      submit.textContent = mode === 'register' ? '注册' : '登录';
+      form.reset();
+    }, 420);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !layer.hidden) closeDialog();
+  });
+
+  applyMode();
 </script>
 </body>
 </html>

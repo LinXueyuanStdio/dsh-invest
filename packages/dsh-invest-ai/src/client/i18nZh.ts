@@ -30,6 +30,11 @@ export const DICT_ZH = {
   'page.error': '读取失败:{message}',
 
   'login.lead': '登录后,可用模型会直接出现在对话框的模型选择器里。',
+  'login.close': '关闭',
+  'login.dialog.login': '登录 Token Plan',
+  'login.dialog.register': '注册 Token Plan',
+  'login.or': '或',
+  'login.method': '登录方式',
   'login.tab.login': '密码登录',
   'login.tab.register': '注册',
   'login.username': '用户名',

@@ -10,6 +10,7 @@
 | 同上 | 用路由替身让 `update-check` 返回 `dsh-invest-workbench` | 关于页 hero 优先显示 workbench 名称与已装版本 | `me-workbench-hero.png` |
 | 同上 | 深色主题下再走一遍 | 页头底色 = 页面栈底色，且不是白色；标题色不等于底色；运行详情在深色下可读 | `me-dark-about.png`、`me-dark-schedule.png`、`me-dark-about-runtime.png` |
 | 同上 | 390px 窄屏打开自动化任务 | 页头不横向溢出；返回键与「新建」都在视口内 | `me-phone-schedule.png` |
+| `02-token-plan.spec.ts` | 桌面与 390px 各走一遍：未登录进 Token Plan → 注册段字段 → 密码登录 → 余额/模型数 → 打开宿主模型选择器 | 条目先显示「登录后可用模型」，登录后显示余额与 3 个模型；宿主选择器里出现 `dsh-invest Token Plan` 组与 `deepseek-v4-pro`；390px 下条目状态 `nowrap + ellipsis` 且单行、详情页无横向溢出、登录弹窗在视口内、输入框 16px | `token-plan-desktop.png`、`token-plan-models.png`、`token-plan-mobile-list.png`、`token-plan-mobile-list-signed-in.png`、`token-plan-mobile-dialog.png`、`token-plan-mobile-detail.png` |
 
 ## 跑
 

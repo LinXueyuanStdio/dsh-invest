@@ -17,6 +17,7 @@ import {
   type ReactElement,
 } from 'react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ArrowLeft, ExternalLink, LogIn, RefreshCw, TriangleAlert } from 'lucide-react';
 import type { AiPlan, AiStatus } from '../../shared/wire.ts';
 import {
@@ -410,14 +411,61 @@ function applyLoginResult(
   void store.loadModels();
 }
 
-/** 登录/注册/两步验证/浏览器 OAuth。 */
-function AuthForm(props: {
+/** 登录模式。 */
+type AuthMode = 'login' | 'register';
+
+/** 未登录封面:一句说明 + 登录/注册两个入口。 */
+function SignedOut(props: {
+  readonly t: Translate;
+  readonly status: AiStatus;
+  readonly onOpen: (mode: AuthMode) => void;
+}): ReactElement {
+  const { t, status, onOpen } = props;
+  const site = status.endpoints.siteUrl;
+  const webRegister = site === '' ? undefined : `${site}/sign-up`;
+  const webSignIn = site === '' ? undefined : `${site}/sign-in`;
+  return (
+    <div className="dsh-invest-ai-auth">
+      <p className="dsh-invest-ai-auth-lead">{t('login.lead')}</p>
+      <div className="dsh-invest-ai-auth-actions">
+        <button type="button" className="dsh-invest-ai-button primary" data-testid="token-plan-sign-in" onClick={() => { onOpen('login'); }}>
+          {t('login.submit')}
+        </button>
+        <button type="button" className="dsh-invest-ai-button" data-testid="token-plan-register" onClick={() => { onOpen('register'); }}>
+          {t('login.register')}
+        </button>
+      </div>
+      {webRegister === undefined && webSignIn === undefined
+        ? null
+        : (
+          <div className="dsh-invest-ai-auth-alt">
+            <p>{t('login.webHint')}</p>
+            <div className="dsh-invest-ai-oauth">
+              {webSignIn === undefined ? null : <a className="dsh-invest-ai-link" href={webSignIn} target="_blank" rel="noreferrer">{t('login.webSignIn')}</a>}
+              {webRegister === undefined ? null : <a className="dsh-invest-ai-link" href={webRegister} target="_blank" rel="noreferrer">{t('login.webRegister')}</a>}
+            </div>
+          </div>
+        )}
+    </div>
+  );
+}
+
+/**
+ * 登录/注册弹窗。
+ *
+ * 宿主 `Modal` 负责 portal、遮罩、Esc、焦点与关闭按钮;这里只管表单与两段流程:
+ * 登录(密码 → 可选的 2FA)与注册(注册即登录)。OAuth 与网页入口都留在同一处。
+ */
+function AuthDialog(props: {
   readonly t: Translate;
   readonly status: AiStatus;
   readonly store: TokenPlanStore;
+  readonly open: boolean;
+  readonly initialMode: AuthMode;
+  readonly onClose: () => void;
 }): ReactElement {
-  const { t, status, store } = props;
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const { t, status, store, open, initialMode, onClose } = props;
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
@@ -428,6 +476,20 @@ function AuthForm(props: {
   const [error, setError] = useState<string | undefined>(undefined);
   const [oauth, setOauth] = useState<{ state: string; url: string } | null>(null);
   const startedAt = useRef(0);
+
+  // 每次重新打开都落在调用方选的那一段;关掉时清掉一次性的流程状态。
+  useEffect(() => {
+    if (!open) {
+      setOauth(null);
+      setTwoFactor(null);
+      setError(undefined);
+      return;
+    }
+    setMode(initialMode);
+    setError(undefined);
+    setTwoFactor(null);
+    setOauth(null);
+  }, [open, initialMode]);
 
   useEffect(() => {
     if (oauth === null) return undefined;
@@ -509,105 +571,121 @@ function AuthForm(props: {
     setOauth({ state: result.value.state, url: result.value.url });
   };
 
-  const site = status.endpoints.siteUrl;
-  const webRegister = site === '' ? undefined : `${site}/sign-up`;
-  const webSignIn = site === '' ? undefined : `${site}/sign-in`;
+  const switchMode = (next: AuthMode): void => {
+    if (busy || next === mode) return;
+    setMode(next);
+    setError(undefined);
+  };
+
+  const title = twoFactor !== null
+    ? t('login.twoFactor')
+    : mode === 'login' ? t('login.dialog.login') : t('login.dialog.register');
+  const canSubmit = twoFactor !== null
+    ? twoFactorCode.trim() !== ''
+    : username.trim() !== '' && password !== '';
 
   return (
-    <div className="dsh-invest-ai-auth">
-      <p className="dsh-invest-ai-auth-lead">{t('login.lead')}</p>
-      {twoFactor === null
-        ? (
-          <>
-            <div className="dsh-invest-ai-tabs" role="tablist" aria-label={t('login.submit')}>
-              <button type="button" className="dsh-invest-ai-tab" role="tab" aria-pressed={mode === 'login'} onClick={() => { setMode('login'); setError(undefined); }}>{t('login.tab.login')}</button>
-              <button type="button" className="dsh-invest-ai-tab" role="tab" aria-pressed={mode === 'register'} onClick={() => { setMode('register'); setError(undefined); }}>{t('login.tab.register')}</button>
-            </div>
-            <form onSubmit={(event) => { void submit(event); }}>
-              <div className="dsh-invest-ai-field">
-                <label htmlFor="dsh-invest-ai-username">{t('login.username')}</label>
-                <input id="dsh-invest-ai-username" className="dsh-invest-ai-input" type="text" autoComplete="username" value={username} onChange={(event) => { setUsername(event.target.value); }} />
+    <Modal
+      open={open}
+      title={title}
+      closeLabel={t('login.close')}
+      description={twoFactor === null ? t('login.lead') : t('login.twoFactorLead')}
+      onClose={onClose}
+      className="dsh-invest-ai-dialog"
+    >
+      <div className="dsh-invest-ai-dialog-body" data-testid="token-plan-auth">
+        {twoFactor === null
+          ? (
+            <>
+              <div className="dsh-invest-ai-dialog-switch" role="tablist" aria-label={t('login.method')}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'login'}
+                  className="dsh-invest-ai-dialog-tab"
+                  onClick={() => { switchMode('login'); }}
+                >
+                  {t('login.tab.login')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'register'}
+                  className="dsh-invest-ai-dialog-tab"
+                  onClick={() => { switchMode('register'); }}
+                >
+                  {t('login.tab.register')}
+                </button>
               </div>
-              <div className="dsh-invest-ai-field">
-                <label htmlFor="dsh-invest-ai-password">{t('login.password')}</label>
-                <input id="dsh-invest-ai-password" className="dsh-invest-ai-input" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(event) => { setPassword(event.target.value); }} />
-              </div>
-              {mode === 'register'
-                ? (
-                  <>
+              <form onSubmit={(event) => { void submit(event); }}>
+                <div className="dsh-invest-ai-field">
+                  <label htmlFor="dsh-invest-ai-username">{t('login.username')}</label>
+                  <input id="dsh-invest-ai-username" className="dsh-invest-ai-input" type="text" autoComplete="username" value={username} onChange={(event) => { setUsername(event.target.value); }} />
+                </div>
+                {mode === 'register'
+                  ? (
                     <div className="dsh-invest-ai-field">
                       <label htmlFor="dsh-invest-ai-email">{t('login.email')}</label>
                       <input id="dsh-invest-ai-email" className="dsh-invest-ai-input" type="email" autoComplete="email" value={email} onChange={(event) => { setEmail(event.target.value); }} />
                     </div>
+                  )
+                  : null}
+                <div className="dsh-invest-ai-field">
+                  <label htmlFor="dsh-invest-ai-password">{t('login.password')}</label>
+                  <input id="dsh-invest-ai-password" className="dsh-invest-ai-input" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={(event) => { setPassword(event.target.value); }} />
+                </div>
+                {mode === 'register'
+                  ? (
                     <div className="dsh-invest-ai-field">
                       <label htmlFor="dsh-invest-ai-code">{t('login.code')}</label>
                       <input id="dsh-invest-ai-code" className="dsh-invest-ai-input" type="text" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => { setCode(event.target.value); }} />
                     </div>
-                  </>
-                )
-                : null}
-              <div className="dsh-invest-ai-auth-actions">
-                <button type="submit" className="dsh-invest-ai-button primary" disabled={busy || username.trim() === '' || password === ''}>
+                  )
+                  : null}
+                <button type="submit" className="dsh-invest-ai-button primary dsh-invest-ai-dialog-submit" disabled={busy || !canSubmit}>
                   {busy ? t('login.busy') : mode === 'login' ? t('login.submit') : t('login.register')}
                 </button>
-                {mode === 'register'
-                  ? <span className="dsh-invest-ai-note">{t('login.note')}</span>
-                  : null}
+              </form>
+              <p className="dsh-invest-ai-note">{t('login.note')}</p>
+              {status.oauth.length === 0
+                ? null
+                : (
+                  <div className="dsh-invest-ai-dialog-alt">
+                    <span className="dsh-invest-ai-dialog-or">{t('login.or')}</span>
+                    <div className="dsh-invest-ai-oauth">
+                      {status.oauth.map((provider) => (
+                        <button key={provider} type="button" className="dsh-invest-ai-button" disabled={busy} onClick={() => { void startOauth(provider); }}>
+                          <LogIn size={13} strokeWidth={1.7} aria-hidden="true" />
+                          {t('login.oauth')} · {provider}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+            </>
+          )
+          : (
+            <form onSubmit={(event) => { void submit(event); }}>
+              <div className="dsh-invest-ai-field">
+                <label htmlFor="dsh-invest-ai-2fa">{t('login.code')}</label>
+                <input id="dsh-invest-ai-2fa" className="dsh-invest-ai-input" type="text" inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode} onChange={(event) => { setTwoFactorCode(event.target.value); }} />
               </div>
-            </form>
-            {mode === 'login' ? <p className="dsh-invest-ai-note">{t('login.note')}</p> : null}
-            {status.oauth.length === 0
-              ? null
-              : (
-                <div className="dsh-invest-ai-auth-alt">
-                  <p>{t('login.oauthHint')}</p>
-                  <div className="dsh-invest-ai-oauth">
-                    {status.oauth.map((provider) => (
-                      <button key={provider} type="button" className="dsh-invest-ai-button" disabled={busy} onClick={() => { void startOauth(provider); }}>
-                        <LogIn size={13} strokeWidth={1.7} aria-hidden="true" />
-                        {t('login.oauth')} · {provider}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            {webRegister === undefined && webSignIn === undefined
-              ? null
-              : (
-                <div className="dsh-invest-ai-auth-alt">
-                  <p>{t('login.webHint')}</p>
-                  <div className="dsh-invest-ai-oauth">
-                    {webSignIn === undefined ? null : <a className="dsh-invest-ai-link" href={webSignIn} target="_blank" rel="noreferrer">{t('login.webSignIn')}</a>}
-                    {webRegister === undefined ? null : <a className="dsh-invest-ai-link" href={webRegister} target="_blank" rel="noreferrer">{t('login.webRegister')}</a>}
-                  </div>
-                </div>
-              )}
-          </>
-        )
-        : (
-          <form onSubmit={(event) => { void submit(event); }}>
-            <p className="dsh-invest-ai-auth-lead">{t('login.twoFactor')} · {t('login.twoFactorLead')}</p>
-            <div className="dsh-invest-ai-field">
-              <label htmlFor="dsh-invest-ai-2fa">{t('login.code')}</label>
-              <input id="dsh-invest-ai-2fa" className="dsh-invest-ai-input" type="text" inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode} onChange={(event) => { setTwoFactorCode(event.target.value); }} />
-            </div>
-            <div className="dsh-invest-ai-auth-actions">
-              <button type="submit" className="dsh-invest-ai-button primary" disabled={busy || twoFactorCode.trim() === ''}>
+              <button type="submit" className="dsh-invest-ai-button primary dsh-invest-ai-dialog-submit" disabled={busy || !canSubmit}>
                 {busy ? t('login.busy') : t('login.twoFactorSubmit')}
               </button>
-            </div>
-          </form>
-        )}
-      {error === undefined ? null : <Notice text={failureText(t, error)} tone="bad" />}
-      {oauth === null
-        ? null
-        : (
-          <p className="dsh-invest-ai-note" role="status">
-            {t('login.oauthPending')}
-            {oauth.url === '' ? null : <a className="dsh-invest-ai-link" href={oauth.url} target="_blank" rel="noreferrer">{t('login.oauth')}</a>}
-          </p>
-        )}
-    </div>
+            </form>
+          )}
+        {error === undefined ? null : <Notice text={failureText(t, error)} tone="bad" />}
+        {oauth === null
+          ? null
+          : (
+            <p className="dsh-invest-ai-note" role="status">
+              {t('login.oauthPending')}
+              {oauth.url === '' ? null : <a className="dsh-invest-ai-link" href={oauth.url} target="_blank" rel="noreferrer">{t('login.oauth')}</a>}
+            </p>
+          )}
+      </div>
+    </Modal>
   );
 }
 
@@ -627,6 +705,7 @@ export function createTokenPlanPage(
     const t = boundTranslate(localeFace);
     const locale = localeIdOf(localeFace);
     const [busy, setBusy] = useState(false);
+    const [auth, setAuth] = useState<AuthMode | null>(null);
     const status = snapshot.value;
     const loggedIn = status.loggedIn;
     const loading = snapshot.status === 'loading' && status.endpoints.baseUrl === '';
@@ -652,7 +731,15 @@ export function createTokenPlanPage(
         return (
           <>
             <AccountRow t={t} status={status} />
-            <AuthForm t={t} status={status} store={store} />
+            <SignedOut t={t} status={status} onOpen={setAuth} />
+            <AuthDialog
+              t={t}
+              status={status}
+              store={store}
+              open={auth !== null}
+              initialMode={auth ?? 'login'}
+              onClose={() => { setAuth(null); }}
+            />
           </>
         );
       }

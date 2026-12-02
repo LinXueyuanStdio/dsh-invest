@@ -25,6 +25,7 @@ import { createSessionStore, type CredentialsLike, type SessionState } from './s
 import {
   createUpstream,
   rechargeUrlOf,
+  type ApiResult,
   type FetchLike,
   type LoginOutcome,
   type SelfUser,
@@ -142,6 +143,13 @@ export function createAiAccount(options: {
   const listeners = new Set<() => void>();
   const modelListeners = new Set<(models: readonly string[]) => void>();
   let notifiedModels: readonly string[] = [];
+  /**
+   * sk- key 的创建是单飞的。
+   *
+   * 登录与并发进来的 /status 都可能发现「有会话、还没有 key」;两路各建一次会给
+   * 账号留下两个同名 token。这里让第二路等第一路。
+   */
+  let keyInFlight: Promise<ApiResult<string>> | undefined;
 
   const endpoints = (): AiStatus['endpoints'] => {
     const baseUrl = options.config().baseUrl;
@@ -175,6 +183,18 @@ export function createAiAccount(options: {
         }
       }
     }
+  };
+
+  /** 单飞地确保 sk- key;已有就立即返回。 */
+  const ensureKey = (): Promise<ApiResult<string>> => {
+    const current = session.get().apiKey;
+    if (current !== undefined) return Promise.resolve({ ok: true, value: current });
+    if (keyInFlight !== undefined) return keyInFlight;
+    const run = upstream.ensureApiKey().finally(() => {
+      if (keyInFlight === run) keyInFlight = undefined;
+    });
+    keyInFlight = run;
+    return run;
   };
 
   /** 确保站点公开状态;失败返回 undefined,不阻断登录尝试。 */
@@ -222,8 +242,9 @@ export function createAiAccount(options: {
     const modelResult = staleModels ? await loadModels() : { changed: false };
     let key = session.get().apiKey;
     let keyError: string | undefined;
-    if (key === undefined && refresh) {
-      const ensured = await upstream.ensureApiKey();
+    const sessionNow = session.get();
+    if (key === undefined && (sessionNow.accessToken !== undefined || sessionNow.refreshToken !== undefined)) {
+      const ensured = await ensureKey();
       key = session.get().apiKey;
       if (!ensured.ok) keyError = ensured.code;
     }
@@ -336,9 +357,7 @@ export function createAiAccount(options: {
       return { models, count: models.length, ...(result.code === undefined ? {} : { code: result.code }) };
     },
     async apiKey() {
-      const current = session.get().apiKey;
-      if (current !== undefined) return current;
-      const result = await upstream.ensureApiKey();
+      const result = await ensureKey();
       return result.ok ? result.value : undefined;
     },
     async invalidateKey() {

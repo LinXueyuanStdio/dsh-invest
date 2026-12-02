@@ -40,6 +40,91 @@ export const AI_CSS = `
   line-height: 1.5;
 }
 
+/* 宿主 Modal portal 到 body,不在 .dsh-invest-ai-page 里:令牌要在这里再声明一份。 */
+.dsh-invest-ai-dialog {
+  --ai-ink: var(--dsw-alias-label-primary, #e6e8eb);
+  --ai-ink-2: var(--dsw-alias-label-secondary, #a8adb5);
+  --ai-muted: var(--dsw-alias-label-tertiary, #8a8f98);
+  --ai-line: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  --ai-line-2: var(--dsw-alias-border-l3, rgba(128, 128, 128, 0.45));
+  --ai-bg: var(--dsw-alias-bg-base, transparent);
+  --ai-surface: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
+  --ai-surface-2: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.1));
+  --ai-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.1));
+  --ai-accent: var(--dsw-alias-link, #4d8dff);
+  --ai-ok: var(--dsw-alias-state-success-primary, #30a46c);
+  --ai-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
+  --ai-bad: var(--dsw-alias-state-error-primary, #e5484d);
+  --ai-primary: var(--dsw-alias-button-primary-fill, #1f2328);
+  --ai-primary-hover: var(--dsw-alias-button-primary-hover, #2b3037);
+  --ai-on-primary: var(--dsw-alias-label-primary-inverted, #ffffff);
+  color: var(--ai-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.dsh-invest-ai-dialog-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-invest-ai-dialog-switch {
+  display: flex;
+  gap: 3px;
+  margin: 0 0 14px;
+  padding: 3px;
+  border: 1px solid var(--ai-line);
+  border-radius: 9px;
+  background: var(--ai-surface);
+}
+
+.dsh-invest-ai-dialog-tab {
+  flex: 1 1 auto;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ai-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-ai-dialog-tab[aria-selected='true'] {
+  color: var(--ai-ink);
+  background: var(--ai-surface-2);
+  box-shadow: inset 0 0 0 1px var(--ai-line-2);
+}
+
+.dsh-invest-ai-dialog-tab:focus-visible {
+  outline: 2px solid var(--ai-accent);
+  outline-offset: 1px;
+}
+
+.dsh-invest-ai-dialog-submit {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 2px;
+}
+
+.dsh-invest-ai-dialog-alt {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ai-line);
+}
+
+.dsh-invest-ai-dialog-or {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ai-muted);
+  font-size: 11.5px;
+}
+
+.dsh-invest-ai-dialog .dsh-invest-ai-note {
+  margin-top: 8px;
+}
+
 .dsh-invest-ai-head {
   position: sticky;
   top: 0;
@@ -73,7 +158,6 @@ export const AI_CSS = `
 .dsh-invest-ai-icon-button:focus-visible,
 .dsh-invest-ai-button:focus-visible,
 .dsh-invest-ai-link:focus-visible,
-.dsh-invest-ai-tab:focus-visible,
 .dsh-invest-ai-input:focus-visible {
   outline: 2px solid var(--ai-accent);
   outline-offset: 2px;
@@ -599,33 +683,10 @@ export const AI_CSS = `
 
 .dsh-invest-ai-auth-lead {
   max-width: 42ch;
-  margin: 0 0 16px;
+  margin: 0 0 14px;
   color: var(--ai-ink-2);
   font-size: 13px;
   line-height: 1.65;
-}
-
-.dsh-invest-ai-tabs {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 15px;
-  border-bottom: 1px solid var(--ai-line);
-}
-
-.dsh-invest-ai-tab {
-  padding: 0 0 8px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--ai-muted);
-  background: transparent;
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.dsh-invest-ai-tab[aria-pressed='true'] {
-  border-bottom-color: var(--ai-ink);
-  color: var(--ai-ink);
 }
 
 .dsh-invest-ai-field {
@@ -661,7 +722,6 @@ export const AI_CSS = `
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  margin-top: 15px;
 }
 
 .dsh-invest-ai-link {
@@ -700,10 +760,6 @@ export const AI_CSS = `
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
-}
-
-.dsh-invest-ai-tabs + .dsh-invest-ai-field {
-  margin-top: 0;
 }
 
 .dsh-invest-ai-unavailable {
@@ -772,8 +828,9 @@ export const AI_CSS = `
     flex: 1 1 auto;
   }
 
-  .dsh-invest-ai-auth-actions .dsh-invest-ai-button.primary {
-    flex: 1 1 100%;
+  .dsh-invest-ai-auth-actions .dsh-invest-ai-button {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   .dsh-invest-ai-models {
@@ -805,8 +862,12 @@ export const AI_CSS = `
     height: 40px;
   }
 
-  .dsh-invest-ai-tab {
+  .dsh-invest-ai-dialog-tab {
     min-height: 40px;
+  }
+
+  .dsh-invest-ai-dialog-submit {
+    min-height: 44px;
   }
 }
 

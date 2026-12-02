@@ -535,6 +535,13 @@ export const ME_CSS = `
     text-overflow: clip;
   }
 
+  /* Token Plan 的状态行比其它条目长:窄档只占一行,超出省略;完整账单在它的详情页。 */
+  .dsh-invest-me-row[data-entry-id='token-plan'] .dsh-invest-me-row-status-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .dsh-invest-me-row-chevron {
     align-self: center;
   }
