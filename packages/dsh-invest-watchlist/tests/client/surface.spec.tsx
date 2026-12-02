@@ -4864,6 +4864,69 @@ describe('持仓页签', () => {
     view.unmount();
   });
 
+  it('先用上次缓存的持仓画表,推送回来再覆盖', async () => {
+    makeFetch();
+    const cached = [
+      {
+        id: 'acct:cached',
+        label: 'Cached · Main',
+        scope: { kind: 'account', accountId: 'cached' },
+        asOf: 1,
+        positions: [
+          { instrumentId: 'binance:spot:BTCUSDT', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
+        ],
+      },
+    ];
+    const fresh = [
+      {
+        id: 'acct:fresh',
+        label: 'Fresh · Main',
+        scope: { kind: 'account', accountId: 'fresh' },
+        asOf: 2,
+        positions: [
+          { instrumentId: 'binance:spot:ETHUSDT', qty: 2, avgPrice: 3_000, markPrice: 3_100, notional: 6_200, unrealizedPnl: 200, weight: 1 },
+        ],
+      },
+    ];
+    const cacheKey = 'dsh-invest-watchlist:positions:v1:workspace:/work/demo';
+    localStorage.setItem(cacheKey, JSON.stringify({ portfolios: cached, updatedAt: 1_700_000_000_000 }));
+    let handlers: { onPortfolios(frame: unknown, meta: unknown): void } | undefined;
+    const source = {
+      subscribe: vi.fn((_options: unknown, next: typeof handlers) => {
+        handlers = next;
+        return { stop: vi.fn(), refresh: vi.fn() };
+      }),
+    };
+    const store = { subscribe: () => () => undefined, getSnapshot: () => source };
+    const { view } = render({
+      positionsService: store,
+      scope: { kind: 'workspace', workspaceId: null, sessionId: null },
+      workspace: '/work/demo',
+    });
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, GROUP_POSITIONS);
+    await flush(async () => { await Promise.resolve(); });
+
+    // 订阅还一帧都没回:表上已经是缓存行,不是一片「正在读取持仓…」。
+    expect(part(view, 'rows')?.textContent).toBe('1');
+    expect(view.text()).not.toContain(DICT_EN['positions.loading']);
+    expect(view.queryAll('[data-id]').map((row) => row.getAttribute('data-id')))
+      .toEqual(['positions:acct:cached:0']);
+    expect(source.subscribe).toHaveBeenCalledTimes(1);
+
+    await flush(() => { handlers?.onPortfolios({ portfolios: fresh, failures: [] }, { asOf: 2 }); });
+    expect(part(view, 'rows')?.textContent).toBe('1');
+    expect(view.queryAll('[data-id]').map((row) => row.getAttribute('data-id')))
+      .toEqual(['positions:acct:fresh:0']);
+    // 新的一帧也落缓存:下一次打开先画它。
+    const stored = JSON.parse(localStorage.getItem(cacheKey) ?? 'null') as
+      { updatedAt?: number; portfolios?: Array<{ id: string }> };
+    expect(stored.updatedAt).toBe(2);
+    expect(stored.portfolios?.map((one) => one.id)).toEqual(['acct:fresh']);
+    localStorage.removeItem(cacheKey);
+    view.unmount();
+  });
+
   it('持仓页的搜索只筛持仓', async () => {
     makeFetch();
     const { store } = positionsStore(portfolios);
