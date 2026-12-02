@@ -209,6 +209,24 @@ describe('barOpenAtOrBefore', () => {
 });
 
 describe('openRanges', () => {
+  it('firstDay 之前不判开市', () => {
+    const market = createMarket({
+      venue: 'sse',
+      marketType: 'etf',
+      kinds: ['trade'],
+      calendar: {
+        timezone: 'UTC',
+        sessions: [{ open: '00:00', close: '24:00' }],
+        holidays: [],
+        firstDay: '2026-01-02',
+      },
+    });
+    expect(openRanges(market, {
+      from: Date.UTC(2026, 0, 1),
+      to: Date.UTC(2026, 0, 3),
+    })).toEqual([{ from: Date.UTC(2026, 0, 2), to: Date.UTC(2026, 0, 3) }]);
+  });
+
   it('24x7 直接返回输入区间', () => {
     const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], calendar: ALWAYS_OPEN_CALENDAR });
     expect(openRanges(market, { from: 1000, to: 2000 })).toEqual([{ from: 1000, to: 2000 }]);

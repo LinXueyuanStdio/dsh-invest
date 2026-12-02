@@ -59,6 +59,12 @@ interface WallClock {
   readonly seconds: number;
 }
 
+/** `YYYY-MM-DD` → 当地日期。 */
+function dayOfKey(key: string): LocalDay {
+  const [year, month, day] = key.split('-').map(Number);
+  return { year: year!, month: month!, day: day! };
+}
+
 /** 一个当地日期（不含时刻）。 */
 interface LocalDay {
   readonly year: number;
@@ -123,6 +129,10 @@ export function lastClosedBar(market: Market, tf: Timeframe, now: number): numbe
   if (!Number.isFinite(now)) throw new TypeError('lake: now 必须是有限数');
   const tfMs = TF_MS[tf];
   const calendar = market.calendar;
+  if (calendar.firstDay !== undefined
+    && now < epochOfLocal(calendar.timezone, dayOfKey(calendar.firstDay), 0)) {
+    throw new RangeError(`lake: ${market.venue} · ${market.marketType} 在 ${calendar.firstDay} 前没有交易日`);
+  }
   if (isAlwaysOpen(calendar)) return Math.floor(now / tfMs) * tfMs - tfMs;
 
   const timezone = calendar.timezone;
@@ -251,19 +261,22 @@ export function openRanges(market: Pick<Market, 'calendar'>, range: TimeRange): 
   if (!Number.isFinite(range.from) || !Number.isFinite(range.to)) {
     throw new TypeError('lake: 区间端点必须是有限数');
   }
-  if (range.to <= range.from) return [];
   const calendar = market.calendar;
-  if (isAlwaysOpen(calendar)) return [{ from: range.from, to: range.to }];
+  const start = calendar.firstDay === undefined
+    ? range.from
+    : Math.max(range.from, epochOfLocal(calendar.timezone, dayOfKey(calendar.firstDay), 0));
+  if (range.to <= start) return [];
+  if (isAlwaysOpen(calendar)) return [{ from: start, to: range.to }];
 
   const timezone = calendar.timezone;
   const holidays = new Set(calendar.holidays);
   const sessions = sortedSessions(calendar);
   const lastDay = localDayAt(timezone, range.to);
   const out: { from: number; to: number }[] = [];
-  for (let day = localDayAt(timezone, range.from); compareLocalDays(day, lastDay) <= 0; day = addLocalDays(day, 1)) {
+  for (let day = localDayAt(timezone, start); compareLocalDays(day, lastDay) <= 0; day = addLocalDays(day, 1)) {
     if (holidays.has(dayKey(day))) continue;
     for (const session of sessions) {
-      const from = Math.max(range.from, epochOfLocal(timezone, day, session.open));
+      const from = Math.max(start, epochOfLocal(timezone, day, session.open));
       // 收盘那一毫秒已经不归这段 session（闭整数区间的精确右端），与 `barCoverEnd` 同口径。
       const to = Math.min(range.to, epochOfLocal(timezone, day, session.close) - 1);
       // `to === from` 要留：区间正好收在 session 开盘那一刻时，那一点的 bar 仍然存在。
@@ -295,7 +308,15 @@ function normalizeCalendar(input: MarketCalendar): MarketCalendar {
     if (!HOLIDAY.test(holiday)) throw new TypeError(`lake: holiday "${holiday}" 不是 YYYY-MM-DD`);
     return holiday;
   });
-  return { timezone: input.timezone, sessions, holidays };
+  if (input.firstDay !== undefined && !HOLIDAY.test(input.firstDay)) {
+    throw new TypeError(`lake: firstDay "${input.firstDay}" 不是 YYYY-MM-DD`);
+  }
+  return {
+    timezone: input.timezone,
+    sessions,
+    holidays,
+    ...(input.firstDay === undefined ? {} : { firstDay: input.firstDay }),
+  };
 }
 
 function sessionBounds(session: MarketSession): SessionBounds {

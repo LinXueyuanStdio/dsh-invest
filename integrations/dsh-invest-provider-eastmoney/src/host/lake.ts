@@ -27,6 +27,7 @@ import type {
 import { KLINE_BASE, KLINE_UT, SOURCE_ID, venueDeclOf } from '../shared/descriptor.ts';
 import { fetchCatalog } from './catalog.ts';
 import { A_SHARE_HOLIDAYS, parseEastmoneyKline } from './facets.ts';
+import { LEGACY_A_SHARE_HOLIDAYS } from './legacy-holidays.ts';
 import { eastmoneySymbolOf } from './symbol.ts';
 
 /** 湖里的市场类型，与 manifest 的 `family` 同一取值。 */
@@ -70,7 +71,8 @@ function weekendHolidays(fromYear: number, toYear: number): string[] {
 export const LAKE_CALENDAR: MarketCalendar = {
   timezone: 'UTC',
   sessions: [{ open: '00:00', close: '24:00' }],
-  holidays: [...A_SHARE_HOLIDAYS, ...weekendHolidays(2020, 2030)],
+  holidays: [...A_SHARE_HOLIDAYS, ...LEGACY_A_SHARE_HOLIDAYS, ...weekendHolidays(1990, 2030)],
+  firstDay: '1990-12-19',
 };
 
 /** 一根 Bar。`eventTime` 是品牌类型，只能在边界处断言一次（同腾讯那份的理由）。 */
