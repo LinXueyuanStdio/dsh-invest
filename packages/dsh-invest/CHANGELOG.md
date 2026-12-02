@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **首页的插件更新检查挪到首屏之后**：第一次订阅只读本地 receipt，自动检查延迟 10 秒再问
+  registry；手动检查（设置 → 关于、首页按钮重试）不受影响。此前首页挂载就发
+  `/update-check`，宿主那次可能跑 `pnpm view`，首屏自己的数据请求会排在它后面。
+
 ### Added
 
 - **预测市场视图按原型重构**：controller 预取 30 天（720 根）全部 outcome 概率，native 一次画最多 8 条曲线；图内 legend 一项一行并带叠加开关；面板补齐事件问题、当前概率、24h 变化、结算倒计时与状态（live/stale/no trades/resolved）；左上角 symbol 显示「问题 + 当前候选」。自定义 symbol search 的预测事件不再请求 spark，避免把 CLOB 历史请求排在图表前面。
