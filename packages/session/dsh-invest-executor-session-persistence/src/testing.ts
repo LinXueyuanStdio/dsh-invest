@@ -129,12 +129,24 @@ export function describeExecutorSessionPersistenceContract(
       await persistence.writeCheckpoint({
         sessionId: 'exs_range',
         asOfSeq: 4,
+        kind: 'full',
         stateVersion: 1,
         headerDigest: 'sha256:x',
         snapshot: { asOfSeq: 4 },
         chatBaseline: { projectionAsOfSeq: 4 },
       });
+      await persistence.writeCheckpoint({
+        sessionId: 'exs_range',
+        asOfSeq: 2,
+        kind: 'anchor',
+        stateVersion: 1,
+        headerDigest: 'sha256:x',
+        snapshot: {},
+        chatBaseline: { projectionAsOfSeq: 2 },
+      });
       expect((await persistence.readCheckpoint('exs_range'))?.snapshot).toEqual({ asOfSeq: 4 });
+      expect((await persistence.readCheckpointAt('exs_range', 3))?.asOfSeq).toBe(2);
+      expect((await persistence.readCheckpointAt('exs_range', 4))?.asOfSeq).toBe(4);
       await writer.close();
     });
 

@@ -20,7 +20,7 @@ export interface ExecutorSessionHandle {
   append(events: readonly ExecutorEvent[]): Promise<void>;
   flush(): Promise<void>;
   close(): Promise<void>;
-  events(options?: { fromSeq?: number }): AsyncIterable<ExecutorEvent>;
+  events(options?: { fromSeq?: number; toSeq?: number; limit?: number }): AsyncIterable<ExecutorEvent>;
 }
 
 interface HandleState {
@@ -134,8 +134,7 @@ function makeHandle(state: HandleState): ExecutorSessionHandle {
       await closing;
     },
     async *events(options = {}) {
-      const fromSeq = options.fromSeq ?? 0;
-      const all = await state.persistence.read(state.writer.sessionId, { fromSeq });
+      const all = await state.persistence.read(state.writer.sessionId, options);
       for (const event of all) yield structuredClone(event);
     },
   };

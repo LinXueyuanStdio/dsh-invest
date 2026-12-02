@@ -26,6 +26,19 @@ export interface JsonlExecutorSessionPersistenceOptions {
   onWarning?: WarningSink;
 }
 
+function rangeOf(events: readonly ExecutorEvent[], options: ExecutorSessionReadOptions): ExecutorEvent[] {
+  const from = options.fromSeq ?? 1;
+  const to = options.toSeq ?? Number.POSITIVE_INFINITY;
+  const limit = options.limit ?? Number.POSITIVE_INFINITY;
+  const selected: ExecutorEvent[] = [];
+  for (const event of events) {
+    if (event.seq < from || event.seq > to) continue;
+    selected.push(structuredClone(event));
+    if (selected.length >= limit) break;
+  }
+  return selected;
+}
+
 function stateOf(events: readonly ExecutorEvent[]): ExecutorSessionState {
   let state: ExecutorSessionState = 'created';
   for (const event of events) state = executorSessionStateOf(event.type) ?? state;
@@ -67,19 +80,6 @@ function metaOf(
 
 function checkpointFile(directory: string): string {
   return join(directory, 'checkpoint.json');
-}
-
-function rangeOf(events: readonly ExecutorEvent[], options: ExecutorSessionReadOptions): ExecutorEvent[] {
-  const from = options.fromSeq ?? 1;
-  const to = options.toSeq ?? Number.POSITIVE_INFINITY;
-  const limit = options.limit ?? Number.POSITIVE_INFINITY;
-  const selected: ExecutorEvent[] = [];
-  for (const event of events) {
-    if (event.seq < from || event.seq > to) continue;
-    selected.push(structuredClone(event));
-    if (selected.length >= limit) break;
-  }
-  return selected;
 }
 
 interface LoadedSession {
@@ -208,6 +208,20 @@ export function createJsonlExecutorSessionPersistence(
   const { root } = options;
   function directoryOf(sessionId: string): string {
     return sessionDirectory(root, sessionId);
+  }
+
+  async function readCheckpoints(sessionId: string): Promise<ExecutorSessionCheckpoint[]> {
+    const directory = directoryOf(sessionId);
+    let raw: string;
+    try {
+      raw = await readFile(checkpointFile(directory), 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw asIo(error);
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed as ExecutorSessionCheckpoint[];
+    return [parsed as ExecutorSessionCheckpoint];
   }
 
   async function loadSession(sessionId: string): Promise<LoadedSession> {
@@ -405,19 +419,16 @@ export function createJsonlExecutorSessionPersistence(
       }
     },
     async readCheckpoint(sessionId) {
-      let directory: string;
-      try {
-        directory = directoryOf(sessionId);
-      } catch (error) {
-        throw asIo(error);
+      const rows = await readCheckpoints(sessionId);
+      return rows.at(-1);
+    },
+    async readCheckpointAt(sessionId, asOfSeq) {
+      const rows = await readCheckpoints(sessionId);
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        const row = rows[index]!;
+        if (row.asOfSeq <= asOfSeq) return row;
       }
-      try {
-        const raw = await readFile(checkpointFile(directory), 'utf8');
-        return JSON.parse(raw) as ExecutorSessionCheckpoint;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-        throw asIo(error);
-      }
+      return undefined;
     },
     async writeCheckpoint(checkpoint) {
       let directory: string;
@@ -426,9 +437,13 @@ export function createJsonlExecutorSessionPersistence(
       } catch (error) {
         throw asIo(error);
       }
+      const rows = (await readCheckpoints(checkpoint.sessionId))
+        .filter((row) => row.asOfSeq !== checkpoint.asOfSeq);
+      rows.push(checkpoint);
+      rows.sort((left, right) => left.asOfSeq - right.asOfSeq);
       const file = checkpointFile(directory);
       try {
-        await writeFile(`${file}.tmp`, JSON.stringify(checkpoint), 'utf8');
+        await writeFile(`${file}.tmp`, JSON.stringify(rows), 'utf8');
         await rename(`${file}.tmp`, file);
       } catch (error) {
         await unlink(`${file}.tmp`).catch(() => undefined);

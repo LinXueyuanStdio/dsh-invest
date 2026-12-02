@@ -98,3 +98,44 @@ export const BASE = [
   event(10, 'scheduler/armed', { schedule: { kind: 'every', everyMs: 60_000 }, committedAt: 1_000, nextAt: 61_000 }),
 ];
 
+
+/** live 会话 header：无策略，账户全是 live。 */
+export function liveHeader(sessionId = 'exs_live'): ExecutorSessionHeader {
+  return {
+    ...header(sessionId),
+    purpose: 'live',
+    agents: [],
+    accounts: [{
+      executorId: 'live:binance:usdm',
+      pluginId: 'binance',
+      kind: 'perp',
+      mode: 'live',
+      venue: 'binance',
+      accountId: 'a-live',
+      accountRef: 'a-live',
+      instruments: [],
+    }],
+  };
+}
+
+export function rangeRecordOf(
+  events: readonly ExecutorEvent[],
+  headerOf: () => ExecutorSessionHeader,
+  counter?: { value: number },
+): ExecutorSessionRecord {
+  return {
+    id: headerOf().sessionId,
+    header: headerOf(),
+    async *events(options = {}) {
+      counter && (counter.value += 1);
+      const from = options.fromSeq ?? 1;
+      const to = options.toSeq;
+      for (const entry of events) {
+        if (entry.seq < from) continue;
+        if (to !== undefined && entry.seq > to) continue;
+        yield entry;
+      }
+    },
+    lastSeq: () => events.at(-1)?.seq ?? 0,
+  };
+}

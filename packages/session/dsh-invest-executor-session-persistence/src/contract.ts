@@ -40,9 +40,12 @@ export interface ExecutorSessionReadOptions {
  * 存储层只认它是一个可 JSON 往返的文档，`snapshot` / `chatBaseline` 是投影层的
  * 不透明状态；`headerDigest` 用来在 header 变化后作废检查点。
  */
+export type ExecutorSessionCheckpointKind = 'full' | 'anchor';
+
 export interface ExecutorSessionCheckpoint {
   readonly sessionId: string;
   readonly asOfSeq: number;
+  readonly kind: ExecutorSessionCheckpointKind;
   readonly stateVersion: number;
   readonly headerDigest: string;
   readonly snapshot: unknown;
@@ -68,7 +71,9 @@ export interface ExecutorSessionPersistence {
   readHeader(sessionId: string): Promise<ExecutorSessionHeader | undefined>;
   /** 最近序号与生命周期状态；不存在时抛 `not-found`。 */
   stat(sessionId: string): Promise<ExecutorSessionStat>;
-  /** 投影检查点；没有或版本不匹配时 undefined。 */
+  /** 最新一条投影检查点；没有或版本不匹配时 undefined。 */
   readCheckpoint(sessionId: string): Promise<ExecutorSessionCheckpoint | undefined>;
+  /** 不晚于 `asOfSeq` 的最近一条检查点（full 或 anchor）。 */
+  readCheckpointAt(sessionId: string, asOfSeq: number): Promise<ExecutorSessionCheckpoint | undefined>;
   writeCheckpoint(checkpoint: ExecutorSessionCheckpoint): Promise<void>;
 }

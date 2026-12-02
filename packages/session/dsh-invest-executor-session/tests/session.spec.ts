@@ -87,6 +87,7 @@ function recording(persistence: ExecutorSessionPersistence): {
       readHeader: (sessionId) => persistence.readHeader(sessionId),
       stat: (sessionId) => persistence.stat(sessionId),
       readCheckpoint: (sessionId) => persistence.readCheckpoint(sessionId),
+      readCheckpointAt: (sessionId, asOfSeq) => persistence.readCheckpointAt(sessionId, asOfSeq),
       writeCheckpoint: (checkpoint) => persistence.writeCheckpoint(checkpoint),
     },
   };

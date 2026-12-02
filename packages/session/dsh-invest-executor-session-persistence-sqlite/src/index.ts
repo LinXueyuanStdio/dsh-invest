@@ -38,7 +38,7 @@ import {
 } from 'dsh-invest-executor-session-persistence-jsonl';
 
 /** 表结构版本；比本代码新时拒绝打开。 */
-export const EXECUTOR_SESSION_SCHEMA_VERSION = 1;
+export const EXECUTOR_SESSION_SCHEMA_VERSION = 2;
 
 export interface SqliteExecutorSessionPersistenceOptions {
   /** 会话根目录（与 JSONL 后端同一个根）。 */
@@ -73,6 +73,8 @@ interface Statements {
   readonly selectSummaries: StatementSync;
   readonly upsertCheckpoint: StatementSync;
   readonly selectCheckpoint: StatementSync;
+  readonly selectCheckpointAt: StatementSync;
+  readonly pruneAnchors: StatementSync;
   readonly meta: StatementSync;
   readonly setMeta: StatementSync;
 }
@@ -100,12 +102,14 @@ CREATE TABLE IF NOT EXISTS event(
 );
 CREATE INDEX IF NOT EXISTS event_type ON event(session_id, type, seq);
 CREATE TABLE IF NOT EXISTS checkpoint(
-  session_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
   as_of_seq INTEGER NOT NULL,
+  kind TEXT NOT NULL,
   state_version INTEGER NOT NULL,
   header_digest TEXT NOT NULL,
   snapshot TEXT NOT NULL,
-  chat_baseline TEXT
+  chat_baseline TEXT,
+  PRIMARY KEY(session_id, as_of_seq)
 );
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
@@ -195,6 +199,10 @@ export function createSqliteExecutorSessionPersistence(
     if (version > EXECUTOR_SESSION_SCHEMA_VERSION) {
       throw io(`session database schema ${String(version)} is newer than ${String(EXECUTOR_SESSION_SCHEMA_VERSION)}`);
     }
+    if (version < 2) {
+      // 检查点是缓存；旧表没有 (session_id, as_of_seq) 复合键，直接丢掉重建。
+      database.exec('DROP TABLE IF EXISTS checkpoint');
+    }
     database.exec(SCHEMA);
     database.exec(`PRAGMA user_version = ${String(EXECUTOR_SESSION_SCHEMA_VERSION)}`);
     return {
@@ -211,16 +219,25 @@ export function createSqliteExecutorSessionPersistence(
         'SELECT session_id, created_at, last_seq, state, title, agents, updated_at FROM session ORDER BY created_at, session_id',
       ),
       upsertCheckpoint: database.prepare(
-        `INSERT INTO checkpoint(session_id, as_of_seq, state_version, header_digest, snapshot, chat_baseline)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(session_id) DO UPDATE SET
-           as_of_seq = excluded.as_of_seq,
+        `INSERT INTO checkpoint(session_id, as_of_seq, kind, state_version, header_digest, snapshot, chat_baseline)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(session_id, as_of_seq) DO UPDATE SET
+           kind = excluded.kind,
            state_version = excluded.state_version,
            header_digest = excluded.header_digest,
            snapshot = excluded.snapshot,
            chat_baseline = excluded.chat_baseline`,
       ),
-      selectCheckpoint: database.prepare('SELECT * FROM checkpoint WHERE session_id = ?'),
+      selectCheckpoint: database.prepare(
+        'SELECT * FROM checkpoint WHERE session_id = ? ORDER BY as_of_seq DESC LIMIT 1',
+      ),
+      selectCheckpointAt: database.prepare(
+        'SELECT * FROM checkpoint WHERE session_id = ? AND as_of_seq <= ? ORDER BY as_of_seq DESC LIMIT 1',
+      ),
+      pruneAnchors: database.prepare(
+        `DELETE FROM checkpoint WHERE session_id = ? AND as_of_seq NOT IN
+           (SELECT as_of_seq FROM checkpoint WHERE session_id = ? ORDER BY as_of_seq DESC LIMIT 32)`,
+      ),
       meta: database.prepare('SELECT value FROM meta WHERE key = ?'),
       setMeta: database.prepare('INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING'),
     };
@@ -312,6 +329,22 @@ export function createSqliteExecutorSessionPersistence(
       }
     })();
     return ready;
+  }
+
+  function checkpointOf(value: unknown): ExecutorSessionCheckpoint | undefined {
+    const row = value as
+      | { session_id: string; as_of_seq: number; kind: string; state_version: number; header_digest: string; snapshot: string; chat_baseline: string | null }
+      | undefined;
+    if (row === undefined) return undefined;
+    return {
+      sessionId: row.session_id,
+      asOfSeq: row.as_of_seq,
+      kind: row.kind === 'anchor' ? 'anchor' : 'full',
+      stateVersion: row.state_version,
+      headerDigest: row.header_digest,
+      snapshot: JSON.parse(row.snapshot) as unknown,
+      ...(row.chat_baseline === null ? {} : { chatBaseline: JSON.parse(row.chat_baseline) as unknown }),
+    } satisfies ExecutorSessionCheckpoint;
   }
 
   function rowOf(statements: Statements, sessionId: string): SessionRow {
@@ -459,29 +492,24 @@ export function createSqliteExecutorSessionPersistence(
     },
     async readCheckpoint(sessionId) {
       const { statements } = await openDatabase();
-      const row = statements.selectCheckpoint.get(sessionId) as
-        | { session_id: string; as_of_seq: number; state_version: number; header_digest: string; snapshot: string; chat_baseline: string | null }
-        | undefined;
-      if (row === undefined) return undefined;
-      return {
-        sessionId: row.session_id,
-        asOfSeq: row.as_of_seq,
-        stateVersion: row.state_version,
-        headerDigest: row.header_digest,
-        snapshot: JSON.parse(row.snapshot) as unknown,
-        ...(row.chat_baseline === null ? {} : { chatBaseline: JSON.parse(row.chat_baseline) as unknown }),
-      } satisfies ExecutorSessionCheckpoint;
+      return checkpointOf(statements.selectCheckpoint.get(sessionId));
+    },
+    async readCheckpointAt(sessionId, asOfSeq) {
+      const { statements } = await openDatabase();
+      return checkpointOf(statements.selectCheckpointAt.get(sessionId, asOfSeq));
     },
     async writeCheckpoint(checkpoint) {
       const { statements } = await openDatabase();
       statements.upsertCheckpoint.run(
         checkpoint.sessionId,
         checkpoint.asOfSeq,
+        checkpoint.kind,
         checkpoint.stateVersion,
         checkpoint.headerDigest,
         JSON.stringify(checkpoint.snapshot),
         checkpoint.chatBaseline === undefined ? null : JSON.stringify(checkpoint.chatBaseline),
       );
+      statements.pruneAnchors.run(checkpoint.sessionId, checkpoint.sessionId);
     },
   };
 }

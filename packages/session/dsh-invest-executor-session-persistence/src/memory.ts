@@ -66,7 +66,7 @@ function rangeOf(events: readonly ExecutorEvent[], options: ExecutorSessionReadO
 /** 纯内存 backend；用于契约测试与无 I/O 的宿主。 */
 export function createMemoryExecutorSessionPersistence(): ExecutorSessionPersistence {
   const sessions = new Map<string, StoredSession>();
-  const checkpoints = new Map<string, ExecutorSessionCheckpoint>();
+  const checkpoints = new Map<string, ExecutorSessionCheckpoint[]>();
 
   function get(id: string): StoredSession {
     const stored = sessions.get(id);
@@ -158,11 +158,20 @@ export function createMemoryExecutorSessionPersistence(): ExecutorSessionPersist
       };
     },
     async readCheckpoint(id) {
-      const checkpoint = checkpoints.get(id);
-      return checkpoint === undefined ? undefined : structuredClone(checkpoint);
+      const rows = checkpoints.get(id) ?? [];
+      const latest = rows.at(-1);
+      return latest === undefined ? undefined : structuredClone(latest);
+    },
+    async readCheckpointAt(id, asOfSeq) {
+      const rows = checkpoints.get(id) ?? [];
+      const hit = [...rows].reverse().find((row) => row.asOfSeq <= asOfSeq);
+      return hit === undefined ? undefined : structuredClone(hit);
     },
     async writeCheckpoint(checkpoint) {
-      checkpoints.set(checkpoint.sessionId, structuredClone(checkpoint));
+      const rows = (checkpoints.get(checkpoint.sessionId) ?? []).filter((row) => row.asOfSeq !== checkpoint.asOfSeq);
+      rows.push(structuredClone(checkpoint));
+      rows.sort((left, right) => left.asOfSeq - right.asOfSeq);
+      checkpoints.set(checkpoint.sessionId, rows);
     },
   };
 }

@@ -202,6 +202,7 @@ import { createExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ApprovalGate, RiskGate } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { sessionDirectory } from 'dsh-invest-executor-session-persistence-jsonl';
+import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import { createSqliteExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-sqlite';
 import type { ReconcileReport } from './host/trading/executor-session-contract.ts';
 import { adaptTradingExecutor } from './host/trading/executor-adapter.ts';
@@ -3803,6 +3804,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /** 一个执行会话根的 v2 栈；生命周期跟着 apply 的清理链走。 */
   type ExecutorStack = {
     readonly host: ExecutorSessionHost;
+    readonly persistence: ExecutorSessionPersistence;
     readonly market: ExecutorSessionMarket;
     reconcile(executorSessionId: string): Promise<ReconcileReport>;
     /** 关掉某个 agent 的全部订阅（unlink 用）；返回关闭条数。 */
@@ -4131,6 +4133,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     (reconcileTimer as { unref?: () => void }).unref?.();
     const stack: ExecutorStack = {
       host,
+      persistence,
       market,
       reconcile: reconcileOf,
       closeAgentSubscriptions,
@@ -4167,7 +4170,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const executorApiFor = async (root: string, id: string): Promise<ExecutorSessionApi> => {
     const cached = executorApis.get(`${root}\u0000${id}`);
     if (cached !== undefined) return cached;
-    const { host } = executorStackFor(root);
+    const { host, persistence } = executorStackFor(root);
     const opened = await host.open(id);
     if (opened === undefined) log.warn(`executor session open missing: ${id} root=${root}`);
     const compose = host.composeOf(id);
@@ -4189,7 +4192,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           return {
             id: handle.id,
             header: handle.header,
-            events: () => handle.events(),
+            events: (options) => handle.events(options),
             lastSeq: () => handle.lastSeq,
           };
         },
@@ -4197,6 +4200,41 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       now: () => Date.now(),
       live: true,
       pollMs: 1_000,
+      projection: {
+        async read(sessionId) {
+          const checkpoint = await persistence.readCheckpoint(sessionId);
+          return checkpoint === undefined ? undefined : {
+            asOfSeq: checkpoint.asOfSeq,
+            kind: checkpoint.kind,
+            stateVersion: checkpoint.stateVersion,
+            headerDigest: checkpoint.headerDigest,
+            payload: checkpoint.snapshot,
+            ...(checkpoint.chatBaseline === undefined ? {} : { chatBaseline: checkpoint.chatBaseline }),
+          };
+        },
+        async readAt(sessionId, asOfSeq) {
+          const checkpoint = await persistence.readCheckpointAt(sessionId, asOfSeq);
+          return checkpoint === undefined ? undefined : {
+            asOfSeq: checkpoint.asOfSeq,
+            kind: checkpoint.kind,
+            stateVersion: checkpoint.stateVersion,
+            headerDigest: checkpoint.headerDigest,
+            payload: checkpoint.snapshot,
+            ...(checkpoint.chatBaseline === undefined ? {} : { chatBaseline: checkpoint.chatBaseline }),
+          };
+        },
+        async write(record) {
+          await persistence.writeCheckpoint({
+            sessionId: record.sessionId,
+            asOfSeq: record.asOfSeq,
+            kind: record.kind,
+            stateVersion: record.stateVersion,
+            headerDigest: record.headerDigest,
+            snapshot: record.payload,
+            ...(record.chatBaseline === undefined ? {} : { chatBaseline: record.chatBaseline }),
+          });
+        },
+      },
       executorMarketTypeOf: (executorId) => executorsForRoot(root).get(executorId)?.marketType,
       executorSettleCurrencyOf: (executorId) => executorsForRoot(root).get(executorId)?.settleCurrency,
     });
