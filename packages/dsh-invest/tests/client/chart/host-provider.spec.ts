@@ -658,6 +658,8 @@ describe('subscribe', () => {
       await flush();
       expect(calls).toHaveLength(1);
       expect(stream.subs.size).toBe(1);
+      // Vela 的 `1` 要翻成契约的 `1m` 才进 Hub。
+      expect([...stream.subs.values()][0]!.query.timeframe).toBe('1m');
 
       stream.push({ time: 2, open: 1, high: 2, low: 0.5, close: 2 });
       expect(bars).toHaveLength(2);
@@ -687,6 +689,7 @@ describe('subscribe', () => {
     const provider = createHostProvider('merged-test-venue', stubFetch({ body: SUCCESS }).fetchImpl, { stream });
     const off = provider.subscribe!('BTCUSDT.P', '60', () => {});
     const query = [...stream.subs.values()][0]!.query;
+    expect(query.timeframe).toBe('60m');
     expect(query.family).toBe('perp');
     expect(query.contract).toEqual({ margin: 'linear', settle: 'USDT' });
     off();

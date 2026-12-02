@@ -530,7 +530,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
          WHERE blocked = 0
            AND state = 'failed'
            AND (CASE WHEN json_valid(last_error) THEN json_extract(last_error, '$.code') END) IN
-               ('unconfigured', 'unauthorized', 'forbidden', 'not-covered', 'bad-args')
+               ('unconfigured', 'unauthorized', 'forbidden', 'not-covered')
       `);
     }
     if (version !== SCHEMA_VERSION) database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);

@@ -98,11 +98,29 @@ describe('classifyCatalogError', () => {
     expect(classifyCatalogError(Object.assign(new Error('x'), { status: 429 }))).toBe('rate-limited');
   });
 
+  it('provider 把 401 标成 upstream-error 时仍按状态码纠正', () => {
+    expect(classifyCatalogError(Object.assign(new Error('认证失败(HTTP 401)'), {
+      code: 'upstream-error', status: 401,
+    }))).toBe('unauthorized');
+  });
+
   it('没有状态码时按文案兜底', () => {
     expect(classifyCatalogError(new Error('缺少 API Key'))).toBe('unconfigured');
     expect(classifyCatalogError(new Error('未配置 Token'))).toBe('unconfigured');
+    expect(classifyCatalogError(new Error('alpaca requires "apiKey" credential'))).toBe('unconfigured');
+    expect(classifyCatalogError(new Error('AuthenticationError: invalid api key'))).toBe('unauthorized');
     expect(classifyCatalogError(new Error('认证失败：token 无效'))).toBe('unauthorized');
     expect(classifyCatalogError(new Error('当前订阅没有这个接口权限'))).toBe('forbidden');
     expect(classifyCatalogError(new Error('socket hang up'))).toBeUndefined();
+  });
+
+  it('Cloudflare 挑战页的 403 不算无权限', () => {
+    const challenge = new Error('GET https://coinmate.io/api 403 <html><title>Just a moment...</title>');
+    expect(classifyCatalogError(challenge)).toBeUndefined();
+    expect(classifyCatalogError(Object.assign(challenge, { status: 403 }))).toBeUndefined();
+  });
+
+  it('catalog 的 bad-args 是代码缺陷，不当作配置错误', () => {
+    expect(classifyCatalogError(Object.assign(new Error('bad market'), { code: 'bad-args' }))).toBeUndefined();
   });
 });

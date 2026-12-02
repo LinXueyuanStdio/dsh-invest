@@ -137,14 +137,18 @@ function lakeMapOf(manifest: VenueManifest, market: MarketKey): LakeMap | undefi
 }
 
 /** 目录错误码全集；provider 抛出的 `code` 只有落在这里才被采信。 */
-const CATALOG_ERROR_CODES: readonly CatalogErrorCode[] = [
-  'rate-limited', 'not-covered', 'unconfigured', 'unauthorized', 'forbidden', 'bad-args',
-  'upstream-error', 'malformed',
+const SPECIFIC_ERROR_CODES: readonly CatalogErrorCode[] = [
+  'rate-limited', 'not-covered', 'unconfigured', 'unauthorized', 'forbidden',
 ];
+/** WAF / 挑战页：403 是反爬，不是凭据没权限。 */
+const CHALLENGE_PAGE = /<html|cloudflare|just a moment|access denied|cf-chl/i;
 
 function statusOf(error: unknown): number | undefined {
-  const status = (error as { status?: unknown })?.status ?? (error as { statusCode?: unknown })?.statusCode;
-  return typeof status === 'number' ? status : undefined;
+  const value = (error as { status?: unknown })?.status
+    ?? (error as { statusCode?: unknown })?.statusCode
+    ?? (error as { http_status?: unknown })?.http_status
+    ?? (error as { httpStatus?: unknown })?.httpStatus;
+  return typeof value === 'number' ? value : undefined;
 }
 
 /**
@@ -158,25 +162,33 @@ function statusOf(error: unknown): number | undefined {
  */
 export function classifyCatalogError(error: unknown): CatalogErrorCode | undefined {
   const code = (error as { code?: unknown })?.code;
-  if (typeof code === 'string' && (CATALOG_ERROR_CODES as readonly string[]).includes(code)) {
+  /*
+   * 只采信具体码。`upstream-error` / `malformed` 太泛：Infoway / FMP 会把 401
+   * 也标成 upstream-error，先信它就会把「Key 无效」当成网络故障无限重试。
+   */
+  if (typeof code === 'string' && (SPECIFIC_ERROR_CODES as readonly string[]).includes(code)) {
     return code as CatalogErrorCode;
   }
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  // WAF 的 403 带 HTML；先排除，免得把反爬当成「凭据没权限」永久停掉。
+  if (message !== '' && CHALLENGE_PAGE.test(message)) return undefined;
   const status = statusOf(error);
   if (status === 401) return 'unauthorized';
   if (status === 403) return 'forbidden';
   if (status === 402 || status === 404) return 'not-covered';
   if (status === 429) return 'rate-limited';
-  const message = error instanceof Error ? error.message : String(error ?? '');
   if (message === '') return undefined;
-  // 有些 provider 只把状态码写进文案（`Alpaca assets 读取失败（HTTP 401）`）。
-  if (/\b401\b/.test(message)) return 'unauthorized';
-  if (/\b403\b/.test(message)) return 'forbidden';
-  if (/(缺少|未配置|missing)/i.test(message)
+  if (/(requires|need(s)?|缺少|未配置|missing)/i.test(message)
     && /(token|api.?key|密钥|凭据|credential)/i.test(message)) return 'unconfigured';
-  if (/(认证失败|unauthor|invalid\s+.*(token|key)|token.*(无效|过期))/i.test(message)) return 'unauthorized';
+  if (/(认证失败|unauthor|authentication|invalid\s+.*(token|key)|signature|token.*(无效|过期))/i.test(message)) {
+    return 'unauthorized';
+  }
   if (/(权限|forbidden|permission|not authorized|not entitled|积分|订阅|付费|upgrade|plan|subscription)/i.test(message)) {
     return 'forbidden';
   }
+  // 有些 provider 只把状态码写进文案（`Alpaca assets 读取失败（HTTP 401）`）。
+  if (/\b401\b/.test(message)) return 'unauthorized';
+  if (/\b403\b/.test(message)) return 'forbidden';
   return undefined;
 }
 
