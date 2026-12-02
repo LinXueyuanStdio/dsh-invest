@@ -61,7 +61,6 @@ export interface PositionsReadOptions {
   readonly workspace?: string;
   /** 页签可见且面板在线时才订阅。 */
   readonly visible: boolean;
-  readonly refreshSec: number;
   /** 这个部署没有组合订阅能力时的可断言文案。 */
   readonly unavailableText: string;
 }
@@ -236,7 +235,7 @@ export function usePositions(
   const [attempt, setAttempt] = useState(0);
   const subRef = useRef<InvestAssetSubscription | undefined>(undefined);
   const downRef = useRef(false);
-  const { workspace, visible, refreshSec, unavailableText } = options;
+  const { workspace, visible, unavailableText } = options;
   const unavailableRef = useRef(unavailableText);
   unavailableRef.current = unavailableText;
 
@@ -250,7 +249,6 @@ export function usePositions(
       error: undefined,
     }));
     const sub = source.subscribe({
-      refreshSec,
       ...(workspace === undefined ? {} : { workspace }),
     }, {
       onPortfolios(frame, meta) {
@@ -295,7 +293,7 @@ export function usePositions(
       sub.stop();
       if (subRef.current === sub) subRef.current = undefined;
     };
-  }, [enabled, visible, source, workspace, refreshSec, attempt]);
+  }, [enabled, visible, source, workspace, attempt]);
 
   const refresh = useCallback((): void => {
     const sub = subRef.current;

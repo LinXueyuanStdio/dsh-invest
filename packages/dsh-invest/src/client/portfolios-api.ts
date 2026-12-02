@@ -14,8 +14,6 @@ import type { PortfoliosFrame, PortfoliosPort } from './mux/port.ts';
 
 /** 订阅选项。 */
 export interface InvestPortfoliosOptions {
-  /** 推送节流下限（秒）；宿主不会比它更快。缺省沿用宿主默认（5）。 */
-  readonly refreshSec?: number;
   /** 页面所在工作区的绝对路径；缺省按当前会话解析。 */
   readonly workspace?: string;
 }
@@ -61,7 +59,6 @@ export function createInvestPortfoliosApi(options: {
       const port = options.port();
       if (port === undefined) return undefined;
       return port.subscribe({
-        ...(portOptions.refreshSec === undefined ? {} : { refreshSec: portOptions.refreshSec }),
         ...(portOptions.workspace === undefined ? {} : { workspace: portOptions.workspace }),
       }, handlers);
     },

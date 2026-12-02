@@ -60,18 +60,17 @@ pnpm dev:web                                   # 重启 dsh web
 - hover 只在 `(hover: hover)` 下生效;刷新图标的旋转在 `prefers-reduced-motion` 下停掉。
 - 桌面端(细指针、宽容器)的表格、按钮尺寸与 hover 行为保持不变。
 
-## 刷新
+## 订阅
 
-- 间隔来自宿主机设置卡片里的 `refreshSec`（1–300 秒，默认 5）。
-- 定时器是**上一次请求落定之后**才排下一次：慢网络下不叠加请求。
-- 窗口 `visible === false`（最小化）时完全停表；恢复时按间隔继续。
-- 手动刷新只刷新，不改变节奏；成功后给一条通知。
+- 组合结构来自 `ctx.invest.portfolios`：首帧 + 成交/账户写入推送，没有轮询。
+- 现价来自 `ctx.invest.quotes`：按持仓标的（venue + instrumentId）订阅，标记价合进组合视图。
+- 页面不可见（tab 切走、面板收起、窗口最小化）时两条订阅都退订，恢复时重订。
+- 手动刷新让宿主重读一次账本，不改变节奏；成功后给一条通知。
 
 ## 偏好
 
 | 字段 | 默认 | 作用 |
 |---|---|---|
-| `refreshSec` | `5` | 刷新间隔（秒，1–300） |
 | `density` | `comfortable` | 行高与间距（`comfortable` / `compact`） |
 | `defaultSlice` | `account` | 打开时默认切片（`account` / `strategy`）；该侧没有组合时落到另一侧 |
 | `showReconciliation` | `true` | 是否显示对账残差 |
@@ -98,7 +97,7 @@ import type { InvestAssetService } from 'dsh-invest-asset/client/service';
 
 ctx.inject(['investAsset'], (injected) => {
   const asset = injected.get('investAsset') as InvestAssetService | undefined;
-  const sub = asset?.subscribe({ refreshSec: 5, workspace }, {
+  const sub = asset?.subscribe({ workspace }, {
     onPortfolios(frame, meta) { /* frame.portfolios 是同形的持仓切片 */ },
     onError(code, message) { /* 可重试 */ },
   });
@@ -107,7 +106,7 @@ ctx.inject(['investAsset'], (injected) => {
 ```
 
 - `subscribe()` 转发核心的 `ctx.invest.portfolios`：宿主按工作区合流一条上游、按变更
-  与节流推送；同一工作区的资产页与持仓页签共用这条订阅，不会各发一轮 HTTP。
+  推送；同一工作区的资产页与持仓页签共用这条订阅，不会各发一轮 HTTP。
 - 帧形状 `{ portfolios: [{ id, label, scope, asOf, positions[] }], failures[] }`；
   没有组合订阅能力时返回 `undefined`，调用方据此显示「不支持」而不是空转。
 - 契约是**纯类型**入口（`./client/service`），没有值导出；下游只 `import type`。

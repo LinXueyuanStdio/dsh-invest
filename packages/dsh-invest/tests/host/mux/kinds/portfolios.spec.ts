@@ -1,5 +1,5 @@
 /**
- * 组合 kind：只收 refreshSec 与 workspace，身份含工作区与刷新周期。
+ * 组合 kind：只收 workspace，身份含工作区；变更驱动，不含刷新节奏。
  * @module tests/host/mux/kinds/portfolios
  */
 
@@ -36,18 +36,14 @@ function request(key: unknown, sink: MuxSink, sessionId = 's1'): MuxOpenRequest 
 }
 
 describe('key 归一', () => {
-  test('缺省 5 秒；夹在 1..300；保留工作区', () => {
-    expect(normalizePortfoliosKey({})).toEqual({ refreshSec: 5 });
-    expect(normalizePortfoliosKey({ refreshSec: 0 })).toEqual({ refreshSec: 1 });
-    expect(normalizePortfoliosKey({ refreshSec: 10_000 })).toEqual({ refreshSec: 300 });
-    expect(normalizePortfoliosKey({ refreshSec: 7.6 })).toEqual({ refreshSec: 8 });
-    expect(normalizePortfoliosKey({ workspace: ' /work/demo ' })).toEqual({ refreshSec: 5, workspace: '/work/demo' });
+  test('只保留工作区', () => {
+    expect(normalizePortfoliosKey({})).toEqual({});
+    expect(normalizePortfoliosKey({ workspace: ' /work/demo ' })).toEqual({ workspace: '/work/demo' });
   });
 
   test('未知字段与非法值抛 bad-args', () => {
     expect(() => normalizePortfoliosKey([])).toThrow(/key 必须是对象/);
-    expect(() => normalizePortfoliosKey({ scope: 'x' })).toThrow(/未知字段/);
-    expect(() => normalizePortfoliosKey({ refreshSec: '5' })).toThrow(/refreshSec/);
+    expect(() => normalizePortfoliosKey({ refreshSec: 5 })).toThrow(/未知字段/);
     expect(() => normalizePortfoliosKey({ workspace: '' })).toThrow(/workspace/);
   });
 });
@@ -62,14 +58,14 @@ describe('规划器', () => {
     });
   });
 
-  test('身份含工作区与刷新周期；同身份可共用上游', async () => {
+  test('身份只含工作区；同工作区可共用上游', async () => {
     const planner = createPortfoliosPlanner({
-      workspaceOf: async () => '/work/demo',
-      openSubscription: () => ({ stop() {}, mode: 'stream', intervalMs: 5_000 }),
+      workspaceOf: async (_sessionId, workspace) => workspace ?? '/work/demo',
+      openSubscription: () => ({ stop() {}, mode: 'stream' }),
     });
-    const first = await planner(request({ refreshSec: 5 }, recorder().sink));
-    const second = await planner(request({ refreshSec: 5 }, recorder().sink));
-    const other = await planner(request({ refreshSec: 30 }, recorder().sink));
+    const first = await planner(request({}, recorder().sink));
+    const second = await planner(request({}, recorder().sink));
+    const other = await planner(request({ workspace: '/other' }, recorder().sink));
     expect(first.identity).toBe(second.identity);
     expect(other.identity).not.toBe(first.identity);
     expect(first.identity).toContain('/work/demo');
@@ -82,7 +78,7 @@ describe('规划器', () => {
         seen.push(workspace);
         return workspace ?? '/from-session';
       },
-      openSubscription: () => ({ stop() {}, mode: 'stream', intervalMs: 5_000 }),
+      openSubscription: () => ({ stop() {}, mode: 'stream' }),
     });
     await planner(request({ workspace: '/explicit' }, recorder().sink));
     expect(seen).toEqual(['/explicit']);
@@ -91,7 +87,7 @@ describe('规划器', () => {
   test('拿不到工作区时拒绝', async () => {
     const planner = createPortfoliosPlanner({
       workspaceOf: async () => undefined,
-      openSubscription: () => ({ stop() {}, mode: 'stream', intervalMs: 5_000 }),
+      openSubscription: () => ({ stop() {}, mode: 'stream' }),
     });
     await expect(planner(request({}, recorder().sink))).rejects.toMatchObject({ code: 'bad-args' });
   });
@@ -102,7 +98,6 @@ describe('规划器', () => {
       openSubscription: (input) => createPortfolioSubscription({
         ...input,
         read: async () => ({ portfolios: [], failures: [] }),
-        schedule: () => () => undefined,
       }),
     });
     const rec = recorder();
@@ -125,12 +120,11 @@ describe('规划器', () => {
           stop: () => { calls.push('stop'); },
           refresh: () => { calls.push('refresh'); },
           mode: 'stream',
-          intervalMs: 5_000,
         };
       },
     });
     const rec = recorder();
-    const plan = await planner(request({ refreshSec: 5 }, rec.sink));
+    const plan = await planner(request({}, rec.sink));
     const handle = await plan.open(rec.sink);
     expect(rec.frames).toEqual([{ portfolios: [], failures: [] }]);
     expect(rec.statuses).toEqual(['live']);

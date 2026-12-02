@@ -43,9 +43,9 @@ function scope(options: { readonly status?: SettingsSnapshot['status']; readonly
 
 describe('prefsOf', () => {
   it('只捡认识的字段;非法值丢掉退回默认', () => {
-    expect(prefsOf({ refreshSec: 30, density: 'compact', defaultSlice: 'strategy', showReconciliation: false }))
-      .toEqual({ refreshSec: 30, density: 'compact', defaultSlice: 'strategy', showReconciliation: false });
-    expect(prefsOf({ refreshSec: 0, density: 'roomy', defaultSlice: 'x', showReconciliation: 'yes' })).toEqual({});
+    expect(prefsOf({ density: 'compact', defaultSlice: 'strategy', showReconciliation: false }))
+      .toEqual({ density: 'compact', defaultSlice: 'strategy', showReconciliation: false });
+    expect(prefsOf({ density: 'roomy', defaultSlice: 'x', showReconciliation: 'yes' })).toEqual({});
     expect(prefsOf(null)).toEqual({});
     expect(prefsOf('nope')).toEqual({});
   });
@@ -62,11 +62,11 @@ describe('createAssetSettings', () => {
 
   it('attach 后同步宿主快照并跟随变化', () => {
     const store = createAssetSettings();
-    const { bound, emit } = scope({ value: { ...DEFAULT_PREFS, refreshSec: 30, defaultSlice: 'strategy' } });
+    const { bound, emit } = scope({ value: { ...DEFAULT_PREFS, density: 'compact', defaultSlice: 'strategy' } });
     const off = store.attach(bound);
-    expect(store.getSnapshot()).toMatchObject({ refreshSec: 30, defaultSlice: 'strategy', status: 'ready', writable: true });
-    emit({ status: 'ready', writable: false, value: { ...DEFAULT_PREFS, refreshSec: 10 } });
-    expect(store.getSnapshot()).toMatchObject({ refreshSec: 10, writable: false });
+    expect(store.getSnapshot()).toMatchObject({ density: 'compact', defaultSlice: 'strategy', status: 'ready', writable: true });
+    emit({ status: 'ready', writable: false, value: { ...DEFAULT_PREFS, defaultSlice: 'account' } });
+    expect(store.getSnapshot()).toMatchObject({ density: 'comfortable', defaultSlice: 'account', writable: false });
     off();
   });
 
@@ -82,9 +82,9 @@ describe('createAssetSettings', () => {
     const { bound } = scope();
     bound.rejectNext(new Error('read-only'));
     store.attach(bound);
-    store.set('refreshSec', 30);
-    expect(store.getSnapshot().refreshSec).toBe(30);
-    await vi.waitFor(() => { expect(store.getSnapshot().refreshSec).toBe(5); });
+    store.set('density', 'compact');
+    expect(store.getSnapshot().density).toBe('compact');
+    await vi.waitFor(() => { expect(store.getSnapshot().density).toBe('comfortable'); });
   });
 
   it('没有 attach 时写入只改本地(不抛)', () => {
@@ -101,7 +101,7 @@ describe('createAssetSettings', () => {
       set() { throw new Error('sync boom'); },
     };
     store.attach(throwing);
-    expect(() => store.set('refreshSec', 30)).not.toThrow();
-    expect(store.getSnapshot().refreshSec).toBe(5);
+    expect(() => store.set('density', 'compact')).not.toThrow();
+    expect(store.getSnapshot().density).toBe('comfortable');
   });
 });

@@ -45,16 +45,6 @@ export function makeSettingsCard(
     }
     return createElement('div', { className: 'dsh-invest-asset-root', style: { padding: '10px' } },
       createElement('div', { className: 'dsh-invest-asset-title', style: { marginBottom: '6px' } }, t('settings.title')),
-      row(t('settings.refreshSec'), createElement('input', {
-        type: 'number',
-        min: 1,
-        max: 300,
-        value: state.refreshSec,
-        disabled: !state.writable,
-        'aria-label': t('settings.refreshSec'),
-        onChange: (event: { target: { value: string } }) => settings.set('refreshSec', Number(event.target.value)),
-      })),
-      createElement('div', { className: 'dsh-invest-asset-empty-hint' }, t('settings.refreshSecHint')),
       row(t('settings.density'), createElement('select', {
         value: state.density,
         disabled: !state.writable,

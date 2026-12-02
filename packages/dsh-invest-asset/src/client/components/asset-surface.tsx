@@ -4,9 +4,8 @@
  * 数据态约定沿用仓库约定:这是**展示面** —— 还没读到数据也把 hero 画出来,数字位画
  * `—`,并给一句可断言的状态文本;读失败给可重试的横幅,重试点跟着失败点走。
  *
- * 数据来自 `ctx.invest.portfolios`：宿主首帧读一次组合，之后按周期重读（标记价会
- * 自己动，不能等写入事件）。这里不重算组合:账户/策略两种切片由核心派生,本组件只
- * 挑选、汇总与格式化。
+ * 组合来自 `ctx.invest.portfolios`（首帧 + 成交/账户写入），现价来自
+ * `ctx.invest.quotes`；本组件只把标记价合进核心给的切片，再挑选、汇总与格式化。
  *
  * @module dsh-invest-asset/client/components/asset-surface
  */
@@ -14,6 +13,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -22,15 +22,23 @@ import {
 } from 'react';
 import { Play, RefreshCw } from 'lucide-react';
 import type { LiveSessionApi } from '../live-session-api.ts';
-import type { AssetError, AssetFailure, AssetPortfolio, InvestPortfoliosApi } from '../types.ts';
+import type {
+  AssetError,
+  AssetFailure,
+  AssetPortfolio,
+  InvestPortfoliosApi,
+  InvestQuotesApi,
+} from '../types.ts';
 import { formatClock } from '../format.ts';
 import {
   compositionOf,
   concentrationOf,
   preferredSliceOf,
+  quoteRowsOf,
   reconciliationRowsOf,
   sliceViews,
   totalsOf,
+  viewsWithMarks,
   type AssetSlice,
   type PositionSide,
   type PositionSort,
@@ -47,10 +55,12 @@ import { ErrorBanner, FailureList, Reconciliation, RECON_TTL_MS } from './warnin
 export interface AssetSurfaceProps {
   readonly localeSource: LocaleSource;
   readonly settings: AssetSettingsStore;
-  /** 窗口最小化时暂停订阅。 */
+  /** 窗口声明的最小化状态；页面还会自己观察根元素是否可见。 */
   readonly visible: boolean;
   /** 组合订阅面；缺席时显示订阅不可用。 */
   readonly portfolios?: InvestPortfoliosApi;
+  /** 现价订阅面；缺席时用宿主快照里的标记价。 */
+  readonly quotes?: InvestQuotesApi;
   /** 页面所在工作区的绝对路径；缺省按当前会话解析。 */
   readonly workspace?: string;
   readonly onNotify?: (message: string) => void;
@@ -96,15 +106,79 @@ function initialState(): SurfaceState {
   return { status: 'loading', refreshing: true, updatedAt: 0 };
 }
 
+/** 没有报价时的稳定空表。 */
+const NO_MARKS: ReadonlyMap<string, number> = new Map();
+
+/** 报价帧的节流下限（秒）。 */
+const MARKS_REFRESH_SEC = 1;
+
+/** 两份标记价是否一致。 */
+function sameMarks(left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>): boolean {
+  if (left.size !== right.size) return false;
+  for (const [key, value] of left) {
+    if (right.get(key) !== value) return false;
+  }
+  return true;
+}
+
+/** 一条报价帧里的标记价。 */
+interface MarksState {
+  readonly marks: ReadonlyMap<string, number>;
+  readonly asOf: number;
+}
+
+/**
+ * 订阅持仓标的的现价。
+ *
+ * 行集合只在组合结构变化时变；报价由 `quotes` 推送，不走定时器。页面不可见时
+ * 退订，恢复时重新订阅。
+ * @param api - 报价订阅面。
+ * @param views - 当前全部组合切片。
+ * @param visible - 页面是否可见。
+ * @returns 标记价与最近一帧的时刻。
+ */
+function usePortfolioMarks(
+  api: InvestQuotesApi | undefined,
+  views: readonly AssetPortfolio[],
+  visible: boolean,
+): MarksState {
+  const rows = useMemo(() => quoteRowsOf(views), [views]);
+  const signature = useMemo(() => rows.map((row) => row.id).sort().join('\u0000'), [rows]);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const [state, setState] = useState<MarksState>({ marks: NO_MARKS, asOf: 0 });
+
+  useEffect(() => {
+    if (!visible || api === undefined || signature === '') return undefined;
+    const take = (quotes: readonly { readonly instrumentId: string; readonly price: number }[]): void => {
+      const next = new Map<string, number>();
+      for (const quote of quotes) {
+        if (quote.price > 0) next.set(quote.instrumentId, quote.price);
+      }
+      setState((prev) => (sameMarks(prev.marks, next) ? prev : { marks: next, asOf: Date.now() }));
+    };
+    const subscribeRows = api.subscribeRows;
+    const stop = subscribeRows === undefined
+      ? api.subscribe(rowsRef.current.map((row) => row.id), { refreshSec: MARKS_REFRESH_SEC }, take)
+      : subscribeRows.call(api, {
+        rows: rowsRef.current,
+        fields: ['price'],
+        refreshSec: MARKS_REFRESH_SEC,
+      }, { onQuotes: take });
+    return () => { stop?.(); };
+  }, [api, signature, visible]);
+
+  return state;
+}
+
 /**
  * 订阅组合视图。
  *
  * 一条订阅覆盖整个挂载期：首帧由宿主立刻给（一次 `portfolioViews()`），之后按
- * `refreshSec` 周期重读。窗口不可见时退订，恢复时重新订阅拿最新一帧。
+ * 成交/账户写入推送。页面不可见时退订，恢复时重新订阅拿最新一帧。
  */
 function usePortfolios(
   api: InvestPortfoliosApi | undefined,
-  refreshSec: number,
   workspace: string | undefined,
   visible: boolean,
   unavailableText: { readonly current: string },
@@ -137,7 +211,6 @@ function usePortfolios(
       ? initialState()
       : { ...prev, status: prev.data === undefined ? 'loading' : prev.status, refreshing: true, error: undefined }));
     const sub = api?.subscribe({
-      refreshSec,
       ...(workspace === undefined ? {} : { workspace }),
     }, {
       onPortfolios(frame, meta) {
@@ -177,7 +250,7 @@ function usePortfolios(
       sub.stop();
       if (subRef.current === sub) subRef.current = undefined;
     };
-  }, [api, refreshSec, workspace, visible, attempt, unavailableText]);
+  }, [api, workspace, visible, attempt, unavailableText]);
 
   const refresh = (): void => {
     const sub = subRef.current;
@@ -233,7 +306,6 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   unavailableText.current = t('asset.subscriptionUnavailable');
   const { state, refresh } = usePortfolios(
     props.portfolios,
-    prefs.refreshSec,
     props.workspace,
     pageVisible,
     unavailableText,
@@ -265,7 +337,13 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const sliceTouched = useRef(false);
   const sliceSettled = useRef(false);
 
-  const views = state.data?.portfolios ?? NO_VIEWS;
+  const rawViews = state.data?.portfolios ?? NO_VIEWS;
+  const marks = usePortfolioMarks(props.quotes, rawViews, pageVisible);
+  const views = useMemo(
+    () => viewsWithMarks(rawViews, marks.marks, marks.asOf),
+    [rawViews, marks],
+  );
+  const updatedAt = Math.max(state.updatedAt, marks.asOf);
   const loaded = state.data !== undefined;
   const current = sliceViews(views, slice);
   const totals = totalsOf(views, slice);
@@ -492,12 +570,9 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
                 : live.running ? t('asset.live.running') : t('asset.live.open')}
             </button>
           )}
-          <span
-            className="dsh-invest-asset-updated"
-            title={t('asset.autoHint', { sec: prefs.refreshSec })}
-          >
-            {state.updatedAt > 0
-              ? t('asset.updated', { time: formatClock(state.updatedAt, locale) })
+          <span className="dsh-invest-asset-updated">
+            {updatedAt > 0
+              ? t('asset.updated', { time: formatClock(updatedAt, locale) })
               : t('asset.neverUpdated')}
           </span>
           <button

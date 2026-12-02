@@ -260,7 +260,7 @@ kind 与后端：
 | 详情 1 | `detail` | `DetailService.read` | latest | 首屏仍 HTTP；宿主按 section 轮询 |
 | 执行 2 | `exec-view` `exec-journal` | `ExecutorSessionApi.eventStream` / `journal` | latest / journal | `fromSeq` 进身份；断流 1s/2s/4s…10s 自愈 |
 | 自选 1 | `quotes` | `WatchlistService.getQuotes` | latest | `refreshSec` 是下限；身份含 session + sorted(ids) + 刷新秒数 + global |
-| 资产 1 | `portfolios` | `TradingRuntime.portfolioViews` | latest | 首帧读一次，之后按 `refreshSec` 周期重读（见 D-76）；身份含 workspace + 秒数 |
+| 资产 1 | `portfolios` | `TradingRuntime.portfolioViews` | latest | 首帧读一次，之后由成交 append 与账户/策略写入触发（见 D-76）；现价另走 `quotes`；身份只含 workspace |
 
 mux 的返回帧：
 

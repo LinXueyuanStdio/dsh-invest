@@ -107,10 +107,12 @@ export function AssetBook(props: AssetBookProps): ReactElement {
   }
 
   /*
-   * 轮询会让各组合的计算时间通常落在同一刻,逐行重复同一句"计算于"只是在
+   * 同一次账本读会让各组合的计算时间落在同一刻,逐行重复同一句"计算于"只是在
    * 每一行塞字。真的有落后的账户时,差异才值得看。
    */
-  const showAsOf = new Set(views.map((view) => view.asOf)).size > 1;
+  // 空组合没有自己的估值时刻，不参与比较；否则现价一秒一跳会把每一行都变成
+  // 「计算于 …」。
+  const showAsOf = new Set(views.filter((view) => view.positions.length > 0).map((view) => view.asOf)).size > 1;
   const primaryHead = primaryLabel(views[0] as AssetPortfolio, t);
 
   return (
