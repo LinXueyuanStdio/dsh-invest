@@ -26,6 +26,7 @@ const FALLBACK = '/fallback';
 function make(overrides: {
   sessions?: () => ReturnType<typeof sessions>;
   workspaces?: () => WorkspaceRegistryLike | undefined;
+  persistedCwd?: (sessionId: string) => Promise<unknown> | unknown;
   env?: () => string | undefined;
   cwd?: () => string;
   warn?: (message: string) => void;
@@ -34,6 +35,7 @@ function make(overrides: {
   const resolver = createWorkspaceResolver({
     sessions: overrides.sessions ?? (() => sessions()),
     ...(overrides.workspaces === undefined ? {} : { workspaces: overrides.workspaces }),
+    ...(overrides.persistedCwd === undefined ? {} : { persistedCwd: overrides.persistedCwd }),
     env: overrides.env ?? (() => ENV_WS),
     cwd: overrides.cwd ?? (() => FALLBACK),
     warn: overrides.warn ?? ((message) => { warnings.push(message); }),
@@ -95,11 +97,39 @@ describe('优先级', () => {
     expect(warnings).toEqual([]);
   });
 
+  test('从持久化会话头补 cwd:不告警', async () => {
+    const { resolve, warnings } = make({
+      persistedCwd: (id) => (id === 'persisted' ? '/persisted/ws' : undefined),
+    });
+    expect(await resolve({ sessionId: 'persisted' })).toBe('/persisted/ws');
+    expect(warnings).toEqual([]);
+  });
+
+  test('会话 cwd 缺失但有 workspace 头:用头,不告警', async () => {
+    const { resolve, warnings } = make();
+    expect(await resolve({ sessionId: 'nope', workspace: WORKSPACE_WS })).toBe(WORKSPACE_WS);
+    expect(warnings).toEqual([]);
+  });
+
   test('声明了 session 但查不到 cwd:告警并继续回退', async () => {
     const { resolve, warnings } = make();
     expect(await resolve({ sessionId: 'nope' })).toBe(ENV_WS);
     expect(warnings.join('\n')).toContain('nope');
     expect(warnings.join('\n')).toContain('没有可用的 cwd');
+  });
+
+  test('同一个会话只告警一次', async () => {
+    const { resolve, warnings } = make();
+    await resolve({ sessionId: 'nope' });
+    await resolve({ sessionId: 'nope' });
+    expect(warnings.filter((message) => message.includes('nope'))).toHaveLength(1);
+  });
+
+  test('持久化 cwd 读取失败时继续回退,不崩', async () => {
+    const { resolve } = make({
+      persistedCwd: async () => { throw new Error('backend down'); },
+    });
+    expect(await resolve({ sessionId: 'nope', workspace: WORKSPACE_WS })).toBe(WORKSPACE_WS);
   });
 
   test('空会话 id / 空 env 按「没有」处理', async () => {
