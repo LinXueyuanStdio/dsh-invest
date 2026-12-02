@@ -75,6 +75,22 @@ export function clientBanner(name) {
   ].join('\n');
 }
 
+/**
+ * 包内按需 chunk 的 banner。
+ *
+ * 与 clientBanner 的差别只有 `chunk` 字段：宿主据此把它登记成
+ * `<包名>/<文件名>`，再用 `require.async('./<文件名>')` 按需取回。
+ * @param name - 包名（与父 bundle 相同）。
+ * @param fileName - `client.<name>.js`。
+ */
+export function clientChunkBanner(name, fileName) {
+  return [
+    `window.__ModuleLoader__.load({ id: ${JSON.stringify(name)}, chunk: ${JSON.stringify(fileName)}, factory: (require) => {`,
+    'var module = { exports: {} };',
+    'var exports = module.exports;',
+  ].join('\n');
+}
+
 /** banner 的收尾(两个包共用同一份 factory 外壳)。 */
 export const CLIENT_FOOTER = '\nreturn module.exports;\n}});';
 

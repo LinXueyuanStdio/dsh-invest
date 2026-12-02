@@ -20,7 +20,7 @@
 import { createElement, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
-import { MarketSurface } from './components/market-surface.tsx';
+import { LazyMarketSurface } from './lazy-market-surface.tsx';
 import { defaultDatasetCache } from './dataset-cache.ts';
 import { indexCodeOfInstrument } from './instrument-link.ts';
 import { registerDetailTabs } from './detail-tabs/registry.ts';
@@ -200,7 +200,7 @@ export function apply(ctx: ClientCtx): void {
           icon: (size, selected) => marketIcon(size, selected),
           component: (navProps: InvestNavPageProps) => {
             ensureStyles();
-            return createElement(MarketSurface, {
+            return createElement(LazyMarketSurface, {
               data: invest.data,
               localeSource,
               cache: defaultDatasetCache,
