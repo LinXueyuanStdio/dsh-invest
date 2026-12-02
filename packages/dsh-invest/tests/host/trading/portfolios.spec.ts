@@ -131,6 +131,56 @@ describe('组合视图', () => {
     });
   });
 
+  it('一个账户的快照挂住时，这一帧在时限内落定，并把这个账户记成失败', async () => {
+    const executors = createExecutorRegistry();
+    executors.register({
+      id: 'live:test:spot', venue: 'test', marketType: 'spot', modes: ['live'],
+      place: async () => ({}),
+      snapshot: async (account) => {
+        if (account.id === 'l1') return await new Promise<never>(() => { /* 永不返回 */ });
+        return { cash: 5, positions: [], equity: 5 };
+      },
+    });
+    runtime = createTestRuntime({ root, now: () => 1000, executors, snapshotTimeoutMs: 40 });
+    for (const [index, id] of ['l1', 'l2'].entries()) {
+      const acct = parseAccount({ id, label: id, executorId: 'live:test:spot', mode: 'live' });
+      if (!acct.ok) throw new Error(acct.message);
+      await runtime.accounts.create(acct.value, index);
+    }
+    const startedAt = Date.now();
+    const { portfolios, failures } = await runtime.portfolioViews();
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(failures.map((failure) => failure.id)).toEqual(['acct:l1']);
+    expect(portfolios.map((view) => view.id)).toEqual(['acct:l2']);
+  });
+
+  it('账户快照并发读：一个账户不先返回，另一个也已经在读', async () => {
+    const started: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const executors = createExecutorRegistry();
+    executors.register({
+      id: 'live:test:spot', venue: 'test', marketType: 'spot', modes: ['live'],
+      place: async () => ({}),
+      snapshot: async (account) => {
+        started.push(account.id);
+        // 两个账户都开始读了才放行；串行实现会卡在第一个上直到时限。
+        if (started.length === 2) release();
+        await gate;
+        return { cash: 1, positions: [], equity: 1 };
+      },
+    });
+    runtime = createTestRuntime({ root, now: () => 1000, executors, snapshotTimeoutMs: 300 });
+    for (const [index, id] of ['l1', 'l2'].entries()) {
+      const acct = parseAccount({ id, label: id, executorId: 'live:test:spot', mode: 'live' });
+      if (!acct.ok) throw new Error(acct.message);
+      await runtime.accounts.create(acct.value, index);
+    }
+    const { portfolios, failures } = await runtime.portfolioViews();
+    expect(failures).toEqual([]);
+    expect(portfolios.map((view) => view.id)).toEqual(['acct:l1', 'acct:l2']);
+  });
+
   it('交易所快照读不到时把失败说出来，不静默跳过', async () => {
     const executors = createExecutorRegistry();
     executors.register({

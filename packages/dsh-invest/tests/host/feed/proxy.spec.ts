@@ -253,6 +253,28 @@ describe('createProxyFetch:HTTP 目标', () => {
     }
   });
 
+  it('隧道通了但 TLS 握手挂住 → 信号仍然中止（不能永远 pending）', async () => {
+    // 代理接受 CONNECT、转发到一个只 accept 不回 TLS 的目标：握手会一直等。
+    const accepted = new Set<net.Socket>();
+    const target = await listen(net.createServer((socket) => {
+      accepted.add(socket);
+      socket.on('close', () => { accepted.delete(socket); });
+      socket.on('error', () => {});
+    }));
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      const started = Date.now();
+      await expect(fetch(`https://127.0.0.1:${target.port}/`, { signal: AbortSignal.timeout(60) }))
+        .rejects.toMatchObject({ name: 'AbortError' });
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      for (const socket of accepted) socket.destroy();
+      await proxy.close();
+      await target.close();
+    }
+  });
+
   it('隧道通了但目标立刻断开 → reject(不能留下一个永远 pending 的请求)', async () => {
     const target = await listen(net.createServer((socket) => { socket.destroy(); }));
     const proxy = await proxyServer();

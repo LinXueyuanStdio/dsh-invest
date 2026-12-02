@@ -247,8 +247,38 @@ export interface TradingRuntimeOptions {
    * 可读的失败说明,而不是静默回落到 paper。
    */
   readonly executorFailure?: (executorId: string) => string | undefined;
+  /**
+   * 单账户快照的等待上限(毫秒);缺省 8000。
+   *
+   * 交易所/代理把一次读挂住时,不设上限会让整帧(以及资产页那只转圈的刷新按钮)
+   * 一直等下去。超时的账户记一条 failure,同帧的其他账户照常出数。
+   */
+  readonly snapshotTimeoutMs?: number;
   /** 诊断出口(读 mark 失败等旁路故障);缺省静默。 */
   readonly warn?: (message: string) => void;
+}
+
+/** 单账户快照的缺省等待上限。 */
+const DEFAULT_SNAPSHOT_TIMEOUT_MS = 8_000;
+
+/**
+ * 超过时限就放弃等待。
+ *
+ * 底层请求仍会跑完(它有自己的 15 秒上限),这一帧不再等它。
+ * @param work - 待等待的读。
+ * @param ms - 时限;`<= 0` 表示不限。
+ * @returns 读的结果。
+ */
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  if (ms <= 0) return work;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    const label = ms >= 1000 ? `${Math.round(ms / 1000)} 秒` : `${ms} 毫秒`;
+    timer = setTimeout(() => { reject(new Error(`读取账户快照超时（${label}）`)); }, ms);
+  });
+  return Promise.race([work, deadline]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
 }
 
 /** Executor Session 的 resume 元信息 + paper 的当前状态。 */
@@ -366,6 +396,7 @@ export class StrategyInUseError extends Error {
  */
 export function createTradingRuntime(options: TradingRuntimeOptions): TradingRuntime {
   const now = options.now ?? (() => Date.now());
+  const snapshotTimeoutMs = options.snapshotTimeoutMs ?? DEFAULT_SNAPSHOT_TIMEOUT_MS;
   const root = options.root;
   const store: FileStore = createFileStore({ root });
   const { accounts, strategies, allocations } = options.stores ?? createTradingStores({ root });
@@ -1912,17 +1943,28 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           }
         }
       }
-      const accountViews: PortfolioView[] = [];
-      for (const account of accountsSnapshot.items) {
+      /*
+       * 各账户快照并发读：一个交易所慢,只花它自己的时间,不把别的账户叠在后面。
+       * 每账户另有独立时限,挂住的读记一条 failure 后照常出帧。
+       */
+      const reads = await Promise.all(accountsSnapshot.items.map(async (account) => {
         // paper 账户是 Executor Session 的内部账，不作为可管理的账户切片出现在组合里。
-        if (account.mode === 'paper') continue;
-        let snapshot: AccountSnapshot;
+        if (account.mode === 'paper') return undefined;
         try {
-          snapshot = await snapshotOf(account);
+          return { account, snapshot: await withDeadline(snapshotOf(account), snapshotTimeoutMs) } as const;
         } catch (error) {
-          failures.push({ id: `acct:${account.id}`, message: error instanceof Error ? error.message : String(error) });
+          return { account, error } as const;
+        }
+      }));
+      const accountViews: PortfolioView[] = [];
+      for (const read of reads) {
+        if (read === undefined) continue;
+        const { account } = read;
+        if ('error' in read) {
+          failures.push({ id: `acct:${account.id}`, message: describeError(read.error) });
           continue;
         }
+        const snapshot = read.snapshot;
         /*
          * provider 的持仓卡按 (pluginId, kind) 选型；这两段与执行会话 header 里的
          * 身份同源，不能由浏览器从 executorId 再拆一遍。
