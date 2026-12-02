@@ -377,7 +377,10 @@ describe('projectExecutorSession', () => {
   it('keeps each fill by fillId and the latest book snapshot', () => {
     const snapshot = projectExecutorSession([
       CREATED, STARTED,
-      ev(3, 'fill/fill', { fillId: 'f1', orderId: 'c1', qty: 1, price: 100, source: 'session' }),
+      ev(3, 'fill/fill', {
+        fillId: 'f1', orderId: 'c1', qty: 1, price: 100, source: 'session',
+        instrument: 'BTC/USDT', clientOrderId: 'c1', side: 'buy',
+      }),
       ev(4, 'fill/fill', { fillId: 'f2', orderId: 'c1', qty: 2, price: 101, source: 'external', fee: 0.2 }),
       ev(5, 'book/snapshot', {
         executorId: 'e1', accountId: 'a1', source: 'venue', balances: { USDT: 1 }, at: BASE + 5,
@@ -387,6 +390,7 @@ describe('projectExecutorSession', () => {
       }),
     ]);
     expect(Object.keys(snapshot.fills)).toEqual(['f1', 'f2']);
+    expect(snapshot.fills.f1).toMatchObject({ instrument: 'BTC/USDT', clientOrderId: 'c1', side: 'buy' });
     expect(snapshot.fills.f2).toMatchObject({ fillId: 'f2', orderId: 'c1', qty: 2, price: 101, source: 'external', fee: 0.2 });
     expect(snapshot.book).toEqual({
       executorId: 'e1',
@@ -396,6 +400,24 @@ describe('projectExecutorSession', () => {
       at: BASE + 6,
       asOfSeq: 6,
     });
+    expect(snapshot.books).toEqual({ a1: snapshot.book });
+  });
+
+  it('按账户各留一条 book：多账户会话里后写的不会顶掉先写的', () => {
+    const snapshot = projectExecutorSession([
+      CREATED, STARTED,
+      ev(3, 'book/snapshot', {
+        executorId: 'e1', accountId: 'a1', source: 'venue', balances: { USDT: 1 },
+      }),
+      ev(4, 'book/snapshot', {
+        executorId: 'e1', accountId: 'a2', source: 'venue', balances: { USDT: 2 },
+      }),
+    ]);
+    expect(Object.keys(snapshot.books ?? {})).toEqual(['a1', 'a2']);
+    expect(snapshot.books?.['a1']).toMatchObject({ accountId: 'a1', balances: { USDT: 1 }, asOfSeq: 3 });
+    expect(snapshot.books?.['a2']).toMatchObject({ accountId: 'a2', balances: { USDT: 2 }, asOfSeq: 4 });
+    // `book` 仍是最后写入的那一条，旧读侧不受影响。
+    expect(snapshot.book).toEqual(snapshot.books?.['a2']);
   });
 
   it('walks an injection through prepared/sent/delivered and keeps failures', () => {

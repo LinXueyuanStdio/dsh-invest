@@ -154,6 +154,39 @@ describe('组合视图', () => {
     expect(portfolios.map((view) => view.id)).toEqual(['acct:l2']);
   });
 
+  it('对账采纳的仓位（执行会话账本）算进本地，不再报残差', async () => {
+    const executors = createExecutorRegistry();
+    executors.register({
+      id: 'live:test:spot', venue: 'test', marketType: 'spot', modes: ['live'],
+      place: async () => ({}),
+      snapshot: async () => ({
+        cash: 10,
+        equity: 10,
+        positions: [{ instrumentId: 'ANT/USDT:USDT', qty: 0.45, avgPrice: 89.96, markPrice: 109, notional: 49.05 }],
+      }),
+    });
+    runtime = createTestRuntime({
+      root,
+      now: () => 1000,
+      executors,
+      executorSessions: async () => [{
+        executorSessionId: 'live',
+        createdAt: 900,
+        accounts: [{ accountId: 'l1', executorId: 'live:test:spot', mode: 'live', venue: 'test' }],
+        positions: [{ accountId: 'l1', instrument: 'ANT/USDT:USDT', qty: '0.45', avg: '89.96' }],
+        fills: [],
+      }],
+    });
+    const acct = parseAccount({ id: 'l1', label: 'l1', executorId: 'live:test:spot', mode: 'live' });
+    if (!acct.ok) throw new Error(acct.message);
+    await runtime.accounts.create(acct.value, 0);
+    const { portfolios } = await runtime.portfolioViews();
+    const view = portfolios.find((entry) => entry.id === 'acct:l1')!;
+    expect(view.reconciliation).toEqual([
+      { instrumentId: 'ANT/USDT:USDT', oursQty: 0.45, venueQty: 0.45, diffQty: 0 },
+    ]);
+  });
+
   it('账户快照并发读：一个账户不先返回，另一个也已经在读', async () => {
     const started: string[] = [];
     let release!: () => void;

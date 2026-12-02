@@ -471,39 +471,46 @@ interface BookFacts {
 }
 
 function bookOf(snapshot: ExecutorSessionSnapshot): BookFacts {
-  const book = snapshot.book;
-  if (book === undefined) return { positions: [], balances: {} };
+  /*
+   * 一条会话可以有多个账户（实盘会话同时挂现货与永续）。只读 `snapshot.book`
+   * 会把最后写入的那一个账户当成全部，其他账户的持仓在对账里就成了「本地没有」。
+   */
+  const books = snapshot.books === undefined
+    ? (snapshot.book === undefined ? [] : [snapshot.book])
+    : Object.values(snapshot.books);
   const positions: PositionView[] = [];
-  for (const row of Array.isArray(book.positions) ? book.positions : []) {
-    const position = plain(row);
-    if (position === undefined) continue;
-    const instrument = textOf(position['instrument']);
-    if (instrument === undefined) continue;
-    const qty = numberField(position['qty']);
-    const avg = numberField(position['avg']);
-    const mark = numberField(position['mark']) ?? numberField(position['markPrice']);
-    const notional = numberField(position['notional']) ?? (qty === undefined || mark === undefined ? undefined : qty * mark);
-    const unrealized = qty === undefined || avg === undefined || mark === undefined ? undefined : (mark - avg) * qty;
-    positions.push({
-      executorId: book.executorId,
-      accountId: book.accountId,
-      instrument,
-      mode: 'paper',
-      qty: decimalOf(position['qty']),
-      avg: decimalOf(position['avg']),
-      ...(mark === undefined ? {} : { mark: String(mark) }),
-      ...(notional === undefined ? {} : { notional: String(notional) }),
-      ...(unrealized === undefined ? {} : { unrealizedPnl: String(unrealized) }),
-    });
-  }
   const balances: Record<string, { currency: string | null; cash: string | null; equity: string | null }> = {};
-  const raw = plain(book.balances);
-  if (raw !== undefined) {
-    balances[book.accountId] = {
-      currency: textOf(raw['currency']) ?? null,
-      cash: typeof raw['cash'] === 'number' ? String(raw['cash']) : null,
-      equity: typeof raw['equity'] === 'number' ? String(raw['equity']) : null,
-    };
+  for (const book of books) {
+    for (const row of Array.isArray(book.positions) ? book.positions : []) {
+      const position = plain(row);
+      if (position === undefined) continue;
+      const instrument = textOf(position['instrument']);
+      if (instrument === undefined) continue;
+      const qty = numberField(position['qty']);
+      const avg = numberField(position['avg']);
+      const mark = numberField(position['mark']) ?? numberField(position['markPrice']);
+      const notional = numberField(position['notional']) ?? (qty === undefined || mark === undefined ? undefined : qty * mark);
+      const unrealized = qty === undefined || avg === undefined || mark === undefined ? undefined : (mark - avg) * qty;
+      positions.push({
+        executorId: book.executorId,
+        accountId: book.accountId,
+        instrument,
+        mode: 'paper',
+        qty: decimalOf(position['qty']),
+        avg: decimalOf(position['avg']),
+        ...(mark === undefined ? {} : { mark: String(mark) }),
+        ...(notional === undefined ? {} : { notional: String(notional) }),
+        ...(unrealized === undefined ? {} : { unrealizedPnl: String(unrealized) }),
+      });
+    }
+    const raw = plain(book.balances);
+    if (raw !== undefined) {
+      balances[book.accountId] = {
+        currency: textOf(raw['currency']) ?? null,
+        cash: typeof raw['cash'] === 'number' ? String(raw['cash']) : null,
+        equity: typeof raw['equity'] === 'number' ? String(raw['equity']) : null,
+      };
+    }
   }
   return { positions, balances };
 }
@@ -645,6 +652,15 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   });
   const fills: FillView[] = Object.values(snapshot.fills).map((fill) => {
     const time = eventTimes.get(fill.asOfSeq);
+    /*
+     * 组合视图按「标的 + 方向」归集成交。成交只带 orderId（venue 单号），所以
+     * 先按 clientOrderId 找订单，再按 venueOrderId / orderId 兜一次；都没有就
+     * 只给成交自带的 instrument（方向仍缺，组合侧会丢弃这一条）。
+     */
+    const order = (fill.clientOrderId === undefined ? undefined : snapshot.orders[fill.clientOrderId])
+      ?? snapshot.orders[fill.orderId]
+      ?? Object.values(snapshot.orders).find((row) => row.venueOrderId === fill.orderId || row.orderId === fill.orderId);
+    const instrument = fill.instrument ?? order?.instrument;
     return {
       fillId: fill.fillId,
       orderId: fill.orderId,
@@ -654,6 +670,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       qty: decimalOf(fill.qty),
       price: decimalOf(fill.price),
       ...(fill.fee === undefined ? {} : { fee: decimalOf(fill.fee) }),
+      ...(instrument === undefined ? {} : { instrument }),
+      ...((fill.side ?? order?.side) === undefined ? {} : { side: fill.side ?? order?.side }),
       source: fill.source,
       seq: fill.asOfSeq,
       ...(time === undefined ? {} : { time }),
@@ -740,7 +758,10 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
      * 纸上账户一出生就是空仓，没有 book 也能断言 0；实盘/测试网没有 book 是
      * 「还没读到账户」，不能把未知写成 0 —— 那会让用户以为没有敞口。
      */
-    const unknown = rows.length === 0 && snapshot.book === undefined && account.mode !== 'paper';
+    const unknown = rows.length === 0
+      && (snapshot.books === undefined || Object.keys(snapshot.books).length === 0)
+      && snapshot.book === undefined
+      && account.mode !== 'paper';
     const total = (pick: (position: PositionView) => string | undefined): string => {
       if (rows.length === 0) return unknown ? '' : '0.00';
       const values = rows.map(pick);

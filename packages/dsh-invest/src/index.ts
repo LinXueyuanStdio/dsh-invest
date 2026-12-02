@@ -148,7 +148,7 @@ import { createRuntimeSampler } from './host/runtime.ts';
 import type { RuntimeSnapshot } from './shared/runtime.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
-import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
+import { createTradingRuntime, type ExecutorProjection, type TradingRuntime } from './host/trading/runtime.ts';
 import { createAccountsStore, createTradingStores, type TradingStores } from './host/trading/trading-stores.ts';
 import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOptions, type ProviderCredentials } from './host/trading/credentials.ts';
 import { createProcessWorkspaceCredentials, processWorkspaceRoot } from './host/trading/workspace-credentials.ts';
@@ -3793,29 +3793,39 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
          * 随时在追加事件，缓存会让页头与交易页看到不同的成交。
          */
         executorSessions: async () => {
-          const host = executorHostFor(root);
-          const rows = await host.list();
-          const projections = [];
-          for (const row of rows) {
-            const [detail, view] = await Promise.all([
-              host.inspect(row.sessionId).catch(() => undefined),
-              executorApiFor(root, row.sessionId).then((api) => api.snapshot(row.sessionId)).catch(() => undefined),
-            ]);
-            if (view === undefined) continue;
-            projections.push({
-              executorSessionId: row.sessionId,
-              ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
-              createdAt: row.createdAt,
-              accounts: view.accounts.map((account) => ({
-                ...account,
-                ...(detail?.header.accounts.find((entry) => entry.accountId === account.accountId)?.initialCash === undefined
-                  ? {}
-                  : { initialCash: detail.header.accounts.find((entry) => entry.accountId === account.accountId)!.initialCash }),
-              })),
-              positions: view.positions,
-              fills: view.fills,
-            });
-          }
+          const projections: ExecutorProjection[] = [];
+          const seen = new Set<string>();
+          const collect = async (host: ExecutorSessionHost): Promise<void> => {
+            for (const row of await host.list()) {
+              if (seen.has(row.sessionId)) continue;
+              seen.add(row.sessionId);
+              const [detail, view] = await Promise.all([
+                host.inspect(row.sessionId).catch(() => undefined),
+                executorApiFor(root, row.sessionId).then((api) => api.snapshot(row.sessionId)).catch(() => undefined),
+              ]);
+              if (view === undefined) continue;
+              projections.push({
+                executorSessionId: row.sessionId,
+                ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
+                createdAt: row.createdAt,
+                accounts: view.accounts.map((account) => ({
+                  ...account,
+                  ...(detail?.header.accounts.find((entry) => entry.accountId === account.accountId)?.initialCash === undefined
+                    ? {}
+                    : { initialCash: detail.header.accounts.find((entry) => entry.accountId === account.accountId)!.initialCash }),
+                })),
+                positions: view.positions,
+                fills: view.fills,
+              });
+            }
+          };
+          await collect(executorHostFor(root));
+          /*
+           * 实盘会话是全局单例，不在工作区的会话列表里。它的账本（含对账采纳的
+           * 外部仓位）必须算进组合，否则资产页会把实盘持仓一律标成「本地没有」。
+           */
+          const live = await livePersistenceFor().stat(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
+          if (live !== undefined) await collect((await liveStackFor(root)).host);
           return projections;
         },
       });
