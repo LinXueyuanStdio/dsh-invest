@@ -27,25 +27,34 @@ function check(ok, label, detail = '') {
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const indexJs = await readFile(new URL('../lib/index.js', import.meta.url), 'utf8');
 const clientJs = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+const chunkJs = await readFile(new URL('../lib/client.watchlist.js', import.meta.url), 'utf8');
 
 console.log('产物:');
 check(indexJs.trim() !== '', 'lib/index.js 非空');
 check(clientJs.trim() !== '', 'lib/client.js 非空');
+check(chunkJs.trim() !== '', 'lib/client.watchlist.js 非空');
 check(
   clientJs.startsWith(`window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => {`),
   'ModuleLoader id 与包名一致',
 );
+check(
+  chunkJs.startsWith(`window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, chunk: "client.watchlist.js", factory: (require) => {`),
+  'chunk banner 的包名与文件名一致',
+);
+check(clientJs.includes('client.watchlist.js') && clientJs.includes('.async('), '父 bundle 通过 require.async 取 chunk');
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(clientJs), '客户端产物没有运行期 import 核心');
+check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(chunkJs), 'chunk 没有运行期 import 核心');
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(indexJs), 'host 产物没有运行期 import 核心');
-check(clientJs.includes('Grid Lite'), 'Grid Lite 已打包');
+check(chunkJs.includes('Grid Lite'), 'Grid Lite 已打包');
 check(clientJs.includes('hcg-container'), 'Grid Lite 样式已打包');
-check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs), '运行时零 CDN');
+check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(`${clientJs}\n${chunkJs}`), '运行时零 CDN');
 
 console.log('清单:');
 check(existsSync(new URL(`../${pkg.main}`, import.meta.url)), `main 指向的文件存在(${pkg.main})`);
 check(existsSync(new URL('../cordis.patch.yml', import.meta.url)), 'cordis.patch.yml 存在');
 check(pkg.exports?.['./client'] === './lib/client.js', 'exports["./client"] 指向客户端产物');
 check((pkg.files ?? []).includes('lib/client.js'), 'files 含 lib/client.js');
+check((pkg.files ?? []).includes('lib/client.watchlist.js'), 'files 含 lib/client.watchlist.js');
 check((pkg.files ?? []).includes('locale/*.json'), 'files 含 locale/*.json');
 check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
 check((pkg.dsh?.client?.inject ?? []).includes('dsh-invest'), 'dsh.client.inject 含 dsh-invest');

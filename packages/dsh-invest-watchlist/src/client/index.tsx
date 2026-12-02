@@ -33,7 +33,7 @@ import {
   WATCHLIST_WINDOW_ID,
 } from './constants.ts';
 import { makeSettingsCard } from './components/settings-card.tsx';
-import { WatchlistSurface } from './components/watchlist-surface.tsx';
+import { LazyWatchlistSurface } from './lazy-watchlist-surface.tsx';
 import { makeWatchlistWindow } from './window.tsx';
 import { chartSymbolOf } from './symbol.ts';
 import { builtInColumns } from './columns.ts';
@@ -272,7 +272,7 @@ export function apply(ctx: ClientCtx): void {
     const scope: InvestScope = sessionId === undefined
       ? { kind: 'global', workspaceId: null, sessionId: null }
       : { kind: 'workspace', workspaceId: null, sessionId };
-    return createElement(WatchlistSurface, {
+    return createElement(LazyWatchlistSurface, {
       ctx,
       scope,
       // 保活页面切走后容器是 0×0:面板自己的可见性观察会停表、停订阅、暂停详情。
@@ -498,7 +498,7 @@ export function apply(ctx: ClientCtx): void {
                 observer?.disconnect();
                 observer = undefined;
                 root = createRoot(container);
-                root.render(createElement(WatchlistSurface, {
+                root.render(createElement(LazyWatchlistSurface, {
                   ctx,
                   /*
                    * 有会话 id 就是「这个会话的工作区」,即使 `api.workspace` 还没到

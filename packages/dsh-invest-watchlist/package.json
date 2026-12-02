@@ -26,6 +26,7 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/client.watchlist.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -69,7 +70,7 @@
     "test:watch": "vitest",
     "verify": "node scripts/verify.mjs",
     "verify:plugin": "node scripts/verify-plugin.mjs",
-    "check": "node --check lib/index.js && node --check lib/client.js",
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/client.watchlist.js",
     "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify && pnpm run verify:plugin && pnpm run test",
     "prepublishOnly": "pnpm run check:all"
   },

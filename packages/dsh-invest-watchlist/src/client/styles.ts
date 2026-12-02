@@ -27,7 +27,8 @@ const CSS = `
  * 菜单是 fixed 定位、必须脱离 container-type 包含块,所以它不在根里,拿不到根上的
  * 自定义属性 —— 不挂一份的话菜单背景/边框/文字全会失效。
  */
-.dsh-invest-watchlist-root {
+.dsh-invest-watchlist-root,
+.dsh-invest-watchlist-chunk {
   --wl-up: #f6465d;
   --wl-down: #0ecb81;
   --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -56,6 +57,33 @@ const CSS = `
   --wl-accent-strong: #3b6fe0;
   --wl-live: var(--dsw-alias-state-success-primary, #0ecb81);
   --wl-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
+}
+
+.dsh-invest-watchlist-chunk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 160px;
+  height: 100%;
+  box-sizing: border-box;
+  color: var(--wl-text-soft);
+  font-size: 13px;
+}
+
+.dsh-invest-watchlist-chunk-retry {
+  padding: 4px 12px;
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+  background: var(--wl-bg-soft);
+  color: var(--wl-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-chunk-retry:hover {
+  background: var(--wl-bg-hover);
 }
 
 .dsh-invest-watchlist-root {

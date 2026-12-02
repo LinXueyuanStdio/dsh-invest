@@ -23,6 +23,12 @@ describe('包清单', () => {
     expect((pkg['dsh'] as { client: { inject: string[] } }).client.inject).toContain('dsh-invest');
   });
 
+  it('发布内容含主表 chunk', async () => {
+    const pkg = JSON.parse(await read('package.json')) as { files: string[] };
+    expect(pkg.files).toContain('lib/client.js');
+    expect(pkg.files).toContain('lib/client.watchlist.js');
+  });
+
   it('cordis.patch.yml 的 insert 用完整包名', async () => {
     const patch = await read('cordis.patch.yml');
     expect(patch).toContain('id: dsh-invest-watchlist');
