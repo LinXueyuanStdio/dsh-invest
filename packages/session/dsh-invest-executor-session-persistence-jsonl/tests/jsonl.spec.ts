@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import {
   parseExecutorSessionHeader,
@@ -86,6 +86,20 @@ test('create writes nothing; the first append materializes header-first', async 
 
   expect((await persistence.read('exs_1')).map((event) => event.seq)).toEqual([1, 2]);
   expect(await persistence.readHeader!('exs_1')).toEqual(header('exs_1'));
+  await writer.close();
+});
+
+test('根目录本身是一个会话（全局实盘）时也能列出、读回', async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'executor-jsonl-'));
+  roots.push(parent);
+  const root = join(parent, 'live');
+  await mkdir(root);
+  const persistence = createJsonlExecutorSessionPersistence({ root });
+  const writer = await persistence.create(header('live'));
+  await writer.flush();
+  expect(await persistence.list()).toEqual([{ sessionId: 'live', createdAt: 1762596180000, lastSeq: 0, state: 'created', agents: ['a1'] }]);
+  // 文件就在 root，不再多一层 live/。
+  expect(sessionDirectory(root, 'live')).toBe(resolve(root));
   await writer.close();
 });
 

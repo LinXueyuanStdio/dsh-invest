@@ -127,11 +127,58 @@ describe('key 归一', () => {
     }
   });
 
-  test('两个 kind 都登记成结构化 key', () => {
+  test('三个 kind 都登记成结构化 key', () => {
     expect(EXECUTOR_KIND_INFOS.map((info) => [info.id, info.delivery])).toEqual([
       ['exec-view', 'latest'],
       ['exec-journal', 'journal'],
+      ['exec-equity', 'latest'],
     ]);
+  });
+});
+
+describe('exec-equity', () => {
+  test('订阅时算一次，日志里出现成交后重算一次', async () => {
+    const journal = feed<unknown>();
+    const scheduler = manualSchedule();
+    const calls: string[] = [];
+    const api = {
+      async snapshot() { return { asOfSeq: 5 } as unknown as { asOfSeq: number }; },
+      journal: () => journal.iterable,
+      eventStream: async function* () { /* 未用 */ },
+    } as unknown as ExecutorSessionApi;
+    const planners = createExecutorPlanners({
+      apiFor: async () => api,
+      schedule: scheduler.schedule,
+      equityOf: async (sessionId) => {
+        calls.push(sessionId);
+        return [{ at: 1, accountId: 'a1', equity: 100, cash: 100, positionsValue: 0 }];
+      },
+    });
+    const rec = recorder();
+    const plan = await planners.get('exec-equity')!({
+      kind: 'exec-equity', key: { sessionId: 'es_1' }, sessionId: 's1', sink: rec.sink, signal: new AbortController().signal,
+    });
+    const handle = await plan.open(rec.sink);
+    await flush();
+    expect(calls).toEqual(['es_1']);
+    expect(rec.frames).toEqual([{ points: [{ at: 1, accountId: 'a1', equity: 100, cash: 100, positionsValue: 0 }] }]);
+
+    journal.push({ type: 'entry', entry: { type: 'fill/fill', seq: 6, time: 2 } });
+    await flush();
+    expect(calls).toHaveLength(1);
+    scheduler.run();
+    await flush();
+    expect(calls).toEqual(['es_1', 'es_1']);
+    handle.stop();
+  });
+
+  test('没有 equityOf 时给 not-implemented', async () => {
+    const planners = createExecutorPlanners({
+      apiFor: async () => ({} as ExecutorSessionApi),
+    });
+    await expect(planners.get('exec-equity')!({
+      kind: 'exec-equity', key: { sessionId: 'es_1' }, sessionId: 's1', sink: recorder().sink, signal: new AbortController().signal,
+    })).rejects.toMatchObject({ code: 'not-implemented' });
   });
 });
 

@@ -35,6 +35,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import {
@@ -202,7 +203,6 @@ import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, t
 import { createExecutorBridge, type ExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ApprovalGate, RiskGate } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
-import { sessionDirectory } from 'dsh-invest-executor-session-persistence-jsonl';
 import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import { createSqliteExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-sqlite';
 import type { ReconcileReport } from './host/trading/executor-session-contract.ts';
@@ -212,7 +212,7 @@ import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
-import { createExecutorSessionEquityStore, type ExecutorSessionEquityStore } from './host/trading/executor-session-equity.ts';
+import { aggregateEquity, buildEquityHistory, type AccountEquityPoint } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
 import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
@@ -4249,6 +4249,32 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 工作区路径写在 header 的 `policies.live` 里。
    */
   const liveDataDir = (): string => join(globalInvestDir(), 'live');
+
+  /**
+   * 旧版实盘目录多一层：`~/.dsh/invest/live/live`。新版会话目录就是数据根本身，
+   * 旧目录里只剩两样已知 sidecar（会话锁与已废弃的权益采样）。旧锁还活着时不动它。
+   */
+  async function cleanupLegacyLiveDirectory(root: string): Promise<void> {
+    const legacy = join(root, LIVE_EXECUTOR_SESSION_ID);
+    const entries = await readdir(legacy, { withFileTypes: true }).catch(() => undefined);
+    if (entries === undefined || entries.length === 0) return;
+    const known = new Set(['session.lock', 'equity.jsonl']);
+    if (entries.some((entry) => !entry.isFile() || !known.has(entry.name))) return;
+    try {
+      const record = JSON.parse(await readFile(join(legacy, 'session.lock'), 'utf8')) as { readonly pid?: unknown };
+      const pid = record.pid;
+      if (typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0) {
+        process.kill(pid, 0);
+        return;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return;
+    }
+    await rm(legacy, { recursive: true, force: true }).catch(() => undefined);
+  }
+  void cleanupLegacyLiveDirectory(liveDataDir()).catch((error: unknown) => {
+    log.warn(`[dsh-invest] 清理旧实盘会话目录失败:${describeError(error)}`);
+  });
   let livePersistence: ExecutorSessionPersistence | undefined;
   const livePersistenceFor = (): ExecutorSessionPersistence => {
     livePersistence ??= createSqliteExecutorSessionPersistence({
@@ -4374,24 +4400,41 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     executorApis.set(`${stack.key}\u0000${id}`, api);
     return api;
   };
-  const executorEquityStores = new Map<string, ExecutorSessionEquityStore>();
-  const equityStoreForData = (dataDir: string): ExecutorSessionEquityStore => {
-    const cached = executorEquityStores.get(dataDir);
-    if (cached !== undefined) return cached;
-    const store = createExecutorSessionEquityStore({
-      fileOf: (executorSessionId) => join(sessionDirectory(dataDir, executorSessionId), 'equity.jsonl'),
-    });
-    executorEquityStores.set(dataDir, store);
-    return store;
-  };
-  const equityStoreFor = (root: string): ExecutorSessionEquityStore =>
-    equityStoreForData(join(investDir(root), 'executor-sessions'));
   /**
-   * 执行会话的权益曲线：每次读取时把当前账户快照落一条采样，再按 agent/账户过滤返回。
-   *
-   * 采样点是「读到账户快照的时刻」的事实；不拿成交价重算。`hints.sessionId` 是发起读取的
-   * agent session，跟着采样点落盘，供界面按 agent 切换查看。
+   * 执行会话的权益历史：从会话日志里的 venue 快照（book/reconcile）与成交重放，
+   * 用持仓标的的历史收盘价把快照之间补出来。日志本身就是数据库里的那一份。
    */
+  const equityHistoryFor = async (root: string, executorSessionId: string): Promise<readonly AccountEquityPoint[]> => {
+    const stack = isLiveExecutorSession(executorSessionId) ? await liveStackFor(root) : executorStackFor(root);
+    const [header, events] = await Promise.all([
+      stack.persistence.readHeader(executorSessionId).catch(() => undefined),
+      stack.persistence.read(executorSessionId).catch(() => []),
+    ]);
+    if (header === undefined || events.length === 0) return [];
+    const executors = executorsForRoot(root);
+    const barsFor = new Map<string, Promise<readonly { readonly at: number; readonly price: number }[]>>();
+    const marksOf = (instrument: string): Promise<readonly { readonly at: number; readonly price: number }[]> => {
+      const cached = barsFor.get(instrument);
+      if (cached !== undefined) return cached;
+      const bars = barsCacheFor(root).marks(tickerOf(instrument)).catch(() => []);
+      barsFor.set(instrument, bars);
+      return bars;
+    };
+    return await buildEquityHistory({
+      events,
+      accounts: header.accounts.map((account) => ({
+        accountId: account.accountId,
+        // 执行器没加载时退回 id 的市场段（`live:binance:spot`）；未知按衍生品处理。
+        market: (executors.get(account.executorId)?.marketType ?? parseExecutorId(account.executorId).marketType) === 'spot'
+          ? 'spot'
+          : 'perp',
+        ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
+      })),
+      marksOf: (_accountId, instrument) => marksOf(instrument),
+      now: Date.now(),
+    });
+  };
+  /** HTTP 读：按账户过滤并汇总成一条曲线（agent 参数保留但不再有采样归属）。 */
   const executorEquityFor = async (
     hints: WorkspaceHints,
     executorSessionId: string,
@@ -4402,35 +4445,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
-    const store = isLiveExecutorSession(executorSessionId) ? equityStoreForData(liveDataDir()) : equityStoreFor(root);
-    const api = await executorApiFor(root, executorSessionId).catch(() => undefined);
-    const view = api === undefined ? undefined : await api.snapshot(executorSessionId).catch(() => undefined);
-    if (view !== undefined) {
-      const at = Date.now();
-      const agentSessionId = typeof hints.sessionId === 'string' && hints.sessionId !== '' ? hints.sessionId : undefined;
-      const points = view.accounts.flatMap((account) => {
-        const equity = Number(account.equity);
-        if (!Number.isFinite(equity)) return [];
-        const positionsValue = view.positions
-          .filter((position) => position.accountId === account.accountId)
-          .reduce((sum, position) => sum + (Number(position.notional) || 0), 0);
-        return [{
-          at,
-          accountId: account.accountId,
-          ...(agentSessionId === undefined ? {} : { agentSessionId }),
-          equity,
-          cash: equity - positionsValue,
-          positionsValue,
-        }];
-      });
-      await store.sample(executorSessionId, points).catch(() => undefined);
-    }
-    const points = await store.read(executorSessionId, {
-      ...(options.agent === undefined ? {} : { agent: options.agent }),
-      ...(options.account === undefined ? {} : { account: options.account }),
-      ...(options.limit === undefined ? {} : { limit: options.limit }),
-    }).catch(() => []);
-    return { points: points.map(({ at, equity, cash, positionsValue }) => ({ at, equity, cash, positionsValue })) };
+    const points = await equityHistoryFor(root, executorSessionId).catch(() => []);
+    return {
+      points: aggregateEquity(points, {
+        ...(options.account === undefined ? {} : { account: options.account }),
+        ...(options.limit === undefined ? {} : { limit: options.limit }),
+      }),
+    };
+  };
+  /** mux 的 `exec-equity`：订阅方拿按账户的点，账户筛选留在客户端。 */
+  const executorEquitySeriesFor = async (
+    agentSessionId: string | undefined,
+    executorSessionId: string,
+  ): Promise<readonly AccountEquityPoint[]> => {
+    const root = await resolveWorkspace.resolve({
+      ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }),
+    });
+    return await equityHistoryFor(root, executorSessionId);
   };
   const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi> => {
     const root = await resolveWorkspace.resolve({
@@ -5674,6 +5705,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           });
           const executorPlanners = createExecutorPlanners({
             apiFor: (sessionId) => executorSessionsFor(sessionId === undefined ? {} : { sessionId }),
+            equityOf: (sessionId, agentSessionId) => executorEquitySeriesFor(agentSessionId, sessionId),
           });
           /*
            * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后由成交 append 与
@@ -5753,7 +5785,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             },
             ...EXECUTOR_KIND_INFOS.map((info) => ({
               info,
-              plan: executorPlanners.get(info.id as 'exec-view' | 'exec-journal') as MuxPlanner,
+              plan: executorPlanners.get(info.id as 'exec-view' | 'exec-journal' | 'exec-equity') as MuxPlanner,
             })),
             { info: QUOTES_KIND_INFO, plan: quotesPlanner },
             { info: PORTFOLIOS_KIND_INFO, plan: portfoliosPlanner },

@@ -537,9 +537,27 @@ export interface ExecutorJournalHandlers {
  *  - `err`（可重试）只经 `onError` 报一次，订阅还在，页面不该据此改状态；
  *  - 只有连接层放弃（`down`）才把这条订阅判死，页面据此切到降级轮询。
  */
+/** 权益曲线的一个点；带账户 id 是为了让页面自己筛选/汇总。 */
+export interface ExecutorEquityPointView {
+  readonly at: number;
+  readonly equity: number;
+  readonly cash: number;
+  readonly positionsValue: number;
+  readonly accountId?: string;
+}
+
+/** 权益曲线推送的处理面。 */
+export interface ExecutorEquityHandlers {
+  onPoints(points: readonly ExecutorEquityPointView[]): void;
+  onError?(error: Error): void;
+  onDown?(): void;
+}
+
 export interface ExecutorPort {
   subscribeView(sessionId: string, fromSeq: number, handlers: ExecutorViewHandlers): () => void;
   subscribeJournal(sessionId: string, fromSeq: number, handlers: ExecutorJournalHandlers): () => void;
+  /** 权益历史由宿主合成；只在日志变化时推，不由页面轮询。 */
+  subscribeEquity(sessionId: string, handlers: ExecutorEquityHandlers): () => void;
   readonly connected: boolean;
 }
 
@@ -658,6 +676,51 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
       };
       start(true, fromSeq);
       signalDown(handlers);
+      return () => {
+        reported = true;
+        sub?.stop();
+      };
+    },
+    subscribeEquity(sessionId, handlers) {
+      let reported = false;
+      let sub: MuxSubscription | undefined;
+      const fail = (error: Error): void => {
+        if (reported) return;
+        reported = true;
+        sub?.stop();
+        handlers.onError?.(error);
+      };
+      sub = client.subscribe({ kind: 'exec-equity', key: { sessionId } }, {
+        onFrame(payload) {
+          const record = recordOf(payload);
+          const raw = record?.['points'];
+          if (!Array.isArray(raw)) return;
+          const points: ExecutorEquityPointView[] = [];
+          for (const row of raw) {
+            const item = recordOf(row);
+            if (item === undefined) continue;
+            const at = item['at'];
+            const equity = item['equity'];
+            const cash = item['cash'];
+            const positionsValue = item['positionsValue'];
+            const accountId = item['accountId'];
+            if (typeof at !== 'number' || typeof equity !== 'number') continue;
+            if (typeof cash !== 'number' || typeof positionsValue !== 'number') continue;
+            points.push({
+              at, equity, cash, positionsValue,
+              ...(typeof accountId === 'string' && accountId !== '' ? { accountId } : {}),
+            });
+          }
+          handlers.onPoints(points);
+        },
+        onStatus(status) {
+          if (status === 'down') handlers.onDown?.();
+        },
+        onError(code, message) {
+          fail(new Error(`executor-equity-${code}:${message}`));
+        },
+      });
+      if (gaveUp) signalDown(handlers);
       return () => {
         reported = true;
         sub?.stop();

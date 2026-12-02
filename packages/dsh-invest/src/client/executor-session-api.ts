@@ -70,12 +70,70 @@ export interface ExecutorEquityQuery {
   readonly limit?: number;
 }
 
-/** 一条权益采样；`EquityPoint` 的 wire 形状。 */
+/** 一条权益点；`EquityPoint` 的 wire 形状。 */
 export interface ExecutorEquityPointView {
   readonly at: number;
   readonly equity: number;
   readonly cash: number;
   readonly positionsValue: number;
+  /** 合成时按账户给；HTTP 汇总结果没有这个字段。 */
+  readonly accountId?: string;
+}
+
+/** 权益曲线的推送处理面。 */
+export interface ExecutorEquityHandlers {
+  onPoints(points: readonly ExecutorEquityPointView[]): void;
+  onError?(error: Error): void;
+  /** mux 连接层放弃；页面可以切一次降级读取。 */
+  onDown?(): void;
+}
+
+/**
+ * 把按账户的点按账户过滤，并按时刻汇总成一条曲线。
+ * @param points - 宿主推来的点（可能带 accountId）。
+ * @param account - 只看这个账户；省略 = 全部相加。
+ * @returns 升序的曲线点。
+ */
+export function equitySeriesOf(
+  points: readonly ExecutorEquityPointView[],
+  account?: string,
+): readonly { readonly at: number; readonly equity: number; readonly cash: number; readonly positionsValue: number }[] {
+  const filtered = account === undefined || account === ''
+    ? points
+    : points.filter((point) => point.accountId === account);
+  const byAt = new Map<number, { equity: number; cash: number; positionsValue: number }>();
+  for (const point of filtered) {
+    if (!Number.isFinite(point.at) || !Number.isFinite(point.equity)) continue;
+    const current = byAt.get(point.at) ?? { equity: 0, cash: 0, positionsValue: 0 };
+    byAt.set(point.at, {
+      equity: current.equity + point.equity,
+      cash: current.cash + point.cash,
+      positionsValue: current.positionsValue + point.positionsValue,
+    });
+  }
+  return [...byAt.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([at, value]) => ({ at, ...value }));
+}
+
+/**
+ * 订阅权益曲线。
+ *
+ * 宿主按会话日志合成、在日志变化后推一帧新的完整序列；页面不轮询。
+ * @param executorSessionId - 会话 id。
+ * @param handlers - 点与错误。
+ * @returns 退订。
+ */
+export function subscribeExecutorEquity(
+  executorSessionId: string,
+  handlers: ExecutorEquityHandlers,
+): () => void {
+  const port = muxExecutorPort();
+  if (port === undefined) {
+    handlers.onDown?.();
+    return () => { /* 没有端口可停 */ };
+  }
+  return port.subscribeEquity(executorSessionId, handlers);
 }
 
 export function readExecutorSessionEquity(

@@ -1,60 +1,112 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
-import { createExecutorSessionEquityStore } from '../../../src/host/trading/executor-session-equity.ts';
+import { describe, expect, it } from 'vitest';
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import { aggregateEquity, buildEquityHistory, type EquityAccount } from '../../../src/host/trading/executor-session-equity.ts';
 
-const roots: string[] = [];
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-async function fixture(options: { minIntervalMs?: number; maxPoints?: number } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'equity-'));
-  roots.push(root);
-  let clock = 1_000;
-  const store = createExecutorSessionEquityStore({
-    fileOf: (id) => join(root, `${id}.jsonl`),
-    now: () => clock,
-    ...options,
-  });
-  return { root, store, advance: (ms: number) => { clock += ms; } };
+function ev(seq: number, at: number, type: string, data: Record<string, unknown>): ExecutorEvent {
+  return { v: 2, seq, at, type, data } as unknown as ExecutorEvent;
 }
 
-const point = (at: number, accountId: string, equity: number, agentSessionId?: string) => ({
-  at, accountId, equity, cash: equity, positionsValue: 0,
-  ...(agentSessionId === undefined ? {} : { agentSessionId }),
-});
+const PERP = 'acct-perp';
+const SPOT = 'acct-spot';
 
-it('samples once per account inside the throttle window', async () => {
-  const { store, advance } = await fixture({ minIntervalMs: 15_000 });
-  await store.sample('es_1', [point(1_000, 'a1', 100, 'agent-1'), point(1_000, 'a2', 200, 'agent-1')]);
-  advance(5_000);
-  await store.sample('es_1', [point(6_000, 'a1', 110, 'agent-1')]);
-  expect(await store.read('es_1')).toHaveLength(2);
-  advance(10_000);
-  await store.sample('es_1', [point(16_000, 'a1', 120, 'agent-1')]);
-  expect((await store.read('es_1')).map((row) => row.equity)).toEqual([100, 200, 120]);
-});
+function snapshot(seq: number, at: number, accountId: string, cash: number, equity: number, positions: readonly unknown[]): ExecutorEvent {
+  return ev(seq, at, 'book/snapshot', {
+    executorId: 'e1', accountId, source: 'venue',
+    positions, balances: { currency: 'USDT', cash, equity },
+  });
+}
 
-it('filters by agent and account and keeps the last N points', async () => {
-  const { store, advance } = await fixture({ minIntervalMs: 0 });
-  for (let index = 0; index < 5; index += 1) {
-    await store.sample('es_1', [point(1_000 + index, 'a1', 100 + index, index % 2 === 0 ? 'agent-1' : 'agent-2')]);
-    advance(1);
-  }
-  expect((await store.read('es_1', { agent: 'agent-1' })).map((row) => row.equity)).toEqual([100, 102, 104]);
-  expect((await store.read('es_1', { account: 'a1', limit: 2 })).map((row) => row.equity)).toEqual([103, 104]);
-  expect(await store.read('es_1', { agent: 'missing' })).toEqual([]);
-});
+function fill(seq: number, at: number, accountId: string, instrument: string, side: 'buy' | 'sell', qty: number, price: number, fee = 0): ExecutorEvent {
+  return ev(seq, at, 'fill/fill', {
+    fillId: `f${seq}`, orderId: `o${seq}`, clientOrderId: `o${seq}`,
+    executorId: 'e1', accountId, mode: 'paper',
+    instrument, side, qty, price, fee, source: 'session',
+  });
+}
 
-it('ignores broken lines and trims beyond the point cap', async () => {
-  const { root, store, advance } = await fixture({ minIntervalMs: 0, maxPoints: 3 });
-  for (let index = 0; index < 5; index += 1) {
-    await store.sample('es_1', [point(1_000 + index, 'a1', 100 + index)]);
-    advance(1);
-  }
-  await writeFile(join(root, 'es_1.jsonl'), `${await readFile(join(root, 'es_1.jsonl'), 'utf8')}{broken\n`, 'utf8');
-  expect((await store.read('es_1')).map((row) => row.equity)).toEqual([102, 103, 104]);
-  expect(await store.read('missing')).toEqual([]);
+const PERP_ACCOUNT: EquityAccount = { accountId: PERP, market: 'perp' };
+const SPOT_ACCOUNT: EquityAccount = { accountId: SPOT, market: 'spot' };
+
+describe('权益历史', () => {
+  it('永续：快照为锚，成交后按浮盈累加，平仓实现计入权益', async () => {
+    const events = [
+      snapshot(1, 2_000, PERP, 100, 110, [{ instrument: 'BTC/USDT:USDT', qty: 1, avg: 100, mark: 110 }]),
+      fill(2, 3_000, PERP, 'BTC/USDT:USDT', 'buy', 1, 120),
+      fill(3, 4_000, PERP, 'BTC/USDT:USDT', 'sell', 2, 130, 1),
+    ];
+    const points = await buildEquityHistory({
+      events,
+      accounts: [PERP_ACCOUNT],
+      marksOf: async () => [],
+      now: 5_000,
+    });
+    const at = (time: number) => points.find((point) => point.at === time)!;
+    expect(at(2_000)).toMatchObject({ equity: 110, cash: 100, positionsValue: 110 });
+    // 加仓后：cash 不动，浮盈 2×120−1×100−1×120 = 20（相对快照的浮盈 +10）。
+    expect(at(3_000)).toMatchObject({ equity: 120, cash: 100, positionsValue: 240 });
+    // 平掉 2 张 @130：已实现 (130−110)×2 −1 手续费 = 39；权益 110+39+(0−10) = 139。
+    expect(at(4_000)).toMatchObject({ equity: 139, cash: 139, positionsValue: 0 });
+  });
+
+  it('现货：现金随成交变化，权益 = 现金 + 持仓市值', async () => {
+    const events = [
+      snapshot(1, 2_000, SPOT, 1_000, 1_500, [{ instrument: 'BTC/USDT', qty: 1, avg: 500, mark: 500 }]),
+      fill(2, 3_000, SPOT, 'BTC/USDT', 'buy', 1, 600),
+    ];
+    const points = await buildEquityHistory({
+      events,
+      accounts: [SPOT_ACCOUNT],
+      marksOf: async () => [{ at: 4_000, price: 700 }],
+      now: 5_000,
+    });
+    const at = (time: number) => points.find((point) => point.at === time)!;
+    expect(at(2_000)).toMatchObject({ equity: 1_500, cash: 1_000, positionsValue: 500 });
+    expect(at(3_000)).toMatchObject({ equity: 1_600, cash: 400, positionsValue: 1_200 });
+    // bar 收盘 700：2×700=1400 + 现金 400。
+    expect(at(4_000)).toMatchObject({ equity: 1_800, cash: 400, positionsValue: 1_400 });
+  });
+
+  it('没有 venue 快照时用 header 初始资金起算（paper）', async () => {
+    const points = await buildEquityHistory({
+      events: [
+        ev(1, 1_000, 'session/created', { by: 'test' }),
+        fill(2, 1_500, PERP, 'ETH/USDT:USDT', 'buy', 1, 100),
+      ],
+      accounts: [{ accountId: PERP, market: 'perp', initialCash: 1_000 }],
+      marksOf: async () => [{ at: 2_000, price: 110 }],
+      now: 3_000,
+    });
+    expect(points.at(-1)).toMatchObject({ equity: 1_010, cash: 1_000, positionsValue: 110 });
+  });
+
+  it('多账户按时刻汇总，可按账户过滤', async () => {
+    const events = [
+      snapshot(1, 2_000, PERP, 100, 110, [{ instrument: 'BTC/USDT:USDT', qty: 1, avg: 100, mark: 110 }]),
+      snapshot(2, 2_000, SPOT, 1_000, 1_500, [{ instrument: 'BTC/USDT', qty: 1, avg: 500, mark: 500 }]),
+    ];
+    const points = await buildEquityHistory({
+      events,
+      accounts: [PERP_ACCOUNT, SPOT_ACCOUNT],
+      marksOf: async () => [],
+      now: 3_000,
+    });
+    expect(aggregateEquity(points, { limit: 1 }).at(-1)).toMatchObject({ equity: 1_610, cash: 1_100, positionsValue: 610 });
+    expect(aggregateEquity(points, { account: SPOT })).toEqual([
+      { at: 2_000, equity: 1_500, cash: 1_000, positionsValue: 500 },
+      { at: 3_000, equity: 1_500, cash: 1_000, positionsValue: 500 },
+    ]);
+  });
+
+  it('时间轴超过上限时等距抽样，首尾保留', async () => {
+    const points = await buildEquityHistory({
+      events: [snapshot(1, 1_000, SPOT, 10, 10, [])],
+      accounts: [SPOT_ACCOUNT],
+      marksOf: async () => Array.from({ length: 50 }, (_, index) => ({ at: 2_000 + index * 1_000, price: 1 })),
+      now: 60_000,
+      maxPoints: 10,
+    });
+    expect(points.length).toBeLessThanOrEqual(10);
+    expect(points[0]?.at).toBe(1_000);
+    expect(points.at(-1)?.at).toBe(60_000);
+  });
 });

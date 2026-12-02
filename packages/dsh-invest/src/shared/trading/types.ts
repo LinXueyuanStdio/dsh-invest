@@ -650,10 +650,10 @@ export interface AccountSummary {
 }
 
 /**
- * Executor Session 的账户权益曲线上的一个采样点。
+ * Executor Session 的账户权益曲线上的一个点。
  *
- * 权益是**账户**的事实,不是成交派生:场外转入/转出、资金费率、手续费都会让它
- * 与「成交重放」对不上。所以点由 host 在读到账户快照时追加,不由客户端用成交算。
+ * 由宿主从会话日志里的 venue 快照（book/reconcile）与成交重放合成，快照之间用
+ * 持仓标的的历史收盘价标市值；不是按读取时刻采的样。
  */
 export interface EquityPoint {
   /** 采样时刻(epoch 毫秒)。 */

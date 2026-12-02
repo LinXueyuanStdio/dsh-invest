@@ -242,7 +242,7 @@ it('offers join at the title tail only for a session that is not linked', async 
   vi.unstubAllGlobals();
 });
 
-it('filters the equity curve by agent and account', async () => {
+it('renders the equity curve from the read fallback and re-reads on account change', async () => {
   const linkedView = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1'] } };
   const calls: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
@@ -260,24 +260,19 @@ it('filters the equity curve by agent and account', async () => {
   const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
   await flush(async () => { await Promise.resolve(); });
   await flush(() => { (page.query('[data-view-tab="trade"]') as HTMLButtonElement).click(); });
-  const agent = page.query('[data-equity-agent]') as HTMLSelectElement;
+  // 没有 mux 端口时退化成一次读取；agent 筛选已随采样一起退役。
+  expect(page.query('[data-equity-agent]')).toBeNull();
   const account = page.query('[data-equity-account]') as HTMLSelectElement;
-  expect(agent).not.toBeNull();
   expect(account).not.toBeNull();
-  expect(agent.options).toHaveLength(2);
-
-  await flush(() => {
-    agent.value = 'agent-1';
-    agent.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await flush(async () => { await Promise.resolve(); });
-  expect(calls.some((url) => url.includes('/equity') && url.includes('agent=agent-1'))).toBe(true);
-
+  const equityCalls = (): number => calls.filter((url) => url.includes('/equity')).length;
+  const before = equityCalls();
   await flush(() => {
     account.value = 'a1';
     account.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await flush(async () => { await Promise.resolve(); });
+  // 降级读的结果没有 accountId，切账户只能重读一次（订阅路径在客户端过滤）。
+  expect(equityCalls()).toBe(before + 1);
   expect(calls.some((url) => url.includes('/equity') && url.includes('account=a1'))).toBe(true);
 
   page.unmount();
