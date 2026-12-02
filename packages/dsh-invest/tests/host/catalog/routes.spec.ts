@@ -49,6 +49,8 @@ function service(): CatalogService {
     registerVenue: () => () => {},
     slotDecls: () => [],
     slots: () => [],
+    revision: () => 7,
+    scheduler: () => ({ running: true, pending: 0, active: 0, queued: 0, inflight: 0, lastTickMs: 0 }),
     slotForVenue: () => undefined,
   };
 }
@@ -84,6 +86,7 @@ describe('catalog routes', () => {
     const { body } = await call('/catalog/status');
     expect(body.index.available).toBe(true);
     expect(body.warming.running).toBe(false);
+    expect(body.scheduler.running).toBe(true);
   });
 
   it('refresh 202，warm 只回报状态、不排队', async () => {

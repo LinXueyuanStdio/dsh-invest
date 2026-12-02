@@ -33,7 +33,7 @@ describe('deriveCatalogSlots', () => {
   it('A 股 ETF 用最后一个交易时段的收盘 + 15m', () => {
     const [slot] = deriveCatalogSlots(manifest(), ['etf']);
     expect(slot?.cadence).toEqual({
-      kind: 'daily', close: '15:00', delayMs: 900_000, timezone: 'Asia/Shanghai',
+      kind: 'daily', close: '15:00', delayMs: 900_000, timezone: 'Asia/Shanghai', period: 'day',
     });
     expect(slot?.needs).toEqual(['ticker', 'assetClass', 'name']);
   });
@@ -85,7 +85,8 @@ describe('deriveCatalogSlots', () => {
       facets: { catalog: { caps: {}, list: async () => [] } },
     }), ['prediction']);
     expect(slot?.limits).toMatchObject({ allowEmpty: true, minRows: 0 });
-    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 24 * 3_600_000 });
+    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 6 * 3_600_000 });
+    expect(slot?.maxRefreshGapMs).toBe(24 * 3_600_000);
   });
 });
 
@@ -97,5 +98,34 @@ describe('deriveCatalogSlots:读取超时', () => {
     expect(declared?.timeoutMs).toBe(900_000);
     const [plain] = deriveCatalogSlots(manifest(), ['etf']);
     expect(plain).not.toHaveProperty('timeoutMs');
+  });
+});
+
+describe('deriveCatalogSlots:支持的周期决定基础节奏', () => {
+  function withTimeframes(timeframes: readonly string[]): VenueManifest {
+    return manifest({
+      facets: {
+        catalog: { caps: { names: true }, list: async () => [] },
+        history: {
+          caps: { timeframes: timeframes as never, pageSize: 100, adjust: ['none'] },
+          fetch: async () => ({ bars: [] }),
+        },
+      },
+    } as Partial<VenueManifest>);
+  }
+
+  it('只有周线走 weekly', () => {
+    const [slot] = deriveCatalogSlots(withTimeframes(['1w', '1M']), ['etf']);
+    expect(slot?.cadence).toMatchObject({ kind: 'daily', period: 'week' });
+  });
+
+  it('只有月线走 monthly', () => {
+    const [slot] = deriveCatalogSlots(withTimeframes(['1M']), ['etf']);
+    expect(slot?.cadence).toMatchObject({ kind: 'daily', period: 'month' });
+  });
+
+  it('含日线或更细仍按日', () => {
+    const [slot] = deriveCatalogSlots(withTimeframes(['1m', '1d']), ['etf']);
+    expect(slot?.cadence).toMatchObject({ kind: 'daily', period: 'day' });
   });
 });

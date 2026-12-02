@@ -247,8 +247,10 @@ function acceptsSymbol(decl: MarketDecl, ticker: string): boolean {
  * @returns 按市场过滤的目录切面。
  */
 export function catalogOf(venue: Venue, markets: readonly MarketDecl[]): CatalogFacet {
+  // 同一家交易所的多个市场共用刷新窗口；与原生 provider 用同一个 group 合并。
+  const group = exchangeIdOfVenue(venue.id);
   return {
-    caps: { markets: markets.map(marketKeyOf) },
+    caps: { markets: markets.map(marketKeyOf), ...(group === undefined ? {} : { group }) },
     async list(market, port): Promise<readonly SymbolRow[]> {
       if (venue.symbols === undefined) throw new Error(`ccxt venue ${venue.id} 没有 symbols。`);
       const decl = markets.find((one) => marketKeyOf(one) === market);

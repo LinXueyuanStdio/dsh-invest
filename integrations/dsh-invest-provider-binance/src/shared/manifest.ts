@@ -257,9 +257,10 @@ async function venueRows(venue: Venue, port: EgressPort): Promise<readonly Symbo
 function catalogOf(
   venueOf: (market: MarketKey) => Venue,
   markets: readonly MarketKey[],
+  group?: string,
 ): CatalogFacet {
   return {
-    caps: { markets },
+    caps: { markets, ...(group === undefined ? {} : { group }) },
     async list(market, port) {
       const rows = await venueRows(venueOf(market), port);
       return catalogRowsOf(rows, market);
@@ -548,7 +549,7 @@ function mainManifest(execution: ExecutionFacet | undefined, privateStream?: Str
       },
     ],
     facets: {
-      catalog: catalogOf(venueOfMarket, READABLE_MARKETS),
+      catalog: catalogOf(venueOfMarket, READABLE_MARKETS, 'binance'),
       history: mergedHistory(),
       snapshot: mergedSnapshot(),
       quote: quoteOf(mergedSnapshot()),

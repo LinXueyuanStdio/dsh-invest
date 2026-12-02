@@ -45,11 +45,10 @@ export function createCatalogPlanner(options: CatalogPlannerOptions): MuxPlanner
       identity,
       delivery: 'latest',
       open: async (sink: MuxSink) => {
-        const report = options.service.report();
         sink.push({
           type: 'snapshot',
-          revision: report.revision,
-          slots: report.slots,
+          revision: options.service.revision(),
+          slots: options.service.slots(),
         });
         const stop = options.service.subscribe((event: CatalogEvent) => {
           if (key.slot !== undefined && event.type === 'slot' && event.slot !== key.slot) return;

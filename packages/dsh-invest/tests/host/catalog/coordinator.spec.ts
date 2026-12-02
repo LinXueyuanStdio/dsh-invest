@@ -18,13 +18,15 @@ function coordinator(claim: boolean) {
   const store = {
     snapshot: () => undefined,
     claim: () => claim,
+    leaseExpiry: () => undefined,
+    revision: () => 1,
     due: () => [],
     nextDueAt: () => undefined,
     gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
     slot: () => undefined,
     schedule: () => {},
     record: () => {},
-    commit: () => ({ generation: 1, rows: 0, digest: '', bytes: 0 }),
+    commit: async () => ({ generation: 1, rows: 0, digest: '', bytes: 0, unchanged: false }),
     report: () => ({ revision: 1, slots: [], sources: [] }),
     release: () => {},
   } as unknown as CatalogStore;
@@ -68,6 +70,8 @@ describe('catalog overlay', () => {
         iterate: async function* () {},
       }),
       claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
       release: () => {},
       due: () => [],
       nextDueAt: () => undefined,
@@ -75,9 +79,9 @@ describe('catalog overlay', () => {
       slot: () => undefined,
       schedule: () => {},
       record: () => {},
-      commit: (input: Parameters<CatalogStore['commit']>[0]) => {
+      commit: async (input: Parameters<CatalogStore['commit']>[0]) => {
         committed.push(input);
-        return { generation: 1, rows: input.rows.length, digest: '', bytes: 0 };
+        return { generation: 1, rows: input.rows.length, digest: '', bytes: 0, unchanged: false };
       },
       report: () => ({ revision: 1, slots: [], sources: [] }),
     } as unknown as CatalogStore;
@@ -119,6 +123,8 @@ describe('catalog demand budget', () => {
     const store = {
       snapshot: () => undefined,
       claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
       release: () => {},
       due: (at: number) => [...pending.values()].filter((row) => row.nextRefreshAt !== undefined && row.nextRefreshAt <= at),
       nextDueAt: () => {
@@ -135,7 +141,7 @@ describe('catalog demand budget', () => {
         });
       },
       record: () => {},
-      commit: () => { throw new Error('should not commit'); },
+      commit: async () => { throw new Error('should not commit'); },
       report: () => ({ revision: 0, slots: [], sources: [] }),
     } as unknown as CatalogStore;
     const registry = {
@@ -156,6 +162,7 @@ describe('catalog demand budget', () => {
       now: () => 1_000,
       warn: () => {},
       budgetPerTick: 1,
+      warmSpacingMs: 0,
     });
     service.start();
     const deadline = Date.now() + 1_500;
@@ -187,6 +194,8 @@ describe('catalog due starvation', () => {
         iterate: async function* () {},
       }),
       claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
       release: () => {},
       due: (at: number) => (state.nextRefreshAt <= at ? [state] : []),
       nextDueAt: () => state.nextRefreshAt,
@@ -198,7 +207,7 @@ describe('catalog due starvation', () => {
         }
       },
       record: () => {},
-      commit: () => ({ generation: 2, rows: 1, digest: '', bytes: 0 }),
+      commit: async () => ({ generation: 2, rows: 1, digest: '', bytes: 0, unchanged: false }),
       gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
       report: () => ({ revision: 1, slots: [], sources: [] }),
     } as unknown as CatalogStore;
@@ -255,10 +264,12 @@ describe('catalog due starvation', () => {
         }
       },
       claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
       release: () => {},
       snapshot: () => undefined,
       record: () => {},
-      commit: () => { throw new Error('should not commit'); },
+      commit: async () => { throw new Error('should not commit'); },
       gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
       report: () => ({ revision: 1, slots: [], sources: [] }),
     } as unknown as CatalogStore;
@@ -304,6 +315,8 @@ describe('catalog egress', () => {
     const store = {
       snapshot: () => undefined,
       claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
       release: () => {},
       due: () => [],
       nextDueAt: () => undefined,
@@ -311,7 +324,7 @@ describe('catalog egress', () => {
       slot: () => undefined,
       schedule: () => {},
       record: () => {},
-      commit: () => ({ generation: 1, rows: 1, digest: '', bytes: 0 }),
+      commit: async () => ({ generation: 1, rows: 1, digest: '', bytes: 0, unchanged: false }),
       report: () => ({ revision: 1, slots: [], sources: [] }),
     } as unknown as CatalogStore;
     const registry = {
@@ -342,6 +355,8 @@ describe('catalog failure backoff', () => {
     const store = {
       snapshot: () => undefined,
       claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
       release: () => {},
       due: () => [],
       nextDueAt: () => undefined,
@@ -356,7 +371,7 @@ describe('catalog failure backoff', () => {
         });
       },
       record: () => {},
-      commit: () => { throw new Error('should not commit'); },
+      commit: async () => { throw new Error('should not commit'); },
       report: () => ({ revision: 0, slots: [], sources: [] }),
     } as unknown as CatalogStore;
     const source = {
@@ -373,6 +388,7 @@ describe('catalog failure backoff', () => {
       fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
       now: () => NOW,
       warn: () => {},
+      groupSpacingMs: 0,
     });
     service.start();
     service.refresh([decl.id]);
@@ -405,14 +421,16 @@ describe('catalog coordinator: 并发通道', () => {
       slot: () => undefined,
       snapshot: () => undefined,
       claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
       release: () => {},
       nextDueAt: () => undefined,
       gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
       schedule: () => {},
       record: () => {},
-      commit: (input: Parameters<CatalogStore['commit']>[0]) => {
+      commit: async (input: Parameters<CatalogStore['commit']>[0]) => {
         committed.push(input.slot.id);
-        return { generation: 1, rows: input.rows.length, digest: '', bytes: 0 };
+        return { generation: 1, rows: input.rows.length, digest: '', bytes: 0, unchanged: false };
       },
       report: () => ({ revision: 1, slots: [], sources: [] }),
     } as unknown as CatalogStore;
@@ -442,6 +460,7 @@ describe('catalog coordinator: 并发通道', () => {
       warn: () => {},
     });
     service.start();
+    service.refresh([...ids]);
     await new Promise((resolve) => { setTimeout(resolve, 100); });
     // 慢 slot 还卡着,其余四个应该已经写完。
     expect(committed.sort()).toEqual(['a', 'b', 'c', 'd']);
@@ -449,5 +468,105 @@ describe('catalog coordinator: 并发通道', () => {
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     expect(committed).toContain('slow');
     await service.stop();
+  });
+});
+
+describe('catalog coordinator: 租约与事件', () => {
+  it('租约被别的进程占着时把下一次推到租约到期，不留在 due 队头', async () => {
+    const scheduled: Array<number | undefined> = [];
+    const state = {
+      id: slot.id, venue: 'sse', market: 'etf', generation: 1, rows: 1,
+      asOf: 1_000, indexedAt: 1_000, bytes: 0, digest: '', state: 'active',
+      stale: false, missing: [], source: 'provider:sse', contributors: [],
+    };
+    const store = {
+      snapshot: () => undefined,
+      claim: () => false,
+      leaseExpiry: () => 9_000,
+      revision: () => 1,
+      release: () => {},
+      due: () => [],
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: () => state,
+      schedule: (_id: string, next: { nextRefreshAt?: number | null }) => {
+        scheduled.push(next.nextRefreshAt ?? undefined);
+      },
+      record: () => {},
+      commit: async () => { throw new Error('should not commit'); },
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const registry = {
+      slot: () => slot, slots: () => [slot], sources: () => [],
+    } as unknown as CatalogSourceRegistry;
+    const service = createCatalogCoordinator({
+      store, registry,
+      arbiter: { order: async () => [] } as unknown as CatalogArbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+    });
+    service.start();
+    service.refresh([slot.id]);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await service.stop();
+    expect(scheduled).toContain(9_000);
+  });
+
+  it('内容没变只发 slot，不发 revision', async () => {
+    const events = createCatalogEventHub();
+    const seen: string[] = [];
+    events.subscribe((event) => seen.push(event.type));
+    const state = {
+      id: slot.id, venue: 'sse', market: 'etf', generation: 1, rows: 1,
+      asOf: 1_000, indexedAt: 1_000, bytes: 0, digest: 'same', state: 'active',
+      stale: false, missing: [], source: 'provider:sse', contributors: [],
+    };
+    const store = {
+      snapshot: () => ({
+        slot: slot.id, generation: 1, asOf: 1_000, stale: false, rows: 1, digest: 'same',
+        iterate: async function* () {},
+      }),
+      claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
+      release: () => {},
+      due: () => [],
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: () => state,
+      schedule: () => {},
+      record: () => {},
+      commit: async () => ({ generation: 1, rows: 1, digest: 'same', bytes: 0, unchanged: true }),
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const source = {
+      id: 'provider:sse:etf',
+      read: async () => ({
+        asOf: 1_000,
+        rows: (async function* () {
+          yield [{ ticker: 'A', market: 'etf', assetClass: 'etf' as const, base: 'A', quote: '' }];
+        })(),
+      }),
+    };
+    const registry = {
+      slot: () => slot, slots: () => [slot], sources: () => [source],
+    } as unknown as CatalogSourceRegistry;
+    const service = createCatalogCoordinator({
+      store, registry,
+      arbiter: { order: async () => [source] } as unknown as CatalogArbiter,
+      events,
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+      groupSpacingMs: 0,
+    });
+    service.start();
+    service.refresh([slot.id]);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await service.stop();
+    expect(seen).toContain('slot');
+    expect(seen).not.toContain('revision');
   });
 });

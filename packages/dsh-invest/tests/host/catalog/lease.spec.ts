@@ -45,10 +45,10 @@ describe('catalog lease', () => {
     expect(b.claim('sse:etf', 'b', 5_000, clock)).toBe(true);
   });
 
-  it('due / schedule / nextDueAt', () => {
+  it('due / schedule / nextDueAt', async () => {
     const { a } = make();
     a.claim('sse:etf', 'a', 60_000, clock);
-    a.commit({
+    await a.commit({
       slot: slot(), owner: 'a', source: 'provider:sse', contributors: [], asOf: clock,
       rows: [row('A')], nextRefreshAt: clock + 1_000,
     });

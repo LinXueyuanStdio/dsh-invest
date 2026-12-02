@@ -181,6 +181,17 @@ export interface CatalogCaps {
    * `/markets?limit=100` 慢一个量级,用缺省值会在走完之前被掐断。
    */
   readonly timeoutMs?: number;
+  /**
+   * 同一上游交易所的分组名。
+   *
+   * 缺省按市场时钟推导；`binance` 与 `ccxt.binance` 这类同一家交易所的两个源
+   * 声明同一个值，协调器会让它们共享刷新窗口并串行读取。
+   */
+  readonly group?: string;
+  /** 基础刷新间隔下限(毫秒)；缺省按市场时钟与支持的周期推导。 */
+  readonly minRefreshIntervalMs?: number;
+  /** 内容长期未变时两次刷新之间的绝对上限(毫秒)；缺省 30 天。 */
+  readonly maxRefreshGapMs?: number;
 }
 
 /** 历史 K 线的能力。 */

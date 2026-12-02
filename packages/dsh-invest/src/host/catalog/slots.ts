@@ -18,6 +18,7 @@ import type {
 } from '../../shared/invest/catalog.ts';
 import { CATALOG_DEFAULT_LIMITS, catalogSlotId } from '../../shared/invest/catalog.ts';
 import type { VenueManifest } from '../../shared/invest/manifest.ts';
+import { periodOfTimeframes } from './clock.ts';
 
 /** 推导参数。 */
 export interface DeriveSlotOptions {
@@ -48,7 +49,7 @@ function retentionOf(softTtlMs: number): CatalogRetention {
 function dailyCadenceOf(
   manifest: VenueManifest,
   market: MarketKey,
-): CatalogCadence | undefined {
+): Extract<CatalogCadence, { kind: 'daily' }> | undefined {
   const decl = manifest.markets.find((one) => {
     try {
       return marketKey(one.family, one.contract) === market;
@@ -125,6 +126,9 @@ export function deriveCatalogSlots(
         : cadence.kind === 'interval'
           ? retentionOf(cadence.softTtlMs)
           : retentionOf(DAY);
+    const caps = catalog.caps;
+    const group = groupOf(manifest, decl);
+    const maxGap = maxGapOf(manifest, caps.maxRefreshGapMs);
     out.push({
       id: catalogSlotId(venue, market),
       venue,
@@ -138,6 +142,9 @@ export function deriveCatalogSlots(
       cadence,
       retention,
       merge: mergeOf(venue, market, options.hasLake === true),
+      group,
+      ...(caps.minRefreshIntervalMs === undefined ? {} : { minRefreshIntervalMs: caps.minRefreshIntervalMs }),
+      ...(maxGap === undefined ? {} : { maxRefreshGapMs: maxGap }),
       /*
        * 预测市场是「事件全量」:一个 venue 的活跃市场就是它的全部目录,行数比
        * 交易所的现货列表高一个量级。上限按能装下全量给,不是产品层面的截断。
@@ -151,14 +158,39 @@ export function deriveCatalogSlots(
   return out;
 }
 
-/** 节奏推导：有时钟的市场跟收盘走，其余按 24 小时。 */
+/** 节奏推导：有时钟的市场跟收盘走，连续市场按资产类别给间隔。 */
 function cadenceFor(
   manifest: VenueManifest,
   market: MarketKey,
   options: DeriveSlotOptions,
 ): CatalogCadence {
   if (options.staticSources === true) return { kind: 'static' };
-  return dailyCadenceOf(manifest, market) ?? intervalCadence(DAY);
+  const daily = dailyCadenceOf(manifest, market);
+  if (daily !== undefined) {
+    const period = periodOfTimeframes(manifest.facets.history?.caps.timeframes);
+    return { ...daily, period };
+  }
+  // 预测市场的活跃事件在盘中也变；其它连续市场按一天。
+  return intervalCadence(manifest.assetClass === 'prediction' ? 6 * HOUR : DAY);
+}
+
+/** 同一上游交易所的分组；由声明覆盖或市场时钟推导。 */
+function groupOf(manifest: VenueManifest, decl: VenueManifest['markets'][number]): string {
+  const declared = manifest.facets.catalog?.caps.group?.trim();
+  if (declared !== undefined && declared !== '') return declared;
+  const clock = decl.clock;
+  if (clock !== undefined && clock.sessions.length > 0) {
+    const sessions = clock.sessions.map((session) => `${session.open}-${session.close}`).join(',');
+    return `clock:${clock.timezone}|${sessions}`;
+  }
+  return `venue:${manifest.id}`;
+}
+
+/** 内容未变时的刷新上限；预测市场封在 24h。 */
+function maxGapOf(manifest: VenueManifest, declared: number | undefined): number | undefined {
+  if (manifest.assetClass !== 'prediction') return declared;
+  const predictionCap = 24 * HOUR;
+  return declared === undefined ? predictionCap : Math.min(declared, predictionCap);
 }
 
 /** 合并策略。 */

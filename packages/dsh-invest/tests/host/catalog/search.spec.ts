@@ -36,9 +36,9 @@ function makeStore(): CatalogStore {
   });
 }
 
-function put(store: CatalogStore, decl: CatalogSlotDecl, rows: readonly CatalogRow[]): void {
+async function put(store: CatalogStore, decl: CatalogSlotDecl, rows: readonly CatalogRow[]): Promise<void> {
   store.claim(decl.id, 'owner', 60_000, clock);
-  store.commit({
+  await store.commit({
     slot: decl, owner: 'owner', source: `provider:${decl.venue}`,
     contributors: [], asOf: clock, rows,
   });
@@ -49,9 +49,9 @@ afterEach(() => {
 });
 
 describe('catalog search', () => {
-  it('搜索 + 游标翻页不重复', () => {
+  it('搜索 + 游标翻页不重复', async () => {
     const store = makeStore();
-    put(store, slot(), [row('BTCUSDT', { base: 'BTC' }), row('ETHUSDT', { base: 'ETH' }), row('BTCUSDC', { base: 'BTC' })]);
+    await put(store, slot(), [row('BTCUSDT', { base: 'BTC' }), row('ETHUSDT', { base: 'ETH' }), row('BTCUSDC', { base: 'BTC' })]);
     const first = store.search({ q: 'BTC', limit: 1 });
     expect(first.rows).toHaveLength(1);
     expect(first.total).toBe(2);
@@ -63,16 +63,16 @@ describe('catalog search', () => {
     expect(third.rows).toHaveLength(0);
   });
 
-  it('get 按 venue/ticker 精确命中', () => {
+  it('get 按 venue/ticker 精确命中', async () => {
     const store = makeStore();
-    put(store, slot(), [row('510050', { name: '50ETF' })]);
+    await put(store, slot(), [row('510050', { name: '50ETF' })]);
     expect(store.get({ venue: 'sse', ticker: '510050' })?.row.name).toBe('50ETF');
     expect(store.get({ venue: 'sse', ticker: 'NOPE' })).toBeUndefined();
   });
 
   it('iterate 按 status 过滤', async () => {
     const store = makeStore();
-    put(store, slot(), [
+    await put(store, slot(), [
       row('A', { status: 'trading' }),
       row('B', { status: 'halted' }),
     ]);
@@ -81,9 +81,9 @@ describe('catalog search', () => {
     expect(rows.map((one) => one.ticker)).toEqual(['A']);
   });
 
-  it('事件标题进搜索匹配列', () => {
+  it('事件标题进搜索匹配列', async () => {
     const store = makeStore();
-    put(store, slot('polymarket:prediction', 'polymarket', 'prediction'), [
+    await put(store, slot('polymarket:prediction', 'polymarket', 'prediction'), [
       row('1', { eventId: 'e1', eventTitle: 'Next Prime Minister of Sweden', outcomeIndex: 0 }),
       row('2', { eventTitle: 'Will it rain?' }),
     ]);
@@ -92,49 +92,49 @@ describe('catalog search', () => {
     expect(hit.total).toBe(1);
   });
 
-  it('stale slot 出现在 staleSlots', () => {
+  it('stale slot 出现在 staleSlots', async () => {
     const store = makeStore();
-    put(store, slot(), [row('A')]);
+    await put(store, slot(), [row('A')]);
     store.schedule('sse:etf', { state: 'stale' });
     expect(store.search({ q: '' }).staleSlots).toEqual(['sse:etf']);
   });
 });
 
 describe('catalog search: FTS', () => {
-  it('3 个字符以上是子串匹配:pepe 命中 1000PEPEUSDT', () => {
+  it('3 个字符以上是子串匹配:pepe 命中 1000PEPEUSDT', async () => {
     const store = makeStore();
-    put(store, slot(), [row('1000PEPEUSDT', { base: '1000PEPE' }), row('ETHUSDT', { base: 'ETH' })]);
+    await put(store, slot(), [row('1000PEPEUSDT', { base: '1000PEPE' }), row('ETHUSDT', { base: 'ETH' })]);
     const hit = store.search({ q: 'pepe' });
     expect(hit.rows.map((one) => one.ticker)).toEqual(['1000PEPEUSDT']);
     expect(hit.total).toBe(1);
   });
 
-  it('短语查询仍然命中整句(事件标题)', () => {
+  it('短语查询仍然命中整句(事件标题)', async () => {
     const store = makeStore();
-    put(store, slot('polymarket:prediction', 'polymarket', 'prediction'), [
+    await put(store, slot('polymarket:prediction', 'polymarket', 'prediction'), [
       row('1', { eventId: 'e1', eventTitle: 'Next Prime Minister of Sweden' }),
       row('2', { eventTitle: 'Another thing' }),
     ]);
     expect(store.search({ q: 'prime minister' }).rows.map((one) => one.ticker)).toEqual(['1']);
   });
 
-  it('短查询退回 LIKE,匹配行为不变', () => {
+  it('短查询退回 LIKE,匹配行为不变', async () => {
     const store = makeStore();
-    put(store, slot(), [row('BTCUSDT', { base: 'BTC' })]);
+    await put(store, slot(), [row('BTCUSDT', { base: 'BTC' })]);
     expect(store.search({ q: 'BT' }).rows.map((one) => one.ticker)).toEqual(['BTCUSDT']);
   });
 
-  it('FTS 语法字符不会让查询报错', () => {
+  it('FTS 语法字符不会让查询报错', async () => {
     const store = makeStore();
-    put(store, slot(), [row('BTC*USDT', { base: 'BTC' })]);
+    await put(store, slot(), [row('BTC*USDT', { base: 'BTC' })]);
     for (const q of ['btc*', 'btc-du', 'btc"x', 'btc (', 'btc]']) {
       expect(() => store.search({ q })).not.toThrow();
     }
   });
 
-  it('v2 的库打开时回填索引(目录不丢)', () => {
+  it('v2 的库打开时回填索引(目录不丢)', async () => {
     const store = makeStore();
-    put(store, slot(), [row('1000PEPEUSDT', { base: '1000PEPE' })]);
+    await put(store, slot(), [row('1000PEPEUSDT', { base: '1000PEPE' })]);
     store.close();
     // 模拟升级前的库:索引表不存在,user_version = 2。
     const file = join(dirs[dirs.length - 1]!, 'catalog.sqlite');

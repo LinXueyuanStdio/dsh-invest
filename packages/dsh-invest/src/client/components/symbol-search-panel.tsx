@@ -1104,23 +1104,30 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     });
   }, [applyWarming, mode, props.api, query]);
 
-  /* 索引模式:监听核心的 catalog DOM 事件;换代/提交后刷新页,不再轮询。 */
+  /* 索引模式:监听核心的 catalog DOM 事件;一批提交只刷一轮,不再每条都拉一次。 */
   useEffect(() => {
     if (mode !== 'index') return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const onEvent = (raw: Event): void => {
       const event = (raw as CustomEvent).detail as { type?: string } | undefined;
       if (event?.type !== 'revision') return;
-      void (async () => {
-        const status = await props.api.catalogStatus();
-        if (!alive.current) return;
-        if (status.ok) applyWarming(status.warming);
-        void refreshLoadedPages();
-        warmLongTail();
-      })();
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void (async () => {
+          const status = await props.api.catalogStatus();
+          if (!alive.current || modeRef.current !== 'index') return;
+          if (status.ok) applyWarming(status.warming);
+          void refreshLoadedPages();
+        })();
+      }, 400);
     };
     window.addEventListener('dsh-invest:catalog', onEvent);
-    return () => { window.removeEventListener('dsh-invest:catalog', onEvent); };
-  }, [applyWarming, mode, props.api, refreshLoadedPages, warmLongTail]);
+    return () => {
+      window.removeEventListener('dsh-invest:catalog', onEvent);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [applyWarming, mode, props.api, refreshLoadedPages]);
 
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();

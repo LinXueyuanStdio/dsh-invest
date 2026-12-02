@@ -63,6 +63,9 @@ export interface CatalogRow {
   readonly outcomeIndex?: number;
 }
 
+/** 目录刷新的基础周期。`week` / `month` 落在该周期最后一个交易日收盘后。 */
+export type CatalogPeriod = 'day' | 'week' | 'month';
+
 /** 刷新节奏。`daily` 的 `close` 是交易所当地 `HH:MM`。 */
 export type CatalogCadence =
   | { readonly kind: 'static' }
@@ -73,6 +76,8 @@ export type CatalogCadence =
       readonly close: string;
       readonly delayMs: number;
       readonly timezone: string;
+      /** 基础周期；缺省 `day`。 */
+      readonly period?: CatalogPeriod;
       /** 额外休市日（`YYYY-MM-DD`，按 timezone 的当地日期）；周末默认休市。 */
       readonly holidays?: readonly string[];
     };
@@ -107,6 +112,12 @@ export interface CatalogSlotDecl {
   readonly cadence: CatalogCadence;
   readonly retention: CatalogRetention;
   readonly merge: CatalogMergePolicy;
+  /** 调度分组：同一上游交易所的多个源共享刷新窗口与并发预算。 */
+  readonly group?: string;
+  /** 基础刷新间隔下限。 */
+  readonly minRefreshIntervalMs?: number;
+  /** 内容长期未变时，两次刷新之间的绝对上限。缺省 30 天。 */
+  readonly maxRefreshGapMs?: number;
   readonly limits: {
     readonly maxRows: number;
     readonly maxBytes: number;
@@ -154,6 +165,8 @@ export interface CatalogSlotState {
   readonly lastError?: CatalogError;
   /** 连续失败次数；成功一次清零。 */
   readonly failures?: number;
+  /** 连续几代内容没有变化；成功提交时递增，内容变化时归零。 */
+  readonly unchangedStreak?: number;
 }
 
 /** 目录行的一次读取上下文。 */

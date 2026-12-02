@@ -111,7 +111,7 @@ export function prepareCatalog(
         }
       }
     }
-    rows = rows.sort((left, right) => left.ticker.localeCompare(right.ticker));
+    rows = rows.sort((left, right) => (left.ticker < right.ticker ? -1 : left.ticker > right.ticker ? 1 : 0));
   }
   const missing = slot.needs.filter((field) =>
     rows.every((row) => empty(fieldOf(row, field))));
