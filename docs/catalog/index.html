@@ -1008,7 +1008,7 @@ CREATE INDEX generation_cold_retired ON generation_cold(retired_at);</code></pre
     <tr><td>冷却</td><td>5m 起，上限 1h</td><td>半开探测；成功一次清零</td></tr>
     <tr><td>429</td><td>尊重 <code>Retry-After</code></td><td>没有就按 15m 起</td></tr>
     <tr><td>无变化</td><td>行集 digest 与上一代相同</td><td>不产生新 generation，只推进 <code>asOf</code> 与 <code>next_refresh_at</code>，并累加 <code>unchanged_streak</code></td></tr>
-    <tr><td>配置 / 权限错误</td><td><code>unconfigured</code> / <code>unauthorized</code> / <code>forbidden</code> / <code>not-covered</code></td><td>不排下一次：标 <code>blocked</code>、清掉 <code>next_refresh_at</code>；配置变化或手动刷新才重试</td></tr>
+    <tr><td>配置 / 权限错误</td><td><code>unconfigured</code> / <code>unauthorized</code> / <code>forbidden</code> / <code>not-covered</code> / <code>bad-args</code></td><td>不排下一次：标 <code>blocked</code>、清掉 <code>next_refresh_at</code>；配置变化或手动刷新才重试</td></tr>
   </tbody>
 </table>
 </div>

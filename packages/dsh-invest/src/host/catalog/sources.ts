@@ -138,7 +138,7 @@ function lakeMapOf(manifest: VenueManifest, market: MarketKey): LakeMap | undefi
 
 /** 目录错误码全集；provider 抛出的 `code` 只有落在这里才被采信。 */
 const SPECIFIC_ERROR_CODES: readonly CatalogErrorCode[] = [
-  'rate-limited', 'not-covered', 'unconfigured', 'unauthorized', 'forbidden',
+  'rate-limited', 'not-covered', 'unconfigured', 'unauthorized', 'forbidden', 'bad-args',
 ];
 /** WAF / 挑战页：403 是反爬，不是凭据没权限。 */
 const CHALLENGE_PAGE = /<html|cloudflare|just a moment|access denied|cf-chl/i;

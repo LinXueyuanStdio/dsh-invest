@@ -43,6 +43,7 @@ export type CatalogErrorCode =
   | 'unconfigured'
   | 'unauthorized'
   | 'forbidden'
+  | 'bad-args'
   | 'upstream-error'
   | 'malformed';
 
@@ -57,6 +58,7 @@ export const CATALOG_BLOCKING_ERROR_CODES = [
   'unauthorized',
   'forbidden',
   'not-covered',
+  'bad-args',
 ] as const;
 
 /**

@@ -83,6 +83,23 @@ describe('catalog 的内置任务声明', () => {
     expect(declaration.nextAt()).toBeUndefined();
   });
 
+  it('参数不匹配的暂停项单独说原因', () => {
+    const declaration = catalogScheduleDeclaration(catalogOf(
+      [decl('sse:equity', 'sse', 'equity')],
+      [slot({
+        blocked: true,
+        state: 'failed',
+        lastError: { code: 'bad-args', message: 'market 不认识', at: 1 },
+        failures: 1,
+      })],
+    ));
+    expect(declaration.children?.()[0]?.detail).toEqual({
+      zh: '接口参数不匹配，已暂停自动刷新',
+      en: 'Source rejected the request parameters; auto refresh paused',
+    });
+    expect(declaration.status()).toBe('paused');
+  });
+
   it('以最早的下次刷新为 nextAt，并补上 slot 状态', () => {
     const declaration = catalogScheduleDeclaration(catalogOf(
       [decl('sse:equity', 'sse', 'equity'), decl('sse:etf', 'sse', 'etf')],

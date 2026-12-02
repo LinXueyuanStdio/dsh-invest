@@ -71,6 +71,9 @@ function blockedText(code: string | undefined): LocalizedText {
   if (code === 'forbidden') {
     return { zh: '凭据无权限，已暂停自动刷新', en: 'Credential lacks permission; auto refresh paused' };
   }
+  if (code === 'bad-args') {
+    return { zh: '接口参数不匹配，已暂停自动刷新', en: 'Source rejected the request parameters; auto refresh paused' };
+  }
   return { zh: '源不支持该目录，已暂停自动刷新', en: 'Source does not cover this catalog; auto refresh paused' };
 }
 

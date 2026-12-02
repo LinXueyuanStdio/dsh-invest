@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyCatalogError, createCatalogSourceRegistry, catalogStatusOf } from '../../../src/host/catalog/sources.ts';
+import { isCatalogBlockingError } from '../../../src/shared/invest/catalog.ts';
 import type { CatalogRow } from '../../../src/shared/invest/catalog.ts';
 import type { VenueManifest } from '../../../src/shared/invest/manifest.ts';
 import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
@@ -120,7 +121,8 @@ describe('classifyCatalogError', () => {
     expect(classifyCatalogError(Object.assign(challenge, { status: 403 }))).toBeUndefined();
   });
 
-  it('catalog 的 bad-args 是代码缺陷，不当作配置错误', () => {
-    expect(classifyCatalogError(Object.assign(new Error('bad market'), { code: 'bad-args' }))).toBeUndefined();
+  it('bad-args 按具体码保留：上游契约变了，重试也不会好', () => {
+    expect(classifyCatalogError(Object.assign(new Error('bad market'), { code: 'bad-args' }))).toBe('bad-args');
+    expect(isCatalogBlockingError('bad-args')).toBe(true);
   });
 });

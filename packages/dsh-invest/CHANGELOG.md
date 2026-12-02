@@ -19,8 +19,9 @@
   暂停的源。
 - **catalog 错误分类纠偏**：provider 把 401 标成 `upstream-error` 时按状态码纠正为
   `unauthorized`；`requires apiKey` 归为 `unconfigured`；Cloudflare 挑战页的 403 不算
-  无权限；`bad-args` 不再当配置错误（它属于代码缺陷）。图表订阅把 Vela 周期翻成契约
-  写法后再进 Hub，修掉 `bad-args: 周期 60 没有 Vela 写法` 导致的推送退化成轮询。
+  无权限；`bad-args` 保留为暂停项（上游参数契约变了，重试不会好）。图表订阅把 Vela
+  周期翻成契约写法后再进 Hub，修掉 `bad-args: 周期 60 没有 Vela 写法` 导致的推送
+  退化成轮询。
 - **首页的插件更新检查挪到首屏之后**：第一次订阅只读本地 receipt，自动检查延迟 10 秒再问
   registry；手动检查（设置 → 关于、首页按钮重试）不受影响。此前首页挂载就发
   `/update-check`，宿主那次可能跑 `pnpm view`，首屏自己的数据请求会排在它后面。
