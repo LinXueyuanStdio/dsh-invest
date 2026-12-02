@@ -2,26 +2,18 @@
  * 「交易动态」的纯投影:只回答问题,不碰 DOM 与语言。
  *
  * 输入只有 `ExecutorSessionView`(+ 宿主补的账户汇总),所以同一个 view 在测试、
- * 页面轮询与只读导出里得到同一张表。文案统一给字典 key,由组件用当前语言求值;
+ * 页面轮询与只读导出里得到同一份读数。文案统一给字典 key,由组件用当前语言求值;
  * 券商/用户数据(action 名、reason、code)原样透传,绝不翻译。
  *
  * 账户筛选与核心同一条语义:**空选择 = 全部**;审批**从不**按账户过滤
  * (与 `pendingApprovalOf` 一致——筛掉的账户上的 live 审批不能静默消失)。
  * @module dsh-invest-executor-context/client/model
  */
-import type {
-  ActivityEventView, ApprovalView, ExecutorSessionView, OrderView,
-} from 'dsh-invest-executor-api';
+import type { ApprovalView, ExecutorSessionView, OrderView } from 'dsh-invest-executor-api';
 import type { ExecutorAccountStat } from 'dsh-invest-executor-ui';
 
 /** 语气:只决定颜色,不决定文案。 */
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
-
-/** 交易流的行类型(也是筛选的判据)。 */
-export type DynamicsKind = 'action' | 'order' | 'fill' | 'risk' | 'venue' | 'reconcile' | 'session' | 'error';
-
-/** 交易流筛选。 */
-export type DynamicsFilter = 'all' | 'orders' | 'fills' | 'actions';
 
 const OPEN_ORDER_STATUSES: ReadonlySet<string> = new Set(['new', 'intent', 'submitted', 'ack', 'partial']);
 
@@ -82,32 +74,6 @@ export interface Composition {
   readonly segments: readonly CompositionSegment[];
 }
 
-/** 一行交易流。 */
-export interface DynamicsRow {
-  readonly id: string;
-  readonly seq: number | null;
-  readonly time: number | null;
-  readonly kind: DynamicsKind;
-  readonly tone: Tone;
-  /** 字典 key;组件用当前语言求值。 */
-  readonly titleKey: string;
-  /** 券商/动作数据,原样显示(例如 `order.place`、委托 id)。 */
-  readonly label?: string;
-  /** 券商/用户数据,原样显示(例如原因、错误码)。 */
-  readonly detail?: string;
-  readonly instrument?: string;
-  readonly side?: 'buy' | 'sell';
-  readonly qty?: string;
-  readonly price?: string;
-  readonly fee?: string;
-  readonly actor?: string;
-  readonly accountId?: string;
-  readonly mode?: string;
-  readonly source?: string;
-  readonly status?: string;
-  readonly latencyMs?: number;
-}
-
 /** 一个持仓行。 */
 export interface PositionRow {
   readonly id: string;
@@ -159,50 +125,11 @@ export interface Pending {
   readonly drift: number;
 }
 
-/** 一天(或时间未知)的交易流分组。 */
-export interface TapeGroup {
-  readonly key: string;
-  readonly time: number | null;
-  readonly rows: readonly DynamicsRow[];
-}
-
-/** 虚拟交易流中的日期分隔项。 */
-export interface TapeDayItem {
-  readonly kind: 'day';
-  readonly key: string;
-  readonly time: number | null;
-}
-
-/** 虚拟交易流中的事件行。 */
-export interface TapeRowItem {
-  readonly kind: 'row';
-  readonly key: string;
-  readonly row: DynamicsRow;
-}
-
-export type TapeItem = TapeDayItem | TapeRowItem;
-
-/**
- * 把按天分组拍平成日期头 + 事件行的单一序列，供行窗口使用。
- * @param groups - `groupByDay` 的结果。
- * @returns 稳定的 day/row 序列。
- */
-export function flattenTape(groups: readonly TapeGroup[]): readonly TapeItem[] {
-  const items: TapeItem[] = [];
-  groups.forEach((group, index) => {
-    items.push({ kind: 'day', key: `day-${index}`, time: group.time });
-    for (const row of group.rows) items.push({ kind: 'row', key: `row-${row.id}`, row });
-  });
-  return items;
-}
-
 /** 页签一次渲染需要的全部数据。 */
 export interface DynamicsModel {
   readonly accounts: readonly AccountRow[];
   readonly totals: AccountTotals;
   readonly composition: Composition;
-  readonly rows: readonly DynamicsRow[];
-  readonly totalRows: number;
   readonly positions: readonly PositionRow[];
   readonly pending: Pending;
 }
@@ -214,18 +141,6 @@ function numberOf(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
-}
-
-function textOf(value: unknown): string | undefined {
-  if (typeof value === 'string') return value === '' ? undefined : value;
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return undefined;
-}
-
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined;
 }
 
 function keepAccount(selected: readonly string[], accountId: string | undefined): boolean {
@@ -435,287 +350,17 @@ export function pendingOf(view: ExecutorSessionView, selected: readonly string[]
   };
 }
 
-/** 标题 key 的映射;没有映射的类型走 `unknown`。 */
-const TITLES: Readonly<Record<string, string>> = {
-  'action/call': 'executor.dynamics.event.action.call',
-  'action/result': 'executor.dynamics.event.action.result',
-  'action/rejected': 'executor.dynamics.event.action.rejected',
-  'order/new': 'executor.dynamics.event.order.intent',
-  'order/intent': 'executor.dynamics.event.order.intent',
-  'order/ack': 'executor.dynamics.event.order.ack',
-  'order/partial': 'executor.dynamics.event.order.partial',
-  'order/filled': 'executor.dynamics.event.order.filled',
-  'order/canceled': 'executor.dynamics.event.order.canceled',
-  'order/rejected': 'executor.dynamics.event.order.rejected',
-  'order/unknown': 'executor.dynamics.event.order.unknown',
-  'order/adopted': 'executor.dynamics.event.order.reconciled',
-  'fill/fill': 'executor.dynamics.event.fill',
-  'risk/assess': 'executor.dynamics.event.risk.assess',
-  'risk/kill-switch': 'executor.dynamics.event.risk.killSwitch',
-  'venue/call': 'executor.dynamics.event.venue.call',
-  'venue/result': 'executor.dynamics.event.venue.result',
-  'venue/error': 'executor.dynamics.event.venue.error',
-  'reconcile/started': 'executor.dynamics.event.reconcile.started',
-  'reconcile/snapshot': 'executor.dynamics.event.reconcile.started',
-  'reconcile/drift': 'executor.dynamics.event.reconcile.drift',
-  'reconcile/resolved': 'executor.dynamics.event.reconcile.resolved',
-  'reconcile/finished': 'executor.dynamics.event.reconcile.finished',
-  'reconcile/failed': 'executor.dynamics.event.reconcile.failed',
-  'session/created': 'executor.dynamics.event.session.created',
-  'session/started': 'executor.dynamics.event.session.running',
-  'session/recovered': 'executor.dynamics.event.session.recovered',
-  'session/stopped': 'executor.dynamics.event.session.stopped',
-  'session/failed': 'executor.dynamics.event.session.failed',
-  'error/raised': 'executor.dynamics.event.error',
-  'error/cleared': 'executor.dynamics.event.error',
-};
-
-/** 交易流只收交易相关事件;行情/clock/step 属于轨迹页。 */
-const TAPE_TYPES = new Set([...Object.keys(TITLES), 'session/policy']);
-
-function kindOf(type: string): DynamicsKind {
-  const group = type.slice(0, type.indexOf('/'));
-  switch (group) {
-    case 'action': return 'action';
-    case 'order': return 'order';
-    case 'fill': return 'fill';
-    case 'risk': return 'risk';
-    case 'venue': return 'venue';
-    case 'reconcile': return 'reconcile';
-    case 'session': return 'session';
-    default: return 'error';
-  }
-}
-
-function toneOf(type: string, value?: string): Tone {
-  if (type === 'risk/assess') {
-    if (value === 'deny') return 'bad';
-    if (value === 'ask') return 'warn';
-    return value === 'allow' ? 'ok' : 'muted';
-  }
-  const status = value ?? type.slice(type.indexOf('/') + 1);
-  if (type === 'error/raised' || type === 'risk/kill-switch') return 'bad';
-  if (/rejected|failed|error|drift|kill-switch/u.test(status)) return 'bad';
-  if (/unknown|partial|assess|drift|escalate|outstanding/u.test(status)) return 'warn';
-  if (/filled|accepted|resolved|reconciled|started|running|ack|adopted|recovered/u.test(status)) return 'ok';
-  if (/created|intent|call|repaired|policy/u.test(status)) return 'info';
-  return 'muted';
-}
-
-function titleOf(type: string): string {
-  return TITLES[type] ?? 'executor.dynamics.event.unknown';
-}
-
-function pickText(data: Record<string, unknown>, key: string): string | undefined {
-  return textOf(data[key]);
-}
-
-function rowOfEvent(view: ExecutorSessionView, event: ActivityEventView): DynamicsRow | null {
-  if (!TAPE_TYPES.has(event.type)) return null;
-  const data = recordOf(event.data) ?? {};
-  const target = recordOf(data['target']);
-  const accountId = pickText(data, 'accountId') ?? (target === undefined ? undefined : pickText(target, 'accountId'));
-  const clientOrderId = pickText(data, 'clientOrderId');
-  const order = clientOrderId === undefined ? undefined : view.orders.find((entry) => entry.clientOrderId === clientOrderId);
-  const fillId = pickText(data, 'fillId');
-  const fill = fillId === undefined ? undefined : view.fills.find((entry) => entry.fillId === fillId);
-  const type = event.type;
-  const status = pickText(data, 'status') ?? pickText(data, 'verdict');
-  const instrument = pickText(data, 'instrument') ?? order?.instrument ?? fill?.instrument;
-  const side = order?.side ?? fill?.side;
-  const label = type.startsWith('action/') || type.startsWith('venue/')
-    ? pickText(data, 'name')
-    : clientOrderId ?? fillId;
-  const detail = pickText(data, 'reason') ?? pickText(data, 'text') ?? pickText(data, 'code');
-  const mode = pickText(data, 'mode') ?? order?.mode ?? fill?.mode;
-  const qty = pickText(data, 'qty') ?? textOf(order?.qty) ?? textOf(fill?.qty);
-  const price = pickText(data, 'price') ?? textOf(order?.price) ?? textOf(fill?.price);
-  const fee = pickText(data, 'fee') ?? textOf(fill?.fee);
-  const actor = pickText(data, 'actor');
-  const source = pickText(data, 'source');
-  const latency = numberOf(data['latencyMs']);
-  return {
-    id: `${event.seq}:${type}`,
-    seq: event.seq,
-    time: Number.isFinite(event.time) ? event.time : null,
-    kind: kindOf(type),
-    tone: toneOf(type, status),
-    titleKey: titleOf(type),
-    ...(label === undefined ? {} : { label }),
-    ...(detail === undefined ? {} : { detail }),
-    ...(instrument === undefined ? {} : { instrument }),
-    ...(side === undefined ? {} : { side }),
-    ...(qty === undefined ? {} : { qty }),
-    ...(price === undefined ? {} : { price }),
-    ...(fee === undefined ? {} : { fee }),
-    ...(actor === undefined ? {} : { actor }),
-    ...(accountId === undefined ? {} : { accountId }),
-    ...(mode === undefined ? {} : { mode }),
-    ...(source === undefined ? {} : { source }),
-    ...(status === undefined ? {} : { status }),
-    ...(latency === null ? {} : { latencyMs: latency }),
-  };
-}
-
-/** 没有事件流时的回退:收件箱 + 委托 + 成交各投影一遍。 */
-function fallbackRows(view: ExecutorSessionView, selected: readonly string[]): readonly DynamicsRow[] {
-  const rows: DynamicsRow[] = [];
-  for (const item of view.inbox) {
-    if (!keepAccount(selected, item.accountId)) continue;
-    const settled = item.status === 'settled';
-    rows.push({
-      id: `inbox:${item.actionId}`,
-      seq: null,
-      time: Number.isFinite(item.time) ? item.time : null,
-      kind: 'action',
-      tone: item.result === 'rejected' ? 'bad' : item.result === 'unknown' ? 'warn' : settled ? 'ok' : 'info',
-      titleKey: item.status === 'pending' ? 'executor.dynamics.event.action.call' : 'executor.dynamics.event.action.result',
-      label: item.name,
-      ...(item.rationale === undefined ? {} : { detail: item.rationale }),
-      actor: item.actor,
-      ...(item.accountId === undefined ? {} : { accountId: item.accountId }),
-      mode: item.mode,
-      ...(item.result === undefined ? {} : { status: item.result }),
-    });
-  }
-  for (const order of view.orders) {
-    if (!keepAccount(selected, order.accountId) || order.time === undefined) continue;
-    rows.push({
-      id: `order:${order.clientOrderId}`,
-      seq: null,
-      time: order.time,
-      kind: 'order',
-      tone: toneOf('order/submitted', order.status),
-      titleKey: titleOf(`order/${order.status === 'cancelled' ? 'canceled' : order.status}`),
-      label: order.clientOrderId,
-      ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
-      ...(order.side === undefined ? {} : { side: order.side }),
-      qty: order.qty,
-      price: order.price,
-      accountId: order.accountId,
-      mode: order.mode,
-      status: order.status,
-    });
-  }
-  for (const fill of view.fills) {
-    if (!keepAccount(selected, fill.accountId) || fill.time === undefined) continue;
-    rows.push({
-      id: `fill:${fill.fillId}`,
-      seq: fill.seq ?? null,
-      time: fill.time,
-      kind: 'fill',
-      tone: 'ok',
-      titleKey: titleOf('fill/fill'),
-      label: fill.fillId,
-      ...(fill.instrument === undefined ? {} : { instrument: fill.instrument }),
-      ...(fill.side === undefined ? {} : { side: fill.side }),
-      qty: fill.qty,
-      price: fill.price,
-      ...(fill.fee === undefined ? {} : { fee: fill.fee }),
-      accountId: fill.accountId,
-      mode: fill.mode,
-      source: fill.source,
-    });
-  }
-  return rows.sort((one, other) => (other.time ?? 0) - (one.time ?? 0));
-}
-
-/**
- * 交易流:新到旧;没有 activity 时回退收件箱/委托/成交。
- * @param view - 会话视图。
- * @param selected - 选中的账户。
- * @param limit - 最多返回多少行。
- * @returns 行与总条数。
- */
-export function dynamicsRows(
-  view: ExecutorSessionView,
-  selected: readonly string[],
-  limit = 80,
-): { readonly rows: readonly DynamicsRow[]; readonly total: number } {
-  const projected: DynamicsRow[] = [];
-  for (const event of [...view.activity].reverse()) {
-    const row = rowOfEvent(view, event);
-    if (row === null) continue;
-    if (!keepAccount(selected, row.accountId)) continue;
-    projected.push(row);
-  }
-  const all = projected.length > 0 ? projected : fallbackRows(view, selected);
-  return { rows: all.slice(0, Math.max(0, limit)), total: all.length };
-}
-
-/**
- * 交易流筛选。
- * @param row - 行。
- * @param filter - 筛选。
- * @returns 是否保留。
- */
-export function matchesFilter(row: DynamicsRow, filter: DynamicsFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'orders') return row.kind === 'order';
-  if (filter === 'fills') return row.kind === 'fill';
-  return row.kind !== 'order' && row.kind !== 'fill';
-}
-
-/**
- * 交易流搜索：标题 key、label、detail、instrument、id 都参与。
- * @param row - 交易流一行。
- * @param query - 搜索词；空白表示全部。
- * @returns 是否匹配。
- */
-export function matchesTapeQuery(row: DynamicsRow, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === '') return true;
-  return [row.titleKey, row.label ?? '', row.detail ?? '', row.instrument ?? '', row.id]
-    .some((value) => value.toLowerCase().includes(needle));
-}
-
-/**
- * 各筛选 chip 的行数（基于搜索后的行）。
- * @param rows - 搜索后的交易流。
- * @returns 每个筛选的计数。
- */
-export function tapeFilterCounts(rows: readonly DynamicsRow[]): Record<DynamicsFilter, number> {
-  return {
-    all: rows.length,
-    orders: rows.filter((row) => matchesFilter(row, 'orders')).length,
-    fills: rows.filter((row) => matchesFilter(row, 'fills')).length,
-    actions: rows.filter((row) => matchesFilter(row, 'actions')).length,
-  };
-}
-
-/**
- * 按本地日期分组(行已新到旧)。
- * @param rows - 交易流行。
- * @returns 分组。
- */
-export function groupByDay(rows: readonly DynamicsRow[]): readonly TapeGroup[] {
-  const groups: TapeGroup[] = [];
-  for (const row of rows) {
-    const date = row.time === null ? null : new Date(row.time);
-    const key = date === null ? 'unknown' : `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-    const last = groups.at(-1);
-    if (last !== undefined && last.key === key) {
-      (last.rows as DynamicsRow[]).push(row);
-      continue;
-    }
-    groups.push({ key, time: row.time, rows: [row] });
-  }
-  return groups;
-}
-
 /**
  * 一次算完页签要的全部投影。
  * @param view - 会话视图。
  * @param selected - 选中的账户;空数组表示全部。
  * @param stats - 宿主读到的账户汇总。
- * @param limit - 交易流上限。
  * @returns 模型。
  */
 export function buildDynamics(
   view: ExecutorSessionView,
   selected: readonly string[],
   stats?: Readonly<Record<string, ExecutorAccountStat>>,
-  limit = 80,
 ): DynamicsModel {
   const positions = positionRows(view, selected);
   const valued = new Map<string, number>();
@@ -728,13 +373,10 @@ export function buildDynamics(
       ? row
       : { ...row, positionsValue: valued.get(row.accountId) as number });
   const totals = accountTotals(view, accounts, selected);
-  const { rows, total } = dynamicsRows(view, selected, limit);
   return {
     accounts,
     totals,
     composition: compositionOf(accounts, totals),
-    rows,
-    totalRows: total,
     positions,
     pending: pendingOf(view, selected),
   };

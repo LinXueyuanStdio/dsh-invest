@@ -47,7 +47,7 @@ export function formatClock(time: number, locale: LocaleId): string {
   return new Date(time).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', { hour12: false });
 }
 
-/** 日期:用于交易流的日分隔行。 */
+/** 日期:用于动作事件的日分隔行。 */
 export function formatDay(time: number, locale: LocaleId): string {
   return new Date(time).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-US', {
     month: 'short',

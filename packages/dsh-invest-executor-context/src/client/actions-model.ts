@@ -7,7 +7,6 @@
 
 import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ActionCatalogEntry, ActionTrace } from './action-catalog.ts';
-import { dynamicsRows, type DynamicsRow } from './model.ts';
 
 /** 一组 Compose 动作（同一个 executor，或 compose 级）。 */
 export interface ComposeActionGroup {
@@ -355,36 +354,6 @@ export function tracesInRange(traces: readonly ActionTrace[], range: TraceRange,
   if (range === 'all') return traces;
   const span = range === '5m' ? 5 * 60_000 : 30 * 60_000;
   return traces.filter((trace) => trace.at >= now - span);
-}
-
-/** 上下文事件筛选。 */
-export type SessionEventFilter = 'all' | 'actions' | 'trade' | 'system';
-
-/**
- * 真正来自 executor session 的事件列表（`view.activity` 的投影）。
- *
- * 与「动作事件」不同：这里是 session 的事件流，包含 action/order/fill/risk/venue/
- * session/error/reconcile；新到旧，最多 limit 条。
- * @param view - 会话视图。
- * @param limit - 上限。
- * @returns 事件行。
- */
-export function sessionEventsOf(view: ExecutorSessionView, limit = 60): readonly DynamicsRow[] {
-  if (!Array.isArray(view.activity) || view.activity.length === 0) return [];
-  return dynamicsRows(view, [], limit).rows;
-}
-
-/**
- * 上下文事件筛选。
- * @param row - 事件行。
- * @param filter - 全部/动作/交易/系统。
- * @returns 是否保留。
- */
-export function matchesSessionEvent(row: DynamicsRow, filter: SessionEventFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'actions') return row.kind === 'action';
-  if (filter === 'system') return row.kind === 'session' || row.kind === 'error' || row.kind === 'reconcile';
-  return row.kind === 'order' || row.kind === 'fill' || row.kind === 'risk' || row.kind === 'venue';
 }
 
 /** 调用统计。 */

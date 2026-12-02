@@ -30,27 +30,23 @@ import {
   sortCatalog,
   filterTraces,
   latencySlicesOf,
-  matchesSessionEvent,
   schemaParamsOf,
-  sessionEventsOf,
   traceStatsOf,
   tracesInRange,
   previousTracesOf,
   type CatalogSort,
   type LatencySort,
-  type SessionEventFilter,
   type TraceFilter,
   type TraceRange,
   type ComposeActionGroup,
 } from '../actions-model.ts';
-import { formatClock, formatDay, formatLatency } from '../format.ts';
+import { formatDay, formatLatency } from '../format.ts';
 import type { LocaleHub } from '../i18n.ts';
 import { useActionsViewState } from '../actions-view-state.ts';
 import { useSurfaceWindow } from '../use-row-window.ts';
 import { PieBlock, SLICE_COLORS, sliceColorOf, sliceColorsOf, type DonutSegment, type SliceRow } from './donut.tsx';
 import {
   IconActivity,
-  IconAlert,
   IconChart,
   IconCheck,
   IconCopy,
@@ -216,15 +212,6 @@ function traceMatchesQuery(trace: ActionTrace, query: string): boolean {
   return trace.action.toLowerCase().includes(needle)
     || (trace.payload ?? '').toLowerCase().includes(needle)
     || (trace.code ?? '').toLowerCase().includes(needle);
-}
-
-function contextEventMatches(event: Parameters<typeof matchesSessionEvent>[0], t: Translate, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === '') return true;
-  return text(t, event.titleKey).toLowerCase().includes(needle)
-    || (event.label ?? '').toLowerCase().includes(needle)
-    || (event.detail ?? '').toLowerCase().includes(needle)
-    || event.kind.toLowerCase().includes(needle);
 }
 
 function formatTime(at: number, locale: string): string {
@@ -1349,188 +1336,6 @@ function ActionEventsCard({
   );
 }
 
-function SessionEventsCard({
-  view,
-  range,
-  query,
-  locale,
-  t,
-  onQuery,
-  onJumpAction,
-}: {
-  readonly view: ExecutorSessionView;
-  readonly range: TraceRange;
-  readonly query: string;
-  readonly locale: string;
-  readonly t: Translate;
-  onQuery(value: string): void;
-  onJumpAction(action: string): void;
-}): ReactElement {
-  const [filter, setFilter] = useState<SessionEventFilter>('all');
-  const [copied, setCopied] = useState(false);
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-  const allEvents = useMemo(() => sessionEventsOf(view, 60), [view]);
-  const events = useMemo(() => {
-    if (range === 'all') return allEvents;
-    const span = range === '5m' ? 5 * 60_000 : 30 * 60_000;
-    const cutoff = Date.now() - span;
-    return allEvents.filter((event) => event.time === null || event.time >= cutoff);
-  }, [allEvents, range]);
-  const searched = events.filter((event) => contextEventMatches(event, t, query));
-  const filtered = searched.filter((event) => matchesSessionEvent(event, filter));
-  const eventKey = useCallback((index: number): string => filtered[index]?.id ?? String(index), [filtered]);
-  const rowHeight = useCallback((): number => 40, []);
-  const rowWindow = useSurfaceWindow(bodyRef, {
-    count: filtered.length,
-    getKey: eventKey,
-    estimateSize: rowHeight,
-    overscan: 8,
-    seed: 20,
-    minCount: 0,
-  });
-  useEffect(() => { rowWindow.setActiveKey(null); }, [filter, events]);
-  const iconOf = (kind: string): ReactElement => kind === 'error'
-    ? <IconAlert size={13} />
-    : kind === 'order' || kind === 'fill'
-      ? <IconChart size={13} />
-      : kind === 'action'
-        ? <IconTerminal size={13} />
-        : <IconActivity size={13} />;
-  const copyVisible = (): void => {
-    const body = JSON.stringify(filtered.map((event) => ({
-      time: event.time, kind: event.kind, title: text(t, event.titleKey), label: event.label, detail: event.detail,
-    })), null, 2);
-    void navigator.clipboard?.writeText(body).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1_500);
-    }).catch(() => undefined);
-  };
-  const exportVisible = (): void => {
-    downloadJson('context-events.json', JSON.stringify(filtered.map((event) => ({
-      time: event.time, kind: event.kind, title: text(t, event.titleKey), label: event.label, detail: event.detail,
-    })), null, 2));
-  };
-  return (
-    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-context" data-section="context-events">
-      <CardHead
-        icon={<IconActivity size={14} />}
-        title={text(t, 'executor.actions.events.contextTitle')}
-        meta={text(t, 'executor.actions.events.count', { count: filtered.length })}
-      >
-        <div className="dsh-invest-executor-context-act-filters" role="group">
-          {(['all', 'actions', 'trade', 'system'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              className="dsh-invest-executor-context-act-filter"
-              data-event-filter={value}
-              aria-pressed={filter === value}
-              onClick={() => setFilter(value)}
-            >
-              {text(t, `executor.actions.events.filter.${value}`)}
-              <span className="dsh-invest-executor-context-act-filter-count">
-                {value === 'all' ? searched.length : searched.filter((event) => matchesSessionEvent(event, value)).length}
-              </span>
-            </button>
-          ))}
-          <button type="button" className="dsh-invest-executor-context-act-text-button" data-context-copy data-copied={copied || undefined} title={text(t, copied ? 'executor.actions.events.copied' : 'executor.actions.events.copy')} onClick={copyVisible}>
-            {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
-          </button>
-          <button type="button" className="dsh-invest-executor-context-act-text-button" data-context-export title={text(t, 'executor.actions.events.export')} onClick={exportVisible}>
-            <IconDownload size={12} />
-          </button>
-        </div>
-      </CardHead>
-      <div ref={bodyRef} className="dsh-invest-executor-context-act-card-body">
-        <div className="dsh-invest-executor-context-act-search-row">
-          <input
-            className="dsh-invest-executor-context-act-search"
-            data-context-search
-            value={query}
-            placeholder={text(t, 'executor.actions.events.searchContext')}
-            aria-label={text(t, 'executor.actions.events.searchContext')}
-            onChange={(event) => onQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || query === '') return;
-              event.preventDefault();
-              onQuery('');
-            }}
-          />
-          {query === '' ? null : (
-            <button type="button" className="dsh-invest-executor-context-act-text-button" data-context-search-clear onClick={() => onQuery('')}>
-              {text(t, 'executor.actions.catalog.clear')}
-            </button>
-          )}
-        </div>
-        {filtered.length === 0 ? (
-          <p className="dsh-invest-executor-context-act-empty" data-empty="context-events">
-            {query !== ''
-              ? text(t, 'executor.actions.events.noMatch')
-              : range !== 'all' && allEvents.length > 0
-                ? text(t, 'executor.actions.events.contextRangeEmpty')
-                : text(t, 'executor.actions.events.contextEmpty')}
-          </p>
-        ) : (
-          <>
-            <ol
-              className="dsh-invest-executor-context-act-session-events"
-              onKeyDown={rowWindow.onKeyDown}
-            >
-              {rowWindow.topPad > 0 ? <li className="dsh-invest-executor-context-act-vpad" style={{ height: rowWindow.topPad }} aria-hidden="true" /> : null}
-              {filtered.slice(rowWindow.from, rowWindow.to + 1).map((event, offset) => {
-                const index = rowWindow.from + offset;
-                const day = event.time === null ? '—' : formatDay(event.time, locale === 'zh' ? 'zh' : 'en');
-                const previous = index === 0 ? undefined : filtered[index - 1];
-                const previousDay = previous?.time === undefined || previous === undefined
-                  ? undefined
-                  : previous.time === null ? '—' : formatDay(previous.time, locale === 'zh' ? 'zh' : 'en');
-                const showDay = previous === undefined || previousDay !== day;
-                return (
-                <li
-                  key={event.id}
-                  className="dsh-invest-executor-context-act-session-event"
-                  data-session-event={event.id}
-                  data-context-row
-                  data-vrow-key={event.id}
-                  ref={rowWindow.measure(event.id)}
-                  data-kind={event.kind}
-                  data-context-jump={event.kind === 'action' && event.label !== undefined ? event.label : undefined}
-                  tabIndex={rowWindow.tabIndexFor(event.id)}
-                  onFocus={() => rowWindow.setActiveKey(event.id)}
-                  title={event.kind === 'action' && event.label !== undefined ? text(t, 'executor.actions.events.jump') : undefined}
-                  onClick={() => {
-                    if (event.kind === 'action' && event.label !== undefined) onJumpAction(event.label);
-                  }}
-                  onKeyDown={(keyEvent) => {
-                    if (event.kind !== 'action' || event.label === undefined) return;
-                    if (keyEvent.key !== 'Enter' && keyEvent.key !== ' ') return;
-                    keyEvent.preventDefault();
-                    onJumpAction(event.label);
-                  }}
-                >
-                  {showDay ? <div className="dsh-invest-executor-context-act-day" data-day>{day}</div> : null}
-                  <span className="dsh-invest-executor-context-act-session-event-icon">{iconOf(event.kind)}</span>
-                  <time className="dsh-invest-executor-context-act-session-event-time">
-                    {event.time === null ? '—' : formatClock(event.time, locale === 'zh' ? 'zh' : 'en')}
-                  </time>
-                  <span className="dsh-invest-executor-context-act-session-event-body">
-                    <strong>{text(t, event.titleKey)}</strong>
-                    {event.label === undefined ? null : <span>{event.label}</span>}
-                    {event.detail === undefined ? null : <span>{event.detail}</span>}
-                    {event.kind === 'action' && event.label !== undefined ? <span className="dsh-invest-executor-context-act-session-jump" aria-hidden="true">↗</span> : null}
-                  </span>
-                </li>
-                );
-              })}
-              {rowWindow.bottomPad > 0 ? <li className="dsh-invest-executor-context-act-vpad" style={{ height: rowWindow.bottomPad }} aria-hidden="true" /> : null}
-            </ol>
-          </>
-        )}
-      </div>
-    </section>
-  );
-}
-
 /**
  * 页签正文。
  * @param props - 会话视图、语言 hub、可注入的 fetch。
@@ -1546,13 +1351,12 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   const [reload, setReload] = useState(0);
   const [tick, setTick] = useState(0);
   const [viewState, updateViewState] = useActionsViewState(sessionId);
-  const { query, side, catalogSort, selected, traceFilter, traceQuery, contextQuery, range, latencySort, actionFilter } = viewState;
+  const { query, side, catalogSort, selected, traceFilter, traceQuery, range, latencySort, actionFilter } = viewState;
   const setQuery = (value: string): void => updateViewState({ query: value });
   const setSide = (value: 'all' | 'host' | 'client'): void => updateViewState({ side: value });
   const setSelected = (value: string | null): void => updateViewState({ selected: value });
   const setTraceFilter = (value: TraceFilter): void => updateViewState({ traceFilter: value });
   const setTraceQuery = (value: string): void => updateViewState({ traceQuery: value });
-  const setContextQuery = (value: string): void => updateViewState({ contextQuery: value });
   const setRange = (value: TraceRange): void => updateViewState({ range: value });
   const setLatencySort = (value: LatencySort): void => updateViewState({ latencySort: value });
   const setActionFilter = (value: string | null): void => updateViewState({ actionFilter: value });
@@ -1634,9 +1438,9 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   const stale = catalog.stale === true || traces.stale === true;
   const retry = (): void => setReload((value) => value + 1);
   const dirty = query !== '' || side !== 'all' || selected !== null || traceFilter !== 'all'
-    || traceQuery !== '' || contextQuery !== '' || range !== 'all' || latencySort !== 'total' || actionFilter !== null;
+    || traceQuery !== '' || range !== 'all' || latencySort !== 'total' || actionFilter !== null;
   const reset = (): void => updateViewState({
-    query: '', side: 'all', selected: null, traceFilter: 'all', traceQuery: '', contextQuery: '',
+    query: '', side: 'all', selected: null, traceFilter: 'all', traceQuery: '',
     range: 'all', latencySort: 'total', actionFilter: null,
   });
 
@@ -1718,39 +1522,25 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
           </div>
         </div>
         <TrendCard traces={visibleTraces} locale={locale} t={t} />
-        <div className="dsh-invest-executor-context-act-bottom">
-          <ActionEventsCard
-            link={view.link}
-            traces={visibleTraces}
-            since={traces.data?.since}
-            loading={traces.status === 'loading'}
-            filter={traceFilter}
-            actionFilter={actionFilter}
-            range={range}
-            highlight={hoveredAction}
-            query={traceQuery}
-            locale={locale}
-            error={traceError}
-            t={t}
-            onFilter={setTraceFilter}
-            onQuery={setTraceQuery}
-            onClearAction={() => setActionFilter(null)}
-            onRetry={retry}
-            onHoverAction={setHoveredAction}
-          />
-          <SessionEventsCard
-            view={view}
-            range={range}
-            query={contextQuery}
-            locale={locale}
-            t={t}
-            onQuery={setContextQuery}
-            onJumpAction={(action) => {
-              setActionFilter(action);
-              setTraceFilter('all');
-            }}
-          />
-        </div>
+        <ActionEventsCard
+          link={view.link}
+          traces={visibleTraces}
+          since={traces.data?.since}
+          loading={traces.status === 'loading'}
+          filter={traceFilter}
+          actionFilter={actionFilter}
+          range={range}
+          highlight={hoveredAction}
+          query={traceQuery}
+          locale={locale}
+          error={traceError}
+          t={t}
+          onFilter={setTraceFilter}
+          onQuery={setTraceQuery}
+          onClearAction={() => setActionFilter(null)}
+          onRetry={retry}
+          onHoverAction={setHoveredAction}
+        />
       </div>
     </section>
   );

@@ -1,11 +1,11 @@
 # dsh-invest-executor-context
 
 **上下文**：执行会话（executor session）里的一个页签。内容是一组**能力卡片**：
-调用概览 / Compose / invest_action 目录 / 数据统计 / 耗时统计 / 动作事件 / 上下文事件；
+调用概览 / Compose / invest_action 目录 / 数据统计 / 耗时统计 / 动作事件；
 卡片头带 Lucide 线性图标，卡片内是紧凑列表；卡片 `max-height: 560px`，卡体内部滚动。
 它回答「这台机器现在能做什么、刚刚做了什么」。
 
-交易动态（权益/盈亏/持仓/委托/成交/待审批/交易流）不再单独占页签，而是通过
+交易动态（权益/盈亏/持仓/委托/成交/待审批）不再单独占页签，而是通过
 [`dsh-invest-executor-ui`](../dsh-invest-executor-ui/) 的 `registerExecutorTradeSection`
 挂进**内置「交易详情」**页，和内置账本共用同一个滚动容器。
 
@@ -30,11 +30,7 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 
 ## 交易详情里的交易动态
 
-内置「交易详情」保留状态、KPI、权益曲线与账户账本；本插件在这张页里追加交易流、权益构成、持仓与待处理。
-- **交易流**：`activity` 事件流里与交易有关的事件（动作、委托、成交、风控、交易所
-  调用、对账、会话生命周期、错误）按时间新到旧、按本地日期分组。每行有语气点、
-  账户/模式/actor/来源 chip、金额与方向；可以按「全部 / 委托 / 成交 / 动作」筛选，
-  每次 24 行，「显示更早」逐页追加。没有事件流时回退收件箱 + 委托 + 成交。
+内置「交易详情」保留状态、KPI、权益曲线与账户账本；本插件在这张页里追加权益构成、持仓与待处理。
 - **权益构成**：单币种画堆叠条 + 图例（金额与占比），优先用持仓市值、没有时退回权益；
   多币种只给说明，不做跨币种求和。
 - **持仓**：按市值降序，标的多空方向、数量、均价、市值与未实现盈亏。
@@ -60,17 +56,14 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
   hover 跨卡高亮、点环段或图例把下面的「动作事件」筛到该动作，hover 有边界避让的浮动 tooltip。
   自绘 SVG，不引 ECharts；下方还有 16 个时间桶的时间轴（按调用次数），跟首末时间一起看分布。
 - **时间范围**：页头右上「全部 / 30 分钟 / 5 分钟」同时约束数据统计、耗时统计与动作事件。
-- **列表窗口**：动作事件/上下文事件按滚动位置只渲染窗口内的行，上下用 spacer 撑高；方向键、PageUp/Down、Home/End 在行间移动，Tab 只停在当前行。窗口直接使用 `references/dsh-context` 的 `useRowWindow.ts`（含滚动锚点、测量、焦点恢复）。
-- **事件检索/分组**：动作事件按 action/payload/code 搜；上下文事件按标题/标的/错误码/kind 搜；两张卡按天插入日期分隔。
+- **列表窗口**：动作事件按滚动位置只渲染窗口内的行，上下用 spacer 撑高；方向键、PageUp/Down、Home/End 在行间移动，Tab 只停在当前行。窗口直接使用 `references/dsh-context` 的 `useRowWindow.ts`（含滚动锚点、测量、焦点恢复）。
+- **事件检索/分组**：动作事件按 action/payload/code 搜，列表按天插入日期分隔。
 - **卡片状态**：目录、数据统计、耗时统计、动作事件各自显示 loading / failed / retry；失败不再只由页面级 banner 承担。
-- **卡片操作**：动作/上下文事件可复制（有已复制反馈）并导出 JSON；页头「清除筛选」一次重置全部筛选、排序与选中。
+- **卡片操作**：动作事件可复制（有已复制反馈）并导出 JSON；页头「清除筛选」一次重置全部筛选、排序与选中。
 - **动作事件卡**：列最近的 `invest_action` 调用，表头右侧直接放「全部/异常」筛选和复制按钮；
   每行「时间 + 结果印章 + 动作名 + 参数摘要（敏感键脱敏、限长）+ 耗时」，展开看参数键与完整摘要；
   不再有底部说明文字。动作筛选来自耗时图，可一键清除。痕迹每 5 秒轮询，只留脱敏、限长的参数摘要，
   不落盘；宿主重启即清空。
-- **上下文事件卡**：真正的 executor session 事件流（`view.activity`），按「全部 / 动作 / 交易 / 系统」
-  过滤（带分类计数），行内是时间、事件图标、事件名、标的/动作/错误码；新到旧，并受页头时间范围约束。
-  动作类事件可点行（或 Enter/Space）定位到动作事件卡。
 
 信息层级参考 `references/dsh-context`（`5475fe69`）的 Context 仪表盘：KPI 行 +
 卡片栅格 + 堆叠条/图例。边界不同：那边的数据来自宿主 token 计量，本插件只读
@@ -80,7 +73,7 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 
 | 数据 | 来源 |
 |---|---|
-| 会话状态、时钟、执行器、账户、委托、成交、持仓、审批、对账、事件流 | `ExecutorSessionView`（session-ui 每次轮询传进页签） |
+| 会话状态、时钟、执行器、账户、委托、成交、持仓、审批、对账 | `ExecutorSessionView`（session-ui 每次轮询传进页签） |
 | 权益 / 盈亏 / 持仓市值的可靠读数 | 宿主读到的 `stats`（`SessionShellProps.tradeStats` → 页签的 `stats`），缺席时回退 `portfolio.byAccount` |
 | `invest_action` 目录 | `GET /dsh-invest/action-catalog?sessionId=`（宿主 `broker.manifest()`；无 session 时 host-only） |
 | 最近调用痕迹 | `GET /dsh-invest/action-traces?sessionId=&limit=`（进程内有界环，容量 200） |
@@ -101,7 +94,6 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 ## 已知限制
 
 - KPI 的「持仓市值」与「盈亏」依赖宿主汇总；只装核心、没有 trading 汇总路由时显示 `—`。
-- 交易流只收交易事件；`market/bar`、`clock/tick`、`step/*` 留在轨迹页，避免两页重复。
 - 多币种不做汇率折算，也不展示合并总额 —— 这是刻意的。
 - 待处理卡只列前 4 笔未终结委托，完整列表在「订单历史」页。
 - 调用痕迹只在内存里，宿主重启就清空；没有历史查询，也不落盘。

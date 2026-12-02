@@ -96,7 +96,7 @@ describe('动作页签', () => {
     expect(tree.query('[data-actions-tab]')).not.toBeNull();
     expect(calls.some((url) => url.includes('/action-catalog?sessionId=agent-1'))).toBe(true);
     expect(calls.some((url) => url.includes('/action-traces?sessionId=agent-1'))).toBe(true);
-    for (const text of ['动作', 'Compose 动作', 'invest_action 目录', '动作事件', '上下文事件', '数据统计', '耗时统计', 'Binance Perp', 'Longbridge']) {
+    for (const text of ['动作', 'Compose 动作', 'invest_action 目录', '动作事件', '数据统计', '耗时统计', 'Binance Perp', 'Longbridge']) {
       expect(tree.text()).toContain(text);
     }
     expect(tree.query('[data-compose-action="order.place"]')).not.toBeNull();
@@ -107,16 +107,13 @@ describe('动作页签', () => {
     expect(tree.queryAll('[data-section="kpi"] [data-kpi]')).toHaveLength(4);
     expect(tree.query('[data-section="stats"]')).not.toBeNull();
     expect(tree.query('[data-section="actions-events"]')).not.toBeNull();
-    expect(tree.query('[data-section="context-events"]')).not.toBeNull();
     expect(tree.query('[data-section="latency"]')).not.toBeNull();
     expect(tree.query('[data-section="trend"]')).not.toBeNull();
     expect(tree.queryAll('[data-trend-chart] button')).toHaveLength(16);
-    expect(tree.queryAll('[data-session-event]').length).toBeGreaterThan(0);
     expect(tree.queryAll('[data-donut]')).toHaveLength(4);
     expect(tree.query('[data-donut="耗时统计"]')).not.toBeNull();
     expect(tree.queryAll('[data-latency-buckets] i')).toHaveLength(16);
     expect(tree.text()).toContain('数据统计');
-    expect(tree.text()).toContain('上下文事件');
     expect(tree.query('[data-catalog-group]')).toBeNull();
     expect(tree.text()).toContain('{"script":"chart.run"}');
     expect(tree.query('[data-trace="order.place"]')?.getAttribute('data-outcome')).toBe('rejected');
@@ -163,7 +160,7 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('动作/上下文列表支持方向键 roving 焦点', async () => {
+  it('动作事件列表支持方向键 roving 焦点', async () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);
     await settle();
@@ -174,14 +171,6 @@ describe('动作页签', () => {
       await new Promise((resolve) => setTimeout(resolve, 120));
     });
     expect(document.activeElement).toBe(traceRows()[1]);
-    const contextRows = (): HTMLElement[] => tree.queryAll('[data-context-row]');
-    await act(async () => { contextRows()[0]!.focus(); });
-    await act(async () => {
-      contextRows()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 120));
-    });
-    expect(document.activeElement?.hasAttribute('data-context-row')).toBe(true);
-    expect(document.activeElement).not.toBe(contextRows()[0]);
     tree.unmount();
   });
 
@@ -193,8 +182,6 @@ describe('动作页签', () => {
     await settle();
     await click(tree.query('[data-range="5m"]') as HTMLElement);
     expect(tree.query('[data-range="5m"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(tree.queryAll('[data-context-row]')).toHaveLength(0);
-    expect(tree.text()).toContain('该时间范围内没有事件');
     await click(tree.query('[data-events-copy]') as HTMLElement);
     expect(writeText).toHaveBeenCalledOnce();
     expect(String(writeText.mock.calls[0]?.[0])).toContain('chart.run_script');
@@ -251,21 +238,6 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('上下文事件按动作/交易/系统过滤', async () => {
-    const { fetchImpl } = client();
-    const tree = render(fetchImpl);
-    await settle();
-    const kinds = (): (string | null)[] => tree.queryAll('[data-session-event]').map((event) => event.getAttribute('data-kind'));
-    expect(kinds()).toContain('order');
-    await click(tree.query('[data-event-filter="trade"]') as HTMLButtonElement);
-    expect(kinds().every((kind) => kind === 'order' || kind === 'fill' || kind === 'risk' || kind === 'venue')).toBe(true);
-    await click(tree.query('[data-event-filter="actions"]') as HTMLButtonElement);
-    expect(kinds().every((kind) => kind === 'action')).toBe(true);
-    await click(tree.query('[data-event-filter="system"]') as HTMLButtonElement);
-    expect(kinds().every((kind) => kind === 'session' || kind === 'error' || kind === 'reconcile')).toBe(true);
-    tree.unmount();
-  });
-
   it('Compose 行可展开 schema；目录可搜索、看详情与示例', async () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);
@@ -314,18 +286,6 @@ describe('动作页签', () => {
     expect(tree.query('[data-section="kpi"] [data-card-error]')).not.toBeNull();
     expect(tree.query('[data-section="kpi"]')?.textContent).toContain('读不到该会话的调用痕迹');
     expect(tree.query('[data-section="kpi"]')?.textContent).not.toContain('0%');
-    tree.unmount();
-  });
-
-  it('上下文事件的动作行可定位到动作事件', async () => {
-    const { fetchImpl } = client();
-    const tree = render(fetchImpl);
-    await settle();
-    const jump = tree.query('[data-context-jump="order.place"]') as HTMLElement;
-    await click(jump);
-    await settle();
-    expect(tree.query('[data-action-filter-clear]')).not.toBeNull();
-    expect(tree.queryAll('[data-section="actions-events"] [data-trace]').every((row) => row.getAttribute('data-trace') === 'order.place')).toBe(true);
     tree.unmount();
   });
 
@@ -411,7 +371,7 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('动作/上下文事件可搜索并按天分组', async () => {
+  it('动作事件可搜索并按天分组', async () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);
     await settle();
@@ -422,12 +382,6 @@ describe('动作页签', () => {
     await settle();
     expect(tree.queryAll('[data-section="actions-events"] [data-trace]')).toHaveLength(1);
     expect(tree.query('[data-section="actions-events"] [data-trace]')?.getAttribute('data-trace')).toBe('page.screenshot');
-    const contextSearch = tree.query('[data-context-search]') as HTMLInputElement;
-    setValue.call(contextSearch, 'venue');
-    await act(async () => { contextSearch.dispatchEvent(new Event('input', { bubbles: true })); });
-    await settle();
-    expect(tree.queryAll('[data-context-row]')).toHaveLength(1);
-    expect(tree.query('[data-day]')).not.toBeNull();
     tree.unmount();
   });
 

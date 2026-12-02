@@ -26,7 +26,6 @@ describe('交易动态样式', () => {
     expect(CSS).toMatch(/\.dsh-invest-executor-context\.dsh-invest-executor-context-actions\s*\{[^}]*height: auto;[^}]*overflow: visible;/s);
     expect(CSS).toMatch(/\.dsh-invest-executor-context-act-card-kpi[^}]*max-height: none/s);
     expect(CSS).toMatch(/\.dsh-invest-executor-context-act-card-events[^}]*max-height: 420px/s);
-    expect(CSS).toMatch(/\.dsh-invest-executor-context-act-card-context[^}]*max-height: 420px/s);
     expect(CSS).toContain('@container dsh-invest-act-root (max-width: 1000px)');
     expect(CSS).toContain('@container dsh-invest-act-root (max-width: 720px)');
     expect(CSS).toContain('@container dsh-invest-act-root (max-width: 520px)');
