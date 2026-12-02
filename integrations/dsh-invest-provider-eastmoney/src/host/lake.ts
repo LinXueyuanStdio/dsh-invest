@@ -67,6 +67,18 @@ function weekendHolidays(fromYear: number, toYear: number): string[] {
   return out;
 }
 
+/**
+ * 一个东财湖市场的日历：交易日集合相同，`firstDay` 按交易所分开
+ * （沪 1990-12-19 / 深 1991-07-03 / 北 2021-11-15）。
+ * @param venue - 湖 market 的 venue id。
+ * @returns 日历。
+ */
+export function lakeCalendarOf(venue: string): MarketCalendar {
+  if (venue.includes('.bj.')) return { ...LAKE_CALENDAR, firstDay: '2021-11-15' };
+  if (venue.includes('.sz.')) return { ...LAKE_CALENDAR, firstDay: '1991-07-03' };
+  return LAKE_CALENDAR;
+}
+
 /** 日线湖的日历：按「整日」判休市（00:00–24:00），不是盘中时段。 */
 export const LAKE_CALENDAR: MarketCalendar = {
   timezone: 'UTC',
@@ -163,7 +175,7 @@ export function createEastmoneyEtfDriver(
     marketTypes: [lakeMarketTypeOf(venue)],
     kinds: ['trade'],
     timeframes: ['1d'],
-    calendar: LAKE_CALENDAR,
+    calendar: lakeCalendarOf(venue),
     // 东财没有配额文档，push2 对突发很敏感；30/min（2 秒一个）。
     limits: { weightPerMinute: 30, cost: () => 1 },
 
