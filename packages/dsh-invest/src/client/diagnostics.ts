@@ -286,12 +286,12 @@ export function observeLongTasks(thresholdMs = 1000): void {
          * 8 秒级的长帧在 LoAF 里常常没有脚本归属 —— 那是绘制/布局或 GC。把
          * render/style-layout 的起点记下来,才能分开「脚本跑满」与「排版跑满」。
          */
-        const renderMs = entry.renderStart === undefined
-          ? undefined
-          : Math.round(entry.startTime + entry.duration - entry.renderStart);
-        const layoutMs = entry.renderStart === undefined || entry.styleAndLayoutStart === undefined
-          ? undefined
-          : Math.round(entry.startTime + entry.duration - entry.styleAndLayoutStart);
+        const frameEnd = entry.startTime + entry.duration;
+        // 没进入渲染阶段时这两个字段是 0,不能直接相减(会得到时间原点起的巨大值)。
+        const inFrame = (at: number | undefined): at is number =>
+          typeof at === 'number' && at >= entry.startTime && at <= frameEnd;
+        const renderMs = inFrame(entry.renderStart) ? Math.round(frameEnd - entry.renderStart) : undefined;
+        const layoutMs = inFrame(entry.styleAndLayoutStart) ? Math.round(frameEnd - entry.styleAndLayoutStart) : undefined;
         const scripts = (entry.scripts ?? [])
           .map((script) => ({
             fn: script.sourceFunctionName,
