@@ -464,6 +464,43 @@ describe('多个组合', () => {
   });
 });
 
+describe('页面不可见', () => {
+  it('隐藏时退订,恢复后重新订阅', async () => {
+    let subscribes = 0;
+    let stops = 0;
+    const api: InvestPortfoliosApi = {
+      subscribe(_options, handlers) {
+        subscribes += 1;
+        queueMicrotask(() => { handlers.onPortfolios(BODY, { asOf: 1_760_000_000_000 }); });
+        return {
+          stop: () => { stops += 1; },
+          refresh: () => undefined,
+        };
+      },
+    };
+    mounted = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: api,
+      workspace: '/work/demo',
+    }));
+    await settle();
+    expect(subscribes).toBe(1);
+    expect(stops).toBe(0);
+
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await flush(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(stops).toBe(1);
+
+    hidden.mockRestore();
+    await flush(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    expect(subscribes).toBe(2);
+    expect(stops).toBe(1);
+  });
+});
+
 describe('失败与重试', () => {
   it('503 说清「宿主没有接交易运行时」并给重试', async () => {
     const view = render(retryApi({
