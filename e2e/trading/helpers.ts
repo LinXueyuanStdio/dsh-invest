@@ -329,12 +329,43 @@ export async function openTrading(page: Page, options: OpenTradingOptions = {}):
   return options.accounts === true ? openExchangeTab(page) : enterTrading(page);
 }
 
+/** 关掉创建策略前的免责确认；确认后会打开向导，由调用方决定是否关它。 */
+async function passStrategyDisclaimer(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog')
+    .filter({ hasText: /Confirm before creating a trading strategy|创建交易策略前请先确认/ });
+  if (!(await dialog.isVisible().catch(() => false))) return;
+  await page.getByTestId('disclaimer-ack').click();
+  await page.getByTestId('disclaimer-confirm').click();
+  await expect(dialog).toBeHidden({ timeout: 10_000 });
+}
+
+/** 打开「管理工作区」页；策略的内联创建表单与挂载按钮都在那里。 */
+async function openManageWorkspace(page: Page): Promise<void> {
+  if (await page.getByTestId('strategy-id').isVisible().catch(() => false)) return;
+  await passStrategyDisclaimer(page);
+  const wizard = page.getByTestId('strategy-wizard');
+  if (await wizard.isVisible().catch(() => false)) {
+    await page.getByTestId('wizard-close').click();
+    await expect(wizard).toBeHidden({ timeout: 10_000 });
+  }
+  // 列表工具栏比策略数据晚到；先等它，别在 state 还没到时误点「New strategy」。
+  await page.getByTestId('trading-more').waitFor({ state: 'visible', timeout: 20_000 }).catch(() => undefined);
+  if (await page.getByTestId('strategy-id').isVisible().catch(() => false)) return;
+  const more = page.getByTestId('trading-more');
+  if (await more.isVisible().catch(() => false)) {
+    await more.click();
+    const manage = page.getByTestId('trading-manage-workspace');
+    await expect(manage).toBeVisible({ timeout: 10_000 });
+    await manage.click();
+    return;
+  }
+  await page.getByRole('button', { name: /New strategy|新建策略/i }).first().click({ timeout: 10_000 });
+}
+
 /** 创建一个 Strategy。 */
 export async function createStrategy(page: Page, id = unique('e2e-pf'), name = 'E2E Strategy'): Promise<string> {
-  if (!(await page.getByTestId('strategy-id').isVisible().catch(() => false))) {
-    await page.getByRole('button', { name: /New strategy|新建策略/i }).first().click({ timeout: 10_000 });
-    await expect(page.getByTestId('strategy-id')).toBeVisible({ timeout: 15_000 });
-  }
+  await openManageWorkspace(page);
+  await expect(page.getByTestId('strategy-id')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('strategy-id').fill(id);
   await page.getByTestId('strategy-name').fill(name);
   // 单笔上限要容得下故事里的市价单（默认 100 会把 0.01 BTC 挡掉）；故事共享同一个
