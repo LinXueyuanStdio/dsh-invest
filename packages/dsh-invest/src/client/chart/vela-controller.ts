@@ -138,7 +138,20 @@ const INITIAL_BARS = 1_000;
  * 对上 CLOB 的两个 15 天窗口。再多只会把公共端点的节流窗口占满。
  */
 const PREDICTION_INITIAL_BARS = 720;
-const PREDICTION_HISTORY_BARS = 720;
+const PREDICTION_HISTORY_DAYS = 30;
+const PREDICTION_OVERLAY_INITIAL_DAYS = 15;
+const PREDICTION_TF_MS: Readonly<Record<string, number>> = {
+  '1': 60_000, '5': 300_000, '15': 900_000, '60': 3_600_000,
+  '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000, '1w': 604_800_000, '1M': 2_592_000_000,
+};
+
+/** 30 天/15 天对应的根数；未知周期退回 720。 */
+function predictionBarsForDays(timeframe: string, days: number): number {
+  const ms = PREDICTION_TF_MS[timeframe];
+  if (ms === undefined) return 720;
+  return Math.max(1, Math.floor((days * 86_400_000) / ms));
+}
+
 /** 同一条 outcome 历史在切候选时复用；CLOB 的历史一天内基本不变。 */
 const PREDICTION_HISTORY_TTL_MS = 60_000;
 
@@ -1473,22 +1486,18 @@ export function createVelaController(
         venue: string,
         ticker: string,
         timeframe: string,
-        selectedBars: readonly ContributionBar[] | undefined,
+        limit: number,
       ): Promise<readonly ContributionBar[]> {
-        const key = `${venue}\u0000${ticker}\u0000${timeframe}`;
+        const key = `${venue}\u0000${ticker}\u0000${timeframe}\u0000${limit}`;
         const hit = PREDICTION_HISTORY_CACHE.get(key);
         if (hit !== undefined && Date.now() - hit.at < PREDICTION_HISTORY_TTL_MS) {
           return Promise.resolve(hit.bars);
-        }
-        if (selectedBars !== undefined && selectedBars.length >= 2) {
-          PREDICTION_HISTORY_CACHE.set(key, { at: Date.now(), bars: selectedBars });
-          return Promise.resolve(selectedBars);
         }
         return contributionMarket.bars({
           venue,
           ticker,
           timeframe,
-          limit: PREDICTION_HISTORY_BARS,
+          limit,
         }).then((bars) => {
           PREDICTION_HISTORY_CACHE.set(key, { at: Date.now(), bars });
           return bars;
@@ -1556,34 +1565,49 @@ export function createVelaController(
             mountPredictionOverlay(current.chart);
           };
           const selectedIndex = outcomes.findIndex((outcome) => outcome.ticker === selectedTicker);
-          if (selectedIndex >= 0 && selectedBars !== undefined && selectedBars.length >= 2) {
-            slots[selectedIndex] = {
-              ticker: selectedTicker,
-              label: outcomes[selectedIndex]!.label,
-              bars: selectedBars,
-              color: PREDICTION_OUTCOME_COLORS[selectedIndex % PREDICTION_OUTCOME_COLORS.length],
+          const initialLimit = predictionBarsForDays(timeframe, PREDICTION_OVERLAY_INITIAL_DAYS);
+          const fullLimit = predictionBarsForDays(timeframe, PREDICTION_HISTORY_DAYS);
+          const put = (index: number, bars: readonly ContributionBar[]): void => {
+            const outcome = outcomes[index]!;
+            slots[index] = {
+              ticker: outcome.ticker,
+              label: outcome.label,
+              bars,
+              color: PREDICTION_OUTCOME_COLORS[index % PREDICTION_OUTCOME_COLORS.length],
             };
-            // 选中项已经在图上；先把 legend/native 挂起来，sibling 到一条画一条。
             publish();
+          };
+          if (selectedIndex >= 0 && selectedBars !== undefined && selectedBars.length >= 2) {
+            // 选中项已经在图上；先把 legend/native 挂起来，sibling 到一条画一条。
+            put(selectedIndex, selectedBars);
           }
+          /*
+           * 两段深度：先给所有 sibling 最近 15 天，第一屏叠加约 15 秒出来；
+           * 再补 30 天。provider 会把最近那个 15 天窗口留在缓存里，第二段
+           * 只多取更老的一片。
+           */
           await Promise.all(outcomes.map(async (outcome, index) => {
             if (index === selectedIndex && selectedBars !== undefined && selectedBars.length >= 2) return;
             try {
               const bars = await within(predictionHistoryOf(
-                venue,
-                outcome.ticker,
-                timeframe,
-                undefined,
+                venue, outcome.ticker, timeframe, initialLimit,
               ), 30_000);
-              slots[index] = {
-                ticker: outcome.ticker,
-                label: outcome.label,
-                bars: bars ?? [],
-                color: PREDICTION_OUTCOME_COLORS[index % PREDICTION_OUTCOME_COLORS.length],
-              };
-              publish();
+              put(index, bars ?? []);
             } catch {
               // 单条失败不挡其它曲线；legend 仍用目录价格。
+            }
+          }));
+          if (seq !== predictionOverlaySeq || destroyed || cell?.chart !== current.chart) return;
+          await Promise.all(outcomes.map(async (outcome, index) => {
+            if (index === selectedIndex && selectedBars !== undefined && selectedBars.length >= 2) return;
+            if ((slots[index]?.bars.length ?? 0) >= fullLimit) return;
+            try {
+              const bars = await within(predictionHistoryOf(
+                venue, outcome.ticker, timeframe, fullLimit,
+              ), 30_000);
+              put(index, bars ?? []);
+            } catch {
+              // 补历史失败时保留 15 天那一段。
             }
           }));
         })().catch(() => {
