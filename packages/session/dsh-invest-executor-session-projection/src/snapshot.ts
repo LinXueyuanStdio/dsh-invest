@@ -118,6 +118,13 @@ function fillFields(data: Record<string, unknown>): Mutable<FillFields> {
   if (accountId !== undefined) patch.accountId = accountId;
   const mode = oneOf(data['mode'], MODES);
   if (mode !== undefined) patch.mode = mode;
+  // 执行器写在成交上的身份：组合视图要按标的归集，靠订单反查会漏掉没有订单行的成交。
+  const instrument = text(data['instrument']);
+  if (instrument !== undefined) patch.instrument = instrument;
+  const clientOrderId = text(data['clientOrderId']);
+  if (clientOrderId !== undefined) patch.clientOrderId = clientOrderId;
+  const side = oneOf(data['side'], ORDER_SIDES);
+  if (side !== undefined) patch.side = side;
   return patch;
 }
 
@@ -198,6 +205,8 @@ export function projectExecutorSession(
   const orders = new Map<string, Order>(Object.entries(initial?.orders ?? {}));
   const fills = new Map<string, Fill>(Object.entries(initial?.fills ?? {}));
   let book: Book | undefined = initial?.book;
+  /** 每个账户各自的最后一帧；`book` 只是其中最后写入的一条，读侧要按账户取。 */
+  const books = new Map<string, Book>(Object.entries(initial?.books ?? {}));
 
   const injects: Inject[] = initial === undefined ? [] : [...initial.injects];
   const injectIndex = new Map<string, number>();
@@ -482,6 +491,7 @@ export function projectExecutorSession(
         ...(at === undefined ? {} : { at }),
         asOfSeq: event.seq,
       };
+      books.set(accountId, book);
       continue;
     }
 
@@ -581,6 +591,7 @@ export function projectExecutorSession(
     orders: Object.fromEntries(orders),
     fills: Object.fromEntries(fills),
     ...(book === undefined ? {} : { book }),
+    ...(books.size === 0 ? {} : { books: Object.fromEntries(books) }),
     injects,
     attention,
     connectivity,

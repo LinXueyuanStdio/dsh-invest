@@ -104,6 +104,108 @@ it('adopts an external order, ignores a missing local order and resolves with po
   expect(adopted?.data).toMatchObject({ clientOrderId: 'venue-1', source: 'external' });
 });
 
+const externalPosition = {
+  cash: 10,
+  positions: [{ instrumentId: 'ETH/USDT', qty: 1, avgPrice: 3_000, markPrice: 3_100 }],
+};
+
+it('adopts an external position: venue 快照写回账本，不再只是挂一条外部单', async () => {
+  const { appended, run } = rig({ events: [], snapshot: externalPosition });
+  const report = await run();
+  expect(report).toMatchObject({ checked: 1, drift: 1, resolved: 1, failed: 0 });
+  const drift = appended.find((event) => event.type === 'reconcile/drift');
+  expect(drift?.data).toMatchObject({
+    class: 'external-position',
+    field: 'position',
+    instrument: 'ETH/USDT',
+    local: '0',
+    venue: '1',
+    decision: 'adopt',
+  });
+  const fill = appended.find((event) => event.type === 'fill/fill');
+  expect(fill?.data).toMatchObject({
+    instrument: 'ETH/USDT',
+    side: 'buy',
+    qty: 1,
+    price: 3_000,
+    fee: 0,
+    source: 'external',
+    executorId: ACCOUNT.executorId,
+    accountId: ACCOUNT.accountId,
+    mode: 'paper',
+  });
+  const book = appended.find((event) => event.type === 'book/snapshot');
+  expect(book?.data).toMatchObject({
+    executorId: ACCOUNT.executorId,
+    accountId: ACCOUNT.accountId,
+    source: 'venue',
+    positions: [{ instrument: 'ETH/USDT', qty: 1 }],
+  });
+  // 外部持仓不是一张可挂的单：不写 order/adopted。
+  expect(appended.some((event) => event.type === 'order/adopted')).toBe(false);
+});
+
+it('部分差异按隐含价格落外部成交，成本基础不被整仓均价带偏', async () => {
+  const localBook: ExecutorEvent = {
+    v: 2,
+    seq: 2,
+    at: 2,
+    type: 'book/snapshot',
+    data: {
+      executorId: ACCOUNT.executorId,
+      accountId: ACCOUNT.accountId,
+      source: 'venue',
+      positions: [{ instrument: 'ETH/USDT', qty: 1, avg: 2_000 }],
+      balances: { currency: 'USDT', cash: 10, equity: 2_010 },
+    },
+  };
+  const { appended, run } = rig({
+    events: [localBook],
+    snapshot: { cash: 10, positions: [{ instrumentId: 'ETH/USDT', qty: 2, avgPrice: 2_500, markPrice: 2_600 }] },
+  });
+  await run();
+  const fill = appended.find((event) => event.type === 'fill/fill');
+  // (2500 * 2 - 2000 * 1) / (2 - 1) = 3000
+  expect(fill?.data).toMatchObject({ qty: 1, price: 3_000, side: 'buy', source: 'external' });
+});
+
+it('已经采纳过的外部挂单不再重复采纳', async () => {
+  const adopted: ExecutorEvent = {
+    v: 2,
+    seq: 2,
+    at: 2,
+    type: 'order/adopted',
+    data: {
+      clientOrderId: 'venue-1', status: 'adopted', source: 'external',
+      executorId: ACCOUNT.executorId, accountId: ACCOUNT.accountId,
+    },
+  };
+  const { appended, run } = rig({ events: [adopted], openOrders: [{ id: 'venue-1' }] });
+  await run();
+  expect(appended.some((event) => event.type === 'reconcile/drift')).toBe(false);
+  expect(appended.some((event) => event.type === 'order/adopted')).toBe(false);
+});
+
+it('本地账本与交易所一致时不再产生持仓差异', async () => {
+  const localBook: ExecutorEvent = {
+    v: 2,
+    seq: 2,
+    at: 2,
+    type: 'book/snapshot',
+    data: {
+      executorId: ACCOUNT.executorId,
+      accountId: ACCOUNT.accountId,
+      source: 'venue',
+      positions: [{ instrument: 'ETH/USDT', qty: 1, avg: 3_000 }],
+      balances: { currency: 'USDT', cash: 10, equity: 3_110 },
+    },
+  };
+  const { appended, run } = rig({ events: [localBook], snapshot: externalPosition });
+  await run();
+  expect(appended.some((event) => event.type === 'reconcile/drift')).toBe(false);
+  expect(appended.some((event) => event.type === 'book/snapshot')).toBe(false);
+});
+
 it('halts on drift: latches the kill switch before resolving', async () => {
   const { appended, run } = rig({ policyId: 'halt', openOrders: [] });
   await run();

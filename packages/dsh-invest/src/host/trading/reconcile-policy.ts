@@ -45,8 +45,13 @@ export const RECONCILE_POLICIES: readonly ReconcilePolicy[] = Object.freeze([
   },
 ] as const satisfies readonly ReconcilePolicy[]);
 
-/** 差异类别；决定策略给什么 decision。 */
-export type ReconcileDriftClass = 'external-order' | 'missing-order' | 'venue-mismatch';
+/**
+ * 差异类别；决定策略给什么 decision。
+ *
+ * `external-order` 是交易所侧多出来的挂单，`external-position` 是交易所侧多出来的
+ * 持仓（外部成交的结果）；两者都属于「账本必须等于交易所」，无条件采纳。
+ */
+export type ReconcileDriftClass = 'external-order' | 'external-position' | 'missing-order' | 'venue-mismatch';
 
 export type ReconcileDecision = 'adopt' | 'ignore' | 'halt' | 'escalate';
 
@@ -68,7 +73,7 @@ export function reconcileDecisionOf(
 ): ReconcileDecision {
   const policy = reconcilePolicyOf(id);
   if (policy.id === 'halt') return 'halt';
-  if (driftClass === 'external-order') return 'adopt';
+  if (driftClass === 'external-order' || driftClass === 'external-position') return 'adopt';
   if (policy.id === 'auto-review' && driftClass === 'missing-order') return 'ignore';
   return 'escalate';
 }

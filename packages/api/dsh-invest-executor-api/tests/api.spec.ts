@@ -241,6 +241,57 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
 });
 
+it('成交带上标的与方向：成交自己没写标的时按订单补', () => {
+  const view = viewOf([
+    ...BASE,
+    event(10, 'order/intent', {
+      clientOrderId: 'c1', status: 'intent', instrument: 'BTC/USDT', side: 'buy',
+      executorId: PERP, accountId: 'a-perp',
+    }),
+    event(11, 'fill/fill', {
+      fillId: 'f1', orderId: 'c1', qty: 1, price: 100, source: 'session',
+      executorId: PERP, accountId: 'a-perp',
+    }),
+  ]);
+  expect(view.fills[0]).toMatchObject({ fillId: 'f1', instrument: 'BTC/USDT', side: 'buy', qty: '1' });
+});
+
+it('多账户会话按账户读 book：一个账户的持仓不会被另一个顶掉', () => {
+  const base = header();
+  const two = {
+    ...base,
+    accounts: [
+      base.accounts[0]!,
+      { ...base.accounts[0]!, executorId: 'paper:binance:spot', kind: 'spot' as const, accountId: 'a-spot' },
+    ],
+  };
+  const events = [
+    ...BASE,
+    event(20, 'book/snapshot', {
+      executorId: PERP, accountId: 'a-perp', source: 'venue',
+      positions: [{ instrument: 'BTCUSDT', qty: 0.01, avg: 68_000, mark: 69_000 }],
+      balances: { currency: 'USDT', cash: 100, equity: 790 },
+    }),
+    event(21, 'book/snapshot', {
+      executorId: 'paper:binance:spot', accountId: 'a-spot', source: 'venue',
+      positions: [{ instrument: 'ETHUSDT', qty: 1, avg: 3_000, mark: 3_100 }],
+      balances: { currency: 'USDT', cash: 500, equity: 3_600 },
+    }),
+  ];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: two,
+    snapshot: projectExecutorSession(events, { agents: two.agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+  });
+  expect(view.positions.map((position) => `${position.accountId}:${position.instrument}`).sort())
+    .toEqual(['a-perp:BTCUSDT', 'a-spot:ETHUSDT']);
+  expect(view.accounts.map((account) => `${account.accountId}:${account.equity}`).sort())
+    .toEqual(['a-perp:790', 'a-spot:3600']);
+});
+
 it('实盘账户还没有 book 时不把未知敞口写成 0', () => {
   const events = [...BASE];
   const base = header();

@@ -19,7 +19,8 @@ export interface ReconcileOptions {
   readonly now?: () => number;
 }
 
-const OPEN = new Set(['intent', 'ack', 'partial']);
+/** 还算「本地有这张单」的状态；采纳过的外部单也是本地事实，不能每轮重采一次。 */
+const OPEN = new Set(['intent', 'ack', 'partial', 'adopted']);
 
 function idOf(value: unknown): string | undefined {
   if (typeof value === 'string' && value !== '') return value;
@@ -45,6 +46,48 @@ interface Drift {
   readonly field: string;
   readonly local: string;
   readonly venue: string;
+  /** 持仓差异的标的；挂单差异没有。 */
+  readonly instrument?: string;
+  /** 持仓差异的本地/场所数量与均价；采纳时要落一条外部成交。 */
+  readonly position?: {
+    readonly instrument: string;
+    readonly localQty: number;
+    readonly localAvg: number;
+    readonly venueQty: number;
+    readonly venueAvg: number;
+  };
+}
+
+/** 本地账本里某个账户的持仓（最后一条 `book/snapshot`）。 */
+function localPositionsOf(
+  book: { readonly positions?: unknown } | undefined,
+): Map<string, { readonly qty: number; readonly avg: number }> {
+  const positions = new Map<string, { readonly qty: number; readonly avg: number }>();
+  if (book === undefined || !Array.isArray(book.positions)) return positions;
+  for (const row of book.positions) {
+    if (row === null || typeof row !== 'object') continue;
+    const record = row as Record<string, unknown>;
+    const instrument = record['instrument'];
+    const qty = record['qty'];
+    const avg = record['avg'];
+    if (typeof instrument !== 'string' || instrument === '') continue;
+    if (typeof qty !== 'number' || !Number.isFinite(qty)) continue;
+    positions.set(instrument, { qty, avg: typeof avg === 'number' && Number.isFinite(avg) ? avg : 0 });
+  }
+  return positions;
+}
+
+/**
+ * 差量按什么价成交：已知两端均价时反推这笔外部成交的隐含价格，
+ * 纯外部仓位（本地为 0）直接用场所均价。
+ */
+function impliedPrice(position: NonNullable<Drift['position']>): number | undefined {
+  const delta = position.venueQty - position.localQty;
+  if (delta === 0) return undefined;
+  if (position.localQty === 0) return position.venueAvg > 0 ? position.venueAvg : undefined;
+  const price = (position.venueAvg * position.venueQty - position.localAvg * position.localQty) / delta;
+  if (Number.isFinite(price) && price > 0) return price;
+  return position.venueAvg > 0 ? position.venueAvg : undefined;
 }
 
 /**
@@ -80,7 +123,9 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
       });
       continue;
     }
-    if (typeof opened.trading.reconcile !== 'function' && typeof opened.trading.openOrders !== 'function') continue;
+    if (typeof opened.trading.reconcile !== 'function'
+      && typeof opened.trading.openOrders !== 'function'
+      && typeof opened.trading.snapshot !== 'function') continue;
     checked += 1;
     const reconcileId = `rec_${String(now())}_${account.executorId}`;
     await options.append({
@@ -162,6 +207,30 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
       continue;
     }
 
+    /*
+     * 持仓差异：外部成交留下的仓位，本地账本（最后一条 book/snapshot）里没有。
+     * 不认它，资产页的对账会把整仓报成残差，而且永远清不掉。
+     */
+    if (venueBook !== undefined) {
+      const local = localPositionsOf(snapshot.books?.[account.accountId]);
+      const venue = new Map(venueBook.positions.map((position) => [position.instrument, position]));
+      for (const instrument of [...new Set([...local.keys(), ...venue.keys()])].sort()) {
+        const localQty = local.get(instrument)?.qty ?? 0;
+        const localAvg = local.get(instrument)?.avg ?? 0;
+        const venueQty = venue.get(instrument)?.qty ?? 0;
+        const venueAvg = venue.get(instrument)?.avg ?? 0;
+        if (Math.abs(venueQty - localQty) <= 1e-9) continue;
+        diffs.push({
+          driftClass: 'external-position',
+          field: 'position',
+          local: String(localQty),
+          venue: String(venueQty),
+          instrument,
+          position: { instrument, localQty, localAvg, venueQty, venueAvg },
+        });
+      }
+    }
+
     let unresolved = 0;
     let bookWritten = false;
     for (const diff of diffs) {
@@ -179,24 +248,56 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
           field: diff.field,
           local: diff.local,
           venue: diff.venue,
+          ...(diff.instrument === undefined ? {} : { instrument: diff.instrument }),
           severity: decision === 'halt' || decision === 'escalate' ? 'warn' : 'info',
           executorId: account.executorId,
           accountId: account.accountId,
         },
       });
       // halt 也要先让账本等于交易所（spec R3：先 adopt，再拉闸）。
-      if (decision === 'adopt' || (decision === 'halt' && diff.driftClass === 'external-order')) {
-        await options.append({
-          v: 2,
-          type: 'order/adopted',
-          data: {
-            clientOrderId: diff.venue,
-            status: 'adopted',
-            source: 'external',
-            executorId: account.executorId,
-            accountId: account.accountId,
-          },
-        });
+      if (decision === 'adopt'
+        || (decision === 'halt' && (diff.driftClass === 'external-order' || diff.driftClass === 'external-position'))) {
+        if (diff.driftClass === 'external-order') {
+          await options.append({
+            v: 2,
+            type: 'order/adopted',
+            data: {
+              clientOrderId: diff.venue,
+              status: 'adopted',
+              source: 'external',
+              executorId: account.executorId,
+              accountId: account.accountId,
+            },
+          });
+        }
+        /*
+         * 外部仓位要落一条外部成交：账本（成交重放）才有成本基础，之后平仓算
+         * 已实现盈亏才不会把这笔盈利算成 0 或整笔成交价。
+         */
+        if (diff.driftClass === 'external-position' && diff.position !== undefined) {
+          const delta = diff.position.venueQty - diff.position.localQty;
+          const price = impliedPrice(diff.position);
+          if (price !== undefined && Math.abs(delta) > 1e-9) {
+            await options.append({
+              v: 2,
+              type: 'fill/fill',
+              data: {
+                fillId: `ext_${driftId}`,
+                orderId: `ext_${diff.position.instrument}`,
+                clientOrderId: `ext_${diff.position.instrument}`,
+                instrument: diff.position.instrument,
+                side: delta > 0 ? 'buy' : 'sell',
+                executorId: account.executorId,
+                accountId: account.accountId,
+                mode: account.mode,
+                qty: Math.abs(delta),
+                price,
+                fee: 0,
+                source: 'external',
+              },
+            });
+          }
+        }
         if (venueBook !== undefined && !bookWritten) {
           bookWritten = true;
           await options.append({

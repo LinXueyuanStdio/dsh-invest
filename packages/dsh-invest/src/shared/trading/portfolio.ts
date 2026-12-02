@@ -70,7 +70,7 @@ export interface PortfolioView {
   readonly executor?: PortfolioExecutor;
   /** 敞口：net = Σ signed notional；gross = Σ |signed notional|。 */
   readonly exposure: { readonly net: number; readonly gross: number };
-  /** 对账残差（只有 account 切片有）：场所快照 vs 我方成交派生。 */
+  /** 对账残差（只有 account 切片有）：场所快照 vs 本地账本。 */
   readonly reconciliation?: readonly PortfolioReconciliationRow[];
   /** 本系统记录到的已实现盈亏（含手续费）；外部活动不在其中。 */
   readonly realizedPnl: number;
@@ -80,7 +80,7 @@ export interface PortfolioView {
 /** 一行对账残差。 */
 export interface PortfolioReconciliationRow {
   readonly instrumentId: string;
-  /** 我方由成交派生的数量。 */
+  /** 本地账本的数量（成交，加上对账采纳的 venue 快照）。 */
   readonly oursQty: number;
   /** 场所快照的数量。 */
   readonly venueQty: number;

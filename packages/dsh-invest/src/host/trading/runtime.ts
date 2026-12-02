@@ -17,6 +17,7 @@ import {
   type Strategy,
   type ExecutorSessionExecution,
   type OpenOrderView,
+  type BookPosition,
   type PortfolioFill,
   type PortfolioView,
   buildAccountPortfolio,
@@ -1924,6 +1925,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const projections = await options.executorSessions?.() ?? [];
       const byAccount = new Map<string, PortfolioFill[]>();
       const byStrategy = new Map<string, PortfolioFill[]>();
+      /** 执行会话的账本（含对账采纳的 venue 快照），按账户；对账的「本地」以它为准。 */
+      const sessionBooks = new Map<string, Map<string, BookPosition>>();
       /** 成交标的 → 场所；策略切片逐标的带 venue，不靠 id 前缀。 */
       const venueByInstrument = new Map<string, string>();
       for (const projection of projections) {
@@ -1941,6 +1944,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             strategyFills.push(fill);
             byStrategy.set(projection.strategyId, strategyFills);
           }
+        }
+        for (const raw of projection.positions) {
+          const qty = Number(raw.qty);
+          if (!Number.isFinite(qty) || qty === 0) continue;
+          const avg = Number(raw.avg);
+          const instrumentId = qualifyInstrument(raw.instrument, venueByAccount.get(raw.accountId));
+          const book = sessionBooks.get(raw.accountId) ?? new Map<string, BookPosition>();
+          book.set(instrumentId, { qty, avgPrice: Number.isFinite(avg) ? avg : 0 });
+          sessionBooks.set(raw.accountId, book);
         }
       }
       /*
@@ -1997,8 +2009,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           equity: snapshot.equity ?? snapshot.cash + positionsValue,
           positions: qualifiedPositions,
           realizedPnl,
-          // 场所快照 vs 我方成交派生：差额显式给出来，不取其一。
-          ours: book,
+          /*
+           * 场所快照 vs 我方账本：差额显式给出来，不取其一。本地一侧优先用执行
+           * 会话的账本 —— 只按成交重放，对账采纳过的外部仓位会被当成「本地没有」。
+           */
+          ours: sessionBooks.get(account.id) ?? book,
           ...(executor === undefined ? {} : { executor }),
           ...(identity === undefined ? {} : { venue: identity.venue }),
         }));

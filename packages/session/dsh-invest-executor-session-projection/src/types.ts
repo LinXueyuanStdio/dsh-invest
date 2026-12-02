@@ -120,6 +120,12 @@ export interface Fill {
   readonly executorId?: string;
   readonly accountId?: string;
   readonly mode?: Mode;
+  /** 执行器写在成交上的标的；组合视图要用它，不能靠订单反查。 */
+  readonly instrument?: string;
+  /** 下单方 id；订单行按它对齐，比 venue 单号稳。 */
+  readonly clientOrderId?: string;
+  /** 成交方向；没有对应订单行时（外部采纳）只能写在成交上。 */
+  readonly side?: OrderSide;
   readonly asOfSeq: number;
 }
 
@@ -182,7 +188,10 @@ export interface ExecutorSessionSnapshot {
   readonly reconcile: readonly Reconcile[];
   readonly orders: Readonly<Record<string, Order>>;
   readonly fills: Readonly<Record<string, Fill>>;
+  /** 最后写入的那一帧；多账户会话用它拿不到全部账户，按账户读 `books`。 */
   readonly book?: Book;
+  /** 每个账户各自的最新 book/snapshot；键是 accountId。 */
+  readonly books?: Readonly<Record<string, Book>>;
   readonly injects: readonly Inject[];
   readonly attention: readonly Attention[];
   readonly connectivity: Connectivity;
