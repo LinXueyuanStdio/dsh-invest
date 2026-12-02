@@ -415,9 +415,11 @@ Router、湖或 mux。所以上面三条保证今天靠的是"用户给的输入
 |---|---|---|
 | `<workspace>/.dsh/invest/watchlist.json`（+ `.bak`） | 工作区自选。原子写 + revision CAS + 坏文件不覆盖（`host/watchlist/store.ts`） | ❌ |
 | `$DSH_HOME/invest/watchlist.json` | 全局自选（同一套 store，另一个根） | ❌ |
-| `<workspace>/.dsh/invest/settings.json` | 数据源 / 代理设置 | ❌ |
+| `$DSH_HOME/invest/settings.json` | 数据源、交易所连接与账户派生配置（除 proxy 外） | ❌ |
+| `<workspace>/.dsh/invest/settings.json` | 只留 proxy；首次读取时把旧的整份文件拆到全局 | ❌ |
 | `<workspace>/.dsh/invest/charts/<slug>/chart.json` | 图库：一份图一个目录；`charts/index.json` 是可重建的索引 | ❌（索引 ✅） |
-| `<workspace>/.dsh/invest/{accounts,strategies,allocations}.json`、`audit.jsonl` | 账户、策略、分配；工作区级审计流水（追加） | ❌ |
+| `$DSH_HOME/invest/accounts.json` | 全机共享的账户集合（受管账户按 `connectionId` 指向全局连接） | ❌ |
+| `<workspace>/.dsh/invest/{strategies,allocations}.json`、`audit.jsonl` | 策略、分配；工作区级审计流水（追加） | ❌ |
 | `<workspace>/.dsh/invest/executor-sessions/<id>/` | 每个执行会话：`checkpoint.json`、`result.json`、`position.csv`、`transaction.csv`、`events.jsonl`、`audit.jsonl`、`session.log` 等 | ❌ |
 | `$DSH_HOME/invest/cache/bars.sqlite` | 行情滚动缓存（全局一份）：按 `(symbol,source,tf,t)` 保留最近 20 000 根。**写者是 live recorder，读路径只读、不回填**（I-09） | ✅（上游重拉） |
 | `$DSH_HOME/invest/lake/` | 行情湖（全局一份）：`part-*.parquet` + `_state/invest.sqlite`（权威状态）+ `_cache/`（可重建索引/热表） | ⚠️ `_cache` ✅；part 可删但重建很贵；`_state` ❌ |

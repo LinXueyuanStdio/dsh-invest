@@ -34,7 +34,7 @@
  */
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import {
@@ -149,7 +149,7 @@ import type { RuntimeSnapshot } from './shared/runtime.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
-import { createTradingStores, type TradingStores } from './host/trading/trading-stores.ts';
+import { createAccountsStore, createTradingStores, type TradingStores } from './host/trading/trading-stores.ts';
 import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOptions, type ProviderCredentials } from './host/trading/credentials.ts';
 import { createProcessWorkspaceCredentials, processWorkspaceRoot } from './host/trading/workspace-credentials.ts';
 import { createProviderConfigRegistry, type ProviderConfigRegistry } from './host/invest/provider-config.ts';
@@ -3363,11 +3363,40 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * revision，后写的会覆盖先写的。
    */
   const tradingStoresByPath = new Map<string, TradingStores>();
+  /*
+   * 账户是全机的：`~/.dsh/invest/accounts.json` 一份，所有工作区共用同一个 store。
+   * 策略与归因仍是工作区文件。
+   */
+  let globalAccounts: TradingStores['accounts'] | undefined;
+  const globalAccountsStore = (workspaceRoot: string): TradingStores['accounts'] => {
+    const file = join(globalInvestDir(), 'accounts.json');
+    const legacy = join(investDir(workspaceRoot), 'accounts.json');
+    if (globalAccounts !== undefined) {
+      /*
+       * 先到的可能是没有账户的工作区（比如桌面 profile）。全局文件还没写出来
+       * 时，后来那个带 accounts.json 的工作区仍要能把它迁过去。
+       */
+      if (!existsSync(file) && existsSync(legacy)) {
+        mkdirSync(globalInvestDir(), { recursive: true });
+        copyFileSync(legacy, file);
+        renameSync(legacy, `${legacy}.bak`);
+        globalAccounts = createAccountsStore(file);
+      }
+      return globalAccounts;
+    }
+    if (!existsSync(file) && existsSync(legacy)) {
+      mkdirSync(globalInvestDir(), { recursive: true });
+      copyFileSync(legacy, file);
+      renameSync(legacy, `${legacy}.bak`);
+    }
+    globalAccounts = createAccountsStore(file);
+    return globalAccounts;
+  };
   const tradingStoresFor = (root: string): TradingStores => {
     const path = investDir(root);
     let stores = tradingStoresByPath.get(path);
     if (stores === undefined) {
-      stores = createTradingStores({ root: path });
+      stores = createTradingStores({ root: path, accounts: globalAccountsStore(root) });
       tradingStoresByPath.set(path, stores);
     }
     return stores;

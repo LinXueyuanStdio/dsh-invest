@@ -301,7 +301,7 @@ account 切片同时给出两样东西：场所快照的持仓，和我方 `fill
 | HTTP | `GET /trading/risk-rules` 只读列出 `{id, version?, label?, description?, builtin?}`；策略创建/修改只收一个 `riskRuleId` |
 | HTTP | 策略正文 `GET/PUT /trading/strategies/:id/document`；文件表 `GET /trading/strategies/:id/files` |
 | HTTP | 挂载 `POST /trading/strategies/:id/attach|detach` |
-| 文件 | `strategies.json`（策略集合，CAS）；`accounts.json`（账户集合）；`allocations.json`（归因表） |
+| 文件 | `strategies.json`（策略集合，CAS）；`allocations.json`（归因表）；账户集合在全局 `$DSH_HOME/invest/accounts.json`；数据源/交易所设置也在全局 `settings.json`（工作区只留 proxy） |
 | 文件 | 行情缓存 `$DSH_HOME/invest/cache/bars.sqlite`（单文件 SQLite 行存，全局一份，主键 `(symbol, source, tf, t)`，每条序列滚动保留最近 20 000 根；NAV 的 mark 从这里的收盘价推导） |
 | 文件 | `strategies/<slug>/strategy.md`、`strategies/<slug>/sessions/<slug>/…` |
 | 动作 | `strategy.*`、`account.*`、`executor.*`（会话/下单/订阅）、`portfolio.list|status`（只读）、`allocation.*`、`audit.list`、`settings.*`、`source.list|configure`、`network.egress_ip`、`backtest.*`。**没有人类专属动作**；唯一不由 agent 决定的是风控要求的那次审批结论 |

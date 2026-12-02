@@ -1,5 +1,9 @@
 /**
- * `<workspace>/.dsh/invest/settings.json` 的存储。
+ * 设置文件的存储。
+ *
+ * 全局 `~/.dsh/invest/settings.json` 放除 proxy 外的字段，工作区
+ * `<workspace>/.dsh/invest/settings.json` 只放 proxy；`createSplitSettingsStore`
+ * 负责合并与一次性迁移。
  *
  * 三条与 `chart.json` **刻意不同**的规矩,理由是这份文件的用途不一样:
  *
@@ -15,6 +19,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { normalizeSettings, type InvestSettings } from '../../shared/settings.ts';
@@ -37,6 +42,13 @@ export interface SettingsStoreOptions {
   readonly file: string;
   /** 诊断出口(测试可省)。 */
   readonly warn?: (message: string) => void;
+  /**
+   * 落盘时改写整份设置（只写这个文件该有的字段）。
+   *
+   * 全局 settings 不写 proxy，工作区 settings 只写 proxy；读取仍走 normalize，
+   * 缺的字段回默认值，由组合存储在读取时补齐。
+   */
+  readonly projectWrite?: (settings: InvestSettings) => unknown;
 }
 
 /** 取错误码(不引 NodeJS.ErrnoException:src 不加载全局 node 类型)。 */
@@ -93,7 +105,8 @@ export function createSettingsStore(options: SettingsStoreOptions): SettingsStor
         try {
           const handle = await open(temp, 'w');
           try {
-            await handle.writeFile(`${JSON.stringify(settings, null, 2)}\n`);
+            const projected = options.projectWrite?.(settings) ?? settings;
+            await handle.writeFile(`${JSON.stringify(projected, null, 2)}\n`);
             await handle.sync();
           } finally {
             await handle.close();
@@ -107,6 +120,89 @@ export function createSettingsStore(options: SettingsStoreOptions): SettingsStor
         memory = settings;
         return settings;
       });
+    },
+  };
+}
+
+/** 组合设置存储的构造参数。 */
+export interface SplitSettingsStoreOptions {
+  /** 全局 `settings.json` 的路径（迁移时判存在）。 */
+  readonly globalFile: string;
+  /** 全局 `settings.json` 的存储（除 proxy 外的字段）。 */
+  readonly globalStore: SettingsStore;
+  /** 工作区 `settings.json`（只写 proxy）。 */
+  readonly workspaceFile: string;
+  readonly warn?: (message: string) => void;
+}
+
+/**
+ * 全局设置 + 工作区 proxy 的组合存储。
+ *
+ * 第一次读时把旧的整份工作区 `settings.json` 劈开：非 proxy 字段进全局文件
+ * （仅当全局文件还不存在），proxy 写回工作区；旧文件改名 `.bak`。其它工作区
+ * 只会把自己的 proxy 留下，不会覆盖已经存在的全局连接/数据源。
+ */
+export function createSplitSettingsStore(options: SplitSettingsStoreOptions): SettingsStore {
+  const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
+  const proxyStore = createSettingsStore({
+    file: options.workspaceFile,
+    warn,
+    projectWrite: (settings) => ({ schemaVersion: settings.schemaVersion, proxy: settings.proxy }),
+  });
+  let ready: Promise<void> | undefined;
+
+  const migrate = async (): Promise<void> => {
+    let raw: string;
+    try {
+      raw = await readFile(options.workspaceFile, 'utf8');
+    } catch {
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      return;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    const keys = Object.keys(parsed);
+    const full = keys.some((key) => key !== 'schemaVersion' && key !== 'proxy');
+    if (!full) return;
+    const old = normalizeSettings(parsed);
+    try {
+      if (!existsSync(options.globalFile)) await options.globalStore.write(old);
+      await rename(options.workspaceFile, `${options.workspaceFile}.bak`);
+      await proxyStore.write(old);
+    } catch (error) {
+      warn(`[dsh-invest] 拆分 ${options.workspaceFile} 失败:${describeError(error)}`);
+    }
+  };
+
+  const read = async (): Promise<InvestSettings> => {
+    ready ??= migrate();
+    await ready;
+    const global = await options.globalStore.read();
+    const proxy = await proxyStore.read();
+    return { ...global, proxy: proxy.proxy };
+  };
+
+  return {
+    read,
+    async write(raw) {
+      ready ??= migrate();
+      await ready;
+      /*
+       * 合并而不是整份替换：调用方可能只发 proxy（e2e 的代理故事就这么干），
+       * 整份 normalize 会把没提到的 builtins / exchanges 冲回默认值。
+       */
+      const current = await read();
+      const patch = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+        ? raw as Record<string, unknown>
+        : {};
+      const next = normalizeSettings({ ...current, ...patch });
+      await options.globalStore.write(next);
+      await proxyStore.write(next);
+      return next;
     },
   };
 }

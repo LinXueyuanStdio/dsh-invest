@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createSettingsStore, type SettingsStore } from '../../../src/host/settings/store.ts';
+import { createSettingsStore, createSplitSettingsStore, type SettingsStore } from '../../../src/host/settings/store.ts';
 import {
   DEFAULT_SETTINGS,
   normalizeSettings,
@@ -142,5 +142,62 @@ describe('写', () => {
     await Promise.all([first, second]);
     expect(JSON.parse(await readFile(file(), 'utf8')).proxy.url).toBe('http://127.0.0.1:7892');
     await expect(store.read()).resolves.toMatchObject({ proxy: { url: 'http://127.0.0.1:7892' } });
+  });
+});
+
+describe('全局 + 工作区拆分', () => {
+  /** 全局 store 的投影：proxy 不进全局文件。 */
+  const globalOnly = (settings: InvestSettings): unknown => {
+    const { proxy: _proxy, ...rest } = settings;
+    return rest;
+  };
+
+  it('把旧的整份工作区设置拆成全局字段 + 工作区 proxy', async () => {
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
+    await writeFile(file(), JSON.stringify({
+      schemaVersion: 1,
+      proxy: { enabled: true, url: 'http://127.0.0.1:4780' },
+      general: { compact: true },
+    }, null, 2), 'utf8');
+    const globalFile = join(root, 'global-settings.json');
+    const globalStore = createSettingsStore({ file: globalFile, projectWrite: globalOnly });
+    const split = createSplitSettingsStore({
+      globalFile,
+      globalStore,
+      workspaceFile: file(),
+      warn: () => {},
+    });
+
+    const settings = await split.read();
+    expect(settings.proxy).toEqual({ enabled: true, url: 'http://127.0.0.1:4780' });
+    expect(settings.general.compact).toBe(true);
+
+    const workspaceRaw = JSON.parse(await readFile(file(), 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(workspaceRaw).sort()).toEqual(['proxy', 'schemaVersion']);
+    const globalRaw = JSON.parse(await readFile(globalFile, 'utf8')) as Record<string, unknown>;
+    expect('proxy' in globalRaw).toBe(false);
+    expect(globalRaw['general']).toEqual({ compact: true });
+    expect(JSON.parse(await readFile(`${file()}.bak`, 'utf8')) as Record<string, unknown>).toMatchObject({
+      general: { compact: true },
+    });
+  });
+
+  it('只写 proxy 不会冲掉全局字段，第二个工作区也不会覆盖全局', async () => {
+    const globalFile = join(root, 'global-settings.json');
+    const globalStore = createSettingsStore({ file: globalFile, projectWrite: globalOnly });
+    const firstFile = join(root, 'first', 'settings.json');
+    const first = createSplitSettingsStore({ globalFile, globalStore, workspaceFile: firstFile, warn: () => {} });
+    await first.write({ general: { compact: true }, proxy: { enabled: true, url: 'http://127.0.0.1:4780' } });
+
+    await first.write({ proxy: { enabled: false, url: 'http://127.0.0.1:7890' } });
+    expect((await first.read()).general.compact).toBe(true);
+    expect((await first.read()).proxy.enabled).toBe(false);
+
+    const secondFile = join(root, 'second', 'settings.json');
+    const second = createSplitSettingsStore({ globalFile, globalStore, workspaceFile: secondFile, warn: () => {} });
+    await second.write({ proxy: { enabled: true, url: 'http://127.0.0.1:8888' } });
+    expect((await second.read()).general.compact).toBe(true);
+    expect((await second.read()).proxy.url).toBe('http://127.0.0.1:8888');
+    expect((await first.read()).proxy.url).toBe('http://127.0.0.1:7890');
   });
 });

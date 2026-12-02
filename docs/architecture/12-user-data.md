@@ -78,6 +78,20 @@
 - **分区**：按工作区 —— 落在**读取时传入的 `workspaceRoot`**（`read(workspaceRoot?)` /
   `write(values, workspaceRoot?)`），不再靠记录键。
 
+### 2.2.1 账户与交易所连接 —— 全机共享的**配置**
+
+账户（`accounts.json`）与交易所连接（`settings.json` 的 `exchanges` / `exchangeSources`）
+是全机的：连接过 Binance 之后，任何工作区看到的都是同一批受管账户。落点：
+
+- `$DSH_HOME/invest/accounts.json`
+- `$DSH_HOME/invest/settings.json`（`general` / `replay` / `builtins` / `custom` /
+  `exchanges` / `exchangeSources`；**不写 proxy**）
+- `<workspace>/.dsh/invest/settings.json` 只留 `proxy`
+
+首次读取时把旧的整份工作区 `settings.json` 拆开：非 proxy 字段进全局（仅当全局文件
+尚不存在），proxy 写回工作区，旧文件改名 `.bak`。当前工作区的 `accounts.json` 也只在
+全局文件不存在时迁入，原文件改名 `.bak`。策略、归因与执行会话仍是工作区级。
+
 ### 2.3 成交与订单 —— 已发生的**事实**
 
 - **为什么必须有**：持仓与盈亏**必须是算出来的**（nautilus：`Portfolio` "Maintains

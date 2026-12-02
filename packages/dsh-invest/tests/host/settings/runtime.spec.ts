@@ -6,13 +6,14 @@
  * @module tests/host/settings/runtime
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBarsDiskCache } from '../../../src/host/feed/bars-cache.ts';
 import type { FetchImpl } from '../../../src/host/feed/index.ts';
 import { createInvestRuntime } from '../../../src/host/settings/runtime.ts';
+import { globalInvestDir } from '../../../src/host/paths.ts';
 import { DEFAULT_SETTINGS, type InvestSettings } from '../../../src/shared/settings.ts';
 
 /** 两个临时工作区。 */
@@ -339,5 +340,31 @@ describe('runtime.fetchJson', () => {
     }));
     const transport = await fetchJson();
     await expect(transport('https://example.test/x')).resolves.toMatchObject({ status: 200 });
+  });
+});
+
+describe('全局设置拆分', () => {
+  it('旧的整份工作区设置拆到全局，proxy 留在工作区', async () => {
+    await mkdir(join(rootA, '.dsh', 'invest'), { recursive: true });
+    await writeFile(join(rootA, '.dsh', 'invest', 'settings.json'), JSON.stringify({
+      schemaVersion: 1,
+      general: { compact: true },
+      proxy: { enabled: true, url: 'http://127.0.0.1:4780' },
+    }), 'utf8');
+    const runtime = makeRuntime(upstream().fetchImpl);
+    const first = await runtime.read();
+    expect(first.general.compact).toBe(true);
+    expect(first.proxy.enabled).toBe(true);
+
+    const globalRaw = JSON.parse(await readFile(join(globalInvestDir(), 'settings.json'), 'utf8')) as Record<string, unknown>;
+    expect('proxy' in globalRaw).toBe(false);
+    expect(globalRaw['general']).toEqual({ compact: true });
+    const workspaceRaw = JSON.parse(await readFile(join(rootA, '.dsh', 'invest', 'settings.json'), 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(workspaceRaw).sort()).toEqual(['proxy', 'schemaVersion']);
+
+    current = rootB;
+    const second = await runtime.read();
+    expect(second.general.compact).toBe(true);
+    expect(second.proxy.enabled).toBe(false);
   });
 });
