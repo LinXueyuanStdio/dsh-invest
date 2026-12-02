@@ -28,11 +28,8 @@ export type PrivateKindId = (typeof PRIVATE_KIND_IDS)[number];
 /**
  * 私有行情 kind（账户余额 / 订单 / 持仓 / 我的成交）。
  *
- * ⚠️ **目前没有浏览器消费者**：资产页读的是一元的 `GET /asset`（一次组合读），
- * 不走订阅面。这四个 kind 是给「资产页实时化」预留的宿主能力，订阅路径与鉴权
- * （`authorizeCredential`，fail closed）都已实现并有单测。
- * `next.html` 的 W0–W6 不包含它们，所以界面上看不到它们在工作 —— 这是**已知的预留**，
- * 不是遗漏；接界面时只要给资产页加一条 `private` 端口的订阅即可。
+ * 资产页走 `portfolios` + `quotes` 两条订阅；这四个 kind 由图表交易面板的「实时」页
+ * 消费。订阅路径与鉴权（`authorizeCredential`，fail closed）都已实现并有单测。
  */
 export const PRIVATE_KIND_INFOS: readonly KindInfo[] = [
   { id: 'balance', title: { zh: '账户余额', en: 'Balance' }, key: 'structured', delivery: 'latest', version: 1 },
