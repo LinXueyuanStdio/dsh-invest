@@ -99,7 +99,7 @@ Status: ready-for-agent
 
 ### 4.6 配置/权限类错误
 
-`unconfigured` / `unauthorized` / `forbidden` / `not-covered` / `bad-args` 不会自己好，不排下一次：
+`unconfigured` / `unauthorized` / `forbidden` / `not-covered` 不会自己好，不排下一次：
 
 - 失败时把 slot 标 `blocked`，`next_refresh_at` 置空；`due` / `nextDueAt` 不再返回它。
 - 启动与 provider 挂载都不重排 blocked 的 slot。
@@ -109,8 +109,10 @@ Status: ready-for-agent
 - 调度页把 blocked 显示为 paused（缺少凭据 / 凭据无效 / 无权限），不计入 error；
   `/catalog/status` 的 `warming.blocked` 单独计数。
 - 错误分类由 provider 的 `CatalogFacet.classifyError` 决定；没声明时宿主按错误上的
-  `code`、HTTP 401/403/402/404 与常见的 token/权限文案兜底，避免每缺一个 Key 就
-  报一次运行期错误。
+  **具体** `code`、HTTP 401/403/402/404 与常见的 token/权限文案兜底。`upstream-error`
+  这类泛码不能盖住 401/403；Cloudflare 挑战页的 403 不算无权限。`bad-args` 不进
+  目录错误码：它表示宿主/provider 传错了参数，属于代码缺陷，出现时按上游错误记录
+  并修代码。
 
 ## 5. 同交易所分组
 

@@ -899,7 +899,15 @@ export function createHostProvider(
      */
     subscribe(ticker, timeframe, onBar, opts) {
       const meta = metaOf(venueId);
-      const live = stream ?? (meta?.capabilities?.stream === true ? hubStreamFor(venueId) : undefined);
+      /*
+       * Vela 的周期写法（`1` / `60` / `D`）在订阅口要翻成契约写法（`1m` / `60m` / `1d`）：
+       * 宿主 Hub 的 `SeriesKey.timeframe` 只认后者，直接把 `60` 发过去会被判成
+       * `bad-args: 周期 60 没有 Vela 写法`，图表随即退回轮询。
+       */
+      const resolution = timeframeOfVela(timeframe as Timeframe);
+      const live = resolution === undefined
+        ? undefined
+        : stream ?? (meta?.capabilities?.stream === true ? hubStreamFor(venueId) : undefined);
       const session = opts?.session === 'regular' || opts?.session === 'extended' ? opts.session : undefined;
       let pollTimer: ReturnType<typeof setInterval> | undefined;
       let stopped = false;
@@ -928,8 +936,8 @@ export function createHostProvider(
         clearInterval(pollTimer);
         pollTimer = undefined;
       };
-      // 没有 stream 切面：只轮询，不再回退旧的 /market。
-      if (live === undefined) {
+      // 没有 stream 切面（或周期不在契约表里）：只轮询，不再回退旧的 /market。
+      if (live === undefined || resolution === undefined) {
         startPolling();
         return () => { stopped = true; stopPolling(); };
       }
@@ -947,7 +955,7 @@ export function createHostProvider(
       const off = live.subscribe({
         venue: venueId,
         ticker,
-        timeframe,
+        timeframe: resolution,
         ...(session === undefined ? {} : { session }),
         ...(identity === undefined ? {} : { family: identity.family }),
         ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
