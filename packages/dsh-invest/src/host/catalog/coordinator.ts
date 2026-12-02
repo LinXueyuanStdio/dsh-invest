@@ -56,6 +56,8 @@ export interface CatalogCoordinator {
 
 const LEASE_MS = 5 * 60_000;
 const DEFAULT_TIMEOUT = 120_000;
+/** 来源不在本部署里时的重排间隔（provider 被卸掉，或长尾还没被发现）。 */
+const UNREGISTERED_RETRY_MS = 5 * 60_000;
 
 /**
  * 造一个协调器。
@@ -144,6 +146,22 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
   const refreshOne = async (slot: string, workspace?: string, force = false): Promise<CatalogSnapshot | undefined> => {
     const decl = options.registry.slot(slot);
     if (decl === undefined) {
+      /*
+       * 这个 slot 的来源不在本部署里（provider 被卸掉，或长尾还没被发现）。
+       * 必须把它推后：留在 due 集合里的话，它每秒都排在最前面被重新选中，
+       * 既不推进也不让后面的 slot 出头。
+       */
+      const state = options.store.slot(slot);
+      if (state !== undefined) {
+        try {
+          options.store.schedule(slot, {
+            nextRefreshAt: now() + UNREGISTERED_RETRY_MS,
+            state: state.state,
+          });
+        } catch {
+          // 排期写不进去也不影响本次读取；下一次到期会再试。
+        }
+      }
       settle(slot, undefined);
       return undefined;
     }
@@ -169,7 +187,13 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     publish({ type: 'slot', slot, state: 'refreshing', progress: 0 });
     try {
       const current = options.store.slot(slot);
-      if (!force && current !== undefined && now() - current.asOf < decl.retention.softTtlMs) {
+      /*
+       * 只跳过「租到之后发现别人已经排好了下一次」这一种竞态。判据必须是
+       * `nextRefreshAt` 还在未来，不能看 `asOf` 是否落在 retention 里：cadence
+       * 比 retention 短时，slot 会一直到期、一直被跳过，却永远不会离开 due
+       * 集合 —— 每秒重新选中的还是同一批队头，后面的 slot 全被饿死。
+       */
+      if (!force && current !== undefined && current.nextRefreshAt !== undefined && current.nextRefreshAt > now()) {
         const snapshot = options.store.snapshot(slot);
         settle(slot, snapshot);
         return snapshot;
