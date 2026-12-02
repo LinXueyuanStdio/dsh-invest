@@ -1523,3 +1523,38 @@ describe('内嵌探测路由', () => {
     expect(res.statusCode).toBe(403);
   });
 });
+
+describe('实盘会话路由', () => {
+  test('POST / GET /trading/live-session 把会话与工作区头原样交给 host', async () => {
+    const seen: Array<{ sessionId?: unknown; workspace?: unknown }> = [];
+    const root = await mkdtemp(join(tmpdir(), 'dsh-live-route-'));
+    const custom = createInvestHandler(DEFAULT_PREFS, undefined, {
+      trading: async () => createTestRuntime({ root }),
+      liveSession: async (hints) => {
+        seen.push(hints);
+        return { ok: true, executorSessionId: 'es_live', reused: false };
+      },
+      liveSessionStatus: async (hints) => {
+        seen.push(hints);
+        return { running: false };
+      },
+    });
+    const headers = {
+      'x-dsh-invest-session': 's1',
+      'x-dsh-invest-workspace': '/work/demo',
+    };
+    const created = await request(custom, { method: 'POST', url: '/trading/live-session', headers, body: '{}' });
+    expect(created.statusCode).toBe(200);
+    expect(json(created)).toMatchObject({ ok: true, executorSessionId: 'es_live' });
+    const status = await request(custom, { url: '/trading/live-session', headers });
+    expect(status.statusCode).toBe(200);
+    expect(json(status)).toEqual({ running: false });
+    // 这里必须是两个字符串字段；曾经传成 `{ sessionId: { sessionId, workspace } }`，
+    // 宿主解析不到工作区，创建与打开落进两个栈，打开时撞上同一个会话的锁。
+    expect(seen).toEqual([
+      { sessionId: 's1', workspace: '/work/demo' },
+      { sessionId: 's1', workspace: '/work/demo' },
+    ]);
+    await rm(root, { recursive: true, force: true });
+  });
+});
