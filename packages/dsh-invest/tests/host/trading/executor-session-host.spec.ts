@@ -621,6 +621,41 @@ test('writes session/failed when a running recovery cannot reconcile', async () 
   expect(events.at(-1)).toMatchObject({ type: 'session/failed', data: { code: 'recovery-failed' } });
 });
 
+test('resume attaches a running session in the background exactly once', async () => {
+  const first = await rig();
+  await first.host.create(header(), 'human:lxy');
+  await first.host.close(SESSION);
+
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let builds = 0;
+  const second = await rig({
+    persistence: first.persistence,
+    build: async () => {
+      builds += 1;
+      await gate;
+      const fake = fakeExecutor();
+      return [fake.executor];
+    },
+  });
+
+  // resume 不返回 attach 的结果：调用方拿到的是「已排队」，不是「恢复完成」。
+  second.host.resume(SESSION);
+  second.host.resume(SESSION);
+  for (let attempt = 0; attempt < 200 && builds === 0; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  expect(builds).toBe(1);
+  expect(second.host.activeIds()).toEqual([]);
+
+  release();
+  for (let attempt = 0; attempt < 200 && !second.host.activeIds().includes(SESSION); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  expect(second.host.activeIds()).toContain(SESSION);
+  expect(builds).toBe(1);
+});
+
 test('restores only running sessions and skips stopped ones', async () => {
   const first = await rig();
   await first.host.create(header('exs_running'), 'human:lxy');

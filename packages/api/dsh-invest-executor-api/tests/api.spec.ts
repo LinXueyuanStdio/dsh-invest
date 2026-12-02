@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { apiOf, viewOf, event, listing, header, BASE, PERP, bridgeOf, recordOf } from './fixtures.ts';
+import { apiOf, viewOf, event, listing, header, BASE, PERP, bridgeOf, recordOf, sourceWith } from './fixtures.ts';
+import type { ExecutorSessionRecord } from '../src/source.ts';
 import { createExecutorSessionApi } from '../src/api.ts';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { createExecutorSessionView } from '../src/view.ts';
@@ -78,6 +79,24 @@ it('folds the four lifecycle states and refuses an unknown event', async () => {
   const api = apiOf([...BASE, event(10, 'session/stopped', { reason: 'user' })]);
   expect((await api.snapshot('exs_1')).status).toBe('stopped');
   await expect(api.snapshot('missing')).rejects.toMatchObject({ code: 'not-found' });
+});
+
+it('reads through an async lastSeq and picks up appended events', async () => {
+  const events = [...BASE];
+  const record: ExecutorSessionRecord = {
+    ...recordOf(events),
+    lastSeq: async () => events.at(-1)?.seq ?? 0,
+  };
+  const api = createExecutorSessionApi({
+    bridge: bridgeOf(),
+    sessions: sourceWith(record),
+    now: () => 2_000,
+  });
+  expect((await api.snapshot('exs_1')).activity.map((entry) => entry.seq)).not.toContain(11);
+
+  events.push(event(11, 'scheduler/tick', { at: 2_000, scheduledAt: 2_000, cause: 'schedule', evaluated: 0, fired: 0 }));
+  const next = await api.snapshot('exs_1');
+  expect(next.activity.map((entry) => entry.seq)).toContain(11);
 });
 
 it('pages history on cycle boundaries and journals open turns', async () => {
