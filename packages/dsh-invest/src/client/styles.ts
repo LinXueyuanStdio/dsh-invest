@@ -14340,6 +14340,10 @@ const CSS = `
  * (660px 容器只剩 300px 画布),抽屉只盖下半屏,上面仍看得见图。判据跟图表页
  * 自己的查询容器走,侧栏拖宽拖窄时同一份 DOM 来回切。最大化仍按 Vela 的
  * [data-maximized](铺满整块画布),不参与这条。
+ *
+ * 抽屉是页面内容,导航条是应用浮层(见 .dsh-invest-nav 的 z-index):层级必须
+ * 低于导航 —— 竖栏自动收起时页面故意不让左边距,导航浮在画布上,抽屉一旦压过
+ * 它,中等宽度下整条竖栏会被切掉。
  */
 @container dsh-invest-chart (max-width: 860px) {
   .dsh-invest-chart-canvas .vela-panel:not([data-maximized]) {
@@ -14349,7 +14353,7 @@ const CSS = `
     max-width: none;
     height: clamp(190px, 50%, 520px);
     max-height: 100%;
-    z-index: 25;
+    z-index: 9;
     overflow: hidden;
     border-inline-start: 0;
     border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
@@ -14363,6 +14367,14 @@ const CSS = `
    */
   .dsh-invest-chart-canvas .vela-panel .vela-panel-body {
     min-height: 0;
+  }
+
+  /*
+   * Vela 给多图格子的活动格画一圈 z-index:10 的描边。抽屉(9)要待在导航(10)下面,
+   * 这圈描边就会浮到抽屉上;窄档抽屉是全宽的,描边本来就只画在抽屉外面。
+   */
+  .dsh-invest-chart-canvas .vela-ws-grid[data-multi='1'] .vela-cell[data-active='1']::after {
+    z-index: 8;
   }
 
   /* 抽屉的宽度是容器给的,横向拖拽没有意义。 */

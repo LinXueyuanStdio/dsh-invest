@@ -42,6 +42,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-16 | Binance 实时盘口（opt-in） | 真实 BTCUSDT → 盘口 | 首屏后盘口内容持续变化（WS 或 3s REST 回退） | `s16-binance-live`（`DSH_E2E_REAL_DETAIL=1`） |
 | US-18 | 详情页「分时」tab（昨收居中 + 量柱 + 刻度） | 600519 → 点「分时」 | 左轴中点 = 昨收、右轴中点 `+0.00%`；5 条网格；价格线 240 个点、240 根量柱；时间刻度 09:31–15:00；最新/涨跌/均价/昨收取自替身导出（`TREND_FIXTURE`，只伪造 `secid=1.600519`） | `us18-intraday`、`us18-intraday-panel` |
 | US-17 | 各面板的窄档底部抽屉 | 右侧栏逐个开订单/Pine/详情 → 全屏 → 900 / 390 视口 | 每个面板贴画布下沿、全宽、≤六成高、body 不越出面板；宽容器回右栏；详情 header ≤44px、tab 24–32px | `s17-narrow-sheet`、`s17-orders-sheet`、`s17-pine-sheet`、`s17-wide-column`、`s17-900-sheet`、`s17-phone-sheet` |
+| US-19 | 中等宽度下导航不被抽屉盖住 | 全屏侧栏 → 视口 800 → 聚焦导航 | 图表容器 ≤860（抽屉）、应用 >720（左侧竖栏）；两者相交处命中导航，不是抽屉 | `s19-nav-over-drawer` |
 
 ## 测试数据策略
 

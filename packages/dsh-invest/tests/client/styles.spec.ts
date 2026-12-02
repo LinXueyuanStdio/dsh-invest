@@ -210,6 +210,18 @@ describe('STYLE_TEXT', () => {
 
     // 整页（页面栈）打开时导航条让位：不画第二份、也不会被 Tab 摸到。
     expect(STYLE_TEXT).toMatch(/\[data-nav-covered='true'\] \.dsh-invest-nav \{[\s\S]*?visibility: hidden/);
+
+    /*
+     * 图表窄档抽屉也是页面内容：层级必须低于导航，否则竖栏自动收起后、导航被
+     * 指针揭示出来的那一刻，中等宽度下的抽屉会把整条竖栏切掉。
+     */
+    const drawerBlock = STYLE_TEXT.match(
+      /\.dsh-invest-chart-canvas \.vela-panel:not\(\[data-maximized\]\) \{([\s\S]*?)\}/,
+    )?.[1] ?? '';
+    const navZ = Number(/z-index: (\d+)/.exec(navBlock)?.[1] ?? '');
+    const drawerZ = Number(/z-index: (\d+)/.exec(drawerBlock)?.[1] ?? '');
+    expect(navZ).toBeGreaterThan(0);
+    expect(drawerZ).toBeLessThan(navZ);
   });
 
   test('宽档竖栏自动收起：滑出左缘、左缘留一条提示、焦点仍能把它拉回', () => {
