@@ -156,6 +156,42 @@ export function formatClock(value: number | undefined, locale?: string): string 
 export type PnlTone = 'up' | 'down' | 'flat';
 
 /**
+ * 两个时刻是不是同一个本地日期。
+ * @param at - 时刻。
+ * @param now - 参照时刻。
+ * @returns 同一天时为 true。
+ */
+export function sameLocalDay(at: number, now: number): boolean {
+  const left = new Date(at);
+  const right = new Date(now);
+  return left.getFullYear() === right.getFullYear()
+    && left.getMonth() === right.getMonth()
+    && left.getDate() === right.getDate();
+}
+
+/**
+ * 带日期的时间(月-日 时:分),用于跨天的那一帧。
+ *
+ * 只显示 `HH:MM` 会把昨天的数据说成今天:缓存回填的帧可能是上一次打开时的,
+ * 日期必须画出来。当天仍用 {@link formatClock}。
+ * @param value - epoch 毫秒。
+ * @param locale - 语言标签;缺省 `en-US`。
+ * @returns 例如 `12-01 21:47`;0 / 非有限数时 `—`。
+ */
+export function formatDateTime(value: number | undefined, locale?: string): string {
+  if (value === undefined || !(value > 0) || !Number.isFinite(value)) return MISSING;
+  const parts = new Intl.DateTimeFormat(locale === undefined || locale === '' ? 'en-US' : locale, {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(value));
+  const pick = (type: Intl.DateTimeFormatPartTypes): string => parts.find((part) => part.type === type)?.value ?? '';
+  return `${pick('month')}-${pick('day')} ${pick('hour')}:${pick('minute')}`;
+}
+
+/**
  * 盈亏的配色档。
  * @param value - 盈亏(金额或百分比)。
  * @returns 正数 `up`、负数 `down`、其余(含 0 与 NaN)`flat`。
