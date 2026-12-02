@@ -9,6 +9,7 @@
  */
 
 import type { InvestScheduleService } from 'dsh-invest';
+import type { WatchlistHostService, WatchlistScope } from 'dsh-invest/client/service';
 import { resolvePrefs, type ConfigInput, type WatchlistPrefs } from './config.ts';
 import type { DynamicSourceLabel } from './shared/dynamic.ts';
 import {
@@ -16,11 +17,14 @@ import {
   registerWatchlistActions,
   watchlistServiceOf,
 } from './host/actions.ts';
-import { declareDynamicGroups } from './host/dynamic-schedule.ts';
+import { driveDynamicGroups } from './host/dynamic-schedule.ts';
 import {
   DYNAMIC_PREFIX,
   handleDynamicRoute,
+  runDynamic,
+  scopeFor,
   type CatalogLike,
+  type DynamicHostDeps,
   type DynamicRequestLike,
   type DynamicResponseLike,
   type LlmLike,
@@ -90,6 +94,8 @@ function logOf(ctx: { logger?: unknown }): { warn(message: string): void; info(m
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const log = logOf(ctx);
   const prefs: WatchlistPrefs = resolvePrefs(config);
+  /** 动态分组排期在宿主半；路由发现新工作区时把作用域补给它。 */
+  let trackDynamicScope: ((scope: WatchlistScope) => void) | undefined;
   // host 半目前只持有偏好;effect 先立住「卸载时清干净」的形状,后面往里加东西
   // 不必改生命周期。
   ctx.effect(() => () => {
@@ -103,6 +109,57 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     log.info('ctx.inject 不可用,watchlist.* 动作未注册。');
     return;
   }
+
+  /** 动态选股需要的宿主服务；路由与后台排期共用同一份收窄。 */
+  const runDepsOf = (
+    injected: { get(name: string): unknown },
+    service: WatchlistHostService,
+  ): DynamicHostDeps => {
+    const market = (): InvestSourcesFace | undefined => injected.get('investMarket') as InvestSourcesFace | undefined;
+    return {
+      service,
+      llm: injected.get('llm') as LlmLike | undefined,
+      sources: {
+        list: () => {
+          // 消费面只看 `ctx.investMarket`:注册面（provideVenue）不在窄面上。
+          return (market()?.sources?.() ?? []).map((source) => ({
+            id: source.id,
+            // 双语原样传下去:浏览器按当前 locale 折,而不是在这里钉成中文。
+            label: source.label,
+            ...(source.description === undefined ? {} : { description: source.description.zh }),
+            ...(source.builtin === undefined ? {} : { builtin: source.builtin }),
+            ...(source.dynamicScreen === undefined ? {} : { dynamicScreen: source.dynamicScreen }),
+            ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+            ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
+            ...(source.order === undefined ? {} : { order: source.order }),
+          }));
+        },
+      } satisfies SourcesLike,
+      catalog: () => market()?.catalog?.(),
+      quoteBatch: (venue) => market()?.quoteBatch?.(venue) === true,
+      warn: (message) => { log.warn(`${message}`); },
+    };
+  };
+
+  /** 路由还要会话作用域与默认模型；后台排期已经带着分组自己的作用域。 */
+  const routeDepsOf = (
+    injected: { get(name: string): unknown },
+    service: WatchlistHostService,
+  ): DynamicHostDeps => ({
+    ...runDepsOf(injected, service),
+    sessions: injected.get('sessions') as SessionsLike | undefined,
+    defaultModel: (() => {
+      try {
+        const selection = (injected.get('agentDefaultModel') as {
+          currentSelection?: () => { provider?: unknown; model?: unknown };
+        } | undefined)?.currentSelection?.();
+        return typeof selection?.provider === 'string' && typeof selection.model === 'string'
+          ? { provider: selection.provider, model: selection.model }
+          : undefined;
+      } catch { return undefined; }
+    })(),
+  });
+
   ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'investMarket', 'agentDefaultModel'], (injected) => {
     const webServer = injected.get('webServer') as {
       register?: (route: {
@@ -116,45 +173,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       log.info('webServer/investWatchlists 未就绪,动态分组路由未注册。');
       return;
     }
+    const deps = routeDepsOf(injected, service);
     const dispose = webServer.register({
       kind: 'prefix',
       path: DYNAMIC_PREFIX,
-      handler: (req, res) => handleDynamicRoute(req, res, {
-        service,
-        llm: injected.get('llm') as LlmLike | undefined,
-        sources: {
-          list: () => {
-            // 消费面只看 `ctx.investMarket`:注册面（provideVenue）不在窄面上。
-            const market = injected.get('investMarket') as InvestSourcesFace | undefined;
-            return (market?.sources?.() ?? []).map((source) => ({
-              id: source.id,
-              // 双语原样传下去:浏览器按当前 locale 折,而不是在这里钉成中文。
-              label: source.label,
-              ...(source.description === undefined ? {} : { description: source.description.zh }),
-              ...(source.builtin === undefined ? {} : { builtin: source.builtin }),
-              ...(source.dynamicScreen === undefined ? {} : { dynamicScreen: source.dynamicScreen }),
-              ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
-              ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
-              ...(source.order === undefined ? {} : { order: source.order }),
-            }));
-          },
-        } satisfies SourcesLike,
-        catalog: () => (injected.get('investMarket') as InvestSourcesFace | undefined)?.catalog?.(),
-        quoteBatch: (venue) =>
-          (injected.get('investMarket') as InvestSourcesFace | undefined)?.quoteBatch?.(venue) === true,
-        sessions: injected.get('sessions') as SessionsLike | undefined,
-        defaultModel: (() => {
-          try {
-            const selection = (injected.get('agentDefaultModel') as {
-              currentSelection?: () => { provider?: unknown; model?: unknown };
-            } | undefined)?.currentSelection?.();
-            return typeof selection?.provider === 'string' && typeof selection.model === 'string'
-              ? { provider: selection.provider, model: selection.model }
-              : undefined;
-          } catch { return undefined; }
-        })(),
-        warn: (message) => { log.warn(`${message}`); },
-      }),
+      handler: (req, res) => {
+        // 工作区可能晚于插件启动才出现；记下它，后台排期才有作用域可订阅。
+        try {
+          trackDynamicScope?.(scopeFor(req, deps.sessions));
+        } catch {
+          // 作用域解析失败由路由自己回 400。
+        }
+        return handleDynamicRoute(req, res, deps);
+      },
     });
     log.info(`已注册 ${DYNAMIC_PREFIX}/dynamic/*`);
     return typeof dispose === 'function' ? dispose : undefined;
@@ -201,21 +232,53 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   });
 
-  ctx.inject(['investWatchlists', 'investSchedule', 'workspaceRegistry'], (injected) => {
-    const service = watchlistServiceOf(injected.get('investWatchlists'));
-    const scheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
-    if (service === undefined || scheduler === undefined) {
-      log.info('investWatchlists/investSchedule 未就绪,动态分组未投影到自动化任务。');
-      return;
-    }
-    try {
-      const workspaces = injected.get('workspaceRegistry') as {
-        list?(): readonly { readonly path?: unknown }[];
-      } | undefined;
-      return declareDynamicGroups({ service, scheduler, workspaces, warn: (message) => { log.warn(message); } });
-    } catch (error) {
-      log.warn(`动态分组投影失败:${error instanceof Error ? error.message : String(error)}`);
-      return;
-    }
-  });
+  ctx.inject(
+    ['investWatchlists', 'investSchedule', 'workspaceRegistry', 'llm', 'investMarket'],
+    (injected) => {
+      const service = watchlistServiceOf(injected.get('investWatchlists'));
+      const scheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
+      if (service === undefined || scheduler === undefined) {
+        log.info('investWatchlists/investSchedule 未就绪,动态分组未接入 core 调度。');
+        return;
+      }
+      try {
+        const workspaces = injected.get('workspaceRegistry') as {
+          list?(): readonly { readonly path?: unknown }[];
+        } | undefined;
+        const deps = runDepsOf(injected, service);
+        const runGroup = async (scope: WatchlistScope, groupId: string): Promise<void> => {
+          const read = await service.get(scope);
+          if (!read.ok) throw new Error(read.message ?? read.code);
+          const group = read.document.groups.find((one) => one.id === groupId);
+          const dynamic = group?.dynamic;
+          if (dynamic === undefined) throw new Error('动态分组已不存在');
+          await runDynamic(deps, scope, {
+            prompt: dynamic.prompt,
+            provider: dynamic.provider,
+            model: dynamic.model,
+            sources: dynamic.sources ?? [],
+            autoRefresh: dynamic.autoRefresh,
+            intervalSec: dynamic.intervalSec,
+            groupId,
+            candidates: [],
+          }, groupId);
+        };
+        const schedules = driveDynamicGroups({
+          service,
+          scheduler,
+          runGroup,
+          workspaces,
+          warn: (message) => { log.warn(message); },
+        });
+        trackDynamicScope = schedules.track;
+        return () => {
+          trackDynamicScope = undefined;
+          schedules.dispose();
+        };
+      } catch (error) {
+        log.warn(`动态分组排期注册失败:${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+    },
+  );
 }

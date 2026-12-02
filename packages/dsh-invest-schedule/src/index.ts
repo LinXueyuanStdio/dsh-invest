@@ -351,7 +351,11 @@ export function apply(ctx: HostCtx): void {
   ctx.inject(['investSchedule'], (injected) => {
     coreScheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
     if (service !== undefined && coreScheduler !== undefined) service.attachScheduler(coreScheduler);
+    // 内置声明的增删只活在 core 的注册表里，不经过本包 domain；没有这条订阅，
+    // 页面要等下一分钟轮询才看到新声明。
+    const stopDeclared = coreScheduler?.subscribe(() => { notifyChange(); });
     return () => {
+      stopDeclared?.();
       coreScheduler = undefined;
       service?.attachScheduler(undefined);
     };

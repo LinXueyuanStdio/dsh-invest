@@ -160,7 +160,7 @@ export const DICT_EN = {
   'dynamic.autoRefresh': 'Auto refresh',
   'dynamic.on': 'On',
   'dynamic.off': 'Off',
-  'dynamic.autoHint': 'Runs while the watchlist is open',
+  'dynamic.autoHint': 'Runs in the background',
   'dynamic.interval': 'Interval',
   'dynamic.loading': 'Loading models and the real candidate pool…',
   'dynamic.poolPending': 'Market data is loaded when you create the group',

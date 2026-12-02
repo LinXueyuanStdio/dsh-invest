@@ -160,7 +160,7 @@ export const DICT_ZH = {
   'dynamic.autoRefresh': '自动更新',
   'dynamic.on': '开',
   'dynamic.off': '关',
-  'dynamic.autoHint': '打开自选时按周期自动更新',
+  'dynamic.autoHint': '后台按周期更新',
   'dynamic.interval': '周期',
   'dynamic.loading': '正在加载模型与真实候选池…',
   'dynamic.poolPending': '创建时拉取所选数据源的真实标的',
