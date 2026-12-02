@@ -237,6 +237,9 @@ export const DICT_ZH = {
   'chart.notice.chartTypeFailed': '图表类型未能保存:{message}',
   'chart.notice.marketFailed': '市场变更未能保存,刷新后会恢复为文档里的市场',
 
+  'toast.region': '通知',
+  'toast.close': '关闭通知',
+
   'prefs.close': '关闭',
   'prefs.title': '设置',
   'prefs.tabs': '设置分区',
@@ -1534,8 +1537,6 @@ export const DICT_ZH = {
   'vela.panel.pine': 'Pine 编辑器',
   'vela.panel.detail': '标的详情',
   'vela.panel.overlay': '叠加',
-  'vela.toast.region': '通知',
-  'vela.toast.close': '关闭通知',
 
   'onboarding.market.cn': 'A股/ETF',
   'onboarding.market.us': '美股',

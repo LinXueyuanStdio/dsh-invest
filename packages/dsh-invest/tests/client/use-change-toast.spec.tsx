@@ -12,7 +12,7 @@ import { useChangeToast } from '../../src/client/components/use-change-toast.ts'
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
 const t = (key: string): string => key;
-const items = (): Element[] => [...document.querySelectorAll('[data-slot="toast-item"]')];
+const items = (): Element[] => [...document.querySelectorAll('[role="status"], [role="alert"]')];
 
 let view: Mounted | undefined;
 

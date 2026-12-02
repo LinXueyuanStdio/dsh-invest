@@ -828,7 +828,7 @@ const CSS = `
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--dsw-alias-state-warning-primary, #f59e0b);
+  background: var(--dsw-alias-state-warn-primary, #f59e0b);
 }
 
 .dsh-invest-nav-popover-check {
@@ -1589,17 +1589,129 @@ const CSS = `
   pointer-events: none;
 }
 /*
- * 通知宿主:shell.overlay 整层 pointer-events: none,不放开列表就连关闭按钮都点不到。
+ * 通知宿主:shell.overlay 整层 pointer-events: none,只有关闭按钮接管指针。
+ * 表面走宿主 Toast 的令牌;位置留在右下角,抬过底部操作行,也不压图表顶栏。
+ * z-index 取宿主 Toast 的 1100,高于同一层的详情浮层(30)。
  * 宿主自己必须 static —— 那一层里的子元素按 absolute/inset:0 铺满,通知不该跟着铺。
- * toaster 的列表带自己的 --vela-z-popover(6000),所以在同一层里盖得住详情浮层(z 30)。
  */
 .dsh-invest-toast-host {
   position: static;
   pointer-events: none;
 }
 
-.dsh-invest-toast-host [data-slot='toast-list'] {
+.dsh-invest-toast-region {
+  position: fixed;
+  right: 16px;
+  bottom: 72px;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.dsh-invest-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: max-content;
+  max-width: 100%;
+  padding: 12px 8px 12px 16px;
+  border-radius: var(--dsw-radius-lg, 16px);
+  background: var(--dsw-alias-toast-bg, rgb(53, 54, 56));
+  color: var(--dsw-alias-toast-label, #fff);
+  box-shadow: var(--dsw-shadow-lv3, 0 0 1px rgb(0 0 0 / 20%), 0 0 4px rgb(0 0 0 / 2%), 0 12px 32px rgb(0 0 0 / 8%));
+  font-size: 14px;
+  line-height: 22px;
+  animation: dsh-invest-toast-in 160ms ease-out;
+  pointer-events: none;
+}
+
+.dsh-invest-toast-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: 22px;
+  opacity: .86;
+}
+
+.dsh-invest-toast-success .dsh-invest-toast-icon {
+  color: var(--dsw-alias-state-success-primary, #22c55e);
+  opacity: 1;
+}
+
+.dsh-invest-toast-error .dsh-invest-toast-icon {
+  color: var(--dsw-alias-state-error-primary, #ec1313);
+  opacity: 1;
+}
+
+.dsh-invest-toast-body {
+  min-width: 0;
+}
+
+.dsh-invest-toast-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-toast-description {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  opacity: .72;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-toast-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -5px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  opacity: .72;
+  cursor: pointer;
   pointer-events: auto;
+}
+
+.dsh-invest-toast-close:hover,
+.dsh-invest-toast-close:focus-visible {
+  background: rgb(255 255 255 / 8%);
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-toast-close {
+    width: 40px;
+    height: 40px;
+    margin: -9px 0;
+  }
+}
+
+@keyframes dsh-invest-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-toast {
+    animation: none;
+  }
 }
 
 .dsh-invest-window {
@@ -18073,7 +18185,7 @@ const CSS = `
   border-radius: 999px;
   background: #2b2f3a;
   color: #fff;
-  font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  font-family: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
   font-size: 13px;
   font-weight: 700;
   line-height: 1;

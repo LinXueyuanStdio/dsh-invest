@@ -1735,7 +1735,7 @@ describe('失败通知', () => {
 
     currentVelaExtensionsBridge()!.saveReplayInterval(500);
     await settle();
-    const saves = (): Element[] => [...document.querySelectorAll('[data-slot="toast-item"]')]
+    const saves = (): Element[] => [...document.querySelectorAll('[role="status"], [role="alert"]')]
       .filter((one) => one.textContent?.includes('画线未能保存') === true);
     expect(saves()).toHaveLength(1);
     expect(saves()[0]!.textContent).toContain(interpolate(DICT_ZH['chart.notice.saveFailed'], { message: '磁盘满' }));

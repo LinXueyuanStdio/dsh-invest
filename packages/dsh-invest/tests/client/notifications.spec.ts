@@ -1,18 +1,17 @@
 /**
- * 插件级通知面:一个挂在 `shell.overlay` 上的 toaster,文案/配色/去重都在这一层定。
+ * 插件级通知面:一个挂在 `shell.overlay` 上的 store + React 宿主,文案/去重/上限/计时
+ * 都在这一层定。
  *
- * Vela 的套件 toaster 真的跑在 jsdom 里(它只碰 DOM 与计时器),所以这里断言的是
- * 用户会看到的那几个节点,而不是模块内部状态。
+ * 宿主跑在 jsdom 里,这里断言的是用户会看到的那几个节点与角色,不碰模块内部状态。
  *
  * @module tests/client/notifications
  */
 
 import { createElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChartPage } from '../../src/client/components/chart-page.tsx';
 import { InvestToastHost } from '../../src/client/components/toast-host.tsx';
-import { applyColorScheme, clearColorScheme } from '../../src/client/color-scheme.ts';
 import { showDetailToast, showToast } from '../../src/client/notifications.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
@@ -25,68 +24,133 @@ const render = (): Mounted => {
   return view;
 };
 
-const items = (): Element[] => [...document.querySelectorAll('[data-slot="toast-item"]')];
+const items = (): Element[] => [...document.querySelectorAll('[role="status"], [role="alert"]')];
+const closes = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('button[aria-label="toast.close"]')];
+
+const toast = async (request: Parameters<typeof showToast>[0]): Promise<void> => {
+  await flush(async () => { showToast(request); });
+};
+const detail = async (message: string, kind?: 'info' | 'success' | 'error'): Promise<void> => {
+  await flush(async () => { showDetailToast(message, kind); });
+};
 
 afterEach(() => {
+  vi.useRealTimers();
   view?.unmount();
   view = undefined;
-  clearColorScheme();
   document.body.innerHTML = '';
 });
 
 describe('通知面', () => {
   it('展示标题与描述', async () => {
     render();
-    showToast({ title: '画线未能保存', description: '磁盘满', duration: Infinity });
-    await flush(async () => {});
+    await toast({ title: '画线未能保存', description: '磁盘满', duration: Infinity });
 
     expect(items()).toHaveLength(1);
-    expect(items()[0]!.querySelector('[data-slot="toast-title"]')?.textContent).toBe('画线未能保存');
-    expect(items()[0]!.querySelector('[data-slot="toast-description"]')?.textContent).toBe('磁盘满');
+    expect(items()[0]!.textContent).toContain('画线未能保存');
+    expect(items()[0]!.textContent).toContain('磁盘满');
   });
 
   it('同一 id 原地更新,不叠第二张', async () => {
     render();
-    showToast({ title: '第一次', id: 'chart.save', duration: Infinity });
-    await flush(async () => {});
-    showToast({ title: '第二次', id: 'chart.save', duration: Infinity });
-    await flush(async () => {});
+    await toast({ title: '第一次', id: 'chart.save', duration: Infinity });
+    await toast({ title: '第二次', id: 'chart.save', duration: Infinity });
 
     expect(items()).toHaveLength(1);
-    expect(items()[0]!.querySelector('[data-slot="toast-title"]')?.textContent).toBe('第二次');
+    expect(items()[0]!.textContent).toContain('第二次');
+    expect(items()[0]!.textContent).not.toContain('第一次');
   });
 
-  it('详情页的 ctx.toast 落到同一面,error 是 error', async () => {
+  it('详情页的 ctx.toast 落到同一面,error 是 alert', async () => {
     render();
-    showDetailToast('取数失败', 'error');
-    await flush(async () => {});
+    await detail('取数失败', 'error');
 
     expect(items()).toHaveLength(1);
-    expect(items()[0]!.getAttribute('data-type')).toBe('error');
+    expect(items()[0]!.getAttribute('role')).toBe('alert');
     // 详情页一次只留一张:连续失败不该一人一张卡。
-    showDetailToast('补数据也失败', 'error');
-    await flush(async () => {});
+    await detail('补数据也失败', 'error');
     expect(items()).toHaveLength(1);
     expect(items()[0]!.textContent).toContain('补数据也失败');
   });
 
-  it('换涨跌配色后重新上色,不停在创建时的那一套', async () => {
+  it('最多三条,第 4 条挤掉最早的一条', async () => {
     render();
-    // 列表是第一条通知到达时才建的:先发一条,才有元素可查。
-    showToast({ title: '占位', duration: Infinity });
-    await flush(async () => {});
-    const themeOf = (): string | null =>
-      document.querySelector('[data-slot="toast-list"]')?.closest('[data-vela-theme]')?.getAttribute('data-vela-theme') ?? null;
-    const cn = themeOf();
-    expect(cn).not.toBeNull();
+    await flush(async () => {
+      for (const name of ['一', '二', '三', '四']) {
+        showToast({ title: `第${name}条`, id: name, duration: Infinity });
+      }
+    });
 
-    applyColorScheme('intl');
-    await flush(async () => {});
-    expect(themeOf()).not.toBe(cn);
+    expect(items()).toHaveLength(3);
+    expect(document.body.textContent).not.toContain('第一条');
+    expect(document.body.textContent).toContain('第四条');
+  });
 
-    applyColorScheme('cn');
-    await flush(async () => {});
-    expect(themeOf()).toBe(cn);
+  it('关闭按钮只移除本条', async () => {
+    render();
+    await flush(async () => {
+      showToast({ title: '第一条', id: 'a', duration: Infinity });
+      showToast({ title: '第二条', id: 'b', duration: Infinity });
+    });
+
+    expect(closes()).toHaveLength(2);
+    await flush(async () => { closes()[0]!.click(); });
+    expect(items()).toHaveLength(1);
+    expect(document.body.textContent).toContain('第二条');
+  });
+
+  it('到点自动消失,Infinity 常驻', async () => {
+    vi.useFakeTimers();
+    render();
+    await flush(async () => {
+      showToast({ title: '会走', id: 'a', duration: 1000 });
+      showToast({ title: '常驻', id: 'b', duration: Infinity });
+    });
+    expect(items()).toHaveLength(2);
+
+    await flush(async () => { await vi.advanceTimersByTimeAsync(999); });
+    expect(items()).toHaveLength(2);
+    await flush(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(items()).toHaveLength(1);
+    expect(document.body.textContent).toContain('常驻');
+  });
+
+  it('kind 落到 role:error 用 alert,success 用 status', async () => {
+    render();
+    await flush(async () => {
+      showToast({ title: '失败', kind: 'error', duration: Infinity });
+      showToast({ title: '成功', kind: 'success', duration: Infinity });
+    });
+
+    expect(items()[0]!.getAttribute('role')).toBe('alert');
+    expect(items()[1]!.getAttribute('role')).toBe('status');
+  });
+
+  it('区域名与关闭按钮走字典', async () => {
+    render();
+    await toast({ title: '一条', duration: Infinity });
+
+    expect(document.querySelector('[role="region"]')?.getAttribute('aria-label')).toBe('toast.region');
+    expect(closes()[0]!.getAttribute('aria-label')).toBe('toast.close');
+  });
+
+  it('语言变化后区域名与关闭按钮重新渲染', async () => {
+    let locale: 'zh' | 'en' = 'zh';
+    let notify: () => void = () => {};
+    view = mount(createElement(InvestToastHost, {
+      t: (key: string) => `${locale}:${key}`,
+      subscribeLocale: (listener) => {
+        notify = listener;
+        return () => { notify = () => {}; };
+      },
+    }));
+    await toast({ title: '一条', duration: Infinity });
+    expect(document.querySelector('[role="region"]')?.getAttribute('aria-label')).toBe('zh:toast.region');
+
+    locale = 'en';
+    await flush(async () => { notify(); });
+    expect(document.querySelector('[role="region"]')?.getAttribute('aria-label')).toBe('en:toast.region');
+    expect(document.querySelector('[role="region"] button')?.getAttribute('aria-label')).toBe('en:toast.close');
   });
 
   it('图表页卸载之后通知仍然出现(宿主在 shell.overlay 上,不随页卸载)', async () => {
@@ -94,18 +158,7 @@ describe('通知面', () => {
     const page = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     page.unmount();
 
-    showToast({ title: '切走之后也看得见', duration: Infinity });
-    await flush(async () => {});
+    await toast({ title: '切走之后也看得见', duration: Infinity });
     expect(items()).toHaveLength(1);
-  });
-
-  it('kind 落到 data-type 上', async () => {
-    render();
-    showDetailToast('取数失败', 'error');
-    await flush(async () => {});
-
-    expect(items()[0]!.getAttribute('data-type')).toBe('error');
-    // richColors 开着:error 的底色/描边才取当前涨跌配色的「跌色」。
-    expect(items()[0]!.hasAttribute('data-rich-colors')).toBe(true);
   });
 });

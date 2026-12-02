@@ -241,6 +241,9 @@ export const DICT_EN = {
   'chart.notice.chartTypeFailed': 'Could not save chart type: {message}',
   'chart.notice.marketFailed': 'Market change was not saved; a refresh reverts to the market in the document',
 
+  'toast.region': 'Notifications',
+  'toast.close': 'Close notification',
+
   'prefs.close': 'Close',
   'prefs.title': 'Settings',
   'prefs.tabs': 'Settings sections',
@@ -1538,8 +1541,6 @@ export const DICT_EN = {
   'vela.panel.pine': 'Pine Editor',
   'vela.panel.detail': 'Details',
   'vela.panel.overlay': 'Overlay',
-  'vela.toast.region': 'Notifications',
-  'vela.toast.close': 'Close notification',
 
   'onboarding.market.cn': 'A-shares / ETFs',
   'onboarding.market.us': 'US stocks',
