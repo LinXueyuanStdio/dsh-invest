@@ -376,6 +376,8 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
     pages.setSeat(seat);
   }, [pages, seat]);
   const page = shell.resolvePage(snapshot.path);
+  /** 点击导航的时刻;下一次路径提交后的两帧内报一次「点到画面」耗时。 */
+  const navClickAt = useRef(0);
   /** 保活:访问过的 keepAlive 页面留在树上,切走只是隐藏。 */
   const keepAlive = shell.nav?.get(snapshot.path)?.keepAlive === true;
   const [kept, setKept] = useState<readonly string[]>([]);
@@ -387,8 +389,12 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
     const held = kept.filter((path) => path !== snapshot.path && shell.resolvePage(path) !== undefined);
     return [...held, snapshot.path];
   }, [kept, shell, snapshot.path]);
+  /*
+   * 已经在 tab 里点导航:只切本页路径。走 `shell.navigate` 会每次请宿主
+   * `openTab('dsh-invest')` —— tab 本来就开着,那一步只会让宿主重建/聚焦一遍。
+   */
   const go = useMemo(
-    () => navigate ?? ((path: string) => { shell.navigate(path); }),
+    () => navigate ?? ((path: string) => { shell.setPath(path); }),
     [navigate, shell],
   );
   /*
@@ -410,16 +416,28 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
    * 席位 + 会话”上；栈不在依赖里是**故意的**。
    */
   /*
-   * 保活页面的元素按路径缓存:切页只改外面那层 wrapper 的 hidden,页面本身
-   * 拿到的是同一份 props,React 整棵跳过 —— 否则每次切页都会把隐藏页的重量级
-   * 组件(图表页)重渲一遍,保活反而更贵。
+   * 保活页面的元素**按路径**缓存:切页只换外面那层 wrapper 的 hidden,页面元素
+   * 引用不变,React 整棵跳过。`alivePaths` 每次切页都是新数组,若按它重算元素,
+   * 隐藏的图表页会跟着重渲一遍 —— 在真实图表(多指标/多窗格)上这就是切页卡顿的
+   * 来源。
    */
+  const pageElements = useRef(new Map<string, { readonly deps: readonly unknown[]; readonly element: ReactElement }>());
   const mountedPages = useMemo(() => {
+    const props = [t, locale, seat, navGeometry, sessionId, workspace, renderSlot] as const;
     const map = new Map<string, ReactElement>();
     for (const path of alivePaths) {
       const component = shell.resolvePage(path);
       if (component === undefined) continue;
-      map.set(path, createElement(component as ComponentType<InvestNavPageProps>, {
+      const cached = pageElements.current.get(path);
+      const reusable = cached !== undefined
+        && cached.deps[0] === component
+        && cached.deps.length === props.length + 1
+        && props.every((value, index) => Object.is(value, cached.deps[index + 1]));
+      if (reusable) {
+        map.set(path, cached.element);
+        continue;
+      }
+      const element = createElement(component as ComponentType<InvestNavPageProps>, {
         t,
         locale,
         seat,
@@ -427,10 +445,31 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
         ...(sessionId === undefined ? {} : { sessionId }),
         ...(workspace === undefined ? {} : { workspace }),
         ...(renderSlot === undefined ? {} : { renderSlot }),
-      }));
+      });
+      pageElements.current.set(path, { deps: [component, ...props], element });
+      map.set(path, element);
+    }
+    for (const path of pageElements.current.keys()) {
+      if (!map.has(path)) pageElements.current.delete(path);
     }
     return map;
   }, [alivePaths, shell, page, t, locale, seat, navGeometry, sessionId, workspace, renderSlot]);
+  useEffect(() => {
+    const clickedAt = navClickAt.current;
+    if (clickedAt === 0) return undefined;
+    navClickAt.current = 0;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        const ms = Math.round(performance.now() - clickedAt);
+        if (ms >= 300) reportToHost('ui.nav.paint', { to: snapshot.path, ms });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      if (second !== 0) cancelAnimationFrame(second);
+    };
+  }, [snapshot.path]);
   const content = useMemo(
     () => page === undefined
       ? createElement(
@@ -459,7 +498,10 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
   );
   const onSelect = useCallback((id: string) => {
     // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
-    if (id !== snapshot.path) reportToHost('ui.nav.switch', { to: id });
+    if (id !== snapshot.path) {
+      navClickAt.current = performance.now();
+      reportToHost('ui.nav.switch', { to: id });
+    }
     go(id);
   }, [go, snapshot.path]);
   const base = useMemo(

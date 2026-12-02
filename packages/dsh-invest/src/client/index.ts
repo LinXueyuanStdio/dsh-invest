@@ -46,7 +46,7 @@ import { ChartQuickSwitch } from './components/chart-quick-switch.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
-import { installDiagnostics } from './diagnostics.ts';
+import { installDiagnostics, observeLongTasks } from './diagnostics.ts';
 import { installTracePropagation } from './trace-context.ts';
 import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
@@ -209,6 +209,7 @@ export function apply(ctx: ClientCtx): void {
    * 下面任何一条 return 正在发生的时候。
    */
   ctx.effect(() => installDiagnostics(ctx.logger), 'dsh-invest: diagnostics');
+  observeLongTasks();
   /*
    * 外部链接的点击拦截装在最前面:它不依赖 slots/locale/壳,任何一条早退都不该
    * 让「点链接」这件事失去偏好(插件详情页也在这条路里)。
