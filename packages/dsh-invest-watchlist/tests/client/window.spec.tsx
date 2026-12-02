@@ -17,6 +17,15 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
   return { GridTable: () => h('div', { 'data-testid': 'grid-stub' }) };
 });
 
+/*
+ * 主表在按需 chunk 里。这里把 chunk 边界换成同步导出；chunk 的产物形状由
+ * scripts/verify.mjs 守，页面行为仍由本文件断言。
+ */
+vi.mock('../../src/client/chunk.ts', async () => {
+  const { WatchlistSurface } = await import('../../src/client/components/watchlist-surface.tsx');
+  return { loadClientChunk: async () => ({ WatchlistSurface }), CHUNK_REV: 'test' };
+});
+
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     if (input.includes('/quotes')) return { ok: true, status: 200, json: async () => ({ quotes: [] }) };
@@ -75,6 +84,7 @@ describe('窗口类型', () => {
       scope: { kind: 'session', workspaceId: null, sessionId: 's' },
       setTitle: () => undefined,
     } as never));
+    await flush(async () => { await Promise.resolve(); });
     expect(hidden.query('[data-testid="watchlist-surface"]')).not.toBeNull();
     hidden.unmount();
   });

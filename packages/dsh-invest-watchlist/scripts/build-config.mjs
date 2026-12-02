@@ -12,6 +12,7 @@ import {
   CLIENT_EXTERNAL,
   CLIENT_FOOTER,
   clientBanner,
+  clientChunkBanner,
 } from '../../dsh-invest/scripts/esbuild-config.mjs';
 
 /** 本包清单(banner id 与 files 自检都要用)。 */
@@ -22,8 +23,14 @@ export { CLIENT_EXTERNAL, CLIENT_FOOTER };
 /** Grid Lite 的样式表:构建时作为字符串注入(运行时零 CDN、不依赖 CSS loader)。 */
 const GRID_CSS = await readFile(new URL('../vendor/grid-lite.css', import.meta.url), 'utf8');
 
+/** 自选主表的按需 chunk 文件名。 */
+export const CLIENT_CHUNK_FILE = 'client.watchlist.js';
+
 /** 浏览器半的 banner:包名必须是本包,否则 Desktop 拒绝加载。 */
 export const CLIENT_BANNER = clientBanner(pkg.name);
+
+/** 按需 chunk 的 banner:同一个包名,多一个 `chunk` 字段。 */
+export const CLIENT_CHUNK_BANNER = clientChunkBanner(pkg.name, CLIENT_CHUNK_FILE);
 
 /** host 半:node 20 ESM;核心只有类型 import,schemastery 由宿主解析。 */
 export const HOST_BUILD = {
@@ -58,6 +65,25 @@ export const CLIENT_BUILD = {
   define: { __GRID_CSS__: JSON.stringify(GRID_CSS) },
   charset: 'utf8',
   sourcemap: true,
+  minifyWhitespace: true,
   banner: { js: CLIENT_BANNER },
+  footer: { js: CLIENT_FOOTER },
+};
+
+/** 自选主表：Grid Lite、表格、分组、详情与弹层都在这里，首次打开自选时取回。 */
+export const CLIENT_CHUNK_BUILD = {
+  entryPoints: ['src/client/chunks/watchlist-surface.ts'],
+  outfile: `lib/${CLIENT_CHUNK_FILE}`,
+  bundle: true,
+  format: 'cjs',
+  platform: 'browser',
+  target: ['es2022'],
+  jsx: 'automatic',
+  external: [...CLIENT_EXTERNAL, 'dsh-invest', 'dsh-invest/client'],
+  mainFields: ['browser', 'module', 'main'],
+  charset: 'utf8',
+  sourcemap: true,
+  minifyWhitespace: true,
+  banner: { js: CLIENT_CHUNK_BANNER },
   footer: { js: CLIENT_FOOTER },
 };

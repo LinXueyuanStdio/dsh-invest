@@ -10,7 +10,7 @@
 
 import { createElement, type ReactElement } from 'react';
 import type { WindowComponentProps } from 'dsh-invest/client/service';
-import { WatchlistSurface } from './components/watchlist-surface.tsx';
+import { LazyWatchlistSurface } from './lazy-watchlist-surface.tsx';
 import type { PositionsSourceStore } from './positions.ts';
 import type { LocaleSource } from './viewkit.ts';
 import type { WatchlistSettingsStore } from './settings.ts';
@@ -33,7 +33,7 @@ export function makeWatchlistWindow(
   deps: WatchlistWindowDeps,
 ): (props: WindowComponentProps) => ReactElement {
   return function WatchlistWindow(props: WindowComponentProps): ReactElement {
-    return createElement(WatchlistSurface, {
+    return createElement(LazyWatchlistSurface, {
       ctx: props.ctx,
       scope: props.scope,
       visible: props.win.visible,
