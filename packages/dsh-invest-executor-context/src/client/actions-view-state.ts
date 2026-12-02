@@ -17,7 +17,6 @@ export interface ActionsViewState {
   readonly selected: string | null;
   readonly traceFilter: TraceFilter;
   readonly traceQuery: string;
-  readonly contextQuery: string;
   readonly range: TraceRange;
   readonly latencySort: LatencySort;
   readonly actionFilter: string | null;
@@ -30,7 +29,6 @@ const DEFAULT_STATE: ActionsViewState = {
   selected: null,
   traceFilter: 'all',
   traceQuery: '',
-  contextQuery: '',
   range: 'all',
   latencySort: 'total',
   actionFilter: null,

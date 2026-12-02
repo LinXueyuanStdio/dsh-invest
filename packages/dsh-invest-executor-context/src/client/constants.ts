@@ -12,7 +12,7 @@ export const TAB_ID = 'executor-context:trade-dynamics';
 /** 扩展区块排在内置账本之后。 */
 export const TAB_ORDER = 15;
 
-/** 唯一页签:上下文(动作目录 / 调用痕迹 / 执行会话事件)。 */
+/** 唯一页签:上下文(动作目录 / 调用痕迹)。 */
 export const ACTIONS_TAB_ID = 'executor-context:actions';
 
 /** 轨迹之后、交易详情之前。 */

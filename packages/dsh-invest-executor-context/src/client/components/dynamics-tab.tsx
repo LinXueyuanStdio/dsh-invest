@@ -1,8 +1,8 @@
 /**
  * 「交易动态」页签的展示面。
  *
- * 把一次交易会话读成一张仪表盘:顶部是状态条,中间是一条按天分组的交易流,
- * 右边是权益构成、持仓与待处理。所有数字来自 `view` 或宿主补的 `stats`;
+ * 把一次交易会话读成一张仪表盘:顶部是状态条,下面是权益构成、持仓与待处理。
+ * 所有数字来自 `view` 或宿主补的 `stats`;
  * 读不到的字段画 `—`,绝不用 0 冒充。
  *
  * 组件只订阅语言 hub,不订阅会话数据:数据由 session-ui 在每次轮询时作为 props
@@ -11,33 +11,22 @@
  */
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import {
   formatClock,
   formatCountdown,
-  formatDay,
-  formatLatency,
   formatMoney,
   formatNumber,
   formatPct,
   formatSigned,
 } from '../format.ts';
 import type { LocaleHub, LocaleId } from '../i18n.ts';
-import { useSurfaceWindow } from '../use-row-window.ts';
 import {
   buildDynamics,
-  flattenTape,
-  groupByDay,
-  matchesFilter,
-  matchesTapeQuery,
-  tapeFilterCounts,
-  type DynamicsFilter,
-  type DynamicsRow,
   type PendingApprovalRow,
   type PendingOrderRow,
   type PendingReconcileRow,
   type PositionRow,
-  type TapeGroup,
   type Tone,
 } from '../model.ts';
 
@@ -47,12 +36,6 @@ export interface DynamicsTabProps extends ExecutorSessionTabProps {
   /** 挂进内置「交易详情」时只画动态卡片,不重复页面头/KPI。 */
   readonly embedded?: boolean;
 }
-
-const FILTERS: readonly DynamicsFilter[] = ['all', 'orders', 'fills', 'actions'];
-
-/** 交易流一次最多投影多少行;再多也没人读。 */
-const TAPE_LIMIT = 240;
-const TAPE_PAGE = 24;
 
 function statusTone(status: ExecutorSessionView['status']): Tone {
   switch (status) {
@@ -78,11 +61,6 @@ function sideKey(side: 'buy' | 'sell' | undefined): string {
   return side === 'buy' ? 'executor.dynamics.event.side.buy' : 'executor.dynamics.event.side.sell';
 }
 
-function modeLabel(t: LocaleHub['t'], mode: string | undefined): string | undefined {
-  if (mode !== 'paper' && mode !== 'live') return undefined;
-  return t(`executor.dynamics.account.${mode}`);
-}
-
 function Kpi({ label, value, sub, tone }: {
   readonly label: string;
   readonly value: string;
@@ -104,65 +82,6 @@ function Empty({ title, hint, compact }: { readonly title: string; readonly hint
       <span className="dsh-invest-executor-context-empty-title">{title}</span>
       {hint === undefined ? null : <span className="dsh-invest-executor-context-empty-hint">{hint}</span>}
     </div>
-  );
-}
-
-function Amount({ row, t }: { readonly row: DynamicsRow; readonly t: LocaleHub['t'] }): ReactElement | null {
-  if (row.instrument === undefined && row.qty === undefined && row.price === undefined) return null;
-  return (
-    <span className="dsh-invest-executor-context-amount" data-side={row.side ?? undefined}>
-      {row.side === undefined ? null : <b>{t(sideKey(row.side))}</b>}{' '}
-      {row.qty === undefined ? null : <>{row.qty} </>}
-      {row.instrument ?? ''}
-      {row.price === undefined ? null : <> @ {row.price}</>}
-    </span>
-  );
-}
-
-function Row({ row, rowKey, tabIndex, onFocus, rowRef, t, locale, accountLabels }: {
-  readonly row: DynamicsRow;
-  readonly rowKey: string;
-  readonly tabIndex: number;
-  onFocus(): void;
-  readonly rowRef: (el: HTMLElement | null) => void;
-  readonly t: LocaleHub['t'];
-  readonly locale: LocaleId;
-  readonly accountLabels: ReadonlyMap<string, string>;
-}): ReactElement {
-  const account = row.accountId === undefined ? undefined : accountLabels.get(row.accountId);
-  const actor = row.actor === undefined ? undefined : t(`executor.dynamics.event.actor.${row.actor}`);
-  const mode = modeLabel(t, row.mode);
-  const source = row.source === undefined ? undefined : t(`executor.dynamics.event.source.${row.source}`);
-  return (
-    <li
-      ref={rowRef}
-      className="dsh-invest-executor-context-row"
-      data-tape-row
-      data-vrow-key={rowKey}
-      data-kind={row.kind}
-      data-tone={row.tone}
-      tabIndex={tabIndex}
-      onFocus={onFocus}
-    >
-      <time className="dsh-invest-executor-context-time">{row.time === null ? '—' : formatClock(row.time, locale)}</time>
-      <span className="dsh-invest-executor-context-dot" aria-hidden="true" />
-      <div className="dsh-invest-executor-context-row-main">
-        <div className="dsh-invest-executor-context-row-title">
-          <span>{t(row.titleKey)}</span>
-          {row.label === undefined ? null : <code className="dsh-invest-executor-context-row-label">{row.label}</code>}
-        </div>
-        {row.detail === undefined ? null : <div className="dsh-invest-executor-context-row-detail">{row.detail}</div>}
-        <div className="dsh-invest-executor-context-row-meta">
-          {account === undefined ? null : <span className="dsh-invest-executor-context-chip">{account}</span>}
-          {mode === undefined ? null : <span className="dsh-invest-executor-context-chip" data-kind="mode">{mode}</span>}
-          {actor === undefined ? null : <span className="dsh-invest-executor-context-chip">{actor}</span>}
-          {source === undefined ? null : <span className="dsh-invest-executor-context-chip">{source}</span>}
-          {row.fee === undefined ? null : <span className="dsh-invest-executor-context-chip">fee {row.fee}</span>}
-          {row.latencyMs === undefined ? null : <span className="dsh-invest-executor-context-chip">{formatLatency(row.latencyMs)}</span>}
-        </div>
-      </div>
-      <Amount row={row} t={t} />
-    </li>
   );
 }
 
@@ -271,7 +190,7 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
   const locale = hub.locale();
   const selectedKey = selectedAccountIds.join('\u0000');
   const model = useMemo(
-    () => buildDynamics(view, selectedAccountIds, stats, TAPE_LIMIT),
+    () => buildDynamics(view, selectedAccountIds, stats),
     // selectedAccountIds 的内容才是依赖;数组引用在轮询里可能稳定,但不必赌。
     [view, stats, selectedKey],
   );
@@ -279,24 +198,6 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
     () => new Map(view.accounts.map((account) => [account.accountId, account.label])),
     [view.accounts],
   );
-  const [filter, setFilter] = useState<DynamicsFilter>('all');
-  const [query, setQuery] = useState('');
-  const tapeRef = useRef<HTMLDivElement | null>(null);
-  const searched = model.rows.filter((row) => matchesTapeQuery(row, query));
-  const counts = tapeFilterCounts(searched);
-  const filtered = searched.filter((row) => matchesFilter(row, filter));
-  const groups = groupByDay(filtered);
-  const tapeItems = useMemo(() => flattenTape(groups), [groups]);
-  const tapeKey = useCallback((index: number): string => tapeItems[index]?.key ?? String(index), [tapeItems]);
-  const rowHeight = useCallback((): number => 40, []);
-  const window = useSurfaceWindow(tapeRef, {
-    count: tapeItems.length,
-    getKey: tapeKey,
-    estimateSize: rowHeight,
-    overscan: 8,
-    seed: 20,
-    minCount: 0,
-  });
   const tone = statusTone(view.status);
   const clock = view.clock;
   const clockStatus = t(`executor.dynamics.clock.${clock.status}`);
@@ -393,170 +294,89 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
         </div>
       ) : null}
       <div className="dsh-invest-executor-context-grid">
-        <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.tape.title')}>
+        <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.composition.title')}>
           <header className="dsh-invest-executor-context-card-head">
-            <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.tape.title')}</span>
-            <span className="dsh-invest-executor-context-card-sub">
-              {t('executor.dynamics.tape.countAll', { count: filtered.length })}
-            </span>
-            <div className="dsh-invest-executor-context-filters" role="group" aria-label={t('executor.dynamics.tape.title')}>
-              {FILTERS.map((entry) => (
-                <button
-                  key={entry}
-                  className="dsh-invest-executor-context-filter"
-                  type="button"
-                  data-filter={entry}
-                  aria-pressed={filter === entry}
-                  onClick={() => { setFilter(entry); window.setActiveKey(null); }}
-                >
-                  {t(`executor.dynamics.tape.filter.${entry}`)}
-                  <span className="dsh-invest-executor-context-filter-count" data-tape-filter-count={entry}>{counts[entry]}</span>
-                </button>
-              ))}
-            </div>
+            <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.composition.title')}</span>
+            <span className="dsh-invest-executor-context-card-sub">{composition.mixed ? '' : metricLabel}</span>
           </header>
-          <div className="dsh-invest-executor-context-tape-search">
-            <input
-              className="dsh-invest-executor-context-tape-search-input"
-              data-tape-search
-              value={query}
-              placeholder={t('executor.dynamics.tape.search')}
-              aria-label={t('executor.dynamics.tape.search')}
-              onChange={(event) => { setQuery(event.target.value); window.setActiveKey(null); }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Escape' || query === '') return;
-                event.preventDefault();
-                setQuery('');
-                window.setActiveKey(null);
-              }}
-            />
-            {query === '' ? null : (
-              <button type="button" className="dsh-invest-executor-context-tape-search-clear" data-tape-search-clear onClick={() => { setQuery(''); window.setActiveKey(null); }}>
-                {t('executor.dynamics.tape.clearSearch')}
-              </button>
-            )}
-          </div>
-          {groups.length === 0 ? (
-            <Empty title={t('executor.dynamics.tape.empty')} hint={t('executor.dynamics.tape.emptyHint')} />
-          ) : (
-            <>
-              <div
-                ref={tapeRef}
-                className="dsh-invest-executor-context-tape-scroll"
-                data-tape-scroll
-                onKeyDown={window.onKeyDown}
-              >
-                <div className="dsh-invest-executor-context-tape" data-tape>
-                  {window.topPad > 0 ? <div style={{ height: window.topPad }} aria-hidden="true" /> : null}
-                  {tapeItems.slice(window.from, window.to + 1).map((item) => item.kind === 'day' ? (
-                    <div key={item.key} ref={window.measure(item.key)} className="dsh-invest-executor-context-day" data-tape-day={item.key} data-vrow-key={item.key}>
-                      {item.time === null ? t('executor.dynamics.event.unknownTime') : formatDay(item.time, locale)}
-                    </div>
-                  ) : (
-                    <Row
-                      key={item.key}
-                      row={item.row}
-                      rowKey={item.key}
-                      tabIndex={window.tabIndexFor(item.key)}
-                      onFocus={() => window.setActiveKey(item.key)}
-                      rowRef={window.measure(item.key)}
-                      t={t}
-                      locale={locale}
-                      accountLabels={accountLabels}
-                    />
-                  ))}
-                  {window.bottomPad > 0 ? <div style={{ height: window.bottomPad }} aria-hidden="true" /> : null}
-                </div>
+          {composition.mixed ? (
+            <div className="dsh-invest-executor-context-mixed" data-composition-mixed>
+              <p className="dsh-invest-executor-context-mixed-note">{t('executor.dynamics.composition.mixed')}</p>
+              <div className="dsh-invest-executor-context-currency">
+                {model.totals.perCurrency.map((entry) => (
+                  <div key={entry.currency} className="dsh-invest-executor-context-currency-row" data-currency={entry.currency}>
+                    <span className="dsh-invest-executor-context-currency-code">{entry.currency === '' ? t('executor.dynamics.account.unknown') : entry.currency}</span>
+                    <span className="dsh-invest-executor-context-currency-value">
+                      {t('executor.dynamics.composition.equity', { value: formatMoney(entry.equity, entry.currency, locale) })}
+                    </span>
+                    <span className="dsh-invest-executor-context-currency-pnl" data-tone={pnlTone(entry.pnl)}>
+                      {entry.pnl === null ? '' : t('executor.dynamics.composition.pnl', { value: formatSigned(entry.pnl, entry.currency, locale) })}
+                    </span>
+                  </div>
+                ))}
               </div>
-            </>
+            </div>
+          ) : composition.segments.length === 0 ? (
+            <Empty title={t('executor.dynamics.kpi.none')} />
+          ) : (
+            <div className="dsh-invest-executor-context-composition">
+              <div className="dsh-invest-executor-context-bar" role="img" aria-label={t('executor.dynamics.composition.title')}>
+                {composition.segments.map((segment, index) => (
+                  <span
+                    key={segment.accountId}
+                    className="dsh-invest-executor-context-seg"
+                    data-index={index}
+                    data-segment
+                    style={{ width: `${Math.max(0, segment.share * 100)}%` }}
+                    title={`${segment.label} · ${formatMoney(segment.value, segment.currency, locale)}`}
+                  />
+                ))}
+              </div>
+              <div className="dsh-invest-executor-context-legend">
+                {composition.segments.map((segment, index) => (
+                  <div key={segment.accountId} className="dsh-invest-executor-context-legend-row" data-index={index}>
+                    <span className="dsh-invest-executor-context-legend-dot" aria-hidden="true" />
+                    <span className="dsh-invest-executor-context-legend-label">{segment.label}</span>
+                    <span className="dsh-invest-executor-context-legend-value">{formatMoney(segment.value, segment.currency, locale)}</span>
+                    <span className="dsh-invest-executor-context-legend-share">{formatPct(segment.share, locale)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </section>
 
-        <div className="dsh-invest-executor-context-side">
-          <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.composition.title')}>
-            <header className="dsh-invest-executor-context-card-head">
-              <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.composition.title')}</span>
-              <span className="dsh-invest-executor-context-card-sub">{composition.mixed ? '' : metricLabel}</span>
-            </header>
-            {composition.mixed ? (
-              <div className="dsh-invest-executor-context-mixed" data-composition-mixed>
-                <p className="dsh-invest-executor-context-mixed-note">{t('executor.dynamics.composition.mixed')}</p>
-                <div className="dsh-invest-executor-context-currency">
-                  {model.totals.perCurrency.map((entry) => (
-                    <div key={entry.currency} className="dsh-invest-executor-context-currency-row" data-currency={entry.currency}>
-                      <span className="dsh-invest-executor-context-currency-code">{entry.currency === '' ? t('executor.dynamics.account.unknown') : entry.currency}</span>
-                      <span className="dsh-invest-executor-context-currency-value">
-                        {t('executor.dynamics.composition.equity', { value: formatMoney(entry.equity, entry.currency, locale) })}
-                      </span>
-                      <span className="dsh-invest-executor-context-currency-pnl" data-tone={pnlTone(entry.pnl)}>
-                        {entry.pnl === null ? '' : t('executor.dynamics.composition.pnl', { value: formatSigned(entry.pnl, entry.currency, locale) })}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : composition.segments.length === 0 ? (
-              <Empty title={t('executor.dynamics.kpi.none')} />
-            ) : (
-              <div className="dsh-invest-executor-context-composition">
-                <div className="dsh-invest-executor-context-bar" role="img" aria-label={t('executor.dynamics.composition.title')}>
-                  {composition.segments.map((segment, index) => (
-                    <span
-                      key={segment.accountId}
-                      className="dsh-invest-executor-context-seg"
-                      data-index={index}
-                      data-segment
-                      style={{ width: `${Math.max(0, segment.share * 100)}%` }}
-                      title={`${segment.label} · ${formatMoney(segment.value, segment.currency, locale)}`}
-                    />
-                  ))}
-                </div>
-                <div className="dsh-invest-executor-context-legend">
-                  {composition.segments.map((segment, index) => (
-                    <div key={segment.accountId} className="dsh-invest-executor-context-legend-row" data-index={index}>
-                      <span className="dsh-invest-executor-context-legend-dot" aria-hidden="true" />
-                      <span className="dsh-invest-executor-context-legend-label">{segment.label}</span>
-                      <span className="dsh-invest-executor-context-legend-value">{formatMoney(segment.value, segment.currency, locale)}</span>
-                      <span className="dsh-invest-executor-context-legend-share">{formatPct(segment.share, locale)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
+        <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.positions.title')}>
+          <header className="dsh-invest-executor-context-card-head">
+            <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.positions.title')}</span>
+            <span className="dsh-invest-executor-context-card-sub">{t('executor.dynamics.positions.count', { count: model.positions.length })}</span>
+          </header>
+          {model.positions.length === 0 ? (
+            <Empty title={t('executor.dynamics.positions.empty')} hint={t('executor.dynamics.positions.emptyHint')} compact />
+          ) : (
+            <div className="dsh-invest-executor-context-positions">
+              {model.positions.map((position) => <PositionLine key={position.id} position={position} t={t} locale={locale} />)}
+            </div>
+          )}
+        </section>
 
-          <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.positions.title')}>
-            <header className="dsh-invest-executor-context-card-head">
-              <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.positions.title')}</span>
-              <span className="dsh-invest-executor-context-card-sub">{t('executor.dynamics.positions.count', { count: model.positions.length })}</span>
-            </header>
-            {model.positions.length === 0 ? (
-              <Empty title={t('executor.dynamics.positions.empty')} hint={t('executor.dynamics.positions.emptyHint')} compact />
-            ) : (
-              <div className="dsh-invest-executor-context-positions">
-                {model.positions.map((position) => <PositionLine key={position.id} position={position} t={t} locale={locale} />)}
-              </div>
-            )}
-          </section>
-
-          <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.pending.title')}>
-            <header className="dsh-invest-executor-context-card-head">
-              <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.pending.title')}</span>
-              <span className="dsh-invest-executor-context-card-sub">
-                {pendingCount === 0 ? '' : t('executor.dynamics.pending.ordersCount', { count: model.totals.openOrders })}
-              </span>
-            </header>
-            {model.pending.approvals.length === 0 && model.pending.orders.length === 0 && model.pending.reconciles.length === 0 ? (
-              <Empty title={model.totals.accounts === 0 ? t('executor.dynamics.pending.noExecutor') : t('executor.dynamics.pending.empty')} compact />
-            ) : (
-              <div className="dsh-invest-executor-context-pending">
-                {model.pending.approvals.map((approval) => <ApprovalLine key={approval.actionId} approval={approval} t={t} locale={locale} />)}
-                {model.pending.orders.slice(0, 4).map((order) => <OrderLine key={order.clientOrderId} order={order} t={t} accountLabels={accountLabels} />)}
-                {model.pending.reconciles.map((reconcile) => <ReconcileLine key={reconcile.id} reconcile={reconcile} t={t} accountLabels={accountLabels} />)}
-              </div>
-            )}
-          </section>
-        </div>
+        <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.pending.title')}>
+          <header className="dsh-invest-executor-context-card-head">
+            <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.pending.title')}</span>
+            <span className="dsh-invest-executor-context-card-sub">
+              {pendingCount === 0 ? '' : t('executor.dynamics.pending.ordersCount', { count: model.totals.openOrders })}
+            </span>
+          </header>
+          {model.pending.approvals.length === 0 && model.pending.orders.length === 0 && model.pending.reconciles.length === 0 ? (
+            <Empty title={model.totals.accounts === 0 ? t('executor.dynamics.pending.noExecutor') : t('executor.dynamics.pending.empty')} compact />
+          ) : (
+            <div className="dsh-invest-executor-context-pending">
+              {model.pending.approvals.map((approval) => <ApprovalLine key={approval.actionId} approval={approval} t={t} locale={locale} />)}
+              {model.pending.orders.slice(0, 4).map((order) => <OrderLine key={order.clientOrderId} order={order} t={t} accountLabels={accountLabels} />)}
+              {model.pending.reconciles.map((reconcile) => <ReconcileLine key={reconcile.id} reconcile={reconcile} t={t} accountLabels={accountLabels} />)}
+            </div>
+          )}
+        </section>
       </div>
     </section>
   );

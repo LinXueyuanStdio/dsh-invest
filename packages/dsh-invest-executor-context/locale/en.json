@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Context",
-    "description": "Context tab for executor sessions: Compose actions, the invest_action catalog, call overview and latency, action events and context events."
+    "description": "Context tab for executor sessions: Compose actions, the invest_action catalog, call overview and latency, and action events."
   }
 }

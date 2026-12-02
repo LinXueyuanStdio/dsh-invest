@@ -5,8 +5,8 @@
     "en": "Context"
   },
   "description": {
-    "zh": "执行会话的「上下文」页签:Compose 动作、invest_action 目录、本会话调用痕迹与执行会话事件。",
-    "en": "Context tab for executor sessions: Compose actions, the invest_action catalog, session call traces and executor events."
+    "zh": "执行会话的「上下文」页签:Compose 动作、invest_action 目录、本会话调用痕迹。",
+    "en": "Context tab for executor sessions: Compose actions, the invest_action catalog, session call traces."
   },
   "version": "0.1.0",
   "contributes": {

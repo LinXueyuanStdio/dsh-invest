@@ -12,9 +12,7 @@ import {
   filterTraces,
   latencyBucketsOf,
   latencySlicesOf,
-  matchesSessionEvent,
   schemaParamsOf,
-  sessionEventsOf,
   sortCatalog,
   tracesInRange,
   traceStatsOf,
@@ -100,16 +98,6 @@ describe('actions model', () => {
     ];
     expect(latencySlicesOf(many, 2, 'count')[0]).toMatchObject({ action: 'fast.many', calls: 3 });
     expect(latencySlicesOf(many, 2, 'name')[0]?.action).toBe('fast.many');
-  });
-
-  test('session events come from view.activity and filter by kind', () => {
-    const events = sessionEventsOf(sessionView(), 60);
-    expect(events.length).toBeGreaterThan(0);
-    expect(events.some((event) => event.kind === 'order')).toBe(true);
-    expect(events.some((event) => event.kind === 'session')).toBe(true);
-    expect(events.filter((event) => matchesSessionEvent(event, 'actions')).every((event) => event.kind === 'action')).toBe(true);
-    expect(events.filter((event) => matchesSessionEvent(event, 'trade')).every((event) => ['order', 'fill', 'risk', 'venue'].includes(event.kind))).toBe(true);
-    expect(events.filter((event) => matchesSessionEvent(event, 'system')).every((event) => ['session', 'error', 'reconcile'].includes(event.kind))).toBe(true);
   });
 
   test('latency buckets cover all calls on the time axis', () => {

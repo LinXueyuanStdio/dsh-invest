@@ -4,14 +4,8 @@ import {
   accountTotals,
   buildDynamics,
   compositionOf,
-  dynamicsRows,
-  flattenTape,
-  groupByDay,
-  matchesFilter,
-  matchesTapeQuery,
   pendingOf,
   positionRows,
-  tapeFilterCounts,
 } from '../../src/client/model.ts';
 import { sessionView, singleCurrencyView } from './helpers.tsx';
 
@@ -74,85 +68,6 @@ describe('账户投影与汇总', () => {
   });
 });
 
-describe('交易流', () => {
-  it('只收交易事件,新到旧,并带委托/成交的金额与方向', () => {
-    const { rows, total } = dynamicsRows(sessionView(), []);
-    expect(total).toBe(9);
-    expect(rows[0]?.titleKey).toBe('executor.dynamics.event.reconcile.drift');
-    const fill = rows.find((row) => row.id.endsWith('fill/fill'));
-    expect(fill).toMatchObject({ kind: 'fill', side: 'buy', instrument: 'BTCUSDT', qty: '0.05', price: '68000', fee: '1.2' });
-    const action = rows.find((row) => row.titleKey === 'executor.dynamics.event.action.call');
-    expect(action?.label).toBe('order.place');
-  });
-
-  it('按账户过滤;没有账户归属的会话事件保留', () => {
-    const { rows } = dynamicsRows(sessionView(), ['a2']);
-    expect(rows.map((row) => row.id)).toEqual([
-      expect.stringContaining('reconcile/drift'),
-      expect.stringContaining('error/raised'),
-      expect.stringContaining('session/created'),
-    ]);
-  });
-
-  it('筛选规则:委托/成交/动作互斥', () => {
-    const { rows } = dynamicsRows(sessionView(), []);
-    expect(rows.filter((row) => matchesFilter(row, 'orders')).every((row) => row.kind === 'order')).toBe(true);
-    expect(rows.filter((row) => matchesFilter(row, 'fills')).every((row) => row.kind === 'fill')).toBe(true);
-    const actions = rows.filter((row) => matchesFilter(row, 'actions'));
-    expect(actions.some((row) => row.kind === 'order' || row.kind === 'fill')).toBe(false);
-    expect(rows.filter((row) => matchesFilter(row, 'all'))).toHaveLength(rows.length);
-  });
-
-  it('flattens day groups into stable day/row items', () => {
-    const view = sessionView();
-    const t0 = view.activity[0]!.time;
-    const template = dynamicsRows(view, []).rows[0]!;
-    const group = groupByDay([{ ...template, id: 'a', time: t0 }, { ...template, id: 'b', time: t0 + 1_000 }]);
-    expect(flattenTape(group)).toEqual([
-      { kind: 'day', key: 'day-0', time: t0 },
-      { kind: 'row', key: 'row-a', row: expect.objectContaining({ id: 'a' }) },
-      { kind: 'row', key: 'row-b', row: expect.objectContaining({ id: 'b' }) },
-    ]);
-  });
-
-  it('searches tape rows and counts filters', () => {
-    const view = sessionView();
-    const template = dynamicsRows(view, []).rows[0]!;
-    const rows = [
-      { ...template, kind: 'order' as const, label: 'order.place', detail: 'BTCUSDT' },
-      { ...template, kind: 'order' as const, label: 'order.cancel', detail: 'ETHUSDT' },
-      { ...template, kind: 'fill' as const, label: 'fill', detail: 'BTCUSDT' },
-      { ...template, kind: 'action' as const, label: 'chart.run_script', detail: 'plot' },
-    ];
-    expect(matchesTapeQuery(rows[0]!, 'btc')).toBe(true);
-    expect(matchesTapeQuery(rows[0]!, 'nope')).toBe(false);
-    expect(matchesTapeQuery(rows[0]!, '  ')).toBe(true);
-    expect(tapeFilterCounts(rows)).toEqual({ all: 4, orders: 2, fills: 1, actions: 1 });
-  });
-
-  it('没有 activity 时回退收件箱/委托/成交', () => {
-    const { rows, total } = dynamicsRows({ ...sessionView(), activity: [] }, ['a1']);
-    expect(total).toBe(4);
-    expect(rows.map((row) => row.kind).sort()).toEqual(['action', 'fill', 'order', 'order']);
-  });
-
-  it('按本地日期分组,时间未知单独一组', () => {
-    const view = sessionView();
-    const day = 86_400_000;
-    const t0 = view.activity[0]!.time;
-    const template = dynamicsRows(view, []).rows[0]!;
-    const grouped = groupByDay([
-      { ...template, id: 'a', time: t0 },
-      { ...template, id: 'b', time: t0 + 1_000 },
-      { ...template, id: 'c', time: t0 + day },
-      { ...template, id: 'd', time: null },
-    ]);
-    expect(grouped).toHaveLength(3);
-    expect(grouped[0]?.rows.map((row) => row.id)).toEqual(['a', 'b']);
-    expect(grouped[2]).toMatchObject({ key: 'unknown', time: null });
-  });
-});
-
 describe('持仓与待处理', () => {
   it('持仓按市值降序,带多空方向', () => {
     const rows = positionRows(sessionView(), []);
@@ -177,7 +92,6 @@ describe('持仓与待处理', () => {
     const model = buildDynamics(singleCurrencyView(), [], { a1: STATS.a1 });
     expect(model.accounts).toHaveLength(1);
     expect(model.totals.currency).toBe('USDT');
-    expect(model.rows.length).toBeGreaterThan(0);
     expect(model.positions).toHaveLength(1);
     expect(model.pending.approvals).toHaveLength(0);
   });
