@@ -870,6 +870,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const cacheKey = queryScope === 'global'
     ? 'global'
     : props.workspace === undefined ? 'workspace' : `workspace:${props.workspace}`;
+  /*
+   * 持仓缓存按**请求身份**取键:工作区路径优先,其次会话 id;两者都没有才按作用域。
+   * 全局作用域的窗口仍属于某个会话,拿 'global' 当键会把两个会话的持仓混在一起。
+   */
+  const positionsCacheKey = props.workspace !== undefined && props.workspace.trim() !== ''
+    ? `workspace:${props.workspace}`
+    : props.sessionId !== undefined && props.sessionId.trim() !== ''
+      ? `session:${props.sessionId}`
+      : queryScope;
   const store = useMemo(() => createWatchlistStore({
     api,
     refreshSec: prefs.refreshSec,
@@ -967,6 +976,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const positionsMode = activeGroup === GROUP_POSITIONS;
   const positionRead = usePositions(positionsSource, positionsMode, {
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+    cacheKey: positionsCacheKey,
     visible: props.visible && panelVisible,
     unavailableText: t('positions.unavailable'),
   });

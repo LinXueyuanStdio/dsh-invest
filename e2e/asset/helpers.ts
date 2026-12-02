@@ -69,7 +69,11 @@ export interface PortfoliosMock {
  * @param initial - 首帧数据（与 HTTP `/trading/portfolios` 的响应同形）。
  * @returns 替身控制面。
  */
-export async function mockPortfolios(page: Page, initial: unknown): Promise<PortfoliosMock> {
+export async function mockPortfolios(
+  page: Page,
+  initial: unknown,
+  options: { readonly pushOnSubscribe?: boolean } = {},
+): Promise<PortfoliosMock> {
   let frame = initial;
   let failure: PortfoliosMockError | undefined;
   let subscribes = 0;
@@ -105,7 +109,7 @@ export async function mockPortfolios(page: Page, initial: unknown): Promise<Port
           subscribes += 1;
           ws.send(JSON.stringify({ ch: 'ack', id, mode: 'stream' }));
         }
-        push(id);
+        if (options.pushOnSubscribe !== false) push(id);
         return;
       }
       if (decoded?.ch === 'unsub' && id !== undefined && ids.delete(id)) return;

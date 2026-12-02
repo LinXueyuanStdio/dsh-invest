@@ -12,6 +12,12 @@
  * 持仓行不带价格：价格/涨跌/分时仍走自选表的行情订阅。这样持仓页用的就是用户
  * 自己配置的列，而不是资产页那套账目列。
  *
+ * ## 第一帧之前的表
+ *
+ * 组合重算要扫执行会话与交易所快照（冷启动实测 1–3 秒）。页签不该在那段时间里
+ * 空着：这一页把上一次成功的一帧写在本地缓存里，挂载时先画它，订阅到的第一帧到了
+ * 再覆盖。缓存键由调用方给（工作区路径 > 会话 id > 作用域），换工作区就不会串。
+ *
  * @module dsh-invest-watchlist/client/positions
  */
 
@@ -25,6 +31,7 @@ import type {
 } from 'dsh-invest-asset/client/service';
 import { displayNameOf } from './query.ts';
 import { venueOf, type ItemSection, type RowItem } from './grouping.ts';
+import { readPositionsCache, writePositionsCache } from './positions-cache.ts';
 
 /** 只取服务面的 `subscribe`（测试可以给一个更小的替身）。 */
 export type PositionsSource = Pick<InvestAssetService, 'subscribe'>;
@@ -59,6 +66,11 @@ export interface PositionsState {
 /** 读取依赖。 */
 export interface PositionsReadOptions {
   readonly workspace?: string;
+  /**
+   * 持仓缓存的键。工作区路径优先,拿不到时退到会话 id / 作用域 ——
+   * 窗口不传工作区路径时也不能把另一份持仓画进这一屏。
+   */
+  readonly cacheKey: string;
   /** 页签可见且面板在线时才订阅。 */
   readonly visible: boolean;
   /** 这个部署没有组合订阅能力时的可断言文案。 */
@@ -217,13 +229,32 @@ function initialState(): PositionsState {
 }
 
 /**
+ * 挂载/换工作区时的起点:有上次成功的一帧就先画它,订阅还在路上。
+ *
+ * 交易所快照慢的时候空表比旧数据更糟 —— 旧数据的时刻会如实画在状态行上,
+ * 第一帧到了再覆盖。
+ * @param cacheKey - 持仓缓存的键。
+ * @returns 展示状态。
+ */
+function cachedStateOf(cacheKey: string): PositionsState {
+  const cached = readPositionsCache(cacheKey);
+  if (cached === undefined) return initialState();
+  return {
+    status: 'ready',
+    portfolios: cached.portfolios,
+    updatedAt: cached.updatedAt,
+    refreshing: false,
+  };
+}
+
+/**
  * 订阅组合视图，并把它折成持仓页签需要的状态。
  *
  * 组合不是自选文档的一部分：宿主按工作区合流一条上游、按变更推送。页签不可见时
- * 退订，恢复时重新订阅拿最新一帧。没有订阅能力时给可断言的不支持文案。
+ * 退订，恢复时重新订阅拿最新一帧；首帧之前先用本地缓存的那一帧画表。
  * @param source - 资产包暴露的订阅面；缺席时什么都不做。
  * @param enabled - 当前是不是「持仓」页签。
- * @param options - 工作区/可见性/节流与不可用文案。
+ * @param options - 工作区/缓存键/可见性与不可用文案。
  * @returns 状态与手动刷新。
  */
 export function usePositions(
@@ -231,32 +262,43 @@ export function usePositions(
   enabled: boolean,
   options: PositionsReadOptions,
 ): PositionsRead {
-  const [state, setState] = useState<PositionsState>(initialState);
+  const [state, setState] = useState<PositionsState>(
+    () => cachedStateOf(options.cacheKey),
+  );
   const [attempt, setAttempt] = useState(0);
   const subRef = useRef<InvestAssetSubscription | undefined>(undefined);
   const downRef = useRef(false);
-  const { workspace, visible, unavailableText } = options;
+  const scopeRef = useRef(options.cacheKey);
+  const { workspace, cacheKey, visible, unavailableText } = options;
   const unavailableRef = useRef(unavailableText);
   unavailableRef.current = unavailableText;
 
   useEffect(() => {
     if (!enabled || !visible || source === undefined) return undefined;
     downRef.current = false;
-    setState((prev) => ({
-      ...prev,
-      status: prev.status === 'ready' ? 'ready' : 'loading',
-      refreshing: true,
-      error: undefined,
-    }));
+    // 换工作区/会话就是另一份数据:先换成它的缓存,别把上一份持仓画进来。
+    const scopeChanged = scopeRef.current !== cacheKey;
+    scopeRef.current = cacheKey;
+    setState((prev) => {
+      const base = scopeChanged || prev.status === 'idle' ? cachedStateOf(cacheKey) : prev;
+      return {
+        ...base,
+        status: base.status === 'ready' ? 'ready' : 'loading',
+        refreshing: true,
+        error: undefined,
+      };
+    });
     const sub = source.subscribe({
       ...(workspace === undefined ? {} : { workspace }),
     }, {
       onPortfolios(frame, meta) {
         downRef.current = false;
+        const updatedAt = meta.asOf ?? Date.now();
+        writePositionsCache(cacheKey, { portfolios: frame.portfolios, updatedAt });
         setState({
           status: 'ready',
           portfolios: frame.portfolios,
-          updatedAt: meta.asOf ?? Date.now(),
+          updatedAt,
           refreshing: false,
         });
       },
@@ -293,7 +335,7 @@ export function usePositions(
       sub.stop();
       if (subRef.current === sub) subRef.current = undefined;
     };
-  }, [enabled, visible, source, workspace, attempt]);
+  }, [enabled, visible, source, workspace, cacheKey, attempt]);
 
   const refresh = useCallback((): void => {
     const sub = subRef.current;
