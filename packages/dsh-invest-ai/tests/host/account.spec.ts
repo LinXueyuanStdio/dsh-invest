@@ -105,6 +105,33 @@ describe('账户面', () => {
     account.dispose();
   });
 
+  it('登录期间并发读状态也会补上 key,且只建一次', async () => {
+    let selfCalls = 0;
+    let tokenListCalls = 0;
+    let keyCalls = 0;
+    const base = routes();
+    const fetcher: FetchLike = async (url, init) => {
+      const path = new URL(url).pathname + new URL(url).search;
+      if (path === '/api/user/self') selfCalls += 1;
+      if (path.startsWith('/api/token/?')) tokenListCalls += 1;
+      if (path === '/api/token/7/key') keyCalls += 1;
+      return base(url, init);
+    };
+    const account = createAiAccount({ config: () => CONFIG, fetcher, openBrowser: async () => true });
+
+    const login = account.login('lin', 'secret');
+    await vi.waitFor(() => { expect(selfCalls).toBeGreaterThan(0); });
+    const status = await account.status();
+    const result = await login;
+
+    expect(status.loggedIn).toBe(true);
+    expect(status.key).toMatchObject({ configured: true, last4: 'cdef' });
+    expect(result.ok).toBe(true);
+    expect(tokenListCalls).toBe(1);
+    expect(keyCalls).toBe(1);
+    account.dispose();
+  });
+
   it('最近一次失败只记码与时间,并保留余额', async () => {
     const account = createAiAccount({ config: () => CONFIG, fetcher: routes(), openBrowser: async () => true });
     await account.login('lin', 'secret');

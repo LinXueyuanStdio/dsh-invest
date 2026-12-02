@@ -123,6 +123,8 @@ const HOME_DIR = join(ROOT, 'packages', 'dsh-invest-home');
 const ME_DIR = join(ROOT, 'packages', 'dsh-invest-me');
 const SCHEDULE_DIR = join(ROOT, 'packages', 'dsh-invest-schedule');
 const VIBEN_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-viben');
+// Token Plan:本机账户代理 + 宿主模型选择器;上游在下面用本地替身。
+const TOKEN_PLAN_DIR = join(ROOT, 'packages', 'dsh-invest-ai');
 
 /**
  * 给子进程准备一个 `pnpm`，让它用**启动本脚本的那个**。
@@ -364,6 +366,19 @@ async function main() {
   }
 
   /*
+   * Token Plan 上游:本地 new-api 替身,故事不打真实站点。profile patch 把插件的
+   * baseUrl 指到它;想打真实部署时用 DSH_E2E_TOKEN_PLAN_BASE_URL 覆盖。
+   */
+  let tokenPlan;
+  const externalTokenPlan = process.env.DSH_E2E_TOKEN_PLAN_BASE_URL;
+  if (externalTokenPlan === undefined || externalTokenPlan === '') {
+    const { startTokenPlan } = await import('../e2e/fixtures/mock-token-plan.mjs');
+    tokenPlan = await startTokenPlan();
+    process.env.DSH_E2E_TOKEN_PLAN_BASE_URL = tokenPlan.url;
+    console.info(`[e2e] mock Token Plan: ${tokenPlan.url}`);
+  }
+
+  /*
    * TuShare 上游替身：只把 token === 'e2e' 的请求换成固定指数估值；
    * 真实 Token 原样转发，e2e/providers 的真实故事不受影响。
    */
@@ -433,6 +448,7 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-market'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-asset'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-viben'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-ai'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-home'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
@@ -520,12 +536,15 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', SCHEDULE_DIR], { env });
     // Viben:注入登录协议与四个 tab;`baseUrl` 在下面的 profile patch 里指向替身。
     run(DSH, ['plugin', '--profile', 'web', 'add', VIBEN_DIR], { env });
+    // Token Plan:未登录时只有「我的」一行;登录后模型进宿主选择器。
+    run(DSH, ['plugin', '--profile', 'web', 'add', TOKEN_PLAN_DIR], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [
       `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n    documentsLookupTimeoutMs: 10000`,
       ...(process.env.DSH_E2E_VIBEN_BASE_URL === undefined || process.env.DSH_E2E_VIBEN_BASE_URL === ''
         ? []
         : [`- id: dsh-invest-provider-viben\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_VIBEN_BASE_URL)}\n    openBrowser: false`]),
+      `- id: dsh-invest-ai\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_TOKEN_PLAN_BASE_URL ?? tokenPlan?.url ?? '')}\n    openBrowser: false`,
     ];
     await writeFile(
       join(home, 'profiles', 'web', 'cordis.patch.yml'),
@@ -581,6 +600,7 @@ async function main() {
     if (dsh !== undefined) console.error(`\n[e2e] dsh 输出:\n${dsh.output()}`);
   } finally {
     await stopChild(dsh?.child);
+    await tokenPlan?.close();
     await scripted?.close();
     await viben?.close();
     await tushare?.close();

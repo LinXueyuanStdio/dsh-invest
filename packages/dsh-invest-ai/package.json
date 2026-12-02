@@ -76,6 +76,7 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.0-rc.2",
     "@deepseek-ai/schemastery": "^3.18.2",
     "dsh-invest": "workspace:^",
     "dsh-invest-me": "workspace:^",
@@ -91,6 +92,7 @@
     }
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.0-rc.2",
     "@deepseek-ai/schemastery": "^3.18.4",
     "@types/node": "^22.20.5",
     "@types/react": "^18.3.12",

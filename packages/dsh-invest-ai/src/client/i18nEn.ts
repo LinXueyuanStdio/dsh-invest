@@ -32,6 +32,11 @@ export const DICT_EN = {
   'page.error': 'Could not load: {message}',
 
   'login.lead': 'Sign in and your models appear in the composer’s model picker.',
+  'login.close': 'Close',
+  'login.dialog.login': 'Sign in to Token Plan',
+  'login.dialog.register': 'Create a Token Plan account',
+  'login.or': 'or',
+  'login.method': 'Sign-in method',
   'login.tab.login': 'Password',
   'login.tab.register': 'Register',
   'login.username': 'Username',

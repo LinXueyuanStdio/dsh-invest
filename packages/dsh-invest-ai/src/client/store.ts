@@ -74,6 +74,8 @@ export class TokenPlanStore {
   private pending = false;
   private plansInFlight = false;
   private modelsInFlight = false;
+  /** 登录态换代:退登/重新登录后,上一代的懒加载结果不许再落到快照里。 */
+  private generation = 0;
   private disposed = false;
 
   /**
@@ -171,6 +173,7 @@ export class TokenPlanStore {
       this.publish({ ...this.snapshot, status: 'error', error: result.code });
       return { ok: false, code: result.code };
     }
+    this.resetLazy();
     this.publish({ status: 'ready', value: result.value, plans: [], plansLoading: false, models: [], modelsLoading: false });
     return { ok: true };
   }
@@ -194,11 +197,12 @@ export class TokenPlanStore {
   /** 拉套餐清单。 */
   async loadPlans(): Promise<void> {
     if (this.disposed || this.plansInFlight) return;
+    const generation = this.generation;
     this.plansInFlight = true;
     this.publish({ ...this.snapshot, plansLoading: true });
     try {
       const result = await this.api.plans();
-      if (this.disposed) return;
+      if (this.disposed || generation !== this.generation) return;
       this.publish({
         ...this.snapshot,
         plans: result.ok ? result.value.plans : this.snapshot.plans,
@@ -206,18 +210,19 @@ export class TokenPlanStore {
         ...(result.ok ? {} : { error: result.code }),
       });
     } finally {
-      this.plansInFlight = false;
+      if (generation === this.generation) this.plansInFlight = false;
     }
   }
 
   /** 拉模型清单。 */
   async loadModels(force = false): Promise<void> {
     if (this.disposed || this.modelsInFlight) return;
+    const generation = this.generation;
     this.modelsInFlight = true;
     this.publish({ ...this.snapshot, modelsLoading: true });
     try {
       const result = await this.api.models(force);
-      if (this.disposed) return;
+      if (this.disposed || generation !== this.generation) return;
       this.publish({
         ...this.snapshot,
         models: result.ok ? result.value.models : this.snapshot.models,
@@ -225,7 +230,7 @@ export class TokenPlanStore {
         ...(result.ok ? {} : { error: result.code }),
       });
     } finally {
-      this.modelsInFlight = false;
+      if (generation === this.generation) this.modelsInFlight = false;
     }
   }
 
@@ -249,9 +254,22 @@ export class TokenPlanStore {
   private applyLogin(result: Awaited<ReturnType<TokenPlanApi['login']>>): LoginResult {
     const mapped = loginResultOf(result);
     if (mapped.ok && 'status' in mapped) {
+      this.resetLazy();
       this.publish({ status: 'ready', value: mapped.status, plans: [], plansLoading: false, models: [], modelsLoading: false });
     }
     return mapped;
+  }
+
+  /**
+   * 换代并放开懒加载闸门。
+   *
+   * 退登/登录成功时,上一代的 plans/models 请求可能还在飞:不清掉闸门,新会话的
+   * 首次加载会被直接跳过;不清掉代号,旧响应回来还会写进新会话的快照。
+   */
+  private resetLazy(): void {
+    this.generation += 1;
+    this.plansInFlight = false;
+    this.modelsInFlight = false;
   }
 
   private publish(next: TokenPlanSnapshot): void {

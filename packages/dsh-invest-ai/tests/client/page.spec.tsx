@@ -106,16 +106,78 @@ function renderPage(store: TokenPlanStore) {
   return mount(createElement(Page, { params: {}, back: () => undefined, t: (key: string) => key }));
 }
 
+
+/** 写一个受控 input 并让 React 收到 change。 */
+function setInput(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 describe('Token Plan 页面', () => {
-  it('未登录:登录入口与网页注册,不显示空模型列表', async () => {
+  it('未登录:登录与注册两个入口,不显示空模型列表', async () => {
     const store = await storeOf(anonymous());
     const view = renderPage(store);
     await flush();
     expect(view.text()).toContain('Sign in and your models appear');
-    expect(view.text()).toContain('Password');
-    expect(view.text()).toContain('Username');
+    expect(view.text()).toContain('Sign in');
+    expect(view.text()).toContain('Register');
     expect(view.text()).toContain('Register on the website');
     expect(view.text()).not.toContain('Available models');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    view.unmount();
+    store.dispose();
+  });
+
+  it('登录入口打开宿主弹窗;注册段换成邮箱与验证码', async () => {
+    const store = await storeOf(anonymous());
+    const view = renderPage(store);
+    await flush();
+    const open = view.query('[data-testid="token-plan-sign-in"]') as HTMLButtonElement | null;
+    expect(open).not.toBeNull();
+    await flush(() => { open?.click(); });
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute('aria-label')).toBe('Sign in to Token Plan');
+    expect(dialog?.textContent).toContain('Username');
+    expect(dialog?.textContent).toContain('Password');
+    expect(dialog?.textContent).not.toContain('Email');
+
+    const tabs = [...(dialog?.querySelectorAll('[role="tab"]') ?? [])];
+    const register = tabs.find((tab) => tab.textContent === 'Register') as HTMLButtonElement | undefined;
+    expect(register).toBeDefined();
+    await flush(() => { register?.click(); });
+    expect(dialog?.getAttribute('aria-label')).toBe('Create a Token Plan account');
+    expect(dialog?.textContent).toContain('Email');
+    expect(dialog?.textContent).toContain('Code');
+
+    const close = dialog?.querySelector('button[aria-label="Close"]') as HTMLButtonElement | null;
+    await flush(() => { close?.click(); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    view.unmount();
+    store.dispose();
+  });
+
+  it('弹窗里填完用户名与密码后调用登录,成功后弹窗关闭', async () => {
+    const status = loggedIn();
+    const api = fakeApi(anonymous());
+    const login = vi.fn(async () => ({ ok: true as const, value: { status } }));
+    api.login = login;
+    const store = new TokenPlanStore(api);
+    await store.refresh();
+    const view = renderPage(store);
+    await flush();
+    await flush(() => { (view.query('[data-testid="token-plan-sign-in"]') as HTMLButtonElement).click(); });
+    const dialog = document.querySelector('[role="dialog"]');
+    const submit = dialog?.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+    await flush(() => {
+      setInput(dialog?.querySelector('#dsh-invest-ai-username') as HTMLInputElement, 'lin');
+      setInput(dialog?.querySelector('#dsh-invest-ai-password') as HTMLInputElement, 'secret');
+    });
+    await flush(() => { submit?.click(); });
+    await flush();
+    expect(login).toHaveBeenCalledWith('lin', 'secret');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     view.unmount();
     store.dispose();
   });
