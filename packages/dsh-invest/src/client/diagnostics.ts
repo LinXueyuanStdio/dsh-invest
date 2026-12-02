@@ -225,10 +225,35 @@ function disposerOf(value: unknown): (() => void) | undefined {
 /** 长任务观察器只装一次。 */
 let longTasksObserved = false;
 
+/** LoAF 的脚本归属(结构类型:内核类型里还没有这一项)。 */
+interface LoafScript {
+  readonly invoker?: string;
+  readonly sourceURL?: string;
+  readonly sourceFunctionName?: string;
+  readonly duration?: number;
+}
+
+/** 当前可见页面的 id(保活的隐藏页也带 `data-page`,取可见的那个)。 */
+function visiblePageId(): string | undefined {
+  for (const element of document.querySelectorAll('[data-page]')) {
+    if (element instanceof HTMLElement && element.offsetWidth > 0) {
+      return element.getAttribute('data-page') ?? undefined;
+    }
+  }
+  return document.querySelector('[data-page]')?.getAttribute('data-page') ?? undefined;
+}
+
+/** 文件路径取末两段,便于在日志里认人。 */
+function shortSource(url: string | undefined): string | undefined {
+  if (url === undefined || url === '') return undefined;
+  return url.replace(/^https?:\/\/[^/]+/, '').split('/').slice(-2).join('/');
+}
+
 /**
  * 观察 ≥1 秒的主线程长任务,各写一条诊断。
  *
- * 切页「卡住几秒」在浏览器里就是一条长任务;事后只能靠 client.log 复现它。
+ * 长任务只说「卡了多久」;LoAF 把那段阻塞归到具体脚本(invoker + 来源),用来区分
+ * 是我们自己的表太重还是别的插件在跑。
  * @param thresholdMs - 低于它不记(默认 1000)。
  */
 export function observeLongTasks(thresholdMs = 1000): void {
@@ -238,15 +263,43 @@ export function observeLongTasks(thresholdMs = 1000): void {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
         if (entry.duration < thresholdMs) continue;
-        const page = document.querySelector('[data-page]')?.getAttribute('data-page');
+        const page = visiblePageId();
         reportToHost('ui.longtask', {
           ms: Math.round(entry.duration),
-          ...(page === null || page === undefined ? {} : { page }),
+          ...(page === undefined ? {} : { page }),
         });
       }
     }).observe({ type: 'longtask', buffered: true });
   } catch {
     /* 没有 longtask 的内核:少一条诊断,不影响页面 */
+  }
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as Array<PerformanceEntry & {
+        readonly blockingDuration?: number;
+        readonly scripts?: readonly LoafScript[];
+      }>) {
+        if (entry.duration < 500) continue;
+        const scripts = (entry.scripts ?? [])
+          .map((script) => ({
+            fn: script.sourceFunctionName,
+            src: shortSource(script.sourceURL),
+            invoker: script.invoker,
+            ms: Math.round(script.duration ?? 0),
+          }))
+          .filter((script) => script.ms > 0)
+          .sort((left, right) => right.ms - left.ms)
+          .slice(0, 3);
+        reportToHost('ui.loaf', {
+          ms: Math.round(entry.duration),
+          blocking: Math.round(entry.blockingDuration ?? 0),
+          ...(visiblePageId() === undefined ? {} : { page: visiblePageId() }),
+          ...(scripts.length === 0 ? {} : { scripts }),
+        });
+      }
+    }).observe({ type: 'long-animation-frame', buffered: true } as unknown as PerformanceObserverInit);
+  } catch {
+    /* 内核没有 LoAF:退回到只有长任务时长 */
   }
 }
 

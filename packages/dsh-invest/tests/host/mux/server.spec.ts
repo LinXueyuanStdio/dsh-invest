@@ -228,6 +228,22 @@ describe('数据车道积压（§18 两行）', () => {
     server.close();
   });
 
+  test('stats.pushedByKind：按 kind 记投递数，回答「谁在刷」', async () => {
+    let push: ((payload: unknown) => void) | undefined;
+    const server = createMuxServer({
+      open: async (request) => { push = (payload) => { request.sink.push(payload); }; return { stop: () => {} }; },
+      kinds: () => [{ id: 'ticker', title: { zh: '报价', en: 'Ticker' }, key: 'structured', delivery: 'latest', version: 1 }],
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'ticker:x', kind: 'ticker', key: {} }));
+    await flush();
+    push?.({ n: 1 });
+    push?.({ n: 2 });
+    await flush();
+    expect(server.stats().pushedByKind).toMatchObject({ ticker: 2 });
+    server.close();
+  });
+
   test('journal：积压时 status:down + subscription-overflow，并停掉这条订阅', async () => {
     const stop = vi.fn();
     let push: ((payload: unknown) => void) | undefined;
