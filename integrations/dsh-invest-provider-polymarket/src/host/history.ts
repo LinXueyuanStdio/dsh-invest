@@ -58,6 +58,20 @@ export interface HistoryOptions {
   readonly minIntervalMs?: number;
   /** 429/5xx 重试的基础退避；0 表示测试里不重试。 */
   readonly retryDelayMs?: number;
+  /** 包含当前时间的窗口能复用多久（毫秒）。 */
+  readonly openWindowTtlMs?: number;
+  /** 缓存窗口条数上限。 */
+  readonly cacheEntries?: number;
+}
+
+/** 一段 CLOB 概率点，按上游窗口缓存。 */
+interface CachedWindow {
+  readonly tokenId: string;
+  readonly fidelity: number;
+  readonly startSeconds: number;
+  readonly endSeconds: number;
+  readonly points: readonly PricePoint[];
+  readonly fetchedAt: number;
 }
 
 /**
@@ -185,6 +199,77 @@ export function createPolymarketHistory(options: HistoryOptions = {}): HistoryFa
   const minIntervalMs = options.minIntervalMs ?? 0;
   const retryDelayMs = options.retryDelayMs ?? 0;
   const throttle = createLimiter(minIntervalMs);
+  const openWindowTtlMs = options.openWindowTtlMs ?? 60_000;
+  const cacheEntries = Math.max(1, Math.floor(options.cacheEntries ?? 256));
+  // 上游窗口边界会随请求时间平移几秒；几秒内的错位仍当作同一段缓存。
+  const edgeToleranceSeconds = 5;
+  const windowCache = new Map<string, CachedWindow>();
+  const windowFlights = new Map<string, { readonly cached: Omit<CachedWindow, 'points' | 'fetchedAt'>; readonly promise: Promise<PricePoint[]> }>();
+
+  const cacheKeyOf = (tokenId: string, fidelity: number, window: Window): string =>
+    `${tokenId}\u0000${fidelity}\u0000${window.startSeconds}\u0000${window.endSeconds}`;
+
+  const freshAt = (entry: CachedWindow, at: number): boolean =>
+    entry.endSeconds * 1000 <= at || at - entry.fetchedAt <= openWindowTtlMs;
+
+  const covers = (
+    entry: { readonly tokenId: string; readonly fidelity: number; readonly startSeconds: number; readonly endSeconds: number },
+    tokenId: string,
+    fidelity: number,
+    window: Window,
+  ): boolean => entry.tokenId === tokenId
+    && entry.fidelity === fidelity
+    && entry.startSeconds <= window.startSeconds + edgeToleranceSeconds
+    && entry.endSeconds >= window.endSeconds - edgeToleranceSeconds;
+
+  const cachedCover = (tokenId: string, fidelity: number, window: Window, at: number): CachedWindow | undefined => {
+    let best: CachedWindow | undefined;
+    for (const entry of windowCache.values()) {
+      if (!covers(entry, tokenId, fidelity, window) || !freshAt(entry, at)) continue;
+      if (best === undefined || entry.startSeconds > best.startSeconds) best = entry;
+    }
+    return best;
+  };
+
+  const flightCover = (tokenId: string, fidelity: number, window: Window): { readonly promise: Promise<PricePoint[]> } | undefined => {
+    for (const entry of windowFlights.values()) {
+      if (covers(entry.cached, tokenId, fidelity, window)) return entry;
+    }
+    return undefined;
+  };
+
+  const filterPoints = (points: readonly PricePoint[], window: Window): PricePoint[] =>
+    points.filter((point) => point.time >= window.startSeconds * 1000 && point.time <= window.endSeconds * 1000);
+
+  const rememberWindow = (entry: CachedWindow): void => {
+    windowCache.set(cacheKeyOf(entry.tokenId, entry.fidelity, entry), entry);
+    if (windowCache.size <= cacheEntries) return;
+    let oldestKey: string | undefined;
+    let oldestAt = Number.POSITIVE_INFINITY;
+    for (const [key, value] of windowCache) {
+      if (value.fetchedAt < oldestAt) { oldestAt = value.fetchedAt; oldestKey = key; }
+    }
+    if (oldestKey !== undefined) windowCache.delete(oldestKey);
+  };
+
+  const cachedWindowPoints = async (port: EgressPort, tokenId: string, fidelity: number, window: Window, allowCache: boolean): Promise<PricePoint[]> => {
+    if (!allowCache) return readWindow(port, tokenId, window, fidelity, base, throttle, retryDelayMs);
+    const at = now();
+    const hit = cachedCover(tokenId, fidelity, window, at);
+    if (hit !== undefined) return filterPoints(hit.points, window);
+    const flightHit = flightCover(tokenId, fidelity, window);
+    if (flightHit !== undefined) return filterPoints(await flightHit.promise, window);
+    const key = cacheKeyOf(tokenId, fidelity, window);
+    const cachedMeta = { tokenId, fidelity, startSeconds: window.startSeconds, endSeconds: window.endSeconds };
+    const promise = readWindow(port, tokenId, window, fidelity, base, throttle, retryDelayMs)
+      .then((points) => {
+        rememberWindow({ ...cachedMeta, points, fetchedAt: now() });
+        return points;
+      })
+      .finally(() => { windowFlights.delete(key); });
+    windowFlights.set(key, { cached: cachedMeta, promise });
+    return promise;
+  };
 
   return {
     caps: {
@@ -222,8 +307,13 @@ export function createPolymarketHistory(options: HistoryOptions = {}): HistoryFa
       }
 
       const windows = planWindows(from, to, maxWindows);
+      /*
+       * 只缓存历史页；`limit <= 2` 是图表实时尾巴，必须每次回上游，不能拿
+       * 一分钟前的窗口冒充当前价。
+       */
+      const cacheable = limit > 2;
       const chunks = await mapLimited(windows, concurrency, (window) =>
-        readWindow(port, resolved.tokenId, window, fidelity, base, throttle, retryDelayMs));
+        cachedWindowPoints(port, resolved.tokenId, fidelity, window, cacheable));
 
       // 切片边界可能共享同一秒:按时间去重,后到的覆盖先到的。
       const points = new Map<number, PricePoint>();

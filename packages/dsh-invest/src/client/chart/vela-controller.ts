@@ -1453,6 +1453,7 @@ export function createVelaController(
           }),
         };
         renderPredictionLegend(predictionLegendRoot, predictionLegendModel);
+        predictionLegendRoot.dataset.series = String(series.length);
         const selectedIndex = group.outcomes.findIndex((one) => one.selected);
         const selected = group.outcomes[selectedIndex];
         renderPredictionSymbol(element, {
@@ -1546,29 +1547,45 @@ export function createVelaController(
           // 事件可能有 128 个候选；画 8 条已经是一屏能读的上限，也避免把
           // 公共 CLOB 的节流窗口全吃掉。
           const outcomes = group.outcomes.slice(0, PREDICTION_MAX_OUTCOMES);
-          const fetched = await Promise.all(outcomes.map(async (outcome) => {
+          const slots: Array<PredictionOverlaySeries | undefined> = new Array(outcomes.length);
+          const publish = (): void => {
+            if (seq !== predictionOverlaySeq || destroyed || cell?.chart !== current.chart) return;
+            const series = slots.filter((one): one is PredictionOverlaySeries => one !== undefined);
+            setPredictionOverlayData(symbol, timeframe, series);
+            renderPredictionLegendFor(current, venue, group!, series);
+            mountPredictionOverlay(current.chart);
+          };
+          const selectedIndex = outcomes.findIndex((outcome) => outcome.ticker === selectedTicker);
+          if (selectedIndex >= 0 && selectedBars !== undefined && selectedBars.length >= 2) {
+            slots[selectedIndex] = {
+              ticker: selectedTicker,
+              label: outcomes[selectedIndex]!.label,
+              bars: selectedBars,
+              color: PREDICTION_OUTCOME_COLORS[selectedIndex % PREDICTION_OUTCOME_COLORS.length],
+            };
+            // 选中项已经在图上；先把 legend/native 挂起来，sibling 到一条画一条。
+            publish();
+          }
+          await Promise.all(outcomes.map(async (outcome, index) => {
+            if (index === selectedIndex && selectedBars !== undefined && selectedBars.length >= 2) return;
             try {
               const bars = await within(predictionHistoryOf(
                 venue,
                 outcome.ticker,
                 timeframe,
-                outcome.ticker === selectedTicker ? selectedBars : undefined,
+                undefined,
               ), 30_000);
-              return { outcome, bars: bars ?? [] };
+              slots[index] = {
+                ticker: outcome.ticker,
+                label: outcome.label,
+                bars: bars ?? [],
+                color: PREDICTION_OUTCOME_COLORS[index % PREDICTION_OUTCOME_COLORS.length],
+              };
+              publish();
             } catch {
-              return { outcome, bars: [] };
+              // 单条失败不挡其它曲线；legend 仍用目录价格。
             }
           }));
-          if (seq !== predictionOverlaySeq || destroyed || cell?.chart !== current.chart) return;
-          const series: PredictionOverlaySeries[] = fetched.map(({ outcome, bars }, index) => ({
-            ticker: outcome.ticker,
-            label: outcome.label,
-            bars,
-            color: PREDICTION_OUTCOME_COLORS[index % PREDICTION_OUTCOME_COLORS.length],
-          }));
-          setPredictionOverlayData(symbol, timeframe, series);
-          renderPredictionLegendFor(current, venue, group, series);
-          mountPredictionOverlay(current.chart);
         })().catch(() => {
           setPredictionOverlayData(symbol, timeframe, []);
         }).finally(() => {
