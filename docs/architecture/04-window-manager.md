@@ -8,23 +8,24 @@
 > （[`references/DSH-better-sidebar`](../../references/DSH-better-sidebar)）
 > 恰好**主动删掉了**它的浮动窗口，并把原因写了下来。不读那段历史就一定会重犯。
 
-> **现状（2026-11-27 核对）—— 本篇混着三种东西，引用前先分清：**
+> **现状（2026-12-02 核对）—— 本篇混着三种东西，引用前先分清：**
 >
 > | 部分 | 现状 | 代码 |
 > |---|---|---|
 > | 浮窗层：拖动 / 八把手缩放 / 级联 / 最小化收标题栏 / abort / 每帧批处理 | **已实现** | [`window-layer.tsx`](../../packages/dsh-invest/src/client/invest/window-layer.tsx)、[`geometry.ts`](../../packages/dsh-invest/src/client/invest/geometry.ts)、[`frame-batch.ts`](../../packages/dsh-invest/src/client/frame-batch.ts) |
 > | 窗口模型与作用域分片 | **已实现**：服务按 `scopeKey` 分片，**但实际只渲染 `global` 一套浮窗**（`WindowLayer` 只挂在 `shell.overlay` 并传 `globalScope()`） | [`service.ts`](../../packages/dsh-invest/src/client/invest/service.ts)、[`scope.ts`](../../packages/dsh-invest/src/client/invest/scope.ts)、[`client/index.ts`](../../packages/dsh-invest/src/client/index.ts) |
-> | 外壳（§0.5 的三行：工作区下拉 / tab 列表 + 「+」/ 搜索框） | **未实现**；实际外壳是「一级导航（宽档左侧竖排、窄档底部横排）+ 页面正文」 | [`invest-nav.tsx`](../../packages/dsh-invest/src/client/components/invest-nav.tsx)、[`invest-tab.tsx`](../../packages/dsh-invest/src/client/components/invest-tab.tsx) |
+> | 外壳（§0.5 的三行：工作区下拉 / tab 列表 + 「+」/ 搜索框） | **未实现**；实际外壳是「一级导航浮层（宽档左侧竖排、指针到左缘才滑出，窄档底部横排）+ 页面正文」 | [`invest-nav.tsx`](../../packages/dsh-invest/src/client/components/invest-nav.tsx)、[`invest-tab.tsx`](../../packages/dsh-invest/src/client/components/invest-tab.tsx) |
 > | tab 模型（§2.5）、pane/浮窗两种容器（§2.6）、`DockSurface`（§2.6.9） | **设计稿**（dockkit 只出现在 `package.json` 的 peer/dev，`src/` 无 import） | — |
 > | 布局落盘（§5）、每分片 200ms 去抖、`?dsh-invest-reset` 逃生口 | **设计稿**；现状只有导航/路径/dataset 快照的 localStorage（详见 [13 的现状校正](./13-layout-state.md)） | [`nav-storage.ts`](../../packages/dsh-invest/src/client/nav-storage.ts)、[`path-storage.ts`](../../packages/dsh-invest/src/client/path-storage.ts)、[`dataset-store.ts`](../../packages/dsh-invest/src/client/dataset-store.ts) |
-> | 画布（§6） | **设计稿**：`WindowHome` 里有 `'canvas'` 取值，但没有渲染器 | [`types.ts`](../../packages/dsh-invest/src/client/invest/types.ts) |
+> | 画布（§6） | **已作为独立页面插件实现**（`dsh-invest-canvas`）；窗口层的 `WindowHome` 仍保留 `'canvas'` 取值，但没有渲染器 | [`types.ts`](../../packages/dsh-invest/src/client/invest/types.ts)、[`dsh-invest-canvas`](../../packages/dsh-invest-canvas) |
+> | 通知面（§1） | **已实现**：插件自有 store + React 宿主，表面走宿主 Toast 的令牌，右下角、最多 3 条；不再依赖 Vela | [`notifications.ts`](../../packages/dsh-invest/src/client/notifications.ts)、[`toast-host.tsx`](../../packages/dsh-invest/src/client/components/toast-host.tsx) |
 >
 > 壳的现状另记一句：**betterSidebar 已经不在用**了。`src/` 里没有任何
 > betterSidebar 的引用，壳只有 `sidebarRightTabs`（右侧栏 tab）与
 > `main` + `sidebar.panellist`（左栏全局面板）两席（`client/index.ts` 的
 > `TAB_ID` / `PANEL_ID`）。
 
-## 0.5 · 外壳结构：设计目标与**实际实现**（2026-10 设计；2026-11-27 核对）
+## 0.5 · 外壳结构：设计目标与**实际实现**（2026-10 设计；2026-12-02 核对）
 
 ### 设计目标（2026-10，未按此实现）
 
@@ -49,7 +50,7 @@
 | ② | **横向 tab 列表** + 一个「+」开新 tab | better-sidebar 的 tab 管理 |
 | ③ | 当前 tab 的内容，与②联动 | better-sidebar |
 
-### 实际实现（2026-11-27）：一级导航 + 页面正文
+### 实际实现（2026-12-02）：一级导航 + 页面正文
 
 代码里落地的是另一个形状：**一个投资 tab（或左栏整页面板）+ 一级导航 + 当前页面**。
 
@@ -65,7 +66,7 @@
 shell.overlay（帧级，三个并列席位）
 ├─ dsh-invest.windows            窗口层（全局浮窗）
 ├─ dsh-invest.instrument-detail  标的详情浮层（z-index 30）
-└─ dsh-invest.toasts             插件级 toast
+└─ dsh-invest.toasts             插件级通知（自有 store，表面同宿主 Toast）
 ```
 
 - **没有**工作区下拉、**没有**外壳级搜索框、**没有**外壳级 tab 列表与「+」：
@@ -228,34 +229,29 @@ interface FloatWindow {
 ## 1 · 我们的承载面：三个，且都在宿主**已经公开**的槽位里
 
 与 better-sidebar 不同，我们不需要"抢"任何东西——DSH 为插件留了三个正当位置。
-**2026-11-27 核对：三席都在用，但用法与下面第三行不同。**
+**2026-12-02 核对：三席都在用，但用法与下面第三行不同。**
 
 | 面 | 宿主槽位 | 承载什么 | 现状 |
 |---|---|---|---|
 | **浮层窗口** | `shell.overlay` | 可拖动/缩放/置顶的窗口；帧级、不占列、已在所有列之上 | **已实现**：`client/index.ts` 的 `WINDOW_LAYER_ID = 'dsh-invest.windows'`，只画 `globalScope()` 的窗口。宿主该层是 `absolute; inset:0; z-index:20; pointer-events:none`，子元素 `auto`；列表槽，**多个插件可共存** |
-| **整页面板** | `main`（keyed）+ `sidebar.panellist` | 原先规划给无限画布/dashboard；**实际承载的是左栏全局面板**（同一个 `InvestTab`，`surface='panel'`） | **已实现**（`client/index.ts` 的 `main`/`sidebar.panellist` 两席，id 都是 `PANEL_ID`）。画布仍是设计稿（§6） |
+| **整页面板** | `main`（keyed）+ `sidebar.panellist` | 原先规划给无限画布/dashboard；**实际承载的是左栏全局面板**（同一个 `InvestTab`，`surface='panel'`） | **已实现**（`client/index.ts` 的 `main`/`sidebar.panellist` 两席，id 都是 `PANEL_ID`）。画布作为独立页面插件 `dsh-invest-canvas` 实现，不占这一席（§6） |
 | **工作台 tab** | `sidebarRightTabs` | 常规面板、表单、列表 | **已实现，且是唯一一壳**：`tabs.register` + `sidebar.right.pane.tab` + `.title` 三席。**betterSidebar 已经不在用**（`src/` 无引用），不存在"两壳互斥"的运行时分支 |
 
-⚠️ **`shell.overlay` 是共享的**：dsh-git 的 toast 席位（`id: 'dsh-git.toasts'`）
-也挂在那里。所以窗口层必须**自己声明 z 预算**并让位。下面这份是**设计预算**：
+⚠️ **`shell.overlay` 是共享的**：每个插件用自己的 entry id 加席。我们的三个 id 是
+`dsh-invest.windows`、`dsh-invest.instrument-detail`、`dsh-invest.toasts`，
+别的插件的席位（例如 dsh-git 的 toast）与我们并列。
 
-```
-宿主浮层栈            100 / 1000+   （菜单、弹窗、命令面板）
-宿主插件面板          30
-better-sidebar 面板宿主 25
-─────────────────────────────────
-我们的窗口层          10–19        ← 单窗口 z 在 [10,19] 内分配，绝不越界
-宿主浮层 layer 自身   20（容器）
-```
+**实际层叠（2026-12-02）**：
 
-**实际做法（2026-11-27）**：窗口层**不分配 z-index**。浮窗的层叠顺序由
-`snapshot.windows` 的数组序（= DOM 顺序）决定；`styles.ts` 的 `.dsh-invest-window-layer`
-注释写明了理由（逐窗口分配 z-index 会在第 10 个窗口开始循环出错）。
-同一 `shell.overlay` 里我们的三席
-靠宿主层内的 `z-index` 排队：窗口层不设（auto）、详情浮层 30
-（`styles.ts` 的 `.dsh-invest-instrument-overlay`）、toast 用 `z-index: 1100`
-（与宿主 Toast 同值，见 `styles.ts` 的 `.dsh-invest-toast-region`）。
-**仍然不用 `!important` 抢 z-index。**
+| 元素 | position | z-index | 约束 |
+|---|---|---|---|
+| 宿主 `.overlayLayer` | `absolute; inset: 0` | 20 | `pointer-events: none`；直接子元素 `auto` |
+| `dsh-invest.windows` | `absolute; inset: 0` | 不设置 | 浮窗顺序由 `snapshot.windows` 数组序（= DOM 顺序）决定；逐窗口的 `z` 只进快照与诊断 |
+| `dsh-invest.instrument-detail` | `absolute; inset: 0` | 30 | 详情浮层 |
+| `dsh-invest.toasts` | 席位根 `static`；通知区 `fixed` | 1100 | 右下角，表面与宿主 Toast 同令牌；卡片不接管指针，只有关闭按钮接管 |
+
+窗口层不分配 z-index 的理由写在 `styles.ts` 的 `.dsh-invest-window-layer` 注释里：
+逐窗口分配会在第 10 个窗口开始循环出错。**仍然不用 `!important` 抢 z-index。**
 
 ## 2 · 窗口模型
 
@@ -981,8 +977,10 @@ better-sidebar 的反序列化有三条**刻意**的取舍，照抄：
 
 ## 6 · 画布（金融画布 / 画板）
 
-> **状态：设计稿（2026-11-27）。** 没有画布渲染器、没有图层注册表；
-> `WindowHome` 里的 `'canvas'` 只是一个**停靠意向取值**（`types.ts`），没有代码读它。
+> **状态（2026-12-02）：页面形态的画布已实现**，见
+> [`dsh-invest-canvas`](../../packages/dsh-invest-canvas)。本节讲的**窗口类型画布与
+> 图层注册表仍未实现**；`WindowHome` 里的 `'canvas'` 只是一个**停靠意向取值**
+> （`types.ts`），没有代码读它。
 
 画布是**一种窗口类型**，不是另一套系统：`home: 'canvas'`。
 
@@ -1006,17 +1004,17 @@ better-sidebar 的反序列化有三条**刻意**的取舍，照抄：
 | 改写宿主 DOM / 占宿主列 | §0.1 禁令 1、2。宿主已经收回过一次右列 |
 | 拖到宿主列上停靠 | 同上。"拖出目标区域"是宿主的属地 |
 | 无上限的窗口数 / 磁吸网格对齐 | better-sidebar 当年也把它们列为**非目标**。先把有限窗口做扎实。现状没有窗口数上限，也没有虚拟化（`CASCADE_STEPS` 只解决位置，不解决数量） |
-| 用 `!important` 抢宿主 z-index | §1 的 z 预算（现状连 z-index 都不分配，见 §1 的"实际做法"） |
+| 用 `!important` 抢宿主 z-index | §1 的"实际层叠"：窗口层不分配 z-index，详情浮层 30、通知区 1100，都在 `shell.overlay` 自己的层里 |
 | 把窗口几何塞进 `tab.meta` | `tab.meta` **无大小限制、无版本、无 schema**（`state.ts:43-45`、§4.3）：一个塞满 meta 的 tab 会让该会话整份布局写不进去。现状几何就在窗口对象自己的 `geometry` 字段里（不落盘） |
 
-## 8 · 待裁决 → 现状与结论（2026-11-27）
+## 8 · 待裁决 → 现状与结论（2026-12-02）
 
 这五条原来挂着"等你拍板"。现在按代码逐条收口：**已实现的写做法，没实现的写"仍未做"**，
 不把未做的说成已定。
 
 | # | 原问题 | 现状 / 结论 | 证据 |
 |---|---|---|---|
-| 1 | <a id="u-09"></a>窗口层的 z 预算（10–19） | **已按另一种方式解决**：窗口层不设 z-index，层叠由 `snapshot.windows` 数组序（= DOM 顺序）决定；同一 `shell.overlay` 里我们的三席用详情浮层 `z-index:30`、toast `z-index:1100` 排队。"10–19 预算"作废 | `window-layer.tsx`（不写 z-index）、`styles.ts` 的 `.dsh-invest-instrument-overlay` / `.dsh-invest-toast-host` |
+| 1 | <a id="u-09"></a>窗口层的 z 预算（10–19） | **已按另一种方式解决**：窗口层不设 z-index，层叠由 `snapshot.windows` 数组序（= DOM 顺序）决定；同一 `shell.overlay` 里我们的三席用详情浮层 `z-index:30`、通知区 `z-index:1100` 排队。"10–19 预算"作废 | `window-layer.tsx`（不写 z-index）、`styles.ts` 的 `.dsh-invest-instrument-overlay` / `.dsh-invest-toast-region` |
 | 2 | 几何落盘用像素还是归一化比例 | **仍未落盘**（§5）。内存态已定：**像素 + 渲染期 clamp**（`clampToFrame`）。归一化比例没有实现、也没有需要它的场景（多显示器是非目标，见 §7） | `geometry.ts`、`service.ts` |
 | 3 | `maximized` 的语义 | **未实现**。`WindowState` 有取值，但没有 UI/代码写它，渲染也不区分。设计建议仍是"铺满承载面"，等承载面（pane/整页）落地后再定 | `types.ts`、`window-layer.tsx` |
 | 4 | <a id="u-08"></a>任务栏（被最小化的窗口去哪） | **未实现，且当下的答案是"没有任务栏"**：最小化 = 收成标题栏（`height:auto`），仍留在帧内可再点开。设计建议（面板底部一条）保留，等外壳级 tab/pane 落地 | `window-layer.tsx`、`styles.ts` 的 `.dsh-invest-window-collapsed` |
