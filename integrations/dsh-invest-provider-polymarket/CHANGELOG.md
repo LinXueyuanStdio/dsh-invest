@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - `profile` 增加结构化的 `prediction` 字段（结算时间与 closed），供图表面板倒计时/结算标记使用；既有 sections 不变。
+- `history` 按 token / 周期 / 15 天窗口缓存历史页；已收盘窗口长期有效，包含当前时间的窗口 60 秒，`limit<=2` 的实时尾巴不吃缓存。
 
 ## 0.1.0 - 2026-11-17
 

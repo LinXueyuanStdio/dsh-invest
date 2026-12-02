@@ -141,6 +141,53 @@ describe('history.fetch', () => {
     expect(port.calls.filter((url) => url.includes('/markets/')).length).toBe(1);
   });
 
+  it('同一窗口第二次取数命中缓存，不再打 CLOB', async () => {
+    const points = pricePoints(Math.floor((T - 40 * 86_400_000) / 1000), Math.floor(T / 1000), 86_400);
+    const port = fakePort(points);
+    const history = createPolymarketHistory({ now: () => T, openWindowTtlMs: 30_000 });
+
+    await history.fetch(query({ timeframe: '1d', limit: 40 }), port);
+    const first = port.calls.filter((url) => url.includes('/prices-history')).length;
+    await history.fetch(query({ timeframe: '1d', limit: 40 }), port);
+    expect(port.calls.filter((url) => url.includes('/prices-history')).length).toBe(first);
+  });
+
+  it('小窗口被已缓存的大窗口覆盖时也不再打 CLOB', async () => {
+    const points = pricePoints(Math.floor((T - 40 * 86_400_000) / 1000), Math.floor(T / 1000), 86_400);
+    const port = fakePort(points);
+    const history = createPolymarketHistory({ now: () => T });
+
+    await history.fetch(query({ timeframe: '1d', limit: 40 }), port);
+    const first = port.calls.filter((url) => url.includes('/prices-history')).length;
+    // 模拟图表 live 轮询：只要最近两根，窗口完全落进刚缓存的 15 天片。
+    await history.fetch(query({ timeframe: '1d', limit: 3, from: T - 3 * 86_400_000, to: T }), port);
+    expect(port.calls.filter((url) => url.includes('/prices-history')).length).toBe(first);
+  });
+
+  it('limit<=2 的实时尾巴不吃历史缓存', async () => {
+    const points = pricePoints(Math.floor((T - 40 * 86_400_000) / 1000), Math.floor(T / 1000), 86_400);
+    const port = fakePort(points);
+    const history = createPolymarketHistory({ now: () => T });
+
+    await history.fetch(query({ timeframe: '1d', limit: 40 }), port);
+    const first = port.calls.filter((url) => url.includes('/prices-history')).length;
+    await history.fetch(query({ timeframe: '1d', limit: 2 }), port);
+    expect(port.calls.filter((url) => url.includes('/prices-history')).length).toBeGreaterThan(first);
+  });
+
+  it('窗口边界平移一秒仍命中缓存', async () => {
+    const points = pricePoints(Math.floor((T - 40 * 86_400_000) / 1000), Math.floor(T / 1000), 86_400);
+    const port = fakePort(points);
+    const history = createPolymarketHistory({ now: () => T });
+    const q1 = query({ timeframe: '1d', limit: 40, to: T });
+    const q2 = query({ timeframe: '1d', limit: 40, to: T + 1000 });
+    await history.fetch(q1, port);
+    const first = port.calls.filter((url) => url.includes('/prices-history')).length;
+    await history.fetch(q2, port);
+    const second = port.calls.filter((url) => url.includes('/prices-history')).length;
+    expect(second).toBe(first);
+  });
+
   it('429 折成 rate-limited(不是一脸 502)', async () => {
     const port = fakePort([], { pricesStatus: 429 });
     const history = createPolymarketHistory({ now: () => T });
