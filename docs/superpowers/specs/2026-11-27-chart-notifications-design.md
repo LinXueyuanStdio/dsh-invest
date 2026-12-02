@@ -4,6 +4,9 @@ Status: implemented（2026-11-27）
 日期：2026-11-27
 范围：`packages/dsh-invest` 客户端（图表页 + 标的详情浮层的通知口）、依赖声明、两条 e2e 断言。
 
+> 通知底座已于 2026-12-02 换成插件自有的、宿主 Toast 观感的 toaster，见
+> [通知面去掉 Vela](2026-12-02-host-toast-notifications-design.md)。
+
 ## 1. 结论
 
 1. 删除图表页顶部的 `.dsh-invest-chart-status` 横条（JSX、CSS、用例）。

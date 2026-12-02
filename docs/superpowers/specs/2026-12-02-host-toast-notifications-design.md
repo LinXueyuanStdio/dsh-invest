@@ -1,6 +1,6 @@
 # 通知面去掉 Vela：对齐宿主 Toast
 
-Status: proposed
+Status: implemented（2026-12-02）
 日期：2026-12-02
 范围：`packages/dsh-invest` 浏览器半的通知面（`src/client/notifications.ts`、
 `src/client/components/toast-host.tsx`、`src/client/styles.ts` 的通知段、两份字典与相关用例）；
@@ -14,13 +14,11 @@ Status: proposed
 2. 观感按宿主 Toast 的表面规格实现：深色面 `--dsw-alias-toast-bg`、文字
    `--dsw-alias-toast-label`、14px/22px、`--dsw-radius-lg`、`--dsw-shadow-lv3`、
    160ms 入场。语义只体现在图标颜色，不再用涨跌配色铺底。
-3. 位置改到顶部居中（`top: 40px`），向下堆叠，最多 3 条；同 id 原地更新；
-   默认 4 秒、error 6 秒；每条都有关闭按钮。
+3. 位置保留右下角（`right: 16px; bottom: 72px`），向上堆叠，最多 3 条；同 id
+   原地更新；默认 4 秒、error 6 秒；每条都有关闭按钮。
 4. `notifications.ts` 不再 import 任何 `@luxalgo/*`。核心剩余的 Vela 入口全部在
    图表与执行器图表路径，按拆包方案迁出（§8）。
 5. `warning` 从 `ToastKind` 移除（当前没有调用方）。
-6. 2026-11-27 的设计把通知放在右下角以避开底栏；本设计改用宿主 Toast 的位置，
-   那条位置结论失效。
 
 ## 2. 目标与非目标
 
@@ -103,10 +101,10 @@ interface ToastItem {
 
 | 项 | 值 |
 |---|---|
-| 位置 | `position: fixed; top: 40px; left: 50%; transform: translateX(-50%)` |
+| 位置 | `position: fixed; right: 16px; bottom: 72px` |
 | 层叠 | `z-index: 1100`（与宿主 Toast 同值；详情浮层 30 在其下） |
-| 排列 | 纵向；`gap: 8px`；`align-items: center` |
-| 卡片宽度 | `width: max-content; max-width: min(640px, calc(100vw - 48px))` |
+| 排列 | 纵向；`gap: 8px`；`align-items: flex-end`；新条目落在最下面 |
+| 卡片宽度 | `width: max-content; max-width: min(420px, calc(100vw - 32px))` |
 | 内边距 | `12px 12px 12px 16px` |
 | 圆角 | `var(--dsw-radius-lg, 16px)` |
 | 背景 / 文字 | `var(--dsw-alias-toast-bg, rgb(53, 54, 56))` / `var(--dsw-alias-toast-label, #fff)` |
@@ -114,7 +112,7 @@ interface ToastItem {
 | 字号 | 标题 14px/22px，字重 500；描述 13px/20px，`opacity: .72`，与标题间距 2px |
 | 图标 | 18px；success 用 `--dsw-alias-state-success-primary`，error 用 `--dsw-alias-state-error-primary`，info 用 label 色 |
 | 关闭按钮 | 32×32（`pointer: coarse` 下 40×40），图标 20px，`opacity: .72`，hover/focus 为 1 |
-| 入场 | 160ms ease-out：`translateY(-6px)` + opacity 0 → 1 |
+| 入场 | 160ms ease-out：`translateY(6px)` + opacity 0 → 1 |
 | 减少动态 | `prefers-reduced-motion: reduce` 只保留 opacity 过渡 |
 | 退场 | 到点直接移除，不做宿主那条 1 秒淡出 |
 
@@ -183,7 +181,7 @@ interface ToastItem {
 ## 10. 验收
 
 - 明暗主题、1 条与 3 条、长描述、窄宽下人工看过：深色面、圆角、阴影、字号与
-  宿主 Toast 一致，长文本在 640px 处换行；固定定位不占布局，出现与消失都不推挤页面。
+  宿主 Toast 一致，长文本在 420px 处换行；固定定位不占布局，出现与消失都不推挤页面。
 - 行为：切走 tab 后通知仍在；同 id 原地更新；detail 失败只留一条；第 4 条挤掉
   最早一条；关闭按钮只移除本条；4000 / 6000ms 到点消失；`Infinity` 常驻。
 - 语言：zh/en 切换后区域名与关闭按钮立即更新。
@@ -192,7 +190,8 @@ interface ToastItem {
 
 ## 11. 风险
 
-- **位置**：顶部居中会压住会话头，宿主自己的 Toast 也这样；这是为统一观感接受的代价。
+- **位置**：右下角贴近图表页，堆到三条时会盖住图右下角一小块；底栏与操作行已用
+  72px 的底偏移让开，这是为保住图表顶栏接受的代价。
 - **对比度**：深色卡片叠在深色页面上依赖阴影与圆角分离，需要在两套主题下实测。
 - **层叠**：z-index 1100 在 `shell.overlay`（z 20）的上下文内，仍高于详情浮层 30。
 - **计时**：jsdom 下用假计时器与 React 批处理，用例需统一 `vi.useFakeTimers()` 与

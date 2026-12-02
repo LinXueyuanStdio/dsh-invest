@@ -253,7 +253,8 @@ better-sidebar 面板宿主 25
 注释写明了理由（逐窗口分配 z-index 会在第 10 个窗口开始循环出错）。
 同一 `shell.overlay` 里我们的三席
 靠宿主层内的 `z-index` 排队：窗口层不设（auto）、详情浮层 30
-（`styles.ts` 的 `.dsh-invest-instrument-overlay`）、toast 用 `--vela-z-popover`（6000）。
+（`styles.ts` 的 `.dsh-invest-instrument-overlay`）、toast 用 `z-index: 1100`
+（与宿主 Toast 同值，见 `styles.ts` 的 `.dsh-invest-toast-region`）。
 **仍然不用 `!important` 抢 z-index。**
 
 ## 2 · 窗口模型
@@ -1015,7 +1016,7 @@ better-sidebar 的反序列化有三条**刻意**的取舍，照抄：
 
 | # | 原问题 | 现状 / 结论 | 证据 |
 |---|---|---|---|
-| 1 | <a id="u-09"></a>窗口层的 z 预算（10–19） | **已按另一种方式解决**：窗口层不设 z-index，层叠由 `snapshot.windows` 数组序（= DOM 顺序）决定；同一 `shell.overlay` 里我们的三席用详情浮层 `z-index:30`、toast `--vela-z-popover` 排队。"10–19 预算"作废 | `window-layer.tsx`（不写 z-index）、`styles.ts` 的 `.dsh-invest-instrument-overlay` / `.dsh-invest-toast-host` |
+| 1 | <a id="u-09"></a>窗口层的 z 预算（10–19） | **已按另一种方式解决**：窗口层不设 z-index，层叠由 `snapshot.windows` 数组序（= DOM 顺序）决定；同一 `shell.overlay` 里我们的三席用详情浮层 `z-index:30`、toast `z-index:1100` 排队。"10–19 预算"作废 | `window-layer.tsx`（不写 z-index）、`styles.ts` 的 `.dsh-invest-instrument-overlay` / `.dsh-invest-toast-host` |
 | 2 | 几何落盘用像素还是归一化比例 | **仍未落盘**（§5）。内存态已定：**像素 + 渲染期 clamp**（`clampToFrame`）。归一化比例没有实现、也没有需要它的场景（多显示器是非目标，见 §7） | `geometry.ts`、`service.ts` |
 | 3 | `maximized` 的语义 | **未实现**。`WindowState` 有取值，但没有 UI/代码写它，渲染也不区分。设计建议仍是"铺满承载面"，等承载面（pane/整页）落地后再定 | `types.ts`、`window-layer.tsx` |
 | 4 | <a id="u-08"></a>任务栏（被最小化的窗口去哪） | **未实现，且当下的答案是"没有任务栏"**：最小化 = 收成标题栏（`height:auto`），仍留在帧内可再点开。设计建议（面板底部一条）保留，等外壳级 tab/pane 落地 | `window-layer.tsx`、`styles.ts` 的 `.dsh-invest-window-collapsed` |
