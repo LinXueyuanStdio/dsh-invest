@@ -369,8 +369,11 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
           options.store.record(slot, source.id, {
             at: now(), ms: 0, outcome: 'error', code,
           });
-          // 缺 token / 无权限是配置状态，不是运行期异常；调度页会显示 paused。
-          if (!isCatalogBlockingError(code)) {
+          /*
+           * 缺 token / 无权限是配置状态，不是运行期异常；调度页会显示 paused。
+           * `bad-args` 例外：它说明参数契约对不上，要留下日志给人排查。
+           */
+          if (!isCatalogBlockingError(code) || code === 'bad-args') {
             warn(`[catalog] ${slot} 读 ${source.id} 失败:${String(error)}`);
           }
         }
