@@ -1,8 +1,11 @@
 /**
- * 自选浏览器半的进程内缓存:文档、行情帧、字段目录,以及同 key 在途请求去重。
+ * 自选浏览器半的缓存:文档、行情帧、字段目录,以及同 key 在途请求去重。
  *
  * 模块加载时创建单例,自选 tab、`watchlist:table` 窗口与详情内嵌共用一份。
  * 命中缓存只影响首帧画什么:调用方仍要发真实请求,读到即覆盖。
+ *
+ * 工作区文档与字段目录同时落 `localStorage`:整页重载后首帧就能画出表,不必等
+ * `/watchlist` 回来。键里带工作区路径,换个工作区不会读到别人的自选。
  *
  * @module dsh-invest-watchlist/client/cache
  */
@@ -11,6 +14,19 @@ import type { WatchlistDocument, WatchlistFieldDecl, WatchlistQuote } from 'dsh-
 
 /** 缓存作用域:工作区自选与全局自选互不串用。 */
 export type CacheScope = 'workspace' | 'global';
+
+/** `localStorage` 的最小切面(测试注入)。 */
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+/** 文档的持久化键前缀;`key` 里带工作区路径。 */
+const DOCUMENT_KEY_PREFIX = 'dsh-invest:watchlist:doc:v1:';
+
+/** 字段目录是全局的(所有工作区同一份)。 */
+const FIELDS_STORAGE_KEY = 'dsh-invest:watchlist:fields:v1';
 
 /** 一份缓存下来的文档。 */
 export interface CachedDocument {
@@ -27,10 +43,11 @@ export interface CachedQuotesFrame {
 
 /** 缓存面。 */
 export interface WatchlistCache {
-  document(scope: CacheScope): CachedDocument | undefined;
-  rememberDocument(scope: CacheScope, value: CachedDocument): void;
-  quotes(scope: CacheScope): CachedQuotesFrame | undefined;
-  rememberQuotes(scope: CacheScope, quotes: readonly WatchlistQuote[]): void;
+  /** @param key - 作用域键:`global` / `workspace:<路径>`。 */
+  document(key: string): CachedDocument | undefined;
+  rememberDocument(key: string, value: CachedDocument): void;
+  quotes(key: string): CachedQuotesFrame | undefined;
+  rememberQuotes(key: string, quotes: readonly WatchlistQuote[]): void;
   fields(): readonly WatchlistFieldDecl[] | undefined;
   rememberFields(value: readonly WatchlistFieldDecl[]): void;
   /**
@@ -52,6 +69,8 @@ export interface WatchlistCacheOptions {
   readonly quotesTtlMs?: number;
   /** 字段目录寿命;缺省 10 分钟。 */
   readonly catalogTtlMs?: number;
+  /** 持久化面;缺省不落盘(测试与进程内用法)。 */
+  readonly storage?: StorageLike;
 }
 
 const DOCUMENT_TTL_MS = 300_000;
@@ -73,9 +92,45 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
   const documentTtlMs = options.documentTtlMs ?? DOCUMENT_TTL_MS;
   const quotesTtlMs = options.quotesTtlMs ?? QUOTES_TTL_MS;
   const catalogTtlMs = options.catalogTtlMs ?? CATALOG_TTL_MS;
-  const documents = new Map<CacheScope, Stamped<CachedDocument>>();
-  const quotes = new Map<CacheScope, CachedQuotesFrame>();
+  const storage = options.storage;
+  const documents = new Map<string, Stamped<CachedDocument>>();
+  const quotes = new Map<string, CachedQuotesFrame>();
   let fields: Stamped<readonly WatchlistFieldDecl[]> | undefined;
+  /** 只持久化带工作区路径的键;裸 `workspace` 是测试/未知作用域。 */
+  const persistable = (key: string): boolean => storage !== undefined && key.startsWith('workspace:');
+  /** 持久化时机:落盘失败只丢下一次首帧,不影响功能。 */
+  const persist = (key: string, value: unknown): void => {
+    if (!persistable(key)) return;
+    try {
+      storage?.setItem(DOCUMENT_KEY_PREFIX + key, JSON.stringify(value));
+    } catch {
+      /* 配额满/隐私模式:退回进程内缓存。 */
+    }
+  };
+  const readPersisted = (key: string): CachedDocument | undefined => {
+    if (!persistable(key)) return undefined;
+    try {
+      const raw = storage?.getItem(DOCUMENT_KEY_PREFIX + key);
+      if (raw === null || raw === undefined) return undefined;
+      const parsed = JSON.parse(raw) as { document?: unknown; revision?: unknown; source?: unknown; at?: unknown };
+      if (typeof parsed.at !== 'number' || typeof parsed.revision !== 'number') return undefined;
+      if (parsed.source !== 'file' && parsed.source !== 'backup' && parsed.source !== 'default') return undefined;
+      if (typeof parsed.document !== 'object' || parsed.document === null) return undefined;
+      if (now() - parsed.at > documentTtlMs) {
+        storage?.removeItem(DOCUMENT_KEY_PREFIX + key);
+        return undefined;
+      }
+      return {
+        document: parsed.document as CachedDocument['document'],
+        revision: parsed.revision,
+        source: parsed.source,
+      };
+    } catch {
+      // 坏数据只影响首帧;直接丢掉。
+      try { storage?.removeItem(DOCUMENT_KEY_PREFIX + key); } catch { /* 同上。 */ }
+      return undefined;
+    }
+  };
   const inflight = new Map<string, Promise<unknown>>();
 
   const fresh = <T>(entry: Stamped<T> | undefined, ttlMs: number): T | undefined =>
@@ -93,34 +148,77 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
   }
 
   return {
-    document(scope) {
-      return fresh(documents.get(scope), documentTtlMs);
+    document(key) {
+      const hit = fresh(documents.get(key), documentTtlMs);
+      if (hit !== undefined) return hit;
+      const stored = readPersisted(key);
+      if (stored === undefined) return undefined;
+      documents.set(key, { value: stored, at: now() });
+      return stored;
     },
-    rememberDocument(scope, value) {
-      documents.set(scope, { value, at: now() });
+    rememberDocument(key, value) {
+      const at = now();
+      documents.set(key, { value, at });
+      persist(key, { ...value, at });
     },
-    quotes(scope) {
-      const frame = quotes.get(scope);
+    quotes(key) {
+      const frame = quotes.get(key);
       return frame !== undefined && now() - frame.at <= quotesTtlMs ? frame : undefined;
     },
-    rememberQuotes(scope, list) {
-      quotes.set(scope, { quotes: list, at: now() });
+    rememberQuotes(key, list) {
+      quotes.set(key, { quotes: list, at: now() });
     },
     fields() {
-      return fresh(fields, catalogTtlMs);
+      const hit = fresh(fields, catalogTtlMs);
+      if (hit !== undefined) return hit;
+      if (storage === undefined) return undefined;
+      try {
+        const raw = storage.getItem(FIELDS_STORAGE_KEY);
+        if (raw === null) return undefined;
+        const parsed = JSON.parse(raw) as { value?: unknown; at?: unknown };
+        if (typeof parsed.at !== 'number' || now() - parsed.at > catalogTtlMs) return undefined;
+        if (!Array.isArray(parsed.value)) return undefined;
+        const value = parsed.value as readonly WatchlistFieldDecl[];
+        fields = { value, at: parsed.at };
+        return value;
+      } catch {
+        return undefined;
+      }
     },
     rememberFields(value) {
-      fields = { value, at: now() };
+      const at = now();
+      fields = { value, at };
+      if (storage === undefined) return;
+      try {
+        storage.setItem(FIELDS_STORAGE_KEY, JSON.stringify({ value, at }));
+      } catch {
+        /* 同上:落盘失败不影响本次。 */
+      }
     },
     once,
     clear() {
+      for (const key of documents.keys()) {
+        if (!persistable(key)) continue;
+        try { storage?.removeItem(DOCUMENT_KEY_PREFIX + key); } catch { /* 同上。 */ }
+      }
       documents.clear();
       quotes.clear();
       fields = undefined;
       inflight.clear();
+      try { storage?.removeItem(FIELDS_STORAGE_KEY); } catch { /* 同上。 */ }
     },
   };
 }
 
+/** 浏览器里能用的 `localStorage`;隐私模式或缺席时退回进程内缓存。 */
+function browserStorage(): StorageLike | undefined {
+  try {
+    const candidate = (globalThis as { localStorage?: StorageLike }).localStorage;
+    return candidate === undefined ? undefined : candidate;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 本页共用的缓存。 */
-export const watchlistCache: WatchlistCache = createWatchlistCache();
+export const watchlistCache: WatchlistCache = createWatchlistCache({ storage: browserStorage() });

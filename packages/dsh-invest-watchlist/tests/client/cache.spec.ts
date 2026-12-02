@@ -22,7 +22,52 @@ const quote = (id: string) => ({
   stale: false,
 });
 
+/** 内存版 localStorage(测试注入)。 */
+function memoryStorage(seed: Record<string, string> = {}) {
+  const data = new Map(Object.entries(seed));
+  return {
+    data,
+    getItem(key: string) { return data.get(key) ?? null; },
+    setItem(key: string, value: string) { data.set(key, value); },
+    removeItem(key: string) { data.delete(key); },
+  };
+}
+
 describe('watchlistCache', () => {
+  it('文档落盘后,新实例首帧直接读到', () => {
+    const storage = memoryStorage();
+    const first = createWatchlistCache({ storage });
+    first.rememberDocument('workspace:/tmp/w', doc(9));
+    const second = createWatchlistCache({ storage });
+    expect(second.document('workspace:/tmp/w')?.revision).toBe(9);
+  });
+
+  it('不带工作区路径的键不落盘', () => {
+    const storage = memoryStorage();
+    createWatchlistCache({ storage }).rememberDocument('workspace', doc(1));
+    expect(storage.data.size).toBe(0);
+  });
+
+  it('落盘数据过期后清掉,坏 JSON 当作没有', () => {
+    let now = 0;
+    const storage = memoryStorage();
+    createWatchlistCache({ storage, now: () => now, documentTtlMs: 1_000 }).rememberDocument('workspace:/tmp/w', doc(2));
+    now = 1_001;
+    const cache = createWatchlistCache({ storage, now: () => now, documentTtlMs: 1_000 });
+    expect(cache.document('workspace:/tmp/w')).toBeUndefined();
+    expect(storage.data.size).toBe(0);
+    storage.setItem('dsh-invest:watchlist:doc:v1:workspace:/tmp/w', '{oops');
+    expect(cache.document('workspace:/tmp/w')).toBeUndefined();
+    expect(storage.data.size).toBe(0);
+  });
+
+  it('字段目录也落盘', () => {
+    const storage = memoryStorage();
+    createWatchlistCache({ storage }).rememberFields([{ id: 'pe', title: 'PE' } as never]);
+    const fields = createWatchlistCache({ storage }).fields();
+    expect(fields?.[0]?.id).toBe('pe');
+  });
+
   it('文档按 scope 隔离', () => {
     const cache = createWatchlistCache();
     cache.rememberDocument('workspace', doc(3));

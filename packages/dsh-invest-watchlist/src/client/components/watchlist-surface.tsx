@@ -863,13 +863,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     scope: queryScope,
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
   }), [props.invest, queryScope, props.workspace]);
+  /*
+   * 缓存键带工作区路径:整页重载后能从 localStorage 里先画出上次的表,换工作区
+   * 也不会串。
+   */
+  const cacheKey = queryScope === 'global'
+    ? 'global'
+    : props.workspace === undefined ? 'workspace' : `workspace:${props.workspace}`;
   const store = useMemo(() => createWatchlistStore({
     api,
     refreshSec: prefs.refreshSec,
     scope: queryScope,
+    cacheKey,
     ...(quotesStream === undefined ? {} : { quotesStream }),
     ...(changesStream === undefined ? {} : { changesStream }),
-  }), [api, queryScope, quotesStream, changesStream]);
+  }), [api, queryScope, cacheKey, quotesStream, changesStream]);
   const dynamicApi = useMemo(() => createDynamicApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
