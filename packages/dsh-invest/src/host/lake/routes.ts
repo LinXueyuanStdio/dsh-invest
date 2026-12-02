@@ -62,7 +62,7 @@ import { isTradableStatus } from './instrument.ts';
 import { dedupeIntent } from './dedupe.ts';
 import { storageSnapshot } from './storage.ts';
 import { targetEnd } from './work.ts';
-import type { SuppressionScope, SuppressionsFile } from './suppressions.ts';
+import { isSuppressed, type SuppressionScope, type SuppressionsFile } from './suppressions.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
 import { lakeStats } from '../feed/lake-stats.ts';
 import { impossibleForMarket, type MarketHealth } from './health.ts';
@@ -500,19 +500,22 @@ function lastAttemptOf(attempts: readonly AttemptEvent[], intentId: string): Att
  * ⚠️ 残留：调度器（`work.ts` 的 `planWork`）仍用「该序列的全部 attempts」做区间减法，
  * 同一序列上另一个 Intent 的 fatal 会挡掉这个 Intent 的 work。那是 Task 10 的口径，
  * 本任务只修读侧的判定；排 work 时同样要按 `intentId` 过滤才彻底一致。
+ *
+ * `own` / `retries` 由调用方按 `(intentId, seriesId)` 分桶后传入：这里原本每行都扫
+ * 一遍整份尝试日志（一个 1376 标的、5.7 万条尝试的 Intent 是 O(行 × 事件)），
+ * 投影会因此把宿主钉住几分钟。
  */
 function blockedFor(
   intent: Intent,
   row: SeriesView,
-  attempts: readonly AttemptEvent[],
+  own: readonly AttemptEvent[],
+  retries: readonly AttemptEvent[],
   market: Market | undefined,
   completion: Completion | undefined,
   now: number,
 ): boolean {
   if (row.venue !== intent.venue || row.marketType !== intent.marketType) return false;
   if (!intent.kinds.includes(row.kind) || !intent.tfs.includes(row.tf)) return false;
-  // 先按 Intent 收窄：blockedWindows 是纯函数，只认「谁试过这段」，没有 intent 概念。
-  const own = attempts.filter((event) => event.intentId === intent.id);
   const from = intent.target.from;
   let to: number;
   if (intent.target.kind === 'range') {
@@ -527,7 +530,7 @@ function blockedFor(
     }
   }
   if (to < from) return false;
-  const sinceRetry = latestRetryOf(own, intent.id);
+  const sinceRetry = latestRetryOf(retries, intent.id);
   const blocked = clipSegments(blockedWindows(own, row.seriesId, sinceRetry), { from, to });
   /*
    * 只看「真正缺的段」是否全被 blockedWindows 盖住。不能拿整个 Intent 窗口做减法：
@@ -552,7 +555,8 @@ function blockedFor(
 function withBlockedBy(args: {
   readonly rows: readonly SeriesView[];
   readonly intents: readonly Intent[];
-  readonly attempts: readonly AttemptEvent[];
+  readonly attemptsBySeries: ReadonlyMap<string, ReadonlyMap<string, readonly AttemptEvent[]>>;
+  readonly retriesByIntent: ReadonlyMap<string, readonly AttemptEvent[]>;
   readonly completions: CompletionsFile;
   readonly market: (venue: string, marketType: string) => Market | undefined;
   readonly now: number;
@@ -564,7 +568,9 @@ function withBlockedBy(args: {
       const intent = byId.get(want.intentId);
       if (intent === undefined) continue;
       const market = args.market(intent.venue, intent.marketType);
-      if (!blockedFor(intent, row, args.attempts, market, completionOf(args.completions, intent.id), args.now)) {
+      const own = args.attemptsBySeries.get(intent.id)?.get(row.seriesId) ?? [];
+      const retries = args.retriesByIntent.get(intent.id) ?? [];
+      if (!blockedFor(intent, row, own, retries, market, completionOf(args.completions, intent.id), args.now)) {
         continue;
       }
       ids.push(intent.id);
@@ -572,6 +578,48 @@ function withBlockedBy(args: {
     if (ids.length === 0) return row;
     return { ...row, blockedBy: [...new Set(ids)] };
   });
+}
+
+/**
+ * 把尝试日志按 Intent（以及 Intent × 序列）分一次桶。
+ *
+ * 读侧原本对每条 Intent、每一行各扫一遍整份日志：214 条 Intent × 8 万条事件是
+ * 秒级到分钟级的纯浪费，一个 1376 标的的 Intent 更会把宿主钉在投影上。分一次桶，
+ * 之后 `lastAttemptOf` / 「最后一分钟几条」/ `blockedWindows` 都只扫自己的那一小份。
+ *
+ * `bySeries` 与 `scheduler` 的 `groupAttemptsBySeries` 同一动机，只是读侧多要
+ * intent 一层：blockedBy 只认「本 Intent 在本序列上试过什么」。
+ */
+interface AttemptBuckets {
+  readonly byIntent: ReadonlyMap<string, readonly AttemptEvent[]>;
+  readonly bySeries: ReadonlyMap<string, ReadonlyMap<string, readonly AttemptEvent[]>>;
+  readonly retries: ReadonlyMap<string, readonly AttemptEvent[]>;
+}
+
+function bucketAttempts(attempts: readonly AttemptEvent[]): AttemptBuckets {
+  const byIntent = new Map<string, AttemptEvent[]>();
+  const bySeries = new Map<string, Map<string, AttemptEvent[]>>();
+  const retries = new Map<string, AttemptEvent[]>();
+  for (const event of attempts) {
+    if (event.type === 'retry') {
+      const bucket = retries.get(event.intentId);
+      if (bucket === undefined) retries.set(event.intentId, [event]);
+      else bucket.push(event);
+      continue;
+    }
+    const own = byIntent.get(event.intentId);
+    if (own === undefined) byIntent.set(event.intentId, [event]);
+    else own.push(event);
+    let series = bySeries.get(event.intentId);
+    if (series === undefined) {
+      series = new Map();
+      bySeries.set(event.intentId, series);
+    }
+    const bucket = series.get(event.seriesId);
+    if (bucket === undefined) series.set(event.seriesId, [event]);
+    else bucket.push(event);
+  }
+  return { byIntent, bySeries, retries };
 }
 
 /** 读接口把湖的依赖折成序列解析器要的那份形状（与 `index.ts` 的接线同源）。 */
@@ -788,6 +836,8 @@ async function viewsOf(
     }),
   ]);
   const active = withoutOrphans(intents, suppressions, completions);
+  // 分桶一次，别让 blockedBy 对每一行重扫整份日志（见 blockedFor 的注释）。
+  const buckets = bucketAttempts(attempts);
   /*
    * 每条 Intent 的序列解析互不依赖，必须并发。串行时一个 5224 标的的任务冷索引
    * 要十几秒，页面 10s 超时后就把整页判成「读不到下载事实」；并发后冷读时间由
@@ -799,17 +849,18 @@ async function viewsOf(
     const settlement = settlements !== undefined && Object.hasOwn(settlements.items, intent.id)
       ? settlements.items[intent.id]
       : undefined;
-    const lastAttempt = lastAttemptOf(attempts, intent.id);
-    const attemptsPerMinute = attempts.filter((event) =>
+    const own = buckets.byIntent.get(intent.id) ?? [];
+    const lastAttempt = lastAttemptOf(own, intent.id);
+    const attemptsPerMinute = own.filter((event) =>
       event.type === 'attempt'
-      && event.intentId === intent.id
       && event.at > now - 60_000
       && event.at <= now).length;
     const rows = await deps.seriesForIntent(intent, { completion });
     const rowsWithBlocked = withBlockedBy({
       rows,
       intents: [intent],
-      attempts,
+      attemptsBySeries: buckets.bySeries,
+      retriesByIntent: buckets.retries,
       completions: active.completions,
       market: (venue, marketType) => deps.market(venue, marketType),
       now,
@@ -825,6 +876,125 @@ async function viewsOf(
       now,
     });
   }));
+}
+
+/** 轻量视图：Intent 本身 + 不需要展开序列的状态事实。 */
+interface BriefIntentView {
+  readonly id: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly target: Target;
+  readonly selector: { readonly kind: Selector['kind']; readonly rank?: number; readonly symbolCount: number };
+  readonly kinds: readonly DataKind[];
+  readonly tfs: readonly Timeframe[];
+  readonly createdAt: number;
+  readonly startedAt: number;
+  readonly state: IntentState;
+  readonly reason?: BlockedReason;
+  readonly attemptsPerMinute: number;
+  readonly finishedAt?: number;
+  readonly detail?: string;
+  readonly lastAttempt?: AttemptSummary;
+}
+
+/**
+ * 轻量投影：Intent 本身 + 暂停/完成/结算/尝试推得出的状态。
+ *
+ * **不展开序列**。完整视图要逐条序列补索引、解析覆盖，一个 5224 标的的任务就是
+ * 几十秒的量级；列表页与 agent 回执只需要「有哪些任务、走到哪」，逐序列真相走
+ * `/lake/series` 分页。代价是 `failed`（所有序列被挡死）与 `blocked(indexing)`
+ * 看不到 —— 这两个分支只有覆盖事实能回答，这里按 queued/running 呈现。
+ */
+async function briefViewsOf(
+  deps: LakeRouteDeps,
+  intents: readonly Intent[],
+  now: number,
+): Promise<BriefIntentView[]> {
+  const [suppressions, completions, attempts, settlements] = await Promise.all([
+    deps.suppressions.read(),
+    deps.completions.read(),
+    deps.attempts.read(),
+    readSettlements(deps.root).catch((error: unknown) => {
+      deps.warn(`[lake] 结算文件读不出来，按没有结算处理：${messageOf(error)}`);
+      return undefined;
+    }),
+  ]);
+  const active = withoutOrphans(intents, suppressions, completions);
+  const buckets = bucketAttempts(attempts);
+  return intents.map((intent): BriefIntentView => {
+    const market = deps.market(intent.venue, intent.marketType);
+    const completion = completionOf(active.completions, intent.id);
+    const settlement = settlements !== undefined && Object.hasOwn(settlements.items, intent.id)
+      ? settlements.items[intent.id]
+      : undefined;
+    const own = buckets.byIntent.get(intent.id) ?? [];
+    const lastAttempt = lastAttemptOf(own, intent.id);
+    const attemptsPerMinute = own.filter((event) =>
+      event.type === 'attempt'
+      && event.at > now - 60_000
+      && event.at <= now).length;
+
+    let state: IntentState;
+    let reason: BlockedReason | undefined;
+    if (isSuppressed(active.suppressions, { intentId: intent.id })) {
+      state = 'paused';
+    } else if (settlement !== undefined) {
+      state = 'done';
+    } else if (market === undefined) {
+      state = 'blocked';
+      reason = 'venue-unavailable';
+    } else if (impossibleForMarket(intent, market)) {
+      state = 'blocked';
+      reason = 'unsupported';
+    } else if (completion !== undefined) {
+      state = 'done';
+    } else if (intent.target.kind === 'follow') {
+      state = attemptsPerMinute > 0 ? 'running' : 'live';
+    } else {
+      state = attemptsPerMinute > 0 ? 'running' : 'queued';
+    }
+
+    const detail = settlement === undefined ? lastAttempt?.message : settlement.detail;
+    return {
+      id: intent.id,
+      venue: intent.venue,
+      marketType: intent.marketType,
+      target: intent.target,
+      selector: {
+        kind: intent.selector.kind,
+        ...(intent.selector.rank === undefined ? {} : { rank: intent.selector.rank }),
+        symbolCount: intent.selector.symbols.length,
+      },
+      kinds: intent.kinds,
+      tfs: intent.tfs,
+      createdAt: intent.createdAt,
+      startedAt: intent.createdAt,
+      state,
+      ...(reason === undefined ? {} : { reason }),
+      attemptsPerMinute,
+      ...(settlement?.finishedAt === undefined ? {} : { finishedAt: settlement.finishedAt }),
+      ...(detail === undefined ? {} : { detail }),
+      ...(lastAttempt === undefined ? {} : { lastAttempt }),
+    };
+  });
+}
+
+/**
+ * 写接口的轻量回执（`?view=brief`）。
+ *
+ * 动作只要「改完的状态」，而完整投影对全市场 Intent 是几十秒的量级；带这个参数的
+ * 调用方明确表示不展开序列。页面不带它，仍拿完整视图。
+ */
+async function replyBrief(
+  res: HttpResponseLike,
+  deps: LakeRouteDeps,
+  revision: number,
+  intent: Intent,
+  now: number,
+  status = 200,
+): Promise<void> {
+  const [view] = await briefViewsOf(deps, [intent], now);
+  sendJson(res, status, { ...envelopeOf(deps, revision), intent: view });
 }
 
 /** 建完/改完回一条完整的视图，而不是只回 id —— 前端要拿它直接画状态。 */
@@ -1261,9 +1431,18 @@ export async function handleLakeRoute(
       nextCursor = page.nextCursor;
       intents = file.intents;
     }
+    const buckets = bucketAttempts(attempts);
     sendJson(res, 200, {
       ...envelopeOf(deps, file.revision),
-      series: withBlockedBy({ rows, intents, attempts, completions, market: deps.market, now }),
+      series: withBlockedBy({
+        rows,
+        intents,
+        attemptsBySeries: buckets.bySeries,
+        retriesByIntent: buckets.retries,
+        completions,
+        market: deps.market,
+        now,
+      }),
       nextCursor,
     });
     return true;
@@ -1295,10 +1474,12 @@ export async function handleLakeRoute(
       ...(from === undefined ? {} : { from }),
       ...(to === undefined ? {} : { to }),
     });
+    const buckets = bucketAttempts(attempts);
     const [tagged] = withBlockedBy({
       rows: [row],
       intents: file.intents,
-      attempts,
+      attemptsBySeries: buckets.bySeries,
+      retriesByIntent: buckets.retries,
       completions,
       market: deps.market,
       now: deps.now(),
@@ -1971,25 +2152,12 @@ export async function handleLakeRoute(
     const file = await deps.intents.read();
     const now = deps.now();
     /*
-     * `?view=brief`：只回 Intent 本身（不展开每条序列的覆盖）。完整视图对
+     * `?view=brief`：只回 Intent 本身与轻量状态（不展开每条序列的覆盖）。完整视图对
      * 「一个 1376 标的全史任务」要读上千条序列，列表页/agent 只是想看有哪些任务时
-     * 没必要付这个代价；要进度就按 id 走 `/intents/:id` 或 `/progress`。
+     * 没必要付这个代价；逐序列覆盖按 id 走 `/series`，完整投影按 id 走默认路径。
      */
     if (queryOf(req.url).get('view') === 'brief') {
-      const briefs = file.intents.map((intent) => ({
-        id: intent.id,
-        venue: intent.venue,
-        marketType: intent.marketType,
-        target: intent.target,
-        selector: {
-          kind: intent.selector.kind,
-          ...(intent.selector.rank === undefined ? {} : { rank: intent.selector.rank }),
-          symbolCount: intent.selector.symbols.length,
-        },
-        kinds: intent.kinds,
-        tfs: intent.tfs,
-        createdAt: intent.createdAt,
-      }));
+      const briefs = await briefViewsOf(deps, file.intents, now);
       sendJson(res, 200, { ...envelopeOf(deps, file.revision), intents: briefs });
       return true;
     }
@@ -2013,6 +2181,11 @@ export async function handleLakeRoute(
       return true;
     }
     const now = deps.now();
+    if (queryOf(req.url).get('view') === 'brief') {
+      const [view] = await briefViewsOf(deps, [intent], now);
+      sendJson(res, 200, { ...envelopeOf(deps, file.revision), intent: view });
+      return true;
+    }
     const views = await viewsOf(deps, [intent], now);
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), intent: views[0] });
     return true;
@@ -2132,10 +2305,15 @@ export async function handleLakeRoute(
       return true;
     }
     const now = deps.now();
+    const wantsBrief = queryOf(req.url).get('view') === 'brief';
 
     if (action === 'pause' || action === 'resume') {
       await deps.suppressions.set({ kind: 'intent', intentId: id }, action === 'pause', now);
       const after = await deps.intents.read();
+      if (wantsBrief) {
+        await replyBrief(res, deps, after.revision, intent, now);
+        return true;
+      }
       const views = await viewsOf(deps, [intent], now);
       sendJson(res, 200, { ...envelopeOf(deps, after.revision), intent: views[0] });
       return true;
@@ -2143,6 +2321,10 @@ export async function handleLakeRoute(
     if (action === 'retry') {
       await deps.attempts.retry(id, now);
       const after = await deps.intents.read();
+      if (wantsBrief) {
+        await replyBrief(res, deps, after.revision, intent, now);
+        return true;
+      }
       const views = await viewsOf(deps, [intent], now);
       sendJson(res, 200, { ...envelopeOf(deps, after.revision), intent: views[0] });
       return true;
@@ -2208,7 +2390,8 @@ export async function handleLakeRoute(
       return true;
     }
     await deps.suppressions.set({ kind: 'intent', intentId: id }, true, now);
-    await replyIntent(res, deps, created.revision, created.intent, now);
+    if (wantsBrief) await replyBrief(res, deps, created.revision, created.intent, now, 202);
+    else await replyIntent(res, deps, created.revision, created.intent, now);
     return true;
   }
 

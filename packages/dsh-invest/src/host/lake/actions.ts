@@ -218,7 +218,12 @@ function seriesPage(reply: Reply): Record<string, unknown> {
 
 /** 单 Intent 状态，不带 attempts（由 status 动作补最近一条）。 */
 async function statusOf(deps: LakeRouteDeps, intentId: string, seriesLimit = 20): Promise<Record<string, unknown>> {
-  const intentReply = await call(deps, 'GET', `/lake/intents/${encodeURIComponent(intentId)}`);
+  /*
+   * 只取**轻量视图**：完整视图会把该 Intent 的每条序列都补索引、解析覆盖，一个
+   * 5224 标的的任务就是几分钟；状态由暂停/完成/结算/尝试推得，逐序列覆盖由下面
+   * 的 `/lake/series` 分页给。
+   */
+  const intentReply = await call(deps, 'GET', `/lake/intents/${encodeURIComponent(intentId)}?view=brief`);
   const intent = oneIntent(intentReply);
   const seriesReply = await call(
     deps, 'GET',
@@ -350,8 +355,13 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
         existed = file.intents.some((one) => one.requestId === requestId);
       }
       const path = mode === 'follow' ? '/lake/subscriptions' : `/lake/downloads/${mode}`;
-      const reply = ok(await call(deps, 'POST', path, body));
-      const intent = oneIntent({ status: 200, body: reply });
+      // 轻量回执只保证 id；摘要再按 id 读一次轻量视图（完整投影对全市场任务是分钟级）。
+      const reply = ok(await call(deps, 'POST', `${path}?view=brief`, body));
+      const created = oneIntent({ status: 200, body: reply });
+      const id = typeof created['id'] === 'string' ? created['id'] : undefined;
+      const intent = id === undefined
+        ? created
+        : oneIntent(await call(deps, 'GET', `/lake/intents/${encodeURIComponent(id)}?view=brief`));
       return {
         created: !existed,
         intent: { ...intentSummary(intent), ...(requestId === undefined ? {} : { requestId }) },
@@ -361,7 +371,7 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
   });
 
   add({
-    name: 'download.list', side: 'host', title: '列出下载 Intent（按创建时间倒序，游标分页）',
+    name: 'download.list', side: 'host', title: '列出下载 Intent 与轻量状态（按创建时间倒序，游标分页；不展开序列覆盖）',
     args: {
       type: 'object',
       properties: {
@@ -372,7 +382,12 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
     },
     idempotency: 'pure', timeoutMs: 10_000,
     run: (args) => withDeps(async (deps) => {
-      const all = intentViews(await call(deps, 'GET', '/lake/intents'));
+      /*
+       * 轻量列表：只回 Intent 与轻量状态，不展开序列。默认路径是全量投影，214 条
+       * Intent（含 5224 标的全市场任务）要几分钟；列表只是「看有哪些任务」，
+       * 逐序列进度按 id 走 `download.status` / `download.series`。
+       */
+      const all = intentViews(await call(deps, 'GET', '/lake/intents?view=brief'));
       const state = text(args, 'state');
       const venue = text(args, 'venue');
       const marketType = text(args, 'marketType');
@@ -394,7 +409,7 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
   });
 
   add({
-    name: 'download.status', side: 'host', title: '单条下载的状态、覆盖与最近一次失败',
+    name: 'download.status', side: 'host', title: '单条下载的状态、序列覆盖分页与最近一次失败',
     args: {
       type: 'object', required: ['intentId'],
       properties: { intentId: INTENT_ID, seriesLimit: { type: 'integer', minimum: 1, maximum: 200 } },
@@ -448,7 +463,10 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
     args: { type: 'object', required: ['intentId'], properties: { intentId: INTENT_ID } },
     idempotency: 'mutable', timeoutMs: 10_000,
     run: (args) => withDeps(async (deps) => {
-      const intent = oneIntent(await call(deps, 'POST', `/lake/intents/${encodeURIComponent(requiredText(args, 'intentId'))}/${name}`));
+      const intent = oneIntent(await call(
+        deps, 'POST',
+        `/lake/intents/${encodeURIComponent(requiredText(args, 'intentId'))}/${name}?view=brief`,
+      ));
       return { intent: intentSummary(intent) };
     }),
   });
@@ -502,7 +520,7 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
       const requestId = text(args, 'requestId');
       if (requestId !== undefined) body['requestId'] = requestId;
       const intent = oneIntent(await call(
-        deps, 'POST', `/lake/intents/${encodeURIComponent(intentId)}/extend`, body,
+        deps, 'POST', `/lake/intents/${encodeURIComponent(intentId)}/extend?view=brief`, body,
       ));
       return { intent: intentSummary(intent), previousIntentId: intentId };
     }),

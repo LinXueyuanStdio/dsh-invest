@@ -574,8 +574,31 @@ describe('lake download intents', () => {
     const body = JSON.parse(res.body);
     expect(body.intents).toHaveLength(1);
     expect(body.intents[0].selector.symbolCount).toBe(1);
+    expect(body.intents[0].state).toBe('queued');
     expect(body.intents[0].coveragePct).toBeUndefined();
     expect(body.intents[0].series).toBeUndefined();
+  });
+
+  it('GET /lake/intents/:id?view=brief 只回轻量状态，不展开序列', async () => {
+    const root = await freshRoot();
+    const intent = (await createIntent(root, {
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'range', from: NOW - 7 * DAY, to: NOW - HOUR },
+      selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
+      kinds: ['trade'],
+      tfs: ['5m'],
+    }, NOW)).intent;
+    const route = `/lake/intents/${intent.id}`;
+    const res = fakeRes();
+    await handleLakeRoute(req('GET', `${route}?view=brief`), res, route, storeDeps(root));
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.intent).toMatchObject({
+      id: intent.id, state: 'queued', attemptsPerMinute: 0, startedAt: intent.createdAt,
+    });
+    expect(body.intent.coveragePct).toBeUndefined();
+    expect(body.intent.series).toBeUndefined();
   });
 
   it('pause 写 Suppression，GET /intents 显示 paused；resume 复原', async () => {
@@ -1502,8 +1525,9 @@ describe('download.* 动作', () => {
     expect(replay.created).toBe(false);
     expect(replay.intent.intentId).toBe(created.intent.intentId);
 
-    const listed = await registry.get('download.list')!.run({}) as { intents: unknown[] };
+    const listed = await registry.get('download.list')!.run({}) as { intents: Array<Record<string, unknown>> };
     expect(listed.intents).toHaveLength(1);
+    expect(listed.intents[0]).toMatchObject({ intentId: created.intent.intentId, state: 'queued' });
     const status = await registry.get('download.status')!.run({ intentId: created.intent.intentId }) as {
       intent: { state: string; finishedAt?: number; detail?: string };
       series: { items: unknown[] };
