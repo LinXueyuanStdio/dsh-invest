@@ -36,7 +36,7 @@ describe('catalog performance', () => {
     });
     const started = performance.now();
     store.claim('perf:etf', 'owner', 60_000, 1_000);
-    store.commit({
+    await store.commit({
       slot: slot(), owner: 'owner', source: 'provider:perf',
       contributors: [], asOf: 1_000,
       rows: Array.from({ length: N }, (_, index) => row(index)),

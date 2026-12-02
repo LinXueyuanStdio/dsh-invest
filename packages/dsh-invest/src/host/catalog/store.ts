@@ -43,12 +43,16 @@ import type { SceneSample } from '../../shared/invest/scene.ts';
 import { scoreOf } from '../invest/scenes/score.ts';
 
 /** 热库 schema 版本。 */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const SEARCH_LIMIT_MAX = 2_000;
 const SEARCH_LIMIT_DEFAULT = 500;
 const SEARCH_ESCAPE = '\\';
 const STAGING_TTL_MS = 60 * 60 * 1_000;
 const GC_INTERVAL_MS = 60 * 60 * 1_000;
+/** staging 每批行数；批与批之间让出事件循环。 */
+const STAGING_CHUNK = 2_000;
+/** 提交后到协调器写下真实排期之间的保守复查间隔。 */
+const COMMIT_RECHECK_MS = 60_000;
 
 type Row = Record<string, unknown>;
 
@@ -91,6 +95,8 @@ export interface CatalogCommitResult {
   readonly rows: number;
   readonly digest: string;
   readonly bytes: number;
+  /** 内容与上一代相同：没有建新 generation，只推进了时点。 */
+  readonly unchanged: boolean;
 }
 
 /** Store 面。 */
@@ -101,10 +107,20 @@ export interface CatalogStore {
   due(now: number): readonly CatalogSlotState[];
   nextDueAt(): number | undefined;
   claim(slot: string, owner: string, ttlMs: number, now: number): boolean;
+  /** 当前租约的到期时刻；没有租约时 undefined。 */
+  leaseExpiry(slot: string): number | undefined;
   release(slot: string, owner: string): void;
-  commit(input: CatalogCommitInput): CatalogCommitResult;
+  commit(input: CatalogCommitInput): Promise<CatalogCommitResult>;
   /** 写下一代刷新点；行还不存在（首次刷新失败）时补一条没有 generation 的占位行。 */
-  schedule(slot: string, next: { nextRefreshAt?: number | null; state?: CatalogSlotState['state']; error?: CatalogError; failures?: number }): void;
+  schedule(slot: string, next: {
+    nextRefreshAt?: number | null;
+    hardDeadlineAt?: number | null;
+    state?: CatalogSlotState['state'];
+    error?: CatalogError;
+    failures?: number;
+  }): void;
+  /** 当前提交版本；客户端只靠它判断内容变没变。 */
+  revision(): number;
   search(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
   /** 一个 venue 下属于同一个事件的目录行(预测市场)。 */
@@ -163,6 +179,7 @@ CREATE TABLE IF NOT EXISTS slot (
   hard_deadline_at INTEGER,
   last_error TEXT,
   failures INTEGER NOT NULL DEFAULT 0,
+  unchanged_streak INTEGER NOT NULL DEFAULT 0,
   policy_hash TEXT
 ) WITHOUT ROWID;
 
@@ -331,7 +348,8 @@ function normalizeRows(input: readonly CatalogRow[]): CatalogRow[] {
     seen.add(ticker);
     out.push({ ...row, ticker });
   }
-  return out.sort((left, right) => left.ticker.localeCompare(right.ticker));
+  // ticker 是 ASCII；code unit 序与 localeCompare 在这里一致，十万行时快一个量级。
+  return out.sort((left, right) => (left.ticker < right.ticker ? -1 : left.ticker > right.ticker ? 1 : 0));
 }
 
 /**
@@ -456,11 +474,23 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     }
   }
 
+  const ensureColumn = (
+    database: DatabaseSync,
+    table: string,
+    column: string,
+    ddl: string,
+  ): void => {
+    const columns = database.prepare(`PRAGMA table_info(${table})`).all() as Row[];
+    if (columns.some((one) => String(one['name']) === column)) return;
+    database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+  };
+
   const openHot = (): DatabaseSync => {
     mkdirSync(dirname(options.file), { recursive: true });
     const database = new DatabaseSync(options.file);
     database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA auto_vacuum=INCREMENTAL;');
     const version = Number((database.prepare('PRAGMA user_version').get() as Row | undefined)?.['user_version'] ?? 0);
+    let fresh = false;
     if (version === 0) {
       const legacy = database.prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='symbol'",
@@ -471,26 +501,34 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         return openHot();
       }
       database.exec(HOT_DDL);
-      database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-    } else if (version === 1) {
-      // v1 没有连续失败计数；原地加列，旧目录不用丢。
-      database.exec('ALTER TABLE slot ADD COLUMN failures INTEGER NOT NULL DEFAULT 0');
-      ensureFts(database);
-      database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-    } else if (version === 2) {
-      // v2 没有搜索索引。全量目录重建一次要几十分钟,不能为了加索引把它丢掉。
-      ensureFts(database);
-      database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-    } else if (version !== SCHEMA_VERSION) {
+      fresh = true;
+    } else if (version < 1 || version > SCHEMA_VERSION) {
       database.close();
       moveAside('stale');
       return openHot();
+    } else {
+      if (version === 1) {
+        // v1 没有连续失败计数；原地加列，旧目录不用丢。
+        database.exec('ALTER TABLE slot ADD COLUMN failures INTEGER NOT NULL DEFAULT 0');
+      }
+      if (version <= 2) {
+        // v2 没有搜索索引。全量目录重建一次要几十分钟,不能为了加索引把它丢掉。
+        ensureFts(database);
+      }
+      ensureColumn(database, 'slot', 'unchanged_streak', 'INTEGER NOT NULL DEFAULT 0');
     }
-    const check = database.prepare('PRAGMA quick_check').get() as Row | undefined;
-    if (String(check?.['quick_check'] ?? '') !== 'ok') {
-      database.close();
-      moveAside('corrupt');
-      return openHot();
+    if (version !== SCHEMA_VERSION) database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    /*
+     * 只在新建或刚迁移的库上做全量检查：已有库的 quick_check 会把整个文件读一遍，
+     * 而首次打开发生在 provider 注册链上，库越大启动越卡。
+     */
+    if (fresh) {
+      const check = database.prepare('PRAGMA quick_check').get() as Row | undefined;
+      if (String(check?.['quick_check'] ?? '') !== 'ok') {
+        database.close();
+        moveAside('corrupt');
+        return openHot();
+      }
     }
     return database;
   };
@@ -560,11 +598,19 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         ? {}
         : { lastError: parseJson<CatalogError | undefined>(String(raw['last_error']), undefined) }),
       ...(Number(raw['failures'] ?? 0) > 0 ? { failures: Number(raw['failures']) } : {}),
+      ...(Number(raw['unchanged_streak'] ?? 0) > 0 ? { unchangedStreak: Number(raw['unchanged_streak']) } : {}),
     };
   };
 
   const slotRow = (database: DatabaseSync, id: string): Row | undefined =>
     database.prepare('SELECT * FROM slot WHERE id = ?').get(id) as Row | undefined;
+
+  const leaseHeld = (database: DatabaseSync, slot: string, owner: string, at: number): boolean => {
+    const lease = database.prepare('SELECT owner, expires_at FROM lease WHERE slot = ?').get(slot) as Row | undefined;
+    return lease !== undefined
+      && lease['owner'] === owner
+      && Number(lease['expires_at'] ?? 0) >= at;
+  };
 
   const allSlotRows = (database: DatabaseSync): Row[] =>
     database.prepare('SELECT * FROM slot ORDER BY id').all() as Row[];
@@ -578,6 +624,10 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     if (generation === undefined) return true;
     const archive = coldDb();
     if (archive === undefined) return false;
+    const already = archive.prepare(
+      'SELECT 1 AS one FROM generation_cold WHERE slot = ? AND generation = ?',
+    ).get(slot, Number(generation['generation'])) as Row | undefined;
+    if (already !== undefined) return true;
     const rows = database.prepare('SELECT * FROM previous_instrument WHERE slot = ?').all(slot) as Row[];
     try {
       archive.exec('BEGIN IMMEDIATE');
@@ -631,6 +681,10 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         insert.run(...values);
       }
       archive.exec('COMMIT');
+      // 冷库已经是这一代的权威副本；热库只保留 active 与 latest previous。
+      database.prepare(
+        "DELETE FROM generation WHERE slot = ? AND generation = ? AND state = 'previous'",
+      ).run(slot, Number(generation['generation']));
       return true;
     } catch (error) {
       try { archive.exec('ROLLBACK'); } catch { /* 已回滚 */ }
@@ -697,7 +751,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       if (database === undefined) return;
       database.prepare('DELETE FROM lease WHERE slot = ? AND owner = ?').run(slot, owner);
     },
-    commit(input) {
+    async commit(input) {
       const database = hotDb();
       if (database === undefined) throw new CatalogStoreError('unavailable', '热库不可用');
       const rows = normalizeRows(input.rows);
@@ -714,11 +768,31 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const previousGeneration = current?.['generation'] === undefined
         ? 0
         : Number(current['generation']);
+      /*
+       * 内容没变就只推进时点：不写 staging、不建 generation、不重建 FTS、不搬冷库。
+       * 目录大多数天完全一样，这一步把空刷的成本压到一次 UPDATE。
+       */
+      if (previousGeneration > 0 && String(current?.['digest'] ?? '') === digest) {
+        // 租约丢了就不能再推进任何状态；这一步在正常情况下只是一次 UPDATE。
+        if (!leaseHeld(database, input.slot.id, input.owner, now())) {
+          throw new CatalogStoreError('lease-lost', '租约已丢失');
+        }
+        const unchangedStreak = Number(current?.['unchanged_streak'] ?? 0) + 1;
+        const nextRefreshAt = input.nextRefreshAt ?? null;
+        const hardDeadlineAt = nextRefreshAt === null
+          ? input.asOf + input.slot.retention.hardTtlMs
+          : nextRefreshAt + input.slot.retention.hardTtlMs;
+        database.prepare(
+          `UPDATE slot
+              SET as_of = ?, indexed_at = ?, next_refresh_at = ?, hard_deadline_at = ?,
+                  state = 'active', last_error = NULL, failures = 0, unchanged_streak = ?
+            WHERE id = ?`,
+        ).run(input.asOf, now(), nextRefreshAt, hardDeadlineAt, unchangedStreak, input.slot.id);
+        return { generation: previousGeneration, rows: rows.length, digest, bytes, unchanged: true };
+      }
+
       // 占位行（首次刷新失败）没有可归档的一代。
       const previous = previousGeneration > 0 ? previousGeneration : undefined;
-      if (current !== undefined && archivePrevious(input.slot.id, now()) === false) {
-        throw new CatalogStoreError('cold-unavailable', '冷库归档失败');
-      }
       const generation = Number((database.prepare(
         'SELECT COALESCE(MAX(generation), 0) + 1 AS n FROM generation WHERE slot = ?',
       ).get(input.slot.id) as Row | undefined)?.['n'] ?? 1);
@@ -726,31 +800,52 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         String((database.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.['value'] ?? fallback);
       let seq = Number(meta('next_seq', '1'));
 
+      // 分批写 staging 之前先确认租约，免得白搬一遍全量行。
+      if (!leaseHeld(database, input.slot.id, input.owner, now())) {
+        throw new CatalogStoreError('lease-lost', '租约已丢失');
+      }
+      /*
+       * staging 分块写、每块之间让出事件循环：几十万行时宿主才不会整段卡住。
+       * staging 只按 (slot, generation) 读，半途中断不会污染 active。
+       */
+      database.prepare('DELETE FROM staging_instrument WHERE slot = ?').run(input.slot.id);
+      const insert = database.prepare(
+        `INSERT INTO staging_instrument
+          (slot, generation, venue, market, ticker, ticker_upper, base, base_upper, quote,
+           asset_class, type, name, description, status, mintick, price, event_id, event_title,
+           outcome_index, source, as_of, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (let start = 0; start < rows.length; start += STAGING_CHUNK) {
+        const end = Math.min(rows.length, start + STAGING_CHUNK);
+        database.exec('BEGIN IMMEDIATE');
+        try {
+          for (let index = start; index < end; index += 1) {
+            const row = rows[index]!;
+            insert.run(
+              input.slot.id, generation, input.slot.venue, row.market, row.ticker, row.ticker.toUpperCase(),
+              row.base ?? row.ticker, (row.base ?? row.ticker).toUpperCase(), row.quote ?? '',
+              row.assetClass, row.type ?? null, row.name ?? null, row.description ?? null,
+              row.status ?? null, row.mintick ?? null, row.price ?? null, row.eventId ?? null,
+              row.eventTitle ?? null, row.outcomeIndex ?? null, input.source, input.asOf, seq,
+            );
+            seq += 1;
+          }
+          database.exec('COMMIT');
+        } catch (error) {
+          try { database.exec('ROLLBACK'); } catch { /* 已回滚 */ }
+          throw error;
+        }
+        if (end < rows.length) await new Promise<void>((resolve) => { setImmediate(resolve); });
+      }
+      options.onStaging?.();
+
       try {
         database.exec('BEGIN IMMEDIATE');
         const lease = database.prepare('SELECT owner, expires_at FROM lease WHERE slot = ?').get(input.slot.id) as Row | undefined;
         if (lease === undefined || lease['owner'] !== input.owner || Number(lease['expires_at'] ?? 0) < now()) {
           throw new CatalogStoreError('lease-lost', '租约已丢失');
         }
-        database.prepare('DELETE FROM staging_instrument WHERE slot = ?').run(input.slot.id);
-        const insert = database.prepare(
-          `INSERT INTO staging_instrument
-            (slot, generation, venue, market, ticker, ticker_upper, base, base_upper, quote,
-             asset_class, type, name, description, status, mintick, price, event_id, event_title,
-             outcome_index, source, as_of, seq)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        );
-        for (const row of rows) {
-          insert.run(
-            input.slot.id, generation, input.slot.venue, row.market, row.ticker, row.ticker.toUpperCase(),
-            row.base ?? row.ticker, (row.base ?? row.ticker).toUpperCase(), row.quote ?? '',
-            row.assetClass, row.type ?? null, row.name ?? null, row.description ?? null,
-            row.status ?? null, row.mintick ?? null, row.price ?? null, row.eventId ?? null,
-            row.eventTitle ?? null, row.outcomeIndex ?? null, input.source, input.asOf, seq,
-          );
-          seq += 1;
-        }
-        options.onStaging?.();
         database.prepare(
           "DELETE FROM generation WHERE slot = ? AND state = 'previous'",
         ).run(input.slot.id);
@@ -799,14 +894,18 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
                   coalesce(event_title, ''), slot, ticker, venue, asset_class
              FROM active_instrument WHERE slot = ?`,
         ).run(input.slot.id);
-        const nextRefreshAt = input.nextRefreshAt ?? null;
-        const hardDeadline = input.asOf + input.slot.retention.hardTtlMs;
+        /*
+         * 协调器会传「如果内容没变」的下一次时点；内容真变了时它随后会用
+         * schedule 覆盖一次。没有传值时先写一个保守的复查点。
+         */
+        const nextRefreshAt = input.nextRefreshAt ?? (now() + COMMIT_RECHECK_MS);
+        const hardDeadline = nextRefreshAt + input.slot.retention.hardTtlMs;
         database.prepare(
           `INSERT INTO slot
             (id, venue, market, generation, previous_generation, source, contributors, missing,
              as_of, indexed_at, rows, bytes, digest, state, next_refresh_at, hard_deadline_at,
-             last_error, failures, policy_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL, 0, NULL)
+             last_error, failures, unchanged_streak, policy_hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL, 0, 0, NULL)
            ON CONFLICT(id) DO UPDATE SET
              venue=excluded.venue, market=excluded.market, generation=excluded.generation,
              previous_generation=excluded.previous_generation, source=excluded.source,
@@ -814,7 +913,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
              as_of=excluded.as_of, indexed_at=excluded.indexed_at, rows=excluded.rows,
              bytes=excluded.bytes, digest=excluded.digest, state=excluded.state,
              next_refresh_at=excluded.next_refresh_at, hard_deadline_at=excluded.hard_deadline_at,
-             last_error=excluded.last_error, failures=0`,
+             last_error=excluded.last_error, failures=0, unchanged_streak=0`,
         ).run(
           input.slot.id, input.slot.venue, input.slot.market, generation, previous ?? null,
           input.source, jsonOf(input.contributors), jsonOf(input.missing ?? []),
@@ -833,11 +932,23 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         database.exec('COMMIT');
         database.prepare('DELETE FROM staging_instrument WHERE slot = ? AND generation = ?')
           .run(input.slot.id, generation);
-        return { generation, rows: rows.length, digest, bytes };
+        return { generation, rows: rows.length, digest, bytes, unchanged: false };
       } catch (error) {
         try { database.exec('ROLLBACK'); } catch { /* 已回滚 */ }
         throw error;
       }
+    },
+    leaseExpiry(slot) {
+      const database = hotDb();
+      if (database === undefined) return undefined;
+      const row = database.prepare('SELECT expires_at FROM lease WHERE slot = ?').get(slot) as Row | undefined;
+      return typeof row?.['expires_at'] === 'number' ? row['expires_at'] : undefined;
+    },
+    revision() {
+      const database = hotDb();
+      if (database === undefined) return 0;
+      const row = database.prepare("SELECT value FROM meta WHERE key = 'revision'").get() as Row | undefined;
+      return Number(row?.['value'] ?? 0);
     },
     schedule(slot, next) {
       const database = hotDb();
@@ -845,6 +956,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const fields: string[] = [];
       const args: (string | number | null)[] = [];
       if (next.nextRefreshAt !== undefined) { fields.push('next_refresh_at = ?'); args.push(next.nextRefreshAt); }
+      if (next.hardDeadlineAt !== undefined) { fields.push('hard_deadline_at = ?'); args.push(next.hardDeadlineAt); }
       if (next.state !== undefined) { fields.push('state = ?'); args.push(next.state); }
       if (next.error !== undefined) { fields.push('last_error = ?'); args.push(jsonOf(next.error)); }
       if (next.failures !== undefined) { fields.push('failures = ?'); args.push(next.failures); }
@@ -1208,6 +1320,15 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
           )`,
       ).run();
       const archive = coldDb();
+      /*
+       * 冷库归档不放在提交路径上：每次 gc 最多搬一个 slot 的上一代。
+       * 归档是回滚/审计用的旁路，晚几个小时没有影响；放在提交里则每次刷新都
+       * 多搬一遍全量行，宿主事件循环被白白占住。
+       */
+      const pending = database.prepare(
+        "SELECT slot FROM generation WHERE state = 'previous' LIMIT 1",
+      ).get() as Row | undefined;
+      if (pending !== undefined) archivePrevious(String(pending['slot']), at);
       let generations = 0;
       let rows = 0;
       let bytes = 0;

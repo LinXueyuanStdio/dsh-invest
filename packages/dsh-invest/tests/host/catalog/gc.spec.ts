@@ -41,18 +41,19 @@ afterEach(() => {
 });
 
 describe('catalog gc', () => {
-  it('冷库超过 keepGenerations 的旧代被删', () => {
+  it('冷库超过 keepGenerations 的旧代被删', async () => {
     const { store, archive } = make();
-    for (let i = 0; i < 6; i += 1) {
-      clock += 1_000;
+    // 归档发生在 gc；两次 gc 之间要跨过一小时，才会真正搬一代。
+    let report = store.gc(clock);
+    for (let i = 0; i < 8; i += 1) {
+      clock += 2 * 60 * 60_000;
       store.claim('sse:etf', 'owner', 60_000, clock);
-      store.commit({
+      await store.commit({
         slot: slot(), owner: 'owner', source: 'provider:sse', contributors: [],
         asOf: clock, rows: [row(`T${i}`)],
       });
+      report = store.gc(clock);
     }
-    clock += 2 * 60 * 60_000;
-    const report = store.gc(clock);
     expect(report.generations).toBeGreaterThan(0);
     const cold = new DatabaseSync(archive);
     const count = Number((cold.prepare('SELECT COUNT(*) AS n FROM generation_cold').get() as { n: number }).n);
@@ -60,11 +61,11 @@ describe('catalog gc', () => {
     cold.close();
   });
 
-  it('report 与 close', () => {
+  it('report 与 close', async () => {
     const { store } = make();
     clock += 1_000;
     store.claim('sse:etf', 'owner', 60_000, clock);
-    store.commit({
+    await store.commit({
       slot: slot(), owner: 'owner', source: 'provider:sse', contributors: [],
       asOf: clock, rows: [row('A')],
     });

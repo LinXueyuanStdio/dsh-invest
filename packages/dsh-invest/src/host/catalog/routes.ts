@@ -77,24 +77,26 @@ function nameOf(row: CatalogRow): string | undefined {
   return undefined;
 }
 
-/** 兼容旧客户端的 status 形状。 */
-function statusBody(service: CatalogService): Record<string, unknown> {
-  const report = service.report();
-  const rows = report.slots.reduce((sum, slot) => sum + slot.rows, 0);
+/** 兼容旧客户端的 status 形状；sources 只在显式要求时返回。 */
+function statusBody(service: CatalogService, withSources = false): Record<string, unknown> {
+  const slots = service.slots();
+  const rows = slots.reduce((sum, slot) => sum + slot.rows, 0);
   const byVenue = new Map<string, { rows: number; fetchedAt: number }>();
-  for (const slot of report.slots) {
+  for (const slot of slots) {
     const current = byVenue.get(slot.venue) ?? { rows: 0, fetchedAt: 0 };
     byVenue.set(slot.venue, {
       rows: current.rows + slot.rows,
       fetchedAt: Math.max(current.fetchedAt, slot.asOf),
     });
   }
-  const running = report.slots.some((slot) => slot.state === 'refreshing');
+  const scheduler = service.scheduler();
+  const running = scheduler.active > 0;
   return {
     ok: true,
-    revision: report.revision,
-    slots: report.slots,
-    sources: report.sources,
+    revision: service.revision(),
+    slots,
+    ...(withSources ? { sources: service.report().sources } : {}),
+    scheduler,
     index: {
       available: service.available(),
       rows,
@@ -102,12 +104,12 @@ function statusBody(service: CatalogService): Record<string, unknown> {
     },
     warming: {
       running,
-      total: report.slots.length,
-      done: report.slots.filter((slot) => slot.state !== 'refreshing' && slot.state !== 'failed').length,
-      failed: report.slots.filter((slot) => slot.state === 'failed').length,
-      pending: 0,
-      active: report.slots.filter((slot) => slot.state === 'refreshing').length,
-      failures: report.slots
+      total: slots.length,
+      done: slots.filter((slot) => slot.state !== 'refreshing' && slot.state !== 'failed').length,
+      failed: slots.filter((slot) => slot.state === 'failed').length,
+      pending: scheduler.pending,
+      active: scheduler.active,
+      failures: slots
         .filter((slot) => slot.lastError !== undefined)
         .map((slot) => ({ venue: slot.id, message: slot.lastError!.message })),
     },
@@ -214,7 +216,7 @@ export async function handleCatalogRoute(
       sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 GET。' });
       return true;
     }
-    sendJson(res, 200, statusBody(service));
+    sendJson(res, 200, statusBody(service, url.searchParams.get('sources') === '1'));
     return true;
   }
 

@@ -18,7 +18,7 @@ import type {
 } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
 import { createCatalogArbiter } from './arbiter.ts';
-import { createCatalogCoordinator, type CatalogCoordinator } from './coordinator.ts';
+import { createCatalogCoordinator, type CatalogCoordinator, type CatalogCoordinatorStatus } from './coordinator.ts';
 import { createCatalogEventHub, type CatalogEvent } from './events.ts';
 import { createCatalogSourceRegistry, type CatalogLakeIndex, type CatalogVenueRegistration } from './sources.ts';
 import { createCatalogStore, type CatalogStore } from './store.ts';
@@ -30,9 +30,6 @@ function questionOf(text: string): string {
 }
 
 /** 构造参数。 */
-/** 同一目录两次自动刷新之间的最小间隔。 */
-const CATALOG_REFRESH_COOLDOWN_MS = 24 * 60 * 60_000;
-
 export interface CatalogServiceOptions {
   readonly file: string;
   readonly archiveFile: string;
@@ -66,6 +63,10 @@ export interface CatalogService {
   slotDecls(): readonly CatalogSlotDecl[];
   /** 全部 slot 的持久状态；给内置任务声明读，不扫 source 账本。 */
   slots(): readonly CatalogSlotState[];
+  /** 当前提交版本；客户端只靠它判断内容变没变。 */
+  revision(): number;
+  /** 协调器的队列/在途/下次到期。 */
+  scheduler(): CatalogCoordinatorStatus;
   report(): CatalogReport;
   subscribe(listener: (event: CatalogEvent) => void): () => void;
   registerVenue(registration: CatalogVenueRegistration): () => void;
@@ -174,35 +175,39 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     refresh: (slots, opts) => coordinator.refresh(slots, opts),
     slotDecls: () => registry.slots(),
     slots: () => store.slots(),
+    revision: () => store.revision(),
+    scheduler: () => coordinator.status(),
     report: () => store.report(),
     subscribe: (listener) => events.subscribe(listener),
     registerVenue(registration) {
       const dispose = registry.register(registration);
       /*
-       * 协调器只在 `start()` 时把「已有 slot」排进首轮 demand；provider 晚注册时那次
-       * 已经过去了。这里把新注册的 slot 追加进 demand，否则首轮永远是空队列，
-       * 页面看到 0 个 slot、`catalog.sqlite` 也一直没有行。
+       * 协调器只在 `start()` 时看了一眼当时的 slot；provider 晚注册时那次已经过去。
+       * 这里按持久状态补排：从没拉过的进 warm 车道，旧行没有排期的排一次。
        */
       const slots = registry.slots()
         .filter((slot) => slot.venue === registration.manifest.id)
         .map((slot) => slot.id);
       /*
        * provider 每次挂载都会走这里；页面加载时几十个源同时注册，不能因此把
-       * 每个目录都上游刷一遍。一天内已经有快照的 slot 直接复用数据库里的行，
-       * 只把从未拉过或超过一天的排进刷新队列。
+       * 每个目录都上游刷一遍。已有状态且没到期的 slot 什么都不做；只有从未拉过
+       * 的进 warm 车道，旧行没有排期的排一次。
        */
-      const stale = slots.filter((slot) => {
+      const fresh: string[] = [];
+      const due: string[] = [];
+      for (const slot of slots) {
+        const decl = registry.slot(slot);
+        if (decl === undefined) continue;
+        if (decl.cadence.kind === 'static' || decl.cadence.kind === 'demand') continue;
         const state = store.slot(slot);
-        if (state === undefined) return true;
-        /*
-         * 用数据库里的最近一次**写入**时间，不用上游数据的 asOf：静态目录可以带着
-         * 昨天的 asOf 在今天重新索引，反过来也可能刚刷新却拿到更早的数据时间。
-         */
-        if (now() - state.indexedAt < CATALOG_REFRESH_COOLDOWN_MS) return false;
-        // 已经在退避/排期里的 slot 不再因为 provider 重新挂载而插队。
-        return state.nextRefreshAt === undefined || state.nextRefreshAt <= now();
-      });
-      if (stale.length > 0) coordinator.refresh(stale);
+        if (state === undefined) {
+          fresh.push(slot);
+          continue;
+        }
+        if (state.nextRefreshAt === undefined || state.nextRefreshAt <= now()) due.push(slot);
+      }
+      if (fresh.length > 0) coordinator.warm(fresh);
+      if (due.length > 0) coordinator.refresh(due);
       return dispose;
     },
     slotForVenue: (venue, market) => registry.slotFor(venue, market)?.id,

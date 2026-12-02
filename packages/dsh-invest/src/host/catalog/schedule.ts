@@ -29,6 +29,13 @@ function cadenceText(cadence: CatalogCadence): LocalizedText {
   if (cadence.kind === 'static') return { zh: '静态，不自动刷新', en: 'Static, no auto refresh' };
   if (cadence.kind === 'demand') return { zh: '按需刷新', en: 'On demand' };
   if (cadence.kind === 'daily') {
+    const period = cadence.period ?? 'day';
+    if (period === 'week') {
+      return { zh: '每周最后一个交易日收盘后', en: 'After the last close of the week' };
+    }
+    if (period === 'month') {
+      return { zh: '每月最后一个交易日收盘后', en: 'After the last close of the month' };
+    }
     return {
       zh: `${cadence.close} 后 ${String(Math.round(cadence.delayMs / 60_000))} 分钟（${cadence.timezone}）`,
       en: `${String(Math.round(cadence.delayMs / 60_000))} min after ${cadence.close} (${cadence.timezone})`,
@@ -115,11 +122,11 @@ export function catalogScheduleDeclaration(catalog: CatalogService): SchedulePro
     cadence: CADENCE,
     status: () => {
       if (!catalog.available()) return 'disabled';
-      return catalog.slots().some((slot) => slot.state === 'failed') ? 'error' : 'active';
+      return [...snapshot().states.values()].some((slot) => slot.state === 'failed') ? 'error' : 'active';
     },
     nextAt: () => {
       let next: number | undefined;
-      for (const slot of catalog.slots()) {
+      for (const slot of snapshot().states.values()) {
         const at = slot.nextRefreshAt;
         if (at === undefined || !Number.isFinite(at)) continue;
         next = next === undefined ? at : Math.min(next, at);
@@ -128,7 +135,7 @@ export function catalogScheduleDeclaration(catalog: CatalogService): SchedulePro
     },
     lastRun: () => {
       let latest: ScheduleRunView | undefined;
-      for (const slot of catalog.slots()) {
+      for (const slot of snapshot().states.values()) {
         const run = runOf(slot);
         if (run === undefined) continue;
         if (latest === undefined || run.at > latest.at) latest = run;

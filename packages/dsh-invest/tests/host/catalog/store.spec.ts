@@ -12,6 +12,8 @@ import type { CatalogRow, CatalogSlotDecl } from '../../../src/shared/invest/cat
 
 const dirs: string[] = [];
 let clock = 1_000;
+/** 冷库归档的周期（与 store 的 GC_INTERVAL_MS 一致）。 */
+const GC_GAP = 60 * 60 * 1_000;
 
 function slot(allowEmpty = false): CatalogSlotDecl {
   return {
@@ -47,16 +49,17 @@ function makeStore(): { store: CatalogStore; file: string; archive: string } {
   return { store: createCatalogStore({ file, archiveFile: archive, now: () => clock, warn: () => {} }), file, archive };
 }
 
-function seed(store: CatalogStore, rows: readonly CatalogRow[], at: number): number {
+async function seed(store: CatalogStore, rows: readonly CatalogRow[], at: number): Promise<number> {
   store.claim('sse:etf', 'owner', 60_000, at);
-  return store.commit({
+  const result = await store.commit({
     slot: slot(),
     owner: 'owner',
     source: 'provider:sse',
     contributors: [{ source: 'provider:sse', rows: rows.length, asOf: at }],
     asOf: at,
     rows,
-  }).generation;
+  });
+  return result.generation;
 }
 
 afterEach(() => {
@@ -68,7 +71,7 @@ describe('catalog store', () => {
   it('首次提交后 active 可读', async () => {
     const { store } = makeStore();
     expect(store.available()).toBe(true);
-    seed(store, [row('510050'), row('510300')], clock);
+    await seed(store, [row('510050'), row('510300')], clock);
     const state = store.slot('sse:etf');
     expect(state).toMatchObject({ generation: 1, rows: 2, state: 'active', stale: false });
     expect(state?.previousGeneration).toBeUndefined();
@@ -79,9 +82,9 @@ describe('catalog store', () => {
 
   it('第二次提交把旧 active 变成 previous', async () => {
     const { store } = makeStore();
-    seed(store, [row('510050'), row('510300')], clock);
+    await seed(store, [row('510050'), row('510300')], clock);
     clock += 1_000;
-    seed(store, [row('510500')], clock);
+    await seed(store, [row('510500')], clock);
     const state = store.slot('sse:etf');
     expect(state).toMatchObject({ generation: 2, previousGeneration: 1, rows: 1 });
     const rows: CatalogRow[] = [];
@@ -89,13 +92,60 @@ describe('catalog store', () => {
     expect(rows.map((one) => one.ticker)).toEqual(['510500']);
   });
 
-  it('空目录默认拒绝，allowEmpty 才放行', () => {
+  it('内容没变不建新 generation，只推进时点并累计 unchangedStreak', async () => {
+    const { store } = makeStore();
+    await seed(store, [row('A'), row('B')], clock);
+    clock += 1_000;
+    store.claim('sse:etf', 'owner', 60_000, clock);
+    const same = await store.commit({
+      slot: slot(), owner: 'owner', source: 'provider:sse',
+      contributors: [], asOf: clock, rows: [row('B'), row('A')],
+      nextRefreshAt: clock + 60_000,
+    });
+    expect(same).toMatchObject({ generation: 1, unchanged: true, rows: 2 });
+    expect(store.slot('sse:etf')).toMatchObject({
+      generation: 1,
+      unchangedStreak: 1,
+      nextRefreshAt: clock + 60_000,
+    });
+
+    clock += 1_000;
+    store.claim('sse:etf', 'owner', 60_000, clock);
+    await store.commit({
+      slot: slot(), owner: 'owner', source: 'provider:sse',
+      contributors: [], asOf: clock, rows: [row('A'), row('B')],
+    });
+    expect(store.slot('sse:etf')?.unchangedStreak).toBe(2);
+    expect(store.slot('sse:etf')?.generation).toBe(1);
+  });
+
+  it('内容变化时 unchangedStreak 归零', async () => {
+    const { store } = makeStore();
+    await seed(store, [row('A')], clock);
+    clock += 1_000;
+    store.claim('sse:etf', 'owner', 60_000, clock);
+    await store.commit({
+      slot: slot(), owner: 'owner', source: 'provider:sse',
+      contributors: [], asOf: clock, rows: [row('A')],
+    });
+    expect(store.slot('sse:etf')?.unchangedStreak).toBe(1);
+    clock += 1_000;
+    store.claim('sse:etf', 'owner', 60_000, clock);
+    await store.commit({
+      slot: slot(), owner: 'owner', source: 'provider:sse',
+      contributors: [], asOf: clock, rows: [row('B')],
+    });
+    expect(store.slot('sse:etf')).toMatchObject({ generation: 2, rows: 1 });
+    expect(store.slot('sse:etf')?.unchangedStreak).toBeUndefined();
+  });
+
+  it('空目录默认拒绝，allowEmpty 才放行', async () => {
     const { store } = makeStore();
     store.claim('sse:etf', 'owner', 60_000, clock);
-    expect(() => store.commit({
+    await expect(store.commit({
       slot: slot(), owner: 'owner', source: 'provider:sse',
       contributors: [], asOf: clock, rows: [],
-    })).toThrow(CatalogStoreError);
+    })).rejects.toThrow(CatalogStoreError);
     expect(store.slot('sse:etf')).toBeUndefined();
     const empty = createCatalogStore({
       file: join(tmpdir(), `catalog-empty-${Date.now()}.sqlite`),
@@ -103,39 +153,43 @@ describe('catalog store', () => {
       now: () => clock,
     });
     empty.claim('sse:etf', 'owner', 60_000, clock);
-    expect(() => empty.commit({
+    await expect(empty.commit({
       slot: slot(true), owner: 'owner', source: 'provider:sse',
       contributors: [], asOf: clock, rows: [],
-    })).not.toThrow();
+    })).resolves.toBeDefined();
     empty.close();
   });
 
-  it('重复 ticker 被拒绝', () => {
+  it('重复 ticker 被拒绝', async () => {
     const { store } = makeStore();
     store.claim('sse:etf', 'owner', 60_000, clock);
-    expect(() => store.commit({
+    await expect(store.commit({
       slot: slot(), owner: 'owner', source: 'provider:sse',
       contributors: [], asOf: clock, rows: [row('A'), row('A')],
-    })).toThrow('重复 ticker');
+    })).rejects.toThrow('重复 ticker');
   });
 
-  it('租约不属于 owner 时拒绝提交', () => {
+  it('租约不属于 owner 时拒绝提交', async () => {
     const { store } = makeStore();
     store.claim('sse:etf', 'other', 60_000, clock);
-    expect(() => store.commit({
+    await expect(store.commit({
       slot: slot(), owner: 'owner', source: 'provider:sse',
       contributors: [], asOf: clock, rows: [row('A')],
-    })).toThrow('租约');
+    })).rejects.toThrow('租约');
   });
 
-  it('三次提交后冷库有第一代', () => {
+  it('冷库归档由 gc 承担，且只在换代后写入一次', async () => {
     const { store, archive } = makeStore();
-    seed(store, [row('A')], clock); clock += 1_000;
-    seed(store, [row('B')], clock); clock += 1_000;
-    seed(store, [row('C')], clock);
+    await seed(store, [row('A')], clock);
+    clock += GC_GAP;
+    await seed(store, [row('B')], clock);
+    store.gc(clock);
+    clock += GC_GAP;
+    await seed(store, [row('C')], clock);
+    store.gc(clock);
     const cold = new DatabaseSync(archive);
     const generations = cold.prepare('SELECT generation FROM generation_cold ORDER BY generation').all() as { generation: number }[];
-    expect(generations.map((one) => one.generation)).toEqual([1]);
+    expect(generations.map((one) => one.generation)).toEqual([1, 2]);
     cold.close();
   });
 });
@@ -143,10 +197,11 @@ describe('catalog store', () => {
 describe('catalog snapshot pinning', () => {
   it('旧快照在提交后仍读旧 generation', async () => {
     const { store } = makeStore();
-    seed(store, [row('OLD')], 1_000);
+    await seed(store, [row('OLD')], 1_000);
     const snapshot = store.snapshot('sse:etf');
     expect(snapshot?.generation).toBe(1);
-    seed(store, [row('NEW')], 1_100);
+    clock += 100;
+    await seed(store, [row('NEW')], 1_100);
     const rows: CatalogRow[] = [];
     for await (const page of snapshot!.iterate()) rows.push(...page);
     expect(rows.map((one) => one.ticker)).toEqual(['OLD']);
@@ -170,18 +225,18 @@ describe('catalog pending schedule', () => {
     expect(store.snapshot('ccxt.bittrade:spot')).toBeUndefined();
   });
 
-  it('占位行被第一次成功提交覆盖，且不产生 previous 代', () => {
+  it('占位行被第一次成功提交覆盖，且不产生 previous 代', async () => {
     const { store } = makeStore();
     store.schedule('sse:etf', { state: 'failed', nextRefreshAt: 2_000 });
-    seed(store, [row('510050')], clock);
+    await seed(store, [row('510050')], clock);
     expect(store.slot('sse:etf')).toMatchObject({ generation: 1, rows: 1 });
     expect(store.slot('sse:etf')?.previousGeneration).toBeUndefined();
     expect(store.snapshot('sse:etf')?.generation).toBe(1);
   });
 
-  it('nextRefreshAt 传 null 时清掉旧排期', () => {
+  it('nextRefreshAt 传 null 时清掉旧排期', async () => {
     const { store } = makeStore();
-    seed(store, [row('A')], clock);
+    await seed(store, [row('A')], clock);
     store.schedule('sse:etf', { nextRefreshAt: 5_000 });
     expect(store.slot('sse:etf')?.nextRefreshAt).toBe(5_000);
     store.schedule('sse:etf', { nextRefreshAt: null });
@@ -190,7 +245,7 @@ describe('catalog pending schedule', () => {
 });
 
 describe('catalog failure history', () => {
-  it('连续失败次数落盘，成功提交后清零', () => {
+  it('连续失败次数落盘，成功提交后清零', async () => {
     const { store } = makeStore();
     store.schedule('ccxt.bittrade:spot', {
       state: 'failed',
@@ -201,7 +256,7 @@ describe('catalog failure history', () => {
     expect(store.slot('ccxt.bittrade:spot')).toMatchObject({ failures: 3, lastError: { code: 'rate-limited' } });
 
     store.claim('ccxt.bittrade:spot', 'owner', 60_000, clock);
-    store.commit({
+    await store.commit({
       slot: { ...slot(), id: 'ccxt.bittrade:spot', venue: 'ccxt.bittrade', market: 'spot' },
       owner: 'owner', source: 'provider:ccxt.bittrade:spot',
       contributors: [], asOf: clock, rows: [row('BTC')],
@@ -235,9 +290,9 @@ describe('catalog failure history', () => {
 });
 
 describe('事件 / 同 question 的目录行', () => {
-  it('按 venue + event_id 取行,按 seq 排序', () => {
+  it('按 venue + event_id 取行,按 seq 排序', async () => {
     const { store } = makeStore();
-    seed(store, [
+    await seed(store, [
       row('1', { eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 }),
       row('2', { eventId: 'e2', eventTitle: 'Other', outcomeIndex: 0 }),
       row('1.1', { eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 1 }),
@@ -246,9 +301,9 @@ describe('事件 / 同 question 的目录行', () => {
     expect(store.rowsByEvent('other', 'e1')).toEqual([]);
   });
 
-  it('事件字段缺席时按 question 前缀匹配', () => {
+  it('事件字段缺席时按 question 前缀匹配', async () => {
     const { store } = makeStore();
-    seed(store, [
+    await seed(store, [
       row('a', { description: 'Will Vance win? · Yes' }),
       row('a.1', { description: 'Will Vance win? · No' }),
       row('b', { description: 'Rain tomorrow? · Yes' }),

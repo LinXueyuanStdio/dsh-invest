@@ -34,7 +34,7 @@ describe('catalog crash recovery', () => {
     const archive = join(dir, 'archive.sqlite');
     const store = createCatalogStore({ file, archiveFile: archive, now: () => 1_000 });
     store.claim('sse:etf', 'parent', 60_000, 1_000);
-    store.commit({
+    await store.commit({
       slot: slot(), owner: 'parent', source: 'provider:sse', contributors: [],
       asOf: 1_000, rows: [row('OLD')],
     });
@@ -49,7 +49,7 @@ describe('catalog crash recovery', () => {
         onStaging: () => process.kill(process.pid, 'SIGKILL'),
       });
       store.claim('sse:etf', 'child', 60000, 2000);
-      store.commit({
+      await store.commit({
         slot: { id: 'sse:etf', venue: 'sse', market: 'etf', title: { zh: 'x', en: 'x' }, version: 1,
           needs: ['ticker'], cadence: { kind: 'interval', softTtlMs: 1000 },
           retention: { softTtlMs: 1000, hardTtlMs: 10000, keepGenerations: 3 },
