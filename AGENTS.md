@@ -25,6 +25,8 @@
   (数据源 / 交易所),建在核心的服务面(`ctx.invest`,host = 数据 / client = 工作空间)上,
   经 `ctx.invest.provideVenues(manifest)` 等注册面接入。清单见「仓库结构」。
 
+Dsh(DeepSeek Harness) 宿主的源代码在 references/deepseek-harenss. 前端实现时注意看宿主的 ui  原语，常用的原语有 Menu （单击more、右键、移动端长按等出菜单的场景）、Modal （出弹窗的场景）等。
+
 **生命周期与层级**:**发现 → 研究 → 交易**(三段;回测/模拟盘/实盘都是交易环节的
 执行方式)。插件层级是**核心 + 平级插件**:回测在 `host/backtest`、交易执行在
 `host/trading`,旧的「核心 → 回测引擎 → AI 交易引擎」三级已收进核心 —— 见
