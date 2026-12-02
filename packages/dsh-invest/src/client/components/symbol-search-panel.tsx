@@ -110,7 +110,7 @@ export interface SymbolWarmInfo {
   readonly startedAt?: number;
   readonly finishedAt?: number;
   readonly lastError?: string;
-  readonly failures?: readonly { readonly venue: string; readonly message: string }[];
+  readonly failures?: readonly { readonly venue: string; readonly message: string; readonly blocked?: boolean }[];
 }
 
 /** 目录索引状态。 */
@@ -1504,7 +1504,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     ? t('add.indexing', { done: warming.done, total: warming.total })
     : '';
   /** 预热失败的源(宿主新字段;旧宿主没有就是空)。 */
-  const warmFailures = warming?.failures ?? [];
+  const allFailures = warming?.failures ?? [];
+  // 缺凭据/无权限的源已暂停自动刷新；重试不会变好，单独说。
+  const blockedFailures = allFailures.filter((one) => one.blocked === true);
+  const warmFailures = allFailures.filter((one) => one.blocked !== true);
   const failedVenues = warmFailures.map((one) => one.venue);
   /** 当前渲染窗口。滚到底只加窗口,不重新分组 —— 分组是整份已加载目录的投影。 */
   const visible = filtered.slice(0, shown);
@@ -1628,6 +1631,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             onScroll={onListScroll}
           >
             <div className="dsh-invest-watchlist-add-section">{t('add.sourcesSection')}</div>
+            {blockedFailures.length > 0 && warming?.running !== true ? (
+              <p className="dsh-invest-watchlist-add-end" data-testid="add-index-blocked">
+                {t('add.indexBlocked', { n: blockedFailures.length })}
+              </p>
+            ) : null}
             {warmFailures.length > 0 && warming?.running !== true ? (
               <p className="dsh-invest-watchlist-add-end" data-testid="add-index-failed">
                 {t('add.indexFailed', {

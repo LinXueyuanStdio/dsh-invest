@@ -149,3 +149,87 @@ describe('catalog service: 事件行', () => {
     service.close();
   });
 });
+
+describe('catalog service: 配置类错误', () => {
+  function flakyManifest(state: { ready: boolean; reads: number }): VenueManifest {
+    return {
+      id: 'sse',
+      display: { zh: '上交所', en: 'SSE' },
+      assetClass: 'etf',
+      markets: [{ family: 'etf', display: { zh: 'ETF', en: 'ETF' }, symbols: ['510050'] }],
+      facets: {
+        catalog: {
+          caps: { names: true },
+          list: async () => {
+            state.reads += 1;
+            if (!state.ready) throw Object.assign(new Error('缺少 Token'), { code: 'unconfigured' });
+            return [{ ticker: '510050', description: '50ETF', type: 'etf' }];
+          },
+        },
+      },
+    } as VenueManifest;
+  }
+
+  function makeService(file: string, archiveFile: string, extra: Partial<Parameters<typeof createCatalogService>[0]> = {}) {
+    return createCatalogService({
+      file,
+      archiveFile,
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      warn: () => {},
+      ...extra,
+    });
+  }
+
+  it('缺凭据暂停自动刷新；resume 后再试', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-blocked-'));
+    dirs.push(dir);
+    const state = { ready: false, reads: 0 };
+    const service = makeService(join(dir, 'catalog.sqlite'), join(dir, 'archive.sqlite'));
+    service.registerVenue({ manifest: flakyManifest(state), marketKeys: ['etf'] });
+    service.start();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(service.slots()[0]).toMatchObject({ state: 'failed', blocked: true });
+    const reads = state.reads;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(state.reads).toBe(reads);
+
+    state.ready = true;
+    expect(service.resume('sse')).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(service.slots()[0]?.blocked).toBeUndefined();
+    expect(service.slots()[0]?.rows).toBe(1);
+    service.close();
+  });
+
+  it('重启后凭据就绪才恢复缺凭据的 slot', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-rearm-'));
+    dirs.push(dir);
+    const file = join(dir, 'catalog.sqlite');
+    const archive = join(dir, 'archive.sqlite');
+    const state = { ready: false, reads: 0 };
+
+    const first = makeService(file, archive);
+    first.registerVenue({ manifest: flakyManifest(state), marketKeys: ['etf'] });
+    first.start();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(first.slots()[0]?.blocked).toBe(true);
+    first.close();
+    const afterFirst = state.reads;
+
+    const second = makeService(file, archive, { credentialsReady: async () => false });
+    second.registerVenue({ manifest: flakyManifest(state), marketKeys: ['etf'] });
+    second.start();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(state.reads).toBe(afterFirst);
+    second.close();
+
+    state.ready = true;
+    const third = makeService(file, archive, { credentialsReady: async () => true });
+    third.registerVenue({ manifest: flakyManifest(state), marketKeys: ['etf'] });
+    third.start();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(third.slots()[0]?.blocked).toBeUndefined();
+    expect(third.slots()[0]?.rows).toBe(1);
+    third.close();
+  });
+});

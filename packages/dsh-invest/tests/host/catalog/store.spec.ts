@@ -194,6 +194,26 @@ describe('catalog store', () => {
   });
 });
 
+describe('catalog blocked slots', () => {
+  it('暂停后不进 due / nextDueAt，成功提交后恢复', async () => {
+    const { store } = makeStore();
+    store.schedule('sse:etf', {
+      state: 'failed',
+      nextRefreshAt: 5_000,
+      blocked: true,
+      error: { code: 'unconfigured', message: '缺少 Token', at: clock },
+      failures: 1,
+    });
+    expect(store.slot('sse:etf')).toMatchObject({ blocked: true, state: 'failed' });
+    expect(store.due(10_000)).toEqual([]);
+    expect(store.nextDueAt()).toBeUndefined();
+
+    await seed(store, [row('A')], clock);
+    expect(store.slot('sse:etf')?.blocked).toBeUndefined();
+    expect(store.nextDueAt()).toBeDefined();
+  });
+});
+
 describe('catalog snapshot pinning', () => {
   it('旧快照在提交后仍读旧 generation', async () => {
     const { store } = makeStore();

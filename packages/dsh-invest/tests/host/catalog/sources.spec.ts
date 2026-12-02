@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCatalogSourceRegistry, catalogStatusOf } from '../../../src/host/catalog/sources.ts';
+import { classifyCatalogError, createCatalogSourceRegistry, catalogStatusOf } from '../../../src/host/catalog/sources.ts';
 import type { CatalogRow } from '../../../src/shared/invest/catalog.ts';
 import type { VenueManifest } from '../../../src/shared/invest/manifest.ts';
 import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
@@ -81,5 +81,28 @@ describe('catalog source registry', () => {
     expect(catalogStatusOf('BREAK')).toBe('halted');
     expect(catalogStatusOf('CLOSED')).toBe('delisted');
     expect(catalogStatusOf(undefined)).toBe('unknown');
+  });
+});
+
+describe('classifyCatalogError', () => {
+  it('provider 自带的 code 优先', () => {
+    expect(classifyCatalogError(Object.assign(new Error('x'), { code: 'unconfigured' }))).toBe('unconfigured');
+    expect(classifyCatalogError(Object.assign(new Error('x'), { code: 'not-covered' }))).toBe('not-covered');
+  });
+
+  it('HTTP 状态折成凭据/权限类', () => {
+    expect(classifyCatalogError(Object.assign(new Error('x'), { status: 401 }))).toBe('unauthorized');
+    expect(classifyCatalogError(Object.assign(new Error('x'), { status: 403 }))).toBe('forbidden');
+    expect(classifyCatalogError(Object.assign(new Error('x'), { status: 402 }))).toBe('not-covered');
+    expect(classifyCatalogError(Object.assign(new Error('x'), { status: 404 }))).toBe('not-covered');
+    expect(classifyCatalogError(Object.assign(new Error('x'), { status: 429 }))).toBe('rate-limited');
+  });
+
+  it('没有状态码时按文案兜底', () => {
+    expect(classifyCatalogError(new Error('缺少 API Key'))).toBe('unconfigured');
+    expect(classifyCatalogError(new Error('未配置 Token'))).toBe('unconfigured');
+    expect(classifyCatalogError(new Error('认证失败：token 无效'))).toBe('unauthorized');
+    expect(classifyCatalogError(new Error('当前订阅没有这个接口权限'))).toBe('forbidden');
+    expect(classifyCatalogError(new Error('socket hang up'))).toBeUndefined();
   });
 });

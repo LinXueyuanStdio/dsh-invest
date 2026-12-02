@@ -97,6 +97,21 @@ Status: ready-for-agent
 
 `hard_deadline_at = next_refresh_at + retention.hardTtlMs`。放宽周期后不会立刻变成 `stale`；`stale` 表示「这次排期已经迟到」，不再是「数据年龄超过 4 天」。
 
+### 4.6 配置/权限类错误
+
+`unconfigured` / `unauthorized` / `forbidden` / `not-covered` / `bad-args` 不会自己好，不排下一次：
+
+- 失败时把 slot 标 `blocked`，`next_refresh_at` 置空；`due` / `nextDueAt` 不再返回它。
+- 启动与 provider 挂载都不重排 blocked 的 slot。
+- 手动刷新、`ensureFresh`、provider 配置写入（`providerConfigChanged(id)` → `catalog.resume(id)`）
+  会解除；启动时只对 `unconfigured` 查一次 provider 配置，已经配好凭据才恢复。
+- 多源时只有**所有**失败都是配置类才暂停；只要有一个可重试失败，仍按退避再试。
+- 调度页把 blocked 显示为 paused（缺少凭据 / 凭据无效 / 无权限），不计入 error；
+  `/catalog/status` 的 `warming.blocked` 单独计数。
+- 错误分类由 provider 的 `CatalogFacet.classifyError` 决定；没声明时宿主按错误上的
+  `code`、HTTP 401/403/402/404 与常见的 token/权限文案兜底，避免每缺一个 Key 就
+  报一次运行期错误。
+
 ## 5. 同交易所分组
 
 slot 仍按 venue 注册；调度层增加一个只用于刷新窗口与并发预算的分组键：
@@ -262,6 +277,9 @@ revision(): number;
 - `tests/host/catalog/gc.spec.ts`：冷库归档由 gc 承担、每次有界。
 - `tests/host/catalog/service.spec.ts`：`static` slot 不因挂载重新排队；缺 `next_refresh_at` 的旧行只排一次。
 - `tests/host/catalog/routes.spec.ts`：`/catalog/status` 不再走 `report()`，带 `scheduler` 字段。
+- `tests/host/catalog/sources.spec.ts`：错误码 → 配置/权限分类。
+- `tests/host/catalog/service.spec.ts`：缺凭据暂停；`resume` 与重启时的凭据检查。
+- `tests/host/catalog-schedule.spec.ts`：blocked 显示为 paused 且没有 nextAt。
 - 客户端：自选批量加入的 revision 用例等待 400ms 去抖窗口后再断言列表，钉住「一批提交只刷一轮」。
 
 ## 12. 不做

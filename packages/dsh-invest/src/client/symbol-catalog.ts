@@ -52,11 +52,15 @@ function warmingOf(value: unknown): SymbolWarmInfo | undefined {
   const row = value as Record<string, unknown>;
   if (typeof row['running'] !== 'boolean') return undefined;
   const failures = Array.isArray(row['failures'])
-    ? row['failures'].flatMap((one): Array<{ venue: string; message: string }> => {
+    ? row['failures'].flatMap((one): Array<{ venue: string; message: string; blocked?: boolean }> => {
       if (typeof one !== 'object' || one === null) return [];
       const entry = one as Record<string, unknown>;
       if (typeof entry['venue'] !== 'string') return [];
-      return [{ venue: entry['venue'], message: typeof entry['message'] === 'string' ? entry['message'] : '' }];
+      return [{
+        venue: entry['venue'],
+        message: typeof entry['message'] === 'string' ? entry['message'] : '',
+        ...(entry['blocked'] === true ? { blocked: true } : {}),
+      }];
     })
     : undefined;
   return {

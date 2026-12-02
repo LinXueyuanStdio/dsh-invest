@@ -10,9 +10,7 @@ describe('retryDelayMs', () => {
     expect(retryDelayMs({ failures: 3, code: 'upstream-error', random: flat })).toBe(240_000);
   });
 
-  it('配置类错误固定 30 分钟，限速 15 分钟', () => {
-    expect(retryDelayMs({ failures: 1, code: 'not-covered', random: flat })).toBe(30 * 60_000);
-    expect(retryDelayMs({ failures: 9, code: 'unconfigured', random: flat })).toBe(30 * 60_000);
+  it('限速 15 分钟起', () => {
     expect(retryDelayMs({ failures: 1, code: 'rate-limited', random: flat })).toBe(15 * 60_000);
   });
 

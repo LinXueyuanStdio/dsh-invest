@@ -153,7 +153,7 @@ import { createAccountsStore, createTradingStores, type TradingStores } from './
 import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOptions, type ProviderCredentials } from './host/trading/credentials.ts';
 import { createProcessWorkspaceCredentials, processWorkspaceRoot } from './host/trading/workspace-credentials.ts';
 import { createProviderConfigRegistry, type ProviderConfigRegistry } from './host/invest/provider-config.ts';
-import { handleProviderConfigRoute } from './host/invest/provider-config-routes.ts';
+import { handleProviderConfigRoute, projectProviderConfig } from './host/invest/provider-config-routes.ts';
 import { handleProviderStatusRoute } from './host/invest/provider-status-routes.ts';
 import { createVenueHealth } from './host/invest/venue-health.ts';
 import type { ProviderUsageCounts } from './shared/provider-status.ts';
@@ -5029,6 +5029,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
     },
     warn: (message) => log.warn(message),
+    /*
+     * 启动时只对「缺凭据」的暂停项做一次检查：用户可能在关闭期间把 token 放进了
+     * 环境或配置文件。token 无效/无权限没法凭“有没有值”判断，等配置写入通知。
+     */
+    credentialsReady: async (venue) => {
+      const backend = providerConfigs.get(venue)
+        ?? providerConfigs.list().find((one) => venue.startsWith(`${one.id}.`));
+      if (backend === undefined) return false;
+      const view = await projectProviderConfig(backend);
+      return view.configured;
+    },
   });
   catalogService = service;
   service.start();
@@ -5417,7 +5428,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           providerConfigs,
           workspaceRoot: (hints) => resolveWorkspace.resolve(hints),
           runtime: (hints) => runtimeSampler.read(hints),
-          providerConfigChanged: () => { datasetHub.refreshScenes(); },
+          providerConfigChanged: (id) => {
+            // 配置写入后恢复被暂停的目录；没有匹配的 slot 时是 no-op。
+            catalogService?.resume(id);
+            datasetHub.refreshScenes();
+          },
           venueInfos: () => investRuntime.venues(),
           providerUsage,
           venueHealth: () => venueHealth.snapshot(),

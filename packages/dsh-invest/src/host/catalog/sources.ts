@@ -9,6 +9,7 @@
 
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import type {
+  CatalogErrorCode,
   CatalogField,
   CatalogRow,
   CatalogSource,
@@ -135,6 +136,50 @@ function lakeMapOf(manifest: VenueManifest, market: MarketKey): LakeMap | undefi
   return lake.maps?.[market] ?? lake.map;
 }
 
+/** 目录错误码全集；provider 抛出的 `code` 只有落在这里才被采信。 */
+const CATALOG_ERROR_CODES: readonly CatalogErrorCode[] = [
+  'rate-limited', 'not-covered', 'unconfigured', 'unauthorized', 'forbidden', 'bad-args',
+  'upstream-error', 'malformed',
+];
+
+function statusOf(error: unknown): number | undefined {
+  const status = (error as { status?: unknown })?.status ?? (error as { statusCode?: unknown })?.statusCode;
+  return typeof status === 'number' ? status : undefined;
+}
+
+/**
+ * 缺省错误分类。
+ *
+ * provider 自己声明 `classifyError` 时优先用它；没声明时按错误上的 `code` 与 HTTP
+ * 状态兜底。401/403/402/404 与「缺少 token / 无权限」这类文案都折成不会自己好的
+ * 码，协调器据此暂停自动刷新。
+ * @param error - 上游/适配器抛出的异常。
+ * @returns 目录错误码；判断不了时 undefined（按 upstream-error 处理）。
+ */
+export function classifyCatalogError(error: unknown): CatalogErrorCode | undefined {
+  const code = (error as { code?: unknown })?.code;
+  if (typeof code === 'string' && (CATALOG_ERROR_CODES as readonly string[]).includes(code)) {
+    return code as CatalogErrorCode;
+  }
+  const status = statusOf(error);
+  if (status === 401) return 'unauthorized';
+  if (status === 403) return 'forbidden';
+  if (status === 402 || status === 404) return 'not-covered';
+  if (status === 429) return 'rate-limited';
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  if (message === '') return undefined;
+  // 有些 provider 只把状态码写进文案（`Alpaca assets 读取失败（HTTP 401）`）。
+  if (/\b401\b/.test(message)) return 'unauthorized';
+  if (/\b403\b/.test(message)) return 'forbidden';
+  if (/(缺少|未配置|missing)/i.test(message)
+    && /(token|api.?key|密钥|凭据|credential)/i.test(message)) return 'unconfigured';
+  if (/(认证失败|unauthor|invalid\s+.*(token|key)|token.*(无效|过期))/i.test(message)) return 'unauthorized';
+  if (/(权限|forbidden|permission|not authorized|not entitled|积分|订阅|付费|upgrade|plan|subscription)/i.test(message)) {
+    return 'forbidden';
+  }
+  return undefined;
+}
+
 /** provider 目录源。 */
 function providerSource(
   manifest: VenueManifest,
@@ -149,6 +194,7 @@ function providerSource(
     provides,
     cost: facet.caps.static === true ? 'local' : 'network',
     priority: manifest.order ?? 1000,
+    classifyError: (error) => facet.classifyError?.(error) ?? classifyCatalogError(error),
     async read(ctx) {
       const rows = (await facet.list(slot.market as MarketKey, ctx.port))
         .map((row) => catalogRowOf(row, slot.market, manifest));
@@ -171,6 +217,7 @@ function lakeSource(
     provides: ['ticker', 'assetClass', 'status', 'mintick'],
     cost: 'local',
     priority: (manifest.order ?? 1000) + 10,
+    classifyError: classifyCatalogError,
     async read(ctx) {
       const rows = await lakeIndex({ venue: map.venue, marketType: map.marketType });
       if (rows === undefined || rows.length === 0) throw new Error('湖名录为空');

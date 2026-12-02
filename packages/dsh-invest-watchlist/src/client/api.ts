@@ -80,6 +80,7 @@ export interface CatalogWarmInfo {
   readonly failures?: readonly {
     readonly venue: string;
     readonly message: string;
+    readonly blocked?: boolean;
   }[];
 }
 

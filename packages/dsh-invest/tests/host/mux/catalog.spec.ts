@@ -14,7 +14,7 @@ function service(): CatalogService {
     slotDecls: () => [], slots: () => [],
     revision: () => 1,
     scheduler: () => ({ running: true, pending: 0, active: 0, queued: 0, inflight: 0 }),
-    subscribe: () => () => {}, registerVenue: () => () => {}, slotForVenue: () => undefined,
+    subscribe: () => () => {}, registerVenue: () => () => {}, slotForVenue: () => undefined, resume: () => 0,
   };
 }
 

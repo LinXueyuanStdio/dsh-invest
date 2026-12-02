@@ -13,6 +13,7 @@ import type {
   CatalogRow,
   CatalogSnapshot,
 } from '../../shared/invest/catalog.ts';
+import { isCatalogBlockingError } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
 import { createWebSocketOpener } from '../feed/ws.ts';
 import type { CatalogArbiter } from './arbiter.ts';
@@ -158,15 +159,23 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     return input === undefined ? undefined : nextRefreshAt(input);
   };
 
-  /** 落一次失败：连续次数、最后一次错误、按错误类别的退避。 */
-  const recordFailure = (slot: string, code: string, message: string): number => {
+  /**
+   * 落一次失败。
+   *
+   * 配置/权限类错误不排下一次：直接标 blocked、清掉 next_refresh_at，等用户改配置、
+   * 换 token 或手动刷新。其它错误按类别退避。
+   * @returns 下一次时刻；暂停自动刷新时为 null。
+   */
+  const recordFailure = (slot: string, code: string, message: string): number | null => {
     const failures = (options.store.slot(slot)?.failures ?? 0) + 1;
-    const retryAt = now() + retryDelayMs({ failures, code });
+    const blocked = isCatalogBlockingError(code);
+    const retryAt = blocked ? null : now() + retryDelayMs({ failures, code });
     options.store.schedule(slot, {
       state: 'failed',
       nextRefreshAt: retryAt,
       error: { code, message, at: now() },
       failures,
+      blocked,
     });
     return retryAt;
   };
@@ -337,7 +346,9 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       };
       let hasPrimary = false;
       let failures = 0;
-      let lastFailure: { code: string; message: string } | undefined;
+      // 全部源都因配置/权限失败才暂停；只要有一个可重试的失败，就按退避再试。
+      let blockingFailure: { code: string; message: string } | undefined;
+      let transientFailure: { code: string; message: string } | undefined;
       for (const source of sources.slice(0, 3)) {
         if (attempted.has(source.id)) continue;
         if (hasPrimary && !overlayIds.has(source.id)) continue;
@@ -352,20 +363,26 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         } catch (error) {
           failures += 1;
           const code = source.classifyError?.(error) ?? 'upstream-error';
-          lastFailure = { code, message: error instanceof Error ? error.message : String(error) };
+          const failure = { code, message: error instanceof Error ? error.message : String(error) };
+          if (isCatalogBlockingError(code)) blockingFailure ??= failure;
+          else transientFailure = failure;
           options.store.record(slot, source.id, {
             at: now(), ms: 0, outcome: 'error', code,
           });
-          warn(`[catalog] ${slot} 读 ${source.id} 失败:${String(error)}`);
+          // 缺 token / 无权限是配置状态，不是运行期异常；调度页会显示 paused。
+          if (!isCatalogBlockingError(code)) {
+            warn(`[catalog] ${slot} 读 ${source.id} 失败:${String(error)}`);
+          }
         }
       }
       if (contributions.length === 0) {
-        const message = `${slot}: ${lastFailure?.message ?? `所有源失败（${String(failures)} 个）`}`;
+        const failure = transientFailure ?? blockingFailure;
+        const message = `${slot}: ${failure?.message ?? `所有源失败（${String(failures)} 个）`}`;
         lastError = message;
-        const retryAt = recordFailure(slot, lastFailure?.code ?? 'upstream-error', message);
+        const retryAt = recordFailure(slot, failure?.code ?? 'upstream-error', message);
         publish({
           type: 'slot', slot, state: 'failed', retryAt,
-          error: { code: lastFailure?.code ?? 'upstream-error', message, at: now() },
+          error: { code: failure?.code ?? 'upstream-error', message, at: now() },
           ...(current?.stale === true ? { stale: true } : {}),
         });
         settle(slot, undefined);
@@ -397,6 +414,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         nextRefreshAt: next ?? null,
         hardDeadlineAt: next === undefined ? null : next + decl.retention.hardTtlMs,
         failures: 0,
+        blocked: false,
       });
       const snapshot = options.store.snapshot(slot);
       publish({
@@ -427,7 +445,8 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     const group = groupOf(job.slot);
     if (groupBusy.has(group)) return false;
     const last = groupLastAt.get(group);
-    return last === undefined || now() - last >= groupSpacingMs;
+    // 手动/配置触发的刷新不等分组间隔；同组串行仍然保留。
+    return job.force || last === undefined || now() - last >= groupSpacingMs;
   };
 
   const startJob = (job: Job): void => {
@@ -569,6 +588,8 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
           enqueueWarm(decl.id);
           continue;
         }
+        // 配置/权限类错误：启动时不重排，等配置变化或手动刷新。
+        if (state.blocked === true) continue;
         // 旧行没有排期：排一次，提交后由时钟接管。
         if (state.nextRefreshAt === undefined) demand.set(decl.id, { force: true });
       }
