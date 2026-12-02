@@ -213,7 +213,7 @@ export async function readCalendar(
     .filter((date) => !openDates.has(date))
     .sort();
 
-  return { timezone, sessions, holidays };
+  return { timezone, sessions, holidays, ...(base?.firstDay === undefined ? {} : { firstDay: base.firstDay }) };
 }
 
 /**

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 湖日历补齐 1990–2023 的沪深休市日，周末从 1990 生成到 2030；A 股全历史回填不再对早期休市窗口逐标的取空页。
+
+
 - **history-only venue 补静态目录**：`eastmoney.index` / `eastmoney.board` /
   `eastmoney.world` / `eastmoney.hk.stock` / `eastmoney.us.stock` 各自挂上一份写死的
   港股/美股目录改为 `clist` 全量（`src/host/overseas-catalog.ts`）；指数/板块/全球指数

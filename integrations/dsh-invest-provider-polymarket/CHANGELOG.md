@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `createPolymarketLake` 改名 `createPolymarketDriver`（行为不变）。
+
+
 - 湖驱动与 `lake.caps.calendars` 显式提供 24×7 交易日历（UTC 全天开市）。
 
 - `profile` 增加结构化的 `prediction` 字段（结算时间与 closed），供图表面板倒计时/结算标记使用；既有 sections 不变。

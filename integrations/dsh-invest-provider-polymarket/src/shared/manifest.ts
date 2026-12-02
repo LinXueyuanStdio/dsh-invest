@@ -18,7 +18,7 @@ import { createPolymarketDetail } from '../host/detail.ts';
 import { createPolymarketHistory } from '../host/history.ts';
 import { createPolymarketSnapshot } from '../host/snapshot.ts';
 import { createPolymarketStream } from '../host/stream.ts';
-import { createPolymarketLake } from '../host/lake.ts';
+import { createPolymarketDriver } from '../host/lake.ts';
 import { createPolymarketPaperExecutor } from '../host/paper.ts';
 import { acceptsPolymarketTicker } from '../host/symbol.ts';
 import { createTokenResolver } from '../host/tokens.ts';
@@ -163,7 +163,7 @@ function polymarketLake(options: PolymarketManifestOptions, resolver: ReturnType
     },
     map: { venue: VENUE_ID, marketType: MARKET_KEY },
     create(port) {
-      const bars = createPolymarketLake(port, {
+      const bars = createPolymarketDriver(port, {
         catalog: {
           ...(options.gammaBase === undefined ? {} : { base: options.gammaBase }),
           ...(options.pages === undefined ? {} : { pages: options.pages }),

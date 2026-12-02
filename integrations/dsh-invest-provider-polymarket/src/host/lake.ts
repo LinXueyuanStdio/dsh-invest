@@ -38,7 +38,7 @@ const TF_MS: Readonly<Record<string, number>> = {
 };
 
 /** 造驱动的入参。 */
-export interface PolymarketLakeOptions {
+export interface PolymarketDriverOptions {
   readonly catalog?: CatalogOptions;
   readonly history?: HistoryOptions;
 }
@@ -49,9 +49,9 @@ export interface PolymarketLakeOptions {
  * @param options - origin/页数/时钟等可注入面。
  * @returns `BarSource` + 周期表。
  */
-export function createPolymarketLake(
+export function createPolymarketDriver(
   port: EgressPort,
-  options: PolymarketLakeOptions = {},
+  options: PolymarketDriverOptions = {},
 ): BarSource & { readonly timeframes: readonly Timeframe[] } {
   const catalog = createPolymarketCatalog(options.catalog);
   const history = createPolymarketHistory(options.history);

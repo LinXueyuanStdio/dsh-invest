@@ -145,6 +145,8 @@ export interface MarketCalendar {
   readonly timezone: string;
   readonly sessions: readonly MarketSession[];
   readonly holidays: readonly string[];
+  /** 首个交易日（`YYYY-MM-DD`）；给了之后它之前的日期一律不算开市。 */
+  readonly firstDay?: string;
 }
 
 /** 24x7 市场的日历；provider 仍须在驱动与 caps 里显式引用。 */
