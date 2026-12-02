@@ -37,6 +37,7 @@ import {
 } from '../model.ts';
 import { useAssetKit, type LocaleSource } from '../viewkit.ts';
 import { useAssetSettings, type AssetSettingsStore } from '../settings.ts';
+import { observePanelVisibility } from '../visibility.ts';
 import { AssetBook } from './book.tsx';
 import { AssetHero } from './hero.tsx';
 import { EmptyBlock } from './shared.tsx';
@@ -202,6 +203,22 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const { localeSource, settings, visible, onNotify, onOpenInstrument } = props;
   const { t, locale } = useAssetKit(localeSource);
   const prefs = useAssetSettings(settings);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  /*
+   * `visible` 只说明窗口有没有最小化；tab 切走、面板收起时两个挂载点都传 true。
+   * 根元素在不在视口里才是可靠信号 —— 不可见就退订，宿主那边也跟着停轮询。
+   */
+  const [panelVisible, setPanelVisible] = useState(true);
+  useEffect(() => {
+    const visibility = observePanelVisibility(() => rootRef.current);
+    setPanelVisible(visibility.isVisible());
+    const off = visibility.subscribe(setPanelVisible);
+    return () => {
+      off();
+      visibility.dispose();
+    };
+  }, []);
+  const pageVisible = visible && panelVisible;
 
   const tRef = useRef(t);
   tRef.current = t;
@@ -218,7 +235,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     props.portfolios,
     prefs.refreshSec,
     props.workspace,
-    visible,
+    pageVisible,
     unavailableText,
     notify,
   );
@@ -294,7 +311,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
 
   useEffect(() => {
     const api = props.liveSession;
-    if (!visible || api === undefined) return;
+    if (!pageVisible || api === undefined) return;
     let cancelled = false;
     void api.read().then((state) => {
       if (cancelled) return;
@@ -305,7 +322,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       setLive((prev) => ({ ...prev, running: state.running, error: undefined }));
     });
     return () => { cancelled = true; };
-  }, [props.liveSession, visible, liveAttempt]);
+  }, [props.liveSession, pageVisible, liveAttempt]);
 
   const openLive = (): void => {
     const api = props.liveSession;
@@ -452,6 +469,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
 
   return (
     <div
+      ref={rootRef}
       className="dsh-invest-asset-root"
       data-density={prefs.density}
       data-locale={locale}
