@@ -7,6 +7,8 @@ import type {
   ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionSnapshot } from 'dsh-invest-executor-session-projection';
+import { actionFactsOf, type ActionFact } from './action-facts.ts';
+import { EMPTY_SCHEDULER, schedulerFactsOf, schedulerStateOf, type SchedulerState } from './scheduler-facts.ts';
 
 export type ExecutorSessionStatus = 'created' | 'running' | 'stopped' | 'failed';
 export type ActionActor = ActionCall['actor'];
@@ -462,121 +464,6 @@ function scheduleFromHeader(header: ExecutorSessionHeader): ClockSchedule | unde
   return undefined;
 }
 
-interface SchedulerFacts {
-  status: ClockView['status'];
-  nextAt: number | null;
-  lastTickAt: number | null;
-  lastCause: ClockView['lastCause'];
-  coalescedCount: number;
-  barCount: number;
-}
-
-/** 调度事实全部在 `scheduler/*` 事件里；header 只提供周期。 */
-function schedulerOf(events: readonly ExecutorEvent[], status: ExecutorSessionStatus): SchedulerFacts {
-  let nextAt: number | null = null;
-  let lastTickAt: number | null = null;
-  let lastCause: ClockView['lastCause'] = null;
-  let coalescedCount = 0;
-  let barCount = 0;
-  let running = false;
-  let stopped = false;
-  for (const event of events) {
-    const data = plain(event.data);
-    switch (event.type) {
-      case 'scheduler/armed':
-        running = true;
-        stopped = false;
-        nextAt = numberField(data?.['nextAt']) ?? nextAt;
-        break;
-      case 'scheduler/tick':
-        running = true;
-        lastTickAt = numberField(data?.['at']) ?? event.at;
-        /*
-         * tick 带 nextAt 时用它；没带（旧日志 / 假时钟）就保留上一次的 —— 之前这里
-         * `?? null` 会把每个运行中的会话在第一次 tick 之后读成「没有下次调度」，
-         * footer 的倒计时于是停在「—」，看起来像时钟自己停了。every 调度的旧日志
-         * 仍能由客户端按 lastTickAt 往前滚。
-         */
-        nextAt = numberField(data?.['nextAt']) ?? nextAt;
-        lastCause = typeof data?.['cause'] === 'string' ? data['cause'] as SchedulerFacts['lastCause'] : null;
-        coalescedCount = numberField(data?.['coalescedCount']) ?? coalescedCount;
-        barCount = numberField(data?.['barCount']) ?? barCount;
-        break;
-      case 'scheduler/coalesced':
-        coalescedCount += 1;
-        break;
-      case 'scheduler/stopped':
-        stopped = true;
-        running = false;
-        nextAt = null;
-        break;
-      default:
-        break;
-    }
-  }
-  const clock: ClockView['status'] = stopped ? 'stopped'
-    : running ? 'running'
-      : status === 'stopped' || status === 'failed' ? 'stopped' : 'idle';
-  return { status: clock, nextAt, lastTickAt, lastCause, coalescedCount, barCount };
-}
-
-interface ActionFacts {
-  readonly name: string;
-  readonly actor: ActionActor;
-  readonly admission: ActionAdmission;
-  readonly target: ActionTarget;
-  readonly args: unknown;
-  readonly rationale?: string;
-  readonly time: number;
-  readonly result?: 'accepted' | 'rejected' | 'unknown';
-}
-
-/** actionId → 调用事实；审批与 inbox 都要回指被审/被调的动作。 */
-function actionsOf(events: readonly ExecutorEvent[]): Map<string, ActionFacts> {
-  const facts = new Map<string, ActionFacts>();
-  for (const event of events) {
-    if (event.type !== 'action/call') continue;
-    const data = plain(event.data);
-    const actionId = textOf(data?.['actionId']);
-    const name = textOf(data?.['name']);
-    const actor = data?.['actor'];
-    const admission = data?.['admission'];
-    const target = plain(data?.['target']);
-    if (actionId === undefined || name === undefined) continue;
-    if (actor !== 'human' && actor !== 'agent' && actor !== 'loop' && actor !== 'automation') continue;
-    if (admission !== 'immediate' && admission !== 'next-step' && admission !== 'next-turn' && admission !== 'inject') continue;
-    if (target === undefined) continue;
-    const targetValue: ActionTarget = target['kind'] === 'executor'
-      && typeof target['executorId'] === 'string' && typeof target['accountId'] === 'string'
-      ? { kind: 'executor', executorId: target['executorId'], accountId: target['accountId'] }
-      : { kind: 'compose' };
-    facts.set(actionId, {
-      name,
-      actor,
-      admission,
-      target: targetValue,
-      args: data?.['args'],
-      ...(typeof data?.['rationale'] === 'string' ? { rationale: data['rationale'] } : {}),
-      time: event.at,
-    });
-    continue;
-  }
-  for (const event of events) {
-    const data = plain(event.data);
-    const actionId = textOf(data?.['actionId']);
-    if (actionId === undefined) continue;
-    const factsOfAction = facts.get(actionId);
-    if (factsOfAction === undefined) continue;
-    const result = event.type === 'action/result'
-      ? (data?.['status'] === 'accepted' || data?.['status'] === 'rejected' || data?.['status'] === 'unknown'
-        ? data['status'] as ActionFacts['result'] : 'unknown')
-      : event.type === 'action/rejected' ? 'rejected' : undefined;
-    if (result === undefined) continue;
-    facts.set(actionId, { ...factsOfAction, result });
-  }
-  return facts;
-}
-
 /** book/snapshot 的仓位/余额是本仓写入的已知形状（adapter 侧），坏行只丢自己。 */
 interface BookFacts {
   readonly positions: readonly PositionView[];
@@ -623,7 +510,7 @@ function bookOf(snapshot: ExecutorSessionSnapshot): BookFacts {
 
 /** 一条 `action/call` 里的下单参数 → 审批卡上的拟下单行；只读，不写入任何事实。 */
 function approvalOrderView(
-  action: ActionFacts,
+  action: ActionFact,
   approvalId: string,
   fallbackMode: ExecutorMode,
 ): OrderView | undefined {
@@ -654,8 +541,11 @@ export interface ExecutorSessionViewInput {
   readonly executorSessionId: string;
   readonly header: ExecutorSessionHeader;
   readonly snapshot: ExecutorSessionSnapshot;
-  /** 完整日志：action 回指与调度事实不在快照里，只能从事件读。 */
-  readonly events: readonly ExecutorEvent[];
+  /** 完整日志；与 eventTimes/actionFacts/scheduler 互斥，后三者给了就不再折它。 */
+  readonly events?: readonly ExecutorEvent[];
+  readonly eventTimes?: ReadonlyMap<number, number>;
+  readonly actionFacts?: ReadonlyMap<string, ActionFact>;
+  readonly scheduler?: SchedulerState;
   readonly actions: readonly ActionListingWithCapabilities[];
   readonly now: number;
   readonly labels?: Readonly<Record<string, string>>;
@@ -671,9 +561,9 @@ export interface ExecutorSessionViewInput {
 
 export function createExecutorSessionView(input: ExecutorSessionViewInput): ExecutorSessionView {
   const { header, snapshot } = input;
-  const eventTimes = new Map(input.events.map((event) => [event.seq, event.at]));
+  const eventTimes = input.eventTimes ?? new Map((input.events ?? []).map((event) => [event.seq, event.at]));
   const book = bookOf(snapshot);
-  const actionsFacts = actionsOf(input.events);
+  const actionsFacts = input.actionFacts ?? actionFactsOf(input.events ?? []);
   const modeOf = (target: ActionTarget): ExecutorMode => target.kind === 'executor'
     ? header.accounts.find((entry) => entry.executorId === target.executorId && entry.accountId === target.accountId)?.mode ?? 'paper'
     : 'paper';
@@ -884,9 +774,9 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   };
 
   const schedule = scheduleFromHeader(header);
-  const scheduler = schedulerOf(input.events, snapshot.state);
+  const scheduler = input.scheduler ?? schedulerStateOf(input.events ?? [], EMPTY_SCHEDULER);
   const clock: ClockView = {
-    status: scheduler.status,
+    status: schedulerFactsOf(scheduler, snapshot.state),
     scheduleKind: schedule?.kind ?? null,
     ...(schedule === undefined ? {} : { schedule }),
     nextAt: scheduler.nextAt,

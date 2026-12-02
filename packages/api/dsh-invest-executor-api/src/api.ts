@@ -19,11 +19,25 @@ import {
   type ExecutorSessionSummaryView,
   type ExecutorSessionView,
 } from './view.ts';
-import { selectHistoryPage, type ExecutorHistoryPage, type ExecutorHistoryRequest, type SelectedHistoryPage } from './history.ts';
-import { turnsOf } from './turn-outline.ts';
-import { buildExecutorChatBaseline } from './chat-baseline.ts';
+import {
+  HISTORY_MAX_EVENTS,
+  HISTORY_MIN_EVENTS,
+  selectHistoryPage,
+  type ExecutorHistoryPage,
+  type ExecutorHistoryRequest,
+  type SelectedHistoryPage,
+} from './history.ts';
+import { chatBaselineOf } from './chat-baseline.ts';
 import type { ExecutorChatBaseline, ExecutorJournalFrame, ExecutorProjectionsBaseline } from './journal.ts';
-import type { ExecutorSessionRecord, ExecutorSessionSource } from './source.ts';
+import type { ExecutorProjectionPort, ExecutorSessionRecord, ExecutorSessionSource } from './source.ts';
+import {
+  PROJECTION_STATE_VERSION,
+  checkpointStateOf,
+  checkpointStateOfRecord,
+  foldCheckpoint,
+  headerDigest,
+  type ProjectionCheckpointState,
+} from './checkpoint.ts';
 
 export type ExecutorViewEvent =
   | { readonly seq: number; readonly type: 'view/replace'; readonly view: ExecutorSessionView }
@@ -58,6 +72,8 @@ export interface ExecutorApiOptions {
   readonly executorMarketTypeOf?: (executorId: string) => string | undefined;
   /** 执行器 id → 记账币；给没有 book 快照的账户兜底 currency。 */
   readonly executorSettleCurrencyOf?: (executorId: string) => string | undefined;
+  /** 投影检查点；缺席时每次冷折（测试/只读导出）。 */
+  readonly projection?: ExecutorProjectionPort;
 }
 
 const DEFAULT_POLL_MS = 500;
@@ -136,9 +152,13 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeo
 
 interface SessionReplay {
   readonly lastSeq: number;
+  readonly state: ProjectionCheckpointState;
+  /** 检查点之后的尾部；没有检查点时为整份日志。 */
   readonly events: readonly ExecutorEvent[];
   view?: ExecutorSessionView;
   viewActionsKey?: string;
+  /** 最近一次落盘的检查点 seq；没有落盘时 0。 */
+  checkpointedAt: number;
 }
 
 const MAX_SESSION_REPLAYS = 64;
@@ -153,24 +173,116 @@ function patchOf(previous: ExecutorSessionView, next: ExecutorSessionView): Part
   return patch as Partial<ExecutorSessionView>;
 }
 
+const CHECKPOINT_EVERY = 200;
+
+function readRange(
+  record: ExecutorSessionRecord,
+  fromSeq: number,
+  toSeq?: number,
+): Promise<ExecutorEvent[]> {
+  const work = async (): Promise<ExecutorEvent[]> => {
+    const events: ExecutorEvent[] = [];
+    for await (const event of record.events({
+      fromSeq,
+      ...(toSeq === undefined ? {} : { toSeq }),
+    })) {
+      if (event.seq < fromSeq) continue;
+      if (toSeq !== undefined && event.seq > toSeq) continue;
+      events.push(event);
+    }
+    return events;
+  };
+  return work();
+}
+
 export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi {
   const now = options.now ?? Date.now;
   const replays = new Map<string, SessionReplay>();
 
+  const baselineStateOf = (state: ProjectionCheckpointState): {
+    turns: ProjectionCheckpointState['turns'];
+    actions: ReadonlyMap<string, import('./action-facts.ts').ActionFact>;
+    orders: ProjectionCheckpointState['snapshot']['orders'];
+    approvals: ProjectionCheckpointState['snapshot']['approvals'];
+    eventTimes: ProjectionCheckpointState['eventTimes'];
+  } => ({
+    turns: state.turns,
+    actions: new Map(state.actions.map((action) => [action.actionId, action])),
+    orders: state.snapshot.orders,
+    approvals: state.snapshot.approvals,
+    eventTimes: state.eventTimes,
+  });
+
+  const writeCheckpoint = async (
+    record: ExecutorSessionRecord,
+    state: ProjectionCheckpointState,
+    asOfSeq: number,
+  ): Promise<void> => {
+    const port = options.projection;
+    if (port === undefined) return;
+    await port.write({
+      sessionId: record.id,
+      asOfSeq,
+      kind: 'full',
+      stateVersion: PROJECTION_STATE_VERSION,
+      headerDigest: headerDigest(record.header),
+      payload: state,
+      chatBaseline: chatBaselineOf(baselineStateOf(state), asOfSeq),
+    }).catch(() => undefined);
+  };
+
   const replayOf = async (record: ExecutorSessionRecord): Promise<SessionReplay> => {
     const lastSeq = record.lastSeq?.();
-    if (lastSeq !== undefined) {
-      const cached = replays.get(record.id);
-      if (cached !== undefined && cached.lastSeq === lastSeq) {
-        replays.delete(record.id);
-        replays.set(record.id, cached);
-        return cached;
+    const cached = replays.get(record.id);
+    if (cached !== undefined && lastSeq !== undefined && cached.lastSeq === lastSeq) {
+      replays.delete(record.id);
+      replays.set(record.id, cached);
+      return cached;
+    }
+    if (cached !== undefined && lastSeq !== undefined && cached.lastSeq < lastSeq) {
+      const delta = await readRange(record, cached.lastSeq + 1, lastSeq);
+      if (delta.length > 0) {
+        const state = foldCheckpoint(cached.state, delta, { purpose: record.header.purpose });
+        const entry: SessionReplay = {
+          lastSeq,
+          state,
+          events: delta,
+          checkpointedAt: cached.checkpointedAt,
+        };
+        if (lastSeq - entry.checkpointedAt >= CHECKPOINT_EVERY) {
+          await writeCheckpoint(record, state, lastSeq);
+          entry.checkpointedAt = lastSeq;
+        }
+        replays.set(record.id, entry);
+        return entry;
       }
     }
-    const events: ExecutorEvent[] = [];
-    for await (const event of record.events({ fromSeq: 0 })) events.push(event);
-    const entry: SessionReplay = { lastSeq: Math.max(lastSeq ?? 0, events.at(-1)?.seq ?? 0), events };
+    const digest = headerDigest(record.header);
+    const saved = await options.projection?.read(record.id).catch(() => undefined);
+    const savedState = saved === undefined || saved.headerDigest !== digest || saved.stateVersion !== PROJECTION_STATE_VERSION
+      ? undefined
+      : checkpointStateOfRecord(saved.payload);
+    let state: ProjectionCheckpointState;
+    let events: readonly ExecutorEvent[];
+    if (saved !== undefined && savedState !== undefined && saved.asOfSeq <= (lastSeq ?? saved.asOfSeq)) {
+      events = await readRange(record, saved.asOfSeq + 1, lastSeq);
+      state = foldCheckpoint(savedState, events, { purpose: record.header.purpose });
+    } else {
+      events = await readRange(record, 0, lastSeq);
+      state = checkpointStateOf(events, { purpose: record.header.purpose });
+    }
+    const resolvedLast = Math.max(lastSeq ?? 0, state.snapshot.asOfSeq);
+    const entry: SessionReplay = {
+      lastSeq: resolvedLast,
+      state,
+      events,
+      checkpointedAt: saved?.asOfSeq ?? 0,
+    };
     if (lastSeq !== undefined) {
+      if (resolvedLast - entry.checkpointedAt >= CHECKPOINT_EVERY) {
+        await writeCheckpoint(record, state, resolvedLast);
+        entry.checkpointedAt = resolvedLast;
+      }
       replays.set(record.id, entry);
       while (replays.size > MAX_SESSION_REPLAYS) {
         const oldest = replays.keys().next().value;
@@ -188,13 +300,13 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       replay.view = createExecutorSessionView({
         executorSessionId: record.id,
         header: record.header,
-        // header 的出生名单不在事件里：不传的话，「agent 刚 create、还没写 link 事件」这段
-        // 会被读成「未连接」，而写侧（service 的闸门）早就把它当成已连接的会话。
-        snapshot: projectExecutorSession(replay.events, { agents: record.header.agents }),
-        events: replay.events,
+        snapshot: replay.state.snapshot,
+        eventTimes: new Map(Object.entries(replay.state.eventTimes).map(([seq, at]) => [Number(seq), at])),
+        actionFacts: new Map(replay.state.actions.map((action) => [action.actionId, action])),
+        scheduler: replay.state.scheduler,
         actions,
         now: now(),
-        turns: turnsOf(replay.events),
+        turns: replay.state.turns,
         ...(options.executorMarketTypeOf === undefined ? {} : { executorMarketTypeOf: options.executorMarketTypeOf }),
         ...(options.executorSettleCurrencyOf === undefined ? {} : { executorSettleCurrencyOf: options.executorSettleCurrencyOf }),
       });
@@ -213,25 +325,56 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
     history: historyWindow(page),
   });
 
-  const tailPage = (events: readonly ExecutorEvent[]): SelectedHistoryPage => {
-    const end = events.at(-1)?.seq ?? 0;
-    return selectHistoryPage(events, { beforeSeq: end + 1, throughSeq: end });
+  /** 一页：只读这个窗口，不读整份日志。 */
+  const pageOf = async (
+    record: ExecutorSessionRecord,
+    lastSeq: number,
+    request?: ExecutorHistoryRequest,
+  ): Promise<SelectedHistoryPage> => {
+    const beforeSeq = request?.beforeSeq ?? lastSeq + 1;
+    const throughSeq = request?.throughSeq ?? Math.max(0, beforeSeq - 1);
+    const maxEvents = Math.max(1, request?.maxEvents ?? HISTORY_MAX_EVENTS);
+    const fromSeq = Math.max(1, throughSeq - maxEvents - HISTORY_MIN_EVENTS + 1);
+    const window = await readRange(record, fromSeq, throughSeq);
+    const page = selectHistoryPage(window, {
+      ...(request ?? {}),
+      beforeSeq,
+      throughSeq,
+    });
+    return {
+      ...page,
+      totalEvents: lastSeq,
+      hasMore: page.firstSeq > 1,
+    };
   };
 
-  const baselineOf = (events: readonly ExecutorEvent[], asOfSeq: number): ExecutorChatBaseline =>
-    buildExecutorChatBaseline(events, asOfSeq);
+  const baselineAt = async (
+    record: ExecutorSessionRecord,
+    replay: SessionReplay,
+    asOfSeq: number,
+  ): Promise<ExecutorChatBaseline> => {
+    if (asOfSeq >= replay.lastSeq) return chatBaselineOf(baselineStateOf(replay.state), asOfSeq);
+    const saved = await options.projection?.readAt(record.id, asOfSeq).catch(() => undefined);
+    const savedState = saved === undefined
+      || saved.headerDigest !== headerDigest(record.header)
+      || saved.stateVersion !== PROJECTION_STATE_VERSION
+      ? undefined
+      : checkpointStateOfRecord(saved.payload);
+    if (saved !== undefined && savedState !== undefined) {
+      const tail = await readRange(record, saved.asOfSeq + 1, asOfSeq);
+      const state = foldCheckpoint(savedState, tail, { purpose: record.header.purpose });
+      return chatBaselineOf(baselineStateOf(state), asOfSeq);
+    }
+    const prefix = await readRange(record, 0, asOfSeq);
+    return chatBaselineOf(baselineStateOf(checkpointStateOf(prefix, { purpose: record.header.purpose })), asOfSeq);
+  };
 
   return {
     async snapshot(executorSessionId, request) {
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       const replay = await replayOf(record);
-      const end = replay.events.at(-1)?.seq ?? 0;
-      const page = selectHistoryPage(replay.events, {
-        beforeSeq: request?.beforeSeq ?? end + 1,
-        throughSeq: request?.throughSeq ?? end,
-        ...(request === undefined ? {} : request),
-      });
+      const page = await pageOf(record, replay.lastSeq, request);
       return windowViewOf(record, replay, page);
     },
 
@@ -239,12 +382,12 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       const replay = await replayOf(record);
-      const page = selectHistoryPage(replay.events, request);
+      const page = await pageOf(record, replay.lastSeq, request);
       return {
         ...historyWindow(page),
         asOfSeq: page.asOfSeq,
         activity: page.events.map(activityOf),
-        chatBaseline: baselineOf(replay.events, page.asOfSeq),
+        chatBaseline: await baselineAt(record, replay, page.asOfSeq),
       };
     },
 
@@ -256,23 +399,17 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       if (!Number.isSafeInteger(fromSeq) || fromSeq < 0) throw new ExecutorApiError('bad-from-seq', String(fromSeq));
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
-      const all = (await replayOf(record)).events;
-      const eof = all.at(-1)?.seq ?? 0;
-      // 页尾 baseline：客户端先渲染这一页，再按 entry 追增量。
-      const tail = selectHistoryPage(all, { beforeSeq: eof + 1, throughSeq: eof });
+      const replay = await replayOf(record);
+      const tail = await pageOf(record, replay.lastSeq);
       let cursor = tail.events.at(-1)?.seq ?? 0;
-      const view = {
-        ...structuredClone(refreshTimedFields(baseViewOf(record, await replayOf(record)), now())),
-        activity: tail.events.map(activityOf),
-        history: historyWindow(tail),
-      };
+      const view = windowViewOf(record, replay, tail);
       yield {
         type: 'opened',
         cursor,
         entries: tail.events.map(activityOf),
         hasMore: tail.hasMore,
         projections: projectionsOf(view),
-        chatBaseline: baselineOf(all, eof),
+        chatBaseline: chatBaselineOf(baselineStateOf(replay.state), replay.lastSeq),
       };
       if (options.live !== true) return;
       const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
@@ -299,8 +436,9 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       let replay = await replayOf(record);
-      let view = windowViewOf(record, replay, tailPage(replay.events));
-      yield { seq: replay.events.at(-1)?.seq ?? 0, type: 'view/replace', view };
+      let page = await pageOf(record, replay.lastSeq);
+      let view = windowViewOf(record, replay, page);
+      yield { seq: replay.lastSeq, type: 'view/replace', view };
       if (options.live !== true) return;
       const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
       for (;;) {
@@ -313,16 +451,16 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         }
         if (next === replay) continue;
         replay = next;
-        const nextView = windowViewOf(record, replay, tailPage(replay.events));
+        page = await pageOf(record, replay.lastSeq);
+        const nextView = windowViewOf(record, replay, page);
         const patch = patchOf(view, nextView);
         view = nextView;
         const keys = Object.keys(patch);
         if (keys.length === 0) continue;
-        // 变化太大时整帧替换比一条大 patch 更便宜；小变化才走 patch。
         if (keys.length > 8) {
-          yield { seq: replay.events.at(-1)?.seq ?? 0, type: 'view/replace', view: nextView };
+          yield { seq: replay.lastSeq, type: 'view/replace', view: nextView };
         } else {
-          yield { seq: replay.events.at(-1)?.seq ?? 0, type: 'view/patch', patch };
+          yield { seq: replay.lastSeq, type: 'view/patch', patch };
         }
       }
     },
