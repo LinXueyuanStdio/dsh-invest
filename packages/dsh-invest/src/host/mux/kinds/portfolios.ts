@@ -1,8 +1,9 @@
 /**
  * 组合视图 kind：一个工作区的账户/策略切片，宿主侧派生后按变更推送。
  *
- * 身份只含**工作区与节流值**：页面 id、订阅 id 都不进身份，两个窗口看同一份组合
- * 必须命中一条上游。`refreshSec` 是推送节流的下限（与 `quotes` 同义），不是轮询间隔。
+ * 身份只含**工作区与刷新周期**：页面 id、订阅 id 都不进身份，两个窗口看同一份组合
+ * 必须命中一条上游。`refreshSec` 是宿主重读上游的周期，也是两帧之间的最小间隔 ——
+ * 组合里的现价与未实现盈亏会随行情自己动，不能等写入事件。
  *
  * @module dsh-invest/host/mux/kinds/portfolios
  */
@@ -22,7 +23,7 @@ export const PORTFOLIOS_KIND_INFO: KindInfo = {
 
 /** 归一后的 key。 */
 export interface PortfoliosKey {
-  /** 客户端要的最小推送间隔（秒）；宿主不会比它更快。 */
+  /** 重读周期（秒）；宿主按它轮询，不会比它更快。 */
   readonly refreshSec: number;
   /** 页面声明的工作区绝对路径；缺省按会话解析。 */
   readonly workspace?: string;

@@ -114,6 +114,22 @@ describe('组合：account 切片', () => {
     expect(view.reconciliation).toBeUndefined();
   });
 
+  it('空头的名义价值带负号,敞口与权重都按方向算', () => {
+    const view = buildAccountPortfolio({
+      accountId: 'a1',
+      label: 'Perp',
+      asOf: 1,
+      cash: 0,
+      equity: 100,
+      positions: [{ instrumentId: 'ETH/USDT:USDT', qty: -2, avgPrice: 50, markPrice: 40, notional: 80 }],
+      realizedPnl: 0,
+    });
+    expect(view.positions[0]?.notional).toBe(-80);
+    expect(view.positions[0]?.weight).toBe(-0.8);
+    expect(view.exposure).toEqual({ net: -80, gross: 80 });
+    expect(view.unrealizedPnl).toBe(20);
+  });
+
   it('没有权益时权重是 0，而不是 NaN', () => {
     const view = buildAccountPortfolio({ accountId: 'a1', label: 'Paper', asOf: 1, cash: 0, positions, realizedPnl: 0 });
     expect(view.positions.map((position) => position.weight)).toEqual([0, 0]);

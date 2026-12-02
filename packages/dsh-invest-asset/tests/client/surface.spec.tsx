@@ -432,6 +432,18 @@ describe('多个组合', () => {
     // 两个账户都有差额时,对账表才需要账户列。
     expect(view.query('.dsh-invest-asset-recon thead')?.textContent)
       .toContain(DICT_EN['asset.recon.portfolio']);
+
+    // 再点一次已经展开的行:全部收起,不会自动弹回第一个。
+    await flush(() => { (after[1] as HTMLElement).click(); });
+    const collapsed = view.queryAll('.dsh-invest-asset-book-row');
+    expect(collapsed.every((row) => row.getAttribute('aria-expanded') === 'false')).toBe(true);
+    expect(collapsed.every((row) => row.getAttribute('aria-controls') === null)).toBe(true);
+    expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(0);
+
+    // 收起状态下再点一行还能展开。
+    await flush(() => { (collapsed[0] as HTMLElement).click(); });
+    expect(view.queryAll('.dsh-invest-asset-book-row')[0]?.getAttribute('aria-expanded')).toBe('true');
+    expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(2);
   });
 
   it('列头给数字命名;计算时间一致时不逐行重复', async () => {

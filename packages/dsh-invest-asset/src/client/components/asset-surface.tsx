@@ -4,8 +4,9 @@
  * 数据态约定沿用仓库约定:这是**展示面** —— 还没读到数据也把 hero 画出来,数字位画
  * `—`,并给一句可断言的状态文本;读失败给可重试的横幅,重试点跟着失败点走。
  *
- * 数据来自 `ctx.invest.portfolios`：宿主首帧读一次组合，之后按成交与账户/策略变更
- * 推送。这里不重算组合:账户/策略两种切片由核心派生,本组件只挑选、汇总与格式化。
+ * 数据来自 `ctx.invest.portfolios`：宿主首帧读一次组合，之后按周期重读（标记价会
+ * 自己动，不能等写入事件）。这里不重算组合:账户/策略两种切片由核心派生,本组件只
+ * 挑选、汇总与格式化。
  *
  * @module dsh-invest-asset/client/components/asset-surface
  */
@@ -98,7 +99,7 @@ function initialState(): SurfaceState {
  * 订阅组合视图。
  *
  * 一条订阅覆盖整个挂载期：首帧由宿主立刻给（一次 `portfolioViews()`），之后按
- * `refreshSec` 节流推送。窗口不可见时退订，恢复时重新订阅拿最新一帧。
+ * `refreshSec` 周期重读。窗口不可见时退订，恢复时重新订阅拿最新一帧。
  */
 function usePortfolios(
   api: InvestPortfoliosApi | undefined,
@@ -230,7 +231,11 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const [liveAttempt, setLiveAttempt] = useState(0);
   const [slice, setSlice] = useState<AssetSlice>('account');
   const [autoSlice, setAutoSlice] = useState<AssetSlice | undefined>(undefined);
-  const [expanded, setExpanded] = useState<Record<AssetSlice, string | undefined>>({
+  /*
+   * `undefined` = 还没选过，落到第一个组合；`null` = 用户把这一侧全收起了。
+   * 两者不能合并：同一次挂载里，收起到 0 个之后不该被下一帧数据重新撑开。
+   */
+  const [expanded, setExpanded] = useState<Record<AssetSlice, string | null | undefined>>({
     account: undefined,
     strategy: undefined,
   });
@@ -252,7 +257,12 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const reconRows = prefs.showReconciliation ? reconciliationRowsOf(views) : [];
   const hasRecon = reconRows.length > 0;
   const failures = state.data?.failures ?? NO_FAILURES;
-  const expandedId = current.find((view) => view.id === expanded[slice])?.id ?? current[0]?.id;
+  const chosen = expanded[slice];
+  const expandedId = chosen === undefined
+    ? current[0]?.id
+    : chosen === null
+      ? undefined
+      : current.find((view) => view.id === chosen)?.id ?? current[0]?.id;
 
   /*
    * 倒计时是**后台**的:窗口最小化、页面不可见都不暂停,到点就消失;
@@ -424,7 +434,9 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         <AssetBook
           views={current}
           {...(expandedId === undefined ? {} : { expandedId })}
-          onExpand={(id) => { setExpanded((old) => ({ ...old, [slice]: id })); }}
+          onExpand={(id) => {
+            setExpanded((old) => ({ ...old, [slice]: expandedId === id ? null : id }));
+          }}
           t={t}
           locale={locale}
           sort={positionSort}
