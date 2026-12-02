@@ -4241,6 +4241,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return executorStackFor(await liveWorkspaceFor(fallbackRoot), liveDataDir());
   }
 
+  /*
+   * 预热：宿主重启后第一条实盘页面请求要等 buildExecutors + recover/reconcile，
+   * 5 秒的读超时会先到。启动时如果已有 running 的 live，就先把栈建起来，
+   * `restoreRunning` 在后台把它接上；页面之后再打开就不用等这段。
+   */
+  void (async () => {
+    if (!existsSync(join(liveDataDir(), 'sessions.sqlite'))) return;
+    const stat = await livePersistenceFor().stat(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
+    if (stat?.state !== 'running') return;
+    const header = await livePersistenceFor().readHeader(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
+    const workspace = header === undefined ? undefined : liveWorkspaceOf(header);
+    if (workspace !== undefined) executorStackFor(workspace, liveDataDir());
+  })().catch((error: unknown) => {
+    log.warn(`[dsh-invest] live session prewarm failed:${describeError(error)}`);
+  });
+
   const executorHostFor = (root: string): ExecutorSessionHost => executorStackFor(root).host;
   /**
    * 一条会话的 v2 读取面。
