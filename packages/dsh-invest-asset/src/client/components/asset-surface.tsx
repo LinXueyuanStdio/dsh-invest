@@ -463,6 +463,8 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
             <button
               type="button"
               className={`dsh-invest-asset-live-button${live.running ? ' is-running' : ''}`}
+              data-testid="asset-live-button"
+              data-state={live.running ? 'running' : 'idle'}
               disabled={live.busy}
               onClick={openLive}
             >
@@ -499,7 +501,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       </div>
 
       {live.error === undefined ? null : (
-        <div className="dsh-invest-asset-note" role="status">{live.error}</div>
+        <div className="dsh-invest-asset-note" role="status" data-testid="asset-live-error">{live.error}</div>
       )}
 
       {autoSlice === undefined ? null : (
