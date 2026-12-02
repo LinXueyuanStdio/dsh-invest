@@ -14,7 +14,7 @@ import { createEastmoneyOrderBookStream } from '../host/orderbook-stream.ts';
 import { createEastmoneyQuoteFacet } from '../host/datasets.ts';
 import { eastmoneyExecutionFacet } from '../host/execution.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
-import { createEastmoneyEtfDriver, LAKE_CALENDAR, lakeMarketTypeOf } from '../host/lake.ts';
+import { createEastmoneyEtfDriver, lakeCalendarOf, lakeMarketTypeOf } from '../host/lake.ts';
 import { pacedFetch } from '../host/pacing.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, VENUES } from './descriptor.ts';
 import { eastmoneyIndexManifests } from './index-manifest.ts';
@@ -51,7 +51,7 @@ export function eastmoneyLakeFacet(venue: string): LakeFacet {
       markets: [lakeMarketTypeOf(venue)],
       kinds: ['trade'],
       weightPerMinute: 60,
-      calendars: { [lakeMarketTypeOf(venue)]: LAKE_CALENDAR },
+      calendars: { [lakeMarketTypeOf(venue)]: lakeCalendarOf(venue) },
     },
     map: { venue, marketType: lakeMarketTypeOf(venue) },
     create(port) {
