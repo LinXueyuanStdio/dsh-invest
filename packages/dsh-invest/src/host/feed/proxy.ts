@@ -68,13 +68,46 @@ export function parseProxyUrl(raw: string): ProxyEndpoint | undefined {
   return { host, port, authorization: `Basic ${btoa(credentials)}` };
 }
 
-/** 把 CONNECT 之后拿到的 socket 包成 TLS 客户端。 */
-function secureSocket(socket: Socket, servername: string): Promise<Socket> {
+/** 与 `openTunnel` 同形的取消错误:调用方按 `name` 区分中止与上游故障。 */
+function abortError(message: string): Error {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+}
+
+/**
+ * 把 CONNECT 之后拿到的 socket 包成 TLS 客户端。
+ *
+ * `signal` 必须覆盖这一步：代理收了 CONNECT、却不转发目标时，握手会一直等；
+ * 没有信号的话，调用方的超时只能盖住 CONNECT 与请求两段，整个读永远不返回。
+ * @param socket - 已连通的隧道。
+ * @param servername - 目标主机(IP 不发 SNI)。
+ * @param signal - 中止信号；触发时销毁隧道并 reject。
+ * @returns TLS 层 socket。
+ */
+function secureSocket(socket: Socket, servername: string, signal?: AbortSignal): Promise<Socket> {
   return new Promise((resolve, reject) => {
+    const cleanup = (): void => { signal?.removeEventListener('abort', onAbort); };
+    const onAbort = (): void => {
+      cleanup();
+      socket.destroy();
+      reject(abortError('代理 TLS 握手被取消。'));
+    };
+    if (signal?.aborted === true) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
     // 目标是 IP 时不能发 SNI(RFC 6066),Node 会警告并忽略 —— 这里直接不发。
     const options = isIP(servername) === 0 ? { socket, servername } : { socket };
-    const secure = tlsConnect(options, () => { resolve(secure); });
-    secure.once('error', reject);
+    const secure = tlsConnect(options, () => {
+      cleanup();
+      resolve(secure);
+    });
+    secure.once('error', (error) => {
+      cleanup();
+      reject(error);
+    });
   });
 }
 
@@ -381,7 +414,7 @@ export function createProxyFetch(proxy: ProxyEndpoint): (url: string, init?: Fet
       ? (target.protocol === 'https:' ? 443 : 80)
       : Number(target.port);
     const raw = await openTunnel(proxy, target.hostname, port, init.signal);
-    const socket = target.protocol === 'https:' ? await secureSocket(raw, target.hostname) : raw;
+    const socket = target.protocol === 'https:' ? await secureSocket(raw, target.hostname, init.signal) : raw;
     try {
       return await requestOver(socket, target, init);
     } finally {
