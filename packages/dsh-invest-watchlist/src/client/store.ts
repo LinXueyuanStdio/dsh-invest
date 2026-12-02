@@ -118,6 +118,12 @@ export interface WatchlistStoreOptions {
   readonly changesRetryMs?: number;
   /** 首帧缓存；缺省用进程内单例。 */
   readonly cache?: WatchlistCache;
+  /**
+   * 缓存键；缺省用 `scope`。
+   *
+   * 带工作区路径才能落盘(`workspace:<路径>`),也避免换个工作区读到别人的自选。
+   */
+  readonly cacheKey?: string;
 }
 
 /** 新增一条 membership 的入参。 */
@@ -279,8 +285,9 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    */
   let quotes: ReadonlyMap<string, WatchlistQuote> = new Map();
   /** 上一帧报价的时刻（`0` = 还没收到过）；只用来算实测间隔。 */
-  const seededDocument = cache.document(scope);
-  const seededQuotes = cache.quotes(scope);
+  const cacheKey = options.cacheKey ?? scope;
+  const seededDocument = cache.document(cacheKey);
+  const seededQuotes = cache.quotes(cacheKey);
   let lastQuoteAt = 0;
   /** 最近一次从服务端看到的 revision;写操作用它做 CAS(即使内容没变)。 */
   let latestRevision = seededDocument?.revision ?? 0;
@@ -441,7 +448,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const next = new Map(quotes);
     for (const quote of incoming) next.set(quote.instrumentId, quote);
     quotes = next;
-    cache.rememberQuotes(scope, [...next.values()]);
+    cache.rememberQuotes(cacheKey, [...next.values()]);
     commit({
       lastUpdated: at,
       ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
@@ -583,7 +590,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       }
       latestRevision = fresh.revision;
       hydrated = true;
-      cache.rememberDocument(scope, { document: fresh, revision: fresh.revision, source: result.source });
+      cache.rememberDocument(cacheKey, { document: fresh, revision: fresh.revision, source: result.source });
       const previous = snapshot.document;
       const source = result.source;
       const stale = source !== 'file';
@@ -651,7 +658,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       return false;
     }
     latestRevision = result.document.revision;
-    cache.rememberDocument(scope, {
+    cache.rememberDocument(cacheKey, {
       document: result.document,
       revision: result.document.revision,
       source: 'file',
