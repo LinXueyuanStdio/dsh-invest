@@ -5,6 +5,7 @@
  * 把 error + componentStack 打到 console 并给出可读错误态，避免整块投资面板白屏。
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { reportToHost } from './diagnostics.ts';
 
 interface Props { readonly children?: ReactNode }
 interface State { readonly error: Error | null }
@@ -16,6 +17,11 @@ export class ExecutorSessionBoundary extends Component<Props, State> {
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('[dsh-invest] executor session render failed:', error, info.componentStack);
+    // 生产构建只给得出 React 的数字错误码；组件栈是定位到具体区块的唯一线索。
+    reportToHost('ui.executor-session.render-error', {
+      message: error.message,
+      componentStack: info.componentStack ?? '',
+    });
   }
 
   private readonly retry = (): void => { this.setState({ error: null }); };
