@@ -31,7 +31,8 @@ export interface MarketInput {
   readonly kinds: readonly DataKind[];
   readonly label?: string;
   readonly timeframes?: readonly Timeframe[];
-  readonly calendar?: MarketCalendar;
+  /** 交易日历；必填，24x7 市场也要显式给。 */
+  readonly calendar: MarketCalendar;
   readonly volumeOf?: (symbol: string) => Promise<number | undefined>;
 }
 
@@ -45,15 +46,6 @@ const DAY_MINUTES = 24 * 60;
 
 /** 往前找已收盘 bar 的上限。超过一年没有交易日的日历只可能是配置错。 */
 const MAX_LOOKBACK_DAYS = 400;
-
-/** 缺省日历：UTC 全天开门。每次新建一份，避免两个市场共用同一组数组。 */
-function defaultCalendar(): MarketCalendar {
-  return {
-    timezone: 'UTC',
-    sessions: [{ open: '00:00', close: '24:00' }],
-    holidays: [],
-  };
-}
 
 const HOLIDAY = /^\d{4}-\d{2}-\d{2}$/;
 const CLOCK = /^(\d{2}):(\d{2})$/;
@@ -81,12 +73,16 @@ interface SessionBounds {
 }
 
 /**
- * 归一化一个市场：一次补齐 label / timeframes / calendar。
+ * 归一化一个市场：补齐 label / timeframes，校验日历。
  *
- * 日历在**这里**校验一次（时区、session 形状、假期形状），所以两个纯函数不必对
- * 每个调用点重证一遍；坏日历是注册期的配置错误，不该等到第一次 tick 才炸。
+ * 日历**必须由驱动提供**，这里不再补 24x7 缺省 —— 「忘了配」和「真的 24x7」不能
+ * 长得一样。日历在这里校验一次（时区、session 形状、假期形状），坏日历是注册期
+ * 的配置错误，不该等到第一次 tick 才炸。
  */
 export function createMarket(input: MarketInput): Market {
+  if (input.calendar === undefined) {
+    throw new TypeError(`lake: ${input.venue} · ${input.marketType} 没有交易日历`);
+  }
   const calendar = normalizeCalendar(input.calendar);
   return {
     venue: input.venue,
@@ -107,7 +103,7 @@ export function marketOfDriver(driver: MarketDriver, marketType: string): Market
     kinds: driver.kinds,
     ...(driver.label === undefined ? {} : { label: driver.label }),
     ...(driver.timeframes === undefined ? {} : { timeframes: driver.timeframes }),
-    ...(driver.calendar === undefined ? {} : { calendar: driver.calendar }),
+    calendar: driver.calendar,
     ...(driver.volumeOf === undefined ? {} : { volumeOf: driver.volumeOf }),
   });
 }
@@ -280,8 +276,8 @@ export function openRanges(market: Pick<Market, 'calendar'>, range: TimeRange): 
   return out;
 }
 
-function normalizeCalendar(input: MarketCalendar | undefined): MarketCalendar {
-  if (input === undefined) return defaultCalendar();
+function normalizeCalendar(input: MarketCalendar): MarketCalendar {
+  if (input === undefined) throw new TypeError('lake: 市场没有交易日历');
   try {
     formatterOf(input.timezone);
   } catch {

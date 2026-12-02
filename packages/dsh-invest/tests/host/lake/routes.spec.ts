@@ -26,6 +26,7 @@ import {
   setSuppression,
 } from '../../../src/host/lake/suppressions.ts';
 import { bar, dataFor, TF_MS, TIMEFRAMES, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 function fakeRes(): LakeResponseLike & { status: number; body: string } {
   const res = {
@@ -105,7 +106,9 @@ function deps(): LakeRouteDeps {
     writerPid: () => 4321,
     now: () => NOW,
     market: (venue, marketType) => (venue === 'binance' && marketType === 'usdm'
-      ? createMarket({ venue, marketType, kinds: ['trade'], timeframes: ['5m', '1h'] })
+      ? createMarket({ venue, marketType, kinds: ['trade'], timeframes: ['5m', '1h'],
+      calendar: ALWAYS_OPEN_CALENDAR,
+})
       : undefined),
     resolveSeries: async () => ['BTCUSDT', 'ETHUSDT'],
     seriesForIntent: async () => [],
@@ -173,7 +176,9 @@ function lakeDeps(root: string, cache: LakeCache, overrides: Partial<LakeRouteDe
     cache,
     warn: () => {},
     market: (venue, marketType) => (venue === 'binance' && marketType === 'usdm'
-      ? createMarket({ venue, marketType, kinds: ['trade'], timeframes: ['5m', '1h'] })
+      ? createMarket({ venue, marketType, kinds: ['trade'], timeframes: ['5m', '1h'],
+      calendar: ALWAYS_OPEN_CALENDAR,
+})
       : undefined),
     resolveSeries: async () => [],
     completions: { read: () => readCompletions(root) },
@@ -553,7 +558,9 @@ describe('lake download intents', () => {
       to: NOW - HOUR,
     }))), manySeries, '/lake/downloads/static', storeDeps(root, {
       // 这个用例要的是「序列数不设上限」，不是「能绕过市场能力」：让假市场声明支持全部周期。
-      market: () => createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: [...TIMEFRAMES] }),
+      market: () => createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: [...TIMEFRAMES],
+      calendar: ALWAYS_OPEN_CALENDAR,
+}),
     }));
     expect(manySeries.status).toBe(202);
   });
@@ -1250,6 +1257,7 @@ describe('lake 事实读接口', () => {
           kinds: ['trade'],
           timeframes: ['5m', '1h'],
           volumeOf: async (symbol) => volumes[symbol],
+          calendar: ALWAYS_OPEN_CALENDAR,
         })
         : undefined),
     });

@@ -34,6 +34,7 @@ import type {
 import { fmpDetailProvider } from '../host/detail.ts';
 import { fmpError } from '../host/errors.ts';
 import { createFmpDriver, WEIGHT_PER_MINUTE } from '../host/lake.ts';
+import { US_STOCK_CALENDAR } from './calendar.ts';
 import { fmpExecutionFacet } from '../host/execution.ts';
 import { createFmpVenue, type FmpVenueOptions } from '../host/venue.ts';
 import { fmpSymbolOf } from '../host/symbol.ts';
@@ -182,7 +183,12 @@ function detailOf(options: FmpVenueOptions): DetailFacet {
 /** 湖切面：复用旧驱动，caps 用规范 marketKey（`stock`）。 */
 function lakeOf(options: FmpVenueOptions): LakeFacet {
   return {
-    caps: { markets: ['stock'], kinds: ['trade'], weightPerMinute: WEIGHT_PER_MINUTE },
+    caps: {
+      markets: ['stock'],
+      kinds: ['trade'],
+      weightPerMinute: WEIGHT_PER_MINUTE,
+      calendars: { stock: US_STOCK_CALENDAR },
+    },
     map: { venue: SOURCE_ID, marketType: 'stock' },
     create(port: EgressPort) {
       const bars = createFmpDriver(port.fetchJson as never, {

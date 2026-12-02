@@ -15,6 +15,7 @@
 
 import type { BarSource, BarRequest, EgressPort, InstrumentFile, Timeframe } from 'dsh-invest';
 import { MARKET_KEY, VENUE_ID } from '../shared/descriptor.ts';
+import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { createPolymarketCatalog, type CatalogOptions } from './catalog.ts';
 import { createPolymarketHistory, type HistoryOptions } from './history.ts';
 import { PolymarketError } from './errors.ts';
@@ -58,6 +59,7 @@ export function createPolymarketLake(
     id: VENUE_ID,
     marketTypes: [MARKET_KEY],
     kinds: ['trade'],
+    calendar: TWENTY_FOUR_SEVEN_CALENDAR,
     timeframes: LAKE_TIMEFRAMES,
     // 事件合约没有成交的时段就是没有数据；空页是事实，不是缺口。
     emptyIsVerified: true,

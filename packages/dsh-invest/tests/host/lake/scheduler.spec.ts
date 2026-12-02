@@ -22,6 +22,7 @@ import type {
   VenueDriver,
   VenueErrorKind,
 } from '../../../src/host/lake/venues/types.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -88,6 +89,7 @@ function driverOf(options: {
       id: 'binance',
       marketTypes,
       kinds: ['trade'],
+      calendar: options.calendar ?? ALWAYS_OPEN_CALENDAR,
       limits: {
         weightPerMinute: options.weightPerMinute ?? 1200,
         cost: options.cost ?? (() => 1),
@@ -378,6 +380,53 @@ describe('lake scheduler', () => {
 
     await scheduler.tick();
     expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
+  it('窗口整段休市时按日历判 closed，不向驱动取空页，Intent 仍能结算', async () => {
+    const calendar = {
+      timezone: 'UTC',
+      sessions: [{ open: '09:00', close: '17:00' }],
+      holidays: ['2026-01-01', '2026-01-02', '2026-01-03'],
+    };
+    const fetchBars = vi.fn(async () => ({ records: [] }));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, calendar }),
+      fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 2 * DAY } })),
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).not.toHaveBeenCalled();
+    expect(await readChecks(root, { venue: 'binance', marketType: 'usdm' })).toEqual([]);
+    expect(await readAttempts(root)).toEqual([]);
+
+    await scheduler.tick();
+    expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
+  it('暂停在 tick 开始后才落盘：当前请求不中断，后面的窗口不再取', async () => {
+    let paused = false;
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      paused = true;
+      return barsBetween(request);
+    });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({
+        selector: { kind: 'list', symbols: ['BTCUSDT', 'ETHUSDT'], frozen: true },
+      })),
+      {
+        suppressions: () => ({
+          version: 1,
+          items: paused
+            ? [{ scope: { kind: 'intent', intentId: 'in_1' }, pausedAt: NOW }]
+            : [],
+        }),
+      },
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(fetchBars.mock.calls[0]![0].symbol).toBe('BTCUSDT');
   });
 
   it('按权重把请求摊平：相邻请求之间等一个 slot，而不是开头一起打出去', async () => {

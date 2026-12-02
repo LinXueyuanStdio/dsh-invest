@@ -9,6 +9,7 @@
 
 import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKind } from 'dsh-invest';
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
+import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { COINM_BASE } from '../shared/descriptor.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { INVERSE_MARKET, LINEAR_MARKET } from '../shared/market.ts';
@@ -138,6 +139,7 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
     id: 'binance',
     marketTypes: [options.marketType],
     kinds: ['trade'],
+    calendar: TWENTY_FOUR_SEVEN_CALENDAR,
     // 合约官方 2400 weight/min；klines 的 weight 随 limit 变（costOf）。
     limits: { weightPerMinute: 2400, cost: (request: BarRequest) => costOf(request.limit) },
     async listInstruments() {

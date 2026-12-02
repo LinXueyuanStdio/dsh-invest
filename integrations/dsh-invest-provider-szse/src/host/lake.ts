@@ -13,6 +13,7 @@
 import type { Bar, BarSource, BarRequest, FetchJson, InstrumentFile, MarketCalendar, Timeframe } from 'dsh-invest';
 import { MAX_LIMIT, SITE_BASE } from '../shared/descriptor.ts';
 import { fetchCatalog } from './catalog.ts';
+import { LEGACY_A_SHARE_HOLIDAYS } from './legacy-holidays.ts';
 import { A_SHARE_HOLIDAYS, klineRequestOf, parseSzseDaily } from './facets.ts';
 import { szseCodeOf } from './symbol.ts';
 
@@ -43,7 +44,7 @@ function weekendHolidays(fromYear: number, toYear: number): string[] {
 export const LAKE_CALENDAR: MarketCalendar = {
   timezone: 'UTC',
   sessions: [{ open: '00:00', close: '24:00' }],
-  holidays: [...A_SHARE_HOLIDAYS, ...weekendHolidays(2020, 2030)],
+  holidays: [...A_SHARE_HOLIDAYS, ...LEGACY_A_SHARE_HOLIDAYS, ...weekendHolidays(2016, 2030)],
 };
 
 /**

@@ -508,6 +508,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     request: BarRequest,
     marketKey: string,
     state: TickState,
+    calendar: MarketCalendar,
   ): Promise<void> {
     const seriesId = seriesIdOf(item.key);
     let page: BarPage;
@@ -529,7 +530,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
        * 记录实际返回了什么就够了：下一页由覆盖把 missing 缩小后重新规划，跑不动
        * 的窗口最终会因为真的返回空页而进 empty 计数。
        */
-      const verifiedEmpty = page.records.length === 0 && driver.bars.emptyIsVerified === true;
+      /*
+       * 窗口整段落在交易日历的休市区里时，空页是**确定没有数据**，不需要 provider
+       * 再声明 emptyIsVerified。2022 国庆、周末这类窗口以前会一直停在 empty 上重试，
+       * 覆盖永远补不满，Intent 永远 done 不了。
+       */
+      const closedWindow = page.records.length === 0
+        && openRanges({ calendar }, { from: item.from, to: item.to }).length === 0;
+      const verifiedEmpty = page.records.length === 0
+        && (closedWindow || driver.bars.emptyIsVerified === true);
       if (verifiedEmpty) {
         /*
          * 稀疏市场（预测市场）的空窗口是「核实过没有」，不是缺口：写进缺口台账的
@@ -545,7 +554,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           from: item.from,
           to: item.to,
           reasonType: 'no-data',
-          reason: '驱动报告该窗口没有 bar（稀疏市场）',
+          reason: closedWindow ? '窗口按交易日历休市' : '驱动报告该窗口没有 bar（稀疏市场）',
           verified: true,
         });
       }
@@ -978,6 +987,21 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         const marketKey = marketKeyOf(item.key.venue, item.key.marketType);
         const seriesId = seriesIdOf(item.key);
         if (state.stoppedMarkets.has(marketKey) || state.stoppedSeries.has(seriesId)) continue;
+        /*
+         * 暂停可能在**这一拍开始之后**才落盘（路由是另一个请求）。规划时的快照
+         * 看不到它，所以每个 work item 前再读一次：当前这一条请求不能中断，但
+         * 这一条之后不会再取下一个窗口。
+         */
+        const liveSuppressions = await readStore(options.suppressions);
+        if (isSuppressed(liveSuppressions, { intentId: item.intentId })) continue;
+        const market = markets.get(marketKey);
+        if (market === undefined) {
+          state.stoppedMarkets.add(marketKey);
+          continue;
+        }
+        // 覆盖用的是「注册日历 + calendar.csv 覆盖」；空页判定必须同一份日历。
+        const extras = await extrasOf(item.key);
+        const calendar = extras?.calendar ?? market.calendar;
         const until = backoff.get(marketKey);
         if (until !== undefined && at < until) continue;
         const driver = registry.get(item.key.venue, item.key.marketType);
@@ -1008,7 +1032,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         // 先计数再执行：连续失败的窗口也必须吃掉配额，否则一个坏标的会把整轮卡住。
         processed += 1;
         perIntentDone.set(item.intentId, done + 1);
-        await runItem(item, driver, request, marketKey, state);
+        await runItem(item, driver, request, marketKey, state, calendar);
       }
 
       /*

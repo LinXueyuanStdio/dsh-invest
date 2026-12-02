@@ -26,6 +26,7 @@ import { fetchCatalog, httpStatusError, statusOf, type TencentInstrument } from 
 import { bar, TF_MS, type Bar } from './lake-types.ts';
 import { parseDaily, utcDateOfTime } from './parse.ts';
 import { tencentSymbolOf } from './symbol.ts';
+import { LEGACY_A_SHARE_HOLIDAYS } from './legacy-holidays.ts';
 import { A_SHARE_HOLIDAYS } from './holidays.ts';
 
 /** 湖里的市场类型,与 `ctx.invest` 的 `marketType` 同一取值。 */
@@ -71,7 +72,7 @@ function weekendHolidays(fromYear: number, toYear: number): string[] {
 export const LAKE_CALENDAR: MarketCalendar = {
   timezone: 'UTC',
   sessions: [{ open: '00:00', close: '24:00' }],
-  holidays: [...A_SHARE_HOLIDAYS, ...weekendHolidays(2020, 2030)],
+  holidays: [...A_SHARE_HOLIDAYS, ...LEGACY_A_SHARE_HOLIDAYS, ...weekendHolidays(2016, 2030)],
 };
 
 /**

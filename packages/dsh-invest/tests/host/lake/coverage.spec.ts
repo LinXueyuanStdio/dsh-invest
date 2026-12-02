@@ -10,6 +10,7 @@ import { createMarket, type Market } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
 const TF = TF_MS[key.tf];
@@ -468,7 +469,7 @@ describe('lake resolveCoverage 的核对表与日历（Task 14）', () => {
   it('7×24 的市场没有 closed 段', async () => {
     await makeRoot();
     await openCache();
-    const alwaysOpen = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+    const alwaysOpen = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], calendar: ALWAYS_OPEN_CALENDAR });
 
     expect(await resolveCoverage(withChecks(alwaysOpen, []), key, { from: T0, to: T0 + 2 * HOUR })).toEqual([
       { from: T0, to: T0 + 2 * HOUR, status: 'missing' },

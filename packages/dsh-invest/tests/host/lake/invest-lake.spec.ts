@@ -10,6 +10,7 @@ import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import { createLakeService, type LakeReader } from '../../../src/host/lake/venues/service.ts';
 import { createMarket, type Market } from '../../../src/host/lake/market.ts';
 import { cleanupTempLakes, fakeBars, fundingKey, tempLake } from './helpers.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 afterEach(cleanupTempLakes);
 
@@ -291,7 +292,9 @@ describe('createLakeReader', () => {
 
   it('supportsSeries 用湖市场声明的 kind/tf 回答，读面据此决定要不要进湖', async () => {
     const root = await tempLake();
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: ['1d'] });
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: ['1d'],
+    calendar: ALWAYS_OPEN_CALENDAR,
+});
     const reader = createLakeReader(() => fakeDeps(root, vi.fn(), market));
     expect(reader.supportsSeries?.(key)).toBe(false);
     expect(reader.supportsSeries?.({ ...key, tf: '1d' })).toBe(true);
@@ -302,7 +305,9 @@ describe('createLakeReader', () => {
     const root = await tempLake();
     const create = vi.fn(async () => ({ intent: { id: 'in_test' } as never, revision: 1 }));
     // key 是 trade × 5m；这个市场只有日线，读面不该把一条永远 blocked 的任务塞进队里。
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: ['1d'] });
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: ['1d'],
+    calendar: ALWAYS_OPEN_CALENDAR,
+});
     const reader = createLakeReader(() => fakeDeps(root, create, market));
 
     expect(await reader.ensure(key, { from: 0, to: 60_000 }, { backfill: true })).toEqual({

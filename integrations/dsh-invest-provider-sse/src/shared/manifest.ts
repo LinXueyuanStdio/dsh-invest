@@ -10,14 +10,19 @@
 
 import type { LakeFacet, VenueManifest } from 'dsh-invest';
 import { sseCatalogFacet, sseHistoryFacet, sseMarkets } from '../host/facets.ts';
-import { createSseEtfDriver, LAKE_MARKET_TYPE } from '../host/lake.ts';
+import { createSseEtfDriver, LAKE_CALENDAR, LAKE_MARKET_TYPE } from '../host/lake.ts';
 import { sseExecutionFacet } from '../host/execution.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
 /** 湖切面：只回填日线；周/月由历史切面聚合，不进湖。 */
 function sseLakeFacet(): LakeFacet {
   return {
-    caps: { markets: [LAKE_MARKET_TYPE], kinds: ['trade'], weightPerMinute: 60 },
+    caps: {
+      markets: [LAKE_MARKET_TYPE],
+      kinds: ['trade'],
+      weightPerMinute: 60,
+      calendars: { [LAKE_MARKET_TYPE]: LAKE_CALENDAR },
+    },
     map: { venue: SOURCE_ID, marketType: LAKE_MARKET_TYPE },
     create(port) {
       const bars = createSseEtfDriver(port.fetchJson as never);

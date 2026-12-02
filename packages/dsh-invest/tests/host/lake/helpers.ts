@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BarSource, FundingSeriesKey, FundingSource } from '../../../src/host/lake/venues/types.ts';
 import { bar } from '../../../src/host/lake/types.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 /** 一个 bar-only 驱动：取数返回一根固定 bar，名录为空。 */
 export function fakeBars(id: string, marketTypes: readonly string[]): BarSource {
@@ -17,6 +18,7 @@ export function fakeBars(id: string, marketTypes: readonly string[]): BarSource 
     id,
     marketTypes,
     kinds: ['trade'],
+    calendar: ALWAYS_OPEN_CALENDAR,
     limits: { weightPerMinute: 100, cost: () => 1 },
     listInstruments: async () => [],
     fetchBars: async () => ({ records: [bar(1, 1, 1, 1, 1)] }),

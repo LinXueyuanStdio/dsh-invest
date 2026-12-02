@@ -10,6 +10,7 @@ import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
 import { createIntent, readIntents } from '../../../src/host/lake/intents.ts';
 import { readAttempts } from '../../../src/host/lake/attempts.ts';
 import { readCompletions } from '../../../src/host/lake/completions.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 let root = '';
 afterEach(async () => {
@@ -78,6 +79,7 @@ describe('lake runtime rebuild', () => {
     }, T);
     const driver = {
       id: 'fake', marketTypes: ['spot'], kinds: ['trade' as const],
+      calendar: ALWAYS_OPEN_CALENDAR,
       limits: { weightPerMinute: 100, cost: () => 1 },
       listInstruments: async () => [{
         schemaVersion: 1 as const, instrumentId: 'fake:spot:AAA', venue: 'fake', marketType: 'spot',
@@ -142,6 +144,7 @@ function fakeDriver() {
   const T = Date.UTC(2026, 9, 26);
   const driver = {
     id: 'fake', marketTypes: ['spot'], kinds: ['trade' as const],
+    calendar: ALWAYS_OPEN_CALENDAR,
     limits: { weightPerMinute: 100, cost: () => 1 },
     listInstruments: async () => [{
       schemaVersion: 1 as const, instrumentId: 'fake:spot:AAA', venue: 'fake', marketType: 'spot',
@@ -303,6 +306,7 @@ describe('selector 解析走名录索引', () => {
     }]);
     const driver = {
       id: 'fake', marketTypes: ['spot'], kinds: ['trade' as const],
+      calendar: ALWAYS_OPEN_CALENDAR,
       limits: { weightPerMinute: 100, cost: () => 1 },
       listInstruments: listed,
       fetchBars: async () => ({ records: [] }),

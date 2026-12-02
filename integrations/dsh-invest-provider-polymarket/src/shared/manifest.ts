@@ -11,6 +11,7 @@
  */
 
 import type { DataKind, ExecutionFacet, LakeFacet, QuoteFacet, SnapshotFacet, VenueManifest } from 'dsh-invest';
+import { TWENTY_FOUR_SEVEN_CALENDAR } from './calendar.ts';
 import { executorIdOf } from 'dsh-invest/identity';
 import { createPolymarketCatalog } from '../host/catalog.ts';
 import { createPolymarketDetail } from '../host/detail.ts';
@@ -154,7 +155,12 @@ export function polymarketManifests(options: PolymarketManifestOptions = {}): re
 /** 湖切面：概率 K 线只回填 1h/4h/1d；目录与历史复用同一份 resolver。 */
 function polymarketLake(options: PolymarketManifestOptions, resolver: ReturnType<typeof createTokenResolver>): LakeFacet {
   return {
-    caps: { markets: [MARKET_KEY], kinds: ['trade'], weightPerMinute: 30 },
+    caps: {
+      markets: [MARKET_KEY],
+      kinds: ['trade'],
+      weightPerMinute: 30,
+      calendars: { [MARKET_KEY]: TWENTY_FOUR_SEVEN_CALENDAR },
+    },
     map: { venue: VENUE_ID, marketType: MARKET_KEY },
     create(port) {
       const bars = createPolymarketLake(port, {

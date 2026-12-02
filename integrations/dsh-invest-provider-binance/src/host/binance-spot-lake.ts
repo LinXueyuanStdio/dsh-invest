@@ -9,6 +9,7 @@
  */
 
 import type { Bar, BarPage, BarRequest, BarSource, FetchJson, InstrumentFile } from 'dsh-invest';
+import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { assertHttpOk, classifyBinanceError, toBar } from './binance-usdm.ts';
@@ -102,6 +103,7 @@ export function createBinanceSpotLakeDriver(
     id: 'binance',
     marketTypes: ['spot'],
     kinds: ['trade'],
+    calendar: TWENTY_FOUR_SEVEN_CALENDAR,
     limits: {
       // 官方硬限制 6000 weight/min（Binance API FAQ / exchangeInfo），现货 klines
       // 在 limit ≤ 1000 时固定 weight 2。取 1200（约 20%）给并发的目录/行情留余量。

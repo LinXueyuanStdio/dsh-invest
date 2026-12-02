@@ -20,6 +20,7 @@ import type {
   HistoryQuery,
   InvestBarPage,
   LakeFacet,
+  MarketCalendar,
   MarketKey,
   Resolution,
   QuoteFacet,
@@ -31,6 +32,7 @@ import type {
   Venue,
   VenueManifest,
 } from 'dsh-invest';
+import { TWENTY_FOUR_SEVEN_CALENDAR } from './calendar.ts';
 import { binanceDetailProvider } from '../host/detail.ts';
 import { connectBinanceMarkets } from '../host/stream-driver.ts';
 import { coinmContractSizes } from '../host/coinm-contracts.ts';
@@ -474,6 +476,7 @@ function mergedLake(): LakeFacet {
     caps: {
       markets: [...ALL_MARKETS],
       kinds: ['trade'],
+      calendars: Object.fromEntries(ALL_MARKETS.map((market) => [market, TWENTY_FOUR_SEVEN_CALENDAR])) as Readonly<Record<MarketKey, MarketCalendar>>,
       // 三个驱动各自的预算不同（现货 1200、两个衍生品 2400）；切面只声明最保守的
       // 那个，避免把「一个驱动能打多少」误读成「整个切面能打多少」。
       weightPerMinute: 1200,

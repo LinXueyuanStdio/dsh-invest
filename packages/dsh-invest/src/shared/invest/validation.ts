@@ -278,9 +278,18 @@ export function validateManifest(
     if (!Number.isFinite(lake.caps.weightPerMinute) || lake.caps.weightPerMinute <= 0) {
       invalid(`venue ${id} 的 lake.caps.weightPerMinute 必须是正数`);
     }
-    for (const market of Object.keys(lake.caps.calendars ?? {})) {
-      if (!lake.caps.markets.includes(market)) {
-        conflict(`venue ${id} 的 lake.caps.calendars 含未声明的市场 '${market}'`);
+    if (lake.caps.calendars === undefined) {
+      invalid(`venue ${id} 的 lake.caps.calendars 必须给每个湖市场一份交易日历`);
+    } else {
+      for (const market of Object.keys(lake.caps.calendars)) {
+        if (!lake.caps.markets.includes(market)) {
+          conflict(`venue ${id} 的 lake.caps.calendars 含未声明的市场 '${market}'`);
+        }
+      }
+      for (const market of lake.caps.markets) {
+        if (lake.caps.calendars[market] === undefined) {
+          conflict(`venue ${id} 的 lake.caps.calendars 缺少市场 '${market}' 的交易日历`);
+        }
       }
     }
     /*

@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { projectLake } from '../../../src/host/invest/lake.ts';
 import type { LakeFacet } from '../../../src/shared/invest/manifest.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const facet = (create: LakeFacet['create']): LakeFacet => ({
-  caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60 },
+  caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, calendars: { etf: ALWAYS_OPEN_CALENDAR } },
   create,
 });
 

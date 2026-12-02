@@ -14,6 +14,7 @@ import {
 import type { Settlement } from '../../../src/host/lake/settlements.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import type { DataKind, Timeframe } from '../../../src/host/lake/types.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -25,6 +26,8 @@ const MARKET: Market = createMarket({
   venue: 'binance',
   marketType: 'usdm',
   kinds: ['trade', 'markPrice', 'indexPrice', 'premiumIndex'],
+
+calendar: ALWAYS_OPEN_CALENDAR,
 });
 
 const NO_SUPPRESSIONS: SuppressionsFile = { version: 1, items: [] };
@@ -403,7 +406,9 @@ describe('projectIntent 阻塞', () => {
   });
 
   it('市场能力不支持 kind → blocked(unsupported)：被裁过的 Intent 永远不会完成', () => {
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'],
+    calendar: ALWAYS_OPEN_CALENDAR,
+});
     const view = project({
       intent: intent({ kinds: ['trade', 'markPrice'] }),
       market,
@@ -421,14 +426,18 @@ describe('projectIntent 阻塞', () => {
   });
 
   it('市场能力不支持 tf → blocked(unsupported)', () => {
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: ['1h'] });
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: ['1h'],
+    calendar: ALWAYS_OPEN_CALENDAR,
+});
     const view = project({ intent: intent({ tfs: ['1d'] }), market, series: [] });
     expect(view.state).toBe('blocked');
     expect(view.reason).toBe('unsupported');
   });
 
   it('indexing 压过 unsupported：unknown 段先报，索引补齐后才会暴露裁剪', () => {
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'],
+    calendar: ALWAYS_OPEN_CALENDAR,
+});
     const view = project({
       intent: intent({ kinds: ['trade', 'markPrice'] }),
       market,

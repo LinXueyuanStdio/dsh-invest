@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { barOpenAtOrBefore, createMarket, lastClosedBar, marketOfDriver, openRanges, type Market } from '../../../src/host/lake/market.ts';
 import { TIMEFRAMES } from '../../../src/host/lake/types.ts';
 import type { MarketDriver } from '../../../src/host/lake/venues/types.ts';
+import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 /** 北京时间 → epoch 毫秒。期望值一律按「当地钟面」写，避免手算 UTC 偏移漂移。 */
 function beijing(date: string, time: string): number {
@@ -30,8 +31,11 @@ function aShare(holidays: readonly string[] = []): Market {
 }
 
 describe('createMarket', () => {
-  it('缺省补 label / timeframes / 24x7 UTC 日历', () => {
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+  it('缺省补 label / timeframes；日历缺失直接报错', () => {
+    // @ts-expect-error 日历缺失是运行期错误；这里故意绕过类型
+    expect(() => createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] }))
+      .toThrow(/交易日历/);
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], calendar: ALWAYS_OPEN_CALENDAR });
     expect(market.label).toBe('binance · usdm');
     expect(market.timeframes).toEqual(TIMEFRAMES);
     expect(market.calendar).toEqual({
@@ -95,23 +99,23 @@ describe('marketOfDriver', () => {
     });
   });
 
-  it('driver 没给元数据时补缺省', () => {
-    const bare: MarketDriver = { ...driver, label: undefined, timeframes: undefined, calendar: undefined };
+  it('driver 没给 label/timeframes 时补缺省，日历沿用驱动的', () => {
+    const bare: MarketDriver = { ...driver, label: undefined, timeframes: undefined };
     const market = marketOfDriver(bare, 'usdm');
     expect(market.label).toBe('binance · usdm');
     expect(market.timeframes).toEqual(TIMEFRAMES);
-    expect(market.calendar.timezone).toBe('UTC');
+    expect(market.calendar).toEqual(aShareCalendar());
   });
 });
 
 describe('lastClosedBar', () => {
   it('24x7 的 lastClosedBar 是 UTC floor 减一根', () => {
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], calendar: ALWAYS_OPEN_CALENDAR });
     expect(lastClosedBar(market, '5m', Date.UTC(2026, 9, 1, 0, 7))).toBe(Date.UTC(2026, 9, 1, 0, 0));
   });
 
   it('24x7 落在整根边界上时那一根已经收盘', () => {
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], calendar: ALWAYS_OPEN_CALENDAR });
     expect(lastClosedBar(market, '5m', Date.UTC(2026, 9, 1, 0, 10))).toBe(Date.UTC(2026, 9, 1, 0, 5));
     expect(lastClosedBar(market, '1d', Date.UTC(2026, 9, 1, 0, 7))).toBe(Date.UTC(2026, 8, 30, 0, 0));
   });
@@ -179,7 +183,7 @@ describe('lastClosedBar', () => {
 });
 
 describe('barOpenAtOrBefore', () => {
-  const x24 = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+  const x24 = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], calendar: ALWAYS_OPEN_CALENDAR });
 
   it('24x7 按 epoch 向下取整，落在这一刻所在的那根', () => {
     expect(barOpenAtOrBefore(x24, '5m', Date.UTC(2026, 9, 1, 0, 7))).toBe(Date.UTC(2026, 9, 1, 0, 5));
@@ -206,7 +210,7 @@ describe('barOpenAtOrBefore', () => {
 
 describe('openRanges', () => {
   it('24x7 直接返回输入区间', () => {
-    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], calendar: ALWAYS_OPEN_CALENDAR });
     expect(openRanges(market, { from: 1000, to: 2000 })).toEqual([{ from: 1000, to: 2000 }]);
     expect(openRanges(market, { from: 1000, to: 1000 })).toEqual([]);
   });
