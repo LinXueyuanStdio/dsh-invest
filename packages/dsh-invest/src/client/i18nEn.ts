@@ -742,7 +742,6 @@ export const DICT_EN = {
   'trading.session.equity.title': 'Account value',
   'trading.session.equity.loading': 'Reading account value…',
   'trading.session.equity.empty': 'At least two samples are needed to draw the account-value curve.',
-  'trading.session.equity.unavailable': 'This Host does not expose an account-value series yet.',
   'trading.session.equity.error': 'Could not read the account-value series: {message}',
   'trading.session.equity.mountError': 'The account-value chart failed to render: {message}',
   'trading.session.equity.backfilling': 'Backfilling history…',

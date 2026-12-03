@@ -1266,7 +1266,6 @@ export const DICT_ZH = {
   'trading.session.equity.title': '账户市值',
   'trading.session.equity.loading': '正在读取账户市值…',
   'trading.session.equity.empty': '至少需要两个采样点才能画出市值曲线。',
-  'trading.session.equity.unavailable': '当前 Host 还不提供账户市值曲线。',
   'trading.session.equity.error': '账户市值读取失败:{message}',
   'trading.session.equity.mountError': '市值曲线渲染失败:{message}',
   'trading.session.equity.backfilling': '正在回填历史…',

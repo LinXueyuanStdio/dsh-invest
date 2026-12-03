@@ -512,14 +512,6 @@ export function muxDetailPort(): DetailStream | undefined {
 export interface ExecutorViewHandlers {
   onView(view: ExecutorSessionView): void;
   onPatch?(patch: Partial<ExecutorSessionView>): void;
-  onOpen?(): void;
-  /**
-   * 这条订阅不会再自动恢复了（连接层放弃，或宿主判了终结错误）。
-   *
-   * 与 `onError` 分开：`onError` 在旧 fetch-SSE 路径上意味着「可以自己重连」，
-   * 而在 mux 上重连归连接层 —— 页面拿 `onError` 当重连信号会造出多余的订阅。
-   */
-  onDown?(): void;
   onError?(error: Error): void;
 }
 
@@ -532,10 +524,8 @@ export interface ExecutorJournalHandlers {
 /**
  * `executor-session-api` 需要的两条订阅面。
  *
- * 与旧实现（fetch + SSE）的差别只在**谁负责重连**：页面不再为断流重建订阅，
- * 由 mux 的连接层原地重放。所以：
- *  - `err`（可重试）只经 `onError` 报一次，订阅还在，页面不该据此改状态；
- *  - 只有连接层放弃（`down`）才把这条订阅判死，页面据此切到降级轮询。
+ * 断流与重连都归订阅层：可重试错误由宿主重开上游，链路级 down 由 transport
+ * 原地重放，页面拿到的 `onError` 只用于展示，不据此重建订阅。
  */
 /** 权益曲线的一个点；带账户 id 是为了让页面自己筛选/汇总。 */
 export interface ExecutorEquityPointView {
@@ -550,7 +540,6 @@ export interface ExecutorEquityPointView {
 export interface ExecutorEquityHandlers {
   onPoints(points: readonly ExecutorEquityPointView[]): void;
   onError?(error: Error): void;
-  onDown?(): void;
 }
 
 export interface ExecutorPort {
@@ -588,13 +577,9 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
   });
 
   /** 已经放弃时，给新订阅者补一条终态错误。 */
-  function signalDown(handlers: { onDown?(): void; onError?(error: Error): void }): void {
-    if (!gaveUp) return;
-    if (handlers.onDown === undefined && handlers.onError === undefined) return;
-    queueMicrotask(() => {
-      if (handlers.onDown !== undefined) handlers.onDown();
-      else handlers.onError?.(new Error('executor-stream-down'));
-    });
+  function signalDown(handlers: { onError?(error: Error): void }): void {
+    if (!gaveUp || handlers.onError === undefined) return;
+    queueMicrotask(() => { handlers.onError?.(new Error('executor-stream-down')); });
   }
 
   return {
@@ -602,14 +587,10 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
       /*
        * 视图是 patch 流：丢一帧会让 `status`/`orders` 这类字段停在旧值，而 JSON 帧
        * 本身没有校验和。所以按 `seq` 自己看门 —— 跳号就要一份完整快照。
-       *
-       * 新宿主优先 `session-view` dataset；旧宿主没有它时回退 `exec-view`。
-       * dataset 的 refresh 对 push source 没有语义，所以跳号时**重订阅 fromSeq:0**，
-       * 而不是 `sub.refresh()`。
+       * dataset 的 refresh 对 push source 没有语义，所以跳号时**重订阅 fromSeq:0**。
        */
       let lastSeq = 0;
       let refreshing = false;
-      let opened = false;
       let reported = false;
       let sub: MuxSubscription | undefined;
 
@@ -617,27 +598,18 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
         if (reported) return;
         reported = true;
         sub?.stop();
-        if (handlers.onDown !== undefined) handlers.onDown();
-        else handlers.onError?.(error);
+        handlers.onError?.(error);
       };
 
-      const open = (): void => {
-        if (opened) return;
-        opened = true;
-        handlers.onOpen?.();
-      };
-
-      const start = (dataset: boolean, cursor: number): void => {
+      const start = (cursor: number): void => {
         sub = client.subscribe(
-          dataset
-            ? {
-                kind: 'dataset',
-                key: {
-                  dataset: SESSION_VIEW_DATASET_ID,
-                  params: { sessionId, fromSeq: cursor },
-                },
-              }
-            : { kind: 'exec-view', key: { sessionId, fromSeq: cursor } },
+          {
+            kind: 'dataset',
+            key: {
+              dataset: SESSION_VIEW_DATASET_ID,
+              params: { sessionId, fromSeq: cursor },
+            },
+          },
           {
             onFrame(payload) {
               if (typeof payload !== 'object' || payload === null) return;
@@ -647,7 +619,6 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
               if (event.type === 'view/replace') {
                 lastSeq = event.seq;
                 refreshing = false;
-                open();
                 handlers.onView(event.view);
                 return;
               }
@@ -657,16 +628,11 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
               if (lastSeq !== 0 && event.seq > lastSeq + 1) {
                 if (refreshing) return;
                 refreshing = true;
-                if (dataset) {
-                  sub?.stop();
-                  start(true, 0);
-                } else {
-                  sub?.refresh();
-                }
+                sub?.stop();
+                start(0);
                 return;
               }
               lastSeq = event.seq;
-              open();
               handlers.onPatch?.(event.patch);
             },
             onStatus(status) {
@@ -674,21 +640,13 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
               /*
                * 链路级 down（transport 放弃）与宿主终结错误要分开：前者订阅还留在
                * 客户端的注册表里，transport 的 60s 复查一旦重新握手，客户端会按当前
-               * 订阅集重放，页面不该把它当终态；后者才是宿主说这条上游不再产帧。
+               * 订阅集重放；后者才是宿主说这条上游不再产帧。
                */
-              if (!client.connected) {
-                handlers.onDown?.();
-                return;
-              }
+              if (!client.connected) return;
               gaveUp = true;
               fail(new Error('executor-stream-down'));
             },
             onError(code, message) {
-              if (dataset && (code === 'not-covered' || code === 'unsupported')) {
-                sub?.stop();
-                start(false, fromSeq);
-                return;
-              }
               if (EXECUTOR_TERMINAL_CODES.has(code)) {
                 gaveUp = true;
                 fail(new Error(`executor-session-stream-${code}:${message}`));
@@ -700,7 +658,7 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
           },
         );
       };
-      start(true, fromSeq);
+      start(fromSeq);
       signalDown(handlers);
       return () => {
         reported = true;
@@ -741,10 +699,8 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
         },
         onStatus(status) {
           if (status !== 'down') return;
-          if (!client.connected) {
-            handlers.onDown?.();
-            return;
-          }
+          // 链路级 down 只影响 transport：订阅留着，重连后由客户端重放。
+          if (!client.connected) return;
           fail(new Error('executor-equity-down'));
         },
         onError(code, message) {
@@ -767,8 +723,6 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
        * 日志按 `seq` 合并，重放同一段是幂等的（`merge` 按 seq 去重），所以这里
        * 不做过滤：断线后宿主从同一个 `fromSeq` 重开，窗口自己把重复帧吃掉；
        * 真有缺口时窗口会用一次分页请求补齐。
-       *
-       * 新宿主优先走 `session-journal` dataset；旧宿主没有它时回退 `exec-journal`。
        */
       let reported = false;
       let sub: MuxSubscription | undefined;
@@ -778,40 +732,24 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
         sub?.stop();
         handlers.onError?.(error);
       };
-      const start = (dataset: boolean): void => {
-        sub = client.subscribe(
-          dataset
-            ? {
-                kind: 'dataset',
-                key: {
-                  dataset: SESSION_JOURNAL_DATASET_ID,
-                  params: { sessionId, fromSeq },
-                },
-              }
-            : { kind: 'exec-journal', key: { sessionId, fromSeq } },
-          {
-            onFrame(payload) {
-              if (typeof payload !== 'object' || payload === null) return;
-              handlers.onFrame(payload as ExecutorJournalFrame);
-            },
-            onStatus(status) {
-              if (status !== 'down') return;
-              if (dataset) return;
-              gaveUp = true;
-              fail(new Error('executor-journal-down'));
-            },
-            onError(code, message) {
-              if (dataset && (code === 'not-covered' || code === 'unsupported')) {
-                sub?.stop();
-                start(false);
-                return;
-              }
-              fail(new Error(`executor-journal-${code}:${message}`));
-            },
+      sub = client.subscribe(
+        {
+          kind: 'dataset',
+          key: {
+            dataset: SESSION_JOURNAL_DATASET_ID,
+            params: { sessionId, fromSeq },
           },
-        );
-      };
-      start(true);
+        },
+        {
+          onFrame(payload) {
+            if (typeof payload !== 'object' || payload === null) return;
+            handlers.onFrame(payload as ExecutorJournalFrame);
+          },
+          onError(code, message) {
+            fail(new Error(`executor-journal-${code}:${message}`));
+          },
+        },
+      );
       signalDown(handlers);
       return () => {
         reported = true;

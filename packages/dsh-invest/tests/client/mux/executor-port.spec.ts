@@ -65,7 +65,7 @@ describe('exec-equity 端口', () => {
 });
 
 describe('exec-view 端口', () => {
-  test('订阅 key 带会话与游标，kind 用 exec-view', () => {
+  test('订阅 key 带会话与游标，走 session-view dataset', () => {
     const client = new FakeClient();
     createMuxExecutorPort(client).subscribeView('es_1', 7, { onView: () => {} });
     expect(client.last().need).toEqual({
@@ -114,16 +114,6 @@ describe('exec-view 端口', () => {
     expect(patches).toEqual([11]);
   });
 
-  test('首帧就回调 onOpen（页面据此清掉失败计数）', () => {
-    const client = new FakeClient();
-    let opened = 0;
-    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {}, onOpen: () => { opened += 1; } });
-    const handlers = client.last().handlers;
-    handlers.onFrame({ type: 'view/replace', seq: 3, view: view() }, {});
-    handlers.onFrame({ type: 'view/patch', seq: 4, patch: { asOfSeq: 4 } }, {});
-    expect(opened).toBe(1);
-  });
-
   test('只有 down 才报错；retrying 不打扰页面', () => {
     const client = new FakeClient();
     const errors: string[] = [];
@@ -151,42 +141,40 @@ describe('exec-view 端口的断流语义', () => {
   test('可重试错误不拆订阅，宿主自愈后帧继续到达', () => {
     const client = new FakeClient();
     const errors: string[] = [];
-    const downs: number[] = [];
     createMuxExecutorPort(client).subscribeView('es_1', 4, {
       onView: () => {},
       onError: (error) => errors.push(error.message),
-      onDown: () => downs.push(1),
     });
     const handlers = client.last().handlers;
     handlers.onError?.('upstream-error', '暂时读不到');
     expect(client.last().stopped).toBe(false);
-    expect(downs).toEqual([]);
     expect(errors).toEqual(['executor-session-stream-upstream-error:暂时读不到']);
     handlers.onFrame({ type: 'view/patch', seq: 5, patch: { asOfSeq: 5 } }, {});
   });
 
-  test('链路级 down 保留订阅只通知页面；宿主终结才停订阅', () => {
+  test('链路级 down 保留订阅；宿主终结才停订阅', () => {
     const client = new FakeClient();
-    let downs = 0;
-    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {}, onDown: () => { downs += 1; } });
+    const errors: string[] = [];
+    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {}, onError: (error) => errors.push(error.message) });
     const handlers = client.last().handlers;
     client.connected = false;
     handlers.onStatus?.('down');
-    expect(downs).toBe(1);
     expect(client.last().stopped).toBe(false);
+    expect(errors).toEqual([]);
     // 链路恢复后宿主判终结：这一次才是真的不再产帧。
     client.connected = true;
     handlers.onStatus?.('down');
     expect(client.last().stopped).toBe(true);
+    expect(errors).toEqual(['executor-stream-down']);
   });
 
   test('宿主判终结的错误码才停订阅', () => {
     const client = new FakeClient();
-    let downs = 0;
-    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {}, onDown: () => { downs += 1; } });
+    const errors: string[] = [];
+    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {}, onError: (error) => errors.push(error.message) });
     client.last().handlers.onError?.('not-found', '没有这条会话');
-    expect(downs).toBe(1);
     expect(client.last().stopped).toBe(true);
+    expect(errors).toEqual(['executor-session-stream-not-found:没有这条会话']);
   });
 
   test('exec-equity 的可重试错误也不拆订阅', () => {
@@ -200,18 +188,6 @@ describe('exec-view 端口的断流语义', () => {
     handlers.onError?.('upstream-error', '暂时读不到');
     expect(client.last().stopped).toBe(false);
     expect(errors).toEqual(['executor-equity-upstream-error:暂时读不到']);
-  });
-});
-
-describe('exec-view 端口（旧宿主回退）', () => {
-  test('session-view dataset 不可用时回退 exec-view', () => {
-    const client = new FakeClient();
-    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {} });
-    const first = client.last();
-    expect(first.need.kind).toBe('dataset');
-    first.handlers.onError?.('not-covered', '没有注册 dataset');
-    expect(first.stopped).toBe(true);
-    expect(client.last().need).toEqual({ kind: 'exec-view', key: { sessionId: 'es_1', fromSeq: 4 } });
   });
 });
 
@@ -240,22 +216,6 @@ describe('exec-journal 端口', () => {
     handlers.onError?.('not-found', '没有这条会话');
     handlers.onStatus?.('down');
     expect(errors).toEqual(['executor-journal-not-found:没有这条会话']);
-  });
-});
-
-describe('exec-journal 端口（旧宿主回退）', () => {
-  test('session-journal dataset 不可用时回退 exec-journal', () => {
-    const client = new FakeClient();
-    const frames: ExecutorJournalFrame[] = [];
-    createMuxExecutorPort(client).subscribeJournal('es_1', 6, { onFrame: (frame) => frames.push(frame) });
-    const first = client.last();
-    expect(first.need.kind).toBe('dataset');
-    first.handlers.onError?.('not-covered', '没有注册 dataset');
-    expect(first.stopped).toBe(true);
-    expect(client.last().need).toEqual({ kind: 'exec-journal', key: { sessionId: 'es_1', fromSeq: 6 } });
-    const entry: ExecutorJournalFrame = { type: 'entry', entry: { seq: 7 } } as unknown as ExecutorJournalFrame;
-    client.last().handlers.onFrame(entry, {});
-    expect(frames).toEqual([entry]);
   });
 });
 
