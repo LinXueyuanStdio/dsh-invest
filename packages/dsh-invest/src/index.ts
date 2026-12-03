@@ -5742,6 +5742,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               });
             },
           });
+          const watchlistFieldsOf = (): readonly WatchlistFieldDecl[] => {
+            const fields = new Set<string>();
+            for (const venue of investRuntime.venueObjects()) {
+              try {
+                for (const field of investRuntime.quoteOf(venue.id)?.caps.fields ?? []) fields.add(field);
+              } catch {
+                // 单个源的报价面坏掉不影响目录。
+              }
+            }
+            return watchlistFieldCatalog(fields);
+          };
           const watchlistPlanner = createWatchlistPlanner({
             service: watchlist,
             workspaceOf: async (sessionId, workspace) => resolveWorkspace.resolve({
@@ -5749,6 +5760,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               ...(sessionId === undefined ? {} : { sessionId }),
             }),
             watchScope: (scope, listener) => watchWatchlistFile(watchlistFileFor(scope), listener),
+            fields: watchlistFieldsOf,
           });
           const kindRegistry = createKindRegistry([
             ...MARKET_KIND_INFOS.map((info) => ({

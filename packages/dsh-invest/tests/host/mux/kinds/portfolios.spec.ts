@@ -5,6 +5,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
+  createPortfoliosDeltaProjector,
   createPortfoliosPlanner,
   normalizePortfoliosKey,
   PORTFOLIOS_KIND_INFO,
@@ -44,7 +45,54 @@ describe('key 归一', () => {
   test('未知字段与非法值抛 bad-args', () => {
     expect(() => normalizePortfoliosKey([])).toThrow(/key 必须是对象/);
     expect(() => normalizePortfoliosKey({ refreshSec: 5 })).toThrow(/未知字段/);
+    expect(normalizePortfoliosKey({ delta: true })).toEqual({ delta: true });
+    expect(() => normalizePortfoliosKey({ delta: false })).toThrow(/delta/);
     expect(() => normalizePortfoliosKey({ workspace: '' })).toThrow(/workspace/);
+  });
+});
+
+describe('增量投影', () => {
+  const portfolio = (patch: Record<string, unknown> = {}) => ({
+    id: 'acct:paper',
+    scope: { kind: 'account', accountId: 'paper' },
+    label: 'Paper',
+    asOf: 1,
+    positions: [
+      { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100, unrealizedPnl: 0, weight: 1 },
+    ],
+    exposure: { net: 100, gross: 100 },
+    realizedPnl: 0,
+    unrealizedPnl: 0,
+    ...patch,
+  });
+
+  test('首帧完整；切片变化只带该切片；删除切片走 remove', () => {
+    const project = createPortfoliosDeltaProjector();
+    const first = project({ portfolios: [portfolio()], failures: [] }) as Record<string, unknown>;
+    expect(first).toMatchObject({ seq: 0, failures: [] });
+    expect(first['portfolios']).toHaveLength(1);
+
+    const changed = portfolio({ positions: [
+      { instrumentId: 'BTC/USDT', qty: 2, avgPrice: 100, markPrice: 100, notional: 200, unrealizedPnl: 0, weight: 1 },
+    ] });
+    const second = project({ portfolios: [changed], failures: [] }) as Record<string, unknown>;
+    expect(second).toMatchObject({ base: 0, seq: 1 });
+    expect((second['delta'] as { upsert: unknown[] }).upsert).toHaveLength(1);
+
+    const third = project({ portfolios: [], failures: [] }) as Record<string, unknown>;
+    expect(third).toMatchObject({ base: 1, seq: 2 });
+    expect((third['delta'] as { remove: string[] }).remove).toEqual(['acct:paper']);
+  });
+
+  test('planner 在 delta key 上挂 project', async () => {
+    const planner = createPortfoliosPlanner({
+      workspaceOf: async () => '/work/demo',
+      openSubscription: () => ({ stop() {}, mode: 'stream' }),
+    });
+    const plain = await planner(request({}, recorder().sink));
+    const delta = await planner(request({ delta: true }, recorder().sink));
+    expect(plain.project).toBeUndefined();
+    expect(typeof delta.project).toBe('function');
   });
 });
 

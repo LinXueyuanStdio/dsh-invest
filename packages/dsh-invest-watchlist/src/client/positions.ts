@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InstrumentId, WatchlistItem, WatchlistLabel, WatchlistQuote } from 'dsh-invest/client/service';
 import type {
+  InvestAssetDelta,
   InvestAssetPortfolio,
   InvestAssetPosition,
   InvestAssetService,
@@ -71,6 +72,8 @@ export interface PositionsReadOptions {
    * 窗口不传工作区路径时也不能把另一份持仓画进这一屏。
    */
   readonly cacheKey: string;
+  /** 核心 `tableDelta` 能力存在时只要增量帧。 */
+  readonly delta: boolean;
   /** 页签可见且面板在线时才订阅。 */
   readonly visible: boolean;
   /** 这个部署没有组合订阅能力时的可断言文案。 */
@@ -248,6 +251,33 @@ function cachedStateOf(cacheKey: string): PositionsState {
 }
 
 /**
+ * 把组合增量套到当前切片列表上。
+ *
+ * 按 portfolio id upsert/remove；已有切片原位替换，新切片追加。切片顺序由宿主
+ * 首次帧给定，增量不重排。
+ * @param portfolios - 当前切片。
+ * @param delta - 增量帧。
+ * @returns 合并后的切片。
+ */
+export function applyPortfolioDelta(
+  portfolios: readonly InvestAssetPortfolio[],
+  delta: InvestAssetDelta,
+): InvestAssetPortfolio[] {
+  const upsert = new Map(delta.upsert.map((portfolio) => [portfolio.id, portfolio]));
+  const remove = new Set(delta.remove);
+  const next: InvestAssetPortfolio[] = [];
+  for (const portfolio of portfolios) {
+    if (remove.has(portfolio.id)) continue;
+    next.push(upsert.get(portfolio.id) ?? portfolio);
+  }
+  const existing = new Set(portfolios.map((portfolio) => portfolio.id));
+  for (const portfolio of delta.upsert) {
+    if (!existing.has(portfolio.id)) next.push(portfolio);
+  }
+  return next;
+}
+
+/**
  * 订阅组合视图，并把它折成持仓页签需要的状态。
  *
  * 组合不是自选文档的一部分：宿主按工作区合流一条上游、按变更推送。页签不可见时
@@ -269,7 +299,9 @@ export function usePositions(
   const subRef = useRef<InvestAssetSubscription | undefined>(undefined);
   const downRef = useRef(false);
   const scopeRef = useRef(options.cacheKey);
-  const { workspace, cacheKey, visible, unavailableText } = options;
+  /** 组合增量上一帧的 seq；undefined = 还没有完整帧。 */
+  const seqRef = useRef<number | undefined>(undefined);
+  const { workspace, cacheKey, delta, visible, unavailableText } = options;
   const unavailableRef = useRef(unavailableText);
   unavailableRef.current = unavailableText;
 
@@ -290,9 +322,11 @@ export function usePositions(
     });
     const sub = source.subscribe({
       ...(workspace === undefined ? {} : { workspace }),
+      ...(delta ? { delta: true } : {}),
     }, {
       onPortfolios(frame, meta) {
         downRef.current = false;
+        seqRef.current = 0;
         const updatedAt = meta.asOf ?? Date.now();
         writePositionsCache(cacheKey, { portfolios: frame.portfolios, updatedAt });
         setState({
@@ -300,6 +334,27 @@ export function usePositions(
           portfolios: frame.portfolios,
           updatedAt,
           refreshing: false,
+        });
+      },
+      onDelta(next, meta) {
+        downRef.current = false;
+        if (seqRef.current === undefined || next.base !== seqRef.current) {
+          // 中间漏了帧：重订阅拿新身份的首帧完整帧，不能把增量套到旧状态上。
+          downRef.current = true;
+          setAttempt((value) => value + 1);
+          return;
+        }
+        seqRef.current = next.seq;
+        const updatedAt = meta.asOf ?? Date.now();
+        setState((prev) => {
+          const portfolios = applyPortfolioDelta(prev.portfolios, next);
+          writePositionsCache(cacheKey, { portfolios, updatedAt });
+          return {
+            status: 'ready',
+            portfolios,
+            updatedAt,
+            refreshing: false,
+          };
         });
       },
       onStatus(status) {
@@ -335,7 +390,7 @@ export function usePositions(
       sub.stop();
       if (subRef.current === sub) subRef.current = undefined;
     };
-  }, [enabled, visible, source, workspace, cacheKey, attempt]);
+  }, [enabled, visible, source, workspace, cacheKey, delta, attempt]);
 
   const refresh = useCallback((): void => {
     const sub = subRef.current;

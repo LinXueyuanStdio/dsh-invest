@@ -6,7 +6,7 @@
  * @module dsh-invest-watchlist/client/quotes-window
  */
 
-import type { InvestWorkbenchServiceLike, WatchlistItem } from 'dsh-invest/client/service';
+import type { InvestWorkbenchServiceLike, QuotesDeltaFrame, WatchlistItem } from 'dsh-invest/client/service';
 import type { ResolvedColumn } from './columns.ts';
 import type { WatchlistQuotesStream, WatchlistRowKey } from './store.ts';
 
@@ -92,11 +92,18 @@ export function quotesStreamOf(
 ): WatchlistQuotesStream | undefined {
   if (face === undefined) return undefined;
   const subscribeRows = face.subscribeRows;
+  const delta = features?.includes('tableDelta') === true;
   if (typeof subscribeRows === 'function' && (features === undefined || features.includes('quoteFields'))) {
     return {
-      subscribe(window, onQuotes, onError, onStatus) {
-        return subscribeRows.call(face, window, {
+      subscribe(window, onQuotes, onError, onStatus, onDelta) {
+        return subscribeRows.call(face, {
+          ...window,
+          ...(delta ? { delta: true } : {}),
+        }, {
           onQuotes,
+          ...(onDelta === undefined || !delta
+            ? {}
+            : { onQuotesDelta: (next: QuotesDeltaFrame) => onDelta(next) }),
           ...(onError === undefined ? {} : { onError: (code: string, message: string) => onError({ code, message }) }),
           ...(onStatus === undefined ? {} : { onStatus }),
         });

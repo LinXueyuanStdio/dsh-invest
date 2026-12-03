@@ -268,12 +268,40 @@ describe('GridTable', () => {
   it('数据变化 → 再推一次;卸载 destroy', async () => {
     const view = mount(createElement(GridTable, props()));
     await flush(async () => { await Promise.resolve(); });
-    const before = gridFake.setColumnsCalls;
+    const before = gridFake.setRowCalls;
     view.rerender(createElement(GridTable, props({ rows: [item(0), item(1), item(2)] })));
     await flush(async () => { await Promise.resolve(); });
-    expect(gridFake.setColumnsCalls).toBeGreaterThan(before);
+    expect(gridFake.setRowCalls).toBeGreaterThan(before);
     view.unmount();
     expect(gridFake.destroyed).toBe(1);
+  });
+
+  it('行序不变时行情变化只走 setCell，不重建也不 setColumns', async () => {
+    const view = mount(createElement(GridTable, props()));
+    await flush(async () => { await Promise.resolve(); });
+    const built = gridFake.instances.length;
+    const columnsBefore = gridFake.setColumnsCalls;
+    const cellsBefore = gridFake.setCellCalls;
+    view.rerender(createElement(GridTable, props({
+      quotes: new Map([['cn:0', quote(0, { price: 42 })]]),
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.instances.length).toBe(built);
+    expect(gridFake.setColumnsCalls).toBe(columnsBefore);
+    expect(gridFake.setCellCalls).toBeGreaterThan(cellsBefore);
+    view.unmount();
+  });
+
+  it('末尾删行走 deleteRows，不整表 setColumns', async () => {
+    const view = mount(createElement(GridTable, props({ rows: [item(0), item(1), item(2)] })));
+    await flush(async () => { await Promise.resolve(); });
+    const columnsBefore = gridFake.setColumnsCalls;
+    const deletesBefore = gridFake.deleteRowsCalls;
+    view.rerender(createElement(GridTable, props({ rows: [item(0), item(1)] })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.deleteRowsCalls).toBeGreaterThan(deletesBefore);
+    expect(gridFake.setColumnsCalls).toBe(columnsBefore);
+    view.unmount();
   });
 
   it('行/行情/列都没变的重渲染不重建载荷:注入列的 cell 不会被逐行重调', async () => {
@@ -421,14 +449,14 @@ describe('GridTable', () => {
 
     // 同一个桶内的报价变化(4 → 3.6,ceil 之后还是 4)不重建,只推数据。
     const same = gridFake.instances.length;
-    const pushes = gridFake.setColumnsCalls;
+    const pushes = gridFake.setCellCalls;
     view.rerender(render(new Map([
       ['cn:0', quote(0, { pct: 3.6, chg: 3.6 })],
       ['cn:1', quote(1, { pct: 1.8, chg: 1.8 })],
     ])));
     await flush(async () => { await Promise.resolve(); });
     expect(gridFake.instances.length).toBe(same);
-    expect(gridFake.setColumnsCalls).toBeGreaterThan(pushes);
+    expect(gridFake.setCellCalls).toBeGreaterThan(pushes);
     view.unmount();
   });
 

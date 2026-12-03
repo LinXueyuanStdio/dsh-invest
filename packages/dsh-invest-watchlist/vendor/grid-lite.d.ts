@@ -26,6 +26,8 @@ export interface GridColumnOptions {
 export interface GridDataTable {
   readonly rowCount: number;
   setColumns(columns: Record<string, unknown[]>, index?: number): void;
+  setCell(columnId: string, rowIndex: number, value: unknown): void;
+  setRow(row: Record<string, unknown>, index?: number, insert?: boolean): void;
   deleteRows(start: number, count: number): void;
   getColumn(id: string, asArray?: boolean): unknown;
 }

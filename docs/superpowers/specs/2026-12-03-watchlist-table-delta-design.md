@@ -1,6 +1,6 @@
 # 自选表矩阵增量更新与单元格缓存
 
-**Status:** ready-for-human
+**Status:** implemented（2026-12-03）
 **日期:** 2026-12-03
 **前置:** `2026-12-01-watchlist-load-perf-design.md`（本文取代它的「行情帧只放内存」「不做首屏骨架」两处）
 
@@ -160,8 +160,9 @@ interface PortfoliosFrame {
 
 `cache.ts` 的行情缓存从「内存 30 秒」改为「内存 + `localStorage`，30 分钟」：
 
-- 键：`dsh-invest:watchlist:quotes:v1:<cacheKey>`，`cacheKey` 与文档一致（`global` / `workspace:<路径>` / `workspace`）。
-- 持久化只对 `workspace:<路径>` 与 `global` 生效；裸 `workspace`（工作区未知）不落盘，避免串工作区。
+- 键：`dsh-invest:watchlist:quotes:v1:<quotesCacheKey>`，`quotesCacheKey` 与持仓缓存一致（工作区路径 > 会话 id > 作用域）。
+- 持久化对 `workspace:<路径>`、`session:<id>` 与 `global` 生效；裸 `workspace`（工作区未知）不落盘，避免串工作区。
+- store 创建时先读一次缓存；如果创建时缓存还没写进来，第一次需要行情时再读一次（覆盖「另一个表面先写、本表面后挂载」的时序）。
 - 值：`{ quotes: readonly WatchlistQuote[], at: number }`。
 - 读取时校验数组形状与 `instrumentId`；坏数据整份丢弃。
 - 最多持久化 2,000 行（按最近写入保留），避免 10,000 行撑爆 localStorage；内存 Map 不设这个上限。

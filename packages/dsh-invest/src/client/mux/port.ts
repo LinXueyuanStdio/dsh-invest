@@ -12,7 +12,7 @@
  * @module dsh-invest/client/mux/port
  */
 
-import type { WatchlistDocument } from '../../shared/watchlist.ts';
+import type { WatchlistDocument, WatchlistDocumentDelta } from '../../shared/watchlist.ts';
 import type { OHLCV } from '@luxalgo/vela';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
@@ -53,7 +53,8 @@ import type {
   MyTradeHandler,
   PrivateQuery,
 } from '../stream-types.ts';
-import type { QuotesRowsNeed } from '../quotes-api.ts';
+import type { QuotesDeltaFrame, QuotesRowsNeed } from '../quotes-api.ts';
+import type { WatchlistFieldDecl } from '../../shared/watchlist-fields.ts';
 import type { MuxClient, MuxFrameMeta, MuxNeed, MuxStreamStatus, MuxSubscription } from './client.ts';
 
 /** `MarketStream` 消费方需要的六个成员。 */
@@ -790,6 +791,7 @@ export interface QuotesNeed {
 /** 报价帧的处理面。 */
 type QuotesHandlers = {
   onQuotes(quotes: readonly WatchlistQuote[]): void;
+  onQuotesDelta?(delta: QuotesDeltaFrame): void;
   onStatus?(status: MuxStreamStatus): void;
   onError?(code: string, message: string): void;
 };
@@ -810,7 +812,18 @@ function subscribeQuotes(
   const sub = client.subscribe({ kind: 'quotes', key }, {
     onFrame(payload) {
       const record = recordOf(payload);
-      const quotes = record?.['quotes'];
+      if (record === undefined) return;
+      const delta = record['delta'];
+      if (delta !== undefined && handlers.onQuotesDelta !== undefined) {
+        const row = recordOf(delta);
+        const upsert = row?.['upsert'];
+        const base = record['base'];
+        const seq = record['seq'];
+        if (!Array.isArray(upsert) || typeof base !== 'number' || typeof seq !== 'number') return;
+        handlers.onQuotesDelta({ upsert: upsert as readonly WatchlistQuote[], base, seq });
+        return;
+      }
+      const quotes = record['quotes'];
       if (!Array.isArray(quotes)) return;
       handlers.onQuotes(quotes as readonly WatchlistQuote[]);
     },
@@ -841,6 +854,7 @@ export function createMuxQuotesPort(client: MuxClient): QuotesPort {
         rows: need.rows.map((row) => ({ ...row })),
         ...(need.fields === undefined ? {} : { fields: [...need.fields] }),
         ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
+        ...(need.delta === true ? { delta: true } : {}),
       }, handlers);
     },
   };
@@ -875,14 +889,24 @@ export interface PortfoliosFrame {
 /** 组合帧的处理面。 */
 export type PortfoliosHandlers = {
   onPortfolios(frame: PortfoliosFrame, meta: MuxFrameMeta): void;
+  onDelta?(delta: PortfoliosDeltaFrame, meta: MuxFrameMeta): void;
   onStatus?(status: MuxStreamStatus): void;
   onError?(code: string, message: string): void;
 };
 
+/** 组合增量帧。 */
+export interface PortfoliosDeltaFrame {
+  readonly upsert: readonly PortfolioView[];
+  readonly remove: readonly string[];
+  readonly failures: readonly { readonly id: string; readonly message: string }[];
+  readonly base: number;
+  readonly seq: number;
+}
+
 /** 组合订阅面。 */
 export interface PortfoliosPort {
   subscribe(
-    need: { readonly refreshSec?: number; readonly workspace?: string },
+    need: { readonly refreshSec?: number; readonly workspace?: string; readonly delta?: boolean },
     handlers: PortfoliosHandlers,
   ): { stop(): void; refresh(): void };
 }
@@ -923,9 +947,29 @@ export function createMuxPortfoliosPort(client: MuxClient): PortfoliosPort {
         key: {
           ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
           ...(need.workspace === undefined ? {} : { workspace: need.workspace }),
+          ...(need.delta === true ? { delta: true } : {}),
         },
       }, {
         onFrame(payload, meta) {
+          const record = recordOf(payload);
+          const delta = record?.['delta'];
+          if (record !== undefined && delta !== undefined && handlers.onDelta !== undefined) {
+            const row = recordOf(delta);
+            const upsert = row?.['upsert'];
+            const remove = row?.['remove'];
+            const base = record['base'];
+            const seq = record['seq'];
+            if (Array.isArray(upsert) && Array.isArray(remove) && typeof base === 'number' && typeof seq === 'number') {
+              handlers.onDelta({
+                upsert: upsert as readonly PortfolioView[],
+                remove: remove.filter((id): id is string => typeof id === 'string' && id !== ''),
+                failures: failuresOf(record['failures']),
+                base,
+                seq,
+              }, meta);
+              return;
+            }
+          }
           const frame = portfoliosFrameOf(payload);
           if (frame !== undefined) handlers.onPortfolios(frame, meta);
         },
@@ -960,11 +1004,14 @@ export function muxPortfoliosPort(): PortfoliosPort | undefined {
   return installedPortfolios;
 }
 
-/** 自选文档帧。 */
+/** 自选文档帧：首帧完整，增量帧只带 delta。 */
 export interface WatchlistDocumentFrame {
-  readonly document: WatchlistDocument;
   readonly revision: number;
   readonly source: 'file' | 'backup' | 'default';
+  readonly document?: WatchlistDocument;
+  readonly delta?: WatchlistDocumentDelta;
+  /** 字段目录；随首帧下发，变化时再带一次。 */
+  readonly fields?: readonly WatchlistFieldDecl[];
 }
 
 /** 自选文档订阅的处理面。 */
@@ -977,7 +1024,7 @@ export interface WatchlistDocumentHandlers {
 /** 自选文档订阅面。 */
 export interface WatchlistDocumentPort {
   subscribe(
-    need: { readonly scope?: 'global'; readonly workspace?: string },
+    need: { readonly scope?: 'global'; readonly workspace?: string; readonly delta?: boolean },
     handlers: WatchlistDocumentHandlers,
   ): { stop(): void; refresh(): void };
 }
@@ -985,13 +1032,24 @@ export interface WatchlistDocumentPort {
 function watchlistFrameOf(payload: unknown): WatchlistDocumentFrame | undefined {
   const record = recordOf(payload);
   if (record === undefined) return undefined;
-  const document = record['document'];
   const revision = record['revision'];
   const source = record['source'];
-  if (typeof document !== 'object' || document === null || Array.isArray(document)) return undefined;
+  const document = record['document'];
+  const delta = record['delta'];
+  const fields = record['fields'];
   if (typeof revision !== 'number' || !Number.isFinite(revision)) return undefined;
   if (source !== 'file' && source !== 'backup' && source !== 'default') return undefined;
-  return { document: document as WatchlistDocument, revision, source };
+  if (document !== undefined && (typeof document !== 'object' || document === null || Array.isArray(document))) return undefined;
+  if (delta !== undefined && (typeof delta !== 'object' || delta === null || Array.isArray(delta))) return undefined;
+  if (fields !== undefined && !Array.isArray(fields)) return undefined;
+  if (document === undefined && delta === undefined && fields === undefined) return undefined;
+  return {
+    revision,
+    source,
+    ...(document === undefined ? {} : { document: document as WatchlistDocument }),
+    ...(delta === undefined ? {} : { delta: delta as WatchlistDocumentDelta }),
+    ...(fields === undefined ? {} : { fields: fields as readonly WatchlistFieldDecl[] }),
+  };
 }
 
 /**
@@ -1007,6 +1065,7 @@ export function createMuxWatchlistPort(client: MuxClient): WatchlistDocumentPort
         key: {
           ...(need.scope === undefined ? {} : { scope: need.scope }),
           ...(need.workspace === undefined ? {} : { workspace: need.workspace }),
+          ...(need.delta === true ? { delta: true } : {}),
         },
       }, {
         onFrame(payload, meta) {

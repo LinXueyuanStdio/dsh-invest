@@ -82,6 +82,8 @@ export const INVEST_FEATURES = [
   'portfolios',
   /** `ctx.invest.watchlistDocument.subscribe`:自选文档变更推送。 */
   'watchlistDocument',
+  /** mux 的 `delta: true` 订阅与增量帧（文档/行情/组合）。 */
+  'tableDelta',
   /** `ctx.invest.nav`:一级页面（左侧/底部导航组）注册面。 */
   'nav',
   /** 核心自带的标的详情页（窄屏整页 / 宽屏右栏）。 */

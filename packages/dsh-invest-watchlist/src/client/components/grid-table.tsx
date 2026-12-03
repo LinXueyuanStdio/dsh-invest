@@ -28,10 +28,11 @@ import {
   presentationClass,
   visibleInstrumentIds,
   visibleRange,
+  type GridPayload,
   type GridPresentation,
   type GridRow,
 } from '../grid.ts';
-import { createGrid, type GridInstance } from '../grid-vendor.ts';
+import { createGrid, type GridDataTable, type GridInstance } from '../grid-vendor.ts';
 
 /**
  * 触屏长按开行菜单的判定。
@@ -76,6 +77,13 @@ export interface GridTableProps {
   readonly presentation?: GridPresentation;
   /** 是否允许拖动表头边界改列宽(Grid 原生 resizer)。 */
   readonly resizable?: boolean;
+  /** 表格为空时的文案；首屏 loading 用它而不是「没有数据」。 */
+  readonly emptyText?: string;
+  /**
+   * 行情帧时刻。状态列（实时/延迟/过期）按它重算；空增量也推进它。
+   * 缺省用当前时间。
+   */
+  readonly frameAt?: number;
   /**
    * 当前的视图排序。
    *
@@ -232,6 +240,9 @@ export function GridTable(props: GridTableProps): ReactElement {
   const gridRef = useRef<GridInstance | undefined>(undefined);
   const rowsRef = useRef(props.rows);
   const callbacksRef = useRef(props);
+  /** 上一帧真正推给 Grid 的载荷与行键；增量 diff 用。 */
+  const lastPayloadRef = useRef<GridPayload | undefined>(undefined);
+  const lastRowsRef = useRef<readonly GridRow[]>([]);
   /** 重建会清空 DOM;滚动位置先记下来,新表建好后放回去。 */
   const scrollTopRef = useRef(0);
   /** 下一帧重写一次表头/摘要的状态(见 {@link scheduleChrome})。 */
@@ -280,7 +291,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     props.t,
     props.labels,
     props.locale,
-    Date.now(),
+    props.frameAt ?? Date.now(),
     props.venueCounts,
     presentation,
   );
@@ -293,7 +304,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     () => payloadFor(availableWidth),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- presentation 按字段快照比,见 presentationKey
     [props.rows, props.quotes, props.columns, props.t, props.labels, props.locale,
-      props.venueCounts, availableWidth, presentationKey],
+      props.venueCounts, availableWidth, presentationKey, props.frameAt],
   );
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
@@ -305,6 +316,7 @@ export function GridTable(props: GridTableProps): ReactElement {
    * 数字区域同样随语言变,所以语言是「列结构」的一部分。
    */
   const columnKey = [
+    props.emptyText ?? '',
     props.locale ?? '',
     props.resizable === false ? 'fixed' : 'resizable',
     // 配色/命名也是「列结构」的一部分:它们被烘进 cells.style/formatter,见 GridTableProps.presentation。
@@ -439,20 +451,115 @@ export function GridTable(props: GridTableProps): ReactElement {
     }, 0);
   };
 
-  /** 把最新数据推给数据表。 */
-  const pushData = (grid: GridInstance): void => {
+  /** 行键：数据行用 membership id，分组标题用文案 + 数量。 */
+  const rowKeyOf = (row: GridRow): string =>
+    (isSectionRow(row) ? `section:${row.section}:${row.count}` : String(row.id));
+
+  const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
+    a.length === b.length && a.every((key, index) => key === b[index]);
+
+  const rowObjectOf = (payload: GridPayload, index: number): Record<string, unknown> => {
+    const row: Record<string, unknown> = {};
+    for (const [id, values] of Object.entries(payload.data)) row[id] = values[index];
+    return row;
+  };
+
+  /** 把变化的行内单元格写进数据表；返回是否有变化。 */
+  const applyCells = (table: GridDataTable, payload: GridPayload, previous: GridPayload, rows: number): boolean => {
+    let changed = false;
+    for (const id of Object.keys(payload.data)) {
+      const next = payload.data[id];
+      const prev = previous.data[id];
+      if (next === undefined || prev === undefined) continue;
+      for (let index = 0; index < rows; index += 1) {
+        if (Object.is(prev[index], next[index])) continue;
+        table.setCell(id, index, next[index]);
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
+  const reportRange = (): void => {
+    callbacksRef.current.onVisibleRange(
+      visibleInstrumentIds(rowsRef.current, rangeOf(containerRef.current)),
+    );
+  };
+
+  /**
+   * 把最新载荷推给数据表。
+   *
+   * 行序不变时逐格 setCell；末尾追加/删除行走 setRow/deleteRows；列结构或行序
+   * 变化才走原来的 deleteRows + setColumns 全量路径。
+   */
+  const applyPayload = (grid: GridInstance): void => {
     try {
+      const payload = payloadRef.current;
+      const rows = rowsRef.current;
+      const previous = lastPayloadRef.current;
+      const previousRows = lastRowsRef.current;
       const table = grid.dataProvider.getDataTable();
+      const sameColumns = previous !== undefined
+        && sameKeys(Object.keys(previous.data), Object.keys(payload.data));
+      const sameRows = previous !== undefined
+        && previousRows.length === rows.length
+        && previousRows.every((row, index) => rowKeyOf(row) === rowKeyOf(rows[index]!));
+      if (sameColumns && sameRows && previous !== undefined) {
+        const changed = applyCells(table, payload, previous, rows.length);
+        if (changed) {
+          grid.querying.shouldBeUpdated = true;
+          if (grid.viewport?.updateRows !== undefined) grid.viewport.updateRows();
+          else grid.redraw?.();
+        }
+        applyChrome();
+        scheduleChrome();
+        reportRange();
+        lastPayloadRef.current = payload;
+        lastRowsRef.current = rows;
+        return;
+      }
+      if (sameColumns && previous !== undefined) {
+        const prefix = (left: readonly GridRow[], right: readonly GridRow[]): boolean =>
+          left.length <= right.length && left.every((row, index) => rowKeyOf(row) === rowKeyOf(right[index]!));
+        if (previousRows.length < rows.length && prefix(previousRows, rows)) {
+          applyCells(table, payload, previous, previousRows.length);
+          for (let index = previousRows.length; index < rows.length; index += 1) {
+            table.setRow(rowObjectOf(payload, index), index);
+          }
+          grid.querying.shouldBeUpdated = true;
+          if (grid.viewport?.updateRows !== undefined) grid.viewport.updateRows();
+          else grid.redraw?.();
+          applyChrome();
+          scheduleChrome();
+          reportRange();
+          lastPayloadRef.current = payload;
+          lastRowsRef.current = rows;
+          return;
+        }
+        if (rows.length < previousRows.length && prefix(rows, previousRows)) {
+          table.deleteRows(rows.length, previousRows.length - rows.length);
+          applyCells(table, payload, previous, rows.length);
+          grid.querying.shouldBeUpdated = true;
+          if (grid.viewport?.updateRows !== undefined) grid.viewport.updateRows();
+          else grid.redraw?.();
+          applyChrome();
+          scheduleChrome();
+          reportRange();
+          lastPayloadRef.current = payload;
+          lastRowsRef.current = rows;
+          return;
+        }
+      }
       if (table.rowCount > 0) table.deleteRows(0, table.rowCount);
-      table.setColumns(payloadRef.current.data, 0);
+      table.setColumns(payload.data, 0);
       grid.querying.shouldBeUpdated = true;
       if (grid.viewport?.updateRows !== undefined) grid.viewport.updateRows();
       else grid.redraw?.();
       applyChrome();
       scheduleChrome();
-      callbacksRef.current.onVisibleRange(
-        visibleInstrumentIds(rowsRef.current, rangeOf(containerRef.current)),
-      );
+      reportRange();
+      lastPayloadRef.current = payload;
+      lastRowsRef.current = rows;
     } catch {
       setFailed(true);
     }
@@ -499,7 +606,7 @@ export function GridTable(props: GridTableProps): ReactElement {
          * 等于视图下标,点第 3 行会选中另一只票。
          */
         columnDefaults: { sorting: { enabled: false } },
-        lang: { noData: props.t('surface.empty') },
+        lang: { noData: props.emptyText ?? props.t('surface.empty') },
       });
     } catch {
       setFailed(true);
@@ -507,6 +614,8 @@ export function GridTable(props: GridTableProps): ReactElement {
     }
     gridRef.current = grid;
     setFailed(false);
+    lastPayloadRef.current = payloadRef.current;
+    lastRowsRef.current = rowsRef.current;
     const freshBody = container.querySelector('tbody');
     if (freshBody !== null && scrollTopRef.current > 0) freshBody.scrollTop = scrollTopRef.current;
     /*
@@ -737,7 +846,7 @@ export function GridTable(props: GridTableProps): ReactElement {
   }, [columnKey, props.density, props.locale]);
 
   useEffect(() => {
-    if (gridRef.current !== undefined) pushData(gridRef.current);
+    if (gridRef.current !== undefined) applyPayload(gridRef.current);
     // 只在新载荷真的造出来时推数据:`payload.data` 每次渲染都是新对象,不能当依赖。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payload]);

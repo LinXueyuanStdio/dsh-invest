@@ -9,6 +9,7 @@
 
 import type { InvestPortfoliosApi } from 'dsh-invest/client/service';
 import type {
+  InvestAssetDelta,
   InvestAssetHandlers,
   InvestAssetPortfolio,
   InvestAssetService,
@@ -20,6 +21,26 @@ import type {
 export interface InvestAssetServiceOptions {
   /** 核心的组合订阅面；服务构造时它可能还没到，所以做成 getter。 */
   readonly portfolios: () => InvestPortfoliosApi | undefined;
+}
+
+/** 把一帧组合折成契约面（只留下游会用到的字段）。 */
+function portfolioOf(portfolio: InvestAssetPortfolio): InvestAssetPortfolio {
+  return {
+    id: portfolio.id,
+    label: portfolio.label,
+    scope: portfolio.scope,
+    asOf: portfolio.asOf,
+    positions: portfolio.positions.map((position) => ({
+      instrumentId: position.instrumentId,
+      ...(position.venue === undefined ? {} : { venue: position.venue }),
+      qty: position.qty,
+      avgPrice: position.avgPrice,
+      markPrice: position.markPrice,
+      notional: position.notional,
+      unrealizedPnl: position.unrealizedPnl,
+      weight: position.weight,
+    })),
+  };
 }
 
 /**
@@ -37,27 +58,25 @@ export function createInvestAssetService(options: InvestAssetServiceOptions): In
       if (api === undefined) return undefined;
       return api.subscribe(subOptions, {
         onPortfolios(frame, meta) {
-          const portfolios: InvestAssetPortfolio[] = frame.portfolios.map((portfolio) => ({
-            id: portfolio.id,
-            label: portfolio.label,
-            scope: portfolio.scope,
-            asOf: portfolio.asOf,
-            positions: portfolio.positions.map((position) => ({
-              instrumentId: position.instrumentId,
-              ...(position.venue === undefined ? {} : { venue: position.venue }),
-              qty: position.qty,
-              avgPrice: position.avgPrice,
-              markPrice: position.markPrice,
-              notional: position.notional,
-              unrealizedPnl: position.unrealizedPnl,
-              weight: position.weight,
-            })),
-          }));
           handlers.onPortfolios({
-            portfolios,
+            portfolios: frame.portfolios.map(portfolioOf),
             failures: frame.failures.map((failure) => ({ id: failure.id, message: failure.message })),
           }, meta);
         },
+        ...(handlers.onDelta === undefined
+          ? {}
+          : {
+            onDelta(delta, meta) {
+              const mapped: InvestAssetDelta = {
+                upsert: delta.upsert.map(portfolioOf),
+                remove: delta.remove,
+                failures: delta.failures.map((failure) => ({ id: failure.id, message: failure.message })),
+                base: delta.base,
+                seq: delta.seq,
+              };
+              handlers.onDelta?.(mapped, meta);
+            },
+          }),
         ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
         ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
       });

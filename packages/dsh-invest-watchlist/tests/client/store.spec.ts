@@ -110,6 +110,7 @@ function makeStore(options: {
   changesStream?: WatchlistChangesStream;
   changesRetryMs?: number;
   scope?: 'workspace' | 'global';
+  onFields?: (fields: readonly { readonly id: string }[]) => void;
 } = {}) {
   const target = options.api ?? fakeApi();
   const store = createWatchlistStore({
@@ -120,6 +121,7 @@ function makeStore(options: {
     ...(options.quotesStream === undefined ? {} : { quotesStream: options.quotesStream }),
     ...(options.changesStream === undefined ? {} : { changesStream: options.changesStream }),
     ...(options.changesRetryMs === undefined ? {} : { changesRetryMs: options.changesRetryMs }),
+    ...(options.onFields === undefined ? {} : { onFields: options.onFields as never }),
   });
   return { store, ...target };
 }
@@ -428,6 +430,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     onQuotes: (quotes: readonly WatchlistQuote[]) => void;
     onError?: (error: { readonly code: string; readonly message: string }) => void;
     onStatus?: (status: 'live' | 'retrying' | 'down') => void;
+    onDelta?: (delta: { readonly upsert: readonly WatchlistQuote[]; readonly base: number; readonly seq: number }) => void;
     stopped: boolean;
   }
 
@@ -436,8 +439,15 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     return {
       calls,
       stream: {
-        subscribe(window, onQuotes, onError, onStatus) {
-          const call: StreamCall = { window, onQuotes, stopped: false, ...(onError === undefined ? {} : { onError }), ...(onStatus === undefined ? {} : { onStatus }) };
+        subscribe(window, onQuotes, onError, onStatus, onDelta) {
+          const call: StreamCall = {
+            window,
+            onQuotes,
+            stopped: false,
+            ...(onError === undefined ? {} : { onError }),
+            ...(onStatus === undefined ? {} : { onStatus }),
+            ...(onDelta === undefined ? {} : { onDelta }),
+          };
           calls.push(call);
           if (window.rows.length === 0) return undefined;
           return () => { call.stopped = true; };
@@ -583,6 +593,32 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     store.setQuotesVisible([{ id: 'a' }, { id: 'b', market: 'stock' }]);
     await Promise.resolve();
     expect(fake.calls).toHaveLength(2);
+    store.dispose();
+  });
+
+  it('增量帧按 seq 合并；空增量推进 lastUpdated；base 对不上重订', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.calls).toHaveLength(1);
+
+    fake.last().onQuotes([quoteOf('cn:0', 1)]);
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(1);
+
+    fake.last().onDelta?.({ upsert: [quoteOf('cn:0', 2)], base: 0, seq: 1 });
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(2);
+
+    const before = store.getSnapshot().lastUpdated;
+    fake.last().onDelta?.({ upsert: [], base: 1, seq: 2 });
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(2);
+    expect(store.getSnapshot().lastUpdated).toBeGreaterThanOrEqual(before);
+
+    fake.last().onDelta?.({ upsert: [quoteOf('cn:0', 3)], base: 99, seq: 100 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.calls.length).toBeGreaterThan(1);
     store.dispose();
   });
 
@@ -732,6 +768,61 @@ describe('选中与通知', () => {
   });
 });
 
+describe('文档帧应用', () => {
+  it('完整帧直接采用，不再发 HTTP 读', async () => {
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await store.refresh();
+    expect(state.readCalls).toBe(1);
+    store.applyDocumentFrame({ revision: 9, source: 'file', document: documentOf(2, 9) });
+    expect(state.readCalls).toBe(1);
+    expect(store.getSnapshot().document?.revision).toBe(9);
+    expect(store.getSnapshot().document?.items).toHaveLength(2);
+    store.dispose();
+  });
+
+  it('帧里的字段目录交给 onFields', async () => {
+    const onFields = vi.fn();
+    const { store } = makeStore({ onFields });
+    store.setVisible(true);
+    await store.refresh();
+    const base = store.getSnapshot().document?.revision ?? 0;
+    store.applyDocumentFrame({
+      revision: base,
+      source: 'file',
+      delta: { baseRevision: base },
+      fields: [{ id: 'open', kind: 'price' }],
+    });
+    expect(onFields).toHaveBeenCalledWith([{ id: 'open', kind: 'price' }]);
+    store.dispose();
+  });
+
+  it('基准匹配时应用增量；基准不匹配时回整份读取', async () => {
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await store.refresh();
+    expect(state.readCalls).toBe(1);
+    const base = store.getSnapshot().document?.revision ?? 0;
+    const changed = { ...documentOf(1, base + 1).items[0]!, order: 7 };
+    store.applyDocumentFrame({
+      revision: base + 1,
+      source: 'file',
+      delta: { baseRevision: base, items: { upsert: [changed] } },
+    });
+    expect(state.readCalls).toBe(1);
+    expect(store.getSnapshot().document?.revision).toBe(base + 1);
+    expect(store.getSnapshot().document?.items[0]?.order).toBe(7);
+
+    store.applyDocumentFrame({
+      revision: base + 2,
+      source: 'file',
+      delta: { baseRevision: base + 99, items: { remove: ['i-0'] } },
+    });
+    await vi.waitFor(() => { expect(state.readCalls).toBeGreaterThan(1); });
+    store.dispose();
+  });
+});
+
 describe('文档变更推送', () => {
   it('推送在管时不按 refreshSec 轮询;一次变更只读一次文档', async () => {
     vi.useFakeTimers();
@@ -798,6 +889,16 @@ describe('缓存', () => {
     expect(snapshot.status).toBe('ready');
     expect(snapshot.document?.revision).toBe(5);
     expect(snapshot.quotes.get('cn:0')?.price).toBe(9);
+    store.dispose();
+  });
+
+  it('挂载后才写进缓存的行情，在第一次需要行情时补读', async () => {
+    const { store } = makeStore({ api: fakeApi(), quotesStream: undefined });
+    watchlistCache.rememberQuotes('workspace', [quoteOf('cn:0', 9)]);
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    await Promise.resolve();
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(9);
     store.dispose();
   });
 

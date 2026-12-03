@@ -11,9 +11,9 @@
  */
 
 import GridLite from '../../vendor/grid-lite.cjs';
-import type { GridColumnOptions, GridInstance } from '../../vendor/grid-lite.js';
+import type { GridColumnOptions, GridDataTable, GridInstance } from '../../vendor/grid-lite.js';
 
-export type { GridColumnOptions, GridInstance };
+export type { GridColumnOptions, GridDataTable, GridInstance };
 
 /** 建表参数(只声明我们用到的)。 */
 export interface CreateGridOptions {

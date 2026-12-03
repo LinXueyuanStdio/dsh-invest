@@ -257,6 +257,29 @@ export interface WatchlistDocument {
 }
 
 /**
+ * 自选文档的增量帧。
+ *
+ * 基准是 `baseRevision`；客户端当前 revision 与它不等时必须整份重读。宿主只在
+ * 「变化不大」时发它，首帧、revision 回退与大改都发完整文档。
+ */
+export interface WatchlistDocumentDelta {
+  readonly baseRevision: number;
+  readonly items?: {
+    readonly upsert?: readonly WatchlistItem[];
+    readonly remove?: readonly string[];
+  };
+  readonly groups?: {
+    readonly upsert?: readonly WatchlistGroup[];
+    readonly remove?: readonly string[];
+  };
+  readonly labels?: {
+    readonly set?: Readonly<Record<string, WatchlistLabel>>;
+    readonly remove?: readonly string[];
+  };
+  readonly view?: WatchlistView;
+}
+
+/**
  * 一次行情读取的结果条目。
  *
  * `providerId` / `asOf` / `fetchedAt` / `stale` 是**元数据**,不是文档字段:

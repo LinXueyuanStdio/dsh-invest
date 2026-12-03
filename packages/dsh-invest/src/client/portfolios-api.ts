@@ -16,11 +16,24 @@ import type { PortfoliosFrame, PortfoliosPort } from './mux/port.ts';
 export interface InvestPortfoliosOptions {
   /** 页面所在工作区的绝对路径；缺省按当前会话解析。 */
   readonly workspace?: string;
+  /** 只要增量帧（核心 `tableDelta` 能力存在时）。 */
+  readonly delta?: boolean;
+}
+
+/** 一条组合增量：按 portfolio 切片 upsert/remove。 */
+export interface PortfoliosDelta {
+  readonly upsert: readonly PortfoliosFrame['portfolios'][number][];
+  readonly remove: readonly string[];
+  readonly failures: readonly PortfoliosFrame['failures'][number][];
+  readonly base: number;
+  readonly seq: number;
 }
 
 /** 组合帧的处理面。 */
 export interface InvestPortfoliosHandlers {
   onPortfolios(frame: PortfoliosFrame, meta: MuxFrameMeta): void;
+  /** `delta: true` 的订阅在首帧之后收增量。 */
+  onDelta?(delta: PortfoliosDelta, meta: MuxFrameMeta): void;
   onStatus?(status: MuxStreamStatus): void;
   onError?(code: string, message: string): void;
 }
@@ -60,6 +73,7 @@ export function createInvestPortfoliosApi(options: {
       if (port === undefined) return undefined;
       return port.subscribe({
         ...(portOptions.workspace === undefined ? {} : { workspace: portOptions.workspace }),
+        ...(portOptions.delta === true ? { delta: true } : {}),
       }, handlers);
     },
   };

@@ -11,12 +11,16 @@
 import type { MuxFrameMeta, MuxStreamStatus } from './mux/client.ts';
 import type { WatchlistDocumentFrame, WatchlistDocumentPort } from './mux/port.ts';
 
+export type { WatchlistDocumentFrame } from './mux/port.ts';
+
 /** 订阅选项。 */
 export interface InvestWatchlistDocumentOptions {
   /** 只订阅全局自选。 */
   readonly scope?: 'global';
   /** 页面声明的工作区绝对路径；缺省按当前会话解析。 */
   readonly workspace?: string;
+  /** 只要增量帧（核心 `tableDelta` 能力存在时）。 */
+  readonly delta?: boolean;
 }
 
 /** 帧处理面。 */
@@ -58,6 +62,7 @@ export function createInvestWatchlistDocumentApi(options: {
       return port.subscribe({
         ...(subOptions.scope === undefined ? {} : { scope: subOptions.scope }),
         ...(subOptions.workspace === undefined ? {} : { workspace: subOptions.workspace }),
+        ...(subOptions.delta === true ? { delta: true } : {}),
       }, handlers);
     },
   };
