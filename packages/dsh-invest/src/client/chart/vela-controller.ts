@@ -468,7 +468,7 @@ export interface VelaControllerOptions {
   /** provider 工厂表(见 {@link createVelaProviders})。 */
   readonly providers: Record<string, () => DataProvider>;
   /**
-   * 本图挂载元素;给了才在不可见超过宽限后退订实时订阅（见 `live-gate`）。
+   * 本图挂载元素;给了就按它的可见性退订/重订实时订阅（见 `live-gate`）。
    * 缺省不观察 —— 测试与嵌入方不需要为一条看不见的图付观察器。
    */
   readonly visibilityRoot?: () => HTMLElement | null;
