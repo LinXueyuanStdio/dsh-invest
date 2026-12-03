@@ -6,7 +6,7 @@
  * @module tests/client/settings-api
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createSettingsApi } from '../../src/client/settings-api.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from '../../src/client/shell.ts';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../../src/shared/settings.ts';
@@ -147,6 +147,44 @@ describe('listSources', () => {
   it('缺 sources 数组 → 形状错误', async () => {
     const api = createSettingsApi({ fetchImpl: fakeFetch(ok({})).fetch });
     await expect(api.listSources()).rejects.toThrow(/sources/);
+  });
+});
+
+describe('listSources 缓存', () => {
+  it('并发调用共用一次请求', async () => {
+    const { fetch, calls } = fakeFetch(ok({ sources: [{ id: 'binance', label: 'Binance' }] }));
+    const api = createSettingsApi({ fetchImpl: fetch });
+    const [a, b] = await Promise.all([api.listSources(), api.listSources()]);
+    expect(a).toEqual(b);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('60 秒内重复调用不再请求', async () => {
+    const { fetch, calls } = fakeFetch(ok({ sources: [{ id: 'binance', label: 'Binance' }] }));
+    const api = createSettingsApi({ fetchImpl: fetch });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      await api.listSources();
+      now.mockReturnValue(1_000_000 + 59_999);
+      await api.listSources();
+      expect(calls).toHaveLength(1);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('过了新鲜窗口会重读', async () => {
+    const { fetch, calls } = fakeFetch(ok({ sources: [{ id: 'binance', label: 'Binance' }] }));
+    const api = createSettingsApi({ fetchImpl: fetch });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      await api.listSources();
+      now.mockReturnValue(1_000_000 + 60_001);
+      await api.listSources();
+      expect(calls).toHaveLength(2);
+    } finally {
+      now.mockRestore();
+    }
   });
 });
 

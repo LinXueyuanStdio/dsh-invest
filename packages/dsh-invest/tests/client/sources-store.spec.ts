@@ -4,6 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  loadSourceRows,
   loadSources,
   peekSources,
   projectSourceInfo,
@@ -50,6 +51,21 @@ describe('sources-store', () => {
     const [a, b] = await Promise.all([loadSources(), loadSources()]);
     expect(a?.sources[0]?.id).toBe('sina');
     expect(b?.sources[0]?.id).toBe('sina');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('原始行与投影共用一次请求', async () => {
+    const calls = stubFetch({ sources: [row('sina')] });
+    const [rows, loaded] = await Promise.all([loadSourceRows(), loadSources()]);
+    expect(rows.rows).toHaveLength(1);
+    expect(loaded?.sources[0]?.id).toBe('sina');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('60 秒内重复读不再请求', async () => {
+    const calls = stubFetch({ sources: [row('sina')] });
+    await loadSources();
+    await loadSources();
     expect(calls).toHaveLength(1);
   });
 
