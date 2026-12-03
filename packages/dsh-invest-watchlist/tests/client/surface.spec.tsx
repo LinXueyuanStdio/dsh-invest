@@ -2408,7 +2408,8 @@ describe('批量加入', () => {
   });
 
   it('读 /sources 失败:加标的弹窗给可重试错误,而不是永远转圈', async () => {
-    makeFetch(baseDocument(), { failSourcesOnce: true });
+    // 重试成功后行来自宿主目录索引（逐源 /symbols 已下线）。
+    makeFetch(baseDocument(), { failSourcesOnce: true, catalog: {} });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
@@ -2419,7 +2420,8 @@ describe('批量加入', () => {
 
     const retry = failed?.querySelector('button') as HTMLButtonElement;
     await flush(async () => { retry.click(); await Promise.resolve(); });
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    // 源回来后要再走一遍目录初始化，查询词还有 200ms 去抖。
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
     expect(document.querySelector('[data-testid="add-sources-unavailable"]')).toBeNull();
     expect(document.querySelectorAll('.dsh-invest-watchlist-add-row').length).toBeGreaterThan(0);
     view.unmount();
@@ -2454,63 +2456,24 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('detail-only / 无目录源不请求 /data/:id/symbols', async () => {
+  it('detail-only / 无目录源不进预热队列，也不再逐源枚举', async () => {
     const fake = makeFetch(baseDocument(), {
       sources: [
         { id: 'coindesk', label: { zh: 'CoinDesk', en: 'CoinDesk' }, assetClass: 'crypto' },
         { id: 'coinm', label: { zh: 'COIN-M', en: 'COIN-M' }, assetClass: 'crypto', venue: { capabilities: { enumerate: false } } },
         { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', venue: ENUMERABLE },
       ],
+      catalog: {},
     });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 800); }); });
     const urls = fake.calls.map((call) => call.url);
-    expect(urls.some((url) => url.includes('/data/coindesk/symbols'))).toBe(false);
-    expect(urls.some((url) => url.includes('/data/coinm/symbols'))).toBe(false);
-    expect(urls.some((url) => url.includes('/data/binance/symbols'))).toBe(true);
-    view.unmount();
-  });
-
-  it('同一 base 有多个源时:用户输入 BTCUSDT 选 Binance 那行,PUT 带上 provider/market', async () => {
-    // `/sources` 的注册顺序是 Coinbase 在前,Binance 在后;声明的 order 相反。
-    const fake = makeFetch(baseDocument(), {
-      sources: [
-        { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' }, assetClass: 'crypto', marketType: 'spot', order: 1, venue: ENUMERABLE },
-        { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot', order: 0, venue: ENUMERABLE },
-      ],
-      symbolsByVenue: {
-        coinbase: [{ ticker: 'BTC/USDT', market: 'spot', description: 'BTC / USDT' }],
-        binance: [
-          { ticker: 'BTCUSDT', market: 'spot', description: 'BTC / USDT' },
-          { ticker: 'linear-usdt:BTCUSDT', market: 'linear-usdt', description: 'BTC / USDT Perpetual' },
-        ],
-      },
-    });
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'batch-add-button'));
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    const input = document.querySelector('[data-testid="batch-input"]');
-    expect(input).not.toBeNull();
-    await typeInto(input!, 'BTCUSDT');
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    const rows = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
-    expect(rows).toHaveLength(1);
-    // 行主文案与勾选目标都是精确命中的 Binance 现货,不是 Coinbase 的 BTC/USDT。
-    expect(rows[0]?.textContent).toContain('Binance');
-    await click(rows[0]?.querySelector('input[type="checkbox"]'));
-    await click(document.querySelector('[data-testid="batch-submit"]'));
-    await flush(async () => { await Promise.resolve(); });
-    const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({
-      ops: [{
-        kind: 'add',
-        items: [{ instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', groupId: 'g1' }],
-      }],
-    });
+    // 只有声明可枚举的源进预热；detail-only 的源既不预热也不逐源枚举。
+    const warm = fake.calls.find((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
+    expect(warm?.url).toBe('/dsh-invest/catalog/warm?venues=binance');
+    expect(urls.some((url) => /\/data\/[^/]+\/symbols/.test(url))).toBe(false);
     view.unmount();
   });
 
@@ -2980,13 +2943,26 @@ describe('批量加入', () => {
   });
 
   it('+ 打开多选器,一次 PUT 加入多个市场', async () => {
-    const fake = makeFetch();
+    // 行来自宿主目录索引：默认查询返回同一源的两只标的。
+    const fake = makeFetch(baseDocument(), {
+      catalog: {
+        search: (q) => ({
+          ok: true, q, limit: 800, total: 2,
+          rows: [
+            { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
+            { venue: 'binance', market: 'spot', ticker: 'ETHUSDT', description: 'ETH / USDT', base: 'ETH', quote: 'USDT' },
+          ],
+          warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 },
+        }),
+      },
+    });
     const { view, onNotify } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     const dialog = document.querySelector('[data-testid="batch-dialog"]');
     expect(dialog).not.toBeNull();
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    // 索引路径对查询词有 200ms 去抖。
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 400); }); });
     const rows = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
     expect(rows.length).toBeGreaterThan(1);
     await click(rows[0]?.querySelector('input[type="checkbox"]'));

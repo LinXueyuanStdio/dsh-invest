@@ -9,6 +9,13 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     reporters: ['dot'],
+    /*
+     * UI 用例里有大量「改宽度 → 等一帧 → 断言」的流程，依赖下一帧的批处理。
+     * 本机把 worker 开满时（12+ 个 jsdom 同时跑），这些帧被推迟到断言之后，
+     * 整片用例会假红；CI 只有 3–4 个 vCPU，本来就跑不到那个并发。
+     * 这里钉住上限，让本地与 CI 的调度压力对齐。
+     */
+    maxWorkers: 4,
     projects: [
       {
         test: {
