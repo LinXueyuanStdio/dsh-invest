@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createQuotesPlanner, normalizeQuotesKey, QUOTES_KIND_INFO } from '../../../../src/host/mux/kinds/quotes.ts';
+import { createQuotesDeltaProjector, createQuotesPlanner, normalizeQuotesKey, QUOTES_KIND_INFO } from '../../../../src/host/mux/kinds/quotes.ts';
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../../../src/shared/watchlist.ts';
 import type { QuoteReadRow } from '../../../../src/shared/invest/quote.ts';
 import type { MuxOpenRequest, MuxSink } from '../../../../src/host/mux/server.ts';
@@ -57,6 +57,8 @@ describe('key 归一', () => {
     expect(rows.rows[0]).toEqual({ id: 'BTC/USDT', venue: 'binance' });
     expect(() => normalizeQuotesKey({ rows: [{ id: 'x', venue: '  ' }] })).toThrow(/venue/);
     expect(normalizeQuotesKey({ ids: ['a'], global: true })).toMatchObject({ rows: [{ id: 'a' }] });
+    expect(normalizeQuotesKey({ ids: ['a'], delta: true })).toMatchObject({ delta: true });
+    expect(() => normalizeQuotesKey({ ids: ['a'], delta: false })).toThrow(/delta/);
   });
 
   test('新 rows + fields：并上行契约、去重排序、market 保留', () => {
@@ -98,6 +100,47 @@ describe('key 归一', () => {
 
   test('目录项是 latest 的 quotes', () => {
     expect(QUOTES_KIND_INFO).toMatchObject({ id: 'quotes', delivery: 'latest', key: 'structured' });
+  });
+});
+
+describe('增量投影', () => {
+  const quote = (patch: Partial<WatchlistQuote> = {}): WatchlistQuote => ({
+    instrumentId: 'binance:BTCUSDT',
+    price: 100,
+    prevClose: 90,
+    pct: 11.1,
+    chg: 10,
+    name: 'BTC/USDT',
+    code: 'BTCUSDT',
+    providerId: 'binance',
+    asOf: 1_000,
+    fetchedAt: 2_000,
+    stale: false,
+    ...patch,
+  } as WatchlistQuote);
+
+  test('首帧完整；价格变化只带该行；fetchedAt 变化不算变化', () => {
+    const project = createQuotesDeltaProjector();
+    const first = project({ quotes: [quote(), quote({ instrumentId: 'binance:ETHUSDT' })] }) as Record<string, unknown>;
+    expect(first).toMatchObject({ seq: 0, quotes: expect.any(Array) });
+    const second = project({ quotes: [
+      quote({ fetchedAt: 9_999 }),
+      quote({ instrumentId: 'binance:ETHUSDT', price: 101 }),
+    ] }) as Record<string, unknown>;
+    expect(second).toMatchObject({ base: 0, seq: 1 });
+    expect((second['delta'] as { upsert: WatchlistQuote[] }).upsert.map((one) => one.instrumentId))
+      .toEqual(['binance:ETHUSDT']);
+  });
+
+  test('spark / name 单独变化也发出来；无变化时 upsert 为空', () => {
+    const project = createQuotesDeltaProjector();
+    project({ quotes: [quote()] });
+    const spark = project({ quotes: [quote({ spark: [1, 2, 3] })] }) as Record<string, unknown>;
+    expect((spark['delta'] as { upsert: WatchlistQuote[] }).upsert).toHaveLength(1);
+    const name = project({ quotes: [quote({ spark: [1, 2, 3], name: 'BTC' })] }) as Record<string, unknown>;
+    expect((name['delta'] as { upsert: WatchlistQuote[] }).upsert).toHaveLength(1);
+    const same = project({ quotes: [quote({ spark: [1, 2, 3], name: 'BTC', fetchedAt: 42_000 })] }) as Record<string, unknown>;
+    expect((same['delta'] as { upsert: WatchlistQuote[] }).upsert).toEqual([]);
   });
 });
 

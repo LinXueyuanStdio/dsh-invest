@@ -40,6 +40,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       columns: readonly { contribution: { id: string } }[];
       sort?: { key: string; dir: 'asc' | 'desc' };
       presentation?: Record<string, boolean>;
+      emptyText?: string;
       onSelect(item: { id: string }): void;
       onVisibleRange(ids: readonly string[]): void;
       selectedId: string | null;
@@ -58,6 +59,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       };
       return h('div', { 'data-testid': 'watchlist-grid', tabIndex: 0 },
       h('span', { 'data-testid': 'rows' }, String(data.length)),
+      h('span', { 'data-testid': 'empty-text' }, props.emptyText ?? ''),
       h('span', { 'data-testid': 'column-ids' }, props.columns.map((one) => one.contribution.id).join(',')),
       h('span', { 'data-testid': 'selected' }, props.selectedId ?? ''),
       h('span', { 'data-testid': 'sort' }, JSON.stringify(props.sort ?? null)),
@@ -727,6 +729,20 @@ describe('数据态', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(view.text()).toContain(DICT_EN['surface.sourceBackup']);
+    view.unmount();
+  });
+
+  it('文档未到也先画工具栏与表头,不整页 loading', async () => {
+    const fake = makeFetch();
+    fake.holdNextRead();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'watchlist-grid')).not.toBeUndefined();
+    expect(part(view, 'watchlist-toolbar')).not.toBeUndefined();
+    expect(part(view, 'empty-text')?.textContent).toBe(DICT_EN['surface.loading']);
+    fake.release();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'rows')?.textContent).toBe('2');
     view.unmount();
   });
 
@@ -4889,6 +4905,38 @@ describe('持仓页签', () => {
     expect(stored.updatedAt).toBe(2);
     expect(stored.portfolios?.map((one) => one.id)).toEqual(['acct:fresh']);
     localStorage.removeItem(cacheKey);
+    view.unmount();
+  });
+
+  it('组合增量 base 对不上时重新订阅', async () => {
+    makeFetch();
+    let handlers: {
+      onPortfolios(frame: unknown, meta: unknown): void;
+      onDelta?(delta: unknown, meta: unknown): void;
+    } | undefined;
+    const source = {
+      subscribe: vi.fn((_options: unknown, next: typeof handlers) => {
+        handlers = next;
+        return { stop: vi.fn(), refresh: vi.fn() };
+      }),
+    };
+    const store = { subscribe: () => () => undefined, getSnapshot: () => source };
+    const { view } = render({ positionsService: store });
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, GROUP_POSITIONS);
+    await flush(async () => { await Promise.resolve(); });
+    expect(source.subscribe).toHaveBeenCalledTimes(1);
+
+    handlers?.onPortfolios({ portfolios: [], failures: [] }, { asOf: 1 });
+    handlers?.onDelta?.({
+      upsert: [],
+      remove: [],
+      failures: [],
+      base: 99,
+      seq: 100,
+    }, { asOf: 2 });
+    await flush(async () => { await Promise.resolve(); });
+    expect(source.subscribe).toHaveBeenCalledTimes(2);
     view.unmount();
   });
 

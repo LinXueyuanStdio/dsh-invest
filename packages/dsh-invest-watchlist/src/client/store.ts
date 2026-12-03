@@ -21,10 +21,18 @@
  * @module dsh-invest-watchlist/client/store
  */
 
-import type { WatchlistDocument, WatchlistOp, WatchlistQuote } from 'dsh-invest/client/service';
+import type {
+  QuotesDeltaFrame,
+  WatchlistDocument,
+  WatchlistDocumentFrame,
+  WatchlistFieldDecl,
+  WatchlistOp,
+  WatchlistQuote,
+} from 'dsh-invest/client/service';
 import type { WatchlistApi } from './api.ts';
 import type { WatchlistChangesStream } from './changes.ts';
 import { watchlistCache, type WatchlistCache } from './cache.ts';
+import { applyWatchlistDelta } from './document-delta.ts';
 
 /**
  * 报价的推送面（核心 `ctx.invest.quotes`）。
@@ -41,6 +49,7 @@ export interface WatchlistQuotesStream {
     onQuotes: (quotes: readonly WatchlistQuote[]) => void,
     onError?: (error: { readonly code: string; readonly message: string }) => void,
     onStatus?: (status: 'live' | 'retrying' | 'down') => void,
+    onDelta?: (delta: QuotesDeltaFrame) => void,
   ): (() => void) | undefined;
 }
 
@@ -118,12 +127,21 @@ export interface WatchlistStoreOptions {
   readonly changesRetryMs?: number;
   /** 首帧缓存；缺省用进程内单例。 */
   readonly cache?: WatchlistCache;
+  /** 文档帧带回来的字段目录；表面用它补表头。 */
+  readonly onFields?: (fields: readonly WatchlistFieldDecl[]) => void;
   /**
    * 缓存键；缺省用 `scope`。
    *
    * 带工作区路径才能落盘(`workspace:<路径>`),也避免换个工作区读到别人的自选。
    */
   readonly cacheKey?: string;
+  /**
+   * 行情单元格的缓存键；缺省沿用 `cacheKey`。
+   *
+   * 用**请求身份**(workspace > session > scope)比文档键更稳:窗口拿不到工作区
+   * 路径时,行情缓存仍能按会话落盘,不会与别的会话串。
+   */
+  readonly quotesCacheKey?: string;
 }
 
 /** 新增一条 membership 的入参。 */
@@ -154,6 +172,11 @@ export interface WatchlistStore {
   refresh(): Promise<void>;
   /** 改刷新间隔(秒,夹到 1–300)。 */
   setRefreshSec(seconds: number): void;
+  /**
+   * 应用一帧文档推送。完整帧直接采用；增量按基准 revision 合并，不匹配时回整份读取。
+   * @param frame - 推送帧；缺省/无文档时回退读取。
+   */
+  applyDocumentFrame(frame?: WatchlistDocumentFrame): void;
   add(items: readonly WatchlistAdditionInput[]): Promise<boolean>;
   remove(itemIds: readonly string[]): Promise<boolean>;
   removeInstrument(instrumentId: string): Promise<boolean>;
@@ -286,9 +309,12 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   let quotes: ReadonlyMap<string, WatchlistQuote> = new Map();
   /** 上一帧报价的时刻（`0` = 还没收到过）；只用来算实测间隔。 */
   const cacheKey = options.cacheKey ?? scope;
+  const quotesKey = options.quotesCacheKey ?? cacheKey;
   const seededDocument = cache.document(cacheKey);
-  const seededQuotes = cache.quotes(cacheKey);
+  const seededQuotes = cache.quotes(quotesKey);
   let lastQuoteAt = 0;
+  /** 行情增量上一帧的 seq；undefined = 还没有完整帧。 */
+  let lastQuoteSeq: number | undefined;
   /** 最近一次从服务端看到的 revision;写操作用它做 CAS(即使内容没变)。 */
   let latestRevision = seededDocument?.revision ?? 0;
   /** 文档来自缓存、还没被服务端读过:此时不允许写(CAS 的 baseRevision 不可信)。 */
@@ -394,6 +420,72 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     }, options.changesRetryMs ?? CHANGES_RETRY_MS);
   };
 
+  /**
+   * 应用一帧文档推送。
+   *
+   * 完整帧直接采用；增量只在基准 revision 与当前一致时合并。任何形状不认识、
+   * 基准不匹配或没有帧的情况都回整份读取 —— 推送是加速层，不是唯一数据源。
+   */
+  function applyDocumentFrame(frame?: WatchlistDocumentFrame): void {
+    if (disposed) return;
+    if (frame === undefined || (frame.document === undefined && frame.delta === undefined)) {
+      void refresh();
+      return;
+    }
+    if (frame.fields !== undefined) options.onFields?.(frame.fields);
+    if (frame.document !== undefined) {
+      const fresh = frame.document;
+      if (hydrated && fresh.revision < latestRevision) return;
+      latestRevision = fresh.revision;
+      hydrated = true;
+      cache.rememberDocument(cacheKey, { document: fresh, revision: fresh.revision, source: frame.source });
+      const previous = snapshot.document;
+      const sameContent = previous !== undefined && contentSignatureOf(previous) === contentSignatureOf(fresh);
+      const changed = previous === undefined || !sameContent
+        || snapshot.source !== frame.source
+        || snapshot.stale !== (frame.source !== 'file')
+        || snapshot.status !== 'ready'
+        || snapshot.error !== undefined
+        || snapshot.refreshing;
+      if (changed) {
+        commit({
+          status: 'ready',
+          document: sameContent ? previous : fresh,
+          source: frame.source,
+          lastUpdated: now(),
+          stale: frame.source !== 'file',
+          error: undefined,
+          refreshing: false,
+        });
+      }
+      return;
+    }
+    const delta = frame.delta;
+    const current = snapshot.document;
+    if (delta === undefined || current === undefined || delta.baseRevision !== latestRevision) {
+      void refresh();
+      return;
+    }
+    const merged = applyWatchlistDelta(current, delta);
+    if (merged === undefined) {
+      void refresh();
+      return;
+    }
+    const next: WatchlistDocument = { ...merged, revision: frame.revision };
+    latestRevision = frame.revision;
+    hydrated = true;
+    cache.rememberDocument(cacheKey, { document: next, revision: next.revision, source: frame.source });
+    commit({
+      status: 'ready',
+      document: next,
+      source: frame.source,
+      lastUpdated: now(),
+      stale: frame.source !== 'file',
+      error: undefined,
+      refreshing: false,
+    });
+  }
+
   /** 接上变更推送；失败时保持轮询，并安排延迟重连。 */
   const startChanges = (): void => {
     const stream = options.changesStream;
@@ -404,8 +496,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
      * 等句柄拿到之后再收尾，否则后面的赋值会把 down 又盖回「已连上」。
      */
     let downDuringSubscribe = false;
-    const handle = stream.subscribe(() => {
-      if (!disposed) void refresh();
+    const handle = stream.subscribe((frame) => {
+      if (!disposed) applyDocumentFrame(frame);
     }, (status) => {
       if (disposed) return;
       if (status === 'down') {
@@ -443,12 +535,13 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   /** 把一帧报价并进 Map（HTTP 与订阅两条路共用同一段落盘逻辑）。 */
   const applyQuotes = (incoming: readonly WatchlistQuote[]): void => {
     const at = now();
+    lastQuoteSeq = 0;
     const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
     lastQuoteAt = at;
     const next = new Map(quotes);
     for (const quote of incoming) next.set(quote.instrumentId, quote);
     quotes = next;
-    cache.rememberQuotes(cacheKey, [...next.values()]);
+    cache.rememberQuotes(quotesKey, [...next.values()]);
     commit({
       lastUpdated: at,
       ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
@@ -459,11 +552,63 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     });
   };
 
+  /**
+   * 应用一帧行情增量。
+   *
+   * `base` 与上一帧 seq 不等 = 中间漏了帧：停掉当前订阅重订，拿新身份的首帧完整帧。
+   * 空增量只推进时间与新鲜度，不改 Map、不写缓存。
+   */
+  const applyQuotesDelta = (delta: QuotesDeltaFrame): void => {
+    if (lastQuoteSeq === undefined || delta.base !== lastQuoteSeq) {
+      stopQuotes();
+      syncQuotes();
+      return;
+    }
+    lastQuoteSeq = delta.seq;
+    const at = now();
+    const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
+    lastQuoteAt = at;
+    if (delta.upsert.length === 0) {
+      commit({
+        lastUpdated: at,
+        ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
+      });
+      return;
+    }
+    const next = new Map(quotes);
+    for (const quote of delta.upsert) next.set(quote.instrumentId, quote);
+    quotes = next;
+    cache.rememberQuotes(quotesKey, [...next.values()]);
+    commit({
+      lastUpdated: at,
+      ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
+      stale: [...next.values()].some((quote) => quote.stale),
+    });
+  };
+
   /** 停掉报价订阅（不释放订阅身份之外的东西；重订会重新申请）。 */
   const stopQuotes = (): void => {
     stopQuotesStream?.();
     stopQuotesStream = undefined;
     quotesStreamKey = '';
+    lastQuoteSeq = undefined;
+  };
+
+  /**
+   * 如果 store 建立时缓存还没写进来，第一次需要行情时再读一次。
+   *
+   * 真实首屏通常在创建时就命中缓存；这里兜住「另一个表面先写缓存、本表面后挂载」
+   * 以及 e2e 在挂载后播种缓存的时序。
+   */
+  const hydrateQuotesFromCache = (): void => {
+    if (quotes.size > 0) return;
+    const seeded = cache.quotes(quotesKey);
+    if (seeded === undefined) return;
+    const next = new Map<string, WatchlistQuote>();
+    for (const quote of seeded.quotes) next.set(quote.instrumentId, quote);
+    quotes = next;
+    lastQuoteAt = seeded.at;
+    commit({ lastUpdated: seeded.at });
   };
 
   /**
@@ -473,6 +618,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    * 不可用（旧核心/没有 socket 载体）或它进了终态时，才回到 `api.quotes` 的防抖轮询。
    */
   const syncQuotes = (): void => {
+    hydrateQuotesFromCache();
     const stream = options.quotesStream;
     if (disposed || !visible) {
       stopQuotes();
@@ -518,6 +664,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         stopQuotes();
         syncQuotes();
       },
+      (delta) => { if (!disposed) applyQuotesDelta(delta); },
     );
     if (stop === undefined) {
       quotesStreamUnavailable = true;
@@ -698,6 +845,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       scheduleSync();
     },
     refresh,
+    applyDocumentFrame,
     setRefreshSec(seconds) {
       const next = clampRefreshSec(seconds);
       if (next === refreshSec) return;

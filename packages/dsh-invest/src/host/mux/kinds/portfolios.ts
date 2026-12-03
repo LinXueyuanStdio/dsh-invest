@@ -11,6 +11,7 @@
 import type { KindInfo } from '../../../shared/mux/wire.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxHandle, MuxSink } from '../server.ts';
+import type { PortfolioView } from '../../../shared/trading/portfolio.ts';
 
 /** kind 目录项。 */
 export const PORTFOLIOS_KIND_INFO: KindInfo = {
@@ -25,6 +26,8 @@ export const PORTFOLIOS_KIND_INFO: KindInfo = {
 export interface PortfoliosKey {
   /** 页面声明的工作区绝对路径；缺省按会话解析。 */
   readonly workspace?: string;
+  /** 只要增量帧；不参与身份。 */
+  readonly delta?: true;
 }
 
 /** 订阅工厂的入参。 */
@@ -68,14 +71,62 @@ export function normalizePortfoliosKey(raw: unknown): PortfoliosKey {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
   const row = raw as Record<string, unknown>;
   for (const key of Object.keys(row)) {
-    if (key !== 'workspace') badArgs(`未知字段 ${key}`);
+    if (key !== 'workspace' && key !== 'delta') badArgs(`未知字段 ${key}`);
   }
   const rawWorkspace = row['workspace'];
   if (rawWorkspace !== undefined && (typeof rawWorkspace !== 'string' || rawWorkspace.trim() === '')) {
     badArgs('workspace 必须是非空字符串');
   }
+  const delta = row['delta'];
+  if (delta !== undefined && delta !== true) badArgs('delta 只能是 true');
   return {
     ...(rawWorkspace === undefined ? {} : { workspace: rawWorkspace.trim() }),
+    ...(delta === true ? { delta: true as const } : {}),
+  };
+}
+
+/**
+ * 把完整组合帧投影成增量帧。
+ *
+ * 组合按 portfolio 切片：切片内任一持仓变就 upsert 整个切片，切片消失走 remove。
+ * 每个订阅者一份，`seq/base` 让客户端发现漏帧并重订阅。
+ * @returns 投影函数；输入不是组合帧时原样返回。
+ */
+export function createPortfoliosDeltaProjector(): (payload: unknown) => unknown {
+  let last: Map<string, PortfolioView> | undefined;
+  let lastFailures: unknown = [];
+  let seq = 0;
+  return (payload) => {
+    if (typeof payload !== 'object' || payload === null) return payload;
+    const frame = payload as Record<string, unknown>;
+    const portfolios = frame['portfolios'];
+    if (!Array.isArray(portfolios)) return payload;
+    const list = portfolios as readonly PortfolioView[];
+    const failures = Array.isArray(frame['failures']) ? frame['failures'] : [];
+    if (last === undefined) {
+      last = new Map(list.map((portfolio) => [portfolio.id, portfolio]));
+      lastFailures = failures;
+      seq = 0;
+      return { portfolios: list, failures, seq };
+    }
+    const upsert = list.filter((portfolio) => {
+      const previous = last?.get(portfolio.id);
+      return previous === undefined || JSON.stringify(previous) !== JSON.stringify(portfolio);
+    });
+    const nextIds = new Set(list.map((portfolio) => portfolio.id));
+    const remove = [...last.keys()].filter((id) => !nextIds.has(id));
+    for (const portfolio of upsert) last.set(portfolio.id, portfolio);
+    for (const id of remove) last.delete(id);
+    const failuresChanged = JSON.stringify(lastFailures) !== JSON.stringify(failures);
+    lastFailures = failures;
+    const base = seq;
+    seq += 1;
+    return {
+      delta: { upsert, remove },
+      ...(failuresChanged ? { failures } : {}),
+      base,
+      seq,
+    };
   };
 }
 
@@ -102,6 +153,7 @@ export function createPortfoliosPlanner(options: PortfoliosPlannerOptions): MuxP
 
     return {
       identity,
+      ...(key.delta === true ? { project: createPortfoliosDeltaProjector() } : {}),
       open: async (sink: MuxSink): Promise<MuxHandle> => {
         if (options.openSubscription === undefined) {
           throw Object.assign(new Error('组合订阅没有上游'), { code: 'internal' });

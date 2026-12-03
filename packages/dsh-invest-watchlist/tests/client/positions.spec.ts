@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WatchlistItem } from 'dsh-invest/client/service';
 import {
+  applyPortfolioDelta,
   filterPositionItems,
   groupPositionItems,
   positionCountOf,
@@ -121,6 +122,27 @@ describe('filterPositionItems', () => {
 
   it('空搜索词原样返回', () => {
     expect(filterPositionItems(items, '  ', new Map(), undefined)).toBe(items);
+  });
+});
+
+describe('applyPortfolioDelta', () => {
+  it('按 portfolio id 原位替换、追加新切片、删除消失的切片', () => {
+    const changed = { ...PORTFOLIOS[0], label: 'Paper · Renamed' };
+    const added = {
+      ...PORTFOLIOS[1],
+      id: 'strat:new',
+      label: 'New',
+      positions: [],
+    };
+    const next = applyPortfolioDelta(PORTFOLIOS, {
+      upsert: [changed, added],
+      remove: ['strat:btc-momentum'],
+      failures: [],
+      base: 0,
+      seq: 1,
+    });
+    expect(next.map((one) => one.id)).toEqual(['acct:paper-main', 'strat:new']);
+    expect(next[0]?.label).toBe('Paper · Renamed');
   });
 });
 

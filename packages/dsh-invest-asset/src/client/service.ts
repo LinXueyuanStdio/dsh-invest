@@ -60,11 +60,24 @@ export type InvestAssetStatus = 'live' | 'retrying' | 'down';
 export interface InvestAssetSubscribeOptions {
   /** 页面所在工作区的绝对路径；缺省按当前会话解析。 */
   readonly workspace?: string;
+  /** 只要增量帧（核心 `tableDelta` 能力存在时）。 */
+  readonly delta?: boolean;
+}
+
+/** 一条组合增量：按 portfolio 切片 upsert/remove。 */
+export interface InvestAssetDelta {
+  readonly upsert: readonly InvestAssetPortfolio[];
+  readonly remove: readonly string[];
+  readonly failures: readonly InvestAssetFailure[];
+  readonly base: number;
+  readonly seq: number;
 }
 
 /** 订阅回调。 */
 export interface InvestAssetHandlers {
   onPortfolios(frame: InvestAssetSnapshot, meta: InvestAssetFrameMeta): void;
+  /** `delta: true` 的订阅在首帧之后收增量。 */
+  onDelta?(delta: InvestAssetDelta, meta: InvestAssetFrameMeta): void;
   onStatus?(status: InvestAssetStatus): void;
   onError?(code: string, message: string): void;
 }

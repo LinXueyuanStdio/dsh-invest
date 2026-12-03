@@ -26,11 +26,22 @@ export interface QuotesRowsNeed {
   readonly rows: readonly QuoteReadRow[];
   readonly fields?: readonly string[];
   readonly refreshSec?: number;
+  /** 只要增量帧（核心 `tableDelta` 能力存在时）。 */
+  readonly delta?: boolean;
+}
+
+/** 一条增量行情：只含表格字段变化的行。 */
+export interface QuotesDeltaFrame {
+  readonly upsert: readonly WatchlistQuote[];
+  readonly base: number;
+  readonly seq: number;
 }
 
 /** 报价帧的处理面。 */
 export interface InvestQuotesHandlers {
   onQuotes(quotes: readonly WatchlistQuote[]): void;
+  /** `delta: true` 的订阅在首帧之后收增量。 */
+  onQuotesDelta?(delta: QuotesDeltaFrame): void;
   onStatus?(status: MuxStreamStatus): void;
   onError?(code: string, message: string): void;
 }

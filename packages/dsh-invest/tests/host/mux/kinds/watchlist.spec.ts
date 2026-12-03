@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
+  createWatchlistDeltaProjector,
   createWatchlistPlanner,
   normalizeWatchlistKey,
   WATCHLIST_KIND_INFO,
@@ -68,6 +69,60 @@ describe('key 归一', () => {
     expect(() => normalizeWatchlistKey({ scope: 'workspace' })).toThrow(/scope/);
     expect(() => normalizeWatchlistKey({ workspace: '' })).toThrow(/workspace/);
     expect(() => normalizeWatchlistKey({ scope: 'global', refreshSec: 5 })).toThrow(/未知字段/);
+    expect(normalizeWatchlistKey({ delta: true })).toEqual({ delta: true });
+    expect(() => normalizeWatchlistKey({ delta: false })).toThrow(/delta/);
+  });
+});
+
+describe('增量投影', () => {
+  const base = { ...createEmptyWatchlist(1), revision: 1 };
+  const withItem = {
+    ...base,
+    groups: [{ id: 'g1', name: '核心', parentId: null, order: 0 }],
+    items: [{ id: 'i1', instrumentId: 'cn:600519' as never, groupId: 'g1', order: 0, addedAt: 1 }],
+    labels: { 'cn:600519': { name: '贵州茅台', code: '600519' } },
+    view: { sort: { key: 'order', dir: 'asc' as const }, columns: [] },
+  };
+
+  test('首帧完整；第二帧只带变化行；删除行走 remove；revision 回退发完整帧', () => {
+    const project = createWatchlistDeltaProjector();
+    const first = project({ document: withItem, revision: 1, source: 'file' }) as Record<string, unknown>;
+    expect(first['document']).toBe(withItem);
+
+    const changed = {
+      ...withItem,
+      revision: 2,
+      items: [{ ...withItem.items[0]!, order: 1 }],
+    };
+    const second = project({ document: changed, revision: 2, source: 'file' }) as Record<string, unknown>;
+    expect(second['delta']).toMatchObject({ baseRevision: 1, items: { upsert: changed.items } });
+    expect(second['document']).toBeUndefined();
+
+    const removed = { ...withItem, revision: 3, items: [] };
+    const third = project({ document: removed, revision: 3, source: 'file' }) as Record<string, unknown>;
+    expect(third['delta']).toMatchObject({ baseRevision: 2, items: { remove: ['i1'] } });
+
+    const back = project({ document: withItem, revision: 1, source: 'file' }) as Record<string, unknown>;
+    expect(back['document']).toBe(withItem);
+  });
+
+  test('没有变化时 delta 只带基准；字段目录变化单独带 fields', () => {
+    const fields = [{ id: 'open', kind: 'price' as const }];
+    const project = createWatchlistDeltaProjector({ fields: () => fields });
+    const first = project({ document: withItem, revision: 1, source: 'file' }) as Record<string, unknown>;
+    expect(first['fields']).toEqual(fields);
+    const second = project({ document: { ...withItem, updatedAt: 2 }, revision: 1, source: 'file' }) as Record<string, unknown>;
+    expect(second['delta']).toEqual({ baseRevision: 1 });
+    expect(second['fields']).toBeUndefined();
+  });
+
+  test('planner 在 delta key 上挂 project，普通 key 不挂', async () => {
+    const { service } = fakeService();
+    const planner = createWatchlistPlanner({ service, workspaceOf: async () => '/work/demo' });
+    const plain = await planner(request({}));
+    const delta = await planner(request({ delta: true }));
+    expect(plain.project).toBeUndefined();
+    expect(typeof delta.project).toBe('function');
   });
 });
 

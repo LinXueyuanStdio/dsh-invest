@@ -113,15 +113,53 @@ function payloadOf(frame: unknown): unknown {
     : frame;
 }
 
-function sameQuote(a: WatchlistQuote, b: WatchlistQuote): boolean {
-  return a.price === b.price
+/**
+ * 表格会读到的行情字段是否一致。
+ *
+ * `fetchedAt` 每次读取都变，算进来会让增量退化成整帧；表格与详情展示的数据时间
+ * 用 `asOf`。`spark`、`name`/`code`/`market`、`cells`、`fieldAsOf` 都要比，否则
+ * 单独变化的分时/名称/扩展字段永远推不出去。
+ * @param a - 上一份行情。
+ * @param b - 新行情。
+ * @returns 表格可见字段一致时为 true。
+ */
+export function sameQuoteForTable(a: WatchlistQuote, b: WatchlistQuote): boolean {
+  return a.instrumentId === b.instrumentId
+    && a.code === b.code
+    && a.name === b.name
+    && a.market === b.market
+    && a.price === b.price
     && a.prevClose === b.prevClose
     && a.pct === b.pct
     && a.chg === b.chg
-    && a.amount === b.amount
+    && a.open === b.open
+    && a.high === b.high
+    && a.low === b.low
     && a.volume === b.volume
+    && a.amount === b.amount
+    && a.turnover === b.turnover
+    && a.vr === b.vr
+    && a.funding === b.funding
+    && a.providerId === b.providerId
     && a.asOf === b.asOf
-    && JSON.stringify(a.cells ?? {}) === JSON.stringify(b.cells ?? {});
+    && a.stale === b.stale
+    && sameList(a.spark, b.spark)
+    && sameMap(a.cells, b.cells)
+    && sameMap(a.fieldAsOf, b.fieldAsOf);
+}
+
+function sameList(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a.length !== b.length) return false;
+  return a.every((value, index) => value === b[index]);
+}
+
+function sameMap(a: Readonly<Record<string, unknown>> | undefined, b: Readonly<Record<string, unknown>> | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => a[key] === b[key]);
 }
 
 function initialFieldAsOf(
@@ -289,7 +327,7 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
     for (const quote of quotes) {
       const id = String(quote.instrumentId);
       const prev = states.get(id);
-      if (prev === undefined || !sameQuote(prev, quote)) {
+      if (prev === undefined || !sameQuoteForTable(prev, quote)) {
         states.set(id, quote);
         changed = true;
       }
@@ -371,7 +409,7 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
           const next = prev === undefined
             ? quoteOfTicker(row.id, cells, supported, at, now(), group.venue)
             : mergeTicker(prev, cells, supported, at, now());
-          if (next !== undefined && (prev === undefined || !sameQuote(prev, next))) {
+          if (next !== undefined && (prev === undefined || !sameQuoteForTable(prev, next))) {
             states.set(row.id, next);
             markChanged();
           }

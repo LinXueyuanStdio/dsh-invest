@@ -59,6 +59,44 @@ describe('createInvestAssetService', () => {
     }, { asOf: 1_760_000_000_000 });
   });
 
+  it('delta 订阅透传选项并把增量映射成契约面', () => {
+    const subscribe = vi.fn((
+      _options: unknown,
+      _handlers: {
+        onPortfolios(frame: unknown, meta: unknown): void;
+        onDelta?(delta: unknown, meta: unknown): void;
+      },
+    ) => ({ stop: vi.fn(), refresh: vi.fn() }));
+    const service = createInvestAssetService({
+      portfolios: () => ({ subscribe } as unknown as InvestPortfoliosApi),
+    });
+    const onDelta = vi.fn();
+    service.subscribe({ workspace: '/work/demo', delta: true }, { onPortfolios: () => undefined, onDelta });
+    const [options, handlers] = subscribe.mock.calls[0] as unknown as [Record<string, unknown>, {
+      onDelta(delta: unknown, meta: unknown): void;
+    }];
+    expect(options).toEqual({ workspace: '/work/demo', delta: true });
+    handlers.onDelta({
+      upsert: [{
+        id: 'acct:paper-main',
+        label: 'Paper · Main',
+        scope: { kind: 'account', accountId: 'paper-main' },
+        asOf: 1,
+        positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 1, markPrice: 1, notional: 1, unrealizedPnl: 0, weight: 1 }],
+      }],
+      remove: ['acct:old'],
+      failures: [],
+      base: 0,
+      seq: 1,
+    }, { asOf: 2 });
+    expect(onDelta).toHaveBeenCalledWith(expect.objectContaining({
+      remove: ['acct:old'],
+      base: 0,
+      seq: 1,
+      upsert: [expect.objectContaining({ id: 'acct:paper-main' })],
+    }), { asOf: 2 });
+  });
+
   it('核心还没有组合订阅面时返回 undefined（而不是永远没有帧的订阅）', () => {
     const service = createInvestAssetService({ portfolios: () => undefined });
     expect(service.subscribe({}, { onPortfolios: () => undefined })).toBeUndefined();

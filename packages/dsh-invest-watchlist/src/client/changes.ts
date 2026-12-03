@@ -8,14 +8,18 @@
  * @module dsh-invest-watchlist/client/changes
  */
 
-import type { InvestWatchlistDocumentApi } from 'dsh-invest/client/service';
+import type { InvestWatchlistDocumentApi, WatchlistDocumentFrame } from 'dsh-invest/client/service';
 
 /** 推送状态。 */
 export type WatchlistChangesStatus = 'live' | 'down';
 
 /** 变更推送面。 */
 export interface WatchlistChangesStream {
-  subscribe(onChange: () => void, onStatus?: (status: WatchlistChangesStatus) => void): () => void;
+  /**
+   * @param onFrame - 推送帧；旧核心/替身可能只给一个无参通知，store 会回退整份读取。
+   * @param onStatus - 连接状态。
+   */
+  subscribe(onFrame: (frame?: WatchlistDocumentFrame) => void, onStatus?: (status: WatchlistChangesStatus) => void): () => void;
 }
 
 /** 构造参数。 */
@@ -25,6 +29,8 @@ export interface WatchlistChangesOptions {
   readonly scope: 'global' | 'workspace';
   /** 页面声明的工作区路径；缺省由 mux 会话解析。 */
   readonly workspace?: string;
+  /** 要增量帧（核心 `tableDelta` 能力存在时）。 */
+  readonly delta?: boolean;
 }
 
 /**
@@ -38,7 +44,7 @@ export function createWatchlistChanges(
   const api = options.document;
   if (api === undefined) return undefined;
   return {
-    subscribe(onChange, onStatus) {
+    subscribe(onFrame, onStatus) {
       let sub: ReturnType<InvestWatchlistDocumentApi['subscribe']>;
       try {
         sub = api.subscribe({
@@ -46,8 +52,9 @@ export function createWatchlistChanges(
           ...(options.workspace === undefined || options.workspace === ''
             ? {}
             : { workspace: options.workspace }),
+          ...(options.delta === true ? { delta: true } : {}),
         }, {
-          onDocument() { onChange(); },
+          onDocument(frame) { onFrame(frame); },
           onStatus(status) { onStatus?.(status === 'down' ? 'down' : 'live'); },
           onError() { onStatus?.('down'); },
         });

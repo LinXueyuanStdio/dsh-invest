@@ -21,6 +21,7 @@ import {
 import type { KindInfo } from '../../../shared/mux/wire.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxHandle, MuxSink } from '../server.ts';
+import { sameQuoteForTable } from '../../quotes/subscription.ts';
 
 /** kind 目录项。 */
 export const QUOTES_KIND_INFO: KindInfo = {
@@ -41,6 +42,8 @@ export interface QuotesKey {
   readonly refreshSec: number;
   /** 来自旧 `ids` 形式：字段固定为基础六字段。 */
   readonly legacy: boolean;
+  /** 只要增量帧；不参与身份。 */
+  readonly delta?: true;
 }
 
 /** 订阅工厂的入参：planner 只提供窗口与回调，上游由工厂注入。 */
@@ -202,7 +205,40 @@ export function normalizeQuotesKey(raw: unknown): QuotesKey {
   const refreshSec = rawRefresh === undefined
     ? DEFAULT_REFRESH_SEC
     : Math.min(REFRESH_SEC_MAX, Math.max(REFRESH_SEC_MIN, Math.round(rawRefresh)));
-  return { rows, fields, refreshSec, legacy };
+  const delta = row['delta'];
+  if (delta !== undefined && delta !== true) badArgs('delta 只能是 true');
+  return { rows, fields, refreshSec, legacy, ...(delta === true ? { delta: true as const } : {}) };
+}
+
+/**
+ * 把完整行情帧投影成增量帧。
+ *
+ * 每个订阅者一份：首帧完整，之后只带表格字段变化了的行。`seq/base` 让客户端
+ * 发现漏帧并重订阅。上游漏掉某一行时保持上一份，不发删除。
+ * @returns 投影函数；输入不是行情帧时原样返回。
+ */
+export function createQuotesDeltaProjector(): (payload: unknown) => unknown {
+  let last: Map<string, WatchlistQuote> | undefined;
+  let seq = 0;
+  return (payload) => {
+    if (typeof payload !== 'object' || payload === null) return payload;
+    const quotes = (payload as Record<string, unknown>)['quotes'];
+    if (!Array.isArray(quotes)) return payload;
+    const list = quotes as readonly WatchlistQuote[];
+    if (last === undefined) {
+      last = new Map(list.map((quote) => [String(quote.instrumentId), quote]));
+      seq = 0;
+      return { quotes: list, seq };
+    }
+    const upsert = list.filter((quote) => {
+      const previous = last?.get(String(quote.instrumentId));
+      return previous === undefined || !sameQuoteForTable(previous, quote);
+    });
+    for (const quote of upsert) last.set(String(quote.instrumentId), quote);
+    const base = seq;
+    seq += 1;
+    return { delta: { upsert }, base, seq };
+  };
 }
 
 /**
@@ -233,6 +269,7 @@ export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
 
     return {
       identity,
+      ...(key.delta === true ? { project: createQuotesDeltaProjector() } : {}),
       open: async (sink: MuxSink): Promise<MuxHandle> => {
         if (options.openSubscription !== undefined) {
           const handle = options.openSubscription({

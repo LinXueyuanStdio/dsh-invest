@@ -94,6 +94,45 @@ describe('watchlistCache', () => {
     expect(cache.quotes('workspace')).toBeUndefined();
   });
 
+  it('行情单元格落盘后,新实例首帧直接读到;裸 workspace 不落盘', () => {
+    const storage = memoryStorage();
+    const first = createWatchlistCache({ storage });
+    first.rememberQuotes('workspace:/tmp/w', [quote('cn:1')]);
+    first.rememberQuotes('global', [quote('cn:2')]);
+    first.rememberQuotes('workspace', [quote('cn:3')]);
+    expect(new Set(storage.data.keys())).toEqual(new Set([
+      'dsh-invest:watchlist:quotes:v1:workspace:/tmp/w',
+      'dsh-invest:watchlist:quotes:v1:global',
+    ]));
+    const second = createWatchlistCache({ storage });
+    expect(second.quotes('workspace:/tmp/w')?.quotes[0]?.instrumentId).toBe('cn:1');
+    expect(second.quotes('global')?.quotes[0]?.instrumentId).toBe('cn:2');
+    expect(second.quotes('workspace')).toBeUndefined();
+  });
+
+  it('行情落盘过期后清掉,坏数据当作没有', () => {
+    let now = 0;
+    const storage = memoryStorage();
+    createWatchlistCache({ storage, now: () => now, quotesTtlMs: 100 })
+      .rememberQuotes('workspace:/tmp/w', [quote('cn:1')]);
+    now = 101;
+    const cache = createWatchlistCache({ storage, now: () => now, quotesTtlMs: 100 });
+    expect(cache.quotes('workspace:/tmp/w')).toBeUndefined();
+    expect(storage.data.size).toBe(0);
+    storage.setItem('dsh-invest:watchlist:quotes:v1:workspace:/tmp/w', '{oops');
+    expect(cache.quotes('workspace:/tmp/w')).toBeUndefined();
+    expect(storage.data.size).toBe(0);
+  });
+
+  it('行情最多落盘 2,000 行', () => {
+    const storage = memoryStorage();
+    const cache = createWatchlistCache({ storage });
+    cache.rememberQuotes('workspace:/tmp/w', Array.from({ length: 2_001 }, (_, index) => quote(`cn:${index}`)));
+    const raw = storage.getItem('dsh-invest:watchlist:quotes:v1:workspace:/tmp/w');
+    const parsed = JSON.parse(raw ?? '{}') as { quotes?: unknown[] };
+    expect(parsed.quotes).toHaveLength(2_000);
+  });
+
   it('字段目录超过 catalogTtlMs 后不再返回', () => {
     let now = 0;
     const cache = createWatchlistCache({ now: () => now, catalogTtlMs: 10 });

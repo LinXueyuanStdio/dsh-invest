@@ -10,6 +10,9 @@ export const gridFake = {
   instances: [] as Array<Record<string, unknown>>,
   options: [] as CreateGridOptions[],
   setColumnsCalls: 0,
+  setCellCalls: 0,
+  setRowCalls: 0,
+  deleteRowsCalls: 0,
   destroyed: 0,
   fail: false,
   /** `viewport.scrollToRow` 收到的行号(虚拟化揭示的断言点)。 */
@@ -21,6 +24,9 @@ export const gridFake = {
     gridFake.instances.length = 0;
     gridFake.options.length = 0;
     gridFake.setColumnsCalls = 0;
+    gridFake.setCellCalls = 0;
+    gridFake.setRowCalls = 0;
+    gridFake.deleteRowsCalls = 0;
     gridFake.destroyed = 0;
     gridFake.fail = false;
     gridFake.scrollToRowCalls.length = 0;
@@ -43,27 +49,51 @@ export const gridFake = {
       + 'Grid with 0 rows and 0 columns.</div></div>'
       + `<table><thead><tr>${headers}</tr></thead><tbody></tbody></table>`;
     const inst: Record<string, unknown> = {};
+    const renderRows = (rows: number) => {
+      const tbody = container.querySelector('tbody');
+      if (tbody === null) return;
+      const start = rows === 0 ? 0 : Math.min(gridFake.windowStart, Math.max(0, rows - 1));
+      const end = Math.min(rows, start + gridFake.windowSize);
+      tbody.innerHTML = Array.from({ length: Math.max(0, end - start) }, (_, offset) =>
+        `<tr data-row-index="${start + offset}"><td></td></tr>`).join('');
+    };
     const table = {
       rowCount: 0,
       setColumns(data: Record<string, unknown[]>) {
         gridFake.setColumnsCalls += 1;
         const rows = data['name']?.length ?? 0;
         table.rowCount = rows;
-        const tbody = container.querySelector('tbody');
-        if (tbody !== null) {
-          const start = Math.min(gridFake.windowStart, Math.max(0, rows - 1));
-          const end = Math.min(rows, start + gridFake.windowSize);
-          tbody.innerHTML = Array.from({ length: Math.max(0, end - start) }, (_, offset) =>
-            `<tr data-row-index="${start + offset}"><td></td></tr>`).join('');
-        }
+        renderRows(rows);
       },
-      deleteRows() { table.rowCount = 0; },
+      setCell() {
+        gridFake.setCellCalls += 1;
+      },
+      setRow(_row: Record<string, unknown>, index?: number) {
+        gridFake.setRowCalls += 1;
+        const at = index ?? table.rowCount;
+        table.rowCount = Math.max(table.rowCount, at + 1);
+        renderRows(table.rowCount);
+      },
+      deleteRows(_start: number, count: number) {
+        gridFake.deleteRowsCalls += 1;
+        table.rowCount = Math.max(0, table.rowCount - count);
+        renderRows(table.rowCount);
+      },
       getColumn() { return []; },
     };
+    const initial = Object.values((options.data?.['columns'] ?? {}) as Record<string, unknown[]>)
+      .reduce((max, list) => Math.max(max, Array.isArray(list) ? list.length : 0), 0);
+    table.rowCount = initial;
+    gridFake.setColumnsCalls += initial > 0 ? 1 : 0;
+    renderRows(initial);
     inst['dataProvider'] = { getDataTable: () => table };
     inst['viewport'] = {
       updateRows: () => { /* noop */ },
-      scrollToRow: (index: number) => { gridFake.scrollToRowCalls.push(index); },
+      scrollToRow: (index: number) => {
+        gridFake.scrollToRowCalls.push(index);
+        gridFake.windowStart = Math.max(0, index);
+        renderRows(table.rowCount);
+      },
     };
     inst['querying'] = { shouldBeUpdated: false };
     inst['destroy'] = () => { gridFake.destroyed += 1; };

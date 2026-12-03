@@ -28,6 +28,12 @@ const DOCUMENT_KEY_PREFIX = 'dsh-invest:watchlist:doc:v1:';
 /** 字段目录是全局的(所有工作区同一份)。 */
 const FIELDS_STORAGE_KEY = 'dsh-invest:watchlist:fields:v1';
 
+/** 行情单元格的持久化键前缀；`key` 里带工作区路径。 */
+const QUOTES_KEY_PREFIX = 'dsh-invest:watchlist:quotes:v1:';
+
+/** 最多持久化多少行行情，避免 10,000 行撑爆 localStorage。 */
+const QUOTES_PERSIST_LIMIT = 2_000;
+
 /** 一份缓存下来的文档。 */
 export interface CachedDocument {
   readonly document: WatchlistDocument;
@@ -65,7 +71,7 @@ export interface WatchlistCacheOptions {
   readonly now?: () => number;
   /** 文档寿命;缺省 5 分钟。 */
   readonly documentTtlMs?: number;
-  /** 行情帧寿命;缺省 30 秒。 */
+  /** 行情帧寿命;缺省 30 分钟。 */
   readonly quotesTtlMs?: number;
   /** 字段目录寿命;缺省 10 分钟。 */
   readonly catalogTtlMs?: number;
@@ -74,7 +80,7 @@ export interface WatchlistCacheOptions {
 }
 
 const DOCUMENT_TTL_MS = 300_000;
-const QUOTES_TTL_MS = 30_000;
+const QUOTES_TTL_MS = 30 * 60_000;
 const CATALOG_TTL_MS = 600_000;
 
 interface Stamped<T> {
@@ -94,10 +100,13 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
   const catalogTtlMs = options.catalogTtlMs ?? CATALOG_TTL_MS;
   const storage = options.storage;
   const documents = new Map<string, Stamped<CachedDocument>>();
-  const quotes = new Map<string, CachedQuotesFrame>();
+  const quotesCache = new Map<string, CachedQuotesFrame>();
   let fields: Stamped<readonly WatchlistFieldDecl[]> | undefined;
-  /** 只持久化带工作区路径的键;裸 `workspace` 是测试/未知作用域。 */
+  /** 文档只持久化带工作区路径的键;裸 `workspace` 是测试/未知作用域。 */
   const persistable = (key: string): boolean => storage !== undefined && key.startsWith('workspace:');
+  /** 行情可以持久化 `workspace:` / `session:` / `global`；裸 `workspace` 不落盘，避免串工作区。 */
+  const persistableQuotes = (key: string): boolean => storage !== undefined
+    && (key.startsWith('workspace:') || key.startsWith('session:') || key === 'global');
   /** 持久化时机:落盘失败只丢下一次首帧,不影响功能。 */
   const persist = (key: string, value: unknown): void => {
     if (!persistable(key)) return;
@@ -133,6 +142,42 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
   };
   const inflight = new Map<string, Promise<unknown>>();
 
+  const persistQuotes = (key: string, value: CachedQuotesFrame): void => {
+    if (!persistableQuotes(key)) return;
+    try {
+      storage?.setItem(QUOTES_KEY_PREFIX + key, JSON.stringify(value));
+    } catch {
+      /* 配额满/隐私模式:退回进程内缓存。 */
+    }
+  };
+  const readPersistedQuotes = (key: string): CachedQuotesFrame | undefined => {
+    if (!persistableQuotes(key)) return undefined;
+    try {
+      const raw = storage?.getItem(QUOTES_KEY_PREFIX + key);
+      if (raw === null || raw === undefined) return undefined;
+      const parsed = JSON.parse(raw) as { quotes?: unknown; at?: unknown };
+      if (typeof parsed.at !== 'number' || !Number.isFinite(parsed.at)) return undefined;
+      if (!Array.isArray(parsed.quotes)) return undefined;
+      const quotes: WatchlistQuote[] = [];
+      for (const entry of parsed.quotes) {
+        if (typeof entry !== 'object' || entry === null) return undefined;
+        const id = (entry as Record<string, unknown>)['instrumentId'];
+        if (typeof id !== 'string' || id === '') return undefined;
+        quotes.push(entry as CachedQuotesFrame['quotes'][number]);
+      }
+      if (now() - parsed.at > quotesTtlMs) {
+        storage?.removeItem(QUOTES_KEY_PREFIX + key);
+        return undefined;
+      }
+      const frame: CachedQuotesFrame = { quotes, at: parsed.at };
+      quotesCache.set(key, frame);
+      return frame;
+    } catch {
+      try { storage?.removeItem(QUOTES_KEY_PREFIX + key); } catch { /* 同上。 */ }
+      return undefined;
+    }
+  };
+
   const fresh = <T>(entry: Stamped<T> | undefined, ttlMs: number): T | undefined =>
     entry !== undefined && now() - entry.at <= ttlMs ? entry.value : undefined;
 
@@ -162,11 +207,17 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
       persist(key, { ...value, at });
     },
     quotes(key) {
-      const frame = quotes.get(key);
-      return frame !== undefined && now() - frame.at <= quotesTtlMs ? frame : undefined;
+      const frame = quotesCache.get(key);
+      if (frame !== undefined && now() - frame.at <= quotesTtlMs) return frame;
+      return readPersistedQuotes(key);
     },
     rememberQuotes(key, list) {
-      quotes.set(key, { quotes: list, at: now() });
+      const frame = {
+        quotes: list.length > QUOTES_PERSIST_LIMIT ? list.slice(-QUOTES_PERSIST_LIMIT) : list,
+        at: now(),
+      };
+      quotesCache.set(key, frame);
+      persistQuotes(key, frame);
     },
     fields() {
       const hit = fresh(fields, catalogTtlMs);
@@ -202,7 +253,11 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
         try { storage?.removeItem(DOCUMENT_KEY_PREFIX + key); } catch { /* 同上。 */ }
       }
       documents.clear();
-      quotes.clear();
+      for (const key of quotesCache.keys()) {
+        if (!persistableQuotes(key)) continue;
+        try { storage?.removeItem(QUOTES_KEY_PREFIX + key); } catch { /* 同上。 */ }
+      }
+      quotesCache.clear();
       fields = undefined;
       inflight.clear();
       try { storage?.removeItem(FIELDS_STORAGE_KEY); } catch { /* 同上。 */ }

@@ -840,6 +840,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [fieldCatalog, setFieldCatalog] = useState<readonly WatchlistFieldDecl[]>(
     () => resources.peekFields() ?? [],
   );
+  /** 文档帧里带的字段目录:比 HTTP 读取更早到,也覆盖运行期新增的字段列。 */
+  const applyFieldCatalog = useCallback((fields: readonly WatchlistFieldDecl[]): void => {
+    setFieldCatalog(fields);
+  }, []);
   useEffect(() => {
     if (!props.visible) return;
     let alive = true;
@@ -862,6 +866,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ...(props.invest?.watchlistDocument === undefined ? {} : { document: props.invest.watchlistDocument }),
     scope: queryScope,
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+    delta: props.invest?.features.includes('tableDelta') === true,
   }), [props.invest, queryScope, props.workspace]);
   /*
    * 缓存键带工作区路径:整页重载后能从 localStorage 里先画出上次的表,换工作区
@@ -884,9 +889,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     refreshSec: prefs.refreshSec,
     scope: queryScope,
     cacheKey,
+    quotesCacheKey: positionsCacheKey,
+    onFields: applyFieldCatalog,
     ...(quotesStream === undefined ? {} : { quotesStream }),
     ...(changesStream === undefined ? {} : { changesStream }),
-  }), [api, queryScope, cacheKey, quotesStream, changesStream]);
+  }), [api, queryScope, cacheKey, positionsCacheKey, applyFieldCatalog, quotesStream, changesStream]);
   const dynamicApi = useMemo(() => createDynamicApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
@@ -977,6 +984,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const positionRead = usePositions(positionsSource, positionsMode, {
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     cacheKey: positionsCacheKey,
+    delta: props.invest?.features.includes('tableDelta') === true,
     visible: props.visible && panelVisible,
     unavailableText: t('positions.unavailable'),
   });
@@ -2000,11 +2008,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     });
   const updatedTitle = lastUpdated === 0 ? updatedAt : t('surface.lastUpdated', { time: updatedAt });
 
-  if (state.status === 'loading' && document === undefined) {
-    return createElement('div', { className: 'dsh-invest-watchlist-root', 'data-testid': 'watchlist-surface' },
-      createElement('div', { className: 'dsh-invest-watchlist-status' }, t('surface.loading')));
-  }
-
   if (state.status === 'unavailable' && document === undefined) {
     return createElement('div', { className: 'dsh-invest-watchlist-root', 'data-testid': 'watchlist-surface' },
       createElement('div', { className: 'dsh-invest-watchlist-error' },
@@ -2017,7 +2020,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         }, t('surface.retry'))));
   }
 
-  const showEmpty = viewItems.length === 0;
+  const documentLoading = document === undefined && state.status !== 'unavailable';
+  const positionsLoading = positionsMode
+    && positionPortfolios.length === 0
+    && (positionRead.state.status === 'idle' || positionRead.state.status === 'loading');
+  const tableLoading = documentLoading || positionsLoading;
+  const showEmpty = viewItems.length === 0 && !tableLoading;
+  const gridEmptyText = tableLoading
+    ? (positionsMode ? t('positions.loading') : t('surface.loading'))
+    : undefined;
   const emptyText = q.trim() !== ''
     ? t('surface.emptySearch', { q: q.trim() })
     : positionsMode
@@ -2887,6 +2898,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             rows: gridRows,
             venueCounts,
             quotes: state.quotes,
+            ...(gridEmptyText === undefined ? {} : { emptyText: gridEmptyText }),
+            frameAt: state.lastUpdated,
             ...(document?.labels === undefined ? {} : { labels: document.labels }),
             columns: visibleColumns,
             selectedId: state.selected,
