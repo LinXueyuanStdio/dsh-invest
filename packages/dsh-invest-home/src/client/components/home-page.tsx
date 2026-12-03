@@ -47,6 +47,7 @@ import { translateWith, type LocaleSource, type Translate } from '../i18n.ts';
 import { applyScroll, scrollTopOf } from '../scroll.ts';
 import { readTabs, useSlotEntries } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
+import { useDocumentVisible, useElementVisible } from '../visibility.ts';
 import { AccountAvatar } from './account-avatar.tsx';
 import { UpdateBanner } from './update-banner.tsx';
 import { UpdateButton } from './update-button.tsx';
@@ -131,6 +132,14 @@ export function HomePage(props: HomePageProps): ReactElement {
   const t: Translate = (key, params) => translateWith(props.localeSource, key, params);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const base = useId().replace(/:/g, '');
+  /*
+   * 整页不可见（侧栏收起 / 页签切走 / 文档后台）时，所有 tab 都按「不是当前可见的
+   * 那一页」处理：订阅方（布局、信息流、热榜、第三方 tab）自己按 `active` 停表。
+   * 卡片另有按卡槽的观察器，这一层只是让整页级订阅跟上。
+   */
+  const rootVisible = useElementVisible(rootRef);
+  const docVisible = useDocumentVisible();
+  const pageVisible = rootVisible && docVisible;
 
   const entries = useSlotEntries(props.slots, HOME_TABS_SLOT);
   const tabs = useMemo(() => readTabs(entries), [entries]);
@@ -351,7 +360,7 @@ export function HomePage(props: HomePageProps): ReactElement {
       ? (() => {
         const owner = {
           ...(props.locale === undefined ? {} : { locale: props.locale }),
-          active: tab.id === activeTab?.id,
+          active: tab.id === activeTab?.id && pageVisible,
           ...(tab.id === activeTab?.id || Math.abs(index - activeIndex) > 1 ? {} : { warm: true }),
           ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
           ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
