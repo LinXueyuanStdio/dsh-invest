@@ -10,6 +10,7 @@
 
 import type { LakeFacet, VenueManifest } from 'dsh-invest';
 import { sseCatalogFacet, sseHistoryFacet, sseMarkets } from '../host/facets.ts';
+import { createSseBarsStream } from '../host/bars-stream.ts';
 import { createSseEtfDriver, LAKE_CALENDAR, LAKE_MARKET_TYPE } from '../host/lake.ts';
 import { sseExecutionFacet } from '../host/execution.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
@@ -48,6 +49,7 @@ export function sseManifests(): readonly VenueManifest[] {
     facets: {
       catalog: sseCatalogFacet(),
       history: sseHistoryFacet(),
+      stream: createSseBarsStream(),
       lake: sseLakeFacet(),
       execution: sseExecutionFacet(SOURCE_ID, LAKE_MARKET_TYPE),
     },

@@ -110,7 +110,7 @@ describe('apply', () => {
     } as unknown as InvestHostCtx;
     expect(() => apply(ctx)).not.toThrow();
     expect(manifests).toHaveLength(8); // tencent + .sh/.sz/.bj/.hk + tencent-1d + 指数 + 全球指数
-    expect(manifests[0]!.facets.stream?.caps.channels).toEqual(['ticker', 'orderbook', 'trades']);
+    expect(manifests[0]!.facets.stream?.caps.channels).toEqual(['bars', 'ticker', 'orderbook', 'trades']);
   });
 });
 
