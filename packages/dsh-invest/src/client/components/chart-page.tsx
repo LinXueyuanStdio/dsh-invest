@@ -1178,6 +1178,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           theme: vela.readDocumentTheme(),
           locale: resolvedLocaleOf(pageLocale),
           translate: () => tRef.current,
+          // 收起侧栏/切走页签时图表仍在 DOM 里:实时订阅按这个根元素判断要不要退订。
+          visibilityRoot: () => rootRef.current,
           // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>` 无人认领。
           providers: vela.createVelaProviders(providerIdsOf(
             settingsRef.current,

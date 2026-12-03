@@ -91,6 +91,8 @@ import type { ContributionBar, ContributionPointer, SymbolSearchContext } from '
 import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
+import { createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
+import { observePanelVisibility } from '../panel-visibility.ts';
 import { createSymbolLabels, type SymbolLabels } from './symbol-labels.ts';
 import { bareTickerOf } from './venue-market.ts';
 import { createChartSymbolSearchPanel, type ChartSymbolSearchPanelHandle, type ChartSymbolSearchPick } from './symbol-search/panel.ts';
@@ -335,10 +337,14 @@ function recordProviderBars(
 function cacheProviders(
   providers: Record<string, () => DataProvider>,
   cache: Map<string, IndicatorBar[]>,
+  gate?: LiveGate,
 ): Record<string, () => DataProvider> {
   return Object.fromEntries(Object.entries(providers).map(([name, factory]) => [
     name,
-    () => recordProviderBars(name, factory(), cache),
+    () => {
+      const provider = factory();
+      return recordProviderBars(name, gate === undefined ? provider : gateProvider(provider, gate), cache);
+    },
   ]));
 }
 
@@ -461,6 +467,11 @@ export interface VelaControllerOptions {
   readonly translate?: () => Translate;
   /** provider 工厂表(见 {@link createVelaProviders})。 */
   readonly providers: Record<string, () => DataProvider>;
+  /**
+   * 本图挂载元素;给了才在不可见超过宽限后退订实时订阅（见 `live-gate`）。
+   * 缺省不观察 —— 测试与嵌入方不需要为一条看不见的图付观察器。
+   */
+  readonly visibilityRoot?: () => HTMLElement | null;
   /** 脚本引擎工厂表,key 是语言 id。 */
   readonly engines: Record<string, () => ScriptingEngine>;
   /** 初始标的（Vela 串）。 */
@@ -531,8 +542,12 @@ export function createVelaController(
   const log = options.log ?? createLogger(undefined, 'dsh-invest/chart');
   /** provider 拉回来的 bars:脚本校验/快照优先读这份,Vela 的 store 只当兼容回退。 */
   const barCache = new Map<string, IndicatorBar[]>();
+  /** 本图的可见性闸门;直接截在 provider 的订阅面上,所有 cell 共用。 */
+  const liveGate = options.visibilityRoot === undefined
+    ? undefined
+    : createLiveGate(observePanelVisibility(options.visibilityRoot));
   /** 包装过的 provider 工厂:工作区和按需回退共用,拉到的 bars 都进 `barCache`。 */
-  const providersForCache = cacheProviders(options.providers, barCache);
+  const providersForCache = cacheProviders(options.providers, barCache, liveGate);
   let workspace: VelaWorkspace | undefined;
   /** 图表贡献的接线（workspace 建好后启动，销毁时撤）。 */
   let stopContributions: (() => void) | undefined;
@@ -1832,6 +1847,7 @@ export function createVelaController(
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;
+      liveGate?.dispose();
     },
 
     setLocale(locale) {
