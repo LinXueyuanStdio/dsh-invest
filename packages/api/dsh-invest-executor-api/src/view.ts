@@ -55,6 +55,13 @@ export interface AccountView {
   readonly venue: string;
   readonly equity: string | null;
   readonly currency: string | null;
+  /**
+   * 会话冻结的起始资金（只从 header 来：paper 是创建时填的现金，live/testnet 没有）。
+   *
+   * 页面用它算「起始权益 / 收益率」；账户汇总接口的同一字段也只读 header 的
+   * `initialCash`，所以视图里带上它之后，页面不必再为这几项多发一次 HTTP。
+   */
+  readonly initialCash?: number;
 }
 
 export interface ActionView extends ActionListingWithCapabilities {
@@ -586,6 +593,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       venue: entry.venue,
       equity: balance?.equity ?? (entry.initialCash === undefined ? null : String(entry.initialCash)),
       currency: balance?.currency ?? input.executorSettleCurrencyOf?.(entry.executorId) ?? null,
+      ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
     };
   });
 

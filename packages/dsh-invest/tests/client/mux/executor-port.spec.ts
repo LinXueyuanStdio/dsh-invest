@@ -147,6 +147,62 @@ describe('exec-view 端口', () => {
   });
 });
 
+describe('exec-view 端口的断流语义', () => {
+  test('可重试错误不拆订阅，宿主自愈后帧继续到达', () => {
+    const client = new FakeClient();
+    const errors: string[] = [];
+    const downs: number[] = [];
+    createMuxExecutorPort(client).subscribeView('es_1', 4, {
+      onView: () => {},
+      onError: (error) => errors.push(error.message),
+      onDown: () => downs.push(1),
+    });
+    const handlers = client.last().handlers;
+    handlers.onError?.('upstream-error', '暂时读不到');
+    expect(client.last().stopped).toBe(false);
+    expect(downs).toEqual([]);
+    expect(errors).toEqual(['executor-session-stream-upstream-error:暂时读不到']);
+    handlers.onFrame({ type: 'view/patch', seq: 5, patch: { asOfSeq: 5 } }, {});
+  });
+
+  test('链路级 down 保留订阅只通知页面；宿主终结才停订阅', () => {
+    const client = new FakeClient();
+    let downs = 0;
+    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {}, onDown: () => { downs += 1; } });
+    const handlers = client.last().handlers;
+    client.connected = false;
+    handlers.onStatus?.('down');
+    expect(downs).toBe(1);
+    expect(client.last().stopped).toBe(false);
+    // 链路恢复后宿主判终结：这一次才是真的不再产帧。
+    client.connected = true;
+    handlers.onStatus?.('down');
+    expect(client.last().stopped).toBe(true);
+  });
+
+  test('宿主判终结的错误码才停订阅', () => {
+    const client = new FakeClient();
+    let downs = 0;
+    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {}, onDown: () => { downs += 1; } });
+    client.last().handlers.onError?.('not-found', '没有这条会话');
+    expect(downs).toBe(1);
+    expect(client.last().stopped).toBe(true);
+  });
+
+  test('exec-equity 的可重试错误也不拆订阅', () => {
+    const client = new FakeClient();
+    const errors: string[] = [];
+    createMuxExecutorPort(client).subscribeEquity('es_1', {
+      onPoints: () => {},
+      onError: (error) => errors.push(error.message),
+    });
+    const handlers = client.last().handlers;
+    handlers.onError?.('upstream-error', '暂时读不到');
+    expect(client.last().stopped).toBe(false);
+    expect(errors).toEqual(['executor-equity-upstream-error:暂时读不到']);
+  });
+});
+
 describe('exec-view 端口（旧宿主回退）', () => {
   test('session-view dataset 不可用时回退 exec-view', () => {
     const client = new FakeClient();
