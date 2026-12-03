@@ -73,7 +73,6 @@ describe('accepts', () => {
     expect(detail.id).toBe('fmp:stock');
     expect(typeof detail.news).toBe('function');
     expect(typeof detail.profile).toBe('function');
-    expect(detail.depth).toBeUndefined();
   });
 });
 

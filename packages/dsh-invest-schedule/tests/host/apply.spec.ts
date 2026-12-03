@@ -35,6 +35,8 @@ function makeHost(): Host {
     },
     get: () => undefined,
     list: () => [],
+    describe: () => () => {},
+    descriptions: () => [],
     subscribe: () => () => {},
   };
   const webServer = {

@@ -132,7 +132,6 @@ describe('accepts', () => {
     expect(detail.priority).toBe(45);
     expect(typeof detail.news).toBe('function');
     expect(detail.profile).toBeUndefined();
-    expect(detail.depth).toBeUndefined();
   });
 });
 

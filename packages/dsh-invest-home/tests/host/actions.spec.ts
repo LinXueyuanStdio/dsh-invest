@@ -133,6 +133,8 @@ function fakeRegistry(): { registry: ActionRegistry; actions: Map<string, Invest
     },
     get: (name) => actions.get(name),
     list: () => [],
+    describe: () => () => {},
+    descriptions: () => [],
     subscribe: () => () => {},
   };
   return { registry, actions };
@@ -185,6 +187,8 @@ describe('动作元数据', () => {
       },
       get: (name) => actions.get(name),
       list: () => [],
+      describe: () => () => {},
+      descriptions: () => [],
       subscribe: () => () => {},
     };
     expect(() => registerHomeCardActions(registry, fakeService().service)).toThrow(/已经注册过/);

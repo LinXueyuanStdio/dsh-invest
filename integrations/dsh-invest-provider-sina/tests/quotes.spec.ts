@@ -112,18 +112,16 @@ const ETF = {
 function port(handler: (url: string, init?: unknown) => { status?: number; body: unknown }): {
   port: EgressPort;
   calls: Array<{ url: string; init?: unknown }>;
+  /** 出站函数本身:dataset 的构造入参 (some dataset 走 `{ fetch }` 而不是 port)。 */
+  fetchJson: EgressPort['fetchJson'];
 } {
   const calls: Array<{ url: string; init?: unknown }> = [];
-  return {
-    calls,
-    port: {
-      async fetchJson(url: string, init?: unknown) {
-        calls.push(init === undefined ? { url } : { url, init });
-        const { status = 200, body } = handler(url, init);
-        return { status, body };
-      },
-    },
+  const fetchJson: EgressPort['fetchJson'] = async (url, init) => {
+    calls.push(init === undefined ? { url } : { url, init });
+    const { status = 200, body } = handler(url, init);
+    return { status, body };
   };
+  return { calls, fetchJson, port: { fetchJson } };
 }
 
 function readContext(egress: EgressPort, params: Record<string, unknown> = {}) {

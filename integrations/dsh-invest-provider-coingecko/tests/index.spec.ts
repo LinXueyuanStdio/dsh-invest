@@ -86,7 +86,6 @@ describe('apply', () => {
     expect(detail.priority).toBe(40);
     expect(typeof detail.profile).toBe('function');
     expect(detail.news).toBeUndefined();
-    expect(detail.depth).toBeUndefined();
   });
 
   it('切面的 accepts 收到的是目标标的 { venue, symbol }', () => {

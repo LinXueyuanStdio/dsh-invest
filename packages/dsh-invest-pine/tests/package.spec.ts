@@ -53,7 +53,7 @@ describe('package.json', () => {
     // 核心是 peer(由宿主提供);写进 dependencies 会让同一个进程里装进第二份核心。
     expect(manifest.dependencies?.['dsh-invest']).toBeUndefined();
     expect(manifest.devDependencies?.['dsh-invest']).toBe('workspace:*');
-    expect(manifest.dependencies?.['@luxalgo/vela-pinets']).toBe('^0.3.4');
+    expect(manifest.dependencies?.['@luxalgo/vela-pinets']).toBe('^0.3.5');
     expect(manifest.devDependencies?.pinets).toBe('^0.13.1');
   });
 
