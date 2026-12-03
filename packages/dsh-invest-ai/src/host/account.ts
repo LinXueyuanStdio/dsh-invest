@@ -117,6 +117,17 @@ function sameModels(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((one, index) => one === b[index]);
 }
 
+/** 键序无关的 JSON 串:同一份快照不同构造路径下也能比出相等。 */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
 /** 造一个账户面。 */
 export function createAiAccount(options: {
   readonly config: () => AiConfig;
@@ -161,15 +172,25 @@ export function createAiAccount(options: {
     ...(message === undefined ? {} : { message }),
   });
 
+  /*
+   * 只在快照真的变了时通知。
+   *
+   * 读一次状态也会走到这里(`/status` 路由),而监听者那头是 SSE 的 `changed`:
+   * 读一次就广播一次,谁收到广播谁再读一次 —— 一条两端互相喂的往返,单页就能
+   * 打到每秒上百个请求(整页刷新时把隧道限流一起触发)。
+   */
   const publish = (next: AiStatus, modelsChanged = false): void => {
     if (disposed) return;
+    const statusChanged = canonical(next) !== canonical(status);
     status = next;
     statusAt = Date.now();
-    for (const listener of [...listeners]) {
-      try {
-        listener();
-      } catch {
-        /* 订阅者抛错不影响账户面 */
+    if (statusChanged || modelsChanged) {
+      for (const listener of [...listeners]) {
+        try {
+          listener();
+        } catch {
+          /* 订阅者抛错不影响账户面 */
+        }
       }
     }
     const changed = modelsChanged || !sameModels(models, notifiedModels);
