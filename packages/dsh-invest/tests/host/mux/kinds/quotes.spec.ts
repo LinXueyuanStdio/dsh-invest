@@ -9,6 +9,7 @@ import type { WatchlistQuote, WatchlistQuoteResult } from '../../../../src/share
 import type { QuoteReadRow } from '../../../../src/shared/invest/quote.ts';
 import type { MuxOpenRequest, MuxSink } from '../../../../src/host/mux/server.ts';
 import { createQuoteService } from '../../../../src/host/quotes/service.ts';
+import { instrumentId } from '../../../../src/shared/market/ids.ts';
 
 function recorder(): { sink: MuxSink; frames: unknown[]; errors: string[]; asOf: number[] } {
   const frames: unknown[] = [];
@@ -121,11 +122,11 @@ describe('增量投影', () => {
 
   test('首帧完整；价格变化只带该行；fetchedAt 变化不算变化', () => {
     const project = createQuotesDeltaProjector();
-    const first = project({ quotes: [quote(), quote({ instrumentId: 'binance:ETHUSDT' })] }) as Record<string, unknown>;
+    const first = project({ quotes: [quote(), quote({ instrumentId: instrumentId('binance:ETHUSDT') })] }) as Record<string, unknown>;
     expect(first).toMatchObject({ seq: 0, quotes: expect.any(Array) });
     const second = project({ quotes: [
       quote({ fetchedAt: 9_999 }),
-      quote({ instrumentId: 'binance:ETHUSDT', price: 101 }),
+      quote({ instrumentId: instrumentId('binance:ETHUSDT'), price: 101 }),
     ] }) as Record<string, unknown>;
     expect(second).toMatchObject({ base: 0, seq: 1 });
     expect((second['delta'] as { upsert: WatchlistQuote[] }).upsert.map((one) => one.instrumentId))

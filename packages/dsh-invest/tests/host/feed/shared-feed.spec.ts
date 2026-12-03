@@ -738,6 +738,7 @@ describe('周/月：湖里只有日线时本地聚合', () => {
     provider: 'tencent',
     timeframes: ['M', 'W'],
     maxLimit: 320,
+    notCoveredStatus: [400, 404],
     lake: {
       venue: 'tencent',
       marketType: 'stock',
@@ -853,6 +854,7 @@ describe('周期派生是通用的：任何比盘上粗的周期都能由细序�
     provider: 'crypto',
     timeframes: ['240', '60'],
     maxLimit: 500,
+    notCoveredStatus: [400, 404],
     lake: {
       venue: 'crypto',
       marketType: 'spot',
