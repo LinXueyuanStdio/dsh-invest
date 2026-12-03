@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,ccxt,home,me,schedule,onboarding,journey,providers,fmp,longbridge,docs）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,ccxt,home,me,schedule,onboarding,journey,perf,providers,fmp,longbridge,docs）；all = 全部；留空 = 默认集'
         required: false
         type: string
         default: ''
@@ -95,6 +95,8 @@ jobs:
               { id: "onboarding", path: "e2e/onboarding", needs: [] },
               // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
               { id: "journey", path: "e2e/journey", needs: [] },
+              // 资源账单:启动 → 打开投资 tab 的 CPU/堆/DOM/网络,不设耗时阈值。
+              { id: "perf", path: "e2e/perf", needs: [] },
               // 每个 provider 一条「搜到 → 点中 → 画出 K 线」的故事,见 e2e/providers。
               { id: "providers", path: "e2e/providers", needs: [], env: { DSH_E2E_PROJECTS: "main" } },
               { id: "fmp", path: "e2e/fmp", needs: ["FMP_API_KEY"] },
