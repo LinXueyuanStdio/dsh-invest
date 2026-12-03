@@ -4,11 +4,12 @@ import { createDatasetRegistry } from '../../../src/host/invest/datasets/registr
 import {
   SESSION_EXECUTION_EVENTS_DATASET_ID,
   SESSION_JOURNAL_DATASET_ID,
+  SESSION_LIST_DATASET_ID,
   SESSION_VIEW_DATASET_ID,
 } from '../../../src/shared/invest/session.ts';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { DatasetReadContext } from '../../../src/shared/invest/dataset.ts';
-import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
+import type { ExecutorSessionApi, ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 
 function context(params: Record<string, unknown>, workspace?: string): DatasetReadContext {
   return {
@@ -29,11 +30,66 @@ function api(patch: Partial<ExecutorSessionApi> = {}): ExecutorSessionApi {
 }
 
 describe('executor datasets', () => {
-  test('注册 session-view/journal/execution-events，三者都是 journal delivery', () => {
+  test('注册 session-view/journal/execution-events 与会话列表', () => {
     const datasets = createExecutorDatasets({ sessionsFor: async () => api() });
     expect(datasets.map((one) => one.id))
-      .toEqual([SESSION_VIEW_DATASET_ID, SESSION_JOURNAL_DATASET_ID, SESSION_EXECUTION_EVENTS_DATASET_ID]);
-    expect(datasets.map((one) => one.delivery)).toEqual(['journal', 'journal', 'journal']);
+      .toEqual([SESSION_VIEW_DATASET_ID, SESSION_JOURNAL_DATASET_ID, SESSION_EXECUTION_EVENTS_DATASET_ID, SESSION_LIST_DATASET_ID]);
+    expect(datasets.map((one) => one.delivery)).toEqual(['journal', 'journal', 'journal', 'latest']);
+  });
+
+  test('会话列表的归属优先用 params.workspace（连线 hello 可能是上一个会话）', async () => {
+    const seen: string[] = [];
+    const datasets = createExecutorDatasets({
+      sessionsFor: async (hints) => {
+        seen.push(hints.workspace);
+        return api({ list: async () => [] });
+      },
+    });
+    const provider = datasets.find((one) => one.id === SESSION_LIST_DATASET_ID)!;
+    await provider.read(context({ workspace: '/hint' }, '/ws'));
+    expect(seen).toEqual(['/hint']);
+  });
+
+  test('会话列表：read 读 list；watch 信号去抖后重读并再发一帧', async () => {
+    vi.useFakeTimers();
+    const first: ExecutorSessionSummaryView = { executorSessionId: 'es1', createdAt: 1, lastSeq: 2, status: 'running' };
+    const second: ExecutorSessionSummaryView = { executorSessionId: 'es2', createdAt: 2, lastSeq: 1, status: 'stopped' };
+    const list = vi.fn(async (): Promise<readonly ExecutorSessionSummaryView[]> => [first]);
+    let changed: ((event: ExecutorEvent) => void) | undefined;
+    let unwatched = false;
+    const datasets = createExecutorDatasets({
+      sessionsFor: async () => api({ list }),
+      watchSessions: (_workspace, listener) => {
+        changed = listener;
+        return () => { unwatched = true; };
+      },
+    });
+    const provider = datasets.find((one) => one.id === SESSION_LIST_DATASET_ID)!;
+
+    await expect(provider.read(context({}, '/ws'))).resolves.toEqual([first]);
+
+    const emitted: unknown[] = [];
+    const subscription = provider.subscribe!(context({}, '/ws') as never, (data) => emitted.push(data));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(emitted).toEqual([[first]]);
+
+    list.mockResolvedValueOnce([first, second]);
+    changed!(event(3, 'session/started', {}));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(emitted).toEqual([[first], [first, second]]);
+
+    // 成交/调度这类 append 不改列表行：不重折日志，也不再发帧。
+    changed!(event(4, 'scheduler/tick', {}));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(emitted).toHaveLength(2);
+
+    subscription.stop();
+    expect(unwatched).toBe(true);
+    list.mockResolvedValueOnce([second]);
+    changed!(event(5, 'session/stopped', {}));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(emitted).toHaveLength(2);
+    vi.useRealTimers();
   });
 
   test('session-view 的 read 调 snapshot；journal 不支持一元读', async () => {

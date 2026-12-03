@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { TradingWorkspacePage, refreshesTradingPage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
+import type { InvestDataApi } from '../../src/client/data-api.ts';
 import type { ExecutorSession } from '../../src/shared/trading/index.ts';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
@@ -84,21 +85,43 @@ describe('TradingWorkspacePage', () => {
     view.unmount();
   });
 
-  test('auto refreshes the strategy page every 10 seconds', async () => {
+  test('会话列表推送一到就重读状态,不再按秒轮询', async () => {
     vi.useFakeTimers();
     try {
       const client = api();
       const readState = vi.spyOn(client, 'readState');
-      const view = mount(<TradingWorkspacePage t={t} api={client} />);
+      let push: ((event: { readonly data: unknown; readonly asOf: number }) => void) | undefined;
+      const data = {
+        subscribe: (
+          _dataset: string,
+          _params: unknown,
+          onData: (event: { readonly data: unknown; readonly asOf: number }) => void,
+        ) => {
+          push = onData;
+          return () => undefined;
+        },
+        refresh: () => undefined,
+        peek: () => undefined,
+        status: () => 'live',
+        scene: {},
+      } as unknown as InvestDataApi;
+      const view = mount(<TradingWorkspacePage t={t} api={client} data={data} />);
       await flush(() => {});
       expect(readState).toHaveBeenCalledTimes(1);
-      // 还没到 10 秒:不重读。
-      await flush(() => { vi.advanceTimersByTime(9_999); });
-      expect(readState).toHaveBeenCalledTimes(1);
-      await flush(() => { vi.advanceTimersByTime(1); });
-      expect(readState).toHaveBeenCalledTimes(2);
+      // 时间过去不会重读:没有定时器了。
       await flush(() => { vi.advanceTimersByTime(10_000); });
-      expect(readState).toHaveBeenCalledTimes(3);
+      expect(readState).toHaveBeenCalledTimes(1);
+
+      const rows = [{ executorSessionId: 'r9', status: 'running', createdAt: 9 }];
+      // 首帧只落列表;挂载时的读已经覆盖了状态。
+      await flush(() => { push!({ data: rows, asOf: 1 }); });
+      expect(readState).toHaveBeenCalledTimes(1);
+      // 行变了 → 重读一次。
+      await flush(() => { push!({ data: [rows[0], { executorSessionId: 'r10', status: 'stopped', createdAt: 10 }], asOf: 2 }); });
+      expect(readState).toHaveBeenCalledTimes(2);
+      // 同一份列表再来一帧（只改了 lastSeq 之类）不重读。
+      await flush(() => { push!({ data: [rows[0], { executorSessionId: 'r10', status: 'stopped', createdAt: 10 }], asOf: 3 }); });
+      expect(readState).toHaveBeenCalledTimes(2);
       view.unmount();
     } finally {
       vi.useRealTimers();

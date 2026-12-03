@@ -11,6 +11,7 @@
 import type {
   ExecutorJournalFrame,
   ExecutorSessionApi,
+  ExecutorSessionSummaryView,
   ExecutorViewEvent,
 } from 'dsh-invest-executor-api';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
@@ -22,6 +23,7 @@ import type {
 import {
   SESSION_EXECUTION_EVENTS_DATASET_ID,
   SESSION_JOURNAL_DATASET_ID,
+  SESSION_LIST_DATASET_ID,
   SESSION_VIEW_DATASET_ID,
 } from '../../shared/invest/session.ts';
 import {
@@ -51,6 +53,10 @@ function delay(ms: number): Promise<void> {
 
 export interface ExecutorDatasetOptions {
   readonly sessionsFor: (hints: { readonly workspace: string }) => Promise<ExecutorSessionApi>;
+  /**
+   * 订阅本工作区全部会话的 append（列表 dataset 用）；缺省时列表只给首帧。
+   */
+  readonly watchSessions?: (workspace: string, listener: (event: ExecutorEvent) => void) => () => void;
   /**
    * 订阅会话 append（执行事件提示用）；缺省时该 dataset 仍注册，但订阅会报
    * `not-covered`。index 用 `executorHostFor(workspace).watchAppend` 接上。
@@ -94,7 +100,7 @@ function follow<T>(
   return { stop: () => { stopped = true; } };
 }
 
-function workspaceOf(ctx: DatasetSubscribeContext): string {
+function workspaceOf(ctx: { readonly workspace?: string }): string {
   if (ctx.workspace === undefined || ctx.workspace.trim() === '') {
     throw Object.assign(new Error('workspace 为空，无法打开执行会话 dataset'), { code: 'bad-args' });
   }
@@ -102,8 +108,40 @@ function workspaceOf(ctx: DatasetSubscribeContext): string {
 }
 
 /**
- * 造两个执行会话 dataset。
- * @param options - 会话 API 解析与诊断出口。
+ * 列表的归属：params 里的 workspace 优先。
+ *
+ * mux 的 hello 只在建连时读一次会话 id；页面切会话后连接不变，服务端按旧会话
+ * 解析出来的 workspace 可能还是上一次的。页面把自己的工作区随订阅传下来，
+ * 与 portfolios / watchlist 两个端口把 workspace 放进 key 是同一条理由。
+ */
+function listWorkspaceOf(ctx: { readonly params?: Readonly<Record<string, unknown>>; readonly workspace?: string }): string {
+  const hinted = ctx.params?.['workspace'];
+  if (typeof hinted === 'string' && hinted.trim() !== '') return hinted;
+  return workspaceOf(ctx);
+}
+
+/**
+ * 列表行只由生命周期/标题/关联事件改变；成交、调度、盘口这些 append 不改行。
+ * 不筛的话，跑着的会话每写一条事件都要重折一遍全部日志。
+ */
+function changesSessionList(event: ExecutorEvent): boolean {
+  return event.type.startsWith('session/')
+    || event.type.startsWith('title/')
+    || event.type.startsWith('link/');
+}
+
+/** 读一次会话列表；上游没提供集合面时按空表。 */
+async function readSessions(
+  workspace: string,
+  options: ExecutorDatasetOptions,
+): Promise<readonly ExecutorSessionSummaryView[]> {
+  const api = await options.sessionsFor({ workspace });
+  return (await api.list?.()) ?? [];
+}
+
+/**
+ * 造执行会话 dataset（视图 / 日志 / 执行事件 / 列表）。
+ * @param options - 会话 API 解析、变化信号与诊断出口。
  * @returns dataset provider 数组。
  */
 export function createExecutorDatasets(options: ExecutorDatasetOptions): readonly DatasetProvider[] {
@@ -195,5 +233,55 @@ export function createExecutorDatasets(options: ExecutorDatasetOptions): readonl
       };
     },
   };
-  return [view, journal, executionEvents];
+  /*
+   * 列表：推送面替代页面的 5s 轮询。会话 append（created/started/stopped/标题…）
+   * 会改行，所以每次 append 都 debounce 后重读一次；内容相同也照发，由 hub 的
+   * 数据地板合并（≤5s 一帧），页面不必自己判断。
+   */
+  const sessions: DatasetProvider = {
+    id: SESSION_LIST_DATASET_ID,
+    plugin: 'dsh-invest',
+    title: { zh: '执行会话列表', en: 'Executor sessions' },
+    description: {
+      zh: '执行会话的列表投影；会话变化时由宿主推送',
+      en: 'Executor session list projection, pushed when sessions change',
+    },
+    delivery: 'latest',
+    async read(ctx) {
+      return await readSessions(listWorkspaceOf(ctx), options);
+    },
+    subscribe(ctx, emit) {
+      const workspace = listWorkspaceOf(ctx);
+      let stopped = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const flush = async (): Promise<void> => {
+        timer = undefined;
+        try {
+          const rows = await readSessions(workspace, options);
+          if (!stopped) emit(rows);
+        } catch (error) {
+          warn(`执行会话列表读取失败:${error instanceof Error ? error.message : String(error)}`);
+        }
+      };
+      /** 一次 tick 会连续写多条事件；合并成一次重读。 */
+      const schedule = (): void => {
+        if (stopped || timer !== undefined) return;
+        timer = setTimeout(() => { void flush(); }, 150);
+        (timer as { unref?: () => void }).unref?.();
+      };
+      void flush();
+      const unwatch = options.watchSessions?.(workspace, (event) => {
+        if (changesSessionList(event)) schedule();
+      });
+      return {
+        stop: () => {
+          stopped = true;
+          if (timer !== undefined) clearTimeout(timer);
+          timer = undefined;
+          unwatch?.();
+        },
+      };
+    },
+  };
+  return [view, journal, executionEvents, sessions];
 }

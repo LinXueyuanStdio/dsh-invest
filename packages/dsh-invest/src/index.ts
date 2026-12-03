@@ -5205,6 +5205,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         sessionsFor: (hints) => executorSessionsFor(hints),
         watchAppend: (workspace, sessionId, listener) =>
           executorHostFor(workspace).watchAppend(sessionId, listener),
+        /*
+         * 列表 dataset 的变化信号：本工作区任何会话 append 都可能改行（状态/标题/序号），
+         * 重读与去抖都在 provider 里，这里只负责叫醒它。
+         */
+        watchSessions: (workspace, listener) =>
+          executorHostFor(workspace).watchAppendAll((_executorSessionId, event) => { listener(event); }),
         warn: (message) => log.warn(message),
       }),
     ]);

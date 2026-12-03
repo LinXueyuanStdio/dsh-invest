@@ -529,8 +529,8 @@ describe('invest 注册面', () => {
       datasets?: { providers: number; control: number; cacheMisses: number };
     };
     // spec §8.9 的扁平形状:providers 是注册数,reader 的命中计数与 hub 的账本平铺。
-    // x:y + 3 个 detail section + 3 个执行会话 dataset(view / journal / execution-events)。
-    expect(health.datasets).toMatchObject({ providers: 7, control: 1, cacheMisses: expect.any(Number) });
+    // x:y + 3 个 detail section + 4 个执行会话 dataset(view / journal / execution-events / list)。
+    expect(health.datasets).toMatchObject({ providers: 8, control: 1, cacheMisses: expect.any(Number) });
     fake.disposeAll();
   });
 
