@@ -106,6 +106,42 @@ export function refreshesExecutorSession(action: string): boolean {
   return action.startsWith('executor.') || action.startsWith('session.');
 }
 
+/**
+ * 从视图算账户事实（权益、盈亏、持仓市值、起始权益）。
+ *
+ * 口径与 `/accounts/:id/summary` 的会话投影分支一致：权益取 book 快照，没有
+ * 快照时退回持仓市值；盈亏以会话冻结的起始资金为基线，没有基线就是 0。放在
+ * 这里是因为视图订阅本来就会在每次 book/reconcile 后推一帧 —— 再按账户发一
+ * 轮 HTTP 只是把同一份投影又读了一遍。
+ * @param view - 当前会话视图；首帧之前是 undefined。
+ * @returns 账户 id → 统计。
+ */
+export function accountStatsOf(view: ExecutorSessionView | undefined): Readonly<Record<string, TradeAccountStat>> {
+  if (view === undefined) return {};
+  const stats: Record<string, TradeAccountStat> = {};
+  for (const account of view.accounts) {
+    let positionsValue = 0;
+    for (const position of view.positions) {
+      if (position.accountId !== account.accountId) continue;
+      const qty = Number(position.qty);
+      const mark = position.mark === undefined ? Number(position.avg) : Number(position.mark);
+      const notional = position.notional === undefined ? qty * mark : Number(position.notional);
+      if (Number.isFinite(notional)) positionsValue += notional;
+    }
+    const raw = account.equity === null ? Number.NaN : Number(account.equity);
+    const equity = Number.isFinite(raw) ? raw : positionsValue;
+    const starting = account.initialCash;
+    stats[account.accountId] = {
+      equity,
+      positionsValue,
+      pnl: starting === undefined ? 0 : equity - starting,
+      dayPnl: 0,
+      ...(starting === undefined ? {} : { startingEquity: starting }),
+    };
+  }
+  return stats;
+}
+
 export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
@@ -138,8 +174,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [approvalError, setApprovalError] = useState<ApprovalDecisionError | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
-  /* 权益推送到达时顺手刷一次账户汇总；没有定时器。 */
-  const [statsTick, setStatsTick] = useState(0);
   const [streamDown, setStreamDown] = useState(false);
   const [joining, setJoining] = useState(false);
   /*
@@ -155,8 +189,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const currentSessionId = useSyncExternalStore(subscribeSessionId, getSessionId, getSessionId);
   /** 宿主的「切会话」能力可能晚到/缺席；缺席时徽标只报状态，不做一次空点击。 */
   const openSession = useSyncExternalStore(subscribeNavigation, getOpenSession, getOpenSession);
-  const [tradeStats, setTradeStats] = useState<Readonly<Record<string, TradeAccountStat>>>({});
-  /* 宿主推整份按账户的序列；账户筛选与汇总是这一帧的纯函数。 */
   const [equityAll, setEquityAll] = useState<readonly ExecutorEquityPointView[]>([]);
   const [equityLoading, setEquityLoading] = useState(true);
   const [equityError, setEquityError] = useState<string | undefined>(undefined);
@@ -170,6 +202,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     () => equitySeriesOf(equityAll, equityAccount),
     [equityAll, equityAccount],
   );
+  /* 账户事实由视图派生：与权益曲线同一条订阅，不再为每个账户多发一次 HTTP。 */
+  const tradeStats = useMemo(() => accountStatsOf(view), [view]);
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
   const [executorInfos, setExecutorInfos] = useState<Readonly<Record<string, ExecutorInfo>>>({});
   /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
@@ -236,94 +270,44 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   }, [executorSessionId, journalWindow, view === undefined, view?.asOfSeq === 0]);
 
   /*
-   * 主视图的增量流：从首帧 asOfSeq 之后开始读；断线重连 3 次后降级为 15s 轮询。
+   * 主视图的增量流：从首帧 asOfSeq 之后开始读。可重试错误由宿主重开上游，
+   * 连接层放弃也保留订阅（链路恢复后客户端按当前订阅集重放），页面只把
+   * `onDown` 当作「暂时收不到帧」来启用降级轮询，拿到下一帧就自动关掉。
    * 空日志（asOfSeq=0）不连 —— 没有事件可推，首帧快照就够。
    */
   useEffect(() => {
     if (view === undefined || view.asOfSeq === 0) return undefined;
     let alive = true;
-    let stop: (() => void) | undefined;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let failures = 0;
-    const from = view.asOfSeq + 1;
-    const connect = (): void => {
-      stop = subscribeExecutorSessionView(executorSessionId, from, {
-        onOpen: () => { failures = 0; if (alive) setStreamDown(false); },
-        onView: (next) => {
-          if (alive) {
-            setView(next);
-            setStreamDown(false);
-          }
-        },
-        onPatch: (patch) => {
-          if (alive) {
-            setView((current) => current === undefined ? current : ({ ...current, ...patch } as ExecutorSessionView));
-          }
-        },
-        onError: () => {
-          if (!alive) return;
-          failures += 1;
-          if (failures < 3) retry = setTimeout(connect, 1_500);
-          else setStreamDown(true);
-        },
-        /*
-         * mux 上「断流」不是错误：连接层原地重连，页面一次请求都不该多发。
-         * 只有连接层放弃时它才报 `onDown`，那才是切降级轮询的时机。
-         */
-        onDown: () => { if (alive) setStreamDown(true); },
-      });
-    };
-    connect();
+    const stop = subscribeExecutorSessionView(executorSessionId, view.asOfSeq + 1, {
+      onOpen: () => { if (alive) setStreamDown(false); },
+      onView: (next) => {
+        if (alive) {
+          setView(next);
+          setStreamDown(false);
+        }
+      },
+      onPatch: (patch) => {
+        if (alive) {
+          setView((current) => current === undefined ? current : ({ ...current, ...patch } as ExecutorSessionView));
+        }
+      },
+      onDown: () => { if (alive) setStreamDown(true); },
+    });
     return () => {
       alive = false;
-      stop?.();
-      if (retry !== undefined) clearTimeout(retry);
+      stop();
     };
   }, [executorSessionId, view === undefined, view?.asOfSeq === 0]);
 
-  /* 流不可用（老宿主/代理截断）时的慢轮询；比原来的 3s 全量快照轻。 */
+  /*
+   * 订阅面整个不可用（老宿主 / 代理拦掉 WS）时的兜底：15s 读一次快照。
+   * 不是常规刷新路径 —— 一旦订阅恢复并推来一帧，上面的 `onView` 就把这里停掉。
+   */
   useEffect(() => {
     if (!streamDown) return undefined;
     const timer = setInterval(() => { setNonce((value) => value + 1); }, 15_000);
     return () => { clearInterval(timer); };
   }, [streamDown]);
-
-  /*
-   * 旧详情页的统计卡口径：账户汇总给出权益、盈亏、持仓市值与起始权益；
-   * view 里没有「无持仓时的 0」，也没有起始权益。读不到就回退 view。
-   */
-  const accountKey = view?.accounts.map((account) => account.accountId).join(',') ?? '';
-  useEffect(() => {
-    const accounts = view?.accounts ?? [];
-    if (accounts.length === 0) { setTradeStats({}); return undefined; }
-    let alive = true;
-    void Promise.all(accounts.map(async (account): Promise<readonly [string, TradeAccountStat] | undefined> => {
-      try {
-        const headers = withSessionHeader();
-        const response = await fetch(`/dsh-invest/executor-sessions/${encodeURIComponent(executorSessionId)}/accounts/${encodeURIComponent(account.accountId)}/summary`, { headers });
-        if (!response.ok) return undefined;
-        const body = await response.json() as { summary?: Record<string, unknown> };
-        const summary = body.summary;
-        if (summary === undefined) return undefined;
-        const equity = summary['equity'];
-        const pnl = summary['pnl'];
-        const dayPnl = summary['dayPnl'];
-        const positionsValue = summary['positionsValue'];
-        const startingEquity = summary['startingEquity'];
-        if (typeof equity !== 'number' || typeof pnl !== 'number' || typeof dayPnl !== 'number' || typeof positionsValue !== 'number') return undefined;
-        return [account.accountId, { equity, pnl, dayPnl, positionsValue, ...(typeof startingEquity === 'number' ? { startingEquity } : {}) }] as const;
-      } catch {
-        return undefined;
-      }
-    })).then((entries) => {
-      if (!alive) return;
-      const next: Record<string, TradeAccountStat> = {};
-      for (const entry of entries) if (entry !== undefined) next[entry[0]] = entry[1];
-      setTradeStats(next);
-    });
-    return () => { alive = false; };
-    // view 里的账户集合变化、显示动作、或权益推送（成交/对账）时重读；没有定时器。
-  }, [executorSessionId, nonce, accountKey, statsTick]);
 
   /*
    * 权益曲线由宿主按会话日志合成，日志变化后推一帧完整序列；页面不轮询。
@@ -340,7 +324,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
         setEquityUnsupported(false);
         setEquityError(undefined);
         setEquityLoading(false);
-        setStatsTick((value) => value + 1);
       },
       onError: (error) => { if (alive) setEquityError(error.message); },
       onDown: () => { if (alive) setEquityDown(true); },
@@ -365,7 +348,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       setEquityAll(points);
       setEquityUnsupported(false);
       setEquityError(undefined);
-      setStatsTick((value) => value + 1);
     }).catch((reason: unknown) => {
       if (!alive) return;
       const message = reason instanceof Error ? reason.message : String(reason);

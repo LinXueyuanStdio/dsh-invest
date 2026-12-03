@@ -210,7 +210,7 @@ it('没有 book 快照时用执行器的记账币兜底，并把浮盈/敞口落
     now: 2_000,
     executorSettleCurrencyOf: () => 'USDT',
   });
-  expect(view.accounts[0]).toMatchObject({ currency: 'USDT', equity: '10000' });
+  expect(view.accounts[0]).toMatchObject({ currency: 'USDT', equity: '10000', initialCash: 10_000 });
   expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
 });

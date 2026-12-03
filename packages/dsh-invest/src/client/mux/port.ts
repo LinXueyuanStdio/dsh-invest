@@ -562,6 +562,17 @@ export interface ExecutorPort {
 }
 
 /**
+ * 宿主判终结的错误码：重订阅也不会变，端口要停订阅并让页面走兜底。
+ *
+ * 与 `host/mux/kinds/executor.ts` 的 `TERMINAL_CODES` 同义，另加连接级拒绝
+ * （帧太大 / 订阅太多）。可重试错误不在这里 —— 那些由宿主自己重开上游。
+ */
+const EXECUTOR_TERMINAL_CODES: ReadonlySet<string> = new Set([
+  'not-found', 'bad-args', 'bad-from-seq', 'internal', 'not-implemented',
+  'frame-too-large', 'too-many-subscriptions',
+]);
+
+/**
  * 用一条 mux 连接实现执行会话的两条流。
  * @param client - mux 客户端。
  * @returns 端口。
@@ -660,6 +671,15 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
             },
             onStatus(status) {
               if (status !== 'down') return;
+              /*
+               * 链路级 down（transport 放弃）与宿主终结错误要分开：前者订阅还留在
+               * 客户端的注册表里，transport 的 60s 复查一旦重新握手，客户端会按当前
+               * 订阅集重放，页面不该把它当终态；后者才是宿主说这条上游不再产帧。
+               */
+              if (!client.connected) {
+                handlers.onDown?.();
+                return;
+              }
               gaveUp = true;
               fail(new Error('executor-stream-down'));
             },
@@ -669,7 +689,13 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
                 start(false, fromSeq);
                 return;
               }
-              fail(new Error(`executor-session-stream-${code}:${message}`));
+              if (EXECUTOR_TERMINAL_CODES.has(code)) {
+                gaveUp = true;
+                fail(new Error(`executor-session-stream-${code}:${message}`));
+                return;
+              }
+              // 可重试错误：宿主自己重开上游，订阅不动，页面也不该重建它。
+              handlers.onError?.(new Error(`executor-session-stream-${code}:${message}`));
             },
           },
         );
@@ -714,10 +740,20 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
           handlers.onPoints(points);
         },
         onStatus(status) {
-          if (status === 'down') handlers.onDown?.();
+          if (status !== 'down') return;
+          if (!client.connected) {
+            handlers.onDown?.();
+            return;
+          }
+          fail(new Error('executor-equity-down'));
         },
         onError(code, message) {
-          fail(new Error(`executor-equity-${code}:${message}`));
+          if (EXECUTOR_TERMINAL_CODES.has(code)) {
+            fail(new Error(`executor-equity-${code}:${message}`));
+            return;
+          }
+          // 同上：可重试错误由宿主自愈，停订阅会把一次抖动变成永久 HTTP 兜底。
+          handlers.onError?.(new Error(`executor-equity-${code}:${message}`));
         },
       });
       if (gaveUp) signalDown(handlers);

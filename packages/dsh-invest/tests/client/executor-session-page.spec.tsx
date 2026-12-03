@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { translatorFor } from 'dsh-invest-executor-session-ui';
 import { fallbackTranslate } from '../../src/client/i18n.ts';
-import { ExecutorSessionPage } from '../../src/client/executor-session-page.tsx';
+import { ExecutorSessionPage, accountStatsOf } from '../../src/client/executor-session-page.tsx';
+import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { WebSocketLike } from '../../src/client/channel/client.ts';
 import { mountShell } from '../../src/client/shell.ts';
 import { setUiWorkspace } from '../../src/client/navigation.ts';
@@ -45,6 +46,36 @@ it('loads the migrated session and renders the new five-tab surface', async () =
   expect(fetchMock).toHaveBeenCalledWith('/dsh-invest/executor-sessions/es_1', expect.anything());
   expect(page.text()).toContain('迁移后的会话');
   for (const label of ['对话', '轨迹', '交易详情', '订单历史', '成交历史']) expect(page.text()).toContain(label);
+  vi.unstubAllGlobals();
+});
+
+it('derives account facts from the view instead of reading each account summary', async () => {
+  const factView = {
+    ...view,
+    asOfSeq: 1,
+    accounts: [{ ...view.accounts[0], equity: '1010', initialCash: 1000 }],
+    positions: [{
+      executorId: 'paper:binance:usdm', accountId: 'a1', instrument: 'BTC/USDT', mode: 'paper',
+      qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
+    }],
+  };
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    return new Response(JSON.stringify(url.includes('/equity') ? { points: [] } : factView), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }));
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  await flush(async () => { await Promise.resolve(); });
+  expect(calls.some((url) => url.includes('/summary'))).toBe(false);
+  expect(accountStatsOf(factView as unknown as ExecutorSessionView)).toEqual({
+    a1: { equity: 1010, positionsValue: 690, pnl: 10, dayPnl: 0, startingEquity: 1000 },
+  });
+  page.unmount();
   vi.unstubAllGlobals();
 });
 
