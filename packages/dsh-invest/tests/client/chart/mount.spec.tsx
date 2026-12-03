@@ -319,6 +319,7 @@ interface MockWorkspaceLike {
   refreshActions(): void;
   readonly keymapScopes: string[];
   readonly keymap: { pushScope(scope: string): () => void };
+  readonly symbolPicker: { open(query: string): void };
   cells(): MockWorkspaceLike['cellObject'][];
   context(): unknown;
   readonly topbarCalls: Array<[string, boolean]>;

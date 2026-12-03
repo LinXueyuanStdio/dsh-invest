@@ -72,7 +72,7 @@ describe('hub × 落盘快照', () => {
     const secondStore = track(createDatasetSnapshotStore({ file }));
     const secondHub = track(createDatasetHub({
       providerOf: () => provider,
-      reader: readerOf({ ok: false, error: { code: 'rate-limited', message: 'slow down' } }),
+      reader: readerOf({ ok: false, error: { code: 'rate-limited', message: 'slow down', retryable: true } }),
       schedule,
       snapshots: secondStore,
     }));

@@ -93,11 +93,11 @@ describe('门面', () => {
     try {
       const seen: unknown[] = [];
       const sub = createInvestPortfoliosApi({ port: () => muxPortfoliosPort() }).subscribe(
-        { refreshSec: 10 },
+        { delta: true },
         { onPortfolios: (frame) => { seen.push(frame); } },
       );
       expect(sub).toBeDefined();
-      expect(client.last().need).toEqual({ kind: 'portfolios', key: { refreshSec: 10 } });
+      expect(client.last().need).toEqual({ kind: 'portfolios', key: { delta: true } });
       client.last().handlers.onFrame({ portfolios: [PORTFOLIO], failures: [] }, {});
       expect(seen).toEqual([{ portfolios: [PORTFOLIO], failures: [] }]);
     } finally {

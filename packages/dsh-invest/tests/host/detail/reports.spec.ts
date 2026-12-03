@@ -47,10 +47,10 @@ describe('detailReports', () => {
       'detail:announcements:stock:cn',
       'detail:announcements:stock:us',
     ]);
-    expect(report.mock.calls[0]?.[1].map((one) => one.source)).toEqual(['b:news', 'a:news']);
-    expect(report.mock.calls[1]?.[1].map((one) => one.source)).toEqual(['b:news']);
+    expect(report.mock.calls[0]?.[1].map((one: SceneSourceInput) => one.source)).toEqual(['b:news', 'a:news']);
+    expect(report.mock.calls[1]?.[1].map((one: SceneSourceInput) => one.source)).toEqual(['b:news']);
     // 未声明平面的旧 provider 只进 legacy 场景。
-    expect(report.mock.calls[2]?.[1].map((one) => one.source)).toEqual(['d:news']);
+    expect(report.mock.calls[2]?.[1].map((one: SceneSourceInput) => one.source)).toEqual(['d:news']);
     expect(report.mock.calls[0]?.[2]).toBe('/ws/a');
   });
 
