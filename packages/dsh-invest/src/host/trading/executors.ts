@@ -207,6 +207,43 @@ export interface PaperFundingRecord {
 }
 
 /**
+ * 一次 paper 行情读取的身份。
+ *
+ * 四个字段都是结构化的：`venue`/`marketType` 定位湖里的市场，`exchange`/`ticker`
+ * 定位标的。**不要**把交易面的 `instrumentId` 直接传进来再让核心拆字符串 ——
+ * 各 provider 的 `instrumentId` 语法不同（`tencent:sh600519`、`BINANCE:BTCUSDT`、
+ * `polymarket:0x…`），拆法属于 provider 自己的协议知识。
+ */
+export interface PaperMarketRef {
+  /** 行情 venue（湖的一级身份）。 */
+  readonly venue: string;
+  /** 市场键：`spot` / `linear-usdt` / `stock` / `etf` / `prediction` … */
+  readonly marketType: string;
+  /** 交易所/驱动 id：`sh` / `sz` / `bj` / `hk` / `binance` / `coinbase` … */
+  readonly exchange: string;
+  /** 交易面 ticker（不含 venue 段；`600519` / `BTCUSDT` / `0x…`）。 */
+  readonly ticker: string;
+}
+
+/** 读一根 paper bar 的查询。 */
+export interface PaperBarQuery extends PaperMarketRef {
+  /**
+   * 只认这个周期（日线执行器必须钉死 `1d`，不能因为湖里装了 `1m` 就悄悄用
+   * 分钟线撮合）；省略表示「已安装的任意周期里最新的一条」。
+   */
+  readonly timeframe?: string;
+}
+
+/** 读 paper instrument 元数据的查询。 */
+export type PaperInstrumentQuery = PaperMarketRef;
+
+/** 读 paper 资金费记录的查询。 */
+export interface PaperFundingQuery extends PaperMarketRef {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
  * paper 执行器的**数据面**：只读本地湖，不出网。
  *
  * 为什么由宿主提供而不是执行器自己读：湖的存储格式、序列键与回填规则都属于
@@ -214,23 +251,12 @@ export interface PaperFundingRecord {
  * 资金费」。缺省（湖没起来/没安装）时返回 undefined，由执行器决定降级方式。
  */
 export interface PaperMarketData {
-  /**
-   * 已安装的最后一根 trade bar；没有数据时 undefined。
-   *
-   * `timeframe` 给了就只认这个周期（日线执行器必须钉死 1d，不能因为湖里装了
-   * 1m 就悄悄用分钟线撮合）；不给仍是「已安装的任意周期」。
-   */
-  bar(venue: string, marketType: string, instrumentId: string, timeframe?: string): Promise<PaperBar | undefined>;
+  /** 已安装的最后一根 trade bar；没有数据时 undefined。 */
+  bar(query: PaperBarQuery): Promise<PaperBar | undefined>;
   /** 标的的 tick/step/minNotional；没有 instrument.json 时 undefined（不做取整）。 */
-  instrument(venue: string, marketType: string, instrumentId: string): Promise<PaperInstrument | undefined>;
+  instrument(query: PaperInstrumentQuery): Promise<PaperInstrument | undefined>;
   /** 本地资金费记录；没有驱动/未回填时 undefined。 */
-  funding(
-    venue: string,
-    marketType: string,
-    instrumentId: string,
-    from: number,
-    to: number,
-  ): Promise<readonly PaperFundingRecord[] | undefined>;
+  funding(query: PaperFundingQuery): Promise<readonly PaperFundingRecord[] | undefined>;
 }
 
 /**

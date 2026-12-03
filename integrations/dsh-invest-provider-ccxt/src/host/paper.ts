@@ -182,7 +182,12 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
     if (data === undefined) return fallback;
     try {
-      const bar: PaperBar | undefined = await data.bar(options.venue, options.market, lakeSymbolOf(symbolOf(intent.instrumentId)));
+      const bar: PaperBar | undefined = await data.bar({
+        venue: options.venue,
+        marketType: options.market,
+        exchange: exchangeId,
+        ticker: lakeSymbolOf(symbolOf(intent.instrumentId)),
+      });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
       // 湖没起来/没安装：回落参考价。
@@ -388,7 +393,12 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       let instrument: PaperInstrument | undefined;
       try {
-        instrument = await data?.instrument(options.venue, options.market, lakeSymbolOf(symbolOf(intent.instrumentId)));
+        instrument = await data?.instrument({
+          venue: options.venue,
+          marketType: options.market,
+          exchange: exchangeId,
+          ticker: lakeSymbolOf(symbolOf(intent.instrumentId)),
+        });
       } catch {
         instrument = undefined;
       }

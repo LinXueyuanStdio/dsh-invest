@@ -153,7 +153,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
     if (data === undefined) return cached?.price ?? fallback;
     try {
-      const bar = await data.bar(dataVenue, 'spot', paperInstrumentIdOf(symbol), options.timeframe);
+      const bar = await data.bar({ venue: dataVenue, marketType: 'spot', exchange: 'binance', ticker: symbol, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
       if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
       marks.set(symbol, { at, price: bar.close });
       return bar.close;
@@ -271,7 +271,8 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       }
       let price: number;
       if (data !== undefined) {
-        const bar: PaperBar | undefined = await data.bar(dataVenue, 'spot', intent.instrumentId, options.timeframe);
+        const ticker = binanceSymbol(intent.instrumentId);
+        const bar: PaperBar | undefined = await data.bar({ venue: dataVenue, marketType: 'spot', exchange: 'binance', ticker, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
         if (bar === undefined) {
           // 本地没有这个标的的 bar 时，限价/参考价仍然足以成交；不因为没有湖数据拒单。
           const reference = paperPriceOf(intent);
@@ -281,7 +282,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw paperExecutionError(matched.error);
         price = matched.price;
-        const instrument = await data.instrument(dataVenue, 'spot', intent.instrumentId);
+        const instrument = await data.instrument({ venue: dataVenue, marketType: 'spot', exchange: 'binance', ticker });
         const sized = paperSizeOrder(instrument, intent.qty, price);
         if ('error' in sized) throw paperExecutionError(sized.error);
         const adjusted: OrderIntent = sized.qty === intent.qty && sized.price === price

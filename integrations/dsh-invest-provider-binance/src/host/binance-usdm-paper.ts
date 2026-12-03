@@ -187,7 +187,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
     if (data === undefined) return cached?.price ?? fallback;
     try {
-      const bar = await data.bar(dataVenue, LINEAR_MARKET, symbol, options.timeframe);
+      const bar = await data.bar({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker: symbol, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
       if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
       marks.set(symbol, { at, price: bar.close });
       return bar.close;
@@ -242,7 +242,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       }
       let records: readonly PaperFundingRecord[] | undefined;
       try {
-        records = await data.funding(dataVenue, LINEAR_MARKET, symbol, cursor, at);
+        records = await data.funding({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker: symbol, from: cursor, to: at });
       } catch {
         continue;
       }
@@ -405,7 +405,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       let price: number;
       let adjusted: OrderIntent = intent;
       if (data !== undefined) {
-        const bar: PaperBar | undefined = await data.bar(dataVenue, LINEAR_MARKET, intent.instrumentId, options.timeframe);
+        const ticker = binanceSymbol(intent.instrumentId);
+        const bar: PaperBar | undefined = await data.bar({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
         if (bar === undefined) {
           const reference = paperPriceOf(intent);
           if (!Number.isFinite(reference) || reference <= 0) throw executionError('rejected', 'binance-paper-price-required');
@@ -414,7 +415,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw paperExecutionError(matched.error);
         price = matched.price;
-        const instrument = await data.instrument(dataVenue, LINEAR_MARKET, intent.instrumentId);
+        const instrument = await data.instrument({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker });
         const sized = paperSizeOrder(instrument, intent.qty, price);
         if ('error' in sized) throw paperExecutionError(sized.error);
         if (sized.qty !== intent.qty || sized.price !== price) {

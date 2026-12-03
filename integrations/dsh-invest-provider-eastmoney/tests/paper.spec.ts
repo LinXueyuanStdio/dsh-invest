@@ -10,6 +10,7 @@ import type {
   ExecutorScope,
   OrderIntent,
   PaperBar,
+  PaperBarQuery,
   PaperInstrument,
   TradingAccount,
 } from 'dsh-invest';
@@ -48,9 +49,9 @@ function scopeOf(bars: Record<string, PaperBar | undefined>, clock: { at: number
     egress: async () => { throw new Error('egress not used by paper'); },
     credentialStore: () => { throw new Error('credentials not used by paper'); },
     paper: {
-      async bar(venue: string, market: string, instrumentId: string) {
-        calls.push([venue, market, instrumentId]);
-        return bars[instrumentId];
+      async bar(query: PaperBarQuery) {
+        calls.push([query.venue, query.marketType, query.ticker]);
+        return bars[query.ticker];
       },
       async instrument() { return instrument; },
       async funding() { return []; },

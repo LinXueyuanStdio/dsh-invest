@@ -22,8 +22,8 @@ function scope(prices: Readonly<Record<string, number>> = {}): ExecutorScope {
     credentialStore: () => { throw new Error('paper must not read credentials'); },
     paper: {
       async instrument() { return undefined; },
-      async bar(_venue, _marketType, instrumentId) {
-        const price = prices[instrumentId];
+      async bar(query) {
+        const price = prices[query.ticker];
         return price === undefined ? undefined : bar(price);
       },
       async funding() { return []; },

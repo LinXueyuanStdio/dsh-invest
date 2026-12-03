@@ -22,8 +22,8 @@ function scope(prices: Readonly<Record<string, number>> = {}): ExecutorScope {
     credentialStore: () => { throw new Error('paper must not read credentials'); },
     paper: {
       async instrument() { return undefined; },
-      async bar(_venue, _market, instrumentId) {
-        const price = prices[instrumentId];
+      async bar(query) {
+        const price = prices[query.ticker];
         return price === undefined ? undefined : bar(price);
       },
       async funding() { return []; },
@@ -70,6 +70,12 @@ describe('Polymarket paper 执行器', () => {
     snapshot = await later.snapshotExecutorSession(account(), 'es1');
     expect(snapshot.realizedPnl).toBeCloseTo(6, 8);
     expect(snapshot.cash).toBeCloseTo(960 + 22, 8);
+  });
+
+  it('湖查询剥掉 polymarket venue 段', async () => {
+    const ex = paper({ '0xabc.0': 0.4 });
+    const fill = await ex.place(intent({ instrumentId: 'polymarket:0xabc.0' }), account());
+    expect(fill.price).toBe(0.4);
   });
 
   it('不能做空；价格必须在 (0, 1]', async () => {

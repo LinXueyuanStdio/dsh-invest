@@ -239,6 +239,7 @@ function parseState(raw: unknown): { book: RunBook; marks: Map<string, number> }
 export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): EastmoneyPaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
+  const exchange = venueDeclOf(options.venue)?.exchange ?? '';
   const books = new Map<string, RunBook>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
 
@@ -256,7 +257,13 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
   async function barOf(code: string): Promise<PaperBar | undefined> {
     if (data === undefined) return undefined;
     try {
-      return await data.bar(options.venue, options.market, code, options.timeframe);
+      return await data.bar({
+        venue: options.venue,
+        marketType: options.market,
+        exchange,
+        ticker: code,
+        ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+      });
     } catch {
       // 湖没起来/读失败：对模拟盘就是「没有已安装数据」，不回退实时行情。
       return undefined;
@@ -456,7 +463,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
       const price = await fillPriceOf(intent);
       let name: string | undefined;
       try {
-        name = (await data?.instrument(options.venue, options.market, code))?.name;
+        name = (await data?.instrument({ venue: options.venue, marketType: options.market, exchange, ticker: code }))?.name;
       } catch {
         name = undefined;
       }

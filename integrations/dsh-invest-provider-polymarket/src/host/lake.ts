@@ -6,9 +6,9 @@
  * 认识的周期（`1h` / `4h` / `1d`），并把它们映射到历史面的 Vela 写法
  * （`60m` / `4h` / `1d`）—— 两套周期名不是一个命名空间，不能直接透传。
  *
- * 湖里的 symbol 统一转成**大写**：模拟盘取证时核心会把 instrumentId 折成大写
- * 且去掉分隔符（`paperLakeSymbolOf`），小写 hex ticker 在湖里就查不到。取价时
- * 再转回小写去问 CLOB；ticker 本身只含十六进制与点号，大小写转换是无损的。
+ * 湖里的 symbol 统一转成**大写**：模拟盘取证时核心会按结构化身份生成大小写候选
+ * （`paperLakeSymbolsOf`），小写 hex ticker 也能命中。取价时再转回小写去问 CLOB；
+ * ticker 本身只含十六进制与点号，大小写转换是无损的。
  *
  * @module dsh-invest-provider-polymarket/host/lake
  */
