@@ -28,7 +28,7 @@ import { A_SHARE_HOLIDAYS } from '../host/holidays.ts';
 import { tencentHkCatalogFacet } from '../host/hk-catalog.ts';
 import { tencentIndexCatalogFacet, tencentWorldIndexCatalogFacet } from '../host/static-catalog.ts';
 import { createTencentPaperExecutor, type TencentMarketRules } from '../host/tencent-paper.ts';
-import { createTencentOrderBookStream } from '../host/orderbook-stream.ts';
+import { createTencentStream } from '../host/stream.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
 /** 湖切面：A 股交易时段日历 + 1 请求/秒的保守权重。 */
@@ -203,7 +203,7 @@ export function tencentManifests(): readonly VenueManifest[] {
         }),
         lake: tencentLakeFacet(),
         execution: executionOf(SOURCE_ID, ['stock', 'etf'], 'stock', 'CNY', A_SHARE_RULES),
-        stream: createTencentOrderBookStream({ warn: (message) => console.warn(`[tencent] ${message}`) }),
+        stream: createTencentStream({ warn: (message) => console.warn(`[tencent] ${message}`) }),
         quote: createTencentQuoteFacet(),
       },
     },

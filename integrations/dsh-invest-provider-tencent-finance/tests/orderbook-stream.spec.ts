@@ -67,7 +67,7 @@ afterEach(() => {
 describe('tencent 行情 stream', () => {
   test('ticker 与 orderbook 各一条连接：caps 同时声明，connKey 含通道', () => {
     const facet = createTencentOrderBookStream({ provider: provider() });
-    expect(facet.caps.channels).toEqual(['bars', 'ticker', 'orderbook', 'trades']);
+    expect(facet.caps.channels).toEqual(['ticker', 'orderbook', 'trades']);
     expect(facet.caps.connKey(spec('ticker'))).toBe('tencent#ticker#600519');
     expect(facet.caps.connKey(spec('orderbook'))).toBe('tencent#orderbook#600519');
     expect(facet.caps.connKey(spec('trades'))).toBe('tencent#trades#600519');

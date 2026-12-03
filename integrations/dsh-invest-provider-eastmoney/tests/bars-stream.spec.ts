@@ -5,7 +5,8 @@
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Bar, ConnectionInit, HistoryFacet, StreamSpec } from 'dsh-invest';
-import { createEastmoneyOrderBookStream } from '../src/host/orderbook-stream.ts';
+import { createEastmoneyBarsStream } from '../src/host/bars-stream.ts';
+import { createEastmoneyStream } from '../src/host/stream.ts';
 
 function spec(timeframe = '1m', ticker = '600519'): StreamSpec {
   return {
@@ -41,19 +42,13 @@ function history(bars: () => readonly Bar[], fail?: () => Error): HistoryFacet {
   };
 }
 
-const provider = {
-  accepts: () => true,
-  depth: () => Promise.resolve({ ok: true as const, data: { bids: [], asks: [], asOf: 1 }, asOf: 1 }),
-  ticker: () => Promise.resolve({ ok: true as const, data: { last: 1, timestamp: 1 }, asOf: 1 }),
-};
-
 afterEach(() => {
   vi.useRealTimers();
 });
 
 describe('eastmoney K 线 stream', () => {
   test('声明 bars 通道与历史周期，connKey 含周期', () => {
-    const facet = createEastmoneyOrderBookStream({ provider, history: history(() => []) });
+    const facet = createEastmoneyBarsStream({ history: history(() => []) });
     expect(facet.caps.channels).toContain('bars');
     expect(facet.caps.timeframes).toEqual(['1m', '5m', '1d']);
     expect(facet.caps.connKey(spec('1m'))).toBe('eastmoney.sh.stock#bars#600519#1m');
@@ -62,7 +57,7 @@ describe('eastmoney K 线 stream', () => {
 
   test('首帧是图表要的形态，内容不变不重发', async () => {
     vi.useFakeTimers();
-    const facet = createEastmoneyOrderBookStream({ provider, history: history(() => [bar(60_000, 10)]) });
+    const facet = createEastmoneyBarsStream({ history: history(() => [bar(60_000, 10)]) });
     const driver = await facet.connect(init([spec()]));
     const iterator = driver.frames[Symbol.asyncIterator]();
     const first = await iterator.next();
@@ -82,9 +77,20 @@ describe('eastmoney K 线 stream', () => {
     await driver.close();
   });
 
+  test('合成切面把 bars 连接交给 bars 驱动', async () => {
+    const facet = createEastmoneyStream({ history: history(() => [bar(60_000, 10)]) });
+    expect(facet.caps.channels).toEqual(['bars', 'ticker', 'orderbook']);
+    expect(facet.caps.timeframes).toEqual(['1m', '5m', '1d']);
+    expect(facet.caps.connKey(spec('1d'))).toBe('eastmoney.sh.stock#bars#600519#1d');
+
+    const driver = await facet.connect(init([spec()]));
+    const frame = await driver.frames[Symbol.asyncIterator]().next();
+    expect(frame.value).toMatchObject({ kind: 'frame', payload: { time: 60_000, close: 10 } });
+    await driver.close();
+  });
+
   test('上游说没有这个周期时，订阅以 not-covered 失败', async () => {
-    const facet = createEastmoneyOrderBookStream({
-      provider,
+    const facet = createEastmoneyBarsStream({
       history: history(() => [], () => Object.assign(new Error('没有分钟线'), { code: 'not-covered' })),
     });
     await expect(facet.connect(init([spec('1d')]))).rejects.toMatchObject({ code: 'not-covered' });
