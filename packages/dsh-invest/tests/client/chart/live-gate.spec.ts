@@ -1,7 +1,7 @@
 /**
  * 图表实时订阅的可见性闸门。
  *
- * 判据是行为:「隐藏多久之后才退订」「回来会不会重订」「退订之后不再重订」。
+ * 判据是行为:不可见立刻退订、回到可见重新订阅、隐藏时挂载不订阅。
  * @module tests/client/chart/live-gate
  */
 
@@ -26,23 +26,6 @@ function fakeVisibility(initial: boolean): PanelVisibility & { set(visible: bool
       visible = next;
       for (const listener of [...listeners]) listener(next);
     },
-  };
-}
-
-/** 可手动触发的宽限计时器。 */
-function fakeTimer(): { schedule(fn: () => void): () => void; run(): void; pending(): boolean } {
-  let due: (() => void) | undefined;
-  return {
-    schedule(fn) {
-      due = fn;
-      return () => { if (due === fn) due = undefined; };
-    },
-    run() {
-      const fn = due;
-      due = undefined;
-      fn?.();
-    },
-    pending: () => due !== undefined,
   };
 }
 
@@ -72,35 +55,9 @@ function recordingProvider(): {
 }
 
 describe('图表实时订阅的可见性闸门', () => {
-  it('隐藏要等宽限过去才退订,提前回来不算', () => {
+  it('不可见立刻退订,回到可见重新订阅', () => {
     const visibility = fakeVisibility(true);
-    const timer = fakeTimer();
-    const gate = createLiveGate(visibility, { graceMs: 30_000, schedule: timer.schedule });
-    const seen: boolean[] = [];
-    gate.subscribe((visible) => seen.push(visible));
-
-    visibility.set(false);
-    expect(seen).toEqual([]);
-    expect(timer.pending()).toBe(true);
-
-    visibility.set(true);
-    timer.run();
-    expect(seen).toEqual([]);
-
-    visibility.set(false);
-    timer.run();
-    expect(seen).toEqual([false]);
-    expect(gate.isVisible()).toBe(false);
-
-    visibility.set(true);
-    expect(seen).toEqual([false, true]);
-    gate.dispose();
-  });
-
-  it('按闸门退订并重新订阅,回调不中断', () => {
-    const visibility = fakeVisibility(true);
-    const timer = fakeTimer();
-    const gate = createLiveGate(visibility, { graceMs: 30_000, schedule: timer.schedule });
+    const gate = createLiveGate(visibility);
     const rec = recordingProvider();
     const gated = gateProvider(rec.provider, gate);
     const got: unknown[] = [];
@@ -108,10 +65,8 @@ describe('图表实时订阅的可见性闸门', () => {
 
     expect(rec.opened()).toBe(1);
     visibility.set(false);
-    expect(rec.closed()).toBe(0);
-
-    timer.run();
     expect(rec.closed()).toBe(1);
+    expect(gate.isVisible()).toBe(false);
 
     visibility.set(true);
     expect(rec.opened()).toBe(2);
@@ -125,10 +80,9 @@ describe('图表实时订阅的可见性闸门', () => {
     gate.dispose();
   });
 
-  it('不可见时订阅不打开,可见后才打开', () => {
+  it('隐藏时订阅不打开,可见后才打开', () => {
     const visibility = fakeVisibility(false);
-    const timer = fakeTimer();
-    const gate = createLiveGate(visibility, { graceMs: 30_000, schedule: timer.schedule });
+    const gate = createLiveGate(visibility);
     const rec = recordingProvider();
     const gated = gateProvider(rec.provider, gate);
     const stop = gated.subscribe!('600519', '1m', () => {});
