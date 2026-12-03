@@ -130,6 +130,21 @@ function usPaper(history: HistoryFacet, over: { now?: () => number; family?: 'st
   });
 }
 
+/** A 股 venue：同一套通用 stock paper，只是记账币与标的换成人民币/沪深代码。 */
+function cnPaper(history: HistoryFacet) {
+  const spec = venueSpecOf('infoway.cn')!;
+  return createInfowayPaperExecutor({
+    scope: scopeOf(history),
+    id: 'paper:infoway.cn:stock',
+    venue: 'infoway.cn',
+    marketType: 'stock',
+    family: 'stock',
+    settleCurrency: 'CNY',
+    history,
+    label: spec.display,
+  });
+}
+
 describe('paper executor', () => {
   it('元数据:只做多、现金账户、按 1d 撮合、记账币来自 venue', () => {
     const executor = usPaper(historyOf([bar(150)]));
@@ -254,6 +269,49 @@ describe('paper executor', () => {
     expect(crypto.fees).toEqual({ makerBps: 10, takerBps: 10 });
   });
 
+  it('infoway.cn 用 CNY 记账，按沪深代码撮合', async () => {
+    const executor = cnPaper(historyOf([bar(1500)]));
+    expect(executor.id).toBe('paper:infoway.cn:stock');
+    expect(executor.venue).toBe('infoway.cn');
+    expect(executor.settleCurrency).toBe('CNY');
+    expect(executor.settlementDays).toBe(1);
+
+    const fill = await executor.place(marketIntent({
+      instrumentId: 'infoway.cn:600519.SH',
+      qty: 10,
+      referencePrice: 1500,
+    }), accountOf(100_000));
+    expect(fill.price).toBe(1500);
+    expect(fill.qty).toBe(10);
+    const snapshot = await executor.snapshotExecutorSession(accountOf(100_000), 'es-1');
+    expect(snapshot.cash).toBe(85_000);
+    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'infoway.cn:600519.SH', qty: 10, avgPrice: 1500 });
+  });
+
+  it('infoway.cn 拒绝非沪深后缀的标的', async () => {
+    const executor = cnPaper(historyOf([bar(1500)]));
+    await expect(executor.place(marketIntent({
+      instrumentId: 'infoway.cn:AAPL.US',
+      qty: 10,
+      referencePrice: 1500,
+    }), accountOf(100_000))).rejects.toMatchObject({ code: 'not-covered', message: 'history-venue-mismatch' });
+  });
+
+  it('infoway.cn 的限价单按沪深日线的振幅撮合', async () => {
+    const executor = cnPaper(historyOf([bar(1500, { high: 1520, low: 1480 })]));
+    const fill = await executor.place(limitIntent(1490, {
+      instrumentId: 'infoway.cn:600519.SH',
+      qty: 10,
+    }), accountOf());
+    expect(fill.price).toBe(1490);
+
+    await expect(executor.place(limitIntent(1470, {
+      clientOrderId: 'c-below',
+      instrumentId: 'infoway.cn:600519.SH',
+      qty: 10,
+    }), accountOf())).rejects.toMatchObject({ code: 'rejected', message: 'paper-limit-not-crossed' });
+  });
+
   it('checkpoint 往返:状态能原样恢复;坏状态必须抛错', async () => {
     const executor = usPaper(historyOf([bar(150)]));
     await executor.place(marketIntent(), accountOf());
@@ -299,6 +357,11 @@ describe('execution facet', () => {
 
     const fx = venueSpecOf('infoway.fx')!;
     expect(infowayExecutionFacet(fx, historyOf([bar(1.1)])).caps.markets).toEqual(['fx']);
+
+    const cn = venueSpecOf('infoway.cn')!;
+    const cnFacet = infowayExecutionFacet(cn, historyOf([bar(1500)]));
+    expect(cnFacet.caps.markets).toEqual(['stock']);
+    expect(cnFacet.createIn!('paper', 'stock', scopeOf(historyOf([bar(1500)]))).id).toBe('paper:infoway.cn:stock');
   });
 
   it('createIn 用 `<mode>:<venue>:<market>` 造执行器', () => {

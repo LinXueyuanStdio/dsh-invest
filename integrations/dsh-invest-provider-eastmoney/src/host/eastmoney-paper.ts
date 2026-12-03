@@ -8,13 +8,14 @@
  * 与币圈模拟盘的差别全部来自 A 股规则：
  *  · **一手 100 股**：买入数量必须是 100 的整数倍；卖出只在「整笔清仓」时允许
  *    零股（东财的标的都是整手成交，零股来自 T+1 锁定的历史持仓）。
- *  · **费用**：佣金 2.5bp（单边最低 5 元）、过户费 1bp（双边）、印花税 10bp（仅
- *    卖出）。费用从现金扣，`realizedPnl` 与 Binance 一样记**不含费用**的毛利，
- *    费用单独累计在 `fees`。
+ *  · **费用**：佣金 2.5bp（单边最低 5 元）、过户费 0.1bp（双边）、印花税 5bp（仅
+ *    卖出）；ETF 免过户费与印花税。费用从现金扣，`realizedPnl` 与 Binance 一样
+ *    记**不含费用**的毛利，费用单独累计在 `fees`。
  *  · **T+1**：当天买入的股数当天不能卖。按上海日期滚动，跨日第一次操作时把
  *    「当日买入」并入可卖数量。
- *  · **成交价**：只取湖里最后一根 bar 的收盘价。限价单要 bar 的 low/high 穿越
- *    限价才算成交；没有 bar 一律 `history-not-installed`，绝不编一个价格。
+ *  · **涨跌停**：主板/ETF 10%、创业板/科创板 20%、北交所 30%、ST 5%。
+ *  · **成交价**：市价取湖里最后一根 bar 的收盘价；限价单要 bar 的 low/high 穿越
+ *    限价才算成交，成交价取限价。没有 bar 一律 `history-not-installed`，绝不编价格。
  *
  * 标的写法：`<venue>:<code>`（本包的 `instrumentIdOf`）、`<venue>:<etf|stock>:<code>`
  * （湖的 instrumentId）与裸 `<code>` 都接受，内部按裸 6 位代码记账。成交记录原样
@@ -34,7 +35,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { venueDeclOf } from '../shared/descriptor.ts';
+import { venueDeclOf, venueOfCode } from '../shared/descriptor.ts';
 
 /** 执行面封闭错误码（与核心 `order-gate` 的集合一致，不新增取值）。 */
 type ExecutionErrorCode = 'not-covered' | 'rejected' | 'venue-error';
@@ -47,7 +48,7 @@ function executionError(code: ExecutionErrorCode, message: string): Error {
 /**
  * A 股模拟盘的费率口径。
  *
- * 佣金按成交额 2.5bp、单边最低 5 元；过户费 1bp 双边；印花税只在卖出时按 0.1%。
+ * 佣金按成交额 2.5bp、单边最低 5 元；过户费 0.1bp 双边；印花税只在卖出时按 0.05%。
  * 费率集中在这里，改档只改这四处。
  */
 export const EASTMONEY_PAPER_FEES = {
@@ -55,10 +56,10 @@ export const EASTMONEY_PAPER_FEES = {
   commissionBps: 2.5,
   /** 单边佣金下限，元。 */
   commissionMin: 5,
-  /** 过户费，基点（1bp = 0.01%），双边。 */
-  transferBps: 1,
-  /** 印花税，基点（10bp = 0.1%），仅卖出。 */
-  stampBps: 10,
+  /** 过户费，基点（0.1bp = 0.001%），双边。 */
+  transferBps: 0.1,
+  /** 印花税，基点（5bp = 0.05%），仅卖出。 */
+  stampBps: 5,
 } as const;
 
 /** 一手 = 100 股。 */
@@ -181,6 +182,9 @@ export function paperCodeOf(venue: string, instrumentId: string): string | undef
     const decl = venueDeclOf(parts[0]!.trim());
     if (decl !== undefined && decl.id !== venue) return undefined;
   }
+  // 代码段本身就属于另一个交易所/板块时不要放行：否则 `sh.etf` 能买深市 ETF，
+  // 湖里查不到就会退到委托价成交。
+  if (venueOfCode(code) !== venue) return undefined;
   return code;
 }
 
@@ -283,12 +287,28 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     return Math.max(EASTMONEY_PAPER_FEES.commissionMin, notional * (EASTMONEY_PAPER_FEES.commissionBps / 10_000));
   }
 
-  /** 一次成交的全部费用：佣金 + 过户费（+ 卖出印花税）。 */
+  /** 一次成交的全部费用：佣金 + 过户费（+ 卖出印花税）；ETF 免过户费与印花税。 */
   function feeOf(notional: number, side: 'buy' | 'sell'): number {
     const commission = commissionOf(notional);
+    if (options.market === 'etf') return commission;
     const transfer = notional * (EASTMONEY_PAPER_FEES.transferBps / 10_000);
     const stamp = side === 'sell' ? notional * (EASTMONEY_PAPER_FEES.stampBps / 10_000) : 0;
     return commission + transfer + stamp;
+  }
+
+  /** 涨跌停幅度（基点）：ST 5%、北交所 30%、创业板/科创板 20%、其余 10%。 */
+  function priceLimitBpsOf(code: string, name: string | undefined): number {
+    // 创业板/科创板与北交所的 ST 仍走各自板块的幅度；ST 5% 只落在主板。
+    if (/^(?:4|8|92)/.test(code)) return 3_000;
+    if (/^(?:300|301|688|689)/.test(code)) return 2_000;
+    if (name !== undefined && /^\*?ST/i.test(name.replace(/\s/g, ''))) return 500;
+    return 1_000;
+  }
+
+  function checkPriceLimit(price: number, reference: number, limitBps: number): void {
+    if (!(reference > 0)) return;
+    const change = Math.abs(price / reference - 1) * 10_000;
+    if (change > limitBps + 1e-6) throw executionError('rejected', 'price-limit-exceeded');
   }
 
   /** 按当前 bar 撮合；没有 bar 就报错，绝不拿限价/参考价当成交价。 */
@@ -307,9 +327,9 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     }
     const crossed = intent.side === 'buy' ? bar.low <= intent.limitPrice : bar.high >= intent.limitPrice;
     if (!crossed) throw executionError('rejected', 'paper-limit-not-crossed');
-    // 成交价取「当前 bar 的收盘价」：模拟盘不撮合盘中路径，只判这一根 bar 有没有
-    // 给出限价能成交的区间。
-    return bar.close;
+    // 成交价取限价：这一根 bar 的振幅穿过了限价，买单不会成交在限价之上，
+    // 卖单也不会成交在限价之下。
+    return intent.limitPrice;
   }
 
   function applyFill(book: RunBook, intent: OrderIntent, code: string, price: number, at: number): OrderFill {
@@ -434,6 +454,14 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
         throw executionError('not-covered', `eastmoney-paper-instrument-invalid: ${intent.instrumentId}`);
       }
       const price = await fillPriceOf(intent);
+      let name: string | undefined;
+      try {
+        name = (await data?.instrument(options.venue, options.market, code))?.name;
+      } catch {
+        name = undefined;
+      }
+      const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      checkPriceLimit(price, reference, priceLimitBpsOf(code, name));
       return applyFill(bookOf(account, intent.executorSessionId), intent, code, price, now());
     },
 

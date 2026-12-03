@@ -34,3 +34,22 @@ export function paperLakeSymbolOf(instrumentId: string): string {
     .replace(/[/-]/g, '')
     .toUpperCase();
 }
+
+/** A 股/港股交易所前缀（只认后面紧跟数字的，避免误伤 `SHIBUSDT` 这类币种）。 */
+const CN_EXCHANGE_PREFIX = /^(?:SH|SZ|BJ|HK)(?=\d)/;
+
+/**
+ * 交易面标的在湖里可能的 symbol 写法。
+ *
+ * 湖里的 symbol 由 provider 的驱动决定：币安是大写，腾讯 A 股是裸 6 位（或带
+ * `sh/sz/bj` 的**小写**写法），ETF 还可能保留前缀。这里给出大小写与交易所前缀
+ * 的组合，读侧按顺序试；找不到就沿用调用方的“没有已安装数据”分支。
+ * @param instrumentId - 交易面标的。
+ * @returns 去重后的候选；空串输入返回空数组。
+ */
+export function paperLakeSymbolsOf(instrumentId: string): readonly string[] {
+  const canonical = paperLakeSymbolOf(instrumentId);
+  if (canonical === '') return [];
+  const bare = canonical.replace(CN_EXCHANGE_PREFIX, '');
+  return [...new Set([canonical, canonical.toLowerCase(), bare, bare.toLowerCase()])];
+}

@@ -187,7 +187,7 @@ import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
 import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
-import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
+import { paperLakeSymbolOf, paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
@@ -3508,17 +3508,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
     try {
-      const listed = await reader.listSeries({ venue, symbol: paperLakeSymbolOf(instrumentId) });
       const candidates: Array<{ key: SeriesKey; lastTs: number }> = [];
-      for (const item of listed) {
-        // 摘要自带五段身份；身份列还没回填的行（空串）跳过，与以前解析失败同样处理。
-        if (item.venue === '' || item.marketType === '' || item.symbol === '' || item.kind === '' || item.tf === '') continue;
-        if (item.marketType !== marketType || item.kind !== 'trade') continue;
-        if (timeframe !== undefined && item.tf !== timeframe) continue;
-        candidates.push({
-          key: { venue: item.venue, marketType: item.marketType, symbol: item.symbol, kind: 'trade', tf: item.tf as Timeframe },
-          lastTs: item.lastTs,
-        });
+      for (const symbol of paperLakeSymbolsOf(instrumentId)) {
+        const listed = await reader.listSeries({ venue, symbol });
+        for (const item of listed) {
+          // 摘要自带五段身份；身份列还没回填的行（空串）跳过，与以前解析失败同样处理。
+          if (item.venue === '' || item.marketType === '' || item.symbol === '' || item.kind === '' || item.tf === '') continue;
+          if (item.marketType !== marketType || item.kind !== 'trade') continue;
+          if (timeframe !== undefined && item.tf !== timeframe) continue;
+          candidates.push({
+            key: { venue: item.venue, marketType: item.marketType, symbol: item.symbol, kind: 'trade', tf: item.tf as Timeframe },
+            lastTs: item.lastTs,
+          });
+        }
+        if (candidates.length > 0) break;
       }
       /*
        * 没指定周期时取**最新**的那条序列,而不是目录里的第一条:目录顺序与
@@ -3546,18 +3549,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
     try {
-      const file = await reader.readInstrument({ venue, marketType, symbol: paperLakeSymbolOf(instrumentId) });
-      if (file === undefined) return undefined;
-      return {
-        ...(file.tickSize === undefined ? {} : { tickSize: file.tickSize }),
-        ...(file.stepSize === undefined ? {} : { stepSize: file.stepSize }),
-        ...(file.minQty === undefined ? {} : { minQty: file.minQty }),
-        ...(file.minNotional === undefined ? {} : { minNotional: file.minNotional }),
-        ...(file.pricePrecision === undefined ? {} : { pricePrecision: file.pricePrecision }),
-        ...(file.quantityPrecision === undefined ? {} : { quantityPrecision: file.quantityPrecision }),
-        ...(file.contractSize === undefined ? {} : { contractSize: file.contractSize }),
-        ...(file.name === undefined ? {} : { name: file.name }),
-      };
+      for (const symbol of paperLakeSymbolsOf(instrumentId)) {
+        const file = await reader.readInstrument({ venue, marketType, symbol });
+        if (file === undefined) continue;
+        return {
+          ...(file.tickSize === undefined ? {} : { tickSize: file.tickSize }),
+          ...(file.stepSize === undefined ? {} : { stepSize: file.stepSize }),
+          ...(file.minQty === undefined ? {} : { minQty: file.minQty }),
+          ...(file.minNotional === undefined ? {} : { minNotional: file.minNotional }),
+          ...(file.pricePrecision === undefined ? {} : { pricePrecision: file.pricePrecision }),
+          ...(file.quantityPrecision === undefined ? {} : { quantityPrecision: file.quantityPrecision }),
+          ...(file.contractSize === undefined ? {} : { contractSize: file.contractSize }),
+          ...(file.name === undefined ? {} : { name: file.name }),
+        };
+      }
+      return undefined;
     } catch {
       return undefined;
     }

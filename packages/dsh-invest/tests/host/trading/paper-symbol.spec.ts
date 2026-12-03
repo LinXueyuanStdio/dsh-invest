@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paperLakeSymbolOf } from '../../../src/host/trading/paper-symbol.ts';
+import { paperLakeSymbolOf, paperLakeSymbolsOf } from '../../../src/host/trading/paper-symbol.ts';
 
 describe('paperLakeSymbolOf', () => {
   it('去掉 venue 段与分隔符，转大写', () => {
@@ -19,5 +19,22 @@ describe('paperLakeSymbolOf', () => {
   it('空串返回空串', () => {
     expect(paperLakeSymbolOf('')).toBe('');
     expect(paperLakeSymbolOf('   ')).toBe('');
+  });
+});
+
+describe('paperLakeSymbolsOf', () => {
+  it('A 股同时给出大小写与交易所前缀的候选', () => {
+    expect(paperLakeSymbolsOf('sh600519')).toEqual(['SH600519', 'sh600519', '600519']);
+    expect(paperLakeSymbolsOf('BINANCE:BTCUSDT')).toEqual(['BTCUSDT', 'btcusdt']);
+    expect(paperLakeSymbolsOf('510050')).toEqual(['510050']);
+  });
+
+  it('不把 SHIBUSDT 误当成沪市代码', () => {
+    expect(paperLakeSymbolsOf('SHIBUSDT')).toContain('SHIBUSDT');
+    expect(paperLakeSymbolsOf('SHIBUSDT')).not.toContain('IBUSDT');
+  });
+
+  it('空串没有候选', () => {
+    expect(paperLakeSymbolsOf('')).toEqual([]);
   });
 });

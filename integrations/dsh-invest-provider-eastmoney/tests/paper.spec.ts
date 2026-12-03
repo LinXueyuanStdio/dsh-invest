@@ -10,6 +10,7 @@ import type {
   ExecutorScope,
   OrderIntent,
   PaperBar,
+  PaperInstrument,
   TradingAccount,
 } from 'dsh-invest';
 import {
@@ -39,7 +40,7 @@ const ACCOUNT: TradingAccount = {
 };
 
 /** 假数据面：记录每次查询的 (venue, market, instrumentId)。 */
-function scopeOf(bars: Record<string, PaperBar | undefined>, clock: { at: number }) {
+function scopeOf(bars: Record<string, PaperBar | undefined>, clock: { at: number }, instrument?: PaperInstrument) {
   const calls: Array<readonly [string, string, string]> = [];
   const scope = {
     root: '/tmp/eastmoney-paper',
@@ -51,7 +52,7 @@ function scopeOf(bars: Record<string, PaperBar | undefined>, clock: { at: number
         calls.push([venue, market, instrumentId]);
         return bars[instrumentId];
       },
-      async instrument() { return undefined; },
+      async instrument() { return instrument; },
       async funding() { return []; },
     },
   } as unknown as ExecutorScope;
@@ -59,11 +60,15 @@ function scopeOf(bars: Record<string, PaperBar | undefined>, clock: { at: number
 }
 
 function executorOf(bars: Record<string, PaperBar | undefined>, clock: { at: number }) {
-  const { scope, calls } = scopeOf(bars, clock);
+  return executorFor(VENUE, MARKET, bars, clock);
+}
+
+function executorFor(venue: string, market: string, bars: Record<string, PaperBar | undefined>, clock: { at: number }, instrument?: PaperInstrument) {
+  const { scope, calls } = scopeOf(bars, clock, instrument);
   const executor = createEastmoneyPaperExecutor({
-    id: 'paper:eastmoney.sh.etf:etf',
-    venue: VENUE,
-    market: MARKET,
+    id: `paper:${venue}:${market}`,
+    venue,
+    market,
     scope,
     now: () => clock.at,
   });
@@ -112,8 +117,13 @@ describe('paperCodeOf', () => {
     expect(paperCodeOf(VENUE, `${VENUE}:510050`)).toBe('510050');
     expect(paperCodeOf(VENUE, `${VENUE}:etf:510050`)).toBe('510050');
     expect(paperCodeOf(VENUE, 'EASTMONEY:510050')).toBe('510050');
+    expect(paperCodeOf('eastmoney.bj.stock', 'eastmoney.bj.stock:430047')).toBe('430047');
     expect(paperCodeOf(VENUE, '510050.SH')).toBeUndefined();
     expect(paperCodeOf(VENUE, 'eastmoney.sz.etf:510050')).toBeUndefined();
+    // 代码段属于另一个交易所/板块也不放行。
+    expect(paperCodeOf(VENUE, '159915')).toBeUndefined();
+    expect(paperCodeOf('eastmoney.sz.etf', '510050')).toBeUndefined();
+    expect(paperCodeOf('eastmoney.sh.stock', '300750')).toBeUndefined();
   });
 });
 
@@ -133,13 +143,13 @@ describe('买入与费用', () => {
     });
 
     const commission = Math.max(EASTMONEY_PAPER_FEES.commissionMin, 1000 * (EASTMONEY_PAPER_FEES.commissionBps / 10_000));
-    const transfer = 1000 * (EASTMONEY_PAPER_FEES.transferBps / 10_000);
     expect(commission).toBe(5);
-    expect(fill.feeNotional).toBeCloseTo(commission + transfer, 10);
+    // ETF 免过户费、免印花税。
+    expect(fill.feeNotional).toBeCloseTo(commission, 10);
 
     const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
-    expect(snapshot.cash).toBeCloseTo(10_000 - 1000 - (commission + transfer), 10);
-    expect(snapshot.fees).toBeCloseTo(commission + transfer, 10);
+    expect(snapshot.cash).toBeCloseTo(10_000 - 1000 - commission, 10);
+    expect(snapshot.fees).toBeCloseTo(commission, 10);
     expect(snapshot.positions).toEqual([{
       instrumentId: `${VENUE}:510050`,
       qty: 100,
@@ -155,12 +165,11 @@ describe('买入与费用', () => {
     const bar = { at: NOW, open: 20, high: 20, low: 20, close: 20 };
     const { executor } = executorOf({ '510050': bar }, clock);
     const big: TradingAccount = { ...ACCOUNT, balance: 100_000 };
-    const fill = await executor.place(marketIntent('buy', 2000), big);
+    const fill = await executor.place({ ...marketIntent('buy', 2000), referencePrice: 20 } as OrderIntent, big);
     const notional = 2000 * 20;
     const commission = notional * (EASTMONEY_PAPER_FEES.commissionBps / 10_000);
-    const transfer = notional * (EASTMONEY_PAPER_FEES.transferBps / 10_000);
     expect(commission).toBe(10);
-    expect(fill.feeNotional).toBeCloseTo(commission + transfer, 10);
+    expect(fill.feeNotional).toBeCloseTo(commission, 10);
   });
 
   it('一手 100 股：非整数倍拒单', async () => {
@@ -192,15 +201,14 @@ describe('卖出、印花税与 T+1', () => {
     const fill = await executor.place(marketIntent('sell', 100), ACCOUNT);
     const notional = 1000;
     const commission = Math.max(EASTMONEY_PAPER_FEES.commissionMin, notional * (EASTMONEY_PAPER_FEES.commissionBps / 10_000));
-    const transfer = notional * (EASTMONEY_PAPER_FEES.transferBps / 10_000);
-    const stamp = notional * (EASTMONEY_PAPER_FEES.stampBps / 10_000);
-    expect(fill.feeNotional).toBeCloseTo(commission + transfer + stamp, 10);
+    // ETF 卖出同样免过户费与印花税。
+    expect(fill.feeNotional).toBeCloseTo(commission, 10);
 
     const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
     expect(snapshot.positions).toEqual([]);
-    // 买 5.01 + 卖 6.01；平价进出，realizedPnl 为 0，钱只少了费用。
-    expect(snapshot.cash).toBeCloseTo(10_000 - (commission + transfer) - (commission + transfer + stamp), 10);
-    expect(snapshot.fees).toBeCloseTo(2 * commission + 2 * transfer + stamp, 10);
+    // 买 5 + 卖 5；平价进出，realizedPnl 为 0，钱只少了费用。
+    expect(snapshot.cash).toBeCloseTo(10_000 - commission - commission, 10);
+    expect(snapshot.fees).toBeCloseTo(2 * commission, 10);
     expect(snapshot.realizedPnl).toBe(0);
   });
 
@@ -218,13 +226,25 @@ describe('撮合：只认湖里的那根 bar', () => {
       .rejects.toMatchObject({ code: 'not-covered', message: 'history-not-installed' });
   });
 
-  it('限价穿越 low/high 才成交，成交价仍是收盘价', async () => {
+  it('限价穿越 low/high 才成交，成交价取限价', async () => {
     const { executor, calls } = executorOf({ '510050': BAR }, { at: NOW });
     const fill = await executor.place(limitIntent('buy', 100, 9.9), ACCOUNT);
     expect(calls.length).toBe(1);
-    expect(fill.price).toBe(10);
+    expect(fill.price).toBe(9.9);
+    expect(fill.notional).toBeCloseTo(990, 10);
+    // 990 × 2.5bp = 2.475 → 最低 5；ETF 免过户费。
+    expect(fill.feeNotional).toBeCloseTo(5, 10);
     await expect(executor.place(limitIntent('buy', 100, 9.7), ACCOUNT))
       .rejects.toMatchObject({ code: 'rejected', message: 'paper-limit-not-crossed' });
+  });
+
+  it('限价卖出同样只在 high 穿过时成交，成交价取限价', async () => {
+    const { executor, clock } = await afterBuy();
+    clock.at = Date.parse('2026-11-19T10:00:00+08:00');
+    await expect(executor.place(limitIntent('sell', 100, 10.3), ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: 'paper-limit-not-crossed' });
+    const sell = await executor.place(limitIntent('sell', 100, 10.1), ACCOUNT);
+    expect(sell.price).toBe(10.1);
   });
 
   it('标的必须属于本执行器的 venue', async () => {
@@ -242,6 +262,77 @@ describe('撮合：只认湖里的那根 bar', () => {
   });
 });
 
+describe('其他 A 股 venue 与整手卖出', () => {
+  it('北交所股票走同一套账本，持仓 id 用本 venue', async () => {
+    const clock = { at: NOW };
+    const { executor } = executorFor('eastmoney.bj.stock', 'stock', { '430047': BAR }, clock);
+    const account: TradingAccount = { ...ACCOUNT, executorId: 'paper:eastmoney.bj.stock:stock' };
+    const fill = await executor.place(marketIntent('buy', 100, 'eastmoney.bj.stock:430047'), account);
+    expect(fill.instrumentId).toBe('eastmoney.bj.stock:430047');
+    const snapshot = await executor.snapshotExecutorSession(account, RUN);
+    expect(snapshot.positions[0]!.instrumentId).toBe('eastmoney.bj.stock:430047');
+  });
+
+  it('股票收过户费与卖出印花税，ETF 不收', async () => {
+    const clock = { at: NOW };
+    const { executor } = executorFor('eastmoney.sh.stock', 'stock', { '600519': BAR }, clock);
+    const account: TradingAccount = { ...ACCOUNT, executorId: 'paper:eastmoney.sh.stock:stock' };
+    const buy = await executor.place(marketIntent('buy', 100, 'eastmoney.sh.stock:600519'), account);
+    // 佣金 5 + 过户费 1000 × 0.1bp = 0.01。
+    expect(buy.feeNotional).toBeCloseTo(5.01, 10);
+    clock.at = Date.parse('2026-11-19T10:00:00+08:00');
+    const sell = await executor.place(marketIntent('sell', 100, 'eastmoney.sh.stock:600519'), account);
+    // 佣金 5 + 过户费 0.01 + 印花税 1000 × 5bp = 0.5。
+    expect(sell.feeNotional).toBeCloseTo(5.51, 10);
+  });
+
+  it('卖出必须整手，整笔清仓除外', async () => {
+    const { executor, clock } = await afterBuy();
+    clock.at = Date.parse('2026-11-19T10:00:00+08:00');
+    await expect(executor.place(marketIntent('sell', 50), ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: expect.stringContaining('eastmoney-lot-size') });
+    await expect(executor.place(marketIntent('sell', 100), ACCOUNT)).resolves.toMatchObject({ side: 'sell', qty: 100 });
+  });
+});
+
+describe('涨跌停', () => {
+  it('主板 10%', async () => {
+    const clock = { at: NOW };
+    const { executor } = executorFor(VENUE, MARKET, { '510050': { ...BAR, close: 11.1, high: 11.1, low: 11.1 } }, clock);
+    await expect(executor.place(marketIntent('buy', 100), ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: 'price-limit-exceeded' });
+  });
+
+  it('创业板 20%、北交所 30%', async () => {
+    const clock = { at: NOW };
+    const chinext = executorFor('eastmoney.sz.stock', 'stock', { '300750': { ...BAR, close: 12, high: 12, low: 12 } }, clock).executor;
+    await expect(chinext.place({ ...marketIntent('buy', 100, 'eastmoney.sz.stock:300750'), referencePrice: 10 } as OrderIntent, ACCOUNT)).resolves.toBeDefined();
+    const chinextBad = executorFor('eastmoney.sz.stock', 'stock', { '300750': { ...BAR, close: 12.5, high: 12.5, low: 12.5 } }, clock).executor;
+    await expect(chinextBad.place({ ...marketIntent('buy', 100, 'eastmoney.sz.stock:300750'), referencePrice: 10 } as OrderIntent, ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: 'price-limit-exceeded' });
+
+    const bj = executorFor('eastmoney.bj.stock', 'stock', { '430047': { ...BAR, close: 13, high: 13, low: 13 } }, clock).executor;
+    await expect(bj.place({ ...marketIntent('buy', 100, 'eastmoney.bj.stock:430047'), referencePrice: 10 } as OrderIntent, ACCOUNT)).resolves.toBeDefined();
+    const bjBad = executorFor('eastmoney.bj.stock', 'stock', { '430047': { ...BAR, close: 13.1, high: 13.1, low: 13.1 } }, clock).executor;
+    await expect(bjBad.place({ ...marketIntent('buy', 100, 'eastmoney.bj.stock:430047'), referencePrice: 10 } as OrderIntent, ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: 'price-limit-exceeded' });
+  });
+
+  it('创业板 ST 仍走 20% 板块幅度', async () => {
+    const clock = { at: NOW };
+    const st = executorFor('eastmoney.sz.stock', 'stock', { '300001': { ...BAR, close: 12, high: 12, low: 12 } }, clock, { name: 'ST某某' }).executor;
+    await expect(st.place({ ...marketIntent('buy', 100, 'eastmoney.sz.stock:300001'), referencePrice: 10 } as OrderIntent, ACCOUNT))
+      .resolves.toBeDefined();
+  });
+
+  it('ST 5%', async () => {
+    const clock = { at: NOW };
+    const st = executorFor(VENUE, MARKET, { '510050': { ...BAR, close: 10.6, high: 10.6, low: 10.6 } }, clock, { name: 'ST某某' }).executor;
+    await expect(st.place({ ...marketIntent('buy', 100), referencePrice: 10 } as OrderIntent, ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: 'price-limit-exceeded' });
+  });
+});
+
 describe('checkpoint 状态', () => {
   it('readState/restoreState 原样往返（含 T+1 锁定）', async () => {
     const { executor, clock } = await afterBuy();
@@ -250,8 +341,8 @@ describe('checkpoint 状态', () => {
     const restored = executorOf({ '510050': BAR }, clock);
     restored.executor.restoreState(RUN, state);
     const snapshot = await restored.executor.snapshotExecutorSession(ACCOUNT, RUN);
-    // 1000 元：佣金 5（最低）+ 过户费 0.1（1bp）。
-    expect(snapshot.cash).toBeCloseTo(8994.9, 6);
+    // 1000 元：佣金 5（最低）；ETF 免过户费。
+    expect(snapshot.cash).toBeCloseTo(8995, 6);
     expect(snapshot.positions[0]).toMatchObject({ instrumentId: `${VENUE}:510050`, qty: 100, avgPrice: 10 });
     // 同一天恢复，当天买入的 100 股仍被 T+1 锁着。
     await expect(restored.executor.place(marketIntent('sell', 100), ACCOUNT))

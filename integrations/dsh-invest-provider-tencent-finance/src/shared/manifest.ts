@@ -65,9 +65,17 @@ const A_SHARE_RULES: TencentMarketRules = {
   priceLimitBps: 1_000,
   commissionBps: 3,
   commissionMin: 5,
-  stampDutyBps: 10,
+  // 现行 A 股卖出印花税 0.05%（5bp）。
+  stampDutyBps: 5,
   stampDutyOnSellOnly: true,
   transferBps: 0.1,
+};
+
+/** ETF 与 A 股共用行情与 T+1，但免印花税与过户费。 */
+const A_SHARE_ETF_RULES: TencentMarketRules = {
+  ...A_SHARE_RULES,
+  stampDutyBps: 0,
+  transferBps: 0,
 };
 
 /** 港股规则：T+0、双边印花税、一手由标的自己定（缺省 100）。 */
@@ -101,6 +109,7 @@ function executionOf(
   rules: TencentMarketRules,
   timeframe?: string,
   executorId?: (mode: 'paper' | 'testnet' | 'live', market: MarketKey) => string,
+  rulesFor?: (market: MarketKey) => TencentMarketRules,
 ): ExecutionFacet {
   const idOf = executorId ?? ((mode: 'paper' | 'testnet' | 'live', market: MarketKey) => executorIdOf(mode, venue, market));
   return {
@@ -117,7 +126,7 @@ function executionOf(
         dataVenue: SOURCE_ID,
         dataMarketType: dataMarket,
         currency,
-        rules,
+        rules: rulesFor?.(market) ?? rules,
         ...(timeframe === undefined ? {} : { timeframe }),
         now: scope.now,
       });
@@ -202,7 +211,16 @@ export function tencentManifests(): readonly VenueManifest[] {
           planes: { stock: 'stock:cn', etf: 'etf:cn' },
         }),
         lake: tencentLakeFacet(),
-        execution: executionOf(SOURCE_ID, ['stock', 'etf'], 'stock', 'CNY', A_SHARE_RULES),
+        execution: executionOf(
+          SOURCE_ID,
+          ['stock', 'etf'],
+          'stock',
+          'CNY',
+          A_SHARE_RULES,
+          undefined,
+          undefined,
+          (market) => market === 'etf' ? A_SHARE_ETF_RULES : A_SHARE_RULES,
+        ),
         stream: createTencentStream({ warn: (message) => console.warn(`[tencent] ${message}`) }),
         quote: createTencentQuoteFacet(),
       },
