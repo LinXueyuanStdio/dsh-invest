@@ -790,6 +790,8 @@ export function apply(ctx: ClientCtx): void {
         t: props.t,
         ...(props.locale === undefined ? {} : { locale: props.locale }),
         pages,
+        // 会话列表走这个数据面的推送；没有 mux 时页面退回一次 HTTP 读取。
+        ...(invest.data === undefined ? {} : { data: invest.data }),
         // 数据页的「打开目录」：宿主 Remote 缺席时按钮照常画，点击给出可读失败。
         revealPath: revealInstalledPath,
       }),

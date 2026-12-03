@@ -11,6 +11,8 @@ import { observePanelVisibility, shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
+import type { InvestDataApi } from '../data-api.ts';
+import { SESSION_LIST_DATASET_ID } from '../../shared/invest/session.ts';
 import { listExecutorSessions } from '../executor-session-api.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId, type LocalizedText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
@@ -39,6 +41,19 @@ import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
 
 /** 本页路径的 localStorage 前缀;关掉侧栏 tab 再回来不该退回策略列表。 */
 const VIEW_KEY_PREFIX = 'dsh-invest:workspace-view:';
+
+/* dataset 帧 → 会话摘要数组;形状不认时 undefined(保留上一份列表)。 */
+function sessionRowsOf(value: unknown): readonly ExecutorSessionSummaryView[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const rows: ExecutorSessionSummaryView[] = [];
+  for (const row of value) {
+    if (typeof row !== 'object' || row === null) continue;
+    const id = (row as { executorSessionId?: unknown }).executorSessionId;
+    if (typeof id !== 'string' || id === '') continue;
+    rows.push(row as ExecutorSessionSummaryView);
+  }
+  return rows;
+}
 
 /* 会话投影的廉价签名:内容没变就不换引用,列表的 memo 才能真的省下工作。 */
 function jsonlKeyOf(rows: readonly ExecutorSessionSummaryView[]): string {
@@ -124,6 +139,11 @@ export interface TradingWorkspacePageProps {
    */
   readonly pages?: InvestPagesApi;
   /**
+   * 页面级数据面；会话列表走它的 `dsh-invest:executor-sessions` 推送，
+   * 不再由页面 5 秒轮询。缺省时退回一次 HTTP 读取。
+   */
+  readonly data?: InvestDataApi;
+  /**
    * 在系统文件管理器里打开一个宿主目录。
    *
    * 缺省表示宿主没有这个能力（网页端/旧宿主）：数据页仍画路径与复制，但不画
@@ -157,7 +177,7 @@ export function refreshesTradingPage(action: string): boolean {
  * @param props - 见 {@link TradingWorkspacePageProps}。
  * @returns 工作区页面。
  */
-export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi, pages, revealPath }: TradingWorkspacePageProps): ReactElement {
+export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi, pages, data, revealPath }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   /** `/sources` 的双语字段按界面语言选；语言变了要重读那一次投影。 */
   const sourceLocale = t.locale ?? DEFAULT_LOCALE;
@@ -177,6 +197,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   );
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [jsonlSessions, setJsonlSessions] = useState<readonly ExecutorSessionSummaryView[]>([]);
+  /** 推送帧的内容签名；只有行真的变了才重读状态（tick 只改 lastSeq，不算变）。 */
+  const jsonlFrameKey = useRef<string | undefined>(undefined);
   /* JSONL 列表读没读过：读到之前，保存的 session 路径不能因为「legacy state 里没有」就被否掉。 */
   const [jsonlLoaded, setJsonlLoaded] = useState(false);
   /** 卸载后不再 setState（轮询与页内加载共用一个回调）。 */
@@ -184,8 +206,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
   /*
    * 本页是不是真的在屏幕上。`shouldPollNow` 只看文档；侧栏收起或页签切走时文档仍然
-   * 可见，这一页的 5s / 10s / 250ms 轮询却都该停。三块视图各有自己的根元素，ref
-   * 换节点时重建观察器。
+   * 可见，身份检查与 focus 重读却都该停。三块视图各有自己的根元素，ref 换节点时
+   * 重建观察器。
    */
   const pageVisible = useRef(true);
   const [pageRoot, setPageRoot] = useState<HTMLDivElement | null>(null);
@@ -221,11 +243,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, []);
   useEffect(() => {
     jsonlAlive.current = true;
-    void loadJsonlSessions();
-    // 本页不可见（元素离开视口 / 文档后台）时不轮询;回来后的下一拍会补上。
-    const timer = setInterval(() => { if (pollNow()) void loadJsonlSessions(); }, 5_000);
-    return () => { jsonlAlive.current = false; clearInterval(timer); };
-  }, [loadJsonlSessions, pollNow]);
+    return () => { jsonlAlive.current = false; };
+  }, []);
   const skipPersist = useRef(false);
   /*
    * 页面栈相关的最新值。`baseView` 是整页退栈后要回到的那一层（列表 / 策略详情）；
@@ -361,7 +380,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     /*
      * 合并在途请求是对的:两处同时要同一份状态时只该打一枪。
      *
-     * 但**推送通知不能合并**。agent 刚 `session.start`，若此刻正好有一轮 10 秒轮询在飞，
+     * 但**推送通知不能合并**。agent 刚 `session.start`，若此刻正好有一轮读取在飞，
      * 直接复用它的 promise 拿到的是**动作之前**的状态 —— 界面于是原地不动，看上去
      * 和「通知没送到」一模一样（2026-11-01 实测：日志证明处理器跑了，页面却没变）。
      * 所以通知走 `force`：新开一轮，靠 `loadSeq` 让那一轮旧的自然作废。
@@ -443,7 +462,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    * agent 通过 `invest_action` 改了 Executor Session 的状态(启动/暂停/总闸/恢复/下单)时,
    * host 会向本会话的页面推一条 `display` 通知。不接住它,用户眼前这一页就会
    * 一直停在「interrupted」:agent 已经 session.start 成功,屏幕上却还是旧的,
-   * 要等下一次 10 秒轮询,而页面在后台时那一轮还会被跳过。
+   * 要等下一次列表推送或手动刷新。
    *
    * 只认交易类的动作前缀:图表类动作由图表页自己订阅同一个事件,不该让这里
    * 多一次无意义的重读。
@@ -483,13 +502,61 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
 
   useEffect(() => { void load(); }, [load]);
 
+  /*
+   * 会话列表由宿主推送(dataset),页面不再自己 5 秒轮询;每来一帧就按当前可见性
+   * 重读一次状态,覆盖 agent 在别的对话里启动/停止会话、列表行状态变化。
+   * 订阅不可用(没有 mux / 旧宿主)时退回一次 HTTP 读取,不轮询。
+   */
+  useEffect(() => {
+    if (data === undefined) {
+      void loadJsonlSessions();
+      return undefined;
+    }
+    let alive = true;
+    let fellBack = false;
+    // 换会话/工作区会重订：新的第一帧同样只落列表，状态由 loadKey 的 effect 负责。
+    jsonlFrameKey.current = undefined;
+    const readOnce = (): void => {
+      if (!alive || fellBack) return;
+      fellBack = true;
+      void loadJsonlSessions();
+    };
+    const off = data.subscribe(
+      SESSION_LIST_DATASET_ID,
+      // 把工作区随订阅带上：切会话后 mux 连接还是旧 hello，不能只靠服务端解析。
+      workspace === undefined ? {} : { workspace },
+      (frame) => {
+        if (!alive) return;
+        fellBack = false;
+        const rows = sessionRowsOf(frame.data);
+        if (rows === undefined) return;
+        const nextKey = jsonlKeyOf(rows);
+        const firstFrame = jsonlFrameKey.current === undefined;
+        if (!firstFrame && nextKey === jsonlFrameKey.current) return;
+        jsonlFrameKey.current = nextKey;
+        setJsonlSessions(rows);
+        setJsonlLoaded(true);
+        /*
+         * 首帧只落列表：挂载时的 load() 已经读过状态，首帧再强制读一遍是白读。
+         * 之后的每一帧都说明会话行变了，状态跟着重读。
+         */
+        if (firstFrame) return;
+        // 整页在栈顶时底页被盖住，状态由整页自己订阅；不为它多读一次。
+        if (pollNow() && openPage.current === undefined) void load({ force: true });
+      },
+      readOnce,
+      (status) => { if (status === 'down') readOnce(); },
+    );
+    return () => { alive = false; off(); };
+  }, [data, load, loadJsonlSessions, pollNow, workspace]);
+
   useEffect(() => () => {
     if (emptyRetryTimer.current !== undefined) window.clearTimeout(emptyRetryTimer.current);
   }, []);
 
   /*
    * 模块里的会话/工作区可能被另一个 tab 正文改写,而 React 的 session/workspace
-   * 订阅晚一帧才到。每 250ms 对一次身份:变了就立刻 load,不靠 10 秒轮询兜底。
+   * 订阅晚一帧才到。每 250ms 对一次身份:变了就立刻 load,不靠下一次推送兜底。
    */
   useEffect(() => {
     let seen = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
@@ -508,7 +575,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [load, pollNow]);
 
   /*
-   * tab 从后台切回/窗口重新聚焦时立刻重读,不等下一次 10 秒轮询;同一身份
+   * tab 从后台切回/窗口重新聚焦时立刻重读,不等下一次推送;同一身份
    * 的并发 load 由 inFlight 合并,不会重复打两枪。
    */
   useEffect(() => {
@@ -524,20 +591,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     };
   }, [load]);
 
-  /*
-   * 投资策略页每 10 秒自己重读一次。状态与审批计数是外部世界的事实(agent 可能在
-   * 另一个会话里启动/停止 Executor Session),没有轮询时列表会一直停在打开那一刻。
-   *
-   * 只在这一页做:Executor Session 页自己还有 5 秒一轮的账户事实刷新,两边叠在一起也只是
-   * 一次读状态 + 一次读账户快照。页面在后台时跳过,不为一个看不见的 tab 拉请求。
-   */
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (!pollNow() || openPage.current !== undefined) return;
-      void load();
-    }, 10_000);
-    return () => { window.clearInterval(timer); };
-  }, [load, pollNow]);
 
   /** 把一份设置投影成向导第 3 步的数据源列表与名字。 */
   const applySettings = useCallback((value: InvestSettings): void => {
@@ -650,8 +703,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /* 详情页只在策略真的存在时画；state 未到 / 策略已删时退回列表，不能拿 strategy! 硬渲染。 */
   const detailStrategy = displayView.kind === 'strategy' ? strategy : undefined;
   /*
-   * 详情页与列表页共用这一份会话清单:父页面已经每 5 秒读一次,详情页再读一次就是
-   * 同一接口两次/5s。按策略过滤后作为外部清单传下去,详情页不再自己轮询。
+   * 详情页与列表页共用这一份会话清单:父页面已经从推送面拿着它,详情页再读一次就是
+   * 同一条数据两次。按策略过滤后作为外部清单传下去,详情页不再自己轮询。
    */
   const detailSessions = useMemo(
     () => (detailStrategy === undefined
