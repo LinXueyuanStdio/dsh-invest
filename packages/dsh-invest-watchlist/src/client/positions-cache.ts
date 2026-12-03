@@ -100,6 +100,8 @@ function portfolioOf(value: unknown): InvestAssetPortfolio | undefined {
   if (typeof asOf !== 'number' || !Number.isFinite(asOf)) return undefined;
   const scope = scopeOf(row['scope']);
   if (scope === undefined) return undefined;
+  const marketType = row['marketType'];
+  if (marketType !== undefined && typeof marketType !== 'string') return undefined;
   if (!Array.isArray(row['positions'])) return undefined;
   const positions = [];
   for (const entry of row['positions']) {
@@ -107,7 +109,14 @@ function portfolioOf(value: unknown): InvestAssetPortfolio | undefined {
     if (position === undefined) return undefined;
     positions.push(position);
   }
-  return { id: row['id'], label: row['label'], scope, asOf, positions };
+  return {
+    id: row['id'],
+    label: row['label'],
+    scope,
+    asOf,
+    ...(marketType === undefined ? {} : { marketType }),
+    positions,
+  };
 }
 
 function scopeOf(value: unknown): InvestAssetPortfolio['scope'] | undefined {

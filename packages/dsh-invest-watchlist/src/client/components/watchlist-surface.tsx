@@ -144,6 +144,7 @@ import {
   byOrderThenName,
   displayNameOf,
   filterItems,
+  quoteKeyOf,
   quoteStatusKey,
   quoteStatusOf,
   sortItems,
@@ -1135,7 +1136,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const marketById = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of [...(document?.items ?? []), ...allPositionItems]) {
-      const id = String(item.instrumentId);
+      const id = quoteKeyOf(item);
       if (!map.has(id) && item.market !== undefined) map.set(id, item.market);
     }
     return map;
@@ -1143,7 +1144,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const tickerById = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of [...(document?.items ?? []), ...allPositionItems]) {
-      const id = String(item.instrumentId);
+      const id = quoteKeyOf(item);
       if (!map.has(id) && item.ticker !== undefined) map.set(id, item.ticker);
     }
     return map;
@@ -1152,7 +1153,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const venueById = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of [...(document?.items ?? []), ...allPositionItems]) {
-      const id = String(item.instrumentId);
+      const id = quoteKeyOf(item);
       if (!map.has(id) && item.provider !== undefined) map.set(id, item.provider);
     }
     return map;
@@ -1315,7 +1316,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ?? (positionsMode ? undefined : document?.items.find((item) => item.id === state.selected));
   const selectedQuote = selectedItem === undefined
     ? undefined
-    : state.quotes.get(String(selectedItem.instrumentId));
+    : state.quotes.get(quoteKeyOf(selectedItem));
   /*
    * 详情**只在选中行时挂载**。宽屏右栏空着的那一页是占位,不是一张图:详情实例
    * 一挂就建 Vela 图与盘口,常驻吃 10% 左右的 CPU(见 plan 的实测)。
@@ -1323,7 +1324,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const detailItem = selectedItem;
   const detailQuote = detailItem === undefined
     ? undefined
-    : state.quotes.get(String(detailItem.instrumentId));
+    : state.quotes.get(quoteKeyOf(detailItem));
   /** 详情页横向切换用的标的序列(与当前视图同序,去重)。 */
   const detailTargets = useMemo<InstrumentDetailTarget[]>(() => {
     const seen = new Set<string>();
@@ -1697,7 +1698,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     if (item === undefined) return itemId;
     const display = displayNameOf(
       item,
-      state.quotes.get(String(item.instrumentId)),
+      state.quotes.get(quoteKeyOf(item)),
       document?.labels,
     );
     return display.code === '' ? String(item.instrumentId) : display.code;
@@ -1911,7 +1912,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const now = Date.now();
     let worst: QuoteStatus | undefined;
     for (const item of viewItems) {
-      const status = quoteStatusOf(state.quotes.get(String(item.instrumentId)), now);
+      const status = quoteStatusOf(state.quotes.get(quoteKeyOf(item)), now);
       // 行还没有行情:它不是「一份旧行情」,不该把整屏拉成过期/延迟。
       if (status === 'noQuote') continue;
       if (worst === undefined || STATUS_RANK[status] > STATUS_RANK[worst]) worst = status;
@@ -1934,7 +1935,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     let sum = 0;
     let hits = 0;
     for (const item of viewItems) {
-      const pct = averagePctOf(state.quotes.get(String(item.instrumentId)), now);
+      const pct = averagePctOf(state.quotes.get(quoteKeyOf(item)), now);
       if (pct === undefined) continue;
       sum += pct;
       hits += 1;
@@ -1952,7 +1953,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     let total = 0;
     let hits = 0;
     for (const item of viewItems) {
-      const amount = state.quotes.get(String(item.instrumentId))?.amount;
+      const amount = state.quotes.get(quoteKeyOf(item))?.amount;
       if (!Number.isFinite(amount)) continue;
       total += amount as number;
       hits += 1;

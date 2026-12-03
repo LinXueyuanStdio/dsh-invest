@@ -8,6 +8,7 @@
 
 import type { InvestWorkbenchServiceLike, QuotesDeltaFrame, WatchlistItem } from 'dsh-invest/client/service';
 import type { ResolvedColumn } from './columns.ts';
+import { quoteKeyOf } from './query.ts';
 import type { WatchlistQuotesStream, WatchlistRowKey } from './store.ts';
 
 type QuotesFace = NonNullable<InvestWorkbenchServiceLike['quotes']>;
@@ -34,7 +35,7 @@ export function quotesWindowOf(
   const tickerById = new Map<string, string>();
   const venueById = new Map<string, string>();
   for (const item of items) {
-    const id = String(item.instrumentId);
+    const id = quoteKeyOf(item);
     if (!marketById.has(id) && item.market !== undefined) marketById.set(id, item.market);
     if (!tickerById.has(id) && item.ticker !== undefined) tickerById.set(id, item.ticker);
     if (!venueById.has(id) && item.provider !== undefined) venueById.set(id, item.provider);

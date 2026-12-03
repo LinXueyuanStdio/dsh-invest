@@ -97,6 +97,30 @@ describe('createInvestAssetService', () => {
     }), { asOf: 2 });
   });
 
+  it('账户执行器的市场键进契约面', () => {
+    const subscribe = vi.fn((
+      _options: unknown,
+      handlers: { onPortfolios(frame: unknown, meta: unknown): void },
+    ) => {
+      handlers.onPortfolios({
+        portfolios: [{
+          ...FRAME.portfolios[0],
+          executor: { executorId: 'live:binance:linear-usdt', pluginId: 'binance', kind: 'perp', venue: 'binance', mode: 'live', marketType: 'linear-usdt' },
+        }],
+        failures: [],
+      }, { asOf: 1 });
+      return { stop: vi.fn(), refresh: vi.fn() };
+    });
+    const service = createInvestAssetService({
+      portfolios: () => ({ subscribe } as unknown as InvestPortfoliosApi),
+    });
+    const onPortfolios = vi.fn();
+    service.subscribe({ workspace: '/work/demo' }, { onPortfolios });
+    expect(onPortfolios).toHaveBeenCalledWith(expect.objectContaining({
+      portfolios: [expect.objectContaining({ marketType: 'linear-usdt' })],
+    }), { asOf: 1 });
+  });
+
   it('核心还没有组合订阅面时返回 undefined（而不是永远没有帧的订阅）', () => {
     const service = createInvestAssetService({ portfolios: () => undefined });
     expect(service.subscribe({}, { onPortfolios: () => undefined })).toBeUndefined();

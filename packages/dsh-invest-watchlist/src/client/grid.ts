@@ -23,6 +23,7 @@ import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts
 import type { Translate } from './i18n.ts';
 import {
   displayNameOf,
+  quoteKeyOf,
   quoteStatusKey,
   quoteStatusOf,
   type QuoteStatus,
@@ -669,7 +670,7 @@ function maxPctMagnitude(rows: readonly GridRow[], quotes: ReadonlyMap<string, W
   let max = 0;
   for (const row of rows) {
     if (isSectionRow(row)) continue;
-    const pct = numericOf(quotes.get(String(row.instrumentId))?.pct);
+    const pct = numericOf(quotes.get(quoteKeyOf(row))?.pct);
     if (pct === undefined) continue;
     const magnitude = Math.abs(pct);
     if (magnitude > max) max = magnitude;
@@ -731,7 +732,7 @@ export function buildGridPayload(
       continue;
     }
     const item = row;
-    const quote = quotes.get(String(item.instrumentId));
+    const quote = quotes.get(quoteKeyOf(item));
     const display = displayNameOf(item, quote, labels);
     // 一行只判一次新鲜度:名字格的小圆点与 status 列必须是同一个答案。
     const status = quoteStatusOf(quote, now);
@@ -857,7 +858,7 @@ export function visibleInstrumentIds(
   for (let index = range.start; index <= range.end && index < rows.length; index += 1) {
     const row = rows[index];
     if (row === undefined || isSectionRow(row)) continue;
-    ids.add(String(row.instrumentId));
+    ids.add(quoteKeyOf(row));
   }
   return [...ids];
 }

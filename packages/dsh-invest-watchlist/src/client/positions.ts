@@ -30,7 +30,7 @@ import type {
   InvestAssetService,
   InvestAssetSubscription,
 } from 'dsh-invest-asset/client/service';
-import { displayNameOf } from './query.ts';
+import { displayNameOf, quoteKeyOf } from './query.ts';
 import { venueOf, type ItemSection, type RowItem } from './grouping.ts';
 import { readPositionsCache, writePositionsCache } from './positions-cache.ts';
 
@@ -133,7 +133,23 @@ function itemOf(
   position: InvestAssetPosition,
   index: number,
 ): WatchlistItem {
-  const identity = identityOf(position.instrumentId);
+  const venue = position.venue?.trim() ?? '';
+  const qualified = venue !== ''
+    && position.instrumentId.toLowerCase().startsWith(`${venue.toLowerCase()}:`);
+  /*
+   * 组合帧给了场所、id 只是 ticker（Binance 永续 `ANT/USDT:USDT`）时，不能按
+   * `venue:market:ticker` 拆 —— 拆出来会变成 provider `ANT/USDT`、ticker `USDT`。
+   * 行情 id 前缀场所（`binance:ANT/USDT:USDT`），图表/详情仍用原 instrumentId。
+   * id 自己已经带同一场所时保持原写法，不重复加前缀。
+   */
+  const identity = venue === '' || qualified
+    ? identityOf(position.instrumentId)
+    : {
+      provider: venue,
+      ticker: position.instrumentId,
+      quoteId: `${venue}:${position.instrumentId}`,
+      ...(portfolio.marketType === undefined ? {} : { market: portfolio.marketType }),
+    };
   return {
     id: `positions:${portfolio.id}:${index}`,
     instrumentId: position.instrumentId as InstrumentId,
@@ -141,8 +157,7 @@ function itemOf(
     order: index,
     addedAt: 0,
     ...identity,
-    // 场所由组合帧显式给出:执行器报的 id 往往只有 `BTC/USDT`。
-    ...(position.venue === undefined ? {} : { provider: position.venue }),
+    ...(venue === '' ? {} : { provider: venue }),
   };
 }
 
@@ -185,7 +200,7 @@ export function filterPositionItems(
   const needle = q.trim().toLowerCase();
   if (needle === '') return items;
   return items.filter((item) => {
-    const display = displayNameOf(item, quotes.get(String(item.instrumentId)), labels);
+    const display = displayNameOf(item, quotes.get(quoteKeyOf(item)), labels);
     return [display.name, display.code, String(item.instrumentId)].join('\n').toLowerCase().includes(needle);
   });
 }
