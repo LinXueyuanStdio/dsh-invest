@@ -7,7 +7,7 @@
  * @module dsh-invest/client/components/trading-workspace-page
  */
 
-import { shouldPollNow } from '../panel-visibility.ts';
+import { observePanelVisibility, shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
@@ -182,6 +182,24 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /** 卸载后不再 setState（轮询与页内加载共用一个回调）。 */
   const jsonlAlive = useRef(true);
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
+  /*
+   * 本页是不是真的在屏幕上。`shouldPollNow` 只看文档；侧栏收起或页签切走时文档仍然
+   * 可见，这一页的 5s / 10s / 250ms 轮询却都该停。三块视图各有自己的根元素，ref
+   * 换节点时重建观察器。
+   */
+  const pageVisible = useRef(true);
+  const [pageRoot, setPageRoot] = useState<HTMLDivElement | null>(null);
+  const attachPageRoot = useCallback((node: HTMLDivElement | null): void => {
+    // 视图切换会先把旧根置空、再挂新根；只认新根，别让顺序决定观察谁。
+    if (node !== null) setPageRoot(node);
+  }, []);
+  useEffect(() => {
+    if (pageRoot === null) return undefined;
+    const visibility = observePanelVisibility(() => pageRoot);
+    const off = visibility.subscribe((visible) => { pageVisible.current = visible; });
+    return () => { off(); visibility.dispose(); };
+  }, [pageRoot]);
+  const pollNow = useCallback((): boolean => pageVisible.current && shouldPollNow(), []);
   /**
    * 读一次 session.v1.jsonl 的会话列表。
    *
@@ -204,10 +222,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   useEffect(() => {
     jsonlAlive.current = true;
     void loadJsonlSessions();
-    // 面板不可见时不轮询;可见性由宿主 tab 切换驱动,下一次可见后的 5s 会补上。
-    const timer = setInterval(() => { if (shouldPollNow()) void loadJsonlSessions(); }, 5_000);
+    // 本页不可见（元素离开视口 / 文档后台）时不轮询;回来后的下一拍会补上。
+    const timer = setInterval(() => { if (pollNow()) void loadJsonlSessions(); }, 5_000);
     return () => { jsonlAlive.current = false; clearInterval(timer); };
-  }, [loadJsonlSessions]);
+  }, [loadJsonlSessions, pollNow]);
   const skipPersist = useRef(false);
   /*
    * 页面栈相关的最新值。`baseView` 是整页退栈后要回到的那一层（列表 / 策略详情）；
@@ -387,7 +405,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             const delay = Math.min(150 * 2 ** (emptyRetries.current - 1), 1_000);
             emptyRetryTimer.current = window.setTimeout(() => {
               emptyRetryTimer.current = undefined;
-              if (!shouldPollNow()) return;
+              if (!pollNow()) return;
               void load();
             }, delay);
             return next;
@@ -419,7 +437,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     } finally {
       if (inFlight.current?.promise === promise) inFlight.current = null;
     }
-  }, [client, loadKey, t]);
+  }, [client, loadKey, t, pollNow]);
 
   /*
    * agent 通过 `invest_action` 改了 Executor Session 的状态(启动/暂停/总闸/恢复/下单)时,
@@ -476,7 +494,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   useEffect(() => {
     let seen = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
     const timer = window.setInterval(() => {
-      if (!shouldPollNow()) return;
+      if (!pollNow()) return;
       const key = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
       if (key === seen) return;
       seen = key;
@@ -487,7 +505,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       void load();
     }, 250);
     return () => { window.clearInterval(timer); };
-  }, [load]);
+  }, [load, pollNow]);
 
   /*
    * tab 从后台切回/窗口重新聚焦时立刻重读,不等下一次 10 秒轮询;同一身份
@@ -495,7 +513,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   useEffect(() => {
     const wake = (): void => {
-      if (!shouldPollNow() || openPage.current !== undefined) return;
+      if (!pollNow() || openPage.current !== undefined) return;
       void load();
     };
     document.addEventListener('visibilitychange', wake);
@@ -515,11 +533,11 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (!shouldPollNow() || openPage.current !== undefined) return;
+      if (!pollNow() || openPage.current !== undefined) return;
       void load();
     }, 10_000);
     return () => { window.clearInterval(timer); };
-  }, [load]);
+  }, [load, pollNow]);
 
   /** 把一份设置投影成向导第 3 步的数据源列表与名字。 */
   const applySettings = useCallback((value: InvestSettings): void => {
@@ -790,7 +808,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   if (legacy) {
     return (
       <>
-      <div className="dsh-invest-workspace-legacy">
+      <div className="dsh-invest-workspace-legacy" ref={attachPageRoot}>
         <div className="dsh-invest-workspace-legacy-bar">
           <button
             type="button"
@@ -822,7 +840,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   if (simulatorOpen) {
     return (
       <>
-      <div className="dsh-invest-workspace-page dsh-invest-trade-root">
+      <div className="dsh-invest-workspace-page dsh-invest-trade-root" ref={attachPageRoot}>
         {/* 管理页/台账有自己的返回与标题；不要再套策略面包屑。 */}
         {simulatorRow === undefined ? (
           <SimulatorPage
@@ -857,7 +875,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
 
   return (
     <>
-    <div className="dsh-invest-trade-root dsh-invest-workspace-page">
+    <div className="dsh-invest-trade-root dsh-invest-workspace-page" ref={attachPageRoot}>
       {header}
       {error === undefined ? null : (
         <div className="dsh-invest-workspace-error">
