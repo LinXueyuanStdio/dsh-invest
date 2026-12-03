@@ -47,7 +47,7 @@ function statusTone(status: ExecutorSessionView['status']): Tone {
 
 function pnlTone(value: number | null): Tone {
   if (value === null || value === 0) return 'muted';
-  return value > 0 ? 'ok' : 'bad';
+  return value > 0 ? 'up' : 'down';
 }
 
 const ORDER_STATUSES = new Set(['new', 'intent', 'submitted', 'ack', 'partial', 'filled', 'canceled', 'cancelled', 'rejected', 'expired', 'unknown']);

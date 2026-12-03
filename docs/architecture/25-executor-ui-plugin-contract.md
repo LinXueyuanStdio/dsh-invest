@@ -131,7 +131,9 @@ export function apply(ctx) {
 - provider 直接 import `dsh-invest-executor-ui`（用户裁定的注册面），不通过
   `ctx.invest`；本包只包含类型 + 注册表，不把 session-ui 拖进 provider。
 - 组件可以用内联样式或自己的 CSS；宿主 token 通过
-  `var(--dsw-alias-*, fallback)` 读取。
+  `var(--dsw-alias-*, fallback)` 读取。盈亏的涨跌色统一读
+  `var(--dsh-invest-up|down, fallback)`（用户选的「红涨绿跌 / 绿涨红跌」），
+  状态色仍走 `--dsw-alias-state-success|error-*`。
 
 ## 5. 回退与渐进迁移
 

@@ -15,6 +15,9 @@ export const SESSION_UI_CSS = `
   --ex-dim: var(--dsw-alias-label-tertiary, #687587);
   --ex-green: var(--dsw-alias-state-success-primary, #0ecb81);
   --ex-red: var(--dsw-alias-state-error-primary, #f6465d);
+  /* 涨跌语义色：跟随宿主的红涨绿跌/绿涨红跌设置；状态色仍用 --ex-green / --ex-red。 */
+  --ex-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
+  --ex-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
   --ex-amber: var(--dsw-alias-state-warn-primary, #f0b90b);
   --ex-blue: var(--dsw-alias-state-business-primary, #5b9cff);
   --ex-violet: #a78bfa;
@@ -1061,8 +1064,8 @@ export const SESSION_UI_CSS = `
   color: var(--ex-muted);
 }
 .dsh-invest-executor-session-trade-kpi-icon svg { width: 13px; height: 13px; }
-.dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-green); }
-.dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-red); }
+.dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-up); }
+.dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-down); }
 .dsh-invest-executor-session-trade-kpi-label {
   min-width: 0;
   overflow: hidden;
@@ -1084,8 +1087,8 @@ export const SESSION_UI_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-green); }
-.dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-red); }
+.dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-up); }
+.dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-down); }
 .dsh-invest-executor-session-trade-kpi-sub {
   overflow: hidden;
   color: var(--ex-dim);
@@ -1094,8 +1097,8 @@ export const SESSION_UI_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh-invest-executor-session-trade-up { color: var(--ex-green) !important; }
-.dsh-invest-executor-session-trade-down { color: var(--ex-red) !important; }
+.dsh-invest-executor-session-trade-up { color: var(--ex-up) !important; }
+.dsh-invest-executor-session-trade-down { color: var(--ex-down) !important; }
 .dsh-invest-executor-session-equity { border: 1px solid var(--ex-line); border-radius: 10px; background: var(--ex-panel); overflow: hidden; }
 .dsh-invest-executor-session-equity header { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--ex-line); }
 .dsh-invest-executor-session-equity header h3 { margin: 0; color: var(--ex-text); font-size: 12px; font-weight: 600; }
@@ -1954,8 +1957,8 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-foot-item[aria-expanded="true"] { background: var(--ex-panel-3); color: var(--ex-text); }
 .dsh-invest-executor-session-foot-item:focus-visible { outline: 2px solid color-mix(in srgb, var(--ex-blue) 55%, transparent); outline-offset: 1px; }
 .dsh-invest-executor-session-foot-item svg { display: block; flex: 0 0 auto; }
-.dsh-invest-executor-session-foot-up { color: var(--ex-green); }
-.dsh-invest-executor-session-foot-down { color: var(--ex-red); }
+.dsh-invest-executor-session-foot-up { color: var(--ex-up); }
+.dsh-invest-executor-session-foot-down { color: var(--ex-down); }
 .dsh-invest-executor-session-foot-sep { color: var(--ex-line-2); }
 .dsh-invest-executor-session-foot-ring { width: 14px; height: 14px; flex: 0 0 auto; }
 .dsh-invest-executor-session-foot-ring-track { fill: none; stroke: var(--ex-line-2); stroke-width: 2; }
@@ -2394,8 +2397,8 @@ export const SESSION_UI_CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dsh-invest-executor-session-pos-up { color: var(--ex-green) !important; }
-.dsh-invest-executor-session-pos-down { color: var(--ex-red) !important; }
+.dsh-invest-executor-session-pos-up { color: var(--ex-up) !important; }
+.dsh-invest-executor-session-pos-down { color: var(--ex-down) !important; }
 .dsh-invest-executor-session-pos-empty { margin: 0; padding: 9px 0 0; color: var(--ex-dim); font-size: 10.5px; }
 .dsh-invest-executor-session-pos-empty-block { display: grid; gap: 3px; padding: 22px 12px; text-align: center; }
 .dsh-invest-executor-session-pos-empty-block b { color: var(--ex-muted); font-size: 11.5px; font-weight: 550; }

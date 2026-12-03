@@ -41,3 +41,10 @@ describe('交易动态样式', () => {
     expect(CSS).toContain('var(--dsw-alias-label-primary, #101827)');
   });
 });
+
+it('盈亏涨跌色取宿主的配色变量', () => {
+  expect(CSS).toContain('--ctx-up: var(--dsh-invest-up,');
+  expect(CSS).toContain('--ctx-down: var(--dsh-invest-down,');
+  expect(CSS).toMatch(/\.dsh-invest-executor-context-pos-pnl\[data-tone="up"\] \{ color: var\(--ctx-up\); \}/);
+  expect(CSS).toMatch(/\.dsh-invest-executor-context-pos-pnl\[data-tone="down"\] \{ color: var\(--ctx-down\); \}/);
+});

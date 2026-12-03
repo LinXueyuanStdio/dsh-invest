@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
-import { InstrumentDetailButton, OrderBook, OrderCardFrame, registerExecutorUi, useOrderBookFeed, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import { InstrumentDetailButton, OrderBook, OrderCardFrame, pnlColorOf, registerExecutorUi, useOrderBookFeed, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 
 const panel: CSSProperties = {
   display: 'grid', gap: 6, padding: '8px 10px',
@@ -130,7 +130,7 @@ function InfowayPositionCard({ position, account, onAction, readOnly }: Position
         <span><span style={sub}>均价</span><br /><b style={strong}>{position.avg}</b></span>
         <span><span style={sub}>标记</span><br /><b style={strong}>{position.mark ?? '—'}</b></span>
         <span><span style={sub}>市值</span><br /><b style={strong}>{Number.isFinite(notional) ? notional.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '—'}</b></span>
-        <span><span style={sub}>盈亏</span><br /><b style={{ ...strong, color: pnl < 0 ? '#d92d4a' : '#079b62' }}>{Number.isFinite(pnl) ? `${pnl > 0 ? '+' : ''}${pnl.toFixed(2)}` : '—'}</b></span>
+        <span><span style={sub}>盈亏</span><br /><b style={{ ...strong, color: pnlColorOf(pnl) }}>{Number.isFinite(pnl) ? `${pnl > 0 ? '+' : ''}${pnl.toFixed(2)}` : '—'}</b></span>
         <span><span style={sub}>占仓</span><br /><b style={strong}>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b></span>
       </div>
       {readOnly === true ? null : <div style={{ ...row, justifyContent: 'flex-end' }}>

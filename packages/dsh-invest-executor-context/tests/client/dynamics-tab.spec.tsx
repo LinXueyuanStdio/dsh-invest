@@ -20,6 +20,9 @@ describe('交易动态页签', () => {
     expect(tree.text()).toContain('11,100.00 USDT');
     expect(tree.text()).toContain('+130.50 USDT');
     expect(tree.queryAll('[data-kpi]')).toHaveLength(4);
+    // 盈亏 KPI 与持仓行都按涨跌方向取色（配色方向由页面上的宿主变量决定）。
+    expect(tree.queryAll('[data-kpi]')[1]?.getAttribute('data-tone')).toBe('up');
+    expect(tree.query('[data-position] .dsh-invest-executor-context-pos-pnl')?.getAttribute('data-tone')).toBe('up');
     expect(tree.queryAll('[data-position]')).toHaveLength(1);
     expect(tree.queryAll('[data-segment]')).toHaveLength(1);
     // 单币种视图里剩下的审批只有已决策的那条。
