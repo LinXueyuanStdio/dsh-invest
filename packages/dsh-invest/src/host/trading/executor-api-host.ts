@@ -3,7 +3,7 @@ import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { SessionLifecycleError } from 'dsh-invest-executor-session';
 import type { TriggerFireResult } from './executor-session-triggers.ts';
-import type { EquityQuery } from './executor-session-equity.ts';
+import type { EquityPage, EquityQuery } from './executor-session-equity.ts';
 
 
 export interface HostRequestLike {
@@ -35,7 +35,7 @@ export interface ExecutorApiHostOptions {
   readonly readEquity?: (
     executorSessionId: string,
     query: EquityQuery,
-  ) => Promise<{ readonly points: readonly { readonly at: number; readonly equity: number; readonly cash: number; readonly positionsValue: number }[] }>;
+  ) => Promise<EquityPage>;
   /** external.webhook 的握手：触发 ID 来自路径，鉴权/去重头交给会话层。 */
   readonly fireWebhook?: (
     executorSessionId: string,
@@ -120,9 +120,18 @@ export function createExecutorRouteHandler(
           response.end(JSON.stringify({ code: 'bad-limit', message: 'limit 必须是正整数' }));
           return true;
         }
+        const beforeRaw = query.get('before');
+        const before = beforeRaw === null ? undefined : Number(beforeRaw);
+        if (before !== undefined && (!Number.isInteger(before) || before <= 0)) {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'bad-before', message: 'before 必须是正整数毫秒时刻' }));
+          return true;
+        }
         const body = await options.readEquity(decodeURIComponent(equity[1]!), {
           ...(agent === undefined || agent === '' ? {} : { agent }),
           ...(account === undefined || account === '' ? {} : { account }),
+          ...(before === undefined ? {} : { before }),
           ...(limit === undefined ? {} : { limit }),
         });
         response.statusCode = 200;

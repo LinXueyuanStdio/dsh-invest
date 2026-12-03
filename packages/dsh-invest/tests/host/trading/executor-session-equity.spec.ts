@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { aggregateEquity, buildEquityHistory, type EquityAccount } from '../../../src/host/trading/executor-session-equity.ts';
+import { aggregateEquity, buildEquityHistory, pageEquity, type EquityAccount } from '../../../src/host/trading/executor-session-equity.ts';
 
 function ev(seq: number, at: number, type: string, data: Record<string, unknown>): ExecutorEvent {
   return { v: 2, seq, at, type, data } as unknown as ExecutorEvent;
@@ -109,6 +109,22 @@ describe('权益历史', () => {
       { at: 2_000, equity: 1_500, cash: 1_000, positionsValue: 500 },
       { at: 3_000, equity: 1_500, cash: 1_000, positionsValue: 500 },
     ]);
+  });
+
+  it('before 游标向更早翻页，并报告 hasOlder', () => {
+    const points = Array.from({ length: 5 }, (_, index) => ({
+      at: index + 1, accountId: 'a', equity: index + 1, cash: index + 1, positionsValue: 0,
+    }));
+    const first = pageEquity(points, { limit: 2 });
+    expect(first.points.map((point) => point.at)).toEqual([4, 5]);
+    expect(first.hasOlder).toBe(true);
+    const second = pageEquity(points, { before: 4, limit: 2 });
+    expect(second.points.map((point) => point.at)).toEqual([2, 3]);
+    expect(second.hasOlder).toBe(true);
+    const last = pageEquity(points, { before: 2, limit: 2 });
+    expect(last.points.map((point) => point.at)).toEqual([1]);
+    expect(last.hasOlder).toBe(false);
+    expect(pageEquity(points, { before: 1 }).points).toEqual([]);
   });
 
   it('不传 limit 时返回全部历史，不再默认截到 500 个点', () => {

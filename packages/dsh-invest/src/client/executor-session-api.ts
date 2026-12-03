@@ -79,7 +79,7 @@ export interface ExecutorEquityPointView {
 
 /** 权益曲线的推送处理面。 */
 export interface ExecutorEquityHandlers {
-  onPoints(points: readonly ExecutorEquityPointView[]): void;
+  onPoints(points: readonly ExecutorEquityPointView[], hasOlder: boolean): void;
   onError?(error: Error): void;
 }
 
@@ -124,6 +124,40 @@ export function subscribeExecutorEquity(
   handlers: ExecutorEquityHandlers,
 ): () => void {
   return executorPort().subscribeEquity(executorSessionId, handlers);
+}
+
+/** 权益曲线的分页读取；`before` 是向更早翻的游标（epoch ms）。 */
+export interface ExecutorEquityQuery {
+  readonly agent?: string;
+  readonly account?: string;
+  readonly before?: number;
+  readonly limit?: number;
+}
+
+/**
+ * 读一页更早的权益点。
+ * @param executorSessionId - 会话 id。
+ * @param query - 账户过滤、游标与页大小。
+ * @returns 这一页与是否还有更早的点。
+ */
+export function readExecutorSessionEquity(
+  executorSessionId: string,
+  query: ExecutorEquityQuery = {},
+): Promise<{ readonly points: readonly ExecutorEquityPointView[]; readonly hasOlder: boolean }> {
+  const params = new URLSearchParams();
+  if (query.agent !== undefined && query.agent !== '') params.set('agent', query.agent);
+  if (query.account !== undefined && query.account !== '') params.set('account', query.account);
+  if (query.before !== undefined) params.set('before', String(query.before));
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  const suffix = params.toString() === '' ? '' : `?${params.toString()}`;
+  return call<{ points?: readonly ExecutorEquityPointView[]; hasOlder?: boolean }>(
+    `/${encodeURIComponent(executorSessionId)}/equity${suffix}`,
+    {},
+    READ_TIMEOUT_MS,
+  ).then((body) => ({
+    points: Array.isArray(body.points) ? body.points : [],
+    hasOlder: body.hasOlder === true,
+  }));
 }
 
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {

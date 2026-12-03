@@ -189,6 +189,37 @@ describe('ExecutorSessionEquityChart', () => {
     view.unmount();
   });
 
+  test('asks for older history when panned to the left edge', async () => {
+    vela.charts.length = 0;
+    const onLoadOlder = vi.fn();
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(10, 1000), point(20, 1010)]} hasOlder onLoadOlder={onLoadOlder} />);
+    await flush(() => {});
+    await flush(() => {});
+    const chart = vela.charts[0]!;
+    const canvas = view.query('[data-testid="session-equity-canvas"]')!;
+    canvas.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    chart.range = { from: 10, to: 12 };
+    canvas.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('keeps the viewport when older points are prepended', async () => {
+    vela.charts.length = 0;
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(10, 1000), point(20, 1010)]} />);
+    await flush(() => {});
+    await flush(() => {});
+    const chart = vela.charts[0]!;
+    view.query('[data-testid="session-equity-canvas"]')?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    chart.range = { from: 15, to: 20 };
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(5, 990), point(10, 1000), point(20, 1010)]} />);
+    await flush(() => {});
+    expect(chart.ranges).toEqual([]);
+    expect(chart.range).toEqual({ from: 15, to: 20 });
+    view.unmount();
+  });
+
   test('refits when backfill adds older points while the viewport covered the old oldest', async () => {
     vela.charts.length = 0;
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(10, 1000), point(20, 1010)]} />);

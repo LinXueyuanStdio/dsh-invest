@@ -21,7 +21,7 @@ import type {
   ExecutorViewEvent,
 } from 'dsh-invest-executor-api';
 import type { KindInfo } from '../../../shared/mux/wire.ts';
-import type { AccountEquityPoint } from '../../trading/executor-session-equity.ts';
+import type { EquityPage } from '../../trading/executor-session-equity.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxHandle, MuxSink } from '../server.ts';
 
@@ -57,7 +57,7 @@ export interface ExecutorPlannerOptions {
    * 合成权益历史；`agentSessionId` 是发起订阅的连接所属的 agent session（解析工作区用）。
    * 缺席时这条 kind 报 `not-implemented`。
    */
-  readonly equityOf?: (sessionId: string, agentSessionId?: string) => Promise<readonly AccountEquityPoint[] | undefined>;
+  readonly equityOf?: (sessionId: string, agentSessionId?: string) => Promise<EquityPage | undefined>;
 }
 
 /** 造一个 `bad-args`：server 会把它折成一条 `err(bad-args)`。 */
@@ -332,10 +332,10 @@ export function createExecutorPlanners(
         const push = async (): Promise<void> => {
           if (stopped) return;
           try {
-            const points = await options.equityOf!(base.key.sessionId, request.sessionId);
-            if (stopped || points === undefined) return;
+            const page = await options.equityOf!(base.key.sessionId, request.sessionId);
+            if (stopped || page === undefined) return;
             sink.status('live');
-            sink.push({ points });
+            sink.push({ points: page.points, hasOlder: page.hasOlder });
           } catch (error) {
             if (stopped) return;
             const code = codeOf(error);

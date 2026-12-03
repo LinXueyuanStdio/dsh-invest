@@ -539,7 +539,8 @@ export interface ExecutorEquityPointView {
 
 /** 权益曲线推送的处理面。 */
 export interface ExecutorEquityHandlers {
-  onPoints(points: readonly ExecutorEquityPointView[]): void;
+  /** `hasOlder` 表示这一帧之前还有更早的点，页面据此决定是否继续向宿主翻页。 */
+  onPoints(points: readonly ExecutorEquityPointView[], hasOlder: boolean): void;
   onError?(error: Error): void;
 }
 
@@ -696,7 +697,7 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
               ...(typeof accountId === 'string' && accountId !== '' ? { accountId } : {}),
             });
           }
-          handlers.onPoints(points);
+          handlers.onPoints(points, record?.['hasOlder'] === true);
         },
         onStatus(status) {
           if (status !== 'down') return;

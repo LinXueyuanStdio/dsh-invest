@@ -212,7 +212,7 @@ import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
-import { aggregateEquity, buildEquityHistory, type AccountEquityPoint } from './host/trading/executor-session-equity.ts';
+import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
 import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
@@ -1118,8 +1118,8 @@ export interface InvestHandlerExtras {
   executorEquity?: (
     hints: WorkspaceHints,
     executorSessionId: string,
-    options: { readonly limit?: number; readonly agent?: string; readonly account?: string },
-  ) => Promise<{ readonly points: readonly { readonly at: number; readonly equity: number; readonly cash: number; readonly positionsValue: number }[] }>;
+    query: EquityQuery,
+  ) => Promise<EquityPage>;
   /** 新执行会话的人工审批决定；缺席时 POST approvals 返回 404。 */
   decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   setExecutorApprovalPolicy?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
@@ -2294,9 +2294,9 @@ export function createInvestHandler(
           fireWebhook: (id: string, triggerId: string, input: { readonly headers: Readonly<Record<string, string | string[] | undefined>>; readonly body?: unknown }) =>
             extras.fireExecutorWebhook!(sessionHintOf(req), id, triggerId, input),
         }),
-        readEquity: (id: string, query: { readonly agent?: string; readonly account?: string; readonly limit?: number }) =>
+        readEquity: (id: string, query: EquityQuery) =>
           extras?.executorEquity === undefined
-            ? Promise.resolve({ points: [] })
+            ? Promise.resolve({ points: [], hasOlder: false })
             : extras.executorEquity({
               ...(sessionHintOf(req) === undefined ? {} : { sessionId: sessionHintOf(req) }),
             }, id, query),
@@ -4438,30 +4438,38 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const executorEquityFor = async (
     hints: WorkspaceHints,
     executorSessionId: string,
-    options: { readonly limit?: number; readonly agent?: string; readonly account?: string } = {},
-  ): Promise<{ points: readonly { at: number; equity: number; cash: number; positionsValue: number }[] }> => {
+    options: { readonly limit?: number; readonly agent?: string; readonly account?: string; readonly before?: number } = {},
+  ): Promise<EquityPage> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
     const points = await equityHistoryFor(root, executorSessionId).catch(() => []);
-    return {
-      points: aggregateEquity(points, {
-        ...(options.account === undefined ? {} : { account: options.account }),
-        ...(options.limit === undefined ? {} : { limit: options.limit }),
-      }),
-    };
+    return pageEquity(points, {
+      ...(options.account === undefined ? {} : { account: options.account }),
+      ...(options.before === undefined ? {} : { before: options.before }),
+      ...(options.limit === undefined ? {} : { limit: options.limit }),
+    });
   };
-  /** mux 的 `exec-equity`：订阅方拿按账户的点，账户筛选留在客户端。 */
+  /**
+   * mux 的 `exec-equity`：首帧只给最近一段（按账户），更早的由 HTTP `before` 分页补。
+   * 账户筛选留在客户端。
+   */
   const executorEquitySeriesFor = async (
     agentSessionId: string | undefined,
     executorSessionId: string,
-  ): Promise<readonly AccountEquityPoint[]> => {
+  ): Promise<EquityPage> => {
     const root = await resolveWorkspace.resolve({
       ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }),
     });
-    return await equityHistoryFor(root, executorSessionId);
+    const points = await equityHistoryFor(root, executorSessionId);
+    const times = [...new Set(points.map((point) => point.at))].sort((left, right) => left - right);
+    const keep = new Set(times.slice(-EQUITY_LIVE_POINTS));
+    return {
+      points: points.filter((point) => keep.has(point.at)),
+      hasOlder: times.length > keep.size,
+    };
   };
   const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi> => {
     const root = await resolveWorkspace.resolve({

@@ -42,6 +42,8 @@ export interface EquityGuide {
 /** 挂载参数。 */
 export interface EquityChartOptions {
   readonly points: readonly EquityPoint[];
+  /** 用户把视口拖到最左缘时求更早的数据；页面自己用 `hasOlder` 决定是否真的发请求。 */
+  readonly onReachStart?: () => void;
   /** 缺省读宿主明暗主题。 */
   readonly theme?: VelaThemeName;
   /** 界面语言;缺省英文。 */
@@ -263,6 +265,30 @@ export async function mountEquityChart(
   // ready 时容器可能还没最终布局；下一拍再框一次，首屏就该看到完整历史。
   const retryFit = setTimeout(() => { if (autoFit) fitAll(); }, 0);
 
+  /*
+   * 拖到最左缘求一页更早的点。Vela 没有 visible-range 事件，所以在拖拽/滚轮
+   * 结束后读一次视口；页面用 `hasOlder` 和请求中的 ref 做去重。
+   */
+  let lastRequestAt = 0;
+  let checkTimer: ReturnType<typeof setTimeout> | undefined;
+  const checkStart = (): void => {
+    if (autoFit) return;
+    const view = chart.getVisibleRange();
+    if (view === null) return;
+    const span = view.to - view.from;
+    if (span <= 0 || view.from > oldestAt + span * 0.12) return;
+    const now = Date.now();
+    if (now - lastRequestAt < 400) return;
+    lastRequestAt = now;
+    options.onReachStart?.();
+  };
+  const scheduleCheck = (): void => {
+    if (checkTimer !== undefined) clearTimeout(checkTimer);
+    checkTimer = setTimeout(() => { checkTimer = undefined; checkStart(); }, 0);
+  };
+  container.addEventListener('pointerup', scheduleCheck);
+  container.addEventListener('wheel', scheduleCheck, { passive: true });
+
   return {
     async setPoints(points) {
       const next = equityBarsOf(points);
@@ -270,10 +296,13 @@ export async function mountEquityChart(
       if (next.length < 2) return;
       const nextAt = next[next.length - 1]!.time;
       const oldest = next[0]!.time;
+      const prepended = oldest < oldestAt;
       const view = chart.getVisibleRange();
       await chart.setMarket({ data: next });
       if (autoFit) {
         fitAll();
+      } else if (prepended) {
+        // 往左补了更早的点：时间轴不动，用户继续往左拖即可，别把视口拉回全局。
       } else if (view !== null) {
         /*
          * 跟随最新:只有视口原来就贴着右端时才平移。用户拖到中间/放大看某一段时
@@ -298,8 +327,11 @@ export async function mountEquityChart(
     fitToAll() { autoFit = true; fitAll(); },
     destroy: () => {
       clearTimeout(retryFit);
+      if (checkTimer !== undefined) clearTimeout(checkTimer);
       container.removeEventListener('wheel', userMoved);
       container.removeEventListener('pointerdown', userMoved);
+      container.removeEventListener('pointerup', scheduleCheck);
+      container.removeEventListener('wheel', scheduleCheck);
       clearCrosshair();
       chart.destroy();
     },

@@ -151,7 +151,10 @@ describe('exec-equity', () => {
       schedule: scheduler.schedule,
       equityOf: async (sessionId) => {
         calls.push(sessionId);
-        return [{ at: 1, accountId: 'a1', equity: 100, cash: 100, positionsValue: 0 }];
+        return {
+          points: [{ at: 1, accountId: 'a1', equity: 100, cash: 100, positionsValue: 0 }],
+          hasOlder: true,
+        };
       },
     });
     const rec = recorder();
@@ -161,7 +164,10 @@ describe('exec-equity', () => {
     const handle = await plan.open(rec.sink);
     await flush();
     expect(calls).toEqual(['es_1']);
-    expect(rec.frames).toEqual([{ points: [{ at: 1, accountId: 'a1', equity: 100, cash: 100, positionsValue: 0 }] }]);
+    expect(rec.frames).toEqual([{
+      points: [{ at: 1, accountId: 'a1', equity: 100, cash: 100, positionsValue: 0 }],
+      hasOlder: true,
+    }]);
 
     journal.push({ type: 'entry', entry: { type: 'fill/fill', seq: 6, time: 2 } });
     await flush();

@@ -46,6 +46,9 @@ export interface ExecutorSessionEquityChartProps {
   readonly loading?: boolean;
   /** 正在从历史文件回填更早的点;只影响标题行的状态,不挡已画出的曲线。 */
   readonly backfilling?: boolean;
+  /** 更早的历史还没取完;图表拖到最左缘时求下一页。 */
+  readonly hasOlder?: boolean;
+  readonly onLoadOlder?: () => void;
   readonly error?: string;
   /** 读取失败时的重试入口;缺省不画按钮。 */
   readonly onRetry?: () => void;
@@ -63,7 +66,7 @@ export interface ExecutorSessionEquityChartProps {
  * @param props - 见 {@link ExecutorSessionEquityChartProps}。
  * @returns 一张卡片;数据不足/不可用时画可断言的说明。
  */
-export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentChange, accounts, account, onAccountChange, loading, backfilling, error, onRetry, startingEquity, fees }: ExecutorSessionEquityChartProps): ReactElement {
+export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentChange, accounts, account, onAccountChange, loading, backfilling, hasOlder, onLoadOlder, error, onRetry, startingEquity, fees }: ExecutorSessionEquityChartProps): ReactElement {
   const canvas = useRef<HTMLDivElement | null>(null);
   const chart = useRef<EquityChartHandle | undefined>(undefined);
   const [mountError, setMountError] = useState<string | undefined>(undefined);
@@ -72,6 +75,11 @@ export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentCh
   const locale = t.locale ?? 'en';
   const localeRef = useRef(locale);
   localeRef.current = locale;
+  /* 拖到最左缘的回调在图表挂载时就要有；用 ref 保持最新，不重建实例。 */
+  const loadOlderRef = useRef(onLoadOlder);
+  loadOlderRef.current = onLoadOlder;
+  const hasOlderRef = useRef(hasOlder);
+  hasOlderRef.current = hasOlder;
   const drawable = points.length >= 2;
   /*
    * 只有这一种组合会真的画 canvas。错误/不可用/首次加载时 canvas 不在树里,
@@ -123,7 +131,12 @@ export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentCh
     void import('../chart/equity-chart.ts').then(async (module) => {
       if (disposed) return;
       try {
-        const handle = await module.mountEquityChart(element, { points, guides, locale: localeRef.current });
+        const handle = await module.mountEquityChart(element, {
+          points,
+          guides,
+          locale: localeRef.current,
+          onReachStart: () => { if (hasOlderRef.current === true) loadOlderRef.current?.(); },
+        });
         if (disposed) { handle.destroy(); return; }
         chart.current = handle;
         // import 期间可能已经切过语言;后赋值的 locale 要补推一次。

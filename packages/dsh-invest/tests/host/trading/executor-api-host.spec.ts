@@ -49,31 +49,45 @@ it('maps a suppressed webhook to 409 and an unknown trigger to 404', async () =>
   }
 });
 
-it('serves sampled equity and forwards agent/account/limit filters', async () => {
+it('serves sampled equity and forwards agent/account/before/limit filters', async () => {
   const calls: unknown[] = [];
   const handler = createExecutorRouteHandler({
     api: {} as ExecutorSessionApi,
     readEquity: async (id, query) => {
       calls.push({ id, query });
-      return { points: [{ at: 1, equity: 10, cash: 10, positionsValue: 0 }] };
+      return { points: [{ at: 1, equity: 10, cash: 10, positionsValue: 0 }], hasOlder: false };
     },
   });
   const { res, body } = recorder();
   const handled = await handler(
-    { method: 'GET', url: '/dsh-invest/executor-sessions/exs_1/equity?agent=agent-1&account=a1&limit=10', headers: {} },
+    { method: 'GET', url: '/dsh-invest/executor-sessions/exs_1/equity?agent=agent-1&account=a1&before=500&limit=10', headers: {} },
     res,
     '/executor-sessions/exs_1/equity',
   );
   expect(handled).toBe(true);
   expect(res.statusCode).toBe(200);
-  expect(calls).toEqual([{ id: 'exs_1', query: { agent: 'agent-1', account: 'a1', limit: 10 } }]);
-  expect(JSON.parse(body())).toEqual({ points: [{ at: 1, equity: 10, cash: 10, positionsValue: 0 }] });
+  expect(calls).toEqual([{ id: 'exs_1', query: { agent: 'agent-1', account: 'a1', before: 500, limit: 10 } }]);
+  expect(JSON.parse(body())).toEqual({ points: [{ at: 1, equity: 10, cash: 10, positionsValue: 0 }], hasOlder: false });
+});
+
+it('rejects a bad equity before cursor before sampling', async () => {
+  const handler = createExecutorRouteHandler({
+    api: {} as ExecutorSessionApi,
+    readEquity: async () => ({ points: [], hasOlder: false }),
+  });
+  const { res } = recorder();
+  await handler(
+    { method: 'GET', url: '/dsh-invest/executor-sessions/exs_1/equity?before=0', headers: {} },
+    res,
+    '/executor-sessions/exs_1/equity',
+  );
+  expect(res.statusCode).toBe(400);
 });
 
 it('rejects a bad equity limit before sampling', async () => {
   const handler = createExecutorRouteHandler({
     api: {} as ExecutorSessionApi,
-    readEquity: async () => ({ points: [] }),
+    readEquity: async () => ({ points: [], hasOlder: false }),
   });
   const { res } = recorder();
   await handler(
