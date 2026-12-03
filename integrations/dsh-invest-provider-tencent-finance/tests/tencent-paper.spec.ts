@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { ExecutorScope, OrderIntent, PaperBar, TradingAccount } from 'dsh-invest';
+import type { ExecutorScope, OrderIntent, PaperBar, PaperBarQuery, TradingAccount } from 'dsh-invest';
 import type { TencentPaperExecutor } from '../src/host/tencent-paper.ts';
 import { tencentManifests } from '../src/shared/manifest.ts';
 
@@ -26,8 +26,10 @@ function scope(
     credentialStore: () => { throw new Error('paper must not read credentials'); },
     paper: {
       async instrument() { return instrument; },
-      async bar(_venue, marketType, instrumentId) {
-        const value = prices[`${marketType}:${instrumentId}`];
+      async bar(query) {
+        const direct = prices[`${query.marketType}:${query.ticker}`];
+        const prefixed = prices[`${query.marketType}:${query.exchange}${query.ticker}`];
+        const value = direct ?? prefixed;
         if (value === undefined) return undefined;
         return typeof value === 'number' ? bar(value) : value;
       },
@@ -87,9 +89,9 @@ describe('Tencent paper 执行器', () => {
       ...base,
       paper: {
         ...base.paper!,
-        async bar(venue: string, market: string, instrumentId: string, tf?: string) {
-          seen.venue = venue; seen.market = market; seen.tf = tf;
-          return base.paper!.bar(venue, market, instrumentId, tf);
+        async bar(query: PaperBarQuery) {
+          seen.venue = query.venue; seen.market = query.marketType; seen.tf = query.timeframe;
+          return base.paper!.bar(query);
         },
       },
     } as ExecutorScope;

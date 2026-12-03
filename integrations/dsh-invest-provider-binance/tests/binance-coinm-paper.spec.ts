@@ -51,8 +51,8 @@ function scope(data: DataOptions = {}): ExecutorScope {
       async instrument() {
         return { contractSize: CONTRACT_SIZE };
       },
-      async bar(_venue, _marketType, instrumentId) {
-        return data.bars?.[binanceCoinmSymbol(instrumentId)];
+      async bar(query) {
+        return data.bars?.[query.ticker];
       },
       async funding() {
         return data.funding?.();

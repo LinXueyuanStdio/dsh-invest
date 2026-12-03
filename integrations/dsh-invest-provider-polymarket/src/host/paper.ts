@@ -118,12 +118,23 @@ export interface PolymarketPaperExecutor extends TradingExecutor {
 export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): PolymarketPaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
+
+  /** 交易面 `polymarket:0x…` → 湖里的 ticker。 */
+  function tickerOf(instrumentId: string): string {
+    const text = instrumentId.trim();
+    return text.startsWith('polymarket:') ? text.slice('polymarket:'.length) : text;
+  }
   const books = new Map<string, ExecutorSessionBook>();
 
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
     if (data === undefined) return fallback;
     try {
-      const bar: PaperBar | undefined = await data.bar(options.venue, options.market, intent.instrumentId);
+      const bar: PaperBar | undefined = await data.bar({
+        venue: options.venue,
+        marketType: options.market,
+        exchange: 'polymarket',
+        ticker: tickerOf(intent.instrumentId),
+      });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
       // 湖没起来/没安装：回落参考价。

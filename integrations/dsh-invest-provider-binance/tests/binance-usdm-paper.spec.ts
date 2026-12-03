@@ -14,6 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, PaperBar, PaperFundingRecord, TradingAccount } from 'dsh-invest';
+import type { PaperBarQuery } from 'dsh-invest';
 import { createBinanceUsdmPaperExecutor } from '../src/host/binance-usdm-paper.ts';
 import { binanceSymbol } from '../src/host/binance-rest.ts';
 import { expectExecutionFailure, expectSyncExecutionFailure } from './helpers.ts';
@@ -49,8 +50,8 @@ function scope(data: DataOptions = {}): ExecutorScope {
     credentialStore: () => { throw new Error('paper executor should not read credentials'); },
     paper: {
       async instrument() { return undefined; },
-      async bar(_venue, _marketType, instrumentId) {
-        return data.bars?.[binanceSymbol(instrumentId)];
+      async bar(query) {
+        return data.bars?.[query.ticker];
       },
       async funding() {
         return data.funding?.();
@@ -168,8 +169,8 @@ describe('Binance paper 执行器', () => {
         ...scope(data),
         paper: {
           async instrument() { return undefined; },
-          async bar(_venue, _marketType, instrumentId) {
-            void instrumentId;
+          async bar(query: PaperBarQuery) {
+            void query;
             return bar(price);
           },
           async funding() { return []; },

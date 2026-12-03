@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { ExecutorScope, OrderIntent, PaperBar, PaperInstrument, TradingAccount } from 'dsh-invest';
+import type { ExecutorScope, OrderIntent, PaperBar, PaperBarQuery, PaperInstrument, TradingAccount } from 'dsh-invest';
 import { createBinanceSpotPaperExecutor } from '../src/host/binance-spot-paper.ts';
 import { expectExecutionFailure, expectSyncExecutionFailure } from './helpers.ts';
 
@@ -35,8 +35,8 @@ function scope(data: DataOptions = {}): ExecutorScope {
     credentialStore: () => { throw new Error('paper executor should not read credentials'); },
     paper: {
       async instrument() { return data.instrument; },
-      async bar(_venue, _marketType, instrumentId) {
-        return data.bars?.[instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase()];
+      async bar(query) {
+        return data.bars?.[query.ticker];
       },
       async funding() { return undefined; },
     },
@@ -281,9 +281,9 @@ describe('执行面封闭码', () => {
       ...base,
       paper: {
         ...base.paper!,
-        async bar(venue: string, market: string, instrumentId: string, tf?: string) {
-          seen.venue = venue; seen.market = market; seen.tf = tf;
-          return base.paper!.bar(venue, market, instrumentId, tf);
+        async bar(query: PaperBarQuery) {
+          seen.venue = query.venue; seen.market = query.marketType; seen.tf = query.timeframe;
+          return base.paper!.bar(query);
         },
       },
     } as ExecutorScope;

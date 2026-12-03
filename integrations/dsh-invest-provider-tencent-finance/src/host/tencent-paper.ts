@@ -198,40 +198,35 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     return symbol;
   }
 
-  /**
-   * 腾讯湖里的 A 股 symbol 是裸 6 位（`600519`），交易面带 `sh/sz/bj` 前缀。
-   * 两种写法都试一次；湖里没有就交给 `matchOf` 的委托价降级。
-   */
-  function lakeSymbolsOf(symbol: string): readonly string[] {
-    if (!/^(?:sh|sz|bj|hk)/i.test(symbol)) return [symbol];
-    const bare = symbol.slice(2);
-    return bare === '' ? [symbol] : [symbol, bare];
+  /** 交易面 ticker（`sh600519`）→ 结构化的湖查询。 */
+  function refOf(symbol: string): { venue: string; marketType: string; exchange: string; ticker: string } {
+    const exchange = symbol.slice(0, 2).toLowerCase();
+    const ticker = symbol.slice(2);
+    return { venue: options.dataVenue, marketType: options.dataMarketType, exchange, ticker };
   }
 
   async function barOf(symbol: string): Promise<PaperBar | undefined> {
     if (data === undefined) return undefined;
-    for (const candidate of lakeSymbolsOf(symbol)) {
-      try {
-        const bar: PaperBar | undefined = await data.bar(options.dataVenue, options.dataMarketType, candidate, options.timeframe);
-        if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar;
-      } catch {
-        // 读不到就用参考价；paper 不因为湖缺数据而拒单。
-      }
+    try {
+      const bar: PaperBar | undefined = await data.bar({
+        ...refOf(symbol),
+        ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+      });
+      if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar;
+    } catch {
+      // 读不到就用参考价；paper 不因为湖缺数据而拒单。
     }
     return undefined;
   }
 
   async function instrumentOf(symbol: string): Promise<PaperInstrument | undefined> {
     if (data === undefined) return undefined;
-    for (const candidate of lakeSymbolsOf(symbol)) {
-      try {
-        const instrument = await data.instrument(options.dataVenue, options.dataMarketType, candidate);
-        if (instrument !== undefined) return instrument;
-      } catch {
-        // 没有 instrument.json 就不做取整。
-      }
+    try {
+      return await data.instrument(refOf(symbol));
+    } catch {
+      // 没有 instrument.json 就不做取整。
+      return undefined;
     }
-    return undefined;
   }
 
   async function priceOf(instrumentId: string, fallback: number): Promise<number> {

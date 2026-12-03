@@ -187,10 +187,10 @@ import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
 import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
-import { paperLakeSymbolOf, paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
+import { paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
-import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
+import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { ExecutionMode, Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
@@ -397,7 +397,7 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
-export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperBar, PaperFundingRecord, PaperInstrument, PaperMarketData, TradingExecutor } from './host/trading/executors.ts';
+export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperMarketData, PaperMarketRef, TradingExecutor } from './host/trading/executors.ts';
 /*
  * 凭据接缝的值与类型一起导出：provider 需要 `createCredentialSeam` /
  * `createSeamCredentialStore` 才能「自己读写」，只给类型等于逼每个 provider 重写一遍
@@ -3504,12 +3504,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 是 `history-not-installed` 还是跳过资金费结算。
    */
 
-  async function paperBarOf(venue: string, marketType: string, instrumentId: string, timeframe?: string): Promise<PaperBar | undefined> {
+  async function paperBarOf(query: PaperBarQuery): Promise<PaperBar | undefined> {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
+    const { venue, marketType, timeframe } = query;
     try {
       const candidates: Array<{ key: SeriesKey; lastTs: number }> = [];
-      for (const symbol of paperLakeSymbolsOf(instrumentId)) {
+      for (const symbol of paperLakeSymbolsOf(query)) {
         const listed = await reader.listSeries({ venue, symbol });
         for (const item of listed) {
           // 摘要自带五段身份；身份列还没回填的行（空串）跳过，与以前解析失败同样处理。
@@ -3545,11 +3546,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   }
 
-  async function paperInstrumentOf(venue: string, marketType: string, instrumentId: string): Promise<PaperInstrument | undefined> {
+  async function paperInstrumentOf(query: PaperInstrumentQuery): Promise<PaperInstrument | undefined> {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
+    const { venue, marketType } = query;
     try {
-      for (const symbol of paperLakeSymbolsOf(instrumentId)) {
+      for (const symbol of paperLakeSymbolsOf(query)) {
         const file = await reader.readInstrument({ venue, marketType, symbol });
         if (file === undefined) continue;
         return {
@@ -3569,25 +3571,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   }
 
-  async function paperFundingOf(
-    venue: string,
-    marketType: string,
-    instrumentId: string,
-    from: number,
-    to: number,
-  ): Promise<readonly PaperFundingRecord[] | undefined> {
+  async function paperFundingOf(query: PaperFundingQuery): Promise<readonly PaperFundingRecord[] | undefined> {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
+    const { venue, marketType, from, to } = query;
     try {
-      const records = await reader.readFunding(
-        { venue, marketType, symbol: paperLakeSymbolOf(instrumentId) },
-        { from, to },
-      );
-      return records.map((record) => ({
-        at: record.eventTime,
-        rate: record.fundingRate,
-        ...(record.markPrice === undefined ? {} : { markPrice: record.markPrice }),
-      }));
+      for (const symbol of paperLakeSymbolsOf(query)) {
+        const records = await reader.readFunding({ venue, marketType, symbol }, { from, to });
+        if (records.length === 0) continue;
+        return records.map((record) => ({
+          at: record.eventTime,
+          rate: record.fundingRate,
+          ...(record.markPrice === undefined ? {} : { markPrice: record.markPrice }),
+        }));
+      }
+      return [];
     } catch {
       return undefined;
     }

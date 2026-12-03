@@ -220,7 +220,13 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     // 有湖时优先读湖(本地、与图表同源);没有湖才走 Infoway 的 history。
     if (data !== undefined) {
       try {
-        const lake = await data.bar(options.venue, options.marketType, symbol, TIMEFRAME);
+        const lake = await data.bar({
+          venue: options.venue,
+          marketType: options.marketType,
+          exchange: options.venue.split('.').pop() ?? '',
+          ticker: symbol,
+          timeframe: TIMEFRAME,
+        });
         if (validBar(lake)) return lake;
       } catch {
         // 湖没起来/没安装:落到 history。

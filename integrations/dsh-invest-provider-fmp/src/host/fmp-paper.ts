@@ -26,6 +26,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { fmpSymbolOf } from './symbol.ts';
 
 /** SEC Section 31 费率：$27.80 / $1,000,000 名义（卖出）。 */
 const SEC_FEE_RATE = 0.0000278;
@@ -135,12 +136,24 @@ export interface FmpPaperExecutor extends TradingExecutor {
 export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
+
+  /** `AAPL` / `fmp:stock:AAPL` → 湖里的 `AAPL`。 */
+  function tickerOf(instrumentId: string): string {
+    const bare = instrumentId.includes(':') ? instrumentId.slice(instrumentId.lastIndexOf(':') + 1) : instrumentId;
+    return fmpSymbolOf(bare) ?? bare;
+  }
   const books = new Map<string, ExecutorSessionBook>();
 
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
     if (data === undefined) return fallback;
     try {
-      const bar: PaperBar | undefined = await data.bar(options.venue, options.marketType, intent.instrumentId, options.timeframe);
+      const bar: PaperBar | undefined = await data.bar({
+        venue: options.venue,
+        marketType: options.marketType,
+        exchange: 'us',
+        ticker: tickerOf(intent.instrumentId),
+        ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+      });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
       // 湖没起来/没安装：回落参考价，paper 不因缺数据拒单。
@@ -269,7 +282,7 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       let instrument: PaperInstrument | undefined;
       try {
-        instrument = await data?.instrument(options.venue, options.marketType, intent.instrumentId);
+        instrument = await data?.instrument({ venue: options.venue, marketType: options.marketType, exchange: 'us', ticker: tickerOf(intent.instrumentId) });
       } catch {
         instrument = undefined;
       }

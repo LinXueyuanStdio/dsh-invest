@@ -154,6 +154,7 @@ export interface SzsePaperExecutor extends TradingExecutor {
 export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
+  const exchange = 'sz';
   const books = new Map<string, ExecutorSessionBook>();
   const rules = options.rules;
 
@@ -168,7 +169,13 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
   async function barOf(instrumentId: string): Promise<PaperBar | undefined> {
     if (data === undefined) return undefined;
     try {
-      const bar: PaperBar | undefined = await data.bar(options.venue, options.marketType, instrumentId, options.timeframe);
+      const bar: PaperBar | undefined = await data.bar({
+        venue: options.venue,
+        marketType: options.marketType,
+        exchange,
+        ticker: instrumentId,
+        ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+      });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar;
     } catch {
       // 湖没起来/没安装：回落参考价。
@@ -332,7 +339,7 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       let instrument: PaperInstrument | undefined;
       try {
-        instrument = await data?.instrument(options.venue, options.marketType, code);
+        instrument = await data?.instrument({ venue: options.venue, marketType: options.marketType, exchange, ticker: code });
       } catch {
         instrument = undefined;
       }

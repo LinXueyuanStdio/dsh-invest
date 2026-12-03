@@ -198,7 +198,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
     if (data === undefined) return cached?.price ?? fallback;
     try {
-      const bar = await data.bar(dataVenue, INVERSE_MARKET, symbol, options.timeframe);
+      const bar = await data.bar({ venue: dataVenue, marketType: INVERSE_MARKET, exchange: 'binance', ticker: symbol, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
       if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
       marks.set(symbol, { at, price: bar.close });
       return bar.close;
@@ -253,7 +253,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       }
       let records: readonly PaperFundingRecord[] | undefined;
       try {
-        records = await data.funding(dataVenue, INVERSE_MARKET, symbol, cursor, at);
+        records = await data.funding({ venue: dataVenue, marketType: INVERSE_MARKET, exchange: 'binance', ticker: symbol, from: cursor, to: at });
       } catch {
         continue;
       }
@@ -422,7 +422,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       let price: number;
       let adjusted: OrderIntent = intent;
       if (data !== undefined) {
-        const bar: PaperBar | undefined = await data.bar(dataVenue, INVERSE_MARKET, binanceCoinmSymbol(intent.instrumentId), options.timeframe);
+        const bar: PaperBar | undefined = await data.bar({ venue: dataVenue, marketType: INVERSE_MARKET, exchange: 'binance', ticker: binanceCoinmSymbol(intent.instrumentId), ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
         if (bar === undefined) {
           const reference = paperPriceOf(intent);
           if (!Number.isFinite(reference) || reference <= 0) throw executionError('rejected', 'binance-paper-price-required');
@@ -431,7 +431,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw paperExecutionError(matched.error);
         price = matched.price;
-        const instrument = await data.instrument(dataVenue, INVERSE_MARKET, binanceCoinmSymbol(intent.instrumentId));
+        const instrument = await data.instrument({ venue: dataVenue, marketType: INVERSE_MARKET, exchange: 'binance', ticker: binanceCoinmSymbol(intent.instrumentId) });
         if (instrument?.contractSize !== undefined && instrument.contractSize > 0) {
           book.contractSize = instrument.contractSize;
         }
