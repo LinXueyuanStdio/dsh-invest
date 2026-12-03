@@ -105,6 +105,21 @@ describe('账户面', () => {
     account.dispose();
   });
 
+  it('读状态只更新快照,不通知订阅者', async () => {
+    const account = createAiAccount({ config: () => CONFIG, fetcher: routes(), openBrowser: async () => true });
+    await account.login('lin', 'secret');
+    let notified = 0;
+    account.subscribe(() => { notified += 1; });
+
+    await account.status({ refresh: true });
+    await account.status({ refresh: true });
+    expect(notified).toBe(0);
+
+    account.recordFailure('ACCOUNT_QUOTA');
+    expect(notified).toBe(1);
+    account.dispose();
+  });
+
   it('登录期间并发读状态也会补上 key,且只建一次', async () => {
     let selfCalls = 0;
     let tokenListCalls = 0;
