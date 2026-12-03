@@ -20,7 +20,7 @@ import type {
   StreamSpec,
 } from 'dsh-invest';
 import { INVERSE_MARKET, marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
-import type { BinanceStream } from './stream.ts';
+import type { BinanceStream } from './channels.ts';
 import { connectBinanceMarketStream, type BinanceMarketOptions } from './market-stream.ts';
 
 /** 契约层周期 → Vela 写法；没有映射时返回 undefined。 */

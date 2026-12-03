@@ -3,7 +3,7 @@
  *
  * Infoway没有盘口推送，只能按 3s 轮询；连接/宽限/重连仍归 Hub。
  *
- * @module dsh-invest-provider-infoway/host/orderbook-stream
+ * @module dsh-invest-provider-infoway/host/stream
  */
 
 import type {
@@ -18,7 +18,7 @@ import type { InfowayDepthReader } from './detail.ts';
 
 const INTERVAL_MS = 3_000;
 
-export interface InfowayOrderBookOptions {
+export interface InfowayStreamOptions {
   readonly detail: InfowayDepthReader;
   readonly intervalMs?: number;
   readonly warn?: (message: string) => void;
@@ -37,7 +37,7 @@ function portOf(init: ConnectionInit, warn: (message: string) => void): DetailPo
  * @param options - detail 切面、轮询间隔与诊断出口。
  * @returns `stream` 切面。
  */
-export function createInfowayOrderBookStream(options: InfowayOrderBookOptions): StreamFacet {
+export function createInfowayStream(options: InfowayStreamOptions): StreamFacet {
   const intervalMs = options.intervalMs ?? INTERVAL_MS;
   const warn = options.warn ?? (() => {});
   return {

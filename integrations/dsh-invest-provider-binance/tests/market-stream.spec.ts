@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionInit, StreamSpec } from 'dsh-invest';
-import { binanceStreams } from '../src/host/stream.ts';
+import { binanceStreams } from '../src/host/channels.ts';
 import { binanceVelaOf } from '../src/shared/manifest.ts';
 import { connectBinanceMarketStream } from '../src/host/market-stream.ts';
 import { connectBinanceMarkets } from '../src/host/stream-driver.ts';

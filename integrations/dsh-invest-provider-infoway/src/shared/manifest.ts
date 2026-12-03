@@ -22,7 +22,7 @@ import type { MarketDecl, VenueManifest } from 'dsh-invest';
 import { readConfig, type InfowaySettings } from '../config.ts';
 import { createInfowayCatalog } from '../host/catalog.ts';
 import { createInfowayDepthReader } from '../host/detail.ts';
-import { createInfowayOrderBookStream } from '../host/orderbook-stream.ts';
+import { createInfowayStream } from '../host/stream.ts';
 import { infowayExecutionFacet } from '../host/execution.ts';
 import { createInfowayHistory } from '../host/history.ts';
 import { createInfowayClient, type InfowayClient } from '../host/http.ts';
@@ -96,7 +96,7 @@ function manifestOf(
         ttlMs: () => settingsOf().catalogTtlMinutes * 60_000,
       }),
       history,
-      stream: createInfowayOrderBookStream({
+      stream: createInfowayStream({
         detail: createInfowayDepthReader(spec, shared),
         ...(options.warn === undefined ? {} : { warn: options.warn }),
       }),

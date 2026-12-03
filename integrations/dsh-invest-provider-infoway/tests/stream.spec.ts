@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { createInfowayOrderBookStream } from '../src/host/orderbook-stream.ts';
+import { createInfowayStream } from '../src/host/stream.ts';
 import type { ConnectionInit, DetailResult, DepthSnapshot, StreamSpec } from 'dsh-invest';
 import type { InfowayDepthReader } from '../src/host/detail.ts';
 
@@ -33,13 +33,13 @@ const detail = (ok = true): InfowayDepthReader => ({
 
 describe('infoway orderbook stream', () => {
   test('caps 只声明 orderbook，connKey 按 symbol 分开', () => {
-    const facet = createInfowayOrderBookStream({ detail: detail() });
+    const facet = createInfowayStream({ detail: detail() });
     expect(facet.caps.channels).toEqual(['orderbook']);
     expect(facet.caps.connKey(spec())).toBe('infoway#orderbook#BTCUSDT');
   });
 
   test('第一次 depth 成功即给一帧', async () => {
-    const facet = createInfowayOrderBookStream({ detail: detail() });
+    const facet = createInfowayStream({ detail: detail() });
     const driver = await facet.connect(init(spec()));
     const iterator = driver.frames[Symbol.asyncIterator]();
     const first = await iterator.next();
@@ -48,7 +48,7 @@ describe('infoway orderbook stream', () => {
   });
 
   test('不接受该标的时 connect 以 not-covered 失败', async () => {
-    const facet = createInfowayOrderBookStream({
+    const facet = createInfowayStream({
       detail: { accepts: () => false, depth: async () => ({ ok: true, data: snapshot, asOf: 1 }) },
     });
     await expect(facet.connect(init(spec()))).rejects.toMatchObject({ code: 'not-covered' });

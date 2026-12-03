@@ -1,16 +1,16 @@
 /**
- * 上交所 K 线推送：一条按 (标的, 周期) 分开的轮询连接，内容不变不发帧。
- * @module tests/bars-stream
+ * 深交所 K 线推送：一条按 (标的, 周期) 分开的轮询连接，内容不变不发帧。
+ * @module tests/stream
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Bar, ConnectionInit, HistoryFacet, StreamSpec } from 'dsh-invest';
-import { createSseBarsStream } from '../src/host/bars-stream.ts';
+import { createSzseStream } from '../src/host/stream.ts';
 
 function spec(timeframe = '1d'): StreamSpec {
   return {
-    key: `sse\u0000sse\u0000etf\u0000510300\u0000${timeframe}\u0000bars`,
-    series: { venue: 'sse', family: 'etf', symbol: '510300', timeframe },
+    key: `szse\u0000szse\u0000etf\u0000510300\u0000${timeframe}\u0000bars`,
+    series: { venue: 'szse', family: 'etf', symbol: '510300', timeframe },
     channel: 'bars',
     session: 'regular',
     workspace: '/ws',
@@ -19,8 +19,8 @@ function spec(timeframe = '1d'): StreamSpec {
 
 function init(specs: readonly StreamSpec[]): ConnectionInit {
   return {
-    connKey: `sse#bars#510300#${specs[0]!.series.timeframe}`,
-    venue: 'sse',
+    connKey: `szse#bars#510300#${specs[0]!.series.timeframe}`,
+    venue: 'szse',
     specs,
     port: { fetchJson: vi.fn() } as unknown as ConnectionInit['port'],
     signal: new AbortController().signal,
@@ -45,18 +45,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('sse K 线 stream', () => {
+describe('szse K 线 stream', () => {
   test('caps 与 connKey', () => {
-    const facet = createSseBarsStream({ history: history(() => []) });
+    const facet = createSzseStream({ history: history(() => []) });
     expect(facet.caps.channels).toEqual(['bars']);
     expect(facet.caps.timeframes).toEqual(['1d', '1w', '1M']);
-    expect(facet.caps.connKey(spec('1d'))).toBe('sse#bars#510300#1d');
-    expect(facet.caps.connKey(spec('1M'))).toBe('sse#bars#510300#1M');
+    expect(facet.caps.connKey(spec('1d'))).toBe('szse#bars#510300#1d');
+    expect(facet.caps.connKey(spec('1M'))).toBe('szse#bars#510300#1M');
   });
 
   test('首帧是图表形态，内容不变不重发', async () => {
     vi.useFakeTimers();
-    const facet = createSseBarsStream({
+    const facet = createSzseStream({
       history: history(() => [bar(86_400_000, 4.151)]),
       activeIntervalMs: 1_000,
     });
@@ -76,7 +76,7 @@ describe('sse K 线 stream', () => {
   });
 
   test('上游说没有这条 K 线时订阅以 not-covered 失败', async () => {
-    const facet = createSseBarsStream({
+    const facet = createSzseStream({
       history: history(() => [], () => Object.assign(new Error('404'), { code: 'not-covered' })),
     });
     await expect(facet.connect(init([spec()]))).rejects.toMatchObject({ code: 'not-covered' });
@@ -85,7 +85,7 @@ describe('sse K 线 stream', () => {
   test('退订后不再读上游', async () => {
     vi.useFakeTimers();
     let calls = 0;
-    const facet = createSseBarsStream({
+    const facet = createSzseStream({
       activeIntervalMs: 1_000,
       history: {
         caps: { timeframes: ['1d'], pageSize: 5000, adjust: ['none'], notCoveredStatus: [] },

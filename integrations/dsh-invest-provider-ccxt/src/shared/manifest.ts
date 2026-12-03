@@ -46,7 +46,7 @@ import { ccxtCredentials, type CredentialStoreFactory } from '../host/exchange.t
 import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf, executorIdFor } from '../host/exchange.ts';
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { createCcxtPaperExecutor } from '../host/paper.ts';
-import { hyperliquidStream } from '../host/stream.ts';
+import { hyperliquidStream } from '../host/channels.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import {
   connectCcxtProBalance, connectCcxtProBars, connectCcxtProBidsAsks, connectCcxtProFundingRate,

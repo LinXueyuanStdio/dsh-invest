@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { binanceStream, binanceStreams, parseBinanceFrame } from '../src/host/stream.ts';
+import { binanceStream, binanceStreams, parseBinanceFrame } from '../src/host/channels.ts';
 
 /** Binance 单流 kline 帧。 */
 function binanceFrame(overrides: Record<string, unknown> = {}): unknown {

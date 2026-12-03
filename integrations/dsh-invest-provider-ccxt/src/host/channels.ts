@@ -3,7 +3,7 @@
  *
  * 频道怎么拼、帧怎么读属于交易所知识；核心只保留 Hub 的 ConnectionDriver。
  *
- * @module dsh-invest-provider-ccxt/host/stream
+ * @module dsh-invest-provider-ccxt/host/channels
  */
 
 import type { FeedBar } from 'dsh-invest';

@@ -14,8 +14,8 @@ import type {
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
-import type { BinanceStream } from './stream.ts';
-import { binanceIntervalOf, parseBinanceFrame, type StreamBar } from './stream.ts';
+import type { BinanceStream } from './channels.ts';
+import { binanceIntervalOf, parseBinanceFrame, type StreamBar } from './channels.ts';
 import { SPOT_MARKET, marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
 
 export const MAX_QUEUED_FRAMES = 1024;
