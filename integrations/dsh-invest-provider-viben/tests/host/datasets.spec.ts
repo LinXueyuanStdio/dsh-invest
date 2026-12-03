@@ -217,7 +217,8 @@ describe('viben:today 卡片元数据', () => {
     const [card] = vibenCardRegistrations();
     expect(vibenCardRegistrations()).toHaveLength(1);
     expect(card).toMatchObject({
-      id: 'viben:today',
+      // 卡片的完整 id 由核心按 `<plugin>:<local>` 拼；provider 只声明 local。
+      local: 'today',
       name: { zh: '今天炒什么', en: "What's hot today" },
       description: { zh: '社区热议与今日话题', en: "Community buzz and today's talking points" },
       defaultSpan: 2,

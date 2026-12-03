@@ -97,8 +97,8 @@ export function sessionView(): ExecutorSessionView {
       openOrders: 1,
       pendingApprovals: 1,
       byAccount: [
-        { executorId: HM, accountId: 'a1', currency: 'USDT', equity: '10000', unrealizedPnl: '120.5', exposure: '3000' },
-        { executorId: HK, accountId: 'a2', currency: 'HKD', equity: '42500', unrealizedPnl: '-80', exposure: '0' },
+        { executorId: HM, accountId: 'a1', mode: 'paper', currency: 'USDT', equity: '10000', unrealizedPnl: '120.5', exposure: '3000' },
+        { executorId: HK, accountId: 'a2', mode: 'live', currency: 'HKD', equity: '42500', unrealizedPnl: '-80', exposure: '0' },
       ],
     },
     approvals: [

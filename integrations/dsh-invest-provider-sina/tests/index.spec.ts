@@ -41,12 +41,12 @@ describe('apply', () => {
 });
 
 describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑定 market:global', () => {
-    const bindings: Array<{ scene: string; sceneVersion: number; source: string; plugin: string }> = [];
+    const bindings: Array<{ scene: string; sceneVersion: number; source: string; plugin: string; adapt?: unknown }> = [];
     const ctx = {
       effect(run: () => (() => void) | void) { run(); },
       invest: {
         provideDatasets() { return () => {}; },
-        provideSceneBinding(binding: { scene: string; sceneVersion: number; source: string; plugin: string }) {
+        provideSceneBinding(binding: { scene: string; sceneVersion: number; source: string; plugin: string; adapt?: unknown }) {
           bindings.push(binding);
           return () => {};
         },

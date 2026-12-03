@@ -25,6 +25,13 @@ function fakeInfo(id: string, marketTypes: readonly string[]): CcxtExchangeInfo 
     perp: marketTypes.some((marketType) => marketType !== 'spot'),
     has: {
       createOrder: true,
+      // 这个假交易所不支持条件单；条件单能力由各自的执行器用例覆盖。
+      createStopOrder: false,
+      createStopLimitOrder: false,
+      createStopMarketOrder: false,
+      createTakeProfitOrder: false,
+      createTrailingPercentOrder: false,
+      createPostOnlyOrder: false,
       cancelOrder: true,
       fetchBalance: true,
       fetchPositions: true,

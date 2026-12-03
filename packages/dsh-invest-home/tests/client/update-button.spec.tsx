@@ -18,15 +18,25 @@ import { flush, mount } from './helpers/kit.ts';
 const t = (key: string, params?: Record<string, string | number>): string =>
   interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
 
+/**
+ * 状态里的通道三项与按钮行为无关；给一份默认值，省得每条用例重复写。
+ * 通道是必填字段(界面要显示「当前通道」)，但用例只关心 phase/allowed。
+ */
+const STATE_DEFAULTS: Pick<InvestUpdateState, 'channel' | 'channelWritable' | 'channelSwitching'> = {
+  channel: 'latest',
+  channelWritable: false,
+  channelSwitching: false,
+};
+
 /** 假更新面。 */
-function makeUpdate(initial: InvestUpdateState = { phase: 'idle', allowed: true }): {
+function makeUpdate(initial: Partial<InvestUpdateState> = {}): {
   face: InvestUpdateFace;
   set(state: InvestUpdateState): void;
   check: ReturnType<typeof vi.fn>;
   start: ReturnType<typeof vi.fn>;
   dismiss: ReturnType<typeof vi.fn>;
 } {
-  let state = initial;
+  let state: InvestUpdateState = { ...STATE_DEFAULTS, phase: 'idle', allowed: true, ...initial };
   const listeners = new Set<() => void>();
   const emit = (): void => { for (const listener of [...listeners]) listener(); };
   const check = vi.fn(async () => {});
@@ -44,6 +54,7 @@ function makeUpdate(initial: InvestUpdateState = { phase: 'idle', allowed: true 
       dismiss,
       dispose: vi.fn(),
       setAllowed(allowed) { state = { ...state, allowed }; emit(); },
+      setChannel: vi.fn(async () => {}),
     },
     set(next) { state = next; emit(); },
     check,
@@ -55,6 +66,7 @@ function makeUpdate(initial: InvestUpdateState = { phase: 'idle', allowed: true 
 /** available 的一份状态。 */
 function availableState(): InvestUpdateState {
   return {
+    ...STATE_DEFAULTS,
     phase: 'available',
     allowed: true,
     check: {
@@ -65,6 +77,7 @@ function availableState(): InvestUpdateState {
       },
       checkedAt: 1,
       cached: false,
+      channel: 'latest',
     },
   };
 }

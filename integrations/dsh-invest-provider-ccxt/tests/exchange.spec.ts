@@ -14,6 +14,12 @@ const INFO: CcxtExchangeInfo = {
   perp: true,
   has: {
     createOrder: true,
+    createStopOrder: false,
+    createStopLimitOrder: false,
+    createStopMarketOrder: false,
+    createTakeProfitOrder: false,
+    createTrailingPercentOrder: false,
+    createPostOnlyOrder: false,
     cancelOrder: true,
     fetchBalance: true,
     fetchPositions: true,

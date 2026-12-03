@@ -75,7 +75,6 @@ describe('provider 形状', () => {
     expect(detail.priority).toBe(40);
     expect(typeof detail.news).toBe('function');
     expect(detail.profile).toBeUndefined();
-    expect(detail.depth).toBeUndefined();
   });
 });
 

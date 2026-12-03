@@ -74,7 +74,6 @@ describe('provider 形状', () => {
     expect(detail.priority).toBe(40);
     expect(typeof detail.profile).toBe('function');
     expect(detail.news).toBeUndefined();
-    expect(detail.depth).toBeUndefined();
   });
 
   test('accepts:加密交易对 true,股票/港股/A 股 false', () => {

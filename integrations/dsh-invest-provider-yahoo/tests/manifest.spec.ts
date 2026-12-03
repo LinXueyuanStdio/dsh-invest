@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EgressPort, HistoryQuery } from 'dsh-invest';
 import { yahooManifests } from '../src/shared/manifest.ts';
+import { yahooHistoryFacet } from '../src/host/venue.ts';
 
 const NOW = Date.UTC(2026, 10, 25, 12);
 
@@ -39,8 +40,12 @@ describe('yahooManifests', () => {
   });
 
   it('history 真的接上了上游（不是空桩）', async () => {
-    const manifest = manifests[0]!;
-    const page = await manifest.facets.history!.fetch({
+    /*
+     * 1m 的保留期是相对**现在**的 7 天：直接拿 manifest 里的 facet 会让固定窗口
+     * 随真实时钟漂出保留期（空页）。所以钉住 now。
+     */
+    const facet = yahooHistoryFacet('us', { now: () => NOW });
+    const page = await facet.fetch({
       series: { venue: 'yahoo.us', family: 'stock', symbol: 'AAPL', timeframe: '1m' },
       from: NOW - 3_600_000,
       to: NOW,
