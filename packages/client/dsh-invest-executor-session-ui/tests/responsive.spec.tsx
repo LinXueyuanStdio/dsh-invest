@@ -138,3 +138,16 @@ it('collapses keyed fold bodies with their own grid rule', () => {
     /\.dsh-invest-executor-session-chat-fold-body \{[^}]*grid-template-rows/,
   );
 });
+
+it('盈亏涨跌色取宿主的配色变量,状态色不跟着换', () => {
+  expect(SESSION_UI_CSS).toContain('--ex-up: var(--dsh-invest-up,');
+  expect(SESSION_UI_CSS).toContain('--ex-down: var(--dsh-invest-down,');
+  for (const cls of ['pos-up', 'pos-down', 'trade-up', 'trade-down', 'foot-up', 'foot-down']) {
+    const rule = new RegExp(`\\.dsh-invest-executor-session-${cls} \\{[^}]*\\}`).exec(SESSION_UI_CSS)?.[0] ?? '';
+    expect(rule).toContain(cls.endsWith('-up') ? 'var(--ex-up)' : 'var(--ex-down)');
+  }
+  expect(SESSION_UI_CSS).toMatch(/\.dsh-invest-executor-session-trade-kpi\[data-tone="up"\] \.dsh-invest-executor-session-trade-kpi-value \{[^}]*var\(--ex-up\)/);
+  expect(SESSION_UI_CSS).toMatch(/\.dsh-invest-executor-session-trade-kpi\[data-tone="down"\] \.dsh-invest-executor-session-trade-kpi-value \{[^}]*var\(--ex-down\)/);
+  // ok/bad 是状态语义,不随涨跌配色对调。
+  expect(SESSION_UI_CSS).toMatch(/\.dsh-invest-executor-session-chat-status\[data-tone="ok"\] \{[^}]*var\(--ex-green\)/);
+});

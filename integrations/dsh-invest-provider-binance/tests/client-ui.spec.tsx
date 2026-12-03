@@ -55,6 +55,24 @@ it('forwards the live order-book subscription into the inner ticket', () => {
   }
 });
 
+it('持仓卡的盈亏色读宿主的涨跌配色', () => {
+  let cleanup: (() => void) | undefined;
+  apply({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const PositionCard = resolveExecutorUi('binance', 'perp').PositionCard!;
+    const props = {
+      executor: { executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper' as const, accountId: 'a1', venue: 'binance', health: 'ok' as const },
+      account: { accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper' as const, venue: 'binance', equity: '1000', currency: 'USDT' },
+      position: { executorId: 'e1', accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const, qty: '1', avg: '100', mark: '110', unrealizedPnl: '10', notional: '110' },
+    };
+    expect(renderToStaticMarkup(<PositionCard {...props} />)).toContain('var(--dsh-invest-up');
+    const losing = { ...props, position: { ...props.position, unrealizedPnl: '-10' } };
+    expect(renderToStaticMarkup(<PositionCard {...losing} />)).toContain('var(--dsh-invest-down');
+  } finally {
+    cleanup?.();
+  }
+});
+
 it('read-only position cards omit the close/protect actions', () => {
   let cleanup: (() => void) | undefined;
   apply({ effect: (fn) => { cleanup = fn(); } });

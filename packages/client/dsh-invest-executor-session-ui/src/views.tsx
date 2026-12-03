@@ -194,7 +194,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
             </header>
             <div className="dsh-invest-executor-session-pos-ribbon">
               <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.totalNotional')}</span><b>{money(t, notional)}</b></div>
-              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.unrealizedPnl')}</span><b className={pnl !== undefined && pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? t('executor.dash') : `${pnl > 0 ? '+' : ''}${money(t, pnl)}`}</b></div>
+              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.unrealizedPnl')}</span><b className={pnl === undefined || pnl === 0 ? '' : pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? t('executor.dash') : `${pnl > 0 ? '+' : ''}${money(t, pnl)}`}</b></div>
               <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.exposure')}</span><b>{money(t, notional)}</b></div>
               <div className="dsh-invest-executor-session-pos-metric">
                 <span>{t('executor.positions.share')}</span>

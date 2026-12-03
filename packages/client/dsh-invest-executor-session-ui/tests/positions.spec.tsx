@@ -97,3 +97,23 @@ it('turns a position action into a seeded order ticket', async () => {
   expect(html).toContain('卖出 / 做空 BTCUSDT');
   expect(html).toContain('data-ticket-position');
 })
+
+it('盈亏方向挂在涨跌类上,为 0 或缺席时不上色', () => {
+  const base = sessionView();
+  const rowOf = (unrealizedPnl?: string) => ({
+    ...base,
+    positions: [{
+      executorId: HM, accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const,
+      qty: '0.05', avg: '68418', mark: '68420.5', notional: '3421.03',
+      ...(unrealizedPnl === undefined ? {} : { unrealizedPnl }),
+    }],
+  });
+  expect(positionsHtml(rowOf('0.13'), [HM])).toContain('dsh-invest-executor-session-pos-up');
+  expect(positionsHtml(rowOf('-0.13'), [HM])).toContain('dsh-invest-executor-session-pos-down');
+  const zero = positionsHtml(rowOf('0'), [HM]);
+  expect(zero).not.toContain('dsh-invest-executor-session-pos-up');
+  expect(zero).not.toContain('dsh-invest-executor-session-pos-down');
+  const missing = positionsHtml(rowOf(), [HM]);
+  expect(missing).not.toContain('dsh-invest-executor-session-pos-up');
+  expect(missing).not.toContain('dsh-invest-executor-session-pos-down');
+});

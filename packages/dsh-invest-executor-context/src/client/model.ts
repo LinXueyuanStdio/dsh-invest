@@ -13,7 +13,7 @@ import type { ApprovalView, ExecutorSessionView, OrderView } from 'dsh-invest-ex
 import type { ExecutorAccountStat } from 'dsh-invest-executor-ui';
 
 /** 语气:只决定颜色,不决定文案。 */
-export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
+export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted' | 'up' | 'down';
 
 const OPEN_ORDER_STATUSES: ReadonlySet<string> = new Set(['new', 'intent', 'submitted', 'ack', 'partial']);
 

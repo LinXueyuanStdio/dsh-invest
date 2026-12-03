@@ -15,6 +15,7 @@ import { useState, type CSSProperties, type ReactElement } from 'react';
 import { createTicketDraft, createTicketModel, Ticket, translatorFor } from 'dsh-invest-executor-ticket';
 import {
   OrderCardFrame,
+  pnlColorOf,
   registerExecutorUi,
   type OrderCardUiProps,
   type PositionCardUiProps,
@@ -168,7 +169,7 @@ function BinancePositionCard({ t, position, account, onAction, readOnly }: Posit
         <span><span style={sub}>{copy.avg}</span><br /><b style={strong}>{position.avg}</b></span>
         <span><span style={sub}>{copy.mark}</span><br /><b style={strong}>{position.mark ?? '—'}</b></span>
         <span><span style={sub}>{copy.value}</span><br /><b style={strong}>{Number.isFinite(notional) ? notional.toLocaleString(numberLocale(t?.locale), { maximumFractionDigits: 2 }) : '—'}</b></span>
-        <span><span style={sub}>{copy.pnl}</span><br /><b style={{ ...strong, color: pnl < 0 ? 'var(--dsw-alias-state-error-primary, #d92d4a)' : 'var(--dsw-alias-state-success-primary, #079b62)' }}>{pnlText}</b></span>
+        <span><span style={sub}>{copy.pnl}</span><br /><b style={{ ...strong, color: pnlColorOf(pnl) }}>{pnlText}</b></span>
         <span><span style={sub}>{copy.share}</span><br /><b style={strong}>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b></span>
       </div>
       {readOnly === true ? null : <div style={{ ...row, justifyContent: 'flex-end' }}>

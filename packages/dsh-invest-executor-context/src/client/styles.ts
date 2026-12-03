@@ -21,6 +21,9 @@ export const DYNAMICS_CSS = `
   --ctx-dim: var(--dsw-alias-label-tertiary, #8794a6);
   --ctx-ok: var(--dsw-alias-state-success-primary, #079b62);
   --ctx-bad: var(--dsw-alias-state-error-primary, #d92d4a);
+  /* 盈亏的涨跌色跟随宿主设置；ok/bad 仍是状态语义。 */
+  --ctx-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #d92d4a));
+  --ctx-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #079b62));
   --ctx-warn: var(--dsw-alias-state-warn-primary, #b7791f);
   --ctx-info: var(--dsw-alias-state-business-primary, #2f6fed);
   --ctx-seg-1: #5b8def;
@@ -162,8 +165,8 @@ export const DYNAMICS_CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dsh-invest-executor-context-kpi[data-tone="ok"] .dsh-invest-executor-context-kpi-value { color: var(--ctx-ok); }
-.dsh-invest-executor-context-kpi[data-tone="bad"] .dsh-invest-executor-context-kpi-value { color: var(--ctx-bad); }
+.dsh-invest-executor-context-kpi[data-tone="up"] .dsh-invest-executor-context-kpi-value { color: var(--ctx-up); }
+.dsh-invest-executor-context-kpi[data-tone="down"] .dsh-invest-executor-context-kpi-value { color: var(--ctx-down); }
 .dsh-invest-executor-context-kpi[data-tone="warn"] .dsh-invest-executor-context-kpi-value { color: var(--ctx-warn); }
 .dsh-invest-executor-context-kpi-sub {
   color: var(--ctx-dim);
@@ -323,8 +326,8 @@ export const DYNAMICS_CSS = `
 }
 .dsh-invest-executor-context-currency-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-invest-executor-context-currency-pnl { text-align: right; white-space: nowrap; }
-.dsh-invest-executor-context-currency-pnl[data-tone="ok"] { color: var(--ctx-ok); }
-.dsh-invest-executor-context-currency-pnl[data-tone="bad"] { color: var(--ctx-bad); }
+.dsh-invest-executor-context-currency-pnl[data-tone="up"] { color: var(--ctx-up); }
+.dsh-invest-executor-context-currency-pnl[data-tone="down"] { color: var(--ctx-down); }
 
 /* ── 持仓 ─────────────────────────────────────────────────────────── */
 .dsh-invest-executor-context-positions { display: flex; flex-direction: column; }
@@ -371,8 +374,8 @@ export const DYNAMICS_CSS = `
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.dsh-invest-executor-context-pos-pnl[data-tone="ok"] { color: var(--ctx-ok); }
-.dsh-invest-executor-context-pos-pnl[data-tone="bad"] { color: var(--ctx-bad); }
+.dsh-invest-executor-context-pos-pnl[data-tone="up"] { color: var(--ctx-up); }
+.dsh-invest-executor-context-pos-pnl[data-tone="down"] { color: var(--ctx-down); }
 
 /* ── 待处理 ───────────────────────────────────────────────────────── */
 .dsh-invest-executor-context-pending { display: flex; flex-direction: column; }
