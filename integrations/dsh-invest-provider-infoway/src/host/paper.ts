@@ -128,14 +128,27 @@ function validBar(bar: PaperBar | undefined): bar is PaperBar {
  * 交易面可能是 `infoway.us:AAPL.US`,也可能已经是裸 ticker。只剥自己的前缀;
  * 别的 venue 的标的是 `not-covered`,不拿它去问本包的 history。
  */
+const VENUE_SUFFIX: Readonly<Record<string, RegExp>> = {
+  'infoway.us': /\.US$/i,
+  'infoway.hk': /\.HK$/i,
+  'infoway.cn': /\.(?:SH|SZ)$/i,
+  'infoway.jp': /\.JP$/i,
+  'infoway.in': /\.IN$/i,
+  'infoway.kr': /\.KS$/i,
+  'infoway.tw': /\.TW$/i,
+};
+
 function symbolOf(venue: string, instrumentId: string): { readonly symbol: string } | { readonly error: string } {
   const text = instrumentId.trim();
   const at = text.indexOf(':');
-  if (at <= 0) return { symbol: text };
-  const head = text.slice(0, at).trim().toLowerCase();
-  if (head !== venue.toLowerCase()) return { error: 'history-venue-mismatch' };
-  const symbol = text.slice(at + 1).trim();
-  return symbol === '' ? { error: 'history-venue-mismatch' } : { symbol };
+  const symbol = at <= 0 ? text : text.slice(at + 1).trim();
+  if (at > 0) {
+    const head = text.slice(0, at).trim().toLowerCase();
+    if (head !== venue.toLowerCase()) return { error: 'history-venue-mismatch' };
+  }
+  const suffix = VENUE_SUFFIX[venue];
+  if (symbol === '' || (suffix !== undefined && !suffix.test(symbol))) return { error: 'history-venue-mismatch' };
+  return { symbol };
 }
 
 /**

@@ -4,12 +4,14 @@
  * 与 Binance 不同，这里的关键约束是**交易所规则**，不是合约：
  *
  * - A 股：100 股一手、T+1（当天买入当天不能卖）、涨跌停（主板 10%、创业板/科创板 20%）、
- *   佣金（万三、最低 5 元）、卖出印花税（千一）、过户费（十万分之一）。
+ *   佣金（万三、最低 5 元）、卖出印花税（万五）、过户费（十万分之一）。
+ * - ETF 与 A 股同规则，但免印花税与过户费。
  * - 港股：一手是**每只票自己的**（100/500/1000 不等，缺省 100）、T+0、双边印花税（千一）、
  *   佣金（万三、最低 5 港币）、交易费 + 征费。
  *
  * 价格只读本地湖：`dataVenue/dataMarketType` 允许「tencent.sh」这类执行器去
- * `tencent/stock` 取同一份行情；拿不到 bar 时按参考价成交，不偷偷读实时行情。
+ * `tencent/stock` 取同一份行情。市价按收盘价；限价要等 bar 的 low/high 穿过，
+ * 成交价取限价；拿不到 bar 时才退到委托价，不偷偷读实时行情。
  *
  * @module dsh-invest-provider-tencent-finance/host/tencent-paper
  */
@@ -25,6 +27,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { tencentAshareSymbolOf, tencentHkSymbolOf } from './symbol.ts';
 
 /** 币种：A 股/ETF 用人民币，港股用港币。 */
 export type TencentPaperCurrency = 'CNY' | 'HKD';
@@ -115,9 +118,9 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function localDay(at: number): string {
-  const date = new Date(at);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+/** 交易所日期（UTC+8）：T+1 的「当天」不能跟着用户的本地时区走。 */
+function shanghaiDay(at: number): string {
+  return new Date(at + 8 * 3_600_000).toISOString().slice(0, 10);
 }
 
 function parseState(raw: unknown): ExecutorSessionBook | undefined {
@@ -128,7 +131,7 @@ function parseState(raw: unknown): ExecutorSessionBook | undefined {
   const positions: Record<string, PositionState> = {};
   const marks: Record<string, number> = {};
   for (const row of value['positions']) {
-    if (typeof row !== 'object' || row === null) continue;
+    if (typeof row !== 'object' || row === null) return undefined;
     const position = row as Record<string, unknown>;
     const instrumentId = position['instrumentId'];
     const qty = position['qty'];
@@ -174,15 +177,80 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
   const books = new Map<string, ExecutorSessionBook>();
   const rules = options.rules;
 
-  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
-    if (data === undefined) return fallback;
-    try {
-      const bar: PaperBar | undefined = await data.bar(options.dataVenue, options.dataMarketType, intent.instrumentId, options.timeframe);
-      if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
-    } catch {
-      // 读不到就用参考价；paper 不因为湖缺数据而拒单。
+  /** 订单里的 ticker：去掉可选的 venue 段。 */
+  function tickerOf(instrumentId: string): string {
+    return (instrumentId.trim().split(':').at(-1) ?? '').trim();
+  }
+
+  /** 子 venue 只接本交易所的票；主 venue 接全部 A 股/ETF，港股另有 venue。 */
+  function symbolOf(instrumentId: string): string {
+    const ticker = tickerOf(instrumentId);
+    if (options.venue === 'tencent.hk') {
+      const hk = tencentHkSymbolOf(ticker);
+      if (hk === undefined) throw Object.assign(new Error('instrument-venue-mismatch'), { code: 'not-covered' });
+      return hk;
     }
-    return fallback;
+    const symbol = tencentAshareSymbolOf(ticker);
+    const sub = options.venue.startsWith('tencent.') ? options.venue.slice('tencent.'.length) : undefined;
+    if (symbol === undefined || (sub !== undefined && !symbol.startsWith(sub))) {
+      throw Object.assign(new Error('instrument-venue-mismatch'), { code: 'not-covered' });
+    }
+    return symbol;
+  }
+
+  /**
+   * 腾讯湖里的 A 股 symbol 是裸 6 位（`600519`），交易面带 `sh/sz/bj` 前缀。
+   * 两种写法都试一次；湖里没有就交给 `matchOf` 的委托价降级。
+   */
+  function lakeSymbolsOf(symbol: string): readonly string[] {
+    if (!/^(?:sh|sz|bj|hk)/i.test(symbol)) return [symbol];
+    const bare = symbol.slice(2);
+    return bare === '' ? [symbol] : [symbol, bare];
+  }
+
+  async function barOf(symbol: string): Promise<PaperBar | undefined> {
+    if (data === undefined) return undefined;
+    for (const candidate of lakeSymbolsOf(symbol)) {
+      try {
+        const bar: PaperBar | undefined = await data.bar(options.dataVenue, options.dataMarketType, candidate, options.timeframe);
+        if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar;
+      } catch {
+        // 读不到就用参考价；paper 不因为湖缺数据而拒单。
+      }
+    }
+    return undefined;
+  }
+
+  async function instrumentOf(symbol: string): Promise<PaperInstrument | undefined> {
+    if (data === undefined) return undefined;
+    for (const candidate of lakeSymbolsOf(symbol)) {
+      try {
+        const instrument = await data.instrument(options.dataVenue, options.dataMarketType, candidate);
+        if (instrument !== undefined) return instrument;
+      } catch {
+        // 没有 instrument.json 就不做取整。
+      }
+    }
+    return undefined;
+  }
+
+  async function priceOf(instrumentId: string, fallback: number): Promise<number> {
+    const bar = await barOf(tickerOf(instrumentId));
+    return bar?.close ?? fallback;
+  }
+
+  /** 按 bar 撮合：市价取收盘价；限价要等振幅穿过，成交价就是限价。 */
+  function matchOf(intent: OrderIntent, bar: PaperBar | undefined): { readonly price: number } | { readonly error: string } {
+    if (intent.type === 'market') {
+      if (bar !== undefined) return { price: bar.close };
+      return Number.isFinite(intent.referencePrice) && intent.referencePrice > 0
+        ? { price: intent.referencePrice }
+        : { error: 'price-required' };
+    }
+    if (!Number.isFinite(intent.limitPrice) || intent.limitPrice <= 0) return { error: 'paper-limit-price-required' };
+    if (bar === undefined) return { price: intent.limitPrice };
+    const crossed = intent.side === 'buy' ? bar.low <= intent.limitPrice : bar.high >= intent.limitPrice;
+    return crossed ? { price: intent.limitPrice } : { error: 'paper-limit-not-crossed' };
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
@@ -210,12 +278,12 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
    *
    * ST 只能从标的名称判（ticker 里没有），所以没有 name 时按板块给。
    */
-  function limitBpsOf(instrumentId: string, name: string | undefined): number | undefined {
+  function limitBpsOf(symbol: string, name: string | undefined): number | undefined {
     if (rules.priceLimitBps === undefined) return undefined;
+    // 创业板/科创板与北交所的 ST 仍走各自板块的幅度；ST 5% 只落在主板。
+    if (symbol.startsWith('bj')) return 3_000;
+    if (symbol.startsWith('sh68') || symbol.startsWith('sz30')) return 2_000;
     if (name !== undefined && /^\*?ST/i.test(name.replace(/\s/g, ''))) return 500;
-    const id = instrumentId.toLowerCase();
-    if (id.startsWith('bj')) return 3_000;
-    if (id.startsWith('sh68') || id.startsWith('sz30')) return 2_000;
     return rules.priceLimitBps;
   }
 
@@ -245,24 +313,24 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
   }
 
   function applyFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
-    const day = localDay(at);
+    const day = shanghaiDay(at);
     const current = book.positions[intent.instrumentId];
     const held = current?.qty ?? 0;
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
     const notional = intent.qty * price;
-    if (intent.reduceOnly === true || intent.side === 'sell') {
+    if (intent.side === 'sell') {
+      if (intent.qty > Math.max(0, held)) {
+        throw Object.assign(new Error('insufficient-position'), { code: 'rejected' });
+      }
       // T+1：当天买入的部分不能卖（A 股/ETF）；跨日先清 boughtToday。
       const sameDayBought = rules.t1 && current !== undefined && current.boughtDay === day ? current.boughtToday : 0;
-      if (intent.side === 'sell' && intent.qty > Math.max(0, held - sameDayBought)) {
+      if (intent.qty > Math.max(0, held - sameDayBought)) {
         throw Object.assign(new Error('t1-not-sellable'), { code: 'rejected' });
       }
     }
     const fee = feeOf(notional, intent.side);
     if (intent.side === 'buy' && notional + fee > book.cash) {
       throw Object.assign(new Error('insufficient-funds'), { code: 'rejected' });
-    }
-    if (intent.side === 'sell' && Math.abs(signed) > Math.max(0, held)) {
-      throw Object.assign(new Error('insufficient-position'), { code: 'rejected' });
     }
     if (current === undefined) {
       book.positions[intent.instrumentId] = {
@@ -317,7 +385,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     let unrealized = 0;
     const positions: HoldingView[] = [];
     for (const [instrumentId, position] of Object.entries(book.positions)) {
-      const mark = await priceOf({ instrumentId } as OrderIntent, book.marks[instrumentId] ?? position.avgPrice);
+      const mark = await priceOf(instrumentId, book.marks[instrumentId] ?? position.avgPrice);
       book.marks[instrumentId] = mark;
       unrealized += (mark - position.avgPrice) * position.qty;
       positions.push({
@@ -357,25 +425,25 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     async place(intent, account) {
       const book = bookOf(account, intent.executorSessionId);
       const at = now();
-      const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      const price = await priceOf(intent, reference);
+      const symbol = symbolOf(intent.instrumentId);
+      const matched = matchOf(intent, await barOf(symbol));
+      if ('error' in matched) {
+        throw Object.assign(new Error(matched.error), { code: 'rejected' });
+      }
+      const price = matched.price;
       if (!Number.isFinite(price) || price <= 0) {
         throw Object.assign(new Error('price-required'), { code: 'rejected' });
       }
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) {
         throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       }
-      let instrument: PaperInstrument | undefined;
-      try {
-        instrument = await data?.instrument(options.dataVenue, options.dataMarketType, intent.instrumentId);
-      } catch {
-        instrument = undefined;
-      }
+      const instrument = await instrumentOf(symbol);
       const sized = sizeOf(instrument, intent.qty, price);
       if ('error' in sized) {
         throw Object.assign(new Error(sized.error), { code: 'rejected' });
       }
-      checkPriceLimit(sized.price, reference, limitBpsOf(intent.instrumentId, instrument?.name));
+      const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      checkPriceLimit(sized.price, reference, limitBpsOf(symbol, instrument?.name));
       return applyFill(book, { ...intent, qty: sized.qty }, sized.price, at);
     },
 
@@ -424,7 +492,8 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
 
     restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      if (parsed !== undefined) books.set(executorSessionId, parsed);
+      if (parsed === undefined) throw Object.assign(new Error('state-corrupt'), { code: 'venue-error' });
+      books.set(executorSessionId, parsed);
     },
   };
 }

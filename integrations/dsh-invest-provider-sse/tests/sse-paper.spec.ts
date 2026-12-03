@@ -14,7 +14,7 @@ function bar(price: number): PaperBar {
   return { at: T0, open: price, high: price, low: price, close: price };
 }
 
-function scope(prices: Readonly<Record<string, number>> = {}): ExecutorScope {
+function scope(prices: Readonly<Record<string, number | PaperBar>> = {}): ExecutorScope {
   return {
     root: '/tmp/sse-paper',
     now: () => T0,
@@ -23,8 +23,9 @@ function scope(prices: Readonly<Record<string, number>> = {}): ExecutorScope {
     paper: {
       async instrument() { return { stepSize: 100, minQty: 100 }; },
       async bar(_venue, _marketType, instrumentId) {
-        const price = prices[instrumentId];
-        return price === undefined ? undefined : bar(price);
+        const value = prices[instrumentId];
+        if (value === undefined) return undefined;
+        return typeof value === 'number' ? bar(value) : value;
       },
       async funding() { return []; },
     },
@@ -50,6 +51,21 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   } as OrderIntent;
 }
 
+function limitIntent(limitPrice: number, overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
+  return {
+    clientOrderId: 'c1',
+    executorSessionId: 'es1',
+    accountId: 'a1',
+    instrumentId: '510050',
+    side: 'buy',
+    type: 'limit',
+    qty: 100,
+    limitPrice,
+    basis: 'sig',
+    ...overrides,
+  } as OrderIntent;
+}
+
 /**
  * 从 manifest 投影出 ETF paper 执行器。
  *
@@ -62,7 +78,7 @@ function executorOf(scopeValue: ExecutorScope): SsePaperExecutor {
   return manifest.facets.execution!.createIn!('paper', 'etf', scopeValue) as SsePaperExecutor;
 }
 
-function paperOf(prices: Readonly<Record<string, number>> = {}) {
+function paperOf(prices: Readonly<Record<string, number | PaperBar>> = {}) {
   return executorOf(scope(prices));
 }
 
@@ -96,6 +112,66 @@ describe('SSE ETF paper 执行器', () => {
 
     const bad = paperOf({ '510050': 11.5 });
     await expect(bad.place(intent(), account())).rejects.toMatchObject({ message: 'price-limit-exceeded' });
+  });
+
+  it('限价单要等 bar 振幅穿过，成交价取限价', async () => {
+    const ex = paperOf({ '510050': { at: T0, open: 10, high: 10.2, low: 9.8, close: 10 } });
+    const fill = await ex.place(limitIntent(9.9), account());
+    expect(fill.price).toBe(9.9);
+    await expect(ex.place(limitIntent(9.7, { clientOrderId: 'c2' }), account()))
+      .rejects.toMatchObject({ message: 'paper-limit-not-crossed' });
+  });
+
+  it('限价卖出在 high 穿过时按限价成交', async () => {
+    const buy = paperOf({ '510050': 10 });
+    await buy.place(intent(), account());
+    const day2 = { ...scope({ '510050': { at: T0, open: 10, high: 10.2, low: 9.9, close: 10 } }), now: () => T0 + 86_400_000 } as ExecutorScope;
+    const sellEx = executorOf(day2);
+    sellEx.restoreState('es1', buy.readState('es1'));
+    const sell = await sellEx.place(limitIntent(10.1, { clientOrderId: 'c2', side: 'sell' }), account());
+    expect(sell.price).toBe(10.1);
+  });
+
+  it('资金不足与持仓不足分开报错', async () => {
+    const poor = paperOf({ '510050': 10 });
+    await expect(poor.place(intent(), account(500))).rejects.toMatchObject({ message: 'insufficient-funds' });
+    const empty = paperOf({ '510050': 10 });
+    await expect(empty.place(intent({ side: 'sell' }), account())).rejects.toMatchObject({ message: 'insufficient-position' });
+    const ex = paperOf({ '510050': 10 });
+    await ex.place(intent(), account());
+    await expect(ex.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 100 }), account()))
+      .rejects.toMatchObject({ message: 't1-not-sellable' });
+  });
+
+  it('标的必须是本 venue 的 6 位代码', async () => {
+    const ex = paperOf({ '510050': 10 });
+    await expect(ex.place(intent({ instrumentId: 'AAPL' }), account()))
+      .rejects.toMatchObject({ code: 'not-covered', message: 'sse-paper-instrument-invalid' });
+    await expect(ex.place(intent({ instrumentId: 'szse:510050' }), account()))
+      .rejects.toMatchObject({ code: 'not-covered' });
+    await expect(ex.place(intent({ instrumentId: '159915' }), account()))
+      .rejects.toMatchObject({ code: 'not-covered' });
+  });
+
+  it('没有 bar 时市价按参考价成交', async () => {
+    const ex = paperOf();
+    const fill = await ex.place(intent(), account());
+    expect(fill.price).toBe(10);
+  });
+
+  it('坏 checkpoint 抛错，不静默清空账本', () => {
+    const ex = paperOf({ '510050': 10 });
+    expect(() => ex.restoreState('es1', { cash: 'nope' })).toThrow(/state-corrupt/);
+  });
+
+  it('T+1 按上海日期跨日，不跟本地时区', async () => {
+    const buyScope = { ...scope({ '510050': 10 }), now: () => Date.parse('2026-11-18T15:59:00Z') } as ExecutorScope;
+    const buy = executorOf(buyScope);
+    await buy.place(intent(), account());
+    const sellScope = { ...scope({ '510050': 10 }), now: () => Date.parse('2026-11-18T16:01:00Z') } as ExecutorScope;
+    const sellEx = executorOf(sellScope);
+    sellEx.restoreState('es1', buy.readState('es1'));
+    await expect(sellEx.place(intent({ clientOrderId: 'c2', side: 'sell' }), account())).resolves.toBeDefined();
   });
 
   it('卖出无印花税，checkpoint equity 用最新 mark', async () => {

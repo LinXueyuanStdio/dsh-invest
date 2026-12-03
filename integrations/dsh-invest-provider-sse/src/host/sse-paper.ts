@@ -1,15 +1,15 @@
 /**
  * 上交所 ETF 的本地模拟盘执行器（`paper:sse:etf`）。
  *
- * 上交所只提供 **日线**，所以成交价取湖里最后一根已安装日线的收盘价（EOD 假设），
- * 不假装有盘口。规则按境内 ETF 现货：
+ * 交易所只提供 **日线**：市价按最后一根已安装日线的收盘价成交（EOD 假设）；
+ * 限价要等这根 bar 的 low/high 穿过，成交价取限价。不假装有盘口。规则按境内 ETF 现货：
  *
  * - 100 份一手；T+1（当天买入当天不能卖）。
  * - 涨跌停 10%（ETF 跟随标的指数，主板按 10% 处理；跨境/债券 ETF 另有规则，此处不细分）。
  * - 佣金万三、最低 5 元；**ETF 免印花税、免过户费**（与股票不同）。
  * - 现金账户不能做空；卖出不能超过持仓（且受 T+1 限制）。
  *
- * 数据只读湖：没有已安装日线时回落到 `intent` 的参考价。
+ * 数据只读湖：没有已安装日线时回落到 `intent` 的参考价（限价单回落限价）。
  *
  * @module dsh-invest-provider-sse/host/sse-paper
  */
@@ -92,9 +92,9 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function localDay(at: number): string {
-  const date = new Date(at);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+/** 交易所日期（UTC+8）：T+1 的「当天」不能跟着用户的本地时区走。 */
+function shanghaiDay(at: number): string {
+  return new Date(at + 8 * 3_600_000).toISOString().slice(0, 10);
 }
 
 function sessionIdOf(intent: OrderIntent): string {
@@ -111,7 +111,7 @@ function parseState(raw: unknown): ExecutorSessionBook | undefined {
   const positions: Record<string, PositionState> = {};
   const marks: Record<string, number> = {};
   for (const row of value['positions']) {
-    if (typeof row !== 'object' || row === null) continue;
+    if (typeof row !== 'object' || row === null) return undefined;
     const position = row as Record<string, unknown>;
     const instrumentId = position['instrumentId'];
     const qty = position['qty'];
@@ -157,15 +157,42 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
   const books = new Map<string, ExecutorSessionBook>();
   const rules = options.rules;
 
-  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
-    if (data === undefined) return fallback;
+  /** 订单里的 6 位代码；带别的 venue 前缀一律拒。 */
+  function codeOf(instrumentId: string): string | undefined {
+    const parts = instrumentId.trim().split(':');
+    if (parts.length >= 2 && parts[0]!.trim().toLowerCase() !== 'sse') return undefined;
+    const code = (parts.at(-1) ?? '').trim();
+    return /^5\d{5}$/.test(code) ? code : undefined;
+  }
+
+  async function barOf(instrumentId: string): Promise<PaperBar | undefined> {
+    if (data === undefined) return undefined;
     try {
-      const bar: PaperBar | undefined = await data.bar(options.venue, options.marketType, intent.instrumentId, options.timeframe);
-      if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
+      const bar: PaperBar | undefined = await data.bar(options.venue, options.marketType, instrumentId, options.timeframe);
+      if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar;
     } catch {
       // 湖没起来/没安装：回落参考价。
     }
-    return fallback;
+    return undefined;
+  }
+
+  async function priceOf(instrumentId: string, fallback: number): Promise<number> {
+    const bar = await barOf(instrumentId);
+    return bar?.close ?? fallback;
+  }
+
+  /** 按 bar 撮合：市价取收盘价；限价要等振幅穿过，成交价就是限价。 */
+  function matchOf(intent: OrderIntent, bar: PaperBar | undefined): { readonly price: number } | { readonly error: string } {
+    if (intent.type === 'market') {
+      if (bar !== undefined) return { price: bar.close };
+      return Number.isFinite(intent.referencePrice) && intent.referencePrice > 0
+        ? { price: intent.referencePrice }
+        : { error: 'price-required' };
+    }
+    if (!Number.isFinite(intent.limitPrice) || intent.limitPrice <= 0) return { error: 'paper-limit-price-required' };
+    if (bar === undefined) return { price: intent.limitPrice };
+    const crossed = intent.side === 'buy' ? bar.low <= intent.limitPrice : bar.high >= intent.limitPrice;
+    return crossed ? { price: intent.limitPrice } : { error: 'paper-limit-not-crossed' };
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
@@ -206,15 +233,15 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
   }
 
   function applyFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
-    const day = localDay(at);
+    const day = shanghaiDay(at);
     const current = book.positions[intent.instrumentId];
     const held = current?.qty ?? 0;
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
     const notional = intent.qty * price;
     if (intent.side === 'sell') {
+      if (intent.qty > Math.max(0, held)) throw Object.assign(new Error('insufficient-position'), { code: 'rejected' });
       const sameDayBought = rules.t1 && current !== undefined && current.boughtDay === day ? current.boughtToday : 0;
       if (intent.qty > Math.max(0, held - sameDayBought)) throw Object.assign(new Error('t1-not-sellable'), { code: 'rejected' });
-      if (intent.qty > Math.max(0, held)) throw Object.assign(new Error('insufficient-position'), { code: 'rejected' });
     }
     const fee = feeOf(notional, intent.side);
     if (intent.side === 'buy' && notional + fee > book.cash) throw Object.assign(new Error('insufficient-funds'), { code: 'rejected' });
@@ -263,7 +290,7 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
     let unrealized = 0;
     const positions: HoldingView[] = [];
     for (const [instrumentId, position] of Object.entries(book.positions)) {
-      const mark = await priceOf({ instrumentId } as OrderIntent, book.marks[instrumentId] ?? position.avgPrice);
+      const mark = await priceOf(instrumentId, book.marks[instrumentId] ?? position.avgPrice);
       book.marks[instrumentId] = mark;
       unrealized += (mark - position.avgPrice) * position.qty;
       positions.push({ instrumentId, qty: position.qty, avgPrice: position.avgPrice, markPrice: mark, notional: Math.abs(position.qty) * mark, leverage: 1 });
@@ -296,18 +323,22 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
     async place(intent, account) {
       const book = bookOf(account, sessionIdOf(intent));
       const at = now();
-      const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      const price = await priceOf(intent, reference);
+      const code = codeOf(intent.instrumentId);
+      if (code === undefined) throw Object.assign(new Error('sse-paper-instrument-invalid'), { code: 'not-covered' });
+      const matched = matchOf(intent, await barOf(code));
+      if ('error' in matched) throw Object.assign(new Error(matched.error), { code: 'rejected' });
+      const price = matched.price;
       if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('price-required'), { code: 'rejected' });
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       let instrument: PaperInstrument | undefined;
       try {
-        instrument = await data?.instrument(options.venue, options.marketType, intent.instrumentId);
+        instrument = await data?.instrument(options.venue, options.marketType, code);
       } catch {
         instrument = undefined;
       }
       const sized = sizeOf(instrument, intent.qty, price);
       if ('error' in sized) throw Object.assign(new Error(sized.error), { code: 'rejected' });
+      const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       checkPriceLimit(sized.price, reference);
       return applyFill(book, { ...intent, qty: sized.qty }, sized.price, at);
     },
@@ -352,7 +383,8 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
 
     restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      if (parsed !== undefined) books.set(executorSessionId, parsed);
+      if (parsed === undefined) throw Object.assign(new Error('state-corrupt'), { code: 'venue-error' });
+      books.set(executorSessionId, parsed);
     },
   };
 }
