@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ExecutorSessionPageView, type ExecutorSessionPageParams } from '../../src/client/pages/executor-session-page.tsx';
-import { ALL_DICT_ZH, interpolate } from '../../src/client/i18n.ts';
+import { ALL_DICT_EN, ALL_DICT_ZH, interpolate } from '../../src/client/i18n.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { installSilentExecutorPort } from './helpers/executor-stream.ts';
 
@@ -104,5 +104,16 @@ describe('ExecutorSessionPageView', () => {
     const again = mount(<ExecutorSessionPageView params={params()} back={() => {}} t={t} />);
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(again.queryAll('[data-chat-row]').length).toBeGreaterThan(50);
+  });
+
+  test('英文界面下正文不出现原始 key', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(sessionView), { status: 200, headers: { 'content-type': 'application/json' } })));
+    const tEn = (key: string, params?: Record<string, string | number>) => interpolate(ALL_DICT_EN[key] ?? key, params);
+    const view = mount(<ExecutorSessionPageView params={params()} back={() => {}} t={tEn} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    // 真字典被用了:tab 是英文文案而不是 key。
+    expect(view.text()).toContain(ALL_DICT_EN['executor.tab.chat']);
+    expect(view.text()).not.toMatch(/\b(?:trading|executor)\.[a-z]/);
+    view.unmount();
   });
 });
