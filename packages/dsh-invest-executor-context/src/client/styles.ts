@@ -377,53 +377,6 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-pos-pnl[data-tone="up"] { color: var(--ctx-up); }
 .dsh-invest-executor-context-pos-pnl[data-tone="down"] { color: var(--ctx-down); }
 
-/* ── 待处理 ───────────────────────────────────────────────────────── */
-.dsh-invest-executor-context-pending { display: flex; flex-direction: column; }
-.dsh-invest-executor-context-pending-row {
-  --tone: var(--ctx-dim);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 7px 12px 7px 14px;
-  border-left: 2px solid var(--tone);
-  border-bottom: 1px solid var(--ctx-line-soft);
-}
-.dsh-invest-executor-context-pending-row:last-child { border-bottom: 0; }
-.dsh-invest-executor-context-pending-row[data-tone="warn"] { --tone: var(--ctx-warn); }
-.dsh-invest-executor-context-pending-row[data-tone="bad"] { --tone: var(--ctx-bad); }
-.dsh-invest-executor-context-pending-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-.dsh-invest-executor-context-pending-kind {
-  flex: none;
-  color: var(--tone);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-}
-.dsh-invest-executor-context-pending-main {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-}
-.dsh-invest-executor-context-pending-time {
-  margin-left: auto;
-  flex: none;
-  color: var(--ctx-dim);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.dsh-invest-executor-context-pending-row[data-overdue] .dsh-invest-executor-context-pending-time { color: var(--ctx-bad); }
-.dsh-invest-executor-context-pending-meta {
-  color: var(--ctx-dim);
-  font-size: 10px;
-  overflow-wrap: anywhere;
-}
 .dsh-invest-executor-context-foot {
   display: flex;
   align-items: center;

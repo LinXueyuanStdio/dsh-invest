@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DynamicsTab } from '../../src/client/components/dynamics-tab.tsx';
 import { createLocaleHub, DICT_EN, DICT_ZH, NAMESPACE } from '../../src/client/i18n.ts';
+import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { flush, makeLocaleFace, mount, sessionView, singleCurrencyView } from './helpers.tsx';
 
 const STATS = {
@@ -14,7 +15,7 @@ describe('交易动态页签', () => {
     const hub = createLocaleHub('zh');
     const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} />);
     expect(tree.query('[data-executor-dynamics]')?.getAttribute('data-status')).toBe('running');
-    for (const text of ['交易动态', '运行中', '组合权益', '未实现盈亏', '持仓市值', '待处理', '权益构成', '持仓', '待处理']) {
+    for (const text of ['交易动态', '运行中', '组合权益', '未实现盈亏', '持仓市值', '待处理', '权益构成', '持仓']) {
       expect(tree.text()).toContain(text);
     }
     expect(tree.text()).toContain('11,100.00 USDT');
@@ -25,8 +26,6 @@ describe('交易动态页签', () => {
     expect(tree.query('[data-position] .dsh-invest-executor-context-pos-pnl')?.getAttribute('data-tone')).toBe('up');
     expect(tree.queryAll('[data-position]')).toHaveLength(1);
     expect(tree.queryAll('[data-segment]')).toHaveLength(1);
-    // 单币种视图里剩下的审批只有已决策的那条。
-    expect(tree.query('[data-empty]')).not.toBeNull();
     tree.unmount();
   });
 
@@ -42,6 +41,23 @@ describe('交易动态页签', () => {
     tree.unmount();
   });
 
+  it('持仓行优先用 provider 注册的卡片', () => {
+    const hub = createLocaleHub('zh');
+    const dispose = registerExecutorUi({
+      pluginId: 'binance',
+      kind: 'perp',
+      PositionCard: ({ position }) => <div data-provider-position>{position.instrument}</div>,
+    });
+    try {
+      const tree = mount(<DynamicsTab view={singleCurrencyView()} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} />);
+      expect(tree.query('[data-provider-position]')?.textContent).toBe('BTCUSDT');
+      expect(tree.query('[data-position]')).toBeNull();
+      tree.unmount();
+    } finally {
+      dispose();
+    }
+  });
+
   it('多币种账户不做合并汇总', () => {
     const view = sessionView();
     const hub = createLocaleHub('zh');
@@ -52,21 +68,12 @@ describe('交易动态页签', () => {
     tree.unmount();
   });
 
-  it('审批不随账户筛选消失', () => {
-    const hub = createLocaleHub('zh');
-    const tree = mount(<DynamicsTab view={sessionView()} selectedAccountIds={['a1']} hub={hub} />);
-    expect(tree.text()).toContain('BUY 100 0700.HK');
-    expect(tree.text()).toContain('01:30 后到期');
-    tree.unmount();
-  });
-
   it('空态有可断言文本', () => {
     const hub = createLocaleHub('zh');
     const base = singleCurrencyView();
     const view = { ...base, activity: [], inbox: [], orders: [], fills: [], positions: [], approvals: [], reconcile: [] };
     const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} hub={hub} />);
     expect(tree.text()).toContain('暂无持仓');
-    expect(tree.text()).toContain('没有待处理的委托或审批');
     tree.unmount();
   });
 

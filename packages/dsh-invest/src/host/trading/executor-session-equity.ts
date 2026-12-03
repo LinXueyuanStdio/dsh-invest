@@ -61,7 +61,6 @@ export interface EquityQuery {
 }
 
 const DEFAULT_MAX_POINTS = 2_000;
-const DEFAULT_LIMIT = 500;
 
 interface FillFact {
   readonly at: number;
@@ -448,8 +447,10 @@ export function aggregateEquity(
   const rows = [...byAt.entries()]
     .sort((left, right) => left[0] - right[0])
     .map(([at, value]) => ({ at, ...value }));
+  // 不传 limit = 返回全部历史：权益曲线要能从第一个持仓快照看到现在，
+  // 不能悄悄只给最后 500 个点。
   const limit = query.limit === undefined || !Number.isInteger(query.limit) || query.limit <= 0
-    ? DEFAULT_LIMIT
+    ? rows.length
     : Math.min(query.limit, DEFAULT_MAX_POINTS);
-  return rows.slice(-limit);
+  return limit >= rows.length ? rows : rows.slice(-limit);
 }

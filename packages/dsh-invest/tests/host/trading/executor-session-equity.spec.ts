@@ -66,6 +66,20 @@ describe('权益历史', () => {
     expect(at(4_000)).toMatchObject({ equity: 1_800, cash: 400, positionsValue: 1_400 });
   });
 
+  it('实盘从第一个 venue 快照开始，不把之前的空会话时间画成点', async () => {
+    const points = await buildEquityHistory({
+      events: [
+        ev(1, 1_000, 'session/created', { by: 'test' }),
+        snapshot(2, 5_000, SPOT, 100, 150, [{ instrument: 'BTC/USDT', qty: 1, avg: 50, mark: 50 }]),
+      ],
+      accounts: [SPOT_ACCOUNT],
+      marksOf: async () => [],
+      now: 6_000,
+    });
+    expect(points[0]?.at).toBe(5_000);
+    expect(points.at(-1)?.at).toBe(6_000);
+  });
+
   it('没有 venue 快照时用 header 初始资金起算（paper）', async () => {
     const points = await buildEquityHistory({
       events: [
@@ -95,6 +109,15 @@ describe('权益历史', () => {
       { at: 2_000, equity: 1_500, cash: 1_000, positionsValue: 500 },
       { at: 3_000, equity: 1_500, cash: 1_000, positionsValue: 500 },
     ]);
+  });
+
+  it('不传 limit 时返回全部历史，不再默认截到 500 个点', () => {
+    const points = Array.from({ length: 600 }, (_, index) => ({
+      at: index, accountId: 'a', equity: index, cash: index, positionsValue: 0,
+    }));
+    expect(aggregateEquity(points)).toHaveLength(600);
+    expect(aggregateEquity(points)[0]).toMatchObject({ at: 0, equity: 0 });
+    expect(aggregateEquity(points, { limit: 500 })).toHaveLength(500);
   });
 
   it('时间轴超过上限时等距抽样，首尾保留', async () => {
