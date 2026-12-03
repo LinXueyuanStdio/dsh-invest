@@ -10,7 +10,7 @@
 
 import type { DetailFacet, LakeFacet, VenueManifest } from 'dsh-invest';
 import { eastmoneyDetailPlaneOf, eastmoneyDetailProvider } from '../host/detail.ts';
-import { createEastmoneyOrderBookStream } from '../host/orderbook-stream.ts';
+import { createEastmoneyStream } from '../host/stream.ts';
 import { createEastmoneyQuoteFacet } from '../host/datasets.ts';
 import { eastmoneyExecutionFacet } from '../host/execution.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
@@ -80,7 +80,7 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
       history: eastmoneyHistoryFacet(venue.id),
       // 同一份 detail 注册三次会让合并式 profile 把上游读三遍；只挂一份。
       ...(venue.id === 'eastmoney.sh.stock' ? { detail: eastmoneyDetailFacet() } : {}),
-      stream: createEastmoneyOrderBookStream({ venue: venue.id, warn: (message) => console.warn(`[eastmoney] ${message}`) }),
+      stream: createEastmoneyStream({ venue: venue.id, warn: (message) => console.warn(`[eastmoney] ${message}`) }),
       quote: createEastmoneyQuoteFacet(),
       lake: eastmoneyLakeFacet(venue.id),
       // 执行切面的市场键与湖一致（etf/stock）：模拟盘 id 是

@@ -7,7 +7,8 @@
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Bar, ConnectionInit, HistoryFacet, StreamSpec } from 'dsh-invest';
-import { createTencentOrderBookStream } from '../src/host/orderbook-stream.ts';
+import { createTencentBarsStream } from '../src/host/bars-stream.ts';
+import { createTencentStream } from '../src/host/stream.ts';
 
 function spec(timeframe = '1m'): StreamSpec {
   return {
@@ -43,7 +44,7 @@ function history(bars: () => readonly Bar[], fail?: () => Error): HistoryFacet {
   };
 }
 
-async function firstFrame(facet: ReturnType<typeof createTencentOrderBookStream>, tf = '1m') {
+async function firstFrame(facet: ReturnType<typeof createTencentBarsStream>, tf = '1m') {
   const driver = await facet.connect(init([spec(tf)]));
   const iterator = driver.frames[Symbol.asyncIterator]();
   return { driver, iterator };
@@ -55,7 +56,7 @@ afterEach(() => {
 
 describe('tencent K 线 stream', () => {
   test('声明 bars 通道与历史周期，connKey 含周期', () => {
-    const facet = createTencentOrderBookStream({ history: history(() => []) });
+    const facet = createTencentBarsStream({ history: history(() => []) });
     expect(facet.caps.channels).toContain('bars');
     expect(facet.caps.timeframes).toEqual(['1m', '5m', '1d']);
     expect(facet.caps.connKey(spec('1m'))).toBe('tencent#bars#600519#1m');
@@ -63,7 +64,7 @@ describe('tencent K 线 stream', () => {
   });
 
   test('首帧是图表要的形态（time 而不是 eventTime）', async () => {
-    const facet = createTencentOrderBookStream({ history: history(() => [bar(60_000, 10)]) });
+    const facet = createTencentBarsStream({ history: history(() => [bar(60_000, 10)]) });
     const { driver, iterator } = await firstFrame(facet);
     const frame = await iterator.next();
     expect(frame.value).toMatchObject({
@@ -77,7 +78,7 @@ describe('tencent K 线 stream', () => {
   test('K 线没变就不发帧，变了才发', async () => {
     vi.useFakeTimers();
     let bars: readonly Bar[] = [bar(60_000, 10)];
-    const facet = createTencentOrderBookStream({ history: history(() => bars) });
+    const facet = createTencentBarsStream({ history: history(() => bars) });
     const { driver, iterator } = await firstFrame(facet);
     await iterator.next();
 
@@ -96,7 +97,8 @@ describe('tencent K 线 stream', () => {
   test('1d 按 60s 读一枪，休市后降到 5 分钟', async () => {
     vi.useFakeTimers();
     let calls = 0;
-    const facet = createTencentOrderBookStream({
+    const facet = createTencentBarsStream({
+      intervals: { '1d': 60_000 },
       history: {
         caps: { timeframes: ['1d'], pageSize: 100, adjust: ['none'], notCoveredStatus: [] },
         async fetch() {
@@ -124,7 +126,7 @@ describe('tencent K 线 stream', () => {
   test('退订后不再读上游', async () => {
     vi.useFakeTimers();
     let calls = 0;
-    const facet = createTencentOrderBookStream({
+    const facet = createTencentBarsStream({
       history: {
         caps: { timeframes: ['1m'], pageSize: 100, adjust: ['qfq'], notCoveredStatus: [] },
         async fetch() {
@@ -141,8 +143,20 @@ describe('tencent K 线 stream', () => {
     await driver.close();
   });
 
+  test('合成切面把 bars 连接交给 bars 驱动', async () => {
+    const facet = createTencentStream({ history: history(() => [bar(60_000, 10)]) });
+    expect(facet.caps.channels).toEqual(['bars', 'ticker', 'orderbook', 'trades']);
+    expect(facet.caps.timeframes).toEqual(['1m', '5m', '1d']);
+    expect(facet.caps.connKey(spec('1d'))).toBe('tencent#bars#600519#1d');
+
+    const driver = await facet.connect(init([spec()]));
+    const frame = await driver.frames[Symbol.asyncIterator]().next();
+    expect(frame.value).toMatchObject({ kind: 'frame', payload: { time: 60_000, close: 10 } });
+    await driver.close();
+  });
+
   test('上游说没有这个周期时，订阅以 not-covered 失败', async () => {
-    const facet = createTencentOrderBookStream({
+    const facet = createTencentBarsStream({
       history: {
         caps: { timeframes: ['1d'], pageSize: 100, adjust: ['none'], notCoveredStatus: [] },
         async fetch() {
