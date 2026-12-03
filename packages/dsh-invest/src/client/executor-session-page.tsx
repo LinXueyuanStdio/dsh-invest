@@ -15,8 +15,9 @@ import { createBookFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { isLiveExecutorSession } from '../shared/session.ts';
-import { getSessionId, subscribeSessionId, withSessionHeader } from './session.ts';
+import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from './session.ts';
 import { readChatDisplayPrefs, writeChatDisplayPrefs } from './chat-prefs.ts';
+import { readEquityCache, writeEquityCache } from './equity-cache.ts';
 import { agentSessionInfos, subscribeAgentSessions } from './session-directory.ts';
 
 /* 轮/步复用宿主的 gauge 图标;时钟和趋势用 lucide(第三方),1.75 描边在 13px 下更轻。 */
@@ -202,6 +203,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     () => agentSessionInfos(linkedAgentIds),
   );
   const currentSessionId = useSyncExternalStore(subscribeSessionId, getSessionId, getSessionId);
+  const workspace = useSyncExternalStore(subscribeWorkspace, getRequestWorkspace, getRequestWorkspace);
   /** 宿主的「切会话」能力可能晚到/缺席；缺席时徽标只报状态，不做一次空点击。 */
   const openSession = useSyncExternalStore(subscribeNavigation, getOpenSession, getOpenSession);
   const [equityAll, setEquityAll] = useState<readonly ExecutorEquityPointView[]>([]);
@@ -210,14 +212,23 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [equityAttempt, setEquityAttempt] = useState(0);
   /* 账户筛选：空 = 全部（客户端按账户汇总，宿主只推一份序列）。 */
   const [equityAccount, setEquityAccount] = useState<string | undefined>(undefined);
+  /* 换账户/工作区时读对应的一条缓存；只是首屏加速，读不到就从实时窗口开始翻。 */
+  const cachedOlder = useMemo(
+    () => readEquityCache(workspace, executorSessionId, equityAccount),
+    [workspace, executorSessionId, equityAccount],
+  );
   /** 实时窗口之前还有更早的点；具体以已加载分页的 `hasOlder` 为准。 */
   const [equityLiveHasOlder, setEquityLiveHasOlder] = useState(false);
   /** 已翻出来的更早分页（按账户汇总后）。 */
-  const [equityOlder, setEquityOlder] = useState<readonly EquityPoint[]>([]);
-  const [equityOlderHasOlder, setEquityOlderHasOlder] = useState(false);
-  const [equityOlderLoaded, setEquityOlderLoaded] = useState(false);
+  const [equityOlder, setEquityOlder] = useState<readonly EquityPoint[]>(() => cachedOlder?.points ?? []);
+  const [equityOlderHasOlder, setEquityOlderHasOlder] = useState(() => cachedOlder?.hasOlder ?? false);
+  const [equityOlderLoaded, setEquityOlderLoaded] = useState(() => cachedOlder !== undefined);
   const [equityLoadingOlder, setEquityLoadingOlder] = useState(false);
   const loadingOlderRef = useRef(false);
+  const olderRef = useRef(equityOlder);
+  olderRef.current = equityOlder;
+  const olderHasOlderRef = useRef(equityOlderHasOlder);
+  olderHasOlderRef.current = equityOlderHasOlder;
   const equityPoints: readonly EquityPoint[] = useMemo(
     () => mergeEquity(equityOlder, equitySeriesOf(equityAll, equityAccount)),
     [equityOlder, equityAll, equityAccount],
@@ -314,16 +325,65 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     };
   }, [executorSessionId, view === undefined, view?.asOfSeq === 0]);
 
-  /* 换账户就是另一条汇总曲线：已翻出来的更早分页作废，重新按新口径翻。 */
+  /* 换账户/工作区时切到对应的缓存；没有缓存就清空，从实时窗口重新翻。 */
   useEffect(() => {
-    setEquityOlder([]);
-    setEquityOlderHasOlder(false);
-    setEquityOlderLoaded(false);
-  }, [equityAccount, executorSessionId]);
+    setEquityOlder(cachedOlder?.points ?? []);
+    setEquityOlderHasOlder(cachedOlder?.hasOlder ?? false);
+    setEquityOlderLoaded(cachedOlder !== undefined);
+  }, [cachedOlder]);
 
   /*
-   * 权益曲线由宿主按会话日志合成，日志变化后推一帧完整序列；页面不轮询。
+   * 缓存的更早页面和新的实时窗口之间可能隔了一段（上次离开后又产生了事件）。
+   * 用 `before` 从实时窗口的最老点往回补，直到接上缓存；最多补 5 页，接不上
+   * 就丢掉旧缓存，从补出来的那段重新开始。
    */
+  const bridgeOlderEquity = useCallback((liveOldest: number): void => {
+    const cachedNewest = olderRef.current.at(-1)?.at;
+    if (cachedNewest === undefined || cachedNewest >= liveOldest - 1) return;
+    if (loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
+    setEquityLoadingOlder(true);
+    void (async () => {
+      let bridged: readonly EquityPoint[] = [];
+      let cursor = liveOldest + 1;
+      try {
+        for (let index = 0; index < 5; index += 1) {
+          const page = await readExecutorSessionEquity(executorSessionId, {
+            before: cursor,
+            limit: EQUITY_PAGE_LIMIT,
+            ...(equityAccount === undefined ? {} : { account: equityAccount }),
+          });
+          if (page.points.length === 0) break;
+          bridged = mergeEquity(bridged, page.points);
+          const oldest = page.points[0]!.at;
+          if (oldest <= cachedNewest || !page.hasOlder) break;
+          cursor = oldest + 1;
+        }
+        if (bridged.length === 0) return;
+        const connected = bridged[0]!.at <= cachedNewest;
+        const next = connected ? mergeEquity(olderRef.current, bridged) : bridged;
+        setEquityOlder(next);
+        setEquityOlderLoaded(true);
+        if (!connected) setEquityOlderHasOlder(true);
+        writeEquityCache(
+          workspace,
+          executorSessionId,
+          equityAccount,
+          next,
+          connected ? olderHasOlderRef.current : true,
+        );
+      } catch (reason: unknown) {
+        setEquityError(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        loadingOlderRef.current = false;
+        setEquityLoadingOlder(false);
+      }
+    })();
+  }, [executorSessionId, equityAccount, workspace]);
+  const bridgeRef = useRef(bridgeOlderEquity);
+  bridgeRef.current = bridgeOlderEquity;
+
+  /* 权益曲线由宿主按会话日志合成，日志变化后推一帧窗口；页面不轮询。 */
   useEffect(() => {
     let alive = true;
     setEquityLoading(true);
@@ -335,6 +395,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
         setEquityLiveHasOlder(hasOlder);
         setEquityError(undefined);
         setEquityLoading(false);
+        let oldest = Number.POSITIVE_INFINITY;
+        for (const point of points) if (point.at < oldest) oldest = point.at;
+        if (Number.isFinite(oldest)) bridgeRef.current(oldest);
       },
       onError: (error) => { if (alive) setEquityError(error.message); },
     });
@@ -354,17 +417,19 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       limit: EQUITY_PAGE_LIMIT,
       ...(equityAccount === undefined ? {} : { account: equityAccount }),
     }).then((page) => {
-      setEquityOlder((current) => mergeEquity(current, page.points));
+      const next = mergeEquity(equityOlder, page.points);
+      setEquityOlder(next);
       setEquityOlderHasOlder(page.hasOlder);
       setEquityOlderLoaded(true);
       setEquityError(undefined);
+      writeEquityCache(workspace, executorSessionId, equityAccount, next, page.hasOlder);
     }).catch((reason: unknown) => {
       setEquityError(reason instanceof Error ? reason.message : String(reason));
     }).finally(() => {
       loadingOlderRef.current = false;
       setEquityLoadingOlder(false);
     });
-  }, [executorSessionId, equityAccount, equityHasOlder, equityPoints]);
+  }, [executorSessionId, equityAccount, equityHasOlder, equityPoints, equityOlder, workspace]);
 
   useEffect(() => {
     let alive = true;
