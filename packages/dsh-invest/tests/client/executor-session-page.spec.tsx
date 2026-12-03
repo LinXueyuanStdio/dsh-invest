@@ -1,7 +1,8 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { translatorFor } from 'dsh-invest-executor-session-ui';
 import { fallbackTranslate } from '../../src/client/i18n.ts';
 import { ExecutorSessionPage, accountStatsOf } from '../../src/client/executor-session-page.tsx';
+import { installSilentExecutorPort } from './helpers/executor-stream.ts';
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { WebSocketLike } from '../../src/client/channel/client.ts';
 import { mountShell } from '../../src/client/shell.ts';
@@ -27,6 +28,16 @@ class RecordingSocket implements WebSocketLike {
     for (const listener of [...(this.listeners.get('message') ?? [])]) listener({ data: JSON.stringify(frame) });
   }
 }
+
+/* 执行会话页只走订阅面；首屏仍由 HTTP 读。 */
+let removeExecutorPort: (() => void) | undefined;
+beforeEach(() => {
+  removeExecutorPort = installSilentExecutorPort();
+});
+afterEach(() => {
+  removeExecutorPort?.();
+  removeExecutorPort = undefined;
+});
 
 const view = {
   executorSessionId: 'es_1', asOfSeq: 0, status: 'running', title: '迁移后的会话',
@@ -273,40 +284,16 @@ it('offers join at the title tail only for a session that is not linked', async 
   vi.unstubAllGlobals();
 });
 
-it('renders the equity curve from the read fallback and re-reads on account change', async () => {
-  const linkedView = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1'] } };
-  const calls: string[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    calls.push(url);
-    if (url.includes('/equity')) {
-      return new Response(JSON.stringify({ points: [
-        { at: 1, equity: 1000, cash: 1000, positionsValue: 0 },
-        { at: 2, equity: 1010, cash: 1010, positionsValue: 0 },
-      ] }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    return new Response(JSON.stringify(linkedView), { status: 200, headers: { 'content-type': 'application/json' } });
-  }));
-  await flush(() => { setSessionId('agent-2'); });
+it('offers the account filter on the equity card', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })));
   const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
   await flush(async () => { await Promise.resolve(); });
   await flush(() => { (page.query('[data-view-tab="trade"]') as HTMLButtonElement).click(); });
-  // 没有 mux 端口时退化成一次读取；agent 筛选已随采样一起退役。
   expect(page.query('[data-equity-agent]')).toBeNull();
-  const account = page.query('[data-equity-account]') as HTMLSelectElement;
-  expect(account).not.toBeNull();
-  const equityCalls = (): number => calls.filter((url) => url.includes('/equity')).length;
-  const before = equityCalls();
-  await flush(() => {
-    account.value = 'a1';
-    account.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await flush(async () => { await Promise.resolve(); });
-  // 降级读的结果没有 accountId，切账户只能重读一次（订阅路径在客户端过滤）。
-  expect(equityCalls()).toBe(before + 1);
-  expect(calls.some((url) => url.includes('/equity') && url.includes('account=a1'))).toBe(true);
-
+  expect(page.query('[data-equity-account]')).not.toBeNull();
   page.unmount();
-  await flush(() => { setSessionId(undefined); });
   vi.unstubAllGlobals();
 });

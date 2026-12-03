@@ -9,7 +9,7 @@ import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
-import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, linkExecutorSession, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { createBookFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
@@ -174,7 +174,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [approvalError, setApprovalError] = useState<ApprovalDecisionError | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const [streamDown, setStreamDown] = useState(false);
   const [joining, setJoining] = useState(false);
   /*
    * 标题末尾的「已连接」要能列出**每一条**连着这条执行会话的 agent session。
@@ -192,9 +191,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [equityAll, setEquityAll] = useState<readonly ExecutorEquityPointView[]>([]);
   const [equityLoading, setEquityLoading] = useState(true);
   const [equityError, setEquityError] = useState<string | undefined>(undefined);
-  const [equityUnsupported, setEquityUnsupported] = useState(false);
-  /* 订阅端口放弃后才置真：降级读只在这条路上发生。 */
-  const [equityDown, setEquityDown] = useState(false);
   const [equityAttempt, setEquityAttempt] = useState(0);
   /* 账户筛选：空 = 全部（客户端按账户汇总，宿主只推一份序列）。 */
   const [equityAccount, setEquityAccount] = useState<string | undefined>(undefined);
@@ -270,28 +266,22 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   }, [executorSessionId, journalWindow, view === undefined, view?.asOfSeq === 0]);
 
   /*
-   * 主视图的增量流：从首帧 asOfSeq 之后开始读。可重试错误由宿主重开上游，
-   * 连接层放弃也保留订阅（链路恢复后客户端按当前订阅集重放），页面只把
-   * `onDown` 当作「暂时收不到帧」来启用降级轮询，拿到下一帧就自动关掉。
-   * 空日志（asOfSeq=0）不连 —— 没有事件可推，首帧快照就够。
+   * 主视图的增量流：从首帧 asOfSeq 之后开始读。断流归订阅层（宿主重开上游、
+   * 连接层原地重放），页面不另造轮询。空日志（asOfSeq=0）不连 —— 没有事件
+   * 可推，首帧快照就够。
    */
   useEffect(() => {
     if (view === undefined || view.asOfSeq === 0) return undefined;
     let alive = true;
     const stop = subscribeExecutorSessionView(executorSessionId, view.asOfSeq + 1, {
-      onOpen: () => { if (alive) setStreamDown(false); },
       onView: (next) => {
-        if (alive) {
-          setView(next);
-          setStreamDown(false);
-        }
+        if (alive) setView(next);
       },
       onPatch: (patch) => {
         if (alive) {
           setView((current) => current === undefined ? current : ({ ...current, ...patch } as ExecutorSessionView));
         }
       },
-      onDown: () => { if (alive) setStreamDown(true); },
     });
     return () => {
       alive = false;
@@ -300,62 +290,23 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   }, [executorSessionId, view === undefined, view?.asOfSeq === 0]);
 
   /*
-   * 订阅面整个不可用（老宿主 / 代理拦掉 WS）时的兜底：15s 读一次快照。
-   * 不是常规刷新路径 —— 一旦订阅恢复并推来一帧，上面的 `onView` 就把这里停掉。
-   */
-  useEffect(() => {
-    if (!streamDown) return undefined;
-    const timer = setInterval(() => { setNonce((value) => value + 1); }, 15_000);
-    return () => { clearInterval(timer); };
-  }, [streamDown]);
-
-  /*
    * 权益曲线由宿主按会话日志合成，日志变化后推一帧完整序列；页面不轮询。
-   * mux 层放弃时才退回 HTTP 读取（旧宿主没有这个 kind 也能画出曲线）。
    */
   useEffect(() => {
     let alive = true;
     setEquityLoading(true);
+    setEquityError(undefined);
     const stop = subscribeExecutorEquity(executorSessionId, {
       onPoints: (points) => {
         if (!alive) return;
         setEquityAll(points);
-        setEquityDown(false);
-        setEquityUnsupported(false);
         setEquityError(undefined);
         setEquityLoading(false);
       },
       onError: (error) => { if (alive) setEquityError(error.message); },
-      onDown: () => { if (alive) setEquityDown(true); },
     });
     return () => { alive = false; stop(); };
   }, [executorSessionId, equityAttempt]);
-
-  /* 降级：连接层放弃时按账户读一次 HTTP；账户切换也只在这条路上重读。 */
-  useEffect(() => {
-    if (!equityDown) return undefined;
-    let alive = true;
-    setEquityLoading(true);
-    void readExecutorSessionEquity(executorSessionId, {
-      ...(equityAccount === undefined ? {} : { account: equityAccount }),
-      limit: 500,
-    }).then((body) => {
-      if (!alive) return;
-      const points = body.points
-        .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.equity)
-          && Number.isFinite(point.cash) && Number.isFinite(point.positionsValue))
-        .map((point) => ({ ...point, ...(equityAccount === undefined ? {} : { accountId: equityAccount }) }));
-      setEquityAll(points);
-      setEquityUnsupported(false);
-      setEquityError(undefined);
-    }).catch((reason: unknown) => {
-      if (!alive) return;
-      const message = reason instanceof Error ? reason.message : String(reason);
-      if (message.includes('404')) setEquityUnsupported(true);
-      else setEquityError(message);
-    }).finally(() => { if (alive) setEquityLoading(false); });
-    return () => { alive = false; };
-  }, [equityDown, executorSessionId, equityAccount]);
 
   useEffect(() => {
     let alive = true;
@@ -512,7 +463,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       onAccountChange={(value: string) => { setEquityAccount(value === '' ? undefined : value); }}
       points={equityPoints}
       loading={equityLoading}
-      {...(equityUnsupported ? { unsupported: true } : {})}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
     />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />

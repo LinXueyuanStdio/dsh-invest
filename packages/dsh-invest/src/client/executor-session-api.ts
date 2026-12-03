@@ -1,5 +1,5 @@
 import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionCreateInput, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { muxExecutorPort } from './mux/port.ts';
+import { muxExecutorPort, type ExecutorPort } from './mux/port.ts';
 import { withSessionHeader } from './session.ts';
 
 const BASE = '/dsh-invest/executor-sessions';
@@ -39,35 +39,32 @@ export function createBacktestExecutorSession(input: ExecutorBacktestCreateInput
 export interface ExecutorSessionStreamHandlers {
   onView(view: ExecutorSessionView): void;
   onPatch?(patch: Partial<ExecutorSessionView>): void;
-  onOpen?(): void;
   onError?(error: Error): void;
-  /** 这条流不再自愈（mux 连接层放弃）。旧 fetch 路径永不给这个回调。 */
-  onDown?(): void;
+}
+
+/**
+ * 执行会话的订阅只走页面级 mux 端口。端口缺席说明装配没完成（不是一种可
+ * 降级的状态），直接报错，免得页面拿着首帧快照静静停住。
+ */
+function executorPort(): ExecutorPort {
+  const port = muxExecutorPort();
+  if (port === undefined) throw new Error('executor-stream-requires-mux');
+  return port;
 }
 
 /**
  * 订阅执行会话的主视图。
- *
- * 只走页面级 mux 端口：没有 mux 就没有实时流，调用方降到轮询，不在客户端回退 HTTP SSE。
+ * @param executorSessionId - 会话 id。
+ * @param fromSeq - 从这个序号之后续读。
+ * @param handlers - 视图与游标信号。
+ * @returns 退订。
  */
 export function subscribeExecutorSessionView(
   executorSessionId: string,
   fromSeq: number,
   handlers: ExecutorSessionStreamHandlers,
 ): () => void {
-  const port = muxExecutorPort();
-  if (port === undefined) {
-    handlers.onDown?.();
-    return () => { /* 没有端口可停 */ };
-  }
-  return port.subscribeView(executorSessionId, fromSeq, handlers);
-}
-
-/** 权益曲线的读取过滤；`agent`/`account` 省略 = 全部。 */
-export interface ExecutorEquityQuery {
-  readonly agent?: string;
-  readonly account?: string;
-  readonly limit?: number;
+  return executorPort().subscribeView(executorSessionId, fromSeq, handlers);
 }
 
 /** 一条权益点；`EquityPoint` 的 wire 形状。 */
@@ -84,8 +81,6 @@ export interface ExecutorEquityPointView {
 export interface ExecutorEquityHandlers {
   onPoints(points: readonly ExecutorEquityPointView[]): void;
   onError?(error: Error): void;
-  /** mux 连接层放弃；页面可以切一次降级读取。 */
-  onDown?(): void;
 }
 
 /**
@@ -128,25 +123,7 @@ export function subscribeExecutorEquity(
   executorSessionId: string,
   handlers: ExecutorEquityHandlers,
 ): () => void {
-  const port = muxExecutorPort();
-  if (port === undefined) {
-    handlers.onDown?.();
-    return () => { /* 没有端口可停 */ };
-  }
-  return port.subscribeEquity(executorSessionId, handlers);
-}
-
-export function readExecutorSessionEquity(
-  executorSessionId: string,
-  query: ExecutorEquityQuery = {},
-): Promise<{ readonly points: readonly ExecutorEquityPointView[] }> {
-  const params = new URLSearchParams();
-  if (query.agent !== undefined && query.agent !== '') params.set('agent', query.agent);
-  if (query.account !== undefined && query.account !== '') params.set('account', query.account);
-  if (query.limit !== undefined) params.set('limit', String(query.limit));
-  const suffix = params.toString() === '' ? '' : `?${params.toString()}`;
-  return call<{ points?: readonly ExecutorEquityPointView[] }>(`/${encodeURIComponent(executorSessionId)}/equity${suffix}`, {}, READ_TIMEOUT_MS)
-    .then((body) => ({ points: Array.isArray(body.points) ? body.points : [] }));
+  return executorPort().subscribeEquity(executorSessionId, handlers);
 }
 
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
@@ -209,16 +186,11 @@ export interface ExecutorJournalHandlers {
   onError?(error: Error): void;
 }
 
-/** 订阅执行会话的 journal；同样只走 mux，没有端口就没有增量。 */
+/** 订阅执行会话的 journal。 */
 export function subscribeExecutorJournal(
   executorSessionId: string,
   fromSeq: number,
   handlers: ExecutorJournalHandlers,
 ): () => void {
-  const port = muxExecutorPort();
-  if (port === undefined) {
-    handlers.onError?.(new Error('executor-journal-mux-unavailable'));
-    return () => { /* 没有端口可停 */ };
-  }
-  return port.subscribeJournal(executorSessionId, fromSeq, handlers);
+  return executorPort().subscribeJournal(executorSessionId, fromSeq, handlers);
 }

@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ExecutorSessionPageView, type ExecutorSessionPageParams } from '../../src/client/pages/executor-session-page.tsx';
 import { ALL_DICT_ZH, interpolate } from '../../src/client/i18n.ts';
 import { flush, mount } from './helpers/kit.ts';
+import { installSilentExecutorPort } from './helpers/executor-stream.ts';
 
 const t = (key: string, params?: Record<string, string | number>) => interpolate(ALL_DICT_ZH[key] ?? key, params);
 
@@ -23,7 +24,13 @@ function params(overrides: Partial<ExecutorSessionPageParams> = {}): ExecutorSes
   return { executorSessionId: 'r1', name: 'Executor Session 1', ...overrides };
 }
 
+let removeExecutorPort: (() => void) | undefined;
+beforeEach(() => {
+  removeExecutorPort = installSilentExecutorPort();
+});
 afterEach(() => {
+  removeExecutorPort?.();
+  removeExecutorPort = undefined;
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
 });

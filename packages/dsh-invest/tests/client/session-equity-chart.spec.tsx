@@ -251,10 +251,6 @@ describe('ExecutorSessionEquityChart', () => {
     expect(vela.charts).toHaveLength(0);
     empty.unmount();
 
-    const unsupported = mount(<ExecutorSessionEquityChart t={t} points={[]} unsupported />);
-    expect(unsupported.text()).toContain('trading.session.equity.unavailable');
-    unsupported.unmount();
-
     const loading = mount(<ExecutorSessionEquityChart t={t} points={[]} loading />);
     expect(loading.text()).toContain('trading.session.equity.loading');
     loading.unmount();

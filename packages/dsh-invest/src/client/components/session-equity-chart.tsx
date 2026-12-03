@@ -43,8 +43,6 @@ export interface ExecutorSessionEquityChartProps {
   /** 选中的账户；省略 = 全部。 */
   readonly account?: string;
   onAccountChange?(accountId: string): void;
-  /** 宿主没有这条路由(旧版本)。 */
-  readonly unsupported?: boolean;
   readonly loading?: boolean;
   /** 正在从历史文件回填更早的点;只影响标题行的状态,不挡已画出的曲线。 */
   readonly backfilling?: boolean;
@@ -65,7 +63,7 @@ export interface ExecutorSessionEquityChartProps {
  * @param props - 见 {@link ExecutorSessionEquityChartProps}。
  * @returns 一张卡片;数据不足/不可用时画可断言的说明。
  */
-export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentChange, accounts, account, onAccountChange, unsupported, loading, backfilling, error, onRetry, startingEquity, fees }: ExecutorSessionEquityChartProps): ReactElement {
+export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentChange, accounts, account, onAccountChange, loading, backfilling, error, onRetry, startingEquity, fees }: ExecutorSessionEquityChartProps): ReactElement {
   const canvas = useRef<HTMLDivElement | null>(null);
   const chart = useRef<EquityChartHandle | undefined>(undefined);
   const [mountError, setMountError] = useState<string | undefined>(undefined);
@@ -80,7 +78,7 @@ export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentCh
    * 挂载 effect 必须跟着它一起拆,否则 chart 实例会挂在一个已经卸载的 div 上,
    * 错误恢复后也不会重新挂。
    */
-  const visible = drawable && unsupported !== true && error === undefined && !(loading === true && points.length === 0);
+  const visible = drawable && error === undefined && !(loading === true && points.length === 0);
   const first = points[0];
   const latest = points[points.length - 1];
   const delta = first === undefined || latest === undefined ? undefined : latest.equity - first.equity;
@@ -245,9 +243,7 @@ export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentCh
           ))}
         </div>
       )}
-      {unsupported === true ? (
-        <p className="dsh-invest-trade-muted">{t('trading.session.equity.unavailable')}</p>
-      ) : error !== undefined ? (
+      {error !== undefined ? (
         <div className="dsh-invest-session-files-error">
           <p className="dsh-invest-trade-muted" role="alert">{t('trading.session.equity.error', { message: error })}</p>
           {onRetry === undefined ? null : <button type="button" data-testid="session-equity-retry" onClick={onRetry}>{t('trading.files.retry')}</button>}
