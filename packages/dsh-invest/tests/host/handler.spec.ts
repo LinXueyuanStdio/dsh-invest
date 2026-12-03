@@ -884,7 +884,9 @@ describe('apply 的接线', () => {
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.stages).toBe(3);
     expect(body.prefs).toEqual(DEFAULT_PREFS);
-    expect(body.scenes).toMatchObject({ registered: 3, app: 0, planes: 3, rows: 0, pending: 0, writeErrors: 0 });
+    // 没有详情 provider / 没有 venue 时只有 bars 的那一条 legacy 场景；详情场景
+    // 是按 provider 的平面派生的（detailReports 从目录生成，空目录不产出）。
+    expect(body.scenes).toMatchObject({ registered: 1, app: 0, planes: 1, rows: 0, pending: 0, writeErrors: 0 });
   });
 
   test('webServer 缺席时不抛错(缺服务只是少一条路由)', () => {

@@ -11,7 +11,11 @@ import { createPages, type InvestPagesApi } from '../../src/client/invest/pages.
 import { EXECUTOR_SESSION_PAGE, type ExecutorSessionPageParams } from '../../src/client/pages/executor-session-page.tsx';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['executorSessions'])}`;
-const strategy = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
+// 弹窗拿策略的标的白名单当默认值；空清单会让「开始」按设计停用（要先选标的）。
+const strategy = {
+  id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10,
+  riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } },
+};
 const executorSession = (overrides: Partial<ExecutorSession> = {}): ExecutorSession => ({
   id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 'main',
   execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
@@ -433,7 +437,8 @@ describe('TradingWorkspacePage', () => {
   });
 
   test('the header new-strategy action opens the wizard and creation reloads the list', async () => {
-    let items = [strategy];
+    // 新建出来的策略没有 riskRuleConfig；显式收宽元素类型，别让字面量推断把它钉死。
+    let items: Array<Record<string, unknown>> = [strategy];
     const client = api();
     client.readState = async () => ({
       accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },

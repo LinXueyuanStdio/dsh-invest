@@ -18,6 +18,8 @@ import { DICT_EN as TICKET_EN, DICT_ZH as TICKET_ZH } from 'dsh-invest-executor-
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { TestLocale } from './helpers/harness.ts';
+import { createPages } from '../../src/client/invest/pages.ts';
+import { EXECUTOR_SESSION_PAGE } from '../../src/client/pages/executor-session-page.tsx';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -165,7 +167,9 @@ describe('交易页用真字典渲染', () => {
       ok: true,
       json: async () => [{ executorSessionId: 'r1', status: 'running', createdAt: 2, strategyId: 'main', title: 'Executor Session 1' }],
     } as unknown as Response)));
-    const view = mount(createElement(TradingWorkspacePage, { t: translate(DICT_EN), api: tradingApi(), locale: 'en' }));
+    const pages = createPages();
+    pages.register({ kind: EXECUTOR_SESSION_PAGE, component: () => null });
+    const view = mount(createElement(TradingWorkspacePage, { t: translate(DICT_EN), api: tradingApi(), locale: 'en', pages }));
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     expect(view.text()).not.toMatch(RAW_KEY);
@@ -189,14 +193,14 @@ describe('交易页用真字典渲染', () => {
 
     await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
     await flush(() => {});
-    expect(view.query('.dsh-invest-session-page')).not.toBeNull();
+    /*
+     * 执行会话是宿主页面栈上的整页(D-18),不再由本页内联渲染:这里只断言它真的
+     * 压了一层、带对了 id。页面正文的英文覆盖在 executor-session-page-view 的用例里。
+     */
+    const pushed = pages.stack().at(-1);
+    expect(pushed?.kind).toBe(EXECUTOR_SESSION_PAGE);
+    expect((pushed?.params as { executorSessionId?: string } | undefined)?.executorSessionId).toBe('r1');
     expect(view.text()).not.toMatch(RAW_KEY);
-    // Executor Session 页不再画 Risk 卡(输入 52),但风控模式仍用真实 key 渲染。
-    expect(view.text()).toContain(DICT_EN['trading.risk.fullAccess']);
-    expect(view.text()).not.toContain('trading.risk.policies');
-
-    // Header 不再有第二个手工下单入口:下单只在执行会话的 dock 里。
-    expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
     view.unmount();
   });
 
