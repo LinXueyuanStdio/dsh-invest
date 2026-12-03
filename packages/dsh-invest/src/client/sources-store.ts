@@ -1,9 +1,12 @@
 /**
- * 数据源清单（`/sources` 的投影）在浏览器里的唯一一份。
+ * 数据源清单（`/sources`）在浏览器里的唯一一份。
  *
  * 首页、行情、自选、设置各页都要同一份清单；以前每处各读一次、各存一份。
  * 这里收成一份：进程内一次求值，投影进 `localStorage` 供刷新后首帧使用，
- * 并发请求合并成一次。宿主侧同一份 JSON 带 ETag 与 60 秒缓存。
+ * 60 秒内（宿主 `max-age` 同值）共用同一次请求与解析结果。宿主侧同一份 JSON
+ * 带 ETag 与 60 秒缓存。
+ *
+ * 缓存按 fetch 实现分桶：宿主注入的传输层与全局 `fetch` 各有一份，测试互不串味。
  *
  * @module dsh-invest/client/sources-store
  */
@@ -28,14 +31,44 @@ export interface SourcesLoad {
   readonly fromCache: boolean;
 }
 
+/** 原始行的一次读取结果；设置面自己投影成完整 `PluginSourceInfo`。 */
+export interface SourceRowsLoad {
+  readonly rows: readonly unknown[];
+  readonly at: number;
+  /** 这次没有发请求，行来自 60 秒窗口内或失败前的缓存。 */
+  readonly fromCache: boolean;
+}
+
+/** 读取 `/sources` 的传输层（`FetchLike` 的结构切面）。 */
+export type SourcesFetch = (
+  input: string,
+  init?: { headers?: Record<string, string>; signal?: AbortSignal },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+/** 读取失败；消息保留宿主返回的说明，设置面直接抛给调用方。 */
+export class SourcesReadError extends Error {}
+
 /** 存储键；投影形状变了就换版本。 */
 export const SOURCES_STORAGE_KEY = 'dsh-invest:sources:v1';
 
 const SOURCES_TTL_MS = 24 * 60 * 60 * 1000;
+/** 与宿主 `/sources` 的 `cache-control: max-age=60` 对齐。 */
+const SOURCES_FRESH_MS = 60_000;
+const SOURCES_TIMEOUT_MS = 10_000;
 
 let cached: { readonly sources: readonly InvestSourceInfo[]; readonly at: number } | undefined;
-let inflight: Promise<SourcesLoad | undefined> | undefined;
 const listeners = new Set<() => void>();
+
+/** 一个传输层自己的原始行缓存与单飞。 */
+interface TransportState {
+  snapshot?: { readonly rows: readonly unknown[]; readonly at: number };
+  inflight?: Promise<SourceRowsLoad>;
+}
+
+let transports = new WeakMap<object, TransportState>();
+
+/** 没有注入传输层时的兜底；按调用时的全局 `fetch` 走。 */
+const GLOBAL_FETCH: SourcesFetch = (input, init) => globalThis.fetch(input, init);
 
 /** 取存储；访问 `globalThis.localStorage` 本身可能抛。 */
 function storageOrNull(): Storage | null {
@@ -82,6 +115,14 @@ export function projectSourceInfo(value: unknown): InvestSourceInfo | undefined 
   };
 }
 
+/** 原始行 → 界面投影，丢掉认不出的行。 */
+function projectRows(rows: readonly unknown[]): readonly InvestSourceInfo[] {
+  return rows.flatMap((row): InvestSourceInfo[] => {
+    const source = projectSourceInfo(row);
+    return source === undefined ? [] : [source];
+  });
+}
+
 /** 读上次存下的清单。 */
 function storedSources(now = Date.now()): readonly InvestSourceInfo[] | undefined {
   const storage = storageOrNull();
@@ -95,10 +136,7 @@ function storedSources(now = Date.now()): readonly InvestSourceInfo[] | undefine
     if (typeof record.at !== 'number' || !Number.isFinite(record.at)) return undefined;
     if (now - record.at > SOURCES_TTL_MS) return undefined;
     if (!Array.isArray(record.sources)) return undefined;
-    const sources = record.sources.flatMap((row): InvestSourceInfo[] => {
-      const source = projectSourceInfo(row);
-      return source === undefined ? [] : [source];
-    });
+    const sources = projectRows(record.sources);
     // 整份都坏掉与「一个源都没注册」不是同一种状态。
     return record.sources.length > 0 && sources.length === 0 ? undefined : sources;
   } catch {
@@ -117,6 +155,20 @@ function writeStoredSources(sources: readonly InvestSourceInfo[], now = Date.now
   }
 }
 
+/** 新数据到了：更新内存与存储，再通知订阅者。 */
+function publish(rows: readonly unknown[], at: number): void {
+  const sources = projectRows(rows);
+  cached = { sources, at };
+  writeStoredSources(sources, at);
+  for (const listener of [...listeners]) {
+    try {
+      listener();
+    } catch {
+      /* 一个订阅者抛错不该让其余的收不到 */
+    }
+  }
+}
+
 /**
  * 首帧可用的清单：先用内存里那份，其次 `localStorage` 里 24 小时内的。
  * @returns 没有缓存时 undefined。
@@ -128,42 +180,100 @@ export function peekSources(): readonly InvestSourceInfo[] | undefined {
   return cached?.sources;
 }
 
+/** 从响应体里取一句人话（与设置面的信封一致）。 */
+function sourcesMessageOf(body: Record<string, unknown> | null): string | undefined {
+  if (body === null) return undefined;
+  if (typeof body['message'] === 'string') return body['message'];
+  const error = body['error'];
+  if (typeof error === 'object' && error !== null) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return undefined;
+}
+
+/** 真正发一次请求并读出 `sources` 数组。 */
+async function readRows(fetchImpl: SourcesFetch): Promise<readonly unknown[]> {
+  const response = await fetchImpl('/dsh-invest/sources', {
+    headers: withSessionHeader({ accept: 'application/json' }),
+    signal: AbortSignal.timeout(SOURCES_TIMEOUT_MS),
+  });
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  const record = typeof body === 'object' && body !== null && !Array.isArray(body)
+    ? body as Record<string, unknown>
+    : null;
+  if (!response.ok) {
+    throw new SourcesReadError(sourcesMessageOf(record) ?? `读取数据源失败(HTTP ${response.status})`);
+  }
+  const rows = record?.['sources'];
+  if (!Array.isArray(rows)) throw new SourcesReadError('数据源响应形状不符:缺 sources 数组。');
+  return rows;
+}
+
+/** 传输层对应的缓存桶；同一个 fetch 实现共用一份。 */
+function stateOf(fetchImpl: SourcesFetch | undefined): TransportState {
+  const key = (fetchImpl ?? globalThis.fetch ?? GLOBAL_FETCH) as object;
+  let state = transports.get(key);
+  if (state === undefined) {
+    state = {};
+    transports.set(key, state);
+  }
+  return state;
+}
+
 /**
- * 读一次 `/sources`：并发调用共用同一次请求；失败退回缓存。
+ * 读一次原始行：60 秒窗口内直接用缓存；并发调用共用同一次请求。
+ *
+ * 失败时若有旧快照就返回旧的（`fromCache`），没有才抛 {@link SourcesReadError}
+ * —— 设置面要看到失败原因，展示面自己回落到 `peekSources()`。
+ * @param fetchImpl - 注入的传输层；省略走全局 `fetch`。
+ * @returns 原始行；不会返回 undefined。
+ */
+export async function loadSourceRows(fetchImpl?: SourcesFetch): Promise<SourceRowsLoad> {
+  const state = stateOf(fetchImpl);
+  if (state.snapshot !== undefined && Date.now() - state.snapshot.at < SOURCES_FRESH_MS) {
+    return { ...state.snapshot, fromCache: true };
+  }
+  if (state.inflight !== undefined) return state.inflight;
+  const pending = (async (): Promise<SourceRowsLoad> => {
+    try {
+      const rows = await readRows(fetchImpl ?? GLOBAL_FETCH);
+      const snapshot = { rows, at: Date.now() };
+      state.snapshot = snapshot;
+      publish(rows, snapshot.at);
+      return { ...snapshot, fromCache: false };
+    } catch (error) {
+      if (state.snapshot !== undefined) return { ...state.snapshot, fromCache: true };
+      throw error;
+    } finally {
+      state.inflight = undefined;
+    }
+  })();
+  state.inflight = pending;
+  return pending;
+}
+
+/**
+ * 读一次 `/sources`：走共享的 {@link loadSourceRows}，失败退回缓存。
  * @returns 失败且无缓存时 undefined。
  */
 export async function loadSources(): Promise<SourcesLoad | undefined> {
-  if (inflight !== undefined) return inflight;
-  inflight = (async (): Promise<SourcesLoad | undefined> => {
-    try {
-      const response = await fetch('/dsh-invest/sources', {
-        headers: withSessionHeader({ accept: 'application/json' }),
-      });
-      if (!response.ok) throw new Error(`读取数据源失败(HTTP ${response.status})`);
-      const payload = (await response.json()) as { sources?: unknown };
-      if (!Array.isArray(payload?.sources)) throw new Error('数据源列表形状不对');
-      const sources = payload.sources.flatMap((row): InvestSourceInfo[] => {
-        const source = projectSourceInfo(row);
-        return source === undefined ? [] : [source];
-      });
-      cached = { sources, at: Date.now() };
-      writeStoredSources(sources);
-      for (const listener of [...listeners]) {
-        try {
-          listener();
-        } catch {
-          /* 一个订阅者抛错不该让其余的收不到 */
-        }
-      }
-      return { sources, fromCache: false };
-    } catch {
-      const fallback = peekSources();
-      return fallback === undefined ? undefined : { sources: fallback, fromCache: true };
-    } finally {
-      inflight = undefined;
-    }
-  })();
-  return inflight;
+  let loaded: SourceRowsLoad;
+  try {
+    loaded = await loadSourceRows();
+  } catch {
+    const fallback = peekSources();
+    return fallback === undefined ? undefined : { sources: fallback, fromCache: true };
+  }
+  if (cached !== undefined) return { sources: cached.sources, fromCache: loaded.fromCache };
+  const sources = projectRows(loaded.rows);
+  cached = { sources, at: loaded.at };
+  return { sources, fromCache: loaded.fromCache };
 }
 
 /**
@@ -176,10 +286,10 @@ export function subscribeSources(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** 清空内存与存储（测试用）。 */
+/** 清空内存、各传输层的缓存与存储（测试用）。 */
 export function resetSourcesStore(): void {
   cached = undefined;
-  inflight = undefined;
+  transports = new WeakMap();
   try {
     storageOrNull()?.removeItem(SOURCES_STORAGE_KEY);
   } catch {

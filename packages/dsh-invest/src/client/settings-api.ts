@@ -15,6 +15,7 @@
 import { normalizeSettings, type InvestSettings, type ProxySettings } from '../shared/settings.ts';
 import type { ProxyTestResult } from '../host/feed/egress.ts';
 import type { PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
+import { loadSourceRows } from './sources-store.ts';
 import type { ProviderVenueCapabilities } from '../shared/venue-clock.ts';
 import { normalizeVenueClock } from '../shared/venue-clock.ts';
 import type { VenueCaps } from '../shared/invest/projection.ts';
@@ -232,6 +233,43 @@ function settingsOf(body: Record<string, unknown> | null): InvestSettings {
   return normalizeSettings(settings);
 }
 
+/** `/sources` 的原始行 → 完整 `PluginSourceInfo`；坏条目丢掉。 */
+function sourcesOf(rows: readonly unknown[]): readonly PluginSourceInfo[] {
+  return rows
+    .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
+    .map((value): PluginSourceInfo => {
+      const venue = venueInfoOf(value['venue']);
+      const id = typeof value['id'] === 'string' ? value['id'] : '';
+      const label = localizedOf(value['label']);
+      const description = localizedOf(value['description']);
+      const icon = iconOf(value['icon']);
+      const links = linksOf(value['links']);
+      const defaultInstrument = typeof value['defaultInstrument'] === 'string' && value['defaultInstrument'].trim() !== ''
+        ? value['defaultInstrument']
+        : undefined;
+      const aliases = Array.isArray(value['aliases'])
+        ? value['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+        : [];
+      return {
+        id,
+        label: label ?? { zh: id, en: id },
+        ...(description === undefined ? {} : { description }),
+        ...(icon === undefined ? {} : { icon }),
+        ...(links === undefined ? {} : { links }),
+        ...(defaultInstrument === undefined ? {} : { defaultInstrument }),
+        ...(aliases.length === 0 ? {} : { aliases }),
+        ...(value['builtin'] === true ? { builtin: true } : {}),
+        ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
+        ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] as PluginSourceInfo['assetClass'] } : {}),
+        ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] as PluginSourceInfo['marketType'] } : {}),
+        ...(typeof value['plugin'] === 'string' ? { plugin: value['plugin'] } : {}),
+        ...(typeof value['order'] === 'number' ? { order: value['order'] } : {}),
+        ...(venue === undefined ? {} : { venue }),
+      };
+    })
+    .filter((source) => source.id !== '');
+}
+
 /**
  * 造设置客户端。
  * @param options - 注入面。
@@ -240,7 +278,6 @@ function settingsOf(body: Record<string, unknown> | null): InvestSettings {
 export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi {
   const doFetch: FetchLike = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
   return {
     async read() {
       const response = await doFetch('/dsh-invest/settings', {
@@ -270,50 +307,8 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
     },
 
     async listSources(): Promise<readonly PluginSourceInfo[]> {
-      const response = await doFetch('/dsh-invest/sources', {
-        method: 'GET',
-        headers: withSessionHeader(),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      const body = await jsonOf(response);
-      if (!response.ok) {
-        throw new Error(messageOf(body) ?? `读取插件数据源失败(HTTP ${response.status})`);
-      }
-      const sources = body?.['sources'];
-      if (!Array.isArray(sources)) throw new Error('插件数据源响应形状不符:缺 sources 数组。');
-      return sources
-        .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
-        .map((value): PluginSourceInfo => {
-          const venue = venueInfoOf(value['venue']);
-          const id = typeof value['id'] === 'string' ? value['id'] : '';
-          const label = localizedOf(value['label']);
-          const description = localizedOf(value['description']);
-          const icon = iconOf(value['icon']);
-          const links = linksOf(value['links']);
-          const defaultInstrument = typeof value['defaultInstrument'] === 'string' && value['defaultInstrument'].trim() !== ''
-            ? value['defaultInstrument']
-            : undefined;
-          const aliases = Array.isArray(value['aliases'])
-            ? value['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-            : [];
-          return {
-            id,
-            label: label ?? { zh: id, en: id },
-            ...(description === undefined ? {} : { description }),
-            ...(icon === undefined ? {} : { icon }),
-            ...(links === undefined ? {} : { links }),
-            ...(defaultInstrument === undefined ? {} : { defaultInstrument }),
-            ...(aliases.length === 0 ? {} : { aliases }),
-            ...(value['builtin'] === true ? { builtin: true } : {}),
-            ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
-            ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] as PluginSourceInfo['assetClass'] } : {}),
-            ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] as PluginSourceInfo['marketType'] } : {}),
-            ...(typeof value['plugin'] === 'string' ? { plugin: value['plugin'] } : {}),
-            ...(typeof value['order'] === 'number' ? { order: value['order'] } : {}),
-            ...(venue === undefined ? {} : { venue }),
-          };
-        })
-        .filter((source) => source.id !== '');
+      const loaded = await loadSourceRows(options.fetchImpl);
+      return sourcesOf(loaded.rows);
     },
 
     async testProxy(proxy) {
