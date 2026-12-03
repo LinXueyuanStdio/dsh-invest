@@ -179,6 +179,11 @@ export interface WatchlistItem {
   readonly market?: string;
   /** 所属分组;必须存在。 */
   readonly groupId: string;
+  /**
+   * 行情订阅 id。持仓行的 instrumentId 可能只是 `ANT/USDT:USDT`，行情面需要
+   * `venue:` 前缀来消歧；图表/详情仍用 instrumentId。缺省 = instrumentId。
+   */
+  readonly quoteId?: string;
   /** 组内排序。 */
   readonly order: number;
   /** 组内置顶。缺省 false。 */

@@ -21,6 +21,10 @@
 | 列 | 内建列 + 注册列 + 字段目录 + 文档 `view.columns` | 贡献 id（`dsh-invest-watchlist:price` 等） |
 | 单元格 | 行情字段、labels、持仓字段 | `(rowId, columnId)` |
 
+持仓行的 `instrumentId` 是图表/详情身份（可能是 `ANT/USDT:USDT`）；行情订阅键是
+`quoteId`（`venue:instrumentId`，同场所已带前缀时不重复加）。两者分开，报价行才能既
+对上源、又回填到同一行。
+
 单元格存原始值，格式化仍由 Grid 列的 formatter 做。缓存不存渲染后的 HTML/字符串，避免列配置、语言、主题变化后读出旧格式。
 
 ## 约束

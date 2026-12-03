@@ -188,9 +188,12 @@ function groupRows(
     const market = row.market ?? derived;
     const key = `${venue}\u0000${market ?? ''}`;
     const explicit = row.ticker?.trim() ?? '';
-    // 显式 ticker 必须就是 id 的尾巴（`venue:…:ticker`）；对不上时回到拆 id，
-    // 免得「取价用一个标的、回填用另一个」。
-    const ticker = explicit !== '' && row.id.endsWith(`:${explicit}`) ? explicit : '';
+    /*
+     * 显式 ticker 要么就是 id 本身（持仓的 `ANT/USDT:USDT`），要么是
+     * `venue:…:ticker` 的尾巴；对不上时回到拆 id，免得「取价用一个标的、
+     * 回填用另一个」。
+     */
+    const ticker = explicit !== '' && (row.id === explicit || row.id.endsWith(`:${explicit}`)) ? explicit : '';
     let group = groups.get(key);
     if (group === undefined) {
       group = { venue, ...(market === undefined ? {} : { market }), ids: [], targets: [] };

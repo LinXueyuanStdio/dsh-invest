@@ -65,7 +65,63 @@ describe('positionItemsOf', () => {
       asOf: 1,
       positions: [{ instrumentId: 'BTC/USDT', venue: 'binance', qty: 1, avgPrice: 1, markPrice: 1, notional: 1, unrealizedPnl: 0, weight: 1 }],
     }]);
-    expect(items[0]).toMatchObject({ provider: 'binance', instrumentId: 'BTC/USDT' });
+    expect(items[0]).toMatchObject({
+      provider: 'binance',
+      instrumentId: 'BTC/USDT',
+      ticker: 'BTC/USDT',
+      quoteId: 'binance:BTC/USDT',
+    });
+  });
+
+  it('id 已带同一场所时不重复加行情前缀', () => {
+    const items = positionItemsOf([{
+      id: 'acct:q',
+      label: 'Qualified',
+      scope: { kind: 'account', accountId: 'q' },
+      asOf: 1,
+      positions: [{
+        instrumentId: 'binance:spot:BTCUSDT',
+        venue: 'binance',
+        qty: 1,
+        avgPrice: 1,
+        markPrice: 1,
+        notional: 1,
+        unrealizedPnl: 0,
+        weight: 1,
+      }],
+    }]);
+    expect(items[0]).toMatchObject({
+      provider: 'binance',
+      market: 'spot',
+      ticker: 'BTCUSDT',
+    });
+    expect(items[0]?.quoteId).toBeUndefined();
+  });
+
+  it('永续 id 只带 ticker 时不按 venue:market:ticker 拆', () => {
+    const items = positionItemsOf([{
+      id: 'acct:live',
+      label: 'Live · Futures',
+      scope: { kind: 'account', accountId: 'live' },
+      asOf: 1,
+      marketType: 'linear-usdt',
+      positions: [{
+        instrumentId: 'ANT/USDT:USDT',
+        venue: 'binance',
+        qty: 0.45,
+        avgPrice: 89.96,
+        markPrice: 108.5,
+        notional: 48.8,
+        unrealizedPnl: 8.3,
+        weight: 1,
+      }],
+    }]);
+    expect(items[0]).toMatchObject({
+      provider: 'binance',
+      market: 'linear-usdt',
+      ticker: 'ANT/USDT:USDT',
+      quoteId: 'binance:ANT/USDT:USDT',
+    });
   });
 
   it('没有 venue 段的持仓 id 不编造 provider（现货账户给的是 BTC/USDT）', () => {

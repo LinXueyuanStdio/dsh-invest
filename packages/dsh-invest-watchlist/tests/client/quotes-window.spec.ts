@@ -73,6 +73,26 @@ describe('可见窗口', () => {
     ).rows[0]).toMatchObject({ venue: 'binance' });
   });
 
+  it('持仓行的 quoteId 带场所:可见窗口按它取键', () => {
+    const position = {
+      id: 'm-1',
+      instrumentId: 'ANT/USDT:USDT',
+      quoteId: 'binance:ANT/USDT:USDT',
+      provider: 'binance',
+      ticker: 'ANT/USDT:USDT',
+      market: 'linear-usdt',
+      groupId: 'g',
+      order: 0,
+      addedAt: 1,
+    } as WatchlistItem;
+    expect(quotesWindowOf([position], ['binance:ANT/USDT:USDT'], []).rows).toEqual([{
+      id: 'binance:ANT/USDT:USDT',
+      venue: 'binance',
+      ticker: 'ANT/USDT:USDT',
+      market: 'linear-usdt',
+    }]);
+  });
+
   it('features 没有 quoteFields 时不走新面', () => {
     const subscribe = vi.fn(() => () => undefined);
     const subscribeRows = vi.fn(() => () => undefined);

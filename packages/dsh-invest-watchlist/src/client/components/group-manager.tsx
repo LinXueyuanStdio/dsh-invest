@@ -38,7 +38,7 @@ import type {
   WatchlistQuote,
 } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
-import { displayNameOf } from '../query.ts';
+import { displayNameOf, quoteKeyOf } from '../query.ts';
 import { formatPrice, formatSigned } from '../grid.ts';
 
 /** 允许的分组颜色（与核心类型一致）。 */
@@ -109,7 +109,7 @@ function groupChangeOf(
   let sum = 0;
   let count = 0;
   for (const item of members) {
-    const pct = quotes.get(String(item.instrumentId))?.pct;
+    const pct = quotes.get(quoteKeyOf(item))?.pct;
     if (typeof pct === 'number' && Number.isFinite(pct)) {
       sum += pct;
       count += 1;
@@ -158,8 +158,8 @@ function markdownOf(
 ): string {
   const members = groupItemsOf(group.id, groups, items);
   const rows = members.map((item) => {
-    const display = displayNameOf(item, quotes.get(String(item.instrumentId)), undefined);
-    const quote = quotes.get(String(item.instrumentId));
+    const display = displayNameOf(item, quotes.get(quoteKeyOf(item)), undefined);
+    const quote = quotes.get(quoteKeyOf(item));
     return `| ${display.name || display.code} | ${display.code} | ${formatPrice(quote?.price, locale)} | ${formatSigned(quote?.pct, locale, '%')} |`;
   });
   return [
@@ -283,7 +283,7 @@ function GroupShareImage(props: GroupShareImageProps): ReactElement {
       ctx.lineTo(width - 24, y + rowHeight);
       ctx.stroke();
       ctx.globalAlpha = 1;
-      const quote = quotes.get(String(item.instrumentId));
+      const quote = quotes.get(quoteKeyOf(item));
       const display = displayNameOf(item, quote, undefined);
       const name = display.name !== '' ? display.name : display.code;
       ctx.fillStyle = text;

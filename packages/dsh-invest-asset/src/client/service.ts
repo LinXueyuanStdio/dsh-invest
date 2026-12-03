@@ -32,6 +32,8 @@ export interface InvestAssetPortfolio {
   readonly label: string;
   readonly scope: InvestAssetScope;
   readonly asOf: number;
+  /** 账户绑定的执行器市场键（`spot` / `linear-usdt` …）；策略切片没有。 */
+  readonly marketType?: string;
   readonly positions: readonly InvestAssetPosition[];
 }
 

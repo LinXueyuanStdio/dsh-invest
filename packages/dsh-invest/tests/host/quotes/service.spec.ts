@@ -54,6 +54,28 @@ describe('QuoteService', () => {
     expect(targets[0]).toMatchObject({ instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'spot' });
   });
 
+  test('裸 id 自带结算段时，显式 ticker 仍被采用', async () => {
+    const batch = vi.fn(async (targets: readonly QuoteTarget[]) => ({
+      rows: [{ instrumentId: targets[0]!.instrumentId, price: 42, timestamp: 9 }],
+      asOf: 9,
+    }));
+    const service = createQuoteService({
+      facetOf: () => ({ caps: {}, quote: batch }),
+      aggregator: aggregator([]),
+      portFor: async () => port,
+      now: () => 10,
+    });
+    const result = await service.readRows([{
+      id: 'ANT/USDT:USDT',
+      venue: 'binance',
+      ticker: 'ANT/USDT:USDT',
+      market: 'linear-usdt',
+    }]);
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+    const [targets] = batch.mock.calls[0]!;
+    expect(targets[0]).toMatchObject({ ticker: 'ANT/USDT:USDT', market: 'linear-usdt' });
+  });
+
   test('只有 id 没有 venue 的裸行仍然没有源(不猜场所)', async () => {
     const service = createQuoteService({
       facetOf: () => ({ caps: {}, quote: async () => ({ rows: [], asOf: 1 }) }),

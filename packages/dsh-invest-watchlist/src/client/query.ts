@@ -135,6 +135,15 @@ function fallbackIdentity(raw: string): DisplayName {
 }
 
 /**
+ * 行情缓存键：有 `quoteId` 用它（持仓行带场所前缀），否则用 instrumentId。
+ * @param item - 自选行。
+ * @returns 行情 Map 的键。
+ */
+export function quoteKeyOf(item: WatchlistItem): string {
+  return item.quoteId ?? String(item.instrumentId);
+}
+
+/**
  * 显示名:行情优先,labels 兜底,最后解析 instrumentId。
  *
  * 「行情优先」有一个例外:很多源只认 ticker,会把 `name` 填成代码(腾讯 A 股就是
@@ -228,7 +237,7 @@ export function filterItems(
   const q = query.q.trim().toLowerCase();
   if (q === '') return scoped;
   return scoped.filter((item) => {
-    const quote = quotes.get(String(item.instrumentId));
+    const quote = quotes.get(quoteKeyOf(item));
     const display = displayNameOf(item, quote, document.labels);
     const haystack = [
       display.name,
@@ -263,7 +272,7 @@ export function sortItems(
   const factor = dir === 'desc' ? -1 : 1;
   const index = new Map(items.map((item, at) => [item.id, at]));
   const valueOf = (item: WatchlistItem): string | number | undefined => {
-    const quote = quotes.get(String(item.instrumentId));
+    const quote = quotes.get(quoteKeyOf(item));
     if (key === 'order') return item.order;
     if (key === 'pinned') return item.pinned === true ? 1 : 0;
     if (key === 'name') return displayNameOf(item, quote, labels).name;
@@ -318,7 +327,7 @@ export function groupStats(
   const measured = new Map<string, number>();
   for (const item of document.items) {
     counts.set(item.groupId, (counts.get(item.groupId) ?? 0) + 1);
-    const pct = averagePctOf(quotes.get(String(item.instrumentId)), now);
+    const pct = averagePctOf(quotes.get(quoteKeyOf(item)), now);
     if (pct === undefined) continue;
     sums.set(item.groupId, (sums.get(item.groupId) ?? 0) + pct);
     measured.set(item.groupId, (measured.get(item.groupId) ?? 0) + 1);
@@ -341,7 +350,7 @@ export function groupStats(
   let sum = 0;
   let hits = 0;
   for (const item of unique) {
-    const pct = averagePctOf(quotes.get(String(item.instrumentId)), now);
+    const pct = averagePctOf(quotes.get(quoteKeyOf(item)), now);
     if (pct === undefined) continue;
     sum += pct;
     hits += 1;

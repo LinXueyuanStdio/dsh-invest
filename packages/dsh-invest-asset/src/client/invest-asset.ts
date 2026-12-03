@@ -7,7 +7,7 @@
  * @module dsh-invest-asset/client/invest-asset
  */
 
-import type { InvestPortfoliosApi } from 'dsh-invest/client/service';
+import type { InvestPortfoliosApi, PortfolioView } from 'dsh-invest/client/service';
 import type {
   InvestAssetDelta,
   InvestAssetHandlers,
@@ -24,12 +24,13 @@ export interface InvestAssetServiceOptions {
 }
 
 /** 把一帧组合折成契约面（只留下游会用到的字段）。 */
-function portfolioOf(portfolio: InvestAssetPortfolio): InvestAssetPortfolio {
+function portfolioOf(portfolio: PortfolioView): InvestAssetPortfolio {
   return {
     id: portfolio.id,
     label: portfolio.label,
     scope: portfolio.scope,
     asOf: portfolio.asOf,
+    ...(portfolio.executor?.marketType === undefined ? {} : { marketType: portfolio.executor.marketType }),
     positions: portfolio.positions.map((position) => ({
       instrumentId: position.instrumentId,
       ...(position.venue === undefined ? {} : { venue: position.venue }),

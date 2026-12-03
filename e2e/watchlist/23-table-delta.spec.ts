@@ -17,9 +17,10 @@ const CACHED_PORTFOLIOS = [
     label: 'Cached · Main',
     scope: { kind: 'account', accountId: 'cached' },
     asOf: 1,
+    marketType: 'spot',
     positions: [
       {
-        instrumentId: 'binance:spot:BTCUSDT',
+        instrumentId: 'BTC/USDT',
         venue: 'binance',
         qty: 0.1,
         avgPrice: 60_000,
@@ -33,7 +34,7 @@ const CACHED_PORTFOLIOS = [
 ];
 
 const CACHED_QUOTE = {
-  instrumentId: 'binance:spot:BTCUSDT',
+  instrumentId: 'binance:BTC/USDT',
   name: 'BTC / USDT',
   code: 'BTCUSDT',
   market: 'spot',
@@ -160,7 +161,7 @@ test.describe('US-23 表格增量与单元格缓存', () => {
           positions: [
             ...CACHED_PORTFOLIOS[0]!.positions,
             {
-              instrumentId: 'binance:spot:ETHUSDT',
+              instrumentId: 'ETH/USDT',
               venue: 'binance',
               qty: 1,
               avgPrice: 3_000,
