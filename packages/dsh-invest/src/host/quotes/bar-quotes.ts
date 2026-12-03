@@ -28,6 +28,7 @@
 
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
+import { parseInstrument as parseInstrumentId } from '../../shared/invest/identity.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
 import type {
   WatchlistQuote,
@@ -131,15 +132,8 @@ export interface ParsedInstrument {
  * @returns 解析结果;空串或缺 venue 时 undefined。
  */
 export function parseInstrument(raw: string): ParsedInstrument | undefined {
-  const text = raw.trim();
-  if (text === '') return undefined;
-  const colon = text.indexOf(':');
-  if (colon < 0) return undefined;
-  const ticker = text.slice(colon + 1).trim();
-  if (ticker === '') return undefined;
-  const venue = text.slice(0, colon).trim().toLowerCase();
-  if (venue === '') return undefined;
-  return { venue, ticker: ticker.toUpperCase() };
+  const parsed = parseInstrumentId(raw);
+  return parsed === undefined ? undefined : { venue: parsed.venue, ticker: parsed.symbol.toUpperCase() };
 }
 
 /** 作用域 → 工作区线索(全局自选用 `~/.dsh/invest/settings.json`)。 */

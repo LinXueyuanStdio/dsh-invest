@@ -489,6 +489,13 @@ export function orderEntryTypeOf(intent: OrderIntent): OrderEntryType {
   return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
 }
 
+/** 比较用的标的键：去掉 venue 段与分隔符，统一大写。 */
+export function instrumentKeyOf(instrumentId: string): string {
+  const at = instrumentId.indexOf(':');
+  const ticker = at < 0 ? instrumentId : instrumentId.slice(at + 1);
+  return ticker.replace(/[^a-z0-9]/gi, '').toUpperCase();
+}
+
 /** 执行/风控使用的价格：限价取限价，市价取参考价。 */
 export function orderPrice(intent: OrderIntent): number {
   return intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;

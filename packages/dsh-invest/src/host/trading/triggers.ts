@@ -7,6 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { instrumentKeyOf } from '../../shared/trading/index.ts';
 import type {
   PriceObservation,
   Signal,
@@ -28,12 +29,6 @@ export interface TriggerEngine {
 /** 构造参数。 */
 export interface TriggerEngineOptions {
   readonly now?: () => number;
-}
-
-/** 把 `BINANCE:BTCUSDT` 与 `BTC/USDT` 归一到同一个比较键。 */
-function instrumentKey(id: string): string {
-  const ticker = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
-  return ticker.replace(/[^a-z0-9]/gi, '').toUpperCase();
 }
 
 /** 校验。 */
@@ -116,7 +111,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
       if (!Number.isFinite(input.price) || input.price <= 0) return [];
       const signals: Signal[] = [];
       for (const spec of specs.values()) {
-        if (spec.enabled === false || instrumentKey(spec.instrumentId) !== instrumentKey(input.instrumentId)) continue;
+        if (spec.enabled === false || instrumentKeyOf(spec.instrumentId) !== instrumentKeyOf(input.instrumentId)) continue;
         const key = spec.id;
         const before = previous.get(key);
         previous.set(key, input.price);

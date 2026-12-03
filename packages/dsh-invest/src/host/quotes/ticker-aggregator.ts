@@ -10,7 +10,7 @@
 import type { InvestHub } from '../invest/hub/index.ts';
 import type { QuoteBatch, QuoteRow } from '../../shared/invest/quote.ts';
 import type { StreamTicker } from '../../shared/invest/stream.ts';
-import { marketOfKey } from '../../shared/invest/identity.ts';
+import { marketOfKey, parseInstrument } from '../../shared/invest/identity.ts';
 
 /** 一条 ticker 聚合的目标。 */
 export interface TickerTarget {
@@ -52,9 +52,8 @@ export interface TickerAggregatorOptions {
 
 /** `venue:ticker`；没有冒号时 undefined。 */
 export function targetOf(id: string): TickerTarget | undefined {
-  const at = id.indexOf(':');
-  if (at <= 0 || at === id.length - 1) return undefined;
-  return { instrumentId: id, venue: id.slice(0, at), ticker: id.slice(at + 1) };
+  const parsed = parseInstrument(id);
+  return parsed === undefined ? undefined : { instrumentId: id, venue: parsed.venue, ticker: parsed.symbol };
 }
 
 /** ticker 帧能落成的字段；只映射帧里出现过的。 */

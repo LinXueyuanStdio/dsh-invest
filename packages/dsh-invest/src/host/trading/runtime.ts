@@ -42,6 +42,7 @@ import {
   navSeries,
   type CreateExecutorSessionExecution,
   type RestingOrder,
+  instrumentKeyOf,
   orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -502,9 +503,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   /** 标的 id 的 venue 前缀：`tencent:000001` → `tencent`。 */
   /** `BINANCE:BTCUSDT` 与 `BTC/USDT` 视为同一标的。 */
   function sameInstrument(left: string, right: string): boolean {
-    const key = (value: string): string => (value.includes(':') ? value.slice(value.indexOf(':') + 1) : value)
-      .replace(/[^a-z0-9]/gi, '').toUpperCase();
-    return key(left) === key(right);
+    return instrumentKeyOf(left) === instrumentKeyOf(right);
   }
 
   /*
