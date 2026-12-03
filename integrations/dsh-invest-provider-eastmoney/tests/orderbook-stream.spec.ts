@@ -37,7 +37,7 @@ const provider = {
 describe('eastmoney 行情 stream', () => {
   test('caps 同时声明 ticker/orderbook，两路按通道分开 connKey', () => {
     const facet = createEastmoneyOrderBookStream({ provider });
-    expect(facet.caps.channels).toEqual(['ticker', 'orderbook']);
+    expect(facet.caps.channels).toEqual(['bars', 'ticker', 'orderbook']);
     expect(facet.caps.connKey(spec('ticker'))).toBe('eastmoney.sh.stock#ticker#600519');
     expect(facet.caps.connKey(spec('orderbook'))).toBe('eastmoney.sh.stock#orderbook#600519');
   });

@@ -112,7 +112,7 @@ describe('apply', () => {
     expect(detail.priority).toBe(100);
     expect(typeof detail.news).toBe('function');
     expect(typeof detail.profile).toBe('function');
-    expect(manifest.facets.stream?.caps.channels).toEqual(['ticker', 'orderbook']);
+    expect(manifest.facets.stream?.caps.channels).toEqual(['bars', 'ticker', 'orderbook']);
 
     expect(host.datasets.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',

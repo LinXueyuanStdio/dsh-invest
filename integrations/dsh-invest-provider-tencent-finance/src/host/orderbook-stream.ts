@@ -12,16 +12,19 @@
  */
 
 import type {
+  Bar,
   ConnectionDriver,
   ConnectionInit,
   DepthSnapshot,
   DetailPorts,
+  HistoryFacet,
   StreamFacet,
   StreamFrame,
   StreamSpec,
   StreamTicker,
   StreamTrade,
 } from 'dsh-invest';
+import { tencentHistoryFacet } from './facets.ts';
 import { symbolOf, tencentQuoteReader, type TencentQuoteReader } from './detail.ts';
 import { tencentTickReader, tickDayOf, tickTimeOf, TICK_PAGE_SIZE, type TencentTickReader } from './ticks.ts';
 
@@ -42,9 +45,30 @@ const IDLE_AFTER_MS = 5 * 60_000;
 const TRADE_TAIL = 60;
 /** 一次轮询最多往后补几页；3 秒内不可能长出新的一页以上。 */
 const TRADE_PAGE_SLACK = 2;
+/**
+ * K 线每个周期多久读一枪。
+ *
+ * 分钟线在形成中会变，按周期放大间隔；日/周/月只在收盘后定稿，60s 已经足够快。
+ */
+const BAR_INTERVALS: Readonly<Record<string, number>> = Object.freeze({
+  '1m': 5_000,
+  '5m': 10_000,
+  '15m': 20_000,
+  '30m': 30_000,
+  '60m': 30_000,
+  '1d': 60_000,
+  '1w': 120_000,
+  '1M': 120_000,
+});
+/** K 线这么久没变就按休市处理。 */
+const BAR_IDLE_AFTER_MS = 5 * 60_000;
+/** 休市后多久读一枪：数据不会变，读的只是「开没开」。 */
+const BAR_IDLE_INTERVAL_MS = 5 * 60_000;
+/** 一枪读最后几根：最后一根在形成，前一根等它定稿。 */
+const BAR_TAIL = 2;
 
 /** 本切面轮询的通道。 */
-type PolledChannel = 'ticker' | 'orderbook' | 'trades';
+type PolledChannel = 'bars' | 'ticker' | 'orderbook' | 'trades';
 
 export interface TencentOrderBookOptions {
   readonly intervalMs?: number;
@@ -55,12 +79,27 @@ export interface TencentOrderBookOptions {
   readonly provider?: TencentQuoteReader;
   /** 测试注入；缺省用 tencentTickReader。 */
   readonly ticks?: TencentTickReader;
+  /** K 线读取面；缺省用与 venue 同一份 `tencentHistoryFacet()`。 */
+  readonly history?: HistoryFacet;
 }
 
 function channelOf(spec: StreamSpec): PolledChannel | undefined {
-  return spec.channel === 'ticker' || spec.channel === 'orderbook' || spec.channel === 'trades'
+  return spec.channel === 'bars' || spec.channel === 'ticker' || spec.channel === 'orderbook' || spec.channel === 'trades'
     ? spec.channel
     : undefined;
+}
+
+/** 契约 `Bar` → 图表订阅的 `FeedBar` 形态（`time` 而不是 `eventTime`）。 */
+function frameBarOf(bar: Bar): Record<string, number> {
+  return {
+    time: bar.eventTime,
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.amount === undefined ? {} : { quoteVolume: bar.amount }),
+  };
 }
 
 function portOf(init: ConnectionInit, warn: (message: string) => void): DetailPorts {
@@ -82,13 +121,17 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
   const warn = options.warn ?? (() => {});
   const provider = options.provider ?? tencentQuoteReader();
   const ticks = options.ticks ?? tencentTickReader;
+  const history = options.history ?? tencentHistoryFacet();
 
   return {
     caps: {
-      channels: ['ticker', 'orderbook', 'trades'],
+      channels: ['bars', 'ticker', 'orderbook', 'trades'],
+      timeframes: history.caps.timeframes,
       unwatch: true,
-      // 一条逻辑连接只装一个标的的一个通道；Hub 的 connKey 因此按两者分开。
-      connKey: (spec) => `tencent#${spec.channel}#${spec.series.symbol}`,
+      // 一条逻辑连接只装一个标的的一个通道、一个周期；Hub 的 connKey 因此按它们分开。
+      connKey: (spec) => (spec.channel === 'bars'
+        ? `tencent#bars#${spec.series.symbol}#${spec.series.timeframe}`
+        : `tencent#${spec.channel}#${spec.series.symbol}`),
     },
 
     async connect(init) {
@@ -99,8 +142,13 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
         const channel = channelOf(spec);
         if (channel !== undefined) active.set(spec.key, channel);
       }
-      if (active.size === 0) throw Object.assign(new Error('tencent: 没有 ticker/orderbook/trades spec'), { code: 'bad-args' });
-      if (!provider.accepts({ venue: first.series.venue, ticker: first.series.symbol })) {
+      if (active.size === 0) throw Object.assign(new Error('tencent: 没有 bars/ticker/orderbook/trades spec'), { code: 'bad-args' });
+      const firstChannel = active.get(first.key);
+      if (firstChannel === undefined) {
+        throw Object.assign(new Error('tencent: 第一条 spec 不在本连接上'), { code: 'bad-args' });
+      }
+      // 报价类通道共用同一个报价读取面；K 线走 history，由它自己的符号规则判断。
+      if (firstChannel !== 'bars' && !provider.accepts({ venue: first.series.venue, ticker: first.series.symbol })) {
         throw Object.assign(new Error(`tencent: 不提供 ${first.series.symbol} 的报价`), { code: 'not-covered' });
       }
       const ports = portOf(init, warn);
@@ -139,15 +187,24 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
        * 把它报成 `not-covered` 会让界面把逐笔列永久隐藏（客户端只认一次）。
        */
       let tradesUsable = true;
+      /** 已经发出去的 bar 签名（按起始时刻）；值没变就不再发。 */
+      const barsPushed = new Map<number, string>();
+      /** 最近一次 K 线内容变化的时刻；不变就按休市降频。 */
+      let barsChangedAt = Date.now();
       const notify = (): void => { wake?.(); wake = undefined; };
       const hasChannel = (channel: PolledChannel): boolean => [...active.values()].includes(channel);
       const hasOrderBook = (): boolean => hasChannel('orderbook');
       const idle = (): boolean => {
+        if (hasChannel('bars')) return Date.now() - barsChangedAt > BAR_IDLE_AFTER_MS;
         if (hasOrderBook()) return marketClosed;
         if (hasChannel('trades')) return lastTickAt !== undefined && Date.now() - lastTickAt > IDLE_AFTER_MS;
         return quoteAt !== undefined && Date.now() - quoteAt > IDLE_AFTER_MS;
       };
       const intervalOf = (): number => {
+        if (hasChannel('bars')) {
+          if (idle()) return BAR_IDLE_INTERVAL_MS;
+          return BAR_INTERVALS[first.series.timeframe] ?? 60_000;
+        }
         if (idle()) return IDLE_INTERVAL_MS;
         if (hasOrderBook()) return orderbookInterval;
         return hasChannel('trades') ? TRADES_INTERVAL_MS : tickerInterval;
@@ -252,11 +309,56 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
         return true;
       };
 
+      /** K 线通道可用；上游明确说没有时置 false，让第一条读把它折成 not-covered。 */
+      let barsUsable = true;
+
+      /** 读一枪 K 线；只把内容变了的那些发出去。 */
+      const readBars = async (): Promise<boolean> => {
+        if (ended) return false;
+        try {
+          const page = await history.fetch({
+            series: first.series,
+            limit: BAR_TAIL,
+            to: Date.now(),
+          }, init.port);
+          if (ended) return false;
+          let changed = false;
+          for (const bar of page.bars) {
+            const payload = frameBarOf(bar);
+            const signature = JSON.stringify(payload);
+            if (barsPushed.get(bar.eventTime) === signature) continue;
+            barsPushed.set(bar.eventTime, signature);
+            if (emit('bars', payload) > 0) changed = true;
+          }
+          if (!changed) return false;
+          barsChangedAt = Date.now();
+          // 游标只留最近几根：下一次读到的仍会是尾部，旧的签名没有用处。
+          if (barsPushed.size > 8) {
+            const keep = [...barsPushed.keys()].sort((a, b) => b - a).slice(0, 4);
+            for (const at of [...barsPushed.keys()]) if (!keep.includes(at)) barsPushed.delete(at);
+          }
+          notify();
+          return true;
+        } catch (error) {
+          if (ended) return false;
+          const code = (error as { code?: unknown } | null)?.code;
+          if (code === 'not-covered' || history.classifyError?.(error) === 'not-covered') {
+            barsUsable = false;
+          } else {
+            warn(`tencent bars 读取失败:${error instanceof Error ? error.message : String(error)}`);
+          }
+          queue.push({ kind: 'status', state: 'retrying' });
+          notify();
+          return false;
+        }
+      };
+
       /** 读一个通道；至少给一条帧时返回 true。 */
       const readChannel = async (channel: PolledChannel): Promise<boolean> => {
         if (ended) return false;
         const query = { venue: first.series.venue, ticker: first.series.symbol, locale: 'zh' } as const;
         try {
+          if (channel === 'bars') return await readBars();
           if (channel === 'trades') return await readTrades(query);
           if (channel === 'orderbook') {
             const result = await provider.depth(query, ports);
@@ -331,15 +433,16 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
         });
       };
 
-      const firstChannel = active.get(first.key);
-      if (firstChannel === undefined) {
-        throw Object.assign(new Error('tencent: 第一条 spec 不是 ticker/orderbook/trades'), { code: 'bad-args' });
-      }
       const firstRead = await readChannel(firstChannel);
-      // 逐笔空屏是正常状态（还没成交、开盘前），只有上游明确拒绝才算不覆盖。
-      if (!firstRead && !(firstChannel === 'trades' && tradesUsable)) {
+      // 逐笔空屏、K 线还没开盘都属于正常状态，只有上游明确拒绝才算不覆盖。
+      const emptyIsFine = (firstChannel === 'trades' && tradesUsable)
+        || (firstChannel === 'bars' && barsUsable);
+      if (!firstRead && !emptyIsFine) {
         const error = new Error(`tencent: ${first.series.symbol} 报价不可用`);
         throw Object.assign(error, { code: 'not-covered' });
+      }
+      if (hasChannel('bars') && !barsUsable) {
+        throw Object.assign(new Error(`tencent: ${first.series.symbol} ${first.series.timeframe} 没有可推送的 K 线`), { code: 'not-covered' });
       }
       schedule();
 
