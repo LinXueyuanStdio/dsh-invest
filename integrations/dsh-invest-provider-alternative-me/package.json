@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-alternative-me",
   "description": "DSH 应用插件:把 Alternative.me 的加密恐慌贪婪指数注册进 dsh-invest 的数据面 | DSH application plugin: registers the Alternative.me Crypto Fear & Greed index as a dsh-invest dataset.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

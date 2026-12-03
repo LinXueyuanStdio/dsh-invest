@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-worldbank",
   "description": "DSH 应用插件:把 World Bank 的商品月度价(Pink Sheet)注册进 dsh-invest 的数据面 | DSH application plugin: registers World Bank monthly commodity prices (Pink Sheet) as a dsh-invest dataset.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

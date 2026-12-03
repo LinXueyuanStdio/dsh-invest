@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-ecb",
   "description": "DSH 应用插件:把欧洲央行(ECB)的欧元区收益率曲线、关键利率、HICP 同比与每日欧元参考汇率注册进 dsh-invest 的数据面 | DSH application plugin: registers ECB euro area yield curve, key rates, HICP and daily euro reference rates as dsh-invest data.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

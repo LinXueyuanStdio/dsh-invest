@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-openfigi",
   "description": "DSH 应用插件:把 OpenFIGI 的证券标识映射(FIGI)注册进 dsh-invest 的数据面 | DSH application plugin: registers OpenFIGI identifier mapping as a dsh-invest dataset.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

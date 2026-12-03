@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-viben",
   "description": "DSH 应用插件:把 Viben 社区的登录协议、关注/推荐/热榜与「今天炒什么」卡注入 dsh-invest 首页(发现页由首页内建) | DSH application plugin: injects Viben sign-in, Following / For you / Trending tabs and the What’s hot today card into the dsh-invest home page (the Discover page is built into home).",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

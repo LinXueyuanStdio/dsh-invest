@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-forex-factory",
   "description": "DSH 应用插件:把 Forex Factory 的本周财经日历注册进 dsh-invest 的数据面 | DSH application plugin: registers the Forex Factory weekly economic calendar as a dsh-invest dataset.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-tushare",
   "description": "DSH 应用插件:把 TuShare Pro 的 A 股行情与基本面注册进 dsh-invest(A 股目录 / 日周月 K 线含前复权与后复权 / 估值、财务三表、财务指标、资金流、龙虎榜、股东户数、分红 dataset) | DSH application plugin: registers TuShare Pro China A-share quotes and fundamentals into dsh-invest.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

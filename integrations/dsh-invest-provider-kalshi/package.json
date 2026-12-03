@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-kalshi",
   "description": "DSH 应用插件：把 Kalshi 预测市场（事件合约）的目录、0–1 概率 K 线、批量报价与简况注册进 dsh-invest | DSH application plugin: registers Kalshi prediction-market catalog, 0–1 probability candles, batch quotes and market profiles into dsh-invest.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
