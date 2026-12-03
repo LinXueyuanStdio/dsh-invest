@@ -50,15 +50,21 @@ class FakeClient implements MuxClient {
 const view = (): ExecutorSessionView => ({ executorSessionId: 'es_1', asOfSeq: 3 } as unknown as ExecutorSessionView);
 
 describe('exec-equity 端口', () => {
-  test('订阅 kind 与会话、帧转成点、退订即停', () => {
+  test('订阅 kind 与会话、帧转成点、带 hasOlder、退订即停', () => {
     const client = new FakeClient();
-    const batches: unknown[] = [];
-    const stop = createMuxExecutorPort(client).subscribeEquity('es_1', { onPoints: (points) => batches.push(points) });
+    const batches: Array<{ points: unknown; hasOlder: boolean }> = [];
+    const stop = createMuxExecutorPort(client).subscribeEquity('es_1', {
+      onPoints: (points, hasOlder) => batches.push({ points, hasOlder }),
+    });
     expect(client.last().need).toEqual({ kind: 'exec-equity', key: { sessionId: 'es_1' } });
     client.last().handlers.onFrame({
       points: [{ at: 1, equity: 10, cash: 5, positionsValue: 5, accountId: 'a1' }],
+      hasOlder: true,
     }, {});
-    expect(batches).toEqual([[{ at: 1, equity: 10, cash: 5, positionsValue: 5, accountId: 'a1' }]]);
+    expect(batches).toEqual([{
+      points: [{ at: 1, equity: 10, cash: 5, positionsValue: 5, accountId: 'a1' }],
+      hasOlder: true,
+    }]);
     stop();
     expect(client.last().stopped).toBe(true);
   });

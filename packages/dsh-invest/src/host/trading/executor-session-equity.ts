@@ -57,10 +57,30 @@ export interface EquityMark {
 /** 读取过滤；口径与旧接口一致。 */
 export interface EquityQuery {
   readonly account?: string;
+  /** 只取这个时刻之前的点（分页游标）。 */
+  readonly before?: number;
   readonly limit?: number;
 }
 
+/** 一条汇总后的权益点。 */
+export interface EquityRow {
+  readonly at: number;
+  readonly equity: number;
+  readonly cash: number;
+  readonly positionsValue: number;
+}
+
+/** 一页权益点。 */
+export interface EquityPage {
+  readonly points: readonly EquityRow[];
+  /** 这一页之前还有更早的点。 */
+  readonly hasOlder: boolean;
+}
+
 const DEFAULT_MAX_POINTS = 2_000;
+
+/** 实时订阅一次给多少时间点；更早的历史由 `before` 分页补。 */
+export const EQUITY_LIVE_POINTS = 900;
 
 interface FillFact {
   readonly at: number;
@@ -453,4 +473,23 @@ export function aggregateEquity(
     ? rows.length
     : Math.min(query.limit, DEFAULT_MAX_POINTS);
   return limit >= rows.length ? rows : rows.slice(-limit);
+}
+
+/**
+ * 汇总后切一页：`before` 是向更早翻的游标，返回值带 `hasOlder`。
+ * @param points - `buildEquityHistory` 的产物。
+ * @param query - 账户过滤、游标与页大小。
+ * @returns 这一页与是否还有更早的点。
+ */
+export function pageEquity(
+  points: readonly AccountEquityPoint[],
+  query: EquityQuery = {},
+): EquityPage {
+  const all = aggregateEquity(points, query.account === undefined ? {} : { account: query.account });
+  const filtered = query.before === undefined ? all : all.filter((point) => point.at < query.before!);
+  const limit = query.limit === undefined || !Number.isInteger(query.limit) || query.limit <= 0
+    ? filtered.length
+    : Math.min(query.limit, DEFAULT_MAX_POINTS);
+  const kept = limit >= filtered.length ? filtered : filtered.slice(-limit);
+  return { points: kept, hasOlder: filtered.length > kept.length };
 }

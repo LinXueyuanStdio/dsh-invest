@@ -1,7 +1,7 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
 import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type OrderChartSubject, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { currentInvestService } from './invest/current.ts';
 import { orderChartSymbol } from './chart/order-chart-model.ts';
@@ -9,7 +9,7 @@ import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
-import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, linkExecutorSession, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { createBookFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
@@ -142,6 +142,22 @@ export function accountStatsOf(view: ExecutorSessionView | undefined): Readonly<
   return stats;
 }
 
+/** 点分页的大小；首屏的窗口由宿主决定（`exec-equity` 的 recent window）。 */
+const EQUITY_PAGE_LIMIT = 600;
+
+/**
+ * 合并两段权益点：同一时刻只留一条，新的一段优先。
+ * @param older - 已加载的更早分页。
+ * @param recent - 实时窗口/当前账户汇总。
+ * @returns 升序的点。
+ */
+function mergeEquity(older: readonly EquityPoint[], recent: readonly EquityPoint[]): readonly EquityPoint[] {
+  const byAt = new Map<number, EquityPoint>();
+  for (const point of older) byAt.set(point.at, point);
+  for (const point of recent) byAt.set(point.at, point);
+  return [...byAt.values()].sort((left, right) => left.at - right.at);
+}
+
 export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
@@ -194,10 +210,19 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [equityAttempt, setEquityAttempt] = useState(0);
   /* 账户筛选：空 = 全部（客户端按账户汇总，宿主只推一份序列）。 */
   const [equityAccount, setEquityAccount] = useState<string | undefined>(undefined);
+  /** 实时窗口之前还有更早的点；具体以已加载分页的 `hasOlder` 为准。 */
+  const [equityLiveHasOlder, setEquityLiveHasOlder] = useState(false);
+  /** 已翻出来的更早分页（按账户汇总后）。 */
+  const [equityOlder, setEquityOlder] = useState<readonly EquityPoint[]>([]);
+  const [equityOlderHasOlder, setEquityOlderHasOlder] = useState(false);
+  const [equityOlderLoaded, setEquityOlderLoaded] = useState(false);
+  const [equityLoadingOlder, setEquityLoadingOlder] = useState(false);
+  const loadingOlderRef = useRef(false);
   const equityPoints: readonly EquityPoint[] = useMemo(
-    () => equitySeriesOf(equityAll, equityAccount),
-    [equityAll, equityAccount],
+    () => mergeEquity(equityOlder, equitySeriesOf(equityAll, equityAccount)),
+    [equityOlder, equityAll, equityAccount],
   );
+  const equityHasOlder = equityOlderLoaded ? equityOlderHasOlder : equityLiveHasOlder;
   /* 账户事实由视图派生：与权益曲线同一条订阅，不再为每个账户多发一次 HTTP。 */
   const tradeStats = useMemo(() => accountStatsOf(view), [view]);
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
@@ -289,6 +314,13 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     };
   }, [executorSessionId, view === undefined, view?.asOfSeq === 0]);
 
+  /* 换账户就是另一条汇总曲线：已翻出来的更早分页作废，重新按新口径翻。 */
+  useEffect(() => {
+    setEquityOlder([]);
+    setEquityOlderHasOlder(false);
+    setEquityOlderLoaded(false);
+  }, [equityAccount, executorSessionId]);
+
   /*
    * 权益曲线由宿主按会话日志合成，日志变化后推一帧完整序列；页面不轮询。
    */
@@ -297,9 +329,10 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     setEquityLoading(true);
     setEquityError(undefined);
     const stop = subscribeExecutorEquity(executorSessionId, {
-      onPoints: (points) => {
+      onPoints: (points, hasOlder) => {
         if (!alive) return;
         setEquityAll(points);
+        setEquityLiveHasOlder(hasOlder);
         setEquityError(undefined);
         setEquityLoading(false);
       },
@@ -307,6 +340,31 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     });
     return () => { alive = false; stop(); };
   }, [executorSessionId, equityAttempt]);
+
+  /** 图表拖到最左缘时向宿主翻一页更早的权益点。 */
+  const loadOlderEquity = useCallback((): void => {
+    if (loadingOlderRef.current || !equityHasOlder) return;
+    const before = equityPoints[0]?.at;
+    if (before === undefined) return;
+    loadingOlderRef.current = true;
+    setEquityLoadingOlder(true);
+    void readExecutorSessionEquity(executorSessionId, {
+      // 游标带 +1：把当前最老点也收回这一页，实时窗口往前滑时边界不会留洞。
+      before: before + 1,
+      limit: EQUITY_PAGE_LIMIT,
+      ...(equityAccount === undefined ? {} : { account: equityAccount }),
+    }).then((page) => {
+      setEquityOlder((current) => mergeEquity(current, page.points));
+      setEquityOlderHasOlder(page.hasOlder);
+      setEquityOlderLoaded(true);
+      setEquityError(undefined);
+    }).catch((reason: unknown) => {
+      setEquityError(reason instanceof Error ? reason.message : String(reason));
+    }).finally(() => {
+      loadingOlderRef.current = false;
+      setEquityLoadingOlder(false);
+    });
+  }, [executorSessionId, equityAccount, equityHasOlder, equityPoints]);
 
   useEffect(() => {
     let alive = true;
@@ -463,6 +521,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       onAccountChange={(value: string) => { setEquityAccount(value === '' ? undefined : value); }}
       points={equityPoints}
       loading={equityLoading}
+      backfilling={equityLoadingOlder}
+      hasOlder={equityHasOlder}
+      onLoadOlder={loadOlderEquity}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
     />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
