@@ -1,0 +1,48 @@
+# perf —— 打开投资 tab 的资源账单
+
+这里不是界面回归，而是**一次可复现的测量**：从 harness 启动到「投资」tab 打开，
+这个 tab 在浏览器里花了多少 CPU、堆、DOM 与网络。数字由 CDP 在真实页面上采：
+
+| 面 | 怎么量 |
+|---|---|
+| CPU | V8 采样剖面（间隔 500µs）。启动期的客户端产物是组合 bundle，各包的边界靠 `Page.getResourceContent` 从浏览器缓存取回已加载的源码、按 `__ModuleLoader__.load({ id: … })` 行号切开，再把每个函数归回包。`(idle)` / `(program)` / `(garbage collector)` 这类合成帧不计入 JS。 |
+| 堆 / DOM | 每阶段末 `HeapProfiler.collectGarbage` 后取 `JSHeapUsedSize`、`Nodes`、`JSEventListeners`。 |
+| 网络 | CDP `Network` 的 `encodedDataLength` 按阶段累计；`resource timing` 补解码后大小。 |
+| 长任务 | 页面里 `PerformanceObserver('longtask')`，按开始时间归阶段。 |
+
+阶段就是用户轨迹：
+
+1. **启动** —— 导航 → 宿主外壳可见。客户端插件的 `apply` 都在 mount 之前跑完，所以
+   这一段包含投资 tab 的 bundle 下载/解析/执行与席位注册。
+2. **右侧栏** —— 点开右侧栏，等指南出现。这是宿主 chrome 的成本，单列做参照。
+3. **打开 tab** —— 点「投资」→ `.dsh-invest-app` 可见（首帧）→ 800ms 内没有新请求
+   （数据到齐；行情轮询会一直有新请求，所以最多等 8s）。
+
+`invest-tab-budget.json` 是原始账单，同时写到本次的 `testInfo.outputPath()`；终端会打印
+一张汇总表。故事只断言 tab 真的打开了，不对耗时设阈值 —— 这台机器/CI 的负载不同，
+数字只用于对比同一次改动前后。
+
+## 跑
+
+```bash
+DSH_E2E_PATH=e2e/perf pnpm run e2e:run
+```
+
+改了 `src/` 要先构建（`pnpm run e2e` 或 `pnpm run build:all`），否则测的是旧 `lib/`。
+
+## 读数字时注意
+
+- **不归因宿主机进程**：host 的 RSS/CPU 拿不到（沙箱里 `ps` 不可用），这里只量浏览器侧；
+  `/dsh-invest/*` 的请求字节算在「网络」里。
+- **堆是整页的**：`JSHeapUsedSize` 无法按包拆，只能给阶段差值。投资 tab 的代码在启动期
+  就执行了，所以「启动 +33MB」不等于 tab 独占。
+- **单次采样**：同一台机器重跑，墙钟会有 10%–30% 的抖动；关键看「投资 / 总 JS」与
+  阶段差值的量级，不要拿单次毫秒数做微基准。
+- 打开后的落点是**恢复的上次页面**（本次是 BTC/USDT 1h 图表），所以「打开 tab」的成本
+  包含那张图和它的指标，不只是标签壳。
+
+## 故事
+
+| 故事 | 用户轨迹 | 关键断言 | 截图 |
+|---|---|---|---|
+| `01-invest-tab-budget.spec.ts` | 启动 → 拉开右侧栏 → 点「投资」→ 等数据到齐 | tab 正文根可见；账单 JSON 写出 | `invest-tab-open.png` |

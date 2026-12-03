@@ -26,6 +26,7 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 | `schedule` | [`schedule/`](./schedule/) | 自动化任务:发车板 → 详情页(执行历史)→ 编辑器;深色与 390px | 无（任务由故事自己建） |
 | `onboarding` | [`onboarding/`](./onboarding/) | 首次引导:首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
 | `journey` | [`journey/`](./journey/) | 新用户路径:装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
+| `perf` | [`perf/`](./perf/) | 打开投资 tab 的资源账单:启动 → 拉开右侧栏 → 打开 tab 的 CPU/堆/DOM/网络 | 无（数字随机器负载抖动，只做对比） |
 | `providers` | [`providers/`](./providers/) | 每个 provider 一条「搜到 → 点中 → 画出 K 线」（含两个子套件） | 公网；部分套件要凭据 |
 | `fmp` | [`fmp/`](./fmp/) | FMP 美股 EOD 与自选 | `FMP_API_KEY` |
 | `longbridge` | [`providers/longbridge/`](./providers/longbridge/) | 长桥行情与账户 | 长桥 token |
