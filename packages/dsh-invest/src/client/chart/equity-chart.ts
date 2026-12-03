@@ -248,33 +248,44 @@ export async function mountEquityChart(
   } catch { /* 旧 renderer 不支持 crosshairOverride 时保留本地横线 */ }
 
   applyGuides(currentGuides);
-  // 首帧就框住全部点:离线数据默认也应「从开始到现在」,而不是留下空白右轴。
-  try { chart.setVisibleRangePreset('ALL'); } catch { /* 旧 renderer 没有这个入口 */ }
+  /*
+   * 首帧框住全部点。用户一旦拖/缩过，就把视口交还给他；在那之前每次换数据都
+   * 重新框一遍，历史才不会因为首帧布局没完成而停在某个中间窗口。
+   */
+  let autoFit = true;
+  const fitAll = (): void => {
+    try { chart.setVisibleRangePreset('ALL'); } catch { /* 旧 renderer 没有这个入口 */ }
+  };
+  const userMoved = (): void => { autoFit = false; };
+  container.addEventListener('wheel', userMoved, { passive: true });
+  container.addEventListener('pointerdown', userMoved);
+  fitAll();
+  // ready 时容器可能还没最终布局；下一拍再框一次，首屏就该看到完整历史。
+  const retryFit = setTimeout(() => { if (autoFit) fitAll(); }, 0);
 
   return {
     async setPoints(points) {
       const next = equityBarsOf(points);
       // 少于两个点时保留上一帧:曲线突然消失比停在上一帧更像「坏了」。
       if (next.length < 2) return;
-      /*
-       * 跟随最新:只有视口原来就贴着右端时才平移。用户拖到中间/放大看某一段时
-       * 不动他的视口;而「看全部」的视口在回填更早的点后重新框住全部,历史因此
-       * 会一段段向左长出来。
-       */
-      const view = chart.getVisibleRange();
       const nextAt = next[next.length - 1]!.time;
       const oldest = next[0]!.time;
+      const view = chart.getVisibleRange();
       await chart.setMarket({ data: next });
-      if (view !== null) {
+      if (autoFit) {
+        fitAll();
+      } else if (view !== null) {
+        /*
+         * 跟随最新:只有视口原来就贴着右端时才平移。用户拖到中间/放大看某一段时
+         * 不动他的视口;而「看全部」的视口在回填更早的点后重新框住全部。
+         */
         const span = view.to - view.from;
         if (span > 0) {
           const slack = span * 0.02;
-          // 回填前视口已经框住「当时的最老点」:新增更早的点后要重新框住全部,
-          // 否则历史点虽然读到了,却一直留在视口左侧看不见。
           const coversAll = view.from <= oldestAt + slack;
           const atLatest = view.to >= latestAt - slack;
           try {
-            if (coversAll) chart.setVisibleRangePreset('ALL');
+            if (coversAll) fitAll();
             else if (atLatest && nextAt > latestAt) chart.setVisibleRange({ from: nextAt - span, to: nextAt });
           } catch { /* 旧 renderer 不支持显式视口时保持原状 */ }
         }
@@ -284,7 +295,13 @@ export async function mountEquityChart(
     },
     setLocale(locale) { chart.setLocale(velaLocaleOf(locale)); },
     setGuides(guides) { currentGuides = guides; applyGuides(guides); },
-    fitToAll() { chart.setVisibleRangePreset('ALL'); },
-    destroy: () => { clearCrosshair(); chart.destroy(); },
+    fitToAll() { autoFit = true; fitAll(); },
+    destroy: () => {
+      clearTimeout(retryFit);
+      container.removeEventListener('wheel', userMoved);
+      container.removeEventListener('pointerdown', userMoved);
+      clearCrosshair();
+      chart.destroy();
+    },
   };
 }

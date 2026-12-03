@@ -172,6 +172,8 @@ describe('ExecutorSessionEquityChart', () => {
     await flush(() => {});
     await flush(() => {});
     const chart = vela.charts[0]!;
+    // 用户点过图:视口从此归用户，不再自动框全部。
+    view.query('[data-testid="session-equity-canvas"]')?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     // 视口贴着最新点(且不是「看全部」):新点到达后平移同样的宽度。
     chart.range = { from: 1.5, to: 2 };
     view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010), point(3, 1020)]} />);

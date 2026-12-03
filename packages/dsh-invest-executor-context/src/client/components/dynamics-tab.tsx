@@ -1,7 +1,7 @@
 /**
  * 「交易动态」页签的展示面。
  *
- * 把一次交易会话读成一张仪表盘:顶部是状态条,下面是权益构成、持仓与待处理。
+ * 把一次交易会话读成一张仪表盘:顶部是状态条,下面是权益构成与持仓。
  * 所有数字来自 `view` 或宿主补的 `stats`;
  * 读不到的字段画 `—`,绝不用 0 冒充。
  *
@@ -10,11 +10,10 @@
  * @module dsh-invest-executor-context/client/components/dynamics-tab
  */
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
+import { resolveExecutorUi, type ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
 import { useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import {
   formatClock,
-  formatCountdown,
   formatMoney,
   formatNumber,
   formatPct,
@@ -23,9 +22,6 @@ import {
 import type { LocaleHub, LocaleId } from '../i18n.ts';
 import {
   buildDynamics,
-  type PendingApprovalRow,
-  type PendingOrderRow,
-  type PendingReconcileRow,
   type PositionRow,
   type Tone,
 } from '../model.ts';
@@ -50,17 +46,6 @@ function pnlTone(value: number | null): Tone {
   return value > 0 ? 'up' : 'down';
 }
 
-const ORDER_STATUSES = new Set(['new', 'intent', 'submitted', 'ack', 'partial', 'filled', 'canceled', 'cancelled', 'rejected', 'expired', 'unknown']);
-
-function orderStatusLabel(t: LocaleHub['t'], status: string | undefined): string | undefined {
-  if (status === undefined || !ORDER_STATUSES.has(status)) return undefined;
-  return t(`executor.dynamics.orderStatus.${status}`);
-}
-
-function sideKey(side: 'buy' | 'sell' | undefined): string {
-  return side === 'buy' ? 'executor.dynamics.event.side.buy' : 'executor.dynamics.event.side.sell';
-}
-
 function Kpi({ label, value, sub, tone }: {
   readonly label: string;
   readonly value: string;
@@ -82,73 +67,6 @@ function Empty({ title, hint, compact }: { readonly title: string; readonly hint
       <span className="dsh-invest-executor-context-empty-title">{title}</span>
       {hint === undefined ? null : <span className="dsh-invest-executor-context-empty-hint">{hint}</span>}
     </div>
-  );
-}
-
-function PendingRow({ children, tone, overdue }: { readonly children: ReactNode; readonly tone: Tone; readonly overdue?: boolean }): ReactElement {
-  return (
-    <div className="dsh-invest-executor-context-pending-row" data-pending data-tone={tone} {...(overdue === true ? { 'data-overdue': true } : {})}>
-      {children}
-    </div>
-  );
-}
-
-function ApprovalLine({ approval, t, locale }: { readonly approval: PendingApprovalRow; readonly t: LocaleHub['t']; readonly locale: LocaleId }): ReactElement {
-  const overdue = approval.remainingMs <= 0;
-  return (
-    <PendingRow tone={overdue ? 'bad' : 'warn'} overdue={overdue}>
-      <div className="dsh-invest-executor-context-pending-head">
-        <span className="dsh-invest-executor-context-pending-kind">{t('executor.dynamics.pending.approval')}</span>
-        <span className="dsh-invest-executor-context-pending-main">{approval.order === '' ? approval.actionId : approval.order}</span>
-        <span className="dsh-invest-executor-context-pending-time">
-          {overdue ? t('executor.dynamics.pending.overdue') : t('executor.dynamics.pending.remaining', { time: formatCountdown(approval.remainingMs) })}
-        </span>
-      </div>
-      {approval.reason === undefined && approval.notional === undefined ? null : (
-        <span className="dsh-invest-executor-context-pending-meta">
-          {[approval.notional, approval.reason].filter((part): part is string => part !== undefined && part !== '').join(' · ')}
-        </span>
-      )}
-    </PendingRow>
-  );
-}
-
-function OrderLine({ order, t, accountLabels }: {
-  readonly order: PendingOrderRow;
-  readonly t: LocaleHub['t'];
-  readonly accountLabels: ReadonlyMap<string, string>;
-}): ReactElement {
-  const account = accountLabels.get(order.accountId);
-  return (
-    <PendingRow tone="warn">
-      <div className="dsh-invest-executor-context-pending-head">
-        <span className="dsh-invest-executor-context-pending-kind">{t('executor.dynamics.pending.order')}</span>
-        <span className="dsh-invest-executor-context-pending-main">
-          {order.side === undefined ? '' : `${t(sideKey(order.side))} `}{order.qty}{order.instrument === undefined ? '' : ` ${order.instrument}`} @ {order.price}
-        </span>
-        <span className="dsh-invest-executor-context-pending-time">{order.clientOrderId}</span>
-      </div>
-      <span className="dsh-invest-executor-context-pending-meta">
-        {[account, orderStatusLabel(t, order.status)].filter((part): part is string => part !== undefined && part !== '').join(' · ')}
-      </span>
-    </PendingRow>
-  );
-}
-
-function ReconcileLine({ reconcile, t, accountLabels }: {
-  readonly reconcile: PendingReconcileRow;
-  readonly t: LocaleHub['t'];
-  readonly accountLabels: ReadonlyMap<string, string>;
-}): ReactElement {
-  return (
-    <PendingRow tone="bad">
-      <div className="dsh-invest-executor-context-pending-head">
-        <span className="dsh-invest-executor-context-pending-kind">{t('executor.dynamics.pending.reconcile')}</span>
-        <span className="dsh-invest-executor-context-pending-main">{t(`executor.dynamics.event.reconcile.${reconcile.status}`)}</span>
-        <span className="dsh-invest-executor-context-pending-time">{reconcile.fields}</span>
-      </div>
-      <span className="dsh-invest-executor-context-pending-meta">{accountLabels.get(reconcile.accountId) ?? reconcile.accountId}</span>
-    </PendingRow>
   );
 }
 
@@ -178,6 +96,30 @@ function PositionLine({ position, t, locale }: { readonly position: PositionRow;
 }
 
 /**
+ * 一条持仓：有 provider 卡片就用它，缺省回退通用行。
+ * @param row - 权益投影里的持仓行。
+ * @param view - 会话视图（找原始 PositionView / ExecutorView / AccountView）。
+ * @param t - 当前语言。
+ * @param locale - 数值格式化的语言。
+ * @returns 持仓卡。
+ */
+function PositionEntry({ row, view, t, locale }: {
+  readonly row: PositionRow;
+  readonly view: ExecutorSessionView;
+  readonly t: LocaleHub['t'];
+  readonly locale: LocaleId;
+}): ReactElement {
+  const position = view.positions.find((one) => one.accountId === row.accountId && one.instrument === row.instrument);
+  const executor = position === undefined ? undefined : view.executors.find((one) => one.executorId === position.executorId);
+  const account = position === undefined ? undefined : view.accounts.find((one) => one.accountId === position.accountId);
+  const PositionCard = executor === undefined ? undefined : resolveExecutorUi(executor.pluginId, executor.kind).PositionCard;
+  if (PositionCard === undefined || position === undefined || executor === undefined || account === undefined) {
+    return <PositionLine position={row} t={t} locale={locale} />;
+  }
+  return <PositionCard t={t} executor={executor} account={account} position={position} readOnly />;
+}
+
+/**
  * 页签本体。
  * @param props - 会话视图、账户筛选、宿主账户汇总与语言 hub。
  * @returns 仪表盘。
@@ -193,10 +135,6 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
     () => buildDynamics(view, selectedAccountIds, stats),
     // selectedAccountIds 的内容才是依赖;数组引用在轮询里可能稳定,但不必赌。
     [view, stats, selectedKey],
-  );
-  const accountLabels = useMemo(
-    () => new Map(view.accounts.map((account) => [account.accountId, account.label])),
-    [view.accounts],
   );
   const tone = statusTone(view.status);
   const clock = view.clock;
@@ -355,28 +293,11 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
             <Empty title={t('executor.dynamics.positions.empty')} hint={t('executor.dynamics.positions.emptyHint')} compact />
           ) : (
             <div className="dsh-invest-executor-context-positions">
-              {model.positions.map((position) => <PositionLine key={position.id} position={position} t={t} locale={locale} />)}
+              {model.positions.map((position) => <PositionEntry key={position.id} row={position} view={view} t={t} locale={locale} />)}
             </div>
           )}
         </section>
 
-        <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.pending.title')}>
-          <header className="dsh-invest-executor-context-card-head">
-            <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.pending.title')}</span>
-            <span className="dsh-invest-executor-context-card-sub">
-              {pendingCount === 0 ? '' : t('executor.dynamics.pending.ordersCount', { count: model.totals.openOrders })}
-            </span>
-          </header>
-          {model.pending.approvals.length === 0 && model.pending.orders.length === 0 && model.pending.reconciles.length === 0 ? (
-            <Empty title={model.totals.accounts === 0 ? t('executor.dynamics.pending.noExecutor') : t('executor.dynamics.pending.empty')} compact />
-          ) : (
-            <div className="dsh-invest-executor-context-pending">
-              {model.pending.approvals.map((approval) => <ApprovalLine key={approval.actionId} approval={approval} t={t} locale={locale} />)}
-              {model.pending.orders.slice(0, 4).map((order) => <OrderLine key={order.clientOrderId} order={order} t={t} accountLabels={accountLabels} />)}
-              {model.pending.reconciles.map((reconcile) => <ReconcileLine key={reconcile.id} reconcile={reconcile} t={t} accountLabels={accountLabels} />)}
-            </div>
-          )}
-        </section>
       </div>
     </section>
   );
