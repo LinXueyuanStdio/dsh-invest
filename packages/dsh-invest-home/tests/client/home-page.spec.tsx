@@ -467,3 +467,71 @@ describe('懒挂与缓存', () => {
     }
   });
 });
+
+/** 可控的 IntersectionObserver：手动触发进出视口。 */
+class FakeIntersectionObserver {
+  static instances: FakeIntersectionObserver[] = [];
+  readonly observed: Element[] = [];
+  private readonly callback: IntersectionObserverCallback;
+
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
+    FakeIntersectionObserver.instances.push(this);
+  }
+
+  observe(node: Element): void { this.observed.push(node); }
+  unobserve(): void { /* 用例不关心单项取消 */ }
+  disconnect(): void { /* 用例不关心断开 */ }
+
+  fire(isIntersecting: boolean): void {
+    this.callback(
+      [{ isIntersecting } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+}
+
+describe('整页可见性', () => {
+  it('元素离开视口时,当前 tab 收到 active=false', async () => {
+    const saved = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
+    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIntersectionObserver;
+    FakeIntersectionObserver.instances = [];
+    try {
+      const view = render({ slots: makeSlots([{ id: 'a', label: 'A' }]).slots });
+      await flush();
+      const probe = (): string => view.query('[data-probe="true"]')?.textContent ?? '';
+      expect(probe()).toContain('active=true');
+
+      const observer = FakeIntersectionObserver.instances[0];
+      expect(observer).toBeDefined();
+      await flush(() => { observer!.fire(false); });
+      expect(probe()).toContain('active=false');
+
+      await flush(() => { observer!.fire(true); });
+      expect(probe()).toContain('active=true');
+    } finally {
+      (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = saved;
+    }
+  });
+
+  it('文档隐藏时,当前 tab 收到 active=false', async () => {
+    const view = render({ slots: makeSlots([{ id: 'a', label: 'A' }]).slots });
+    await flush();
+    const probe = (): string => view.query('[data-probe="true"]')?.textContent ?? '';
+    expect(probe()).toContain('active=true');
+
+    const own = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    try {
+      await flush(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(probe()).toContain('active=false');
+
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      await flush(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(probe()).toContain('active=true');
+    } finally {
+      if (own === undefined) delete (document as unknown as { visibilityState?: unknown }).visibilityState;
+      else Object.defineProperty(document, 'visibilityState', own);
+    }
+  });
+});
