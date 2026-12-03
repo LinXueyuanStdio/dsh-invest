@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-blockchain-com",
   "description": "DSH 应用插件:把 Blockchain.com 的比特币链上数据(统计快照 + 图表序列)注册进 dsh-invest 的数据面 | DSH application plugin: registers Blockchain.com Bitcoin on-chain stats and chart series as dsh-invest datasets.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

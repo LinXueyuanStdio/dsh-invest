@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-ths",
   "description": "DSH 应用插件:把同花顺的人气热榜(含题材归因)注册进 dsh-invest 的发现页数据面 | DSH application plugin: registers THS (10jqka) hot-stock ranking with reason tags as dsh-invest datasets.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

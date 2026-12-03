@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-defillama",
   "description": "DSH 应用插件:把 DeFiLlama 的链 TVL 与美元稳定币流通量注册进 dsh-invest 的数据面 | DSH application plugin: registers DeFiLlama chain TVL and USD stablecoin supply as dsh-invest datasets.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

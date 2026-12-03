@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-polymarket",
   "description": "DSH 应用插件:把 Polymarket 预测市场(事件合约,0–1 概率)的标的目录、K 线、快照与简况注册进 dsh-invest | DSH application plugin: registers Polymarket prediction markets (event contracts priced 0–1) into dsh-invest.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

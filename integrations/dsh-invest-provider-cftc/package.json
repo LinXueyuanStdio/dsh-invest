@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-cftc",
   "description": "DSH 应用插件:把美国商品期货交易委员会(CFTC)的持仓报告(COT)注册进 dsh-invest 的数据面 | DSH application plugin: registers CFTC Commitments of Traders (COT) as a dsh-invest dataset.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

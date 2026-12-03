@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-binance",
   "description": "DSH 应用插件:把 Binance 的公开行情、交易执行器、交易所适配器与行情湖驱动注册进 dsh-invest 的微内核 | DSH application plugin: registers Binance venues, executors, exchange adapter and lake driver into dsh-invest.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

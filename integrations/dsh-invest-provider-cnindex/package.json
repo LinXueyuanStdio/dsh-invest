@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-cnindex",
   "description": "DSH 应用插件:中证/国证官方指数成分与估值，注册成 dsh-invest 的 dataset | DSH application plugin: official CSI/CNI index constituents and valuation as dsh-invest datasets.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-sse",
   "description": "DSH 插件:把上交所的场内 ETF 目录与日线注册进 dsh-invest | DSH plugin: registers the SSE ETF catalog and daily bars into dsh-invest.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

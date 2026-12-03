@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-theblock",
   "description": "DSH 应用插件:把 The Block 的加密资讯 RSS 注册进 dsh-invest 的标的详情 | DSH application plugin: registers The Block's crypto news RSS as a dsh-invest instrument-detail provider.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

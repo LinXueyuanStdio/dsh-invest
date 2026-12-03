@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-cli",
   "description": "dsh-invest 命令行:连上正在运行的宿主(没有就自己起一个),把投资动作注册表投影成命令。 | dsh-invest CLI: attach to a running host (or spawn one) and expose its action registry as commands.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "bin": {

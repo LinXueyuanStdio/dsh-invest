@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-shfe",
   "description": "上期所期货日行情 / 期权日行情 / 持仓排名 | SHFE daily futures, options and member position ranking",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
