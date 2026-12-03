@@ -98,7 +98,8 @@ const HK_RULES: TencentMarketRules = {
  * @param markets - 该 venue 暴露的市场键。
  * @param dataMarket - 行情湖里的市场键。
  * @param currency - 记账币种。
- * @param rules - 交易规则与费用。
+ * @param rules - 默认交易规则与费用。
+ * @param rulesFor - 按市场覆盖规则（ETF 免印花税/过户费）。
  * @returns 只含 paper 的执行切面。
  */
 function executionOf(
@@ -183,7 +184,7 @@ function subVenue(
  * 只有日/周/月（`mkline` 只认沪深代码），拆开才能让 `caps.timeframes` 说真话。
  * 执行器按交易所拆成 `tencent` / `tencent.sh` / `tencent.sz` / `tencent.bj` /
  * `tencent.hk`。
- * @returns 7 个 manifest（共 6 个 paper 执行器）。
+ * @returns 8 个 manifest（共 7 个 paper 执行器）。
  */
 export function tencentManifests(): readonly VenueManifest[] {
   return [
