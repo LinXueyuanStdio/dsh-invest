@@ -114,7 +114,12 @@ describe('客户端帧', () => {
     expect(parseClientFrame('{')).toBeUndefined();
     expect(parseClientFrame('[]')).toBeUndefined();
     expect(parseClientFrame('null')).toBeUndefined();
-    expect(parseClientFrame('{"ch":"ping"}')).toBeUndefined();
+    expect(parseClientFrame('{"ch":"nope"}')).toBeUndefined();
+  });
+
+  test('ping 不需要字段，pong 也是', () => {
+    expect(parseClientFrame('{"ch":"ping"}')).toEqual({ ch: 'ping' });
+    expect(parseHostFrame('{"ch":"pong"}')).toEqual({ ch: 'pong' });
   });
 
   test('序列化 → 解析是等价的', () => {

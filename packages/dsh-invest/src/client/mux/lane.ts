@@ -101,6 +101,8 @@ export function createMuxChannelLane(transport: MuxTransport): new (url: string)
     private readonly mine: LaneSocket;
     private readonly offTap: () => void;
     private closed = false;
+    /** `open` 只报一次:补报与状态回调可能双双命中。 */
+    private opened = false;
 
     constructor(_url: string) {
       // 通道每次重连都会 new 一个：旧视图立刻停投，避免同一条帧被两个视图处理。
@@ -117,7 +119,7 @@ export function createMuxChannelLane(transport: MuxTransport): new (url: string)
         onState: (state) => {
           if (state === 'open') {
             // 每次重连都要重新自报：宿主那边的连接级账本随旧 socket 一起没了。
-            this.emit('open', {});
+            this.reportOpen();
             return;
           }
           if (state === 'backoff' || state === 'down') {
@@ -127,6 +129,24 @@ export function createMuxChannelLane(transport: MuxTransport): new (url: string)
           }
         },
       });
+      /*
+       * 通道的重连（500ms）通常比传输层的（同样 500ms 起步）晚一步：new 这个视图时
+       * 传输层已经回到 `open`，而 `subscribe` 只转发**之后**的状态变化 —— 不补这一下，
+       * 通道永远等不到 `open`，`ready` 不再重发，宿主那边这一页就一直是「没就绪」。
+       *
+       * 推到微任务里报：调用方（`channel.connect`）是先 new 再 `addEventListener`，
+       * 同步报会撞在监听器注册之前的一次性事件上。
+       */
+      if (transport.connected) {
+        queueMicrotask(() => { this.reportOpen(); });
+      }
+    }
+
+    /** 把「链路就绪」报给通道，只报一次。 */
+    private reportOpen(): void {
+      if (this.opened) return;
+      this.opened = true;
+      this.emit('open', {});
     }
 
     addEventListener(type: LaneEvent, listener: (event: any) => void): void {

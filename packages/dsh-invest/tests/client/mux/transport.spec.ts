@@ -312,7 +312,7 @@ describe('永不放弃：就绪过之后不再耗尽尝试（§19）', () => {
 });
 
 describe('链路存活看门狗（D-63）', () => {
-  test('一个心跳没有入站帧就发 refresh 探针；三次都没回应就按物理失败重连', async () => {
+  test('一个心跳没有入站帧就发 ping 探针；三次都没回应就按物理失败重连', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(1_000_000));
     const sched = manualSchedule();
@@ -321,25 +321,49 @@ describe('链路存活看门狗（D-63）', () => {
     const socket = FakeSocket.instances[0]!;
     socket.emitOpen();
     socket.emitMessage(ready());
-    // 一条订阅：探针要有东西可刷。
+    // 一条订阅：探针只在「有数据可丢」时才发。
     transport.send({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {} });
     socket.sent.length = 0;
+    const pings = (): number => socket.sent.filter((text) => text.includes('"ch":"ping"')).length;
 
     // 第一拍：刚 ready，空闲不足一个心跳，不探。
     sched.runNext();
-    expect(socket.sent.filter((text) => text.includes('"ch":"refresh"'))).toHaveLength(0);
+    expect(pings()).toBe(0);
 
     // 之后每一拍（时间推进）都探一次；第三次没回应之后按失败处理（走退避 → 关 socket）。
     vi.setSystemTime(new Date(1_000_000 + 16_000));
     sched.runNext();
-    expect(socket.sent.filter((text) => text.includes('"ch":"refresh"'))).toHaveLength(1);
+    expect(pings()).toBe(1);
     vi.setSystemTime(new Date(1_000_000 + 32_000));
     sched.runNext();
-    expect(socket.sent.filter((text) => text.includes('"ch":"refresh"'))).toHaveLength(2);
+    expect(pings()).toBe(2);
     vi.setSystemTime(new Date(1_000_000 + 48_000));
     sched.runNext();
     expect(socket.closed).toBe(true);
     expect(transport.state).toBe('backoff');
+    transport.stop();
+    vi.useRealTimers();
+  });
+
+  test('宿主回 pong 就算活：安静的订阅不会被自己判死', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(1_000_000));
+    const sched = manualSchedule();
+    const transport = makeTransport({ schedule: sched.schedule, maxAttempts: 5 });
+    transport.start();
+    const socket = FakeSocket.instances[0]!;
+    socket.emitOpen();
+    socket.emitMessage(ready());
+    transport.send({ ch: 'sub', id: 'catalog:x', kind: 'catalog', key: {} });
+
+    // 六拍（90 秒）：每一拍都回一条 pong。旧实现这里第 3 拍就把连接关了。
+    for (let tick = 1; tick <= 6; tick += 1) {
+      vi.setSystemTime(new Date(1_000_000 + 16_000 * tick));
+      sched.runNext();
+      socket.emitMessage(JSON.stringify({ ch: 'pong' }));
+    }
+    expect(socket.closed).toBe(false);
+    expect(transport.state).toBe('open');
     transport.stop();
     vi.useRealTimers();
   });
@@ -360,11 +384,11 @@ describe('链路存活看门狗（D-63）', () => {
     sched.runNext();
     socket.emitMessage(JSON.stringify({ ch: 'ack', id: 'bars:x', mode: 'stream' }));
     // 来帧之后重新计时：下一拍不探（空闲不足一个心跳）。
-    const before = socket.sent.filter((text) => text.includes('"ch":"refresh"')).length;
+    const before = socket.sent.filter((text) => text.includes('"ch":"ping"')).length;
     // 刚来过帧：时间只前进一点，不探。
     vi.setSystemTime(new Date(1_000_000 + 40_000));
     sched.runNext();
-    expect(socket.sent.filter((text) => text.includes('"ch":"refresh"')).length).toBe(before);
+    expect(socket.sent.filter((text) => text.includes('"ch":"ping"')).length).toBe(before);
     transport.stop();
     vi.useRealTimers();
   });

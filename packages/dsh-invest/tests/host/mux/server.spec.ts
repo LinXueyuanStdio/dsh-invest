@@ -147,6 +147,17 @@ describe('握手', () => {
   });
 });
 
+describe('存活探测', () => {
+  test('ping 无条件回 pong；没有订阅的静默连接也会回', async () => {
+    const server = createMuxServer();
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'ping' }));
+    await flush();
+    expect(socket.frames().filter((frame) => frame.ch === 'pong')).toHaveLength(1);
+    server.close();
+  });
+});
+
 describe('入站帧大小上限（§18 单帧过大）', () => {
   test('超大 sub 帧只拒这一帧：回 err(frame-too-large) 带 id，连接仍开着', async () => {
     const server = createMuxServer({ open: async () => ({ stop: () => {} }) });
