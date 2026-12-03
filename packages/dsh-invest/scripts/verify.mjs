@@ -121,7 +121,7 @@ check(typeof host.Config === 'function', '导出 Config(宿主据此校验 confi
 check(host.Config?.type === 'object', 'Config 是对象 schema', String(host.Config?.type));
 const configFields = host.Config?.dict ?? {};
 /** 用户偏好:客户端按字段名写,且必须 volatile。 */
-const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening', 'updateChannel'];
+const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening', 'updateChannel', 'experienceImprovement'];
 /** 只出现在插件详情页的 agent 开关:同样 volatile,由宿主表单画成开关。 */
 const AGENT_FIELDS = ['injectInvestAction'];
 /** 部署方观测开关:刻意非 volatile,不出现在 Plugins 表单里。 */
@@ -455,8 +455,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   const marketSeam = provided.get('investMarket');
   check(Object.isFrozen(marketSeam), 'ctx.investMarket 是冻结的只读面');
   check(
-    JSON.stringify(Object.keys(marketSeam ?? {}).sort()) === JSON.stringify(['revision', 'sources', 'venues']),
-    'ctx.investMarket 只暴露 venues/sources/revision',
+    JSON.stringify(Object.keys(marketSeam ?? {}).sort()) === JSON.stringify(['catalog', 'quoteBatch', 'revision', 'sources', 'venues']),
+    'ctx.investMarket 只暴露 venues/sources/revision/quoteBatch/catalog',
     JSON.stringify(Object.keys(marketSeam ?? {})),
   );
   check(requested.includes('investActions'), 'apply 用 ctx.provide 提供 investActions 服务(子插件注册宿主动作)');
@@ -503,7 +503,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     JSON.stringify(Object.keys(appliedHealth ?? {})),
   );
   check(
-    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', externalLinkOpening: 'browser', updateChannel: 'latest', panelSwitch: 'ask', pinToSidebar: true }),
+    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', externalLinkOpening: 'browser', updateChannel: 'latest', experienceImprovement: true, panelSwitch: 'ask', pinToSidebar: true }),
     'apply 从真 config(Volatile 引用)解析出生效偏好',
     JSON.stringify(appliedHealth?.prefs),
   );
@@ -659,7 +659,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   }, host.Config({ panelSwitch: 'maybe' }));
   const badHealth = json(call(registered[0].handler, { url: '/health' }));
   check(
-    JSON.stringify(badHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', externalLinkOpening: 'browser', updateChannel: 'latest', panelSwitch: 'switch', pinToSidebar: true }),
+    JSON.stringify(badHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', externalLinkOpening: 'browser', updateChannel: 'latest', experienceImprovement: true, panelSwitch: 'switch', pinToSidebar: true }),
     '过期/非法配置值降级为默认值(loose 生效)',
     JSON.stringify(badHealth?.prefs),
   );
