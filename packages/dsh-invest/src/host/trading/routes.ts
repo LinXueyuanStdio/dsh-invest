@@ -8,6 +8,7 @@
  */
 import { kindOfExecutor, kindOfExecutorId } from './execution-kind.ts';
 import { parseExecutorId } from '../../shared/trading/executor-id.ts';
+import { parseInstrument } from '../../shared/invest/identity.ts';
 
 import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, type Allocation, type TradingAccount } from '../../shared/trading/index.ts';
 import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
@@ -183,10 +184,8 @@ export async function handleTradingRoute(
         return true;
       }
       const raw = new URL(req.url ?? '/', 'http://localhost').searchParams.get('instrument') ?? '';
-      const colon = raw.indexOf(':');
-      const venue = colon < 0 ? '' : raw.slice(0, colon).trim().toLowerCase();
-      const ticker = colon < 0 ? '' : raw.slice(colon + 1).trim();
-      const instrumentId = venue === '' || ticker === '' ? undefined : options.instrumentIdOf(venue, ticker);
+      const parsed = parseInstrument(raw);
+      const instrumentId = parsed === undefined ? undefined : options.instrumentIdOf(parsed.venue, parsed.symbol);
       if (instrumentId === undefined) {
         send(res, 404, { code: 'unknown-instrument', message: `${raw.trim() || '(空)'} 没有交易面的标的身份。` });
         return true;
