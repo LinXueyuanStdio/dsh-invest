@@ -846,6 +846,11 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         }
         return;
       }
+      case 'ping': {
+        // 无条件回:浏览器侧靠这一帧判定连接还活着,而它没有协议层 pong 可读。
+        enqueue(conn, 'control', serializeHostFrame({ ch: 'pong' }));
+        return;
+      }
       case 'res': {
         // 动作回执转给通道；没有 lane 的连接（纯数据面）丢弃。
         conn.lane?.deliver(JSON.stringify(frame));

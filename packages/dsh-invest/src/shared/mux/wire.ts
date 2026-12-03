@@ -157,6 +157,14 @@ export type ClientFrame =
     }
   | { readonly ch: 'unsub'; readonly id: string }
   | { readonly ch: 'refresh'; readonly id: string }
+  /**
+   * 存活探测。
+   *
+   * 不用 `refresh` 顶替:那条只对实现了 `refresh` 的 kind 有效 —— 安静的 catalog
+   * 订阅上它什么都不做,浏览器侧就会把一条好连接判死。`ping` 宿主必回 `pong`,
+   * 也不打扰任何上游。
+   */
+  | { readonly ch: 'ping' }
   | { readonly ch: 'res'; readonly id: string; readonly ok: true; readonly result: unknown }
   | {
       readonly ch: 'res';
@@ -256,6 +264,8 @@ export type HostFrame =
       readonly degraded?: true;
     }
   | { readonly ch: 'status'; readonly id?: string; readonly state: 'live' | 'retrying' | 'down' }
+  /** 对 `ping` 的应答:只为让浏览器侧知道这条连接还活着。 */
+  | { readonly ch: 'pong' }
   | {
       readonly ch: 'err';
       readonly id?: string;
@@ -394,6 +404,8 @@ function parsePage(value: Record<string, unknown>): ClientFrame | undefined {
     case 'unsub':
     case 'refresh':
       return isText(decoded.id) ? { ch: decoded.ch, id: decoded.id } : undefined;
+    case 'ping':
+      return { ch: 'ping' };
     case 'res':
       return parseReply(decoded);
     case 'page':
@@ -609,6 +621,8 @@ export function parseHostFrame(text: string): HostFrame | undefined {
       return parseFrame(decoded);
     case 'status':
       return parseStatus(decoded);
+    case 'pong':
+      return { ch: 'pong' };
     case 'err':
       return parseError(decoded);
     case 'req':

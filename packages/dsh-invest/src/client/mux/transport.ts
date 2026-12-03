@@ -198,10 +198,14 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
    * pong 事件**，挂死的 socket 既不 close 也不来帧 —— 没有这个表，客户端会一直以为链路还在，
    * 于是永远不重连，用户看到的是「页面停在旧数据、没有任何提示」（e2e 实测 90s 都回不来，见 D-63）。
    *
-   * 判据只用**入站帧**（任何帧都算活）：两个心跳周期没有入站，就发一次 `refresh` 探针
-   * （宿主对 `refresh` 会重开上游并吐帧，因此它是天然的 ping）；探针连续两次没换来帧，
-   * 按一次物理失败处理（关 socket → 退避重连）。没有订阅时不探：那种页面也没有数据可丢，
-   * 等它下次 `sub` 时自然会重新握手。
+   * 判据只用**入站帧**（任何帧都算活）：一个心跳周期没有入站，就发一次 `ping`
+   * ——宿主无条件回 `pong`，所以它换来的一帧就是这条连接还活着的证据。连着三拍
+   * 都没有入站帧，按一次物理失败处理（关 socket → 退避重连）。没有订阅时不探：
+   * 那种页面也没有数据可丢，等它下次 `sub` 时自然会重新握手。
+   *
+   * 探针**不能**用 `refresh` 顶替（v0.5.0 就是这么写的）：它只对实现了 `refresh`
+   * 的 kind 有效，安静的 catalog 订阅上一帧也不会吐，一条好连接每 45s 被自己
+   * 判死、重连、重推快照，永不停歇。
    */
   function startWatchdog(): void {
     cancelWatchdog?.();
@@ -213,8 +217,7 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
         startWatchdog();
         return;
       }
-      const probe = [...liveSubs][0];
-      if (probe !== undefined) {
+      if (liveSubs.size > 0) {
         missedProbes += 1;
         if (missedProbes > 2) {
           // 三次探针都没换来一帧：按物理失败处理，走同一条退避链。
@@ -222,7 +225,7 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
           return;
         }
         try {
-          socket?.send(serializeClientFrame({ ch: 'refresh', id: probe }));
+          socket?.send(serializeClientFrame({ ch: 'ping' }));
           sent += 1;
         } catch {
           // 写失败本身就是 morte 的证据：交给退避。

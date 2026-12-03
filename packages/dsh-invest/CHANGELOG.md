@@ -3,6 +3,18 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Fixed
+
+- **安静的订阅不再被自己的存活看门狗每 45 秒判死**：看门狗原先拿 `refresh` 当探针，
+  而它只对实现了 `refresh` 的 kind 有效 —— 只订了 catalog 的页面（投资 tab 没打开时的
+  常态）永远换不来回帧，于是连接每 45 秒断一次、重连、重推整份目录快照。改成
+  `ping`/`pong`：宿主对 `ping` 无条件回 `pong`，任何 kind 都成立。
+- **通道重连后能重新自报就绪**：传输层已经回到 `open` 时新建的 lane 视图收不到
+  `open`（`subscribe` 只转发之后的状态变化），通道一直以为没连上，`ready` 不再重发。
+  现在构造时就绪的视图会在微任务里补报一次。
+
 ## [0.5.0] - 2026-12-03
 
 ### Changed

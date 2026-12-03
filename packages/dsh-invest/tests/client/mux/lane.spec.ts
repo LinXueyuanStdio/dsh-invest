@@ -169,6 +169,28 @@ describe('连接语义', () => {
     expect(transport.state).toBe('open');
     expect(transport.tapCount()).toBe(0);
   });
+
+  test('传输层已就绪时补报 open：通道重连通常晚于传输层重连', async () => {
+    const transport = new FakeTransport();
+    transport.to('open');
+    const socket = new (createMuxChannelLane(transport))('ws://x');
+    const events = record(socket);
+    // 补报走微任务（通道是先 new 再注册监听）。
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(events).toEqual(['open']);
+  });
+
+  test('传输层还没就绪就不补报：open 仍只由状态变化触发', async () => {
+    const transport = new FakeTransport();
+    const socket = new (createMuxChannelLane(transport))('ws://x');
+    const events = record(socket);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(events).toEqual([]);
+    transport.to('open');
+    expect(events).toEqual(['open']);
+  });
 });
 
 describe('装配', () => {
