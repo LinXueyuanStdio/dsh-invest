@@ -717,7 +717,14 @@ describe('GridTable', () => {
       { id: 'name', title: 'Name', width: 176, cell: () => '' },
       { id: 'dsh-invest-watchlist:price', title: 'Price', width: 92, cell: () => '' },
       { id: 'acme:price', title: 'Ext price', width: 96, cell: () => '' },
-    ], undefined);
+      /*
+       * 注入列默认隐藏（`visibleByDefault` 只认内建列）；要看它的表头，
+       * 得先在视图里显式打开。
+       */
+    ], {
+      sort: { key: 'name', dir: 'asc' },
+      columns: [{ id: 'acme:price', order: 2, width: 96, visible: true }],
+    } as never);
     // view.sort.key 指向注入列:内建 price 也不能因此被点亮。
     const view = mount(createElement(GridTable, props({
       columns: mixed,
