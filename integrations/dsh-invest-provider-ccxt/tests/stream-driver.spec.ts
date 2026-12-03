@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionInit, StreamSpec } from 'dsh-invest';
-import { hyperliquidStream } from '../src/host/stream.ts';
+import { hyperliquidStream } from '../src/host/channels.ts';
 import { connectCcxtStream } from '../src/host/stream-driver.ts';
 
 const VELA: Readonly<Record<string, string>> = { '1m': '1', '1d': 'D' };

@@ -14,7 +14,7 @@ import type {
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
-import type { HyperliquidStream } from './stream.ts';
+import type { HyperliquidStream } from './channels.ts';
 
 /** 契约层周期 → Vela。 */
 export type VelaTimeframeOf = (timeframe: string) => string | undefined;

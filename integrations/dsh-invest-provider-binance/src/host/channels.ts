@@ -3,7 +3,7 @@
  *
  * 与 `venue.ts` 同一条纪律:核心只保留 Hub 的 `ConnectionDriver`；频道怎么拼、帧怎么读留在本包。
  *
- * @module dsh-invest-provider-binance/host/stream
+ * @module dsh-invest-provider-binance/host/channels
  */
 
 import type { FeedBar } from 'dsh-invest';

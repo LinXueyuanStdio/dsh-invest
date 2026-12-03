@@ -38,7 +38,7 @@ import { connectBinanceMarkets } from '../host/stream-driver.ts';
 import { coinmContractSizes } from '../host/coinm-contracts.ts';
 import { connectBinanceMarketStream } from '../host/market-stream.ts';
 import { createBinancePrivateStream } from '../host/private-stream.ts';
-import { binanceStreams } from '../host/stream.ts';
+import { binanceStreams } from '../host/channels.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
 import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
 import { createBinanceDerivativeVolumeLookup } from '../host/binance-usdm.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coinOf, hyperliquidStream, parseHyperliquidFrame } from '../src/host/stream.ts';
+import { coinOf, hyperliquidStream, parseHyperliquidFrame } from '../src/host/channels.ts';
 
 describe('Hyperliquid 推送', () => {
   it('URL 固定,订阅帧用 base 资产与 interval', () => {

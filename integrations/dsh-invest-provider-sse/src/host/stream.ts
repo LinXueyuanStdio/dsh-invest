@@ -1,11 +1,11 @@
 /**
- * 深交所日线的轮询推送：`bars` 通道。
+ * 上交所日线的轮询推送：`bars` 通道。
  *
  * 上游是「一天一版」的日线文件，周/月由同一条 history 切面聚合，没有推送可接。
  * 读最后一根、内容变了才发帧；连续一圈没变化就按休市降频 —— 交易所假日表只到
  * 2023，按数据是否还在动来判断比按日历更可靠。
  *
- * @module dsh-invest-provider-szse/host/bars-stream
+ * @module dsh-invest-provider-sse/host/stream
  */
 
 import type {
@@ -17,7 +17,7 @@ import type {
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
-import { szseHistoryFacet } from './facets.ts';
+import { sseHistoryFacet } from './facets.ts';
 
 /** 交易时段内多久读一枪。上游一天只更一次，10 分钟已经富余。 */
 const ACTIVE_INTERVAL_MS = 10 * 60_000;
@@ -42,8 +42,8 @@ function frameBarOf(bar: Bar): Record<string, number> {
 }
 
 /** 构造参数。 */
-export interface SzseBarsOptions {
-  /** 测试注入；缺省用 `szseHistoryFacet()`。 */
+export interface SseStreamOptions {
+  /** 测试注入；缺省用 `sseHistoryFacet()`。 */
   readonly history?: HistoryFacet;
   /** 测试注入的间隔。 */
   readonly activeIntervalMs?: number;
@@ -53,12 +53,12 @@ export interface SzseBarsOptions {
 }
 
 /**
- * 造深交所的 K 线推送切面。
+ * 造上交所的 K 线推送切面。
  * @param options - 读取面与节奏。
  * @returns `stream` 切面。
  */
-export function createSzseBarsStream(options: SzseBarsOptions = {}): StreamFacet {
-  const history = options.history ?? szseHistoryFacet();
+export function createSseStream(options: SseStreamOptions = {}): StreamFacet {
+  const history = options.history ?? sseHistoryFacet();
   const activeInterval = options.activeIntervalMs ?? ACTIVE_INTERVAL_MS;
   const idleInterval = options.idleIntervalMs ?? IDLE_INTERVAL_MS;
   const idleAfter = options.idleAfterMs ?? IDLE_AFTER_MS;
@@ -69,17 +69,17 @@ export function createSzseBarsStream(options: SzseBarsOptions = {}): StreamFacet
       channels: ['bars'],
       timeframes: history.caps.timeframes,
       unwatch: true,
-      connKey: (spec) => `szse#bars#${spec.series.symbol}#${spec.series.timeframe}`,
+      connKey: (spec) => `sse#bars#${spec.series.symbol}#${spec.series.timeframe}`,
     },
 
     async connect(init: ConnectionInit) {
       const first = init.specs[0];
-      if (first === undefined) throw Object.assign(new Error('szse: 这条连接没有可用的 spec'), { code: 'bad-args' });
+      if (first === undefined) throw Object.assign(new Error('sse: 这条连接没有可用的 spec'), { code: 'bad-args' });
       const active = new Map<string, StreamSpec>();
       for (const spec of init.specs) {
         if (spec.channel === 'bars') active.set(spec.key, spec);
       }
-      if (active.size === 0) throw Object.assign(new Error('szse: 没有 bars spec'), { code: 'bad-args' });
+      if (active.size === 0) throw Object.assign(new Error('sse: 没有 bars spec'), { code: 'bad-args' });
 
       const queue: StreamFrame[] = [];
       let wake: (() => void) | undefined;
@@ -131,7 +131,7 @@ export function createSzseBarsStream(options: SzseBarsOptions = {}): StreamFacet
           if (ended) return false;
           const code = (error as { code?: unknown } | null)?.code;
           notCovered = code === 'not-covered' || history.classifyError?.(error) === 'not-covered';
-          warn(`szse bars 读取失败:${error instanceof Error ? error.message : String(error)}`);
+          warn(`sse bars 读取失败:${error instanceof Error ? error.message : String(error)}`);
           queue.push({ kind: 'status', state: 'retrying' });
           notify();
           return false;
@@ -160,7 +160,7 @@ export function createSzseBarsStream(options: SzseBarsOptions = {}): StreamFacet
       // 第一枪失败要能落到订阅结果上（not-covered 让图表回退它自己的轮询）。
       await read();
       if (notCovered) {
-        throw Object.assign(new Error(`szse: ${first.series.symbol} 没有可推送的 K 线`), { code: 'not-covered' });
+        throw Object.assign(new Error(`sse: ${first.series.symbol} 没有可推送的 K 线`), { code: 'not-covered' });
       }
       schedule();
 
