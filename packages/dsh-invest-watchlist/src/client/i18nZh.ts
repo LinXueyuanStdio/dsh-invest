@@ -206,6 +206,7 @@ export const DICT_ZH = {
 
   'column.name': '名称 / 代码',
   'column.price': '最新价',
+  'column.quote': '涨幅 / 最新价',
   'column.pct': '24H',
   'column.chg': '涨跌额',
   'column.amount': '24H 成交额',

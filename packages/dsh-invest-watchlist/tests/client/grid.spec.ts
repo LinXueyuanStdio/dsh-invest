@@ -306,19 +306,9 @@ describe('数值配色', () => {
       .toMatchObject({ color: 'var(--wl-flat)' });
     expect(styleOf(payload, 'dsh-invest-watchlist:price', 100, { __pct: -0.15 }))
       .toMatchObject({ color: 'var(--wl-flat)' });
-    // pct 列被裁掉(不在 payload 里)时不猜方向。
-    const noPct = payload.columns.filter((column) => column.id !== 'dsh-invest-watchlist:pct');
-    const withoutPct = buildGridPayload(
-      [item(0)],
-      new Map([['cn:0', { ...quote(0), pct: -0.15 }]]),
-      resolveColumns(builtInColumns(() => t), undefined).filter((column) => column.contribution.id !== 'dsh-invest-watchlist:pct'),
-      t,
-      undefined,
-      'en',
-    );
-    expect(noPct).toHaveLength(payload.columns.length - 1);
-    expect(styleOf(withoutPct, 'dsh-invest-watchlist:price', 100, rowDataOf(withoutPct)))
-      .toMatchObject({ color: 'var(--wl-flat)' });
+    // pct 默认隐藏(合并进价格列):不渲染这一列,但数据仍要算进 payload。
+    expect(payload.columns.some((column) => column.id === 'dsh-invest-watchlist:pct')).toBe(false);
+    expect(row['dsh-invest-watchlist:pct']).toBe(-0.15);
   });
 
   it('pct/chg 按自己的符号;零是中性', () => {
@@ -584,10 +574,10 @@ describe('列定义', () => {
 describe('默认显隐', () => {
   it('涨跌额/换手/量比默认隐藏;24H 成交额可见', () => {
     const resolved = resolveColumns(builtInColumns(() => t), undefined);
-    expect(resolved.filter((column) => column.visible)).toHaveLength(6);
-    expect(kinds(resolved.filter((column) => !column.visible))).toEqual(['chg', 'turnover', 'vr', 'funding']);
+    expect(resolved.filter((column) => column.visible)).toHaveLength(5);
+    expect(kinds(resolved.filter((column) => !column.visible))).toEqual(['pct', 'chg', 'turnover', 'vr', 'funding']);
     expect(kinds(resolved.filter((column) => column.visible)))
-      .toEqual(['name', 'price', 'amount', 'pct', 'spark', 'status']);
+      .toEqual(['name', 'price', 'amount', 'spark', 'status']);
   });
 
   it('显式 view 优先于默认值', () => {

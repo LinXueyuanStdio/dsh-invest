@@ -118,8 +118,8 @@ describe('GridTable', () => {
     await flush(async () => { await Promise.resolve(); });
     const getCell = fake.props?.getCellContent as (cell: [number, number]) => { kind: string; data: unknown };
     const price = getCell([colIndex('price'), 0]);
-    expect(price.kind).toBe('number');
-    expect((price as unknown as { data: number }).data).toBe(10);
+    expect(price.kind).toBe('custom');
+    expect((price as unknown as { data: { kind: string } }).data.kind).toBe('quote');
     const name = getCell([colIndex('name'), 0]);
     expect(name.kind).toBe('custom');
     view.unmount();
