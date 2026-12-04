@@ -1,8 +1,8 @@
 /**
  * 用户故事 17：多选器里往下翻，标的会一页页自动长出来。
  *
- * 行为轨迹：打开自选 → 点「+」→ 首屏 40 行 → 滚到底 → 渲染窗口追加 →
- * 预取下一页 → 翻到「已加载全部」→ 索引预热结束后列表自动刷新。
+ * 行为轨迹：打开自选 → 点「+」→ 首屏只取 120 行、只画视口附近 → 滚到底 →
+ * 窗口跟着滚动走、预取下一页 → 翻到「已加载全部」→ 索引预热结束后列表自动刷新。
  *
  * 目录三条 `/dsh-invest/catalog/*` 用 `page.route` 换成确定性分页数据：
  * 这条故事要证明的是**弹窗的分页/预加载/自动刷新**，不是某个交易所此刻的目录。
@@ -157,34 +157,35 @@ test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
     const list = dialog.getByTestId('add-list');
     const rows = dialog.locator('.dsh-invest-watchlist-add-row');
 
-    // 首屏只渲染 40 个,但第一页 500 行已经取回来了。
-    await expect(rows).toHaveCount(40, { timeout: 15_000 });
+    // 首屏只取 120 行,画的是一屏附近的量;先确认第一页请求没带偏移。
+    await expect.poll(() => rows.count(), { timeout: 15_000 }).toBeGreaterThan(5);
+    expect(catalog.searches[0]).toContain('limit=120');
     expect(catalog.searches[0]).not.toContain('offset=');
 
     // 索引还在建时有一句可断言的进度。
     await expect(dialog).toContainText(/索引中|Indexing/);
 
-    // 滚到底:渲染窗口 +60,已加载的数据还够,不该再发请求。
+    // 滚到底:窗口跟着滚动换一段,行数仍保持在视口附近的量级。
     const scrollToEnd = async (): Promise<void> => {
       await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
     };
+    const firstRowText = await rows.first().textContent();
     await scrollToEnd();
-    await expect(rows).toHaveCount(100);
+    await expect.poll(async () => (await rows.first().textContent()) !== firstRowText, { timeout: 15_000 }).toBe(true);
+    expect(await rows.count()).toBeLessThan(80);
 
-    // 一直往下滚:渲染窗口吃掉了第一页 → 预取第二页(offset=500)。
+    // 一直往下滚:吃到已加载的末尾 → 预取第二页(offset=500)。
     await expect.poll(async () => {
       await scrollToEnd();
       return catalog.searches.some((url) => url.includes('offset=500'));
     }, { timeout: 20_000 }).toBe(true);
 
-    // 继续滚到「已加载全部 700 个标的」。
+    // 继续滚到「已加载全部 700 个标的」;虚拟化下列表不会把 700 行全铺进 DOM。
     await expect.poll(async () => {
       await scrollToEnd();
-      return rows.count();
-    }, { timeout: 30_000 }).toBe(ROWS);
-    await expect(dialog.getByTestId('add-loaded-all')).toBeVisible({ timeout: 15_000 });
-    // 渲染窗口长大之后滚动位置不再是底部;再滚一次,让「已加载全部」出现在截图里。
-    await scrollToEnd();
+      return dialog.getByTestId('add-loaded-all').isVisible();
+    }, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => rows.count()).toBeLessThan(80);
     await page.waitForTimeout(150);
     await page.screenshot({ path: testInfo.outputPath('us17-pagination-end.png') });
 

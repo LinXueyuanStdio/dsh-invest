@@ -14,6 +14,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,20 +37,30 @@ const SOURCE_CACHE_TTL_MS = 10 * 60_000;
 const SEARCH_CACHE_TTL_MS = 30_000;
 
 /**
- * 一次目录查询取多少行。
+ * 一页取多少行。
  *
- * 500 行大约折成几百个标的,足够填满弹窗几十屏;宿主单次上限是 2000。
+ * 翻页的页大小(首屏另算,见 {@link FIRST_PAGE_LIMIT});宿主单次上限是 2000。
  */
 const PAGE_LIMIT = 500;
 
-/** 首屏渲染多少个标的;之后按滚动一屏屏追加。 */
-const INITIAL_ROWS = 40;
-/** 每次滚动到底追加多少个标的。 */
-const ROWS_PER_STEP = 60;
-/** 已渲染的标的离已加载末尾还剩多少时先预取下一页(用户滚到时数据已经在路上)。 */
-const PRELOAD_ROWS = 80;
+/**
+ * 首屏取多少行。
+ *
+ * 列表是虚拟化的,一屏只画十几个标的;首屏要 500 行等于把几十屏数据一次性
+ * 转成 JSON、解析、分组、再过一遍客户端过滤,而其中九成永远不会被看到。
+ */
+const FIRST_PAGE_LIMIT = 120;
+
+/** 测量之前(以及没有布局的 jsdom)先渲染多少行。 */
+const INITIAL_RENDER = 40;
+/** 视口上下各多渲染几行,快速滚动时不露白。 */
+const ROW_OVERSCAN = 6;
+/** 行高兜底;真实值由首行量出来(窄容器里是 48)。 */
+const ADD_ROW_HEIGHT = 58;
 /** 离列表底部多少像素就当作「到底了」。 */
 const PRELOAD_PX = 240;
+/** 离已加载末尾还有这么多行就先取下一页,别让用户滚到底等网络。 */
+const PREFETCH_ROWS = 60;
 
 interface CachedSearch {
   readonly at: number;
@@ -668,8 +679,22 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   /** 目录来源:只能读宿主索引;`unavailable` 表示索引打不开。 */
   const [mode, setMode] = useState<'checking' | 'index' | 'unavailable'>('checking');
   const [warming, setWarming] = useState<SymbolWarmInfo | undefined>(undefined);
-  /** 当前渲染到第几个标的(渲染窗口),滚动到底再追加。 */
-  const [shown, setShown] = useState(INITIAL_ROWS);
+  /**
+   * 渲染窗口(已加载列表里的半开区间)。
+   *
+   * 列表只画这一小段,上下用留白撑出整份已加载数据的高度;滚动时按视口重算。
+   * 窗口与「已加载多少行」解耦:翻一页不等于多画几百行。
+   */
+  const [win, setWin] = useState({ first: 0, last: INITIAL_RENDER });
+  const winRef = useRef(win);
+  const listRef = useRef<HTMLElement | null>(null);
+  const rowsRef = useRef<HTMLDivElement | null>(null);
+  /** 行高 / 行块在滚动内容里的起点 / 视口高:渲染后量一次,滚动时只读这份。 */
+  const metricsRef = useRef({ rowHeight: ADD_ROW_HEIGHT, blockTop: 0, viewport: 0 });
+  /** 键盘挪动高亮时才把列表滚到那一行;点选/悬停不滚。 */
+  const keyScrollRef = useRef(false);
+  /** 上一次渲染窗口对应的筛选键;变了就先按表头画,不等 effect。 */
+  const layoutKeyRef = useRef('');
   /** 宿主/旧路径的目录已经取完,再滚也没有更多。 */
   const [exhausted, setExhausted] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -990,7 +1015,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setCatalogFailed(false);
       setCatalogLoading(false);
     }
-    const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0, venues);
+    const result = await props.api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues);
     if (!alive.current || gen !== generation.current || seq !== searchSeq.current) return;
     if (!result.ok) {
       setCatalogFailed(true);
@@ -1052,7 +1077,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setCatalogFailed(false);
     setCatalogLoading(catalogSources.length > 0);
     applyWarming(undefined);
-    setShown(INITIAL_ROWS);
     setExhausted(false);
     setLoadingMore(false);
     setLoadMoreFailed(false);
@@ -1191,10 +1215,81 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     ? 0
     : new Set(focusedSymbol.entries.map(marketIdOf)).size;
 
-  /* 筛选条件变了就回到列表头部:渲染窗口按新结果的头部算。 */
+  /*
+   * 渲染窗口只跟视口走:已加载多少行不等于要画多少行。窗口上下用留白撑出整份
+   * 已加载数据的高度,滚动时重算那一段。
+   *
+   * 筛选条件(词 / 市场 / 收藏 / 源)一变就先按表头画这一帧,滚动条在 layout
+   * effect 里拉回顶部 —— 不先按旧位置渲染一遍,也不额外多一帧。
+   */
+  const layoutKey = `${query}\u0000${tab}\u0000${venueFilter}\u0000${star}`;
+  const resetPending = layoutKeyRef.current !== layoutKey;
+  const filteredRef = useRef(0);
+  filteredRef.current = filtered.length;
+
+  /**
+   * 从当前滚动位置重算窗口;窗口没变就不 setState。
+   * @param count - 当前可渲染的行数。
+   */
+  const syncWindow = useCallback((count: number): void => {
+    const list = listRef.current;
+    if (list === null) return;
+    const { rowHeight, blockTop, viewport } = metricsRef.current;
+    const top = Math.max(0, list.scrollTop - blockTop);
+    const first = Math.min(
+      Math.max(0, Math.floor(top / rowHeight) - ROW_OVERSCAN),
+      Math.max(0, count - 1),
+    );
+    const visible = viewport > 0
+      ? Math.ceil(viewport / rowHeight) + ROW_OVERSCAN * 2
+      : INITIAL_RENDER;
+    const last = Math.min(count, first + visible);
+    if (winRef.current.first === first && winRef.current.last === last) return;
+    winRef.current = { first, last };
+    setWin(winRef.current);
+  }, []);
+
+  /*
+   * 每次提交后量一次行高、行块起点与视口高。行高由 CSS 定死(宽弹窗 58 /
+   * 窄容器 48),所以这里量的是真实值,不用在 JS 里再维护一份断点。
+   */
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const rows = rowsRef.current;
+    if (list !== null && rows !== null) {
+      const firstRow = rows.firstElementChild;
+      if (firstRow instanceof HTMLElement) {
+        const height = firstRow.getBoundingClientRect().height;
+        if (height > 0) metricsRef.current.rowHeight = height;
+      }
+      metricsRef.current.blockTop = rows.getBoundingClientRect().top
+        - list.getBoundingClientRect().top + list.scrollTop;
+      metricsRef.current.viewport = list.clientHeight;
+    }
+    if (layoutKeyRef.current !== layoutKey) {
+      layoutKeyRef.current = layoutKey;
+      if (list !== null) list.scrollTop = 0;
+    }
+    syncWindow(filtered.length);
+  });
+
+  /* 容器宽度变了(窄屏断点换行高)要重新量,否则窗口会多画或少画几行。 */
   useEffect(() => {
-    setShown(INITIAL_ROWS);
-  }, [query, tab, star, venueFilter]);
+    const list = listRef.current;
+    if (list === null || typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(() => {
+      const rows = rowsRef.current;
+      const firstRow = rows?.firstElementChild;
+      if (firstRow instanceof HTMLElement) {
+        const height = firstRow.getBoundingClientRect().height;
+        if (height > 0) metricsRef.current.rowHeight = height;
+      }
+      metricsRef.current.viewport = list.clientHeight;
+      syncWindow(filteredRef.current);
+    });
+    observer.observe(list);
+    return () => { observer.disconnect(); };
+  }, [syncWindow]);
 
   /**
    * 自动加载:已加载的标的全渲染完了(列表还撑不满一屏)就接着取下一页。
@@ -1206,30 +1301,44 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   useEffect(() => {
     if (mode === 'checking' || catalogLoading) return;
     if (exhausted || loadMoreFailed) return;
-    if (filtered.length === 0 || filtered.length > shown) return;
+    if (filtered.length === 0 || filtered.length > win.last) return;
     if (mode === 'index' && !pageRef.current.started) return;
     requestMore();
-  }, [catalogLoading, exhausted, filtered.length, loadMoreFailed, mode, requestMore, shown]);
+  }, [catalogLoading, exhausted, filtered.length, loadMoreFailed, mode, requestMore, win.last]);
 
   /**
-   * 滚动到底:先多渲染一屏;已加载的数据见底时由上面的预加载 effect 取下一页。
+   * 滚动:重算窗口,接近已加载末尾时预取下一页。
    *
    * 不靠「加载更多」按钮驱动,是因为目录有上万行 —— 滚到哪看到哪才是浏览。
+   * 上一页失败时把重试留给按钮;滚动不该悄悄重试一个失败的上游。
    */
   const onListScroll = (event: UIEvent<HTMLElement>): void => {
     const element = event.currentTarget;
-    if (element.scrollTop + element.clientHeight < element.scrollHeight - PRELOAD_PX) return;
-    setShown((current) => (current >= filtered.length ? current : Math.min(filtered.length, current + ROWS_PER_STEP)));
-    // 上一页失败时把重试留给「加载更多」按钮;滚动不该悄悄重试一个失败的上游。
-    if (!loadMoreFailed && filtered.length <= shown + PRELOAD_ROWS) requestMore();
+    syncWindow(filtered.length);
+    if (loadMoreFailed) return;
+    // 两条判据取其一:视觉上到底,或渲染窗口离已加载末尾只剩一截。
+    if (element.scrollTop + element.clientHeight < element.scrollHeight - PRELOAD_PX
+      && filtered.length - winRef.current.last > PREFETCH_ROWS) return;
+    requestMore();
   };
 
-  /* 键盘 ↑↓ 走到渲染窗口之外时把窗口撑到那一行,别让键盘焦点停在看不见的地方。 */
-  useEffect(() => {
+  /* 键盘 ↑↓ 走到渲染窗口之外时把列表滚到那一行,别让高亮停在看不见的地方。 */
+  useLayoutEffect(() => {
+    if (!keyScrollRef.current) return;
+    keyScrollRef.current = false;
     if (focused === '') return;
     const index = filtered.findIndex((symbol) => symbol.base === focused);
-    if (index >= shown) setShown(index + 1);
-  }, [focused, filtered, shown]);
+    if (index < 0) return;
+    const list = listRef.current;
+    if (list === null) return;
+    const { rowHeight, blockTop, viewport } = metricsRef.current;
+    const top = blockTop + index * rowHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + rowHeight > list.scrollTop + viewport) {
+      list.scrollTop = top + rowHeight - Math.max(viewport, 0);
+    }
+    syncWindow(filtered.length);
+  }, [filtered, focused, syncWindow]);
 
   /**
    * 一行(按 base 聚合)的代表条目。
@@ -1405,6 +1514,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         if (filtered.length === 0) return;
         const delta = event.key === 'ArrowDown' ? 1 : -1;
         const next = (index + delta + filtered.length) % filtered.length;
+        keyScrollRef.current = true;
         setFocused(filtered[next]!.base);
         return;
       }
@@ -1516,8 +1626,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const blockedFailures = allFailures.filter((one) => one.blocked === true);
   const warmFailures = allFailures.filter((one) => one.blocked !== true);
   const failedVenues = warmFailures.map((one) => one.venue);
-  /** 当前渲染窗口。滚到底只加窗口,不重新分组 —— 分组是整份已加载目录的投影。 */
-  const visible = filtered.slice(0, shown);
+  /** 本次要画的那一段。筛选刚变时先按表头画,滚动条在同一帧的 layout effect 里归零。 */
+  const rendered = resetPending
+    ? { first: 0, last: Math.min(INITIAL_RENDER, filtered.length) }
+    : win;
+  /*
+   * 结果被服务端换成更短的一页时,上一次的窗口可能已经越界;这里先夹住,
+   * 不让列表空着一帧再等 layout effect 修正。
+   */
+  const rowStart = Math.min(rendered.first, Math.max(0, filtered.length - 1));
+  const rowEnd = Math.max(rowStart, Math.min(rendered.last, filtered.length));
+  const visible = filtered.slice(rowStart, rowEnd);
+  const rowHeight = metricsRef.current.rowHeight;
+  const spacerTop = rowStart * rowHeight;
+  const spacerBottom = Math.max(0, filtered.length - rowEnd) * rowHeight;
   const listReady = sourcesReady && !noSources && sourcesFailed !== true && !catalogFailed && !catalogLoading;
 
   const dialog = (
@@ -1633,6 +1755,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
         <div className="dsh-invest-watchlist-add-body">
           <section
+            ref={listRef}
             className="dsh-invest-watchlist-add-list"
             data-testid="add-list"
             onScroll={onListScroll}
@@ -1688,65 +1811,73 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
               </p>
             ) : filtered.length === 0 ? (
               <p className="dsh-invest-watchlist-add-empty" data-testid="add-empty">{t('add.empty')}</p>
-            ) : visible.map((symbol) => {
-              const primary = primaryOf(symbol);
-              if (primary === undefined) return null;
-              const quote = symbol.eventId === undefined ? quoteOf(primary.instrumentId) : undefined;
-              const checked = symbol.eventId === undefined
-                ? symbol.entries.some((entry) => selected.has(entry.instrumentId))
-                : eventOutcomeRows(symbol.entries).every((entry) => selected.has(entry.instrumentId) || existingIds.has(entry.instrumentId));
-              const rowCount = symbol.eventId === undefined
-                ? symbol.entries.length
-                : eventOutcomeRows(symbol.entries).length;
-              const topProbability = symbol.eventId === undefined
-                ? undefined
-                : symbol.entries.reduce<number | undefined>((best, entry) => {
-                  const value = probabilityOf(entry);
-                  return value !== undefined && (best === undefined || value > best) ? value : best;
-                }, undefined);
-              return (
-                <div
-                  key={symbol.base}
-                  className={`dsh-invest-watchlist-add-row${focusedSymbol?.base === symbol.base ? ' is-focused' : ''}`}
-                  onClick={() => setFocused(symbol.base)}
-                >
-                  {pick ? null : (
-                    <input
-                      type="checkbox"
-                      checked={checked || existingIds.has(primary.instrumentId) || selected.has(primary.ticker)}
-                      disabled={existingIds.has(primary.instrumentId)}
-                      aria-label={primary.ticker}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={() => symbol.eventId === undefined ? toggleSymbol(symbol) : toggleEvent(symbol)}
-                    />
-                  )}
-                  <AssetMark entry={primary} iconFor={props.iconFor} />
-                  <span className="dsh-invest-watchlist-add-name">
-                    <strong>{displayNameOf(symbol)}</strong>
-                    <small>
-                      {symbol.eventId === undefined
-                        ? `${displayNameOf(symbol) === symbol.base ? '' : `${symbol.base} · `}${primary.venueLabel} · ${t('add.venues', { n: rowCount })}`
-                        : t('add.outcomes', { n: rowCount })}
-                    </small>
-                  </span>
-                  <Spark quote={quote} sparkFor={props.sparkFor} />
-                  <span className="dsh-invest-watchlist-add-price">
-                    <strong>
-                      {quote !== undefined
-                        ? priceText(quote.price)
-                        : topProbability === undefined ? '—' : `${Math.round(topProbability * 100)}%`}
-                    </strong>
-                    <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                      {quote !== undefined
-                        ? `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%`
-                        : topProbability === undefined ? '—' : t('add.chance')}
-                    </small>
-                  </span>
-                  {rowSaveControl(symbol, primary)}
-                  <span className="dsh-invest-watchlist-add-chevron" aria-hidden="true">›</span>
-                </div>
-              );
-            })}
+            ) : (
+              <div
+                ref={rowsRef}
+                className="dsh-invest-watchlist-add-rows"
+                style={{ paddingTop: spacerTop, paddingBottom: spacerBottom }}
+              >
+                {visible.map((symbol) => {
+                  const primary = primaryOf(symbol);
+                  if (primary === undefined) return null;
+                  const quote = symbol.eventId === undefined ? quoteOf(primary.instrumentId) : undefined;
+                  const checked = symbol.eventId === undefined
+                    ? symbol.entries.some((entry) => selected.has(entry.instrumentId))
+                    : eventOutcomeRows(symbol.entries).every((entry) => selected.has(entry.instrumentId) || existingIds.has(entry.instrumentId));
+                  const rowCount = symbol.eventId === undefined
+                    ? symbol.entries.length
+                    : eventOutcomeRows(symbol.entries).length;
+                  const topProbability = symbol.eventId === undefined
+                    ? undefined
+                    : symbol.entries.reduce<number | undefined>((best, entry) => {
+                      const value = probabilityOf(entry);
+                      return value !== undefined && (best === undefined || value > best) ? value : best;
+                    }, undefined);
+                  return (
+                    <div
+                      key={symbol.base}
+                      className={`dsh-invest-watchlist-add-row${focusedSymbol?.base === symbol.base ? ' is-focused' : ''}`}
+                      onClick={() => setFocused(symbol.base)}
+                    >
+                      {pick ? null : (
+                        <input
+                          type="checkbox"
+                          checked={checked || existingIds.has(primary.instrumentId) || selected.has(primary.ticker)}
+                          disabled={existingIds.has(primary.instrumentId)}
+                          aria-label={primary.ticker}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={() => symbol.eventId === undefined ? toggleSymbol(symbol) : toggleEvent(symbol)}
+                        />
+                      )}
+                      <AssetMark entry={primary} iconFor={props.iconFor} />
+                      <span className="dsh-invest-watchlist-add-name">
+                        <strong>{displayNameOf(symbol)}</strong>
+                        <small>
+                          {symbol.eventId === undefined
+                            ? `${displayNameOf(symbol) === symbol.base ? '' : `${symbol.base} · `}${primary.venueLabel} · ${t('add.venues', { n: rowCount })}`
+                            : t('add.outcomes', { n: rowCount })}
+                        </small>
+                      </span>
+                      <Spark quote={quote} sparkFor={props.sparkFor} />
+                      <span className="dsh-invest-watchlist-add-price">
+                        <strong>
+                          {quote !== undefined
+                            ? priceText(quote.price)
+                            : topProbability === undefined ? '—' : `${Math.round(topProbability * 100)}%`}
+                        </strong>
+                        <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
+                          {quote !== undefined
+                            ? `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%`
+                            : topProbability === undefined ? '—' : t('add.chance')}
+                        </small>
+                      </span>
+                      {rowSaveControl(symbol, primary)}
+                      <span className="dsh-invest-watchlist-add-chevron" aria-hidden="true">›</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {!listReady ? null : loadMoreFailed ? (
               <p className="dsh-invest-watchlist-add-end" data-testid="add-load-more-failed">
                 {t('add.loadMoreFailed')}

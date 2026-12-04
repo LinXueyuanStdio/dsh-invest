@@ -44,7 +44,7 @@ import { HOME_SEARCH_PAGE_KIND, HOME_TABS_SLOT } from '../constants.ts';
 import { preferSearchPage } from '../discover/search.ts';
 import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 import { translateWith, type LocaleSource, type Translate } from '../i18n.ts';
-import { applyScroll, scrollTopOf } from '../scroll.ts';
+import { applyHeaderScroll, applySticky, scrollTopOf } from '../scroll.ts';
 import { readTabs, useSlotEntries } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
 import { useDocumentVisible, useElementVisible } from '../visibility.ts';
@@ -131,6 +131,10 @@ export function HomePage(props: HomePageProps): ReactElement {
   const { registry } = props;
   const t: Translate = (key, params) => translateWith(props.localeSource, key, params);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  /** 页头内容:视差只写它,不写滚动容器(自定义属性会继承给整页)。 */
+  const heroRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<number | undefined>(undefined);
+  const pendingTopRef = useRef(0);
   const base = useId().replace(/:/g, '');
   /*
    * 整页不可见（侧栏收起 / 页签切走 / 文档后台）时，所有 tab 都按「不是当前可见的
@@ -186,13 +190,47 @@ export function HomePage(props: HomePageProps): ReactElement {
   const idOf = useCallback((index: number): string => domId(base, `tab-${index}`), [base]);
   const panelIdOf = useCallback((index: number): string => domId(base, `panel-${index}`), [base]);
 
+  /**
+   * 把滚动位置写进页头与粘滞态。
+   *
+   * 视差挂在页头节点上,所以每帧只有页头那一行重算样式;粘滞态只在跨过阈值时
+   * 写一次。两者都不经过 React。
+   * @param top - `scrollTop`。
+   */
+  const writeScroll = useCallback((top: number): void => {
+    pendingTopRef.current = top;
+    const hero = heroRef.current;
+    if (hero !== null) applyHeaderScroll(hero, top);
+    const root = rootRef.current;
+    if (root !== null) applySticky(root, top);
+  }, []);
+
+  /**
+   * 一帧最多写一次:滚动事件在一帧里可能来好几个(触控板惯性),逐个写会引起
+   * 多次样式重算。没有 rAF 时(测试/精简宿主)直接写。
+   * @param top - `scrollTop`。
+   */
+  const scheduleScroll = useCallback((top: number): void => {
+    pendingTopRef.current = top;
+    if (typeof requestAnimationFrame !== 'function') { writeScroll(top); return; }
+    if (frameRef.current !== undefined) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = undefined;
+      writeScroll(pendingTopRef.current);
+    });
+  }, [writeScroll]);
+
   /** 切页时回到顶部:否则新 tab 的第一屏会落在被上一页滚过的位置。 */
   const resetScroll = useCallback((): void => {
     const node = rootRef.current;
     if (node === null) return;
     node.scrollTop = 0;
-    applyScroll(node, scrollTopOf(node));
-  }, []);
+    if (frameRef.current !== undefined) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = undefined;
+    }
+    writeScroll(0);
+  }, [writeScroll]);
 
   const selectTab = useCallback((id: string): void => {
     // 重复点当前 tab 不算一次切换;默认落点也不经过这里(所以不会被当成用户行为)。
@@ -230,15 +268,23 @@ export function HomePage(props: HomePageProps): ReactElement {
     setSearchOpen(true);
   }, [props.pages]);
 
-  // 首帧同步一次滚动变量:浏览器恢复滚动位置时不会先发一次 scroll。
+  // 首帧同步一次:浏览器恢复滚动位置时不会先发一次 scroll。
   useEffect(() => {
     const node = rootRef.current;
-    if (node !== null) applyScroll(node, scrollTopOf(node));
+    if (node !== null) writeScroll(scrollTopOf(node));
+  }, [writeScroll]);
+
+  // 卸载时把还没跑的那一帧撤掉,别再摸已经不在的节点。
+  useEffect(() => () => {
+    if (frameRef.current !== undefined) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = undefined;
+    }
   }, []);
 
   const onScroll = useCallback((event: ReactUIEvent<HTMLDivElement>): void => {
-    applyScroll(event.currentTarget, scrollTopOf(event.currentTarget));
-  }, []);
+    scheduleScroll(scrollTopOf(event.currentTarget));
+  }, [scheduleScroll]);
 
   const hasTabs = tabs.length > 0;
 
@@ -249,7 +295,7 @@ export function HomePage(props: HomePageProps): ReactElement {
     'data-scrolled': 'false',
   },
   createElement('header', { className: 'dsh-invest-home-hero' },
-    createElement('div', { className: 'dsh-invest-home-hero-inner' },
+    createElement('div', { className: 'dsh-invest-home-hero-inner', ref: heroRef },
       createElement(AccountAvatar, {
         snapshot,
         hasProvider: protocol !== undefined,
