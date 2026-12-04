@@ -349,8 +349,11 @@ export function GridTable(props: GridTableProps): ReactElement {
     const target = selectedId === null ? -1 : rowIndexOf(rowsRef.current, selectedId);
     container.querySelectorAll('tr[data-row-index]').forEach((row) => {
       const selected = Number(row.getAttribute('data-row-index')) === target;
-      row.setAttribute('aria-selected', String(selected));
-      row.classList.toggle('is-selected', selected);
+      // 只写真的变了的那几行:每轮重置一遍全部行等于让整张表的样式失效,
+      // 而选中态在行情刷新时通常一动不动。
+      const aria = String(selected);
+      if (row.getAttribute('aria-selected') !== aria) row.setAttribute('aria-selected', aria);
+      if (row.classList.contains('is-selected') !== selected) row.classList.toggle('is-selected', selected);
     });
   };
 
@@ -367,7 +370,8 @@ export function GridTable(props: GridTableProps): ReactElement {
     const rows = rowsRef.current;
     container.querySelectorAll('tr[data-row-index]').forEach((row) => {
       const entry = rows[Number(row.getAttribute('data-row-index'))];
-      row.classList.toggle('is-section', entry !== undefined && isSectionRow(entry));
+      const section = entry !== undefined && isSectionRow(entry);
+      if (row.classList.contains('is-section') !== section) row.classList.toggle('is-section', section);
     });
   };
 
