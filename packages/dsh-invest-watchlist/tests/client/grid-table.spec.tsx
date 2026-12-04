@@ -7,21 +7,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { flush, mount } from './helpers/kit.ts';
 import { resolveColumns } from '../../src/client/columns.ts';
-import type { GridRow } from '../../src/client/grid.ts';
+import { DEFAULT_GRID_PRESENTATION, type GridRow } from '../../src/client/grid.ts';
 import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 
-/** 捕获 DataEditor 收到的 props。 */
-const fake: { props?: Record<string, unknown> } = {};
+/** 捕获 DataEditor 收到的 props(vi.hoisted 保证 mock 工厂先拿到它)。 */
+const fake = vi.hoisted(() => ({ props: undefined as Record<string, unknown> | undefined }));
 
-vi.mock('@glideapps/glide-data-grid', () => ({
-  GridCellKind: { Text: 'text', Number: 'number', Custom: 'custom' },
-  DataEditor: (props: Record<string, unknown>) => {
-    fake.props = props;
-    return createElement('div', { 'data-testid': 'data-editor' });
-  },
-  drawTextCell: () => {},
-  withAlpha: (color: string) => color,
-}));
+vi.mock('@glideapps/glide-data-grid', async () => {
+  const React = await import('react');
+  return {
+    GridCellKind: { Text: 'text', Number: 'number', Custom: 'custom' },
+    DataEditor: React.forwardRef((props: Record<string, unknown>, _ref: unknown) => {
+      fake.props = props;
+      return React.createElement('div', { 'data-testid': 'data-editor' });
+    }),
+    drawTextCell: () => {},
+    withAlpha: (color: string) => color,
+    getDefaultTheme: () => ({
+      textDark: '#111', textMedium: '#333', textLight: '#666', textHeader: '#333',
+      bgCell: '#fff', bgCellMedium: '#eee', bgHeader: '#f5f5f5', borderColor: '#ddd',
+      accentColor: '#4d6bfe', accentLight: '#eef', fontFamily: 'sans-serif',
+      baseFontStyle: '12px', headerFontStyle: '600 11px', cellHorizontalPadding: 8,
+    }),
+  };
+});
 
 const { GridTable } = await import('../../src/client/components/grid-table.tsx');
 
@@ -105,6 +114,7 @@ describe('GridTable', () => {
     const view = mount(createElement(GridTable, props({
       rows,
       columns: resolveColumns([{ id: 'name', title: 'Name', width: 176, cell: () => '' }, { id: 'price', title: 'Price', width: 94, cell: () => '' }], {
+        sort: { key: 'order', dir: 'asc' },
         columns: [
           { id: 'name', order: 0, width: 176, visible: true },
           { id: 'price', order: 1, width: 94, visible: true },
@@ -153,6 +163,15 @@ describe('GridTable', () => {
     await flush(async () => { await Promise.resolve(); });
     const titles = (fake.props?.columns as { title: string }[]).map((column) => column.title).join('|');
     expect(titles).toContain('▲');
+    view.unmount();
+  });
+
+  it('烛台配色时容器带 is-candle-colors 类', async () => {
+    const view = mount(createElement(GridTable, props({
+      presentation: { ...DEFAULT_GRID_PRESENTATION, candleColors: true },
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('.dsh-invest-watchlist-grid')?.className).toContain('is-candle-colors');
     view.unmount();
   });
 

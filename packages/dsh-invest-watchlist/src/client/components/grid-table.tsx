@@ -18,6 +18,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState, type 
 import {
   DataEditor,
   GridCellKind,
+  getDefaultTheme,
   withAlpha,
   type DataEditorRef,
   type GridCell,
@@ -34,12 +35,14 @@ import {
   DEFAULT_GRID_PRESENTATION,
   DEFAULT_ROW_HEIGHT,
   isSectionRow,
+  presentationClass,
   visibleInstrumentIds,
   type GridPresentation,
   type GridRow,
 } from '../grid.ts';
 import type { Translate } from '../i18n.ts';
-import { cellOf, paletteFrom, watchlistRenderers, type WatchlistPalette } from '../grid-render.ts';
+import { cellOf, paletteFrom, samePalette, watchlistRenderers, type WatchlistPalette } from '../grid-render.ts';
+import { observeThemeChange } from '../theme-observer.ts';
 
 /** 表格的内边距(名字列左对齐用)。 */
 const CELL_PADDING = 8;
@@ -204,10 +207,30 @@ export function GridTable(props: GridTableProps): ReactElement {
     return () => observer.disconnect();
   }, []);
 
-  // 挂载后容器才有 class,这时候读 --wl-* 才是对的;换配色时重读。
+  /**
+   * 重读容器上的 --wl-*。
+   *
+   * 宿主涨跌方向(`cn`/`intl`)是 root 的 `.is-intl` 覆盖变量后继承下来的,所以只
+   * 看信号、不看 dark/light;值没变就保持原对象,避免主题观察者的重复通知引发
+   * 整表重绘。
+   */
+  const refreshPalette = useCallback(() => {
+    setPalette((previous) => {
+      const next = paletteFrom(containerRef.current);
+      return samePalette(previous, next) ? previous : next;
+    });
+  }, []);
+
+  // 挂载后容器才有 class,这时候读 --wl-* 才是对的。
   useEffect(() => {
-    setPalette(paletteFrom(containerRef.current));
-  }, [props.presentation?.candleColors]);
+    refreshPalette();
+    return observeThemeChange(refreshPalette);
+  }, [refreshPalette]);
+
+  // 烛台配色与宿主方向变化会改容器/root 上的变量,不依赖信号也得重读一次。
+  useEffect(() => {
+    refreshPalette();
+  }, [props.presentation?.candleColors, props.presentation?.colorScheme, refreshPalette]);
 
   const presentation = props.presentation ?? DEFAULT_GRID_PRESENTATION;
 
@@ -267,7 +290,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       for (let col = x; col < x + width; col += 1) damage.push({ cell: [col, row] });
     }
     editorRef.current?.updateCells(damage);
-  }, [payload, visibleRange]);
+  }, [payload, visibleRange, palette]);
 
   const onVisible = useCallback((range: Rectangle) => {
     setVisibleRange(range);
@@ -299,6 +322,12 @@ export function GridTable(props: GridTableProps): ReactElement {
     cellHorizontalPadding: CELL_PADDING,
   }), [palette]);
 
+  /*
+   * `getRowThemeOverride` 要求**完整** Theme:只传 Partial 时缺失的字段会被 Glide
+   * 用默认(浅色)主题补齐,分组标题行会变成一条白底。
+   */
+  const fullTheme = useMemo(() => ({ ...getDefaultTheme(), ...theme }), [theme]);
+
   if (props.rows.length === 0) {
     return createElement('div', {
       className: 'dsh-invest-watchlist-grid dsh-invest-watchlist-grid-empty',
@@ -309,7 +338,7 @@ export function GridTable(props: GridTableProps): ReactElement {
 
   return createElement('div', {
     ref: containerRef,
-    className: `dsh-invest-watchlist-grid${props.density === 'compact' ? ' is-compact' : ''}`,
+    className: `dsh-invest-watchlist-grid${presentationClass(presentation)}${props.density === 'compact' ? ' is-compact' : ''}`,
     'data-testid': 'watchlist-grid',
   }, createElement(DataEditor, {
     ref: editorRef,
@@ -350,9 +379,9 @@ export function GridTable(props: GridTableProps): ReactElement {
       props.onKeyDown?.(event as unknown as KeyboardEvent, item as WatchlistItem | undefined);
     },
     getRowThemeOverride: (row: number) => {
-      if (row === selectedRow) return { ...theme, bgCell: withAlpha(palette.accent, 0.2) } as Theme;
+      if (row === selectedRow) return { ...fullTheme, bgCell: withAlpha(palette.accent, 0.2) } as Theme;
       const entry = props.rows[row];
-      if (entry !== undefined && isSectionRow(entry)) return { ...theme, bgCell: palette.emphasisBg } as Theme;
+      if (entry !== undefined && isSectionRow(entry)) return { ...fullTheme, bgCell: palette.emphasisBg } as Theme;
       return undefined;
     },
     rowHeight: props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT,
@@ -361,6 +390,6 @@ export function GridTable(props: GridTableProps): ReactElement {
     rangeSelect: 'none',
     columnSelect: 'none',
     rowSelect: 'none',
-    theme,
+    theme: fullTheme,
   }));
 }
