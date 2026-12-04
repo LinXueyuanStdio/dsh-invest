@@ -34,7 +34,6 @@ export type * from '../shared/market/ids.ts';
 export type * from '../shared/chart-contributions/types.ts';
 export type * from '../shared/log.ts';
 export type * from '../shared/observability.ts';
-export type * from '../shared/runtime.ts';
 /*
  * dataset 的客户端面：卡片用 `DatasetEvent` 渲染、用 `DataError` 说明失败，
  * `LocalizedText` 是标题/描述的形状。仍然全走 `export type *` —— 本文件只允许

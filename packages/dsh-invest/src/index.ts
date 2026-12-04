@@ -147,8 +147,6 @@ import { registerInvestSkills } from './host/skill.ts';
 import { registerOnboardingActions } from './host/onboarding/actions.ts';
 import { createOnboardingStore } from './host/onboarding/store.ts';
 import { dshHome, globalCacheDir, globalInvestDir, investDir } from './host/paths.ts';
-import { createRuntimeSampler } from './host/runtime.ts';
-import type { RuntimeSnapshot } from './shared/runtime.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type ExecutorProjection, type TradingRuntime } from './host/trading/runtime.ts';
@@ -1105,10 +1103,6 @@ export interface InvestHandlerExtras {
       readonly engines: number;
     }[];
   };
-  /**
-   * `GET /runtime`:进程/卷/插件占用。缺席时该路由回 503(旧装配/单测替身)。
-   */
-  runtime?: (hints: WorkspaceHints) => Promise<RuntimeSnapshot> | RuntimeSnapshot;
   /** 详情 provider 的目录（manifest 切面 + provideDetail），health 用。 */
   detailProviders?: () => readonly DetailProviderInfo[];
   /** 标的详情读取编排；缺席时 `/detail/*` 回 503。 */
@@ -1940,7 +1934,6 @@ function sendError(
  *
  * 路由表:
  *  · GET|HEAD /dsh-invest/health → 存活 + 构建时间戳 + 阶段数 + 生效偏好;
- *  · GET|HEAD /dsh-invest/runtime → 进程 CPU/内存、卷容量、插件代码/数据/注册面;
  *  · GET|HEAD /dsh-invest/stages → 完整阶段模型(双语,见文件头的 locale 协议);
  *  · GET|HEAD /dsh-invest/actions → `{ apiVersion, host, actions }`(只含宿主侧动作);
  *  · POST     /dsh-invest/actions/:name → `ActionResult`(CLI 派发宿主动作);
@@ -1952,7 +1945,7 @@ function sendError(
  *  · GET|HEAD /dsh-invest/browser-probe?url= → `{ probe }`(目标站点能否被 iframe 内嵌);
  *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
  *
- * `/chart`(等磁盘)、`/data/...`(等上游)与 `/runtime`(等 200ms CPU 采样)
+ * `/chart`(等磁盘)与 `/data/...`(等上游)
  * 是异步的;其余路径在任何 `await` 之前就 `end()`。行情分派里的 `await` 只对
  * `/data/` 路径执行,所以同步调用本处理器的既有代码(用例、`scripts/verify.mjs`)
  * 看到的行为不变。
@@ -2791,25 +2784,6 @@ export function createInvestHandler(
         })(),
         note: '预览版本:阶段模型 + 宿主行情热缓存(/data/:venue/bars;读路径另有 cache/bars.sqlite 旁路落盘)。',
       });
-      return;
-    }
-    if (route === '/runtime') {
-      const runtime = extras?.runtime;
-      if (runtime === undefined) {
-        sendJson(res, 503, {
-          code: 'not-implemented',
-          message: '运行详情不可用:本部署没有接上 runtime。',
-        });
-        return;
-      }
-      try {
-        sendJson(res, 200, await runtime(sessionHintOf(req)));
-      } catch (error) {
-        sendJson(res, 500, {
-          code: 'runtime-failed',
-          message: `运行详情读取失败:${describeError(error)}`,
-        });
-      }
       return;
     }
     if (route === '/stages') {
@@ -5445,17 +5419,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       // 测试进程不启动后台湖：apply 在单测里会被调用几十次，真的往 ~/.dsh 写会污染用户目录。
       if (process.env['VITEST'] !== 'true') void lake.start();
       disposers.push(() => { void lake.stop(); });
-      const runtimeSampler = createRuntimeSampler({
-        workspaceRoot: (hints) => resolveWorkspace.resolve(hints),
-        counts: () => {
-          const stats = investRuntime.stats();
-          return {
-            routes: HTTP_ROUTE_INDEX.length,
-            actions: hostActions.list().filter((action) => action.side === 'host').length,
-            venues: stats.venues,
-          };
-        },
-      });
       /*
        * CLI 的令牌与端点记录。令牌必须**先**生成:处理器在 `register` 时就要拿到它,
        * 而记录要等 webServer 给出 origin 之后才写得出来。记录路径先留空,等异步
@@ -5547,7 +5510,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           pluginSourcesRevision: () => investRuntime.revision(),
           providerConfigs,
           workspaceRoot: (hints) => resolveWorkspace.resolve(hints),
-          runtime: (hints) => runtimeSampler.read(hints),
           providerConfigChanged: (id) => {
             // 配置写入后恢复被暂停的目录；没有匹配的 slot 时是 no-op。
             catalogService?.resume(id);
