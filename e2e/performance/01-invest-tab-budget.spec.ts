@@ -19,19 +19,22 @@ import { expect, test, type Page } from '@playwright/test';
 import { appUrl } from '../support/env.ts';
 import { dismissHostGates } from '../support/gates.ts';
 import { suppressOnboarding } from '../support/onboarding.ts';
+import {
+  NetworkLedger,
+  installLongTasks,
+  longTaskStats,
+  metricDelta,
+  openCdp,
+  readLongTasks,
+  snapshot,
+  topRequests,
+  type Cdp,
+  type MetricDelta,
+  type Metrics,
+} from './harness.ts';
 
 /** 采样间隔（微秒）。500µs 能分辨到单个插件包，又不至于让采样本身成为主要负载。 */
 const SAMPLE_INTERVAL_US = 500;
-/** 打开 tab 后静下来的判据：这么久没有新请求，才算数据到齐。 */
-const QUIET_MS = 800;
-/** 静默等待的上限：行情轮询/订阅会一直有新请求，不能无限等。 */
-const QUIET_CAP_MS = 8_000;
-
-/** CDP 的最小接口面，避免把 Playwright 的协议类型铺满整个文件。 */
-interface Cdp {
-  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
-  on(event: string, handler: (payload: Record<string, any>) => void): void;
-}
 
 interface ProfileNode {
   readonly callFrame: { readonly functionName: string; readonly url: string; readonly lineNumber: number };
@@ -40,15 +43,6 @@ interface ProfileNode {
 
 interface Profile {
   readonly nodes: ProfileNode[];
-}
-
-type Metrics = Record<string, number>;
-
-/** 一次请求的账单条目。 */
-interface RequestRecord {
-  readonly url: string;
-  readonly phase: string;
-  bytes: number;
 }
 
 /** 组合 bundle 的 source map 分段：第 i 段从 starts[i] 行开始，属于 ids[i]。 */
@@ -67,7 +61,7 @@ interface PhaseCost {
     readonly share: number;
     readonly byPackage: { package: string; ms: number }[];
   };
-  readonly metrics: Record<string, number>;
+  readonly metrics: MetricDelta;
   readonly heapAfter: { usedMb: number; nodes: number; listeners: number };
   readonly network: {
     readonly requests: number;
@@ -77,31 +71,6 @@ interface PhaseCost {
     readonly top: { url: string; bytes: number; count: number }[];
   };
   readonly longTasks: { count: number; totalMs: number; longestMs: number };
-}
-
-/** 取一次 GC 之后的性能计数。 */
-async function snapshot(cdp: Cdp): Promise<Metrics> {
-  await cdp.send('HeapProfiler.collectGarbage');
-  const result = await cdp.send('Performance.getMetrics') as {
-    metrics: { name: string; value: number }[];
-  };
-  return Object.fromEntries(result.metrics.map((entry) => [entry.name, entry.value]));
-}
-
-/** 只保留阶段间有意义的计数，单位换算成毫秒 / MB。 */
-function metricDelta(before: Metrics, after: Metrics): Record<string, number> {
-  const duration = (name: string): number => Math.round(((after[name] ?? 0) - (before[name] ?? 0)) * 1000);
-  return {
-    taskMs: duration('TaskDuration'),
-    scriptMs: duration('ScriptDuration'),
-    layoutMs: duration('LayoutDuration'),
-    recalcStyleMs: duration('RecalcStyleDuration'),
-    layoutCount: Math.round((after.LayoutCount ?? 0) - (before.LayoutCount ?? 0)),
-    recalcStyleCount: Math.round((after.RecalcStyleCount ?? 0) - (before.RecalcStyleCount ?? 0)),
-    heapDeltaMb: Number((((after.JSHeapUsedSize ?? 0) - (before.JSHeapUsedSize ?? 0)) / 1048576).toFixed(2)),
-    nodesDelta: Math.round((after.Nodes ?? 0) - (before.Nodes ?? 0)),
-    listenersDelta: Math.round((after.JSEventListeners ?? 0) - (before.JSEventListeners ?? 0)),
-  };
 }
 
 /** 脚本 URL 对应的插件包；不是插件产物就返回 null。 */
@@ -242,99 +211,6 @@ function foldProfile(profile: Profile, combos: Map<string, ComboIndex>): PhaseCo
   };
 }
 
-/** 本次运行的网络流水；按 `lastActivityAt` 判断「静下来」。 */
-class NetworkLedger {
-  readonly records: RequestRecord[] = [];
-  lastActivityAt = Date.now();
-  private readonly inflight = new Map<string, RequestRecord>();
-  private currentPhase = 'preboot';
-
-  constructor(cdp: Cdp) {
-    cdp.on('Network.requestWillBeSent', (event) => {
-      const record: RequestRecord = {
-        url: String(event.request?.url ?? ''),
-        phase: this.currentPhase,
-        bytes: 0,
-      };
-      this.records.push(record);
-      this.inflight.set(String(event.requestId), record);
-      this.lastActivityAt = Date.now();
-    });
-    cdp.on('Network.loadingFinished', (event) => {
-      const record = this.inflight.get(String(event.requestId));
-      if (record === undefined) return;
-      record.bytes = Number(event.encodedDataLength ?? 0);
-      this.inflight.delete(String(event.requestId));
-      this.lastActivityAt = Date.now();
-    });
-    cdp.on('Network.loadingFailed', (event) => {
-      this.inflight.delete(String(event.requestId));
-      this.lastActivityAt = Date.now();
-    });
-  }
-
-  phase(name: string): void {
-    this.currentPhase = name;
-  }
-
-  slice(phase: string, since: number): RequestRecord[] {
-    return this.records.slice(since).filter((record) => record.phase === phase);
-  }
-
-  /** 等「QUIET_MS 内没有新请求」，最多 QUIET_CAP_MS。 */
-  async settle(): Promise<void> {
-    const deadline = Date.now() + QUIET_CAP_MS;
-    for (;;) {
-      await new Promise((resolve) => { setTimeout(resolve, 100); });
-      if (Date.now() - this.lastActivityAt >= QUIET_MS) return;
-      if (Date.now() >= deadline) return;
-    }
-  }
-}
-
-/** 按首段路径把请求归堆，给人看的账单只列大头。 */
-function topRequests(records: RequestRecord[], limit = 10): { url: string; bytes: number; count: number }[] {
-  const grouped = new Map<string, { bytes: number; count: number }>();
-  for (const record of records) {
-    let key: string;
-    try {
-      const parsed = new URL(record.url);
-      key = `${parsed.origin}${parsed.pathname}`;
-    } catch {
-      key = record.url;
-    }
-    const entry = grouped.get(key) ?? { bytes: 0, count: 0 };
-    entry.bytes += record.bytes;
-    entry.count += 1;
-    grouped.set(key, entry);
-  }
-  return [...grouped.entries()]
-    .sort((left, right) => right[1].bytes - left[1].bytes)
-    .slice(0, limit)
-    .map(([url, entry]) => ({ url, bytes: entry.bytes, count: entry.count }));
-}
-
-/** 页面内记下的长任务。 */
-async function longTasks(page: Page): Promise<{ start: number; duration: number }[]> {
-  return page.evaluate(() => (globalThis as unknown as {
-    __budgetLongTasks?: { start: number; duration: number }[];
-  }).__budgetLongTasks ?? []);
-}
-
-/** 阶段内的长任务统计（按开始时间归属）。 */
-function longTaskStats(
-  tasks: { start: number; duration: number }[],
-  from: number,
-  to: number,
-): PhaseCost['longTasks'] {
-  const inside = tasks.filter((task) => task.start >= from && task.start < to);
-  return {
-    count: inside.length,
-    totalMs: Math.round(inside.reduce((sum, task) => sum + task.duration, 0)),
-    longestMs: Math.round(inside.reduce((max, task) => Math.max(max, task.duration), 0)),
-  };
-}
-
 /** 阶段账单。 */
 function phaseCost(
   ledger: NetworkLedger,
@@ -376,25 +252,10 @@ test('从启动到打开投资 tab 的资源账单', async ({ page }, testInfo) 
   test.setTimeout(300_000);
   const url = appUrl();
 
-  const cdp = await page.context().newCDPSession(page) as unknown as Cdp;
-  await cdp.send('Performance.enable');
-  await cdp.send('Page.enable');
-  await cdp.send('Network.enable');
-  await cdp.send('HeapProfiler.enable');
-  await cdp.send('Profiler.enable');
-  await cdp.send('Profiler.setSamplingInterval', { interval: SAMPLE_INTERVAL_US });
+  const cdp = await openCdp(page, SAMPLE_INTERVAL_US);
 
   await suppressOnboarding(page);
-  await page.addInitScript(() => {
-    const target = globalThis as unknown as { __budgetLongTasks: { start: number; duration: number }[] };
-    target.__budgetLongTasks = [];
-    const observer = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        target.__budgetLongTasks.push({ start: entry.startTime, duration: entry.duration });
-      }
-    });
-    observer.observe({ type: 'longtask', buffered: true });
-  });
+  await installLongTasks(page);
 
   const ledger = new NetworkLedger(cdp);
 
@@ -445,7 +306,7 @@ test('从启动到打开投资 tab 的资源账单', async ({ page }, testInfo) 
   const afterOpen = await snapshot(cdp);
 
   // 账单快照要先取：后面读组合源码会产生新的 CPU，不能混进阶段成本。
-  const tasks = await longTasks(page);
+  const tasks = await readLongTasks(page);
 
   // 组合 bundle 的行号 → 包：只对含投资插件的那几条建索引。
   ledger.phase('analysis');
