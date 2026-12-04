@@ -1,5 +1,9 @@
 # 前端低性能实现盘点（2026-12-01）
 
+> **Status: 盘点，未关闭（2026-12-05 核对）**。24 条里已修 #3 / #4 / #14 / #21；
+> #2 / #13 部分缓解；其余未动。各节末尾标了「2026-12-05」的是这次复核过的，
+> 没标的是代码仍保持原状。
+
 > 范围：浏览器半 —— `packages/dsh-invest/src/client`、`packages/dsh-invest-*/src/client`、
 > `packages/client/*`、`integrations/*/src/client`。
 > 方法：源码通读 + 逐条 `file:line` 复核。**没有做真机 profile**，所以每条只写代码能证明的
@@ -86,6 +90,10 @@ table.setColumns(payloadRef.current.data, 0);                   // :408
 帧到达时只更新与行情相关的列，按行号写或按 `fields` 的差量写，不要
 `deleteRows(0, rowCount)`；先用「可见行里这一帧真的有值变化」做一次浅比较再推。
 
+**2026-12-05：部分缓解。** 主表已换 Glide canvas（`3bc92cdb`），只对可见区
+`updateCells`；文档/行情/组合帧有增量面（`a9d06d2a`）。渲染期 `buildGridPayload`
+仍按整表重算（`grid-table.tsx` 的 `payload`）。
+
 ---
 
 ## 3. P0：行情页访问过的分类永不卸载，隐藏面板继续收帧继续重渲染
@@ -109,6 +117,10 @@ ETF 3 + 概况 6（`modules/etf-profiles.tsx:90-95`），再加港/美两页的�
 `{ enabled }`，`module-slot.tsx` 也可以直接返回 null），或把 `visited` 改成
 「当前 ± 1」的 LRU。
 
+**2026-12-05：已修（退订）。** 留在树上的分类页通过 `MarketVisibilityContext` 拿到
+不可见，`use-dataset.ts` 的 `live` 为 false 时直接退订；`CategoryPanel` 也按
+`samePanel` memo。挂载仍保留（`visited`），但不再收帧重渲染。
+
 ---
 
 ## 4. P0：详情页每个 ticker 帧重渲染整棵树
@@ -128,6 +140,9 @@ const tickerState = useDataNeed<StreamTicker>(tickerNeed, { active: state.visibl
 **修法**：把报价头拆成独立组件自己订阅 ticker；`tabBody()` 按
 `[state.tab, target.instrumentId, state.sections]` memo，或让内置 tab 自己从
 store 取数据（盘口已经是这个形状）。
+
+**2026-12-05：已修。** 报价改走 `createDetailQuoteSlot`，`InstrumentDetailView`
+不再订阅 ticker；只有 header 的报价块跟着帧更新。
 
 ---
 
@@ -356,6 +371,9 @@ const ordered = [...catalog].sort((a, b) => (a.sourceOrder ?? MAX_SAFE_INTEGER)
 **修法**：`appendEntries` 只去重追加，排序改成有序合并；entry 加载时预算一个
 小写 `searchKey`；输入用 `useDeferredValue`。
 
+**2026-12-05：部分缓解。** 搜索列表已虚拟滚动、首屏页大小收到 120（`40b758c5`）；
+`filtered` 仍逐项 `toUpperCase`，`ordered` 仍整表 sort。
+
 ---
 
 ## 14. P1：详情简况里收起的 section 也完整建表
@@ -377,6 +395,9 @@ open ? createElement('div', {...}, ProfileVisual(...), body) : null;   // :375
 
 **修法**：`body` 挪进 `open ?` 分支；`numericColumns` 按 section 缓存
 （`useMemo` 或 WeakMap）；折叠时只算 `sectionDigest`。
+
+**2026-12-05：已修。** 正文拆成 `ProfileSectionBody`，只在 `open` 时创建
+（`detail-section-body.tsx`）。
 
 ---
 
@@ -509,6 +530,9 @@ const groupCount = (id: string): number => {
 每次渲染都变，被塞进 `:311` 的 canvas effect 依赖，于是分享图整幅重绘。
 
 修法：一次 `useMemo` 建 `Map<groupId, count>`，页签查表；`now` 按分钟取整。
+
+**2026-12-05：已修。** `groupCounts` 一次 `useMemo` 建 Map，页签查表
+（`watchlist-surface.tsx`）。
 
 ---
 

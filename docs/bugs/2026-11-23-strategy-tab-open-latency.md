@@ -1,5 +1,10 @@
 # 策略 tab 打开延迟调研（2026-11-23）
 
+> **Status: 已修复（2026-12-05 核对）**。30 多秒的等待已消掉：执行器清单不再堵
+> 策略页、JSONL 恢复不再退回详情、空投影 2 s 收口、会话读有失败出口。剩余优化
+> （`/sources` 拆轻、预取、精简 wire）见
+> [`28-strategy-tab-fast-open.story.md`](../../e2e/packages/executor-session/28-strategy-tab-fast-open.story.md) §6。
+
 > 现象：点击「策略」后，到出现可见内容、再到自动恢复当前会话绑定的 Executor Session 页，
 > 实测等了 30 多秒。正常预期是秒开。
 >
