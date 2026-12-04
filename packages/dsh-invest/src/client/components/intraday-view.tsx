@@ -106,6 +106,8 @@ function Chart(props: {
   const cursorX = cursor === undefined ? undefined : xOf(timeline.x[cursor] ?? 0);
   /* 线的颜色跟**整场**最新价，不跟着十字线走；十字线只改数据窗。 */
   const lastPoint = points.at(-1);
+  const lastX = lastPoint === undefined ? 0 : xOf(timeline.x[timeline.x.length - 1] ?? 0);
+  const lastY = lastPoint === undefined ? 0 : yOf(lastPoint.price);
   const tone = previousClose === undefined || lastPoint === undefined
     ? 'flat'
     : lastPoint.price >= previousClose ? 'up' : 'down';
@@ -200,10 +202,36 @@ function Chart(props: {
           }) : null}
           {averagePath === '' ? null : <polyline className="dsh-invest-intraday-average" points={averagePath} />}
           <polyline className="dsh-invest-intraday-price" points={pricePath} />
+          {lastPoint === undefined ? null : (
+            <>
+              <circle className="dsh-invest-intraday-last-dot" cx={lastX} cy={lastY} r={2.6} />
+              <text
+                className="dsh-invest-intraday-last-tag"
+                x={W - 3}
+                y={Math.max(11, Math.min(PRICE_H - 1, lastY))}
+                textAnchor="end"
+              >
+                {priceOf(lastPoint.price)}
+              </text>
+            </>
+          )}
           {cursorX === undefined || cursorPoint === undefined ? null : (
             <>
               <line className="dsh-invest-intraday-crosshair" x1={cursorX} x2={cursorX} y1={0} y2={H} />
               <line className="dsh-invest-intraday-crosshair" x1={0} x2={W} y1={yOf(cursorPoint.price)} y2={yOf(cursorPoint.price)} />
+              <text className="dsh-invest-intraday-cursor-tag" x={2} y={Math.max(10, Math.min(PRICE_H - 2, yOf(cursorPoint.price) - 3))}>
+                {priceOf(cursorPoint.price)}
+              </text>
+              {previousClose === undefined ? null : (
+                <text
+                  className="dsh-invest-intraday-cursor-tag is-percent"
+                  x={W - 2}
+                  y={Math.max(10, Math.min(PRICE_H - 2, yOf(cursorPoint.price) - 3))}
+                  textAnchor="end"
+                >
+                  {pctOf(cursorPoint.price, previousClose)}
+                </text>
+              )}
             </>
           )}
         </svg>
@@ -221,15 +249,30 @@ function Chart(props: {
           </div>
         )}
       </div>
-      <div className="dsh-invest-intraday-plot-axis is-percent" aria-hidden="true">
-        {ticks.map((value) => (
-          <span key={`pct-${value}`}>{previousClose === undefined ? '' : pctOf(value, previousClose)}</span>
-        ))}
-      </div>
+      {previousClose === undefined ? null : (
+        <div className="dsh-invest-intraday-plot-axis is-percent" aria-hidden="true">
+          {ticks.map((value) => (
+            <span key={`pct-${value}`}>{pctOf(value, previousClose)}</span>
+          ))}
+        </div>
+      )}
       <div className="dsh-invest-intraday-time" aria-hidden="true">
         {timeline.labels.map((label) => (
-          <span key={`${label.ratio}-${label.text}`} style={{ left: `${(xOf(label.ratio) / W) * 100}%` }}>{label.text}</span>
+          <span
+            key={`${label.ratio}-${label.text}`}
+            style={{
+              left: `${(xOf(label.ratio) / W) * 100}%`,
+              transform: label.ratio > 0.98 ? 'translateX(-100%)' : label.ratio < 0.02 ? 'none' : 'translateX(-50%)',
+            }}
+          >
+            {label.text}
+          </span>
         ))}
+        {cursorX === undefined || cursorPoint === undefined ? null : (
+          <span className="dsh-invest-intraday-time-cursor" style={{ left: `${(cursorX / W) * 100}%` }}>
+            {clockOf(cursorPoint.time, clock?.timezone)}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -260,7 +303,12 @@ export function IntradayView(props: IntradayViewProps): ReactElement {
         <span className="dsh-invest-intraday-chip is-active">{dateLabel}</span>
         <button type="button" className="dsh-invest-intraday-chip" onClick={onClose}>{t('chart.intraday.kline')}</button>
         <span className="dsh-invest-intraday-spacer" />
-        {state.stale ? <span className="dsh-invest-intraday-stale">{t('chart.intraday.stale')}</span> : null}
+        {state.stale ? (
+          <span className="dsh-invest-intraday-stale">
+            {t('chart.intraday.stale')}
+            {series?.points.at(-1) === undefined ? '' : ` · ${clockOf(series.points.at(-1)!.time, clock?.timezone)}`}
+          </span>
+        ) : null}
         <button type="button" className="dsh-invest-intraday-action" onClick={state.refresh}>{t('chart.intraday.refresh')}</button>
       </div>
       {state.status === 'loading' ? <div className="dsh-invest-intraday-state" role="status">{t('chart.intraday.loading')}</div> : null}

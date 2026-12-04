@@ -5069,9 +5069,18 @@ const CSS = `
 }
 
 .dsh-invest-intraday {
+  /* 图表是深色画布；宿主页面可能是浅色，标签令牌在深色底上会变成近黑。
+     这里把图表自己的调色板钉在视图作用域内，视图内所有 var(--dsw-alias-*) 都用它。 */
+  --dsw-alias-bg-primary: #0b0e14;
+  --dsw-alias-bg-layer-2: #151a24;
+  --dsw-alias-label-primary: #e9eef7;
+  --dsw-alias-label-secondary: #c3cad8;
+  --dsw-alias-label-tertiary: #8a93a6;
+  --dsw-alias-border-l1: rgba(127, 127, 127, 0.28);
+  --dsw-alias-state-success-primary: #16a34a;
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 30;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -5091,6 +5100,7 @@ const CSS = `
 }
 
 .dsh-invest-intraday-symbol {
+  color: var(--dsw-alias-label-primary, #e9eef7);
   font-weight: 600;
 }
 
@@ -5107,7 +5117,7 @@ const CSS = `
 .dsh-invest-intraday-action {
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.28));
   background: transparent;
-  color: inherit;
+  color: var(--dsw-alias-label-primary, #e9eef7);
   border-radius: 6px;
   padding: 3px 8px;
   font: inherit;
@@ -5239,6 +5249,45 @@ const CSS = `
 .dsh-invest-intraday-volume.is-down {
   fill: var(--dsh-invest-down, #0ecb81);
   fill-opacity: 0.3;
+}
+
+.dsh-invest-intraday-last-dot {
+  fill: var(--dsh-invest-up, #f6465d);
+}
+
+.dsh-invest-intraday-svg.is-down .dsh-invest-intraday-last-dot {
+  fill: var(--dsh-invest-down, #0ecb81);
+}
+
+.dsh-invest-intraday-last-tag {
+  fill: var(--dsh-invest-up, #f6465d);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--dsw-alias-bg-primary, #0b0e14);
+  stroke-width: 3px;
+}
+
+.dsh-invest-intraday-svg.is-down .dsh-invest-intraday-last-tag {
+  fill: var(--dsh-invest-down, #0ecb81);
+}
+
+.dsh-invest-intraday-cursor-tag {
+  fill: var(--dsw-alias-label-primary, #e9eef7);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--dsw-alias-bg-primary, #0b0e14);
+  stroke-width: 3px;
+}
+
+.dsh-invest-intraday-cursor-tag.is-percent {
+  fill: var(--dsw-alias-label-secondary, #c3cad8);
+}
+
+.dsh-invest-intraday-time-cursor {
+  color: var(--dsw-alias-label-primary, #e9eef7);
+  font-weight: 600;
 }
 
 .dsh-invest-intraday-crosshair {

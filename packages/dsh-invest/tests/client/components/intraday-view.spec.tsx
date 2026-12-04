@@ -17,6 +17,8 @@ afterEach(() => {
   for (const { container } of mounted) container.remove();
   mounted.length = 0;
   vi.unstubAllGlobals();
+  localStorage.clear();
+  vi.useRealTimers();
 });
 
 const CLOCK = {
@@ -122,6 +124,36 @@ describe('IntradayView', () => {
     const container = mount(view(CLOCK));
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(container.textContent).toContain('暂无分时数据');
+  });
+
+  it('上一场：日期标 MM-DD，不标成今天', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-07T04:00:00Z')); // 周六 12:00 上海；最近一场是周五
+    const start = Date.UTC(2026, 10, 6, 1, 31);
+    stubFetch((url) => {
+      if (url.includes('timeframe=1d')) return { ok: true, data: { bars: [{ time: start - 86_400_000, close: 99 }] } };
+      return { ok: true, data: { bars: okBars([start, start + 60_000]) } };
+    });
+    const container = mount(view({
+      timezone: 'Asia/Shanghai',
+      sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(container.querySelector('.dsh-invest-intraday-mode')?.textContent).toContain('11-06');
+  });
+
+  it('无昨收：不画基线/右轴，涨跌留空', async () => {
+    const now = Date.now();
+    const start = now - 60_000 * 5;
+    stubFetch((url) => {
+      if (url.includes('timeframe=1d')) return { ok: true, data: { bars: [] } };
+      return { ok: true, data: { bars: okBars([start, start + 60_000]) } };
+    });
+    const container = mount(view(CLOCK));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(container.querySelector('.dsh-invest-intraday-baseline')).toBeNull();
+    expect(container.querySelector('.dsh-invest-intraday-plot-axis.is-percent')).toBeNull();
+    expect(container.textContent).toContain('昨收');
   });
 
   it('读取失败 → 分时不可用 + 重试', async () => {

@@ -822,12 +822,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     void Promise.resolve(currentVelaExtensionsBridge()?.update((current) => ({ ...current, intraday: false }))).catch(() => {});
   }, []);
 
-  /* 分时入口：事件只在源容器上冒泡；单图布局才切。 */
+  /* 分时入口：事件在 workspace host 上冒泡；单图布局才切。 */
   useEffect(() => {
     const root = rootRef.current;
     if (root === null) return undefined;
+    /*
+     * 监听 document 而不是页面根：Vela 的 workspace host 可能是 portal（不在
+     * `.dsh-invest-chart-root` 里）。用「目标就是本图的 workspace host」认领，
+     * 同时保留根容器兜底（测试/旧 workspace 没有 host 访问器）。
+     */
     const open = (event: Event): void => {
-      if (!(event.target instanceof Node) || !root.contains(event.target)) return;
+      if (!(event.target instanceof Node)) return;
+      const host = controllerRef.current?.workspaceHost?.();
+      if (event.target !== host && !root.contains(event.target)) return;
       if (workspaceInfo.cells > 1) {
         showToast({ kind: 'info', title: tRef.current('chart.intraday.singleOnly'), id: 'chart.intraday', duration: 4000 });
         return;
@@ -835,8 +842,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       setIntraday(true);
       void Promise.resolve(currentVelaExtensionsBridge()?.update((current) => ({ ...current, intraday: true }))).catch(() => {});
     };
-    root.addEventListener(OPEN_INTRADAY_EVENT, open);
-    return () => { root.removeEventListener(OPEN_INTRADAY_EVENT, open); };
+    document.addEventListener(OPEN_INTRADAY_EVENT, open);
+    return () => { document.removeEventListener(OPEN_INTRADAY_EVENT, open); };
   }, [workspaceInfo.cells]);
 
   useEffect(() => {

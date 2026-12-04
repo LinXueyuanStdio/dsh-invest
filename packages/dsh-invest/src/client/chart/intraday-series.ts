@@ -170,7 +170,13 @@ export function useIntradaySeries(
       setStatus(nextStatus ?? (ordered.length === 0 ? 'empty' : 'ready'));
     };
 
-    const load = async (): Promise<void> => {
+    let reloadedAt = 0;
+
+    /**
+     * 整场重读（替换，不分页）。断线/大洞/收盘后共用；5 秒内只读一次。
+     * @param force - 休市缓存命中时也读（收盘后补最后一根）。
+     */
+    const load = async (force = false): Promise<void> => {
       if (session === undefined) {
         if (!disposed) setStatus('unsupported');
         return;
@@ -188,8 +194,8 @@ export function useIntradaySeries(
         });
         setStatus('ready');
       }
-      // 休市且缓存命中：0 请求。
-      if (!session.open && cached !== undefined && cached.date === session.date) return;
+      // 休市且缓存命中：0 请求；收盘后的强行补读除外。
+      if (!session.open && !force && cached !== undefined && cached.date === session.date) return;
       try {
         const bars = await readSession(subject, session, controller.signal);
         if (disposed) return;
@@ -218,6 +224,14 @@ export function useIntradaySeries(
       }
     };
 
+    const reload = (): void => {
+      if (disposed) return;
+      const now = Date.now();
+      if (now - reloadedAt < 5_000) return;
+      reloadedAt = now;
+      void load(true);
+    };
+
     void load();
 
     if (session?.open === true && channels !== undefined) {
@@ -226,11 +240,13 @@ export function useIntradaySeries(
       if (channels.includes('bars')) {
         offBars = subscribeBars(subject, (bar) => {
           if (disposed) return;
+          const previous = pointsRef.current.at(-1);
+          if (previous !== undefined && (bar as { time: number }).time - previous.time >= 5 * 60_000) reload();
           const next = mergeIntraday(pointsRef.current, pointsOfBars([bar as never]));
           pointsRef.current = next;
           setSeries((current) => (current === undefined ? current : { ...current, points: next }));
           setStatus(next.length === 0 ? 'empty' : 'ready');
-        }, () => { if (!disposed) setStale(true); });
+        }, () => { if (!disposed) { setStale(true); reload(); } });
       }
       if (channels.includes('ticker')) {
         offTicker = subscribeTicker(subject, (ticker: StreamTicker) => {
@@ -254,7 +270,7 @@ export function useIntradaySeries(
                 }),
             };
           });
-        }, () => { if (!disposed) setStale(true); });
+        }, () => { if (!disposed) { setStale(true); reload(); } });
       }
       const untilClose = session.end - Date.now() + 1_000;
       if (untilClose > 0) {
@@ -263,6 +279,8 @@ export function useIntradaySeries(
           offTicker?.();
           offBars = undefined;
           offTicker = undefined;
+          // 收盘后补一次整场读：把服务端还没推送的最后一根拿回来并缓存。
+          void load(true);
         }, untilClose);
         (closeTimer as { unref?: () => void }).unref?.();
       }
