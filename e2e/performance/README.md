@@ -1,13 +1,13 @@
-# performance —— 打开投资 tab 的资源账单
+# performance —— 投资界面的资源账单
 
-这里不是界面回归，而是**一次可复现的测量**：从 harness 启动到「投资」tab 打开，
-这个 tab 在浏览器里花了多少 CPU、堆、DOM 与网络。数字由 CDP 在真实页面上采：
+这里不是界面回归，而是**可复现的测量**：启动、打开 tab、5000 行自选、滚动与
+隐藏页面各花了多少 CPU、堆、DOM 与网络。数字由 CDP 在真实页面上采：
 
 | 面 | 怎么量 |
 |---|---|
 | CPU | V8 采样剖面（间隔 500µs）。启动期的客户端产物是组合 bundle，各包的边界靠 `Page.getResourceContent` 从浏览器缓存取回已加载的源码、按 `__ModuleLoader__.load({ id: … })` 行号切开，再把每个函数归回包。`(idle)` / `(program)` / `(garbage collector)` 这类合成帧不计入 JS。 |
 | 堆 / DOM | 每阶段末 `HeapProfiler.collectGarbage` 后取 `JSHeapUsedSize`、`Nodes`、`JSEventListeners`。 |
-| 网络 | CDP `Network` 的 `encodedDataLength` 按阶段累计；`resource timing` 补解码后大小。 |
+| 网络 | CDP `Network` 的 `encodedDataLength` 按阶段累计；包体积用 `Page.getResourceContent` 取回源码后按 loader 行号切片算解码后大小。 |
 | 长任务 | 页面里 `PerformanceObserver('longtask')`，按开始时间归阶段。 |
 
 阶段就是用户轨迹：
@@ -46,3 +46,14 @@ DSH_E2E_PATH=e2e/performance pnpm run e2e:run
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
 | `01-invest-tab-budget.spec.ts` | 启动 → 拉开右侧栏 → 点「投资」→ 等数据到齐 | tab 正文根可见；账单 JSON 写出 | `invest-tab-open.png` |
+| `02-watchlist-quotes-budget.spec.ts` | 5000 行自选 → 空增量帧 → 价格帧 → 连续滚动 → 切到图表再切回 | 报价订阅只覆盖可见窗口、滚完不泄漏、隐藏即退订；账单 JSON 写出 | `watchlist-5k.png` |
+| `03-hidden-page-push-budget.spec.ts` | 自选 5 只 Binance 标的 → 静置 → 切到图表 → 切回 | 可见期有 quotes 推帧、隐藏期 0 帧、恢复期恢复；`mux.sockets === 1` | `hidden-page-push.png` |
+
+## 共用采集面
+
+`harness.ts` 收 CDP 会话、GC 后指标、网络账本、长任务与宿主 `/health` 读取；
+`helpers.ts` 收行情 mux 替身（只接管 `quotes`）与自选种子。新故事只写阶段与判据，
+不再复制采样代码。
+
+`02` 用 mux 替身把「表格收到一帧之后做什么」隔离出来；`03` 走真实宿主与真实
+mux，用 `/health.mux.pushedByKind.quotes` 的累计值判定隐藏页是否真的停推。
