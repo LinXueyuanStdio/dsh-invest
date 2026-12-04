@@ -7,8 +7,9 @@ import { apply, inject, name } from '../src/index.ts';
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('apply', () => {
-  it('注入 invest 并用一个 effect 注册整批 manifest', () => {
+  it('注入 invest 并用一个 effect 注册整批 manifest 与 dataset', () => {
     const manifests: VenueManifest[] = [];
+    const datasets: string[] = [];
     const effects: Array<() => void> = [];
     const ctx = {
       effect(run: () => (() => void) | void) {
@@ -20,6 +21,10 @@ describe('apply', () => {
           manifests.push(...batch);
           return () => { manifests.splice(0, manifests.length); };
         },
+        provideDatasets(batch: readonly { id: string }[]) {
+          datasets.push(...batch.map((one) => one.id));
+          return () => { datasets.splice(0, datasets.length); };
+        },
       },
     } as unknown as InvestHostCtx;
 
@@ -29,9 +34,29 @@ describe('apply', () => {
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('szse');
     expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'execution', 'history', 'lake', 'stream']);
+    expect(datasets).toEqual(['szse:etf-shares']);
 
     for (const dispose of effects) dispose();
     expect(manifests).toEqual([]);
+    expect(datasets).toEqual([]);
+  });
+
+  it('老宿主没有 provideDatasets 时只注册 venue', () => {
+    const manifests: VenueManifest[] = [];
+    const ctx = {
+      effect(run: () => (() => void) | void) {
+        run();
+      },
+      invest: {
+        provideVenues(batch: readonly VenueManifest[]) {
+          manifests.push(...batch);
+          return () => { manifests.splice(0, manifests.length); };
+        },
+      },
+    } as unknown as InvestHostCtx;
+
+    expect(() => { apply(ctx); }).not.toThrow();
+    expect(manifests).toHaveLength(1);
   });
 });
 

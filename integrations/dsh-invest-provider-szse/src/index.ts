@@ -8,6 +8,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { szseDatasets } from './host/datasets.ts';
 import { szseManifests } from './shared/manifest.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
@@ -65,4 +66,12 @@ export function apply(ctx: InvestHostCtx): void {
   registerVenueEffect(ctx, 'szse:venues', () => ctx.invest.provideVenues(
     szseManifests({ warn }).map((manifest) => ({ ...manifest, plugin: name })),
   ));
+
+  // ETF 份额是横截面数据，走独立的 dataset 注册面；老宿主没有它就少这一块。
+  ctx.effect(() => {
+    if (typeof ctx.invest.provideDatasets !== 'function') return undefined;
+    return ctx.invest.provideDatasets(
+      szseDatasets().map((provider) => ({ ...provider, plugin: name })),
+    );
+  }, 'szse:datasets');
 }
