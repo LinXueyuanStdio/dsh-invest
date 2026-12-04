@@ -99,7 +99,6 @@ function fakeDeps(root: string, create: LakeRouteDeps['intents']['create'], mark
       read: async () => ({ version: 1, revision: 0, intents: [] }),
       create,
       remove: async () => ({ removed: false, revision: 0 }),
-      merge: async () => undefined,
     },
     suppressions: {
       read: async () => ({ version: 1, items: [] }),
@@ -199,7 +198,6 @@ describe('createLakeReader', () => {
         read: async () => ({ version: 1 as const, revision: 1, intents: intents as never }),
         create,
         remove,
-        merge: async () => undefined,
       },
       suppressions: {
         read: async () => ({
