@@ -654,7 +654,7 @@ writePage(
 );
 
 const routeBody = [
-  imageBlock("21-http-routes", "设置 → 关于：版本、构建与链接。"),
+  imageBlock("21-http-routes", "插件页：版本与入口。"),
   "宿主注册的 `/dsh-invest/*` 路由，来自构建期生成的 `packages/dsh-invest/src/generated/http-route-index.ts`。路径按字典序排列；同一路径下按方法排列。",
   "",
   "| 方法 | 路径 |",

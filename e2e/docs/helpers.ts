@@ -53,6 +53,10 @@ export interface DocShotOptions {
   readonly target?: DocTarget;
   /** 只取目标顶部这么高（用来突出图表工具栏这类条状区域）。 */
   readonly clipHeight?: number;
+  /** 从该元素顶部裁到视口底部（长页面里避开上方无关设置）。 */
+  readonly clipFrom?: Locator;
+  /** 配合 clipFrom 使用：裁到该元素顶部为止。 */
+  readonly clipTo?: Locator;
   /** 目标状态稳定下来的额外等待，默认 900ms。 */
   readonly settle?: number;
 }
@@ -76,7 +80,7 @@ export async function docShot(
     await hideOverlays(page);
     await page.waitForTimeout(options.settle ?? 900);
     const name = width === 'wide' ? base : `${base}--${width}`;
-    const png = await capture(page, options.target ?? 'app', options.clipHeight);
+    const png = await capture(page, options.target ?? 'app', options.clipHeight, options.clipFrom, options.clipTo);
     await mkdir(DOCS_DIR, { recursive: true });
     await writeFile(join(DOCS_DIR, `${name}.png`), png);
     await writeFile(testInfo.outputPath(`${name}.png`), png);
@@ -84,7 +88,25 @@ export async function docShot(
   }
 }
 
-async function capture(page: Page, target: DocTarget, clipHeight?: number): Promise<Buffer> {
+async function capture(
+  page: Page,
+  target: DocTarget,
+  clipHeight?: number,
+  clipFrom?: Locator,
+  clipTo?: Locator,
+): Promise<Buffer> {
+  if (clipFrom !== undefined) {
+    const box = await clipFrom.boundingBox({ timeout: 20_000 });
+    const viewport = page.viewportSize();
+    if (box === null || viewport === null) throw new Error('裁剪起点不可见');
+    const end = clipTo === undefined ? undefined : await clipTo.boundingBox({ timeout: 20_000 });
+    const bottom = end === null || end === undefined ? viewport.height : end.y - 12;
+    // 从内容列起裁，避免把左侧导航截成半截。
+    const left = Math.max(0, box.x - 24);
+    return page.screenshot({
+      clip: { x: left, y: box.y, width: viewport.width - left, height: Math.max(0, bottom - box.y) },
+    });
+  }
   if (target === 'viewport') return page.screenshot();
   const selector = target === 'app' ? '.dsh-invest-app' : target === 'dialog' ? '.dsh-invest-dialog' : target;
   const locator = page.locator(selector).first();
