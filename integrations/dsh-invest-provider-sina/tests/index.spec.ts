@@ -89,7 +89,7 @@ describe('apply venue 注册', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(manifests.map((one) => one.id)).toEqual(['sina.futures']);
+    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.futures']);
     expect(manifests[0]?.plugin).toBe(name);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);

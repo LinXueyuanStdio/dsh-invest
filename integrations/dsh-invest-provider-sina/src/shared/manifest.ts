@@ -19,6 +19,8 @@ import { sinaFuturesHistoryFacet } from '../host/futures-history.ts';
 import { createSinaStream } from '../host/stream.ts';
 import { createSinaQuoteFacet } from '../host/datasets.ts';
 import { sinaFuturesAccepts } from './futures.ts';
+import { SINA_STOCK_CLOCK, SINA_STOCK_VENUE, sinaStockAccepts } from './stock.ts';
+import { sinaStockHistoryFacet } from '../host/stock-history.ts';
 
 /** venue id；行情页的详情 target 用它。 */
 export const SINA_FUTURES_VENUE = 'sina.futures';
@@ -26,6 +28,27 @@ export const SINA_FUTURES_VENUE = 'sina.futures';
 /** 新浪期货的注册项。 */
 export function sinaManifests(): readonly VenueManifest[] {
   return [{
+    /*
+     * A 股：只做 history（1m/5m/…/1d/1w）。没有目录/快照/推送，所以不抢
+     * 东财/腾讯的目录位；图表可以用 `sina.cn:sh600519` 直接画，分时的 1m 带 amount。
+     */
+    id: SINA_STOCK_VENUE,
+    display: { zh: '新浪 A 股', en: 'Sina A-shares' },
+    description: {
+      zh: '沪深 A 股 1 分钟到周线的历史（新浪公开端点；1 分钟带成交额）',
+      en: 'History for China A-shares from 1-minute to weekly (public Sina endpoint; 1m includes turnover)',
+    },
+    assetClass: 'equity',
+    marketType: 'stock',
+    order: 35,
+    markets: [{
+      family: 'stock',
+      display: { zh: 'A 股', en: 'China A-shares' },
+      symbols: { matches: (ticker: string) => sinaStockAccepts(ticker) },
+      clock: SINA_STOCK_CLOCK,
+    }],
+    facets: { history: sinaStockHistoryFacet() },
+  }, {
     id: SINA_FUTURES_VENUE,
     display: { zh: '新浪期货', en: 'Sina futures' },
     description: {
