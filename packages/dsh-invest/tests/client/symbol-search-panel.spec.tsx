@@ -1,0 +1,207 @@
+/**
+ * 通用 symbol search 面板:报价缓存与索引刷新闸。
+ *
+ * 这两条都在「打开面板 + 目录预热」这条链上,靠计数与计时观察 —— 断言的是
+ * 请求了几次、请求了哪些 id,不是渲染细节。
+ */
+
+import { describe, expect, it } from 'vitest';
+import { act } from 'react';
+import {
+  SymbolSearchPanel,
+  type SymbolCatalogPort,
+  type SymbolCatalogRow,
+} from '../../src/client/components/symbol-search-panel.tsx';
+import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
+import { mount, type Mounted } from './helpers/kit.ts';
+
+interface SearchCall {
+  readonly q: string;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+interface Harness {
+  readonly api: SymbolCatalogPort;
+  readonly searches: SearchCall[];
+  readonly quoteCalls: string[][];
+  indexRows: number;
+  statusCalls: number;
+}
+
+/** 一批互不相同的目录行;venue 由用例给,避免用例之间共用报价缓存。 */
+function catalogRows(venue: string, count: number): SymbolCatalogRow[] {
+  return Array.from({ length: count }, (_, index) => ({
+    venue,
+    market: 'spot',
+    ticker: `${venue.toUpperCase()}${String(index).padStart(4, '0')}USDT`,
+    base: `${venue.toUpperCase()}${String(index).padStart(4, '0')}`,
+    quote: 'USDT',
+    name: `Token ${index}`,
+  }));
+}
+
+function harness(venue: string, count = 120): Harness {
+  const rows = catalogRows(venue, count);
+  const searches: SearchCall[] = [];
+  const quoteCalls: string[][] = [];
+  const state: Harness = {
+    searches,
+    quoteCalls,
+    indexRows: count,
+    statusCalls: 0,
+    api: {
+      async sources() {
+        return [{
+          id: venue,
+          label: { zh: '测试源', en: 'Test venue' },
+          assetClass: 'crypto',
+          order: 0,
+          venue: { capabilities: { enumerate: true } },
+        }];
+      },
+      async catalogStatus() {
+        state.statusCalls += 1;
+        return { ok: true, index: { available: true, rows: state.indexRows } };
+      },
+      async catalogSearch(q, limit, offset) {
+        const take = limit ?? 500;
+        searches.push({ q, limit: take, offset: offset ?? 0 });
+        return {
+          ok: true,
+          q,
+          rows: rows.slice(offset ?? 0, (offset ?? 0) + take),
+          total: rows.length,
+          limit: take,
+        };
+      },
+      async catalogWarm() {
+        return {
+          ok: true,
+          warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 },
+        };
+      },
+    },
+  };
+  return state;
+}
+
+/** 一个会记账的 `loadQuotes`:每条被请求的 id 都给价格 10。 */
+function quoteLoader(calls: string[][]): (ids: readonly string[]) => Promise<ReadonlyMap<string, WatchlistQuote>> {
+  return async (ids) => {
+    calls.push([...ids]);
+    const quotes = new Map<string, WatchlistQuote>();
+    for (const id of ids) {
+      quotes.set(id, {
+        instrumentId: id as WatchlistQuote['instrumentId'],
+        price: 10,
+        prevClose: 9,
+        pct: 1,
+        chg: 1,
+        providerId: 'test',
+        asOf: Date.now(),
+        fetchedAt: Date.now(),
+        stale: false,
+      });
+    }
+    return quotes;
+  };
+}
+
+function render(
+  state: Harness,
+  loadQuotes: (ids: readonly string[]) => Promise<ReadonlyMap<string, WatchlistQuote>>,
+): Mounted {
+  return mount(
+    <SymbolSearchPanel
+      t={(key) => key}
+      api={state.api}
+      mode="dialog"
+      selection="single"
+      loadQuotes={loadQuotes}
+      onPick={() => {}}
+      onClose={() => {}}
+    />,
+  );
+}
+
+async function settle(ms: number): Promise<void> {
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
+}
+
+/** 等目录探测(源 → 状态 → 预热)+ 200ms 去抖 + 报价 150ms 合并窗口。 */
+async function settleOpen(): Promise<void> {
+  await settle(900);
+  await settle(500);
+  // 报价的合并窗口在行画出来之后才起算,所以再等一轮;面板的异步链会把
+  // 行渲染推到上一个 act 的末尾。
+  await settle(400);
+}
+
+function dispatchRevision(): void {
+  window.dispatchEvent(new CustomEvent('dsh-invest:catalog', { detail: { type: 'revision' } }));
+}
+
+describe('SymbolSearchPanel 的报价请求', () => {
+  it('只为画出来的那一段取报价,并在面板重开后直接用缓存', async () => {
+    const state = harness('quoteone', 120);
+    const calls: string[][] = [];
+    const load = quoteLoader(calls);
+
+    const first = render(state, load);
+    await settleOpen();
+    // 已加载 120 行,但只画了 40 行(jsdom 没有布局):只为这 40 行取一次。
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.length).toBeGreaterThan(0);
+    expect(calls[0]!.length).toBeLessThanOrEqual(40);
+    expect(calls[0]!.length).toBeLessThan(120);
+    const priced = first.query('.dsh-invest-watchlist-add-price strong')?.textContent;
+    expect(priced).toBe('10');
+    first.unmount();
+
+    // 重开:同一批 id 已经缓存,不该再打一轮上游。
+    const second = render(state, load);
+    await settleOpen();
+    expect(calls).toHaveLength(1);
+    // 缓存里的价格仍然画得出来。
+    expect(second.query('.dsh-invest-watchlist-add-price strong')?.textContent).toBe('10');
+    second.unmount();
+  });
+});
+
+describe('SymbolSearchPanel 的索引刷新', () => {
+  it('预热期的一串 revision 事件只换一次表头,索引没长就不重取', async () => {
+    const state = harness('refreshone', 60);
+    const calls: string[][] = [];
+    const view = render(state, quoteLoader(calls));
+    await settleOpen();
+
+    const initialSearches = state.searches.length;
+    const initialStatus = state.statusCalls;
+    expect(initialSearches).toBeGreaterThan(0);
+
+    // 索引长出新行:一串事件合成一次状态查询 + 一次表头重取。
+    state.indexRows = 400;
+    for (let step = 0; step < 5; step += 1) dispatchRevision();
+    await settle(600);
+    expect(state.statusCalls).toBe(initialStatus + 1);
+    expect(state.searches).toHaveLength(initialSearches + 1);
+    const refresh = state.searches[state.searches.length - 1]!;
+    expect(refresh).toMatchObject({ q: '', limit: 120, offset: 0 });
+
+    // 紧接着再来一串:被最小间隔挡住,不发状态也不发搜索。
+    for (let step = 0; step < 5; step += 1) dispatchRevision();
+    await settle(600);
+    expect(state.statusCalls).toBe(initialStatus + 1);
+    expect(state.searches).toHaveLength(initialSearches + 1);
+
+    // 过了最小间隔、但索引行数没变:只更新进度,不重取表头。
+    await settle(2_600);
+    for (let step = 0; step < 3; step += 1) dispatchRevision();
+    await settle(600);
+    expect(state.statusCalls).toBe(initialStatus + 2);
+    expect(state.searches).toHaveLength(initialSearches + 1);
+
+    view.unmount();
+  }, 20_000);
+});
