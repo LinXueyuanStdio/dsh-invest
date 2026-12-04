@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { addSymbol, gridRows, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-4 持久化与工作台', () => {
   test.beforeEach(async ({ page }) => {
@@ -19,8 +19,8 @@ test.describe('US-4 持久化与工作台', () => {
     await addSymbol(page, 'ETHUSDT');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openWatchlist(page);
-    await expect(page.locator('tbody tr')).toHaveCount(2);
-    await expect(page.locator('tbody')).toContainText('BTCUSDT');
+    await expect(gridRows(page)).toHaveCount(2);
+    await expect(gridRows(page).filter({ hasText: 'BTCUSDT' })).toHaveCount(1);
 
     await surface(page).getByRole('button', { name: /更多|More/ }).click();
     await page.getByRole('menuitem', { name: /在投资工作台打开|Open in invest workbench/ }).click();

@@ -10,6 +10,7 @@
 import { expect, test } from '@playwright/test';
 import {
   addSymbol,
+  gridHead,
   openSettings,
   openWatchlist,
   resetWatchlist,
@@ -30,9 +31,9 @@ test.describe('US-5 窄屏、主题与语言', () => {
     try {
       await page.setViewportSize({ width: 1024, height: 900 });
       await expect(surface(page).getByTestId('group-tabs')).toBeVisible();
-      await expect(page.locator('thead')).toContainText(/走势|Trend/);
-      await expect(page.locator('thead')).toContainText('Name / Code');
-      await expect(page.locator('thead')).toContainText('Trend');
+      await expect(gridHead(page)).toContainText(/走势|Trend/);
+      await expect(gridHead(page)).toContainText('Name / Code');
+      await expect(gridHead(page)).toContainText('Trend');
       await page.screenshot({ path: testInfo.outputPath('us5-narrow.png') });
 
       await openSettings(page, test);
@@ -49,8 +50,8 @@ test.describe('US-5 窄屏、主题与语言', () => {
       await page.getByText('中文', { exact: true }).first().click();
       await page.keyboard.press('Escape');
       await page.waitForTimeout(700);
-      await expect(page.locator('thead')).toContainText('名称 / 代码');
-      await expect(page.locator('thead')).toContainText('走势');
+      await expect(gridHead(page)).toContainText('名称 / 代码');
+      await expect(gridHead(page)).toContainText('走势');
       await page.screenshot({ path: testInfo.outputPath('us5-chinese.png') });
 
       // 中文 → English
@@ -59,8 +60,8 @@ test.describe('US-5 窄屏、主题与语言', () => {
       await page.getByText('English', { exact: true }).first().click();
       await page.keyboard.press('Escape');
       await page.waitForTimeout(700);
-      await expect(page.locator('thead')).toContainText('Name / Code');
-      await expect(page.locator('thead')).toContainText('Trend');
+      await expect(gridHead(page)).toContainText('Name / Code');
+      await expect(gridHead(page)).toContainText('Trend');
       await page.screenshot({ path: testInfo.outputPath('us5-english.png') });
     } finally {
       await restorePreferences(page);

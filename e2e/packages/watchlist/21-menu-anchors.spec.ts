@@ -9,7 +9,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
-import { openWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
+import { dataRowCount, openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 
 /** 一张卡片的 rect 与触发器的关系。 */
 interface Placement {
@@ -71,7 +71,7 @@ test.describe('US-21 弹层锚点', () => {
       ],
     });
     await openWatchlist(page);
-    await expect(surface(page).locator('tbody tr')).toHaveCount(3, { timeout: 20_000 });
+    await expect.poll(() => dataRowCount(page), { timeout: 20_000 }).toBe(3);
   });
 
   test('桌面:右侧触发器贴右开,全部在视口内', async ({ page }, testInfo) => {

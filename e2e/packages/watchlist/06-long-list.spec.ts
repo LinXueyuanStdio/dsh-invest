@@ -3,10 +3,13 @@
  *
  * 行为轨迹：更多 → 导入 JSON… → 选一份 10k 文件 → 看到 10000 只
  * → 滚到底 → 搜 TST9999 → 只剩一行。
+ *
+ * canvas 只画可见区域；读屏表也只渲染可见行，所以「渲染了多少行」直接数
+ * 读屏表的行即可。
  */
 
 import { expect, test } from '@playwright/test';
-import { openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { gridRows, openWatchlist, resetWatchlist, scrollGridBottom, surface } from '../../support/watchlist.ts';
 
 test.describe('US-6 一万行长列表', () => {
   test.beforeEach(async ({ page }) => {
@@ -44,18 +47,17 @@ test.describe('US-6 一万行长列表', () => {
     });
 
     await expect(panel).toContainText(/10000 行|10000 rows/, { timeout: 60_000 });
-    const rendered = await page.locator('tbody tr').count();
+    const rendered = await gridRows(page).count();
     expect(rendered).toBeGreaterThan(0);
     expect(rendered).toBeLessThan(60);
 
-    const table = page.locator('tbody');
-    await table.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-    await expect(page.locator('tbody tr').last()).toContainText('TST9999', { timeout: 20_000 });
+    await scrollGridBottom(page);
+    await expect(gridRows(page).last()).toContainText('TST9999', { timeout: 20_000 });
 
     const search = panel.locator('input[aria-label*="搜索代码"], input[aria-label*="Search"]').first();
     await search.fill('TST9999');
-    await expect(page.locator('tbody tr')).toHaveCount(1);
-    await expect(page.locator('tbody tr')).toContainText('TST9999');
+    await expect(gridRows(page)).toHaveCount(1);
+    await expect(gridRows(page)).toContainText('TST9999');
 
     await page.screenshot({ path: testInfo.outputPath('us6-10k.png') });
 

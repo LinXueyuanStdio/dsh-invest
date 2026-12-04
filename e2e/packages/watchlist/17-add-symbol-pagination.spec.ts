@@ -58,6 +58,22 @@ interface MockCatalog {
   readonly searches: string[];
 }
 
+/** 数据源表也钉住:宿主启动期一个 provider 投影抛错,`/sources` 就是 500。 */
+async function mockSources(page: Page): Promise<void> {
+  await page.route('**/dsh-invest/sources', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        sources: [
+          { id: 'binance', label: { zh: '币安', en: 'Binance' }, order: 0, venue: { capabilities: { enumerate: true, stream: true, symbolInfo: true } } },
+          { id: 'tencent', label: { zh: '腾讯自选股', en: 'Tencent' }, order: 1, venue: { capabilities: { enumerate: true, stream: false, symbolInfo: true } } },
+        ],
+      }),
+    });
+  });
+}
+
 /** 把 `/dsh-invest/catalog/*` 三条路由换成确定性数据。 */
 async function mockCatalog(page: Page): Promise<MockCatalog> {
   const state: MockCatalog = {
@@ -124,6 +140,7 @@ test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
   });
 
   test('滚到底自动加载下一页,索引建完后不用重开也会刷新', async ({ page }, testInfo) => {
+    await mockSources(page);
     const catalog = await mockCatalog(page);
     const surface = page.getByTestId('watchlist-surface').last();
     await surface.getByTestId('batch-add-button').click();
