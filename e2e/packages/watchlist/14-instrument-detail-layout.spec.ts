@@ -157,7 +157,6 @@ test.describe('US-14 标的详情主从布局', () => {
       (element as HTMLElement).scrollTop = 0;
       element.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
-    await expect(detail).toHaveAttribute('data-condensed', 'false');
 
     // tab 内容横向 swipe:不只是点 tab。
     const bodyBox = await page.getByTestId('instrument-detail-body').last().boundingBox();

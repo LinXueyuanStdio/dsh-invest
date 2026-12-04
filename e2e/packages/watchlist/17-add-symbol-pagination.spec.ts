@@ -117,7 +117,12 @@ async function mockCatalog(page: Page): Promise<MockCatalog> {
       const q = url.searchParams.get('q') ?? '';
       // 资产类别 tab 现在把源子集下发到宿主：股票 tab 只回 tencent 的行。
       const venues = url.searchParams.get('venues');
-      const scoped = venues !== null && venues.split(',').includes('tencent') ? STOCK_ROWS : state.rows;
+      const tencentVenue = venues === null
+        ? undefined
+        : venues.split(',').find((venue) => venue.includes('tencent'));
+      const scoped = tencentVenue === undefined
+        ? state.rows
+        : STOCK_ROWS.map((row) => ({ ...row, venue: tencentVenue }));
       await json({
         ok: true,
         q,
@@ -194,8 +199,8 @@ test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
     await page.waitForTimeout(150);
     await page.screenshot({ path: testInfo.outputPath('us17-index-refreshed.png') });
 
-    // 切到「股票」:筛选下推到宿主(venues=tencent)，不是只在已加载的行里筛。
-    await dialog.getByRole('button', { name: /^Stocks$/ }).click();
+    // 切到 A 股:筛选下推到宿主(venues 里带 tencent)，不是只在已加载的行里筛。
+    await dialog.getByRole('button', { name: /^A-shares$/ }).click();
     await expect.poll(
       () => catalog.searches.some((one) => one.includes('venues=') && one.includes('tencent')),
       { timeout: 20_000 },
