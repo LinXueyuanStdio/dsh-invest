@@ -9,8 +9,8 @@
 > [`writing-dsh-invest-provider`](../../.dsh/skills/writing-dsh-invest-provider/references/00-map.md)。
 >
 > **核实时点**:2026-11-18 初稿（`main` @ `3a307c59`）；2026-11-27 按代码校正；
-> **2026-12-05 再校正**：`integrations/` **54 个 provider、136 个已注册 dataset**
-> （新增 9 个包、eastmoney 补 4 个、沪深交易所补 3 个）。本文对「我们有什么」的
+> **2026-12-05 再校正**：`integrations/` **54 个 provider、138 个已注册 dataset**
+> （新增 9 个包；eastmoney 补 5 个、巨潮补 1 个、沪深交易所补 3 个）。本文对「我们有什么」的
 > 判断**全部来自读代码**（文件与行号在正文里给），对「上游有什么」的判断来自
 > [`a-stock-data`](../../.agents/skills/a-stock-data) V3.10.3（它的端点清单是**它声称**的能力，
 > 本文不复核其可用性）。见 §9。
