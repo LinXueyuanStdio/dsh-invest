@@ -444,6 +444,7 @@ function lakeOfSource(source: CcxtSource, info?: CcxtExchangeInfo): LakeFacet {
         id: source.id,
         http: port.fetchJson as never,
         marketTypes: [source.market],
+        ...(info?.rateLimitMs === undefined ? {} : { rateLimitMs: info.rateLimitMs }),
       });
       return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
     },
