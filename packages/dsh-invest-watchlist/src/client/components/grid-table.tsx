@@ -312,7 +312,11 @@ export function GridTable(props: GridTableProps): ReactElement {
     return undefined;
   }, [props.rows, visibleRange.y]);
 
-  const rowHeight = props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT;
+  // 触屏按手指尺寸给行高（canvas 里没有 CSS 能兜底），其余跟密度走。
+  const coarsePointer = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(pointer: coarse)').matches;
+  const rowHeight = coarsePointer ? 44 : props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT;
 
   const sortKind = sortableKindOf(props.sort?.key);
 
@@ -498,6 +502,16 @@ export function GridTable(props: GridTableProps): ReactElement {
     watchlistDown: palette.down,
   } as Theme), [theme, palette]);
 
+  /*
+   * 表格几何的机器可读投影:canvas 里既没有表头单元格也没有行元素,
+   * e2e 要点表头/行、量列宽,只能读这一份。sections 是分组标题行在表格里的下标。
+   */
+  const gridLayout = useMemo(() => JSON.stringify({
+    columns: gridColumns.map((column) => ({ id: column.id, width: 'width' in column ? column.width : 0 })),
+    rowHeight,
+    sections: props.rows.flatMap((row, index) => (isSectionRow(row) ? [index] : [])),
+  }), [gridColumns, props.rows, rowHeight]);
+
   if (props.rows.length === 0) {
     return createElement('div', {
       className: 'dsh-invest-watchlist-grid dsh-invest-watchlist-grid-empty',
@@ -510,6 +524,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     ref: containerRef,
     className: `dsh-invest-watchlist-grid${presentationClass(presentation)}${props.density === 'compact' ? ' is-compact' : ''}`,
     'data-testid': 'watchlist-grid',
+    'data-grid': gridLayout,
   }, createElement(DataEditor, {
     ref: editorRef,
     width: '100%',
@@ -543,16 +558,19 @@ export function GridTable(props: GridTableProps): ReactElement {
       const kind = columnKind(column.contribution.id);
       if (isSortableKind(kind)) props.onSort?.(kind);
     },
-    onColumnResize: (column, newSize) => {
-      const id = String((column as GridColumn | null | undefined)?.id ?? '');
-      if (id === '') return;
-      setWidths((previous) => {
-        if (previous[id] === newSize) return previous;
-        const next = { ...previous, [id]: Math.round(newSize) };
-        persistWidths(next);
-        return next;
-      });
-    },
+    // Glide 只在这条回调存在时才画 resizer；关掉偏好必须真的不传。
+    ...(props.resizable === false ? {} : {
+      onColumnResize: (column: GridColumn, newSize: number) => {
+        const id = String(column?.id ?? '');
+        if (id === '') return;
+        setWidths((previous) => {
+          if (previous[id] === newSize) return previous;
+          const next = { ...previous, [id]: Math.round(newSize) };
+          persistWidths(next);
+          return next;
+        });
+      },
+    }),
     onKeyDown: (event) => {
       const item = selectedRow >= 0 ? props.rows[selectedRow] : undefined;
       props.onKeyDown?.(event as unknown as KeyboardEvent, item as WatchlistItem | undefined);
