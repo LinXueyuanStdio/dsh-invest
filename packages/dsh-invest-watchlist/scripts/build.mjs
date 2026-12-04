@@ -75,9 +75,9 @@ for (const marker of ['dsh-invest.windows', 'dsh-invest-root', 'chart.status.loa
   }
 }
 
-// Grid Lite 与它的 CSS 必须真的在产物里(否则运行时不是白屏就是无样式表)。
-for (const marker of ['Grid Lite', 'hcg-container', 'grid-lite']) {
-  if (!bothJs.includes(marker)) problems.push(`客户端产物里没有「${marker}」—— Grid Lite 或它的 CSS 没打包。`);
+// Glide 与它的 CSS 必须真的在产物里(否则运行时不是白屏就是无样式表)。
+for (const marker of ['gdg-', 'drawTextCell']) {
+  if (!bothJs.includes(marker)) problems.push(`客户端产物里没有「${marker}」—— Glide 或它的 CSS 没打包。`);
 }
 // 运行时零 CDN:不引用外部脚本/样式 URL。
 if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(bothJs) && !bothJs.includes('www.highcharts.com')) {
@@ -93,6 +93,6 @@ if (problems.length > 0) {
   console.log(
     `${pkg.name}: lib/index.js (${size(indexJs)}) + lib/client.js (${size(clientJs)})`
     + ` + lib/${CLIENT_CHUNK_FILE} (${size(chunkJs)}, rev ${chunkRev}) 构建完成;`
-    + ` client build id = ${pkg.name};bundle 含 Grid Lite + 样式表`,
+    + ` client build id = ${pkg.name};bundle 含 Glide Data Grid + 样式表`,
   );
 }

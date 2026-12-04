@@ -18,7 +18,24 @@
  */
 
 import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
-import type { GridColumnOptions } from './grid-vendor.ts';
+/**
+ * 一列的渲染声明。
+ *
+ * 换掉 Highcharts 之后这里只留自选自己的约定(id/宽度/表头文案/单元格格式化),
+ * 不再依赖任何 grid 库的类型 —— 渲染层由 grid-render 决定。
+ */
+export interface PayloadColumn {
+  readonly id: string;
+  readonly width?: number;
+  readonly header?: { readonly format?: string };
+  readonly dataType?: 'number';
+  readonly sorting?: { readonly enabled?: boolean };
+  readonly cells?: {
+    className?: string;
+    formatter?: (this: { value: unknown; row: { data: Record<string, unknown>; index: number }; column: { id: string } }) => string;
+    style?: (this: { value: unknown; row: { data: Record<string, unknown>; index: number } }) => Record<string, string>;
+  };
+}
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { Translate } from './i18n.ts';
 import {
@@ -38,7 +55,7 @@ export const VISIBLE_BUFFER = 8;
 /** 一张表要交给 Grid 的数据与列。 */
 export interface GridPayload {
   readonly data: Record<string, unknown[]>;
-  readonly columns: GridColumnOptions[];
+  readonly columns: PayloadColumn[];
   /**
    * 强度配色的分母桶(见 {@link strengthBucketOf});`colorStrength` 关闭时是 0。
    *
@@ -521,7 +538,7 @@ function gridColumnOf(
   pctKey: string | undefined,
   presentation: GridPresentation,
   strengthBucket: number,
-): GridColumnOptions {
+): PayloadColumn {
   const { contribution } = column;
   const id = contribution.id;
   // 只有内建列有格式化契约;注入列(哪怕短名撞上 price/amount)按纯文本渲染。
@@ -529,7 +546,7 @@ function gridColumnOf(
   const title = typeof contribution.title === 'function' ? contribution.title() : contribution.title;
   const numericKind = kind === 'price' || kind === 'pct' || kind === 'chg'
     || kind === 'amount' || kind === 'turnover' || kind === 'vr' || kind === 'funding';
-  const base: GridColumnOptions = {
+  const base: PayloadColumn = {
     id,
     width: Math.max(column.width, columnMinWidth(id)),
     header: { format: title },

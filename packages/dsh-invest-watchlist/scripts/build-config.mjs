@@ -20,8 +20,29 @@ export const pkg = JSON.parse(await readFile(new URL('../package.json', import.m
 
 export { CLIENT_EXTERNAL, CLIENT_FOOTER };
 
-/** Grid Lite 的样式表:构建时作为字符串注入(运行时零 CDN、不依赖 CSS loader)。 */
-const GRID_CSS = await readFile(new URL('../vendor/grid-lite.css', import.meta.url), 'utf8');
+/**
+ * Glide Data Grid 的样式表:构建时作为字符串注入(运行时零 CDN、不依赖 CSS loader)。
+ *
+ * 它的 dist/index.css 只有一组 @import,直接读进来在 <style> 里不会解析相对路径,
+ * 所以这里递归把那几层内联成一份。
+ */
+async function inlineCss(fileUrl) {
+  const text = await readFile(fileUrl, 'utf8');
+  const base = new URL('.', fileUrl);
+  const re = /@import\s+["']([^"']+)["'];?/g;
+  let out = '';
+  let last = 0;
+  for (const match of text.matchAll(re)) {
+    out += text.slice(last, match.index);
+    const nested = new URL(match[1], base);
+    if (!nested.pathname.includes('/dist/')) out += text.slice(match.index, match.index + match[0].length);
+    else out += await inlineCss(nested).catch(() => '');
+    last = match.index + match[0].length;
+  }
+  out += text.slice(last);
+  return out;
+}
+const GRID_CSS = await inlineCss(new URL('../node_modules/@glideapps/glide-data-grid/dist/index.css', import.meta.url));
 
 /** 自选主表的按需 chunk 文件名。 */
 export const CLIENT_CHUNK_FILE = 'client.watchlist.js';
