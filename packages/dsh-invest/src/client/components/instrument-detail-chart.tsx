@@ -586,6 +586,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       try {
         chart.renderer.set('axisDrag', !locked);
         chart.renderer.set('keyboard', !locked);
+        chart.renderer.set('crosshairOverride', locked ? { horizontal: false } : null);
       } catch {
         // 旧 renderer 没有这两个 feature 时只做事件拦截。
       }

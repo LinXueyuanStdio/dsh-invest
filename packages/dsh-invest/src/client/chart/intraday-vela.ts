@@ -279,11 +279,39 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
     context.stroke();
     context.font = `10px ${theme.fontFamily}`;
     context.textBaseline = 'top';
-    context.fillStyle = theme.textColor;
+    context.fillStyle = '#e9eef7';
     rows.forEach((row, rowIndex) => {
       context.fillText(row, x + 8, y + 6 + rowIndex * 15, boxWidth - 16);
     });
     context.restore();
+
+    // 水平十字线 + 右侧涨跌幅标签：原生的水平轴标签是价格，进入分时时被
+    // crosshairOverride 隐藏，这里补百分比。
+    const price = coords.yToPrice(cursor.y, scale, bounds);
+    if (previousClose !== undefined && previousClose > 0) {
+      context.save();
+      context.strokeStyle = theme.gridColor;
+      context.lineWidth = 1;
+      context.setLineDash([3, 3]);
+      context.beginPath();
+      context.moveTo(0, cursor.y);
+      context.lineTo(width, cursor.y);
+      context.stroke();
+      const label = `${((price - previousClose) / previousClose * 100).toFixed(2)}%`;
+      context.font = `10px ${theme.fontFamily}`;
+      context.textBaseline = 'middle';
+      const labelWidth = context.measureText(label).width + 10;
+      context.fillStyle = '#151a24';
+      context.strokeStyle = theme.borderColor;
+      context.setLineDash([]);
+      context.beginPath();
+      context.roundRect(width - labelWidth - 4, cursor.y - 8, labelWidth, 16, 3);
+      context.fill();
+      context.stroke();
+      context.fillStyle = '#e9eef7';
+      context.fillText(label, width - labelWidth + 1, cursor.y);
+      context.restore();
+    }
   }
 }
 
@@ -310,6 +338,7 @@ export function registerIntradayVela(): void {
       return {
         mount(next) {
           canvas = next;
+          next.dataset['dshIntradayLayer'] = '1';
           context = next.getContext('2d') ?? undefined;
         },
         render(args) {

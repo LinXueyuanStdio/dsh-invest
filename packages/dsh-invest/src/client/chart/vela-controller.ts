@@ -1930,6 +1930,8 @@ export function createVelaController(
       try {
         current.chart.renderer.set('axisDrag', !locked);
         current.chart.renderer.set('keyboard', !locked);
+        // 原生水平轴标签是价格；分时用 layer 的涨跌幅标签，隐藏原生的。
+        current.chart.renderer.set('crosshairOverride', locked ? { horizontal: false } : null);
       } catch {
         // 旧 renderer 没有这两个 feature 时只做事件拦截。
       }
