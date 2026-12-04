@@ -13,6 +13,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { sseDatasets } from './host/datasets.ts';
 import { sseManifests } from './shared/manifest.ts';
 
 /**
@@ -58,4 +59,12 @@ export function apply(ctx: InvestHostCtx): void {
   registerVenueEffect(ctx, 'sse:venues', () => ctx.invest.provideVenues(
     sseManifests().map((manifest) => ({ ...manifest, plugin: name })),
   ));
+
+  // 两个横截面 dataset：ETF 份额与 e 互动问答。老宿主没有这个注册面就少一块数据。
+  ctx.effect(() => {
+    if (typeof ctx.invest.provideDatasets !== 'function') return undefined;
+    return ctx.invest.provideDatasets(
+      sseDatasets().map((provider) => ({ ...provider, plugin: name })),
+    );
+  }, 'sse:datasets');
 }
