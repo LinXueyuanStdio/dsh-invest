@@ -8,7 +8,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 
 export { appUrl } from '../../support/env.ts';
 export { dismissStartupGates as passStartupGates } from '../../support/gates.ts';

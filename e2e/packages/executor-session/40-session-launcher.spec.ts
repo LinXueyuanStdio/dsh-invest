@@ -8,7 +8,7 @@
  *  · 实盘 + 全权风控的确认闸门 —— 没有勾选就不能启动。账户由 `page.route` 播进
  *    trading state(隔离工作区里没有真实 Key),闸门本身与按钮禁用都是真逻辑。
  *
- * @module e2e/packages/trading/40-session-launcher
+ * @module e2e/packages/executor-session/40-session-launcher
  */
 
 import { expect, test } from '@playwright/test';

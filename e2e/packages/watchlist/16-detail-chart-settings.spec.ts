@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 import { openWatchlist, seedWatchlist, surface } from './helpers.ts';
 
 test.describe('US-16 详情图 Vela 设置浮层', () => {

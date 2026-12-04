@@ -6,7 +6,7 @@
  * 这里只放这条轨迹上“人真的会做的那几步”；断言留在各故事文件里，读故事时应能
  * 直接看到用户看到了什么。
  *
- * @module e2e/packages/trading/helpers
+ * @module e2e/packages/executor-session/helpers
  */
 
 import { readFile, readdir } from 'node:fs/promises';

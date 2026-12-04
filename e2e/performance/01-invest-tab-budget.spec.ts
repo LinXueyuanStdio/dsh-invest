@@ -11,7 +11,7 @@
  * 阶段划分就是用户轨迹：启动（导航 → 外壳挂上）、拉开右侧栏、点「投资」→
  * 正文根可见（首帧）、→ 800ms 没有新请求（数据到齐）。
  *
- * @module e2e/perf/invest-tab-budget
+ * @module e2e/performance/invest-tab-budget
  */
 
 import { writeFile } from 'node:fs/promises';

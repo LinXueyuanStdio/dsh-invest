@@ -10,7 +10,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { enterTrading, openChart, passModalGates } from '../trading/helpers.ts';
+import { enterTrading, openChart, passModalGates } from '../executor-session/helpers.ts';
 
 /** 管理页一行执行器的稳定身份。 */
 export interface ExecutorRow {

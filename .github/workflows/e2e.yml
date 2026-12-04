@@ -75,7 +75,7 @@ jobs:
               { id: "charts", path: "e2e/packages/chart", needs: [] },
               // 交易故事里的 agent 那条走**脚本化模型**：只替换模型那一层，
               // 工具与订单门都是真的，因此不需要真实模型凭据。
-              { id: "trading", path: "e2e/packages/trading", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
+              { id: "trading", path: "e2e/packages/executor-session", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 页面级 tab 的故事：标的详情以 page.route 注入为主，不需要凭据。
               { id: "detail", path: "e2e/packages/stock-detail", needs: [] },
               // 合并推送：起一个只数 CONNECT 的本地代理，证明宿主只挂一条上游连接。
@@ -98,7 +98,7 @@ jobs:
               // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
               { id: "journey", path: "e2e/journey", needs: [] },
               // 资源账单:启动 → 打开投资 tab 的 CPU/堆/DOM/网络,不设耗时阈值。
-              { id: "perf", path: "e2e/perf", needs: [] },
+              { id: "perf", path: "e2e/performance", needs: [] },
               // 所有整合包:每个源一条「搜到 → 点中 → 画出 K 线」,外加各自的 ui/data 故事。
               // 需要凭据的源自己 skip;providers 用 main project 排除 ccxt/longbridge。
               { id: "providers", path: "e2e/integrations", needs: [], env: { DSH_E2E_PROJECTS: "main" } },

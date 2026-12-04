@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test';
 import {
   appUrl, closeOnboarding, dismissHostGates, forgetOnboarding, onboardingPage,
 } from './helpers.ts';
-import { openChart } from '../packages/trading/helpers.ts';
+import { openChart } from '../packages/executor-session/helpers.ts';
 
 test.describe('US-42 首跑引导', () => {
   test('自动出现、市场提示贴着选项、关掉后刷新不再弹', async ({ page }, testInfo) => {

@@ -5,7 +5,7 @@
  * 开始 → 执行会话页在跑（停止键在、五个视图都在）。
  */
 import { expect, test } from '@playwright/test';
-import { openTrading } from '../packages/trading/helpers.ts';
+import { openTrading } from '../packages/executor-session/helpers.ts';
 import { createStrategyViaWizard, startPaperRun, unique } from './helpers.ts';
 
 test.describe('US-46 纸面盘', () => {

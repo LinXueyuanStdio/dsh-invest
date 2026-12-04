@@ -6,7 +6,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from '../../support/gates.ts';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 
 /** 行情页根节点（tab 与工作台窗口可能同时存在，默认取最后一个）。 */
 export function marketSurface(page: Page): Locator {

@@ -2,7 +2,7 @@
  * 这次 e2e 运行的环境事实：地址、隔离目录、唯一后缀。
  *
  * 只做读取与拼装，不碰页面。套件的 `helpers.ts` 从这里再导出，故事仍然
- * `import { appUrl } from '../packages/trading/helpers.ts'`，调用面不变。
+ * `import { appUrl } from '../packages/executor-session/helpers.ts'`，调用面不变。
  *
  * @module e2e/support/env
  */

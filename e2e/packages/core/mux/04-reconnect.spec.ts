@@ -12,7 +12,7 @@
 
 import { expect, test } from '@playwright/test';
 import { appUrl, dismissOnboarding, traceSockets, openPanel } from './helpers.ts';
-import { openChart } from '../../trading/helpers.ts';
+import { openChart } from '../../executor-session/helpers.ts';
 import { passStartupGates } from '../../watchlist/helpers.ts';
 
 /** 读页面里的 `/health.mux`（带着宿主的 token 与同源身份）。 */

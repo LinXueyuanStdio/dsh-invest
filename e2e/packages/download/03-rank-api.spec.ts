@@ -6,7 +6,7 @@
  * rank 真的按成交量解析、只给可交易标的、100 条序列都下完且没有 400。
  */
 import { expect, test } from '@playwright/test';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 import { dayAgo, expectSeriesComplete, intentFacts, intentSeries, lakeJson, waitIntentsSettled } from './helpers.ts';
 
 const RANK = 100;

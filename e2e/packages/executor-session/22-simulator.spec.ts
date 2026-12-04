@@ -8,7 +8,7 @@
  * `tests/client/simulator-data-page.spec.tsx` 覆盖；这条故事钉的是入口、管理页与
  * Executor Session 空态在真实页面上的呈现。
  *
- * @module e2e/packages/trading/22-simulator
+ * @module e2e/packages/executor-session/22-simulator
  */
 
 import { expect, test } from '@playwright/test';

@@ -13,7 +13,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { ensureRailNav } from '../trading/helpers.ts';
+import { ensureRailNav } from '../executor-session/helpers.ts';
 import { openChartTabs, revealRailNav } from './helpers.ts';
 
 /** 长按：按住 700ms（组件阈值 550ms），松手后弹层已在。 */
