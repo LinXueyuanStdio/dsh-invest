@@ -310,7 +310,7 @@ cordis.patch.yml             the bundle patch that inserts the plugin row into a
   the host interface, so a bare element selector or a colliding class would pollute all of
   DSH. Responsive rules use **container queries**, never viewport media queries: the panel is
   a sidebar column whose width follows collapse and drag, while the viewport does not move.
-- **Three host UI peers**: `primitives` is `>=0.2.2-rc.1`, `dockkit` / `slots` are `>=0.2.0-rc.2`.
+- **Three host UI peers, ranged `>=0.2.2-rc.1`.**
   Declaring them switches on the harness's plugin compatibility preflight — that is also the
   only way to express "do not install below the floor", and the price is that an older host
   **skips the plugin silently** (see "Host version requirement" above). The service surfaces are still reached through optional seams
