@@ -11,10 +11,40 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openChart } from '../packages/executor-session/helpers.ts';
+import { appUrl } from '../support/env.ts';
+import { dismissHostGates } from '../support/gates.ts';
+import { forgetOnboarding, onboardingPage } from '../support/onboarding.ts';
 
 export { appUrl, unique } from '../support/env.ts';
 export { closeOnboarding, forgetOnboarding, onboardingPage } from '../support/onboarding.ts';
 export { dismissHostGates } from '../support/gates.ts';
+
+/**
+ * 首跑问卷答完后进入第三屏模板卡。
+ *
+ * 第三屏是营销漏斗的模板卡，合同是 `onboarding-templates` 根 +
+ * `onboarding-template-{watch,paper,chart}` 三张卡；落地前 09–11 三条故事是 fixme。
+ * @param page - Playwright 页面。
+ * @param market - 问卷里的市场 id（cn / us / crypto / hk / prediction）。
+ * @param goal - 问卷里的目标 id（watch / research / paper-trade / browse）。
+ * @returns 第三屏根节点。
+ */
+export async function openOnboardingTemplates(page: Page, market: string, goal: string): Promise<Locator> {
+  await forgetOnboarding();
+  await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+  await dismissHostGates(page);
+  await openChart(page, { suppressOnboarding: false });
+
+  const onboarding = onboardingPage(page);
+  await expect(onboarding).toBeVisible({ timeout: 20_000 });
+  await onboarding.locator(`[data-market="${market}"]`).click();
+  await onboarding.locator(`[data-goal="${goal}"]`).click();
+  await onboarding.getByTestId('onboarding-start').click();
+
+  const templates = page.getByTestId('onboarding-templates');
+  await expect(templates).toBeVisible({ timeout: 20_000 });
+  return templates;
+}
 
 /** 投资面板里的七个一级页面（顺序与注册表一致）。 */
 export const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy', 'me'] as const;
