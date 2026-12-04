@@ -5287,6 +5287,11 @@ const CSS = `
   font-size: 10.5px;
 }
 
+.dsh-invest-intraday-message {
+  color: var(--dsw-alias-label-tertiary, #8a93a6);
+  font-size: 11px;
+}
+
 .dsh-invest-intraday-state {
   display: flex;
   flex: 1;

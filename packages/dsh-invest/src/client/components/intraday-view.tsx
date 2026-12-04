@@ -85,7 +85,9 @@ function Chart(props: {
   const xOf = (ratio: number): number => PAD_X + ratio * (W - PAD_X * 2);
   const yOf = (value: number): number => PAD_Y + (1 - (value - scale.min) / span) * (PRICE_H - PAD_Y * 2);
   const maxVolume = Math.max(0, ...points.map((point) => point.volume ?? 0));
-  const pricePath = points.map((point) => `${xOf(timeline.x[points.indexOf(point)] ?? 0).toFixed(1)},${yOf(point.price).toFixed(1)}`).join(' ');
+  const pricePath = points
+    .map((point, index) => `${xOf(timeline.x[index] ?? 0).toFixed(1)},${yOf(point.price).toFixed(1)}`)
+    .join(' ');
   const areaPath = (() => {
     if (points.length === 0) return '';
     const first = points[0]!;
@@ -102,9 +104,11 @@ function Chart(props: {
   const ticks = [scale.max, (scale.max + scale.min) / 2, scale.min];
   const cursorPoint = cursor === undefined ? undefined : points[cursor];
   const cursorX = cursor === undefined ? undefined : xOf(timeline.x[cursor] ?? 0);
-  const tone = previousClose === undefined || cursorPoint === undefined
+  /* 线的颜色跟**整场**最新价，不跟着十字线走；十字线只改数据窗。 */
+  const lastPoint = points.at(-1);
+  const tone = previousClose === undefined || lastPoint === undefined
     ? 'flat'
-    : cursorPoint.price >= previousClose ? 'up' : 'down';
+    : lastPoint.price >= previousClose ? 'up' : 'down';
 
   const nearestOf = (clientX: number): number | undefined => {
     const element = plot.current;

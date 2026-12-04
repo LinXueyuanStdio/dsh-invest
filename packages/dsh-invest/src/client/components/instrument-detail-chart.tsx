@@ -279,7 +279,7 @@ function chartProviderOf(
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
   ensureVelaLocales();
-  const [{ VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaDrawToolsAction, installVelaSettingsAction }] = await Promise.all([
+  const [{ VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaDrawToolsAction, installVelaSettingsAction, installVelaIntradayAction }] = await Promise.all([
     import('@luxalgo/vela/workspace'),
     import('@luxalgo/vela'),
     import('../chart/extensions.ts'),
@@ -295,6 +295,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     id: settingsActionId,
     run: () => { openOwnSettings?.(); },
   });
+  // 详情图的顶栏 composition 也钉了 `dsh-invest.intraday`；动作注册是全局的。
+  installVelaIntradayAction();
   /**
    * 画线工具栏 + 撤销/重做默认收起;右上角这个 action 用 Vela 自己的两个开关一起
    * 切换:`chart.drawings.showToolbar` 管左侧画线栏(含 gutter 的保留/释放),

@@ -559,6 +559,42 @@ export function installVelaDrawToolsAction(options: {
   };
 }
 
+let intradayActionInstalled = false;
+
+/**
+ * 顶栏「分时」动作：主图与详情图都要装。
+ *
+ * 只注册一次（Vela 的注册表按 id last-wins；重复注册会替换，但没必要）。
+ * `when` 只查宿主表，不解析 ctx.symbol；`run` 在 ctx.host 上派发冒泡事件。
+ * @returns 撤销函数；已装过时是空操作。
+ */
+export function installVelaIntradayAction(): () => void {
+  ensureVelaLocales();
+  if (intradayActionInstalled) return () => { /* 已注册 */ };
+  intradayActionInstalled = true;
+  const dispose = registerWidgetAction({
+    id: 'dsh-invest.intraday',
+    target: 'topbar',
+    label: VELA_MESSAGES.intraday,
+    align: 'left',
+    order: -5,
+    mobile: 'menu',
+    when: (ctx: WidgetContext) => hostSupportsIntraday(ctx.host),
+    run: (ctx: WidgetContext) => { requestIntraday(ctx.host); },
+  });
+  return () => {
+    intradayActionInstalled = false;
+    dispose();
+  };
+}
+
+/**
+ * 详情页/图表页的 Vela 设置按钮:topbar action,不依赖整包扩展。
+ *
+ * 详情图必须用**绑定到本图**的 run:Vela 的全局 action context 在某些壳里取不到
+ * 内嵌详情图的 active cell,点击会落到别的图表上(设置窗在不可见的图上打开)。
+ * 传 `run` 时调用方闭包自己的 chart;不传时才是全局默认。
+ */
 export function installVelaSettingsAction(options: {
   readonly id?: string;
   readonly run?: () => void;
@@ -753,21 +789,7 @@ export function installVelaExtensions(): void {
 
   registerLayoutPresets();
 
-  /*
-   * 分时入口：钉在周期 chips 后面（见 vela-controller 的 composition）。`when`
-   * 只查宿主表，不解析 ctx.symbol；`run` 在 ctx.host 上派发冒泡事件，主图与
-   * 详情图各自的容器监听，不会串。
-   */
-  registerWidgetAction({
-    id: 'dsh-invest.intraday',
-    target: 'topbar',
-    label: VELA_MESSAGES.intraday,
-    align: 'left',
-    order: -5,
-    mobile: 'menu',
-    when: (ctx: WidgetContext) => hostSupportsIntraday(ctx.host),
-    run: (ctx: WidgetContext) => { requestIntraday(ctx.host); },
-  });
+  installVelaIntradayAction();
 
   registerWidgetAction({
     id: 'dsh-invest.layout',
