@@ -119,6 +119,8 @@ export function sessionView(): ExecutorSessionView {
     ],
     subscriptions: [],
     injects: [],
+    attention: [],
+    connectivity: { scheduler: 'running', venue: 'ok', watch: 'open' },
     activity: [
       event(1, 0, 'session/created', {}),
       event(2, 1_000, 'action/call', { actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step', instrument: 'BTCUSDT', qty: '0.05', price: '68000', executorId: HM, accountId: 'a1', mode: 'paper', target: { kind: 'executor', executorId: HM, accountId: 'a1' } }),
