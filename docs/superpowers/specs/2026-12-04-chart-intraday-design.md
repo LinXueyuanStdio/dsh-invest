@@ -548,10 +548,12 @@ useIntradaySeries(
   （Alpaca `AAPL` 1m，15.2s；只有成交量 → 价格线 + `Avg —`，不伪造均价）与
   `23-spark-real.spec.ts`（真实 Binance BTCUSDT 走势格，25.2s）都通过。
 - **provider 可用性矩阵（实测）**：Tiingo ✅ 1m；Alpaca ✅ 1m（仅 volume）；
+  **Sina ✅ A 股 1m + amount（新增 `sina.cn` history-only venue）**；
   TuShare ✅ `stk_mins` 返回 amount，但低档权限 **1 次/小时**，只留
-  `TUSHARE_MINS_E2E=1` 手动故事；Polygon 1m 真实但当日配额用完；
-  Sina 1m 端点真实有 amount，但 provider 的 history 没声明 1m；东财空响应、
-  腾讯 WAF 501、Yahoo 429、FMP 旧 1m 403，均未写成通过。
-- 真实均价线：带 amount 的会话源（TuShare/Sina）受权限/未接线限制，本轮没有
-  跑出真实均价；均价算法由 host `bar-quotes` 测试与 mock e2e 覆盖，视图对
-  Tiingo/Alpaca 明确显示 `Avg —`，没有拿 close×volume 冒充。
+  `TUSHARE_MINS_E2E=1` 手动故事；Polygon 1m 真实但当日配额用完；Infoway 1m
+  支持但 Key 返回 401；东财空响应、腾讯 WAF 501、Yahoo 429、FMP 旧 1m 403，
+  均未写成通过。
+- **真实均价线**：`22-intraday-sina.spec.ts`（A 股 `sh600519`，7.5s）已跑出
+  `Avg 1505.36` 与虚线均价——1m 的 `amount` 经 `Bar.amount → FeedBar.quoteVolume`
+  进入 `vwapOf`；Tiingo/Alpaca 没有成交额，视图明确显示 `Avg —`，不伪造。
+  新浪车只声明 history（无目录/推送），图表用 `sina.cn:sh600519` 直接画。
