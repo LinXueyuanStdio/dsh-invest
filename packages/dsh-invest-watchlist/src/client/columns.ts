@@ -86,7 +86,7 @@ export function isBuiltInColumnId(id: string): boolean {
  * 资金费率同理,而且更彻底:它只存在于永续合约,现货/股票/A 股每一行都会是 `—`。
  * 想看的市场在列菜单里打开它(显隐只由这份视图决定,不按宽度自动裁)。
  */
-const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['chg', 'turnover', 'vr', 'funding']);
+const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['pct', 'chg', 'turnover', 'vr', 'funding']);
 
 /**
  * 一列的默认显隐(没有 `view` 条目时)。注入列默认隐藏,由用户在列菜单里打开。
@@ -164,9 +164,10 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     align: 'left' | 'right' = 'right',
     data?: readonly string[],
     category?: WatchlistColumnContribution['category'],
+    titleKey?: string,
   ): WatchlistColumnContribution => ({
     id: `${BUILT_IN_PREFIX}${key}`,
-    title: () => t()(`column.${key}`),
+    title: () => t()(titleKey ?? `column.${key}`),
     width,
     align,
     ...(data === undefined ? {} : { data }),
@@ -183,7 +184,8 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
       category: 'symbol',
       cell: ({ item, quote }) => displayNameOf(item, quote, undefined).name,
     },
-    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92, 'right', ['price']),
+    // 价格列合并了涨幅:订阅必须同时请求 pct,否则价格格读不到涨跌幅。
+    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92, 'right', ['price', 'pct'], undefined, 'column.quote'),
     cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 92, 'right', ['amount']),
     cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 72, 'right', ['pct']),
     cellText('spark', () => '', 84, 'right', undefined, 'trend'),

@@ -467,7 +467,13 @@ export function GridTable(props: GridTableProps): ReactElement {
    * `getRowThemeOverride` 要求**完整** Theme:只传 Partial 时缺失的字段会被 Glide
    * 用默认(浅色)主题补齐,分组标题行会变成一条白底。
    */
-  const fullTheme = useMemo(() => ({ ...getDefaultTheme(), ...theme }), [theme]);
+  const fullTheme = useMemo(() => ({
+    ...getDefaultTheme(),
+    ...theme,
+    // canvas 渲染器(spark/涨跌)从 theme 上取这一对,跟着 palette(即 colorScheme)。
+    watchlistUp: palette.up,
+    watchlistDown: palette.down,
+  } as Theme), [theme, palette]);
 
   if (props.rows.length === 0) {
     return createElement('div', {

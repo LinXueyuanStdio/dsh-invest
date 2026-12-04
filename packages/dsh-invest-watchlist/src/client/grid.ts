@@ -722,18 +722,26 @@ export function buildGridPayload(
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
   const kindOf = (id: string): string => (isBuiltInColumnId(id) ? columnKind(id) : '');
+  const pctColumn = columns.find((column) => kindOf(column.contribution.id) === 'pct');
   /*
-   * 价格配色要读的键是「可见 pct 列」的数据键。`row.data` 用贡献 id 作键,内建
-   * 列是 `dsh-invest-watchlist:pct` 而不是 `pct`。
+   * 价格列的「涨幅」读的是同一行的 pct:即使 pct 列被隐藏(它默认隐藏,合并进
+   * 价格列),也要把 pct 的值算进 data —— 多出的键不会多出一列,输出仍按 visible。
    */
-  const pctKey = visible.find((column) => kindOf(column.contribution.id) === 'pct')?.contribution.id;
+  const compute = pctColumn !== undefined && !visible.includes(pctColumn)
+    ? [...visible, pctColumn]
+    : visible;
+  /*
+   * 价格配色要读的键是 `pct` 的数据键。`row.data` 用贡献 id 作键,内建列是
+   * `dsh-invest-watchlist:pct` 而不是 `pct`。
+   */
+  const pctKey = pctColumn?.contribution.id;
   /*
    * 强度配色的分母要扫一遍全部行;关掉分强度时不必付这份成本。桶化是**低 churn**
    * 的关键:同一个桶内报价怎么动都不重建(分母被烘进列样式,见 GridPayload)。
    */
   const strengthBucket = presentation.colorStrength ? strengthBucketOf(maxPctMagnitude(rows, quotes)) : 0;
   const data: Record<string, unknown[]> = {};
-  for (const column of visible) data[column.contribution.id] = [];
+  for (const column of compute) data[column.contribution.id] = [];
   /*
    * 分组标题只写**第一个可见列**:Grid 会为每个数据键生成一列,标题写满所有列
    * 没有意义;样式表把该行的其余单元格隐藏,第一列自己就是那条全宽标签。
@@ -743,7 +751,7 @@ export function buildGridPayload(
   for (const row of rows) {
     if (isSectionRow(row)) {
       const value = `${SECTION_MARK}${row.section}\u0000${row.count}`;
-      for (const column of visible) {
+      for (const column of compute) {
         data[column.contribution.id]?.push(column.contribution.id === firstId ? value : '');
       }
       continue;
@@ -755,7 +763,7 @@ export function buildGridPayload(
     const status = quoteStatusOf(quote, now);
     // 聚合行才写场所数(>1 时);平表没有第二个场所可数。
     const venues = venueCounts?.get(item.id);
-    for (const column of visible) {
+    for (const column of compute) {
       const id = column.contribution.id;
       const list = data[id];
       if (list === undefined) continue;

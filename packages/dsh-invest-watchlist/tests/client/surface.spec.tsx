@@ -2024,12 +2024,11 @@ describe('窄表面的列与横向滚动', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(400); });
     const narrow = columnIds(view);
-    // 默认可见:name/price/amount/pct/spark/status —— 400px 也全都在。
+    // 默认可见:name/price/amount/spark/status —— pct 已合并进 price 列。
     expect(narrow).toEqual([
       'dsh-invest-watchlist:name',
       'dsh-invest-watchlist:price',
       'dsh-invest-watchlist:amount',
-      'dsh-invest-watchlist:pct',
       'dsh-invest-watchlist:spark',
       'dsh-invest-watchlist:status',
     ]);
@@ -2046,7 +2045,7 @@ describe('窄表面的列与横向滚动', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(700); });
-    expect(columnIds(view)).toHaveLength(6);
+    expect(columnIds(view)).toHaveLength(5);
     expect(columnIds(view)).toContain('dsh-invest-watchlist:amount');
     expect(columnIds(view)).not.toContain('dsh-invest-watchlist:chg');
     view.unmount();

@@ -23,7 +23,7 @@ import { formatCompact, formatPrice, formatSigned, isSectionRow } from './grid.t
 
 /** 一格的绘制数据。 */
 export interface WatchlistCustomData {
-  readonly kind: 'name' | 'spark' | 'section';
+  readonly kind: 'name' | 'spark' | 'section' | 'quote';
   /** 主文案(name / 分组标题)。 */
   readonly text: string;
   /** 次文案(代码·市场 / 场所数)。 */
@@ -242,6 +242,25 @@ export function cellOf(
       copyData: raw,
     } satisfies WatchlistCustomCell;
   }
+  /*
+   * 价格列合并「涨幅 / 最新价」:涨幅是判断的主信息,放主行并加粗;价格退到副行。
+   * 涨幅从**同一行**的 pct 列读,不重新计算 —— 它与 24H 列必须是同一个数。
+   */
+  if (kind === 'price') {
+    const pctRaw = rowData['dsh-invest-watchlist:pct'];
+    const pctValue = typeof pctRaw === 'number' ? pctRaw : Number(pctRaw);
+    const priceValue = typeof value === 'number' ? value : Number(value);
+    const up = Number.isFinite(pctValue) ? pctValue >= 0 : true;
+    const pctText = Number.isFinite(pctValue) ? formatSigned(pctValue, undefined, '%') : '—';
+    const priceText = Number.isFinite(priceValue) ? formatPrice(priceValue, undefined) : '—';
+    return {
+      kind: GridCellKind.Custom,
+      allowOverlay: false,
+      data: { kind: 'quote', text: pctText, sub: priceText, values: [], up },
+      copyData: `${pctText} ${priceText}`,
+    } satisfies WatchlistCustomCell;
+  }
+
   const html = formatter === undefined ? '' : formatter.call(formatterContext(value, row, id, rowData) as never);
   const text = textOf(html);
   const numeric = kind === 'price' || kind === 'pct' || kind === 'chg'
@@ -372,8 +391,34 @@ export const sectionRenderer: CustomRenderer<WatchlistCustomCell> = {
   measure: () => 120,
 };
 
-/** 三个 canvas 渲染器。 */
-export const watchlistRenderers = [nameRenderer, sparkRenderer, sectionRenderer];
+/** 价格列:涨幅在主行(大/粗/涨跌色),最新价在副行(小/次要色)。 */
+export const quoteRenderer: CustomRenderer<WatchlistCustomCell> = {
+  kind: GridCellKind.Custom,
+  isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'quote',
+  draw: (args, cell) => {
+    const { ctx, rect, theme } = args;
+    const { text, sub, up } = cell.data;
+    const palette = theme as unknown as { watchlistUp?: string; watchlistDown?: string };
+    const pad = 8;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.width, rect.height);
+    ctx.clip();
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = up ? palette.watchlistUp ?? '#0ecb81' : palette.watchlistDown ?? '#f6465d';
+    ctx.font = '600 13px ' + theme.fontFamily;
+    ctx.fillText(text, rect.x + rect.width - pad, rect.y + rect.height / 2 - 7);
+    ctx.fillStyle = theme.textLight;
+    ctx.font = '500 10px ' + theme.fontFamily;
+    ctx.fillText(sub, rect.x + rect.width - pad, rect.y + rect.height / 2 + 8);
+    ctx.restore();
+  },
+  measure: () => 96,
+};
+
+/** canvas 渲染器。 */
+export const watchlistRenderers = [nameRenderer, sparkRenderer, sectionRenderer, quoteRenderer];
 
 /** 画单元格时取色(custom cell 不带 theme 字段,靠这个映射)。 */
 export function paletteTheme(palette: WatchlistPalette): Record<string, string> {

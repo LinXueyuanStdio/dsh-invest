@@ -206,6 +206,7 @@ export const DICT_EN = {
 
   'column.name': 'Name / Code',
   'column.price': 'Last',
+  'column.quote': 'Change / Price',
   'column.pct': '24H',
   'column.chg': 'Change',
   'column.amount': '24H Vol',

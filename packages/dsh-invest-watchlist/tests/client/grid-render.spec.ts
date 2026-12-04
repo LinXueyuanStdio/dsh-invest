@@ -57,6 +57,24 @@ describe('cellOf', () => {
     expect((cell as unknown as { themeOverride?: { textDark?: string } }).themeOverride?.textDark).toBe(palette.up);
   });
 
+  it('价格列合并涨幅(主)与最新价(副)', () => {
+    const cell = cellOf(
+      column('dsh-invest-watchlist:price'),
+      1507.96,
+      0,
+      false,
+      palette,
+      undefined,
+      undefined,
+      { 'dsh-invest-watchlist:pct': 1.55 },
+    );
+    expect((cell as unknown as { data: unknown }).data).toMatchObject({
+      kind: 'quote',
+      text: '+1.55%',
+      sub: '1,507.96',
+    });
+  });
+
   it('分组标题行是 section cell', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), '股票\u000021', 0, true, palette, undefined);
     expect(cell.kind).toBe('custom');
