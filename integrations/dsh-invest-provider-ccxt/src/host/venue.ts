@@ -716,15 +716,22 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
        * loadMarkets() 之后才知道 —— 静态写死任一边都会漏掉另一半。此时 type 只能逐条
        * 按该市场自己的身份决定,不能沿用 venue 的选项。
        */
-      return Object.values(markets)
+      const classified = Object.values(markets)
         .flatMap((market): [CcxtMarket, string][] => {
-          if (market.active === false) return [];
           const marketType = marketTypeOf(market);
           if (marketType === undefined) return [];
           if (wanted !== 'any' && marketType !== wanted) return [];
           return [[market, marketType]];
-        })
-        .map(([market, marketType]): VenueSymbol => {
+        });
+      /*
+       * 全表都标成下架时不丢:ccxt 的 `active` 可能来自被静音的上游元数据(btcbox 的
+       * 网站接口被 Cloudflare 挡住,ccxt 把缺失的 enable 写成 false)。一个报价还在动的
+       * 交易所若因此变成空目录,目录刷新会一直失败。符号存在是确定的、能不能交易不是
+       * —— 状态写 unknown。
+       */
+      const tradable = classified.filter(([market]) => market.active !== false);
+      return (tradable.length > 0 ? tradable : classified)
+        .map(([market]): VenueSymbol => {
           const mintick = mintickOf(market, precisionMode);
           return {
             ticker: market.symbol,
@@ -732,6 +739,7 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
               ? {}
               : { description: `${market.base} / ${market.quote}` }),
             type: 'crypto',
+            ...(market.active === false ? { status: 'UNKNOWN' } : {}),
             ...(mintick === undefined ? {} : { mintick }),
           };
         });
