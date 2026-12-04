@@ -30,6 +30,19 @@ function manifest(patch: Partial<VenueManifest> = {}): VenueManifest {
 }
 
 describe('deriveCatalogSlots', () => {
+  it('市场可以覆盖 venue 的 assetClass；没覆盖就沿用', () => {
+    const [stock, etf] = deriveCatalogSlots(manifest({
+      id: 'tencent',
+      assetClass: 'equity',
+      markets: [
+        { family: 'stock', display: { zh: 'A 股', en: 'A-shares' }, symbols: ['600519'] },
+        { family: 'etf', assetClass: 'etf', display: { zh: 'ETF', en: 'ETFs' }, symbols: ['510050'] },
+      ],
+    }), ['stock', 'etf']);
+    expect(stock?.assetClass).toBe('equity');
+    expect(etf?.assetClass).toBe('etf');
+  });
+
   it('A 股 ETF 用最后一个交易时段的收盘 + 15m', () => {
     const [slot] = deriveCatalogSlots(manifest(), ['etf']);
     expect(slot?.cadence).toEqual({

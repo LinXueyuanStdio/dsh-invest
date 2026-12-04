@@ -88,6 +88,8 @@ export function tencentMarkets(): readonly MarketDecl[] {
       // ETF 的代码也是 sh/sz 六位，无法与股票从 ticker 上区分；两个市场都接受同一批标的，
       // 由执行器（tencent / tencent.etf）决定用哪套账本与费用。
       family: 'etf',
+      // venue 级 assetClass 是 equity；这个市场要按 ETF 记账（搜索筛选、目录 slot 都读它）。
+      assetClass: 'etf',
       display: { zh: '场内基金', en: 'ETFs' },
       symbols: { matches: tencentAshareAccepts },
       clock: {

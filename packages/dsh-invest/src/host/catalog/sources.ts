@@ -8,6 +8,8 @@
  */
 
 import type { MarketKey } from '../../shared/invest/identity.ts';
+import type { AssetClass } from '../../shared/market/ids.ts';
+import { assetClassOfManifest } from '../../shared/invest/asset-class.ts';
 import type {
   CatalogErrorCode,
   CatalogField,
@@ -64,20 +66,6 @@ async function* chunked(rows: readonly CatalogRow[], size = 512): AsyncIterable<
   }
 }
 
-/** manifest 的资产类别。 */
-function assetClassOf(manifest: VenueManifest): CatalogRow['assetClass'] {
-  if (manifest.assetClass !== undefined) return manifest.assetClass;
-  switch (manifest.marketType) {
-    case 'stock': return 'equity';
-    case 'fx': return 'fx';
-    case 'option': return 'option';
-    case 'future': return 'future';
-    case 'perp': return 'crypto';
-    case 'spot': return 'crypto';
-    default: return 'crypto';
-  }
-}
-
 /** 上游状态词 → 领域状态。 */
 export function catalogStatusOf(raw: string | undefined): CatalogInstrumentStatus {
   const value = raw?.trim().toUpperCase() ?? '';
@@ -101,15 +89,16 @@ function decodeLakeTicker(symbol: string): string {
  * @param symbol - provider 给的行。
  * @param market - 规范 marketKey。
  * @param manifest - 来源 manifest。
+ * @param assetClass - 这个市场的品种类别；缺省按 manifest 推导。
  * @returns 标准化行。
  */
 export function catalogRowOf(
   symbol: SymbolRow,
   market: string,
   manifest: VenueManifest,
+  assetClass: AssetClass = assetClassOfManifest(manifest),
 ): CatalogRow {
   const ticker = symbol.ticker.trim();
-  const assetClass = assetClassOf(manifest);
   const parts = splitCatalogSymbol(ticker, symbol.description, symbol.type ?? assetClass);
   return {
     ticker,
@@ -209,7 +198,7 @@ function providerSource(
     classifyError: (error) => facet.classifyError?.(error) ?? classifyCatalogError(error),
     async read(ctx) {
       const rows = (await facet.list(slot.market as MarketKey, ctx.port))
-        .map((row) => catalogRowOf(row, slot.market, manifest));
+        .map((row) => catalogRowOf(row, slot.market, manifest, slot.assetClass));
       return { asOf: ctx.now, rows: chunked(rows) };
     },
   };
@@ -301,7 +290,7 @@ export function createCatalogSourceRegistry(
         const sources: CatalogSource[] = [providerSource(manifest, slot, provides)];
         const map = lakeMapOf(manifest, slot.market as MarketKey);
         if (map !== undefined && options.lakeIndex !== undefined) {
-          sources.push(lakeSource(manifest, slot, options.lakeIndex, map, assetClassOf(manifest)));
+          sources.push(lakeSource(manifest, slot, options.lakeIndex, map, slot.assetClass ?? assetClassOfManifest(manifest)));
         }
         bySlot.set(slot.id, sources);
         for (const source of sources) record.sources.add(source.id);

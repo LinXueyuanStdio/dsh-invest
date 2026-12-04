@@ -170,7 +170,7 @@ git commit -m "feat(catalog): catalog service facade"
   - `GET /catalog/search?q=&limit=&cursor=&venues=&classes=&offset=` → `{ok:true, ...page}`
   - `GET /catalog/instrument?venue=&market=&ticker=` → `{ok:true, ...hit}`；别名 `/catalog/symbol`
   - `GET /catalog/slots` → `{ok:true, revision, slots, sources}`；别名 `/catalog/status` 额外返回兼容 `index:{available,rows,venues:[{venue,rows,fetchedAt}]}` 与 `warming:{running, total, done, failed, pending, active, failures}`
-  - `POST /catalog/refresh`（JSON body `{slots?, force?}`）→ 202 `{ok:true, accepted, skipped}`；别名 `/catalog/warm?venues=a,b&force=1` 接受 query 形式
+  - `POST /catalog/refresh`（JSON body `{targets:[{venue,marketType?,market?,assetClass?}], force?}`；单目标也接受 `?venue=&marketType=&assetClass=&force=1`）→ 202 `{ok:true, accepted, skipped}`；`targets` 用结构化身份，宿主按 slot 声明解析，不收拼好的 slot id；别名 `/catalog/warm?venues=a,b&force=1` 接受 query 形式
   - `GET /catalog/alternatives?instrument=&timeframe=` → 旧形状 `{ok:true,name,candidates}`
 - 参数校验沿用旧路由的 `VENUE_ID`、limit 上限（2000）、venues 上限（128）；`cursor` 非法 400 `bad-args`。
 

@@ -6,7 +6,7 @@
 
 - 当前 Task：无（catalog P0 修复完成；全量 check:all 待 push 前跑）
 - 下一步：catalog 无剩余；可补真实页面 e2e（自选搜索 / 图表选标的 / 湖下载）
-- 已知偏差：图表/票据/自选已去轮询；home 搜索仍只读一次；`daily` cadence 按 +24h 近似；`/catalog/refresh` body 未解析；L0/ETag/GC keep/override 仍是 P1
+- 已知偏差：图表/票据/自选已去轮询；home 搜索仍只读一次；`daily` cadence 按 +24h 近似；L0/ETag/GC keep/override 仍是 P1（`/catalog/refresh` 已改收结构化 targets）
 - 最近验收：`pnpm --filter dsh-invest run check:all` 通过（499 files / 6181 tests）；`CATALOG_PERF=1` 100k 性能门通过；离线冷启动 / SIGKILL 崩溃恢复通过
 
 ## 已完成

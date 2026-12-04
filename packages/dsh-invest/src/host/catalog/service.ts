@@ -198,7 +198,10 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     ensureFresh: (slot, opts) => coordinator.ensureFresh(slot, opts),
     refresh: (slots, opts) => coordinator.refresh(slots, opts),
     slotDecls: () => registry.slots(),
-    slots: () => store.slots(),
+    slots: () => store.slots().map((state) => {
+      const decl = registry.slot(state.id);
+      return decl?.assetClass === undefined ? state : { ...state, assetClass: decl.assetClass };
+    }),
     revision: () => store.revision(),
     scheduler: () => coordinator.status(),
     report: () => store.report(),

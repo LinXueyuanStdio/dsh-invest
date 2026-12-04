@@ -12,6 +12,7 @@
  */
 
 import type { Bar } from '../market/series.ts';
+import type { AssetClass } from '../market/ids.ts';
 import type { InstrumentRef } from './identity.ts';
 import type { DataKind, MarketCalendar, VenueDriver } from '../lake/driver.ts';
 import type { ExchangeCredentialField } from '../exchanges.ts';
@@ -95,6 +96,13 @@ export interface MarketDecl {
   readonly family: MarketFamily;
   /** perp / future / option 必填；其余家族不允许出现。 */
   readonly contract?: ContractSpec;
+  /**
+   * 这个市场的品种类别；缺省沿用 venue 的 `assetClass`。
+   *
+   * 一个 venue 可以同时提供多个市场（腾讯的 stock + etf），venue 级 `assetClass`
+   * 说不清 ETF 那一格，所以按市场覆盖。
+   */
+  readonly assetClass?: AssetClass;
   readonly display: LocalizedText;
   readonly symbols: SymbolGrammar;
   /** 市场级时钟；缺省 = 连续市场。 */

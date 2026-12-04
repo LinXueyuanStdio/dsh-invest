@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **`/catalog/refresh` 改收结构化目标**：请求体为
+  `{targets:[{venue, marketType, assetClass?}], force?}`，单目标也可用
+  `?venue=&marketType=&assetClass=&force=1`；宿主按 slot 声明解析，不再接受
+  `venue:market` 拼好的 slot id。市场可以声明自己的 `assetClass`（腾讯的 ETF
+  市场声明 `etf`），slot 状态与目录行都按市场记账。
+
 ### Fixed
 
 - **安静的订阅不再被自己的存活看门狗每 45 秒判死**：看门狗原先拿 `refresh` 当探针，

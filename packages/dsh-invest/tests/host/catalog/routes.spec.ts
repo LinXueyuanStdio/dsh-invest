@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { handleCatalogRoute, type CatalogResponseLike } from '../../../src/host/catalog/routes.ts';
 import type { CatalogService } from '../../../src/host/catalog/service.ts';
+import type { CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
+
+function slotDecl(patch: Partial<CatalogSlotDecl> = {}): CatalogSlotDecl {
+  return {
+    id: 'sse:etf',
+    venue: 'sse',
+    market: 'etf',
+    assetClass: 'etf',
+    title: { zh: '沪市 ETF', en: 'SSE ETFs' },
+    version: 1,
+    needs: ['ticker', 'assetClass'],
+    cadence: { kind: 'interval', softTtlMs: 60_000 },
+    retention: { softTtlMs: 60_000, hardTtlMs: 120_000, keepGenerations: 3 },
+    merge: { mode: 'single' },
+    limits: { maxRows: 1_000, maxBytes: 1_000_000, minRows: 1, allowEmpty: false },
+    ...patch,
+  };
+}
 
 function response(): CatalogResponseLike & { status: number; body: unknown } {
   const out = {
@@ -47,7 +65,7 @@ function service(): CatalogService {
     }),
     subscribe: () => () => {},
     registerVenue: () => () => {},
-    slotDecls: () => [],
+    slotDecls: () => [slotDecl()],
     slots: () => [],
     revision: () => 7,
     scheduler: () => ({ running: true, pending: 0, active: 0, queued: 0, inflight: 0, lastTickMs: 0 }),
@@ -91,7 +109,14 @@ describe('catalog routes', () => {
   });
 
   it('refresh 202，warm 只回报状态、不排队', async () => {
-    expect((await call('/catalog/refresh', 'POST', { slots: ['sse:etf'] })).status).toBe(202);
+    const refreshed = await call('/catalog/refresh', 'POST', {
+      targets: [{ venue: 'sse', marketType: 'etf', assetClass: 'etf' }],
+    });
+    expect(refreshed.status).toBe(202);
+    expect(refreshed.body.accepted).toEqual([
+      { slot: 'sse:etf', venue: 'sse', marketType: 'etf', assetClass: 'etf' },
+    ]);
+
     const calls: string[] = [];
     const fake = { ...service(), refresh: (slots: readonly string[]) => {
       calls.push(...slots);
@@ -103,6 +128,64 @@ describe('catalog routes', () => {
     expect(res.status).toBe(202);
     expect(calls).toEqual([]);
     expect((res.body as { warming: { running: boolean } }).warming.running).toBe(false);
+  });
+
+  it('refresh 接收 market 别名，assetClass 不匹配时跳过而不是乱刷', async () => {
+    const calls: string[] = [];
+    const fake = { ...service(), refresh: (slots: readonly string[]) => {
+      calls.push(...slots);
+      return { accepted: [...slots], skipped: [] };
+    } };
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/refresh', method: 'POST', body: {
+        targets: [
+          { venue: 'sse', market: 'etf', assetClass: 'equity' },
+          { venue: 'sse', market: 'etf', assetClass: 'etf' },
+        ],
+        force: true,
+      } } as never,
+      res,
+      '/catalog/refresh',
+      { service: fake },
+    );
+    expect(res.status).toBe(202);
+    expect(calls).toEqual(['sse:etf']);
+    expect((res.body as { skipped: Array<{ reason: string }> }).skipped.map((one) => one.reason))
+      .toEqual(['unknown-slot']);
+  });
+
+  it('refresh 也接受查询参数形式的单目标', async () => {
+    const refreshed = await call('/catalog/refresh?venue=sse&marketType=etf&assetClass=etf&force=1', 'POST');
+    expect(refreshed.status).toBe(202);
+    expect(refreshed.body.accepted).toEqual([
+      { slot: 'sse:etf', venue: 'sse', marketType: 'etf', assetClass: 'etf' },
+    ]);
+    expect((await call('/catalog/refresh?venue=sse&assetClass=nope', 'POST')).status).toBe(400);
+  });
+
+  it('refresh 从请求流读 JSON body，旧的 slots 串不再接受', async () => {
+    const text = JSON.stringify({ targets: [{ venue: 'sse', marketType: 'etf' }] });
+    const res = response();
+    await handleCatalogRoute(
+      {
+        url: 'http://localhost/catalog/refresh',
+        method: 'POST',
+        on(event: 'data' | 'end' | 'error', listener: (chunk?: unknown) => void) {
+          if (event === 'data') listener(Buffer.from(text));
+          if (event === 'end') listener();
+        },
+      },
+      res,
+      '/catalog/refresh',
+      { service: service() },
+    );
+    expect(res.status).toBe(202);
+    expect((res.body as { accepted: Array<{ slot: string }> }).accepted.map((one) => one.slot))
+      .toEqual(['sse:etf']);
+
+    const legacy = await call('/catalog/refresh?slots=sse:etf', 'POST');
+    expect(legacy.status).toBe(400);
   });
 
   it('alternatives 按结构化身份查目录，候选带上自己的市场段', async () => {
@@ -155,12 +238,15 @@ describe('catalog refresh workspace', () => {
     } };
     const res = response();
     await handleCatalogRoute(
-      { url: 'http://localhost/catalog/refresh?slots=sse:etf', method: 'POST' } as never,
+      { url: 'http://localhost/catalog/refresh', method: 'POST', body: {
+        targets: [{ venue: 'sse', marketType: 'etf' }],
+      } } as never,
       res,
       '/catalog/refresh',
       { service: base, workspace: '/workspace/a' },
     );
     expect(res.status).toBe(202);
     expect(seen?.workspace).toBe('/workspace/a');
+    expect(seen?.force).toBe(false);
   });
 });

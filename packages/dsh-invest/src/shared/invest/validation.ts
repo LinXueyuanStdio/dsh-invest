@@ -13,6 +13,7 @@
 import { InvestError } from './errors.ts';
 import { describeError } from '../errors.ts';
 import { marketKey, venueId, type MarketKey } from './identity.ts';
+import { isAssetClass } from '../market/ids.ts';
 import type { VenueManifest } from './manifest.ts';
 import type { StreamChannel, StreamSpec } from './stream.ts';
 import { DETAIL_SECTIONS } from '../detail.ts';
@@ -175,6 +176,9 @@ export function validateManifest(
     }
   };
   for (const decl of normalized.markets) {
+    if (decl.assetClass !== undefined && !isAssetClass(decl.assetClass)) {
+      invalid(`venue ${id} 的 markets[].assetClass 不是已知品种类别：${JSON.stringify(decl.assetClass)}`);
+    }
     if (decl.clock !== undefined) checkClock('markets[].clock', decl.clock);
     if (decl.clocks !== undefined) {
       if (!isPlainObject(decl.clocks)) invalid(`venue ${id} 的 markets[].clocks 必须是对象`);

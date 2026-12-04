@@ -2,19 +2,25 @@
  * `/dsh-invest/catalog/*` 的 HTTP 面。
  *
  * 只做参数校验与形状转换；搜索、快照、刷新都在 CatalogService。
+ * 刷新请求用结构化目标（`venue` + `marketType` + 可选 `assetClass`），由宿主按
+ * slot 声明解析，调用方不需要知道 `venue:market` 的拼接规则。
  *
  * @module dsh-invest/host/catalog/routes
  */
 
 import { ASSET_CLASSES, type AssetClass } from '../../shared/market/ids.ts';
-import type { CatalogRow } from '../../shared/invest/catalog.ts';
+import type { CatalogRefreshAccepted, CatalogRow, CatalogSlotDecl } from '../../shared/invest/catalog.ts';
 import { parseInstrumentRef } from '../../shared/invest/identity.ts';
+import { readBody, type HttpRequestLike as BodyRequestLike } from '../lake/http.ts';
 import type { CatalogService } from './service.ts';
 
 /** 请求面。 */
 export interface CatalogRequestLike {
   readonly url?: string;
   readonly method?: string;
+  /** 已解析的 JSON body；测试替身直接给这一项，生产走 `on` 读流。 */
+  readonly body?: unknown;
+  on?(event: 'data' | 'end' | 'error', listener: (chunk?: unknown) => void): void;
 }
 
 /** 响应面。 */
@@ -38,6 +44,179 @@ const ALTERNATIVES_LIMIT = 200;
 /** 一个事件的 outcome 上限:再多也不是一张叠加图能画下的量。 */
 const EVENT_ROWS_MAX = 500;
 const ALTERNATIVES_RESULT = 8;
+/** 刷新请求体上限；一份目标列表几十字节就够。 */
+const REFRESH_BODY_LIMIT = 64 * 1024;
+/** 一次刷新的目标上限，与 `venues` 查询参数同量级。 */
+const TARGETS_MAX = 128;
+/** 市场键的形状（`etf` / `linear-usdt` / `option-...-C`）。 */
+const MARKET_KEY = /^[a-z][A-Za-z0-9-]{0,63}$/;
+
+/** 刷新目标：调用方手里的结构化身份，不是拼好的 slot id。 */
+interface RefreshTarget {
+  readonly venue: string;
+  readonly marketType?: string;
+  readonly assetClass?: AssetClass;
+}
+
+/** 刷新请求体解析结果。 */
+interface RefreshTargets {
+  readonly targets: readonly RefreshTarget[];
+  readonly force: boolean;
+}
+
+/**
+ * 解析刷新请求体。
+ *
+ * 目标用 `venue` + `marketType`（市场键）+ 可选 `assetClass` 寻址；`market` 是
+ * `marketType` 的别名。slot id 由宿主按声明解析，调用方不需要知道拼接规则。
+ * @param payload - JSON body。
+ * @returns 目标列表与 force；形状不对时 undefined。
+ */
+function refreshTargetsOf(payload: unknown): RefreshTargets | undefined {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined;
+  const body = payload as Record<string, unknown>;
+  const raw = body['targets'];
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > TARGETS_MAX) return undefined;
+  if (body['force'] !== undefined && typeof body['force'] !== 'boolean') return undefined;
+
+  const targets: RefreshTarget[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
+    const record = item as Record<string, unknown>;
+    const venue = typeof record['venue'] === 'string' ? record['venue'].trim() : '';
+    if (!VENUE_ID.test(venue)) return undefined;
+
+    const marketRaw = record['market'];
+    const marketTypeRaw = record['marketType'];
+    if (typeof marketRaw === 'string' && typeof marketTypeRaw === 'string'
+      && marketRaw.trim() !== marketTypeRaw.trim()) return undefined;
+    const chosen = marketTypeRaw ?? marketRaw;
+    if (chosen !== undefined && typeof chosen !== 'string') return undefined;
+    const marketType = chosen === undefined ? undefined : chosen.trim();
+    if (marketType !== undefined && !MARKET_KEY.test(marketType)) return undefined;
+
+    const assetClassRaw = record['assetClass'];
+    if (assetClassRaw !== undefined && (typeof assetClassRaw !== 'string'
+      || !(ASSET_CLASSES as readonly string[]).includes(assetClassRaw.trim()))) return undefined;
+    const assetClass = assetClassRaw === undefined ? undefined : assetClassRaw.trim() as AssetClass;
+
+    targets.push({
+      venue,
+      ...(marketType === undefined ? {} : { marketType }),
+      ...(assetClass === undefined ? {} : { assetClass }),
+    });
+  }
+  return { targets, force: body['force'] === true };
+}
+
+/**
+ * 把目标解析成已注册的 slot 声明。
+ * @param targets - 结构化目标。
+ * @param decls - 当前已注册的 slot 声明。
+ * @returns 命中的声明与未命中的目标。
+ */
+function resolveTargets(
+  targets: readonly RefreshTarget[],
+  decls: readonly CatalogSlotDecl[],
+): { readonly slots: readonly CatalogSlotDecl[]; readonly skipped: readonly { target: RefreshTarget; reason: string }[] } {
+  const slots: CatalogSlotDecl[] = [];
+  const skipped: { target: RefreshTarget; reason: string }[] = [];
+  for (const target of targets) {
+    const matches = decls.filter((slot) =>
+      slot.venue === target.venue
+      && (target.marketType === undefined || slot.market === target.marketType)
+      && (target.assetClass === undefined || slot.assetClass === target.assetClass));
+    if (matches.length === 0) {
+      skipped.push({ target, reason: 'unknown-slot' });
+      continue;
+    }
+    slots.push(...matches);
+  }
+  return { slots, skipped };
+}
+
+/**
+ * 把被接受的 slot 声明投影成响应里的结构化身份。
+ * @param slots - 命中的声明。
+ * @param accepted - 协调器实际接受的 slot id。
+ * @returns 只含被接受项的结构化列表。
+ */
+function acceptedOf(
+  slots: readonly CatalogSlotDecl[],
+  accepted: readonly string[],
+): readonly Record<string, string>[] {
+  const wanted = new Set(accepted);
+  const seen = new Set<string>();
+  const rows: Record<string, string>[] = [];
+  for (const slot of slots) {
+    if (!wanted.has(slot.id) || seen.has(slot.id)) continue;
+    seen.add(slot.id);
+    rows.push({
+      slot: slot.id,
+      venue: slot.venue,
+      marketType: slot.market,
+      ...(slot.assetClass === undefined ? {} : { assetClass: slot.assetClass }),
+    });
+  }
+  return rows;
+}
+
+/**
+ * 读刷新请求体。
+ * @param req - 请求。
+ * @returns JSON 值；读不到或不是 JSON 时给出状态码与可读说明。
+ */
+async function refreshBodyOf(req: CatalogRequestLike): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly status: number; readonly message: string }> {
+  if (req.body !== undefined) return { ok: true, value: req.body };
+  const text = await readBody(req as BodyRequestLike, REFRESH_BODY_LIMIT);
+  if (text === undefined) return { ok: false, status: 413, message: `请求体超过 ${REFRESH_BODY_LIMIT / 1024} KB。` };
+  if (text.trim() === '') return { ok: false, status: 400, message: '缺少请求体。' };
+  try {
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false, status: 400, message: '请求体不是合法 JSON。' };
+  }
+}
+
+/** 查询参数形式的目标；区分「没有」与「有但不合法」。 */
+type QueryTarget =
+  | { readonly kind: 'target'; readonly target: RefreshTarget }
+  | { readonly kind: 'bad' };
+
+/**
+ * 从查询参数读一个目标。
+ *
+ * `?venue=tencent&marketType=etf&assetClass=etf&force=1` 与 JSON body 是同一套字段，
+ * 只是单目标时的简写。
+ * @param url - 请求 URL。
+ * @returns 目标、坏参数或 undefined（没有查询目标）。
+ */
+function queryTargetOf(url: URL): QueryTarget | undefined {
+  const venue = (url.searchParams.get('venue') ?? '').trim();
+  const marketRaw = url.searchParams.get('market');
+  const marketTypeRaw = url.searchParams.get('marketType');
+  const assetClassRaw = url.searchParams.get('assetClass');
+  if (venue === '' && marketRaw === null && marketTypeRaw === null && assetClassRaw === null) return undefined;
+  if (!VENUE_ID.test(venue)) return { kind: 'bad' };
+  if (marketRaw !== null && marketTypeRaw !== null && marketRaw.trim() !== marketTypeRaw.trim()) {
+    return { kind: 'bad' };
+  }
+  const chosen = marketTypeRaw ?? marketRaw;
+  const marketType = chosen === null ? undefined : chosen.trim();
+  if (marketType !== undefined && !MARKET_KEY.test(marketType)) return { kind: 'bad' };
+  const assetClass = assetClassRaw === null ? undefined : assetClassRaw.trim();
+  if (assetClass !== undefined && !(ASSET_CLASSES as readonly string[]).includes(assetClass)) {
+    return { kind: 'bad' };
+  }
+  return {
+    kind: 'target',
+    target: {
+      venue,
+      ...(marketType === undefined ? {} : { marketType }),
+      ...(assetClass === undefined ? {} : { assetClass: assetClass as AssetClass }),
+    },
+  };
+}
 
 function sendJson(res: CatalogResponseLike, status: number, body: unknown): void {
   res.statusCode = status;
@@ -249,27 +428,48 @@ export async function handleCatalogRoute(
       sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 POST。' });
       return true;
     }
-    let body: Record<string, unknown> = {};
-    try {
-      body = (req as { body?: unknown }).body as Record<string, unknown> ?? {};
-    } catch {
-      body = {};
+    const query = queryTargetOf(url);
+    let parsed: RefreshTargets | undefined;
+    if (query !== undefined) {
+      if (query.kind === 'bad') {
+        sendJson(res, 400, { code: 'bad-args', message: 'venue / marketType / assetClass 不合法。' });
+        return true;
+      }
+      const force = url.searchParams.get('force');
+      parsed = {
+        targets: [query.target],
+        force: force === '1' || force === 'true',
+      };
+    } else {
+      const body = await refreshBodyOf(req);
+      if (!body.ok) {
+        sendJson(res, body.status, { code: body.status === 413 ? 'payload-too-large' : 'bad-args', message: body.message });
+        return true;
+      }
+      parsed = refreshTargetsOf(body.value);
     }
-    const queryVenues = (url.searchParams.get('venues') ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '');
-    const querySlots = (url.searchParams.get('slots') ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '');
-    const bodySlots = Array.isArray(body['slots']) ? body['slots'].filter((one): one is string => typeof one === 'string') : [];
-    const slots = [...new Set([...queryVenues, ...querySlots, ...bodySlots])];
-    if (slots.length === 0) {
-      sendJson(res, 400, { code: 'bad-args', message: '缺少 slots/venues。' });
+    if (parsed === undefined) {
+      sendJson(res, 400, {
+        code: 'bad-args',
+        message: 'targets 必须是非空数组，每项给 venue，可选 marketType / market 与 assetClass。',
+      });
       return true;
     }
-    const force = url.searchParams.get('force') === '1' || body['force'] === true;
-    const accepted = service.refresh(slots, {
-      force,
-      ...(deps.workspace === undefined ? {} : { workspace: deps.workspace }),
-    });
+    const resolved = resolveTargets(parsed.targets, service.slotDecls());
+    const ids = [...new Set(resolved.slots.map((slot) => slot.id))];
+    const accepted: CatalogRefreshAccepted = ids.length === 0
+      ? { accepted: [], skipped: [] }
+      : service.refresh(ids, {
+        force: parsed.force,
+        ...(deps.workspace === undefined ? {} : { workspace: deps.workspace }),
+      });
     sendJson(res, 202, {
-      ok: true, ...accepted,
+      ok: true,
+      accepted: acceptedOf(resolved.slots, accepted.accepted),
+      skipped: [
+        ...resolved.skipped,
+        ...accepted.skipped.map((one) => ({ slot: one.slot, reason: one.reason })),
+      ],
       warming: statusBody(service)['warming'],
     });
     return true;
