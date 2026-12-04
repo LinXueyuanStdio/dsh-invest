@@ -155,29 +155,6 @@ export interface ParsedInstrument {
   readonly market?: string;
 }
 
-/**
- * 把 `instrumentId` 解析成 venue + ticker。
- *
- * venue 统一小写。**没有冒号的一律不合法**:端点必须由标的自己携带,不在读取期
- * 补一个全局默认值。
- * @param raw - 文档里的 instrumentId。
- * @returns 解析结果;空串或缺 venue 时 undefined。
- */
-export function parseInstrument(raw: string): ParsedInstrument | undefined {
-  /*
-   * 用 parseInstrumentRef 而不是只切第一个冒号:`BINANCE:spot:BTC/USDT` 的市场段
-   * 必须拆出来,否则 ticker 会变成 `SPOT:BTC/USDT`,名字格和取数都会带着它。
-   * 全局市场词表认识 spot/perp/swap 这些键;不认识的冒号(ccxt 的 `BTC/USDT:USDT`)
-   * 原样留在 ticker 里。
-   */
-  const parsed = parseInstrumentRef(raw);
-  if (parsed === undefined) return undefined;
-  return {
-    venue: parsed.venue,
-    ticker: parsed.ticker.toUpperCase(),
-    ...(parsed.market === undefined ? {} : { market: parsed.market }),
-  };
-}
 
 /** 作用域 → 工作区线索(全局自选用 `~/.dsh/invest/settings.json`)。 */
 function hintsFor(scope: WatchlistScope): { cwd: string } {
@@ -471,15 +448,21 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
       const labels = query.labels;
       const settled = await Promise.allSettled(query.instrumentIds.map(async (raw) => {
         const id = String(raw);
-        const parsed = parseInstrument(id);
-        if (parsed === undefined) throw new Error(`instrumentId 不合法(应写成 venue:ticker):${id}`);
+        /*
+         * 直接拿结构化的 venue/market/ticker:`VENUE[:MARKET]:TICKER` 的市场段在
+         * 这里拆掉,不再经过一层只切第一个冒号的包装函数。
+         */
+        const parsed = parseInstrumentRef(id);
+        if (parsed === undefined) throw new Error(`instrumentId 不合法(应写成 venue[:market]:ticker):${id}`);
         const identity = stored.get(id);
         const provider = identity?.provider?.trim();
         const market = identity?.market?.trim();
         const quote = await quoteOf(feed, {
           venue: provider === undefined || provider === '' ? parsed.venue : provider,
-          ticker: parsed.ticker,
-          ...(market === undefined || market === '' ? {} : { market }),
+          ticker: parsed.ticker.toUpperCase(),
+          ...(market !== undefined && market !== ''
+            ? { market }
+            : parsed.market === undefined ? {} : { market: parsed.market }),
         }, id, fetchedAt, warn, options.catalog);
         const labelName = labels?.[id]?.name?.trim();
         return labelName === undefined || labelName === ''
