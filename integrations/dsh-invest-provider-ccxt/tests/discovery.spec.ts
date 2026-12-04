@@ -42,6 +42,12 @@ describe('discoverExchanges', () => {
   /** 执行方法全为 false 的 `has` 子集:只有行情能力的假交易所。 */
   const NO_METHODS = {
     createOrder: false,
+    createStopOrder: false,
+    createStopLimitOrder: false,
+    createStopMarketOrder: false,
+    createTakeProfitOrder: false,
+    createTrailingPercentOrder: false,
+    createPostOnlyOrder: false,
     cancelOrder: false,
     fetchBalance: false,
     fetchPositions: false,
