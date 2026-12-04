@@ -100,11 +100,14 @@ async function capture(
     const viewport = page.viewportSize();
     if (box === null || viewport === null) throw new Error('裁剪起点不可见');
     const end = clipTo === undefined ? undefined : await clipTo.boundingBox({ timeout: 20_000 });
-    const bottom = end === null || end === undefined ? viewport.height : end.y - 12;
+    const top = box.y;
+    const bottom = end === null || end === undefined
+      ? (clipHeight === undefined ? viewport.height : box.y + clipHeight + 12)
+      : end.y - 12;
     // 从内容列起裁，避免把左侧导航截成半截。
     const left = Math.max(0, box.x - 24);
     return page.screenshot({
-      clip: { x: left, y: box.y, width: viewport.width - left, height: Math.max(0, bottom - box.y) },
+      clip: { x: left, y: top, width: viewport.width - left, height: Math.max(0, bottom - top) },
     });
   }
   if (target === 'viewport') return page.screenshot();
@@ -154,13 +157,14 @@ async function openPlugin(page: Page): Promise<void> {
     if (await plugins.click({ timeout: 3_000 }).then(() => true, () => false)) break;
     await page.waitForTimeout(500);
   }
-  const card = page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first();
+  // 用户装的是组合包 dsh-invest-workbench；核心插件的详情页不是要拍的界面。
+  const card = page.getByText(/^DSH Invest Workbench$|^大烧货投资$/u).first();
   await expect(card).toBeVisible({ timeout: 20_000 });
   await card.click({ timeout: 10_000 });
   await expect(page.getByTestId('settings-board')).toBeVisible({ timeout: 20_000 });
-  // 插件元数据是异步读的，骨架屏会拍成一张只有灰条的图。
-  await page.getByText(/Get started|开始使用/).first().waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
-  await page.waitForTimeout(800);
+  // 插件元数据与组件是异步读的，骨架屏会拍成一张只有灰条的图。
+  await page.getByText(/Workbench preferences|工作台偏好/u).first().waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+  await page.waitForTimeout(1200);
 }
 
 /** 打开设置对话框并切到某个分区。 */
