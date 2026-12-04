@@ -519,8 +519,17 @@ useIntradaySeries(
   1m 读成功后调 `watchIntraday`（旁路失败不影响读）。
 - 自选的 `sparkAverage` 由 `bar-quotes.ts` 用同一份 `vwapOf` 算；只有分钟线带
   `quoteVolume` 时才给，小时线退路不给。
+- 入口事件监听在 `document` 上按「目标就是本图的 workspace host」认领：Vela 的
+  host 可能是 portal，不在 `.dsh-invest-chart-root` 里；页面根容器仍作兜底。
+- 分时视图在自身作用域内钉住深色画布的调色板（`--dsw-alias-label-*` 等）：宿主页面
+  可能是浅色，直接继承会让深色画布上的文字变成近黑。视图还有最新点圆点/右侧价格
+  标签、十字线左右轴标签、时间轴游标标签；无昨收时右轴整列不画。
 - 已跑的相关用例：shared/venue-session、host 的 session/routes/intraday-watch/
-  bar-quotes、client 的 chart page/extensions/intraday-\*/detail/view、watchlist 的
-  grid/grid-render；核心与 watchlist 的 build（含类名覆盖）通过。
-- **未跑**：Playwright e2e 与真实上游到端（含美股 `trends2` 时区复核）；这两项需要
-  运行中的 DSH 实例与网络。
+  bar-quotes、client 的 chart page/extensions/intraday-\*/detail/view/live/entry、
+  watchlist 的 grid/grid-render；核心与 watchlist 的 build（含类名覆盖）通过。
+- **e2e 已跑**：`e2e/packages/chart/17-intraday.spec.ts`（route 拦截 1m/1d；截图
+  `us20-intraday.png`/`us20-intraday-view.png`/`us20-intraday-cached.png`）。断言：
+  1m 请求带结构化 `venue/ticker` 且无 `instrument`；视图 ready、价格线 >2 点、
+  时间刻度含 15:00；休市刷新由文档恢复模式，前端缓存命中，0 次新增 1m 请求。
+- 真实上游到端（含美股 `trends2` 时区复核）仍需一次联网手测；e2e 用 route 替身，
+  不覆盖东财真实 `trends2`。
