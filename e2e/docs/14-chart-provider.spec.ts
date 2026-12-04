@@ -13,6 +13,6 @@ test.describe('US-DOCS 14-chart-provider 图表接缝', () => {
     // 共享工作区会恢复上一张图的详情面板，它会压住工具栏右侧。
     await closeDetail(page);
     await page.waitForTimeout(600);
-    await docShot(page, testInfo, '14-chart-provider', { clipHeight: 200 });
+    await docShot(page, testInfo, '14-chart-provider', { clipHeight: 420 });
   });
 });

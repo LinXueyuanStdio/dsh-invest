@@ -5,8 +5,8 @@ description: 宿主注册的只读与写入路由清单。
 
 {/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
 
-<Frame caption="设置 → 关于：版本、构建与链接。">
-  ![设置 → 关于：版本、构建与链接。](./_screenshots/21-http-routes.png)
+<Frame caption="插件页：版本与入口。">
+  ![插件页：版本与入口。](./_screenshots/21-http-routes.png)
 </Frame>
 
 宿主注册的 `/dsh-invest/*` 路由，来自构建期生成的 `packages/dsh-invest/src/generated/http-route-index.ts`。路径按字典序排列；同一路径下按方法排列。
@@ -151,4 +151,4 @@ description: 宿主注册的只读与写入路由清单。
 | POST | `/dsh-invest/watchlist` |
 | PUT | `/dsh-invest/watchlist` |
 | GET | `/dsh-invest/watchlist/fields` |
-| GET | `/dsh-invest/watchlist/quotes` |
+| POST | `/dsh-invest/watchlist/quotes` |

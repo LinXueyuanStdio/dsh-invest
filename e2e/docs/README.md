@@ -36,7 +36,7 @@
 | `18-venues` | `venues.mdx` | 提供商列表 |
 | `19-provider-manifest-fields` | `provider-manifest-fields.mdx` | provider 字段 |
 | `20-actions` | `actions.mdx` | 策略页动作入口 |
-| `21-http-routes` | `http-routes.mdx` | 设置 → 关于 |
+| `21-http-routes` | `http-routes.mdx` | 插件页版本与入口 |
 | `22-config` | `config.mdx` | 设置 → 通用 |
 
 ## 跑
