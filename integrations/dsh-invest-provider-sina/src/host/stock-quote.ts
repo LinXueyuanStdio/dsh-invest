@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-sina/host/stock-quote
  */
 
-import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow } from 'dsh-invest';
+import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow, StreamTicker } from 'dsh-invest';
 import { USER_AGENT } from '../shared/datasets.ts';
 import { sinaStockAccepts } from '../shared/stock.ts';
 import { assignmentMap, gbkText } from './datasets.ts';
@@ -19,6 +19,34 @@ function numberOf(value: string | undefined): number | undefined {
   if (value === undefined || value.trim() === '') return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * 一根 A 股行情字段 → `StreamTicker`（WS 与 quote 共用同一套列序）。
+ * @param fields - `hq_str` 逗号分隔字段。
+ * @returns 最新价/昨收/开高低/量额/时间；价格或昨收缺失时 undefined。
+ */
+export function stockTickerOf(fields: readonly string[] | undefined): StreamTicker | undefined {
+  if (fields === undefined) return undefined;
+  const last = numberOf(fields[3]);
+  const prevClose = numberOf(fields[2]);
+  if (last === undefined || last <= 0 || prevClose === undefined || prevClose <= 0) return undefined;
+  const open = numberOf(fields[1]);
+  const high = numberOf(fields[4]);
+  const low = numberOf(fields[5]);
+  const baseVolume = numberOf(fields[8]);
+  const quoteVolume = numberOf(fields[9]);
+  return {
+    last,
+    prevClose,
+    changePct: ((last - prevClose) / prevClose) * 100,
+    ...(open === undefined ? {} : { open }),
+    ...(high === undefined ? {} : { high }),
+    ...(low === undefined ? {} : { low }),
+    ...(baseVolume === undefined ? {} : { baseVolume }),
+    ...(quoteVolume === undefined ? {} : { quoteVolume }),
+    timestamp: timeOf(fields[30], fields[31]) ?? Date.now(),
+  };
 }
 
 /** `YYYY-MM-DD` + `HH:mm:ss`（北京时间）→ epoch。 */

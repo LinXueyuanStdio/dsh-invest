@@ -558,7 +558,15 @@ useIntradaySeries(
   进入 `vwapOf`；Tiingo/Alpaca 没有成交额，视图明确显示 `Avg —`，不伪造。
 - **`sina.cn` 补齐为完整 A 股源**：history（1m–1w，1m 带 amount）+ catalog
   （`Market_Center.getHQNodeDataSimple` 的 `hs_a`，只收 sh/sz）+ quote
-  （`hq.sinajs.cn`，GBK；价格/昨收/量额/开高低）；没有 stream，实时仍走宿主的
-  HTTP 回退，分时视图会标「实时不可用」。
+  （`hq.sinajs.cn`，GBK；价格/昨收/量额/开高低）+ **stream**。
+- **A 股 stream**（`stock-stream.ts`）：
+  - `ticker`：上游 WS `wss://w.sinajs.cn/wskt?list=sh600519`，一条连接一个标的；
+    帧映射成 `StreamTicker`（价/昨收/开高低/量额/时间）；
+  - `bars`：provider 自己每 5s 轮询 1m history（`limit: 4`），只发内容变化的 bar，
+    帧形状 `{time,open,high,low,close,volume,quoteVolume}`；不把 `push` 声明成
+    true（它确实是轮询），但浏览器只收 Hub 帧、不再发 GET；
+  - `connKey` 带通道 + 标的，`unwatch: true`；`bars` 的 period 规范化 `1`→`1m`；
+  - 开盘时后端 `intraday-watch` 会因为 `bars` 通道存在而起 watch，收盘后的
+    分时视图仍只读历史。实时 e2e 需要 A 股开盘，当前只做了单元测试。
 - A 股自选列真实 e2e：`24-spark-sina.spec.ts`（13.8s）——`sina.cn:sh600519` 走势格
   价格线 + 虚线均价都在。
