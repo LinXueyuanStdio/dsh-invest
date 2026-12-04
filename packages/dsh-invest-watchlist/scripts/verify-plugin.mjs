@@ -59,7 +59,7 @@ if (files !== null) {
   const leaked = files.filter((one) => one.endsWith('.map') || one.startsWith('src/') || one.startsWith('scripts/') || one.startsWith('vendor/') || one.startsWith('tests/'));
   check(leaked.length === 0, '包里不含 sourcemap / 源码 / vendor / 测试', leaked.join(', '));
   const notices = await readFile(new URL('../THIRD-PARTY-NOTICES.md', import.meta.url), 'utf8');
-  check(notices.includes('Highcharts'), 'THIRD-PARTY-NOTICES 写了 Highcharts credit');
+  check(notices.includes('Glide Data Grid'), 'THIRD-PARTY-NOTICES 写了 Glide Data Grid 的许可证');
   console.log(`  · 包内容 ${files.length} 个文件`);
 }
 

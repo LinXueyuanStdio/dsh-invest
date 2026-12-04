@@ -7,14 +7,13 @@
  *  2. 主题令牌只用宿主声明过的名字,并且都带 fallback(读不到时仍有可读颜色);
  *  3. 响应式走容器查询,不用视口 media:侧栏宽度跟随折叠/拖拽,而视口不动。
  *
- * Grid Lite 自己的 `.hcg-*` 规则从 vendor 的样式表注入(它是库的命名空间),
- * 这里只覆盖颜色/边框,让表格跟随宿主主题。
+ * Glide Data Grid 的样式表由构建打进产物,这里只覆盖主题色与布局。
  *
  * @module dsh-invest-watchlist/client/styles
  */
 
 /*
- * Grid Lite 的样式表在构建时由 `scripts/build-config.mjs` 以字符串注入(define)。
+ * Glide 的样式表在构建时由 `scripts/build-config.mjs` 以字符串注入(define)。
  * 运行时零 CDN;测试环境没有 define,退回空串(只影响样式,不影响行为)。
  */
 declare const __GRID_CSS__: string;
@@ -575,29 +574,17 @@ const CSS = `
   scrollbar-color: var(--wl-border) transparent;
 }
 
-/*
- * Grid 的横/纵滚动都在它自己的 tbody 上(见 grid-table.tsx 的注释),实际出现滚动条
- * 的是这个元素,不是外面的 .table。两条都写同一套尺寸,别让其中一条退化回默认。
- */
-.dsh-invest-watchlist-grid .hcg-table > tbody {
-  scrollbar-width: thin;
-  scrollbar-color: var(--wl-border) transparent;
-}
-
-.dsh-invest-watchlist-table::-webkit-scrollbar,
-.dsh-invest-watchlist-grid .hcg-table > tbody::-webkit-scrollbar {
+.dsh-invest-watchlist-table::-webkit-scrollbar {
   width: 9px;
   height: 9px;
 }
 
-.dsh-invest-watchlist-table::-webkit-scrollbar-thumb,
-.dsh-invest-watchlist-grid .hcg-table > tbody::-webkit-scrollbar-thumb {
+.dsh-invest-watchlist-table::-webkit-scrollbar-thumb {
   background: var(--wl-border);
   border-radius: 5px;
 }
 
-.dsh-invest-watchlist-table::-webkit-scrollbar-track,
-.dsh-invest-watchlist-grid .hcg-table > tbody::-webkit-scrollbar-track {
+.dsh-invest-watchlist-table::-webkit-scrollbar-track {
   background: transparent;
 }
 
@@ -606,39 +593,7 @@ const CSS = `
   width: 100%;
   height: 100%;
   min-height: 120px;
-  --hcg-font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
-  --hcg-cell-font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-  --hcg-cell-font-size: 12px;
-  --hcg-cell-color: var(--wl-text);
-  --hcg-cell-background: transparent;
-  --hcg-row-background: transparent;
-  --hcg-background: transparent;
-  --hcg-border-color: var(--wl-border);
-  /*
-   * 表头不铺底色:在面板底色上再压一层更深的色块只是噪音,表头与表体之间已经有
-   * 一条 border 分隔。允许透明 —— 表头是独立的 thead,不压在滚动行上面。
-   */
-  --hcg-header-background: transparent;
-  --hcg-header-color: var(--wl-text-mute);
-  --hcg-header-font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
-  --hcg-header-font-size: 10px;
-  --hcg-header-font-weight: 500;
-  --hcg-header-row-border-color: var(--wl-border);
-  --hcg-row-border-color: var(--wl-border);
-  --hcg-cell-hover-background: var(--wl-bg-hover);
-  --hcg-cell-hover-color: var(--wl-text);
-  --hcg-cell-hovered-row-background: var(--wl-bg-hover);
-  --hcg-cell-hovered-row-color: var(--wl-text);
-  /* 键盘焦点环用本插件强调色,而不是 Grid 的默认蓝。 */
-  --hcg-focus-ring-color: var(--wl-accent);
-  /* 自选表不是卡片:Grid 默认的 5px 圆角会让表头两角凭空变圆。 */
-  --hcg-border-radius: 0;
 }
-
-/*
- * 读屏摘要:Glide 的 canvas 不产出可读文本,行数只能由这里补一条 aria-live。
- * 视觉上隐藏,但保持可访问树里存在(clip 方案比 display:none 可靠)。
- */
 
 .dsh-invest-watchlist-grid-sticky-section {
   position: absolute;
@@ -654,125 +609,6 @@ const CSS = `
   font-weight: 600;
   border-bottom: 1px solid var(--wl-border);
   pointer-events: none;
-}
-
-.dsh-invest-watchlist-grid-caption {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-.dsh-invest-watchlist-grid .hcg-container,
-.dsh-invest-watchlist-grid .hcg-theme-default {
-  --hcg-color: var(--wl-text);
-  --hcg-background: transparent;
-  --hcg-cell-color: var(--wl-text);
-  --hcg-cell-background: transparent;
-  --hcg-row-background: transparent;
-  --hcg-row-even-background: transparent;
-  --hcg-row-hover-background: var(--wl-bg-hover);
-  --hcg-cell-hover-background: var(--wl-bg-hover);
-  --hcg-cell-hovered-row-background: var(--wl-bg-hover);
-  --hcg-table-background: transparent;
-  --hcg-border-color: var(--wl-border);
-  --hcg-row-border-color: var(--wl-border);
-  --hcg-header-background: transparent;
-  --hcg-header-color: var(--wl-text-mute);
-  --hcg-header-row-border-color: var(--wl-border);
-  color: var(--wl-text);
-  background: transparent;
-}
-
-.dsh-invest-watchlist-grid .hcg-container {
-  height: 100%;
-}
-
-/*
- * 读屏摘要:Glide 的 canvas 不产出可读文本,行数只能由这里补一条 aria-live。
- * 视觉上隐藏,但保持可访问树里存在(clip 方案比 display:none 可靠)。
- */
-.dsh-invest-watchlist-grid-caption {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-.dsh-invest-watchlist-grid .hcg-container,
-.dsh-invest-watchlist-grid .hcg-table,
-.dsh-invest-watchlist-grid .hcg-table thead,
-.dsh-invest-watchlist-grid .hcg-table thead tr,
-.dsh-invest-watchlist-grid .hcg-table thead th {
-  border-radius: 0 !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table,
-.dsh-invest-watchlist-grid .hcg-table thead,
-.dsh-invest-watchlist-grid .hcg-table tbody,
-.dsh-invest-watchlist-grid .hcg-table tr,
-.dsh-invest-watchlist-grid .hcg-table td {
-  background-color: transparent !important;
-  border-color: var(--wl-border) !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table thead th {
-  background-color: transparent !important;
-  color: var(--wl-text-mute) !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table td {
-  color: var(--wl-text);
-}
-
-.dsh-invest-watchlist-grid .hcg-credits-text {
-  color: var(--wl-text-mute) !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table tbody td {
-  height: 40px !important;
-  padding: 0 8px;
-  border-color: var(--wl-border) !important;
-  border-right: 0 !important;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  /* 列的真实最小宽度在列定义里(grid.ts 的 COLUMN_MIN_WIDTHS,唯一一处)。 */
-  min-width: 0;
-  white-space: nowrap;
-  /* 数字被裁时给省略号等于告诉用户「后面还有」;列宽已经保证放得下,这里只兜底。 */
-  text-overflow: clip !important;
-}
-
-.dsh-invest-watchlist-grid.is-compact .hcg-table tbody td {
-  height: 26px !important;
-}
-
-/*
- * 分组标题行。
- *
- * Grid Lite 的 table-layout 是 fixed,没有 colspan 的公开面;标题值写在第一个
- * 可见列里,其余单元格隐藏,第一列改成 block + 100% 宽撑满整行。行高
- * 不在这里改 —— 虚拟化按第一行实测高度排版,任何行高差异都会让滚动错位。
- */
-.dsh-invest-watchlist-grid tr.is-section > td {
-  display: none !important;
-}
-
-.dsh-invest-watchlist-grid tr.is-section > td:first-child {
-  display: block !important;
-  width: 100% !important;
-  background-color: var(--wl-bg-hover) !important;
-  overflow: visible;
 }
 
 .dsh-invest-watchlist-section-head {
@@ -794,162 +630,6 @@ const CSS = `
   font-size: 10px;
   font-weight: 500;
   letter-spacing: 0;
-}
-
-.dsh-invest-watchlist-grid .hcg-table thead th {
-  height: 30px !important;
-  padding: 0 8px;
-  background: transparent !important;
-  border-color: var(--wl-border) !important;
-  border-right: 0 !important;
-  color: var(--wl-text-mute) !important;
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  min-width: 0;
-  white-space: nowrap;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-
-.dsh-invest-watchlist-grid .hcg-table thead th .hcg-header-cell-content {
-  white-space: nowrap;
-  text-overflow: clip;
-}
-
-/*
- * 表头排序:可点的列显示指针,当前排序列在标题后面带一枚 ▲/▼。
- * 箭头是 GridTable 插进 .hcg-header-cell-content 的真实元素(不是 ::after)——
- * 读屏/测试与可见性走同一条路径,也省得跟 Grid 的表头重绘抢伪元素。
- */
-.dsh-invest-watchlist-grid .hcg-table thead th.is-sortable {
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-grid .hcg-table thead th.is-sortable:hover {
-  color: var(--wl-text) !important;
-}
-
-/* 键盘焦点:表头是 Tab 可到的按钮语义,焦点环必须看得见。 */
-.dsh-invest-watchlist-grid .hcg-table thead th.is-sortable:focus-visible {
-  outline: 2px solid var(--wl-accent);
-  outline-offset: -2px;
-  color: var(--wl-text) !important;
-}
-
-.dsh-invest-watchlist-sort-caret {
-  margin-left: 3px;
-  color: var(--wl-accent);
-  font-size: 8px;
-  line-height: 1;
-  vertical-align: middle;
-}
-
-/*
- * 点一下数字就留下的那一圈蓝框是 Grid 的单元格焦点环(box-shadow: inset ...):
- * 它表达的是「焦点在这个格子上」,而用户读到的是「这个格子被选中了」。选中由行
- * 样式(is-selected + 左侧竖条)表达;键盘焦点由网格容器上的 :focus-visible 环
- * 表达,所以这里把单元格的框整个去掉。
- */
-.dsh-invest-watchlist-grid .hcg-table tbody .hcg-cell:focus,
-.dsh-invest-watchlist-grid .hcg-table tbody .hcg-cell:focus-visible {
-  box-shadow: none !important;
-  outline: none !important;
-}
-
-/* 数值列的数字与表头同向(右对齐):表头左对齐、数字右对齐时列会读歪。 */
-.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:price"] .hcg-header-cell-content,
-.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:pct"] .hcg-header-cell-content,
-.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:chg"] .hcg-header-cell-content,
-.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:amount"] .hcg-header-cell-content,
-.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:turnover"] .hcg-header-cell-content,
-.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:vr"] .hcg-header-cell-content,
-.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:funding"] .hcg-header-cell-content {
-  text-align: right;
-}
-
-/* 第一列吸附:横向滚动时名称一直在。背景必须不透明。 */
-.dsh-invest-watchlist-grid .hcg-table > tbody > tr {
-  /*
-   * 库把行设成 overflow:hidden —— 那会让最近的滚动祖先变成行自己,td 的
-   * position:sticky 就永远不生效。横向滚动由 tbody/视口承担,行不需要裁剪。
-   */
-  overflow: visible;
-}
-
-.dsh-invest-watchlist-grid .hcg-table tbody td:first-child,
-.dsh-invest-watchlist-grid .hcg-table thead th:first-child {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: var(--wl-surface) !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table thead th:first-child {
-  z-index: 3;
-  /*
-   * 表头其余格子是透明的,但吸附的这一格不能:横向滚动时右侧表头会从它底下滑过。
-   * 用面板自己的底色(= 看起来和透明一样,面板换了主题也跟着换)。
-   */
-  background: var(--wl-surface) !important;
-  /*
-   * 表头整体被 Grid 用 translateX(-scrollLeft) 平移,平移之后这里的 sticky 就不再生效
-   * (thead 不是滚动口)。反向抵消同一个偏移,名称列的表头才和名称列的数据格一起粘住。
-   * 变量由 GridTable 在 tbody 的 scroll 上写。
-   */
-  transform: translateX(var(--wl-sticky-x, 0px));
-}
-
-.dsh-invest-watchlist-grid .hcg-table tbody tr:hover td {
-  /* 只能改 background-color:background 简写会把 spark 的内联 background-image 清掉。 */
-  background-color: var(--wl-bg-hover) !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td {
-  background-color: rgba(77, 107, 254, 0.12) !important;
-  background-color: color-mix(in srgb, var(--wl-accent) 14%, transparent) !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td:first-child {
-  box-shadow: inset 2px 0 0 var(--wl-accent);
-}
-
-/*
- * 吸附列上的 hover/选中底色不能是半透明的 color-mix(…, transparent):横滚时
- * 下面的数字会透出来。这里把同一份色叠到不透明的 --wl-surface 上。
- */
-.dsh-invest-watchlist-grid .hcg-table tbody tr:hover td:first-child,
-.dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td:first-child {
-  background-color: color-mix(in srgb, var(--wl-text) 7%, var(--wl-surface)) !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td:first-child {
-  background-color: color-mix(in srgb, var(--wl-accent) 14%, var(--wl-surface)) !important;
-}
-
-.dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td {
-  background-color: rgba(77, 107, 254, 0.08) !important;
-}
-
-/*
- * 只有**键盘**焦点才在行里画左侧竖条。鼠标点过的行由 is-selected 画同一条竖条;
- * 不加 :has(:focus-visible) 的话点一下就同时出现「选中」与「焦点」两条一模一样的
- * 标记,分不清哪个是选中的票。单元格自己的焦点框已在上面的覆盖里去掉。
- *
- * :has 挂在 grid 根上时,每次样式重算都要扫过整张表的每个 cell;挂在
- * tr:focus-within 之后,只有含焦点的那一行需要做后代检查。自选页每 5 秒整表
- * 刷一次行情,祖先级 :has 的扫描成本会跟着重算次数乘起来。
- * (这不是当前卡顿的主因:页面上其他 130+ 条 :has 规则才是,单独删掉本条无可测
- * 差异。收窄它只是为了不继续放大。)
- */
-.dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within:has(.hcg-cell:focus-visible) td:first-child {
-  box-shadow: inset 2px 0 0 var(--wl-accent);
-}
-
-.dsh-invest-watchlist-grid .hcg-table tbody tr {
-  cursor: default;
 }
 
 .dsh-invest-watchlist-name {
@@ -3198,24 +2878,6 @@ const CSS = `
   .dsh-invest-watchlist-empty-action {
     min-height: 40px;
     padding: 0 12px;
-  }
-
-  /*
-   * 表头也是点按目标(点一下换排序)。紧凑密度在触屏上跟舒适密度同高:
-   * 26px 的行相邻只有 26px,点错一行就是选错一只票。
-   */
-  .dsh-invest-watchlist-grid .hcg-table thead th {
-    height: 40px !important;
-    font-size: 11px;
-  }
-
-  .dsh-invest-watchlist-grid.is-compact .hcg-table tbody td {
-    height: 40px !important;
-  }
-
-  /* 长按由 GridTable 接管(开行菜单):别让 iOS 的放大镜与分享浮层来抢同一次长按。 */
-  .dsh-invest-watchlist-grid .hcg-table tbody tr {
-    -webkit-touch-callout: none;
   }
 
   /* 分栏只在 ≥640 的面板里出现;10px 的抓握区对触屏太窄,线本身仍是一条。 */
