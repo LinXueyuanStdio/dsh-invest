@@ -34,8 +34,7 @@ import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxal
 import type { WidgetContext } from '@luxalgo/vela/plugin';
 import { describeError } from '../../shared/errors.ts';
 import { venueClockOf, venueStreamChannelsOf, venueTimeframesOf } from '../chart/venue-timeframes.ts';
-import { OPEN_INTRADAY_EVENT, setIntradaySupport } from '../chart/intraday-entry.ts';
-import { IntradayView } from './intraday-view.tsx';
+import { setIntradayContext, setIntradaySupport } from '../chart/intraday-entry.ts';
 import { translatorFor } from '../i18n.ts';
 import type { IntradaySubject } from '../../shared/invest/intraday.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
@@ -97,6 +96,8 @@ export interface DetailChartHandle {
   addIndicator?(type: string): void;
   /** 把「这个 workspace host 支不支持分时」写进入口表并刷新动作。 */
   setIntradaySupport?(supported: boolean): void;
+  /** 分时的 subject/clock：动作取昨收用，不解析符号串。 */
+  setIntradayContext?(context: { readonly subject: IntradaySubject; readonly clock?: VenueClock }): void;
   /** Vela workspace 的根元素（分时事件的源）；没有时 undefined。 */
   workspaceHost?(): HTMLElement | undefined;
 }
@@ -561,6 +562,14 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
         // 旧 workspace 没有 context()/refreshActions 时只少一个入口。
       }
     },
+    setIntradayContext(context) {
+      try {
+        setIntradayContext(workspace.context().host, context);
+        workspace.refreshActions();
+      } catch {
+        // 同上。
+      }
+    },
     workspaceHost() {
       try {
         return workspace.context().host;
@@ -676,10 +685,8 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const [fetchedTimeframes, setFetchedTimeframes] = useState<readonly string[] | undefined>(undefined);
   const [timeframesReady, setTimeframesReady] = useState(props.supportedTimeframes !== undefined);
   const [currentTimeframe, setCurrentTimeframe] = useState<string>(DEFAULT_PERIOD);
-  const [intraday, setIntraday] = useState(false);
   const [intradayMeta, setIntradayMeta] = useState<{
     readonly clock?: VenueClock;
-    readonly channels?: readonly StreamChannel[];
     readonly supported: boolean;
   }>({ supported: false });
   const intradaySupportedRef = useRef(false);
@@ -715,42 +722,29 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     ...(target?.market === undefined ? {} : { market: target.market }),
     ...(target?.assetClass === undefined ? {} : { type: target.assetClass }),
   };
-  const intradayT = useMemo(() => translatorFor(locale), [locale]);
 
   // 分时的 venue 元数据：时钟/通道/1m 支持；写进入口表。
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
       venueClockOf(venue, locale),
-      venueStreamChannelsOf(venue, locale),
       venueTimeframesOf(venue, locale),
-    ]).then(([clock, channels, timeframes]) => {
+    ]).then(([clock, timeframes]) => {
       if (cancelled) return;
       const supported = clock !== undefined && timeframes?.includes('1') === true;
       intradaySupportedRef.current = supported;
       setIntradayMeta({
         ...(clock === undefined ? {} : { clock }),
-        ...(channels === undefined ? {} : { channels }),
         supported,
       });
       chartRef.current?.setIntradaySupport?.(supported);
+      chartRef.current?.setIntradayContext?.({
+        subject: intradaySubject,
+        ...(clock === undefined ? {} : { clock }),
+      });
     });
     return () => { cancelled = true; };
   }, [venue, locale]);
-
-  // 入口事件在 workspace host 上冒泡；host 可能是 portal，监听 document 认领。
-  useEffect(() => {
-    const element = hostRef.current;
-    if (element === null) return undefined;
-    const open = (event: Event): void => {
-      if (!(event.target instanceof Node)) return;
-      const host = chartRef.current?.workspaceHost?.();
-      if (event.target !== host && !element.contains(event.target)) return;
-      setIntraday(true);
-    };
-    document.addEventListener(OPEN_INTRADAY_EVENT, open);
-    return () => { document.removeEventListener(OPEN_INTRADAY_EVENT, open); };
-  }, []);
 
   // 详情图表状态:每个 `venue:ticker` 一行;失败/没有都不挡图,走默认状态。
   useEffect(() => {
@@ -1014,24 +1008,13 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       <div className="dsh-invest-instrument-chart-stage">
         <div
           ref={hostRef}
-          className={`dsh-invest-instrument-chart-host${intraday ? ' is-intraday-hidden' : ''}`}
+          className="dsh-invest-instrument-chart-host"
           data-testid="instrument-detail-chart"
           data-period={currentTimeframe}
           data-status={status}
           data-switching={switching ? 'true' : undefined}
         />
-        {intraday ? (
-          <IntradayView
-            subject={intradaySubject}
-            venueLabel={venue}
-            {...(intradayMeta.clock === undefined ? {} : { clock: intradayMeta.clock })}
-            {...(intradayMeta.channels === undefined ? {} : { channels: intradayMeta.channels })}
-            locale={locale}
-            t={intradayT}
-            onClose={() => { setIntraday(false); }}
-          />
-        ) : null}
-        {intraday || status === 'ready' ? null : (
+        {status === 'ready' ? null : (
           <div
             className={`dsh-invest-instrument-chart-state is-${status}`}
             role={status === 'error' ? 'alert' : 'status'}
@@ -1055,7 +1038,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           </div>
         )}
       </div>
-      {intraday || switchError === undefined ? null : (
+      {switchError === undefined ? null : (
         <div className="dsh-invest-instrument-chart-switch-error" data-testid="instrument-detail-chart-switch-error" role="alert">
           <span>{switchError}</span>
           <button

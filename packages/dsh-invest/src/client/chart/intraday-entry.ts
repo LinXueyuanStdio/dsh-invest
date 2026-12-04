@@ -7,7 +7,11 @@
  * @module dsh-invest/client/chart/intraday-entry
  */
 
+import type { IntradaySubject } from '../../shared/invest/intraday.ts';
+import type { VenueClock } from '../../shared/venue-clock.ts';
+
 const SUPPORT = new WeakMap<HTMLElement, boolean>();
+const CONTEXT = new WeakMap<HTMLElement, { readonly subject: IntradaySubject; readonly clock?: VenueClock }>();
 
 /**
  * 写一个 host 的支持状态。
@@ -25,6 +29,21 @@ export function setIntradaySupport(host: HTMLElement | undefined, supported: boo
  */
 export function hostSupportsIntraday(host: Element | undefined): boolean {
   return host instanceof HTMLElement && SUPPORT.get(host) === true;
+}
+
+/** 写一个 host 的分时上下文（subject + venue clock），供动作取昨收。 */
+export function setIntradayContext(
+  host: HTMLElement | undefined,
+  context: { readonly subject: IntradaySubject; readonly clock?: VenueClock } | undefined,
+): void {
+  if (host === undefined) return;
+  if (context === undefined) CONTEXT.delete(host);
+  else CONTEXT.set(host, context);
+}
+
+/** 读一个 host 的分时上下文；动作不解析 instrument 串。 */
+export function intradayContextOf(host: Element | undefined): { readonly subject: IntradaySubject; readonly clock?: VenueClock } | undefined {
+  return host instanceof HTMLElement ? CONTEXT.get(host) : undefined;
 }
 
 /** 打开分时的冒泡事件；派发在 `ctx.host` 上，只有源容器收到。 */
