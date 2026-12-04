@@ -19,6 +19,7 @@
 | `09-template-watch.spec.ts` **（fixme）** | 首跑 → 选 cn/watch → 模板卡「盯住一只票」→ 600519 日线 + MA → 我的 → 自动化任务 | 价格触发器「等待中」；`onboarding.json` 的 `templates` 记住已跑过的卡 | `journey-template-watch.png` |
 | `10-template-paper.spec.ts` **（fixme）** | 首跑 → 选 crypto/paper-trade → 模板卡「先纸面盘跑一周」→ paper 会话 | 会话运行中，`.dsh/invest/strategies/<slug>/sessions/<slug>/` 落盘 | `journey-template-paper.png` |
 | `11-template-chart.spec.ts` **（fixme）** | 首跑 → 选 crypto/research → 模板卡「一句话出图」→ BB + MACD + 画线 | `chart.json` 里有两条指标与一条画线 | `journey-template-chart.png` |
+| `12-paper-trading.spec.ts` | 新建策略 → 策略行的「执行会话」→ 选 Binance 现货模拟盘、起始资金 10000、完全权限 → 启动 → 票据里按市价买入 0.001 BTC/USDT → 看持仓/权益/敞口 → 用持仓的「平仓」市价卖出 → 复盘订单与成交 → 停会话 | 买入后持仓是 0.001 BTC/USDT、权益仍是 10000 附近、敞口不是 0；卖出后持仓空态、敞口 0.00%、订单与成交各两条；会话库里的头是 paper、两笔 `fill/fill` 已落盘 | `us52-holding.png`、`us52-equity.png`、`us52-orders.png`、`us52-fills.png`、`us52-stopped.png` |
 
 ## 跑
 

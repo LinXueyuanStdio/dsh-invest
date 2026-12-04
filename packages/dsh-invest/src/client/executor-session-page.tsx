@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { currentInvestService } from './invest/current.ts';
 import { orderChartSymbol } from './chart/order-chart-model.ts';
+import { tickerWithoutMarket } from './chart/venue-market.ts';
 import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
@@ -460,7 +461,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
         }
         setInstruments((current) => current[executor.pluginId] !== undefined ? current : {
           ...current,
-          [executor.pluginId]: rows.map((row) => ({ symbol: row.ticker, ...(row.description ?? row.name ? { label: row.description ?? row.name } : {}) })),
+          // 目录行带市场键（`spot:BTC/USDT`）；票据交给执行器的必须是 venue 自己的裸 ticker，
+          // 否则风控白名单（人填的 `BTC/USDT`）和 paper 的场馆校验都对不上。
+          [executor.pluginId]: rows.map((row) => ({ symbol: tickerWithoutMarket(row.ticker), ...(row.description ?? row.name ? { label: row.description ?? row.name } : {}) })),
         });
       })();
     }

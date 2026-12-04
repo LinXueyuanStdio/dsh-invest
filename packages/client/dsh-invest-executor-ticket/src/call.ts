@@ -59,6 +59,9 @@ export function ticketActionCall(model: TicketModel, input: TicketInput, actionI
         type: input.type,
         qty: input.qty,
         ...(input.type === 'limit' || input.type === 'stop-limit' || input.type === 'take-profit-limit' ? { price: input.price } : {}),
+        ...(input.type === 'market' && input.referencePrice !== undefined && input.referencePrice !== ''
+          ? { referencePrice: input.referencePrice }
+          : {}),
         ...(input.triggerPrice === undefined || input.triggerPrice === '' ? {} : { stopPrice: input.triggerPrice }),
         ...(input.type === 'stop-market' || input.type === 'take-profit-market' || input.type === 'trailing-stop' ? { referencePrice: input.referencePrice } : {}),
         ...(input.trailingPercent === undefined || input.trailingPercent === '' ? {} : { trailingStop: { percent: Number(input.trailingPercent) } }),

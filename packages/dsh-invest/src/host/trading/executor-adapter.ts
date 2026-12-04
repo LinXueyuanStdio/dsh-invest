@@ -246,9 +246,19 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
    * 拿本地时间冒充 venue 时间是伪造事实。
    */
   async function writeSnapshot(): Promise<void> {
-    if (typeof input.trading.snapshot !== 'function') return;
+    /*
+     * paper 的账本按 Executor Session 存：`snapshot(account)` 只答账户级状态
+     * （现货实现里是起始现金 + 空持仓），把它写进会话的 book/snapshot 会让 UI
+     * 在成交后仍显示「没有持仓」。只要执行器给了会话级快照，这里就必须优先。
+     */
+    const read = typeof input.trading.snapshotExecutorSession === 'function'
+      ? () => input.trading.snapshotExecutorSession!(input.tradingAccount, input.executorSessionId)
+      : typeof input.trading.snapshot === 'function'
+        ? () => input.trading.snapshot!(input.tradingAccount)
+        : undefined;
+    if (read === undefined) return;
     let snapshot;
-    try { snapshot = await input.trading.snapshot(input.tradingAccount); } catch { return; }
+    try { snapshot = await read(); } catch { return; }
     if (snapshot === undefined) return;
     const book = bookSnapshotOf(snapshot, payloadText((input.trading as { readonly settleCurrency?: string }).settleCurrency));
     await write({

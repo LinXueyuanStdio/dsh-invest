@@ -45,8 +45,15 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/**
+ * 正数参数。票据把 qty/price 作为字符串发出来，agent 发数字；风控和后端适配器
+ * （`executor-adapter.ts` 的同名函数）必须是同一套收窄，否则同一个订单在人点与
+ * agent 两条路上会得到不同结论。
+ */
 function positive(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+  if (typeof value === 'string' && !/^\d+(\.\d+)?$/.test(value)) return undefined;
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function dayOf(at: number): number {

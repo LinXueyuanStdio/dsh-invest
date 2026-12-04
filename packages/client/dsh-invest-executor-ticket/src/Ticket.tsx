@@ -265,6 +265,23 @@ export function Ticket(props: TicketProps): ReactElement {
   const hasBookSeam = hasLoader || hasSubscriber || props.book !== undefined;
   const waitingForBook = book === undefined && bookMarket !== undefined && draft.instrument !== '' && (hasLoader || hasSubscriber);
   const bookState = book !== undefined ? 'ready' : waitingForBook ? 'loading' : hasBookSeam ? 'empty' : 'none';
+  /*
+   * 市价单没有价格输入，但执行器与风控都需要一个参考价（`order.place` 的
+   * referencePrice）。取盘口买卖一的中间价：它只用于名义价值与待批单摘要，
+   * 成交价仍由执行器/纸面撮合决定。
+   */
+  const marketReference = (() => {
+    if (book === undefined) return undefined;
+    let bestAsk: number | undefined;
+    let bestBid: number | undefined;
+    for (const level of book) {
+      const price = numeric(level.price);
+      if (price === undefined) continue;
+      if (level.side === 'ask') bestAsk = bestAsk === undefined ? price : Math.min(bestAsk, price);
+      else bestBid = bestBid === undefined ? price : Math.max(bestBid, price);
+    }
+    return bestAsk !== undefined && bestBid !== undefined ? (bestAsk + bestBid) / 2 : bestAsk ?? bestBid;
+  })();
   const input: TicketInput = {
     instrument: draft.instrument,
     side: draft.side,
@@ -272,6 +289,7 @@ export function Ticket(props: TicketProps): ReactElement {
     qty: draft.qty,
     price: limitLike(draft.type) ? draft.price : undefined,
     ...(marketLike(draft.type) && draft.type !== 'market' ? { referencePrice: draft.price } : {}),
+    ...(draft.type === 'market' && marketReference !== undefined ? { referencePrice: String(marketReference) } : {}),
     ...(conditionalType(draft.type) ? { triggerPrice: draft.triggerPrice } : {}),
     ...(draft.type === 'trailing-stop' ? { trailingPercent: draft.trailingPercent } : {}),
     ...(limitLike(draft.type) ? { timeInForce: draft.timeInForce, postOnly: draft.postOnly } : {}),

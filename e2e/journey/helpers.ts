@@ -111,15 +111,25 @@ export async function createStrategyViaWizard(page: Page, name: string): Promise
   return name;
 }
 
+/** `startPaperRun` 的选项。 */
+export interface StartPaperRunOptions {
+  /**
+   * 显式选择风控规则。缺省不点，沿用策略里存的那一档（新策略是 human-approval）。
+   * 无人值守的下单故事传 `full-access`，订单才会直接执行而不是停在审批卡上。
+   */
+  readonly riskRuleId?: 'full-access' | 'human-approval';
+}
+
 /**
  * 从策略行起一个 paper 执行会话，停在执行会话页。
  *
  * paper 的账户属于执行会话，所以这里选的是执行后端与起始资金，不是全局账户。
  * @param page - Playwright 页面。
  * @param strategyName - 策略行上的名字。
+ * @param options - 见 {@link StartPaperRunOptions}。
  * @returns 执行会话页的根节点。
  */
-export async function startPaperRun(page: Page, strategyName: string): Promise<Locator> {
+export async function startPaperRun(page: Page, strategyName: string, options: StartPaperRunOptions = {}): Promise<Locator> {
   const row = page.locator('tr.dsh-invest-strategy-row').filter({ hasText: strategyName }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.getByRole('button', { name: /Executor Session|执行会话/ }).click();
@@ -128,13 +138,19 @@ export async function startPaperRun(page: Page, strategyName: string): Promise<L
   await expect(launcher).toBeVisible({ timeout: 20_000 });
   const paper = page.getByTestId('session-paper');
   await expect(paper).toBeVisible({ timeout: 30_000 });
-  const options = await paper.locator('[data-paper-executor]').evaluateAll((nodes) =>
+  const executors = await paper.locator('[data-paper-executor]').evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute('data-paper-executor') ?? '').filter((value) => value !== ''));
   // binance 是 e2e profile 里必装的源；没有时退回第一个可用的 paper 执行器。
-  const target = options.includes('paper:binance:spot') ? 'paper:binance:spot' : options[0];
+  const target = executors.includes('paper:binance:spot') ? 'paper:binance:spot' : executors[0];
   expect(target, '至少有一个 paper 执行器').toBeTruthy();
   await paper.locator(`[data-paper-executor="${target}"]`).click();
   await page.getByTestId('session-paper-cash').fill('10000');
+  if (options.riskRuleId !== undefined) {
+    const rule = launcher.locator(`[data-rule="${options.riskRuleId}"]`);
+    await expect(rule).toBeVisible({ timeout: 20_000 });
+    await rule.click();
+    await expect(rule).toHaveAttribute('aria-checked', 'true');
+  }
   await launcher.locator('.dsh-invest-session-start').click();
 
   const shell = page.locator('[data-session-shell]');
