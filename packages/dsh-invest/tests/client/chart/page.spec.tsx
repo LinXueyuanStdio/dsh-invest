@@ -1381,14 +1381,12 @@ describe('设置对话框:打开、读取失败与保存', () => {
   });
 
   it('设置读取失败:图表照常画,对话框给出可读错误;重试后恢复', async () => {
-    let settingsCalls = 0;
+    // 挂载与打开对话框都可能读设置；失败态要一直保持到用户点重试。
+    let recovered = false;
     mountTestShell(
       [okDocument(documentWith('COINBASE:BTC-USD'))],
       undefined,
-      () => {
-        settingsCalls += 1;
-        return settingsCalls === 1 ? failed() : okSettings();
-      },
+      () => (recovered ? okSettings() : failed()),
     );
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
@@ -1401,6 +1399,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
     expect(q('.dsh-invest-dialog-state').textContent)
       .toContain(interpolate(DICT_ZH['prefs.loadFailed'], { message: '磁盘不可读' }));
 
+    recovered = true;
     await press(q('.dsh-invest-dialog-state .dsh-invest-dialog-button'));
     await settle();
     expect(document.querySelectorAll('.dsh-invest-dialog-tab')).toHaveLength(6);

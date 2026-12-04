@@ -21,6 +21,8 @@ vi.mock('@luxalgo/vela/plugin', () => ({
   registerLegendAction: (action: unknown) => { captured.legends.push(action); return () => {}; },
   registerWidgetAttachment: (att: unknown) => { captured.attachments.push(att); return () => {}; },
   registerNativeIndicator: (desc: unknown) => { captured.natives.push(desc); return () => {}; },
+  registerChartType: () => () => {},
+  registerRendererLayer: () => () => {},
   registerLocale: () => () => {},
   msg: (id: string, defaultMessage: string) => ({ id, defaultMessage }),
 }));
@@ -141,7 +143,7 @@ describe('installVelaExtensions', () => {
     installVelaExtensions();
     applyCorePanels();
     expect(captured.icons.length).toBe(11);
-    expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.intraday', 'dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
+    expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.intraday', 'dsh-invest.kline', 'dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.pine);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.detail);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.overlay);
