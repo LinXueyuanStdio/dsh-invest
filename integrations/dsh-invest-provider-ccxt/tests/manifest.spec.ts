@@ -64,6 +64,17 @@ describe('ccxtManifests', () => {
     });
   });
 
+  it('curated 的湖权重用发现到的 rateLimit；没发现时仍是保守 60', () => {
+    const source = SOURCES.find((one) => one.id === 'ccxt.okx')!;
+    expect(ccxtManifests([source])[0]!.facets.lake!.caps.weightPerMinute).toBe(60);
+    const info = {
+      id: 'okx', timeframes: ['1d'], has: {}, marketTypes: ['spot'],
+      requiredCredentials: [], rateLimitMs: 100, apiUrl: 'https://okx.test/api',
+    };
+    const discovered = ccxtManifests([source], new Map([['okx', info as never]]))[0]!;
+    expect(discovered.facets.lake!.caps.weightPerMinute).toBe(600);
+  });
+
   it('Polymarket 永续在命名空间里,与预测市场的 venue `polymarket` 井水不犯河水', () => {
     const source = SOURCES.find((one) => one.id === 'ccxt.polymarket')!;
     expect(exchangeIdOfVenue(source.id)).toBe('polymarket');

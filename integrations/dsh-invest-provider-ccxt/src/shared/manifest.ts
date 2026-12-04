@@ -425,8 +425,8 @@ function streamOf(
   };
 }
 
-/** curated 源的 lake 切面：市场身份直接来自 source，权重用保守缺省。 */
-function lakeOfSource(source: CcxtSource): LakeFacet {
+/** curated 源的 lake 切面：市场身份直接来自 source；权重优先用发现到的 `rateLimit`。 */
+function lakeOfSource(source: CcxtSource, info?: CcxtExchangeInfo): LakeFacet {
   const key = canonicalMarketKeyOf(source.market);
   if (key === undefined) throw new Error(`ccxt ${source.id} 的市场 '${source.market}' 没有规范键`);
   const marketKey = key;
@@ -434,7 +434,7 @@ function lakeOfSource(source: CcxtSource): LakeFacet {
     caps: {
       markets: [marketKey],
       kinds: ['trade'],
-      weightPerMinute: weightPerMinuteOf(undefined),
+      weightPerMinute: weightPerMinuteOf(info?.rateLimitMs),
       calendars: { [marketKey]: TWENTY_FOUR_SEVEN_CALENDAR },
     },
     // 湖把 ccxt 的 `BTC/USDT` 当单个路径段，所以读写两侧必须用同一份编码。
@@ -557,7 +557,7 @@ function manifestOf(
       history: historyOf(venue, { timeframes: resolutionsFrom(vela), pageSize: source.maxLimit ?? 1000 }),
       ...(stream === undefined ? {} : { stream }),
       quote: quoteOf(exchangeId, source.market),
-      lake: lakeOfSource(source),
+      lake: lakeOfSource(source, info),
       execution: info === undefined
         ? paperExecutionOf(markets, source.id)
         : executionOf(info, markets, credentialStore),
