@@ -37,7 +37,9 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 66 个包的 check:all 在 runner 上要 ~20 分钟,后面还有 pack + verify-installed +
+    # publish;20 分钟会把整条发布链腰斩成 cancelled。
+    timeout-minutes: 45
     steps:
       # fetch-depth: 0 —— GitHub Release 的自动 release notes 要与上一个 tag 比对。
       - uses: actions/checkout@v7
