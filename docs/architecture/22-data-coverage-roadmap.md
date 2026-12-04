@@ -8,19 +8,22 @@
 > [21 预测市场](./21-prediction-venues.md)、
 > [`writing-dsh-invest-provider`](../../.dsh/skills/writing-dsh-invest-provider/references/00-map.md)。
 >
-> **核实时点**:2026-11-18 初稿（`main` @ `3a307c59`）；**2026-11-27 按当前代码校正**
-> （`integrations/` 26 个 provider、**69 个已注册 dataset**，见 §1/§2）。本文对「我们有什么」的
+> **核实时点**:2026-11-18 初稿（`main` @ `3a307c59`）；2026-11-27 按代码校正；
+> **2026-12-05 再校正**：`integrations/` **54 个 provider、136 个已注册 dataset**
+> （新增 9 个包、eastmoney 补 4 个、沪深交易所补 3 个）。本文对「我们有什么」的
 > 判断**全部来自读代码**（文件与行号在正文里给），对「上游有什么」的判断来自
 > [`a-stock-data`](../../.agents/skills/a-stock-data) V3.10.3（它的端点清单是**它声称**的能力，
 > 本文不复核其可用性）。见 §9。
 
 ## 0 · 一句话
 
-**面基本够用，缺的是把面填满的 provider。** 七个数据面（`catalog` / `history` / `snapshot` /
+**2026-12-05：A 股这侧的整层空白已经补完**（宏观利率、五家期货交易所、申万、ETF 份额、
+北向权威口径、全市场日线），剩下的是「有一角」的层继续加深。 七个数据面（`catalog` / `history` / `snapshot` /
 `stream` / `detail` / `dataset` / `lake`）都已落地，另有批量报价切面 `quote`；`dataset` 面从「零数据 provider」变成
 **69 个注册项、10 个包**（§2）。A 股侧的真实能力从「K 线 + 五档 + F10 + 个股新闻」扩到
 **行情 / 榜单 / 资金面 / 公告 / 指数成分与估值 / 期权链 / 可转债 / 期货日线**，
-但**宏观利率、期货持仓排名、研报 PDF 与一致预期**仍是空白（§3）。
+2026-12-05 又补上宏观利率（中债 / 货币网 / 社融 / PMI）、广期所与上金所、申万行业变迁、
+北向权威口径、全市场单日包与 ETF 份额；**研报 PDF 与一致预期**也已落进 `eastmoney`。
 
 ⇒ 第一优先已经不再是「给面填数据」——那件事做了一轮；现在是**补最靠后的几层**
 （宏观、期货、研报）与**收掉身份模型上的欠账**（可转债 / 主力连续）。
@@ -51,10 +54,26 @@
 | `coingecko` | 币种资料 / 市值榜 / 全局统计 | 1 份 detail-only venue（`profile`）+ 2 个 dataset + 配置卡片 | 可选 Key |
 | `viben` | 社区动态流 | 1 个 dataset（`viben:today`）+ 自己的 `/dsh-invest-viben/*` 路由 + 首页 tab | 不注册 invest 数据面 |
 
-**仍然没有 provider 的东西**：宏观（社融 / PMI / 中债 / LPR，`eastmoney:calendar` 只是
-华尔街见闻的宏观日历）、期货持仓排名与主力连续、研报 PDF 与一致预期、
-ST / 上市退市日 / 申万行业变迁、ETF 份额与筹码分布、解禁/增减持/回购/调研/业绩预告。
-北交所**已有**（`eastmoney.bj.stock` / `tushare.bj.stock` / 腾讯 `bj` 前缀，§7.1 已修）。
+**2026-12-05 新增的 9 个包**（全部只注册 dataset、免 Key）：
+
+| 包 | dataset | 补的层 |
+|---|---|---|
+| `gfex` | `gfex:futures-daily` / `option-daily` | 13 期货（第五家交易所） |
+| `sge` | `sge:spot` | 13 期货（上金所现货） |
+| `hkex` | `hkex:northbound` | 3 信号（北向权威口径） |
+| `tdx` | `tdx:daily-package` | 1 行情（全市场单日 5.3 万行，含成交额） |
+| `sws` | `sws:industry-history` | 6 基础（申万行业变迁） |
+| `chinabond` | `chinabond:yield-curve` | 11 宏观（中债曲线） |
+| `chinamoney` | `chinamoney:repo-fixing` | 11 宏观（FR / FDR） |
+| `pbc` | `pbc:social-financing` | 11 宏观（社融） |
+| `nbs` | `nbs:pmi` | 11 宏观（PMI） |
+
+同批扩的已有包：`eastmoney` 补 `earnings-forecast` / `institution-survey` / `holder-trades` /
+`buyback`，个股研报带一致预期 EPS；`sse` 补 `etf-shares` / `e-interaction`，`szse` 补 `etf-shares`。
+
+**仍然没有的东西**：筹码分布（本地推演）、上市 / 退市日、可转债与主力连续的身份模型
+（D 档）、财联社与新闻联播这类第三方或正文页源。北交所**已有**
+（`eastmoney.bj.stock` / `tushare.bj.stock` / 腾讯 `bj` 前缀 / `tdx` 盘后包，§7.1 已修）。
 
 ## 2 · 七个面，各自能装什么（`dataset` 是第七个）
 
@@ -126,20 +145,20 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 
 | 层 | 现有落点（代码事实） | 缺 |
 |---|---|---|
-| 1 行情 | 腾讯日周月 + 1~240m + 五档；东财 10 份 venue（A 股/ETF/指数/板块/世界/港美）；交易所 ETF 日线；TuShare 沪深京日周月（qfq/hfq）；yahoo/polygon/twelvedata/alpaca/tiingo/futu 港美 A 分钟线 | 复权因子；ETF 份额；港美分红 |
-| 2 研报 | 东财 `stock-research`（标题/机构/评级/发布时间/链接） | 研报 PDF、一致预期、NL 检索 |
+| 1 行情 | 腾讯日周月 + 1~240m + 五档；东财 10 份 venue；交易所 ETF 日线；TuShare 沪深京；`tdx:daily-package` 全市场单日；`sse/szse:etf-shares`；港美各源 | 复权因子序列；港美分红 |
+| 2 研报 | 东财 `stock-research`（含一致预期 EPS）+ `industry-research` + `research.download_pdf` 动作 | NL 检索（iwencai，负清单） |
 | 3 信号 | 东财 `hot-sectors`（含板块主力净流入）/`hotspots`（行业/概念）/`board-members`/`stock-sectors`/`capital-flow`；同花顺 `hot-list`/`limit-up`/`northbound`；TuShare `top-list`（龙虎榜）；东财 `stock-ownership.dragonTiger` | 解禁；板块资金流的历史序列；北向口径仍待官方核对（见 `ths` 的 ⚠️） |
 | 4 资金面 | 东财 `stock-fund-flow`（个股日频）/`stock-ownership`（龙虎榜/两融/股东户数/分红/大宗）；TuShare `moneyflow`/`top-list`/`holder-number`/`dividend`；理杏仁 `company-dividend`/`company-equity-change`/`company-pledge` | 筹码分布；ETF 份额；资金流的长期序列 |
-| 5 新闻 | 东财 `headlines`/`flash`；CoinDesk / The Block（加密 RSS） | 财联社、华尔街见闻、新闻联播 |
-| 6 基础 | 东财 F10 `profile`（15 段，含主要指标/主营构成）；理杏仁 `company-profile`/`company-fundamental`/`company-financials`；TuShare `daily-basic`（估值/股本）、`financials`（利润表/资产负债表/现金流量表）、`fina-indicator` | 上市退市日、ST、申万行业变迁（估值历史分位理杏仁/ TuShare `index-valuation` 已有） |
+| 5 新闻 | 东财 `headlines`/`flash`；CoinDesk / The Block（加密 RSS） | 财联社、华尔街见闻快讯、新闻联播（第三方/正文页，暂不做） |
+| 6 基础 | 东财 F10、`st-risk`；理杏仁；TuShare；`sws:industry-history` 行业变迁史 | 退市日（只有理杏仁基金） |
 | 7 公告 | 巨潮 `announcements`（+ 互动问答并入 `profile`）；理杏仁 `company-announcement`；东财 `data-center` 入口卡 | 全文检索、PDF、按日翻页 |
 | 8 打板 | 东财 `limit-up`（连板/封板时间/涨停原因）；同花顺 `limit-up`（涨停/跌停/炸板计数） | 昨涨停；情绪五件套的其余指标 |
 | 9 ETF 期权 | 新浪 `option-chain`（近月 T 型报价：call/put/strike/last/OI/volume） | 全月份链、希腊字母、单合约历史 |
-| 10 舆情 | 巨潮 `irm`（互动易问答）；同花顺 `hot-list`（人气榜/题材归因） | 上证 e 互动；雪球/股吧 |
-| 11 宏观利率 | 东财 `calendar`（华尔街见闻的宏观日历：公布值/预期/前值） | 社融、PMI、中债曲线、FR/FDR、LPR |
+| 10 舆情 | 巨潮 `irm`（深市）；`sse:e-interaction`（沪市）；同花顺 `hot-list`；东财 `hot-rank` | 雪球/股吧 |
+| 11 宏观利率 | 东财 `lpr` / `calendar`；`chinabond:yield-curve` / `chinamoney:repo-fixing` / `pbc:social-financing` / `nbs:pmi`；Fed / ECB / BIS / WorldBank | — |
 | 12 指数日历 | 中证/国证成分与估值（`cnindex`）；理杏仁 `index-*`；东财 `index-constituents`；新浪 `index-constituents`；休市日 `holidays.json` + 生成脚本 | 半日市；官方日历的自动生成（脚本要人工跑） |
-| 13 期货 | `sina.futures` venue 日/周/月（期货/贵金属）+ `sina:futures` 快照 | 持仓排名、主力连续、五家交易所日行情、期货期权 |
-| 14 事件 | 东财 `ma`（并购重组）；东财 `stock-ownership.dividend`；TuShare `dividend`；理杏仁 `company-pledge`/`company-equity-change` | 业绩预告/调研/增减持/回购/新股、解禁 |
+| 13 期货 | 四家交易所（cffex/shfe/ine/czce）+ `gfex` 的日行情 / 期权 / 持仓排名；`sge:spot`；`sina.futures` 40 个主连；CFTC COT | 大商所官方日行情（上游反爬） |
+| 14 事件 | 东财 `earnings-forecast` / `institution-survey` / `holder-trades` / `buyback` / `lockup` / `ipo-calendar`；理杏仁质押 | — |
 | 15 可转债 | 新浪 `convertibles`（列表快照：成交额/涨跌排序） | 条款与转股价值；身份模型仍**没有 `convertible` 家族** |
 
 **结论**：第 1/3/4/6/12 层算「能用」，第 2/7/8/9/10/13/14 层是「有一角」，
@@ -236,7 +255,7 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 | 不加 | 理由 |
 |---|---|
 | `baostock` / `mootdx` | TCP 二进制 ⇒ 过不了 `EgressPort`（`openWebSocket` 只开 loopback `ws://`，不是裸 TCP）。收益（估值历史/ST）用东财/理杏仁 JSON 就能替代 |
-| 通达信盘后包 | zip ⇒ 要 provider 自带解压实现/依赖（C 档 1 的剩余部分）；全市场快照用东财 clist 更省事 |
+| ~~通达信盘后包~~ | **已做**（2026-12-05，`provider-tdx`）：自带 `node:zlib` 解压，全市场单日 5.3 万行含成交额 |
 | `AkShare` | Python，无 npm 包；只能当端点清单参照 |
 | `iwencai` | 唯一能力是 NL 搜索，要 key + 专用 header；价值低于成本 |
 | 雪球 / 网易 / 和讯 | `a-stock-data` 自己标了「已死透」 |
@@ -275,6 +294,13 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 **2027 尚未公布**（通常 12 月），所以那一年还没有数据 —— 官方一出就跑一次脚本，
 这是唯一还欠的动作。
 
+**2026-12-05 复核**：深交所 `monthList?month=2027-01` 与 `2027-02` 都返回
+`{"data":[],"nowdate":"2026-12-05"}`，即 2027 年历还没发布。`node
+scripts/update-holidays.mjs 2027` 现在会以「2027-1 的月历为空；未发布或结构已变」
+失败退出、不写文件（失败方式是对的：宁可报错也不写一份空清单）。**这一条不需要改代码，
+等官方发布后跑一次脚本**；在那之前，2027 年的法定假日会被当成交易日（fail open），
+表现为那天图表没有数据，而不是把交易日误判成休市。
+
 ### 7.4 复权:声明了却拿不到（**已修**）
 
 原状：`caps.adjust` 只声明 `['qfq']`，URL 里的 `qfq` 是硬编码，`q.series.adjust` 被忽略 ——
@@ -306,7 +332,8 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 | **1** | ① §7.1 修 920；② 东财 `dataset`（hot-stocks/hot-sectors/limit-up/capital-flow）；③ §7.4 接通 `adjust` 管道 | ✅ 2026-11-18 |
 | **2** | `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；`provider-ths` 三个 dataset；§7.3 日历生成脚本；§7.5 东财湖 | ✅ 已落（2027 假期待官方公布后跑脚本） |
 | **3** | 期权链 → 期货 → 利率/宏观；同时评估 D 档 | **部分**：期权链落在 `sina:option-chain`（dataset，没建 option 身份）；期货只有 `sina.futures` 日/周/月；利率/宏观未接；D 档未动 |
-| **4** | 研报 PDF / 一致预期、宏观（社融/PMI/中债/LPR）、期货持仓排名、可转债条款 | ⏳ 未开始 |
+| **4** | 研报 PDF / 一致预期、宏观、期货持仓排名、可转债条款 | ✅ 2026-12-05（可转债条款早在 `eastmoney:convertible-bonds`） |
+| **5** | 准入放宽后的九张卡：宏观四家、广期所/上金所、北向、全市场日线、申万 | ✅ 2026-12-05 |
 
 **dataset 的通用纪律**（现在 69 个注册项都按这条）：`read()` 返回结构化载荷、
 参数在 `shared/datasets.ts` 里声明并按需夹取、上游空数据就是空、不编造；

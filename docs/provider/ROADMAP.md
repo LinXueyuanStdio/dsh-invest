@@ -23,9 +23,9 @@
 
 ---
 
-## 1 · 现状（2026-11-28）
+## 1 · 现状（2026-12-05）
 
-`integrations/` 有 **26 个包**，一个源一个包；清单与各自声明的面见 [17 §3.0](../architecture/17-data-source-plugins.md#30-落地状态2026-11-27按代码)。
+`integrations/` 有 **54 个包**（2026-12-05 新增 9 个：gfex/sge/hkex/tdx/sws/chinabond/chinamoney/pbc/nbs），一个源一个包；清单与各自声明的面见 [17 §3.0](../architecture/17-data-source-plugins.md#30-落地状态2026-11-27按代码)。
 
 **已经铺满的**：A 股（腾讯/东财/交易所/TuShare）、港美（东财/长桥/yahoo/polygon/twelvedata/alpaca/tiingo/FMP/富途）、
 加密（Binance/CCXT/CoinGecko/Polymarket）、资讯（巨潮/同花顺/新浪/CoinDesk/The Block）。
@@ -79,10 +79,11 @@
 | P1 | `provider-coinglass` | dataset | 清算 / OI / 资金费 | CoinGlass | key | — | 待定（要 key） |
 | P1 | `provider-quiverquant` | dataset | 国会交易 / 合同 | QuiverQuant | key | — | 待定（要 key） |
 | P1 | `provider-tradier` | execution | 美股下单 | Tradier | key | — | 待定（执行面） |
-| P2 | 中债 / 社融 / PMI | dataset | 中国宏观利率 | **待定** | — | 11 | 待定（源未定） |
-| P2 | 期货交易所日行情 / 持仓排名 | dataset + history | 五家交易所 | **待定** | — | 13 | 待定（源未定） |
-| P2 | 研报 PDF / 一致预期 | dataset | A 股研究 | 同花顺 / 东财 | — | 2 | 待定（扩口，非新包） |
+| P2 | `provider-chinabond` / `provider-pbc` / `provider-nbs` / `provider-chinamoney` | dataset ×4 | 中债曲线 / 社融 / PMI / 回购定盘利率 | 官方发布页与数据文件 | 免 | 11 | **已落**（2026-12-05） |
+| P2 | `provider-gfex` / `provider-sge` | dataset ×3 | 广期所日行情与期权 / 上金所现货 | 官网数据接口 | 免 | 13 | **已落**（2026-12-05；四家交易所此前已落） |
+| — | 研报 PDF / 一致预期 | 动作 + dataset 字段 | A 股研究 | 东财 | — | 2 | **已落**（2026-12-05，扩 `eastmoney` 而非新包） |
 | P3 | 见 §7 | — | — | — | — | — | 不做 |
+| — | `provider-hkex` / `provider-tdx` / `provider-sws` | dataset ×3 | 北向权威口径 / 全市场日线 / 申万行业变迁 | 官方文件与接口 | 免 | 1/3/6 | **已落**（2026-12-05） |
 
 ---
 
