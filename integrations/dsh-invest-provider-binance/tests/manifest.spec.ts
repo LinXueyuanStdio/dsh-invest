@@ -105,8 +105,10 @@ describe('binanceManifests', () => {
     expect(testnet.markets[0]!.family).toBe('spot');
     expect(testnet.facets.lake).toBeUndefined();
     expect(testnet.facets.execution).toBeUndefined();
+    expect(main.facets.detail).toBeDefined();
+    expect(testnet.facets.detail).toBeUndefined();
     for (const manifest of manifests) {
-      for (const facet of ['catalog', 'history', 'snapshot', 'stream', 'detail'] as const) {
+      for (const facet of ['catalog', 'history', 'snapshot', 'stream'] as const) {
         expect(manifest.facets[facet], `${manifest.id}.${facet}`).toBeDefined();
       }
     }
@@ -242,12 +244,11 @@ describe('binanceManifests', () => {
     expect(testnet.facets.history!.caps.notCoveredStatus).toEqual([400, 404]);
   });
 
-  it('detail 切面只认自己的 venue（主/测试网不双注册）', () => {
+  it('detail 切面只认自己的 venue（测试网不注册详情）', () => {
     const target = (venue: string) => ({ venue, symbol: 'BTCUSDT' });
     expect(main.facets.detail!.accepts(target('binance'))).toBe(true);
     expect(main.facets.detail!.accepts(target('binance-testnet'))).toBe(false);
-    expect(testnet.facets.detail!.accepts(target('binance-testnet'))).toBe(true);
-    expect(testnet.facets.detail!.accepts(target('binance'))).toBe(false);
+    expect(testnet.facets.detail).toBeUndefined();
   });
 
   it('湖三个市场都可热读：不需要 backfillOnly 豁免', () => {
