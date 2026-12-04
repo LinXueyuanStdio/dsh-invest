@@ -1279,3 +1279,30 @@ export interface BuybackPayload {
   readonly count: number;
   readonly rows: readonly BuybackRow[];
 }
+
+/** 筹码分布（本地推演，按换手率递推）。 */
+export const CHIP_DISTRIBUTION_DATASET = 'eastmoney:chip-distribution';
+
+/** `eastmoney:chip-distribution` 的载荷。 */
+export interface ChipDistributionPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  /** 参与推演的日线区间。 */
+  readonly from: string;
+  readonly to: string;
+  readonly days: number;
+  /** 最新收盘价。 */
+  readonly price: number;
+  /** 现价以下的筹码占比（0–1）。 */
+  readonly profitRatio: number;
+  /** 加权平均成本。 */
+  readonly avgCost: number;
+  /** 5% / 95% 分位价格。 */
+  readonly cost90: readonly [number, number];
+  /** 15% / 85% 分位价格。 */
+  readonly cost70: readonly [number, number];
+  readonly concentration90?: number;
+  readonly concentration70?: number;
+  /** 筹码最密集的价位。 */
+  readonly peakPrice: number;
+}
