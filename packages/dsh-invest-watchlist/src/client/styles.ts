@@ -573,6 +573,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-grid {
+  position: relative;
   width: 100%;
   height: 100%;
   min-height: 120px;
@@ -605,6 +606,22 @@ const CSS = `
   --hcg-border-radius: 0;
 }
 
+/*
+ * 读屏摘要:Glide 的 canvas 不产出可读文本,行数只能由这里补一条 aria-live。
+ * 视觉上隐藏,但保持可访问树里存在(clip 方案比 display:none 可靠)。
+ */
+.dsh-invest-watchlist-grid-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .dsh-invest-watchlist-grid .hcg-container,
 .dsh-invest-watchlist-grid .hcg-theme-default {
   --hcg-color: var(--wl-text);
@@ -628,6 +645,22 @@ const CSS = `
 
 .dsh-invest-watchlist-grid .hcg-container {
   height: 100%;
+}
+
+/*
+ * 读屏摘要:Glide 的 canvas 不产出可读文本,行数只能由这里补一条 aria-live。
+ * 视觉上隐藏,但保持可访问树里存在(clip 方案比 display:none 可靠)。
+ */
+.dsh-invest-watchlist-grid-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .dsh-invest-watchlist-grid .hcg-container,

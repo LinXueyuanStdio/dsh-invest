@@ -17,8 +17,12 @@ vi.mock('@glideapps/glide-data-grid', async () => {
   const React = await import('react');
   return {
     GridCellKind: { Text: 'text', Number: 'number', Custom: 'custom' },
-    DataEditor: React.forwardRef((props: Record<string, unknown>, _ref: unknown) => {
+    DataEditor: React.forwardRef((props: Record<string, unknown>, ref: unknown) => {
       fake.props = props;
+      React.useImperativeHandle(ref as never, () => ({
+        getBounds: () => ({ x: 0, y: 0, width: 120, height: 34 }),
+        updateCells: () => {},
+      }));
       return React.createElement('div', { 'data-testid': 'data-editor' });
     }),
     drawTextCell: () => {},
@@ -82,6 +86,18 @@ function colIndex(id: string): number {
   const found = (fake.props?.columns as { id: string }[]).findIndex((column) => column.id.includes(id));
   if (found < 0) throw new Error(`column ${id} not rendered`);
   return found;
+}
+
+/** jsdom 没有 PointerEvent:拼一个带坐标与 button 的事件。 */
+function pointerEvent(type: string, x: number, y: number): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    clientX: { value: x },
+    clientY: { value: y },
+    button: { value: 0 },
+    pointerType: { value: 'touch' },
+  });
+  return event;
 }
 
 describe('GridTable', () => {
@@ -158,11 +174,13 @@ describe('GridTable', () => {
     view.unmount();
   });
 
-  it('排序时表头带 ▲', async () => {
+  it('排序箭头交给 drawHeader，标题里不再拼 ▲/▼', async () => {
     const view = mount(createElement(GridTable, props({ sort: { key: 'price', dir: 'asc' } })));
     await flush(async () => { await Promise.resolve(); });
     const titles = (fake.props?.columns as { title: string }[]).map((column) => column.title).join('|');
-    expect(titles).toContain('▲');
+    expect(titles).not.toContain('▲');
+    expect(titles).not.toContain('▼');
+    expect(typeof fake.props?.drawHeader).toBe('function');
     view.unmount();
   });
 
@@ -172,6 +190,34 @@ describe('GridTable', () => {
     })));
     await flush(async () => { await Promise.resolve(); });
     expect(view.query('.dsh-invest-watchlist-grid')?.className).toContain('is-candle-colors');
+    view.unmount();
+  });
+
+  it('长按 600ms 打开行菜单,移动超过阈值则取消', async () => {
+    vi.useFakeTimers();
+    const onContextMenu = vi.fn();
+    const onSelect = vi.fn();
+    const view = mount(createElement(GridTable, props({ onContextMenu, onSelect })));
+    await flush(async () => { await Promise.resolve(); });
+    const visible = fake.props?.onVisibleRegionChanged as (range: { x: number; y: number; width: number; height: number }) => void;
+    visible({ x: 0, y: 0, width: 2, height: 2 });
+    await flush(async () => { await Promise.resolve(); });
+    const el = view.query('[data-testid="watchlist-grid"]') as HTMLElement;
+    el.dispatchEvent(pointerEvent('pointerdown', 10, 20));
+    vi.advanceTimersByTime(600);
+    expect(onContextMenu).toHaveBeenCalledTimes(1);
+    expect(onContextMenu.mock.calls[0]?.[0]).toMatchObject({ id: 'i-0' });
+    // 长按后的 click 不再选中。
+    const click = fake.props?.onCellClicked as (cell: [number, number]) => void;
+    click([1, 0]);
+    expect(onSelect).not.toHaveBeenCalled();
+    // 移动超过 8px 则取消。
+    onContextMenu.mockClear();
+    el.dispatchEvent(pointerEvent('pointerdown', 10, 20));
+    el.dispatchEvent(pointerEvent('pointermove', 30, 20));
+    vi.advanceTimersByTime(600);
+    expect(onContextMenu).not.toHaveBeenCalled();
+    vi.useRealTimers();
     view.unmount();
   });
 

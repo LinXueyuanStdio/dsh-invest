@@ -22,18 +22,18 @@ describe('cellOf', () => {
   it('走势列有数据时是自定义 cell', () => {
     const cell = cellOf(column('dsh-invest-watchlist:spark'), '1,2,3', 0, false, palette, undefined);
     expect(cell.kind).toBe('custom');
-    expect((cell.data as { values: number[] }).values).toEqual([1, 2, 3]);
+    expect((cell as unknown as { data: { values: number[] } }).data.values).toEqual([1, 2, 3]);
   });
 
   it('名称列拆成主标题与副行', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), '贵州茅台\u0000600519\u0000SH\u0000实时', 0, false, palette, undefined);
     expect(cell.kind).toBe('custom');
-    expect(cell.data).toMatchObject({ kind: 'name', text: '贵州茅台' });
+    expect((cell as unknown as { data: unknown }).data).toMatchObject({ kind: 'name', text: '贵州茅台' });
   });
 
   it('分组标题行是 section cell', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), '股票\u000021', 0, true, palette, undefined);
     expect(cell.kind).toBe('custom');
-    expect(cell.data).toMatchObject({ kind: 'section', text: '股票', sub: '21' });
+    expect((cell as unknown as { data: unknown }).data).toMatchObject({ kind: 'section', text: '股票', sub: '21' });
   });
 });

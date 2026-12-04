@@ -62,6 +62,8 @@ export interface TablePrefs {
   summaryRow: boolean;
   hotbar: HotbarVisibility;
   hotbarOrder: readonly HotbarKey[];
+  /** 用户拖过的列宽(键是列 id);没拖过的列不在这里。 */
+  columnWidths: Record<string, number>;
   /**
    * 「首先打开」的分组 id;空串 = 全部(没有选过)。
    *
@@ -93,6 +95,7 @@ export const DEFAULT_TABLE_PREFS: TablePrefs = {
   summaryRow: true,
   hotbar: { group: true, search: true, filter: true, rowmode: true, columns: true, more: true },
   hotbarOrder: HOTBAR_KEYS,
+  columnWidths: {},
   openGroupId: '',
 };
 
@@ -206,11 +209,33 @@ export function normalizeTablePrefs(value: unknown): TablePrefs {
     ...booleans,
     hotbar: normalizeHotbar(value['hotbar']),
     hotbarOrder: normalizeHotbarOrder(value['hotbarOrder']),
+    columnWidths: normalizeColumnWidths(value['columnWidths']),
     // 只认字符串:分组 id 由持久化层分配,数字/null 都只能是别的版本写坏的值。
     openGroupId: typeof value['openGroupId'] === 'string'
       ? value['openGroupId']
       : DEFAULT_TABLE_PREFS.openGroupId,
   };
+}
+
+/** 拖动列宽的下限/上限(与表头 resizer 的实际可拖范围一致)。 */
+const MIN_COLUMN_WIDTH = 16;
+const MAX_COLUMN_WIDTH = 2000;
+
+/**
+ * 列宽只收合理区间内的整数;别的版本写坏的值直接丢掉,而不是把表撑坏。
+ * @param value - 解析后的 JSON 字段。
+ * @returns 列 id → 宽度。
+ */
+function normalizeColumnWidths(value: unknown): Record<string, number> {
+  if (!isRecord(value)) return {};
+  const out: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+    const width = Math.round(raw);
+    if (width < MIN_COLUMN_WIDTH || width > MAX_COLUMN_WIDTH) continue;
+    out[key] = width;
+  }
+  return out;
 }
 
 /**

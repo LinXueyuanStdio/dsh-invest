@@ -61,6 +61,7 @@ const CUSTOM: TablePrefs = {
   hotbar: { group: false, search: true, filter: false, rowmode: true, columns: false, more: true },
   hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns', 'group'],
   openGroupId: 'g2',
+  columnWidths: { 'dsh-invest-watchlist:name': 240 },
 };
 
 describe('表格呈现偏好', () => {
@@ -76,6 +77,7 @@ describe('表格呈现偏好', () => {
     expect(HOTBAR_KEYS).toEqual(DEFAULT_TABLE_PREFS.hotbarOrder);
     // 「首先打开」的缺省是空串 = 全部,与「没有选过」是同一件事(不需要哨兵值)。
     expect(DEFAULT_TABLE_PREFS.openGroupId).toBe('');
+    expect(DEFAULT_TABLE_PREFS.columnWidths).toEqual({});
     // 归一化返回的是副本:调用方改它不该污染导出的默认值。
     const copy = normalizeTablePrefs(null);
     expect(copy).toEqual(DEFAULT_TABLE_PREFS);
@@ -238,5 +240,14 @@ describe('呈现偏好 store(同页两个表面共享)', () => {
     resetTablePrefsStoreForTests();
     expect(getTablePrefsSnapshot().fullNames).toBe(false);
     expect(getTablePrefsSnapshot().iconStyle).toBe('monochrome');
+  });
+
+  it('列宽只收合理区间内的整数', () => {
+    const prefs = normalizeTablePrefs({
+      columnWidths: { a: 120, b: -1, c: 'x', d: 99999, e: 20.4 },
+    });
+    expect(prefs.columnWidths).toEqual({ a: 120, e: 20 });
+    // 旧版本没有这个字段。
+    expect(normalizeTablePrefs({}).columnWidths).toEqual({});
   });
 });
