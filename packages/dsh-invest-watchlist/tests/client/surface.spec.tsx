@@ -4742,7 +4742,7 @@ describe('行情窗口接线', () => {
     expect(calls.length).toBeGreaterThan(0);
     const window = calls.at(-1)!;
     expect(window.rows.map((row) => row.id)).toEqual(['cn:0', 'cn:1']);
-    expect(window.fields).toEqual(['amount', 'pct', 'price']);
+    expect(window.fields).toEqual(['amount', 'pct', 'price', 'spark']);
   });
 });
 
