@@ -168,6 +168,27 @@ describe('ccxtVenue', () => {
     expect(tickers).not.toContain('DEAD/USDT:USDT');
   });
 
+  it('currencies 端点挂掉时仍能读到市场表(cryptomus)', async () => {
+    const installed: Record<string, CcxtMarket> = {};
+    const venue = ccxtVenue({
+      id: 'ccxt.cryptomus',
+      market: 'spot',
+      load: async () => ({
+        get markets() { return Object.keys(installed).length === 0 ? undefined : installed; },
+        loadMarkets: async () => { throw new Error('GET /v1/exchange/market/assets 404'); },
+        fetchMarkets: async () => [{ symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true }],
+        setMarkets: (markets: readonly CcxtMarket[]) => {
+          for (const market of markets) installed[market.symbol] = market;
+          return installed;
+        },
+        fetchOHLCV: async () => [],
+      }),
+    });
+    await expect(venue.symbols!(ports)).resolves.toEqual([
+      { ticker: 'BTC/USDT', description: 'BTC / USDT', type: 'crypto' },
+    ]);
+  });
+
   it('第一次加载失败不缓存,下一次可以重试', async () => {
     let attempt = 0;
     const venue = ccxtVenue({

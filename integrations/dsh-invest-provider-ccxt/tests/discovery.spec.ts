@@ -284,6 +284,22 @@ describe('discoverExchanges', () => {
     ]);
   });
 
+  it('没有合约族时 defaultSubType 不造出永续身份（bybiteu）', async () => {
+    const load = loaderOf({
+      exchanges: ['bybiteu'],
+      bybiteu: fakeExchange({
+        spot: true,
+        swap: false,
+        types: ['spot'],
+        defaultSubType: 'linear',
+        defaultSettle: 'USDT',
+      }),
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      { id: 'bybiteu', marketTypes: ['spot'], spot: true, perp: false },
+    ]);
+  });
+
   it('curated 手写身份优先于静态推断(Hyperliquid → linear-usdc)', async () => {
     const load = loaderOf({
       exchanges: ['hyperliquid'],

@@ -113,6 +113,48 @@ describe('catalog overlay', () => {
   });
 });
 
+describe('catalog failure reporting', () => {
+  it('全部源失败时报 primary 源的错误，overlay 的回退错误不盖掉它', async () => {
+    const decl: CatalogSlotDecl = {
+      ...slot,
+      merge: { mode: 'overlay', fieldOrder: { status: ['lake:sse:etf'] } },
+    };
+    const scheduled: Parameters<CatalogStore['schedule']>[1][] = [];
+    const store = {
+      claim: () => true,
+      leaseExpiry: () => undefined,
+      revision: () => 1,
+      release: () => {},
+      due: () => [],
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: () => undefined,
+      snapshot: () => undefined,
+      schedule: (_slot: string, state: Parameters<CatalogStore['schedule']>[1]) => { scheduled.push(state); },
+      record: () => {},
+      commit: async () => { throw new Error('should not commit'); },
+      report: () => ({ revision: 0, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const sources = [
+      { id: 'provider:sse:etf', read: async () => { throw new Error('上游 403'); } },
+      { id: 'lake:sse:etf', read: async () => { throw new Error('湖名录为空'); } },
+    ];
+    const registry = {
+      slot: () => decl, slots: () => [decl], sources: () => sources,
+    } as unknown as CatalogSourceRegistry;
+    const arbiter = { order: async () => sources } as unknown as CatalogArbiter;
+    const service = createCatalogCoordinator({
+      store, registry, arbiter, events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000, warn: () => {},
+    });
+    service.start();
+    service.refresh([decl.id]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(scheduled.at(-1)?.error?.message).toBe('sse:etf: 上游 403');
+  });
+});
+
 describe('catalog demand budget', () => {
   it('超出每拍预算的首次刷新留在队列里，下一拍继续', async () => {
     const reads: string[] = [];
