@@ -99,6 +99,13 @@ export interface ChartController {
    * 可选:测试替身与旧实现没有它。
    */
   refreshContributions?(): void;
+  /**
+   * 重新投影顶栏动作（`when` 依赖宿主的支持表，表变了要重算）。
+   * 可选：测试替身/旧实现没有它。
+   */
+  refreshActions?(): void;
+  /** Vela workspace 的根元素（动作的 `when` 以它为键）；没有时 undefined。 */
+  workspaceHost?(): HTMLElement | undefined;
   /** 同步快照。 */
   getState(): ChartState;
   /** 换标的。 */

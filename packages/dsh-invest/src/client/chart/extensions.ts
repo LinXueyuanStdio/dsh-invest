@@ -50,6 +50,7 @@ import type { DropdownMenu, MenuItemDescriptor } from '@luxalgo/vela-ui/dropdown
 import { registerLayoutPresets } from './layout-presets.ts';
 import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
+import { hostSupportsIntraday, requestIntraday } from './intraday-entry.ts';
 import { predictionPanelContribution } from './prediction-panel.ts';
 import { predictionOverlayContribution } from './prediction-overlay.ts';
 import { withSessionHeader } from '../session.ts';
@@ -84,6 +85,8 @@ export type VelaPanelId = (typeof VELA_PANELS)[keyof typeof VELA_PANELS];
 
 /** chart.json 里 dsh-invest 自己的扩展状态。 */
 export interface DshInvestExtensions {
+  /** 图表页是否处于分时模式（不写 timeframe）。 */
+  intraday?: boolean;
   pine?: {
     draft?: string;
     updatedAt?: number;
@@ -749,6 +752,22 @@ export function installVelaExtensions(): void {
   registerNativeIndicator(candleOverlayDescriptor);
 
   registerLayoutPresets();
+
+  /*
+   * 分时入口：钉在周期 chips 后面（见 vela-controller 的 composition）。`when`
+   * 只查宿主表，不解析 ctx.symbol；`run` 在 ctx.host 上派发冒泡事件，主图与
+   * 详情图各自的容器监听，不会串。
+   */
+  registerWidgetAction({
+    id: 'dsh-invest.intraday',
+    target: 'topbar',
+    label: VELA_MESSAGES.intraday,
+    align: 'left',
+    order: -5,
+    mobile: 'menu',
+    when: (ctx: WidgetContext) => hostSupportsIntraday(ctx.host),
+    run: (ctx: WidgetContext) => { requestIntraday(ctx.host); },
+  });
 
   registerWidgetAction({
     id: 'dsh-invest.layout',

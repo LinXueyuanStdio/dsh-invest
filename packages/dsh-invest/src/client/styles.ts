@@ -5063,6 +5063,257 @@ const CSS = `
   min-width: 0;
   position: relative;
 }
+.dsh-invest-chart-canvas.is-intraday-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.dsh-invest-intraday {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 6px;
+  background: var(--dsw-alias-bg-primary, #0b0e14);
+  color: var(--dsw-alias-label-primary, #e9eef7);
+  font-size: 12px;
+  min-height: 0;
+}
+
+.dsh-invest-intraday-mode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+}
+
+.dsh-invest-intraday-symbol {
+  font-weight: 600;
+}
+
+.dsh-invest-intraday-venue,
+.dsh-invest-intraday-stale {
+  color: var(--dsw-alias-label-tertiary, #8a93a6);
+}
+
+.dsh-invest-intraday-spacer {
+  flex: 1;
+}
+
+.dsh-invest-intraday-chip,
+.dsh-invest-intraday-action {
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.28));
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-intraday-chip.is-active {
+  border-color: var(--dsw-alias-state-success-primary, #16a34a);
+  color: var(--dsw-alias-state-success-primary, #16a34a);
+}
+
+.dsh-invest-intraday-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  flex: none;
+  color: var(--dsw-alias-label-secondary, #c3cad8);
+}
+
+.dsh-invest-intraday-price-value {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.dsh-invest-intraday-change.is-up,
+.dsh-invest-intraday-price-value.is-up {
+  color: var(--dsh-invest-up, #f6465d);
+}
+
+.dsh-invest-intraday-change.is-down,
+.dsh-invest-intraday-price-value.is-down {
+  color: var(--dsh-invest-down, #0ecb81);
+}
+
+.dsh-invest-intraday-chart {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-rows: minmax(0, 1fr) 18px;
+  grid-template-areas:
+    'price plot percent'
+    'time time time';
+  column-gap: 4px;
+}
+
+.dsh-invest-intraday-plot-axis {
+  grid-area: price;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--dsw-alias-label-tertiary, #8a93a6);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-intraday-plot-axis.is-percent {
+  grid-area: percent;
+  text-align: right;
+}
+
+.dsh-invest-intraday-plot {
+  grid-area: plot;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+}
+
+.dsh-invest-intraday-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.dsh-invest-intraday-grid {
+  stroke: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.3));
+  stroke-opacity: 0.5;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-invest-intraday-grid.is-mid {
+  stroke-opacity: 0.8;
+}
+
+.dsh-invest-intraday-area {
+  fill: var(--dsh-invest-up, #f6465d);
+  fill-opacity: 0.1;
+  stroke: none;
+}
+
+.dsh-invest-intraday-svg.is-down .dsh-invest-intraday-area {
+  fill: var(--dsh-invest-down, #0ecb81);
+}
+
+.dsh-invest-intraday-baseline {
+  stroke: var(--dsw-alias-label-tertiary, #8a93a6);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-invest-intraday-price {
+  fill: none;
+  stroke: var(--dsh-invest-up, #f6465d);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-invest-intraday-svg.is-down .dsh-invest-intraday-price {
+  stroke: var(--dsh-invest-down, #0ecb81);
+}
+
+.dsh-invest-intraday-average {
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary, #8a93a6);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-invest-intraday-volume.is-up {
+  fill: var(--dsh-invest-up, #f6465d);
+  fill-opacity: 0.3;
+}
+
+.dsh-invest-intraday-volume.is-down {
+  fill: var(--dsh-invest-down, #0ecb81);
+  fill-opacity: 0.3;
+}
+
+.dsh-invest-intraday-crosshair {
+  stroke: var(--dsw-alias-label-tertiary, #8a93a6);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-invest-intraday-tip {
+  position: absolute;
+  top: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.3));
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-elevated, #151a24);
+  color: var(--dsw-alias-label-primary, #e9eef7);
+  font-size: 11px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.dsh-invest-intraday-time {
+  grid-area: time;
+  position: relative;
+  color: var(--dsw-alias-label-tertiary, #8a93a6);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-intraday-time span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.dsh-invest-intraday-footer {
+  display: flex;
+  justify-content: space-between;
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #8a93a6);
+  font-size: 10.5px;
+}
+
+.dsh-invest-intraday-state {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-secondary, #c3cad8);
+}
+
+@container dsh-invest-chart (max-width: 420px) {
+  .dsh-invest-intraday {
+    padding: 6px;
+  }
+
+  .dsh-invest-intraday-facts {
+    font-size: 11px;
+  }
+
+  .dsh-invest-intraday-price-value {
+    font-size: 16px;
+  }
+
+  .dsh-invest-intraday-tip {
+    font-size: 10px;
+  }
+}
+
 
 /*
  * 侧栏面板共用一条 header:标题 + 右侧操作一行,统一 32px 高。
@@ -16235,6 +16486,11 @@ const CSS = `
 .dsh-invest-instrument-chart-host {
   position: absolute;
   inset: 0;
+}
+
+.dsh-invest-instrument-chart-host.is-intraday-hidden {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .dsh-invest-instrument-chart-state {

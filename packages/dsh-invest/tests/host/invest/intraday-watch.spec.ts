@@ -20,7 +20,7 @@ const NOW = Date.UTC(2026, 10, 5, 2, 0); // 10:00 上海
 
 function harness(overrides: { hasBars?: boolean; clock?: typeof CLOCK | null } = {}) {
   const subscribes: { query: Record<string, unknown>; stop: ReturnType<typeof vi.fn> }[] = [];
-  const records: { query: Record<string, unknown>; bars: unknown[] }[] = [];
+  const records: { query: Record<string, unknown>; bars: readonly unknown[] }[] = [];
   const timers: { fn: () => void; ms: number }[] = [];
   let onBar: ((event: LiveBarEvent) => void) | undefined;
   const watch = createIntradayWatch({

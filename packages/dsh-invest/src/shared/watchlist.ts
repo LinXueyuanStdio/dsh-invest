@@ -331,6 +331,8 @@ export interface WatchlistQuote {
   readonly fieldAsOf?: Readonly<Record<string, number>>;
   /** 分时序列(1 分钟收盘价),只取可见窗口。 */
   readonly spark?: readonly number[];
+  /** 与 `spark` 同长的窗口 VWAP（均价线）；缺省 = 没有均价线。 */
+  readonly sparkAverage?: readonly number[];
   /** 行情来源 id(`<plugin>:<local>`)。 */
   readonly providerId: string;
   /** 行情**数据点**的时间(最后一根 bar 的开盘时间),不是取数时间。 */

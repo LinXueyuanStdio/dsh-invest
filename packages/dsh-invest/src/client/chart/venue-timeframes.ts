@@ -12,7 +12,9 @@
  * @module dsh-invest/client/chart/venue-timeframes
  */
 
-import type { PluginSourceInfo } from '../../shared/sources.ts';
+import type { PluginSourceInfo, ProviderVenueInfo } from '../../shared/sources.ts';
+import type { StreamChannel } from '../../shared/invest/stream.ts';
+import type { VenueClock } from '../../shared/venue-clock.ts';
 import { getShell } from '../shell.ts';
 import { hostVenueTimeframes, registerHostVenue } from './host-provider.ts';
 
@@ -40,12 +42,16 @@ function loadSources(locale: 'zh' | 'en'): Promise<readonly PluginSourceInfo[]> 
   return pending;
 }
 
-/** `/sources` 的行 → 该 venue 的周期表。 */
-function timeframesIn(list: readonly PluginSourceInfo[], venue: string): readonly string[] | undefined {
+/** `/sources` 的行 → 该 venue 的投影。 */
+function venueIn(list: readonly PluginSourceInfo[], venue: string): ProviderVenueInfo | undefined {
   const key = venue.trim().toLowerCase();
   if (key === '') return undefined;
-  const match = list.find((row) => (row.venue?.id ?? row.id).trim().toLowerCase() === key);
-  const timeframes = match?.venue?.timeframes;
+  return list.find((row) => (row.venue?.id ?? row.id).trim().toLowerCase() === key)?.venue;
+}
+
+/** `/sources` 的行 → 该 venue 的周期表。 */
+function timeframesIn(list: readonly PluginSourceInfo[], venue: string): readonly string[] | undefined {
+  const timeframes = venueIn(list, venue)?.timeframes;
   return timeframes !== undefined && timeframes.length > 0 ? timeframes : undefined;
 }
 
@@ -62,4 +68,43 @@ export async function venueTimeframesOf(
   const known = hostVenueTimeframes(venue);
   if (known !== undefined && known.length > 0) return known;
   return timeframesIn(await loadSources(locale), venue);
+}
+
+/**
+ * 取一个 venue 的完整投影（时钟/通道/周期都在里面）。
+ * @param venue - venue id。
+ * @param locale - 登记展示名用的语言。
+ * @returns 投影；没有/旧宿主/失败时 undefined。
+ */
+export async function venueInfoOf(
+  venue: string,
+  locale: 'zh' | 'en',
+): Promise<ProviderVenueInfo | undefined> {
+  return venueIn(await loadSources(locale), venue);
+}
+
+/**
+ * 取一个 venue 的时钟（分时的会话窗口/缓存键用）。
+ * @param venue - venue id。
+ * @param locale - 登记展示名用的语言。
+ * @returns 时钟；没有时 undefined（分时不适用）。
+ */
+export async function venueClockOf(
+  venue: string,
+  locale: 'zh' | 'en',
+): Promise<VenueClock | undefined> {
+  return (await venueInfoOf(venue, locale))?.clock;
+}
+
+/**
+ * 取一个 venue 声明了哪些实时通道（分时选 bars/ticker 用）。
+ * @param venue - venue id。
+ * @param locale - 登记展示名用的语言。
+ * @returns 通道表；没有投影时 undefined（旧宿主：调用方按 capabilities 粗判）。
+ */
+export async function venueStreamChannelsOf(
+  venue: string,
+  locale: 'zh' | 'en',
+): Promise<readonly StreamChannel[] | undefined> {
+  return (await venueInfoOf(venue, locale))?.caps?.stream?.channels;
 }

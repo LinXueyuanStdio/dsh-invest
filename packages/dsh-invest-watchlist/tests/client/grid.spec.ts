@@ -196,6 +196,15 @@ describe('sparkline', () => {
     expect(sparkDataUri([5, 5, 5], true)).toContain('polygon');
   });
 
+  it('分时列：均价虚线 + 无面积', () => {
+    const uri = sparkDataUri([1, 2, 3], true, { average: [1.5, 1.8, 2.2], area: false });
+    expect(uri).toContain('stroke-dasharray');
+    expect(uri).not.toContain('polygon');
+    expect(uri).toContain('polyline');
+    // 均价长度不匹配时不画。
+    expect(sparkDataUri([1, 2, 3], true, { average: [1, 2] })).not.toContain('stroke-dasharray');
+  });
+
   it('尺寸可覆盖(添加标的弹层用 96×26),缺省仍是 120×26', () => {
     // SVG 在 data URI 里被 encodeURIComponent 转义,`width="96"` 写成 `width%3D%2296%22`。
     expect(sparkDataUri([1, 2, 3], true, { width: 96 })).toContain('width%3D%2296%22');
