@@ -171,8 +171,16 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     const snapshot = options.catalog?.()?.snapshotFor(venue, marketType);
     if (snapshot !== undefined) {
       const symbols: string[] = [];
+      /*
+       * 目录的 ticker 偶尔带 `spot:` 这类市场前缀（币安现货 0G/TRY 这种带斜杠的
+       * 标的），而湖的 selector.symbols 不接受冒号（会把它当成路径分隔）。这里
+       * 只剥市场前缀，保留 ccxt 合约 `BTC/USDT:USDT` 自己的冒号。
+       */
+      const prefix = `${marketType}:`;
       for await (const page of snapshot.iterate({ status: 'trading' })) {
-        for (const row of page) symbols.push(row.ticker);
+        for (const row of page) {
+          symbols.push(row.ticker.startsWith(prefix) ? row.ticker.slice(prefix.length) : row.ticker);
+        }
       }
       if (symbols.length > 0) return [...new Set(symbols)].sort();
     }
