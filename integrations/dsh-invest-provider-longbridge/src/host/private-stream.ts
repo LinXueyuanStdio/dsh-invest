@@ -7,8 +7,7 @@
  * @module dsh-invest-provider-longbridge/host/private-stream
  */
 
-import { Config, TradeContext } from 'longbridge';
-import type { AccountBalance, PushOrderChanged, StockPositionsResponse } from 'longbridge';
+import type { AccountBalance, PushOrderChanged, StockPositionsResponse, TradeContext } from 'longbridge';
 import { normalizeLongbridgeSymbol } from './symbol.ts';
 import type {
   ConnectionDriver,
@@ -48,10 +47,11 @@ export function createLongbridgeTradeContext(options: {
       throw Object.assign(new Error('longbridge: 交易凭据未配置'), { code: 'forbidden' });
     }
     const appSecret = values?.['appSecret'] ?? env['LONGBRIDGE_APP_SECRET'] ?? '';
+    const { Config, TradeContext: Context } = await import('longbridge');
     const config = testnet
       ? Config.fromApikey(appKey, appSecret, accessToken, { enablePapertrading: true })
       : Config.fromApikey(appKey, appSecret, accessToken);
-    const context = TradeContext.new(config);
+    const context = Context.new(config);
     cache.set(credentialRef, context);
     return context;
   };
