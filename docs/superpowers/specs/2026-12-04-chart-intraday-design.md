@@ -556,4 +556,9 @@ useIntradaySeries(
 - **真实均价线**：`22-intraday-sina.spec.ts`（A 股 `sh600519`，7.5s）已跑出
   `Avg 1505.36` 与虚线均价——1m 的 `amount` 经 `Bar.amount → FeedBar.quoteVolume`
   进入 `vwapOf`；Tiingo/Alpaca 没有成交额，视图明确显示 `Avg —`，不伪造。
-  新浪车只声明 history（无目录/推送），图表用 `sina.cn:sh600519` 直接画。
+- **`sina.cn` 补齐为完整 A 股源**：history（1m–1w，1m 带 amount）+ catalog
+  （`Market_Center.getHQNodeDataSimple` 的 `hs_a`，只收 sh/sz）+ quote
+  （`hq.sinajs.cn`，GBK；价格/昨收/量额/开高低）；没有 stream，实时仍走宿主的
+  HTTP 回退，分时视图会标「实时不可用」。
+- A 股自选列真实 e2e：`24-spark-sina.spec.ts`（13.8s）——`sina.cn:sh600519` 走势格
+  价格线 + 虚线均价都在。

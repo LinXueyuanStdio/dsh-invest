@@ -652,7 +652,7 @@ const OPTION_CATES: Readonly<Record<string, string>> = {
 };
 
 /** 解码新浪 GBK 文本（与成分页同一套）。 */
-function gbkText(bytes: Uint8Array): string {
+export function gbkText(bytes: Uint8Array): string {
   return new TextDecoder('gbk').decode(bytes);
 }
 
