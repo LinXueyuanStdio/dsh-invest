@@ -69,6 +69,24 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela.png') });
     await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela-canvas.png'), clip: await root.boundingBox() ?? undefined });
 
+    // 交互锁：拖拽和滚轮都不能改变可见范围。
+    await page.mouse.move(700, 700);
+    await page.waitForTimeout(200);
+    const box = await root.boundingBox();
+    expect(box).not.toBeNull();
+    const clip = { x: box!.x + 6, y: box!.y + 95, width: box!.width - 12, height: box!.height - 180 };
+    const before = await page.screenshot({ clip });
+    await page.mouse.move(box!.x + box!.width * 0.75, box!.y + box!.height * 0.45);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width * 0.35, box!.y + box!.height * 0.45, { steps: 10 });
+    await page.mouse.up();
+    await page.mouse.move(box!.x + box!.width * 0.5, box!.y + box!.height * 0.45);
+    await page.mouse.wheel(0, -300);
+    await page.mouse.move(700, 700);
+    await page.waitForTimeout(300);
+    const after = await page.screenshot({ clip });
+    expect(after.equals(before)).toBe(true);
+
     // 退出：K线动作出现、分时动作消失，图表仍 ready。
     await exit.click();
     await expect(page.locator('[data-action-id="dsh-invest.intraday"]').first()).toBeVisible({ timeout: 15_000 });

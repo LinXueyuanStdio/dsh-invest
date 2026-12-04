@@ -25,7 +25,13 @@ Vela 的公开插件面，模式就是 `priceStyle` + `timeframe=1m`：
   `[start,end)`；`dsh-invest.kline` 动作清刻度并恢复进入前的 style/timeframe。
 - 模式随 `chart.json.priceStyle`/`timeframe` 持久化；不再有 `extensions.dshInvest.intraday`、
   隐藏 canvas、空状态卡和单图 toast；多 cell/详情图天然支持。
-- **午休压缩**不是难点：Vela 的横轴是逻辑 bar 序号，只喂 session 1m bars 即可。
+- **时间轴（2026-12-04 修正）**：接受 Vela 原生真实时间轴。刻度按真实时间生成，
+  午休会保留 `12:00` 刻度与空档（截图可见）；**不做 session 压缩**。`setVisibleRange`
+  只做进入时的当前场取景。压缩需要重映射 bar 时间 + 隐藏原生轴标签（`axisLabels`
+  会连价格轴一起关）+ layer 自绘时间/价格/百分比轴，当前不做。
+- **交互锁**：分时期间在绘图 canvas 的**父层**捕获
+  `pointerdown`/`wheel`/`touchstart`/`touchmove`/`dblclick`，同时关 `axisDrag`/`keyboard`；
+  topbar 在父层之外，「K线」按钮照常可点。退出时全部恢复。
 - **数据层不变**：1m history 一次给齐、hub `bars`/`ticker`、后端 `intraday-watch` 落盘、
   前端缓存；自选列仍是 host quotes 的 spark + average。
 
@@ -35,8 +41,10 @@ Vela 的公开插件面，模式就是 `priceStyle` + `timeframe=1m`：
    `ChartController.setStatuslineOhlc` 用 `workspace.getState()/applyState()` 把
    `statuslineParts.ohlc=false` 写回并重建 cell（会换掉 chart，所以百分比刻度/取景在
    重建之后写）。详情图同一条路。
-2. 左侧价格轴画在绘图区内（gutter 是 chrome，layer 画不到）。
-3. 量柱与价格线共用价格 pane，量柱区域是 overlay，不是独立 pane。
+2. 时间轴是 Vela 原生真实时间：午休空档和 `12:00` 刻度保留，未压缩。
+3. 左侧价格轴画在绘图区内（gutter 是 chrome，layer 画不到）。
+4. 量柱与价格线共用价格 pane，量柱区域是 overlay，不是独立 pane。
+5. 交互锁只拦绘图 canvas；Vela 底栏的取景/缩放按钮仍在（它们是显式按钮，不是滑动）。
 
 旧的独立 React/SVG 视图（`IntradayView`/`intraday-series`/`intraday-live`/`intraday-cache`）
 及其 e2e（17/18/19/20/21/22）已删除；现行 e2e 是 `25-intraday-vela.spec.ts`。

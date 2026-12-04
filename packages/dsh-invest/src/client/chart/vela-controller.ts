@@ -557,6 +557,7 @@ export function createVelaController(
   /** 重新应用贡献（语言变了:标题/文案要按新语言重算）。 */
   let refreshContributions: (() => void) | undefined;
   let cell: ChartCell | undefined;
+  let intradayLockCleanup: (() => void) | undefined;
   /** prediction outcomes 面板是否已自动打开过。 */
   let predictionPanelOpened = false;
   /** 数据落地后再校准一次：目录元数据可能晚于首帧。 */
@@ -1920,6 +1921,45 @@ export function createVelaController(
           ? { ...entry, statuslineParts: { ...(entry.statuslineParts ?? {}), ohlc: visible, change: visible } }
           : entry),
       });
+    },
+
+    setInteractionLock(locked) {
+      intradayLockCleanup?.();
+      intradayLockCleanup = undefined;
+      const current = currentCell();
+      try {
+        current.chart.renderer.set('axisDrag', !locked);
+        current.chart.renderer.set('keyboard', !locked);
+      } catch {
+        // 旧 renderer 没有这两个 feature 时只做事件拦截。
+      }
+      if (!locked) return;
+      /*
+       * Vela 没有公开的 pan/zoom 开关；在 cell 的捕获阶段拦下按下/滚轮/触摸。
+       * pointermove 不拦：十字线和数据窗还要跟着鼠标。
+       */
+      /*
+       * 锁 canvas 的父层（图表 plot），不锁 canvas 自己：Vela 的 pointerdown 可能
+       * 是 canvas 的捕获监听，注册得比我们早；父层捕获才一定先到。也不能锁 cell host，
+       * 那会把 topbar 的「K线」按钮一起锁掉。
+       */
+      const targets = new Set<Element>();
+      for (const canvas of current.host.querySelectorAll('canvas')) {
+        if (canvas.parentElement !== null) targets.add(canvas.parentElement);
+      }
+      const stop = (event: Event): void => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      };
+      const types = ['pointerdown', 'wheel', 'touchstart', 'touchmove', 'dblclick'] as const;
+      for (const target of targets) {
+        for (const type of types) target.addEventListener(type, stop, { capture: true, passive: false });
+      }
+      intradayLockCleanup = () => {
+        for (const target of targets) {
+          for (const type of types) target.removeEventListener(type, stop, true);
+        }
+      };
     },
 
     refreshActions() {
