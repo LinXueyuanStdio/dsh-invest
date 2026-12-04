@@ -26,6 +26,8 @@
 
 | **分时** | 种一张贵州茅台（`eastmoney.sh.stock`）→ 打开图表 → 点顶栏「分时」 | 分时视图出现、事实条有均价/昨收、价格线 >2 点、时间刻度含 15:00（东财替身）；截图 `us20-intraday.png`/`us20-intraday-view.png` |
 
+| **真实联网分时** | 种一张 `TIINGO:AAPL` → 打开图表 → 点「分时」 | 不带 route 替身，真实 `/router/history` 1m；视图 ready、价格线 >2 点；美股收盘后标 `Intraday · 12-03`；截图 `us24-real-intraday.png`/`us24-real-intraday-view.png`（需要 `TIINGO_API_KEY`） |
+
 ## 本地运行
 
 前置：`dsh` 在 PATH、本机有 Chrome、能访问 Binance 公共行情端点（图表首屏）。
@@ -48,6 +50,7 @@ DSH_E2E_PATH=e2e/packages/chart/14-polymarket-search.spec.ts node scripts/e2e.mj
 DSH_E2E_PATH=e2e/packages/chart/14-candle-overlay.spec.ts node scripts/e2e.mjs    # 叠加 K 线
 DSH_E2E_PATH=e2e/packages/chart/15-pine-editor.spec.ts node scripts/e2e.mjs      # Pine 编辑器
 DSH_E2E_PATH=e2e/packages/chart/17-intraday.spec.ts node scripts/e2e.mjs       # 图表分时
+DSH_E2E_PATH=e2e/packages/chart/18-intraday-real.spec.ts node scripts/e2e.mjs # 真实联网分时（Tiingo）
 ```
 
 `scripts/e2e.mjs` 会建临时 `DSH_HOME` + 临时工作区、注册核心包、起 `dsh web --no-open`，
