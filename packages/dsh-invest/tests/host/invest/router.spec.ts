@@ -125,6 +125,25 @@ describe('router.history', () => {
     expect(bars).toHaveBeenCalledWith(expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }));
   });
 
+  it('同时给了结构化字段与 instrument 时，兜底串按结构化字段重拼', async () => {
+    const venue = {
+      id: 'binance', provider: 'binance', timeframes: ['60m'], maxLimit: 100, notCoveredStatus: [],
+      markets: ['spot', 'linear-usdt'],
+    };
+    const resolveHistory = vi.fn(() => ({ kind: 'ok' as const, venue }));
+    const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({
+      directory: { resolveHistory, venues: () => [] } as never,
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    await router.history({
+      instrument: 'binance:spot:BTCUSDT',
+      venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt', timeframe: '60m',
+    });
+    expect(resolveHistory).toHaveBeenCalledWith('binance:linear-usdt:BTCUSDT', '60');
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ market: 'linear-usdt' }));
+  });
+
   it('partial 透传给 feed，并在结果上标出来', async () => {
     const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
     const router = createInvestRouter({

@@ -50,19 +50,31 @@ function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 
+/** 当前标的的结构化身份（`VENUE[:MARKET]:TICKER` 拆开后的那份）。 */
+export interface SourceAlternativeTarget {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+  readonly type?: string;
+}
+
 /**
  * 问宿主「这只票还有哪些源能画」。
- * @param instrument - 当前标的（`VENUE:TICKER`）。
+ *
+ * 标的分字段传：市场轴走 `market`，不再拼成 `VENUE:MARKET:TICKER` 让宿主重拆。
+ * @param target - 当前标的的结构化身份。
  * @param timeframe - 当前周期（Vela 写法）；源不支持的周期会被宿主挡掉。
  * @param doFetch - fetch 替身（测试）。
  * @returns 候选；失败/没有候选时 `candidates` 为空。
  */
 export async function fetchSourceAlternatives(
-  instrument: string,
+  target: SourceAlternativeTarget,
   timeframe: string,
   doFetch: AlternativesFetchLike = (input, init) => globalThis.fetch(input, init),
 ): Promise<SourceAlternatives> {
-  const query = new URLSearchParams({ instrument });
+  const query = new URLSearchParams({ venue: target.venue, ticker: target.ticker });
+  if (target.market !== undefined && target.market !== '') query.set('market', target.market);
+  if (target.type !== undefined && target.type !== '') query.set('type', target.type);
   if (timeframe !== '') query.set('timeframe', timeframe);
   let response: AlternativeResponseLike;
   try {

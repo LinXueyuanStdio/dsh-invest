@@ -3,10 +3,13 @@
  *
  * 路径（调用方已剥掉 `/dsh-invest`）:
  *  - `GET|HEAD /router/catalog?venue=&market=`
- *  - `GET|HEAD /router/history?instrument=&timeframe=&from=&to=&limit=&session=&partial=`
+ *  - `GET|HEAD /router/history?venue=&ticker=&market=&type=&timeframe=&from=&to=&limit=&session=&partial=`
  *  - `GET|HEAD /router/query?…`（同 history 的参数，响应带 source/gaps）
  *  - `GET|HEAD /router/coverage?instrument=&timeframe=&from=&to=`
  *  - `GET|HEAD /router/quote?instrument=`
+ *
+ * `instrument=VENUE[:MARKET]:TICKER` 是旧的串入口，仍认；同时给 `venue`+`ticker`
+ * 时结构化字段优先，市场轴不再从串里拆。
  *
  * 业务判断全在 `router.ts`；这一层不 import `HostFeed`，因此可以用一个纯替身
  * 测全部分支。返回 `false` 表示「不是我的路径」，调用方继续走旧分派。

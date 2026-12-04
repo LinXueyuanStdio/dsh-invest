@@ -8,7 +8,7 @@
 
 import { ASSET_CLASSES, type AssetClass } from '../../shared/market/ids.ts';
 import type { CatalogRow } from '../../shared/invest/catalog.ts';
-import { parseInstrument } from '../../shared/invest/identity.ts';
+import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import type { CatalogService } from './service.ts';
 
 /** 请求面。 */
@@ -280,13 +280,26 @@ export async function handleCatalogRoute(
       sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 GET。' });
       return true;
     }
-    const instrument = (url.searchParams.get('instrument') ?? '').trim();
-    const parsed = parseInstrument(instrument);
+    /*
+     * 结构化优先：`venue`+`ticker`+`market` 是调用方手里那份身份。`instrument`
+     * 只给外部调用者留的串入口，拆出来的市场段也进查询，不再把 `etf:000021`
+     * 整段当 ticker 去目录里比。
+     */
+    const venue = (url.searchParams.get('venue') ?? '').trim();
+    const ticker = (url.searchParams.get('ticker') ?? '').trim();
+    const market = (url.searchParams.get('market') ?? '').trim();
+    const parsed = venue !== '' && ticker !== ''
+      ? { venue, ticker, ...(market === '' ? {} : { market }) }
+      : parseInstrumentRef((url.searchParams.get('instrument') ?? '').trim());
     if (parsed === undefined) {
-      sendJson(res, 400, { code: 'bad-args', message: 'instrument 必须是 VENUE:TICKER。' });
+      sendJson(res, 400, { code: 'bad-args', message: 'instrument 或 venue+ticker 必填。' });
       return true;
     }
-    const row = service.get({ venue: parsed.venue, ticker: parsed.symbol })?.row;
+    const row = service.get({
+      venue: parsed.venue,
+      ticker: parsed.ticker,
+      ...(parsed.market === undefined ? {} : { market: parsed.market }),
+    })?.row;
     const name = row === undefined ? undefined : nameOf(row);
     if (row === undefined || name === undefined) {
       sendJson(res, 200, { ok: true, candidates: [] });
@@ -301,9 +314,12 @@ export async function handleCatalogRoute(
       if (!picked.has(candidate.venue)) picked.set(candidate.venue, candidate);
     }
     const candidates = [...picked.values()].slice(0, ALTERNATIVES_RESULT).map((candidate) => ({
-      instrument: `${candidate.venue}:${candidate.ticker}`,
+      instrument: candidate.market === undefined || candidate.market === ''
+        ? `${candidate.venue}:${candidate.ticker}`
+        : `${candidate.venue}:${candidate.market}:${candidate.ticker}`,
       venue: candidate.venue,
       ticker: candidate.ticker,
+      ...(candidate.market === undefined || candidate.market === '' ? {} : { market: candidate.market }),
       ...(candidate.type === undefined ? {} : { type: candidate.type }),
     }));
     sendJson(res, 200, { ok: true, name, candidates });
