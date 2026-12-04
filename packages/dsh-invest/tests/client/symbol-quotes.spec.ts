@@ -1,80 +1,103 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadSymbolQuotes } from '../../src/client/symbol-catalog.ts';
+import { loadSymbolQuotes, type SymbolQuoteTarget } from '../../src/client/symbol-catalog.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** 按 URL 路由的 fetch 替身:两条路径各回答一份固定形状。 */
-function stubFetch(): string[] {
-  const urls: string[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-    urls.push(input);
-    if (input.includes('/tickers?')) {
-      return {
-        ok: true,
-        json: async () => ({
-          tickers: [
-            { ticker: 'BTCUSDT', price: 110, changePct: 10 },
-            { ticker: 'ETHUSDT', price: 50, changePct: -2 },
-          ],
-        }),
-      };
-    }
-    if (input.includes('/sparks?')) {
-      return {
-        ok: true,
-        json: async () => ({
-          series: [
-            { ticker: 'BTCUSDT', asOf: 1, stale: false, close: [100, 105, 110] },
-            { ticker: 'ETHUSDT', asOf: 1, stale: false, close: [52, 51] },
-            { ticker: 'SOLUSDT', asOf: 1, stale: false, close: [1, 2] },
-          ],
-        }),
-      };
-    }
-    return { ok: false, status: 404, json: async () => ({}) };
+/** 一次请求的记录:URL、方法与请求体。 */
+interface Call {
+  readonly url: string;
+  readonly method: string;
+  readonly body: unknown;
+}
+
+/** 按请求体回答的 fetch 替身:回包里带上服务端会算好的 `spark` / `sparkAverage`。 */
+function stubFetch(handler?: (targets: readonly SymbolQuoteTarget[]) => unknown): Call[] {
+  const calls: Call[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: { method?: string; body?: string }) => {
+    calls.push({
+      url: input,
+      method: init?.method ?? 'GET',
+      body: init?.body === undefined ? undefined : JSON.parse(init.body),
+    });
+    const targets = ((init?.body === undefined ? {} : JSON.parse(init.body)) as {
+      readonly targets?: readonly SymbolQuoteTarget[];
+    }).targets ?? [];
+    const payload = handler === undefined
+      ? {
+        quotes: targets.map((target) => ({
+          instrumentId: target.instrumentId,
+          price: 110,
+          prevClose: 100,
+          pct: 10,
+          chg: 10,
+          spark: [100, 105, 110],
+          sparkAverage: [100, 104, 108],
+          providerId: target.venue,
+          asOf: 1,
+          fetchedAt: 1,
+          stale: false,
+        })),
+      }
+      : handler(targets);
+    return { ok: true, status: 200, json: async () => payload };
   }));
-  return urls;
+  return calls;
+}
+
+/** 一条目标(带市场轴)。 */
+function targetOf(instrumentId: string, market = 'spot'): SymbolQuoteTarget {
+  const [venue = '', ticker = ''] = instrumentId.split(':');
+  return { instrumentId, venue, ticker, market };
 }
 
 describe('loadSymbolQuotes', () => {
-  it('价格与近 24h × 1h 收盘价一起回来', async () => {
-    const urls = stubFetch();
-    const quotes = await loadSymbolQuotes(['binance:BTCUSDT', 'binance:ETHUSDT']);
+  it('走自选报价那条路:一次 POST 带回价格、分时与均价线', async () => {
+    const calls = stubFetch();
+    const quotes = await loadSymbolQuotes([targetOf('binance:BTCUSDT'), targetOf('tencent:600519', 'stock')]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('/dsh-invest/watchlist/quotes');
+    expect(calls[0]!.method).toBe('POST');
+    expect((calls[0]!.body as { targets: readonly SymbolQuoteTarget[] }).targets).toMatchObject([
+      { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+      { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519', market: 'stock' },
+    ]);
     expect(quotes.get('binance:BTCUSDT')).toMatchObject({
-      price: 110, pct: 10, spark: [100, 105, 110],
+      price: 110, pct: 10, spark: [100, 105, 110], sparkAverage: [100, 104, 108],
     });
-    expect(quotes.get('binance:ETHUSDT')).toMatchObject({ price: 50, pct: -2, spark: [52, 51] });
-    const sparkUrl = urls.find((url) => url.includes('/sparks?'));
-    expect(sparkUrl).toContain('timeframe=60');
-    expect(sparkUrl).toContain('limit=24');
-    expect(sparkUrl).toContain('tickers=BTCUSDT%2CETHUSDT');
   });
 
-  it('sparks 失败不影响价格', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-      if (input.includes('/tickers?')) {
-        return { ok: true, json: async () => ({ tickers: [{ ticker: 'BTCUSDT', price: 110 }] }) };
-      }
-      throw new Error('sparks down');
-    }));
-    const quotes = await loadSymbolQuotes(['binance:BTCUSDT']);
-    expect(quotes.get('binance:BTCUSDT')).toMatchObject({ price: 110 });
-    expect(quotes.get('binance:BTCUSDT')?.spark).toBeUndefined();
+  it('同一 instrumentId 只送一次(市场轴取第一条)', async () => {
+    const calls = stubFetch();
+    await loadSymbolQuotes([targetOf('binance:BTCUSDT'), targetOf('binance:BTCUSDT', 'linear-usdt')]);
+    const sent = (calls[0]!.body as { targets: readonly SymbolQuoteTarget[] }).targets;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.market).toBe('spot');
   });
 
-  it('sparks 里没有价格的标的不会凭空多出来', async () => {
-    stubFetch();
-    const quotes = await loadSymbolQuotes(['binance:BTCUSDT']);
-    expect(quotes.has('binance:SOLUSDT')).toBe(false);
-    expect(quotes.get('binance:BTCUSDT')?.spark).toEqual([100, 105, 110]);
+  it('没有目标的字段进不了请求体', async () => {
+    const calls = stubFetch();
+    await loadSymbolQuotes([
+      { instrumentId: '', venue: 'binance', ticker: 'BTCUSDT' },
+      { instrumentId: 'binance:', venue: 'binance', ticker: '' },
+      targetOf('binance:ETHUSDT'),
+    ]);
+    const sent = (calls[0]!.body as { targets: readonly SymbolQuoteTarget[] }).targets;
+    expect(sent.map((one) => one.instrumentId)).toEqual(['binance:ETHUSDT']);
   });
 
-  it('超过 50 个标的时按批切分', async () => {
-    const urls = stubFetch();
-    const ids = Array.from({ length: 120 }, (_, index) => `binance:T${String(index)}`);
-    await loadSymbolQuotes(ids);
-    expect(urls.filter((url) => url.includes('/sparks?'))).toHaveLength(3);
+  it('上游失败 / 形状不对时返回空表,不抛', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 502, json: async () => ({}) })));
+    expect((await loadSymbolQuotes([targetOf('binance:BTCUSDT')])).size).toBe(0);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ nope: true }) })));
+    expect((await loadSymbolQuotes([targetOf('binance:BTCUSDT')])).size).toBe(0);
+  });
+
+  it('超过上限时截断', async () => {
+    const calls = stubFetch();
+    const targets = Array.from({ length: 260 }, (_, index) => targetOf(`binance:T${String(index)}`));
+    await loadSymbolQuotes(targets);
+    expect((calls[0]!.body as { targets: readonly SymbolQuoteTarget[] }).targets).toHaveLength(200);
   });
 });

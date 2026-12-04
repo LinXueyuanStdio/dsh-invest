@@ -11,6 +11,7 @@ import {
   SymbolSearchPanel,
   type SymbolCatalogPort,
   type SymbolCatalogRow,
+  type SymbolQuoteTarget,
 } from '../../src/client/components/symbol-search-panel.tsx';
 import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
 import { mount, type Mounted } from './helpers/kit.ts';
@@ -24,7 +25,6 @@ interface SearchCall {
 interface Harness {
   readonly api: SymbolCatalogPort;
   readonly searches: SearchCall[];
-  readonly quoteCalls: string[][];
   indexRows: number;
   statusCalls: number;
 }
@@ -44,10 +44,8 @@ function catalogRows(venue: string, count: number): SymbolCatalogRow[] {
 function harness(venue: string, count = 120): Harness {
   const rows = catalogRows(venue, count);
   const searches: SearchCall[] = [];
-  const quoteCalls: string[][] = [];
   const state: Harness = {
     searches,
-    quoteCalls,
     indexRows: count,
     statusCalls: 0,
     api: {
@@ -86,19 +84,23 @@ function harness(venue: string, count = 120): Harness {
   return state;
 }
 
-/** 一个会记账的 `loadQuotes`:每条被请求的 id 都给价格 10。 */
-function quoteLoader(calls: string[][]): (ids: readonly string[]) => Promise<ReadonlyMap<string, WatchlistQuote>> {
-  return async (ids) => {
-    calls.push([...ids]);
+/** 一个会记账的 `loadQuotes`:每条被请求的标的都给价格 10 与一段分时。 */
+function quoteLoader(
+  calls: SymbolQuoteTarget[][],
+): (targets: readonly SymbolQuoteTarget[]) => Promise<ReadonlyMap<string, WatchlistQuote>> {
+  return async (targets) => {
+    calls.push([...targets]);
     const quotes = new Map<string, WatchlistQuote>();
-    for (const id of ids) {
-      quotes.set(id, {
-        instrumentId: id as WatchlistQuote['instrumentId'],
+    for (const target of targets) {
+      quotes.set(target.instrumentId, {
+        instrumentId: target.instrumentId as WatchlistQuote['instrumentId'],
         price: 10,
         prevClose: 9,
         pct: 1,
         chg: 1,
-        providerId: 'test',
+        spark: [9, 9.4, 9.8, 10],
+        sparkAverage: [9.1, 9.3, 9.6, 9.9],
+        providerId: target.venue,
         asOf: Date.now(),
         fetchedAt: Date.now(),
         stale: false,
@@ -110,7 +112,7 @@ function quoteLoader(calls: string[][]): (ids: readonly string[]) => Promise<Rea
 
 function render(
   state: Harness,
-  loadQuotes: (ids: readonly string[]) => Promise<ReadonlyMap<string, WatchlistQuote>>,
+  loadQuotes: (targets: readonly SymbolQuoteTarget[]) => Promise<ReadonlyMap<string, WatchlistQuote>>,
 ): Mounted {
   return mount(
     <SymbolSearchPanel
@@ -145,7 +147,7 @@ function dispatchRevision(): void {
 describe('SymbolSearchPanel 的报价请求', () => {
   it('只为画出来的那一段取报价,并在面板重开后直接用缓存', async () => {
     const state = harness('quoteone', 120);
-    const calls: string[][] = [];
+    const calls: SymbolQuoteTarget[][] = [];
     const load = quoteLoader(calls);
 
     const first = render(state, load);
@@ -155,6 +157,8 @@ describe('SymbolSearchPanel 的报价请求', () => {
     expect(calls[0]!.length).toBeGreaterThan(0);
     expect(calls[0]!.length).toBeLessThanOrEqual(40);
     expect(calls[0]!.length).toBeLessThan(120);
+    // 目标带市场轴:宿主据此挑市场规则,不止是 venue:ticker。
+    expect(calls[0]![0]!.market).toBe('spot');
     const priced = first.query('.dsh-invest-watchlist-add-price strong')?.textContent;
     expect(priced).toBe('10');
     first.unmount();
@@ -172,7 +176,7 @@ describe('SymbolSearchPanel 的报价请求', () => {
 describe('SymbolSearchPanel 的索引刷新', () => {
   it('预热期的一串 revision 事件只换一次表头,索引没长就不重取', async () => {
     const state = harness('refreshone', 60);
-    const calls: string[][] = [];
+    const calls: SymbolQuoteTarget[][] = [];
     const view = render(state, quoteLoader(calls));
     await settleOpen();
 

@@ -12,7 +12,7 @@ import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { SymbolSearchPanel, type SymbolSearchEntry, type SymbolSearchGroup } from '../../components/symbol-search-panel.tsx';
 import { createSymbolCatalogApi, loadSymbolQuotes } from '../../symbol-catalog.ts';
-import { sparkDataUri } from '../../spark.ts';
+import { quoteSparkUri } from '../../spark.ts';
 import type { Translate } from '../../i18n.ts';
 import type { SymbolSearchContext } from '../../../shared/chart-contributions/types.ts';
 import { withSessionHeader } from '../../session.ts';
@@ -153,7 +153,7 @@ export function createChartSymbolSearchPanel(
       ...(watchlist === undefined ? {} : { watchlistIds: new Set(watchlist) }),
       ...(groups === undefined ? {} : { groups }),
       loadQuotes: loadSymbolQuotes,
-      sparkFor: (quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 }),
+      sparkFor: (quote) => quoteSparkUri(quote),
       onAddToGroup: writeGroup,
       ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
       onPick: (_instrument: string, entry: SymbolSearchEntry) => {
@@ -176,7 +176,7 @@ export function createChartSymbolSearchPanel(
           ...(options.locale === undefined ? {} : { locale: options.locale }),
           groups: loaded,
           loadQuotes: loadSymbolQuotes,
-          sparkFor: (quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 }),
+          sparkFor: (quote) => quoteSparkUri(quote),
           onAddToGroup: writeGroup,
           ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
           onPick: (_instrument: string, entry: SymbolSearchEntry) => {

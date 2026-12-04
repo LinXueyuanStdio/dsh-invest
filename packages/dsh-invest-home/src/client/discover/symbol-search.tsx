@@ -12,7 +12,7 @@ import {
   SymbolSearchPanel,
   createSymbolCatalogApi,
   loadSymbolQuotes,
-  sparkDataUri,
+  quoteSparkUri,
   type SymbolCatalogPort,
   type SymbolSearchEntry,
 } from 'dsh-invest/client';
@@ -53,7 +53,7 @@ export function HomeSymbolSearch(props: HomeSymbolSearchProps): ReactElement {
     mode: props.mode,
     selection: 'single',
     loadQuotes: loadSymbolQuotes,
-    sparkFor: (quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 }),
+    sparkFor: (quote) => quoteSparkUri(quote),
     onPick: (instrumentId: string, entry: SymbolSearchEntry) => {
       props.openInstrument(instrumentId, undefined, entry.name ?? entry.ticker);
       props.onClose();

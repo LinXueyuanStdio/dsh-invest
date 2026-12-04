@@ -365,6 +365,14 @@ export interface SymbolSearchAddItem {
   readonly groupId: string;
 }
 
+/** 一条要取报价的标的:宿主按 venue/ticker(+market) 取 K 线与日线。 */
+export interface SymbolQuoteTarget {
+  readonly instrumentId: string;
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+}
+
 /** 通用搜索面板入参。 */
 export interface SymbolSearchPanelProps {
   readonly t: Translate;
@@ -381,8 +389,8 @@ export interface SymbolSearchPanelProps {
   readonly onReloadSources?: () => Promise<unknown>;
   /** 父级已经拿到的行情；`loadQuotes` 负责补缺。 */
   readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
-  /** 按需读行情;缺席时行里没有价格。 */
-  readonly loadQuotes?: (ids: readonly string[]) => Promise<ReadonlyMap<string, WatchlistQuote>>;
+  /** 按需读行情;缺席时行里没有价格。目标带市场轴,宿主据此选市场规则。 */
+  readonly loadQuotes?: (targets: readonly SymbolQuoteTarget[]) => Promise<ReadonlyMap<string, WatchlistQuote>>;
   /** `multiple` 是多选添加(自选页);`single` 是选中一个(首页搜索)。 */
   readonly selection?: 'multiple' | 'single';
   /** `dialog` 是带遮罩的弹窗;`panel` 嵌进页面栈的整页。 */
@@ -712,6 +720,23 @@ function entryFromIndexRow(
   return entryOf(source, locale, row);
 }
 
+/**
+ * 一条目录候选 → 报价目标。
+ *
+ * 市场轴必须随行带上:同名 ticker 在不同市场是两套规则(现货/永续/A 股),
+ * 只给 `venue:ticker` 时宿主只能猜。
+ * @param entry - 目录候选。
+ * @returns 结构化报价目标。
+ */
+function quoteTargetOf(entry: SymbolSearchEntry): SymbolQuoteTarget {
+  return {
+    instrumentId: entry.instrumentId,
+    venue: entry.venue,
+    ticker: entry.ticker,
+    ...(entry.market === undefined || entry.market === '' ? {} : { market: entry.market }),
+  };
+}
+
 /** 通用 symbol search 面板:多选添加(自选页)或单选(首页搜索)。 */
 export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const { t } = props;
@@ -755,8 +780,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
   const [manual, setManual] = useState('');
   const [manualError, setManualError] = useState<string | undefined>(undefined);
-  /** 合并窗口里待取的报价 id。 */
-  const pendingQuotes = useRef<Set<string>>(new Set());
+  /** 合并窗口里待取的报价目标(按 instrumentId 去重)。 */
+  const pendingQuotes = useRef<Map<string, SymbolQuoteTarget>>(new Map());
   const quoteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadQuotesRef = useRef(props.loadQuotes);
   loadQuotesRef.current = props.loadQuotes;
@@ -1527,13 +1552,14 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const flushQuotes = useCallback((): void => {
     quoteTimer.current = undefined;
     const load = loadQuotesRef.current;
-    const ids = [...pendingQuotes.current];
+    const targets = [...pendingQuotes.current.values()];
     pendingQuotes.current.clear();
-    if (load === undefined || ids.length === 0) return;
-    for (const id of ids) QUOTE_INFLIGHT.add(id);
-    void load(ids).then((next) => {
+    if (load === undefined || targets.length === 0) return;
+    for (const target of targets) QUOTE_INFLIGHT.add(target.instrumentId);
+    void load(targets).then((next) => {
       const now = Date.now();
-      for (const id of ids) {
+      for (const target of targets) {
+        const id = target.instrumentId;
         QUOTE_INFLIGHT.delete(id);
         const quote = next.get(id);
         if (quote === undefined) {
@@ -1551,9 +1577,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       });
     }).catch(() => {
       const now = Date.now();
-      for (const id of ids) {
-        QUOTE_INFLIGHT.delete(id);
-        QUOTE_FAILED.set(id, now);
+      for (const target of targets) {
+        QUOTE_INFLIGHT.delete(target.instrumentId);
+        QUOTE_FAILED.set(target.instrumentId, now);
       }
       capNames(QUOTE_FAILED);
     });
@@ -1564,19 +1590,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    *
    * 调用方每帧都可能调(可见行变化),所以这里必须先筛掉缓存/在途/冷却中的 id,
    * 真的还有剩的才开合并窗口。
-   * @param ids - `venue:ticker` 列表。
+   * @param targets - 结构化标的(带市场轴)。
    */
-  const requestQuotes = useCallback((ids: readonly string[]): void => {
+  const requestQuotes = useCallback((targets: readonly SymbolQuoteTarget[]): void => {
     if (loadQuotesRef.current === undefined) return;
     const now = Date.now();
-    for (const id of ids) {
+    for (const target of targets) {
+      const id = target.instrumentId;
       if (pendingQuotes.current.has(id) || QUOTE_INFLIGHT.has(id)) continue;
       if (quoteOf(id) !== undefined) continue;
       const missedAt = QUOTE_MISSED.get(id);
       if (missedAt !== undefined && now - missedAt < QUOTE_MISS_TTL_MS) continue;
       const failedAt = QUOTE_FAILED.get(id);
       if (failedAt !== undefined && now - failedAt < QUOTE_FAIL_TTL_MS) continue;
-      pendingQuotes.current.add(id);
+      pendingQuotes.current.set(id, target);
     }
     if (pendingQuotes.current.size === 0 || quoteTimer.current !== undefined) return;
     quoteTimer.current = setTimeout(flushQuotes, QUOTE_BATCH_MS);
@@ -1771,17 +1798,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 结果是把随后图表自己的历史请求排到几分钟之后。事件行的概率已经有目录价格。
    */
   useEffect(() => {
-    requestQuotes(visible
-      .filter((symbol) => symbol.eventId === undefined)
-      .map((symbol) => primaryOf(symbol)?.instrumentId)
-      .filter((id): id is string => id !== undefined));
+    const targets: SymbolQuoteTarget[] = [];
+    for (const symbol of visible) {
+      if (symbol.eventId !== undefined) continue;
+      const primary = primaryOf(symbol);
+      if (primary !== undefined) targets.push(quoteTargetOf(primary));
+    }
+    requestQuotes(targets);
   }, [primaryOf, requestQuotes, visible]);
 
   useEffect(() => {
     requestQuotes(venueRows
       .filter((row) => row.eventId === undefined)
       .slice(0, ASIDE_QUOTE_LIMIT)
-      .map((row) => row.instrumentId));
+      .map(quoteTargetOf));
   }, [requestQuotes, venueRows]);
 
   const dialog = (
