@@ -111,6 +111,7 @@ export function createSinaStream(options: {
   readonly caps: {
     readonly channels: readonly ['ticker'];
     readonly unwatch: true;
+    readonly push: true;
     readonly connKey: (spec: StreamSpec) => string;
   };
   connect(init: ConnectionInit): Promise<ConnectionDriver>;
@@ -121,6 +122,7 @@ export function createSinaStream(options: {
     caps: {
       channels: ['ticker'] as const,
       unwatch: true as const,
+      push: true as const,
       connKey: (spec) => `${VENUE}#${spec.channel}#${spec.series.symbol}`,
     },
     async connect(init) {
