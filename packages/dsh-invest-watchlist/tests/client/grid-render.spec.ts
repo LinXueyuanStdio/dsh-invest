@@ -25,10 +25,23 @@ describe('cellOf', () => {
     expect((cell as unknown as { data: { values: number[] } }).data.values).toEqual([1, 2, 3]);
   });
 
-  it('名称列拆成主标题与副行', () => {
+  it('股票名称做标题,代码与市场退到副行', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), '贵州茅台\u0000600519\u0000SH\u0000实时', 0, false, palette, undefined);
     expect(cell.kind).toBe('custom');
-    expect((cell as unknown as { data: unknown }).data).toMatchObject({ kind: 'name', text: '贵州茅台' });
+    expect((cell as unknown as { data: unknown }).data).toMatchObject({
+      kind: 'name',
+      text: '贵州茅台',
+      sub: '600519 · SH',
+    });
+  });
+
+  it('加密货币用代码做标题,交易类型与市场做副行', () => {
+    const cell = cellOf(column('dsh-invest-watchlist:name'), 'spot:BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live', 0, false, palette, undefined);
+    expect((cell as unknown as { data: unknown }).data).toMatchObject({
+      kind: 'name',
+      text: 'BTC/USDT',
+      sub: '现货 · BINANCE',
+    });
   });
 
   it('数字列的涨跌色进 themeOverride', () => {

@@ -191,11 +191,16 @@ export function stretchColumnsToWidth(
   const total = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
   if (total >= availableWidth) return columns;
   const extra = availableWidth - total;
-  const nameIndex = columns.findIndex((column) => columnKind(column.contribution.id) === 'name');
-  const stretchedIndex = nameIndex >= 0 ? nameIndex : 0;
-  return columns.map((column, index) => (index === stretchedIndex
-    ? { ...column, width: (column.width ?? 0) + extra }
-    : column));
+  /*
+   * 差额**均分**给所有可见列。早先全给名称列,结果是名称列吃掉一半宽度、其余列
+   * 挤成一条;名称列本身有 140 的上限,不需要靠吸干差额来撑满。
+   */
+  const share = Math.floor(extra / columns.length);
+  const remainder = extra - share * columns.length;
+  return columns.map((column, index) => ({
+    ...column,
+    width: (column.width ?? 0) + share + (index === 0 ? remainder : 0),
+  }));
 }
 
 /** 空的 text cell(列不在视图里时的兜底)。 */

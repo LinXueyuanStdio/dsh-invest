@@ -198,14 +198,29 @@ export function cellOf(
   }
   if (kind === 'name') {
     const raw = typeof value === 'string' ? value : '';
-    const [name = '', code = '', , status = ''] = raw.split('\u0000');
-    const primary = name !== '' ? name : code;
-    const sub = code !== '' && code !== primary ? code : '';
-    const dot = status === '' ? '' : ` · ${status}`;
+    const [name = '', code = '', market = ''] = raw.split('\u0000');
+    /*
+     * provider 给加密货币的 description 是 `spot:BTC/USDT` 这种带交易类型的写法,
+     * 直接当标题既冗长又抢了代码的位置。主标题永远用 code,交易类型(现货/期货)
+     * 退到副行,与市场拼成「现货 · BINANCE」。
+     *
+     * 股票的 ticker 只是代码,标题用目录里的真名(A 股源只认 ticker),副行才是
+     * 「代码 · 市场」。
+     */
+    const prefix = /^(spot|futures|swap|margin)[:：]/i.exec(name);
+    const crypto = prefix !== null || code.includes('/');
+    const kindLabels: Record<string, string> = { spot: '现货', futures: '期货', swap: '永续', margin: '杠杆' };
+    const kindLabel = prefix === null ? '' : kindLabels[prefix[1]?.toLowerCase() ?? ''] ?? '';
+    const primary = crypto
+      ? code
+      : name !== '' && name !== code ? name : code;
+    const second = (crypto
+      ? [kindLabel, market]
+      : [code, market]).filter((one) => one !== '').join(' · ');
     return {
       kind: GridCellKind.Custom,
       allowOverlay: false,
-      data: { kind: 'name', text: primary, sub: sub + dot, values: [], up: true },
+      data: { kind: 'name', text: primary, sub: second, values: [], up: true },
       copyData: primary,
     } satisfies WatchlistCustomCell;
   }
