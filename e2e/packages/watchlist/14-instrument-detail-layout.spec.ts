@@ -8,7 +8,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist, rowOf, surface } from '../../support/watchlist.ts';
+import { addSymbol, clickRow, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 /** 在最后一个自选面里执行添加（工作台窗口打开时它会排在 tab 后面）。 */
 async function addInLastSurface(page: Page, symbol: string): Promise<void> {
@@ -118,7 +118,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await addSymbol(page, 'ETHUSDT');
 
     await expect(page.getByTestId('watchlist-detail-pane')).toHaveCount(0);
-    await rowOf(page, 'BTCUSDT').click();
+    await clickRow(page, 'BTCUSDT');
 
     const detail = page.getByTestId('instrument-detail-page').last();
     await expect(detail).toHaveAttribute('data-variant', 'full', { timeout: 25_000 });

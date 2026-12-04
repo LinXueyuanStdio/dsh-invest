@@ -5,13 +5,13 @@
  * ROW MODE / GROUP 两段与选中项 → 截图 → 选 Venue / Asset type / Market type，
  * 表格里真的出现分组标题行与数据行 → 清除分组回到平表。
  *
- * 断言看的是**表格 DOM**（`tr.is-section` 与数据行），不是菜单自己的状态：
+ * 断言看的是**表格本身**（分组标题行 + 数据行），不是菜单自己的状态：
  * 分组必须真的落到表里才算数。
  */
 
 import { expect, test } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
-import { openSettings, openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
+import { dataRowCount, openSettings, openWatchlist, sectionTexts, seedWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-9 行模式与分组', () => {
   test.beforeEach(async ({ page }) => {
@@ -29,12 +29,10 @@ test.describe('US-9 行模式与分组', () => {
   });
 
   test('菜单、聚合与三种分组段,清除后回到平表', async ({ page }, testInfo) => {
-    const surface = page.getByTestId('watchlist-surface').last();
+    const view = surface(page);
     // 行模式菜单是宿主的 Menu:按我们传的 listClassName 找卡片。
     const menu = page.locator('.dsh-invest-watchlist-rowmodemenu');
-    const sections = surface.locator('tbody tr.is-section');
-    const dataRows = surface.locator('tbody tr:not(.is-section)');
-    await expect(dataRows).toHaveCount(3, { timeout: 20_000 });
+    await expect.poll(() => dataRowCount(page), { timeout: 20_000 }).toBe(3);
 
     /*
      * 参照图是深色面板:切到深色再截菜单,才比得出位置/分区/选中态。
@@ -50,7 +48,7 @@ test.describe('US-9 行模式与分组', () => {
     }
 
     // 菜单：Row mode / Group 两段、2 个行模式 + 7 个分组项。
-    await surface.getByTestId('rowmode-button').click();
+    await view.getByTestId('rowmode-button').click();
     await expect(menu).toBeVisible();
     await expect(menu).toContainText(/row mode|行模式/i);
     await expect(menu).toContainText(/group|分组/i);
@@ -60,39 +58,39 @@ test.describe('US-9 行模式与分组', () => {
     // 聚合：三个代码在同一个 venue 上没有重复，行数不变；切回 Normal 也是平的。
     await menu.getByRole('menuitem', { name: /aggregated|聚合/i }).click();
     await expect(menu).toBeHidden();
-    await expect(dataRows).toHaveCount(3);
-    await surface.getByTestId('rowmode-button').click();
+    await expect.poll(() => dataRowCount(page)).toBe(3);
+    await view.getByTestId('rowmode-button').click();
     await menu.getByRole('menuitem', { name: /normal|普通/i }).click();
-    await expect(dataRows).toHaveCount(3);
+    await expect.poll(() => dataRowCount(page)).toBe(3);
 
     // Venue：一条 BINANCE 段标题 + 三条数据行。
-    await surface.getByTestId('rowmode-button').click();
+    await view.getByTestId('rowmode-button').click();
     await menu.getByRole('menuitem', { name: /venue|交易场所/i }).click();
     await expect(menu).toBeHidden();
-    await expect(sections).toHaveCount(1);
-    await expect(sections.first()).toContainText('BINANCE');
-    await expect(dataRows).toHaveCount(3);
+    await expect.poll(() => sectionTexts(page)).toHaveLength(1);
+    expect((await sectionTexts(page))[0]).toContain('BINANCE');
+    await expect.poll(() => dataRowCount(page)).toBe(3);
     await page.screenshot({ path: testInfo.outputPath('us9-venue-sections.png') });
 
     // Asset type：crypto 段。
-    await surface.getByTestId('rowmode-button').click();
+    await view.getByTestId('rowmode-button').click();
     await expect(menu).toBeVisible();
     await menu.getByRole('menuitem', { name: /asset type|资产类型/i }).click();
-    await expect(sections).toHaveCount(1);
-    await expect(sections.first()).toContainText(/crypto|加密货币/i);
+    await expect.poll(() => sectionTexts(page)).toHaveLength(1);
+    expect((await sectionTexts(page))[0]).toMatch(/crypto|加密货币/i);
 
     // Market type：现货段（Hyperliquid 的永续标的是另一段，这里三只都是现货）。
-    await surface.getByTestId('rowmode-button').click();
+    await view.getByTestId('rowmode-button').click();
     await menu.getByRole('menuitem', { name: /market type|市场类型/i }).click();
-    await expect(sections).toHaveCount(1);
-    await expect(sections.first()).toContainText(/spot|现货/i);
+    await expect.poll(() => sectionTexts(page)).toHaveLength(1);
+    expect((await sectionTexts(page))[0]).toMatch(/spot|现货/i);
 
     // 清除分组：段标题消失，三条数据行还在。
-    await surface.getByTestId('rowmode-button').click();
+    await view.getByTestId('rowmode-button').click();
     await menu.getByRole('menuitem', { name: /clear grouping|清除分组/i }).click();
     await expect(menu).toBeHidden();
-    await expect(sections).toHaveCount(0);
-    await expect(dataRows).toHaveCount(3);
+    await expect.poll(() => sectionTexts(page)).toHaveLength(0);
+    await expect.poll(() => dataRowCount(page)).toBe(3);
     await page.screenshot({ path: testInfo.outputPath('us9-cleared.png') });
   });
 });

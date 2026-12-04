@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { clickRow, openWatchlist, resetWatchlist, rowOf, surface } from '../../support/watchlist.ts';
 
 test.describe('US-13 腾讯 A 股数据源', () => {
   test.beforeEach(async ({ page }) => {
@@ -38,13 +38,13 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await dialog.getByTestId('batch-manual-add').click();
 
     // 行情是异步的：先等表格行出现真实价格，再关弹窗。
-    const row = page.locator('tbody tr').filter({ hasText: '600519' }).first();
+    const row = rowOf(page, '600519');
     await expect(row).toContainText(/[\d,]+\.[\d]{2}/, { timeout: 30_000 });
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    await expect(row).toBeVisible();
-    await expect(row).toContainText('TENCENT');
+    await expect(row).toHaveCount(1);
+    await expect(panel).toContainText('TENCENT');
     await expect(row).toContainText(/[+-]\d+\.\d{2}%/);
     await expect(row).not.toContainText('—');
     // 收盘后是 Stale、盘前/延迟是 Delay；不把「实时」写成硬要求。
@@ -55,14 +55,14 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openWatchlist(page);
     const restoredPanel = surface(page);
-    const restored = page.locator('tbody tr').filter({ hasText: '600519' }).first();
+    const restored = rowOf(page, '600519');
     await expect(restored).toContainText(/[\d,]+\.[\d]{2}/, { timeout: 30_000 });
     await expect(restoredPanel).not.toContainText(/No watchlist\.json|empty one was created/);
     await page.waitForTimeout(800);
     await page.screenshot({ path: testInfo.outputPath('us13-tencent-watchlist.png') });
 
     // 点行 → 新 tab → Invest：图表页从自选的活动标的接手。
-    await restored.click();
+    await clickRow(page, '600519');
     await page.waitForTimeout(500);
     await page.getByRole('button', { name: /New tab|新建标签页|新标签页/ }).first().click();
     await page.waitForTimeout(2_000);

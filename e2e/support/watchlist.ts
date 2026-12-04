@@ -4,6 +4,11 @@
  * 这里只放“人真的会做的那几步”：打开右侧栏、打开自选、清空、输入代码、点添加。
  * 断言留在具体的故事文件里 —— 读故事时应能直接看到用户看到了什么。
  *
+ * 主表是 canvas（Glide Data Grid）：单元格没有 DOM，但 DataEditor 会把可见行
+ * 渲染成一棵给读屏用的 `<table role="grid">`（在 canvas 的 fallback 内容里）。
+ * 读文字走那棵树；点行/点表头必须按几何算坐标 —— 那份几何由
+ * `data-grid` 属性给出（见 `grid-table.tsx` 的 gridLayout）。
+ *
  * @module e2e/support/watchlist
  */
 
@@ -13,9 +18,219 @@ import { openChart } from './trading.ts';
 export { appUrl } from './env.ts';
 export { dismissStartupGates as passStartupGates } from './gates.ts';
 
-/** 自选面板（tab 和窗口可能同时存在，默认取最后一个）。 */
+/** DataEditor 的表头高度（`grid-table.tsx` 的 HEADER_HEIGHT）。 */
+const HEADER_HEIGHT = 32;
+
+/** 只要最后一张自选面（tab 与工作台窗口可能同时挂着两张）。 */
 export function surface(page: Page): Locator {
   return page.getByTestId('watchlist-surface').last();
+}
+
+/** 主表容器（canvas + 读屏表）。 */
+export function grid(page: Page): Locator {
+  return surface(page).getByTestId('watchlist-grid').last();
+}
+
+/** 读屏表里的可见行。 */
+export function gridRows(page: Page): Locator {
+  return grid(page).locator('table[role="grid"] tbody tr');
+}
+
+/** 读屏表里的表头行。 */
+export function gridHead(page: Page): Locator {
+  return grid(page).locator('table[role="grid"] thead tr');
+}
+
+/** `data-grid` 的投影：列宽、行高、分组标题行下标。 */
+export interface GridLayout {
+  readonly columns: ReadonlyArray<{ readonly id: string; readonly width: number }>;
+  readonly rowHeight: number;
+  readonly sections: readonly number[];
+}
+
+/** 读表格几何。 */
+export async function gridLayout(page: Page): Promise<GridLayout> {
+  const raw = await grid(page).getAttribute('data-grid');
+  if (raw === null) throw new Error('自选表没有 data-grid（表格还没画出来？）');
+  return JSON.parse(raw) as GridLayout;
+}
+
+/** 可见列的 id（按表格顺序）。 */
+export async function columnIds(page: Page): Promise<string[]> {
+  return (await gridLayout(page)).columns.map((column) => column.id);
+}
+
+/** 某一行在表格里的下标（读屏表的 data-testid 里带着）。 */
+export async function rowIndexOf(page: Page, text: string): Promise<number> {
+  const cell = gridRows(page).filter({ hasText: text }).first().locator('[data-testid^="glide-cell-"]').first();
+  const id = await cell.getAttribute('data-testid');
+  const index = Number(id?.slice(id.lastIndexOf('-') + 1));
+  if (!Number.isFinite(index)) throw new Error(`找不到含「${text}」的行`);
+  return index;
+}
+
+/** 一行票的读屏文本（用于断言内容/顺序）。 */
+export function rowOf(page: Page, text: string): Locator {
+  return gridRows(page).filter({ hasText: text }).first();
+}
+
+/** 当前可见行的文本。 */
+export async function rowTexts(page: Page): Promise<string[]> {
+  return gridRows(page).evaluateAll((rows) => rows.map((row) =>
+    (row.textContent ?? '').replace(/\s+/g, ' ').trim()));
+}
+
+/** 可见数据行数（读屏表的行数减去分组标题行）。空表没有 data-grid，按 0 行算。 */
+export async function dataRowCount(page: Page): Promise<number> {
+  const raw = await grid(page).getAttribute('data-grid');
+  if (raw === null) return 0;
+  const layout = JSON.parse(raw) as GridLayout;
+  return (await gridRows(page).count()) - layout.sections.length;
+}
+
+/** 可见数据行的文本（不含分组标题行）。 */
+export async function dataRowTexts(page: Page): Promise<string[]> {
+  const raw = await grid(page).getAttribute('data-grid');
+  if (raw === null) return [];
+  const layout = JSON.parse(raw) as GridLayout;
+  const sections = new Set(layout.sections);
+  const rows = gridRows(page);
+  const count = await rows.count();
+  const out: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    if (sections.has(index)) continue;
+    out.push(((await rows.nth(index).textContent()) ?? '').replace(/\s+/g, ' ').trim());
+  }
+  return out;
+}
+
+/** 可见分组标题行的文本。 */
+export async function sectionTexts(page: Page): Promise<string[]> {
+  const raw = await grid(page).getAttribute('data-grid');
+  if (raw === null) return [];
+  const layout = JSON.parse(raw) as GridLayout;
+  const rows = gridRows(page);
+  const out: string[] = [];
+  for (const index of layout.sections) {
+    out.push(((await rows.nth(index).textContent()) ?? '').replace(/\s+/g, ' ').trim());
+  }
+  return out;
+}
+
+/** 把表格滚到底（canvas 里没有可写 scrollTop 的元素，只能滚轮）。 */
+export async function scrollGridBottom(page: Page): Promise<void> {
+  const box = await grid(page).boundingBox();
+  if (box === null) throw new Error('自选表不可见');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 1_000_000);
+  await page.waitForTimeout(200);
+}
+
+/** 一行的中心坐标；`index` 是表格行号（含分组标题行）。 */
+export async function rowCenter(page: Page, index: number): Promise<{ x: number; y: number }> {
+  const box = await grid(page).boundingBox();
+  if (box === null) throw new Error('自选表不可见');
+  const { rowHeight } = await gridLayout(page);
+  return {
+    x: box.x + 60,
+    y: box.y + HEADER_HEIGHT + index * rowHeight + rowHeight / 2,
+  };
+}
+
+/** 点一行（按文本找行号后落到 canvas 上）。 */
+export async function clickRow(page: Page, text: string): Promise<void> {
+  await clickRowIn(page, surface(page), text);
+}
+
+/** 在指定的自选面里点一行（工作台窗口与 tab 可能同时存在）。 */
+export async function clickRowIn(page: Page, panel: Locator, text: string): Promise<void> {
+  const table = panel.getByTestId('watchlist-grid').last();
+  const cell = table.locator('table[role="grid"] tbody tr').filter({ hasText: text }).first()
+    .locator('[data-testid^="glide-cell-"]').first();
+  const id = await cell.getAttribute('data-testid');
+  const index = Number(id?.slice(id.lastIndexOf('-') + 1));
+  if (!Number.isFinite(index)) throw new Error(`找不到含「${text}」的行`);
+  const box = await table.boundingBox();
+  if (box === null) throw new Error('自选表不可见');
+  const raw = await table.getAttribute('data-grid');
+  if (raw === null) throw new Error('自选表没有 data-grid');
+  const { rowHeight } = JSON.parse(raw) as GridLayout;
+  await page.mouse.click(box.x + 60, box.y + HEADER_HEIGHT + index * rowHeight + rowHeight / 2);
+}
+
+/** 点表头（按列 id 算 x；表头也是 canvas）。 */
+export async function clickHeader(page: Page, columnId: string): Promise<void> {
+  const box = await grid(page).boundingBox();
+  if (box === null) throw new Error('自选表不可见');
+  const layout = await gridLayout(page);
+  let x = 0;
+  for (const column of layout.columns) {
+    if (column.id === columnId) {
+      await page.mouse.click(box.x + x + column.width / 2, box.y + HEADER_HEIGHT / 2);
+      return;
+    }
+    x += column.width;
+  }
+  throw new Error(`表头没有这一列：${columnId}`);
+}
+
+/** 拖某一列的右边界改变列宽（表头是 canvas，只有坐标）。 */
+export async function resizeColumn(page: Page, columnId: string, deltaX: number): Promise<void> {
+  const box = await grid(page).boundingBox();
+  if (box === null) throw new Error('自选表不可见');
+  const layout = await gridLayout(page);
+  let x = 0;
+  for (const column of layout.columns) {
+    x += column.width;
+    if (column.id === columnId) {
+      const y = box.y + HEADER_HEIGHT / 2;
+      await page.mouse.move(box.x + x - 1, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + x - 1 + deltaX, y, { steps: 6 });
+      await page.mouse.up();
+      return;
+    }
+  }
+  throw new Error(`表头没有这一列：${columnId}`);
+}
+
+/**
+ * 某格区域里有几种颜色（用来证明 canvas 真的画了走势/涨跌色，而不是空白）。
+ *
+ * @param columnId - 列 id；区域取该列整宽。
+ * @param row - 表格行号。
+ */
+export async function cellColors(page: Page, columnId: string, row: number): Promise<number> {
+  const layout = await gridLayout(page);
+  let x = 0;
+  for (const column of layout.columns) {
+    if (column.id === columnId) break;
+    x += column.width;
+  }
+  const column = layout.columns.find((one) => one.id === columnId);
+  if (column === undefined) throw new Error(`表头没有这一列：${columnId}`);
+  return grid(page).locator('canvas').first().evaluate((canvas, region) => {
+    const surface = canvas as HTMLCanvasElement;
+    const context = surface.getContext('2d');
+    if (context === null) return 0;
+    const scale = surface.width / surface.getBoundingClientRect().width;
+    const data = context.getImageData(
+      Math.round(region.x * scale),
+      Math.round(region.y * scale),
+      Math.max(1, Math.round(region.width * scale)),
+      Math.max(1, Math.round(region.height * scale)),
+    ).data;
+    const seen = new Set<string>();
+    for (let index = 0; index < data.length; index += 4) {
+      seen.add(`${data[index]},${data[index + 1]},${data[index + 2]},${data[index + 3]}`);
+    }
+    return seen.size;
+  }, {
+    x,
+    y: HEADER_HEIGHT + row * layout.rowHeight,
+    width: column.width,
+    height: layout.rowHeight,
+  });
 }
 
 /**
@@ -47,40 +262,58 @@ export async function resetWatchlist(page: Page): Promise<void> {
   const search = panel.locator('input[aria-label*="搜索代码"], input[aria-label*="Search"]').first();
   if (await search.count()) await search.fill('');
   await expect(panel).toContainText(/自选为空|watchlist is empty/i, { timeout: 15_000 });
-  await expect(page.locator('tbody tr')).toHaveCount(0);
+  await expect(grid(page).locator('table[role="grid"]')).toHaveCount(0);
 }
 
-/** 一只票的表格行。 */
-export function rowOf(page: Page, symbol: string): Locator {
-  return page.locator('tbody tr').filter({ hasText: symbol }).first();
+/** 已经装过 `/sources` 替身的页面。 */
+const stubbedSources = new WeakSet<Page>();
+
+/**
+ * 给 `/sources` 兜一份最小数据源表。
+ *
+ * 宿主启动时一次投影全部 provider,任何一个抛错整条 `/sources` 就是 500;
+ * 这条链只会让「添加标的」弹窗说“数据源读取失败”。手动入口只需要 binance /
+ * tencent 的 venue 声明，兜底不改变被测行为。
+ */
+export async function stubSources(page: Page): Promise<void> {
+  if (stubbedSources.has(page)) return;
+  stubbedSources.add(page);
+  await page.route('**/dsh-invest/sources', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        sources: [
+          { id: 'binance', label: { zh: '币安', en: 'Binance' }, order: 0, venue: { capabilities: { enumerate: true, stream: true, symbolInfo: true } } },
+          { id: 'tencent', label: { zh: '腾讯自选股', en: 'Tencent' }, order: 1, venue: { capabilities: { enumerate: true, stream: false, symbolInfo: true } } },
+          { id: 'eastmoney.sh.etf', label: { zh: '东财沪市 ETF', en: 'Eastmoney SH ETF' }, order: 2, venue: { capabilities: { enumerate: true, stream: false, symbolInfo: true } } },
+        ],
+      }),
+    });
+  });
 }
 
-/** 通过底部输入框添加一只票，并等到行情行出现。 */
-export async function addSymbol(page: Page, symbol: string): Promise<Locator> {
+/** 通过「Add by symbol」手动输入加入一只票，并等到读屏表出现这一行。 */
+export async function addSymbol(page: Page, symbol: string): Promise<void> {
+  await stubSources(page);
   const panel = surface(page);
-  // 底部的单行输入已经移除;添加统一走工具栏「+」的多选器。
   await panel.getByTestId('batch-add-button').click();
   const dialog = page.getByTestId('batch-dialog');
   await expect(dialog).toBeVisible();
-  await dialog.getByTestId('batch-input').fill(symbol);
-  // 结果行的主文案是 base(如 BTC),不是完整 BTCUSDT;用前三个字母定位。
-  const ticker = symbol.includes(':') ? symbol.slice(symbol.indexOf(':') + 1) : symbol;
-  const base = ticker.replace(/(USDT|USD|-USD)$/i, '').slice(0, 3);
-  const row = dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: base }).first();
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.locator('input[type="checkbox"]').check();
-  await dialog.getByTestId('batch-submit').click();
-  await expect(dialog).toBeHidden({ timeout: 20_000 });
-  const added = rowOf(page, symbol);
-  await expect(added).toBeVisible({ timeout: 20_000 });
-  await expect(added).not.toContainText('—', { timeout: 20_000 });
-  return added;
-}
-
-/** 当前所有行文本（用于断言顺序/唯一性）。 */
-export async function rowTexts(page: Page): Promise<string[]> {
-  return page.locator('tbody tr').evaluateAll((rows) => rows.map((row) =>
-    (row.textContent ?? '').replace(/\s+/g, ' ').trim()));
+  // 手动输入行要等 /sources 到达才渲染；它就是目录不可用时的确定性入口。
+  const input = dialog.getByTestId('batch-manual-input');
+  await expect(input).toBeVisible({ timeout: 20_000 });
+  const instrumentId = symbol.includes(':') ? symbol : `binance:${symbol}`;
+  await input.fill(instrumentId);
+  await dialog.getByTestId('batch-manual-add').click();
+  const ticker = instrumentId.slice(instrumentId.indexOf(':') + 1);
+  await expect(rowOf(page, ticker)).toContainText(ticker, { timeout: 20_000 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden({ timeout: 10_000 });
 }
 
 /** 把列菜单里的某一列勾选/取消。 */

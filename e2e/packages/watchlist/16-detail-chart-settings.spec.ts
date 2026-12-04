@@ -8,7 +8,7 @@
 
 import { expect, test } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
-import { openWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
+import { clickRow, openWatchlist, rowOf, seedWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-16 详情图 Vela 设置浮层', () => {
   test.beforeEach(async ({ page }) => {
@@ -22,9 +22,9 @@ test.describe('US-16 详情图 Vela 设置浮层', () => {
 
   test('设置弹窗完整可见,Canvas 与涨跌色可读', async ({ page }, testInfo) => {
     const panel = surface(page);
-    await expect(panel.locator('tbody tr')).toHaveCount(1);
-    await expect(panel.locator('tbody tr')).toContainText('510300');
-    await panel.locator('tbody tr').first().click();
+    await expect(rowOf(page, '510300')).toHaveCount(1);
+    await expect(rowOf(page, '510300')).toContainText('510300');
+    await clickRow(page, '510300');
 
     const detail = page.getByTestId('instrument-detail-page').last();
     await expect(detail).toBeVisible({ timeout: 25_000 });
@@ -65,8 +65,7 @@ test.describe('US-16 详情图 Vela 设置浮层', () => {
     await page.screenshot({ path: testInfo.outputPath('us16-detail-chart-settings.png'), fullPage: true });
   });
   test('默认隐藏画线工具栏/撤销重做,右上角按钮可切换', async ({ page }, testInfo) => {
-    const panel = surface(page);
-    await panel.locator('tbody tr').first().click();
+    await clickRow(page, '510300');
     const chart = page.getByTestId('instrument-detail-chart').last();
     await expect(chart).toBeAttached({ timeout: 25_000 });
     const block = page.getByTestId('instrument-detail-chart-block').last();

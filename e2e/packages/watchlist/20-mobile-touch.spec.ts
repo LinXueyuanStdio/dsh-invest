@@ -11,7 +11,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
-import { openWatchlist, rowOf, seedWatchlist } from '../../support/watchlist.ts';
+import { dataRowCount, openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -31,7 +31,8 @@ async function measure(page: Page): Promise<{
     const toolbar = panel?.querySelector<HTMLElement>('[data-testid="watchlist-toolbar"]');
     const search = toolbar?.querySelector<HTMLElement>('input[type="search"]');
     const groupTab = panel?.querySelector<HTMLElement>('.dsh-invest-watchlist-group-tab');
-    const row = panel?.querySelector<HTMLElement>('tbody tr[data-row-index]');
+    const grid = panel?.querySelector<HTMLElement>('[data-testid="watchlist-grid"]');
+    const layout = JSON.parse(grid?.getAttribute('data-grid') ?? '{}') as { rowHeight?: number };
     const box = (node: HTMLElement | null | undefined): { w: number; h: number } => {
       const rect = node?.getBoundingClientRect();
       return { w: Math.round(rect?.width ?? 0), h: Math.round(rect?.height ?? 0) };
@@ -42,7 +43,8 @@ async function measure(page: Page): Promise<{
       search: box(search),
       searchFont: search === null || search === undefined ? '' : getComputedStyle(search).fontSize,
       groupTab: box(groupTab),
-      row: box(row),
+      // canvas 的行没有 DOM:行高取 data-grid 的投影。
+      row: { w: Math.round(grid?.getBoundingClientRect().width ?? 0), h: Math.round(layout.rowHeight ?? 0) },
       pageOverflowX: document.documentElement.scrollWidth - window.innerWidth,
       panelOverflowX: panel === null ? 0 : panel.scrollWidth - panel.clientWidth,
     };
@@ -61,7 +63,7 @@ test.describe('US-20 手机上的自选主表', () => {
       ],
     });
     await openWatchlist(page);
-    await expect(page.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
+    await expect.poll(() => dataRowCount(page), { timeout: 20_000 }).toBe(2);
 
     const metrics = await measure(page);
     // 粗指针下工具栏必须折行:一排 40px 的按钮在 390 里放不下。
@@ -83,11 +85,14 @@ test.describe('US-20 手机上的自选主表', () => {
     await page.screenshot({ path: testInfo.outputPath('us20-mobile-table.png'), fullPage: true });
 
     // 长按一行 = 右键。触屏上没有 contextmenu 可用,真实手指走 CDP 触摸事件。
-    const box = await rowOf(page, 'BTCUSDT').boundingBox();
-    expect(box).not.toBeNull();
+    const gridBox = await page.getByTestId('watchlist-grid').last().boundingBox();
+    expect(gridBox).not.toBeNull();
+    const layout = await page.getByTestId('watchlist-grid').last().getAttribute('data-grid');
+    expect(layout).not.toBeNull();
+    const { rowHeight } = JSON.parse(layout!) as { rowHeight: number };
     const client = await page.context().newCDPSession(page);
-    const x = box!.x + Math.min(60, box!.width / 2);
-    const y = box!.y + box!.height / 2;
+    const x = gridBox!.x + Math.min(60, gridBox!.width / 2);
+    const y = gridBox!.y + 32 + rowHeight / 2;
     await client.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
       touchPoints: [{ x, y, radiusX: 2, radiusY: 2, force: 1 }],
@@ -131,7 +136,7 @@ test.describe('US-20 桌面回归', () => {
       items: [{ id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-touch', order: 0, addedAt: 1 }],
     });
     await openWatchlist(page);
-    await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 20_000 });
+    await expect.poll(() => dataRowCount(page), { timeout: 20_000 }).toBe(1);
 
     const desktop = await page.evaluate(() => {
       const panel = document.querySelector<HTMLElement>('[data-testid="watchlist-surface"]');

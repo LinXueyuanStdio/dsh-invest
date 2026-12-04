@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { addSymbol, appUrl, openWatchlist, resetWatchlist, rowOf, surface } from '../../support/watchlist.ts';
+import { addSymbol, clickRowIn, openWatchlist, resetWatchlist } from '../../support/watchlist.ts';
 import { openVelaPanel } from '../../support/vela-panels.ts';
 import { openChartTabs } from '../../support/chart.ts';
 
@@ -38,12 +38,11 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
 
     const rich = page.locator('.dsh-invest-ext-rich [data-testid="watchlist-surface"]');
     await expect(rich).toBeVisible({ timeout: 20_000 });
-    // 新表会按当前选中行恢复滚动;先回到顶部,再数两行。
-    await rich.locator('tbody').evaluate((element) => { element.scrollTop = 0; });
-    await expect(rich.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
-    await expect(rich.locator('thead')).toContainText(/走势|Trend/);
+    const rows = rich.getByTestId('watchlist-grid').last().locator('table[role="grid"] tbody tr');
+    await expect(rows).toHaveCount(2, { timeout: 20_000 });
+    await expect(rich.locator('table[role="grid"] thead')).toContainText(/走势|Trend/);
     await expect(page.locator('body')).toContainText(/Watchlist|自选/);
-    await expect(rich).toContainText('BTCUSDT');
+    await expect(rows.filter({ hasText: 'BTCUSDT' })).toHaveCount(1);
 
     /*
      * header 只放标题与面板操作按钮;分组栏和工具栏在 header 下方(正文顶部)。
@@ -75,16 +74,16 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await page.locator('[data-testid="batch-add-button"]:visible').last().click();
     const dialog = page.getByTestId('batch-dialog');
     await expect(dialog).toBeVisible();
-    await dialog.getByTestId('batch-input').fill('SOLUSDT');
-    const solRow = dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'SOL' }).first();
-    await expect(solRow).toBeVisible({ timeout: 15_000 });
-    await solRow.locator('input[type="checkbox"]').check();
-    await dialog.getByTestId('batch-submit').click();
-    await expect(rich.locator('tbody tr')).toHaveCount(3, { timeout: 20_000 });
-    await expect(rowOf(page, 'SOLUSDT')).toBeVisible({ timeout: 20_000 });
+    const manual = dialog.getByTestId('batch-manual-input');
+    await expect(manual).toBeVisible({ timeout: 20_000 });
+    await manual.fill('binance:SOLUSDT');
+    await dialog.getByTestId('batch-manual-add').click();
+    await expect(rows).toHaveCount(3, { timeout: 20_000 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
 
     // 点击联动：选 ETH，图表切到 ETH,详情在自选面板内部(宽分栏或整页)。
-    await rich.locator('tbody tr').filter({ hasText: 'ETHUSDT' }).first().click();
+    await clickRowIn(page, rich, 'ETHUSDT');
     await page.waitForTimeout(1_500);
     await expect(page.locator('body')).toContainText(/ETHUSDT\s*1h/, { timeout: 20_000 });
     await expect(page.locator('body')).toContainText(/BINANCE/);

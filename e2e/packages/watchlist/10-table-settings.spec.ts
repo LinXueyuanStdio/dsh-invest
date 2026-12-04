@@ -10,14 +10,25 @@
  * 工具栏顺序真的换了、表格里真的出现/只剩那几只票。只改弹层自己状态而没落到
  * 表格上的开关，在这里会立刻红。
  *
- * 行情来自 runner 配置的 Binance 公共端点（真实网络）；这里只断言「出现/消失/
- * 顺序/计数」，不绑定某一刻的价格。
+ * 表头/列宽读 `data-grid`（canvas 的几何投影），表头文案读读屏表的 thead。
  */
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import {
+  addSymbol,
+  columnIds,
+  dataRowCount,
+  gridHead,
+  gridLayout,
+  gridRows,
+  openWatchlist,
+  resetWatchlist,
+  resizeColumn,
+  rowOf,
+  surface,
+} from '../../support/watchlist.ts';
 
 /**
  * 截图固定落在 `artifacts/e2e/`（Plan A/B 的验收产物名）。
@@ -87,12 +98,6 @@ async function columnRowIds(page: Page): Promise<string[]> {
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-column-id') ?? ''));
 }
 
-/** 表头列 id 顺序（只看最后一张自选面：tab 与窗口可能同时挂着两张表）。 */
-async function headerIds(page: Page): Promise<string[]> {
-  return surface(page).locator('thead th[data-column-id]')
-    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-column-id') ?? ''));
-}
-
 /** 设置里分组行的 id 顺序（= 显示顺序）。 */
 async function groupRowIds(page: Page): Promise<string[]> {
   return dialogOf(page).locator('.dsh-invest-watchlist-settings-watchlist')
@@ -101,7 +106,8 @@ async function groupRowIds(page: Page): Promise<string[]> {
 
 /** 一行票（只看最后一张自选面）。 */
 function rowIn(panel: Locator, symbol: string): Locator {
-  return panel.locator('tbody tr').filter({ hasText: symbol }).first();
+  return panel.getByTestId('watchlist-grid').last()
+    .locator('table[role="grid"] tbody tr').filter({ hasText: symbol }).first();
 }
 
 /**
@@ -187,15 +193,25 @@ test.describe('US-10 表格设置与自选分组', () => {
     expect(addGroupTitles).toMatch(/trend|走势/i);
     expect(addGroupTitles).toMatch(/status|状态/i);
 
-    // 可拖动列宽：默认开，Grid 真的画了 resizer；关掉后 resizer 消失。
+    // 可拖动列宽：默认开，拖表头边界会改列宽；关掉后同样的拖动不再改。
     const resizable = toggle(dialog, 'resizable');
     await expect(resizable).toBeChecked();
-    const resizers = panel.locator('.hcg-column-resizer');
-    await expect(resizers.first()).toBeAttached({ timeout: 15_000 });
+    const nameId = 'dsh-invest-watchlist:name';
+    const nameWidth = async (): Promise<number> => {
+      const column = (await gridLayout(page)).columns.find((one) => one.id === nameId);
+      return column?.width ?? 0;
+    };
+    const beforeWidth = await nameWidth();
+    await resizeColumn(page, nameId, 80);
+    await expect.poll(nameWidth, { timeout: 15_000 }).toBeGreaterThan(beforeWidth + 20);
     await resizable.click();
-    await expect(resizers).toHaveCount(0, { timeout: 15_000 });
+    await expect(resizable).not.toBeChecked();
+    const lockedWidth = await nameWidth();
+    await resizeColumn(page, nameId, 80);
+    await page.waitForTimeout(400);
+    expect(await nameWidth()).toBe(lockedWidth);
     await resizable.click();
-    await expect(resizers.first()).toBeAttached({ timeout: 15_000 });
+    await expect(resizable).toBeChecked();
 
     // 换手列默认隐藏：勾上后表头出现，取消后消失。
     const turnoverId = 'dsh-invest-watchlist:turnover';
@@ -205,12 +221,11 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect(turnoverToggle).not.toBeChecked();
     await turnoverToggle.click();
     await expect(turnoverToggle).toBeChecked();
-    const turnoverHeader = panel.locator(`thead th[data-column-id="${turnoverId}"]`);
-    await expect(turnoverHeader).toHaveCount(1, { timeout: 15_000 });
-    await expect(turnoverHeader).toContainText(/Turnover|换手/);
+    await expect.poll(() => columnIds(page), { timeout: 15_000 }).toContain(turnoverId);
+    await expect(gridHead(page)).toContainText(/Turnover|换手/);
     await turnoverToggle.click();
     await expect(turnoverToggle).not.toBeChecked();
-    await expect(turnoverHeader).toHaveCount(0, { timeout: 15_000 });
+    await expect.poll(() => columnIds(page), { timeout: 15_000 }).not.toContain(turnoverId);
 
     // Alt+↑ 把「走势」挪到「24H」前面：设置列表与真实表头都要跟着换。
     const sparkId = 'dsh-invest-watchlist:spark';
@@ -218,16 +233,16 @@ test.describe('US-10 表格设置与自选分组', () => {
     const beforeColumns = await columnRowIds(page);
     expect(beforeColumns).toContain(sparkId);
     expect(beforeColumns).toContain(pctId);
-    const beforeHeaders = await headerIds(page);
+    const beforeHeaders = await columnIds(page);
     expect(beforeHeaders).toContain(sparkId);
     expect(beforeHeaders).toContain(pctId);
     await expectColumnOrder(() => columnRowIds(page), sparkId, pctId, false);
-    await expectColumnOrder(() => headerIds(page), sparkId, pctId, false);
+    await expectColumnOrder(() => columnIds(page), sparkId, pctId, false);
 
     await dialog.locator(`.dsh-invest-watchlist-settings-column.is-draggable[data-column-id="${sparkId}"]`).focus();
     await page.keyboard.press('Alt+ArrowUp');
     await expectColumnOrder(() => columnRowIds(page), sparkId, pctId, true);
-    await expectColumnOrder(() => headerIds(page), sparkId, pctId, true);
+    await expectColumnOrder(() => columnIds(page), sparkId, pctId, true);
 
     // 终态截图：勾选/排序/列宽都落定之后，弹层里「表格中」的列表就是表头的事实。
     await dialog.screenshot({ path: `${SHOTS}/settings-columns-final.png` });
@@ -253,7 +268,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect(fullNames).toBeChecked();
     expect((await tablePrefs(page))['fullNames']).toBe(true);
     // 打开全名不留后遗症：名字格仍然画代码，表没有因此空掉。
-    await expect(panel.locator('.dsh-invest-watchlist-name').first()).toContainText(/BTC|ETH/);
+    await expect(rowOf(page, 'BTCUSDT')).toContainText('BTC');
 
     // Symbol 面板开关仍然可切换;空选中的占位提示已移除,详情只在选中行时出现。
     const symbolPanel = toggle(dialog, 'symbolPanel');
@@ -338,7 +353,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect(groupItem).toBeVisible();
     await groupItem.click();
     await expect(groupItem).toHaveAttribute('aria-selected', 'true');
-    await expect(panel.locator('tbody tr')).toHaveCount(0);
+    await expect.poll(() => dataRowCount(page)).toBe(0);
 
     // 走 Playwright 的文件选择器导入 TradingView 纯文本：2 只可报价、1 只跳过。
     dialog = await openPane(page, 'watchlists');
@@ -359,10 +374,10 @@ test.describe('US-10 表格设置与自选分组', () => {
       /(2 added|新增 2 个).*(1 lines skipped|跳过 1 行)/,
       { timeout: 20_000 },
     );
-    await expect(rowIn(panel, 'SOLUSDT')).toBeVisible({ timeout: 20_000 });
-    await expect(rowIn(panel, 'XRPUSDT')).toBeVisible({ timeout: 20_000 });
+    await expect(rowIn(panel, 'SOLUSDT')).toHaveCount(1, { timeout: 20_000 });
+    await expect(rowIn(panel, 'XRPUSDT')).toHaveCount(1, { timeout: 20_000 });
     await expect(rowIn(panel, 'AAPL')).toHaveCount(0);
-    await expect(panel.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
+    await expect.poll(() => dataRowCount(page), { timeout: 20_000 }).toBe(2);
 
     // 「首先打开」指向新分组，并真的落进本地偏好。
     await dialog.getByTestId('settings-open-group').selectOption(groupId);
@@ -374,9 +389,9 @@ test.describe('US-10 表格设置与自选分组', () => {
     let reopened = surface(page);
     await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveText(new RegExp(GROUP_NAME), { timeout: 20_000 });
     await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveAttribute('aria-selected', 'true');
-    await expect(reopened.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
-    await expect(rowIn(reopened, 'SOLUSDT')).toBeVisible();
-    await expect(rowIn(reopened, 'XRPUSDT')).toBeVisible();
+    await expect.poll(() => dataRowCount(page), { timeout: 20_000 }).toBe(2);
+    await expect(rowIn(reopened, 'SOLUSDT')).toHaveCount(1);
+    await expect(rowIn(reopened, 'XRPUSDT')).toHaveCount(1);
 
     /*
      * 分组排序：用真实的 HTML5 拖动（`dragTo` 触发 dragstart/dragover/drop），
@@ -425,7 +440,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     expect(menuIds).toContain(groupId);
     expect(menuIds[0]).toBe(groupId);
     await reopened.getByTestId(`group-tab-${groupId}`).click();
-    await expect(reopened.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
+    await expect.poll(() => dataRowCount(page), { timeout: 20_000 }).toBe(2);
 
     /* ── 收尾：整页截图 ─────────────────────────────────────────── */
     await expect(reopened).toBeVisible();

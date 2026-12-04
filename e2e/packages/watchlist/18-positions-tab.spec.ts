@@ -9,7 +9,7 @@
 import { expect, test } from '@playwright/test';
 import { mockPortfolios } from '../asset/helpers.ts';
 import { openChart } from '../../support/trading.ts';
-import { openWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
+import { dataRowTexts, openWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
 
 /** 两个组合各有一份 BTC；账户里另有一只 ETH，按组合分段时重复出现。 */
 const FRAME = {
@@ -81,11 +81,13 @@ test.describe('US-18 自选持仓页签', () => {
     const body = panel.locator('tbody');
     await expect(body).toContainText('Live · Demo');
     await expect(body).toContainText('BTC Momentum');
-    await expect(body.locator('tr:not(.is-section)').filter({ hasText: /BTC/ })).toHaveCount(2);
+    await expect.poll(async () => (await dataRowTexts(page)).filter((text) => /BTC/.test(text))).toHaveLength(2);
     await expect(body).toContainText('ETH');
     // 行情来自自选自己的订阅（真实 Binance 公共端点），不是持仓里的 markPrice。
-    await expect(body.locator('tr:not(.is-section)').filter({ hasText: /BTC/ }).first())
-      .not.toContainText('—', { timeout: 20_000 });
+    await expect.poll(async () => {
+      const btc = (await dataRowTexts(page)).find((text) => /BTC/.test(text)) ?? '';
+      return /[\d,]+\.\d{2}/.test(btc);
+    }, { timeout: 20_000 }).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('us18-positions.png'), fullPage: true });
 
     // 宿主推一帧新持仓：不刷新页面也该多一行。
@@ -103,7 +105,7 @@ test.describe('US-18 自选持仓页签', () => {
       failures: [],
     });
     mock.push();
-    await expect(body).toContainText('SOL', { timeout: 20_000 });
+    await expect.poll(async () => (await dataRowTexts(page)).some((text) => /SOL/.test(text)), { timeout: 20_000 }).toBe(true);
 
     // 持仓页签不该有 HTTP 轮询：跨过一个默认 refreshSec(5s) 再确认一次。
     await page.waitForTimeout(6_000);

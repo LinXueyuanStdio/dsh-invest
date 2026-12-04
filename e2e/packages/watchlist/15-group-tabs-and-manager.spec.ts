@@ -8,6 +8,9 @@
 import { expect, test } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
 import {
+  dataRowCount,
+  gridHead,
+  gridLayout,
   openWatchlist,
   seedWatchlist,
   surface,
@@ -51,8 +54,8 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await page.screenshot({ path: testInfo.outputPath('us15-group-tabs.png'), fullPage: true });
 
     await panel.getByTestId('group-tab-g-core').click();
-    await expect(page.locator('tbody tr')).toHaveCount(1);
-    await expect(page.locator('tbody tr')).toContainText('BTC');
+    await expect.poll(() => dataRowCount(page)).toBe(1);
+    await expect(panel.getByTestId('watchlist-grid').last().locator('table[role="grid"] tbody tr')).toContainText('BTC');
 
     await panel.getByTestId('group-manage').click();
     const manager = page.getByTestId('group-manager');
@@ -100,13 +103,16 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const panel = surface(page);
     await expect(panel.getByTestId('group-tabs')).toBeVisible();
-    const headers = panel.locator('thead');
+    const headers = gridHead(page);
     await expect(headers).toContainText(/名称|Name/);
     await expect(headers).toContainText(/最新价|Last/);
     await expect(headers).toContainText(/走势|Trend/);
     await expect(headers).not.toContainText(/24H 成交额|24H VOL/);
-    const overflow = await panel.locator('tbody').evaluate((el) => el.scrollWidth - el.clientWidth);
-    expect(overflow).toBeLessThanOrEqual(2);
+    // 表格按可用宽度收列:所有可见列的宽度和不超出表宽(否则就是被裁)。
+    const layout = await gridLayout(page);
+    const gridWidth = await panel.getByTestId('watchlist-grid').evaluate((element) => element.getBoundingClientRect().width);
+    const columnsWidth = layout.columns.reduce((sum, column) => sum + column.width, 0);
+    expect(columnsWidth).toBeLessThanOrEqual(Math.ceil(gridWidth) + 2);
     await page.screenshot({ path: testInfo.outputPath('us15-narrow-columns.png'), fullPage: true });
   });
 
