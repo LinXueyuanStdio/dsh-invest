@@ -415,6 +415,9 @@ useIntradaySeries(
   - 自选列是**可见窗口**（`SPARK_BARS` 根），所以它的均价是这段窗口的 VWAP
     （同一个 `vwapOf`），不是全天累计；不能把窗口均价写成「全天均价」。
 - 自选详情面板的分时用 `spark`/`sparkAverage` 画两条线（可选，同一份数据）。
+- **推送帧只带价格字段**：`spark`/均价是 HTTP 批量报价里的慢字段。spark 列可见时，
+  每个报价窗口补一次 HTTP 快照（`fetchQuotes(false, true)`），推送帧继续负责价格；
+  store 合并时保留上一份的 `spark`/`sparkAverage`，不让价格帧把它们冲掉。不是轮询。
 - 不改自选的订阅路径：批量报价一次读 1m bar，没有每行一个 hub 主题。
 
 ## 10 · 默认 chips 放出 1 分
@@ -531,5 +534,11 @@ useIntradaySeries(
   `us20-intraday.png`/`us20-intraday-view.png`/`us20-intraday-cached.png`）。断言：
   1m 请求带结构化 `venue/ticker` 且无 `instrument`；视图 ready、价格线 >2 点、
   时间刻度含 15:00；休市刷新由文档恢复模式，前端缓存命中，0 次新增 1m 请求。
+- **e2e 详情图**：`e2e/packages/watchlist/21-intraday-chart.spec.ts`（seed 自选 →
+  整页详情 → 详情图顶栏「分时」）。窄档（详情分栏）事实条只留 4 项、时间刻度 3 枚、
+  模式条换行；截图 `us22-detail-intraday*.png`。
+- **e2e 自选分时列**：`e2e/packages/watchlist/22-spark-average.spec.ts`（替身
+  `watchlist/quotes`，价格线 + 虚线均价；快照 `spark;sparkAverage` 两段）。
+  截图 `us23-watchlist-spark.png`（走势格）/`us23-watchlist.png`。
 - 真实上游到端（含美股 `trends2` 时区复核）仍需一次联网手测；e2e 用 route 替身，
   不覆盖东财真实 `trends2`。
