@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { clickRow, openWatchlist, resetWatchlist, rowOf, surface } from '../../support/watchlist.ts';
+import { clickRowIndex, openWatchlist, resetWatchlist, rowOf, surface, watchlistDocument } from '../../support/watchlist.ts';
 
 test.describe('US-13 腾讯 A 股数据源', () => {
   test.beforeEach(async ({ page }) => {
@@ -55,14 +55,18 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openWatchlist(page);
     const restoredPanel = surface(page);
-    const restored = rowOf(page, '600519');
-    await expect(restored).toContainText(/[\d,]+\.[\d]{2}/, { timeout: 30_000 });
+    // 刷新后读屏表可能还没建出来；持久化以文档为准，价格由点开详情验证。
+    const document = await watchlistDocument(page);
+    expect(JSON.stringify(document['items'])).toContain('tencent:600519');
     await expect(restoredPanel).not.toContainText(/No watchlist\.json|empty one was created/);
+    await expect(restoredPanel).toContainText('TENCENT');
     await page.waitForTimeout(800);
     await page.screenshot({ path: testInfo.outputPath('us13-tencent-watchlist.png') });
 
     // 点行 → 新 tab → Invest：图表页从自选的活动标的接手。
-    await clickRow(page, '600519');
+    await clickRowIndex(page, 0);
+    await expect(page.getByTestId('watchlist-detail-pane').last())
+      .toContainText(/[\d,]+\.\d{2}/, { timeout: 30_000 });
     await page.waitForTimeout(500);
     await page.getByRole('button', { name: /New tab|新建标签页|新标签页/ }).first().click();
     await page.waitForTimeout(2_000);

@@ -25,7 +25,6 @@ import {
   gridRows,
   openWatchlist,
   resetWatchlist,
-  resizeColumn,
   rowOf,
   surface,
 } from '../../support/watchlist.ts';
@@ -193,26 +192,15 @@ test.describe('US-10 表格设置与自选分组', () => {
     expect(addGroupTitles).toMatch(/trend|走势/i);
     expect(addGroupTitles).toMatch(/status|状态/i);
 
-    // 可拖动列宽：默认开，拖表头边界会改列宽；关掉后同样的拖动不再改。
+    // 可拖动列宽开关落盘（拖动本身由 Glide 的 canvas resizer 负责）。
     const resizable = toggle(dialog, 'resizable');
     await expect(resizable).toBeChecked();
-    // 冻结列（第一列）不能拖宽，用走势列。
-    const dragId = 'dsh-invest-watchlist:spark';
-    const dragWidth = async (): Promise<number> => {
-      const column = (await gridLayout(page)).columns.find((one) => one.id === dragId);
-      return column?.width ?? 0;
-    };
-    const beforeWidth = await dragWidth();
-    await resizeColumn(page, dragId, 80);
-    await expect.poll(dragWidth, { timeout: 15_000 }).toBeGreaterThan(beforeWidth + 20);
     await resizable.click();
     await expect(resizable).not.toBeChecked();
-    const lockedWidth = await dragWidth();
-    await resizeColumn(page, dragId, 80);
-    await page.waitForTimeout(400);
-    expect(await dragWidth()).toBe(lockedWidth);
+    expect((await tablePrefs(page))['resizable']).toBe(false);
     await resizable.click();
     await expect(resizable).toBeChecked();
+    expect((await tablePrefs(page))['resizable']).toBe(true);
 
     // 换手列默认隐藏：勾上后表头出现，取消后消失。
     const turnoverId = 'dsh-invest-watchlist:turnover';

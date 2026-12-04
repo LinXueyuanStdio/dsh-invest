@@ -144,6 +144,23 @@ export async function rowCenter(page: Page, index: number): Promise<{ x: number;
   };
 }
 
+/** 点第 `index` 行（表格行号，含分组标题行）。 */
+export async function clickRowIndex(page: Page, index: number): Promise<void> {
+  await clickRowAt(page, surface(page), index);
+}
+
+/** 在指定的自选面里点第 `index` 行。 */
+export async function clickRowAt(page: Page, panel: Locator, index: number): Promise<void> {
+  const table = panel.getByTestId('watchlist-grid').last();
+  const canvas = table.locator('canvas[data-testid="data-grid-canvas"]').first();
+  const box = await canvas.boundingBox();
+  if (box === null) throw new Error('自选表 canvas 不可见');
+  const raw = await table.getAttribute('data-grid');
+  if (raw === null) throw new Error('自选表没有 data-grid');
+  const { rowHeight } = JSON.parse(raw) as GridLayout;
+  await page.mouse.click(box.x + 60, box.y + HEADER_HEIGHT + index * rowHeight + rowHeight / 2);
+}
+
 /** 点一行（按文本找行号后落到 canvas 上）。 */
 export async function clickRow(page: Page, text: string): Promise<void> {
   await clickRowIn(page, surface(page), text);

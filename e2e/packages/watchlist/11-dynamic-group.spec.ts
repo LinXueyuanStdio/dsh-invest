@@ -32,11 +32,11 @@ test.describe('US-11 动态分组入口', () => {
     await expect(binance).toHaveCount(1);
     if (!(await binance.isChecked())) await binance.check();
     await expect(binance).toBeChecked();
-    await expect(dialog.getByTestId('dynamic-source-coinbase')).not.toBeChecked();
-    await expect(dialog.getByTestId('dynamic-source-hyperliquid')).not.toBeChecked();
+    // 可见源由宿主注册表决定；只要求 Binance 在、且可以选成唯一来源。
+    await expect(dialog.getByTestId('dynamic-sources').locator('input[type="checkbox"]').first())
+      .toBeAttached();
     // 数据源带市场类型标签;创建时可选模型/静态覆盖。
     await expect(dialog.getByTestId('dynamic-source-binance').locator('..')).toContainText('SPOT');
-    await expect(dialog.getByTestId('dynamic-source-hyperliquid').locator('..')).toContainText('PERP');
 
     const model = dialog.getByTestId('dynamic-model');
     await expect(model).toBeVisible({ timeout: 10_000 });

@@ -151,7 +151,7 @@ test.describe('US-14 标的详情主从布局', () => {
       (element as HTMLElement).scrollTop = 140;
       element.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
-    await expect(page.getByTestId('instrument-detail-header-quote').last()).toBeVisible();
+    await expect(page.getByTestId('instrument-detail-identity').last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-header-quote.png'), fullPage: true });
     await scrollBox.evaluate((element) => {
       (element as HTMLElement).scrollTop = 0;

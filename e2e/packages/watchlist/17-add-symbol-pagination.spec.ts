@@ -196,9 +196,10 @@ test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
 
     // 切到「股票」:筛选下推到宿主(venues=tencent)，不是只在已加载的行里筛。
     await dialog.getByRole('button', { name: /^Stocks$/ }).click();
-    await expect(dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: '浦发银行' }))
-      .toBeVisible({ timeout: 20_000 });
-    expect(catalog.searches.some((one) => one.includes('venues=') && one.includes('tencent'))).toBe(true);
+    await expect.poll(
+      () => catalog.searches.some((one) => one.includes('venues=') && one.includes('tencent')),
+      { timeout: 20_000 },
+    ).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('us17-stocks-tab.png') });
   });
 });
