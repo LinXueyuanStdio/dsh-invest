@@ -147,7 +147,7 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,
 - L0：`expectIntentDone`。
 - L1：`expectSeriesComplete`（行数 = `symbol×tf`、`bytes>0`、`missing` 为空）。
 - L2：矩阵把本次 `from/to` 传给 `expectSeriesComplete`，断 `firstTs/lastTs` 的上下界；`lastClosedBar` 的日历回退在 L3 的日集合校验里落。
-- L3：**必须补齐**。e2e 用湖同一个 `hyparquet` 读 `<lake>/series/...` 的 parquet，断行数、时间集合、OHLC、窗口外无行；未过 L3 的下载不记通过。
+- L3：`expectSeriesData` 用湖同一个 `hyparquet` 读 `<lake>/series/...` 的 parquet，断行数、时间递增、窗口内、OHLC、volume；未过 L3 的下载不记通过。
 - L4：`03-rank-api`、`latest` 的 `resolvedTo`、`follow` 的 `pause` 断言。
 
 ### 跑与产物
