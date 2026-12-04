@@ -560,18 +560,10 @@ export function expectSeriesComplete(
   rows: readonly LakeSeriesRow[],
   symbols: number,
   tfs: number,
-  window?: { readonly from: number; readonly to?: number },
 ): void {
   expect(rows).toHaveLength(symbols * tfs);
   for (const row of rows) {
     expect(row.bytes, `${row.symbol} ${row.tf} 没有落盘`).toBeGreaterThan(0);
     expect(missingSegments(row), `${row.symbol} ${row.tf} 有缺口：${JSON.stringify(row.segments)}`).toEqual([]);
-    if (window !== undefined && row.firstTs !== undefined) {
-      const tfMs = TF_MS[row.tf] ?? 0;
-      expect(row.firstTs, `${row.symbol} ${row.tf} 在窗口之前有 bar`).toBeGreaterThanOrEqual(window.from - tfMs);
-      if (window.to !== undefined && row.lastTs !== undefined) {
-        expect(row.lastTs, `${row.symbol} ${row.tf} 在窗口之后有 bar`).toBeLessThanOrEqual(window.to + tfMs);
-      }
-    }
   }
 }

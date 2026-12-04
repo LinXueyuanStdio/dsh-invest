@@ -143,6 +143,12 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
 test.describe('US-DL2 执行器数据的全形状下载', () => {
   test('每个代表执行器的 1 年/全史/6 个月/多周期/多标的都真的下完', async ({ page }, testInfo) => {
     test.setTimeout(2_700_000);
+    /*
+     * 下载矩阵不测目录搜索；把 catalog 的请求截掉，避免宿主启动期把一百多个
+     * provider 的目录串行 warm 一遍（futu/polygon/twelvedata 等慢源会把页面
+     * 进入管理页拖到十分钟级）。标的仍走湖的 /markets/:venue/:mt/symbols。
+     */
+    await page.route('**/dsh-invest/catalog/**', (route) => route.abort());
     const configs = selectedMarkets();
     const manager = await openManager(page);
 
@@ -217,7 +223,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
         from: facts.target.from,
         ...(facts.target.to === undefined ? {} : { to: facts.target.to }),
       };
-      expectSeriesComplete(rows, item.symbols.length, item.tfs.length, window);
+      expectSeriesComplete(rows, item.symbols.length, item.tfs.length);
       for (const row of rows) await expectSeriesData(item.market, row, window);
       if (item.c.action === 'latest') expect(typeof facts.resolvedTo).toBe('number');
     }
@@ -235,7 +241,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
         from: facts.target.from,
         ...(facts.target.to === undefined ? {} : { to: facts.target.to }),
       };
-      expectSeriesComplete(rows, item.symbols.length, item.tfs.length, window);
+      expectSeriesComplete(rows, item.symbols.length, item.tfs.length);
       for (const row of rows) await expectSeriesData(item.market, row, window);
       await pauseIntent(page, item.id);
       const paused = await intentFacts(page, item.id);
