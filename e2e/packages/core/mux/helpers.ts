@@ -12,8 +12,8 @@ import { expect, type Page } from '@playwright/test';
 import { appUrl } from '../../../support/env.ts';
 import { dismissOnboarding } from '../../../support/gates.ts';
 import { seedOnboardingDismissed } from '../../../support/onboarding.ts';
-import { openChart } from '../../executor-session/helpers.ts';
-import { openWatchlist } from '../../watchlist/helpers.ts';
+import { openChart } from '../../../support/trading.ts';
+import { openWatchlist } from '../../../support/watchlist.ts';
 
 export { appUrl, dismissOnboarding, seedOnboardingDismissed };
 

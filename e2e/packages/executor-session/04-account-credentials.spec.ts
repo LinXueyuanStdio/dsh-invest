@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openExchangeTab } from './helpers.ts';
+import { openExchangeTab } from '../../support/trading.ts';
 
 test.describe('US-4 只看行情的 Key', () => {
   test('账户无权仍可连接，不生成账户卡', async ({ page }, testInfo) => {

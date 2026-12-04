@@ -1,17 +1,17 @@
 /**
- * 用户故事共用的点击动作。
+ * 自选页的跨套件点击动作（support）。
  *
  * 这里只放“人真的会做的那几步”：打开右侧栏、打开自选、清空、输入代码、点添加。
  * 断言留在具体的故事文件里 —— 读故事时应能直接看到用户看到了什么。
  *
- * @module e2e/helpers/watchlist
+ * @module e2e/support/watchlist
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from '../executor-session/helpers.ts';
+import { openChart } from './trading.ts';
 
-export { appUrl } from '../../support/env.ts';
-export { dismissStartupGates as passStartupGates } from '../../support/gates.ts';
+export { appUrl } from './env.ts';
+export { dismissStartupGates as passStartupGates } from './gates.ts';
 
 /** 自选面板（tab 和窗口可能同时存在，默认取最后一个）。 */
 export function surface(page: Page): Locator {

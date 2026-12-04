@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openTrading, unique } from './helpers.ts';
+import { openTrading, unique } from '../../support/trading.ts';
 
 /** 从策略列表建一条带 binance 数据源的策略(回测才有引擎覆盖这组源)。 */
 async function createStrategy(page: import('@playwright/test').Page, name: string): Promise<void> {

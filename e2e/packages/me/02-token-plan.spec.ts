@@ -17,7 +17,7 @@ import {
 import { appUrl } from '../../support/env.ts';
 import { passModalGates } from '../../support/gates.ts';
 import { suppressOnboarding } from '../../support/onboarding.ts';
-import { meSurface } from './helpers.ts';
+import { meSurface } from '../../support/me.ts';
 
 /**
  * 打开「我的」收口页。

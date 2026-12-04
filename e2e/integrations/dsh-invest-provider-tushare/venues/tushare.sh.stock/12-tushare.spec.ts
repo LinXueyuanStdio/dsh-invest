@@ -2,7 +2,7 @@
  * provider 故事:TuShare A 股(`tushare`)。
  *
  * 搜到它的一只标的 → 点中 → 图上画出 K 线,每一步一张截图(在
- * `artifacts/e2e/results-<executorSessionId>/` 下)。判据与截图说明见 `../../../helpers.ts`。
+ * `artifacts/e2e/results-<executorSessionId>/` 下)。判据与截图说明见 `../../../../support/provider-story.ts`。
  *
  * 检索词就是用户会敲的**裸 6 位代码**(与腾讯/东财同一套 ticker 约定,见
  * `src/host/symbol.ts` 的文件头)。同一只票在几家目录里都有,所以点中的那一行
@@ -17,7 +17,7 @@
  * 而那不是代码的问题。
  */
 import { expect, test } from '@playwright/test';
-import { runProviderStory, type ProviderStory } from '../../../helpers.ts';
+import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
 const story: ProviderStory = {
   id: 'tushare.sh.stock',

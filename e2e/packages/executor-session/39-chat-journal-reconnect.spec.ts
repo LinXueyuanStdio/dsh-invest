@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, seedJsonlSession } from './helpers.ts';
+import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, seedJsonlSession } from '../../support/trading.ts';
 
 test('journal reconnect', async ({ page, context }) => {
   test.setTimeout(60_000);

@@ -6,12 +6,12 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChart } from '../executor-session/helpers.ts';
+import { openChart } from '../../support/trading.ts';
 import {
   openWatchlist,
   seedWatchlist,
   surface,
-} from './helpers.ts';
+} from '../../support/watchlist.ts';
 
 function today(): string {
   const date = new Date();

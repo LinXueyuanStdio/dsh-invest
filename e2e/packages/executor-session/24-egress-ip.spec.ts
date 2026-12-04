@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openExchangeTab } from './helpers.ts';
+import { openExchangeTab } from '../../support/trading.ts';
 
 test.describe('US-24 添加交易所 API Key 时的出口 IP', () => {
   test('显示并复制出口 IP，跟随出站代理重探', async ({ page }, testInfo) => {

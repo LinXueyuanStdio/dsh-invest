@@ -7,7 +7,7 @@
 
 import { expect, test } from '@playwright/test';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
-import { marketPanel, marketTab, openMarket, openMarketTab, waitForRows } from './helpers.ts';
+import { marketPanel, marketTab, openMarket, openMarketTab, waitForRows } from '../../support/market.ts';
 
 test.describe('US-17 行情页的分类版式', () => {
   test('十个分类 tab，默认落在全球，三区域指数有真实报价', async ({ page }, testInfo) => {

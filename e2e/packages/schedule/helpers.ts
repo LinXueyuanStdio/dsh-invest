@@ -8,7 +8,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openMe, openMeEntry } from '../me/helpers.ts';
+import { openMe, openMeEntry } from '../../support/me.ts';
 import { appUrl, unique, workspaceDir } from '../../support/env.ts';
 
 export { appUrl, unique, workspaceDir };

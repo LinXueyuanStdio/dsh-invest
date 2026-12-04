@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openWatchlist, resetWatchlist, surface } from './helpers.ts';
+import { openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-13 腾讯 A 股数据源', () => {
   test.beforeEach(async ({ page }) => {

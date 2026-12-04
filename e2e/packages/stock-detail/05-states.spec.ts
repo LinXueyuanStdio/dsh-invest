@@ -2,7 +2,7 @@
  * US-5：not-covered 空态、502 错误卡 + 重试。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · 状态', () => {
   test('not-covered → 空态', async ({ page }, testInfo) => {

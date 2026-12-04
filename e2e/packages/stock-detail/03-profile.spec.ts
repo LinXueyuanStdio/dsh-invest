@@ -2,7 +2,7 @@
  * US-3：简况 15 段、默认展开前 3 段、全部展开/收起、warning + 重试。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · 简况', () => {
   test('15 段、折叠、全部展开、warning', async ({ page }, testInfo) => {

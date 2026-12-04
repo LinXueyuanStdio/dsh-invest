@@ -45,7 +45,7 @@ venue 下；没有目录面的源（Yahoo）放 `data/`。
 
 截图落在 `artifacts/e2e/results-<executorSessionId>/providers-*/`：`01-open-*.png`（刚打开）、
 `02-search-*.png`（输入检索词）、`03-hit-*.png`（结果行）、`04-chart-*.png`（K 线出来）。
-公共实现是 [`helpers.ts`](./helpers.ts) 的 `runProviderStory`。
+公共实现是 [`support/provider-story.ts`](../support/provider-story.ts) 的 `runProviderStory`。
 
 ## 其余故事
 

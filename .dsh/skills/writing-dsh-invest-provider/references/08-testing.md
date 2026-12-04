@@ -105,7 +105,7 @@ runProviderStory(page, testInfo, {
 });
 ```
 
-helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空（`e2e/integrations/helpers.ts:67-83,116-127`）→
+helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空（`e2e/support/provider-story.ts:67-83,116-127`）→
 新建一张图、打开标的选择器 → 输入 `query` → 点 `.vela-sp-row[data-ticker=...]`（`:158`）→
 等真的发出 bars 请求（`:184-203`）→ 等图表状态行退出加载（`:212-216`）→ **断言一页日线 > 1 根**
 （`:225-243`，探针走 `/router/history?...&limit=100`）。
@@ -113,7 +113,7 @@ helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空（`e2e/in
 那最后一条是硬要求：只断言 200 会放过「一页只回 1 根」—— 图能画、往左拖没历史，而 HTTP
 一直是 200。只有确实只有一根的源才该写 `assertBarCount: false`。
 
-故事字段：`ProviderStory`（`e2e/integrations/helpers.ts:18-48`）—— `discover: 'first'` 给目录会变的
+故事字段：`ProviderStory`（`e2e/support/provider-story.ts:18-48`）—— `discover: 'first'` 给目录会变的
 源（预测市场），`acceptBarsFrom` 给多个源共用代码的源（东财/上交所/深交所都能供 510050；
 腾讯/东财/TuShare 都能供 600519）。
 
@@ -121,7 +121,7 @@ helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空（`e2e/in
 那种写法能让 `.first()` 稳定落到你这一行，但它是搜索框的进阶语法，不是使用路径 ——
 写进故事就等于把一个只有测试需要的东西当成产品设计。同码的消歧靠 `acceptBarsFrom`，
 "本源取得到数" 由 helper 最后那段 `${story.acceptBarsFrom?.[0] ?? story.id}:${ticker}` 的日线
-探测钉住（`e2e/integrations/helpers.ts:226`）。
+探测钉住（`e2e/support/provider-story.ts:226`）。
 
 **怎么传故事**：
 
@@ -147,7 +147,7 @@ provider 是 `providers → e2e/integrations`；`ccxt` / `longbridge` 各自是�
 已登记 `path` 之外就直接 `exit 1`。挂在 `e2e/integrations/` 下又要独立跑的，再加
 `playwright.config.ts` 的 project 与 `SUITES` 里的 `DSH_E2E_PROJECTS`（ccxt/longbridge 就是
 这么做的）。**只加故事文件、不把 provider 包 `plugin add` 进 `scripts/e2e.mjs` 的隔离 profile，
-故事会在目录探测处 skip**（`e2e/integrations/helpers.ts:122-127`）—— 绿得没有意义。
+故事会在目录探测处 skip**（`e2e/support/provider-story.ts:122-127`）—— 绿得没有意义。
 
 ## 5 · 提交前
 

@@ -9,8 +9,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChart } from '../executor-session/helpers.ts';
-import { openWatchlist, seedWatchlist, surface } from './helpers.ts';
+import { openChart } from '../../support/trading.ts';
+import { openWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-19 自选文档变更推送', () => {
   test('不轮询文档；外部改文件也会更新界面', async ({ page }, testInfo) => {

@@ -11,7 +11,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
 
 const SLUG = 'overlay-e2e';
 const BASE_SYMBOL = 'tencent:stock:600519';

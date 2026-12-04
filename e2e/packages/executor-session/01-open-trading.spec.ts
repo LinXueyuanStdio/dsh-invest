@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeSettings, enterTrading, openTrading } from './helpers.ts';
+import { closeSettings, enterTrading, openTrading } from '../../support/trading.ts';
 
 test.describe('US-1 从投资进入交易并选择执行器', () => {
   test('设置里选择执行器，交易页只剩只读入口', async ({ page }, testInfo) => {

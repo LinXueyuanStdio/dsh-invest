@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openMarket, openMarketTab } from './helpers.ts';
+import { openMarket, openMarketTab } from '../../support/market.ts';
 
 interface SceneCandidate {
   readonly source: string;

@@ -10,7 +10,7 @@
  * “provider -> executor” 这一层，不依赖凭据或行情。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl } from './helpers.ts';
+import { appUrl } from '../../support/trading.ts';
 
 interface ExecutorRow {
   readonly id: string;

@@ -10,7 +10,7 @@
  * (撮合时才读行情)。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl } from './helpers.ts';
+import { appUrl } from '../../support/trading.ts';
 
 /** 应该出现的九个执行器(一个现金市场一个)。 */
 const IDS = [

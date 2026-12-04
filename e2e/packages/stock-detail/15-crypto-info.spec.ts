@@ -7,7 +7,7 @@
  * 断言只看「有可读内容 + 来源是三家之一」，不把当天某条新闻写死。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, openDetail, seedChartSymbol, shot } from './helpers.ts';
+import { clickTab, openDetail, seedChartSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · 加密通用资讯/资料', () => {
   test('真实 BTCUSDT：资讯 + 币种资料', async ({ page }, testInfo) => {

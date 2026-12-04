@@ -10,8 +10,8 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChart } from '../executor-session/helpers.ts';
-import { openSettings, openWatchlist, seedWatchlist } from './helpers.ts';
+import { openChart } from '../../support/trading.ts';
+import { openSettings, openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 
 test.describe('US-9 行模式与分组', () => {
   test.beforeEach(async ({ page }) => {

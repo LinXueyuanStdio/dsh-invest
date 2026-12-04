@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openWatchlist, surface } from './helpers.ts';
+import { openWatchlist, surface } from '../../support/watchlist.ts';
 
 interface Doc {
   groups: Array<{

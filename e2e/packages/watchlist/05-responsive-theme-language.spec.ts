@@ -15,7 +15,7 @@ import {
   resetWatchlist,
   restorePreferences,
   surface,
-} from './helpers.ts';
+} from '../../support/watchlist.ts';
 
 test.describe('US-5 窄屏、主题与语言', () => {
   test.beforeEach(async ({ page }) => {

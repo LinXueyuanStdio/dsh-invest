@@ -13,7 +13,7 @@ import {
   rowTexts,
   setColumn,
   surface,
-} from './helpers.ts';
+} from '../../support/watchlist.ts';
 
 test.describe('US-3 排序、列与详情', () => {
   test.beforeEach(async ({ page }) => {

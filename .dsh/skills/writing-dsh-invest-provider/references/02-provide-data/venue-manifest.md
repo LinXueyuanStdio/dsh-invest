@@ -254,7 +254,7 @@ export function apply(ctx: InvestHostCtx): void {
    （`venueId` 的字符集不含冒号；`parseInstrument` 按**第一个**冒号切分，
    `packages/dsh-invest/src/shared/invest/identity.ts:175-186`）。
 4. **同一只票在多家各有一行，是设计而不是冲突** —— 选择器里看不到它属于哪一家
-   （`e2e/integrations/helpers.ts:39-47` 逐字写了这条），点哪一行由登记顺序决定。
+   （`e2e/support/provider-story.ts:39-47` 逐字写了这条），点哪一行由登记顺序决定。
    要消歧只能靠 e2e 的 `acceptBarsFrom`，**不要**给 ticker 造一套自己的写法，
    也不要把搜索框的 `VENUE:TICKER` 作用域当成使用路径：那是进阶语法
    （`packages/dsh-invest/src/client/chart/symbol-search/model.ts:111`），

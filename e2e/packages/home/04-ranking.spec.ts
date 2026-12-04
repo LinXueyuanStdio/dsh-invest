@@ -6,20 +6,7 @@
  */
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openHome } from './helpers.ts';
-
-const RANKING = '.dsh-invest-home-ranking';
-
-/** 打开首页并切到热榜。 */
-async function openRanking(page: Page): Promise<{ root: Locator; ranking: Locator }> {
-  const root = await openHome(page);
-  const tab = root.getByRole('tab', { name: /热榜|Hot list/ }).first();
-  await expect(tab).toBeVisible({ timeout: 20_000 });
-  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
-  const ranking = root.locator(RANKING);
-  await expect(ranking).toBeVisible({ timeout: 20_000 });
-  return { root, ranking };
-}
+import { openRanking, RANKING } from '../../support/home.ts';
 
 /** 把首页根滚到底，直到该榜表尾说全部加载完。 */
 async function loadAll(page: Page, root: Locator, ranking: Locator, timeout = 45_000): Promise<void> {

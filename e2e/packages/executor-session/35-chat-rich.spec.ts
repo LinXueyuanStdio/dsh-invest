@@ -5,7 +5,7 @@
  * 验证 venue 卡、成交卡、分页「加载更早」和三种密度在真实页面上的行为。
  */
 import { expect, test } from '@playwright/test';
-import { openTrading, seedJsonlSession } from './helpers.ts';
+import { openTrading, seedJsonlSession } from '../../support/trading.ts';
 
 test.describe('US-35 真实 rich 对话流', () => {
   test('订单/成交卡、加载更早与三种密度', async ({ page }, testInfo) => {

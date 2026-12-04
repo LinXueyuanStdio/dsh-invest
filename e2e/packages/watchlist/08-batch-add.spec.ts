@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openWatchlist, resetWatchlist } from './helpers.ts';
+import { openWatchlist, resetWatchlist } from '../../support/watchlist.ts';
 
 test.describe('US-8 批量加入自选', () => {
   test.beforeEach(async ({ page }) => {

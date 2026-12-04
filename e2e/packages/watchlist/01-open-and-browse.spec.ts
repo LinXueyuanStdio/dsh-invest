@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist, surface } from './helpers.ts';
+import { addSymbol, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-1 打开自选并浏览行情', () => {
   test.beforeEach(async ({ page }) => {

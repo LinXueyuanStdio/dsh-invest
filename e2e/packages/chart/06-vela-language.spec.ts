@@ -11,8 +11,8 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
-import { openSettings, restorePreferences } from '../watchlist/helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
+import { openSettings, restorePreferences } from '../../support/watchlist.ts';
 
 test.describe('US-6 Vela 图表跟随宿主语言', () => {
   test('英文 → 中文：图例、范围条与顶栏按钮都换语言', async ({ page }, testInfo) => {

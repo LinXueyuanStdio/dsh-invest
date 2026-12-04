@@ -8,7 +8,7 @@
  * 事件形状按当前日志的 first-class payload 造，避免依赖交易所此刻的状态。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { openTrading, seedJsonlSession, unique } from './helpers.ts';
+import { openTrading, seedJsonlSession, unique } from '../../support/trading.ts';
 
 const EXECUTOR_ID = 'paper:binance:spot';
 const ACCOUNT_ID = 'paper-e2e-trajectory';

@@ -2,7 +2,7 @@
  * US-2：资讯列表、来源/时间、外链与「加载更多」。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, envelope, mockDetailSequence, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { clickTab, envelope, mockDetailSequence, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · 资讯', () => {
   test('第一页 2 条 → 加载更多 → 3 条', async ({ page }, testInfo) => {

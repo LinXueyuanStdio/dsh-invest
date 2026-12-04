@@ -6,7 +6,7 @@
  * 控件、代理输入框与通道名即 dist-tag，并留下整页截图。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl, passModalGates } from '../../executor-session/helpers.ts';
+import { appUrl, passModalGates } from '../../../support/trading.ts';
 
 test('投资插件详情页里的通用、回放、代理分组', async ({ page }, testInfo) => {
   test.setTimeout(180_000);

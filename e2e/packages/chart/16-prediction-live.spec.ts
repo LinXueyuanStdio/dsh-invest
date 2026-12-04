@@ -6,7 +6,7 @@
  * profile。公共端点慢，所以这条故事给足超时。
  */
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
 
 test.describe('US-16 预测市场真实数据', () => {
   test('搜索 Presidential 事件并选候选，看到真实概率与叠加', async ({ page }, testInfo) => {

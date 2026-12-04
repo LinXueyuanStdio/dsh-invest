@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openWatchlist, resetWatchlist, surface } from './helpers.ts';
+import { openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-6 一万行长列表', () => {
   test.beforeEach(async ({ page }) => {

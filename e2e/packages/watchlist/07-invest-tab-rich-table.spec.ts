@@ -9,9 +9,9 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { addSymbol, appUrl, openWatchlist, resetWatchlist, rowOf, surface } from './helpers.ts';
+import { addSymbol, appUrl, openWatchlist, resetWatchlist, rowOf, surface } from '../../support/watchlist.ts';
 import { openVelaPanel } from '../../support/vela-panels.ts';
-import { openChartTabs } from '../chart/helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
 
 test.describe('US-7 投资 tab 里的富自选表', () => {
   test.beforeEach(async ({ page }) => {

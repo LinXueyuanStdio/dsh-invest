@@ -5,7 +5,7 @@
  * 状态，也不把「自动建了空文件」画成警告；从工具栏加一只票后，行里有真实价格。
  */
 import { expect, test } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist } from '../packages/watchlist/helpers.ts';
+import { addSymbol, openWatchlist, resetWatchlist } from '../support/watchlist.ts';
 
 test.describe('US-44 自选', () => {
   test('空态有出路、没有假等待，加一只后行情行出现', async ({ page }, testInfo) => {

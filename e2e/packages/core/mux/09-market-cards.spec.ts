@@ -8,8 +8,8 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openMarket } from '../../market/helpers.ts';
-import { passStartupGates } from '../../watchlist/helpers.ts';
+import { openMarket } from '../../../support/market.ts';
+import { passStartupGates } from '../../../support/watchlist.ts';
 import { appUrl, dismissOnboarding, traceSockets, openPanel } from './helpers.ts';
 
 interface MuxHealth {

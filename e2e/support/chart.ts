@@ -1,15 +1,15 @@
 /**
- * 图表标签页故事共用的点击动作。
+ * 图表标签页的跨套件点击动作（support）。
  *
  * 复用交易故事里的「打开图表」：两个故事面对的是同一个右侧栏、同一份恢复逻辑，
  * 各写一份只会让其中一份先烂掉。这里只补标签条自己的定位器。
  *
- * @module e2e/packages/chart/helpers
+ * @module e2e/support/chart
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { dismissStartupGates } from '../../support/gates.ts';
-import { openChart, revealRailNav } from '../executor-session/helpers.ts';
+import { dismissStartupGates } from './gates.ts';
+import { openChart, revealRailNav } from './trading.ts';
 
 export { revealRailNav };
 

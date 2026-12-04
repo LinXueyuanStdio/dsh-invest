@@ -2,7 +2,7 @@
  * provider 故事:Infoway 美股(`infoway.us`)。
  *
  * 搜到它的一只标的 → 点中 → 图上画出 K 线,每一步一张截图(在
- * `artifacts/e2e/results-<executorSessionId>/` 下)。判据与截图说明见 `../../../helpers.ts`。
+ * `artifacts/e2e/results-<executorSessionId>/` 下)。判据与截图说明见 `../../../../support/provider-story.ts`。
  *
  * 查询串带**场馆作用域**:`AAPL` 同时在 FMP/长桥的目录里,不带作用域会点到别家。
  * `AAPL.US` 是 Infoway 的原生 ticker(带交易所后缀),选择器里只此一行。
@@ -11,7 +11,7 @@
  * 免费档的分钟历史只有约半年,故事只查日线。
  */
 import { test } from '@playwright/test';
-import { runProviderStory, type ProviderStory } from '../../../helpers.ts';
+import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
 const story: ProviderStory = {
   id: 'infoway.us',

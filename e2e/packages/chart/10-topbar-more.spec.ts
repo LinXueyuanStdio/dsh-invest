@@ -13,7 +13,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
 
 interface BarFacts {
   readonly canvasRight: number;

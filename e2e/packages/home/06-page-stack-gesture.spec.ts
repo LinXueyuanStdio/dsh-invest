@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openDiscover } from './helpers.ts';
+import { openDiscover } from '../../support/home.ts';
 
 /**
  * 窄屏页面栈的返回手势与系统返回：

@@ -12,7 +12,7 @@
  * ```
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, envelope, mockDetail, openDetail, seedChartSymbol, shot } from './helpers.ts';
+import { clickTab, envelope, mockDetail, openDetail, seedChartSymbol, shot } from '../../support/detail.ts';
 
 /** 有任意一种长桥凭据才算 opt-in（OAuth 或 Legacy 都认）。 */
 function hasCredentials(): boolean {

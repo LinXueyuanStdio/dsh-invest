@@ -10,9 +10,9 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChart } from '../../executor-session/helpers.ts';
+import { openChart } from '../../../support/trading.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
-import { passStartupGates } from '../../watchlist/helpers.ts';
+import { passStartupGates } from '../../../support/watchlist.ts';
 
 interface MuxTrace {
   readonly received: string[];

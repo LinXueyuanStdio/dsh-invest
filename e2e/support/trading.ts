@@ -1,20 +1,20 @@
 /**
- * 交易用户故事共用的点击动作。
+ * 投资面板、图表与交易页的跨套件点击动作（support）。
  *
  * 账户的创建/编辑/测试连接/密钥已经搬到「设置 → 交易账户」，所以真实用户的
  * 轨迹比过去多一步：打开图表 → 设置 → 交易账户 → 建账户 → 关设置 → 钱包进交易。
  * 这里只放这条轨迹上“人真的会做的那几步”；断言留在各故事文件里，读故事时应能
  * 直接看到用户看到了什么。
  *
- * @module e2e/packages/executor-session/helpers
+ * @module e2e/support/trading
  */
 
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { appUrl, unique } from '../../support/env.ts';
-import { passModalGates } from '../../support/gates.ts';
-import { suppressOnboarding } from '../../support/onboarding.ts';
+import { appUrl, unique, workspaceDir } from './env.ts';
+import { passModalGates } from './gates.ts';
+import { suppressOnboarding } from './onboarding.ts';
 
 export { appUrl, passModalGates, suppressOnboarding, unique };
 
@@ -573,8 +573,7 @@ export async function seedJsonlSession(
   }, { name, slugPrefix, token, synthetic: options.synthetic === true });
   if (options.synthetic !== true) return seeded;
 
-  const workspace = process.env['DSH_E2E_WORKSPACE'];
-  if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+  const workspace = workspaceDir();
   const { mkdir, writeFile } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { randomUUID } = await import('node:crypto');
@@ -636,8 +635,7 @@ export async function appendJsonlSessionEvents(
   executorSessionId: string,
   events: readonly { readonly type: string; readonly data: Record<string, unknown>; readonly at?: number }[],
 ): Promise<void> {
-  const workspace = process.env['DSH_E2E_WORKSPACE'];
-  if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+  const workspace = workspaceDir();
   const { appendFileSync, readFileSync } = await import('node:fs');
   const file = await jsonlSessionFile(workspace, executorSessionId);
   const lines = readFileSync(file, 'utf8').trim().split('\n');
@@ -660,8 +658,7 @@ export async function readJsonlSessionHeader(executorSessionId: string): Promise
   readonly mode: string;
   readonly instrument: string;
 }> {
-  const workspace = process.env['DSH_E2E_WORKSPACE'];
-  if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+  const workspace = workspaceDir();
   const { readFileSync } = await import('node:fs');
   const file = await jsonlSessionFile(workspace, executorSessionId);
   const header = JSON.parse(readFileSync(file, 'utf8').split('\n')[0] ?? '{}') as {

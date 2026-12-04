@@ -10,7 +10,7 @@ Financial Modeling Prep API Key**(免费档即可):`scripts/e2e.mjs` 把
 | --- | --- | --- |
 | `venues/fmp/01-eod-chart.spec.ts` | 导入 `FMP:AAPL` / `1D` → 真实 `/data/fmp/bars` 200 → 画布画出 K 线 → 从真实 `/data/fmp/symbols` 取一个代码在搜索框里搜到 → 设置里看见插件源 | `fmp-eod-chart.png`、`fmp-symbol-search.png`、`fmp-installed.png` |
 | `ui/02-watchlist.spec.ts` | 自选手动加入 `fmp:AAPL` → 真实收盘价与涨跌幅 → 刷新后仍在 | `fmp-watchlist.png`、`fmp-watchlist-reload.png` |
-| `venues/fmp/07-fmp.spec.ts` | provider 通用故事：搜到 → 点中 → 画出 K 线 | 与 `integrations/helpers.ts` 的命名一致 |
+| `venues/fmp/07-fmp.spec.ts` | provider 通用故事：搜到 → 点中 → 画出 K 线 | 与 `support/provider-story.ts` 的命名一致 |
 
 ## 运行
 

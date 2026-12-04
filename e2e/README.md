@@ -19,7 +19,7 @@ e2e/
 │     └─ venues/<venue-id>/       「搜到 → 点中 → 画出 K 线」
 ├─ docs/                          文档配图
 ├─ journey/ onboarding/ performance/  跨包的路径、首跑与资源账单
-├─ support/                       跨套件共用的启动门、引导、触摸、Vela 面板
+├─ support/                       跨套件共用动作：导航/图表/自选/行情/首页/我的/详情/设置/provider 故事
 ├─ fixtures/                      mock 上游与脚本化模型
 └─ README.md
 ```
@@ -66,8 +66,9 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
 
 ## 规则
 
-- **新增套件**：建目录，写 `NN-*.spec.ts` + `helpers.ts` + `README.md`，并把目录登记进
-  CI 的 `SUITES`。缺任何一步都会让 CI 红或者让它静默不跑。
+- **新增套件**：建目录，写 `NN-*.spec.ts` + `README.md`，把目录登记进 CI 的 `SUITES`。
+  套件自己的点击动作放 `helpers.ts`；跨套件会复用的动作放 `e2e/support/`（见下表）。
+  缺登记会让 CI 红或者让它静默不跑。
 - **新增 provider 故事**：先看 [`integrations/README.md`](./integrations/README.md) 的
   落位规则 —— `venues/<venue-id>/`（搜到→点中→画 K 线）、`data/`（直接打路由）、
   `ui/`（插件页/设置/账户/下单/自选）。目录名就是 provider 的 npm 包名
@@ -83,19 +84,19 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
 - **顺序**：`ccxt` 是独立的 Playwright project 且**最后**跑 —— 它会留下交易所连接、账户
   与策略；`longbridge` 也是独立 project，排在它前面。其它套件都在 `main` project 里，
   所以 `providers` 套件在 CI 里用 `--project main` 排除两个子套件。
-- **共享入口轨迹**：套件内的动作放 `helpers.ts`，跨套件直接 import（如 `chart` →
-  `trading` 的 `openChart`，`stock-detail` / `integrations` 都复用 `chart`）。改这些函数
-  的签名要全仓搜一遍调用方。
+- **共享入口轨迹**：跨套件动作统一放 [`support/`](./support/)，import 直接指向具体模块
+  （导航 → `support/trading.ts`，图表标签 → `support/chart.ts`，自选 → `support/watchlist.ts`，
+  provider 故事 → `support/provider-story.ts`，完整表见技能文档）。套件 `helpers.ts` 只留
+  这个套件独有的动作。改 support 里的函数签名要全仓搜一遍调用方。
 - **公共启动门与引导状态**：干净 `DSH_HOME` 首屏那几层遮蔽只有一份实现 ——
   `support/gates.ts`（宿主登录 / API key / 预览 + 投资首启引导）与
   `support/onboarding.ts`（引导整页/弹窗、`onboarding.json`、浏览器兜底键）。
-  套件的 `helpers.ts` 只做再导出，新故事别再抄 `Get started`、`onboarding-page`
-  这一套选择器。`openChart` 默认在导航前抑制引导；**测引导本身**的套件传
+  直接 import support，新故事别再抄 `Get started`、`onboarding-page` 这一套选择器。`openChart` 默认在导航前抑制引导；**测引导本身**的套件传
   `openChart(page, { suppressOnboarding: false })`，并且只用 `dismissHostGates`
   关宿主门（用完整版会关掉被测对象）。
 - **公共 fixture**：`fixtures/mock-*.mjs`、`fixtures/scripted-model.mjs` 由
   `scripts/e2e.mjs` 注入，别在 spec 里自己起。
-- **截图**：一律走 `testInfo.outputPath()`（或套件 `helpers.ts` 的 `shot()`），落在
+- **截图**：一律走 `testInfo.outputPath()`（或 `support/shot.ts` 的 `shot()`），落在
   `artifacts/e2e/results-<RUN_ID>/`；`e2e/*/screenshots/` 已 gitignore，**截图不进仓库**。
   固定路径会在每次运行后改写工作区，旧图还会被当成这次运行的证据。
 - **隔离**：`scripts/e2e.mjs` 用临时 `DSH_HOME` + 临时工作区；不碰开发机 profile。

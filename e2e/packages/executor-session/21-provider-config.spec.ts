@@ -11,7 +11,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openProviderSettings, unique } from './helpers.ts';
+import { openProviderSettings, unique } from '../../support/trading.ts';
 
 test.describe('US-18 提供商配置写入全局凭据域', () => {
   test('保存 Kraken Key：界面高亮已配置，值进全局凭据域', async ({ page }, testInfo) => {

@@ -11,9 +11,9 @@
 
 import { expect, test } from '@playwright/test';
 import { openVelaPanel } from '../../../support/vela-panels.ts';
-import { openChart } from '../../executor-session/helpers.ts';
+import { openChart } from '../../../support/trading.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
-import { passStartupGates } from '../../watchlist/helpers.ts';
+import { passStartupGates } from '../../../support/watchlist.ts';
 
 async function health(page: import('@playwright/test').Page): Promise<{ logical?: number; framesOut?: number; sockets?: number } | undefined> {
   return page.evaluate(async () => {

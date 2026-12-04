@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test';
 import {
   attachStrategy, createStrategy, createExecutorSession, enterTrading, openExecutorSessionLogTab, openTrading,
   placePaperOrder, startExecutorSession, unique,
-} from './helpers.ts';
+} from '../../support/trading.ts';
 
 test.describe('US-2 paper Executor Session 下单闭环', () => {
   test('创建、启动、成交，并在日志时间线留下证据', async ({ page }, testInfo) => {

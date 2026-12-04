@@ -9,7 +9,7 @@
  * 数据，是这条路径上最稳的一个外部链接。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl, ensureRailNav, passModalGates, suppressOnboarding } from '../../executor-session/helpers.ts';
+import { appUrl, ensureRailNav, passModalGates, suppressOnboarding } from '../../../support/trading.ts';
 
 /** 打开 Plugins 页并进入工作台详情页（桌面端装的就是这一页）。 */
 async function openInvestPluginPage(page: import('@playwright/test').Page): Promise<void> {

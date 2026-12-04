@@ -2,7 +2,7 @@
  * US-7：窄面板（560px 宽）无横向滚动。
  */
 import { expect, test } from '@playwright/test';
-import { envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { envelope, mockDetail, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · 窄面板', () => {
   test('560px 下仍可读、无横向滚动', async ({ page }, testInfo) => {

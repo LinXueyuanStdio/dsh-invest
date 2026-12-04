@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openHome } from './helpers.ts';
+import { openHome } from '../../support/home.ts';
 
 test.describe('US-8 宽屏热榜', () => {
   test('类目条与列表不溢出；宽屏多列指标可见', async ({ page }, testInfo) => {

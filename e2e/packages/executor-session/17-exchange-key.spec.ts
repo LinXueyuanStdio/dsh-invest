@@ -15,7 +15,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { closeSettings, openExchangeTab } from './helpers.ts';
+import { closeSettings, openExchangeTab } from '../../support/trading.ts';
 
 /** 从本机凭据文件里读一把 Key。 */
 async function localKey(): Promise<{ apiKey: string; apiSecret: string } | undefined> {

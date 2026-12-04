@@ -13,7 +13,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openChartTabs, revealRailNav } from './helpers.ts';
+import { openChartTabs, revealRailNav } from '../../support/chart.ts';
 
 interface Rect {
   readonly x: number;

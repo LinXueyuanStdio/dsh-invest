@@ -14,7 +14,7 @@ import {
   openDetail,
   seedChartSymbol,
   shot,
-} from './helpers.ts';
+} from '../../support/detail.ts';
 
 const TICKER = '510300';
 

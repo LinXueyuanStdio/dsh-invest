@@ -10,7 +10,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
 
 async function seedPredictionAndCryptoCharts(ticker: string): Promise<void> {
   const root = process.env.DSH_E2E_WORKSPACE;

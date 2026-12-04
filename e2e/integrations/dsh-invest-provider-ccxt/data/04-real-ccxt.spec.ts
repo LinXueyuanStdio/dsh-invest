@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, isBarsUrl } from '../../../packages/chart/helpers.ts';
+import { dismissStartupGates, openChartTabs, isBarsUrl } from '../../../support/chart.ts';
 
 const CASES = [
   { id: 'gate', label: 'Gate', host: 'GATE', fixture: 'gate-real-chart.json' },

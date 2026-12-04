@@ -10,7 +10,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { homeRoot, openHome } from './helpers.ts';
+import { homeRoot, openHome } from '../../support/home.ts';
 
 /** 替身回答的检查结论。 */
 type Mode =

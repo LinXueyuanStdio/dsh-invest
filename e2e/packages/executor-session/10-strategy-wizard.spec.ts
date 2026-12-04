@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openTrading, unique } from './helpers.ts';
+import { openTrading, unique } from '../../support/trading.ts';
 
 test.describe('US-8 创建策略向导', () => {
   test('用提示词创建策略并出现在列表里', async ({ page }, testInfo) => {

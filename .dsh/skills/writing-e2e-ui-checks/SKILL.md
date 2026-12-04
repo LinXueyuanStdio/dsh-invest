@@ -22,7 +22,8 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 | **套件索引与规则（先读）** | [`e2e/README.md`](../../../e2e/README.md) |
 | 交易故事 | [`e2e/packages/executor-session/`](../../../e2e/packages/executor-session/) |
 | 自选故事 | [`e2e/packages/watchlist/`](../../../e2e/packages/watchlist/) |
-| 同目录共用点击动作 | `e2e/<dir>/helpers.ts` |
+| 跨套件共用点击动作 | [`e2e/support/`](../../../e2e/support/)（模块表见第 2 节） |
+| 本套件独有的点击动作 | `e2e/<dir>/helpers.ts` |
 | 本套件的故事清单（写故事时同步更新） | `e2e/<dir>/README.md` |
 | 你实现的组件 | `packages/dsh-invest/src/client/components/`、`packages/dsh-invest-watchlist/src/client/components/` |
 | 界面双语文案（选择器用） | 同包 `src/client/i18nZh.ts` / `i18nEn.ts` |
@@ -40,7 +41,7 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 
 | 变量 | 用途 |
 |---|---|
-| `DSH_E2E_URL` | 带 token 的地址；`helpers.ts` 的 `appUrl()` 读它，**永不在 spec 里写死端口** |
+| `DSH_E2E_URL` | 带 token 的地址；`support/env.ts` 的 `appUrl()` 读它，**永不在 spec 里写死端口** |
 | `DSH_E2E_WORKSPACE` | 临时工作区绝对路径；需要直接读 `watchlist.json` / `accounts.json` 时用 |
 | `DSH_E2E_PATH` | 只跑某些文件/目录，逗号分隔 |
 | `DSH_E2E_GREP` | 按 `test.describe`/标题过滤 |
@@ -83,15 +84,41 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 - portal 到 `body` 的弹窗/抽屉从 `page` 查，不要从面板查；tab 与工作台窗口可能同时存在两份，用 `.last()` 或 `surface(page)` 定域。
 - **禁止**：`nth-child`、`css-xxxx` 这类生成类名、宿主内部结构、精确到某一刻的价格/数字。
 
+
 ## 2. 写故事文件
 
 放哪：核心交易界面 → `e2e/packages/executor-session/`；自选 → `e2e/packages/watchlist/`。
+
+### 共用动作在 `e2e/support/`
+
+跨套件会复用的动作按模块放，不要在每个套件的 `helpers.ts` 里再抄一份：
+
+| 模块 | 放什么 | 常用导出 |
+|---|---|---|
+| `support/env.ts` | 地址、隔离目录、唯一后缀 | `appUrl`、`dshHome`、`workspaceDir`、`unique` |
+| `support/gates.ts` | 宿主启动门与投资首启遮蔽 | `dismissHostGates`、`passModalGates`、`dismissStartupGates`、`dismissOnboarding` |
+| `support/onboarding.ts` | 引导状态、入口与本地兜底键 | `onboardingPage`、`forgetOnboarding`、`seedOnboardingDismissed`、`suppressOnboarding` |
+| `support/trading.ts` | 投资面板/图表/交易页导航、设置里的交易账户、执行会话 | `openChart`、`openTrading`、`enterTrading`、`ensureRailNav`、`openExchangeTab`、`createStrategy`、`createExecutorSession`、`startExecutorSession` |
+| `support/chart.ts` | 图表标签条与布局菜单 | `openChartTabs`、`tabs`、`openMenu`、`openAllLayouts`、`isBarsUrl` |
+| `support/watchlist.ts` | 自选页 | `openWatchlist`、`surface`、`resetWatchlist`、`addSymbol`、`seedWatchlist`、`openSettings`、`restorePreferences` |
+| `support/market.ts` | 行情页 | `openMarket`、`openMarketTab`、`waitForRows` |
+| `support/home.ts` | 首页 | `openHome`、`openDiscover`、`openRanking`、`RANKING` |
+| `support/me.ts` | 「我的」收口页 | `openMe`、`openMeEntry` |
+| `support/detail.ts` | 标的详情 | `openDetail`、`seedTencentSymbol`、`envelope`、`mockDetail` |
+| `support/shot.ts` | 截图并 attach 到报告 | `shot` |
+| `support/provider-story.ts` | 每个 provider 一条「搜到 → 点中 → 画出 K 线」 | `runProviderStory`、`ProviderStory` |
+| `support/touch.ts` | 触摸手势 | `touchDrag`、`selectAcross` |
+| `support/vela-panels.ts` | Vela 面板 | `openVelaPanel`、`closeVelaPanel` |
+
+只在单个套件里用的动作留在该套件的 `helpers.ts`（如 `asset/mockPortfolios`、`download/` 的湖动作、
+`journey/` 的向导动作）。加新 support 模块前先看现有模块能不能放下。
+
 **新插件** → 新建 `e2e/packages/<pkg-short>/`（数据源则建
 `e2e/integrations/dsh-invest-provider-<slug>/`），同时在 [`scripts/e2e.mjs`](../../../scripts/e2e.mjs) 里
 `dsh plugin --profile web add ...` 那一组加上包目录（`CORE_DIR`/`PLUGIN_DIR` 目前是单个常量，
 多插件时改成数组），否则页面里根本没有你的插件。
 
-命名：目录名与文件名都用 kebab-case，`NN-<kebab-slug>.spec.ts`，先看目录里已用掉的编号；`test.describe('US-<N> <中文标题>')`，测试标题写用户做了什么。共享动作加进 `helpers.ts`，**断言留在 spec 里**。
+命名：目录名与文件名都用 kebab-case，`NN-<kebab-slug>.spec.ts`，先看目录里已用掉的编号；`test.describe('US-<N> <中文标题>')`，测试标题写用户做了什么。跨套件会复用的动作加进 `e2e/support/` 的对应模块；只在这个套件用的动作放 `helpers.ts`。**断言留在 spec 里**。
 
 编号只要求**唯一**，不要求连续：历史缺号不必补。也不要为了「整齐」重排既有故事 ——
 执行顺序按文件名字典序，重排会改故事之间的先后；真要重排就一次改到底，并先确认
@@ -103,16 +130,16 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 的 `SUITES`（`plan` job 扫描所有 spec，逐个核对它是否落在某个已登记 `path` 下）。
 只写 spec 不登记，`plan` 会直接 `exit 1`，整个 E2E workflow 在第一步就红。
 
-入口轨迹优先复用 helpers：`openChart` / `openTrading` / `openTradingAccounts`（`e2e/packages/executor-session/helpers.ts`）、
-`openWatchlist`（`e2e/packages/watchlist/helpers.ts`）；你的新面板如果挂在新入口下，先把「怎么走到入口」
-那几步加进 `helpers.ts`，再从故事里调用。跨套件 import 是允许的（`packages/chart` → `packages/executor-session`，
-`packages/stock-detail` / `integrations` 又复用 `packages/chart`），但改这些函数签名要全仓搜调用方 ——
-它们没有 TypeScript 项目覆盖，断了只会跑挂，不会在 `check` 里报错。
+入口轨迹先查 support：导航用 `openChart` / `openTrading` / `ensureRailNav`（`e2e/support/trading.ts`），
+标签条用 `openChartTabs`（`e2e/support/chart.ts`），自选用 `openWatchlist`（`e2e/support/watchlist.ts`）。
+新面板如果挂在这些入口下，把「怎么走到入口」补进对应 support 模块，再从故事里调用；只在一个
+套件里用的动作放该套件的 `helpers.ts`。改 support 里的函数签名要全仓搜调用方 —— 它们没有
+TypeScript 项目覆盖，断了只会跑挂，不会在 `check` 里报错。
 
 ```ts
 /** 用户故事：<一句话轨迹>。 */
 import { expect, test } from '@playwright/test';
-import { openWatchlist, resetWatchlist, surface } from './helpers.ts';
+import { openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-13 表格设置里的新面板', () => {
   test.beforeEach(async ({ page }) => {
@@ -144,7 +171,7 @@ test.describe('US-13 表格设置里的新面板', () => {
 - 每个故事自己建数据（`unique()` 后缀），不要依赖执行顺序。
 - 真实行情只断言形状/顺序/计数（`/[\d,]+\.[\d]{2}/`），不绑定某一刻的价格。
 - 窄屏/深色/语言：`page.setViewportSize(...)`、点主题/语言按钮后再截；结束时用
-  `restorePreferences(page)`（`e2e/packages/watchlist/helpers.ts` 里有）恢复，别把状态留给下一个故事。
+  `restorePreferences(page)`（`e2e/support/watchlist.ts` 里有）恢复，别把状态留给下一个故事。
 
 ## 3. 跑起来
 
@@ -232,7 +259,7 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
   `watchlist`，其余套件在手动 `suites=all` 或显式列 id 时才跑。
 - 截图只进 `artifacts/`（已 gitignore）：不要提交大图，也不要写 `e2e/<dir>/screenshots/`
   —— 它同样在 gitignore 里，而且固定路径会在每次运行后改写工作区、让旧图看起来像这次的证据。
-  套件的 `shot()` 必须是 `testInfo.outputPath()` 的薄包装。把本次截图的路径贴进报告。
+  `shot()`（`e2e/support/shot.ts`）必须是 `testInfo.outputPath()` 的薄包装。把本次截图的路径贴进报告。
 - 纯逻辑/边界情况仍归 `tests/` 的 vitest；e2e 只留「用户在真实页面上走一遍」的故事。
 
 ## 常见错误
@@ -242,7 +269,8 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 | 跑完只看终端绿 | 界面可能空白/错位。必须打开本次 PNG。 |
 | `page.screenshot({ path: 'foo.png' })` | 落在 cwd，且下次失败还留着旧图。用 `testInfo.outputPath()`。 |
 | 往 `e2e/<dir>/screenshots/` 写图 | 每次运行都改写工作区，旧图还会被当成这次证据。用 `testInfo.outputPath()` / 套件 `shot()`。 |
-| 新目录只写 spec、不登记 CI | `plan` job 用目录名对账，直接 `exit 1`；同时补 `e2e/README.md` 的索引。 |
+| 新目录只写 spec、不登记 CI | `plan` job 扫描所有 spec，核对是否落在已登记 `path` 下，直接 `exit 1`；同时补 `e2e/README.md` 的索引。 |
+| 跨套件动作又抄一份到套件 `helpers.ts` | 两套选择器会漂移。共用动作进 `e2e/support/`，套件 helpers 只留本地动作。 |
 | 写死 `127.0.0.1:43120` 或 token | 每次启动都变。用 helpers 的 `appUrl()` / `DSH_E2E_URL`。 |
 | 只跑 `e2e:run` 就说改好了 | DSH 加载 `lib/`；先 `pnpm run e2e` 或 `pnpm run build:all`。 |
 | 改完 `src/` 没重启 host 半 | host 改动必须重启 `dsh`；浏览器半才刷新页面。 |
@@ -261,6 +289,7 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 - [ ] 打开了**本次** `results-<RUN_ID>` 下的 PNG，并逐条核对了上面的 7 项。
 - [ ] 失败现场（`error-context.md`）看过；没有把旧图当证据。
 - [ ] `e2e/<dir>/README.md` 故事表已更新；新目录已在 `e2e/README.md` 与 CI 的 `SUITES` 登记。
+- [ ] 跨套件动作放进了 `e2e/support/` 对应模块，套件 `helpers.ts` 没有复制一份。
 - [ ] 截图全部走 `testInfo.outputPath()` / `shot()`，没有写进 `e2e/**/screenshots/`。
 - [ ] 没有留下临时 spec、硬编码 URL、被改脏的 `settings.json`/`watchlist.json`。
 - [ ] 需要 Token 的故事用本地 `.env` 跑过；验证隐藏分支时用 `DSH_E2E_DISABLE_DOTENV=1`，没有把 Token 值写进截图/断言/日志。

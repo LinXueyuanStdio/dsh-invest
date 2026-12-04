@@ -1,6 +1,6 @@
 /** US-EXEC-APPROVAL：真实执行会话上注入 pending approval，验证审批卡与 allow 请求。 */
 import { expect, test } from '@playwright/test';
-import { openTrading, seedJsonlSession, unique } from './helpers.ts';
+import { openTrading, seedJsonlSession, unique } from '../../support/trading.ts';
 
 test('审批卡出现，批准请求打到 host，随后 composer 折叠', async ({ page }, testInfo) => {
   test.setTimeout(90_000);

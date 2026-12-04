@@ -7,9 +7,9 @@
 
 import { realpathSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openChart } from '../executor-session/helpers.ts';
+import { openChart } from '../../support/trading.ts';
 import { workspaceDir } from '../../support/env.ts';
-import { openWatchlist, seedWatchlist } from './helpers.ts';
+import { openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 
 const CACHED_PORTFOLIOS = [
   {

@@ -9,7 +9,7 @@
  * 「注册/目录/取数」这条链,不是上游可用性。
  */
 import { test } from '@playwright/test';
-import { runProviderStory, type ProviderStory } from '../../../helpers.ts';
+import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
 const story: ProviderStory = {
   id: 'ccxt.polymarket',

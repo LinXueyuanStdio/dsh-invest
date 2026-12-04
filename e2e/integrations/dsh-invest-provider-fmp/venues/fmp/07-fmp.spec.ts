@@ -2,10 +2,10 @@
  * provider 故事:FMP 美股(`fmp`)。
  *
  * 搜到它的一只标的 → 点中 → 图上画出 K 线,每一步一张截图(在
- * `artifacts/e2e/results-<executorSessionId>/` 下)。判据与截图说明见 `../../../helpers.ts`。
+ * `artifacts/e2e/results-<executorSessionId>/` 下)。判据与截图说明见 `../../../../support/provider-story.ts`。
  */
 import { test } from '@playwright/test';
-import { runProviderStory, type ProviderStory } from '../../../helpers.ts';
+import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
 const story: ProviderStory = {
   id: 'fmp',

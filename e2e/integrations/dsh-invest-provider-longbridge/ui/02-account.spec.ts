@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeSettings, openExchangeTab } from '../../../packages/executor-session/helpers.ts';
+import { closeSettings, openExchangeTab } from '../../../support/trading.ts';
 
 /** OAuth 优先;否则用 Legacy 三项。 */
 function credentials(): { clientId: string; secret: string; token: string } | undefined {

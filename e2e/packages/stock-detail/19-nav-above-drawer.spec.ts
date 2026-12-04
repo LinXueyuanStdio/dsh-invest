@@ -11,7 +11,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { envelope, mockDetail, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 /** 应用自己的宽度与导航形态（`InvestApp` 量宽度后写到 app 根上）。 */
 interface Layout {

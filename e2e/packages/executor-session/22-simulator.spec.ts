@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { createStrategy, enterTrading, openChart, passModalGates, unique } from './helpers.ts';
+import { createStrategy, enterTrading, openChart, passModalGates, unique } from '../../support/trading.ts';
 
 test.describe('US-22 模拟交易入口、管理页与 Executor Session 空态', () => {
   test('入口打开管理页；Executor Session 列出全部可模拟执行器', async ({ page }, testInfo) => {

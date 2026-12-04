@@ -8,8 +8,8 @@
 
 import { expect, test } from '@playwright/test';
 import { mockPortfolios } from '../asset/helpers.ts';
-import { openChart } from '../executor-session/helpers.ts';
-import { openWatchlist, seedWatchlist, surface } from './helpers.ts';
+import { openChart } from '../../support/trading.ts';
+import { openWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
 
 /** 两个组合各有一份 BTC；账户里另有一只 ETH，按组合分段时重复出现。 */
 const FRAME = {

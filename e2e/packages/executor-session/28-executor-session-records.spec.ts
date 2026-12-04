@@ -10,7 +10,7 @@
  * orders / fills 两个字段，executor / account / action 目录都还是真的。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { openTrading, seedJsonlSession, unique } from './helpers.ts';
+import { openTrading, seedJsonlSession, unique } from '../../support/trading.ts';
 
 interface ExecutorRef {
   readonly executorId: string;

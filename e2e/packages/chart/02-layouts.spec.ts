@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { layoutRowAction, openAllLayouts, openChartTabs, tabs } from './helpers.ts';
+import { layoutRowAction, openAllLayouts, openChartTabs, tabs } from '../../support/chart.ts';
 
 test.describe('US 我的布局管理弹窗', () => {
   test('列表 / 行尾菜单 / 详情 / 打开 / 新建与删除', async ({ page }, testInfo) => {

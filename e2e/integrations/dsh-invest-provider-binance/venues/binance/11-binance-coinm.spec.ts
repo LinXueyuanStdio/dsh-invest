@@ -6,7 +6,7 @@
  * 推送频道名里的下划线、以及币本位的量(推送帧取 `q`=币量,不是 `v`=张数)。
  */
 import { test } from '@playwright/test';
-import { runProviderStory, type ProviderStory } from '../../../helpers.ts';
+import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
 const story: ProviderStory = {
   id: 'binance',

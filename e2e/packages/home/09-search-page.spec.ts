@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDiscover } from './helpers.ts';
+import { openDiscover } from '../../support/home.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
