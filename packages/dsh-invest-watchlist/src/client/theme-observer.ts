@@ -19,9 +19,14 @@
  */
 export function observeThemeChange(onChange: () => void): () => void {
   const observer = new MutationObserver(() => onChange());
+  /*
+   * `style` 必须在列表里:有的壳层切主题只改 `:root` 上的内联 CSS 变量
+   * (`documentElement.style.setProperty('--dsw-…')`),class / data-* 一动不
+   * 也不动。少了它,canvas 的调色板会停在上一套主题上。
+   */
   const options: MutationObserverInit = {
     attributes: true,
-    attributeFilter: ['class', 'data-theme', 'data-ds-dark-theme'],
+    attributeFilter: ['class', 'style', 'data-theme', 'data-ds-dark-theme'],
   };
   if (typeof document !== 'undefined') {
     observer.observe(document.documentElement, options);

@@ -35,6 +35,16 @@ describe('observeThemeChange', () => {
     dispose();
   });
 
+  it('内联 CSS 变量变化(style 属性)也通知', async () => {
+    const onChange = vi.fn();
+    const dispose = observeThemeChange(onChange);
+    document.documentElement.style.setProperty('--dsw-alias-bg-base', '#fff');
+    await tick();
+    expect(onChange).toHaveBeenCalled();
+    document.documentElement.style.removeProperty('--dsw-alias-bg-base');
+    dispose();
+  });
+
   it('退订之后不再通知', async () => {
     const onChange = vi.fn();
     const dispose = observeThemeChange(onChange);
