@@ -31,6 +31,19 @@ describe('cellOf', () => {
     expect((cell as unknown as { data: unknown }).data).toMatchObject({ kind: 'name', text: '贵州茅台' });
   });
 
+  it('数字列的涨跌色进 themeOverride', () => {
+    const cell = cellOf(
+      column('dsh-invest-watchlist:pct'),
+      1.2,
+      0,
+      false,
+      palette,
+      (() => '+1.2%') as never,
+      (() => ({ color: 'var(--wl-up)' })) as never,
+    );
+    expect((cell as unknown as { themeOverride?: { textDark?: string } }).themeOverride?.textDark).toBe(palette.up);
+  });
+
   it('分组标题行是 section cell', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), '股票\u000021', 0, true, palette, undefined);
     expect(cell.kind).toBe('custom');

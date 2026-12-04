@@ -377,7 +377,8 @@ export function GridTable(props: GridTableProps): ReactElement {
     const section = row !== undefined && isSectionRow(row);
     const value = payload.data[column.contribution.id]?.[rowIndex];
     const formatter = payload.columns[colIndex]?.cells?.formatter;
-    return cellOf(column, value, rowIndex, section, palette, formatter as never);
+    const style = payload.columns[colIndex]?.cells?.style;
+    return cellOf(column, value, rowIndex, section, palette, formatter as never, style as never);
   }, [visible, props.rows, payload, palette]);
 
   // 数据变了只重绘可见区域:canvas 不产生 DOM,这一步不会触发样式重算。
