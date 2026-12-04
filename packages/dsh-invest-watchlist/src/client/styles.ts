@@ -858,8 +858,14 @@ const CSS = `
  * 只有**键盘**焦点才在行里画左侧竖条。鼠标点过的行由 is-selected 画同一条竖条;
  * 不加 :has(:focus-visible) 的话点一下就同时出现「选中」与「焦点」两条一模一样的
  * 标记,分不清哪个是选中的票。单元格自己的焦点框已在上面的覆盖里去掉。
+ *
+ * :has 挂在 grid 根上时,每次样式重算都要扫过整张表的每个 cell;挂在
+ * tr:focus-within 之后,只有含焦点的那一行需要做后代检查。自选页每 5 秒整表
+ * 刷一次行情,祖先级 :has 的扫描成本会跟着重算次数乘起来。
+ * (这不是当前卡顿的主因:页面上其他 130+ 条 :has 规则才是,单独删掉本条无可测
+ * 差异。收窄它只是为了不继续放大。)
  */
-.dsh-invest-watchlist-grid:has(.hcg-cell:focus-visible) .hcg-table tbody tr:focus-within td:first-child {
+.dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within:has(.hcg-cell:focus-visible) td:first-child {
   box-shadow: inset 2px 0 0 var(--wl-accent);
 }
 
