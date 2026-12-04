@@ -489,6 +489,38 @@ describe('WebSocket 经 HTTP 代理', () => {
     }
   });
 
+  it('openProxiedSocket 支持透传握手 headers（Sina WS 需要 Referer/Origin）', async () => {
+    const server = http.createServer();
+    const wss = new WebSocketServer({ server });
+    const seen: Array<Record<string, unknown>> = [];
+    wss.on('connection', (socket, request) => {
+      seen.push(request.headers as Record<string, unknown>);
+      socket.on('message', (data) => { socket.send(`echo:${String(data)}`); });
+    });
+    const listening = await listen(server);
+    try {
+      const socket = openProxiedSocket(
+        `ws://127.0.0.1:${listening.port}`,
+        { enabled: false, url: '' },
+        () => { /* 直连不告警 */ },
+        { referer: 'https://finance.sina.com.cn/', origin: 'https://finance.sina.com.cn' },
+      );
+      const echoed = await new Promise<string>((resolve, reject) => {
+        socket.onopen = () => { socket.send('h'); };
+        socket.onmessage = (event) => { resolve(String(event.data)); };
+        socket.onerror = (error) => { reject(error); };
+      });
+      expect(echoed).toBe('echo:h');
+      expect(seen[0]?.['referer']).toBe('https://finance.sina.com.cn/');
+      expect(seen[0]?.['origin']).toBe('https://finance.sina.com.cn');
+      socket.close();
+    } finally {
+      for (const client of wss.clients) client.terminate();
+      await new Promise<void>((resolve) => { wss.close(() => { resolve(); }); });
+      await listening.close();
+    }
+  });
+
   it('代理凭据进 Proxy-Authorization，与行情 HTTP 同一套规则', async () => {
     const target = await wsTarget();
     const proxy = await proxyServer();

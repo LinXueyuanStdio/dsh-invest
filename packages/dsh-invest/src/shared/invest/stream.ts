@@ -255,7 +255,7 @@ export interface ConnectionInit {
   /**
    * 开一条 WebSocket；核心已经应用好代理/UA/超时。缺席时 facet 只能回 not-covered。
    */
-  readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
+  readonly openSocket?: (url: string, opts?: { readonly workspace?: string; readonly headers?: Readonly<Record<string, string>> }) => Promise<ConnectionSocket> | ConnectionSocket;
   /**
    * 这个工作区当前生效的 HTTP(S) 代理 URL；没有代理时缺席。
    *
