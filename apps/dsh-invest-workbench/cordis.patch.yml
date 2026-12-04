@@ -103,6 +103,16 @@
     - id: dsh-invest-provider-openfigi
       name: dsh-invest-provider-openfigi
 
+    # ── 中国宏观利率：中债曲线 / 银行间回购定盘利率 / 社融 / PMI（免 Key）──
+    - id: dsh-invest-provider-chinabond
+      name: dsh-invest-provider-chinabond
+    - id: dsh-invest-provider-chinamoney
+      name: dsh-invest-provider-chinamoney
+    - id: dsh-invest-provider-pbc
+      name: dsh-invest-provider-pbc
+    - id: dsh-invest-provider-nbs
+      name: dsh-invest-provider-nbs
+
     # ── 期货/商品:World Bank 商品月度价(dataset,免 Key)─────────────────────
     - id: dsh-invest-provider-worldbank
       name: dsh-invest-provider-worldbank
@@ -124,6 +134,23 @@
       name: dsh-invest-provider-ine
     - id: dsh-invest-provider-czce
       name: dsh-invest-provider-czce
+    # 广期所 / 上金所：官网数据接口，免 Key。
+    - id: dsh-invest-provider-gfex
+      name: dsh-invest-provider-gfex
+    - id: dsh-invest-provider-sge
+      name: dsh-invest-provider-sge
+
+    # ── A 股全市场日线：通达信官网盘后包（免 Key）────────────────────────
+    - id: dsh-invest-provider-tdx
+      name: dsh-invest-provider-tdx
+
+    # ── 北向权威口径：港交所每日市场统计（免 Key）─────────────────────────
+    - id: dsh-invest-provider-hkex
+      name: dsh-invest-provider-hkex
+
+    # ── 申万行业变迁史（免 Key）──────────────────────────────────────────
+    - id: dsh-invest-provider-sws
+      name: dsh-invest-provider-sws
 
     # ── A 股发现页榜单:同花顺人气热榜(dataset `ths:hot-list`)──────────────
     - id: dsh-invest-provider-ths
