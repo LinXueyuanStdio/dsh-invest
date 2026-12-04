@@ -19,8 +19,8 @@
 
 四条硬约束（本设计的骨架）：
 
-- **开盘不轮询 HTTP**：一次分段历史 + hub 的 `bars` 订阅；只在断线/可见性恢复/
-  缺口时补一段。
+- **开盘不轮询 HTTP**：整场历史一次给齐 + hub 的 `bars` 订阅；只在断线/可见性
+  恢复/大缺口时**重读整场**，不做分页。
 - **休市先读前端缓存，再读后端缓存**：命中最近一场就 0 请求。
 - **复用现有 hub**，不新增 WS 通道。
 - **字段传够，不解析 instrument 串**：所有读取/订阅/渲染都吃结构化的
@@ -62,31 +62,36 @@
 
 ```
 挂载/换标的
-  ├─ 读前端缓存（同一场）→ 先画
-  ├─ 分段历史：/router/history 1m [sessionStart, now]（一次；命中后端缓存则更快）
-  └─ 订阅：sharedMarketStream().subscribe({timeframe:'1m'})  ← hub 的 bars 通道
+  ├─ 读前端缓存（最近一场）→ 先画
+  ├─ 整场历史：一次 /router/history 1m [sessionStart, sessionEnd]
+  │   limit 取传输上限（5000；一场最多 390 分钟，远低于它）
+  └─ 订阅：sharedMarketStream().subscribe({timeframe:'1'})  ← hub 的 bars 通道
         └─ 每帧 1 分钟 bar：按 minute 替换/追加，重算 VWAP 与事实条
 ```
 
+- **日内走势一屏完全可见**：x 轴固定为这一场（按 sessions 压缩午休），视图
+  不提供缩放、拖动、分页回填。历史**一次要齐**，不按视口分块。
 - **只在开盘时订阅**；形成中的分钟反复来，按 `time` 替换，新分钟追加。
 - **均价** = 会话累计 VWAP `ΣquoteVolume/Σvolume`（东财 `f58` 的定义）。流帧
-  没有成交额时，价格/量照更新，均价停在上一次分段的累计值，**不拿 close×volume
-  冒充**。
-- **分段补齐**只在这些时机发一次历史读（不是定时器）：
-  1. 订阅晚于首帧（首帧为 `from=sessionStart`，正常不需要）；
-  2. 订阅断线重连 / `onStatus(false→true)`；
-  3. 页面由隐转显；
-  4. 帧与最后一个点之间出现 >1 分钟的洞。
-  窗口是 `[lastPoint+60s, min(now, sessionEnd)]`，不是整天。
+  没有成交额时，价格/量照更新，均价停在上一次整场读的累计值，**不拿
+  close×volume 冒充**。
+- **重读整场的时机**（每次只发一个请求，替换而不是拼接）：
+  1. 订阅断线重连 / `onStatus(false→true)`；
+  2. 页面由隐转显；
+  3. 帧与最后一个点之间出现大的洞；
+  4. 用户手动刷新。
+  没有「从 lastPoint 补一段」的分页逻辑，也没有 `onViewport` 读取。
 - **收盘**用会话窗口的 `end` 设一个定时器，到点退订。视图里唯一的定时器是
   「开/收盘」，没有 `setInterval` 去 GET。
+- **历史被上游截断**（`HistoryData.truncated`）：画出拿到的尾部并在头部说明，
+  不自动翻页；分时的整场远小于上限，正常不会发生。
 - **没有 mux / 源没有 bars 流**：不轮询；显示「实时不可用，数据截至 HH:MM」+
-  手动刷新（手动刷新才发一次分段历史读）。
+  手动刷新（手动刷新才发一次整场历史读）。
 
 ### 3.2 休市 / 盘前
 
 ```
-读前端缓存（venue:ticker:sessionDate）
+- 读前端缓存（venue:ticker:sessionDate）
   ├─ 命中且就是最近一场 → 直接画，0 请求
   └─ 未命中 → 一次 /router/history 1m [sessionStart, sessionEnd]
         （后端 bars 缓存/湖优先；都没有才打上游）
@@ -136,7 +141,7 @@ export function nextOpenAt(clock: VenueClock | undefined, now: number): number |
 
 | 场景 | 渲染 | 数据 |
 |---|---|---|
-| 图表 tab 的 Vela 图 | 完整分时视图（轴/量柱/十字线/数据窗/事实条） | `useIntradaySeries(subject)`：缓存 + 分段历史 + hub 订阅 |
+| 图表 tab 的 Vela 图 | 完整分时视图（轴/量柱/十字线/数据窗/事实条） | `useIntradaySeries(subject)`：缓存 + 整场历史 + hub 订阅 |
 | 详情页的 Vela 图 | 同一份完整分时视图 | 同一个 hook；subject 来自 `DetailContext.target` |
 | 自选的分时列 | 只要价格折线 + 均价虚线（无轴/量柱/十字线） | 宿主已有的批量报价：`spark` + 新增 `sparkAverage` |
 
@@ -171,6 +176,8 @@ hub 主题会把「一张表」变成 40 条上游。
 
 - 纵轴以昨收为中轴，左价格右涨跌幅；无昨收时退回数据范围、不画右轴。
 - 横轴按 venue 时钟的 sessions 铺，午休压缩；刻度每段首/中/尾，交界合并。
+- **横轴固定为整场**：没有缩放、水平拖动、视口回填；分时是「一屏看完」的图，
+  交互只有十字线/数据窗与刷新。
 - 量柱按该分钟价格相对上一分钟的方向着色（第一根对昨收）。
 - 最新点实心点 + 右侧价格标签。
 - 事实条的今开/最高/最低/成交量从 points 派生。
@@ -211,7 +218,7 @@ hub 主题会把「一张表」变成 40 条上游。
 **目标**
 
 1. 三个场景共用一份分时序列与画法；两种 Vela 图用完整视图，自选用折线+均线。
-2. 开盘：一次分段历史 + hub `bars` 订阅；**没有定时 HTTP 轮询**。
+2. 开盘：整场历史一次给齐 + hub `bars` 订阅；**没有定时 HTTP 轮询、没有分页**。
 3. 休市：前端缓存 > 后端缓存（`/router/history` 的 bars 缓存/湖）> 上游一次。
 4. 所有读取/订阅/渲染吃结构化字段；不在新代码里拆 instrument 串。
 5. 模式可持久化（主图）；「K线」一键回原周期；默认 chips 放出 `1` 分。
@@ -219,6 +226,8 @@ hub 主题会把「一张表」变成 40 条上游。
 **非目标**
 
 - 不新增 `intraday` 切面 / `/router/intraday` / 新 WS 通道。
+- **不做缩放/拖动/按视口分页回填**：日内走势一屏完全可见，历史一次给齐；视图
+  不监听视口变化去请求更多历史。
 - 不做 5 日分时、副图指标。
 - 不接 24x7 市场（加密、预测市场）——没有「一场交易」。
 - 详情图的模式**不持久化**（v1 仅在本次打开内有效；详情状态行保持现有形状）。
@@ -268,9 +277,9 @@ HTTP 层 `routes.ts` 的 `seriesParams` 目前只读 `instrument`。改成：
 - `market`/`type` 原样透传；
 - 缺任一必填 → 400（消息写清楚）。
 
-客户端 `readSegment(subject, window)` 发
-`venue=…&ticker=…&market=…&type=…&timeframe=1m&from=…&to=…&limit=…`，
-**不拼 instrument 串**。旧调用方继续用 `instrument`，行为不变。
+客户端 `readSession(subject, session)` 发
+`venue=…&ticker=…&market=…&type=…&timeframe=1m&from=<sessionStart>&to=<sessionEnd>&limit=5000`，
+**不拼 instrument 串、不分页**。旧调用方继续用 `instrument`，行为不变。
 
 ### 7.3 纯函数（双半共享）
 
@@ -305,17 +314,18 @@ export function intradayCacheKey(subject, sessionDate): string;
 ### 7.4 客户端读取与订阅（`client/chart/intraday-series.ts`）
 
 ```ts
-readSegment(subject: IntradaySubject, window: { from: number; to: number }, signal?): Promise<FeedBar[]>;
+readSession(subject: IntradaySubject, session: { start: number; end: number }, signal?): Promise<FeedBar[]>;
 readPreviousClose(subject: IntradaySubject, sessionDate: string): Promise<number | undefined>;
 subscribeMinutes(subject: IntradaySubject, onBar, onError): () => void;
 useIntradaySeries(subject: IntradaySubject, clock: VenueClock | undefined): IntradaySeriesState;
 ```
 
-- `readSegment` 走 §7.2 的结构化参数。
+- `readSession` 走 §7.2 的结构化参数；窗口是整场 `[start,end]`，`limit: 5000`，
+  一次读完，不做多页。
 - `subscribeMinutes` 走 `sharedMarketStream().subscribe`，`timeframe: '1'`，
   `family/contract` 来自 subject（§7.1）。
-- `useIntradaySeries` 负责缓存/分段/订阅/开收盘/补段/可见性；视图与两个 Vela
-  图共用它。
+- `useIntradaySeries` 负责缓存/整场读/订阅/开收盘/断线重读/可见性；视图与两个
+  Vela 图共用它。它**没有视口监听**：图固定整场，不需要为了拖动去取更多。
 
 ### 7.5 前端缓存（`client/chart/intraday-cache.ts`）
 
@@ -374,6 +384,8 @@ useIntradaySeries(subject: IntradaySubject, clock: VenueClock | undefined): Intr
     `{ average, area: false }` → 价格折线 + 均价虚线。添加标的弹窗等既有调用
     不传，保持面积。
   - `grid-render.ts` 的自定义 spark 渲染（若仍在用）同样读两段并画虚线。
+  - 自选列是**可见窗口**（`SPARK_BARS` 根），所以它的均价是这段窗口的 VWAP
+    （同一个 `vwapOf`），不是全天累计；不能把窗口均价写成「全天均价」。
 - 自选详情面板的分时用 `spark`/`sparkAverage` 画两条线（可选，同一份数据）。
 - 不改自选的订阅路径：批量报价一次读 1m bar，没有每行一个 hub 主题。
 
@@ -393,10 +405,11 @@ useIntradaySeries(subject: IntradaySubject, clock: VenueClock | undefined): Intr
   `quoteVolume`）、合并去重、上一场收盘挑选、缓存 key、**全部走结构化 subject**。
 - `tests/host/invest/routes.spec.ts`（补）：`/router/history` 的结构化
   `venue/ticker/market/type` 与 `instrument` 等价；缺字段 400。
-- `tests/client/chart/intraday-io.spec.ts`：`readSegment` 只发一次请求且带
-  `venue/ticker/market/type`（**不含 instrument**）；订阅走 `1m`；断线/可见性
-  恢复只补一段；**推进 30 秒假定时器后历史请求数仍是 1**；没有 mux 时不轮询、
-  显示「实时不可用」。
+- `tests/client/chart/intraday-io.spec.ts`：`readSession` 只发**一次**请求，参数
+  带 `venue/ticker/market/type`（**不含 instrument**）、`from=sessionStart`、
+  `to=sessionEnd`、`limit=5000`；订阅走 `1m`；断线/可见性恢复**重读整场一次**
+  （不是从 lastPoint 补一段、不是多页）；**推进 30 秒假定时器后历史请求数仍是 1**；
+  没有 mux 时不轮询、显示「实时不可用」。
 - `tests/client/chart/intraday-cache.spec.ts`：命中/未命中、坏数据、LRU、
   localStorage 不可用。
 - `tests/client/components/intraday-view.spec.tsx`：状态文本、双轴/线/量柱/时间
@@ -421,7 +434,7 @@ useIntradaySeries(subject: IntradaySubject, clock: VenueClock | undefined): Intr
 
 | 风险 | 处理 |
 |---|---|
-| 流帧没有 `quoteVolume` 的源，均价停在上一次分段 | 不伪造；东财 `frameBarOf` 已带；其它源后续补 |
+| 流帧没有 `quoteVolume` 的源，均价停在上一次整场读 | 不伪造；东财 `frameBarOf` 已带；其它源后续补 |
 | 没有 mux 的部署 | 不轮询；显示「实时不可用」+ 手动刷新 |
 | 详情图模式不持久化 | v1 明确；详情状态行形状不动 |
 | 主图与详情图可能同时存在 | 事件在各自 `ctx.host` 上冒泡，只有源容器收到；缓存/hub 按 subject 共享 |
@@ -439,7 +452,7 @@ useIntradaySeries(subject: IntradaySubject, clock: VenueClock | undefined): Intr
 | 2 | `host/feed/session.ts` | re-export |
 | 3 | `host/invest/routes.ts` | `seriesParams` 接受结构化 `venue/ticker` |
 | 4 | `shared/invest/intraday.ts` | subject/point/series、VWAP、合并、时间轴、刻度、事实、缓存 key |
-| 5 | `client/chart/intraday-series.ts` | `readSegment`/`readPreviousClose`/`subscribeMinutes`/`useIntradaySeries` |
+| 5 | `client/chart/intraday-series.ts` | `readSession`/`readPreviousClose`/`subscribeMinutes`/`useIntradaySeries` |
 | 6 | `client/chart/intraday-cache.ts` | localStorage 缓存 |
 | 7 | `client/chart/venue-timeframes.ts` | `venueClockOf`（复用 `/sources` 缓存） |
 | 8 | `client/components/intraday-view.tsx` | 模式条/事实条/图/十字线/数据窗/状态 |
