@@ -533,13 +533,28 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   };
 
   /** 把一帧报价并进 Map（HTTP 与订阅两条路共用同一段落盘逻辑）。 */
+  /**
+   * 推送帧只带价格字段；`spark`/均价是 HTTP 快照里的慢字段，别让一帧价格把它们冲掉。
+   * @param incoming - 新报价。
+   * @param previous - 同 id 的上一份报价。
+   * @returns 合并后的报价。
+   */
+  const keepSlowFields = (incoming: WatchlistQuote, previous: WatchlistQuote | undefined): WatchlistQuote => {
+    if (previous === undefined) return incoming;
+    return {
+      ...incoming,
+      ...(incoming.spark === undefined && previous.spark !== undefined ? { spark: previous.spark } : {}),
+      ...(incoming.sparkAverage === undefined && previous.sparkAverage !== undefined ? { sparkAverage: previous.sparkAverage } : {}),
+    };
+  };
+
   const applyQuotes = (incoming: readonly WatchlistQuote[]): void => {
     const at = now();
     lastQuoteSeq = 0;
     const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
     lastQuoteAt = at;
     const next = new Map(quotes);
-    for (const quote of incoming) next.set(quote.instrumentId, quote);
+    for (const quote of incoming) next.set(quote.instrumentId, keepSlowFields(quote, quotes.get(quote.instrumentId)));
     quotes = next;
     cache.rememberQuotes(quotesKey, [...next.values()]);
     commit({
@@ -576,7 +591,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       return;
     }
     const next = new Map(quotes);
-    for (const quote of delta.upsert) next.set(quote.instrumentId, quote);
+    for (const quote of delta.upsert) next.set(quote.instrumentId, keepSlowFields(quote, quotes.get(quote.instrumentId)));
     quotes = next;
     cache.rememberQuotes(quotesKey, [...next.values()]);
     commit({
@@ -648,6 +663,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     ].join('\u0000');
     if (key === quotesStreamKey && stopQuotesStream !== undefined) return;
     stopQuotes();
+    /*
+     * 推送面只给价格；`spark`/均价来自 HTTP 批量报价（慢字段）。可见列要 spark 时，
+     * 每个窗口补一次 HTTP 快照，推送帧继续负责价格；不是轮询。
+     */
+    if (fields.includes('spark')) void fetchQuotes(false, true);
     const stop = stream.subscribe(
       { rows, fields, refreshSec },
       (incoming) => { if (!disposed) applyQuotes(incoming); },
@@ -680,10 +700,10 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     options.quotesStream !== undefined && !quotesStreamUnavailable && !quotesStreamDown;
 
   /** 取当前可见窗口的行情;同一签名不重复请求。 */
-  const fetchQuotes = async (force = false): Promise<void> => {
+  const fetchQuotes = async (force = false, evenOnStream = false): Promise<void> => {
     if (disposed || !visible) return;
-    // 推送面在管的时候不发 HTTP —— 这正是 T7 要消掉的那条轮询。
-    if (quotesOnStream()) return;
+    // 推送面在管的时候不发 HTTP；spark 这类慢字段例外（调用方显式 one-shot）。
+    if (quotesOnStream() && !evenOnStream) return;
     const rows = normalizeRows(visibleRows);
     if (rows.length === 0) return;
     const ids = rows.map((row) => row.id);

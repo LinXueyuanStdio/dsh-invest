@@ -188,7 +188,7 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92, 'right', ['price', 'pct'], undefined, 'column.quote'),
     cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 92, 'right', ['amount']),
     cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 72, 'right', ['pct']),
-    cellText('spark', () => '', 84, 'right', undefined, 'trend'),
+    cellText('spark', () => '', 84, 'right', ['spark'], 'trend'),
     cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 80, 'right', ['chg']),
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72, 'right', ['turnover']),
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68, 'right', ['vr']),
