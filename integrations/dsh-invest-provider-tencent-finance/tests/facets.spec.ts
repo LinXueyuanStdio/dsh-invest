@@ -323,6 +323,36 @@ describe('标的目录', () => {
       { ticker: '000001', description: '平安银行', type: 'equity', mintick: 0.01 },
     ]);
   });
+
+  it('etf 市场改用场内基金榜,不再把 A 股写进 ETF 槽位', async () => {
+    const requests: string[] = [];
+    const symbols = await tencentCatalogFacet('https://catalog.test').list('etf', {
+      fetchJson: async (url) => {
+        requests.push(url);
+        return {
+          status: 200,
+          body: {
+            code: 0,
+            data: {
+              total: 2,
+              rank_list: [
+                { code: 'sh511010', name: '国债ETF国泰', stock_type: 'ETF' },
+                { code: 'sz159936', name: '创业板ETF', stock_type: 'ETF' },
+              ],
+            },
+          },
+        };
+      },
+    });
+    const url = new URL(requests[0]!);
+    expect(url.pathname).toBe('/cgi/cgi-bin/rank/fund/getList');
+    expect(url.searchParams.get('fund_type')).toBe('inner');
+    expect(url.searchParams.get('board_type')).toBe('ETF');
+    expect(symbols).toEqual([
+      { ticker: 'sh511010', description: '国债ETF国泰', type: 'etf' },
+      { ticker: 'sz159936', description: '创业板ETF', type: 'etf' },
+    ]);
+  });
 });
 
 describe('缺省窗口', () => {
