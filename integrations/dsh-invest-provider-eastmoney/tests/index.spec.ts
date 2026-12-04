@@ -95,7 +95,7 @@ describe('apply', () => {
       && one.source === 'eastmoney:hot-rank')).toBe(true);
   });
 
-  it('用三个动态注入注册行情、三十六个榜单、十五张卡片与研报下载动作', () => {
+  it('用三个动态注入注册行情、榜单、十五张卡片与研报下载动作', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investActions'], ['investHomeCards']]);
 
@@ -130,6 +130,8 @@ describe('apply', () => {
       'eastmoney:monitor', 'eastmoney:anomaly', 'eastmoney:ipo-calendar', 'eastmoney:hot-rank',
       'eastmoney:limit-pools', 'eastmoney:board-flow', 'eastmoney:industry-research',
       'eastmoney:convertible-bonds', 'eastmoney:lpr',
+      'eastmoney:earnings-forecast', 'eastmoney:institution-survey', 'eastmoney:holder-trades',
+      'eastmoney:buyback', 'eastmoney:chip-distribution',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
       'dsh-invest-provider-eastmoney:today',
