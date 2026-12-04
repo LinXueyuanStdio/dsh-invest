@@ -28,7 +28,7 @@
 
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
-import { parseInstrument as parseInstrumentId } from '../../shared/invest/identity.ts';
+import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
 import { pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
 import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
@@ -164,8 +164,19 @@ export interface ParsedInstrument {
  * @returns 解析结果;空串或缺 venue 时 undefined。
  */
 export function parseInstrument(raw: string): ParsedInstrument | undefined {
-  const parsed = parseInstrumentId(raw);
-  return parsed === undefined ? undefined : { venue: parsed.venue, ticker: parsed.symbol.toUpperCase() };
+  /*
+   * 用 parseInstrumentRef 而不是只切第一个冒号:`BINANCE:spot:BTC/USDT` 的市场段
+   * 必须拆出来,否则 ticker 会变成 `SPOT:BTC/USDT`,名字格和取数都会带着它。
+   * 全局市场词表认识 spot/perp/swap 这些键;不认识的冒号(ccxt 的 `BTC/USDT:USDT`)
+   * 原样留在 ticker 里。
+   */
+  const parsed = parseInstrumentRef(raw);
+  if (parsed === undefined) return undefined;
+  return {
+    venue: parsed.venue,
+    ticker: parsed.ticker.toUpperCase(),
+    ...(parsed.market === undefined ? {} : { market: parsed.market }),
+  };
 }
 
 /** 作用域 → 工作区线索(全局自选用 `~/.dsh/invest/settings.json`)。 */
@@ -240,10 +251,14 @@ async function readBars(
  * @param parsed - venue/ticker。
  * @returns 可读名称,或 undefined。
  */
+/** 已经报过目录未命中的标的(每个只报一次,避免每 5 秒刷一条日志)。 */
+const nameMissReported = new Set<string>();
+
 async function displayNameOf(
   feed: HostFeed,
   parsed: ParsedInstrument,
   catalog?: { get(key: CatalogLookup): CatalogHit | undefined },
+  warn?: (message: string) => void,
 ): Promise<string | undefined> {
   const hit = catalog?.get({
     venue: parsed.venue,
@@ -252,6 +267,15 @@ async function displayNameOf(
   });
   const catalogName = hit?.row.name?.trim();
   if (catalogName !== undefined && catalogName !== '' && catalogName !== parsed.ticker) return catalogName;
+  /*
+   * 名字缺失只能靠日志定位:catalog 有数据、SQL 也命中,但运行期拿不到时,没有
+   * 这条就只剩「某些行没名字」这一个现象。每个标的只报一次。
+   */
+  const missKey = `${parsed.venue}:${parsed.ticker}`;
+  if (warn !== undefined && !nameMissReported.has(missKey)) {
+    nameMissReported.add(missKey);
+    warn(`[diag.name] ${missKey} 目录未命中(catalog=${catalog === undefined ? '未接线' : hit === undefined ? 'miss' : JSON.stringify(catalogName ?? '')})`);
+  }
   if (feed.symbolInfo === undefined) return undefined;
   const lookup = (async (): Promise<string | undefined> => {
     try {
@@ -313,7 +337,7 @@ async function quoteOf(
       from: today - DAILY_LOOKBACK_DAYS * DAY,
       to: today + DAY,
     }, DAILY_TTL_MS),
-    displayNameOf(feed, parsed, catalog),
+    displayNameOf(feed, parsed, catalog, warn),
   ]);
   if (!dailyRead.ok) throw new Error(dailyRead.message);
   const dailyBars = dailyRead.bars;

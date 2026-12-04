@@ -808,6 +808,11 @@ export function buildGridPayload(
         const fields = [display.name, display.code, display.market ?? '', status];
         // 第五段只在聚合时出现:平表的名字数据形状与引入分组之前完全一样。
         if (venues !== undefined) fields.push(String(venues));
+        /*
+         * 第六段是交易类型(spot/perp)。ticker 里的市场段已经在解析时拆掉了,
+         * 名字格还欠它一段才能把加密货币的副行写成「现货 · BINANCE」。
+         */
+        if (item.market !== undefined && item.market !== '') fields.push(item.market);
         list.push(fields.join('\u0000'));
       } else if (kind === 'price') {
         list.push(quote === undefined ? '—' : quote.price);

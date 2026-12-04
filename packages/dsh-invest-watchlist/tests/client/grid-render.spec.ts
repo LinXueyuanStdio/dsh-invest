@@ -35,7 +35,7 @@ describe('cellOf', () => {
     });
   });
 
-  it('加密货币用代码做标题,交易类型与市场做副行', () => {
+  it('加密货币用代码做标题,交易类型与市场做副行(旧形态带 spot: 前缀)', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), 'spot:BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live', 0, false, palette, undefined);
     expect((cell as unknown as { data: unknown }).data).toMatchObject({
       kind: 'name',
@@ -72,6 +72,15 @@ describe('cellOf', () => {
       kind: 'quote',
       text: '+1.55%',
       sub: '1,507.96',
+    });
+  });
+
+  it('解析期拆掉前缀后,交易类型来自第六段', () => {
+    const cell = cellOf(column('dsh-invest-watchlist:name'), 'BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live\u0000\u0000spot', 0, false, palette, undefined);
+    expect((cell as unknown as { data: unknown }).data).toMatchObject({
+      kind: 'name',
+      text: 'BTC/USDT',
+      sub: '现货 · BINANCE',
     });
   });
 

@@ -531,8 +531,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   }>({ supported: false });
   /** 元数据可能先于控制器到达：记下结论，控制器建好后再写入口表。 */
   const intradaySupportedRef = useRef(false);
-  /** 本标的已经成功画过 bars：之后一次空的 load:end 不该再盖整页空态卡。 */
-  const hadBarsRef = useRef(false);
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
   const localeRef = useRef(pageLocale);
   localeRef.current = pageLocale;
@@ -808,10 +806,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 只查表，不解析 ctx.symbol），元数据晚到时 refreshActions 补投影。
    */
   useEffect(() => {
-    hadBarsRef.current = false;
-  }, [documentState.instrument.venue, documentState.instrument.ticker]);
-
-  useEffect(() => {
     const locale = resolvedLocaleOf(pageLocale) === 'en' ? 'en' : 'zh';
     const instrument = documentState.instrument;
     let cancelled = false;
@@ -921,10 +915,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 分时的 venue 元数据：时钟/实时通道/1m 支持。结论写进入口表（动作的 when
    * 只查表，不解析 ctx.symbol），元数据晚到时 refreshActions 补投影。
    */
-  useEffect(() => {
-    hadBarsRef.current = false;
-  }, [documentState.instrument.venue, documentState.instrument.ticker]);
-
   useEffect(() => {
     const locale = resolvedLocaleOf(pageLocale) === 'en' ? 'en' : 'zh';
     const instrument = documentState.instrument;
@@ -1546,7 +1536,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         // 先订阅状态再 mount:数据源命中的第一次 load:start/end 可能在 mount 内
         // 同步发生,晚订阅会永远停在"加载中"。
         unsubscribeStatus = created.onStatus((next) => {
-          if (next.kind === 'ready' && next.bars > 0) hadBarsRef.current = true;
           setStatus(next);
           // 一次成功装载之后,上一条"没保存/没恢复"的告警就过期了 —— 它不该继续盖住
           // 文档来源,否则用户会把一次已恢复的失败当成当前状态。
@@ -1839,8 +1828,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 空状态卡片:图不能用时占住画布中间那块空白。刻意不显示「直连 / 宿主缓存」这种
    * 实现细节 —— 用户只需要知道现在能不能用、下一步做什么。
    */
-  const blocking = status.kind === 'unresolved'
-    || (status.kind === 'unavailable' && !hadBarsRef.current)
+  const blocking = status.kind === 'unavailable'
+    || status.kind === 'unresolved'
     || (status.kind === 'loading' && !painted);
   const initFailed = status.kind === 'unavailable' && status.cause === 'init';
   const cardTitle = status.kind === 'unresolved'
