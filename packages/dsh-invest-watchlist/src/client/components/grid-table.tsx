@@ -245,15 +245,40 @@ export function GridTable(props: GridTableProps): ReactElement {
    */
   const refreshPalette = useCallback(() => {
     setPalette((previous) => {
-      const next = paletteFrom(containerRef.current);
+      /*
+       * 变量定义在 `.dsh-invest-watchlist-root` 上,容器只是继承者。挂载时就近取
+       * root,比读容器更稳:样式表/根类名晚一帧就位时容器上的计算值还是空的,
+       * 会退回 paletteFrom 的深色兜底,并在 canvas 上一直留着。
+       */
+      const host = containerRef.current?.closest('.dsh-invest-watchlist-root') ?? containerRef.current;
+      const next = paletteFrom(host as HTMLElement | null);
       return samePalette(previous, next) ? previous : next;
     });
   }, []);
 
-  // 挂载后容器才有 class,这时候读 --wl-* 才是对的。
+  /*
+   * 挂载那一刻容器可能还不在承载 `--wl-*` 的 root 里(宿主晚一步把面板挂到
+   * 页签下),算出来的调色板是深色兜底,而 canvas 只在换调色板时重绘。首帧之后
+   * 的一小段时间里重读几次,直到读到的与宿主一致;主题信号仍走 observer。
+   */
   useEffect(() => {
     refreshPalette();
-    return observeThemeChange(refreshPalette);
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const retry = (): void => {
+      attempt += 1;
+      if (attempt > 10) return;
+      timer = setTimeout(() => {
+        refreshPalette();
+        retry();
+      }, 150);
+    };
+    retry();
+    const stop = observeThemeChange(refreshPalette);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      stop();
+    };
   }, [refreshPalette]);
 
   // 烛台配色与宿主方向变化会改容器/root 上的变量,不依赖信号也得重读一次。
