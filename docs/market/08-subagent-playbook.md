@@ -42,7 +42,7 @@ T3 自选接线（可并行，每市场 1 agent）
   └─ surface/grouping 测试
         │
 T4 真实 e2e + 截图（串行或每市场 1 agent，共享 e2e runner 时串行）
-  ├─ e2e/watchlist/<market>.spec.ts
+  ├─ e2e/packages/watchlist/<market>.spec.ts
   ├─ 真实 DSH + 真实 provider
   └─ 深/浅色、失败态截图
         │
@@ -71,7 +71,7 @@ T5 评审/合并（1 agent）
 | `packages/dsh-invest/src/client/components/chart-page.tsx` | T2 agent（**串行**） | ticker 映射/默认文档 |
 | `packages/dsh-invest-watchlist/src/client/grouping.ts` | T3 agent | 资产类别/聚合规则；一次改完 |
 | `.../add-symbol-dialog.tsx` | T3 agent（**串行**） | 目录/venue 映射 |
-| `e2e/watchlist/*.spec.ts` | T4 agent | 每个市场一个文件；runner 共享时串行跑 |
+| `e2e/packages/watchlist/*.spec.ts` | T4 agent | 每个市场一个文件；runner 共享时串行跑 |
 | `tests/host/feed/*` | 数据层 agent | 新 venue 的 exact 列表要更新 |
 | `tests/client/chart/*` | T2 agent | 映射/注册 |
 | `tests/client/surface*` | T3 agent | 自选 |
@@ -136,10 +136,10 @@ T5 评审/合并（1 agent）
 
 ```text
 为 `<venue>` 写真实 DSH e2e：
-`e2e/watchlist/1x-<venue>.spec.ts`。
+`e2e/packages/watchlist/1x-<venue>.spec.ts`。
 使用现有 helpers，真实 provider（不要本地 mock）。
 断言：加入 → 表格有价 → 点行切图 → 截图。
-跑 `DSH_E2E_PATH=e2e/watchlist/1x-<venue>.spec.ts pnpm run e2e:run`。
+跑 `DSH_E2E_PATH=e2e/packages/watchlist/1x-<venue>.spec.ts pnpm run e2e:run`。
 如果 CI 无法访问该源，明确报告，不要伪造。
 ```
 
@@ -190,11 +190,11 @@ T5 评审/合并（1 agent）
 # 每个市场任务
 pnpm --filter dsh-invest run check:all
 pnpm --filter dsh-invest-watchlist run check:all
-DSH_E2E_PATH=e2e/watchlist/1x-<venue>.spec.ts pnpm run e2e:run
+DSH_E2E_PATH=e2e/packages/watchlist/1x-<venue>.spec.ts pnpm run e2e:run
 
 # 合并前
 pnpm run check:all
-DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run
+DSH_E2E_PATH=e2e/packages/watchlist pnpm run e2e:run
 ```
 
 ## 8. 常见失败与处理

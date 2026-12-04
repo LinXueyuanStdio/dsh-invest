@@ -8,7 +8,7 @@
 |---|---|---|
 | 一致性套件（纯数据） | `pnpm --filter <包> exec vitest run tests/conformance.spec.ts` | **manifest 合法吗** |
 | 包内单测 | `pnpm --filter <包> exec vitest run` | **切面的行为对不对**（URL、解析、分页、分类器、报价 missing） |
-| 真实页面 | `DSH_E2E_PATH=e2e/providers pnpm run e2e` | **用户能不能看见它** |
+| 真实页面 | `DSH_E2E_PATH=e2e/integrations pnpm run e2e` | **用户能不能看见它** |
 
 > `vitest` 有两套配置：核心包 `packages/dsh-invest/vitest.config.ts:35-54` 是 **host（node）+
 > client（jsdom）两个 project**；provider 包只有一个 node project
@@ -91,7 +91,8 @@ expect(page.bars.map((b) => b.eventTime)).toEqual([...]);
 ## 4 · e2e：一条故事 = 搜到 → 点中 → 画出 K 线
 
 ```
-e2e/providers/NN-<slug>.spec.ts     # 编号唯一即可（现有 01–20）
+e2e/integrations/dsh-invest-provider-<slug>/venues/<venue-id>/NN-<slug>.spec.ts
+# 编号在同一目录内唯一即可；venue-id 用 provider 注册的 id
 ```
 
 ```ts
@@ -104,7 +105,7 @@ runProviderStory(page, testInfo, {
 });
 ```
 
-helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空（`e2e/providers/helpers.ts:67-83,116-127`）→
+helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空（`e2e/integrations/helpers.ts:67-83,116-127`）→
 新建一张图、打开标的选择器 → 输入 `query` → 点 `.vela-sp-row[data-ticker=...]`（`:158`）→
 等真的发出 bars 请求（`:184-203`）→ 等图表状态行退出加载（`:212-216`）→ **断言一页日线 > 1 根**
 （`:225-243`，探针走 `/router/history?...&limit=100`）。
@@ -112,7 +113,7 @@ helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空（`e2e/pr
 那最后一条是硬要求：只断言 200 会放过「一页只回 1 根」—— 图能画、往左拖没历史，而 HTTP
 一直是 200。只有确实只有一根的源才该写 `assertBarCount: false`。
 
-故事字段：`ProviderStory`（`e2e/providers/helpers.ts:18-48`）—— `discover: 'first'` 给目录会变的
+故事字段：`ProviderStory`（`e2e/integrations/helpers.ts:18-48`）—— `discover: 'first'` 给目录会变的
 源（预测市场），`acceptBarsFrom` 给多个源共用代码的源（东财/上交所/深交所都能供 510050；
 腾讯/东财/TuShare 都能供 600519）。
 
@@ -120,32 +121,33 @@ helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空（`e2e/pr
 那种写法能让 `.first()` 稳定落到你这一行，但它是搜索框的进阶语法，不是使用路径 ——
 写进故事就等于把一个只有测试需要的东西当成产品设计。同码的消歧靠 `acceptBarsFrom`，
 "本源取得到数" 由 helper 最后那段 `${story.acceptBarsFrom?.[0] ?? story.id}:${ticker}` 的日线
-探测钉住（`e2e/providers/helpers.ts:226`）。
+探测钉住（`e2e/integrations/helpers.ts:226`）。
 
-**怎么传故事**（`scripts/e2e.mjs:526-536`）：
+**怎么传故事**：
 
 ```bash
-DSH_E2E_PATH=e2e/providers pnpm run e2e              # 整个目录（会先 build:all）
-DSH_E2E_PATH=e2e/providers/01-binance.spec.ts pnpm run e2e
-DSH_E2E_PATH=e2e/providers,e2e/mux pnpm run e2e      # 逗号 = 多个路径
+DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-<slug> pnpm run e2e
+DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-<slug>/venues/<venue-id>/NN-<slug>.spec.ts pnpm run e2e
+DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-<slug>,e2e/packages/core/mux pnpm run e2e   # 逗号 = 多个路径
 DSH_E2E_GREP='binance' pnpm run e2e:run              # 已构建过，按标题筛（--grep）
 ```
 
-`pnpm e2e` = `build:all` + runner（`package.json:24`）；`e2e:run` 不构建（`:25`）。
-`e2e/` 现在有 `providers/`（每个源一条）、`mux/`（订阅平面：一页一条 `/dsh-invest/mux`）、
-`stock-detail/`（详情页与盘口 tab），另有 `charts/ market/ home/ watchlist/ asset/ …`。
-CI 的套件 id 与目录名不总相同：详情是 `detail → e2e/stock-detail`
-（`.github/workflows/e2e.yml:80`），provider 是 `providers → e2e/providers`（`:93`）。
-`ccxt` / `longbridge` 已经收进 `e2e/providers/{ccxt,longbridge}/`，各自是 Playwright 的独立
-project，CI 用 `DSH_E2E_PROJECTS` 收窄（`.github/workflows/e2e.yml:85,95`；
-`playwright.config.ts:30-32`）；`providers` 用 `--project main` 避免递归收进它们（`:93`）。
+`pnpm e2e` = `build:all` + runner；`e2e:run` 不构建。
+`e2e/` 按顶层包分成 `packages/`（核心与各应用包）与 `integrations/`（数据源），
+`docs/ journey/ onboarding/ perf/` 留作跨包套件。整合包的故事按形态落位：
+`venues/<venue-id>/`（搜到→点中→画出 K 线）、`data/`（直接打 router/data/datasets）、
+`ui/`（插件页/设置/账户/下单/自选）。索引见 `e2e/integrations/README.md`。
+CI 的套件 id 与目录名不总相同：详情是 `detail → e2e/packages/stock-detail`，
+provider 是 `providers → e2e/integrations`；`ccxt` / `longbridge` 各自是独立套件
+（`e2e/integrations/dsh-invest-provider-{ccxt,longbridge}`），用 `DSH_E2E_PROJECTS` 收窄。
 
-**新增套件要两处起步**：建 `e2e/<kebab-name>/`（`NN-*.spec.ts` + `helpers.ts` + `README.md`）、
-把目录登记进 `.github/workflows/e2e.yml` 的 `SUITES`（`:67-96`）。磁盘上有目录但 `SUITES`
-里没有，CI 的 `plan` job 会直接 `exit 1`（`:111-114`）。挂在 `e2e/providers/` 下又要独立跑的，
-再加 `playwright.config.ts` 的 project 与 `SUITES` 里的 `DSH_E2E_PROJECTS`（ccxt/longbridge 就是
+**新增套件要两处起步**：建 `e2e/packages/<pkg-short>/` 或
+`e2e/integrations/dsh-invest-provider-<slug>/`（`NN-*.spec.ts` + `helpers.ts` + `README.md`），
+把目录登记进 `.github/workflows/e2e.yml` 的 `SUITES`。`plan` job 会扫描所有 spec，落在任何
+已登记 `path` 之外就直接 `exit 1`。挂在 `e2e/integrations/` 下又要独立跑的，再加
+`playwright.config.ts` 的 project 与 `SUITES` 里的 `DSH_E2E_PROJECTS`（ccxt/longbridge 就是
 这么做的）。**只加故事文件、不把 provider 包 `plugin add` 进 `scripts/e2e.mjs` 的隔离 profile，
-故事会在目录探测处 skip**（`e2e/providers/helpers.ts:122-127`）—— 绿得没有意义。
+故事会在目录探测处 skip**（`e2e/integrations/helpers.ts:122-127`）—— 绿得没有意义。
 
 ## 5 · 提交前
 

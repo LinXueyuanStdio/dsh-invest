@@ -4,57 +4,88 @@
 Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线由 `packages/*/tests`、
 `verify` 负责，这里不重复。
 
-`providers/` 下还嵌着 `ccxt/` 与 `longbridge/` 两个子套件：它们在 CI 里仍是独立
-套件（各自一个 job），靠 Playwright project 收窄，见下面的「顺序」。
+## 目录分层
+
+```
+e2e/
+├─ packages/                       packages/dsh-invest-* 与核心面
+│  ├─ asset/ chart/ download/ home/ market/ me/ schedule/
+│  ├─ stock-detail/ trading/ watchlist/
+│  └─ core/{stream, mux, ui}/
+├─ integrations/                   integrations/dsh-invest-provider-*
+│  └─ dsh-invest-provider-<name>/
+│     ├─ ui/                      插件页 / 设置 / 账户 / 下单 / 自选
+│     ├─ data/                    直接打 router / data / datasets 的取数故事
+│     └─ venues/<venue-id>/       「搜到 → 点中 → 画出 K 线」
+├─ docs/                          文档配图
+├─ journey/ onboarding/ perf/     跨包的路径、首跑与资源账单
+├─ support/                       跨套件共用的启动门、引导、触摸、Vela 面板
+├─ fixtures/                      mock 上游与脚本化模型
+└─ README.md
+```
+
+`packages/core/ui/` 是核心插件详情页（通用/回放/代理分组、外部链接），它不在任何
+其它套件的目录下，所以单独登记成 `core-ui`。
 
 ## 套件
 
 | 套件（CI id） | 目录 | 回答什么 | 需要 |
 |---|---|---|---|
-| `watchlist` | [`watchlist/`](./watchlist/) | 自选表、分组、表格设置、A 股源 | 公网（腾讯） |
-| `mux` | [`mux/`](./mux/) | 订阅平面：一页一条 `/dsh-invest/mux`、自选不再轮询报价 | 公网（Binance/腾讯） |
-| `asset` | [`asset/`](./asset/) | 资产页:账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
-| `market` | [`market/`](./market/) | 行情页:分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
-| `charts` | [`charts/`](./charts/) | 图表 tab、布局、标的选择 | 公网 |
-| `trading` | [`trading/`](./trading/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
-| `detail` | [`stock-detail/`](./stock-detail/) | 标的详情的资讯/简况/盘口/分时与状态 | 默认 `page.route` 注入；东财分时用本地替身；真实源 opt-in |
-| `stream` | [`stream/`](./stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
-| `ccxt` | [`providers/ccxt/`](./providers/ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
-| `downloads` | [`downloads/`](./downloads/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
-| `home` | [`home/`](./home/) | 首页:发现页卡片网格/详情栈/自定义布局/搜索,以及 OAuth 登录 | 公网(东财/腾讯/新浪;Viben 走 mock) |
-| `me` | [`me/`](./me/) | 「我的」收口页与四个二级页:页头统一、深色底色、390px 窄屏 | 无（只用本地页面与路由） |
-| `schedule` | [`schedule/`](./schedule/) | 自动化任务:发车板 → 详情页(执行历史)→ 编辑器;深色与 390px | 无（任务由故事自己建） |
-| `onboarding` | [`onboarding/`](./onboarding/) | 首次引导:首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
-| `journey` | [`journey/`](./journey/) | 新用户路径:装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
-| `perf` | [`perf/`](./perf/) | 打开投资 tab 的资源账单:启动 → 拉开右侧栏 → 打开 tab 的 CPU/堆/DOM/网络 | 无（数字随机器负载抖动，只做对比） |
-| `providers` | [`providers/`](./providers/) | 每个 provider 一条「搜到 → 点中 → 画出 K 线」（含两个子套件） | 公网；部分套件要凭据 |
-| `fmp` | [`fmp/`](./fmp/) | FMP 美股 EOD 与自选 | `FMP_API_KEY` |
-| `longbridge` | [`providers/longbridge/`](./providers/longbridge/) | 长桥行情与账户 | 长桥 token |
+| `watchlist` | [`packages/watchlist/`](./packages/watchlist/) | 自选表、分组、表格设置、A 股源 | 公网（腾讯） |
+| `mux` | [`packages/core/mux/`](./packages/core/mux/) | 订阅平面：一页一条 `/dsh-invest/mux`、自选不再轮询报价 | 公网（Binance/腾讯） |
+| `stream` | [`packages/core/stream/`](./packages/core/stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
+| `core-ui` | [`packages/core/ui/`](./packages/core/ui/) | 投资核心插件详情页的偏好分组、更新通道、外部链接 | 无 |
+| `asset` | [`packages/asset/`](./packages/asset/) | 资产页：账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
+| `market` | [`packages/market/`](./packages/market/) | 行情页：分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
+| `charts` | [`packages/chart/`](./packages/chart/) | 图表 tab、布局、标的选择 | 公网 |
+| `trading` | [`packages/trading/`](./packages/trading/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
+| `detail` | [`packages/stock-detail/`](./packages/stock-detail/) | 标的详情的资讯/简况/盘口/分时与状态 | 默认 `page.route` 注入；东财分时用本地替身；真实源 opt-in |
+| `downloads` | [`packages/download/`](./packages/download/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
+| `home` | [`packages/home/`](./packages/home/) | 首页：发现页卡片网格/详情栈/自定义布局/搜索，以及 OAuth 登录 | 公网（东财/腾讯/新浪；Viben 走 mock） |
+| `me` | [`packages/me/`](./packages/me/) | 「我的」收口页与二级页：页头统一、深色底色、390px 窄屏 | 无（只用本地页面与路由） |
+| `schedule` | [`packages/schedule/`](./packages/schedule/) | 自动化任务：发车板 → 详情页（执行历史）→ 编辑器；深色与 390px | 无（任务由故事自己建） |
+| `onboarding` | [`onboarding/`](./onboarding/) | 首次引导：首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
+| `journey` | [`journey/`](./journey/) | 新用户路径：装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
+| `perf` | [`perf/`](./perf/) | 打开投资 tab 的资源账单：启动 → 拉开右侧栏 → 打开 tab 的 CPU/堆/DOM/网络 | 无（数字随机器负载抖动，只做对比） |
+| `providers` | [`integrations/`](./integrations/) | 所有数据源/交易所：每个源一条「搜到 → 点中 → 画出 K 线」，外加 ui/data 故事 | 公网；部分源要凭据（没有时自己 skip） |
+| `ccxt` | [`integrations/dsh-invest-provider-ccxt/`](./integrations/dsh-invest-provider-ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
+| `longbridge` | [`integrations/dsh-invest-provider-longbridge/`](./integrations/dsh-invest-provider-longbridge/) | 长桥行情与账户 | 长桥 token |
 | `docs` | [`docs/`](./docs/) | 文档配图：每篇 md 一条，截图写进 `apps/docs/content/_screenshots/` | 公网 + Chrome |
 
+FMP 的故事（EOD 图表与自选）已并进 `integrations/dsh-invest-provider-fmp/`，归 `providers`
+套件；没有 `FMP_API_KEY` 时它们自己 skip，不再有独立的 `fmp` 套件。
+
+整合包（`integrations/`）的索引、`ui/data/venues` 的落位规则和每个源的已知跳过，
+见 [`integrations/README.md`](./integrations/README.md)。
+
 CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml)
-的 `SUITES` 里；上表是索引，**两边不一致时以 CI 为准**。`plan` job 会拿磁盘上的
-目录和 `SUITES` 对账，漏登记会让它直接 `exit 1`。
+的 `SUITES` 里；上表是索引，**两边不一致时以 CI 为准**。`plan` job 会扫描磁盘上的
+所有 `*.spec.ts`，逐个核对它是否落在某个已登记的 `path` 下，漏登记会让它直接 `exit 1`。
 
 自动交易的设计笔记不在 e2e 里：它在 [`docs/trading/README.md`](../docs/trading/README.md)。
 
 ## 规则
 
-- **新增套件**：建 `e2e/<kebab-name>/`，写 `NN-*.spec.ts` + `helpers.ts` + `README.md`，
-  并把目录登记进 CI 的 `SUITES`。缺任何一步都会让 CI 红或者让它静默不跑。
-  套件**嵌在别的套件目录下**时（如 `providers/ccxt/`），额外做两步：在
-  [`playwright.config.ts`](../playwright.config.ts) 给它一个 project，并让 CI 那条
-  套件用 `DSH_E2E_PROJECTS` 只跑这个 project —— 否则外层套件的路径会把子套件一起带上。
+- **新增套件**：建目录，写 `NN-*.spec.ts` + `helpers.ts` + `README.md`，并把目录登记进
+  CI 的 `SUITES`。缺任何一步都会让 CI 红或者让它静默不跑。
+- **新增 provider 故事**：先看 [`integrations/README.md`](./integrations/README.md) 的
+  落位规则 —— `venues/<venue-id>/`（搜到→点中→画 K 线）、`data/`（直接打路由）、
+  `ui/`（插件页/设置/账户/下单/自选）。目录名就是 provider 的 npm 包名
+  `dsh-invest-provider-<name>`。
+- **嵌套套件**：套件目录嵌在另一个已登记套件的 `path` 下时（`ccxt`、`longbridge`
+  都在 `integrations/` 底下），除了登记 `SUITES`，还要在
+  [`playwright.config.ts`](../playwright.config.ts) 给它一个 project，并让 CI 那条套件用
+  `DSH_E2E_PROJECTS` 只跑这个 project —— 否则外层套件的路径会把子套件一起带上。
 - **命名**：`NN-kebab-slug.spec.ts`；编号只要求**唯一**，不要求连续（历史缺号不用补）。
   测试标题用 `test.describe('US-<N> <中文标题>')`，读故事时应能直接看到用户做了什么。
 - **串行**：`workers: 1`，所有故事共用同一份 profile 与工作区。每条故事自己建数据
   （`unique()` 后缀），不要依赖执行顺序。
-- **顺序**：`ccxt` 是独立的 Playwright project 且**最后**跑——它会留下交易所连接、账户
+- **顺序**：`ccxt` 是独立的 Playwright project 且**最后**跑 —— 它会留下交易所连接、账户
   与策略；`longbridge` 也是独立 project，排在它前面。其它套件都在 `main` project 里，
   所以 `providers` 套件在 CI 里用 `--project main` 排除两个子套件。
-- **共享入口轨迹**：套件内的动作放 `helpers.ts`，跨套件直接 import（如 `charts` →
-  `trading` 的 `openChart`，`stock-detail` / `providers` 都复用
-  `charts`）。改这些函数的签名要全仓搜一遍调用方。
+- **共享入口轨迹**：套件内的动作放 `helpers.ts`，跨套件直接 import（如 `chart` →
+  `trading` 的 `openChart`，`stock-detail` / `integrations` 都复用 `chart`）。改这些函数
+  的签名要全仓搜一遍调用方。
 - **公共启动门与引导状态**：干净 `DSH_HOME` 首屏那几层遮蔽只有一份实现 ——
   `support/gates.ts`（宿主登录 / API key / 预览 + 投资首启引导）与
   `support/onboarding.ts`（引导整页/弹窗、`onboarding.json`、浏览器兜底键）。
@@ -62,7 +93,7 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
   这一套选择器。`openChart` 默认在导航前抑制引导；**测引导本身**的套件传
   `openChart(page, { suppressOnboarding: false })`，并且只用 `dismissHostGates`
   关宿主门（用完整版会关掉被测对象）。
-- **公共 fixture**：`fixtures/mock-ccxt.mjs` 与 `scripted-model.mjs` 由
+- **公共 fixture**：`fixtures/mock-*.mjs`、`fixtures/scripted-model.mjs` 由
   `scripts/e2e.mjs` 注入，别在 spec 里自己起。
 - **截图**：一律走 `testInfo.outputPath()`（或套件 `helpers.ts` 的 `shot()`），落在
   `artifacts/e2e/results-<RUN_ID>/`；`e2e/*/screenshots/` 已 gitignore，**截图不进仓库**。
@@ -76,11 +107,11 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
 能访问公网。
 
 ```bash
-pnpm run e2e                                   # build:all + 隔离 DSH + 全部套件
-DSH_E2E_PATH=e2e/watchlist pnpm run e2e        # 只跑一个套件
-DSH_E2E_PATH=e2e/watchlist/01-open-and-browse.spec.ts pnpm run e2e
-DSH_E2E_GREP='US-13' pnpm run e2e:run          # 已构建过，只重跑
-DSH_E2E_KEEP=1 pnpm run e2e:run                # 保留临时 HOME/工作区
+pnpm run e2e                                            # build:all + 隔离 DSH + 全部套件
+DSH_E2E_PATH=e2e/packages/watchlist pnpm run e2e        # 只跑一个套件
+DSH_E2E_PATH=e2e/packages/watchlist/01-open-and-browse.spec.ts pnpm run e2e
+DSH_E2E_GREP='US-13' pnpm run e2e:run                   # 已构建过，只重跑
+DSH_E2E_KEEP=1 pnpm run e2e:run                         # 保留临时 HOME/工作区
 ```
 
 `e2e:run` 不会构建：改过 `src/` 却只跑它，测的是旧 `lib/`。
@@ -92,4 +123,7 @@ DSH_E2E_KEEP=1 pnpm run e2e:run                # 保留临时 HOME/工作区
 
 `stock-detail/` 原名带下划线（`stock_detail`）。`docs/superpowers/` 下的历史计划/规格仍用旧名，命令里的路径需要按上表
 替换；已提交过的旧截图在 git 历史里，工作区不再保留。`download-historical-data/` 已随旧下载页一起删除，
-历史数据相关故事改在 `e2e/trading/22-simulator.spec.ts` 与 `23-data-ledger.spec.ts`。
+历史数据相关故事改在 `e2e/packages/download/` 与 `e2e/packages/trading/22-simulator.spec.ts`、
+`23-data-ledger.spec.ts`。`providers/` 在 2026-12 拆成
+`e2e/integrations/dsh-invest-provider-*/`；`charts/`、`downloads/` 同期改名为
+`packages/chart/`、`packages/download/`。

@@ -86,7 +86,7 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
 ```bash
 pnpm --filter dsh-invest-provider-<slug> exec vitest run tests/conformance.spec.ts
 pnpm --filter dsh-invest-provider-<slug> run check:all
-DSH_E2E_PATH=e2e/providers pnpm run e2e      # build:all + 隔离 DSH + 真实页面
+DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-<slug> pnpm run e2e   # build:all + 隔离 DSH + 真实页面
 DSH_E2E_GREP='<你的故事标题>' pnpm run e2e:run  # 已构建过，只重跑
 ```
 

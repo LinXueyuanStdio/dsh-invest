@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `01-install.spec.ts` | 装好之后打开投资面板 | 左栏有入口；七个一级页面都在；`/dsh-invest/health` 200 且 `ok`；不是「装上了但什么都没注册」 | `journey-installed.png` |
 | `02-first-run.spec.ts` | 干净 home 首开 → 选市场/目标 → 关掉 → 刷新 | 引导自动出现；没选市场时禁用原因贴着选项；选完提示消失；关掉后刷新不再弹 | `journey-onboarding.png` |
-| `03-chart.spec.ts` | 打开图表 → 切到与当前不同的一档周期 | K 线画出来（canvas 可见）、没有「数据源不可用」死屏；图上周期标识跟着换。文档落盘由 `e2e/charts` 覆盖（那条要等 4h 数据） | `journey-chart.png` |
+| `03-chart.spec.ts` | 打开图表 → 切到与当前不同的一档周期 | K 线画出来（canvas 可见）、没有「数据源不可用」死屏；图上周期标识跟着换。文档落盘由 `e2e/packages/chart` 覆盖（那条要等 4h 数据） | `journey-chart.png` |
 | `04-watchlist.spec.ts` | 打开空自选 → 加一只 BTC/USDT | 空态有可读出路；空表不显示「等待行情」；首次建空文件不弹系统警告；加完行里有真实价格与「实时」 | `journey-watchlist-empty.png`、`journey-watchlist.png` |
 | `05-strategy.spec.ts` | 新建策略 → 免责门 → 提示词/名字/风控 → 确认 | 走完五步向导；列表出现该策略；右侧栏默认宽度下名字完整可读、行上有 `strategies/<slug>` | `journey-strategy.png` |
 | `06-paper.spec.ts` | 策略行 → Executor Session → 选 paper 执行器/资金 → 开始 | 执行会话页出现 Stop、五个视图都在、状态是 running；没有 1970 这种坏日期 | `journey-paper.png` |
@@ -38,6 +38,6 @@ DSH_E2E_GREP='US-44' pnpm run e2e:run
 - 「装包」本身由 `scripts/e2e.mjs` 的 `dsh plugin add` 完成；`01` 钉的是装完后的
   可观察结果（入口、七个页面、health），不是再点一遍安装。
 - 首跑引导里的「开始引导」会打开一条 agent 会话；这条故事只验 UI 的引导与关闭，
-  不验模型对话（需要脚本化模型的 agent 故事在 `e2e/trading/16-agent-led-trading.spec.ts`）。
+  不验模型对话（需要脚本化模型的 agent 故事在 `e2e/packages/trading/16-agent-led-trading.spec.ts`）。
 - 行情失败时首页/图表会落到各自的错误态；这套故事不注入失败时序，失败分支由各包的
   vitest 覆盖。

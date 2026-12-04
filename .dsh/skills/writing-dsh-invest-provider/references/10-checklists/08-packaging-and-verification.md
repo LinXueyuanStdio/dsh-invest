@@ -56,9 +56,9 @@
   插件页没有分组行（`packages/dsh-invest/src/client/plugin-page.tsx:305`）。
 - [ ] **P0** 新增或改动 provider 后同步文档里的源清单（`AGENTS.md`、`README*.md`、
   workbench README/description 的「N 个 provider」）。
-- [ ] **P1** 加 e2e 故事时：`e2e/providers/NN-<slug>.spec.ts`、`e2e/providers/README.md` 表格、
+- [ ] **P1** 加 e2e 故事时：`e2e/integrations/dsh-invest-provider-<slug>/venues/<venue-id>/NN-<slug>.spec.ts`、`e2e/integrations/README.md` 表格、
   并在 `scripts/e2e.mjs` 把你的包目录 `plugin add` 进隔离 profile（不加会在目录探测处 skip，
-  `e2e/providers/helpers.ts:122-127`）；新套件还要登记 `.github/workflows/e2e.yml` 的 `SUITES`
+  `e2e/integrations/helpers.ts:122-127`）；新套件还要登记 `.github/workflows/e2e.yml` 的 `SUITES`
   （`:67-96`）与 `e2e/README.md`。`ci.yml` **不枚举 provider**（`:68-106`），别去那里加。
 
 ## 4 · 测试层
@@ -75,14 +75,14 @@
 
 - [ ] **P0** 用 `runProviderStory`：目录非空 → 在选择器里点中 → 真的发出
   `/router/history`（或 `/data/:venue/bars`）→ HTTP 200。
-- [ ] **P0** **一页日线 > 1 根** —— helper 已经断言了（`e2e/providers/helpers.ts:225-242`，
+- [ ] **P0** **一页日线 > 1 根** —— helper 已经断言了（`e2e/integrations/helpers.ts:225-242`，
   探针是 `/router/history?...&limit=100`），**不要为了让故事变绿去关它**。只有确实只有一根的源
   才写 `assertBarCount: false`。
 - [ ] **P0** 选一只**短历史/新上市**的标的跑一次，确认回溯到上市前会干净停止（不 502、不是 1 根）。
 - [ ] **P1** 非交易时段跑一次，确认不会「永远转圈」；必要时截图为证。
 - [ ] **P1** 用 `read_image` 亲眼看本次运行的 PNG；跑通 ≠ 画对。
 - [ ] **P1** 截图走 `testInfo.outputPath()`。
-- [ ] **P1** 看报告里的 **skip 数**：目录取不到是 skip 不是 fail（`e2e/providers/helpers.ts:122-127`），
+- [ ] **P1** 看报告里的 **skip 数**：目录取不到是 skip 不是 fail（`e2e/integrations/helpers.ts:122-127`），
   故事全 skip 的「绿」什么也没证明。
 
 ## 6 · 命令
@@ -103,8 +103,8 @@ pnpm --filter dsh-invest-provider-<slug> exec vitest run tests/facets.spec.ts
 pnpm run check:all
 
 # 5) 真实页面（先 build；host 改动必须重启 dsh）
-DSH_E2E_PATH=e2e/providers pnpm run e2e
-DSH_E2E_PATH=e2e/providers/01-binance.spec.ts pnpm run e2e
+DSH_E2E_PATH=e2e/integrations pnpm run e2e            # 全部整合包
+DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-<slug> pnpm run e2e
 DSH_E2E_GREP='binance' pnpm run e2e:run            # 已构建过，只重跑
 
 # 6) 发布顺序自检

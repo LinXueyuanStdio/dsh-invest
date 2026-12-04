@@ -307,7 +307,7 @@ fixture 断言 pre/post 是否出现。
   错误分类、目录分页/去重。
 - [ ] **P0** 真实 e2e：搜到 → 点中 → `/router/history`（或 `/data/:venue/bars`）返回
   **非空且 bars.length > 1**；不能只断言 200。`runProviderStory` 已经这么断言
-  （`e2e/providers/helpers.ts:225-242`）——只有确实只有一根的源才该写
+  （`e2e/integrations/helpers.ts:225-242`）——只有确实只有一根的源才该写
   `assertBarCount: false`。最好再选一只**短历史的新股**确认不是 1 根。
 - [ ] **P0** 同一条 e2e 再断言**时间跨度**：`newest - oldest >= (bars.length - 1) * barMs`
   （日线 `86_400_000`）。只数根数会放过「同一根重复 N 次」「时间戳全一样」这类假阳性

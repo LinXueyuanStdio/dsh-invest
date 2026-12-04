@@ -31,4 +31,4 @@
 pnpm --filter dsh-invest-provider-futu run check:all
 ```
 
-单测用假 WebSocket（不发真连接），真机 e2e 见 `e2e/providers/20-futu.spec.ts`，没有本机 OpenD 时跳过。
+单测用假 WebSocket（不发真连接），真机 e2e 见 `e2e/integrations/dsh-invest-provider-futu/data/20-futu.spec.ts`，没有本机 OpenD 时跳过。

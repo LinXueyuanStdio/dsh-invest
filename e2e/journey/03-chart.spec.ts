@@ -4,11 +4,11 @@
  * 打开投资 tab 的默认图：K 线画出来、没有「数据源不可用」的死屏；把周期从 1h
  * 切到 4h，图上的周期标识真的跟着换（不是只改了按钮的选中态）。
  *
- * 文档落盘由 `e2e/charts` 覆盖：那条需要等 4h 数据回来才触发 `onMarketChange`，
+ * 文档落盘由 `e2e/packages/chart` 覆盖：那条需要等 4h 数据回来才触发 `onMarketChange`，
  * 放在新用户路径里会被上游行情拖成假失败。
  */
 import { expect, test } from '@playwright/test';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../packages/trading/helpers.ts';
 
 test.describe('US-43 看盘', () => {
   test('K 线画出来，切周期后图上跟着换', async ({ page }, testInfo) => {

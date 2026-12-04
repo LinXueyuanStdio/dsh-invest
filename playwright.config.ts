@@ -14,22 +14,23 @@ export default defineConfig({
   timeout: 180_000,
   expect: { timeout: 15_000 },
   /*
-   * ccxt / longbridge 套件挂在 e2e/providers/ 下，各有自己的 project：它们要按套件
-   * 单独跑（CI 用 `--project` 收窄），ccxt 还必须**最后**跑 —— 它会建交易所连接/账户/
-   * 策略并留在共享工作区，后面依赖「干净工作区」的故事会看到残留卡片。
+   * ccxt / longbridge 套件挂在 e2e/integrations/dsh-invest-provider-* 下，各有自己的
+   * project：它们要按套件单独跑（CI 用 `--project` 收窄），ccxt 还必须**最后**跑 ——
+   * 它会建交易所连接/账户/策略并留在共享工作区，后面依赖「干净工作区」的故事会看到
+   * 残留卡片。
    */
   projects: [
     /*
      * 下载故事要求空湖且不被其它故事的运行中 Run 占用，放在最前。
      * 流故事会替换工作区代理；它跑在下载之后，结束时恢复环境代理并停掉 Run。
      */
-    { name: 'stream', testMatch: 'stream/**/*.spec.ts' },
-    { name: 'stock-detail', testMatch: 'stock-detail/**/*.spec.ts', testIgnore: '**/10-etf.spec.ts' },
+    { name: 'stream', testMatch: 'packages/core/stream/**/*.spec.ts' },
+    { name: 'stock-detail', testMatch: 'packages/stock-detail/**/*.spec.ts', testIgnore: '**/10-etf.spec.ts' },
     { name: 'stock-etf', testMatch: '**/10-etf.spec.ts' },
-    { name: 'download', testMatch: 'download-historical-data/**/*.spec.ts' },
-    { name: 'main', testIgnore: ['providers/ccxt/**', 'providers/longbridge/**', 'stream/**', 'stock-detail/**', 'download-historical-data/**'] },
-    { name: 'longbridge', testMatch: 'providers/longbridge/**/*.spec.ts' },
-    { name: 'ccxt', testMatch: 'providers/ccxt/**/*.spec.ts' },
+    { name: 'download', testMatch: 'packages/download/**/*.spec.ts' },
+    { name: 'main', testIgnore: ['integrations/dsh-invest-provider-ccxt/**', 'integrations/dsh-invest-provider-longbridge/**', 'packages/core/stream/**', 'packages/stock-detail/**', 'packages/download/**'] },
+    { name: 'longbridge', testMatch: 'integrations/dsh-invest-provider-longbridge/**/*.spec.ts' },
+    { name: 'ccxt', testMatch: 'integrations/dsh-invest-provider-ccxt/**/*.spec.ts' },
   ],
   reporter: [
     ['list'],

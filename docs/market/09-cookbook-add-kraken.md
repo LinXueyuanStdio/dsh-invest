@@ -186,7 +186,7 @@ tests/client/chart/mount.spec.tsx
   KRAKEN:XBTUSD 能解析
 tests/host/watchlist/feed-quotes.spec.ts
   kraken:XBTUSD 1m/D/prevClose/stale
-e2e/watchlist/10-kraken.spec.ts
+e2e/packages/watchlist/10-kraken.spec.ts
   加入 kraken:XBTUSD → 有价 → 点行切图
 ```
 
@@ -195,7 +195,7 @@ e2e/watchlist/10-kraken.spec.ts
 ```bash
 pnpm --filter dsh-invest run check:all
 pnpm --filter dsh-invest-watchlist run check:all
-DSH_E2E_PATH=e2e/watchlist/10-kraken.spec.ts pnpm run e2e:run
+DSH_E2E_PATH=e2e/packages/watchlist/10-kraken.spec.ts pnpm run e2e:run
 ```
 
 截图：设置里的 Kraken 行、自选表、Kraken 图表、失败态。真实 provider 不可达时

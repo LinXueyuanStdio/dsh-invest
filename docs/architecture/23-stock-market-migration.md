@@ -376,7 +376,7 @@ stock.research / stock.news
   `eastmoney:trends` / `movers` / `hotspots` / `headlines` / `flash`。
 - 双语字典、`.dsh-invest-market-*` 作用域样式、容器查询（4 列 → 2 列 → 1 列）、
   触屏 40px 目标、分时 SVG（价格 + 均价 + 昨收基线）。
-- 验收：包内 `check:all` 通过（41 项用例）；真实 e2e 故事 `e2e/market/01-market.spec.ts`
+- 验收：包内 `check:all` 通过（41 项用例）；真实 e2e 故事 `e2e/packages/market/01-market.spec.ts`
   与截图（`market-overview.png` / `market-lower.png` / `market-narrow.png`）——见套件 README。
   e2e 还发现并修了一个核心缺口：dataset **读失败**原先只写日志、不投给 sink，界面只能
   在 12s 后报「没有发出第一帧」；现在 `TopicSink.error` / `BroadcastPool.publishError`

@@ -116,7 +116,7 @@ pnpm --filter dsh-invest-provider-<slug> exec vitest run tests/conformance.spec.
 pnpm --filter dsh-invest-provider-<slug> run check:all
 
 # 3) 真实页面（host 半改动必须重启 DSH；只刷新页面不生效）
-DSH_E2E_PATH=e2e/providers/<story> pnpm run e2e
+DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-<slug> pnpm run e2e
 
 # 4) 技能自身的引用校验（改了文档才需要）
 pnpm run check:skill

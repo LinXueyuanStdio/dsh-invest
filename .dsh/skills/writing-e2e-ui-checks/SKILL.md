@@ -20,8 +20,8 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 | Playwright 全局配置（testDir / 串行 / 超时 / 产物目录） | [`playwright.config.ts`](../../../playwright.config.ts) |
 | 起隔离 DSH、注入带 token URL、调 Playwright | [`scripts/e2e.mjs`](../../../scripts/e2e.mjs) |
 | **套件索引与规则（先读）** | [`e2e/README.md`](../../../e2e/README.md) |
-| 交易故事 | [`e2e/trading/`](../../../e2e/trading/) |
-| 自选故事 | [`e2e/watchlist/`](../../../e2e/watchlist/) |
+| 交易故事 | [`e2e/packages/trading/`](../../../e2e/packages/trading/) |
+| 自选故事 | [`e2e/packages/watchlist/`](../../../e2e/packages/watchlist/) |
 | 同目录共用点击动作 | `e2e/<dir>/helpers.ts` |
 | 本套件的故事清单（写故事时同步更新） | `e2e/<dir>/README.md` |
 | 你实现的组件 | `packages/dsh-invest/src/client/components/`、`packages/dsh-invest-watchlist/src/client/components/` |
@@ -85,8 +85,9 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 
 ## 2. 写故事文件
 
-放哪：核心交易界面 → `e2e/trading/`；自选 → `e2e/watchlist/`。
-**新插件** → 新建 `e2e/<pkg-short>/`，同时在 [`scripts/e2e.mjs`](../../../scripts/e2e.mjs) 里
+放哪：核心交易界面 → `e2e/packages/trading/`；自选 → `e2e/packages/watchlist/`。
+**新插件** → 新建 `e2e/packages/<pkg-short>/`（数据源则建
+`e2e/integrations/dsh-invest-provider-<slug>/`），同时在 [`scripts/e2e.mjs`](../../../scripts/e2e.mjs) 里
 `dsh plugin --profile web add ...` 那一组加上包目录（`CORE_DIR`/`PLUGIN_DIR` 目前是单个常量，
 多插件时改成数组），否则页面里根本没有你的插件。
 
@@ -94,19 +95,19 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 
 编号只要求**唯一**，不要求连续：历史缺号不必补。也不要为了「整齐」重排既有故事 ——
 执行顺序按文件名字典序，重排会改故事之间的先后；真要重排就一次改到底，并先确认
-新旧字典序完全一致（2026-11 重排 `e2e/trading` 时就是这么保住顺序的）。
+新旧字典序完全一致（2026-11 重排 `e2e/packages/trading` 时就是这么保住顺序的）。
 
 **一个含 `*.spec.ts` 的目录 = 一个套件 = CI 矩阵里的一个 job**（`fixtures/` 与只有
 设计笔记的目录不算）。新增目录必须同时登记
 [`e2e/README.md`](../../../e2e/README.md) 和 [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml)
-的 `SUITES`（`plan` job 用 `path` 的目录名对账）。只写 spec 不登记，`plan` 会直接
-`exit 1`，整个 E2E workflow 在第一步就红。
+的 `SUITES`（`plan` job 扫描所有 spec，逐个核对它是否落在某个已登记 `path` 下）。
+只写 spec 不登记，`plan` 会直接 `exit 1`，整个 E2E workflow 在第一步就红。
 
-入口轨迹优先复用 helpers：`openChart` / `openTrading` / `openTradingAccounts`（`e2e/trading/helpers.ts`）、
-`openWatchlist`（`e2e/watchlist/helpers.ts`）；你的新面板如果挂在新入口下，先把「怎么走到入口」
-那几步加进 `helpers.ts`，再从故事里调用。跨套件 import 是允许的（`charts` → `trading`，
-`stock-detail` / `providers` 又复用 `charts`），但改这些函数签名要全仓搜调用方 —— 它们没有
-TypeScript 项目覆盖，断了只会跑挂，不会在 `check` 里报错。
+入口轨迹优先复用 helpers：`openChart` / `openTrading` / `openTradingAccounts`（`e2e/packages/trading/helpers.ts`）、
+`openWatchlist`（`e2e/packages/watchlist/helpers.ts`）；你的新面板如果挂在新入口下，先把「怎么走到入口」
+那几步加进 `helpers.ts`，再从故事里调用。跨套件 import 是允许的（`packages/chart` → `packages/trading`，
+`packages/stock-detail` / `integrations` 又复用 `packages/chart`），但改这些函数签名要全仓搜调用方 ——
+它们没有 TypeScript 项目覆盖，断了只会跑挂，不会在 `check` 里报错。
 
 ```ts
 /** 用户故事：<一句话轨迹>。 */
@@ -143,7 +144,7 @@ test.describe('US-13 表格设置里的新面板', () => {
 - 每个故事自己建数据（`unique()` 后缀），不要依赖执行顺序。
 - 真实行情只断言形状/顺序/计数（`/[\d,]+\.[\d]{2}/`），不绑定某一刻的价格。
 - 窄屏/深色/语言：`page.setViewportSize(...)`、点主题/语言按钮后再截；结束时用
-  `restorePreferences(page)`（`e2e/watchlist/helpers.ts` 里有）恢复，别把状态留给下一个故事。
+  `restorePreferences(page)`（`e2e/packages/watchlist/helpers.ts` 里有）恢复，别把状态留给下一个故事。
 
 ## 3. 跑起来
 
@@ -151,14 +152,14 @@ test.describe('US-13 表格设置里的新面板', () => {
 
 ```bash
 # 改了 src：先构建，再跑单条故事（脚本会建干净的 DSH）
-DSH_E2E_PATH=e2e/watchlist/13-my-panel.spec.ts pnpm run e2e
+DSH_E2E_PATH=e2e/packages/watchlist/13-my-panel.spec.ts pnpm run e2e
 
 # 已经构建过，只重跑，不构建
-DSH_E2E_PATH=e2e/watchlist/13-my-panel.spec.ts pnpm run e2e:run
+DSH_E2E_PATH=e2e/packages/watchlist/13-my-panel.spec.ts pnpm run e2e:run
 
 # 按标题过滤 / 多文件 / 保留现场
 DSH_E2E_GREP='US-13' pnpm run e2e:run
-DSH_E2E_PATH=e2e/watchlist,e2e/trading pnpm run e2e:run
+DSH_E2E_PATH=e2e/packages/watchlist,e2e/packages/trading pnpm run e2e:run
 DSH_E2E_KEEP=1 pnpm run e2e:run
 ```
 
@@ -171,7 +172,7 @@ DSH_E2E_KEEP=1 pnpm run e2e:run
   因为故事会留下交易所连接、账户与策略；新套件默认进 `main` project，别把会改共享状态
   的故事放进 `main` 的靠前位置。
 - **不要在 DSH Web 会话里随手 `pnpm dev:web`**：它会杀掉所有 `dsh web`，包括你正在对话的这个页面。
-- 快循环（已知 URL 时）：`DSH_E2E_URL='http://127.0.0.1:<port>/?token=...' DSH_E2E_RUN_ID=$(date +%s) pnpm exec playwright test --config playwright.config.ts e2e/watchlist/13-my-panel.spec.ts`。URL 必须带 token；不设 `DSH_E2E_RUN_ID` 时产物落在固定的 `artifacts/e2e/results`，容易看到上一次的旧图。
+- 快循环（已知 URL 时）：`DSH_E2E_URL='http://127.0.0.1:<port>/?token=...' DSH_E2E_RUN_ID=$(date +%s) pnpm exec playwright test --config playwright.config.ts e2e/packages/watchlist/13-my-panel.spec.ts`。URL 必须带 token；不设 `DSH_E2E_RUN_ID` 时产物落在固定的 `artifacts/e2e/results`，容易看到上一次的旧图。
 - 需要真实模型的故事：`DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 ...`，普通运行会 skip。
 
 ## 4. 找到本次的图，然后亲眼看

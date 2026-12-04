@@ -80,7 +80,7 @@ const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
 const POLYMARKET_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-polymarket');
 const FMP_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-fmp');
 const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridge');
-// A 股行情与基本面:TuShare(需要 TUSHARE_TOKEN;没配时 e2e/providers 那条故事自己跳过)。
+// A 股行情与基本面:TuShare(需要 TUSHARE_TOKEN;没配时 e2e/integrations 里那条故事自己跳过)。
 const TUSHARE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tushare');
 // 全球多市场:Infoway(需要 INFOWAY_API_KEY;免费档即可,没配时那条故事自己跳过)。
 const INFOWAY_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-infoway');
@@ -102,7 +102,7 @@ const FUTU_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-futu');
 const COINDESK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coindesk');
 const THEBLOCK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-theblock');
 const COINGECKO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coingecko');
-// 三个「场内 ETF」源:东财(全市场)、上交所、深交所(e2e/providers 里各有一条故事)。
+// 三个「场内 ETF」源:东财(全市场)、上交所、深交所(e2e/integrations 里各有一条故事)。
 const EASTMONEY_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-eastmoney');
 const SSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sse');
 const SZSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-szse');
@@ -326,7 +326,7 @@ async function main() {
    */
   let scripted;
   if (process.env.DSH_E2E_SCRIPTED_MODEL === '1') {
-    const { startScriptedModel } = await import('../e2e/scripted-model.mjs');
+    const { startScriptedModel } = await import('../e2e/fixtures/scripted-model.mjs');
     scripted = await startScriptedModel({ log: (line) => { console.info(line); } });
     process.env.DEEPSEEK_BASE_URL = scripted.url;
     process.env.DEEPSEEK_API_KEY = 'scripted-key';
@@ -380,7 +380,7 @@ async function main() {
 
   /*
    * TuShare 上游替身：只把 token === 'e2e' 的请求换成固定指数估值；
-   * 真实 Token 原样转发，e2e/providers 的真实故事不受影响。
+   * 真实 Token 原样转发，e2e/integrations 的真实故事不受影响。
    */
   let tushare;
   const externalTushare = process.env.DSH_E2E_TUSHARE_BASE_URL;
@@ -490,7 +490,7 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', CCXT_DIR], { env });
     // 预测市场:Polymarket 的公开 REST(Gamma + CLOB),不需要 Key。
     run(DSH, ['plugin', '--profile', 'web', 'add', POLYMARKET_DIR], { env });
-    // FMP 需要真实 Key(免费档即可):e2e/fmp 的故事走公网,没有 Key 会跳过。
+    // FMP 需要真实 Key(免费档即可):e2e/integrations/dsh-invest-provider-fmp 的故事走公网,没有 Key 会跳过。
     // Key 只经启动环境传给宿主,不写进 profile/设置文件。
     run(DSH, ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
     // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
@@ -560,11 +560,11 @@ async function main() {
       delete process.env.DSH_INVEST_CCXT_MODULE;
     }
     if ((process.env.FMP_API_KEY ?? '') === '') {
-      console.warn('[e2e] 没有 FMP_API_KEY:e2e/fmp 的故事会被跳过(需要 Financial Modeling Prep 的 Key)');
+      console.warn('[e2e] 没有 FMP_API_KEY:e2e/integrations/dsh-invest-provider-fmp 的故事会被跳过(需要 Financial Modeling Prep 的 Key)');
     }
     if ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') === ''
       && (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') === '') {
-      console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/providers/longbridge 的故事会失败');
+      console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/integrations/dsh-invest-provider-longbridge 的故事会失败');
     }
     dsh = startDsh({ home, workspace, pnpmDir });
     const appUrl = await dsh.url;

@@ -60,7 +60,7 @@
 - [ ] 真实 e2e：新市场故事（加入 → 有价 → 点行切图）
 - [ ] 没有本地 mock 行情服务进入产品路径
 - [ ] 深色/浅色/错误态截图
-- [ ] 全量 `DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run` 绿
+- [ ] 全量 `DSH_E2E_PATH=e2e/packages/watchlist pnpm run e2e:run` 绿
 - [ ] 文档本目录对应页更新/勾完
 
 ## G. 合并

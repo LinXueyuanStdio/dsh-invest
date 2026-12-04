@@ -115,7 +115,7 @@ tests + e2e                见 07
       ticker 映射正确（新市场如果是 `BTC-USD`/`XBTUSD`，不能直接拿 `BTCUSDT`）。
 - [ ] **G3 自选**：`venue:TICKER` 能加入/读取/刷新；卡片/详情显示真实 quote 或明确的 `—`；
       筛选/分组不会把新市场误判成 crypto/stocks（或明确加入对应资产类别）。
-- [ ] **G4 真实 e2e**：`DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run` 至少覆盖
+- [ ] **G4 真实 e2e**：`DSH_E2E_PATH=e2e/packages/watchlist pnpm run e2e:run` 至少覆盖
       「加入新市场标的 → 表格有价 → 点行切图」；不允许使用本地模拟行情服务。
 - [ ] **G5 视觉**：深色/浅色各一张截图；新增 provider 的设置行/列表没有破版。
 - [ ] **G6 文档**：本目录对应页面的「新增市场清单」勾完；新 market 的时区/币种/限速/许可写清楚。

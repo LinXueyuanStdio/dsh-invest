@@ -11,7 +11,7 @@
 |---|---|---|
 | 单元/契约 | `pnpm --filter dsh-invest exec vitest run tests/host/feed/...` | request/parse/设置/normalize 对不对 |
 | 产物 | `pnpm --filter dsh-invest run check:all` | 构建、类型、verify、verify:plugin、测试 |
-| 真实页面 e2e | `DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run` | 在真 DSH + 真 provider 上点得通吗 |
+| 真实页面 e2e | `DSH_E2E_PATH=e2e/packages/watchlist pnpm run e2e:run` | 在真 DSH + 真 provider 上点得通吗 |
 | 视觉 | Playwright screenshot + 人工对照 | 深/浅色、窄屏、空态/错误态是否可读 |
 
 ## 2. 新增市场必须补的测试
@@ -80,7 +80,7 @@
 当前 e2e 入口：
 
 ```bash
-DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run
+DSH_E2E_PATH=e2e/packages/watchlist pnpm run e2e:run
 ```
 
 `scripts/e2e.mjs` 会：
@@ -94,7 +94,7 @@ DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run
 
 1. 如果新源是 e2e 可访问的公开端点，把临时 settings 配到新源，或新增一个
    e2e 配置（不要起本地模拟行情服务）。
-2. 新增/修改故事文件 `e2e/watchlist/xx-<market>.spec.ts`：
+2. 新增/修改故事文件 `e2e/packages/watchlist/xx-<market>.spec.ts`：
    - 打开自选；
    - 通过搜索/手动输入加入 `venue:ticker`；
    - 断言真实价格/涨跌幅格式、走势、状态（不绑定某一刻价格）；
@@ -130,7 +130,7 @@ pnpm --filter dsh-invest run check:all
 pnpm --filter dsh-invest-watchlist run check:all
 
 # e2e（真实 provider）
-DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run
+DSH_E2E_PATH=e2e/packages/watchlist pnpm run e2e:run
 
 # 根链路（含 pine；CI 用）
 pnpm run check:all

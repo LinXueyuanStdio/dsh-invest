@@ -26,7 +26,7 @@ ticker 就是**裸 6 位代码**（`600519`），与腾讯、东财、上交所�
 `tushare.sz.stock:600519` 是 `not-covered`，而不是打到上游才发现。
 
 图表里直接搜 `600519` 就行 —— 同一只票在腾讯/东财/TuShare 各有一行，这是既有设计
-（`e2e/providers/helpers.ts` 的 `acceptBarsFrom` 就是为它准备的），不是冲突；选择器里
+（`e2e/integrations/helpers.ts` 的 `acceptBarsFrom` 就是为它准备的），不是冲突；选择器里
 看不出行属于哪一家，点哪一行由登记顺序决定。
 
 粘上游代码也认（`600519.SH` / `sh600519`），但目录只产出裸码；带后缀且号段与本 venue
@@ -146,7 +146,7 @@ pnpm --filter dsh-invest-provider-tushare run check:all   # build → typecheck 
 
 用例不触网：所有读路径都靠假出站面（`tests/helpers.ts`）驱动，覆盖空页、翻页 tail、
 日线 UTC 时间戳、周/月周期起点、前/后复权系数、坏行、限流、权限、缺 Token。
-真机故事在 `e2e/providers/12-tushare.spec.ts`，没有 `TUSHARE_TOKEN` 时自动 skip。
+真机故事在 `e2e/integrations/dsh-invest-provider-tushare/venues/tushare.sh.stock/12-tushare.spec.ts`，没有 `TUSHARE_TOKEN` 时自动 skip。
 
 ## 数据来源与条款
 

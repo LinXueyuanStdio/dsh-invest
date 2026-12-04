@@ -236,7 +236,7 @@ W1 的 `ready` 与 mux 的 `ready` **方向相反、内容不同**，合并不�
 watchdog**（`client/mux/transport.ts` 里既没有 `ping` 也没有"多久没收到帧就重连"的判定）。
 浏览器不暴露 pong 事件，所以拿不到"对面还活着"的证据。
 
-**后果**（e2e 实测，`e2e/mux/07-journal-gap.spec.ts`）：掐网 8s 再恢复，
+**后果**（e2e 实测，`e2e/packages/core/mux/07-journal-gap.spec.ts`）：掐网 8s 再恢复，
 `/health.mux.logical` 在 90s 内一直回不到 ≥1 —— 宿主把订阅清掉了，客户端还以为 socket 开着，
 于是不重连。用户看到的是**页面永久停在旧数据**（比"报错"更糟：没有任何提示）。
 
@@ -251,7 +251,7 @@ watchdog**（`client/mux/transport.ts` 里既没有 `ping` 也没有"多久没�
 
 ### D-64 · 行情端口的 key 必须按契约层归一（T3 的两个真 bug）
 
-真页面 e2e（`e2e/mux/08-live-diagnose.spec.ts`）抓到：图表**一条 bars 订阅都建不起来**，
+真页面 e2e（`e2e/packages/core/mux/08-live-diagnose.spec.ts`）抓到：图表**一条 bars 订阅都建不起来**，
 `/health.mux.logical` 恒为 0，图不刷新、也不报错。两个原因叠在一起，都在客户端端口：
 
 1. **字段名**：页面查询用 `ticker`（`SeriesQuery`），契约层身份用 `symbol`（`SeriesKey`）。

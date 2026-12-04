@@ -103,7 +103,8 @@ apps/                      ★ 应用:开箱即用的组合包、命令行与文
   │                        连上运行中的宿主或自起一个,把动作注册表投影成命令。
   │                        `bin/` 是构建产物、不进版本库,发布时要先 build
   └─ docs/                 公开文档站(dsh-invest-docs,Blume + Astro)
-e2e/                      Playwright 用例与截图产物
+e2e/                      Playwright 用例与截图产物:packages/ 与 integrations/ 按包分层,
+                          docs/ journey/ onboarding/ perf/ 为跨包套件,见 e2e/README.md
 scripts/                  根级脚本:e2e、release、skill 引用检查
 references/                19 个参照项目的 symlink(只读)
 ```

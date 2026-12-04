@@ -323,7 +323,7 @@ W7 之后 `client/index.ts` 的顺序是：载体 → transport → lane → 五
 - W7 已在**当前工作区**（未提交）落地：旧三条 upgrade、客户端单例、`mux: off`、
   `health.mux.legacy`、`doc`/`broadcast` 死面都删除。当前 `package.json` 仍是 `0.4.0`，
   发布时按 0.6.0 写说明；`CHANGELOG.md` 的 Unreleased 已记「请刷新页面」。
-- e2e 故事在 `e2e/mux/01…10`；本文没有运行它们，只做代码核对。
+- e2e 故事在 `e2e/packages/core/mux/01…10`；本文没有运行它们，只做代码核对。
 
 ### 6.2 broker 的 meta 转发（已修）
 

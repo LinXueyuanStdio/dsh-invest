@@ -8,7 +8,7 @@
  * 执行会话由 host 路由种下（创建轨迹由 05/06 覆盖），这条只证复盘页。
  */
 import { expect, test } from '@playwright/test';
-import { ensureRailNav, openTrading } from '../trading/helpers.ts';
+import { ensureRailNav, openTrading } from '../packages/trading/helpers.ts';
 import { seedPaperSession, unique } from './helpers.ts';
 
 test.describe('US-47 复盘', () => {

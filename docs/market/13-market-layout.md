@@ -163,7 +163,7 @@ A 股页按参考截图分成**三段**（大盘 / 板块 / 个股），段内�
 
 ```bash
 pnpm --filter dsh-invest-market exec vitest run          # 单测（layouts / tabs / modules）
-DSH_E2E_PATH=e2e/market pnpm run e2e:run                 # 真实 DSH 页面 + 截图
+DSH_E2E_PATH=e2e/packages/market pnpm run e2e:run                 # 真实 DSH 页面 + 截图
 ```
 
 e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股三段、港股/美股/期货/黄金四个报价板、

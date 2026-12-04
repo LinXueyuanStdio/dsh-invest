@@ -137,7 +137,7 @@ useEffect(() => {                 // 切页 / 返回时
 - jsdom 里没有可用的 `TouchEvent` 构造器：用 `new Event(type)` + `Object.defineProperty` 挂 `touches`/`changedTouches`；断言 `data-dragging`、`sheet.style.transform`、`pages.stack()`。jsdom 的 `getComputedStyle` 也读不到 `touchAction`，让位判据要能退回 inline style。
 - 真页手势必须走 CDP：`page.touchscreen` 只有 tap。用 `Input.dispatchTouchEvent` 发 touchStart/touchMove/touchEnd；松手前断言 `data-dragging="true"` 且 sheet 的 `getBoundingClientRect().x` 已右移，松手后再等整页层消失。
 - 系统返回用 `page.evaluate(() => history.back())`，不要只测手势。
-- 模板：`e2e/home/06-page-stack-gesture.spec.ts`。
+- 模板：`e2e/packages/home/06-page-stack-gesture.spec.ts`。
 
 ## 4. 触屏输入
 
@@ -163,7 +163,7 @@ useEffect(() => {                 // 切页 / 返回时
 | Playwright + 真页（布局） | 尺寸、横向溢出、截图 | 组件内部状态细节（归上一层） |
 | Playwright + CDP 触摸 | 跟手位移、松手退栈、系统 `history.back()` | 组件内部状态细节 |
 
-手势类改动另跑 `e2e/home/06-page-stack-gesture.spec.ts`（CDP 真触摸 + `history.back()`）。
+手势类改动另跑 `e2e/packages/home/06-page-stack-gesture.spec.ts`（CDP 真触摸 + `history.back()`）。
 
 用例模板：`tests/client/chart/preferences.spec.tsx` 的 `describe('手机上的两级页面')` —— 列表↔内容、深链接、返回后的焦点、未读到时不停在空列表。
 
@@ -196,7 +196,7 @@ const m = await page.evaluate(() => {
 pnpm --filter dsh-invest exec vitest run tests/client/chart/preferences.spec.tsx tests/client/styles.spec.ts
 pnpm --filter dsh-invest run build     # 五条构建自检 + 产物
 DSH_E2E_PATH=e2e/<dir>/<story>.spec.ts pnpm run e2e
-DSH_E2E_PATH=e2e/home/06-page-stack-gesture.spec.ts pnpm run e2e:run   # 手势/返回，已构建过
+DSH_E2E_PATH=e2e/packages/home/06-page-stack-gesture.spec.ts pnpm run e2e:run   # 手势/返回，已构建过
 ```
 
 ## 常见错误
