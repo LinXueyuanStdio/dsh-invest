@@ -1,83 +1,107 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { DetailPorts } from 'dsh-invest';
-import { findLastPage, parseTickPage, tickDayOf, tickTimeOf } from '../src/host/ticks.ts';
+import { afterTick, parseTickBatch, tencentTickReader, tickKey, tickTimeOf } from '../src/host/ticks.ts';
 
-/** 造一个只认 `p=` 的替身出站面；`pages` 里没有的页号回空 body（上游就是这么表示末页之后的）。 */
-function ports(pages: Record<number, string>): DetailPorts & { readonly fetchJson: ReturnType<typeof vi.fn> } {
-  const fetchJson = vi.fn(async (url: string) => {
-    const page = Number(/[?&]p=(\d+)/.exec(url)?.[1] ?? '0');
-    return { status: 200, body: pages[page] ?? '' };
-  });
+/** 腾讯逐笔的响应；`data` 按序号从大到小给（上游如此）。 */
+function envelope(records: readonly string[], date = '20261204', code = 0): unknown {
+  return { code, msg: code === 0 ? '' : 'boom', data: { data: records, date } };
+}
+
+const RECORDS = [
+  '3/09:30:06/1465.00/0.00/156/22845504/M',
+  '2/09:30:03/1465.00/-4.15/166/24348607/B',
+  '1/09:30:00/1469.15/-0.85/3/440805/S',
+  '0/09:25:00/1470.00/-2.00/555/81585000/S',
+];
+
+/** 造一个只认 `id=` 的替身出站面。 */
+function ports(body: unknown, status = 200): DetailPorts & { readonly fetchJson: ReturnType<typeof vi.fn> } {
+  const fetchJson = vi.fn(async () => ({ status, body }));
   return { fetchJson, now: Date.now, warn: () => {} } as unknown as DetailPorts & {
     readonly fetchJson: ReturnType<typeof vi.fn>;
   };
 }
 
-/** 按腾讯的写法包一页。 */
-function envelope(symbol: string, page: number, records: readonly string[]): string {
-  return `v_detail_data_${symbol}=[${page},"${records.join('|')}"]`;
-}
-
-const RECORDS = [
-  '0/09:25:00/1470.00/-2.00/555/81585000/S',
-  '1/09:30:00/1469.15/-0.85/3/440805/S',
-  '2/09:30:03/1465.00/-4.15/166/24348607/B',
-  '3/09:30:06/1465.00/0.00/156/22845504/M',
-];
-
 describe('腾讯逐笔解析', () => {
-  test('七段按序号/时刻/价/量/额/方向读出来，M 没有方向', () => {
-    const page = parseTickPage(envelope('sh600519', 0, RECORDS), 'sh600519');
-    expect(page?.page).toBe(0);
-    expect(page?.ticks.map((one) => one.seq)).toEqual([0, 1, 2, 3]);
-    expect(page?.ticks[2]).toMatchObject({ clock: '09:30:03', price: 1465, volume: 166, amount: 24_348_607, side: 'buy' });
-    expect(page?.ticks[3]?.side).toBeUndefined();
-    expect(page?.ticks[0]?.side).toBe('sell');
+  test('七段读出来，翻成升序，M 没有方向', () => {
+    const batch = parseTickBatch(envelope(RECORDS), 'sh600519');
+    expect(batch.day).toBe('2026-12-04');
+    expect(batch.ticks.map((one) => one.seq)).toEqual([0, 1, 2, 3]);
+    expect(batch.ticks[2]).toMatchObject({
+      clock: '09:30:03',
+      price: 1465,
+      change: -4.15,
+      volume: 166,
+      amount: 24_348_607,
+      side: 'buy',
+    });
+    expect(batch.ticks[3]?.side).toBeUndefined();
+    expect(batch.ticks[0]?.side).toBe('sell');
   });
 
-  test('空 body 与空页面都表示末页之后', () => {
-    expect(parseTickPage('', 'sh600519')).toBeUndefined();
-    expect(parseTickPage('   ', 'sh600519')).toBeUndefined();
-    expect(parseTickPage(envelope('sh600519', 7, []), 'sh600519')).toBeUndefined();
+  test('当日没有成交时给空表，不是错误', () => {
+    expect(parseTickBatch(envelope([]), 'sh600519').ticks).toEqual([]);
+    expect(parseTickBatch({ code: 0, data: { date: '20261204' } }, 'sh600519').ticks).toEqual([]);
   });
 
   test('格式变了要抛，不是静默返回空', () => {
-    expect(() => parseTickPage('v_detail_data_sh600519=[0,', 'sh600519')).toThrow(/预期格式/);
-    // 变量名对不上（拿到别的标的）也算格式问题。
-    expect(() => parseTickPage(envelope('sz000001', 0, RECORDS), 'sh600519')).toThrow(/预期格式/);
-    expect(() => parseTickPage(envelope('sh600519', 0, ['0/09:25:00/1470.00/-2.00/555/S']), 'sh600519')).toThrow(/7 段/);
-    expect(() => parseTickPage(envelope('sh600519', 0, ['0/9:25/1470.00/0/1/1/S']), 'sh600519')).toThrow(/认不出/);
-    expect(() => parseTickPage(envelope('sh600519', 0, ['0/09:25:00/1470.00/0/1/1/X']), 'sh600519')).toThrow(/认不出/);
+    expect(() => parseTickBatch(envelope(RECORDS, '20261204', 1), 'sh600519')).toThrow(/code=1/);
+    expect(() => parseTickBatch({ code: 0 }, 'sh600519')).toThrow(/没有 data/);
+    expect(() => parseTickBatch(envelope(RECORDS, '20261204x'), 'sh600519')).toThrow(/交易日认不出/);
+    expect(() => parseTickBatch({ code: 0, data: { date: '20261204', data: 'x' } }, 'sh600519')).toThrow(/不是数组/);
+    expect(() => parseTickBatch(envelope(['0/09:25:00/1470.00/-2.00/555/S']), 'sh600519')).toThrow(/7 段/);
+    expect(() => parseTickBatch(envelope(['0/9:25/1470.00/0/1/1/S']), 'sh600519')).toThrow(/时刻认不出/);
+    expect(() => parseTickBatch(envelope(['0/09:25:00/1470.00/0/1/1/X']), 'sh600519')).toThrow(/方向认不出/);
+    expect(() => parseTickBatch(envelope(['0/09:25:00/abc/0/1/1/S']), 'sh600519')).toThrow(/数值认不出/);
+    // 上游按序号降序给，`2` 应比 `1` 早；这里反过来让翻成升序后出现倒退。
+    expect(() => parseTickBatch(envelope(['0/09:24:59/1/0/1/1/S', '2/09:25:00/1/0/1/1/S']), 'sh600519'))
+      .toThrow(/时间倒退/);
   });
 
-  test('日期来自快照，时刻按上海固定 +08:00 拼', () => {
-    const timestamp = Date.parse('2026-11-26T04:00:00Z');
-    expect(tickDayOf(timestamp)).toBe('2026-11-26');
-    expect(tickTimeOf('2026-11-26', '09:30:03')).toBe(Date.parse('2026-11-26T09:30:03+08:00'));
+  test('时刻按上海固定 +08:00 拼', () => {
+    expect(tickTimeOf('2026-12-04', '09:30:03')).toBe(Date.parse('2026-12-04T09:30:03+08:00'));
   });
 });
 
-describe('腾讯逐笔翻页', () => {
-  test('末页靠倍增 + 折半找出来，页数少时不多打', async () => {
-    // 3 页：0、1、2 有数据，3 之后空。
-    const page = ports({
-      0: envelope('sh600519', 0, RECORDS),
-      1: envelope('sh600519', 1, RECORDS),
-      2: envelope('sh600519', 2, RECORDS),
-    });
-    expect(await findLastPage(page, 'sh600519')).toBe(2);
-    // 倍增(1,2,4) + 折半(3) —— 页号单调，所以 4 空就够定界。
-    expect(page.fetchJson).toHaveBeenCalledTimes(5);
+describe('按内容接批', () => {
+  const batch = parseTickBatch(envelope(RECORDS), 'sh600519');
+
+  test('找到已发出的最后一笔，只回它之后的', () => {
+    const key = tickKey(batch.ticks[1]!);
+    expect(afterTick(batch.ticks, key)?.map((one) => one.seq)).toEqual([2, 3]);
   });
 
-  test('第 0 页就空时返回 undefined（当日还没成交），不当作错误', async () => {
-    const page = ports({});
-    expect(await findLastPage(page, 'sh600519')).toBeUndefined();
-    expect(page.fetchJson).toHaveBeenCalledTimes(1);
+  test('最后一笔就是最新那笔时给空表', () => {
+    expect(afterTick(batch.ticks, tickKey(batch.ticks[3]!))).toEqual([]);
   });
 
-  test('页号回报对不上时抛错（上游跳页会让序号凭空断掉）', async () => {
-    const page = ports({ 0: envelope('sh600519', 5, RECORDS) });
-    await expect(findLastPage(page, 'sh600519')).rejects.toThrow(/回报的页号/);
+  test('这一批里没有它（换了明细副本）时给 undefined，由调用方往前翻', () => {
+    expect(afterTick(batch.ticks, '08:00:00|1|1|1|')).toBeUndefined();
+  });
+
+  test('同一批里有内容相同的两笔时取最后那笔，不重复发中间那笔', () => {
+    const duplicated = parseTickBatch(envelope([
+      '2/09:30:00/1470.00/0.00/5/7350/B',
+      '1/09:30:00/1470.00/0.00/5/7350/B',
+      '0/09:25:00/1470.00/-2.00/555/81585000/S',
+    ]), 'sh600519');
+    expect(afterTick(duplicated.ticks, tickKey(duplicated.ticks[1]!))).toEqual([]);
+  });
+});
+
+describe('腾讯逐笔请求', () => {
+  test('不带游标取最新一批，带游标取更早的', async () => {
+    const transport = ports(envelope(RECORDS));
+    await tencentTickReader.readLatest(transport, 'sh600519');
+    expect(String(transport.fetchJson.mock.calls[0]?.[0])).toContain('code=sh600519&limit=100&direction=1');
+    expect(String(transport.fetchJson.mock.calls[0]?.[0])).not.toContain('&id=');
+
+    await tencentTickReader.readBefore(transport, 'sh600519', 42);
+    expect(String(transport.fetchJson.mock.calls[1]?.[0])).toContain('&id=42');
+  });
+
+  test('429 与其它非 2xx 都抛错，由 stream 折成 retrying', async () => {
+    await expect(tencentTickReader.readLatest(ports(envelope(RECORDS), 429), 'sh600519')).rejects.toThrow(/限速/);
+    await expect(tencentTickReader.readLatest(ports(envelope(RECORDS), 500), 'sh600519')).rejects.toThrow(/HTTP 500/);
   });
 });

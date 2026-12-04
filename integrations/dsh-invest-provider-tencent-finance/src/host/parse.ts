@@ -33,6 +33,20 @@ const MINUTES: readonly TencentMinute[] = ['m1', 'm5', 'm15', 'm30', 'm60'];
 export type TencentAdjust = 'qfq' | 'hfq' | 'none';
 
 /**
+ * 成交量 → 股。
+ *
+ * 腾讯的成交量单位**按板块分**：科创板（688/689）给的就是股，其余（沪深主板、
+ * 创业板、B 股、ETF、指数）是手。按手一律乘 100 会让科创板成交额大 100 倍，
+ * 而份额（588）是手、不能跟着 688 一起算。
+ * @param symbol - 腾讯 symbol（`sh688001`）。
+ * @param volume - 上游成交量。
+ * @returns 股。
+ */
+export function volumeToShares(symbol: string, volume: number): number {
+  return /^sh(688|689)/.test(symbol) ? volume : volume * 100;
+}
+
+/**
  * 日线响应里可接受的数组 key，按优先级。
  *
  * **两类标的的 key 不同**：除过权的返回 `qfqday` / `hfqday`，从未除过权的（以及
@@ -244,11 +258,11 @@ export function parseDaily(
       close,
       high: numberOf(row[3], `${where}的 high`),
       low: numberOf(row[4], `${where}的 low`),
-      // 腾讯的 volume 是**手**(1 手 = 100 股)。自选会用 volume×price 算成交额,
-      // 少乘 100 会让「成交额」差两个数量级;这里按收盘价折出计价成交额。
-      // 它是近似(不是逐笔均价),但比少 100 倍接近真实值。
+      // 腾讯的 volume 单位按板块分（科创板是股、其余是手，见 volumeToShares）。
+      // 自选会用 volume×price 算成交额，单位错一个板块就差两个数量级。
+      // 折出来的成交额是近似值（用收盘价，不是逐笔均价），比单位错接近真实值。
       volume,
-      quoteVolume: volume * 100 * close,
+      quoteVolume: volumeToShares(symbol, volume) * close,
     };
   }));
 }
