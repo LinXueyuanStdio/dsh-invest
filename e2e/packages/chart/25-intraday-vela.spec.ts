@@ -68,5 +68,11 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     await page.waitForTimeout(2_500);
     await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela.png') });
     await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela-canvas.png'), clip: await root.boundingBox() ?? undefined });
+
+    // 退出：K线动作出现、分时动作消失，图表仍 ready。
+    await exit.click();
+    await expect(page.locator('[data-action-id="dsh-invest.intraday"]').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-action-id="dsh-invest.kline"]')).toHaveCount(0);
+    await expect(root).toHaveAttribute('data-chart-state', 'ready');
   });
 });
