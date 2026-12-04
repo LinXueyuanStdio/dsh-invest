@@ -23,6 +23,7 @@ import {
   CATALOG_BASE,
   classifyTencentError,
   fetchCatalog,
+  fetchEtfCatalog,
   httpStatusError,
   venueSymbolOf,
 } from './catalog.ts';
@@ -103,15 +104,20 @@ export function tencentMarkets(): readonly MarketDecl[] {
 
 /**
  * 标的目录切面。
+ *
+ * 市场决定读哪个榜:`stock` 是 A 股排行,`etf` 是场内基金排行。两个榜的行都带
+ * `stock_type`,但**不能互相顶替** —— 用 A 股榜填 ETF 槽位会把五千多只股票写进去。
  * @param catalogBase - 目录端点 origin（测试可换）。
- * @returns 腾讯的 A 股列表，折成 `SymbolRow`。
+ * @returns 对应市场的列表，折成 `SymbolRow`。
  */
 export function tencentCatalogFacet(catalogBase: string = CATALOG_BASE): CatalogFacet {
   return {
     // 排行榜的每一行都有中文简称;湖里只有代码,声明它才能让选标列表显示名字。
     caps: { names: true },
-    async list(_market, port): Promise<readonly SymbolRow[]> {
-      const instruments = await fetchCatalog(port.fetchJson, { base: catalogBase });
+    async list(market, port): Promise<readonly SymbolRow[]> {
+      const instruments = market === 'etf'
+        ? await fetchEtfCatalog(port.fetchJson, { base: catalogBase })
+        : await fetchCatalog(port.fetchJson, { base: catalogBase });
       return instruments.map((instrument) => {
         const row = venueSymbolOf(instrument);
         return {

@@ -253,7 +253,8 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
   不是逐笔均价）。
 - 上游数字全是**字符串**；解析接受非空数字字符串，空串 / `"-"` / 缺列抛错。
 - **目录**：`https://proxy.finance.qq.com`，与 K 线是两个主机；一页 200 条，
-  `data.total` 是总数。实测 A 股约 5577 只。
+  `data.total` 是总数。A 股走 `rank/hs/getBoardRankList`（实测约 5577 只），
+  场内基金走 `rank/fund/getList?fund_type=inner&board_type=ETF`（实测约 1743 只）。
 
 ## 休市日
 
@@ -272,10 +273,11 @@ pnpm test   # tests/holidays.spec.ts 核对形态与覆盖
 
 - 这是**借用的公开端点**：没有 SLA，不保证实时，也不保证腾讯不改形状。上游 429
   由核心折成 `rate-limited`。
-- 目录只覆盖 A 股榜单；**ETF / 基金不在目录里**，靠手写代码加入。指数另有
-  静态种子目录（见「指数目录」），覆盖常见 A 股 / 港美指数。
-- 目录的 ticker 是裸 6 位。显式写 `sh600519` 仍然能取 K 线，但宿主的
-  `/symbol` 元数据按目录里的裸代码查；查不到时图表退化成默认精度，不影响 K 线。
+- 目录覆盖 A 股榜单与场内基金榜；指数另有静态种子目录（见「指数目录」），
+  覆盖常见 A 股 / 港美指数。
+- 目录的 A 股 ticker 是裸 6 位；ETF ticker 保留 `sh` / `sz` 前缀（场内基金
+  由另一个端点枚举，前缀是上游写法）。显式写 `sh600519` 仍能取 K 线，但宿主的
+  `/symbol` 元数据按目录里的写法查；查不到时图表退化成默认精度，不影响 K 线。
 - 不做逐笔、盘口、分时均价、财务、板块、资金流。
 - 不做 A 股交易日历 / 集合竞价 / 半日市模型；非交易日显示最后一根日线，自选标 stale。
 - 不做交易通道。腾讯没有 A 股交易 API。

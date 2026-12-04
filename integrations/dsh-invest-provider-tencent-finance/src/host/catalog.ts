@@ -1,14 +1,18 @@
 /**
- * A 股标的目录:腾讯的「排行榜」端点。
+ * 标的目录:腾讯的两个「排行榜」端点。
  *
  * K 线端点只按代码取数,不提供「有哪些标的」。腾讯网页端的选股/排行列表来自
- * `getBoardRankList`(按页给 `code` / `name` / `stock_type`),本包用它补上
- * `Venue.symbols` 与行情湖的 `listInstruments()` —— 两者共用同一份分页读取,
- * 免得「图表能搜到、湖里没有」。
+ * `getBoardRankList`(A 股,按页给 `code` / `name` / `stock_type`),场内基金
+ * 列表来自同一台主机上的 `rank/fund/getList`(`fund_type=inner` +
+ * `board_type=ETF`)。本包用它们补上 `Venue.symbols` 与行情湖的
+ * `listInstruments()` —— 两者共用同一份分页读取,免得「图表能搜到、湖里没有」。
+ *
+ * **ETF 不能复用 A 股榜**:`getBoardRankList` 的 `board_code=aStock` 只枚举股票,
+ * 用它填 `tencent:etf` 会把五千多只 A 股写进 ETF 槽位。
  *
  * 端点是未公开文档的公开接口:一页最多 200 条,`total` 说明总条数。单页形状坏掉
  * 时整份目录作废(调用方会把它折成可读失败),单行坏掉只丢那一行 —— 一只新代码
- * 的字段缺失不该让 A 股全市场都搜不到。
+ * 的字段缺失不该让整个市场都搜不到。
  *
  * @module dsh-invest-provider-tencent-finance/host/catalog
  */
@@ -19,8 +23,11 @@ import { tencentSymbolOf } from './symbol.ts';
 /** 目录端点的 origin。与 K 线的 `ifzq.gtimg.cn` 是两个主机,别合并。 */
 export const CATALOG_BASE = 'https://proxy.finance.qq.com';
 
-/** 目录端点路径。 */
+/** A 股目录端点路径。 */
 export const CATALOG_PATH = '/cgi/cgi-bin/rank/hs/getBoardRankList';
+
+/** 场内基金目录端点路径。 */
+export const ETF_CATALOG_PATH = '/cgi/cgi-bin/rank/fund/getList';
 
 /** 上游一页最多 200 条(实测 500 会回 `count` 参数错误)。 */
 export const CATALOG_PAGE_SIZE = 200;
@@ -28,7 +35,7 @@ export const CATALOG_PAGE_SIZE = 200;
 /** 分页上限(200 × 100 = 2 万只);用于防止 `total` 恒缺失时的死循环。 */
 export const CATALOG_MAX_PAGES = 100;
 
-/** 目录里的一条 A 股。 */
+/** 目录里的一条标的。 */
 export interface TencentInstrument {
   /** 腾讯写法(`sh600519`)。 */
   readonly symbol: string;
@@ -36,7 +43,7 @@ export interface TencentInstrument {
   readonly ticker: string;
   /** 中文名(上游缺省时退回 ticker)。 */
   readonly name: string;
-  /** `stock`(A 股)或上游自己的 `stock_type`。 */
+  /** 资产类别(`equity` / `etf` / `index`,未知值保留上游原样)。 */
   readonly type: string;
   /** 上游的 `stock_type`(诊断/分类用;可能缺席)。 */
   readonly stockType?: string;
@@ -116,10 +123,11 @@ function tickerOf(symbol: string, stockType: string): string {
  * 解析一页排行榜。
  *
  * 分页游标要用**原始行数**推进:这里会丢掉形状不对的行,用有效行数会漏页。
- * @param payload - `getBoardRankList` 的响应。
+ * @param payload - `getBoardRankList` / `fund/getList` 的响应。
+ * @param defaultStockType - 行里缺 `stock_type` 时按什么品种处理;A 股榜缺省 `GP-A`,ETF 榜传 `ETF`。
  * @returns 有效标的、总数与原始行数。
  */
-export function parseCatalogPage(payload: unknown): CatalogPage {
+export function parseCatalogPage(payload: unknown, defaultStockType = 'GP-A'): CatalogPage {
   const record = recordOf(payload);
   if (record === undefined) throw new Error('腾讯排行榜响应不是对象。');
   checkCode(record);
@@ -141,7 +149,7 @@ export function parseCatalogPage(payload: unknown): CatalogPage {
     const symbol = tencentSymbolOf(code);
     if (symbol === undefined) continue;
     const rawType = typeof item['stock_type'] === 'string' ? item['stock_type'].trim() : '';
-    const stockType = rawType === '' ? 'GP-A' : rawType;
+    const stockType = rawType === '' ? defaultStockType : rawType;
     const ticker = tickerOf(symbol, stockType);
     if (ticker === '') continue;
     const name = typeof item['name'] === 'string' && item['name'].trim() !== ''
@@ -178,9 +186,98 @@ export function catalogUrl(offset: number, count = CATALOG_PAGE_SIZE, base = CAT
 }
 
 /**
- * 逐页读完整个 A 股目录。
+ * 一页场内基金目录的 URL。
+ * @param offset - 从第几条开始(按原始行数)。
+ * @param count - 一页条数;大于 200 上游会拒绝。
+ * @param base - 端点 origin(测试可换)。
+ * @returns 完整 URL。
+ */
+export function etfCatalogUrl(offset: number, count = CATALOG_PAGE_SIZE, base = CATALOG_BASE): string {
+  const params = new URLSearchParams({
+    _appver: '11.17.0',
+    // 场内基金;场外基金是 `outer`,K 线端点取不到。
+    fund_type: 'inner',
+    // 大写 `ETF` 才是 ETF 榜;小写 `etf` 上游回空表。
+    board_type: 'ETF',
+    sort_type: 'price',
+    direct: 'down',
+    offset: String(Math.max(0, Math.floor(offset))),
+    count: String(Math.max(1, Math.floor(count))),
+  });
+  return `${base}${ETF_CATALOG_PATH}?${params.toString()}`;
+}
+
+/** 单页的重试次数(含首次)。 */
+export const CATALOG_ATTEMPTS = 2;
+
+/** 首页之后最多几页同时在飞。 */
+export const CATALOG_CONCURRENCY = 8;
+
+/** 分页参数。 */
+export interface CatalogFetchOptions {
+  readonly pageSize?: number;
+  readonly maxPages?: number;
+  readonly base?: string;
+}
+
+/** 一个排行榜端点的读取口径。 */
+interface CatalogEndpoint {
+  readonly url: (offset: number, pageSize: number, base: string) => string;
+  readonly defaultStockType: string;
+  readonly label: string;
+}
+
+/** A 股榜。 */
+const A_SHARE_ENDPOINT: CatalogEndpoint = {
+  url: catalogUrl,
+  defaultStockType: 'GP-A',
+  label: '腾讯排行榜',
+};
+
+/** 场内基金榜。 */
+const ETF_ENDPOINT: CatalogEndpoint = {
+  url: etfCatalogUrl,
+  defaultStockType: 'ETF',
+  label: '腾讯场内基金榜',
+};
+
+/**
+ * 读一页,失败重试一次。
+ * @param http - 核心的出站面。
+ * @param offset - 从第几条开始。
+ * @param pageSize - 一页条数。
+ * @param base - 端点 origin。
+ * @param endpoint - 读哪个榜。
+ * @returns 解析后的一页。
+ */
+async function fetchPage(
+  http: (url: string) => Promise<{ status: number; body: unknown }>,
+  offset: number,
+  pageSize: number,
+  base: string,
+  endpoint: CatalogEndpoint,
+): Promise<CatalogPage> {
+  let failure: unknown;
+  for (let attempt = 0; attempt < CATALOG_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await http(endpoint.url(offset, pageSize, base));
+      if (response.status < 200 || response.status >= 300) {
+        throw httpStatusError(response.status, endpoint.label);
+      }
+      return parseCatalogPage(response.body, endpoint.defaultStockType);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure instanceof Error
+    ? failure
+    : new Error(`${endpoint.label} offset=${offset} 读不到:${String(failure)}`);
+}
+
+/**
+ * 逐页读完一个榜(见文件头:首页定页数,其余页有界并发 + 每页重试)。
  *
- * 为什么不是「串行 + 一次性」:整份目录是 28 页(5576 只 / 每页 200),而**宿主
+ * 为什么不是「串行 + 一次性」:整份 A 股目录是 28 页(5576 只 / 每页 200),而**宿主
  * 出站每页约 1.7s**(实测经全局代理)。串行读完要 50s 上下,而且任意一页撞上核心
  * 那条 10s 单请求超时,**整份目录就作废** —— Vela 的标的索引会留空,表现正是
  * 「Stocks 页签里什么都没有」。所以这里两件事:
@@ -193,63 +290,18 @@ export function catalogUrl(offset: number, count = CATALOG_PAGE_SIZE, base = CAT
  * `total` 缺席时退回串行早停:不知道有多少页,并发只会打空枪。
  * @param http - 核心的出站面。
  * @param options - 分页/端点覆盖(测试用)。
+ * @param endpoint - 读哪个榜。
  * @returns 去重后的目录(顺序与上游一致)。
  */
-/** 单页的重试次数(含首次)。 */
-export const CATALOG_ATTEMPTS = 2;
-
-/** 首页之后最多几页同时在飞。 */
-export const CATALOG_CONCURRENCY = 8;
-
-/**
- * 读一页,失败重试一次。
- * @param http - 核心的出站面。
- * @param offset - 从第几条开始。
- * @param pageSize - 一页条数。
- * @param base - 端点 origin。
- * @returns 解析后的一页。
- */
-async function fetchPage(
+async function fetchPaged(
   http: (url: string) => Promise<{ status: number; body: unknown }>,
-  offset: number,
-  pageSize: number,
-  base: string,
-): Promise<CatalogPage> {
-  let failure: unknown;
-  for (let attempt = 0; attempt < CATALOG_ATTEMPTS; attempt += 1) {
-    try {
-      const response = await http(catalogUrl(offset, pageSize, base));
-      if (response.status < 200 || response.status >= 300) {
-        throw httpStatusError(response.status, '腾讯排行榜');
-      }
-      return parseCatalogPage(response.body);
-    } catch (error) {
-      failure = error;
-    }
-  }
-  throw failure instanceof Error
-    ? failure
-    : new Error(`腾讯排行榜 offset=${offset} 读不到:${String(failure)}`);
-}
-
-/**
- * 读完整个目录(见文件头:首页定页数,其余页有界并发 + 每页重试)。
- * @param http - 核心的出站面。
- * @param options - 分页/端点覆盖(测试用)。
- * @returns 去重后的目录(顺序与上游一致)。
- */
-export async function fetchCatalog(
-  http: (url: string) => Promise<{ status: number; body: unknown }>,
-  options: {
-    readonly pageSize?: number;
-    readonly maxPages?: number;
-    readonly base?: string;
-  } = {},
+  options: CatalogFetchOptions,
+  endpoint: CatalogEndpoint,
 ): Promise<TencentInstrument[]> {
   const pageSize = Math.max(1, Math.floor(options.pageSize ?? CATALOG_PAGE_SIZE));
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? CATALOG_MAX_PAGES));
   const base = options.base ?? CATALOG_BASE;
-  const first = await fetchPage(http, 0, pageSize, base);
+  const first = await fetchPage(http, 0, pageSize, base, endpoint);
   const pages: CatalogPage[] = [first];
 
   if (first.rows >= pageSize && first.total !== undefined) {
@@ -263,7 +315,7 @@ export async function fetchCatalog(
         const index = next;
         next += 1;
         if (index >= offsets.length) return;
-        results[index] = await fetchPage(http, offsets[index]!, pageSize, base);
+        results[index] = await fetchPage(http, offsets[index]!, pageSize, base, endpoint);
       }
     };
     await Promise.all(Array.from(
@@ -275,7 +327,7 @@ export async function fetchCatalog(
     // 不知道总页数:只能串行早停(并发只会打空枪,还容易被限速)。
     let offset = first.rows;
     for (let index = 1; index < maxPages; index += 1) {
-      const page = await fetchPage(http, offset, pageSize, base);
+      const page = await fetchPage(http, offset, pageSize, base, endpoint);
       pages.push(page);
       offset += page.rows;
       if (page.rows === 0 || page.rows < pageSize) break;
@@ -294,6 +346,32 @@ export async function fetchCatalog(
     if (page.rows < pageSize) break;
   }
   return out;
+}
+
+/**
+ * 读完整个 A 股目录。
+ * @param http - 核心的出站面。
+ * @param options - 分页/端点覆盖(测试用)。
+ * @returns 去重后的目录(顺序与上游一致)。
+ */
+export async function fetchCatalog(
+  http: (url: string) => Promise<{ status: number; body: unknown }>,
+  options: CatalogFetchOptions = {},
+): Promise<TencentInstrument[]> {
+  return fetchPaged(http, options, A_SHARE_ENDPOINT);
+}
+
+/**
+ * 读完整个场内基金(ETF)目录。
+ * @param http - 核心的出站面。
+ * @param options - 分页/端点覆盖(测试用)。
+ * @returns 去重后的目录(顺序与上游一致)。
+ */
+export async function fetchEtfCatalog(
+  http: (url: string) => Promise<{ status: number; body: unknown }>,
+  options: CatalogFetchOptions = {},
+): Promise<TencentInstrument[]> {
+  return fetchPaged(http, options, ETF_ENDPOINT);
 }
 
 /**

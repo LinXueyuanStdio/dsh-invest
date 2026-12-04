@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **`tencent:etf` 目录改读场内基金榜**：原来所有市场共用 A 股榜，ETF 槽位被写成
+  5582 只 A 股。现在 `etf` 市场走 `rank/fund/getList?fund_type=inner&board_type=ETF`
+  （实测 1743 只，保留 `sh` / `sz` 前缀），`stock` 市场仍走 `getBoardRankList`。
+
 - **湖日历补齐 1990–2023 的沪深休市日（由指数日线反推），周末从 1990 生成到 2030**：全历史回填不会再在
   1990 年代以来的国庆/春节窗口上对每个标的取一次空页；湖驱动与 `lake.caps.calendars`
   都显式提供这份日历。

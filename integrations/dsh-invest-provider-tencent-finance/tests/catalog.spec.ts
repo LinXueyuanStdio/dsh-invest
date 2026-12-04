@@ -12,7 +12,9 @@ import {
   CATALOG_PATH,
   catalogUrl,
   classifyTencentError,
+  etfCatalogUrl,
   fetchCatalog,
+  fetchEtfCatalog,
   parseCatalogPage,
   statusOf,
   venueSymbolOf,
@@ -43,6 +45,19 @@ describe('catalogUrl', () => {
     const url = new URL(catalogUrl(-5, 0));
     expect(url.searchParams.get('offset')).toBe('0');
     expect(url.searchParams.get('count')).toBe('1');
+  });
+});
+
+describe('etfCatalogUrl', () => {
+  it('走场内基金榜,board_type 必须是大写 ETF', () => {
+    const url = new URL(etfCatalogUrl(400));
+    expect(url.origin).toBe(CATALOG_BASE);
+    expect(url.pathname).toBe('/cgi/cgi-bin/rank/fund/getList');
+    expect(url.searchParams.get('fund_type')).toBe('inner');
+    expect(url.searchParams.get('board_type')).toBe('ETF');
+    expect(url.searchParams.get('sort_type')).toBe('price');
+    expect(url.searchParams.get('offset')).toBe('400');
+    expect(url.searchParams.get('count')).toBe('200');
   });
 });
 
@@ -78,6 +93,15 @@ describe('parseCatalogPage', () => {
       row('sh510300', '沪深300ETF', 'ETF'),
     ]));
     expect(parsed.instruments.map((one) => one.type)).toEqual(['equity', 'index', 'etf']);
+  });
+
+  it('ETF 榜缺 stock_type 时按 ETF 处理,并保留 sh/sz 前缀', () => {
+    const parsed = parseCatalogPage(page([
+      { code: 'sh511010', name: '国债ETF国泰' },
+      { code: 'sz159936', name: '创业板ETF' },
+    ]), 'ETF');
+    expect(parsed.instruments.map((one) => one.ticker)).toEqual(['sh511010', 'sz159936']);
+    expect(parsed.instruments.map((one) => one.type)).toEqual(['etf', 'etf']);
   });
 
   it('缺 name / 缺 stock_type 时仍可用', () => {
@@ -194,6 +218,34 @@ describe('fetchCatalog', () => {
       return { status: 200, body: page([row(`sh${600000 + calls}`, 'x')]) };
     }, { pageSize: 1, maxPages: 3 });
     expect(calls).toBe(3);
+  });
+});
+
+describe('fetchEtfCatalog', () => {
+  it('读场内基金榜的分页,并保留带前缀的 ETF 代码', async () => {
+    const urls: string[] = [];
+    const http = async (url: string) => {
+      urls.push(url);
+      const offset = Number(new URL(url).searchParams.get('offset'));
+      if (offset === 0) {
+        return {
+          status: 200,
+          body: page([
+            { code: 'sh511010', name: '国债ETF国泰', stock_type: 'ETF' },
+            { code: 'sz159936', name: '创业板ETF', stock_type: 'ETF' },
+          ], 3),
+        };
+      }
+      return {
+        status: 200,
+        body: page([{ code: 'sh510300', name: '沪深300ETF', stock_type: 'ETF' }], 3),
+      };
+    };
+    const all = await fetchEtfCatalog(http, { pageSize: 2 });
+    expect(all.map((one) => one.ticker)).toEqual(['sh511010', 'sz159936', 'sh510300']);
+    expect(all.map((one) => one.type)).toEqual(['etf', 'etf', 'etf']);
+    expect(new URL(urls[0]!).pathname).toBe('/cgi/cgi-bin/rank/fund/getList');
+    expect(new URL(urls[1]!).searchParams.get('offset')).toBe('2');
   });
 });
 
