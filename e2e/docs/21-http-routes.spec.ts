@@ -10,12 +10,12 @@ test.describe('US-DOCS 21-http-routes HTTP 路由', () => {
   test('插件页：版本与入口', async ({ page }, testInfo) => {
     await prepareSurface(page, 'plugin');
     // 插件页头部：版本与入口；停在 Workbench preferences 之前。
-    const title = page.getByRole('heading', { name: /^Invest$|^投资$/u }).first();
+    const title = page.getByRole('heading', { name: /^DSH Invest Workbench$|^大烧货投资$/u }).first();
     await scrollTo(page, title);
     await docShot(page, testInfo, '21-http-routes', {
       target: 'viewport',
       clipFrom: title,
-      clipTo: page.getByText(/Workbench preferences|工作台偏好/u).first(),
+      clipHeight: 160,
     });
   });
 });

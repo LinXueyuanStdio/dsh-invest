@@ -11,6 +11,9 @@
 `.dsh-invest-app` / 设置对话框 / 详情面板。图表、自选、策略、首页与一级导航另有
 `--medium.png`（1024px）与 `--narrow.png`（390px）两档，正文用 `<Columns cols={2}>` 并排展示。
 
+文档套件的隔离 profile 只装 `dsh-invest-workbench`（用户真实装法），插件页拍的是
+workbench 的详情页与组件列表，不是核心包 `dsh-invest` 的详情页。
+
 `apps/docs/scripts/check-screenshots.mjs` 核对 spec / 页面 / 图片三方对齐；首页两篇
 （`01` / `15`）的东财卡片源不可达时先 `test.skip`，恢复后去掉跳过即可重拍。
 

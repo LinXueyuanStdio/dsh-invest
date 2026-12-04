@@ -70,6 +70,7 @@ if (localEnvKeys.length > 0) {
  * 源码 checkout，避免「本地 rc.3、e2e 却用 rc.2」这种版本错位。
  */
 const DSH = resolveDshBin();
+const WORKBENCH_DIR = join(ROOT, 'apps', 'dsh-invest-workbench');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
 const PINE_DIR = join(ROOT, 'packages', 'dsh-invest-pine');
 const PROVIDER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tencent-finance');
@@ -477,6 +478,14 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-infoway'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-pine'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
+    /*
+     * 文档配图拍的是用户真实装法：只装 workbench，核心与各 provider 由它的依赖闭包
+     * 带进来。单独跑其它套件时仍按下面的细粒度清单装，免得工作台把没凭据的源也拉进来。
+     */
+    const docsRun = (process.env.DSH_E2E_PATH ?? '').split(',').some((one) => one.trim().includes('e2e/docs'));
+    if (docsRun) {
+      run(DSH, ['plugin', '--profile', 'web', 'add', WORKBENCH_DIR], { env });
+    } else {
     run(DSH, ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
     // Pine 引擎是图表脚本/编辑器故事的前置:没有它 validateScript 只会回 engine-missing。
     run(DSH, ['plugin', '--profile', 'web', 'add', PINE_DIR], { env });
@@ -545,6 +554,7 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', VIBEN_DIR], { env });
     // Token Plan:未登录时只有「我的」一行;登录后模型进宿主选择器。
     run(DSH, ['plugin', '--profile', 'web', 'add', TOKEN_PLAN_DIR], { env });
+    }
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [
       `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n    documentsLookupTimeoutMs: 10000`,
