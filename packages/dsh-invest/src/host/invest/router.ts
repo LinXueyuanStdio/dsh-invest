@@ -408,6 +408,17 @@ export interface InvestRouterOptions {
   readonly selection?: BarSelection;
   /** 按工作区读 bars 的排除项；缺省不排除。 */
   readonly workspace?: string;
+  /**
+   * 一次 1m 历史读成功后的旁路：让宿主确保这个标的的 1m watch（分时落盘）。
+   * 缺省不启用（旧装配/测试）。
+   */
+  readonly watchIntraday?: (query: {
+    readonly venue: string;
+    readonly ticker: string;
+    readonly market?: string;
+    readonly type?: string;
+    readonly workspace?: string;
+  }) => void;
 }
 
 /** 目录/快照/元数据/日历的读请求；都是 Router 的 unary 面。 */
@@ -840,6 +851,18 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       const attempt = await tryBars(candidates, q);
       if (!attempt.ok) return errorOf(attempt.error, instrumentOfTarget(q));
       const { resolved, result } = attempt;
+      if (q.timeframe === '1m') {
+        try {
+          options.watchIntraday?.({
+            venue: resolved.venue.id,
+            ticker: resolved.ticker,
+            ...(resolved.market === undefined ? {} : { market: resolved.market }),
+            ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+          });
+        } catch {
+          // watch 是旁路：它失败不影响这次读。
+        }
+      }
       const truncated = truncatedByLimit(resolved, q, now());
       return {
         ok: true,

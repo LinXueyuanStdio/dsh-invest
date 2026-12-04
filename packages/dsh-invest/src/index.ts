@@ -108,6 +108,7 @@ import { handleDatasetRoute, type DatasetRouteDeps } from './host/invest/dataset
 import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
 import { createInvestRouter, createRouterStats, type RouterStats } from './host/invest/router.ts';
+import { createIntradayWatch, type IntradayWatch } from './host/invest/intraday-watch.ts';
 import { createRouterQueryFacade } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime, type InvestRuntime, type InvestStats } from './host/invest/runtime.ts';
@@ -882,6 +883,17 @@ export interface InvestHandlerExtras {
    * 测试与 verify 直接构造处理器时不需要真的 logger,但诊断仍然可读。
    */
   log?: unknown;
+  /**
+   * 1m 历史读成功后的旁路：让宿主确保分时的 1m watch（订阅并落盘）。
+   * 缺席时只读历史，不起 watch。
+   */
+  watchIntraday?: (query: {
+    readonly venue: string;
+    readonly ticker: string;
+    readonly market?: string;
+    readonly type?: string;
+    readonly workspace?: string;
+  }) => void;
   /**
    * 观测层快照(`/telemetry`)。缺席时该路由回 503。
    */
@@ -2100,6 +2112,7 @@ export function createInvestHandler(
       const router = createInvestRouter({
         directory,
         feed: routerFeed,
+        ...(extras?.watchIntraday === undefined ? {} : { watchIntraday: extras.watchIntraday }),
         ...(extras?.hub === undefined ? {} : { hub: extras.hub }),
         ...(extras?.routerStats === undefined ? {} : { stats: extras.routerStats() }),
         ...(extras?.barSelection === undefined ? {} : { selection: extras.barSelection }),
@@ -3737,6 +3750,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 参数保留是为了调用点不改成两套形状,不再参与路径。
    */
   let barsCache: BarsDiskCache | undefined;
+  let intradayWatch: IntradayWatch | undefined;
   const barsCacheFor = (_root: string): BarsDiskCache => {
     barsCache ??= createBarsDiskCache({
       root: globalCacheDir(),
@@ -5442,6 +5456,30 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             return watchlistFieldCatalog(fields);
           },
           log: ctx.logger,
+          watchIntraday: (watchQuery) => {
+            intradayWatch ??= createIntradayWatch({
+              subscribe: (query, onBar) => liveSourceFor(query.workspace ?? '').subscribe(
+                {
+                  venue: query.venue,
+                  ticker: query.ticker,
+                  timeframe: query.timeframe,
+                  ...(query.workspace === undefined ? {} : { workspace: query.workspace }),
+                },
+                onBar,
+              ),
+              record: (query, bars) => { liveBarRecorderFor('').record(query, bars); },
+              hasBars: (venue) => investRuntime.streamOf(venue)?.caps.channels.includes('bars') === true,
+              clockOf: (venue) => {
+                const object = investRuntime.venueObjects().find((one) => one.id === venue);
+                if (object?.clock !== undefined) return object.clock;
+                const info = investRuntime.venues().find((one) => one.id === venue);
+                return info?.markets[0]?.clock;
+              },
+              now: Date.now,
+              warn: (message) => { log.warn(message); },
+            });
+            intradayWatch.watch(watchQuery);
+          },
           telemetry: (limit) => observability.snapshot(limit),
           observability: () => observability.status(),
           browserProbe: createBrowserProbe({ warn: (message) => { log.warn(message); } }),

@@ -76,7 +76,9 @@ function stringParam(params: URLSearchParams, name: string): string | undefined 
 }
 
 interface ParsedSeries {
-  readonly instrument: string;
+  readonly instrument?: string;
+  readonly venue?: string;
+  readonly ticker?: string;
   readonly market?: string;
   readonly type?: string;
   readonly timeframe: string;
@@ -96,11 +98,16 @@ interface ParsedSeries {
  */
 function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries } | { ok: false; message: string } {
   const instrument = stringParam(params, 'instrument');
+  const venue = stringParam(params, 'venue');
+  const ticker = stringParam(params, 'ticker');
   const market = stringParam(params, 'market');
   const type = stringParam(params, 'type');
   const timeframe = stringParam(params, 'timeframe');
-  if (instrument === undefined || timeframe === undefined) {
-    return { ok: false, message: 'instrument 与 timeframe 必填' };
+  if (timeframe === undefined) {
+    return { ok: false, message: 'timeframe 必填' };
+  }
+  if (instrument === undefined && (venue === undefined || ticker === undefined)) {
+    return { ok: false, message: 'instrument 或 venue+ticker 必填' };
   }
   const session = stringParam(params, 'session');
   if (session !== undefined && session !== 'regular' && session !== 'extended') {
@@ -118,7 +125,9 @@ function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries 
   return {
     ok: true,
     value: {
-      instrument,
+      ...(instrument === undefined ? {} : { instrument }),
+      ...(venue === undefined ? {} : { venue }),
+      ...(ticker === undefined ? {} : { ticker }),
       ...(market === undefined ? {} : { market }),
       ...(type === undefined ? {} : { type }),
       timeframe,
@@ -218,7 +227,7 @@ export async function handleRouterRoute(
       return true;
     }
     writeResult(req, res, await router.coverage({
-      instrument: series.instrument ?? '',
+      instrument: series.instrument ?? (series.venue !== undefined && series.ticker !== undefined ? `${series.venue}:${series.ticker}` : ''),
       timeframe: series.timeframe,
       from: series.from,
       to: series.to,

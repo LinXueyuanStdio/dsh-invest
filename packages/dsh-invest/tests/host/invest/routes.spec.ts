@@ -39,6 +39,30 @@ describe('handleRouterRoute', () => {
     expect(JSON.parse(captured.body)).toEqual({ ok: true, data: { venue: 'sse', bars: [] }, asOf: 1 });
   });
 
+  it('history: 结构化 venue/ticker/market/type 透传，不拼 instrument', async () => {
+    const { res, captured } = fakeRes();
+    const router = {
+      history: async (q: unknown) => {
+        expect(q).toEqual({
+          venue: 'eastmoney.sh.stock',
+          ticker: '600519',
+          market: 'stock',
+          type: 'equity',
+          timeframe: '1m',
+          from: 1,
+          to: 2,
+          limit: 5000,
+        });
+        return ok({ venue: 'eastmoney.sh.stock', bars: [] });
+      },
+    } as unknown as InvestRouter;
+    const handled = await handleRouterRoute({
+      url: '/router/history?venue=eastmoney.sh.stock&ticker=600519&market=stock&type=equity&timeframe=1m&from=1&to=2&limit=5000',
+    }, res, router);
+    expect(handled).toBe(true);
+    expect(captured.statusCode).toBe(200);
+  });
+
   it('history: session 透传；非法 session → 400', async () => {
     const { res } = fakeRes();
     const router = {
