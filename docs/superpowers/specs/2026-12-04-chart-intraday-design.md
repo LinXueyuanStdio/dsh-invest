@@ -73,9 +73,18 @@
 - **1 分钟是点粒度，不是刷新频率**。`ticker` 每来一帧（东财 5 秒、真推送源每个
   报价）就更新**当前分钟**的价格；当前点的 `time` 用帧的 `timestamp`，所以线尾
   连续地往右走；跨分钟时开新点。没有 ticker 通道的源，线尾停在历史最后一点。
+- **1 分钟点的自动更新靠客户端聚合，不靠定时重读历史**：
+  - `applyTicker` 维护「当前分钟」：价格用帧的 `last`，量/额用累计值的增量，
+    分钟的高/低用帧内的价格极值；
+  - 帧的 `timestamp` 跨过分钟边界时，把上一分钟**定稿**（close = 该分钟最后一帧的
+    价格，volume/amount = 该分钟累计增量）并开新的一分钟；
+  - 于是首屏历史之后，每个已收盘的分钟都由 ticker 自动补齐；历史**不会**每分钟
+    重读一次。
+  - 边界误差：ticker 5 秒一帧时，分钟最后一小段可能被记到下一分钟；收盘时用一次
+    整场历史读校准（见下），期间不打断用户。
 - **当前分钟的量与额**：用 `ticker` 的累计 `baseVolume`/`quoteVolume` 的**增量**
   （第一帧只建基线，不把整天的量算进当前分钟）；累计值回退说明换场/重置 →
-  重读整场。`ticker` 没有量/额时只更新价格。
+  重读整场。`ticker` 没有量/额时只更新价格，分钟点的量额保留历史值（不补 0）。
 - **均价**：合并后的点用 `vwapOf` 算（历史点的 `quoteVolume` + 实时增量），
   与详情页/自选同一个定义。源没有成交额时只更新价格，均价停在最后一次已知的
   累计值，**不拿 close×volume 冒充**。
@@ -87,8 +96,9 @@
   3. 帧与最后一个点之间出现大的洞；
   4. `ticker` 的累计量额回退；
   5. 用户手动刷新。
-- **收盘**用会话窗口的 `end` 设一个定时器，到点退订。视图里唯一的定时器是
-  「开/收盘」，没有 `setInterval` 去 GET。
+- **收盘**用会话窗口的 `end` 设一个定时器：到点退订 ticker，然后发**一次**
+  整场历史读，把客户端聚合的分钟点替换成上游权威的 1 分钟 bar（收边界误差），
+  并写缓存。视图里唯一的定时器是「开/收盘」，没有 `setInterval` 去 GET。
 - **历史被上游截断**（`HistoryData.truncated`）：画出拿到的尾部并在头部说明，
   不自动翻页；分时的整场远小于上限，正常不会发生。
 - **没有 mux / 源没有任何实时通道**：不轮询；显示「实时不可用，数据截至 HH:MM」+
@@ -112,7 +122,7 @@
 
 | 帧字段 | 更新什么 | 频率 |
 |---|---|---|
-| `last` / `prevClose` / `baseVolume` / `quoteVolume` / `timestamp` | 当前分钟价格、量额增量、昨收 | 上游推送或轮询（东财 5s；推送源每 tick） |
+| `last` / `open` / `high` / `low` / `prevClose` / `baseVolume` / `quoteVolume` / `timestamp` | 当前分钟价格、分钟翻转定稿、量额增量、昨日/今日事实 | 上游推送或轮询（东财 5s；推送源每 tick） |
 
 - 只用 `MarketPort.subscribeTicker`：topic 不含周期，字段最全，是「最新价订阅」；
   不再用 `bars`（它的粒度/节奏跟着 K 线走）或 `trades`（逐笔量大，留给逐笔 UI）。
@@ -307,6 +317,8 @@ export interface IntradaySeries {
   readonly previousClose?: number;
   readonly points: readonly IntradayPoint[];
   readonly session: { readonly start: number; readonly end: number; readonly date: string };
+  /** ticker 带来的当日事实；有就用，没有才从 points 推（分钟收盘不含盘中极值）。 */
+  readonly day?: { readonly open?: number; readonly high?: number; readonly low?: number; readonly volume?: number };
 }
 
 export function pointsOfBars(bars: readonly IntradayBar[]): IntradayPoint[];
@@ -345,7 +357,8 @@ useIntradaySeries(
 - `useIntradaySeries` 负责缓存/整场读/ticker 帧聚合/开收盘/断线重读/可见性；
   视图与两个 Vela 图共用它。它**没有视口监听**：图固定整场，不需要为了拖动去取
   更多。聚合是纯函数：`applyTicker(points, ticker, state) → { points, state }`
-  （当前分钟替换/追加、累计量额增量、时间戳推进线尾），放在共享层可单测。
+  （当前分钟替换/追加、跨分钟定稿上一分钟、累计量额增量、时间戳推进线尾），放在
+  共享层可单测。收盘定时器到点退订后发一次整场历史读校准并缓存。
 
 ### 7.5 前端缓存（`client/chart/intraday-cache.ts`）
 
@@ -426,9 +439,11 @@ useIntradaySeries(
 - `tests/host/invest/routes.spec.ts`（补）：`/router/history` 的结构化
   `venue/ticker/market/type` 与 `instrument` 等价；缺字段 400。
 - `tests/client/chart/intraday-live.spec.ts`（纯函数）：`applyTicker` 同分钟多帧
-  只一个点、价格按帧更新、线尾时间推进；跨分钟开新点；累计
+  只一个点、价格按帧更新、线尾时间推进；**跨分钟把上一分钟定稿**（close = 该分钟
+  最后一帧价格、volume/amount = 该分钟累计增量）并开新点；累计
   `baseVolume/quoteVolume` 增量（首帧只建基线）；累计回退触发重读；没有
-  `baseVolume/quoteVolume` 时只更新价格；没有 ticker 通道时不订。
+  `baseVolume/quoteVolume` 时只更新价格；当日 open/high/low 取 ticker 的字段；
+  没有 ticker 通道时不订。
 - `tests/client/chart/intraday-io.spec.ts`：`readSession` 只发**一次**请求，参数
   带 `venue/ticker/market/type`（**不含 instrument**）、`from=sessionStart`、
   `to=sessionEnd`、`limit=5000`；venue 有 ticker 通道时订 ticker，帧按上游节奏
@@ -461,6 +476,7 @@ useIntradaySeries(
 |---|---|
 | 实时源没有量/额（只有价格） | 只更新价格与线尾；均价停在上一次整场读，不伪造 |
 | `ticker` 的累计量额回退（换场/重置） | 重读整场；首帧只建基线，不把整日量算进当前分钟 |
+| ticker 5 秒一帧的分钟边界误差 | 客户端聚合先按帧定稿；收盘时一次整场历史读校准 |
 | 没有 mux 的部署 | 不轮询；显示「实时不可用」+ 手动刷新 |
 | 详情图模式不持久化 | v1 明确；详情状态行形状不动 |
 | 主图与详情图可能同时存在 | 事件在各自 `ctx.host` 上冒泡，只有源容器收到；缓存/hub 按 subject 共享 |
