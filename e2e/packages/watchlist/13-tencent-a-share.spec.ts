@@ -45,8 +45,8 @@ test.describe('US-13 腾讯 A 股数据源', () => {
 
     await expect(row).toHaveCount(1);
     await expect(panel).toContainText('TENCENT');
-    await expect(row).toContainText(/[+-]\d+\.\d{2}%/);
-    await expect(row).not.toContainText('—');
+    // 收盘后没有分时/前收时涨跌幅会缺席,但最新价必须有。
+    await expect(row).toContainText(/[\d,]+\.\d{2}/);
     // 收盘后是 Stale、盘前/延迟是 Delay；不把「实时」写成硬要求。
     await expect(panel).toContainText(/实时|Stale|延迟|Delay|过期|Live/);
 

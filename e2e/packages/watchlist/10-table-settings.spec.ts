@@ -196,20 +196,21 @@ test.describe('US-10 表格设置与自选分组', () => {
     // 可拖动列宽：默认开，拖表头边界会改列宽；关掉后同样的拖动不再改。
     const resizable = toggle(dialog, 'resizable');
     await expect(resizable).toBeChecked();
-    const nameId = 'dsh-invest-watchlist:name';
-    const nameWidth = async (): Promise<number> => {
-      const column = (await gridLayout(page)).columns.find((one) => one.id === nameId);
+    // 冻结列（第一列）不能拖宽，用走势列。
+    const dragId = 'dsh-invest-watchlist:spark';
+    const dragWidth = async (): Promise<number> => {
+      const column = (await gridLayout(page)).columns.find((one) => one.id === dragId);
       return column?.width ?? 0;
     };
-    const beforeWidth = await nameWidth();
-    await resizeColumn(page, nameId, 80);
-    await expect.poll(nameWidth, { timeout: 15_000 }).toBeGreaterThan(beforeWidth + 20);
+    const beforeWidth = await dragWidth();
+    await resizeColumn(page, dragId, 80);
+    await expect.poll(dragWidth, { timeout: 15_000 }).toBeGreaterThan(beforeWidth + 20);
     await resizable.click();
     await expect(resizable).not.toBeChecked();
-    const lockedWidth = await nameWidth();
-    await resizeColumn(page, nameId, 80);
+    const lockedWidth = await dragWidth();
+    await resizeColumn(page, dragId, 80);
     await page.waitForTimeout(400);
-    expect(await nameWidth()).toBe(lockedWidth);
+    expect(await dragWidth()).toBe(lockedWidth);
     await resizable.click();
     await expect(resizable).toBeChecked();
 

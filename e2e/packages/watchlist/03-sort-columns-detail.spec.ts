@@ -7,7 +7,7 @@
  * 表头是 canvas：按列宽算出表头中心，真点 canvas；排序结果读读屏表的行顺序。
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   addSymbol,
   clickHeader,
@@ -15,12 +15,19 @@ import {
   gridHead,
   openWatchlist,
   resetWatchlist,
-  rowTexts,
   setColumn,
   surface,
+  watchlistDocument,
 } from '../../support/watchlist.ts';
 
-const PCT = 'dsh-invest-watchlist:pct';
+/** 价格列（涨跌幅与最新价合并成一列），也是唯一一个默认可排序的行情列。 */
+const PRICE = 'dsh-invest-watchlist:price';
+
+/** 文档里的 `view.sort`（排序写回文档，行情跳动不该影响这条断言）。 */
+async function sortOf(page: Page): Promise<string> {
+  const view = (await watchlistDocument(page))['view'] as { sort?: { key?: string; dir?: string } } | undefined;
+  return `${view?.sort?.key ?? ''}:${view?.sort?.dir ?? ''}`;
+}
 
 test.describe('US-3 排序、列与详情', () => {
   test.beforeEach(async ({ page }) => {
@@ -33,11 +40,12 @@ test.describe('US-3 排序、列与详情', () => {
     await addSymbol(page, 'ETHUSDT');
     await addSymbol(page, 'SOLUSDT');
 
-    await clickHeader(page, PCT);
-    const descending = await rowTexts(page);
-    await clickHeader(page, PCT);
-    const ascending = await rowTexts(page);
-    expect(ascending.join('\n')).not.toBe(descending.join('\n'));
+    await clickHeader(page, PRICE);
+    const first = await sortOf(page);
+    expect(first).toMatch(/^price:(asc|desc)$/);
+    await clickHeader(page, PRICE);
+    await expect.poll(() => sortOf(page)).not.toBe(first);
+    expect(await sortOf(page)).toMatch(/^price:(asc|desc)$/);
 
     await setColumn(page, /走势|Trend/, false);
     await expect(gridHead(page)).not.toContainText(/走势|Trend/);

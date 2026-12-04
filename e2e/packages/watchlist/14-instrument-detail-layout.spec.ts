@@ -8,7 +8,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { addSymbol, clickRow, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { addSymbol, clickRow, clickRowIn, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 /** 在最后一个自选面里执行添加（工作台窗口打开时它会排在 tab 后面）。 */
 async function addInLastSurface(page: Page, symbol: string): Promise<void> {
@@ -20,10 +20,11 @@ test.describe('US-14 标的详情主从布局', () => {
     await openWatchlist(page);
     await resetWatchlist(page);
     await addSymbol(page, 'BTCUSDT');
+    await clickRow(page, 'BTCUSDT');
     const pane = page.getByTestId('watchlist-detail-pane').last();
     await expect(pane).toBeVisible({ timeout: 20_000 });
     const detail = page.getByTestId('instrument-detail-page').last();
-    await expect(detail).toHaveAttribute('data-variant', 'split');
+    await expect(detail).toHaveAttribute('data-variant', 'pane');
     await expect(page.getByTestId('watchlist-splitter').last()).toBeVisible();
     // Vela 真的画出来了(不是一块空容器)。
     const chart = page.getByTestId('instrument-detail-chart').last();
@@ -85,10 +86,11 @@ test.describe('US-14 标的详情主从布局', () => {
 
     await addInLastSurface(page, 'BTCUSDT');
     await addInLastSurface(page, 'ETHUSDT');
+    await clickRowIn(page, surface(page), 'BTCUSDT');
 
     const detail = page.getByTestId('instrument-detail-page').last();
     await expect(detail).toBeVisible({ timeout: 25_000 });
-    await expect(detail).toHaveAttribute('data-variant', 'split');
+    await expect(detail).toHaveAttribute('data-variant', 'pane');
     const pane = page.getByTestId('watchlist-detail-pane').last();
     await expect(pane).toBeVisible();
     await expect(page.getByTestId('instrument-detail-search').last()).toBeVisible();
@@ -121,7 +123,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await clickRow(page, 'BTCUSDT');
 
     const detail = page.getByTestId('instrument-detail-page').last();
-    await expect(detail).toHaveAttribute('data-variant', 'full', { timeout: 25_000 });
+    await expect(detail).toHaveAttribute('data-variant', 'page', { timeout: 25_000 });
     await expect(page.getByTestId('instrument-detail-back').last()).toBeVisible();
     await expect(page.getByTestId('instrument-detail-search').last()).toBeVisible();
     const tabs = page.getByTestId('instrument-detail-tabs').last();

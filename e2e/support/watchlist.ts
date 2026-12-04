@@ -240,6 +240,8 @@ export async function cellColors(page: Page, columnId: string, row: number): Pro
  * 从「点 tab 条上的自选股」变成了「点导航组」。
  */
 export async function openWatchlist(page: Page): Promise<Locator> {
+  // 必须在首次导航之前装:源表是页面启动时读的,晚了只能吃到失败缓存。
+  await stubSources(page);
   await openChart(page);
   const nav = page.locator('.dsh-invest-nav-item[data-nav-id="watchlist"]');
   await expect(nav).toBeVisible({ timeout: 20_000 });
@@ -253,11 +255,13 @@ export async function openWatchlist(page: Page): Promise<Locator> {
 
 /** 清空当前工作区自选，让每个故事从同一状态开始。 */
 export async function resetWatchlist(page: Page): Promise<void> {
+  // 直接写一份只含默认分组的空文档:点「重置」走的是同一条写路径,但会受
+  // 当前分组/确认框/乐观回显的时序影响,故事不该先赌这些。
+  await seedWatchlist(page, {
+    groups: [{ id: 'g-default', name: '自选', parentId: null, order: 0 }],
+    items: [],
+  });
   const panel = surface(page);
-  if (await panel.getByText(/自选为空|watchlist is empty/i).count()) return;
-  page.once('dialog', (dialog) => { void dialog.accept(); });
-  await panel.getByRole('button', { name: /更多|More/ }).click();
-  await page.getByRole('menuitem', { name: /重置自选|Reset watchlist/ }).click();
   // 重置后搜索词还留着会显示「没有匹配」而不是空态；先清搜索。
   const search = panel.locator('input[aria-label*="搜索代码"], input[aria-label*="Search"]').first();
   if (await search.count()) await search.fill('');
@@ -281,6 +285,12 @@ export async function stubSources(page: Page): Promise<void> {
   await page.route('**/dsh-invest/sources', async (route) => {
     if (route.request().method() !== 'GET') {
       await route.continue();
+      return;
+    }
+    // 真的源表能读到就原样放行；宿主启动期一个 provider 抛错时再兜底。
+    const response = await route.fetch();
+    if (response.ok()) {
+      await route.fulfill({ response });
       return;
     }
     await route.fulfill({
@@ -374,6 +384,17 @@ export async function restorePreferences(page: Page): Promise<void> {
   } catch {
     // 恢复失败不应盖住真正的断言错误。
   }
+}
+
+/** 读当前自选文档（宿主已落盘的那一份）。 */
+export async function watchlistDocument(page: Page): Promise<Record<string, unknown>> {
+  const workspace = process.env.DSH_E2E_WORKSPACE ?? '';
+  return page.evaluate(async (workspace) => {
+    const headers: Record<string, string> = workspace === '' ? {} : { 'x-dsh-invest-workspace': workspace };
+    const response = await fetch('/dsh-invest/watchlist', { headers });
+    const payload = await response.json() as { document?: Record<string, unknown> };
+    return payload.document ?? {};
+  }, workspace);
 }
 
 /**
