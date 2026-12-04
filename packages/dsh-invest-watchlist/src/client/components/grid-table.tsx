@@ -33,6 +33,7 @@ import {
   type GridRow,
 } from '../grid.ts';
 import { createGrid, type GridDataTable, type GridInstance } from '../grid-vendor.ts';
+import { settlePaint } from '../perf.ts';
 
 /**
  * 触屏长按开行菜单的判定。
@@ -498,6 +499,9 @@ export function GridTable(props: GridTableProps): ReactElement {
    */
   const applyPayload = (grid: GridInstance): void => {
     try {
+      const paintAt = performance.now();
+      const finishPaint = (branch: 'cells' | 'append' | 'delete' | 'rebuild', count: number): void =>
+        settlePaint({ branch, rows: count }, paintAt, performance.now() - paintAt);
       const payload = payloadRef.current;
       const rows = rowsRef.current;
       const previous = lastPayloadRef.current;
@@ -518,6 +522,7 @@ export function GridTable(props: GridTableProps): ReactElement {
         applyChrome();
         scheduleChrome();
         reportRange();
+        finishPaint('cells', rows.length);
         lastPayloadRef.current = payload;
         lastRowsRef.current = rows;
         return;
@@ -536,6 +541,7 @@ export function GridTable(props: GridTableProps): ReactElement {
           applyChrome();
           scheduleChrome();
           reportRange();
+          finishPaint('append', rows.length);
           lastPayloadRef.current = payload;
           lastRowsRef.current = rows;
           return;
@@ -549,6 +555,7 @@ export function GridTable(props: GridTableProps): ReactElement {
           applyChrome();
           scheduleChrome();
           reportRange();
+          finishPaint('delete', rows.length);
           lastPayloadRef.current = payload;
           lastRowsRef.current = rows;
           return;
@@ -562,6 +569,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       applyChrome();
       scheduleChrome();
       reportRange();
+      finishPaint('rebuild', rows.length);
       lastPayloadRef.current = payload;
       lastRowsRef.current = rows;
     } catch {
