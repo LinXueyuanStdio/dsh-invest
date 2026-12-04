@@ -8,6 +8,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IntradayView } from '../../../src/client/components/intraday-view.tsx';
+import type { VenueClock } from '../../../src/shared/venue-clock.ts';
 import { translatorFor } from '../../../src/client/i18n.ts';
 
 const mounted: Array<{ root: Root; container: HTMLElement }> = [];
@@ -21,10 +22,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const CLOCK = {
+const CLOCK: VenueClock = {
   timezone: 'Etc/UTC',
   sessions: [{ open: '00:00', close: '23:59' }],
-} as const;
+};
 
 function mount(element: ReturnType<typeof createElement>): HTMLElement {
   const container = document.createElement('div');
@@ -38,7 +39,7 @@ function mount(element: ReturnType<typeof createElement>): HTMLElement {
   return container;
 }
 
-function view(clock: typeof CLOCK | undefined, close = vi.fn()) {
+function view(clock: VenueClock | undefined, close = vi.fn()) {
   return createElement(IntradayView, {
     subject: { venue: 'v', ticker: 'T' },
     venueLabel: 'V',

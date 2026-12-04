@@ -60,7 +60,26 @@ async function seedByApi(page: Page, symbol: string): Promise<boolean> {
       const response = await fetch(`/dsh-invest/charts/${encodeURIComponent(slug)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ patch: { symbol: target }, baseRevision: doc.revision }),
+        /*
+         * 结构化标的是页面读文档时的权威（`instrument`）；只 patch `symbol` 会被
+         * 页面按 `instrument` 重算回来，切票看起来“没生效”。两段一起写。
+         */
+        body: JSON.stringify({
+          patch: {
+            symbol: target,
+            instrument: (() => {
+              const parts = target.split(':');
+              return parts.length >= 2
+                ? {
+                  venue: parts[0],
+                  ...(parts.length > 2 ? { market: parts.slice(1, -1).join(':') } : {}),
+                  ticker: parts[parts.length - 1],
+                }
+                : { venue: target, ticker: target };
+            })(),
+          },
+          baseRevision: doc.revision,
+        }),
       });
       return response.ok;
     } catch {
