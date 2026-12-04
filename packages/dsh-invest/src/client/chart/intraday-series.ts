@@ -221,6 +221,8 @@ export function useIntradaySeries(
     void load();
 
     if (session?.open === true && channels !== undefined) {
+      // 开盘但没有 1m bars 通道：分钟点不会动，头部明确说「实时不可用」。
+      if (!channels.includes('bars')) setStale(true);
       if (channels.includes('bars')) {
         offBars = subscribeBars(subject, (bar) => {
           if (disposed) return;
