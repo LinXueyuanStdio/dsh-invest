@@ -53,13 +53,13 @@ interface MarketConfig {
 }
 
 const ALL_MARKETS: readonly MarketConfig[] = [
-  { installation: 'binance:spot', allFrom: '2018-01-01', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'], longRange: true, rank: 20 },
-  { installation: 'binance:inverse-btc', allFrom: '2021-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP'], longRange: true, rank: 20 },
-  { installation: 'binance:linear-usdt', allFrom: '2021-01-01', symbols: ['BTCUSDT', 'ETHUSDT'], longRange: true, rank: 20 },
-  { installation: 'tencent:stock', allFrom: '2024-01-01', symbols: ['000001', '000002', '600000'], longRange: true },
-  { installation: 'sse:etf', allFrom: '2024-01-01', symbols: ['510300', '510500', '510050'], longRange: true },
-  { installation: 'szse:etf', allFrom: '2024-01-01', symbols: ['159915', '159919'], longRange: true },
-  { installation: 'eastmoney.sh.etf:etf', allFrom: '2024-01-01', symbols: ['510300', '510500'], longRange: true },
+  { installation: 'binance:spot', allFrom: '2018-01-01', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'SOLUSDT'], longRange: true, rank: 20 },
+  { installation: 'binance:inverse-btc', allFrom: '2021-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP', 'BNBUSD_PERP', 'XRPUSD_PERP'], longRange: true, rank: 20 },
+  { installation: 'binance:linear-usdt', allFrom: '2021-01-01', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'SOLUSDT'], longRange: true, rank: 20 },
+  { installation: 'tencent:stock', allFrom: '2024-01-01', symbols: ['000001', '000002', '600000', '000063'], longRange: true },
+  { installation: 'sse:etf', allFrom: '2024-01-01', symbols: ['510300', '510500', '510050', '510180'], longRange: true },
+  { installation: 'szse:etf', allFrom: '2024-01-01', symbols: ['159915', '159919', '159901', '159949'], longRange: true },
+  { installation: 'eastmoney.sh.etf:etf', allFrom: '2024-01-01', symbols: ['510300', '510500', '510050', '510180'], longRange: true },
   { installation: 'ccxt.okx:spot', allFrom: '2019-01-01', symbols: [], longRange: true, rank: 20 },
   { installation: 'polymarket:prediction', symbols: [], longRange: false, sparse: true },
 ];
@@ -97,10 +97,15 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
   const cases: DownloadCase[] = [];
 
   if (config.longRange && config.allFrom !== undefined) {
+    /*
+     * 每个长窗口用不同标的：同一标的的窗口包含关系会被内容去重复用，矩阵就测不到
+     * 那个窗口自己的 Intent 了（数据由包含它的任务覆盖，但用例名会骗人）。
+     */
+    const at = (index: number): readonly string[] => [symbols[Math.min(index, symbols.length - 1)]!];
     cases.push(
-      { id: 'recent-year', action: 'static', from: dayAgo(365), to: dayAgo(2), tfs: [primary], symbols: symbols.slice(0, 1) },
-      { id: 'all-history', action: 'static', from: config.allFrom, to: dayAgo(2), tfs: [primary], symbols: symbols.slice(0, 1) },
-      { id: 'six-months', action: 'static', from: '2025-01-01', to: '2025-06-30', tfs: [primary], symbols: symbols.slice(0, 1) },
+      { id: 'recent-year', action: 'static', from: dayAgo(365), to: dayAgo(2), tfs: [primary], symbols: at(0) },
+      { id: 'all-history', action: 'static', from: config.allFrom, to: dayAgo(2), tfs: [primary], symbols: at(1) },
+      { id: 'six-months', action: 'static', from: '2025-01-01', to: '2025-06-30', tfs: [primary], symbols: at(2) },
     );
   }
   /*
@@ -110,7 +115,7 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
   const mediumFrom = config.longRange ? dayAgo(90) : dayAgo(config.sparse === true ? 7 : 30);
   const longFrom = config.longRange ? dayAgo(365) : dayAgo(config.sparse === true ? 7 : 30);
   cases.push(
-    { id: 'recent-90d', action: 'static', from: mediumFrom, to: dayAgo(2), tfs: [primary], symbols: symbols.slice(0, 1) },
+    { id: 'recent-90d', action: 'static', from: mediumFrom, to: dayAgo(2), tfs: [primary], symbols: [symbols[Math.min(3, symbols.length - 1)]!] },
   );
   if (multi.length >= 2) {
     cases.push({ id: 'multi-timeframe', action: 'static', from: mediumFrom, to: dayAgo(2), tfs: multi.slice(0, 3), symbols: symbols.slice(0, 1) });
@@ -158,7 +163,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
        * 否则标的弹窗里没有任何行，故事会假装在测下载。精选代码不在目录里时
        * （编码/口径差异）退回目录的前几只，而不是硬塞一个 host 解析不了的代码。
        */
-      const catalog = await catalogSymbols(page, venue, marketType, 3, config.sparse === true ? 'volume' : 'symbol');
+      const catalog = await catalogSymbols(page, venue, marketType, 4, config.sparse === true ? 'volume' : 'symbol');
       if (catalog.length === 0) {
         console.info(`[dl2] skip ${config.installation}: catalog empty`);
         continue;
@@ -169,7 +174,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
         const matches = await symbolsMatching(page, venue, marketType, symbol, 5);
         if (matches.includes(symbol)) curated.push(symbol);
       }
-      const symbols = curated.length > 0 ? curated : catalog.slice(0, 3);
+      const symbols = curated.length > 0 ? curated : catalog.slice(0, 4);
 
       console.info(`[dl2] market ${config.installation} (${timeframes.join(',')}) symbols=${symbols.join(',')}`);
       await openLedger(page, manager, config.installation);

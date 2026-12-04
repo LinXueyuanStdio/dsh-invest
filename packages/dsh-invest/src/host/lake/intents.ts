@@ -449,56 +449,6 @@ export async function createIntent(
 }
 
 /**
- * 把一条 range Intent 的窗口并到并集（去重合并用），id 保持不变。
- *
- * 只在**未暂停、未结算**的 Intent 上由路由调用；并集只会变大，调度器下一拍按新
- * target 规划新增的 missing。与建/删同一条进程内互斥链，并发合并不丢更新。
- *
- * @param root - 湖根。
- * @param intentId - 目标 Intent。
- * @param target - 新的 range 窗口（通常是原窗口与请求窗口的并集）。
- * @returns 合并后的 Intent 与 revision；Intent 不存在或不是 range 时 undefined。
- */
-export async function mergeIntentTarget(
-  root: string,
-  intentId: string,
-  target: Target,
-): Promise<{ intent: Intent; revision: number } | undefined> {
-  if (typeof intentId !== 'string' || intentId === '') {
-    throw new TypeError('lake: Intent 输入不合法（intentId 不是非空字符串）');
-  }
-  if (target.kind !== 'range') throw new TypeError('lake: 合并只支持 range 窗口');
-  return withSeriesLock(intentsPath(root), async () => {
-    const current = await readIntents(root);
-    const index = current.intents.findIndex((intent) => intent.id === intentId);
-    if (index < 0) return undefined;
-    const existing = current.intents[index]!;
-    if (existing.target.kind !== 'range') return undefined;
-    if (existing.target.from === target.from && existing.target.to === target.to) {
-      return { intent: existing, revision: current.revision };
-    }
-    const merged = normalizeIntent({
-      ...existing,
-      target: {
-        kind: 'range',
-        from: Math.min(existing.target.from, target.from),
-        to: Math.max(existing.target.to, target.to),
-      },
-    });
-    const next = await writeIntentsUnlocked(
-      root,
-      {
-        version: 1,
-        revision: current.revision,
-        intents: current.intents.map((intent, at) => (at === index ? merged : intent)),
-      },
-      current.revision,
-    );
-    return { intent: merged, revision: next.revision };
-  });
-}
-
-/**
  * 删除一条 Intent（只删命令本身，**不**碰暂停/完成/尝试事实）。
  *
  * 与 `createIntent` 同一条互斥链，所以并发的「建 / 删」不会互相丢更新。删除是用户
