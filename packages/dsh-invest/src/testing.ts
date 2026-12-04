@@ -60,9 +60,13 @@ function plain(value: unknown, path: string, seen: Set<object>): void {
     seen.add(value);
     if (Array.isArray(value)) {
       value.forEach((one, index) => plain(one, `${path}[${index}]`, seen));
+      seen.delete(value);
       return;
     }
     for (const [key, one] of Object.entries(value)) plain(one, `${path}.${key}`, seen);
+    // 兄弟位置共享同一个常量（例如三个市场引用同一份交易日历）是合法的纯数据；
+    // 只有回到**祖先**的引用才是循环，所以出栈后必须撤销标记。
+    seen.delete(value);
   }
 }
 
