@@ -38,7 +38,7 @@ export default defineConfig({
   ],
   outputDir: `artifacts/e2e/results${process.env.DSH_E2E_RUN_ID ? `-${process.env.DSH_E2E_RUN_ID}` : ''}`,
   use: {
-    // 用 runner 自带 Chrome，不下载 Playwright 浏览器（与 dsh-git 的部署测试一致）。
+    // 用 runner 自带 Chrome，不下载 Playwright 浏览器。
     channel: 'chrome',
     headless: true,
     viewport: { width: 1440, height: 900 },
