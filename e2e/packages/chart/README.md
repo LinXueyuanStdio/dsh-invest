@@ -28,6 +28,9 @@
 
 | **真实联网分时** | 种一张 `TIINGO:AAPL` → 打开图表 → 点「分时」 | 不带 route 替身，真实 `/router/history` 1m；视图 ready、价格线 >2 点；美股收盘后标 `Intraday · 12-03`；截图 `us24-real-intraday.png`/`us24-real-intraday-view.png`（需要 `TIINGO_API_KEY`） |
 
+| **真实联网分时（Alpaca）** | 种一张 `ALPACA:AAPL` → 打开图表 → 点「分时」 | 无 route 替身；Alpaca 1m 只有成交量没有成交额 → 价格线照画、均价线不画（`Avg —`，不伪造）；截图 `us27-alpaca-intraday.png`/`us27-alpaca-intraday-view.png`（需要 APCA Key） |
+| **真实联网分时（TuShare，手动）** | 种一张 `tushare.sh.stock:600519` → 点「分时」 | TuShare `stk_mins` 免费/低档权限 **1 次/小时**，默认 skip；`TUSHARE_MINS_E2E=1` 时手动跑；1m 带 amount，均价线路径由 host/单元测试与这条手动故事覆盖 |
+
 ## 本地运行
 
 前置：`dsh` 在 PATH、本机有 Chrome、能访问 Binance 公共行情端点（图表首屏）。
@@ -51,6 +54,7 @@ DSH_E2E_PATH=e2e/packages/chart/14-candle-overlay.spec.ts node scripts/e2e.mjs  
 DSH_E2E_PATH=e2e/packages/chart/15-pine-editor.spec.ts node scripts/e2e.mjs      # Pine 编辑器
 DSH_E2E_PATH=e2e/packages/chart/17-intraday.spec.ts node scripts/e2e.mjs       # 图表分时
 DSH_E2E_PATH=e2e/packages/chart/18-intraday-real.spec.ts node scripts/e2e.mjs # 真实联网分时（Tiingo）
+DSH_E2E_PATH=e2e/packages/chart/20-intraday-alpaca.spec.ts node scripts/e2e.mjs # 真实联网分时（Alpaca）
 ```
 
 `scripts/e2e.mjs` 会建临时 `DSH_HOME` + 临时工作区、注册核心包、起 `dsh web --no-open`，
