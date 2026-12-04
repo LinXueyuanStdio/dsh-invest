@@ -11,7 +11,7 @@
   <a href="./packages/dsh-invest/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4d6bfe.svg"></a>
 </p>
 
-<p align="center"><strong>One sentence, and DeepSeek Harness creates wealth.</strong></p>
+<p align="center"><strong>One line, DeepSeek Harness scales returns.</strong></p>
 
 **dsh-invest (大烧货投资)** is an investing plugin for [DSH (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness).
 
@@ -21,10 +21,10 @@ Built for individual traders:
 3. **Transparency**: strategy execution and model calls are traceable, and every action is recorded.
 4. **Pluggable**: data sources, exchanges, executors and UI components all extend through plugins — install on demand and combine freely.
 
-For the AI era we put one idea first — the "one sentence" principle:
-- One sentence and DSH screens, charts, analyses and reviews on its own, for a **wish-and-trade-together** experience.
-- One sentence and DSH watches the tape, tracks the market and runs your strategy around the clock — **capital never sleeps**.
-- One sentence and DSH iterates your trading strategy until it **earns more than the tokens cost**, closing a value-positive RSI loop.
+For the AI era we put one idea first — the "one line" principle:
+- One line, and DSH screens, charts, analyses and reviews on its own, for a **wish-and-trade-together** experience.
+- One line, and DSH watches the tape, tracks the market and runs your strategy around the clock — **capital never sleeps**.
+- One line, and DSH iterates your trading strategy until it **earns more than the tokens cost**, closing a value-positive RSI loop.
 
 We hope 大烧货投资 helps you keep iterating on your own trading strategy, so every trade is a little smarter and a little more efficient.
 
@@ -43,20 +43,20 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 - **Lines, channels, patterns and notes**: trend lines, Fibonacci levels, rectangles and text labels are drawn with the chart tools and stored under `drawings` in `chart.json` — backup and migration are just file copies, and anything a script draws renders alongside the indicators.
 - **Many charts**: one `chart.json` per chart, as many as you like; import a `chart.json` someone shared with you, closing a tab keeps the file, and deleting it lands in the trash.
 
-## 🔎 Research: from one sentence to a group of symbols
+## 🔎 Research: from one line to a group of symbols
 
 <p align="center">
   <img src="./assets/readme/watchlist.png" width="640"
        alt="Watchlist: five rows for BTC / ETH / SOL / BNB / XRP with last price, 24h turnover, change and a mini sparkline">
 </p>
 
-- **Screening in one sentence**: describe the condition ("top 20 by 24h turnover, up more than 2%"), and the watchlist asks the model you configured to pick from the real universe, then drops the result straight into a group.
+- **Screening in one line**: describe the condition ("top 20 by 24h turnover, up more than 2%"), and the watchlist asks the model you configured to pick from the real universe, then drops the result straight into a group.
 - **Dynamic groups**: a group can refresh on a schedule — the model runs again, the list changes with the market, and you never maintain it by hand.
 - **Plain groups still work**: add manually, batch-select, sort from the header, hide columns, open a row for overview and intraday; ten thousand rows still render fast.
 
-## ⚡ Trading: from one sentence to a fill
+## ⚡ Trading: from one line to a fill
 
-**Auto-trading in one sentence.** Open a new session and say "trade for me". It asks for whatever configuration is missing, then creates the account, the strategy, the Executor Session and the first order in one go — you never touch settings, the strategy wizard or the order drawer.
+**Auto-trading in one line.** Open a new session and say "trade for me". It asks for whatever configuration is missing, then creates the account, the strategy, the Executor Session and the first order in one go — you never touch settings, the strategy wizard or the order drawer.
 
 **It proposes, you approve.** With the risk mode set to `human-approval`, an order stops in the pending queue first — the "approve" click is always yours. Set it to `full-access` and it executes on its own — you can still cut in, interrupt or cancel at any point.
 
@@ -87,9 +87,9 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 |---|---|
 | Financial charts | Candles, Pine indicators, multiple charts and layouts; one `chart.json` per chart |
 | Watchlist | Live price / turnover / sparkline / details; batch add, sorting, columns, 10k rows |
-| Charting in one sentence | Say it, and the indicator script is written and mounted for you |
-| Screening in one sentence | Describe a condition → dynamic group → refresh on a schedule |
-| Auto-trading in one sentence | Account / strategy / Executor Session / order, all driven by `invest_action` |
+| Charting in one line | Say it, and the indicator script is written and mounted for you |
+| Screening in one line | Describe a condition → dynamic group → refresh on a schedule |
+| Auto-trading in one line | Account / strategy / Executor Session / order, all driven by `invest_action` |
 | Human-in-the-loop | Strategy attached to the session; it proposes, you approve; the `kill switch` stops an Executor Session at any time |
 | Backtest | The same strategy over history, results written to `result.json`; external backtest engines can be registered |
 | Watching | Price / percentage triggers wake the Executor Session |
@@ -579,7 +579,7 @@ it can click what you can click, and you both edit the same workspace files.
 
 <details>
 <summary>2. Can I use it without a model?</summary>
-Yes. Creating accounts, building strategies, drawing charts and placing orders are ordinary UI work; only "screening in one sentence" and "auto-trading in one sentence" call a model.
+Yes. Creating accounts, building strategies, drawing charts and placing orders are ordinary UI work; only "screening in one line" and "auto-trading in one line" call a model.
 </details>
 
 <details>
