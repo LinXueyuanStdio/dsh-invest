@@ -43,7 +43,7 @@ test.describe('US-2 管理自选', () => {
     await page.keyboard.press('Delete');
     await expect(confirm).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us2-remove-confirm.png') });
-    await confirm.getByTestId('confirm-remove').click();
+    await confirm.getByTestId('confirm-accept').click();
     await expect(gridRows(page)).toHaveCount(0);
     await expect(panel).toContainText(/自选为空|watchlist is empty/i);
   });

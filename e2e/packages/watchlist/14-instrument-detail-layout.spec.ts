@@ -8,7 +8,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { addSymbol, clickRow, clickRowIn, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { addSymbol, clickRow, clickRowIn, dataRowCount, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 /** 在最后一个自选面里执行添加（工作台窗口打开时它会排在 tab 后面）。 */
 async function addInLastSurface(page: Page, symbol: string): Promise<void> {
@@ -123,7 +123,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await clickRow(page, 'BTCUSDT');
 
     const detail = page.getByTestId('instrument-detail-page').last();
-    await expect(detail).toHaveAttribute('data-variant', 'page', { timeout: 25_000 });
+    await expect(detail).toHaveAttribute('data-variant', 'pane', { timeout: 25_000 });
     await expect(page.getByTestId('instrument-detail-back').last()).toBeVisible();
     await expect(page.getByTestId('instrument-detail-search').last()).toBeVisible();
     const tabs = page.getByTestId('instrument-detail-tabs').last();
@@ -200,7 +200,7 @@ test.describe('US-14 标的详情主从布局', () => {
 
     // 返回列表。
     await page.getByTestId('instrument-detail-back').last().click();
-    await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => dataRowCount(page), { timeout: 15_000 }).toBeGreaterThan(0);
   });
 });
 
@@ -210,6 +210,7 @@ test('深色首帧：页面在图表创建前就是深色时，K 线不会先画
   await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
   await resetWatchlist(page);
   await addSymbol(page, 'BTCUSDT');
+  await clickRow(page, 'BTCUSDT');
   const chart = page.getByTestId('instrument-detail-chart').last();
   await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
   const backgrounds = await chart.evaluate((el) => ({

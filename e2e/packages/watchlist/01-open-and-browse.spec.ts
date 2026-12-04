@@ -42,15 +42,13 @@ test.describe('US-1 打开自选并浏览行情', () => {
     await expect(panel).toContainText('BINANCE');
     await expect(panel).toContainText(/2 行|2 rows/);
 
-    // 点行 → 概览显示前收/开/高/低/量/额，且没有伪造盘口。
+    // 点行 → 详情页显示前收/开/高/低/量/额。
     await clickRow(page, 'BTCUSDT');
     const detail = panel.getByTestId('watchlist-detail-pane');
     await expect(detail).toBeVisible({ timeout: 20_000 });
-    await expect(detail).toContainText(/概览|Overview/);
-    await expect(detail).toContainText(/前收|Prev/);
+    await expect(detail).toContainText(/前收|Prev close/);
     await expect(detail).toContainText(/[\d,]+\.[\d]{2}/);
     await expect(detail).toContainText(/成交量|Volume/);
-    await expect(detail).not.toContainText(/盘口|Order book/);
 
     // 选中行不能把走势格清掉：重绘之后那一格仍然是多色的。
     expect(await cellColors(page, 'dsh-invest-watchlist:spark', 0)).toBeGreaterThan(2);

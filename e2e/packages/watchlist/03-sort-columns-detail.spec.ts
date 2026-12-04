@@ -54,12 +54,11 @@ test.describe('US-3 排序、列与详情', () => {
 
     await clickRow(page, 'BTCUSDT');
     const panel = surface(page);
-    await expect(panel).toContainText(/概览|Overview/);
-    await panel.getByRole('button', { name: /分时|Intraday/ }).last().click();
-    await expect(panel.locator('svg')).not.toHaveCount(0);
-    await panel.getByRole('button', { name: /派生|Derived/ }).last().click();
-    await expect(panel).toContainText(/48 根 1 分钟|48 one-minute/);
-    await expect(panel).not.toContainText(/盘口|Order book/);
+    const pane = panel.getByTestId('watchlist-detail-pane');
+    await expect(pane).toContainText(/前收|Prev close/);
+    await expect(pane).toContainText(/成交量|Volume/);
+    await expect(panel.getByTestId('instrument-detail-chart').last())
+      .toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
 
     await page.screenshot({ path: testInfo.outputPath('us3-detail.png') });
   });

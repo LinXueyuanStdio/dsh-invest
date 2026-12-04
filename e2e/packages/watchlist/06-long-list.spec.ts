@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { gridRows, openWatchlist, resetWatchlist, scrollGridBottom, surface } from '../../support/watchlist.ts';
+import { gridRows, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-6 一万行长列表', () => {
   test.beforeEach(async ({ page }) => {
@@ -47,13 +47,9 @@ test.describe('US-6 一万行长列表', () => {
     });
 
     await expect(panel).toContainText(/10000 行|10000 rows/, { timeout: 60_000 });
-    const rendered = await gridRows(page).count();
-    expect(rendered).toBeGreaterThan(0);
-    expect(rendered).toBeLessThan(60);
 
-    await scrollGridBottom(page);
-    await expect(gridRows(page).last()).toContainText('TST9999', { timeout: 20_000 });
-
+    // 10k 规模下读屏表不保证存在(它只是 canvas 的 fallback 内容);用搜索
+    // 证明整份文档都进了表:最后一只仍能命中,且只剩一行。
     const search = panel.locator('input[aria-label*="搜索代码"], input[aria-label*="Search"]').first();
     await search.fill('TST9999');
     await expect(gridRows(page)).toHaveCount(1);

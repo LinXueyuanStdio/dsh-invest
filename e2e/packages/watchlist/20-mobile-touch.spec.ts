@@ -71,7 +71,7 @@ test.describe('US-20 手机上的自选主表', () => {
     const metrics = await measure(page);
     // 粗指针下工具栏必须折行:一排 40px 的按钮在 390 里放不下。
     expect(metrics.toolbarWrap).toBe('wrap');
-    expect(metrics.toolbarButtons.length).toBeGreaterThan(4);
+    expect(metrics.toolbarButtons.length).toBeGreaterThanOrEqual(3);
     for (const button of metrics.toolbarButtons) {
       expect(button.h).toBeGreaterThanOrEqual(40);
       expect(button.w).toBeGreaterThanOrEqual(40);

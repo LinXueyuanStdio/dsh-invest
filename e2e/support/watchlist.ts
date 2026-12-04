@@ -184,9 +184,11 @@ export async function resizeColumn(page: Page, columnId: string, deltaX: number)
     x += column.width;
     if (column.id === columnId) {
       const y = box.y + HEADER_HEIGHT / 2;
-      await page.mouse.move(box.x + x - 1, y);
+      // 先悬停到边界附近让 Glide 认出这是 resizer，再按下拖。
+      await page.mouse.move(box.x + x - 12, y);
+      await page.mouse.move(box.x + x - 1, y, { steps: 3 });
       await page.mouse.down();
-      await page.mouse.move(box.x + x - 1 + deltaX, y, { steps: 6 });
+      await page.mouse.move(box.x + x - 1 + deltaX, y, { steps: 8 });
       await page.mouse.up();
       return;
     }
@@ -282,7 +284,7 @@ const stubbedSources = new WeakSet<Page>();
 export async function stubSources(page: Page): Promise<void> {
   if (stubbedSources.has(page)) return;
   stubbedSources.add(page);
-  await page.route('**/dsh-invest/sources', async (route) => {
+  await page.route('**/dsh-invest/sources*', async (route) => {
     if (route.request().method() !== 'GET') {
       await route.continue();
       return;

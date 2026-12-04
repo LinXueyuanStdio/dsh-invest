@@ -60,7 +60,7 @@ interface MockCatalog {
 
 /** 数据源表也钉住:宿主启动期一个 provider 投影抛错,`/sources` 就是 500。 */
 async function mockSources(page: Page): Promise<void> {
-  await page.route('**/dsh-invest/sources', async (route) => {
+  await page.route('**/dsh-invest/sources*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

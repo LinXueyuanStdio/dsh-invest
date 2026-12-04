@@ -20,7 +20,7 @@ const CACHED_PORTFOLIOS = [
     marketType: 'spot',
     positions: [
       {
-        instrumentId: 'BTC/USDT',
+        instrumentId: 'BTCUSDT',
         venue: 'binance',
         qty: 0.1,
         avgPrice: 60_000,
@@ -34,7 +34,7 @@ const CACHED_PORTFOLIOS = [
 ];
 
 const CACHED_QUOTE = {
-  instrumentId: 'binance:BTC/USDT',
+  instrumentId: 'binance:BTCUSDT',
   name: 'BTC / USDT',
   code: 'BTCUSDT',
   market: 'spot',

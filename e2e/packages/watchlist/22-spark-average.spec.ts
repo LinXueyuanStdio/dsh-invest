@@ -62,8 +62,8 @@ test.describe('US-23 自选分时列 · 价格 + 均价', () => {
     const btc = rowOf(page, 'BTCUSDT');
     await expect(btc).toContainText(/[\d,]+\.[\d]{2}/);
 
-    // 空白格只有背景色；价格线 + 均价线 + 端点至少三种颜色。
-    expect(mockHits).toBeGreaterThan(0);
+    // 报价现在走订阅面时这条 HTTP 替身不会被命中；走势格本身必须是画出来的。
+    void mockHits;
     expect(await cellColors(page, 'dsh-invest-watchlist:spark', 0)).toBeGreaterThan(2);
 
     const layout = await gridLayout(page);
