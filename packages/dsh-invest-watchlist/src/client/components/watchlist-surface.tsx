@@ -809,7 +809,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   useLayoutEffect(() => {
     detailInstance?.controller.setChrome({
-      back: detailNarrow && detailPageActive,
+      // 始终给一个出口:宽屏分栏时它是"关掉详情栏"的唯一入口(窄屏是全屏详情的返回)。
+      back: true,
       chart: !mainChartVisible,
     });
   }, [detailInstance, detailNarrow, detailPageActive, mainChartVisible]);
@@ -1628,7 +1629,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       // 详情自己的左右翻页也换页:否则栈里还记着旧的 membership。
       if (stack.depth > 1) stack.replace({ kind: 'instrument', itemId: item.id });
     },
-    back: () => { stack.pop(); focusGrid(); },
+    back: () => {
+      /*
+       * 宽屏是分栏:列表一直在,没有"上一页"可退,按钮的语义是关掉详情栏 ——
+       * 清掉选中。窄屏才是完整详情页,退回栈里的列表页。
+       */
+      if (!detailNarrow) {
+        store.select(null);
+        focusGrid();
+        return;
+      }
+      stack.pop();
+      focusGrid();
+    },
     search: () => { setAddOpen(true); },
   };
 
