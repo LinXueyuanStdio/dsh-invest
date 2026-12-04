@@ -82,11 +82,6 @@ export interface IntentStore {
     now: number,
   ): Promise<{ intent: Intent; revision: number }>;
   remove(intentId: string): Promise<{ removed: boolean; revision: number }>;
-  /** 把 range 窗口并到已有 Intent（去重合并）；不支持/不存在时 undefined。 */
-  merge(
-    intentId: string,
-    target: Target,
-  ): Promise<{ intent: Intent; revision: number } | undefined>;
 }
 
 /** 暂停事实存储。 */
@@ -1203,15 +1198,11 @@ async function handleCreate(
    * 包含（含已 done）直接复用；同标的的 range 窗口重叠/相邻就并到并集。
    */
   try {
-    const [intentsFile, suppressionsFile, settlementsFile, attemptEvents] = await Promise.all([
+    const [intentsFile, suppressionsFile, settlementsFile] = await Promise.all([
       deps.intents.read(),
       deps.suppressions.read(),
       readSettlements(deps.root).catch(() => undefined),
-      deps.attempts.read().catch(() => [] as readonly AttemptEvent[]),
     ]);
-    const attemptedIds = new Set<string>(
-      attemptEvents.filter((event) => event.type === 'attempt').map((event) => event.intentId),
-    );
     const doneIds = new Set<string>(
       settlementsFile === undefined
         ? []
@@ -1227,31 +1218,13 @@ async function handleCreate(
     const decision = dedupeIntent(
       intentsFile.intents,
       { venue, marketType, kinds, tfs, target, symbols: unique },
-      { doneIds, suppressedIds, now, attemptedIds },
+      { doneIds, suppressedIds, now },
     );
     if (decision.kind === 'reuse') {
       kickScheduler(deps);
       if (wantsBrief) replyCreated(res, deps, intentsFile.revision, decision.intent);
       else await replyIntent(res, deps, intentsFile.revision, decision.intent, now);
       return;
-    }
-    if (decision.kind === 'extend') {
-      const merged = await deps.intents.merge(decision.intent.id, decision.target);
-      if (merged !== undefined) {
-        /*
-         * 扩展窗口等于重新打开这条任务：已有结算事实必须作废，否则会出现
-         * 「done 但 coveragePct 只有个位数」（窗口变大、完成时刻还是旧的）。
-         * 调度器下一拍按并集重新验覆盖，完整后才会再写 done。
-         */
-        await removeSettlement(deps.root, merged.intent.id).catch((error: unknown) => {
-          deps.warn(`[lake] 合并后清除旧结算失败：${messageOf(error)}`);
-        });
-        kickScheduler(deps);
-        if (wantsBrief) replyCreated(res, deps, merged.revision, merged.intent);
-        else await replyIntent(res, deps, merged.revision, merged.intent, now);
-        return;
-      }
-      // 并发删掉了/换了形状：退回新建。
     }
   } catch (error) {
     // 去重是优化，不是正确性门槛：读/合并失败就照常新建。

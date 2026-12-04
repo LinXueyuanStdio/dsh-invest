@@ -7,8 +7,9 @@
  *
  *  · **包含**（已有窗口盖住新窗口、标的又是超集）→ 直接复用已有的 id，不建新的；
  *    已 done 的也算 —— 数据已经在了，没必要再排一次队。
- *  · **同标的集合、窗口重叠/相邻**的 range → 把已有 Intent 的窗口并到并集，复用 id。
- *  · 其它情况（新标的更多、窗口不相邻、不同 action）→ 建新 Intent。
+ *  · 其它情况（窗口更大/只是重叠、标的更多、不同 action）→ 建新 Intent。
+ *    扩展一条已有 Intent 的窗口会和它同一时刻的结算竞态（结算按旧窗口写 done，
+ *    窗口却已经变大），宁可新建；序列覆盖仍然共享，不会重复取数。
  *
  * 只看**未暂停**的 Intent：把新请求并进一条被用户暂停的任务会把它藏起来。
  *
@@ -34,8 +35,6 @@ export interface DedupeFacts {
   readonly suppressedIds: ReadonlySet<string>;
   /** 当前时刻（毫秒）；用来判断旧任务是否还值得合并。 */
   readonly now: number;
-  /** 已经取过数的 Intent（尝试日志里出现过）。 */
-  readonly attemptedIds: ReadonlySet<string>;
   /**
    * 非 done 的旧 Intent 超过这个年龄就不再作为合并目标；缺省 24 小时。
    *
@@ -48,7 +47,6 @@ export interface DedupeFacts {
 /** 去重决策。 */
 export type DedupeDecision =
   | { readonly kind: 'reuse'; readonly intent: Intent }
-  | { readonly kind: 'extend'; readonly intent: Intent; readonly target: Target }
   | { readonly kind: 'create' };
 
 function sameSet<T>(left: readonly T[], right: readonly T[]): boolean {
@@ -70,11 +68,6 @@ function containsWindow(existing: Target, requested: Target): boolean {
   }
   // latest / follow：已有任务从更早（或同一起点）开始，新请求要的区间被它包住。
   return existing.from <= requested.from;
-}
-
-function overlapsOrAdjacent(existing: Target, requested: Target): boolean {
-  if (existing.kind !== 'range' || requested.kind !== 'range') return false;
-  return existing.from <= requested.to + 1 && requested.from <= existing.to + 1;
 }
 
 /**
@@ -107,26 +100,6 @@ export function dedupeIntent(
     if (!coversSymbols(intent.selector.symbols, request.symbols)) continue;
     if (!containsWindow(intent.target, request.target)) continue;
     return { kind: 'reuse', intent };
-  }
-
-  // 第二优先级：同标的集合的 range 窗口重叠/相邻 —— 并成一条。
-  for (const intent of candidates) {
-    if (request.target.kind !== 'range' || intent.target.kind !== 'range') continue;
-    if (facts.doneIds.has(intent.id)) continue;
-    /*
-     * 只扩展「还没开始取数」的任务：改动一条正在跑的 Intent 的 target 会和
-     * 同一时刻的结算竞态（结算按旧窗口写 done，窗口却已经变大）。已经在跑的
-     * 重叠请求宁可新建一条，由 coverage 共享数据。
-     */
-    if (facts.attemptedIds.has(intent.id)) continue;
-    if (!sameSet(intent.selector.symbols, request.symbols)) continue;
-    if (!overlapsOrAdjacent(intent.target, request.target)) continue;
-    const target: Target = {
-      kind: 'range',
-      from: Math.min(intent.target.from, request.target.from),
-      to: Math.max(intent.target.to, request.target.to),
-    };
-    return { kind: 'extend', intent, target };
   }
 
   return { kind: 'create' };

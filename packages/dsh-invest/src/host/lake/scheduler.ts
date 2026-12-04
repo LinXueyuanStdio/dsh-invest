@@ -865,13 +865,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           );
           return false;
         })
-        .sort((left, right) => {
-          const score = (intent: Intent): number => Math.max(
-            intent.createdAt,
-            lastAttemptAt.get(intent.id) ?? 0,
-          );
-          return score(right) - score(left);
-        });
+        /*
+         * 按**创建时间**倒序：新下载永远排在前面。不能把 lastAttempt 也当优先级 ——
+         * 一条正在反复取数的老任务每一拍都会刷新 lastAttempt，会永远压住刚创建的
+         * 任务（实测：binance 的 11 条把 ccxt 的 11 条饿死，10 分钟 0 进度）。
+         */
+        .sort((left, right) => right.createdAt - left.createdAt);
       const selected = candidates.slice(0, maxPlan);
       if (selected.length === 0) return;
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dedupeIntent, type DedupeFacts } from '../../../src/host/lake/dedupe.ts';
 import type { Intent, Selector, Target } from '../../../src/host/lake/intents.ts';
 
-const NONE: DedupeFacts = { doneIds: new Set(), suppressedIds: new Set(), now: 1, attemptedIds: new Set() };
+const NONE: DedupeFacts = { doneIds: new Set(), suppressedIds: new Set(), now: 1 };
 
 function selector(symbols: readonly string[]): Selector {
   return { kind: 'list', symbols, frozen: true };
@@ -34,7 +34,7 @@ describe('lake dedupe', () => {
 
   it('已 done 的窗口覆盖新请求 → 也复用（数据已经在了）', () => {
     const existing = intent('in_done', { kind: 'range', from: 0, to: 100 }, ['BTCUSDT']);
-    const facts: DedupeFacts = { doneIds: new Set(['in_done']), suppressedIds: new Set(), now: 1, attemptedIds: new Set() };
+    const facts: DedupeFacts = { doneIds: new Set(['in_done']), suppressedIds: new Set(), now: 1 };
     expect(dedupeIntent([existing], request({ kind: 'range', from: 10, to: 90 }, ['BTCUSDT']), facts).kind)
       .toBe('reuse');
   });
@@ -45,14 +45,10 @@ describe('lake dedupe', () => {
       .toBe('reuse');
   });
 
-  it('同标的、窗口重叠 → 并集扩展同一条', () => {
+  it('同标的、窗口更大 → 新建（不扩展运行/已结算的窗口）', () => {
     const existing = intent('in_1', { kind: 'range', from: 0, to: 100 }, ['BTCUSDT']);
-    const decision = dedupeIntent([existing], request({ kind: 'range', from: 80, to: 200 }, ['BTCUSDT']), NONE);
-    expect(decision).toEqual({
-      kind: 'extend',
-      intent: existing,
-      target: { kind: 'range', from: 0, to: 200 },
-    });
+    expect(dedupeIntent([existing], request({ kind: 'range', from: 80, to: 200 }, ['BTCUSDT']), NONE).kind)
+      .toBe('create');
   });
 
   it('标的多了 → 新建', () => {
@@ -63,26 +59,14 @@ describe('lake dedupe', () => {
 
   it('done 的 Intent 不扩展窗口（不重开已结算任务）', () => {
     const existing = intent('in_done', { kind: 'range', from: 0, to: 100 }, ['BTCUSDT']);
-    const facts: DedupeFacts = { doneIds: new Set(['in_done']), suppressedIds: new Set(), now: 1, attemptedIds: new Set() };
-    expect(dedupeIntent([existing], request({ kind: 'range', from: 80, to: 200 }, ['BTCUSDT']), facts).kind)
-      .toBe('create');
-  });
-
-  it('已经在取数的 Intent 不被扩展（避免和结算竞态）', () => {
-    const existing = intent('in_running', { kind: 'range', from: 0, to: 100 }, ['BTCUSDT']);
-    const facts: DedupeFacts = {
-      doneIds: new Set(),
-      suppressedIds: new Set(),
-      now: 1,
-      attemptedIds: new Set(['in_running']),
-    };
+    const facts: DedupeFacts = { doneIds: new Set(['in_done']), suppressedIds: new Set(), now: 1 };
     expect(dedupeIntent([existing], request({ kind: 'range', from: 80, to: 200 }, ['BTCUSDT']), facts).kind)
       .toBe('create');
   });
 
   it('被暂停的 Intent 不作为合并目标', () => {
     const existing = intent('in_paused', { kind: 'range', from: 0, to: 100 }, ['BTCUSDT']);
-    const facts: DedupeFacts = { doneIds: new Set(), suppressedIds: new Set(['in_paused']), now: 1, attemptedIds: new Set() };
+    const facts: DedupeFacts = { doneIds: new Set(), suppressedIds: new Set(['in_paused']), now: 1 };
     expect(dedupeIntent([existing], request({ kind: 'range', from: 10, to: 90 }, ['BTCUSDT']), facts).kind)
       .toBe('create');
   });
