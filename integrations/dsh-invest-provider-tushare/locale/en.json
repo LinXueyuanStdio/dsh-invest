@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "TuShare",
-    "description": "China A-share catalog and daily/weekly/monthly K-lines (forward/backward adjusted) from TuShare Pro, plus valuation, the three financial statements, financial indicators, money flow, the daily top list, holder counts and dividends. The token is configured in investment settings or through TUSHARE_TOKEN in .env."
+    "description": "Install it for Shanghai, Shenzhen and Beijing A-share catalogs and daily, weekly and monthly candles, plus data tables for valuation, the three financial statements, fund flow, the daily top list, holder counts and dividends; it requires a TuShare token and 2000 credits; optional."
   }
 }

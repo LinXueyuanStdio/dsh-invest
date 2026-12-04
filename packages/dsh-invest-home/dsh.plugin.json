@@ -5,8 +5,8 @@
     "en": "Home"
   },
   "description": {
-    "zh": "投资首页:登录头像、搜索输入框与消息一行,下面是可被下游插件注入的 tablist。",
-    "en": "Invest home: an account/search/messages row with a shared symbol search panel above an injectable tab strip."
+    "zh": "装上它得到投资首页：头像、搜索与消息一行，下面是可被下游插件注入的 tablist；装前需要 dsh-invest；可选。",
+    "en": "Install it for the invest home page: an account/search/messages row above a tab strip that downstream plugins can inject into; it requires dsh-invest; optional."
   },
   "version": "0.1.0",
   "contributes": {}

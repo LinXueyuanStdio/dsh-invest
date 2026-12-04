@@ -1,0 +1,13 @@
+{
+  "id": "dsh-invest-schedule",
+  "name": {
+    "zh": "自动化任务",
+    "en": "Scheduled tasks"
+  },
+  "description": {
+    "zh": "装上它得到投资侧的定时任务：executor tick、行情预警、复盘判定与事件提醒；装前需要 dsh-invest；可选。",
+    "en": "Install it for invest-side scheduled tasks: executor ticks, market alerts, review judgements and event reminders; it requires dsh-invest; optional."
+  },
+  "version": "0.1.0",
+  "contributes": {}
+}

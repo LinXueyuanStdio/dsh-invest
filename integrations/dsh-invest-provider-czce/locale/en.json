@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CZCE futures data",
-    "description": "Daily futures and options quotes plus member position ranking from the Zhengzhou Commodity Exchange."
+    "description": "Install it for CZCE daily futures and options quotes plus member position rankings; no API key is needed and the service is free; optional."
   }
 }

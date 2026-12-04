@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Context",
-    "description": "Context tab for executor sessions: Compose actions, the invest_action catalog, call overview and latency, and action events."
+    "description": "Install it for the Context tab in executor sessions: Compose actions, the invest_action catalog and this session's call traces; it requires dsh-invest; optional."
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-viben",
-  "description": "DSH 应用插件:把 Viben 社区的登录协议、关注/推荐/热榜与「今天炒什么」卡注入 dsh-invest 首页(发现页由首页内建) | DSH application plugin: injects Viben sign-in, Following / For you / Trending tabs and the What’s hot today card into the dsh-invest home page (the Discover page is built into home).",
+  "description": "装上它可看 Viben 社区的关注、推荐与热榜以及「今天炒什么」，匿名可读；装前无需 API Key，登录需要一个社区账号；可选。 | Install it for Viben community following, recommendations, trending and the daily pick, readable anonymously; no API key is needed, and signing in requires a community account; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Lixinger",
-    "description": "Index valuation, constituents, tracking funds and company valuation from the Lixinger open API; the token is configured in investment settings."
+    "description": "Install it for index valuation, constituents and tracking funds, company valuation and financials, and fund profiles, NAV and dividends; it requires a Lixinger API key; optional."
   }
 }

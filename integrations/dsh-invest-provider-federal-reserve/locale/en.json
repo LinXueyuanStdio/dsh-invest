@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Fed H.15 / NY Fed Rates",
-    "description": "US Treasury constant-maturity yields (H.15, 1m–30y) and SOFR / EFFR overnight rates, daily, in percent."
+    "description": "Install it for the US Treasury yield curve (H.15, 1m–30y) and SOFR / EFFR overnight rates; no API key is needed and the service is free; optional."
   }
 }

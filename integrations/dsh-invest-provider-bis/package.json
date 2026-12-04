@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-bis",
-  "description": "DSH 应用插件:把国际清算银行(BIS)的四个宏观序列(政策利率 / 信贷-GDP 缺口 / 房价指数 / 实际有效汇率)注册进 dsh-invest 的数据面 | DSH application plugin: registers four BIS macro series (policy rate, credit-to-GDP gap, house price index, REER) as dsh-invest datasets.",
+  "description": "装上它可看国际清算银行的政策利率、信贷/GDP 缺口、住宅价格指数与实际有效汇率；装前无需 API Key，服务免费；可选。 | Install it for BIS policy rates, credit-to-GDP gaps, residential property prices and real effective exchange rates; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

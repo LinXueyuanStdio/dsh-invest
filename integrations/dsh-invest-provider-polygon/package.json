@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-polygon",
-  "description": "DSH 应用插件：把 Polygon 的美股分钟与日线行情注册进 dsh-invest | DSH application plugin: registers Polygon US intraday and daily candles into dsh-invest.",
+  "description": "装上它可看 Polygon 的美股目录与分钟至日线 K 线；装前需要 Polygon API Key，免费档限 5 次/分、2 年历史，行情不复权；可选。 | Install it for Polygon US symbol directories and intraday-to-daily candles; it requires a Polygon API key, the free tier is limited to 5 requests per minute and 2 years of history, and prices are unadjusted; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "中证/国证指数",
-    "description": "中证、国证官方指数成分与估值（dataset）。"
+    "description": "装上它可看中证与国证的官方指数成分、权重与估值；装前无需 API Key，服务免费；可选。"
   }
 }

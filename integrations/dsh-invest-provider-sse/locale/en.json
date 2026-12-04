@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "SSE ETFs",
-    "description": "SSE ETF directory and daily bars; weekly/monthly aggregated from daily."
+    "description": "Install it for the Shanghai ETF catalog, daily bars and intraday push; no API key is needed and the service is free; optional."
   }
 }

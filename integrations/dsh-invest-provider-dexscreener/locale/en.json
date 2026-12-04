@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DEX pair search",
-    "description": "Search cross-chain DEX pairs by keyword: price, 24h change, volume and liquidity; no key needed."
+    "description": "Install it to search cross-chain DEX pairs by keyword and see price, 24-hour change, volume, liquidity and snapshots; no API key is needed and the service is free; optional."
   }
 }

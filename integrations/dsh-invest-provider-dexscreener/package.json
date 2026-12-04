@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-dexscreener",
-  "description": "DSH 应用插件:把 DexScreener 的跨链 DEX 交易对搜索注册进 dsh-invest 的数据面(dataset dexscreener:pairs,免 Key) | DSH application plugin: registers DexScreener cross-chain DEX pair search as a dsh-invest dataset.",
+  "description": "装上它可按关键词搜跨链 DEX 交易对，并看价格、24 小时涨跌、成交额、流动性与快照；装前无需 API Key，服务免费；可选。 | Install it to search cross-chain DEX pairs by keyword and see price, 24-hour change, volume, liquidity and snapshots; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

@@ -5,8 +5,8 @@
     "en": "Assets"
   },
   "description": {
-    "zh": "资产页:账户与策略组合的持仓、敞口、盈亏与对账。",
-    "en": "Assets page: positions, exposure, P&L and reconciliation for account and strategy portfolios."
+    "zh": "装上它得到资产页，查看账户与策略组合的持仓、敞口、盈亏与对账；装前需要 dsh-invest；可选。",
+    "en": "Install it for the Assets page covering positions, exposure, P&L and reconciliation for account and strategy portfolios; it requires dsh-invest; optional."
   },
   "version": "0.1.0",
   "contributes": {

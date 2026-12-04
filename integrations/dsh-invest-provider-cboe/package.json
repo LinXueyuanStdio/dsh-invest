@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-cboe",
-  "description": "DSH 应用插件：把 Cboe 自算自发布的波动率指数日线（VIX / VVIX / SKEW 等）注册进 dsh-invest | DSH application plugin: registers Cboe volatility index daily candles (VIX / VVIX / SKEW and peers) into dsh-invest.",
+  "description": "装上它可看 Cboe 波动率指数（VIX / VVIX / SKEW 等）的日线与最新截面；装前无需 API Key，服务免费；可选。 | Install it for daily Cboe volatility indices (VIX, VVIX, SKEW and peers) plus the latest cross-section; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

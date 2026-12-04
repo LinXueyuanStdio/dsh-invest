@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CoinGecko 币种资料",
-    "description": "币种简介、市场数据与相关链接；免 Key。"
+    "description": "装上它可在标的详情里看代币简介、市场数据、相关链接、市值榜与全局统计；装前无需 API Key，服务免费；可选。"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "OpenFIGI identifier mapping",
-    "description": "Maps TICKER, ISIN, CUSIP, SEDOL or FIGI to FIGI, exchange code and security type (no key needed)."
+    "description": "Install it to map TICKER, ISIN, CUSIP or SEDOL to FIGI, exchange code and security type; no API key is needed and the service is free; optional."
   }
 }

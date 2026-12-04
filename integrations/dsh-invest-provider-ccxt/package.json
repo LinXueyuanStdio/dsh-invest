@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-ccxt",
-  "description": "DSH 应用插件:用 CCXT 把多个加密交易所的公开 K 线注册进 dsh-invest 的微内核 | DSH application plugin: registers CCXT-backed crypto venues into dsh-invest.",
+  "description": "装上它可看 CCXT 接入的加密交易所行情，精选 6 家并自动发现长尾；装前无需 API Key 即可看公开行情，交易需要对应交易所的 Key；可选。 | Install it for crypto exchange quotes through CCXT, with six curated venues and long-tail discovery; public market data needs no API key, trading requires that exchange key; optional.",
   "version": "0.4.0",
   "type": "module",
   "license": "MIT",

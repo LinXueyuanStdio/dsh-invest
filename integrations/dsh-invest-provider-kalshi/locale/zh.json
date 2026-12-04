@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Kalshi 预测市场",
-    "description": "Kalshi 事件合约的目录、0–1 概率 K 线与批量报价（公开行情、免 key、只读）。"
+    "description": "装上它可看 Kalshi 事件合约的目录、0–1 概率 K 线与买卖报价；装前无需 API Key，只读；可选。"
   }
 }

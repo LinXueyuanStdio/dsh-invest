@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Polygon US",
-    "description": "Polygon US intraday and daily candles."
+    "description": "Install it for Polygon US symbol directories and intraday-to-daily candles; it requires a Polygon API key, the free tier is limited to 5 requests per minute and 2 years of history, and prices are unadjusted; optional."
   }
 }

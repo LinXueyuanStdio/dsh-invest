@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "投资",
-    "description": "投资工作台的内核：投资页、图表库、窗口管理与数据源服务面，通常随 dsh-invest-workbench 一起安装。关掉本插件后，投资页与所有数据源一起消失。",
+    "description": "装上它得到投资工作台的内核：投资页、图表库、窗口管理与数据源服务面；装前需要先装 DSH，通常随 dsh-invest-workbench 一起安装；必装。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Invest",
-    "description": "The core of the invest workbench: the invest page, chart library, window manager and the data-source service surface, usually installed with dsh-invest-workbench. Turning this plugin off removes the invest page and every source with it.",
+    "description": "Install it for the core of the invest workbench: the invest page, chart library, window manager and data-source service surface; it requires DSH and usually comes with dsh-invest-workbench; required.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Canvas",
-    "description": "Multiple boards with free-dragging cards and directed causal links; every card declares its own data subscription, and narrow screens browse read-only."
+    "description": "Install it for investment-logic boards with multiple canvases, free-placed cards and causal links, each card declaring its own subscription; it requires dsh-invest; optional."
   }
 }

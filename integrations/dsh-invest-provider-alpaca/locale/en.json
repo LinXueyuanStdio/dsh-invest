@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Alpaca US",
-    "description": "Alpaca US intraday and daily candles."
+    "description": "Install it for Alpaca US symbol directories and intraday-to-daily candles; it requires an Alpaca API key, and the free tier runs on IEX with the latest 15 minutes restricted; optional."
   }
 }

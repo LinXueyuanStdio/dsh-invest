@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Futu local gateway",
-    "description": "HK/US/CN candles through a local FutuOpenD."
+    "description": "Install it for Hong Kong, US, Shanghai and Shenzhen symbol directories and intraday-to-daily candles through a local FutuOpenD; it requires FutuOpenD running locally with the matching quote entitlement; optional."
   }
 }

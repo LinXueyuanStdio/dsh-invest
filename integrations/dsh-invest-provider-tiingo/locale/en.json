@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Tiingo US",
-    "description": "Tiingo US intraday and daily candles."
+    "description": "Install it for Tiingo US symbol directories and intraday-to-daily candles; it requires a Tiingo API key, the free tier is limited to 500 symbols per month, and prices are unadjusted; optional."
   }
 }
