@@ -91,8 +91,7 @@ dsh plugin --profile <profile> add /path/to/dsh-invest/packages/dsh-invest
 
 ## 宿主版本要求
 
-**本插件要求 DSH ≥ 0.2.0-rc.2**（两个宿主 UI peer
-`@deepseek-ai/dsh-client-ui-primitives` / `@deepseek-ai/dsh-client-ui-dockkit` 的范围下界）。
+**本插件要求 DSH ≥ 0.2.2-rc.1**（宿主 UI peer 的范围下界）。
 
 **更低版本的宿主上本插件会静默不加载**：本插件以 bundle 形式发布，peer 不满足时宿主
 把它整个跳过（`skippedBundles`）—— patch 层永不加载，本插件的代码一次都不运行，
@@ -572,9 +571,9 @@ curl -s http://127.0.0.1:<port>/dsh-invest/health | jq .traffic
 - **样式表每个顶层选择器都是 `.dsh-invest-*` 类。** 这是宿主界面里的一个面板，
   裸元素选择器或与宿主撞名的类会污染整个 DSH。响应式走**容器查询**而不是视口
   media query：面板是侧栏里的一列，宽度跟随折叠与拖拽，而视口在这个过程中一动不动。
-- **依赖两个宿主 UI peer，范围 `>=0.2.0-rc.2`。** 声明它们就等于让 harness 的插件兼容
-  预检开始审查本插件，这也是唯一能表达「低于 0.2.0-rc.2 不装」的方式；代价是低版本宿主上
-  **静默不加载**（见「宿主版本要求」一节）。服务面仍然全走可选接缝、在使用点再证形状；
+- **依赖三个宿主 UI peer**：`primitives` 是 `>=0.2.2-rc.1`，`dockkit` / `slots` 是 `>=0.2.0-rc.2`。
+  声明它们就等于让 harness 的插件兼容预检开始审查本插件，这也是唯一能表达「低于下界不装」
+  的方式；代价是低版本宿主上 **静默不加载**（见「宿主版本要求」一节）。服务面仍然全走可选接缝、在使用点再证形状；
   原语只在真的用得上时才 value-import（窗口的关闭图标、通知的图标与关闭按钮），而且**必须**
   是真 import —— 只声明 peer 而不使用，等于让预检开始读我们却换不到任何东西。`dockkit`
   目前没有使用（只出现在 `package.json` 的 peer/dev）。

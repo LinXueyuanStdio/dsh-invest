@@ -96,8 +96,7 @@ open by itself, pick it from the sidebar tab pills.
 
 ## Host version requirement
 
-**This plugin requires DSH ≥ 0.2.0-rc.2** (the floor of its two host UI peers,
-`@deepseek-ai/dsh-client-ui-primitives` and `@deepseek-ai/dsh-client-ui-dockkit`).
+**This plugin requires DSH ≥ 0.2.2-rc.1** (the floor of its host UI peers).
 
 **On an older host the plugin does not load, silently**: it ships as a bundle, and an
 unsatisfied peer makes the host skip the whole thing (`skippedBundles`) — the patch layer is
@@ -311,10 +310,10 @@ cordis.patch.yml             the bundle patch that inserts the plugin row into a
   the host interface, so a bare element selector or a colliding class would pollute all of
   DSH. Responsive rules use **container queries**, never viewport media queries: the panel is
   a sidebar column whose width follows collapse and drag, while the viewport does not move.
-- **Two host UI peers, ranged `>=0.2.0-rc.2`.** Declaring them switches on the harness's
-  plugin compatibility preflight — that is also the only way to express "do not install below
-  0.2.0-rc.2", and the price is that an older host **skips the plugin silently** (see "Host
-  version requirement" above). The service surfaces are still reached through optional seams
+- **Three host UI peers**: `primitives` is `>=0.2.2-rc.1`, `dockkit` / `slots` are `>=0.2.0-rc.2`.
+  Declaring them switches on the harness's plugin compatibility preflight — that is also the
+  only way to express "do not install below the floor", and the price is that an older host
+  **skips the plugin silently** (see "Host version requirement" above). The service surfaces are still reached through optional seams
   and re-proved at the point of use; a primitive is value-imported only where it is genuinely
   used (the window close icon, the notification icons and close button), and that import
   **must be real** — declaring a peer without using it only makes the preflight read us in

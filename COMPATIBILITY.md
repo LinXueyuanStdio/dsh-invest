@@ -3,8 +3,8 @@
 本插件与宿主、与各个可选服务之间的**边界**,以及每条边界的证据。只记别的文件
 没有承载的**决定**与**限制**;代码能自证的不重复。
 
-最后核对:**2026-11-18**,目标宿主 `@deepseek-ai/dsh` `0.2.0-rc.2`、`@deepseek-ai/schemastery` `3.18.4`。
-本仓库版本:核心 `0.4.0` / 首页 `0.2.0` / 东财 `0.3.0` / Viben `0.1.0`。
+最后核对:**2026-12-05**,目标宿主 `@deepseek-ai/dsh` `0.2.2-rc.3`、`@deepseek-ai/schemastery` `3.18.4`。
+本仓库版本:核心 `0.5.0` / 首页 `0.3.0` / 东财 `0.4.0` / Viben `0.2.0`。
 
 > **路径约定(M0 起)**:核心包住在 [`packages/dsh-invest/`](./packages/dsh-invest),
 > 所以本文里的 `src/...`、`scripts/...`、`lib/...`、`package.json` 一律相对**该目录**;
@@ -24,9 +24,9 @@ harness 的插件兼容预检只审查 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-
 
 | 依赖 | 是否被预检审查 | 为什么 |
 |---|---|---|
-| `@deepseek-ai/dsh-client-ui-primitives` | **是** | 关闭图标(`src/client/invest/window-layer.tsx`)、`Menu`(`src/client/components/trading-header.tsx`)、模态面 `Modal` / `useModalLayer`(`activity-dialog`、`preferences-dialog`、向导/启动器/编辑器、下单抽屉、账户编辑与连接弹层)与偏好卡片里的下拉(`Menu` + `Button` + chevron 图标)/ 开关 `Switch`(`src/client/components/settings-card.tsx`)的**真实 value import**。范围 `>=0.2.0-rc.2`、`optional` |
+| `@deepseek-ai/dsh-client-ui-primitives` | **是** | 关闭图标(`src/client/invest/window-layer.tsx`)、`Menu`(`src/client/components/trading-header.tsx`)、模态面 `Modal` / `useModalLayer`(`activity-dialog`、`preferences-dialog`、向导/启动器/编辑器、下单抽屉、账户编辑与连接弹层)与偏好卡片里的下拉(`Menu` + `Button` + chevron 图标)/ 开关 `Switch`(`src/client/components/settings-card.tsx`)的**真实 value import**。范围 `>=0.2.2-rc.1`、`optional` —— 核心代码只用到 `0.2.0-rc.2` 就有的面,地板取套件最高的那一段(见下条) |
 | `@deepseek-ai/dsh-client-ui-dockkit` | **是** | 窗口停靠。范围 `>=0.2.0-rc.2`、`optional` |
-| `@deepseek-ai/dsh-client-ui-primitives`(自选插件) | **是** | 行菜单 / 更多 / 筛选 / 行模式 / 分组新建 / 分享菜单都用宿主的 `Menu`;右键菜单靠 `contextual` + `anchorPoint` 定位,这两个 API 从 `0.2.2-rc.1` 才有。表格设置弹层用宿主的 `Modal`(headless,portal / 遮罩 / Esc / 焦点归还归宿主;`Modal` 本身早于这个版本)。自选包的 peer 是 `>=0.2.2-rc.1`、`optional` —— 低于它的宿主上自选插件不满足预检(核心仍只用到 `0.2.0-rc.2` 就有的菜单面,不受影响)。 |
+| `@deepseek-ai/dsh-client-ui-primitives`(自选插件) | **是** | 行菜单 / 更多 / 筛选 / 行模式 / 分组新建 / 分享菜单都用宿主的 `Menu`;右键菜单靠 `contextual` + `anchorPoint` 定位,这两个 API 从 `0.2.2-rc.1` 才有。表格设置弹层用宿主的 `Modal`(headless,portal / 遮罩 / Esc / 焦点归还归宿主;`Modal` 本身早于这个版本)。自选包的 peer 是 `>=0.2.2-rc.1`、`optional`。**这条地板也是核心的**:npm 对 peer 只解析一个版本,而 `>=0.2.0-rc.2` 按 semver 的预发布规则匹配不到 `0.2.2-rc.x`,两段范围并存在空目录里直接 `ERESOLVE`;所以套件里声明 primitives 的包(核心 / 首页 / AI / infoway / 执行会话 UI)统一写 `>=0.2.2-rc.1` |
 | `@deepseek-ai/schemastery` | 否(不匹配 `dsh-*` 两族) | 提供 `Config` schema。同一实例要求 → 必须是 peer,而不是 dependency |
 | `react` / `react-dom` | 否 | 浏览器半的平台种子模块,由宿主 loader 提供 |
 
@@ -36,7 +36,7 @@ harness 的插件兼容预检只审查 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-
 而文档原文说这种跳过 "nothing is printed"**。
 
 ⚠️ **因此"探不到原语就给升级提示"这种降级在结构上做不到**：那时候还没有任何我们的代码在运行。
-能做的只有三件：① 范围下界选成"确实有这些原语的第一个版本"（`>=0.2.0-rc.2`）；
+能做的只有三件：① 范围下界选成"确实有这些原语的第一个版本"（套件里取最高那一段，`primitives` 是 `>=0.2.2-rc.1`）；
 ② 在这里与 README 里**写明**"低于该版本的宿主上本插件会静默不加载"（是宿主的行为，不是我们的）；
 ③ 巡检宿主发布，把范围维护当成例行事项。**用无上界的 `>=`，不要用 caret** ——
 参照项目 `DSH-better-sidebar` 的 12 个 `^0.2.0-rc.2` 在下一列（`0.3.0-rc.1`）实测全为 false。
