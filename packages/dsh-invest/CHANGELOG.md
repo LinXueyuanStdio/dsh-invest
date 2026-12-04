@@ -3,31 +3,7 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
-
-### Changed
-
-- **`/catalog/refresh` 改收结构化目标**：请求体为
-  `{targets:[{venue, marketType, assetClass?}], force?}`，单目标也可用
-  `?venue=&marketType=&assetClass=&force=1`；宿主按 slot 声明解析，不再接受
-  `venue:market` 拼好的 slot id。市场可以声明自己的 `assetClass`（腾讯的 ETF
-  市场声明 `etf`），slot 状态与目录行都按市场记账。
-- **数据读接口补结构化入口**：`/router/quote`、`/router/coverage` 接受
-  `venue` + `ticker` + `market`（`coverage` 原先会丢掉市场段）；`/lake/coverage`
-  接受 `venue`/`marketType`/`symbol`/`kind`/`tf` 五段；`/trading/instrument`
-  接受 `venue` + `ticker`。旧的 `instrument` / `seriesId` 串仍认。
-
-### Fixed
-
-- **安静的订阅不再被自己的存活看门狗每 45 秒判死**：看门狗原先拿 `refresh` 当探针，
-  而它只对实现了 `refresh` 的 kind 有效 —— 只订了 catalog 的页面（投资 tab 没打开时的
-  常态）永远换不来回帧，于是连接每 45 秒断一次、重连、重推整份目录快照。改成
-  `ping`/`pong`：宿主对 `ping` 无条件回 `pong`，任何 kind 都成立。
-- **通道重连后能重新自报就绪**：传输层已经回到 `open` 时新建的 lane 视图收不到
-  `open`（`subscribe` 只转发之后的状态变化），通道一直以为没连上，`ready` 不再重发。
-  现在构造时就绪的视图会在微任务里补报一次。
-
-## [0.5.0] - 2026-12-03
+## [0.5.0] - 2026-12-04
 
 ### Changed
 
@@ -49,6 +25,15 @@
 - **首页的插件更新检查挪到首屏之后**：第一次订阅只读本地 receipt，自动检查延迟 10 秒再问
   registry；手动检查（设置 → 关于、首页按钮重试）不受影响。此前首页挂载就发
   `/update-check`，宿主那次可能跑 `pnpm view`，首屏自己的数据请求会排在它后面。
+- **`/catalog/refresh` 改收结构化目标**：请求体为
+  `{targets:[{venue, marketType, assetClass?}], force?}`，单目标也可用
+  `?venue=&marketType=&assetClass=&force=1`；宿主按 slot 声明解析，不再接受
+  `venue:market` 拼好的 slot id。市场可以声明自己的 `assetClass`（腾讯的 ETF
+  市场声明 `etf`），slot 状态与目录行都按市场记账。
+- **数据读接口补结构化入口**：`/router/quote`、`/router/coverage` 接受
+  `venue` + `ticker` + `market`（`coverage` 原先会丢掉市场段）；`/lake/coverage`
+  接受 `venue`/`marketType`/`symbol`/`kind`/`tf` 五段；`/trading/instrument`
+  接受 `venue` + `ticker`。旧的 `instrument` / `seriesId` 串仍认。
 
 ### Added
 
@@ -151,6 +136,13 @@
   设了 `DSH_HOME` 也会落到 `~/.dsh`。现在走 `host/paths.ts` 的 `globalCacheDir()`，
   与其余全局库同一条规则：`$DSH_HOME/invest/cache/catalog.sqlite`（与工作区的
   `.dsh/invest/cache/` 同形）。
+- **安静的订阅不再被自己的存活看门狗每 45 秒判死**：看门狗原先拿 `refresh` 当探针，
+  而它只对实现了 `refresh` 的 kind 有效 —— 只订了 catalog 的页面（投资 tab 没打开时的
+  常态）永远换不来回帧，于是连接每 45 秒断一次、重连、重推整份目录快照。改成
+  `ping`/`pong`：宿主对 `ping` 无条件回 `pong`，任何 kind 都成立。
+- **通道重连后能重新自报就绪**：传输层已经回到 `open` 时新建的 lane 视图收不到
+  `open`（`subscribe` 只转发之后的状态变化），通道一直以为没连上，`ready` 不再重发。
+  现在构造时就绪的视图会在微任务里补报一次。
 
 ### Changed
 
