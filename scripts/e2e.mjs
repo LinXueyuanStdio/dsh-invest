@@ -18,7 +18,7 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -315,10 +315,40 @@ async function stopChild(child) {
   if (child.exitCode === null) child.kill('SIGKILL');
 }
 
+/**
+ * `artifacts/e2e/results-*` 每跑一次新增一个，trace 会连行情响应体一起录（GB 级）。
+ * 只留最近三次；十分钟内还在写的目录不碰（另一个会话可能正在跑）。
+ */
+async function pruneArtifactRuns(keep = 3) {
+  const dir = join(ROOT, 'artifacts', 'e2e');
+  let names;
+  try {
+    names = await readdir(dir);
+  } catch {
+    return 0;
+  }
+  const runs = [];
+  for (const name of names) {
+    // 不带后缀的 `results` 是 playwright.config.ts 的默认 outputDir，每次都用它。
+    if (!name.startsWith('results-')) continue;
+    const full = join(dir, name);
+    const info = await stat(full).catch(() => undefined);
+    if (info?.isDirectory() !== true) continue;
+    if (Date.now() - info.mtimeMs < 10 * 60_000) continue;
+    runs.push({ full, mtime: info.mtimeMs });
+  }
+  runs.sort((a, b) => b.mtime - a.mtime);
+  const stale = runs.slice(keep);
+  for (const one of stale) await rm(one.full, { recursive: true, force: true });
+  return stale.length;
+}
+
 /** 主流程。 */
 async function main() {
   const dshVersion = requireDsh();
   console.info(`[e2e] dsh: ${DSH} (${dshVersion})`);
+  const pruned = await pruneArtifactRuns();
+  if (pruned > 0) console.info(`[e2e] 已清理 ${pruned} 个旧产物目录（保留最近 3 次）`);
   const home = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
   /*
    * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
