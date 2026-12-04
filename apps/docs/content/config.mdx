@@ -14,6 +14,7 @@ description: Config schema 的字段、取值、默认值与说明。
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `colorScheme` | `cn` \| `intl` | 否 | 涨跌配色。默认 `cn`(红涨绿跌):自选、行情与投顾文案都按国内习惯写, 图表此前用 Vela 默认才显得是绿涨。切到 `intl` 只是把两个语义色对调。 |
+| `experienceImprovement` | `boolean` | 否 | 默认 `true`。只收集崩溃、渲染错误、卡顿、卡死、无响应与恶性 bug 等故障信息；不含账户、持仓、密钥或对话内容。 |
 | `externalLinkOpening` | `browser` \| `in-app` | 否 | 外部链接的打开方式。默认 `browser`:保持改造前的行为(系统浏览器新标签页), 也是「这个部署没有宿主浏览器 tab」时唯一能走通的那条路。 |
 | `injectInvestAction` | `boolean` | 否 | 默认 `true`。向 agent 注册 invest_action 工具；关闭后 agent 不能调用投资动作，界面功能不受影响。 |
 | `logLevel` | `off` \| `error` \| `warn` \| `info` \| `debug` | 否 | 默认 `info` |
