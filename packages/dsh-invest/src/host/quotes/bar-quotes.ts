@@ -52,8 +52,29 @@ export const FEED_QUOTE_SOURCE_ID = 'dsh-invest:feed';
  */
 export const QUOTE_LIVE_WINDOW_MS = 5 * 60_000;
 
-/** 分时取多少根。 */
-const SPARK_BARS = 48;
+/**
+ * 分时取多少根分钟线。
+ *
+ * A 股一天 240 分钟(4 小时),48 根只画得出 48 分钟 —— 走势图尾巴是断的。
+ */
+const SPARK_MINUTE_BARS = 240;
+
+/** 分钟线读不到时退到小时线,形状够用即可。 */
+const SPARK_HOURLY_BARS = 48;
+
+/** 沪深源:分时只画最后一个交易日。 */
+const CN_EQUITY_VENUE = /tencent|eastmoney|sina|cninfo|ths/i;
+
+/**
+ * 一个时间戳落在哪个**沪深交易日**。
+ *
+ * 沪深只有一个时区(UTC+8),按它切日界,不随宿主机器时区漂。
+ * @param time - epoch ms。
+ * @returns 日序号。
+ */
+function tradingDayOf(time: number): number {
+  return Math.floor((time + 8 * 3_600_000) / 86_400_000);
+}
 
 /**
  * 分钟线快照可以旧多久。
@@ -287,7 +308,7 @@ async function quoteOf(
    */
   const today = Math.floor(fetchedAt / DAY) * DAY;
   const [minuteRead, dailyRead, displayName] = await Promise.all([
-    readBars(feed, parsed, MINUTE, SPARK_BARS, '分钟线', warn, undefined, MINUTE_TTL_MS),
+    readBars(feed, parsed, MINUTE, SPARK_MINUTE_BARS, '分钟线', warn, undefined, MINUTE_TTL_MS),
     readBars(feed, parsed, DAILY, DAILY_LIMIT, '日线', warn, {
       from: today - DAILY_LOOKBACK_DAYS * DAY,
       to: today + DAY,
@@ -319,9 +340,21 @@ async function quoteOf(
    * 少一张走势图,不少一个价格,也不能拿日线收盘冒充分时。
    */
   const sparkRead = lastMinute === undefined
-    ? await readBars(feed, parsed, HOURLY, SPARK_BARS, '小时线', warn)
+    ? await readBars(feed, parsed, HOURLY, SPARK_HOURLY_BARS, '小时线', warn)
     : { ok: true as const, bars: minuteBars };
-  const spark = (sparkRead.ok ? sparkRead.bars : []).map((bar) => bar.close);
+  /*
+   * 腾讯 mkline 返回的是「最近 N 根」,收盘后/盘前会把上一交易日的尾盘一起带进来,
+   * 分时图会接出一段跨天的形状。沪深只保留最后一个交易日;加密 24 小时交易不裁。
+   */
+  const sparkBars = !sparkRead.ok
+    ? []
+    : CN_EQUITY_VENUE.test(parsed.venue)
+      ? (() => {
+        const lastDay = tradingDayOf(sparkRead.bars.at(-1)?.time ?? fetchedAt);
+        return sparkRead.bars.filter((bar) => tradingDayOf(bar.time) === lastDay);
+      })()
+      : sparkRead.bars;
+  const spark = sparkBars.map((bar) => bar.close);
   /*
    * 自选列的均价线：只在这一列真的来自 **1 分钟** bar 时给（小时线退路不给）。
    * VWAP 的定义与分时视图/详情页 tab 同一份 `vwapOf`。
