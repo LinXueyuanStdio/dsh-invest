@@ -16,6 +16,7 @@
  */
 
 import type { InstrumentId } from '../../shared/market/ids.ts';
+import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import {
   WATCHLIST_LIMITS,
   WATCHLIST_SCHEMA_VERSION,
@@ -351,6 +352,15 @@ function parseItems(
     }
     pairs.add(pair);
     membershipIds.add(id);
+    /*
+     * 旧文档没有 provider/ticker/market(设计之初只存了 instrumentId)。这里从
+     * instrumentId 拆一次补齐,读出来的文档就带结构化了;下一次写回时落盘,
+     * 之后报价与名字都直接用这三个字段,不再碰字符串。
+     */
+    const parts = parseInstrumentRef(instrumentId);
+    const provider = entry.provider === undefined ? parts?.venue : String(entry.provider).trim();
+    const ticker = entry.ticker === undefined ? parts?.ticker : String(entry.ticker).trim();
+    const market = entry.market === undefined ? parts?.market : String(entry.market).trim();
     items.push({
       ...(entry as unknown as WatchlistItem),
       id,
@@ -360,9 +370,9 @@ function parseItems(
       ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),
       ...(entry.note === undefined ? {} : { note: entry.note }),
       ...(entry.tags === undefined ? {} : { tags: entry.tags as readonly string[] }),
-      ...(entry.provider === undefined ? {} : { provider: String(entry.provider).trim() }),
-      ...(entry.ticker === undefined ? {} : { ticker: String(entry.ticker).trim() }),
-      ...(entry.market === undefined ? {} : { market: String(entry.market).trim() }),
+      ...(provider === undefined ? {} : { provider }),
+      ...(ticker === undefined ? {} : { ticker }),
+      ...(market === undefined ? {} : { market }),
       ...(entry.origin === undefined ? {} : { origin: entry.origin as 'manual' | 'dynamic' }),
       addedAt,
     });

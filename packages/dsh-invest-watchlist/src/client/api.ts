@@ -8,7 +8,7 @@
  * @module dsh-invest-watchlist/client/api
  */
 
-import type { WatchlistDocument, WatchlistFieldDecl, WatchlistOp, WatchlistQuote } from 'dsh-invest/client/service';
+import type { WatchlistQuoteTarget,  WatchlistDocument, WatchlistFieldDecl, WatchlistOp, WatchlistQuote } from 'dsh-invest/client/service';
 
 /** 最小 fetch 面(测试注入)。 */
 export interface FetchResponseLike {
@@ -209,7 +209,11 @@ export interface WatchlistApi {
     readonly patch?: Record<string, unknown>;
     readonly document?: WatchlistDocument;
   }): Promise<WriteResult>;
-  quotes(scope: WatchlistScopeKind, ids: readonly string[], fields?: readonly string[]): Promise<QuotesResult>;
+  /**
+   * 批量报价。`targets` 是结构化标的(venue/ticker/market),服务端不再解析
+   * `instrumentId`。
+   */
+  quotes(scope: WatchlistScopeKind, targets: readonly WatchlistQuoteTarget[], fields?: readonly string[]): Promise<QuotesResult>;
   /** 宿主能提供的自选字段目录；失败时抛错(调用方降级为不显示目录列)。 */
   fields(): Promise<readonly WatchlistFieldDecl[]>;
 }
@@ -483,15 +487,20 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
       };
     },
 
-    async quotes(scope, ids, fields) {
-      if (ids.length === 0) return { ok: true, quotes: [] };
-      const encoded = ids.map((id) => encodeURIComponent(id)).join(',');
-      const suffix = fields === undefined || fields.length === 0
-        ? ''
-        : `&fields=${fields.map((field) => encodeURIComponent(field)).join(',')}`;
-      const response = await send(query(scope, `/quotes?ids=${encoded}${suffix}`), {
-        method: 'GET',
-        headers: headersOf(),
+    async quotes(scope, targets, fields) {
+      if (targets.length === 0) return { ok: true, quotes: [] };
+      const response = await send(query(scope, '/quotes'), {
+        method: 'POST',
+        headers: headersOf({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          targets: targets.map((target) => ({
+            instrumentId: target.instrumentId,
+            venue: target.venue,
+            ticker: target.ticker,
+            ...(target.market === undefined ? {} : { market: target.market }),
+          })),
+          ...(fields === undefined || fields.length === 0 ? {} : { fields }),
+        }),
       });
       if (!response.ok) {
         return {

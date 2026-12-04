@@ -177,8 +177,8 @@ function baseDocument(): WatchlistDocument {
       { id: 'g2', name: '科技', parentId: null, order: 1 },
     ],
     items: [
-      { id: 'i-0', instrumentId: 'cn:0' as never, groupId: 'g1', order: 0, addedAt: 1 },
-      { id: 'i-1', instrumentId: 'cn:1' as never, groupId: 'g2', order: 0, addedAt: 1 },
+      { id: 'i-0', instrumentId: 'cn:0' as never, provider: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'i-1', instrumentId: 'cn:1' as never, provider: 'cn', ticker: '1', groupId: 'g2', order: 0, addedAt: 1 },
     ],
   };
 }
@@ -347,9 +347,10 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
           json: async () => ({ code: 'quote-failed', message: '行情后端挂了' }),
         };
       }
-      // 用 URL 解析而不是切字符串：服务端可能追加 `&scope=global`（全局自选）。
-      const rawIds = new URL(url, 'http://x').searchParams.get('ids') ?? '';
-      const ids = rawIds.split(',').filter(Boolean);
+      // 报价请求是 POST，标的集合在结构化 targets 里。
+      const requestBody = init?.body === undefined ? undefined : JSON.parse(String(init.body));
+      const ids = ((requestBody?.targets ?? []) as Array<{ instrumentId: string }>)
+        .map((target) => target.instrumentId);
       // 一批行情默认是「刚刚」的;要观察延迟/过期就按用例把 asOf 往前推。
       const fetchedAt = Date.now();
       return {
@@ -808,7 +809,7 @@ describe('顶栏', () => {
     makeFetch({
       ...baseDocument(),
       groups: [{ id: 'g1', name: '核心', parentId: null, order: 0 }],
-      items: [{ id: 'i-0', instrumentId: 'cn:0' as never, groupId: 'g1', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-0', instrumentId: 'cn:0' as never, provider: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 }],
     });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -3769,10 +3770,10 @@ function groupedDocument(): WatchlistDocument {
       { id: 'g2', name: '科技', parentId: null, order: 1 },
     ],
     items: [
-      { id: 'btc-binance', instrumentId: 'binance:BTCUSDT' as never, groupId: 'g1', order: 0, addedAt: 1 },
-      { id: 'btc-hl', instrumentId: 'hyperliquid:BTC' as never, groupId: 'g1', order: 1, addedAt: 1 },
-      { id: 'eth', instrumentId: 'binance:ETHUSDT' as never, groupId: 'g2', order: 0, addedAt: 1 },
-      { id: 'eur', instrumentId: 'fx:EURUSD' as never, groupId: 'g2', order: 1, addedAt: 1 },
+      { id: 'btc-binance', instrumentId: 'binance:BTCUSDT' as never, provider: 'binance', ticker: 'BTCUSDT', groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'btc-hl', instrumentId: 'hyperliquid:BTC' as never, provider: 'hyperliquid', ticker: 'BTC', groupId: 'g1', order: 1, addedAt: 1 },
+      { id: 'eth', instrumentId: 'binance:ETHUSDT' as never, provider: 'binance', ticker: 'ETHUSDT', groupId: 'g2', order: 0, addedAt: 1 },
+      { id: 'eur', instrumentId: 'fx:EURUSD' as never, provider: 'fx', ticker: 'EURUSD', groupId: 'g2', order: 1, addedAt: 1 },
     ],
   };
 }
@@ -4064,9 +4065,9 @@ function orderingDocument(): WatchlistDocument {
       { id: 'g3', name: '能源', parentId: null, order: 2 },
     ],
     items: [
-      { id: 'i-0', instrumentId: 'cn:0' as never, groupId: 'g1', order: 0, addedAt: 1 },
-      { id: 'i-1', instrumentId: 'cn:1' as never, groupId: 'g2', order: 0, addedAt: 1 },
-      { id: 'i-2', instrumentId: 'cn:2' as never, groupId: 'g3', order: 0, addedAt: 1 },
+      { id: 'i-0', instrumentId: 'cn:0' as never, provider: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'i-1', instrumentId: 'cn:1' as never, provider: 'cn', ticker: '1', groupId: 'g2', order: 0, addedAt: 1 },
+      { id: 'i-2', instrumentId: 'cn:2' as never, provider: 'cn', ticker: '2', groupId: 'g3', order: 0, addedAt: 1 },
     ],
   };
 }

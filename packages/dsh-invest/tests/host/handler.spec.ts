@@ -1114,7 +1114,11 @@ describe('自选接线', () => {
       expect(JSON.parse(await readFile(globalFile, 'utf8'))).toMatchObject({ items: [] });
 
       // 真实行情源:没有 `cn` 这个 venue 时明确失败,而不是返回模拟数字。
-      const quotes = await callAsync(handler, { url: '/watchlist/quotes?ids=cn:600519' });
+      const quotes = await callAsync(handler, {
+        url: '/watchlist/quotes',
+        method: 'POST',
+        body: JSON.stringify({ targets: [{ instrumentId: 'cn:600519', venue: 'cn', ticker: '600519' }] }),
+      });
       expect(quotes.statusCode).toBe(502);
       expect(json(quotes)['code']).toBe('quote-failed');
       expect(String(json(quotes)['message']).trim()).not.toBe('');

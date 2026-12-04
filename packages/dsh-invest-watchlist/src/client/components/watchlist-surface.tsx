@@ -2820,7 +2820,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       t,
       locale,
       loadQuotes: async (ids: readonly string[]) => {
-        const result = await api.quotes(props.scope.kind === 'global' ? 'global' : 'workspace', ids);
+        const byId = new Map((document?.items ?? []).map((item) => [String(item.instrumentId), item]));
+        const targets = ids.map((id) => {
+          const item = byId.get(id);
+          return {
+            instrumentId: id as never,
+            venue: item?.provider ?? '',
+            ticker: item?.ticker ?? '',
+            ...(item?.market === undefined ? {} : { market: item.market }),
+          };
+        }).filter((target) => target.venue !== '' && target.ticker !== '');
+        if (targets.length === 0) return [];
+        const result = await api.quotes(props.scope.kind === 'global' ? 'global' : 'workspace', targets);
         return result.ok ? result.quotes : [];
       },
       onPatch: (patch) => { void store.patch(patch); },

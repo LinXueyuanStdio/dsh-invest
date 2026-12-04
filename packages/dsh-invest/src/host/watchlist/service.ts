@@ -13,7 +13,6 @@
  */
 
 import type { InstrumentId } from '../../shared/market/ids.ts';
-import type { QuoteReadRow } from '../../shared/invest/quote.ts';
 import {
   WATCHLIST_HOST_FEATURES,
   WATCHLIST_LIMITS,
@@ -28,6 +27,7 @@ import {
   type WatchlistQuote,
   type WatchlistQuoteResult,
   type WatchlistQuoteSource,
+  type WatchlistQuoteTarget,
   type WatchlistReadResult,
   type WatchlistScope,
 } from '../../shared/watchlist.ts';
@@ -46,7 +46,7 @@ export interface WatchlistServiceOptions {
   /** 通用报价服务；缺省时 getQuotes 返回 quote-source-missing。 */
   quoteReader?: (
     scope: WatchlistScope,
-    rows: readonly QuoteReadRow[],
+    targets: readonly WatchlistQuoteTarget[],
     fields?: readonly string[],
   ) => Promise<WatchlistQuoteResult>;
 }
@@ -337,23 +337,22 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
         if (current.size === 0) listeners.delete(key);
       };
     },
-    async getQuotes(scope, instrumentIds, fields): Promise<WatchlistQuoteResult> {
-      if (instrumentIds.length === 0) return { ok: true, quotes: [] };
-      if (instrumentIds.length > WATCHLIST_LIMITS.quoteBatch) {
+    async getQuotes(scope, targets, fields): Promise<WatchlistQuoteResult> {
+      if (targets.length === 0) return { ok: true, quotes: [] };
+      if (targets.length > WATCHLIST_LIMITS.quoteBatch) {
         return {
           ok: false,
           code: 'quote-failed',
-          message: `一次最多查 ${String(WATCHLIST_LIMITS.quoteBatch)} 只标的(收到 ${instrumentIds.length})`,
+          message: `一次最多查 ${String(WATCHLIST_LIMITS.quoteBatch)} 只标的(收到 ${targets.length})`,
         };
       }
       if (options.quoteReader === undefined) {
         return { ok: false, code: 'quote-source-missing', message: '这个部署没有报价服务' };
       }
       try {
-        const rows: QuoteReadRow[] = instrumentIds.map((id) => ({ id: String(id) }));
-        const result = await options.quoteReader(scope, rows, fields);
+        const result = await options.quoteReader(scope, targets, fields);
         if (!result.ok) return result;
-        const wanted = new Set(instrumentIds.map(String));
+        const wanted = new Set(targets.map((target) => String(target.instrumentId)));
         const byId = new Map<string, WatchlistQuote>();
         for (const quote of result.quotes) {
           if (typeof quote !== 'object' || quote === null) continue;

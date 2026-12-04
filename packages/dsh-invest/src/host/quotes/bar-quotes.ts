@@ -425,46 +425,34 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
   return {
     id: FEED_QUOTE_SOURCE_ID,
     async quote(query: WatchlistQuoteQuery): Promise<readonly WatchlistQuote[]> {
-      if (query.instrumentIds.length === 0) return [];
+      if (query.targets.length === 0) return [];
+      /*
+       * 结构化目标必须已经拆好:venue/ticker 为空说明调用方没按契约传,直接报错,
+       * 而不是回退到字符串解析(那正是要被替换掉的老路径)。
+       */
+      const invalid = query.targets.find((target) => target.venue.trim() === '' || target.ticker.trim() === '');
+      if (invalid !== undefined) {
+        throw new Error(`instrumentId 不合法(应写成 venue[:market]:ticker):${String(invalid.instrumentId)}`);
+      }
       const hints = hintsFor(query.scope);
       const feed = await options.feed(hints);
       const fetchedAt = now();
       /*
-       * 文档里的条目带着加入时的 provider/market。读取期优先用它们:同一 ticker
-       * 可能同时是某 venue 的现货与永续,也可能在另一个源里是另一只票 —— 这不是
-       * 能从 `venue:ticker` 反推出来的。
+       * targets 已经是结构化的:venue/market/ticker 由自选文档给出,这里不再
+       * 从 instrumentId 字符串里解析。`instrumentId` 只用来对齐回包。
        */
-      const stored = new Map<string, { provider?: string; market?: string }>();
-      for (const item of query.items ?? []) {
-        stored.set(String(item.instrumentId), {
-          ...(item.provider === undefined ? {} : { provider: item.provider }),
-          ...(item.market === undefined ? {} : { market: item.market }),
-        });
-      }
-      /*
-       * 上游只认 ticker 的源(腾讯 A 股)会在 `name` 里只回代码。文档里的 labels
-       * 是显示缓存,正好补这一格 —— 接口把 labels 传进来就是为这个(code/name)。
-       */
-      const labels = query.labels;
-      const settled = await Promise.allSettled(query.instrumentIds.map(async (raw) => {
-        const id = String(raw);
-        /*
-         * 直接拿结构化的 venue/market/ticker:`VENUE[:MARKET]:TICKER` 的市场段在
-         * 这里拆掉,不再经过一层只切第一个冒号的包装函数。
-         */
-        const parsed = parseInstrumentRef(id);
-        if (parsed === undefined) throw new Error(`instrumentId 不合法(应写成 venue[:market]:ticker):${id}`);
-        const identity = stored.get(id);
-        const provider = identity?.provider?.trim();
-        const market = identity?.market?.trim();
+      const settled = await Promise.allSettled(query.targets.map(async (target) => {
+        const id = String(target.instrumentId);
         const quote = await quoteOf(feed, {
-          venue: provider === undefined || provider === '' ? parsed.venue : provider,
-          ticker: parsed.ticker.toUpperCase(),
-          ...(market !== undefined && market !== ''
-            ? { market }
-            : parsed.market === undefined ? {} : { market: parsed.market }),
+          venue: target.venue,
+          ticker: target.ticker,
+          ...(target.market === undefined ? {} : { market: target.market }),
         }, id, fetchedAt, warn, options.catalog);
-        const labelName = labels?.[id]?.name?.trim();
+        /*
+         * 上游只认 ticker 的源(腾讯 A 股)会在 `name` 里只回代码。文档里的 labels
+         * 是显示缓存,正好补这一格。
+         */
+        const labelName = query.labels?.[id]?.name?.trim();
         return labelName === undefined || labelName === ''
           ? quote
           : { ...quote, name: labelName };

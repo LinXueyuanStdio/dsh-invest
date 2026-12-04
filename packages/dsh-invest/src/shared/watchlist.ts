@@ -355,11 +355,25 @@ export type WatchlistScope =
   | { readonly kind: 'global' };
 
 /** 一次行情查询。 */
+/**
+ * 一次报价请求里的单个标的。
+ *
+ * 全部是**结构化字段**:调用方已经拆好 venue/market/ticker,报价来源不再从
+ * `instrumentId` 字符串里二次解析。`instrumentId` 只作为回包的对齐键。
+ */
+export interface WatchlistQuoteTarget {
+  readonly instrumentId: InstrumentId;
+  /** 行情来源 id(venue)。 */
+  readonly venue: string;
+  /** 源侧 ticker(不含 venue / 市场段)。 */
+  readonly ticker: string;
+  /** 规范市场键(`spot` / `linear-usdt` / …)。 */
+  readonly market?: string;
+}
+
 export interface WatchlistQuoteQuery {
   readonly scope: WatchlistScope;
-  readonly instrumentIds: readonly InstrumentId[];
-  /** 这个 scope 的文档里有哪些 membership(quote source 可据此补 code/name)。 */
-  readonly items?: readonly WatchlistItem[];
+  readonly targets: readonly WatchlistQuoteTarget[];
   readonly labels?: Readonly<Record<string, WatchlistLabel>>;
 }
 
@@ -498,7 +512,7 @@ export interface WatchlistHostService {
   /** 取行情;没有 source 时返回 `quote-source-missing`。 */
   getQuotes(
     scope: WatchlistScope,
-    instrumentIds: readonly InstrumentId[],
+    targets: readonly WatchlistQuoteTarget[],
     fields?: readonly string[],
   ): Promise<WatchlistQuoteResult>;
 }
