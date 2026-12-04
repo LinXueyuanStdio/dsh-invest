@@ -16,6 +16,9 @@
 | `06-paper.spec.ts` | 策略行 → Executor Session → 选 paper 执行器/资金 → 开始 | 执行会话页出现 Stop、五个视图都在、状态是 running；没有 1970 这种坏日期 | `journey-paper.png` |
 | `07-review.spec.ts` | 从策略列表打开 paper 会话 → 交易详情 / 订单历史 / 成交历史 | 权益与「至少需要两个样本」的曲线说明；订单/成交空态都有下一步；不是空白表 | `journey-review-trade.png`、`journey-review-orders.png`、`journey-review-fills.png` |
 | `08-hot-list.spec.ts` | 首页「热榜」→ 快速连切到最远的类目再切回 | 只预取相邻类目时，快速切换的落点仍有行 / 可见加载标签 / 可重试失败说明之一；不是空卡，也没有「数据面未就绪」这种内部词 | `journey-ranking.png` |
+| `09-template-watch.spec.ts` **（fixme）** | 首跑 → 选 cn/watch → 模板卡「盯住一只票」→ 600519 日线 + MA → 我的 → 自动化任务 | 价格触发器「等待中」；`onboarding.json` 的 `templates` 记住已跑过的卡 | `journey-template-watch.png` |
+| `10-template-paper.spec.ts` **（fixme）** | 首跑 → 选 crypto/paper-trade → 模板卡「先纸面盘跑一周」→ paper 会话 | 会话运行中，`.dsh/invest/strategies/<slug>/sessions/<slug>/` 落盘 | `journey-template-paper.png` |
+| `11-template-chart.spec.ts` **（fixme）** | 首跑 → 选 crypto/research → 模板卡「一句话出图」→ BB + MACD + 画线 | `chart.json` 里有两条指标与一条画线 | `journey-template-chart.png` |
 
 ## 跑
 
@@ -34,6 +37,10 @@ DSH_E2E_GREP='US-44' pnpm run e2e:run
 `07` 用 host 路由种一条 paper 执行会话（创建轨迹由 05/06 覆盖），不需要真实模型凭据。
 
 ## 已知边界
+
+- `09`–`11` 是营销漏斗三张模板卡的验收故事，当前标成 `fixme`：引导页第三屏、`templates`
+  状态、价格触发器与「写指标脚本」的脚本化模型回合都还没实现。等对应实现落地后去掉
+  `fixme`，它们就是 `e2e/journey` 里的可跑故事。
 
 - 「装包」本身由 `scripts/e2e.mjs` 的 `dsh plugin add` 完成；`01` 钉的是装完后的
   可观察结果（入口、七个页面、health），不是再点一遍安装。
