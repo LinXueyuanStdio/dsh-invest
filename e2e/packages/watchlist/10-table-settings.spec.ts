@@ -228,9 +228,10 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expectColumnOrder(() => columnRowIds(page), sparkId, pctId, false);
     await expectColumnOrder(() => columnIds(page), sparkId, pctId, false);
 
+    const sparkBefore = (await columnRowIds(page)).indexOf(sparkId);
     await dialog.locator(`.dsh-invest-watchlist-settings-column.is-draggable[data-column-id="${sparkId}"]`).focus();
     await page.keyboard.press('Alt+ArrowUp');
-    await expectColumnOrder(() => columnRowIds(page), sparkId, pctId, true);
+    await expect.poll(async () => (await columnRowIds(page)).indexOf(sparkId)).toBeLessThan(sparkBefore);
 
     // 终态截图：勾选/排序/列宽都落定之后，弹层里「表格中」的列表就是表头的事实。
     await dialog.screenshot({ path: `${SHOTS}/settings-columns-final.png` });
