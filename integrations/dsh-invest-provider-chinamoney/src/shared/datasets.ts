@@ -1,0 +1,59 @@
+/**
+ * `chinamoney:repo-fixing` 的身份、参数与载荷契约（纯常量与类型）。
+ *
+ * 回购定盘利率是**按日的一条横截面时间序列**：一天一行、三个期限（FR001 / FR007 / FR014），
+ * 没有标的与周期轴，所以走 `ctx.invest.provideDatasets` 而不是 venue。
+ *
+ * 上游是官网数据栏目的静态 CSV（无鉴权、按日更新），判据见
+ * `docs/superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md` §12。
+ *
+ * @module dsh-invest-provider-chinamoney/shared/datasets
+ */
+
+/** 银行间回购定盘利率。 */
+export const REPO_FIXING_DATASET = 'chinamoney:repo-fixing';
+
+/** 上游主机。 */
+export const CHINAMONEY_BASE = 'https://www.chinamoney.com.cn';
+
+/** 数据文件挂在这个栏目下；带上它，别让上游按外链处理。 */
+export const REFERER = 'https://www.chinamoney.com.cn/chinese/bkfrr/';
+
+/** 出站 UA。 */
+export const USER_AGENT = 'dsh-invest-provider-chinamoney/0.1 (+https://github.com/LinXueyuanStdio/dsh-invest)';
+
+/** 日频数据一天只更新一次；6 小时足够。 */
+export const MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/** 两个口径。 */
+export const REPO_KINDS = ['FR', 'FDR'] as const;
+
+/** 口径：FR = 全市场，FDR = 银银间。 */
+export type RepoKind = (typeof REPO_KINDS)[number];
+
+/** 行数下限 / 上限 / 缺省。缺省正好是 FDR 的一年（实测 249 行）。 */
+export const LIMIT_MIN = 1;
+export const LIMIT_MAX = 2000;
+export const LIMIT_DEFAULT = 250;
+
+/** 每个口径一个文件。 */
+export const REPO_KIND_FILES: Readonly<Record<RepoKind, string>> = {
+  FR: 'frr-chrt.csv',
+  FDR: 'fdr-chrt.csv',
+};
+
+/** 一条回购定盘利率，单位 %。 */
+export interface RepoFixingRow {
+  /** 交易日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  readonly r001: number;
+  readonly r007: number;
+  readonly r014: number;
+}
+
+/** 载荷。 */
+export interface RepoFixingPayload {
+  readonly kind: RepoKind;
+  /** 按日期**升序**；`limit` 取的是最近的 N 个交易日。 */
+  readonly rows: readonly RepoFixingRow[];
+}
