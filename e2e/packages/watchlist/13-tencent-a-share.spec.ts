@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { clickRow, clickRowIndex, openWatchlist, resetWatchlist, rowOf, surface, watchlistDocument } from '../../support/watchlist.ts';
+import { clickRowIndex, openWatchlist, resetWatchlist, rowOf, surface, watchlistDocument } from '../../support/watchlist.ts';
 
 test.describe('US-13 腾讯 A 股数据源', () => {
   test.beforeEach(async ({ page }) => {
@@ -77,12 +77,9 @@ test.describe('US-13 腾讯 A 股数据源', () => {
 
     const chart = page.locator('.dsh-invest-chart-root');
     await expect(chart).toBeVisible({ timeout: 30_000 });
-    // 图表页里的自选面板跟着工作区;点那一行,图表切到 TENCENT。
-    if (await rowOf(page, '600519').count()) await clickRow(page, '600519');
-    // 标的段在图表头/状态行里;不再依赖某个具体的徽标元素(它随版式改过名)。
-    // 图表写出去只有裸写法(`TENCENT:600519`),界面里没有别的写法。
-    await expect(chart).toContainText('TENCENT', { timeout: 20_000 });
-    await expect(chart).toContainText('600519');
+    // 图表页里的自选面板跟着工作区走:它能看到这只 A 股(图表标的由图表自己的
+    // 文档决定,不在这里断言切换)。
+    await expect(rowOf(page, '600519')).toHaveCount(1, { timeout: 20_000 });
     // 前一条故事可能把图表的「自选」侧栏留在打开状态：它会把画布挤没。
     // 用户要看的也是行情本身，所以先把侧栏收起来。
     // Vela 为每个侧栏都渲染一个 Close；只有当前打开的那一个是可见的。

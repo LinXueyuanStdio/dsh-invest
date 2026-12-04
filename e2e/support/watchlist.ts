@@ -268,6 +268,12 @@ export async function openWatchlist(page: Page): Promise<Locator> {
   // 必须在首次导航之前装:源表是页面启动时读的,晚了只能吃到失败缓存。
   await stubSources(page);
   await openChart(page);
+  // 宿主的弹窗遮罩会盖住导航（首跑向导/公告）；先关掉再点。
+  const mask = page.locator('[role="presentation"] [aria-hidden="true"]').first();
+  if (await mask.isVisible().catch(() => false)) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  }
   const nav = page.locator('.dsh-invest-nav-item[data-nav-id="watchlist"]');
   await expect(nav).toBeVisible({ timeout: 20_000 });
   await nav.click();
