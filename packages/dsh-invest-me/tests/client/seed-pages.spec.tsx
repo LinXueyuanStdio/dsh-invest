@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, type ReactElement } from 'react';
-import type { InvestUpdateFace, RuntimeSnapshot } from 'dsh-invest/client/service';
+import type { InvestUpdateFace } from 'dsh-invest/client/service';
 import { createAboutPage } from '../../src/client/seed/about-page.tsx';
 import { createDataPage } from '../../src/client/seed/data-page.tsx';
 import { createDiagnosticsPage } from '../../src/client/seed/diagnostics-page.tsx';
@@ -55,44 +55,9 @@ function makeUpdate(overrides: Partial<{ phase: string; installed: string; lates
 }
 
 
-/** 造一份运行详情。 */
-function makeRuntime(): RuntimeSnapshot {
-  return {
-    ok: true,
-    sampledAt: '2026-11-30T00:00:00.000Z',
-    process: {
-      pid: 42,
-      cpu: { userMs: 1000, systemMs: 500, totalMs: 1500, percent: 0.4, cores: 8, load: [1.5, 0.5, 0.25] },
-      memory: {
-        rss: 128 * 1024 * 1024,
-        heapUsed: 64 * 1024 * 1024,
-        heapTotal: 96 * 1024 * 1024,
-        external: 2 * 1024 * 1024,
-        arrayBuffers: 0,
-      },
-      uptimeMs: 3_600_000,
-      startedAt: '2026-11-29T23:00:00.000Z',
-      node: 'v22.0.0',
-      platform: 'darwin',
-      arch: 'arm64',
-    },
-    disk: { path: '/ws', totalBytes: 500 * 1024 ** 3, freeBytes: 120 * 1024 ** 3 },
-    plugin: {
-      version: '0.4.0',
-      build: '2026-11-29T18:00:00.000Z',
-      code: { hostBytes: 3 * 1024 * 1024, clientBytes: Math.round(5.8 * 1024 * 1024), totalBytes: Math.round(8.8 * 1024 * 1024) },
-      data: { workspaceBytes: 3 * 1024 * 1024, globalBytes: Math.round(21.6 * 1024 * 1024), totalBytes: Math.round(24.6 * 1024 * 1024) },
-      counts: { routes: 10, actions: 4, venues: 3 },
-    },
-  };
-}
-
-/** 造关于页,默认给一份成功的运行详情。 */
-function makeAbout(
-  store: ValueStore<InvestUpdateFace | undefined>,
-  readRuntime: () => Promise<RuntimeSnapshot> = async () => makeRuntime(),
-) {
-  return createAboutPage(store, fallbackTranslate, { readRuntime });
+/** 造关于页。 */
+function makeAbout(store: ValueStore<InvestUpdateFace | undefined>) {
+  return createAboutPage(store, fallbackTranslate);
 }
 
 afterEach(() => {
@@ -138,7 +103,7 @@ describe('更新与关于', () => {
     const fallback = mount(createElement(makeAbout(standalone), pageProps({}) as never));
     await flush();
     expect(fallback.query('.dsh-invest-me-about-name b')?.textContent).toBe('dsh-invest');
-    expect(fallback.query('.dsh-invest-me-about-name span')?.textContent).toBe('v0.4.0');
+    expect(fallback.query('.dsh-invest-me-about-name span')?.textContent).toBe('—');
     fallback.unmount();
   });
 
@@ -166,66 +131,10 @@ describe('更新与关于', () => {
     const view = mount(createElement(Page, pageProps({}) as never));
     await flush();
     expect(view.text()).toContain('no update capability');
-    expect(view.text()).toContain('Runtime');
     expect(view.queryAll('button')).toHaveLength(1); // 只剩返回
     view.unmount();
   });
 
-  it('运行详情显示 CPU/内存/存储/版本/环境/启动时间/插件占用', async () => {
-    const store = createValueStore<InvestUpdateFace | undefined>(makeUpdate());
-    const Page = makeAbout(store);
-    const view = mount(createElement(Page, pageProps({}) as never));
-    await flush();
-    const text = view.text();
-    expect(text).toContain('0.4%');
-    expect(text).toContain('8 cores');
-    expect(text).toContain('128 MB');
-    expect(text).toContain('heap 64 MB / 96 MB');
-    expect(text).toContain('120 GB free of 500 GB');
-    expect(text).toContain('v0.4.0');
-    expect(text).toContain('Node v22.0.0 · darwin arm64');
-    expect(text).toContain('1h 0m');
-    expect(text).toContain('Code 8.8 MB');
-    expect(text).toContain('Data 24.6 MB');
-    expect(text).toContain('10 routes · 4 actions · 3 venues');
-    for (const field of ['cpu', 'memory', 'storage', 'version', 'environment', 'started', 'plugin']) {
-      expect(view.query(`[data-field="${field}"]`), field).not.toBeNull();
-    }
-    view.unmount();
-  });
-
-  it('运行详情 404 时提示重启,而不是只说不可用', async () => {
-    const store = createValueStore<InvestUpdateFace | undefined>(makeUpdate());
-    const Page = createAboutPage(store, fallbackTranslate, {
-      readRuntime: async () => { throw new Error('runtime-http-404'); },
-    });
-    const view = mount(createElement(Page, pageProps({}) as never));
-    await flush();
-    expect(view.text()).toContain('Restart DSH to load runtime details');
-    view.unmount();
-  });
-
-  it('运行详情读取失败显示重试;重试成功后画出字段', async () => {
-    const store = createValueStore<InvestUpdateFace | undefined>(makeUpdate());
-    let calls = 0;
-    const readRuntime = vi.fn(async () => {
-      calls += 1;
-      if (calls === 1) throw new Error('offline');
-      return makeRuntime();
-    });
-    const Page = createAboutPage(store, fallbackTranslate, { readRuntime });
-    const view = mount(createElement(Page, pageProps({}) as never));
-    await flush();
-    expect(view.text()).toContain('Runtime details unavailable');
-    await flush(() => {
-      const button = [...view.queryAll('button')].find((one) => one.textContent === 'Retry');
-      (button as HTMLElement | undefined)?.click();
-    });
-    await flush();
-    expect(readRuntime).toHaveBeenCalledTimes(2);
-    expect(view.text()).toContain('0.4%');
-    view.unmount();
-  });
 });
 
 describe('数据目录', () => {

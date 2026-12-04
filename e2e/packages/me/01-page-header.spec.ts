@@ -54,18 +54,6 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
       if (id === 'schedule') {
         await expect(header.locator('.dsh-invest-page-actions button')).toBeVisible();
       }
-      if (id === 'about') {
-        await expect(stack.getByTestId('about-runtime')).toBeVisible({ timeout: 20_000 });
-        for (const field of ['cpu', 'memory', 'storage', 'version', 'environment', 'started', 'plugin']) {
-          await expect(stack.locator(`[data-field="${field}"]`)).toBeVisible({ timeout: 20_000 });
-        }
-        await expect(stack.locator('[data-field="cpu"]')).toContainText(/%/);
-        await expect(stack.locator('[data-field="plugin"]')).toContainText(/routes|路由/);
-        await stack.locator('[data-testid="about-runtime"]').scrollIntoViewIfNeeded();
-        await page.waitForTimeout(200);
-        await stack.screenshot({ path: testInfo.outputPath('me-about-runtime.png') });
-        await stack.locator('.dsh-invest-page-stack-body').evaluate((node) => { node.scrollTop = 0; });
-      }
       const facts = await headerFacts(page);
       expect(facts.position).toBe('sticky');
       expect(facts.hasBackIcon).toBe(true);
@@ -126,13 +114,6 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
       if (id === 'about' || id === 'schedule') {
         await page.waitForTimeout(450);
         await page.screenshot({ path: testInfo.outputPath(`me-dark-${id}.png`), fullPage: true });
-      }
-      if (id === 'about') {
-        const stack = page.locator('.dsh-invest-page-stack').last();
-        await expect(stack.locator('[data-field="plugin"]')).toBeVisible({ timeout: 20_000 });
-        await stack.getByTestId('about-runtime').scrollIntoViewIfNeeded();
-        await page.waitForTimeout(200);
-        await stack.screenshot({ path: testInfo.outputPath('me-dark-about-runtime.png') });
       }
       await page.keyboard.press('Escape');
       await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 10_000 });
