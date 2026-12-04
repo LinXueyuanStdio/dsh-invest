@@ -76,7 +76,7 @@ function anchored(bar: OHLCV, previousClose: number, half: number): IntradayBar 
 }
 
 /** barTransform：只改 high/low 的对称范围，close/时间/量原样保留。 */
-const intradayBars = {
+export const intradayBarTransform = {
   full: (raw: readonly OHLCV[]): OHLCV[] => {
     const previousClose = previousCloseOf(raw);
     if (previousClose === undefined || raw.length === 0) return [...raw];
@@ -169,7 +169,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
     `${i18n.t(LABELS.low)} ${formatNumber(last.low)}`,
     `${i18n.t(LABELS.volume)} ${formatCompact(volume)}`,
   ];
-  context.fillText(facts.join('   '), 6, top + 26, Math.max(10, width - 12));
+  context.fillText(facts.join('   '), 6, top + 46, Math.max(10, width - 12));
   context.restore();
 
   // 量柱。
@@ -297,7 +297,7 @@ export function registerIntradayVela(): void {
     id: INTRADAY_PRICE_STYLE,
     label: LABELS.title,
     basePainting: 'none',
-    barTransform: intradayBars,
+    barTransform: intradayBarTransform,
     supports: (facts) => facts.ohlc !== false,
   });
   registerRendererLayer({

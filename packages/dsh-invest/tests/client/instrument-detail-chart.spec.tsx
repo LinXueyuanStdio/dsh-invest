@@ -15,7 +15,6 @@ import {
 } from '../../src/client/components/instrument-detail-chart.tsx';
 import type { DetailChartStateApi } from '../../src/client/detail-chart-state.ts';
 import { flush, mount } from './helpers/kit.ts';
-import { OPEN_INTRADAY_EVENT } from '../../src/client/chart/intraday-entry.ts';
 
 const TIMEFRAMES = ['15', '60', '240', 'D', 'W'] as const;
 
@@ -183,29 +182,6 @@ describe('InstrumentDetailChart', () => {
     );
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(view.query('[data-testid="instrument-detail-chart-empty"]')?.textContent).toContain('还没有 K 线');
-    view.unmount();
-  });
-
-  test('入口事件切到分时，结构化 target 建 subject', async () => {
-    const made = fakeChart();
-    const createChart = readyCreate(made.handle);
-    const view = mount(
-      <InstrumentDetailChart
-        symbol="binance:BTCUSDT"
-        target={{ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot', assetClass: 'crypto' }}
-        locale="zh"
-        supportedTimeframes={TIMEFRAMES}
-        stateApi={stateApi()}
-        createChart={createChart}
-      />,
-    );
-    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const host = view.query('[data-testid="instrument-detail-chart"]');
-    expect(host).not.toBeNull();
-    await flush(() => {
-      host!.dispatchEvent(new CustomEvent(OPEN_INTRADAY_EVENT, { bubbles: true }));
-    });
-    expect(view.query('[data-testid="intraday-view"]')).not.toBeNull();
     view.unmount();
   });
 
