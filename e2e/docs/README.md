@@ -7,6 +7,13 @@
 
 正文用 `./_screenshots/NN-<slug>.png` 引用，Blume 构建时会压成 WebP。编号和页面一一对应，不要重排。
 
+取景：在**全屏**投资面板里拍（右栏默认只占半窗，另一半是空的聊天区），并按界面裁切到
+`.dsh-invest-app` / 设置对话框 / 详情面板。图表、自选、策略、首页与一级导航另有
+`--medium.png`（1024px）与 `--narrow.png`（390px）两档，正文用 `<Columns cols={2}>` 并排展示。
+
+`apps/docs/scripts/check-screenshots.mjs` 核对 spec / 页面 / 图片三方对齐；首页两篇
+（`01` / `15`）的东财卡片源不可达时先 `test.skip`，恢复后去掉跳过即可重拍。
+
 | spec | 页面 | 截什么 |
 | --- | --- | --- |
 | `01-quickstart` | `index.mdx` | 投资首页 |

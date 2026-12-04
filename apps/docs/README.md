@@ -73,6 +73,8 @@ DSH_E2E_PATH=e2e/docs pnpm run e2e:run            # 已构建过，只重跑截�
 
 需要 `dsh` 在 PATH、本机 Chrome、公网行情。截图是文档资产，会提交进仓库；普通 e2e 证据仍只落在 `artifacts/`。
 
+宽屏用基名，响应式页面另有两档 `--medium.png`（1024px）/ `--narrow.png`（390px），正文用 `<Columns cols={2}>` 并排展示。`check:screenshots` 核对 spec / 页面 / 图片三方对齐，CI 在构建前跑它和 `validate`。
+
 ## 部署参数
 
 | 变量 | 默认 | 作用 |

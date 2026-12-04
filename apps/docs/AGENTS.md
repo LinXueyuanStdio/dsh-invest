@@ -15,13 +15,15 @@
 
 ## 截图
 
-`e2e/docs/` 每篇 md 一个截图 spec，编号与 `content/_screenshots/NN-slug.png` 对应；正文用 `./_screenshots/NN-slug.png` 引用。改页面文案时不要重命名编号；重拍跑：
+`e2e/docs/` 每篇 md 一个截图 spec，编号与 `content/_screenshots/NN-slug.png` 对应；正文用 `./_screenshots/NN-slug.png` 引用。宽屏用基名，另外两档是 `--medium.png` / `--narrow.png`（首页、图表、自选、策略、一级导航），正文用 `<Columns cols={2}>` 并排展示。改页面文案时不要重命名编号；重拍跑：
 
 ```bash
 DSH_E2E_PATH=e2e/docs pnpm run e2e:run
 ```
 
 截图是文档资产，会提交；不要手改图片内容。生成页里的 `<Frame>` 由 `gen-reference.mjs` 注入，手改会被覆盖。
+
+首页两篇（`index` / `page-tabs`）的截图依赖东财卡片，本机不可达时先跳过，等源恢复后重拍。
 
 ## 生成文件不要手改
 
@@ -56,6 +58,7 @@ config.mdx
 
 ```bash
 pnpm --filter dsh-invest-docs gen:reference
+pnpm --filter dsh-invest-docs check:screenshots
 pnpm --filter dsh-invest-docs validate
 pnpm --filter dsh-invest-docs build
 ```
@@ -66,7 +69,7 @@ pnpm --filter dsh-invest-docs build
 pnpm --filter dsh-invest-docs check:reference
 ```
 
-`validate` 会抓坏链；`build` 会抓 MDX 语法。两者都过才算完。
+`validate` 会抓坏链；`build` 会抓 MDX 语法。`check:screenshots` 核对 spec / 页面 / 图片三方对齐（每张基图恰好被一篇页面引用，不能有孤儿图或变体缺基图）。
 
 ## 不要动
 
