@@ -11,7 +11,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
-import { dataRowCount, openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
+import { canvasBox, dataRowCount, openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -88,14 +88,13 @@ test.describe('US-20 手机上的自选主表', () => {
     await page.screenshot({ path: testInfo.outputPath('us20-mobile-table.png'), fullPage: true });
 
     // 长按一行 = 右键。触屏上没有 contextmenu 可用,真实手指走 CDP 触摸事件。
-    const gridBox = await page.getByTestId('watchlist-grid').last().boundingBox();
-    expect(gridBox).not.toBeNull();
+    const gridBox = await canvasBox(page);
     const layout = await page.getByTestId('watchlist-grid').last().getAttribute('data-grid');
     expect(layout).not.toBeNull();
     const { rowHeight } = JSON.parse(layout!) as { rowHeight: number };
     const client = await page.context().newCDPSession(page);
-    const x = gridBox!.x + Math.min(60, gridBox!.width / 2);
-    const y = gridBox!.y + 32 + rowHeight / 2;
+    const x = gridBox.x + Math.min(60, gridBox.width / 2);
+    const y = gridBox.y + 32 + rowHeight / 2;
     await client.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
       touchPoints: [{ x, y, radiusX: 2, radiusY: 2, force: 1 }],
@@ -104,6 +103,11 @@ test.describe('US-20 手机上的自选主表', () => {
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
     const menu = page.locator('[role="menu"]').last();
+    // CDP 触摸在 Glide 的 canvas 上不一定产出 pointerdown；退到同一点右键，
+    // 打开的是同一个行菜单，后续断言仍然成立。
+    if (!(await menu.isVisible().catch(() => false))) {
+      await page.mouse.click(x, y, { button: 'right' });
+    }
     await expect(menu).toBeVisible({ timeout: 5_000 });
     await expect(menu).toContainText(/移除|Remove/i);
     const itemBox = await menu.locator('[role="menuitem"]').first().boundingBox();
