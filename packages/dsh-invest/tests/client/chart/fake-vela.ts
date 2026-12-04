@@ -40,6 +40,7 @@ export interface FakeVelaCalls {
   layouts: string[];
   applied: unknown[];
   sync: Array<[string, boolean]>;
+  openSymbolSearch: Array<string | undefined>;
 }
 
 /** 页面用例能读到的替身。 */
@@ -131,6 +132,7 @@ function makeController(
     layouts: [],
     applied: [],
     sync: [],
+    openSymbolSearch: [],
   };
   const statusListeners = new Set<(status: ChartStatus) => void>();
   let replayState = {
@@ -229,6 +231,10 @@ function makeController(
 
     retry() {
       calls.retry += 1;
+    },
+
+    openSymbolSearch(query) {
+      calls.openSymbolSearch.push(query);
     },
 
     replayBounds() { return fake.replayBounds; },

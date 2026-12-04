@@ -42,6 +42,7 @@ import type {
   SerializedDrawing,
   ScriptingEngine,
 } from '@luxalgo/vela';
+import { timeframeLabel } from '@luxalgo/vela/widget';
 import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
 import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import { INTRADAY_PRICE_STYLE } from './intraday-vela.ts';
@@ -525,6 +526,19 @@ export interface VelaControllerOptions {
    */
   readonly onMarketChange?: (symbol: string, timeframe: string, instrument?: ChartInstrument) => void;
 
+  /**
+   * 源不接受当前周期、宿主按 Vela 给的最近档位退档时上报。
+   *
+   * Vela 只发 `data:unavailable`，退档是宿主的事（见它的 `data:unavailable`
+   * 文档：the chart never changes its timeframe by itself）。
+   */
+  readonly onTimeframeFallback?: (info: {
+    readonly requested: string;
+    readonly fallback: string;
+    readonly requestedLabel: string;
+    readonly fallbackLabel: string;
+  }) => void;
+
 }
 
 /**
@@ -984,6 +998,28 @@ export function createVelaController(
     ];
     // 首次挂载可能已经错过 load:end;给一个短兜底,不把页面钉在加载中。
     armFallback(1500);
+    const statusCell = cell;
+    offs.push(chart.on('data:unavailable', (event) => {
+      if (event.reason !== 'timeframe') return;
+      if (statusFallback !== undefined) clearTimeout(statusFallback);
+      statusFallback = undefined;
+      const fallback = event.default;
+      if (fallback === undefined || fallback === '' || fallback === event.timeframe) {
+        emitStatus({ kind: 'unavailable', message: event.timeframe, cause: 'timeframe' });
+        return;
+      }
+      options.onTimeframeFallback?.({
+        requested: event.timeframe,
+        fallback,
+        requestedLabel: timeframeLabel(event.timeframe),
+        fallbackLabel: timeframeLabel(fallback),
+      });
+      try {
+        statusCell.setTimeframe(fallback);
+      } catch {
+        emitStatus({ kind: 'unavailable', message: event.timeframe, cause: 'timeframe' });
+      }
+    }));
     statusOff = () => {
       if (statusFallback !== undefined) clearTimeout(statusFallback);
       statusFallback = undefined;

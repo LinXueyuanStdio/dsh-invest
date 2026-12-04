@@ -109,6 +109,7 @@ export const DICT_ZH = {
   'settings.open': '打开设置',
 
   'chart.action.retry': '重试',
+  'chart.action.pickSymbol': '换标的',
   'chart.alt.pick': '换一个数据源：',
   'chart.alt.source': '{source}（{ticker}）',
   'chart.status.loading': '加载中',
@@ -136,6 +137,7 @@ export const DICT_ZH = {
   'chart.intraday.refresh': '刷新',
   'chart.status.initFailed': '图表无法启动',
   'chart.status.unresolved': '找不到 {symbol}',
+  'chart.status.timeframe': '这个源没有该周期',
   'chartTabs.menu': '图表菜单',
   'chartTabs.newTab': '新建标签页',
   'chartTabs.closeTab': '关闭 {name}',
@@ -243,6 +245,7 @@ export const DICT_ZH = {
   'chart.document.backup': '已用备份',
   'chart.document.degraded': '文档损坏,已用默认值',
   'chart.status.detail': '{message}',
+  'chart.notice.timeframeFallback': '这个源没有 {from} 周期，已切到 {to}',
   'chart.notice.restoreFailed': '图上的画线/指标未能恢复:{reason}',
   'chart.notice.saveFailed': '画线未能保存:{message}',
   'chart.notice.drawingsDisabled': '文档未读到,画线暂不保存(刷新重试)',

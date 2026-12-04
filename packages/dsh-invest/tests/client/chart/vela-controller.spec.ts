@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   chart: undefined as unknown,
   created: 0,
   options: undefined as unknown,
+  cell: undefined as unknown,
 }));
 
 vi.mock('@luxalgo/vela/workspace', () => {
@@ -24,7 +25,9 @@ vi.mock('@luxalgo/vela/workspace', () => {
         chart: state.chart,
         symbol: (opts as { readonly symbol?: string } | undefined)?.symbol,
         setReplayWatermarkVisible: vi.fn(),
+        setTimeframe: vi.fn(),
       };
+      state.cell = this.cellValue;
       const replayState = {
         active: false, playing: false, cursorTime: null as number | null,
         remaining: 0, nextTime: null as number | null, intervalMs: 1000,
@@ -208,6 +211,39 @@ describe('指标与图表类型事件', () => {
 
     controller.destroy();
     expect(state.created).toBe(1);
+  });
+});
+
+describe('数据源拒绝周期', () => {
+  it('按 Vela 给的最近档位退档并上报，不落到通用空态', () => {
+    const fake = fakeChart();
+    state.chart = fake.chart;
+    const onFallback = vi.fn();
+    const onStatus = vi.fn();
+    const controller = createVelaController(document.createElement('div'), {
+      theme: 'light',
+      providers: {},
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '1',
+      onTimeframeFallback: (info: unknown) => { onFallback(info); },
+    });
+    controller.mount(document.createElement('div'));
+    controller.onStatus(onStatus);
+
+    fake.chart.emit('data:unavailable', {
+      symbol: 'BINANCE:BTCUSDT', timeframe: '1', reason: 'timeframe', default: '60',
+    });
+
+    expect(onFallback).toHaveBeenCalledWith({
+      requested: '1',
+      fallback: '60',
+      requestedLabel: '1m',
+      fallbackLabel: '1h',
+    });
+    expect((state.cell as { setTimeframe: ReturnType<typeof vi.fn> }).setTimeframe).toHaveBeenCalledWith('60');
+    expect(onStatus).not.toHaveBeenCalledWith(expect.objectContaining({ cause: 'timeframe' }));
+    controller.destroy();
   });
 });
 

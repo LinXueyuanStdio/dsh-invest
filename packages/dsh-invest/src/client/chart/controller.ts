@@ -59,7 +59,7 @@ export interface ChartState {
 export type ChartStatus =
   | { kind: 'loading' }
   | { kind: 'ready'; bars: number }
-  | { kind: 'unavailable'; message: string; cause?: 'init' | 'data' }
+  | { kind: 'unavailable'; message: string; cause?: 'init' | 'data' | 'timeframe' }
   | { kind: 'unresolved'; symbol: string };
 
 /** 回放状态(与 Vela `replay.state` 同形,但不把 Vela 类型泄漏到页面)。 */

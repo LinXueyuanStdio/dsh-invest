@@ -70,6 +70,7 @@ import { useChangeToast } from './use-change-toast.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fetchSourceAlternatives, type SourceAlternative } from '../chart/alternatives.ts';
 import { hostVenueIsPrediction, registerHostVenue } from '../chart/host-provider.ts';
+import { bareTickerOf } from '../chart/venue-market.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
@@ -522,6 +523,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
   /** 控制器初始化失败后原地重建的次数（`重试` 不刷新页面）。 */
   const [initAttempt, setInitAttempt] = useState(0);
+  /** 文档里的 venue 已不在当前源表里：卡片改成「换标的」，重试没有对象。 */
+  const [venueMissing, setVenueMissing] = useState(false);
   /**
    * 控制器是否已经挂上画布。
    *
@@ -736,7 +739,14 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       retryAttemptsRef.current = 0;
       return undefined;
     }
-    if (status.kind !== 'unavailable' || status.cause === 'init') return undefined;
+    if (
+      status.kind !== 'unavailable'
+      || status.cause === 'init'
+      || status.cause === 'timeframe'
+      || venueMissing
+    ) {
+      return undefined;
+    }
     const attempt = retryAttemptsRef.current;
     if (attempt >= RETRY_DELAYS_MS.length || !shouldPollNow()) return undefined;
     const timer = window.setTimeout(() => {
@@ -744,7 +754,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       controllerRef.current?.retry();
     }, RETRY_DELAYS_MS[attempt]!);
     return () => { window.clearTimeout(timer); };
-  }, [status.kind, documentState.symbol]);
+  }, [status.kind, documentState.symbol, venueMissing]);
 
   /** 把右侧原生价格轴换成涨跌幅；退出分时清掉。 */
   const applyIntradayTicks = useCallback((): void => {
@@ -1348,17 +1358,45 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        * 只在宿主真的有 binance 源时才画得出来 —— 没有就改选第一个能画图的源声明的
        * `defaultInstrument`；一个都没有时保持原样（空态），不猜、不编 venue。
        */
+      let sources: readonly PluginSourceInfo[] = [];
+      try {
+        sources = await shell.settings.listSources();
+      } catch {
+        // 读不到源 = 无法校验标的身份；不据此判「源没了」，也不另外炸一页。
+      }
+      if (disposed) return;
       let instrument = document.instrument;
       if (read.source === 'default') {
-        let sources: readonly PluginSourceInfo[] = [];
-        try {
-          sources = await shell.settings.listSources();
-        } catch {
-          // 读不到源 = 没有可换的默认标的；状态行已经说明文档来源，不另外炸一页。
-        }
-        if (disposed) return;
         instrument = instrumentOfSymbolText(defaultSymbolOf(symbolOfInstrument(instrument), sources)) ?? instrument;
       }
+      /*
+       * 旧文档的身份修复：源还在、市场轴已经不在它声明的表里 → 去掉市场轴，按源的
+       * 缺省/唯一匹配重解析并写回。源整个不在了就没有可靠的映射（旧 provider 的
+       * ticker 写法可能全变了），不猜，交给卡片让用户换一个标的。
+       */
+      let marketRepaired = false;
+      if (read.source !== 'default' && sources.length > 0) {
+        const known = sources.find((source) => sourceMatchesVenue(source, instrument.venue));
+        setVenueMissing(known === undefined);
+        const markets = known?.venue?.markets ?? [];
+        if (
+          known !== undefined
+          && instrument.market !== undefined
+          && markets.length > 0
+          && !markets.includes(instrument.market)
+        ) {
+          instrument = {
+            venue: instrument.venue,
+            ticker: instrument.ticker,
+            ...(instrument.type === undefined ? {} : { type: instrument.type }),
+            ...(instrument.name === undefined ? {} : { name: instrument.name }),
+          };
+          marketRepaired = true;
+        }
+      } else {
+        setVenueMissing(false);
+      }
+      if (marketRepaired) await persistMarket(document.timeframe, instrument);
       const symbol = symbolOfInstrument(instrument);
       const hasWorkspace = document.workspace !== undefined;
       const savedCustomLayout = dshExtensionsOf(document).customLayout;
@@ -1478,7 +1516,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
                 .finally(() => { holdStudiesBaseline(target); });
             }
           },
+          onTimeframeFallback: (info) => {
+            showToast({
+              kind: 'info',
+              title: t('chart.notice.timeframeFallback', {
+                from: info.requestedLabel,
+                to: info.fallbackLabel,
+              }),
+              id: 'chart.timeframe',
+              duration: 6000,
+            });
+          },
           onMarketChange: (symbol, timeframe, nextInstrument) => {
+            setVenueMissing(false);
             const previous = documentStateRef.current;
             const identity = nextInstrument ?? instrumentOfSymbolText(symbol) ?? previous.instrument;
             documentStateRef.current = { ...previous, symbol, instrument: identity, timeframe };
@@ -1874,19 +1924,31 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     || status.kind === 'unresolved'
     || (status.kind === 'loading' && !painted);
   const initFailed = status.kind === 'unavailable' && status.cause === 'init';
+  const timeframeUnsupported = status.kind === 'unavailable' && status.cause === 'timeframe';
+  const venueGone = venueMissing && status.kind === 'unavailable';
   const cardTitle = status.kind === 'unresolved'
     ? t('chart.status.unresolved', { symbol: status.symbol })
     : status.kind === 'loading'
       ? t('chart.status.loading')
-      : initFailed
-        ? t('chart.status.initFailed')
-        : t('chart.status.unavailable');
+      : venueGone
+        ? t('chart.status.unresolved', { symbol: documentState.symbol })
+        : initFailed
+          ? t('chart.status.initFailed')
+          : timeframeUnsupported
+            ? t('chart.status.timeframe')
+            : t('chart.status.unavailable');
   const cardBody = initFailed
     ? (detail ?? status.message)
     : undefined;
+  const missingSymbol = status.kind === 'unresolved' ? status.symbol : documentState.symbol;
   const cardActions = status.kind === 'loading'
     ? []
-    : [{ label: t('chart.action.retry'), onClick: initFailed ? remount : retry }];
+    : status.kind === 'unresolved' || venueGone
+      ? [{
+        label: t('chart.action.pickSymbol'),
+        onClick: () => { controllerRef.current?.openSymbolSearch?.(bareTickerOf(missingSymbol)); },
+      }]
+      : [{ label: t('chart.action.retry'), onClick: initFailed ? remount : retry }];
   const cardAlternatives = blocking && status.kind !== 'loading' && !initFailed
     ? alternatives.map((one) => ({
       key: one.instrument,

@@ -113,6 +113,7 @@ export const DICT_EN = {
   'settings.open': 'Open settings',
 
   'chart.action.retry': 'Retry',
+  'chart.action.pickSymbol': 'Pick symbol',
   'chart.alt.pick': 'Try another source:',
   'chart.alt.source': '{source} ({ticker})',
   'chart.status.loading': 'Loading',
@@ -140,6 +141,7 @@ export const DICT_EN = {
   'chart.intraday.refresh': 'Refresh',
   'chart.status.initFailed': 'Chart failed to start',
   'chart.status.unresolved': '{symbol} not found',
+  'chart.status.timeframe': 'This source has no such timeframe',
   'chartTabs.menu': 'Charts menu',
   'chartTabs.newTab': 'New chart tab',
   'chartTabs.closeTab': 'Close {name}',
@@ -247,6 +249,7 @@ export const DICT_EN = {
   'chart.document.backup': 'Using backup',
   'chart.document.degraded': 'Document unreadable, using defaults',
   'chart.status.detail': '{message}',
+  'chart.notice.timeframeFallback': 'This source has no {from} timeframe; switched to {to}',
   'chart.notice.restoreFailed': 'Chart drawings/studies were not restored: {reason}',
   'chart.notice.saveFailed': 'Drawings not saved: {message}',
   'chart.notice.drawingsDisabled': 'Document unread — drawings will not be saved (refresh to retry)',
