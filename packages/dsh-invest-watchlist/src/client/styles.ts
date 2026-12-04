@@ -2978,10 +2978,15 @@ const CSS = `
   gap: 5px;
   flex: none;
   height: 100%;
-  padding: 0 5px;
+  padding: 0 6px;
   border-bottom: 2px solid transparent;
   color: var(--wl-text-mute);
-  font-size: 11px;
+  /*
+   * 行高与计数徽标统一成 16px:两者行盒一样高,gap 里才是一条基线;继承来的
+   * 行高会让 12px 的字比徽标偏上/偏下。
+   */
+  font-size: 12px;
+  line-height: 16px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -2993,7 +2998,8 @@ const CSS = `
 .dsh-invest-watchlist-group-tab.is-active {
   border-bottom-color: var(--wl-accent);
   color: var(--wl-text);
-  font-weight: 600;
+  /* 499/500 是上限:再粗会让字宽变宽,切 tab 时整行跟着抖。 */
+  font-weight: 500;
 }
 
 /* 组名先截断再滚动:名字再长也只是一屏里的一段,整行横向滚动留给 tab 本身的数量。 */
@@ -3015,9 +3021,9 @@ const CSS = `
   border-radius: 4px;
   background: var(--wl-bg-soft);
   color: var(--wl-text-mute);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 500;
-  line-height: 14px;
+  line-height: 16px;
 }
 
 .dsh-invest-watchlist-group-tabs-end {
