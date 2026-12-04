@@ -9,6 +9,15 @@ import type {
 } from '../../src/shared/schedule.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary } from '../../src/shared/declared.ts';
 
+
+/**
+ * 本地墙钟时间。界面用 Intl 按**本地**时区渲染钟点，写死 UTC 的瞬间在 UTC runner 上
+ * 会显示成另一个钟点（09:20 变 01:20）。
+ */
+function localAt(month: number, day: number, hour: number, minute: number, ms = 0): string {
+  return new Date(2026, month - 1, day, hour, minute, ms).toISOString();
+}
+
 export const HANDLERS: readonly ScheduleHandlerInfo[] = [
   { id: 'executor.tick', label: 'Executor tick' },
   { id: 'market.alert', label: 'Market alert' },
@@ -23,12 +32,12 @@ export const ACTIVE: ScheduleTaskView = {
   payload: {},
   workspace: '/tmp/ws',
   timing: { kind: 'cron', expression: '20 9 * * 1-5', timeZone: 'Asia/Shanghai' },
-  scheduledAt: '2026-11-30T01:20:00.000Z',
+  scheduledAt: localAt(11, 30, 9, 20),
   status: 'active',
   failures: 0,
-  nextAt: '2026-11-30T01:20:00.000Z',
-  createdAt: '2026-11-28T00:00:00.000Z',
-  updatedAt: '2026-11-28T00:00:00.000Z',
+  nextAt: localAt(11, 30, 9, 20),
+  createdAt: localAt(11, 28, 0, 0),
+  updatedAt: localAt(11, 28, 0, 0),
 };
 
 export const PAUSED: ScheduleTaskView = {
@@ -73,9 +82,9 @@ export const RUNS: readonly ScheduleRun[] = [
     id: 'run-2',
     taskId: 'task-1',
     trigger: 'manual',
-    occurrenceAt: '2026-11-30T01:20:00.000Z',
-    startedAt: '2026-11-30T01:20:00.000Z',
-    finishedAt: '2026-11-30T01:20:00.012Z',
+    occurrenceAt: localAt(11, 30, 9, 20),
+    startedAt: localAt(11, 30, 9, 20),
+    finishedAt: localAt(11, 30, 9, 20, 12),
     ok: false,
     durationMs: 12,
     error: 'upstream timeout',
@@ -84,9 +93,9 @@ export const RUNS: readonly ScheduleRun[] = [
     id: 'run-1',
     taskId: 'task-1',
     trigger: 'schedule',
-    occurrenceAt: '2026-11-29T01:20:00.000Z',
-    startedAt: '2026-11-29T01:20:00.000Z',
-    finishedAt: '2026-11-29T01:20:00.800Z',
+    occurrenceAt: localAt(11, 29, 9, 20),
+    startedAt: localAt(11, 29, 9, 20),
+    finishedAt: localAt(11, 29, 9, 20, 800),
     ok: true,
     durationMs: 800,
   },
