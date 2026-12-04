@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "SEC filings",
-    "description": "US listed-company filings from SEC EDGAR, plus company overview and XBRL concepts."
+    "description": "Install it for US listed-company SEC filings, company overviews and XBRL financial concepts; no API key is needed and the service is free; optional."
   }
 }

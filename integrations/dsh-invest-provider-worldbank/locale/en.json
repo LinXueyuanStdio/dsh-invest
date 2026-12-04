@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "World Bank Commodity Prices (Pink Sheet)",
-    "description": "Monthly commodity prices (nominal USD) and 2010=100 indices since 1960, by group, commodity and month range."
+    "description": "Install it for World Bank monthly commodity prices (Pink Sheet) since 1960 across more than 70 commodities; no API key is needed and the service is free; optional."
   }
 }

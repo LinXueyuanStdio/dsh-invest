@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-tiingo",
-  "description": "DSH 应用插件：把 Tiingo 的美股分钟与日线行情注册进 dsh-invest | DSH application plugin: registers Tiingo US intraday and daily candles into dsh-invest.",
+  "description": "装上它可看 Tiingo 的美股目录与分钟至日线 K 线；装前需要 Tiingo API Key，免费档限 500 标的/月，行情不复权；可选。 | Install it for Tiingo US symbol directories and intraday-to-daily candles; it requires a Tiingo API key, the free tier is limited to 500 symbols per month, and prices are unadjusted; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

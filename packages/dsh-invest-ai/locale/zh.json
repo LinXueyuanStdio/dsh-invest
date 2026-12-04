@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Token Plan",
-    "description": "ai.dsh-invest.com 的登录、模型清单、余额与充值入口;登录后模型直接进入对话框的模型选择器。"
+    "description": "装上它得到 Token Plan 的登录、模型清单、余额与充值入口，登录后模型进入对话框的模型选择器；装前需要 dsh-invest，使用需要一个 ai.dsh-invest.com 账号；可选。"
   }
 }

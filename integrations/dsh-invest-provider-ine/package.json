@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-ine",
-  "description": "上期能源期货日行情 / 期权日行情 / 持仓排名 | INE daily futures, options and member position ranking",
+  "description": "装上它可看原油、燃料油、20 号胶、国际铜与集运指数的日行情、期权和持仓排名；装前无需 API Key，服务免费；可选。 | Install it for daily quotes, options and position rankings for crude oil, fuel oil, No. 20 rubber, international copper and the container freight index; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

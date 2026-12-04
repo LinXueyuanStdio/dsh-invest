@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-czce",
-  "description": "郑商所期货日行情 / 期权日行情 / 持仓排名 | CZCE daily futures, options and member position ranking",
+  "description": "装上它可看郑商所期货与期权的日行情、会员持仓排名；装前无需 API Key，服务免费；可选。 | Install it for CZCE daily futures and options quotes plus member position rankings; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

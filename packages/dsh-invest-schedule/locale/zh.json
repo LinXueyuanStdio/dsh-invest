@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "自动化任务",
-    "description": "在宿主存储上运行投资侧的定时处理器:executor tick、行情预警、复盘判定与事件提醒;不新建对话。"
+    "description": "装上它得到投资侧的定时任务：executor tick、行情预警、复盘判定与事件提醒；装前需要 dsh-invest；可选。"
   }
 }

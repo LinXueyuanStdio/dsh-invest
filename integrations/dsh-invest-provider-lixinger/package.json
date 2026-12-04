@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-lixinger",
-  "description": "DSH 应用插件:理杏仁开放 API 的指数估值/成分/K 线/信息/跟踪基金、A 股/港股/美股个股估值与财务、资料/分红/股本/质押/公告、基金资料/净值/分红，注册成 dsh-invest 的 dataset | DSH application plugin: Lixinger index valuation, constituents, candles and profiles; CN/HK/US company valuation, financials, profile, dividends, share capital, pledges and announcements; fund profile/NAV/dividends as dsh-invest datasets.",
+  "description": "装上它可看指数估值、成分与跟踪基金，个股估值与财务，以及基金资料、净值和分红；装前需要理杏仁 API Key；可选。 | Install it for index valuation, constituents and tracking funds, company valuation and financials, and fund profiles, NAV and dividends; it requires a Lixinger API key; optional.",
   "version": "0.7.0",
   "type": "module",
   "license": "MIT",

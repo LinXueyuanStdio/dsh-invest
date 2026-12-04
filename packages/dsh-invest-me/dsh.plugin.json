@@ -5,8 +5,8 @@
     "en": "Me"
   },
   "description": {
-    "zh": "投资插件的「我的」收口页:条目由插件注入,二级页走核心页面栈;图表、自选与画布不在这里。",
-    "en": "The Me hub for the invest plugin: entries are injected by plugins and second-level pages use the core page stack; charts, watchlist and canvas stay elsewhere."
+    "zh": "装上它得到「我的」收口页，边缘与低频功能的条目由插件注入，二级页走核心页面栈；装前需要 dsh-invest；可选。",
+    "en": "Install it for the Me hub where plugins inject entries for edge and low-frequency features and second-level pages use the core page stack; it requires dsh-invest; optional."
   },
   "version": "0.1.0",
   "contributes": {}

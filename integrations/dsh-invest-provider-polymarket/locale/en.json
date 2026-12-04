@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Polymarket",
-    "description": "Event-contract probability directory, bars and profiles; read-only."
+    "description": "Install it for the Polymarket event-contract catalog, probability candles, snapshots and profiles, plus paper trading; no API key is needed and live trading is not supported; optional."
   }
 }

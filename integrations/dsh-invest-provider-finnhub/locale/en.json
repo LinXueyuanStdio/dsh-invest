@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Finnhub US",
-    "description": "Finnhub US symbol directory, real-time quotes, profiles and news."
+    "description": "Install it for US, FX and crypto symbol directories, minute-to-month candles, real-time quotes, profiles, news and ticks, plus data tables for earnings, holders, funds, bonds and macro; it requires a Finnhub API key, and the free tier excludes candles; optional."
   }
 }

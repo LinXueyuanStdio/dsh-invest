@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-futu",
-  "description": "DSH 应用插件：通过本机 FutuOpenD 把港股 / 美股 / A 股的分钟与日线行情注册进 dsh-invest | DSH application plugin: registers HK/US/CN intraday and daily candles from a local FutuOpenD into dsh-invest.",
+  "description": "装上它可通过本机 FutuOpenD 看港股、美股、沪股与深股的目录及分钟至日线；装前需要本机运行 FutuOpenD 并具备对应行情权限；可选。 | Install it for Hong Kong, US, Shanghai and Shenzhen symbol directories and intraday-to-daily candles through a local FutuOpenD; it requires FutuOpenD running locally with the matching quote entitlement; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

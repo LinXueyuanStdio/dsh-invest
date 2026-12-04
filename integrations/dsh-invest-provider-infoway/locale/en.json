@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Infoway Global Markets",
-    "description": "Infoway global multi-market data: symbol catalogs, multi-timeframe K-lines and market depth for US, Hong Kong, China A-shares, Japan, India, Korea, Taiwan, crypto, FX and metals, plus a local paper-trading executor for each market. The API key is configured in investment settings or through INFOWAY_API_KEY in .env.",
+    "description": "Install it for symbol catalogs, multi-timeframe candles and depth across US, Hong Kong, China, Japan, India, Korea, Taiwan, crypto and FX, plus paper trading in each market; it requires an Infoway API key; optional.",
     "detail": "docs/DETAIL.md"
   }
 }

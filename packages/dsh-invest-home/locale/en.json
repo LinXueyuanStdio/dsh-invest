@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Home",
-    "description": "An account/search/messages row above an injectable tab strip with swipe paging, a sticky tab bar and a parallax header."
+    "description": "Install it for the invest home page: an account/search/messages row above a tab strip that downstream plugins can inject into; it requires dsh-invest; optional."
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Polymarket 预测市场",
-    "description": "事件合约概率的目录、K 线与简况；只读。"
+    "description": "装上它可看 Polymarket 事件合约的目录、概率 K 线、快照与简况，并跑模拟盘；装前无需 API Key，不接实盘；可选。"
   }
 }

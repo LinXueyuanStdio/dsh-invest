@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-cninfo",
-  "description": "DSH 应用插件:把巨潮资讯的上市公司公告注册进 dsh-invest 的标的详情 | DSH application plugin: registers CNINFO (cninfo.com.cn) listed-company filings as a dsh-invest instrument-detail section.",
+  "description": "装上它可按标的检索沪深京上市公司公告；装前无需 API Key，服务免费；可选。 | Install it to search Shanghai, Shenzhen and Beijing listed-company filings by symbol; no API key is needed and the service is free; optional.",
   "version": "0.3.0",
   "type": "module",
   "license": "MIT",

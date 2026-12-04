@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Futu 本地网关",
-    "description": "通过本机 FutuOpenD 取港股 / 美股 / A 股 K 线。"
+    "description": "装上它可通过本机 FutuOpenD 看港股、美股、沪股与深股的目录及分钟至日线；装前需要本机运行 FutuOpenD 并具备对应行情权限；可选。"
   }
 }

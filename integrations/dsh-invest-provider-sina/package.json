@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-sina",
-  "description": "DSH 应用插件:把新浪财经的全球行情快照注册进 dsh-invest 的发现页数据面 | DSH application plugin: registers Sina global market quotes (SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent, gold) as dsh-invest datasets.",
+  "description": "装上它可看全球指数、期货、贵金属、可转债、ETF、A 股异动、港股、美股、期权链与指数成分的行情；装前无需 API Key，服务免费；可选。 | Install it for quotes on global indices, futures, precious metals, convertible bonds, ETFs, A-share movers, Hong Kong, US stocks, option chains and index constituents; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

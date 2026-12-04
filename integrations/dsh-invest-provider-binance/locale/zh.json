@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Binance 行情与交易",
-    "description": "加密现货/永续 K 线；可接实盘或测试网账户下单。"
+    "description": "装上它可看 Binance 加密现货与永续行情，并接实盘或测试网账户下单；装前无需 API Key 即可看行情，交易需要 Binance API Key；可选。"
   }
 }

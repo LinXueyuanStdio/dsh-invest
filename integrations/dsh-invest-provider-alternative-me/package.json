@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-alternative-me",
-  "description": "DSH 应用插件:把 Alternative.me 的加密恐慌贪婪指数注册进 dsh-invest 的数据面 | DSH application plugin: registers the Alternative.me Crypto Fear & Greed index as a dsh-invest dataset.",
+  "description": "装上它可看 Alternative.me 的加密恐慌贪婪指数，含最新读数、分类与历史日序列；装前无需 API Key，服务免费；可选。 | Install it for the Alternative.me Crypto Fear & Greed index with its latest reading, classification and daily history; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

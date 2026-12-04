@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Token Plan",
-    "description": "Sign-in, model catalog, balance and top-up for ai.dsh-invest.com; signed-in models appear in the composer's model picker."
+    "description": "Install it for Token Plan sign-in, model catalog, balance and top-up, with signed-in models appearing in the composer's model picker; it requires dsh-invest, and using it requires an ai.dsh-invest.com account; optional."
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Assets",
-    "description": "Positions, exposure, P&L and reconciliation for account and strategy portfolios; reads the core portfolio views."
+    "description": "Install it for the Assets page covering positions, exposure, P&L and reconciliation for account and strategy portfolios; it requires dsh-invest; optional."
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "BIS macro statistics",
-    "description": "Bank for International Settlements: policy rates, credit-to-GDP gaps, residential property prices and real effective exchange rates."
+    "description": "Install it for BIS policy rates, credit-to-GDP gaps, residential property prices and real effective exchange rates; no API key is needed and the service is free; optional."
   }
 }

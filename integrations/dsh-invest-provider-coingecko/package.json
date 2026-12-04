@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-coingecko",
-  "description": "DSH 应用插件:把 CoinGecko 的币种资料注册进 dsh-invest 的标的详情(只做 profile) | DSH application plugin: registers CoinGecko coin profiles into dsh-invest's instrument detail panel (profile only).",
+  "description": "装上它可在标的详情里看代币简介、市场数据、相关链接、市值榜与全局统计；装前无需 API Key，服务免费；可选。 | Install it for coin profiles, market data, links, market-cap rankings and global stats inside instrument details; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

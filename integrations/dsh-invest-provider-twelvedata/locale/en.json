@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Twelve Data US",
-    "description": "Twelve Data US intraday and daily candles."
+    "description": "Install it for Twelve Data US symbol directories and intraday-to-daily candles; it requires a Twelve Data API key, the free tier is limited to 8 requests per minute, and prices are unadjusted; optional."
   }
 }

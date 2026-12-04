@@ -5,8 +5,8 @@
     "en": "Canvas"
   },
   "description": {
-    "zh": "把看什么、怎么摆、什么条件下提醒你,摆成一张投资逻辑图。多张画布、自由卡片、因果连线,每张卡片自己声明订阅。",
-    "en": "Lay out what you watch, how you place it and when to be reminded as one investment-logic map."
+    "zh": "装上它得到投资逻辑画布，多张画布、自由卡片与因果连线，每张卡片自己声明订阅；装前需要 dsh-invest；可选。",
+    "en": "Install it for investment-logic boards with multiple canvases, free-placed cards and causal links, each card declaring its own subscription; it requires dsh-invest; optional."
   },
   "version": "0.1.0",
   "contributes": {}

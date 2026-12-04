@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-alpaca",
-  "description": "DSH 应用插件：把 Alpaca 的美股分钟与日线行情注册进 dsh-invest | DSH application plugin: registers Alpaca US intraday and daily candles into dsh-invest.",
+  "description": "装上它可看 Alpaca 的美股目录与分钟至日线 K 线；装前需要 Alpaca API Key，免费档走 IEX 且最近 15 分钟受限；可选。 | Install it for Alpaca US symbol directories and intraday-to-daily candles; it requires an Alpaca API key, and the free tier runs on IEX with the latest 15 minutes restricted; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

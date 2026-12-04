@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-longbridge",
-  "description": "DSH 应用插件:把长桥(Longbridge)的港股/美股行情、账户与交易执行器注册进 dsh-invest 的微内核 | DSH application plugin: registers Longbridge HK/US quotes, account and trading executor into dsh-invest.",
+  "description": "装上它可看港股与美股行情、盘口和资讯，并接长桥账户交易；装前需要长桥 API Key；可选。 | Install it for Hong Kong and US quotes, depth and news and for trading through a Longbridge account; it requires Longbridge API credentials; optional.",
   "version": "0.3.0",
   "type": "module",
   "license": "MIT",

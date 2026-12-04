@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "深交所 ETF",
-    "description": "深交所 ETF 目录与日线；周/月由日线聚合。"
+    "description": "装上它可看深市 ETF 目录、日线与盘中推送；装前无需 API Key，服务免费；可选。"
   }
 }

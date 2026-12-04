@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Yahoo Finance",
-    "description": "Yahoo Finance 的数据面。"
+    "description": "装上它可看美股、港股与 A 股的目录与分钟至日线；装前无需 API Key，服务免费，接口非官方、行情不复权；可选。"
   }
 }

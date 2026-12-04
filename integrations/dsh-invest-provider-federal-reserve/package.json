@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-federal-reserve",
-  "description": "DSH 应用插件:把美联储 H.15 国债收益率曲线与纽约联储 SOFR/EFFR 日频利率注册进 dsh-invest 的数据面 | DSH application plugin: registers the Fed H.15 Treasury yield curve and NY Fed SOFR/EFFR daily rates as dsh-invest datasets.",
+  "description": "装上它可看美国国债收益率曲线（H.15，1m–30y）与 SOFR / EFFR 隔夜利率；装前无需 API Key，服务免费；可选。 | Install it for the US Treasury yield curve (H.15, 1m–30y) and SOFR / EFFR overnight rates; no API key is needed and the service is free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Cboe 指数",
-    "description": "Cboe 自算自发布的波动率指数日线（VIX / VVIX / SKEW 等），以及最新截面 dataset。"
+    "description": "装上它可看 Cboe 波动率指数（VIX / VVIX / SKEW 等）的日线与最新截面；装前无需 API Key，服务免费；可选。"
   }
 }

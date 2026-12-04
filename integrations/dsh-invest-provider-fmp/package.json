@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-fmp",
-  "description": "DSH 应用插件:把 Financial Modeling Prep 的美股 EOD 行情、标的目录/搜索与日线行情湖驱动注册进 dsh-invest | DSH application plugin: registers Financial Modeling Prep US-equity EOD quotes, symbol directory and a daily lake driver into dsh-invest.",
+  "description": "装上它可看美股日线、标的目录、简况、资讯、ETF 持仓、指数成分与涨跌榜；装前需要 FMP API Key；可选。 | Install it for US daily bars, symbol directory, profiles, news, ETF holdings, index constituents and movers; it requires an FMP API key; optional.",
   "version": "0.3.0",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "SEC 美股公告",
-    "description": "美股上市公司向 SEC 提交的申报；另带公司概况与 XBRL 指标。"
+    "description": "装上它可看美股上市公司向 SEC 提交的公告、公司概况与 XBRL 财务指标；装前无需 API Key，服务免费；可选。"
   }
 }
