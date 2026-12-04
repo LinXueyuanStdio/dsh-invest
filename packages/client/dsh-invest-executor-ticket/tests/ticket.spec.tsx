@@ -18,7 +18,7 @@ it('builds a new draft only from the model', () => {
   expect(market.instrument).toBe('BTCUSDT');
 });
 
-it('submits one executor-targeted call and omits the price for a market order', () => {
+it('submits one executor-targeted call; market orders carry only the reference price', () => {
   const limit = ticketActionCall(perp, {
     instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420', takeProfit: '68900',
   }, 'act-1');
@@ -33,13 +33,14 @@ it('submits one executor-targeted call and omits the price for a market order', 
   expect(limit.ok).toBe(true);
 
   const market = ticketActionCall(perp, {
-    instrument: 'BTCUSDT', side: 'sell', type: 'market', qty: '0.05', price: 'stale',
+    instrument: 'BTCUSDT', side: 'sell', type: 'market', qty: '0.05', referencePrice: '68420',
   }, 'act-2');
   expect(market.ok).toBe(true);
   if (!market.ok) throw new Error('market call expected');
   const args = market.call.args as Record<string, unknown>;
   expect('price' in args).toBe(false);
-  expect(Object.keys(args).sort()).toEqual(['instrument', 'qty', 'side', 'type']);
+  expect(args['referencePrice']).toBe('68420');
+  expect(Object.keys(args).sort()).toEqual(['instrument', 'qty', 'referencePrice', 'side', 'type']);
 });
 
 it('passes reduceOnly only when the option is on', () => {

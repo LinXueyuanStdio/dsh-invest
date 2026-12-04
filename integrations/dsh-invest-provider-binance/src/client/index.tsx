@@ -158,6 +158,13 @@ function BinancePositionCard({ t, position, account, onAction, readOnly }: Posit
   const notional = Number(position.notional);
   const equity = account.equity === null ? Number.NaN : Number(account.equity);
   const ratio = Number.isFinite(notional) && Number.isFinite(equity) && equity > 0 ? Math.min(100, (notional / equity) * 100) : undefined;
+  /** 模拟盘的均/标记价来自撮合与 bar close，可能是 49673.615000000004 这种浮点残渣；不收敛会挤爆五列。 */
+  const priceText = (value: string | undefined): string => {
+    const parsed = value === undefined ? Number.NaN : Number(value);
+    return Number.isFinite(parsed)
+      ? parsed.toLocaleString(numberLocale(t?.locale), { maximumFractionDigits: 8 })
+      : '—';
+  };
   return (
     <div data-pos-row data-executor-ui="binance" data-executor-ui-slot="position" style={panel}>
       <div style={row}>
@@ -166,8 +173,8 @@ function BinancePositionCard({ t, position, account, onAction, readOnly }: Posit
         <span style={{ ...sub, marginLeft: 'auto' }}>{account.label} · {account.currency ?? '—'}</span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4 }}>
-        <span><span style={sub}>{copy.avg}</span><br /><b style={strong}>{position.avg}</b></span>
-        <span><span style={sub}>{copy.mark}</span><br /><b style={strong}>{position.mark ?? '—'}</b></span>
+        <span><span style={sub}>{copy.avg}</span><br /><b style={strong}>{priceText(position.avg)}</b></span>
+        <span><span style={sub}>{copy.mark}</span><br /><b style={strong}>{priceText(position.mark)}</b></span>
         <span><span style={sub}>{copy.value}</span><br /><b style={strong}>{Number.isFinite(notional) ? notional.toLocaleString(numberLocale(t?.locale), { maximumFractionDigits: 2 }) : '—'}</b></span>
         <span><span style={sub}>{copy.pnl}</span><br /><b style={{ ...strong, color: pnlColorOf(pnl) }}>{pnlText}</b></span>
         <span><span style={sub}>{copy.share}</span><br /><b style={strong}>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b></span>

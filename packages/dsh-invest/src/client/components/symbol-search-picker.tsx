@@ -10,6 +10,7 @@
 
 import { useMemo, type ReactElement } from 'react';
 import type { Translate } from '../i18n.ts';
+import { tickerWithoutMarket } from '../chart/venue-market.ts';
 import {
   SymbolSearchPanel,
   type SymbolCatalogPort,
@@ -56,9 +57,17 @@ export interface SymbolSearchPickerProps {
   readonly confirmLabel?: string;
 }
 
+/**
+ * 目录的 instrumentId（`BINANCE:spot:BTC/USDT`）→ 执行器要的裸 ticker。
+ *
+ * 只剥 venue 不够：执行器的 `order.place` 与策略白名单都只认 venue 自己的 ticker，
+ * 带着 `spot:` 会被风控判成另一个标的，paper 还会报场馆不匹配。
+ * @param instrument - 目录行的 instrumentId。
+ * @returns venue 与市场段都去掉的 ticker。
+ */
 function tickerOf(instrument: string): string {
   const colon = instrument.indexOf(':');
-  return colon < 0 ? instrument : instrument.slice(colon + 1);
+  return tickerWithoutMarket(colon < 0 ? instrument : instrument.slice(colon + 1));
 }
 
 function rowOf(row: SymbolSearchPickerRow): SymbolCatalogRow {
