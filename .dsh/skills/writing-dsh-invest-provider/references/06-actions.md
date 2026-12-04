@@ -50,7 +50,7 @@ const refreshCatalog: InvestAction = {
 模型看不到你的 `args` schema，除非它先调 `list_actions` / `view_action`（`:216-286`）。所以
 `required` 与各字段的 `description` 直接决定 agent 第一次调用对不对。
 
-**三类动作的判据**（`packages/dsh-invest/README.md:409`「动作的三类」）：结果只存在于渲染里
+**三类动作的判据**（`packages/dsh-invest/README.md:426`「动作的三类」）：结果只存在于渲染里
 （截图）→ `render`；结果落盘、前端只是展示面（设标的、跑脚本）→ `display`；
 本来就与界面无关（账户、设置、查状态）→ `headless`。派发按 `side` 走：**客户端动作**一律
 要那一页，没有就 `client-unavailable`（`packages/dsh-invest/src/host/actions/broker.ts:686-699`）。
