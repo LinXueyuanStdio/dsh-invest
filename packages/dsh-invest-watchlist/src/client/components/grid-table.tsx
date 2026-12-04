@@ -275,6 +275,17 @@ export function GridTable(props: GridTableProps): ReactElement {
     presentation,
   ), [props.rows, props.quotes, visible, props.t, props.labels, props.locale, props.frameAt, props.venueCounts, presentation]);
 
+  /** 每行的整行数据:cell 的 formatter/style 要跨列读(price 的涨跌方向读 pct)。 */
+  const rowData = useMemo(() => {
+    const out: Record<number, Record<string, unknown>> = {};
+    for (let index = 0; index < props.rows.length; index += 1) {
+      const data: Record<string, unknown> = {};
+      for (const [id, values] of Object.entries(payload.data)) data[id] = values[index];
+      out[index] = data;
+    }
+    return out;
+  }, [payload, props.rows.length]);
+
   const sortKind = sortableKindOf(props.sort?.key);
 
   const gridColumns: GridColumn[] = useMemo(() => visible.map((column) => {
@@ -378,8 +389,8 @@ export function GridTable(props: GridTableProps): ReactElement {
     const value = payload.data[column.contribution.id]?.[rowIndex];
     const formatter = payload.columns[colIndex]?.cells?.formatter;
     const style = payload.columns[colIndex]?.cells?.style;
-    return cellOf(column, value, rowIndex, section, palette, formatter as never, style as never);
-  }, [visible, props.rows, payload, palette]);
+    return cellOf(column, value, rowIndex, section, palette, formatter as never, style as never, rowData[rowIndex] ?? {});
+  }, [visible, props.rows, payload, palette, rowData]);
 
   // 数据变了只重绘可见区域:canvas 不产生 DOM,这一步不会触发样式重算。
   // Glide 的 damage 列表只收 cell,所以把当前视口枚举成 cell 列表。
@@ -443,7 +454,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     bgBubble: palette.emphasisBg,
     textBubble: palette.text,
     baseFontStyle: '12px',
-    headerFontStyle: '600 11px',
+    headerFontStyle: '500 10px',
     cellHorizontalPadding: CELL_PADDING,
   }), [palette]);
 
