@@ -706,12 +706,37 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     if (quotesOnStream() && !evenOnStream) return;
     const rows = normalizeRows(visibleRows);
     if (rows.length === 0) return;
-    const ids = rows.map((row) => row.id);
+    /*
+     * 报价请求只带结构化字段:venue/ticker/market 来自文档(item),调用方不再
+     * 从 instrumentId 字符串里拆。缺 venue/ticker 的行直接跳过(旧文档由宿主在
+     * 读取时补齐)。
+     */
+    /*
+     * 结构化字段优先来自现场的行(表格从 membership 映射出来的);只有 id 的调用方
+     * 用文档里的 provider/ticker 补齐。两者都没有的行跳过 —— 没有 venue/ticker
+     * 就发请求,等于让服务端再猜一次。
+     */
+    const itemById = new Map((snapshot.document?.items ?? []).map((item) => [String(item.instrumentId), item]));
+    const targets = rows.map((row) => {
+      const item = itemById.get(row.id);
+      return {
+        instrumentId: row.id as never,
+        venue: row.venue ?? item?.provider ?? '',
+        ticker: row.ticker ?? item?.ticker ?? '',
+        ...(row.market !== undefined && row.market !== ''
+          ? { market: row.market }
+          : item?.market === undefined ? {} : { market: item.market }),
+      };
+    }).filter((target) => target.venue !== '' && target.ticker !== '');
+    if (targets.length === 0) return;
     const fields = [...new Set(visibleFields)].sort();
-    const signature = [ids.join(','), fields.join(',')].join('\u0000');
+    const signature = [
+      targets.map((target) => `${String(target.instrumentId)}|${target.venue}|${target.ticker}|${target.market ?? ''}`).join(','),
+      fields.join(','),
+    ].join('\u0000');
     if (!force && signature === quotesSignature) return;
     quotesSignature = signature;
-    const result = await options.api.quotes(scope, ids, fields.length === 0 ? undefined : fields);
+    const result = await options.api.quotes(scope, targets, fields.length === 0 ? undefined : fields);
     if (disposed) return;
     if (!result.ok) {
       // 行情失败不该把已有文档压成 error:表继续显示,状态行说明行情不可用。

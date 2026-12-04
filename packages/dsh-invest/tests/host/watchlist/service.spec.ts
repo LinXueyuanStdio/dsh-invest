@@ -447,21 +447,25 @@ describe('quote reader', () => {
   it('没有 quoteReader → quote-source-missing;空 ids → 空数组', async () => {
     const { service } = makeService();
     expect(await service.getQuotes(global, [])).toEqual({ ok: true, quotes: [] });
-    expect(await service.getQuotes(global, ['cn:1' as never]))
+    expect(await service.getQuotes(global, [{ instrumentId: 'cn:1' as never, venue: 'cn', ticker: '1' }]))
       .toMatchObject({ ok: false, code: 'quote-source-missing' });
   });
 
   it('一次查太多 → quote-failed', async () => {
     const { service } = makeService(async () => ({ ok: true, quotes: [] }));
-    const ids = Array.from({ length: 501 }, (_, index) => `cn:${index}` as never);
-    expect(await service.getQuotes(global, ids)).toMatchObject({ ok: false, code: 'quote-failed' });
+    const targets = Array.from({ length: 501 }, (_, index) => ({
+      instrumentId: `cn:${index}` as never,
+      venue: 'cn',
+      ticker: String(index),
+    }));
+    expect(await service.getQuotes(global, targets)).toMatchObject({ ok: false, code: 'quote-failed' });
   });
 
   it('把 scope/rows 交给 reader，过滤未知、重复与坏价格', async () => {
-    const seen: Array<readonly { id: string }[]> = [];
-    const { service } = makeService(async (scope, rows) => {
+    const seen: Array<readonly { instrumentId: string; venue: string; ticker: string }[]> = [];
+    const { service } = makeService(async (scope, targets) => {
       expect(scope).toEqual(global);
-      seen.push([...rows]);
+      seen.push([...targets]);
       return {
         ok: true,
         quotes: [
@@ -469,15 +473,21 @@ describe('quote reader', () => {
         ],
       };
     });
-    const result = await service.getQuotes(global, ['cn:1' as never, 'cn:2' as never]);
-    expect(seen).toEqual([[{ id: 'cn:1' }, { id: 'cn:2' }]]);
+    const result = await service.getQuotes(global, [
+      { instrumentId: 'cn:1' as never, venue: 'cn', ticker: '1' },
+      { instrumentId: 'cn:2' as never, venue: 'cn', ticker: '2' },
+    ]);
+    expect(seen).toEqual([[
+      { instrumentId: 'cn:1', venue: 'cn', ticker: '1' },
+      { instrumentId: 'cn:2', venue: 'cn', ticker: '2' },
+    ]]);
     expect(result.ok && result.quotes).toHaveLength(1);
     expect(result.ok && result.quotes[0]?.price).toBe(3);
   });
 
   it('fields 透传给 reader', async () => {
     let seen: readonly string[] | undefined;
-    const { service } = makeService(async (_scope, _rows, fields) => {
+    const { service } = makeService(async (_scope, _targets, fields) => {
       seen = fields;
       return { ok: true, quotes: [QUOTE('cn:1', 2)] };
     });

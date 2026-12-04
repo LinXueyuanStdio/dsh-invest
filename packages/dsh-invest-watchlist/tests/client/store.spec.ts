@@ -23,6 +23,9 @@ function documentOf(items = 0, revision = 0): WatchlistDocument {
     items: Array.from({ length: items }, (_, index) => ({
       id: `i-${index}`,
       instrumentId: `cn:${index}` as never,
+      // 结构化字段:ticker/provider 在真实文档里由宿主读取时补齐。
+      provider: 'cn',
+      ticker: String(index),
       groupId: 'g',
       order: index,
       addedAt: 1,
@@ -75,7 +78,8 @@ function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
     async catalogWarm() { return { ok: false as const, code: 'unavailable', message: 'test' }; },
     async tickers() { return []; },
     async fields() { return []; },
-    async quotes(_scope, ids) {
+    async quotes(_scope, targets) {
+      const ids = targets.map((target) => String(target.instrumentId));
       state.quoteCalls.push([...ids]);
       return state.quoteResult ?? { ok: true, quotes: ids.map((id) => quoteOf(id)) };
     },
@@ -148,7 +152,11 @@ describe('首次加载', () => {
   it('refresh 成功 → ready + 文档 + 行情只取可见窗口', async () => {
     const { store, state } = makeStore();
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0', 'cn:0', 'cn:1']);
+    store.setQuotesVisible([
+      { id: 'cn:0', venue: 'cn', ticker: '0' },
+      { id: 'cn:0', venue: 'cn', ticker: '0' },
+      { id: 'cn:1', venue: 'cn', ticker: '1' },
+    ]);
     await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
     await vi.waitFor(() => { expect(state.quoteCalls.length).toBeGreaterThan(0); });
     expect(store.getSnapshot().document?.revision).toBe(3);
@@ -352,7 +360,7 @@ describe('行情', () => {
   it('隐藏时不取行情;恢复后取一次', async () => {
     vi.useFakeTimers();
     const { store, state } = makeStore();
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await vi.advanceTimersByTimeAsync(200);
     expect(state.quoteCalls).toHaveLength(0);
     store.setVisible(true);
@@ -366,13 +374,13 @@ describe('行情', () => {
     const { store, state } = makeStore();
     store.setVisible(true);
     await vi.advanceTimersByTimeAsync(0);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await vi.advanceTimersByTimeAsync(100);
     const afterFirst = state.quoteCalls.length;
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await vi.advanceTimersByTimeAsync(100);
     expect(state.quoteCalls.length).toBe(afterFirst);
-    store.setQuotesVisible(['cn:1']);
+    store.setQuotesVisible([{ id: 'cn:1', venue: 'cn', ticker: '1' }]);
     await vi.advanceTimersByTimeAsync(100);
     expect(state.quoteCalls.length).toBe(afterFirst + 1);
     store.dispose();
@@ -395,7 +403,7 @@ describe('行情', () => {
     target.state.quoteResult = { ok: false, code: 'quote-failed', message: '上游' };
     const { store } = makeStore({ api: target });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await vi.advanceTimersByTimeAsync(200);
     expect(store.getSnapshot().status).toBe('ready');
     expect(store.getSnapshot().error?.code).toBe('quote-failed');
@@ -412,7 +420,7 @@ describe('行情', () => {
     };
     const { store } = makeStore({ api: target });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await vi.advanceTimersByTimeAsync(200);
     expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(9);
     expect(store.getSnapshot().stale).toBe(true);
@@ -491,7 +499,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     await Promise.resolve();
     expect(fake.calls).toHaveLength(1);
 
-    store.setQuotesVisible(['cn:1']);
+    store.setQuotesVisible([{ id: 'cn:1', venue: 'cn', ticker: '1' }]);
     await Promise.resolve();
     expect(fake.calls).toHaveLength(2);
     expect(fake.calls[0]?.stopped).toBe(true);
@@ -503,7 +511,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await Promise.resolve();
     expect(fake.calls).toHaveLength(1);
 
@@ -519,7 +527,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await Promise.resolve();
     store.setRefreshSec(30);
     await Promise.resolve();
@@ -535,7 +543,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     const stream: WatchlistQuotesStream = { subscribe: () => undefined };
     const { store } = makeStore({ api: target, quotesStream: stream });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await vi.advanceTimersByTimeAsync(300);
     expect(target.state.quoteCalls.length).toBeGreaterThan(0);
     expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(3);
@@ -552,7 +560,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
       quotesStream: fake.stream,
     });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await Promise.resolve();
     // 第一帧没有「间隔」可言。
     fake.last().onQuotes([quoteOf('cn:0', 1)]);
@@ -568,7 +576,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await Promise.resolve();
     fake.last().onQuotes([{ ...quoteOf('cn:0'), cells: { turnover: 1.5 } }]);
     expect(store.getSnapshot().quotes.get('cn:0')?.cells).toEqual({ turnover: 1.5 });
@@ -601,7 +609,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.calls).toHaveLength(1);
 
@@ -652,7 +660,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: target, quotesStream: fake.stream });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await Promise.resolve();
     expect(target.state.quoteCalls).toHaveLength(0);
 
@@ -896,7 +904,7 @@ describe('缓存', () => {
     const { store } = makeStore({ api: fakeApi(), quotesStream: undefined });
     watchlistCache.rememberQuotes('workspace', [quoteOf('cn:0', 9)]);
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await Promise.resolve();
     expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(9);
     store.dispose();
@@ -1016,7 +1024,7 @@ describe('缓存', () => {
     const { api } = fakeApi(documentOf(1, 1));
     const store = createWatchlistStore({ api, cache, now: () => 60_000 });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     await store.refresh();
     // 缓存是 59 秒前写的;那不是「相邻两帧的实测间隔」,不能报成慢。
     expect(store.getSnapshot().quoteGapMs).toBeUndefined();
@@ -1028,7 +1036,7 @@ describe('缓存', () => {
     const { api } = fakeApi(documentOf(1, 8));
     const store = createWatchlistStore({ api, cache });
     store.setVisible(true);
-    store.setQuotesVisible(['cn:0']);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
     store.setQuotesFields(['price']);
     await store.refresh();
     expect(cache.document('workspace')?.revision).toBe(8);

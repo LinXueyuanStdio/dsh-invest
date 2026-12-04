@@ -21,7 +21,14 @@ const TICKER = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
 /** 手动输入的解析结论。 */
 export type ManualParse =
-  | { readonly ok: true; readonly instrumentId: string }
+  | {
+    readonly ok: true;
+    readonly instrumentId: string;
+    /** 规范源 id(解析结果,不是用户输入的原样)。 */
+    readonly venue: string;
+    /** 源侧 ticker(大写)。 */
+    readonly ticker: string;
+  }
   /** 拿不到 `/sources`，无法确认交易所。 */
   | { readonly ok: false; readonly reason: 'sources-unavailable' }
   /** 形状不对（空、缺冒号、ticker 非法……）。 */
@@ -51,5 +58,5 @@ export function parseManualInstrument(raw: string, venues?: readonly SourceVenue
 
   const resolved = resolveVenue(indexVenues(venues), venue, ticker);
   if (resolved === undefined) return { ok: false, reason: 'unknown-venue', venue };
-  return { ok: true, instrumentId: `${resolved}:${ticker}` };
+  return { ok: true, instrumentId: `${resolved}:${ticker}`, venue: resolved, ticker };
 }

@@ -31,6 +31,7 @@ import {
   type WatchlistDocument,
   type WatchlistHostService,
   type WatchlistOp,
+  type WatchlistQuoteTarget,
   type WatchlistReadResult,
   type WatchlistScope,
 } from '../../shared/watchlist.ts';
@@ -184,6 +185,53 @@ interface CommitBody {
 }
 
 /**
+ * 请求体里的结构化标的。
+ *
+ * 报价来源只接受结构化参数:venue/ticker 由自选文档给出,不再从 `instrumentId`
+ * 字符串里二次解析。这里只做形状校验,不做身份推断。
+ * @param raw - 请求体里的 `targets`。
+ * @returns 合法目标;形状不对时 `undefined`。
+ */
+function normalizeQuoteTargets(raw: unknown): WatchlistQuoteTarget[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: WatchlistQuoteTarget[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) return undefined;
+    const row = entry as Record<string, unknown>;
+    const instrumentId = typeof row['instrumentId'] === 'string' ? row['instrumentId'].trim() : '';
+    const venue = typeof row['venue'] === 'string' ? row['venue'].trim() : '';
+    const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
+    if (instrumentId === '' || venue === '' || ticker === '') return undefined;
+    if (seen.has(instrumentId)) continue;
+    seen.add(instrumentId);
+    const market = typeof row['market'] === 'string' ? row['market'].trim() : '';
+    out.push({
+      instrumentId: instrumentId as never,
+      venue,
+      ticker,
+      ...(market === '' ? {} : { market }),
+    });
+  }
+  return out;
+}
+
+/**
+ * 请求体里的字段列表。
+ * @param raw - 请求体里的 `fields`。
+ * @returns 去重后的字段;非法时 `null`。
+ */
+function normalizeQuoteFields(raw: unknown): string[] | undefined | null {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) return null;
+  const parts = raw.filter((one): one is string => typeof one === 'string').map((one) => one.trim()).filter((one) => one !== '');
+  if (parts.length === 0 || parts.length > WATCHLIST_LIMITS.quoteFields || parts.some((field) => !isQuoteFieldId(field))) {
+    return null;
+  }
+  return [...new Set(parts)];
+}
+
+/**
  * 分派一条已经归一到 `/watchlist` 前缀之后的路径。
  * @param req - 请求。
  * @param res - 响应。
@@ -216,29 +264,44 @@ export async function handleWatchlistRoute(
   }
 
   if (route === '/watchlist/quotes') {
-    if (method !== 'GET' && method !== 'HEAD') {
+    if (method !== 'POST') {
       sendJson(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
       return true;
     }
-    const rawIds = url.searchParams.get('ids') ?? '';
-    const ids = [...new Set(rawIds.split(',').map((one) => one.trim()).filter((one) => one !== ''))];
-    if (ids.length === 0) {
-      sendJson(res, 400, { code: 'bad-args', message: '缺少 ids 查询参数(逗号分隔)。' });
+    const body = await readBody(req);
+    if (body.status === 'too-large') {
+      sendJson(res, 413, { code: 'too-large', message: '请求体过大。' });
       return true;
     }
-    const rawFields = url.searchParams.get('fields');
-    let fields: string[] | undefined;
-    if (rawFields !== null) {
-      const parts = rawFields.split(',').map((one) => one.trim()).filter((one) => one !== '');
-      if (
-        parts.length === 0
-        || parts.length > WATCHLIST_LIMITS.quoteFields
-        || parts.some((field) => !isQuoteFieldId(field))
-      ) {
-        sendJson(res, 400, { code: 'bad-args', message: 'fields 必须是逗号分隔的合法字段 id。' });
-        return true;
-      }
-      fields = [...new Set(parts)];
+    if (body.status !== 'ok') {
+      sendJson(res, 400, { code: 'bad-args', message: '读不到请求体。' });
+      return true;
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(body.text);
+    } catch {
+      sendJson(res, 400, { code: 'bad-args', message: '请求体不是 JSON。' });
+      return true;
+    }
+    if (typeof payload !== 'object' || payload === null) {
+      sendJson(res, 400, { code: 'bad-args', message: '请求体必须是对象。' });
+      return true;
+    }
+    const record = payload as { readonly targets?: unknown; readonly fields?: unknown };
+    const targets = normalizeQuoteTargets(record.targets);
+    if (targets === undefined) {
+      sendJson(res, 400, { code: 'bad-args', message: 'targets 必须是 { instrumentId, venue, ticker, market? } 的数组。' });
+      return true;
+    }
+    if (targets.length === 0) {
+      sendJson(res, 400, { code: 'bad-args', message: 'targets 不能为空。' });
+      return true;
+    }
+    const fields = normalizeQuoteFields(record.fields);
+    if (fields === null) {
+      sendJson(res, 400, { code: 'bad-args', message: 'fields 必须是合法字段 id 的数组。' });
+      return true;
     }
     let scope: WatchlistScope;
     try {
@@ -247,7 +310,7 @@ export async function handleWatchlistRoute(
       sendJson(res, 503, { code: 'unavailable', message: `解析工作区失败:${String(error)}` });
       return true;
     }
-    const result = await options.service.getQuotes(scope, ids as never, fields);
+    const result = await options.service.getQuotes(scope, targets, fields);
     if (result.ok) {
       sendJson(res, 200, { quotes: result.quotes });
       return true;

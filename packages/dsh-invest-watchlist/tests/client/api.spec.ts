@@ -145,37 +145,51 @@ describe('写文档', () => {
 });
 
 describe('行情', () => {
-  it('空 ids 不发请求;否则编码逗号分隔的 ids', async () => {
+  const target = (id: string, venue = 'cn', ticker = id.slice(id.indexOf(':') + 1)) => ({
+    instrumentId: id as never,
+    venue,
+    ticker,
+  });
+
+  it('空 targets 不发请求;否则 POST 结构化 targets', async () => {
     const fetch = fakeFetch(() => response(200, { quotes: [] }));
     const api = createWatchlistApi({ fetcher: fetch.fetcher });
     expect(await api.quotes('workspace', [])).toEqual({ ok: true, quotes: [] });
     expect(fetch.calls).toHaveLength(0);
-    await api.quotes('workspace', ['cn:600519', 'cn:1']);
-    expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist/quotes?ids=cn%3A600519,cn%3A1');
+    await api.quotes('workspace', [target('cn:600519'), target('cn:1')]);
+    expect(fetch.calls[0]?.url).toContain('/dsh-invest/watchlist/quotes');
+    expect(fetch.calls[0]?.init?.method).toBe('POST');
+    const body = JSON.parse(String(fetch.calls[0]?.init?.body));
+    expect(body.targets).toEqual([
+      { instrumentId: 'cn:600519', venue: 'cn', ticker: '600519' },
+      { instrumentId: 'cn:1', venue: 'cn', ticker: '1' },
+    ]);
   });
 
-  it('fields 追加到查询串', async () => {
+  it('fields 进请求体', async () => {
     const fetch = fakeFetch(() => response(200, { quotes: [] }));
-    await createWatchlistApi({ fetcher: fetch.fetcher }).quotes('workspace', ['cn:1'], ['pe', 'turnover']);
-    expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist/quotes?ids=cn%3A1&fields=pe,turnover');
+    await createWatchlistApi({ fetcher: fetch.fetcher }).quotes('workspace', [target('cn:1')], ['pe', 'turnover']);
+    const body = JSON.parse(String(fetch.calls[0]?.init?.body));
+    expect(body.fields).toEqual(['pe', 'turnover']);
   });
 
   it('全局作用域追加 scope=global;成功返回 quotes', async () => {
     const fetch = fakeFetch(() => response(200, {
       quotes: [{ instrumentId: 'cn:1', price: 1 }],
     }));
-    const result = await createWatchlistApi({ fetcher: fetch.fetcher }).quotes('global', ['cn:1']);
+    const result = await createWatchlistApi({ fetcher: fetch.fetcher }).quotes('global', [target('cn:1')]);
     expect(result).toMatchObject({ ok: true });
     expect(fetch.calls[0]?.url).toContain('scope=global');
   });
 
+
   it('失败与形状不对', async () => {
     const missing = fakeFetch(() => response(503, { code: 'quote-source-missing', message: '没有源' }));
-    expect(await createWatchlistApi({ fetcher: missing.fetcher }).quotes('workspace', ['a']))
+    expect(await createWatchlistApi({ fetcher: missing.fetcher }).quotes('workspace', [target('a')]))
       .toMatchObject({ ok: false, code: 'quote-source-missing', message: '没有源' });
 
     const bad = fakeFetch(() => response(200, { quotes: 'x' }));
-    expect(await createWatchlistApi({ fetcher: bad.fetcher }).quotes('workspace', ['a']))
+    expect(await createWatchlistApi({ fetcher: bad.fetcher }).quotes('workspace', [target('a')]))
       .toMatchObject({ ok: false, code: 'invalid-response' });
   });
 });

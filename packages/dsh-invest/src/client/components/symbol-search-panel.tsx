@@ -165,7 +165,13 @@ export interface SymbolSearchGroup {
 
 /** 手动输入一行的解析结论。 */
 export type SymbolManualParse =
-  | { readonly ok: true; readonly instrumentId: string }
+  | {
+    readonly ok: true;
+    readonly instrumentId: string;
+    /** 解析出的规范源与源侧 ticker;手动输入也能结构化落文档。 */
+    readonly venue?: string;
+    readonly ticker?: string;
+  }
   | { readonly ok: false; readonly reason: 'sources-unavailable' }
   | { readonly ok: false; readonly reason: 'bad-format' }
   | { readonly ok: false; readonly reason: 'unknown-venue'; readonly venue: string };
@@ -1484,7 +1490,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     }
     const ok = await onAdd([{
       instrumentId: parsed.instrumentId,
-      provider: parsed.instrumentId.slice(0, parsed.instrumentId.indexOf(':')),
+      provider: parsed.venue,
+      ticker: parsed.ticker,
       groupId: props.groupId,
     }]);
     if (!ok) {

@@ -33,6 +33,7 @@
  * @module dsh-invest
  */
 
+import { parseInstrumentRef } from './shared/invest/identity.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
@@ -4853,9 +4854,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       marketOf: (venue, ticker) => investRuntime.venueObjects().find((one) => one.id === venue)?.marketOf?.(ticker),
       bars: async (target, workspace) => {
         const scope = workspace === undefined ? { kind: 'global' as const } : { kind: 'workspace' as const, workspace };
+        /*
+         * K 线聚合这条链路只拿到 instrumentId(它没有自选文档),在这里拆一次;
+         * 自选报价的 quote() 不再做这件事。
+         */
+        const parts = parseInstrumentRef(String(target.instrumentId));
+        if (parts === undefined) return undefined;
         let quote;
         try {
-          quote = (await barQuotes.quote({ scope, instrumentIds: [target.instrumentId as never] }))[0];
+          quote = (await barQuotes.quote({
+            scope,
+            targets: [{
+              instrumentId: target.instrumentId as never,
+              venue: parts.venue,
+              ticker: parts.ticker.toUpperCase(),
+              ...(parts.market === undefined ? {} : { market: parts.market }),
+            }],
+          }))[0];
         } catch {
           return undefined;
         }
@@ -4884,9 +4899,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 服务只按 provider 的 quote 切面给价格，没有这两段。fields 由 source 自己
      * 决定（一次把展示字段给全），不再透传。
      */
-    quoteReader: async (scope, rows) => ({
+    quoteReader: async (scope, targets) => ({
       ok: true,
-      quotes: await barQuotes.quote({ scope, instrumentIds: rows.map((row) => row.id) as never }),
+      quotes: await barQuotes.quote({ scope, targets }),
     }),
   });
   provideWatchlist(ctx, watchlist, log);
