@@ -50,7 +50,10 @@ import type { DropdownMenu, MenuItemDescriptor } from '@luxalgo/vela-ui/dropdown
 import { registerLayoutPresets } from './layout-presets.ts';
 import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
-import { hostSupportsIntraday, requestIntraday } from './intraday-entry.ts';
+import { hostSupportsIntraday, intradayContextOf } from './intraday-entry.ts';
+import { readPreviousCloseOf } from './previous-close.ts';
+import { INTRADAY_PRICE_STYLE, intradayPriceAxisTicks } from './intraday-vela.ts';
+import { sessionAt } from '../../shared/venue-session.ts';
 import { predictionPanelContribution } from './prediction-panel.ts';
 import { predictionOverlayContribution } from './prediction-overlay.ts';
 import { withSessionHeader } from '../session.ts';
@@ -85,8 +88,6 @@ export type VelaPanelId = (typeof VELA_PANELS)[keyof typeof VELA_PANELS];
 
 /** chart.json 里 dsh-invest 自己的扩展状态。 */
 export interface DshInvestExtensions {
-  /** 图表页是否处于分时模式（不写 timeframe）。 */
-  intraday?: boolean;
   pine?: {
     draft?: string;
     updatedAt?: number;
@@ -561,30 +562,83 @@ export function installVelaDrawToolsAction(options: {
 
 let intradayActionInstalled = false;
 
+/** 进入分时前记下的 style/timeframe，退出时恢复。按 host 隔离。 */
+const INTRADAY_PREVIOUS = new WeakMap<HTMLElement, { readonly style: string; readonly timeframe: string }>();
+
+/** 进入分时：切 style + 1m，异步取昨收后把右侧原生轴换成涨跌幅。 */
+function enterIntraday(ctx: WidgetContext): void {
+  INTRADAY_PREVIOUS.set(ctx.host, { style: ctx.priceStyle, timeframe: ctx.timeframe });
+  ctx.setPriceStyle(INTRADAY_PRICE_STYLE);
+  ctx.setTimeframe('1');
+  // 1m 数据到屏后收景到最近一场；没有公开的「等这次 setMarket 完成」回调。
+  const context = intradayContextOf(ctx.host);
+  const session = context?.clock === undefined ? undefined : sessionAt(context.clock, Date.now());
+  window.setTimeout(() => {
+    try {
+      if (session === undefined) ctx.chart.setVisibleRangePreset('1D');
+      else ctx.chart.setVisibleRange({ from: session.start, to: session.end });
+    } catch {
+      // 数据还没到。
+    }
+  }, 600);
+  if (context === undefined) return;
+  void (async () => {
+    try {
+      const previousClose = await readPreviousCloseOf(context.subject.venue, context.subject.ticker, context.clock, {
+        ...(context.subject.market === undefined ? {} : { market: context.subject.market }),
+        ...(context.subject.type === undefined ? {} : { type: context.subject.type }),
+      });
+      if (ctx.priceStyle !== INTRADAY_PRICE_STYLE) return;
+      ctx.chart.renderer.set('priceAxisTicks', intradayPriceAxisTicks(previousClose));
+    } catch {
+      // 取不到昨收就保留原生价格刻度；分时线仍有 host provider 带的 prevClose。
+    }
+  })();
+}
+
+/** 退出分时：清掉百分比刻度，恢复进入前的 style/timeframe。 */
+function exitIntraday(ctx: WidgetContext): void {
+  const previous = INTRADAY_PREVIOUS.get(ctx.host);
+  ctx.chart.renderer.set('priceAxisTicks', null);
+  ctx.setPriceStyle(previous !== undefined && previous.style !== INTRADAY_PRICE_STYLE ? previous.style : 'candles');
+  if (previous !== undefined) ctx.setTimeframe(previous.timeframe);
+}
+
 /**
- * 顶栏「分时」动作：主图与详情图都要装。
+ * 顶栏「分时 / K线」动作：主图与详情图都要装。
  *
- * 只注册一次（Vela 的注册表按 id last-wins；重复注册会替换，但没必要）。
- * `when` 只查宿主表，不解析 ctx.symbol；`run` 在 ctx.host 上派发冒泡事件。
+ * 只注册一次（Vela 的注册表按 id last-wins）。`when` 只查宿主支持表与当前
+ * priceStyle，不解析 ctx.symbol；分时的「模式」就是 priceStyle + 1m。
  * @returns 撤销函数；已装过时是空操作。
  */
 export function installVelaIntradayAction(): () => void {
   ensureVelaLocales();
   if (intradayActionInstalled) return () => { /* 已注册 */ };
   intradayActionInstalled = true;
-  const dispose = registerWidgetAction({
+  const disposeEnter = registerWidgetAction({
     id: 'dsh-invest.intraday',
     target: 'topbar',
     label: VELA_MESSAGES.intraday,
     align: 'left',
     order: -5,
     mobile: 'menu',
-    when: (ctx: WidgetContext) => hostSupportsIntraday(ctx.host),
-    run: (ctx: WidgetContext) => { requestIntraday(ctx.host); },
+    when: (ctx: WidgetContext) => hostSupportsIntraday(ctx.host) && ctx.priceStyle !== INTRADAY_PRICE_STYLE,
+    run: (ctx: WidgetContext) => { enterIntraday(ctx); },
+  });
+  const disposeExit = registerWidgetAction({
+    id: 'dsh-invest.kline',
+    target: 'topbar',
+    label: VELA_MESSAGES.intradayKline,
+    align: 'left',
+    order: -5,
+    mobile: 'menu',
+    when: (ctx: WidgetContext) => ctx.priceStyle === INTRADAY_PRICE_STYLE,
+    run: (ctx: WidgetContext) => { exitIntraday(ctx); },
   });
   return () => {
     intradayActionInstalled = false;
-    dispose();
+    disposeEnter();
+    disposeExit();
   };
 }
 

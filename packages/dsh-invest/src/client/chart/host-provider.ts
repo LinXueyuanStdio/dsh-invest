@@ -38,6 +38,7 @@ import type {
   SymbolInfo,
 } from '@luxalgo/vela';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
+import { readPreviousCloseOf } from './previous-close.ts';
 import {
   normalizeVenueCapabilities,
   normalizeVenueClock,
@@ -325,7 +326,7 @@ function barOf(value: unknown, index: number): OHLCV {
   if (row === null) {
     throw new Error(`宿主行情响应形状不符:第 ${index} 根不是对象。`);
   }
-  const bar: OHLCV = {
+  const bar: OHLCV & { quoteVolume?: number } = {
     time: numberOf(row['time'] ?? row['eventTime'], `第 ${index} 根的 time`),
     open: numberOf(row['open'], `第 ${index} 根的 open`),
     high: numberOf(row['high'], `第 ${index} 根的 high`),
@@ -335,6 +336,9 @@ function barOf(value: unknown, index: number): OHLCV {
   const volume = row['volume'];
   // volume 是可选的(Vela 的 OHLCV 同):缺席就保持缺席,不要补 0。
   if (typeof volume === 'number' && Number.isFinite(volume)) bar.volume = volume;
+  // 分时的 VWAP 需要成交额；Vela 的 OHLCV 没有这个字段，附加为自定义属性。
+  const quoteVolume = row['quoteVolume'];
+  if (typeof quoteVolume === 'number' && Number.isFinite(quoteVolume)) bar.quoteVolume = quoteVolume;
   return bar;
 }
 
@@ -707,6 +711,17 @@ export function createHostProvider(
     // 先映射再记录 asOf:一根坏 bar 会让整次读取失败,失败的响应不该推进
     // 「宿主缓存 · asOf」—— 否则状态行会把一次坏响应说成新鲜数据。
     const mapped = bars.map((bar, index) => barOf(bar, index));
+    // 分时的昨收：所有 1m bar 带同一个自定义字段，chart type 的 barTransform 用它居中。
+    if (resolution === '1m') {
+      const meta = symbolMeta.get(ticker);
+      const previousClose = await readPreviousCloseOf(venueId, ticker, metaOf(venueId)?.clock, {
+        ...(meta?.market === undefined ? {} : { market: meta.market }),
+        ...(meta?.type === undefined ? {} : { type: meta.type }),
+      });
+      if (previousClose !== undefined) {
+        for (const bar of mapped) (bar as OHLCV & { prevClose?: number }).prevClose = previousClose;
+      }
+    }
     last = asOf;
     return mapped;
   };

@@ -1,0 +1,72 @@
+/**
+ * 用户故事：分时在 Vela workspace 内（chart type + renderer layer）。
+ *
+ * 真实联网的新浪 A 股：seed `sina.cn:sh600519`，点顶栏「分时」→ priceStyle 切到
+ * `dsh-intraday`、周期 1m；layer 画价格线/均价/昨收/量柱/左轴/事实条。
+ * 原生右侧价格轴由动作改成涨跌幅（这里只截图，人眼确认）。
+ */
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { openChartTabs } from '../../support/chart.ts';
+
+const SLUG = 'intraday-vela';
+const SYMBOL = 'sina.cn:sh600519';
+
+async function seed(): Promise<void> {
+  const root = process.env.DSH_E2E_WORKSPACE;
+  if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
+  const charts = join(root, '.dsh', 'invest', 'charts');
+  const document = {
+    schemaVersion: 1,
+    revision: 0,
+    instrument: { venue: 'sina.cn', ticker: 'sh600519' },
+    symbol: SYMBOL,
+    timeframe: '60',
+    view: { from: 0, to: 0 },
+    studies: [],
+    drawings: [],
+    reports: [],
+    name: 'Intraday Vela',
+    workspace: {
+      version: 1,
+      layout: '1',
+      timezone: 'Asia/Shanghai',
+      sync: {},
+      charts: [{
+        id: 'c1', symbol: SYMBOL, provider: 'sina.cn', timeframe: '60', priceStyle: 'candles',
+        bars: 300, watermark: true, replayWatermark: true, indicatorTitles: true, indicatorValues: true,
+        statuslineParts: { logo: true, name: true, market: true, ohlc: true, change: true },
+        drawings: { version: 1, drawings: [] },
+        indicators: { manifest: [], natives: [] },
+      }],
+      activeCellId: 'c1',
+      timeframeFavorites: ['1', '15', '60', '240', 'D', 'W'],
+      panels: { open: '' },
+    },
+  };
+  await mkdir(join(charts, SLUG), { recursive: true });
+  await writeFile(join(charts, SLUG, 'chart.json'), JSON.stringify(document, null, 2));
+  await writeFile(join(charts, 'index.json'), JSON.stringify({ schemaVersion: 1, open: [SLUG], active: SLUG }, null, 2));
+}
+
+test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
+  test('点分时 → priceStyle/1m，K线动作出现', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await seed();
+    await openChartTabs(page);
+    const root = page.locator('.dsh-invest-chart-root');
+    await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
+
+    const enter = page.locator('[data-action-id="dsh-invest.intraday"]').first();
+    await expect(enter).toBeVisible({ timeout: 30_000 });
+    await enter.click();
+
+    const exit = page.locator('[data-action-id="dsh-invest.kline"]').first();
+    await expect(exit).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-action-id="dsh-invest.intraday"]')).toHaveCount(0);
+    await page.waitForTimeout(2_500);
+    await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela.png') });
+    await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela-canvas.png'), clip: await root.boundingBox() ?? undefined });
+  });
+});

@@ -44,6 +44,7 @@ import type {
 } from '@luxalgo/vela';
 import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
 import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
+import { INTRADAY_PRICE_STYLE } from './intraday-vela.ts';
 import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
 import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
@@ -1405,6 +1406,8 @@ export function createVelaController(
         const current = cell;
         if (current === undefined) return;
         const chart = current.chart;
+        // 分时的右侧百分比轴也走 priceAxisTicks；预测市场的同步不能把它清掉。
+        if (chart.renderer.get('priceStyle') === INTRADAY_PRICE_STYLE) return;
         const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
         try {
           setPredictionAxis(chart.renderer, isPrediction);
@@ -1892,6 +1895,14 @@ export function createVelaController(
 
     async setTimeframe(timeframe) {
       currentCell().setTimeframe(timeframe);
+    },
+
+    setPriceAxisTicks(ticks) {
+      currentCell().chart.renderer.set('priceAxisTicks', ticks as never);
+    },
+
+    fitVisibleRange() {
+      currentCell().chart.setVisibleRangePreset('1D');
     },
 
     refreshActions() {

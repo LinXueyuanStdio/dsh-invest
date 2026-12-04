@@ -21,6 +21,23 @@ import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engin
 import type { SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import type { ChartSymbolSearchPick } from './symbol-search/panel.ts';
 
+/** 原生价格轴的一根刻度（结构类型，刻意不 import Vela）。 */
+export interface ChartPriceAxisTick {
+  readonly price: number;
+  readonly label: string;
+  readonly major?: boolean;
+}
+
+/** 原生价格轴刻度函数的入参（只声明分时用到的字段）。 */
+export interface ChartPriceAxisTickContext {
+  readonly mode: string;
+  readonly baseline?: number;
+  readonly defaults: readonly ChartPriceAxisTick[];
+}
+
+/** 原生价格轴刻度函数。 */
+export type ChartPriceAxisTicks = (context: ChartPriceAxisTickContext) => readonly ChartPriceAxisTick[] | null;
+
 /** 画布当前的状态快照。 */
 export interface ChartState {
   /** 标的,例如 `BINANCE:BTCUSDT`。 */
@@ -134,6 +151,15 @@ export interface ChartController {
    */
   /** 换周期。 */
   setTimeframe(timeframe: string): Promise<void>;
+  /**
+   * 换原生价格轴的刻度函数（结构上与 Vela 的 `priceAxisTicks` 同形）。
+   *
+   * 可选：假控制器不需要它；分时用它把右侧价格轴换成涨跌幅。
+   */
+  setPriceAxisTicks?(ticks: ChartPriceAxisTicks | null): void;
+
+  /** 把可见范围收到最近一场（分时进场的 1D 取景）。 */
+  fitVisibleRange?(): void;
   /** 在当前 bars 上跑脚本;`signal` 用于活动 cell 变了以后取消在途校验。 */
   runScript(source: string, opts?: { last?: number; signal?: AbortSignal }): Promise<IndicatorOutput>;
   /** 把脚本指标挂到图上。 */

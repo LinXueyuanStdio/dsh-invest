@@ -1,10 +1,43 @@
 # 图表与自选的「分时」设计
 
-**Status:** implemented（2026-12-04；e2e/真实上游待补）
+**Status:** implemented（2026-12-04；Vela 原生实现，真实新浪 A 股 e2e 通过）
 **Date:** 2026-12-04
 **范围:** 核心图表页、标的详情页图表、自选表的分时列
 **相关:** [个股分时：dataset + 详情页 tab](../plans/2026-11-27-symbol-intraday-tab.md)、
 [实时拓扑](../../architecture/29-realtime-topology.md)
+
+
+## 0 · 2026-12-04 修正：分时在 Vela workspace 内实现
+
+**独立 React/SVG 视图是错误的分层**。分时本质是「1m 周期上的一种价格画法」，现在改成
+Vela 的公开插件面，模式就是 `priceStyle` + `timeframe=1m`：
+
+- `registerChartType({ id: 'dsh-intraday', basePainting: 'none', barTransform })`：
+  `barTransform.full/next` 把每根 1m bar 的 `high/low` 换成 `昨收 ± half`，让
+  autoscale 关于昨收对称；`close`/时间/量不动。昨收由 host provider 随 1m bar 带下来
+  （自定义 `prevClose`），不解析 instrument 串。
+- `registerRendererLayer({ id: 'dsh-intraday', repaintOnCursor: true })`：画价格线/面积、
+  VWAP 均价、昨收虚线、量柱、左侧价格刻度、顶部事实条、十字线数据窗、最新价点。
+- **原生右侧价格轴**由 `chart.renderer.set('priceAxisTicks', fn)` 换成以昨收为基线的
+  涨跌幅；**左侧价格轴**由 layer 在绘图区内自绘（Vela 公开 API 不能给第二条 gutter 轴）。
+- 顶栏 `dsh-invest.intraday` 动作：`ctx.setPriceStyle('dsh-intraday')` +
+  `ctx.setTimeframe('1')`，取昨收后设百分比刻度，600ms 后把可见范围收到 session 的
+  `[start,end)`；`dsh-invest.kline` 动作清刻度并恢复进入前的 style/timeframe。
+- 模式随 `chart.json.priceStyle`/`timeframe` 持久化；不再有 `extensions.dshInvest.intraday`、
+  隐藏 canvas、空状态卡和单图 toast；多 cell/详情图天然支持。
+- **午休压缩**不是难点：Vela 的横轴是逻辑 bar 序号，只喂 session 1m bars 即可。
+- **数据层不变**：1m history 一次给齐、hub `bars`/`ticker`、后端 `intraday-watch` 落盘、
+  前端缓存；自选列仍是 host quotes 的 spark + average。
+
+已知限制（公开 SDK 的边界）：
+
+1. 原生 OHLC 状态行是 workspace cell 的 `statuslineParts`，没有 per-part 的 live setter；
+   分时里右轴/左轴已按上述做，OHLC 状态行仍会显示（它的 high/low 是 barTransform 的
+   anchor 值）。要彻底隐藏需改 Vela 或重建 workspace state。
+2. 左侧价格轴画在绘图区内（gutter 是 chrome，layer 画不到）。
+3. 量柱与价格线共用价格 pane，量柱区域是 overlay，不是独立 pane。
+
+下文 §6 的 D 方案否定、§8 的独立视图实现均为**历史记录**，现行实现以本节为准。
 
 ## 1 · 问题与目标
 

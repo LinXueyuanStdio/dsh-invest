@@ -27,12 +27,13 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
-import { OPEN_INTRADAY_EVENT, setIntradaySupport } from '../chart/intraday-entry.ts';
+import { intradayContextOf, setIntradayContext, setIntradaySupport } from '../chart/intraday-entry.ts';
+import { INTRADAY_PRICE_STYLE, intradayPriceAxisTicks } from '../chart/intraday-vela.ts';
+import { readPreviousCloseOf } from '../chart/previous-close.ts';
 import { venueClockOf, venueStreamChannelsOf, venueTimeframesOf } from '../chart/venue-timeframes.ts';
 import { hostVenueTimeframes } from '../chart/host-provider.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { StreamChannel } from '../../shared/invest/stream.ts';
-import { IntradayView } from './intraday-view.tsx';
 import type { IntradaySubject } from '../../shared/invest/intraday.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
@@ -523,11 +524,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    */
   const [painted, setPainted] = useState(false);
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
-  /** 分时模式（文档扩展 dshInvest.intraday）；不写 timeframe。 */
-  const [intraday, setIntraday] = useState(false);
+  /** 分时的 venue 元数据；模式本身是 priceStyle + 1m，不是这个状态。 */
   const [intradayMeta, setIntradayMeta] = useState<{
     readonly clock?: VenueClock;
-    readonly channels?: readonly StreamChannel[];
     readonly supported: boolean;
   }>({ supported: false });
   /** 元数据可能先于控制器到达：记下结论，控制器建好后再写入口表。 */
@@ -717,6 +716,21 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     return () => { cancelled = true; };
   }, [status.kind, documentState.symbol, documentState.timeframe]);
 
+  /** 把右侧原生价格轴换成涨跌幅；退出分时清掉。 */
+  const applyIntradayTicks = useCallback((): void => {
+    const context = intradayContextOf(controllerRef.current?.workspaceHost?.());
+    if (context === undefined) {
+      controllerRef.current?.setPriceAxisTicks?.(null);
+      return;
+    }
+    void readPreviousCloseOf(context.subject.venue, context.subject.ticker, context.clock, {
+      ...(context.subject.market === undefined ? {} : { market: context.subject.market }),
+      ...(context.subject.type === undefined ? {} : { type: context.subject.type }),
+    }).then((previousClose) => {
+      controllerRef.current?.setPriceAxisTicks?.(intradayPriceAxisTicks(previousClose));
+    }).catch(() => { /* 取不到就保留原生轴 */ });
+  }, []);
+
   useEffect(() => {
     const shell = getShell();
     // 没有壳 = 没有 HTTP 客户端(组件被单独挂载)。这不是可重试的错误:不画错误,
@@ -797,18 +811,24 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     let cancelled = false;
     void Promise.all([
       venueClockOf(instrument.venue, locale),
-      venueStreamChannelsOf(instrument.venue, locale),
       venueTimeframesOf(instrument.venue, locale),
-    ]).then(([clock, channels, timeframes]) => {
+    ]).then(([clock, timeframes]) => {
       if (cancelled) return;
       const supported = clock !== undefined && timeframes?.includes('1') === true;
       intradaySupportedRef.current = supported;
       setIntradayMeta({
         ...(clock === undefined ? {} : { clock }),
-        ...(channels === undefined ? {} : { channels }),
         supported,
       });
-      setIntradaySupport(controllerRef.current?.workspaceHost?.(), supported);
+      const host = controllerRef.current?.workspaceHost?.();
+      const subject = {
+        venue: instrument.venue,
+        ticker: instrument.ticker,
+        ...(instrument.market === undefined ? {} : { market: instrument.market }),
+        ...(instrument.type === undefined ? {} : { type: instrument.type }),
+      };
+      setIntradaySupport(host, supported);
+      setIntradayContext(host, clock === undefined ? undefined : { subject, clock });
       controllerRef.current?.refreshActions?.();
     }).catch(() => {
       // /sources 读不到：入口保持隐藏（fail closed），不影响 K 线。
@@ -816,35 +836,110 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     return () => { cancelled = true; };
   }, [documentState.instrument.venue, documentState.instrument.ticker, pageLocale]);
 
-  /** 退出分时：不动 timeframe，只写扩展。 */
-  const closeIntraday = useCallback((): void => {
-    setIntraday(false);
-    void Promise.resolve(currentVelaExtensionsBridge()?.update((current) => ({ ...current, intraday: false }))).catch(() => {});
-  }, []);
-
-  /* 分时入口：事件在 workspace host 上冒泡；单图布局才切。 */
   useEffect(() => {
-    const root = rootRef.current;
-    if (root === null) return undefined;
-    /*
-     * 监听 document 而不是页面根：Vela 的 workspace host 可能是 portal（不在
-     * `.dsh-invest-chart-root` 里）。用「目标就是本图的 workspace host」认领，
-     * 同时保留根容器兜底（测试/旧 workspace 没有 host 访问器）。
-     */
-    const open = (event: Event): void => {
-      if (!(event.target instanceof Node)) return;
-      const host = controllerRef.current?.workspaceHost?.();
-      if (event.target !== host && !root.contains(event.target)) return;
-      if (workspaceInfo.cells > 1) {
-        showToast({ kind: 'info', title: tRef.current('chart.intraday.singleOnly'), id: 'chart.intraday', duration: 4000 });
+    const shell = getShell();
+    // 没有壳 = 没有 HTTP 客户端(组件被单独挂载)。这不是可重试的错误:不画错误,
+    // 对话框会停在「正在读取」,与没有设置源的部署表现一致。
+    if (shell === undefined) return undefined;
+    settingsApiRef.current = shell.settings;
+    let cancelled = false;
+    void (async () => {
+      /*
+       * 两条读并联、各自失败:插件源读不到只该让插件 venue 缺席,不该把设置也拖成
+       * 失败;反过来也一样。`Promise.all` 会让任意一条的失败吞掉另一条的成功。
+       */
+      const [settingsResult, sourcesResult] = await Promise.allSettled([
+        shell.settings.read(),
+        shell.settings.listSources(),
+      ]);
+      if (cancelled) return;
+
+      const sources = sourcesResult.status === 'fulfilled' ? sourcesResult.value : [];
+      const pluginIds = pluginVenueIdsOf(sources);
+      pluginVenueIdsRef.current = pluginIds;
+      const labelLocale = resolvedLocaleOf(pageLocale) === 'en' ? 'en' : 'zh';
+      sourceLabelsRef.current = new Map(sources.flatMap((source) => (
+        source.venue === undefined ? [] : [[source.venue.id, source.label[labelLocale]] as const]
+      )));
+      for (const source of sources) {
+        // 周期表是 Vela 的 info();晚登记也比不登记好,`info()` 每次读当下的表。
+        /* v8 ignore next -- 解析器已经丢掉坏 venue;这里只是对形状再防一次。 */
+        if (source.venue !== undefined) {
+          registerHostVenue(
+            source.venue,
+            resolvedLocaleOf(pageLocale),
+          );
+        }
+      }
+      if (settingsResult.status === 'rejected') {
+        // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
+        setSettingsError(describeError(settingsResult.reason));
         return;
       }
-      setIntraday(true);
-      void Promise.resolve(currentVelaExtensionsBridge()?.update((current) => ({ ...current, intraday: true }))).catch(() => {});
-    };
-    document.addEventListener(OPEN_INTRADAY_EVENT, open);
-    return () => { document.removeEventListener(OPEN_INTRADAY_EVENT, open); };
-  }, [workspaceInfo.cells]);
+      const loaded = settingsResult.value;
+      settingsRef.current = loaded;
+      setSettings(loaded);
+      setSettingsError(undefined);
+      /*
+       * 设置里的自定义源/交易所派生源不在 `/sources` 里，但它们的 label 仍然是
+       * 用户看得懂的名字。只补展示名：周期/能力维持原来的空表与全 true 口径。
+       */
+      const locale = resolvedLocaleOf(pageLocale);
+      const customIds = new Set(loaded.custom.map((provider) => provider.id));
+      for (const source of [...loaded.custom, ...loaded.exchangeSources]) {
+        // 插件 venue 的元数据来自 `/sources`；同名时不要用空表覆盖它。
+        if (pluginIds.includes(source.id)) continue;
+        const custom = customIds.has(source.id);
+        registerHostVenue({
+          id: source.id,
+          timeframes: custom ? [...GENERIC_TIMEFRAMES] : [],
+          maxLimit: custom ? 5000 : 0,
+          displayName: { zh: source.label, en: source.label },
+          ...(custom
+            ? { capabilities: { enumerate: false, stream: true, symbolInfo: false } }
+            : { requiresApiKey: true }),
+        }, locale);
+      }
+      // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
+      controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds, symbolsRef.current));
+    })();
+    return () => { cancelled = true; };
+  }, [settingsReload, pageLocale]);
+
+  /*
+   * 分时的 venue 元数据：时钟/实时通道/1m 支持。结论写进入口表（动作的 when
+   * 只查表，不解析 ctx.symbol），元数据晚到时 refreshActions 补投影。
+   */
+  useEffect(() => {
+    const locale = resolvedLocaleOf(pageLocale) === 'en' ? 'en' : 'zh';
+    const instrument = documentState.instrument;
+    let cancelled = false;
+    void Promise.all([
+      venueClockOf(instrument.venue, locale),
+      venueTimeframesOf(instrument.venue, locale),
+    ]).then(([clock, timeframes]) => {
+      if (cancelled) return;
+      const supported = clock !== undefined && timeframes?.includes('1') === true;
+      intradaySupportedRef.current = supported;
+      setIntradayMeta({
+        ...(clock === undefined ? {} : { clock }),
+        supported,
+      });
+      const host = controllerRef.current?.workspaceHost?.();
+      const subject = {
+        venue: instrument.venue,
+        ticker: instrument.ticker,
+        ...(instrument.market === undefined ? {} : { market: instrument.market }),
+        ...(instrument.type === undefined ? {} : { type: instrument.type }),
+      };
+      setIntradaySupport(host, supported);
+      setIntradayContext(host, clock === undefined ? undefined : { subject, clock });
+      controllerRef.current?.refreshActions?.();
+    }).catch(() => {
+      // /sources 读不到：入口保持隐藏（fail closed），不影响 K 线。
+    });
+    return () => { cancelled = true; };
+  }, [documentState.instrument.venue, documentState.instrument.ticker, pageLocale]);
 
   useEffect(() => {
     const shell = getShell();
@@ -1204,7 +1299,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
 
       const document = read.document;
-      setIntraday(dshExtensionsOf(document).intraday === true);
       /*
        * 默认文档是刻意的 fail-open：文档不存在时先画 `BINANCE:BTCUSDT`。但那个标的
        * 只在宿主真的有 binance 源时才画得出来 —— 没有就改选第一个能画图的源声明的
@@ -1313,6 +1407,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
             setDocumentState(documentStateRef.current);
             if (!workspaceReadyRef.current) void persistPriceStyle(style);
+            if (style === INTRADAY_PRICE_STYLE) {
+              void controllerRef.current?.setTimeframe('1');
+              window.setTimeout(() => { controllerRef.current?.fitVisibleRange?.(); }, 500);
+              applyIntradayTicks();
+            } else {
+              controllerRef.current?.setPriceAxisTicks?.(null);
+            }
           },
           engine: indicatorEngines.get('pine'),
           onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
@@ -1432,6 +1533,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         });
         created.mount(canvas);
         setIntradaySupport(created.workspaceHost?.(), intradaySupportedRef.current);
+        if (documentStateRef.current.priceStyle === INTRADAY_PRICE_STYLE) {
+          void created.setTimeframe('1');
+          applyIntradayTicks();
+        }
+        setIntradayContext(created.workspaceHost?.(), intradayMeta.clock === undefined ? undefined : {
+          subject: {
+            venue: documentState.instrument.venue,
+            ticker: documentState.instrument.ticker,
+            ...(documentState.instrument.market === undefined ? {} : { market: documentState.instrument.market }),
+            ...(documentState.instrument.type === undefined ? {} : { type: documentState.instrument.type }),
+          },
+          clock: intradayMeta.clock,
+        });
         created.refreshActions?.();
         setPainted(true);
         /*
@@ -1770,19 +1884,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           onClose={() => { setLayoutOpen(false); }}
         />
       ) : null}
-      <div className={`dsh-invest-chart-canvas${intraday ? ' is-intraday-hidden' : ''}`} ref={canvasRef} />
-      {intraday ? (
-        <IntradayView
-          subject={intradaySubject}
-          venueLabel={sourceLabelsRef.current.get(documentState.instrument.venue) ?? documentState.instrument.venue}
-          {...(intradayMeta.clock === undefined ? {} : { clock: intradayMeta.clock })}
-          {...(intradayMeta.channels === undefined ? {} : { channels: intradayMeta.channels })}
-          locale={resolvedLocaleOf(pageLocale) === 'en' ? 'en' : 'zh'}
-          t={t}
-          onClose={closeIntraday}
-        />
-      ) : null}
-      {blocking && !intraday ? (
+      <div className="dsh-invest-chart-canvas" ref={canvasRef} />
+      {blocking ? (
         <ChartEmptyState
           kind={status.kind}
           title={cardTitle}
