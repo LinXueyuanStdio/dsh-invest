@@ -32,34 +32,33 @@
 ### Task 1: 主题跟随（palette 重读 + canvas 重绘）
 
 **Files:**
-- Modify: `packages/dsh-invest/src/client/chart/theme.ts`（新增 `observeDocumentTheme`）
-- Modify: `packages/dsh-invest/src/client/index.ts:1220`（导出主题读写）
+- Create: `packages/dsh-invest-watchlist/src/client/theme-observer.ts`
 - Modify: `packages/dsh-invest-watchlist/src/client/components/grid-table.tsx`
-- Test: `packages/dsh-invest/tests/client/theme.spec.ts`
+- Test: `packages/dsh-invest-watchlist/tests/client/theme-observer.spec.ts`
 - Test: `packages/dsh-invest-watchlist/tests/client/grid-table.spec.tsx`
 
 **Interfaces:**
-- Consumes: `paletteFrom(el: HTMLElement | null): WatchlistPalette`（已存在）
-- Produces: `readDocumentTheme(): 'dark' | 'light'`（已存在，改导出）；`observeDocumentTheme(onChange: (theme: 'dark' | 'light') => void): () => void`（新增，立即回调一次并返回 dispose）。watchlist 经 `dsh-invest/client` 取这两个。
+- `observeThemeChange(onChange: () => void): () => void`（新增；只回答「样式可能变了」，不判断 dark/light）。
+- 颜色仍由 `paletteFrom(container)` 从 `--wl-*` 解析——宿主 `colorScheme` 的 `cn/intl` 走 root 的 `.is-intl` 覆盖，再继承到容器；candleColors 走容器上的 `.is-candle-colors`（`presentationClass`）。
+- `grid-table` 容器类改为 `dsh-invest-watchlist-grid${is-candle-colors}${is-compact}`。
 
-- [ ] **Step 1: 写失败的 core 测试**——`tests/client/theme.spec.ts`：`observeDocumentTheme` 在 `document.body.setAttribute('data-ds-dark-theme','')` 后收到 `'dark'`，移除后收到 `'light'`，`dispose()` 之后不再收到。
-- [ ] **Step 2: 跑测试确认失败**——`pnpm --filter dsh-invest exec vitest run tests/client/theme.spec.ts`，Expected: FAIL（`observeDocumentTheme is not a function`）。
-- [ ] **Step 3: 实现 `observeDocumentTheme`**——`MutationObserver` 盯 `document.body` / `document.documentElement`，`attributeFilter: ['data-ds-dark-theme','data-theme','class']`；再挂 `matchMedia('(prefers-color-scheme: dark)')` 的 `change`；两者都只调 `readDocumentTheme()` 并把结果交给回调；返回同时断开两者的函数。
-- [ ] **Step 4: 跑测试确认通过**——同上命令，Expected: PASS。
-- [ ] **Step 5: 从 core 导出**——`src/client/index.ts` 加 `export { observeDocumentTheme, readDocumentTheme } from './chart/theme.ts';`，并确认 `pnpm --filter dsh-invest exec vitest run tests/client/` 不因导出面变化而红。
-- [ ] **Step 6: 写失败的 watchlist 测试**——`grid-table.spec.tsx`：mock 掉 `dsh-invest/client` 的 `observeDocumentTheme`，让它保存回调；渲染后把 `document.body` 背景改成深色再触发回调，断言重渲染后 `fake.props.theme` 的 `textDark` 变了。
-- [ ] **Step 7: 跑测试确认失败**——`pnpm --filter dsh-invest-watchlist exec vitest run tests/client/grid-table.spec.tsx`，Expected: FAIL。
-- [ ] **Step 8: 接线**——`grid-table.tsx` 用 `useEffect(() => observeDocumentTheme(() => setPalette(paletteFrom(containerRef.current))), [])`；删掉只依赖 `props.presentation?.candleColors` 的那个 effect（主题与蜡烛配色现在走同一条重读路径）；palette 变化后复用现有的可见视口枚举调 `updateCells`。
-- [ ] **Step 9: 跑测试确认通过**——同上命令，Expected: PASS。
-- [ ] **Step 10: 桌面端验证**——构建后切一次 DSH 明暗主题，截图确认表头/文字/涨跌色全部跟随（不是只变表头）。
-- [ ] **Step 11: Commit**
+- [ ] **Step 1: 写失败的测试**——`theme-observer.spec.ts`：`observeThemeChange` 在 `document.body.setAttribute('data-ds-dark-theme','')` 后回调一次；移除后再回调；`dispose()` 之后不再回调。
+- [ ] **Step 2: 跑测试确认失败**——`pnpm --filter dsh-invest-watchlist exec vitest run tests/client/theme-observer.spec.ts`，Expected: FAIL。
+- [ ] **Step 3: 实现 `observeThemeChange`**——`MutationObserver` 盯 `document.documentElement` 与 `document.body`，`attributeFilter: ['class','data-theme','data-ds-dark-theme']`；再挂 `matchMedia('(prefers-color-scheme: dark)')` 的 `change`；两者都只调一次 `onChange`；返回同时断开两者的函数。
+- [ ] **Step 4: 跑测试确认通过**——Expected: PASS。
+- [ ] **Step 5: 写失败的测试**——`grid-table.spec.tsx`：`candleColors: true` 时容器 class 含 `is-candle-colors`；`candleColors: false` 时不含。
+- [ ] **Step 6: 跑测试确认失败**。
+- [ ] **Step 7: 接线**——容器类加 `presentationClass(presentation)`；`useEffect(() => observeThemeChange(() => setPalette(paletteFrom(containerRef.current))), [])`；另加一个依赖 `[props.presentation?.candleColors, props.presentation?.colorScheme]` 的 effect 重读 palette；palette 进入重绘 effect 的依赖（可见视口枚举 + `updateCells`）。
+- [ ] **Step 8: 跑测试确认通过**。
+- [ ] **Step 9: 桌面端验证**——设置里把涨跌配色在 `cn` / `intl` 之间切一次，截图确认整张表（含 spark）的红绿对调；再切 DSH 明暗主题确认表头/文字跟随。
+- [ ] **Step 10: Commit**
 
 ```bash
-git add packages/dsh-invest/src/client/chart/theme.ts packages/dsh-invest/src/client/index.ts \
-  packages/dsh-invest/tests/client/theme.spec.ts \
+git add packages/dsh-invest-watchlist/src/client/theme-observer.ts \
   packages/dsh-invest-watchlist/src/client/components/grid-table.tsx \
+  packages/dsh-invest-watchlist/tests/client/theme-observer.spec.ts \
   packages/dsh-invest-watchlist/tests/client/grid-table.spec.tsx
-git commit -m "fix(watchlist): canvas 配色跟随 DSH 明暗主题"
+git commit -m "fix(watchlist): canvas 配色跟随宿主涨跌方向与明暗主题"
 ```
 
 ### Task 2: spark 列（先查数据，再修渲染）

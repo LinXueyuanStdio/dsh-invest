@@ -76,6 +76,19 @@ export function paletteFrom(el: HTMLElement | null): WatchlistPalette {
   };
 }
 
+/** 两份调色板是否一致(主题信号可能重复送达,一样就不必重渲染)。 */
+export function samePalette(a: WatchlistPalette, b: WatchlistPalette): boolean {
+  return a.up === b.up
+    && a.down === b.down
+    && a.text === b.text
+    && a.textSoft === b.textSoft
+    && a.border === b.border
+    && a.surface === b.surface
+    && a.headerBg === b.headerBg
+    && a.accent === b.accent
+    && a.emphasisBg === b.emphasisBg;
+}
+
 /** 去掉 formatter 产出的标签(它给 Highcharts 返回的是 HTML 片段)。 */
 function textOf(html: string): string {
   return html.replace(/<[^>]*>/g, '').trim();
