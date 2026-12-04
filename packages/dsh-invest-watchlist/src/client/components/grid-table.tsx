@@ -42,10 +42,25 @@ import {
 } from '../grid.ts';
 import type { Translate } from '../i18n.ts';
 import { cellOf, paletteFrom, samePalette, watchlistRenderers, type WatchlistPalette } from '../grid-render.ts';
+import { readTablePrefs, writeTablePrefs } from '../table-prefs.ts';
 import { observeThemeChange } from '../theme-observer.ts';
 
 /** 表格的内边距(名字列左对齐用)。 */
 const CELL_PADDING = 8;
+
+/** 触屏长按开行菜单的判定:与系统长按一致,短了滑动会误开、长了像没反应。 */
+const LONG_PRESS_MS = 600;
+const LONG_PRESS_SLOP_PX = 8;
+
+/** 列宽写回偏好的防抖:拖动时每帧都会回调,不能每帧落一次盘。 */
+const COLUMN_WIDTH_DEBOUNCE_MS = 300;
+
+/** 数据行数(分组标题不算)。 */
+function dataRowCount(rows: readonly GridRow[]): number {
+  let count = 0;
+  for (const row of rows) if (!isSectionRow(row)) count += 1;
+  return count;
+}
 
 /** GridTable 的 props。 */
 export interface GridTableProps {
@@ -191,9 +206,15 @@ export function GridTable(props: GridTableProps): ReactElement {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<DataEditorRef>(null);
   const [palette, setPalette] = useState<WatchlistPalette>(() => paletteFrom(null));
-  const [widths, setWidths] = useState<Record<string, number>>({});
+  const [widths, setWidths] = useState<Record<string, number>>(() => readTablePrefs().columnWidths);
   const [availableWidth, setAvailableWidth] = useState(0);
   const [visibleRange, setVisibleRange] = useState<Rectangle>({ x: 0, y: 0, width: 0, height: 0 });
+  const visibleRangeRef = useRef<Rectangle>(visibleRange);
+  visibleRangeRef.current = visibleRange;
+  const pressRef = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  /** 长按刚开过菜单:紧随其后的 click 不该再选中/打开详情。 */
+  const suppressClickRef = useRef(false);
+  const widthTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // 容器宽度:决定窄面板下保留哪些列。
   useEffect(() => {
@@ -260,14 +281,93 @@ export function GridTable(props: GridTableProps): ReactElement {
     const id = column.contribution.id;
     const title = typeof column.contribution.title === 'function' ? column.contribution.title() : column.contribution.title;
     const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
-    const active = sortKind !== '' && isSortableKind(kind) && kind === sortKind;
-    const arrow = active ? (props.sort?.dir === 'asc' ? ' ▲' : ' ▼') : '';
     return {
       id,
-      title: `${title}${arrow}`,
+      title,
       width: widths[id] ?? Math.max(columnMinWidth(id), column.width ?? 0),
     };
-  }), [visible, sortKind, props.sort?.dir, widths]);
+  }), [visible, widths]);
+
+  /** 把列宽写回偏好(防抖)。 */
+  const persistWidths = useCallback((next: Record<string, number>) => {
+    if (widthTimerRef.current !== undefined) clearTimeout(widthTimerRef.current);
+    widthTimerRef.current = setTimeout(() => {
+      widthTimerRef.current = undefined;
+      writeTablePrefs({ ...readTablePrefs(), columnWidths: next });
+    }, COLUMN_WIDTH_DEBOUNCE_MS);
+  }, []);
+
+  useEffect(() => () => {
+    if (widthTimerRef.current !== undefined) clearTimeout(widthTimerRef.current);
+  }, []);
+
+  /** 屏幕坐标 → cell;用 Glide 自己的 getBounds 反查,避免自己算列宽累加。 */
+  const cellAt = useCallback((x: number, y: number): Item | undefined => {
+    const editor = editorRef.current;
+    if (editor === null) return undefined;
+    const { x: x0, y: y0, width, height } = visibleRangeRef.current;
+    for (let row = y0; row < y0 + height; row += 1) {
+      for (let col = x0; col < x0 + width; col += 1) {
+        const bounds = editor.getBounds(col, row);
+        if (bounds === undefined) continue;
+        if (x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height) {
+          return [col, row];
+        }
+      }
+    }
+    return undefined;
+  }, []);
+
+  // 长按开行菜单:Glide 没有内建长按,而且 canvas 上的坐标要自己反查 cell。
+  useEffect(() => {
+    const el = containerRef.current;
+    if (el === null) return undefined;
+    const clear = (): void => {
+      if (pressRef.current !== null) {
+        clearTimeout(pressRef.current.timer);
+        pressRef.current = null;
+      }
+    };
+    const onDown = (event: PointerEvent): void => {
+      if (event.button !== 0) return;
+      clear();
+      suppressClickRef.current = false;
+      const rect = el.getBoundingClientRect();
+      pressRef.current = {
+        x: event.clientX,
+        y: event.clientY,
+        timer: setTimeout(() => {
+          pressRef.current = null;
+          suppressClickRef.current = true;
+          const cell = cellAt(event.clientX - rect.left, event.clientY - rect.top);
+          if (cell === undefined) return;
+          const item = props.rows[cell[1]];
+          if (item !== undefined && !isSectionRow(item)) {
+            props.onContextMenu(item, event.clientX, event.clientY);
+          }
+        }, LONG_PRESS_MS),
+      };
+    };
+    const onMove = (event: PointerEvent): void => {
+      const press = pressRef.current;
+      if (press === null) return;
+      if (Math.abs(event.clientX - press.x) > LONG_PRESS_SLOP_PX
+        || Math.abs(event.clientY - press.y) > LONG_PRESS_SLOP_PX) {
+        clear();
+      }
+    };
+    el.addEventListener('pointerdown', onDown, true);
+    el.addEventListener('pointermove', onMove, true);
+    el.addEventListener('pointerup', clear, true);
+    el.addEventListener('pointercancel', clear, true);
+    return () => {
+      clear();
+      el.removeEventListener('pointerdown', onDown, true);
+      el.removeEventListener('pointermove', onMove, true);
+      el.removeEventListener('pointerup', clear, true);
+      el.removeEventListener('pointercancel', clear, true);
+    };
+  }, [cellAt, props.rows, props.onContextMenu]);
 
   const getCellContent = useCallback((cell: Item): GridCell => {
     const [colIndex, rowIndex] = cell;
@@ -301,6 +401,30 @@ export function GridTable(props: GridTableProps): ReactElement {
     if (props.selectedId === null) return -1;
     return props.rows.findIndex((row) => !isSectionRow(row) && row.id === props.selectedId);
   }, [props.rows, props.selectedId]);
+
+  /**
+   * 表头:先让 Glide 画标题(`drawContent`),再补当前排序列的 ▲/▼。
+   *
+   * 箭头不拼进 `GridColumn.title`:那只会在列定义变化时重算,而排序状态是另一个
+   * 维度;放这里每一帧都按最新状态画。
+   */
+  const drawHeader = useCallback((args: {
+    ctx: CanvasRenderingContext2D;
+    column: GridColumn;
+    rect: { x: number; y: number; width: number; height: number };
+    theme: { textHeader: string; fontFamily: string };
+  }, drawContent: () => void) => {
+    drawContent();
+    const id = args.column.id;
+    if (id === undefined) return;
+    const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
+    if (sortKind === '' || kind !== sortKind) return;
+    const arrow = props.sort?.dir === 'asc' ? '▲' : '▼';
+    args.ctx.fillStyle = args.theme.textHeader;
+    args.ctx.font = '10px ' + args.theme.fontFamily;
+    args.ctx.textAlign = 'left';
+    args.ctx.fillText(arrow, args.rect.x + args.rect.width - 14, args.rect.y + args.rect.height / 2 + 3);
+  }, [sortKind, props.sort?.dir]);
 
   const theme: Partial<Theme> = useMemo(() => ({
     accentColor: palette.accent,
@@ -350,6 +474,10 @@ export function GridTable(props: GridTableProps): ReactElement {
     customRenderers: watchlistRenderers,
     onVisibleRegionChanged: onVisible,
     onCellClicked: (cell: Item) => {
+      if (suppressClickRef.current) {
+        suppressClickRef.current = false;
+        return;
+      }
       const item = props.rows[cell[1]];
       if (item !== undefined && !isSectionRow(item)) props.onSelect(item);
     },
@@ -372,7 +500,12 @@ export function GridTable(props: GridTableProps): ReactElement {
     onColumnResize: (column, newSize) => {
       const id = String((column as GridColumn | null | undefined)?.id ?? '');
       if (id === '') return;
-      setWidths((previous) => ({ ...previous, [id]: newSize }));
+      setWidths((previous) => {
+        if (previous[id] === newSize) return previous;
+        const next = { ...previous, [id]: Math.round(newSize) };
+        persistWidths(next);
+        return next;
+      });
     },
     onKeyDown: (event) => {
       const item = selectedRow >= 0 ? props.rows[selectedRow] : undefined;
@@ -391,5 +524,9 @@ export function GridTable(props: GridTableProps): ReactElement {
     columnSelect: 'none',
     rowSelect: 'none',
     theme: fullTheme,
-  }));
+    drawHeader,
+  }), createElement('div', {
+    className: 'dsh-invest-watchlist-grid-caption',
+    'aria-live': 'polite',
+  }, props.t('surface.count', { n: dataRowCount(props.rows) })));
 }

@@ -50,11 +50,39 @@ export interface WatchlistPalette {
   readonly emphasisBg: string;
 }
 
-/** 读一个 CSS 变量。 */
+/**
+ * 把一个 CSS 颜色表达式解析成 canvas 认的字面值。
+ *
+ * `getPropertyValue('--wl-*')` 返回的是**声明原文**:`var(--dsw-…)` 与
+ * `color-mix(…)` 都不会被替换,直接塞给 `ctx.fillStyle` 等于没设颜色。挂一个
+ * 探针元素让浏览器算出最终 rgb;本来就是字面量的值原样返回。
+ * @param raw - 变量值。
+ * @returns `rgb()/rgba()` 或原样字面量。
+ */
+function resolveCssColor(raw: string, host: HTMLElement | null): string {
+  if (raw === '' || typeof document === 'undefined') return raw;
+  if (!/(?:var|color-mix|light-dark)\(/i.test(raw)) return raw;
+  /*
+   * 探针必须挂在**容器里**:`--wl-surface-soft` 是
+   * `color-mix(in srgb, var(--wl-text) 7%, var(--wl-surface))`,挂到 body 上
+   * 就拿不到那两个变量,算出来是空的。
+   */
+  const parent = host ?? document.body;
+  if (parent === null) return raw;
+  const probe = document.createElement('span');
+  probe.style.color = raw;
+  probe.style.display = 'none';
+  parent.appendChild(probe);
+  const resolved = getComputedStyle(probe).color;
+  probe.remove();
+  return resolved === '' ? raw : resolved;
+}
+
+/** 读一个 CSS 变量并解析成 canvas 能用的颜色。 */
 function readVar(el: HTMLElement | null, name: string, fallback: string): string {
   if (el === null || typeof getComputedStyle !== 'function') return fallback;
   const value = getComputedStyle(el).getPropertyValue(name).trim();
-  return value === '' ? fallback : value;
+  return value === '' ? fallback : resolveCssColor(value, el);
 }
 
 /**
@@ -70,9 +98,9 @@ export function paletteFrom(el: HTMLElement | null): WatchlistPalette {
     textSoft: readVar(el, '--wl-text-soft', '#9aa0a6'),
     border: readVar(el, '--wl-border', '#2a2a2a'),
     surface: readVar(el, '--wl-surface', '#1b1b1b'),
-    headerBg: readVar(el, '--wl-header-bg', '#171717'),
+    headerBg: readVar(el, '--wl-surface-soft', '#171717'),
     accent: readVar(el, '--wl-accent', '#4d6bfe'),
-    emphasisBg: readVar(el, '--wl-emphasis-bg', '#242424'),
+    emphasisBg: readVar(el, '--wl-surface-soft', '#242424'),
   };
 }
 
