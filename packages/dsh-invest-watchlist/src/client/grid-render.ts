@@ -98,9 +98,11 @@ export function paletteFrom(el: HTMLElement | null): WatchlistPalette {
     textSoft: readVar(el, '--wl-text-soft', '#9aa0a6'),
     border: readVar(el, '--wl-border', '#2a2a2a'),
     surface: readVar(el, '--wl-surface', '#1b1b1b'),
-    headerBg: readVar(el, '--wl-surface-soft', '#171717'),
+    // --wl-surface-soft 是 color-mix(...),canvas 解析不成实色(会保持上一次的
+    // fillStyle,亮色主题下就是一块黑);--wl-bg-hover 是 rgba,能直接解析。
+    headerBg: readVar(el, '--wl-bg-hover', 'rgba(128,128,128,0.10)'),
     accent: readVar(el, '--wl-accent', '#4d6bfe'),
-    emphasisBg: readVar(el, '--wl-surface-soft', '#242424'),
+    emphasisBg: readVar(el, '--wl-bg-hover', 'rgba(128,128,128,0.10)'),
   };
 }
 
@@ -115,6 +117,24 @@ export function samePalette(a: WatchlistPalette, b: WatchlistPalette): boolean {
     && a.headerBg === b.headerBg
     && a.accent === b.accent
     && a.emphasisBg === b.emphasisBg;
+}
+
+/**
+ * 把列样式里的颜色映射到调色板。
+ *
+ * `grid.ts` 的 `cells.style` 返回的是 CSS 变量(`var(--wl-up)` 或带强度的
+ * `color-mix(...)`),canvas 不认识;这里只按语义取调色板里的那一对,强度配色
+ * 暂时折成整色(要还原强度得按百分比再算一次,不是这一轮的目标)。
+ * @param raw - 列样式里的 `color`。
+ * @param palette - 已解析的调色板。
+ * @returns 可直接给 canvas / themeOverride 的颜色。
+ */
+function colorOf(raw: unknown, palette: WatchlistPalette): string {
+  if (typeof raw !== 'string' || raw === '') return palette.text;
+  if (raw.includes('--wl-up')) return palette.up;
+  if (raw.includes('--wl-down')) return palette.down;
+  if (raw.includes('--wl-text')) return palette.text;
+  return palette.text;
 }
 
 /** 去掉 formatter 产出的标签(它给 Highcharts 返回的是 HTML 片段)。 */
@@ -146,6 +166,7 @@ export function cellOf(
   section: boolean,
   palette: WatchlistPalette,
   formatter: ((this: never) => string) | undefined,
+  style?: ((this: never) => Record<string, string>) | undefined,
 ): GridCell {
   const id = column.contribution.id;
   const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
@@ -197,6 +218,8 @@ export function cellOf(
   const numeric = kind === 'price' || kind === 'pct' || kind === 'chg'
     || kind === 'amount' || kind === 'turnover' || kind === 'vr' || kind === 'funding';
   if (numeric && typeof value === 'number' && Number.isFinite(value)) {
+    const computed = style?.call(formatterContext(value, row, id) as never) ?? {};
+    const color = colorOf(computed['color'], palette);
     return {
       kind: GridCellKind.Number,
       allowOverlay: false,
@@ -204,14 +227,17 @@ export function cellOf(
       displayData: text === '' ? String(value) : text,
       contentAlign: 'right',
       copyData: text,
+      themeOverride: { textDark: color },
     };
   }
+  const computed = style?.call(formatterContext(value, row, id) as never) ?? {};
   return {
     kind: GridCellKind.Text,
     allowOverlay: false,
     data: text,
     displayData: text,
     copyData: text,
+    themeOverride: { textDark: colorOf(computed['color'], palette) },
   };
 }
 
