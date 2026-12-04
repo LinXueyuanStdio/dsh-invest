@@ -1,7 +1,7 @@
 /**
  * Glide Data Grid 主表的 React 接线。
  *
- * 为什么换到 canvas:自选每 5 秒整表刷一次行情。Highcharts Grid 的
+ * 为什么换到 canvas:自选每 5 秒整表刷一次行情。旧 DOM 表的
  * `viewport.updateRows()` 在行数不变时逐行 `await row.update()`,里面每个 cell
  * 都要 `await getCellValue()` 回表取数 —— 一次刷新被拆成几百个微任务,每个微任务
  * 之后浏览器都做一次样式更新;页面上 130+ 条 :has 规则让每次重算约 46ms,整轮

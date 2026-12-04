@@ -2,7 +2,7 @@
  * dsh-invest-watchlist 的两份 esbuild 配置(与执行分离,测试可读)。
  *
  * externals 与 factory 外壳来自核心构建配置,不复制:宿主平台的种子模块表只有一份。
- * 本包只 value-import 核心的通用 symbol search 面板(`dsh-invest/client`);其它核心入口仍只允许 import type。Grid Lite
+ * 本包只 value-import 核心的通用 symbol search 面板(`dsh-invest/client`);其它核心入口仍只允许 import type。Glide
  * 与它的 CSS 必须打进来 —— 运行时零 CDN,宿主模块表也解析不到它们。
  *
  * @module dsh-invest-watchlist/scripts/build-config
@@ -69,7 +69,7 @@ export const HOST_BUILD = {
 /**
  * 浏览器半:CJS factory。
  *
- * `.css` 走 text loader:Grid Lite 的样式表以字符串进产物,挂载时注入一个
+ * `.css` 走 text loader:Glide 的样式表以字符串进产物,挂载时注入一个
  * `<style>`(它自己不是 CSS-in-JS,运行时也不会去网络取)。
  */
 export const CLIENT_BUILD = {
@@ -91,7 +91,7 @@ export const CLIENT_BUILD = {
   footer: { js: CLIENT_FOOTER },
 };
 
-/** 自选主表：Grid Lite、表格、分组、详情与弹层都在这里，首次打开自选时取回。 */
+/** 自选主表：Glide 表格、分组、详情与弹层都在这里，首次打开自选时取回。 */
 export const CLIENT_CHUNK_BUILD = {
   entryPoints: ['src/client/chunks/watchlist-surface.ts'],
   outfile: `lib/${CLIENT_CHUNK_FILE}`,

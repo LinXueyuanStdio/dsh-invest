@@ -45,8 +45,8 @@ check(clientJs.includes('client.watchlist.js') && clientJs.includes('.async('), 
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(clientJs), '客户端产物没有运行期 import 核心');
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(chunkJs), 'chunk 没有运行期 import 核心');
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(indexJs), 'host 产物没有运行期 import 核心');
-check(chunkJs.includes('Grid Lite'), 'Grid Lite 已打包');
-check(clientJs.includes('hcg-container'), 'Grid Lite 样式已打包');
+check(chunkJs.includes('drawTextCell'), 'Glide Data Grid 已打包');
+check(chunkJs.includes('gdg-'), 'Glide 样式已打包');
 check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(`${clientJs}\n${chunkJs}`), '运行时零 CDN');
 
 console.log('清单:');

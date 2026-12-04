@@ -20,8 +20,8 @@
  *
  * 控制件下面一行状态:新鲜度 · 只数 · 均涨跌 · 数据源 · 更新时间;表格下面一行
  * 汇总:只数 · 均涨跌 · 总额。前者回答「这一屏能不能用」,后者回答「这一屏加起来
- * 是多少」—— 两者都只读**当前视图**,不是整个文档。页脚不再有计数,只剩 Highcharts
- * 的署名(它的许可证要求显示)。
+ * 是多少」—— 两者都只读**当前视图**,不是整个文档。页脚不再有计数,也不再挂
+ * 第三方署名。
  *
  * ## 分组下拉与分组栏是同一个判断
  *
@@ -2988,7 +2988,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         : detailContent),
     splitHandle,
     splitDetailNode),
-  /* 页脚只剩 Highcharts 的署名(许可证要求);计数已经在状态行里,不再写第二遍。 */
   rowMenu === null
     ? null
     : createElement(Menu, {

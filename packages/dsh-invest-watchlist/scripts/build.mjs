@@ -2,7 +2,7 @@
  * 双入口构建 + 产物自检。
  *
  * 自检拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误:loader id 与包名
- * 不一致、核心被打进来、Grid Lite / 它的 CSS 没打包、sourcemap 混进 npm 包。
+ * 不一致、核心被打进来、Glide / 它的 CSS 没打包、sourcemap 混进 npm 包。
  */
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
@@ -80,7 +80,7 @@ for (const marker of ['gdg-', 'drawTextCell']) {
   if (!bothJs.includes(marker)) problems.push(`客户端产物里没有「${marker}」—— Glide 或它的 CSS 没打包。`);
 }
 // 运行时零 CDN:不引用外部脚本/样式 URL。
-if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(bothJs) && !bothJs.includes('www.highcharts.com')) {
+if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(bothJs)) {
   problems.push('客户端产物里出现了外部脚本/样式 URL(运行时零 CDN)。');
 }
 

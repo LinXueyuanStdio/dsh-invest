@@ -1,18 +1,15 @@
 /**
- * 把「文档 + 行情 + 列贡献」变成 Grid Lite 的列/数据,以及长列表的可见窗口。
+ * 把「文档 + 行情 + 列贡献」变成表格的数据与列,以及长列表的可见窗口。
  *
- * ## 为什么 sparkline 走 `cells.style`
+ * ## 分时列
  *
- * Grid Lite 的 `formatter` 返回 HTML 字符串,`style` 返回内联样式。用
- * `background-image: url("data:image/svg+xml,...")` 画分时:
- *  · 不需要为每个可见行挂 React 子树(10,000 行时那是致命的);
- *  · 不触发网络请求(数据 URI);
- *  · 滚动出视口时随行一起被回收,没有需要手动清理的动画。
+ * 走势格的值是 `price,price,…;average,average,…` 两段;绘制在 `grid-render` 的
+ * spark 单元格里完成,不挂 React 子树,也不发网络请求。
  *
  * ## 只渲染可见行
  *
- * Grid Lite 的 `rendering.rows.virtualization` 负责 DOM;这里负责把**可见窗口**
- * 算出来交给 store,让它只取这一屏的行情。行高用实测值(首行),拿不到时用默认值。
+ * 可见窗口由调用方按滚动位置算好交给 store,这里只负责把窗口行号与缓冲算出来。
+ * 行高由表格按密度给(34px;触屏 44px)。
  *
  * @module dsh-invest-watchlist/client/grid
  */
@@ -21,8 +18,8 @@ import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 /**
  * 一列的渲染声明。
  *
- * 换掉 Highcharts 之后这里只留自选自己的约定(id/宽度/表头文案/单元格格式化),
- * 不再依赖任何 grid 库的类型 —— 渲染层由 grid-render 决定。
+ * 这里只留自选自己的约定(id/宽度/表头文案/单元格格式化) —— 渲染层由
+ * grid-render 决定。
  */
 export interface PayloadColumn {
   readonly id: string;
@@ -46,7 +43,7 @@ import {
   type QuoteStatus,
 } from './query.ts';
 
-/** 可见窗口的默认行高(Grid Lite 舒适密度约 34px)。 */
+/** 可见窗口的默认行高(舒适密度 34px;触屏另算)。 */
 export const DEFAULT_ROW_HEIGHT = 34;
 
 /** 可见窗口前后多取的缓冲行。 */
@@ -134,7 +131,7 @@ function sectionHtml(raw: string): string {
 /**
  * ReactNode → 纯文本(注入列的单元格)。
  *
- * 主表用 Grid Lite 的 HTML formatter,不能把 React 树挂进单元格。约定:注入列的
+ * 单元格只接受文本,不能把 React 树挂进来。约定:注入列的
  * `cell()` 返回字符串/数字/简单元素;复杂交互请用行动作或详情页(它们的宿主是
  * React)。这里对元素递归取 children,取不到就显示 `—`。
  * @param node - `cell()` 的返回值。
@@ -360,8 +357,8 @@ function intlLocale(locale: string | undefined): string {
 /**
  * 把单元格的值读成数字。
  *
- * Grid Lite 把数据表里的数字当**字符串**交给 `formatter`/`style`,所以不能靠
- * `typeof this.value === 'number'`。空串不算 0,占位符也不算数字。
+ * 注入列的值经模板求值后可能是字符串,不能只靠 `typeof value === 'number'`。
+ * 空串不算 0,占位符也不算数字。
  * @param value - 单元格原值。
  * @returns 有限数,或 undefined。
  */
@@ -579,8 +576,8 @@ function gridColumnOf(
     width: Math.max(column.width, columnMinWidth(id)),
     header: { format: title },
     ...(numericKind ? { dataType: 'number' as const } : {}),
-    // 排序的唯一权威是 surface 的 `view.sort`。让 Grid 自己再排一次,行号与
-    // membership 就会错位 —— 点第 3 行会选中另一只票。
+    // 排序的唯一权威是 surface 的 `view.sort`。表格不自己排,否则行号与
+    // membership 会错位 —— 点第 3 行会选中另一只票。
     sorting: { enabled: false },
     cells: {},
   };
@@ -619,8 +616,7 @@ function gridColumnOf(
       ...base,
       cells: {
         formatter(this: { value: unknown }) {
-          // 名称/代码/市场/状态用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动
-          // 生成列,额外的 `__code`/`__market` 列会变成第 10、11 列。
+          // 名称/代码/市场/状态用 NUL 拼在一个单元格里:拆成额外列会多出两列。
           const [name = '', code = '', , status = ''] = String(this.value ?? '').split('\u0000');
           const full = code !== '' ? code : name;
           const symbol = shortTickerOf(full);
@@ -703,7 +699,7 @@ function gridColumnOf(
       },
     };
   }
-  // 注入列:没有 Grid 级格式化约定,按文本渲染(复杂 UI 用行动作/详情页)。
+  // 注入列没有统一的格式化约定,按文本渲染(复杂 UI 用行动作/详情页)。
   return {
     ...base,
     cells: {

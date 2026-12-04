@@ -962,7 +962,7 @@ describe('状态行', () => {
     view.unmount();
   });
 
-  it('合并后只数/均值各出现一次;页脚不再有 Highcharts 署名', async () => {
+  it('合并后只数/均值各出现一次', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -2216,12 +2216,11 @@ describe('窄表面的列与横向滚动', () => {
 });
 
 describe('表格样式契约', () => {
-  it('数字被裁时不用省略号;视口可横向滚动;首列吸附', () => {
+  it('数字被裁时不用省略号;视口可横向滚动', () => {
     for (const rule of WATCHLIST_CSS.match(/\.dsh-invest-watchlist-grid[^{]*\{[^}]*\}/g) ?? []) {
       expect(rule).not.toContain('ellipsis');
     }
     expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-table\s*\{[^}]*overflow:\s*hidden/);
-    expect(WATCHLIST_CSS).toContain('position: sticky');
     expect(WATCHLIST_CSS).toContain('white-space: nowrap');
   });
 
@@ -2240,21 +2239,6 @@ describe('表格样式契约', () => {
 
   it('行 hover 用半透明染色,深浅主题都看得见', () => {
     expect(WATCHLIST_CSS).toContain('--wl-bg-hover: var(--dsw-alias-interactive-bg-hover,');
-    expect(WATCHLIST_CSS).toMatch(/--hcg-row-hover-background: var\(--wl-bg-hover\)/);
-  });
-
-  it('表头不铺底色(透明),吸附的第一格用面板底色挡住在它底下滑过的表头', () => {
-    expect(WATCHLIST_CSS).toMatch(/--hcg-header-background: transparent/);
-    expect(WATCHLIST_CSS).not.toMatch(/--hcg-header-background: var\(--wl-surface-soft\)/);
-    expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th \{[^}]*background-color: transparent !important/);
-    expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th \{[^}]*background: transparent !important/);
-    expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th:first-child \{[^}]*background: var\(--wl-surface\) !important/);
-    // Grid 用 translateX 平移表头,第一格要反向抵消才能和名称列的数据格一起粘住。
-    expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th:first-child \{[^}]*transform: translateX\(var\(--wl-sticky-x, 0px\)\)/);
-  });
-
-  it('紧凑密度用 26px 行高', () => {
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-grid\.is-compact \.hcg-table tbody td \{[^}]*height:\s*26px/);
   });
 
   it('工具栏 32px 不换行;图标按钮 28×28;状态行单行省略;空详情 28px', () => {
@@ -2301,26 +2285,6 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/:focus-visible[^{]*\{[^}]*outline: 2px solid var\(--wl-accent\)/);
   });
 
-  it('单元格不再有焦点框;焦点环落在网格容器与行首竖条上', () => {
-    // Grid 的单元格焦点环是 box-shadow: inset ... —— 点一下数字就留在那里。
-    expect(WATCHLIST_CSS).toMatch(/hcg-cell:focus[^{]*\{[^}]*box-shadow: none/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-grid:focus-visible/);
-    // 键盘焦点的那条竖条只在 :focus-visible 时画,鼠标点过的行只显示选中标记。
-    expect(WATCHLIST_CSS).toMatch(/tr:focus-within:has\(\.hcg-cell:focus-visible\) td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
-    // 选中的左侧竖条仍在(行样式,而不是单元格框)。
-    expect(WATCHLIST_CSS).toMatch(/tr\.is-selected td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
-    // 行背景只能用 background-color:background 简写会清掉 spark 单元格的内联
-    // background-image,表现为「选中/悬停后走势图消失」。
-    const rowBackgroundBlocks = [...WATCHLIST_CSS.matchAll(/\.hcg-table tbody tr[^{]*\{([^}]*)\}/g)];
-    const shorthand = rowBackgroundBlocks.filter((match) => /(^|;)\s*background\s*:/.test(match[1] ?? ''));
-    expect(shorthand.map((match) => match[0])).toEqual([]);
-  });
-
-  it('表头排序:可排序列有指针与 ▲/▼ 的类', () => {
-    expect(WATCHLIST_CSS).toMatch(/th\.is-sortable \{[^}]*cursor: pointer/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-sort-caret \{[^}]*color: var\(--wl-accent\)/);
-  });
-
   it('列弹层 ~220px、一行一列;排序控件与样式都已删除', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-columns \{[^}]*width: 220px/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-check \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\) 48px 24px 24px/);
@@ -2341,11 +2305,9 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).not.toContain('.is-chrome');
   });
 
-  it('横向滚动条可达但不吃行高(thin / 9px),真正的滚动口是 Grid 的 tbody', () => {
+  it('横向滚动条可达但不吃行高(thin / 9px)', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table \{[^}]*scrollbar-width: thin/);
-    expect(WATCHLIST_CSS).toMatch(/\.hcg-table > tbody \{[^}]*scrollbar-width: thin/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table::-webkit-scrollbar,[^{]*\{[^}]*height: 9px/);
-    expect(WATCHLIST_CSS).toMatch(/\.hcg-table > tbody::-webkit-scrollbar \{[^}]*height: 9px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table::-webkit-scrollbar \{[^}]*height: 9px/);
   });
 
   it('移除确认是面板内的一层 role=dialog(不是原生 confirm)', () => {

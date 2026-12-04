@@ -3,7 +3,7 @@
 **自选股主表**：DSH 右侧栏「自选」tab + 投资工作台 `watchlist:table` 窗口。
 数据与扩展点由核心 `dsh-invest` 拥有；本包是**主表的唯一实现**。
 
-- 0 / 1 / 1,234 / 10,000 行都能用，表格只渲染可见行（Grid Lite 虚拟化）。
+- 0 / 1 / 1,234 / 10,000 行都能用，表格只渲染可见行（Glide Data Grid canvas 虚拟化）。
 - 自选文档落**本地 JSON 文件**，原子写、备份、revision CAS、版本迁移、损坏不覆盖。
 - 刷新由 `refreshSec`（默认 **5 秒**）决定，窗口隐藏时暂停，提供「立即刷新」。
 - **没有** demo 的 1 Hz / 4 Hz / 10 Hz / 暂停控件，也没有 1,000 行上限。
@@ -220,9 +220,8 @@ ticker 聚合 → bars 兜底，`registerQuoteSource` 已于 2026-11-26 删除�
 
 ## Credit
 
-- 主表使用 **Highcharts Grid Lite v3.2.0**（本地 `vendor/` 副本，运行时零 CDN），
-  © 2009–2026 Highsoft AS，见 `THIRD-PARTY-NOTICES.md` 与
-  <https://www.highcharts.com/license>。界面保留 Highcharts credit。
+- 主表使用 **Glide Data Grid 6.0.3**（MIT，构建时打进产物，运行时零 CDN），
+  © 2021 typeguard, Inc.，见 `THIRD-PARTY-NOTICES.md`。
 - React / React DOM 由 DSH 宿主提供，不打进本包。
 
 ## License

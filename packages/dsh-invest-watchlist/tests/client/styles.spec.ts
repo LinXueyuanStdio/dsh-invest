@@ -42,9 +42,6 @@ describe('样式表', () => {
     expect(coarse).toMatch(/\.dsh-invest-watchlist-group-tabs \{[^}]*height: 44px/);
     // 行菜单是宿主的 Menu(行高 34px),触屏上补到 40px。
     expect(coarse).toMatch(/\.dsh-invest-watchlist-rowmenu \[role='menuitem'\] \{[^}]*min-height: 40px/);
-    expect(coarse).toMatch(/\.hcg-table thead th \{[^}]*height: 40px/);
-    // 触屏上的紧凑密度也必须是 40px:26px 的相邻行一点就选错票。
-    expect(coarse).toMatch(/\.dsh-invest-watchlist-grid\.is-compact \.hcg-table tbody td \{[^}]*height: 40px/);
   });
 
   it('分组 tablist 比工具栏高一档,组名有截断上限', () => {
@@ -62,21 +59,6 @@ describe('样式表', () => {
 
   it('没有游离反引号(CSS 在模板字符串里)', () => {
     expect(WATCHLIST_CSS).not.toContain('`');
-  });
-
-  it('数值列的表头与数字同向右对齐(含资金费率)', () => {
-    /*
-     * 表头左对齐、数字右对齐时整列会读歪。名单是逐列写出来的,所以新加一个数值列
-     * 必须同时改样式与这里 —— 这就是「漏掉 funding」被抓住的地方。
-     */
-    const rule = [...WATCHLIST_CSS.matchAll(
-      /\.dsh-invest-watchlist-grid \.hcg-table th\[data-column-id="dsh-invest-watchlist:price"\][^{]*\{([^}]*)\}/g,
-    )][0];
-    expect(rule).toBeDefined();
-    expect(rule?.[1]).toContain('text-align: right');
-    for (const kind of ['price', 'pct', 'chg', 'amount', 'turnover', 'vr', 'funding']) {
-      expect(rule?.[0]).toContain(`th[data-column-id="dsh-invest-watchlist:${kind}"]`);
-    }
   });
 
   it('烛台配色:表/汇总行/状态行/内联详情共用同一对宿主状态令牌', () => {
@@ -121,7 +103,7 @@ describe('样式表', () => {
 });
 
 describe('ensureStyles', () => {
-  it('注入两份 style(本插件 + Grid Lite),重复调用不重复注入', () => {
+  it('注入两份 style(本插件 + Glide),重复调用不重复注入', () => {
     document.head.innerHTML = '';
     expect(ensureStyles()).toBe(true);
     expect(document.querySelectorAll('style')).toHaveLength(2);

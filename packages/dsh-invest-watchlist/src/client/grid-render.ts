@@ -1,7 +1,7 @@
 /**
  * 自选表的单元格渲染:数据 → Glide 的 cell,以及 canvas 上的画法。
  *
- * 从 Highcharts Grid 迁过来时最要紧的一条:**canvas 读不到 CSS 变量**。列定义里的
+ * 最要紧的一条:**canvas 读不到 CSS 变量**。列定义里的
  * 颜色仍是 `var(--wl-up)` 这种写法,所以挂载时把容器上的变量解析成实际色值,存进
  * palette 再交给绘制函数;主题切换(蜡烛配色)由调用方重新解析一次。
  *
@@ -142,7 +142,7 @@ function colorOf(raw: unknown, palette: WatchlistPalette): string {
   return palette.text;
 }
 
-/** 去掉 formatter 产出的标签(它给 Highcharts 返回的是 HTML 片段)。 */
+/** 去掉 formatter 产出的标签(formatter 返回的是 HTML 片段)。 */
 function textOf(html: string): string {
   return html.replace(/<[^>]*>/g, '').trim();
 }
