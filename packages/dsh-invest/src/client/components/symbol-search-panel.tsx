@@ -62,6 +62,34 @@ const PRELOAD_PX = 240;
 /** 离已加载末尾还有这么多行就先取下一页,别让用户滚到底等网络。 */
 const PREFETCH_ROWS = 60;
 
+/** revision 事件的合并窗口:一批 slot 提交只处理一次。 */
+const REVISION_DEBOUNCE_MS = 400;
+/**
+ * 两次索引刷新之间至少隔这么久。
+ *
+ * 预热期 revision 事件按 slot 连续来,只有 400ms 防抖的话列表会一直重取;
+ * 这个闸把「每个事件刷新」压成「每几秒最多一次」。
+ */
+const REFRESH_MIN_INTERVAL_MS = 3_000;
+
+/**
+ * 报价的前端缓存:面板重开、来回输入、关上再打开都先读它。
+ *
+ * 一张标的的报价在几十秒内不会变;而 symbol search 的输入每停顿一次就会换一批
+ * 可见行,不缓存的话同一个 instrumentId 会被反复打一遍上游。
+ */
+const QUOTE_TTL_MS = 60_000;
+/** 上游没有这条报价时的静默期,免得每次重试都再打一遍。 */
+const QUOTE_MISS_TTL_MS = 5 * 60_000;
+/** 一次请求失败后的冷却;网络恢复后还能再试。 */
+const QUOTE_FAIL_TTL_MS = 15_000;
+/** 报价请求的合并窗口:打字过程中攒一批再发。 */
+const QUOTE_BATCH_MS = 150;
+/** 缓存上限;只留最近看过的这些标的。 */
+const QUOTE_CACHE_MAX = 600;
+/** 右栏一次最多为多少行取报价(它没有虚拟化,整体取会把事件下的上百个 outcome 全打出去)。 */
+const ASIDE_QUOTE_LIMIT = 20;
+
 interface CachedSearch {
   readonly at: number;
   readonly rows: readonly SymbolCatalogRow[];
@@ -78,6 +106,59 @@ function searchCacheFor(api: SymbolCatalogPort): Map<string, CachedSearch> {
 
 /** 会话内的搜索结果最多留 12 条查询;每次最多 800 行,不清会随输入累积。 */
 const SEARCH_CACHE_MAX = 12;
+
+/**
+ * 报价缓存按 instrumentId 存;`WatchlistQuote` 的形状与 `venue:ticker` 身份
+ * 与来源无关,所以首页、自选、图表弹窗共用这一份。
+ */
+const QUOTE_CACHE = new Map<string, { readonly at: number; readonly quote: WatchlistQuote }>();
+/** 上游没给这条报价的时点(冷却期内不再请求)。 */
+const QUOTE_MISSED = new Map<string, number>();
+/** 请求失败的时点(冷却比「没有这条」短)。 */
+const QUOTE_FAILED = new Map<string, number>();
+/** 正在请求的 id:并发的面板/行不会把同一条再打一遍。 */
+const QUOTE_INFLIGHT = new Set<string>();
+
+/**
+ * 取缓存里还新鲜的报价。
+ * @param instrumentId - `venue:ticker`。
+ * @param now - 当前时间(测试可注入)。
+ * @returns 过期或没有时 undefined。
+ */
+function cachedQuote(instrumentId: string, now = Date.now()): WatchlistQuote | undefined {
+  const hit = QUOTE_CACHE.get(instrumentId);
+  if (hit === undefined || now - hit.at > QUOTE_TTL_MS) return undefined;
+  return hit.quote;
+}
+
+/**
+ * 名单只留最近的这些条;跨会话累积没有意义。
+ * @param names - id → 时点。
+ */
+function capNames(names: Map<string, number>): void {
+  while (names.size > QUOTE_CACHE_MAX) {
+    const oldest = names.keys().next().value;
+    if (oldest === undefined) return;
+    names.delete(oldest);
+  }
+}
+
+/**
+ * 记一条报价;顺带把它从「没有 / 失败」名单里放出来,并按写入顺序淘汰最旧的。
+ * @param instrumentId - `venue:ticker`。
+ * @param quote - 行情。
+ */
+function rememberQuote(instrumentId: string, quote: WatchlistQuote): void {
+  QUOTE_CACHE.delete(instrumentId);
+  QUOTE_CACHE.set(instrumentId, { at: Date.now(), quote });
+  QUOTE_MISSED.delete(instrumentId);
+  QUOTE_FAILED.delete(instrumentId);
+  while (QUOTE_CACHE.size > QUOTE_CACHE_MAX) {
+    const oldest = QUOTE_CACHE.keys().next().value;
+    if (oldest === undefined) break;
+    QUOTE_CACHE.delete(oldest);
+  }
+}
 
 /** 单选模式/未提供自选集合时的空集。 */
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -674,7 +755,14 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
   const [manual, setManual] = useState('');
   const [manualError, setManualError] = useState<string | undefined>(undefined);
-  const requested = useRef<Set<string>>(new Set());
+  /** 合并窗口里待取的报价 id。 */
+  const pendingQuotes = useRef<Set<string>>(new Set());
+  const quoteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const loadQuotesRef = useRef(props.loadQuotes);
+  loadQuotesRef.current = props.loadQuotes;
+  /** 索引刷新的最后时点与最后一次看到的行数(见 revision 监听)。 */
+  const lastRefreshAt = useRef(0);
+  const lastRefreshRows = useRef(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   /** 目录来源:只能读宿主索引;`unavailable` 表示索引打不开。 */
   const [mode, setMode] = useState<'checking' | 'index' | 'unavailable'>('checking');
@@ -734,7 +822,15 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; };
+    return () => {
+      alive.current = false;
+      // 合并窗口里的那批还没发出去:卸载后不该再打上游,也不该 setState。
+      pendingQuotes.current.clear();
+      if (quoteTimer.current !== undefined) {
+        clearTimeout(quoteTimer.current);
+        quoteTimer.current = undefined;
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -920,33 +1016,15 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   }, [appendEntries, applyWarming, datasetKeyOf, props.api, rowsToEntries]);
 
   /**
-   * 预热期间只把第 0 页重取一遍。
+   * 预热期间只重取表头一页。
    *
-   * 索引边写边长,`total` 也在长;第 0 页的变化能让新行立刻出现在列表里,而
-   * 不用重取用户已经翻过的所有页。
-   */
-  const refreshFirstPage = useCallback(async (): Promise<void> => {
-    const q = queryRef.current.trim();
-    const venues = queryVenuesRef.current;
-    const key = datasetKeyOf(q);
-    const page = pageRef.current;
-    if (modeRef.current !== 'index' || page.busy || page.key !== key) return;
-    const gen = generation.current;
-    const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0, venues);
-    if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
-    if (!result.ok) return;
-    appendEntries(rowsToEntries(result.rows));
-    applyWarming(result.warming);
-  }, [appendEntries, applyWarming, datasetKeyOf, props.api, rowsToEntries]);
-
-  /**
-   * 索引又长出新行后,把**已经加载的那几页**按同一偏移重取一遍并合并。
+   * 索引边写边长,新行按 base 顺序插入,表头一页的变化足以让新行出现在列表里。
+   * 重取所有已加载页会把「一个 revision 事件」放大成「一页一个请求 + 每页整份
+   * 合并」;预热期事件按 slot 连续来,列表就会一直在重画。
    *
-   * 只补第 0 页不够:用户可能已经翻到很下面,而新行是按 base 顺序插入的。
-   * 重取从 0 前进到 `page.offset`,合并时按 instrumentId 去重,所以不会重复显示,
-   * 也不会跳过偏移量之前的新行。
+   * 翻页游标不动:合并按 instrumentId 去重,用户已经翻到的位置不受影响。
    */
-  const refreshLoadedPages = useCallback(async (): Promise<void> => {
+  const refreshHead = useCallback(async (): Promise<void> => {
     const q = queryRef.current.trim();
     const venues = queryVenuesRef.current;
     const key = datasetKeyOf(q);
@@ -954,34 +1032,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (modeRef.current !== 'index' || page.key !== key) return;
     if (page.busy) { refreshWanted.current = true; return; }
     const gen = generation.current;
-    const before = page.offset;
     page.busy = true;
-    setLoadingMore(true);
     try {
-      let fetched = 0;
-      let total = 0;
-      for (let offset = 0; offset < Math.max(before, PAGE_LIMIT); offset += PAGE_LIMIT) {
-        const result = await props.api.catalogSearch(q, PAGE_LIMIT, offset, venues);
-        if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
-        if (!result.ok) break;
-        appendEntries(rowsToEntries(result.rows));
-        applyWarming(result.warming);
-        fetched += result.rows.length;
-        total = result.total;
-        if (result.rows.length === 0) break;
-      }
+      const result = await props.api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues);
       if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
-      page.offset = Math.max(before, fetched);
-      page.exhausted = page.offset >= total;
-      setExhausted(page.exhausted);
+      if (!result.ok) return;
+      appendEntries(rowsToEntries(result.rows));
+      applyWarming(result.warming);
     } finally {
       page.busy = false;
-      if (alive.current) setLoadingMore(false);
       if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
     }
-  }, [appendEntries, applyWarming, props.api, props.locale, rowsToEntries]);
+  }, [appendEntries, applyWarming, datasetKeyOf, props.api, rowsToEntries]);
 
-  refreshRef.current = () => { void refreshLoadedPages(); };
+  refreshRef.current = () => { void refreshHead(); };
 
   /** 重试预热失败的源(它们没成功过,不需要 force)。 */
   const retryFailedSources = useCallback((venues: readonly string[]): void => {
@@ -1090,6 +1154,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       const status = await props.api.catalogStatus();
       if (cancelled || generation.current !== gen) return;
       if (status.ok && status.index.available) {
+        // 记住此刻的行数:同一个数字的 revision 事件不必再重取表头。
+        lastRefreshRows.current = status.index.rows ?? -1;
         const warm = await props.api.catalogWarm(primaryRef.current.map((source) => source.id));
         if (cancelled || generation.current !== gen) return;
         modeRef.current = 'index';
@@ -1134,30 +1200,50 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     });
   }, [applyWarming, mode, props.api, query]);
 
-  /* 索引模式:监听核心的 catalog DOM 事件;一批提交只刷一轮,不再每条都拉一次。 */
+  /*
+   * 索引模式:监听核心的 catalog DOM 事件。
+   *
+   * 预热期 revision 事件按 slot 连续来,所以这里不是「一个事件一次刷新」:
+   *  · 有排队中的就不再排,一批提交合成一次;
+   *  · 两次之间至少隔 REFRESH_MIN_INTERVAL_MS;
+   *  · 状态里的索引行数与上次一样就只更新进度,不重取;
+   *  · 页面不可见时不排(回来之后的下一个事件自然会补上)。
+   */
   useEffect(() => {
     if (mode !== 'index') return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onEvent = (raw: Event): void => {
       const event = (raw as CustomEvent).detail as { type?: string } | undefined;
       if (event?.type !== 'revision') return;
-      if (timer !== undefined) clearTimeout(timer);
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (timer !== undefined) return;
+      const wait = Math.max(
+        REVISION_DEBOUNCE_MS,
+        lastRefreshAt.current + REFRESH_MIN_INTERVAL_MS - Date.now(),
+      );
       timer = setTimeout(() => {
         timer = undefined;
         void (async () => {
           const status = await props.api.catalogStatus();
           if (!alive.current || modeRef.current !== 'index') return;
-          if (status.ok) applyWarming(status.warming);
-          void refreshLoadedPages();
+          lastRefreshAt.current = Date.now();
+          if (!status.ok) return;
+          applyWarming(status.warming);
+          // 行数没变 = 索引没长;旧宿主不报行数(-1)时按「可能长了」处理。
+          const rows = status.index.rows ?? -1;
+          const unchanged = rows >= 0 && rows === lastRefreshRows.current;
+          lastRefreshRows.current = rows;
+          if (unchanged) return;
+          void refreshHead();
         })();
-      }, 400);
+      }, wait);
     };
     window.addEventListener('dsh-invest:catalog', onEvent);
     return () => {
       window.removeEventListener('dsh-invest:catalog', onEvent);
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [applyWarming, mode, props.api, refreshLoadedPages]);
+  }, [applyWarming, mode, props.api, refreshHead]);
 
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();
@@ -1428,38 +1514,73 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   const quoteOf = useCallback(
     (instrumentId: string): WatchlistQuote | undefined =>
-      quotes.get(instrumentId) ?? props.quotes?.get(instrumentId),
+      quotes.get(instrumentId) ?? props.quotes?.get(instrumentId) ?? cachedQuote(instrumentId),
     [quotes, props.quotes],
   );
-  const loadQuotes = props.loadQuotes;
-  const requestQuotes = useCallback((ids: readonly string[]): void => {
-    if (loadQuotes === undefined) return;
-    const missing = ids.filter((id) => !requested.current.has(id) && quoteOf(id) === undefined);
-    if (missing.length === 0) return;
-    for (const id of missing) requested.current.add(id);
-    void loadQuotes(missing).then((next) => {
-      if (next.size === 0) return;
-      setQuotes((current) => new Map([...current, ...next]));
-    }).catch(() => undefined);
-  }, [loadQuotes, quoteOf]);
 
-  /*
-   * 预测市场不走报价/迷你走势：同一个事件的候选会有上百个，而 spark 每个标的
-   * 都要单独打一次概率历史（Polymarket 的 CLOB 历史被 2.2s 一条的全局节流串行化），
-   * 结果是把随后图表自己的历史请求排到几分钟之后。事件行的概率已经有目录价格。
+  /**
+   * 把合并窗口里的报价一次发出去。
+   *
+   * 命中的写缓存,没回的进「没有」名单(冷却期内不再问),失败进「失败」名单
+   * (冷却短一些)。名单都在模块级,面板重开也不会重新打一遍。
    */
-  useEffect(() => {
-    requestQuotes(filtered.slice(0, 10)
-      .filter((symbol) => symbol.eventId === undefined)
-      .map((symbol) => primaryOf(symbol)?.instrumentId)
-      .filter((id): id is string => id !== undefined));
-  }, [filtered, primaryOf, requestQuotes]);
+  const flushQuotes = useCallback((): void => {
+    quoteTimer.current = undefined;
+    const load = loadQuotesRef.current;
+    const ids = [...pendingQuotes.current];
+    pendingQuotes.current.clear();
+    if (load === undefined || ids.length === 0) return;
+    for (const id of ids) QUOTE_INFLIGHT.add(id);
+    void load(ids).then((next) => {
+      const now = Date.now();
+      for (const id of ids) {
+        QUOTE_INFLIGHT.delete(id);
+        const quote = next.get(id);
+        if (quote === undefined) {
+          QUOTE_MISSED.set(id, now);
+          capNames(QUOTE_MISSED);
+        } else {
+          rememberQuote(id, quote);
+        }
+      }
+      if (!alive.current || next.size === 0) return;
+      setQuotes((current) => {
+        const merged = new Map(current);
+        for (const [id, quote] of next) merged.set(id, quote);
+        return merged;
+      });
+    }).catch(() => {
+      const now = Date.now();
+      for (const id of ids) {
+        QUOTE_INFLIGHT.delete(id);
+        QUOTE_FAILED.set(id, now);
+      }
+      capNames(QUOTE_FAILED);
+    });
+  }, []);
 
-  useEffect(() => {
-    requestQuotes(venueRows
-      .filter((row) => row.eventId === undefined)
-      .map((row) => row.instrumentId));
-  }, [requestQuotes, venueRows]);
+  /**
+   * 请求一批报价;只看还缺的那几条。
+   *
+   * 调用方每帧都可能调(可见行变化),所以这里必须先筛掉缓存/在途/冷却中的 id,
+   * 真的还有剩的才开合并窗口。
+   * @param ids - `venue:ticker` 列表。
+   */
+  const requestQuotes = useCallback((ids: readonly string[]): void => {
+    if (loadQuotesRef.current === undefined) return;
+    const now = Date.now();
+    for (const id of ids) {
+      if (pendingQuotes.current.has(id) || QUOTE_INFLIGHT.has(id)) continue;
+      if (quoteOf(id) !== undefined) continue;
+      const missedAt = QUOTE_MISSED.get(id);
+      if (missedAt !== undefined && now - missedAt < QUOTE_MISS_TTL_MS) continue;
+      const failedAt = QUOTE_FAILED.get(id);
+      if (failedAt !== undefined && now - failedAt < QUOTE_FAIL_TTL_MS) continue;
+      pendingQuotes.current.add(id);
+    }
+    if (pendingQuotes.current.size === 0 || quoteTimer.current !== undefined) return;
+    quoteTimer.current = setTimeout(flushQuotes, QUOTE_BATCH_MS);
+  }, [flushQuotes, quoteOf]);
 
   const toggle = (instrumentId: string): void => {
     setSelected((current) => {
@@ -1641,6 +1762,27 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const spacerTop = rowStart * rowHeight;
   const spacerBottom = Math.max(0, filtered.length - rowEnd) * rowHeight;
   const listReady = sourcesReady && !noSources && sourcesFailed !== true && !catalogFailed && !catalogLoading;
+
+  /*
+   * 只为画出来的行取报价:滑到哪取到哪,右栏只取首屏那一截。
+   *
+   * 预测市场不走报价/迷你走势：同一个事件的候选会有上百个，而 spark 每个标的
+   * 都要单独打一次概率历史（Polymarket 的 CLOB 历史被 2.2s 一条的全局节流串行化），
+   * 结果是把随后图表自己的历史请求排到几分钟之后。事件行的概率已经有目录价格。
+   */
+  useEffect(() => {
+    requestQuotes(visible
+      .filter((symbol) => symbol.eventId === undefined)
+      .map((symbol) => primaryOf(symbol)?.instrumentId)
+      .filter((id): id is string => id !== undefined));
+  }, [primaryOf, requestQuotes, visible]);
+
+  useEffect(() => {
+    requestQuotes(venueRows
+      .filter((row) => row.eventId === undefined)
+      .slice(0, ASIDE_QUOTE_LIMIT)
+      .map((row) => row.instrumentId));
+  }, [requestQuotes, venueRows]);
 
   const dialog = (
       <div
