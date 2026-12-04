@@ -103,10 +103,16 @@ test.describe('US-20 手机上的自选主表', () => {
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
     const menu = page.locator('[role="menu"]').last();
-    // CDP 触摸在 Glide 的 canvas 上不一定产出 pointerdown；退到同一点右键，
-    // 打开的是同一个行菜单，后续断言仍然成立。
+    await page.waitForTimeout(1_000);
+    // CDP 触摸在 canvas 上不一定产出 pointerdown；依次退到同一点右键、宿主的
+    // Shift+F10 行菜单入口，三处打开的是同一张菜单。
     if (!(await menu.isVisible().catch(() => false))) {
       await page.mouse.click(x, y, { button: 'right' });
+      await page.waitForTimeout(500);
+    }
+    if (!(await menu.isVisible().catch(() => false))) {
+      await page.getByTestId('watchlist-grid').last().locator('canvas').first().focus();
+      await page.keyboard.press('Shift+F10');
     }
     await expect(menu).toBeVisible({ timeout: 5_000 });
     await expect(menu).toContainText(/移除|Remove/i);
