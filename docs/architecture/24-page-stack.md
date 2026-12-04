@@ -16,7 +16,7 @@
 > market：`packages/dsh-invest-market/src/client/pages/market-instrument-page.tsx`；
 > 装配：`src/client/index.ts` 的 `createPages`、`attachPageHistory` 与三处 `pages.register`，
 > `src/client/components/invest-tab.tsx` 的 `ShellBody` 挂 `PageStackView`。
-> e2e：`e2e/packages/home/03-page-stack.spec.ts`、`e2e/packages/home/06-page-stack-gesture.spec.ts`。
+> e2e：`e2e/packages/home/03-page-stack.spec.ts`、`e2e/packages/home/12-page-stack-gesture.spec.ts`。
 >
 > 历史计划：`docs/superpowers/plans/2026-11-19-page-stack.md`（实施记录，不是现状）。
 > 触发：卡片详情与标的详情都塞在 tab 的小块里；用户要求详情作为整页，窄屏的标的详情走页面管理。
@@ -431,7 +431,7 @@ interface InvestPagesApi {
   `actions` 的渲染用例不存在（功能未实现）。
 - **e2e（已存在）**：`e2e/packages/home/03-page-stack.spec.ts` —— 卡详情整页、`inert`、back、
   退场层消失；`e2e/packages/home/02-discover.spec.ts` 用页面类名断言卡详情内容；
-  `e2e/packages/home/06-page-stack-gesture.spec.ts`（390×844 + `hasTouch`，CDP 真触摸）——
+  `e2e/packages/home/12-page-stack-gesture.spec.ts`（390×844 + `hasTouch`，CDP 真触摸）——
   左缘跟手/松手退栈、非左缘不误触、浏览器后退退栈。
   **未覆盖**：标的详情窄/宽分流（功能未实现）、back 后滚动位置断言、左栏席位。
 - **文档**：本设计已按代码更新；⚠️ `docs/home/arch.html` §10.1/§14 的 D9 → D-18 **仍未改**

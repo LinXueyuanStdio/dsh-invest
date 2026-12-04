@@ -24,8 +24,8 @@ e2e/
 └─ README.md
 ```
 
-`packages/core/ui/` 是核心插件详情页（通用/回放/代理分组、外部链接），它不在任何
-其它套件的目录下，所以单独登记成 `core-ui`。
+`packages/core/ui/` 是核心插件详情页（通用/回放/代理分组、外部链接）与首页搜索面板的
+价格/走势，它不在任何其它套件的目录下，所以单独登记成 `core-ui`。
 
 ## 套件
 
@@ -34,7 +34,7 @@ e2e/
 | `watchlist` | [`packages/watchlist/`](./packages/watchlist/) | 自选表、分组、表格设置、A 股源 | 公网（腾讯） |
 | `mux` | [`packages/core/mux/`](./packages/core/mux/) | 订阅平面：一页一条 `/dsh-invest/mux`、自选不再轮询报价 | 公网（Binance/腾讯） |
 | `stream` | [`packages/core/stream/`](./packages/core/stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
-| `core-ui` | [`packages/core/ui/`](./packages/core/ui/) | 投资核心插件详情页的偏好分组、更新通道、外部链接 | 无 |
+| `core-ui` | [`packages/core/ui/`](./packages/core/ui/) | 投资核心插件详情页的偏好分组、更新通道、外部链接；首页搜索行的价格与走势 | 公网（新浪 A 股） |
 | `asset` | [`packages/asset/`](./packages/asset/) | 资产页：账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
 | `market` | [`packages/market/`](./packages/market/) | 行情页：分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
 | `charts` | [`packages/chart/`](./packages/chart/) | 图表 tab、布局、标的选择 | 公网 |
@@ -124,8 +124,8 @@ DSH_E2E_KEEP=1 pnpm run e2e:run                         # 保留临时 HOME/工�
 
 `stock-detail/` 原名带下划线（`stock_detail`）。`docs/superpowers/` 下的历史计划/规格仍用旧名，命令里的路径需要按上表
 替换；已提交过的旧截图在 git 历史里，工作区不再保留。`download-historical-data/` 已随旧下载页一起删除，
-历史数据相关故事改在 `e2e/packages/download/` 与 `e2e/packages/executor-session/22-simulator.spec.ts`、
-`23-data-ledger.spec.ts`。`providers/` 在 2026-12 拆成
+历史数据相关故事改在 `e2e/packages/download/` 与 `e2e/packages/executor-session/12-simulator.spec.ts`、
+`13-data-ledger.spec.ts`。`providers/` 在 2026-12 拆成
 `e2e/integrations/dsh-invest-provider-*/`；`charts/`、`downloads/` 同期改名为
 `packages/chart/`、`packages/download/`。`trading/`、`perf/` 再改名为
 `packages/executor-session/`、`performance/`。

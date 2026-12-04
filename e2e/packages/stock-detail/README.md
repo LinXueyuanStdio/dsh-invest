@@ -15,7 +15,7 @@ DSH_E2E_PATH=e2e/packages/stock-detail node scripts/e2e.mjs
 # 只跑一条
 DSH_E2E_PATH=e2e/packages/stock-detail/01-open.spec.ts node scripts/e2e.mjs
 # 真实 provider（需要公网 + 东财/腾讯可用）
-DSH_E2E_REAL_DETAIL=1 DSH_E2E_PATH=e2e/packages/stock-detail/08-real-provider.spec.ts node scripts/e2e.mjs
+DSH_E2E_REAL_DETAIL=1 DSH_E2E_PATH=e2e/packages/stock-detail/07-real-provider.spec.ts node scripts/e2e.mjs
 ```
 
 e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web profile，项目里

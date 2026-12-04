@@ -8,7 +8,7 @@
 pnpm --filter dsh-invest exec vitest run tests/host/scenarios/executor-scenarios.spec.ts
 ```
 
-页面层的轨迹分组（F12）由 `e2e/packages/executor-session/33-executor-trajectory.spec.ts` 覆盖；其余 case
+页面层的轨迹分组（F12）由 `e2e/packages/executor-session/20-executor-trajectory.spec.ts` 覆盖；其余 case
 不是「点页面」能观察到的行为（崩溃、重启、对账、审批裁决都在宿主侧），页面只读投影，
 所以没有把它们写成 Playwright 点击。
 
@@ -160,7 +160,7 @@ pnpm --filter dsh-invest exec vitest run tests/host/scenarios/executor-scenarios
 | F9 | agent 不在线写 failed，不排队 | C4 |
 | F10 | 归因靠 agentSessionId | C3 |
 | F11 | stop 前撤单 + 终局对账，之后忽略 | C6 / L2 |
-| F12 | cycle + 其下的 inject/turn/action 已够；轨迹按轮次分组 | `e2e/packages/executor-session/33-executor-trajectory.spec.ts` |
+| F12 | cycle + 其下的 inject/turn/action 已够；轨迹按轮次分组 | `e2e/packages/executor-session/20-executor-trajectory.spec.ts` |
 
 ## 已知差异
 

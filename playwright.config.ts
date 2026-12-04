@@ -25,8 +25,8 @@ export default defineConfig({
      * 流故事会替换工作区代理；它跑在下载之后，结束时恢复环境代理并停掉 Run。
      */
     { name: 'stream', testMatch: 'packages/core/stream/**/*.spec.ts' },
-    { name: 'stock-detail', testMatch: 'packages/stock-detail/**/*.spec.ts', testIgnore: '**/10-etf.spec.ts' },
-    { name: 'stock-etf', testMatch: '**/10-etf.spec.ts' },
+    { name: 'stock-detail', testMatch: 'packages/stock-detail/**/*.spec.ts', testIgnore: '**/08-etf.spec.ts' },
+    { name: 'stock-etf', testMatch: '**/08-etf.spec.ts' },
     { name: 'download', testMatch: 'packages/download/**/*.spec.ts' },
     { name: 'main', testIgnore: ['integrations/dsh-invest-provider-ccxt/**', 'integrations/dsh-invest-provider-longbridge/**', 'packages/core/stream/**', 'packages/stock-detail/**', 'packages/download/**'] },
     { name: 'longbridge', testMatch: 'integrations/dsh-invest-provider-longbridge/**/*.spec.ts' },

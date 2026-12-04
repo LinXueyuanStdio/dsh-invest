@@ -5,11 +5,11 @@
  *
  *   真实模型（有凭据时，与 watchlist 的 US-12 同一条门）：
  *     DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
- *     DSH_E2E_PATH=e2e/packages/executor-session/16-agent-led-trading.spec.ts pnpm executorSession e2e:executorSession
+ *     DSH_E2E_PATH=e2e/packages/executor-session/08-agent-led-trading.spec.ts pnpm executorSession e2e:executorSession
  *
  *   脚本化模型（无需凭据；只替换模型那一层，工具与订单门都是真的）：
  *     DSH_E2E_SCRIPTED_MODEL=1 \
- *     DSH_E2E_PATH=e2e/packages/executor-session/16-agent-led-trading.spec.ts pnpm executorSession e2e:executorSession
+ *     DSH_E2E_PATH=e2e/packages/executor-session/08-agent-led-trading.spec.ts pnpm executorSession e2e:executorSession
  *
  * 它和 US-2 是同一闭环的两条轨迹：US-2 是人点出来的，这里只有一句话。
  * 断言刻意分成两层 —— 界面证明「侧边栏真的开了」，文件证明「agent 真的做了」；

@@ -185,7 +185,7 @@ pnpm --filter dsh-invest-provider-infoway run check:all
 真实宿主另有两条 e2e:
 - `e2e/integrations/dsh-invest-provider-infoway/ui/14-infoway-plugin-page.spec.ts`:「设置 → 插件 → Infoway」的详情页
   渲染出 `docs/DETAIL*.md` 的正文与三个外链;
-- `e2e/packages/executor-session/26-infoway-executor.spec.ts`:装进 DSH 后 `/dsh-invest/trading/executors`
+- `e2e/packages/executor-session/16-infoway-executor.spec.ts`:装进 DSH 后 `/dsh-invest/trading/executors`
   里必须有九个 `paper:infoway.*`,且永续不注册。
 
 真实网络的手工冒烟(需要 `INFOWAY_API_KEY`):`.tmp/infoway-smoke.mjs` 是一次性脚本,

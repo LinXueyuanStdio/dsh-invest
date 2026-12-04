@@ -34,27 +34,27 @@
 | **US-24 添加交易所 Key 卡片上的出口 IP** | 设置 → 提供商配置 → 添加交易所 API Key → 看到当前出口 IP（IPv4 / IPv6 分行）→ 复制 IPv6 → 出站代理改「不使用」→ 改「专用代理」并填地址 | IPv4 与 IPv6 分开显示、分开复制（点 IPv6 的复制后剪贴板里就是 IPv6）；默认跟随全局代理是 GET；「不使用代理」发出 POST `{proxy:{mode:'none'}}`；专用代理未填地址时不探测、填好后带 URL 重探；`us24-egress-ip.png`、`us24-egress-direct.png`、`us24-egress-custom.png` |
 | **US-EXEC-RECORDS 执行会话记录页的分页与过滤** | 建 paper 执行会话 → 打开「订单历史」→ 首屏 20 笔 → 下滑自动加载 → 按方向过滤 → 清除 → 切「成交历史」→ 按标的过滤 | 首屏只渲染一页且显示「已加载 20」；滚到底自动追加；补到 45 笔后是「已加载全部 45 笔」；方向过滤后 22 笔、行都含「卖出」、清除回到 45 笔；成交按 `ETH/USDT` 过滤后 15 笔；快照替身只换 orders/fills，executor/action 目录仍是真的；`us-records-orders-top.png`、`us-records-orders-end.png`、`us-records-orders-filtered.png`、`us-records-fills-filtered.png` |
 | **US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容** | 建 paper 执行会话（只读快照用确定性替身）→ 打开会话 → 看 tab 间距/文字对齐 → 切「轨迹」看折叠 dock 自动展开 → 看轮次分组/活动概览 → 搜价格 → 按「交易」收窄 → 只看「异常」→ 全部折叠 → 展开一条动作 | tab 间距 20px、tab 与暂停按钮文字上缘对齐；切页签后 dock 从折叠变展开且 inner 有 transform 过渡；10 条可见事件、1 异常；轮次头有「第 1 轮」「正常完成」；动作行摘要含标的/方向/价格；展开后有字段与原始 JSON；搜索 `68420` 命中 3 条、交易族 2 条、异常 1 条；折叠后只剩 3 个分组头；`us-exec-trajectory.png`、`us-exec-trajectory-dark.png` |
-| **US-EXEC-INVENTORY 每个 provider 的每个 executor 都注册** | 打开宿主 → `GET /dsh-invest/trading/executors` → 按 provider 分组核对 | Binance `paper:binance:spot`/`usdm`；Longbridge `testnet`/`live`；CCXT 六个 curated venue 各至少一个；Eastmoney 五个；Infoway 九个；FMP 两个；SSE/SZSE 各一个；Tencent 七个；Polymarket 一个；缺任何一个 executor id 即失败；`34-executor-inventory.spec.ts` |
+| **US-EXEC-INVENTORY 每个 provider 的每个 executor 都注册** | 打开宿主 → `GET /dsh-invest/trading/executors` → 按 provider 分组核对 | Binance `paper:binance:spot`/`usdm`；Longbridge `testnet`/`live`；CCXT 六个 curated venue 各至少一个；Eastmoney 五个；Infoway 九个；FMP 两个；SSE/SZSE 各一个；Tencent 七个；Polymarket 一个；缺任何一个 executor id 即失败；`21-executor-inventory.spec.ts` |
 | **US-STRATEGY-OPEN 策略 tab 秒开** | 右侧栏「投资」→「策略」→ 有/无上一份缓存 → 恢复一个真实的 JSONL Executor Session → 在会话页里等正文 → 切走再切回 | 200 ms 内出现确定的界面（缓存列表或骨架），1 s 内列表/会话正文；保存的 JSONL 会话视图会真正打开整页（不静默退回策略详情，不出现「一开一关」）；会话 `view` 请求被延迟 30 s 时 5 s 内出现可重试错误；空投影不再烧 18.05 s；用时与 build hash 写入 `strategy-open-timing.json`；见 `38-strategy-tab-fast-open.story.md` |
 | **US-EXEC-DOCK 下单与持仓面板** | 建 paper 执行会话（快照替身为合约）→ 展开「下单」→ 看到价格/数量/快捷金额/只减仓/盘口 → 切「持仓」→ 账户条与五格持仓卡片 → 点「平仓」把只减仓市价单带回下单面板 | 价格字段在数量上方；快捷金额是 `$25`；盘口五行买卖；持仓卡片有均价/标记/市值/盈亏/占仓、平仓与保护单；平仓后自动切回下单并预填 `0.05`、`reduceOnly`、`卖出 / 做空 BTC/USDT`；`us-dock-order.png`、`us-dock-positions.png`、`us-dock-close-seeded.png` |
 
-**US-14 需要「一个 agent」**（[`16-agent-led-trading.spec.ts`](./16-agent-led-trading.spec.ts)），
+**US-14 需要「一个 agent」**（[`08-agent-led-trading.spec.ts`](./08-agent-led-trading.spec.ts)），
 默认跳过。两种跑法：
 
 ```bash
 # 脚本化模型：不需要任何凭据，CI 也能跑（只替换模型那一层，agent loop / 工具 / 订单门都是真的）
 DSH_E2E_SCRIPTED_MODEL=1 \
-  DSH_E2E_PATH=e2e/packages/executor-session/16-agent-led-trading.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/packages/executor-session/08-agent-led-trading.spec.ts pnpm run e2e:run
 
 # 真实模型：验证的是「模型会不会照着 playbook 做」，需要凭据
 DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
-  DSH_E2E_PATH=e2e/packages/executor-session/16-agent-led-trading.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/packages/executor-session/08-agent-led-trading.spec.ts pnpm run e2e:run
 ```
 
 它不点设置、不点向导、不点下单抽屉：所有状态都由 agent 用 `invest_action` 造出来，
 用例只断言「面板开了」与「文件真的落盘了」。脚本化模型在
 [`../../fixtures/scripted-model.mjs`](../../fixtures/scripted-model.mjs)，故事与逐轮进度见
-[`16-agent-led-trading.spec.ts`](./16-agent-led-trading.spec.ts)。
+[`08-agent-led-trading.spec.ts`](./08-agent-led-trading.spec.ts)。
 
 
 US-15 需要一把真实 Binance Key（探针要签名）；没有 `DSH_E2E_BINANCE_KEY_FILE`
@@ -62,13 +62,13 @@ US-15 需要一把真实 Binance Key（探针要签名）；没有 `DSH_E2E_BINA
 
 ```bash
 DSH_E2E_BINANCE_KEY_FILE=$PWD/keys.json \
-  DSH_E2E_PATH=e2e/packages/executor-session/17-exchange-key.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/packages/executor-session/09-exchange-key.spec.ts pnpm run e2e:run
 ```
 
 US-23 故意用 `binance · coinm` 种数据：其它故事会读 binance spot（图表）与
 binance usdm（`e2e/download-historical-data/` 里的下载故事）的行情，而「读即订阅」
 会给湖建 Intent；COIN-M 没有任何故事会写，所以台账上的 7 条序列只可能来自
-US-23 自己。它不依赖前序故事，跑 `DSH_E2E_PATH=e2e/packages/executor-session/23-data-ledger.spec.ts`
+US-23 自己。它不依赖前序故事，跑 `DSH_E2E_PATH=e2e/packages/executor-session/13-data-ledger.spec.ts`
 时也会自己把湖种好（一轮 60s 的调度 tick，超时 150s）。
 
 每个故事用唯一 id（`unique()` 带时间戳后缀），互不依赖执行顺序；Playwright

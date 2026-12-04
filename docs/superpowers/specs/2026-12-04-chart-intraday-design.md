@@ -47,7 +47,7 @@ Vela 的公开插件面，模式就是 `priceStyle` + `timeframe=1m`：
 5. 交互锁只拦绘图 canvas；Vela 底栏的取景/缩放按钮仍在（它们是显式按钮，不是滑动）。
 
 旧的独立 React/SVG 视图（`IntradayView`/`intraday-series`/`intraday-live`/`intraday-cache`）
-及其 e2e（17/18/19/20/21/22）已删除；现行 e2e 是 `25-intraday-vela.spec.ts`。
+及其 e2e（17/18/19/20/21/22）已删除；现行 e2e 是 `16-intraday-vela.spec.ts`。
 
 下文 §6 的 D 方案否定、§8 的独立视图实现均为**历史记录**，现行实现以本节为准。
 
@@ -585,13 +585,13 @@ useIntradaySeries(
 - **e2e 详情图**：`e2e/packages/watchlist/21-intraday-chart.spec.ts`（seed 自选 →
   整页详情 → 详情图顶栏「分时」）。窄档（详情分栏）事实条只留 4 项、时间刻度 3 枚、
   模式条换行；截图 `us22-detail-intraday*.png`。
-- **e2e 自选分时列**：`e2e/packages/watchlist/22-spark-average.spec.ts`（替身
+- **e2e 自选分时列**：`e2e/packages/watchlist/25-spark-average.spec.ts`（替身
   `watchlist/quotes`，价格线 + 虚线均价；快照 `spark;sparkAverage` 两段）。
   截图 `us23-watchlist-spark.png`（走势格）/`us23-watchlist.png`。
 - **真实联网 e2e**：`18-intraday-real.spec.ts`（Tiingo `AAPL` 1m，美股上一场
   `Intraday · 12-03`；无 route 替身，48.6s）、`20-intraday-alpaca.spec.ts`
   （Alpaca `AAPL` 1m，15.2s；只有成交量 → 价格线 + `Avg —`，不伪造均价）与
-  `23-spark-real.spec.ts`（真实 Binance BTCUSDT 走势格，25.2s）都通过。
+  `26-spark-real.spec.ts`（真实 Binance BTCUSDT 走势格，25.2s）都通过。
 - **provider 可用性矩阵（实测）**：Tiingo ✅ 1m；Alpaca ✅ 1m（仅 volume）；
   **Sina ✅ A 股 1m + amount（新增 `sina.cn` history-only venue）**；
   TuShare ✅ `stk_mins` 返回 amount，但低档权限 **1 次/小时**，只留
