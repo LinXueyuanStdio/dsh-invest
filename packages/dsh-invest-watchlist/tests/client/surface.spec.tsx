@@ -993,7 +993,7 @@ describe('更多菜单', () => {
     const { view, invest } = render();
     await flush(async () => { await Promise.resolve(); });
     await openMore(view);
-    expect(part(view, 'more-menu')?.querySelectorAll('[role="menuitem"]')).toHaveLength(4);
+    expect(part(view, 'more-menu')?.querySelectorAll('[role="menuitem"]')).toHaveLength(7);
     expect(menuItem(view, 'open-window')?.textContent).toBe(DICT_EN['chrome.openWindow']);
     await click(menuItem(view, 'open-window'));
     expect(invest.openWindow).toHaveBeenCalled();
@@ -2186,12 +2186,15 @@ describe('窄表面的列与横向滚动', () => {
 
     // 「更多」是图标按钮,不是文字省略号。
     expect(part(view, 'more-button')?.querySelector('svg')).not.toBeNull();
-    // 「更多」只留文档动作,不再承载被折叠的控件。
+    // 窄屏时工具栏会收起「列/行模式/筛选」,它们必须能从更多菜单打开。
     await click(part(view, 'more-button') as HTMLElement);
     const more = part(view, 'more-menu') as HTMLElement;
     const actions = [...more.querySelectorAll('[role="menuitem"]')].map((one) => one.textContent);
     expect(actions).toEqual([
       DICT_EN['chrome.openWindow'],
+      DICT_EN['chrome.columns'],
+      DICT_EN['rowMode.rowMode'],
+      DICT_EN['filter.title'],
       DICT_EN['chrome.import'],
       DICT_EN['chrome.export'],
       DICT_EN['chrome.reset'],

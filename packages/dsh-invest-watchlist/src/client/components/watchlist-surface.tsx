@@ -2131,10 +2131,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 「更多」的菜单项。宿主的 Menu 只认数据:动作 id 与文案,点击后由
    * runMoreAction 分派 —— 菜单本身不持有回调。
    */
+  /*
+   * 窄屏时工具栏会按容器宽度收起「列 / 行模式 / 筛选」三个入口(CSS 容器查询),
+   * 所以更多菜单里始终保留同样的入口 —— 否则收起来之后就没有地方能打开它们。
+   * 宽屏时它们只是重复的快捷方式,不冲突(弹层仍锚在各自的按钮上)。
+   */
   const moreMenuEntries: MenuEntry[] = [
     ...(props.invest?.features.includes('windowType') === true
       ? [{ id: 'open-window', label: t('chrome.openWindow') }]
       : []),
+    { id: 'columns', label: t('chrome.columns') },
+    { id: 'rowmode', label: t('rowMode.rowMode') },
+    { id: 'filter', label: t('filter.title') },
     { id: 'import', label: t('chrome.import') },
     { id: 'export', label: t('chrome.export') },
     { id: 'reset', label: t('chrome.reset') },
@@ -2142,6 +2150,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const runMoreAction = (id: string): void => {
     setMoreOpen(false);
     if (id === 'open-window') { openWorkbench(); return; }
+    /*
+     * 列走设置卡片(没有锚点依赖,收起后也能用);行模式与筛选打开各自的弹层。
+     * 弹层锚在各自按钮上:按钮被 CSS 收起时 rect 为 0,弹层会落到面板左上角
+     * —— 能操作,但位置不理想;宽屏下位置不变。
+     */
+    if (id === 'columns') { openSettings(); return; }
+    if (id === 'rowmode') { setRowModeOpen(true); return; }
+    if (id === 'filter') { setFilterOpen(true); return; }
     if (id === 'import') { void importDocument(); return; }
     if (id === 'export') { exportDocument(); return; }
     if (id === 'reset') void reset();
