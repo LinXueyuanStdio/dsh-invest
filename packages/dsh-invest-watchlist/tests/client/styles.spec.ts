@@ -48,7 +48,7 @@ describe('样式表', () => {
   });
 
   it('分组 tablist 比工具栏高一档,组名有截断上限', () => {
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tabs \{[^}]*height: 34px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tabs \{[^}]*height: 38px/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tab-label \{[^}]*max-width: 168px/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tab-label \{[^}]*overflow: hidden/);
   });

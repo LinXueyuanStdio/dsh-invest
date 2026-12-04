@@ -28,6 +28,7 @@ export const DICT_EN = {
   'detail.tab.announcements': 'Filings',
   'detail.tab.profile': 'Profile',
   'detail.back': 'Back',
+  'detail.close': 'Close details',
   'detail.search': 'Search instruments',
   'detail.prev': 'Previous instrument',
   'detail.next': 'Next instrument',
