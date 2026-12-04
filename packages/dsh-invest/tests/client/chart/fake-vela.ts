@@ -57,6 +57,8 @@ export interface FakeVelaController extends ChartController {
   emitViewport(from: number, to: number): void;
   /** 模拟回放状态回调。 */
   emitReplay(state: import('../../../src/client/chart/controller.ts').ReplayViewState): void;
+  /** 模拟 Vela 的 workspace 布局变化（cell 数变化）。 */
+  emitWorkspaceChange(info: import('../../../src/client/chart/controller.ts').WorkspaceInfo): void;
   /** 模拟 Vela 的外观配置变化。 */
   emitConfig(config: unknown): void;
   /** 模拟 Vela 的 `market:changed`(顶栏切市场)。 */
@@ -303,6 +305,11 @@ function makeController(
     emitConfig(config) {
       const report = options['onConfigChange'];
       if (typeof report === 'function') report(config);
+    },
+
+    emitWorkspaceChange(info) {
+      const report = options['onWorkspaceChange'];
+      if (typeof report === 'function') (report as (next: unknown) => void)(info);
     },
 
     emitMarketChange(symbol, timeframe) {

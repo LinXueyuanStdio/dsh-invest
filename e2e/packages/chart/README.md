@@ -24,6 +24,8 @@
 | **叠加 K 线** | 种一张贵州茅台（日线）+ 沪深300ETF 叠加的图 → 打开真实图表 → 右侧「叠加」面板列出现有叠加 → 「添加 K 线」搜中证500ETF 并选中 → 移除一条 → 刷新页面 | 面板行的 `data-symbol` 随添加/移除增减；叠加蜡烛与主图共用时间轴、各自的价格轴列可见；移除后刷新仍恢复剩下的一条；截图 `01-seeded-overlay.png`/`02-picker.png`/`03-two-overlays.png`/`04-after-remove.png`/`05-after-reload.png` |
 | **图表的手机 chrome** | 390×844（触屏）打开图表 → 打开标签菜单 → 打开布局弹层再点一次关掉 → 打开「更多」抽屉 → 压到 320、横屏 844×390、平板 768×1024 | Vela `data-layout=mobile` 且 topbar 退场、底栏出现；底栏有布局/回放/更多；布局弹层贴边、不出视口、不盖住底栏，再点一次能关；菜单行高 44；导航三个按钮 ≥48 且水平排列（图标上文字下）、设置与标签关闭 ≥40、底栏项 ≥44；四档都没有横向溢出；桌面 1440 回归仍是 topbar + 左侧竖排导航（图标上文字下）；截图 `chart-mobile-390.png`/`chart-mobile-menu.png`/`chart-mobile-layout.png`/`chart-mobile-more.png`/`chart-mobile-320.png`/`chart-mobile-landscape.png`/`chart-mobile-tablet.png`/`chart-desktop.png` |
 
+| **分时** | 种一张贵州茅台（`eastmoney.sh.stock`）→ 打开图表 → 点顶栏「分时」 | 分时视图出现、事实条有均价/昨收、价格线 >2 点、时间刻度含 15:00（东财替身）；截图 `us20-intraday.png`/`us20-intraday-view.png` |
+
 ## 本地运行
 
 前置：`dsh` 在 PATH、本机有 Chrome、能访问 Binance 公共行情端点（图表首屏）。
@@ -45,6 +47,7 @@ DSH_E2E_PATH=e2e/packages/chart/13-prediction.spec.ts node scripts/e2e.mjs      
 DSH_E2E_PATH=e2e/packages/chart/14-polymarket-search.spec.ts node scripts/e2e.mjs  # 预测市场 Symbol Search
 DSH_E2E_PATH=e2e/packages/chart/14-candle-overlay.spec.ts node scripts/e2e.mjs    # 叠加 K 线
 DSH_E2E_PATH=e2e/packages/chart/15-pine-editor.spec.ts node scripts/e2e.mjs      # Pine 编辑器
+DSH_E2E_PATH=e2e/packages/chart/17-intraday.spec.ts node scripts/e2e.mjs       # 图表分时
 ```
 
 `scripts/e2e.mjs` 会建临时 `DSH_HOME` + 临时工作区、注册核心包、起 `dsh web --no-open`，

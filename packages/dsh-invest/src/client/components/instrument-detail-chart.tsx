@@ -97,6 +97,8 @@ export interface DetailChartHandle {
   addIndicator?(type: string): void;
   /** 把「这个 workspace host 支不支持分时」写进入口表并刷新动作。 */
   setIntradaySupport?(supported: boolean): void;
+  /** Vela workspace 的根元素（分时事件的源）；没有时 undefined。 */
+  workspaceHost?(): HTMLElement | undefined;
 }
 
 /** 建图入参。 */
@@ -559,6 +561,13 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
         // 旧 workspace 没有 context()/refreshActions 时只少一个入口。
       }
     },
+    workspaceHost() {
+      try {
+        return workspace.context().host;
+      } catch {
+        return undefined;
+      }
+    },
     setColors(up, down) {
       currentUp = up;
       currentDown = down;
@@ -729,15 +738,18 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     return () => { cancelled = true; };
   }, [venue, locale]);
 
-  // 入口事件在 workspace host 上冒泡，只有这个详情图收到。
+  // 入口事件在 workspace host 上冒泡；host 可能是 portal，监听 document 认领。
   useEffect(() => {
     const element = hostRef.current;
     if (element === null) return undefined;
     const open = (event: Event): void => {
-      if (event.target instanceof Node && element.contains(event.target)) setIntraday(true);
+      if (!(event.target instanceof Node)) return;
+      const host = chartRef.current?.workspaceHost?.();
+      if (event.target !== host && !element.contains(event.target)) return;
+      setIntraday(true);
     };
-    element.addEventListener(OPEN_INTRADAY_EVENT, open);
-    return () => { element.removeEventListener(OPEN_INTRADAY_EVENT, open); };
+    document.addEventListener(OPEN_INTRADAY_EVENT, open);
+    return () => { document.removeEventListener(OPEN_INTRADAY_EVENT, open); };
   }, []);
 
   // 详情图表状态:每个 `venue:ticker` 一行;失败/没有都不挡图,走默认状态。

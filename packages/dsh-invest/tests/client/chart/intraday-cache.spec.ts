@@ -34,6 +34,18 @@ describe('intraday cache', () => {
     expect(readIntradayCache('k')).toBeUndefined();
   });
 
+  it('超过 20 条时丢最旧的一条', () => {
+    for (let index = 0; index < 21; index += 1) {
+      writeIntradayCache(`dsh-invest:intraday:v1:v:t:${index}`, {
+        date: String(index),
+        points: [],
+        savedAt: index,
+      });
+    }
+    expect(readIntradayCache('dsh-invest:intraday:v1:v:t:0')).toBeUndefined();
+    expect(readIntradayCache('dsh-invest:intraday:v1:v:t:20')).toBeDefined();
+  });
+
   it('localStorage 不可用时不抛', () => {
     vi.stubGlobal('localStorage', undefined);
     expect(readIntradayCache('k')).toBeUndefined();
