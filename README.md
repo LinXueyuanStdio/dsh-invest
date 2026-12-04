@@ -146,54 +146,54 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 ### 🇨🇳 A 股
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| 腾讯财经 | [dsh-invest-provider-tencent-finance](./integrations/dsh-invest-provider-tencent-finance) | 沪深京 A 股 / 指数 / ETF:目录 + 分钟～月 K 线 + 实时报价 + 盘口 / 分笔推送;港股日线;首页「成交趋势」卡(免 Key) |
-| 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) | 沪深京股票 / ETF / 板块 / 指数 / 港股 / 美股 / 全球指数 10 份 venue:目录 + 分钟～月 K 线 + 38 个 dataset(热榜、资金流、龙虎榜、涨停、可转债、财经日历…)+ 详情「分时」+ 首页发现页卡片(免 Key) |
-| [理杏仁](https://open.lixinger.com) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | 15 个 dataset:指数估值 / 成分 / K 线 / 跟踪基金,个股估值 / 财务 / 分红 / 公告 / 质押,基金资料 / 净值 / 分红等(需 Token) |
-| [TuShare](https://tushare.pro) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | 沪 / 深 / 北三份 venue:目录 + 日 / 周 / 月 K 线(前 / 后复权)+ 9 个 dataset(每日指标、财务三表、财务指标、资金流、龙虎榜、股东户数、分红、指数估值、市场宽度)(需 Token,2000 积分) |
-| 同花顺 | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | 人气热榜 / 北向分钟 / 涨停揭秘(dataset) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| 腾讯财经 | [dsh-invest-provider-tencent-finance](./integrations/dsh-invest-provider-tencent-finance) | 免费 | 沪深京 A 股、指数与 ETF:目录、分钟～月 K 线、实时报价、盘口与分笔;港股日线;首页「成交趋势」卡 |
+| 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) | 免费 | 沪深京股票、ETF、板块、指数、港股、美股与全球指数;目录、分钟～月 K 线、详情分时;热榜、资金流、龙虎榜、涨停、可转债、财经日历等 38 张数据表;首页发现页卡片 |
+| [理杏仁](https://www.lixinger.com/) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | [申请 API KEY](https://www.lixinger.com/open/api/token) | 指数估值、成分、K 线、跟踪基金;个股估值、财务、分红、公告、质押;基金资料、净值、分红;共 15 张数据表 |
+| [TuShare](https://tushare.pro) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | [申请 API KEY](https://tushare.pro/user/token) | 沪、深、北三份行情:目录、日 / 周 / 月 K 线(前 / 后复权);每日指标、财务三表、财务指标、资金流、龙虎榜、股东户数、分红、指数估值、市场宽度共 9 张数据表,需 2000 积分 |
+| 同花顺 | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | 免费 | 人气热榜、北向分钟、涨停揭秘 |
 
 ### 📈 场内 ETF 与指数
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| 上交所 | [dsh-invest-provider-sse](./integrations/dsh-invest-provider-sse) | 沪市 ETF 目录 + 日线(周 / 月由日线聚合)+ 盘中推送 |
-| 深交所 | [dsh-invest-provider-szse](./integrations/dsh-invest-provider-szse) | 深市 ETF 目录 + 日线(周 / 月由日线聚合)+ 盘中推送 |
-| [中证 / 国证](https://www.csindex.com.cn) | [dsh-invest-provider-cnindex](./integrations/dsh-invest-provider-cnindex) | 官方指数成分、权重与估值(dataset) |
-| [Cboe](https://www.cboe.com/indices/) | [dsh-invest-provider-cboe](./integrations/dsh-invest-provider-cboe) | VIX / VVIX / SKEW 等 Cboe 指数的日线(venue)与最新截面(dataset,免 Key) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| 上交所 | [dsh-invest-provider-sse](./integrations/dsh-invest-provider-sse) | 免费 | 沪市 ETF 目录、日线与盘中推送 |
+| 深交所 | [dsh-invest-provider-szse](./integrations/dsh-invest-provider-szse) | 免费 | 深市 ETF 目录、日线与盘中推送 |
+| [中证 / 国证](https://www.csindex.com.cn) | [dsh-invest-provider-cnindex](./integrations/dsh-invest-provider-cnindex) | 免费 | 官方指数成分、权重与估值 |
+| [Cboe](https://www.cboe.com/indices/) | [dsh-invest-provider-cboe](./integrations/dsh-invest-provider-cboe) | 免费 | VIX / VVIX / SKEW 等 Cboe 指数的日线与最新截面 |
 
 ### 🇭🇰 港股
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | 港股 / 美股:行情 + 盘口 / 资讯 / 简况 + 账户 + 交易(需凭据) |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 目录 + 多周期 K 线 + 盘口 + 本地模拟盘(需 API Key) |
-| [Futu](https://www.futunn.com) | [dsh-invest-provider-futu](./integrations/dsh-invest-provider-futu) | 港股 / 美股 / 沪股 / 深股:目录 + 分钟～日线(本机 FutuOpenD,免 Key) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [申请 API KEY](https://open.longbridge.com/) | 港股与美股行情、盘口、资讯、简况、账户与交易 |
+| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 目录、多周期 K 线、盘口与模拟盘 |
+| [Futu](https://www.futunn.com) | [dsh-invest-provider-futu](./integrations/dsh-invest-provider-futu) | 免费 | 港股、美股、沪股与深股的目录、分钟～日线,需本机 FutuOpenD |
 
 ### 🇺🇸 美股
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| [Yahoo Finance](https://finance.yahoo.com) | [dsh-invest-provider-yahoo](./integrations/dsh-invest-provider-yahoo) | 美股 / 港股 / A 股:目录 + 分钟～日线(免 Key;非官方接口,不复权) |
-| [FMP](https://site.financialmodelingprep.com) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | EOD 日线 + 目录 + 简况 / 资讯 + ETF 持仓 / 指数成分 / 涨跌榜(dataset,需 API Key) |
-| [Finnhub](https://finnhub.io) | [dsh-invest-provider-finnhub](./integrations/dsh-invest-provider-finnhub) | 美股 / 外汇 / 加密三份 venue:目录 + 分钟～月线 + 实时报价 + 简况 / 资讯 + trades 推送 + 107 个 dataset(财报与预期、股东、基金 / ETF、债券、宏观、另类数据等);需 API Key,免费档不含 K 线 |
-| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | 港股 / 美股:行情 + 盘口 / 资讯 / 简况 + 账户 + 交易(需凭据) |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 目录 + 多周期 K 线 + 盘口 + 本地模拟盘(需 API Key) |
-| [Futu](https://www.futunn.com) | [dsh-invest-provider-futu](./integrations/dsh-invest-provider-futu) | 港股 / 美股 / 沪股 / 深股:目录 + 分钟～日线(本机 FutuOpenD,免 Key) |
-| [Polygon](https://polygon.io) | [dsh-invest-provider-polygon](./integrations/dsh-invest-provider-polygon) | 目录 + 分钟～日线(需 `POLYGON_API_KEY`;免费档 5 次/分、2 年历史,不复权) |
-| [Twelve Data](https://twelvedata.com) | [dsh-invest-provider-twelvedata](./integrations/dsh-invest-provider-twelvedata) | 目录 + 分钟～日线(需 `TWELVEDATA_API_KEY`;免费档 8 次/分,不复权) |
-| [Alpaca](https://alpaca.markets) | [dsh-invest-provider-alpaca](./integrations/dsh-invest-provider-alpaca) | 目录 + 分钟～日线(需 `APCA_API_KEY_ID` / `APCA_API_SECRET_KEY`;免费档 IEX、最近 15 分钟受限) |
-| [Tiingo](https://www.tiingo.com) | [dsh-invest-provider-tiingo](./integrations/dsh-invest-provider-tiingo) | 目录 + 分钟～日线(需 `TIINGO_API_KEY`;免费档 500 标的/月,不复权) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [Yahoo Finance](https://finance.yahoo.com) | [dsh-invest-provider-yahoo](./integrations/dsh-invest-provider-yahoo) | 免费 | 美股、港股与 A 股的目录、分钟～日线,非官方接口、不复权 |
+| [FMP](https://site.financialmodelingprep.com) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | [申请 API KEY](https://site.financialmodelingprep.com/developer/docs) | 日线、目录、简况、资讯、ETF 持仓、指数成分与涨跌榜 |
+| [Finnhub](https://finnhub.io) | [dsh-invest-provider-finnhub](./integrations/dsh-invest-provider-finnhub) | [申请 API KEY](https://finnhub.io/register) | 美股、外汇与加密:目录、分钟～月线、实时报价、简况、资讯、逐笔推送;财报与预期、股东、基金 / ETF、债券、宏观、另类数据等 107 张数据表,免费档不含 K 线 |
+| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | [申请 API KEY](https://open.longbridge.com/) | 港股与美股行情、盘口、资讯、简况、账户与交易 |
+| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 目录、多周期 K 线、盘口与模拟盘 |
+| [Futu](https://www.futunn.com) | [dsh-invest-provider-futu](./integrations/dsh-invest-provider-futu) | 免费 | 港股、美股、沪股与深股的目录、分钟～日线,需本机 FutuOpenD |
+| [Polygon](https://polygon.io) | [dsh-invest-provider-polygon](./integrations/dsh-invest-provider-polygon) | [申请 API KEY](https://polygon.io/dashboard/api-keys) | 目录、分钟～日线,免费档 5 次/分、2 年历史,不复权 |
+| [Twelve Data](https://twelvedata.com) | [dsh-invest-provider-twelvedata](./integrations/dsh-invest-provider-twelvedata) | [申请 API KEY](https://twelvedata.com/account/api-keys) | 目录、分钟～日线,免费档 8 次/分,不复权 |
+| [Alpaca](https://alpaca.markets) | [dsh-invest-provider-alpaca](./integrations/dsh-invest-provider-alpaca) | [申请 API KEY](https://app.alpaca.markets/signup) | 目录、分钟～日线,免费档 IEX、最近 15 分钟受限 |
+| [Tiingo](https://www.tiingo.com) | [dsh-invest-provider-tiingo](./integrations/dsh-invest-provider-tiingo) | [申请 API KEY](https://www.tiingo.com/account/api/token) | 目录、分钟～日线,免费档 500 标的/月,不复权 |
 
 
 ### 🌍 全球多市场
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 美股 / 港股 / A 股 / 日股 / 印股 / 韩股 / 台股 / 加密 / 外汇:目录 + 多周期 K 线 + 盘口 + 现货金银 dataset + 本地模拟盘(需 API Key) |
-| [新浪财经](https://finance.sina.com.cn) | [dsh-invest-provider-sina](./integrations/dsh-invest-provider-sina) | 全球指数 / 期货 / 贵金属 / 可转债 / ETF / A 股异动 / 港股 / 美股 / 期权链 / 指数成分(dataset)+ 期货日线 venue(免 Key) |
-| [OpenFIGI](https://www.openfigi.com) | [dsh-invest-provider-openfigi](./integrations/dsh-invest-provider-openfigi) | 证券标识映射:TICKER / ISIN / CUSIP / SEDOL → FIGI(dataset,免 Key) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 美股、港股、A 股、日股、印股、韩股、台股、加密与外汇:目录、多周期 K 线、盘口、现货金银与模拟盘 |
+| [新浪财经](https://finance.sina.com.cn) | [dsh-invest-provider-sina](./integrations/dsh-invest-provider-sina) | 免费 | 全球指数、期货、贵金属、可转债、ETF、A 股异动、港股、美股、期权链与指数成分;期货日线 |
+| [OpenFIGI](https://www.openfigi.com) | [dsh-invest-provider-openfigi](./integrations/dsh-invest-provider-openfigi) | 免费 | 证券标识映射:TICKER / ISIN / CUSIP / SEDOL → FIGI |
 
 Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp` / `.in` /
 `.kr` / `.tw` / `.crypto` / `.fx`),ticker 用上游原生写法(带交易所后缀,如 `AAPL.US`、
@@ -202,37 +202,37 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 
 ### 📊 期货
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| [World Bank](https://www.worldbank.org/en/research/commodity-markets) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | Pink Sheet 商品月度价(1960 起,70+ 品种;dataset,免 Key) |
-| [CFTC](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) | [dsh-invest-provider-cftc](./integrations/dsh-invest-provider-cftc) | 美国期货持仓周报(dataset `cftc:cot`):商业 / 非商业 / 管理基金的多空与周变化;legacy / 拆解 / TFF 三份报表,免 Key |
-| [中金所](http://www.cffex.com.cn) | [dsh-invest-provider-cffex](./integrations/dsh-invest-provider-cffex) | 期货与期权日行情(含 Delta)+ 会员持仓前 20 名(dataset `cffex:*`),免 Key |
-| [上期所](https://www.shfe.com.cn) | [dsh-invest-provider-shfe](./integrations/dsh-invest-provider-shfe) | 期货与期权日行情(含 Delta)+ 会员持仓前 20 名(dataset `shfe:*`),免 Key |
-| [上期能源](https://www.ine.cn) | [dsh-invest-provider-ine](./integrations/dsh-invest-provider-ine) | 原油 / 燃料油 / 20 号胶 / 国际铜 / 集运指数的日行情、期权与持仓排名(dataset `ine:*`),免 Key |
-| [郑商所](https://www.czce.com.cn) | [dsh-invest-provider-czce](./integrations/dsh-invest-provider-czce) | 期货与期权日行情(含 Delta 与隐含波动率)+ 品种级 / 合约级持仓排名(dataset `czce:*`),免 Key |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [World Bank](https://www.worldbank.org/en/research/commodity-markets) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | 免费 | Pink Sheet 商品月度价,1960 起、70+ 品种 |
+| [CFTC](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) | [dsh-invest-provider-cftc](./integrations/dsh-invest-provider-cftc) | 免费 | 美国期货持仓周报:商业 / 非商业 / 管理基金的多空与周变化;legacy / 拆解 / TFF 三份报表 |
+| [中金所](http://www.cffex.com.cn) | [dsh-invest-provider-cffex](./integrations/dsh-invest-provider-cffex) | 免费 | 期货与期权日行情(含 Delta)、会员持仓前 20 名 |
+| [上期所](https://www.shfe.com.cn) | [dsh-invest-provider-shfe](./integrations/dsh-invest-provider-shfe) | 免费 | 期货与期权日行情(含 Delta)、会员持仓前 20 名 |
+| [上期能源](https://www.ine.cn) | [dsh-invest-provider-ine](./integrations/dsh-invest-provider-ine) | 免费 | 原油、燃料油、20 号胶、国际铜与集运指数的日行情、期权与持仓排名 |
+| [郑商所](https://www.czce.com.cn) | [dsh-invest-provider-czce](./integrations/dsh-invest-provider-czce) | 免费 | 期货与期权日行情(含 Delta 与隐含波动率)、品种级 / 合约级持仓排名 |
 
 ### 🏛 宏观
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| [美联储](https://www.federalreserve.gov/releases/h15/) | [dsh-invest-provider-federal-reserve](./integrations/dsh-invest-provider-federal-reserve) | H.15 国债收益率曲线(1m–30y)与 SOFR/EFFR(dataset,免 Key) |
-| [欧洲央行](https://data.ecb.europa.eu) | [dsh-invest-provider-ecb](./integrations/dsh-invest-provider-ecb) | 欧元区收益率曲线、关键利率与 HICP 同比(dataset)+ 欧元外汇参考汇率 venue(免 Key) |
-| [国际清算银行](https://stats.bis.org) | [dsh-invest-provider-bis](./integrations/dsh-invest-provider-bis) | 政策利率、信贷缺口、房价与实际有效汇率(dataset,免 Key) |
-| [Forex Factory](https://www.forexfactory.com/calendar) | [dsh-invest-provider-forex-factory](./integrations/dsh-invest-provider-forex-factory) | 本周财经日历(影响级别 / 预期 / 前值;dataset,免 Key) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [美联储](https://www.federalreserve.gov/releases/h15/) | [dsh-invest-provider-federal-reserve](./integrations/dsh-invest-provider-federal-reserve) | 免费 | H.15 国债收益率曲线(1m–30y)与 SOFR / EFFR |
+| [欧洲央行](https://data.ecb.europa.eu) | [dsh-invest-provider-ecb](./integrations/dsh-invest-provider-ecb) | 免费 | 欧元区收益率曲线、关键利率与 HICP 同比;欧元外汇参考汇率 |
+| [国际清算银行](https://stats.bis.org) | [dsh-invest-provider-bis](./integrations/dsh-invest-provider-bis) | 免费 | 政策利率、信贷缺口、房价与实际有效汇率 |
+| [Forex Factory](https://www.forexfactory.com/calendar) | [dsh-invest-provider-forex-factory](./integrations/dsh-invest-provider-forex-factory) | 免费 | 本周财经日历:影响级别、预期与前值 |
 
 ### 🔮 预测市场
 
 当前开箱可用的有两家预测市场,各由独立 provider 提供:
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| [Polymarket](https://polymarket.com) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | 目录 / 概率 K 线 / 快照 / 简况 + paper 模拟盘(不接实盘下单) |
-| [Kalshi](https://kalshi.com) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | 目录 / 60 分钟与日线概率 K 线 / 买一卖一(只读,免 Key) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [Polymarket](https://polymarket.com) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | 免费 | 目录、概率 K 线、快照、简况与模拟盘 |
+| [Kalshi](https://kalshi.com) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | 免费 | 目录、60 分钟与日线概率 K 线、买一卖一,只读 |
 
 Polymarket 的标的是**事件合约**(`Yes` / `No` 之类的 outcome),价格就是 0–1 的概率。
 ticker 写作 `polymarket:<marketId>` 或 `polymarket:<marketId>.<outcomeIndex>`;目录按
 24h 成交额取前 300 个市场,概率 K 线由 CLOB 的点聚合而来(没有成交量)。本包不接实盘下单 ——
-下单要钱包签名,不在这一版里;执行面只有 paper 模拟盘。
+下单要钱包签名,不在这一版里;只提供模拟盘。
 
 Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `ccxt.polymarket`
 (上游交易所 id 仍是 `polymarket`)提供,`PUSD` 结算。
@@ -244,23 +244,23 @@ Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `cc
 
 ### 📰 资讯 · 公告 · 社区
 
-| 名称  | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| [SEC EDGAR](https://www.sec.gov/edgar) | [dsh-invest-provider-sec](./integrations/dsh-invest-provider-sec) | 美股上市公司公告与公司概况(详情面板 `公告` / `简况`)+ XBRL 单指标 dataset(免 Key) |
-| 巨潮资讯 | [dsh-invest-provider-cninfo](./integrations/dsh-invest-provider-cninfo) | 沪深京上市公司公告(详情面板 `公告` tab,按标的检索) |
-| [CoinDesk](https://www.coindesk.com) | [dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk) | 加密资讯 RSS(详情面板 `资讯` tab,免 Key) |
-| [The Block](https://www.theblock.co) | [dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock) | 加密资讯 RSS(详情面板 `资讯` tab,免 Key) |
-| [CoinGecko](https://www.coingecko.com) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | 币种资料 / 市场数据 / 相关链接(详情面板 `简况`)+ 市值榜 / 全局统计 dataset |
-| [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | 社区账号登录(GitHub / Google / 邮箱)+ 首页关注 / 推荐两个 tab 与「今天炒什么」卡;匿名可读(数据走本包自己的路由,不注册 invest 数据面) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [SEC EDGAR](https://www.sec.gov/edgar) | [dsh-invest-provider-sec](./integrations/dsh-invest-provider-sec) | 免费 | 美股上市公司公告、公司概况与 XBRL 财务指标 |
+| 巨潮资讯 | [dsh-invest-provider-cninfo](./integrations/dsh-invest-provider-cninfo) | 免费 | 沪深京上市公司公告,按标的检索 |
+| [CoinDesk](https://www.coindesk.com) | [dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk) | 免费 | 加密资讯 |
+| [The Block](https://www.theblock.co) | [dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock) | 免费 | 加密资讯 |
+| [CoinGecko](https://www.coingecko.com) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | 免费 | 币种资料、市场数据、相关链接、市值榜与全局统计 |
+| [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | 免费 | 社区账号登录(GitHub / Google / 邮箱)、首页关注与推荐、今天炒什么;匿名可读 |
 
 ### 🪙 加密货币
 
-| 名称 | 供应商插件包 | 功能支持 |
-| ---- | ------------ | --- |
-| [DeFiLlama](https://defillama.com) | [dsh-invest-provider-defillama](./integrations/dsh-invest-provider-defillama) | 链 TVL / 单链历史 / 稳定币流通量(dataset,免 Key) |
-| [DexScreener](https://dexscreener.com) | [dsh-invest-provider-dexscreener](./integrations/dsh-invest-provider-dexscreener) | DEX 交易对搜索与快照(dataset,免 Key) |
-| [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) | [dsh-invest-provider-alternative-me](./integrations/dsh-invest-provider-alternative-me) | 恐慌贪婪指数(dataset,免 Key) |
-| [Blockchain.com](https://www.blockchain.com/explorer) | [dsh-invest-provider-blockchain-com](./integrations/dsh-invest-provider-blockchain-com) | BTC 链上统计与图表(dataset,免 Key) |
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [DeFiLlama](https://defillama.com) | [dsh-invest-provider-defillama](./integrations/dsh-invest-provider-defillama) | 免费 | 链 TVL、单链历史、稳定币流通量 |
+| [DexScreener](https://dexscreener.com) | [dsh-invest-provider-dexscreener](./integrations/dsh-invest-provider-dexscreener) | 免费 | DEX 交易对搜索与快照 |
+| [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) | [dsh-invest-provider-alternative-me](./integrations/dsh-invest-provider-alternative-me) | 免费 | 恐慌贪婪指数 |
+| [Blockchain.com](https://www.blockchain.com/explorer) | [dsh-invest-provider-blockchain-com](./integrations/dsh-invest-provider-blockchain-com) | 免费 | BTC 链上统计与图表 |
 
 <!--- init list -->
 
@@ -268,7 +268,8 @@ Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `cc
 provider 注册的图表 venue 一律是 `ccxt.<上游 id>`(如 `CCXT.OKX`、`CCXT.POLYMARKET`);下表
 `id` 列写的是上游 ccxt id。只声明期货 / 期权、或结算币未知的交易所拿不到 venue,图表里
 实际能选到的以源选择器为准。Binance 的现货 / 永续由原生 provider 提供(venue `BINANCE`),
-表里的 `binance*` 不会注册成 `ccxt.*`。
+表里的 `binance*` 不会注册成 `ccxt.*`。这 104 家交易所的公开行情都不需要 API Key;要用
+它们的账户与交易,才需要各交易所签发的 Key。
 
 交易所之外,加密行情与交易由 [Binance](https://www.binance.com)([dsh-invest-provider-binance](./integrations/dsh-invest-provider-binance),现货 / 永续 / 执行器)提供;币种资料与市值榜由 [CoinGecko](https://www.coingecko.com)([dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko))提供;链上 / 情绪 / DeFi 数据见上面的「加密货币」表。资讯、公告与社区源见下面的「资讯 · 公告 · 社区」一节。
 

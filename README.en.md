@@ -202,7 +202,7 @@ Engines and rules that already work (they live on the same registries):
 **Venue** is the exchange, broker or data vendor; **instrument** is the `AssetClass`
 (`crypto` / `equity` / `future` / `option` / `fx` / `bond` / `index` / `etf` / `fund`), which decides the normalisation rules
 (adjustments, settlement, price limits, contract multipliers) — that is why it is a closed enum, not free text.
-Tencent A-shares comes from [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance); Longbridge HK/US quotes, account and trading from [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge). Every provider is its own package under [`integrations/`](./integrations) — the full list (20 packages) is in the Chinese README's [「整合包支持的数据源和交易所」](./README.md#整合包支持的数据源和交易所); the provider segment of a chart symbol
+Tencent A-shares comes from [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance); Longbridge HK/US quotes, account and trading from [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge). Every provider is its own package under [`integrations/`](./integrations) — the full list (45 packages) is in the Chinese README's [「整合包支持的数据源和交易所」](./README.md#整合包支持的数据源和交易所); the provider segment of a chart symbol
 such as `BINANCE:BTCUSDT` comes from the venue id (from the Binance plugin: `binance` / `binancefutures` / `binance-testnet`; from the CCXT plugin: `coinbase` / `hyperliquid` / `okx` / `bybit` / `kraken`; `tencent` for A-shares). The core ships no exchange implementation of its own.
 
 ## 📦 Install
