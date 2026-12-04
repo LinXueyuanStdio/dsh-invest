@@ -19,6 +19,7 @@ import {
   dayAgo,
   expectIntentDone,
   expectSeriesComplete,
+  expectSeriesData,
   intentFacts,
   intentSeries,
   missingSegments,
@@ -207,7 +208,12 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
       const facts = settled.get(item.id)!;
       expectIntentDone(facts);
       const rows = await intentSeries(page, item.id);
-      expectSeriesComplete(rows, item.symbols.length, item.tfs.length);
+      const window = {
+        from: facts.target.from,
+        ...(facts.target.to === undefined ? {} : { to: facts.target.to }),
+      };
+      expectSeriesComplete(rows, item.symbols.length, item.tfs.length, window);
+      for (const row of rows) await expectSeriesData(item.market, row, window);
       if (item.c.action === 'latest') expect(typeof facts.resolvedTo).toBe('number');
     }
 
@@ -220,7 +226,12 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
       }
       expect(['live', 'done'], JSON.stringify(facts.lastAttempt)).toContain(facts.state);
       const rows = await intentSeries(page, item.id);
-      expectSeriesComplete(rows, item.symbols.length, item.tfs.length);
+      const window = {
+        from: facts.target.from,
+        ...(facts.target.to === undefined ? {} : { to: facts.target.to }),
+      };
+      expectSeriesComplete(rows, item.symbols.length, item.tfs.length, window);
+      for (const row of rows) await expectSeriesData(item.market, row, window);
       await pauseIntent(page, item.id);
       const paused = await intentFacts(page, item.id);
       expect(paused.state).toBe('paused');

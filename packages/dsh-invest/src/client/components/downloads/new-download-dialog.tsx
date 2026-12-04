@@ -295,7 +295,11 @@ export function NewDownloadDialog({
   return (
     <>
       <Modal
-        open
+        /*
+         * 选标的时先收起下载弹窗：面板自带 backdrop，和这里的 Modal 叠在一起时，
+         * 宿主的遮罩会盖在面板上，用户/ e2e 都点不到标的行。
+         */
+        open={picking !== 'symbols'}
         headless
         title={t('downloads.new.title')}
         onClose={onCancel}

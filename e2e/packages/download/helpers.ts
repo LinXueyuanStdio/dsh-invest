@@ -10,6 +10,8 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import { join } from 'node:path';
+import { readSeries } from '../../../packages/dsh-invest/src/host/lake/read.ts';
 import { enterTrading, openChart, passModalGates } from '../../support/trading.ts';
 
 /** 管理页一行执行器的稳定身份。 */
@@ -426,6 +428,48 @@ export function expectIntentDone(facts: IntentFacts): void {
   expect(facts.seriesTotal).toBeGreaterThan(0);
 }
 
+/**
+ * L3：读湖里的 parquet，校验实际下载到的行。
+ *
+ * `done`/字节数只说明湖认为有数据；行级校验才回答「数据对不对」。这里断：
+ * 至少一根 bar、eventTime 严格递增且落在请求窗口内、OHLC 合法、volume 非负。
+ */
+export async function expectSeriesData(
+  installation: string,
+  row: LakeSeriesRow,
+  window: { readonly from: number; readonly to?: number },
+): Promise<void> {
+  const [venue, marketType] = installation.split(':') as [string, string];
+  const home = process.env['DSH_E2E_HOME'];
+  if (home === undefined || home === '') throw new Error('DSH_E2E_HOME is not set');
+  const bars = await readSeries({ root: join(home, 'invest', 'lake') }, {
+    venue,
+    marketType,
+    symbol: row.symbol,
+    kind: row.kind as never,
+    tf: row.tf as never,
+  }, { from: window.from, ...(window.to === undefined ? {} : { to: window.to }) });
+  expect(bars.length, `${row.symbol} ${row.tf} 没有实际 bar`).toBeGreaterThan(0);
+  const tfMs = TF_MS[row.tf] ?? 0;
+  let previous = -Infinity;
+  for (const bar of bars) {
+    expect(bar.eventTime, `${row.symbol} ${row.tf} 时间不递增`).toBeGreaterThan(previous);
+    previous = bar.eventTime;
+    expect(bar.eventTime, `${row.symbol} ${row.tf} bar 在窗口之前`).toBeGreaterThanOrEqual(window.from - tfMs);
+    if (window.to !== undefined) {
+      expect(bar.eventTime, `${row.symbol} ${row.tf} bar 在窗口之后`).toBeLessThanOrEqual(window.to + tfMs);
+    }
+    expect(Number.isFinite(bar.open) && Number.isFinite(bar.high)
+      && Number.isFinite(bar.low) && Number.isFinite(bar.close), `${row.symbol} ${row.tf} OHLC 非有限数`).toBe(true);
+    expect(bar.high, `${row.symbol} ${row.tf} high < max(open,close)`).toBeGreaterThanOrEqual(Math.max(bar.open, bar.close));
+    expect(bar.low, `${row.symbol} ${row.tf} low > min(open,close)`).toBeLessThanOrEqual(Math.min(bar.open, bar.close));
+    expect(bar.high, `${row.symbol} ${row.tf} high < low`).toBeGreaterThanOrEqual(bar.low);
+    if (bar.volume !== undefined) {
+      expect(bar.volume, `${row.symbol} ${row.tf} volume < 0`).toBeGreaterThanOrEqual(0);
+    }
+  }
+}
+
 /** 一条 Intent 自己的序列行（窗口由 Intent 的目标决定）。 */
 export async function intentSeries(page: Page, id: string): Promise<readonly LakeSeriesRow[]> {
   const body = await lakeJson(page, `/dsh-invest/lake/series?intentId=${encodeURIComponent(id)}&limit=500`);
@@ -490,14 +534,43 @@ export async function symbolsMatching(
 }
 
 /** 每条序列都要有字节、且窗口里没有 missing。 */
+const TF_MS: Readonly<Record<string, number>> = {
+  '1m': 60_000,
+  '5m': 5 * 60_000,
+  '15m': 15 * 60_000,
+  '30m': 30 * 60_000,
+  '1h': 60 * 60_000,
+  '2h': 2 * 60 * 60_000,
+  '4h': 4 * 60 * 60_000,
+  '6h': 6 * 60 * 60_000,
+  '8h': 8 * 60 * 60_000,
+  '12h': 12 * 60 * 60_000,
+  '1d': 24 * 60 * 60_000,
+};
+
+/**
+ * L1 + L2：每条 symbol×tf 有字节、窗口内没有 missing，且首尾时间落在请求窗口内。
+ *
+ * `window` 来自 Intent 的 target（不是用例的字符串）：首根 bar 允许落在 `from` 所在
+ * 的那根网格上，末根同理，所以容差各一个周期。L3 的行级校验（行数/OHLC/交易日集合）
+ * 见 README 的验收方案。
+ */
 export function expectSeriesComplete(
   rows: readonly LakeSeriesRow[],
   symbols: number,
   tfs: number,
+  window?: { readonly from: number; readonly to?: number },
 ): void {
   expect(rows).toHaveLength(symbols * tfs);
   for (const row of rows) {
     expect(row.bytes, `${row.symbol} ${row.tf} 没有落盘`).toBeGreaterThan(0);
     expect(missingSegments(row), `${row.symbol} ${row.tf} 有缺口：${JSON.stringify(row.segments)}`).toEqual([]);
+    if (window !== undefined && row.firstTs !== undefined) {
+      const tfMs = TF_MS[row.tf] ?? 0;
+      expect(row.firstTs, `${row.symbol} ${row.tf} 在窗口之前有 bar`).toBeGreaterThanOrEqual(window.from - tfMs);
+      if (window.to !== undefined && row.lastTs !== undefined) {
+        expect(row.lastTs, `${row.symbol} ${row.tf} 在窗口之后有 bar`).toBeLessThanOrEqual(window.to + tfMs);
+      }
+    }
   }
 }
