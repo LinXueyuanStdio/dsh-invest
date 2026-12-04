@@ -30,6 +30,7 @@ import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
 import { parseInstrument as parseInstrumentId } from '../../shared/invest/identity.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
+import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
 import type {
   WatchlistQuote,
   WatchlistQuoteQuery,
@@ -104,6 +105,15 @@ const DAILY_LIMIT = 40;
 export interface FeedQuoteSourceOptions {
   /** 同一个工作区的 Router 门面（HostFeed 形状，但读路径已经过 Router）。 */
   readonly feed: (hints: { cwd: string }) => Promise<HostFeed>;
+  /**
+   * 目录库的同步查询面。
+   *
+   * provider 的 `symbolInfo.description` 常是 `spot:BTC/USDT` 这种带交易类型的
+   * 写法,而目录里存的是发布方给的规范名(股票的中文名也在这里)。先查目录、再退
+   * provider,报价里的 `name` 才有可读的名字。目录服务在更晚处才构造,所以这里
+   * 接收的是一个 getter 形状而不是实例。
+   */
+  readonly catalog?: { get(key: CatalogLookup): CatalogHit | undefined };
   /** 时钟(测试)。 */
   readonly now?: () => number;
   /** 诊断出口。 */
@@ -208,7 +218,18 @@ async function readBars(
  * @param parsed - venue/ticker。
  * @returns 可读名称,或 undefined。
  */
-async function displayNameOf(feed: HostFeed, parsed: ParsedInstrument): Promise<string | undefined> {
+async function displayNameOf(
+  feed: HostFeed,
+  parsed: ParsedInstrument,
+  catalog?: { get(key: CatalogLookup): CatalogHit | undefined },
+): Promise<string | undefined> {
+  const hit = catalog?.get({
+    venue: parsed.venue,
+    ticker: parsed.ticker,
+    ...(parsed.market === undefined ? {} : { market: parsed.market }),
+  });
+  const catalogName = hit?.row.name?.trim();
+  if (catalogName !== undefined && catalogName !== '' && catalogName !== parsed.ticker) return catalogName;
   if (feed.symbolInfo === undefined) return undefined;
   const lookup = (async (): Promise<string | undefined> => {
     try {
@@ -256,6 +277,7 @@ async function quoteOf(
   requested: string,
   fetchedAt: number,
   warn: (message: string) => void,
+  catalog?: { get(key: CatalogLookup): CatalogHit | undefined },
 ): Promise<WatchlistQuote> {
   /*
    * 今天的日界。窗口必须**显式**给:`HostFeed` 的缺省 `from` 是 `to - limit*DAY`,
@@ -269,7 +291,7 @@ async function quoteOf(
       from: today - DAILY_LOOKBACK_DAYS * DAY,
       to: today + DAY,
     }, DAILY_TTL_MS),
-    displayNameOf(feed, parsed),
+    displayNameOf(feed, parsed, catalog),
   ]);
   if (!dailyRead.ok) throw new Error(dailyRead.message);
   const dailyBars = dailyRead.bars;
@@ -382,7 +404,7 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
           venue: provider === undefined || provider === '' ? parsed.venue : provider,
           ticker: parsed.ticker,
           ...(market === undefined || market === '' ? {} : { market }),
-        }, id, fetchedAt, warn);
+        }, id, fetchedAt, warn, options.catalog);
         const labelName = labels?.[id]?.name?.trim();
         return labelName === undefined || labelName === ''
           ? quote
