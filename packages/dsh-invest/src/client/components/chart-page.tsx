@@ -64,6 +64,7 @@ import { reportToHost } from '../diagnostics.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { dismissToast, showToast } from '../notifications.ts';
+import { shouldPollNow } from '../panel-visibility.ts';
 import { ChartEmptyState } from './chart-empty-state.tsx';
 import { useChangeToast } from './use-change-toast.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
@@ -497,6 +498,9 @@ type FailureArea = 'save' | 'restore' | 'studies' | 'type' | 'view' | 'config';
 /** 一次成功装载之后,这些告警都过期了 —— 它们说的是上一次失败。 */
 const FAILURE_AREAS: readonly FailureArea[] = ['save', 'restore', 'studies', 'type', 'view', 'config'];
 
+/** 数据没来时的自动重试节奏；用完就停，剩下的由卡片上的重试接手。 */
+const RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
+
 function notifyFailure(area: FailureArea, title: string): void {
   showToast({ kind: 'error', title, id: `chart.${area}`, duration: 6000 });
 }
@@ -516,6 +520,8 @@ function documentNote(document: PageDocument, t: Translate): string | undefined 
 export function ChartPage(props: ChartPageProps): ReactElement {
   const { t = fallbackTranslate, locale: pageLocale } = props;
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
+  /** 控制器初始化失败后原地重建的次数（`重试` 不刷新页面）。 */
+  const [initAttempt, setInitAttempt] = useState(0);
   /**
    * 控制器是否已经挂上画布。
    *
@@ -615,6 +621,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const [detail, setDetail] = useState<string | undefined>(undefined);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
+  /** 数据没来时自动重试的次数；`ready` 或换标的时清零。 */
+  const retryAttemptsRef = useRef(0);
   /** true 之后 Vela 的 workspace 文档是唯一写入者,root 字段不再重复提交。 */
   const workspaceReadyRef = useRef(false);
   /** 平移/缩放与外观配置都是高频事件:合并成一次写盘。 */
@@ -696,11 +704,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 只由对话框的重试驱动,所以这里以 `settingsReload` 为依赖,而不是每次渲染都读。
    */
   /*
-   * 数据源不可用时问一次「还有哪个源能画这只票」。换源不静默发生:候选只渲染成
+   * 数据没来时问一次「还有哪个源能画这只票」。换源不静默发生:候选只渲染成
    * 按钮,口径变化由用户点那一下决定(跨源前复权基准不同)。
    */
   useEffect(() => {
-    if (status.kind !== 'unavailable') {
+    if (status.kind !== 'unavailable' && status.kind !== 'unresolved') {
       alternativesAskedRef.current = undefined;
       setAlternatives((current) => (current.length === 0 ? current : []));
       return undefined;
@@ -715,6 +723,28 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     });
     return () => { cancelled = true; };
   }, [status.kind, documentState.symbol, documentState.timeframe]);
+
+  /*
+   * 数据没来由页面自己退避重试:一次上游抖动不该变成「请用户去查代理/刷新」。
+   * 换标的与一次成功装载会清零;四次之后停下,把剩下的一下交给卡片上的重试。
+   */
+  useEffect(() => {
+    retryAttemptsRef.current = 0;
+  }, [documentState.symbol]);
+  useEffect(() => {
+    if (status.kind === 'ready') {
+      retryAttemptsRef.current = 0;
+      return undefined;
+    }
+    if (status.kind !== 'unavailable' || status.cause === 'init') return undefined;
+    const attempt = retryAttemptsRef.current;
+    if (attempt >= RETRY_DELAYS_MS.length || !shouldPollNow()) return undefined;
+    const timer = window.setTimeout(() => {
+      retryAttemptsRef.current += 1;
+      controllerRef.current?.retry();
+    }, RETRY_DELAYS_MS[attempt]!);
+    return () => { window.clearTimeout(timer); };
+  }, [status.kind, documentState.symbol]);
 
   /** 把右侧原生价格轴换成涨跌幅；退出分时清掉。 */
   const applyIntradayTicks = useCallback((): void => {
@@ -955,6 +985,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const shell = getShell();
     // 没有壳(组件被单独挂载,或壳已卸载)时只画框架:这不是可重试的错误。
     if (shell === undefined) return undefined;
+    // 重建控制器（初始化失败后的原地重试）时，状态回到加载中，别留着上一轮的空态卡片。
+    setStatus({ kind: 'loading' });
+    setPainted(false);
+    setDetail(undefined);
     /*
      * 先把三个面取出来:嵌套函数(restore/persistMarket)里 TypeScript 不再沿用
      * `shell !== undefined` 的窄化,而这三个 const 在声明处就已经是确定形状。
@@ -1586,11 +1620,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         controllerRef.current = undefined;
         /*
          * 初始化失败也必须停在一个**有文本**的状态上:留在"加载中"就是一个永恒的
-         * 转圈。明细走 detail(翻译过),`status.message` 只留技术原因,不直接上屏。
+         * 转圈。卡片正文只放原因，标题已经说了「无法启动」。
          */
         const reason = describeError(error);
         setStatus({ kind: 'unavailable', message: reason, cause: 'init' });
-        setDetail(t('chart.notice.initFailed', { reason }));
+        setDetail(reason);
         return;
       }
 
@@ -1739,10 +1773,16 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         }
       })();
     };
-  }, []);
+  }, [initAttempt]);
 
-  const refresh = (): void => {
-    window.location.reload();
+  /** 数据没来时的原地重读：保留图表实例、画线与订阅。 */
+  const retry = (): void => {
+    retryAttemptsRef.current = 0;
+    controllerRef.current?.retry();
+  };
+  /** 控制器建不起来时只能重建它（没有实例可重读）。 */
+  const remount = (): void => {
+    setInitAttempt((count) => count + 1);
   };
   /**
    * 换到用户点的那个源。写文档走 Vela 的 `market:changed`(与工具栏换标的是同一条
@@ -1825,35 +1865,28 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   }, []);
 
   /*
-   * 空状态卡片:图不能用时占住画布中间那块空白。刻意不显示「直连 / 宿主缓存」这种
-   * 实现细节 —— 用户只需要知道现在能不能用、下一步做什么。
+   * 空状态卡片:图不能用时占住画布中间那块空白。
+   *
+   * 只写状态与操作,不写「检查网络或代理 / 刷新页面」这类交给用户的排查步骤 ——
+   * 取不到数是产品这一侧的事,页面自己会退避重试,用户能做的只有换源或再点一次。
    */
   const blocking = status.kind === 'unavailable'
     || status.kind === 'unresolved'
     || (status.kind === 'loading' && !painted);
   const initFailed = status.kind === 'unavailable' && status.cause === 'init';
   const cardTitle = status.kind === 'unresolved'
-    ? t('chart.status.unresolved')
+    ? t('chart.status.unresolved', { symbol: status.symbol })
     : status.kind === 'loading'
       ? t('chart.status.loading')
       : initFailed
         ? t('chart.status.initFailed')
         : t('chart.status.unavailable');
-  const cardBody = status.kind === 'loading'
-    ? undefined
-    : status.kind === 'unresolved'
-      ? t('chart.guide.unresolved', { symbol: status.symbol })
-      : initFailed
-        ? (detail ?? t('chart.notice.initFailed', { reason: status.message }))
-        : t('chart.guide.unavailable');
+  const cardBody = initFailed
+    ? (detail ?? status.message)
+    : undefined;
   const cardActions = status.kind === 'loading'
     ? []
-    : initFailed
-      ? [{ label: t('chart.action.refresh'), onClick: refresh }]
-      : [
-        { label: t('chart.action.settings'), onClick: () => { setSettingsTab('general'); setDialogOpen(true); } },
-        { label: t('chart.action.refresh'), onClick: refresh },
-      ];
+    : [{ label: t('chart.action.retry'), onClick: initFailed ? remount : retry }];
   const cardAlternatives = blocking && status.kind !== 'loading' && !initFailed
     ? alternatives.map((one) => ({
       key: one.instrument,

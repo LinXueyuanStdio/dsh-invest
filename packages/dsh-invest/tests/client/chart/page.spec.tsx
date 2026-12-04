@@ -686,52 +686,68 @@ describe('第一行的状态与引导', () => {
     view.unmount();
   });
 
-  it('数据源不可用:第一行给引导 + 打开设置/刷新,不再有孤零零的「重试」', async () => {
+  it('数据没来：卡片只说状态与重试，不给排查步骤', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
+    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '上游超时' }); });
     expect(view.query('.dsh-invest-chart-empty-card')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
-    expect(view.text()).toContain(DICT_ZH['chart.guide.unavailable']);
-    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
+    expect(view.text()).not.toContain('检查网络或代理');
+    expect(view.text()).not.toContain('刷新页面');
 
     const actions = view.queryAll('.dsh-invest-chart-empty-action');
-    expect(actions.map((button) => button.textContent)).toEqual([
-      DICT_ZH['chart.action.settings'],
-      DICT_ZH['chart.action.refresh'],
-    ]);
+    expect(actions.map((button) => button.textContent)).toEqual([DICT_ZH['chart.action.retry']]);
 
-    // jsdom 的 reload 只会打印一行 "not implemented",不会真的导航;这里只覆盖点击路径。
-    await flush(() => { (actions[1] as HTMLButtonElement).click(); });
+    await flush(() => { (actions[0] as HTMLButtonElement).click(); });
+    expect(controller().calls.retry).toBe(1);
     view.unmount();
   });
 
-  it('初始化失败用「无法启动」的标题与原因,只给刷新', async () => {
+  it('数据没来：页面自己退避重试，不用等用户点', async () => {
+    vi.useFakeTimers();
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '上游超时' }); });
+    expect(controller().calls.retry).toBe(0);
+    await flush(async () => { await vi.advanceTimersByTimeAsync(4_999); });
+    expect(controller().calls.retry).toBe(0);
+    await flush(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(controller().calls.retry).toBe(1);
+    view.unmount();
+  });
+
+  it('初始化失败用「无法启动」的标题与原因，重试重建控制器', async () => {
     fake.failMount = true;
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     expect(view.text()).toContain(DICT_ZH['chart.status.initFailed']);
-    expect(view.text()).toContain(interpolate(DICT_ZH['chart.notice.initFailed'], { reason: 'Canvas 挂不上' }));
-    expect(view.queryAll('.dsh-invest-chart-empty-action').map((button) => button.textContent))
-      .toEqual([DICT_ZH['chart.action.refresh']]);
+    expect(view.text()).toContain('Canvas 挂不上');
+    const retry = view.queryAll('.dsh-invest-chart-empty-action')[0] as HTMLButtonElement;
+    expect(retry.textContent).toBe(DICT_ZH['chart.action.retry']);
+
+    fake.failMount = false;
+    await flush(() => { retry.click(); });
+    await settle();
+    expect(fake.created).toHaveLength(2);
+    expect(lastController().calls.mount).toHaveLength(1);
+    expect(view.text()).not.toContain(DICT_ZH['chart.status.initFailed']);
     view.unmount();
   });
 
-  it('「打开设置」直接打开 dialog;unresolved 也有引导', async () => {
+  it('unresolved：标题带标的，不把确认插件/刷新写成引导', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unresolved', symbol: 'FOO:bar' }); });
-    expect(view.text()).toContain(interpolate(DICT_ZH['chart.guide.unresolved'], { symbol: 'FOO:bar' }));
-
-    const settings = view.queryAll('.dsh-invest-chart-empty-action')[0] as HTMLButtonElement;
-    await flush(() => { settings.click(); });
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(view.text()).toContain(interpolate(DICT_ZH['chart.status.unresolved'], { symbol: 'FOO:bar' }));
+    expect(view.text()).not.toContain('确认它的数据源已启用');
     view.unmount();
   });
 
