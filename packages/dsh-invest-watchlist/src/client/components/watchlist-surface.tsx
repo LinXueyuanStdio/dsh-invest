@@ -2128,42 +2128,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, createElement(ArrowDown, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })))));
 
   /*
-   * 「更多」的菜单项。宿主的 Menu 只认数据:动作 id 与文案,点击后由
-   * runMoreAction 分派 —— 菜单本身不持有回调。
-   */
-  /*
-   * 窄屏时工具栏会按容器宽度收起「列 / 行模式 / 筛选」三个入口(CSS 容器查询),
-   * 所以更多菜单里始终保留同样的入口 —— 否则收起来之后就没有地方能打开它们。
-   * 宽屏时它们只是重复的快捷方式,不冲突(弹层仍锚在各自的按钮上)。
-   */
-  const moreMenuEntries: MenuEntry[] = [
-    ...(props.invest?.features.includes('windowType') === true
-      ? [{ id: 'open-window', label: t('chrome.openWindow') }]
-      : []),
-    { id: 'columns', label: t('chrome.columns') },
-    { id: 'rowmode', label: t('rowMode.rowMode') },
-    { id: 'filter', label: t('filter.title') },
-    { id: 'import', label: t('chrome.import') },
-    { id: 'export', label: t('chrome.export') },
-    { id: 'reset', label: t('chrome.reset') },
-  ];
-  const runMoreAction = (id: string): void => {
-    setMoreOpen(false);
-    if (id === 'open-window') { openWorkbench(); return; }
-    /*
-     * 列走设置卡片(没有锚点依赖,收起后也能用);行模式与筛选打开各自的弹层。
-     * 弹层锚在各自按钮上:按钮被 CSS 收起时 rect 为 0,弹层会落到面板左上角
-     * —— 能操作,但位置不理想;宽屏下位置不变。
-     */
-    if (id === 'columns') { openSettings(); return; }
-    if (id === 'rowmode') { setRowModeOpen(true); return; }
-    if (id === 'filter') { setFilterOpen(true); return; }
-    if (id === 'import') { void importDocument(); return; }
-    if (id === 'export') { exportDocument(); return; }
-    if (id === 'reset') void reset();
-  };
-
-  /*
    * 行模式与分组的选项。宿主的 Menu 负责定位、键盘走位与关闭,这里只给数据:
    * 两组选项共用一个菜单,选中态由 selectedIds 标出。
    */
@@ -2181,6 +2145,73 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     // 「不分组」本身就能清空;分组生效时再给一条显式的清除入口。
     ...(rowView.group === 'none' ? [] : [{ id: 'clear-group', label: t('rowMode.clear') }]),
   ];
+
+  /** 筛选菜单的条目:更多菜单里的「筛选」子菜单与工具栏的筛选弹层共用这一份。 */
+  const filterMenuEntries: MenuEntry[] = [
+    { type: 'label', id: 'asset', text: t('filter.assetClass') },
+    ...([
+      ['all', t('filter.allAssets')],
+      ['crypto', t('filter.crypto')],
+      ['stocks', t('filter.stocks')],
+      ['fx', t('filter.fx')],
+    ] as const).map(([value, label]) => ({ id: `asset:${value}`, label })),
+    { type: 'separator', id: 's-asset' },
+    { type: 'label', id: 'venue', text: t('filter.exchanges') },
+    { id: 'venue:all', label: t('filter.allExchanges') },
+    ...Array.from(new Set((document?.items ?? []).map((item) => venueOf(item)))).map((venue) => ({
+      id: `venue:${venue}`,
+      label: venue.toUpperCase(),
+    })),
+    { type: 'separator', id: 's-venue' },
+    { type: 'label', id: 'market', text: t('filter.marketType') },
+    { id: 'market:all', label: t('filter.allMarkets') },
+    { id: 'market:spot', label: t('filter.spot') },
+    { id: 'market:perp', label: t('filter.perp') },
+    { type: 'separator', id: 's-market' },
+    { id: 'favorites', label: t('filter.favourites') },
+  ];
+
+  /*
+   * 「更多」的菜单项。窄屏时工具栏会按容器宽度收起「列 / 行模式 / 筛选」,
+   * 所以这里始终保留入口:列打开设置卡片,行模式与筛选做成**子菜单** ——
+   * 子菜单展开在「更多」自己的位置上,不依赖被收起的触发按钮的 rect。
+   */
+  const moreMenuEntries: MenuEntry[] = [
+    ...(props.invest?.features.includes('windowType') === true
+      ? [{ id: 'open-window', label: t('chrome.openWindow') }]
+      : []),
+    { id: 'columns', label: t('chrome.columns') },
+    { id: 'rowmode', label: t('rowMode.rowMode'), submenu: rowModeMenuEntries },
+    { id: 'filter', label: t('filter.title'), submenu: filterMenuEntries },
+    { id: 'import', label: t('chrome.import') },
+    { id: 'export', label: t('chrome.export') },
+    { id: 'reset', label: t('chrome.reset') },
+  ];
+  const runMoreAction = (id: string): void => {
+    setMoreOpen(false);
+    if (id === 'open-window') { openWorkbench(); return; }
+    if (id === 'columns') { openSettings(); return; }
+    // 子菜单的行模式/筛选选项(数据菜单不持有回调,统一在这里分派)。
+    if (id.startsWith('mode:')) { setRowView({ mode: id.slice('mode:'.length) as RowMode }); return; }
+    if (id === 'clear-group') { setRowView({ group: 'none' }); return; }
+    if (id.startsWith('group:')) { setRowView({ group: id.slice('group:'.length) as GroupMode }); return; }
+    if (id.startsWith('asset:')) {
+      setFilter((current) => ({ ...current, asset: id.slice('asset:'.length) as ListFilter['asset'] }));
+      return;
+    }
+    if (id.startsWith('venue:')) {
+      setFilter((current) => ({ ...current, venue: id.slice('venue:'.length) }));
+      return;
+    }
+    if (id.startsWith('market:')) {
+      setFilter((current) => ({ ...current, market: id.slice('market:'.length) as ListFilter['market'] }));
+      return;
+    }
+    if (id === 'favorites') { setFilter((current) => ({ ...current, favoritesOnly: !current.favoritesOnly })); return; }
+    if (id === 'import') { void importDocument(); return; }
+    if (id === 'export') { exportDocument(); return; }
+    if (id === 'reset') void reset();
+  };
 
   /*
    * 空表没有行情可等。留着「等待行情」那颗橙点会像一个永远停不下来的状态，
@@ -2344,29 +2375,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             setMoreOpen(false);
           },
         }, createElement(FilterGlyph, null)),
-        items: [
-          { type: 'label', id: 'asset', text: t('filter.assetClass') },
-          ...([
-            ['all', t('filter.allAssets')],
-            ['crypto', t('filter.crypto')],
-            ['stocks', t('filter.stocks')],
-            ['fx', t('filter.fx')],
-          ] as const).map(([value, label]) => ({ id: `asset:${value}`, label })),
-          { type: 'separator', id: 's-asset' },
-          { type: 'label', id: 'venue', text: t('filter.exchanges') },
-          { id: 'venue:all', label: t('filter.allExchanges') },
-          ...Array.from(new Set((document?.items ?? []).map((item) => venueOf(item)))).map((venue) => ({
-            id: `venue:${venue}`,
-            label: venue.toUpperCase(),
-          })),
-          { type: 'separator', id: 's-venue' },
-          { type: 'label', id: 'market', text: t('filter.marketType') },
-          { id: 'market:all', label: t('filter.allMarkets') },
-          { id: 'market:spot', label: t('filter.spot') },
-          { id: 'market:perp', label: t('filter.perp') },
-          { type: 'separator', id: 's-market' },
-          { id: 'favorites', label: t('filter.favourites') },
-        ],
+        items: filterMenuEntries,
         selectedIds: [
           `asset:${filter.asset}`,
           `venue:${filter.venue}`,
