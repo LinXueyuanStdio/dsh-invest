@@ -89,6 +89,12 @@ importers:
       dsh-invest-provider-cftc:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-cftc
+      dsh-invest-provider-chinabond:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-chinabond
+      dsh-invest-provider-chinamoney:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-chinamoney
       dsh-invest-provider-cnindex:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-cnindex
@@ -131,6 +137,12 @@ importers:
       dsh-invest-provider-futu:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-futu
+      dsh-invest-provider-gfex:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-gfex
+      dsh-invest-provider-hkex:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-hkex
       dsh-invest-provider-ine:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-ine
@@ -146,9 +158,15 @@ importers:
       dsh-invest-provider-longbridge:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-longbridge
+      dsh-invest-provider-nbs:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-nbs
       dsh-invest-provider-openfigi:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-openfigi
+      dsh-invest-provider-pbc:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-pbc
       dsh-invest-provider-polygon:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-polygon
@@ -158,6 +176,9 @@ importers:
       dsh-invest-provider-sec:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-sec
+      dsh-invest-provider-sge:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-sge
       dsh-invest-provider-shfe:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-shfe
@@ -167,9 +188,15 @@ importers:
       dsh-invest-provider-sse:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-sse
+      dsh-invest-provider-sws:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-sws
       dsh-invest-provider-szse:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-szse
+      dsh-invest-provider-tdx:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-tdx
       dsh-invest-provider-tencent-finance:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-tencent-finance
@@ -388,6 +415,42 @@ importers:
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
 
   integrations/dsh-invest-provider-cftc:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
+  integrations/dsh-invest-provider-chinabond:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
+  integrations/dsh-invest-provider-chinamoney:
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -694,6 +757,42 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
 
+  integrations/dsh-invest-provider-gfex:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
+  integrations/dsh-invest-provider-hkex:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
   integrations/dsh-invest-provider-ine:
     devDependencies:
       '@types/node':
@@ -827,7 +926,47 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
 
+  integrations/dsh-invest-provider-nbs:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
   integrations/dsh-invest-provider-openfigi:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
+  integrations/dsh-invest-provider-pbc:
+    dependencies:
+      xlsx:
+        specifier: 0.18.5
+        version: 0.18.5
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -899,6 +1038,24 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
 
+  integrations/dsh-invest-provider-sge:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
   integrations/dsh-invest-provider-shfe:
     devDependencies:
       '@types/node':
@@ -953,7 +1110,47 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
 
+  integrations/dsh-invest-provider-sws:
+    dependencies:
+      xlsx:
+        specifier: 0.18.5
+        version: 0.18.5
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
   integrations/dsh-invest-provider-szse:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
+  integrations/dsh-invest-provider-tdx:
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
