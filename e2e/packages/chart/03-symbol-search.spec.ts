@@ -89,10 +89,10 @@ test.describe('US 图表 Symbol Search', () => {
     await expect(page.getByRole('button', { name: '600519', exact: true }).first()).toBeVisible({ timeout: 20_000 });
     // 取数真的发生过，而且成功。
     const tencentBars = (url: string) => url.includes('/router/history')
-      ? /instrument=tencent(%3A|:)/u.test(url)
+      ? /venue=tencent\b/u.test(url) && /ticker=600519\b/u.test(url)
       : url.includes('/data/tencent/bars');
     expect(responses.some((one) => one.startsWith('200 ') && tencentBars(one))).toBe(true);
-    expect(requests.some((one) => one.includes('ticker=600519') || /instrument=tencent(%3A|:)600519/u.test(one))).toBe(true);
+    expect(requests.some((one) => one.includes('ticker=600519'))).toBe(true);
 
     // 落盘了吗：chart.json 的 symbol 必须是新的（刷新能否恢复就看这里）。
     let persisted: string[] = [];

@@ -179,12 +179,18 @@ function structuredRefOf(target: {
   };
 }
 
-/** 串入口的兼容写法：只给旧目录（没有结构化 resolver）与 feed 兜底用。 */
+/**
+ * 串入口的兼容写法：只给旧目录（没有结构化 resolver）与 feed 兜底用。
+ *
+ * 结构化字段优先：同时给了 `venue`+`ticker` 时，`instrument` 只是另一份可能过时
+ * 的表示，不能盖住显式的市场轴。
+ */
 function instrumentOfTarget(target: { readonly instrument?: string; readonly venue?: string; readonly ticker?: string; readonly market?: string }): string {
-  if (target.instrument !== undefined) return target.instrument;
   const ref = structuredRefOf(target);
-  if (ref === undefined) return '';
-  return ref.market === undefined ? `${ref.venue}:${ref.ticker}` : `${ref.venue}:${ref.market}:${ref.ticker}`;
+  if (ref !== undefined) {
+    return ref.market === undefined ? `${ref.venue}:${ref.ticker}` : `${ref.venue}:${ref.market}:${ref.ticker}`;
+  }
+  return target.instrument ?? '';
 }
 
 function resolveSeriesCandidates(
@@ -236,7 +242,7 @@ function resolveSeriesCandidates(
 }
 
 export interface SeriesQuery {
-  /** `VENUE:TICKER`（串入口）。与 `venue`+`ticker` 二选一。 */
+  /** `VENUE:TICKER`（旧串入口）。与 `venue`+`ticker` 二选一；同时给时结构化字段优先。 */
   readonly instrument?: string;
   readonly venue?: string;
   readonly ticker?: string;

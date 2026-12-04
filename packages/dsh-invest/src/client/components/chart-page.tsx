@@ -717,7 +717,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     if (alternativesAskedRef.current === instrument) return undefined;
     alternativesAskedRef.current = instrument;
     let cancelled = false;
-    void fetchSourceAlternatives(instrument, documentState.timeframe).then((found) => {
+    void fetchSourceAlternatives(documentState.instrument, documentState.timeframe).then((found) => {
       if (cancelled) return;
       setAlternatives(found.candidates.filter((one) => one.instrument !== instrument).slice(0, 4));
     });

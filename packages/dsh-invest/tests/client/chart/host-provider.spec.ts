@@ -127,7 +127,9 @@ describe('URL 与查询参数', () => {
       .getBars('BTCUSDT', '60', { from: 1000, to: 2000, limit: 50 });
     const url = new URL(calls[0]?.url ?? '', 'http://localhost');
     expect(url.pathname).toBe('/dsh-invest/router/history');
-    expect(url.searchParams.get('instrument')).toBe('binance:BTCUSDT');
+    expect(url.searchParams.get('venue')).toBe('binance');
+    expect(url.searchParams.get('ticker')).toBe('BTCUSDT');
+    expect(url.searchParams.has('instrument')).toBe(false);
     expect(url.searchParams.get('timeframe')).toBe('60m');
     expect(url.searchParams.get('limit')).toBe('50');
     expect(bars[0]?.time).toBe(1_600_000_000_000);
@@ -146,6 +148,21 @@ describe('URL 与查询参数', () => {
     const url = new URL(calls[0]?.url ?? '', 'http://localhost');
     expect(url.pathname).toBe('/dsh-invest/router/history');
     expect(url.searchParams.get('session')).toBe('extended');
+  });
+
+  it('文档登记的结构化身份：裸 ticker + market/type，不再拼 VENUE:MARKET:TICKER', async () => {
+    const { fetchImpl, calls } = stubFetch({
+      body: { ok: true, data: { bars: [] }, asOf: 1_700_000_000_000 },
+    });
+    const provider = createHostProvider('tencent', fetchImpl, { router: true });
+    provider.noteSymbolFacts('etf:000021', { ticker: '000021', market: 'etf', type: 'equity' });
+    await provider.getBars('etf:000021', '1', {});
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.searchParams.get('venue')).toBe('tencent');
+    expect(url.searchParams.get('ticker')).toBe('000021');
+    expect(url.searchParams.get('market')).toBe('etf');
+    expect(url.searchParams.get('type')).toBe('equity');
+    expect(url.searchParams.has('instrument')).toBe(false);
   });
 
   it('getSymbolInfo 缓存的市场键与类型会随 getBars 带上', async () => {
@@ -690,6 +707,25 @@ describe('subscribe', () => {
     const off = provider.subscribe!('BTCUSDT.P', '60', () => {});
     const query = [...stream.subs.values()][0]!.query;
     expect(query.timeframe).toBe('60m');
+    expect(query.family).toBe('perp');
+    expect(query.contract).toEqual({ margin: 'linear', settle: 'USDT' });
+    off();
+  });
+
+  it('订阅的市场身份先看文档登记的事实，再退回 venue 默认市场', async () => {
+    registerHostVenue({
+      id: 'facts-venue',
+      timeframes: ['60'],
+      maxLimit: 0,
+      markets: ['spot', 'linear-usdt'],
+      defaultMarket: 'spot',
+    });
+    const stream = new FakeStream();
+    stream.connected = true;
+    const provider = createHostProvider('facts-venue', stubFetch({ body: SUCCESS }).fetchImpl, { stream });
+    provider.noteSymbolFacts('BTCUSDT', { ticker: 'BTCUSDT', market: 'linear-usdt', type: 'crypto' });
+    const off = provider.subscribe!('BTCUSDT', '60', () => {});
+    const query = [...stream.subs.values()][0]!.query;
     expect(query.family).toBe('perp');
     expect(query.contract).toEqual({ margin: 'linear', settle: 'USDT' });
     off();

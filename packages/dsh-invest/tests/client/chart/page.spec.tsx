@@ -1725,7 +1725,7 @@ describe('换源建议', () => {
     await flush(async () => { await Promise.resolve(); });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/catalog/alternatives?instrument=tencent%3A600519'),
+      expect.stringContaining('/catalog/alternatives?venue=tencent&ticker=600519&timeframe=1d'),
       expect.anything(),
     );
     const buttons = view.queryAll('.dsh-invest-chart-empty-action');

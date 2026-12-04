@@ -105,6 +105,41 @@ describe('catalog routes', () => {
     expect((res.body as { warming: { running: boolean } }).warming.running).toBe(false);
   });
 
+  it('alternatives 按结构化身份查目录，候选带上自己的市场段', async () => {
+    const seen: unknown[] = [];
+    const svc: CatalogService = {
+      ...service(),
+      get: (key) => {
+        seen.push(key);
+        return {
+          row: { venue: 'tencent', ticker: '000021', market: 'stock', assetClass: 'equity', type: 'equity', name: '深科技' },
+          asOf: 1, stale: false, generation: 1,
+        };
+      },
+      search: () => ({
+        q: '', rows: [{
+          venue: 'yahoo.cn', ticker: '000021.SZ', market: 'stock', assetClass: 'equity', type: 'equity', name: '深科技',
+        }],
+        total: 1, limit: 500, revision: 1, staleSlots: [],
+      }),
+    };
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/alternatives?venue=tencent&ticker=000021&market=stock&timeframe=1d', method: 'GET' } as never,
+      res,
+      '/catalog/alternatives',
+      { service: svc },
+    );
+    expect(seen).toEqual([{ venue: 'tencent', ticker: '000021', market: 'stock' }]);
+    expect((res.body as { candidates: unknown[] }).candidates).toEqual([{
+      instrument: 'yahoo.cn:stock:000021.SZ',
+      venue: 'yahoo.cn',
+      ticker: '000021.SZ',
+      market: 'stock',
+      type: 'equity',
+    }]);
+  });
+
   it('非法参数 400', async () => {
     expect((await call('/catalog/search?venues=BAD!')).status).toBe(400);
   });

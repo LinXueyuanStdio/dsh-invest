@@ -54,7 +54,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
-import { marketIdentityOfTicker, venueMarketOf } from './venue-market.ts';
+import { marketIdentityOfKey, marketIdentityOfTicker, venueMarketOf } from './venue-market.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -613,11 +613,26 @@ export function createHostProvider(
   /** 目录行给出的市场键与类型；取数时随请求带回，让候选匹配不必只看 ticker。 */
   const symbolMeta = new Map<string, { readonly market?: string; readonly type?: string }>();
 
-  /** 把目录行缓存的市场键与类型写进请求；没有就保持旧行为。 */
-  const applySymbolMeta = (params: URLSearchParams, ticker: string): void => {
+  /**
+   * Vela 交给 provider 的 ticker → 这次读取的结构化身份。
+   *
+   * 市场轴先取文档登记的事实（控制器换标的时写进来的那份），其次目录行，最后才
+   * 按 venue 声明的市场键拆前缀。请求发裸 ticker + `market`/`type`，不再把市场
+   * 塞进 `VENUE:MARKET:TICKER` 让宿主重新拆一遍。
+   */
+  const identityOf = (ticker: string): { ticker: string; market?: string; type?: string } => {
+    const facts = symbolFacts.get(ticker);
     const meta = symbolMeta.get(ticker);
-    if (meta?.market !== undefined) params.set('market', meta.market);
-    if (meta?.type !== undefined) params.set('type', meta.type);
+    const split = facts === undefined
+      ? splitTickerMarket(ticker, metaOf(venueId)?.markets)
+      : { ticker: facts.ticker, market: facts.market };
+    const market = split.market ?? meta?.market;
+    const type = facts?.type ?? meta?.type;
+    return {
+      ticker: split.ticker,
+      ...(market === undefined ? {} : { market }),
+      ...(type === undefined ? {} : { type }),
+    };
   };
 
   /**
@@ -664,22 +679,30 @@ export function createHostProvider(
     common.set('limit', String(limit));
     if (partial) common.set('partial', '1');
 
+    /*
+     * 标的身份按结构化字段传：venue + 裸 ticker + 市场键 + 资产类型。宿主不再
+     * 从 `VENUE:TICKER` 里拆市场，也不必在多市场 venue 上猜默认市场。
+     */
+    const identity = identityOf(ticker);
     const url = routerPath
       ? (() => {
         const params = new URLSearchParams({
-          instrument: `${venueId}:${ticker}`,
+          venue: venueId,
+          ticker: identity.ticker,
           timeframe: resolution,
           ...(range.session === 'regular' || range.session === 'extended' ? { session: range.session } : {}),
         });
-        applySymbolMeta(params, ticker);
+        if (identity.market !== undefined) params.set('market', identity.market);
+        if (identity.type !== undefined) params.set('type', identity.type);
         return `${ROUTE_PREFIX}/router/history?${params.toString()}&${common.toString()}`;
       })()
       : (() => {
-        const legacy = new URLSearchParams({ ticker, timeframe, limit: String(limit) });
+        const legacy = new URLSearchParams({ ticker: identity.ticker, timeframe, limit: String(limit) });
         if (range.from !== undefined && range.from > 0) legacy.set('from', String(range.from));
         if (range.to !== undefined && range.to > 0) legacy.set('to', String(range.to));
         if (range.session === 'regular' || range.session === 'extended') legacy.set('session', range.session);
-        applySymbolMeta(legacy, ticker);
+        if (identity.market !== undefined) legacy.set('market', identity.market);
+        if (identity.type !== undefined) legacy.set('type', identity.type);
         return `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${legacy.toString()}`;
       })();
 
@@ -713,10 +736,9 @@ export function createHostProvider(
     const mapped = bars.map((bar, index) => barOf(bar, index));
     // 分时的昨收：所有 1m bar 带同一个自定义字段，chart type 的 barTransform 用它居中。
     if (resolution === '1m') {
-      const meta = symbolMeta.get(ticker);
-      const previousClose = await readPreviousCloseOf(venueId, ticker, metaOf(venueId)?.clock, {
-        ...(meta?.market === undefined ? {} : { market: meta.market }),
-        ...(meta?.type === undefined ? {} : { type: meta.type }),
+      const previousClose = await readPreviousCloseOf(venueId, identity.ticker, metaOf(venueId)?.clock, {
+        ...(identity.market === undefined ? {} : { market: identity.market }),
+        ...(identity.type === undefined ? {} : { type: identity.type }),
       });
       if (previousClose !== undefined) {
         for (const bar of mapped) (bar as OHLCV & { prevClose?: number }).prevClose = previousClose;
@@ -966,7 +988,10 @@ export function createHostProvider(
        * 没有时退回 venue 的默认市场。合并后的 venue 同时声明 spot 与 linear/inverse，
        * 按 `marketType` 取会把两者读成同一个市场。
        */
-      const identity = marketIdentityOfTicker(ticker) ?? (meta === undefined ? undefined : venueMarketOf(meta));
+      const factsMarket = symbolFacts.get(ticker)?.market;
+      const identity = (factsMarket === undefined ? undefined : marketIdentityOfKey(factsMarket))
+        ?? marketIdentityOfTicker(ticker)
+        ?? (meta === undefined ? undefined : venueMarketOf(meta));
       const off = live.subscribe({
         venue: venueId,
         ticker,
