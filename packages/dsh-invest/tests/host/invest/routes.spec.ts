@@ -155,4 +155,26 @@ describe('handleRouterRoute', () => {
     await handleRouterRoute({ url: '/router/quote' }, missing.res, router);
     expect(missing.captured.statusCode).toBe(400);
   });
+
+  it('quote/coverage: 结构化 venue/ticker/market 优先，市场段不丢', async () => {
+    const quote = fakeRes();
+    await handleRouterRoute({ url: '/router/quote?venue=sse&ticker=510050&market=etf' }, quote.res, {
+      quote: async (q: unknown) => {
+        expect(q).toEqual({ instrument: 'sse:etf:510050' });
+        return ok({ venue: 'sse', ticker: { ticker: '510050', price: 1 } });
+      },
+    } as unknown as InvestRouter);
+    expect(quote.captured.statusCode).toBe(200);
+
+    const coverage = fakeRes();
+    await handleRouterRoute({
+      url: '/router/coverage?venue=eastmoney&ticker=600519&market=stock&timeframe=1d&from=1&to=2',
+    }, coverage.res, {
+      coverage: async (q: unknown) => {
+        expect(q).toEqual({ instrument: 'eastmoney:stock:600519', timeframe: '1d', from: 1, to: 2 });
+        return ok({ complete: true, bars: 1, gaps: [] });
+      },
+    } as unknown as InvestRouter);
+    expect(coverage.captured.statusCode).toBe(200);
+  });
 });

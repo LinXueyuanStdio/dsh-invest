@@ -12,6 +12,10 @@
   `?venue=&marketType=&assetClass=&force=1`；宿主按 slot 声明解析，不再接受
   `venue:market` 拼好的 slot id。市场可以声明自己的 `assetClass`（腾讯的 ETF
   市场声明 `etf`），slot 状态与目录行都按市场记账。
+- **数据读接口补结构化入口**：`/router/quote`、`/router/coverage` 接受
+  `venue` + `ticker` + `market`（`coverage` 原先会丢掉市场段）；`/lake/coverage`
+  接受 `venue`/`marketType`/`symbol`/`kind`/`tf` 五段；`/trading/instrument`
+  接受 `venue` + `ticker`。旧的 `instrument` / `seriesId` 串仍认。
 
 ### Fixed
 

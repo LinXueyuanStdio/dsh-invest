@@ -1450,16 +1450,35 @@ export async function handleLakeRoute(
 
   if (route === '/lake/coverage' && (method === 'GET' || method === 'HEAD')) {
     const query = queryOf(req.url);
-    const seriesId = query.get('seriesId');
-    if (seriesId === null || seriesId === '') {
-      sendError(res, 400, 'bad-request', '需要 seriesId。');
-      return true;
-    }
-    let key: SeriesKey;
+    const textOf = (name: string): string | undefined => {
+      const raw = query.get(name)?.trim() ?? '';
+      return raw === '' ? undefined : raw;
+    };
+    const seriesId = textOf('seriesId');
+    const venue = textOf('venue');
+    const marketType = textOf('marketType');
+    const symbol = textOf('symbol');
+    const kind = textOf('kind');
+    const tf = textOf('tf');
+    let key: SeriesKey | undefined;
+    let failure: unknown;
     try {
-      key = parseSeriesId(seriesId);
+      if (venue !== undefined && marketType !== undefined && symbol !== undefined
+        && kind !== undefined && tf !== undefined) {
+        // 结构化优先：五段身份已经分开，不再让调用方拼 seriesId。
+        key = parseSeriesId([venue, marketType, symbol, kind, tf].join(':'));
+      } else if (seriesId !== undefined) {
+        key = parseSeriesId(seriesId);
+      }
     } catch (error) {
-      sendError(res, 400, 'bad-series-id', messageOf(error));
+      failure = error;
+    }
+    if (key === undefined) {
+      if (failure !== undefined) {
+        sendError(res, 400, 'bad-series-id', messageOf(failure));
+      } else {
+        sendError(res, 400, 'bad-request', '需要 seriesId，或 venue/marketType/symbol/kind/tf 全套。');
+      }
       return true;
     }
     const file = await deps.intents.read();
