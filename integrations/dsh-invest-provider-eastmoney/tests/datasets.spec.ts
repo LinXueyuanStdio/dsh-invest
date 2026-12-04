@@ -33,6 +33,10 @@ import {
   CONVERTIBLE_QUOTES_DATASET,
   WORLD_INDICES_DATASET,
   LPR_DATASET,
+  EARNINGS_FORECAST_DATASET,
+  INSTITUTION_SURVEY_DATASET,
+  HOLDER_TRADES_DATASET,
+  BUYBACK_DATASET,
   MONITOR_DATASET,
   ANOMALY_DATASET,
   IPO_DATASET,
@@ -156,7 +160,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('三十八个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('四十二个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -172,6 +176,7 @@ describe('dataset 声明', () => {
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
       BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET, CONVERTIBLE_BONDS_DATASET, LPR_DATASET,
+      EARNINGS_FORECAST_DATASET, INSTITUTION_SURVEY_DATASET, HOLDER_TRADES_DATASET, BUYBACK_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1792,6 +1797,24 @@ describe('个股研报', () => {
         url: 'https://data.eastmoney.com/report/zw_stock.jshtml?infocode=AP2',
       },
     ]);
+  });
+
+  it('带出一致预期 EPS（当年 / 明年 / 后年）', async () => {
+    const payload = await read(
+      providerOf(STOCK_RESEARCH_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519' },
+      fakePort(() => ({
+        body: {
+          hits: 1,
+          data: [{
+            infoCode: 'AP3', title: '盈利预测', orgSName: '中金公司', publishDate: '2026-11-20 00:00:00',
+            emRatingName: '买入', predictThisYearEps: 68.5, predictNextYearEps: 75.2, predictNextTwoYearEps: null,
+          }],
+        },
+      })).port,
+    ) as { items: Array<Record<string, unknown>> };
+    expect(payload.items[0]).toMatchObject({ epsThisYear: 68.5, epsNextYear: 75.2 });
+    expect(payload.items[0]).not.toHaveProperty('epsNextTwoYears');
   });
 
   it('空数组是空表；data:null 是 not-covered', async () => {

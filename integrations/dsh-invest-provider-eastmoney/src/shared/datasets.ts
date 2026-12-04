@@ -491,6 +491,12 @@ export interface ResearchItem {
   readonly publishedAt: string;
   readonly rating?: string;
   readonly url?: string;
+  /** 机构对今年的 EPS 预测（元）。 */
+  readonly epsThisYear?: number;
+  /** 明年的 EPS 预测（元）。 */
+  readonly epsNextYear?: number;
+  /** 后年的 EPS 预测（元）。 */
+  readonly epsNextTwoYears?: number;
 }
 
 /** `eastmoney:stock-research` 的载荷。 */
@@ -1126,4 +1132,150 @@ export interface LprPayload {
   readonly count: number;
   /** 报价日倒序（最新在前）。 */
   readonly rows: readonly LprRow[];
+}
+
+/** 业绩预告（东财数据中心）。 */
+export const EARNINGS_FORECAST_DATASET = 'eastmoney:earnings-forecast';
+
+/** 一条业绩预告。一次预告按指标拆多行，所以同一只票可能出现多次。 */
+export interface EarningsForecastRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 公告日 `YYYY-MM-DD`。 */
+  readonly noticeDate?: string;
+  /** 报告期 `YYYY-MM-DD`。 */
+  readonly reportDate?: string;
+  /** 预告指标：「净利润」「扣非净利润」「营业收入」等（上游原文）。 */
+  readonly indicator?: string;
+  /** 预告类型：「预增」「略增」「扭亏」等（上游原文）。 */
+  readonly forecastType?: string;
+  /** 预计金额下限（元）。 */
+  readonly amountLower?: number;
+  /** 预计金额上限（元）。 */
+  readonly amountUpper?: number;
+  /** 同比变动下限（百分数）。 */
+  readonly changePctLower?: number;
+  /** 同比变动上限（百分数）。 */
+  readonly changePctUpper?: number;
+  /** 上年同期金额（元）。 */
+  readonly priorYearAmount?: number;
+  /** 变动原因（上游 `CHANGE_REASON_EXPLAIN`，很多公告不写）。 */
+  readonly reason?: string;
+}
+
+/** `eastmoney:earnings-forecast` 的载荷。 */
+export interface EarningsForecastPayload {
+  readonly count: number;
+  readonly rows: readonly EarningsForecastRow[];
+}
+
+/** 机构调研（东财数据中心）。 */
+export const INSTITUTION_SURVEY_DATASET = 'eastmoney:institution-survey';
+
+/** 一条调研记录。每家机构一行（上游 `NUMBERNEW=1` 的汇总口径也给机构名）。 */
+export interface InstitutionSurveyRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 公告日 `YYYY-MM-DD`。 */
+  readonly noticeDate?: string;
+  /** 接待开始日 `YYYY-MM-DD`。 */
+  readonly surveyStart?: string;
+  /** 接待结束日 `YYYY-MM-DD`。 */
+  readonly surveyEnd?: string;
+  /** 参与机构家数（上游 `SUM`）。 */
+  readonly orgCount?: number;
+  /** 接待方式（上游原文）。 */
+  readonly way?: string;
+  readonly place?: string;
+  readonly receptionist?: string;
+  /** 参与机构名（上游 `RECEIVE_OBJECT`）。 */
+  readonly orgName?: string;
+  /** 机构类型（上游原文，很多记录表不写）。 */
+  readonly orgType?: string;
+  /** 调研人员（很多记录表不写）。 */
+  readonly investigators?: string;
+}
+
+/** `eastmoney:institution-survey` 的载荷。 */
+export interface InstitutionSurveyPayload {
+  readonly count: number;
+  readonly rows: readonly InstitutionSurveyRow[];
+}
+
+/** 股东增减持（东财数据中心）。 */
+export const HOLDER_TRADES_DATASET = 'eastmoney:holder-trades';
+
+/** 一条股东变动公告。 */
+export interface HolderTradeRow {
+  readonly ticker: string;
+  readonly name: string;
+  readonly holder: string;
+  /** 「增持」/「减持」（上游原文）。 */
+  readonly direction?: string;
+  /** 变动股数（万股，带符号：减持为负）。 */
+  readonly changeShares10k?: number;
+  /** 本次变动占总股本（百分数）。 */
+  readonly changePctTotal?: number;
+  /** 本次变动占流通股（百分数）。 */
+  readonly changePctFloat?: number;
+  /** 变动后持股（万股）。 */
+  readonly afterShares10k?: number;
+  /** 变动后占总股本（百分数）。 */
+  readonly afterPctTotal?: number;
+  /** 成交均价（元，很多公告不披露）。 */
+  readonly avgPrice?: number;
+  /** 变动方式：「二级市场」「大宗交易」「协议转让」等（上游原文）。 */
+  readonly channel?: string;
+  /** 变动区间起 `YYYY-MM-DD`。 */
+  readonly startDate?: string;
+  /** 变动区间止 `YYYY-MM-DD`。 */
+  readonly endDate?: string;
+  /** 公告日 `YYYY-MM-DD`。 */
+  readonly noticeDate?: string;
+}
+
+/** `eastmoney:holder-trades` 的载荷。 */
+export interface HolderTradesPayload {
+  readonly count: number;
+  readonly rows: readonly HolderTradeRow[];
+}
+
+/** 股票回购（东财数据中心）。 */
+export const BUYBACK_DATASET = 'eastmoney:buyback';
+
+/** 一个回购方案。 */
+export interface BuybackRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 进度名；上游另有两个未公开码，认不出时缺省、`progressCode` 保留原码。 */
+  readonly progress?: string;
+  readonly progressCode?: string;
+  /** 方案起 `YYYY-MM-DD`。 */
+  readonly planStart?: string;
+  /** 方案止 `YYYY-MM-DD`。 */
+  readonly planEnd?: string;
+  /** 价格上限（元）。 */
+  readonly priceCap?: number;
+  /** 拟回购股数下限（股）。 */
+  readonly sharesLower?: number;
+  /** 拟回购股数上限（股）。 */
+  readonly sharesUpper?: number;
+  /** 拟回购金额下限（元）。 */
+  readonly amountLower?: number;
+  /** 拟回购金额上限（元）。 */
+  readonly amountUpper?: number;
+  /** 已回购股数（股）。 */
+  readonly doneShares?: number;
+  /** 已回购金额（元）。 */
+  readonly doneAmount?: number;
+  /** 最新公告日 `YYYY-MM-DD`。 */
+  readonly latestNotice?: string;
+  /** 回购目的（上游原文）。 */
+  readonly objective?: string;
+}
+
+/** `eastmoney:buyback` 的载荷。 */
+export interface BuybackPayload {
+  readonly count: number;
+  readonly rows: readonly BuybackRow[];
 }

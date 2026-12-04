@@ -52,6 +52,10 @@ import {
   WORLD_INDICES_DATASET,
   WORLD_INDEX_SPECS,
   LPR_DATASET,
+  EARNINGS_FORECAST_DATASET,
+  INSTITUTION_SURVEY_DATASET,
+  HOLDER_TRADES_DATASET,
+  BUYBACK_DATASET,
   BOARD_FLOW_PERIODS,
   BOARD_FLOW_TYPES,
   STOCK_SECTORS_DATASET,
@@ -118,6 +122,14 @@ import {
   type WorldIndexId,
   type LprPayload,
   type LprRow,
+  type EarningsForecastPayload,
+  type EarningsForecastRow,
+  type InstitutionSurveyPayload,
+  type InstitutionSurveyRow,
+  type HolderTradesPayload,
+  type HolderTradeRow,
+  type BuybackPayload,
+  type BuybackRow,
   type BoardFlowPeriod,
   type BoardFlowRow,
   type BoardFlowType,
@@ -1781,6 +1793,16 @@ function isAshareTicker(code: string): boolean {
 }
 
 /** `YYYY-MM-DD` 加天数（UTC 运算，不碰本地时区）。 */
+/** 可选的 `YYYY-MM-DD` 参数；给了但不是日期就报 bad-args。 */
+function dateParamOf(params: DatasetReadContext['params'], key: string): string | undefined {
+  const raw = params[key];
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    throw new FeedError('bad-args', `${key} 必须是 YYYY-MM-DD。`);
+  }
+  return raw;
+}
+
 function addDays(day: string, days: number): string {
   const at = Date.parse(`${day}T00:00:00Z`);
   return new Date(at + days * 86_400_000).toISOString().slice(0, 10);
@@ -2540,6 +2562,197 @@ export interface DatasetOptions {
   readonly maHosts?: readonly string[];
 }
 
+/** 回购进度码 → 用户能读的进度名；上游另有两个未公开码，认不出时只留原码。 */
+const BUYBACK_PROGRESS: Readonly<Record<string, string>> = {
+  '001': '董事会预案',
+  '002': '股东大会通过',
+  '003': '股东大会否决',
+  '004': '实施中',
+  '005': '停止实施',
+  '006': '完成实施',
+};
+
+/**
+ * 业绩预告。
+ *
+ * 一次预告按指标拆成多行（净利润 / 扣非 / 营收），所以同一只票会出现多次 ——
+ * 合并成一行会让「净利润」被「营收」覆盖。金额单位元、变动单位百分数，
+ * 缺的字段留 undefined，界面上才不会把「没披露」画成 0。
+ */
+function parseEarningsForecast(
+  raw: readonly Record<string, unknown>[],
+  limit: number,
+): EarningsForecastPayload {
+  const rows: EarningsForecastRow[] = [];
+  for (const row of raw) {
+    const ticker = tickerOf(row['SECURITY_CODE']);
+    const name = textOf(row['SECURITY_NAME_ABBR']);
+    if (ticker === undefined || name === undefined) continue;
+    const noticeDate = dateTextOf(row['NOTICE_DATE']);
+    const reportDate = dateTextOf(row['REPORT_DATE']);
+    const indicator = textOf(row['PREDICT_FINANCE']);
+    const forecastType = textOf(row['PREDICT_TYPE']);
+    const amountLower = numberOf(row['PREDICT_AMT_LOWER']);
+    const amountUpper = numberOf(row['PREDICT_AMT_UPPER']);
+    const changePctLower = numberOf(row['ADD_AMP_LOWER']);
+    const changePctUpper = numberOf(row['ADD_AMP_UPPER']);
+    const priorYearAmount = numberOf(row['PREYEAR_SAME_PERIOD']);
+    const reason = textOf(row['CHANGE_REASON_EXPLAIN']);
+    rows.push({
+      ticker,
+      name,
+      ...(noticeDate === undefined ? {} : { noticeDate }),
+      ...(reportDate === undefined ? {} : { reportDate }),
+      ...(indicator === undefined ? {} : { indicator }),
+      ...(forecastType === undefined ? {} : { forecastType }),
+      ...(amountLower === undefined ? {} : { amountLower }),
+      ...(amountUpper === undefined ? {} : { amountUpper }),
+      ...(changePctLower === undefined ? {} : { changePctLower }),
+      ...(changePctUpper === undefined ? {} : { changePctUpper }),
+      ...(priorYearAmount === undefined ? {} : { priorYearAmount }),
+      ...(reason === undefined ? {} : { reason }),
+    });
+  }
+  rows.sort((left, right) => (right.noticeDate ?? '').localeCompare(left.noticeDate ?? '')
+    || left.ticker.localeCompare(right.ticker));
+  return { count: rows.length, rows: rows.slice(0, limit) };
+}
+
+/** 机构调研。汇总口径（`NUMBERNEW=1`）也带机构名，所以两种口径共用同一个解析。 */
+function parseInstitutionSurvey(
+  raw: readonly Record<string, unknown>[],
+  limit: number,
+): InstitutionSurveyPayload {
+  const rows: InstitutionSurveyRow[] = [];
+  for (const row of raw) {
+    const ticker = tickerOf(row['SECURITY_CODE']);
+    const name = textOf(row['SECURITY_NAME_ABBR']);
+    if (ticker === undefined || name === undefined) continue;
+    const noticeDate = dateTextOf(row['NOTICE_DATE']);
+    const surveyStart = dateTextOf(row['RECEIVE_START_DATE']);
+    const surveyEnd = dateTextOf(row['RECEIVE_END_DATE']);
+    const orgCount = numberOf(row['SUM']);
+    const way = textOf(row['RECEIVE_WAY_EXPLAIN']);
+    const place = textOf(row['RECEIVE_PLACE']);
+    const receptionist = textOf(row['RECEPTIONIST']);
+    const orgName = textOf(row['RECEIVE_OBJECT']);
+    const orgType = textOf(row['ORG_TYPE']);
+    const investigators = textOf(row['INVESTIGATORS']);
+    rows.push({
+      ticker,
+      name,
+      ...(noticeDate === undefined ? {} : { noticeDate }),
+      ...(surveyStart === undefined ? {} : { surveyStart }),
+      ...(surveyEnd === undefined ? {} : { surveyEnd }),
+      ...(orgCount === undefined ? {} : { orgCount }),
+      ...(way === undefined ? {} : { way }),
+      ...(place === undefined ? {} : { place }),
+      ...(receptionist === undefined ? {} : { receptionist }),
+      ...(orgName === undefined ? {} : { orgName }),
+      ...(orgType === undefined ? {} : { orgType }),
+      ...(investigators === undefined ? {} : { investigators }),
+    });
+  }
+  rows.sort((left, right) => (right.noticeDate ?? '').localeCompare(left.noticeDate ?? '')
+    || left.ticker.localeCompare(right.ticker));
+  return { count: rows.length, rows: rows.slice(0, limit) };
+}
+
+/**
+ * 股东增减持。
+ *
+ * 股数用带符号的 `CHANGE_NUM_SYMBOL`（减持为负）；`AFTER_CHANGE_RATE` 名字像「变动后」，
+ * 实测是**本次变动占总股本**（与变动股数 ÷ 总股本对得上）。
+ */
+function parseHolderTrades(
+  raw: readonly Record<string, unknown>[],
+  limit: number,
+): HolderTradesPayload {
+  const rows: HolderTradeRow[] = [];
+  for (const row of raw) {
+    const ticker = tickerOf(row['SECURITY_CODE']);
+    const name = textOf(row['SECURITY_NAME_ABBR']);
+    const holder = textOf(row['HOLDER_NAME']);
+    if (ticker === undefined || name === undefined || holder === undefined) continue;
+    const direction = textOf(row['DIRECTION']);
+    const changeShares10k = numberOf(row['CHANGE_NUM_SYMBOL']);
+    const changePctTotal = numberOf(row['AFTER_CHANGE_RATE']);
+    const changePctFloat = numberOf(row['CHANGE_FREE_RATIO']);
+    const afterShares10k = numberOf(row['AFTER_HOLDER_NUM']);
+    const afterPctTotal = numberOf(row['HOLD_RATIO']);
+    const avgPrice = numberOf(row['TRADE_AVERAGE_PRICE']);
+    const channel = textOf(row['MARKET']);
+    const startDate = dateTextOf(row['START_DATE']);
+    const endDate = dateTextOf(row['END_DATE']);
+    const noticeDate = dateTextOf(row['NOTICE_DATE']);
+    rows.push({
+      ticker,
+      name,
+      holder,
+      ...(direction === undefined ? {} : { direction }),
+      ...(changeShares10k === undefined ? {} : { changeShares10k }),
+      ...(changePctTotal === undefined ? {} : { changePctTotal }),
+      ...(changePctFloat === undefined ? {} : { changePctFloat }),
+      ...(afterShares10k === undefined ? {} : { afterShares10k }),
+      ...(afterPctTotal === undefined ? {} : { afterPctTotal }),
+      ...(avgPrice === undefined ? {} : { avgPrice }),
+      ...(channel === undefined ? {} : { channel }),
+      ...(startDate === undefined ? {} : { startDate }),
+      ...(endDate === undefined ? {} : { endDate }),
+      ...(noticeDate === undefined ? {} : { noticeDate }),
+    });
+  }
+  rows.sort((left, right) => (right.noticeDate ?? '').localeCompare(left.noticeDate ?? '')
+    || left.ticker.localeCompare(right.ticker));
+  return { count: rows.length, rows: rows.slice(0, limit) };
+}
+
+/** 股票回购方案与进度。 */
+function parseBuybacks(
+  raw: readonly Record<string, unknown>[],
+  limit: number,
+): BuybackPayload {
+  const rows: BuybackRow[] = [];
+  for (const row of raw) {
+    const ticker = tickerOf(row['DIM_SCODE']);
+    const name = textOf(row['SECURITYSHORTNAME']);
+    if (ticker === undefined || name === undefined) continue;
+    const progressCode = textOf(row['REPURPROGRESS']);
+    const planStart = dateTextOf(row['REPURSTARTDATE']);
+    const planEnd = dateTextOf(row['REPURENDDATE']);
+    const priceCap = numberOf(row['REPURPRICECAP']);
+    const sharesLower = numberOf(row['REPURNUMLOWER']);
+    const sharesUpper = numberOf(row['REPURNUMCAP']);
+    const amountLower = numberOf(row['REPURAMOUNTLOWER']);
+    const amountUpper = numberOf(row['REPURAMOUNTLIMIT']);
+    const doneShares = numberOf(row['REPURNUM']);
+    const doneAmount = numberOf(row['REPURAMOUNT']);
+    const latestNotice = dateTextOf(row['UPDATEDATE']);
+    const objective = textOf(row['REPUROBJECTIVE']);
+    const progress = progressCode === undefined ? undefined : BUYBACK_PROGRESS[progressCode];
+    rows.push({
+      ticker,
+      name,
+      ...(progress === undefined ? {} : { progress }),
+      ...(progressCode === undefined ? {} : { progressCode }),
+      ...(planStart === undefined ? {} : { planStart }),
+      ...(planEnd === undefined ? {} : { planEnd }),
+      ...(priceCap === undefined ? {} : { priceCap }),
+      ...(sharesLower === undefined ? {} : { sharesLower }),
+      ...(sharesUpper === undefined ? {} : { sharesUpper }),
+      ...(amountLower === undefined ? {} : { amountLower }),
+      ...(amountUpper === undefined ? {} : { amountUpper }),
+      ...(doneShares === undefined ? {} : { doneShares }),
+      ...(doneAmount === undefined ? {} : { doneAmount }),
+      ...(latestNotice === undefined ? {} : { latestNotice }),
+      ...(objective === undefined ? {} : { objective }),
+    });
+  }
+  rows.sort((left, right) => (right.latestNotice ?? '').localeCompare(left.latestNotice ?? '')
+    || left.ticker.localeCompare(right.ticker));
+  return { count: rows.length, rows: rows.slice(0, limit) };
+}
+
 /**
  * 东财的横截面 dataset：首页六张数据卡（另有一张无 dataset 的数据中心入口卡；
  * 财经日历数据来源华尔街见闻）+ 行情侧栏/9 工具用的
@@ -3114,12 +3327,18 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
         const publishedAt = textOf(row['publishDate'])?.slice(0, 10);
         if (id === undefined || title === undefined || org === undefined || publishedAt === undefined) continue;
         const rating = textOf(row['emRatingName']);
+        const epsThisYear = numberOf(row['predictThisYearEps']);
+        const epsNextYear = numberOf(row['predictNextYearEps']);
+        const epsNextTwoYears = numberOf(row['predictNextTwoYearEps']);
         items.push({
           id,
           title,
           org,
           publishedAt,
           ...(rating === undefined ? {} : { rating }),
+          ...(epsThisYear === undefined ? {} : { epsThisYear }),
+          ...(epsNextYear === undefined ? {} : { epsNextYear }),
+          ...(epsNextTwoYears === undefined ? {} : { epsNextTwoYears }),
           url: `https://data.eastmoney.com/report/zw_stock.jshtml?infocode=${encodeURIComponent(id)}`,
         });
       }
@@ -3816,12 +4035,170 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     },
   };
 
+  const earningsForecast: DatasetProvider = {
+    ...baseOf(
+      EARNINGS_FORECAST_DATASET,
+      { zh: '业绩预告', en: 'Earnings forecasts' },
+      {
+        zh: '按公告日倒序的业绩预告（净利润 / 扣非 / 营收分各自一行）',
+        en: 'Pre-announcements by notice date, one row per indicator',
+      },
+    ),
+    minIntervalMs: 600_000,
+    cacheTtlMs: 600_000,
+    params: {
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
+      reportDate: { type: 'string', description: '报告期 YYYY-MM-DD，如 2026-09-30；缺省最近公告' },
+    },
+    async read(ctx) {
+      const rawReport = ctx.params['reportDate'];
+      if (rawReport !== undefined && (typeof rawReport !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rawReport))) {
+        throw new FeedError('bad-args', 'reportDate 必须是 YYYY-MM-DD。');
+      }
+      const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
+      const filter = rawReport === undefined ? '' : `(REPORT_DATE='${rawReport}')`;
+      const { rows } = await datacenterPage(
+        ctx.port,
+        'RPT_PUBLIC_OP_NEWPREDICT',
+        filter,
+        500,
+        'NOTICE_DATE,SECURITY_CODE,REPORT_DATE,PREDICT_FINANCE_CODE',
+        '-1,1,-1,1',
+      );
+      return parseEarningsForecast(rows, limit);
+    },
+  };
+
+  const institutionSurvey: DatasetProvider = {
+    ...baseOf(
+      INSTITUTION_SURVEY_DATASET,
+      { zh: '机构调研', en: 'Institution surveys' },
+      { zh: '按公告日倒序的机构调研记录（含参与机构与接待方式）', en: 'Survey records with participating institutions' },
+    ),
+    minIntervalMs: 600_000,
+    cacheTtlMs: 600_000,
+    params: {
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
+      ticker: { type: 'string', description: '只取这一只（6 位代码）' },
+      from: { type: 'string', description: '公告日下限 YYYY-MM-DD' },
+      to: { type: 'string', description: '公告日上限 YYYY-MM-DD' },
+    },
+    async read(ctx) {
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      if (ticker !== '' && !/^\d{6}$/.test(ticker)) throw new FeedError('bad-args', 'ticker 必须是 6 位代码。');
+      const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
+      const from = dateParamOf(ctx.params, 'from');
+      const to = dateParamOf(ctx.params, 'to');
+      if (from !== undefined && to !== undefined && from > to) {
+        throw new FeedError('bad-args', 'from 不能晚于 to。');
+      }
+      const filter = `(IS_SOURCE="1")(NUMBERNEW="1")`
+        + (ticker === '' ? '' : `(SECURITY_CODE="${ticker}")`)
+        + (from === undefined ? '' : `(NOTICE_DATE>='${from}')`)
+        + (to === undefined ? '' : `(NOTICE_DATE<='${to}')`);
+      const { rows } = await datacenterPage(
+        ctx.port,
+        'RPT_ORG_SURVEYNEW',
+        filter,
+        500,
+        'NOTICE_DATE,SECURITY_CODE,RECEIVE_START_DATE',
+        '-1,1,-1',
+      );
+      return parseInstitutionSurvey(rows, limit);
+    },
+  };
+
+  const holderTrades: DatasetProvider = {
+    ...baseOf(
+      HOLDER_TRADES_DATASET,
+      { zh: '股东增减持', en: 'Holder trades' },
+      { zh: '重要股东二级市场 / 大宗 / 协议转让的增减持公告', en: 'Insider trades filed by major holders' },
+    ),
+    minIntervalMs: 600_000,
+    cacheTtlMs: 600_000,
+    params: {
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
+      ticker: { type: 'string', description: '只取这一只（6 位代码）' },
+      direction: { type: 'string', description: '增持 / 减持' },
+      from: { type: 'string', description: '公告日下限 YYYY-MM-DD' },
+      to: { type: 'string', description: '公告日上限 YYYY-MM-DD' },
+    },
+    async read(ctx) {
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      if (ticker !== '' && !/^\d{6}$/.test(ticker)) throw new FeedError('bad-args', 'ticker 必须是 6 位代码。');
+      const direction = ctx.params['direction'];
+      if (direction !== undefined && direction !== '增持' && direction !== '减持') {
+        throw new FeedError('bad-args', 'direction 只能是 增持 / 减持。');
+      }
+      const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
+      const from = dateParamOf(ctx.params, 'from');
+      const to = dateParamOf(ctx.params, 'to');
+      if (from !== undefined && to !== undefined && from > to) {
+        throw new FeedError('bad-args', 'from 不能晚于 to。');
+      }
+      const filter = (ticker === '' ? '' : `(SECURITY_CODE="${ticker}")`)
+        + (direction === undefined ? '' : `(DIRECTION="${direction}")`)
+        + (from === undefined ? '' : `(NOTICE_DATE>='${from}')`)
+        + (to === undefined ? '' : `(NOTICE_DATE<='${to}')`);
+      const { rows } = await datacenterPage(
+        ctx.port,
+        'RPT_SHARE_HOLDER_INCREASE',
+        filter,
+        500,
+        'NOTICE_DATE,SECURITY_CODE,HOLDER_NAME',
+        '-1,1,1',
+      );
+      return parseHolderTrades(rows, limit);
+    },
+  };
+
+  const buyback: DatasetProvider = {
+    ...baseOf(
+      BUYBACK_DATASET,
+      { zh: '股票回购', en: 'Share buybacks' },
+      { zh: '回购方案与进度（拟回购区间 / 已回购 / 价格上限）', en: 'Buyback plans with progress and executed amounts' },
+    ),
+    minIntervalMs: 600_000,
+    cacheTtlMs: 600_000,
+    params: {
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
+      ticker: { type: 'string', description: '只取这一只（6 位代码）' },
+      progress: { type: 'string', description: '董事会预案 / 股东大会通过 / 股东大会否决 / 实施中 / 停止实施 / 完成实施' },
+    },
+    async read(ctx) {
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      if (ticker !== '' && !/^\d{6}$/.test(ticker)) throw new FeedError('bad-args', 'ticker 必须是 6 位代码。');
+      const rawProgress = ctx.params['progress'];
+      let progressCode: string | undefined;
+      if (rawProgress !== undefined) {
+        const found = Object.entries(BUYBACK_PROGRESS).find(([, label]) => label === rawProgress);
+        if (found === undefined) {
+          throw new FeedError('bad-args', 'progress 不在已知进度里。');
+        }
+        progressCode = found[0];
+      }
+      const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
+      const filter = (ticker === '' ? '' : `(DIM_SCODE="${ticker}")`)
+        + (progressCode === undefined ? '' : `(REPURPROGRESS="${progressCode}")`);
+      const { rows } = await datacenterPage(
+        ctx.port,
+        'RPTA_WEB_GETHGLIST_NEW',
+        filter,
+        500,
+        'UPD,DIM_SCODE',
+        '-1,1',
+      );
+      return parseBuybacks(rows, limit);
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
+    earningsForecast, institutionSurvey, holderTrades, buyback,
   ];
 }
 
