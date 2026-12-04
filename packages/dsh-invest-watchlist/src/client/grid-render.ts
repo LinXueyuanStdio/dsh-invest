@@ -30,6 +30,8 @@ export interface WatchlistCustomData {
   readonly sub: string;
   /** spark 的采样值。 */
   readonly values: readonly number[];
+  /** 与 values 同长的均价线；缺省不画。 */
+  readonly average?: readonly number[];
   /** 涨跌方向:决定 spark 的线色。 */
   readonly up: boolean;
 }
@@ -226,7 +228,11 @@ export function cellOf(
   }
   if (kind === 'spark') {
     const raw = typeof value === 'string' ? value : '';
-    const values = raw.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
+    const [pricePart = '', averagePart = ''] = raw.split(';');
+    const values = pricePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
+    const average = averagePart === ''
+      ? undefined
+      : averagePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
     /*
      * 少于两点画不出走势:host 的 spark 依赖分钟线,取不到时会整列为空。空着会被
      * 误读成「这条数据还在加载」,给一个占位符。
@@ -238,7 +244,14 @@ export function cellOf(
     return {
       kind: GridCellKind.Custom,
       allowOverlay: false,
-      data: { kind: 'spark', text: '', sub: '', values, up },
+      data: {
+        kind: 'spark',
+        text: '',
+        sub: '',
+        values,
+        up,
+        ...(average === undefined || average.length !== values.length ? {} : { average }),
+      },
       copyData: raw,
     } satisfies WatchlistCustomCell;
   }
@@ -333,7 +346,7 @@ export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
   isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'spark',
   draw: (args, cell) => {
     const { ctx, rect, theme } = args;
-    const { values, up } = cell.data;
+    const { values, up, average } = cell.data;
     if (values.length < 2) return;
     const pad = 6;
     const x0 = rect.x + pad;
@@ -362,6 +375,21 @@ export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
+    if (average !== undefined && average.length === values.length) {
+      ctx.globalAlpha = 0.5;
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      average.forEach((v, index) => {
+        const x = x0 + (w * index) / (values.length - 1);
+        const y = y0 + h - (h * (v - min)) / span;
+        if (index === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
     ctx.restore();
   },
   measure: () => 64,

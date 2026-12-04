@@ -30,6 +30,7 @@ import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
 import { parseInstrument as parseInstrumentId } from '../../shared/invest/identity.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
+import { pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
 import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
 import type {
   WatchlistQuote,
@@ -321,6 +322,23 @@ async function quoteOf(
     ? await readBars(feed, parsed, HOURLY, SPARK_BARS, '小时线', warn)
     : { ok: true as const, bars: minuteBars };
   const spark = (sparkRead.ok ? sparkRead.bars : []).map((bar) => bar.close);
+  /*
+   * 自选列的均价线：只在这一列真的来自 **1 分钟** bar 时给（小时线退路不给）。
+   * VWAP 的定义与分时视图/详情页 tab 同一份 `vwapOf`。
+   */
+  const sparkAverage = (() => {
+    if (lastMinute === undefined || spark.length === 0) return undefined;
+    const averages = vwapOf(pointsOfBars(minuteBars as never));
+    if (averages.length !== spark.length) return undefined;
+    const out: number[] = [];
+    let last: number | undefined;
+    for (const value of averages) {
+      if (value !== undefined) last = value;
+      if (last === undefined) return undefined;
+      out.push(last);
+    }
+    return out;
+  })();
 
   const price = lastMinute?.close ?? lastDaily.close;
   const prevClose = previousDaily.close;
@@ -349,6 +367,7 @@ async function quoteOf(
       ? { amount: quoteVolume }
       : volume === undefined ? {} : { amount: volume * price }),
     ...(spark.length === 0 ? {} : { spark }),
+    ...(sparkAverage === undefined ? {} : { sparkAverage }),
     providerId: FEED_QUOTE_SOURCE_ID,
     asOf,
     fetchedAt,

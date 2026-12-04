@@ -33,7 +33,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
 import { describeError } from '../../shared/errors.ts';
-import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
+import { venueClockOf, venueStreamChannelsOf, venueTimeframesOf } from '../chart/venue-timeframes.ts';
+import { OPEN_INTRADAY_EVENT, setIntradaySupport } from '../chart/intraday-entry.ts';
+import { IntradayView } from './intraday-view.tsx';
+import { translatorFor } from '../i18n.ts';
+import type { IntradaySubject } from '../../shared/invest/intraday.ts';
+import type { VenueClock } from '../../shared/venue-clock.ts';
+import type { StreamChannel } from '../../shared/invest/stream.ts';
+import type { InstrumentDetailTarget } from '../instrument/types.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { marketIdentityOfKey } from '../chart/venue-market.ts';
 import { readDocumentTheme, type VelaThemeName } from '../chart/theme.ts';
@@ -88,6 +95,8 @@ export interface DetailChartHandle {
   availableIndicators?(): Promise<readonly NativeIndicatorInfo[]>;
   /** 往图上加一个原生指标（SMA / EMA / BOLL / RSI / MACD …）。 */
   addIndicator?(type: string): void;
+  /** 把「这个 workspace host 支不支持分时」写进入口表并刷新动作。 */
+  setIntradaySupport?(supported: boolean): void;
 }
 
 /** 建图入参。 */
@@ -136,6 +145,8 @@ export interface InstrumentDetailChartProps {
    * 只用于过滤周期条:过滤后为空时保留全部档位(fail open)。
    */
   readonly supportedTimeframes?: readonly string[];
+  /** 结构化身份（venue/ticker/market/assetClass）；分时用它建 subject，不解析 symbol。 */
+  readonly target?: InstrumentDetailTarget;
   /** 详情图表状态数据库客户端；缺省自建。 */
   readonly stateApi?: DetailChartStateApi;
   /** chart.* 动作换标的:由页面把 id/ticker 映射到自己的选择器。 */
@@ -337,7 +348,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
      * undo-redo/alerts/screenshot 都是 Vela 自带,保留。
      */
     topbar: {
-      left: ['timeframes', 'style', 'indicators', 'undo-redo'],
+      left: ['timeframes', 'dsh-invest.intraday', 'style', 'indicators', 'undo-redo'],
       right: ['alerts', 'screenshot', drawToolsActionId, settingsActionId],
     },
     statusline: false,
@@ -538,6 +549,14 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     setPaused(paused) {
       pausable.setPaused(paused);
     },
+    setIntradaySupport(supported) {
+      try {
+        setIntradaySupport(workspace.context().host, supported);
+        workspace.refreshActions();
+      } catch {
+        // 旧 workspace 没有 context()/refreshActions 时只少一个入口。
+      }
+    },
     setColors(up, down) {
       currentUp = up;
       currentDown = down;
@@ -646,6 +665,13 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const [fetchedTimeframes, setFetchedTimeframes] = useState<readonly string[] | undefined>(undefined);
   const [timeframesReady, setTimeframesReady] = useState(props.supportedTimeframes !== undefined);
   const [currentTimeframe, setCurrentTimeframe] = useState<string>(DEFAULT_PERIOD);
+  const [intraday, setIntraday] = useState(false);
+  const [intradayMeta, setIntradayMeta] = useState<{
+    readonly clock?: VenueClock;
+    readonly channels?: readonly StreamChannel[];
+    readonly supported: boolean;
+  }>({ supported: false });
+  const intradaySupportedRef = useRef(false);
   const [savedState, setSavedState] = useState<unknown>(undefined);
   const [stateReady, setStateReady] = useState(false);
   const stateApi = useMemo(() => props.stateApi ?? createDetailChartStateApi(), [props.stateApi]);
@@ -665,12 +691,59 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const downColor = props.downColor ?? schemeColors.down;
 
   const parsed = parseDetailSymbol(symbol);
+  /*
+   * 结构化身份优先（详情页的 target）；只有老调用方没给 target 时才回退到
+   * symbol 的解析结果。分时的 subject 不解析串。
+   */
+  const target = props.target;
+  const venue = target?.venue ?? parsed.venue;
+  const ticker = target?.ticker ?? parsed.ticker;
+  const intradaySubject: IntradaySubject = {
+    venue,
+    ticker,
+    ...(target?.market === undefined ? {} : { market: target.market }),
+    ...(target?.assetClass === undefined ? {} : { type: target.assetClass }),
+  };
+  const intradayT = useMemo(() => translatorFor(locale), [locale]);
+
+  // 分时的 venue 元数据：时钟/通道/1m 支持；写进入口表。
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      venueClockOf(venue, locale),
+      venueStreamChannelsOf(venue, locale),
+      venueTimeframesOf(venue, locale),
+    ]).then(([clock, channels, timeframes]) => {
+      if (cancelled) return;
+      const supported = clock !== undefined && timeframes?.includes('1') === true;
+      intradaySupportedRef.current = supported;
+      setIntradayMeta({
+        ...(clock === undefined ? {} : { clock }),
+        ...(channels === undefined ? {} : { channels }),
+        supported,
+      });
+      chartRef.current?.setIntradaySupport?.(supported);
+    });
+    return () => { cancelled = true; };
+  }, [venue, locale]);
+
+  // 入口事件在 workspace host 上冒泡，只有这个详情图收到。
+  useEffect(() => {
+    const element = hostRef.current;
+    if (element === null) return undefined;
+    const open = (event: Event): void => {
+      if (event.target instanceof Node && element.contains(event.target)) setIntraday(true);
+    };
+    element.addEventListener(OPEN_INTRADAY_EVENT, open);
+    return () => { element.removeEventListener(OPEN_INTRADAY_EVENT, open); };
+  }, []);
+
   // 详情图表状态:每个 `venue:ticker` 一行;失败/没有都不挡图,走默认状态。
   useEffect(() => {
     let cancelled = false;
     setStateReady(false);
     setSavedState(undefined);
-    void stateApi.load(parsed.venue, parsed.ticker).then((state) => {
+    void stateApi.load(venue, ticker).then((state) => {
       if (!cancelled) setSavedState(state);
     }).catch(() => {
       if (!cancelled) setSavedState(undefined);
@@ -678,7 +751,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       if (!cancelled) setStateReady(true);
     });
     return () => { cancelled = true; };
-  }, [parsed.venue, parsed.ticker, stateApi]);
+  }, [venue, ticker, stateApi]);
 
   // 周期列表:注入优先;否则按 venue 的 `/sources` 投影读一次。**读不到就放全部**,
   // 但只有真正读完了才建图 —— 否则 topbar 会先用 5 档占位、随后换一份支持列表。
@@ -787,7 +860,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           },
           onStateChange: (state) => {
             if (disposed) return;
-            void stateApi.save(parsed.venue, parsed.ticker, state).catch(() => { /* 持久化失败不挡图 */ });
+            void stateApi.save(venue, ticker, state).catch(() => { /* 持久化失败不挡图 */ });
           },
         });
         if (disposed || !mountedRef.current) {
@@ -795,6 +868,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           return;
         }
         chartRef.current = chart;
+        chart.setIntradaySupport?.(intradaySupportedRef.current);
         setCurrentTimeframe(chart.getTimeframe?.() ?? timeframe);
       } catch (error) {
         if (!mountedRef.current) return;
@@ -808,7 +882,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       const current = chartRef.current;
       const state = current?.getState?.();
       if (state !== undefined) {
-        void stateApi.save(parsed.venue, parsed.ticker, state).catch(() => { /* 持久化失败不挡图 */ });
+        void stateApi.save(venue, ticker, state).catch(() => { /* 持久化失败不挡图 */ });
       }
       current?.destroy();
       chartRef.current = undefined;
@@ -816,7 +890,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
     // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, parsed.venue, parsed.ticker, stateApi]);
+  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, stateApi]);
 
   /*
    * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读
@@ -926,13 +1000,24 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       <div className="dsh-invest-instrument-chart-stage">
         <div
           ref={hostRef}
-          className="dsh-invest-instrument-chart-host"
+          className={`dsh-invest-instrument-chart-host${intraday ? ' is-intraday-hidden' : ''}`}
           data-testid="instrument-detail-chart"
           data-period={currentTimeframe}
           data-status={status}
           data-switching={switching ? 'true' : undefined}
         />
-        {status === 'ready' ? null : (
+        {intraday ? (
+          <IntradayView
+            subject={intradaySubject}
+            venueLabel={venue}
+            {...(intradayMeta.clock === undefined ? {} : { clock: intradayMeta.clock })}
+            {...(intradayMeta.channels === undefined ? {} : { channels: intradayMeta.channels })}
+            locale={locale}
+            t={intradayT}
+            onClose={() => { setIntraday(false); }}
+          />
+        ) : null}
+        {intraday || status === 'ready' ? null : (
           <div
             className={`dsh-invest-instrument-chart-state is-${status}`}
             role={status === 'error' ? 'alert' : 'status'}
@@ -956,7 +1041,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           </div>
         )}
       </div>
-      {switchError === undefined ? null : (
+      {intraday || switchError === undefined ? null : (
         <div className="dsh-invest-instrument-chart-switch-error" data-testid="instrument-detail-chart-switch-error" role="alert">
           <span>{switchError}</span>
           <button

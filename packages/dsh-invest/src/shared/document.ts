@@ -191,7 +191,7 @@ export const DEFAULT_CHART_STUDIES: readonly Study[] = [
  * 只是「常用档位」的界面偏好，不改变图当前的周期；用户可以在周期下拉里随时
  * 取消/追加。取值用 Vela 写法（`60` / `240` / `D`）。
  */
-export const DEFAULT_TIMEFRAME_FAVORITES: readonly string[] = ['15', '60', '240', 'D', 'W'];
+export const DEFAULT_TIMEFRAME_FAVORITES: readonly string[] = ['1', '15', '60', '240', 'D', 'W'];
 
 /**
  * 新工作区的默认文档。

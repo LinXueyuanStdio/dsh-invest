@@ -195,6 +195,10 @@ export interface SparkOptions {
   readonly height?: number;
   /** 涨跌色对;缺省 {@link DEFAULT_SPARK_PALETTE}。 */
   readonly palette?: SparkPalette;
+  /** 均价线（与 values 同长）；缺省不画。 */
+  readonly average?: readonly number[];
+  /** 线下面积；分时列传 false（只要折线+均线）。 */
+  readonly area?: boolean;
 }
 
 /**
@@ -219,6 +223,16 @@ export function sparkDataUri(
     if (value < min) min = value;
     if (value > max) max = value;
   }
+  const average = options.average === undefined || options.average.length !== values.length
+    ? undefined
+    : options.average;
+  if (average !== undefined) {
+    for (const value of average) {
+      if (!Number.isFinite(value)) continue;
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+  }
   const span = max - min || 1;
   const points = values.map((value, index) => {
     const x = (index / (values.length - 1)) * width;
@@ -229,10 +243,24 @@ export function sparkDataUri(
   const color = up ? palette.up : palette.down;
   const last = points.split(' ').at(-1) ?? `0,${height}`;
   const [lastX, lastY] = last.split(',');
+  const averagePoints = average === undefined
+    ? undefined
+    : average.map((value, index) => {
+      const x = (index / (average.length - 1)) * width;
+      const y = height - ((value - min) / span) * height;
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    }).join(' ');
+  const area = options.area !== false
+    ? '<polygon points="0,' + height + ' ' + points + ' ' + width + ',' + height + '" fill="' + color + '" fill-opacity="0.12"/>'
+    : '';
+  const averageLine = averagePoints === undefined
+    ? ''
+    : '<polyline points="' + averagePoints + '" fill="none" stroke="' + color
+      + '" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round"/>';
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height
-    + '" viewBox="0 0 ' + width + ' ' + height + '"><polygon points="0,' + height + ' ' + points + ' ' + width + ',' + height
-    + '" fill="' + color + '" fill-opacity="0.12"/><polyline points="' + points
+    + '" viewBox="0 0 ' + width + ' ' + height + '">' + area + '<polyline points="' + points
     + '" fill="none" stroke="' + color + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    + averageLine
     + '<circle cx="' + lastX + '" cy="' + lastY + '" r="1.6" fill="' + color + '"/></svg>';
   return 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
 }
@@ -563,9 +591,17 @@ function gridColumnOf(
         formatter() { return ''; },
         style(this: { value: unknown }): Record<string, string> {
           const raw = typeof this.value === 'string' ? this.value : '';
-          const values = raw.split(',').filter((one) => one !== '').map(Number);
+          const [pricePart = '', averagePart = ''] = raw.split(';');
+          const values = pricePart.split(',').filter((one) => one !== '').map(Number);
+          const average = averagePart === ''
+            ? undefined
+            : averagePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
           const up = values.length > 1 && (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
-          const image = sparkDataUri(values, up, { palette: sparkPaletteOf(presentation) });
+          const image = sparkDataUri(values, up, {
+            palette: sparkPaletteOf(presentation),
+            area: false,
+            ...(average === undefined ? {} : { average }),
+          });
           return image === undefined
             ? { backgroundImage: 'none' }
             : {
@@ -790,7 +826,9 @@ export function buildGridPayload(
       } else if (kind === 'funding') {
         list.push(quote?.funding);
       } else if (kind === 'spark') {
-        list.push(quote?.spark === undefined ? '' : quote.spark.join(','));
+        const spark = quote?.spark === undefined ? '' : quote.spark.join(',');
+        const average = quote?.sparkAverage === undefined ? '' : quote.sparkAverage.join(',');
+        list.push(average === '' ? spark : `${spark};${average}`);
       } else if (kind === 'status') {
         /*
          * 状态在**取数时**定稿成文本(与其他单元格一致:数字原样、格式化在 formatter)。

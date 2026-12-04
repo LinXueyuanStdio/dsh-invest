@@ -428,7 +428,7 @@ describe('首帧:框架先出来', () => {
     view.unmount();
   });
 
-  it('新图默认把常用周期 pin 到顶栏（15/60/240/D/W）', async () => {
+  it('新图默认把常用周期 pin 到顶栏（1/15/60/240/D/W）', async () => {
     fake.workspaceState = { version: 1, layout: '1', timezone: 'Etc/UTC', sync: {}, charts: [] };
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
 
@@ -436,7 +436,7 @@ describe('首帧:框架先出来', () => {
     await settle();
 
     expect(controller().calls.applied).toContainEqual(expect.objectContaining({
-      timeframeFavorites: ['15', '60', '240', 'D', 'W'],
+      timeframeFavorites: ['1', '15', '60', '240', 'D', 'W'],
     }));
 
     view.unmount();

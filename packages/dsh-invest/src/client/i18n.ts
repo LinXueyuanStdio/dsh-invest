@@ -57,6 +57,19 @@ const DICTS: Record<LocaleId, Readonly<Record<string, string>>> = {
 };
 
 /**
+ * 一个按语言 id 的离线翻译器（详情图这类没有语言服务注入点的组件用）。
+ * @param locale - 语言 id。
+ * @returns `t`。
+ */
+export function translatorFor(locale: LocaleId): Translate {
+  const dict = DICTS[locale] ?? DICTS[DEFAULT_LOCALE];
+  const t = ((key: string, params?: Record<string, string | number>): string =>
+    interpolate(dict[key] ?? key, params)) as Translate;
+  (t as { locale?: LocaleId }).locale = locale;
+  return t;
+}
+
+/**
  * 按 `{name}` 语法插值。
  *
  * ⚠️ 这套占位符语法是**照 harness 抄的**(`ctx.locale` 的 translate 用同一套),

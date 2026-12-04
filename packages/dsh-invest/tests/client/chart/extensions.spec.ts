@@ -141,7 +141,7 @@ describe('installVelaExtensions', () => {
     installVelaExtensions();
     applyCorePanels();
     expect(captured.icons.length).toBe(11);
-    expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
+    expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.intraday', 'dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.pine);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.detail);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.overlay);

@@ -19,6 +19,7 @@ import type { DetailChartPort, DetailContext } from '../types.ts';
 export function CoreChart(ctx: DetailContext): ReactNode {
   return createElement(InstrumentDetailChart, {
     symbol: ctx.target.instrumentId,
+    target: ctx.target,
     locale: ctx.locale,
     mobile: ctx.variant === 'page',
     visible: ctx.visible,

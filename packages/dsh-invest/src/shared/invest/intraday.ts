@@ -309,3 +309,19 @@ export function intradayFactsOf(series: IntradaySeries): IntradayFacts {
 export function intradayCacheKey(subject: IntradaySubject, sessionDate: string): string {
   return `dsh-invest:intraday:v1:${subject.venue}:${subject.ticker}:${sessionDate}`;
 }
+
+/**
+ * 某个时刻在时区里的当地日期 `YYYY-MM-DD`。
+ * @param time - epoch 毫秒。
+ * @param timezone - IANA 时区。
+ * @returns 当地日期。
+ */
+export function localDateOf(time: number, timezone: string): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return formatter.format(time);
+}
