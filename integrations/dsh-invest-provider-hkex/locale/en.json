@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "HKEX northbound statistics",
+    "description": "HKEX Stock Connect northbound daily table: SSE / SZSE Connect turnover, trade count, ETF turnover and the top-10 active stocks; no API key needed, free; optional."
+  }
+}
