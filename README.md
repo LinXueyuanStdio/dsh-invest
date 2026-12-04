@@ -268,10 +268,11 @@ Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `cc
 provider 注册的图表 venue 一律是 `ccxt.<上游 id>`(如 `CCXT.OKX`、`CCXT.POLYMARKET`);下表
 `id` 列写的是上游 ccxt id。只声明期货 / 期权、或结算币未知的交易所拿不到 venue,图表里
 实际能选到的以源选择器为准。Binance 的现货 / 永续由原生 provider 提供(venue `BINANCE`),
-表里的 `binance*` 不会注册成 `ccxt.*`。这 104 家交易所的公开行情都不需要 API Key;要用
-它们的账户与交易,才需要各交易所签发的 Key。
+表里的 `binance*` 不会注册成 `ccxt.*`。
 
-交易所之外,加密行情与交易由 [Binance](https://www.binance.com)([dsh-invest-provider-binance](./integrations/dsh-invest-provider-binance),现货 / 永续 / 执行器)提供;币种资料与市值榜由 [CoinGecko](https://www.coingecko.com)([dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko))提供;链上 / 情绪 / DeFi 数据见上面的「加密货币」表。资讯、公告与社区源见下面的「资讯 · 公告 · 社区」一节。
+这 104 家交易所的公开行情都不需要 API Key; 要用它们的账户与交易，才需要各交易所签发的 Key,请点击 图表 > 右上角设置 > 设置弹窗 > 交易账户 里进行添加。
+
+交易所之外,加密行情与交易由 [Binance](https://www.binance.com)([dsh-invest-provider-binance](./integrations/dsh-invest-provider-binance),现货 / 永续 / 执行器)提供;币种资料与市值榜由 [CoinGecko](https://www.coingecko.com)([dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko))提供;链上 / 情绪 / DeFi 数据见上面的「加密货币」表。资讯、公告与社区源见上面的「资讯 · 公告 · 社区」一节。
 
 | 名称                                                                                        | logo                                                                                                                                                                                                | id                    | 供应商插件包                                                          | API 版本                                                                                |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
