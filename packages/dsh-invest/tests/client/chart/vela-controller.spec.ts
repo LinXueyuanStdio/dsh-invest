@@ -46,6 +46,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
       };
     }
     readonly keymap = { register: (): (() => void) => () => {} };
+    /** 主题应用按 workspace 状态里的图表列表逐个下发。 */
+    getState(): { charts: Array<{ id: string }> } { return { charts: [{ id: 'c1' }] }; }
     refreshActions(): void { /* 假实现 */ }
     context(): unknown { return undefined; }
     cell(): unknown { return this.cellValue; }
@@ -105,6 +107,7 @@ function fakeChart(symbol?: { readonly description?: string }) {
     chart: {
       addIndicator,
       addNativeIndicator,
+      setTheme: vi.fn(),
       indicators: () => [...handles],
       on(event: string, cb: (payload: unknown) => void) {
         const set = listeners.get(event) ?? new Set();
