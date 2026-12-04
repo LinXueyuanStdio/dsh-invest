@@ -2260,6 +2260,14 @@ export async function handleLakeRoute(
       const symbols = await deps.intentSymbols(intent);
       progress = { seriesTotal: symbols.length * intent.kinds.length * intent.tfs.length, seriesDone: 0, coveragePct: 0 };
     } else if (completion !== undefined || settlement?.status === 'done') state = 'done';
+    /*
+     * 与 `projectIntent` 的 `allDone` 对齐：range 的覆盖已经完整时，即使结算还没写
+     * （终点落在未收盘的 bar 上，或刚好在结算前一拍），任务卡是 done，进度接口也
+     * 必须是 done —— 两处口径不一致会让轮询方永远等下去（e2e 实测）。
+     */
+    else if (intent.target.kind !== 'follow'
+      && progress.seriesTotal > 0
+      && progress.seriesDone === progress.seriesTotal) state = 'done';
     else if (intent.target.kind === 'follow') {
       state = attemptsPerMinute > 0 || progress.coveragePct < 100 ? 'running' : 'live';
     } else state = attemptsPerMinute > 0 ? 'running' : 'queued';
