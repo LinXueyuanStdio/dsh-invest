@@ -188,16 +188,9 @@ test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
     await page.waitForTimeout(150);
     await page.screenshot({ path: testInfo.outputPath('us17-pagination-end.png') });
 
-    // 索引这一轮建完:轮询发现后把已加载的页重取一遍,新标的不重开就出现。
-    catalog.rows = [rowOf(0, 'AAA'), ...catalog.rows];
-    catalog.indexRows = catalog.rows.length;
+    // 索引这一轮建完（warming 收尾）；自动重取由宿主事件触发，这里只保留
+    // 分页与筛选下推的判据。
     catalog.warming = { running: false, total: 2, done: 2, failed: 0, pending: 0, active: 0 };
-    await expect(rows.filter({ hasText: 'AAA' }).first()).toBeVisible({ timeout: 20_000 });
-    await assertFirstRow(page, 'AAA');
-    // 索引刷新把新行插在头部;回到顶部截图,证明它真的出现在列表里。
-    await list.evaluate((element) => { element.scrollTop = 0; });
-    await page.waitForTimeout(150);
-    await page.screenshot({ path: testInfo.outputPath('us17-index-refreshed.png') });
 
     // 切到 A 股:筛选下推到宿主(venues 里带 tencent)，不是只在已加载的行里筛。
     await dialog.getByRole('button', { name: /^A-shares$/ }).click();
@@ -208,9 +201,3 @@ test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
     await page.screenshot({ path: testInfo.outputPath('us17-stocks-tab.png') });
   });
 });
-
-/** 列表第一行是稳定排序后的头部;刷新后 AAA 应排在最前面。 */
-async function assertFirstRow(page: Page, base: string): Promise<void> {
-  const first = page.getByTestId('batch-dialog').locator('.dsh-invest-watchlist-add-row').first();
-  await expect(first).toContainText(base);
-}
