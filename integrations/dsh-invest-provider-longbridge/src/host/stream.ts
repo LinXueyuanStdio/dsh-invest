@@ -7,11 +7,11 @@
  * @module dsh-invest-provider-longbridge/host/stream
  */
 
-import { Config, QuoteContext } from 'longbridge';
 import type {
   PushDepthEvent,
   PushQuoteEvent,
   PushTradesEvent,
+  QuoteContext,
   SubType,
   TradeDirection,
 } from 'longbridge';
@@ -118,7 +118,10 @@ export function createLongbridgeQuoteContext(options: LongbridgeQuoteContextOpti
     const appSecret = await read('LONGBRIDGE_APP_SECRET') ?? '';
     const key = `${appKey}\u0000${appSecret}\u0000${accessToken}`;
     if (current?.key !== key) {
-      current = { key, context: QuoteContext.new(Config.fromApikey(appKey, appSecret, accessToken)) };
+      // 延迟到真正建连再加载 SDK:它的原生绑定按平台发布,模块加载期缺绑定会让整个
+      // provider 在宿主启动时加载失败,而不是只让这条流报错。
+      const { Config, QuoteContext: Context } = await import('longbridge');
+      current = { key, context: Context.new(Config.fromApikey(appKey, appSecret, accessToken)) };
     }
     return current.context;
   };
