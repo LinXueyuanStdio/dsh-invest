@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { clickRowIndex, openWatchlist, resetWatchlist, rowOf, surface, watchlistDocument } from '../../support/watchlist.ts';
+import { clickRow, clickRowIndex, openWatchlist, resetWatchlist, rowOf, surface, watchlistDocument } from '../../support/watchlist.ts';
 
 test.describe('US-13 腾讯 A 股数据源', () => {
   test.beforeEach(async ({ page }) => {
@@ -77,6 +77,8 @@ test.describe('US-13 腾讯 A 股数据源', () => {
 
     const chart = page.locator('.dsh-invest-chart-root');
     await expect(chart).toBeVisible({ timeout: 30_000 });
+    // 图表页里的自选面板跟着工作区;点那一行,图表切到 TENCENT。
+    if (await rowOf(page, '600519').count()) await clickRow(page, '600519');
     // 标的段在图表头/状态行里;不再依赖某个具体的徽标元素(它随版式改过名)。
     // 图表写出去只有裸写法(`TENCENT:600519`),界面里没有别的写法。
     await expect(chart).toContainText('TENCENT', { timeout: 20_000 });

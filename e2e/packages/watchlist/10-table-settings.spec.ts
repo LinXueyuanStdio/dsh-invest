@@ -218,7 +218,7 @@ test.describe('US-10 表格设置与自选分组', () => {
 
     // Alt+↑ 把「走势」挪到「24H」前面：设置列表与真实表头都要跟着换。
     const sparkId = 'dsh-invest-watchlist:spark';
-    const pctId = 'dsh-invest-watchlist:price';
+    const pctId = 'dsh-invest-watchlist:amount';
     const beforeColumns = await columnRowIds(page);
     expect(beforeColumns).toContain(sparkId);
     expect(beforeColumns).toContain(pctId);
