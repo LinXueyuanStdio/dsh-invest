@@ -69,6 +69,17 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela.png') });
     await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela-canvas.png'), clip: await root.boundingBox() ?? undefined });
 
+    // hover 截图，供人工核对十字线/数据窗
+    const hoverBox = await root.boundingBox();
+    if (hoverBox !== null) {
+      await page.mouse.move(hoverBox.x + hoverBox.width * 0.55, hoverBox.y + hoverBox.height * 0.42);
+      await page.waitForTimeout(500);
+      await page.screenshot({
+        path: testInfo.outputPath('us31-intraday-hover.png'),
+        clip: { x: hoverBox.x + 6, y: hoverBox.y + 95, width: hoverBox.width - 12, height: hoverBox.height - 180 },
+      });
+    }
+
     // 交互锁：拖拽和滚轮都不能改变可见范围。
     await page.mouse.move(700, 700);
     await page.waitForTimeout(200);
