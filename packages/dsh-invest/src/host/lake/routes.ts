@@ -711,6 +711,18 @@ async function symbolsOfMarket(
   const driver = deps.registry.get(venue, marketType);
   if (driver === undefined) return [];
   const live = await driver.bars.listInstruments().catch(() => undefined);
+  if (live !== undefined && live.length > 0) {
+    /*
+     * 读路径的兜底也要**写回缓存**：标的搜索是多选弹窗里每次输入都发一次，若每次都
+     * 直连上游重取整份目录，像 szse 这种按请求限速的源会在用户打字时被连续打十几枪，
+     * 一旦某一次失败，弹窗就显示「没有匹配」，而湖里其实有目录。
+     */
+    try {
+      deps.cache.replaceInstruments(live, deps.now());
+    } catch {
+      // 缓存正在重建/只读：这一次仍用实时结果，下一次读再走缓存。
+    }
+  }
   return [...new Set((live ?? [])
     .filter((instrument) => isTradableStatus(instrument.status))
     .map((instrument) => instrument.symbol))].sort(compareText);

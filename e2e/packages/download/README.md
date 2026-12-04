@@ -59,8 +59,103 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,
 开头的突发摊平；token bucket 仍是每分钟硬上限。摊平后 tick 可能超过 60 秒，所以
 加了 in-flight 守卫，下一拍不会叠上来重复取同一批窗口。
 
-## 判据
+## 验收方案
 
-不看状态文案：`state = done`、`coveragePct = 100`、`seriesDone = seriesTotal`，每条
-`symbol × tf` 的序列 `bytes > 0` 且窗口内没有 `missing`。`follow` 没有终态，追平后
-（`state = live`）断言数据再 `pause`，不给隔离湖留一条常驻订阅。
+`state = done` 只说明调度器认为窗口试完了，**不说明数据对**。一次下载通过必须同时满足 L0–L4；任何一层不过都算失败，报告要写清哪层、哪条 `symbol × tf`、哪个窗口。
+
+### 证据源
+
+1. 控制面：`GET /lake/intents/:id` 的 `state`、`coveragePct`、`seriesDone/seriesTotal`、`resolvedTo`、`lastAttempt`、`blockedBy`。
+2. 序列元数据：`GET /lake/series?intentId=` 的 `firstTs`、`lastTs`、`parts`、`tailRows`、`bytes`、`segments`（覆盖段闭区间）。
+3. 行数据：`<lake>/series/<venue>/<marketType>/<symbol>/<kind>/<tf>/` 下的 parquet（行级校验的唯一依据）。
+4. 上游/调度诊断：`/lake/markets` 的 `health.lastError`、Intent 的 `lastAttempt.code/message`。
+
+### L0 控制面
+
+- `state = done`；`latest` 还要 `resolvedTo` 是整数；`follow` 是 `live`。
+- `coveragePct = 100`，`seriesDone = seriesTotal > 0`。
+- 请求的每条 `symbol × kind × tf` 都在 `/lake/series?intentId=` 里，没有多出请求之外的序列。
+- `lastAttempt` 不是 `error`/`rate-limited`/`fatal`，`blockedBy` 为空。
+- 已 `done` 的 Intent 不再出现在调度器的待办里（同一窗口不会反复取）。
+
+### L1 落盘
+
+- 每条序列 `parts > 0`、`bytes > 0`。
+- `segments` 里没有 `missing`；`closed` 必须能被市场日历解释，`verified-empty` 必须来自声明了 `emptyIsVerified` 的驱动。
+- 不允许「`bytes > 0` 但只有一两根 bar」：行数必须满足 L3。
+
+### L2 时间窗
+
+以 `intent.target` 为唯一窗口，`tfMs` 为该周期毫秒：
+
+- `firstTs >= from - tfMs`：没有窗口之前的 bar。
+- `lastTs <= to + tfMs`：没有窗口之后的 bar。
+- `lastTs` 必须到达窗口末端的最后一个有效 bar：由市场日历算 `lastClosedBar(to)`（周末/节假日回退到上一个交易日；crypto 24x7 是每一根已收盘 bar）。
+- `recent-year`/`all-history`/`six-months`：`firstTs` 覆盖到窗口起点后的第一个有效时刻；`all-history` 的起点按市场声明的 `allFrom`（A 股/ETF 2024-01-01，加密 2018/2021）。
+- `latest`：`lastTs` = 完成时最后一根已收盘 bar 的右边界内。
+- `follow`：`pause` 时记 `lastTs`，至少等一拍再读不得增长。
+
+### L3 行级数据（必须）
+
+对每条序列读 parquet（与湖同一个 `hyparquet` 解析器），至少断言：
+
+- `rows.length > 0`；`t` 严格递增、无重复。
+- 每根 bar 的 `t` 属于本次请求窗口（闭区间，按周期的网格对齐）。
+- OHLC 合法：`high >= max(open, close)`、`low <= min(open, close)`、`high >= low`、`volume >= 0`，价格与量都是有限数（无 NaN/null）。
+- 日线 `1d`：`t` 集合等于市场日历在窗口内的开市日集合。A 股/ETF 是交易日（周末、节假日没有 bar）；crypto 是每一天。
+- 分钟线：`t` 落在 session 内；`1m` 单日行数 = 当日交易分钟数（A 股 240，crypto 1440），允许首尾按请求窗口裁剪。
+- 行数落在期望范围：`1d` 的 A 股 = 窗口内交易日数，加密货币 = 窗口天数；`4h`/`1h` 按 session 数；跨周期的行数不能互相顶替。
+- 窗口外没有 bar；同一窗口重复下载不会新增重复行。
+- 不允许用别的 Intent/别的窗口的旧数据充数：`intentId` 对应的序列行必须落在本次 `target` 内。
+
+### L4 语义
+
+- `rank`：解析出的标的数 = `min(rank, 目录可交易数)`，没有退市/无效标的；binance rank 100 的精确 100 由 `03` 钉。
+- `multi-timeframe`：每个 `symbol × tf` 都独立满足 L3；不能只下第一个周期。
+- `multi-symbol`/`combined`：每个标的、每个周期都满足 L3；不能只下第一个标的。
+- `all-history`：`firstTs` 不早于上市/数据起点；上市前窗口不会伪造成 done。
+- `latest`：`resolvedTo` 是完成时的最后一根已收盘 bar 的右边界；`lastTs` 在 `resolvedTo` 之内。
+- `follow`：`state=live`、最近窗口有数据；`pause` 后不增长；不留下常驻订阅。
+- `polymarket`：无成交的事件窗口允许 `verified-empty`，但同一市场有成交的窗口必须有 bar；「全部为空」不算通过。
+
+### 不得通过的典型
+
+- `done` 但某序列 `bytes=0` / `parts=0` / `missing` 非空。
+- `done` 但 `lastTs` 停在窗口开头或中间。
+- `coveragePct=100` 但 parquet 没有行，或行数远小于交易日数。
+- 只下到第一个标的/第一个周期，其余序列缺失。
+- 用旧缓存/别的 Intent 的数据顶替（`intentId` 对应序列的 `parts/bytes` 与窗口不符）。
+- 上游 429/超时后仍标 done（`lastAttempt` 有错误码）。
+
+### 用例矩阵
+
+| 用例 | 窗口 | 期望 |
+|---|---|---|
+| `recent-year` | 365 天 | 每条 `symbol×tf` 满足 L0–L3；1d 行数 ≈ 365（crypto）/ 交易日数（A 股/ETF） |
+| `all-history` | 市场 `allFrom` | 覆盖到数据起点；1d 行数覆盖全史；首根 ≥ 上市/数据第一根 |
+| `six-months` | 2025-01-01 → 2025-06-30 | 行数 = 交易日数/天数；首尾落在窗口内 |
+| `multi-timeframe` | 90 天 | 每个周期各自满足 L3，行数按周期不同 |
+| `multi-symbol` | 365 天 | 每个标的有独立序列与行数据 |
+| `combined` | 180 天 | 每个 `symbol × tf` 组合都满足 L3 |
+| `minute-day` | 单日 | 1m 行数 = 当日 session 分钟数，无跨日 bar |
+| `latest` | 无 `to` | `resolvedTo` + `lastTs`；数据到最后一根已收盘 bar |
+| `follow` | 无 `to` | `live` → `pause` 后不再增长 |
+| `rank-volume` | 30 天 | 解析到可交易标的；每只都有行数据 |
+
+### 当前 e2e 的落点
+
+- L0：`expectIntentDone`。
+- L1：`expectSeriesComplete`（行数 = `symbol×tf`、`bytes>0`、`missing` 为空）。
+- L2：矩阵把本次 `from/to` 传给 `expectSeriesComplete`，断 `firstTs/lastTs` 的上下界；`lastClosedBar` 的日历回退在 L3 的日集合校验里落。
+- L3：**必须补齐**。e2e 用湖同一个 `hyparquet` 读 `<lake>/series/...` 的 parquet，断行数、时间集合、OHLC、窗口外无行；未过 L3 的下载不记通过。
+- L4：`03-rank-api`、`latest` 的 `resolvedTo`、`follow` 的 `pause` 断言。
+
+### 跑与产物
+
+```bash
+DSH_E2E_PATH=e2e/packages/download pnpm run e2e
+DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,binance:linear-usdt,tencent:stock,sse:etf,szse:etf,eastmoney.sh.etf,ccxt.okx:spot,polymarket:prediction   DSH_E2E_PATH=e2e/packages/download pnpm run e2e
+```
+
+失败时 `artifacts/e2e/results/<run>/.../error-context.md` + 截图；报告要带 L 层、市场、`symbol×tf`、窗口与具体断言。
+
