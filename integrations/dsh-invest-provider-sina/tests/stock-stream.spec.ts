@@ -3,13 +3,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { ConnectionInit, ConnectionSocket, HistoryFacet, StreamFrame, StreamSpec } from 'dsh-invest';
+import type { ConnectionInit, ConnectionSocket, HistoryFacet, Resolution, StreamFrame, StreamSpec } from 'dsh-invest';
 import { createSinaStockStream } from '../src/host/stock-stream.ts';
 
 function spec(channel: 'ticker' | 'bars'): StreamSpec {
   return {
     key: `k-${channel}`,
-    series: { venue: 'sina.cn', family: 'stock', symbol: 'sh600519', timeframe: '1' },
+    series: { venue: 'sina.cn', family: 'stock', symbol: 'sh600519', timeframe: '1' as Resolution },
     channel,
   };
 }
