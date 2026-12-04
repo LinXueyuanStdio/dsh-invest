@@ -36,7 +36,7 @@ const refreshCatalog: InvestAction = {
 
 | 字段 | 规则 |
 |---|---|
-| `name` | 注册表的 key（`packages/dsh-invest/src/shared/actions/registry.ts:46-48`）；全局唯一，建议 `<域>.<动词>` |
+| `name` | 注册表的 key（`packages/dsh-invest/src/shared/actions/registry.ts:62-64`）；全局唯一，建议 `<域>.<动词>` |
 | `side` | `host` / `client`；只决定执行体在哪一侧，**不参与派发**（同名时宿主赢，`packages/dsh-invest/src/host/actions/broker.ts:262-269`） |
 | `class` | `headless` / `display` / `render`；缺省按 `side` 推（`packages/dsh-invest/src/shared/actions.ts:285-289`） |
 | `title` | 一句话，进 `list_actions` 与工具描述 |
@@ -139,8 +139,8 @@ ctx.inject(['investActions'], (injected) => {
 3. **`render` 要克制**：这一类只能在那张画着本会话的页面上执行，后台会话直接失败；能落盘的
    就不要标 `render`（标 `display`）。
 4. **审批不在 `invest_action` 这一层。** 工具没有审批/白名单；下单走订单门 + `investRiskRules`，
-   而且*批准/拒绝刻意不是动作*（`packages/dsh-invest/src/host/trading/actions.ts:1133-1146`，
-   只有 `approval.list` / `approval.cancel`）。执行会话里的 action（`executor.submit` 提交、
+   而且*批准/拒绝刻意不是动作*（`packages/dsh-invest/src/host/trading/actions.ts:613-619`：
+   审批结论只走 `ctx.approval` 的对话，动作面不提供批准/拒绝）。执行会话里的 action（`executor.submit` 提交、
    描述符带 `riskClass` / `admission`）另走会话自己的准入与审批门
    （`packages/core/dsh-invest-executor/src/contract.ts:30-37`、
    `packages/core/dsh-invest-executor-loop/src/loop.ts:76-87`）。`dryRun` 只是 `trade.place`

@@ -32,12 +32,12 @@
 - [ ] **P1** 一个 section 失败不拖垮别的：`ProfileDocument.warnings` 承载部分失败
   （`shared/detail.ts:241-243`），整体仍 `ok:true`。
 - [ ] **P1** 不要自己缓存：TTL 归核心（news 60s / announcements 300s / profile 600s，
-  `host/detail/service.ts:41-46`），订阅面的节奏是 mux 的 5 分钟轮询
+  `host/detail/service.ts:42-48`），订阅面的节奏是 mux 的 5 分钟轮询
   （`host/mux/kinds/detail.ts:19-23`）。
 - [ ] **P1** `live` 返回的 `DetailLive` 只有 **`close()`**（`shared/detail.ts:117-121`）；
   `close()` 之后不许再回调 `onResult`。现在生产里没有调用点，实现前先确认谁调。
 - [ ] **P1** 没有行情牌的详情源用 `markets: []` manifest，不造假 venue
-  （`shared/invest/validation.ts:116-126`）。
+  （`shared/invest/validation.ts:136-150`）。
 - [ ] **P1** 资讯源通常认领**别人的 venue**（`accepts` 比对的是被认领的 venue，不是自己的 id；
   巨潮的例子见 `integrations/dsh-invest-provider-cninfo/src/host/detail.ts:58`）。
 
@@ -47,7 +47,7 @@
 ## 2 · quote（批量报价）
 
 - [ ] **P0** `quote(ids, port)` 的 id 是 `<venue>:<ticker>`，回填的 `instrumentId` 必须**原样**
-  （`packages/dsh-invest/src/shared/invest/quote.ts:47-66`）。
+  （`packages/dsh-invest/src/shared/invest/quote.ts:48-64`）。
 - [ ] **P0** 覆盖不到的 id 放 **`missing`**，不为它抛整批（`packages/dsh-invest/src/shared/invest/quote.ts:68-74`；
   `packages/dsh-invest/src/shared/invest/manifest.ts:416-425`）；核心会把它们交给 ticker 聚合兜底
   （`host/quotes/service.ts:102,110-121`）。
@@ -57,7 +57,7 @@
 - [ ] **P0** 出站只走 `port.fetchJson`；不要自己缓存（核心按 `(workspace, venue, market)` 缓存，
   TTL = `max(5s, refreshSec)`，`host/quotes/service.ts:78,84,92-96`）。
 - [ ] **P1** `price` 数字、`pct` 百分数、`timestamp` 是数据点时间（不是取数时间，
-  `packages/dsh-invest/src/shared/invest/quote.ts:47-84`）；缺 `prevClose`/`pct` 时核心能反推。
+  `packages/dsh-invest/src/shared/invest/quote.ts:74-93`）；缺 `prevClose`/`pct` 时核心能反推。
 - [ ] **P1** 「这只没覆盖」用 `missing` 表达：quote 切面**没有** `classifyError`，整批失败由核心
   统一回落 ticker 聚合（`host/quotes/service.ts:103-107`）。
 - [ ] **P1** `caps.markets` 只声明真的支持的市场；注册期会查它是声明市场的子集
@@ -78,7 +78,7 @@ ticker 兜底被走到，`host/quotes/service.ts:110-121`）。
 - [ ] **P1** 快照失败只该让那一列/那个筛选失去数据，不能拖垮 K 线
   （`host/invest/router.ts:837-847`）。
 - [ ] **P1** **不要拿 snapshot 做自选批量报价**：自选走 `quote`；快照只服务加标的候选表
-  （`packages/dsh-invest-watchlist/src/client/candidates.ts:63`）与 `/router/quote` 单只
+  （`packages/dsh-invest/src/client/symbol-catalog.ts:260-276`）与 `/router/quote` 单只
   （`packages/dsh-invest/src/host/invest/router.ts:957-981`），且口径是 24h 而不是昨收。
 
 **回归**：一条「20 只标的」的用例（证明没有按 symbol 循环）；一条 429 的分类用例。

@@ -71,7 +71,7 @@ execution: {
 （**没有 `paper`**，`:144`）、`executorIds` 非空且不重复、`credentialFields` 的 key 不重复、
 `capabilities` 的 id/market/kind/label 各自合法。
 
-adapter 由 manifest 自动注册，不用再调一次注册面（`packages/dsh-invest/src/host/invest/runtime.ts:527-530`）；
+adapter 由 manifest 自动注册，不用再调一次注册面（`packages/dsh-invest/src/host/invest/runtime.ts:561-563`）；
 同一个 adapter id 挂两份 manifest 会抛 `already registered`（`exchange-registry.ts:191`），
 并让整批 `provideVenues` 回滚（`host/invest/runtime.ts:596-603`）。
 
@@ -82,7 +82,7 @@ adapter 由 manifest 自动注册，不用再调一次注册面（`packages/dsh-
 | `credentialFields` | 是 | 连接表单的字段描述；`required: true` 缺值会拒建连接（`host/trading/exchanges.ts:219-223`） |
 | `capabilities` | 是 | 静态目录；探针失败时界面也要能逐项显示（`exchange-registry.ts:98-99`） |
 | `probe(input)` | 是 | 输入里**已经带着值**（`exchange-registry.ts:36-43`）；失败折进 `capability`，不抛网络错误 |
-| `cards(input)` | 是 | 纯函数，折账户卡/数据源卡；卡上的 `executorId` 必须是真注册过的执行器，否则账户页 `executor-missing`（`host/trading/runtime.ts:895-900`） |
+| `cards(input)` | 是 | 纯函数，折账户卡/数据源卡；卡上的 `executorId` 必须是真注册过的执行器，否则账户页 `executor-missing`（`host/trading/runtime.ts:816-818`） |
 | `venue(source)` | 是 | 派生数据源 → HostFeed 的 venue；不认识的返回 `undefined` |
 | `credentials?` | 否 | 适配器自己的凭据读写面；有它核心才在连接上读写（`host/trading/exchanges.ts:214-217,280`） |
 
@@ -189,7 +189,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
   别把密钥拼进别的样子。
 
 市价单有两道不同的门：HTTP 下单门拒 live 市价、并要求 `orderTypes` 含 `market`
-（`order-gate.ts:197-204`）；动作路径只校验入参形状（`executor-adapter.ts:267-317`）。
+（`order-gate.ts:197-204`）；动作路径只校验入参形状（`executor-adapter.ts:293-337`）。
 **`place` 里自己按 `intent.type` 兜底。**
 
 ## 5 · `ExecutorScope`：宿主给你什么
@@ -221,7 +221,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
 
 工厂只注册一次、`create(scope)` 每工作区一次（`packages/dsh-invest/src/host/trading/executors.ts:286-294`）。工厂 `create`
 抛错**不会**让注册失败，只进失败表，表现为 `executor-missing: <原因>`
-（`packages/dsh-invest/src/host/trading/executors.ts:400-410`；`host/trading/runtime.ts:895-900`）。
+（`packages/dsh-invest/src/host/trading/executors.ts:400-410`；`host/trading/runtime.ts:816-818`）。
 
 ## 6 · 核心替你做了什么（你只需要配合这几条）
 

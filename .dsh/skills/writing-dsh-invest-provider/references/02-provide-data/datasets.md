@@ -225,9 +225,9 @@ const off = invest.data?.subscribe('acme:hot-list', { market: 'cn' }, onData, on
 - 帧上 **`stale: true`** = 上游这次没刷新成功、这是 last-good（`packages/dsh-invest/src/shared/invest/dataset.ts:176-177`）。
   **不许把旧的说成新的**：卡片要么显示「更新于 …」，要么标灰。
 - **`source`** = 实际供数的 dataset id，**`degraded: true`** = 发生了现场回退 —— 两个
-  都由场景选择层写（`packages/dsh-invest/src/shared/invest/dataset.ts:178-181`、`host/invest/scenes/runtime.ts:269-276`），
+  都由场景选择层写（`packages/dsh-invest/src/shared/invest/dataset.ts:186-189`、`host/invest/scenes/runtime.ts:269-276`），
   直连 dataset 时没有。它们会原样扇出到 mux 帧，包括 `replay`（`host/mux/broker.ts:112-128`、
-  `host/mux/kinds/dataset.ts:154-165`）。
+  `host/mux/kinds/dataset.ts:173-183`）。
 - **目录**：`GET /dsh-invest/datasets` 给 `DatasetInfo[]`，`GET /datasets/:id?params=`
   读一份（`host/invest/datasets/routes.ts:16-19`；本机门在最前 `:155-159`，失败码到
   HTTP 的映射在 `:59-67`）。两者都是**诊断口**：浏览器不读目录、CLI 完全不碰 dataset，

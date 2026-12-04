@@ -113,12 +113,12 @@ resolve: { alias: {
 第 4 条是最容易敷衍、也最容易救命的一条：少一个面时构建会成功、装上会静默少数据。
 
 有客户端半、或自检变多的包把这几条搬进 `scripts/verify.mjs`，`build.mjs` 末尾调
-`verifyArtifacts()`（例：`integrations/dsh-invest-provider-tencent-finance/scripts/build.mjs:54`
+`verifyArtifacts()`（例：`integrations/dsh-invest-provider-tencent-finance/scripts/build.mjs:55`
 与 `integrations/dsh-invest-provider-tencent-finance/scripts/verify.mjs:72-149`）；`pnpm run verify` 只是重读产物，不重建。
 
 别把**核心**的自检抄过来：核心 `scripts/build.mjs` 另有五条**预构建**检查
 （游离反引号、重复选择器、类名覆盖、未定义 JSX 标识符、宿主主题令牌，
-`packages/dsh-invest/scripts/build.mjs:246-260`），它们扫的是核心自己的
+`packages/dsh-invest/scripts/build.mjs:247-261`），它们扫的是核心自己的
 `src/client/styles.ts` 与 `dsh-invest-*` 类名，provider 抄不到东西。
 
 ## 6 · `verify-pack.mjs`：别跟着删

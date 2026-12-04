@@ -4,7 +4,7 @@
 
 ## 1 · 工作台三件套
 
-契约：描述符 `packages/dsh-invest/src/client/invest/types.ts:203-238`；
+契约：描述符 `packages/dsh-invest/src/client/invest/types.ts:204-240`；
 注册在 `packages/dsh-invest/src/client/invest/service.ts:416-418`。
 
 | 注册 | 什么时候用 | 你给什么 | 核心替你做什么 |
@@ -13,7 +13,7 @@
 | `registerWidget` | 不取数，或自己管数据的块 | `component(props)`，props 有 `visible` | 窗口几何与显隐 |
 | `registerWindowType` | 一种可以多开的窗口 | `component` + 可选 `singleton` / `geometry` / `caps` / `instrumentAware` | 窗口实例、焦点、几何 |
 
-- `DataViewProps`（`packages/dsh-invest/src/client/invest/types.ts:187-200`）：
+- `DataViewProps`（`packages/dsh-invest/src/client/invest/types.ts:188-202`）：
   `status: 'loading' | 'ready' | 'unavailable'`、`data?`、`error?`、`retry()`、`refresh()`、
   `stale?`。**用 DataView 就别自己再写一套 loading** —— 自己实现一定漏一支，漏掉的那支
   就是「永恒转圈」。
@@ -22,7 +22,7 @@
 - `requires` 在**打开窗口时**再查一次（`packages/dsh-invest/src/client/invest/service.ts:350-353`），
   与详情插槽「注册时抛」不同。
 - 先例：asset 的 `asset:overview`（`packages/dsh-invest-asset/src/client/index.tsx:377-394`）、
-  watchlist 的窗口（`packages/dsh-invest-watchlist/src/client/index.tsx:445-457`）。
+  watchlist 的窗口（`packages/dsh-invest-watchlist/src/client/index.tsx:455-474`）。
   **`registerWidget` / `registerDataView` 在本仓库没有生产先例**（只有测试）。
 
 ## 2 · 自选（watchlist）
@@ -101,8 +101,8 @@ invest.charts.register({ id: 'acme', timeframes: ['1', '5', '60', 'D'] });
   除非数据只在浏览器里，否则**不要**给 `create`。
 - 它是宿主 `/sources` 到达前的**兜底周期表**；常规路径以 `venue.timeframes` 为准
   （`packages/dsh-invest/src/client/chart/host-provider.ts:838`）。
-- 注册的 id 还有第二个消费者：交易面板把它并进「候选 provider」表来解析标的
-  （`packages/dsh-invest/src/client/chart/order-panel.ts:1052-1057`）。别拿它当任意命名空间。
+- 注册的 id 直接就是 Vela 的 provider 段（图表标的 `<ID>:<TICKER>` 的前缀），
+  别拿它当任意命名空间（`packages/dsh-invest/src/client/chart/vela-controller.ts:262-280`）。
 - 类型不在 `dsh-invest/client/service` 的 type barrel 里，只能经
   `InvestWorkbenchServiceLike['charts']` 间接拿到，或自己重述最小切面。
 

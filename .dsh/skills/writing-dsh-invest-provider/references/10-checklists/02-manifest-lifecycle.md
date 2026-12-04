@@ -16,7 +16,7 @@
   （`packages/dsh-invest/src/shared/invest/validation.ts:98-109`）。
 - [ ] **P0** 对**图表可见**的 venue，id 只用 `[a-z0-9_.]`。Vela 的 provider 段是
   `[A-Za-z0-9_.]+` —— **`-` 解析不了，`_` 和 `.` 可以**（`packages/dsh-invest/src/shared/settings.ts:149`）。
-- [ ] **P0** `display` 双语且都非空（`packages/dsh-invest/src/shared/invest/validation.ts:51-57`）。
+- [ ] **P0** `display` 双语且都非空（`packages/dsh-invest/src/shared/invest/validation.ts:52-59`）。
 - [ ] **P0** 股票/ETF 必须写 `assetClass: 'equity' | 'etf'`：缺省会被客户端**当 crypto**
   （`packages/dsh-invest/src/client/components/chart-page.tsx:316`），于是不进选择器；
   而且**还要有 `catalog` 切面**才进得去（`packages/dsh-invest/src/client/components/chart-page.tsx:322-326` 直接读 `caps.catalog`）。
@@ -33,7 +33,7 @@
 ## 2 · markets
 
 - [ ] **P0** 有市场轴切面时至少一个 market；**只有 `detail` 切面时 `markets: []` 是合法且唯一
-  的形态**（`packages/dsh-invest/src/shared/invest/validation.ts:116-126`：必须有 detail，且
+  的形态**（`packages/dsh-invest/src/shared/invest/validation.ts:136-150`：必须有 detail，且
   catalog/history/snapshot/stream/quote/lake/execution 一个都不能声明）。
 - [ ] **P0** `marketKey(family, contract)` 不得重复；用 `dsh-invest/identity` 的函数生成，
   不要自己拼（`packages/dsh-invest/src/shared/invest/identity.ts:130-162`；重复拒在 `packages/dsh-invest/src/shared/invest/validation.ts:134-138`）。
@@ -119,8 +119,9 @@
 - [ ] **P0** `capabilities.enumerate` 为 true 需要 `catalog`；`symbolInfo` 由
   catalog **或** clock/clockOf 推导；`stream` 由 `stream` 切面推导
   （`packages/dsh-invest/src/host/sources/project.ts:35-60`）。
-- [ ] **P0** 图表可见还需要 `assetClass` 非 crypto，或 `dynamicScreen: true`，**并且**有 `catalog`
-  （`packages/dsh-invest/src/client/components/chart-page.tsx:312-328`）。
+- [ ] **P0** 「源没出现在图表里」先看两条：默认标的只从**能读历史**的源里取
+  （`packages/dsh-invest/src/client/components/chart-page.tsx:430-438`）；选标的列表只列
+  有 `catalog` 的源（`capabilities.enumerate`，`packages/dsh-invest/src/client/components/symbol-search-panel.tsx:750`）。
 - [ ] **P1** `venue.timeframes` 是 Vela 写法，来自 `history.caps.timeframes` 的映射；
   不要在这里再写一套（`packages/dsh-invest/src/host/invest/project.ts:161-167`）。
 - [ ] **P1** `maxLimit` = `pageSize`（**没有 history 切面时是 5000**：`packages/dsh-invest/src/host/invest/project.ts:238`）。

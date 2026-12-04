@@ -24,7 +24,7 @@
 2026-11-14 的腾讯 688836 日线事故正是这个形状。
 路由两侧的契约不同：`/router/history` 空数组也是 200
 （`packages/dsh-invest/src/host/invest/router.ts:768-790`），`/router/query` 才把空页折成
-`not-covered`（`packages/dsh-invest/src/host/invest/router.ts:697-702`，404 见 `packages/dsh-invest/src/host/invest/routes.ts:35`）。
+`not-covered`（`packages/dsh-invest/src/host/invest/router.ts:697-702`，404 见 `packages/dsh-invest/src/host/invest/routes.ts:36-43`）。
 
 **回归测试**：stub 一个合法包络 + 空 K 线数组 + “代码存在”的信号（如腾讯的
 `qt.<symbol>` 非空），断言 `fetch()` 解析成 `[]`；再 stub 一个“代码不存在”的信号，
@@ -125,7 +125,7 @@ expect(new Set([...p1.bars, ...p2.bars].map((b) => b.eventTime)).size).toBe(8);
   任意合法区间，不要假设 `from` 一定早于上市日。
 - [ ] **P0** `limit` 已经夹过：`min(5000, pageSize, max(1, floor(limit)))`，缺省
   `min(300, pageSize)`（`packages/dsh-invest/src/host/feed/index.ts:734-741,699,701`）；
-  Router 先拒非整数/`<1`（`packages/dsh-invest/src/host/invest/router.ts:482-491`）。
+  Router 先拒非整数/`<1`（`packages/dsh-invest/src/host/invest/router.ts:564-574`）。
   你拿到的是**夹紧后的值**，不要再按自己的上限重算。
 - [ ] **P0** `limit` 是**每次请求**的根数，不是总历史；不要把它当“要拉多少年”。
 - [ ] **P0** 上游按“日期范围 + count”返回时，count 可能从 `from` 往后数，也可能从 `to`
@@ -194,7 +194,7 @@ expect(new Set([...p1.bars, ...p2.bars].map((b) => b.eventTime)).size).toBe(8);
   13:00–15:00；美股 09:30–16:00）。
 - [ ] **P0** `holidays` 是**额外**休市日；feed 口径默认周末休市，不要重复列周末。
   湖的 `MarketCalendar` 相反：**周末要显式列进 holidays**
-  （`packages/dsh-invest/src/shared/lake/driver.ts:136-141`），而且它必须落在
+  （`packages/dsh-invest/src/shared/lake/driver.ts:143-147`），而且它必须落在
   `driver.bars.calendar` 上才会被调度器读到（见 §7）。两套口径不要混用。
 - [ ] **P1** 只有上游真的有盘前/盘后数据时才声明 `clock.extended`；否则不要把
   pre/post bar 混进 regular。
@@ -223,7 +223,7 @@ fixture 断言 pre/post 是否出现。
   （`packages/dsh-invest/src/shared/invest/manifest.ts:46-56`），不是 Vela 的 `SymbolDescriptor`。
 - [ ] **P0** 有湖的源默认**先读湖的标的目录**（与 K 线同源）；湖只存代码，所以名字要么在
   `listInstruments()` 的 `InstrumentFile.name` 里填
-  （`packages/dsh-invest/src/shared/lake/driver.ts:158-172`），要么声明
+  （`packages/dsh-invest/src/shared/lake/driver.ts:181-187`），要么声明
   `catalog.caps.names: true`，让核心在「湖里一行名字都没有」时回退到你的 `catalog.list`
   （`packages/dsh-invest/src/host/feed/index.ts:1252-1290`；
   `packages/dsh-invest/src/host/invest/project.ts:305-307`）。湖里已经有名字时
@@ -236,13 +236,13 @@ fixture 断言 pre/post 是否出现。
 - [ ] **P0** **能枚举 vs 只能手写 `VENUE:TICKER`**：只有声明了 `catalog` 切面才进
   `/symbols` 与选标的列表（`packages/dsh-invest/src/host/invest/directory.ts:119-123`；
   `packages/dsh-invest/src/shared/invest/projection.ts:169-172`）。只有 `history` +
-  `symbols.matches` 的源仍然能按 `VENUE:TICKER` 画图（`packages/dsh-invest/src/host/invest/directory.ts:179-198`），
+  `symbols.matches` 的源仍然能按 `VENUE:TICKER` 画图（`packages/dsh-invest/src/host/invest/directory.ts:180-210`），
   但用户搜不到 —— 这是设计。反过来，目录里的 ticker 必须被该市场的 `symbols` 语法接受，
   否则画图会 `not-covered`（`packages/dsh-invest/src/host/feed/index.ts:793-807`）。
 - [ ] **P1** 同一只票在多家都有时，e2e 用 `acceptBarsFrom`，**不要**把 `query` 写成
   `venue:TICKER` 作用域去消歧（那是搜索框的进阶语法，不是使用路径）。
 - [ ] **P0** 目录失败不能拖垮 bars：手写 `VENUE:TICKER` 仍然可用
-  （`packages/dsh-invest/src/host/invest/directory.ts:179-198`）；`/symbols` 失败只让搜索缺失。
+  （`packages/dsh-invest/src/host/invest/directory.ts:180-210`）；`/symbols` 失败只让搜索缺失。
 - [ ] **P1** `description`/`type`/`mintick` 有就填；`mintick` 影响价格轴小数位，
   `/symbols` 路由会剥掉它，但 `symbolInfo` 会用到
   （`packages/dsh-invest/src/host/feed/route.ts:184-198,209-215`）。
@@ -272,7 +272,7 @@ fixture 断言 pre/post 是否出现。
 - [ ] **P0** `create(port)` 返回 `VenueDriver | readonly VenueDriver[]`
   （`packages/dsh-invest/src/shared/invest/manifest.ts:321-325`）。**`VenueDriver` 没有公开导出**
   （`packages/dsh-invest/src/index.ts:416-421`），所以结构重述；先例
-  `integrations/dsh-invest-provider-binance/src/host/binance-spot-lake.ts:82-90`。
+  `integrations/dsh-invest-provider-binance/src/host/binance-spot-lake.ts:83-91`。
 - [ ] **P0** `fetchBars(request)` 的 `request.tf` 是**湖周期**（`1h`），不是契约的 `60m`
   （`packages/dsh-invest/src/shared/lake/driver.ts:39-48`；
   `packages/dsh-invest/src/host/invest/project.ts:34-38`）；只返回**已收线**的 bar，时间戳、单位、复权口径与

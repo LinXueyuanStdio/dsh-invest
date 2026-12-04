@@ -38,7 +38,7 @@ detail: {
 | 方法与 `live` 的第二个参数是 `DetailQuery{ venue, ticker, locale, limit?, cursor?, credentials? }` | 字段名是 **`ticker`**（`shared/detail.ts:42-58`）；`limit`/`cursor` 只对 `news` 有意义（`:49-52`） |
 | 返回 `DetailResult<T>` | `{ ok:true, data, asOf, stale? }` 或 `{ ok:false, code, message, retryable? }`（`shared/detail.ts:137-152`）。**不抛**；抛了核心折成 `upstream-error` 并继续问下一个（`packages/dsh-invest/src/host/detail/service.ts:276-296`） |
 | 同一 section 多个 provider | 按 `priority` 升序**回退**，首个成功胜出（`host/detail/merged.ts:71-74`、`packages/dsh-invest/src/host/detail/service.ts:364-384`）；`news`/`announcements` 还会先过场景仲裁器重排（`packages/dsh-invest/src/host/detail/service.ts:285-296`） |
-| **只有 `profile` 合并** | `MERGED_SECTIONS = ['profile']`（`packages/dsh-invest/src/host/detail/service.ts:114`）；段落按 provider 顺序拼接、同 id 后者丢弃、标题取第一份、`warnings` 全留（`packages/dsh-invest/src/host/detail/service.ts:133-153`） |
+| **只有 `profile` 合并** | `MERGED_SECTIONS = ['profile']`（`packages/dsh-invest/src/host/detail/service.ts:106`）；段落按 provider 顺序拼接、同 id 后者丢弃、标题取第一份、`warnings` 全留（`packages/dsh-invest/src/host/detail/service.ts:133-153`） |
 | 一个 section 失败不拖垮别的 | 内部按 section 隔离；可选段失败用 `ProfileDocument.warnings`（`shared/detail.ts:241-243`），整体仍 `ok:true` |
 
 **两个对象别混**：facet 的 `accepts` 收 `{ venue, symbol }`，而投影出来的
@@ -59,7 +59,7 @@ detail: {
 `integrations/dsh-invest-provider-cninfo/src/shared/manifest.ts:26-29`）。同一 section
 的多个 provider 是**回退链**，不是合并；想在一条流里聚合就在 provider 内部自己聚合。
 
-**缓存 TTL 与推送节奏是两件事**：`host/detail/service.ts:41-46` 的 TTL 是
+**缓存 TTL 与推送节奏是两件事**：`host/detail/service.ts:42-48` 的 TTL 是
 `news 60s` / `announcements 300s` / `profile 600s`，失败不缓存（只有成功才
 `remember`，`packages/dsh-invest/src/host/detail/service.ts:215,347`,382,410`）。而 mux 的 `detail` kind 三个 section 都
 **5 分钟**轮询一次（`host/mux/kinds/detail.ts:19-23`），详情 dataset 的
@@ -67,13 +67,13 @@ detail: {
 新鲜度由轮询决定，不是 TTL。
 
 **`live` 的语义与清理**：`DetailLivePorts` 里的 `connect` **一定存在**
-（`shared/detail.ts:124-126`）；`host/detail/service.ts:389-430` 在
-`deps.connect` 缺席时直接回 `undefined`（`:430`），provider 抛错或返回 `undefined`
-就试下一个（`:449-479`），全都不成时面板回退 REST 轮询。**现在生产里没有调用点**：
+（`shared/detail.ts:124-126`）；`host/detail/service.ts:398-449` 在
+`deps.connect` 缺席时直接回 `undefined`（`:404`），provider 抛错或返回 `undefined`
+就试下一个（`:417-447`），全都不成时面板回退 REST 轮询。**现在生产里没有调用点**：
 mux 的 `detail` kind 只轮询 `read`（`host/mux/kinds/detail.ts:99-150`），
 `detail.read` 动作也只走 `read`（`host/detail/actions.ts:234`）。写 `live` 之前先
 确认谁调；清理责任在拿到 handle 的人 —— `close()` 之后不许再回调 `onResult`，这条是
-义务，代码不替你兜（`packages/dsh-invest/src/host/detail/service.ts:420-430` 只是把 `close` 转发出去）。
+义务，代码不替你兜（`packages/dsh-invest/src/host/detail/service.ts:438-443` 只是把 `close` 转发出去）。
 
 **没有数据给 `not-covered`，不要用 K 线编五档。** 「这家公司没有简况」不是错误：
 `not-covered` 不算 provider 失败、也不会被记住（`packages/dsh-invest/src/host/detail/service.ts:394-395`），全部候选都
@@ -171,7 +171,7 @@ snapshot: {
 
 **它现在的真实用途只有两处**：`GET /data/:venue/tickers`
 （`host/feed/route.ts:143`）供给自选「加标的」候选表的一列
-（`packages/dsh-invest-watchlist/src/client/candidates.ts:63`）；以及
+（`packages/dsh-invest/src/client/symbol-catalog.ts:260-276`）；以及
 `GET /router/quote?instrument=` 单只报价（`host/invest/routes.ts:9,49,158` →
 `packages/dsh-invest/src/host/invest/router.ts:957-981`，目前只有测试在调）。
 

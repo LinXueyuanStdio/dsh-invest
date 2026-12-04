@@ -154,7 +154,7 @@ dataset provider。因此：
 
 - 订阅侧**看不出** scene 与 dataset 的区别；
 - 帧上的 `source`（实际供数的 dataset id）与 `degraded`（现场发生了回退）只有场景路径
-  才有（`packages/dsh-invest/src/shared/invest/dataset.ts:178-181`）；
+  才有（`packages/dsh-invest/src/shared/invest/dataset.ts:186-189`）；
 - **`GET /dsh-invest/datasets/:id` 读不到 scene id**（那只是 dataset 诊断口）；
 - `/datasets` 目录里没有场景；发现场景只能 `GET /dsh-invest/scenes`。
 

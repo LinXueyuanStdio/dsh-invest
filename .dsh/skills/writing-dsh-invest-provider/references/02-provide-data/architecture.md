@@ -69,7 +69,7 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 |---|---|---|
 | shared-feed 内存窗口 | 5s 内同窗口复用；湖热读；live 尾巴 | `packages/dsh-invest/src/host/feed/shared-feed.ts:318-538` |
 | HostFeed LRU | 形成中的 bar 只新鲜 1s；已收盘窗口永不重拉 | `packages/dsh-invest/src/host/feed/index.ts:1258-1270` |
-| bars 落盘 | `<workspace>/.dsh/invest/cache/bars.sqlite`；只在 `upstream-error`/`rate-limited` 时回退读并标 `stale` | `packages/dsh-invest/src/host/feed/index.ts:1606-1640` |
+| bars 落盘 | `<workspace>/.dsh/invest/cache/bars.sqlite`；只在 `upstream-error`/`rate-limited` 时回退读并标 `stale` | `packages/dsh-invest/src/host/feed/index.ts:1678-1702` |
 | 负缓存 | 失败 5s 内重抛同一错误 | `packages/dsh-invest/src/host/feed/shared-feed.ts:502-507` |
 | symbols 缓存 | 1h 内存 + 落盘副本（24h） | `packages/dsh-invest/src/host/feed/index.ts:1163-1172` |
 | ticker 聚合 | 订阅首帧 1.5s 超时后走 bars 兜底 | `packages/dsh-invest/src/host/quotes/ticker-aggregator.ts:144-192` |

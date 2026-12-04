@@ -52,7 +52,7 @@
 - [ ] **P0** `place` 里不重复做风控/仓位/频率判断（`order-gate.ts:212-221`），也不写「意图日志」——
       核心先落 `intent`+`ack` 再调你（`executor-adapter.ts:314-317`）。
 - [ ] **P0** 市价单自己兜底：HTTP 门拒 live 市价（`order-gate.ts:197-204`），动作路径不查
-      `orderTypes`（`executor-adapter.ts:267-317`）。
+      `orderTypes`（`executor-adapter.ts:293-337`）。
 - [ ] **P1** `selectable: false` 只从「可新建」隐藏，不删注册表（`host/trading/routes.ts:518`）。
 - [ ] **P1** paper 的 bar/instrument/funding 来自 `scope.paper`（`packages/dsh-invest/src/host/trading/executors.ts:226-244`,263`）；
       手续费/保证金/资金费入账仍在你这边（`packages/dsh-invest/src/host/trading/executors.ts:256-262`）。

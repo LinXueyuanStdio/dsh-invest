@@ -52,7 +52,7 @@ tab/模板、报价订阅。
   Esc / 焦点 / 滚动交给栈。**不要**自己造全屏覆盖层。
 - [ ] **P0** 不要从左栏全局面板压栈：栈只画在右栏 tab 席位，压进去就是「点了没反应」。
 - [ ] **P0** 打开详情走 `invest.openInstrument(id, template?)`（压 `instrument` 页，返回 boolean；
-  `pages` 缺席或 `open` 抛错时返回 false，`client/invest/service.ts:397-409`），老核心退回
+  `pages` 缺席或 `open` 抛错时返回 false，`client/invest/service.ts:415-436`），老核心退回
   `instrumentDetail.open()`（`packages/dsh-invest-home/src/client/index.tsx:193-211`）。
 
 **详情页（`instrumentDetail`）—— 要加 tab / 模板 / header 动作时：**
@@ -68,7 +68,7 @@ tab/模板、报价订阅。
   和 `core:` id 前缀必须成对，`packages/dsh-invest/src/client/instrument/registry.ts:132-138`）。
 - [ ] **P0** tab 要出现：`templates` 缺省/`'*'` 才对所有模板生效；给了数组就只在列出的
   **解析后模板 id** 下出现（`instrument/types.ts:478-485`）。自带模板就写自己的 id。
-- [ ] **P0** 模板 `defaults` 里**只有 `tabs` 被消费**（`instrument/controller.ts:334`）；
+- [ ] **P0** 模板 `defaults` 里**只有 `tabs` 被消费**（`instrument/controller.ts:337`）；
   `defaults.chart` / `defaults.chrome` 现在没有消费者。模板 `render` 必须自己调
   `slots.header()/tabs()/tabBody()/…`，否则插件贡献不出现（`packages/dsh-invest/src/client/instrument/types.ts:373-382`）。
 - [ ] **P1** `when` 在解析 tab 列表时求值一次，当前 tab 正文渲染前再求值一次；抛错按隐藏
@@ -85,7 +85,7 @@ tab/模板、报价订阅。
 - [ ] **P0** 返回 `undefined` = 这个部署不支持 → **回退 HTTP `GET /dsh-invest/watchlist/quotes`**，
   不是把表压成空白；`onStatus === 'down'` 也要摘订阅回退（先例
   `packages/dsh-invest-watchlist/src/client/store.ts:297-346`）。
-- [ ] **P1** 推送在管时不要再发 HTTP（`packages/dsh-invest-watchlist/src/client/store.ts:349-351`）；`refreshSec` 是宿主节流**下限**，
+- [ ] **P1** 推送在管时不要再发 HTTP（`packages/dsh-invest-watchlist/src/client/store.ts:698-706`）；`refreshSec` 是宿主节流**下限**，
   实际间隔可能更慢。
 - [ ] **P0** 不可见时停订阅，可见时按「ids + 节奏 + 作用域」重订（`packages/dsh-invest-watchlist/src/client/store.ts:285-346`）。
 
@@ -162,4 +162,4 @@ tab/模板、报价订阅。
 | 详情页模板里没有插件块 | 模板 `render` 没调 `slots.*()`；或 `defaults.chart/chrome` 被当成了开关（没人消费） |
 | 详情页 `toast()` 没反应 | 核心已把 toast 接到通知面（`packages/dsh-invest/src/client/index.ts:324`）；没反应多半是装配里没有通知服务，用你自己的可断言文本兜底 |
 | 自选/资产一直没价格 | `quotes.subscribe` 返回 `undefined` 却没回退 HTTP；或忘了在不可见时停订 |
-| 自选/资产重复打上游 | 推送在用还同时轮询 HTTP（`quotesOnStream` 那条判据，`packages/dsh-invest-watchlist/src/client/store.ts:349-357`） |
+| 自选/资产重复打上游 | 推送在用还同时轮询 HTTP（`quotesOnStream` 那条判据，`packages/dsh-invest-watchlist/src/client/store.ts:698-706`） |

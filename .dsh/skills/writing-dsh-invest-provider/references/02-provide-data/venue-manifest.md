@@ -39,17 +39,17 @@ export const acme: VenueManifest = {
 | 字段 | 必填 | 作用 | 出处 |
 |---|---|---|---|
 | `id` | ✅ | `/^[a-z][a-z0-9_.-]{0,31}$/`（`venueId` 只 trim，绝不改大小写；`' sse '` 与 `'sse'` 是同一个身份）；图表可见时只用 `[a-z0-9_.]` | `packages/dsh-invest/src/shared/invest/identity.ts:30,104-110`；`packages/dsh-invest/src/shared/invest/validation.ts:98-109` |
-| `display` | ✅ | 双语，两条都非空 | `packages/dsh-invest/src/shared/invest/validation.ts:51-57` |
+| `display` | ✅ | 双语，两条都非空 | `packages/dsh-invest/src/shared/invest/validation.ts:52-59` |
 | `description` | | 双语（`describeVenue` 也查） | `packages/dsh-invest/src/shared/invest/manifest.ts:422` |
 | `icon` / `links` | | **manifest 顶层字段**，投影到 `/sources` 的**源行**；icon 会 sanitize（8 KB、几何标签白名单），失败开放 | `packages/dsh-invest/src/shared/invest/manifest.ts:423-424`；`packages/dsh-invest/src/host/sources/project.ts:77-85`；`packages/dsh-invest/src/shared/sources.ts:166-182` |
 | `assetClass` | | `crypto\|equity\|etf\|fund\|index\|bond\|convertible\|future\|option\|fx\|macro\|prediction`；**缺省会被客户端当 crypto**，于是不进图表选择器（除非 `dynamicScreen`）；且还要有 `catalog` 切面才进得去 | `packages/dsh-invest/src/shared/invest/manifest.ts:428-429`；`packages/dsh-invest/src/client/components/chart-page.tsx:316-326` |
 | `marketType` | | `spot\|perp\|future\|option\|stock\|fx`；发现阶段的**粗声明**（进 `/sources` 的 venue 行）。市场身份由 `markets`/`marketKey` 推导，**它不参与** | `packages/dsh-invest/src/shared/invest/manifest.ts:430`；`packages/dsh-invest/src/client/chart/venue-market.ts:8-9` |
 | `order` | | 排序权重，进 `/sources` 的源行 | `packages/dsh-invest/src/shared/invest/manifest.ts:431`；`packages/dsh-invest/src/host/sources/project.ts:89` |
 | `dynamicScreen` | | 允许「动态选股」入口；也是加密源进图表选择器的**唯一**放行条件 | `packages/dsh-invest/src/shared/invest/manifest.ts:432`；`packages/dsh-invest/src/client/components/chart-page.tsx:316-317` |
-| `defaultInstrument` | | 打开图表时的默认标的（`VENUE:TICKER`） | `packages/dsh-invest/src/shared/invest/manifest.ts:433` |
+| `defaultInstrument` | | 打开图表时的默认标的（`VENUE:TICKER`） | `packages/dsh-invest/src/shared/invest/manifest.ts:558` |
 | `aliases` | | 旧 id 的兼容别名；**也参与选择器的 provider 段匹配**，不只是迁移用（`packages/dsh-invest/src/client/components/chart-page.tsx:357-359`） | `packages/dsh-invest/src/shared/invest/manifest.ts:463` |
 | `defaultMarket` | | 多市场时 `VENUE:TICKER` 落到哪个市场；缺省 = 「唯一匹配，多个则报错」 | `packages/dsh-invest/src/shared/invest/manifest.ts:435-436`；`packages/dsh-invest/src/host/invest/project.ts:269-277` |
-| `markets` | ✅ | 允许为空（**仅** detail-only 源） | `packages/dsh-invest/src/shared/invest/manifest.ts:474-475`；`packages/dsh-invest/src/shared/invest/validation.ts:116-126` |
+| `markets` | ✅ | 允许为空（**仅** detail-only 源） | `packages/dsh-invest/src/shared/invest/manifest.ts:563-570`；`packages/dsh-invest/src/shared/invest/validation.ts:136-150` |
 | `facets` | ✅ | 至少一个 | `packages/dsh-invest/src/shared/invest/validation.ts:179-181` |
 | `requiresApiKey` | | 只影响两件事：Vela 的「需要 Key」提示、同 ticker 换源时把要 Key 的源排最后。**它不是凭据注入承诺** —— `q.credentials` 默认不填（`@deprecated`），要 Key 在 facet 里自己 `credentials.resolve`（见 [`05-config-credentials.md`](../05-config-credentials.md) §3.5） | `packages/dsh-invest/src/shared/invest/manifest.ts:455`；`packages/dsh-invest/src/host/catalog/routes.ts:270-275` |
 | `plugin` | | 提供它的 npm 包名（`dsh-invest-provider-acme`），非空才算；插件页的行页与 `/provider-status` 按它把 venue/dataset/config 归到包；**不带就没有归属**（不报错，但状态表与「被几张图使用」看不到这个源） | `packages/dsh-invest/src/shared/invest/manifest.ts:445-449`；`packages/dsh-invest/src/shared/invest/validation.ts:59-65`；`packages/dsh-invest/src/host/invest/provider-status.ts:68-79,102-107` |
@@ -72,7 +72,7 @@ export const acme: VenueManifest = {
 **两条时钟口径别混**：
 
 - feed 的时钟**默认周末休市**，`holidays` 只列额外休市日（`packages/dsh-invest/src/shared/venue-clock.ts:26-29`）；
-- 湖的 `MarketCalendar` **要求周末也显式列进 `holidays`**（`packages/dsh-invest/src/shared/lake/driver.ts:136-141`）。
+- 湖的 `MarketCalendar` **要求周末也显式列进 `holidays`**（`packages/dsh-invest/src/shared/lake/driver.ts:143-147`）。
 
 ## 4 · 八个切面
 
@@ -81,7 +81,7 @@ export const acme: VenueManifest = {
 | `catalog` | 选择器可搜、`/data/:venue/symbols`、`/router/catalog` | `markets?`、`names?` | `names: true` 表示目录行带展示名；有湖的源会先读湖，湖里只有代码时才回头问你（`packages/dsh-invest/src/host/feed/index.ts:1274-1281`） |
 | `history` | 图表 K 线、回测 | `timeframes`、`pageSize`、`adjust`、`markets?`、`notCoveredStatus?` | `pageSize` 是**上游单页真实上限**；投影的默认复权是「**含 `none` 就用 `none`，否则用第一档**」（`packages/dsh-invest/src/host/invest/project.ts:168-174`） |
 | `snapshot` | 24h 涨跌与成交额（`/data/:venue/tickers`） | `markets?` | 一次拿全市场；宿主缓存 60 s（`packages/dsh-invest/src/host/feed/index.ts:1163`） |
-| `quote` | 自选/报价面（批量报价，替代逐只打点） | `markets?`、`batch?` | 入参是 **`<venue>:<ticker>`** 的 id 数组，返回行的 `instrumentId` 必须原样回填（按它逐条配对）；未覆盖的 id 放 `missing`、**不要抛整批**。整批失败或没配上的 id 由宿主回落 ticker 聚合（`packages/dsh-invest/src/host/quotes/service.ts:210-288`）；`batch` 是上游单次真实上限，但**核心不按它分片**（整组一次传，`packages/dsh-invest/src/host/quotes/service.ts:224-240`），超了要自己分或自己拒（`packages/dsh-invest/src/shared/invest/manifest.ts:416-425`、`packages/dsh-invest/src/shared/invest/quote.ts:47-84`） |
+| `quote` | 自选/报价面（批量报价，替代逐只打点） | `markets?`、`batch?` | 入参是 **`<venue>:<ticker>`** 的 id 数组，返回行的 `instrumentId` 必须原样回填（按它逐条配对）；未覆盖的 id 放 `missing`、**不要抛整批**。整批失败或没配上的 id 由宿主回落 ticker 聚合（`packages/dsh-invest/src/host/quotes/service.ts:210-288`）；`batch` 是上游单次真实上限，但**核心不按它分片**（整组一次传，`packages/dsh-invest/src/host/quotes/service.ts:224-240`），超了要自己分或自己拒（`packages/dsh-invest/src/shared/invest/manifest.ts:416-425`、`packages/dsh-invest/src/shared/invest/quote.ts:48-101`） |
 | `stream` | 推送代替 3 s 轮询（`packages/dsh-invest/src/client/chart/host-provider.ts:117`） | `channels`、`unwatch`、`connKey()`、`markets?`、`timeframes?`、`channelMarkets?` | `connKey` 会被**抽样调用**，抛错/空串当场拒注册；`channelMarkets` 把「这个通道不支持这个市场」提前成 `not-covered`（`packages/dsh-invest/src/host/invest/hub/index.ts:222-225`） |
 | `detail` | 详情页三个 section（`news`/`announcements`/`profile`） | `sections` | `sections` 与实现方法**一一对应**，双向都查；`priority` 在**切面上**，不在 caps。盘口不走这里 —— 那个 tab 读 `orderbook`（`packages/dsh-invest/src/client/instrument/builtin/tabs.tsx:41-48`；`packages/dsh-invest/src/client/instrument/book-body.tsx:68`） |
 | `lake` | 历史回填、读通 | `markets`、`kinds`、`weightPerMinute`、`calendars?`、`backfillOnly?`、`backfillOnlyMarkets?` | V7：能回填的市场必须能读，除非显式 `backfillOnly` / `backfillOnlyMarkets`（`packages/dsh-invest/src/shared/invest/validation.ts:251-259`） |
@@ -101,7 +101,7 @@ caps 的通用规则：
 
 ## 5 · 注册期会拒什么
 
-`validateManifest` 在提交前跑（`packages/dsh-invest/src/shared/invest/validation.ts:94-97`，
+`validateManifest` 在提交前跑（`packages/dsh-invest/src/shared/invest/validation.ts:117-121`，
 由 `packages/dsh-invest/src/host/invest/runtime.ts:495-503` 的 `prepare` 调用），失败的 `InvestError.code`
 只有五个（`packages/dsh-invest/src/shared/invest/errors.ts:12-18`）：`invalid-manifest` / `duplicate-venue` /
 `capability-conflict` / `unsupported-feature` / `registration-disposed`。
@@ -131,7 +131,7 @@ caps 的通用规则：
 RSS / 公告 / 币种资料这类源**不要造一个假 venue**：把 `markets` 设成空数组，`facets` 里只放
 `detail`。放行条件是**两条同时成立**：有 `detail` 切面，且
 `catalog`/`history`/`snapshot`/`stream`/`quote`/`lake`/`execution` 一个都没声明
-（`packages/dsh-invest/src/shared/invest/validation.ts:116-126`）。detail 的 caps **没有市场轴**（`packages/dsh-invest/src/shared/invest/manifest.ts:290-305`）。
+（`packages/dsh-invest/src/shared/invest/validation.ts:136-150`）。detail 的 caps **没有市场轴**（`packages/dsh-invest/src/shared/invest/manifest.ts:290-305`）。
 
 ```ts
 export const coindesk: VenueManifest = {
@@ -256,9 +256,10 @@ export function apply(ctx: InvestHostCtx): void {
 4. **同一只票在多家各有一行，是设计而不是冲突** —— 选择器里看不到它属于哪一家
    （`e2e/support/provider-story.ts:39-47` 逐字写了这条），点哪一行由登记顺序决定。
    要消歧只能靠 e2e 的 `acceptBarsFrom`，**不要**给 ticker 造一套自己的写法，
-   也不要把搜索框的 `VENUE:TICKER` 作用域当成使用路径：那是进阶语法
-   （`packages/dsh-invest/src/client/chart/symbol-search/model.ts:111`），
+   也不要把 `VENUE:TICKER` 当成搜索框的使用路径：搜索框只把输入当子串去查宿主的标的索引
+   （`packages/dsh-invest/src/host/catalog/store.ts:1047-1068`），`VENUE:TICKER` 只在「手动输入」
+   那一格被解析成身份（`packages/dsh-invest-watchlist/src/client/manual.ts:45-61`），不进搜索匹配；
    写进 README 会让用户以为必须先学会它才能用你的源。
 
-顺带一条：核心的搜索排序是「ticker 前缀 > ticker 子串 > 描述子串 > 场馆名」
-（`packages/dsh-invest/src/client/chart/symbol-search/model.ts:171-179`），所以裸码不只"更好看"，它落在**最高档**命中。
+顺带一条：核心的搜索排序是「ticker 精确 > base 精确 > ticker 前缀 > base 前缀 > 其余子串」
+（`packages/dsh-invest/src/host/catalog/store.ts:1060-1068`），所以裸码不只"更好看"，它落在**最高档**命中。

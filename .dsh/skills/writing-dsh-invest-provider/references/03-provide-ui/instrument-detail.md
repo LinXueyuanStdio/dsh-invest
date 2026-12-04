@@ -31,7 +31,7 @@
 （`packages/dsh-invest/src/client/instrument/registry.ts:114-122`）。所以注册要包
 `ctx.effect` + try/catch，别让一个 tab 拖垮同一次 `apply` 的其它面。
 
-**list 与 chain 的区别**（`packages/dsh-invest/src/client/instrument/instance.tsx:193-221`）：
+**list 与 chain 的区别**（`packages/dsh-invest/src/client/instrument/instance.tsx:211-239`）：
 list 跳过 `null/undefined/false`，每项包错误边界；chain 遇到 `null/undefined` 弃权、遇到
 `false` **直接否决整条链**。header 与 chart 是 chain。
 
@@ -130,7 +130,7 @@ export function apply(ctx: ClientCtx): void {
 `match` 的声明式字段（`assetClasses` / `families` / `venues`）必须全部满足；`test` 返回
 `false` 直接否决、`true` 直接命中。显式模板**没注册时不会 warn**，静默落回判定链。
 
-`defaults.tabs` **只对 `core: true` 的 tab 生效**（`packages/dsh-invest/src/client/instrument/controller.ts:334-338`）：
+`defaults.tabs` **只对 `core: true` 的 tab 生效**（`packages/dsh-invest/src/client/instrument/controller.ts:335-342`）：
 插件 tab 不看它，只能靠自己的 `when` / `templates` 过滤。`defaults.chart` 与
 `defaults.chrome` 目前**没有消费者**，别指望它改周期或 chrome。
 

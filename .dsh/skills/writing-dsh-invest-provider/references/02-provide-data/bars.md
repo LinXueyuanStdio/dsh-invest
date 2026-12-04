@@ -27,7 +27,7 @@ Vela / 自选 / 盯盘
 `/data/:venue/bars` 走的是同一个 Router 门面：`packages/dsh-invest/src/index.ts:2029-2045`。
 
 **图表 / 自选 / 盯盘都走这条**（后两者经 Router 门面，
-`packages/dsh-invest/src/host/quotes/bar-quotes.ts:104-105`、
+`packages/dsh-invest/src/host/quotes/bar-quotes.ts:182-209`、
 `packages/dsh-invest/src/index.ts:4689-4699`），所以你不需要为它们各开一个面。
 **回测不来调你**：它只读工作区的 `.csv` / `.jsonl`
 （`packages/dsh-invest/src/host/backtest/index.ts:1-6,282-309`）。
@@ -35,7 +35,7 @@ Vela / 自选 / 盯盘
 ### 1.1 谁在读你的 bars（provider 只需要知道这些）
 
 **同一个 market 有多个 venue 时，选谁不只看目录顺序。** 候选是「accepts 这个 ticker
-且 caps 覆盖该市场 + 周期」的全部 venue（`packages/dsh-invest/src/host/invest/directory.ts:179-198`），
+且 caps 覆盖该市场 + 周期」的全部 venue（`packages/dsh-invest/src/host/invest/directory.ts:140-164`），
 按 `bars:history:<market>` 这个平面单独打分（候选的 `source` 就是 venue id，
 `packages/dsh-invest/src/host/invest/bars-selection.ts:29-38,84-88`）；缺省
 `sceneSelection: 'auto'`（`packages/dsh-invest/src/shared/invest/scene.ts:30`、
@@ -46,7 +46,7 @@ Vela / 自选 / 盯盘
 | 记样本 | **只有真打了上游**才记；`cancelled`/`not-covered`/`bad-args` 连样本都不记 | `packages/dsh-invest/src/host/invest/router.ts:658-665,673-679` |
 | 打分 | `reliability × speed × freshness`；最近一次样本带 `stale` 时 freshness 记 0.5 | `packages/dsh-invest/src/host/invest/scenes/score.ts:82-96` |
 | 换源 | 只有 `rate-limited`/`upstream-error` 才试下一个；最多 2 个候选、5 s 预算、剩余不足 300 ms 就停 | `packages/dsh-invest/src/host/invest/router.ts:641-644,680-685`；`packages/dsh-invest/src/host/invest/bars-selection.ts:152-154` |
-| 接管 | 第二个候选成功 → 换现任（粘滞）并记 `scene.failover` | `packages/dsh-invest/src/host/invest/router.ts:666-671` |
+| 接管 | 第二个候选成功 → 换现任（粘滞）并记 `scene.failover` | `packages/dsh-invest/src/host/invest/router.ts:750-755` |
 
 `'declared'` 是部署保险丝：这个模式**根本不把仲裁器交给 Router**
 （`packages/dsh-invest/src/index.ts:3067`），所以只看目录第一个候选、不回退、不记样本
@@ -66,8 +66,8 @@ Vela / 自选 / 盯盘
 
 | 层 | 行为 | 出处 |
 |---|---|---|
-| shared-feed 内存窗口 | 5 s 内同窗口复用 | `packages/dsh-invest/src/host/feed/shared-feed.ts:356-368` |
-| live 尾巴 | `limit ≤ 3` 且推送比 REST 新时用推送那一根 | `packages/dsh-invest/src/host/feed/shared-feed.ts:369-389` |
+| shared-feed 内存窗口 | 5 s 内同窗口复用 | `packages/dsh-invest/src/host/feed/shared-feed.ts:442-454` |
+| live 尾巴 | `limit ≤ 3` 且推送比 REST 新时用推送那一根 | `packages/dsh-invest/src/host/feed/shared-feed.ts:455-475` |
 | 临时失败负缓存 | `upstream-error`/`rate-limited` 5 s 内重抛原错误 | `packages/dsh-invest/src/host/feed/shared-feed.ts:502-507,549-557` |
 | HostFeed LRU | 形成中的那根只新鲜 1 s；已收盘窗口永不重拉 | `packages/dsh-invest/src/host/feed/index.ts:711-718,1486-1508` |
 | 落盘回退 | 只在 `upstream-error`/`rate-limited` 时读旧数据并标 `stale`；读路径不写盘 | `packages/dsh-invest/src/host/feed/index.ts:1517-1555` |
@@ -82,7 +82,7 @@ Vela / 自选 / 盯盘
 | 没有 `to` | `to = 当前 bar 的开盘 + barMs - 1`（**含正在形成的 bar**） | `packages/dsh-invest/src/host/feed/index.ts:829-830` |
 | 没有 `from` | `from = to - limit * barMs` | `packages/dsh-invest/src/host/feed/index.ts:834` |
 | `from > to` | 已经 `bad-args`，轮不到你 | `packages/dsh-invest/src/host/feed/index.ts:835-840` |
-| `limit` 非法 | Router 先拒非整数 / `<1`（`bad-args`） | `packages/dsh-invest/src/host/invest/router.ts:482-491` |
+| `limit` 非法 | Router 先拒非整数 / `<1`（`bad-args`） | `packages/dsh-invest/src/host/invest/router.ts:564-574` |
 | `pageSize` | 只投影成 `Venue.maxLimit` 用来夹 `limit`；核心**不会**替你多页翻上游 | `packages/dsh-invest/src/host/invest/project.ts:238` |
 | 排序/去重 | 你返回后核心再按 `eventTime` 升序去重（保留**最后**一条） | `packages/dsh-invest/src/host/feed/venues.ts:280-285`，调用点 `packages/dsh-invest/src/host/feed/index.ts:1026,1073` |
 
@@ -131,7 +131,7 @@ Vela / 自选 / 盯盘
 - 分不清时，空图好过一个 502 —— 502 会杀掉回填。
 
 ⚠️ `/router/query` 是另一个面：它把空页折成 `not-covered`（404，
-`packages/dsh-invest/src/host/invest/router.ts:697-702`；码表 `packages/dsh-invest/src/host/invest/routes.ts:35`）。
+`packages/dsh-invest/src/host/invest/router.ts:697-702`；码表 `packages/dsh-invest/src/host/invest/routes.ts:36-43`）。
 `/router/history` 才是 200（`packages/dsh-invest/src/host/invest/router.ts:768-790`）。
 
 ## 5 · 时间戳（P0）
@@ -216,7 +216,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
   湖行可能只有代码，所以声明了 `names` 的源在「湖里一行名字都没有」时会改走你的 `catalog.list`
   （`packages/dsh-invest/src/host/feed/index.ts:1252-1290`；`packages/dsh-invest/src/host/invest/project.ts:305-307`）；
   湖行的名字来自驱动 `listInstruments()` 填的 `InstrumentFile.name`
-  （`packages/dsh-invest/src/shared/lake/driver.ts:158-172`）。**湖里填了名字就不用声明 `names`**：
+  （`packages/dsh-invest/src/shared/lake/driver.ts:181-187`）。**湖里填了名字就不用声明 `names`**：
   `names` 只在湖没名字时才起作用，填了名字也不会额外打目录。
 - **`SymbolRow`**：`{ ticker, description?, type?, mintick? }`（`packages/dsh-invest/src/shared/invest/manifest.ts:46-56`）。
   `type` 用粗粒度词（`stock`/`etf`/`index`/`crypto`），不要塞上游私有枚举。
@@ -227,7 +227,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
   （`packages/dsh-invest/src/host/invest/project.ts:44-49,241`）；抛错按 `false`（`packages/dsh-invest/src/host/feed/index.ts:793-807`）。
 - **能枚举 vs 只能手写 `VENUE:TICKER`**：只有声明了 `catalog` 切面才进 `/symbols` 与选标的列表
   （`packages/dsh-invest/src/host/invest/directory.ts:119-123`；`packages/dsh-invest/src/shared/invest/projection.ts:169-172`）。
-  只有 `history` + `matches` 的源仍然能按 `VENUE:TICKER` 画图（`packages/dsh-invest/src/host/invest/directory.ts:179-198`），
+  只有 `history` + `matches` 的源仍然能按 `VENUE:TICKER` 画图（`packages/dsh-invest/src/host/invest/directory.ts:180-210`），
   但用户搜不到 —— 这是设计，不是 bug。反过来，目录里的 ticker 必须被该市场的 `symbols`
   语法接受，否则画图会 `not-covered`（`packages/dsh-invest/src/host/feed/index.ts:793-807`）。
 - 翻页纪律：**必须翻完**；推进用**原始行数**，不是过滤后的有效行数
@@ -236,7 +236,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
   （`integrations/dsh-invest-provider-szse/src/host/catalog.ts:356-367`）。
 - `ticker` 逐字一致：目录、`accepts`、向上游请求用同一个字符串；路由只 `trim()`，
   不替你 uppercase（`packages/dsh-invest/src/host/feed/index.ts:789`；`packages/dsh-invest/src/host/feed/route.ts:219`）。
-- 目录失败不能拖垮 K 线：手写 `VENUE:TICKER` 仍然可用（`packages/dsh-invest/src/host/invest/directory.ts:179-198`）；
+- 目录失败不能拖垮 K 线：手写 `VENUE:TICKER` 仍然可用（`packages/dsh-invest/src/host/invest/directory.ts:180-210`）；
   `/symbols` 失败只让搜索缺失。
 - `mintick` 影响价格轴精度；`/symbols` 剥掉它，`/symbol` 保留
   （`packages/dsh-invest/src/host/feed/route.ts:184-198,209-215`；`packages/dsh-invest/src/client/chart/host-provider.ts:388-407`）。
@@ -249,7 +249,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
 （`packages/dsh-invest/src/shared/invest/manifest.ts:321-325`）。**`VenueDriver` 没有公开导出**：
 `packages/dsh-invest/src/index.ts` 只导出 `BarSource`/`BarPage`/`BarRequest`/`MarketCalendar`/`VenueErrorKind`
 （`packages/dsh-invest/src/index.ts:416-421`）。所以照 binance 的先例结构重述一份同形接口
-（`integrations/dsh-invest-provider-binance/src/host/binance-spot-lake.ts:82-90`）：
+（`integrations/dsh-invest-provider-binance/src/host/binance-spot-lake.ts:83-91`）：
 
 ```ts
 { id, implementation?, marketTypes, kinds,
@@ -280,7 +280,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
    （`packages/dsh-invest/src/shared/invest/validation.ts:242-246`），它不进调度；湖归一化市场读的是
    `driver.bars.calendar`（`packages/dsh-invest/src/host/lake/market.ts:90-112`；
    `packages/dsh-invest/src/host/lake/venues/service.ts:84-99`）。**只写 caps、不给驱动日历 = 把市场当 24x7。**
-   `MarketCalendar.holidays` 要显式列周末（`packages/dsh-invest/src/shared/lake/driver.ts:136-141`，与 feed 的 `clock` 相反）。
+   `MarketCalendar.holidays` 要显式列周末（`packages/dsh-invest/src/shared/lake/driver.ts:143-147`，与 feed 的 `clock` 相反）。
 3. **`map` / `maps` 是热读的唯一身份**（二者只能选一个，`packages/dsh-invest/src/shared/invest/validation.ts:262-297`）：
    `map` 单市场，`maps` 按市场各一份；投影成 `Venue.lake` 后 shared-feed 用它把一次读
    翻成湖序列键（`packages/dsh-invest/src/host/invest/project.ts:182-214`；
