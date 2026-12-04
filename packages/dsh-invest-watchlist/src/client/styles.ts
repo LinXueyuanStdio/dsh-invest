@@ -149,6 +149,35 @@ const CSS = `
   height: 32px;
   padding: 0 8px;
   border-bottom: 1px solid var(--wl-border);
+  /* 窄屏不换行:放不下的右侧按钮由下面的容器查询逐个收起。 */
+  overflow: hidden;
+}
+
+/*
+ * 搜索框优先:宽度先给它,右侧的图标按钮在放不下时让位。
+ */
+.dsh-invest-watchlist-toolbar [data-hotbar-key="search"] {
+  min-width: 120px;
+  flex: 1 1 160px;
+}
+
+/* 从右往左收:列 → 行模式 → 过滤。分组入口占第一行,这里不动。 */
+@container (max-width: 620px) {
+  .dsh-invest-watchlist-toolbar .is-columns-anchor {
+    display: none;
+  }
+}
+
+@container (max-width: 540px) {
+  .dsh-invest-watchlist-toolbar .is-rowmode-anchor {
+    display: none;
+  }
+}
+
+@container (max-width: 460px) {
+  .dsh-invest-watchlist-toolbar .is-filter-anchor {
+    display: none;
+  }
 }
 
 /* 弹层的定位锚:菜单/弹层跟着自己的图标走,不用算面板坐标。 */
@@ -610,6 +639,52 @@ const CSS = `
  * 读屏摘要:Glide 的 canvas 不产出可读文本,行数只能由这里补一条 aria-live。
  * 视觉上隐藏,但保持可访问树里存在(clip 方案比 display:none 可靠)。
  */
+
+/*
+ * 详情面板左上角的关闭按钮:分栏模式下详情组件自带的返回按钮只画在"整页"布局里,
+ * 中等屏幕的分栏没有关闭入口。
+ */
+.dsh-invest-watchlist-detail-dismiss {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wl-text-mute);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-detail-dismiss:hover {
+  background: var(--wl-bg-hover);
+  color: var(--wl-text);
+}
+
+/* 分组标题钉在表头下方(Glide 没有 sticky 行,这里是 DOM 覆盖条)。 */
+.dsh-invest-watchlist-grid-sticky-section {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  background: var(--wl-surface-soft);
+  color: var(--wl-text-mute);
+  font-size: 11px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--wl-border);
+  pointer-events: none;
+}
+
 .dsh-invest-watchlist-grid-caption {
   position: absolute;
   width: 1px;
@@ -2462,6 +2537,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-detail-pane {
+  position: relative;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -2903,7 +2979,7 @@ const CSS = `
   align-items: center;
   gap: 2px;
   min-width: 0;
-  height: 34px;
+  height: 38px;
   padding: 0 8px;
   border-bottom: 1px solid var(--wl-border);
 }

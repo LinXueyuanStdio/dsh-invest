@@ -52,6 +52,9 @@ const CELL_PADDING = 8;
 const LONG_PRESS_MS = 600;
 const LONG_PRESS_SLOP_PX = 8;
 
+/** 表头高度(DataEditor 的 headerHeight,sticky 分组条要从它下面开始)。 */
+const HEADER_HEIGHT = 32;
+
 /** 列宽写回偏好的防抖:拖动时每帧都会回调,不能每帧落一次盘。 */
 const COLUMN_WIDTH_DEBOUNCE_MS = 300;
 
@@ -290,6 +293,26 @@ export function GridTable(props: GridTableProps): ReactElement {
     }
     return out;
   }, [payload, props.rows.length]);
+
+  /*
+   * 上下滚动时把当前分组标题钉在表头下方。Glide 没有 sticky 行,canvas 里也画不出
+   * 跨行覆盖,所以用一个绝对定位的 DOM 条:只从视口顶部往上找最近的 section,
+   * 且只有当那一行**已经滚出视口**时才显示(还在视口里就让它自己画)。
+   */
+  const stickySection = useMemo(() => {
+    const rows = props.rows;
+    if (rows.length === 0) return undefined;
+    const top = Math.max(0, Math.min(visibleRange.y, rows.length - 1));
+    for (let index = top; index >= 0; index -= 1) {
+      const row = rows[index];
+      if (row !== undefined && isSectionRow(row)) {
+        return index < visibleRange.y ? row : undefined;
+      }
+    }
+    return undefined;
+  }, [props.rows, visibleRange.y]);
+
+  const rowHeight = props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT;
 
   const sortKind = sortableKindOf(props.sort?.key);
 
@@ -541,14 +564,21 @@ export function GridTable(props: GridTableProps): ReactElement {
       return undefined;
     },
     rowHeight: props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT,
-    headerHeight: 32,
+    headerHeight: HEADER_HEIGHT,
     rowMarkers: 'none',
     rangeSelect: 'none',
     columnSelect: 'none',
     rowSelect: 'none',
+    // 横向滚动时名称列粘在左侧。
+    freezeColumns: 1,
     theme: fullTheme,
     drawHeader,
-  }), createElement('div', {
+  }),
+  stickySection === undefined ? null : createElement('div', {
+    className: 'dsh-invest-watchlist-grid-sticky-section',
+    style: { top: HEADER_HEIGHT, height: rowHeight },
+  }, `${stickySection.section} (${stickySection.count})`),
+  createElement('div', {
     className: 'dsh-invest-watchlist-grid-caption',
     'aria-live': 'polite',
   }, props.t('surface.count', { n: dataRowCount(props.rows) })));

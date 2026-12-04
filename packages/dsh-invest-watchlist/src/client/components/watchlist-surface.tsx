@@ -2693,7 +2693,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? createElement('div', {
       className: 'dsh-invest-watchlist-detail-pane',
       'data-testid': 'watchlist-detail-pane',
-    }, instrumentDetailNode)
+    },
+    createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-detail-dismiss',
+      'aria-label': t('detail.close'),
+      title: t('detail.close'),
+      onClick: () => { store.select(null); },
+    }, '×'),
+    instrumentDetailNode)
     : null;
 
   /**

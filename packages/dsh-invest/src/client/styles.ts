@@ -15829,6 +15829,8 @@ const CSS = `
   display: flex;
   flex: 1 1 auto;
   align-items: center;
+  /* 左/右翻页与标题作为**一组**居中:< > 紧贴标题两侧,而不是贴到返回/搜索按钮。 */
+  justify-content: center;
   gap: 2px;
   min-width: 0;
   /* 纵向手势给页面滚动;横向手势由 pointer 处理切标的。 */
@@ -15838,7 +15840,8 @@ const CSS = `
 
 .dsh-invest-instrument-identity {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  max-width: 62%;
   flex-direction: column;
   align-items: center;
   justify-content: center;

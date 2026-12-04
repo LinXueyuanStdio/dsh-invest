@@ -26,6 +26,7 @@ export const DICT_ZH = {
   'detail.tab.announcements': '公告',
   'detail.tab.profile': '简况',
   'detail.back': '返回',
+  'detail.close': '关闭详情',
   'detail.search': '搜索标的',
   'detail.prev': '上一个标的',
   'detail.next': '下一个标的',
