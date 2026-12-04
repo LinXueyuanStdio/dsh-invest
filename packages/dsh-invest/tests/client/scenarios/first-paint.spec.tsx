@@ -241,16 +241,15 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
     await microtasks();
   });
 
-  it('数据源失败 → 第一行给引导与设置/刷新,不再有「重试」', async () => {
+  it('数据源失败 → 卡片只说状态与重试', async () => {
     mountServer();
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
+    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '上游超时' }); });
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
-    expect(view.text()).toContain(DICT_ZH['chart.guide.unavailable']);
-    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
+    expect(view.queryAll('.dsh-invest-chart-empty-action').map((button) => button.textContent))
+      .toEqual([DICT_ZH['chart.action.retry']]);
     view.unmount();
   });
 });
@@ -414,9 +413,8 @@ describe('失败面:不留在永恒的转圈', () => {
     await settle();
 
     expect(view.text()).toContain(DICT_ZH['chart.status.initFailed']);
-    // 没有控制器时给的是设置/刷新引导,而不是一个点了没反应的图内重试。
-    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
-    expect(view.text()).toContain(DICT_ZH['chart.notice.initFailed'].replace('{reason}', ''));
+    expect(view.queryAll('.dsh-invest-chart-empty-action').map((button) => button.textContent))
+      .toEqual([DICT_ZH['chart.action.retry']]);
     expect(fake.created).toHaveLength(0);
     view.unmount();
     await microtasks();

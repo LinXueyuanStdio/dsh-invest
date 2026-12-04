@@ -48,7 +48,7 @@ export function apply(ctx: CtxLike): void {
 
 - `ctx.invest.charts` 缺席：记一条 warn 并跳过，不要让整个插件失败。
 - 重复 id：注册抛错；先查是不是 host 半已经注册过同名。
-- `create` 里的上游失败：图表会显示 `数据源不可用`，由宿主路由重试；不要在 provider 里自己轮询。
+- `create` 里的上游失败：图表会显示 `暂时没有数据`，由宿主路由与图表页自己退避重试；不要在 provider 里自己轮询。
 - 注册要挂在 `ctx.effect` 或 `inject` 回调的 disposer 上，HMR 后不能重复注册。
 
 ## 验证
