@@ -494,7 +494,14 @@ async function main() {
     // Key 只经启动环境传给宿主,不写进 profile/设置文件。
     run(DSH, ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
     // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
-    run(DSH, ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
+    // 没有凭据就不装:它的 native 包在 Linux 上缺二进制(4.5.0 只发了 darwin/win32),
+    // 装进 profile 会让宿主在加载插件时整个起不来;对应套件本来也会被 plan 跳过。
+    const hasLongbridge =
+      ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') !== '' && (process.env.LONGBRIDGE_CLIENT_ID ?? '') !== '')
+      || (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') !== '';
+    if (hasLongbridge) {
+      run(DSH, ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
+    }
     // TuShare:Token 只经启动环境传给宿主,不写进 profile/设置文件。
     run(DSH, ['plugin', '--profile', 'web', 'add', TUSHARE_DIR], { env });
     // Infoway:API Key 只经启动环境传给宿主(INFOWAY_API_KEY),不写进 profile/设置文件。
