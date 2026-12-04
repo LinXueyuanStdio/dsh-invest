@@ -257,9 +257,10 @@ function Chart(props: {
         </div>
       )}
       <div className="dsh-invest-intraday-time" aria-hidden="true">
-        {timeline.labels.map((label) => (
+        {timeline.labels.map((label, index) => (
           <span
             key={`${label.ratio}-${label.text}`}
+            data-minor={index % 2 === 1 ? '1' : undefined}
             style={{
               left: `${(xOf(label.ratio) / W) * 100}%`,
               transform: label.ratio > 0.98 ? 'translateX(-100%)' : label.ratio < 0.02 ? 'none' : 'translateX(-50%)',

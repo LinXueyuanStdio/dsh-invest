@@ -5069,6 +5069,7 @@ const CSS = `
 }
 
 .dsh-invest-intraday {
+  container-type: inline-size;
   /* 图表是深色画布；宿主页面可能是浅色，标签令牌在深色底上会变成近黑。
      这里把图表自己的调色板钉在视图作用域内，视图内所有 var(--dsw-alias-*) 都用它。 */
   --dsw-alias-bg-primary: #0b0e14;
@@ -5365,6 +5366,37 @@ const CSS = `
 
   .dsh-invest-intraday-tip {
     font-size: 10px;
+  }
+}
+
+/*
+ * 详情页（整页/分栏）不套 dsh-invest-chart 容器，但有同样窄的 stage。
+ * 视图自己就是容器，所以窄档规则按它自己的 inline-size 生效。
+ */
+@container (max-width: 420px) {
+  .dsh-invest-intraday-mode {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+
+  .dsh-invest-intraday-venue {
+    display: none;
+  }
+
+  .dsh-invest-intraday-facts > span:nth-child(n + 5) {
+    display: none;
+  }
+
+  .dsh-invest-intraday-time > span[data-minor='1'] {
+    display: none;
+  }
+
+  .dsh-invest-intraday-footer {
+    display: none;
+  }
+
+  .dsh-invest-intraday-plot-axis {
+    font-size: 9.5px;
   }
 }
 
