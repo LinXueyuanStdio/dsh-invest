@@ -41,6 +41,14 @@ export function gridHead(page: Page): Locator {
   return grid(page).locator('table[role="grid"] thead tr');
 }
 
+/** 真画表格的那块 canvas 的盒子；坐标要落在这上面，容器可能还有边框/内边距。 */
+export async function canvasBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
+  const canvas = grid(page).locator('canvas[data-testid="data-grid-canvas"]').first();
+  const box = await canvas.boundingBox();
+  if (box === null) throw new Error('自选表 canvas 不可见');
+  return box;
+}
+
 /** `data-grid` 的投影：列宽、行高、分组标题行下标。 */
 export interface GridLayout {
   readonly columns: ReadonlyArray<{ readonly id: string; readonly width: number }>;
@@ -128,8 +136,7 @@ export async function scrollGridBottom(page: Page): Promise<void> {
 
 /** 一行的中心坐标；`index` 是表格行号（含分组标题行）。 */
 export async function rowCenter(page: Page, index: number): Promise<{ x: number; y: number }> {
-  const box = await grid(page).boundingBox();
-  if (box === null) throw new Error('自选表不可见');
+  const box = await canvasBox(page);
   const { rowHeight } = await gridLayout(page);
   return {
     x: box.x + 60,
@@ -150,8 +157,9 @@ export async function clickRowIn(page: Page, panel: Locator, text: string): Prom
   const id = await cell.getAttribute('data-testid');
   const index = Number(id?.slice(id.lastIndexOf('-') + 1));
   if (!Number.isFinite(index)) throw new Error(`找不到含「${text}」的行`);
-  const box = await table.boundingBox();
-  if (box === null) throw new Error('自选表不可见');
+  const canvas = table.locator('canvas[data-testid="data-grid-canvas"]').first();
+  const box = await canvas.boundingBox();
+  if (box === null) throw new Error('自选表 canvas 不可见');
   const raw = await table.getAttribute('data-grid');
   if (raw === null) throw new Error('自选表没有 data-grid');
   const { rowHeight } = JSON.parse(raw) as GridLayout;
@@ -160,8 +168,7 @@ export async function clickRowIn(page: Page, panel: Locator, text: string): Prom
 
 /** 点表头（按列 id 算 x；表头也是 canvas）。 */
 export async function clickHeader(page: Page, columnId: string): Promise<void> {
-  const box = await grid(page).boundingBox();
-  if (box === null) throw new Error('自选表不可见');
+  const box = await canvasBox(page);
   const layout = await gridLayout(page);
   let x = 0;
   for (const column of layout.columns) {
@@ -176,8 +183,7 @@ export async function clickHeader(page: Page, columnId: string): Promise<void> {
 
 /** 拖某一列的右边界改变列宽（表头是 canvas，只有坐标）。 */
 export async function resizeColumn(page: Page, columnId: string, deltaX: number): Promise<void> {
-  const box = await grid(page).boundingBox();
-  if (box === null) throw new Error('自选表不可见');
+  const box = await canvasBox(page);
   const layout = await gridLayout(page);
   let x = 0;
   for (const column of layout.columns) {

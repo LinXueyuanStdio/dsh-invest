@@ -237,7 +237,8 @@ function stateOf(fetchImpl: SourcesFetch | undefined): TransportState {
 export async function loadSourceRows(fetchImpl?: SourcesFetch): Promise<SourceRowsLoad> {
   const state = stateOf(fetchImpl);
   if (state.snapshot !== undefined && Date.now() - state.snapshot.at < SOURCES_FRESH_MS) {
-    return { ...state.snapshot, fromCache: true };
+    // 与 HTTP 的 max-age=60 同义：窗口内的快照就是当前结果，不是「退回旧数据」。
+    return { ...state.snapshot, fromCache: false };
   }
   if (state.inflight !== undefined) return state.inflight;
   const pending = (async (): Promise<SourceRowsLoad> => {
