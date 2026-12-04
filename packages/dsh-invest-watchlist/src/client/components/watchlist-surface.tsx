@@ -790,7 +790,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const instance = detailFace.create({
       persistKey: 'watchlist',
       variant: 'pane',
-      chrome: { back: true, search: true, pager: false },
+      chrome: { back: true, search: true, pager: true },
       upColor: detailUpColor,
       downColor: detailDownColor,
       onSelect: (target) => { detailHandlers.current.select(target.instrumentId); },
@@ -2709,15 +2709,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? createElement('div', {
       className: 'dsh-invest-watchlist-detail-pane',
       'data-testid': 'watchlist-detail-pane',
-    },
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-detail-dismiss',
-      'aria-label': t('detail.close'),
-      title: t('detail.close'),
-      onClick: () => { store.select(null); },
-    }, '×'),
-    instrumentDetailNode)
+    }, instrumentDetailNode)
     : null;
 
   /**
