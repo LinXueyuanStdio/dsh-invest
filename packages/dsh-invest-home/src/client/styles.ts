@@ -8,7 +8,8 @@
  *  3. 响应式走容器查询,不用视口 media —— 面板宽度跟随侧栏折叠/拖拽,而视口不动。
  *
  * 页头的滚动淡出与粘滞是**纯 CSS 变量**驱动的:滚动处理器只写 `--home-scroll` / `--home-fade`
- * 与 `data-scrolled`,不触发 React 重渲染。这样滚动时不会因为重画 tab 内容而掉帧。
+ * 与 `data-scrolled`,不触发 React 重渲染。两个变量写在页头自己身上(`scroll.ts` 的
+ * `applyHeaderScroll`)—— 它们会被后代继承,写在滚动容器上会让整页跟着重算样式。
  *
  * @module dsh-invest-home/client/styles
  */

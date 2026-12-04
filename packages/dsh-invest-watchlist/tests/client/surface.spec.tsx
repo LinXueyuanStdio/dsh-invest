@@ -2521,7 +2521,7 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('浏览列表:滚动到底自动追加渲染窗口,接近已加载末尾时预取下页', async () => {
+  it('浏览列表:只画视口附近的行,滚到末尾再按偏移预取下一页', async () => {
     const rows = Array.from({ length: 700 }, (_, index) => ({
       venue: 'binance',
       market: 'spot',
@@ -2545,29 +2545,44 @@ describe('批量加入', () => {
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
     const list = document.querySelector('[data-testid="add-list"]') as HTMLElement;
     const rowsNow = (): number => document.querySelectorAll('.dsh-invest-watchlist-add-row').length;
-    // 首屏只渲染前 40 个,但第一页 500 行已经取回。
+    const rowTexts = (): string[] => [...document.querySelectorAll('.dsh-invest-watchlist-add-row')]
+      .map((one) => one.textContent ?? '');
+    // 首屏只取 120 行,画的是一屏的量(jsdom 没有布局,按兜底 40 行)。
     expect(rowsNow()).toBe(40);
     expect(fake.calls.filter((call) => call.url.includes('/catalog/search'))[0]?.url)
-      .toBe('/dsh-invest/catalog/search?q=&limit=500');
+      .toBe('/dsh-invest/catalog/search?q=&limit=120');
 
-    // 滚到底:渲染窗口 +60,已加载的数据还够撑一屏,不该再发请求。
+    /*
+     * jsdom 没有布局:把列表与行块的位置补成真实浏览器里的关系 —— 行块在滚动内容
+     * 顶部下方 30px,视口 600px。行块顶边随滚动上移,滚动距离与它相消。
+     */
     Object.defineProperty(list, 'clientHeight', { configurable: true, value: 600 });
-    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 2_000 });
-    Object.defineProperty(list, 'scrollTop', { configurable: true, value: 1_500 });
-    await flush(() => { list.dispatchEvent(new Event('scroll')); });
-    expect(rowsNow()).toBe(100);
-
-    // 一直滚到已加载行数的末尾:预取下一页,偏移就是上一页的行数。
-    await flush(async () => {
-      for (let step = 0; step < 8; step += 1) {
-        list.dispatchEvent(new Event('scroll'));
-        await new Promise((resolve) => { setTimeout(resolve, 0); });
-      }
+    const rowsBox = list.querySelector('.dsh-invest-watchlist-add-rows') as HTMLElement;
+    const rect = (top: number): DOMRect => ({
+      top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}),
+    }) as DOMRect;
+    Object.defineProperty(list, 'getBoundingClientRect', { configurable: true, value: () => rect(0) });
+    Object.defineProperty(rowsBox, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => rect(30 - list.scrollTop),
     });
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+
+    // 滚到 1500px:窗口跟着走,只画视口附近那一段;已加载的行还够,不该再发请求。
+    list.scrollTop = 1_500;
+    await flush(() => { list.dispatchEvent(new Event('scroll')); });
+    expect(rowsNow()).toBeGreaterThan(10);
+    expect(rowsNow()).toBeLessThan(40);
+    expect(rowTexts()[0]).not.toContain('C0000');
+
+    // 滚到已加载行数的末尾:预取下一页,偏移是上一页真正返回的行数。
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 120 * 58 + 30 });
+    list.scrollTop = 120 * 58 + 30 - 600;
+    await flush(async () => {
+      list.dispatchEvent(new Event('scroll'));
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    });
     const searches = fake.calls.filter((call) => call.url.includes('/catalog/search'));
     expect(searches.some((call) => call.url.includes('offset=500'))).toBe(true);
-    expect(rowsNow()).toBeGreaterThan(100);
     view.unmount();
   });
 

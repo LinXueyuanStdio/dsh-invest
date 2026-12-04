@@ -18305,7 +18305,10 @@ const CSS = `
     padding: 12px;
   }
 
-  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-row,
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-rows {
+    --wl-add-row-h: 48px;
+  }
+
   .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-venue {
     min-height: 48px;
   }
@@ -18557,11 +18560,20 @@ const CSS = `
   font-size: 11px;
 }
 
+/*
+ * 虚拟滚动的内容块:上下留白撑出整份已加载数据的高度,里面只放视口附近的行。
+ * 行高必须固定 —— 留白高度按它算,行高变了窗口就会错位。
+ */
+.dsh-invest-watchlist-add-rows {
+  --wl-add-row-h: 58px;
+}
+
 .dsh-invest-watchlist-add-row {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 58px;
+  height: var(--wl-add-row-h, 58px);
   padding: 6px 8px;
   border-radius: 6px;
   cursor: default;
