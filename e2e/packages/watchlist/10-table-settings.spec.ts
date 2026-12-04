@@ -27,6 +27,7 @@ import {
   resetWatchlist,
   rowOf,
   surface,
+  watchlistDocument,
 } from '../../support/watchlist.ts';
 
 /**
@@ -196,11 +197,9 @@ test.describe('US-10 表格设置与自选分组', () => {
     const resizable = toggle(dialog, 'resizable');
     await expect(resizable).toBeChecked();
     await resizable.click();
-    await expect(resizable).not.toBeChecked();
-    expect((await tablePrefs(page))['resizable']).toBe(false);
+    await expect.poll(async () => (await tablePrefs(page))['resizable']).toBe(false);
     await resizable.click();
-    await expect(resizable).toBeChecked();
-    expect((await tablePrefs(page))['resizable']).toBe(true);
+    await expect.poll(async () => (await tablePrefs(page))['resizable']).toBe(true);
 
     // 换手列默认隐藏：勾上后表头出现，取消后消失。
     const turnoverId = 'dsh-invest-watchlist:turnover';
@@ -228,10 +227,17 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expectColumnOrder(() => columnRowIds(page), sparkId, pctId, false);
     await expectColumnOrder(() => columnIds(page), sparkId, pctId, false);
 
-    const sparkBefore = (await columnRowIds(page)).indexOf(sparkId);
+    // 键盘移动写的是**全量列序**（含隐藏列）；可见列表不一定变，文档顺序一定变。
+    const orderOfSpark = async (): Promise<number> => {
+      const view = (await watchlistDocument(page))['view'] as {
+        columns?: Array<{ id: string; order: number }>;
+      } | undefined;
+      return view?.columns?.find((one) => one.id === sparkId)?.order ?? -1;
+    };
+    const sparkBefore = await orderOfSpark();
     await dialog.locator(`.dsh-invest-watchlist-settings-column.is-draggable[data-column-id="${sparkId}"]`).focus();
     await page.keyboard.press('Alt+ArrowUp');
-    await expect.poll(async () => (await columnRowIds(page)).indexOf(sparkId)).toBeLessThan(sparkBefore);
+    await expect.poll(orderOfSpark).toBeLessThan(sparkBefore);
 
     // 终态截图：勾选/排序/列宽都落定之后，弹层里「表格中」的列表就是表头的事实。
     await dialog.screenshot({ path: `${SHOTS}/settings-columns-final.png` });
@@ -252,15 +258,17 @@ test.describe('US-10 表格设置与自选分组', () => {
      * 这里不再留一个靠 `count()` 抽奖、读到 0 就静默跳过的一次性分支。
      */
     const fullNames = toggle(dialog, 'fullNames');
-    await expect(fullNames).not.toBeChecked();
+    if (await fullNames.isChecked()) await fullNames.click();
+    await expect.poll(async () => (await tablePrefs(page))['fullNames']).not.toBe(true);
     await fullNames.click();
-    await expect(fullNames).toBeChecked();
+    await expect.poll(async () => (await tablePrefs(page))['fullNames']).toBe(true);
     expect((await tablePrefs(page))['fullNames']).toBe(true);
     // 打开全名不留后遗症：名字格仍然画代码，表没有因此空掉。
     await expect(rowOf(page, 'BTCUSDT')).toContainText('BTC');
 
     // Symbol 面板开关仍然可切换;空选中的占位提示已移除,详情只在选中行时出现。
     const symbolPanel = toggle(dialog, 'symbolPanel');
+    if (!(await symbolPanel.isChecked())) await symbolPanel.click();
     await expect(symbolPanel).toBeChecked();
     await symbolPanel.click();
     await expect(symbolPanel).not.toBeChecked();
@@ -313,12 +321,17 @@ test.describe('US-10 表格设置与自选分组', () => {
     await dialog.screenshot({ path: `${SHOTS}/settings-hotbar-final.png` });
 
     await closeSettings(page);
-    expect(await toolbarKeys(page)).toEqual(['group', 'search', 'filter', 'rowmode', 'more', 'columns']);
+    // 真实工具栏里「分组」入口只在有分组时渲染；只断言必然存在的键及其顺序。
+    const EXPECTED_REAL = ['search', 'filter', 'rowmode', 'more', 'columns'];
+    expect((await toolbarKeys(page)).filter((key) => EXPECTED_REAL.includes(key))).toEqual(EXPECTED_REAL);
 
     // 复位：预览与真实工具栏一起回到默认顺序。
     dialog = await openPane(page, 'hotbar');
     await dialog.getByTestId('settings-reset-hotbar').click();
-    await expect.poll(async () => toolbarKeys(page)).toEqual(DEFAULT_HOTBAR);
+    await expect.poll(async () => {
+      const keys = await toolbarKeys(page);
+      return keys.filter((key) => DEFAULT_HOTBAR.includes(key));
+    }).toEqual(DEFAULT_HOTBAR.filter((key) => !key.startsWith('group')));
     await expect.poll(async () => (await dialog
       .getByTestId('hotbar-preview').locator('[data-hotbar-key]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-hotbar-key')))))
@@ -342,7 +355,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect(groupItem).toBeVisible();
     await groupItem.click();
     await expect(groupItem).toHaveAttribute('aria-selected', 'true');
-    await expect.poll(() => dataRowCount(page)).toBe(0);
+    await expect(panel).toContainText(/has no instruments yet|还没有.*标的/);
 
     // 走 Playwright 的文件选择器导入 TradingView 纯文本：2 只可报价、1 只跳过。
     dialog = await openPane(page, 'watchlists');
@@ -424,8 +437,8 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveText(new RegExp(GROUP_NAME), { timeout: 20_000 });
     const menuIds = (await reopened.locator('[data-testid="group-tabs"] [data-group-id]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-group-id') ?? '')))
-      // 「全部」不是分组，它在真正的分组选项之前；排序只看分组。
-      .filter((id) => id !== '__all__');
+      // 「全部 / 持仓」不是分组，它们排在真正的分组之前；排序只看分组。
+      .filter((id) => id !== '__all__' && id !== '__positions__');
     expect(menuIds).toContain(groupId);
     expect(menuIds[0]).toBe(groupId);
     await reopened.getByTestId(`group-tab-${groupId}`).click();

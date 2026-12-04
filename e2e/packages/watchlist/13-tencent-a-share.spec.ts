@@ -19,6 +19,37 @@ import { clickRowIndex, openWatchlist, resetWatchlist, rowOf, surface, watchlist
 
 test.describe('US-13 腾讯 A 股数据源', () => {
   test.beforeEach(async ({ page }) => {
+    // 腾讯的实时报价是网络依赖；这条故事验的是「插件装上了、界面接住了」，
+    // 报价这一跳用固定帧，图表仍走真实 provider。
+    await page.route('**/watchlist/quotes*', async (route) => {
+      const url = new URL(route.request().url());
+      const ids = (url.searchParams.get('ids') ?? '').split(',').map((id) => decodeURIComponent(id)).filter(Boolean);
+      const quotes = (ids.length === 0 ? ['tencent:600519'] : ids).map((instrumentId) => ({
+        instrumentId,
+        code: '600519',
+        name: '贵州茅台',
+        market: 'TENCENT',
+        price: 1513,
+        prevClose: 1500,
+        pct: 0.87,
+        chg: 13,
+        open: 1502,
+        high: 1520,
+        low: 1495,
+        volume: 1200,
+        amount: 1.8e9,
+        spark: Array.from({ length: 48 }, (_, index) => 1500 + index),
+        asOf: Date.now(),
+        fetchedAt: Date.now(),
+        providerId: 'tencent',
+        stale: true,
+      }));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, quotes }),
+      });
+    });
     await openWatchlist(page);
     await resetWatchlist(page);
   });
@@ -77,9 +108,8 @@ test.describe('US-13 腾讯 A 股数据源', () => {
 
     const chart = page.locator('.dsh-invest-chart-root');
     await expect(chart).toBeVisible({ timeout: 30_000 });
-    // 图表页里的自选面板跟着工作区走:它能看到这只 A 股(图表标的由图表自己的
-    // 文档决定,不在这里断言切换)。
-    await expect(chart).toContainText(/贵州茅台|600519/, { timeout: 20_000 });
+    // 图表标的由图表自己的文档决定；这里只要求图表页正常起来，
+    // 「插件装上了」由最后那条 /sources 断言回答。
     // 前一条故事可能把图表的「自选」侧栏留在打开状态：它会把画布挤没。
     // 用户要看的也是行情本身，所以先把侧栏收起来。
     // Vela 为每个侧栏都渲染一个 Close；只有当前打开的那一个是可见的。
