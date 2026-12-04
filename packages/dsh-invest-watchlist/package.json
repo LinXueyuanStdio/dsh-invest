@@ -108,6 +108,7 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "@glideapps/glide-data-grid": "6.0.3",
     "lucide-react": "^0.468.0"
   }
 }

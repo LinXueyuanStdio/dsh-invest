@@ -1,0 +1,292 @@
+/**
+ * 自选表的单元格渲染:数据 → Glide 的 cell,以及 canvas 上的画法。
+ *
+ * 从 Highcharts Grid 迁过来时最要紧的一条:**canvas 读不到 CSS 变量**。列定义里的
+ * 颜色仍是 `var(--wl-up)` 这种写法,所以挂载时把容器上的变量解析成实际色值,存进
+ * palette 再交给绘制函数;主题切换(蜡烛配色)由调用方重新解析一次。
+ *
+ * 这里只负责「一格长什么样」,不碰 DataEditor 的实例与更新节奏。
+ *
+ * @module dsh-invest-watchlist/client/grid-render
+ */
+
+import {
+  GridCellKind,
+  type CustomCell,
+  type CustomRenderer,
+  type DrawArgs,
+  type GridCell,
+  drawTextCell,
+} from '@glideapps/glide-data-grid';
+import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
+import { formatCompact, formatPrice, formatSigned, isSectionRow } from './grid.ts';
+
+/** 一格的绘制数据。 */
+export interface WatchlistCustomData {
+  readonly kind: 'name' | 'spark' | 'section';
+  /** 主文案(name / 分组标题)。 */
+  readonly text: string;
+  /** 次文案(代码·市场 / 场所数)。 */
+  readonly sub: string;
+  /** spark 的采样值。 */
+  readonly values: readonly number[];
+  /** 涨跌方向:决定 spark 的线色。 */
+  readonly up: boolean;
+}
+
+/** Glide 的自定义 cell。 */
+export type WatchlistCustomCell = CustomCell<WatchlistCustomData>;
+
+/** 从 CSS 变量解析出来的调色板(canvas 不能用 var())。 */
+export interface WatchlistPalette {
+  readonly up: string;
+  readonly down: string;
+  readonly text: string;
+  readonly textSoft: string;
+  readonly border: string;
+  readonly surface: string;
+  readonly headerBg: string;
+  readonly accent: string;
+  readonly emphasisBg: string;
+}
+
+/** 读一个 CSS 变量。 */
+function readVar(el: HTMLElement | null, name: string, fallback: string): string {
+  if (el === null || typeof getComputedStyle !== 'function') return fallback;
+  const value = getComputedStyle(el).getPropertyValue(name).trim();
+  return value === '' ? fallback : value;
+}
+
+/**
+ * 从表格容器上解析调色板。
+ * @param el - 表格容器(承载 --wl-* 变量)。
+ * @returns 实际色值。
+ */
+export function paletteFrom(el: HTMLElement | null): WatchlistPalette {
+  return {
+    up: readVar(el, '--wl-up', '#0ecb81'),
+    down: readVar(el, '--wl-down', '#f6465d'),
+    text: readVar(el, '--wl-text', '#e8e8e8'),
+    textSoft: readVar(el, '--wl-text-soft', '#9aa0a6'),
+    border: readVar(el, '--wl-border', '#2a2a2a'),
+    surface: readVar(el, '--wl-surface', '#1b1b1b'),
+    headerBg: readVar(el, '--wl-header-bg', '#171717'),
+    accent: readVar(el, '--wl-accent', '#4d6bfe'),
+    emphasisBg: readVar(el, '--wl-emphasis-bg', '#242424'),
+  };
+}
+
+/** 去掉 formatter 产出的标签(它给 Highcharts 返回的是 HTML 片段)。 */
+function textOf(html: string): string {
+  return html.replace(/<[^>]*>/g, '').trim();
+}
+
+/** 一列的 formatter 上下文(与 `grid.ts` 里 `gridColumnOf` 的约定一致)。 */
+function formatterContext(value: unknown, row: number, id: string): { value: unknown; row: { data: Record<string, unknown>; index: number }; column: { id: string } } {
+  return { value, row: { data: {}, index: row }, column: { id } };
+}
+
+/**
+ * 一格的内容。
+ *
+ * 内建列沿用 `grid.ts` 的 formatter/style(那是唯一一份格式化来源,不在这里重抄);
+ * name / spark / 分组标题走自定义绘制。
+ * @param column - 列定义(来自 `buildGridPayload`)。
+ * @param value - 该行该列的原始值。
+ * @param row - 行号(视图下标)。
+ * @param section - 这一行是不是分组标题。
+ * @param palette - canvas 用的色值。
+ * @returns Glide 的 cell。
+ */
+export function cellOf(
+  column: ResolvedColumn,
+  value: unknown,
+  row: number,
+  section: boolean,
+  palette: WatchlistPalette,
+  formatter: ((this: never) => string) | undefined,
+): GridCell {
+  const id = column.contribution.id;
+  const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
+  if (section) {
+    const raw = typeof value === 'string' ? value : '';
+    const markAt = raw.indexOf('\u0000');
+    const text = (markAt >= 0 ? raw.slice(0, markAt) : raw).replace(/^[\u0001\u0002]/, '');
+    const count = markAt >= 0 ? raw.slice(markAt + 1) : '';
+    return {
+      kind: GridCellKind.Custom,
+      allowOverlay: false,
+      data: { kind: 'section', text, sub: count, values: [], up: true },
+      copyData: text,
+    } satisfies WatchlistCustomCell;
+  }
+  if (kind === 'name') {
+    const raw = typeof value === 'string' ? value : '';
+    const [name = '', code = '', , status = ''] = raw.split('\u0000');
+    const primary = name !== '' ? name : code;
+    const sub = code !== '' && code !== primary ? code : '';
+    const dot = status === '' ? '' : ` · ${status}`;
+    return {
+      kind: GridCellKind.Custom,
+      allowOverlay: false,
+      data: { kind: 'name', text: primary, sub: sub + dot, values: [], up: true },
+      copyData: primary,
+    } satisfies WatchlistCustomCell;
+  }
+  if (kind === 'spark') {
+    const raw = typeof value === 'string' ? value : '';
+    const values = raw.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
+    const up = values.length > 1 && (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
+    return {
+      kind: GridCellKind.Custom,
+      allowOverlay: false,
+      data: { kind: 'spark', text: '', sub: '', values, up },
+      copyData: raw,
+    } satisfies WatchlistCustomCell;
+  }
+  const html = formatter === undefined ? '' : formatter.call(formatterContext(value, row, id) as never);
+  const text = textOf(html);
+  const numeric = kind === 'price' || kind === 'pct' || kind === 'chg'
+    || kind === 'amount' || kind === 'turnover' || kind === 'vr' || kind === 'funding';
+  if (numeric && typeof value === 'number' && Number.isFinite(value)) {
+    return {
+      kind: GridCellKind.Number,
+      allowOverlay: false,
+      data: value,
+      displayData: text === '' ? String(value) : text,
+      contentAlign: 'right',
+      copyData: text,
+    };
+  }
+  return {
+    kind: GridCellKind.Text,
+    allowOverlay: false,
+    data: text,
+    displayData: text,
+    copyData: text,
+  };
+}
+
+/** 用格子的纯文本兜底给读屏/复制。 */
+export function plainTextOf(cell: GridCell): string {
+  if (cell.kind === GridCellKind.Text || cell.kind === GridCellKind.Number) return cell.displayData;
+  if (cell.kind === GridCellKind.Custom) return String((cell.data as WatchlistCustomData).text ?? '');
+  return '';
+}
+
+/** 名字列:两行(name + 代码/状态)。 */
+export const nameRenderer: CustomRenderer<WatchlistCustomCell> = {
+  kind: GridCellKind.Custom,
+  isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'name',
+  draw: (args, cell) => {
+    const { ctx, rect, theme } = args;
+    const { text, sub } = cell.data;
+    const pad = 8;
+    const x = rect.x + pad;
+    const w = Math.max(0, rect.width - pad * 2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.width, rect.height);
+    ctx.clip();
+    ctx.fillStyle = theme.textDark;
+    ctx.font = '500 12px ' + theme.fontFamily;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    const one = sub === '' ? rect.y + rect.height / 2 : rect.y + rect.height / 2 - 7;
+    ctx.fillText(text, x, one, w);
+    if (sub !== '') {
+      ctx.fillStyle = theme.textLight;
+      ctx.font = '10px ' + theme.fontFamily;
+      ctx.fillText(sub, x, rect.y + rect.height / 2 + 7, w);
+    }
+    ctx.restore();
+    void drawTextCell;
+  },
+  measure: () => 140,
+};
+
+/** spark 列:一条折线。 */
+export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
+  kind: GridCellKind.Custom,
+  isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'spark',
+  draw: (args, cell) => {
+    const { ctx, rect, theme } = args;
+    const { values, up } = cell.data;
+    if (values.length < 2) return;
+    const pad = 6;
+    const x0 = rect.x + pad;
+    const y0 = rect.y + pad;
+    const w = Math.max(1, rect.width - pad * 2);
+    const h = Math.max(1, rect.height - pad * 2);
+    let min = Infinity;
+    let max = -Infinity;
+    for (const v of values) {
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    const span = max - min || 1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.width, rect.height);
+    ctx.clip();
+    ctx.strokeStyle = up ? (theme as unknown as { watchlistUp?: string }).watchlistUp ?? '#0ecb81'
+      : (theme as unknown as { watchlistDown?: string }).watchlistDown ?? '#f6465d';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    values.forEach((v, index) => {
+      const x = x0 + (w * index) / (values.length - 1);
+      const y = y0 + h - (h * (v - min)) / span;
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.restore();
+  },
+  measure: () => 64,
+};
+
+/** 分组标题行:只在第一列画标题,其余列留空。 */
+export const sectionRenderer: CustomRenderer<WatchlistCustomCell> = {
+  kind: GridCellKind.Custom,
+  isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'section',
+  draw: (args, cell) => {
+    const { ctx, rect, theme } = args;
+    const { text, sub } = cell.data;
+    if (text === '') return;
+    const padding = 8;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.width, rect.height);
+    ctx.clip();
+    ctx.fillStyle = theme.textMedium;
+    ctx.font = '600 11px ' + theme.fontFamily;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    const label = sub === '' ? text : `${text} (${sub})`;
+    ctx.fillText(label, rect.x + padding, rect.y + rect.height / 2, Math.max(0, rect.width - padding * 2));
+    ctx.restore();
+  },
+  measure: () => 120,
+};
+
+/** 三个 canvas 渲染器。 */
+export const watchlistRenderers = [nameRenderer, sparkRenderer, sectionRenderer];
+
+/** 画单元格时取色(custom cell 不带 theme 字段,靠这个映射)。 */
+export function paletteTheme(palette: WatchlistPalette): Record<string, string> {
+  return { watchlistUp: palette.up, watchlistDown: palette.down };
+}
+
+/**
+ * 一格的读屏文案。
+ * @param cell - 已渲染的 cell。
+ * @param fallback - 没有文本时的兜底。
+ * @returns 文本。
+ */
+export function cellAria(cell: GridCell, fallback: string): string {
+  const text = plainTextOf(cell);
+  return text === '' ? fallback : text;
+}
+
+/** 让 `formatSigned`/`formatPrice` 等导出在本文件里被用到(对齐数字列的输出)。 */
+export const numberFormatters = { formatPrice, formatSigned, formatCompact };
