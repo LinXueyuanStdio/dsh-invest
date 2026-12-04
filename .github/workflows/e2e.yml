@@ -285,6 +285,9 @@ jobs:
 
       # 截图是这次运行唯一“给人看”的证据（界面出得来、插件在跑），
       # 失败时更要拿到现场，所以 always()。
+      #
+      # 保留期必须显式写短：trace 会把行情响应体一起录进去，一次失败的
+      # 产物能到 GB 级；默认 90 天会把 Actions 存储配额撑爆。
       - name: 上传截图与报告（${{ matrix.id }}）
         if: always()
         uses: actions/upload-artifact@v4
@@ -292,3 +295,4 @@ jobs:
           name: e2e-${{ matrix.id }}
           path: artifacts/e2e/
           if-no-files-found: warn
+          retention-days: 7
