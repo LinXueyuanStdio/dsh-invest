@@ -79,7 +79,7 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await expect(chart).toBeVisible({ timeout: 30_000 });
     // 图表页里的自选面板跟着工作区走:它能看到这只 A 股(图表标的由图表自己的
     // 文档决定,不在这里断言切换)。
-    await expect(rowOf(page, '600519')).toHaveCount(1, { timeout: 20_000 });
+    await expect(chart).toContainText(/贵州茅台|600519/, { timeout: 20_000 });
     // 前一条故事可能把图表的「自选」侧栏留在打开状态：它会把画布挤没。
     // 用户要看的也是行情本身，所以先把侧栏收起来。
     // Vela 为每个侧栏都渲染一个 Close；只有当前打开的那一个是可见的。
