@@ -1,0 +1,118 @@
+/**
+ * 用户故事 12：真实模型调用 + 周期自动刷新。
+ *
+ * 这个用例**必须**有宿主模型凭据：
+ *   DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
+ *   DSH_E2E_PATH=e2e/packages/watchlist/12-dynamic-model-cycle.spec.ts pnpm run e2e:run
+ *
+ * 它先用真实模型创建动态分组，再把 intervalSec 改成 60、lastRunAt 拨到过期，
+ * 证明自动更新真的会跑一次；然后点刷新证明手动路径也能调模型。
+ */
+
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { openWatchlist, surface } from './helpers.ts';
+
+interface Doc {
+  groups: Array<{
+    id: string;
+    name: string;
+    dynamic?: {
+      lastRunAt?: number;
+      intervalSec?: number;
+      autoRefresh?: boolean;
+      lastStatus?: string;
+      sources?: string[];
+    };
+  }>;
+  items: Array<{ groupId: string; instrumentId: string }>;
+}
+
+function workspaceFile(): string {
+  const workspace = process.env.DSH_E2E_WORKSPACE;
+  if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+  return join(workspace, '.dsh', 'invest', 'watchlist.json');
+}
+
+function readDoc(): Doc {
+  return JSON.parse(readFileSync(workspaceFile(), 'utf8')) as Doc;
+}
+
+async function chooseDynamic(page: import('@playwright/test').Page, groupId: string): Promise<void> {
+  const panel = surface(page);
+  const item = panel.locator(`[data-group-id="${groupId}"]`);
+  await expect(item).toBeVisible();
+  await item.click();
+  await expect(panel.getByTestId('dynamic-bar')).toBeVisible();
+}
+
+test.describe('US-12 动态分组模型与周期更新', () => {
+  test.skip(process.env.DSH_E2E_REAL_MODEL !== '1', '需要真实模型凭据;设置 DSH_E2E_REAL_MODEL=1');
+  test.setTimeout(180_000);
+
+  test('真实模型创建分组;周期到期自动跑一次;手动刷新再跑一次', async ({ page }, testInfo) => {
+    await openWatchlist(page);
+    const panel = surface(page);
+
+    // 1. 用真实宿主模型创建动态分组。
+    await panel.getByTestId('group-create').click();
+    await page.getByRole('menuitem', { name: /动态|dynamic/i }).click();
+    const dialog = page.getByTestId('dynamic-dialog');
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByTestId('dynamic-prompt').fill('选出 24h 成交额前 3 的标的');
+    // e2e 用 Hyperliquid：Binance 公共端点在测试机上经常 418，换一个真实源仍走完整链路。
+    await dialog.getByTestId('dynamic-source-binance').uncheck();
+    await dialog.getByTestId('dynamic-source-hyperliquid').check();
+    await expect(dialog.getByTestId('dynamic-model').locator('option')).not.toHaveCount(0, { timeout: 15_000 });
+    const accountModel = dialog.getByTestId('dynamic-model').locator('option[value^="deepseek-account::"]').first();
+    if (await accountModel.count()) {
+      await dialog.getByTestId('dynamic-model').selectOption(await accountModel.getAttribute('value') as string);
+    }
+    await expect(dialog.getByTestId('dynamic-create')).toBeEnabled({ timeout: 60_000 });
+    await dialog.getByTestId('dynamic-auto').check();
+    await dialog.getByTestId('dynamic-create').click();
+    await expect(dialog).toBeHidden({ timeout: 120_000 });
+
+    await expect(panel.getByTestId('dynamic-bar')).toBeVisible();
+    const afterCreate = readDoc();
+    const group = afterCreate.groups.find((one) => one.dynamic !== undefined);
+    expect(group).toBeDefined();
+    expect(group!.dynamic?.lastStatus).toBe('ok');
+    expect(group!.name.trim().length).toBeGreaterThan(0);
+    expect(group!.dynamic?.sources?.length ?? 0).toBeGreaterThan(0);
+    expect(afterCreate.items.filter((item) => item.groupId === group!.id).length).toBeGreaterThan(0);
+
+    // 2. 把周期改成 60 秒、lastRunAt 拨到 2 分钟前；打开面板时应立即自动跑一次。
+    const scheduledAt = Date.now() - 120_000;
+    const doc = readDoc();
+    const target = doc.groups.find((one) => one.id === group!.id)!;
+    target.dynamic = {
+      ...target.dynamic,
+      autoRefresh: true,
+      intervalSec: 60,
+      lastRunAt: scheduledAt,
+    };
+    writeFileSync(workspaceFile(), `${JSON.stringify(doc, null, 2)}\n`);
+
+    await openWatchlist(page);
+    await chooseDynamic(page, group!.id);
+    await expect.poll(() => readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0, {
+      timeout: 90_000,
+      intervals: [1_000],
+    }).toBeGreaterThan(scheduledAt);
+    await expect(panel.getByTestId('dynamic-refresh')).toBeEnabled({ timeout: 90_000 });
+
+    // 3. 手动刷新也必须真的再调一次模型。
+    const afterAuto = readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0;
+    await panel.getByTestId('dynamic-refresh').click();
+    await expect(panel.getByTestId('dynamic-refresh')).toBeEnabled({ timeout: 90_000 });
+    await expect.poll(() => readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0, {
+      timeout: 90_000,
+      intervals: [1_000],
+    }).toBeGreaterThan(afterAuto);
+
+    await page.screenshot({ path: testInfo.outputPath('us12-dynamic-model-cycle.png') });
+  });
+});

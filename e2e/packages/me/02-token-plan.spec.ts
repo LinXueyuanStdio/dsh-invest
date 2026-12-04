@@ -1,0 +1,235 @@
+/**
+ * US-96 Token Plan:未登录 → 登录 → 余额/模型 → 宿主模型选择器。
+ *
+ * 上游是 `e2e/fixtures/mock-token-plan.mjs` 起的本地 new-api 替身;这条故事
+ * 不打真实站点。桌面走一遍完整链路,390px 再走一遍界面链路,并量条目状态
+ * 是否单行截断、详情页是否横向溢出。
+ *
+ * @module e2e/packages/me/02-token-plan
+ */
+
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  TOKEN_PLAN_MODELS,
+  TOKEN_PLAN_PASSWORD,
+  TOKEN_PLAN_USERNAME,
+} from '../../fixtures/mock-token-plan.mjs';
+import { appUrl } from '../../support/env.ts';
+import { passModalGates } from '../../support/gates.ts';
+import { suppressOnboarding } from '../../support/onboarding.ts';
+import { meSurface } from './helpers.ts';
+
+/**
+ * 打开「我的」收口页。
+ *
+ * 这条故事只需要投资面板,不需要图表面:直接打开右栏并点一级导航。
+ */
+async function openMePanel(page: Page): Promise<void> {
+  await suppressOnboarding(page);
+  if (!page.url().startsWith('http')) {
+    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+  }
+  await expect(page.locator('body')).toContainText(/Into the Unknown|New Session|新建会话/i, { timeout: 30_000 });
+  await page.waitForTimeout(600);
+  await passModalGates(page);
+  // 上一个故事可能把页面栈留在「我的」二级页;先退回列表,再找一级导航。
+  if (await page.locator('.dsh-invest-page-stack').count() > 0) {
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 10_000 });
+  }
+  const nav = page.locator('.dsh-invest-nav-item[data-nav-id="me"]');
+  if (!(await nav.isVisible().catch(() => false))) {
+    const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
+    if (await openSidebar.isVisible().catch(() => false)) {
+      await openSidebar.click({ timeout: 8_000 }).catch(() => undefined);
+      await page.waitForTimeout(900);
+    }
+    await passModalGates(page);
+    const guide = page.locator('[data-sidebar-right-guide]');
+    if (await guide.isVisible().catch(() => false)) {
+      const invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
+      await expect(invest).toBeVisible({ timeout: 20_000 });
+      await invest.click();
+      await page.waitForTimeout(600);
+      await passModalGates(page);
+    }
+  }
+  if (!(await nav.isVisible().catch(() => false))) {
+    await nav.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => undefined);
+  }
+  if (!(await nav.isVisible().catch(() => false))) {
+    const investPanel = page.getByRole('button', { name: /^Invest$|^投资$/ }).first();
+    await expect(investPanel).toBeVisible({ timeout: 20_000 });
+    await investPanel.click();
+    await page.waitForTimeout(900);
+    await passModalGates(page);
+  }
+  await expect(nav).toBeVisible({ timeout: 20_000 });
+  if (await meSurface(page).isVisible().catch(() => false)) return;
+  try {
+    await nav.click({ timeout: 8_000 });
+  } catch {
+    // 宿主侧栏的滚动容器偶尔压住导航;点的是元素本身,强制点击等价于用户点它。
+    await nav.click({ force: true });
+  }
+  await expect(meSurface(page)).toBeVisible({ timeout: 20_000 });
+}
+
+/** 打开「我的」并压入 Token Plan 详情页。 */
+async function openTokenPlan(page: Page): Promise<{ row: Locator; stack: Locator }> {
+  await openMePanel(page);
+  const row = meSurface(page).locator('.dsh-invest-me-row[data-entry-id="token-plan"]');
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.click();
+  const stack = page.locator('.dsh-invest-page-stack').last();
+  await expect(stack).toBeVisible({ timeout: 20_000 });
+  return { row, stack };
+}
+
+/** 上一个故事可能留下了登录态;从详情页退出后回到列表。 */
+async function ensureSignedOut(page: Page): Promise<void> {
+  await openMePanel(page);
+  const row = meSurface(page).locator('.dsh-invest-me-row[data-entry-id="token-plan"]');
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.click();
+  const stack = page.locator('.dsh-invest-page-stack').last();
+  await expect(stack).toBeVisible({ timeout: 20_000 });
+  const signOut = stack.getByRole('button', { name: /^(Sign out|退出)$/ });
+  if (await signOut.isVisible().catch(() => false)) {
+    await signOut.click();
+    await expect(stack.getByTestId('token-plan-sign-in')).toBeVisible({ timeout: 20_000 });
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 10_000 });
+}
+
+test.describe('US-96 Token Plan 登录后余额与模型进宿主选择器', () => {
+  test('桌面:未登录看条目,登录后见余额与模型,模型进入宿主选择器', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await ensureSignedOut(page);
+
+    const { row, stack } = await openTokenPlan(page);
+    await expect(row).toContainText(/登录后可用模型|Sign in to use models/);
+    await expect(stack.getByTestId('token-plan-sign-in')).toBeVisible();
+    await expect(stack.locator('#dsh-invest-ai-username')).toHaveCount(0);
+
+    // 注册段有邮箱与验证码;切回登录段再提交。
+    await stack.getByTestId('token-plan-sign-in').click();
+    const dialog = page.getByRole('dialog', { name: /Token Plan/ });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('tab', { name: /注册|Register/ }).click();
+    await expect(dialog.getByLabel(/邮箱|Email/)).toBeVisible();
+    await expect(dialog.getByLabel(/验证码|Code/)).toBeVisible();
+    await dialog.getByRole('tab', { name: /密码登录|Password/ }).click();
+    await dialog.getByLabel(/用户名|Username/).fill(TOKEN_PLAN_USERNAME);
+    await dialog.getByLabel(/密码|Password/).fill(TOKEN_PLAN_PASSWORD);
+    await dialog.getByRole('button', { name: /^(登录|Sign in)$/ }).click();
+    await expect(dialog).toBeHidden({ timeout: 30_000 });
+
+    await expect(stack).toContainText('$12.40', { timeout: 30_000 });
+    await expect(stack).toContainText('$3.20');
+    await expect(stack.locator('.dsh-invest-ai-models')).toContainText(TOKEN_PLAN_MODELS[0], { timeout: 30_000 });
+    await expect(stack.locator('.dsh-invest-ai-models')).toContainText(TOKEN_PLAN_MODELS[1]);
+    await expect(stack.locator('.dsh-invest-ai-section-note').last()).toContainText('3');
+    await expect(stack).toContainText('sk-••••••••••••cdef');
+    await expect(stack).toContainText('Pro', { timeout: 30_000 });
+    await expect(stack.getByRole('button', { name: /Renew with balance|用余额续期/ })).toBeVisible({ timeout: 30_000 });
+    await page.getByText(/Could not save chart appearance|Drawings not saved|外观设置未能保存/).waitFor({ state: 'hidden', timeout: 8_000 }).catch(() => undefined);
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: testInfo.outputPath('token-plan-desktop.png'), fullPage: true });
+
+    // 模型选择器:宿主自己画的目录里出现本 provider 的模型。
+    const trigger = page.getByRole('button', { name: /Select model|选择模型/ }).first();
+    await expect(trigger).toBeVisible({ timeout: 20_000 });
+    await trigger.click();
+    // 有的宿主版本先给一个 Model / Effort 根菜单;当前版本直接列出模型。
+    const modelCell = page.getByRole('menuitem', { name: /^(Model|模型)$/ });
+    if (await modelCell.count() > 0) await modelCell.first().click();
+    const providerModel = page.locator(`[data-provider-id="dsh-invest-ai"][data-model-id="${TOKEN_PLAN_MODELS[1]}"]`);
+    await expect(providerModel).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('dsh-invest Token Plan').last()).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('token-plan-models.png'), fullPage: true });
+    await page.keyboard.press('Escape');
+  });
+
+  test.describe('390px', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('手机:条目状态单行截断,详情页与登录弹窗可用', async ({ page }, testInfo) => {
+      test.setTimeout(180_000);
+      await ensureSignedOut(page);
+
+      const { row, stack } = await openTokenPlan(page);
+      await expect(stack.getByTestId('token-plan-sign-in')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 10_000 });
+
+      const status = row.locator('.dsh-invest-me-row-status-text');
+      const compact = await status.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          whiteSpace: style.whiteSpace,
+          overflow: style.overflow,
+          textOverflow: style.textOverflow,
+          lineHeight: Number.parseFloat(style.lineHeight),
+          height: node.getBoundingClientRect().height,
+        };
+      });
+      expect(compact.whiteSpace).toBe('nowrap');
+      expect(compact.textOverflow).toBe('ellipsis');
+      expect(compact.overflow).toBe('hidden');
+      expect(compact.height).toBeLessThanOrEqual(compact.lineHeight * 1.5 + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath('token-plan-mobile-list.png'), fullPage: true });
+
+      const opened = await openTokenPlan(page);
+      await opened.stack.getByTestId('token-plan-sign-in').click();
+      const dialog = page.getByRole('dialog', { name: /Token Plan/ });
+      await expect(dialog).toBeVisible();
+      const card = await dialog.boundingBox();
+      expect(card).not.toBeNull();
+      expect(card?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect(card?.y ?? -1).toBeGreaterThanOrEqual(0);
+      expect((card?.x ?? 0) + (card?.width ?? 0)).toBeLessThanOrEqual(390);
+      expect((card?.y ?? 0) + (card?.height ?? 0)).toBeLessThanOrEqual(844);
+      const inputFont = await dialog.getByLabel(/用户名|Username/).evaluate((node) => getComputedStyle(node).fontSize);
+      expect(inputFont).toBe('16px');
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: testInfo.outputPath('token-plan-mobile-dialog.png'), fullPage: true });
+
+      await dialog.getByLabel(/用户名|Username/).fill(TOKEN_PLAN_USERNAME);
+      await dialog.getByLabel(/密码|Password/).fill(TOKEN_PLAN_PASSWORD);
+      await dialog.getByRole('button', { name: /^(登录|Sign in)$/ }).click();
+      await expect(dialog).toBeHidden({ timeout: 30_000 });
+      await expect(opened.stack).toContainText('$12.40', { timeout: 30_000 });
+      await expect(opened.stack.locator('.dsh-invest-ai-models')).toContainText(TOKEN_PLAN_MODELS[0], { timeout: 30_000 });
+      await expect(opened.stack).toContainText('Pro', { timeout: 30_000 });
+      await expect(opened.stack.getByRole('button', { name: /Renew with balance|用余额续期/ })).toBeVisible({ timeout: 30_000 });
+      await expect(opened.stack).toContainText('sk-••••••••••••cdef');
+      const detailOverflow = await opened.stack.locator('.dsh-invest-ai-page').evaluate((node) => node.scrollWidth - node.clientWidth);
+      expect(detailOverflow).toBeLessThanOrEqual(0);
+      await page.waitForTimeout(450);
+      await opened.stack.screenshot({ path: testInfo.outputPath('token-plan-mobile-detail.png') });
+
+      // 关掉详情页:登录后的余额行在手机上仍然只占一行。
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 10_000 });
+      const signedStatus = opened.row.locator('.dsh-invest-me-row-status-text');
+      await expect(signedStatus).toContainText('$12.40');
+      const signedCompact = await signedStatus.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          whiteSpace: style.whiteSpace,
+          textOverflow: style.textOverflow,
+          lineHeight: Number.parseFloat(style.lineHeight),
+          height: node.getBoundingClientRect().height,
+        };
+      });
+      expect(signedCompact.whiteSpace).toBe('nowrap');
+      expect(signedCompact.textOverflow).toBe('ellipsis');
+      expect(signedCompact.height).toBeLessThanOrEqual(signedCompact.lineHeight * 1.5 + 1);
+      await page.screenshot({ path: testInfo.outputPath('token-plan-mobile-list-signed-in.png'), fullPage: true });
+    });
+  });
+});

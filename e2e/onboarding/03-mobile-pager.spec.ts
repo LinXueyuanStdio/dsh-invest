@@ -9,7 +9,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { dismissHostGates } from '../support/gates.ts';
 import { forgetOnboarding, onboardingDialog, onboardingPage } from '../support/onboarding.ts';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../packages/trading/helpers.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

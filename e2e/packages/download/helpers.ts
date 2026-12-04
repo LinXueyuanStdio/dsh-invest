@@ -1,0 +1,500 @@
+/**
+ * 数据下载端到端测试的公共入口与断言工具。
+ *
+ * 走的是真实页面：策略页 →「模拟交易」管理页 → 某个执行器的数据台账 →「补齐缺口」
+ * 弹窗；提交后由湖的调度器真的去取数、落盘、结算，断言读的是 `/lake/*` 的事实。
+ *
+ * 只有数据源可能被 e2e runner 替换（ccxt 永远走 mock；其它 provider 走公网）。
+ *
+ * @module e2e/packages/download/helpers
+ */
+
+import { expect, type Locator, type Page } from '@playwright/test';
+import { enterTrading, openChart, passModalGates } from '../trading/helpers.ts';
+
+/** 管理页一行执行器的稳定身份。 */
+export interface ExecutorRow {
+  readonly installation: string;
+  readonly executor: string;
+}
+
+/** 湖里的序列行（只留断言要用的字段）。 */
+export interface LakeSeriesRow {
+  readonly symbol: string;
+  readonly kind: string;
+  readonly tf: string;
+  readonly firstTs?: number;
+  readonly lastTs?: number;
+  readonly parts: number;
+  readonly tailRows: number;
+  readonly bytes: number;
+  readonly statuses: readonly string[];
+  readonly segments: readonly { readonly from: number; readonly to: number; readonly status: string }[];
+}
+
+/** 一条 Intent 的投影（只留断言要用的字段）。 */
+export interface IntentFacts {
+  readonly id: string;
+  readonly state: string;
+  readonly coveragePct: number;
+  readonly seriesTotal: number;
+  readonly seriesDone: number;
+  readonly resolvedTo?: number;
+  readonly target: { readonly kind: string; readonly from: number; readonly to?: number };
+  readonly tfs: readonly string[];
+  readonly selector: { readonly kind: string; readonly symbols: readonly string[] };
+  readonly lastAttempt?: { readonly outcome: string; readonly code?: string; readonly message?: string };
+}
+
+/** 一条下载用例；日期是本地 `YYYY-MM-DD`（与弹窗的日期输入同口径）。 */
+export interface DownloadCase {
+  readonly id: string;
+  readonly action: 'static' | 'latest' | 'follow';
+  readonly from: string;
+  readonly to?: string;
+  readonly tfs: readonly string[];
+  /** 想选的标的；实际取不到时退回目录第一行。 */
+  readonly symbols: readonly string[];
+  /** 至少要有几个标的（目录太小时跳过）。 */
+  readonly minSymbols?: number;
+  /** `rank` 走服务端的「按成交量前 N」，不用标的弹窗。 */
+  readonly selector?: 'rank';
+  readonly rank?: number;
+}
+
+/** 默认超时：湖的调度器一拍 60s，一批 50 个请求。 */
+export const TICK_WAIT_MS = 1_800_000;
+
+/** 页面侧 fetch 一个湖接口并解析 JSON。 */
+export async function lakeJson(page: Page, path: string): Promise<Record<string, unknown>> {
+  return page.evaluate(async (url) => {
+    // 目录/覆盖接口在上游慢时可能几十秒；给个上限，别让整条故事挂死。
+    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`GET ${url} 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
+    return JSON.parse(text) as Record<string, unknown>;
+  }, path);
+}
+
+/** 账号可用的执行器行（管理页按市场一行；同一市场多个执行器会有多行）。 */
+export async function openManager(page: Page): Promise<Locator> {
+  await openChart(page);
+  await passModalGates(page);
+  await enterTrading(page);
+
+  const entry = page.getByTestId('trading-downloads');
+  const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar').getByRole('button');
+  const crumbRoot = page.getByTestId('trading-breadcrumb-root');
+  for (let attempt = 0; attempt < 12 && !(await entry.isVisible().catch(() => false)); attempt += 1) {
+    if (await legacyBack.isVisible().catch(() => false)) {
+      await legacyBack.click({ timeout: 8_000 }).catch(() => {});
+    } else if (await crumbRoot.isVisible().catch(() => false)) {
+      await crumbRoot.click({ timeout: 8_000 }).catch(() => {});
+    }
+    await page.waitForTimeout(400);
+  }
+  await expect(entry).toBeVisible({ timeout: 30_000 });
+  await entry.click({ timeout: 15_000 });
+
+  const manager = page.getByTestId('simulator-page');
+  await expect(manager).toBeVisible({ timeout: 30_000 });
+  // 行来自 `/executors` + 湖市场；首屏可能还在读，等第一行出现。
+  await expect(manager.locator('tr[data-level="plugin"]').first()).toBeVisible({ timeout: 60_000 });
+  console.info('[dl2] manager ready');
+  return manager;
+}
+
+/** 管理页上全部执行器行（去重前；`installation` 是 `venue:marketType`）。 */
+export async function executorRows(page: Page, manager: Locator): Promise<readonly ExecutorRow[]> {
+  const rowLocator = manager.locator('tr.dsh-invest-simulator-row[data-executor]');
+  const count = await rowLocator.count();
+  const rows: ExecutorRow[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const row = rowLocator.nth(index);
+    rows.push({
+      installation: (await row.getAttribute('data-installation')) ?? '',
+      executor: (await row.getAttribute('data-executor')) ?? '',
+    });
+  }
+  return rows;
+}
+
+/** 从管理页进入某个执行器（`venue:marketType`）的数据台账。 */
+export async function openLedger(page: Page, manager: Locator, installation: string): Promise<void> {
+  const row = manager.locator(`tr.dsh-invest-simulator-row[data-installation="${installation}"]`).first();
+  // 行是 late-arriving 的（名录/执行器分两批到）；等不到就按 venue 过滤再等。
+  const shown = await row.waitFor({ state: 'visible', timeout: 60_000 }).then(() => true).catch(() => false);
+  if (!shown) {
+    const search = manager.locator('input[type="search"]').first();
+    await search.fill(installation.split(':')[0]!, { timeout: 15_000 });
+    await page.waitForTimeout(800);
+  }
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  console.info(`[dl2] row ${installation} visible`);
+  await row.locator('[data-action="open-data"]').click({ timeout: 20_000 });
+  await expect(page.getByTestId('simulator-data-page')).toBeVisible({ timeout: 30_000 });
+  console.info('[dl2] ledger visible');
+}
+
+/** 台账页上打开「新建下载」弹窗。 */
+export async function openDownloadDialog(page: Page): Promise<Locator> {
+  await page.locator('[data-action="install"]').click();
+  const dialog = page.getByTestId('downloads-new-dialog');
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  /*
+   * 弹窗的市场选项来自 `/executors` × `/lake/markets`，两个请求在进台账之后才发。
+   * 只等弹窗可见会读到「还没有可用市场」的空表单；等第一个选项落下来再返回。
+   */
+  await expect(dialog.locator('[data-testid="downloads-new-market"] option').first())
+    .toBeAttached({ timeout: 60_000 });
+  return dialog;
+}
+
+/** 弹窗里的周期按钮（只列出当前市场支持的周期）。 */
+async function visibleTimeframes(dialog: Locator): Promise<string[]> {
+  return dialog.locator('[data-tf]').evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute('data-tf') ?? ''));
+}
+
+/**
+ * 选周期：先清空再逐个打开；请求的周期这个市场不支持时丢弃。
+ * @returns 实际选中的周期（可能为空 => 保持默认）。
+ */
+async function chooseTimeframes(dialog: Locator, wanted: readonly string[]): Promise<string[]> {
+  const available = await visibleTimeframes(dialog);
+  const picked = wanted.filter((tf) => available.includes(tf));
+  if (picked.length === 0) return available.includes('1d') ? ['1d'] : available.slice(0, 1);
+  await dialog.locator('[data-action="tf-none"]').click({ timeout: 15_000 });
+  for (const tf of picked) await dialog.locator(`[data-tf="${tf}"]`).click({ timeout: 15_000 });
+  return picked;
+}
+
+/**
+ * 在标的弹窗里挑 `wanted` 个标的。
+ *
+ * 先按代码搜索；目录里没有这个代码时退回当前页的第一行 —— 目录本身是服务端搜索，
+ * 退路也必须来自 host，而不是我们编一个。
+ */
+async function chooseSymbols(page: Page, wanted: readonly string[], minimum: number): Promise<string[]> {
+  const picker = page.getByTestId('downloads-symbol-dialog');
+  const search = picker.getByTestId('downloads-symbol-search');
+  const picked: string[] = [];
+  await expect(search).toBeVisible({ timeout: 20_000 });
+  console.info('[dl2]   picker open, searching');
+  for (const symbol of wanted) {
+    if (picked.length >= wanted.length) break;
+    await search.fill(symbol, { timeout: 30_000 });
+    console.info(`[dl2]   search=${symbol}`);
+    /*
+     * 搜索是服务端的，旧结果会在 fetch 期间继续显示；只认**目标代码那一行**。
+     * 退回「第一行」会在搜第二个标的时又点到第一个（已选、被 toggle 掉）。
+     */
+    const exact = picker.locator(`[data-action="symbol-row"][data-symbol="${symbol}"]`).first();
+    const found = await exact.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true).catch(() => false);
+    if (!found) {
+      console.info(`[dl2]   symbol not found: ${symbol}`);
+      continue;
+    }
+    await exact.click({ timeout: 15_000 });
+    console.info(`[dl2]   picked ${symbol}`);
+    picked.push(symbol);
+  }
+  // 目录太小、按代码一条都没搜到：翻到「全部」抓第一页。
+  if (picked.length < minimum) {
+    await search.fill('');
+    await page.waitForTimeout(500);
+    const rows = picker.locator('[data-action="symbol-row"]');
+    for (let index = 0; index < (await rows.count()) && picked.length < minimum; index += 1) {
+      const row = rows.nth(index);
+      const value = await row.getAttribute('data-symbol');
+      if (value === null || picked.includes(value)) continue;
+      await row.click();
+      picked.push(value);
+    }
+  }
+  await picker.locator('[data-action="symbol-apply"]').click({ timeout: 15_000 });
+  console.info(`[dl2]   apply (${picked.length})`);
+  await expect(picker).toHaveCount(0, { timeout: 10_000 });
+  return picked;
+}
+
+/** 填日期输入（本地 `YYYY-MM-DD`）。`undefined` 表示保留默认（今天）。 */
+async function setDate(dialog: Locator, testId: string, day: string | undefined): Promise<void> {
+  if (day === undefined) return;
+  const input = dialog.getByTestId(testId);
+  await expect(input).toBeVisible({ timeout: 15_000 });
+  await input.fill(day, { timeout: 15_000 });
+  await expect(input).toHaveValue(day);
+}
+
+/**
+ * 通过弹窗提交一条下载。
+ *
+ * @returns 新 Intent 的 id；`follow` 也是同一条 `/subscriptions` 入口。
+ */
+export async function submitCase(
+  page: Page,
+  marketKey: string,
+  spec: DownloadCase,
+  options: { readonly dismissProgress?: boolean } = {},
+): Promise<string> {
+  const dialog = await openDownloadDialog(page);
+  console.info(`[dl2]   dialog open for ${marketKey}`);
+
+  // 执行器/市场下拉：值是 `venue::marketType`。
+  await dialog.getByTestId('downloads-new-market').selectOption(marketKey);
+  console.info('[dl2]   market selected');
+  await page.waitForTimeout(200);
+
+  const tfs = await chooseTimeframes(dialog, spec.tfs);
+  console.info(`[dl2]   tfs=${tfs.join('+')}`);
+  expect(tfs.length).toBeGreaterThan(0);
+
+  await setDate(dialog, 'downloads-new-from-date', spec.from);
+  console.info('[dl2]   from set');
+  await setDate(dialog, 'downloads-new-to-date', spec.action === 'static' ? spec.to : undefined);
+  console.info('[dl2]   to set');
+
+  if (spec.selector === 'rank') {
+    // 用户的原话：「按成交量前 N · 100」。走服务端解析，不在标的弹窗里挑。
+    await dialog.locator('[data-action="selector-rank"]').click({ timeout: 15_000 });
+    await dialog.getByTestId('downloads-new-rank').fill(String(spec.rank ?? 20));
+    console.info(`[dl2]   selector=rank ${String(spec.rank ?? 20)}`);
+  } else {
+    // 默认 selector 是 all；这里走 list，标的从目录里挑。
+    await dialog.locator('[data-action="selector-list"]').click({ timeout: 15_000 });
+    console.info('[dl2]   selector=list');
+    await dialog.locator('[data-action="pick-symbols"]').click({ timeout: 15_000 });
+    console.info('[dl2]   picker clicked');
+    await expect(page.getByTestId('downloads-symbol-dialog')).toBeVisible({ timeout: 20_000 });
+    const symbols = await chooseSymbols(page, spec.symbols, spec.minSymbols ?? 1);
+    console.info(`[dl2]   symbols picked: ${symbols.join(',')}`);
+    expect(symbols.length).toBeGreaterThanOrEqual(spec.minSymbols ?? 1);
+  }
+
+  if (spec.action !== 'static') {
+    await dialog.locator(`[data-action="action-${spec.action}"]`).click();
+  }
+
+  console.info('[dl2]   submitting');
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (one) => /\/lake\/(downloads\/(static|latest)|subscriptions)/.test(one.url())
+        && one.request().method() === 'POST',
+      { timeout: 60_000 },
+    ),
+    dialog.getByTestId('downloads-new-submit').click(),
+  ]);
+  const body = await response.json() as { intent?: { id?: unknown } };
+  expect(response.status(), JSON.stringify(body)).toBeLessThan(300);
+  const id = body.intent?.id;
+  expect(typeof id).toBe('string');
+  // 进度条会顶在页面上，收起来给下一条用例让路（还没渲染出来就跳过，不空等 30s）。
+  // 跨页恢复的用例要留着它，不能 dismiss（dismiss 会清掉 sessionStorage 的记录）。
+  if (options.dismissProgress !== false) {
+    const dismiss = page.locator('[data-action="dismiss-progress"]');
+    if ((await dismiss.count()) > 0) await dismiss.click({ timeout: 2_000 }).catch(() => {});
+  }
+  return id as string;
+}
+
+/** 单条 Intent 的完整投影。 */
+export async function intentFacts(page: Page, id: string): Promise<IntentFacts> {
+  const body = await lakeJson(page, `/dsh-invest/lake/intents/${encodeURIComponent(id)}`);
+  return body['intent'] as unknown as IntentFacts;
+}
+
+/** 某个市场的湖序列行。 */
+export async function lakeSeries(page: Page, venue: string, marketType: string): Promise<readonly LakeSeriesRow[]> {
+  const body = await lakeJson(
+    page,
+    `/dsh-invest/lake/series?venue=${encodeURIComponent(venue)}&marketType=${encodeURIComponent(marketType)}&limit=500`,
+  );
+  return ((body['series'] ?? []) as readonly Record<string, unknown>[]).map((row) => ({
+    symbol: String(row['symbol'] ?? ''),
+    kind: String(row['kind'] ?? ''),
+    tf: String(row['tf'] ?? ''),
+    ...(typeof row['firstTs'] === 'number' ? { firstTs: row['firstTs'] } : {}),
+    ...(typeof row['lastTs'] === 'number' ? { lastTs: row['lastTs'] } : {}),
+    parts: Number(row['parts'] ?? 0),
+    tailRows: Number(row['tailRows'] ?? 0),
+    bytes: Number(row['bytes'] ?? 0),
+    statuses: Array.isArray(row['segments'])
+      ? (row['segments'] as readonly Record<string, unknown>[]).map((segment) => String(segment['status'] ?? ''))
+      : [],
+    segments: Array.isArray(row['segments'])
+      ? (row['segments'] as readonly Record<string, unknown>[]).map((segment) => ({
+        from: Number(segment['from'] ?? 0),
+        to: Number(segment['to'] ?? 0),
+        status: String(segment['status'] ?? ''),
+      }))
+      : [],
+  }));
+}
+
+/** 等到这批 Intent 全部离开运行态（done / paused / blocked / failed）。 */
+export async function waitIntentsSettled(
+  page: Page,
+  ids: readonly string[],
+  timeoutMs = TICK_WAIT_MS,
+): Promise<Map<string, IntentFacts>> {
+  const deadline = Date.now() + timeoutMs;
+  /*
+   * 轮询用粗进度接口：`/intents/:id` 每次都会把每条序列的覆盖重算一遍，几十条 Intent
+   * 每 2 秒全量投影会把测试自己的宿主拖慢。粗进度只读缓存水位。
+   */
+  const progressOf = async (id: string): Promise<string> => {
+    const body = await lakeJson(page, `/dsh-invest/lake/intents/${encodeURIComponent(id)}/progress`);
+    return String((body['progress'] as { state?: unknown } | undefined)?.state ?? '');
+  };
+  const running = new Set(['queued', 'running', 'live', '']);
+  for (;;) {
+    const states: { id: string; state: string }[] = [];
+    for (const id of ids) states.push({ id, state: await progressOf(id) });
+    const pending = states.filter((one) => running.has(one.state));
+    if (pending.length === 0) break;
+    if (Date.now() > deadline) {
+      throw new Error(
+        `${String(timeoutMs)}ms 内还有 ${String(pending.length)} 条 Intent 没结算：`
+        + JSON.stringify(pending),
+      );
+    }
+    await page.waitForTimeout(2_000);
+  }
+  const settled = new Map<string, IntentFacts>();
+  for (const id of ids) settled.set(id, await intentFacts(page, id));
+  return settled;
+}
+
+/** 暂停 follow Intent：故事结束不该留一条每拍都在取的订阅。 */
+export async function pauseIntent(page: Page, id: string): Promise<void> {
+  const body = await page.evaluate(async (target) => {
+    const response = await fetch(`/dsh-invest/lake/intents/${encodeURIComponent(target)}/pause`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    return { status: response.status, text: (await response.text()).slice(0, 400) };
+  }, id);
+  expect(body.status).toBeLessThan(300);
+}
+
+/** 目录里的头几个标的（先让 host 建索引或走实时目录）。 */
+export async function catalogSymbols(
+  page: Page,
+  venue: string,
+  marketType: string,
+  limit: number,
+  order: 'symbol' | 'volume' = 'symbol',
+  timeoutMs = 180_000,
+): Promise<string[]> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const body = await lakeJson(
+      page,
+      `/dsh-invest/lake/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/symbols?limit=${String(limit)}&order=${order}`,
+    );
+    const symbols = (body['symbols'] ?? []) as string[];
+    if (symbols.length > 0) return symbols;
+    if (Date.now() > deadline) return [];
+    await page.waitForTimeout(2_000);
+  }
+}
+
+/** 本地日期（`YYYY-MM-DD`），`daysAgo` 相对今天。 */
+export function dayAgo(daysAgo: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${String(date.getFullYear())}-${month}-${day}`;
+}
+
+/** 断言：覆盖段里没有 missing（closed/verified-empty 允许）。 */
+export function missingSegments(row: LakeSeriesRow): readonly { from: number; to: number }[] {
+  return row.segments.filter((segment) => segment.status === 'missing');
+}
+
+/** 断言一条 Intent 真的完成：state=done、覆盖 100%、每条序列都有数据。 */
+export function expectIntentDone(facts: IntentFacts): void {
+  expect(facts.state, JSON.stringify(facts.lastAttempt)).toBe('done');
+  expect(facts.coveragePct).toBe(100);
+  expect(facts.seriesDone).toBe(facts.seriesTotal);
+  expect(facts.seriesTotal).toBeGreaterThan(0);
+}
+
+/** 一条 Intent 自己的序列行（窗口由 Intent 的目标决定）。 */
+export async function intentSeries(page: Page, id: string): Promise<readonly LakeSeriesRow[]> {
+  const body = await lakeJson(page, `/dsh-invest/lake/series?intentId=${encodeURIComponent(id)}&limit=500`);
+  return ((body['series'] ?? []) as readonly Record<string, unknown>[]).map((row) => ({
+    symbol: String(row['symbol'] ?? ''),
+    kind: String(row['kind'] ?? ''),
+    tf: String(row['tf'] ?? ''),
+    ...(typeof row['firstTs'] === 'number' ? { firstTs: row['firstTs'] } : {}),
+    ...(typeof row['lastTs'] === 'number' ? { lastTs: row['lastTs'] } : {}),
+    parts: Number(row['parts'] ?? 0),
+    tailRows: Number(row['tailRows'] ?? 0),
+    bytes: Number(row['bytes'] ?? 0),
+    statuses: Array.isArray(row['segments'])
+      ? (row['segments'] as readonly Record<string, unknown>[]).map((segment) => String(segment['status'] ?? ''))
+      : [],
+    segments: Array.isArray(row['segments'])
+      ? (row['segments'] as readonly Record<string, unknown>[]).map((segment) => ({
+        from: Number(segment['from'] ?? 0),
+        to: Number(segment['to'] ?? 0),
+        status: String(segment['status'] ?? ''),
+      }))
+      : [],
+  }));
+}
+
+/** 等一个市场在 `/lake/markets` 里出现（provider 的湖驱动注册可能晚于页面首屏）。 */
+export async function waitForMarket(
+  page: Page,
+  installation: string,
+  timeoutMs = 90_000,
+): Promise<Record<string, unknown>> {
+  const [venue, marketType] = installation.split(':') as [string, string];
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const body = await lakeJson(page, '/dsh-invest/lake/markets');
+    const market = ((body['markets'] ?? []) as readonly Record<string, unknown>[])
+      .find((one) => one['venue'] === venue && one['marketType'] === marketType);
+    if (market !== undefined) return market;
+    if (Date.now() > deadline) {
+      const known = ((body['markets'] ?? []) as readonly Record<string, unknown>[])
+        .map((one) => `${String(one['venue'])}:${String(one['marketType'])}`).join(', ');
+      throw new Error(`${timeoutMs}ms 内 /lake/markets 里没有 ${installation}；现有：${known}`);
+    }
+    await page.waitForTimeout(2_000);
+  }
+}
+
+/** 目录里按代码搜（服务端 `q`），用来确认精选标的真的存在。 */
+export async function symbolsMatching(
+  page: Page,
+  venue: string,
+  marketType: string,
+  query: string,
+  limit = 5,
+): Promise<string[]> {
+  const body = await lakeJson(
+    page,
+    `/dsh-invest/lake/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/symbols`
+    + `?order=symbol&limit=${String(limit)}&q=${encodeURIComponent(query)}`,
+  );
+  return (body['symbols'] ?? []) as string[];
+}
+
+/** 每条序列都要有字节、且窗口里没有 missing。 */
+export function expectSeriesComplete(
+  rows: readonly LakeSeriesRow[],
+  symbols: number,
+  tfs: number,
+): void {
+  expect(rows).toHaveLength(symbols * tfs);
+  for (const row of rows) {
+    expect(row.bytes, `${row.symbol} ${row.tf} 没有落盘`).toBeGreaterThan(0);
+    expect(missingSegments(row), `${row.symbol} ${row.tf} 有缺口：${JSON.stringify(row.segments)}`).toEqual([]);
+  }
+}

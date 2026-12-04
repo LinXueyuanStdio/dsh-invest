@@ -3,7 +3,7 @@
  *
  * 设置表单组件由宿主 UI primitives 组成(它们的 app-bundle 依赖不进 isolated
  * node_modules),所以这里用 `vi.mock` 换掉 `settings.ts`;真实表单的行为由
- * e2e `e2e/providers/14-infoway-plugin-page.spec.ts` 在浏览器里验证。
+ * e2e `e2e/integrations/dsh-invest-provider-infoway/ui/14-infoway-plugin-page.spec.ts` 在浏览器里验证。
  */
 
 import { describe, expect, it, vi } from 'vitest';

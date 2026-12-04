@@ -11,10 +11,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, type Page, type TestInfo } from '@playwright/test';
-import { openChartTabs } from '../charts/helpers.ts';
-import { openHome } from '../home/helpers.ts';
-import { openManager } from '../downloads/helpers.ts';
-import { envelope, mockDetail, openDetail, seedTencentSymbol } from '../stock-detail/helpers.ts';
+import { openChartTabs } from '../packages/chart/helpers.ts';
+import { openHome } from '../packages/home/helpers.ts';
+import { openManager } from '../packages/download/helpers.ts';
+import { envelope, mockDetail, openDetail, seedTencentSymbol } from '../packages/stock-detail/helpers.ts';
 import {
   createStrategy,
   openChart,
@@ -22,8 +22,8 @@ import {
   openProviderSettings,
   openTrading,
   passModalGates,
-} from '../trading/helpers.ts';
-import { openWatchlist, seedWatchlist, surface } from '../watchlist/helpers.ts';
+} from '../packages/trading/helpers.ts';
+import { openWatchlist, seedWatchlist, surface } from '../packages/watchlist/helpers.ts';
 import { appUrl } from '../support/env.ts';
 
 const DOCS_DIR = resolve(process.cwd(), 'apps/docs/content/_screenshots');

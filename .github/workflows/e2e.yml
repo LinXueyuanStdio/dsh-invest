@@ -3,8 +3,8 @@ name: E2E
 # 这条 workflow 只回答一个问题：**把包装进一台干净的 DSH 之后，用户真的点得动吗？**
 #
 # 结构：**一个套件 = `e2e/` 下的一个文件夹 = 矩阵里的一个 job。**
-# `providers/` 下嵌着 `ccxt/`、`longbridge/` 两个子套件；它们同样是独立 job，
-# 用 `DSH_E2E_PROJECTS` 收窄，避免外层套件把子套件一起带上。
+# 套件可以嵌在 `packages/` 或 `integrations/` 下；`ccxt`、`longbridge` 同样是
+# 独立 job，用 `DSH_E2E_PROJECTS` 收窄，避免外层套件把子套件一起带上。
 #   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
 #   · 每个 job 只跑自己那一个文件夹（`DSH_E2E_PATH`），各自一套 DSH_HOME /
 #     临时工作区 / 随机端口 / artifact，所以**能真正并行**；
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,ccxt,home,me,schedule,onboarding,journey,perf,providers,fmp,longbridge,docs）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,core-ui,ccxt,home,me,schedule,onboarding,journey,perf,providers,longbridge,docs）；all = 全部；留空 = 默认集'
         required: false
         type: string
         default: ''
@@ -65,42 +65,44 @@ jobs:
              *   env    —— 该套件额外需要注入运行器的环境变量
              */
             const SUITES = [
-              { id: "watchlist", path: "e2e/watchlist", needs: [] },
+              { id: "watchlist", path: "e2e/packages/watchlist", needs: [] },
               // 订阅平面的传输层判据:一页一条 /dsh-invest/mux、自选不再轮询报价。
-              { id: "mux", path: "e2e/mux", needs: [] },
+              { id: "mux", path: "e2e/packages/core/mux", needs: [] },
               // 资产页:交易页建一条 paper Executor Session,再回投资导航组点「资产」;不依赖公网行情。
-              { id: "asset", path: "e2e/asset", needs: [] },
+              { id: "asset", path: "e2e/packages/asset", needs: [] },
               // 行情页:消费 sina/tencent/eastmoney 的 dataset;不要求九个分区全绿。
-              { id: "market", path: "e2e/market", needs: [] },
-              { id: "charts", path: "e2e/charts", needs: [] },
+              { id: "market", path: "e2e/packages/market", needs: [] },
+              { id: "charts", path: "e2e/packages/chart", needs: [] },
               // 交易故事里的 agent 那条走**脚本化模型**：只替换模型那一层，
               // 工具与订单门都是真的，因此不需要真实模型凭据。
-              { id: "trading", path: "e2e/trading", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
+              { id: "trading", path: "e2e/packages/trading", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 页面级 tab 的故事：标的详情以 page.route 注入为主，不需要凭据。
-              { id: "detail", path: "e2e/stock-detail", needs: [] },
+              { id: "detail", path: "e2e/packages/stock-detail", needs: [] },
               // 合并推送：起一个只数 CONNECT 的本地代理，证明宿主只挂一条上游连接。
-              { id: "stream", path: "e2e/stream", needs: [] },
-              // ccxt 与 longbridge 套件挂在 e2e/providers/ 下；providers 的目录会递归
+              { id: "stream", path: "e2e/packages/core/stream", needs: [] },
+              // 核心插件详情页:通用/回放/代理分组、外部链接与应用内浏览器。
+              { id: "core-ui", path: "e2e/packages/core/ui", needs: [] },
+              // ccxt 与 longbridge 各自是一个 provider 目录；providers 的目录会递归
               // 收进它们，所以三个套件各自用 --project 收窄，互不重复跑。
-              { id: "ccxt", path: "e2e/providers/ccxt", needs: [], env: { DSH_E2E_PROJECTS: "ccxt" } },
+              { id: "ccxt", path: "e2e/integrations/dsh-invest-provider-ccxt", needs: [], env: { DSH_E2E_PROJECTS: "ccxt" } },
               // 下载链路的全形状：代表执行器的 1 年 / 全史 / 6 个月 / 多周期 / 多标的。
               // 默认矩阵只用 binance 公网 + ccxt mock 两个市场；DSH_E2E_DOWNLOAD_MARKETS 可扩。
-              { id: "downloads", path: "e2e/downloads", needs: [] },
+              { id: "downloads", path: "e2e/packages/download", needs: [] },
               // 首页:发现页卡片网格/详情栈/布局/搜索,与首次引导。都不需要凭据。
-              { id: "home", path: "e2e/home", needs: [] },
+              { id: "home", path: "e2e/packages/home", needs: [] },
               // 「我的」收口页与二级页:页头统一、深色底色、390px 窄屏。
-              { id: "me", path: "e2e/me", needs: [] },
+              { id: "me", path: "e2e/packages/me", needs: [] },
               // 自动化任务:发车板 → 详情页(执行历史)→ 编辑器;深色与 390px。
-              { id: "schedule", path: "e2e/schedule", needs: [] },
+              { id: "schedule", path: "e2e/packages/schedule", needs: [] },
               { id: "onboarding", path: "e2e/onboarding", needs: [] },
               // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
               { id: "journey", path: "e2e/journey", needs: [] },
               // 资源账单:启动 → 打开投资 tab 的 CPU/堆/DOM/网络,不设耗时阈值。
               { id: "perf", path: "e2e/perf", needs: [] },
-              // 每个 provider 一条「搜到 → 点中 → 画出 K 线」的故事,见 e2e/providers。
-              { id: "providers", path: "e2e/providers", needs: [], env: { DSH_E2E_PROJECTS: "main" } },
-              { id: "fmp", path: "e2e/fmp", needs: ["FMP_API_KEY"] },
-              { id: "longbridge", path: "e2e/providers/longbridge", needs: ["LONGBRIDGE_OAUTH_TOKEN", "LONGBRIDGE_ACCESS_TOKEN"], env: { DSH_E2E_PROJECTS: "longbridge" } },
+              // 所有整合包:每个源一条「搜到 → 点中 → 画出 K 线」,外加各自的 ui/data 故事。
+              // 需要凭据的源自己 skip;providers 用 main project 排除 ccxt/longbridge。
+              { id: "providers", path: "e2e/integrations", needs: [], env: { DSH_E2E_PROJECTS: "main" } },
+              { id: "longbridge", path: "e2e/integrations/dsh-invest-provider-longbridge", needs: ["LONGBRIDGE_OAUTH_TOKEN", "LONGBRIDGE_ACCESS_TOKEN"], env: { DSH_E2E_PROJECTS: "longbridge" } },
               // 文档配图：每个 md 一条，截图写回 apps/docs/content/_screenshots。
               { id: "docs", path: "e2e/docs", needs: [] },
             ];
@@ -109,18 +111,26 @@ jobs:
             const ALL_IDS = SUITES.map((one) => one.id);
 
             const fs = await import("node:fs");
-            // 磁盘上的套件 = e2e/ 顶层至少含一个 *.spec.ts 的文件夹（子套件由 SUITES 各自登记）。
-            const onDisk = fs.readdirSync("e2e", { withFileTypes: true })
-              .filter((entry) => entry.isDirectory())
-              .map((entry) => entry.name)
-              .filter((name) => fs.readdirSync(`e2e/${name}`).some((file) => file.endsWith(".spec.ts")));
-            // 用目录名对账而不是 id：id 是展示名（可以叫 downloads），目录才是判据。
-            const registered = new Set(SUITES.map((one) => one.path.split("/").pop()));
-            const unregistered = onDisk.filter((id) => !registered.has(id));
+            const path = await import("node:path");
+            // 套件可以嵌在 packages/ 或 integrations/ 下，所以按「每个 spec 落在哪个
+            // 已登记 path 下」对账，而不是只看 e2e/ 的顶层目录。
+            const specFiles = [];
+            const walk = (dir) => {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (entry.name.endsWith(".spec.ts")) specFiles.push(full.split(path.sep).join("/"));
+              }
+            };
+            walk("e2e");
+            const registered = SUITES.map((one) => one.path);
             const missingDir = SUITES.filter((one) => !fs.existsSync(one.path));
-            if (unregistered.length > 0 || missingDir.length > 0) {
-              if (unregistered.length > 0) console.error(`e2e/ 下有未登记的套件: ${unregistered.join(", ")} —— 加进上面的 SUITES`);
+            const emptySuite = SUITES.filter((one) => !specFiles.some((file) => file.startsWith(`${one.path}/`)));
+            const unregistered = specFiles.filter((file) => !registered.some((one) => file.startsWith(`${one}/`)));
+            if (missingDir.length > 0 || emptySuite.length > 0 || unregistered.length > 0) {
               if (missingDir.length > 0) console.error(`清单里的套件没有对应目录: ${missingDir.map((one) => one.path).join(", ")}`);
+              if (emptySuite.length > 0) console.error(`清单里的套件没有 *.spec.ts: ${emptySuite.map((one) => one.id).join(", ")}`);
+              if (unregistered.length > 0) console.error(`e2e/ 下有未登记的 spec: ${unregistered.join(", ")} —— 加进上面的 SUITES`);
               process.exit(1);
             }
 
@@ -195,7 +205,7 @@ jobs:
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:
       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
-      # TuShare 的 provider 故事在 e2e/providers 里;没有这个 secret 时它自己跳过。
+      # TuShare 的 provider 故事在 e2e/integrations 里;没有这个 secret 时它自己跳过。
       # 另外还要 TUSHARE_E2E=1:Token 存在不等于账户有接口权限(2000 积分)。
       TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
       TUSHARE_E2E: ${{ vars.TUSHARE_E2E }}
