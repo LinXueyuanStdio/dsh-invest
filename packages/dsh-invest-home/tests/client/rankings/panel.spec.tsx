@@ -209,7 +209,9 @@ describe('榜单面板', () => {
       load: vi.fn(async () => undefined),
       read: vi.fn(() => ({
         data: { items: [{ id: 'cached', name: '缓存行', changePct: 1.2 }] },
-        asOf: Date.parse('2026-11-28T14:00:00+08:00'),
+        // 本地墙钟时间：`clockOf` 按 getHours/getMinutes 渲染，写死 +08:00 的瞬间会在
+        // UTC runner 上显示成 06:00。
+        asOf: new Date(2026, 10, 28, 14, 0, 0).getTime(),
         cachedAt: Date.now(),
       })),
       save: vi.fn(),
