@@ -5,8 +5,8 @@
     "en": "Pine indicator engines"
   },
   "description": {
-    "zh": "装上它得到 Pine Script 指标引擎（PineTS / Vela），可在图表里运行 Pine 指标；装前需要 dsh-invest，许可为 AGPL-3.0-only；可选。",
-    "en": "Install it for the Pine Script indicator engines (PineTS / Vela) that run Pine indicators on charts; it requires dsh-invest and is licensed AGPL-3.0-only; optional."
+    "zh": "Pine Script 指标引擎（PineTS / Vela），在图表里运行 Pine 指标；需要 dsh-invest，许可为 AGPL-3.0-only；可选。",
+    "en": "Pine Script indicator engines (PineTS / Vela) that run Pine indicators on charts; requires dsh-invest; licensed AGPL-3.0-only; optional."
   },
   "version": "0.1.0",
   "contributes": {}

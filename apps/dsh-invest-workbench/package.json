@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-workbench",
-  "description": "DSH 组合包:一次装好投资核心、首页、行情、自选、资产、Pine 指标引擎与二十个内置数据源(腾讯、TuShare、东财、上交所、深交所、同花顺、中证/国证指数、理杏仁、FMP、Infoway、长桥、Binance、CCXT、CoinGecko、Polymarket、巨潮、新浪、CoinDesk、The Block、Viben) | DSH bundle: the invest core, home, watchlist, asset, Pine indicator engines and all twenty built-in data sources in one install.",
+  "description": "DSH 投资插件（大烧货投资）：图表、自选、资产、策略执行与二十多个数据源；数据存本地，模型自己选，插件按需安装。 | DSH investment plugin (dsh-invest): charts, watchlist, portfolio, strategy execution and twenty-plus data sources; data stays local, you choose the model, and plugins are optional.",
   "version": "0.3.0",
   "icon": "icon.svg",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-ths",
-  "description": "装上它可看 A 股人气热榜、北向分钟与涨停揭秘；装前无需 API Key，服务免费；可选。 | Install it for A-share popularity rankings, northbound minute data and limit-up breakdowns; no API key is needed and the service is free; optional.",
+  "description": "A 股人气热榜、北向分钟与涨停揭秘；无需 API Key，免费；可选。 | A-share popularity rankings, northbound minute data and limit-up breakdowns; no API key needed, free; optional.",
   "version": "0.4.0",
   "type": "module",
   "license": "MIT",

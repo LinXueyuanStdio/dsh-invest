@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CFTC Commitments of Traders",
-    "description": "Install it for the weekly US futures Commitments of Traders report covering commercial, non-commercial and managed-money positioning; no API key is needed and the service is free; optional."
+    "description": "The weekly US futures Commitments of Traders report covering commercial, non-commercial and managed-money positioning; no API key needed, free; optional."
   }
 }

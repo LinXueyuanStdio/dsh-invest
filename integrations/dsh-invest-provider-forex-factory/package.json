@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-forex-factory",
-  "description": "装上它可看本周全球经济日历，含时间、国家、影响级别、预期与前值；装前无需 API Key，服务免费；可选。 | Install it for this week global economic calendar with time, country, impact level, forecast and previous values; no API key is needed and the service is free; optional.",
+  "description": "本周全球经济日历，含时间、国家、影响级别、预期与前值；无需 API Key，免费；可选。 | This week's global economic calendar with time, country, impact level, forecast and previous values; no API key needed, free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

@@ -5,13 +5,19 @@
     "en": "Watchlist"
   },
   "description": {
-    "zh": "装上它得到自选股主表：分组、搜索、排序、详情与行情，数据落在本工作区的 watchlist.json；装前需要 dsh-invest；可选。",
-    "en": "Install it for the watchlist table with groups, search, sorting, details and quotes, stored in this workspace's watchlist.json; it requires dsh-invest; optional."
+    "zh": "自选股主表：分组、搜索、排序、详情与行情，数据落在本工作区的 watchlist.json；需要 dsh-invest；可选。",
+    "en": "Watchlist table with groups, search, sorting, details and quotes, stored in this workspace's watchlist.json; requires dsh-invest; optional."
   },
   "version": "0.1.0",
   "contributes": {
-    "tabs": ["dsh-invest-watchlist"],
-    "windows": ["watchlist:table"],
-    "commands": ["/watchlist"]
+    "tabs": [
+      "dsh-invest-watchlist"
+    ],
+    "windows": [
+      "watchlist:table"
+    ],
+    "commands": [
+      "/watchlist"
+    ]
   }
 }

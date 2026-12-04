@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-shfe",
-  "description": "装上它可看上期所期货与期权的日行情、会员持仓前 20 名；装前无需 API Key，服务免费；可选。 | Install it for SHFE daily futures and options quotes plus the top-20 member position ranking; no API key is needed and the service is free; optional.",
+  "description": "上期所期货与期权的日行情、会员持仓前 20 名；无需 API Key，免费；可选。 | SHFE daily futures and options quotes plus the top-20 member position ranking; no API key needed, free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

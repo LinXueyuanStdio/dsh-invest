@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-ecb",
-  "description": "装上它可看欧元区收益率曲线、ECB 关键利率、HICP 同比与欧元每日参考汇率；装前无需 API Key，服务免费；可选。 | Install it for the euro-area yield curve, ECB key rates, HICP inflation and daily euro reference rates; no API key is needed and the service is free; optional.",
+  "description": "欧元区收益率曲线、ECB 关键利率、HICP 同比与欧元每日参考汇率；无需 API Key，免费；可选。 | The euro-area yield curve, ECB key rates, HICP inflation and daily euro reference rates; no API key needed, free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DSH Invest Workbench",
-    "description": "One install for charts, watchlist, portfolio and twenty data sources (A-shares, HK/US equities, crypto, prediction markets); turning it off removes them all. Quotes come from each source; keys live under Invest → Settings → Provider configuration.",
+    "description": "An investment plugin for DSH built for individual traders: charts, watchlist, portfolio, strategy execution and twenty-plus data sources; data stays local, you choose the model, and plugins are optional.",
     "detail": "docs/DETAIL.md"
   }
 }

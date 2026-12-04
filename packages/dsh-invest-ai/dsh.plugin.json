@@ -5,8 +5,8 @@
     "en": "Token Plan"
   },
   "description": {
-    "zh": "装上它得到 Token Plan 的登录、模型清单、余额与充值入口，登录后模型进入对话框的模型选择器；装前需要 dsh-invest，使用需要一个 ai.dsh-invest.com 账号；可选。",
-    "en": "Install it for Token Plan sign-in, model catalog, balance and top-up, with signed-in models appearing in the composer's model picker; it requires dsh-invest, and using it requires an ai.dsh-invest.com account; optional."
+    "zh": "Token Plan 的登录、模型清单、余额与充值，登录后模型进入对话框的模型选择器；需要 dsh-invest 与一个 ai.dsh-invest.com 账号；可选。",
+    "en": "Token Plan sign-in, model catalog, balance and top-up, with signed-in models in the composer's model picker; requires dsh-invest and an ai.dsh-invest.com account; optional."
   },
   "version": "0.1.0",
   "contributes": {}

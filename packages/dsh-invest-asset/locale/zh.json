@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "资产",
-    "description": "装上它得到资产页，查看账户与策略组合的持仓、敞口、盈亏与对账；装前需要 dsh-invest；可选。"
+    "description": "资产页：账户与策略组合的持仓、敞口、盈亏与对账；需要 dsh-invest；可选。"
   }
 }
