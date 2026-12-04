@@ -8,7 +8,7 @@
  */
 
 import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow } from 'dsh-invest';
-import { SINA_REFERER, USER_AGENT } from '../shared/datasets.ts';
+import { USER_AGENT } from '../shared/datasets.ts';
 import { sinaStockAccepts } from '../shared/stock.ts';
 import { assignmentMap, gbkText } from './datasets.ts';
 
