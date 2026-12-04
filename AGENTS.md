@@ -151,6 +151,17 @@ detail / execution 都是同一份 manifest 的切面;图表侧另走 `ctx.inves
 - 逐源复核与判定口径（A/B/C 三档）见
   [`docs/superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md`](docs/superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md) §12。
 
+**2026-12-05 修订**：判据从「只认静态数据文件」放宽到**发布方自己的官方渠道**——
+官方数据文件、官网数据接口（含表单 POST 后端）、官方发布页（文章页里的结构化数据）
+都算，前提是**发布方就是数据的主人**。
+
+- 已按此口径准入：`gfex` / `sge`（官网数据接口）、`hkex`（每日统计文件）、`tdx`（官网盘后包）、
+  `sws`（官方 xls 附件）、`chinabond` / `chinamoney` / `pbc` / `nbs`（官方发布页与数据文件）、
+  沪深交易所的 ETF 份额与上证 e 互动（官网接口）。
+- 仍然不做：第三方转载源（财联社、华尔街见闻快讯这类的自由抓取）、需要逆向签名的 App 接口、
+  付费授权源（中债 datagate、上证所信息网络、深证信）—— 后者要走凭据与合同，先确认再开工。
+- 这条修订解释了为什么 §12.5 的「宏观全部不做」被推翻：那段结论建立在「只能读静态数据文件」上。
+
 ## 布局(核心包内)
 
 ```

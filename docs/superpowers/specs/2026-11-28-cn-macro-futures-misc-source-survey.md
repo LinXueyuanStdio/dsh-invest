@@ -534,3 +534,30 @@ chips 用 `snapshot` 与 `rank`）。四个包**都进 workbench**（许可侧�
   宏观（社融/PMI/中债/FR·FDR/LPR）与零碎（申万/因子/ETF 份额/e 互动/交易日历）**全部不做**，
   端点与坑仍留在本文 §4–§6 备查。
 - 若将来签了中债 / 上证所信息 / 深证信 的授权（读法 C），这份文档的 §4.3、§6.2、§6.3 可以直接拿来开工。
+
+---
+
+## 12.6 · 修订（2026-12-05）：放宽到「发布方自己的官方渠道」
+
+§12.5 的「宏观与零碎全部不做」建立在「只认静态数据文件」这条判据上。用户复核后改为：
+**官方数据文件、官网数据接口（含表单 POST 后端）、官方发布页的结构化数据都算**，
+前提是发布方就是数据的主人。§12.5 收窄为 4 个包的结论作废。
+
+按新口径已准入并落地：
+
+| 源 | 通道 | 包 |
+|---|---|---|
+| 广期所 | 官网 `POST /u/interfacesWebTiDayQuotes/loadList` | `provider-gfex` |
+| 上金所 | 官网 `POST /graph/Dailyhq` | `provider-sge` |
+| 港交所北向 | 每日统计静态文件 `data_tab_daily_*.js` | `provider-hkex` |
+| 通达信盘后包 | 官网每日 zip（自带 `node:zlib` 解压） | `provider-tdx` |
+| 申万行业 | 官网 xls 附件 | `provider-sws` |
+| 中债曲线 | `historyQuery` HTML 表格 | `provider-chinabond` |
+| 货币网 FR/FDR | 站点数据 CSV | `provider-chinamoney` |
+| 人民银行社融 | 索引页 → 年份页 → 专题页 → xls 附件 | `provider-pbc` |
+| 统计局 PMI | 发布页文章正文 | `provider-nbs` |
+| 沪深 ETF 份额 | `query.sse.com.cn` / `fund.szse.cn` | `provider-sse` / `provider-szse` 的 dataset |
+| 上证 e 互动 | `sns.sseinfo.com` 列表接口 | `provider-sse` 的 dataset |
+
+仍然不做：第三方转载源的自由抓取、需要逆向签名的 App 接口、付费授权源（中债 datagate、
+上证所信息网络、深证信）—— 后者要凭据与合同。
