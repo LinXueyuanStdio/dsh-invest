@@ -4879,9 +4879,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const watchlist = createWatchlistService({
     storeFor: watchlistStoreFor,
     warn: (message) => log.warn(`${message}`),
-    quoteReader: (scope, rows, fields) => quoteService.readRows(rows, {
-      ...(scope.kind === 'workspace' ? { workspace: scope.workspace } : {}),
-      ...(fields === undefined ? {} : { fields }),
+    /*
+     * 自选批量报价走 `bar-quotes`（它同时读 1m，能带 `spark`/均价）；核心报价
+     * 服务只按 provider 的 quote 切面给价格，没有这两段。fields 由 source 自己
+     * 决定（一次把展示字段给全），不再透传。
+     */
+    quoteReader: async (scope, rows) => ({
+      ok: true,
+      quotes: await barQuotes.quote({ scope, instrumentIds: rows.map((row) => row.id) as never }),
     }),
   });
   provideWatchlist(ctx, watchlist, log);
