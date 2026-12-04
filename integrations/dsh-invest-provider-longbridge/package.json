@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-longbridge",
-  "description": "装上它可看港股与美股行情、盘口和资讯，并接长桥账户交易；装前需要长桥 API Key；可选。 | Install it for Hong Kong and US quotes, depth and news and for trading through a Longbridge account; it requires Longbridge API credentials; optional.",
+  "description": "港股与美股行情、盘口和资讯，以及长桥账户交易；需要长桥 API Key；可选。 | Hong Kong and US quotes, depth and news, plus trading through a Longbridge account; requires Longbridge API credentials; optional.",
   "version": "0.3.0",
   "type": "module",
   "license": "MIT",

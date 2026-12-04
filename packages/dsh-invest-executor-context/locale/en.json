@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Context",
-    "description": "Install it for the Context tab in executor sessions: Compose actions, the invest_action catalog and this session's call traces; it requires dsh-invest; optional."
+    "description": "Context tab in executor sessions: Compose actions, the invest_action catalog and this session's call traces; requires dsh-invest; optional."
   }
 }

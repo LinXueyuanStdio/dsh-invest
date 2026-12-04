@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Cboe indices",
-    "description": "Install it for daily Cboe volatility indices (VIX, VVIX, SKEW and peers) plus the latest cross-section; no API key is needed and the service is free; optional."
+    "description": "Daily Cboe volatility indices (VIX, VVIX, SKEW and peers) plus the latest cross-section; no API key needed, free; optional."
   }
 }

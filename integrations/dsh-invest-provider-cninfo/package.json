@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-cninfo",
-  "description": "装上它可按标的检索沪深京上市公司公告；装前无需 API Key，服务免费；可选。 | Install it to search Shanghai, Shenzhen and Beijing listed-company filings by symbol; no API key is needed and the service is free; optional.",
+  "description": "沪深京上市公司公告，按标的检索；无需 API Key，免费；可选。 | Shanghai, Shenzhen and Beijing listed-company filings, searchable by symbol; no API key needed, free; optional.",
   "version": "0.3.0",
   "type": "module",
   "license": "MIT",

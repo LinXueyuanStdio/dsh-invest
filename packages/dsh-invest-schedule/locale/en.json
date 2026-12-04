@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Scheduled tasks",
-    "description": "Install it for invest-side scheduled tasks: executor ticks, market alerts, review judgements and event reminders; it requires dsh-invest; optional."
+    "description": "Invest-side scheduled tasks: executor ticks, market alerts, review judgements and event reminders; requires dsh-invest; optional."
   }
 }

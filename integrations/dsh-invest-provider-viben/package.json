@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-viben",
-  "description": "装上它可看 Viben 社区的关注、推荐与热榜以及「今天炒什么」，匿名可读；装前无需 API Key，登录需要一个社区账号；可选。 | Install it for Viben community following, recommendations, trending and the daily pick, readable anonymously; no API key is needed, and signing in requires a community account; optional.",
+  "description": "Viben 社区的关注、推荐与热榜以及「今天炒什么」，匿名可读；无需 API Key，登录需要社区账号；可选。 | Viben community following, recommendations, trending and the daily pick, readable anonymously; no API key needed, a community account is required to sign in; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

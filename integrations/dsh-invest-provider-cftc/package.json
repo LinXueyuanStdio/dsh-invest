@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-cftc",
-  "description": "装上它可看美国期货持仓周报，含商业、非商业与管理基金的多空和周变化；装前无需 API Key，服务免费；可选。 | Install it for the weekly US futures Commitments of Traders report covering commercial, non-commercial and managed-money positioning; no API key is needed and the service is free; optional.",
+  "description": "美国期货持仓周报，含商业、非商业与管理基金的多空和周变化；无需 API Key，免费；可选。 | The weekly US futures Commitments of Traders report covering commercial, non-commercial and managed-money positioning; no API key needed, free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

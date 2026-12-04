@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CoinDesk 加密资讯",
-    "description": "装上它可在标的详情里看 CoinDesk 加密资讯；装前无需 API Key，服务免费；可选。"
+    "description": "CoinDesk 加密资讯，显示在标的详情；无需 API Key，免费；可选。"
   }
 }

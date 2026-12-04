@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Lixinger",
-    "description": "Install it for index valuation, constituents and tracking funds, company valuation and financials, and fund profiles, NAV and dividends; it requires a Lixinger API key; optional."
+    "description": "Index valuation, constituents and tracking funds, company valuation and financials, and fund profiles, NAV and dividends; requires a Lixinger API key; optional."
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-worldbank",
-  "description": "装上它可看 World Bank 的商品月度价（Pink Sheet），1960 年至今、70 多个品种；装前无需 API Key，服务免费；可选。 | Install it for World Bank monthly commodity prices (Pink Sheet) since 1960 across more than 70 commodities; no API key is needed and the service is free; optional.",
+  "description": "World Bank 的商品月度价（Pink Sheet），1960 年至今、70 多个品种；无需 API Key，免费；可选。 | World Bank monthly commodity prices (Pink Sheet) since 1960 across more than 70 commodities; no API key needed, free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

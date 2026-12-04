@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-sec",
-  "description": "装上它可看美股上市公司向 SEC 提交的公告、公司概况与 XBRL 财务指标；装前无需 API Key，服务免费；可选。 | Install it for US listed-company SEC filings, company overviews and XBRL financial concepts; no API key is needed and the service is free; optional.",
+  "description": "美股上市公司向 SEC 提交的公告、公司概况与 XBRL 财务指标；无需 API Key，免费；可选。 | US listed-company SEC filings, company overviews and XBRL financial concepts; no API key needed, free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

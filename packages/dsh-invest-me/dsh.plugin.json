@@ -5,8 +5,8 @@
     "en": "Me"
   },
   "description": {
-    "zh": "装上它得到「我的」收口页，边缘与低频功能的条目由插件注入，二级页走核心页面栈；装前需要 dsh-invest；可选。",
-    "en": "Install it for the Me hub where plugins inject entries for edge and low-frequency features and second-level pages use the core page stack; it requires dsh-invest; optional."
+    "zh": "「我的」收口页：边缘与低频功能的条目由插件注入，二级页走核心页面栈；需要 dsh-invest；可选。",
+    "en": "Me hub: plugins inject entries for edge and low-frequency features and second-level pages use the core page stack; requires dsh-invest; optional."
   },
   "version": "0.1.0",
   "contributes": {}

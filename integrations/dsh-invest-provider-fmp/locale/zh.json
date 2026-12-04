@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "FMP 美股",
-    "description": "装上它可看美股日线、标的目录、简况、资讯、ETF 持仓、指数成分与涨跌榜；装前需要 FMP API Key；可选。"
+    "description": "美股日线、标的目录、简况、资讯、ETF 持仓、指数成分与涨跌榜；需要 FMP API Key；可选。"
   }
 }

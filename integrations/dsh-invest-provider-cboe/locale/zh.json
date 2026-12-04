@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Cboe 指数",
-    "description": "装上它可看 Cboe 波动率指数（VIX / VVIX / SKEW 等）的日线与最新截面；装前无需 API Key，服务免费；可选。"
+    "description": "Cboe 波动率指数（VIX / VVIX / SKEW 等）的日线与最新截面；无需 API Key，免费；可选。"
   }
 }

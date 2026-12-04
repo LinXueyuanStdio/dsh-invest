@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-bis",
-  "description": "装上它可看国际清算银行的政策利率、信贷/GDP 缺口、住宅价格指数与实际有效汇率；装前无需 API Key，服务免费；可选。 | Install it for BIS policy rates, credit-to-GDP gaps, residential property prices and real effective exchange rates; no API key is needed and the service is free; optional.",
+  "description": "国际清算银行的政策利率、信贷/GDP 缺口、住宅价格指数与实际有效汇率；无需 API Key，免费；可选。 | BIS policy rates, credit-to-GDP gaps, residential property prices and real effective exchange rates; no API key needed, free; optional.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Assets",
-    "description": "Install it for the Assets page covering positions, exposure, P&L and reconciliation for account and strategy portfolios; it requires dsh-invest; optional."
+    "description": "Assets page: positions, exposure, P&L and reconciliation for account and strategy portfolios; requires dsh-invest; optional."
   }
 }
