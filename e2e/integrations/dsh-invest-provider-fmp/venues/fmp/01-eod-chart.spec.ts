@@ -24,7 +24,7 @@ import {
   openChartTabs,
   openMenu,
   isBarsUrl,
-} from '../../../../packages/chart/helpers.ts';
+} from '../../../../support/chart.ts';
 
 /** 导入的布局在标签条上的 slug(由文档 name 派生)。 */
 const SLUG = 'fmp-eod-chart';

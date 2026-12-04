@@ -10,7 +10,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from '../packages/executor-session/helpers.ts';
+import { openChart } from '../support/trading.ts';
 import { appUrl } from '../support/env.ts';
 import { dismissHostGates } from '../support/gates.ts';
 import { forgetOnboarding, onboardingPage } from '../support/onboarding.ts';

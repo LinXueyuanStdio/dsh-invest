@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openTrading, unique } from './helpers.ts';
+import { openTrading, unique } from '../../support/trading.ts';
 
 test.describe('US-7 策略回测', () => {
   test('跑完回测后关闭弹窗,从策略详情重新打开这条 Executor Session 仍能看到期末权益', async ({ page }, testInfo) => {

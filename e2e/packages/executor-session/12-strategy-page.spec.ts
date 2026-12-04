@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChart } from './helpers.ts';
+import { openChart } from '../../support/trading.ts';
 
 /** 右侧栏的 tab 条：chip 由 dockkit 画，role=tab。 */
 function stripOf(page: import('@playwright/test').Page) {

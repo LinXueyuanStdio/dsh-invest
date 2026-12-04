@@ -11,8 +11,8 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDetail, seedTencentSymbol, closeDetail } from '../../stock-detail/helpers.ts';
-import { passStartupGates } from '../../watchlist/helpers.ts';
+import { openDetail, seedTencentSymbol, closeDetail } from '../../../support/detail.ts';
+import { passStartupGates } from '../../../support/watchlist.ts';
 import { openPanel } from './helpers.ts';
 
 async function logical(page: import('@playwright/test').Page): Promise<number> {

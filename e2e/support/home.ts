@@ -1,15 +1,15 @@
 /**
- * 首页用户故事共用的点击动作。
+ * 首页的跨套件点击动作（support）。
  *
  * 首页是投资 tab 的默认落点(order 0),所以从别的页面回来时只要点一级导航的
  * 「首页」;从冷启动进来则先借 `openChart` 把投资 tab 打开。
  *
- * @module e2e/packages/home/helpers
+ * @module e2e/support/home
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { dismissStartupGates } from '../../support/gates.ts';
-import { openChart } from '../executor-session/helpers.ts';
+import { dismissStartupGates } from './gates.ts';
+import { openChart } from './trading.ts';
 
 /** 首页根节点。 */
 export function homeRoot(page: Page): Locator {
@@ -64,4 +64,22 @@ export async function openDiscover(page: Page): Promise<Locator> {
     .toHaveAttribute('data-layout-status', 'ready', { timeout: 30_000 });
   await expect(root.locator('.dsh-invest-home-masonry')).toBeVisible({ timeout: 20_000 });
   return root;
+}
+
+/** 热榜根节点选择器。 */
+export const RANKING = '.dsh-invest-home-ranking';
+
+/**
+ * 打开首页并停在「热榜」。
+ * @param page - Playwright 页面。
+ * @returns 首页根与热榜根。
+ */
+export async function openRanking(page: Page): Promise<{ root: Locator; ranking: Locator }> {
+  const root = await openHome(page);
+  const tab = root.getByRole('tab', { name: /热榜|Hot list/ }).first();
+  await expect(tab).toBeVisible({ timeout: 20_000 });
+  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
+  const ranking = root.locator(RANKING);
+  await expect(ranking).toBeVisible({ timeout: 20_000 });
+  return { root, ranking };
 }

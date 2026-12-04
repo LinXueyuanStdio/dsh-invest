@@ -4,7 +4,7 @@
  * tab 集合跟页面详情一致：核心三 tab + 插件按 templates 注册的 tab。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · 打开', () => {
   test('点顶栏面板按钮 → tab 集合跟页面一致 → 资讯/简况/盘口', async ({ page }, testInfo) => {

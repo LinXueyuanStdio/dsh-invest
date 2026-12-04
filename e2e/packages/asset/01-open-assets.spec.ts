@@ -15,7 +15,7 @@ import {
   createStrategy,
   openTrading,
   unique,
-} from '../executor-session/helpers.ts';
+} from '../../support/trading.ts';
 import { assetsSurface, openAssets } from './helpers.ts';
 
 test.describe('US-1 打开资产页', () => {

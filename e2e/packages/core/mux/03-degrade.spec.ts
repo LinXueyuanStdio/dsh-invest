@@ -10,8 +10,8 @@
 
 import { expect, test } from '@playwright/test';
 import { appUrl, dismissOnboarding, traceRequests, traceSockets, openPanel } from './helpers.ts';
-import { openChart } from '../../executor-session/helpers.ts';
-import { passStartupGates } from '../../watchlist/helpers.ts';
+import { openChart } from '../../../support/trading.ts';
+import { passStartupGates } from '../../../support/watchlist.ts';
 
 test.describe('US-MUX-3 mux 被拦 → 轮询回退', () => {
   test.beforeEach(async ({ page }) => {

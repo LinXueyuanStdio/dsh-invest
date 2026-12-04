@@ -8,7 +8,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openWatchlist } from './helpers.ts';
+import { openWatchlist } from '../../support/watchlist.ts';
 
 test.describe('US-11 动态分组入口', () => {
   test.beforeEach(async ({ page }) => {

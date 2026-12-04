@@ -24,9 +24,9 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChart } from '../../executor-session/helpers.ts';
+import { openChart } from '../../../support/trading.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
-import { passStartupGates } from '../../watchlist/helpers.ts';
+import { passStartupGates } from '../../../support/watchlist.ts';
 
 async function muxTrace(page: import('@playwright/test').Page): Promise<{ sent: string[]; received: string[]; sockets: number }> {
   return page.evaluate(() => {

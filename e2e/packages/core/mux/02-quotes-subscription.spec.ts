@@ -10,7 +10,7 @@
 
 import { expect, test } from '@playwright/test';
 import { enterInvest, traceRequests } from './helpers.ts';
-import { addSymbol, resetWatchlist } from '../../watchlist/helpers.ts';
+import { addSymbol, resetWatchlist } from '../../../support/watchlist.ts';
 
 /** E6 的观察窗口；与规格里写的一致。 */
 const WINDOW_MS = 60_000;

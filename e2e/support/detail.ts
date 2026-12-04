@@ -1,43 +1,25 @@
 /**
- * 标的详情故事共用的点击动作。
+ * 标的详情的跨套件点击动作（support）。
  *
  * 符号准备优先走 chart API（避免每条故事重跑 30s 目录搜索）；API 不可用时
  * 回退到 Vela 的 symbol picker。数据默认用 `page.route` 注入固定信封，真实
  * provider 只在 08 里 opt-in。
  *
- * @module e2e/packages/stock-detail/helpers
+ * @module e2e/support/detail
  */
 
-import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { dismissStartupGates, openChartTabs } from '../chart/helpers.ts';
-import { closeVelaPanel, openVelaPanel } from '../../support/vela-panels.ts';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { dismissStartupGates, openChartTabs } from './chart.ts';
+import { closeVelaPanel, openVelaPanel } from './vela-panels.ts';
+import { workspaceDir } from './env.ts';
 
-/** 当前故事的工作区（runner 注入）。 */
-export function workspace(): string {
-  const dir = process.env.DSH_E2E_WORKSPACE;
-  if (dir === undefined || dir === '') throw new Error('DSH_E2E_WORKSPACE is not set');
-  return dir;
-}
-
-/**
- * 截图：关键帧写进本次运行的产物目录 + attach。
- *
- * 不用固定路径 `e2e/packages/stock-detail/screenshots/`：那会在每次运行时覆盖上一次的图，
- * 并把派生证据写进工作区。`testInfo.outputPath` 落在 `artifacts/e2e/results-<RUN_ID>/`，
- * 由 CI 作为 artifact 上传。
- */
-export async function shot(page: Page, testInfo: TestInfo, name: string, fullPage = true): Promise<void> {
-  const png = await page.screenshot({ fullPage });
-  await writeFile(testInfo.outputPath(`${name}.png`), png);
-  await testInfo.attach(name, { body: png, contentType: 'image/png' });
-}
+export { shot } from './shot.ts';
 
 /** 当前 chart.json 的 symbol / activeTab（直接读临时工作区，避免绕 API）。 */
 export async function readChartState(page?: Page): Promise<{ symbol?: string; activeTab?: string }> {
   const { readdir, readFile } = await import('node:fs/promises');
-  const dir = join(workspace(), '.dsh', 'invest', 'charts');
+  const dir = join(workspaceDir(), '.dsh', 'invest', 'charts');
   let active: string | undefined;
   if (page !== undefined) {
     active = await page.evaluate(async () => {

@@ -1,16 +1,16 @@
 /**
- * 「我的」用户故事共用的点击动作。
+ * 「我的」收口页的跨套件点击动作（support）。
  *
  * 这里只放「人真的会做的几步」:打开投资 → 点一级导航「我的」→ 点某个条目。
  * 断言留在故事里。
  *
- * @module e2e/packages/me/helpers
+ * @module e2e/support/me
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from '../executor-session/helpers.ts';
+import { openChart } from './trading.ts';
 
-export { appUrl } from '../../support/env.ts';
+export { appUrl } from './env.ts';
 
 /** 「我的」列表页根节点。 */
 export function meSurface(page: Page): Locator {

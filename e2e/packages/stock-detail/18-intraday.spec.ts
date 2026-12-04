@@ -10,7 +10,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { TREND_FIXTURE } from '../../fixtures/mock-eastmoney.mjs';
-import { openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 /** 分时 tab 的 id；testid 是核心按 id 拼的。 */
 const INTRADAY_TAB = 'eastmoney:intraday';

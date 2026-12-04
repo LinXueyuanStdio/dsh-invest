@@ -9,7 +9,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { meSurface, openMe, openMeEntry } from './helpers.ts';
+import { meSurface, openMe, openMeEntry } from '../../support/me.ts';
 
 const DETAIL_ENTRIES = ['about', 'data', 'diagnostics', 'schedule'] as const;
 

@@ -28,7 +28,7 @@
  */
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { enterTrading, openChart, passModalGates } from './helpers.ts';
+import { enterTrading, openChart, passModalGates } from '../../support/trading.ts';
 
 /** 湖里这条台账属于哪个市场。 */
 const VENUE = 'binance';

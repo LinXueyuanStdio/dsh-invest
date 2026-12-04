@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openDiscover } from './helpers.ts';
+import { openDiscover } from '../../support/home.ts';
 
 /** 整页页面栈：卡详情覆盖整个 workbench，back 回原页；窄/宽标的详情分流。 */
 test('US-2 页面栈：卡详情整页、back、窄/宽标的详情', async ({ page }, testInfo) => {

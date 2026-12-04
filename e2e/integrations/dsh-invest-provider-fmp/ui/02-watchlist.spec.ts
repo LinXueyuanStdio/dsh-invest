@@ -14,7 +14,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openWatchlist, resetWatchlist, surface } from '../../../packages/watchlist/helpers.ts';
+import { openWatchlist, resetWatchlist, surface } from '../../../support/watchlist.ts';
 
 /*
  * 需要真实的 FMP API Key(免费档即可)。没有它就跳过 —— 这条故事走公网真实端点,

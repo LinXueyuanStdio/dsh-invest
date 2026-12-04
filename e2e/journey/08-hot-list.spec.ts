@@ -6,7 +6,7 @@
  * 一块什么都没有的空白，也不能是「数据面未就绪」这种内部词。
  */
 import { expect, test } from '@playwright/test';
-import { openHome } from '../packages/home/helpers.ts';
+import { openHome } from '../support/home.ts';
 
 test.describe('US-48 热榜快速切换', () => {
   test('快速连切类目，落点总有可读内容', async ({ page }, testInfo) => {

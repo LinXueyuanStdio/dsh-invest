@@ -6,10 +6,10 @@
  * 当检索词。写死的标的会随市场结算消失,那条故事就成了假红灯。
  *
  * 判据仍然是三步:目录在、选择器里点得中、图上真的画出多于 1 根日线(见
- * `../../../helpers.ts` 末尾的 bars 断言)。
+ * `../../../../support/provider-story.ts` 末尾的 bars 断言)。
  */
 import { test } from '@playwright/test';
-import { runProviderStory, type ProviderStory } from '../../../helpers.ts';
+import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
 const story: ProviderStory = {
   id: 'polymarket',

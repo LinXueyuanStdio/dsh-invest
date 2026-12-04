@@ -12,8 +12,8 @@
 
 import { expect, test } from '@playwright/test';
 import { appUrl, dismissOnboarding, traceSockets, openPanel } from './helpers.ts';
-import { openChart } from '../../executor-session/helpers.ts';
-import { passStartupGates } from '../../watchlist/helpers.ts';
+import { openChart } from '../../../support/trading.ts';
+import { passStartupGates } from '../../../support/watchlist.ts';
 
 /** 读页面里的 `/health.mux`（带着宿主的 token 与同源身份）。 */
 async function muxHealth(page: import('@playwright/test').Page): Promise<{

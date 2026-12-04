@@ -1,12 +1,12 @@
 /**
  * 行情页的用户轨迹：先打开投资 tab，再点导航组的「行情」。
  *
- * @module e2e/packages/market/helpers
+ * @module e2e/support/market
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { dismissStartupGates } from '../../support/gates.ts';
-import { openChart } from '../executor-session/helpers.ts';
+import { dismissStartupGates } from './gates.ts';
+import { openChart } from './trading.ts';
 
 /** 行情页根节点（tab 与工作台窗口可能同时存在，默认取最后一个）。 */
 export function marketSurface(page: Page): Locator {

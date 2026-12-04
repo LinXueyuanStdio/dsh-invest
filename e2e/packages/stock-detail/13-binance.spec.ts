@@ -7,8 +7,8 @@
  * 「简况」保持空态 —— 加密没有公司 F10，provider 不实现 profile。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { dismissStartupGates, openChartTabs } from '../chart/helpers.ts';
-import { clickTab, envelope, mockDetail, openDetail, shot } from './helpers.ts';
+import { dismissStartupGates, openChartTabs } from '../../support/chart.ts';
+import { clickTab, envelope, mockDetail, openDetail, shot } from '../../support/detail.ts';
 
 const AS_OF = Date.UTC(2026, 10, 6, 0, 0, 0);
 

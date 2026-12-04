@@ -2,7 +2,7 @@
  * US-6：tab 持久化到 chart.json；切标的后仍是简况。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · 持久化与切标的', () => {
   test('简况 → reload 仍简况；切 000001 后仍简况', async ({ page }, testInfo) => {

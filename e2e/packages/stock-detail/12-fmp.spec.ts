@@ -16,8 +16,8 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { dismissStartupGates, openChartTabs } from '../chart/helpers.ts';
-import { clickTab, openDetail, shot } from './helpers.ts';
+import { dismissStartupGates, openChartTabs } from '../../support/chart.ts';
+import { clickTab, openDetail, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · FMP 美股', () => {
   test('真实 AAPL 简况与资讯', async ({ page }, testInfo) => {

@@ -11,8 +11,8 @@
 
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { appUrl } from '../../support/env.ts';
-import { openHome } from './helpers.ts';
-import { openMarket, openMarketTab } from '../market/helpers.ts';
+import { openHome, openRanking } from '../../support/home.ts';
+import { openMarket, openMarketTab } from '../../support/market.ts';
 
 interface SceneCase {
   /** 场景 id。 */
@@ -123,17 +123,6 @@ async function setExcluded(
     { data: { source, excluded }, headers },
   );
   expect(response.ok()).toBe(true);
-}
-
-/** 打开首页并停在热榜。 */
-async function openRanking(page: Page): Promise<{ root: Locator; ranking: Locator }> {
-  const root = await openHome(page);
-  const tab = root.getByRole('tab', { name: /热榜|Hot list/ }).first();
-  await expect(tab).toBeVisible({ timeout: 20_000 });
-  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
-  const ranking = root.locator('.dsh-invest-home-ranking');
-  await expect(ranking).toBeVisible({ timeout: 20_000 });
-  return { root, ranking };
 }
 
 /** 主列至少一格不是破折号：空表/错列会整列 `—`。 */

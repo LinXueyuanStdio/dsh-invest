@@ -8,7 +8,7 @@
 import { expect, test } from '@playwright/test';
 import { appUrl } from '../../support/env.ts';
 import { seedOnboardingDismissed } from '../../support/onboarding.ts';
-import { openMarket, openMarketTab } from './helpers.ts';
+import { openMarket, openMarketTab } from '../../support/market.ts';
 
 test('无 Token 时官方文件出数；配 TuShare 后换成富字段', async ({ page }, testInfo) => {
   test.skip(process.env.DSH_E2E_TUSHARE_MOCK !== '1', '没有本地 TuShare 替身，跳过');

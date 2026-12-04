@@ -11,7 +11,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { ensureRailNav, openTrading } from './helpers.ts';
+import { ensureRailNav, openTrading } from '../../support/trading.ts';
 
 test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
   test('点 Executor Session 压栈成整页，返回回到进入前那一层', async ({ page }, testInfo) => {

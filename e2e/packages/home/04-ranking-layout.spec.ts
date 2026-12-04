@@ -5,19 +5,7 @@
  * 数据故事在 04-ranking.spec.ts,受上游限流影响更大。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openHome } from './helpers.ts';
-
-const RANKING = '.dsh-invest-home-ranking';
-
-async function openRanking(page: Page): Promise<{ root: Locator; ranking: Locator }> {
-  const root = await openHome(page);
-  const tab = root.getByRole('tab', { name: /热榜|Hot list/ }).first();
-  await expect(tab).toBeVisible({ timeout: 20_000 });
-  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
-  const ranking = root.locator(RANKING);
-  await expect(ranking).toBeVisible({ timeout: 20_000 });
-  return { root, ranking };
-}
+import { openRanking, RANKING } from '../../support/home.ts';
 
 test.describe('US-4 热榜布局', () => {
   test('类目完整、类目条居中、8px 内边距', async ({ page }, testInfo) => {

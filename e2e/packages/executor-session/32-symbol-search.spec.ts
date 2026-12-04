@@ -8,7 +8,7 @@
  * 仍然来自真实会话；盘口和目录也换成确定性的返回，避免依赖交易所此刻的深度。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { openTrading, seedJsonlSession, unique } from './helpers.ts';
+import { openTrading, seedJsonlSession, unique } from '../../support/trading.ts';
 
 interface ExecutorRef {
   readonly executorId: string;

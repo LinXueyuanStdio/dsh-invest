@@ -8,7 +8,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from '../executor-session/helpers.ts';
+import { openChart } from '../../support/trading.ts';
 
 /** 资产页根节点。 */
 export function assetsSurface(page: Page): Locator {

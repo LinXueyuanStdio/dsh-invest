@@ -8,7 +8,7 @@
  * 真实页面、真实 Vela、真实宿主路由都还在。
  */
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
 
 const eventId = 'evt-dem-2028';
 const eventTitle = 'Democratic Presidential Nominee 2028';

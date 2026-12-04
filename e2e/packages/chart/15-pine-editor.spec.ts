@@ -2,7 +2,7 @@
  * 用户故事：在真实图表页打开 Pine 面板，新建脚本、添加到图表、编辑后自动保存。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { isBarsUrl, openChartTabs } from './helpers.ts';
+import { isBarsUrl, openChartTabs } from '../../support/chart.ts';
 
 async function openPinePanel(page: Page): Promise<Locator> {
   const panel = page.locator('.vela-panel.vela-panel-dsh-invest-pine');

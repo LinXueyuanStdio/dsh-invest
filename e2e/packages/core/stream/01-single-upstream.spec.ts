@@ -20,8 +20,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs } from '../../chart/helpers.ts';
-import { attachStrategy, createExecutorSession, enterTrading, startExecutorSession, unique } from '../../executor-session/helpers.ts';
+import { dismissStartupGates, openChartTabs } from '../../../support/chart.ts';
+import { attachStrategy, createExecutorSession, enterTrading, startExecutorSession, unique } from '../../../support/trading.ts';
 
 /** 只做 CONNECT 隧道、并把目标 host 记下来的本地代理。 */
 async function startProxy(): Promise<{

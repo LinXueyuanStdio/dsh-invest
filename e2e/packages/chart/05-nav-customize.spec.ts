@@ -13,8 +13,8 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { ensureRailNav } from '../executor-session/helpers.ts';
-import { openChartTabs, revealRailNav } from './helpers.ts';
+import { ensureRailNav } from '../../support/trading.ts';
+import { openChartTabs, revealRailNav } from '../../support/chart.ts';
 
 /** 长按：按住 700ms（组件阈值 550ms），松手后弹层已在。 */
 async function longPress(page: Page, selector: string): Promise<void> {

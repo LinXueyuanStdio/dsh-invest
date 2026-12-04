@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { enterTrading, openChart, passModalGates } from './helpers.ts';
+import { enterTrading, openChart, passModalGates } from '../../support/trading.ts';
 
 /** 腾讯的 6 个 paper 执行器在管理页上的行 id。 */
 const ROWS = [

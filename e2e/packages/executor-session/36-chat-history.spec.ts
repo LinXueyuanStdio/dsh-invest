@@ -3,7 +3,7 @@
  * 用 JSONL 会话直接补事件，不依赖下单/时钟推进。
  */
 import { expect, test } from '@playwright/test';
-import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, readJsonlSessionHeader, seedJsonlSession } from './helpers.ts';
+import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, readJsonlSessionHeader, seedJsonlSession } from '../../support/trading.ts';
 
 test.describe.configure({ retries: 0 });
 

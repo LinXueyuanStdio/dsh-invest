@@ -10,7 +10,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openWatchlist, resetWatchlist } from './helpers.ts';
+import { openWatchlist, resetWatchlist } from '../../support/watchlist.ts';
 
 /** 假目录的总行数；两页（500 + 200）刚好够翻一次页。 */
 const ROWS = 700;

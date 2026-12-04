@@ -5,7 +5,7 @@
  * 创建后回到列表，行上有路径与风控模式。
  */
 import { expect, test } from '@playwright/test';
-import { openTrading } from '../packages/executor-session/helpers.ts';
+import { openTrading } from '../support/trading.ts';
 import { createStrategyViaWizard, unique } from './helpers.ts';
 
 test.describe('US-45 建策略', () => {

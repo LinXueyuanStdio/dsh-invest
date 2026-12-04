@@ -11,8 +11,9 @@
  */
 
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { ensureRailNav } from '../executor-session/helpers.ts';
-import { openDiscover } from './helpers.ts';
+import { ensureRailNav } from '../../support/trading.ts';
+import { openDiscover } from '../../support/home.ts';
+import { shot } from '../../support/shot.ts';
 
 /** 这版发布时保证可点开的 10 张核心卡；新增卡不在这条故事里。 */
 const CORE = [
@@ -27,13 +28,6 @@ const CORE = [
   'dsh-invest-provider-eastmoney:calendar',
   'dsh-invest-provider-eastmoney:data-center',
 ] as const;
-
-/** 截图并 attach 到报告(通过后 output 目录会被清,只留报告里的图)。 */
-async function shot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
-  const path = testInfo.outputPath(`${name}.png`);
-  await page.screenshot({ path, fullPage: false });
-  await testInfo.attach(name, { path, contentType: 'image/png' });
-}
 
 /** 当前渲染出来的卡片 id 顺序。 */
 function visibleOrder(page: Page): Promise<string[]> {

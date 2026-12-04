@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test';
 import {
   attachStrategy, createStrategy, createExecutorSession, openManualOrder, openTrading,
   startExecutorSession, unique,
-} from './helpers.ts';
+} from '../../support/trading.ts';
 
 test.describe('US-3 人工审批', () => {
   test('下单暂停，批准后继续', async ({ page }, testInfo) => {

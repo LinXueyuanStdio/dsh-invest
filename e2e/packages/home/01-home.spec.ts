@@ -11,7 +11,7 @@
 
 import { expect, test } from '@playwright/test';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
-import { openHome } from './helpers.ts';
+import { openHome } from '../../support/home.ts';
 
 test.describe('US-1 首页', () => {
   test('头像 / 搜索 / 消息、四个 tab、滑动、粘滞视差、登录', async ({ page }, testInfo) => {

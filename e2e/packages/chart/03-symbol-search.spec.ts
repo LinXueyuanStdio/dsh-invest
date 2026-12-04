@@ -15,7 +15,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs, isBarsUrl } from './helpers.ts';
+import { openChartTabs, isBarsUrl } from '../../support/chart.ts';
 
 /** 工作区里所有 chart.json 的 `symbol`（调试持久化用）。 */
 async function chartSymbols(): Promise<string[]> {

@@ -1,6 +1,6 @@
 /** US-37：空 tick 的 Turn 也必须有自己的 header/group/process mini rows。 */
 import { expect, test } from '@playwright/test';
-import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, seedJsonlSession } from './helpers.ts';
+import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, seedJsonlSession } from '../../support/trading.ts';
 
 test.describe.configure({ retries: 0 });
 

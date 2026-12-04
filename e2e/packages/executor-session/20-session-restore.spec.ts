@@ -3,7 +3,7 @@
  * 切回 A 时路径和数据都要立刻回来；B 自己的 tab 也要能正常加载。
  */
 import { expect, test } from '@playwright/test';
-import { createStrategy, openTrading, passModalGates, unique } from './helpers.ts';
+import { createStrategy, openTrading, passModalGates, unique } from '../../support/trading.ts';
 
 async function say(page: import('@playwright/test').Page, text: string): Promise<void> {
   const composer = page.locator('[data-input-scroll] [contenteditable="true"]').first();

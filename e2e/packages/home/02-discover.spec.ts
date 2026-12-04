@@ -19,8 +19,8 @@
  */
 
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { dismissStartupGates } from '../chart/helpers.ts';
-import { openDiscover } from './helpers.ts';
+import { dismissStartupGates } from '../../support/chart.ts';
+import { openDiscover } from '../../support/home.ts';
 
 /**
  * 十张已随本版发布真数据的卡片:今天炒什么(Viben)+ 七张东财(最后一张是没有

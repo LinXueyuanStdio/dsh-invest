@@ -7,7 +7,8 @@
  */
 
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { openDiscover } from './helpers.ts';
+import { openDiscover } from '../../support/home.ts';
+import { shot } from '../../support/shot.ts';
 
 /**
  * 网格实际用了几列。
@@ -50,18 +51,6 @@ function overlappingSlots(page: Page): Promise<string[]> {
     }
     return overlaps;
   });
-}
-
-/**
- * 截图并留进报告。
- * @param page - Playwright 页面。
- * @param testInfo - 当前测试信息。
- * @param name - ASCII 文件名。
- */
-async function shot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
-  const path = testInfo.outputPath(`${name}.png`);
-  await page.screenshot({ path, fullPage: true });
-  await testInfo.attach(name, { path, contentType: 'image/png' });
 }
 
 /**

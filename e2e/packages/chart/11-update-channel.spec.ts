@@ -8,7 +8,7 @@
  * `packages/dsh-invest/tests/host/update/` 里,不在这里重复。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { dismissStartupGates, openChartTabs } from './helpers.ts';
+import { dismissStartupGates, openChartTabs } from '../../support/chart.ts';
 
 const CHANNEL = /更新通道|Update channel/u;
 const LATEST = 'latest';

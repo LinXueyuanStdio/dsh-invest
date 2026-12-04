@@ -7,7 +7,7 @@
 
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, openMenu, isBarsUrl } from '../../../../packages/chart/helpers.ts';
+import { dismissStartupGates, openChartTabs, openMenu, isBarsUrl } from '../../../../support/chart.ts';
 
 test.describe('CCXT 长尾源图表', () => {
   test('导入 GATE 图表并画出 K 线', async ({ page }, testInfo) => {

@@ -27,7 +27,7 @@ import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { workspaceDir } from '../../support/env.ts';
 import { dismissStartupGates } from '../../support/gates.ts';
-import { appUrl, unique } from './helpers.ts';
+import { appUrl, unique } from '../../support/trading.ts';
 
 /** 真实模型跑完整条链路的上限：多轮工具调用 + 若干次提问。 */
 const FLOW_TIMEOUT_MS = 240_000;

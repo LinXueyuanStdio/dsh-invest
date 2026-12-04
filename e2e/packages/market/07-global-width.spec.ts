@@ -6,7 +6,7 @@
  */
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openMarket } from './helpers.ts';
+import { openMarket } from '../../support/market.ts';
 
 /** 「全球指数」一节。 */
 function indicesSection(page: Page): Locator {

@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist, surface } from './helpers.ts';
+import { addSymbol, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-4 持久化与工作台', () => {
   test.beforeEach(async ({ page }) => {

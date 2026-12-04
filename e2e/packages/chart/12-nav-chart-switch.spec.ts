@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChartTabs, revealRailNav, tabs } from './helpers.ts';
+import { openChartTabs, revealRailNav, tabs } from '../../support/chart.ts';
 
 test.describe('US 导航图表浮层', () => {
   test('悬停/再次点击展开，选一行切图，点空白收起，换档后锚点仍贴着按钮', async ({ page }, testInfo) => {

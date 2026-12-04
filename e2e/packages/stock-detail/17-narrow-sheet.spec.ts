@@ -13,7 +13,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { envelope, mockDetail, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 import { closeVelaPanel, openVelaPanel } from '../../support/vela-panels.ts';
 
 interface Box {

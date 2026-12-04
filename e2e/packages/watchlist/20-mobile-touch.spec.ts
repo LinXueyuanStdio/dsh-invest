@@ -10,8 +10,8 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openChart } from '../executor-session/helpers.ts';
-import { openWatchlist, rowOf, seedWatchlist } from './helpers.ts';
+import { openChart } from '../../support/trading.ts';
+import { openWatchlist, rowOf, seedWatchlist } from '../../support/watchlist.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

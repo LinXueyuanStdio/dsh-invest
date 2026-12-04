@@ -8,7 +8,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
 
 test.describe('US-9 设置里的数据与交易分区', () => {
   test('六个分区、交易所连接在交易账户、提供商选择器可搜索', async ({ page }, testInfo) => {

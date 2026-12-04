@@ -21,7 +21,7 @@ import {
   openChartTabs,
   openMenu,
   isBarsUrl,
-} from '../../../../packages/chart/helpers.ts';
+} from '../../../../support/chart.ts';
 
 interface Story {
   readonly fixture: string;

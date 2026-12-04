@@ -8,11 +8,11 @@
  *   3. 点完之后**取数成功**(`/data/<venue>/bars` 200)。
  * 任何一段断了,截图会停在断的那一步。
  *
- * @module e2e/integrations/helpers
+ * @module e2e/support/provider-story
  */
 
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { openChartTabs } from '../packages/chart/helpers.ts';
+import { openChartTabs } from './chart.ts';
 
 /** 一条 provider 故事。 */
 export interface ProviderStory {

@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs } from '../../support/chart.ts';
 
 test.describe('US-7 图表页画线工具开关', () => {
   test('默认收起左侧画线栏与撤销重做,铅笔按钮一起切换', async ({ page }, testInfo) => {

@@ -2,7 +2,7 @@
  * 真实 Binance 盘口推送（opt-in）：验证宿主 WS 订阅后，盘口不是静态首屏。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, openDetail, seedChartSymbol, shot } from './helpers.ts';
+import { clickTab, openDetail, seedChartSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · Binance 实时盘口', () => {
   test('BTCUSDT 盘口由 WS 持续更新', async ({ page }, testInfo) => {

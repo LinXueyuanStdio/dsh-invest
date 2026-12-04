@@ -3,7 +3,7 @@
  * 只有 `DSH_E2E_REAL_DETAIL=1` 才跑；网络/风控失败 skip，不假装通过。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { clickTab, openDetail, seedTencentSymbol, shot } from '../../support/detail.ts';
 
 test.describe('US 标的详情 · 真实 provider', () => {
   test('真实 600519 三 tab', async ({ page }, testInfo) => {

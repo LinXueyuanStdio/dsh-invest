@@ -12,9 +12,9 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { ensureRailNav, openChart, seedJsonlSession } from '../../executor-session/helpers.ts';
+import { ensureRailNav, openChart, seedJsonlSession } from '../../../support/trading.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
-import { passStartupGates } from '../../watchlist/helpers.ts';
+import { passStartupGates } from '../../../support/watchlist.ts';
 
 async function logical(page: import('@playwright/test').Page): Promise<number> {
   return page.evaluate(async () => {

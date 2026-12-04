@@ -17,7 +17,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist, surface } from './helpers.ts';
+import { addSymbol, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 /**
  * 截图固定落在 `artifacts/e2e/`（Plan A/B 的验收产物名）。
