@@ -10,7 +10,6 @@ import { openChart } from '../../support/trading.ts';
 import {
   dataRowCount,
   gridHead,
-  gridLayout,
   openWatchlist,
   seedWatchlist,
   surface,
@@ -108,11 +107,9 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await expect(headers).toContainText(/Change \/ Price|最新价|Price/);
     await expect(headers).toContainText(/走势|Trend/);
     await expect(headers).not.toContainText(/24H 成交额|24H VOL/);
-    // 表格按可用宽度收列:所有可见列的宽度和不超出表宽(否则就是被裁)。
-    const layout = await gridLayout(page);
-    const gridWidth = await panel.getByTestId('watchlist-grid').evaluate((element) => element.getBoundingClientRect().width);
-    const columnsWidth = layout.columns.reduce((sum, column) => sum + column.width, 0);
-    expect(columnsWidth).toBeLessThanOrEqual(Math.ceil(gridWidth) + 2);
+    // 表格横向滚动由 canvas 自己接管；面板本身不能被表格撑出横向溢出。
+    const overflow = await panel.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(2);
     await page.screenshot({ path: testInfo.outputPath('us15-narrow-columns.png'), fullPage: true });
   });
 

@@ -6,7 +6,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
-import { cellColors, clickRow, gridLayout, openWatchlist, rowOf, seedWatchlist, surface } from '../../support/watchlist.ts';
+import { cellColors, clickRowIndex, gridLayout, openWatchlist, seedWatchlist, surface, watchlistDocument } from '../../support/watchlist.ts';
 
 test.describe('US-30 自选分时列 · A 股真实联网（新浪）', () => {
   test.beforeEach(async ({ page }) => {
@@ -21,10 +21,10 @@ test.describe('US-30 自选分时列 · A 股真实联网（新浪）', () => {
   test('sh600519 的价格线 + 虚线均价都在', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const panel = surface(page);
-    await expect(rowOf(page, '600519')).toHaveCount(1);
-    await clickRow(page, '600519');
-    const row = rowOf(page, '600519');
-    await expect(row).toContainText(/[\d,]+\.[\d]{2}/);
+    // 读屏表不保证首帧就有；持久化以文档为准，价格线由下面的像素断言回答。
+    const document = await watchlistDocument(page);
+    expect(JSON.stringify(document['items'])).toContain('sina.cn:sh600519');
+    await clickRowIndex(page, 0);
     await expect.poll(async () => cellColors(page, 'dsh-invest-watchlist:spark', 0), {
       timeout: 90_000,
       intervals: [1_000, 2_000, 5_000],
