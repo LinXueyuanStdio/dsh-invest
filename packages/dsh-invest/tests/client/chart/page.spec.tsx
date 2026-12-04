@@ -25,6 +25,7 @@ import { InvestToastHost } from '../../../src/client/components/toast-host.tsx';
 import { createHostProvider, registerHostVenue } from '../../../src/client/chart/host-provider.ts';
 import { setCurrentInvestService } from '../../../src/client/invest/current.ts';
 import { OPEN_CHART_SETTINGS_EVENT, OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
+import { OPEN_INTRADAY_EVENT } from '../../../src/client/chart/intraday-entry.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
@@ -1762,6 +1763,32 @@ describe('实时连接', () => {
 
     await flush(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(document.body.textContent).toContain(DICT_ZH['chart.status.liveDown']);
+    view.unmount();
+  });
+});
+
+
+describe('分时模式', () => {
+  it('文档扩展为真时直接渲染分时视图', async () => {
+    mountTestShell([okDocument(documentWith('binance:spot:BTC/USDT', {
+      extensions: { dshInvest: { intraday: true } },
+    }))]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(view.query('[data-testid="intraday-view"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('入口事件切模式并写扩展', async () => {
+    mountTestShell([okDocument(documentWith('binance:spot:BTC/USDT'))]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    const root = view.query('.dsh-invest-chart-root');
+    expect(root).not.toBeNull();
+    await flush(() => {
+      root!.dispatchEvent(new CustomEvent(OPEN_INTRADAY_EVENT, { bubbles: true }));
+    });
+    expect(view.query('[data-testid="intraday-view"]')).not.toBeNull();
     view.unmount();
   });
 });

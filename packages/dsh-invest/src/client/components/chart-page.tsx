@@ -530,6 +530,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     readonly channels?: readonly StreamChannel[];
     readonly supported: boolean;
   }>({ supported: false });
+  /** 元数据可能先于控制器到达：记下结论，控制器建好后再写入口表。 */
+  const intradaySupportedRef = useRef(false);
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
   const localeRef = useRef(pageLocale);
   localeRef.current = pageLocale;
@@ -800,6 +802,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     ]).then(([clock, channels, timeframes]) => {
       if (cancelled) return;
       const supported = clock !== undefined && timeframes?.includes('1') === true;
+      intradaySupportedRef.current = supported;
       setIntradayMeta({
         ...(clock === undefined ? {} : { clock }),
         ...(channels === undefined ? {} : { channels }),
@@ -1421,6 +1424,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           }
         });
         created.mount(canvas);
+        setIntradaySupport(created.workspaceHost?.(), intradaySupportedRef.current);
+        created.refreshActions?.();
         setPainted(true);
         /*
          * Vela 的 workspace 状态在保存时快照了 `drawings`,恢复时却不套用它;

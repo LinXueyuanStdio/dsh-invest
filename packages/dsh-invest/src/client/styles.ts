@@ -5258,7 +5258,7 @@ const CSS = `
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.3));
   border-radius: 6px;
-  background: var(--dsw-alias-bg-elevated, #151a24);
+  background: var(--dsw-alias-bg-layer-2, #151a24);
   color: var(--dsw-alias-label-primary, #e9eef7);
   font-size: 11px;
   pointer-events: none;
