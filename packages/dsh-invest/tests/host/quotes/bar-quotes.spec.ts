@@ -80,6 +80,8 @@ function makeFeed(options: {
   readonly dailyOffsetDays?: number;
   /** 把分钟线整体往前挪 N 毫秒(模拟收盘后的最后一段)。 */
   readonly minuteOffsetMs?: number;
+  /** 分钟线是否带计价货币成交额（分时均价线需要）。 */
+  readonly minuteQuoteVolume?: boolean;
   readonly calls?: FeedQuery[];
 } = {}): HostFeed {
   const calls = options.calls ?? [];
@@ -123,7 +125,14 @@ function makeFeed(options: {
         };
       }
       if (query.timeframe === '1') {
-        return { asOf: FRESH, bars: minuteBars().map((bar) => ({ ...bar, time: bar.time + (options.minuteOffsetMs ?? 0) })) };
+        return {
+          asOf: FRESH,
+          bars: minuteBars().map((bar) => ({
+            ...bar,
+            time: bar.time + (options.minuteOffsetMs ?? 0),
+            ...(options.minuteQuoteVolume === true ? { volume: 1, quoteVolume: bar.close } : {}),
+          })),
+        };
       }
       return { asOf: FRESH, bars: hourlyBars() };
     },
@@ -292,6 +301,17 @@ describe('真实行情', () => {
     expect(quote.spark).toHaveLength(48);
     expect(quote.spark?.at(0)).toBe(20_000);
     expect(quote.spark?.at(-1)).toBe(quote.price);
+    // 分钟线没有计价货币成交额时不给均价线（不用 close×volume 冒充）。
+    expect(quote.sparkAverage).toBeUndefined();
+  });
+
+  it('分钟线带 quoteVolume 时给同长均价线（窗口 VWAP）', async () => {
+    const { feed } = makeRuntime({ feed: makeFeed({ minuteQuoteVolume: true }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
+    const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
+    expect(quote.sparkAverage).toHaveLength(48);
+    expect(quote.sparkAverage?.at(-1)).toBeGreaterThan(20_000);
+    expect(quote.sparkAverage?.at(-1)).toBeLessThan(quote.price! + 48);
   });
 
   it('日线读取带显式窗口:from = 今天-30 天、to = 今天+DAY、limit 40', async () => {
