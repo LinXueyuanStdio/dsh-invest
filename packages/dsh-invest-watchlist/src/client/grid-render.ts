@@ -98,9 +98,12 @@ export function paletteFrom(el: HTMLElement | null): WatchlistPalette {
     textSoft: readVar(el, '--wl-text-soft', '#9aa0a6'),
     border: readVar(el, '--wl-border', '#2a2a2a'),
     surface: readVar(el, '--wl-surface', '#1b1b1b'),
-    // --wl-surface-soft 是 color-mix(...),canvas 解析不成实色(会保持上一次的
-    // fillStyle,亮色主题下就是一块黑);--wl-bg-hover 是 rgba,能直接解析。
-    headerBg: readVar(el, '--wl-bg-hover', 'rgba(128,128,128,0.10)'),
+    /*
+     * 表头用**不透明**的容器底色,靠边框与表体分开(旧版 thead 就是 transparent)。
+     * `--wl-surface-soft`(color-mix)与 `--wl-bg-hover`(rgba)在 canvas 上要么解析
+     * 不成实色、要么与表体混成一片,亮色主题下就是一块深色。
+     */
+    headerBg: readVar(el, '--wl-surface', '#171717'),
     accent: readVar(el, '--wl-accent', '#4d6bfe'),
     emphasisBg: readVar(el, '--wl-bg-hover', 'rgba(128,128,128,0.10)'),
   };
@@ -142,9 +145,19 @@ function textOf(html: string): string {
   return html.replace(/<[^>]*>/g, '').trim();
 }
 
-/** 一列的 formatter 上下文(与 `grid.ts` 里 `gridColumnOf` 的约定一致)。 */
-function formatterContext(value: unknown, row: number, id: string): { value: unknown; row: { data: Record<string, unknown>; index: number }; column: { id: string } } {
-  return { value, row: { data: {}, index: row }, column: { id } };
+/**
+ * 一列的 formatter/style 上下文(与 `grid.ts` 里 `gridColumnOf` 的约定一致)。
+ *
+ * `row.data` 必须带**整行**的值:price 列的涨跌方向读的是同一行的 pct 值,
+ * 传空对象会让价格停在文字色(而不是红/绿)。
+ */
+function formatterContext(
+  value: unknown,
+  row: number,
+  id: string,
+  rowData: Record<string, unknown>,
+): { value: unknown; row: { data: Record<string, unknown>; index: number }; column: { id: string } } {
+  return { value, row: { data: rowData, index: row }, column: { id } };
 }
 
 /**
@@ -167,6 +180,7 @@ export function cellOf(
   palette: WatchlistPalette,
   formatter: ((this: never) => string) | undefined,
   style?: ((this: never) => Record<string, string>) | undefined,
+  rowData: Record<string, unknown> = {},
 ): GridCell {
   const id = column.contribution.id;
   const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
@@ -213,12 +227,12 @@ export function cellOf(
       copyData: raw,
     } satisfies WatchlistCustomCell;
   }
-  const html = formatter === undefined ? '' : formatter.call(formatterContext(value, row, id) as never);
+  const html = formatter === undefined ? '' : formatter.call(formatterContext(value, row, id, rowData) as never);
   const text = textOf(html);
   const numeric = kind === 'price' || kind === 'pct' || kind === 'chg'
     || kind === 'amount' || kind === 'turnover' || kind === 'vr' || kind === 'funding';
   if (numeric && typeof value === 'number' && Number.isFinite(value)) {
-    const computed = style?.call(formatterContext(value, row, id) as never) ?? {};
+    const computed = style?.call(formatterContext(value, row, id, rowData) as never) ?? {};
     const color = colorOf(computed['color'], palette);
     return {
       kind: GridCellKind.Number,
@@ -230,7 +244,7 @@ export function cellOf(
       themeOverride: { textDark: color },
     };
   }
-  const computed = style?.call(formatterContext(value, row, id) as never) ?? {};
+  const computed = style?.call(formatterContext(value, row, id, rowData) as never) ?? {};
   return {
     kind: GridCellKind.Text,
     allowOverlay: false,
