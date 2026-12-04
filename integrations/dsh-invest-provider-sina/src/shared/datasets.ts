@@ -23,6 +23,13 @@ export const SINA_REFERER = 'https://finance.sina.com.cn/';
 /** 出站 UA（上游对没有 UA 的请求更容易风控）。 */
 export const USER_AGENT = 'dsh-invest-provider-sina/0.1 (+https://github.com/LinXueyuanStdio/dsh-invest)';
 
+/** 新浪 WS 握手需要的头；缺 Referer/Origin 会 403。 */
+export const SINA_WS_HEADERS: Readonly<Record<string, string>> = {
+  referer: SINA_REFERER,
+  origin: 'https://finance.sina.com.cn',
+  'user-agent': USER_AGENT,
+};
+
 /** 全球快照的轮询下限；参考插件的全球行情卡是 10s。 */
 export const GLOBAL_MIN_INTERVAL_MS = 10_000;
 

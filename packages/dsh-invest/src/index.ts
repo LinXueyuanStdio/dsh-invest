@@ -3097,7 +3097,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 轮询型 orderbook 切面（腾讯 / 东财 / Infoway）要 `init.port.fetchJson`；
    * 按工作区现取（设置/代理/退避都在一起），而不是复用 Hub 的全局 `port`。
    */
-  let openHubSocket: ((url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket>) | undefined;
+  let openHubSocket: ((url: string, opts?: { readonly workspace?: string; readonly headers?: Readonly<Record<string, string>> }) => Promise<ConnectionSocket>) | undefined;
   /** 设置运行时晚于 Hub 建；订阅发生在 apply 返回之后，所以可以晚绑定。 */
   let hubProxyFor: ((workspace?: string) => Promise<string | undefined>) | undefined;
   let hubPortFor: ((workspace?: string) => Promise<EgressPort>) | undefined;
@@ -5127,7 +5127,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     } catch {
       // 读不到设置时直连：与详情推送同一降级。
     }
-    const socket = openLiveSocket(url, proxy);
+    const socket = openProxiedSocket(url, proxy, (message) => {
+      log.warn(`${message}`);
+    }, opts?.headers);
     let opened = false;
     let onErrorHandler: ((error: unknown) => void) | undefined;
     const timer = setTimeout(() => {
@@ -5185,7 +5187,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         // 读设置失败不该阻断推送；直连是安全的降级。
       }
     }
-    const socket = openLiveSocket(url, proxy);
+    const socket = openProxiedSocket(url, proxy, (message) => {
+      log.warn(`${message}`);
+    });
     return new Promise((resolve, reject) => {
       let opened = false;
       const timer = setTimeout(() => {

@@ -9,6 +9,7 @@
 
 import type { ConnectionDriver, ConnectionInit, StreamFrame, StreamSpec, StreamTicker } from 'dsh-invest';
 import { sinaFuturesHistoryOf } from '../shared/futures.ts';
+import { SINA_WS_HEADERS } from '../shared/datasets.ts';
 
 const VENUE = 'sina.futures';
 const WS_BASE = 'wss://w.sinajs.cn/wskt?list=';
@@ -131,7 +132,7 @@ export function createSinaStream(options: {
         throw Object.assign(new Error(`sina: 不认识期货标的 ${first.series.symbol}`), { code: 'not-covered' });
       }
       const code = `${identity.service === 'inner' ? 'nf' : 'hf'}_${identity.symbol}`;
-      const socket = await init.openSocket(`${base}${encodeURIComponent(code)}`);
+      const socket = await init.openSocket(`${base}${encodeURIComponent(code)}`, { headers: SINA_WS_HEADERS });
       const queue: StreamFrame[] = [];
       let wake: (() => void) | undefined;
       let ended = false;

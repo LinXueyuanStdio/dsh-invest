@@ -18,6 +18,7 @@ import type {
   StreamSpec,
   StreamTicker,
 } from 'dsh-invest';
+import { SINA_WS_HEADERS } from '../shared/datasets.ts';
 import { sinaStockAccepts } from '../shared/stock.ts';
 import { sinaStockHistoryFacet } from './stock-history.ts';
 import { stockTickerOf } from './stock-quote.ts';
@@ -113,7 +114,7 @@ export function createSinaStockStream(options: {
 /** ticker：上游 WS。 */
 async function connectTicker(init: ConnectionInit, first: StreamSpec, symbol: string, base: string): Promise<ConnectionDriver> {
   if (init.openSocket === undefined) throw new Error('sina.cn: 宿主没有提供 WebSocket 端口');
-  const socket = await init.openSocket(`${base}${symbol}`);
+  const socket = await init.openSocket(`${base}${symbol}`, { headers: SINA_WS_HEADERS });
   const queue = queueOf();
   let opened = false;
   let rejectReady: ((error: unknown) => void) | undefined;
@@ -175,7 +176,7 @@ async function connectBars(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reading = false;
   // Hub 可能把 Vela 的 `1` 原样带进来；history 切面只认契约的 `1m`。
-  const timeframe = first.series.timeframe === '1' ? '1m' : first.series.timeframe;
+  const timeframe = String(first.series.timeframe) === '1' ? '1m' : first.series.timeframe;
 
   const read = async (): Promise<void> => {
     if (queue.ended()) return;

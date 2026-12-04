@@ -24,12 +24,17 @@ export function openProxiedSocket(
   url: string,
   proxy: ProxySettings,
   warn: (message: string) => void,
+  headers?: Readonly<Record<string, string>>,
 ): LiveSocket {
-  if (!proxy.enabled) return new WebSocket(url) as unknown as LiveSocket;
+  const optionsOf = (extra: Record<string, unknown>): Record<string, unknown> => ({
+    ...(headers === undefined ? {} : { headers }),
+    ...extra,
+  });
+  if (!proxy.enabled) return new WebSocket(url, optionsOf({}) as never) as unknown as LiveSocket;
   const endpoint = parseProxyUrl(proxy.url);
   if (endpoint === undefined) {
     warn(`代理地址不可用(只支持 http://),WebSocket 已回退直连:${proxy.url}`);
-    return new WebSocket(url) as unknown as LiveSocket;
+    return new WebSocket(url, optionsOf({}) as never) as unknown as LiveSocket;
   }
   const target = new URL(url);
   const secure = url.startsWith('wss:');
@@ -38,7 +43,7 @@ export function openProxiedSocket(
    * ws 8 的 `agent` 不一定走自定义 createConnection；显式给 `createConnection`，
    * 隧道与 TLS 都由这里建，才能保证代理真的收到 CONNECT。
    */
-  return new WebSocket(url, {
+  return new WebSocket(url, optionsOf({
     createConnection: (
       options: { readonly host?: string; readonly port?: number | string; readonly servername?: string },
       callback: (error: Error | null, socket?: unknown) => void,
@@ -47,5 +52,5 @@ export function openProxiedSocket(
       void openProxiedTunnel(endpoint, host, Number(options.port ?? port), secure, options.servername)
         .then((socket) => callback(null, socket), (error: unknown) => callback(error instanceof Error ? error : new Error(String(error))));
     },
-  } as never) as unknown as LiveSocket;
+  }) as never) as unknown as LiveSocket;
 }
