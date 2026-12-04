@@ -22,7 +22,7 @@ import {
   openProviderSettings,
   openTrading,
   passModalGates,
-} from '../packages/trading/helpers.ts';
+} from '../packages/executor-session/helpers.ts';
 import { openWatchlist, seedWatchlist, surface } from '../packages/watchlist/helpers.ts';
 import { appUrl } from '../support/env.ts';
 

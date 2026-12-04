@@ -8,7 +8,7 @@
  * 断言钉的是「插件 → 执行器」这一层，而不是某条安装行：行的
  * `data-installation` 是 `venue:marketType`，`data-executor` 才是 `paper:*` id。
  *
- * @module e2e/packages/trading/25-tencent-executors
+ * @module e2e/packages/executor-session/25-tencent-executors
  */
 
 import { expect, test } from '@playwright/test';

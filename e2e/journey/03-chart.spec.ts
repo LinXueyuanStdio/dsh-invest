@@ -8,7 +8,7 @@
  * 放在新用户路径里会被上游行情拖成假失败。
  */
 import { expect, test } from '@playwright/test';
-import { openChart } from '../packages/trading/helpers.ts';
+import { openChart } from '../packages/executor-session/helpers.ts';
 
 test.describe('US-43 看盘', () => {
   test('K 线画出来，切周期后图上跟着换', async ({ page }, testInfo) => {

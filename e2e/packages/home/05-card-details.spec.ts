@@ -11,7 +11,7 @@
  */
 
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { ensureRailNav } from '../trading/helpers.ts';
+import { ensureRailNav } from '../executor-session/helpers.ts';
 import { openDiscover } from './helpers.ts';
 
 /** 这版发布时保证可点开的 10 张核心卡；新增卡不在这条故事里。 */

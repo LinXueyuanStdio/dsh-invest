@@ -688,7 +688,7 @@ host 在创建 Executor Session 的同一步生成该 Executor Session 专用的
 - 保存失败：弹窗保持打开、错误就地显示、不丢输入；读取失败：「正在读取」+ 重试。
 - 密钥不回流到界面、不进账户文件、不进审计（只记字段名）。
 
-验收（对应用户故事，写在 `e2e/packages/trading` 的 md 里）：
+验收（对应用户故事，写在 `e2e/packages/executor-session` 的 md 里）：
 
 1. 只在设置里能建/改 testnet/live 账户；交易页的账户下拉只做选择。
 2. paper 不在账户页：Executor Session 启动器选执行器 + 起始资金，创建 Executor Session 时生成隐藏的纸面账户。
@@ -765,7 +765,7 @@ host 在创建 Executor Session 的同一步生成该 Executor Session 专用的
 用户要求的是**在真实 DSH 页面里点**，不是单测（输入 9、10、11）：
 
 - 用 `dsh web` 的 profile + 无头浏览器；真实点击按钮、看截图。
-- 脚本放 `e2e/packages/trading`（输入 13）；按**用户故事**分组组织轨迹（输入 14），
+- 脚本放 `e2e/packages/executor-session`（输入 13）；按**用户故事**分组组织轨迹（输入 14），
   每个故事在 md 里记清楚（输入 16）；自选面板也要截图（输入 30）。
 - 每个页面至少覆盖：进入路径、空态、一次成功操作、一次失败/禁用态。
 - 断言文字，不只断言元素存在——转圈、空白、`—` 在 DOM 里可能长得一样。
@@ -796,7 +796,7 @@ host 在创建 Executor Session 的同一步生成该 Executor Session 专用的
 |---|---|---|
 | 02 | 设置 dialog 加「交易账户」页 | P4 |
 | 09–11 | 真实 DSH 页面点击、无头浏览器、先写 e2e | 11 |
-| 13 | e2e 放 `e2e/packages/trading` | 11 |
+| 13 | e2e 放 `e2e/packages/executor-session` | 11 |
 | 14 | 按用户故事分组 | 11 |
 | 15 | 账户管理全移进设置；支持不同市场凭据 | P4 |
 | 16 | 参考 e2e/packages/watchlist，md 记用户故事 | 11 |

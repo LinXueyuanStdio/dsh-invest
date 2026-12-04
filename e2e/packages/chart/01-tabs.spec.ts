@@ -14,7 +14,7 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { ensureRailNav } from '../trading/helpers.ts';
+import { ensureRailNav } from '../executor-session/helpers.ts';
 import { dismissStartupGates, layoutRowAction, openAllLayouts, openChartTabs, openMenu, tabs } from './helpers.ts';
 
 /** 这次运行的工作区（由 scripts/e2e.mjs 注入）。 */

@@ -6,7 +6,7 @@
  * 任意含 `apiKey` / `apiSecret` 的本地 JSON（旧的工作区凭据文件也可以）跑：
  *
  *   DSH_E2E_BINANCE_KEY_FILE=$PWD/keys.json \
- *   DSH_E2E_PATH=e2e/packages/trading/17-exchange-key.spec.ts pnpm e2e:executorSession
+ *   DSH_E2E_PATH=e2e/packages/executor-session/17-exchange-key.spec.ts pnpm e2e:executorSession
  *
  * 行为轨迹：设置 → 交易账户 → 填 Key/Secret → 探针并连接 → 看到四项能力与只读
  * 账户卡 → 重新探测 → 移除连接；卡片一起消失。

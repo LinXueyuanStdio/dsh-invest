@@ -8,7 +8,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 import { openWatchlist, seedWatchlist, surface } from './helpers.ts';
 
 /** 一张卡片的 rect 与触发器的关系。 */

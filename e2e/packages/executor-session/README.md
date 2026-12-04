@@ -44,11 +44,11 @@
 ```bash
 # 脚本化模型：不需要任何凭据，CI 也能跑（只替换模型那一层，agent loop / 工具 / 订单门都是真的）
 DSH_E2E_SCRIPTED_MODEL=1 \
-  DSH_E2E_PATH=e2e/packages/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/packages/executor-session/16-agent-led-trading.spec.ts pnpm run e2e:run
 
 # 真实模型：验证的是「模型会不会照着 playbook 做」，需要凭据
 DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
-  DSH_E2E_PATH=e2e/packages/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/packages/executor-session/16-agent-led-trading.spec.ts pnpm run e2e:run
 ```
 
 它不点设置、不点向导、不点下单抽屉：所有状态都由 agent 用 `invest_action` 造出来，
@@ -62,13 +62,13 @@ US-15 需要一把真实 Binance Key（探针要签名）；没有 `DSH_E2E_BINA
 
 ```bash
 DSH_E2E_BINANCE_KEY_FILE=$PWD/keys.json \
-  DSH_E2E_PATH=e2e/packages/trading/17-exchange-key.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/packages/executor-session/17-exchange-key.spec.ts pnpm run e2e:run
 ```
 
 US-23 故意用 `binance · coinm` 种数据：其它故事会读 binance spot（图表）与
 binance usdm（`e2e/download-historical-data/` 里的下载故事）的行情，而「读即订阅」
 会给湖建 Intent；COIN-M 没有任何故事会写，所以台账上的 7 条序列只可能来自
-US-23 自己。它不依赖前序故事，跑 `DSH_E2E_PATH=e2e/packages/trading/23-data-ledger.spec.ts`
+US-23 自己。它不依赖前序故事，跑 `DSH_E2E_PATH=e2e/packages/executor-session/23-data-ledger.spec.ts`
 时也会自己把湖种好（一轮 60s 的调度 tick，超时 150s）。
 
 每个故事用唯一 id（`unique()` 带时间戳后缀），互不依赖执行顺序；Playwright
@@ -80,7 +80,7 @@ US-23 自己。它不依赖前序故事，跑 `DSH_E2E_PATH=e2e/packages/trading
 
 ```bash
 pnpm run e2e                                  # 构建 core/watchlist/pine，然后跑 e2e/ 下全部故事（含自选）
-DSH_E2E_PATH=e2e/packages/trading pnpm run e2e:run     # 已构建过时，只跑 e2e/packages/trading 下的全部交易故事
+DSH_E2E_PATH=e2e/packages/executor-session pnpm run e2e:run     # 已构建过时，只跑 e2e/packages/executor-session 下的全部交易故事
 DSH_E2E_GREP='US-1' pnpm run e2e:run          # 只跑一个故事
 ```
 

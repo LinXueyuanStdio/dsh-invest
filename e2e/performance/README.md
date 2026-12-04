@@ -1,4 +1,4 @@
-# perf —— 打开投资 tab 的资源账单
+# performance —— 打开投资 tab 的资源账单
 
 这里不是界面回归，而是**一次可复现的测量**：从 harness 启动到「投资」tab 打开，
 这个 tab 在浏览器里花了多少 CPU、堆、DOM 与网络。数字由 CDP 在真实页面上采：
@@ -25,7 +25,7 @@
 ## 跑
 
 ```bash
-DSH_E2E_PATH=e2e/perf pnpm run e2e:run
+DSH_E2E_PATH=e2e/performance pnpm run e2e:run
 ```
 
 改了 `src/` 要先构建（`pnpm run e2e` 或 `pnpm run build:all`），否则测的是旧 `lib/`。

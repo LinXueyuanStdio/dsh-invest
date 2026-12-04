@@ -10,7 +10,7 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 e2e/
 ├─ packages/                       packages/dsh-invest-* 与核心面
 │  ├─ asset/ chart/ download/ home/ market/ me/ schedule/
-│  ├─ stock-detail/ trading/ watchlist/
+│  ├─ stock-detail/ executor-session/ watchlist/
 │  └─ core/{stream, mux, ui}/
 ├─ integrations/                   integrations/dsh-invest-provider-*
 │  └─ dsh-invest-provider-<name>/
@@ -18,7 +18,7 @@ e2e/
 │     ├─ data/                    直接打 router / data / datasets 的取数故事
 │     └─ venues/<venue-id>/       「搜到 → 点中 → 画出 K 线」
 ├─ docs/                          文档配图
-├─ journey/ onboarding/ perf/     跨包的路径、首跑与资源账单
+├─ journey/ onboarding/ performance/  跨包的路径、首跑与资源账单
 ├─ support/                       跨套件共用的启动门、引导、触摸、Vela 面板
 ├─ fixtures/                      mock 上游与脚本化模型
 └─ README.md
@@ -38,7 +38,7 @@ e2e/
 | `asset` | [`packages/asset/`](./packages/asset/) | 资产页：账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
 | `market` | [`packages/market/`](./packages/market/) | 行情页：分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
 | `charts` | [`packages/chart/`](./packages/chart/) | 图表 tab、布局、标的选择 | 公网 |
-| `trading` | [`packages/trading/`](./packages/trading/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
+| `trading` | [`packages/executor-session/`](./packages/executor-session/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
 | `detail` | [`packages/stock-detail/`](./packages/stock-detail/) | 标的详情的资讯/简况/盘口/分时与状态 | 默认 `page.route` 注入；东财分时用本地替身；真实源 opt-in |
 | `downloads` | [`packages/download/`](./packages/download/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
 | `home` | [`packages/home/`](./packages/home/) | 首页：发现页卡片网格/详情栈/自定义布局/搜索，以及 OAuth 登录 | 公网（东财/腾讯/新浪；Viben 走 mock） |
@@ -46,7 +46,7 @@ e2e/
 | `schedule` | [`packages/schedule/`](./packages/schedule/) | 自动化任务：发车板 → 详情页（执行历史）→ 编辑器；深色与 390px | 无（任务由故事自己建） |
 | `onboarding` | [`onboarding/`](./onboarding/) | 首次引导：首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
 | `journey` | [`journey/`](./journey/) | 新用户路径：装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
-| `perf` | [`perf/`](./perf/) | 打开投资 tab 的资源账单：启动 → 拉开右侧栏 → 打开 tab 的 CPU/堆/DOM/网络 | 无（数字随机器负载抖动，只做对比） |
+| `perf` | [`performance/`](./performance/) | 打开投资 tab 的资源账单：启动 → 拉开右侧栏 → 打开 tab 的 CPU/堆/DOM/网络 | 无（数字随机器负载抖动，只做对比） |
 | `providers` | [`integrations/`](./integrations/) | 所有数据源/交易所：每个源一条「搜到 → 点中 → 画出 K 线」，外加 ui/data 故事 | 公网；部分源要凭据（没有时自己 skip） |
 | `ccxt` | [`integrations/dsh-invest-provider-ccxt/`](./integrations/dsh-invest-provider-ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
 | `longbridge` | [`integrations/dsh-invest-provider-longbridge/`](./integrations/dsh-invest-provider-longbridge/) | 长桥行情与账户 | 长桥 token |
@@ -123,7 +123,8 @@ DSH_E2E_KEEP=1 pnpm run e2e:run                         # 保留临时 HOME/工�
 
 `stock-detail/` 原名带下划线（`stock_detail`）。`docs/superpowers/` 下的历史计划/规格仍用旧名，命令里的路径需要按上表
 替换；已提交过的旧截图在 git 历史里，工作区不再保留。`download-historical-data/` 已随旧下载页一起删除，
-历史数据相关故事改在 `e2e/packages/download/` 与 `e2e/packages/trading/22-simulator.spec.ts`、
+历史数据相关故事改在 `e2e/packages/download/` 与 `e2e/packages/executor-session/22-simulator.spec.ts`、
 `23-data-ledger.spec.ts`。`providers/` 在 2026-12 拆成
 `e2e/integrations/dsh-invest-provider-*/`；`charts/`、`downloads/` 同期改名为
-`packages/chart/`、`packages/download/`。
+`packages/chart/`、`packages/download/`。`trading/`、`perf/` 再改名为
+`packages/executor-session/`、`performance/`。

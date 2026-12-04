@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 import {
   openWatchlist,
   seedWatchlist,

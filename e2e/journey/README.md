@@ -38,6 +38,6 @@ DSH_E2E_GREP='US-44' pnpm run e2e:run
 - 「装包」本身由 `scripts/e2e.mjs` 的 `dsh plugin add` 完成；`01` 钉的是装完后的
   可观察结果（入口、七个页面、health），不是再点一遍安装。
 - 首跑引导里的「开始引导」会打开一条 agent 会话；这条故事只验 UI 的引导与关闭，
-  不验模型对话（需要脚本化模型的 agent 故事在 `e2e/packages/trading/16-agent-led-trading.spec.ts`）。
+  不验模型对话（需要脚本化模型的 agent 故事在 `e2e/packages/executor-session/16-agent-led-trading.spec.ts`）。
 - 行情失败时首页/图表会落到各自的错误态；这套故事不注入失败时序，失败分支由各包的
   vitest 覆盖。

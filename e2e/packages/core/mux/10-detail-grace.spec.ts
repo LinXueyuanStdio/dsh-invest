@@ -11,7 +11,7 @@
 
 import { expect, test } from '@playwright/test';
 import { openVelaPanel } from '../../../support/vela-panels.ts';
-import { openChart } from '../../trading/helpers.ts';
+import { openChart } from '../../executor-session/helpers.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../../watchlist/helpers.ts';
 

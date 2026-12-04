@@ -9,7 +9,7 @@
 
 import { expect, test } from '@playwright/test';
 import { mockPortfolios } from '../asset/helpers.ts';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 import { openWatchlist, seedWatchlist } from './helpers.ts';
 
 /** 上次打开时缓存下来的那一帧。 */

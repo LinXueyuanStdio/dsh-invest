@@ -12,7 +12,7 @@
 import { expect, test } from '@playwright/test';
 import { dismissHostGates } from '../support/gates.ts';
 import { forgetOnboarding, onboardingDialog, onboardingPage } from '../support/onboarding.ts';
-import { openChart } from '../packages/trading/helpers.ts';
+import { openChart } from '../packages/executor-session/helpers.ts';
 
 test.describe('首次引导', () => {
   test('首开整页、问卷可选、返回后刷新不再弹、390 仍是整页', async ({ page }, testInfo) => {

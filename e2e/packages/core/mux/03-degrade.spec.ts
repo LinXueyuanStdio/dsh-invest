@@ -10,7 +10,7 @@
 
 import { expect, test } from '@playwright/test';
 import { appUrl, dismissOnboarding, traceRequests, traceSockets, openPanel } from './helpers.ts';
-import { openChart } from '../../trading/helpers.ts';
+import { openChart } from '../../executor-session/helpers.ts';
 import { passStartupGates } from '../../watchlist/helpers.ts';
 
 test.describe('US-MUX-3 mux 被拦 → 轮询回退', () => {

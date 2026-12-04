@@ -9,7 +9,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from '../../support/gates.ts';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 
 /** 首页根节点。 */
 export function homeRoot(page: Page): Locator {

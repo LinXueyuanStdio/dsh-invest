@@ -148,12 +148,12 @@ Owner: 待认领
    - `window.fetch` 包装，记录 `/dsh-invest/` 请求的 start/end/status（**不记录 body**）。
 2. 点击后断言上表的时刻；同时记录 `resource` 里这些请求的 `duration`。
 3. 数据用 `seedJsonlSession` + `appendJsonlSessionEvents` 造一个
-   ≥ 5000 事件 / ≥ 300 轮的真实会话（或复用 `e2e/packages/trading/36-chat-history` 的 seed）。
+   ≥ 5000 事件 / ≥ 300 轮的真实会话（或复用 `e2e/packages/executor-session/36-chat-history` 的 seed）。
 4. 故障注入用 `page.route('**/dsh-invest/executor-sessions/*', …)` 延迟/abort；
    不 mock 数据，只控制时序。
 5. 报告输出：`artifacts/e2e/<run>/strategy-open-timing.json`，含 build hash、
    p50/p95、每个请求的 duration、首帧截图。
-6. 建议的 spec：`e2e/packages/trading/38-strategy-tab-fast-open.spec.ts`。
+6. 建议的 spec：`e2e/packages/executor-session/38-strategy-tab-fast-open.spec.ts`。
    **先加 `test.fixme` 或只记录不硬断言**，等 6 里的 P0 落地后再打开硬门；
    否则 CI 会被环境抖动打红。
 

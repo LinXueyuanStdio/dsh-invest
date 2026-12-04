@@ -4,7 +4,7 @@
 > 实测等了 30 多秒。正常预期是秒开。
 >
 > 本文只做链路测量与归因；用户体验的验收口径写在
-> [`e2e/packages/trading/38-strategy-tab-fast-open.story.md`](../../e2e/packages/trading/38-strategy-tab-fast-open.story.md)。
+> [`e2e/packages/executor-session/38-strategy-tab-fast-open.story.md`](../../e2e/packages/executor-session/38-strategy-tab-fast-open.story.md)。
 
 ## 0.0 追加结论（2026-11-23 10:00，已定位到 10 秒）
 

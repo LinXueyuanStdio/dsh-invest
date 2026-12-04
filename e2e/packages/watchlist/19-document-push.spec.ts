@@ -9,7 +9,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChart } from '../trading/helpers.ts';
+import { openChart } from '../executor-session/helpers.ts';
 import { openWatchlist, seedWatchlist, surface } from './helpers.ts';
 
 test.describe('US-19 自选文档变更推送', () => {

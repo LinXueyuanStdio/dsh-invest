@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { ensureRailNav, openChart, seedJsonlSession } from '../../trading/helpers.ts';
+import { ensureRailNav, openChart, seedJsonlSession } from '../../executor-session/helpers.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../../watchlist/helpers.ts';
 

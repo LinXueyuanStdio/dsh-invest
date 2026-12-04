@@ -24,7 +24,7 @@
  *   · 管理页那一行用的是「标的最近两天有没有新数据」：3 只里 2 只新鲜 → 66%、
  *     状态「需准备」。两个百分比口径不同（`installations.ts` 写明了原因）。
  *
- * @module e2e/packages/trading/23-data-ledger
+ * @module e2e/packages/executor-session/23-data-ledger
  */
 
 import { expect, test, type Locator, type Page } from '@playwright/test';

@@ -10,7 +10,7 @@
  * 不依赖 API Key：详情页是静态文档。界面语言跟随宿主，中英文都认。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl, passModalGates } from '../../../packages/trading/helpers.ts';
+import { appUrl, passModalGates } from '../../../packages/executor-session/helpers.ts';
 
 /** 从当前页打开 Plugins → Infoway 详情页。 */
 async function openInfoway(page: import('@playwright/test').Page): Promise<void> {
