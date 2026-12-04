@@ -183,11 +183,17 @@ export async function handleTradingRoute(
         send(res, 404, { code: 'unknown-instrument', message: '这个部署没有提供标的身份映射。' });
         return true;
       }
-      const raw = new URL(req.url ?? '/', 'http://localhost').searchParams.get('instrument') ?? '';
-      const parsed = parseInstrument(raw);
+      const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+      const venue = (params.get('venue') ?? '').trim();
+      const ticker = (params.get('ticker') ?? '').trim();
+      const raw = (params.get('instrument') ?? '').trim();
+      const parsed = venue !== '' && ticker !== ''
+        ? { venue: venue.toLowerCase(), symbol: ticker }
+        : parseInstrument(raw);
       const instrumentId = parsed === undefined ? undefined : options.instrumentIdOf(parsed.venue, parsed.symbol);
       if (instrumentId === undefined) {
-        send(res, 404, { code: 'unknown-instrument', message: `${raw.trim() || '(空)'} 没有交易面的标的身份。` });
+        const label = venue !== '' && ticker !== '' ? `${venue}:${ticker}` : (raw || '(空)');
+        send(res, 404, { code: 'unknown-instrument', message: `${label} 没有交易面的标的身份。` });
         return true;
       }
       send(res, 200, { ok: true, instrumentId });

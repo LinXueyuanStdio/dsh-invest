@@ -5,10 +5,10 @@
  *  - `GET|HEAD /router/catalog?venue=&market=`
  *  - `GET|HEAD /router/history?venue=&ticker=&market=&type=&timeframe=&from=&to=&limit=&session=&partial=`
  *  - `GET|HEAD /router/query?…`（同 history 的参数，响应带 source/gaps）
- *  - `GET|HEAD /router/coverage?instrument=&timeframe=&from=&to=`
- *  - `GET|HEAD /router/quote?instrument=`
+ *  - `GET|HEAD /router/coverage?venue=&ticker=&market=&timeframe=&from=&to=`
+ *  - `GET|HEAD /router/quote?venue=&ticker=&market=`
  *
- * `instrument=VENUE[:MARKET]:TICKER` 是旧的串入口，仍认；同时给 `venue`+`ticker`
+ * 序列/报价也接受旧的 `instrument=VENUE[:MARKET]:TICKER`；同时给 `venue`+`ticker`
  * 时结构化字段优先，市场轴不再从串里拆。
  *
  * 业务判断全在 `router.ts`；这一层不 import `HostFeed`，因此可以用一个纯替身
@@ -18,6 +18,7 @@
  */
 
 import type { DataErrorCode, DataResult, InvestRouter, SeriesQuery } from './router.ts';
+import { symbolOfInstrument } from '../../shared/invest/identity.ts';
 
 /** 请求的最小面（与宿主 handler 的入参兼容）。 */
 export interface RouterRequest {
@@ -76,6 +77,29 @@ function numberParam(params: URLSearchParams, name: string): number | undefined 
 function stringParam(params: URLSearchParams, name: string): string | undefined {
   const value = params.get(name);
   return value === null || value.trim() === '' ? undefined : value;
+}
+
+/**
+ * 结构化字段 → `VENUE[:MARKET]:TICKER`。
+ *
+ * 结构化字段优先；只有缺了 venue 或 ticker 才回落到旧的 `instrument` 串。
+ * @param target - 已解析的查询。
+ * @returns 串入口；三者都不足时 undefined。
+ */
+function instrumentOf(target: {
+  readonly instrument?: string;
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly market?: string;
+}): string | undefined {
+  if (target.venue !== undefined && target.ticker !== undefined) {
+    return symbolOfInstrument({
+      venue: target.venue,
+      ticker: target.ticker,
+      ...(target.market === undefined ? {} : { market: target.market }),
+    });
+  }
+  return target.instrument;
 }
 
 interface ParsedSeries {
@@ -174,10 +198,15 @@ export async function handleRouterRoute(
   }
 
   if (url.pathname === '/router/quote') {
-    const instrument = stringParam(url.searchParams, 'instrument');
+    const instrument = instrumentOf({
+      instrument: stringParam(url.searchParams, 'instrument'),
+      venue: stringParam(url.searchParams, 'venue'),
+      ticker: stringParam(url.searchParams, 'ticker'),
+      market: stringParam(url.searchParams, 'market'),
+    });
     if (instrument === undefined) {
       router.noteError?.('bad-args');
-      write(res, req, 400, { ok: false, code: 'bad-args', message: 'instrument 必填' });
+      write(res, req, 400, { ok: false, code: 'bad-args', message: 'instrument 或 venue+ticker 必填' });
       return true;
     }
     writeResult(req, res, await router.quote({ instrument }));
@@ -229,8 +258,14 @@ export async function handleRouterRoute(
       write(res, req, 400, { ok: false, code: 'bad-args', message: 'from 与 to 必填' });
       return true;
     }
+    const instrument = instrumentOf(series);
+    if (instrument === undefined) {
+      router.noteError?.('bad-args');
+      write(res, req, 400, { ok: false, code: 'bad-args', message: 'instrument 或 venue+ticker 必填' });
+      return true;
+    }
     writeResult(req, res, await router.coverage({
-      instrument: series.instrument ?? (series.venue !== undefined && series.ticker !== undefined ? `${series.venue}:${series.ticker}` : ''),
+      instrument,
       timeframe: series.timeframe,
       from: series.from,
       to: series.to,

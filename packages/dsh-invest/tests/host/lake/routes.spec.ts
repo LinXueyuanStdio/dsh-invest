@@ -1144,7 +1144,7 @@ describe('lake 事实读接口', () => {
     expect(emptyRow.blockedBy).toBeUndefined();
   });
 
-  it('coverage 返回单序列 segments；坏 seriesId 400', async () => {
+  it('coverage 返回单序列 segments；坏 seriesId 400；也接受结构化五段', async () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const bars: Bar[] = [];
@@ -1161,10 +1161,19 @@ describe('lake 事实读接口', () => {
     expect(body.series.segments[0].status).toBe('covered');
     expect(body.readOnly).toBe(false);
 
+    const structured = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/coverage?venue=binance&marketType=usdm&symbol=AAA&kind=trade&tf=5m'), structured, '/lake/coverage', deps);
+    expect(structured.status).toBe(200);
+    expect(JSON.parse(structured.body).series.seriesId).toBe(seriesId);
+
     const bad = fakeRes();
     await handleLakeRoute(req('GET', '/lake/coverage?seriesId=nope'), bad, '/lake/coverage', deps);
     expect(bad.status).toBe(400);
     expect(JSON.parse(bad.body).code).toBe('bad-series-id');
+
+    const partial = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/coverage?venue=binance&marketType=usdm'), partial, '/lake/coverage', deps);
+    expect(partial.status).toBe(400);
   });
 
   it('markets 带标的数/能力/日历/健康；symbols 支持搜索与分页', async () => {

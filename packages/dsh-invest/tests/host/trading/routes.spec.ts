@@ -868,6 +868,12 @@ describe('/trading/instrument', () => {
     expect(result.body).toEqual({ ok: true, instrumentId: 'BTC/USD:BTC' });
   });
 
+  it('也接受结构化 venue/ticker，不再要求拼 instrument 串', async () => {
+    const result = await call('/trading/instrument?venue=BINANCE&ticker=BTCUSD_PERP', { instrumentIdOf: resolver });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ ok: true, instrumentId: 'BTC/USD:BTC' });
+  });
+
   it('认不出的标的 / 缺参数 / 没接能力都是 404，不编一个 id', async () => {
     expect((await call('/trading/instrument?instrument=BINANCE:NOPE', { instrumentIdOf: resolver })).status).toBe(404);
     expect((await call('/trading/instrument', { instrumentIdOf: resolver })).status).toBe(404);
