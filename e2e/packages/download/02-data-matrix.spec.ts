@@ -142,7 +142,7 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
 
 test.describe('US-DL2 执行器数据的全形状下载', () => {
   test('每个代表执行器的 1 年/全史/6 个月/多周期/多标的都真的下完', async ({ page }, testInfo) => {
-    test.setTimeout(2_700_000);
+    test.setTimeout(5_400_000);
     /*
      * 下载矩阵不测目录搜索；把 catalog 的请求截掉，避免宿主启动期把一百多个
      * provider 的目录串行 warm 一遍（futu/polygon/twelvedata 等慢源会把页面
@@ -205,47 +205,43 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
         }
         submitted.push({ market: config.installation, c: { ...spec, symbols: useSymbols }, id, symbols: facts.selector.symbols, tfs: facts.tfs });
         console.info(`[dl2] ${config.installation} ${spec.id} -> ${id} (${facts.selector.symbols.length} symbols × ${facts.tfs.join('+')})`);
+
+        /*
+         * 逐条等结算 + 行级校验：一条 Intent 在飞时 perIntentCap 是完整的
+         * perTick（而不是 22 条均分的 3），下载快得多；用例也能一条条定位。
+         */
+        const started = Date.now();
+        if (spec.action === 'follow') {
+          const deadline = Date.now() + 180_000;
+          let live = await intentFacts(page, id);
+          while (live.state !== 'live' && live.state !== 'done' && Date.now() < deadline) {
+            await page.waitForTimeout(2_000);
+            live = await intentFacts(page, id);
+          }
+          expect(['live', 'done'], JSON.stringify(live.lastAttempt)).toContain(live.state);
+          const rows = await intentSeries(page, id);
+          const window = { from: live.target.from };
+          expectSeriesComplete(rows, facts.selector.symbols.length, facts.tfs.length);
+          for (const row of rows) await expectSeriesData(config.installation, row, window);
+          await pauseIntent(page, id);
+          expect((await intentFacts(page, id)).state).toBe('paused');
+        } else {
+          const settled = await waitIntentsSettled(page, [id]);
+          const done = settled.get(id)!;
+          expectIntentDone(done);
+          const rows = await intentSeries(page, id);
+          const window = {
+            from: done.target.from,
+            ...(done.target.to === undefined ? {} : { to: done.target.to }),
+          };
+          expectSeriesComplete(rows, facts.selector.symbols.length, facts.tfs.length);
+          for (const row of rows) await expectSeriesData(config.installation, row, window);
+          if (spec.action === 'latest') expect(typeof done.resolvedTo).toBe('number');
+        }
+        console.info(`[dl2] case verified ${spec.id} in ${String(Date.now() - started)}ms`);
       }
       await page.locator('[data-action="back"]').click();
       await expect(page.getByTestId('simulator-page')).toBeVisible({ timeout: 20_000 });
-    }
-
-    // 先等所有一次性任务结算；follow 单独处理（没有终态）。
-    const oneShot = submitted.filter((one) => one.c.action !== 'follow');
-    const follow = submitted.filter((one) => one.c.action === 'follow');
-    const settled = await waitIntentsSettled(page, oneShot.map((one) => one.id));
-
-    for (const item of oneShot) {
-      const facts = settled.get(item.id)!;
-      expectIntentDone(facts);
-      const rows = await intentSeries(page, item.id);
-      const window = {
-        from: facts.target.from,
-        ...(facts.target.to === undefined ? {} : { to: facts.target.to }),
-      };
-      expectSeriesComplete(rows, item.symbols.length, item.tfs.length);
-      for (const row of rows) await expectSeriesData(item.market, row, window);
-      if (item.c.action === 'latest') expect(typeof facts.resolvedTo).toBe('number');
-    }
-
-    for (const item of follow) {
-      const deadline = Date.now() + 180_000;
-      let facts = await intentFacts(page, item.id);
-      while (facts.state !== 'live' && facts.state !== 'done' && Date.now() < deadline) {
-        await page.waitForTimeout(2_000);
-        facts = await intentFacts(page, item.id);
-      }
-      expect(['live', 'done'], JSON.stringify(facts.lastAttempt)).toContain(facts.state);
-      const rows = await intentSeries(page, item.id);
-      const window = {
-        from: facts.target.from,
-        ...(facts.target.to === undefined ? {} : { to: facts.target.to }),
-      };
-      expectSeriesComplete(rows, item.symbols.length, item.tfs.length);
-      for (const row of rows) await expectSeriesData(item.market, row, window);
-      await pauseIntent(page, item.id);
-      const paused = await intentFacts(page, item.id);
-      expect(paused.state).toBe('paused');
     }
 
     console.info(`[dl2] ${String(configs.length)} markets / ${String(submitted.length)} downloads 全部完成`);
