@@ -157,8 +157,8 @@ const CSS = `
  * 搜索框优先:宽度先给它,右侧的图标按钮在放不下时让位。
  */
 .dsh-invest-watchlist-toolbar [data-hotbar-key="search"] {
-  min-width: 120px;
-  flex: 1 1 160px;
+  min-width: 96px;
+  flex: 1 1 120px;
 }
 
 /* 从右往左收:列 → 行模式 → 过滤。分组入口占第一行,这里不动。 */
@@ -350,8 +350,8 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-search {
-  min-width: 120px;
-  flex: 1 1 140px;
+  min-width: 96px;
+  flex: 1 1 120px;
   padding: 5px 8px;
   color: var(--wl-text);
   background: var(--wl-bg-soft);
