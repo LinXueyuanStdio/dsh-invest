@@ -8,6 +8,8 @@
  */
 
 export { SymbolSearchPanel } from '../../../../dsh-invest/src/client/components/symbol-search-panel.tsx';
+export { loadSymbolQuotes } from '../../../../dsh-invest/src/client/symbol-catalog.ts';
+export { quoteSparkUri, sparkDataUri } from '../../../../dsh-invest/src/client/spark.ts';
 export {
   loadSources,
   peekSources,
@@ -21,6 +23,7 @@ export type {
 } from '../../../../dsh-invest/src/client/sources-store.ts';
 export type {
   SymbolCatalogPort,
+  SymbolQuoteTarget,
   SymbolSearchEntry,
   SymbolSearchPanelProps,
 } from '../../../../dsh-invest/src/client/components/symbol-search-panel.tsx';

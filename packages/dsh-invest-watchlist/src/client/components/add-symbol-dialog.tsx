@@ -12,11 +12,12 @@ import type { ReactElement } from 'react';
 import {
   SymbolSearchPanel,
   loadSymbolQuotes,
+  quoteSparkUri,
   type SymbolCatalogPort,
 } from 'dsh-invest/client';
 import type { WatchlistApi, WatchlistSourceInfo } from '../api.ts';
 import type { Translate } from '../i18n.ts';
-import { formatPrice, sparkDataUri } from '../grid.ts';
+import { formatPrice } from '../grid.ts';
 import { CRYPTO_ICON_SVG } from '../crypto-icons.ts';
 import { parseManualInstrument } from '../manual.ts';
 
@@ -69,7 +70,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       onAdd={props.onAdd}
       {...(props.groupId === undefined ? {} : { groupId: props.groupId })}
       iconFor={(base) => CRYPTO_ICON_SVG[base.toUpperCase()]}
-      sparkFor={(quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 })}
+      sparkFor={(quote) => quoteSparkUri(quote)}
       formatPrice={(value) => formatPrice(value)}
       manual={parseManualInstrument}
       onClose={props.onClose}

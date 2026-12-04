@@ -4,7 +4,7 @@
  * 三条路由:
  *  · `GET  /dsh-invest/watchlist`          → `{ document, revision, source }`;
  *  · `PUT  /dsh-invest/watchlist`          → `{ document, revision } | 409 stale | 400 invalid`;
- *  · `GET  /dsh-invest/watchlist/quotes`   → `{ quotes } | 503 no-source | 502 upstream`。
+ *  · `POST /dsh-invest/watchlist/quotes`   → `{ quotes } | 503 no-source | 502 upstream`。
  *
  * ## 作用域由**服务端**解析
  *

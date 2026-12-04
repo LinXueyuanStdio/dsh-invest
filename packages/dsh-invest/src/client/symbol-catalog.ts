@@ -8,7 +8,6 @@
  * @module dsh-invest/client/symbol-catalog
  */
 
-import { instrumentId } from '../shared/market/ids.ts';
 import { withSessionHeader } from './session.ts';
 import { loadSources } from './sources-store.ts';
 import type { WatchlistQuote } from '../shared/watchlist.ts';
@@ -242,110 +241,73 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
   };
 }
 
-/** 一次 sparkline 请求最多几个标的(与 `/data/:venue/sparks` 的上限一致)。 */
-const SPARK_BATCH = 50;
+import type { SymbolQuoteTarget } from './components/symbol-search-panel.tsx';
 
-/** 近 24 小时的 1h 收盘价。 */
-const SPARK_BARS = 24;
+export type { SymbolQuoteTarget } from './components/symbol-search-panel.tsx';
+
+/** 一次报价请求最多带多少条;面板的可见窗口远小于它。 */
+const QUOTE_BATCH_MAX = 200;
 
 /**
- * 读一批 `venue:ticker` 的 24h 快照,给 symbol search 的左/右列表填价格。
+ * 读一批标的的行情与分时(搜索列表行里的价格与迷你走势)。
  *
- * 与自选的 quotes 不是同一条路由:这里按 venue 打 `/data/:venue/tickers`,再按
- * venue 补一条 `/data/:venue/sparks`(近 24 小时 × 1h 收盘价)给行内迷你走势。
- * 两段都失败/不覆盖时直接跳过 —— 结果里少一个价格,不挡列表。
- * @param ids - `venue:ticker` 列表。
- * @returns 按 instrumentId 索引的行情。
+ * 与自选的走势列**同一条数据链**:走 `/watchlist/quotes` → 宿主的 `bar-quotes`
+ * —— 1 分钟线(读不到退小时线)、沪深只留最后一个交易日、报价里带回 `spark` 与
+ * `sparkAverage`。市场轴随目标一起下推(同名的 spot / 永续不会被混成一个)。
+ *
+ * 一次请求打整批:不再按 venue 扇出 `/tickers` + `/sparks`(前者只有声明了快照切面
+ * 的源才有,后者也不带市场规则)。
+ *
+ * @param targets - 结构化标的;`instrumentId` 只用于对齐回包。
+ * @returns 按 `instrumentId` 索引的行情;失败时是空 Map(列表少一格价格,不挡渲染)。
  */
-export async function loadSymbolQuotes(ids: readonly string[]): Promise<Map<string, WatchlistQuote>> {
-  const byVenue = new Map<string, string[]>();
-  for (const id of ids) {
-    const colon = id.indexOf(':');
-    if (colon <= 0 || colon === id.length - 1) continue;
-    const venue = id.slice(0, colon);
-    const ticker = id.slice(colon + 1);
-    const list = byVenue.get(venue) ?? [];
-    list.push(ticker);
-    byVenue.set(venue, list);
-  }
+export async function loadSymbolQuotes(
+  targets: readonly SymbolQuoteTarget[],
+): Promise<Map<string, WatchlistQuote>> {
   const out = new Map<string, WatchlistQuote>();
-  await Promise.all([...byVenue].map(async ([venue, tickers]) => {
-    let response: Response;
-    try {
-      response = await fetch(
-        `/dsh-invest/data/${encodeURIComponent(venue)}/tickers?tickers=${encodeURIComponent(tickers.join(','))}`,
-        { headers: withSessionHeader({ accept: 'application/json' }) },
-      );
-    } catch {
-      return;
-    }
-    if (!response.ok) return;
-    let payload: unknown;
-    try { payload = await response.json(); } catch { return; }
-    const rows = (payload as { tickers?: unknown })?.tickers ?? (payload as { rows?: unknown })?.rows;
-    if (!Array.isArray(rows)) return;
-    for (const raw of rows) {
-      if (typeof raw !== 'object' || raw === null) continue;
-      const row = raw as Record<string, unknown>;
-      const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : '';
-      const price = typeof row['price'] === 'number' ? row['price'] : undefined;
-      const pct = typeof row['changePct'] === 'number' ? row['changePct'] : undefined;
-      if (ticker === '' || price === undefined) continue;
-      const change = pct ?? 0;
-      const prevClose = change === -100 ? price : price / (1 + change / 100);
-      const id = instrumentId(`${venue}:${ticker}`);
-      out.set(`${venue}:${ticker}`, {
-        instrumentId: id,
-        price,
-        prevClose,
-        pct: change,
-        chg: price - prevClose,
-        providerId: venue,
-        asOf: Date.now(),
-        fetchedAt: Date.now(),
-        stale: false,
-      });
-    }
-  }));
-  await Promise.all([...byVenue].map(async ([venue, tickers]) => {
-    const groups: string[][] = [];
-    for (let index = 0; index < tickers.length; index += SPARK_BATCH) {
-      groups.push(tickers.slice(index, index + SPARK_BATCH));
-    }
-    await Promise.all(groups.map(async (group) => {
-      const query = new URLSearchParams({
-        tickers: group.join(','),
-        timeframe: '60',
-        limit: String(SPARK_BARS),
-      });
-      let response: Response;
-      try {
-        response = await fetch(
-          `/dsh-invest/data/${encodeURIComponent(venue)}/sparks?${query.toString()}`,
-          { headers: withSessionHeader({ accept: 'application/json' }) },
-        );
-      } catch {
-        return;
-      }
-      if (!response.ok) return;
-      let payload: unknown;
-      try { payload = await response.json(); } catch { return; }
-      const series = (payload as { series?: unknown })?.series;
-      if (!Array.isArray(series)) return;
-      for (const raw of series) {
-        if (typeof raw !== 'object' || raw === null) continue;
-        const row = raw as Record<string, unknown>;
-        const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : '';
-        const close = Array.isArray(row['close'])
-          ? row['close'].filter((one): one is number => typeof one === 'number' && Number.isFinite(one))
-          : [];
-        if (ticker === '' || close.length < 2) continue;
-        const key = `${venue}:${ticker}`;
-        const quote = out.get(key);
-        if (quote === undefined) continue;
-        out.set(key, { ...quote, spark: close });
-      }
-    }));
-  }));
+  if (targets.length === 0) return out;
+  const seen = new Set<string>();
+  const clean = targets
+    .filter((target) => target.instrumentId.trim() !== ''
+      && target.venue.trim() !== ''
+      && target.ticker.trim() !== '')
+    .filter((target) => {
+      if (seen.has(target.instrumentId)) return false;
+      seen.add(target.instrumentId);
+      return true;
+    })
+    .slice(0, QUOTE_BATCH_MAX);
+  if (clean.length === 0) return out;
+  let response: Response;
+  try {
+    response = await fetch('/dsh-invest/watchlist/quotes', {
+      method: 'POST',
+      headers: withSessionHeader({ accept: 'application/json', 'content-type': 'application/json' }),
+      body: JSON.stringify({
+        targets: clean.map((target) => ({
+          instrumentId: target.instrumentId,
+          venue: target.venue,
+          ticker: target.ticker,
+          ...(target.market === undefined || target.market.trim() === ''
+            ? {}
+            : { market: target.market.trim() }),
+        })),
+      }),
+    });
+  } catch {
+    return out;
+  }
+  if (!response.ok) return out;
+  let payload: unknown;
+  try { payload = await response.json(); } catch { return out; }
+  const rows = (payload as { quotes?: unknown })?.quotes;
+  if (!Array.isArray(rows)) return out;
+  for (const raw of rows) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const row = raw as Record<string, unknown>;
+    const id = typeof row['instrumentId'] === 'string' ? row['instrumentId'] : '';
+    if (id === '' || typeof row['price'] !== 'number' || !Number.isFinite(row['price'])) continue;
+    out.set(id, row as unknown as WatchlistQuote);
+  }
   return out;
 }
