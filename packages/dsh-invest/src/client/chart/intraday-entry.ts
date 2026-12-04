@@ -11,7 +11,14 @@ import type { IntradaySubject } from '../../shared/invest/intraday.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
 
 const SUPPORT = new WeakMap<HTMLElement, boolean>();
-const CONTEXT = new WeakMap<HTMLElement, { readonly subject: IntradaySubject; readonly clock?: VenueClock }>();
+interface IntradayHostContext {
+  readonly subject: IntradaySubject;
+  readonly clock?: VenueClock;
+  /** 分时进入/退出时隐藏/恢复原生 OHLC 状态行。 */
+  setStatuslineOhlc?(visible: boolean): void;
+}
+
+const CONTEXT = new WeakMap<HTMLElement, IntradayHostContext>();
 
 /**
  * 写一个 host 的支持状态。
@@ -34,7 +41,7 @@ export function hostSupportsIntraday(host: Element | undefined): boolean {
 /** 写一个 host 的分时上下文（subject + venue clock），供动作取昨收。 */
 export function setIntradayContext(
   host: HTMLElement | undefined,
-  context: { readonly subject: IntradaySubject; readonly clock?: VenueClock } | undefined,
+  context: IntradayHostContext | undefined,
 ): void {
   if (host === undefined) return;
   if (context === undefined) CONTEXT.delete(host);
@@ -42,17 +49,6 @@ export function setIntradayContext(
 }
 
 /** 读一个 host 的分时上下文；动作不解析 instrument 串。 */
-export function intradayContextOf(host: Element | undefined): { readonly subject: IntradaySubject; readonly clock?: VenueClock } | undefined {
+export function intradayContextOf(host: Element | undefined): IntradayHostContext | undefined {
   return host instanceof HTMLElement ? CONTEXT.get(host) : undefined;
-}
-
-/** 打开分时的冒泡事件；派发在 `ctx.host` 上，只有源容器收到。 */
-export const OPEN_INTRADAY_EVENT = 'dsh-invest:open-intraday';
-
-/**
- * 从动作里请求进入分时。
- * @param host - `ctx.host`。
- */
-export function requestIntraday(host: HTMLElement): void {
-  host.dispatchEvent(new CustomEvent(OPEN_INTRADAY_EVENT, { bubbles: true }));
 }

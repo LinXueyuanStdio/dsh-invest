@@ -1905,6 +1905,23 @@ export function createVelaController(
       currentCell().chart.setVisibleRangePreset('1D');
     },
 
+    setStatuslineOhlc(visible) {
+      const target = workspace;
+      if (target === undefined) return;
+      const state = target.getState();
+      const activeId = state.activeCellId ?? state.charts[0]?.id;
+      const cell = state.charts.find((entry) => entry.id === activeId);
+      if (cell === undefined) return;
+      const current = cell.statuslineParts ?? {};
+      if ((current.ohlc ?? true) === visible && (current.change ?? true) === visible) return;
+      target.applyState({
+        ...state,
+        charts: state.charts.map((entry) => entry.id === activeId
+          ? { ...entry, statuslineParts: { ...(entry.statuslineParts ?? {}), ohlc: visible, change: visible } }
+          : entry),
+      });
+    },
+
     refreshActions() {
       workspace?.refreshActions();
     },

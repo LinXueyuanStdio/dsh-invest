@@ -160,6 +160,9 @@ export interface ChartController {
 
   /** 把可见范围收到最近一场（分时进场的 1D 取景）。 */
   fitVisibleRange?(): void;
+
+  /** 分时里隐藏原生 OHLC 状态行（workspace cell 的 statuslineParts）。 */
+  setStatuslineOhlc?(visible: boolean): void;
   /** 在当前 bars 上跑脚本;`signal` 用于活动 cell 变了以后取消在途校验。 */
   runScript(source: string, opts?: { last?: number; signal?: AbortSignal }): Promise<IndicatorOutput>;
   /** 把脚本指标挂到图上。 */

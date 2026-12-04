@@ -828,7 +828,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         ...(instrument.type === undefined ? {} : { type: instrument.type }),
       };
       setIntradaySupport(host, supported);
-      setIntradayContext(host, clock === undefined ? undefined : { subject, clock });
+      setIntradayContext(host, clock === undefined ? undefined : {
+        subject,
+        clock,
+        setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
+      });
       controllerRef.current?.refreshActions?.();
     }).catch(() => {
       // /sources 读不到：入口保持隐藏（fail closed），不影响 K 线。
@@ -933,7 +937,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         ...(instrument.type === undefined ? {} : { type: instrument.type }),
       };
       setIntradaySupport(host, supported);
-      setIntradayContext(host, clock === undefined ? undefined : { subject, clock });
+      setIntradayContext(host, clock === undefined ? undefined : {
+        subject,
+        clock,
+        setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
+      });
       controllerRef.current?.refreshActions?.();
     }).catch(() => {
       // /sources 读不到：入口保持隐藏（fail closed），不影响 K 线。
@@ -1407,10 +1415,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
             setDocumentState(documentStateRef.current);
             if (!workspaceReadyRef.current) void persistPriceStyle(style);
+            controllerRef.current?.setStatuslineOhlc?.(style !== INTRADAY_PRICE_STYLE);
             if (style === INTRADAY_PRICE_STYLE) {
               void controllerRef.current?.setTimeframe('1');
               window.setTimeout(() => { controllerRef.current?.fitVisibleRange?.(); }, 500);
-              applyIntradayTicks();
+              // 状态行重建会换掉 chart，刻度要写在重建之后。
+              window.setTimeout(() => { applyIntradayTicks(); }, 120);
             } else {
               controllerRef.current?.setPriceAxisTicks?.(null);
             }
@@ -1534,8 +1544,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         created.mount(canvas);
         setIntradaySupport(created.workspaceHost?.(), intradaySupportedRef.current);
         if (documentStateRef.current.priceStyle === INTRADAY_PRICE_STYLE) {
+          created.setStatuslineOhlc?.(false);
           void created.setTimeframe('1');
-          applyIntradayTicks();
+          window.setTimeout(() => { applyIntradayTicks(); }, 200);
         }
         setIntradayContext(created.workspaceHost?.(), intradayMeta.clock === undefined ? undefined : {
           subject: {
@@ -1545,6 +1556,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             ...(documentState.instrument.type === undefined ? {} : { type: documentState.instrument.type }),
           },
           clock: intradayMeta.clock,
+          setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
         });
         created.refreshActions?.();
         setPainted(true);

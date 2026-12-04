@@ -570,6 +570,7 @@ function enterIntraday(ctx: WidgetContext): void {
   INTRADAY_PREVIOUS.set(ctx.host, { style: ctx.priceStyle, timeframe: ctx.timeframe });
   ctx.setPriceStyle(INTRADAY_PRICE_STYLE);
   ctx.setTimeframe('1');
+  intradayContextOf(ctx.host)?.setStatuslineOhlc?.(false);
   // 1m 数据到屏后收景到最近一场；没有公开的「等这次 setMarket 完成」回调。
   const context = intradayContextOf(ctx.host);
   const session = context?.clock === undefined ? undefined : sessionAt(context.clock, Date.now());
@@ -599,6 +600,7 @@ function enterIntraday(ctx: WidgetContext): void {
 /** 退出分时：清掉百分比刻度，恢复进入前的 style/timeframe。 */
 function exitIntraday(ctx: WidgetContext): void {
   const previous = INTRADAY_PREVIOUS.get(ctx.host);
+  intradayContextOf(ctx.host)?.setStatuslineOhlc?.(true);
   ctx.chart.renderer.set('priceAxisTicks', null);
   ctx.setPriceStyle(previous !== undefined && previous.style !== INTRADAY_PRICE_STYLE ? previous.style : 'candles');
   if (previous !== undefined) ctx.setTimeframe(previous.timeframe);

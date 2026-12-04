@@ -97,7 +97,9 @@ export interface DetailChartHandle {
   /** 把「这个 workspace host 支不支持分时」写进入口表并刷新动作。 */
   setIntradaySupport?(supported: boolean): void;
   /** 分时的 subject/clock：动作取昨收用，不解析符号串。 */
-  setIntradayContext?(context: { readonly subject: IntradaySubject; readonly clock?: VenueClock }): void;
+  setIntradayContext?(context: { readonly subject: IntradaySubject; readonly clock?: VenueClock; readonly setStatuslineOhlc?: (visible: boolean) => void }): void;
+  /** 分时里隐藏/恢复原生 OHLC 状态行。 */
+  setStatuslineOhlc?(visible: boolean): void;
   /** Vela workspace 的根元素（分时事件的源）；没有时 undefined。 */
   workspaceHost?(): HTMLElement | undefined;
 }
@@ -570,6 +572,23 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
         // 同上。
       }
     },
+    setStatuslineOhlc(visible) {
+      try {
+        const state = workspace.getState();
+        const activeId = state.activeCellId ?? state.charts[0]?.id;
+        const cell = state.charts.find((entry) => entry.id === activeId);
+        const current = cell?.statuslineParts ?? {};
+        if (cell === undefined || ((current.ohlc ?? true) === visible && (current.change ?? true) === visible)) return;
+        workspace.applyState({
+          ...state,
+          charts: state.charts.map((entry) => entry.id === activeId
+            ? { ...entry, statuslineParts: { ...(entry.statuslineParts ?? {}), ohlc: visible, change: visible } }
+            : entry),
+        });
+      } catch {
+        // 旧 workspace 没有 applyState 时保留原生状态行。
+      }
+    },
     workspaceHost() {
       try {
         return workspace.context().host;
@@ -741,6 +760,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       chartRef.current?.setIntradayContext?.({
         subject: intradaySubject,
         ...(clock === undefined ? {} : { clock }),
+        setStatuslineOhlc: (visible) => { chartRef.current?.setStatuslineOhlc?.(visible); },
       });
     });
     return () => { cancelled = true; };

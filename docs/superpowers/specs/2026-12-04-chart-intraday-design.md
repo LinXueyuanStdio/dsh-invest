@@ -32,10 +32,14 @@ Vela 的公开插件面，模式就是 `priceStyle` + `timeframe=1m`：
 已知限制（公开 SDK 的边界）：
 
 1. 原生 OHLC 状态行是 workspace cell 的 `statuslineParts`，没有 per-part 的 live setter；
-   分时里右轴/左轴已按上述做，OHLC 状态行仍会显示（它的 high/low 是 barTransform 的
-   anchor 值）。要彻底隐藏需改 Vela 或重建 workspace state。
+   `ChartController.setStatuslineOhlc` 用 `workspace.getState()/applyState()` 把
+   `statuslineParts.ohlc=false` 写回并重建 cell（会换掉 chart，所以百分比刻度/取景在
+   重建之后写）。详情图同一条路。
 2. 左侧价格轴画在绘图区内（gutter 是 chrome，layer 画不到）。
 3. 量柱与价格线共用价格 pane，量柱区域是 overlay，不是独立 pane。
+
+旧的独立 React/SVG 视图（`IntradayView`/`intraday-series`/`intraday-live`/`intraday-cache`）
+及其 e2e（17/18/19/20/21/22）已删除；现行 e2e 是 `25-intraday-vela.spec.ts`。
 
 下文 §6 的 D 方案否定、§8 的独立视图实现均为**历史记录**，现行实现以本节为准。
 

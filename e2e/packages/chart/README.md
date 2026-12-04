@@ -23,15 +23,11 @@
 | **Pine 编辑器** | 打开图表 → 顶栏面板菜单打开 Pine → 清空编辑器 → 写一段脚本 → 添加到图表 → 下拉框选中它 → 改脚本等自动保存 | 添加后下拉框出现脚本、编辑模式隐藏「添加到图表」；停手后状态变「已保存」（前端引擎先校验再 apply）；截图 `pine-created.png`/`pine-saved.png` |
 | **叠加 K 线** | 种一张贵州茅台（日线）+ 沪深300ETF 叠加的图 → 打开真实图表 → 右侧「叠加」面板列出现有叠加 → 「添加 K 线」搜中证500ETF 并选中 → 移除一条 → 刷新页面 | 面板行的 `data-symbol` 随添加/移除增减；叠加蜡烛与主图共用时间轴、各自的价格轴列可见；移除后刷新仍恢复剩下的一条；截图 `01-seeded-overlay.png`/`02-picker.png`/`03-two-overlays.png`/`04-after-remove.png`/`05-after-reload.png` |
 | **图表的手机 chrome** | 390×844（触屏）打开图表 → 打开标签菜单 → 打开布局弹层再点一次关掉 → 打开「更多」抽屉 → 压到 320、横屏 844×390、平板 768×1024 | Vela `data-layout=mobile` 且 topbar 退场、底栏出现；底栏有布局/回放/更多；布局弹层贴边、不出视口、不盖住底栏，再点一次能关；菜单行高 44；导航三个按钮 ≥48 且水平排列（图标上文字下）、设置与标签关闭 ≥40、底栏项 ≥44；四档都没有横向溢出；桌面 1440 回归仍是 topbar + 左侧竖排导航（图标上文字下）；截图 `chart-mobile-390.png`/`chart-mobile-menu.png`/`chart-mobile-layout.png`/`chart-mobile-more.png`/`chart-mobile-320.png`/`chart-mobile-landscape.png`/`chart-mobile-tablet.png`/`chart-desktop.png` |
+| **分时（Vela 原生）** | seed 一张 `sina.cn:sh600519` → 打开图表 → 点顶栏「分时」 | 图表在 Vela workspace 内切到 `priceStyle=dsh-intraday` + 1m；右轴涨跌幅、左轴价格、均价/昨收/量柱/事实条由 layer 画；K线动作出现；截图 `us31-intraday-vela.png` |
 
-| **分时** | 种一张贵州茅台（`eastmoney.sh.stock`）→ 打开图表 → 点顶栏「分时」 | 分时视图出现、事实条有均价/昨收、价格线 >2 点、时间刻度含 15:00（东财替身）；截图 `us20-intraday.png`/`us20-intraday-view.png` |
 
-| **真实联网分时** | 种一张 `TIINGO:AAPL` → 打开图表 → 点「分时」 | 不带 route 替身，真实 `/router/history` 1m；视图 ready、价格线 >2 点；美股收盘后标 `Intraday · 12-03`；截图 `us24-real-intraday.png`/`us24-real-intraday-view.png`（需要 `TIINGO_API_KEY`） |
 
-| **真实联网分时（Alpaca）** | 种一张 `ALPACA:AAPL` → 打开图表 → 点「分时」 | 无 route 替身；Alpaca 1m 只有成交量没有成交额 → 价格线照画、均价线不画（`Avg —`，不伪造）；截图 `us27-alpaca-intraday.png`/`us27-alpaca-intraday-view.png`（需要 APCA Key） |
-| **真实联网分时（TuShare，手动）** | 种一张 `tushare.sh.stock:600519` → 点「分时」 | TuShare `stk_mins` 免费/低档权限 **1 次/小时**，默认 skip；`TUSHARE_MINS_E2E=1` 时手动跑；1m 带 amount，均价线路径由 host/单元测试与这条手动故事覆盖 |
 
-| **真实联网分时（A 股 · 新浪）** | 种一张 `sina.cn:sh600519` → 打开图表 → 点「分时」 | 无 route 替身；新浪 1m 带 `amount` → 均价线；`sh600519` 当天 09:30–15:00、`Avg 1505.36`；截图 `us29-sina-intraday.png`/`us29-sina-intraday-view.png` |
 
 ## 本地运行
 
@@ -42,6 +38,7 @@
 ```bash
 pnpm run build:all
 DSH_E2E_PATH=e2e/packages/chart/01-tabs.spec.ts node scripts/e2e.mjs
+DSH_E2E_PATH=e2e/packages/chart/25-intraday-vela.spec.ts node scripts/e2e.mjs # Vela 原生分时（新浪 A 股）
 DSH_E2E_PATH=e2e/packages/chart/02-layouts.spec.ts node scripts/e2e.mjs   # 管理弹窗
 DSH_E2E_PATH=e2e/packages/chart/04-mobile.spec.ts node scripts/e2e.mjs    # 手机/平板 + 桌面回归
 DSH_E2E_PATH=e2e/packages/chart/06-vela-language.spec.ts node scripts/e2e.mjs  # Vela 跟随宿主语言
@@ -54,10 +51,6 @@ DSH_E2E_PATH=e2e/packages/chart/13-prediction.spec.ts node scripts/e2e.mjs      
 DSH_E2E_PATH=e2e/packages/chart/14-polymarket-search.spec.ts node scripts/e2e.mjs  # 预测市场 Symbol Search
 DSH_E2E_PATH=e2e/packages/chart/14-candle-overlay.spec.ts node scripts/e2e.mjs    # 叠加 K 线
 DSH_E2E_PATH=e2e/packages/chart/15-pine-editor.spec.ts node scripts/e2e.mjs      # Pine 编辑器
-DSH_E2E_PATH=e2e/packages/chart/17-intraday.spec.ts node scripts/e2e.mjs       # 图表分时
-DSH_E2E_PATH=e2e/packages/chart/18-intraday-real.spec.ts node scripts/e2e.mjs # 真实联网分时（Tiingo）
-DSH_E2E_PATH=e2e/packages/chart/20-intraday-alpaca.spec.ts node scripts/e2e.mjs # 真实联网分时（Alpaca）
-DSH_E2E_PATH=e2e/packages/chart/22-intraday-sina.spec.ts node scripts/e2e.mjs   # 真实联网 A 股分时（新浪）
 ```
 
 `scripts/e2e.mjs` 会建临时 `DSH_HOME` + 临时工作区、注册核心包、起 `dsh web --no-open`，
