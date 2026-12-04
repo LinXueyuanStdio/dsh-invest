@@ -1,6 +1,6 @@
 # 图表与自选的「分时」设计
 
-**Status:** draft（待评审）
+**Status:** implemented（2026-12-04；e2e/真实上游待补）
 **Date:** 2026-12-04
 **范围:** 核心图表页、标的详情页图表、自选表的分时列
 **相关:** [个股分时：dataset + 详情页 tab](../plans/2026-11-27-symbol-intraday-tab.md)、
@@ -497,7 +497,7 @@ useIntradaySeries(
 | 8 | `client/components/intraday-view.tsx` | 模式条/事实条/图/十字线/数据窗/状态 |
 | 9 | `client/components/chart-page.tsx` | 模式读写、入口事件、隐藏画布/空状态 |
 | 10 | `client/components/instrument-detail-chart.tsx` + `instrument/builtin/chart.tsx` | 结构化 target、详情图入口/模式 |
-| 11 | `client/chart/extensions.ts` | `VELA_MESSAGES.intraday`、顶栏动作（`ctx.host` 冒泡事件）、host→支持与否 的 WeakMap |
+| 11 | `client/chart/extensions.ts` | `VELA_MESSAGES.intraday`、`installVelaIntradayAction()`（主图/详情图都装）、`ctx.host` 冒泡事件、host→支持与否 的 WeakMap |
 | 12 | `client/chart/vela-controller.ts` / `controller.ts` | composition 钉位、`refreshActions()`、`workspaceHost()` |
 | 13 | `shared/watchlist.ts` + `host/quotes/bar-quotes.ts` | `sparkAverage`（VWAP） |
 | 14 | `packages/dsh-invest-watchlist/src/client/grid.ts` + `grid-render.ts` | spark 单元值 `price;average`、`sparkDataUri` 的均价线与 `area:false` |
@@ -505,3 +505,22 @@ useIntradaySeries(
 | 16 | `client/chart/vela-locale.ts` / `i18nZh/En.ts` | 文案 |
 | 17 | `client/styles.ts` | `.dsh-invest-intraday-*`、隐藏画布、容器查询 |
 | 18 | 测试（§11） | 各自相关用例 |
+
+## 14 · 实现备注（2026-12-04）
+
+- 入口动作注册抽成 `installVelaIntradayAction()`：主图由 `configureVelaExtensions`
+  调用，详情图由 `createVelaChart` 调用；两处的 composition 都钉了
+  `dsh-invest.intraday`。支持与否只写 `intraday-entry.ts` 的 WeakMap，控制器建好后
+  再写一次（元数据可能先到）。
+- 客户端只展示**服务端 bar**：`intraday-live.ts` 的 `subscribeBars`/`subscribeTicker`
+  不做聚合；`useIntradaySeries` 在开盘且没有 `bars` 通道时把 `stale` 置真，头部显示
+  「实时不可用」。
+- `host/invest/intraday-watch.ts` 只通过 `LiveBarRecorder` 落盘；`router.history` 在
+  1m 读成功后调 `watchIntraday`（旁路失败不影响读）。
+- 自选的 `sparkAverage` 由 `bar-quotes.ts` 用同一份 `vwapOf` 算；只有分钟线带
+  `quoteVolume` 时才给，小时线退路不给。
+- 已跑的相关用例：shared/venue-session、host 的 session/routes/intraday-watch/
+  bar-quotes、client 的 chart page/extensions/intraday-\*/detail/view、watchlist 的
+  grid/grid-render；核心与 watchlist 的 build（含类名覆盖）通过。
+- **未跑**：Playwright e2e 与真实上游到端（含美股 `trends2` 时区复核）；这两项需要
+  运行中的 DSH 实例与网络。
