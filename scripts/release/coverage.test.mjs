@@ -21,7 +21,7 @@ import { readWorkspace } from './workspace.mjs';
 
 const root = resolve(import.meta.dirname, '..', '..');
 
-test('根 build:all / check:all 覆盖每一个 workspace 成员', async () => {
+test('根 build:all / check:all 覆盖每一个可发布的 workspace 成员', async () => {
   const manifest = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
   const members = await readWorkspace(root);
   assert.ok(members.length > 0, 'workspace 里一个成员都没读到');
@@ -31,7 +31,9 @@ test('根 build:all / check:all 覆盖每一个 workspace 成员', async () => {
   const missing = [];
 
   for (const member of members) {
-    // 每个成员都要被检查:漏掉 check:all 等于这次发布没跑过它的类型与测试。
+    // private 成员不随发布走(文档站有自己的 Docs workflow);漏掉 check:all 等于
+    // 这次发布没跑过它的类型与测试 —— 这条只对会被 pack 的包成立。
+    if (member.private) continue;
     if (!check.includes(`--filter ${member.name} run check:all`)) {
       missing.push(`${member.name}: check:all`);
     }
