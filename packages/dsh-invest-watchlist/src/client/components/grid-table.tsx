@@ -485,6 +485,12 @@ export function GridTable(props: GridTableProps): ReactElement {
     borderColor: palette.border,
     bgBubble: palette.emphasisBg,
     textBubble: palette.text,
+    // 这几个不显式给就会落到 getDefaultTheme() 的深色默认值,亮色主题下露出来。
+    textHeaderSelected: palette.text,
+    textGroupHeader: palette.textSoft,
+    bgSearchResult: palette.emphasisBg,
+    accentFg: palette.surface,
+    linkColor: palette.accent,
     baseFontStyle: '12px',
     headerFontStyle: '500 10px',
     cellHorizontalPadding: CELL_PADDING,
