@@ -130,6 +130,8 @@ import {
   type HolderTradeRow,
   type BuybackPayload,
   type BuybackRow,
+  type ChipDistributionPayload,
+  CHIP_DISTRIBUTION_DATASET,
   type BoardFlowPeriod,
   type BoardFlowRow,
   type BoardFlowType,
@@ -178,6 +180,7 @@ import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
 import { classifyPacing, pacedFetchJson } from './pacing.ts';
 import { numberOf, textOf } from './parse.ts';
+import { computeChips, type ChipBar } from './chips.ts';
 import { fetchSymbolTrend } from './trends.ts';
 
 /** 榜单端点（与 K 线的 `push2his` 不是同一个主机）。 */
@@ -4192,13 +4195,92 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     },
   };
 
+  const chipDistribution: DatasetProvider = {
+    ...baseOf(
+      CHIP_DISTRIBUTION_DATASET,
+      { zh: '筹码分布', en: 'Chip distribution' },
+      {
+        zh: '按换手率递推出的获利比例 / 平均成本 / 90-70 成本区间 / 筹码峰',
+        en: 'Profit ratio, average cost, 90/70 cost bands and the chip peak from turnover decay',
+      },
+    ),
+    minIntervalMs: 600_000,
+    cacheTtlMs: 600_000,
+    params: {
+      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      ticker: { type: 'string', description: '6 位股票代码' },
+      window: { type: 'number', description: '回看的交易日数 60–500，缺省 250' },
+    },
+    async read(ctx) {
+      const venue = typeof ctx.params['venue'] === 'string' ? ctx.params['venue'].trim().toLowerCase() : '';
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      const secid = secidOfStock(venue, ticker);
+      if (secid === undefined) {
+        throw new FeedError('bad-args', 'venue/ticker 不是可识别的沪深京个股。');
+      }
+      const rawWindow = ctx.params['window'];
+      const days = typeof rawWindow === 'number' && Number.isFinite(rawWindow)
+        ? Math.min(500, Math.max(60, Math.round(rawWindow)))
+        : 250;
+      const query = new URLSearchParams({
+        secid,
+        ut: KLINE_UT,
+        klt: '101',
+        fqt: '1',
+        end: '20500101',
+        lmt: String(days),
+        fields1: 'f1,f2,f3,f4,f5,f6',
+        fields2: 'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
+      });
+      const body = await getJson(
+        ctx.port,
+        `${KLINE_BASE}/api/qt/stock/kline/get?${query.toString()}`,
+        '东财日线（筹码）',
+        EASTMONEY_REFERER,
+      );
+      const data = body['data'];
+      if (data === null || data === undefined) {
+        throw new FeedError('not-covered', '东财没有返回这只票的日线。');
+      }
+      const klines = (data as Record<string, unknown>)['klines'];
+      if (!Array.isArray(klines)) {
+        throw new FeedError('upstream-error', '东财日线的 klines 不是数组。');
+      }
+      const bars: ChipBar[] = [];
+      for (const raw of klines) {
+        if (typeof raw !== 'string') continue;
+        const cells = raw.split(',');
+        if (cells.length < 11) throw new FeedError('upstream-error', '东财日线列数不足 11，接口可能已变。');
+        const date = cells[0] ?? '';
+        const high = Number(cells[3]);
+        const low = Number(cells[4]);
+        const close = Number(cells[2]);
+        const turnover = Number(cells[10]);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || [high, low, close, turnover].some((one) => !Number.isFinite(one))) {
+          throw new FeedError('upstream-error', '东财日线里有认不出的数值，接口可能已变。');
+        }
+        bars.push({ date, high, low, close, turnover });
+      }
+      if (bars.length === 0) throw new FeedError('not-covered', '东财日线为空。');
+      const chips = computeChips(bars);
+      return {
+        venue,
+        ticker,
+        from: bars[0]!.date,
+        to: bars[bars.length - 1]!.date,
+        days: bars.length,
+        ...chips,
+      } satisfies ChipDistributionPayload;
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
-    earningsForecast, institutionSurvey, holderTrades, buyback,
+    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution,
   ];
 }
 

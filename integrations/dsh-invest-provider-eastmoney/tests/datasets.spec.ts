@@ -37,6 +37,7 @@ import {
   INSTITUTION_SURVEY_DATASET,
   HOLDER_TRADES_DATASET,
   BUYBACK_DATASET,
+  CHIP_DISTRIBUTION_DATASET,
   MONITOR_DATASET,
   ANOMALY_DATASET,
   IPO_DATASET,
@@ -160,7 +161,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('四十二个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('四十三个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -177,6 +178,7 @@ describe('dataset 声明', () => {
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
       BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET, CONVERTIBLE_BONDS_DATASET, LPR_DATASET,
       EARNINGS_FORECAST_DATASET, INSTITUTION_SURVEY_DATASET, HOLDER_TRADES_DATASET, BUYBACK_DATASET,
+      CHIP_DISTRIBUTION_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
