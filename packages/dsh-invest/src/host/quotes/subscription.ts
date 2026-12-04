@@ -445,7 +445,8 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
     const facet = options.facetOf(group.venue);
     const supported = supportedFields(fields, facet?.caps.fields);
     const stream = options.streamOf(group.venue);
-    const ticker = stream?.caps.channels.includes('ticker') === true && stream.caps.push === true;
+    const ticker = stream?.caps.channels.includes('ticker') === true
+      && (stream.caps.channelPush?.ticker ?? stream.caps.push) === true;
     const pushable = ticker && (facet === undefined || supported.every((field) => TICKER_FIELD_IDS.has(field)));
     if (pushable) {
       for (const row of group.rows) void startTicker(group, row, supported);
@@ -486,7 +487,7 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
     const supported = supportedFields(fields, facet?.caps.fields);
     const stream = options.streamOf(group.venue);
     return stream?.caps.channels.includes('ticker') === true
-      && stream.caps.push === true
+      && (stream.caps.channelPush?.ticker ?? stream.caps.push) === true
       && (facet === undefined || supported.every((field) => TICKER_FIELD_IDS.has(field)));
   }) ? 'stream' : 'poll';
 

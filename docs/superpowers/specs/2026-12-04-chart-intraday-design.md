@@ -566,11 +566,16 @@ useIntradaySeries(
     帧形状 `{time,open,high,low,close,volume,quoteVolume}`；不把 `push` 声明成
     true（它确实是轮询），但浏览器只收 Hub 帧、不再发 GET；
   - `connKey` 带通道 + 标的，`unwatch: true`；`bars` 的 period 规范化 `1`→`1m`；
+  - `StreamCaps.channelPush`：混合驱动按通道覆盖整体 `push`。新浪 A 股
+    `ticker: true`（WS）/`bars: false`（轮询）；核心的报价订阅
+    （`host/quotes/subscription.ts`）改读 `channelPush.ticker ?? push`，所以自选
+    的 ticker 快路径真的走 WS，期货 ticker 也显式声明 `push: true`；
   - `init.openSocket` 新增可选握手 `headers`：核心 `openProxiedSocket` 透传给 `ws`
     的握手；新浪 WS 缺 `Referer`/`Origin` 会 403，A 股与期货两条流都用
     `SINA_WS_HEADERS`（实测 `sh600519=贵州茅台,...` 能推）；
   - 开盘时后端 `intraday-watch` 会因为 `bars` 通道存在而起 watch，收盘后的
     分时视图仍只读历史。实时 e2e 需要 A 股开盘，当前只做了单元测试与真实 WS
     握手/帧探测。
-- A 股自选列真实 e2e：`24-spark-sina.spec.ts`（13.8s）——`sina.cn:sh600519` 走势格
-  价格线 + 虚线均价都在。
+- A 股自选列真实 e2e：`24-spark-sina.spec.ts`——`sina.cn:sh600519` 走势格
+  价格线 + 虚线均价都在；补 `channelPush` 后重跑 **18.0s** 通过，证明报价订阅
+  走的是新浪 ticker WS（握手 headers 也一起走了）。

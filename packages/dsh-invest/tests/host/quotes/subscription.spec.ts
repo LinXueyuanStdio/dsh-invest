@@ -73,6 +73,33 @@ describe('createQuotesSubscription', () => {
     sub.stop();
   });
 
+  test('channelPush.ticker 可覆盖混合驱动的整体 push=false', async () => {
+    const calls: Array<{ venue: string; request: { series: { symbol: string } } }> = [];
+    const hub = {
+      async subscribe(venue: string, request: { series: { symbol: string } }) {
+        calls.push({ venue, request });
+        return { key: 'x', stop() { /* noop */ } };
+      },
+    };
+    const sub = createQuotesSubscription({
+      rows: [{ id: 'sina.cn:sh600519' }],
+      fields: ['price'],
+      refreshSec: 5,
+      facetOf: () => undefined,
+      streamOf: () => ({
+        caps: { channels: ['ticker'], push: false, channelPush: { ticker: true } },
+      } as never),
+      hub: hub as never,
+      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('sina.cn:sh600519', 10)] }) },
+      schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      emit: () => {},
+      error: () => {},
+    });
+    await vi.waitFor(() => { expect(calls).toHaveLength(1); });
+    expect(calls[0]?.venue).toBe('sina.cn');
+    sub.stop();
+  });
+
   test('ticker 帧按字段合并，并按 refreshSec 节流成全量快照', async () => {
     vi.useFakeTimers();
     const frames: Array<{ quotes: readonly WatchlistQuote[] }> = [];

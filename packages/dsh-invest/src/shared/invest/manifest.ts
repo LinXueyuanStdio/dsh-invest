@@ -296,6 +296,13 @@ export interface StreamCaps {
    */
   readonly push?: boolean;
   /**
+   * 按通道覆盖 `push`；缺省用整体 `push`。
+   *
+   * 混合驱动用它：新浪 A 股的 `ticker` 是上游 WS 真推送，`bars` 是 provider
+   * 自己的 1m 轮询，不能用同一个布尔值。
+   */
+  readonly channelPush?: Readonly<Partial<Record<StreamChannel, boolean>>>;
+  /**
    * 哪些 spec 共用一条物理连接；必须对 caps 覆盖的 spec 返回非空字符串。
    * 不能合并的源返回 `${venue}#${symbol}`，能合并的返回 `${venue}#public`。
    */

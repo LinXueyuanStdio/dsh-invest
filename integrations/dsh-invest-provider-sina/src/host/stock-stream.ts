@@ -95,6 +95,7 @@ export function createSinaStockStream(options: {
       markets: ['stock'],
       timeframes: ['1m'],
       unwatch: true,
+      channelPush: { ticker: true, bars: false },
       connKey: (spec: StreamSpec) => `${VENUE}#${spec.channel}#${spec.series.symbol}`,
     },
     async connect(init: ConnectionInit): Promise<ConnectionDriver> {
