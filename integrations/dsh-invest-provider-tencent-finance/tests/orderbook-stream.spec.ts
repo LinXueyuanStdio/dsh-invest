@@ -187,7 +187,15 @@ const tradeQuote: StreamTicker = {
 };
 
 function tick(seq: number, clock: string, volume = 3): TencentTick {
-  return { seq, clock, price: 1465.1, volume, amount: volume * 100 * 1465.1, side: seq % 2 === 0 ? 'buy' : 'sell' };
+  return {
+    seq,
+    clock,
+    price: 1465.1,
+    change: 0,
+    volume,
+    amount: volume * 100 * 1465.1,
+    side: seq % 2 === 0 ? 'buy' : 'sell',
+  };
 }
 
 /** 09:30:00 起算的钟点；换日那一页从 09:25:00 起，和真实开盘一致。 */
@@ -200,26 +208,29 @@ function clockAt(base: number, offset: number): string {
 const DAY1_BASE = 9 * 3600 + 30 * 60;
 const DAY2_BASE = 9 * 3600 + 25 * 60;
 
-/** 一页 70 笔，从 `first` 起，钟点从 `base` 起算。 */
-function page70(first: number, base = DAY1_BASE): TencentTick[] {
-  return Array.from({ length: 70 }, (_, index) => tick(first + index, clockAt(base, index)));
-}
+/** 上游单批上限。 */
+const BATCH = 100;
 
-/** 用「页号 → 该页」造替身；没有的页就是末页之后。 */
-function tickReader(pages: Map<number, readonly TencentTick[]>): TencentTickReader & {
-  readonly readPage: ReturnType<typeof vi.fn>;
-  readonly findLastPage: ReturnType<typeof vi.fn>;
+/**
+ * 造一个逐笔替身：持有「当日全部成交」，`readLatest` 给最后 100 笔，
+ * `readBefore` 给序号不超过游标的最后 100 笔 —— 与 `getMingxiV2` 一致。
+ */
+function tickServer(day: string, ticks: TencentTick[]): TencentTickReader & {
+  day: string;
+  ticks: TencentTick[];
+  readonly readLatest: ReturnType<typeof vi.fn>;
+  readonly readBefore: ReturnType<typeof vi.fn>;
 } {
-  return {
-    readPage: vi.fn(async (_ports: DetailPorts, _symbol: string, page: number) => {
-      const ticks = pages.get(page);
-      return ticks === undefined ? undefined : { page, ticks };
-    }),
-    findLastPage: vi.fn(async () => {
-      const keys = [...pages.keys()].sort((a, b) => a - b);
-      return keys.length === 0 ? undefined : keys[keys.length - 1];
+  const server = {
+    day,
+    ticks,
+    readLatest: vi.fn(async () => ({ day: server.day, ticks: server.ticks.slice(-BATCH) })),
+    readBefore: vi.fn(async (_ports: DetailPorts, _symbol: string, cursor: number) => {
+      const older = server.ticks.filter((one) => one.seq <= cursor).slice(-BATCH);
+      return older.length === 0 ? undefined : { day: server.day, ticks: older };
     }),
   };
+  return server;
 }
 
 /** 收前 n 条帧。 */
@@ -234,48 +245,68 @@ async function drain(iterator: AsyncIterator<unknown>, n: number): Promise<Array
 }
 
 describe('tencent 逐笔 stream', () => {
-  test('冷启动只回填最新 60 笔：日期取自快照，量按手折成股', async () => {
-    const pages = new Map([[0, page70(0)], [1, page70(70, DAY1_BASE + 70)]]);
+  test('冷启动只回填最新 60 笔：交易日取自上游，量按手折成股', async () => {
+    const server = tickServer(TRADE_DAY, Array.from({ length: 120 }, (_, index) => tick(index, clockAt(DAY1_BASE, index))));
     const facet = createTencentOrderBookStream({
       provider: { accepts: () => true, depth: book, ticker: async () => ({ ok: true, data: tradeQuote, asOf: 1 }) },
-      ticks: tickReader(pages),
+      ticks: server,
     });
     const driver = await facet.connect(init([spec('trades')]));
     const frames = await drain(driver.frames[Symbol.asyncIterator](), 60);
 
     expect(frames).toHaveLength(60);
-    // 末页 70 笔，只发最后 60 笔（seq 80..139）。
-    expect(frames[0]!.payload).toMatchObject({ id: '80', price: 1465.1, amount: 300, side: 'buy' });
-    expect(frames[59]!.payload).toMatchObject({ id: '139' });
-    expect(frames[0]!.payload?.timestamp).toBe(Date.parse(`${TRADE_DAY}T09:31:20+08:00`));
+    // 120 笔里只发最后 60 笔（seq 60..119）。
+    expect(frames[0]!.payload).toMatchObject({ id: '09:31:00-60', price: 1465.1, amount: 300, side: 'buy' });
+    expect(frames[59]!.payload).toMatchObject({ id: '09:31:59-119' });
+    expect(frames[0]!.payload?.timestamp).toBe(Date.parse(`${TRADE_DAY}T09:31:00+08:00`));
     expect(frames[0]!.key).toBe(spec('trades').key);
     await driver.close();
   });
 
-  test('稳态只发序号更新的那些，不重复发整页', async () => {
+  test('稳态只发上一笔之后的那些，不重复发整批', async () => {
     vi.useFakeTimers();
-    const pages = new Map<number, readonly TencentTick[]>([[0, page70(0)]]);
-    const ticks = tickReader(pages);
+    const all = Array.from({ length: 70 }, (_, index) => tick(index, clockAt(DAY1_BASE, index)));
+    const server = tickServer(TRADE_DAY, all);
     const facet = createTencentOrderBookStream({
       provider: { accepts: () => true, depth: book, ticker: async () => ({ ok: true, data: tradeQuote, asOf: 1 }) },
-      ticks,
+      ticks: server,
     });
     const driver = await facet.connect(init([spec('trades')]));
     const iterator = driver.frames[Symbol.asyncIterator]();
     expect(await drain(iterator, 60)).toHaveLength(60);
 
-    // 末页不满 70 时每次只重读一页；多出两笔，就只发两笔。
-    pages.set(0, [...page70(0), tick(70, clockAt(DAY1_BASE, 70)), tick(71, clockAt(DAY1_BASE, 71))]);
+    server.ticks.push(tick(70, clockAt(DAY1_BASE, 70)), tick(71, clockAt(DAY1_BASE, 71)));
     await vi.advanceTimersByTimeAsync(3_000);
     const fresh = await drain(iterator, 2);
-    expect(fresh.map((one) => one.payload?.id)).toEqual(['70', '71']);
+    expect(fresh.map((one) => one.payload?.id)).toEqual(['09:31:10-70', '09:31:11-71']);
+    await driver.close();
+  });
+
+  test('两批之间超过 100 笔时往前翻，接回上一笔再发新的', async () => {
+    vi.useFakeTimers();
+    const all = Array.from({ length: 90 }, (_, index) => tick(index, clockAt(DAY1_BASE, index)));
+    const server = tickServer(TRADE_DAY, all);
+    const facet = createTencentOrderBookStream({
+      provider: { accepts: () => true, depth: book, ticker: async () => ({ ok: true, data: tradeQuote, asOf: 1 }) },
+      ticks: server,
+    });
+    const driver = await facet.connect(init([spec('trades')]));
+    const iterator = driver.frames[Symbol.asyncIterator]();
+    expect(await drain(iterator, 60)).toHaveLength(60);
+
+    for (let index = 90; index < 190; index += 1) server.ticks.push(tick(index, clockAt(DAY1_BASE, index)));
+    await vi.advanceTimersByTimeAsync(3_000);
+    const fresh = await drain(iterator, 60);
+    expect(fresh[0]!.payload?.id).toBe('09:32:10-130');
+    expect(fresh[59]!.payload?.id).toBe('09:33:09-189');
+    expect(server.readBefore).toHaveBeenCalled();
     await driver.close();
   });
 
   test('当日还没有成交时连接照样成立，不发帧、也不报不覆盖', async () => {
     const facet = createTencentOrderBookStream({
       provider: { accepts: () => true, depth: book, ticker: async () => ({ ok: true, data: tradeQuote, asOf: 1 }) },
-      ticks: tickReader(new Map()),
+      ticks: tickServer(TRADE_DAY, []),
     });
     const driver = await facet.connect(init([spec('trades')]));
     const iterator = driver.frames[Symbol.asyncIterator]();
@@ -285,45 +316,39 @@ describe('tencent 逐笔 stream', () => {
     await driver.close();
   });
 
-  test('上游明确说没有这只标的时以 not-covered 失败', async () => {
+  test('逐笔读失败时发一条 retrying，不把连接整条掐掉', async () => {
+    const failing = {
+      readLatest: vi.fn(async () => { throw new Error('腾讯逐笔返回 HTTP 500'); }),
+      readBefore: vi.fn(async () => undefined),
+    };
     const facet = createTencentOrderBookStream({
-      provider: {
-        accepts: () => true,
-        depth: book,
-        ticker: async () => ({ ok: false, code: 'not-covered', message: '没有' }),
-      },
-      ticks: tickReader(new Map()),
+      provider: { accepts: () => true, depth: book, ticker: async () => ({ ok: true, data: tradeQuote, asOf: 1 }) },
+      ticks: failing,
     });
-    await expect(facet.connect(init([spec('trades')]))).rejects.toMatchObject({ code: 'not-covered' });
+    const driver = await facet.connect(init([spec('trades')]));
+    const first = await driver.frames[Symbol.asyncIterator]().next();
+    expect(first.value).toMatchObject({ kind: 'status', state: 'retrying' });
+    await driver.close();
   });
 
-  test('换日（序号归零）后重新定日，不把新一天的成交标成昨天', async () => {
+  test('换日后按新一天的交易日重发最新一屏', async () => {
     vi.useFakeTimers();
-    const pages = new Map<number, readonly TencentTick[]>([[0, page70(0)]]);
-    let day = TRADE_DAY;
-    const ticker = vi.fn(async () => ({
-      ok: true as const,
-      data: { ...tradeQuote, timestamp: Date.parse(`${day}T15:00:00+08:00`) },
-      asOf: 1,
-    }));
+    const server = tickServer(TRADE_DAY, Array.from({ length: 70 }, (_, index) => tick(index, clockAt(DAY1_BASE, index))));
     const facet = createTencentOrderBookStream({
-      provider: { accepts: () => true, depth: book, ticker },
-      ticks: tickReader(pages),
+      provider: { accepts: () => true, depth: book, ticker: async () => ({ ok: true, data: tradeQuote, asOf: 1 }) },
+      ticks: server,
     });
     const driver = await facet.connect(init([spec('trades')]));
     const iterator = driver.frames[Symbol.asyncIterator]();
     await drain(iterator, 60);
 
-    // 新的一天：页号与序号都从 0 重来。
-    day = '2026-11-27';
-    pages.set(0, page70(0, DAY2_BASE));
-    await vi.advanceTimersByTimeAsync(3_000);
-    // 这一枪发现序号倒退，丢掉并重定日；下一枪才发新一天的成交。
+    // 新的一天：交易日与序号都从 0 重来，钟点从 09:25 起。
+    server.day = '2026-11-27';
+    server.ticks = Array.from({ length: 70 }, (_, index) => tick(index, clockAt(DAY2_BASE, index)));
     await vi.advanceTimersByTimeAsync(3_000);
     const frames = await drain(iterator, 60);
-    // 新的一天同样只回填最新 60 笔（seq 10..69）。
+    expect(frames).toHaveLength(60);
     expect(frames[0]!.payload?.timestamp).toBe(Date.parse('2026-11-27T09:25:10+08:00'));
-    expect(ticker).toHaveBeenCalledTimes(2);
     await driver.close();
   });
 });

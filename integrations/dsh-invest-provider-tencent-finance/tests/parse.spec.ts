@@ -64,6 +64,23 @@ describe('parseDaily', () => {
     ]);
   });
 
+  it('科创板的成交量上游就是股，成交额不再乘 100', () => {
+    const bars = parseDaily(envelope('sh688001', {
+      qfqday: [day('2026-10-19', '30.00', '30.50', '31.00', '29.80', '1234567')],
+    }), 'sh688001', 'day');
+
+    expect(bars[0]?.volume).toBe(1234567);
+    expect(bars[0]?.quoteVolume).toBe(1234567 * 30.5);
+  });
+
+  it('科创板的份额（588）仍是手，成交额照乘 100', () => {
+    const bars = parseDaily(envelope('sh588000', {
+      qfqday: [day('2026-10-19', '1.00', '1.02', '1.03', '0.99', '5000')],
+    }), 'sh588000', 'day');
+
+    expect(bars[0]?.quoteVolume).toBe(5000 * 100 * 1.02);
+  });
+
   it('相邻两根满足「前收 = 后开」', () => {
     const bars = parseDaily(envelope('sh600519', {
       qfqday: [day('2026-10-19', '1322.50', '1324.97'), day('2026-10-20', '1324.97', '1331.88')],

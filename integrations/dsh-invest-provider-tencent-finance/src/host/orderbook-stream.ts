@@ -23,7 +23,15 @@ import type {
   StreamTrade,
 } from 'dsh-invest';
 import { symbolOf, tencentQuoteReader, type TencentQuoteReader } from './detail.ts';
-import { tencentTickReader, tickDayOf, tickTimeOf, TICK_PAGE_SIZE, type TencentTickReader } from './ticks.ts';
+import {
+  afterTick,
+  tencentTickReader,
+  tickKey,
+  tickTimeOf,
+  type TencentTick,
+  type TencentTickBatch,
+  type TencentTickReader,
+} from './ticks.ts';
 
 const ORDERBOOK_INTERVAL_MS = 3_000;
 const TICKER_INTERVAL_MS = 5_000;
@@ -40,8 +48,8 @@ const IDLE_AFTER_MS = 5 * 60_000;
  * 只会溢出重来，所以只发最新一屏。
  */
 const TRADE_TAIL = 60;
-/** 一次轮询最多往后补几页；3 秒内不可能长出新的一页以上。 */
-const TRADE_PAGE_SLACK = 2;
+/** 增量的上一笔在新一批里找不到时，最多往前翻几批（每批 100 笔）。 */
+const TRADE_BACKFILL_PAGES = 5;
 
 /** 本切面轮询的通道。 */
 type PolledChannel = 'ticker' | 'orderbook' | 'trades';
@@ -119,8 +127,8 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
        * 开盘前上游可能还挂着上一交易日的明细，用本地时钟会让整屏成交标错日。
        */
       let tickDay: string | undefined;
-      /** 已发出的最大序号；`-1` = 还没发过。 */
-      let tickSeq = -1;
+      /** 已发出的最后一笔的内容键；跨批对齐用它，不用序号（序号随明细副本差几笔）。 */
+      let lastKey: string | undefined;
       /**
        * 已发出的最新一笔的 `HH:MM:SS`。
        *
@@ -128,8 +136,6 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
        * 两种都不保险。时刻反而干净 —— 新一天最早的一笔（09:25）一定早于昨天收盘那笔。
        */
       let lastClock: string | undefined;
-      /** 当前已知的末页；稳态只重读它。 */
-      let tickPage = 0;
       /** 最近一次**收到新成交**的时刻；成交停了（休市/停牌）就降频。 */
       let lastTickAt: number | undefined;
       /**
@@ -168,13 +174,11 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
       const emit = (channel: PolledChannel, payload: unknown): number => emitEach(channel, [payload]);
 
       /**
-       * 读逐笔：冷启动（还没有交易日）先拿快照定日、二分找末页、回填最新一屏；
-       * 之后每次从已知末页往后读，只发序号更新的那些。
+       * 读逐笔：上游只能从最新一屏往前翻，所以增量按**内容**对齐 ——
+       * 在新的一批里找到上一笔，它之后的才是新的；找不到就往前翻几批把它找回来。
        * @returns 这一枪是否给了帧。
        */
-      const readTrades = async (
-        query: { readonly venue: string; readonly ticker: string; readonly locale: 'zh' },
-      ): Promise<boolean> => {
+      const readTrades = async (): Promise<boolean> => {
         const symbol = symbolOf(first.series.symbol);
         if (symbol === undefined) {
           tradesUsable = false;
@@ -184,69 +188,73 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
           return false;
         }
 
-        if (tickDay === undefined) {
-          const quote = await provider.ticker(query, ports);
+        let latest: TencentTickBatch | undefined;
+        try {
+          latest = await ticks.readLatest(ports, symbol);
+        } catch {
           if (ended) return false;
-          if (!quote.ok) {
-            if (quote.code === 'not-covered' || quote.code === 'bad-args') {
-              tradesUsable = false;
-              ended = true;
-              queue.push({ kind: 'status', state: 'retrying' });
-              notify();
-              return false;
-            }
-            queue.push({ kind: 'status', state: 'retrying' });
-            notify();
-            return false;
-          }
-          const day = tickDayOf(quote.data.timestamp);
-          if (day === undefined) {
-            queue.push({ kind: 'status', state: 'retrying' });
-            notify();
-            return false;
-          }
+          queue.push({ kind: 'status', state: 'retrying' });
+          notify();
+          return false;
+        }
+        if (ended) return false;
+        if (latest === undefined || latest.ticks.length === 0) return false;
+
+        const day = latest.day;
+        let fresh: readonly TencentTick[] | undefined;
+        if (tickDay !== day || lastKey === undefined) {
+          // 首次或换日：只发最新一屏，客户端也只留 60 笔。
           tickDay = day;
-          tickPage = await ticks.findLastPage(ports, symbol) ?? 0;
+          fresh = latest.ticks.slice(-TRADE_TAIL);
+        } else {
+          fresh = afterTick(latest.ticks, lastKey);
         }
 
-        const day = tickDay;
-        if (day === undefined) return false;
-        const payloads: StreamTrade[] = [];
-        // 上界先钉住：循环里 `tickPage` 会前进，条件里读它会变成不封顶。
-        const until = tickPage + TRADE_PAGE_SLACK;
-        for (let page = tickPage; page <= until; page += 1) {
-          const one = await ticks.readPage(ports, symbol, page);
-          if (ended || one === undefined) break;
-          // 换日：丢掉这一页，下一枪按冷启动重定日。
-          const newest = one.ticks[one.ticks.length - 1];
-          if (newest !== undefined && lastClock !== undefined && newest.clock < lastClock) {
-            tickDay = undefined;
-            tickSeq = -1;
-            tickPage = 0;
-            lastClock = undefined;
-            return false;
-          }
-          tickPage = page;
-          const fresh = one.ticks.filter((tick) => tick.seq > tickSeq);
-          if (fresh.length > 0) {
-            tickSeq = fresh[fresh.length - 1]!.seq;
-            lastClock = fresh[fresh.length - 1]!.clock;
-            lastTickAt = Date.now();
-            for (const tick of fresh.length > TRADE_TAIL ? fresh.slice(-TRADE_TAIL) : fresh) {
-              payloads.push({
-                id: String(tick.seq),
-                price: tick.price,
-                // 逐笔的量是手（科创板在这一路也是手，与 K 线不同），`amount` 要股。
-                amount: tick.volume * 100,
-                ...(tick.side === undefined ? {} : { side: tick.side }),
-                timestamp: tickTimeOf(day, tick.clock),
-              });
+        if (fresh === undefined) {
+          // 两批之间超过 100 笔成交，或上游换了一份明细：往前翻，直到把上一笔找回来。
+          const anchor = lastKey;
+          let merged = latest.ticks;
+          let cursor = (merged[0]?.seq ?? 0) - 1;
+          for (let page = 0; page < TRADE_BACKFILL_PAGES && cursor >= 0; page += 1) {
+            let older: TencentTickBatch | undefined;
+            try {
+              older = await ticks.readBefore(ports, symbol, cursor);
+            } catch {
+              break;
             }
+            const first = older?.ticks[0];
+            if (older === undefined || first === undefined || older.day !== day) break;
+            merged = [...older.ticks, ...merged];
+            fresh = anchor === undefined ? undefined : afterTick(merged, anchor);
+            if (fresh !== undefined) break;
+            if (first.seq >= cursor) break;
+            cursor = first.seq - 1;
           }
-          // 末页没满说明后面还没有新页。
-          if (one.ticks.length < TICK_PAGE_SIZE) break;
+          if (fresh === undefined) {
+            // 翻不到也发：宁可多几笔重复，也不要整屏停住。
+            fresh = latest.ticks.filter((tick) => lastClock === undefined || tick.clock > lastClock);
+            warn(`腾讯逐笔 ${symbol} 在 ${lastClock ?? '?'} 之后接不上，可能缺笔`);
+          }
+        }
+
+        const payloads: StreamTrade[] = [];
+        for (const tick of fresh.length > TRADE_TAIL ? fresh.slice(-TRADE_TAIL) : fresh) {
+          payloads.push({
+            id: `${tick.clock}-${tick.seq}`,
+            price: tick.price,
+            // 逐笔的量是手（科创板在这一路也是手，与 K 线不同），`amount` 要股。
+            amount: tick.volume * 100,
+            ...(tick.side === undefined ? {} : { side: tick.side }),
+            timestamp: tickTimeOf(day, tick.clock),
+          });
         }
         if (payloads.length === 0) return false;
+        const last = fresh[fresh.length - 1];
+        if (last !== undefined) {
+          lastKey = tickKey(last);
+          lastClock = last.clock;
+          lastTickAt = Date.now();
+        }
         if (emitEach('trades', payloads) === 0) return false;
         notify();
         return true;
@@ -257,7 +265,7 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
         if (ended) return false;
         const query = { venue: first.series.venue, ticker: first.series.symbol, locale: 'zh' } as const;
         try {
-          if (channel === 'trades') return await readTrades(query);
+          if (channel === 'trades') return await readTrades();
           if (channel === 'orderbook') {
             const result = await provider.depth(query, ports);
             if (ended) return false;
