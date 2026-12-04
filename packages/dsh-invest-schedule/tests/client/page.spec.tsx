@@ -171,7 +171,7 @@ describe('自动化任务列表页', () => {
   });
 
   it('列表按下次触发排,只有最近的一行用强调色标记', async () => {
-    const later: ScheduleTaskView = { ...ACTIVE, id: 'task-3', title: 'Weekly sync', nextAt: '2026-12-05T01:00:00.000Z' };
+    const later: ScheduleTaskView = { ...ACTIVE, id: 'task-3', title: 'Weekly sync', nextAt: new Date(2026, 11, 5, 10, 0).toISOString() };
     const { api } = fakeApi([later, PAUSED, ACTIVE]);
     const { store, element } = page(api);
     await store.refresh();
