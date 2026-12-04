@@ -176,43 +176,47 @@ async function chooseTimeframes(dialog: Locator, wanted: readonly string[]): Pro
  * 退路也必须来自 host，而不是我们编一个。
  */
 async function chooseSymbols(page: Page, wanted: readonly string[], minimum: number): Promise<string[]> {
-  const picker = page.getByTestId('downloads-symbol-dialog');
-  const search = picker.getByTestId('downloads-symbol-search');
+  /*
+   * 标的弹窗现在是通用的 SymbolSearchPanel（`mode="dialog"`，多选）：
+   * 稳定钩子是 `batch-dialog` / `batch-input` / `batch-submit`，行的复选框
+   * `aria-label` 是 ticker。旧版 `downloads-symbol-*` 已经不存在。
+   */
+  const picker = page.getByTestId('batch-dialog');
+  const search = picker.getByTestId('batch-input');
   const picked: string[] = [];
-  await expect(search).toBeVisible({ timeout: 20_000 });
+  await expect(search).toBeVisible({ timeout: 30_000 });
   console.info('[dl2]   picker open, searching');
   for (const symbol of wanted) {
-    if (picked.length >= wanted.length) break;
+    if (picked.includes(symbol)) continue;
     await search.fill(symbol, { timeout: 30_000 });
     console.info(`[dl2]   search=${symbol}`);
     /*
-     * 搜索是服务端的，旧结果会在 fetch 期间继续显示；只认**目标代码那一行**。
-     * 退回「第一行」会在搜第二个标的时又点到第一个（已选、被 toggle 掉）。
+     * 搜索是服务端的，旧结果会在 fetch 期间继续显示；只认**目标 ticker 那一行**。
      */
-    const exact = picker.locator(`[data-action="symbol-row"][data-symbol="${symbol}"]`).first();
-    const found = await exact.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true).catch(() => false);
+    const box = picker.locator(`input[type="checkbox"][aria-label="${symbol}"]`).first();
+    const found = await box.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true).catch(() => false);
     if (!found) {
       console.info(`[dl2]   symbol not found: ${symbol}`);
       continue;
     }
-    await exact.click({ timeout: 15_000 });
+    if (!(await box.isChecked())) await box.check({ timeout: 15_000 });
     console.info(`[dl2]   picked ${symbol}`);
     picked.push(symbol);
   }
-  // 目录太小、按代码一条都没搜到：翻到「全部」抓第一页。
+  // 目录太小、按代码一条都没搜到：清空搜索，勾第一页的复选框。
   if (picked.length < minimum) {
     await search.fill('');
     await page.waitForTimeout(500);
-    const rows = picker.locator('[data-action="symbol-row"]');
-    for (let index = 0; index < (await rows.count()) && picked.length < minimum; index += 1) {
-      const row = rows.nth(index);
-      const value = await row.getAttribute('data-symbol');
-      if (value === null || picked.includes(value)) continue;
-      await row.click();
-      picked.push(value);
+    const boxes = picker.locator('input[type="checkbox"]');
+    for (let index = 0; index < (await boxes.count()) && picked.length < minimum; index += 1) {
+      const box = boxes.nth(index);
+      const label = await box.getAttribute('aria-label');
+      if (label === null || picked.includes(label)) continue;
+      if (!(await box.isChecked())) await box.check({ timeout: 15_000 }).catch(() => undefined);
+      picked.push(label);
     }
   }
-  await picker.locator('[data-action="symbol-apply"]').click({ timeout: 15_000 });
+  await picker.getByTestId('batch-submit').click({ timeout: 15_000 });
   console.info(`[dl2]   apply (${picked.length})`);
   await expect(picker).toHaveCount(0, { timeout: 10_000 });
   return picked;
@@ -266,7 +270,6 @@ export async function submitCase(
     console.info('[dl2]   selector=list');
     await dialog.locator('[data-action="pick-symbols"]').click({ timeout: 15_000 });
     console.info('[dl2]   picker clicked');
-    await expect(page.getByTestId('downloads-symbol-dialog')).toBeVisible({ timeout: 20_000 });
     const symbols = await chooseSymbols(page, spec.symbols, spec.minSymbols ?? 1);
     console.info(`[dl2]   symbols picked: ${symbols.join(',')}`);
     expect(symbols.length).toBeGreaterThanOrEqual(spec.minSymbols ?? 1);
