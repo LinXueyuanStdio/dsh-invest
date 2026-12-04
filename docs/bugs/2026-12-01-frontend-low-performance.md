@@ -1,8 +1,7 @@
 # 前端低性能实现盘点（2026-12-01）
 
-> **Status: 盘点，未关闭（2026-12-05 核对）**。24 条里已修 #3 / #4 / #14 / #21；
-> #2 / #13 部分缓解；其余未动。各节末尾标了「2026-12-05」的是这次复核过的，
-> 没标的是代码仍保持原状。
+> **Status: 盘点，未关闭（2026-12-05 复核）**。24 条的逐条结论见下面的「复核」表；
+> 已修项在对应小节末尾也标了「2026-12-05」。
 
 > 范围：浏览器半 —— `packages/dsh-invest/src/client`、`packages/dsh-invest-*/src/client`、
 > `packages/client/*`、`integrations/*/src/client`。
@@ -12,11 +11,43 @@
 > `styles.ts` 同时有其它未提交改动（保活页缓存、chart 的 `keepAlive` 都在改），
 > 这四处的行号按这一刻算；其余文件来自 HEAD。
 
+## 复核（2026-12-05）
+
+正文的 `file:line` 是 2026-12-01 的快照；这一节只回答「结构是否仍在」，依据是当前 main。
+
+| # | 复核 | 依据（2026-12-05） |
+|---|---|---|
+| 1 | 仍成立 | `mux/needs.ts` 的 `onFrame` 逐帧 `store.accept`，没有 rAF 合并 |
+| 2 | 部分缓解 | 换 Glide canvas 后只重绘可见区；`grid-table.tsx` 的 `payload` 仍按整表重算 |
+| 3 | 部分（已退订，仍挂载） | `use-dataset.ts` 在不可见时退订、`CategoryPanel` memo；访问过的分类仍未卸载 |
+| 4 | 已修 | 报价走 `quote-source.tsx` 的槽，`instance.tsx` 的 `View` 不再订阅 ticker |
+| 5 | 仍成立 | `dataset-cache.ts` 每帧 `cacheBytesOf`，`persistMirror` 整份 `JSON.stringify`，800 ms 一次 |
+| 6 | 仍成立 | `host-provider.ts` 的 `painted()` 在分页循环里反复 `mergePages` |
+| 7 | 仍成立 | `ChatView.tsx` 渲染期重建 rows；`conversation-controller.ts` 的 `replace` 每条 entry 全量重建节点 |
+| 8 | 仍成立 | 单产物 `lib/client.js` 6.1 MB；`index.ts` 第一条语句仍 `ensureStyles()` |
+| 9 | 仍成立 | `discover/drag.ts` 的 `targetFor` 仍逐行 `measuredRect` 查 DOM |
+| 10 | 仍成立 | `canvas-page.tsx` 的 `onMove` 每个 pointermove 一次 `mutate` |
+| 11 | 仍成立 | `watchlist-surface.tsx` 的 `moveSplit` 每个 pointermove `setSplitPct` |
+| 12 | 仍成立 | `invest-nav.tsx` 的 `onPointerMove` 仍读两次 `getBoundingClientRect` |
+| 13 | 部分缓解 | 列表已虚拟滚动、首屏 120；`filtered`/`symbols` 仍全量过滤和排序 |
+| 14 | 已修 | `detail-section-body.tsx` 的 `ProfileSectionBody` 只在展开时创建 |
+| 15 | 仍成立 | `book-body.tsx` 的 `prev.some` 去重；`formatClock` 每次 `new Intl` |
+| 16 | 仍成立 | `store.ts` 的 `new Map(quotes)` + `contentSignatureOf` 的 `JSON.stringify` |
+| 17 | 仍成立 | `use-dataset.ts` 的 `UNCONFIGURED_RETRY_MS = 5_000`，无退避/可见性门 |
+| 18 | 仍成立（细节已变） | strategy/home/market 仍未保活；策略页轮询已改推送，图表页 12-02 也改成不保活 |
+| 19 | 仍成立 | `page-stack-view.tsx` 只渲染 `stack[stack.length - 1]` |
+| 20 | 仍成立 | 导航 84% + 两个粘滞条 96% 的背景上仍有 `backdrop-filter` |
+| 21 | 已修 | `watchlist-surface.tsx` 的 `groupCounts` 一次 `useMemo` 建表 |
+| 22 | 仍成立 | `chart-page.tsx` 的 `restore` 仍逐个 `await addStudy`；`onStudiesChange` 无条件 `persistStudies` |
+| 23 | 仍成立 | `format.ts` / `grid.ts` / `columns.ts` / `detail-format.ts` 的热路径仍 `new Intl` |
+| 24 | 仍成立 | `invest-nav.tsx` 的 `ResizeObserver` 直接 `measure`，`sameNavGeometry` 仍比 rect |
+
 ## 0. 先看这一段
 
 这些实现的共同形状是：**一次用户可见的更新，触发一次全量重算 + 一次全量重绘**。
 仓库里已有的三道闸只覆盖了部分路径 —— `frame-batch.ts` 只用在窗口拖动与手势上、
-`keepAlive` 只给了 chart / watchlist、`NO_QUOTES` 只保护了自选页的默认排序。
+`keepAlive` 当时只给了 chart / watchlist（`7dfbd5867` 起图表页也不保活）、
+`NO_QUOTES` 只保护了自选页的默认排序。
 
 所以下面没有「教科书问题」，只有四类缺口：
 
@@ -117,7 +148,7 @@ ETF 3 + 概况 6（`modules/etf-profiles.tsx:90-95`），再加港/美两页的�
 `{ enabled }`，`module-slot.tsx` 也可以直接返回 null），或把 `visited` 改成
 「当前 ± 1」的 LRU。
 
-**2026-12-05：已修（退订）。** 留在树上的分类页通过 `MarketVisibilityContext` 拿到
+**2026-12-05：部分（退订）。** 留在树上的分类页通过 `MarketVisibilityContext` 拿到
 不可见，`use-dataset.ts` 的 `live` 为 false 时直接退订；`CategoryPanel` 也按
 `samePanel` memo。挂载仍保留（`visited`），但不再收帧重渲染。
 
@@ -486,6 +517,11 @@ const scheduleUnconfiguredRetry = (): void => {
 **修法**：给 strategy / home / market 的 nav 注册补 `keepAlive: true`，并确保页面
 在 `active === false` 时停表（`shouldPollNow()`、`useDataNeed(…, { active })`
 这套已经存在）。只加标志不停表会得到「隐藏页继续轮询」，比卸载更糟。
+
+**2026-12-05：仍成立，但细节已变。** 策略页的 5 s / 10 s 轮询已由宿主推送取代
+（`aee819fd`）；图表页在 `7dfbd5867`（12-02）也从保活改成不保活 —— 隐藏的 Vela
+会继续跑实时尾巴与重画。所以修法不能照抄「三页都加 keepAlive」，要同时按
+`active` 停表。
 
 ---
 
