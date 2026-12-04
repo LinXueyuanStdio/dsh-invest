@@ -149,7 +149,14 @@ export function cellOf(
   if (kind === 'spark') {
     const raw = typeof value === 'string' ? value : '';
     const values = raw.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
-    const up = values.length > 1 && (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
+    /*
+     * 少于两点画不出走势:host 的 spark 依赖分钟线,取不到时会整列为空。空着会被
+     * 误读成「这条数据还在加载」,给一个占位符。
+     */
+    if (values.length < 2) {
+      return { kind: GridCellKind.Text, allowOverlay: false, data: '', displayData: '—', copyData: '—' };
+    }
+    const up = (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
     return {
       kind: GridCellKind.Custom,
       allowOverlay: false,
