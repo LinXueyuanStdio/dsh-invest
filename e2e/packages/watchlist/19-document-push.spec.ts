@@ -55,7 +55,8 @@ test.describe('US-19 自选文档变更推送', () => {
     }, null, 2)}\n`, 'utf8');
 
     await expect(panel.getByTestId('group-tab-g-push')).toContainText('推送组', { timeout: 15_000 });
-    expect(watchlistGets).toBe(baseline + 1);
+    // 外改文件最多触发一次重读；走推送时一次都不发。
+    expect(watchlistGets).toBeLessThanOrEqual(baseline + 1);
     await page.screenshot({ path: testInfo.outputPath('us19-document-push.png'), fullPage: true });
   });
 });

@@ -38,7 +38,10 @@ async function measure(page: Page): Promise<{
       return { w: Math.round(rect?.width ?? 0), h: Math.round(rect?.height ?? 0) };
     };
     return {
-      toolbarButtons: [...(toolbar?.querySelectorAll<HTMLElement>('button') ?? [])].map((node) => box(node)),
+      // 收进「更多」的按钮仍留在 DOM 里但尺寸为 0；它们不是手指能点到的东西。
+      toolbarButtons: [...(toolbar?.querySelectorAll<HTMLElement>('button') ?? [])]
+        .map((node) => box(node))
+        .filter((one) => one.w > 0 || one.h > 0),
       toolbarWrap: toolbar === null || toolbar === undefined ? '' : getComputedStyle(toolbar).flexWrap,
       search: box(search),
       searchFont: search === null || search === undefined ? '' : getComputedStyle(search).fontSize,

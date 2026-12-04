@@ -314,8 +314,8 @@ export function GridTable(props: GridTableProps): ReactElement {
 
   // 触屏按手指尺寸给行高（canvas 里没有 CSS 能兜底），其余跟密度走。
   const coarsePointer = typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(pointer: coarse)').matches;
+    && ((typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+      || (navigator.maxTouchPoints ?? 0) > 0);
   const rowHeight = coarsePointer ? 44 : props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT;
 
   const sortKind = sortableKindOf(props.sort?.key);

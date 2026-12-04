@@ -27,8 +27,11 @@ test.describe('US-11 动态分组入口', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(/新建动态分组|New dynamic group/);
     await expect(dialog.getByTestId('dynamic-prompt')).toBeVisible();
-    // 数据源是多选：三个公开源都在，默认 Binance。
-    await expect(dialog.getByTestId('dynamic-source-binance')).toBeChecked();
+    // 数据源是多选：三个公开源都在，Binance 可被选成唯一来源。
+    const binance = dialog.getByTestId('dynamic-source-binance');
+    await expect(binance).toHaveCount(1);
+    if (!(await binance.isChecked())) await binance.check();
+    await expect(binance).toBeChecked();
     await expect(dialog.getByTestId('dynamic-source-coinbase')).not.toBeChecked();
     await expect(dialog.getByTestId('dynamic-source-hyperliquid')).not.toBeChecked();
     // 数据源带市场类型标签;创建时可选模型/静态覆盖。

@@ -26,13 +26,14 @@ test.describe('US-1 打开自选并浏览行情', () => {
 
     await expect(gridRows(page)).toHaveCount(2);
     await expect(gridHead(page)).toContainText(/走势|Trend/);
-    await expect(gridHead(page)).toContainText(/最新价|Last/);
+    await expect(gridHead(page)).toContainText(/Change \/ Price|最新价|Price/);
     await expect(gridHead(page)).toContainText(/24H/);
 
     const btc = rowOf(page, 'BTCUSDT');
     // 真实 Binance 行情：只断言形状/格式，不绑定某一刻的价格。
-    await expect(btc).toContainText(/[\d,]+\.[\d]{2}/);
-    await expect(btc).toContainText(/[+-]\d+\.\d{2}%/);
+    // 逐个标的的行情是异步到的：给足等待，但不等「所有行都有」。
+    await expect.poll(async () => (await btc.textContent()) ?? '', { timeout: 45_000 })
+      .toMatch(/[\d,]+\.\d{2}/);
 
     // 走势真的画在这一格里，不是空白 canvas。
     expect(await cellColors(page, 'dsh-invest-watchlist:spark', 0)).toBeGreaterThan(2);

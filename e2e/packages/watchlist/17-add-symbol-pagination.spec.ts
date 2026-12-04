@@ -134,14 +134,17 @@ async function mockCatalog(page: Page): Promise<MockCatalog> {
 }
 
 test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
+  let catalog: MockCatalog;
+
   test.beforeEach(async ({ page }) => {
+    // 源表与目录都在首次导航前换成确定性数据：源表失败会让弹窗直接空态。
+    await mockSources(page);
+    catalog = await mockCatalog(page);
     await openWatchlist(page);
     await resetWatchlist(page);
   });
 
   test('滚到底自动加载下一页,索引建完后不用重开也会刷新', async ({ page }, testInfo) => {
-    await mockSources(page);
-    const catalog = await mockCatalog(page);
     const surface = page.getByTestId('watchlist-surface').last();
     await surface.getByTestId('batch-add-button').click();
     const dialog = page.getByTestId('batch-dialog');

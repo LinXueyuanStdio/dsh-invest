@@ -105,7 +105,7 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await expect(panel.getByTestId('group-tabs')).toBeVisible();
     const headers = gridHead(page);
     await expect(headers).toContainText(/名称|Name/);
-    await expect(headers).toContainText(/最新价|Last/);
+    await expect(headers).toContainText(/Change \/ Price|最新价|Price/);
     await expect(headers).toContainText(/走势|Trend/);
     await expect(headers).not.toContainText(/24H 成交额|24H VOL/);
     // 表格按可用宽度收列:所有可见列的宽度和不超出表宽(否则就是被裁)。
