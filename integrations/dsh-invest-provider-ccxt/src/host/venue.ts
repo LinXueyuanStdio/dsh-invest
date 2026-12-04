@@ -280,6 +280,10 @@ export interface CcxtExchangeLike {
   amountToPrecision?(symbol: string, amount: number): string;
   priceToPrecision?(symbol: string, price: number): string;
   loadMarkets?(): Promise<unknown>;
+  /** 市场表（`loadMarkets` 会先拉 currencies，那个端点挂掉时用它兜底）。 */
+  fetchMarkets?(): Promise<readonly CcxtMarket[]>;
+  /** 把 `fetchMarkets` 的结果装进实例，后续 `loadMarkets` 直接命中缓存。 */
+  setMarkets?(markets: readonly CcxtMarket[], currencies?: unknown): Record<string, CcxtMarket>;
   fetchOHLCV(symbol: string, timeframe?: string, since?: number, limit?: number): Promise<readonly unknown[][]>;
 }
 
@@ -624,6 +628,27 @@ export interface CcxtVenueOptions {
 }
 
 /**
+ * 读交易所的市场表。
+ *
+ * `loadMarkets()` 会先拉 currencies（`has.fetchCurrencies === true` 时），那个端点
+ * 挂掉会让整条读失败 —— cryptomus 的 `/v1/exchange/market/assets` 已经 404，而
+ * `fetchMarkets()` 本身还有 97 个市场。此时直接把市场表装回实例，后续的
+ * `loadMarkets()` 命中缓存，不再碰 currencies。
+ * @param exchange - ccxt 客户端。
+ * @returns 市场表；没有市场时是空对象。
+ */
+async function marketsOf(exchange: CcxtExchangeLike): Promise<Record<string, CcxtMarket>> {
+  if (exchange.markets !== undefined) return exchange.markets;
+  try {
+    if (typeof exchange.loadMarkets === 'function') await exchange.loadMarkets();
+  } catch (error) {
+    if (typeof exchange.fetchMarkets !== 'function' || typeof exchange.setMarkets !== 'function') throw error;
+    exchange.setMarkets(await exchange.fetchMarkets());
+  }
+  return exchange.markets ?? {};
+}
+
+/**
  * 把一个 ccxt 交易所折成 venue。
  * @param options - venue id 与加载器。
  * @returns 走 `bars`/`symbols` 接缝的 venue。
@@ -705,10 +730,7 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
 
     async symbols(ports) {
       const exchange = await clientOf(ports.fetchJson);
-      if (exchange.markets === undefined && typeof exchange.loadMarkets === 'function') {
-        await exchange.loadMarkets();
-      }
-      const markets = exchange.markets ?? {};
+      const markets = await marketsOf(exchange);
       const wanted = options.market ?? 'spot';
       const precisionMode = exchange.precisionMode;
       /*

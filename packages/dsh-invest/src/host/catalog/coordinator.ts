@@ -365,7 +365,9 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
           const code = source.classifyError?.(error) ?? 'upstream-error';
           const failure = { code, message: error instanceof Error ? error.message : String(error) };
           if (isCatalogBlockingError(code)) blockingFailure ??= failure;
-          else transientFailure = failure;
+          // 首个（仲裁排出的 primary）源的错误才说明目录为什么读不到；overlay 源
+          // 是补字段的，它的「湖名录为空」不该盖掉上游的 403。
+          else transientFailure ??= failure;
           options.store.record(slot, source.id, {
             at: now(), ms: 0, outcome: 'error', code,
           });

@@ -337,7 +337,9 @@ function staticMarketTypesOf(
     if (type === 'linear' || type === 'inverse') subtypes.add(type);
   }
   const defaultSubType = options['defaultSubType'];
-  if (defaultSubType === 'linear' || defaultSubType === 'inverse') subtypes.add(defaultSubType);
+  // defaultSubType 是**合约**的缺省方向；交易所没有合约族时它不该造出一个市场身份
+  // （bybiteu 声明 types: ['spot']、has.swap: false，却带着 defaultSubType: 'linear'）。
+  if (hasSwap && (defaultSubType === 'linear' || defaultSubType === 'inverse')) subtypes.add(defaultSubType);
   // has.swap 但两边都没声明：ccxt 的默认方向是 linear，不是「两边都注册」。
   if (hasSwap && subtypes.size === 0) subtypes.add('linear');
 
