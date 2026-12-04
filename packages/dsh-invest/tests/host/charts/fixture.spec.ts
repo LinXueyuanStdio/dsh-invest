@@ -15,7 +15,7 @@ import { expect, test } from 'vitest';
 import { createChartsStore } from '../../../src/host/charts/index.ts';
 
 test('e2e fixture imports', async () => {
-  const raw = JSON.parse(await readFile(join(process.cwd(), '..', '..', 'e2e', 'charts', 'fixtures', 'friend-chart.json'), 'utf8'));
+  const raw = JSON.parse(await readFile(join(process.cwd(), '..', '..', 'e2e', 'packages', 'chart', 'fixtures', 'friend-chart.json'), 'utf8'));
   const dir = await mkdtemp(join(tmpdir(), 'fixture-'));
   const store = createChartsStore({ root: dir });
   const created = await store.create({ document: raw, origin: { kind: 'file', sourceName: 'friend-chart.json', importedAt: 1, appliedRevision: 0 } });
