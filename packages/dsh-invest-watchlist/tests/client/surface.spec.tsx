@@ -2303,7 +2303,7 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/hcg-cell:focus[^{]*\{[^}]*box-shadow: none/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-grid:focus-visible/);
     // 键盘焦点的那条竖条只在 :focus-visible 时画,鼠标点过的行只显示选中标记。
-    expect(WATCHLIST_CSS).toMatch(/:has\(\.hcg-cell:focus-visible\)[^{]*tr:focus-within td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
+    expect(WATCHLIST_CSS).toMatch(/tr:focus-within:has\(\.hcg-cell:focus-visible\) td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
     // 选中的左侧竖条仍在(行样式,而不是单元格框)。
     expect(WATCHLIST_CSS).toMatch(/tr\.is-selected td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
     // 行背景只能用 background-color:background 简写会清掉 spark 单元格的内联
