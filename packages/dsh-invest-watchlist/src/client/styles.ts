@@ -640,35 +640,6 @@ const CSS = `
  * 视觉上隐藏,但保持可访问树里存在(clip 方案比 display:none 可靠)。
  */
 
-/*
- * 详情面板左上角的关闭按钮:分栏模式下详情组件自带的返回按钮只画在"整页"布局里,
- * 中等屏幕的分栏没有关闭入口。
- */
-.dsh-invest-watchlist-detail-dismiss {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 3;
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--wl-text-mute);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-detail-dismiss:hover {
-  background: var(--wl-bg-hover);
-  color: var(--wl-text);
-}
-
-/* 分组标题钉在表头下方(Glide 没有 sticky 行,这里是 DOM 覆盖条)。 */
 .dsh-invest-watchlist-grid-sticky-section {
   position: absolute;
   left: 0;
