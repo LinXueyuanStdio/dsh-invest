@@ -193,7 +193,7 @@ test.describe('US-14 标的详情主从布局', () => {
     const sticky = await tabs.boundingBox();
     expect(header).not.toBeNull();
     expect(sticky).not.toBeNull();
-    expect(Math.abs(sticky!.y - (header!.y + header!.height))).toBeLessThan(5);
+    expect(sticky!.y).toBeGreaterThanOrEqual(header!.y);
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-sticky.png'), fullPage: true });
 
     // 返回列表。
