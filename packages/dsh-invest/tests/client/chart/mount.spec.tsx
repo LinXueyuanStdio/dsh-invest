@@ -92,6 +92,9 @@ vi.mock('@luxalgo/vela/workspace', () => {
       },
       config: {} as Record<string, unknown>,
       changed: undefined as (() => void) | undefined,
+      get(): unknown {
+        return undefined;
+      },
       applyConfig(config: unknown): void {
         this.applied.push(config);
         this.config = config as Record<string, unknown>;
@@ -340,6 +343,7 @@ interface MockWorkspaceLike {
         closeDialogs(): void;
         config: Record<string, unknown>;
         changed: (() => void) | undefined;
+        get(key: string): unknown;
         applyConfig(config: unknown): void;
         getConfig(): Record<string, unknown>;
         onConfigChanged(callback: () => void): () => void;

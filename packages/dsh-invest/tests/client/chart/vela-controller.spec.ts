@@ -121,6 +121,7 @@ function fakeChart(symbol?: { readonly description?: string }) {
       data: { resolve: () => ({ provider: 'binance', ticker: 'BTCUSDT' }), symbolInfo },
       renderer: {
         config: { grid: true } as unknown,
+        get() { return undefined; },
         getConfig() { return this.config; },
         applyConfig(next: unknown) { this.config = next; return this; },
         onConfigChanged(cb: () => void) {
