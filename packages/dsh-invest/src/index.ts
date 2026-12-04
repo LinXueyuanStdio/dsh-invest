@@ -4828,6 +4828,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const barQuotes = createFeedQuoteSource({
     feed: (hints) => routerFeedFor(hints),
     warn: (message) => log.warn(`${message}`),
+    // 目录服务在更晚处才构造,所以这里是 getter 而不是实例。
+    catalog: { get: (key) => catalogService?.get(key) },
   });
   const quoteService: QuoteService = createQuoteService({
     facetOf: (venue) => investRuntime.quoteOf(venue),
