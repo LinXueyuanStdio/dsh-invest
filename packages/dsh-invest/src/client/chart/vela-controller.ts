@@ -854,11 +854,20 @@ export function createVelaController(
     });
   }
 
-  /** 主题真的变了才推:同一个值重复 `setTheme` 会让整个工作区白重绘一次。 */
+  /** 主题真的变了才推 workspace；但每个 cell 的 chart renderer 每次都要校准。 */
   function applyTheme(next: VelaThemeName): void {
-    if (next === currentTheme) return;
+    const theme = themeOf(next);
+    const changed = next !== currentTheme;
     currentTheme = next;
-    workspace?.setTheme(themeOf(next));
+    if (changed) workspace?.setTheme(theme);
+    /*
+     * `workspace.setTheme` 负责 chrome；cell 的 chart renderer 是独立的 theme
+     * （Vela 原生 renderer 默认 DARK_THEME）。不显式 set，layer 拿到的是
+     * workspace 的 light theme，而图表仍是 dark —— 左轴/数据窗文字就不可见。
+     */
+    for (const entry of workspace?.getState().charts ?? []) {
+      workspace?.cell(entry.id)?.chart.setTheme(theme);
+    }
   }
 
   /**
@@ -918,6 +927,8 @@ export function createVelaController(
     if (cell === undefined) return;
     const chart = cell.chart;
     const activeSymbol = cell.symbol;
+    let hadBars = false;
+    let lastBars = 0;
     const armFallback = (delay: number): void => {
       if (statusFallback !== undefined) clearTimeout(statusFallback);
       statusFallback = setTimeout(() => {
@@ -939,9 +950,19 @@ export function createVelaController(
           statusFallback = undefined;
           predictionLoadEnded = true;
           syncPredictionOnLoad();
-          emitStatus(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用', cause: 'data' });
+          if (bars > 0) {
+            hadBars = true;
+            lastBars = bars;
+            emitStatus({ kind: 'ready', bars });
+            return;
+          }
+          // 已经画出过 bars 之后的一次空 load:end 是 backfill/空范围，不是整页失败。
+          emitStatus(hadBars
+            ? { kind: 'ready', bars: lastBars }
+            : { kind: 'unavailable', message: '数据源不可用', cause: 'data' });
         },
       ),
+      chart.on('market:changed', () => { hadBars = false; lastBars = 0; }),
       chart.on('data:unresolved', ({ symbol }) => {
         if (statusFallback !== undefined) clearTimeout(statusFallback);
         statusFallback = undefined;

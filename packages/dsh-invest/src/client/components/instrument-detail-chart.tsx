@@ -386,6 +386,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     ...(currentDown === undefined ? {} : { downColor: currentDown }),
   });
   const chart = workspace.chart;
+  // VelaWorkspace 的 theme 是 chrome；chart renderer 默认 DARK_THEME，必须一起设。
+  chart.setTheme(themed(options.theme));
   openOwnSettings = () => { chart.renderer.openSettings(); };
   drawToolsButton = container.querySelector(`[data-action-id="${drawToolsActionId}"]`);
   applyDrawingTools = (visible, ctx) => {
@@ -542,6 +544,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     setTheme(theme) {
       const next = themed(theme);
       workspace.setTheme(next);
+      chart.setTheme(next);
       applyThemeBackground(next);
       syncDialogTokens();
     },

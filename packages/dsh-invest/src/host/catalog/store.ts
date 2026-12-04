@@ -1129,7 +1129,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         `SELECT a.*, s.state AS slot_state, s.hard_deadline_at AS hard_deadline_at
          FROM active_instrument a JOIN slot s ON s.id = a.slot
          WHERE a.venue = ? AND a.ticker = ? ${key.market === undefined ? '' : 'AND a.market = ?'}
-         ORDER BY a.market LIMIT 1`,
+         ORDER BY CASE WHEN a.market IN ('stock', 'spot') THEN 0 ELSE 1 END, a.market LIMIT 1`,
       ).get(...(key.market === undefined ? [key.venue, key.ticker] : [key.venue, key.ticker, key.market])) as Row | undefined;
       if (raw === undefined) return undefined;
       const stale = raw['slot_state'] === 'stale'

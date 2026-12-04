@@ -270,7 +270,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
     const x = Math.min(Math.max(8, cursor.x + 12), Math.max(8, width - boxWidth - 8));
     const y = Math.min(Math.max(top + 20, cursor.y + 12), Math.max(top + 20, bottom - boxHeight - 8));
     context.save();
-    context.fillStyle = 'rgba(20, 22, 28, 0.94)';
+    context.fillStyle = theme.background;
     context.strokeStyle = theme.borderColor;
     context.lineWidth = 1;
     context.beginPath();
@@ -279,7 +279,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
     context.stroke();
     context.font = `10px ${theme.fontFamily}`;
     context.textBaseline = 'top';
-    context.fillStyle = '#e9eef7';
+    context.fillStyle = theme.textColor;
     rows.forEach((row, rowIndex) => {
       context.fillText(row, x + 8, y + 6 + rowIndex * 15, boxWidth - 16);
     });
@@ -301,14 +301,14 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
       context.font = `10px ${theme.fontFamily}`;
       context.textBaseline = 'middle';
       const labelWidth = context.measureText(label).width + 10;
-      context.fillStyle = '#151a24';
+      context.fillStyle = theme.background;
       context.strokeStyle = theme.borderColor;
       context.setLineDash([]);
       context.beginPath();
       context.roundRect(width - labelWidth - 4, cursor.y - 8, labelWidth, 16, 3);
       context.fill();
       context.stroke();
-      context.fillStyle = '#e9eef7';
+      context.fillStyle = theme.textColor;
       context.fillText(label, width - labelWidth + 1, cursor.y);
       context.restore();
     }
@@ -338,7 +338,6 @@ export function registerIntradayVela(): void {
       return {
         mount(next) {
           canvas = next;
-          next.dataset['dshIntradayLayer'] = '1';
           context = next.getContext('2d') ?? undefined;
         },
         render(args) {
