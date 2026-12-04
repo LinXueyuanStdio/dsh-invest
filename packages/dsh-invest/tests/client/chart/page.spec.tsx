@@ -740,6 +740,32 @@ describe('第一行的状态与引导', () => {
     view.unmount();
   });
 
+  it('源没有该周期：卡片直说，不走通用空态', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '1', cause: 'timeframe' }); });
+    expect(view.text()).toContain(DICT_ZH['chart.status.timeframe']);
+    expect(view.text()).not.toContain(DICT_ZH['chart.status.unavailable']);
+    view.unmount();
+  });
+
+  it('退档时给一句说明：哪个周期没有、切到了哪个', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    const fallback = controller().options['onTimeframeFallback'] as (info: unknown) => void;
+    await flush(() => {
+      fallback({ requested: '1', fallback: '60', requestedLabel: '1m', fallbackLabel: '1h' });
+    });
+    expect(document.body.textContent).toContain(
+      interpolate(DICT_ZH['chart.notice.timeframeFallback'], { from: '1m', to: '1h' }),
+    );
+    view.unmount();
+  });
+
   it('unresolved：标题带标的，不把确认插件/刷新写成引导', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
@@ -748,6 +774,10 @@ describe('第一行的状态与引导', () => {
     await flush(() => { controller().emitStatus({ kind: 'unresolved', symbol: 'FOO:bar' }); });
     expect(view.text()).toContain(interpolate(DICT_ZH['chart.status.unresolved'], { symbol: 'FOO:bar' }));
     expect(view.text()).not.toContain('确认它的数据源已启用');
+    const action = view.queryAll('.dsh-invest-chart-empty-action')[0] as HTMLButtonElement;
+    expect(action.textContent).toBe(DICT_ZH['chart.action.pickSymbol']);
+    await flush(() => { action.click(); });
+    expect(controller().calls.openSymbolSearch).toEqual(['bar']);
     view.unmount();
   });
 
@@ -1697,6 +1727,47 @@ describe('标的搜索文案', () => {
     const controller = lastController();
     const translate = controller.options['translate'] as () => (key: string) => string;
     expect(translate()('symbolSearch.title')).toBe('品种搜索');
+    view.unmount();
+  });
+});
+
+describe('旧文档身份', () => {
+  const sources = [{
+    id: 'tencent',
+    venue: { id: 'tencent', timeframes: ['1', '60', 'D'], markets: ['stock', 'etf'] },
+  }];
+
+  it('venue 已不在源表：卡片改成换标的，并把 ticker 预填进搜索', async () => {
+    mountTestShell([okDocument(documentWith('hyperliquid.host:BTC', { timeframe: '60' }))], undefined, undefined, sources);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: 'x' }); });
+
+    expect(view.text()).toContain(
+      interpolate(DICT_ZH['chart.status.unresolved'], { symbol: 'hyperliquid.host:BTC' }),
+    );
+    const action = view.queryAll('.dsh-invest-chart-empty-action')[0] as HTMLButtonElement;
+    expect(action.textContent).toBe(DICT_ZH['chart.action.pickSymbol']);
+    await flush(() => { action.click(); });
+    expect(controller().calls.openSymbolSearch).toEqual(['BTC']);
+    view.unmount();
+  });
+
+  it('市场轴已不在源的声明里：去掉市场轴并按同一标的写回文档', async () => {
+    const document = {
+      ...DEFAULT_CHART_DOCUMENT,
+      instrument: { venue: 'tencent', market: 'gone', ticker: '000021' },
+      symbol: 'tencent:gone:000021',
+      timeframe: '60',
+    } as ChartDocument;
+    const server = mountTestShell([okDocument(document)], undefined, undefined, sources);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    await flush(async () => { for (let index = 0; index < 10; index += 1) await Promise.resolve(); });
+
+    expect(lastController().getState().symbol).toBe('tencent:000021');
+    const patches = server.writes.map((body) => body['patch'] as Record<string, unknown> | undefined);
+    expect(patches.some((patch) => patch?.['symbol'] === 'tencent:000021')).toBe(true);
     view.unmount();
   });
 });
