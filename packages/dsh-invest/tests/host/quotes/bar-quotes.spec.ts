@@ -16,8 +16,8 @@ import {
   FEED_QUOTE_SOURCE_ID,
   QUOTE_LIVE_WINDOW_MS,
   createFeedQuoteSource,
-  parseInstrument,
 } from '../../../src/host/quotes/bar-quotes.ts';
+import { parseInstrumentRef } from '../../../src/shared/invest/identity.ts';
 import type { FeedBar, FeedQuery, FeedResult, HostFeed } from '../../../src/host/feed/index.ts';
 
 /** 一次固定的时间轴:UTC 日界 `BASE` 就是「今天」,分钟线都落在这一天里。 */
@@ -156,13 +156,13 @@ const scope = { kind: 'workspace' as const, workspace: '/tmp/w' };
 
 describe('instrumentId 解析', () => {
   it('venue:ticker / 图表写法;裸 ticker 不再猜 venue', () => {
-    expect(parseInstrument('binance:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
-    expect(parseInstrument('BINANCE:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
-    expect(parseInstrument('coinbase:BTC-USD')).toEqual({ venue: 'coinbase', ticker: 'BTC-USD' });
-    expect(parseInstrument('BTCUSDT')).toBeUndefined();
-    expect(parseInstrument('   ')).toBeUndefined();
-    expect(parseInstrument('binance:')).toBeUndefined();
-    expect(parseInstrument(':BTC')).toBeUndefined();
+    expect(parseInstrumentRef('binance:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(parseInstrumentRef('BINANCE:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(parseInstrumentRef('coinbase:BTC-USD')).toEqual({ venue: 'coinbase', ticker: 'BTC-USD' });
+    expect(parseInstrumentRef('BTCUSDT')).toBeUndefined();
+    expect(parseInstrumentRef('   ')).toBeUndefined();
+    expect(parseInstrumentRef('binance:')).toBeUndefined();
+    expect(parseInstrumentRef(':BTC')).toBeUndefined();
   });
 });
 
@@ -445,7 +445,7 @@ describe('真实行情', () => {
     const { feed } = makeRuntime({ feed: makeFeed({ calls }) });
     const source = createFeedQuoteSource({ feed, now: () => FRESH });
     await expect(source.quote({ scope, instrumentIds: ['BTC-USD'] as never }))
-      .rejects.toThrow('instrumentId 不合法(应写成 venue:ticker)');
+      .rejects.toThrow('instrumentId 不合法(应写成 venue[:market]:ticker)');
     expect(calls).toHaveLength(0);
   });
 
@@ -472,7 +472,7 @@ describe('真实行情', () => {
     await expect(createFeedQuoteSource({ feed: good.feed }).quote({
       scope,
       instrumentIds: ['binance:'] as never,
-    })).rejects.toThrow('instrumentId 不合法(应写成 venue:ticker)');
+    })).rejects.toThrow('instrumentId 不合法(应写成 venue[:market]:ticker)');
   });
 
   it('全局作用域用 ~ 下的行情面', async () => {
