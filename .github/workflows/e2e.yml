@@ -296,3 +296,35 @@ jobs:
           path: artifacts/e2e/
           if-no-files-found: warn
           retention-days: 7
+
+  # 保留期只管「7 天前的」。一天里反复重跑同一个套件照样能堆出几十份，
+  # 所以再按「每个套件只留最新两份」收一次 —— 排序键是 created_at 的降序，
+  # 新产物刚上传，永远不会被这一刀删掉。
+  #
+  # 只在 push / 手动触发时跑：PR 的 token 本来就没有 actions: write，
+  # 而且一个 PR 不该去删主干那几轮的产物。
+  # 删除失败不拦 workflow —— 它的产出是存储，不是判据。
+  cleanup:
+    needs: e2e
+    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    continue-on-error: true
+    steps:
+      - name: 删除每个套件多余的历史产物
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          KEEP: '2'
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | [.name, .created_at, (.id|tostring)] | @tsv' \
+            | sort -t$'\t' -k1,1 -k2,2r \
+            | awk -F'\t' -v keep="$KEEP" 'seen[$1]++ >= keep { print $3 }' \
+            | while read -r id; do
+                echo "删除 artifact $id"
+                gh api -X DELETE "repos/$REPO/actions/artifacts/$id"
+              done
