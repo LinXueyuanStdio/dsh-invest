@@ -44,7 +44,7 @@ import type { TrafficMeter } from './meter.ts';
 import type { OutboundGuard, Semaphore } from './guard.ts';
 import { HostGateError, type HostGate } from './host-gate.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
-import { openWindows } from './session.ts';
+import { openWindows, sessionAt } from './session.ts';
 import {
   createVenues,
   normalizeBars,
@@ -909,6 +909,49 @@ function bucketOf(time: number, barMs: number): number {
   return Math.floor(time / barMs) * barMs;
 }
 
+/**
+ * 一个 venue 对某个标的的时钟。
+ *
+ * `clockOf` 是外部代码：它抛错只该让这个标的退回 venue 级时钟，不该冒到路由。
+ * 返回值再规整一次；坏时钟按「没有时钟」处理（连续市场）。
+ */
+function clockOfVenue(venue: Venue, ticker: string): VenueClock | undefined {
+  let resolved = venue.clock;
+  if (venue.clockOf !== undefined) {
+    try {
+      resolved = venue.clockOf(ticker) ?? venue.clock;
+    } catch {
+      resolved = venue.clock;
+    }
+  }
+  return normalizeVenueClock(resolved);
+}
+
+/**
+ * 缺省窗口的 `to`。
+ *
+ * 交易所收盘后，「最近 N 根」按墙钟往前推会整段落在闭市时间：1m 的 320 根只覆盖
+ * 五小时，收盘后一根都不剩。图上是空的，但源并没有坏。有时钟的源改从最后一场
+ * 已收盘的交易时段结尾往回取，盘前 / 午休 / 周末 / 假期都落回同一场。
+ *
+ * 显式 `from` / `to` 不走这里：那是调用方钉死的窗口，不由宿主猜。
+ */
+function defaultTo(
+  venue: Venue,
+  ticker: string,
+  session: 'regular' | 'extended',
+  at: number,
+  barMs: number,
+): number {
+  const bucket = bucketOf(at, barMs);
+  const end = bucket + barMs - 1;
+  // 扩展时段有自己的收盘时间，`sessionAt` 只认常规场。
+  if (session !== 'regular') return end;
+  const last = sessionAt(clockOfVenue(venue, ticker), at);
+  if (last === undefined || last.open) return end;
+  return last.end;
+}
+
 /** 校验后的请求,内部用。 */
 interface NormalizedQuery {
   readonly venue: Venue;
@@ -979,9 +1022,13 @@ function normalizeQuery(
    *
    * 键仍然按 bar 稳定(同一个桶里 `to` 不变),一根之内的"它会变"由 `freshUntil`
    * 表达(见文件头不变量 3)。
+   *
+   * 「最近 N 根」且 `from` 也没给时，闭市中的源按最后一场已收盘的时段取 `to`
+   * (见 {@link defaultTo})。
    */
-  const bucket = bucketOf(now(), barMs);
-  const to = query.to ?? bucket + barMs - 1;
+  const at = now();
+  const bucketEnd = bucketOf(at, barMs) + barMs - 1;
+  const to = query.to ?? (query.from === undefined ? defaultTo(venue, ticker, session, at, barMs) : bucketEnd);
   if (!Number.isFinite(to)) {
     throw new FeedError('bad-args', 'to 必须是有限数。');
   }
@@ -1484,24 +1531,6 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     return flight.promise;
   };
 
-  /**
-   * 一个 venue 对某个标的的时钟。
-   *
-   * `clockOf` 是外部代码：它抛错只该让这个标的退回 venue 级时钟，不该冒到路由。
-   * 返回值再规整一次；坏时钟按「没有时钟」处理（连续市场）。
-   */
-  const venueClockOf = (venue: Venue, ticker: string): VenueClock | undefined => {
-    let resolved = venue.clock;
-    if (venue.clockOf !== undefined) {
-      try {
-        resolved = venue.clockOf(ticker) ?? venue.clock;
-      } catch {
-        resolved = venue.clock;
-      }
-    }
-    return normalizeVenueClock(resolved);
-  };
-
   /** `accepts` 的容错版本：抛错按拒绝（与 `normalizeQuery` 同一口径）。 */
   const acceptsOf = (venue: Venue, ticker: string): boolean => {
     if (venue.accepts === undefined) return true;
@@ -1539,7 +1568,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
     }
     const wantedMarket = market?.trim() === '' ? undefined : market?.trim();
-    const clock = venueClockOf(venue, ticker);
+    const clock = clockOfVenue(venue, ticker);
     const capabilities = venueCapabilitiesOf(venue, ticker);
     const enumerable = venue.symbols !== undefined
       || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
@@ -1594,7 +1623,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     if (venue === undefined) {
       throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
     }
-    return { windows: openWindows(venueClockOf(venue, ticker), range, range.session) };
+    return { windows: openWindows(clockOfVenue(venue, ticker), range, range.session) };
   };
 
   return {

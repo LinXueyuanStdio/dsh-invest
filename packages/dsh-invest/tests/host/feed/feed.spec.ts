@@ -37,6 +37,7 @@ function makeFeed(options: {
   readonly handler?: (url: string, init?: Call['init']) => Promise<{ status: number; body: unknown }>;
   readonly capacity?: number;
   readonly now?: number | (() => number);
+  readonly venues?: readonly Venue[];
 } = {}): { feed: ReturnType<typeof createHostFeed>; calls: Call[] } {
   const calls: Call[] = [];
   const fetchJson: FetchJson = async (url, init) => {
@@ -49,7 +50,7 @@ function makeFeed(options: {
   const clock = options.now;
   const feed = createHostFeed({
     fetchJson,
-    venues: [...VENUES, TEST_VENUE],
+    venues: options.venues === undefined ? [...VENUES, TEST_VENUE] : [...options.venues],
     ...(options.capacity === undefined ? {} : { capacity: options.capacity }),
     now: () => (typeof clock === 'function' ? clock() : (clock ?? 1_700_000_000_000)),
   });
@@ -139,6 +140,52 @@ function kline(time: number, close: string | number = '1.5'): unknown[] {
 function paramsOf(url: string): URLSearchParams {
   return new URL(url).searchParams;
 }
+
+/**
+ * 有时钟的 A 股 venue。
+ *
+ * 只给 `limit` 的读（图表首屏）在收盘后必须落到最后一场已收盘的时段里；
+ * 没有时钟的 venue 会按墙钟取窗，那正是收盘后空图的来路。
+ */
+const SESSION_VENUE: Venue = {
+  ...TEST_VENUE,
+  id: 'sh',
+  provider: 'sh',
+  timeframes: ['1', '60', 'D'],
+  maxLimit: 320,
+  clock: {
+    timezone: 'Asia/Shanghai',
+    sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+    holidays: [],
+  },
+};
+
+describe('缺省窗口与交易时段', () => {
+  it('收盘后「最近 N 根」落在最后一场已收盘的时段里', async () => {
+    const at = Date.parse('2026-12-04T21:20:00+08:00');
+    const { feed, calls } = makeFeed({ venues: [SESSION_VENUE], now: at });
+    await feed.bars({ venue: 'sh', ticker: '600519', timeframe: '1', limit: 320 });
+    const params = paramsOf(calls[0]!.url);
+    const close = Date.parse('2026-12-04T15:00:00+08:00');
+    expect(Number(params.get('endTime'))).toBe(close);
+    expect(Number(params.get('startTime'))).toBe(close - 320 * 60_000);
+  });
+
+  it('周末取上一个交易日收盘，而不是把窗口推在周末里', async () => {
+    const at = Date.parse('2026-12-05T10:00:00+08:00');
+    const { feed, calls } = makeFeed({ venues: [SESSION_VENUE], now: at });
+    await feed.bars({ venue: 'sh', ticker: '600519', timeframe: '1', limit: 60 });
+    expect(Number(paramsOf(calls[0]!.url).get('endTime')))
+      .toBe(Date.parse('2026-12-04T15:00:00+08:00'));
+  });
+
+  it('盘中不挪窗口：仍在当前这根 bar 的末尾', async () => {
+    const at = Date.parse('2026-12-04T10:00:00+08:00');
+    const { feed, calls } = makeFeed({ venues: [SESSION_VENUE], now: at });
+    await feed.bars({ venue: 'sh', ticker: '600519', timeframe: '1', limit: 60 });
+    expect(Number(paramsOf(calls[0]!.url).get('endTime'))).toBe(at + 59_999);
+  });
+});
 
 describe('createHostFeed:缓存与单飞', () => {
   it('同一个 key 连续两次只打一次上游,并返回同一份 asOf', async () => {
