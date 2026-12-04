@@ -71,6 +71,9 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await page.getByRole('button', { name: /New tab|新建标签页|新标签页/ }).first().click();
     await page.waitForTimeout(2_000);
     await page.getByRole('button', { name: /^(Invest|投资)$/ }).first().click();
+    // 投资 tab 先落在它自己的首页；点图表导航进入图表页。
+    const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
+    if (await chartNav.count()) await chartNav.first().click();
 
     const chart = page.locator('.dsh-invest-chart-root');
     await expect(chart).toBeVisible({ timeout: 30_000 });
