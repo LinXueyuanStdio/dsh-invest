@@ -133,6 +133,24 @@ describe('ccxtVenue', () => {
     ]);
   });
 
+  it('整张市场表都标成下架时仍返回,状态记 UNKNOWN', async () => {
+    // btcbox:ccxt 的网站元数据被 Cloudflare 挡住、enable 缺失,全表都成了 active=false。
+    const venue = ccxtVenue({
+      id: 'ccxt.btcbox',
+      market: 'spot',
+      load: async () => fakeExchange({
+        markets: {
+          'BTC/JPY': { symbol: 'BTC/JPY', base: 'BTC', quote: 'JPY', spot: true, active: false },
+          'ETH/JPY': { symbol: 'ETH/JPY', base: 'ETH', quote: 'JPY', spot: true, active: false },
+        },
+      }),
+    });
+    await expect(venue.symbols!(ports)).resolves.toEqual([
+      { ticker: 'BTC/JPY', description: 'BTC / JPY', type: 'crypto', status: 'UNKNOWN' },
+      { ticker: 'ETH/JPY', description: 'ETH / JPY', type: 'crypto', status: 'UNKNOWN' },
+    ]);
+  });
+
   it("market: 'any' 时现货与永续都枚举,type 按每个市场自己的旗标决定", async () => {
     const venue = ccxtVenue({ id: 'kraken', market: 'any', load: async () => fakeExchange() });
     const symbols = await venue.symbols!(ports);

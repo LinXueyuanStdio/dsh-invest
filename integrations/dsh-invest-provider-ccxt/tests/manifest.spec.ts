@@ -321,9 +321,24 @@ describe('catalogOf 按市场过滤', () => {
     const facet = catalogOf(venue, markets);
     const port = { fetchJson: async () => ({ status: 200, body: {} }) };
 
-    await expect(facet.list('spot', port)).resolves.toEqual([{ ticker: 'BTC/USDT', type: 'crypto' }]);
-    await expect(facet.list('linear-usdt', port)).resolves.toEqual([{ ticker: 'BTC/USDT:USDT', type: 'crypto' }]);
-    await expect(facet.list('inverse-btc', port)).resolves.toEqual([{ ticker: 'BTC/USD:BTC', type: 'crypto' }]);
+    await expect(facet.list('spot', port)).resolves.toEqual([{ ticker: 'BTC/USDT', type: 'crypto', status: 'TRADING' }]);
+    await expect(facet.list('linear-usdt', port)).resolves.toEqual([{ ticker: 'BTC/USDT:USDT', type: 'crypto', status: 'TRADING' }]);
+    await expect(facet.list('inverse-btc', port)).resolves.toEqual([{ ticker: 'BTC/USD:BTC', type: 'crypto', status: 'TRADING' }]);
+  });
+
+  it('provider 给的 status 透传,不统一抬成 TRADING', async () => {
+    const withStatus = {
+      id: 'mixed',
+      symbols: async () => [
+        { ticker: 'BTC/USDT', status: 'UNKNOWN' },
+        { ticker: 'ETH/USDT' },
+      ],
+    } as never;
+    await expect(catalogOf(withStatus, [ccxtMarketDecl('spot')]).list('spot', { fetchJson: vi.fn() }))
+      .resolves.toEqual([
+        { ticker: 'BTC/USDT', status: 'UNKNOWN' },
+        { ticker: 'ETH/USDT', status: 'TRADING' },
+      ]);
   });
 
   it('交割 / 期权行不会进任何已声明市场', async () => {

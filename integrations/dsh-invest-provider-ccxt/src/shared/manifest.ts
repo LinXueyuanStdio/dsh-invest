@@ -266,7 +266,8 @@ export function catalogOf(venue: Venue, markets: readonly MarketDecl[]): Catalog
           ...(row.description === undefined ? {} : { description: row.description }),
           ...(row.type === undefined ? {} : { type: row.type }),
           ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
-          status: 'TRADING',
+          // ccxt 把「不知道能不能交易」写成 inactive;别在目录里抬成 TRADING。
+          status: row.status ?? 'TRADING',
         }));
     },
   };
