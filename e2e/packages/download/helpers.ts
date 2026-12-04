@@ -260,6 +260,7 @@ export async function submitCase(
   console.info('[dl2]   from set');
   await setDate(dialog, 'downloads-new-to-date', spec.action === 'static' ? spec.to : undefined);
   console.info('[dl2]   to set');
+  console.info('[dl2]   dates', await dialog.getByTestId('downloads-new-from-date').inputValue().catch(() => '?'), await dialog.getByTestId('downloads-new-to-date').inputValue().catch(() => '?'));
 
   if (spec.selector === 'rank') {
     // 用户的原话：「按成交量前 N · 100」。走服务端解析，不在标的弹窗里挑。
