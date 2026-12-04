@@ -832,6 +832,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         subject,
         clock,
         setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
+        setInteractionLock: (locked) => { controllerRef.current?.setInteractionLock?.(locked); },
       });
       controllerRef.current?.refreshActions?.();
     }).catch(() => {
@@ -941,6 +942,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         subject,
         clock,
         setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
+        setInteractionLock: (locked) => { controllerRef.current?.setInteractionLock?.(locked); },
       });
       controllerRef.current?.refreshActions?.();
     }).catch(() => {
@@ -1416,6 +1418,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             setDocumentState(documentStateRef.current);
             if (!workspaceReadyRef.current) void persistPriceStyle(style);
             controllerRef.current?.setStatuslineOhlc?.(style !== INTRADAY_PRICE_STYLE);
+            controllerRef.current?.setInteractionLock?.(style === INTRADAY_PRICE_STYLE);
             if (style === INTRADAY_PRICE_STYLE) {
               void controllerRef.current?.setTimeframe('1');
               window.setTimeout(() => { controllerRef.current?.fitVisibleRange?.(); }, 500);
@@ -1545,6 +1548,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         setIntradaySupport(created.workspaceHost?.(), intradaySupportedRef.current);
         if (documentStateRef.current.priceStyle === INTRADAY_PRICE_STYLE) {
           created.setStatuslineOhlc?.(false);
+          created.setInteractionLock?.(true);
           void created.setTimeframe('1');
           window.setTimeout(() => { applyIntradayTicks(); }, 200);
         }
@@ -1557,6 +1561,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           },
           clock: intradayMeta.clock,
           setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
+          setInteractionLock: (locked) => { controllerRef.current?.setInteractionLock?.(locked); },
         });
         created.refreshActions?.();
         setPainted(true);

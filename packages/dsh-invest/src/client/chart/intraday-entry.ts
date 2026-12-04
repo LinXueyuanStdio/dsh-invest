@@ -16,6 +16,8 @@ interface IntradayHostContext {
   readonly clock?: VenueClock;
   /** 分时进入/退出时隐藏/恢复原生 OHLC 状态行。 */
   setStatuslineOhlc?(visible: boolean): void;
+  /** 分时进入/退出时锁住/恢复图表的平移、缩放与触摸滑动。 */
+  setInteractionLock?(locked: boolean): void;
 }
 
 const CONTEXT = new WeakMap<HTMLElement, IntradayHostContext>();

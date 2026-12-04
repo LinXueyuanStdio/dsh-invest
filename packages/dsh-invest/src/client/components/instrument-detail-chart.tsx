@@ -96,10 +96,17 @@ export interface DetailChartHandle {
   addIndicator?(type: string): void;
   /** 把「这个 workspace host 支不支持分时」写进入口表并刷新动作。 */
   setIntradaySupport?(supported: boolean): void;
-  /** 分时的 subject/clock：动作取昨收用，不解析符号串。 */
-  setIntradayContext?(context: { readonly subject: IntradaySubject; readonly clock?: VenueClock; readonly setStatuslineOhlc?: (visible: boolean) => void }): void;
+  /** 分时的 subject/clock：动作取昨收/状态行/交互锁用，不解析符号串。 */
+  setIntradayContext?(context: {
+    readonly subject: IntradaySubject;
+    readonly clock?: VenueClock;
+    readonly setStatuslineOhlc?: (visible: boolean) => void;
+    readonly setInteractionLock?: (locked: boolean) => void;
+  }): void;
   /** 分时里隐藏/恢复原生 OHLC 状态行。 */
   setStatuslineOhlc?(visible: boolean): void;
+  /** 分时里锁住/恢复平移、缩放与触摸滑动。 */
+  setInteractionLock?(locked: boolean): void;
   /** Vela workspace 的根元素（分时事件的源）；没有时 undefined。 */
   workspaceHost?(): HTMLElement | undefined;
 }
@@ -530,6 +537,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     // 切周期后 Vela 会重新 fit；按新周期的可见根数补深度。
     setTimeout(() => { ensurePreloadDepth(); }, 0);
   });
+  let interactionLockCleanup: (() => void) | undefined;
   return {
     setTheme(theme) {
       const next = themed(theme);
@@ -571,6 +579,35 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       } catch {
         // 同上。
       }
+    },
+    setInteractionLock(locked) {
+      interactionLockCleanup?.();
+      interactionLockCleanup = undefined;
+      try {
+        chart.renderer.set('axisDrag', !locked);
+        chart.renderer.set('keyboard', !locked);
+      } catch {
+        // 旧 renderer 没有这两个 feature 时只做事件拦截。
+      }
+      if (!locked) return;
+      // 锁 canvas 的父层（plot），不锁整个 container（topbar 的 K 线按钮要能点）。
+      const targets = new Set<Element>();
+      for (const canvas of container.querySelectorAll('canvas')) {
+        if (canvas.parentElement !== null) targets.add(canvas.parentElement);
+      }
+      const stop = (event: Event): void => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      };
+      const types = ['pointerdown', 'wheel', 'touchstart', 'touchmove', 'dblclick'] as const;
+      for (const target of targets) {
+        for (const type of types) target.addEventListener(type, stop, { capture: true, passive: false });
+      }
+      interactionLockCleanup = () => {
+        for (const target of targets) {
+          for (const type of types) target.removeEventListener(type, stop, true);
+        }
+      };
     },
     setStatuslineOhlc(visible) {
       try {
@@ -761,6 +798,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
         subject: intradaySubject,
         ...(clock === undefined ? {} : { clock }),
         setStatuslineOhlc: (visible) => { chartRef.current?.setStatuslineOhlc?.(visible); },
+        setInteractionLock: (locked) => { chartRef.current?.setInteractionLock?.(locked); },
       });
     });
     return () => { cancelled = true; };
