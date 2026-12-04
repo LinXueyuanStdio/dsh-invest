@@ -292,6 +292,12 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(wrong))).toBe('capability-conflict');
   });
 
+  it('markets[].assetClass 必须是已知品种类别', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({ markets: [{ ...base.markets[0]!, assetClass: 'nope' as never }] });
+    expect(codeOf(() => validateManifest(manifest))).toBe('invalid-manifest');
+  });
+
   it('markets[].tick 必须是有限正数（Infinity / NaN / 0 都拒绝）', () => {
     const base = sampleManifest();
     for (const tick of [

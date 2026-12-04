@@ -9,6 +9,7 @@
 
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import { marketKey } from '../../shared/invest/identity.ts';
+import { assetClassOfMarket } from '../../shared/invest/asset-class.ts';
 import type {
   CatalogCadence,
   CatalogField,
@@ -133,6 +134,7 @@ export function deriveCatalogSlots(
       id: catalogSlotId(venue, market),
       venue,
       market,
+      assetClass: assetClassOfMarket(manifest, decl),
       title: {
         zh: `${manifest.display.zh} · ${decl.display.zh}`,
         en: `${manifest.display.en} · ${decl.display.en}`,

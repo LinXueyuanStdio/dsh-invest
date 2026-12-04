@@ -133,6 +133,8 @@ export interface CatalogSlotDecl {
   readonly id: string;
   readonly venue: string;
   readonly market: string;
+  /** 这个 slot 的品种类别；随市场声明走，缺省沿用 venue 的 assetClass。 */
+  readonly assetClass?: AssetClass;
   readonly title: LocalizedText;
   readonly version: number;
   readonly needs: readonly CatalogField[];
@@ -174,6 +176,8 @@ export interface CatalogSlotState {
   readonly id: string;
   readonly venue: string;
   readonly market: string;
+  /** 这个 slot 的品种类别；来自当前注册的声明，provider 不在时缺席。 */
+  readonly assetClass?: AssetClass;
   readonly generation: number;
   readonly previousGeneration?: number;
   readonly source: string;

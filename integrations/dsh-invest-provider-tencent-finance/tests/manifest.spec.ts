@@ -26,6 +26,11 @@ describe('tencent manifest 的市场轴', () => {
     expect(main?.markets.map((decl) => decl.family)).toEqual(['stock', 'etf']);
     expect(main?.defaultMarket).toBe('stock');
   });
+
+  it('ETF 市场按 etf 记账，不被 venue 级 equity 覆盖', () => {
+    const main = tencentManifests().find((one) => one.id === 'tencent');
+    expect(main?.markets.find((decl) => decl.family === 'etf')?.assetClass).toBe('etf');
+  });
 });
 
 describe('分钟周期按市场声明', () => {
