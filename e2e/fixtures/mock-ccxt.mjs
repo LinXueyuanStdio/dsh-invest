@@ -100,12 +100,17 @@ class MockExchange {
    */
   async fetchOHLCV(symbol, timeframe = '1h', since, limit = 200) {
     const step = TF_MS[timeframe] ?? 3_600_000;
-    const count = Math.min(Number(limit) || 200, 500);
+    const page = Math.min(Number(limit) || 200, 500);
     const end = Math.floor(Date.now() / step) * step;
-    const latestStart = end - (count - 1) * step;
-    const start = since === undefined
-      ? latestStart
-      : Math.min(Math.floor(since / step) * step, latestStart);
+    /*
+     * 和 ccxt 一致：给了 `since` 就从 `since` 取第一页，不能为了凑满一页把窗口
+     * 往左挪。旧实现取 min(since, end - (page-1)*step)，湖补最后一截 tail 时
+     * 收到的是 tail 之前的一整页，尾缺口永远补不上（矩阵的 1h multi-timeframe
+     * 卡在 97%）。没给 since 才回最近一页。
+     */
+    const start = since === undefined ? end - (page - 1) * step : Math.floor(since / step) * step;
+    const available = Math.max(0, Math.floor((end - start) / step) + 1);
+    const count = Math.min(page, available);
     const base = priceOf(symbol);
     const rows = [];
     for (let index = 0; index < count; index += 1) {
