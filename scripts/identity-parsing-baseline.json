@@ -42,18 +42,6 @@
     "reason": ""
   },
   {
-    "file": "packages/dsh-invest/src/client/chart/extensions.ts",
-    "line": 389,
-    "text": "const colon = instrumentId.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/extensions.ts",
-    "line": 1340,
-    "text": "const colon = api.symbol.indexOf(':');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest/src/client/chart/symbol-search/panel.ts",
     "line": 85,
     "text": "const colon = instrumentId.indexOf(':');",

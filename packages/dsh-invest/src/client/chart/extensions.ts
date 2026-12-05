@@ -370,6 +370,35 @@ async function readWatchlistGroups(): Promise<readonly { id: string; label: stri
  * @param instrumentId - `venue:ticker`。
  * @returns 是否写入成功。
  */
+/** 自选写入行的结构化投影。 */
+export interface WatchlistTargetInput {
+  readonly instrumentId: string;
+  readonly provider: string;
+  readonly ticker: string;
+  readonly market?: string;
+}
+
+/**
+ * 标的串 → 自选写入行。
+ *
+ * 外部回调只给字符串（搜索/侧栏），这里是唯一拆一次的地方；写进文档后
+ * provider/ticker/market 就是结构字段，读侧不再拆。
+ * @param instrumentIds - `VENUE[:MARKET]:TICKER`。
+ * @returns 可写入的行；写法不认识时跳过。
+ */
+export function watchlistTargetsOf(instrumentIds: readonly string[]): WatchlistTargetInput[] {
+  return instrumentIds.flatMap((instrumentId) => {
+    const parts = parseInstrumentRef(instrumentId);
+    if (parts === undefined) return [];
+    return [{
+      instrumentId,
+      provider: parts.venue,
+      ticker: parts.ticker,
+      ...(parts.market === undefined ? {} : { market: parts.market }),
+    }];
+  });
+}
+
 async function addWatchlistSymbols(instrumentIds: readonly string[], groupId?: string): Promise<boolean> {
   const headers = withSessionHeader();
   try {
@@ -385,18 +414,10 @@ async function addWatchlistSymbols(instrumentIds: readonly string[], groupId?: s
     const fallbackGroupId = payload.document?.groups?.find((group) => typeof group.id === 'string' && group.id !== '')?.id;
     const targetGroupId = groupId ?? fallbackGroupId;
     if (typeof revision !== 'number' || typeof targetGroupId !== 'string') return false;
-    const items = instrumentIds.flatMap((instrumentId) => {
-      const colon = instrumentId.indexOf(':');
-      const provider = colon > 0 ? instrumentId.slice(0, colon) : '';
-      const ticker = colon > 0 ? instrumentId.slice(colon + 1) : instrumentId;
-      if (ticker === '') return [];
-      return [{
-        instrumentId,
-        ...(provider === '' ? {} : { provider }),
-        ticker,
-        groupId: targetGroupId,
-      }];
-    });
+    const items = watchlistTargetsOf(instrumentIds).map((target) => ({
+      ...target,
+      groupId: targetGroupId,
+    }));
     if (items.length === 0) return false;
     const write = await fetch('/dsh-invest/watchlist', {
       method: 'PUT',
@@ -1337,8 +1358,7 @@ export function installVelaExtensions(): void {
       const picker = button(copy('搜索全部标的', 'Search all symbols'), () => {
         // 作用域 token 不区分大小写(搜索侧两侧都转小写);带上它,弹窗打开就是
         // 当前场馆的字母序列表,而不是所有源混在一起。
-        const colon = api.symbol.indexOf(':');
-        const venue = colon > 0 ? api.symbol.slice(0, colon) : '';
+        const venue = parseInstrumentRef(api.symbol)?.venue ?? '';
         api.openSymbolSearch(venue === '' ? undefined : `${venue}:`, {
           watchlist: symbols.map((symbol) => symbol.symbol),
           groups,
