@@ -11,6 +11,7 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { readSeries } from '../../../packages/dsh-invest/src/host/lake/read.ts';
 import { enterTrading, openChart, passModalGates } from '../../support/trading.ts';
 
@@ -60,7 +61,8 @@ export interface DownloadCase {
   /** 至少要有几个标的（目录太小时跳过）。 */
   readonly minSymbols?: number;
   /** `rank` 走服务端的「按成交量前 N」，不用标的弹窗。 */
-  readonly selector?: 'rank';
+  /** `rank` 走服务端「按成交量前 N」；`all` 走服务端全市场。 */
+  readonly selector?: 'rank' | 'all';
   readonly rank?: number;
 }
 
@@ -267,6 +269,9 @@ export async function submitCase(
     await dialog.locator('[data-action="selector-rank"]').click({ timeout: 15_000 });
     await dialog.getByTestId('downloads-new-rank').fill(String(spec.rank ?? 20));
     console.info(`[dl2]   selector=rank ${String(spec.rank ?? 20)}`);
+  } else if (spec.selector === 'all') {
+    await dialog.locator('[data-action="selector-all"]').click({ timeout: 15_000 });
+    console.info('[dl2]   selector=all');
   } else {
     // 默认 selector 是 all；这里走 list，标的从目录里挑。
     await dialog.locator('[data-action="selector-list"]').click({ timeout: 15_000 });
@@ -373,6 +378,46 @@ export async function waitIntentsSettled(
 }
 
 /** 暂停 follow Intent：故事结束不该留一条每拍都在取的订阅。 */
+/** 对一条 Intent 触发生命周期动作（pause/resume/retry/extend）。 */
+export async function intentAction(
+  page: Page,
+  id: string,
+  action: 'pause' | 'resume' | 'retry' | 'extend',
+  body: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
+  const result = await page.evaluate(async (input) => {
+    const response = await fetch(`/dsh-invest/lake/intents/${encodeURIComponent(input.id)}/${input.action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input.body),
+    });
+    return { status: response.status, body: (await response.json().catch(() => null)) as unknown };
+  }, { id, action, body });
+  expect(result.status, JSON.stringify(result.body)).toBeLessThan(300);
+  return (result.body ?? {}) as Record<string, unknown>;
+}
+
+/** 删除一条 Intent，返回 HTTP 状态（用来区分 200 与 404）。 */
+export async function deleteIntent(page: Page, id: string): Promise<number> {
+  return await page.evaluate(async (target) => {
+    const response = await fetch(`/dsh-invest/lake/intents/${encodeURIComponent(target)}`, { method: 'DELETE' });
+    return response.status;
+  }, id);
+}
+
+/** 等一条 follow/latest 进入 live（或已结算）。 */
+export async function waitForLive(page: Page, id: string, timeoutMs = 120_000): Promise<IntentFacts> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const facts = await intentFacts(page, id);
+    if (facts.state === 'live' || facts.state === 'done') return facts;
+    if (Date.now() > deadline) {
+      throw new Error(`${timeoutMs}ms 内 ${id} 没有进入 live/done（当前 ${facts.state}，${String(facts.lastAttempt?.message ?? '')}）`);
+    }
+    await page.waitForTimeout(2_000);
+  }
+}
+
 export async function pauseIntent(page: Page, id: string): Promise<void> {
   const body = await page.evaluate(async (target) => {
     const response = await fetch(`/dsh-invest/lake/intents/${encodeURIComponent(target)}/pause`, {
@@ -429,16 +474,55 @@ export function expectIntentDone(facts: IntentFacts): void {
   expect(facts.seriesTotal).toBeGreaterThan(0);
 }
 
+function localParts(ts: number, timeZone: string): { date: string; minutes: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date(ts));
+  const get = (type: string): string => parts.find((one) => one.type === type)?.value ?? '00';
+  const hour = Number(get('hour')) % 24;
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, minutes: hour * 60 + Number(get('minute')) };
+}
+
+interface MarketCalendar {
+  readonly timezone?: string;
+  readonly sessions?: readonly { readonly open: string; readonly close: string }[];
+  readonly holidays?: readonly string[];
+}
+
+function openDays(calendar: MarketCalendar, firstDate: string, lastDate: string): string[] {
+  const holidays = new Set((calendar.holidays ?? []).map(String));
+  const [year, month, day] = firstDate.split('-').map(Number);
+  const days: string[] = [];
+  for (let at = Date.UTC(year!, month! - 1, day!); ; at += 86_400_000) {
+    const date = new Date(at).toISOString().slice(0, 10);
+    if (date > lastDate) break;
+    if (!holidays.has(date)) days.push(date);
+  }
+  return days;
+}
+
+function withinSession(calendar: MarketCalendar, minutes: number): boolean {
+  const sessions = calendar.sessions ?? [{ open: '00:00', close: '24:00' }];
+  return sessions.some((session) => {
+    const [openH, openM] = session.open.split(':').map(Number);
+    const [closeH, closeM] = session.close.split(':').map(Number);
+    return minutes >= openH! * 60 + openM! && minutes < closeH! * 60 + closeM!;
+  });
+}
+
 /**
- * L3：读湖里的 parquet，校验实际下载到的行。
+ * L3：读湖里的 parquet，校验实际下载到的数据。
  *
- * `done`/字节数只说明湖认为有数据；行级校验才回答「数据对不对」。这里断：
- * 至少一根 bar、eventTime 严格递增且落在请求窗口内、OHLC 合法、volume 非负。
+ * `market` 给了就按市场日历校验：bar 的本地日期不是休市日、本地时刻落在 session 内；
+ * 日线还要校验「首末 bar 之间的本地日期集合」等于日历开市日集合（首末允许上市/窗口
+ * 边界截断，中间的缺口/休市日 bar 会被抓出来）。
  */
 export async function expectSeriesData(
   installation: string,
   row: LakeSeriesRow,
   window: { readonly from: number; readonly to?: number },
+  market?: Record<string, unknown>,
 ): Promise<void> {
   const [venue, marketType] = installation.split(':') as [string, string];
   const home = process.env['DSH_E2E_HOME'];
@@ -452,9 +536,12 @@ export async function expectSeriesData(
   }, { from: window.from, ...(window.to === undefined ? {} : { to: window.to }) });
   expect(bars.length, `${row.symbol} ${row.tf} 没有实际 bar`).toBeGreaterThan(0);
   const tfMs = TF_MS[row.tf] ?? 0;
+  const seen = new Set<number>();
   let previous = -Infinity;
   for (const bar of bars) {
     expect(bar.eventTime, `${row.symbol} ${row.tf} 时间不递增`).toBeGreaterThan(previous);
+    expect(seen.has(bar.eventTime), `${row.symbol} ${row.tf} 重复 bar ${String(bar.eventTime)}`).toBe(false);
+    seen.add(bar.eventTime);
     previous = bar.eventTime;
     expect(bar.eventTime, `${row.symbol} ${row.tf} bar 在窗口之前`).toBeGreaterThanOrEqual(window.from - tfMs);
     if (window.to !== undefined) {
@@ -467,6 +554,31 @@ export async function expectSeriesData(
     expect(bar.high, `${row.symbol} ${row.tf} high < low`).toBeGreaterThanOrEqual(bar.low);
     if (bar.volume !== undefined) {
       expect(bar.volume, `${row.symbol} ${row.tf} volume < 0`).toBeGreaterThanOrEqual(0);
+    }
+  }
+
+  const calendar = market?.['calendar'] as MarketCalendar | undefined;
+  if (calendar === undefined) return;
+  const timezone = String(calendar.timezone ?? 'UTC');
+  const local = bars.map((bar) => localParts(bar.eventTime, timezone));
+  for (let index = 0; index < bars.length; index += 1) {
+    const one = local[index]!;
+    expect((calendar.holidays ?? []).map(String), `${row.symbol} ${row.tf} 在休市日 ${one.date} 有 bar`).not.toContain(one.date);
+    expect(withinSession(calendar, one.minutes), `${row.symbol} ${row.tf} 的 ${one.date} ${String(one.minutes)} 不在 session 内`).toBe(true);
+  }
+  if (row.tf === '1d') {
+    const dates = [...new Set(local.map((one) => one.date))].sort();
+    const expected = openDays(calendar, dates[0]!, dates[dates.length - 1]!);
+    expect(dates, `${row.symbol} 1d 的日期集合与日历开市日不一致`).toEqual(expected);
+    return;
+  }
+  // 分钟/小时线：同一 session 内必须严格按 tf 连续，不能有跳过的 bar。
+  for (let index = 1; index < bars.length; index += 1) {
+    const previousBar = bars[index - 1]!;
+    const current = bars[index]!;
+    const sameDate = local[index - 1]!.date === local[index]!.date;
+    if (sameDate && current.eventTime - previousBar.eventTime !== tfMs) {
+      throw new Error(`${row.symbol} ${row.tf} 在 ${local[index]!.date} 有缺口：${String(previousBar.eventTime)} → ${String(current.eventTime)}`);
     }
   }
 }
@@ -497,6 +609,78 @@ export async function intentSeries(page: Page, id: string): Promise<readonly Lak
 }
 
 /** 等一个市场在 `/lake/markets` 里出现（provider 的湖驱动注册可能晚于页面首屏）。 */
+/** 湖里的一条取数尝试（`event` 表）。 */
+export interface LakeAttempt {
+  readonly intentId: string;
+  readonly seriesId: string;
+  readonly from: number;
+  readonly to: number;
+  readonly at: number;
+  readonly outcome: string;
+  readonly code?: string;
+}
+
+/**
+ * 从 e2e 状态库读一次 Intent 的尝试日志。
+ *
+ * 上游预算校验只认**湖真的发过**的请求；`/lake/markets` 的 health 只给瞬时 rate，
+ * 给不出「同一个窗口有没有被重复取」。
+ */
+export function readLakeAttempts(home: string, intentId?: string): LakeAttempt[] {
+  const db = new DatabaseSync(join(home, 'invest', 'lake', '_state', 'invest.sqlite'));
+  try {
+    const statement = intentId === undefined
+      ? db.prepare("SELECT intent_id, series_id, from_ts, to_ts, at, outcome, code FROM event WHERE type='attempt' ORDER BY at")
+      : db.prepare("SELECT intent_id, series_id, from_ts, to_ts, at, outcome, code FROM event WHERE type='attempt' AND intent_id=? ORDER BY at");
+    const rows = (intentId === undefined ? statement.all() : statement.all(intentId)) as readonly Record<string, unknown>[];
+    return rows.map((row) => ({
+      intentId: String(row['intent_id']),
+      seriesId: String(row['series_id']),
+      from: Number(row['from_ts']),
+      to: Number(row['to_ts']),
+      at: Number(row['at']),
+      outcome: String(row['outcome']),
+      ...(typeof row['code'] === 'string' ? { code: row['code'] } : {}),
+    }));
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * 上游预算：没有重复请求、请求间隔不小于 `60000 / weightPerMinute`、任意 60 秒内
+ * 不超过权重、没有被限流的尝试。
+ */
+export function expectUpstreamBudget(
+  attempts: readonly LakeAttempt[],
+  weightPerMinute: number,
+  label: string,
+): void {
+  const windows = new Map<string, number>();
+  for (const attempt of attempts) {
+    const key = `${attempt.seriesId}@${String(attempt.from)}-${String(attempt.to)}`;
+    windows.set(key, (windows.get(key) ?? 0) + 1);
+  }
+  const duplicated = [...windows.entries()].filter(([, count]) => count > 1).map(([key]) => key);
+  expect(duplicated, `${label} 重复请求同一窗口`).toEqual([]);
+
+  const times = [...new Set(attempts.map((one) => one.at))].sort((left, right) => left - right);
+  const minGap = Math.max(0, Math.floor(60_000 / Math.max(1, weightPerMinute)) - 5);
+  for (let index = 1; index < times.length; index += 1) {
+    expect(times[index]! - times[index - 1]!, `${label} 请求间隔小于 ${String(minGap + 5)}ms`).toBeGreaterThanOrEqual(minGap);
+  }
+  for (let index = 0; index < times.length; index += 1) {
+    const inMinute = times.filter((at) => at >= times[index]! && at < times[index]! + 60_000).length;
+    expect(inMinute, `${label} 一分钟内 ${String(inMinute)} 次请求超过 ${String(weightPerMinute)}`).toBeLessThanOrEqual(weightPerMinute);
+  }
+  for (const attempt of attempts) {
+    expect(attempt.outcome, `${label} 有 outcome=${attempt.outcome}`).not.toBe('error');
+    if (attempt.code !== undefined) {
+      expect(['rate-limited', 'upstream-error'], `${label} 被限流/上游错误：${attempt.code}`).not.toContain(attempt.code);
+    }
+  }
+}
+
 export async function waitForMarket(
   page: Page,
   installation: string,
