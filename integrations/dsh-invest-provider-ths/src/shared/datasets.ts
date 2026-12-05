@@ -163,3 +163,54 @@ export interface HotListRow {
   /** 交易所：`sh` / `sz`（上游 market 17/33）。 */
   readonly market?: 'sh' | 'sz';
 }
+
+/**
+ * 当日强势股 + 人工题材归因（`ths:hot-reason`）。
+ *
+ * 与人气榜（`ths:hot-list`）不是一个端点：这里按**交易日**取「当天走强的票」，
+ * `reason` 是同花顺编辑部写的题材标签（如「算力租赁+Token工厂」），东财没有这个能力。
+ *
+ * 响应是 **GBK**，所以出站要 `binary: true` 后自己解码 —— 按 UTF-8 读会让所有
+ * 名称与归因变成乱码（结构还在，所以这种错不会报错，只会出一屏乱码）。
+ */
+export const HOT_REASON_DATASET = 'ths:hot-reason';
+
+/** 上游主机（只有 http；没有 https 入口）。 */
+export const HOT_REASON_BASE = 'http://zx.10jqka.com.cn';
+
+/** 造一个交易日的 URL；`date` 是 `YYYY-MM-DD`。 */
+export function hotReasonUrl(date: string): string {
+  return `${HOT_REASON_BASE}/event/api/getharden/date/${date}/orderby/date/orderway/desc/charset/GBK/`;
+}
+
+/** 强势股的一行。 */
+export interface HotReasonRow {
+  /** 6 位代码。 */
+  readonly ticker: string;
+  readonly name: string;
+  /** 题材归因（人工标签，`+` 分隔）；上游没给时省略。 */
+  readonly reason?: string;
+  /** 收盘价（元）。 */
+  readonly close?: number;
+  /** 涨跌额（元）。 */
+  readonly change?: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct?: number;
+  /** 换手率（百分数）。 */
+  readonly turnoverPct?: number;
+  /** 成交额（元）。 */
+  readonly amount?: number;
+  /** 成交量（股）。 */
+  readonly volume?: number;
+  /** 大单净量。 */
+  readonly dde?: number;
+  /** 交易所（上游 `沪` / `深` / `北`）。 */
+  readonly market?: string;
+}
+
+/** `ths:hot-reason` 的载荷。 */
+export interface HotReasonPayload {
+  /** 请求的交易日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  readonly rows: readonly HotReasonRow[];
+}

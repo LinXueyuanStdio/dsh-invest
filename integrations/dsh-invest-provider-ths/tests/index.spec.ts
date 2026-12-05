@@ -22,7 +22,7 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-ths');
     expect(inject).toEqual(['invest']);
     apply(ctx);
-    expect(datasets.map((one) => one.id)).toEqual(['ths:hot-list', 'ths:northbound', 'ths:limit-up']);
+    expect(datasets.map((one) => one.id)).toEqual(['ths:hot-list', 'ths:northbound', 'ths:limit-up', 'ths:hot-reason']);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
   });

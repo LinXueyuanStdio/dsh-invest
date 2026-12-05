@@ -2,24 +2,29 @@
 
 把**同花顺人气热榜**（含题材归因）注册进核心 `dsh-invest` 的发现页数据面。
 
-装上它，宿主多出两个可订阅的 dataset：
+装上它，宿主多出四个可订阅的 dataset：
 
 ```text
 dataset:  ths:hot-list     （排名 / 人气值 / 涨跌幅 / 排名变化 / 题材归因 / 概念标签）
 dataset:  ths:northbound   （沪股通 / 深股通分钟累计净买入）
 dataset:  ths:limit-up     （涨停池 + 封板率 / 炸板 / 跌停）
+dataset:  ths:hot-reason   （当日强势股 + 人工题材归因）
 ```
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
 
 ## 它接什么、不接什么
 
-**接**：`dq.10jqka.com.cn` 的人气热榜 —— UTF-8 JSON。
+**接**：`dq.10jqka.com.cn` 人气热榜（UTF-8 JSON）、`data.hexin.cn` 北向分钟、
+`data.10jqka.com.cn` 涨停揭秘，以及 `zx.10jqka.com.cn` 的强势股题材归因 ——
+最后这个是 **GBK**：本包按 `binary: true` 取回字节、自己 `TextDecoder('gbk')` 解码。
+用 UTF-8 读它不会报错，只会把名称与归因变成一屏乱码。
 
-**不接**：同花顺的 K 线、一致预期、F10、涨停揭秘等 **GBK 页面/接口**。
-宿主的出站口（`host/feed/index.ts`）把响应体一律按 UTF-8 解码，GBK 的中文表头
-必然是乱码；只剩「按列位猜」一条路，而那不是能写进仓库的协议知识。要接它们，
-先给 `EgressPort` 加一个按指定编码解码的选项。
+**不接**：同花顺的 K 线、一致预期、F10 —— 它们是 GBK HTML 页面，行与列只能靠表头猜，
+不属于愿意背的技术债（要接先确认表头稳定）。
+
+`ths:hot-reason` 与人气榜不是一个端点：它按**交易日**取「当天走强的票」，`reason`
+是同花顺编辑部写的题材标签（如「华为昇腾+AI算力+算力服务」），东财没有这个口径。
 
 ## 载荷
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **新增 `ths:hot-reason`**：当日强势股 + 同花顺人工题材归因（`getharden`）。上游是
+  **GBK**，本包按 `binary: true` 取字节后自己 `TextDecoder('gbk')` 解码 —— 用 UTF-8
+  读不报错，只会把名称与归因变成乱码。空 `data`（非交易日）返回空表，不是故障。
+  东财没有「按个股给题材归因」这个口径。
+
 ## 0.3.0
 
 - 新增 dataset `ths:limit-up`（涨停揭秘）：涨停池 + 情绪计数（封住/曾涨停/封板率/炸板、
