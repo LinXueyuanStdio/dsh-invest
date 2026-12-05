@@ -1868,7 +1868,12 @@ export const DICT_EN = {
 
   'executor.page.joinFailed': 'Could not join: the executor session is unavailable or stopped.',
   'executor.page.loading': 'Loading executor session…',
-  'executor.page.loadFailed': 'Could not read the executor session: {error}',
+  'executor.page.readFailedTitle': 'Could not read the executor session',
+  'executor.page.readFailedMissing': 'This executor session does not exist; it may have been deleted.',
+  'executor.page.httpFailed': 'The host returned HTTP {status}.',
+  'executor.page.actionFailedTitle': 'The action did not complete',
+  'executor.page.submitFailed': 'Could not submit the action: {error}',
+  'executor.page.stopFailed': 'Could not stop the session: {error}',
   'executor.page.fallbackNotice': 'The executor session could not be read ({error}); showing the legacy detail.',
   'executor.page.equityFailed': 'Could not read the equity curve (HTTP {status})',
   'executor.orderChart.title': '{instrument} price action',

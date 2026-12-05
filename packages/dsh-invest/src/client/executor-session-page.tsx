@@ -11,7 +11,8 @@ import { ExecutorSessionEquityChart } from './components/session-equity-chart.ts
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
 import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
-import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
+import { ExecutorSessionErrorDialog } from './components/executor-session-error-dialog.tsx';
 import { createBookFeed, createMarketFactsFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
@@ -108,6 +109,27 @@ export function refreshesExecutorSession(action: string): boolean {
   return action.startsWith('executor.') || action.startsWith('session.');
 }
 
+/** `executor-session-api` 的 `call` 在非 2xx 时抛的就是这个形状。 */
+const HTTP_FAILURE = /^executor-session-http-(\d{3})$/;
+
+/**
+ * 把一次请求失败折成用户能读的一句话。
+ *
+ * 接口抛的是 `executor-session-http-<status>` 这种诊断标识，原样塞进弹窗等于让
+ * 用户读代码。网络层的原文（断网、超时）留着 —— 它本来就是人话。
+ * @param reason - 抛出的值。
+ * @param t - 翻译函数。
+ * @param kind - `read` = 读整条会话（404 意味着这条会话不在了）；`action` = 某次写动作。
+ * @returns 一句可直接显示的说明。
+ */
+function failureText(reason: unknown, t: Translate, kind: 'read' | 'action'): string {
+  const raw = reason instanceof Error ? reason.message : String(reason);
+  const status = HTTP_FAILURE.exec(raw)?.[1];
+  if (status === undefined) return raw;
+  if (status === '404' && kind === 'read') return t('executor.page.readFailedMissing');
+  return t('executor.page.httpFailed', { status });
+}
+
 /**
  * 从视图算账户事实（权益、盈亏、持仓市值、起始权益）。
  *
@@ -188,7 +210,14 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   /* 显示偏好是全局的，不跟 session 走；读不到就按默认值开局。 */
   const chatPrefs = useMemo(() => readChatDisplayPrefs(), []);
   const chatPrefsRef = useRef(chatPrefs.prefs);
-  const [error, setError] = useState<string | undefined>(undefined);
+  /*
+   * 两类失败分开存：`readError` 让整页进入「读不到」的兜底态；`actionError`
+   * 只在弹窗里说一句，页面与会话原样留在屏幕上。
+   */
+  const [readError, setReadError] = useState<string | undefined>(undefined);
+  /** 用户关掉读失败弹窗后，页内兜底还留着；下一次读取再失败时重新弹。 */
+  const [readErrorDismissed, setReadErrorDismissed] = useState(false);
+  const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [approvalError, setApprovalError] = useState<ApprovalDecisionError | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -270,7 +299,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
 
   useEffect(() => {
     let alive = true;
-    setError(undefined);
+    setReadError(undefined);
     readExecutorSessionView(executorSessionId).then((next) => {
       if (!alive) return;
       journalWindow.open({ entries: next.activity, hasMore: next.history?.hasMore === true });
@@ -283,7 +312,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
         collapseTiming: chatPrefs.prefs.collapseTiming,
       }));
     }).catch((reason: unknown) => {
-      if (alive) setError(reason instanceof Error ? reason.message : String(reason));
+      if (!alive) return;
+      setReadErrorDismissed(false);
+      setReadError(failureText(reason, translate, 'read'));
     });
     return () => { alive = false; };
   }, [executorSessionId, nonce]);
@@ -470,11 +501,24 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     }
   }, [view, instruments]);
 
-  if (error !== undefined) {
+  if (readError !== undefined) {
+    const retryRead = (): void => { setNonce((value) => value + 1); };
     return (
-      <div className="dsh-invest-executor-session-page-error" role="alert">
-        <p>{translate('executor.page.loadFailed', { error })}</p>
-        <button type="button" onClick={() => setNonce((value) => value + 1)}>{translate('retry')}</button>
+      <div className="dsh-invest-executor-session-error" data-executor-session-error>
+        {/* 弹窗之外留一个同义的入口：关掉弹窗也不会落到一块没有出路的空白上。 */}
+        <div className="dsh-invest-executor-session-error-card">
+          <h2 className="dsh-invest-executor-session-error-title">{translate('executor.page.readFailedTitle')}</h2>
+          <Button variant="primary" onClick={retryRead}>{translate('retry')}</Button>
+        </div>
+        {readErrorDismissed ? null : (
+          <ExecutorSessionErrorDialog
+            t={translate}
+            title={translate('executor.page.readFailedTitle')}
+            message={readError}
+            onClose={() => { setReadErrorDismissed(true); }}
+            onRetry={retryRead}
+          />
+        )}
       </div>
     );
   }
@@ -496,7 +540,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     setBusy(true);
     void submitExecutorSessionAction(executorSessionId, call)
       .then(() => setNonce((value) => value + 1))
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .catch((reason: unknown) => {
+        setActionError(translate('executor.page.submitFailed', { error: failureText(reason, translate, 'action') }));
+      })
       .finally(() => setBusy(false));
   };
   const surfaceView = {
@@ -538,7 +584,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     setBusy(true);
     void controlExecutorSession(executorSessionId, action)
       .then(() => setNonce((value) => value + 1))
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .catch((reason: unknown) => {
+        setActionError(translate('executor.page.stopFailed', { error: failureText(reason, translate, 'action') }));
+      })
       .finally(() => setBusy(false));
   };
   const pickSymbol = (venue: string, current: string, kind: string): Promise<string | undefined> =>
@@ -561,10 +609,15 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       openSession(sessionId);
     };
   /*
+   * 终态会话没有「加入」这回事：service 的 link 对 created/running 以外的会话一律
+   * 返回 false（见 executor-session-service 的 link），留着按钮只会点出一句错误。
+   */
+  const joinable = view.status === 'created' || view.status === 'running';
+  /*
    * 把当前会话接进这条执行会话。HTTP 的 link 对「已经连着」回 404（写侧不重复 opened），
    * 所以失败时重读一次：只要当前会话已经在 sessionIds 里，就当成功，不把重复点击报成错。
    */
-  const onJoinAgentSession = currentSessionId === undefined
+  const onJoinAgentSession = currentSessionId === undefined || !joinable
     ? undefined
     : (): void => {
       setJoining(true);
@@ -576,7 +629,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
             setView(next);
             return;
           }
-          setError(translate('executor.page.joinFailed'));
+          // 只有「加入」这一步失败：会话还在屏幕上，所以只弹一句，不换掉整页。
+          setActionError(translate('executor.page.joinFailed'));
         })
         .finally(() => { setJoining(false); });
     };
@@ -596,6 +650,14 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
     />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} subscribeTicker={factsFeed.subscribeTicker} subscribeMarkPrice={factsFeed.subscribeMarkPrice} subscribeFundingRate={factsFeed.subscribeFundingRate} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+      {actionError === undefined ? null : (
+        <ExecutorSessionErrorDialog
+          t={translate}
+          title={translate('executor.page.actionFailedTitle')}
+          message={actionError}
+          onClose={() => { setActionError(undefined); }}
+        />
+      )}
     </div>
   );
 }

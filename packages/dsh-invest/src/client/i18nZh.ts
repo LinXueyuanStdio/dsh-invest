@@ -1868,7 +1868,12 @@ export const DICT_ZH = {
    */
   'executor.page.joinFailed': '加入失败：执行会话不可用或已经停止。',
   'executor.page.loading': '正在加载执行会话…',
-  'executor.page.loadFailed': '执行会话读取失败：{error}',
+  'executor.page.readFailedTitle': '执行会话读取失败',
+  'executor.page.readFailedMissing': '这条执行会话不存在，可能已被删除。',
+  'executor.page.httpFailed': '宿主返回 HTTP {status}。',
+  'executor.page.actionFailedTitle': '操作没有完成',
+  'executor.page.submitFailed': '提交动作失败：{error}',
+  'executor.page.stopFailed': '停止失败：{error}',
   'executor.page.fallbackNotice': '执行会话读取失败（{error}），当前显示旧详情。',
   'executor.page.equityFailed': '读取权益曲线失败（HTTP {status}）',
   'executor.orderChart.title': '{instrument} 走势',
