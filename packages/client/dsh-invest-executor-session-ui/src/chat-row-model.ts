@@ -568,7 +568,7 @@ function approvalRow(t: Translate, approval: ApprovalView, view: ExecutorSession
     id: `approval:${approval.actionId}`,
     priority: 'high',
     kind: 'approval',
-    time: approval.deadline ?? 0,
+    time: approval.deadline === undefined ? 0 : Math.max(0, approval.deadline - approval.remainingMs),
     title: approval.order === undefined ? t('executor.chat.approval.request') : humanizeOrder(t, approval.order),
     body: approval.reason,
     actionId: approval.actionId,
