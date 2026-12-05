@@ -7,6 +7,8 @@
  * @module dsh-invest/client/chart/prediction-view
  */
 
+import { parseInstrumentRef } from '../../shared/invest/identity.ts';
+
 /** 目录里一条标的的最小形状。 */
 export interface PredictionSymbolRow {
   readonly ticker: string;
@@ -41,9 +43,9 @@ export interface PredictionGroup {
  * 结构化标的会写成 `VENUE:MARKET:TICKER`（`polymarket:prediction:559652`）；
  * 预测历史/目录只认最后一段。
  */
-export function tickerOfChartSymbol(symbol: string): string {
-  const at = symbol.lastIndexOf(':');
-  return (at < 0 ? symbol : symbol.slice(at + 1)).trim();
+export function tickerOfChartSymbol(symbol: string, declared: readonly string[] = ['prediction']): string {
+  const parts = parseInstrumentRef(symbol, declared);
+  return (parts?.ticker ?? symbol).trim();
 }
 
 /** 事件里 market 的身份:`<marketId>.<outcomeIndex>` 的前半段。 */

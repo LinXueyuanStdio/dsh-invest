@@ -38,6 +38,7 @@ describe('venueOfChartSymbol', () => {
     expect(venueOfChartSymbol('POLYMARKET:561974.1')).toBe('polymarket');
     expect(venueOfChartSymbol('BINANCE:BTCUSDT')).toBe('binance');
     expect(venueOfChartSymbol('BTCUSDT')).toBe('');
+    expect(venueOfChartSymbol('CCXT.BYBIT:BTC/USDT:USDT')).toBe('ccxt.bybit');
   });
 });
 
