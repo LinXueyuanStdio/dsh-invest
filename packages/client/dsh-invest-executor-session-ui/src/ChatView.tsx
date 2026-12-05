@@ -154,6 +154,7 @@ const FOLD_CATEGORY_KEY: Readonly<Record<string, string>> = {
   system: 'executor.chat.foldCategory.system',
   executor: 'executor.chat.foldCategory.executor',
   error: 'executor.chat.foldCategory.error',
+  reconcile: 'executor.chat.foldCategory.reconcile',
 };
 
 function ChatHistoryControl({ t, history, onMore, edgeRef, held }: {
@@ -604,7 +605,18 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup, closing: boolean, rowsHidden: boolean): ReactElement => {
     /* 组默认收起只看轮次是否「历史」：跑着的轮次与 next-input 等收的轮次都展开。 */
     const open = closing || isGroupOpen(foldState, group.key, fold.closed && !deferredClosures.has(fold.key));
-    const counts = group.categories.map((entry) => `${t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system')} ${entry.count}`).join(' · ');
+    const actors = group.rows.filter((row) => row.kind !== 'system');
+    const processRows = group.rows.filter((row) => row.kind === 'system');
+    const categoryOf = (row: ChatRow): string => row.event === t('executor.chat.event.reconcile') ? 'reconcile' : row.tone === 'bad' ? 'error' : 'system';
+    const counts = processRows.length > 0
+      ? [...processRows.reduce((map, row) => {
+        const key = categoryOf(row);
+        map.set(key, (map.get(key) ?? 0) + 1);
+        return map;
+      }, new Map<string, number>()).entries()]
+        .map(([category, count]) => `${t(FOLD_CATEGORY_KEY[category] ?? 'executor.chat.foldCategory.system')} ${count}`)
+        .join(' · ')
+      : group.categories.map((entry) => `${t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system')} ${entry.count}`).join(' · ');
     const turnOpen = foldIsOpen(fold);
     const live = turnOpen && !fold.closed && conversation !== undefined
       ? liveProcessOf((group.nodeKeys ?? []).flatMap((key) => {
@@ -612,8 +624,6 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         return node === undefined ? [] : [node];
       }), t)
       : undefined;
-    const actors = group.rows.filter((row) => row.kind !== 'system');
-    const processRows = group.rows.filter((row) => row.kind === 'system');
     return (
       <Fragment key={group.key}>
         {actors.map((row) => (
