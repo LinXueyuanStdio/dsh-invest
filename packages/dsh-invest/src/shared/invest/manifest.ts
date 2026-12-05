@@ -451,6 +451,14 @@ export interface LakeMap {
   readonly marketType: string;
   /** 行情面 ticker → 湖里的 symbol；缺省原样。 */
   readonly ticker?: (ticker: string) => string;
+  /**
+   * 湖里的 symbol → 行情面 ticker；缺省原样。
+   *
+   * 湖按驱动自己的上游写法落盘（币安 `BTCUSDT`），而目录、图表与交易用规范标的
+   * （`BTC/USDT`）。目录把湖名录当第一手来源，缺了这条反变换，同一只标的会以两种
+   * ticker 各占一行 —— overlay 按 ticker 精确匹配，provider 的规范行整批被丢掉。
+   */
+  readonly canonical?: (symbol: string) => string;
 }
 
 /** 长任务切面：`create()` 返回一个驱动，生命周期归湖同步器。 */

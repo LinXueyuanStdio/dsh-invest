@@ -224,7 +224,11 @@ function lakeSource(
       const rows = await lakeIndex({ venue: map.venue, marketType: map.marketType });
       if (rows === undefined || rows.length === 0) throw new Error('湖名录为空');
       const mapped: CatalogRow[] = rows.map((row) => {
-        const ticker = decodeLakeTicker(row.symbol);
+        const decoded = decodeLakeTicker(row.symbol);
+        // 湖存的是驱动自己的上游写法；目录必须用行情面的规范 ticker，否则和
+        // provider 的行对不上（overlay 按 ticker 匹配）。
+        const canonical = map.canonical?.(decoded).trim();
+        const ticker = canonical === undefined || canonical === '' ? decoded : canonical;
         const parts = splitCatalogSymbol(ticker, row.name, assetClass);
         return {
           ticker,
