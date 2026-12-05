@@ -8,26 +8,20 @@
  */
 
 /**
- * 6 位 A 股代码 → 腾讯 A 股 venue。
+ * 6 位 A 股代码 → 可打开的标的。
  *
- * `market` 来自同花顺行（`sh` / `sz`），比代码前缀更可信；缺省时按代码段推。
- * 用腾讯而不是东财：详情页的 K 线走 `history`，腾讯的 fqkline 比东财 push2his
- * 稳定；详情 tab 的东财 dataset 由核心的 `eastmoneyStockOf` 从同一个 id 归一。
+ * `market` 来自同花顺行（`sh` / `sz` / `bj`）。有它就拼 `tencent:<交易所><code>`
+ * （腾讯的 fqkline 比东财 push2his 稳定，详情 tab 的东财 dataset 由核心归一）；
+ * **没有就不猜交易所**，返回裸代码，由核心按目录解析成真实 venue + ticker。
  * @param code - 6 位代码。
  * @param market - 上游给的交易所。
- * @returns `tencent:{sh,sz,bj}<code>`；不是 6 位代码时 undefined。
+ * @returns `tencent:<exchange><code>`、裸代码，或 undefined（不是 6 位代码）。
  */
 export function aShareInstrumentOf(code: string, market?: string): string | undefined {
   const text = code.trim();
   if (!/^\d{6}$/.test(text)) return undefined;
-  const exchange = market === 'sh' || market === 'sz'
-    ? market
-    : text.startsWith('92') || /^[48]/.test(text)
-      ? 'bj'
-      : /^[569]/.test(text)
-        ? 'sh'
-        : 'sz';
-  return `tencent:${exchange}${text}`;
+  const exchange = market === 'sh' || market === 'sz' || market === 'bj' ? market : undefined;
+  return exchange === undefined ? text : `tencent:${exchange}${text}`;
 }
 
 /**
@@ -41,13 +35,16 @@ const STABLE_SYMBOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * CoinGecko 币种符号 → Binance 现货对。
+ * CoinGecko 币种符号 → 可打开的标的。
  *
- * @param symbol - 上游的小写币种代码（如 `btc`）。
- * @returns `binance:BTCUSDT`；符号不合法或是计价币时 undefined。
+ * 只返回**裸符号**（`BTC`）：币种对哪家交易所有、计价币是不是 USDT，CoinGecko
+ * 的排行行回答不了，所以不在这里拼 `binance:BTCUSDT` —— 由核心按目录解析。
+ * 计价币本身（USDT/USDC…）不是可画的标的，返回 undefined。
+ * @param symbol - 上游的币种代码（如 `btc`）。
+ * @returns 裸符号；不合法或是计价币时 undefined。
  */
 export function cryptoInstrumentOf(symbol: string): string | undefined {
   const text = symbol.trim().toUpperCase();
   if (!/^[A-Z0-9]{2,15}$/.test(text) || STABLE_SYMBOLS.has(text)) return undefined;
-  return `binance:${text}USDT`;
+  return text;
 }

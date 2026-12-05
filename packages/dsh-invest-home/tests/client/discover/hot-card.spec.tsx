@@ -56,8 +56,8 @@ function hotData(): HomeCardData {
     asOf: Date.now(),
     value: {
       items: [
-        { ticker: '002242', name: '九阳股份', rank: 1, changePct: 3.71, reason: '小家电板块反弹' },
-        { ticker: '600410', name: '华胜天成', rank: 2, changePct: -7.21 },
+        { ticker: '002242', name: '九阳股份', market: 'sz', rank: 1, changePct: 3.71, reason: '小家电板块反弹' },
+        { ticker: '600410', name: '华胜天成', market: 'sh', rank: 2, changePct: -7.21 },
       ],
     },
   };

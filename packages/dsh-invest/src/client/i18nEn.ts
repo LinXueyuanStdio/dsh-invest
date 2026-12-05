@@ -23,6 +23,7 @@ export const DICT_EN = {
   'nav.chart': 'Chart',
   'nav.chartQuick': 'Switch chart',
   'nav.chartQuickNoOpen': 'No open charts',
+  'detail.resolveFailed': 'No source covers "{symbol}" in the instrument catalog.',
   'detail.tab.depth': 'Depth',
   'detail.tab.news': 'News',
   'detail.tab.announcements': 'Filings',

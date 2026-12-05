@@ -311,3 +311,67 @@ export async function loadSymbolQuotes(
   }
   return out;
 }
+
+/** 一次「按符号找可打开的标的」的结果。 */
+export interface ResolvedListing {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+  readonly name?: string;
+}
+
+/** 这些目录行不是可画的标的（指数/板块有自己的模板与数据面）。 */
+const NON_TARGET_TYPES: ReadonlySet<string> = new Set(['index', 'board', 'market']);
+
+/**
+ * 比较键：去掉分隔符与交易所前缀后的大写串（`sh600519` → `600519`、
+ * `BTC/USDT` → `BTCUSDT`）。
+ */
+function listingKey(text: string): string {
+  return text.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(?:SH|SZ|BJ)(?=\d{6}$)/, '');
+}
+
+/**
+ * 按符号在目录里找一个最像的标的（首页排行榜的点击解析）。
+ *
+ * 排行行只有「代码/币种符号」，没有 venue；这里让**目录**回答它落在哪个场上，
+ * 而不是调用方按代码段或 `USDT` 后缀猜。匹配按「归一后的 ticker 完全相等 >
+ * base 完全相等 > 前缀」，同分时优先现货交易所；找不到就返回 undefined（调用方
+ * 说「未覆盖」）。
+ * @param symbol - 排行行里的代码/符号。
+ * @param api - 目录端口（测试可注入）。
+ * @returns venue + ticker + 可选 market；找不到时 undefined。
+ */
+export async function resolveSymbolListing(
+  symbol: string,
+  api: SymbolCatalogPort = createSymbolCatalogApi(),
+): Promise<ResolvedListing | undefined> {
+  const wanted = listingKey(symbol);
+  if (wanted === '') return undefined;
+  const result = await api.catalogSearch(symbol.trim(), 20, 0);
+  if (!result.ok) return undefined;
+  const scored = result.rows
+    .filter((row) => !NON_TARGET_TYPES.has(row.type ?? ''))
+    .flatMap((row) => {
+      const key = listingKey(row.ticker);
+      const base = listingKey(row.base ?? '');
+      let score = 0;
+      if (key === wanted) score += 100;
+      else if (base === wanted) score += 60;
+      else if (key.startsWith(wanted)) score += 20;
+      else if (base.startsWith(wanted)) score += 10;
+      if (score === 0) return [];
+      // 同分时优先现货交易所：永续的名字相同，但入门标的应该是现货。
+      if (row.venue.startsWith('binance') || row.venue === 'tencent' || row.venue.startsWith('eastmoney.')) score += 5;
+      return [{ row, score }];
+    })
+    .sort((left, right) => right.score - left.score);
+  const best = scored[0];
+  if (best === undefined) return undefined;
+  return {
+    venue: best.row.venue,
+    ticker: best.row.ticker,
+    ...(best.row.market === undefined ? {} : { market: best.row.market }),
+    ...(best.row.name === undefined ? {} : { name: best.row.name }),
+  };
+}

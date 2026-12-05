@@ -21,6 +21,7 @@ export const DICT_ZH = {
   'nav.chart': '图表',
   'nav.chartQuick': '切换图表',
   'nav.chartQuickNoOpen': '没有打开的图表',
+  'detail.resolveFailed': '在标的目录里找不到「{symbol}」，可能没有数据源覆盖它。',
   'detail.tab.depth': '盘口',
   'detail.tab.news': '资讯',
   'detail.tab.announcements': '公告',

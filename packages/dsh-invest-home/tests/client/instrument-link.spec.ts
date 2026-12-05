@@ -6,13 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { aShareInstrumentOf, cryptoInstrumentOf } from '../../src/client/instrument-link.ts';
 
 describe('aShareInstrumentOf', () => {
-  it('上游 market 优先,缺省按代码段推', () => {
+  it('上游 market 有就拼腾讯 id，没有就给裸代码让核心解析', () => {
     expect(aShareInstrumentOf('600519', 'sh')).toBe('tencent:sh600519');
     expect(aShareInstrumentOf('000001', 'sz')).toBe('tencent:sz000001');
-    expect(aShareInstrumentOf('600519')).toBe('tencent:sh600519');
-    expect(aShareInstrumentOf('000001')).toBe('tencent:sz000001');
-    expect(aShareInstrumentOf('920001')).toBe('tencent:bj920001');
-    expect(aShareInstrumentOf('830001')).toBe('tencent:bj830001');
+    expect(aShareInstrumentOf('920001', 'bj')).toBe('tencent:bj920001');
+    // 缺 market 时不按代码段猜交易所：交给核心的目录解析。
+    expect(aShareInstrumentOf('600519')).toBe('600519');
+    expect(aShareInstrumentOf('920001')).toBe('920001');
   });
 
   it('不是 6 位代码时不猜', () => {
@@ -23,9 +23,9 @@ describe('aShareInstrumentOf', () => {
 });
 
 describe('cryptoInstrumentOf', () => {
-  it('币种符号 → Binance USDT 现货对', () => {
-    expect(cryptoInstrumentOf('btc')).toBe('binance:BTCUSDT');
-    expect(cryptoInstrumentOf(' eth ')).toBe('binance:ETHUSDT');
+  it('币种符号 → 裸符号，交易对由目录解析', () => {
+    expect(cryptoInstrumentOf('btc')).toBe('BTC');
+    expect(cryptoInstrumentOf(' eth ')).toBe('ETH');
   });
 
   it('计价币与非法符号不拼', () => {

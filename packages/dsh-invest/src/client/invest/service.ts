@@ -26,7 +26,7 @@ import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
-import type { SymbolKey } from '../../shared/invest/identity.ts';
+import { parseInstrument, symbolOfInstrument, type SymbolKey } from '../../shared/invest/identity.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
@@ -183,6 +183,15 @@ export interface InvestWorkbenchOptions {
   readonly portfolios?: InvestPortfoliosApi;
   /** 自选文档订阅面；不传时 `ctx.invest.watchlistDocument` 缺席（自选回退轮询）。 */
   readonly watchlistDocument?: InvestWatchlistDocumentApi;
+  /**
+   * 只有标的符号、没有 venue 时，按目录解析成可打开的标的。
+   *
+   * 首页排行榜的行只有代码/币种符号；由目录回答它落在哪个场上，调用方不再按
+   * 代码段或 `USDT` 后缀猜。缺席时退回「按原串直接打开」的旧行为。
+   */
+  readonly resolveInstrument?: (symbol: string) => Promise<{ readonly venue: string; readonly ticker: string; readonly market?: string } | undefined>;
+  /** 解析失败（目录里找不到）：调用方据此提示「未覆盖」。 */
+  readonly onResolveInstrumentFailed?: (symbol: string) => void;
   /** 行情历史面；不传时 `ctx.invest.history` 缺席（子插件保留自己的载荷缓存）。 */
   readonly history?: InvestHistoryApi;
 }
@@ -422,23 +431,52 @@ export function createInvestWorkbenchService(
       if (options.pages === undefined) return false;
       const input = typeof target === 'string' ? { instrumentId: target } : target;
       const displayName = input.name ?? name;
-      try {
-        options.pages.open({
-          kind: 'instrument',
-          params: {
-            instrumentId: input.instrumentId,
-            ...(input.venue === undefined ? {} : { venue: input.venue }),
-            ...(input.ticker === undefined ? {} : { ticker: input.ticker }),
-            ...(input.market === undefined ? {} : { market: input.market }),
-            ...(template === undefined ? {} : { template }),
-            ...(displayName === undefined ? {} : { name: displayName }),
-          },
-          title: displayName ?? input.instrumentId,
+      const open = (one: typeof input, resolvedTicker?: string): boolean => {
+        const instrumentId = resolvedTicker === undefined
+          ? one.instrumentId
+          : symbolOfInstrument({ venue: one.venue ?? '', ticker: resolvedTicker, ...(one.market === undefined ? {} : { market: one.market }) });
+        try {
+          options.pages!.open({
+            kind: 'instrument',
+            params: {
+              instrumentId,
+              ...(one.venue === undefined ? {} : { venue: one.venue }),
+              ...(one.ticker === undefined ? {} : { ticker: one.ticker }),
+              ...(one.market === undefined ? {} : { market: one.market }),
+              ...(template === undefined ? {} : { template }),
+              ...(displayName === undefined ? {} : { name: displayName }),
+            },
+            title: displayName ?? instrumentId,
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      /*
+       * 只有符号（没有 venue、也没有 `VENUE:` 形状）时先按目录解析：排行行的
+       * 「币种符号 / 6 位代码」不该由调用方猜成某家交易所的写法。
+       */
+      const needsResolve = input.venue === undefined && parseInstrument(input.instrumentId) === undefined;
+      if (!needsResolve || options.resolveInstrument === undefined) return open(input);
+      void options.resolveInstrument(input.instrumentId)
+        .then((resolved) => {
+          if (resolved === undefined) {
+            options.onResolveInstrumentFailed?.(input.instrumentId);
+            return;
+          }
+          open({
+            ...input,
+            venue: resolved.venue,
+            ticker: resolved.ticker,
+            ...(resolved.market === undefined ? {} : { market: resolved.market }),
+          }, resolved.ticker);
+        })
+        .catch((error: unknown) => {
+          warn(`打开标的失败（解析 ${input.instrumentId} 时抛错）: ${describeError(error)}`);
+          options.onResolveInstrumentFailed?.(input.instrumentId);
         });
-        return true;
-      } catch {
-        return false;
-      }
+      return true;
     },
     registerWindowType: (descriptor) => windowTypes.register(descriptor),
     registerWidget: (descriptor) => widgets.register(descriptor),
