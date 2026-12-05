@@ -54,7 +54,7 @@ test.describe('首次引导', () => {
     await expect(narrow.locator('[data-market="cn"]')).toBeVisible();
   });
 
-  test('开始引导后要么预填进 composer，要么给出可复制的兜底', async ({ page }) => {
+  test('选完模板卡后要么预填进 composer，要么给出可复制的兜底', async ({ page }) => {
     await forgetOnboarding();
     await openChart(page, { suppressOnboarding: false });
     const onboarding = onboardingPage(page);
@@ -63,23 +63,28 @@ test.describe('首次引导', () => {
     await onboarding.locator('[data-market="cn"]').click();
     await onboarding.getByTestId('onboarding-start').click();
 
+    // 「开始引导」先把用户带到模板卡；预填发生在点卡之后。
+    const templates = onboarding.getByTestId('onboarding-templates');
+    await expect(templates).toBeVisible({ timeout: 10_000 });
+    await templates.getByTestId('onboarding-template-chart').click();
+
     const composer = page.locator('[data-input-scroll] [contenteditable="true"]').first();
     const fallback = page.getByText(/会话已经打开，但引导内容没有自动填进输入框|The conversation opened, but the guide text did not land/);
     await expect(composer).toBeVisible({ timeout: 30_000 });
 
-    // 两条合法结局：prompt 真的进了输入框，或者页面给出可复制的兜底。
+    // 两条合法结局：模板 prompt 真的进了输入框，或者页面给出可复制的兜底。
     await expect.poll(async () => {
-      const landed = ((await composer.textContent()) ?? '').includes('dsh-invest-onboarding');
+      const landed = ((await composer.textContent()) ?? '').includes('BB + MACD');
       return landed || await fallback.count() > 0;
     }, { timeout: 20_000 }).toBe(true);
 
     if (await fallback.count() > 0) {
       const textarea = page.locator('.dsh-invest-onboarding-fallback-text');
-      await expect(textarea).toHaveValue(/dsh-invest-onboarding/);
+      await expect(textarea).toHaveValue(/BB \+ MACD/);
       await onboarding.getByRole('button', { name: /完成|Done/ }).click();
       await expect(onboarding).toBeHidden();
     } else {
-      await expect(composer).toContainText('dsh-invest-onboarding');
+      await expect(composer).toContainText('BB + MACD');
     }
 
     // 两种结局都会写 started（兜底由用户点「完成」确认），刷新后不再出现。

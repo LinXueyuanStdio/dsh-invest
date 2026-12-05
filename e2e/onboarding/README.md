@@ -8,7 +8,7 @@
 
 | 文件 | 入口 | 钉住什么 |
 |---|---|---|
-| `01-first-run.spec.ts` | 右侧栏 tab（`openChart`） | tab 在 1440 只有 ~670（窄档）：首开是页面栈整页；市场可选；header 返回后刷新不再弹；390 仍是整页；「开始引导」要么预填 composer，要么给可复制兜底 |
+| `01-first-run.spec.ts` | 右侧栏 tab（`openChart`） | tab 在 1440 只有 ~670（窄档）：首开是页面栈整页；市场可选；header 返回后刷新不再弹；390 仍是整页；「开始引导」进模板卡，点卡后要么预填 composer，要么给可复制兜底 |
 | `02-left-panel-first-run.spec.ts` | 左栏 `sidebar.panellist` 的「投资」 | 中间整页 >720（宽档）时仍是 Modal 首跑弹窗；`pinToSidebar` 默认入口能看到引导；Esc 关掉后刷新再进不再弹 |
 | `03-mobile-pager.spec.ts` | 右侧栏 tab（390px，`hasTouch`） | 窄档是页面栈整页（不是弹窗）：三步分页、正文上下滚动、320/横屏/平板无横向溢出 |
 

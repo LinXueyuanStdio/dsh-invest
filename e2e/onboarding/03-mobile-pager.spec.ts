@@ -89,6 +89,16 @@ test.describe('首次引导（窄屏整页）', () => {
     await expect(onboarding.getByTestId('onboarding-next')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('onboarding-mobile-390-step3.png') });
 
+    // 问卷之后是模板卡：窄档里同样整屏可点，不横向溢出。
+    await onboarding.getByTestId('onboarding-start').click();
+    const templates = onboarding.getByTestId('onboarding-templates');
+    await expect(templates).toBeVisible();
+    await expect(templates.getByTestId('onboarding-template-watch')).toBeVisible();
+    expect((await measure(page)).pageOverflowX).toBe(0);
+    await page.screenshot({ path: testInfo.outputPath('onboarding-mobile-templates.png') });
+    await templates.getByTestId('onboarding-templates-back').click();
+    await expect(step(2)).toBeVisible();
+
     await onboarding.getByTestId('onboarding-back').click();
     await expect(step(1)).toBeVisible();
 

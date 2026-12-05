@@ -36,6 +36,24 @@ describe('全局引导状态', () => {
       .toBeUndefined();
   });
 
+  it('模板卡逐次累加、去重；后续 started 不会冲掉已跑过的卡', async () => {
+    const root = await dir();
+    const store = createOnboardingStore({ dir: root, now: () => new Date('2026-11-18T00:00:00.000Z') });
+    await store.writeOnboarding({ status: 'started', answers: { markets: ['crypto'], goal: 'paper-trade' }, templates: ['paper'] });
+    const second = await store.writeOnboarding({ status: 'started', answers: { markets: ['crypto'], goal: 'research' }, templates: ['chart', 'paper'] });
+    expect(second.templates).toEqual(['paper', 'chart']);
+    expect((await store.readOnboarding()).templates).toEqual(['paper', 'chart']);
+    /* 没有任何 templates 的写入也保留历史。 */
+    const third = await store.writeOnboarding({ status: 'dismissed' });
+    expect(third.templates).toEqual(['paper', 'chart']);
+  });
+
+  it('认不出的模板卡在读入时丢掉', () => {
+    expect(normalizeOnboardingState({ version: 1, status: 'started', templates: ['paper', 'nope'] }).templates)
+      .toEqual(['paper']);
+    expect(normalizeOnboardingState({ version: 1, status: 'started', templates: [] }).templates).toBeUndefined();
+  });
+
   it('写入只接受 started / dismissed', async () => {
     const root = await dir();
     const store = createOnboardingStore({ dir: root });

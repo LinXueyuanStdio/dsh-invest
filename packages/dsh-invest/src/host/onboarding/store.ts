@@ -22,16 +22,18 @@ import {
   normalizeProfile,
   type InvestmentProfile,
   type OnboardingState,
+  type OnboardingTemplate,
 } from '../../shared/onboarding.ts';
 
 /** 存储面。host 路由与宿主动作共用这一份。 */
 export interface OnboardingStore {
   /** 读引导状态；缺文件/坏文件都是 `new`。 */
   readOnboarding(): Promise<OnboardingState>;
-  /** 写一次状态变更；只接受 `started` / `dismissed`。 */
+  /** 写一次状态变更；只接受 `started` / `dismissed`。`templates` 与存档合并。 */
   writeOnboarding(input: {
     status: 'started' | 'dismissed';
     answers?: OnboardingState['answers'];
+    templates?: readonly OnboardingTemplate[];
   }): Promise<OnboardingState>;
   /** 读画像；缺文件/坏文件都是 `undefined`。 */
   readProfile(): Promise<InvestmentProfile | undefined>;
@@ -97,6 +99,16 @@ async function readJson(file: string, warn: (message: string) => void): Promise<
   }
 }
 
+/** 合并模板卡：存档在前，新点击的追加；去重。 */
+function mergeTemplates(
+  previous: readonly OnboardingTemplate[] | undefined,
+  next: readonly OnboardingTemplate[] | undefined,
+): OnboardingTemplate[] | undefined {
+  const out: OnboardingTemplate[] = [...(previous ?? [])];
+  for (const one of next ?? []) if (!out.includes(one)) out.push(one);
+  return out.length === 0 ? undefined : out;
+}
+
 /**
  * 造一份全局状态存储。
  * @param options - 目录、时钟与诊断出口。
@@ -121,11 +133,18 @@ export function createOnboardingStore(options: OnboardingStoreOptions): Onboardi
       if (input.answers !== undefined && answers === undefined) {
         throw new TypeError('onboarding answers 不合法');
       }
+      /*
+       * 模板卡是逐次点出来的事实，不是这次请求的全部：每次写入都与存档取并集，
+       * 否则「开始引导」那次 started 会把上一张卡的记录冲掉。
+       */
+      const previous = normalizeOnboardingState(await readJson(onboardingFile, warn));
+      const templates = mergeTemplates(previous.templates, input.templates);
       const state: OnboardingState = {
         version: 1,
         status: input.status,
         at: now().toISOString(),
         ...(answers === undefined ? {} : { answers }),
+        ...(templates === undefined ? {} : { templates }),
       };
       await writeJsonAtomic(onboardingFile, state);
       return state;

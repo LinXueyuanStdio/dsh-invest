@@ -22,6 +22,12 @@ export const ONBOARDING_GOALS = ['watch', 'research', 'paper-trade', 'browse'] a
 /** 目标 id。 */
 export type OnboardingGoal = (typeof ONBOARDING_GOALS)[number];
 
+/** 问卷之后可一键执行的模板卡 id。 */
+export const ONBOARDING_TEMPLATES = ['watch', 'paper', 'chart'] as const;
+
+/** 模板卡 id。 */
+export type OnboardingTemplate = (typeof ONBOARDING_TEMPLATES)[number];
+
 /** 引导状态。只有 `new` 会自动弹窗。 */
 export type OnboardingStatus = 'new' | 'started' | 'dismissed';
 
@@ -39,6 +45,8 @@ export interface OnboardingState {
   readonly at?: string;
   /** 用户从弹窗里选的内容；跳过/没走完时缺席。 */
   readonly answers?: OnboardingAnswers;
+  /** 用户点过的模板卡（去重、按首次点击顺序）；重开问卷时用来标「已跑过」。 */
+  readonly templates?: OnboardingTemplate[];
 }
 
 /** 画像里的经验档。 */
@@ -77,6 +85,7 @@ export interface InvestmentProfile {
 }
 
 const MARKET_SET = new Set<string>(ONBOARDING_MARKETS);
+const TEMPLATE_SET = new Set<string>(ONBOARDING_TEMPLATES);
 const GOAL_SET = new Set<string>(ONBOARDING_GOALS);
 const EXPERIENCE_SET = new Set<string>(PROFILE_EXPERIENCES);
 const HORIZON_SET = new Set<string>(PROFILE_HORIZONS);
@@ -127,12 +136,25 @@ export function normalizeOnboardingState(raw: unknown): OnboardingState {
   if (status !== 'started' && status !== 'dismissed') return { version: 1, status: 'new' };
   const at = nonEmptyText(raw['at']);
   const answers = normalizeOnboardingAnswers(raw['answers']);
+  const templates = templatesOf(raw['templates']);
   return {
     version: 1,
     status,
     ...(at === undefined ? {} : { at }),
     ...(answers === undefined ? {} : { answers }),
+    ...(templates === undefined ? {} : { templates }),
   };
+}
+
+/** 把任意输入收窄成模板卡列表：认不出的丢掉、去重；空表 undefined。 */
+function templatesOf(value: unknown): OnboardingTemplate[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: OnboardingTemplate[] = [];
+  for (const one of value) {
+    if (typeof one !== 'string' || !TEMPLATE_SET.has(one)) continue;
+    if (!out.includes(one as OnboardingTemplate)) out.push(one as OnboardingTemplate);
+  }
+  return out.length === 0 ? undefined : out;
 }
 
 /**

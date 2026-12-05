@@ -11,10 +11,12 @@
 import {
   ONBOARDING_GOALS,
   ONBOARDING_MARKETS,
+  ONBOARDING_TEMPLATES,
   normalizeProfile,
   type InvestmentProfile,
   type OnboardingAnswers,
   type OnboardingStatus,
+  type OnboardingTemplate,
 } from '../shared/onboarding.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
@@ -23,6 +25,8 @@ import type { FetchLike, FetchResponseLike } from './shell.ts';
 export interface OnboardingSnapshot {
   readonly status: OnboardingStatus;
   readonly answers?: OnboardingAnswers;
+  /** 点过的模板卡；重开问卷时用来标「已跑过」。 */
+  readonly templates?: readonly OnboardingTemplate[];
   readonly skill: 'registered' | 'unavailable';
   /** 已经落盘的画像（重新引导时用它跳过问卷）。 */
   readonly profile?: InvestmentProfile;
@@ -31,7 +35,11 @@ export interface OnboardingSnapshot {
 /** 客户端面。 */
 export interface OnboardingApi {
   read(): Promise<OnboardingSnapshot>;
-  update(input: { status: 'started' | 'dismissed'; answers?: OnboardingAnswers }): Promise<void>;
+  update(input: {
+    status: 'started' | 'dismissed';
+    answers?: OnboardingAnswers;
+    templates?: readonly OnboardingTemplate[];
+  }): Promise<void>;
   /** 整份替换画像（设置页的「编辑画像」）。 */
   writeProfile(profile: InvestmentProfile): Promise<InvestmentProfile>;
 }
@@ -55,11 +63,16 @@ function snapshotOf(body: unknown): OnboardingSnapshot {
     && (ONBOARDING_GOALS as readonly string[]).includes(answersRaw['goal'])
     ? answersRaw['goal'] as typeof ONBOARDING_GOALS[number]
     : undefined;
+  const templates = Array.isArray(body['templates'])
+    ? body['templates'].filter((one): one is OnboardingTemplate =>
+      typeof one === 'string' && (ONBOARDING_TEMPLATES as readonly string[]).includes(one))
+    : undefined;
   return {
     status: status === 'started' || status === 'dismissed' ? status : 'new',
     ...(markets === undefined || markets.length === 0 || goal === undefined
       ? {}
       : { answers: { markets, goal } }),
+    ...(templates === undefined || templates.length === 0 ? {} : { templates }),
     skill: body['skill'] === 'registered' ? 'registered' : 'unavailable',
     ...(normalizeProfile(body['profile']) === undefined ? {} : { profile: normalizeProfile(body['profile']) }),
   };

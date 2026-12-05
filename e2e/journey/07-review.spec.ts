@@ -40,10 +40,16 @@ test.describe('US-47 复盘', () => {
     await expect(shell).toBeVisible({ timeout: 40_000 });
     await expect(page.locator('[data-view-tab]')).toHaveCount(5);
 
-    // 交易详情：权益与空曲线说明。
+    // 交易详情：权益数字 + 权益卡要么画曲线、要么说明为什么画不出来。
     await page.locator('[data-view-tab="trade"]').click();
     await expect(shell).toContainText(/组合权益|Portfolio equity/);
-    await expect(shell).toContainText(/至少需要两个|At least two samples/);
+    await expect(page.locator('[data-kpi="equity"]')).toContainText(/\d/);
+    const curve = page.locator('[data-testid="session-equity-canvas"]');
+    const emptyCurve = shell.getByText(/至少需要两个采样点|At least two samples/);
+    await expect.poll(
+      async () => (await curve.isVisible().catch(() => false)) || (await emptyCurve.count()) > 0,
+      { timeout: 20_000 },
+    ).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('journey-review-trade.png'), fullPage: true });
 
     // 订单历史：没有订单时给下一步，而不是空白表。

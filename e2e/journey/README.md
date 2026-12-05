@@ -17,8 +17,8 @@
 | `07-review.spec.ts` | 从策略列表打开 paper 会话 → 交易详情 / 订单历史 / 成交历史 | 权益与「至少需要两个样本」的曲线说明；订单/成交空态都有下一步；不是空白表 | `journey-review-trade.png`、`journey-review-orders.png`、`journey-review-fills.png` |
 | `08-hot-list.spec.ts` | 首页「热榜」→ 快速连切到最远的类目再切回 | 只预取相邻类目时，快速切换的落点仍有行 / 可见加载标签 / 可重试失败说明之一；不是空卡，也没有「数据面未就绪」这种内部词 | `journey-ranking.png` |
 | `09-template-watch.spec.ts` **（fixme）** | 首跑 → 选 cn/watch → 模板卡「盯住一只票」→ 600519 日线 + MA → 我的 → 自动化任务 | 价格触发器「等待中」；`onboarding.json` 的 `templates` 记住已跑过的卡 | `journey-template-watch.png` |
-| `10-template-paper.spec.ts` **（fixme）** | 首跑 → 选 crypto/paper-trade → 模板卡「先纸面盘跑一周」→ paper 会话 | 会话运行中，`.dsh/invest/strategies/<slug>/sessions/<slug>/` 落盘 | `journey-template-paper.png` |
-| `11-template-chart.spec.ts` **（fixme）** | 首跑 → 选 crypto/research → 模板卡「一句话出图」→ BB + MACD + 画线 | `chart.json` 里有两条指标与一条画线 | `journey-template-chart.png` |
+| `10-template-paper.spec.ts` | 首跑 → 选 crypto/paper-trade → 模板卡「先纸面盘跑一周」→ 发送 → paper 会话 | 会话运行中、交易页有权益；`sessions.sqlite` 里那条会话是 paper、绑着 agent 建的策略（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-paper.png` |
+| `11-template-chart.spec.ts` | 首跑 → 选 crypto/research → 模板卡「一句话出图」→ 发送 → BB + MACD + 画线 | `chart.json` 里有两条指标与一条画线（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-chart.png` |
 | `12-paper-trading.spec.ts` | 新建策略 → 策略行的「执行会话」→ 选 Binance 现货模拟盘、起始资金 10000、完全权限 → 启动 → 票据里按市价买入 0.001 BTC/USDT → 看持仓/权益/敞口 → 用持仓的「平仓」市价卖出 → 复盘订单与成交 → 停会话 | 买入后持仓是 0.001 BTC/USDT、权益仍是 10000 附近、敞口不是 0；卖出后持仓空态、敞口 0.00%、订单与成交各两条；会话库里的头是 paper、两笔 `fill/fill` 已落盘 | `us52-holding.png`、`us52-equity.png`、`us52-orders.png`、`us52-fills.png`、`us52-stopped.png` |
 | `13-workbench-states.spec.ts` | 两条：① 两执行器会话的 dock/执行器/账户/五个视图/聊天模式；② 单执行器 perp 票据的七种订单类型、买卖、只减仓、止盈止损、校验、待审批→批准/拒绝 | 执行器 all 行的 indeterminate/checked/selectionCleared；multi-executor prompt；账户筛选的 no-account 空态；三档聊天模式与折叠时机的 localStorage；七种类型的字段与 submit 禁用/启用；审批卡 pending/approved/rejected | `us53-multi-executor.png`、`us53-perp-ticket.png`、`us53-ticket-types.png`、`us53-approval.png`、`us53-approved.png` |
 
@@ -62,15 +62,19 @@ DSH_E2E_GREP='US-44' pnpm run e2e:run
 需要公网（Binance / 腾讯 / 新浪的行情），Viben 的 tab 走 `e2e/fixtures/mock-viben.mjs`。
 `07` 用 host 路由种一条 paper 执行会话（创建轨迹由 05/06 覆盖），不需要真实模型凭据。
 
+`10`/`11` 的模板卡只把 prompt 预填进输入框，发送之后的 agent 回合走脚本化模型：
+跑这两条（或整条套件）时带 `DSH_E2E_SCRIPTED_MODEL=1`，CI 的 journey 套件已带；
+没有这个变量时它们自己 skip。
+
 ## 已知边界
 
-- `09`–`11` 是营销漏斗三张模板卡的验收故事，当前标成 `fixme`：引导页第三屏、`templates`
-  状态、价格触发器与「写指标脚本」的脚本化模型回合都还没实现。等对应实现落地后去掉
-  `fixme`，它们就是 `e2e/journey` 里的可跑故事。
+- `09` 还是 `fixme`：第三屏模板卡、`templates` 状态与预填都已落地，缺的是单标的
+  「跌穿现价 3%」价格触发器（schedule 的内置处理器只剩事件订阅）。触发器落地后去掉
+  `fixme`，它就是可跑的验收故事。
 
 - 「装包」本身由 `scripts/e2e.mjs` 的 `dsh plugin add` 完成；`01` 钉的是装完后的
   可观察结果（入口、七个页面、health），不是再点一遍安装。
-- 首跑引导里的「开始引导」会打开一条 agent 会话；这条故事只验 UI 的引导与关闭，
-  不验模型对话（需要脚本化模型的 agent 故事在 `e2e/packages/executor-session/08-agent-led-trading.spec.ts`）。
+- 首跑引导里的「开始引导」只把用户带到模板卡；点卡才开 agent 会话并预填 prompt。
+  `02` 只验问卷与关闭，不验模型对话。
 - 行情失败时首页/图表会落到各自的错误态；这套故事不注入失败时序，失败分支由各包的
   vitest 覆盖。

@@ -3,15 +3,10 @@
  *
  * 需求文档：dsh-invest-marketing/vault/Campaigns/首跑漏斗：引导页与三个模板场景.md
  *
- * 这条故事目前是 `fixme`。缺三块实现：
- *   1. 引导页第三屏三张模板卡（合同：`onboarding-templates` /
- *      `onboarding-template-watch`，`OnboardingState.templates` 记录已跑过的卡）；
- *   2. 卡片经 `uiWorkspace.startSession` 预填模板 prompt；
- *   3. 按「标的 + 跌穿现价 3%」建价格触发器 —— 现有 `market.alert` 只是工作日
- *      每 15 分钟扫一次自选，没有单标的阈值。
- *
- * 落地后去掉 `fixme`，这条就是验收：cn 画像 → 600519 日线 + 一条 MA，
- * 「我的 → 自动化任务」多一条等待中的触发器。
+ * 这条故事还是 `fixme`：模板卡与预填已经落地（见 US-50/US-51），缺的是
+ * 「按标的 + 跌穿现价 3%」的价格触发器 —— schedule 的内置处理器只剩 `event-alert`
+ * （事件订阅），没有单标的阈值。触发器落地后去掉 `fixme`，这条就是验收：
+ * cn 画像 → 600519 日线 + 一条 MA，「我的 → 自动化任务」多一条等待中的触发器。
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';

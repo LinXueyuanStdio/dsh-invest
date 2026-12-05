@@ -1689,6 +1689,7 @@ async function onboardingBody(
   return {
     status: state.status,
     ...(state.answers === undefined ? {} : { answers: state.answers }),
+    ...(state.templates === undefined ? {} : { templates: state.templates }),
     skill: extras?.skillAvailable?.() === true ? 'registered' : 'unavailable',
     ...(profile === undefined ? {} : { profile }),
   };
@@ -1775,10 +1776,17 @@ async function writeOnboarding(
     return;
   }
   const answers = input['answers'] as import('./shared/onboarding.ts').OnboardingAnswers | undefined;
+  const rawTemplates = input['templates'];
+  if (rawTemplates !== undefined && !Array.isArray(rawTemplates)) {
+    sendJson(res, 400, { code: 'bad-args', message: 'templates 必须是数组。' });
+    return;
+  }
+  const templates = rawTemplates as import('./shared/onboarding.ts').OnboardingTemplate[] | undefined;
   try {
     const state = await store.writeOnboarding({
       status,
       ...(answers === undefined ? {} : { answers }),
+      ...(templates === undefined ? {} : { templates }),
     });
     sendJson(res, 200, await onboardingBody(state, extras));
   } catch (error) {
@@ -2046,7 +2054,16 @@ export function createInvestHandler(
         return;
       }
       try {
-        await extras.client(sessionHintOf(req), payload);
+        /*
+         * 兼容两种信封：单条 `{kind:'diag',…}` 与批量 `{ entries: [...] }`。
+         * 批量是客户端把同一拍的高频诊断合成一个请求；逐条落盘，日志行形状不变。
+         */
+        const entries = Array.isArray(payload)
+          ? payload
+          : typeof payload === 'object' && payload !== null && Array.isArray((payload as { entries?: unknown }).entries)
+            ? (payload as { entries: readonly unknown[] }).entries
+            : [payload];
+        for (const entry of entries) await extras.client(sessionHintOf(req), entry);
       } catch (error) {
         sendError(res, route, 500, 'internal', `写日志失败:${describeError(error)}`);
         return;

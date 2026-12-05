@@ -174,3 +174,34 @@ test('没选市场时提示贴着市场选项，选完消失', async () => {
   expect(document.body.querySelector('.dsh-invest-onboarding-need-block')).toBeNull();
   view.unmount();
 });
+
+test('开始引导进模板卡；点卡才把模板 id 交给宿主；回上一屏保留选择', async () => {
+  const onStart = vi.fn();
+  const view = mount(<OnboardingDialog {...base} busy={false} onStart={onStart} />);
+  await flush(() => { (buttonByText('onboarding.market.cn') as HTMLButtonElement).click(); });
+  await flush(() => { buttonByText('onboarding.start')!.click(); });
+
+  const templates = document.body.querySelector('[data-testid="onboarding-templates"]');
+  expect(templates).not.toBeNull();
+  expect(document.body.textContent).toContain('onboarding.template.watch.title');
+  expect(document.body.textContent).toContain('onboarding.template.paper.blurb');
+  expect(onStart).not.toHaveBeenCalled();
+
+  await flush(() => {
+    (document.body.querySelector('[data-testid="onboarding-template-chart"]') as HTMLButtonElement).click();
+  });
+  expect(onStart).toHaveBeenCalledWith({ markets: ['cn'], goal: 'watch', template: 'chart' });
+
+  view.unmount();
+});
+
+test('模板卡上标出已经跑过的卡', async () => {
+  const view = mount(<OnboardingDialog {...base} busy={false} completedTemplates={['paper']} />);
+  await flush(() => { (buttonByText('onboarding.market.cn') as HTMLButtonElement).click(); });
+  await flush(() => { buttonByText('onboarding.start')!.click(); });
+  expect(document.body.querySelector('[data-testid="onboarding-template-paper"]')?.textContent)
+    .toContain('onboarding.templates.done');
+  expect(document.body.querySelector('[data-testid="onboarding-template-watch"]')?.textContent)
+    .not.toContain('onboarding.templates.done');
+  view.unmount();
+});
