@@ -15,7 +15,7 @@
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
 import type { UseQuoteBatch, WatchlistQuote } from 'dsh-invest/client/service';
-import { instrumentIdOf, instrumentTargetOf, SOURCE_ID, type InstrumentRowTarget } from '../../shared/descriptor.ts';
+import { instrumentTargetOf, SOURCE_ID, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -122,7 +122,7 @@ function StockRows(props: {
   return (
     <div className="dsh-invest-eastmoney-stock-list">
       {props.rows.map((row, index) => {
-        const quote = props.quotes?.get(instrumentIdOf(row.ticker));
+        const quote = props.quotes?.get(row.target.instrumentId);
         const price = quote?.price ?? row.price;
         const changePct = quote?.pct ?? row.changePct;
         return (
@@ -164,7 +164,7 @@ function StocksWithQuotes({
   openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const quotes = useQuoteBatch(
-    rows.map((row) => instrumentIdOf(row.ticker)),
+    rows.map((row) => row.target.instrumentId),
     { refreshSec: 5, active },
   );
   return (

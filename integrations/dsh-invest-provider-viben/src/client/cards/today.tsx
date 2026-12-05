@@ -120,6 +120,7 @@ function rowsOf(value: unknown): readonly TodayRow[] | undefined {
     if (id === undefined || title === undefined) continue;
     const summary = textOf(record['summary']);
     const tickers = tickersOf(record['tickers']);
+    const tickerTargets = tickers.map(aShareInstrumentOf);
     const author = textOf(record['author']);
     const heat = countOf(record['heat']);
     const createdAt = textOf(record['createdAt']);
@@ -129,6 +130,7 @@ function rowsOf(value: unknown): readonly TodayRow[] | undefined {
       title,
       ...(summary === undefined ? {} : { summary }),
       ...(tickers.length === 0 ? {} : { tickers }),
+      ...(tickerTargets.length === 0 ? {} : { tickerTargets }),
       ...(author === undefined ? {} : { author }),
       ...(heat === undefined ? {} : { heat }),
       ...(createdAt === undefined ? {} : { createdAt }),
@@ -212,6 +214,7 @@ function TopicRow(props: {
   const t = translator(locale);
   const time = row.createdAt === undefined ? '' : timeAgo(row.createdAt, locale ?? 'zh');
   const tickers = (row.tickers ?? []).slice(0, MAX_TICKERS);
+  const tickerTargets = (row.tickerTargets ?? []).slice(0, MAX_TICKERS);
   return (
     <li
       className="dsh-invest-viben-today-row"
@@ -233,14 +236,14 @@ function TopicRow(props: {
         </div>
         {tickers.length === 0 ? null : (
           <div className="dsh-invest-viben-today-tickers">
-            {tickers.map((code) => (
+            {tickers.map((code, at) => (
               <button
                 key={code}
                 type="button"
                 className="dsh-invest-viben-today-ticker"
                 data-card-interactive="true"
                 data-viben-ticker={code}
-                onClick={() => { props.openInstrument(aShareInstrumentOf(code)); }}
+                onClick={() => { const target = tickerTargets[at]; if (target !== undefined) props.openInstrument(target); }}
               >{code}</button>
             ))}
           </div>

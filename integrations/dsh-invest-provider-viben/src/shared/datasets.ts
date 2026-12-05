@@ -12,6 +12,8 @@
  * @module dsh-invest-provider-viben/shared/datasets
  */
 
+import type { HomeOpenTarget } from 'dsh-invest-home/client/service';
+
 /** 今天炒什么(社区动态流)。 */
 export const TODAY_DATASET = 'viben:today';
 
@@ -55,6 +57,8 @@ export interface TodayRow {
   readonly summary?: string;
   /** 话题标签里的 6 位 A 股代码(至多 6 个,来自上游 `topics`)。 */
   readonly tickers?: readonly string[];
+  /** 与 `tickers` 同序的结构化打开目标；点 chip 时不再从代码恢复。 */
+  readonly tickerTargets?: readonly HomeOpenTarget[];
   /** 作者显示名。 */
   readonly author?: string;
   /** 点赞数;上游为 0 时不出现(不把「没人赞」画成「热度 0」)。 */
