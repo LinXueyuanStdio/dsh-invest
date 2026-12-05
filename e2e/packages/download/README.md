@@ -8,6 +8,7 @@
 | `04-progress-restore` | 下载中离开数据台账再回来，进度卡片从湖里的 Intent 恢复（不是页面内存） |
 | `05-upstream-budget` | 一次真实公网下载的上游预算 + 数据完整性：没有重复请求窗口、请求间隔不小于市场声明的 `60000/weightPerMinute`、任意 60 秒不超过权重、没有被限流的 attempt；落盘行按市场日历校验 |
 | `06-selectors` | 选择器/窗口/去重场景（ccxt mock，不碰公网）：`all`、`list`、`rank`、单日 `1m`、同一请求再次提交复用同一条 Intent |
+| `07-lifecycle` | 生命周期：follow 的 live → 暂停 → 恢复 → 删除；静态任务的暂停/恢复/延长（换更远的 `to`，旧 Intent 暂停、新 Intent 重新下完） |
 
 ## 跑
 
@@ -33,22 +34,24 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,
 | 窗口 | 最近 1 年 / 全史 / 6 个月 / 90 天 / 单日 / 单根 / 周末边界 | `02`（前五种）、`06`（单日 1m）；单根与周末边界待补 |
 | timeframe | `1d` / `1m` / 多周期 | `02`、`06` |
 | 标的数 | 1 / 多只 / rank N | `02`、`03`、`06` |
-| 生命周期 | create / pause / resume / retry / delete / extend / dedupe | `04`（跨页恢复）、`06`（dedupe）；其余待补 |
+| 生命周期 | create / pause / resume / retry / delete / extend / dedupe | `04`（跨页恢复）、`06`（dedupe）、`07`（全部动作） |
 | 数据状态 | 正常 / verified-empty / 上市前 / 已退市 / fatal | `02`（polymarket 的 verified-empty）；退市与 fatal 待补 |
 | 上游预算 | 请求窗口去重、间隔、每分钟上限、限流 | `05` |
 | 数据完整性 | parquet 行、日历开市日、session、网格、OHLC | `02`、`05`、`06` 共用 `expectSeriesData` |
 
-## 已实跑过的市场（2026-11-22，本机）
+## 已实跑过的市场（2026-12-05，本机）
 
 | 市场 | 结果 |
 |---|---|
-| `binance:spot` | ✅ 10 条全部 done，3.2 分钟 |
-| `binance:spot` + `ccxt.okx:spot` | ✅ 20 条全部 done，5.4 分钟（默认矩阵） |
-| `binance:inverse-btc` + `binance:linear-usdt` | ✅ 期货两条腿的 1 年/全史（2021 起；更早上线前的窗口湖会算缺口，见下）/6 个月/多周期/多标的/1 分钟 |
-| `sse:etf` | ✅ 7 条全部 done，2.1 分钟（休市日历 + 日线跨休市合并请求窗口后） |
-| `tencent:stock` | ✅ 7 条全部 done，3.5 分钟（日线跨休市合并 + 20/min 按 3 秒摊平）。之前 501/429 是请求太密 + 每个交易周一个窗口导致的；现在不再触发 WAF。 |
-| `szse:etf` / `eastmoney.sh.etf:etf` | ⛔ 上游目录本机不可达（深交所 502、东财 000），故事按 `skip ... catalog empty` 跳过，不伪装通过。 |
-| `polymarket:prediction` | ✅ 4 条全部 done，3.1 分钟。事件合约没有成交的日子没有 bar：驱动声明 `emptyIsVerified`，调度器把空窗口写成 verified-empty 台账，完成判定按「已核实没有」算，不再卡在 missing。 |
+| `binance:spot` | ✅ 11 条全部 done，整条 2.0 分钟；全史 1d 3259 根 24s（走归档） |
+| `binance:spot` + `ccxt.okx:spot` | ✅ 22 条全部 done，2.8 分钟（默认矩阵；ccxt 走 mock） |
+| `binance:inverse-btc` | ✅ 11 条，全史 12s；目录状态读 `contractStatus` 后才可选标的 |
+| `binance:linear-usdt` | ✅ 11 条，全史 10s；rank 按 24h 成交量解析 |
+| `tencent:stock` | ✅ 11 条（20/min 按 3 秒摊平，日线跨休市合并请求窗口） |
+| `sse:etf` | ✅ 11 条，全史 26s（休市日历 + 30/min） |
+| `szse:etf` | ⛔ 上游目录本机不可达（502），故事按 `skip ... catalog empty` 跳过，不伪装通过 |
+| `eastmoney.sh.etf:etf` | 本轮不测（本机 clist 不可达，用户要求先跳过） |
+| `polymarket:prediction` | ✅ 8 条。事件合约没有成交的日子没有 bar：驱动声明 `emptyIsVerified`，调度器把空窗口写成 verified-empty；`latest` 的 `resolvedTo` 比覆盖结算晚一拍，测试等它落盘 |
 
 两条数据边界：
 
@@ -77,6 +80,21 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,
 调度器按市场维护 `nextSlotAt`：每个请求前等 `60000 / weightPerMinute`，把 tick
 开头的突发摊平；token bucket 仍是每分钟硬上限。摊平后 tick 可能超过 60 秒，所以
 加了 in-flight 守卫，下一拍不会叠上来重复取同一批窗口。
+
+## 批量下载（Binance 归档）
+
+Binance 的整月 K 线走官方 Public Data 归档（`data.binance.vision` 的月度 ZIP，CDN 直下、
+无鉴权、不占 API 权重），只对**下载 Intent**启用，且窗口要超过一页 REST 才值得；图表 /
+reader 读路径仍走 REST。当月、归档还没发布的月份、以及归档失败时都回退 REST，所以
+数据不会缺月份。
+
+实测全史 1d（ETHUSDT 2018→2026、3259 根）从 130s 降到 12–24s；映射关系：
+
+| 市场 | 归档目录 | 归档起点 |
+|---|---|---|
+| binance spot | `spot/monthly/klines` | 2017-07 |
+| binance linear-usdt | `futures/um/monthly/klines` | 2020-01 |
+| binance inverse-btc | `futures/cm/monthly/klines` | 2020-08 |
 
 ## 验收方案
 

@@ -106,6 +106,7 @@ export async function openManager(page: Page): Promise<Locator> {
 
 async function openManagerOnce(page: Page): Promise<Locator> {
   await openChart(page);
+  console.info('[dl2] chart open');
   await passModalGates(page);
   await enterTrading(page);
 
@@ -121,14 +122,39 @@ async function openManagerOnce(page: Page): Promise<Locator> {
     await page.waitForTimeout(400);
   }
   await expect(entry).toBeVisible({ timeout: 30_000 });
+  console.info('[dl2] trading page ready');
   await entry.click({ timeout: 15_000 });
 
   const manager = page.getByTestId('simulator-page');
   await expect(manager).toBeVisible({ timeout: 30_000 });
   // 行来自 `/executors` + 湖市场；首屏可能还在读，等第一行出现。
   await expect(manager.locator('tr[data-level="plugin"]').first()).toBeVisible({ timeout: 60_000 });
+  console.info('[dl2] manager rows');
+  await loadAllExecutorRows(page, manager);
   console.info('[dl2] manager ready');
   return manager;
+}
+
+/**
+ * 执行器清单按 40 行一页给，滚到底才取下一页。台账入口就是这些行，缺页 = 缺市场，
+ * 所以先把它们翻完，等价于用户一路滚到底。
+ */
+async function loadAllExecutorRows(page: Page, manager: Locator): Promise<void> {
+  const rows = manager.locator('tr.dsh-invest-simulator-row[data-executor]');
+  for (let pageIndex = 0; pageIndex < 12; pageIndex += 1) {
+    const more = manager.getByTestId('simulator-more');
+    if (!(await more.isVisible().catch(() => false))) return;
+    const before = await rows.count();
+    await more.scrollIntoViewIfNeeded().catch(() => {});
+    // 上一页还在读时按钮是 disabled 的，这时点了不会发请求。
+    await expect(more).toBeEnabled({ timeout: 20_000 }).catch(() => {});
+    if (await more.isVisible().catch(() => false)) await more.click({ timeout: 5_000 }).catch(() => {});
+    try {
+      await expect.poll(async () => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before);
+    } catch {
+      return;
+    }
+  }
 }
 
 /** 管理页上全部执行器行（去重前；`installation` 是 `venue:marketType`）。 */
@@ -497,11 +523,19 @@ export function expectIntentDone(facts: IntentFacts): void {
   expect(facts.seriesTotal).toBeGreaterThan(0);
 }
 
+/** 按时间的本地化很贵（每次构造 formatter 约 0.1ms），同一条序列复用一份。 */
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
 function localParts(ts: number, timeZone: string): { date: string; minutes: number } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hour12: false,
-  }).formatToParts(new Date(ts));
+  let format = FORMATTERS.get(timeZone);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    });
+    FORMATTERS.set(timeZone, format);
+  }
+  const parts = format.formatToParts(new Date(ts));
   const get = (type: string): string => parts.find((one) => one.type === type)?.value ?? '00';
   const hour = Number(get('hour')) % 24;
   return { date: `${get('year')}-${get('month')}-${get('day')}`, minutes: hour * 60 + Number(get('minute')) };
@@ -540,6 +574,9 @@ function withinSession(calendar: MarketCalendar, minutes: number): boolean {
  * `market` 给了就按市场日历校验：bar 的本地日期不是休市日、本地时刻落在 session 内；
  * 日线还要校验「首末 bar 之间的本地日期集合」等于日历开市日集合（首末允许上市/窗口
  * 边界截断，中间的缺口/休市日 bar 会被抓出来）。
+ *
+ * 断言按批收集，不在每根 bar 上调 `expect`：全史有几千根，Playwright 的断言每次都要
+ * 抓调用栈，逐根断言会把一条序列的校验拖到分钟级。
  */
 export async function expectSeriesData(
   installation: string,
@@ -557,53 +594,64 @@ export async function expectSeriesData(
     kind: row.kind as never,
     tf: row.tf as never,
   }, { from: window.from, ...(window.to === undefined ? {} : { to: window.to }) });
-  expect(bars.length, `${row.symbol} ${row.tf} 没有实际 bar`).toBeGreaterThan(0);
+  const label = `${row.symbol} ${row.tf}`;
+  expect(bars.length, `${label} 没有实际 bar`).toBeGreaterThan(0);
   const tfMs = TF_MS[row.tf] ?? 0;
+  const problems: string[] = [];
+  const fail = (message: string): void => {
+    if (problems.length < 20) problems.push(message);
+  };
   const seen = new Set<number>();
   let previous = -Infinity;
   for (const bar of bars) {
-    expect(bar.eventTime, `${row.symbol} ${row.tf} 时间不递增`).toBeGreaterThan(previous);
-    expect(seen.has(bar.eventTime), `${row.symbol} ${row.tf} 重复 bar ${String(bar.eventTime)}`).toBe(false);
+    if (!(bar.eventTime > previous)) fail(`时间不递增：${String(bar.eventTime)}`);
+    if (seen.has(bar.eventTime)) fail(`重复 bar ${String(bar.eventTime)}`);
     seen.add(bar.eventTime);
     previous = bar.eventTime;
-    expect(bar.eventTime, `${row.symbol} ${row.tf} bar 在窗口之前`).toBeGreaterThanOrEqual(window.from - tfMs);
-    if (window.to !== undefined) {
-      expect(bar.eventTime, `${row.symbol} ${row.tf} bar 在窗口之后`).toBeLessThanOrEqual(window.to + tfMs);
+    if (bar.eventTime < window.from - tfMs) fail(`bar 在窗口之前：${String(bar.eventTime)}`);
+    if (window.to !== undefined && bar.eventTime > window.to + tfMs) fail(`bar 在窗口之后：${String(bar.eventTime)}`);
+    if (!Number.isFinite(bar.open) || !Number.isFinite(bar.high) || !Number.isFinite(bar.low) || !Number.isFinite(bar.close)) {
+      fail(`OHLC 非有限数：${String(bar.eventTime)}`);
+    } else {
+      if (bar.high < Math.max(bar.open, bar.close)) fail(`high < max(open,close)：${String(bar.eventTime)}`);
+      if (bar.low > Math.min(bar.open, bar.close)) fail(`low > min(open,close)：${String(bar.eventTime)}`);
+      if (bar.high < bar.low) fail(`high < low：${String(bar.eventTime)}`);
     }
-    expect(Number.isFinite(bar.open) && Number.isFinite(bar.high)
-      && Number.isFinite(bar.low) && Number.isFinite(bar.close), `${row.symbol} ${row.tf} OHLC 非有限数`).toBe(true);
-    expect(bar.high, `${row.symbol} ${row.tf} high < max(open,close)`).toBeGreaterThanOrEqual(Math.max(bar.open, bar.close));
-    expect(bar.low, `${row.symbol} ${row.tf} low > min(open,close)`).toBeLessThanOrEqual(Math.min(bar.open, bar.close));
-    expect(bar.high, `${row.symbol} ${row.tf} high < low`).toBeGreaterThanOrEqual(bar.low);
-    if (bar.volume !== undefined) {
-      expect(bar.volume, `${row.symbol} ${row.tf} volume < 0`).toBeGreaterThanOrEqual(0);
-    }
+    if (bar.volume !== undefined && bar.volume < 0) fail(`volume < 0：${String(bar.eventTime)}`);
   }
 
   const calendar = market?.['calendar'] as MarketCalendar | undefined;
-  if (calendar === undefined) return;
-  const timezone = String(calendar.timezone ?? 'UTC');
-  const local = bars.map((bar) => localParts(bar.eventTime, timezone));
-  for (let index = 0; index < bars.length; index += 1) {
-    const one = local[index]!;
-    expect((calendar.holidays ?? []).map(String), `${row.symbol} ${row.tf} 在休市日 ${one.date} 有 bar`).not.toContain(one.date);
-    expect(withinSession(calendar, one.minutes), `${row.symbol} ${row.tf} 的 ${one.date} ${String(one.minutes)} 不在 session 内`).toBe(true);
-  }
-  if (row.tf === '1d') {
-    const dates = [...new Set(local.map((one) => one.date))].sort();
-    const expected = openDays(calendar, dates[0]!, dates[dates.length - 1]!);
-    expect(dates, `${row.symbol} 1d 的日期集合与日历开市日不一致`).toEqual(expected);
-    return;
-  }
-  // 分钟/小时线：同一 session 内必须严格按 tf 连续，不能有跳过的 bar。
-  for (let index = 1; index < bars.length; index += 1) {
-    const previousBar = bars[index - 1]!;
-    const current = bars[index]!;
-    const sameDate = local[index - 1]!.date === local[index]!.date;
-    if (sameDate && current.eventTime - previousBar.eventTime !== tfMs) {
-      throw new Error(`${row.symbol} ${row.tf} 在 ${local[index]!.date} 有缺口：${String(previousBar.eventTime)} → ${String(current.eventTime)}`);
+  if (calendar !== undefined) {
+    const timezone = String(calendar.timezone ?? 'UTC');
+    const holidays = new Set((calendar.holidays ?? []).map(String));
+    const local = bars.map((bar) => localParts(bar.eventTime, timezone));
+    for (const one of local) {
+      if (holidays.has(one.date)) fail(`休市日 ${one.date} 有 bar`);
+      if (!withinSession(calendar, one.minutes)) fail(`${one.date} ${String(one.minutes)} 不在 session 内`);
+    }
+    if (row.tf === '1d') {
+      const dates = [...new Set(local.map((one) => one.date))].sort();
+      const expected = openDays(calendar, dates[0]!, dates[dates.length - 1]!);
+      const have = new Set(dates);
+      const want = new Set(expected);
+      const missing = expected.filter((date) => !have.has(date)).slice(0, 5).join(',');
+      const extra = dates.filter((date) => !want.has(date)).slice(0, 5).join(',');
+      if (missing !== '' || extra !== '' || dates.length !== expected.length) {
+        fail(`1d 日期集合与开市日不一致：缺 ${missing} 多 ${extra}`);
+      }
+    } else {
+      // 分钟/小时线：同一 session 内必须严格按 tf 连续，不能有跳过的 bar。
+      for (let index = 1; index < bars.length; index += 1) {
+        const previousBar = bars[index - 1]!;
+        const current = bars[index]!;
+        if (local[index - 1]!.date === local[index]!.date && current.eventTime - previousBar.eventTime !== tfMs) {
+          fail(`${local[index]!.date} 有缺口：${String(previousBar.eventTime)} → ${String(current.eventTime)}`);
+          break;
+        }
+      }
     }
   }
+  expect(problems, `${label} 的 L3 数据校验`).toEqual([]);
 }
 
 /** 一条 Intent 自己的序列行（窗口由 Intent 的目标决定）。 */

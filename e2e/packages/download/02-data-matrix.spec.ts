@@ -172,7 +172,12 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
        * 否则标的弹窗里没有任何行，故事会假装在测下载。精选代码不在目录里时
        * （编码/口径差异）退回目录的前几只，而不是硬塞一个 host 解析不了的代码。
        */
-      const catalog = await catalogSymbols(page, venue, marketType, 4, config.sparse === true ? 'volume' : 'symbol');
+      /*
+       * 索引还没建的市场（深交所本机 502）目录多半是空的：给它一次短窗口就够，
+       * 不必按「正在预热」的 3 分钟等完。
+       */
+      const budget = market['symbolsIndexed'] === false ? 60_000 : 180_000;
+      const catalog = await catalogSymbols(page, venue, marketType, 4, config.sparse === true ? 'volume' : 'symbol', budget);
       if (catalog.length === 0) {
         console.info(`[dl2] skip ${config.installation}: catalog empty`);
         continue;
@@ -239,7 +244,11 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
           };
           expectSeriesComplete(rows, facts.selector.symbols.length, facts.tfs.length);
           for (const row of rows) await expectSeriesData(config.installation, row, window, market);
-          if (spec.action === 'latest') expect(typeof done.resolvedTo).toBe('number');
+          if (spec.action === 'latest') {
+            // 覆盖到 100% 与写 completion 是同一拍的两步，resolvedTo 可能晚一个读取才出现。
+            await expect.poll(async () => (await intentFacts(page, id)).resolvedTo, { timeout: 60_000 })
+              .toBeGreaterThan(0);
+          }
         }
         console.info(`[dl2] case verified ${spec.id} in ${String(Date.now() - started)}ms`);
       }
