@@ -35,13 +35,15 @@ export interface ChatViewProps {
   readonly conversation?: ExecutorConversationSnapshot;
   /** 完成轮次何时收起；默认一关就收。 */
   readonly collapseTiming?: CollapseTiming;
+  onOpenDock?(tab: DockTab): void;
+  onFocusApproval?(): void;
 }
 
 
 
 /** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-import type { ChatMode, CollapseTiming } from './state.ts';
+import type { ChatMode, CollapseTiming, DockTab } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
 import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-memory.ts';
 import { nextTurnNavIndex, turnNavWindow } from './turn-navigator.ts';
@@ -50,8 +52,9 @@ import type { ExecutorChatNode, ExecutorConversationSnapshot, ExecutorNodeStore 
 import { resolveExecutorNodeRenderer } from './conversation-core/index.ts';
 import { NodeSeat } from './node-seat.tsx';
 import { ChatRowView } from './chat-row-view.tsx';
+import { ChatTurnHeader } from './chat-turn-header.tsx';
+import { ChatDockActionsProvider } from './chat-dock-actions.tsx';
 import { liveProcessOf } from './live-process.ts';
-import { formatSpan } from './trajectory-model.ts';
 import './executor-node-renderers.tsx';
 
 /**
@@ -188,9 +191,13 @@ function ChatHistoryControl({ t, history, onMore, edgeRef, held }: {
 }
 
 /** 进行中轮次的计时行；1s 定时器只挂在这一行，不重绘整片对话。 */
-function ChatRunningRow({ t, turn, startTime }: {
+function formatRunningTimer(milliseconds: number): string {
+  const total = Math.max(0, Math.floor(milliseconds / 1_000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function ChatRunningRow({ t, startTime }: {
   readonly t: Translate;
-  readonly turn: number;
   readonly startTime: number;
 }): ReactElement {
   const [now, setNow] = useState(() => Date.now());
@@ -200,13 +207,16 @@ function ChatRunningRow({ t, turn, startTime }: {
   }, []);
   return (
     <div className="dsh-invest-executor-session-chat-running" data-chat-running>
-      <span className="dsh-invest-executor-session-chat-running-dot" aria-hidden="true" />
-      <span>{t('executor.chat.live.running', { turn, duration: formatSpan(Math.max(0, now - startTime)) })}</span>
+      <span className="dsh-invest-executor-session-chat-running-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 3a9 9 0 1 0 9 9" /><path d="M12 3a9 9 0 0 1 9 9" opacity=".28" /></svg>
+      </span>
+      <span>{t('executor.chat.live.running')}</span>
+      <span className="dsh-invest-executor-session-chat-running-timer">{formatRunningTimer(Math.max(0, now - startTime))}</span>
     </div>
   );
 }
 
-export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion' }: ChatViewProps): ReactElement {
+export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion', onOpenDock, onFocusApproval }: ChatViewProps): ReactElement {
   const remote = chatHistory !== undefined;
   const conversationRows = conversation === undefined ? undefined : buildConversationRowSet({ view, t, selectedAccountIds, activity: chatHistory?.activity ?? view.activity, conversation });
   const rows = conversationRows?.rows ?? buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
@@ -393,6 +403,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const lastFocused = useRef<Element | null>(null);
   const annotated = conversation !== undefined ? [...visible] : annotateTurnKeys(visible);
   const turnStatus = new Map((conversation?.turns ?? []).map((turn) => [turn.turn, turn.status]));
+  const pending = {
+    approvals: view.approvals.filter((entry) => entry.outcome === undefined).length,
+    reconciles: view.reconcile.filter((entry) => entry.status === 'drift').length,
+  };
   const conversationFolds: ChatTurnFold[] = conversation === undefined ? [] : conversation.groups.turns.flatMap((turn) => {
     const controlKey = turn.controlKey;
     const control = controlKey === null ? undefined : nodeRows.get(controlKey);
@@ -626,35 +640,26 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   };
   const renderTurnControl = (row: ChatRow, fold: ChatTurnFold, empty: boolean): ReactElement => {
     const open = foldIsOpen(fold);
-    const plain = empty || !fold.collapsible;
+    const status = turnStatus.get(fold.turn) ?? (row.turnClosed === true ? 'closed' : 'open');
+    const onToggle = (): void => {
+      setDeferredClosures((previous) => (previous.has(fold.key) ? new Set([...previous].filter((key) => key !== fold.key)) : previous));
+      setFoldState((state) => (open
+        ? reduceFoldState(state, { type: 'reset-turn', key: fold.key, groups: fold.groups.map((group) => group.key) })
+        : reduceFoldState(state, { type: 'toggle-turn', key: fold.key })));
+    };
     return (
-      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={row.turnKey}>
-        {plain ? (
-          <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
-            <span>{row.title}</span>
-            {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
-          </div>
-        ) : (
-        <button
-          type="button"
-          className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
-          data-chat-turn-control
-          data-chat-turn-key={fold.turnKey}
-          aria-expanded={open}
-          onClick={(event) => {
-            event.currentTarget.focus();
-            setDeferredClosures((previous) => (previous.has(fold.key) ? new Set([...previous].filter((key) => key !== fold.key)) : previous));
-            setFoldState((state) => (open
-              ? reduceFoldState(state, { type: 'reset-turn', key: fold.key, groups: fold.groups.map((group) => group.key) })
-              : reduceFoldState(state, { type: 'toggle-turn', key: fold.key })));
-          }}
-        >
-          <span>{row.title}</span>
-          {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
-          <span className="dsh-invest-executor-session-chat-turn-chevron" data-open={open} aria-hidden="true">›</span>
-        </button>
-        )}
-      </div>
+      <ChatTurnHeader
+        key={row.id}
+        t={t}
+        row={row}
+        status={status}
+        open={open}
+        collapsible={!empty && fold.collapsible}
+        mode={mode}
+        pending={pending}
+        anchorKey={`row:${row.id}`}
+        onToggle={onToggle}
+      />
     );
   };
   const renderTurnRows = (): readonly ReactElement[] => {
@@ -663,13 +668,18 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     for (const row of annotated) {
       if (row.turnHeader === true) {
         const header = (
-          <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-header>
-            <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
-              <span>{row.title}</span>
-              {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
-              {row.turnHeaderStatus === undefined ? null : <span className="dsh-invest-executor-session-chat-turn-status" data-chat-turn-status={row.turnHeaderStatus}>{row.turnHeaderStatus}</span>}
-            </div>
-          </div>
+          <ChatTurnHeader
+            key={row.id}
+            t={t}
+            row={row}
+            status={row.turnClosed === true ? 'closed' : 'open'}
+            open
+            collapsible={false}
+            mode={mode}
+            pending={pending}
+            anchorKey={`row:${row.id}`}
+            tick
+          />
         );
         const nodeKey = rowNodeKey.get(row.id);
         elements.push(nodeKey !== undefined && conversation !== undefined
@@ -722,7 +732,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const openTurn = [...folds].reverse().find((fold) => fold.collapsible && !fold.closed
       && isTurnOpen(foldState, fold.key, fold.closed));
     if (view.status === 'running' && openTurn !== undefined) {
-      elements.push(<ChatRunningRow key="chat-running" t={t} turn={openTurn.turn} startTime={openTurn.control.time} />);
+      elements.push(<ChatRunningRow key="chat-running" t={t} startTime={openTurn.control.time} />);
     }
     return elements;
   };
@@ -793,6 +803,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   };
   const legacyGroups = groupRows(visible, mode);
   return (
+    <ChatDockActionsProvider value={{ ...(onOpenDock === undefined ? {} : { onOpenDock }), ...(onFocusApproval === undefined ? {} : { onFocusApproval }) }}>
     <div className="dsh-invest-executor-session-chat-shell">
     <span className="dsh-invest-executor-session-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
     <section
@@ -932,5 +943,6 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         </button>
       ) : null}
     </div>
+    </ChatDockActionsProvider>
   );
 }

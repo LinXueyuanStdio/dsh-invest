@@ -159,7 +159,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   }, [pendingApprovals.length, ui.collapsed, ui.dockTab, activeView]);
   const PluginTab = tabs.find((tab) => tab.id === activeView && tab.component !== undefined)?.component;
   const chat = (
-    <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} collapseTiming={props.collapseTiming ?? ui.collapseTiming} selectedAccountIds={ui.selectedAccountIds} {...(props.chatHistory === undefined ? {} : { chatHistory: props.chatHistory })} {...(props.chatConversation === undefined ? {} : { conversation: props.chatConversation })} />
+    <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} collapseTiming={props.collapseTiming ?? ui.collapseTiming} selectedAccountIds={ui.selectedAccountIds} {...(props.chatHistory === undefined ? {} : { chatHistory: props.chatHistory })} {...(props.chatConversation === undefined ? {} : { conversation: props.chatConversation })} onOpenDock={(tab) => { onUi({ type: 'select-tab', tab }); onUi({ type: 'open' }); }} onFocusApproval={() => { const seat = seatRef.current; const composer = seat?.querySelector<HTMLElement>('[data-approval-composer]'); if (composer === null || composer === undefined) return; composer.scrollIntoView({ block: 'nearest' }); composer.querySelector<HTMLElement>('button')?.focus({ preventScroll: true }); }} />
   );
   const body = activeView === 'chat' ? (
     chat

@@ -49,6 +49,12 @@ export interface ChatRow {
   readonly turnNumber?: number;
   /** 该轮次是否已经收到 turn/end。 */
   readonly turnClosed?: boolean;
+  /** cycle/start 的触发原因（schedule / bar / …）。 */
+  readonly turnCause?: string;
+  /** cycle/start 带来的 bar 数。 */
+  readonly turnBars?: number;
+  /** turn/end 落下的时间；进行中的轮次没有。 */
+  readonly turnEndTime?: number;
   /** turn/end 的 reason；error/aborted/interrupted 不允许整轮折叠。 */
   readonly turnReason?: string;
   /** Tick boundary rendered as the Turn header (not the fold control). */
@@ -308,8 +314,12 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
     case 'cycle/start': {
       const cycle = text(data['cycleId']) || scalar(data['turn']);
       const stimulus = objectOf(data['stimulus']);
+      const cause = text(stimulus?.['cause']);
+      const bars = typeof stimulus?.['barCount'] === 'number' ? stimulus['barCount'] : undefined;
       return {
         ...base, priority: 'high', kind: 'turn',
+        ...(cause === '' ? {} : { turnCause: cause }),
+        ...(bars === undefined ? {} : { turnBars: bars }),
         ...(cycle === '' ? {} : { turnKey: cycle }),
         ...(typeof data['turn'] === 'number' ? { turnNumber: data['turn'] } : {}),
         title: t('executor.chat.turn.start', { turn: cycle || t('executor.dash') }),
@@ -627,6 +637,7 @@ function mergeTurnRows(rows: readonly ChatRow[]): readonly ChatRow[] {
       time: first.time,
       title: first.title,
       turnClosed: last.turnClosed === true,
+      ...(last.turnClosed === true ? { turnEndTime: last.time } : {}),
       ...(last.turnReason === undefined ? {} : { turnReason: last.turnReason }),
       ...(meta.length === 0 ? { meta: undefined } : { meta }),
     });

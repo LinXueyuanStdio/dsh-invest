@@ -20,7 +20,8 @@ it('shows a running clock row for the open turn and drops it when not running', 
   const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} conversation={conversation} />);
   const running = chat.query('[data-chat-running]');
   expect(running).not.toBeNull();
-  expect(running!.textContent).toContain('正在执行第 1 轮');
+  expect(running!.textContent).toContain('执行器正在执行');
+  expect(running!.textContent).toMatch(/\d+:\d{2}/);
   chat.unmount();
 
   const stopped = withActivity('stopped', [openTurn], [
@@ -41,7 +42,9 @@ it('renders a turn without process members as a label, not a control', () => {
   const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} conversation={conversation} />);
   expect(chat.query('[data-chat-turn-control]')).toBeNull();
   expect(chat.query('[data-chat-turn]')).not.toBeNull();
-  expect(chat.text()).toContain('第 1 轮');
+  expect(chat.text()).toContain('触发');
+  expect(chat.text()).toContain('已完成');
   expect(chat.text()).toContain('用时');
+  expect(chat.text()).not.toContain('第 1 轮');
   chat.unmount();
 });

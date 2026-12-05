@@ -5,6 +5,9 @@ import type { ChatField, ChatFill, ChatRow } from './chat-row-model.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
 import { formatChatClock } from './chat-clock.ts';
 import { ChatRowActions } from './chat-row-actions.tsx';
+import { ChatAvatar } from './chat-avatar.tsx';
+import { useChatDockActions, type ChatDockActions } from './chat-dock-actions.tsx';
+import { ChatTurnHeader } from './chat-turn-header.tsx';
 import { ChatUnknownPayload } from './chat-unknown-payload.tsx';
 import { type Translate } from './i18n.ts';
 import type { ChatMode } from './state.ts';
@@ -82,10 +85,11 @@ function ChatNotice({ row, mode, t }: ChatRowViewProps): ReactElement {
  * 审批只画一条线程：head/状态/订单/超时/决定都在 ApprovalThread 里，
  * 外层不再复制 title/status/notional（旧实现会同时出现两套）。
  */
-function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: ApprovalView): ReactElement {
+function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: ApprovalView, dock: ChatDockActions): ReactElement {
   const orderCard = approval.orderView === undefined ? undefined : executorOrderCard({ t, view, order: approval.orderView });
   return (
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="approval" data-align="start" data-density={mode}>
+      <ChatAvatar role="approval" />
       <div className="dsh-invest-executor-session-chat-aside">
         <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
         <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
@@ -93,6 +97,9 @@ function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: Approv
       </div>
       <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
         <ApprovalThread t={t} view={approval} density={mode} {...(orderCard === undefined ? {} : { orderCard })} />
+        {approval.outcome === undefined && dock.onFocusApproval !== undefined ? (
+          <button type="button" className="dsh-invest-executor-session-chat-dock-link" data-chat-dock-link="approval" onClick={dock.onFocusApproval}>{t('executor.chat.approval.openDock')}</button>
+        ) : null}
       </div>
     </div>
   );
@@ -100,19 +107,30 @@ function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: Approv
 
 export function ChatRowView(props: ChatRowViewProps): ReactElement {
   const { row, view, t, mode } = props;
+  const dock = useChatDockActions();
   if (row.kind === 'turn') {
+    const turn = view.turns?.find((entry) => String(entry.turn) === row.turnKey);
+    const pending = {
+      approvals: view.approvals.filter((entry) => entry.outcome === undefined).length,
+      reconciles: view.reconcile.filter((entry) => entry.status === 'drift').length,
+    };
     return (
-      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={row.turnKey}>
-        <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
-          <span>{row.title}</span>
-          {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
-        </div>
-      </div>
+      <ChatTurnHeader
+        t={t}
+        row={row}
+        status={turn?.status ?? (row.turnClosed === true ? 'closed' : 'open')}
+        open
+        collapsible={false}
+        mode={mode}
+        pending={pending}
+        anchorKey={`row:${row.id}`}
+        tick={row.turnHeader === true}
+      />
     );
   }
   if (row.kind === 'system') return <ChatNotice {...props} />;
   const approval = row.actionId === undefined ? undefined : view.approvals.find((entry) => entry.actionId === row.actionId);
-  if (row.kind === 'approval' && approval !== undefined) return ChatApproval(props, approval);
+  if (row.kind === 'approval' && approval !== undefined) return ChatApproval(props, approval, dock);
 
   const user = row.kind === 'user';
   /*
@@ -132,6 +150,7 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
   const hasBubble = !user || row.body !== undefined || fields.length > 0 || row.fill !== undefined || meta !== undefined;
   return (
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
+      <ChatAvatar role={row.kind} />
       <div className="dsh-invest-executor-session-chat-aside">
         {user ? (
           <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
