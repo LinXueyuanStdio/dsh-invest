@@ -95,3 +95,48 @@ it('marks live orders with a risk badge in both card densities', () => {
   expect(compact).toContain('data-mode="live"');
   expect(compact).toContain('实盘');
 });
+
+it('surfaces the fill ratio, the remaining quantity and the venue order id', () => {
+  const html = renderToStaticMarkup(
+    <OrderCardFrame
+      t={undefined}
+      executor={executor}
+      account={account}
+      order={{ ...order, venueOrderId: 'V-88213' }}
+      venue={venue}
+      provider="binance"
+    />,
+  );
+  // 0.02 / 0.05 = 40%，剩余 0.03 还在挂着。
+  expect(html).toContain('0.02 / 0.05 · 40%');
+  expect(html).toContain('剩余 0.03');
+  expect(html).toContain('#V-88213');
+});
+
+it('labels order types beyond limit/market and marks external orders', () => {
+  const html = renderToStaticMarkup(
+    <OrderCardFrame
+      t={undefined}
+      executor={executor}
+      account={account}
+      order={{ ...order, orderType: 'stop-limit', source: 'external', status: 'submitted' }}
+      venue={venue}
+      provider="binance"
+    />,
+  );
+  expect(html).toContain('止损限价');
+  expect(html).toContain('data-order-source="external"');
+  expect(html).toContain('外部单');
+});
+
+it('marks external and reconciled orders in the history variant too', () => {
+  const external = renderToStaticMarkup(
+    <OrderCardFrame t={undefined} executor={executor} account={account} order={{ ...order, source: 'external' }} venue={venue} provider="binance" variant="history" />,
+  );
+  expect(external).toContain('data-order-source="external"');
+  expect(external).toContain('0.02 / 0.05 · 40%');
+  const session = renderToStaticMarkup(
+    <OrderCardFrame t={undefined} executor={executor} account={account} order={order} venue={venue} provider="binance" variant="history" />,
+  );
+  expect(session).not.toContain('data-order-source');
+});

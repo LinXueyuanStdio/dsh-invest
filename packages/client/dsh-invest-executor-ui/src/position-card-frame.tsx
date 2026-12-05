@@ -1,0 +1,233 @@
+import { memo, type CSSProperties, type ReactElement } from 'react';
+import type { PositionCardUiProps } from './types.ts';
+import { ensurePositionCardStyles } from './position-card-frame-styles.ts';
+import { pnlColorOf } from './price-tone.ts';
+import { formatNumberText } from './number-format.ts';
+
+export interface PositionCardVenue {
+  readonly mark: string;
+  readonly accent: string;
+  readonly name: string;
+}
+
+export interface PositionCardFrameProps extends PositionCardUiProps {
+  readonly provider: string;
+  readonly venue: PositionCardVenue;
+  /**
+   * `false` = 执行器不支持保护单（TP/SL）；缺省画。
+   * 这是能力差异，不是视觉开关，所以仍然画「平仓」。
+   */
+  readonly canProtect?: boolean;
+  /** 股票类持仓以「股」计；缺省只写数量，不猜单位。 */
+  readonly quantityUnit?: 'shares';
+}
+
+type SideTone = 'long' | 'short' | 'flat';
+
+interface PositionCardCopy {
+  readonly long: string;
+  readonly short: string;
+  readonly hold: string;
+  readonly avg: string;
+  readonly mark: string;
+  readonly value: string;
+  readonly pnl: string;
+  readonly share: string;
+  readonly qty: string;
+  readonly cost: string;
+  readonly shares: string;
+  readonly close: string;
+  readonly protect: string;
+  readonly dash: string;
+  readonly mode: Readonly<Record<string, string>>;
+}
+
+const ZH: PositionCardCopy = {
+  long: '多头', short: '空头', hold: '持有',
+  avg: '均价', mark: '标记', value: '市值', pnl: '未实现盈亏', share: '占仓', qty: '数量', cost: '成本', shares: '股',
+  close: '平仓', protect: '保护单', dash: '—',
+  mode: { paper: '模拟', live: '实盘', testnet: '测试网', backtest: '回测' },
+};
+const EN: PositionCardCopy = {
+  long: 'Long', short: 'Short', hold: 'Held',
+  avg: 'Avg price', mark: 'Mark', value: 'Value', pnl: 'Unrealized PnL', share: 'Share', qty: 'Qty', cost: 'Cost', shares: 'shares',
+  close: 'Close', protect: 'Protect', dash: '—',
+  mode: { paper: 'Paper', live: 'Live', testnet: 'Testnet', backtest: 'Backtest' },
+};
+function copyOf(locale: string | undefined): PositionCardCopy {
+  return locale === 'en' ? EN : ZH;
+}
+
+function numberOf(value: string | undefined): number | undefined {
+  if (value === undefined || value === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * 永续才分多空；现货/港股/A 股一律「持有」。
+ * 方向和数量分开画：投影里的负数量是空头记号，不该以「-1.5」出现在界面上。
+ */
+function sideOf(position: PositionCardUiProps['position'], kind: string): SideTone {
+  if (kind !== 'perp') return 'flat';
+  const qty = numberOf(position.qty);
+  if (qty === undefined || qty === 0) return 'flat';
+  return qty < 0 ? 'short' : 'long';
+}
+
+function sideLabel(copy: PositionCardCopy, side: SideTone): string {
+  return side === 'long' ? copy.long : side === 'short' ? copy.short : copy.hold;
+}
+
+/** 带符号的金额/百分比；0 不加正号，保持和记录页同一个口径。 */
+function signed(text: string, value: number): string {
+  return value > 0 ? `+${text}` : text;
+}
+
+function percentText(value: number | undefined, locale: string, signedValue = true): string | undefined {
+  if (value === undefined || !Number.isFinite(value)) return undefined;
+  // 小额盈亏（0.004%）在两位小数下会变成「0.00%」，看起来像没动；小额多留一位。
+  const digits = Math.abs(value) >= 1 ? 2 : 3;
+  const text = `${formatNumberText(Math.abs(value), locale, digits, digits)}%`;
+  if (!signedValue || value === 0) return text;
+  return `${value > 0 ? '+' : '-'}${text}`;
+}
+
+function ModeTag({ mode, copy }: { readonly mode: string; readonly copy: PositionCardCopy }): ReactElement | null {
+  if (mode !== 'live' && mode !== 'testnet') return null;
+  return <span className="dsh-invest-executor-pos-mode" data-mode={mode}>{copy.mode[mode] ?? mode}</span>;
+}
+
+/**
+ * 持仓卡：一张「持仓回单」。
+ *
+ * 它与订单卡共用同一套语言（左轨、方形身份块、等宽数字、发丝分隔），
+ * 因为它们在同一个 dock 里相邻出现；但主角不同：订单卡回答「还会成交多少」，
+ * 持仓卡回答「离成本多远、现在赚亏多少」。
+ *
+ * 取舍：只有盈亏用涨跌色。方向色在左轨和方向签上，占仓条跟着方向；
+ * 均价/标记/市值保持中性，避免六个彩色数字互相打架。
+ * 投影缺字段时一律画占位符，不用 0 或均价推算「看起来像真的」的数。
+ */
+function PositionCardFrameComponent({
+  t, venue, provider, executor, position, account, onAction, readOnly, canProtect, quantityUnit,
+}: PositionCardFrameProps): ReactElement {
+  if (typeof document !== 'undefined') ensurePositionCardStyles(document);
+  const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
+  const copy = copyOf(t?.locale);
+  const side = sideOf(position, executor.kind);
+  const qty = numberOf(position.qty);
+  const qtyText = qty === undefined ? position.qty : formatNumberText(Math.abs(qty), locale);
+  const avg = numberOf(position.avg);
+  const mark = numberOf(position.mark);
+  const notional = numberOf(position.notional);
+  const pnl = numberOf(position.unrealizedPnl);
+  const cost = avg !== undefined && qty !== undefined ? avg * Math.abs(qty) : undefined;
+  const roi = pnl !== undefined && cost !== undefined && cost > 0 ? (pnl / cost) * 100 : undefined;
+  const delta = avg !== undefined && mark !== undefined && avg !== 0 ? ((mark - avg) / avg) * 100 : undefined;
+  const equity = numberOf(account.equity ?? undefined);
+  const ratio = notional !== undefined && equity !== undefined && equity > 0 ? Math.min(100, (notional / equity) * 100) : undefined;
+  const pnlTone = pnl === undefined ? undefined : pnlColorOf(pnl);
+  const currency = account.currency === null || account.currency === '' ? undefined : account.currency;
+  return (
+    <article
+      className="dsh-invest-executor-pos-card"
+      data-pos-row
+      data-executor-ui={provider}
+      data-executor-ui-slot="position"
+      data-pos-side={side}
+      style={{ '--dsh-pos-venue': venue.accent } as CSSProperties}
+    >
+      <span className="dsh-invest-executor-pos-rail" aria-hidden="true" />
+      <header className="dsh-invest-executor-pos-head">
+        <span className="dsh-invest-executor-pos-mark" aria-hidden="true">{venue.mark}</span>
+        <b className="dsh-invest-executor-pos-ticker" title={position.instrument}>{position.instrument}</b>
+        <span className="dsh-invest-executor-pos-side" data-pos-side={side}>{sideLabel(copy, side)}</span>
+        <ModeTag mode={position.mode} copy={copy} />
+        <span className="dsh-invest-executor-pos-qty" title={copy.qty}>
+          <b>{qtyText}</b>
+          <small>{quantityUnit === 'shares' ? copy.shares : copy.qty}</small>
+        </span>
+      </header>
+      <div className="dsh-invest-executor-pos-hero">
+        <span className="dsh-invest-executor-pos-pnl">
+          <span className="dsh-invest-executor-pos-pnl-figure" style={pnlTone === undefined ? undefined : { color: pnlTone }}>
+            <b>{pnl === undefined ? copy.dash : signed(formatNumberText(pnl, locale, 4, 2), pnl)}</b>
+            {roi === undefined ? null : <span>{percentText(roi, locale)}</span>}
+          </span>
+          <small className="dsh-invest-executor-pos-label">{copy.pnl}</small>
+        </span>
+        <span className="dsh-invest-executor-pos-value">
+          <b title={notional === undefined ? undefined : formatNumberText(notional, locale, 2, 2)}>
+            {notional === undefined ? copy.dash : formatNumberText(notional, locale, 2, 2)}
+            {currency === undefined ? null : <small>{currency}</small>}
+          </b>
+          <small className="dsh-invest-executor-pos-label">{copy.value}</small>
+        </span>
+      </div>
+      <div className="dsh-invest-executor-pos-band">
+        <div className="dsh-invest-executor-pos-cell">
+          <span className="dsh-invest-executor-pos-label">{copy.avg}</span>
+          <b title={position.avg}>{avg === undefined ? position.avg || copy.dash : formatNumberText(avg, locale)}</b>
+        </div>
+        <div className="dsh-invest-executor-pos-cell">
+          <span className="dsh-invest-executor-pos-label">{copy.mark}</span>
+          <b>{mark === undefined ? copy.dash : formatNumberText(mark, locale)}</b>
+          <span className="dsh-invest-executor-pos-delta" title={`${copy.mark} - ${copy.avg}`}>{delta === undefined ? copy.dash : percentText(delta, locale)}</span>
+        </div>
+        <div className="dsh-invest-executor-pos-cell dsh-invest-executor-pos-balance">
+          <span className="dsh-invest-executor-pos-label">{copy.share}</span>
+          <b>{ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
+          <div className="dsh-invest-executor-pos-meter" aria-hidden="true">
+            <i style={{ width: `${ratio === undefined ? 0 : ratio}%` }} />
+          </div>
+        </div>
+      </div>
+      <footer className="dsh-invest-executor-pos-foot">
+        <span className="dsh-invest-executor-pos-account" title={copy.cost}>
+          {copy.cost} {cost === undefined ? copy.dash : formatNumberText(cost, locale, 2, 2)}
+          {cost === undefined || currency === undefined ? null : ` ${currency}`}
+        </span>
+        {readOnly === true || onAction === undefined ? null : (
+          <span className="dsh-invest-executor-pos-actions">
+            <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="close" onClick={() => { onAction({ kind: 'close', position }); }}>{copy.close}</button>
+            {canProtect === false ? null : (
+              <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="protect" onClick={() => { onAction({ kind: 'protect', position }); }}>{copy.protect}</button>
+            )}
+          </span>
+        )}
+      </footer>
+    </article>
+  );
+}
+
+function samePosition(left: PositionCardUiProps['position'], right: PositionCardUiProps['position']): boolean {
+  return left.executorId === right.executorId
+    && left.accountId === right.accountId
+    && left.instrument === right.instrument
+    && left.mode === right.mode
+    && left.qty === right.qty
+    && left.avg === right.avg
+    && left.mark === right.mark
+    && left.unrealizedPnl === right.unrealizedPnl
+    && left.notional === right.notional;
+}
+
+function sameFrame(prev: PositionCardFrameProps, next: PositionCardFrameProps): boolean {
+  return prev.provider === next.provider
+    && prev.venue.mark === next.venue.mark
+    && prev.venue.accent === next.venue.accent
+    && prev.venue.name === next.venue.name
+    && prev.t?.locale === next.t?.locale
+    && prev.account.accountId === next.account.accountId
+    && prev.account.label === next.account.label
+    && prev.account.currency === next.account.currency
+    && prev.account.equity === next.account.equity
+    && prev.readOnly === next.readOnly
+    && prev.canProtect === next.canProtect
+    && prev.quantityUnit === next.quantityUnit
+    && prev.onAction === next.onAction
+    && samePosition(prev.position, next.position);
+}
+
+export const PositionCardFrame = memo(PositionCardFrameComponent, sameFrame);

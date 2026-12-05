@@ -27,15 +27,25 @@ interface OrderCardCopy {
   readonly price: string;
   readonly notional: string;
   readonly filled: string;
+  readonly remaining: string;
   readonly cancel: string;
   readonly reduceOnly: string;
   readonly leverage: string;
+  readonly venueOrderId: string;
+  readonly types: Readonly<Record<string, string>>;
+  readonly sources: Readonly<Record<string, string>>;
   readonly status: Readonly<Record<string, string>>;
   readonly mode: Readonly<Record<string, string>>;
 }
 const ZH: OrderCardCopy = {
   fallback: '委托', buy: '买入', sell: '卖出', sideUnknown: '方向未知', limit: '限价', market: '市价',
-  qty: '数量', price: '价格', notional: '约合', filled: '成交', cancel: '撤单', reduceOnly: '只减仓', leverage: '杠杆',
+  qty: '数量', price: '价格', notional: '约合', filled: '成交', remaining: '剩余', cancel: '撤单', reduceOnly: '只减仓', leverage: '杠杆',
+  venueOrderId: '交易所委托号',
+  types: {
+    limit: '限价', market: '市价', 'stop-limit': '止损限价', 'stop-market': '止损市价',
+    'take-profit-limit': '止盈限价', 'take-profit-market': '止盈市价', 'trailing-stop': '追踪止损',
+  },
+  sources: { external: '外部单', reconciled: '对账补记' },
   status: {
     new: '新单', intent: '待提交', submitted: '已提交', ack: '已受理', partial: '部分成交',
     filled: '已成交', canceled: '已撤销', cancelled: '已撤销', rejected: '已拒绝', expired: '已过期', reconciled: '已对账', unknown: '待核对',
@@ -44,7 +54,13 @@ const ZH: OrderCardCopy = {
 };
 const EN: OrderCardCopy = {
   fallback: 'Order', buy: 'Buy', sell: 'Sell', sideUnknown: 'Side n/a', limit: 'Limit', market: 'Market',
-  qty: 'Qty', price: 'Price', notional: 'Notional', filled: 'Filled', cancel: 'Cancel', reduceOnly: 'Reduce only', leverage: 'Leverage',
+  qty: 'Qty', price: 'Price', notional: 'Notional', filled: 'Filled', remaining: 'Left', cancel: 'Cancel', reduceOnly: 'Reduce only', leverage: 'Leverage',
+  venueOrderId: 'Venue order id',
+  types: {
+    limit: 'Limit', market: 'Market', 'stop-limit': 'Stop limit', 'stop-market': 'Stop market',
+    'take-profit-limit': 'TP limit', 'take-profit-market': 'TP market', 'trailing-stop': 'Trailing stop',
+  },
+  sources: { external: 'External', reconciled: 'Reconciled' },
   status: {
     new: 'New', intent: 'Pending submit', submitted: 'Submitted', ack: 'Acknowledged', partial: 'Partially filled',
     filled: 'Filled', canceled: 'Canceled', cancelled: 'Canceled', rejected: 'Rejected', expired: 'Expired', reconciled: 'Reconciled', unknown: 'Checking',
@@ -72,12 +88,17 @@ function notionalOf(order: OrderCardUiProps['order'], account: OrderCardUiProps[
   return account.currency === null || account.currency === '' ? value : `${value} ${account.currency}`;
 }
 
-function fillOf(order: OrderCardUiProps['order']): { filled: string; pct: number } | undefined {
+function fillOf(order: OrderCardUiProps['order']): { filled: string; pct: number; remaining: number | undefined } | undefined {
   const raw = order.filledQty ?? (order.status === 'filled' ? order.qty : '');
   const filled = Number(raw);
   const total = Number(order.qty);
   if (!Number.isFinite(filled) || filled <= 0 || !Number.isFinite(total) || total <= 0) return undefined;
-  return { filled: raw, pct: Math.max(0, Math.min(100, (filled / total) * 100)) };
+  const remaining = total - filled;
+  return {
+    filled: raw,
+    pct: Math.max(0, Math.min(100, (filled / total) * 100)),
+    remaining: remaining > 0 ? remaining : undefined,
+  };
 }
 
 function timeText(time: number | undefined, locale: string): string | undefined {
@@ -92,6 +113,19 @@ function priceTextOf(order: OrderCardUiProps['order'], copy: OrderCardCopy, loca
 function ModeTag({ order, copy }: { readonly order: OrderCardUiProps['order']; readonly copy: OrderCardCopy }): ReactElement {
   const label = copy.mode[order.mode] ?? order.mode;
   return <span className="dsh-invest-executor-order-mode" data-mode={order.mode}>{label}</span>;
+}
+
+/** 外部/对账单要在卡面上认出来：它们的来路与本次会话的委托不同。 */
+function SourceTag({ order, copy }: { readonly order: OrderCardUiProps['order']; readonly copy: OrderCardCopy }): ReactElement | null {
+  if (order.source === undefined || order.source === 'session') return null;
+  const label = copy.sources[order.source];
+  if (label === undefined) return null;
+  return <span className="dsh-invest-executor-order-source" data-order-source={order.source}>{label}</span>;
+}
+
+function typeLabelOf(order: OrderCardUiProps['order'], copy: OrderCardCopy): string | undefined {
+  if (order.orderType === undefined || order.orderType === '') return undefined;
+  return copy.types[order.orderType] ?? order.orderType;
 }
 
 interface CompactCardInput {
@@ -143,6 +177,7 @@ function compactCard(input: CompactCardInput): ReactElement {
         <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
         <span className="dsh-invest-executor-order-side" data-side={side}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
         {order.mode === 'live' || order.mode === 'testnet' ? <ModeTag order={order} copy={copy} /> : null}
+        <SourceTag order={order} copy={copy} />
         <span className="dsh-invest-executor-order-status" data-order-status={order.status} data-tone={toneOf(order.status)}>
           {copy.status[order.status] ?? order.status}
         </span>
@@ -152,7 +187,7 @@ function compactCard(input: CompactCardInput): ReactElement {
           <span className="dsh-invest-executor-order-compact-amount" title={`${qty} @ ${price}`}>{qty} @ {price}</span>
           {fill === undefined ? null : (
             <span className="dsh-invest-executor-order-compact-fill" title={copy.filled}>
-              {formatNumberText(fill.filled, locale)} / {qty}
+              {formatNumberText(fill.filled, locale)} / {qty} · {Math.round(fill.pct)}%
             </span>
           )}
           {notional === undefined ? null : <span className="dsh-invest-executor-order-compact-notional">≈ {notional}</span>}
@@ -184,7 +219,7 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
   const notional = notionalOf(order, account, locale);
   const fill = fillOf(order);
   const time = timeText(order.time, locale);
-  const typeLabel = order.orderType === 'market' ? copy.market : order.orderType === 'limit' ? copy.limit : undefined;
+  const typeLabel = typeLabelOf(order, copy);
   const priceValue = priceTextOf(order, copy, locale);
   const priceDisplay = order.orderType === 'market' || order.price === '' ? priceValue : `@ ${priceValue}`;
   if (variant === 'history') {
@@ -218,6 +253,7 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
         {typeLabel === undefined ? null : <span className="dsh-invest-executor-order-type">{typeLabel}</span>}
         {order.reduceOnly === true ? <span className="dsh-invest-executor-order-tag">{copy.reduceOnly}</span> : null}
         {order.leverage === undefined ? null : <span className="dsh-invest-executor-order-tag">{copy.leverage} {order.leverage}x</span>}
+        <SourceTag order={order} copy={copy} />
       </div>
       <div className="dsh-invest-executor-order-quote">
         <div>
@@ -238,11 +274,17 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
       {fill === undefined || filledText === undefined ? null : (
         <div className="dsh-invest-executor-order-fill" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fill.pct)} aria-label={copy.filled}>
           <span className="dsh-invest-executor-order-track"><i style={{ width: `${fill.pct}%` }} /></span>
-          <span className="dsh-invest-executor-order-fill-text">{filledText}</span>
+          <span className="dsh-invest-executor-order-fill-text">{filledText} · {Math.round(fill.pct)}%</span>
+          {fill.remaining === undefined ? null : (
+            <span className="dsh-invest-executor-order-fill-rest" title={copy.remaining}>{copy.remaining} {formatNumberText(fill.remaining, locale)}</span>
+          )}
         </div>
       )}
       <footer className="dsh-invest-executor-order-foot">
         <span className="dsh-invest-executor-order-id" title={order.clientOrderId}>{order.clientOrderId}</span>
+        {order.venueOrderId === undefined || order.venueOrderId === '' ? null : (
+          <span className="dsh-invest-executor-order-venue-id" title={copy.venueOrderId}>#{order.venueOrderId}</span>
+        )}
         <span className="dsh-invest-executor-order-venue">{venue.name}{time === undefined ? '' : ` · ${time}`}</span>
         {onAction === undefined ? null : (
           <button className="dsh-invest-executor-order-cancel" type="button" data-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>
