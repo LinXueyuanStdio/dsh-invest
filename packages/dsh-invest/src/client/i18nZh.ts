@@ -1556,7 +1556,6 @@ export const DICT_ZH = {
   'trading.wizard.pathEmpty': '先填一个可用作目录名的名称（小写字母、数字、短横线）。',
   'trading.wizard.slugInvalid': '「{slug}」不是合法的目录名：至少 3 个字符，只能用小写字母、数字和短横线。',
   'trading.wizard.slugTaken': '「{slug}」已存在：strategies/{slug}/strategy.md 已被占用，请换一个名称。',
-  'trading.wizard.pathAvailable': '目录可用。',
   'trading.wizard.bindings.title': '数据源',
   'trading.wizard.bindings.lead': '选中的数据源会进入策略；账户在执行时随执行会话指定，不绑定在策略上。实盘与测试网的连接可以同时选。',
   'trading.wizard.sources': '数据源',

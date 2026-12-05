@@ -17,7 +17,7 @@
 
 import { useMemo, useState, type ReactElement } from 'react';
 import { Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
-import { ChevronDown, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
 import { sourceLabel } from '../trading-format.ts';
 
@@ -63,6 +63,16 @@ const OTHER_KEY = '\u0000other';
 
 /** 分组维度顺序。 */
 const GROUP_ORDER: readonly GroupBy[] = ['exchange', 'market', 'mode'];
+
+/** 超过这个行数的组默认折叠:公开行情一次挂几十上百条,展开会把连接过的交易所挤到下面。 */
+const LARGE_GROUP = 12;
+
+/** 组 key → 稳定的 testid 片段(public/other 有不可见字符,不能直接用)。 */
+function testKeyOf(key: string): string {
+  if (key === PUBLIC_KEY) return 'public';
+  if (key === OTHER_KEY) return 'other';
+  return key.replace(/[^a-zA-Z0-9_-]+/g, '-');
+}
 
 /** 市场 key → 字典 key。没列的按原样显示,不编一个中文名。 */
 const MARKET_KEYS: Readonly<Record<string, string>> = {
@@ -317,6 +327,8 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
   const [query, setQuery] = useState('');
   const [groupBy, setGroupBy] = useState<GroupBy>('exchange');
   const [groupOpen, setGroupOpen] = useState(false);
+  /** 用户手动展开过的大组。默认不展开,避免一屏 155 条公开行情。 */
+  const [expandedGroups, setExpandedGroups] = useState<readonly string[]>([]);
   const [exchangeFilter, setExchangeFilter] = useState<readonly string[]>([]);
   const [marketFilter, setMarketFilter] = useState<readonly string[]>([]);
   const [modeFilter, setModeFilter] = useState<readonly string[]>([]);
@@ -335,6 +347,7 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
   const activeMarket = activeOf(marketFilter, marketOptions);
   const activeMode = activeOf(modeFilter, modeOptions);
   const needle = query.trim().toLowerCase();
+  const filtering = needle !== '' || activeExchange.length > 0 || activeMarket.length > 0 || activeMode.length > 0;
 
   const visible = rows.filter((row) => (needle === '' || row.search.includes(needle))
     && (activeExchange.length === 0 || activeExchange.includes(row.exchangeKey))
@@ -373,7 +386,7 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
     setMarketFilter([]);
     setModeFilter([]);
   };
-  const hasFilters = query.trim() !== '' || activeExchange.length > 0 || activeMarket.length > 0 || activeMode.length > 0;
+  const hasFilters = filtering;
 
   if (sources.length === 0) {
     return (
@@ -384,7 +397,7 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
     );
   }
 
-  const renderRow = (row: SourceRow): ReactElement => (
+  const renderRow = (row: SourceRow, showMode: boolean): ReactElement => (
     <label key={row.id} className="dsh-invest-wizard-source-row" data-testid={`wizard-source-row-${row.id}`} title={row.id}>
       <input
         type="checkbox"
@@ -396,7 +409,7 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
         <strong>{row.primary}</strong>
         {row.secondary === '' ? null : <small>{row.secondary}</small>}
       </span>
-      {row.modeLabel === '' ? null : (
+      {!showMode || row.modeLabel === '' ? null : (
         <span className="dsh-invest-wizard-source-badge" data-mode={row.modeKey}>{row.modeLabel}</span>
       )}
     </label>
@@ -505,13 +518,30 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
           <p className="dsh-invest-wizard-empty" data-testid="wizard-source-no-match">{t('trading.wizard.sources.noMatch')}</p>
         ) : groups.map((group) => {
           const allSelected = group.rows.every((row) => selected.includes(row.id));
-          const safeKey = group.key.replace(/[^a-zA-Z0-9_-]+/g, '-');
+          const safeKey = testKeyOf(group.key);
+          // 搜索/过滤时强制展开:用户已经在找东西了,再让他多点一次没有意义。
+          const isCollapsed = !filtering && group.rows.length > LARGE_GROUP && !expandedGroups.includes(group.key);
+          // 组标签已经说明模式时不再逐行重复徽标;公开行情组里的「公开」也是噪音。
+          const showMode = groupBy !== 'mode' && !(groupBy === 'exchange' && group.key === PUBLIC_KEY);
           return (
             <div key={group.key} className="dsh-invest-wizard-source-group" data-testid={`wizard-source-group-${safeKey}`}>
               <div className="dsh-invest-wizard-source-group-head">
-                <h4>{group.label}</h4>
-                <span className="dsh-invest-wizard-source-group-count">{group.rows.length}</span>
-                {group.rows.length > 1 ? (
+                <button
+                  type="button"
+                  className="dsh-invest-wizard-source-group-title"
+                  data-testid={`wizard-source-group-title-${safeKey}`}
+                  aria-expanded={!isCollapsed}
+                  onClick={() => {
+                    setExpandedGroups((current) => current.includes(group.key)
+                      ? current.filter((key) => key !== group.key)
+                      : [...current, group.key]);
+                  }}
+                >
+                  {isCollapsed ? <ChevronRight size={11} aria-hidden="true" /> : <ChevronDown size={11} aria-hidden="true" />}
+                  <span className="dsh-invest-wizard-source-group-name">{group.label}</span>
+                  <span className="dsh-invest-wizard-source-group-count">{group.rows.length}</span>
+                </button>
+                {group.rows.length > 1 && group.rows.length <= 20 && !isCollapsed ? (
                   <button
                     type="button"
                     className="dsh-invest-wizard-source-group-toggle"
@@ -525,7 +555,9 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
                   </button>
                 ) : null}
               </div>
-              <div className="dsh-invest-wizard-source-list">{group.rows.map(renderRow)}</div>
+              {isCollapsed ? null : (
+                <div className="dsh-invest-wizard-source-list">{group.rows.map((row) => renderRow(row, showMode))}</div>
+              )}
             </div>
           );
         })}
