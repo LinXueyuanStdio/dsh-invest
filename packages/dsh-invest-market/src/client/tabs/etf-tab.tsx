@@ -23,7 +23,7 @@ import { EtfProfiles } from '../components/modules/etf-profiles.tsx';
 import { etfInstrumentOf } from '../instrument-link.ts';
 import type { Translate } from '../i18n.ts';
 import type { EtfQuoteRow, EtfQuotesPayload } from '../market-data.ts';
-import type { MarketTabProps, OpenInstrumentTarget } from '../types.ts';
+import type { MarketTabProps } from '../types.ts';
 import {
   Section,
   useLocale,
@@ -67,16 +67,15 @@ export function EtfTab(props: MarketTabProps): ReactNode {
   const openRow = open === undefined
     ? undefined
     : (row: EtfQuoteRow): void => {
-      const instrumentId = etfInstrumentOf(row.code);
-      if (instrumentId === undefined) return;
-      const target: OpenInstrumentTarget = {
-        instrumentId,
+      const target = etfInstrumentOf(row.code);
+      if (target === undefined) return;
+      open({
+        ...target,
         template: 'market:etf',
         name: row.name,
         price: row.price,
         changePct: row.changePct,
-      };
-      open(target);
+      });
     };
 
   const byId = { amount, gainers, losers } as const;

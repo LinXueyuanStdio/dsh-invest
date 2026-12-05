@@ -83,7 +83,7 @@ function WorldBody(props: {
  */
 export function WorldQuoteTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t } = useDetailLocale(props.deps.localeSource);
-  const id = worldIndexIdOf(props.ctx.target.instrumentId);
+  const id = worldIndexIdOf(props.ctx.target);
   if (id === undefined) return <p className="dsh-invest-market-empty">{t('globalQuote.notGlobal')}</p>;
   return <WorldBody deps={props.deps} id={id} hasChart={props.ctx.template === 'market:index'} t={t} />;
 }

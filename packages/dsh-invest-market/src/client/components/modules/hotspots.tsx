@@ -57,6 +57,8 @@ export function HotspotsGrid(props: {
                         onOpen: () => {
                           props.onOpenInstrument?.({
                             instrumentId: `eastmoney.board:${row.code}`,
+                            venue: 'eastmoney.board',
+                            ticker: row.code,
                             template: 'market:board',
                             assetClass: 'index',
                             name: row.name,

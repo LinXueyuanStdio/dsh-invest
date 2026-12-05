@@ -62,6 +62,6 @@ describe('MarginBoard', () => {
     mounted = mountMargin({ onOpenInstrument: open });
     const first = mounted.query('.dsh-invest-market-limit-up-row') as HTMLElement | null;
     await flush(() => { first?.click(); });
-    expect(open).toHaveBeenCalledWith({ instrumentId: 'tencent:600519', template: 'stock', name: '贵州茅台' });
+    expect(open).toHaveBeenCalledWith({ instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519', template: 'stock', name: '贵州茅台' });
   });
 });

@@ -122,7 +122,7 @@ function GlobalBody(props: {
  */
 export function GlobalQuoteTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t } = useDetailLocale(props.deps.localeSource);
-  const id = globalIdOf(props.ctx.target.instrumentId);
+  const id = globalIdOf(props.ctx.target);
   if (id === undefined) {
     return <p className="dsh-invest-market-empty">{t('globalQuote.notGlobal')}</p>;
   }

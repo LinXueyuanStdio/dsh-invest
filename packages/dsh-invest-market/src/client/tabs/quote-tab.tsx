@@ -64,7 +64,7 @@ export const HK_QUOTE_CONFIG: QuotePageConfig = {
     const index = worldIndexTargetOf(id);
     if (index.template === 'market:index') return index;
     const stock = hkStockInstrumentOf(id);
-    if (stock !== undefined) return { instrumentId: stock, template: 'market:index' };
+    if (stock !== undefined) return { ...stock, template: 'market:index' };
     return { instrumentId: `sina:hk:${id}`, template: 'market:quote' };
   },
 };
@@ -90,7 +90,7 @@ export const US_QUOTE_CONFIG: QuotePageConfig = {
     const index = worldIndexTargetOf(US_INDEX_WORLD_ID[id] ?? id);
     if (index.template === 'market:index') return index;
     const stock = usStockInstrumentOf(id);
-    if (stock !== undefined) return { instrumentId: stock, template: 'market:index' };
+    if (stock !== undefined) return { ...stock, template: 'market:index' };
     return { instrumentId: `sina:us:${id}`, template: 'market:quote' };
   },
 };
@@ -104,7 +104,7 @@ export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'domestic', titleKey: 'quotes.group.futuresDomestic', ids: ['au', 'ag', 'cu', 'rb', 'i', 'sc', 'ru', 'm'] },
     { id: 'overseas', titleKey: 'quotes.group.futuresOverseas', ids: ['gc', 'si', 'cl', 'oil'] },
   ],
-  targetOf: (id) => ({ instrumentId: futuresInstrumentOf(id), template: 'market:index' }),
+  targetOf: (id) => ({ ...futuresInstrumentOf(id), template: 'market:index' }),
 };
 
 /** 黄金：伦敦金银现货 + 纽约/上海期货 + 场内基金。 */
@@ -118,8 +118,8 @@ export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
   targetOf: (id) => {
     // 两只场内基金不是期货：K 线与持仓走腾讯/东财的 ETF 面，模板也不同。
     const etf = etfInstrumentOf(id);
-    if (etf !== undefined) return { instrumentId: etf, template: 'market:etf' };
-    return { instrumentId: futuresInstrumentOf(id), template: 'market:index' };
+    if (etf !== undefined) return { ...etf, template: 'market:etf' };
+    return { ...futuresInstrumentOf(id), template: 'market:index' };
   },
 };
 

@@ -102,6 +102,8 @@ export function LhbBoard(props: {
                 onOpen: () => {
                   props.onOpenInstrument?.({
                     instrumentId: `tencent:${row.ticker}`,
+                    venue: 'tencent',
+                    ticker: row.ticker,
                     template: 'stock',
                     name: row.name,
                   });

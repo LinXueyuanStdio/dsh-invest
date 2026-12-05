@@ -52,7 +52,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.globalQuote',
     templates: ['market:quote'],
     order: 30,
-    when: (ctx) => globalIdOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => globalIdOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(GlobalQuoteTab, { ctx, deps }),
   },
   {
@@ -60,7 +60,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.worldQuote',
     templates: ['market:quote', 'market:index'],
     order: 30,
-    when: (ctx) => worldIndexIdOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => worldIndexIdOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(WorldQuoteTab, { ctx, deps }),
   },
   {

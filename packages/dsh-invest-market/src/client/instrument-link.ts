@@ -64,29 +64,58 @@ const GLOBAL_INDEX_OF_EASTMONEY: Readonly<Record<string, string>> = Object.fromE
  * 全球指数 → 详情 target。
  *
  * 三个来源：腾讯有图的六个、东财有图的四个、以及只有新浪报价的兜底。
+ * 前两者带上 `venue/ticker`：详情页拿到的就是结构，不必再拆 id。兜底那支的
+ * 数据集 id（`world-indices`）写在 ticker 里，没有干净的结构形态，只给 id。
  * @param id - `sina:world-indices` 的资产 id。
- * @returns `{ instrumentId, template }`；六+四之外走 quote-only。
+ * @returns `{ instrumentId, venue?, ticker?, template }`；六+四之外走 quote-only。
  */
-export function worldIndexTargetOf(id: string): { instrumentId: string; template: string } {
+export function worldIndexTargetOf(id: string): {
+  readonly instrumentId: string;
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly template: string;
+} {
   const tencent = TENCENT_GLOBAL_INDEX[id];
-  if (tencent !== undefined) return { instrumentId: `tencent.index.world:${tencent}`, template: 'market:index' };
+  if (tencent !== undefined) {
+    return {
+      instrumentId: `tencent.index.world:${tencent}`,
+      venue: 'tencent.index.world',
+      ticker: tencent,
+      template: 'market:index',
+    };
+  }
   const eastmoney = EASTMONEY_WORLD_INDEX[id];
-  if (eastmoney !== undefined) return { instrumentId: `eastmoney.world:${eastmoney}`, template: 'market:index' };
+  if (eastmoney !== undefined) {
+    return {
+      instrumentId: `eastmoney.world:${eastmoney}`,
+      venue: 'eastmoney.world',
+      ticker: eastmoney,
+      template: 'market:index',
+    };
+  }
   return { instrumentId: `sina:world-indices:${id}`, template: 'market:quote' };
 }
 
 /**
  * 详情 target → 全球指数 id。
  *
- * 认四种写法：`sina:world-indices:<id>`（quote-only 页）、`tencent.index.world:<CODE>`、
- * 旧写法 `tencent.index:<CODE>` 与 `eastmoney.world:<CODE>`（有 K 线的指数页）。
- * 后三者的代码经反表回到 `hsi` / `nikkei` 这类 id，让报价 tab 继续读
- * `sina:world-indices` 的同一行。
- * @param instrumentId - `venue:ticker`。
+ * 有结构（`venue`+`ticker`）时按 venue 与反表求 id，不从 id 里拆；只有旧页面栈
+ * 留下的 `{ instrumentId }` 才走字符串兜底。兜底认四种写法：`sina:world-indices:<id>`
+ * （quote-only 页）、`tencent.index.world:<CODE>`、旧写法 `tencent.index:<CODE>` 与
+ * `eastmoney.world:<CODE>`（有 K 线的指数页）。
+ * @param target - 结构化 target 或旧的 `venue:ticker` 串。
  * @returns 全球指数 id；不是全球指数时 undefined。
  */
-export function worldIndexIdOf(instrumentId: string): string | undefined {
-  const text = instrumentId.trim();
+export function worldIndexIdOf(target: string | InstrumentTargetLike): string | undefined {
+  const parts = typeof target === 'string' ? undefined : venueTickerOf(target);
+  if (parts !== undefined) {
+    const { venue, ticker } = parts;
+    if (venue === 'tencent.index' || venue === 'tencent.index.world') {
+      return GLOBAL_INDEX_OF_TENCENT[ticker.toUpperCase()];
+    }
+    if (venue === 'eastmoney.world') return GLOBAL_INDEX_OF_EASTMONEY[ticker.toUpperCase()];
+  }
+  const text = typeof target === 'string' ? target.trim() : target.instrumentId.trim();
   const direct = /^sina:world-indices:([a-z0-9-]+)$/i.exec(text);
   if (direct?.[1] !== undefined) return direct[1];
   const tencent = /^tencent\.index(?:\.world)?:([A-Za-z0-9.]+)$/.exec(text);
@@ -96,19 +125,28 @@ export function worldIndexIdOf(instrumentId: string): string | undefined {
   return undefined;
 }
 
+
+/** 构造函数产出的结构化目标：id 与它的结构字段是同一份。 */
+export interface InstrumentTargetRef {
+  readonly instrumentId: string;
+  readonly venue: string;
+  readonly ticker: string;
+}
+
 /**
- * A 股 ETF 代码 → 腾讯 venue 的标的 id（`tencent:sh510300`）。
+ * A 股 ETF 代码 → 腾讯 venue 的标的。
  *
  * 明明有东财 ETF venue，为什么用腾讯：ETF 页的图表走的是 `history` 切面，
  * 东财 push2his 在部分网络下会 socket hang up（详情页只剩「Loading candles」），
  * 腾讯的 fqkline 对场内基金稳定可用。ETF 持仓/期权/资金流 tab 仍按代码走
  * 东财/理杏仁的 dataset，不依赖这个 venue。
  * @param code - 6 位场内代码。
- * @returns `tencent:sh510300` 一类；不是 6 位代码时 undefined。
+ * @returns `{ instrumentId: 'tencent:sh510300', venue: 'tencent', ticker: 'sh510300' }`；不是 6 位代码时 undefined。
  */
-export function etfInstrumentOf(code: string): string | undefined {
+export function etfInstrumentOf(code: string): InstrumentTargetRef | undefined {
   if (!/^\d{6}$/.test(code)) return undefined;
-  return code.startsWith('5') ? `tencent:sh${code}` : `tencent:sz${code}`;
+  const ticker = code.startsWith('5') ? `sh${code}` : `sz${code}`;
+  return { instrumentId: `tencent:${ticker}`, venue: 'tencent', ticker };
 }
 
 /** 详情 target 里与身份有关的最小形状。 */
@@ -304,9 +342,16 @@ export function etfHoldingsOf(target: { readonly venue?: string; readonly ticker
   return undefined;
 }
 
-/** 全球资产 target → `sina:global` 的 id。 */
-export function globalIdOf(instrumentId: string): string | undefined {
-  const text = instrumentId.trim();
+/**
+ * 全球资产 target → `sina:global` 的 id。
+ *
+ * `sina-global:<id>` 的结构形态就是 venue=`sina-global`、ticker=`<id>`，所以
+ * 有结构时直接用 ticker；只有旧页面栈的 `{ instrumentId }` 才拆串。
+ */
+export function globalIdOf(target: string | InstrumentTargetLike): string | undefined {
+  const parts = typeof target === 'string' ? undefined : venueTickerOf(target);
+  if (parts !== undefined) return parts.venue === 'sina-global' ? parts.ticker : undefined;
+  const text = typeof target === 'string' ? target.trim() : target.instrumentId.trim();
   const match = /^sina-global:([a-z0-9-]+)$/i.exec(text);
   return match?.[1];
 }
@@ -320,38 +365,45 @@ export function optionUnderlyingOf(target: Pick<InstrumentTargetLike, 'ticker'>)
   return /^\d{6}$/.test(ticker) && OPTION_UNDERLYINGS.has(ticker) ? ticker : undefined;
 }
 
-/** 期货 / 贵金属 → `sina.futures` 的标的 id。 */
-export function futuresInstrumentOf(id: string): string {
-  return `sina.futures:${id}`;
+/** 期货 / 贵金属 → `sina.futures` 的标的。 */
+export function futuresInstrumentOf(id: string): InstrumentTargetRef {
+  return { instrumentId: `sina.futures:${id}`, venue: 'sina.futures', ticker: id };
 }
 
 /**
- * 可转债代码 → 东财股票 venue 的标的 id。
+ * 可转债代码 → 东财股票 venue 的标的。
  *
  * 转债在交易所里就是「股票」那一栏的证券：沪市 `11xxxx`、深市 `12xxxx`。用它
  * 而不是新造一个 `eastmoney.cb` venue，是因为东财的 stock venue 本来就认这两段
  * 代码（`segmentsOf('eastmoney.sh.stock')` 含 `11`、深市含 `12`），K 线的 secid
  * 也正是 `1.<code>` / `0.<code>`。
  * @param code - 6 位转债代码。
- * @returns `eastmoney.sh.stock:113050` 一类；不是转债代码时 undefined。
+ * @returns `{ instrumentId: 'eastmoney.sh.stock:113050', venue, ticker }`；不是转债代码时 undefined。
  */
-export function convertibleInstrumentOf(code: string): string | undefined {
+export function convertibleInstrumentOf(code: string): InstrumentTargetRef | undefined {
   if (!/^\d{6}$/.test(code)) return undefined;
-  if (code.startsWith('11')) return `eastmoney.sh.stock:${code}`;
-  if (code.startsWith('12')) return `eastmoney.sz.stock:${code}`;
+  if (code.startsWith('11')) {
+    return { instrumentId: `eastmoney.sh.stock:${code}`, venue: 'eastmoney.sh.stock', ticker: code };
+  }
+  if (code.startsWith('12')) {
+    return { instrumentId: `eastmoney.sz.stock:${code}`, venue: 'eastmoney.sz.stock', ticker: code };
+  }
   return undefined;
 }
 
 
-/** 港股 5 位代码 → `eastmoney.hk.stock` 的标的 id。 */
-export function hkStockInstrumentOf(id: string): string | undefined {
-  return /^\d{5}$/.test(id) ? `eastmoney.hk.stock:${id}` : undefined;
+/** 港股 5 位代码 → `eastmoney.hk.stock` 的标的。 */
+export function hkStockInstrumentOf(id: string): InstrumentTargetRef | undefined {
+  const text = id.trim();
+  return /^\d{5}$/.test(text)
+    ? { instrumentId: `eastmoney.hk.stock:${text}`, venue: 'eastmoney.hk.stock', ticker: text }
+    : undefined;
 }
 
-/** 美股代码 → `eastmoney.us.stock` 的标的 id（统一大写）。 */
-export function usStockInstrumentOf(id: string): string | undefined {
-  const text = id.trim();
-  return /^[A-Za-z][A-Za-z0-9.-]{0,9}$/.test(text)
-    ? `eastmoney.us.stock:${text.toUpperCase()}`
+/** 美股代码 → `eastmoney.us.stock` 的标的（统一大写）。 */
+export function usStockInstrumentOf(id: string): InstrumentTargetRef | undefined {
+  const text = id.trim().toUpperCase();
+  return /^[A-Z][A-Z0-9.-]{0,9}$/.test(text)
+    ? { instrumentId: `eastmoney.us.stock:${text}`, venue: 'eastmoney.us.stock', ticker: text }
     : undefined;
 }
