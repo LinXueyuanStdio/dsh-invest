@@ -16,6 +16,7 @@
 
 import type { SceneDeclaration } from 'dsh-invest';
 import { BOARD_SCENES } from './board-scenes.ts';
+import { INSTRUMENT_SCENES } from './instrument-scenes.ts';
 import { scenePath } from './scene-title.ts';
 
 /*
@@ -225,4 +226,5 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     validate: validateTopCoins,
   },
   ...BOARD_SCENES,
+  ...INSTRUMENT_SCENES,
 ];

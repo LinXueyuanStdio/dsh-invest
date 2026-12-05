@@ -261,6 +261,18 @@ export function apply(ctx: HostCtx): void {
             source: 'eastmoney:etf-quotes',
             plugin: name,
           });
+          // 详情页「成分股」：东财覆盖面最广，排场景 order 的第一位。
+          const constituentsDispose = invest.provideSceneBinding!({
+            scene: 'instrument:index-constituents',
+            sceneVersion: 1,
+            source: 'eastmoney:index-constituents',
+            plugin: name,
+            supports: ({ params }) => {
+              if (typeof params !== 'object' || params === null) return false;
+              const index = (params as { readonly index?: unknown }).index;
+              return typeof index === 'string' && /^\d{6}$/u.test(index);
+            },
+          });
           // 首页「人气」榜原源是同花顺；东财人气榜是第二家，行形状不同，走 adapt。
           const popularityDispose = invest.provideSceneBinding!({
             scene: 'home:ranking:dsh-invest-home.ths-hot',
@@ -292,6 +304,7 @@ export function apply(ctx: HostCtx): void {
           }));
           return () => {
             if (typeof breadthDispose === 'function') breadthDispose();
+            if (typeof constituentsDispose === 'function') constituentsDispose();
             if (typeof indexDispose === 'function') indexDispose();
             if (typeof convertibleDispose === 'function') convertibleDispose();
             if (typeof worldDispose === 'function') worldDispose();

@@ -1,11 +1,9 @@
 /**
- * 详情页「成分股」tab：指数多来源回退 + 板块成员。
+ * 详情页「成分股」tab：走 `instrument:index-constituents` 场景 + 板块成员 dataset。
  *
- * 数据来源按 target 选：
- *  · `eastmoney.index:<code>` / `tencent:sh...` → 东财 → 中证 → 国证 → 理杏仁 → 新浪；
- *  · `eastmoney.board:<BK>` → 东财板块成员（单源）。
- *
- * 所有来源都只服务**同一个代码**；`empty` 是合法终态，不前进。
+ * **选源在后端**：指数的 5 家同义源由核心的场景运行时挑（打分、粘滞、熔断、回退），
+ * 客户端只订阅一个场景 id；板块成员只有东财一家，仍按 dataset 直连。
+ * 这里不再维护任何来源顺序 —— 那件事以前写在 `use-detail-sources.ts` 里，已删除。
  *
  * @module dsh-invest-market/client/detail-tabs/index-constituents
  */
@@ -16,12 +14,10 @@ import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { openConstituent, ConstituentList, marketLabelOfConstituent, type ConstituentListRow } from './constituent-list.tsx';
 import { useConstituentQuotes } from './constituent-quotes.tsx';
-import {
-  useDetailSources,
-} from './use-detail-sources.ts';
-import type { DetailSource } from './use-detail-dataset.ts';
+import { useDetailDataset, type DetailSource } from './use-detail-dataset.ts';
 import type { DetailTabDeps } from './types.ts';
 import type { Translate } from '../i18n.ts';
+import { SCENE_INDEX_CONSTITUENTS } from '../../shared/instrument-scenes.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument, tickerOfConstituent } from '../instrument-link.ts';
 import type {
   BoardMembersPayload,
@@ -32,19 +28,17 @@ import type {
 /** 两个载荷的并集。 */
 type ConstituentsValue = IndexConstituentsPayload | BoardMembersPayload;
 
-/** 来源列表（按优先级）。 */
-function sourcesOf(index: string | undefined, board: string | undefined): readonly [DetailSource, ...DetailSource[]] {
+/**
+ * 这一页订阅谁：指数走场景（同义源由核心挑），板块走 dataset（单源）。
+ * @param index - 6 位指数代码。
+ * @param board - 板块代码（`BK…`）。
+ * @returns 一条订阅目标。
+ */
+function sourceOf(index: string | undefined, board: string | undefined): DetailSource {
   if (board !== undefined) {
-    return [{ id: 'eastmoney:board-members', params: { board } }];
+    return { id: 'eastmoney:board-members', params: { board } };
   }
-  const code = index ?? '';
-  return [
-    { id: 'eastmoney:index-constituents', params: { index: code } },
-    { id: 'cnindex:csi-constituents', params: { index: code } },
-    { id: 'cnindex:cni-constituents', params: { index: code } },
-    { id: 'lixinger:index-constituents', params: { index: code } },
-    { id: 'sina:index-constituents', params: { index: code } },
-  ];
+  return { id: SCENE_INDEX_CONSTITUENTS, params: { index: index ?? '' }, scene: true };
 }
 
 /** 交易所/市场 → 能否用 `tencent:` 打开。 */
@@ -77,8 +71,8 @@ function ConstituentsBody(props: {
   locale: string;
 }): ReactNode {
   const { index, board, ctx, deps, t, locale } = props;
-  const sources = useMemo(() => sourcesOf(index, board), [index, board]);
-  const state = useDetailSources<ConstituentsValue>(deps.data, deps.cache, sources);
+  const source = useMemo(() => sourceOf(index, board), [index, board]);
+  const state = useDetailDataset<ConstituentsValue>(deps.data, deps.cache, source);
   const { quotes, onSymbolsChange, feed } = useConstituentQuotes(deps.data);
 
   const rows = state.status === 'ready' && Array.isArray(state.value.rows)
@@ -101,11 +95,13 @@ function ConstituentsBody(props: {
           <span className="dsh-invest-market-constituent-index">{board ?? index}</span>
           <span className="dsh-invest-market-constituent-count">
             {t('constituents.count', { count: rows.length })}
-            {state.sourceId.startsWith('cnindex:') ? ` · ${t('constituents.official')}` : ''}
+            {(state.status === 'ready' ? state.source ?? '' : '').startsWith('cnindex:')
+              ? ` · ${t('constituents.official')}`
+              : ''}
           </span>
         </div>
         <ConstituentList
-          key={`${state.sourceId}:${index ?? board}`}
+          key={`${source.id}:${state.status === 'ready' ? state.source ?? '' : ''}:${index ?? board}`}
           rows={listRows}
           t={t}
           locale={locale}

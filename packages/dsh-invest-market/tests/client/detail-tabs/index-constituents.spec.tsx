@@ -1,5 +1,6 @@
 /**
- * 成分股 tab：多来源回退、权重、板块、滚动加载、点行切标的。
+ * 成分股 tab：指数走 `instrument:index-constituents` 场景（选源在后端），
+ * 板块走 dataset；权重、滚动加载、点行切标的都在客户端。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -40,7 +41,7 @@ const BOARD = {
   rows: [{ code: '601288', name: '农业银行', market: 1 }],
 };
 
-type Behavior = { kind: 'ready'; data: unknown } | { kind: 'empty' } | { kind: 'error' };
+type Behavior = { kind: 'ready'; data: unknown; source?: string } | { kind: 'empty' } | { kind: 'error' };
 
 function fakeData(behaviors: Record<string, Behavior>) {
   const calls = new Map<string, number>();
@@ -55,12 +56,20 @@ function fakeData(behaviors: Record<string, Behavior>) {
       const behavior = behaviors[id] ?? { kind: 'error' };
       if (behavior.kind === 'error') onError?.({ code: 'upstream-error', message: id });
       else if (behavior.kind === 'empty') onData({ data: null, asOf: 1 });
-      else onData({ data: behavior.data, asOf: 1 });
+      else onData({ data: behavior.data, asOf: 1, ...(behavior.source === undefined ? {} : { source: behavior.source }) });
       return () => {};
     },
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    // 场景面与 dataset 面共用同一套行为表：tab 只认 id。
+    scene: {
+      subscribe(id: string, nextParams: unknown, onData: (frame: unknown) => void, onError?: (error: unknown) => void, onStatus?: (status: string) => void) {
+        return api.subscribe(id, nextParams, onData, onError, onStatus);
+      },
+      refresh: vi.fn(),
+      peek: () => undefined,
+    },
   } as unknown as InvestDataApi;
   return {
     api,
@@ -83,19 +92,33 @@ function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
 }
 
 describe('market:constituents', () => {
-  it('东财失败后回退到中证，显示权重，点行切标的', async () => {
+  it('指数只订阅场景；权重来自载荷，官方口径来自帧上的 source', async () => {
     const fake = fakeData({
-      'eastmoney:index-constituents': { kind: 'error' },
-      'cnindex:csi-constituents': { kind: 'ready', data: CSI },
+      'instrument:index-constituents': {
+        kind: 'ready',
+        data: {
+          index: '000300',
+          rows: [
+            { code: '600519', name: '贵州茅台', exchange: '上海证券交易所', weightPercent: 0.5 },
+            { code: '000001', name: '平安银行', exchange: '深圳证券交易所', weightPercent: 0.3 },
+          ],
+        },
+        source: 'cnindex:csi-constituents',
+      },
     });
-    const { open } = { open: vi.fn() };
+    const open = vi.fn();
     mounted = mount(tab(fake.api, 'eastmoney.index:000300', open));
     await settle();
+    expect(fake.calls('instrument:index-constituents')).toBe(1);
+    // 客户端不再自己按顺序试 5 家源。
+    expect(fake.calls('eastmoney:index-constituents')).toBe(0);
+    expect(fake.calls('cnindex:csi-constituents')).toBe(0);
+    expect(fake.paramsOf('instrument:index-constituents')).toEqual([{ index: '000300' }]);
+
     const root = mounted.query('[data-testid="market-constituents"]');
     expect(root?.textContent).toContain('2 constituents');
     expect(root?.textContent).toContain('0.50%');
     expect(root?.textContent).toContain('official');
-    expect(fake.calls('cnindex:csi-constituents')).toBe(1);
 
     await flush(() => {
       (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
@@ -103,15 +126,24 @@ describe('market:constituents', () => {
     expect(open).toHaveBeenCalledWith('tencent:sh600519');
   });
 
-  it('空态不继续请求下一个来源', async () => {
-    const fake = fakeData({
-      'eastmoney:index-constituents': { kind: 'empty' },
-      'cnindex:csi-constituents': { kind: 'ready', data: CSI },
-    });
+  it('场景回空帧就是空态，客户端不再换成另一家', async () => {
+    const fake = fakeData({ 'instrument:index-constituents': { kind: 'empty' } });
     mounted = mount(tab(fake.api, 'tencent:sh000300'));
     await settle();
     expect(mounted.text()).toContain(DICT_EN['state.empty']);
-    expect(fake.calls('cnindex:csi-constituents')).toBe(0);
+    expect(fake.calls('instrument:index-constituents')).toBe(1);
+  });
+
+  it('场景全部候选没配好：说「需要配置」，不画成加载失败', async () => {
+    const subscribe = (_id: string, _params: unknown, _onData: unknown, onError?: (error: unknown) => void) => {
+      onError?.({ code: 'unconfigured', message: 'no token' });
+      return () => {};
+    };
+    const fake = fakeData({});
+    (fake.api as unknown as { scene: { subscribe: typeof subscribe } }).scene.subscribe = subscribe;
+    mounted = mount(tab(fake.api, 'eastmoney.index:000300'));
+    await settle();
+    expect(mounted.text()).toContain(DICT_EN['state.unconfigured']);
   });
 
   it('板块 target 只订阅 board-members', async () => {
@@ -130,7 +162,7 @@ describe('market:constituents', () => {
       code: String(600000 + at), name: `股票${at}`, market: 1,
     }));
     const fake = fakeData({
-      'eastmoney:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
+      'instrument:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
     });
     mounted = mount(tab(fake.api, 'eastmoney.index:000001'));
     await settle();
@@ -180,7 +212,7 @@ describe('market:constituents', () => {
         code: String(600000 + at), name: `股票${at}`, market: 1,
       }));
       const fake = fakeData({
-        'eastmoney:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
+        'instrument:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
       });
       mounted = mount(tab(fake.api, 'eastmoney.index:000001'));
       await settle();
@@ -207,7 +239,7 @@ describe('market:constituents', () => {
         code: String(600000 + at), name: `股票${at}`, market: 1,
       }));
       const fake = fakeData({
-        'eastmoney:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
+        'instrument:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
       });
       mounted = mount(tab(fake.api, 'eastmoney.index:000001'));
       await settle();
@@ -226,7 +258,7 @@ describe('market:constituents', () => {
 
   it('可见块的报价来自 tencent:quotes；一块只订阅一次', async () => {
     const fake = fakeData({
-      'eastmoney:index-constituents': { kind: 'ready', data: CSI },
+      'instrument:index-constituents': { kind: 'ready', data: CSI },
       'tencent:quotes': {
         kind: 'ready',
         data: {
@@ -256,7 +288,7 @@ describe('market:constituents', () => {
 
   it('北交所成员用 bj 前缀打开，不被推成深市', async () => {
     const fake = fakeData({
-      'eastmoney:index-constituents': {
+      'instrument:index-constituents': {
         kind: 'ready',
         data: {
           index: '899050',
@@ -283,7 +315,7 @@ describe('market:constituents', () => {
       code: String(600000 + at), name: `股票${at}`, market: 1,
     }));
     const fake = fakeData({
-      'eastmoney:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
+      'instrument:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
     });
     mounted = mount(tab(fake.api, 'eastmoney.index:000001'));
     await settle();
@@ -300,7 +332,7 @@ describe('market:constituents', () => {
 
   it('小名单不画搜索框', async () => {
     const fake = fakeData({
-      'eastmoney:index-constituents': { kind: 'ready', data: CSI },
+      'instrument:index-constituents': { kind: 'ready', data: CSI },
     });
     mounted = mount(tab(fake.api, 'eastmoney.index:000300'));
     await settle();
@@ -309,7 +341,7 @@ describe('market:constituents', () => {
 
   it('整页详情里点行压进页面栈，而不是原地换 target', async () => {
     const fake = fakeData({
-      'eastmoney:index-constituents': { kind: 'ready', data: CSI },
+      'instrument:index-constituents': { kind: 'ready', data: CSI },
     });
     const open = vi.fn();
     const openInstrument = vi.fn();
@@ -337,7 +369,7 @@ describe('market:constituents', () => {
 
   it('浮层里没有页面栈：退回原地换标的', async () => {
     const fake = fakeData({
-      'eastmoney:index-constituents': { kind: 'ready', data: CSI },
+      'instrument:index-constituents': { kind: 'ready', data: CSI },
     });
     const open = vi.fn();
     const openInstrument = vi.fn();

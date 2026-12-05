@@ -265,6 +265,8 @@ export const DICT_EN = {
   'state.closed': 'Closed',
   'state.closedHint': 'Outside A-share trading hours; showing the last data received. Updates resume when trading opens.',
   'state.emptyHint': 'The data source returned nothing this time.',
+  'state.unconfigured': 'Data source needs setup',
+  'state.unconfiguredHint': 'Every candidate for this scene is unconfigured (a token may be missing). It will appear once configured.',
   'state.emptyClosed': 'No new data while the market is closed; it resumes when trading opens.',
   'state.unavailable': 'Unavailable',
 

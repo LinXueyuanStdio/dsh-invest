@@ -145,7 +145,7 @@ describe('场景自荐', () => {
     vi.stubEnv('LIXINGER_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(1);
+    expect(missing.bindings).toHaveLength(2);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -154,8 +154,18 @@ describe('场景自荐', () => {
     });
     expect(await missing.bindings[0]!.available!()).toBe(false);
 
+    // 详情页成分股：同一份 Token 决定的可用性。
+    expect(missing.bindings[1]).toMatchObject({
+      scene: 'instrument:index-constituents',
+      sceneVersion: 1,
+      source: 'lixinger:index-constituents',
+      plugin: name,
+    });
+    expect(await missing.bindings[1]!.available!()).toBe(false);
+
     const present = fakeCtx({ sceneBinding: true, token: 'token' });
     apply(present.ctx as never);
     expect(await present.bindings[0]!.available!()).toBe(true);
+    expect(await present.bindings[1]!.available!()).toBe(true);
   });
 });

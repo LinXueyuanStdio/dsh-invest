@@ -65,8 +65,9 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       { scene: 'home:ranking:eastmoney.etf-gainers', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
       { scene: 'home:ranking:eastmoney.etf-losers', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
       expect.objectContaining({ scene: 'home:ranking:eastmoney.a-share-gainers', sceneVersion: 1, source: 'sina:a-share-movers', plugin: name }),
+      { scene: 'instrument:index-constituents', sceneVersion: 1, source: 'sina:index-constituents', plugin: name },
     ]));
-    expect(bindings).toHaveLength(10);
+    expect(bindings).toHaveLength(11);
     const gainers = bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-gainers');
     expect(typeof gainers?.adapt).toBe('function');
   });

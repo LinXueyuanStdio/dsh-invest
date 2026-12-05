@@ -70,6 +70,30 @@ export function apply(ctx: InvestHostCtx): void {
         return undefined;
       }
     }, 'dsh-invest-provider-lixinger:scene');
+
+    // 详情页成分股：理杏仁是最后一家（需要 Token）。它的行只有代码与名称，没有交易所/权重，
+    // 场景校验按宽松字段接受。
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideSceneBinding!({
+          scene: 'instrument:index-constituents',
+          sceneVersion: 1,
+          source: 'lixinger:index-constituents',
+          plugin: name,
+          available: async () => (await resolveToken({
+            credentials: () => ctx.invest.credentials,
+          })) !== undefined,
+          supports: ({ params }) => {
+            if (typeof params !== 'object' || params === null) return false;
+            const index = (params as { readonly index?: unknown }).index;
+            return typeof index === 'string' && /^\d{6}$/u.test(index);
+          },
+        });
+      } catch (error) {
+        warn(`注册成分股场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'dsh-invest-provider-lixinger:scene-constituents');
   }
   registerProviderConfig(ctx, warn);
 }

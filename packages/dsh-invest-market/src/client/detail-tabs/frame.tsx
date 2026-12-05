@@ -70,6 +70,18 @@ export function DetailTabFrame(props: DetailTabFrameProps): ReactNode {
       </div>
     );
   }
+  if (state.status === 'unconfigured') {
+    // 场景的全部候选都没配好（典型是 Token 缺失）。这不是「源坏了」，也不该重试到
+    // 弹窗风暴：说清要配置，配置补上后下一帧会自己到。
+    return (
+      <div className="dsh-invest-market-detail-tab" data-testid={testId}>
+        <p className="dsh-invest-market-empty">
+          <strong className="dsh-invest-market-empty-title">{t('state.unconfigured')}</strong>
+          <span className="dsh-invest-market-empty-detail">{t('state.unconfiguredHint')}</span>
+        </p>
+      </div>
+    );
+  }
   if (state.status === 'empty') {
     return (
       <div className="dsh-invest-market-detail-tab" data-testid={testId}>

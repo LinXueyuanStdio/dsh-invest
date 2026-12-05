@@ -265,6 +265,8 @@ export const DICT_ZH = {
   'state.closed': '休市',
   'state.closedHint': '当前不是 A 股交易时段，显示最近一次收到的数据；开盘后自动更新。',
   'state.emptyHint': '数据源这次没有返回内容。',
+  'state.unconfigured': '需要配置数据源',
+  'state.unconfiguredHint': '这个场景的候选源都还没有配置（例如缺少 Token）。配好之后会自动出现。',
   'state.emptyClosed': '休市期间没有新数据，开盘后会恢复。',
   'state.unavailable': '暂不可用',
 
