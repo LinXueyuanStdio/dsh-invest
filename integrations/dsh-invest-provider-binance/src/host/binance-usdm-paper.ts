@@ -105,6 +105,8 @@ export interface BinanceUsdmPaperOptions {
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
   /** 资金费重查节流；缺省 60s。 */
   readonly fundingCheckMs?: number;
+  /** 维持保证金率（基点）；缺省 50 = 0.5%。模拟盘近似值，不是交易所档位表。 */
+  readonly maintenanceMarginBps?: number;
 }
 
 const DEFAULT_FEES = { makerBps: 2, takerBps: 5 } as const;
@@ -211,6 +213,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   const dataVenue = options.dataVenue ?? options.venue;
   const data: PaperMarketData | undefined = options.scope.paper;
   const fundingCheckMs = options.fundingCheckMs ?? 60_000;
+  const maintenanceMarginBps = options.maintenanceMarginBps ?? 50;
   const fees = {
     makerBps: options.fees?.makerBps ?? DEFAULT_FEES.makerBps,
     takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
@@ -450,6 +453,21 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         notional,
         leverage: position.leverage,
       });
+    }
+    /*
+     * 多持仓时跨仓保证金互相影响，单仓强平价会骗人；只有恰好一个持仓才给。
+     * 解 equity = maintenance：
+     *   cash + qty×(p−avg) = |qty|×p×m
+     *   p = (qty×avg − cash) / (qty − |qty|×m)
+     */
+    const only = positions.length === 1 ? positions[0] : undefined;
+    if (only !== undefined) {
+      const qty = only.qty;
+      const denominator = qty - Math.abs(qty) * (maintenanceMarginBps / 10_000);
+      const price = denominator === 0 ? undefined : (qty * only.avgPrice - book.cash) / denominator;
+      if (price !== undefined && Number.isFinite(price) && price > 0) {
+        positions[0] = { ...only, liquidationPrice: price };
+      }
     }
     return {
       cash: book.cash,

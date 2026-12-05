@@ -428,6 +428,27 @@ describe('Binance paper 执行器', () => {
     });
   });
 
+  it('单持仓给出强平价；多持仓不给聚合值', async () => {
+    const options = {
+      scope: scope({ bars: { BTCUSDT: bar(60_000) } }),
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => T0,
+      fundingCheckMs: 0, maintenanceMarginBps: 50, fees: { takerBps: 0, makerBps: 0 },
+    } as const;
+    const ex = createBinanceUsdmPaperExecutor(options);
+    await ex.place(intent({ qty: 1, leverage: 10 }), account({ balance: 10_000 }));
+    const one = await ex.snapshotExecutorSession(account({ balance: 10_000 }), 'r1');
+    // 无手续费：(1×60000 − 10000) / (1×(1−0.005)) = 50251.256…
+    expect(one.positions[0]?.liquidationPrice).toBeCloseTo(50_251.256, 3);
+
+    // 另起一本账放两个仓位：多持仓时不给单仓强平价。
+    const twoEx = createBinanceUsdmPaperExecutor(options);
+    await twoEx.place(intent({ qty: 1, leverage: 10 }), account({ balance: 20_000 }));
+    await twoEx.place(intent({ clientOrderId: 'c2', instrumentId: 'ETH/USDT:USDT', qty: 1, leverage: 10 }), account({ balance: 20_000 }));
+    const two = await twoEx.snapshotExecutorSession(account({ balance: 20_000 }), 'r1');
+    expect(two.positions).toHaveLength(2);
+    expect(two.positions.every((position) => position.liquidationPrice === undefined)).toBe(true);
+  });
+
   it('snapshotExecutorSession 只看点名的 Executor Session,不串账', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
     await ex.place(intent(), account());
