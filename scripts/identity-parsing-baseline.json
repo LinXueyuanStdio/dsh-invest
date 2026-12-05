@@ -1,0 +1,236 @@
+[
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 124,
+    "text": "const at = text.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 140,
+    "text": "const at = text.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 233,
+    "text": "const at = text.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 308,
+    "text": "const at = text.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-watchlist/src/client/actions.ts",
+    "line": 91,
+    "text": "const code = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-watchlist/src/client/components/dynamic-group-dialog.tsx",
+    "line": 135,
+    "text": "const colon = candidate.instrumentId.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-watchlist/src/client/components/watchlist-surface.tsx",
+    "line": 1528,
+    "text": "provider: instrumentId.slice(0, instrumentId.indexOf(':')),",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-watchlist/src/client/grouping.ts",
+    "line": 77,
+    "text": "const colon = raw.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-watchlist/src/client/manual.ts",
+    "line": 50,
+    "text": "const colon = text.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-watchlist/src/client/query.ts",
+    "line": 128,
+    "text": "const colon = raw.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest-watchlist/src/client/tradingview.ts",
+    "line": 174,
+    "text": "const colon = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/candle-overlay.ts",
+    "line": 134,
+    "text": "const at = raw.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/candle-overlay.ts",
+    "line": 137,
+    "text": "const second = ticker.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/candle-overlay.ts",
+    "line": 555,
+    "text": "const at = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/candle-overlay.ts",
+    "line": 674,
+    "text": "const venue = element('span', 'dsh-invest-ext-caption', row.symbol.split(':')[0] ?? '');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/extensions.ts",
+    "line": 389,
+    "text": "const colon = instrumentId.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/extensions.ts",
+    "line": 1340,
+    "text": "const colon = api.symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/order-chart-model.ts",
+    "line": 93,
+    "text": "const colon = instrument.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/order-chart-model.ts",
+    "line": 114,
+    "text": "const colon = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/prediction-panel.ts",
+    "line": 381,
+    "text": "const colon = api.symbol.lastIndexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/prediction-view.ts",
+    "line": 45,
+    "text": "const at = symbol.lastIndexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/prediction.ts",
+    "line": 30,
+    "text": "const at = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/symbol-search/panel.ts",
+    "line": 85,
+    "text": "const colon = instrumentId.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
+    "line": 337,
+    "text": "const colon = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
+    "line": 363,
+    "text": "const colon = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
+    "line": 730,
+    "text": "const colon = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
+    "line": 95,
+    "text": "const colon = ticker.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
+    "line": 110,
+    "text": "const colon = ticker.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
+    "line": 125,
+    "text": "const at = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/components/chart-avatar.ts",
+    "line": 14,
+    "text": "const at = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/components/chart-page.tsx",
+    "line": 691,
+    "text": "const colon = symbol.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/components/symbol-search-picker.tsx",
+    "line": 69,
+    "text": "const colon = instrument.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/detail-model.ts",
+    "line": 40,
+    "text": "const at = text.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/instrument/book-body.tsx",
+    "line": 118,
+    "text": "const at = ticker.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/client/instrument/builtin/chart.tsx",
+    "line": 35,
+    "text": "const at = ctx.target.instrumentId.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/shared/invest/catalog.ts",
+    "line": 424,
+    "text": "const prefix = code.lastIndexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/shared/invest/identity.ts",
+    "line": 214,
+    "text": "const colon = ticker.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/shared/invest/identity.ts",
+    "line": 234,
+    "text": "const colon = ticker.indexOf(':');",
+    "reason": ""
+  },
+  {
+    "file": "packages/dsh-invest/src/shared/invest/identity.ts",
+    "line": 265,
+    "text": "return { ticker: ticker.slice(ticker.indexOf(':') + 1).trim(), market };",
+    "reason": ""
+  }
+]

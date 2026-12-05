@@ -1,0 +1,53 @@
+/**
+ * 标的身份解析门禁：**只减不增**。
+ *
+ * 判据与扫描规则在 `scripts/identity-parsing.mjs`。这个测试只回答两件事：
+ *  1. 当前代码有没有 baseline 之外的新增解析；
+ *  2. baseline 里有没有已经修掉、但忘了删的条目。
+ *
+ * 不用 `vi.spyOn(console)`：这里断言的是扫描结果，不是日志文案。
+ *
+ * @module tests/build/instrument-identity
+ */
+
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+
+const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+const SCRIPT = fileURLToPath(new URL('../../../../scripts/identity-parsing.mjs', import.meta.url));
+const BASELINE = fileURLToPath(new URL('../../../../scripts/identity-parsing-baseline.json', import.meta.url));
+
+interface Entry {
+  readonly file: string;
+  readonly line: number;
+  readonly text: string;
+  readonly reason?: string;
+}
+
+const keyOf = (entry: Entry): string => `${entry.file}\u0000${entry.text}`;
+
+/** 跑一次扫描脚本，拿 JSON 结果。 */
+function scan(): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--json'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
+const baseline = JSON.parse(readFileSync(BASELINE, 'utf8')) as Entry[];
+
+describe('标的身份解析', () => {
+  test('没有 baseline 之外的新增解析', () => {
+    const known = new Set(baseline.map(keyOf));
+    const added = scan().filter((entry) => !known.has(keyOf(entry)));
+    expect(added, added.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+
+  test('baseline 没有失效条目', () => {
+    const current = new Set(scan().map(keyOf));
+    const stale = baseline.filter((entry) => !current.has(keyOf(entry)));
+    expect(stale, stale.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+});
