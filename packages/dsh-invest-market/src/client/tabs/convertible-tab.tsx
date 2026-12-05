@@ -47,10 +47,19 @@ function ConvertibleRows(props: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const { rows, t, locale, onOpenInstrument } = props;
-  if (rows.length === 0) return <EmptyState t={t} closed={false} />;
+  const viewRows = rows.map((row) => {
+    const target = convertibleInstrumentOf(row.code);
+    return {
+      ...row,
+      target: target === undefined
+        ? undefined
+        : { ...target, template: 'market:bond', name: row.name, price: row.price, changePct: row.changePct },
+    };
+  });
+  if (viewRows.length === 0) return <EmptyState t={t} closed={false} />;
   return (
     <ul className="dsh-invest-market-rows">
-      {rows.map((row, index) => (
+      {viewRows.map((row, index) => (
         <Row
           key={row.code}
           rank={index + 1}
@@ -59,21 +68,11 @@ function ConvertibleRows(props: {
           tone={toneOf(row.changePct)}
           primary={formatPct(row.changePct)}
           secondary={row.amount === undefined ? undefined : formatAmount(row.amount, locale)}
-          {...(onOpenInstrument === undefined
+          {...(onOpenInstrument === undefined || row.target === undefined
             ? {}
             : {
               openLabel: t('instrument.open', { name: row.name }),
-              onOpen: () => {
-                const target = convertibleInstrumentOf(row.code);
-                if (target === undefined) return;
-                onOpenInstrument({
-                  ...target,
-                  template: 'market:bond',
-                  name: row.name,
-                  price: row.price,
-                  changePct: row.changePct,
-                });
-              },
+              onOpen: () => { onOpenInstrument(row.target!); },
             })}
         />
       ))}
