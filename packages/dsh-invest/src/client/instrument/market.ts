@@ -13,34 +13,30 @@ import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { muxMarketPort } from '../mux/port.ts';
-import { marketIdentityOfKey } from '../chart/venue-market.ts';
+import { marketIdentityOfKey, marketIdentityOfTicker, tickerWithoutMarket } from '../chart/venue-market.ts';
 import { detailProviderOf, loadDetailBars } from '../detail-bars.ts';
 
 /**
- * 拆 ticker 上的市场前缀（`linear-usdt:BTCUSDT`）。
+ * 拆 ticker 上的市场轴：显式市场键优先，其次才是 ticker 自带的前缀。
  *
- * 只剥**认得的**市场键；`BTC/USDT:USDT` 这种结算段不是市场，原样保留。没有前缀时
- * 用调用方给的 `market` 兜底（agent 的 detail.open 会带）。
+ * 优先顺序就是「结构 > 串」：调用方手里的 `market` 是声明，ticker 前缀是旧文档的
+ * 兼容写法。只剥**认得的**市场键；`BTC/USDT:USDT` 这种结算段不是市场，原样保留。
+ * @param ticker - 行情面 ticker（可能带市场键前缀）。
+ * @param market - 调用方已知的规范市场键。
+ * @returns 裸 ticker 与市场身份。
  */
 export function marketOfTicker(
   ticker: string,
   market?: string,
 ): { ticker: string; family?: MarketFamily; contract?: ContractSpec } {
-  const at = ticker.indexOf(':');
-  if (at > 0) {
-    const identity = marketIdentityOfKey(ticker.slice(0, at));
-    if (identity !== undefined) {
-      return {
-        ticker: ticker.slice(at + 1),
-        family: identity.family,
-        ...(identity.contract === undefined ? {} : { contract: identity.contract }),
-      };
-    }
-  }
-  const fallback = market === undefined ? undefined : marketIdentityOfKey(market);
+  const explicit = market === undefined ? undefined : marketIdentityOfKey(market);
+  const identity = explicit ?? marketIdentityOfTicker(ticker);
+  const bare = tickerWithoutMarket(ticker);
   return {
-    ticker,
-    ...(fallback === undefined ? {} : { family: fallback.family, ...(fallback.contract === undefined ? {} : { contract: fallback.contract }) }),
+    ticker: bare,
+    ...(identity === undefined
+      ? {}
+      : { family: identity.family, ...(identity.contract === undefined ? {} : { contract: identity.contract }) }),
   };
 }
 
@@ -50,14 +46,15 @@ export function marketOfTicker(
  */
 export function createDetailMarketApi(): MarketApi {
   return {
-    async bars({ venue, ticker, timeframe, limit, from, to }) {
+    async bars({ venue, ticker, market, timeframe, limit, from, to }) {
+      const scoped = marketOfTicker(ticker, market);
       const range = {
         ...(limit === undefined ? {} : { limit }),
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
       };
       return loadDetailBars(
-        `${venue}:${ticker}`,
+        `${venue}:${scoped.ticker}`,
         timeframe,
         Object.keys(range).length === 0 ? {} : range,
       );
@@ -82,15 +79,15 @@ export function createDetailMarketApi(): MarketApi {
         ...(market.contract === undefined ? {} : { contract: market.contract }),
       }, onBook, onError);
     },
-    subscribe({ venue, ticker, timeframe }, onBar) {
-      const market = marketOfTicker(ticker);
+    subscribe({ venue, ticker, market, timeframe }, onBar) {
+      const scoped = marketOfTicker(ticker, market);
       const resolution = timeframeOfVela(timeframe) ?? timeframe;
       return sharedMarketStream().subscribe({
         venue,
-        ticker: market.ticker,
+        ticker: scoped.ticker,
         timeframe: resolution,
-        ...(market.family === undefined ? {} : { family: market.family }),
-        ...(market.contract === undefined ? {} : { contract: market.contract }),
+        ...(scoped.family === undefined ? {} : { family: scoped.family }),
+        ...(scoped.contract === undefined ? {} : { contract: scoped.contract }),
       }, onBar, () => {
         // 推送失败时保留已有 bars;下一次重连会重新订阅。
       });
