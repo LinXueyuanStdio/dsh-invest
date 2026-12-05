@@ -10,9 +10,16 @@ import { createElement, type ReactNode } from 'react';
 vi.mock('../../src/client/components/instrument-detail-chart.tsx', async () => {
   const { createElement: h } = await import('react');
   return {
-    InstrumentDetailChart: (props: { symbol: string; onPort?: (port: unknown) => void }) => {
+    InstrumentDetailChart: (props: {
+      symbol: string;
+      onPort?: (port: unknown) => void;
+      onSymbolChange?: (symbol: string) => Promise<void>;
+    }) => {
       props.onPort?.({ fake: true });
-      return h('div', { 'data-testid': 'fake-chart' }, props.symbol);
+      return h('div', null,
+        h('div', { 'data-testid': 'fake-chart' }, props.symbol),
+        h('button', { 'data-testid': 'fake-change', onClick: () => { void props.onSymbolChange?.('ETHUSDT'); } }, 'change'),
+      );
     },
   };
 });
@@ -282,12 +289,25 @@ describe('DockLayout', () => {
 });
 
 describe('CoreChart', () => {
-  test('换 ticker 时保持目标的 venue/market，没有再拆 instrumentId', () => {
+  test('换 ticker 时保持目标的 venue/market，交回结构化目标', () => {
     expect(nextSymbolFor({
       instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
-    }, 'ETHUSDT')).toBe('binance:spot:ETHUSDT');
-    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT' }, 'BINANCE:spot:ETHUSDT')).toBe('BINANCE:spot:ETHUSDT');
-    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT' }, 'ETHUSDT')).toBe('binance:ETHUSDT');
+    }, 'ETHUSDT')).toEqual({ instrumentId: 'binance:spot:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
+    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT' }, 'BINANCE:spot:ETHUSDT'))
+      .toEqual({ instrumentId: 'BINANCE:spot:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
+    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT' }, 'ETHUSDT'))
+      .toEqual({ instrumentId: 'binance:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT' });
+  });
+
+  test('图换标的时把结构交给 openSymbol', () => {
+    const ctx = context({
+      target: { instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+    });
+    const view = mount(createElement('div', null, CoreChart(ctx)));
+    (view.query('[data-testid="fake-change"]') as HTMLElement).click();
+    expect(ctx.openSymbol).toHaveBeenCalledWith({
+      instrumentId: 'binance:spot:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot',
+    });
   });
 
   test('把 port 交给实例', () => {

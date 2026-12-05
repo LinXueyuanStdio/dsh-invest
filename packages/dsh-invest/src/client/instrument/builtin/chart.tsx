@@ -16,20 +16,33 @@ import type { DetailChartPort, DetailContext, InstrumentDetailTarget } from '../
  * 图里换了 ticker 后，详情该打开的标的。
  *
  * 图给的 ticker 可能不带 venue；保持当前 venue/市场，避免又按第一个冒号拆一次
- * `instrumentId`。已经是完整标的串时原样返回。
+ * `instrumentId`。交回的是结构化目标：`openSymbol` 与详情实例都不必再拆串。
  * @param target - 当前详情目标。
  * @param symbol - 图交回的 ticker 或完整标的串。
- * @returns 下一个标的串。
+ * @returns 下一个结构化目标。
  */
-export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): string {
-  if (parseInstrumentRef(symbol) !== undefined) return symbol;
+export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): InstrumentDetailTarget {
+  const ref = parseInstrumentRef(symbol);
+  if (ref !== undefined) {
+    return {
+      instrumentId: symbol,
+      venue: ref.venue,
+      ticker: ref.ticker,
+      ...(ref.market === undefined ? {} : { market: ref.market }),
+    };
+  }
   const venue = target.venue ?? parseInstrumentRef(target.instrumentId)?.venue ?? '';
-  if (venue === '') return symbol;
-  return symbolOfInstrument({
+  if (venue === '') return { instrumentId: symbol };
+  return {
+    instrumentId: symbolOfInstrument({
+      venue,
+      ticker: symbol,
+      ...(target.market === undefined ? {} : { market: target.market }),
+    }),
     venue,
     ticker: symbol,
     ...(target.market === undefined ? {} : { market: target.market }),
-  });
+  };
 }
 
 /**

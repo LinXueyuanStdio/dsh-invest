@@ -764,14 +764,15 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const upColor = props.upColor ?? schemeColors.up;
   const downColor = props.downColor ?? schemeColors.down;
 
-  const parsed = parseDetailSymbol(symbol);
   /*
-   * 结构化身份优先（详情页的 target）；只有老调用方没给 target 时才回退到
-   * symbol 的解析结果。分时的 subject 不解析串。
+   * 结构化身份优先（详情页的 target）；只有老调用方没给 target、或 target 缺
+   * 字段时才回退到 symbol 的解析结果。有结构就不解析串。
    */
   const target = props.target;
-  const venue = target?.venue ?? parsed.venue;
-  const ticker = target?.ticker ?? parsed.ticker;
+  const needsParse = target?.venue === undefined || target?.ticker === undefined;
+  const parsed = needsParse ? parseDetailSymbol(symbol) : undefined;
+  const venue = target?.venue ?? parsed?.venue ?? '';
+  const ticker = target?.ticker ?? parsed?.ticker ?? symbol;
   const intradaySubject: IntradaySubject = {
     venue,
     ticker,

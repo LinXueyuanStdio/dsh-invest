@@ -178,7 +178,9 @@ export function createInstrumentDetailInstance(
       market,
       ...(options.headerSlot === undefined ? {} : { headerSlot: options.headerSlot }),
       setTab: (tabId) => { controller.setTab(tabId); },
-      openSymbol: (instrumentId) => { controller.setTarget({ instrumentId }); },
+      openSymbol: (target) => {
+        controller.setTarget(typeof target === 'string' ? { instrumentId: target } : target);
+      },
       refresh: () => { controller.refresh(); },
       back: () => { controller.back(); },
       search: () => { controller.search(); },
