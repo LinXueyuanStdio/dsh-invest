@@ -9,6 +9,7 @@
 import type { InstrumentDetailFace } from 'dsh-invest/client/service';
 import { createElement } from 'react';
 import { translateWith } from '../i18n.ts';
+import { MarketVisibilityContext } from '../visibility.ts';
 import { ConstituentsTab } from './index-constituents.tsx';
 import { SectorsTab } from './sectors.tsx';
 import { FundFlowTab } from './fund-flow.tsx';
@@ -175,7 +176,11 @@ export function registerDetailTabs(
             return false;
           }
         },
-        render: (ctx) => spec.render(ctx, deps),
+        render: (ctx) => createElement(
+          MarketVisibilityContext.Provider,
+          { value: ctx.visible },
+          spec.render(ctx, deps),
+        ),
       }));
     } catch (error) {
       warn(`详情 tab ${spec.id} 注册被拒：${error instanceof Error ? error.message : String(error)}`);

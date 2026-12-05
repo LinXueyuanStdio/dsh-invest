@@ -523,6 +523,19 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     store.dispose();
   });
 
+  it('行情 Map 超过 500 行时只留可见窗口所在的尾部', async () => {
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible([{ id: 'cn:0', venue: 'cn', ticker: '0' }]);
+    await Promise.resolve();
+    fake.last().onQuotes(Array.from({ length: 600 }, (_, index) => quoteOf(`cn:${index}`)));
+    const quotes = store.getSnapshot().quotes;
+    expect(quotes.size).toBe(500);
+    expect(quotes.has('cn:0')).toBe(true);
+    store.dispose();
+  });
+
   it('节奏变了就重订，并把新的 refreshSec 交出去', async () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });

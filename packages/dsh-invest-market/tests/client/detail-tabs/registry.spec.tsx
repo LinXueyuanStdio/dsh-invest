@@ -8,6 +8,7 @@ import type { InstrumentDetailFace } from 'dsh-invest/client/service';
 import { DETAIL_TABS, registerDetailTabs } from '../../../src/client/detail-tabs/registry.ts';
 import type { DetailTabSpec } from '../../../src/client/detail-tabs/types.ts';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
+import { MarketVisibilityContext } from '../../../src/client/visibility.ts';
 
 function detailWith(registerTab: ReturnType<typeof vi.fn>): InstrumentDetailFace {
   return {
@@ -31,6 +32,20 @@ describe('registerDetailTabs', () => {
       expect(typeof spec.render).toBe('function');
       expect(spec.title()).toBeTruthy();
     }
+    dispose();
+  });
+
+  it('render 把 ctx.visible 交给 MarketVisibilityContext，隐藏时 dataset 能退订', () => {
+    const registerTab = vi.fn((_spec: unknown) => () => {});
+    const dispose = registerDetailTabs(detailWith(registerTab), {
+      data: {} as never,
+      cache: {} as never,
+      localeSource: createLocaleSource(),
+    });
+    const spec = registerTab.mock.calls[0]?.[0] as { render: (ctx: unknown) => { type: unknown; props: { value: unknown } } };
+    const node = spec.render({ visible: false, target: { instrumentId: 'tencent:sh600519' } });
+    expect(node.type).toBe(MarketVisibilityContext.Provider);
+    expect(node.props.value).toBe(false);
     dispose();
   });
 

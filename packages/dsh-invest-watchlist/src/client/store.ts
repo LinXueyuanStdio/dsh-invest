@@ -315,6 +315,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   let lastQuoteAt = 0;
   /** 行情增量上一帧的 seq；undefined = 还没有完整帧。 */
   let lastQuoteSeq: number | undefined;
+  /** 上一次因空增量帧提交时间的时刻；同一秒内的连续空帧合并成一次。 */
+  let lastEmptyCommitAt = 0;
   /** 最近一次从服务端看到的 revision;写操作用它做 CAS(即使内容没变)。 */
   let latestRevision = seededDocument?.revision ?? 0;
   /** 文档来自缓存、还没被服务端读过:此时不允许写(CAS 的 baseRevision 不可信)。 */
@@ -548,6 +550,19 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     };
   };
 
+  /** 行情 Map 最多留多少行：超过时先丢不在当前可见窗口里的最旧行。 */
+  const QUOTES_MAX_ROWS = 500;
+
+  const boundQuotes = (next: Map<string, WatchlistQuote>): Map<string, WatchlistQuote> => {
+    if (next.size <= QUOTES_MAX_ROWS) return next;
+    const visible = new Set(visibleRows.map((row) => row.id));
+    for (const id of next.keys()) {
+      if (next.size <= QUOTES_MAX_ROWS) break;
+      if (!visible.has(id)) next.delete(id);
+    }
+    return next;
+  };
+
   const applyQuotes = (incoming: readonly WatchlistQuote[]): void => {
     const at = now();
     lastQuoteSeq = 0;
@@ -555,8 +570,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     lastQuoteAt = at;
     const next = new Map(quotes);
     for (const quote of incoming) next.set(quote.instrumentId, keepSlowFields(quote, quotes.get(quote.instrumentId)));
-    quotes = next;
-    cache.rememberQuotes(quotesKey, [...next.values()]);
+    quotes = boundQuotes(next);
+    cache.rememberQuotes(quotesKey, [...quotes.values()]);
     commit({
       lastUpdated: at,
       ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
@@ -584,6 +599,9 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
     lastQuoteAt = at;
     if (delta.upsert.length === 0) {
+      // 空帧只推进新鲜度时钟；一秒内的连续空帧合并成一次，避免整页反复重画。
+      if (at - lastEmptyCommitAt < 1_000) return;
+      lastEmptyCommitAt = at;
       commit({
         lastUpdated: at,
         ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
@@ -592,8 +610,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     }
     const next = new Map(quotes);
     for (const quote of delta.upsert) next.set(quote.instrumentId, keepSlowFields(quote, quotes.get(quote.instrumentId)));
-    quotes = next;
-    cache.rememberQuotes(quotesKey, [...next.values()]);
+    quotes = boundQuotes(next);
+    cache.rememberQuotes(quotesKey, [...quotes.values()]);
     commit({
       lastUpdated: at,
       ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
@@ -942,6 +960,10 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     },
     setQuotesVisible(rows) {
       visibleRows = rows.map((row) => (typeof row === 'string' ? { id: row } : row));
+      if (quotes.size > QUOTES_MAX_ROWS) {
+        quotes = boundQuotes(new Map(quotes));
+        commit({});
+      }
       if (!visible || disposed) return;
       // 订阅路径：换一批标的 = 换一条身份，交给宿主归并；回退路径仍是防抖一次。
       stopQuotesTimer();

@@ -34,6 +34,9 @@ const QUOTES_KEY_PREFIX = 'dsh-invest:watchlist:quotes:v1:';
 /** 最多持久化多少行行情，避免 10,000 行撑爆 localStorage。 */
 const QUOTES_PERSIST_LIMIT = 2_000;
 
+/** 行情落盘的最小间隔：内存帧每帧更新，磁盘只留首屏要用的那份。 */
+const QUOTES_PERSIST_MIN_MS = 10_000;
+
 /** 一份缓存下来的文档。 */
 export interface CachedDocument {
   readonly document: WatchlistDocument;
@@ -101,6 +104,7 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
   const storage = options.storage;
   const documents = new Map<string, Stamped<CachedDocument>>();
   const quotesCache = new Map<string, CachedQuotesFrame>();
+  const persistedQuotesAt = new Map<string, number>();
   let fields: Stamped<readonly WatchlistFieldDecl[]> | undefined;
   /** 文档只持久化带工作区路径的键;裸 `workspace` 是测试/未知作用域。 */
   const persistable = (key: string): boolean => storage !== undefined && key.startsWith('workspace:');
@@ -212,12 +216,17 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
       return readPersistedQuotes(key);
     },
     rememberQuotes(key, list) {
+      const at = now();
       const frame = {
         quotes: list.length > QUOTES_PERSIST_LIMIT ? list.slice(-QUOTES_PERSIST_LIMIT) : list,
-        at: now(),
+        at,
       };
       quotesCache.set(key, frame);
-      persistQuotes(key, frame);
+      const last = persistedQuotesAt.get(key);
+      if (last === undefined || at - last >= QUOTES_PERSIST_MIN_MS) {
+        persistQuotes(key, frame);
+        persistedQuotesAt.set(key, at);
+      }
     },
     fields() {
       const hit = fresh(fields, catalogTtlMs);
@@ -253,6 +262,7 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
         try { storage?.removeItem(DOCUMENT_KEY_PREFIX + key); } catch { /* 同上。 */ }
       }
       documents.clear();
+      persistedQuotesAt.clear();
       for (const key of quotesCache.keys()) {
         if (!persistableQuotes(key)) continue;
         try { storage?.removeItem(QUOTES_KEY_PREFIX + key); } catch { /* 同上。 */ }

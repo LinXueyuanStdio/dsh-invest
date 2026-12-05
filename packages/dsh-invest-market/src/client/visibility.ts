@@ -6,7 +6,8 @@
  * 订阅。这个 context 由壳按「当前页 + 根节点在视口内 + 文档可见」给值，
  * `useDataset` 读它决定要不要（重新）订阅；不可见就退订，可见回来再订阅。
  *
- * 直接挂在壳外的消费方（详情页 tab、模板）读不到 provider，按可见处理。
+ * 详情 tab 由注册表包一层 provider（`ctx.visible`）；模板等壳外消费方读不到
+ * provider，按可见处理。
  *
  * @module dsh-invest-market/client/visibility
  */
