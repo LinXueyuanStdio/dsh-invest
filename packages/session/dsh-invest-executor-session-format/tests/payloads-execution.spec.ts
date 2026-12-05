@@ -248,6 +248,35 @@ test('risk assess and kill-switch keep their verdicts', () => {
   bad('risk/kill-switch', { latched: true }, 'reason');
 });
 
+test('risk liquidation carries the forced close and its margin numbers', () => {
+  const liquidation = {
+    executorId: 'paper:binance:linear-usdt',
+    accountId: 'acc-1',
+    instrument: 'BTC/USDT:USDT',
+    currency: 'USDT',
+    side: 'sell',
+    qty: 1,
+    price: 50_000,
+    reason: 'maintenance-margin',
+    clientOrderId: 'liq:paper:binance:linear-usdt:es_1:BTC/USDT:USDT:7',
+    fee: 6.25,
+    equity: -10,
+    maintenanceMargin: 250,
+    markPrice: 50_000,
+    badDebt: 6.25,
+    at: 1_700_000_000_000,
+  };
+  ok('risk/liquidation', liquidation);
+  ok('risk/liquidation', { ...liquidation, badDebt: undefined });
+
+  bad('risk/liquidation', {}, 'executorId');
+  bad('risk/liquidation', { ...liquidation, side: 'long' }, 'side');
+  bad('risk/liquidation', { ...liquidation, reason: 'margin' }, 'reason');
+  bad('risk/liquidation', { ...liquidation, fee: -1 }, 'fee');
+  bad('risk/liquidation', { ...liquidation, equity: Number.NaN }, 'equity');
+  bad('risk/liquidation', { ...liquidation, surprise: 1 }, 'surprise');
+});
+
 test('approval request/decided/withdrawn, decided by is policy|human|timeout', () => {
   ok('approval/request', {
     approvalId: 'ap_1', actionId: 'a_77c2', policyId: 'approval', dueAt: 1_762_596_240_000,
@@ -315,7 +344,7 @@ test('covers exactly the catalog types of the seven execution groups', () => {
     'inject', 'agent', 'action', 'policy', 'risk', 'approval', 'venue',
   ]);
   const catalog = EXECUTOR_EVENT_TYPES.filter((type) => groups.has(groupOf(type)));
-  expect(catalog).toHaveLength(17);
+  expect(catalog).toHaveLength(18);
   expect([...EXECUTION_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
   for (const type of EXECUTION_PAYLOAD_TYPES) {
     expect(groups.has(type.slice(0, type.indexOf('/')))).toBe(true);
@@ -332,6 +361,7 @@ test('covers exactly the catalog types of the seven execution groups', () => {
     'policy/set': {},
     'risk/assess': {},
     'risk/kill-switch': {},
+    'risk/liquidation': {},
     'approval/request': {},
     'approval/decided': {},
     'approval/withdrawn': {},

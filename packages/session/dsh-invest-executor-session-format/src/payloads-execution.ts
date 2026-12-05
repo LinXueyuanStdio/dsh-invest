@@ -37,6 +37,11 @@ type FieldKind =
   | 'admission'
   | 'action-status'
   | 'verdict'
+  | 'side'
+  | 'liquidation-reason'
+  | 'amount'
+  | 'nonnegative'
+  | 'positive'
   | 'approval-outcome'
   | 'approval-by';
 
@@ -120,6 +125,24 @@ function version(value: unknown, group: string, label: string): void {
 
 function boolean(value: unknown, group: string, label: string): void {
   if (typeof value !== 'boolean') invalid(group, `${label} must be a boolean`);
+}
+
+function amount(value: unknown, group: string, label: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    invalid(group, `${label} must be a finite number`);
+  }
+}
+
+function nonnegative(value: unknown, group: string, label: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    invalid(group, `${label} must be a finite number >= 0`);
+  }
+}
+
+function positive(value: unknown, group: string, label: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    invalid(group, `${label} must be a finite number > 0`);
+  }
 }
 
 function oneOf(value: unknown, allowed: readonly string[], group: string, label: string): void {
@@ -228,6 +251,16 @@ const SHAPES: Readonly<Record<string, Shape>> = {
     verdict: 'verdict', scope: 'text', policyVersion: 'version', actionId: 'text', reason: 'text',
   }),
   'risk/kill-switch': shape(['latched', 'reason'], [], { latched: 'boolean', reason: 'text' }),
+  'risk/liquidation': shape(
+    ['executorId', 'accountId', 'instrument', 'currency', 'side', 'qty', 'price', 'reason', 'clientOrderId'],
+    ['fee', 'markPrice', 'equity', 'maintenanceMargin', 'liquidationPrice', 'badDebt', 'at'],
+    {
+      executorId: 'text', accountId: 'text', instrument: 'text', currency: 'text',
+      side: 'side', qty: 'positive', price: 'positive', reason: 'liquidation-reason',
+      clientOrderId: 'text', fee: 'nonnegative', markPrice: 'positive', equity: 'amount',
+      maintenanceMargin: 'nonnegative', liquidationPrice: 'positive', badDebt: 'nonnegative', at: 'time',
+    },
+  ),
 
   'approval/request': shape(['approvalId', 'actionId', 'policyId', 'dueAt'], [], {
     approvalId: 'text', actionId: 'text', policyId: 'text', dueAt: 'time',
@@ -288,6 +321,16 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
       return oneOf(value, ACTION_STATUSES, group, `${label}.${name}`);
     case 'verdict':
       return oneOf(value, RISK_VERDICTS, group, `${label}.${name}`);
+    case 'side':
+      return oneOf(value, ['buy', 'sell'], group, `${label}.${name}`);
+    case 'liquidation-reason':
+      return oneOf(value, ['maintenance-margin', 'adl', 'settlement'], group, `${label}.${name}`);
+    case 'amount':
+      return amount(value, group, `${label}.${name}`);
+    case 'nonnegative':
+      return nonnegative(value, group, `${label}.${name}`);
+    case 'positive':
+      return positive(value, group, `${label}.${name}`);
     case 'approval-outcome':
       return oneOf(value, APPROVAL_OUTCOMES, group, `${label}.${name}`);
     case 'approval-by':
