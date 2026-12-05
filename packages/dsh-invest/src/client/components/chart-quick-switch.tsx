@@ -19,7 +19,7 @@ import { describeError } from '../../shared/errors.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import { requestChartActivation } from '../invest/chart-activation.ts';
-import { avatarInitialOf, avatarToneOf, tickerOfChart } from './chart-avatar.ts';
+import { avatarInitialOf, avatarToneOf, markGlyphSize, markOfChart, tickerOfChart } from './chart-avatar.ts';
 
 /** 浮层内容入参（由导航条在每次展开时传入）。 */
 export interface ChartQuickSwitchProps {
@@ -178,6 +178,7 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
           const selected = chart.slug === list.active;
           const ticker = tickerOfChart(chart);
           const meta = ticker === '' || chart.timeframe === '' ? '' : `${ticker} · ${chart.timeframe}`;
+          const mark = markOfChart(chart);
           return (
             <button
               key={chart.slug}
@@ -191,11 +192,14 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
               onClick={() => { void choose(chart.slug); }}
             >
               <span
-                className="dsh-invest-nav-popover-avatar"
-                data-tone={avatarToneOf(chart.symbol || chart.slug)}
+                className={mark === undefined
+                  ? 'dsh-invest-nav-popover-avatar'
+                  : `dsh-invest-nav-popover-avatar dsh-invest-asset-mark mark-${mark.key}`}
+                {...(mark === undefined ? { 'data-tone': avatarToneOf(chart.symbol || chart.slug) } : {})}
+                {...(mark === undefined ? {} : { style: { fontSize: markGlyphSize(20, mark.label) } })}
                 aria-hidden="true"
               >
-                {avatarInitialOf(chart)}
+                {mark?.label ?? avatarInitialOf(chart)}
               </span>
               <span className="dsh-invest-nav-popover-text">
                 <span className="dsh-invest-nav-popover-name">{chart.name}</span>

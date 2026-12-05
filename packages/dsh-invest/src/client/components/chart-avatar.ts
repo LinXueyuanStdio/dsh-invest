@@ -1,13 +1,23 @@
 /**
- * 图标签条/菜单里的头像：ticker 首字母 + 稳定色位。
+ * 图标签条/菜单里的头像：优先用标的类别标记（A / HK / US / C…），
+ * 没有结构化类别时退回 ticker 首字母 + 稳定色位。
  *
- * 不画交易所 logo：我们不知道用户接的是哪个 venue，也不该替它伪造品牌。首字母加
- * 稳定色位已经够区分，且同一个标的永远同一色（数组顺序变化不会让人认错图）。
+ * 类别判据与搜索面板共用 `categoryMarkOf`，两处不会再出现两套标记。
  *
  * @module dsh-invest/client/components/chart-avatar
  */
 
 import type { ChartSummary } from '../../shared/charts.ts';
+import { peekSources } from '../sources-store.ts';
+import {
+  categoryMarkOf,
+  markGlyphSize,
+  type CategoryMark,
+  type SymbolSearchEntry,
+  type SymbolSourceInfo,
+} from './symbol-search-panel.tsx';
+
+export { markGlyphSize };
 
 /** 摘要里的 ticker：只读结构化身份，不再从 `symbol` 拆。 */
 export function tickerOfChart(chart: ChartSummary): string {
@@ -31,4 +41,58 @@ export function avatarToneOf(seed: string): number {
   let sum = 0;
   for (const char of seed) sum = (sum + char.codePointAt(0)!) % 6;
   return sum;
+}
+
+/**
+ * 图表标的的类别标记。
+ *
+ * `chart.instrument.type` 是目录写进文档的资产类别；旧文档没有它时，用
+ * `/sources` 的缓存按 venue 补。两处都没有就退回调用方的首字母头像。
+ * @param chart - 图表摘要。
+ * @returns 可渲染的类别标记；没有结构化身份时不返回。
+ */
+export function markOfChart(chart: ChartSummary): CategoryMark | undefined {
+  const instrument = chart.instrument;
+  if (instrument === undefined) return undefined;
+  const source = venueSourceOf(instrument.venue);
+  const assetClass = instrument.type ?? source.assetClass;
+  const entry: SymbolSearchEntry = {
+    instrumentId: `${instrument.venue}:${instrument.ticker}`,
+    venue: instrument.venue,
+    provider: instrument.venue,
+    venueLabel: instrument.venue,
+    ticker: instrument.ticker,
+    base: instrument.ticker,
+    quote: '',
+    ...(instrument.market === undefined ? {} : { market: instrument.market }),
+    ...(instrument.type === undefined ? {} : { type: instrument.type }),
+    ...(instrument.name === undefined ? {} : { name: instrument.name }),
+    ...(assetClass === undefined ? {} : { sourceAssetClass: assetClass }),
+  };
+  const mark = categoryMarkOf(entry, source);
+  return mark.key === 'other' ? undefined : mark;
+}
+
+/**
+ * 按 venue 找 `/sources` 的投影。
+ *
+ * 图表文档只存 venue id；派生源（`binance_spot_*`）要按最长 `_` 前缀落到
+ * 基础源上。缓存没到或源已消失时，用 venue id 自己当标签 —— 地区判据读
+ * 得出 `tencent` / `yahoo.us` 这类 id 里的信息。
+ */
+function venueSourceOf(venue: string): SymbolSourceInfo {
+  const id = venue.trim();
+  const sources = peekSources();
+  if (sources !== undefined) {
+    const lower = id.toLowerCase();
+    const exact = sources.find((source) => source.id.toLowerCase() === lower);
+    if (exact !== undefined) return exact;
+    let best: SymbolSourceInfo | undefined;
+    for (const source of sources) {
+      if (!lower.startsWith(`${source.id.toLowerCase()}_`)) continue;
+      if (best === undefined || source.id.length > best.id.length) best = source;
+    }
+    if (best !== undefined) return best;
+  }
+  return { id, label: { zh: id, en: id } };
 }

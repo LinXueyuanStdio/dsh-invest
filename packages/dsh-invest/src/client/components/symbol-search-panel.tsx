@@ -437,7 +437,7 @@ export interface SymbolSearchPanelProps {
 }
 
 /** 资产类别标记:列表里没有真实 logo 时,显示「A / HK / ETF」而不是代码首字。 */
-interface CategoryMark {
+export interface CategoryMark {
   readonly key: string;
   readonly label: string;
 }
@@ -480,6 +480,11 @@ export function categoryMarkOf(entry: SymbolSearchEntry, source?: SymbolSourceIn
   return { key: 'other', label: '?' };
 }
 
+/** 标记字号:两三个字母要缩一档,否则圆形里放不下。 */
+export function markGlyphSize(size: number, label: string): number {
+  return size * (label.length >= 3 ? 0.3 : label.length === 2 ? 0.38 : 0.48);
+}
+
 /** 资产图标(真实 logo 资源未随包分发时的稳定替代)。 */
 function AssetMark({ entry, source, base, size = 28, iconFor }: {
   entry?: SymbolSearchEntry;
@@ -503,10 +508,10 @@ function AssetMark({ entry, source, base, size = 28, iconFor }: {
   const mark = entry === undefined
     ? { key: 'other', label: key.slice(0, 1).toUpperCase() || '?' }
     : categoryMarkOf(entry, source);
-  const glyphSize = size * (mark.label.length >= 3 ? 0.3 : mark.label.length === 2 ? 0.38 : 0.48);
+  const glyphSize = markGlyphSize(size, mark.label);
   return (
     <span
-      className={`dsh-invest-watchlist-asset-icon is-mark mark-${mark.key}`}
+      className={`dsh-invest-watchlist-asset-icon is-mark dsh-invest-asset-mark mark-${mark.key}`}
       style={{ width: size, height: size, fontSize: glyphSize }}
       aria-hidden="true"
     >

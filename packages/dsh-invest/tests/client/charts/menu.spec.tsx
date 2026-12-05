@@ -17,7 +17,10 @@ const t = (key: string, params?: Record<string, string | number>): string =>
 
 /** 一张摘要。 */
 function chart(slug: string, name: string, symbol = 'BINANCE:BTCUSDT'): ChartSummary {
-  return { slug, name, symbol, timeframe: '60', revision: 1, updatedAt: 1, source: 'file' };
+  return {
+    slug, name, symbol, timeframe: '60', revision: 1, updatedAt: 1, source: 'file',
+    instrument: { venue: 'BINANCE', ticker: symbol.replace('BINANCE:', ''), type: 'crypto' },
+  };
 }
 
 /** 受控输入在 jsdom 里要绕过 React 的 value 追踪，否则 onChange 不触发。 */
@@ -186,12 +189,12 @@ describe('ChartsMenu', () => {
     expect(document.activeElement?.className).toContain('dsh-invest-workspace-search-input');
   });
 
-  test('行里带头像，头像底色跟 symbol 稳定绑定', () => {
+  test('行里带头像，类别标记跟标的走', () => {
     const view = mount(<ChartsMenu {...props()} />);
     const avatars = view.queryAll('.dsh-invest-workspace-avatar');
     expect(avatars).toHaveLength(2);
-    expect(avatars[0]?.textContent).toBe('B');
-    expect(avatars[0]?.getAttribute('data-tone')).toBe(avatars[0]?.getAttribute('data-tone'));
+    expect(avatars[0]?.textContent).toBe('C');
+    expect(avatars[0]?.classList.contains('mark-crypto')).toBe(true);
     view.unmount();
   });
 
