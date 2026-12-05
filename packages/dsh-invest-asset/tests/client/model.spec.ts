@@ -219,13 +219,14 @@ describe('quoteRowsOf / viewsWithMarks', () => {
 
   it('持仓标的折成报价行,按场所+标的去重', () => {
     const rows = quoteRowsOf([account, { ...account, id: 'acct:second' }]);
+    // `ticker` 由宿主在 wire 入口从 id 归一，子插件不发它（也不切 id）。
     expect(rows).toEqual([
-      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
-      { id: 'binance:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
+      { id: 'binance:BTC/USDT', venue: 'binance', market: 'linear-usdt' },
+      { id: 'binance:ETH/USDT', venue: 'binance', market: 'linear-usdt' },
     ]);
   });
 
-  it('id 已经带场所时不再拼一次前缀,ticker 也不带场所', () => {
+  it('id 已经带场所时不再拼一次前缀', () => {
     // 核心的组合视图给的是 qualify 过的 id + 独立的 venue;现货/股票都是这种形状。
     const qualified: AssetPortfolio = {
       ...account,
@@ -241,14 +242,14 @@ describe('quoteRowsOf / viewsWithMarks', () => {
       }],
     };
     expect(quoteRowsOf([qualified])).toEqual([
-      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { id: 'binance:BTC/USDT', venue: 'binance', market: 'linear-usdt' },
     ]);
     // 同一个键必须让标记价命中,否则订阅与重估各用一套键。
     const marked = viewsWithMarks([qualified], new Map([['binance:BTC/USDT', 66_000]]));
     expect(marked[0]?.positions[0]?.markPrice).toBe(66_000);
   });
 
-  it('永续的 id 本身带冒号时只去场所前缀,不按冒号拆 ticker', () => {
+  it('永续的 id 本身带冒号时整串作为 id，结算段留给宿主归一', () => {
     const perp: AssetPortfolio = {
       ...account,
       positions: [{
@@ -263,7 +264,7 @@ describe('quoteRowsOf / viewsWithMarks', () => {
       }],
     };
     expect(quoteRowsOf([perp])).toEqual([
-      { id: 'binance:BTC/USDT:USDT', venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+      { id: 'binance:BTC/USDT:USDT', venue: 'binance', market: 'linear-usdt' },
     ]);
   });
 
