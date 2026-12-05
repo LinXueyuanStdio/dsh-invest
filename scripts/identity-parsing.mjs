@@ -23,7 +23,7 @@
  */
 
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** 仓库根：本文件在 `scripts/`。 */
@@ -39,52 +39,65 @@ const INTEGRATION_OP = /\b(?:instrumentId|instrument)\s*\.\s*(?:indexOf|lastInde
 /** 核心/子插件/Vela 边界：再加上常见串变量名。 */
 const CORE_OP = /\b(?:instrumentId|instrument|symbol|ticker|code|raw|text)\s*\.\s*(?:indexOf|lastIndexOf|split)\(\s*['"]:[^'"]*['"]\s*\)/;
 
-/** 规范解析器的调用；只有边界文件允许。 */
+/** 规范解析器的调用；只有白名单里的**具体行**允许（同一文件的新调用也会失败）。 */
 const PARSER_CALL = /\b(?:parseInstrumentRef|parseInstrument)\s*\(/;
 
-/** 允许调用规范解析器的边界文件；每条都要能说出为什么。 */
-export const PARSER_BOUNDARY = new Set([
-  // ── 核心：HTTP / 动作 / 旧串入口（外部输入的第一道门）──
-  'packages/dsh-invest/src/host/invest/routes.ts',           // HTTP 查询串入口
-  'packages/dsh-invest/src/host/invest/directory.ts',        // 旧串入口（结构化重载已存在）
-  'packages/dsh-invest/src/host/invest/router.ts',           // 旧串入口（quote/coverage 已有结构分支）
-  'packages/dsh-invest/src/host/charts/actions.ts',          // agent 动作入参
-  'packages/dsh-invest/src/host/catalog/routes.ts',          // HTTP 查询
-  'packages/dsh-invest/src/host/trading/routes.ts',          // HTTP /instrument
-  'packages/dsh-invest/src/host/trading/executor-adapter.ts', // 下单意图归一
-  'packages/dsh-invest/src/shared/invest/quote.ts',          // 报价 wire 行归一化
-  'packages/dsh-invest/src/shared/invest/identity.ts',       // 唯一语法实现
-  // ── 核心：旧持久化/旧帧的读时迁移 ──
-  'packages/dsh-invest/src/host/watchlist/shape.ts',         // 旧自选文档读时迁移
-  'packages/dsh-invest/src/shared/trading/portfolio.ts',     // 旧账本键
-  'packages/dsh-invest/src/shared/trading/types.ts',         // 旧帧的标的比较键
-  // ── 客户端：Vela 只回传字符串 ──
-  'packages/dsh-invest/src/client/chart/extensions.ts',      // 自选读时迁移 + Vela 回调
-  'packages/dsh-invest/src/client/chart/vela-controller.ts', // Vela 缓存/换标的
-  'packages/dsh-invest/src/client/chart/host-provider.ts',   // Vela 入口
-  'packages/dsh-invest/src/client/chart/venue-market.ts',    // 市场前缀唯一收口
-  'packages/dsh-invest/src/client/chart/prediction.ts',      // Vela 预测面板
-  'packages/dsh-invest/src/client/chart/prediction-view.ts', // Vela 预测面板
-  'packages/dsh-invest/src/client/chart/prediction-panel.ts', // Vela 预测面板
-  'packages/dsh-invest/src/client/chart/candle-overlay.ts',  // Vela 叠加
-  'packages/dsh-invest/src/client/chart/order-chart-model.ts', // Vela 交易图
-  'packages/dsh-invest/src/client/components/chart-page.tsx', // 图表文档里的派生串
-  'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', // 详情图换标的入口
-  // ── 客户端：旧 target / 外部入参的兜底 ──
-  'packages/dsh-invest/src/client/invest/service.ts',        // openInstrument 的外部入参
-  'packages/dsh-invest/src/client/detail-model.ts',          // 旧 detail target 兜底
-  'packages/dsh-invest/src/client/instrument/book-body.tsx', // base/quote 契约缺口（调研 §D4）
-  // ── provider：旧 OrderIntent 事件、详情入参的兜底 ──
-  'integrations/dsh-invest-provider-binance/src/host/intent-instrument.ts', // 旧 OrderIntent 事件
-  'integrations/dsh-invest-provider-eastmoney/src/host/eastmoney-paper.ts', // 旧 OrderIntent 事件
-  'integrations/dsh-invest-provider-eastmoney/src/shared/trends.ts',        // 详情 target 的串兜底
-  'integrations/dsh-invest-provider-fmp/src/host/fmp-paper.ts',             // 旧 OrderIntent 事件
-  'integrations/dsh-invest-provider-infoway/src/host/paper.ts',             // 旧 OrderIntent 事件
-  'integrations/dsh-invest-provider-polymarket/src/host/paper.ts',          // 旧 OrderIntent 事件
-  'integrations/dsh-invest-provider-sse/src/host/sse-paper.ts',             // 旧 OrderIntent 事件
-  'integrations/dsh-invest-provider-szse/src/host/szse-paper.ts',           // 旧 OrderIntent 事件
-  'integrations/dsh-invest-provider-tencent-finance/src/host/tencent-paper.ts', // 旧 OrderIntent 事件
-]);
+/** 允许的规范解析器调用：file + 归一化后的行文本 + 理由。每次新增都必须写理由。 */
+export const PARSER_ALLOW = [
+  { file: 'packages/dsh-invest/src/host/catalog/routes.ts', text: ': parseInstrumentRef((url.searchParams.get(\'instrument\') ?? \'\').trim());', reason: 'HTTP 查询参数' },
+  { file: 'packages/dsh-invest/src/host/charts/actions.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'agent 动作入参' },
+  { file: 'packages/dsh-invest/src/host/trading/routes.ts', text: ': parseInstrument(raw);', reason: 'HTTP /instrument' },
+  { file: 'packages/dsh-invest/src/host/trading/executor-adapter.ts', text: 'const parsed = parseInstrumentRef(text);', reason: '下单意图归一' },
+  { file: 'packages/dsh-invest/src/host/watchlist/shape.ts', text: 'const parts = parseInstrumentRef(instrumentId);', reason: '旧自选文档读时迁移' },
+  { file: 'packages/dsh-invest/src/host/invest/directory.ts', text: 'const parsed = parseInstrument(instrument);', reason: '旧串入口（结构化重载已存在）' },
+  { file: 'packages/dsh-invest/src/host/invest/directory.ts', text: 'const parsed = parseInstrument(instrument);', reason: '旧串入口（结构化重载已存在）' },
+  { file: 'packages/dsh-invest/src/host/invest/directory.ts', text: 'const parsed = parseInstrument(instrument);', reason: '旧串入口（结构化重载已存在）' },
+  { file: 'packages/dsh-invest/src/host/invest/directory.ts', text: 'const parsed = parseInstrument(instrument);', reason: '旧串入口（结构化重载已存在）' },
+  { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'const ticker = identity?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim();', reason: '旧串入口（quote/coverage 已有结构分支）' },
+  { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'const ticker = ref?.ticker ?? identity?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim();', reason: '旧串入口（quote/coverage 已有结构分支）' },
+  { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'const wantedVenue = ref?.venue ?? parseInstrument(instrument)?.venue;', reason: '旧串入口（quote/coverage 已有结构分支）' },
+  { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'ref?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim(),', reason: '旧串入口（quote/coverage 已有结构分支）' },
+  { file: 'packages/dsh-invest/src/shared/trading/portfolio.ts', text: 'const parts = parseInstrumentRef(instrumentId);', reason: '旧账本键' },
+  { file: 'packages/dsh-invest/src/shared/trading/types.ts', text: 'const ticker = parseInstrumentRef(instrumentId)?.ticker ?? instrumentId;', reason: '旧帧的标的比较键' },
+  { file: 'packages/dsh-invest/src/shared/invest/identity.ts', text: 'const parsed = parseInstrument(text);', reason: '唯一语法实现' },
+  { file: 'packages/dsh-invest/src/shared/invest/quote.ts', text: 'const parts = parseInstrumentRef(id);', reason: '报价 wire 行归一化' },
+  { file: 'packages/dsh-invest/src/client/detail-model.ts', text: 'const parts = parseInstrumentRef(text);', reason: '旧 detail target 兜底' },
+  { file: 'packages/dsh-invest/src/client/instrument/book-body.tsx', text: 'const raw = parseInstrumentRef(ticker)?.ticker ?? ticker;', reason: 'base/quote 契约缺口（调研 §D4）' },
+  { file: 'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', text: 'const ref = parseInstrumentRef(symbol);', reason: '详情图换标的入口（Vela）' },
+  { file: 'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', text: 'const venue = target.venue ?? parseInstrumentRef(target.instrumentId)?.venue ?? \'\';', reason: '详情图换标的入口（Vela）' },
+  { file: 'packages/dsh-invest/src/client/chart/vela-controller.ts', text: 'const a = parseInstrumentRef(failed);', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/client/chart/vela-controller.ts', text: 'const b = parseInstrumentRef(active);', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/client/chart/vela-controller.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/client/chart/extensions.ts', text: 'const parts = given.venue !== \'\' && given.ticker !== \'\' ? undefined : parseInstrumentRef(raw);', reason: '自选读时迁移 + Vela 回调' },
+  { file: 'packages/dsh-invest/src/client/chart/extensions.ts', text: 'const parts = parseInstrumentRef(instrumentId);', reason: '自选读时迁移 + Vela 回调' },
+  { file: 'packages/dsh-invest/src/client/chart/extensions.ts', text: 'const venue = parseInstrumentRef(api.symbol)?.venue ?? \'\';', reason: '自选读时迁移 + Vela 回调' },
+  { file: 'packages/dsh-invest/src/client/chart/prediction.ts', text: 'return parseInstrument(symbol)?.venue ?? \'\';', reason: 'Vela 预测面板' },
+  { file: 'packages/dsh-invest/src/client/chart/prediction-view.ts', text: 'const parts = parseInstrumentRef(symbol, declared);', reason: 'Vela 预测面板' },
+  { file: 'packages/dsh-invest/src/client/chart/candle-overlay.ts', text: 'const parts = parseInstrumentRef(raw);', reason: 'Vela 叠加' },
+  { file: 'packages/dsh-invest/src/client/chart/candle-overlay.ts', text: 'const venueOf = (symbol: string): string => parseInstrument(symbol)?.venue ?? \'\';', reason: 'Vela 叠加' },
+  { file: 'packages/dsh-invest/src/client/chart/candle-overlay.ts', text: 'const venue = element(\'span\', \'dsh-invest-ext-caption\', parseInstrument(row.symbol)?.venue ?? \'\');', reason: 'Vela 叠加' },
+  { file: 'packages/dsh-invest/src/client/chart/prediction-panel.ts', text: 'const parts = parseInstrumentRef(api.symbol);', reason: 'Vela 预测面板' },
+  { file: 'packages/dsh-invest/src/client/chart/order-chart-model.ts', text: 'const parsed = parseInstrumentRef(instrument);', reason: 'Vela 交易图' },
+  { file: 'packages/dsh-invest/src/client/components/chart-page.tsx', text: 'const parts = parseInstrumentRef(symbol);', reason: '图表文档里的派生串' },
+  { file: 'packages/dsh-invest/src/client/invest/service.ts', text: 'const needsResolve = input.venue === undefined && parseInstrument(input.instrumentId) === undefined;', reason: 'openInstrument 的外部入参' },
+  { file: 'integrations/dsh-invest-provider-szse/src/host/szse-paper.ts', text: 'const parts = parseInstrumentRef(instrumentId);', reason: '旧 OrderIntent 事件' },
+  { file: 'integrations/dsh-invest-provider-fmp/src/host/fmp-paper.ts', text: 'const bare = parseInstrumentRef(text)?.ticker ?? text;', reason: '旧 OrderIntent 事件' },
+  { file: 'integrations/dsh-invest-provider-polymarket/src/host/paper.ts', text: 'const parsed = parseInstrument(text);', reason: '旧 OrderIntent 事件' },
+  { file: 'integrations/dsh-invest-provider-tencent-finance/src/host/tencent-paper.ts', text: 'return parseInstrumentRef(text)?.ticker ?? text;', reason: '旧 OrderIntent 事件' },
+  { file: 'integrations/dsh-invest-provider-sse/src/host/sse-paper.ts', text: 'const parts = parseInstrumentRef(instrumentId);', reason: '旧 OrderIntent 事件' },
+  { file: 'integrations/dsh-invest-provider-eastmoney/src/host/eastmoney-paper.ts', text: 'const code = parseInstrumentRef(text)?.ticker ?? text;', reason: '旧 OrderIntent 事件' },
+  { file: 'integrations/dsh-invest-provider-eastmoney/src/host/eastmoney-paper.ts', text: 'const declaredVenue = parseInstrumentRef(instrumentId.trim())?.venue;', reason: '旧 OrderIntent 事件' },
+  { file: 'integrations/dsh-invest-provider-eastmoney/src/shared/trends.ts', text: 'const ticker = (given === \'\' ? parseInstrumentRef(target.instrumentId)?.ticker ?? target.instrumentId : given).trim();', reason: '详情 target 的串兜底' },
+  { file: 'integrations/dsh-invest-provider-binance/src/host/intent-instrument.ts', text: 'const parsed = parseInstrument(instrumentId);', reason: '旧 OrderIntent 事件' },
+  { file: 'integrations/dsh-invest-provider-infoway/src/host/paper.ts', text: 'const parts = parseInstrument(text);', reason: '旧 OrderIntent 事件' },
+];
+
+/** 行文本归一化：重排空白/缩进不算新增调用。 */
+function parserKey(file, text) {
+  return `${file}\u0000${text.replace(/\s+/g, ' ').trim()}`;
+}
+
+const PARSER_KEYS = new Set(PARSER_ALLOW.map((entry) => parserKey(entry.file, entry.text)));
 
 /**
  * 收集一个目录下的源码。
@@ -117,25 +130,31 @@ async function sourcesOf(directory) {
  * @param {string} line - 源码行。
  * @returns {boolean} 命中时为 true。
  */
+/** 不论切分参数是什么，身份串上的切分都算（恢复窄门禁删掉的那类判据）。 */
+const INSTRUMENT_SPLIT = /\b(?:instrumentId|instrument)\s*\.\s*(?:indexOf|lastIndexOf|split)\s*\(/;
+
 function isOffender(relativePath, line) {
+  if (INSTRUMENT_SPLIT.test(line)) return true;
   return (relativePath.startsWith('integrations/') ? INTEGRATION_OP : CORE_OP).test(line);
 }
 
 /**
- * 规范解析器在非边界文件里的调用。
+ * 规范解析器在**白名单之外的调用**。
+ * @param {string} [root] - 扫描根（默认仓库根；测试用临时目录）。
  * @returns {Promise<Array<{ file: string, line: number, text: string }>>} 违规项。
  */
-export async function scanParsers() {
+export async function scanParsers(root = ROOT) {
   const offenders = [];
-  for (const root of ['packages', 'integrations', 'apps']) {
-    for (const file of await sourcesOf(join(ROOT, root))) {
-      const relativePath = relative(ROOT, file).split('\\').join('/');
-      if (PARSER_BOUNDARY.has(relativePath)) continue;
+  for (const area of ['packages', 'integrations', 'apps']) {
+    for (const file of await sourcesOf(join(root, area))) {
+      const relativePath = relative(root, file).split('\\').join('/');
       const source = await readFile(file, 'utf8');
       for (const [index, line] of source.split('\n').entries()) {
         if (!PARSER_CALL.test(line)) continue;
-        if (/^\s*(?:import|export\s+function|function)/.test(line)) continue;
-        offenders.push({ file: relativePath, line: index + 1, text: line.trim() });
+        if (/^\s*(?:export\s+)?function\s+parseInstrument(?:Ref)?\b/.test(line)) continue;
+        const text = line.trim();
+        if (PARSER_KEYS.has(parserKey(relativePath, text))) continue;
+        offenders.push({ file: relativePath, line: index + 1, text });
       }
     }
   }
@@ -199,7 +218,14 @@ export function staleBaseline(offenders, baseline) {
 
 /** 命令行入口。 */
 async function main() {
-  const args = new Set(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = new Set(argv);
+  const rootAt = argv.indexOf('--root');
+  const root = rootAt >= 0 && argv[rootAt + 1] !== undefined ? resolve(argv[rootAt + 1]) : ROOT;
+  if (args.has('--parsers')) {
+    process.stdout.write(`${JSON.stringify(await scanParsers(root))}\n`);
+    return;
+  }
   const offenders = await scan();
   if (args.has('--write')) {
     const previous = await baselineOf();
@@ -211,10 +237,6 @@ async function main() {
   }
   if (args.has('--json')) {
     process.stdout.write(`${JSON.stringify(offenders)}\n`);
-    return;
-  }
-  if (args.has('--parsers')) {
-    process.stdout.write(`${JSON.stringify(await scanParsers())}\n`);
     return;
   }
   const baseline = await baselineOf();
