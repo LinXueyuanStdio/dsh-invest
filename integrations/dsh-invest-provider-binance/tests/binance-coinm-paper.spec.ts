@@ -221,6 +221,39 @@ describe('Binance COIN-M paper 执行器', () => {
     expect(one.positions[0]?.liquidationPrice).toBeCloseTo(33_500, 3);
   });
 
+  it('反向合约按币强平：maintenance、fee、badDebt 都以币计', async () => {
+    let price = 50_000;
+    const clock = { value: T0 };
+    const ex = createBinanceCoinmPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSD_PERP: bar(price) } }),
+        paper: {
+          async instrument() { return { contractSize: CONTRACT_SIZE }; },
+          async bar() { return bar(price); },
+          async funding() { return undefined; },
+        },
+      },
+      id: 'paper:binance:inverse-btc', venue: 'binance', now: () => clock.value,
+      fundingCheckMs: 0, maintenanceMarginBps: 50, liquidationFeeBps: 125,
+    });
+    const opened = account({ balance: 0.01 });
+    await ex.place(intent({ qty: 10, leverage: 5 }), opened);
+    clock.value += HOUR;
+    price = 20_000;
+    const effects = await ex.advance(opened, 'r1', { acknowledged: [] });
+    expect(effects[0]).toMatchObject({
+      kind: 'liquidation', currency: 'BTC', side: 'sell', qty: 10, price: 20_000,
+      reason: 'maintenance-margin',
+    });
+    // 1000 USD 名义 × 1.25% / 20,000 = 0.000625 BTC。
+    expect(effects[0]?.feeNotional).toBeCloseTo(0.000_625, 12);
+    const snapshot = await ex.snapshotExecutorSession(opened, 'r1');
+    expect(snapshot.positions).toEqual([]);
+    expect(snapshot.cash).toBe(0);
+    expect(await ex.openOrders(opened)).toEqual([]);
+    await expectExecutionFailure(ex.place(intent({ clientOrderId: 'after', qty: 1 }), opened), 'rejected', 'liquidated');
+  });
+
   it('checkpoint 原样保存 contractSize 与币本位账，restore 后可继续快照', async () => {
     const ex = executor({ data: { bars: { 'BTCUSD_PERP': bar(50_000) } } });
     await ex.place(intent(), account());

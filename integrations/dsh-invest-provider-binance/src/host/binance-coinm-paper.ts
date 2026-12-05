@@ -27,6 +27,7 @@ import type {
   PaperMarketData,
   RestingOrder,
   TradingAccount,
+  TradingEffect,
   TradingExecutor,
 } from 'dsh-invest';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
@@ -59,6 +60,8 @@ interface ContractPositionState {
   qty: number;
   avgPrice: number;
   leverage: number;
+  /** 这笔持仓建立/反手时的账本序号；强平 effectId 用它保持稳定。 */
+  openedSeq: number;
 }
 
 /** 一条 Executor Session 的反向模拟账；现金/费用/资金费都以币计。 */
@@ -78,6 +81,12 @@ interface CoinmExecutorSessionBook extends PaperOrderBook {
   readonly openedAt: number;
   accountId: string;
   touchedAt: number;
+  /** 这条会话已经强平过；之后不再开新仓。 */
+  liquidated: boolean;
+  /** 权益不够付强平费时记下的坏账（币）。 */
+  badDebt: number;
+  /** 还没被 journal 确认的 effect；重放时原样返回。 */
+  pendingEffects: TradingEffect[];
 }
 
 /** checkpoint 里的形状；核心不解释，只负责原样存回。 */
@@ -87,6 +96,9 @@ interface CoinmStateBlob {
   positionsValue: number;
   equity: number;
   kind: 'coinm';
+  liquidated: boolean;
+  badDebt: number;
+  pendingEffects: readonly TradingEffect[];
   realizedPnl: number;
   fees: number;
   funding: number;
@@ -118,6 +130,8 @@ export interface BinanceCoinmPaperOptions {
   readonly fundingCheckMs?: number;
   /** 维持保证金率（基点）；缺省 50 = 0.5%。模拟盘近似值，不是交易所档位表。 */
   readonly maintenanceMarginBps?: number;
+  /** 强平费（基点）；缺省 125 = 1.25%。模拟盘近似值，不是交易所档位表。 */
+  readonly liquidationFeeBps?: number;
 }
 
 function finite(value: unknown): value is number {
@@ -148,6 +162,7 @@ function parseState(raw: unknown): { book: CoinmExecutorSessionBook; marks: Map<
       qty,
       avgPrice,
       leverage: finite(position['leverage']) && position['leverage'] > 0 ? position['leverage'] : 1,
+      openedSeq: finite(position['openedSeq']) ? position['openedSeq'] : 0,
     };
     if (finite(position['markPrice']) && position['markPrice'] > 0) marks.set(symbol, position['markPrice']);
   }
@@ -171,6 +186,11 @@ function parseState(raw: unknown): { book: CoinmExecutorSessionBook; marks: Map<
   } catch {
     return fail();
   }
+  if (value['pendingEffects'] !== undefined && !Array.isArray(value['pendingEffects'])) return fail();
+  const pendingEffects = (value['pendingEffects'] as readonly TradingEffect[] | undefined) ?? [];
+  for (const effect of pendingEffects) {
+    if (typeof effect !== 'object' || effect === null || effect.kind !== 'liquidation') return fail();
+  }
   return {
     book: {
       cash,
@@ -186,6 +206,9 @@ function parseState(raw: unknown): { book: CoinmExecutorSessionBook; marks: Map<
       openedAt: finite(openedAt) ? openedAt : 0,
       accountId: typeof value['accountId'] === 'string' ? value['accountId'] : '',
       touchedAt: finite(value['touchedAt']) ? value['touchedAt'] : 0,
+      liquidated: value['liquidated'] === true,
+      badDebt: finite(value['badDebt']) ? value['badDebt'] : 0,
+      pendingEffects: [...pendingEffects],
       ...orders,
     },
     marks,
@@ -196,6 +219,11 @@ function parseState(raw: unknown): { book: CoinmExecutorSessionBook; marks: Map<
 export interface BinanceCoinmPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill | RestingOrder>;
   orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView>;
+  advance(
+    account: TradingAccount,
+    executorSessionId: string,
+    input: { readonly acknowledged: readonly string[] },
+  ): Promise<readonly TradingEffect[]>;
   openOrders(account: TradingAccount): Promise<readonly unknown[]>;
   cancel(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   snapshot(account: TradingAccount): Promise<CoinmSnapshot>;
@@ -225,6 +253,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
   const data: PaperMarketData | undefined = options.scope.paper;
   const fundingCheckMs = options.fundingCheckMs ?? 60_000;
   const maintenanceMarginBps = options.maintenanceMarginBps ?? 50;
+  const liquidationFeeBps = options.liquidationFeeBps ?? 125;
   const fees = {
     makerBps: options.fees?.makerBps ?? DEFAULT_FEES.makerBps,
     takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
@@ -290,6 +319,9 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       openedAt: now(),
       accountId: account.id,
       touchedAt: now(),
+      liquidated: false,
+      badDebt: 0,
+      pendingEffects: [],
       orders: {},
       history: {},
     };
@@ -413,7 +445,12 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const avgPrice = held === 0
         ? price
         : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(nextQty);
-      book.positions[symbol] = { qty: nextQty, avgPrice, leverage };
+      book.positions[symbol] = {
+        qty: nextQty,
+        avgPrice,
+        leverage,
+        openedSeq: held === 0 ? book.seq + 1 : (current?.openedSeq ?? book.seq + 1),
+      };
       book.fundingAt[symbol] ??= at;
     } else {
       /*
@@ -435,11 +472,16 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         delete book.fundingAt[symbol];
         delete book.checkedAt[symbol];
       } else if (flipping) {
-        book.positions[symbol] = { qty: nextQty, avgPrice: price, leverage };
+        book.positions[symbol] = { qty: nextQty, avgPrice: price, leverage, openedSeq: book.seq + 1 };
         book.fundingAt[symbol] = at;
         book.checkedAt[symbol] = at;
       } else {
-        book.positions[symbol] = { qty: nextQty, avgPrice: current?.avgPrice ?? price, leverage: current?.leverage ?? leverage };
+        book.positions[symbol] = {
+          qty: nextQty,
+          avgPrice: current?.avgPrice ?? price,
+          leverage: current?.leverage ?? leverage,
+          openedSeq: current?.openedSeq ?? book.seq,
+        };
       }
     }
     book.fees += fee;
@@ -539,6 +581,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
       }
       const book = bookOf(account, intent.executorSessionId);
+      if (book.liquidated) throw paperExecutionError('liquidated');
       const existing = book.orders[intent.clientOrderId] ?? book.history[intent.clientOrderId];
       if (existing !== undefined) {
         if (existing.status === 'open') return paperRestingOrder(existing);
@@ -654,6 +697,95 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       return true;
     },
 
+
+    async advance(account, executorSessionId, input) {
+      const book = bookOf(account, executorSessionId);
+      const at = now();
+      await settleFunding(book, at);
+      if (input.acknowledged.length > 0) {
+        const acknowledged = new Set(input.acknowledged);
+        book.pendingEffects = book.pendingEffects.filter((effect) => !acknowledged.has(effect.effectId));
+      }
+      if (book.liquidated) return [...book.pendingEffects];
+
+      const rate = maintenanceMarginBps / 10_000;
+      const entries: Array<{ symbol: string; position: ContractPositionState; mark: number }> = [];
+      let equity = book.cash;
+      let maintenance = 0;
+      for (const [symbol, position] of Object.entries(book.positions)) {
+        if (position.qty === 0) continue;
+        const mark = await markOf(symbol, position.avgPrice);
+        equity += position.qty * book.contractSize * (1 / position.avgPrice - 1 / mark);
+        maintenance += Math.abs(position.qty) * book.contractSize * rate / mark;
+        entries.push({ symbol, position, mark });
+      }
+      if (entries.length === 0 || equity > maintenance) return [...book.pendingEffects];
+
+      const feeRate = liquidationFeeBps / 10_000;
+      const canceledOrderIds = paperOpenOrders(book).map((order) => order.clientOrderId);
+      const fees = entries.reduce(
+        (sum, entry) => sum + Math.abs(entry.position.qty) * book.contractSize * feeRate / entry.mark,
+        0,
+      );
+      const badDebt = Math.max(0, fees - equity);
+      const liquidationPriceOf = (position: ContractPositionState): number | undefined => {
+        if (entries.length !== 1) return undefined;
+        const denominator = book.cash + position.qty * book.contractSize / position.avgPrice;
+        if (denominator === 0) return undefined;
+        const price = book.contractSize * (position.qty + Math.abs(position.qty) * rate) / denominator;
+        return Number.isFinite(price) && price > 0 ? price : undefined;
+      };
+      let realized = 0;
+      const effects: TradingEffect[] = entries.map((entry, index) => {
+        const { position, mark, symbol } = entry;
+        const instrumentId = binanceCoinmInstrument(symbol);
+        const qty = Math.abs(position.qty);
+        const notional = qty * book.contractSize;
+        realized += position.qty * book.contractSize * (1 / position.avgPrice - 1 / mark);
+        const liquidationPrice = liquidationPriceOf(position);
+        return {
+          kind: 'liquidation',
+          effectId: `liq:${options.id}:${executorSessionId}:${instrumentId}:${position.openedSeq}`,
+          accountId: account.id,
+          instrumentId,
+          side: position.qty > 0 ? 'sell' : 'buy',
+          qty,
+          price: mark,
+          notional,
+          currency: 'BTC',
+          feeNotional: notional * feeRate / mark,
+          at,
+          reason: 'maintenance-margin',
+          ...(index === 0 && canceledOrderIds.length > 0 ? { canceledOrderIds } : {}),
+          detail: {
+            markPrice: mark,
+            equity,
+            maintenanceMargin: maintenance,
+            ...(liquidationPrice === undefined ? {} : { liquidationPrice }),
+            ...(index === 0 ? { badDebt } : {}),
+          },
+        };
+      });
+
+      for (const entry of entries) {
+        delete book.positions[entry.symbol];
+        delete book.fundingAt[entry.symbol];
+        delete book.checkedAt[entry.symbol];
+      }
+      for (const clientOrderId of canceledOrderIds) {
+        const order = book.orders[clientOrderId];
+        if (order !== undefined) paperCloseOrder(book, order, 'canceled');
+      }
+      book.realizedPnl += realized;
+      book.fees += fees;
+      book.cash = Math.max(0, equity - fees);
+      book.badDebt = badDebt;
+      book.liquidated = true;
+      book.touchedAt = at;
+      book.pendingEffects.push(...effects);
+      return [...book.pendingEffects];
+    },
+
     probe: async () => ({ state: 'connected' }),
     reconcile: async () => ({ ok: true }),
 
@@ -680,6 +812,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
           qty: position.qty,
           avgPrice: position.avgPrice,
           leverage: position.leverage,
+          openedSeq: position.openedSeq,
           markPrice,
           notional: Math.abs(position.qty) * book.contractSize,
         };
@@ -696,6 +829,9 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         positionsValue,
         equity: book.cash + unrealized,
         kind: 'coinm',
+        liquidated: book.liquidated,
+        badDebt: book.badDebt,
+        pendingEffects: [...book.pendingEffects],
         realizedPnl: book.realizedPnl,
         fees: book.fees,
         funding: book.funding,
