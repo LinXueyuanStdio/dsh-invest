@@ -9,6 +9,7 @@ export const SESSION_EXECUTION_EVENT_TYPES = [
   'order/unknown',
   'order/adopted',
   'fill/fill',
+  'risk/liquidation',
 ] as const;
 
 export type SessionExecutionEventType = (typeof SESSION_EXECUTION_EVENT_TYPES)[number];
