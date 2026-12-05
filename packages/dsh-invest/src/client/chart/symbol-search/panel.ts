@@ -82,14 +82,8 @@ async function addToWatchlist(
           groupId,
         }];
       }
-      const colon = instrumentId.indexOf(':');
-      if (colon <= 0 || colon === instrumentId.length - 1) return [];
-      return [{
-        instrumentId,
-        provider: instrumentId.slice(0, colon),
-        ticker: instrumentId.slice(colon + 1),
-        groupId,
-      }];
+      /* 没有候选条目就不写：结构字段只能来自搜索结果，不能从 id 反推。 */
+      return [];
     });
     if (items.length === 0) return false;
     const write = await fetch('/dsh-invest/watchlist', {
