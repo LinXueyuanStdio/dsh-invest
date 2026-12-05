@@ -131,7 +131,7 @@ describe('apply', () => {
       'eastmoney:limit-pools', 'eastmoney:board-flow', 'eastmoney:industry-research',
       'eastmoney:convertible-bonds', 'eastmoney:lpr',
       'eastmoney:earnings-forecast', 'eastmoney:institution-survey', 'eastmoney:holder-trades',
-      'eastmoney:buyback', 'eastmoney:chip-distribution',
+      'eastmoney:buyback', 'eastmoney:chip-distribution', 'eastmoney:pledge',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
       'dsh-invest-provider-eastmoney:today',

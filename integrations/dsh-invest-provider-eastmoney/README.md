@@ -126,7 +126,7 @@ pnpm add dsh-invest-provider-eastmoney
 
 ### dataset（发现页卡片 + 行情侧栏的数据源）
 
-二十三个横截面 dataset 加一份按标的读的分时，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
+四十四个横截面 dataset 加一份按标的读的分时，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
 **读取节奏**：首页四个榜单 5s、财经日历 60s、涨跌家数/个股排行 30s、ETF 榜 20s、板块热点/资讯 60s；
 核心按 `(dataset, params)` 单飞，经同一条 WS 推给页面。dataset 之间仍不排队：一个 provider
 内部的多张榜用 `Promise.allSettled` 并发，缺一张只记 `unavailable`。真正管风控的是

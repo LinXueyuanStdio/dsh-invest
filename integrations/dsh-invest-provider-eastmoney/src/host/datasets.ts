@@ -56,6 +56,7 @@ import {
   INSTITUTION_SURVEY_DATASET,
   HOLDER_TRADES_DATASET,
   BUYBACK_DATASET,
+  PLEDGE_DATASET,
   BOARD_FLOW_PERIODS,
   BOARD_FLOW_TYPES,
   STOCK_SECTORS_DATASET,
@@ -128,6 +129,8 @@ import {
   type InstitutionSurveyRow,
   type HolderTradesPayload,
   type HolderTradeRow,
+  type PledgePayload,
+  type PledgeRow,
   type BuybackPayload,
   type BuybackRow,
   type ChipDistributionPayload,
@@ -2765,6 +2768,77 @@ function parseBuybacks(
  * @param options - 时钟与主机（测试注入）。
  * @returns 二十一个 read-only provider（注册顺序无含义）。
  */
+/** 中国结算股权质押周度统计（东财转口）。 */
+const PLEDGE_REPORT = 'RPT_CSDC_LIST';
+
+/** 质押数据按周发布，6 小时够用；同一周里多次读只打一次上游。 */
+const PLEDGE_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/** 北交所不在中国结算的质押统计里。 */
+function isBeijingTicker(ticker: string): boolean {
+  return ticker.startsWith('92') || /^[48]/u.test(ticker);
+}
+
+/**
+ * 解析质押行。
+ *
+ * 「无限售 + 限售 = 合计」是上游自报的三个数，对不上说明列名或口径变了 —— 这种
+ * 表拿去算质押比例会静默错，所以直接抛。容差按 0.1%，避免上游各自的四舍五入。
+ * @param rows - 上游行。
+ * @param limit - 最多几行。
+ * @param expectedDate - 读全市场时的统计日；每行都必须落在这一天。
+ * @returns 载荷行。
+ */
+function parsePledge(
+  rows: readonly Record<string, unknown>[],
+  limit: number,
+  expectedDate?: string,
+): PledgeRow[] {
+  const out: PledgeRow[] = [];
+  for (const row of rows) {
+    const date = dateTextOf(row['TRADE_DATE']);
+    if (date === undefined || !/^\d{4}-\d{2}-\d{2}$/u.test(date)) {
+      throw new FeedError('upstream-error', '东财质押行缺统计日，接口可能已变。');
+    }
+    if (expectedDate !== undefined && date !== expectedDate) {
+      throw new FeedError('upstream-error', `东财质押请求 ${expectedDate} 却返回了 ${date}。`);
+    }
+    const ticker = textOf(row['SECURITY_CODE']);
+    if (ticker === undefined || !/^\d{6}$/u.test(ticker)) {
+      throw new FeedError('upstream-error', '东财质押行缺 6 位代码，接口可能已变。');
+    }
+    const name = textOf(row['SECURITY_NAME_ABBR']);
+    if (name === undefined) {
+      throw new FeedError('upstream-error', `东财质押 ${ticker} 没有名称。`);
+    }
+    const total = numberOf(row['REPURCHASE_BALANCE']);
+    const free = numberOf(row['REPURCHASE_UNLIMITED_BALANCE']);
+    const locked = numberOf(row['REPURCHASE_LIMITED_BALANCE']);
+    if (total !== undefined && free !== undefined && locked !== undefined && total > 0
+      && Math.abs(free + locked - total) > Math.max(1, total * 0.001)) {
+      throw new FeedError('upstream-error', `东财质押 ${ticker} 的无限售 + 限售 ≠ 合计。`);
+    }
+    const industry = textOf(row['INDUSTRY']);
+    const ratio = numberOf(row['PLEDGE_RATIO']);
+    const marketCap = numberOf(row['PLEDGE_MARKET_CAP']);
+    const dealCount = numberOf(row['PLEDGE_DEAL_NUM']);
+    out.push({
+      date,
+      ticker,
+      name,
+      ...(industry === undefined ? {} : { industry }),
+      ...(ratio === undefined ? {} : { pledgeRatioPct: ratio }),
+      ...(total === undefined ? {} : { pledgedShares10k: total }),
+      ...(marketCap === undefined ? {} : { pledgedMarketCap10k: marketCap }),
+      ...(dealCount === undefined ? {} : { dealCount }),
+      ...(free === undefined ? {} : { unrestrictedShares10k: free }),
+      ...(locked === undefined ? {} : { restrictedShares10k: locked }),
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const now = options.now ?? Date.now;
 
@@ -4274,13 +4348,76 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     },
   };
 
+  const pledge: DatasetProvider = {
+    ...baseOf(
+      PLEDGE_DATASET,
+      { zh: '股权质押', en: 'Equity pledge' },
+      {
+        zh: '中国结算周度质押统计（经东财转口）：质押比例 / 质押股数 / 市值；全市场按比例降序取前 N',
+        en: 'CSDC weekly pledge statistics (via Eastmoney): ratio, pledged shares and market cap; market view sorted by ratio',
+      },
+    ),
+    minIntervalMs: PLEDGE_MIN_INTERVAL_MS,
+    cacheTtlMs: PLEDGE_MIN_INTERVAL_MS,
+    params: {
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
+      ticker: { type: 'string', description: '只看这一只（6 位代码）的历次统计' },
+      date: { type: 'string', description: '统计日 YYYY-MM-DD（按周发布，通常周五）；缺省最近一期全市场' },
+    },
+    async read(ctx) {
+      const ticker = tickerParamOf(ctx.params);
+      if (ticker !== undefined && !/^\d{6}$/u.test(ticker)) {
+        throw new FeedError('bad-args', 'ticker 必须是 6 位代码。');
+      }
+      const requestedDate = dateParamOf(ctx.params, 'date');
+      if (ticker !== undefined && requestedDate !== undefined) {
+        throw new FeedError('bad-args', 'ticker 与 date 只能给一个：前者读该股历次，后者读该日全市场。');
+      }
+      // 中国结算只覆盖沪深；北交所代码是合法的，只是这个源没有它。
+      if (ticker !== undefined && isBeijingTicker(ticker)) {
+        throw new FeedError('not-covered', '中国结算质押统计只有沪深，没有北交所。');
+      }
+      const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
+
+      if (ticker !== undefined) {
+        const { rows } = await datacenterPage(
+          ctx.port, PLEDGE_REPORT, `(SECURITY_CODE="${ticker}")`, 500, 'TRADE_DATE', '-1',
+        );
+        return { ticker, rows: parsePledge(rows, limit) } satisfies PledgePayload;
+      }
+
+      let day = requestedDate;
+      if (day === undefined) {
+        const latest = await datacenterPage(ctx.port, PLEDGE_REPORT, '', 1, 'TRADE_DATE', '-1');
+        const first = latest.rows[0];
+        day = first === undefined ? undefined : dateTextOf(first['TRADE_DATE']);
+        if (day === undefined) {
+          throw new FeedError('upstream-error', '东财质押没有可用的统计日，接口可能已变。');
+        }
+      }
+      const { rows } = await datacenterPage(
+        ctx.port,
+        PLEDGE_REPORT,
+        `(TRADE_DATE='${day}')`,
+        500,
+        // 按比例排序会并列，必须带代码才唯一，否则翻页口径不稳。
+        'PLEDGE_RATIO,SECURITY_CODE',
+        '-1,1',
+      );
+      if (rows.length === 0) {
+        throw new FeedError('not-covered', `${day} 不是中国结算质押统计日（按周发布，通常周五）。`);
+      }
+      return { date: day, rows: parsePledge(rows, limit, day) } satisfies PledgePayload;
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
-    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution,
+    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge,
   ];
 }
 

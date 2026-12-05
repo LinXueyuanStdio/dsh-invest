@@ -295,7 +295,7 @@
 |---|---|---|---|---|
 | 1 | `szse` | `szse:trading-calendar`（官方 `monthList`） | 12 | **已落**（2026-12-05，16 个用例）；空 `data` 折 `not-covered`，部分月份用 `complete` 标出。`tencent/holidays.json` 仍是数据文件（跨包调用不允许），但 2027 公布后不必再跑脚本 |
 | 2 | `sina` | `sina:adjust-factor`（qfq/hfq 因子序列） | 1 | **已落**（2026-12-05，9 个用例）；个股比例口径 / 基金份额折算口径用 `mode` 区分，混杂直接折 `upstream-error` |
-| 3 | `eastmoney` | `eastmoney:pledge`（`RPT_CSDC_LIST`） | 14 | **待开工**；去掉质押对理杏仁 Token 的依赖 |
+| 3 | `eastmoney` | `eastmoney:pledge`（`RPT_CSDC_LIST`） | 14 | **已落**（2026-12-05，6 个用例）；`ticker` 读历史 / `date` 读全市场（缺省最近一期），北交所折 `not-covered` |
 | 4 | `ths` | `ths:hot-reason`（`getharden` 强势股+题材归因） | 3 | **待开工**；东财没有这个能力 |
 | 5 | `sina` | 期权链加 `month` 参数（全月份） | 9 | **待开工**；希腊字母/IV 已有，缺的是全月份 |
 | 6 | `eastmoney` | `stock-fund-flow` 加 `klt=1` 分钟口径 | 3 | 待排期 |

@@ -158,7 +158,7 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 | 11 宏观利率 | 东财 `lpr` / `calendar`；`chinabond:yield-curve` / `chinamoney:repo-fixing` / `pbc:social-financing` / `nbs:pmi`；Fed / ECB / BIS / WorldBank | — |
 | 12 指数日历 | 中证/国证成分与估值（`cnindex`）；理杏仁 `index-*`；东财 `index-constituents`；新浪 `index-constituents`；`szse:trading-calendar`（官方整月，运行时）；`tencent` 的休市日数据文件 + 生成脚本 | 半日市 |
 | 13 期货 | 四家交易所（cffex/shfe/ine/czce）+ `gfex` 的日行情 / 期权 / 持仓排名；`sge:spot`；`sina.futures` 24 个连续合约；CFTC COT | 大商所官方日行情（上游 412）；单合约日线**序列**（只有横截面，一年 250 次请求） |
-| 14 事件 | 东财 `earnings-forecast` / `institution-survey` / `holder-trades` / `buyback` / `lockup` / `ipo-calendar`；理杏仁质押 | 免费口径的质押（理杏仁要 Token） |
+| 14 事件 | 东财 `earnings-forecast` / `institution-survey` / `holder-trades` / `buyback` / `lockup` / `ipo-calendar` / `pledge`；理杏仁 | — |
 | 15 可转债 | 东财 `convertible-bonds`（条款 / 转股价 / 转股价值 / 溢价率）+ 新浪 `convertibles`（列表快照） | 身份模型仍**没有 `convertible` 家族**（D 档） |
 
 **结论**（2026-12-05 按代码复核）：15 层没有整层空白，第 11/14 层算「齐」，第 7 层只差港股公告。

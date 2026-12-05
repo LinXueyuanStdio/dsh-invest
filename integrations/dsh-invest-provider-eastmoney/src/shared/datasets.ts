@@ -1280,6 +1280,46 @@ export interface BuybackPayload {
   readonly rows: readonly BuybackRow[];
 }
 
+/**
+ * 股权质押比例（中国结算周度统计，经东财数据中心转口）。
+ *
+ * 上游按周发布（通常周五），所以 `date` 不是统计日时是 `not-covered` —— 那不是源坏了，
+ * 是那一天本来就没有数据。
+ */
+export const PLEDGE_DATASET = 'eastmoney:pledge';
+
+/** 质押统计的一行。 */
+export interface PledgeRow {
+  /** 统计日 `YYYY-MM-DD`（周五）。 */
+  readonly date: string;
+  /** 6 位代码。 */
+  readonly ticker: string;
+  readonly name: string;
+  /** 东财行业名；上游没给时不出现。 */
+  readonly industry?: string;
+  /** 质押股数占总股本（百分数）。 */
+  readonly pledgeRatioPct?: number;
+  /** 质押股数（万股）。 */
+  readonly pledgedShares10k?: number;
+  /** 质押市值（万元）。 */
+  readonly pledgedMarketCap10k?: number;
+  /** 质押笔数。 */
+  readonly dealCount?: number;
+  /** 无限售条件股份质押（万股）。 */
+  readonly unrestrictedShares10k?: number;
+  /** 有限售条件股份质押（万股）。 */
+  readonly restrictedShares10k?: number;
+}
+
+/** `eastmoney:pledge` 的载荷。 */
+export interface PledgePayload {
+  /** 读全市场时的统计日；按个股读历史时省略。 */
+  readonly date?: string;
+  /** 按个股读时回显的代码。 */
+  readonly ticker?: string;
+  readonly rows: readonly PledgeRow[];
+}
+
 /** 筹码分布（本地推演，按换手率递推）。 */
 export const CHIP_DISTRIBUTION_DATASET = 'eastmoney:chip-distribution';
 
