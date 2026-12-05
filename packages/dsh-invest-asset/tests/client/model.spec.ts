@@ -219,10 +219,25 @@ describe('quoteRowsOf / viewsWithMarks', () => {
 
   it('持仓标的折成报价行,按场所+标的去重', () => {
     const rows = quoteRowsOf([account, { ...account, id: 'acct:second' }]);
-    // `ticker` 由宿主在 wire 入口从 id 归一，子插件不发它（也不切 id）。
+    // 夹具没有 ticker 时只发 id/venue/market；有 ticker 时随行带上。
     expect(rows).toEqual([
       { id: 'binance:BTC/USDT', venue: 'binance', market: 'linear-usdt' },
       { id: 'binance:ETH/USDT', venue: 'binance', market: 'linear-usdt' },
+    ]);
+  });
+
+  it('组合帧带 ticker 时一起发给宿主', () => {
+    const withTicker: AssetPortfolio = {
+      ...account,
+      positions: ACCOUNT_WIRE.positions.map((position) => ({
+        ...position,
+        venue: 'binance',
+        ticker: position.instrumentId === 'BTC/USDT' ? 'BTC/USDT:USDT' : 'ETH/USDT:USDT',
+      })),
+    };
+    expect(quoteRowsOf([withTicker])).toEqual([
+      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+      { id: 'binance:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT:USDT', market: 'linear-usdt' },
     ]);
   });
 
