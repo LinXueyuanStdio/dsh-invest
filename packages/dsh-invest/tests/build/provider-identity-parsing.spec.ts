@@ -11,10 +11,10 @@
  * `BTCUSDT`、新浪 `sh600519`）用的变量名是 `symbol`/`ticker`/`text`，落不进这条
  * 判据；真被它抓到的一定是我们自己的标的串。
  *
- * 子插件（`packages/dsh-invest-*`）另有一段：它们只允许 `import type` 核心，
- * value-import `dsh-invest/identity` 会把核心打进自己的 bundle，所以剩三处回退
- * 解析先列入白名单（每条写明为什么）。等核心在投影里带上结构（`OrderIntent`、
- * 组合持仓）后逐条删掉 —— 白名单只许变短。
+ * 子插件（`packages/dsh-invest-*`）另有一段，同样**没有白名单**：它们运行期拿不到
+ * `dsh-invest/identity`（产物自检只放行 `import type` 核心），所以结构一律由核心
+ * 在 wire 入口/投影里补齐（`OrderIntent.instrument`、`PortfolioPosition.ticker`、
+ * watchlist 读时归一）。
  *
  * @module tests/build/provider-identity-parsing
  */
@@ -51,22 +51,10 @@ async function* sourceFiles(dir: string): AsyncGenerator<string> {
   }
 }
 
-/**
- * 子插件里已知的回退解析：子插件不能 value-import 核心的解析器，等核心投影带结构。
- * 每条都必须写清楚为什么还在。
- */
-const SUBPLUGIN_ALLOWLIST: ReadonlySet<string> = new Set([
-  // 自选动作的入参是 agent 文本（`venue:ticker`），这是读取时唯一的边界。
-  'packages/dsh-invest-watchlist/src/host/actions.ts',
-  // 动态分组的旧文档回退：行上有 provider/ticker 表，缺时才拆。
-  'packages/dsh-invest-watchlist/src/host/dynamic.ts',
-]);
-
-async function offendersIn(dir: string, allowlist?: ReadonlySet<string>): Promise<string[]> {
+async function offendersIn(dir: string): Promise<string[]> {
   const offenders: string[] = [];
   for await (const file of sourceFiles(dir)) {
     const relative = file.slice(ROOT.length);
-    if (allowlist?.has(relative) === true) continue;
     const source = await readFile(file, 'utf8');
     for (const [index, line] of source.split('\n').entries()) {
       if (PARSES_ID.test(line)) offenders.push(`${relative}:${index + 1}: ${line.trim()}`);
@@ -80,12 +68,12 @@ test('integration 包不自己拆 instrument id', async () => {
   expect(offenders, offenders.join('\n')).toEqual([]);
 });
 
-test('子插件不再新增 instrument id 的拆法（已知回退在白名单里）', async () => {
+test('子插件也不自己拆 instrument id', async () => {
   const offenders: string[] = [];
   for (const dir of await readdir(join(ROOT, 'packages'), { withFileTypes: true })) {
     // 核心包自己拥有解析器，不在本段判据内。
     if (!dir.isDirectory() || !dir.name.startsWith('dsh-invest-') || dir.name === 'dsh-invest') continue;
-    offenders.push(...await offendersIn(join(ROOT, 'packages', dir.name, 'src'), SUBPLUGIN_ALLOWLIST));
+    offenders.push(...await offendersIn(join(ROOT, 'packages', dir.name, 'src')));
   }
   expect(offenders, offenders.join('\n')).toEqual([]);
 });

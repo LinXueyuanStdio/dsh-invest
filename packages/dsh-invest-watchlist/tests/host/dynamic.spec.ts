@@ -194,9 +194,10 @@ describe('动态写入', () => {
     expect(ops[0]?.patch.groups.at(-1)?.dynamic).toMatchObject({
       lastStatus: 'ok', sources: ['binance'],
     });
+    // provider 不在候选里就不写：核心读取文档时按 instrumentId 补齐结构。
     expect(ops[0]?.patch.items).toEqual([
       expect.objectContaining({
-        instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', origin: 'dynamic', groupId: result.groupId,
+        instrumentId: 'binance:BTCUSDT', market: 'spot', ticker: 'BTCUSDT', origin: 'dynamic', groupId: result.groupId,
       }),
     ]);
   });
@@ -213,7 +214,7 @@ describe('动态写入', () => {
     expect(result.groupId).toMatch(/^g-dyn-/);
     const ops = commits[0] as Array<{ patch: { items: any[] } }>;
     expect(ops[0]?.patch.items[0]).toMatchObject({
-      instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', origin: 'dynamic',
+      instrumentId: 'binance:BTCUSDT', market: 'spot', ticker: 'BTCUSDT', origin: 'dynamic',
     });
   });
 
@@ -312,10 +313,11 @@ describe('辅助', () => {
     };
     const next = replaceGroupItems(doc, 'g2', ['binance:SOLUSDT'], 10);
     expect(next.find((item) => item.id === 'a')).toBeDefined();
+    // 没有候选结构时不拆 instrumentId：provider 留给核心读取时补齐。
     expect(next.find((item) => item.groupId === 'g2')).toMatchObject({
       instrumentId: 'binance:SOLUSDT',
-      provider: 'binance',
     });
+    expect(next.find((item) => item.groupId === 'g2')?.provider).toBeUndefined();
   });
 
   it('replaceGroupItems 用候选带的 provider 与 market，不拆 instrumentId 前缀', () => {
