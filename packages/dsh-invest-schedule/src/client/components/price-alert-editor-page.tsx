@@ -119,6 +119,12 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
     setDraft((current) => current === undefined ? current : { ...current, ...part });
   }, []);
 
+  // 新建时默认源可能不在这个部署的清单里（没装 Binance）；源列表到达后落到第一个。
+  useEffect(() => {
+    if (draft === undefined || draft.mode !== 'new' || venues.length === 0) return;
+    if (!venues.some((one) => one.id === draft.venue)) patch({ venue: venues[0]?.id ?? draft.venue });
+  }, [draft, patch, venues]);
+
   const pickTicker = useCallback(() => {
     if (draft === undefined) return;
     void openSymbolPicker({
