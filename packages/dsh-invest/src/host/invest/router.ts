@@ -32,6 +32,7 @@ import type {
   VenueSymbol,
 } from '../feed/index.ts';
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from '../feed/index.ts';
+import { declaredMarketsOf } from '../feed/venues.ts';
 import { barGaps, calendarGaps, type BarGap } from '../feed/gaps.ts';
 import { describeError } from '../../shared/errors.ts';
 import { createFlightLedger } from '../feed/flight.ts';
@@ -453,16 +454,6 @@ function fail<T>(code: DataErrorCode, message: string): DataResult<T> {
  */
 function splitMarketPrefix(venue: Venue, ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
   return splitTickerMarket(ticker, declaredMarketsOf(venue));
-}
-
-/** 这个 venue 声明过的市场键（四个来源合并；只用于剥 ticker 前缀）。 */
-function declaredMarketsOf(venue: Venue): readonly string[] {
-  return [
-    ...(venue.markets ?? []),
-    ...(venue.caps?.history?.markets ?? []),
-    ...(venue.caps?.snapshot?.markets ?? []),
-    ...(venue.caps?.stream?.markets ?? []),
-  ];
 }
 
 /** 选源结果：venue 对象（open 要用它的 caps）与已翻译的周期。 */

@@ -458,3 +458,29 @@ export function createVenues(
   }
   return venues;
 }
+
+/**
+ * 一个 venue 声明过的全部市场键（去重、保序）。
+ *
+ * 四个来源（`markets` 与 history/snapshot/catalog/stream 切面）都是同一份「这个
+ * 源认得哪些市场」的声明。分开各取一部分，会让同一个 ticker 前缀在 Router 与
+ * 目录里被判成两种结果。
+ * @param venue - 源。
+ * @returns 市场键列表。
+ */
+export function declaredMarketsOf(venue: Venue): readonly string[] {
+  const seen = new Set<string>();
+  for (const group of [
+    venue.markets,
+    venue.caps?.history?.markets,
+    venue.caps?.snapshot?.markets,
+    venue.caps?.catalog?.markets,
+    venue.caps?.stream?.markets,
+  ]) {
+    for (const market of group ?? []) {
+      const key = market.trim();
+      if (key !== '') seen.add(key);
+    }
+  }
+  return [...seen];
+}
