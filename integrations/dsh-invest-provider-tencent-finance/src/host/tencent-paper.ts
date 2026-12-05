@@ -27,6 +27,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { parseInstrumentRef } from 'dsh-invest/identity';
 import { tencentAshareSymbolOf, tencentHkSymbolOf } from './symbol.ts';
 
 /** 币种：A 股/ETF 用人民币，港股用港币。 */
@@ -177,9 +178,10 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
   const books = new Map<string, ExecutorSessionBook>();
   const rules = options.rules;
 
-  /** 订单里的 ticker：去掉可选的 venue 段。 */
+  /** 订单里的 ticker：去掉可选的 venue/市场段（`tencent:stock:600519` → `600519`）。 */
   function tickerOf(instrumentId: string): string {
-    return (instrumentId.trim().split(':').at(-1) ?? '').trim();
+    const text = instrumentId.trim();
+    return parseInstrumentRef(text)?.ticker ?? text;
   }
 
   /** 子 venue 只接本交易所的票；主 venue 接全部 A 股/ETF，港股另有 venue。 */

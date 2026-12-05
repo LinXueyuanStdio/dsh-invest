@@ -32,6 +32,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { parseInstrument } from 'dsh-invest/identity';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 撮合只吃这个周期(与 `TradingExecutor.timeframe` 一致)。 */
@@ -140,12 +141,9 @@ const VENUE_SUFFIX: Readonly<Record<string, RegExp>> = {
 
 function symbolOf(venue: string, instrumentId: string): { readonly symbol: string } | { readonly error: string } {
   const text = instrumentId.trim();
-  const at = text.indexOf(':');
-  const symbol = at <= 0 ? text : text.slice(at + 1).trim();
-  if (at > 0) {
-    const head = text.slice(0, at).trim().toLowerCase();
-    if (head !== venue.toLowerCase()) return { error: 'history-venue-mismatch' };
-  }
+  const parts = parseInstrument(text);
+  if (parts !== undefined && parts.venue !== venue.toLowerCase()) return { error: 'history-venue-mismatch' };
+  const symbol = parts === undefined ? text : parts.symbol;
   const suffix = VENUE_SUFFIX[venue];
   if (symbol === '' || (suffix !== undefined && !suffix.test(symbol))) return { error: 'history-venue-mismatch' };
   return { symbol };

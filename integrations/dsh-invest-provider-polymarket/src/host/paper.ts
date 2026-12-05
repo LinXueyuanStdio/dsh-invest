@@ -23,6 +23,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { parseInstrument } from 'dsh-invest/identity';
 
 /** 一张合约的标价范围（概率）。 */
 const MAX_PRICE = 1;
@@ -122,7 +123,8 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
   /** 交易面 `polymarket:0x…` → 湖里的 ticker。 */
   function tickerOf(instrumentId: string): string {
     const text = instrumentId.trim();
-    return text.startsWith('polymarket:') ? text.slice('polymarket:'.length) : text;
+    const parsed = parseInstrument(text);
+    return parsed === undefined || parsed.venue !== 'polymarket' ? text : parsed.symbol;
   }
   const books = new Map<string, ExecutorSessionBook>();
 
