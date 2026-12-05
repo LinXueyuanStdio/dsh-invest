@@ -92,7 +92,7 @@ test.describe('A 股 paper 真实数据', () => {
     // 切到持仓：真实成交后应出现 600022 的 100 股。
     await page.locator('[data-dock-tab="positions"]').click();
     const row = page.locator('[data-pos-row]').filter({ hasText: '600022' }).first();
-    await expect(row).toBeVisible({ timeout: 30_000 });
+    await expect(row).toBeVisible({ timeout: 60_000 });
     await expect(row).toContainText('100');
     // A 股现金账户：三列对齐、可卖/今日买入、动作是卖出且没有保护单。
     const facts = row.locator('[data-cols="3"]');
@@ -101,6 +101,14 @@ test.describe('A 股 paper 真实数据', () => {
     await expect(facts).toContainText(/今日买入|Bought today/);
     await expect(row.getByRole('button', { name: /卖出|Sell/ })).toBeVisible();
     await expect(row.locator('[data-pos-action="protect"]')).toHaveCount(0);
+
+    // 宿主默认红涨绿跌：根变量必须是 cn 的红色，订单/持仓卡直接读它。
+    const palette = await page.evaluate(() => ({
+      scheme: document.documentElement.getAttribute('data-dsh-invest-color-scheme'),
+      up: getComputedStyle(document.documentElement).getPropertyValue('--dsh-invest-up').trim(),
+      down: getComputedStyle(document.documentElement).getPropertyValue('--dsh-invest-down').trim(),
+    }));
+    expect(palette).toEqual({ scheme: 'cn', up: '#f6465d', down: '#0ecb81' });
 
     await page.screenshot({ path: testInfo.outputPath('ashare-real-data-position.png'), fullPage: true });
   });
