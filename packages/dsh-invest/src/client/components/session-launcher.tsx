@@ -33,6 +33,7 @@ import type {
   SymbolSearchQuery,
   TradingApi,
 } from '../trading-api.ts';
+import { venueOfExecutorId } from '../../shared/trading/executor-id.ts';
 import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAccountOf } from '../executor-session-create.ts';
 import { useExecutorPager } from '../executor-pager.ts';
 import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
@@ -287,7 +288,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
 
   /* 标的候选按执行器的场馆收窄:paper 自带 venue,账户要按 executorId 反查。 */
   const targetVenues: readonly string[] = paperTarget
-    ? [...new Set(paperSelected.map((item) => item.venue ?? item.id.split(':')[1] ?? '').filter((venue) => venue !== ''))]
+    ? [...new Set(paperSelected.map((item) => item.venue ?? venueOfExecutorId(item.id)).filter((venue) => venue !== ''))]
     : (accountVenue === undefined ? [] : [accountVenue]);
   /* 回测没有执行目标,行情从策略的第一个数据源读,所以候选按同一个 venue 收窄。 */
   const backtestVenues: readonly string[] = sources.length === 0 ? [] : [sources[0]!.toLowerCase()];

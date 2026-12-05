@@ -70,10 +70,14 @@ export function executorTargetLabel(t: Translate, target: {
   readonly kindLabel?: string;
 }): string {
   if (target.kind !== 'executor' || target.executorId === undefined) return t('executor.action.compose');
-  const [idMode = '', idPlugin = '', idMarket = ''] = target.executorId.split(':');
+  /*
+   * 旧事件没有结构化字段时的兜底：marketType 允许自带冒号（`paper:binance:spot:1d`），
+   * 第三段起要整段接回，不能只取 `[2]`。
+   */
+  const [idMode = '', idPlugin = '', ...idMarket] = target.executorId.split(':');
   const mode = target.mode ?? idMode;
   const plugin = target.pluginId ?? idPlugin;
-  const market = target.kindLabel ?? idMarket;
+  const market = target.kindLabel ?? idMarket.join(':');
   const venue = plugin === '' ? t('executor.action.venueFallback') : plugin.charAt(0).toUpperCase() + plugin.slice(1);
   const kind = market === '' ? '' : ` ${KIND_KEY[market] === undefined ? market : t(KIND_KEY[market]!)}`;
   const modeText = mode === 'live'

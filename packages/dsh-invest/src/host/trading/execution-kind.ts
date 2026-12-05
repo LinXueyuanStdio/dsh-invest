@@ -51,10 +51,11 @@ export function kindOfMarket(market: string | undefined, pluginId: string): stri
   }
 }
 
-/** 执行器 id → kind。plugin 从 id 的第二段取。 */
+/** 执行器 id → kind。plugin 段由规范解析器给，不按冒号切。 */
 export function kindOfExecutorId(executorId: string): string {
-  const parts = executorId.split(':');
-  const pluginId = parts[1] ?? '';
+  const parsed = parseExecutorId(executorId);
+  // 没有模式段就没有 plugin 段：`parseExecutorId` 会把整串当 venue。
+  const pluginId = parsed.mode === undefined ? '' : parsed.venue;
   return kindOfMarket(marketSegmentOf(executorId), pluginId);
 }
 
