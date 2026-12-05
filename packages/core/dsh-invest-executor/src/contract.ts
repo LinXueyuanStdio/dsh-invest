@@ -179,7 +179,11 @@ export interface Executor {
    * 与 {@link recover} 的区别是「不确定这张单还在」：查不到就什么都不写，
    * 让恢复/对账去处理。
    */
-  syncOrders?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
+  syncOrders?(input: {
+    readonly orders: readonly RecoveryOrder[];
+    /** 投影里已存在的订单 id（含已 filled 的合成强平单），只用于 effect 去重。 */
+    readonly knownOrderIds?: readonly string[];
+  }): Promise<void>;
   close(): Promise<void>;
 }
 

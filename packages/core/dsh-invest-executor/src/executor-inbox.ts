@@ -173,7 +173,10 @@ export interface ExecutorWorkerOptions {
   append?(event: PendingExecutorEvent): Promise<void>;
   drain?(): Promise<void>;
   recover?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
-  syncOrders?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
+  syncOrders?(input: {
+    readonly orders: readonly RecoveryOrder[];
+    readonly knownOrderIds?: readonly string[];
+  }): Promise<void>;
   now?(): number;
   restore?: readonly RestoredInboxItem[];
 }

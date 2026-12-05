@@ -142,6 +142,44 @@ test('执行器的整手/涨跌停/费用声明变成 order.place 的能力，�
   });
 });
 
+test('周期同步先同步挂单再 advance，并按顺序写强平事件', async () => {
+  const effect = {
+    kind: 'liquidation' as const,
+    effectId: 'liq-1',
+    accountId: 'acc-1',
+    instrumentId: 'BTC/USDT:USDT',
+    side: 'sell' as const,
+    qty: 1,
+    price: 50_000,
+    notional: 50_000,
+    currency: 'USDT',
+    feeNotional: 6.25,
+    at: NOW,
+    reason: 'maintenance-margin' as const,
+    canceledOrderIds: ['rest'],
+    detail: { markPrice: 50_000, equity: -10, maintenanceMargin: 250, badDebt: 6.25 },
+  };
+  const { append, events } = collector();
+  const executor = adapt(legacy({
+    async advance() { return [effect]; },
+    async snapshotExecutorSession() { return { cash: 0, positions: [] }; },
+    readState: () => ({}),
+  }), { append });
+
+  await executor.syncOrders?.({ orders: [], knownOrderIds: [] });
+  expect(typesOf(events)).toEqual([
+    'order/filled', 'fill/fill', 'risk/liquidation', 'order/canceled',
+    'book/snapshot', 'plugin:executor-state',
+  ]);
+  expect(events[0]?.data).toMatchObject({ clientOrderId: 'liq-1', kind: 'liquidation', source: 'external' });
+  expect(events[2]?.data).toMatchObject({ currency: 'USDT', maintenanceMargin: 250, badDebt: 6.25 });
+
+  // 去重命中不写成交/原因/撤单，但仍写快照与状态让账本收敛。
+  const seen = events.length;
+  await executor.syncOrders?.({ orders: [], knownOrderIds: ['liq-1'] });
+  expect(typesOf(events.slice(seen))).toEqual(['book/snapshot', 'plugin:executor-state']);
+});
+
 test('synthesizes one stable catalog and only invents cancel when the executor supports it', () => {
   const bare = adapt(legacy());
   expect(bare.actions().map((action) => action.name)).toEqual(['order.place']);
