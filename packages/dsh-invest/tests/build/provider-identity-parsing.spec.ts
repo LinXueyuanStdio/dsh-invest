@@ -56,8 +56,6 @@ async function* sourceFiles(dir: string): AsyncGenerator<string> {
  * 每条都必须写清楚为什么还在。
  */
 const SUBPLUGIN_ALLOWLIST: ReadonlySet<string> = new Set([
-  // 组合持仓只给 instrumentId + venue；等 PortfolioPosition 带 ticker 后删。
-  'packages/dsh-invest-watchlist/src/client/positions.ts',
   // 自选动作的入参是 agent 文本（`venue:ticker`），这是读取时唯一的边界。
   'packages/dsh-invest-watchlist/src/host/actions.ts',
   // 动态分组的旧文档回退：行上有 provider/ticker 表，缺时才拆。
