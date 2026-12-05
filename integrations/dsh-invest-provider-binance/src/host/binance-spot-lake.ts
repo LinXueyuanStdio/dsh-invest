@@ -14,9 +14,12 @@ import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { assertHttpOk, classifyBinanceError, toBar } from './binance-usdm.ts';
 import { instrumentFileOf, TF_MS, type Timeframe } from './lake-types.ts';
+import { fetchArchiveKlines, utcMonthStart } from './binance-archive.ts';
 import { positiveOf, softRecord } from './parse.ts';
 
 const MAX_LIMIT = 1000;
+/** 现货归档的起点（Binance Public Data 最早的现货月）。 */
+const ARCHIVE_START = Date.UTC(2017, 6, 14);
 
 /** 现货 K 线 URL。 */
 export function spotKlinesUrl(symbol: string, tf: Timeframe, from: number, to: number, limit: number): string {
@@ -144,6 +147,60 @@ export function createBinanceSpotLakeDriver(
       const last = records.at(-1);
       return {
         records,
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + tfMs }),
+      };
+    },
+    /*
+     * 批量下载路径：只由调度器对「跨度足够长的非 reader 窗口」调用。历史整月走
+     * 官方归档，归档发布前的起点与当月回退 REST；归档失败时整段回退 REST。
+     */
+    async fetchBulk(request: BarRequest): Promise<BarPage | undefined> {
+      if (request.kind !== 'trade') throw new TypeError('binance-spot: 只支持 trade');
+      const tfMs = TF_MS[request.tf];
+      const clock = now();
+      const archiveEnd = utcMonthStart(clock) - 1;
+      const archiveFrom = Math.max(request.from, ARCHIVE_START);
+      const archiveTo = Math.min(request.to, archiveEnd);
+      const segments: Array<{ from: number; to: number }> = [];
+      if (request.from < ARCHIVE_START) {
+        segments.push({ from: request.from, to: Math.min(request.to, ARCHIVE_START - 1) });
+      }
+      if (request.to > archiveEnd) {
+        segments.push({ from: Math.max(request.from, Math.max(ARCHIVE_START, archiveEnd + 1)), to: request.to });
+      }
+      const records: Bar[] = [];
+      if (archiveFrom <= archiveTo) {
+        try {
+          records.push(...await fetchArchiveKlines(http, {
+            market: 'spot', symbol: request.symbol, tf: request.tf, from: archiveFrom, to: archiveTo, clock,
+          }));
+        } catch {
+          segments.push({ from: archiveFrom, to: archiveTo });
+        }
+      }
+      for (const segment of segments) {
+        if (segment.from > segment.to) continue;
+        const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
+        const response = await http(
+          spotKlinesUrl(request.symbol, request.tf, segment.from, segment.to, limit),
+        );
+        assertHttpOk(response);
+        const rows = Array.isArray(response.body) ? response.body : [];
+        for (const row of rows) {
+          if (!Array.isArray(row)) continue;
+          const value = toBar(row);
+          if (value === undefined) continue;
+          if (value.eventTime + tfMs > clock) continue;
+          if (value.eventTime < request.from || value.eventTime > request.to) continue;
+          records.push(value);
+        }
+      }
+      const byTime = new Map<number, Bar>();
+      for (const value of records) byTime.set(value.eventTime, value);
+      const sorted = [...byTime.values()].sort((left, right) => left.eventTime - right.eventTime);
+      const last = sorted.at(-1);
+      return {
+        records: sorted,
         ...(last === undefined ? {} : { nextFrom: last.eventTime + tfMs }),
       };
     },

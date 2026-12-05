@@ -192,6 +192,8 @@ interface WeightBucket {
 const DEFAULT_PER_TICK = 50;
 /** 一个 work item 单拍最多连续取几页；页间的 slot 由 runItem 自己等。 */
 const MAX_PAGES_PER_ITEM = 8;
+/** 只有跨度够长的窗口才值得走批量源（归档）；短窗口的固定开销更大。 */
+const BULK_MIN_SPAN_MS = 7 * 24 * 60 * 60 * 1000;
 /** 每轮每个 Intent 的默认扫描窗口（见 {@link SchedulerOptions.scanWindow}）。 */
 const DEFAULT_SCAN_WINDOW = 512;
 /**
@@ -517,6 +519,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     marketKey: string,
     state: TickState,
     calendar: MarketCalendar,
+    allowBulk: boolean,
   ): Promise<number> {
     const seriesId = seriesIdOf(item.key);
     const gapMs = Math.max(0, Math.ceil(60_000 / Math.max(1, driver.bars.limits.weightPerMinute)));
@@ -526,7 +529,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     for (;;) {
       let page: BarPage;
       try {
-        page = await driver.bars.fetchBars(current);
+        const bulk = pages === 0 && allowBulk ? driver.bars.fetchBulk : undefined;
+        page = (bulk === undefined ? undefined : await bulk(current)) ?? await driver.bars.fetchBars(current);
       } catch (error) {
         await handleFetchError(item, seriesId, driver, error, marketKey, state);
         return pages;
@@ -936,6 +940,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
        * 同优先级内保持 planWork 的窗口顺序。
        */
       const priorityRank = new Map(selected.map((intent, index) => [intent.id, index]));
+      const intentsById = new Map(selected.map((intent) => [intent.id, intent]));
       const work = [...plannedWork].sort((left, right) => {
         const rank = (priorityRank.get(left.intentId) ?? Number.MAX_SAFE_INTEGER)
           - (priorityRank.get(right.intentId) ?? Number.MAX_SAFE_INTEGER);
@@ -1063,7 +1068,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         // 先计数再执行：连续失败的窗口也必须吃掉配额，否则一个坏标的会把整轮卡住。
         processed += 1;
         perIntentDone.set(item.intentId, done + 1);
-        await runItem(item, driver, request, marketKey, state, calendar);
+        const intent = intentsById.get(item.intentId);
+        const allowBulk = intent !== undefined
+          && !(intent.requestId ?? '').startsWith('lake-reader:')
+          && item.to - item.from >= BULK_MIN_SPAN_MS;
+        await runItem(item, driver, request, marketKey, state, calendar, allowBulk);
       }
 
       /*
