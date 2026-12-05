@@ -278,7 +278,8 @@ export interface DetailContext {
   /** dock 变体可把 tab 条 portal 到这个宿主。 */
   readonly headerSlot?: HTMLElement;
   setTab(id: string): void;
-  openSymbol(instrumentId: string): void;
+  /** 换标的：串入口只给 ticker/id；结构化目标直接用它，字段不再丢。 */
+  openSymbol(target: string | InstrumentDetailTarget): void;
   refresh(): void;
   back(): void;
   search(): void;
