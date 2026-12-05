@@ -1050,6 +1050,32 @@ describe('插件数据源清单', () => {
   });
 });
 
+describe('客户端诊断落盘', () => {
+  test('POST /client-log 的单条与批量信封都逐条交给 client', async () => {
+    const lines: unknown[] = [];
+    const h = createInvestHandler(DEFAULT_PREFS, undefined, {
+      client: async (_hints, line) => { lines.push(line); },
+    }) as Handler;
+    const one = await callAsync(h, {
+      method: 'POST',
+      url: '/client-log',
+      body: JSON.stringify({ kind: 'diag', event: 'ws.open' }),
+    });
+    expect(one.statusCode).toBe(200);
+    const many = await callAsync(h, {
+      method: 'POST',
+      url: '/client-log',
+      body: JSON.stringify({ entries: [{ event: 'a' }, { event: 'b' }] }),
+    });
+    expect(many.statusCode).toBe(200);
+    expect(lines).toEqual([
+      { kind: 'diag', event: 'ws.open' },
+      { event: 'a' },
+      { event: 'b' },
+    ]);
+  });
+});
+
 describe('自选接线', () => {
   test('没有接自选存储时 /watchlist 回 503(不是 404)', async () => {
     const res = await callAsync(createInvestHandler(DEFAULT_PREFS) as Handler, { url: '/watchlist' });

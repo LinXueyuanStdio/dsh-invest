@@ -1325,7 +1325,12 @@ async function readJsonPayload(
 }
 
 /** 回一张图的文档（三条来源：file/backup/default）。 */
-async function serveDocument(res: HttpResponseLike, store: DocumentStore, log: InvestLogger): Promise<void> {
+async function serveDocument(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  store: DocumentStore,
+  log: InvestLogger,
+): Promise<void> {
   let loaded: LoadResult;
   try {
     loaded = await store.load();
@@ -1341,11 +1346,28 @@ async function serveDocument(res: HttpResponseLike, store: DocumentStore, log: I
     sendJson(res, 500, { code: loaded.code, message: loaded.message });
     return;
   }
-  sendJson(res, 200, {
+  /*
+   * ETag 按 revision 走：客户端带 `If-None-Match` 时回 304，省掉文档体与解析。
+   * 图表文档会被宿主动作/别的标签页改，所以只能 `no-cache`（每次校验），
+   * 不能 `max-age`。
+   */
+  const etag = `"chart-${loaded.doc.revision}-${loaded.source}"`;
+  if (req.headers?.['if-none-match'] === etag) {
+    res.statusCode = 304;
+    res.setHeader('etag', etag);
+    res.setHeader('cache-control', 'private, no-cache');
+    res.end();
+    return;
+  }
+  res.statusCode = 200;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'private, no-cache');
+  res.setHeader('etag', etag);
+  res.end(JSON.stringify({
     document: loaded.doc,
     revision: loaded.doc.revision,
     source: loaded.source,
-  });
+  }, null, 2));
 }
 
 /** 提交一次 patch（CAS）。`/charts/:slug` 与已在退役中的 `/chart` 共用这一段。 */
@@ -1482,6 +1504,7 @@ async function createChart(
 
 /** GET|HEAD /charts/:slug。 */
 async function serveChartOfSlug(
+  req: HttpRequestLike,
   res: HttpResponseLike,
   charts: ChartsStore,
   slug: string,
@@ -1492,7 +1515,7 @@ async function serveChartOfSlug(
     sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
     return;
   }
-  await serveDocument(res, store, log);
+  await serveDocument(req, res, store, log);
 }
 
 /** POST /charts/:slug。 */
@@ -2451,7 +2474,7 @@ export function createInvestHandler(
         return;
       }
       const slug = route.slice('/charts/'.length);
-      if (method === 'GET' || method === 'HEAD') return serveChartOfSlug(res, charts, slug, log);
+      if (method === 'GET' || method === 'HEAD') return serveChartOfSlug(req, res, charts, slug, log);
       if (method === 'POST' && bodyPromise !== undefined) {
         return commitChartOfSlug(req, res, charts, slug, extras, bodyPromise, log);
       }

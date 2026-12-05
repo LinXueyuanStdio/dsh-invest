@@ -43,6 +43,9 @@ const MAX_RECORD_BYTES = 16 * 1024;
 /** 队列最多积压多少条。 */
 const MAX_QUEUE = 100;
 
+/** 一次批量 POST 的序列化上限；宿主 `/client-log` 的请求体硬上限是 64KB。 */
+const MAX_BATCH_BYTES = 60 * 1024;
+
 /** 安装选项(测试注入调度器与 fetch)。 */
 export interface DiagnosticsOptions {
   readonly fetch?: typeof fetch;
@@ -54,7 +57,11 @@ export interface DiagnosticsOptions {
 }
 
 /** 当前页面的桥;一次只允许一条(`apply` 重挂时旧的先撤)。 */
-let active: { report(event: string, detail: Record<string, unknown>): void; dispose(): void } | undefined;
+let active: {
+  report(event: string, detail: Record<string, unknown>): void;
+  reportBatched(event: string, detail: Record<string, unknown>): void;
+  dispose(): void;
+} | undefined;
 
 /** 本次页面已经发了多少条。 */
 let sent = 0;
@@ -106,6 +113,56 @@ export function installDiagnostics(source: unknown, options: DiagnosticsOptions 
     }
   };
 
+  /**
+   * 发一批记录（一个请求带 `{ entries }`）。
+   *
+   * 日志也遵守宿主 64KB 的请求体上限：按序列化后的字节切块，宁可多发一两个
+   * 请求，也不让整批被 413 丢掉。
+   */
+  const postBatch = (lines: readonly Record<string, unknown>[]): void => {
+    if (fetchImpl === undefined || lines.length === 0) return;
+    /** 宿主按 **UTF-8 字节**限 64KB；中文日志不能按字符数算。 */
+    const byteLength = (text: string): number => new TextEncoder().encode(text).byteLength;
+    let chunk: Record<string, unknown>[] = [];
+    let bytes = 0;
+    const send = (): void => {
+      if (chunk.length === 0) return;
+      let body: string;
+      try {
+        body = JSON.stringify({ entries: chunk });
+      } catch {
+        chunk = [];
+        bytes = 0;
+        return;
+      }
+      chunk = [];
+      bytes = 0;
+      if (byteLength(body) > MAX_BATCH_BYTES) return;
+      try {
+        void fetchImpl('/dsh-invest/client-log', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...withSessionHeader() },
+          body,
+        }).catch(() => { /* 日志不是业务请求:失败就丢 */ });
+      } catch {
+        /* 没有 fetch / 被策略拒绝 */
+      }
+    };
+    for (const line of lines) {
+      let size = 0;
+      try {
+        size = byteLength(JSON.stringify(line));
+      } catch {
+        continue;
+      }
+      if (size > MAX_RECORD_BYTES) continue;
+      if (chunk.length > 0 && bytes + size > MAX_BATCH_BYTES) send();
+      chunk.push(line);
+      bytes += size;
+    }
+    send();
+  };
+
   /** 冲一批队列。 */
   const flush = (): void => {
     timer = undefined;
@@ -113,7 +170,7 @@ export function installDiagnostics(source: unknown, options: DiagnosticsOptions 
     const room = Math.max(0, maxReports - sent);
     const batch = queue.splice(0, Math.min(batchSize, room));
     sent += batch.length;
-    for (const line of batch) post(line);
+    postBatch(batch);
     if (queue.length > 0) timer = setTimer(flush, flushMs);
   };
 
@@ -159,6 +216,10 @@ export function installDiagnostics(source: unknown, options: DiagnosticsOptions 
       sent += 1;
       post({ kind: 'diag', at: Date.now(), event, ...detail });
     },
+    reportBatched(event: string, detail: Record<string, unknown>): void {
+      log.info(event, detail);
+      enqueue({ kind: 'diag', at: Date.now(), event, ...detail });
+    },
     dispose(): void {
       if (disposed) return;
       disposed = true;
@@ -173,7 +234,7 @@ export function installDiagnostics(source: unknown, options: DiagnosticsOptions 
       }
       detachExporter = undefined;
       // 最后一批尽力发出去;失败也不重试。
-      for (const line of queue.splice(0, queue.length)) post(line);
+      postBatch(queue.splice(0, queue.length));
     },
   };
   active = bridge;
@@ -181,6 +242,22 @@ export function installDiagnostics(source: unknown, options: DiagnosticsOptions 
     if (active === bridge) active = undefined;
     bridge.dispose();
   };
+}
+
+/**
+ * 上报一条客户端诊断，攒进下一批。
+ *
+ * 只用于高频、非错误的事件（如 `ui.indicator.add`）：它们不该一条一拍，
+ * 也不该和最需要及时送达的 `ws.open` / `display.received` 抢即时出口。
+ * @param event - 事件名。
+ * @param detail - 附加字段。
+ */
+export function reportBatched(event: string, detail: Record<string, unknown> = {}): void {
+  if (active !== undefined) {
+    active.reportBatched(event, detail);
+    return;
+  }
+  reportToHost(event, detail);
 }
 
 /**

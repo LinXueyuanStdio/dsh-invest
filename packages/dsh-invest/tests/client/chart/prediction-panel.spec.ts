@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { predictionPanelAction, predictionPanelContribution } from '../../../src/client/chart/prediction-panel.ts';
+import { registerHostVenue } from '../../../src/client/chart/host-provider.ts';
 import type { PanelApi } from '../../../src/shared/chart-contributions/types.ts';
 
 const rows = [
@@ -32,17 +33,24 @@ function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {
   } as unknown as PanelApi;
 }
 
+beforeEach(() => {
+  registerHostVenue({ id: 'polymarket', timeframes: ['60'], maxLimit: 1000, markets: ['prediction'] });
+  registerHostVenue({ id: 'binance', timeframes: ['60'], maxLimit: 1000, markets: ['spot'] });
+});
+
 function flush(): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, 0); });
 }
 
 /** 一条「同事件 outcome」的目录响应。 */
-function stubEventRows(list: readonly unknown[]): void {
-  vi.stubGlobal('fetch', vi.fn(async () => ({
+function stubEventRows(list: readonly unknown[]): ReturnType<typeof vi.fn> {
+  const mock = vi.fn(async () => ({
     ok: true,
     status: 200,
     json: async () => ({ ok: true, rows: list }),
-  })));
+  }));
+  vi.stubGlobal('fetch', mock);
+  return mock;
 }
 
 afterEach(() => {
@@ -82,14 +90,15 @@ describe('predictionPanelContribution', () => {
     destroy?.();
   });
 
-  it('非 prediction 标的显示空态', async () => {
-    stubEventRows([]);
+  it('非 prediction 标的不发请求，显示不支持', async () => {
+    const fetchMock = stubEventRows([]);
     const api = apiOf({ symbol: 'BINANCE:BTCUSDT' });
     const host = document.createElement('div');
     document.body.append(host);
     const destroy = predictionPanelContribution.mount?.(host, api) as (() => void) | undefined;
     await flush();
-    expect(host.textContent).toContain('No sibling outcomes');
+    expect(host.textContent).toContain('not a prediction market');
+    expect(fetchMock).not.toHaveBeenCalled();
     destroy?.();
   });
 });
