@@ -330,4 +330,39 @@ describe('selector 解析走名录索引', () => {
     expect(listed).not.toHaveBeenCalled();
     await runtime.stop();
   });
+
+  it('目录的规范 ticker 不冒充湖的标的', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-wire-'));
+    const driver = {
+      id: 'fake', marketTypes: ['spot'], kinds: ['trade' as const],
+      calendar: ALWAYS_OPEN_CALENDAR,
+      limits: { weightPerMinute: 100, cost: () => 1 },
+      listInstruments: async () => [],
+      fetchBars: async () => ({ records: [] }),
+      classifyError: () => ({ kind: 'fatal' as const }),
+    };
+    const instrument = (symbol: string) => ({
+      schemaVersion: 1 as const, instrumentId: `fake:spot:${symbol}`, venue: 'fake', marketType: 'spot',
+      symbol, status: 'TRADING', listings: [{ validFrom: 0 }],
+    });
+    const seed = openLakeCache({ path: join(root, '_cache', 'lake.sqlite'), lakeRoot: root, now: () => 1, warn: () => {} });
+    seed.replaceInstruments([instrument('BTCUSDT')], 1);
+    seed.close();
+    const snapshot = {
+      slot: 'fake:spot', generation: 1, asOf: 1, stale: false, rows: 1, digest: 'x',
+      async *iterate() {
+        yield [{ ticker: 'spot:BTC/USDT', market: 'spot', assetClass: 'crypto' as const }];
+      },
+    };
+    const runtime = createLakeRuntime({
+      root, http, warn: () => {},
+      drivers: [{ id: driver.id, marketTypes: driver.marketTypes, kinds: driver.kinds, bars: driver }],
+      catalog: () => ({ snapshotFor: () => snapshot }),
+    });
+    const deps = runtime.deps();
+    expect(deps).toBeDefined();
+    const symbols = await deps!.resolveSeries({ venue: 'fake', marketType: 'spot', selector: { kind: 'all' } });
+    expect(symbols).toEqual(['BTCUSDT']);
+    await runtime.stop();
+  });
 });
