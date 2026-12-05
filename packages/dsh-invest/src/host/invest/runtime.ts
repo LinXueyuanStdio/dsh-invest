@@ -107,7 +107,7 @@ export interface InvestRuntime {
    * @param ticker - 行情面 ticker。
    * @returns 交易面 instrumentId 或 undefined。
    */
-  instrumentIdOf(venue: string, ticker: string): string | undefined;
+  instrumentIdOf(venue: string, ticker: string, market?: string): string | undefined;
   /**
    * 造一份 provider 自己的凭据存储（官方凭据域 + 启动环境兜底）。
    *
@@ -812,11 +812,11 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         .map((entry) => entry.manifest.id);
     },
 
-    instrumentIdOf(venue, ticker) {
+    instrumentIdOf(venue, ticker, market) {
       const hook = entries.get(venue)?.manifest.facets.execution?.instrumentIdOf;
       if (hook === undefined) return undefined;
       try {
-        const mapped = hook(ticker);
+        const mapped = hook(ticker, market);
         return typeof mapped === 'string' && mapped.trim() === '' ? undefined : mapped;
       } catch {
         // provider 的钩子是纯函数，但它是别人写的：抛错只能让界面回退，不能把

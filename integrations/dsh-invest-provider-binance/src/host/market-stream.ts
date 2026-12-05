@@ -69,7 +69,7 @@ function levelsOf(value: unknown): readonly { readonly price: number; readonly v
 }
 
 function symbolOf(stream: BinanceStream, spec: StreamSpec): string {
-  return upstreamSymbolOf(spec.series.symbol).toLowerCase();
+  return upstreamSymbolOf(spec.series).toLowerCase();
 }
 
 function supports(stream: BinanceStream, channel: StreamSpec['channel']): boolean {
@@ -222,7 +222,7 @@ function coinVolume(contracts: number, price: number, contractSize: number): num
 /** 这条 spec 的币本位面值；不是币本位（或没给表）时 undefined。 */
 function contractSizeOf(spec: StreamSpec, options: BinanceMarketOptions): number | undefined {
   if (options.contractSizes === undefined) return undefined;
-  return options.contractSizes.get(upstreamSymbolOf(spec.series.symbol).toUpperCase());
+  return options.contractSizes.get(upstreamSymbolOf(spec.series).toUpperCase());
 }
 
 function bidsAsksPayload(data: Record<string, unknown>, now: number, contractSize?: number): unknown {

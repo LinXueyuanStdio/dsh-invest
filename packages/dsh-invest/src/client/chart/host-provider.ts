@@ -1006,13 +1006,13 @@ export function createHostProvider(
        * 没有时退回 venue 的默认市场。合并后的 venue 同时声明 spot 与 linear/inverse，
        * 按 `marketType` 取会把两者读成同一个市场。
        */
-      const factsMarket = symbolFacts.get(ticker)?.market;
-      const identity = (factsMarket === undefined ? undefined : marketIdentityOfKey(factsMarket))
-        ?? marketIdentityOfTicker(ticker)
+      const view = identityOf(ticker);
+      const identity = (view.market === undefined ? undefined : marketIdentityOfKey(view.market))
         ?? (meta === undefined ? undefined : venueMarketOf(meta));
       const off = live.subscribe({
         venue: venueId,
-        ticker,
+        /* identityOf 已经拆出裸 ticker；市场轴走 family/contract。 */
+        ticker: view.ticker,
         timeframe: resolution,
         ...(session === undefined ? {} : { session }),
         ...(identity === undefined ? {} : { family: identity.family }),

@@ -75,24 +75,10 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/**
- * `BTC/USDT` / `BINANCE:BTCUSDT` → `BTCUSDT`（现货与 USDⓈ-M 的频道名只认这种写法）。
- *
- * COIN-M **不能**用它：`BTCUSD_PERP` 的下划线是频道名的一部分，删掉就会订到
- * 一个不存在的流（上游不回帧，图上却只表现为「最新价不动」）。
- * @param ticker - 行情面 ticker。
- * @returns 频道名里的 symbol 段。
- */
-function tickerOf(ticker: string): string {
-  return ticker
-    .replace(/^[^:]*:/, '')
-    .replace(/[^A-Za-z0-9]/gu, '')
-    .toUpperCase();
-}
 
 /** 频道名里的 symbol：上游写法的小写（现货 `btcusdt`、币本位 `btcusd_perp`）。 */
 function channelTickerOf(ticker: string): string {
-  return upstreamSymbolOf(ticker).toLowerCase();
+  return upstreamSymbolOf({ symbol: ticker }).toLowerCase();
 }
 
 /**

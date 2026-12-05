@@ -941,7 +941,7 @@ export interface InvestHandlerExtras {
    * 缺席时 `/trading/instrument` 回 404，图表下单回退到「按 ticker 猜」的旧行为 ——
    * 这就是没接这条能力的部署该有的样子，而不是假装解析成功。
    */
-  instrumentIdOf?: (venue: string, ticker: string) => string | undefined;
+  instrumentIdOf?: (venue: string, ticker: string, market?: string) => string | undefined;
   /**
    * 执行器工厂实例化失败（按工作区）。`/health` 用它回答「为什么 executor-missing」——
    * 否则只有一行 console.warn，而部署里没人看得到。
@@ -5500,7 +5500,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             return (isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root)).host.fireWebhook(id, triggerId, input);
           },
           exchanges: exchangesFor,
-          instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
+          instrumentIdOf: (venue, ticker, market) => investRuntime.instrumentIdOf(venue, ticker, market),
           updateCheck: (hints, force) => runtime.updateCheck(hints, { force }),
           pluginSources: () => sourceRegistry.list(),
           pluginSourcesRevision: () => investRuntime.revision(),

@@ -52,6 +52,7 @@ import {
   SPOT_DATA_BASE,
   SPOT_TESTNET_BASE,
 } from './descriptor.ts';
+import { marketOfKey } from 'dsh-invest/identity';
 import {
   INVERSE_MARKET,
   LINEAR_MARKET,
@@ -61,7 +62,6 @@ import {
   isPerpTicker,
   isSpotTicker,
   marketOfSeries,
-  marketOfTicker,
   upstreamSymbolOf,
 } from './market.ts';
 
@@ -153,8 +153,10 @@ function venueOfMarket(market: MarketKey): Venue {
  * `_PERP`），上游只会回 400。
  */
 function symbolOfMarket(market: MarketKey, ticker: string): string {
-  if (market === INVERSE_MARKET) return binanceCoinmSymbol(ticker);
-  return upstreamSymbolOf(ticker);
+  return upstreamSymbolOf({
+    symbol: ticker,
+    ...(market === INVERSE_MARKET ? { contract: { margin: 'inverse' } } : {}),
+  });
 }
 
 /**
@@ -464,9 +466,18 @@ function detailOf(venueId: string): DetailFacet {
   return {
     caps: { sections: ['news', 'profile'], planes: ['crypto:spot', 'crypto:perp'] },
     priority: provider.priority ?? 100,
-    // ticker 自带市场（`linear-usdt:` 前缀或 `:USDT` 结算段）；没有时是现货。
-    planeOf: (ref) => marketOfTicker(ref.symbol) === SPOT_MARKET ? 'crypto:spot' : 'crypto:perp',
-    accepts: (ref) => ref.venue === venueId && provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
+    planeOf: (ref) => {
+      const identity = ref.market === undefined ? undefined : marketOfKey(ref.market);
+      const family = identity?.family ?? ref.family ?? 'spot';
+      return family === 'perp' ? 'crypto:perp' : 'crypto:spot';
+    },
+    accepts: (ref) => ref.venue === venueId && provider.accepts({
+      venue: ref.venue,
+      ticker: ref.symbol,
+      ...(ref.market === undefined ? {} : { market: ref.market }),
+      ...(ref.family === undefined ? {} : { family: ref.family }),
+      ...(ref.assetClass === undefined ? {} : { assetClass: ref.assetClass }),
+    }),
     profile: (q, ports) => provider.profile!(q, ports),
     news: (q, ports) => provider.news!(q, ports),
     live: (section, q, ports, onResult) => provider.live!(section, q, ports, onResult),
@@ -494,9 +505,9 @@ function mergedLake(): LakeFacet {
      * （`backfillOnlyMarkets` 是「只采集不读」的豁免，现在一个都不需要。）
      */
     maps: {
-      [SPOT_MARKET]: lakeMap('spot', (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
-      [LINEAR_MARKET]: lakeMap(LINEAR_MARKET, (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
-      [INVERSE_MARKET]: lakeMap(INVERSE_MARKET, (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
+      [SPOT_MARKET]: lakeMap('spot', (ticker) => upstreamSymbolOf({ symbol: ticker }).toUpperCase()),
+      [LINEAR_MARKET]: lakeMap(LINEAR_MARKET, (ticker) => upstreamSymbolOf({ symbol: ticker }).toUpperCase()),
+      [INVERSE_MARKET]: lakeMap(INVERSE_MARKET, (ticker) => upstreamSymbolOf({ symbol: ticker, contract: { margin: 'inverse' } }).toUpperCase()),
     },
     create(port) {
       const http = port.fetchJson as never;

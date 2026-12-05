@@ -27,7 +27,7 @@ import type {
   ProfileSection,
 } from 'dsh-invest';
 import { COINM_BASE, FUTURES_BASE, SPOT_DATA_BASE, SPOT_TESTNET_BASE } from '../shared/descriptor.ts';
-import { binanceCoinmInstrument, binanceCoinmSymbol, INVERSE_MARKET, upstreamSymbolOf } from '../shared/market.ts';
+import { binanceCoinmInstrument, INVERSE_MARKET, upstreamSymbolOf } from '../shared/market.ts';
 import { marketOfKey } from 'dsh-invest/identity';
 
 /** 注册表 id（`<plugin>:<local>`）。 */
@@ -89,7 +89,7 @@ function endpointsOf(
   const identity = query.market === undefined ? undefined : marketOfKey(query.market);
   const inverse = identity?.contract?.margin === 'inverse';
   const linear = identity?.family === 'perp' && !inverse;
-  const symbol = inverse ? binanceCoinmSymbol(ticker) : upstreamSymbolOf(ticker);
+  const symbol = upstreamSymbolOf({ symbol: ticker, ...(inverse ? { contract: { margin: 'inverse' } } : {}) });
   if (symbol === '') return undefined;
   if (inverse) {
     if (venue !== 'binance') return undefined;
