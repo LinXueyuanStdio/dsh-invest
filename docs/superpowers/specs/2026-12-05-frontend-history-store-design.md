@@ -62,8 +62,9 @@ LRU 淘汰；`getBars` 的读穿透只用于初次历史读取，实时轮询永
 - **指数 `trends`**：`eastmoney:trends` 的 `points`。dataset 快照写入前摘掉
   points，写进历史库；`useDataset` 的 `history` 适配器在缓存帧上异步补回。
 - **不放进历史库的**：行情快照（quote / dataset 的标量帧）会持续变化、需要 TTL，
-  仍留在各自的首帧缓存里。核心的 dataset 快照仍保留**最后一帧**（24h），它是
-  「快照」不是「历史」；历史库里那份才是长期副本。
+  仍留在各自的首帧缓存里。核心的 dataset 快照仍保留**最后一帧的标量**（24h）；
+  trends 的 points 由 `data.setSnapshotTransform` 在落盘前摘掉，它是「快照」不是
+  「历史」，历史库里那份才是长期副本。
 
 ### 3.1 子插件门面
 
