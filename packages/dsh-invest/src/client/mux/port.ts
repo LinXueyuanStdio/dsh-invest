@@ -394,6 +394,9 @@ function detailNeedOf(query: DetailStreamQuery, fallback: boolean): MuxNeed {
         ticker: query.ticker,
         section: query.section,
         locale: query.locale,
+        ...(query.assetClass === undefined ? {} : { assetClass: query.assetClass }),
+        ...(query.market === undefined ? {} : { market: query.market }),
+        ...(query.family === undefined ? {} : { family: query.family }),
       },
     };
   }
