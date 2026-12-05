@@ -20,19 +20,31 @@ const VENUE = 'eastmoney';
 const TIMEFRAME = '1m';
 const SESSION = 'trends';
 
-let port: InvestHistoryApi | undefined;
+/**
+ * 历史库；核心没给时为 undefined，调用方保留旧载荷缓存。
+ *
+ * 放 `globalThis`：入口 bundle 与本包的 lazy chunk（`client.market.js`）
+ * 各有一份本模块实例，模块变量在两边不共享；入口 `set` 了，分时卡那份仍是
+ * `undefined`（spark/trends 会继续落快照，历史库为空）。
+ */
+const PORT_KEY = '__dshInvestMarketHistory';
+
+function portOf(): InvestHistoryApi | undefined {
+  return (globalThis as Record<string, unknown>)[PORT_KEY] as InvestHistoryApi | undefined;
+}
+
 /** 每个指数上一次写历史库的时刻：trends 每 5s 一帧，不必每帧都落盘。 */
 const lastWrite = new Map<string, number>();
 const WRITE_MIN_MS = 10_000;
 
 /** 核心服务晚到/HMR 重挂时替换。 */
 export function setMarketHistory(next: InvestHistoryApi | undefined): void {
-  port = next;
+  (globalThis as Record<string, unknown>)[PORT_KEY] = next;
 }
 
 /** 当前历史库面。 */
 export function marketHistory(): InvestHistoryApi | undefined {
-  return port;
+  return portOf();
 }
 
 /** `HH:MM` → 当天第几分钟；认不出时 0。 */
@@ -72,7 +84,7 @@ function pointsOf(trend: IndexTrend): readonly { time: number; value: number; av
 
 /** 把 trends 载荷写成历史库的线序列；失败静默（走势图只是装饰）。 */
 export function rememberTrends(data: unknown): void {
-  const target = port;
+  const target = portOf();
   if (target === undefined || !isTrends(data)) return;
   const at = Date.now();
   for (const trend of data.series) {
@@ -86,7 +98,7 @@ export function rememberTrends(data: unknown): void {
 
 /** 快照落盘前摘掉 points：持久副本只在历史库。 */
 export function stripTrends(data: unknown): unknown {
-  if (!isTrends(data) || port === undefined) return data;
+  if (!isTrends(data) || portOf() === undefined) return data;
   return {
     ...data,
     series: data.series.map((trend) => ({ ...trend, points: [] })),
@@ -99,7 +111,7 @@ export function stripTrends(data: unknown): unknown {
  * @returns 补好的载荷；读不到时原样返回。
  */
 export async function hydrateTrends(data: unknown): Promise<unknown> {
-  const target = port;
+  const target = portOf();
   if (target === undefined || !isTrends(data)) return data;
   let changed = false;
   const series: IndexTrend[] = [];

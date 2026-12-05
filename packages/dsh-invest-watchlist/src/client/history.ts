@@ -17,17 +17,28 @@ import type { InvestHistoryApi, WatchlistQuote } from 'dsh-invest/client/service
 /** 一分钟。 */
 const MINUTE = 60_000;
 
-/** 历史库；核心没给时为 undefined，调用方回退旧载荷缓存。 */
-let port: InvestHistoryApi | undefined;
+/**
+ * 历史库；核心没给时为 undefined，调用方回退旧载荷缓存。
+ *
+ * 放在 `globalThis` 上而不是模块变量：入口 bundle 与本包的 lazy chunk
+ * (`client.watchlist.js`) 各有一份本模块实例，模块变量在两边不共享 ——
+ * 入口里 `set` 了，表格那份仍然是 `undefined`（实测：spark 仍落 localStorage、
+ * 历史库为空）。
+ */
+const PORT_KEY = '__dshInvestWatchlistHistory';
+
+function portOf(): InvestHistoryApi | undefined {
+  return (globalThis as Record<string, unknown>)[PORT_KEY] as InvestHistoryApi | undefined;
+}
 
 /** 核心服务晚到/HMR 重挂时替换。 */
 export function setWatchlistHistory(next: InvestHistoryApi | undefined): void {
-  port = next;
+  (globalThis as Record<string, unknown>)[PORT_KEY] = next;
 }
 
 /** 当前历史库面。 */
 export function watchlistHistory(): InvestHistoryApi | undefined {
-  return port;
+  return portOf();
 }
 
 /** instrumentId → 历史库身份；拆不出 venue 时 undefined。 */
@@ -64,7 +75,7 @@ function pointsOf(quote: WatchlistQuote): readonly { time: number; value: number
 
 /** 把行情里的 spark 写进历史库；失败静默（spark 只是走势列）。 */
 export function rememberSparks(quotes: readonly WatchlistQuote[]): void {
-  const target = port;
+  const target = portOf();
   if (target === undefined) return;
   for (const quote of quotes) {
     const query = queryOf(quote);
@@ -88,7 +99,7 @@ export function stripSpark(quote: WatchlistQuote): WatchlistQuote {
  * @returns 补好的行（补不到的保持原样）。
  */
 export async function hydrateSparks(quotes: readonly WatchlistQuote[]): Promise<readonly WatchlistQuote[]> {
-  const target = port;
+  const target = portOf();
   if (target === undefined) return quotes;
   const out: WatchlistQuote[] = [];
   for (const quote of quotes) {
