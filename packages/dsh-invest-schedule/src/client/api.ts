@@ -16,6 +16,7 @@ import type {
   ScheduleTaskView,
   UpdateSchedulePatch,
 } from '../shared/schedule.ts';
+import type { EventHit, EventSourceInfo } from '../shared/event-alert.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary } from '../shared/declared.ts';
 
 /** 失败。`code` 是服务端码,或客户端补的 `network` / `bad-response`。 */
@@ -38,6 +39,8 @@ export type ApiResult<T> = ApiSuccess<T> | ApiFailure;
 export interface TaskListPayload {
   readonly tasks: readonly ScheduleTaskView[];
   readonly handlers: readonly ScheduleHandlerInfo[];
+  /** 事件提醒可用的源；没有事件源时为空表。 */
+  readonly sources: readonly EventSourceInfo[];
   /** 应用内置的周期任务；没有声明时为空表。 */
   readonly declared: readonly DeclaredScheduleSummary[];
   /** 任务存储是否就绪；false 时只能看内置投影。 */
@@ -48,6 +51,8 @@ export interface TaskListPayload {
 export interface TaskDetailPayload {
   readonly task: ScheduleTaskView;
   readonly runs: readonly ScheduleRun[];
+  /** 事件提醒的命中记录；非事件任务为空表。 */
+  readonly hits: readonly EventHit[];
 }
 
 /** HTTP 客户端。 */

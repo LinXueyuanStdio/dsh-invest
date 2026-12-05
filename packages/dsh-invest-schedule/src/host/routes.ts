@@ -21,6 +21,7 @@
 import type { ScheduleDetail, ScheduleView } from 'dsh-invest';
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
 import type { DeclaredScheduleChild, DeclaredScheduleDetail, DeclaredScheduleSummary } from '../shared/declared.ts';
+import type { EventHit, EventSourceInfo } from '../shared/event-alert.ts';
 import { ruleInputOf } from './rule-input.ts';
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
 import type { CreateScheduleInput, ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
@@ -79,6 +80,10 @@ export interface ScheduleRouteDeps {
   readonly declared?: () => readonly ScheduleView[];
   /** 聚合投影的子项;缺席时 404。 */
   readonly declaredDetail?: (id: string) => ScheduleDetail | undefined;
+  /** 事件提醒的命中记录;缺席时详情页的命中段为空。 */
+  readonly hits?: (id: string, limit?: number) => readonly EventHit[];
+  /** 事件源清单;缺席时表单没有来源可多选。 */
+  readonly sources?: () => readonly EventSourceInfo[];
   /** 订阅宿主的 `domain/changed`(已按 domain 名过滤)。 */
   readonly subscribeChanged: (listener: () => void) => () => void;
   readonly warn?: (message: string) => void;
@@ -342,6 +347,7 @@ export async function handleScheduleRoute(
       value: {
         tasks: service?.list({ status: filterOf(query.get('status')), search: query.get('search') ?? '' }) ?? [],
         handlers: service?.handlersList() ?? [],
+        sources: deps.sources?.() ?? [],
         declared: declared.filter((one) => one.origin !== 'task').map(declaredSummaryOf),
         storage: service !== undefined,
       },
@@ -398,7 +404,13 @@ export async function handleScheduleRoute(
         fail(req, res, 404, 'not-found', `没有任务 ${id}。`);
         return true;
       }
-      write(req, res, 200, { ok: true, value: found });
+      write(req, res, 200, {
+        ok: true,
+        value: {
+          ...found,
+          hits: deps.hits?.(id) ?? [],
+        },
+      });
       return true;
     }
     if (method === 'DELETE' && action === undefined) {

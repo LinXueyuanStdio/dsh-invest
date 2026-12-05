@@ -64,7 +64,6 @@ function makeHost(): Host {
       injections.push({ deps, run: fn as Host['injections'][number]['run'] });
     },
     on() {},
-    emit() {},
     provide(name, value) {
       provided.set(name, value);
     },
@@ -143,8 +142,9 @@ describe('host apply', () => {
     const unsubscribe = seam.subscribe(() => { changes += 1; });
     const created = await seam.create({
       title: '可暂停',
-      handler: 'executor.tick',
+      handler: 'event-alert',
       workspace: '/tmp/ws',
+      payload: { spec: { title: '可暂停', query: '测试', every: 60_000, lookbackMs: 3_600_000, delivery: 'inbox' } },
       timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
     });
     if (!created.ok || created.value === undefined) throw new Error('create failed');
@@ -172,9 +172,9 @@ describe('host apply', () => {
     };
     const created = await seam.create({
       title: '桥接',
-      handler: 'executor.tick',
+      handler: 'event-alert',
       workspace: '/tmp/ws',
-      payload: {},
+      payload: { spec: { title: '桥接', query: '测试', every: 60_000, lookbackMs: 3_600_000, delivery: 'inbox' } },
       timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
     });
     if (!created.ok || created.value === undefined) throw new Error('create failed');

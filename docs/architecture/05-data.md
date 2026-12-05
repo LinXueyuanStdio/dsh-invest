@@ -393,6 +393,26 @@ interface VenueManifest {
   ⚠️ **现状只做了一半**：`asOf` 在信封上，行情是单时间（[U-03](#u-03)），
   **固定 `asOf` 的裁剪切面还不存在** —— 绕过它现在不需要特意做什么，因为还没有可绕过的东西。
 
+### 6.1 只读取数面 `ctx.investReads`（2026-12）
+
+事件提醒（`packages/dsh-invest-schedule`）不直接碰 provider、也不解析 instrument 串：
+core 在 host 侧把两条既有读路折成同一份只读结果，作为 `ctx.investReads` 提供。
+
+| 方法 | 底层 | 返回 |
+|---|---|---|
+| `dataset(id, params?, { workspace?, signal? })` | `host/invest/datasets/read.ts` 的 `DatasetReader.read` | `InvestReadResult<unknown>`：成功 `{ ok, data, asOf?, stale? }`，失败 `{ ok:false, code, message, retryable? }` |
+| `detail(section, { venue, ticker, market?, locale?, limit?, cursor? }, { workspace?, signal? })` | `host/detail/service.ts` 的 `DetailService.read` | 同上；`not-covered` 原样保留 |
+| `hasDataset(id)` / `hasDetail(section)` | 注册表投影 | 布尔；用于「这个部署有没有这个源」的降级判断 |
+
+契约在 [`src/shared/invest/reads.ts`](../../packages/dsh-invest/src/shared/invest/reads.ts)，
+实现是 [`src/host/invest/reads.ts`](../../packages/dsh-invest/src/host/invest/reads.ts)。
+消费方只 `import type`，不 import provider、不拼 URL；失败是返回值而不是异常。
+
+**这是 event-alert 的取数口，也是数据 sdk 卡以后的收口处。** 新消费方不要再
+`fetch('/dsh-invest/datasets/...')` 或自己读 `detail` 路由；需要新的读能力时先扩
+这个方法面，而不是在插件里长第二条取数链。注意它**不**做缓存：缓存、单飞、退避仍
+分别归 `DatasetReader` 与 `DetailService`，否则同一份上游会被记两本账。
+
 ## 7 · 为什么这些决定是回测的前置条件
 
 回测对数据层有三个硬要求。任何一个不满足，回测结果就是**假的**：

@@ -83,6 +83,8 @@ describe('任务编辑器', () => {
     const { store, element } = editorPage(api);
     await store.refresh();
     const mounted = mount(element);
+    await flush(() => { mounted.query('[data-handler="test.timing"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
     const rrule = mounted.queryAll('.dsh-invest-schedule-chip').find((one) => one.textContent === 'RRULE');
     await flush(() => { rrule?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
@@ -104,6 +106,8 @@ describe('任务编辑器', () => {
     const mounted = mount(element);
     await flush(() => { setInput(mounted.query('[data-field="title"]'), 'Daily check'); });
     await flush(() => { setInput(mounted.query('[data-field="workspace"]'), '/tmp/ws'); });
+    await flush(() => { mounted.query('[data-handler="test.timing"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
     const daily = mounted.query('[data-kind="daily"]');
     await flush(() => { daily?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
@@ -124,6 +128,8 @@ describe('任务编辑器', () => {
     const mounted = mount(element);
     await flush(() => { setInput(mounted.query('[data-field="title"]'), 'Weekly check'); });
     await flush(() => { setInput(mounted.query('[data-field="workspace"]'), '/tmp/ws'); });
+    await flush(() => { mounted.query('[data-handler="test.timing"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
     const weekly = mounted.query('[data-kind="weekly"]');
     await flush(() => { weekly?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
@@ -155,17 +161,36 @@ describe('任务编辑器', () => {
     store.dispose();
   });
 
-  it('推荐项带来标题、处理器与表达式', async () => {
-    const { api } = fakeApi([]);
-    const { store, element } = editorPage(api, {
-      seed: { title: 'Pre-open check', handler: 'market.alert', expression: '*/15 * * * 1-5' },
-    });
+  it('事件参数不合法时指出字段，不提交', async () => {
+    const { api, created } = fakeApi([]);
+    const { store, element } = editorPage(api);
     await store.refresh();
     const mounted = mount(element);
+    await flush(() => { setInput(mounted.query('[data-field="title"]'), 'Bad'); });
+    await flush(() => { setInput(mounted.query('[data-field="query"]'), '测试'); });
+    await flush(() => { setInput(mounted.query('[data-field="event-every"]'), '0'); });
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
-    expect((mounted.query('[data-field="title"]') as HTMLInputElement | null)?.value).toBe('Pre-open check');
-    expect((mounted.query('[data-field="expression"]') as HTMLInputElement | null)?.value).toBe('*/15 * * * 1-5');
-    expect(mounted.query('[data-handler="market.alert"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(created).toHaveLength(0);
+    expect(mounted.query('.dsh-invest-schedule-form-error')?.textContent).toContain('spec.every');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('默认处理器是事件提醒，填查询与节奏即可保存 spec', async () => {
+    const { api, created } = fakeApi([]);
+    const { store, element } = editorPage(api);
+    await store.refresh();
+    const mounted = mount(element);
+    await flush(() => { setInput(mounted.query('[data-field="title"]'), 'Earnings watch'); });
+    await flush(() => { setInput(mounted.query('[data-field="query"]'), '业绩预增'); });
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(created[0]?.handler).toBe('event-alert');
+    expect(created[0]?.payload).toMatchObject({
+      spec: { title: 'Earnings watch', query: '业绩预增', every: 3_600_000, delivery: 'inbox' },
+    });
+    expect(created[0]?.timing).toMatchObject({ kind: 'every', everyMs: 3_600_000 });
     mounted.unmount();
     store.dispose();
   });

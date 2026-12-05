@@ -1268,3 +1268,10 @@ export type {
 
 export { subscribeCatalogEvents } from './catalog-events.ts';
 export type { CatalogEvent } from '../shared/invest/catalog.ts';
+
+/*
+ * 通用 symbol picker：打开核心的 `SymbolSearchPanel` 并等一行选择。执行会话票据
+ * 一直用它；自动化任务的「标的」字段也复用它，不再各写一份目录搜索弹窗。
+ */
+export { openSymbolPicker } from './symbol-picker.ts';
+export type { SymbolPickerOptions } from './symbol-picker.ts';

@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement }
 import { PageHeader } from 'dsh-invest/client';
 import { Plus } from 'lucide-react';
 import type { ScheduleFilter, ScheduleStatus, ScheduleTaskView } from '../../shared/schedule.ts';
+import { useHostPageSettings, type HostPageSettingsStore } from '../settings.ts';
 import type { DeclaredScheduleStatus, DeclaredScheduleSummary } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import {
@@ -32,23 +33,14 @@ import {
 } from '../format.ts';
 import type { ScheduleStore } from '../store.ts';
 
-/** 本机浏览器里的“宿主页展示”偏好。只影响展示。 */
-const HOST_PAGE_KEY = 'dsh-invest-schedule:host-page:v1';
-
-/** 推荐项带进编辑器的初始值。 */
-export interface SchedulePageSeed {
-  readonly title: string;
-  readonly handler: string;
-  readonly expression: string;
-}
-
 /** 页面注入。 */
 export interface SchedulePageInjected {
   readonly store: ScheduleStore;
+  readonly settings: HostPageSettingsStore;
   readonly localeSource: LocaleSource;
   onOpenTask(task: ScheduleTaskView): void;
   onOpenDeclared(summary: DeclaredScheduleSummary): void;
-  onNewTask(seed?: SchedulePageSeed): void;
+  onNewTask(): void;
 }
 
 /** 页面 props。 */
@@ -77,41 +69,6 @@ function markStateOf(task: ScheduleTaskView, soonest: boolean): string {
   return soonest ? 'next' : 'active';
 }
 
-/** 从存储里读展示开关;读不到按关闭。 */
-function readHostPage(): boolean {
-  try {
-    return window.localStorage.getItem(HOST_PAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** 写展示开关;写不进去不抛。 */
-function writeHostPage(value: boolean): void {
-  try {
-    window.localStorage.setItem(HOST_PAGE_KEY, value ? '1' : '0');
-  } catch {
-    /* 隐私模式/无 storage:偏好只在本次渲染里有效 */
-  }
-}
-
-/** 推荐任务定义。 */
-interface Recommendation {
-  readonly id: string;
-  readonly titleKey: string;
-  readonly descKey: string;
-  readonly handler: string;
-  readonly expression: string;
-  /** 时刻列的写法:能写成钟点的写钟点,cron 的通配写法原样展示。 */
-  readonly clock: string;
-}
-
-const RECOMMENDATIONS: readonly Recommendation[] = [
-  { id: 'open', titleKey: 'recommend.open', descKey: 'recommend.open.desc', handler: 'executor.tick', expression: '20 9 * * 1-5', clock: '09:20' },
-  { id: 'review', titleKey: 'recommend.review', descKey: 'recommend.review.desc', handler: 'review.judge', expression: '10 15 * * 1-5', clock: '15:10' },
-  { id: 'alert', titleKey: 'recommend.alert', descKey: 'recommend.alert.desc', handler: 'market.alert', expression: '*/15 * * * 1-5', clock: '*/15' },
-];
-
 /** 排序权重:先已开启,再暂停,最后结束/停用。 */
 function statusRank(status: ScheduleStatus): number {
   if (status === 'active') return 0;
@@ -138,7 +95,7 @@ function railOf(iso: string | undefined, now: number, locale: string | undefined
  * @returns 页面元素。
  */
 export function SchedulePage(props: SchedulePageProps): ReactElement {
-  const { store, localeSource, onOpenTask, onOpenDeclared, onNewTask } = props;
+  const { store, settings, localeSource, onOpenTask, onOpenDeclared, onNewTask } = props;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
@@ -146,7 +103,7 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
 
   const [filter, setFilter] = useState<ScheduleFilter>('active');
   const [search, setSearch] = useState('');
-  const [hostPage, setHostPage] = useState(readHostPage);
+  const hostPage = useHostPageSettings(settings);
   const [now, setNow] = useState(() => Date.now());
 
   // 打开页面时补一次目录读取：初始请求可能早于宿主路由就绪。
@@ -235,9 +192,7 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   }, [ordered, filter]);
 
   const toggleHostPage = (): void => {
-    const next = !hostPage;
-    setHostPage(next);
-    writeHostPage(next);
+    void settings.setHostPage(!hostPage.hostPage);
   };
 
   const searchActive = search.trim() !== '';
@@ -317,35 +272,6 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
               {snapshot.declared.length === 0 ? t('empty.title') : t('empty.own.title')}
             </h2>
             <p className="dsh-invest-schedule-empty-body">{t('empty.body')}</p>
-            <div className="dsh-invest-schedule-recs">
-              {RECOMMENDATIONS.map((recommendation) => (
-                <article
-                  key={recommendation.id}
-                  className="dsh-invest-schedule-rec"
-                  data-testid={`schedule-recommendation-${recommendation.id}`}
-                >
-                  <span className="dsh-invest-schedule-rail" aria-hidden="true">
-                    <span className="dsh-invest-schedule-clock">{recommendation.clock}</span>
-                  </span>
-                  <span className="dsh-invest-schedule-mark" aria-hidden="true" />
-                  <span className="dsh-invest-schedule-rec-main">
-                    <span className="dsh-invest-schedule-rec-title">{t(recommendation.titleKey)}</span>
-                    <span className="dsh-invest-schedule-rec-desc">{t(recommendation.descKey)}</span>
-                  </span>
-                  <button
-                    type="button"
-                    className="dsh-invest-schedule-button"
-                    onClick={() => {
-                      onNewTask({
-                        title: t(recommendation.titleKey),
-                        handler: recommendation.handler,
-                        expression: recommendation.expression,
-                      });
-                    }}
-                  >{t('recommend.use')}</button>
-                </article>
-              ))}
-            </div>
           </div>
         )}
         {showMiss && (
@@ -404,13 +330,19 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
 
         <div className="dsh-invest-schedule-settings" data-testid="schedule-settings">
           <span className="dsh-invest-schedule-settings-label">{t('settings.hostPage')}</span>
-          <span className="dsh-invest-schedule-tag">{t('settings.experimental')}</span>
+          {hostPage.status === 'unavailable' && (
+            <span className="dsh-invest-schedule-note" data-tone="warn">{t('settings.unavailable')}</span>
+          )}
+          {hostPage.status !== 'unavailable' && (
+            <span className="dsh-invest-schedule-note">{t('settings.hostPage.hint')}</span>
+          )}
           <button
             type="button"
             role="switch"
-            aria-checked={hostPage}
+            aria-checked={hostPage.status === 'ready' && hostPage.hostPage}
             aria-label={t('settings.hostPage')}
             className="dsh-invest-schedule-switch"
+            disabled={hostPage.status !== 'ready' || !hostPage.writable}
             onClick={toggleHostPage}
           />
         </div>

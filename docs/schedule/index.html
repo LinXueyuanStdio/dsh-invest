@@ -223,12 +223,13 @@
       <a href="#tick">3 · tick 契约</a>
       <a href="#storage">4 · 存储与 CAS</a>
       <a href="#injection">5 · 宿主页注入点</a>
+      <a href="#event-alert">5.5 · 事件订阅契约</a>
       <a href="#ui">6 · 界面规格</a>
       <a class="sub" href="#ui-list">列表与筛选</a>
-      <a class="sub" href="#ui-detail">详情两页签</a>
-      <a class="sub" href="#ui-empty">空态推荐</a>
+      <a class="sub" href="#ui-detail">详情三段</a>
+      <a class="sub" href="#ui-empty">空态</a>
       <a class="sub" href="#ui-touch">窄屏与粗指针</a>
-      <a href="#actions">7 · schedule.* 动作</a>
+      <a href="#actions">7 · me.schedule.* 动作</a>
       <a href="#tests">8 · 验证与开放问题</a>
     </nav>
   </aside>
@@ -238,9 +239,9 @@
       <div class="eyebrow">dsh-invest · 自动化任务</div>
       <h1>schedule 是投资插件的时间底座，<br>不是第二个对话投递器</h1>
       <p class="lede">
-        executor clock、复盘判定、行情预警、事件提醒共用一套任务存储、一个宿主定时器与一条投递语义。
-        任务的“去处”是<b>处理器</b>（handler），不是对话；要把消息发进对话，交给宿主的
-        <code>ctx.schedule</code>，本插件不重复造。
+        只剩事件提醒（event-alert）一个内置处理器；它共用一套任务存储、一个宿主定时器与一条投递语义。
+        任务的“去处”是<b>处理器</b>（handler），不是对话；命中要进对话时交给宿主的
+        <code>ctx.schedule</code>，本插件只建真实宿主任务，不重复造收件箱。
       </p>
       <div class="meta">
         <span class="chip ok">新包 <b>dsh-invest-schedule</b></span>
@@ -263,9 +264,10 @@
           <div class="card">
             <h3>invest 的 schedule</h3>
             <p>
-              管理投资侧“到点跑一段逻辑”。目标是一个具名处理器：<code>executor.tick</code>、
-              <code>market.alert</code>、<code>review.judge</code>、<code>event.remind</code>……
-              处理器由功能包注册，任务记录只存处理器名与参数。
+              管理投资侧“到点跑一段逻辑”。只剩一个内置处理器：<code>event-alert</code>
+              （事件提醒）。下游功能包用同一套 <code>ctx.investEventWatch</code> /
+              <code>ctx.investEventSources</code> 接入，不再各自造轮询；需要自己的处理器时
+              经 <code>ctx.investScheduleTasks.registerHandler</code> 注册，任务记录只存处理器名与参数。
             </p>
             <p class="small">投递不等模型完成；回执只证明处理器被调用、返回或失败。</p>
           </div>
@@ -338,24 +340,28 @@
         <p>
           domain 名 <code>dsh_invest_schedule</code>（宿主 <code>UNIT_NAME_RE</code> 是
           <code>^[a-z][a-z0-9_]*$</code>，不能用连字符；包名仍是 <code>dsh-invest-schedule</code>）。
-          <code>version: 1</code>，<code>layout: 'per-record'</code>，两张表：
-          <code>tasks</code> 与 <code>runs</code>。
+          <code>version: 2</code>（<code>compatibleVersions: [1]</code>），<code>layout: 'per-record'</code>，三张表：
+          <code>tasks</code> / <code>runs</code> / <code>hits</code>。tasks 与 runs 的形状没有变。
         </p>
         <pre><code><span class="c">// tasks 表：key = task.id</span>
 {
   <span class="s">"id"</span>: <span class="s">"task-8f1c…"</span>,
-  <span class="s">"title"</span>: <span class="s">"开盘前检查"</span>,              <span class="c">// 1..120 字符</span>
-  <span class="s">"handler"</span>: <span class="s">"executor.tick"</span>,          <span class="c">// 处理器名，不是 Session id</span>
-  <span class="s">"payload"</span>: { <span class="s">"venue"</span>: <span class="s">"SSE"</span> },      <span class="c">// 处理器自己的参数（JSON）</span>
+  <span class="s">"title"</span>: <span class="s">"业绩预告"</span>,                <span class="c">// 1..120 字符</span>
+  <span class="s">"handler"</span>: <span class="s">"event-alert"</span>,          <span class="c">// 处理器名，不是 Session id</span>
+  <span class="s">"payload"</span>: {                        <span class="c">// 事件订阅：spec + 服务写的 state</span>
+    <span class="s">"spec"</span>: { <span class="s">"title"</span>: <span class="s">"业绩预告"</span>, <span class="s">"query"</span>: <span class="s">"业绩预增"</span>, <span class="s">"every"</span>: 3600000,
+      <span class="s">"lookbackMs"</span>: 86400000, <span class="s">"delivery"</span>: <span class="s">"inbox"</span> },
+    <span class="s">"state"</span>: { <span class="s">"cursor"</span>: <span class="s">"2026-11-29T01:00:00.000Z"</span>, <span class="s">"recent"</span>: [] }
+  },
   <span class="s">"workspace"</span>: <span class="s">"/Users/me/projects/a"</span>,   <span class="c">// 全局任务，但记住取上下文的目录</span>
   <span class="s">"timing"</span>: {
     <span class="s">"kind"</span>: <span class="s">"cron"</span>,
-    <span class="s">"expression"</span>: <span class="s">"20 9 * * 1-5"</span>,       <span class="c">// 五字段；显式时区</span>
+    <span class="s">"expression"</span>: <span class="s">"0 * * * *"</span>,         <span class="c">// 事件订阅也可用 every 规范化成 cron</span>
     <span class="s">"timeZone"</span>: <span class="s">"Asia/Shanghai"</span>
   },
   <span class="s">"scheduledAt"</span>: <span class="s">"2026-11-30T01:20:00.000Z"</span>, <span class="c">// 已提交的发生时点</span>
   <span class="s">"status"</span>: <span class="s">"active"</span>,                  <span class="c">// active | paused | ended | disabled</span>
-  <span class="s">"disabledReason"</span>: <span class="s">"failures"</span>,         <span class="c">// failures | workspace-missing</span>
+  <span class="s">"disabledReason"</span>: <span class="s">"failures"</span>,         <span class="c">// failures | workspace-missing | handler-missing | invalid-timing</span>
   <span class="s">"failures"</span>: 0,                          <span class="c">// 连续失败数，成功清零</span>
   <span class="s">"nextAttemptAt"</span>: <span class="s">"2026-11-30T01:20:30.000Z"</span>, <span class="c">// 退避后的下次尝试</span>
   <span class="s">"lastResult"</span>: {
@@ -379,6 +385,22 @@
   <span class="s">"durationMs"</span>: 120,
   <span class="s">"error"</span>: <span class="s">"upstream 429"</span>             <span class="c">// 失败时才有</span>
 }</code></pre>
+        <pre><code><span class="c">// hits 表：key = hit.id；事件提醒的命中，按任务保留最近 200 条</span>
+{
+  <span class="s">"id"</span>: <span class="s">"hit-…"</span>,
+  <span class="s">"taskId"</span>: <span class="s">"task-8f1c…"</span>,
+  <span class="s">"occurrenceKey"</span>: <span class="s">"cninfo:announcement-search:12345"</span>, <span class="c">// source:candidate.id</span>
+  <span class="s">"source"</span>: <span class="s">"cninfo:announcement-search"</span>,
+  <span class="s">"candidateId"</span>: <span class="s">"12345"</span>,
+  <span class="s">"at"</span>: <span class="s">"2026-11-29T01:00:00.000Z"</span>,
+  <span class="s">"title"</span>: <span class="s">"…"</span>,
+  <span class="s">"verdict"</span>: <span class="s">"llm"</span>,                  <span class="c">// keyword | llm | unknown</span>
+  <span class="s">"reason"</span>: <span class="s">"预增 50%"</span>,
+  <span class="s">"delivery"</span>: <span class="s">"host"</span>,                <span class="c">// inbox | host | failed</span>
+  <span class="s">"deliveryRef"</span>: <span class="s">"schedule-…"</span>,          <span class="c">// 宿主任务 id（host 时）</span>
+  <span class="s">"createdAt"</span>: <span class="s">"2026-11-29T01:00:01.000Z"</span>
+}</code></pre>
+
         <h3>timing 判别</h3>
         <table>
           <thead><tr><th>kind</th><th>权威字段</th><th>说明</th></tr></thead>
@@ -430,7 +452,7 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
           <li>处理器拿到 <code>AbortSignal</code>；60 秒未 settle 即视为失败（<code>code: "timeout"</code>），
             <code>AbortController.abort()</code>，但<b>不等待</b>处理器真正退出。</li>
           <li>同一任务的 <code>running</code> 占槽在 Promise settle（或超时）后释放。手动执行与定时执行
-            共用这把槽；占槽期间 <code>schedule.run</code> 返回 <code>busy</code>。</li>
+            共用这把槽；占槽期间 <code>me.schedule.run</code> 返回 <code>busy</code>。</li>
           <li>不同任务可以并发；single timer 只负责“什么时候开始”，不串行化处理器。</li>
         </ul>
 
@@ -487,24 +509,23 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
 
       <section id="injection">
         <h2><span class="num">05</span>宿主 ui-schedule 有没有可注入点？</h2>
-        <p>结论写在前面：<b>没有</b>。至少 <code>0.2.2-rc.3</code> 的
-          <code>packages/client/ui-schedule</code> 没有给外部插件留行级/列表级 slot。</p>
+        <p>结论写在前面：<b>仍然没有</b>。这一段按<b>当前宿主版本</b>重新复核过：
+          本机 <code>dsh 0.2.2-rc.3</code> 的 <code>packages/client/ui-schedule</code>
+          与仓库里的参照 <code>0.2.3-alpha.3</code> 都只在 <code>main</code> /
+          <code>sidebar.panellist</code> 上注册整页，没有给外部任务留行级/列表级 slot。</p>
         <table>
-          <thead><tr><th>看的地方</th><th>发现</th></tr></thead>
+          <thead><tr><th>看的地方</th><th>发现（0.2.2-rc.3 / 0.2.3-alpha.3）</th></tr></thead>
           <tbody>
             <tr>
               <td><code>src/client/index.ts</code> 的注册</td>
-              <td><code>packages/client/ui-schedule/src/client/index.ts:223-245</code>：管理页整页注册在
-                <code>main</code> 的 <code>key: "schedules"</code> 上，组件是固定的
-                <code>TaskManagerPage</code>；同文件 :246-253 是 <code>sidebar.panellist</code> 的同 key
-                图标。两处都没有 <code>children</code> 子席位。</td>
+              <td>管理页整页注册在 <code>main</code> 的 <code>key: "schedules"</code> 上，组件是固定的
+                <code>TaskManagerPage</code>；同文件另有 <code>sidebar.panellist</code> 的同 key 图标。
+                两处都没有 <code>children</code> 子席位。</td>
             </tr>
             <tr>
               <td><code>TaskManagerPage.tsx</code></td>
-              <td><code>TaskManagerPage.tsx:69-72</code> 的行来自 <code>useCatalog</code>；目录源由
-                <code>index.ts:126-129</code> 的 <code>createCatalogSource</code> 经
-                <code>ctx.remote.schedule.catalog()</code> 读取（<code>catalog-source.ts:47,86</code>）。
-                没有接受外部数组的 prop，也没有列表 slot。</td>
+              <td>行来自 <code>useCatalog</code>，目录源由 <code>createCatalogSource</code> 经
+                <code>ctx.remote.schedule.catalog()</code> 读取。没有接受外部数组的 prop，也没有列表 slot。</td>
             </tr>
             <tr>
               <td><code>ctx.remote.schedule</code></td>
@@ -519,14 +540,114 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
           </tbody>
         </table>
         <div class="note warn">
-          <b>所以开关标为实验：</b>「在宿主的自动化任务页显示」只写本机显示偏好，<b>只影响宿主页的展示</b>，
-          不影响 invest 任务的调度、执行与结果。宿主没有注入点时，打开开关不会凭空出现行；
-          等宿主提供 slot 或投影服务后再接。
+          <b>所以本卡不做投影：</b>有 slot 才投影，没有就只让<b>命中去建宿主任务</b>
+          （<code>delivery: 'host'</code>）。全局开关 <code>hostPage</code> 已从 localStorage 移进
+          插件配置（host 侧可读的 volatile 字段）：它现在管的是“允许不允许宿主投递”，
+          而不是一个画不出来的宿主页行。旧开关只影响展示的说法随之作废。
         </div>
         <p>
           不采用“注册 <code>main/schedules</code> 抢占宿主页面”的做法：那会替换掉宿主的任务管理页，
           违反“插件不改宿主页面所有权”的边界。也不采用“把 invest 任务创建成宿主任务”的伪装：
           宿主会按对话投递，语义错误且重复存储。
+        </p>
+      </section>
+
+      <section id="event-alert">
+        <h2><span class="num">05.5</span>事件订阅契约：source / watch / judge / delivery</h2>
+        <p>
+          事件提醒只有一条链：<b>订阅</b>落成 <code>handler: "event-alert"</code> 的任务 →
+          到点按 cursor 从<b>事件源</b>取候选 → 关键词 + 可选模型<b>判定</b> →
+          命中写 <code>hits</code> 并按 <b>delivery</b> 投递。下游功能包接
+          <code>ctx.investEventWatch</code> 与 <code>ctx.investEventSources</code>，不再各自轮询。
+        </p>
+
+        <h3>订阅（watch）</h3>
+        <pre><code>ctx.investEventWatch.subscribe(spec, { sessionId?, workspace? }) → { id, pause, resume, dispose }
+ctx.investEventWatch.list() → EventWatchInfo[]</code></pre>
+        <p><code>spec</code> 落在任务的 <code>payload.spec</code>，由
+          <code>eventWatchSpecSchema</code> 校验：</p>
+        <table>
+          <thead><tr><th>字段</th><th>约束</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>title</code></td><td>1..120</td><td>提醒标题；也是宿主投递任务的标题前缀。</td></tr>
+            <tr><td><code>subjects</code></td><td><code>{ venue, ticker, market? }[]</code></td>
+              <td>结构化标的；<b>不解析 instrument 串</b>。全市场检索类事件可以省略。</td></tr>
+            <tr><td><code>query</code></td><td>1..2000</td><td>自然语言查询；关键词/模型判定的主输入。</td></tr>
+            <tr><td><code>sources</code></td><td>string[]，可省</td><td>只跑这些源；缺省 = 全部已注册源。</td></tr>
+            <tr><td><code>every</code></td><td>≥60s，整分钟</td><td>轮询节奏；任务 timing 也由它生成。</td></tr>
+            <tr><td><code>lookbackMs</code></td><td>≥60s，≤30 天</td><td>首跑（没有 cursor）只回看这么久。</td></tr>
+            <tr><td><code>judge.keywords</code></td><td>string[]，可省</td><td>先过滤标题 + 摘要。</td></tr>
+            <tr><td><code>judge.prompt</code></td><td>≤4000</td><td>给了才进模型；最多 20 条/次，带超时。</td></tr>
+            <tr><td><code>judge.model</code></td><td><code>{ provider, model }</code></td>
+              <td>可省；缺省用宿主模型清单的第一个。</td></tr>
+            <tr><td><code>delivery</code></td><td><code>inbox | host</code></td>
+              <td><code>inbox</code> 只落 hits + runs；<code>host</code> 命中时建宿主一次性任务。</td></tr>
+          </tbody>
+        </table>
+
+        <h3>事件源（source）</h3>
+        <pre><code>ctx.investEventSources.register({
+  id, title: { zh, en }, windowMs?,
+  search({ spec, since, signal, workspace?, note? }) → candidate[]
+}) → dispose
+ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
+        <p><code>candidate</code> = <code>{ id, at, title, summary?, url?, subjects? }</code>；
+          <code>id</code> 只需在源内稳定，运行时用 <code>source:id</code> 做 occurrenceKey 去重。
+          内置三源：</p>
+        <table>
+          <thead><tr><th>源 id</th><th>取数口</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>dsh-invest:detail</code></td>
+              <td><code>ctx.investReads.detail('announcements' | 'news', …)</code></td>
+              <td>按结构化标的读公告与资讯；源不覆盖的标的记 <code>not-covered</code>。</td></tr>
+            <tr><td><code>cninfo:announcement-search</code></td>
+              <td><code>ctx.investReads.dataset('cninfo:announcement-search', { keyword })</code></td>
+              <td>巨潮公告全文检索；跨标的，按披露日回看。</td></tr>
+            <tr><td><code>eastmoney:events</code></td>
+              <td><code>ctx.investReads.dataset('eastmoney:earnings-forecast' | 'eastmoney:calendar')</code></td>
+              <td>业绩预告按公告日；财经日历只取发布会时刻已落入窗口的事件。</td></tr>
+          </tbody>
+        </table>
+        <div class="note">
+          <b>取数只走 <code>ctx.investReads</code>：</b>dataset 与 detail section 两个方法，
+          只 <code>import type</code>，不解析 instrument 串、不 import provider。源不可用时
+          <code>search</code> 抛错 → 运行时降级（其它源照常、cursor 不越过失败窗口）；
+          标的未覆盖时通过 <code>note('not-covered: …')</code> 记进任务状态，不静默丢。
+        </div>
+
+        <h3>判定（judge）</h3>
+        <ol>
+          <li><b>关键词</b>先过滤标题 + 摘要；没有关键词则全部进入下一步。</li>
+          <li>给了 <code>judge.prompt</code> 才调 <code>ctx.llm.stream</code>：一次请求最多
+            <b>20 条</b>，要求输出 <code>N: YES|NO|UNKNOWN | 一句理由</code>。</li>
+          <li>判不出（超时、模型报错、缺行）记 <code>unknown</code>：<b>写 hit 但不投递</b>；
+            <code>NO</code> 不写 hit。LLM 未就绪时同样记 <code>unknown</code>。</li>
+        </ol>
+
+        <h3>投递（delivery）</h3>
+        <table>
+          <thead><tr><th><code>delivery</code></th><th>行为</th></tr></thead>
+          <tbody>
+            <tr><td><code>inbox</code></td><td>只写 <code>hits</code> 与 <code>runs</code>；回执
+              <code>delivery: "inbox"</code>。</td></tr>
+            <tr><td><code>host</code></td><td>命中时用宿主 <code>ctx.schedule.create</code> 建一条
+              <b>一次性任务</b>：<code>timing.at = max(now, candidate.at) + 5s</code>，
+              <code>target = 绑定会话</code>（没有就 <code>new_once</code>），
+              <code>prompt = spec.title + 候选摘要</code>；回执带宿主任务 id。</td></tr>
+          </tbody>
+        </table>
+        <div class="note warn">
+          宿主没装配 <code>ctx.schedule</code>，或全局 <code>hostPage</code> 关闭时，
+          <code>delivery: 'host'</code> 在<b>创建时</b>就拒绝并说明，不静默降级成 inbox。
+          宿主投递必须是真实任务；invest 任务不会被投影成宿主任务。
+        </div>
+
+        <h3>cursor 与重启</h3>
+        <p>
+          运行时把 <code>cursor</code> 与最近 200 个 <code>occurrenceKey</code> 写回
+          <code>payload.state</code>。重启后从 cursor 续查；首跑只回看 <code>lookbackMs</code>。
+          没有新候选且所有源成功时 cursor 推进到本次运行时刻；有源失败时停在失败源的窗口下界，
+          下一次重读那一小段。命中按 occurrenceKey 去重，崩溃重跑不会重复投递。
         </p>
       </section>
 
@@ -551,33 +672,33 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
               <div class="demo-search">搜索标题或处理器…</div>
               <div class="demo-rows">
                 <div class="demo-row on">
-                  <span class="t">开盘前检查</span><span class="badge ok">成功</span>
-                  <span class="s">下次 明天 09:20 · executor.tick</span><span class="s">刚刚 · 120ms</span>
+                  <span class="t">业绩预告</span><span class="badge ok">成功</span>
+                  <span class="s">下次 今天 11:00 · event-alert</span><span class="s">刚刚 · 120ms</span>
                 </div>
                 <div class="demo-row">
-                  <span class="t">收盘复盘</span><span class="badge warn">重试中</span>
-                  <span class="s">下次 今天 15:10 · review.judge</span><span class="s">2 次失败</span>
+                  <span class="t">问询函</span><span class="badge warn">重试中</span>
+                  <span class="s">下次 今天 12:00 · event-alert</span><span class="s">2 次失败</span>
                 </div>
                 <div class="demo-row">
-                  <span class="t">自选异动</span><span class="badge bad">已停用</span>
-                  <span class="s">连续失败 5 次 · market.alert</span><span class="s">3 小时前</span>
+                  <span class="t">竞价异动（旧任务）</span><span class="badge bad">已停用</span>
+                  <span class="s">处理器已退役 · market.alert</span><span class="s">3 小时前</span>
                 </div>
               </div>
               <div class="demo-switch on">
-                <span>在宿主的自动化任务页显示 <span class="small">实验</span></span>
+                <span>允许宿主投递 <span class="small">全局</span></span>
                 <span class="track"></span>
               </div>
             </div>
             <div class="demo-detail">
-              <div class="demo-head"><h4>开盘前检查</h4><span class="badge ok">已开启</span></div>
-              <div class="demo-tabs"><span class="on">规则</span><span class="off">运行记录</span></div>
+              <div class="demo-head"><h4>业绩预告</h4><span class="badge ok">已开启</span></div>
+              <div class="demo-tabs"><span class="on">规则</span><span class="off">运行记录</span><span class="off">命中</span></div>
               <div class="demo-fields">
-                <div class="demo-field"><span class="l">处理器</span><span class="v">executor.tick</span></div>
+                <div class="demo-field"><span class="l">处理器</span><span class="v">event-alert</span></div>
                 <div class="demo-field"><span class="l">工作区</span><span class="v">…/projects/a</span></div>
                 <div class="demo-field"><span class="l">下次触发</span><span class="v">2026-11-30 09:20</span></div>
                 <div class="demo-field"><span class="l">上次结果</span><span class="v">成功 · 120ms</span></div>
               </div>
-              <div class="demo-rule">cron · 20 9 * * 1-5<br>Asia/Shanghai · 已提交 2026-11-30T01:20:00.000Z</div>
+              <div class="demo-rule">每 60 分钟 · 来源：标的公告与资讯 / 巨潮公告全文检索<br>首跑回看 24 小时 · 投递：只记录</div>
               <div class="demo-actions">
                 <span class="demo-btn primary">立即执行</span>
                 <span class="demo-btn">暂停</span>
@@ -593,10 +714,10 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
           <li>“已结束”包含 <code>ended</code> 与 <code>disabled</code>：停用任务必须看得见，不能消失。</li>
           <li>每行：标题、下次触发、上次结果（成功/失败/未运行）、连续失败次数。停用行显示停用原因。</li>
           <li>排序：活动优先，然后按 <code>nextAttemptAt ?? scheduledAt</code> 升序；没有下次触发的排最后。</li>
-          <li>空态按当前筛选给一句话；只有“已开启”或“全部”且无搜索时显示三个推荐任务。</li>
+          <li>空态按当前筛选给一句话；不再有推荐任务卡，只有「新建」。</li>
         </ul>
 
-        <h3 id="ui-detail">详情两页签</h3>
+        <h3 id="ui-detail">详情三段</h3>
         <div class="grid2">
           <div class="card">
             <h3>规则</h3>
@@ -607,18 +728,16 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
             <h3>运行记录</h3>
             <p>按时间倒序的 runs：触发方式、发生时点、开始/结束、耗时、结果、错误摘要。
               保留最近 50 条。</p>
+            <h3>命中</h3>
+            <p>事件提醒的 hits：发生时点、标题（可点原文）、判定（关键词/模型/未判定）、
+              理由与投递回执（已记录/已投递/投递失败）。每任务保留最近 200 条。</p>
           </div>
         </div>
         <p>底部动作：<b>立即执行</b>（不移动 <code>scheduledAt</code>）、<b>暂停/恢复</b>、<b>删除</b>（二次确认）。</p>
 
-        <h3 id="ui-empty">空态三个推荐任务</h3>
-        <ul>
-          <li><b>开盘前检查</b> — <code>cron 20 9 * * 1-5</code>，<code>executor.tick</code>。</li>
-          <li><b>收盘复盘</b> — <code>cron 10 15 * * 1-5</code>，<code>review.judge</code>。</li>
-          <li><b>自选异动</b> — <code>cron */15 * * * 1-5</code>（交易时段内由处理器自行判断），
-            <code>market.alert</code>。</li>
-        </ul>
-        <p>点推荐卡直接创建（工作区取当前会话的 cwd）；没有工作区时打开编辑器让用户选，不静默落到进程目录。</p>
+        <h3 id="ui-empty">空态</h3>
+        <p>没有自己的任务时只显示一句说明与「新建」；不再预置推荐任务。新建后编辑器默认处理器是
+          <code>event-alert</code>，填查询、节奏、来源、判定与投递即可保存。</p>
 
         <h3 id="ui-touch">窄屏与粗指针</h3>
         <ul>
@@ -632,21 +751,25 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
       </section>
 
       <section id="actions">
-        <h2><span class="num">07</span><code>schedule.*</code> 动作</h2>
+        <h2><span class="num">07</span><code>me.schedule.*</code> 动作</h2>
         <p>动作注册进核心的 <code>investActions</code>，由唯一的 <code>invest_action</code> 工具发现。
           执行体在本包；核心只认识动作形状。</p>
         <table>
           <thead><tr><th>动作</th><th>参数</th><th>返回</th></tr></thead>
           <tbody>
-            <tr><td><code>schedule.list</code></td><td><code>{ status?, search? }</code></td>
+            <tr><td><code>me.schedule.create</code></td><td><code>{ title, handler, payload?, timing }</code></td>
+              <td>新任务；<code>handler: "event-alert"</code> 时 <code>payload.spec</code> 按 schema 校验</td></tr>
+            <tr><td><code>me.schedule.update</code></td><td><code>{ id, expectedUpdatedAt?, title?, handler?, payload?, timing?, workspace? }</code></td>
+              <td>更新后的任务；payload 同样过 schema</td></tr>
+            <tr><td><code>me.schedule.list</code></td><td><code>{ status?, search? }</code></td>
               <td>任务摘要：id/title/handler/status/nextAt/failures/lastResult</td></tr>
-            <tr><td><code>schedule.pause</code></td><td><code>{ id }</code></td>
+            <tr><td><code>me.schedule.pause</code></td><td><code>{ id }</code></td>
               <td>更新后的任务；已暂停/已结束不报错</td></tr>
-            <tr><td><code>schedule.resume</code></td><td><code>{ id }</code></td>
+            <tr><td><code>me.schedule.resume</code></td><td><code>{ id }</code></td>
               <td>更新后的任务；重新求下一个未来时点</td></tr>
-            <tr><td><code>schedule.run</code></td><td><code>{ id }</code></td>
+            <tr><td><code>me.schedule.run</code></td><td><code>{ id }</code></td>
               <td>本次运行结果（<code>ok/durationMs/error</code>）；不移动计划时点</td></tr>
-            <tr><td><code>schedule.lastResult</code></td><td><code>{ id }</code></td>
+            <tr><td><code>me.schedule.lastResult</code></td><td><code>{ id }</code></td>
               <td>任务 + 最近一条 run</td></tr>
           </tbody>
         </table>
@@ -660,17 +783,24 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
         <h2><span class="num">08</span>验证与开放问题</h2>
         <h3>包内验证（只跑本包）</h3>
         <ul>
-          <li><b>domain 形状：</b>名字/版本/两张表；zod 拒绝缺字段、坏 timing、坏时间戳。</li>
+          <li><b>domain 形状：</b>名字 / 版本 2 / 三张表（tasks、runs、hits）与
+            <code>compatibleVersions: [1]</code>；zod 拒绝缺字段、坏 timing、坏时间戳。</li>
           <li><b>recurrence：</b>cron 显式时区、rrule 两行；<code>nextAfter</code> 严格递增；无未来时点。</li>
           <li><b>服务：</b>CAS 冲突、等价编辑不挪点、补跑只一次、单实例、超时、失败退避到 disabled、
             工作区消失标 disabled 不删除。</li>
           <li><b>路由：</b>404/400/409/503 的映射；SSE 在写入后发 <code>changed</code>。</li>
-          <li><b>客户端：</b>四筛选、行字段、两个页签、空态推荐、开关默认关且标注实验。</li>
+          <li><b>事件提醒：</b>关键词过滤 + 模型判定、occurrenceKey 去重、cursor 续查、
+            源不可用降级、unknown 不投递、delivery=host 建宿主任务（llm 与 ctx.schedule 用假实现）。</li>
+          <li><b>客户端：</b>四筛选、行字段、详情三段（规则 / 运行记录 / 命中）、
+            事件表单字段（标的 picker、查询、节奏、来源多选、判定、投递）、坏参数指出字段。</li>
         </ul>
         <h3>开放问题</h3>
         <ul>
-          <li>宿主将来给 ui-schedule 加行级 slot 或投影服务时，开关从“实验”转正；届时只影响展示。</li>
-          <li>处理器清单由宿主侧注册表决定；界面新建任务时只能选已注册的处理器（内置四个 + 插件注册）。</li>
+          <li>宿主将来给 ui-schedule 加行级 slot 或投影服务时，再单独做投影；本卡只让
+            <code>delivery: 'host'</code> 去建真实宿主任务。</li>
+          <li>处理器清单由宿主侧注册表决定；内置只剩 <code>event-alert</code>，其余由插件注册。
+            旧任务的 <code>executor.tick</code> / <code>market.alert</code> / <code>review.judge</code> /
+            <code>event.remind</code> 按退役处理，列表显示“处理器已退役或未注册”。</li>
           <li>要不要支持一次性 <code>at</code>？当前只做 cron/rrule；事件提醒用 rrule <code>COUNT=1</code>
             表达，语义相同且不增加第三种时间类型。</li>
           <li>运行记录裁剪策略（每任务 50 条）是本地常量；若宿主提供统一的保留配置，再提升为配置项。</li>

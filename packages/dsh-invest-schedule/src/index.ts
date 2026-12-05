@@ -15,7 +15,7 @@
  */
 
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
-import type { ActionRegistry, InvestScheduleService } from 'dsh-invest';
+import type { ActionRegistry, InvestReadsService, InvestScheduleService } from 'dsh-invest';
 import { scheduleDomain, type ScheduleDomain } from './host/domain.ts';
 import { registerScheduleActions } from './host/actions.ts';
 import {
@@ -39,6 +39,25 @@ import type {
   UpdateSchedulePatch,
 } from './shared/schedule.ts';
 import { BUILTIN_HANDLERS, SCHEDULE_DOMAIN_NAME } from './shared/schedule.ts';
+import {
+  eventAlertPayloadSchema,
+  type EventHit,
+  type EventSourceInfo,
+  type EventWatchHandle,
+  type EventWatchInfo,
+  type EventWatchSpec,
+} from './shared/event-alert.ts';
+import { Config, resolveConfig, type ConfigInput } from './config.ts';
+import {
+  EventWatchError,
+  EventWatchRuntime,
+  type EventLlmLike,
+  type HostScheduleLike,
+} from './host/event/runtime.ts';
+import type { EventSource } from './host/event/sources.ts';
+import { sourceInfo } from './host/event/sources.ts';
+
+export { Config } from './config.ts';
 
 /** 插件名(loader 诊断、路由前缀与动作归因)。 */
 export const name = 'dsh-invest-schedule';
@@ -58,7 +77,6 @@ export interface HostCtx {
     fn: (injected: InjectedCtx) => (() => void) | void,
   ): { dispose?: () => void } | void;
   on?(event: string, listener: (payload: unknown) => void): unknown;
-  emit?(event: string, payload?: unknown): unknown;
   provide?(name: string, value: unknown): unknown;
 }
 
@@ -89,6 +107,38 @@ export interface InvestScheduleTasksSeam {
  */
 export interface InvestScheduleTasksHostCtx {
   readonly investScheduleTasks: InvestScheduleTasksSeam;
+}
+
+/**
+ * 事件订阅面。下游功能包接进来时只需要这一份接口，不再各自造轮询。
+ */
+export interface InvestEventWatchSeam {
+  /**
+   * 建一条订阅（落成 handler=event-alert 的任务）。
+   * @param spec - 订阅。
+   * @param options - 绑定的会话（宿主投递的目标）与工作区。
+   * @returns 句柄；`delivery:'host'` 在宿主没装配 `ctx.schedule` 或全局关闭时拒绝。
+   */
+  subscribe(
+    spec: EventWatchSpec,
+    options?: { readonly sessionId?: string; readonly workspace?: string },
+  ): Promise<EventWatchHandle>;
+  /** 全部事件订阅。 */
+  list(): readonly EventWatchInfo[];
+}
+
+/** 事件源注册面。 */
+export interface InvestEventSourcesSeam {
+  /** 注册一个源；同 id 重复注册抛错。 */
+  register(source: EventSource): () => void;
+  /** 当前源清单。 */
+  list(): readonly EventSourceInfo[];
+}
+
+/** 宿主侧消费者拿到的 ctx 切面。 */
+export interface InvestEventHostCtx {
+  readonly investEventWatch: InvestEventWatchSeam;
+  readonly investEventSources: InvestEventSourcesSeam;
 }
 
 interface ScheduleLogger {
@@ -161,18 +211,45 @@ interface WorkspaceRegistryLike {
  * 插件入口。
  * @param ctx - 宿主上下文。
  */
-export function apply(ctx: HostCtx): void {
+export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const log = loggerOf(ctx);
+  /*
+   * volatile 字段是 cosmokit 的引用：每次写/读都要 `get()` 当前值。
+   * 在 apply 时只取一次会把在线开关冻在启动那一刻。
+   */
+  const hostPage = (): boolean => resolveConfig(config).hostPage;
   let service: ScheduleService | undefined;
+  let eventRuntime: EventWatchRuntime | undefined;
   let opening = false;
   let disposed = false;
   let actionsRegistry: ActionRegistry | undefined;
   let coreScheduler: InvestScheduleService | undefined;
+  let reads: InvestReadsService | undefined;
+  let llm: EventLlmLike | undefined;
+  let hostSchedule: HostScheduleLike | undefined;
   let disposeActions: (() => void) | undefined;
   const pendingHandlers = new Map<string, { readonly handler: ScheduleHandler; readonly title?: string }>();
   const changeListeners = new Set<() => void>();
+  /** 事件源注册表先于服务存在；服务打开时把内置源与已注册源交给运行时。 */
+  const sourceRegistry = new Map<string, EventSource>();
 
   const warn = (message: string): void => log.warn(message);
+
+  /** 校验事件提醒的 payload（动作、路由、编辑器共用同一份 schema）。 */
+  const validateTask = (input: { readonly handler: string; readonly payload: Readonly<Record<string, unknown>> }): string | undefined => {
+    if (input.handler !== 'event-alert') return undefined;
+    const parsed = eventAlertPayloadSchema.safeParse(input.payload);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const field = issue === undefined ? 'payload' : `payload.${issue.path.map((part) => String(part)).join('.')}`;
+      return `${field}: ${issue?.message ?? '参数不合法'}`;
+    }
+    if (parsed.data.spec.delivery === 'host') {
+      if (!hostPage()) return 'payload.spec.delivery: 宿主投递已在插件设置里关闭(hostPage=false)';
+      if (hostSchedule === undefined) return 'payload.spec.delivery: 宿主没有装配 ctx.schedule，不能创建宿主投递任务';
+    }
+    return undefined;
+  };
 
   /*
    * 所有变更汇成一次通知：宿主 `domain/changed`、声明增删、以及经 seam 写入后的
@@ -242,11 +319,43 @@ export function apply(ctx: HostCtx): void {
       const created = new ScheduleService({
         domain: opened,
         isWorkspaceAvailable: workspaceAvailable,
-        emit: typeof ctx.emit === 'function' ? (event, payload) => { ctx.emit?.(event, payload); } : undefined,
         warn,
+        validateTask,
       });
       for (const [id, pending] of pendingHandlers) created.registerHandler(id, pending.handler, pending.title);
       pendingHandlers.clear();
+      // `sourceRegistry` 只装下游注册的源；内置三个由运行时自己注册。
+      const runtime = new EventWatchRuntime({
+        service: created,
+        reads: () => reads,
+        llm: () => llm,
+        hostSchedule: () => hostSchedule,
+        hostPage,
+        warn,
+        sources: [...sourceRegistry.values()],
+      });
+      sourceRegistry.clear();
+      eventRuntime = runtime;
+      /*
+       * e2e 的确定性假源：只有 `DSH_E2E_EVENT_SOURCE=1` 的隔离 DSH 才注册。
+       * 生产环境这个分支永不进入；e2e 需要一条不依赖公网、必中的事件源。
+       */
+      if (process.env.DSH_E2E_EVENT_SOURCE === '1') {
+        runtime.register({
+          id: 'e2e:fake',
+          title: { zh: 'e2e 假源', en: 'e2e fake source' },
+          async search({ spec }) {
+            const at = new Date(Date.now() - 1_000).toISOString();
+            return [{
+              id: `fake-${spec.title}`,
+              at,
+              title: spec.query === '' ? spec.title : spec.query,
+              summary: 'e2e fake hit',
+            }];
+          },
+        });
+      }
+      created.registerHandler('event-alert', (input) => runtime.run(input), 'Event alert');
       service = created;
       if (coreScheduler !== undefined) created.attachScheduler(coreScheduler);
       created.start();
@@ -343,6 +452,43 @@ export function apply(ctx: HostCtx): void {
     warn(`investScheduleTasks 未提供(可能已被提供): ${describeError(error)}`);
   }
 
+  // 事件源注册面：先于存储存在，服务打开后再交给运行时。
+  try {
+    ctx.provide?.('investEventSources', {
+      register(source: EventSource) {
+        const id = source.id.trim();
+        if (id === '') throw new Error('event source id must not be empty');
+        if (eventRuntime !== undefined) return eventRuntime.register(source);
+        if (sourceRegistry.has(id)) throw new Error(`event source ${id} is already registered`);
+        sourceRegistry.set(id, source);
+        return () => { sourceRegistry.delete(id); };
+      },
+      list(): readonly EventSourceInfo[] {
+        return eventRuntime?.sourceInfos() ?? [...sourceRegistry.values()].map(sourceInfo);
+      },
+    } satisfies InvestEventSourcesSeam);
+  } catch (error) {
+    warn(`investEventSources 未提供(可能已被提供): ${describeError(error)}`);
+  }
+
+  // 事件订阅面：接口现在就在，存储没打开时明确报 storage-unavailable。
+  try {
+    ctx.provide?.('investEventWatch', {
+      async subscribe(spec: EventWatchSpec, options?: { readonly sessionId?: string; readonly workspace?: string }): Promise<EventWatchHandle> {
+        if (eventRuntime === undefined) {
+          throw new EventWatchError('storage-unavailable', '事件提醒存储尚未就绪');
+        }
+        const handle = await eventRuntime.subscribe(spec, options);
+        notifyChange();
+        return handle;
+      },
+      list(): readonly EventWatchInfo[] {
+        return eventRuntime?.list() ?? [];
+      },
+    } satisfies InvestEventWatchSeam);
+  } catch (error) {
+    warn(`investEventWatch 未提供(可能已被提供): ${describeError(error)}`);
+  }
   if (typeof ctx.inject !== 'function') {
     warn('ctx.inject 不可用:自动化任务的存储、路由与动作都未注册。');
     return;
@@ -370,6 +516,25 @@ export function apply(ctx: HostCtx): void {
     return () => {
       disposed = true;
     };
+  });
+
+  // 取数面：核心新提供的只读数据集/详情。晚到也没关系，运行时每次取数现取。
+  ctx.inject(['investReads'], (injected) => {
+    reads = injected.get('investReads') as InvestReadsService | undefined;
+    return () => { reads = undefined; };
+  });
+
+  // 判定面：宿主 LLM。缺席时事件照常入库，只是判定记 unknown。
+  ctx.inject(['llm'], (injected) => {
+    llm = injected.get('llm') as EventLlmLike | undefined;
+    return () => { llm = undefined; };
+  });
+
+  // 宿主投递面：`ctx.schedule.create`。缺席时 `delivery:'host'` 在创建时就拒绝。
+  ctx.inject(['schedule'], (injected) => {
+    hostSchedule = injected.get('schedule') as HostScheduleLike | undefined;
+    if (hostSchedule === undefined) warn('ctx.schedule 未就绪：delivery=host 的订阅会被拒绝。');
+    return () => { hostSchedule = undefined; };
   });
 
   // 宿主 domain 变更:重算 timer,并把变更推给 SSE 订阅者。
@@ -401,6 +566,8 @@ export function apply(ctx: HostCtx): void {
             service: () => service,
             declared: () => coreScheduler?.list() ?? [],
             declaredDetail: (id) => coreScheduler?.detail(id),
+            hits: (id, limit) => service?.hitsOf(id, limit) ?? [],
+            sources: () => eventRuntime?.sourceInfos() ?? [],
             subscribeChanged: (listener) => {
               changeListeners.add(listener);
               return () => { changeListeners.delete(listener); };
@@ -457,3 +624,18 @@ export type {
   ScheduleTiming,
   UpdateSchedulePatch,
 } from './shared/schedule.ts';
+export type {
+  EventAlertPayload,
+  EventCandidate,
+  EventDeliveryReceipt,
+  EventHit,
+  EventSourceInfo,
+  EventVerdict,
+  EventWatchHandle,
+  EventWatchInfo,
+  EventWatchSpec,
+  EventWatchState,
+} from './shared/event-alert.ts';
+export type { EventSource, EventSourceSearchInput } from './host/event/sources.ts';
+export type { EventLlmLike, HostScheduleLike } from './host/event/runtime.ts';
+export type { ConfigInput, ScheduleConfig } from './config.ts';

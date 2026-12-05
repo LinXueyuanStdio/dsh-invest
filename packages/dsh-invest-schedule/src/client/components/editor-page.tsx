@@ -1,29 +1,30 @@
 /**
  * 新建/编辑任务页(页面栈里的一页)。
  *
- * 表单从列表页挪到这里:新建与编辑共用一份,保存后回栈。时间规则先让用户挑
- * 「每天 / 每周 / 间隔 / 一次性」,再填那一类需要的字段;cron 与 RRULE 仍保留
- * 原文输入,高级用法不丢。
+ * 处理器只剩事件提醒一种「有表单」的；其它处理器由下游插件自己定义 payload，
+ * 这里只给标题、处理器与时间规则。事件订阅的表单与 `me.schedule.*` 共用
+ * `eventAlertPayloadSchema`：坏参数在客户端就被指出字段，服务端再校验一次。
  *
  * @module dsh-invest-schedule/client/components/editor-page
  */
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { PageHeader } from 'dsh-invest/client';
+import { PageHeader, loadSources, openSymbolPicker } from 'dsh-invest/client';
 import type { ScheduleRuleInput, ScheduleTaskView } from '../../shared/schedule.ts';
+import {
+  EVENT_ALERT_HANDLER,
+  eventAlertPayloadSchema,
+  type EventSourceInfo,
+  type EventWatchSpec,
+} from '../../shared/event-alert.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi } from '../api.ts';
 import { boundTranslate, handlerLabel, type LocaleSource, type Translate } from '../i18n.ts';
 import type { ScheduleStore } from '../store.ts';
 
-/** 编辑器入口参数:带 taskId 是编辑,否则新建;seed 来自推荐项。 */
+/** 编辑器入口参数。 */
 export interface ScheduleEditorPageParams {
   readonly taskId?: string;
-  readonly seed?: {
-    readonly title: string;
-    readonly handler: string;
-    readonly expression: string;
-  };
 }
 
 /** 编辑器注入。 */
@@ -35,6 +36,13 @@ export interface ScheduleEditorPageInjected {
 
 /** 编辑器 props。 */
 export type ScheduleEditorPageProps = PageRenderProps<ScheduleEditorPageParams> & ScheduleEditorPageInjected;
+
+/** 表单里的一个标的。 */
+interface SubjectDraft {
+  venue: string;
+  ticker: string;
+  market?: string;
+}
 
 /** 表单草稿。 */
 interface Draft {
@@ -57,6 +65,15 @@ interface Draft {
   weekdays: readonly number[];
   workspace: string;
   expectedUpdatedAt?: string;
+  /* ── 事件订阅 ── */
+  query: string;
+  subjects: readonly SubjectDraft[];
+  sources: readonly string[];
+  eventEveryMinutes: string;
+  lookbackMinutes: string;
+  keywordsText: string;
+  judgePrompt: string;
+  delivery: 'inbox' | 'host';
 }
 
 /** 浏览器时区。 */
@@ -91,13 +108,13 @@ function minutesOf(ms: number): string {
 }
 
 /** 空白草稿。 */
-function blankDraft(workspace: string, seed?: ScheduleEditorPageParams['seed']): Draft {
+function blankDraft(workspace: string): Draft {
   return {
     mode: 'new',
-    title: seed?.title ?? '',
-    handler: seed?.handler ?? 'executor.tick',
+    title: '',
+    handler: EVENT_ALERT_HANDLER,
     kind: 'cron',
-    expression: seed?.expression ?? '',
+    expression: '',
     timeZone: systemZone(),
     rrule: '',
     once: '',
@@ -106,10 +123,18 @@ function blankDraft(workspace: string, seed?: ScheduleEditorPageParams['seed']):
     time: '09:00',
     weekdays: [1, 2, 3, 4, 5],
     workspace,
+    query: '',
+    subjects: [],
+    sources: [],
+    eventEveryMinutes: '60',
+    lookbackMinutes: '1440',
+    keywordsText: '',
+    judgePrompt: '',
+    delivery: 'inbox',
   };
 }
 
-/** 任务 → 草稿。优先用原始输入，老记录回退到规范化后的 cron/rrule。 */
+/** 任务 → 草稿。优先用原始规则，老记录回退到规范化后的 cron/rrule。 */
 function draftOf(task: ScheduleTaskView): Draft {
   const rule = task.rule;
   const kind = rule?.kind ?? task.timing.kind;
@@ -129,7 +154,34 @@ function draftOf(task: ScheduleTaskView): Draft {
     weekdays: [1, 2, 3, 4, 5],
     workspace: task.workspace ?? '',
     expectedUpdatedAt: task.updatedAt,
+    query: '',
+    subjects: [],
+    sources: [],
+    eventEveryMinutes: '60',
+    lookbackMinutes: '1440',
+    keywordsText: '',
+    judgePrompt: '',
+    delivery: 'inbox',
   };
+  const parsed = task.handler === EVENT_ALERT_HANDLER ? eventAlertPayloadSchema.safeParse(task.payload) : undefined;
+  if (parsed?.success === true) {
+    const spec = parsed.data.spec;
+    return {
+      ...base,
+      query: spec.query,
+      subjects: (spec.subjects ?? []).map((one) => ({
+        venue: one.venue,
+        ticker: one.ticker,
+        ...(one.market === undefined ? {} : { market: one.market }),
+      })),
+      sources: spec.sources ?? [],
+      eventEveryMinutes: minutesOf(spec.every),
+      lookbackMinutes: minutesOf(spec.lookbackMs),
+      keywordsText: (spec.judge?.keywords ?? []).join('，'),
+      judgePrompt: spec.judge?.prompt ?? '',
+      delivery: spec.delivery,
+    };
+  }
   if (rule?.kind === 'cron') return { ...base, expression: rule.expression, timeZone: rule.timeZone };
   if (rule?.kind === 'rrule') return { ...base, rrule: rule.rrule };
   if (rule?.kind === 'once') return { ...base, once: localInputOf(rule.at) };
@@ -169,13 +221,57 @@ function timingOf(draft: Draft): ScheduleRuleInput | undefined {
   return { kind: 'weekly', time, weekdays: [...draft.weekdays], timeZone };
 }
 
+/** 关键词输入 → 去重后的数组。 */
+function keywordsOf(text: string): string[] {
+  return [...new Set(text.split(/[,，\n、]+/).map((one) => one.trim()).filter((one) => one !== ''))];
+}
+
+/** 草稿 → 事件订阅 spec + 任务 timing；校验失败返回一句带字段的说明。 */
+function eventOf(draft: Draft): { ok: true; spec: EventWatchSpec; timing: ScheduleRuleInput } | { ok: false; message: string } {
+  const title = draft.title.trim();
+  const query = draft.query.trim();
+  const everyMinutes = Number(draft.eventEveryMinutes);
+  const lookbackMinutes = Number(draft.lookbackMinutes);
+  const subjects = draft.subjects
+    .map((one) => ({ venue: one.venue.trim(), ticker: one.ticker.trim(), ...(one.market === undefined ? {} : { market: one.market }) }))
+    .filter((one) => one.ticker !== '');
+  const keywords = keywordsOf(draft.keywordsText);
+  const prompt = draft.judgePrompt.trim();
+  const spec = {
+    title,
+    ...(subjects.length === 0 ? {} : { subjects }),
+    query,
+    ...(draft.sources.length === 0 ? {} : { sources: [...draft.sources] }),
+    every: Number.isFinite(everyMinutes) ? everyMinutes * 60_000 : 0,
+    lookbackMs: Number.isFinite(lookbackMinutes) ? lookbackMinutes * 60_000 : 0,
+    ...(keywords.length === 0 && prompt === '' ? {} : {
+      judge: {
+        ...(keywords.length === 0 ? {} : { keywords }),
+        ...(prompt === '' ? {} : { prompt }),
+      },
+    }),
+    delivery: draft.delivery,
+  };
+  const parsed = eventAlertPayloadSchema.safeParse({ spec });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const field = issue === undefined ? 'payload' : issue.path.map((part) => String(part)).join('.');
+    return { ok: false, message: `${field}: ${issue?.message ?? '参数不合法'}` };
+  }
+  return {
+    ok: true,
+    spec: parsed.data.spec,
+    timing: { kind: 'every', everyMs: parsed.data.spec.every, anchor: draft.anchor },
+  };
+}
+
 /**
  * 编辑器页本体。
  * @param props - 页面栈 props 与注入的 store/api/语言面。
  * @returns 页面元素。
  */
 export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement {
-  const { store, api, localeSource, params, back, workspace } = props;
+  const { store, api, localeSource, params, back, workspace, sessionId } = props;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
@@ -185,7 +281,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     : snapshot.tasks.find((one) => one.id === params.taskId);
 
   const [draft, setDraft] = useState<Draft | undefined>(
-    params.taskId === undefined ? blankDraft('', params.seed) : undefined,
+    params.taskId === undefined ? blankDraft('') : undefined,
   );
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -201,20 +297,48 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     setError(undefined);
   }, []);
 
+  const pickSubject = useCallback((index: number, venue: string): void => {
+    const current = draft?.subjects[index]?.ticker;
+    void openSymbolPicker({ venue, ...(current === undefined ? {} : { current }), t })
+      .then((ticker) => {
+        if (ticker === undefined) return;
+        patch({
+          subjects: (draft?.subjects ?? []).map((one, at) => (at === index ? { ...one, venue, ticker } : one)),
+        });
+      })
+      .catch(() => { /* 目录读不到时保持原值，用户仍可手填 */ });
+  }, [draft, patch, t]);
+
   const save = useCallback((): void => {
     if (draft === undefined) return;
-    const timing = timingOf(draft);
     const title = draft.title.trim();
-    const handler = draft.handler.trim();
-    const workspacePath = draft.workspace.trim();
-    if (title === '' || handler === '' || timing === undefined) {
+    if (title === '') {
       setError(t('form.invalid'));
       return;
+    }
+    const workspacePath = draft.workspace.trim();
+    let timing: ScheduleRuleInput | undefined;
+    let payload: Readonly<Record<string, unknown>> = {};
+    if (draft.handler === EVENT_ALERT_HANDLER) {
+      const event = eventOf(draft);
+      if (!event.ok) { setError(event.message); return; }
+      timing = event.timing;
+      payload = { spec: event.spec };
+    } else {
+      timing = timingOf(draft);
+      if (timing === undefined) { setError(t('form.invalid')); return; }
     }
     setError(undefined);
     setBusy(true);
     if (draft.mode === 'new') {
-      void api.create({ title, handler, ...(workspacePath === '' ? {} : { workspace: workspacePath }), payload: {}, timing }).then((result) => {
+      void api.create({
+        title,
+        handler: draft.handler,
+        ...(workspacePath === '' ? {} : { workspace: workspacePath }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        payload,
+        timing,
+      }).then((result) => {
         setBusy(false);
         if (!result.ok) {
           setError(t('notice.error', { message: result.message }));
@@ -230,7 +354,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
       setError(t('form.invalid'));
       return;
     }
-    void api.update(draft.id, { title, handler, timing, workspace: workspacePath === '' ? null : workspacePath }, draft.expectedUpdatedAt).then((result) => {
+    void api.update(draft.id, { title, handler: draft.handler, payload, timing, workspace: workspacePath === '' ? null : workspacePath }, draft.expectedUpdatedAt).then((result) => {
       setBusy(false);
       if (!result.ok) {
         setError(result.code === 'schedule_conflict'
@@ -263,10 +387,12 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
             draft={draft}
             currentWorkspace={workspace}
             handlers={snapshot.handlers.map((handler) => handler.id)}
+            sources={snapshot.sources}
             busy={busy}
             error={error}
             t={t}
             onPatch={patch}
+            onPickSubject={pickSubject}
             onSave={save}
             onCancel={back}
           />
@@ -281,15 +407,18 @@ function DraftForm(props: {
   readonly draft: Draft;
   readonly currentWorkspace?: string;
   readonly handlers: readonly string[];
+  readonly sources: readonly EventSourceInfo[];
   readonly busy: boolean;
   readonly error?: string;
   readonly t: Translate;
   onPatch(patch: Partial<Draft>): void;
+  onPickSubject(index: number, venue: string): void;
   onSave(): void;
   onCancel(): void;
 }): ReactElement {
-  const { draft, currentWorkspace, handlers, busy, error, t, onPatch, onSave, onCancel } = props;
+  const { draft, currentWorkspace, handlers, sources, busy, error, t, onPatch, onPickSubject, onSave, onCancel } = props;
   const choices = [...new Set([draft.handler, ...handlers])].filter((id) => id !== '');
+  const isEvent = draft.handler === EVENT_ALERT_HANDLER;
   return (
     <div className="dsh-invest-schedule-form" data-testid="schedule-form">
       <label className="dsh-invest-schedule-form-row">
@@ -317,6 +446,12 @@ function DraftForm(props: {
           ))}
         </div>
       </div>
+      {isEvent && (
+        <EventFields draft={draft} sources={sources} t={t} onPatch={onPatch} onPickSubject={onPickSubject} />
+      )}
+      {!isEvent && (
+        <TimingFields draft={draft} t={t} onPatch={onPatch} />
+      )}
       <label className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label-row">
           <span className="dsh-invest-schedule-form-label">{t('form.workspace')}</span>
@@ -336,6 +471,218 @@ function DraftForm(props: {
           onChange={(event) => { onPatch({ workspace: event.target.value }); }}
         />
       </label>
+      {error !== undefined && <p className="dsh-invest-schedule-form-error" role="alert">{error}</p>}
+      <div className="dsh-invest-schedule-actions">
+        <button
+          type="button"
+          className="dsh-invest-schedule-button"
+          data-variant="primary"
+          disabled={busy}
+          onClick={onSave}
+        >{busy ? t('action.saving') : t('action.save')}</button>
+        <button type="button" className="dsh-invest-schedule-button" onClick={onCancel}>
+          {t('action.cancel')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 事件订阅字段。 */
+function EventFields(props: {
+  readonly draft: Draft;
+  readonly sources: readonly EventSourceInfo[];
+  readonly t: Translate;
+  onPatch(patch: Partial<Draft>): void;
+  onPickSubject(index: number, venue: string): void;
+}): ReactElement {
+  const { draft, sources, t, onPatch, onPickSubject } = props;
+  const [venues, setVenues] = useState<readonly { id: string; label: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    void loadSources()
+      .then((loaded) => {
+        if (!live) return;
+        setVenues((loaded?.sources ?? []).map((one) => ({
+          id: one.id,
+          label: one.label.zh || one.id,
+        })));
+      })
+      .catch(() => { /* 读不到就只用手填的市场 id */ });
+    return () => { live = false; };
+  }, []);
+  const venueChoices = venues.length > 0 ? venues : [{ id: 'tencent', label: 'tencent' }];
+  const setSubject = (index: number, part: Partial<SubjectDraft>): void => {
+    onPatch({ subjects: draft.subjects.map((one, at) => (at === index ? { ...one, ...part } : one)) });
+  };
+  return (
+    <>
+      <div className="dsh-invest-schedule-form-section">
+        <span className="dsh-invest-schedule-form-section-title">{t('form.event.section')}</span>
+      </div>
+      <label className="dsh-invest-schedule-form-row">
+        <span className="dsh-invest-schedule-form-label">{t('form.event.query')}</span>
+        <textarea
+          className="dsh-invest-schedule-textarea"
+          data-field="query"
+          value={draft.query}
+          placeholder={t('form.event.query.placeholder')}
+          onChange={(event) => { onPatch({ query: event.target.value }); }}
+        />
+      </label>
+      <label className="dsh-invest-schedule-form-row">
+        <span className="dsh-invest-schedule-form-label">{t('form.event.every')}</span>
+        <span className="dsh-invest-schedule-form-inline">
+          <input
+            className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+            type="number"
+            min={1}
+            max={1440}
+            step={1}
+            data-field="event-every"
+            value={draft.eventEveryMinutes}
+            onChange={(event) => { onPatch({ eventEveryMinutes: event.target.value }); }}
+          />
+          <span className="dsh-invest-schedule-unit">{t('form.minutes')}</span>
+        </span>
+      </label>
+      <label className="dsh-invest-schedule-form-row">
+        <span className="dsh-invest-schedule-form-label">{t('form.event.lookback')}</span>
+        <span className="dsh-invest-schedule-form-inline">
+          <input
+            className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+            type="number"
+            min={1}
+            max={43200}
+            step={1}
+            data-field="event-lookback"
+            value={draft.lookbackMinutes}
+            onChange={(event) => { onPatch({ lookbackMinutes: event.target.value }); }}
+          />
+          <span className="dsh-invest-schedule-unit">{t('form.minutes')}</span>
+        </span>
+      </label>
+      <div className="dsh-invest-schedule-form-row">
+        <span className="dsh-invest-schedule-form-label">{t('form.event.sources')}</span>
+        {sources.length === 0 ? (
+          <span className="dsh-invest-schedule-muted">{t('form.event.sources.hint')}</span>
+        ) : (
+          <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.event.sources')}>
+            {sources.map((source) => {
+              const pressed = draft.sources.includes(source.id);
+              return (
+                <button
+                  key={source.id}
+                  type="button"
+                  className="dsh-invest-schedule-chip"
+                  data-source={source.id}
+                  aria-pressed={pressed}
+                  onClick={() => {
+                    onPatch({
+                      sources: pressed
+                        ? draft.sources.filter((id) => id !== source.id)
+                        : [...draft.sources, source.id],
+                    });
+                  }}
+                >{source.title.zh}</button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      <div className="dsh-invest-schedule-form-row">
+        <span className="dsh-invest-schedule-form-label">{t('form.event.subjects')}</span>
+        <div className="dsh-invest-schedule-subjects">
+          {draft.subjects.length === 0 && <span className="dsh-invest-schedule-muted">{t('form.event.subject.empty')}</span>}
+          {draft.subjects.map((subject, index) => (
+            <div key={`${index}-${subject.venue}`} className="dsh-invest-schedule-subject" data-subject={index}>
+              <select
+                className="dsh-invest-schedule-select"
+                aria-label={t('form.event.subject.venue')}
+                value={subject.venue}
+                onChange={(event) => { setSubject(index, { venue: event.target.value }); }}
+              >
+                {venueChoices.every((one) => one.id !== subject.venue) && subject.venue !== '' && (
+                  <option value={subject.venue}>{subject.venue}</option>
+                )}
+                {venueChoices.map((one) => <option key={one.id} value={one.id}>{one.label}</option>)}
+              </select>
+              <input
+                className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+                aria-label={t('form.event.subject.ticker')}
+                value={subject.ticker}
+                placeholder={t('form.event.subject.ticker')}
+                onChange={(event) => { setSubject(index, { ticker: event.target.value }); }}
+              />
+              <button
+                type="button"
+                className="dsh-invest-schedule-button"
+                onClick={() => { onPickSubject(index, subject.venue); }}
+              >{t('form.event.subject.pick')}</button>
+              <button
+                type="button"
+                className="dsh-invest-schedule-link"
+                onClick={() => { onPatch({ subjects: draft.subjects.filter((_, at) => at !== index) }); }}
+              >{t('form.event.subject.remove')}</button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="dsh-invest-schedule-link"
+            onClick={() => {
+              onPatch({ subjects: [...draft.subjects, { venue: venueChoices[0]?.id ?? 'tencent', ticker: '' }] });
+            }}
+          >{t('form.event.subject.add')}</button>
+        </div>
+      </div>
+      <label className="dsh-invest-schedule-form-row">
+        <span className="dsh-invest-schedule-form-label">{t('form.event.keywords')}</span>
+        <input
+          className="dsh-invest-schedule-input"
+          data-field="keywords"
+          value={draft.keywordsText}
+          placeholder={t('form.event.keywords.placeholder')}
+          onChange={(event) => { onPatch({ keywordsText: event.target.value }); }}
+        />
+      </label>
+      <label className="dsh-invest-schedule-form-row">
+        <span className="dsh-invest-schedule-form-label">{t('form.event.prompt')}</span>
+        <textarea
+          className="dsh-invest-schedule-textarea"
+          data-field="judge-prompt"
+          value={draft.judgePrompt}
+          placeholder={t('form.event.prompt.placeholder')}
+          onChange={(event) => { onPatch({ judgePrompt: event.target.value }); }}
+        />
+      </label>
+      <div className="dsh-invest-schedule-form-row">
+        <span className="dsh-invest-schedule-form-label">{t('form.event.delivery')}</span>
+        <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.event.delivery')}>
+          {(['inbox', 'host'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className="dsh-invest-schedule-chip"
+              data-delivery={value}
+              aria-pressed={draft.delivery === value}
+              onClick={() => { onPatch({ delivery: value }); }}
+            >{t(`form.event.delivery.${value}`)}</button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** 非事件处理器的通用时间规则。 */
+function TimingFields(props: {
+  readonly draft: Draft;
+  readonly t: Translate;
+  onPatch(patch: Partial<Draft>): void;
+}): ReactElement {
+  const { draft, t, onPatch } = props;
+  return (
+    <>
       <div className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label">{t('form.timing')}</span>
         <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.timing')}>
@@ -462,19 +809,6 @@ function DraftForm(props: {
           />
         </label>
       )}
-      {error !== undefined && <p className="dsh-invest-schedule-form-error" role="alert">{error}</p>}
-      <div className="dsh-invest-schedule-actions">
-        <button
-          type="button"
-          className="dsh-invest-schedule-button"
-          data-variant="primary"
-          disabled={busy}
-          onClick={onSave}
-        >{busy ? t('action.saving') : t('action.save')}</button>
-        <button type="button" className="dsh-invest-schedule-button" onClick={onCancel}>
-          {t('action.cancel')}
-        </button>
-      </div>
-    </div>
+    </>
   );
 }

@@ -91,12 +91,26 @@ export async function back(page: Page): Promise<void> {
 
 /**
  * 填完编辑器表单并保存,等回到上一页。
+ *
+ * 事件订阅是目前唯一有内置表单的处理器；传 `query` 时按事件表单保存，
+ * 否则仍按「标题 + cron」填（供只读/内置任务的故事用）。
  * @param page - Playwright 页面。
- * @param options - 标题与 cron 表达式。
+ * @param options - 标题、查询与事件字段。
  */
 export async function saveTask(
   page: Page,
-  options: { readonly title: string; readonly expression: string; readonly handler?: string },
+  options: {
+    readonly title: string;
+    readonly query?: string;
+    readonly expression?: string;
+    readonly handler?: string;
+    readonly everyMinutes?: string;
+    readonly lookbackMinutes?: string;
+    readonly sources?: readonly string[];
+    readonly keywords?: string;
+    readonly prompt?: string;
+    readonly delivery?: 'inbox' | 'host';
+  },
 ): Promise<void> {
   const editor = editorSurface(page);
   await expect(editor).toBeVisible({ timeout: 20_000 });
@@ -108,24 +122,29 @@ export async function saveTask(
   if ((await workspace.inputValue()) === '') {
     await workspace.fill(workspaceDir());
   }
-  await editor.locator('[data-field="expression"]').fill(options.expression);
-  await editor.getByRole('button', { name: /^Save$|^保存$/ }).click();
-  await expect(editor).toHaveCount(0, { timeout: 20_000 });
-}
-
-/** 从推荐项建一条;推荐项会预填标题与表达式。 */
-export async function useRecommendation(page: Page, id: 'open' | 'review' | 'alert'): Promise<string> {
-  const recommendation = page.getByTestId(`schedule-recommendation-${id}`);
-  await expect(recommendation).toBeVisible({ timeout: 20_000 });
-  const title = (await recommendation.locator('.dsh-invest-schedule-rec-title').innerText()).trim();
-  await recommendation.getByRole('button', { name: /^Use$|^使用$/ }).click();
-  const editor = editorSurface(page);
-  await expect(editor).toBeVisible({ timeout: 20_000 });
-  const workspace = editor.locator('[data-field="workspace"]');
-  if ((await workspace.inputValue()) === '') {
-    await workspace.fill(workspaceDir());
+  if (options.query !== undefined) {
+    await editor.locator('[data-field="query"]').fill(options.query);
+    if (options.everyMinutes !== undefined) {
+      await editor.locator('[data-field="event-every"]').fill(options.everyMinutes);
+    }
+    if (options.lookbackMinutes !== undefined) {
+      await editor.locator('[data-field="event-lookback"]').fill(options.lookbackMinutes);
+    }
+    for (const source of options.sources ?? []) {
+      await editor.locator(`[data-source="${source}"]`).click();
+    }
+    if (options.keywords !== undefined) {
+      await editor.locator('[data-field="keywords"]').fill(options.keywords);
+    }
+    if (options.prompt !== undefined) {
+      await editor.locator('[data-field="judge-prompt"]').fill(options.prompt);
+    }
+    if (options.delivery !== undefined) {
+      await editor.locator(`[data-delivery="${options.delivery}"]`).click();
+    }
+  } else if (options.expression !== undefined) {
+    await editor.locator('[data-field="expression"]').fill(options.expression);
   }
   await editor.getByRole('button', { name: /^Save$|^保存$/ }).click();
   await expect(editor).toHaveCount(0, { timeout: 20_000 });
-  return title;
 }

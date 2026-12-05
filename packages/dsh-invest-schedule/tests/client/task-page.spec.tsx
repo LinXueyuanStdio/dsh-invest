@@ -5,7 +5,7 @@ import { ScheduleTaskPage, type ScheduleTaskPageParams } from '../../src/client/
 import { createLocaleSource } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
 import type { ScheduleTaskView } from '../../src/shared/schedule.ts';
-import { ACTIVE, DAILY, DECLARED, RUNS, fakeApi } from './fixtures.ts';
+import { ACTIVE, DAILY, DECLARED, HITS, RUNS, fakeApi } from './fixtures.ts';
 import { flush, mount, settle } from './kit.ts';
 
 function taskPage(api: ScheduleApi, params: ScheduleTaskPageParams) {
@@ -47,6 +47,22 @@ describe('任务详情页', () => {
     expect(mounted.queryAll('.dsh-invest-schedule-tick')).toHaveLength(2);
     expect(mounted.text()).toContain('upstream timeout');
     expect(mounted.text()).toContain('800ms');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('事件提醒的详情页在 runs 之外列出命中与投递回执', async () => {
+    const { api } = fakeApi([ACTIVE], { runs: RUNS, hits: HITS });
+    const { store, element } = taskPage(api, { taskId: ACTIVE.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const hits = mounted.query('[data-testid="schedule-hits"]');
+    expect(hits?.textContent).toContain('公司业绩预增');
+    expect(hits?.textContent).toContain('Model hit');
+    expect(hits?.textContent).toContain('Delivered');
+    expect(hits?.textContent).toContain('schedule-host-1');
+    expect(mounted.queryAll('.dsh-invest-schedule-hit')).toHaveLength(1);
     mounted.unmount();
     store.dispose();
   });

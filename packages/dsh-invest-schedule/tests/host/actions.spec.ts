@@ -25,6 +25,7 @@ function setup() {
       return () => { actions.delete(action.name); };
     },
   } as unknown as ActionRegistry;
+  service.registerHandler('event-alert', () => {});
   const dispose = registerScheduleActions(registry, service);
   return { service, actions, dispose };
 }
@@ -43,7 +44,7 @@ describe('me.schedule.* 动作', () => {
   it('create 记录动作上下文的 sessionId，workspace 可省', async () => {
     const { service, actions, dispose } = setup();
     const created = await actions.get('me.schedule.create')?.run(
-      { title: '全局', handler: 'executor.tick', timing: CRON },
+      { title: '全局', handler: 'event-alert', timing: CRON },
       { sessionId: 'sess-1' },
     ) as { id: string; sessionId?: string; workspace?: string };
     expect(created.sessionId).toBe('sess-1');

@@ -25,22 +25,33 @@ export const SCHEDULE_NAMESPACE = 'dsh-invest-schedule';
 /** 宿主路由前缀。 */
 export const SCHEDULE_ROUTE_PREFIX = '/dsh-invest-schedule';
 
-/** 任务记录与运行记录的当前 domain 版本。 */
-export const SCHEDULE_DOMAIN_VERSION = 1;
+/** 任务记录与运行记录的当前 domain 版本。v2 新增 hits 表；v1 可读。 */
+export const SCHEDULE_DOMAIN_VERSION = 2;
 
 /** 一个处理器名与它的展示信息。 */
 export interface ScheduleHandlerInfo {
   readonly id: string;
-  /** 稳定的短名(不翻译);界面用字典翻译已知的四个。 */
+  /** 稳定的短名(不翻译);界面用字典翻译已知的处理器。 */
   readonly label: string;
 }
 
-/** 兼容处理器。执行体只发 Cordis 事件;功能包注册同名实现后覆盖。@deprecated */
+/**
+ * 内置处理器：只剩事件提醒。执行会话的拍子由 `dsh-invest-executor-clock` 自驱，
+ * 行情预警与复盘判定各自走订阅/自己的校验任务，不再经过本包。
+ */
 export const BUILTIN_HANDLERS: readonly ScheduleHandlerInfo[] = Object.freeze([
-  { id: 'executor.tick', label: 'Executor tick' },
-  { id: 'market.alert', label: 'Market alert' },
-  { id: 'review.judge', label: 'Review judgement' },
-  { id: 'event.remind', label: 'Event reminder' },
+  { id: 'event-alert', label: 'Event alert' },
+]);
+
+/**
+ * 已退役的处理器 id。不注册、不改写成别的处理器；旧任务在启动时标成
+ * `disabledReason: 'handler-missing'`，界面显示「处理器已退役」。
+ */
+export const RETIRED_HANDLERS: readonly string[] = Object.freeze([
+  'executor.tick',
+  'market.alert',
+  'review.judge',
+  'event.remind',
 ]);
 
 /** 归一化任务为视图。 */
