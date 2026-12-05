@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createQuotesDeltaProjector, createQuotesPlanner, normalizeQuotesKey, QUOTES_KIND_INFO } from '../../../../src/host/mux/kinds/quotes.ts';
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../../../src/shared/watchlist.ts';
-import type { QuoteReadRow } from '../../../../src/shared/invest/quote.ts';
+import type { QuoteRowInput } from '../../../../src/shared/invest/quote.ts';
 import type { MuxOpenRequest, MuxSink } from '../../../../src/host/mux/server.ts';
 import { createQuoteService } from '../../../../src/host/quotes/service.ts';
 import { instrumentId } from '../../../../src/shared/market/ids.ts';
@@ -148,7 +148,7 @@ describe('增量投影', () => {
 describe('轮询与合并', () => {
   test('先读一次，之后按 refreshSec；身份含工作区、排序后的行、字段与节奏', async () => {
     vi.useFakeTimers();
-    const readRows = vi.fn(async (_rows: readonly QuoteReadRow[], _fields: readonly string[]): Promise<WatchlistQuoteResult> => ({
+    const readRows = vi.fn(async (_rows: readonly QuoteRowInput[], _fields: readonly string[]): Promise<WatchlistQuoteResult> => ({
       ok: true, quotes: [QUOTE('a', 1)],
     }));
     const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });

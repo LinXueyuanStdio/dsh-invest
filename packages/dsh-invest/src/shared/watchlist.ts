@@ -292,6 +292,10 @@ export interface WatchlistDocumentDelta {
  */
 export interface WatchlistQuote {
   readonly instrumentId: SymbolKey;
+  /** 场所 id；由报价源在归一后的行上给出。 */
+  readonly venue?: string;
+  /** 源侧 ticker（不含 venue / 市场段）。 */
+  readonly ticker?: string;
   /** 代码(行情优先于 labels)。 */
   readonly code?: string;
   /** 名称(行情优先于 labels)。 */

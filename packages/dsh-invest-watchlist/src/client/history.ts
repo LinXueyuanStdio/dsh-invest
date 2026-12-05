@@ -5,7 +5,7 @@
  * localStorage。现在**持久副本只留在核心的 IndexedDB 历史库**里：写盘前把
  * `spark`/`sparkAverage` 摘掉，重开时再从这里异步水合回来。
  *
- * 键用 `instrumentId` 拆出的 venue/ticker，`timeframe: '1m'`、`session: 'spark'`；
+ * 键用报价行自带的 venue/ticker，`timeframe: '1m'`、`session: 'spark'`；
  * 没有逐点时间，按 `asOf` 向前推 1 分钟（渲染只关心值的顺序）。每次写覆盖整条
  * 窗口 —— spark 是「最近一窗」，不是可追加的历史。
  *
@@ -41,21 +41,21 @@ export function watchlistHistory(): InvestHistoryApi | undefined {
   return portOf();
 }
 
-/** instrumentId → 历史库身份；拆不出 venue 时 undefined。 */
+/** 报价行 → 历史库身份；缺 venue/ticker 时 undefined。 */
 function queryOf(quote: WatchlistQuote): {
   venue: string;
   ticker: string;
   timeframe: string;
   session: string;
 } | undefined {
-  const at = quote.instrumentId.indexOf(':');
-  if (at <= 0) return undefined;
-  return {
-    venue: quote.instrumentId.slice(0, at),
-    ticker: quote.instrumentId.slice(at + 1),
-    timeframe: '1m',
-    session: 'spark',
-  };
+  /*
+   * 报价行自带 venue/ticker（报价源在归一后的行上填的）。`instrumentId` 是对齐键，
+   * 按冒号拆会把四段 id 的市场段算进 ticker。
+   */
+  const venue = quote.venue?.trim() ?? '';
+  const ticker = quote.ticker?.trim() ?? '';
+  if (venue === '' || ticker === '') return undefined;
+  return { venue, ticker, timeframe: '1m', session: 'spark' };
 }
 
 /** 一份 quote 的 spark/average → 历史库点。 */

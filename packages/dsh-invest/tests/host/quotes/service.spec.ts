@@ -271,23 +271,41 @@ describe('QuoteService', () => {
 
 
 describe('QuoteTarget 的 ticker 只信 id 尾巴', () => {
-  test('对不上的 ticker 回退到拆 id', async () => {
+  test('显式 ticker 是源侧写法，不拿 id 去纠正它', async () => {
     const seen: string[] = [];
     const facets = new Map<string, QuoteFacet>([
       ['binance', { caps: {}, quote: async (targets) => { seen.push(...targets.map((one) => one.ticker)); return { rows: [], asOf: 1 }; } }],
     ]);
     const service = createQuoteService({ facetOf: (venue) => facets.get(venue), aggregator: aggregator([]), portFor: async () => port });
     await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT', ticker: 'WRONG' }]);
-    expect(seen).toEqual(['linear-usdt:BTCUSDT']);
+    expect(seen).toEqual(['WRONG']);
   });
 
-  test('对得上时用显式 ticker', async () => {
+  test('没有显式 ticker 时从 id 拆一次', async () => {
     const seen: string[] = [];
     const facets = new Map<string, QuoteFacet>([
       ['binance', { caps: {}, quote: async (targets) => { seen.push(...targets.map((one) => one.ticker)); return { rows: [], asOf: 1 }; } }],
     ]);
     const service = createQuoteService({ facetOf: (venue) => facets.get(venue), aggregator: aggregator([]), portFor: async () => port });
-    await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT', ticker: 'BTCUSDT' }]);
+    await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT' }]);
     expect(seen).toEqual(['BTCUSDT']);
+  });
+
+  test('回包里带上归一后的 venue/ticker，下游不再拆 instrumentId', async () => {
+    const service = createQuoteService({
+      facetOf: () => ({
+        caps: {},
+        quote: async (targets) => ({
+          rows: targets.map((one) => ({ instrumentId: one.instrumentId, price: 10, timestamp: 1 })),
+          asOf: 1,
+        }),
+      }),
+      aggregator: aggregator([]),
+      portFor: async () => port,
+    });
+    const result = await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT' }]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.quotes[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT' });
   });
 });
