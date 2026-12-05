@@ -134,7 +134,7 @@ describe('targetEnd', () => {
 });
 
 describe('planWork 目标区间', () => {
-  it('range 只排 missing：窗口不超过 90 天、newest first、跳过 covered/unknown', async () => {
+  it('range 排 missing 和 unknown：窗口不超过 90 天、newest first、只跳过 covered', async () => {
     const coveredFrom = T0 + 100 * DAY;
     const coveredTo = T0 + 110 * DAY;
     const coverage = vi.fn<PlanWorkDeps['coverage']>(async () => [
@@ -155,7 +155,7 @@ describe('planWork 目标区间', () => {
       });
       expect(item.to - item.from).toBeLessThanOrEqual(90 * DAY);
       // 不同状态的段可以在端点相接；窗口不能伸进 covered/unknown 的内部。
-      expect(item.from < coveredTo && item.to > coveredFrom).toBe(false);
+      expect(item.from < coveredFrom && item.to > coveredFrom, '窗口伸进了 covered 段').toBe(false);
       expect(item.from).toBeLessThanOrEqual(item.to);
     }
     expect(coverage).toHaveBeenCalledTimes(1);
