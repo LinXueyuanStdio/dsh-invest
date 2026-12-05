@@ -45,7 +45,7 @@ const driftView = { status: 'drift' as const, driftId: 'd1', decision: 'adopt' a
 const reconcileFailed = event(8, 'reconcile/failed', { executorId: 'live:longbridge:stock', accountId: 'a3', reason: '仓位可能过期' });
 const risk = event(8, 'risk/kill-switch', { latched: true, reason: '日内回撤超过上限', turn: 1 });
 const stopped = event(9, 'session/stopped', { reason: 'user', turn: 1 });
-const failed = event(9, 'session/failed', { code: 'executor-crashed', reason: 'executor crashed', turn: 1 });
+const failed = event(9, 'session/failed', { code: 'executor-crashed', reason: '执行器连接中断', turn: 1 });
 const delivered = event(7, 'inject/delivered', { injectionId: 'inj-1', subscriptionId: 'sub-1', agentSessionId: 'agent-1', agentSeq: 4, source: { kind: 'reconcile', key: 'drift-1' }, messageId: 'm-1', digest: 'd', text: '请核对', turn: 1 });
 const injectFailed = event(7, 'inject/failed', { injectionId: 'inj-1', subscriptionId: 'sub-1', agentSessionId: 'agent-1', reason: 'agent offline', source: { kind: 'reconcile', key: 'drift-1' }, messageId: 'm-1', digest: 'd', text: '请核对', turn: 1 });
 
@@ -59,7 +59,7 @@ export const CHAT_CASES: readonly ChatCase[] = [
   { id: 'external', label: '外部成交', view: view({ approvals: [], activity: [start(1), { ...fill, data: { ...fill.data, source: 'external' } }, end(1)] }), expectKind: 'venue', expectText: ['已成交', '0700.HK'] },
   { id: 'agent', label: 'Agent 已接管', view: view({ approvals: [], reconcile: [driftView], activity: [start(1), drift, delivered, end(1)] }), expectKind: 'agent', expectText: ['Agent', '已送达', '发现对账差异'] },
   { id: 'agentOffline', label: 'Agent 离线', view: view({ approvals: [], reconcile: [driftView], activity: [start(1), drift, injectFailed, end(1)] }), expectKind: 'agent', expectText: ['Agent', '投递失败', '发现对账差异'] },
-  { id: 'failed', label: '执行失败', view: view({ status: 'failed', approvals: [], activity: [start(1), failed] }), expectKind: 'system', expectText: ['失败', '执行会话失败'] },
+  { id: 'failed', label: '执行失败', view: view({ status: 'failed', approvals: [], activity: [event(2, 'cycle/start', { cycleId: 'cy_1', turn: 1, stimulus: { cause: 'error' } }, at), failed, reconcileFailed] }), expectKind: 'system', expectText: ['失败', '执行会话失败'] },
 ];
 
 export function renderCaseDocument(testCase: ChatCase): string {

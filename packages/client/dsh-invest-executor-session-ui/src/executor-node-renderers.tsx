@@ -2,7 +2,7 @@ import type { ExecutorTurnStatus } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
 import { ChatRowView } from './chat-row-view.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
-import { sessionOutcomeOf } from './chat-row-model.ts';
+import { sessionOutcomeOf, turnCauseOf } from './chat-row-model.ts';
 import type { ExecutorChatNode } from './conversation-core/index.ts';
 import { registerExecutorNodeRenderer, resolveExecutorNodeRenderer, type ExecutorNodeRenderer, type ExecutorNodeRendererProps } from './conversation-core/index.ts';
 import type { ExecutorChatNodeKind } from './conversation-core/index.ts';
@@ -15,7 +15,7 @@ function turnHeader({ node, row, view, t, mode }: ExecutorNodeRendererProps): Re
   return (
     <ChatTurnHeader
       t={t}
-      row={{ ...row, time: turn.time, turnCause: row.turnCause ?? 'schedule' }}
+      row={{ ...row, time: turn.time, turnCause: turnCauseOf(view, turn.turn) ?? row.turnCause ?? 'schedule' }}
       status={turn.status}
       outcome={sessionOutcomeOf(view, turn.turn)}
       open
@@ -47,7 +47,7 @@ function turnProcess({ node, row, view, t, mode, open = false, onToggle, empty =
   return (
     <ChatTurnHeader
       t={t}
-      row={headerRow}
+      row={{ ...headerRow, turnCause: turnCauseOf(view, data.turn) ?? headerRow.turnCause }}
       status={status}
       outcome={sessionOutcomeOf(view, data.turn)}
       open={open}

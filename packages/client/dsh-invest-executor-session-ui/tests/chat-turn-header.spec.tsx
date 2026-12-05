@@ -57,3 +57,11 @@ it('uses the session outcome for the closing turn', () => {
   expect(reconcile.text()).not.toContain('已完成');
   reconcile.unmount();
 });
+
+it('labels a failed turn with the connection cause', () => {
+  const failedRow = { ...row, turnCause: 'error' };
+  const view = mount(<ChatTurnHeader t={t} row={failedRow} status="closed" outcome="failed" open collapsible={false} mode="balanced" />);
+  expect(view.text()).toContain('执行器连接中断');
+  expect(view.text()).toContain('失败');
+  view.unmount();
+});

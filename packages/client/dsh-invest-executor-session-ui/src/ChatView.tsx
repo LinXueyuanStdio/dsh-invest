@@ -2,7 +2,7 @@ import type { ActivityEventView, ExecutorSessionView } from 'dsh-invest-executor
 import { formatChatClock } from './chat-clock.ts';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { buildChatRows, reasonText, type ChatRow } from './chat-row-model.ts';
+import { buildChatRows, reasonText, turnCauseOf, type ChatRow } from './chat-row-model.ts';
 import { buildConversationRowSet } from './conversation-rows.ts';
 export { buildChatRows, type ChatField, type ChatFill, type ChatPriority, type ChatRow, type ChatTone } from './chat-row-model.ts';
 export type ChatHistoryStatus = 'idle' | 'loading' | 'pendingConsumption' | 'error';
@@ -679,11 +679,12 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const elements: ReactElement[] = [];
     for (const row of annotated) {
       if (row.turnHeader === true) {
+        const cause = turnCauseOf(view, row.turnNumber ?? view.turns?.at(-1)?.turn) ?? row.turnCause;
         const header = (
           <ChatTurnHeader
             key={row.id}
             t={t}
-            row={row}
+            row={cause === undefined ? row : { ...row, turnCause: cause }}
             status={row.turnClosed === true ? 'closed' : 'open'}
             outcome={row.turnNumber === undefined ? fallbackOutcome : turnOutcome.get(row.turnNumber)}
             open
