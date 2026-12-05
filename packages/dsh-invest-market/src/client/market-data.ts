@@ -300,31 +300,11 @@ export interface CapitalFlowPayload {
 
 // ── eastmoney:limit-up ────────────────────────────────────────────────────
 
-/** 涨停池的一行。 */
-export interface LimitUpRow {
-  /** 6 位 A 股代码。 */
-  readonly ticker: string;
-  readonly name: string;
-  /** 最新价（元）。 */
-  readonly price: number;
-  /** 涨跌幅（百分数）。 */
-  readonly changePct: number;
-  /** 连板数；上游缺这个字段时不出现。 */
-  readonly streak?: number;
-  /** 首次封板时间 `HH:MM:SS`；上游给不出时不出现。 */
-  readonly time?: string;
-  /** 涨停原因（东财把行业板块名当原因）。 */
-  readonly reason?: string;
-  /** 所属行业。 */
-  readonly industry?: string;
-}
-
-/** `eastmoney:limit-up` 的载荷。 */
-export interface LimitUpPayload {
-  /** 当日涨停池的总只数（可能大于本次返回的 `rows.length`）。 */
-  readonly count: number;
-  readonly rows: readonly LimitUpRow[];
-}
+/**
+ * 涨停池的一行 / 载荷：直接用场景契约
+ * （`market:a-share-limit-up` 由东财与同花顺共同供数，形状归应用）。
+ */
+export type { LimitUpRow, LimitUpPayload } from '../shared/limit-up-scene.ts';
 
 // ── eastmoney:trends ───────────────────────────────────────────────────────
 

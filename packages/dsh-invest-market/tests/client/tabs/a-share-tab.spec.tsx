@@ -84,7 +84,7 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
         { ticker: '300502', name: '新易盛', price: 59.16, changePct: -4.93, mainNet: 1_020_000_000, mainPct: 12.5 },
       ],
     },
-    'eastmoney:limit-up': {
+    'market:a-share-limit-up': {
       count: 23,
       rows: [
         { ticker: '002242', name: '九阳股份', price: 31.21, changePct: 10.005, streak: 2, time: '09:25:00', reason: '小家电' },
