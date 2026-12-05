@@ -156,6 +156,8 @@ interface OrderState {
   readonly reserveCash: number;
   /** 卖单冻结的持仓。 */
   readonly reserveQty: number;
+  /** 下单时解析出的涨跌停幅度；ST 这类按标的走的档位不能到 refresh 时再猜。 */
+  readonly limitBps?: number;
   readonly venueOrderId?: string;
 }
 
@@ -512,7 +514,9 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       }
       if (bar === undefined || !(bar.at > order.barAt)) continue;
       order.barAt = bar.at;
-      if (lockedOf(bar, order.side, priceLimitBpsOf(ref ?? { key: order.instrumentKey, code: order.instrumentKey, exchange: '' }, undefined)) !== undefined) continue;
+      const orderLimitBps = order.limitBps
+        ?? priceLimitBpsOf(ref ?? { key: order.instrumentKey, code: order.instrumentKey, exchange: '' }, undefined);
+      if (lockedOf(bar, order.side, orderLimitBps) !== undefined) continue;
       const crossed = order.side === 'buy' ? bar.low <= order.price : bar.high >= order.price;
       if (!crossed) continue;
       try {
@@ -547,6 +551,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     price: number,
     barAt: number,
     at: number,
+    limitBps: number | undefined,
   ): OrderState {
     const notional = qty * price;
     return {
@@ -565,6 +570,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       status: 'open',
       reserveCash: intent.side === 'buy' ? notional + feeOf(notional, 'buy') : 0,
       reserveQty: intent.side === 'sell' ? qty : 0,
+      ...(limitBps === undefined ? {} : { limitBps }),
     };
   }
 
@@ -732,7 +738,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
           && lockedOf(bar, intent.side, limitBps) === undefined
           && (intent.side === 'buy' ? bar.low <= price : bar.high >= price);
         if (!crossed) {
-          const order = restingOrderOf(intent, ref, sized.qty, price, bar?.at ?? 0, at);
+          const order = restingOrderOf(intent, ref, sized.qty, price, bar?.at ?? 0, at, limitBps);
           book.orders[order.clientOrderId] = order;
           reserve(book, order);
           return restingView(order);
@@ -919,6 +925,7 @@ function parseState(raw: unknown): Book | undefined {
         ? order['status'] : 'open',
       reserveCash: finite(order['reserveCash']) ? order['reserveCash'] : 0,
       reserveQty: finite(order['reserveQty']) ? order['reserveQty'] : 0,
+      ...(finite(order['limitBps']) ? { limitBps: order['limitBps'] } : {}),
       ...(typeof order['venueOrderId'] === 'string' ? { venueOrderId: order['venueOrderId'] } : {}),
     };
   };
