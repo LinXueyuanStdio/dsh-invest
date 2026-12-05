@@ -68,8 +68,8 @@ function read(port: EgressPort): Promise<unknown> {
 describe('nbs:pmi', () => {
   it('无参数：只声明一个 dataset', () => {
     const datasets = nbsDatasets();
-    expect(datasets.map((one) => one.id)).toEqual([PMI_DATASET]);
-    expect(datasets[0]?.params).toBeUndefined();
+    expect(datasets.map((one) => one.id)).toEqual([PMI_DATASET, 'nbs:cpi', 'nbs:ppi']);
+    expect(datasets.every((one) => one.params === undefined)).toBe(true);
   });
 
   it('列表 → 文章：解析最新一期并带 sourceUrl', async () => {

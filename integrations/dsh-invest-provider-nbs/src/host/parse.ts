@@ -11,6 +11,7 @@
  */
 
 import { PMI_TITLE_KEYWORD, type PmiPayload } from '../shared/pmi.ts';
+import type { CpiPayload, PpiPayload } from '../shared/prices.ts';
 
 /** 数据面错误码（核心按 `code` 折成客户端错误码）。 */
 export class NbsError extends Error {
@@ -38,16 +39,28 @@ export function decodeText(bytes: Uint8Array): string {
 const ANCHOR = /<a\b[^>]*href="([^"]+)"[^>]*>[\s\S]*?<\/a>/g;
 
 /**
+ * 找列表页里第一篇标题含 `keyword` 的文章链接。
+ *
+ * 同一篇文章在列表里会有 PC / 移动几个副本，取第一个就够（都指向同一地址）。
+ * @param html - 列表页。
+ * @param keyword - 标题关键词。
+ * @returns `href` 原文（相对列表页）；没有时 undefined。
+ */
+export function findReleaseHref(html: string, keyword: string): string | undefined {
+  for (const match of html.matchAll(ANCHOR)) {
+    const href = match[1];
+    if (href !== undefined && match[0].includes(keyword)) return href;
+  }
+  return undefined;
+}
+
+/**
  * 找最新一期 PMI 文章的相对链接。
  * @param html - 列表页。
  * @returns `href` 原文（相对列表页）；没有时 undefined。
  */
 export function findPmiHref(html: string): string | undefined {
-  for (const match of html.matchAll(ANCHOR)) {
-    const href = match[1];
-    if (href !== undefined && match[0].includes(PMI_TITLE_KEYWORD)) return href;
-  }
-  return undefined;
+  return findReleaseHref(html, PMI_TITLE_KEYWORD);
 }
 
 /**
@@ -151,6 +164,142 @@ export function parsePmiArticle(html: string, sourceUrl: string): PmiPayload {
     nonManufacturing,
     composite,
     ...tiersOf(text),
+    sourceUrl,
+  };
+}
+
+/** 「上涨 / 下降 / 持平」+ 可选数值；`持平` 时上游不写百分数。 */
+const CHANGE = String.raw`(上涨|下降|持平)(?:${PCT})?`;
+
+/**
+ * 把「上涨 0.7% / 下降 2.9% / 持平」折成带符号的数。
+ *
+ * 返回 null 表示这句里没有这个口径（版式变了或这一期没披露），由调用方决定是否
+ * 当作错误 —— CPI 的分项在缺少时是 null，不编 0。
+ * @param part - 已经切好的句子片段。
+ * @param pattern - 以 {@link CHANGE} 结尾的正则；捕获组 1 是方向、2 是数值。
+ * @returns 带符号的百分数；没命中时 null。
+ */
+function changeOf(part: string, pattern: RegExp): number | null {
+  const match = pattern.exec(part);
+  if (match === null) return null;
+  if (match[1] === '持平') return 0;
+  const value = match[2] === undefined ? undefined : Number(match[2]);
+  if (value === undefined || !Number.isFinite(value)) return null;
+  return match[1] === '下降' ? -value : value;
+}
+
+/**
+ * 取 `start` 到 `end` 之间的片段；`end` 在前方时截到结尾。
+ * @param text - 整段正文（已删空白）。
+ * @param start - 起始关键词。
+ * @param end - 结束关键词。
+ * @returns 片段；`start` 不存在时为空串。
+ */
+function sliceBetween(text: string, start: string, end: string): string {
+  const at = text.indexOf(start);
+  if (at < 0) return '';
+  const stop = text.indexOf(end, at + start.length);
+  return stop < 0 ? text.slice(at) : text.slice(at, stop);
+}
+
+/**
+ * 「1—M月平均」那句里的某个口径。
+ * @param text - 正文。
+ * @param label - 例如 `全国居民消费价格` / `工业生产者出厂价格`。
+ * @returns 带符号的百分数；没有这句时 null。
+ */
+function averageOf(text: string, label: string): number | null {
+  const at = text.indexOf('月平均');
+  if (at < 0) return null;
+  const stop = text.indexOf('。', at);
+  const part = stop < 0 ? text.slice(at) : text.slice(at, stop);
+  return changeOf(part, new RegExp(`${label}比上年同期${CHANGE}`));
+}
+
+/**
+ * 解析一篇 CPI 文章。
+ *
+ * 同比与环比**必须分开切**：同一个「食品价格」在两段里数值不同，混着找会拿到前一
+ * 段的数。切法是用「全国居民消费价格同比 / 环比」两句各自的起点，到下一段标题为止。
+ * 同比与环比缺一个就抛 —— 折成 null 会让调用方以为这一期没发布。
+ * @param html - 文章页。
+ * @param sourceUrl - 文章地址（进载荷）。
+ * @returns 最新一期 CPI。
+ * @throws NbsError `upstream-error` 当正文为空或两个主口径读不到。
+ */
+export function parseCpiArticle(html: string, sourceUrl: string): CpiPayload {
+  const text = textOf(html);
+  if (text === '') throw new NbsError('upstream-error', '统计局 CPI 文章正文为空。');
+
+  const yoyPart = sliceBetween(text, '全国居民消费价格同比', '全国居民消费价格环比');
+  const momPart = sliceBetween(text, '全国居民消费价格环比', '一、');
+
+  const yoy = changeOf(yoyPart, new RegExp(`全国居民消费价格同比${CHANGE}`));
+  const mom = changeOf(momPart, new RegExp(`全国居民消费价格环比${CHANGE}`));
+  if (yoy === null || mom === null) {
+    throw new NbsError(
+      'upstream-error',
+      '统计局 CPI 文章里读不到全国居民消费价格的同比 / 环比，版式可能变了。',
+    );
+  }
+
+  // 分项只在同比段里取：环比段的同一个词是另一个数。
+  return {
+    period: periodOf(text),
+    yoy,
+    mom,
+    urbanYoy: changeOf(yoyPart, new RegExp(`城市${CHANGE}`)),
+    ruralYoy: changeOf(yoyPart, new RegExp(`农村${CHANGE}`)),
+    foodYoy: changeOf(yoyPart, new RegExp(`(?<!非)食品价格${CHANGE}`)),
+    nonFoodYoy: changeOf(yoyPart, new RegExp(`非食品价格${CHANGE}`)),
+    consumerYoy: changeOf(yoyPart, new RegExp(`消费品价格${CHANGE}`)),
+    serviceYoy: changeOf(yoyPart, new RegExp(`服务价格${CHANGE}`)),
+    averageYoy: averageOf(text, '全国居民消费价格'),
+    sourceUrl,
+  };
+}
+
+/**
+ * 解析一篇 PPI 文章。
+ *
+ * 出厂价与购进价是两行不同的数：`工业生产者购进价格(?:比上年同期)?` 不会误中
+ * 「购进价格同比…」那句（中间隔着「同比」）。出厂价的同比 / 环比缺一个就抛。
+ * @param html - 文章页。
+ * @param sourceUrl - 文章地址（进载荷）。
+ * @returns 最新一期 PPI。
+ * @throws NbsError `upstream-error` 当正文为空或出厂价的同比 / 环比读不到。
+ */
+export function parsePpiArticle(html: string, sourceUrl: string): PpiPayload {
+  const text = textOf(html);
+  if (text === '') throw new NbsError('upstream-error', '统计局 PPI 文章正文为空。');
+
+  const lead = sliceBetween(text, '全国工业生产者出厂价格同比', '一、');
+  const exFactoryYoy = changeOf(lead, new RegExp(`全国工业生产者出厂价格同比${CHANGE}`));
+  const exFactoryMom = changeOf(lead, new RegExp(`全国工业生产者出厂价格同比[^。]*?环比${CHANGE}`));
+  if (exFactoryYoy === null || exFactoryMom === null) {
+    throw new NbsError(
+      'upstream-error',
+      '统计局 PPI 文章里读不到出厂价格的同比 / 环比，版式可能变了。',
+    );
+  }
+
+  return {
+    period: periodOf(text),
+    exFactoryYoy,
+    exFactoryMom,
+    purchaseYoy: changeOf(lead, new RegExp(`工业生产者购进价格同比${CHANGE}`)),
+    purchaseMom: changeOf(lead, new RegExp(`工业生产者购进价格同比[^。]*?环比${CHANGE}`)),
+    averageExFactoryYoy: averageOf(text, '工业生产者出厂价格'),
+    averagePurchaseYoy: changeOf(
+      (() => {
+        const at = text.indexOf('月平均');
+        if (at < 0) return '';
+        const stop = text.indexOf('。', at);
+        return stop < 0 ? text.slice(at) : text.slice(at, stop);
+      })(),
+      new RegExp(`工业生产者购进价格(?:比上年同期)?${CHANGE}`),
+    ),
     sourceUrl,
   };
 }

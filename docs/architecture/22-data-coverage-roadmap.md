@@ -155,7 +155,7 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 | 8 打板 | 东财 `limit-pools`（涨停/炸板/跌停/昨涨停四池）；同花顺 `limit-up`（涨停/跌停/炸板计数） | 连板梯队与炸板率这类情绪指标要前端派生，没有现成 dataset |
 | 9 ETF 期权 | 新浪 `option-chain`（T 型报价 + Delta/Gamma/Theta/Vega/IV，可点名月份或一次取前 8 个月） | 单合约历史 |
 | 10 舆情 | 巨潮 `irm`（深市）；`sse:e-interaction`（沪市）；同花顺 `hot-list`；东财 `hot-rank` | 雪球/股吧 |
-| 11 宏观利率 | 东财 `lpr` / `calendar`；`chinabond:yield-curve` / `chinamoney:repo-fixing` / `pbc:social-financing` / `nbs:pmi`；Fed / ECB / BIS / WorldBank | — |
+| 11 宏观利率 | 东财 `lpr` / `calendar`；`chinabond:yield-curve` / `chinamoney:repo-fixing` / `pbc:social-financing` / `nbs:pmi` / `nbs:cpi` / `nbs:ppi`；Fed / ECB / BIS / WorldBank | SHIBOR、人民币中间价、M2（三个源的上游参数/形态还要实测） |
 | 12 指数日历 | 中证/国证成分与估值（`cnindex`）；理杏仁 `index-*`；东财 `index-constituents`；新浪 `index-constituents`；`szse:trading-calendar`（官方整月，运行时）；`tencent` 的休市日数据文件 + 生成脚本 | 半日市 |
 | 13 期货 | 四家交易所（cffex/shfe/ine/czce）+ `gfex` 的日行情 / 期权 / 持仓排名；`sge:spot`；`sina.futures` 24 个连续合约；CFTC COT | 大商所官方日行情（上游 412）；单合约日线**序列**（只有横截面，一年 250 次请求） |
 | 14 事件 | 东财 `earnings-forecast` / `institution-survey` / `holder-trades` / `buyback` / `lockup` / `ipo-calendar` / `pledge`；理杏仁 | — |

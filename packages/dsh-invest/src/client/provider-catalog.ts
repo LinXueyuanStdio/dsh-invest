@@ -616,12 +616,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   },
   {
     package: 'dsh-invest-provider-nbs',
-    title: { zh: '国家统计局 PMI', en: 'NBS PMI' },
+    title: { zh: '国家统计局月度数据', en: 'NBS monthly data' },
     group: 'macro',
     order: 80,
     chips: ['snapshot'],
-    summary: { zh: '制造业 / 非制造业 / 综合 PMI 与分档；免 Key。', en: 'Manufacturing, non-manufacturing and composite PMI with size buckets; no key needed.' },
-    coverage: { zh: '最新一期 PMI（50 为荣枯线），另含大 / 中 / 小型企业分档', en: 'The latest PMI print (50 is the break-even line) plus large, medium and small enterprise buckets' },
+    summary: { zh: 'PMI、CPI、PPI 的最新一期；免 Key。', en: "The latest PMI, CPI and PPI; no key needed." },
+    coverage: { zh: '最新一期 PMI（50 为荣枯线）与大 / 中 / 小型企业分档；CPI 的全国同比 / 环比与城市/农村/食品/非食品分项；PPI 出厂价与购进价', en: 'The latest PMI (50 is the break-even line) with size buckets, CPI headline and category YoY, and PPI ex-factory and purchase prices' },
     docs: `${REPO}/integrations/dsh-invest-provider-nbs`,
   },
 ];
