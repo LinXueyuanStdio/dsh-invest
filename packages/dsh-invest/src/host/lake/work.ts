@@ -240,16 +240,10 @@ function missingSegments(
   range: { from: number; to: number },
   mergeClosedGaps: boolean,
 ): Segment[] {
-  /*
-   * unknown 也要排：它表示「覆盖解析不出来」，不是「已经覆盖」。跳过 unknown
-   * 会让一条尾巴（tail 写进 part 索引之前的窗口）永远没有 work，settle 又因为
-   * unknown 不通过 —— 任务卡在 90% 不动（e2e 的 ccxt 1h 实测）。
-   */
-  const fetchable = (status: string): boolean => status === 'missing' || status === 'unknown';
   if (!mergeClosedGaps) {
     return clipSegments(
       segments
-        .filter((segment) => fetchable(segment.status))
+        .filter((segment) => segment.status === 'missing')
         .map((segment): Segment => [segment.from, segment.to]),
       range,
     );
@@ -258,7 +252,7 @@ function missingSegments(
   const merged: Segment[] = [];
   let index = 0;
   while (index < sorted.length) {
-    if (!fetchable(sorted[index]!.status)) {
+    if (sorted[index]!.status !== 'missing') {
       index += 1;
       continue;
     }
@@ -268,7 +262,7 @@ function missingSegments(
     for (;;) {
       let cursor = next;
       while (cursor < sorted.length && sorted[cursor]!.status === 'closed') cursor += 1;
-      if (cursor < sorted.length && fetchable(sorted[cursor]!.status)) {
+      if (cursor < sorted.length && sorted[cursor]!.status === 'missing') {
         to = sorted[cursor]!.to;
         next = cursor + 1;
       } else {
