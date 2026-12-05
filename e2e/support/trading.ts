@@ -363,15 +363,15 @@ async function openManageWorkspace(page: Page): Promise<void> {
 }
 
 /** 创建一个 Strategy。 */
-export async function createStrategy(page: Page, id = unique('e2e-pf'), name = 'E2E Strategy'): Promise<string> {
+export async function createStrategy(page: Page, id = unique('e2e-pf'), name = 'E2E Strategy', allowlist = 'BTC/USDT', maxOrder = '100000'): Promise<string> {
   await openManageWorkspace(page);
   await expect(page.getByTestId('strategy-id')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('strategy-id').fill(id);
   await page.getByTestId('strategy-name').fill(name);
   // 单笔上限要容得下故事里的市价单（默认 100 会把 0.01 BTC 挡掉）；故事共享同一个
   // 工作区，所以用面板随手单同款的 100_000。
-  await page.getByTestId('strategy-max-order').fill('100000');
-  await page.getByTestId('strategy-allowlist').fill('BTC/USDT');
+  await page.getByTestId('strategy-max-order').fill(maxOrder);
+  await page.getByTestId('strategy-allowlist').fill(allowlist);
   await page.getByTestId('strategy-create').click();
   await expect(page.locator('li.dsh-invest-trade-session').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return id;
