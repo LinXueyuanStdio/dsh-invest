@@ -132,7 +132,12 @@ function stringsOf(value: unknown): string[] | undefined {
   return value as string[];
 }
 
-/** 取 `instrumentId` 的 venue 段(小写);没有冒号时返回空串。 */
+/**
+ * 取 `instrumentId` 的 venue 段;没有 venue 段时返回空串。
+ *
+ * 不 import 核心的解析器：子插件的产物只允许 `import type` 核心（`dsh-invest/client`
+ * 除外），运行期 import 会被 build 自检拦下。等动作入参带上结构化标的再删这里。
+ */
 function venueOfInstrument(instrumentId: string): string {
   const colon = instrumentId.indexOf(':');
   if (colon <= 0) return '';
