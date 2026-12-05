@@ -72,6 +72,7 @@ import { targetEnd, targetStart } from './work.ts';
 import { seriesIdOf } from './paths.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
+import { wireSymbolOf } from './symbol-wire.ts';
 
 /** Intent 的投影状态。 */
 export type IntentState = 'queued' | 'running' | 'paused' | 'blocked' | 'failed' | 'done' | 'live';
@@ -911,9 +912,10 @@ function copyTarget(target: Target): Target {
 }
 
 function copySelector(selector: Selector): Selector {
+  // wire 视图给原始写法；Intent 里存的是湖内路径安全写法。
   return {
     kind: selector.kind,
-    symbols: [...selector.symbols],
+    symbols: selector.symbols.map(wireSymbolOf),
     ...(selector.rank === undefined ? {} : { rank: selector.rank }),
     frozen: selector.frozen,
     ...(selector.resolvedAt === undefined ? {} : { resolvedAt: selector.resolvedAt }),

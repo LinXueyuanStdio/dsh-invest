@@ -44,6 +44,7 @@ import type { Market } from './market.ts';
 import { marketTypeMatches } from './market-type.ts';
 import { projectIntent, type AttemptSummary, type BlockedReason, type IntentState, type IntentView, type SeriesView } from './projections.ts';
 import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
+import { lakeSymbolOf, wireSymbolOf } from './symbol-wire.ts';
 import { seriesKeyOf } from './paths.ts';
 import { resolveCoverageWithSummary } from './coverage.ts';
 import { clipSegments, subtractSegments } from './segments.ts';
@@ -573,6 +574,15 @@ function withBlockedBy(args: {
     if (ids.length === 0) return row;
     return { ...row, blockedBy: [...new Set(ids)] };
   });
+}
+
+/** 序列行出 HTTP 前把湖内编码的 symbol 解回原始写法。 */
+function wireSeriesRow(row: SeriesView): SeriesView {
+  return { ...row, symbol: wireSymbolOf(row.symbol) };
+}
+
+function wireSeries(rows: readonly SeriesView[]): readonly SeriesView[] {
+  return rows.map(wireSeriesRow);
 }
 
 /**
@@ -1169,7 +1179,8 @@ async function handleCreate(
   }
   let symbols: readonly string[];
   if (requested.kind === 'list') {
-    symbols = requested.symbols;
+    // body 里是原始写法（ccxt 的 `BTC/USDT`），进 Intent 前落成湖的路径安全写法。
+    symbols = requested.symbols.map(lakeSymbolOf);
   } else {
     try {
       symbols = await deps.resolveSeries({ venue, marketType, selector: requested });
@@ -1373,7 +1384,8 @@ export async function handleLakeRoute(
         return true;
       }
       const queried = query.get('symbol');
-      const filtered = queried === null ? symbols : symbols.filter((symbol) => symbol === queried);
+      const wanted = queried === null ? undefined : lakeSymbolOf(queried);
+      const filtered = wanted === undefined ? symbols : symbols.filter((symbol) => symbol === wanted);
       const page = pageSymbols(filtered, cursor, limit);
       const resolved = await deps.seriesForIntent(intent, {
         symbols: page.page,
@@ -1393,7 +1405,8 @@ export async function handleLakeRoute(
       }
       const venue = query.get('venue') ?? undefined;
       const marketType = query.get('marketType') ?? undefined;
-      const symbol = query.get('symbol') ?? undefined;
+      const rawSymbol = query.get('symbol');
+      const symbol = rawSymbol === null || rawSymbol === '' ? undefined : lakeSymbolOf(rawSymbol);
       const cached = await deps.listSeries({
         ...(venue === undefined ? {} : { venue }),
         ...(symbol === undefined ? {} : { symbol }),
@@ -1419,7 +1432,7 @@ export async function handleLakeRoute(
     const buckets = bucketAttempts(attempts);
     sendJson(res, 200, {
       ...envelopeOf(deps, file.revision),
-      series: withBlockedBy({
+      series: wireSeries(withBlockedBy({
         rows,
         intents,
         attemptsBySeries: buckets.bySeries,
@@ -1427,7 +1440,7 @@ export async function handleLakeRoute(
         completions,
         market: deps.market,
         now,
-      }),
+      })),
       nextCursor,
     });
     return true;
@@ -1451,7 +1464,7 @@ export async function handleLakeRoute(
       if (venue !== undefined && marketType !== undefined && symbol !== undefined
         && kind !== undefined && tf !== undefined) {
         // 结构化优先：五段身份已经分开，不再让调用方拼 seriesId。
-        key = parseSeriesId([venue, marketType, symbol, kind, tf].join(':'));
+        key = parseSeriesId([venue, marketType, lakeSymbolOf(symbol), kind, tf].join(':'));
       } else if (seriesId !== undefined) {
         key = parseSeriesId(seriesId);
       }
@@ -1488,7 +1501,7 @@ export async function handleLakeRoute(
       market: deps.market,
       now: deps.now(),
     });
-    sendJson(res, 200, { ...envelopeOf(deps, file.revision), series: tagged });
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), series: wireSeriesRow(tagged!) });
     return true;
   }
 
@@ -1712,7 +1725,7 @@ export async function handleLakeRoute(
     const cursor = query.get('cursor');
     const limit = symbolsLimitOf(query.get('limit'));
     const file = await deps.intents.read();
-    let symbols = await symbolsOfMarket(deps, venue, marketType);
+    let symbols = (await symbolsOfMarket(deps, venue, marketType)).map(wireSymbolOf);
     if (q !== '') symbols = symbols.filter((symbol) => symbol.toLowerCase().includes(q));
 
     // 只有市场真的提供了成交量才按量排；否则如实在响应里回报实际生效的顺序。
@@ -1767,7 +1780,8 @@ export async function handleLakeRoute(
       sendError(res, 400, 'bad-request', '需要 venue 与 marketType。');
       return true;
     }
-    const symbol = query.get('symbol');
+    const rawSymbol = query.get('symbol');
+    const symbol = rawSymbol === null || rawSymbol === '' ? null : lakeSymbolOf(rawSymbol);
     const kind = query.get('kind');
     if (kind !== null && kind !== '' && !(DATA_KINDS as readonly string[]).includes(kind)) {
       sendError(res, 400, 'bad-request', `未知 kind "${kind}"。`);
@@ -1779,9 +1793,10 @@ export async function handleLakeRoute(
       return true;
     }
     const rows = await readChecks(deps.root, market);
-    const checks = rows.filter((row) => (symbol === null || symbol === '' || row.symbol === symbol)
+    const checks = rows.filter((row) => (symbol === null || row.symbol === symbol)
       && (kind === null || kind === '' || row.kind === kind)
-      && (verified === null || verified === '' || row.verified === (verified === 'true')));
+      && (verified === null || verified === '' || row.verified === (verified === 'true')))
+      .map((row) => ({ ...row, symbol: wireSymbolOf(row.symbol) }));
     sendJson(res, 200, { ...csvEnvelopeOf(deps), checks });
     return true;
   }
@@ -1800,15 +1815,16 @@ export async function handleLakeRoute(
       );
       return true;
     }
+    const stored = { ...row, symbol: lakeSymbolOf(row.symbol) };
     try {
-      await upsertCheck(deps.root, row);
+      await upsertCheck(deps.root, stored);
     } catch (error) {
       // 校验已在上面的形状检查里做过；走到这里说明字段在落盘前被拒（如含换行）——
       // 那仍然是「你给的这一行不合法」，不是 500。
       sendError(res, 400, 'bad-check', messageOf(error));
       return true;
     }
-    sendJson(res, 200, { ...csvEnvelopeOf(deps), check: { ...row, seriesPath: seriesPathOf(row) } });
+    sendJson(res, 200, { ...csvEnvelopeOf(deps), check: { ...row, seriesPath: seriesPathOf(stored) } });
     return true;
   }
 
@@ -2438,7 +2454,8 @@ export async function handleLakeRoute(
     if (readOnlyGuard(deps, res)) return true;
     const venue = safeDecode(symbolAction[1]!);
     const marketType = safeDecode(symbolAction[2]!);
-    const symbol = safeDecode(symbolAction[3]!);
+    // 路径上是原始写法（URL 编码过），Suppression 与 Intent 一样按湖内写法对齐。
+    const symbol = lakeSymbolOf(safeDecode(symbolAction[3]!));
     const paused = symbolAction[4] === 'pause';
     const now = deps.now();
     await deps.suppressions.set({ kind: 'symbol', venue, marketType, symbol }, paused, now);

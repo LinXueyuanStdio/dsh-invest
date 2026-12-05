@@ -10,6 +10,7 @@ import type { HttpRequestLike as LakeRequestLike, HttpResponseLike as LakeRespon
 import { appendAttempt, appendRetry, readAttempts } from '../../../src/host/lake/attempts.ts';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { readCompletions, removeCompletion, setCompletion } from '../../../src/host/lake/completions.ts';
+import { readChecks } from '../../../src/host/lake/checks.ts';
 import type { InstrumentFile } from '../../../src/host/lake/instrument.ts';
 import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/intents.ts';
 import { createMarket } from '../../../src/host/lake/market.ts';
@@ -1574,5 +1575,104 @@ describe('download.* 动作', () => {
     })).rejects.toMatchObject({ code: 'read-only' });
     await expect(registry.get('download.list')!.run({})).resolves.toMatchObject({ intents: [] });
     dispose();
+  });
+});
+
+describe('symbol wire：HTTP 收原始写法，湖内存编码写法', () => {
+  it('/markets/:venue/:marketType/symbols 返回原始写法，q 按原始写法过滤', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const instrument = (symbol: string) => ({
+      schemaVersion: 1 as const, instrumentId: `ccxt.okx:spot:${symbol}`, venue: 'ccxt.okx', marketType: 'spot',
+      symbol, status: 'TRADING', listings: [{ validFrom: 0 }],
+    });
+    cache.replaceInstruments([instrument('BTC%2FUSDT'), instrument('ETH%2FUSDT')], NOW);
+    const market = createMarket({ venue: 'ccxt.okx', marketType: 'spot', kinds: ['trade'], timeframes: ['5m'], calendar: ALWAYS_OPEN_CALENDAR });
+    const deps = lakeDeps(root, cache, { market: (venue, marketType) => (venue === 'ccxt.okx' ? market : undefined) });
+
+    const all = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/markets/ccxt.okx/spot/symbols'), all, '/lake/markets/ccxt.okx/spot/symbols', deps);
+    expect(JSON.parse(all.body).symbols).toEqual(['BTC/USDT', 'ETH/USDT']);
+
+    const search = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/markets/ccxt.okx/spot/symbols?q=BTC%2FUSDT'), search, '/lake/markets/ccxt.okx/spot/symbols', deps);
+    const body = JSON.parse(search.body);
+    expect(body.symbols).toEqual(['BTC/USDT']);
+    expect(body.total).toBe(1);
+  });
+
+  it('建 Intent 收原始写法，存编码写法，回执再解回原始写法', async () => {
+    const root = await freshRoot();
+    const created = fakeRes();
+    await handleLakeRoute(
+      req('POST', '/lake/downloads/static', JSON.stringify(createBody({
+        selector: { kind: 'list', symbols: ['BTC/USDT'] },
+        to: NOW - HOUR,
+      }))),
+      created,
+      '/lake/downloads/static',
+      storeDeps(root),
+    );
+    expect(created.status).toBe(202);
+    const intent = (await readIntents(root)).intents[0]!;
+    expect(intent.selector.symbols).toEqual(['BTC%2FUSDT']);
+    expect(JSON.parse(created.body).intent.selector.symbols).toEqual(['BTC/USDT']);
+  });
+
+  it('/series 按原始写法过滤，行上返回原始写法', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const created = fakeRes();
+    await handleLakeRoute(
+      req('POST', '/lake/downloads/static', JSON.stringify(createBody({
+        selector: { kind: 'list', symbols: ['BTC/USDT'] },
+        to: NOW - HOUR,
+      }))),
+      created,
+      '/lake/downloads/static',
+      storeDeps(root),
+    );
+    const id = JSON.parse(created.body).intent.id as string;
+    await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'BTC%2FUSDT', kind: 'trade', tf: '5m' }, [
+      bar(NOW - 2 * DAY, 1, 2, 0.5, 1.5),
+      bar(NOW - DAY, 1.5, 3, 1, 2),
+    ]);
+    const res = fakeRes();
+    await handleLakeRoute(req('GET', `/lake/series?intentId=${id}&symbol=${encodeURIComponent('BTC/USDT')}`), res, '/lake/series', lakeDeps(root, cache));
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.series).toHaveLength(1);
+    expect(body.series[0].symbol).toBe('BTC/USDT');
+    expect(body.series[0].seriesId).toContain('BTC%2FUSDT');
+  });
+
+  it('缺口台账收/回原始写法，落盘仍是编码写法', async () => {
+    const root = await freshRoot();
+    const post = fakeRes();
+    await handleLakeRoute(
+      req('POST', '/lake/missing-checks', JSON.stringify({
+        venue: 'binance', marketType: 'usdm', symbol: 'BTC/USDT', kind: 'trade', timeframe: '5m',
+        from: NOW - DAY, to: NOW, verified: true, reasonType: 'no-data', reason: '窗口按交易日历休市',
+      })),
+      post,
+      '/lake/missing-checks',
+      storeDeps(root),
+    );
+    expect(post.status).toBe(200);
+    const check = JSON.parse(post.body).check as { symbol: string; seriesPath: string };
+    expect(check.symbol).toBe('BTC/USDT');
+    expect(check.seriesPath).toContain('BTC%2FUSDT');
+    expect((await readChecks(root, { venue: 'binance', marketType: 'usdm' }))[0]?.symbol).toBe('BTC%2FUSDT');
+
+    const get = fakeRes();
+    await handleLakeRoute(
+      req('GET', '/lake/missing-checks?venue=binance&marketType=usdm&symbol=BTC%2FUSDT'),
+      get,
+      '/lake/missing-checks',
+      storeDeps(root),
+    );
+    const rows = JSON.parse(get.body).checks as readonly { symbol: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.symbol).toBe('BTC/USDT');
   });
 });
