@@ -126,8 +126,8 @@ describe('STYLE_TEXT', () => {
     expect(touch).toMatch(/\.dsh-invest-layout-custom \{\s*grid-template-columns: repeat\(4, 40px\);/);
   });
 
-  test('导航按钮无卡片背景，选中只换字色；fill 由 icon 工厂给，不走 CSS', () => {
-    // 亮色主题的 bg-layer-* 是纯白；导航条用模块底色托出（半透明玻璃），但按钮本身不画背景。
+  test('导航按钮无卡片背景，选中只换字色；底部横栏是贴边平面栏，不是卡片', () => {
+    // 亮色主题的 bg-layer-* 是纯白；竖栏用模块底色托出（半透明玻璃），但按钮本身不画背景。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?background: color-mix\(in srgb, var\(--dsw-alias-bg-module-platform/);
     // 必须有模糊回退：没有 backdrop-filter 的内核上单靠 88% 上色仍要压住下面的内容。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?-webkit-backdrop-filter: blur\(/);
@@ -140,12 +140,20 @@ describe('STYLE_TEXT', () => {
     expect(activeBlock).not.toContain('background');
     // 不能用 CSS 去覆盖第三方图标的 fill；选中态的实心由 icon(size, 'fill') 自己给。
     expect(STYLE_TEXT).not.toContain('.dsh-invest-nav-item[aria-current="page"] .dsh-invest-nav-icon svg');
-    // 底部横排与竖排共用同一套玻璃底，只是换成离底边 8px 的横胶囊。
+    /*
+     * 窄档的底部横栏贴边、平面：没有圆角/描边/落影/毛玻璃，只有一条分隔线与页面底色。
+     * 浮起的胶囊卡片会在窄屏上成为视觉焦点（内容只有一条缝，它却占一大块）。
+     */
     const bottomBlock = STYLE_TEXT.match(/\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{([\s\S]*?)\}/)?.[1] ?? '';
-    expect(bottomBlock).toContain('right: 8px');
-    expect(bottomBlock).toContain('left: 8px');
-    expect(bottomBlock).toContain('border-radius: 16px');
+    expect(bottomBlock).toContain('right: 0');
+    expect(bottomBlock).toContain('left: 0');
+    expect(bottomBlock).toContain('bottom: 0');
     expect(bottomBlock).toContain('transform: none');
+    expect(bottomBlock).toContain('border-radius: 0');
+    expect(bottomBlock).toContain('box-shadow: none');
+    expect(bottomBlock).toContain('backdrop-filter: none');
+    expect(bottomBlock).toContain('border-top: 1px solid');
+    expect(bottomBlock).toContain('background: var(--dsw-alias-bg-base');
   });
 
   test('一级导航:宽档左侧竖排、窄档底部横排,触控目标够大', () => {

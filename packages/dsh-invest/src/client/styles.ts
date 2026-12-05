@@ -626,25 +626,35 @@ const CSS = `
 }
 
 /*
- * 窄档：导航条翻到底部。横栏同样是浮层，页面最后一段要自己留出
- * --dsh-invest-nav-inset-bottom（含胶囊离窗口底边的间距与安全区）。
+ * 窄档：导航条翻到底部，做成贴着面板底边的平面横栏。
+ *
+ * 不做浮起的胶囊卡片：窄屏上页面内容本来就只有一条缝，圆角 + 描边 + 落影 + 毛玻璃
+ * 会让导航变成屏幕上最亮的一块，把注意力从内容抢走。这里只留一条 1px 分隔线和一层
+ * 页面底色 —— 它仍是盖在页面之上的浮层（不占布局），但视觉上属于面板边缘。
+ * 页面最后一段照旧让出 --dsh-invest-nav-inset-bottom（现在等于整条栏的高度）。
  */
 .dsh-invest-app[data-layout="bottom"] .dsh-invest-nav {
   top: auto;
-  right: 8px;
-  bottom: max(8px, env(safe-area-inset-bottom));
-  left: 8px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   transform: none;
   flex-direction: row;
   align-items: stretch;
   /* 竖栏的垂直居中是宽档的事；横排从左边排起，溢出时也从头滚。 */
   justify-content: flex-start;
   width: auto;
-  min-height: 56px;
+  min-height: 52px;
   max-height: none;
-  padding: 4px;
-  border-radius: 16px;
-  box-shadow: 0 -2px 24px -14px rgba(15, 23, 42, 0.24), 0 8px 24px -16px rgba(15, 23, 42, 0.16);
+  /* 安全区一起吃掉：底色要铺到 home indicator 下面，不在栏下留一条窗底色。 */
+  padding: 0 0 env(safe-area-inset-bottom);
+  border: 0;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  border-radius: 0;
+  background: var(--dsw-alias-bg-base, #fff);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
   overflow-x: auto;
   overflow-y: hidden;
 }

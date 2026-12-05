@@ -43,6 +43,8 @@ interface MobileFacts {
   readonly rootOverflowX: number;
   readonly navLayout: string | null;
   readonly navDirection: string;
+  readonly navRadius: string;
+  readonly navShadow: string;
   readonly nav: Rect | null;
   readonly app: Rect | null;
   readonly navItems: readonly NavItemFacts[];
@@ -74,6 +76,8 @@ async function factsOf(page: Page): Promise<MobileFacts> {
       rootOverflowX: root === null ? 0 : root.scrollWidth - root.clientWidth,
       navLayout: appEl?.getAttribute('data-layout') ?? null,
       navDirection: navEl === null ? '' : getComputedStyle(navEl).flexDirection,
+      navRadius: navEl === null ? '' : getComputedStyle(navEl).borderRadius,
+      navShadow: navEl === null ? '' : getComputedStyle(navEl).boxShadow,
       nav: rect('.dsh-invest-nav'),
       app: rect('.dsh-invest-app'),
       navItems: [...document.querySelectorAll<HTMLElement>('.dsh-invest-nav-item')].map((el) => {
@@ -144,14 +148,14 @@ test.describe('图表的手机 chrome', () => {
     for (let index = 1; index < phone.navItems.length; index += 1) {
       expect(phone.navItems[index]!.centerX).toBeGreaterThan(phone.navItems[index - 1]!.centerX);
     }
-    // 导航是浮在页面底部的胶囊：离底边与左右边各有一小段间距，而不是挤在顶部。
+    // 导航贴着面板底边的平面横栏：不是浮起的胶囊卡片，也不留左右外边距。
     expect(phone.nav).not.toBeNull();
     expect(phone.app).not.toBeNull();
-    const bottomGap = phone.app!.bottom - phone.nav!.bottom;
-    expect(bottomGap).toBeGreaterThanOrEqual(4);
-    expect(bottomGap).toBeLessThanOrEqual(60);
-    expect(phone.nav!.x - phone.app!.x).toBeGreaterThanOrEqual(4);
-    expect(phone.app!.right - phone.nav!.right).toBeGreaterThanOrEqual(4);
+    expect(phone.nav!.bottom).toBeCloseTo(phone.app!.bottom, 0);
+    expect(phone.nav!.x).toBeCloseTo(phone.app!.x, 0);
+    expect(phone.app!.right - phone.nav!.right).toBeLessThanOrEqual(1);
+    expect(phone.navRadius).toBe('0px');
+    expect(phone.navShadow).toBe('none');
     expect(phone.nav!.y).toBeGreaterThan(phone.app!.y + phone.app!.h / 2);
     // 设置按钮还在（图表页自己的动作），触控目标 40px。
     expect(phone.settings).not.toBeNull();
