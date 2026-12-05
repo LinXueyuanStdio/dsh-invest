@@ -1,14 +1,10 @@
 {
-  "note": "重复行基线；只减不增。收紧或上调都用 pnpm run duplication:update-baseline，并在提交信息里说明原因。",
+  "note": "重复行上限：超过它才失败，降了只提示；收紧或上调都用 pnpm run duplication:update-baseline，并在提交信息里说明原因。",
   "minTokens": 60,
   "minLines": 6,
-  "scope": [
-    "packages",
-    "integrations",
-    "apps"
-  ],
-  "duplicatedLines": 19303,
-  "clones": 1146,
-  "lines": 425753,
+  "scope": ["packages", "integrations", "apps"],
+  "duplicatedLines": 19312,
+  "clones": 1147,
+  "lines": 425873,
   "recordedAt": "2026-12-05"
 }

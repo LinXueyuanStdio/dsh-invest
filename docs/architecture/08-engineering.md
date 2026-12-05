@@ -153,8 +153,9 @@ pnpm run check:all                       # 根；顺序不能换
 
 `lint` / `duplication` 在这条链、本地与单独的 `.github/workflows/lint.yml` 上跑；
 `ci.yml` 刻意不跑源码卫生那一族（见该 workflow 顶部注释），主 CI 的判据仍是
-「构建得出来、装得上、加载得起来、行为对不对」。两条基线都按「只减不增」维护 —— 修复或删除后跑
-`pnpm run lint:update-baseline` / `pnpm run duplication:update-baseline`。
+「构建得出来、装得上、加载得起来、行为对不对」。lint 基线只减不增（修复后跑
+`pnpm run lint:update-baseline` 收紧）；duplication 基线是**上限**：涨了失败，降了只提示，
+想收紧时跑 `pnpm run duplication:update-baseline`。
 
 **没有覆盖率门**：`coverage` 脚本、vitest 的 `thresholds`、`@vitest/coverage-v8` 与 CI 的那一步
 整条移除 —— 阈值一旦从「新代码必须有用例」变成「每一行都必须被执行」，剩下的只有为达标

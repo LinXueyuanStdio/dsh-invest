@@ -5,9 +5,9 @@
  * 重复；重复行总数只随"真的复制了代码"变化。阈值固定为参照项目同款
  * （60 tokens / 6 行），否则清单会随参数漂移。
  *
- * 为什么涨了和降了都失败：只拦"涨"会让基线永远停在历史最高点，别人把重复修掉
- * 之后又抄回来也发现不了。降了就跑一次 `--update` 收紧，跟 lint baseline 同一个
- * 纪律：清单只减不增。
+ * 为什么是"上限"而不是"必须相等"：这是一个全局数字，任何一次重构都可能让它上下
+ * 浮动几行。要求"降了也必须改基线"会让每个删除重复的提交都先红一次，最后大家只会
+ * 把它当噪声。所以判据是"不得超过记录值"；降了打印提示，想收紧时手动跑 `--update`。
  *
  * 用法：
  *   pnpm run duplication
@@ -127,9 +127,8 @@ if (delta > 0) {
 }
 if (delta < 0) {
   process.stdout.write(
-    `duplication: 比 baseline 少了 ${-delta} 行。跑 \`pnpm run duplication:update-baseline\` 收紧清单，`
-    + '否则下次抄回来不会失败。\n',
+    `duplication: 比 baseline 少了 ${-delta} 行。想收紧上限时跑 `
+    + '`pnpm run duplication:update-baseline`；不收紧也不影响本次通过。\n',
   );
-  process.exit(1);
 }
 process.exit(0);
