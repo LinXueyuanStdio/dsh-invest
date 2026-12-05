@@ -268,6 +268,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /*
    * 模拟交易管理页的执行器清单：游标分页 + 空闲预取。它可能有 200+ 行，且每行都带
    * 湖覆盖；一次拉全量会把首帧和滚动都变重。策略页本身不读它（enabled 只在管理页打开）。
+   * 只取 paper：管理页的台账只服务本地模拟执行器，live/testnet 会把真正要看的行
+   * 挤出第一页，取回来也会被页面丢掉。
    */
   const executorPageFetcher = useCallback(async (request: ExecutorPageOptions): Promise<ExecutorPageInfo> => {
     if (client === undefined) return { executors: [], hasNext: false };
@@ -275,7 +277,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     // 旧 host 没有分页字段：退回全量，hasNext=false，页面自然只画一页。
     return { executors: await client.listExecutors(), hasNext: false };
   }, [client]);
-  const executorPager = useExecutorPager(executorPageFetcher, { enabled: simulatorOpen, pageSize: 40 });
+  const executorPager = useExecutorPager(executorPageFetcher, { enabled: simulatorOpen, pageSize: 40, mode: 'paper' });
   const [wizard, setWizard] = useState(false);
   /*
    * 免责提示是创建流程的**门**:同一会话只问一次(输入 35)。已确认就直接进向导,
