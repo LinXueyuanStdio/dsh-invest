@@ -183,46 +183,31 @@ export function tickerOfConstituent(row: {
   return undefined;
 }
 
-/** 个股/ETF 的东财 venue + 6 位代码。 */
-export interface EastmoneyStockRef {
-  readonly venue: string;
-  readonly ticker: string;
-}
+/** A 股/场内基金的 6 位代码（可带 sh/sz/bj 前缀）。 */
+const A_SHARE_CODE = /^(?:sh|sz|bj)?\d{6}$/i;
 
 /**
- * 把详情 target 归一到东财股票 secid 需要的 venue/ticker。
+ * 详情 target → A 股数据集的参数。
  *
- * `tencent:sh600519` 与 `tencent:600519` 都要能推；`eastmoney.sh.etf` 复用沪市
- * secid（`1.<code>`），所以统一折成 `eastmoney.sh.stock` / `eastmoney.sz.stock`。
- * @param instrumentId - `venue:ticker`。
- * @returns venue + 6 位代码；不是沪深京股票/ETF 时 undefined。
+ * 只透传 target 自己的 venue/ticker，**不**拼另一个 venue 的 id：交易所轴（沪/深/北）
+ * 是数据提供方的代码规则，由它在数据集里认（`secidOfStock` 用 `venueOfCode`）。
+ * 这里只回答「这只标的看起来是不是 A 股」，用于决定 tab 的提示文案。
+ * @param target - 详情标的（venue + 源侧 ticker）。
+ * @returns 数据集参数；不是 A 股代码时 undefined。
  */
-export function eastmoneyStockOf(instrumentId: string): EastmoneyStockRef | undefined {
-  const text = instrumentId.trim().toLowerCase();
-  const at = text.indexOf(':');
-  const venue = at >= 0 ? text.slice(0, at) : '';
-  let ticker = at >= 0 ? text.slice(at + 1) : text;
-  if (venue === 'tencent') {
-    if (/^\d{6}$/.test(ticker)) {
-      const market = ticker.startsWith('92') ? 'bj' : /^[569]/.test(ticker) ? 'sh' : /^[48]/.test(ticker) ? 'bj' : 'sz';
-      return { venue: `eastmoney.${market}.stock`, ticker };
-    }
-    if (/^(sh|sz|bj)\d{6}$/.test(ticker)) {
-      const prefix = ticker.slice(0, 2);
-      ticker = ticker.slice(2);
-      if (prefix === 'sh') return { venue: 'eastmoney.sh.stock', ticker };
-      if (prefix === 'sz') return { venue: 'eastmoney.sz.stock', ticker };
-      return { venue: 'eastmoney.bj.stock', ticker };
-    }
-  }
-  if (/^eastmoney\.(sh|sz|bj)\.(stock|etf)$/.test(venue) && /^\d{6}$/.test(ticker)) {
-    const market = /^eastmoney\.(sh|sz|bj)\./.exec(venue)?.[1] ?? 'sh';
-    return { venue: `eastmoney.${market}.stock`, ticker };
-  }
-  if (venue === 'eastmoney' && /^\d{6}$/.test(ticker)) {
-    return { venue: ticker.startsWith('6') ? 'eastmoney.sh.stock' : 'eastmoney.sz.stock', ticker };
-  }
-  return undefined;
+export function aShareParamsOf(target: { readonly venue?: string; readonly ticker?: string }): { venue: string; ticker: string } | undefined {
+  const ticker = target.ticker?.trim() ?? '';
+  if (!A_SHARE_CODE.test(ticker)) return undefined;
+  const venue = target.venue?.trim() ?? '';
+  // 指数/板块的代码也是 6 位：venue 不像个股/ETF 时不认。
+  if (!isAShareEquityVenue(venue)) return undefined;
+  return { venue, ticker };
+}
+
+/** 个股/ETF 的 venue（A 股行情源）；指数、板块、全球指数不在这里。 */
+function isAShareEquityVenue(venue: string): boolean {
+  return venue === '' || venue === 'sse' || venue === 'szse' || venue === 'eastmoney' || venue === 'tencent'
+    || /^eastmoney\.(?:sh|sz|bj)\.(?:stock|etf)$/.test(venue);
 }
 
 /**
@@ -260,8 +245,13 @@ export function lixingerCompanyOf(instrumentId: string): LixingerCompanyRef | un
     const symbol = ticker.replace(/^stock:/i, '').toUpperCase();
     return /^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol) ? { market: 'us', ticker: symbol } : undefined;
   }
-  const cn = eastmoneyStockOf(instrumentId);
-  return cn === undefined ? undefined : { market: 'cn', ticker: cn.ticker };
+  /*
+   * A 股只取 6 位代码（理杏仁的参数就是它），不做 venue 映射。venue 仍要过一遍：
+   * 指数/板块的 6 位代码不是个股，给出去会让基本面 tab 拉一个不存在的公司。
+   */
+  if (!isAShareEquityVenue(venue)) return undefined;
+  const bare = /^(?:sh|sz|bj)?(\d{6})$/i.exec(ticker)?.[1];
+  return bare === undefined ? undefined : { market: 'cn', ticker: bare };
 }
 
 /** ETF 持仓来源。 */
@@ -278,30 +268,23 @@ export interface EtfHoldingsRef {
  * @param instrumentId - `venue:ticker`。
  * @returns 来源 + ticker；不是 ETF 时 undefined。
  */
-export function etfHoldingsOf(instrumentId: string): EtfHoldingsRef | undefined {
-  const text = instrumentId.trim();
-  const at = text.indexOf(':');
-  const venue = (at >= 0 ? text.slice(0, at) : '').toLowerCase();
-  const ticker = (at >= 0 ? text.slice(at + 1) : text).toUpperCase();
-  if (/^eastmoney\.(sh|sz)\.etf$/.test(venue) && /^\d{6}$/.test(ticker)) {
-    return { id: 'eastmoney:etf-holdings', ticker, venue };
-  }
-  if ((venue === 'sse' || venue === 'szse') && /^\d{6}$/.test(ticker)) {
-    return { id: 'eastmoney:etf-holdings', ticker, venue: `eastmoney.${venue === 'sse' ? 'sh' : 'sz'}.etf` };
-  }
+export function etfHoldingsOf(target: { readonly venue?: string; readonly ticker?: string }): EtfHoldingsRef | undefined {
+  const venue = (target.venue ?? '').trim().toLowerCase();
+  const ticker = (target.ticker ?? '').trim().toUpperCase();
   /*
-   * 场内基金的详情页用腾讯 venue 画 K 线；持仓仍按东财 ETF 的代码取。
-   * 腾讯的 ETF 标的可以写成 `tencent:510300`，也可以是带市场前缀的
-   * `tencent:sh510300`（`etfInstrumentOf` 给的就是后者）——两种都要认，
-   * 否则详情页的「持仓」tab 永远不出现。
+   * 场内基金的详情页可能由腾讯/上交所/深交所画 K 线，持仓数据只有东财有。交易所轴
+   * 不在这里判：数据集只认 6 位代码，venue 原样透传（它不参与查询）。
    */
-  if (venue === 'tencent') {
-    const prefixed = /^(sh|sz)(\d{6})$/i.exec(ticker);
-    const code = prefixed?.[2] ?? ticker;
-    if (/^\d{6}$/.test(code) && /^[15]/.test(code)) {
-      const exchange = prefixed?.[1]?.toLowerCase() ?? (code.startsWith('5') ? 'sh' : 'sz');
-      return { id: 'eastmoney:etf-holdings', ticker: code, venue: `eastmoney.${exchange}.etf` };
-    }
+  const bare = /^(?:sh|sz|bj)?(\d{6})$/i.exec(ticker)?.[1];
+  if (bare !== undefined) {
+    /*
+     * 场内基金的代码段（5/15/16/18）或 ETF 专属 venue 才走这张表：股票详情不该
+     * 出现「ETF 持仓」tab（天天基金按股票代码查不到成分）。
+     */
+    const fundCode = /^(?:5|15|16|18)/.test(bare);
+    const etfVenue = /\.etf$/.test(venue) || venue === 'sse' || venue === 'szse';
+    if (!fundCode && !etfVenue) return undefined;
+    return { id: 'eastmoney:etf-holdings', ticker: bare, ...(venue === '' ? {} : { venue }) };
   }
   if (venue === 'fmp' && /^[A-Z0-9.^-]{1,16}$/.test(ticker)) {
     return { id: 'fmp:etf-holdings', ticker };

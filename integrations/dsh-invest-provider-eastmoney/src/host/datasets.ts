@@ -177,7 +177,7 @@ import {
   type NewsPayload,
   type TrendsPayload,
 } from '../shared/datasets.ts';
-import { CATALOG_HOSTS, CATALOG_UT, KLINE_BASE, KLINE_UT } from '../shared/descriptor.ts';
+import { CATALOG_HOSTS, CATALOG_UT, KLINE_BASE, KLINE_UT, venueOfCode } from '../shared/descriptor.ts';
 import { SYMBOL_TRENDS_DATASET, type SymbolTrendPayload } from '../shared/trends.ts';
 import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
@@ -581,10 +581,19 @@ async function latestBillboardDate(port: EgressPort): Promise<string> {
 
 /** 个股 `venue` + 6 位代码 → 东财 secid；只认沪深京股票。 */
 function secidOfStock(venue: string, ticker: string): string | undefined {
-  if (!/^\d{6}$/.test(ticker)) return undefined;
-  if (venue.includes('.sh.')) return `1.${ticker}`;
-  if (venue.includes('.sz.') || venue.includes('.bj.')) return `0.${ticker}`;
-  return undefined;
+  /*
+   * 交易面的标的可能来自别的 venue（`tencent:600519`、`sse:510050`）。交易所轴
+   * 由**东财自己的代码段规则**认（`venueOfCode`），不需要调用方先拼一个
+   * `eastmoney.sh.stock` 出来 —— 那是把映射责任推给了没有这份知识的调用方。
+   */
+  const match = /^(?:sh|sz|bj)?(\d{6})$/i.exec(ticker.trim());
+  if (match === null) return undefined;
+  const code = match[1]!;
+  if (venue.includes('.sz.') || venue.includes('.bj.')) return `0.${code}`;
+  if (venue.includes('.sh.')) return `1.${code}`;
+  const resolved = venueOfCode(ticker.trim()) ?? venueOfCode(code);
+  if (resolved === undefined) return undefined;
+  return resolved.includes('.sh.') ? `1.${code}` : `0.${code}`;
 }
 
 /**
@@ -3257,7 +3266,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     minIntervalMs: 60_000,
     cacheTtlMs: 900_000,
     params: {
-      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      venue: { type: 'string', description: '任意 A 股 venue（tencent / sse / eastmoney.sh.stock …）' },
       ticker: { type: 'string', description: '6 位股票代码' },
     },
     async read(ctx) {
@@ -3356,7 +3365,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     minIntervalMs: 60_000,
     cacheTtlMs: 900_000,
     params: {
-      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      venue: { type: 'string', description: '任意 A 股 venue（tencent / sse / eastmoney.sh.stock …）' },
       ticker: { type: 'string', description: '6 位股票代码' },
       limit: { type: 'number', description: '最多条数，默认 20，上限 50' },
     },
@@ -3434,7 +3443,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     minIntervalMs: 60_000,
     cacheTtlMs: 300_000,
     params: {
-      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      venue: { type: 'string', description: '任意 A 股 venue（tencent / sse / eastmoney.sh.stock …）' },
       ticker: { type: 'string', description: '6 位股票代码' },
       days: { type: 'number', description: '最近 N 个交易日，默认 20，上限 120' },
     },
@@ -3507,7 +3516,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     minIntervalMs: 60_000,
     cacheTtlMs: 300_000,
     params: {
-      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      venue: { type: 'string', description: '任意 A 股 venue（tencent / sse / eastmoney.sh.stock …）' },
       ticker: { type: 'string', description: '6 位股票代码' },
     },
     async read(ctx) {
@@ -4282,7 +4291,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     minIntervalMs: 600_000,
     cacheTtlMs: 600_000,
     params: {
-      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      venue: { type: 'string', description: '任意 A 股 venue（tencent / sse / eastmoney.sh.stock …）' },
       ticker: { type: 'string', description: '6 位股票代码' },
       window: { type: 'number', description: '回看的交易日数 60–500，缺省 250' },
     },

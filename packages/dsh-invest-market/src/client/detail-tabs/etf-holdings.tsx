@@ -121,7 +121,7 @@ function EtfHoldingsBody(props: {
  */
 export function EtfHoldingsTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t, locale } = useDetailLocale(props.deps.localeSource);
-  const ref = etfHoldingsOf(props.ctx.target.instrumentId);
+  const ref = etfHoldingsOf(props.ctx.target);
   if (ref === undefined) {
     return <p className="dsh-invest-market-empty">{t('etfHoldings.notEtf')}</p>;
   }

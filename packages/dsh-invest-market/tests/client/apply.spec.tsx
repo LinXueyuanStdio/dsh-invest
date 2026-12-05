@@ -238,7 +238,7 @@ describe('apply', () => {
     type Tab = {
       id: string;
       templates: readonly string[];
-      when: (ctx: { target: { instrumentId: string } }) => boolean;
+      when: (ctx: { target: { instrumentId: string; venue?: string; ticker?: string } }) => boolean;
       order?: number;
       hide?: unknown;
       title: string | (() => string);
@@ -252,32 +252,33 @@ describe('apply', () => {
     expect(tab.when({ target: { instrumentId: 'tencent:600519' } })).toBe(false);
     expect(typeof tab.title === 'function' ? tab.title() : tab.title).toBe('Constituents');
 
+    // 可见性只看 target 的结构化字段（venue + 源侧 ticker），不再拆 instrumentId。
     const sectors = all.find((one) => one.id === 'market:sectors')!;
     expect(sectors.templates).toEqual(['stock', 'etf', 'market:etf']);
-    expect(sectors.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
-    expect(sectors.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
-    expect(sectors.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);
+    expect(sectors.when({ target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' } })).toBe(true);
+    expect(sectors.when({ target: { instrumentId: 'eastmoney.sh.etf:510050', venue: 'eastmoney.sh.etf', ticker: '510050' } })).toBe(true);
+    expect(sectors.when({ target: { instrumentId: 'eastmoney.index:000300', venue: 'eastmoney.index', ticker: '000300' } })).toBe(false);
     expect(typeof sectors.title === 'function' ? sectors.title() : sectors.title).toBe('Sectors');
 
     const flow = all.find((one) => one.id === 'market:fund-flow')!;
     expect(flow.templates).toEqual(['stock', 'etf', 'market:etf']);
-    expect(flow.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
-    expect(flow.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);
+    expect(flow.when({ target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' } })).toBe(true);
+    expect(flow.when({ target: { instrumentId: 'eastmoney.index:000300', venue: 'eastmoney.index', ticker: '000300' } })).toBe(false);
 
     const research = all.find((one) => one.id === 'market:research')!;
     expect(research.templates).toEqual(['stock']);
-    expect(research.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
-    // ETF 由 templates 挡掉；when 只回答「是不是可识别的股票」。
-    expect(research.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
+    expect(research.when({ target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' } })).toBe(true);
+    // ETF 由 templates 挡掉；when 只回答「是不是可识别的 A 股代码」。
+    expect(research.when({ target: { instrumentId: 'eastmoney.sh.etf:510050', venue: 'eastmoney.sh.etf', ticker: '510050' } })).toBe(true);
 
     const ownership = all.find((one) => one.id === 'market:ownership')!;
     expect(ownership.templates).toEqual(['stock']);
-    expect(ownership.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
+    expect(ownership.when({ target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' } })).toBe(true);
 
     const etf = all.find((one) => one.id === 'market:etf-holdings')!;
     expect(etf.templates).toEqual(['etf']);
-    expect(etf.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
-    expect(etf.when({ target: { instrumentId: 'fmp:SPY' } })).toBe(true);
+    expect(etf.when({ target: { instrumentId: 'eastmoney.sh.etf:510050', venue: 'eastmoney.sh.etf', ticker: '510050' } })).toBe(true);
+    expect(etf.when({ target: { instrumentId: 'fmp:SPY', venue: 'fmp', ticker: 'SPY' } })).toBe(true);
 
     // 行情页自己的 ETF 模板把持仓放在第一位（order 11）。
     const etfView = all.find((one) => one.id === 'market:etf-holdings-view')!;
@@ -286,7 +287,7 @@ describe('apply', () => {
 
     const fundamentals = all.find((one) => one.id === 'market:fundamentals')!;
     expect(fundamentals.templates).toEqual(['stock']);
-    expect(fundamentals.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
+    expect(fundamentals.when({ target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' } })).toBe(true);
     expect(fundamentals.when({ target: { instrumentId: 'longbridge:700.HK' } })).toBe(true);
     expect(fundamentals.when({ target: { instrumentId: 'fmp:stock:AAPL' } })).toBe(true);
     expect(fundamentals.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);

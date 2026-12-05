@@ -25,7 +25,7 @@ import { RelatedEtfsTab } from './related-etfs.tsx';
 import { optionUnderlyingOf } from '../instrument-link.ts';
 import { globalIdOf, worldIndexIdOf } from '../instrument-link.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
-import { eastmoneyStockOf, lixingerCompanyOf } from '../instrument-link.ts';
+import { aShareParamsOf, lixingerCompanyOf } from '../instrument-link.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument } from '../instrument-link.ts';
 import type { DetailTabDeps, DetailTabSpec } from './types.ts';
 
@@ -84,7 +84,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.etfHoldings',
     templates: ['etf'],
     order: 95,
-    when: (ctx) => etfHoldingsOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => etfHoldingsOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(EtfHoldingsTab, { ctx, deps }),
   },
   /*
@@ -97,7 +97,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.etfHoldings',
     templates: ['market:etf'],
     order: 11,
-    when: (ctx) => etfHoldingsOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => etfHoldingsOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(EtfHoldingsTab, { ctx, deps }),
   },
   {
@@ -105,7 +105,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.ownership',
     templates: ['stock'],
     order: 100,
-    when: (ctx) => eastmoneyStockOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => aShareParamsOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(OwnershipTab, { ctx, deps }),
   },
   {
@@ -113,7 +113,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.research',
     templates: ['stock'],
     order: 90,
-    when: (ctx) => eastmoneyStockOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => aShareParamsOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(ResearchTab, { ctx, deps }),
   },
   {
@@ -121,7 +121,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.fundFlow',
     templates: ['stock', 'etf', 'market:etf'],
     order: 80,
-    when: (ctx) => eastmoneyStockOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => aShareParamsOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(FundFlowTab, { ctx, deps }),
   },
   {
@@ -129,7 +129,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.sectors',
     templates: ['stock', 'etf', 'market:etf'],
     order: 70,
-    when: (ctx) => eastmoneyStockOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => aShareParamsOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(SectorsTab, { ctx, deps }),
   },
   {

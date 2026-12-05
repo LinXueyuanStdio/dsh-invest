@@ -53,7 +53,12 @@ function fakeData(payload: unknown, extras: Record<string, unknown> = {}) {
 function tab(data: InvestDataApi, instrumentId = 'tencent:600519') {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(FundamentalsTab, {
-    ctx: { target: { instrumentId } } as unknown as DetailContext,
+    ctx: {
+      target: (() => {
+        const at = instrumentId.indexOf(':');
+        return { instrumentId, venue: at < 0 ? '' : instrumentId.slice(0, at), ticker: at < 0 ? instrumentId : instrumentId.slice(at + 1) };
+      })(),
+    } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }

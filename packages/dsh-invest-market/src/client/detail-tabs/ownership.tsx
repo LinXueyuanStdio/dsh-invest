@@ -13,7 +13,7 @@ import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
 import type { DetailTabDeps } from './types.ts';
 import type { Translate } from '../i18n.ts';
-import { eastmoneyStockOf } from '../instrument-link.ts';
+import { aShareParamsOf } from '../instrument-link.ts';
 import type {
   OwnershipSection,
   StockOwnershipPayload,
@@ -160,7 +160,7 @@ function OwnershipBody(props: {
  */
 export function OwnershipTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t } = useDetailLocale(props.deps.localeSource);
-  const stock = eastmoneyStockOf(props.ctx.target.instrumentId);
+  const stock = aShareParamsOf(props.ctx.target);
   if (stock === undefined) {
     return <p className="dsh-invest-market-empty">{t('ownership.notStock')}</p>;
   }

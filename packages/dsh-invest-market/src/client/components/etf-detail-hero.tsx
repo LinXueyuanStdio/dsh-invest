@@ -113,7 +113,7 @@ export function EtfDetailHero(props: {
 }): ReactNode {
   const { ctx, facts, data, cache, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
-  const holding = etfHoldingsOf(ctx.target.instrumentId);
+  const holding = etfHoldingsOf(ctx.target);
   const code = holding?.ticker;
   const exchange = code === undefined ? undefined : exchangeOf(code);
   const amount = useDataset<EtfQuotesPayload>(

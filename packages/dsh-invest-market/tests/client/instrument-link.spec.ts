@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   convertibleInstrumentOf,
-  eastmoneyStockOf,
+  aShareParamsOf,
   etfInstrumentOf,
   futuresInstrumentOf,
   worldIndexIdOf,
@@ -81,16 +81,6 @@ describe('期货与可转债的 venue', () => {
     expect(convertibleInstrumentOf('123275')).toBe('eastmoney.sz.stock:123275');
     expect(convertibleInstrumentOf('600519')).toBeUndefined();
     expect(convertibleInstrumentOf('510300')).toBeUndefined();
-  });
-});
-
-describe('eastmoneyStockOf 的场内基金市场判定', () => {
-  it('5/6/9 沪、0/1/2/3 深、4/8 北', () => {
-    expect(eastmoneyStockOf('tencent:510300')).toEqual({ venue: 'eastmoney.sh.stock', ticker: '510300' });
-    expect(eastmoneyStockOf('tencent:159915')).toEqual({ venue: 'eastmoney.sz.stock', ticker: '159915' });
-    expect(eastmoneyStockOf('tencent:600519')).toEqual({ venue: 'eastmoney.sh.stock', ticker: '600519' });
-    expect(eastmoneyStockOf('tencent:000001')).toEqual({ venue: 'eastmoney.sz.stock', ticker: '000001' });
-    expect(eastmoneyStockOf('tencent:920982')).toEqual({ venue: 'eastmoney.bj.stock', ticker: '920982' });
   });
 });
 

@@ -8,7 +8,7 @@ import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import { SectorsTab } from '../../../src/client/detail-tabs/sectors.tsx';
 import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
-import { eastmoneyStockOf } from '../../../src/client/instrument-link.ts';
+import { aShareParamsOf } from '../../../src/client/instrument-link.ts';
 import { flush, mount, settle, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -39,19 +39,27 @@ function fakeData(payload: unknown) {
 
 function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+  const at = instrumentId.indexOf(':');
   return createElement(SectorsTab, {
-    ctx: { target: { instrumentId }, openSymbol: open } as unknown as DetailContext,
+    ctx: {
+      target: {
+        instrumentId,
+        venue: at < 0 ? '' : instrumentId.slice(0, at),
+        ticker: at < 0 ? instrumentId : instrumentId.slice(at + 1),
+      },
+      openSymbol: open,
+    } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }
 
-describe('eastmoneyStockOf', () => {
-  it('tencent 带/不带市场前缀与东财 ETF 都能归一', () => {
-    expect(eastmoneyStockOf('tencent:sh600519')).toEqual({ venue: 'eastmoney.sh.stock', ticker: '600519' });
-    expect(eastmoneyStockOf('tencent:600519')).toEqual({ venue: 'eastmoney.sh.stock', ticker: '600519' });
-    expect(eastmoneyStockOf('tencent:000001')).toEqual({ venue: 'eastmoney.sz.stock', ticker: '000001' });
-    expect(eastmoneyStockOf('eastmoney.sh.etf:510050')).toEqual({ venue: 'eastmoney.sh.stock', ticker: '510050' });
-    expect(eastmoneyStockOf('eastmoney.index:000300')).toBeUndefined();
+describe('aShareParamsOf', () => {
+  it('只回答「是不是 A 股」，原样透传 venue/ticker，不拼别的 venue', () => {
+    expect(aShareParamsOf({ venue: 'tencent', ticker: '600519' })).toEqual({ venue: 'tencent', ticker: '600519' });
+    expect(aShareParamsOf({ venue: 'tencent', ticker: 'sh600519' })).toEqual({ venue: 'tencent', ticker: 'sh600519' });
+    expect(aShareParamsOf({ venue: 'eastmoney.sh.etf', ticker: '510050' })).toEqual({ venue: 'eastmoney.sh.etf', ticker: '510050' });
+    expect(aShareParamsOf({ venue: 'fmp', ticker: 'AAPL' })).toBeUndefined();
+    expect(aShareParamsOf({ venue: 'longbridge', ticker: '0700.HK' })).toBeUndefined();
   });
 });
 
@@ -70,7 +78,7 @@ describe('market:sectors', () => {
     await settle();
     expect(fake.calls[0]).toEqual({
       id: 'eastmoney:stock-sectors',
-      params: { venue: 'eastmoney.sh.stock', ticker: '600519' },
+      params: { venue: 'tencent', ticker: '600519' },
     });
     expect(mounted.text()).toContain('银行Ⅱ');
     expect(mounted.text()).toContain('1.23%');
