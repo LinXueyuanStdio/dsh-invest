@@ -110,10 +110,10 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     await shell.locator('[data-dock-tab="order"]').click();
     const ticket = shell.locator('[data-ticket]');
     await expect(ticket).toBeVisible({ timeout: 20_000 });
-    // 快捷金额与订单价值都以限价为准；先把表单填成参考图里的样子。
+    // 仓位比例的五档与价格都以限价为准；先把表单填成参考图里的样子。
     await ticket.locator('[data-ticket-price]').fill('68420.5');
     await ticket.locator('[data-ticket-qty]').fill('0.05');
-    await expect(ticket.locator('[data-ticket-quick] button').first()).toHaveText('$25');
+    await expect(ticket.locator('[data-ticket-percent-stop]')).toHaveCount(5);
     // 点标的行打开核心的 symbol search（按 executor 的 market 作用域），选中后回到票面。
     await ticket.locator('[data-ticket-instrument-picker]').click();
     const picker = page.locator('.dsh-invest-symbol-search-card');

@@ -2,6 +2,7 @@ import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
 import { ensureSessionUiStyles, SessionShell, type AgentSessionLink, type ApprovalDecisionError, type OrderChartSubject, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles, type OrderBookLevel } from 'dsh-invest-executor-ticket';
+import type { MarketFactFundingRate, MarketFactMarkPrice, MarketFactTicker } from './executor-depth.ts';
 import type { ReactElement, ReactNode } from 'react';
 import type { Translate } from './i18n.ts';
 import { ExecutorSessionBoundary } from './executor-session-boundary.tsx';
@@ -45,6 +46,9 @@ export interface ExecutorSessionSurfaceProps {
   readonly joining?: boolean;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: MarketFactTicker) => void) => () => void;
+  subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: MarketFactMarkPrice) => void) => () => void;
+  subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: MarketFactFundingRate) => void) => () => void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onBrowsePlugins?(): void;
   onCreatePlugin?(): void;

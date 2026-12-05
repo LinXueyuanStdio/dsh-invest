@@ -1,5 +1,6 @@
 import type { ActionCall, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
+import type { TicketFundingRate, TicketMarkPrice, TicketTicker } from 'dsh-invest-executor-ui';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { ComposerDock } from './ComposerDock.tsx';
@@ -59,6 +60,12 @@ export interface SessionShellProps {
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   /** 盘口推送；首屏仍由 loadBook，后续更新走订阅（market 的 `orderbook` 通道）。 */
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  /** 最新价/24h 涨跌推送；provider 票据可选用。 */
+  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: TicketTicker) => void) => () => void;
+  /** 标记价推送；衍生品 provider 票据可选用。 */
+  subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: TicketMarkPrice) => void) => () => void;
+  /** 资金费率/下次结算推送；衍生品 provider 票据可选用。 */
+  subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: TicketFundingRate) => void) => () => void;
   /** 标的搜索入口；缺席时票据保留原生 select。 */
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onApprovalPolicy?(actionId: string, policy: ApprovalPolicy): void | Promise<void>;
@@ -121,6 +128,9 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     ui,
     loadBook: props.loadBook,
     ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
+    ...(props.subscribeTicker === undefined ? {} : { subscribeTicker: props.subscribeTicker }),
+    ...(props.subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice: props.subscribeMarkPrice }),
+    ...(props.subscribeFundingRate === undefined ? {} : { subscribeFundingRate: props.subscribeFundingRate }),
     ...(props.pickSymbol === undefined ? {} : { pickSymbol: props.pickSymbol }),
     ticketSeed,
     onPositionAction,

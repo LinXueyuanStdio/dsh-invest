@@ -12,7 +12,7 @@ import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
 import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
-import { createBookFeed } from './executor-depth.ts';
+import { createBookFeed, createMarketFactsFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { isLiveExecutorSession } from '../shared/session.ts';
@@ -241,6 +241,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [executorInfos, setExecutorInfos] = useState<Readonly<Record<string, ExecutorInfo>>>({});
   /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
   const bookFeed = useMemo(() => createBookFeed(sharedMarketStream()), []);
+  const factsFeed = useMemo(() => createMarketFactsFeed(sharedMarketStream()), []);
 
   useEffect(() => {
     if (view === undefined) return;
@@ -594,7 +595,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       onLoadOlder={loadOlderEquity}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} subscribeTicker={factsFeed.subscribeTicker} subscribeMarkPrice={factsFeed.subscribeMarkPrice} subscribeFundingRate={factsFeed.subscribeFundingRate} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
     </div>
   );
 }

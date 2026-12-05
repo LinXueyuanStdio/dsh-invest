@@ -67,6 +67,10 @@ export function paperSessionAccounts(
       ...((target.supportsLeverage ?? target.market === 'perp') && parsedLeverage !== undefined
         ? { leverage: parsedLeverage }
         : {}),
+      // 纸面永续引擎是净持仓 + 全仓；这两个是它的真实出生事实，不是猜的。
+      ...((target.supportsLeverage ?? target.market === 'perp')
+        ? { marginMode: 'cross' as const, positionMode: 'one-way' as const }
+        : {}),
     };
   });
 }
@@ -82,5 +86,8 @@ export function sessionAccountOf(account: TradingAccount, info: ExecutorInfo | u
     accountId: account.id,
     venue,
     accountRef: account.id,
+    ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
+    ...(account.marginMode === undefined ? {} : { marginMode: account.marginMode }),
+    ...(account.positionMode === undefined ? {} : { positionMode: account.positionMode }),
   };
 }

@@ -86,7 +86,7 @@ export function ComposerDock(props: ComposerDockProps): ReactElement {
     onUi({ type: 'toggle-collapse' });
   }
   return (
-    <section className="dsh-invest-executor-session-dock" data-dock data-collapsed={ui.collapsed} aria-label={t('executor.dock.panel')}>
+    <section className="dsh-invest-executor-session-dock" data-dock data-dock-active={ui.dockTab} data-collapsed={ui.collapsed} aria-label={t('executor.dock.panel')}>
       <div
         className="dsh-invest-executor-session-dock-body"
         id={bodyId}

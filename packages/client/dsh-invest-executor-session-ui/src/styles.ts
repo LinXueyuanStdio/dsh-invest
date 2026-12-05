@@ -2052,6 +2052,10 @@ export const SESSION_UI_CSS = `
   scrollbar-width: thin;
   scrollbar-color: var(--ex-line-2) transparent;
 }
+.dsh-invest-executor-session-dock[data-dock-active="order"] .dsh-invest-executor-session-dock-body {
+  /* 下单票据比持仓/挂单长：两列的下单页在窄 dock 里需要更多可视高度。 */
+  max-height: min(76vh, 700px);
+}
 .dsh-invest-executor-session-dock-body::-webkit-scrollbar { width: 9px; }
 .dsh-invest-executor-session-dock-body::-webkit-scrollbar-thumb { background: var(--ex-line-2); border: 3px solid var(--ex-panel); border-radius: 999px; }
 .dsh-invest-executor-session-dock[data-collapsed="true"] .dsh-invest-executor-session-dock-body {
