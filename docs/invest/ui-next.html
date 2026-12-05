@@ -974,7 +974,9 @@
   .turn-head { margin: 24px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
   .turn-toggle { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
   .turn-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 4px; }
-  .turn-meta { display: flex; align-items: baseline; gap: 7px; margin-top: 5px; color: var(--ink-3); font-size: 10px; }
+  .turn-meta { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; margin-top: 5px; color: var(--ink-3); font-size: 10px; }
+  .turn-badge { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink-3); font-size: 9px; }
+  .turn-badge svg { width: 10px; height: 10px; }
   .turn-time { color: var(--ink-4); font-size: 10px; font-variant-numeric: tabular-nums; }
   .turn-status { margin-left: 0; font-size: 9.5px; color: var(--ink-3); }
   .turn-status[data-tone="ok"] { color: var(--green); }
@@ -1293,7 +1295,7 @@
 
     <section class="spec-section">
       <h3>会话头与运行中</h3>
-      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一行：loader + 「执行器正在执行」+ 已用时间计时器；不重复阶段、待办或进度。</p>
+      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一行：loader + 「执行器正在执行」+ 已用时间计时器；不重复阶段或进度。进行中轮次头的审批/对账角标随处理消失：Agent 自动解决后对账消失，批准后审批消失。</p>
     </section>
 
     <section class="spec-section">
@@ -1383,7 +1385,7 @@
     <section class="spec-section">
       <h3>一轮的结构</h3>
       <div class="flow">
-        <div class="step"><span class="step-num">1</span><div><b>轮次头（可折叠）</b><span>第一行是触发器；第二行是状态、起止时间与用时。不写轮次编号或「第几轮」。</span></div></div>
+        <div class="step"><span class="step-num">1</span><div><b>轮次头（可折叠）</b><span>第一行是触发器；第二行是状态、起止时间与用时。进行中时第二行改为状态、起止时间和待办角标（审批/对账），用时放在运行行；角标随状态消失。不写轮次编号或「第几轮」。</span></div></div>
         <div class="step"><span class="step-num">2</span><div><b>操作事件</b><span>只在你介入时出现：批准、改价、停止、调整风控。结构化字段，不写原话。</span></div></div>
         <div class="step"><span class="step-num">3</span><div><b>执行器决策卡</b><span>第一行是结果句；下一句理由；再下面是订单预览。执行器动作与订单合并成一张卡。</span></div></div>
         <div class="step"><span class="step-num">4</span><div><b>控制卡</b><span>审批在日志里只留引用，动作在 dock 审批 composer；异常与对账差异的控制按钮挂在卡片下面。</span></div></div>
@@ -1661,7 +1663,7 @@
     {
       entity: '轮次', count: '5 个状态', note: 'reason 决定 closed/error/aborted/interrupted；错误与中断不折叠。',
       rows: [
-        ['open', 'cycle/start', 'P1', '轮次头 + 运行行', '全/全/全'],
+        ['open', 'cycle/start', 'P1', '轮次头（状态+时间+待办角标）+ 运行行', '全/全/全'],
         ['closed', 'cycle/end reason=completed', 'P1', '轮次头', '全/服/服'],
         ['error', 'cycle/end reason=error', 'P0', '轮次头 + 异常日志', '全/服/服'],
         ['aborted', 'cycle/end reason=aborted', 'P0', '轮次头', '全/服/服'],
@@ -2257,14 +2259,18 @@
     const live = turn.status === 'live';
     const tone = turn.status === 'error' ? 'bad' : turn.status === 'attention' ? 'warn' : turn.status === 'muted' ? 'muted' : 'ok';
     const time = `${esc(turn.start)}${turn.end ? '–' + esc(turn.end) : (live ? '–' : '')}`;
-    const elapsed = live ? `<span data-live-time>${duration(liveElapsed())}</span>` : esc(turn.duration);
+    const badges = live ? [
+      approvalPending(turn) ? ['shield', '审批 1'] : null,
+      turn.followup !== undefined && !followupResolved(turn) ? ['alert', '对账 1'] : null,
+    ].filter(Boolean).map(([name, label]) => `<span class="turn-badge">${icon(name)}${esc(label)}</span>`).join('') : '';
+    const meta = live ? `<span class="turn-time">${time}</span>${badges}` : `<span class="turn-time">${time} · 用时 ${esc(turn.duration)}</span>`;
     const trigger = turn.trigger === undefined ? '' : `<span class="turn-trigger"><span class="trigger-label">触发</span><span class="trigger-icon">${icon({ schedule: 'clock', price: 'trend', operator: 'hand', reconcile: 'link', error: 'alert' }[turn.trigger.kind] ?? 'clock')}</span><span>${esc(turn.trigger.label)}</span>${turn.trigger.detail === undefined ? '' : `<small>${esc(turn.trigger.detail)}</small>`}</span>`;
     return `<div class="turn-head" data-turn-sep="${turn.id}" data-status="${turn.status}">
       <button class="turn-toggle" type="button" data-turn-toggle="${turn.id}" aria-expanded="${!collapsed}">
         ${trigger}
         <span class="turn-meta">
           <span class="turn-status" data-tone="${tone}">${esc(turn.statusLabel)}</span>
-          <span class="turn-time">${time} · 用时 ${elapsed}</span>
+          ${meta}
           <span class="turn-chev" aria-hidden="true">${ICONS.chevron}</span>
         </span>
       </button>
@@ -3073,8 +3079,6 @@
   });
 
   setInterval(() => {
-    const live = document.querySelector('[data-live-time]');
-    if (live instanceof HTMLElement) live.textContent = duration(liveElapsed());
     for (const run of document.querySelectorAll('[data-run-time]')) run.textContent = duration(liveElapsed());
     updateCountdown();
   }, 1000);
