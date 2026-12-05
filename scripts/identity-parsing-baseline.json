@@ -3,78 +3,78 @@
     "file": "packages/dsh-invest-watchlist/src/client/manual.ts",
     "line": 50,
     "text": "const colon = text.indexOf(':');",
-    "reason": ""
+    "reason": "用户手输的第一道门：这里必须解析，之后全走结构字段"
   },
   {
     "file": "packages/dsh-invest-watchlist/src/client/tradingview.ts",
     "line": 183,
     "text": "const colon = symbol.indexOf(':');",
-    "reason": ""
+    "reason": "第三方导出文本的导入边界"
   },
   {
     "file": "packages/dsh-invest/src/client/chart/symbol-search/panel.ts",
     "line": 85,
     "text": "const colon = instrumentId.indexOf(':');",
-    "reason": ""
+    "reason": "旧调用的读时兜底；新调用给结构字段"
   },
   {
     "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
     "line": 337,
     "text": "const colon = symbol.indexOf(':');",
-    "reason": ""
+    "reason": "Vela 只回传字符串；缓存候选键在 Vela 边界"
   },
   {
     "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
     "line": 363,
     "text": "const colon = symbol.indexOf(':');",
-    "reason": ""
+    "reason": "Vela 只回传字符串；缓存候选键在 Vela 边界"
   },
   {
     "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
     "line": 730,
     "text": "const colon = symbol.indexOf(':');",
-    "reason": ""
+    "reason": "Vela 只回传字符串；缓存候选键在 Vela 边界"
   },
   {
     "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
     "line": 95,
     "text": "const colon = ticker.indexOf(':');",
-    "reason": ""
+    "reason": "市场前缀的唯一收口（splitTickerMarket 的客户端门面）"
   },
   {
     "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
     "line": 110,
     "text": "const colon = ticker.indexOf(':');",
-    "reason": ""
+    "reason": "市场前缀的唯一收口（splitTickerMarket 的客户端门面）"
   },
   {
     "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
     "line": 125,
     "text": "const at = symbol.indexOf(':');",
-    "reason": ""
+    "reason": "市场前缀的唯一收口（splitTickerMarket 的客户端门面）"
   },
   {
     "file": "packages/dsh-invest/src/shared/invest/catalog.ts",
     "line": 424,
     "text": "const prefix = code.lastIndexOf(':');",
-    "reason": ""
+    "reason": "provider 未给 base/quote 时的目录归一化兜底"
   },
   {
     "file": "packages/dsh-invest/src/shared/invest/identity.ts",
     "line": 214,
     "text": "const colon = ticker.indexOf(':');",
-    "reason": ""
+    "reason": "唯一语法实现"
   },
   {
     "file": "packages/dsh-invest/src/shared/invest/identity.ts",
     "line": 234,
     "text": "const colon = ticker.indexOf(':');",
-    "reason": ""
+    "reason": "唯一语法实现"
   },
   {
     "file": "packages/dsh-invest/src/shared/invest/identity.ts",
     "line": 265,
     "text": "return { ticker: ticker.slice(ticker.indexOf(':') + 1).trim(), market };",
-    "reason": ""
+    "reason": "唯一语法实现"
   }
 ]

@@ -3,6 +3,16 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Changed
+
+- **标的身份改为结构直传**：`DetailQuery` / `DetailTarget` 带 `assetClass/market/family`；
+  Hub 与客户端订阅不再从 `linear-usdt:` 前缀反推市场。binance 删除了
+  `splitTicker` / `withoutVenue` / `marketOfTicker` / `tickerOf`，目录行的 `ticker`
+  不再带市场段，市场写在 `VenueSymbol.market`；`instrumentIdOf` 增加可选 `market`。
+  客户端删除 `chart-avatar.tickerOf` / `symbol-search-picker.tickerOf`，改用结构字段。
+
 ## [0.5.0] - 2026-12-04
 
 ### Changed

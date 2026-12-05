@@ -442,3 +442,24 @@ grep -rn "parseInstrumentRef\|splitTickerMarket\|marketOfKey\|parseExecutorId" \
 4. 门禁补 `.tsx`、扩大变量名、加核心白名单；先让它对现有代码**红**，再逐条修。
 5. 最后才动 provider（binance/eastmoney/coindesk/theblock）；它们的 B/C 多数是
    上游契约缺字段的症状，先补字段能少改一半。
+
+---
+
+## 第八轮：按「上游结构直传」落地（2026-12-05）
+
+方向修正：下游不再「解析得更准」，而是把结构传到下游。落地顺序与结果：
+
+| 改动 | 结果 |
+|---|---|
+| `DetailQuery` / `DetailTarget` / `DetailSelectionRef` 带 `assetClass/market/family` | 详情客户端、宿主路由、service、provider 候选选择全链路透传 |
+| binance `detail.ts` 的 `endpointsOf` | 只读 `query.market/family`；`marketOfKey(market).contract.margin === 'inverse'` 才走 COIN-M |
+| `Hub.subscribe` | 不再从 ticker 前缀反推市场；直接用 `series.family/contract` |
+| `HostProvider.subscribe` | 发裸 ticker，市场轴走 `family/contract` |
+| binance `shared/market.ts` | **删除** `splitTicker` / `withoutVenue` / `marketOfTicker` / `tickerOf`；`upstreamSymbolOf` 只吃 `{symbol, contract}`；`marketOfSeries` 只读 `family/contract` |
+| binance 目录行 | `ticker` 不再带市场键前缀，市场写在 `VenueSymbol.market` |
+| `instrumentIdOf` | 契约加可选 `market`，宿主 `/instrument` 接受 `?market=`，binance 按结构折交易面 |
+| 客户端 | 删除 `chart-avatar.tickerOf`、`symbol-search-picker.tickerOf`、`symbol-labels` 的 `bareTickerOf`；改成读 `instrument.ticker` / `entry.ticker` / `data.resolve().ticker` |
+
+门禁基线剩 13 条，全部是明确的边界：用户手输、TradingView 导入、Vela 只回传字符串的缓存/显示兜底、`venue-market` 的市场前缀收口、`catalog.splitCatalogSymbol` 的 base/quote 归一化、`identity.ts` 本身。基线每条都带 `reason`。
+
+仍保留的边界（不在「结构直传」范围内）：Vela 的 `symbol` 串仍可能带市场段，但只在 `HostProvider` 入口按 facts 或 `splitTickerMarket` 拆一次；图表文档同时保存 `instrument.market`。provider 自己的上游符号语法（ccxt `BTC/USDT:USDT`、DAPI `BTCUSD_PERP`）不在此列。
