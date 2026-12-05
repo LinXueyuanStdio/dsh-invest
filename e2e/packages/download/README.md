@@ -32,7 +32,7 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,
 | 市场 | binance spot/usdm/coinm、tencent、sse、szse、eastmoney、ccxt mock、polymarket | `02`（`DSH_E2E_DOWNLOAD_MARKETS` 全量；默认 binance:spot + ccxt.okx:spot） |
 | action | `static` / `latest` / `follow` | `02`、`03`、`04` |
 | selector | `all` / `list` / `rank` | `02`（list、rank-volume）、`03`（rank 100）、`06`（all、list、rank） |
-| 窗口 | 最近 1 年 / 全史 / 6 个月 / 90 天 / 单日 / 单根 / 周末边界 | `02`（前五种）、`06`（单日 1m）；单根与周末边界待补 |
+| 窗口 | 最近 1 年 / 全史 / 6 个月 / 90 天 / 十年 / 单日 / 单根 / 周末边界 | `02`（前五种）、`06`（单日 1m）、`08`（十年与晚上市）；单根与周末边界待补 |
 | timeframe | `1d` / `1m` / 多周期 | `02`、`06` |
 | 标的数 | 1 / 多只 / rank N | `02`、`03`、`06` |
 | 生命周期 | create / pause / resume / retry / delete / extend / dedupe | `04`（跨页恢复）、`06`（dedupe）、`07`（全部动作） |
