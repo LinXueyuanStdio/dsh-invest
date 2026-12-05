@@ -38,12 +38,14 @@ function portOf(options: {
   broker: Pick<MuxBroker, 'subscribe'>;
   workshop?: (agentSessionId: string) => string | undefined | Promise<string | undefined>;
   deliver?: (input: MuxSubscriptionDelivery) => Promise<{ messageId?: string; agentSeq?: number }>;
+  agentDeny?: (kind: string, key: unknown) => string | undefined;
   warn?: (message: string) => void;
 }) {
   return createMuxSessionSubscriptions({
     broker: options.broker,
     workspaceOf: options.workshop ?? (() => 'ws'),
     deliver: options.deliver ?? (async () => ({ messageId: 'msg_1', agentSeq: 1 })),
+    ...(options.agentDeny === undefined ? {} : { agentDeny: options.agentDeny }),
     ...(options.warn === undefined ? {} : { warn: options.warn }),
   });
 }
@@ -145,6 +147,21 @@ describe('拒绝的 open', () => {
     await expect(throwing.open({ agentSessionId: 's1', kind: 'bars', key: KEY }))
       .rejects.toMatchObject({ code: 'forbidden' });
     expect(fake.requests).toEqual([]);
+  });
+
+  it('rejects page-only projections before touching the broker', async () => {
+    const fake = fakeBroker();
+    const port = portOf({
+      broker: fake.broker,
+      agentDeny: (kind) => kind === 'exec-view' ? '执行视图是页面投影' : undefined,
+    });
+
+    await expect(port.open({ agentSessionId: 's1', kind: 'exec-view', key: { sessionId: 'es_1' } }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    expect(fake.requests).toEqual([]);
+
+    const opened = await port.open({ agentSessionId: 's1', kind: 'exec-journal', key: { sessionId: 'es_1' } });
+    expect(opened.subscriptionId).toBe('sub_1');
   });
 
   it('does not leak the id when the broker refuses to open', async () => {
