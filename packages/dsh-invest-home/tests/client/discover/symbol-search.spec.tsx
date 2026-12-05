@@ -111,7 +111,7 @@ describe('home-search 页面', () => {
     await flush(() => {
       (document.querySelector('[data-instrument-id="tencent:600519"]') as HTMLElement).click();
     });
-    expect(openInstrument).toHaveBeenCalledWith('tencent:600519', undefined, '贵州茅台');
+    expect(openInstrument).toHaveBeenCalledWith({ instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' }, undefined, '贵州茅台');
     expect(back).toHaveBeenCalledTimes(1);
   });
 

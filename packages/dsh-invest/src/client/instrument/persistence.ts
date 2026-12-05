@@ -86,7 +86,10 @@ export function createDetailPersistence(options: DetailPersistenceOptions = {}):
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
       const record = parsed as Record<string, unknown>;
       const instrumentId = stringField(record, 'instrumentId');
-      if (instrumentId === undefined) return undefined;
+      const ticker = stringField(record, 'ticker');
+      /* 旧记录没有 ticker：完全迁移后不再为它兜底，直接当成没有最后标的。 */
+      if (instrumentId === undefined || ticker === undefined) return undefined;
+      const venue = stringField(record, 'venue');
       const assetClass = record['assetClass'];
       const market = stringField(record, 'market');
       const provider = stringField(record, 'provider');
@@ -94,6 +97,8 @@ export function createDetailPersistence(options: DetailPersistenceOptions = {}):
       const code = stringField(record, 'code');
       return {
         instrumentId,
+        ticker,
+        ...(venue === undefined ? {} : { venue }),
         ...(isAssetClass(assetClass) ? { assetClass } : {}),
         ...(market === undefined ? {} : { market }),
         ...(provider === undefined ? {} : { provider }),

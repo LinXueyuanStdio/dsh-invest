@@ -53,8 +53,8 @@ const market = {
 function context(patch: Partial<DetailContext> = {}): DetailContext {
   return {
     locale: 'zh',
-    target: { ticker: 'BTCUSDT', instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
-    symbols: [{ instrumentId: 'binance:BTCUSDT' }, { instrumentId: 'binance:ETHUSDT' }],
+    target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
+    symbols: [{ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }, { instrumentId: 'binance:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT' }],
     chrome: { back: true, search: true, pager: true, chart: true },
     colors: {},
     template: 'stock',
@@ -79,8 +79,8 @@ function context(patch: Partial<DetailContext> = {}): DetailContext {
 function snapshot(patch: Partial<InstrumentDetailSnapshot> = {}): InstrumentDetailSnapshot {
   return {
     id: 'detail:1',
-    target: { ticker: 'BTCUSDT', instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
-    symbols: [{ instrumentId: 'binance:BTCUSDT' }],
+    target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
+    symbols: [{ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }],
     template: { id: 'stock', resolvedBy: 'match', status: 'ready' },
     tab: 'core:depth',
     tabs: [{ id: 'core:depth', title: '盘口', order: 10, source: 'core' }],
@@ -129,9 +129,9 @@ describe('registerBuiltinTemplates', () => {
     expect(slotRegistry.snapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:announcements', 'core:profile']);
     expect(slotRegistry.snapshot().headers[0]?.id).toBe('core:header');
     expect(slotRegistry.snapshot().charts[0]?.id).toBe('core:chart');
-    await expect(templates.resolve({ instrumentId: 'x:index', assetClass: 'index' }))
+    await expect(templates.resolve({ instrumentId: 'x:index', venue: 'x', ticker: 'index', assetClass: 'index' }))
       .resolves.toMatchObject({ id: 'index' });
-    await expect(templates.resolve({ instrumentId: 'x:perp', assetClass: 'crypto', market: 'linear-usdt' }))
+    await expect(templates.resolve({ instrumentId: 'x:perp', venue: 'x', ticker: 'perp', assetClass: 'crypto', market: 'linear-usdt' }))
       .resolves.toMatchObject({ id: 'crypto-perp' });
     dispose();
     expect(templates.list()).toEqual([]);
@@ -293,9 +293,9 @@ describe('CoreChart', () => {
     expect(nextSymbolFor({
       instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
     }, 'ETHUSDT')).toEqual({ instrumentId: 'binance:spot:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
-    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT' }, 'BINANCE:spot:ETHUSDT'))
+    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT', ticker: 'BTCUSDT' }, 'BINANCE:spot:ETHUSDT'))
       .toEqual({ instrumentId: 'BINANCE:spot:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
-    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT' }, 'ETHUSDT'))
+    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT', ticker: 'BTCUSDT' }, 'ETHUSDT'))
       .toEqual({ instrumentId: 'binance:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT' });
   });
 

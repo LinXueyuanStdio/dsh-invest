@@ -27,13 +27,16 @@ describe('createDetailPersistence', () => {
     expect(createDetailPersistence({ storage }).readLast()).toBeUndefined();
     storage.setItem('dsh-invest:detail:last', JSON.stringify({ nope: true }));
     expect(createDetailPersistence({ storage }).readLast()).toBeUndefined();
+    // 旧记录只有 instrumentId、没有 ticker：完全迁移后不再兜底解析。
+    storage.setItem('dsh-invest:detail:last', JSON.stringify({ instrumentId: 'binance:BTCUSDT' }));
+    expect(createDetailPersistence({ storage }).readLast()).toBeUndefined();
   });
 
   test('最后标的往返，只保留已知字段', () => {
     const store = createDetailPersistence({ storage: memoryStorage() });
-    store.writeLast({ instrumentId: 'binance:BTCUSDT', assetClass: 'crypto', market: 'spot', name: 'BTC', code: 'BTCUSDT' });
+    store.writeLast({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', assetClass: 'crypto', market: 'spot', name: 'BTC', code: 'BTCUSDT' });
     expect(store.readLast()).toEqual({
-      instrumentId: 'binance:BTCUSDT',
+      instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT',
       assetClass: 'crypto',
       market: 'spot',
       name: 'BTC',
@@ -50,6 +53,6 @@ describe('createDetailPersistence', () => {
     expect(store.readTab('global', 'stock')).toBeUndefined();
     expect(store.readLast()).toBeUndefined();
     expect(() => store.writeTab('global', 'stock', 'core:news')).not.toThrow();
-    expect(() => store.writeLast({ instrumentId: 'x:1' })).not.toThrow();
+    expect(() => store.writeLast({ instrumentId: 'x:1', venue: 'x', ticker: '1' })).not.toThrow();
   });
 });

@@ -12,6 +12,9 @@
 
 ## Global Constraints
 
+> **2026-12-06 完全迁移补充**：不再保留「只有 instrumentId 的 detail target 仍能打开」这条兼容；
+> `InstrumentDetailTarget.ticker` 改为必填，旧持久化记录缺 ticker 直接丢弃。
+
 - 直接在 `main` 干活，不开 worktree 或分支；仓库里有其它 agent 的改动，**只提交自己的文件**，不 revert 别人的改动。
 - 每个任务结束必须 commit；提交前只跑本任务涉及的测试文件，**不跑全量 `check:all` / `pnpm run test`**。
 - 子插件（`packages/dsh-invest-*`）运行期不能 value-import 核心；结构必须来自 core wire/projection，或纯本地格式化。

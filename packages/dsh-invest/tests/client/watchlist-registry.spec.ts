@@ -159,7 +159,7 @@ describe('行动作与详情页', () => {
     expect(coreTabs).toHaveLength(1);
     expect(coreTabs[0]).toMatchObject({ id: 'alert:notes', templates: '*' });
     coreTabs[0]?.render({
-      target: { instrumentId: 'binance:BTCUSDT' },
+      target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
       quoteHint: { price: 100, changePct: 2 },
     } as DetailContext);
     expect(seen[0]?.item.instrumentId).toBe('binance:BTCUSDT');

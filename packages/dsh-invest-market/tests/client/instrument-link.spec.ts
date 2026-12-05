@@ -64,8 +64,8 @@ describe('worldIndexIdOf', () => {
       ticker: 'GDAXI',
       template: 'market:index',
     });
-    // 兜底那支的数据集 id 在 ticker 里，没有干净结构，只给 id。
-    expect(worldIndexTargetOf('unknown')).toEqual({ instrumentId: 'sina:world-indices:unknown', template: 'market:quote' });
+    // 兜底那支只有新浪报价，ticker 用资产 id（只用于展示）。
+    expect(worldIndexTargetOf('unknown')).toEqual({ instrumentId: 'sina:world-indices:unknown', ticker: 'unknown', template: 'market:quote' });
   });
 
   it('结构化的 target 不再拆 id', () => {

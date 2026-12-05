@@ -180,7 +180,7 @@ export function createInstrumentDetailInstance(
       ...(options.headerSlot === undefined ? {} : { headerSlot: options.headerSlot }),
       setTab: (tabId) => { controller.setTab(tabId); },
       openSymbol: (target) => {
-        controller.setTarget(typeof target === 'string' ? { instrumentId: target } : target);
+        controller.setTarget(target);
       },
       refresh: () => { controller.refresh(); },
       back: () => { controller.back(); },

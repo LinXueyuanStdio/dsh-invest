@@ -1333,12 +1333,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     for (const item of viewItems) {
       const id = String(item.instrumentId);
       if (seen.has(id)) continue;
+      // 完全迁移后详情只认结构化目标；旧文档缺 ticker 的行不参与切换序列。
+      if (item.ticker === undefined) continue;
       seen.add(id);
       const identity = displayNameOf(item, state.quotes.get(id), document?.labels);
       list.push({
         instrumentId: id,
+        ticker: item.ticker,
         ...(item.provider === undefined ? {} : { provider: item.provider }),
-        ...(item.ticker === undefined ? {} : { ticker: item.ticker }),
         ...(item.market === undefined ? {} : { market: item.market }),
         name: identity.name,
         code: identity.code,
@@ -1359,13 +1361,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
      * 详情头自己拆 instrumentId 时会把四段 id 的市场段带进标题（`spot:BTCUSDT`）。
      * 把已经解析好的身份一起给它:名称/代码/源侧 ticker 都是这里已知的事实。
      */
+    if (detailItem.ticker === undefined) {
+      detailInstance.controller.setVisible(false);
+      return;
+    }
     const identity = displayNameOf(detailItem, detailQuote, document?.labels);
     detailInstance.controller.setTarget({
       instrumentId: String(detailItem.instrumentId),
+      ticker: detailItem.ticker,
       name: identity.name,
       code: identity.code,
       ...(detailItem.provider === undefined ? {} : { provider: detailItem.provider }),
-      ...(detailItem.ticker === undefined ? {} : { ticker: detailItem.ticker }),
       ...(detailItem.market === undefined ? {} : { market: detailItem.market }),
     }, detailTargets);
     detailInstance.controller.setVisible(

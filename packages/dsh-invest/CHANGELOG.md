@@ -7,11 +7,12 @@
 
 ### Changed
 
-- **`openInstrument` 只收结构化目标**：`InstrumentOpenTarget.ticker` 必填，字符串重载删除；
-  首页卡片 / 榜单 / 行情页 / 资产页 / 自选 / 画布 / 执行会话全部把 `venue/ticker/market`
-  一起传下来。`DetailContext.target` 由此保证带 `ticker`，provider 不再各自拆
-  `instrumentId`（东财分时 tab 的 `parseInstrumentRef` 兜底已删）。旧持久化目标仍能打开：
-  补全只发生在核心 `detailTargetOf` 一处。
+- **标的详情只认结构化目标（完全迁移）**：`InstrumentDetailTarget.ticker` 与
+  `InstrumentOpenTarget.ticker` 都必填，`openInstrument` 的字符串重载删除；首页卡片 /
+  榜单 / 行情页 / 资产页 / 自选 / 画布 / 执行会话全部把 `venue/ticker/market` 一起传下来。
+  `detailTargetOf` 只做去空白，不再解析 `instrumentId`；旧持久化目标缺 `ticker` 时直接
+  丢弃（当作没有最后标的），provider 不再各自拆串（东财分时 tab 的
+  `parseInstrumentRef` 兜底已删）。
 - **`/router/quote` 改走 `quote` 切面**：以前只用 `HostFeed.tickers`（`snapshot` 切面），
   而声明 `quote` 的源（腾讯、东财、新浪、ccxt、finnhub…）远多于声明 `snapshot` 的源 ——
   同一只标的在 `/watchlist/quotes` 有价、在 `/router/quote` 却是 `not-covered`。

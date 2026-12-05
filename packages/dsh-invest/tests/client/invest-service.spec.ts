@@ -111,10 +111,10 @@ describe('openInstrument 的符号解析', () => {
   it('已经有 venue 的写法直接打开，不经过解析', async () => {
     const resolve = vi.fn(async () => undefined);
     const { service, pages } = serviceWith(resolve);
-    expect(service.openInstrument({ instrumentId: 'binance:BTCUSDT', ticker: 'BTCUSDT' })).toBe(true);
+    expect(service.openInstrument({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' })).toBe(true);
     await flushAsync();
     expect(resolve).not.toHaveBeenCalled();
-    expect(pages[0]?.params).toMatchObject({ instrumentId: 'binance:BTCUSDT' });
+    expect(pages[0]?.params).toMatchObject({ instrumentId: 'binance:BTCUSDT', venue: 'binance' });
   });
 });
 
