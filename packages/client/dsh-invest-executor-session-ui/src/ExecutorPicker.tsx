@@ -10,6 +10,8 @@ export interface ExecutorPickerProps {
   readonly executors: readonly ExecutorView[];
   readonly accounts?: readonly AccountView[];
   readonly selected: readonly string[];
+  /** 全选行在 clear-all 之后不再显示 indeterminate；调用方从 SessionUiState 传进来。 */
+  readonly selectionCleared?: boolean;
   onToggle(id: string): void;
   onAll(): void;
   onClear(): void;
@@ -24,10 +26,10 @@ function venueTone(pluginId: string): { readonly color: string } {
   return { color: VENUE_TONE[pluginId] ?? '#5b9dff' };
 }
 
-export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], selected, onToggle, onAll, onClear }: ExecutorPickerProps): ReactElement {
+export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], selected, selectionCleared = false, onToggle, onAll, onClear }: ExecutorPickerProps): ReactElement {
   const [open, setOpen] = useState(false);
   const base = createSessionUiState({ executorIds: executors.map((entry) => entry.executorId) });
-  const picker = executorPickerState({ ...base, selectedExecutorIds: selected }, executors);
+  const picker = executorPickerState({ ...base, selectedExecutorIds: selected, selectionCleared }, executors);
   const chosen = executors.filter((entry) => selected.includes(entry.executorId));
   const only = chosen.length === 1 ? chosen[0] : undefined;
   const triggerLabel = only === undefined
