@@ -145,7 +145,7 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 
 | 层 | 现有落点（代码事实） | 缺 |
 |---|---|---|
-| 1 行情 | 腾讯日周月 + 1~240m + 五档；东财 10 份 venue；交易所 ETF 日线；TuShare 沪深京；`tdx:daily-package` 全市场单日；`sse/szse:etf-shares`；港美各源 | 复权因子序列（没有 provider 暴露）；当日分笔 tape（只有 `stream.trades` 实时）；港美分红 |
+| 1 行情 | 腾讯日周月 + 1~240m + 五档；东财 10 份 venue；交易所 ETF 日线；TuShare 沪深京；`tdx:daily-package` 全市场单日；`sse/szse:etf-shares`；`sina:adjust-factor` 复权因子；港美各源 | 当日分笔 tape（只有 `stream.trades` 实时）；港美分红 |
 | 2 研报 | 东财 `stock-research`（含一致预期 EPS）+ `industry-research` + `research.download_pdf` 动作 | 新浪研报列表（第二来源）；NL 检索（iwencai，负清单） |
 | 3 信号 | 东财 `hot-sectors`（含板块主力净流入）/`hotspots`（行业/概念）/`board-members`/`stock-sectors`/`capital-flow`；同花顺 `hot-list`/`limit-up`/`northbound`；TuShare `top-list`（龙虎榜）；东财 `stock-ownership.dragonTiger` | 强势股题材归因（同花顺 `getharden`）；分钟级资金流；板块资金流的历史序列 |
 | 4 资金面 | 东财 `stock-fund-flow`（120 日）/`stock-ownership`/`chip-distribution`（本地推演）；`sse/szse:etf-shares`；TuShare；理杏仁 | 超过 120 日的资金流序列（上游不给） |

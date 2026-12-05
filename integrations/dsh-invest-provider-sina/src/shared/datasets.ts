@@ -384,3 +384,51 @@ export interface OptionChainPayload {
   readonly month: string;
   readonly rows: readonly OptionContract[];
 }
+
+/**
+ * 复权因子序列（qfq / hfq）。
+ *
+ * 上游是 `realstock/company/<symbol>/<kind>.js`，形如 `var sh600519qfq={…}`，末尾还挂着
+ * 一段 base64 块注释 —— 整个文件不是合法 JSON，所以按「第一个 `{` 起到配平处」截。
+ */
+export const SINA_ADJUST_FACTOR_DATASET = 'sina:adjust-factor';
+
+/** 上游主机。 */
+export const ADJUST_FACTOR_BASE = 'https://finance.sina.com.cn/realstock/company';
+
+/** 两种口径。 */
+export const ADJUST_KINDS = ['qfq', 'hfq'] as const;
+
+/** 口径：qfq 前复权 / hfq 后复权。 */
+export type AdjustKind = (typeof ADJUST_KINDS)[number];
+
+/**
+ * 除权除息一天至多变一次；6 小时足够，且不会在一天里反复打同一个文件。
+ */
+export const ADJUST_FACTOR_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/** 因子表的一行。 */
+export interface SinaAdjustFactorRow {
+  /** 生效日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 比例因子（个股）：qfq 是除数、hfq 是乘数。 */
+  readonly factor: number;
+  /** 份额折算比例（基金才有，`s`）。 */
+  readonly split?: number;
+  /** 每份累计分红（基金才有，`u`）。 */
+  readonly dividend?: number;
+}
+
+/** `sina:adjust-factor` 的载荷。 */
+export interface SinaAdjustFactorPayload {
+  /** 上游代码，`sh600519`。 */
+  readonly symbol: string;
+  readonly kind: AdjustKind;
+  /**
+   * 换算口径：`stock` 是比例因子（qfq 除、hfq 乘）；`fund` 是份额折算 + 分红
+   * （qfq `v / split - dividend`，hfq `(v + dividend) * split`）。
+   */
+  readonly mode: 'stock' | 'fund';
+  /** 升序；一天至多一行。 */
+  readonly rows: readonly SinaAdjustFactorRow[];
+}

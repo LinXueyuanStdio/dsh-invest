@@ -14,6 +14,9 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort, QuoteBatch, QuoteFacet } from 'dsh-invest';
 import {
+  ADJUST_FACTOR_BASE,
+  ADJUST_FACTOR_MIN_INTERVAL_MS,
+  ADJUST_KINDS,
   CONVERTIBLES_DEFAULT_LIMIT,
   CONVERTIBLES_MAX_LIMIT,
   CONVERTIBLE_SORTS,
@@ -27,6 +30,7 @@ import {
   QUOTE_MIN_INTERVAL_MS,
   SINA_COMPONENT_URL,
   SINA_CONVERTIBLES_DATASET,
+  SINA_ADJUST_FACTOR_DATASET,
   SINA_A_SHARE_MOVERS_DATASET,
   SINA_ETF_QUOTES_DATASET,
   SINA_FUTURES_ASSETS,
@@ -52,6 +56,9 @@ import {
   type GlobalAssetId,
   type GlobalPayload,
   type GlobalQuote,
+  type AdjustKind,
+  type SinaAdjustFactorPayload,
+  type SinaAdjustFactorRow,
   type SinaConstituentRow,
   type SinaConvertibleRow,
   type SinaConvertiblesPayload,
@@ -387,6 +394,222 @@ function aShareMovers(options: DatasetOptions): DatasetProvider {
   };
 }
 
+/** 6 位代码 → 新浪的 `sh` / `sz` / `bj` 前缀；显式前缀原样透传。 */
+export function sinaAdjustCodeOf(ticker: string): string | undefined {
+  const raw = ticker.trim().toLowerCase();
+  if (/^(sh|sz|bj)\d{6}$/u.test(raw)) return raw;
+  if (!/^\d{6}$/u.test(raw)) return undefined;
+  // 92 必须先于 9 判：920xxx 是北交所，900xxx 才是沪 B 股。
+  if (raw.startsWith('92') || /^[48]/u.test(raw)) return `bj${raw}`;
+  if (/^[569]/u.test(raw)) return `sh${raw}`;
+  return `sz${raw}`;
+}
+
+/** 因子文件的 URL。 */
+export function adjustFactorUrl(
+  symbol: string,
+  kind: AdjustKind,
+  base: string = ADJUST_FACTOR_BASE,
+): string {
+  return `${base}/${symbol}/${kind}.js`;
+}
+
+/**
+ * 从 `start` 处的 `{` 截到配平的 `}`，跳过字符串里的括号与转义。
+ *
+ * 上游文件末尾挂着一段 base64 块注释，所以不能用「整串 JSON.parse」也不能用
+ * 「最后一个 `}`」—— 只有配平处才是 JSON 的结尾。
+ */
+function balancedObjectAt(text: string, start: number): string {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === '\\') {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+    } else if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, index + 1);
+    }
+  }
+  throw new DatasetError('upstream-error', '新浪复权因子响应里的 JSON 没有闭合。');
+}
+
+/** 上游的数值字段可能是数字也可能是数字串。 */
+function factorNumberOf(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  return text === '' ? undefined : numberOf(text);
+}
+
+/**
+ * 解析一份因子文件。
+ *
+ * 个股与基金走两套口径，且**不能混**：同一份表里一半带 `s`/`u`、一半不带，
+ * 说明上游结构变了 —— 猜一个口径的结果是把份额折算当成比例因子，价格错几倍
+ * 而不报错。所以混杂直接 `upstream-error`。
+ * @param text - 上游文件全文。
+ * @param symbol - 上游代码。
+ * @param kind - qfq / hfq。
+ * @returns 升序的因子序列。
+ */
+export function parseAdjustFactor(
+  text: string,
+  symbol: string,
+  kind: AdjustKind,
+): SinaAdjustFactorPayload {
+  const start = text.indexOf('{');
+  if (start < 0) {
+    throw new DatasetError('upstream-error', `新浪 ${symbol} 的 ${kind} 因子不是 JSON。`);
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(balancedObjectAt(text, start));
+  } catch (error) {
+    if (error instanceof DatasetError) throw error;
+    throw new DatasetError('upstream-error', `新浪 ${symbol} 的 ${kind} 因子解析失败。`);
+  }
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    throw new DatasetError('upstream-error', `新浪 ${symbol} 的 ${kind} 因子不是对象。`);
+  }
+  const data = (payload as Record<string, unknown>)['data'];
+  if (!Array.isArray(data)) {
+    throw new DatasetError('upstream-error', `新浪 ${symbol} 的 ${kind} 因子缺 data 数组。`);
+  }
+  if (data.length === 0) {
+    throw new DatasetError(
+      'not-covered',
+      `新浪没有 ${symbol} 的 ${kind} 因子（北交所与部分基金不提供）。`,
+    );
+  }
+
+  const rows: SinaAdjustFactorRow[] = [];
+  const seen = new Set<string>();
+  let fundRows = 0;
+  for (const raw of data) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      throw new DatasetError('upstream-error', `新浪 ${symbol} 的 ${kind} 因子行不是对象。`);
+    }
+    const row = raw as Record<string, unknown>;
+    const date = typeof row['d'] === 'string' ? row['d'].trim() : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      throw new DatasetError('upstream-error', `新浪 ${symbol} 的 ${kind} 因子日期认不出：${String(row['d'])}`);
+    }
+    if (seen.has(date)) {
+      throw new DatasetError('upstream-error', `新浪 ${symbol} 的 ${kind} 因子日期 ${date} 出现两次。`);
+    }
+    seen.add(date);
+
+    const hasFundFields = row['s'] !== undefined || row['u'] !== undefined;
+    if (hasFundFields) {
+      const split = factorNumberOf(row['s']);
+      const dividend = factorNumberOf(row['u']);
+      // 基金口径要求份额折算 > 0：0 会让前复权直接除零。
+      if (split === undefined || split <= 0 || dividend === undefined) {
+        throw new DatasetError('upstream-error', `新浪 ${symbol} 的基金因子 ${date} 缺 s / u。`);
+      }
+      fundRows += 1;
+      const factor = factorNumberOf(row['f']);
+      rows.push({ date, factor: factor ?? 1, split, dividend });
+      continue;
+    }
+    const factor = factorNumberOf(row['f']);
+    if (factor === undefined || factor <= 0) {
+      throw new DatasetError('upstream-error', `新浪 ${symbol} 的因子 ${date} 不是正数：${String(row['f'])}`);
+    }
+    rows.push({ date, factor });
+  }
+  if (fundRows !== 0 && fundRows !== rows.length) {
+    throw new DatasetError(
+      'upstream-error',
+      `新浪 ${symbol} 的 ${kind} 因子口径混杂（${fundRows}/${rows.length} 行带 s/u）。`,
+    );
+  }
+  rows.sort((left, right) => left.date.localeCompare(right.date));
+  return { symbol, kind, mode: fundRows === 0 ? 'stock' : 'fund', rows };
+}
+
+/**
+ * 复权因子序列。个股换算要选对方向：qfq 是除数、hfq 是乘数，传错不会报错，
+ * 只会把历史价格整体放大或缩小几倍。
+ * @param options - 出站注入（测试）。
+ * @returns dataset。
+ */
+function adjustFactor(options: DatasetOptions): DatasetProvider {
+  return {
+    id: SINA_ADJUST_FACTOR_DATASET,
+    title: { zh: '复权因子', en: 'Adjustment factors' },
+    description: {
+      zh: '个股 / 基金的 qfq / hfq 因子序列；个股是比例因子，基金是份额折算 + 分红',
+      en: 'qfq/hfq factor series for stocks and funds; a ratio for stocks, split + dividend for funds',
+    },
+    minIntervalMs: ADJUST_FACTOR_MIN_INTERVAL_MS,
+    cacheTtlMs: ADJUST_FACTOR_MIN_INTERVAL_MS,
+    params: {
+      ticker: { type: 'string', description: '6 位代码，或带 sh / sz / bj 前缀' },
+      kind: { type: 'string', enum: [...ADJUST_KINDS], description: 'qfq 前复权（缺省）/ hfq 后复权' },
+    },
+    classifyError: classifyDatasetError,
+    async read(ctx: DatasetReadContext): Promise<SinaAdjustFactorPayload> {
+      const rawTicker = ctx.params['ticker'];
+      const symbol = typeof rawTicker === 'string' ? sinaAdjustCodeOf(rawTicker) : undefined;
+      if (symbol === undefined) {
+        throw new DatasetError('bad-args', 'ticker 必须是 6 位代码，或带 sh / sz / bj 前缀。');
+      }
+      const rawKind = ctx.params['kind'];
+      const kind = rawKind === undefined
+        ? 'qfq'
+        : typeof rawKind === 'string' && (ADJUST_KINDS as readonly string[]).includes(rawKind)
+          ? rawKind as AdjustKind
+          : undefined;
+      if (kind === undefined) {
+        throw new DatasetError('bad-args', `kind 只能是 ${ADJUST_KINDS.join(' / ')}。`);
+      }
+
+      const url = adjustFactorUrl(symbol, kind);
+      let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
+      try {
+        const init = { binary: true as const, headers: { 'user-agent': USER_AGENT, referer: SINA_REFERER } };
+        response = options.fetch === undefined
+          ? await ctx.port.fetchJson(url, init)
+          : await options.fetch(url, init);
+      } catch (error) {
+        throw new DatasetError(
+          'upstream-error',
+          `新浪复权因子请求失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (response.status === 404 || response.status === 410) {
+        throw new DatasetError('not-covered', `新浪没有 ${symbol} 的 ${kind} 因子（北交所不提供）。`);
+      }
+      if (response.status === 429) {
+        throw new DatasetError('rate-limited', '新浪复权因子被限速（HTTP 429）。');
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new DatasetError('upstream-error', `新浪复权因子返回 HTTP ${response.status}。`);
+      }
+      if (response.bytes === undefined) {
+        throw new DatasetError('upstream-error', '新浪复权因子响应没有字节体。');
+      }
+      return parseAdjustFactor(new TextDecoder('utf-8').decode(response.bytes), symbol, kind);
+    },
+  };
+}
+
 export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const dataset: DatasetProvider = {
     id: SINA_GLOBAL_DATASET,
@@ -442,6 +665,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
     aShareMovers(options),
     indexConstituents(),
     optionChain(),
+    adjustFactor(options),
   ];
 }
 

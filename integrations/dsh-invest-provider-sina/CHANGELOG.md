@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **新增 `sina:adjust-factor`**：个股 / 基金的 qfq / hfq 因子序列。个股是比例因子
+  （qfq 除、hfq 乘），基金是份额折算 + 分红；载荷用 `mode` 区分，混杂口径直接折
+  `upstream-error` 而不猜。上游文件不是合法 JSON（`var x={…}` + base64 注释），本包
+  按字节取回并截到配平处。北交所没有因子文件（404 → `not-covered`）。
+
 - 新增 `sina.futures` 的 `catalog` 切面：把 `src/shared/futures.ts` 里的连续合约
   列成标的搜索的行，商品归「大宗商品」、股指/国债归「期货」。目录不联网，ticker
   就是 history 认的那个 id。

@@ -33,6 +33,11 @@ venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / 
 `InnerFuturesNewService` / `GlobalFuturesService`）—— 只给 `sina.futures` 的
 history 切面用，不进 dataset。
 
+**也接**：`finance.sina.com.cn/realstock/company/<symbol>/{qfq,hfq}.js` 的复权因子
+（`sina:adjust-factor`）。它不是 JSON 文件：形如 `var sh600519qfq={…}`，末尾还挂着
+一段 base64 块注释。本包按 `binary: true` 取字节、自己按「第一个 `{` 到配平处」截，
+所以不依赖上游把文件写成合法 JSON。
+
 **不接**：新浪的板块目录、HTML 页面、个股公告页。它们是 GBK，而宿主的出站口
 （`host/feed/index.ts`）把响应体一律按 UTF-8 解码 —— 中文名必然是乱码。数值是
 ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UTF-8 JSON。
@@ -41,6 +46,20 @@ ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UT
 但取不到 KOSPI/日经（实测返回 `pv_none_match`）。如果五个走腾讯、两个走新浪，
 同一张卡里两个数字的口径可能不一致（实测两边给纳指的值差很多）。所以七个资产
 全部走新浪。
+
+## 复权因子（`sina:adjust-factor`）
+
+参数：`ticker`（6 位，或带 `sh` / `sz` / `bj` 前缀）、`kind`（`qfq` 缺省 / `hfq`）。
+载荷里 `mode` 说明用哪套算式，**两套不能混**：
+
+| mode | 场景 | qfq | hfq |
+|---|---|---|---|
+| `stock` | 个股 | `价 ÷ factor` | `价 × factor` |
+| `fund` | ETF / LOF | `价 ÷ split − dividend` | `(价 + dividend) × split` |
+
+个股传错方向不会报错，只会把历史价格整体放大或缩小几倍。基金每行同时带
+`split`（份额折算比例，`s`）与 `dividend`（每份累计分红，`u`）；`factor` 在基金口径下
+恒为 1。北交所没有因子文件（404 → `not-covered`）；`data` 为空也是 `not-covered`。
 
 ## 载荷
 
