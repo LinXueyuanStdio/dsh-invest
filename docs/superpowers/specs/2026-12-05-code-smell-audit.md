@@ -40,6 +40,8 @@ Status: 只读调研（无代码改动）
 
 ## 2. 坏味道清单（按修复收益排序）
 
+> 这一节记录的是**扫描时点**的状态。S1 的四项已在 §6 落地，P0-1 与 P1-7 不再成立。
+
 ### P0-1 没有 lint / 重复 / 死代码 / 依赖方向门禁
 
 - 全仓 `package.json` 里 **0** 个 `eslint` / `oxlint` / `biome` / `knip` / `jscpd` 依赖。
@@ -278,6 +280,30 @@ README 写"更新时重新生成"，但生成脚本不在仓库。数据本身�
 | storage domain 退役未落地（D-17） | [`15-cache-and-architecture.md`](../../architecture/15-cache-and-architecture.md) | 代码未撤 |
 | 性能卡点（启动 6 MB、空帧重建） | [`2026-12-05-performance-bottlenecks-survey.md`](./2026-12-05-performance-bottlenecks-survey.md) | 部分已修 |
 | M0 `host/providers` / `host/service` | [`05-data.md`](../../architecture/05-data.md):50-53 | 未删 |
+
+## 6. 实施进展（2026-12-05）
+
+S1（先有刹车）的四项已落地：
+
+| 切片 | 内容 | 入口 |
+|---|---|---|
+| S1.1 | oxlint type-aware（`no-floating-promises` / `no-misused-promises` / `no-explicit-any` / `no-unused-vars`）+ 存量 baseline | `pnpm run lint`；清单 `scripts/lint-baseline.json`（282 类 / 297 处） |
+| S1.2 | jscpd（60 tokens / 6 行）+ 重复行基线 | `pnpm run duplication`；基线 `scripts/duplication-baseline.json`（19,303 行 / 1,146 处 / 4.53%） |
+| S1.3 | 删除 M0 的 `host/providers/**` 与 `host/service/market-data.ts`（665 行）及其两个 spec | `shared/market/coverage.ts` 保留：仍被 `host/storage/records.ts`、`client/invest/types.ts` 引用 |
+| S1.4 | 模块边界门禁：不跨包相对 import、client 不 import host、shared 不 import host（provider manifest 例外）、包内无新增运行期环 | `tests/build/import-boundaries.spec.ts` |
+
+两条 gate 都进了根 `check:all` 的最前面（快、失败早）。存量按"文件 + 规则 + 行文本指纹"
+记录；新增失败，清单只该在修复或删除后收紧。
+注意 `ci.yml` **刻意不跑源码卫生那一族**（该 workflow 顶部有理由），所以这两条在本地与
+发版链（`release.yml` 调根 `check:all`）上生效，PR CI 不会跑它们。
+lint 本轮只覆盖 `src`；`tests` 的放宽规则（如测试里允许非空断言）留到下一轮。
+
+门禁的现有开口（都是逐条列出的，不是按目录放行）：
+- client → host 9 条（核心 3 条 `host/feed/egress.ts`、home 6 条 `host/registry.ts`，都是类型再导出）；
+- 核心 shared → host 2 条（`shared/invest/manifest.ts` 的执行器/适配器类型，源码注释写明"等 shared 化"）；
+- 运行期环 4 对（schedule / binance / ccxt / tencent 各一对）。
+
+S2 起（拆 `apply`、路由表、上帝组件、`styles.ts`）仍未开始。
 
 ## 附录：复现命令
 

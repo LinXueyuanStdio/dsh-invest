@@ -34,9 +34,7 @@ Dsh(DeepSeek Harness) 宿主的源代码在 references/deepseek-harenss. 前端�
 
 `apply` 已接 `host/feed`、`host/lake`、`host/catalog`、`host/trading`、`host/detail`、
 `host/watchlist`、`host/settings`、`host/storage`;provider 拿到的出站端口是
-`src/shared/invest/manifest.ts` 的 `EgressPort`。`src/host/providers/` 与
-`src/host/service/` 是 M0 的数据源/服务层雏形,现在只有自己的测试引用,新代码走
-`host/invest` 与 `host/feed`。
+`src/shared/invest/manifest.ts` 的 `EgressPort`。新代码走 `host/invest` 与 `host/feed`。
 
 另有一类**插件更新**请求:host 侧
 `/dsh-invest/update-check` 问 `ctx.pluginManager` 要「提供首页的那个 bundle 有没有
@@ -56,8 +54,9 @@ Dsh(DeepSeek Harness) 宿主的源代码在 references/deepseek-harenss. 前端�
 
 ```
 package.json               workspace 根(private):脚本一律**转发**到各包;根 check:all
-                           先 build:all,再逐包 check:all,末尾跑 check:skill /
-                           check:ui-primitives / release:order / release:test
+                           先跑 lint / duplication,再 build:all 与逐包 check:all,
+                           末尾跑 check:skill / check:ui-primitives / release:order /
+                           release:test
 pnpm-workspace.yaml        workspace 成员声明(唯一事实源;根 package.json 里没有
                            `workspaces` 字段)+ pnpm 的供应链策略(allowBuilds,
                            以及 minimumReleaseAge 为什么不设豁免)
@@ -198,7 +197,6 @@ src/shared/log.ts         logger 结构探测、console 后备、脱敏与 %s �
 src/shared/observability.ts  观测层配置模型 / 事件与快照类型(非 volatile 字段)
 src/host/observability/   有界 JSONL sink、内存环、可选 OTLP、client.log 落盘
 src/host/storage/         存储:声明与校验 / 门面三态 / 记录键编码 / 加载期往返自检
-src/host/providers/       M0 的数据源契约(严格 CSV / user-file / 注册表);只剩自己的测试引用
 src/host/settings/        settings.json 存储(原子写) + 按工作区的运行时(设置/行情/更新)
 src/host/update/          经 ctx.pluginManager 检查 bundle 更新(按发布通道挑版本、24h 缓存可 force),失败折成可读结果
 src/host/charts/          图库:slug 规则 / charts/index.json / ChartsStore
@@ -207,7 +205,6 @@ src/host/feed/proxy.ts    出站 HTTP 代理(CONNECT 隧道;只支持 http://)
 src/host/feed/bars-cache.ts  行情落盘缓存:`$DSH_HOME/invest/cache/bars.sqlite` 行存,主键
                           `(symbol,source,tf,t)`、滚动上限 20k 根;上游失败时回退带
                           `stale`;NAV 的 mark 也从这里取
-src/host/service/         M0 的服务层(选源 + as-of 缓存 + 单飞);只剩自己的测试引用
 
 # ── M3 起:服务面与数据面 ────────────────────────────────────────
 src/shared/invest/        manifest 契约(venue / dataset / scene 的 wire)与 EgressPort
@@ -538,10 +535,11 @@ ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
 以下不能在实现功能和 commit 时做（实现时只能测对应的实现，不允许跑全量检查），只能在 commit 后要 push 到 github 前做。
 
 ```bash
-pnpm run check:all   # build:all → 核心与各包 check:all → check:skill / check:ui-primitives / release:order / release:test
+pnpm run check:all   # lint / duplication → build:all → 核心与各包 check:all → check:skill / check:ui-primitives / release:order / release:test
 ```
 
-根 `check:all` 是 CI 用的那条链,覆盖根 `package.json` 里列出的全部包;核心包的
+根 `check:all` 是推送前 / 发版用的那条链（`ci.yml` 只跑其中的构建、类型与行为部分，
+源码卫生那两条不在它里面），覆盖根 `package.json` 里列出的全部包;核心包的
 `prepublishOnly` 仍只跑**核心自己**的 `check:all`。
 
 `check:all` 末尾还有四道闸:`pnpm run check:skill`(skill 引用的文件都在)、

@@ -215,12 +215,10 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
   但它不再是用户数据的唯一路径。
 - ✅ **存储门面** `src/host/storage/store.ts` + `face.ts` 与 `/health` 的存储三态
   （`index.ts:2560-2565`）。
-- ✅ **数据源层** `src/host/providers/**`：provider 运行期契约（IO 由核心递进来）、
-  严格 CSV、`user-file` 载体；外加双半共享的注册表原语 `src/shared/registry.ts`。
-  ⚠️ 核心的 `host/providers/` 只有 `user-file` 一种载体，**没有**内置的
-  `public-endpoint` provider；B 类数据源改由 provider 插件承担（见 M5）。
-- ✅ **服务层** `src/host/service/market-data.ts`：选源 → 缓存（as-of 进键）→
-  调用 → 回声校验 → 回填；失败不进缓存；单飞。
+- 🗑️ **数据源层 / 服务层（M0）已删除（2026-12-05）**：`src/host/providers/**` 与
+  `src/host/service/market-data.ts` 从来没有接进 `apply`，只被自己的测试引用；现已连测试
+  一起移除。双半共享的注册表原语 `src/shared/registry.ts` 保留。B 类数据源今天由
+  `integrations/` 的 provider 插件承担（见 M5）。
 - ✅ **`/dsh-invest/*` 路由**：`/health` 自述 + `src/index.ts` 的路由分支
   （charts / settings / watchlist / datasets / scenes / data / catalog / detail /
   provider-config / provider-status / actions …）。其中数据面是**只读**的；

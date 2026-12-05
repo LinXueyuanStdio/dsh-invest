@@ -207,7 +207,7 @@ request = (instrument, resolution, asOf, fields)
 | **金融画布 / 画板 / dashboard** | 应用子插件 / 界面组合 | `ctx.invest` 的 `registerWindowType` / `registerWidget` / `registerDataView` + `nav` / `pages` + 图表接缝（[06](./06-plugin-contract.md)） | ✅ 窗口类型与页面已能用（watchlist / asset 注册窗口，核心注册图表 / 策略页）；**画板与 dashboard 没有独立包** |
 | **全市场 · 全品种** | 数据源插件 | manifest 的 `markets` / `assetClass` + 湖的 instrument 文件（旧的 `CoverageCell` / `ProviderDescriptor` 仍在 `shared/market/coverage.ts`，但不在当前取数路径上） | ✅ 26 个 provider（[02 §2.5](./02-repo.md)） |
 | **逐笔 / Level-2 / 大容量时序** | provider 插件 + 可替换的存储后端 | `RESOLUTIONS` 已含 `tick`；湖是 Parquet、滚动缓存 `bars.sqlite`（[U-10](./05-data.md#u-10) 已落为 Parquet） | ⚠️ 位子在、后端已有；L2 深度历史按 provider 能力，不承诺 |
-| **用户自建源（HTTP / 文件）** | provider 插件 | `ProviderKind` 的 `user-http` / `user-file` | ⚠️ `user-file` 已有实现（`host/providers/user-file.ts`）；`user-http` 只有类型位 |
+| **用户自建源（HTTP / 文件）** | provider 插件 | `ProviderKind` 的 `user-http` / `user-file` | ⚠️ 只有类型位；M0 的 `user-file` 实现已于 2026-12-05 删除 |
 | **行情再分发（给别人用）** | 部署方决定 | HTTP 面与服务面是同一实现的两个入口；只是**默认只允许本机**（信任门） | ✅ 位子在（[U-07](./08-engineering.md#u-07)） |
 | **多用户 / 云端同步** | 换存储后端 + 一个同步插件 | `host/cloud/` 只有**接口面**（v1 不实现，`/charts/explore` 回 503） | ⚠️ 位子在，v1 不实现 |
 | **多显示器 / 多窗口** | client 半的宿主能力 | 窗口几何是帧坐标 + 渲染期 clamp | ⚠️ 受**浏览器**限制，不是受我们限制（[04 §7](./04-window-manager.md)） |

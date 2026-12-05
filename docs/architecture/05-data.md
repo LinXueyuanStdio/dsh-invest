@@ -47,11 +47,11 @@
 | **行情湖** | 本地 Parquet part + SQLite 索引/热表，可回填、可压实 | `src/host/lake/` |
 | **滚动缓存** | `bars.sqlite`：每序列最近 20 000 根 | `src/host/feed/bars-cache.ts` |
 
-⚠️ **源码里另有一套旧实现，不在线上数据面上**：`host/providers/**`（`ProviderDescriptor` + 能力矩阵）、
-`host/service/market-data.ts`（选源→缓存→回声校验）与 `shared/market/coverage.ts` 仍在仓库里，
-但 `src/index.ts` **既不 import `host/providers/**` 也不 import `host/service/**`**
-（核实时点 2026-11-27 用 `grep` 确认）。它们只被自己的测试与 `host/providers/user-file.ts` 使用，
-不要照它写新 provider —— 现行契约见 §4。
+✅ **M0 的旧实现已删除（2026-12-05）**：`host/providers/**`（`ProviderDescriptor` + 能力矩阵）与
+`host/service/market-data.ts`（选源→缓存→回声校验）当年就不在 `src/index.ts` 的 import 图里，
+只剩自己的测试引用；现在连测试一起删了。`shared/market/coverage.ts` **保留**：它是双半共享的
+覆盖判定模型，仍被 `host/storage/records.ts` 与 `client/invest/types.ts` 以类型引用，并有自己的
+用例。新 provider 一律按 §4 的 manifest 契约写。
 
 ## 2 · 标识模型（全篇最不可返工的一节）
 
@@ -242,11 +242,11 @@ interface VenueManifest {
 - **不把唯一真源绑在某条内部链上**（例如带 Authorization 的同花顺 Pipeline）：那样插件
   只在装了那条链的机器上活着。它只能做第二个 provider。
 
-> ⚠️ **已不接线的旧契约**：`ProviderDescriptor`（`shared/market/coverage.ts`）+
-> `host/providers/**` + `host/service/market-data.ts` 是 M0 的"能力矩阵全覆盖判定"
-> 实现。它仍在源码与测试里活着，但 `src/index.ts` 不 import 它们（见 §1.2）。
-> "C 类 = 用户自建 HTTP/文件源"因此**仍未落地**：`host/providers/user-file.ts` 有一份
-> CSV 读取实现，却没有接到 `apply` 上；今天能装的数据源全是 `integrations/` 里的 provider 包。
+> ✅ **M0 的"能力矩阵全覆盖判定"已删除（2026-12-05）**：`host/providers/**` 与
+> `host/service/market-data.ts` 连测试一起移除。`shared/market/coverage.ts` 只留类型与
+> 纯判定函数（`cellCovers` / `providerCovers` 等），不再有 provider 注册表或选源服务。
+> "C 类 = 用户自建 HTTP/文件源"**仍未落地**；今天能装的数据源全是 `integrations/` 里的
+> provider 包。
 
 ### 4.1 采集调度（当前分工）
 
