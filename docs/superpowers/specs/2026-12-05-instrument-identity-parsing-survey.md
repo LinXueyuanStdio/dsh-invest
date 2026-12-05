@@ -328,3 +328,25 @@ grep -rn "parseInstrumentRef\|splitTickerMarket\|marketOfKey\|parseExecutorId" \
   与图标 `{base}`。要彻底消掉这处形状推导，结构得从目录一路带出来：
   `CatalogRow.base/quote`（已有）→ `SymbolRow` → `VenueSymbol`（`/symbols`）→
   `ContributionSymbol` → `baseAssetOf` 优先用结构化字段。改的是展示链路，不动身份。
+
+### 收尾（第六轮）：base/quote 也走结构
+
+`ChartInstrument.base/quote` 最终**没有加**，改成了更上游的一步：目录行的
+`base/quote` 直接带出去，展示层不再推。
+
+- `SymbolRow` / `VenueSymbol` / `/symbols` wire 带 `base`/`quote`；`catalogRowOf`
+  优先用 provider 给的值，缺省才按 ticker 推（`splitCatalogSymbol`）。
+- 图表 provider 的 `baseAssetOf` / `quoteAssetOf` 优先结构化字段，旧目录行缺席时
+  才退回描述/后缀推导（`syminfo.basecurrency`、图标 `{base}` 都读它）。
+
+至此审计里的「坏味道」全部收敛或按裁定保留：
+
+| 项 | 状态 |
+|---|---|
+| 从 instrument id / 标的串反解 venue / market / assetClass / base-quote | 已消除（integration 与子插件门禁零白名单） |
+| 重复解析器（venue 提取、市场前缀、市场键词表、executor id、比较键） | 各收口到一处 |
+| 形状猜测（`QUOTE_ASSETS`、号段表、`platform` 后缀、`USDT` 后缀） | 删除或改为读声明（目录/venue 声明表） |
+| `OrderIntent` / `PortfolioPosition` / `WatchlistQuote` / `MarketApi` / 报价行 | 都带结构化字段，下游不再拆串 |
+| 首页跨源映射 | 点开时按目录解析，解析不到提示未覆盖 |
+| 湖的 `parseSeriesId` 兜底 | 按裁定保留（读时迁移，`backfillSeriesIdentity` 回填后自然失效） |
+| `ChartInstrument.base/quote` | 不加：改为目录行带 base/quote 到展示层（见上） |
