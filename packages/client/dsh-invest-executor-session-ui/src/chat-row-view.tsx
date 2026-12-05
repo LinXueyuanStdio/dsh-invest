@@ -90,16 +90,18 @@ function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: Approv
   return (
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="approval" data-align="start" data-density={mode}>
       <ChatAvatar role="approval" />
-      <div className="dsh-invest-executor-session-chat-aside">
-        <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
-        <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
-        <ChatRowActions row={row} t={t} />
-      </div>
-      <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
-        <ApprovalThread t={t} view={approval} density={mode} {...(orderCard === undefined ? {} : { orderCard })} />
-        {approval.outcome === undefined && dock.onFocusApproval !== undefined ? (
-          <button type="button" className="dsh-invest-executor-session-chat-dock-link" data-chat-dock-link="approval" onClick={dock.onFocusApproval}>{t('executor.chat.approval.openDock')}</button>
-        ) : null}
+      <div className="dsh-invest-executor-session-chat-stack">
+        <div className="dsh-invest-executor-session-chat-aside">
+          <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
+          <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
+          <ChatRowActions row={row} t={t} />
+        </div>
+        <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
+          <ApprovalThread t={t} view={approval} density={mode} {...(orderCard === undefined ? {} : { orderCard })} />
+          {approval.outcome === undefined && dock.onFocusApproval !== undefined ? (
+            <button type="button" className="dsh-invest-executor-session-chat-dock-link" data-chat-dock-link="approval" onClick={dock.onFocusApproval}>{t('executor.chat.approval.openDock')}</button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -151,43 +153,45 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
   return (
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
       <ChatAvatar role={row.kind} />
-      <div className="dsh-invest-executor-session-chat-aside">
-        {user ? (
-          <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
-        ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>}
-        <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
-        {!user || row.status === undefined ? null : mode === 'compact' ? (
-          <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
-        ) : (
-          <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-        )}
-        {user || row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
-        {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
-        <ChatRowActions row={row} t={t} />
+      <div className="dsh-invest-executor-session-chat-stack">
+        <div className="dsh-invest-executor-session-chat-aside">
+          {user ? (
+            <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
+          ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>}
+          <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
+          {!user || row.status === undefined ? null : mode === 'compact' ? (
+            <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
+          ) : (
+            <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
+          )}
+          {user || row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
+          {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
+          <ChatRowActions row={row} t={t} />
+        </div>
+        {hasBubble ? (
+        <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
+          {meta === undefined ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{meta}</div>}
+          {user ? null : (
+            <div className="dsh-invest-executor-session-chat-head">
+              <span className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</span>
+              {row.status === undefined ? null : mode === 'compact' ? (
+                <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
+              ) : (
+                <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
+              )}
+            </div>
+          )}
+          {row.body === undefined ? null : (
+            <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
+          )}
+          {fields.length === 0 ? null : <ChatFields fields={fields} />}
+          {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
+          {mode !== 'detailed' || row.stages === undefined || row.stages.length < 2 ? null : (
+            <div className="dsh-invest-executor-session-chat-stages" data-chat-stages>{row.stages.join(' → ')}</div>
+          )}
+        </div>
+        ) : null}
       </div>
-      {hasBubble ? (
-      <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
-        {meta === undefined ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{meta}</div>}
-        {user ? null : (
-          <div className="dsh-invest-executor-session-chat-head">
-            <span className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</span>
-            {row.status === undefined ? null : mode === 'compact' ? (
-              <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
-            ) : (
-              <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-            )}
-          </div>
-        )}
-        {row.body === undefined ? null : (
-          <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
-        )}
-        {fields.length === 0 ? null : <ChatFields fields={fields} />}
-        {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
-        {mode !== 'detailed' || row.stages === undefined || row.stages.length < 2 ? null : (
-          <div className="dsh-invest-executor-session-chat-stages" data-chat-stages>{row.stages.join(' → ')}</div>
-        )}
-      </div>
-      ) : null}
     </div>
   );
 }

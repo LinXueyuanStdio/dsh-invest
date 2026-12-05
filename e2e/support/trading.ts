@@ -555,6 +555,9 @@ export async function seedJsonlSession(
         scheduler: { kind: 'every', everyMs: 300_000 },
         riskMode: 'full-access',
         accounts: [{
+          accountId: `paper:${strategyId}:binance:spot`,
+          accountRef: 'paper:binance:spot',
+          instruments: ['BTCUSDT'],
           executorId: 'paper:binance:spot',
           pluginId: 'binance',
           kind: 'spot',
