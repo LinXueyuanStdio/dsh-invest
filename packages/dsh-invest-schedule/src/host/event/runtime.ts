@@ -170,15 +170,15 @@ export class EventWatchRuntime {
   }
 
   /**
-   * 建一条订阅。
+   * 建一条订阅。同步返回句柄（id 立即可用），持久化结果走 `ready`。
    * @param spec - 订阅。
    * @param options - 绑定的会话/工作区。
    * @returns 句柄。
    */
-  async subscribe(
+  subscribe(
     spec: EventWatchSpec,
     options?: { readonly sessionId?: string; readonly workspace?: string },
-  ): Promise<EventWatchHandle> {
+  ): EventWatchHandle {
     const parsed = eventWatchSpecSchema.safeParse(spec);
     if (!parsed.success) throw new EventWatchError('bad-args', fieldMessage(parsed.error));
     const value = parsed.data;
@@ -190,7 +190,9 @@ export class EventWatchRuntime {
         throw new EventWatchError('host-unavailable', '宿主没有装配 ctx.schedule，不能创建宿主投递任务');
       }
     }
-    const result = await this.options.service.create({
+    const id = `task-${this.randomId()}`;
+    const pending = this.options.service.create({
+      id,
       title: value.title,
       handler: EVENT_ALERT_HANDLER,
       payload: { spec: value } satisfies Record<string, unknown>,
@@ -198,13 +200,16 @@ export class EventWatchRuntime {
       ...(options?.sessionId === undefined ? {} : { sessionId: options.sessionId }),
       ...(options?.workspace === undefined ? {} : { workspace: options.workspace }),
     });
-    if (!result.ok) {
+    const ready = pending.then((result) => {
+      if (result.ok) return;
       const code = result.code === 'schedule_conflict'
         ? 'conflict' as const
         : result.code === 'storage-unavailable' ? 'storage-unavailable' as const : 'bad-args' as const;
       throw new EventWatchError(code, result.message);
-    }
-    return this.handleOf(result.value.id);
+    });
+    // 调用方可以不读 ready；不让它变成未处理拒绝。
+    ready.catch(() => {});
+    return this.handleOf(id, ready);
   }
 
   /** 列出全部事件订阅。 */
@@ -226,19 +231,23 @@ export class EventWatchRuntime {
     await this.execute(input.task.id, spec, state, input, input.signal);
   }
 
-  private handleOf(id: string): EventWatchHandle {
+  private handleOf(id: string, ready: Promise<void>): EventWatchHandle {
     const service = this.options.service;
     return {
       id,
+      ready,
       async pause() {
+        await ready;
         const result = await service.pause(id);
         if (!result.ok) throw new EventWatchError('bad-args', result.message);
       },
       async resume() {
+        await ready;
         const result = await service.resume(id);
         if (!result.ok) throw new EventWatchError('bad-args', result.message);
       },
       async dispose() {
+        await ready;
         const result = await service.remove(id);
         if (!result.ok) throw new EventWatchError('bad-args', result.message);
       },
@@ -288,7 +297,7 @@ export class EventWatchRuntime {
     const selected = this.selectedSources(spec);
     if (selected.length === 0) {
       note('not-covered: 没有可用的事件源');
-      await this.persistState(taskId, spec, state, notes, nowIso, {
+      await this.persistState(taskId, state, notes, nowIso, {
         processedAt: 0,
         failed: [],
         cursorMs: cursorMs !== undefined && Number.isFinite(cursorMs) ? cursorMs : undefined,
@@ -377,7 +386,7 @@ export class EventWatchRuntime {
     }
 
     // 模型批之外的候选没有处理：cursor 停在这批末尾，下一次从这里续。
-    await this.persistState(taskId, spec, state, notes, nowIso, {
+    await this.persistState(taskId, state, notes, nowIso, {
       processedAt: maxProcessedAt,
       failed,
       cursorMs: cursorMs !== undefined && Number.isFinite(cursorMs) ? cursorMs : undefined,
@@ -549,7 +558,6 @@ export class EventWatchRuntime {
   /** 写 cursor / 去重窗口 / 诊断；写失败只告警。 */
   private async persistState(
     taskId: string,
-    spec: EventWatchSpec,
     previous: EventWatchState,
     notes: readonly string[],
     lastRunAt: string,
@@ -574,7 +582,7 @@ export class EventWatchRuntime {
       lastRunAt,
       ...(notes.length === 0 ? {} : { notCovered: notes.slice(-128) }),
     };
-    await this.options.service.patchPayload(taskId, { spec, state: next });
+    await this.options.service.patchPayload(taskId, { state: next });
   }
 }
 

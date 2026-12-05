@@ -118,10 +118,6 @@ export async function saveTask(
   if (options.handler !== undefined) {
     await editor.locator(`[data-handler="${options.handler}"]`).click();
   }
-  const workspace = editor.locator('[data-field="workspace"]');
-  if ((await workspace.inputValue()) === '') {
-    await workspace.fill(workspaceDir());
-  }
   if (options.query !== undefined) {
     await editor.locator('[data-field="query"]').fill(options.query);
     if (options.everyMinutes !== undefined) {

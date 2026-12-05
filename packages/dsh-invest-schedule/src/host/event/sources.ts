@@ -84,7 +84,6 @@ function shanghaiInstant(day: string, time?: string): string | undefined {
 
 /** detail 的 feed 载荷 → 候选。 */
 function feedCandidates(
-  sourceId: string,
   data: unknown,
   subject: { venue: string; ticker: string; market?: string },
   sinceMs: number,
@@ -104,7 +103,7 @@ function feedCandidates(
     const summary = textOf(item['summary']);
     const url = textOf(item['url']);
     out.push({
-      id: `${sourceId}:${id}`,
+      id,
       at: new Date(publishedAt).toISOString(),
       title,
       ...(summary === undefined ? {} : { summary }),
@@ -154,7 +153,7 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
             }
             continue;
           }
-          out.push(...feedCandidates(detail.id, result.data, ref, sinceMs));
+          out.push(...feedCandidates(result.data, ref, sinceMs));
         }
       }
       return out;
@@ -210,7 +209,7 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
         if (at === undefined) continue;
         const url = textOf(row['url']);
         out.push({
-          id: `${CNINFO_SOURCE_ID}:${id}`,
+          id,
           at,
           title: ticker === undefined || name === undefined ? title : `${name}(${ticker}) ${title}`,
           summary: ['巨潮公告', name, ticker].filter((one): one is string => one !== undefined).join(' · '),
@@ -264,7 +263,7 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
               reason,
             ].filter((one): one is string => one !== undefined);
             out.push({
-              id: `${EASTMONEY_SOURCE_ID}:forecast:${ticker}:${noticeDate}:${indicator ?? ''}`,
+              id: `forecast:${ticker}:${noticeDate}:${indicator ?? ''}`,
               at,
               title,
               ...(details.length === 0 ? {} : { summary: details.join(' · ') }),
@@ -299,7 +298,7 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
             const previous = textOf(row['previous']);
             const url = textOf(row['url']);
             out.push({
-              id: `${EASTMONEY_SOURCE_ID}:calendar:${date}:${textOf(row['time']) ?? ''}:${event}`,
+              id: `calendar:${date}:${textOf(row['time']) ?? ''}:${event}`,
               at,
               title: country === undefined ? event : `${country} ${event}`,
               summary: [actual === undefined ? undefined : `公布 ${actual}`, forecast === undefined ? undefined : `预期 ${forecast}`, previous === undefined ? undefined : `前值 ${previous}`]

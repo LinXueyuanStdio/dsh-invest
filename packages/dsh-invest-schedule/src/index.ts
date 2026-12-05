@@ -122,7 +122,7 @@ export interface InvestEventWatchSeam {
   subscribe(
     spec: EventWatchSpec,
     options?: { readonly sessionId?: string; readonly workspace?: string },
-  ): Promise<EventWatchHandle>;
+  ): EventWatchHandle;
   /** 全部事件订阅。 */
   list(): readonly EventWatchInfo[];
 }
@@ -474,12 +474,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   // 事件订阅面：接口现在就在，存储没打开时明确报 storage-unavailable。
   try {
     ctx.provide?.('investEventWatch', {
-      async subscribe(spec: EventWatchSpec, options?: { readonly sessionId?: string; readonly workspace?: string }): Promise<EventWatchHandle> {
+      subscribe(spec: EventWatchSpec, options?: { readonly sessionId?: string; readonly workspace?: string }): EventWatchHandle {
         if (eventRuntime === undefined) {
           throw new EventWatchError('storage-unavailable', '事件提醒存储尚未就绪');
         }
-        const handle = await eventRuntime.subscribe(spec, options);
-        notifyChange();
+        const handle = eventRuntime.subscribe(spec, options);
+        void handle.ready.then(() => { notifyChange(); }, () => { /* 创建失败由调用方读 ready */ });
         return handle;
       },
       list(): readonly EventWatchInfo[] {

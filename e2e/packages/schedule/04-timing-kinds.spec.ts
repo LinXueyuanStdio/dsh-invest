@@ -13,7 +13,6 @@ import {
   openTask,
   resetOwnTasks,
   unique,
-  workspaceDir,
 } from './helpers.ts';
 
 test.describe('US-95 自动化任务:事件订阅字段', () => {
@@ -33,8 +32,6 @@ test.describe('US-95 自动化任务:事件订阅字段', () => {
     await form.locator('[data-field="keywords"]').fill('CPI，通胀');
     await form.locator('[data-field="judge-prompt"]').fill('这是不是一条美国 CPI 数据');
     await form.locator('[data-delivery="inbox"]').click();
-    const workspace = form.locator('[data-field="workspace"]');
-    if ((await workspace.inputValue()) === '') await workspace.fill(workspaceDir());
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('schedule-form-event.png'), fullPage: true });
     await form.getByRole('button', { name: /^Save$|^保存$/ }).click();

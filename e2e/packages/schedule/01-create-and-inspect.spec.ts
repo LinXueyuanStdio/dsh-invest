@@ -60,7 +60,7 @@ test.describe('US-92 自动化任务:建一条、看详情、跑一次', () => {
     await expect(hit).toHaveAttribute('data-delivery', 'host');
     await expect(hit).toContainText(/Delivered|已投递/);
     // 投递回执里带真实宿主任务 id；它是「命中建了宿主任务」的证据。
-    await expect(hit).toContainText(/schedule-/);
+    await expect(hit.locator('.dsh-invest-schedule-hit-ref')).not.toHaveText('');
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('schedule-detail.png'), fullPage: true });
 

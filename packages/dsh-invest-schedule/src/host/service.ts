@@ -562,6 +562,13 @@ export class ScheduleService {
     if (title === '' || title.length > 120) {
       return { ok: false, code: 'invalid-input', message: 'title must be 1..120 characters' };
     }
+    const requestedId = input.id?.trim();
+    if (requestedId !== undefined && requestedId === '') {
+      return { ok: false, code: 'invalid-input', message: 'id must not be empty' };
+    }
+    if (requestedId !== undefined && this.tasks.get(requestedId) !== undefined) {
+      return { ok: false, code: 'invalid-input', message: `task ${requestedId} already exists` };
+    }
     const handler = input.handler.trim();
     if (handler === '') return { ok: false, code: 'invalid-input', message: 'handler must not be empty' };
     if (!this.handlers.has(handler)) {
@@ -594,7 +601,7 @@ export class ScheduleService {
     }
     const at = new Date(this.now()).toISOString();
     const task: ScheduleTask = {
-      id: `task-${this.randomId()}`,
+      id: requestedId ?? `task-${this.randomId()}`,
       title,
       handler,
       payload: { ...payload },

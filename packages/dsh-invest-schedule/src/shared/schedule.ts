@@ -189,6 +189,8 @@ export interface ScheduleTaskView {
 
 /** 新建任务的输入。 */
 export interface CreateScheduleInput {
+  /** 调用方预先生成的任务 id；省略时服务生成。订阅句柄需要同步拿到 id。 */
+  readonly id?: string;
   readonly title: string;
   readonly handler: string;
   readonly payload?: Readonly<Record<string, unknown>>;
