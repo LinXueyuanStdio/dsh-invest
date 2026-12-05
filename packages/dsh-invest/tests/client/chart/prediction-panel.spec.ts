@@ -78,7 +78,7 @@ describe('predictionPanelContribution', () => {
     await flush();
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('.dsh-invest-prediction-row')];
     buttons.find((button) => button.textContent?.includes('Yes'))?.click();
-    expect(api.setSymbol).toHaveBeenCalledWith('POLYMARKET:561974.0');
+    expect(api.setSymbol).toHaveBeenCalledWith('polymarket:561974.0');
     destroy?.();
   });
 

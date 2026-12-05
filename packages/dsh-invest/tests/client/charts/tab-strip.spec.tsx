@@ -21,6 +21,7 @@ function chart(slug: string, symbol = 'BINANCE:BTCUSDT', extra: Partial<ChartSum
     slug,
     name: symbol.replace('BINANCE:', ''),
     symbol,
+    instrument: { venue: 'BINANCE', ticker: symbol.replace('BINANCE:', '') },
     timeframe: '60',
     revision: 1,
     updatedAt: 1,
