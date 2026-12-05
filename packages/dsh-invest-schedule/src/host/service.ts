@@ -29,7 +29,6 @@ import type { ScheduleDomain } from './domain.ts';
 import { firstFutureOccurrence, nextAfter, normalizeTiming, resolveOccurrence, TimingError } from './recurrence.ts';
 import {
   BUILTIN_HANDLERS,
-  RETIRED_HANDLERS,
   matchesFilter,
   matchesSearch,
   taskView,
@@ -58,6 +57,17 @@ export const DEFAULT_BACKOFF_MAX_MS = 6 * 60 * 60_000;
 export const DEFAULT_RUN_RETENTION = 50;
 /** 工作区清理的存储维护间隔。 */
 export const DEFAULT_SWEEP_MS = 5 * 60_000;
+
+/**
+ * 一次性迁移清单：旧版本自注册过的四个 emit-only 处理器。
+ * 新代码没有它们的等价实现，启动时把任务连同 runs/hits 直接删除。
+ */
+const RETIRED_HANDLER_IDS: ReadonlySet<string> = new Set([
+  'executor.tick',
+  'market.alert',
+  'review.judge',
+  'event.remind',
+]);
 
 /** 定时器端口;测试用假时钟替换。 */
 export interface ScheduleTimers {
@@ -863,31 +873,21 @@ export class ScheduleService {
     if (this.started || this.stopping) return;
     this.started = true;
     if (this.scheduler === undefined) this.options.warn?.('investSchedule 缺席：任务只存储不驱动');
-    void this.retireRetiredHandlers();
+    void this.purgeRetiredHandlers();
     for (const id of this.tasks.keys()) this.syncTask(id);
     this.startSweep();
   }
 
   /**
-   * 旧任务里的退役处理器：不注册、不改写，直接标成 `handler-missing` 停用。
-   * 只认已知的退役 id，避免把「插件稍后才注册的处理器」误停用。
+   * 旧任务的四个 emit-only 处理器：没有等价功能，完全迁移 = 直接删除。
+   * 只认这份私有清单，不碰插件稍后注册的同名处理器。
    */
-  private async retireRetiredHandlers(): Promise<void> {
-    const retired = new Set(RETIRED_HANDLERS);
-    const at = this.now();
+  private async purgeRetiredHandlers(): Promise<void> {
     for (const [id, task] of [...this.tasks.entries()]) {
-      if (!retired.has(task.handler) || task.status === 'disabled') continue;
-      try {
-        await this.tasks.update(id, (stored) => stored.status === 'disabled' ? stored : {
-          ...stored,
-          status: 'disabled',
-          disabledReason: 'handler-missing',
-          nextAttemptAt: undefined,
-          updatedAt: nextUpdatedAt(stored.updatedAt, at),
-        });
-        this.scheduler?.touch();
-      } catch (error) {
-        this.options.warn?.(`retired task ${id} could not be disabled: ${String(error)}`);
+      if (!RETIRED_HANDLER_IDS.has(task.handler)) continue;
+      const result = await this.remove(id);
+      if (!result.ok) {
+        this.options.warn?.(`old task ${id} could not be removed: ${result.message}`);
       }
     }
   }
