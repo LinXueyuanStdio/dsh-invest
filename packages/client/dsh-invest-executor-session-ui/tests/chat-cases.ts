@@ -19,7 +19,7 @@ export interface ChatCase {
 
 const base = sessionView();
 const at = Date.now() - 60_000;
-const approval = base.approvals[0]!;
+const approval = { ...base.approvals[0]!, deadline: at + 303_000 };
 const ended = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: at, endSeq: 9, status: 'closed' as const };
 const open = { turn: 2, anchorSeq: 10, turnSeq: 11, tickSeq: 10, time: at + 10_000, status: 'open' as const };
 const event = (seq: number, type: string, data: Record<string, unknown>, time = at + seq * 1_000) => ({ seq, time, type, data });
@@ -36,7 +36,7 @@ const fill = event(6, 'fill/fill', { fillId: 'f-1', orderId: 'o-1', executorId: 
 const normalTurn = [start(1), action, request, order, fill, end(1)];
 
 function view(overrides: Partial<ExecutorSessionView>): ExecutorSessionView {
-  return { ...base, turns: [ended], activity: normalTurn, ...overrides };
+  return { ...base, turns: [ended], activity: normalTurn, approvals: [approval], inbox: [], ...overrides };
 }
 
 const rejected = { ...approval, outcome: 'rejected' as const, decidedBy: 'human' };

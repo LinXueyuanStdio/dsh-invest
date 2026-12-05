@@ -603,19 +603,26 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   );
   const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup, closing: boolean, rowsHidden: boolean): ReactElement => {
     /* 组默认收起只看轮次是否「历史」：跑着的轮次与 next-input 等收的轮次都展开。 */
-    const open = !rowsHidden && (closing || isGroupOpen(foldState, group.key, fold.closed && !deferredClosures.has(fold.key)));
+    const open = closing || isGroupOpen(foldState, group.key, fold.closed && !deferredClosures.has(fold.key));
     const counts = group.categories.map((entry) => `${t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system')} ${entry.count}`).join(' · ');
     const turnOpen = foldIsOpen(fold);
-    const live = turnOpen && !rowsHidden && conversation !== undefined
+    const live = turnOpen && !fold.closed && conversation !== undefined
       ? liveProcessOf((group.nodeKeys ?? []).flatMap((key) => {
         const node = conversation.nodes.get(key);
         return node === undefined ? [] : [node];
       }), t)
       : undefined;
+    const actors = group.rows.filter((row) => row.kind !== 'system');
+    const processRows = group.rows.filter((row) => row.kind === 'system');
     return (
-      <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`} data-chat-turn-closing={closing || undefined} data-chat-fold-hidden={rowsHidden || undefined}>
-        {rowsHidden ? null : (
-          <button
+      <>
+        {actors.map((row) => (
+          <ChatRowSlot key={row.id} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
+            {mode === 'detailed' ? <ChatRowView row={row} view={view} t={t} mode={mode} /> : renderMiniRow(row)}
+          </ChatRowSlot>
+        ))}
+        <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`} data-chat-turn-closing={closing || undefined} data-chat-fold-hidden={rowsHidden || undefined}>
+          {rowsHidden ? null : <button
             type="button"
             className="dsh-invest-executor-session-chat-fold-header"
             data-chat-fold-header
@@ -629,33 +636,17 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
             <span className="dsh-invest-executor-session-chat-fold-categories">
               {live === undefined ? counts : `${live} · ${counts}`}
             </span>
-          </button>
-        )}
-        {/* key 固定：收起轮次的 group 没有 header，展开时插入 header 不能重挂 body 里的行。 */}
-        <div key="body" className="dsh-invest-executor-session-chat-fold-collapse" data-chat-fold-open={open}>
-          <div className="dsh-invest-executor-session-chat-fold-inner">{group.nodeKeys !== undefined
-            ? group.nodeKeys.map((key) => (
-              <ChatRowSlot key={key} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
-                <NodeSeat
-                  store={conversation?.nodes ?? { source: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) } as unknown as ExecutorNodeStore}
-                  nodeKey={key}
-                  render={(node) => {
-                    const row = nodeRows.get(node.key);
-                    if (row === undefined) return null;
-                    return mode === 'detailed' ? renderNode(node, row) : renderMiniRow(row);
-                  }}
-                />
-              </ChatRowSlot>
-            ))
-            : group.rows.map((row) => (
+          </button>}
+          {/* key 固定：收起轮次的 group 没有 header，展开时插入 header 不能重挂 body 里的行。 */}
+          <div key="body" className="dsh-invest-executor-session-chat-fold-collapse" data-chat-fold-open={open}>
+            <div className="dsh-invest-executor-session-chat-fold-inner">{processRows.map((row) => (
               <ChatRowSlot key={row.id} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
-                {mode === 'detailed'
-                  ? <ChatRowView row={row} view={view} t={t} mode={mode} />
-                  : renderMiniRow(row)}
+                {mode === 'detailed' ? <ChatRowView row={row} view={view} t={t} mode={mode} /> : renderMiniRow(row)}
               </ChatRowSlot>
             ))}</div>
+          </div>
         </div>
-      </div>
+      </>
     );
   };
   const renderTurnControl = (row: ChatRow, fold: ChatTurnFold, empty: boolean): ReactElement => {
