@@ -124,3 +124,26 @@ it('read-only position cards omit the close/protect actions', () => {
     cleanup?.();
   }
 });
+
+it('订单 kind=liquidation 时画强平徽标', () => {
+  let cleanup: (() => void) | undefined;
+  apply({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const OrderCard = resolveExecutorUi('binance', 'perp').OrderCard!;
+    const html = renderToStaticMarkup(
+      <OrderCard
+        executor={{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok', marketType: 'linear-usdt' }}
+        account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '0', currency: 'USDT' }}
+        order={{
+          clientOrderId: 'liq-1', executorId: 'e1', accountId: 'a1', mode: 'paper',
+          status: 'filled', qty: '1', price: '50000', kind: 'liquidation',
+          instrument: 'BTC/USDT:USDT', side: 'sell', source: 'external',
+        }}
+      />,
+    );
+    expect(html).toContain('data-order-liquidation');
+    expect(html).toContain('强平');
+  } finally {
+    cleanup?.();
+  }
+});
