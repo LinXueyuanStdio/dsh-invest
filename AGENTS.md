@@ -227,6 +227,7 @@ src/host/sources/         数据源清单
 src/host/channel/         页面动作通道
 src/host/browser/         浏览器探测
 src/client/chart/         主图、详情 K 线、权益曲线与 Vela 接缝
+src/client/history/       行情历史的唯一存储:键/IndexedDB/内存镜像/LRU/provider 读穿透
 src/client/invest/        插件宿主(scope / service / geometry / window-layer / nav 注册表与几何)
 src/client/nav-storage.ts 导航偏好的 localStorage(键 dsh-invest:nav:v1;读/写/不可用三态)
 src/client/charts-api.ts  图库 HTTP 客户端(与 chart-page 的按 slug 文档客户端分开)

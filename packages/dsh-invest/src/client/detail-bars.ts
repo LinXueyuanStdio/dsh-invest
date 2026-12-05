@@ -12,6 +12,8 @@ import type { BarRange, DataProvider, OHLCV } from '@luxalgo/vela';
 import { parseDetailSymbol } from './detail-model.ts';
 import { createHostProvider } from './chart/host-provider.ts';
 import { clientChartProviderOf } from './chart/provider-registry.ts';
+import { barsHistory } from './history/bars-store.ts';
+import { cachedBarsFor } from './history/query.ts';
 
 /** 图上一屏的根数；与 Vela 深度的缺省档一致。 */
 export const DETAIL_BARS = 240;
@@ -56,15 +58,27 @@ export async function loadDetailBars(
 ): Promise<readonly OHLCV[]> {
   const { venue, ticker } = parseDetailSymbol(symbol);
   if (venue === '' || ticker === '') throw new Error(`无法解析标的:${symbol}`);
+  const identity = {
+    venue,
+    ticker,
+    timeframe,
+    ...(range.session === undefined ? {} : { session: range.session }),
+  };
+  const cached = await cachedBarsFor(identity, range, { store: barsHistory() });
+  if (cached !== undefined) return cached;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => { reject(new Error('K 线读取超时。')); }, BARS_TIMEOUT_MS);
   });
   try {
-    return await Promise.race([
+    const bars = await Promise.race([
       detailProviderOf(venue).getBars(ticker, timeframe, range),
       timeout,
     ]);
+    if (bars.length > 0) {
+      await barsHistory().merge(identity, bars, { closedOnly: true, coveredFrom: bars[0]?.time });
+    }
+    return bars;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }

@@ -106,6 +106,9 @@ import {
   workspaceThemeNeutralJson,
 } from './config-theme.ts';
 import { subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
+import { barsHistory } from '../history/bars-store.ts';
+import { historyKeyOf, historyTimeframeMs } from '../history/types.ts';
+import { withHistory } from '../history/provider.ts';
 
 // 兼容既有调用点(chart-page 通过 `vela.readDocumentTheme()` 取主题)。
 export { readDocumentTheme, type VelaThemeName } from './theme.ts';
@@ -124,8 +127,6 @@ const COMPACT_WIDTH = 640;
  */
 let drawToolsSequence = 0;
 let moreSequence = 0;
-
-const PREDICTION_HISTORY_CACHE = new Map<string, { at: number; bars: readonly ContributionBar[] }>();
 
 /**
  * 首屏深度(Vela 的 `bars`;不传时它的缺省是 500)。
@@ -155,9 +156,6 @@ function predictionBarsForDays(timeframe: string, days: number): number {
   if (ms === undefined) return 720;
   return Math.max(1, Math.floor((days * 86_400_000) / ms));
 }
-
-/** 同一条 outcome 历史在切候选时复用；CLOB 的历史一天内基本不变。 */
-const PREDICTION_HISTORY_TTL_MS = 60_000;
 
 /**
  * 距最老一根不到这么多根时,把深度翻倍再往左拉一段。
@@ -307,46 +305,13 @@ export function seriesKey(provider: string, ticker: string, timeframe: string): 
   return `${provider}|${ticker}|${timeframe}`;
 }
 
-/** 把 provider 拉回来的 bars 记进控制器自己的缓存:Vela 的 store 在不同入口下不是同一个实例。 */
-function recordProviderBars(
-  name: string,
-  provider: DataProvider,
-  cache: Map<string, IndicatorBar[]>,
-): DataProvider {
-  const remember = (ticker: string, timeframe: string, bars: readonly IndicatorBar[]): void => {
-    cache.set(seriesKey(name.toLowerCase(), ticker, timeframe), bars.map((bar) => ({ ...bar })));
-  };
-  // 用 provider 当原型:类实例/原型上的方法不会被展开丢掉。
-  const wrapped = Object.create(provider) as DataProvider;
-  wrapped.getBars = async (ticker, timeframe, range) => {
-    const bars = await provider.getBars(ticker, timeframe, range);
-    remember(ticker, timeframe, bars);
-    return bars;
-  };
-  if (provider.getBarsProgressive !== undefined) {
-    wrapped.getBarsProgressive = async (ticker, timeframe, range, onBatch, opts) => {
-      const bars = await provider.getBarsProgressive!(ticker, timeframe, range, (batch) => {
-        remember(ticker, timeframe, batch);
-        onBatch(batch);
-      }, opts);
-      remember(ticker, timeframe, bars);
-      return bars;
-    };
-  }
-  return wrapped;
-}
-
 function cacheProviders(
   providers: Record<string, () => DataProvider>,
-  cache: Map<string, IndicatorBar[]>,
   gate?: LiveGate,
 ): Record<string, () => DataProvider> {
   return Object.fromEntries(Object.entries(providers).map(([name, factory]) => [
     name,
-    () => {
-      const provider = factory();
-      return recordProviderBars(name, gate === undefined ? provider : gateProvider(provider, gate), cache);
-    },
+    () => withHistory(name, gate === undefined ? factory() : gateProvider(factory(), gate)),
   ]));
 }
 
@@ -375,6 +340,63 @@ function barKeysFor(
   }
   keys.push(seriesKey(resolved.provider, resolved.ticker, timeframe));
   return [...new Set(keys)];
+}
+
+/**
+ * 页面历史库的候选键。
+ *
+ * 与 {@link barKeysFor} 同源，但键是 history 库的 `venue|ticker|timeframe[|session]`。
+ * 会话轴在控制器这一层不可见，所以两种都试：默认（regular）与 extended。
+ * @param symbol - 图表当前的标的串。
+ * @param timeframe - 周期。
+ * @param resolve - 图表数据面的 `resolve`。
+ * @returns 去重后的历史键。
+ */
+function historyKeysFor(
+  symbol: string,
+  timeframe: string,
+  resolve: (symbol: string) => { provider: string; ticker: string } | null,
+): string[] {
+  const resolved = resolve(symbol);
+  if (resolved === null) return [];
+  const venues: Array<{ venue: string; ticker: string }> = [];
+  const colon = symbol.indexOf(':');
+  if (colon > 0) venues.push({ venue: symbol.slice(0, colon), ticker: symbol.slice(colon + 1) });
+  venues.push({ venue: resolved.provider, ticker: resolved.ticker });
+  const keys: string[] = [];
+  for (const one of venues) {
+    for (const session of [undefined, 'extended'] as const) {
+      const key = historyKeyOf({ ...one, timeframe, ...(session === undefined ? {} : { session }) });
+      if (key !== undefined) keys.push(key);
+    }
+  }
+  return [...new Set(keys)];
+}
+
+/** 从页面历史库同步读一条已加载的序列；没有时 undefined。 */
+function barsFromHistory(
+  symbol: string,
+  timeframe: string,
+  resolve: (symbol: string) => { provider: string; ticker: string } | null,
+): readonly IndicatorBar[] | undefined {
+  const store = barsHistory();
+  for (const key of historyKeysFor(symbol, timeframe, resolve)) {
+    const bars = store.get(key);
+    if (bars !== undefined) return bars;
+  }
+  return undefined;
+}
+
+/**
+ * 历史库可能比这张图更深（上次翻到过很久以前）。快照与脚本要的是**图上那一段**，
+ * 所以按 Vela 当前的深度截尾，避免「屏幕 1000 根、脚本跑 2 万根」。
+ */
+function depthBars(
+  bars: readonly IndicatorBar[],
+  depth: number | undefined,
+): readonly IndicatorBar[] {
+  const count = depth ?? INITIAL_BARS;
+  return bars.length > count ? bars.slice(-count) : bars;
 }
 
 /**
@@ -555,14 +577,12 @@ export function createVelaController(
   options: VelaControllerOptions,
 ): ChartController {
   const log = options.log ?? createLogger(undefined, 'dsh-invest/chart');
-  /** provider 拉回来的 bars:脚本校验/快照优先读这份,Vela 的 store 只当兼容回退。 */
-  const barCache = new Map<string, IndicatorBar[]>();
   /** 本图的可见性闸门;直接截在 provider 的订阅面上,所有 cell 共用。 */
   const liveGate = options.visibilityRoot === undefined
     ? undefined
     : createLiveGate(observePanelVisibility(options.visibilityRoot));
-  /** 包装过的 provider 工厂:工作区和按需回退共用,拉到的 bars 都进 `barCache`。 */
-  const providersForCache = cacheProviders(options.providers, barCache, liveGate);
+  /** 包装过的 provider 工厂:工作区和按需回退共用,拉到的 bars 都进页面唯一的历史库。 */
+  const providersForCache = cacheProviders(options.providers, liveGate);
   let workspace: VelaWorkspace | undefined;
   /** 图表贡献的接线（workspace 建好后启动，销毁时撤）。 */
   let stopContributions: (() => void) | undefined;
@@ -767,13 +787,11 @@ export function createVelaController(
    * @returns bar 数组;解析不出标的或还没上屏时 undefined。
    */
   function cachedBarsOf(active: ChartCell): readonly ContributionBar[] | undefined {
-    const keys = barKeysFor(
-      active.symbol,
-      active.timeframe,
-      (symbol) => active.chart.data.resolve(symbol),
-    );
-    for (const key of keys) {
-      const bars = barCache.get(key) ?? sharedBarStore.get(key);
+    const resolved = (symbol: string): { provider: string; ticker: string } | null => active.chart.data.resolve(symbol);
+    const fromHistory = barsFromHistory(active.symbol, active.timeframe, resolved);
+    if (fromHistory !== undefined) return depthBars(fromHistory, active.chart.market.bars);
+    for (const key of barKeysFor(active.symbol, active.timeframe, resolved)) {
+      const bars = sharedBarStore.get(key);
       if (bars !== undefined) return bars;
     }
     return undefined;
@@ -1558,26 +1576,26 @@ export function createVelaController(
        * 读一条 outcome 的历史。选中 outcome 直接用图上已有的那一段，避免再打一次
        * 同一个 CLOB；切候选时同 key 的最近一次结果直接复用。
        */
-      function predictionHistoryOf(
+      async function predictionHistoryOf(
         venue: string,
         ticker: string,
         timeframe: string,
         limit: number,
       ): Promise<readonly ContributionBar[]> {
-        const key = `${venue}\u0000${ticker}\u0000${timeframe}\u0000${limit}`;
-        const hit = PREDICTION_HISTORY_CACHE.get(key);
-        if (hit !== undefined && Date.now() - hit.at < PREDICTION_HISTORY_TTL_MS) {
-          return Promise.resolve(hit.bars);
+        const identity = { venue, ticker, timeframe, session: 'prediction' };
+        const key = historyKeyOf(identity);
+        if (key !== undefined) {
+          const record = await barsHistory().read(key);
+          const newest = record?.bars.at(-1);
+          if (record !== undefined && newest !== undefined
+            && record.bars.length >= limit - 1
+            && Date.now() - newest.time <= 2 * historyTimeframeMs(timeframe)) {
+            return record.bars.slice(-limit);
+          }
         }
-        return contributionMarket.bars({
-          venue,
-          ticker,
-          timeframe,
-          limit,
-        }).then((bars) => {
-          PREDICTION_HISTORY_CACHE.set(key, { at: Date.now(), bars });
-          return bars;
-        });
+        const bars = await contributionMarket.bars({ venue, ticker, timeframe, limit });
+        await barsHistory().merge(identity, bars, { closedOnly: true, coveredFrom: bars[0]?.time });
+        return bars;
       }
 
       let predictionDataKey: string | undefined;
@@ -1921,20 +1939,18 @@ export function createVelaController(
 
     getState(): ChartState {
       const active = currentCell();
-      const keys = barKeysFor(
-        active.symbol,
-        active.timeframe,
-        (symbol) => active.chart.data.resolve(symbol),
-      );
-      let bars: IndicatorBar[] = [];
-      for (const key of keys) {
-        const cached = barCache.get(key) ?? sharedBarStore.get(key);
-        // 拷贝一层:快照交出去之后调用方改一根 bar,不该改到缓存里的下一次运行。
-        if (cached !== undefined) {
-          bars = cached.map((bar) => ({ ...bar }));
-          break;
+      const resolve = (symbol: string): { provider: string; ticker: string } | null => active.chart.data.resolve(symbol);
+      let cached = barsFromHistory(active.symbol, active.timeframe, resolve);
+      if (cached === undefined) {
+        for (const key of barKeysFor(active.symbol, active.timeframe, resolve)) {
+          cached = sharedBarStore.get(key);
+          if (cached !== undefined) break;
         }
       }
+      // 拷贝一层:快照交出去之后调用方改一根 bar,不该改到缓存里的下一次运行。
+      const bars: IndicatorBar[] = cached === undefined
+        ? []
+        : depthBars(cached, active.chart.market.bars).map((bar) => ({ ...bar }));
       return {
         symbol: active.symbol,
         timeframe: active.timeframe,
@@ -2048,15 +2064,22 @@ export function createVelaController(
       const active = currentCell();
       // 空 bars 上跑脚本得到的是"所有线都是 null":那会把「数据还没到」伪装成一次
       // 成功的运行,而正确响应是等数据(ui-not-ready 可重试)。
-      const keys = barKeysFor(
-        active.symbol,
-        active.timeframe,
-        (symbol) => active.chart.data.resolve(symbol),
-      );
-      let cached: readonly IndicatorBar[] | undefined;
-      for (const key of keys) {
-        cached = barCache.get(key) ?? sharedBarStore.get(key);
-        if (cached !== undefined) break;
+      const resolve = (symbol: string): { provider: string; ticker: string } | null => active.chart.data.resolve(symbol);
+      let cached = barsFromHistory(active.symbol, active.timeframe, resolve);
+      if (cached === undefined) {
+        for (const key of historyKeysFor(active.symbol, active.timeframe, resolve)) {
+          const record = await barsHistory().read(key);
+          if (record !== undefined) {
+            cached = record.bars;
+            break;
+          }
+        }
+      }
+      if (cached === undefined) {
+        for (const key of barKeysFor(active.symbol, active.timeframe, resolve)) {
+          cached = sharedBarStore.get(key);
+          if (cached !== undefined) break;
+        }
       }
       if (cached === undefined) {
         // Vela 的 store 可能是另一个模块实例(带市场段的标的尤其容易读空);
@@ -2073,7 +2096,9 @@ export function createVelaController(
           }
         }
       }
-      const bars: IndicatorBar[] = cached === undefined ? [] : cached.map((bar) => ({ ...bar }));
+      const bars: IndicatorBar[] = cached === undefined
+        ? []
+        : depthBars(cached, active.chart.market.bars).map((bar) => ({ ...bar }));
       if (options.engine === undefined) {
         throw actionError('engine-missing', '没有可用的指标引擎(安装 pine 引擎插件后重试)。');
       }
