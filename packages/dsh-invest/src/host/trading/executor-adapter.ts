@@ -747,8 +747,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     readonly orders: readonly RecoveryOrder[];
     readonly knownOrderIds?: readonly string[];
   }): Promise<void> {
+    /* 没有 orderStatus 的执行器仍然可以 advance；挂单循环直接跳过。 */
+    const orderStatus = input.trading.orderStatus;
     for (const order of sync.orders) {
-      if (typeof input.trading.orderStatus !== 'function') break;
+      if (orderStatus === undefined) break;
       const id = order.clientOrderId;
       let view: OrderStatusView | undefined;
       try {
@@ -764,7 +766,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           filledQty: order.filledQty ?? 0,
           createdAt: 0,
         };
-        view = await input.trading.orderStatus(input.tradingAccount, resting);
+        view = await orderStatus(input.tradingAccount, resting);
       } catch {
         continue;
       }
@@ -843,6 +845,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           qty: effect.qty,
           price: effect.price,
           fee: effect.feeNotional ?? 0,
+          fillId: `${effect.effectId}:fill`,
           orderId: effect.effectId,
           instrument: effect.instrumentId,
           source: 'external',

@@ -761,6 +761,33 @@ test('tick 在没有 open order 时也推进 paper 账户', async () => {
   expect(synced[0]).toEqual({ orders: [], known: [] });
 });
 
+test('tick 把已成交的强平单 id 传给 syncOrders 以去重', async () => {
+  const known: string[][] = [];
+  let appendEvent: ((event: PendingExecutorEvent) => Promise<void>) | undefined;
+  const { host, persistence } = await rig({
+    build: (_header, append) => {
+      appendEvent = append;
+      return [fakeExecutor({
+        syncOrders: async ({ knownOrderIds }) => { known.push([...(knownOrderIds ?? [])]); },
+      }).executor];
+    },
+  });
+  await host.create(header('exs_liq_known'), 'human:lxy');
+  await logOf(persistence, 'exs_liq_known', 3);
+
+  await appendEvent?.({
+    v: 2,
+    type: 'order/filled',
+    data: {
+      clientOrderId: 'liq-1', status: 'filled', kind: 'liquidation',
+      executorId: EXEC, accountId: ACCOUNT.accountId,
+    },
+  });
+  expect(host.onBar('exs_liq_known', BAR)).toBe(true);
+  for (let attempt = 0; attempt < 200 && known.length === 0; attempt += 1) await flush();
+  expect(known[0]).toContain('liq-1');
+});
+
 test('reopens the agent subscriptions recorded in the log when a running session is restored', async () => {
   const first = await rig();
   await first.host.create(header('exs_subs'), 'human:lxy');

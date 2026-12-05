@@ -110,13 +110,14 @@ describe('Binance COIN-M paper 执行器', () => {
 
     const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
         expect(snapshot.cash).toBeCloseTo(1 - 0.000_001, 12);
-    expect(snapshot.positions).toMatchObject([{
+    expect(snapshot.positions).toEqual([{
       instrumentId: 'BTC/USD:BTC',
       qty: 1,
       avgPrice: 50_000,
       markPrice: 50_000,
       notional: CONTRACT_SIZE,
       leverage: 5,
+      liquidationPrice: expect.closeTo(100.2995, 3),
     }]);
   });
 
@@ -247,6 +248,10 @@ describe('Binance COIN-M paper 执行器', () => {
     });
     // 1000 USD 名义 × 1.25% / 20,000 = 0.000625 BTC。
     expect(effects[0]?.feeNotional).toBeCloseTo(0.000_625, 12);
+    // 维持保证金、权益、坏账都必须以币计，不能是 USD。
+    expect(effects[0]?.detail.maintenanceMargin).toBeCloseTo(0.000_25, 12);
+    expect(effects[0]?.detail.equity).toBeCloseTo(-0.020_01, 12);
+    expect(effects[0]?.detail.badDebt).toBeCloseTo(0.020_635, 12);
     const snapshot = await ex.snapshotExecutorSession(opened, 'r1');
     expect(snapshot.positions).toEqual([]);
     expect(snapshot.cash).toBe(0);

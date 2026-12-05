@@ -174,10 +174,12 @@ export interface Executor {
   /** 恢复：按 clientOrderId 回查交易所并补 ack/fill/unknown；绝不重新下单。 */
   recover?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
   /**
-   * 周期性同步挂单：只补**增量**成交与终态，未变化的挂单不刷事件。
+   * 周期性同步：先补挂单的**增量**成交与终态（未变化的挂单不刷事件），再由适配器
+   * 调用执行器的 `advance` 把强平等账户 effect 写成 journal 事件。
    *
    * 与 {@link recover} 的区别是「不确定这张单还在」：查不到就什么都不写，
-   * 让恢复/对账去处理。
+   * 让恢复/对账去处理。`knownOrderIds` 是投影里已存在的订单 id，只用于 effect
+   * 去重，不会被当成挂单再查一遍。
    */
   syncOrders?(input: {
     readonly orders: readonly RecoveryOrder[];
