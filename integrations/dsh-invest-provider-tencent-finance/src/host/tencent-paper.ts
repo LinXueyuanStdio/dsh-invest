@@ -11,6 +11,7 @@
 
 import type {
   ExecutorScope,
+  OrderFill,
   OrderIntent,
   PaperBar,
   PaperInstrument,
@@ -67,9 +68,11 @@ export type TencentSnapshot = CashPaperSnapshot;
 
 /** 腾讯模拟盘执行器：`TradingExecutor` + 账目明细。 */
 export interface TencentPaperExecutor extends TradingExecutor {
-  place(intent: OrderIntent, account: TradingAccount): ReturnType<TradingExecutor['place']>;
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<TencentSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<TencentSnapshot>;
+  openOrders(account: TradingAccount): Promise<readonly unknown[]>;
+  cancel(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   readState(executorSessionId: string): unknown;
   restoreState(executorSessionId: string, state: unknown): void;
 }
@@ -195,5 +198,5 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     refOfKey,
     label,
     ...(options.now === undefined ? {} : { now: options.now }),
-  }) as TencentPaperExecutor;
+  }) as unknown as TencentPaperExecutor;
 }
