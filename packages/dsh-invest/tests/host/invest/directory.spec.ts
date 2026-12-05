@@ -59,6 +59,24 @@ describe('InvestDirectory', () => {
     expect(directory.resolveHistory('sse:510050', 'D')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
   });
 
+  it('resolveHistoryRef：venue 与 ticker 分开给，不拆串', () => {
+    const registry = createTestSources();
+    registry.register(source('sse', venue('sse', ['D'], (t) => t.startsWith('5'))));
+    registry.register(source('szse', {
+      ...venue('szse', ['D'], () => true),
+      markets: ['etf'],
+      caps: { history: { markets: ['etf'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
+    } as never));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveHistoryRef?.({ venue: 'sse', ticker: '510050' }, 'D'))
+      .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
+    // ticker 里带市场段但结构化 market 没给时，按该 venue 声明的市场表剥一次。
+    expect(directory.resolveHistoryRef?.({ venue: 'szse', ticker: 'etf:159915' }, 'D'))
+      .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'szse' }) });
+    expect(directory.resolveHistoryRef?.({ venue: 'nope', ticker: '510050' }, 'D')).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveHistoryRef?.({ venue: 'sse', ticker: '510050' }, 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
+  });
+
   it('venue 接受 ticker 但不支持该周期 → no-timeframe', () => {
     const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], () => true)));

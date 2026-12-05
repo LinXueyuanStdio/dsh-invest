@@ -27,6 +27,14 @@ export type HistoryResolution =
   | { readonly kind: 'no-venue' }
   | { readonly kind: 'no-timeframe'; readonly venue: Venue };
 
+/** 结构化标的引用：venue 与 ticker 已经分开。 */
+export interface StructuredRef {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+  readonly type?: string;
+}
+
 /** `resolveQuote` 的结果。 */
 export type QuoteResolution =
   | { readonly kind: 'ok'; readonly venue: Venue }
@@ -61,6 +69,16 @@ export interface InvestDirectory {
    * 可选：旧测试替身没有它时 Router 退回 `resolveHistory`。
    */
   resolveHistoryCandidates?(instrument: string, vela: string, context?: SymbolMatchContext): readonly Venue[];
+  /**
+   * 结构化选源：venue 已定，ticker 与市场键分开给。
+   *
+   * 可选：旧测试替身没有它时 Router 回落串入口。这条入口**不**解析
+   * `instrument` —— 调用方（HTTP 的结构化字段、文档里的 identity）已经拆好了。
+   * @param ref - venue + ticker + 可选市场键/资产类别。
+   * @param vela - Vela 周期。
+   * @param context - 标的判定上下文。
+   */
+  resolveHistoryRef?(ref: StructuredRef, vela: string, context?: SymbolMatchContext): HistoryResolution;
   /**
    * 结构化选源：venue 已定，ticker 与市场键分开给。
    *
@@ -125,6 +143,47 @@ function enumerates(venue: Venue): boolean {
 }
 
 /**
+ * 在候选里选一个 venue：ticker 与（可选的）市场键分开给。
+ *
+ * 市场轴在 symbol 段里（`tencent:stock:603986`）时先按该 venue 声明过的键剥掉
+ * 再问 `accepts` —— 与 `resolveQuote` 同一条规则；否则单市场 venue（腾讯 A 股）
+ * 会把带前缀的 ticker 判成不认识。结构化了（`market` 已给）就不必剥。
+ * @param candidates - 候选 venue。
+ * @param ref - ticker 与可选市场键。
+ * @param vela - Vela 周期。
+ * @param context - 标的判定上下文。
+ * @returns 选源结果。
+ */
+function historyOf(
+  candidates: readonly Venue[],
+  ref: { readonly ticker: string; readonly market?: string; readonly type?: string },
+  vela: string,
+  context?: SymbolMatchContext,
+): HistoryResolution {
+  const accepting = candidates.filter((venue) => {
+    const split = ref.market === undefined
+      ? splitDeclaredMarket(venue, ref.ticker)
+      : { ticker: ref.ticker, market: ref.market };
+    return venue.accepts?.(split.ticker, {
+      ...context,
+      ...(ref.type === undefined ? {} : { type: ref.type }),
+      ...(split.market === undefined ? {} : { market: split.market }),
+    }) ?? true;
+  });
+  if (accepting.length === 0) return { kind: 'no-venue' };
+  const resolution = timeframeOfVela(vela);
+  const exact = accepting.find((venue) => {
+    const caps = venue.caps as VenueCaps | undefined;
+    if (caps?.history === undefined) return venue.timeframes.includes(vela);
+    const market = ref.market ?? marketOfRead(venue, ref.ticker);
+    if (market === undefined || resolution === undefined) return false;
+    return supports(caps, { kind: 'history', market, timeframe: resolution });
+  });
+  if (exact !== undefined) return { kind: 'ok', venue: exact };
+  return { kind: 'no-timeframe', venue: accepting[0]! };
+}
+
+/**
  * 造一个合并目录。
  * @param sources - 注册表（内部已经是直接注册 + `ctx.invest` 投影的合并视图）。
  * @returns 只读目录。
@@ -183,30 +242,12 @@ export function createInvestDirectory(
       const candidates = parsed === undefined
         ? allVenues()
         : allVenues().filter((venue) => venue.id === parsed.venue);
-      /*
-       * 市场轴在 symbol 段里（`tencent:stock:603986`），不是 ticker 的一部分。
-       * 先按该 venue 声明过的键剥掉再问 `accepts` —— 与 `resolveQuote` 同一条
-       * 规则；否则单市场 venue（腾讯 A 股）会把带前缀的 ticker 判成不认识，
-       * `/data?market=` 与自选条目记下的 market 提示都变成 not-covered。
-       */
-      const accepting = candidates.filter((venue) => {
-        const split = splitDeclaredMarket(venue, ticker);
-        return venue.accepts?.(split.ticker, {
-          ...context,
-          ...(split.market === undefined ? {} : { market: split.market }),
-        }) ?? true;
-      });
-      if (accepting.length === 0) return { kind: 'no-venue' };
-      const resolution = timeframeOfVela(vela);
-      const exact = accepting.find((venue) => {
-        const caps = venue.caps as VenueCaps | undefined;
-        if (caps?.history === undefined) return venue.timeframes.includes(vela);
-        const market = marketOfRead(venue, ticker);
-        if (market === undefined || resolution === undefined) return false;
-        return supports(caps, { kind: 'history', market, timeframe: resolution });
-      });
-      if (exact !== undefined) return { kind: 'ok', venue: exact };
-      return { kind: 'no-timeframe', venue: accepting[0]! };
+      return historyOf(candidates, { ticker }, vela, context);
+    },
+
+    resolveHistoryRef(ref, vela, context) {
+      const candidates = allVenues().filter((venue) => venue.id === ref.venue);
+      return historyOf(candidates, ref, vela, context);
     },
 
     resolveHistoryCandidates(instrument, vela, context) {
