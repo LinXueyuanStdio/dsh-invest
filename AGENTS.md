@@ -538,8 +538,9 @@ ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
 pnpm run check:all   # lint / duplication → build:all → 核心与各包 check:all → check:skill / check:ui-primitives / release:order / release:test
 ```
 
-根 `check:all` 是推送前 / 发版用的那条链（`ci.yml` 只跑其中的构建、类型与行为部分，
-源码卫生那两条不在它里面），覆盖根 `package.json` 里列出的全部包;核心包的
+根 `check:all` 是推送前 / 发版用的那条链（`ci.yml` 只跑其中的构建、类型与行为部分；
+源码卫生那两条由 `.github/workflows/lint.yml` 单独跑），覆盖根 `package.json` 里列出的
+全部包;核心包的
 `prepublishOnly` 仍只跑**核心自己**的 `check:all`。
 
 `check:all` 末尾还有四道闸:`pnpm run check:skill`(skill 引用的文件都在)、

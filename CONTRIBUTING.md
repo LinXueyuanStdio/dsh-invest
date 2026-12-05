@@ -46,7 +46,7 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 ```
 
 提交前在仓库根跑 `pnpm run check:all` —— 先 lint / duplication，再 pine 构建 → 核心全链路 → 各子包。
-`ci.yml` 刻意不跑源码卫生那一族，所以这两条在本地与发版链上生效，PR CI 不跑。
+源码卫生另有 `.github/workflows/lint.yml` 单独跑这两条（`ci.yml` 刻意不跑那一族）。
 
 > ⚠️ 根目录直接 `npx vitest` 会去 registry 现装一个：pnpm 的 isolated linker 让根**看不到** vitest，
 > 跑的不是这个仓库的测试。请用 `pnpm --filter <包> exec vitest`。

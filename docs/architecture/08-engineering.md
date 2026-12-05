@@ -151,9 +151,9 @@ pnpm run check:all                       # 根；顺序不能换
 核心的 `check:all` 里没有单独的 `check:consumer-types` 步骤；类型产物由
 `build-types.mjs` 生成，`verify:plugin` 校验 `exports` 与产物是否对得上。
 
-`lint` / `duplication` 只在这条链与本地跑：`ci.yml` 刻意不跑源码卫生那一族
-（见该 workflow 顶部注释），PR CI 的判据仍是「构建得出来、装得上、加载得起来、
-行为对不对」。两条基线都按「只减不增」维护 —— 修复或删除后跑
+`lint` / `duplication` 在这条链、本地与单独的 `.github/workflows/lint.yml` 上跑；
+`ci.yml` 刻意不跑源码卫生那一族（见该 workflow 顶部注释），主 CI 的判据仍是
+「构建得出来、装得上、加载得起来、行为对不对」。两条基线都按「只减不增」维护 —— 修复或删除后跑
 `pnpm run lint:update-baseline` / `pnpm run duplication:update-baseline`。
 
 **没有覆盖率门**：`coverage` 脚本、vitest 的 `thresholds`、`@vitest/coverage-v8` 与 CI 的那一步
