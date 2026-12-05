@@ -606,11 +606,12 @@
   .mapping-row b { color: var(--ink); font-weight: 600; }
   .mapping-row span { color: var(--ink-3); }
 
-  .priority { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 12px; }
+  .priority { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 12px; }
   .priority-col { padding-top: 9px; border-top: 2px solid var(--line); }
   .priority-col[data-p="1"] { border-top-color: var(--blue); }
   .priority-col[data-p="2"] { border-top-color: var(--amber); }
-  .priority-col[data-p="3"] { border-top-color: var(--rose); }
+  .priority-col[data-p="3"] { border-top-color: var(--ink-4); }
+  .priority-col[data-p="4"] { border-top-color: var(--line-strong); }
   .priority-col h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink); }
   .priority-col ul { margin: 7px 0 0; padding-left: 16px; color: var(--ink-3); font-size: 11.5px; line-height: 1.75; }
 
@@ -651,6 +652,52 @@
   .state-item code { display: block; margin-top: 1px; color: var(--ink-3); font: 10px/1.6 var(--mono); overflow-wrap: anywhere; }
   .state-item span { display: block; margin-top: 3px; color: var(--ink-3); }
 
+  .coverage-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; align-items: center; overflow-wrap: anywhere; }
+  .coverage-legend .prio { flex: none; }
+  .coverage-legend .mode-key { color: var(--ink-4); font-size: 10px; }
+  .subhead { margin: 20px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--ink); }
+  .state-block { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .state-block-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .state-block-head b { font-size: 12px; font-weight: 600; color: var(--ink); }
+  .state-block-head span { font-size: 10px; color: var(--ink-4); }
+  .state-note { margin: 3px 0 0; font-size: 10.5px; line-height: 1.55; color: var(--ink-4); overflow-wrap: anywhere; }
+  .state-row {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1.2fr) 38px minmax(0, 1.15fr) 88px;
+    gap: 8px;
+    align-items: baseline;
+    padding: 5px 0;
+    border-top: 1px solid var(--line);
+    font-size: 10.5px;
+    min-width: 0;
+  }
+  .state-row > * { min-width: 0; }
+  .state-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+  .state-row code { font: 9.5px/1.5 var(--mono); color: var(--ink-3); overflow-wrap: anywhere; }
+  .state-form { color: var(--ink-3); line-height: 1.5; overflow-wrap: anywhere; }
+  .state-modes { color: var(--ink-4); font: 9.5px/1.5 var(--mono); white-space: nowrap; }
+  .prio { display: inline-flex; justify-content: center; padding: 1px 4px; border-radius: 999px; font: 600 9px/1.5 var(--mono); }
+  .prio[data-p="P0"] { color: var(--blue); background: var(--blue-soft); }
+  .prio[data-p="P1"] { color: var(--amber); background: var(--amber-soft); }
+  .prio[data-p="P2"] { color: var(--ink-3); background: var(--surface-2); }
+  .prio[data-p="P3"] { color: var(--ink-4); border: 1px solid var(--line); }
+  .ev-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 7px 0; border-top: 1px solid var(--line); }
+  .ev-group > b { flex: 0 0 74px; font-size: 10.5px; font-weight: 600; color: var(--ink); }
+  .ev-count { flex: none; color: var(--ink-4); font: 9px/1.4 var(--mono); margin-right: 2px; }
+  .ev-chip { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink-3); font: 9px/1.5 var(--mono); }
+  .ev-chip i { font-style: normal; font-weight: 600; color: var(--ink-4); }
+  .ev-chip[data-p="P0"] i { color: var(--blue); }
+  .ev-chip[data-p="P1"] i { color: var(--amber); }
+  .ev-chip[data-p="P2"] i { color: var(--ink-4); }
+  .gallery-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 6px; padding: 7px 0; border-top: 1px solid var(--line); }
+  .gallery-group > b { flex: 0 0 74px; font-size: 10.5px; font-weight: 600; color: var(--ink); }
+  .gallery-chip { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-3); font-size: 9.5px; }
+  .gallery-chip i { font-style: normal; font: 600 8.5px/1.4 var(--mono); color: var(--ink-4); }
+  .gallery-chip[data-p="P0"] i { color: var(--blue); }
+  .gallery-chip[data-p="P1"] i { color: var(--amber); }
+  .gallery-chip[data-p="P2"] i { color: var(--ink-4); }
+  .coverage-note { margin: 10px 0 0; font-size: 10.5px; line-height: 1.6; color: var(--ink-4); overflow-wrap: anywhere; }
+  .coverage-check { margin-top: 14px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 10px; color: var(--ink-4); }
   .mobile-list { margin: 10px 0 0; padding-left: 18px; color: var(--ink-3); font-size: 11.5px; line-height: 1.8; }
   .mobile-list li { margin: 2px 0; }
   .spec-note { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-4); font-size: 10.5px; line-height: 1.7; }
@@ -681,6 +728,14 @@
     .merge,
     .modes,
     .states { grid-template-columns: 1fr; }
+    .state-row { grid-template-columns: 1fr 38px; }
+    .state-row .state-name { grid-column: 1; }
+    .state-row .prio { grid-column: 2; justify-self: end; }
+    .state-row code,
+    .state-form,
+    .state-modes { grid-column: 1 / -1; }
+    .ev-group > b,
+    .gallery-group > b { flex-basis: 100%; }
     .mapping-row { grid-template-columns: 78px minmax(0, 1fr); }
     .modes,
     .priority { gap: 14px; }
@@ -795,10 +850,10 @@
     </section>
 
     <section class="spec-section">
-      <h3>信息优先级</h3>
+      <h3>信息优先级（P0–P3）</h3>
       <div class="priority">
         <div class="priority-col" data-p="1">
-          <h4>主信息</h4>
+          <h4>P0 主信息</h4>
           <ul>
             <li>用户原话</li>
             <li>执行器决策与结果</li>
@@ -807,25 +862,34 @@
           </ul>
         </div>
         <div class="priority-col" data-p="2">
-          <h4>次信息</h4>
+          <h4>P1 次信息</h4>
           <ul>
-            <li>订单数量、价格、手续费</li>
-            <li>审批人、决策时间</li>
-            <li>执行器的理由</li>
-            <li>系统过程计数</li>
+            <li>已决定审批</li>
+            <li>已解决超时/错误</li>
+            <li>订单阶段、手续费</li>
+            <li>投递失败、行情降级、风控 warn、日志修复</li>
           </ul>
         </div>
         <div class="priority-col" data-p="3">
-          <h4>不进主流程</h4>
+          <h4>P2 背景</h4>
           <ul>
-            <li>心跳/时钟 tick</li>
-            <li>行情快照</li>
-            <li>投递成功</li>
             <li>自动对账成功</li>
-            <li>账户快照</li>
+            <li>行情观察、时钟 tick</li>
+            <li>投递成功、连接正常</li>
+            <li>policy/set、checkpoint</li>
+          </ul>
+        </div>
+        <div class="priority-col" data-p="4">
+          <h4>P3 不进对话</h4>
+          <ul>
+            <li>link / trigger 生命周期</li>
+            <li>title / strategy 变更</li>
+            <li>账户/持仓/订阅投影</li>
+            <li>book/snapshot</li>
           </ul>
         </div>
       </div>
+      <p>每个状态与事件的具体落点见下方「状态机全集」和「69 个事件逐一落点」，没有未分类的状态。</p>
     </section>
 
     <section class="spec-section">
@@ -898,20 +962,23 @@
       </div>
     </section>
 
-    <section class="spec-section">
-      <h3>列表项与状态机</h3>
-      <div class="states">
-        <div class="state-item"><b>会话</b><code>created → running → stopped / failed</code><span>置顶栏显示运行状态；开始/停止作为服务消息。</span></div>
-        <div class="state-item"><b>轮次</b><code>open → closed / error / aborted / interrupted</code><span>服务消息只写边界和状态；结果句在执行器气泡里。</span></div>
-        <div class="state-item"><b>用户动作</b><code>pending → accepted / rejected / unknown</code><span>右侧气泡；action 元信息只进详细模式。</span></div>
-        <div class="state-item"><b>执行器动作</b><code>immediate / next-step / next-turn / inject</code><span>左侧气泡；与订单结果合并。</span></div>
-        <div class="state-item"><b>订单</b><code>intent → submitted → ack → partial → filled / canceled / rejected / expired / unknown / adopted</code><span>决策气泡里的订单预览；生命周期只进详细。</span></div>
-        <div class="state-item"><b>审批</b><code>pending → approved / rejected / timeout；stop 时 withdrawn</code><span>待审批用内联键盘；已决定写进决策引用或一条回执。</span></div>
-        <div class="state-item"><b>对账</b><code>started → drift(adopt/ignore/halt/escalate) → resolved / failed</code><span>自动项进系统摘要；escalate/halt/outstanding 出异常气泡。</span></div>
-        <div class="state-item"><b>投递</b><code>prepared → sent → delivered / failed</code><span>成功只计数；failed(offline) 出异常。</span></div>
-        <div class="state-item"><b>行情/调度</b><code>watch-* · tick / stalled</code><span>只进系统摘要；stalled/gap 需要提醒时升级。</span></div>
-        <div class="state-item"><b>连接/系统</b><code>connected / disconnected · policy · checkpoint · 未知事件</code><span>摘要计数；失败/未知保留可展开明细。</span></div>
+    <section class="spec-section" id="coverage">
+      <h3>状态机全集与信息优先级</h3>
+      <p>主对话只走一条主路径；其余分支在这里覆盖到状态级，不把 69 种状态塞进同一条对话。P0–P3 是信息层级，模式列说明每种状态在详细/平衡/精简里的落点。</p>
+      <div class="coverage-legend">
+        <span class="prio" data-p="P0">P0</span><span class="mode-key">主信息</span>
+        <span class="prio" data-p="P1">P1</span><span class="mode-key">次信息</span>
+        <span class="prio" data-p="P2">P2</span><span class="mode-key">背景</span>
+        <span class="prio" data-p="P3">P3</span><span class="mode-key">不进对话</span>
+        <span class="mode-key">模式：全=详细全字段 / 预=平衡预览 / 标=精简标题或一行 / 服=服务消息 / 摘=系统摘要 / 隐=不显示</span>
       </div>
+      <div id="state-coverage"></div>
+      <h4 class="subhead">69 个一等事件逐一落点</h4>
+      <div id="event-coverage"></div>
+      <p class="coverage-note">未单列的事件组：agent/turn → 系统摘要（P2）；book/snapshot、link/*、title/title、strategy/revision → 不进对话（P3）；stream/connected|disconnected 不在 69 个一等事件里，按未知事件兜底（P1 警告服务，详细保留 payload）。</p>
+      <h4 class="subhead">状态样例</h4>
+      <div id="state-gallery"></div>
+      <p class="coverage-check" id="coverage-check"></p>
     </section>
 
     <section class="spec-section">
@@ -1042,6 +1109,208 @@
         ],
       },
     },
+  ];
+
+  const STATE_COVERAGE = [
+    {
+      entity: '会话', count: '4 个状态', note: '只有 created/running/stopped/failed；paused/interrupted 是旧字典标签，不在当前会话状态类型里。',
+      rows: [
+        ['created', 'session/created', 'P1', '服务消息：执行会话已启动', '全/服/服'],
+        ['running', 'session/started · session/recovered', 'P1', '置顶栏 + 服务消息', '全/服/服'],
+        ['stopped', 'session/stopped', 'P1', '服务消息：已停止', '全/服/服'],
+        ['failed', 'session/failed', 'P0', '异常服务消息', '全/服/服'],
+      ],
+    },
+    {
+      entity: '轮次', count: '5 个状态', note: 'reason 决定 closed/error/aborted/interrupted；错误与中断不折叠。',
+      rows: [
+        ['open', 'cycle/start', 'P1', '轮次服务消息', '全/服/服'],
+        ['closed', 'cycle/end reason=completed', 'P1', '轮次服务消息', '全/服/服'],
+        ['error', 'cycle/end reason=error', 'P0', '轮次服务消息 + 异常', '全/服/服'],
+        ['aborted', 'cycle/end reason=aborted', 'P0', '轮次服务消息', '全/服/服'],
+        ['interrupted', 'cycle/end reason=interrupted', 'P0', '轮次服务消息', '全/服/服'],
+      ],
+    },
+    {
+      entity: '动作/Inbox', count: '3 状态 + 3 结果', note: 'actor（human/agent/loop/automation）与 admission 是维度，不是状态；claimed 是内部态。',
+      rows: [
+        ['pending', 'action/call', 'P0', '用户气泡/执行器决策气泡', '全/预/标'],
+        ['claimed', 'action/result（内部）', 'P2', '不单独出消息', '隐/隐/隐'],
+        ['settled · accepted', 'action/result accepted', 'P1', '气泡内状态', '全/预/标'],
+        ['settled · rejected', 'action/result rejected', 'P0', '气泡内状态 + 异常', '全/服/标'],
+        ['settled · unknown', 'action/result unknown', 'P0', '气泡内状态 + 异常', '全/服/标'],
+      ],
+    },
+    {
+      entity: '订单', count: '8 个状态', note: 'OrderStatus 只有 intent/ack/partial/filled/canceled/rejected/unknown/adopted；submitted/expired/new/cancelled 是标签兜底，不在投影状态机里。',
+      rows: [
+        ['intent', 'order/intent', 'P0', '决策气泡里的订单预览', '全/预/标'],
+        ['ack', 'order/ack', 'P1', '订单预览状态', '全/预/标'],
+        ['partial', 'order/partial', 'P0', '订单预览 + 进度', '全/预/标'],
+        ['filled', 'order/filled', 'P0', '订单预览 + 成交', '全/预/标'],
+        ['canceled', 'order/canceled', 'P0', '订单预览 + 撤销', '全/预/标'],
+        ['rejected', 'order/rejected', 'P0', '订单预览 + 异常', '全/预/标'],
+        ['unknown', 'order/unknown', 'P0', '订单预览 + 对账提示', '全/预/标'],
+        ['adopted', 'order/adopted', 'P1', '订单预览「对账补记」', '全/预/标'],
+      ],
+    },
+    {
+      entity: '成交', count: '3 个来源', note: '成交不是独立消息；一单可多次成交，合并进订单预览。',
+      rows: [
+        ['session', 'fill/fill source=session', 'P1', '合并进订单预览', '全/预/标'],
+        ['external', 'fill/fill source=external', 'P1', '合并 + 外部成交标记', '全/预/标'],
+        ['reconciled', 'fill/fill source=reconciled', 'P1', '合并 + 「对账补记」', '全/预/标'],
+      ],
+    },
+    {
+      entity: '审批', count: '4 状态 + 3 结果', note: '投影 status 是 pending/approved/rejected/withdrawn；ApprovalView.outcome 是 approved/rejected/timeout，pending 是缺省。timeout 在投影里是 by=timeout 的裁决，不是独立 status。决策人 human/policy/timeout；agent 代理按 timeout 策略的来源展示，不新增状态。精简模式不单独出已决回执；已决定的审批并入决策结果句。',
+      rows: [
+        ['pending', 'approval/request', 'P0', '审批消息 + 内联键盘', '全/全/全'],
+        ['approved', 'approval/decided approved', 'P1', '决策引用或回执', '全/引/隐'],
+        ['rejected', 'approval/decided rejected', 'P1', '决策引用或回执', '全/引/隐'],
+        ['withdrawn', 'approval/withdrawn（stop）', 'P1', '回执「已撤回」', '全/收/隐'],
+        ['timeout', 'approval/decided by=timeout', 'P1', '回执「超时」', '全/收/隐'],
+      ],
+    },
+    {
+      entity: '对账', count: '2 状态 + 4 决策', note: 'ReconcileView 只有 drift/resolved 两个 status，另有 decision 四值、outstanding；finished/failed 是事件级状态，不在视图里。',
+      rows: [
+        ['started', 'reconcile/started', 'P2', '系统摘要', '摘/摘/隐'],
+        ['snapshot', 'reconcile/snapshot', 'P2', '系统摘要', '摘/摘/隐'],
+        ['drift · adopt', 'reconcile/drift decision=adopt', 'P2', '系统摘要（自动采纳）', '摘/摘/隐'],
+        ['drift · ignore', 'reconcile/drift decision=ignore', 'P2', '系统摘要', '摘/摘/隐'],
+        ['drift · halt', 'reconcile/drift decision=halt', 'P0', '异常消息 + 键盘', '全/全/全'],
+        ['drift · escalate', 'reconcile/drift decision=escalate', 'P0', '异常消息 + 键盘', '全/全/全'],
+        ['resolved · outstanding=false', 'reconcile/resolved', 'P2', '摘要/回执', '全/收/隐'],
+        ['resolved · outstanding=true', 'reconcile/resolved outstanding', 'P0', '异常消息保持', '全/全/全'],
+        ['finished', 'reconcile/finished', 'P2', '系统摘要', '摘/摘/隐'],
+        ['failed · retryable=true', 'reconcile/failed retryable', 'P1', '警告服务', '全/服/隐'],
+        ['failed · retryable=false', 'reconcile/failed', 'P0', '异常服务', '全/服/服'],
+      ],
+    },
+    {
+      entity: '投递', count: '4 个状态', note: '成功只计数；failed(offline) 需要提醒。',
+      rows: [
+        ['prepared', 'inject/prepared', 'P2', '系统摘要', '摘/摘/隐'],
+        ['sent', 'inject/sent', 'P2', '系统摘要', '摘/摘/隐'],
+        ['delivered', 'inject/delivered', 'P2', '系统摘要', '摘/摘/隐'],
+        ['failed（offline）', 'inject/failed', 'P1', '警告服务', '全/服/服'],
+      ],
+    },
+    {
+      entity: '时钟', count: '3 个状态', note: 'scheduler armed/tick/coalesced/stalled/stopped 的事件级落点见下方清单。',
+      rows: [
+        ['idle', 'ClockView.status=idle', 'P2', '系统摘要', '摘/摘/隐'],
+        ['running', 'ClockView.status=running', 'P2', '系统摘要', '摘/摘/隐'],
+        ['stopped', 'ClockView.status=stopped', 'P1', '警告服务（会话仍在运行时）', '全/服/隐'],
+      ],
+    },
+    {
+      entity: '连接', count: '3 × 3', note: '只出异常；正常连接不占消息。',
+      rows: [
+        ['scheduler · running', 'ConnectivityView.scheduler', 'P2', '系统摘要', '摘/摘/隐'],
+        ['scheduler · stopped/unknown', 'ConnectivityView.scheduler', 'P1', '警告服务', '全/服/隐'],
+        ['venue · ok', 'ConnectivityView.venue', 'P2', '系统摘要', '摘/摘/隐'],
+        ['venue · error', 'ConnectivityView.venue=error · venue/error', 'P0', '异常消息', '全/服/服'],
+        ['venue · unknown', 'ConnectivityView.venue=unknown', 'P1', '警告服务', '全/服/隐'],
+        ['watch · open/closed', 'ConnectivityView.watch', 'P2', '系统摘要', '摘/摘/隐'],
+        ['watch · unknown/degraded', 'ConnectivityView.watch', 'P1', '警告服务', '全/服/隐'],
+      ],
+    },
+    {
+      entity: '链接', count: '3 个状态', note: 'none/linked/broken 是会话拓扑，不进对话；会话头与交易页读取。',
+      rows: [
+        ['none/linked/broken', 'link/agent-* · link/account-*', 'P3', '不进对话（会话头/交易页）', '隐/隐/隐'],
+      ],
+    },
+    {
+      entity: '风控', count: '3 裁决 + 开关', note: 'allow 背景；warn 警告；deny/kill-switch 拉闸出异常。',
+      rows: [
+        ['allow', 'risk/assess verdict=allow', 'P2', '系统摘要', '摘/摘/隐'],
+        ['warn', 'risk/assess verdict=warn', 'P1', '警告服务', '全/服/隐'],
+        ['deny', 'risk/assess verdict=deny', 'P0', '异常消息', '全/服/服'],
+        ['kill-switch · false', 'risk/kill-switch latched=false', 'P2', '系统摘要', '摘/摘/隐'],
+        ['kill-switch · true', 'risk/kill-switch latched=true', 'P0', '异常消息', '全/服/服'],
+      ],
+    },
+    {
+      entity: '错误', count: '2 个状态', note: 'raised 是异常；cleared 是恢复回执。',
+      rows: [
+        ['raised', 'error/raised', 'P0', '异常消息', '全/服/服'],
+        ['cleared', 'error/cleared', 'P1', '回执/摘要', '全/收/隐'],
+      ],
+    },
+    {
+      entity: '行情/调度/触发', count: '6 + 5 + 8 个事件', note: '事件级优先级见下方清单；这里给出对话形式。触发不进对话，行情与调度只在摘要/警告出现。',
+      rows: [
+        ['market · opened/closed/observation', 'market/watch-* · observation', 'P2', '系统摘要', '摘/摘/隐'],
+        ['market · degraded/truncated/gap', 'market/watch-degraded · truncated · gap', 'P1', '警告服务', '全/服/隐'],
+        ['scheduler · armed/tick/coalesced', 'scheduler/armed · tick · coalesced', 'P2', '系统摘要', '摘/摘/隐'],
+        ['scheduler · stalled/stopped', 'scheduler/stalled · stopped', 'P1', '警告服务', '全/服/隐'],
+        ['trigger · defined/armed/disarmed/fired/suppressed/rebased/rejected/closed', 'trigger/*', 'P3', '不进对话（轨迹/自动化）', '隐/隐/隐'],
+      ],
+    },
+    {
+      entity: '策略/标题/检查点/日志', count: '5 个事件', note: '只有 log/repaired 需要提醒；其余背景或不进对话。',
+      rows: [
+        ['policy/set', 'policy/set', 'P2', '系统摘要', '摘/摘/隐'],
+        ['checkpoint/created', 'checkpoint/created', 'P2', '系统摘要', '摘/摘/隐'],
+        ['log/repaired', 'log/repaired', 'P1', '警告服务', '全/服/隐'],
+        ['title/title', 'title/title', 'P3', '不进对话', '隐/隐/隐'],
+        ['strategy/revision', 'strategy/revision', 'P3', '不进对话', '隐/隐/隐'],
+      ],
+    },
+    {
+      entity: '账户/订阅/注意力', count: '投影', note: '账户、持仓、订阅不进对话；AttentionView 是派生列表，对应待审批、未解决差异、投递失败。',
+      rows: [
+        ['account/position/book', 'AccountView · PositionView · book/snapshot', 'P3', '交易页/账本', '隐/隐/隐'],
+        ['subscription · pending/open/closed', 'SubscriptionView.status', 'P3', '不进对话', '隐/隐/隐'],
+        ['attention · approval', 'AttentionView.kind=approval', 'P0', '待审批消息', '全/全/全'],
+        ['attention · drift', 'AttentionView.kind=drift', 'P0', '异常消息', '全/全/全'],
+        ['attention · inject', 'AttentionView.kind=inject', 'P1', '警告服务', '全/服/隐'],
+      ],
+    },
+    {
+      entity: '未知事件', count: '兜底', note: '没有登记的事件不静默丢弃；详细模式保留 payload。',
+      rows: [
+        ['unknown', '未登记 type', 'P1', '警告服务（详细保留 payload）', '全/服/隐'],
+      ],
+    },
+  ];
+
+  const EVENT_COVERAGE = [
+    ['session', [['session/created', 'P1'], ['session/started', 'P1'], ['session/stopped', 'P1'], ['session/failed', 'P0'], ['session/recovered', 'P1']]],
+    ['link', [['link/agent-opened', 'P3'], ['link/agent-closed', 'P3'], ['link/account-opened', 'P3'], ['link/account-closed', 'P3']]],
+    ['scheduler', [['scheduler/armed', 'P2'], ['scheduler/tick', 'P2'], ['scheduler/coalesced', 'P2'], ['scheduler/stalled', 'P1'], ['scheduler/stopped', 'P1']]],
+    ['trigger', [['trigger/defined', 'P3'], ['trigger/armed', 'P3'], ['trigger/disarmed', 'P3'], ['trigger/fired', 'P3'], ['trigger/suppressed', 'P3'], ['trigger/rebased', 'P3'], ['trigger/rejected', 'P3'], ['trigger/closed', 'P3']]],
+    ['cycle', [['cycle/start', 'P1'], ['cycle/end', 'P1/P0']]],
+    ['market', [['market/watch-opened', 'P2'], ['market/watch-degraded', 'P1'], ['market/watch-closed', 'P2'], ['market/watch-truncated', 'P1'], ['market/observation', 'P2'], ['market/gap', 'P1']]],
+    ['inject', [['inject/prepared', 'P2'], ['inject/sent', 'P2'], ['inject/delivered', 'P2'], ['inject/failed', 'P1']]],
+    ['agent', [['agent/turn', 'P2']]],
+    ['action', [['action/call', 'P0'], ['action/result', 'P1/P0'], ['action/rejected', 'P0']]],
+    ['policy', [['policy/set', 'P2']]],
+    ['risk', [['risk/assess', 'P2/P1/P0'], ['risk/kill-switch', 'P2/P0']]],
+    ['approval', [['approval/request', 'P0'], ['approval/decided', 'P1'], ['approval/withdrawn', 'P1']]],
+    ['venue', [['venue/call', 'P2'], ['venue/result', 'P2/P1'], ['venue/error', 'P0']]],
+    ['order', [['order/intent', 'P0'], ['order/ack', 'P1'], ['order/partial', 'P0'], ['order/filled', 'P0'], ['order/canceled', 'P0'], ['order/rejected', 'P0'], ['order/unknown', 'P0'], ['order/adopted', 'P1']]],
+    ['fill', [['fill/fill', 'P1']]],
+    ['book', [['book/snapshot', 'P3']]],
+    ['reconcile', [['reconcile/started', 'P2'], ['reconcile/snapshot', 'P2'], ['reconcile/drift', 'P2/P0'], ['reconcile/resolved', 'P2/P0'], ['reconcile/finished', 'P2'], ['reconcile/failed', 'P1/P0']]],
+    ['error', [['error/raised', 'P0'], ['error/cleared', 'P1']]],
+    ['checkpoint', [['checkpoint/created', 'P2']]],
+    ['log', [['log/repaired', 'P1']]],
+    ['title', [['title/title', 'P3']]],
+    ['strategy', [['strategy/revision', 'P3']]],
+  ];
+
+  const STATE_GALLERY = [
+    ['订单', [['intent', 'P0'], ['ack', 'P1'], ['partial', 'P0'], ['filled', 'P0'], ['canceled', 'P0'], ['rejected', 'P0'], ['unknown', 'P0'], ['adopted', 'P1']]],
+    ['审批', [['pending', 'P0'], ['approved', 'P1'], ['rejected', 'P1'], ['timeout', 'P1'], ['withdrawn', 'P1']]],
+    ['对账', [['started', 'P2'], ['snapshot', 'P2'], ['adopt', 'P2'], ['ignore', 'P2'], ['halt', 'P0'], ['escalate', 'P0'], ['resolved', 'P2'], ['outstanding', 'P0'], ['finished', 'P2'], ['failed', 'P1/P0']]],
+    ['会话 / 轮次', [['created', 'P1'], ['running', 'P1'], ['stopped', 'P1'], ['failed', 'P0'], ['open', 'P1'], ['closed', 'P1'], ['error', 'P0'], ['aborted', 'P0'], ['interrupted', 'P0']]],
+    ['投递 / 风控 / 错误', [['prepared', 'P2'], ['sent', 'P2'], ['delivered', 'P2'], ['failed', 'P1'], ['allow', 'P2'], ['warn', 'P1'], ['deny', 'P0'], ['kill-switch', 'P0'], ['raised', 'P0'], ['cleared', 'P1']]],
+    ['行情 / 调度 / 连接', [['opened', 'P2'], ['degraded', 'P1'], ['truncated', 'P1'], ['gap', 'P1'], ['closed', 'P2'], ['armed', 'P2'], ['tick', 'P2'], ['stalled', 'P1'], ['stopped', 'P1'], ['connected', 'P2'], ['disconnected', 'P1']]],
+    ['不进对话', [['link', 'P3'], ['trigger', 'P3'], ['title', 'P3'], ['strategy', 'P3'], ['book', 'P3'], ['subscription', 'P3']]],
   ];
 
   const state = {
@@ -1242,6 +1511,49 @@
       </div>` : ''}`;
   };
 
+  const worstPriority = (priority) => priority.includes('P0') ? 'P0'
+    : priority.includes('P1') ? 'P1'
+      : priority.includes('P2') ? 'P2' : 'P3';
+
+  const renderCoverage = () => {
+    const stateHost = document.getElementById('state-coverage');
+    if (stateHost === null) return;
+    stateHost.innerHTML = STATE_COVERAGE.map((block) => `<div class="state-block">
+      <div class="state-block-head"><b>${esc(block.entity)}</b><span>${esc(block.count)}</span></div>
+      <p class="state-note">${esc(block.note)}</p>
+      ${block.rows.map((row) => `<div class="state-row">
+        <span class="state-name">${esc(row[0])}</span>
+        <code>${esc(row[1])}</code>
+        <span class="prio" data-p="${row[2]}">${row[2]}</span>
+        <span class="state-form">${esc(row[3])}</span>
+        <span class="state-modes">${esc(row[4])}</span>
+      </div>`).join('')}
+    </div>`).join('');
+
+    const eventHost = document.getElementById('event-coverage');
+    if (eventHost !== null) {
+      eventHost.innerHTML = EVENT_COVERAGE.map(([group, events]) => `<div class="ev-group">
+        <b>${esc(group)}</b><span class="ev-count">${events.length}</span>
+        ${events.map(([type, priority]) => `<span class="ev-chip" data-p="${worstPriority(priority)}"><code>${esc(type)}</code><i>${esc(priority)}</i></span>`).join('')}
+      </div>`).join('');
+    }
+
+    const galleryHost = document.getElementById('state-gallery');
+    if (galleryHost !== null) {
+      galleryHost.innerHTML = STATE_GALLERY.map(([name, states]) => `<div class="gallery-group">
+        <b>${esc(name)}</b>
+        ${states.map(([state, priority]) => `<span class="gallery-chip" data-p="${worstPriority(priority)}">${esc(state)}<i>${esc(priority)}</i></span>`).join('')}
+      </div>`).join('');
+    }
+
+    const eventCount = EVENT_COVERAGE.reduce((sum, [, events]) => sum + events.length, 0);
+    const stateCount = STATE_COVERAGE.reduce((sum, block) => sum + block.rows.length, 0);
+    const check = document.getElementById('coverage-check');
+    if (check !== null) {
+      check.textContent = `覆盖校验：${eventCount} / 69 个一等事件类型；${stateCount} 个状态行；每个状态都带 P0–P3 与三档落点。视图独有状态与事件级状态（如 reconcile/finished、reconcile/failed）都在上面。`;
+    }
+  };
+
   const render = () => {
     const stream = document.getElementById('stream');
     stream.innerHTML = `<div class="date-pill">今天</div>
@@ -1373,6 +1685,7 @@
   }, 1000);
 
   render();
+  renderCoverage();
 })();
 </script>
 </body>
