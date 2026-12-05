@@ -134,3 +134,42 @@ describe('龙虎榜场景校验', () => {
     expect(validate({ date: 20261203, rows: [] })).toMatch(/date/u);
   });
 });
+
+describe('详情页财务与分红场景校验', () => {
+  it('instrument:financials 接受理杏仁与 TuShare 两种形状', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'instrument:financials');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['lixinger:company-financials', 'tushare:financials']);
+    const validate = scene!.validate;
+    expect(validate({
+      ticker: '600519',
+      rows: [{ period: '2025-12-31', revenue: 1, netProfit: 2, roePercent: 32.5, eps: 3 }],
+    })).toBe(true);
+    // TuShare 只有营收/净利与 EPS，ROE 缺
+    expect(validate({ ticker: '600519', rows: [{ period: '2025-12-31', revenue: 1, netProfit: 2 }] })).toBe(true);
+    expect(validate({ ticker: '600519', rows: [] })).toBe(true);
+  });
+
+  it('instrument:financials 挡掉形状不对的载荷', () => {
+    const validate = MARKET_SCENES.find((one) => one.id === 'instrument:financials')!.validate;
+    expect(validate(null)).toMatch(/对象/u);
+    expect(validate({ rows: [] })).toMatch(/ticker/u);
+    expect(validate({ ticker: '600519' })).toMatch(/rows/u);
+    expect(validate({ ticker: '600519', rows: [{ revenue: 1 }] })).toMatch(/period/u);
+    expect(validate({ ticker: '600519', rows: [{ period: 'x', revenue: '1' }] })).toMatch(/revenue/u);
+  });
+
+  it('instrument:dividend 接受理杏仁与 TuShare 两种形状', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'instrument:dividend');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['lixinger:company-dividend', 'tushare:dividend']);
+    const validate = scene!.validate;
+    expect(validate({
+      ticker: '600519',
+      rows: [{ date: '2025-06-20', exDate: '2025-06-26', dividendPerShare: 23.8 }],
+    })).toBe(true);
+    expect(validate({ ticker: '600519', rows: [{ date: '2024-06-19', content: '末期息HKD 5.30' }] })).toBe(true);
+    expect(validate({ ticker: '600519', rows: [{ dividendPerShare: 1 }] })).toMatch(/date/u);
+    expect(validate({ ticker: '600519', rows: [{ date: 'x', dividendPerShare: '1' }] })).toMatch(/dividendPerShare/u);
+  });
+});

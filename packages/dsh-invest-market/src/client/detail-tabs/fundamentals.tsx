@@ -1,8 +1,11 @@
 /**
- * 个股「基本面」tab：理杏仁的估值与 10 年分位。
+ * 个股「基本面」tab：估值与 10 年分位 + 财务 / 分红 / 股本变动。
  *
  * 东财 F10 只给「主要财务指标」的绝对值；这个 tab 补的是「贵不贵」——PE-TTM/PB/PS-TTM
- * 在近 10 年里的位置。它只对 A 股个股出现（ETF/指数由各自的 tab 回答）。
+ * 在近 10 年里的位置。它只对个股出现（ETF/指数由各自的 tab 回答）。
+ *
+ * 财务与分红两段走**场景**（`instrument:financials` / `instrument:dividend`）：理杏仁是
+ * 主源、TuShare 是兜底，选源在核心，这里只认一个契约。
  *
  * @module dsh-invest-market/client/detail-tabs/fundamentals
  */
@@ -16,14 +19,18 @@ import type { DetailTabDeps } from './types.ts';
 import { lixingerCompanyOf } from '../instrument-link.ts';
 import { formatAmount } from '../format.ts';
 import type {
-  CompanyFinancialsPayload,
-  FinancialPeriodRow,
   LixingerCompanyFundamentalPayload,
-  LixingerDividendPayload,
-  LixingerDividendRow,
   LixingerEquityPayload,
   LixingerEquityRow,
 } from '../market-data.ts';
+import {
+  SCENE_DIVIDEND,
+  SCENE_FINANCIALS,
+  type DividendPayload,
+  type DividendRow,
+  type FinancialPeriod,
+  type FinancialsPayload,
+} from '../../shared/instrument-scenes.ts';
 import type { Translate } from '../i18n.ts';
 
 /** 百分数；缺值就是「—」，不补 0。 */
@@ -45,12 +52,12 @@ function FinancialsSection(props: {
   locale: string;
 }): ReactNode {
   const { t, market, ticker, locale } = props;
-  const state = useDetailDataset<CompanyFinancialsPayload>(
+  const state = useDetailDataset<FinancialsPayload>(
     props.deps.data,
     props.deps.cache,
-    { id: 'lixinger:company-financials', params: { market, ticker } },
+    { id: SCENE_FINANCIALS, params: { market, ticker }, scene: true },
   );
-  const rows: readonly FinancialPeriodRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
+  const rows: readonly FinancialPeriod[] = state.status === 'ready' && Array.isArray(state.value.rows)
     ? state.value.rows
     : [];
   if (rows.length === 0) return null;
@@ -95,12 +102,12 @@ function DividendsSection(props: {
   locale: string;
 }): ReactNode {
   const { t, market, ticker, locale } = props;
-  const state = useDetailDataset<LixingerDividendPayload>(
+  const state = useDetailDataset<DividendPayload>(
     props.deps.data,
     props.deps.cache,
-    { id: 'lixinger:company-dividend', params: { market, ticker } },
+    { id: SCENE_DIVIDEND, params: { market, ticker }, scene: true },
   );
-  const rows: readonly LixingerDividendRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
+  const rows: readonly DividendRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
     ? state.value.rows.slice(0, 5)
     : [];
   if (rows.length === 0) return null;
