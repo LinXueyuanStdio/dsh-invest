@@ -166,6 +166,9 @@ export function apply(ctx: ClientCtx): void {
               kind: MARKET_INSTRUMENT_PAGE,
               params: {
                 instrumentId: target.instrumentId,
+                ...(target.venue === undefined ? {} : { venue: target.venue }),
+                ...(target.ticker === undefined ? {} : { ticker: target.ticker }),
+                ...(target.market === undefined ? {} : { market: target.market }),
                 ...(target.template === undefined ? {} : { template: target.template }),
                 ...(target.name === undefined ? {} : { name: target.name }),
                 ...(target.assetClass === undefined ? {} : { assetClass: target.assetClass }),
@@ -183,6 +186,9 @@ export function apply(ctx: ClientCtx): void {
         try {
           void detail.open({
             instrumentId: target.instrumentId,
+            ...(target.venue === undefined ? {} : { venue: target.venue }),
+            ...(target.ticker === undefined ? {} : { ticker: target.ticker }),
+            ...(target.market === undefined ? {} : { market: target.market }),
             ...(target.template === undefined ? {} : { template: target.template }),
             ...(target.assetClass === undefined ? {} : { assetClass: target.assetClass as never }),
             ...(target.name === undefined ? {} : { name: target.name }),

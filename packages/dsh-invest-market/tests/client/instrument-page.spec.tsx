@@ -51,4 +51,26 @@ describe('MarketInstrumentPage', () => {
     expect(typeof created[0]?.visibilityRoot).toBe('function');
     act(() => { root.unmount(); });
   });
+
+  it('把 venue/ticker/market 一起交给详情，页面不要求下游再拆 id', () => {
+    const { face, created } = faceOf();
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    const page = createMarketInstrumentPage(face);
+    act(() => {
+      root.render(createElement(page, {
+        params: { instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT', venue: 'BINANCE', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+        back: () => undefined,
+        t: (key: string) => key,
+      }));
+    });
+    expect(created[0]).toMatchObject({
+      target: {
+        instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT',
+        venue: 'BINANCE', ticker: 'BTC/USDT:USDT', market: 'linear-usdt',
+      },
+    });
+    act(() => { root.unmount(); });
+  });
 });

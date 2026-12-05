@@ -28,8 +28,14 @@ export const MARKET_INSTRUMENT_PAGE = 'market:instrument';
 
 /** `market:instrument` 页的入口参数。 */
 export interface MarketInstrumentPageParams {
-  /** `venue:ticker`。 */
+  /** `venue[:market]:ticker`。 */
   readonly instrumentId: string;
+  /** 行情 venue；核心压页时带下来，详情不再拆 id。 */
+  readonly venue?: string;
+  /** 源侧 ticker（不含 venue / 市场段）。 */
+  readonly ticker?: string;
+  /** 规范市场键。 */
+  readonly market?: string;
   /** 显式模板：指数用 `index`，个股用 `stock`，板块/全球资产用本插件的模板。 */
   readonly template?: string;
   /** 卡上已有的名字：详情 header 与占位标题都用它，别让用户先看到一串 id。 */
@@ -56,6 +62,9 @@ export function createMarketInstrumentPage(
       const created = detail.create({
         target: {
           instrumentId: params.instrumentId,
+          ...(params.venue === undefined ? {} : { venue: params.venue }),
+          ...(params.ticker === undefined ? {} : { ticker: params.ticker }),
+          ...(params.market === undefined ? {} : { market: params.market }),
           ...(params.name === undefined ? {} : { name: params.name }),
           ...(params.assetClass === undefined ? {} : { assetClass: params.assetClass as never }),
         },
