@@ -430,7 +430,17 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   );
 
   const baseId = useId().replace(/:/g, '');
-  const [live, setLive] = useState<{ running: boolean; busy: boolean; error?: string }>({
+  /*
+   * `errorFrom` 区分「读状态失败」与「打开失败」：前者下一次读到状态就该收掉，
+   * 后者是用户刚做的那一下的结果，不能被紧随其后的状态刷新悄悄抹掉 —— 那会让
+   * 「点了没反应」看起来像没点过。
+   */
+  const [live, setLive] = useState<{
+    running: boolean;
+    busy: boolean;
+    error?: string;
+    errorFrom?: 'read' | 'open';
+  }>({
     running: false,
     busy: false,
   });
@@ -540,10 +550,12 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     void api.read().then((state) => {
       if (cancelled) return;
       if ('error' in state) {
-        setLive((prev) => ({ ...prev, error: tRef.current('asset.live.failed') }));
+        setLive((prev) => ({ ...prev, error: tRef.current('asset.live.readFailed'), errorFrom: 'read' }));
         return;
       }
-      setLive((prev) => ({ ...prev, running: state.running, error: undefined }));
+      setLive((prev) => prev.errorFrom === 'open'
+        ? { ...prev, running: state.running }
+        : { ...prev, running: state.running, error: undefined, errorFrom: undefined });
     });
     return () => { cancelled = true; };
   }, [props.liveSession, pageVisible, liveAttempt]);
@@ -551,7 +563,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const openLive = (): void => {
     const api = props.liveSession;
     if (api === undefined) return;
-    setLive((prev) => ({ ...prev, busy: true, error: undefined }));
+    setLive((prev) => ({ ...prev, busy: true, error: undefined, errorFrom: undefined }));
     void api.open(props.sessionId).then((result) => {
       if (result.ok) {
         setLive({ running: true, busy: false });
@@ -562,8 +574,15 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         ? 'asset.live.noAccounts'
         : result.code === 'live-account-busy'
           ? 'asset.live.busy'
-          : 'asset.live.failed';
-      setLive({ running: false, busy: false, error: tRef.current(key) });
+          : result.code === 'live-session-terminal'
+            ? 'asset.live.terminal'
+            : 'asset.live.failedDetail';
+      setLive({
+        running: false,
+        busy: false,
+        error: tRef.current(key, { message: result.message }),
+        errorFrom: 'open',
+      });
       if (result.retryable) setLiveAttempt((value) => value + 1);
     });
   };

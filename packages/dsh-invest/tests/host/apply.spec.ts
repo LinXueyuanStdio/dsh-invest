@@ -10,10 +10,12 @@
 
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSqliteExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-sqlite';
 import { apply, actionFaceOf, type EndpointRecord } from '../../src/index.ts';
+import { buildExecutorSessionHeader } from '../../src/host/trading/executor-session-header.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
 import { codedError } from '../../src/shared/actions.ts';
 import type { InvestRuntime, InvestSeam } from '../../src/host/invest/runtime.ts';
@@ -115,12 +117,14 @@ async function readRecord(): Promise<EndpointRecord> {
  * @param routes - 注册表。
  * @param url - 前缀之后的相对路径。
  * @param headers - 请求头。
+ * @param init - 方法与请求体(POST 才需要)。
  * @returns 响应替身。
  */
 async function callRoute(
   routes: Route[],
   url: string,
   headers: Record<string, string> = {},
+  init: { readonly method?: string; readonly body?: string } = {},
 ): Promise<FakeResponse> {
   const route = routes.find((one) => one.path === '/dsh-invest');
   if (route === undefined) throw new Error('apply 没有注册 /dsh-invest 路由');
@@ -131,10 +135,33 @@ async function callRoute(
     setHeader(name: string, value: string) { res.headers[name] = value; },
     end(body?: string) { res.body = body ?? ''; },
   };
-  await route.handler(
-    { method: 'GET', url, socket: { remoteAddress: '127.0.0.1' }, headers },
-    response,
-  );
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  let bodySent = false;
+  const req = {
+    method: init.method ?? 'GET',
+    url,
+    socket: { remoteAddress: '127.0.0.1' },
+    headers,
+    on(event: string, listener: (...args: unknown[]) => void): unknown {
+      const list = listeners.get(event) ?? [];
+      list.push(listener);
+      listeners.set(event, list);
+      /*
+       * 请求体只在处理器**挂上 end 监听之后**才回放：真实 socket 上数据不会
+       * 早于监听到达，而 readBody 是先挂监听再等。分两次队列会漏掉一半。
+       */
+      if (event === 'end' && init.body !== undefined && !bodySent) {
+        bodySent = true;
+        queueMicrotask(() => {
+          for (const notify of listeners.get('data') ?? []) notify(Buffer.from(init.body!, 'utf8'));
+          for (const notify of listeners.get('end') ?? []) notify();
+        });
+      }
+      return req;
+    },
+  };
+  const done = route.handler(req, response);
+  await done;
   return res;
 }
 
@@ -642,4 +669,49 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
+});
+
+/**
+ * 全局实盘会话的复用路径。
+ *
+ * 实盘只有一条 `live`，数据在 `$DSH_HOME/invest/live`；同一台机器上跑两个 DSH
+ * 进程（桌面 + 远程 web）时，后启动的那个**读得到**日志，但拿不到 writer 锁。
+ * 这条用例钉住：那不该让「打开实盘」失败 —— 页面读侧只读日志。
+ */
+describe('全局实盘会话', () => {
+  it('writer 被另一个进程持有时,复用仍然成功', async () => {
+    const root = join(home, 'invest', 'live');
+    const persistence = createSqliteExecutorSessionPersistence({ root });
+    const writer = await persistence.create(buildExecutorSessionHeader({
+      sessionId: 'live',
+      by: 'human',
+      purpose: 'live',
+      accounts: [],
+    }));
+    await writer.append([{ v: 2, seq: 1, at: Date.now(), type: 'session/started', data: { by: 'host' } }]);
+    await writer.close();
+    // 活 pid + 本机 hostname：锁不会被当成 stale 回收，open 必然抛 duplicate。
+    await writeFile(join(root, 'session.lock'), `${JSON.stringify({
+      token: 'other-process',
+      pid: process.pid,
+      host: hostname(),
+      createdAt: Date.now(),
+    })}\n`, 'utf8');
+
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    await readRecord();
+
+    const status = await callRoute(ctx.routes, '/trading/live-session');
+    expect(status.statusCode).toBe(200);
+    expect(JSON.parse(status.body)).toMatchObject({ running: true });
+
+    // 关联 agent 是附带的一笔写；写不进去也不该把整个打开打成 500。
+    const opened = await callRoute(ctx.routes, '/trading/live-session', {}, {
+      method: 'POST',
+      body: JSON.stringify({ agentSessionId: 'agent-1' }),
+    });
+    expect(opened.statusCode).toBe(200);
+    expect(JSON.parse(opened.body)).toEqual({ ok: true, reused: true });
+  });
 });

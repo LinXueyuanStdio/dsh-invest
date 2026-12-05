@@ -971,4 +971,38 @@ describe('实盘入口', () => {
     expect(view.text()).toContain(DICT_EN['asset.live.noAccounts']);
     view.unmount();
   });
+
+  /*
+   * 打开失败是用户刚做的那一下的结果：紧随其后的状态重读（可重试失败会触发一次）
+   * 成功，不能把唯一的那句说明抹掉 —— 否则按钮回到可点状态、页面没开、也没有任何
+   * 解释，看起来就像「点了没反应」。
+   */
+  it('打开失败的服务端说明留到下一次点击', async () => {
+    let reads = 0;
+    const live: LiveSessionApi = {
+      read: async () => {
+        reads += 1;
+        return { running: true };
+      },
+      open: async () => ({ ok: false, code: 'duplicate', message: 'session is locked by other-host:1', retryable: true }),
+    };
+    const view = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi().api,
+      liveSession: live,
+    }));
+    await settle();
+    const before = reads;
+    await flush(() => { (view.query('.dsh-invest-asset-live-button') as HTMLElement | null)?.click(); });
+    await settle();
+    expect(reads).toBeGreaterThan(before);
+    expect(view.text()).toContain('session is locked by other-host:1');
+    expect(view.query('[data-testid="asset-live-error"]')).not.toBeNull();
+    // 下一次点击先收起旧说明，再报告新的结果。
+    const retry = view.query('.dsh-invest-asset-live-button') as HTMLElement | null;
+    expect(retry?.hasAttribute('disabled')).toBe(false);
+    view.unmount();
+  });
 });

@@ -4703,7 +4703,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
       const stack = await liveStackFor(currentRoot);
       if (agentSessionId !== undefined && agentSessionId !== '') {
-        await stack.host.link(LIVE_EXECUTOR_SESSION_ID, agentSessionId);
+        /*
+         * 关联 agent 是附带的一笔写，不是打开会话的前提：页面读侧只读日志，
+         * 恢复在后台另走 `resume`。另一个 DSH 实例持有 writer 锁时这笔写会抛
+         * `duplicate`，把「打开实盘」整个打成 500 —— 用户点了按钮却什么都不发生。
+         */
+        await stack.host.link(LIVE_EXECUTOR_SESSION_ID, agentSessionId).catch((error: unknown) => {
+          log.warn(`[dsh-invest] live session link failed:${describeError(error)}`);
+        });
       }
       return { ok: true, reused: true };
     }
