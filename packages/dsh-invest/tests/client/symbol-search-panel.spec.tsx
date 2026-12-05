@@ -13,6 +13,7 @@ import {
   type SymbolCatalogPort,
   type SymbolCatalogRow,
   type SymbolQuoteTarget,
+  type SymbolSourceInfo,
 } from '../../src/client/components/symbol-search-panel.tsx';
 import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
 import { mount, type Mounted } from './helpers/kit.ts';
@@ -149,11 +150,38 @@ describe('categoryMarkOf', () => {
   const entry = (patch: Record<string, unknown>) => ({
     instrumentId: 'x:1', venue: 'x', provider: 'x', venueLabel: 'X', ticker: '1', base: '1', quote: '', ...patch,
   }) as never;
+  const source = (id: string, label: string, assetClass = 'equity'): SymbolSourceInfo => ({
+    id,
+    label: { zh: label, en: label },
+    assetClass,
+    venue: { capabilities: { enumerate: true } },
+  });
 
-  it('只读 sourceAssetClass 与 market，不从 ticker/venue 猜', () => {
-    expect(categoryMarkOf(entry({ sourceAssetClass: 'equity', market: 'us', ticker: 'AAPL' }))).toEqual({ key: 'us', label: 'US' });
-    expect(categoryMarkOf(entry({ sourceAssetClass: 'equity', market: 'cn', ticker: '600519' }))).toEqual({ key: 'a-share', label: 'A' });
-    expect(categoryMarkOf(entry({ sourceAssetClass: 'crypto', ticker: 'BTCUSDT' }))).toEqual({ key: 'crypto', label: 'C' });
+  it('目录里的股票市场键是 stock 时按源判地区，不把它当标记', () => {
+    const aShare = categoryMarkOf(
+      entry({ sourceAssetClass: 'equity', market: 'stock', ticker: '600519' }),
+      source('tencent', '腾讯行情'),
+    );
+    expect(aShare).toEqual({ key: 'a-share', label: 'A' });
+    expect(categoryMarkOf(
+      entry({ sourceAssetClass: 'equity', market: 'stock', ticker: 'AAPL' }),
+      source('polygon', 'Polygon 美股'),
+    )).toEqual({ key: 'us', label: 'US' });
+    expect(categoryMarkOf(
+      entry({ sourceAssetClass: 'equity', market: 'stock', ticker: '0700.HK' }),
+      source('tencent.hk', '港股'),
+    )).toEqual({ key: 'hk', label: 'HK' });
+    // 判据是地区，不是 market 的前两个字母。
+    expect(aShare.label).not.toBe('ST');
+  });
+
+  it('资产类别优先于地区，缺源级类别时读行级 type', () => {
+    expect(categoryMarkOf(entry({ sourceAssetClass: 'etf', market: 'stock', ticker: '510300' })))
+      .toEqual({ key: 'etf', label: 'ETF' });
+    expect(categoryMarkOf(entry({ type: 'crypto', market: 'spot', ticker: 'BTCUSDT' })))
+      .toEqual({ key: 'crypto', label: 'C' });
+    expect(categoryMarkOf(entry({ sourceAssetClass: 'equity', market: 'stock', ticker: '600519' })))
+      .toEqual({ key: 'equity', label: 'STK' });
     expect(categoryMarkOf(entry({ ticker: 'AAPL' }))).toEqual({ key: 'other', label: '?' });
   });
 });

@@ -64,11 +64,17 @@ async function rowsFor(options: SymbolPickerOptions): Promise<readonly SymbolSea
     const name = typeof row['name'] === 'string'
       ? row['name']
       : typeof row['description'] === 'string' ? row['description'] : undefined;
+    // 目录行自带的结构化类别优先于票据品种;两边都缺时让面板退回地区判定。
+    const assetClass = typeof row['assetClass'] === 'string' && row['assetClass'] !== ''
+      ? row['assetClass']
+      : undefined;
+    const type = typeof row['type'] === 'string' && row['type'] !== '' ? row['type'] : kindType;
     return [{
       venue: options.venue,
       ticker,
       ...(name === undefined ? {} : { name }),
-      ...(kindType === '' ? {} : { type: kindType }),
+      ...(assetClass === undefined ? {} : { assetClass }),
+      ...(type === '' ? {} : { type }),
     }];
   });
   cache.set(options.venue, { at: Date.now(), rows });
