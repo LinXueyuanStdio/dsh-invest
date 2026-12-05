@@ -414,7 +414,12 @@ export function buildDockViews(input: {
         ? undefined
         : (instrument: string): void => { input.onOpenInstrument!({ ...orderSubject!, instrument }); };
       const PluginTicket = resolveExecutorUi(enriched.pluginId, action.kind).Ticket;
-      const ticketKey = `${executorId}:${enriched.pluginId}:${action.kind}:${instruments.map((instrument) => instrument.symbol).join('|')}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
+      /*
+       * 标的目录是异步到的；把它拼进 key 会在目录到达时重挂票据，把用户刚在弹窗里
+       * 选好的标的丢回目录第一行。执行器/品种/种子变化才需要重置，标的列表更新
+       * 交给 Ticket 的 model prop 就地更新。
+       */
+      const ticketKey = `${executorId}:${enriched.pluginId}:${action.kind}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
       if (PluginTicket !== undefined && executor !== undefined && account !== undefined) {
         orderKind = 'ticket';
         order = (
