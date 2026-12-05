@@ -216,6 +216,7 @@ import { adaptTradingExecutor } from './host/trading/executor-adapter.ts';
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
+import { strategySessionDefaults } from './host/trading/executor-session-create.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
@@ -4643,6 +4644,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const busy = running.find((entry) => entry.inspection?.header.accounts
             .some((account) => occupied.has(account.accountId)) === true);
           if (busy !== undefined) throw new Error(`live account is in use by ${busy.sessionId}`);
+          /*
+           * agent 通过 `executor.create` 建会话时通常只给 strategyId；不回读策略
+           * 就会得到一条 full-access、没有 limits、没有标的清单的空壳。客户端的
+           * 显式 policies/riskMode/instruments 仍然优先。
+           */
+          const strategy = input.strategyId === undefined
+            ? undefined
+            : (await tradingRuntimeFor(root).strategies.read()).items
+              .find((item) => item.id === input.strategyId);
+          const providedPolicies = input.policies ?? {};
+          const riskDefaults = strategySessionDefaults({
+            strategy,
+            accountInstruments: undefined,
+            riskMode: input.riskMode,
+            providedPolicies: input.policies,
+          });
           const header = buildExecutorSessionHeader({
             sessionId: input.sessionId ?? `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
             by: input.by ?? 'human',
@@ -4651,27 +4668,38 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               ? (input.strategyId === undefined ? {} : { purpose: 'strategy' as const })
               : { purpose: input.purpose }),
             agents: input.agentSessionId === undefined ? [] : [input.agentSessionId],
-            accounts: input.accounts.map((account) => ({
-              executorId: account.executorId,
-              pluginId: account.pluginId,
-              kind: account.kind,
-              mode: account.mode,
-              venue: account.venue,
-              accountId: account.accountId,
-              accountRef: account.accountRef,
-              instruments: account.instruments ?? [],
-              ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
-              ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
-              ...(account.marginMode === undefined ? {} : { marginMode: account.marginMode }),
-              ...(account.positionMode === undefined ? {} : { positionMode: account.positionMode }),
-            })),
+            accounts: input.accounts.map((account) => {
+              const defaults = strategySessionDefaults({
+                strategy,
+                accountInstruments: account.instruments,
+                riskMode: input.riskMode,
+                providedPolicies: input.policies,
+              });
+              return {
+                executorId: account.executorId,
+                pluginId: account.pluginId,
+                kind: account.kind,
+                mode: account.mode,
+                venue: account.venue,
+                accountId: account.accountId,
+                accountRef: account.accountRef,
+                instruments: defaults.instruments,
+                ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
+                ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
+                ...(account.marginMode === undefined ? {} : { marginMode: account.marginMode }),
+                ...(account.positionMode === undefined ? {} : { positionMode: account.positionMode }),
+              };
+            }),
             ...(input.strategyId === undefined
               ? {}
               : { strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' } }),
             policies: {
-              risk: { version: 1, value: { mode: input.riskMode ?? 'full-access' } },
-              scheduler: { version: 1, value: input.scheduler ?? { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
-              ...(input.policies ?? {}),
+              ...providedPolicies,
+              risk: riskDefaults.risk,
+              scheduler: providedPolicies['scheduler'] ?? {
+                version: 1,
+                value: input.scheduler ?? { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS },
+              },
             },
           });
           const handle = await host.create(header, input.by ?? 'human');

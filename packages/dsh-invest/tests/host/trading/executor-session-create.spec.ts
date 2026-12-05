@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { strategySessionDefaults } from '../../../src/host/trading/executor-session-create.ts';
+import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
+
+const LIMITS = { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] };
+const STRATEGY = {
+  riskRuleId: 'human-approval',
+  riskRuleConfig: { limits: LIMITS },
+} as const;
+
+describe('strategySessionDefaults', () => {
+  it('derives instruments and risk policy from the strategy', () => {
+    expect(strategySessionDefaults({
+      strategy: STRATEGY,
+      accountInstruments: undefined,
+      riskMode: undefined,
+      providedPolicies: undefined,
+    })).toEqual({
+      instruments: ['BTC/USDT'],
+      risk: {
+        version: 1,
+        value: { mode: 'human-approval', limits: LIMITS },
+      },
+    });
+  });
+
+  it('lets explicit account instruments, riskMode and provided policy win over the strategy', () => {
+    expect(strategySessionDefaults({
+      strategy: STRATEGY,
+      accountInstruments: ['SOL/USDT'],
+      riskMode: 'full-access',
+      providedPolicies: {
+        risk: { version: 2, value: { limits: { symbolAllowlist: ['ETH/USDT'] } } },
+      },
+    })).toEqual({
+      instruments: ['SOL/USDT'],
+      risk: {
+        version: 2,
+        value: { mode: 'full-access', limits: { symbolAllowlist: ['ETH/USDT'] } },
+      },
+    });
+  });
+
+  it('falls back to full-access and no limits when no strategy is given', () => {
+    expect(strategySessionDefaults({
+      strategy: undefined,
+      accountInstruments: undefined,
+      riskMode: undefined,
+      providedPolicies: undefined,
+    })).toEqual({
+      instruments: [],
+      risk: { version: 1, value: { mode: 'full-access' } },
+    });
+  });
+
+  it('keeps an empty strategy allowlist as an empty (unrestricted) instrument list', () => {
+    expect(strategySessionDefaults({
+      strategy: { riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [] } } },
+      accountInstruments: undefined,
+      riskMode: undefined,
+      providedPolicies: undefined,
+    }).instruments).toEqual([]);
+  });
+});

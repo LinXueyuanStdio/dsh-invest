@@ -108,6 +108,10 @@ describe('risk chain', () => {
     await expect(core({ accepted: 20 })).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-orders' });
   });
 
+  it('treats an empty allowlist as unrestricted', async () => {
+    await expect(core({ limits: { symbolAllowlist: [] } })).resolves.toMatchObject({ decision: 'allow' });
+  });
+
   it('denies symbol, position, loss, drawdown, consecutive loss and slippage', async () => {
     await expect(core({ limits: { symbolAllowlist: ['ETH/USDT'] } })).resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
     await expect(core({ position: 290 })).resolves.toMatchObject({ decision: 'deny', code: 'max-position-notional' });

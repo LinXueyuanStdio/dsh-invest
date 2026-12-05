@@ -143,7 +143,7 @@ ask_user_question { "questions": [{
 ## 4. 缺账户就建（paper 默认；上限属于策略规则配置）
 
 ⚠️ 账户不再携带硬上限。上限与白名单是**策略选中的 risk rule 的配置**
-（\`riskRuleConfig.limits\`）；\`symbolAllowlist\` 为空 = 任何标的都下不了单。
+（\`riskRuleConfig.limits\`）；\`symbolAllowlist\` 为空 = 不限制标的（其余上限照常生效）。
 \`full-access\` 只表示「不额外问人」，不是「没有上限」——它的规则实现仍然执行
 \`riskRuleConfig.limits\`。
 

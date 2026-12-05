@@ -1,0 +1,70 @@
+/**
+ * 从策略派生「创建执行会话」的默认事实：标的清单与风控策略。
+ *
+ * 客户端建会话时通常已经把这两项一起发上来（`policies.risk` 带 limits、
+ * accounts 带 instruments）；这个模块只负责**缺省值**：agent 通过
+ * `executor.create` 建会话时常常只给 `strategyId`，如果不回读策略，会话会变成
+ * 一条 `mode: full-access`、没有 limits、没有标的清单的空壳。
+ *
+ * `mode` 沿用客户端既有口径：它是**选中的风控规则 id**（`human-approval` 会被
+ * 会话风控特判），真正拦单的是 `limits`。不另加 `ruleId`，避免同一个选择出现
+ * 两份字段。
+ *
+ * @module dsh-invest/host/trading/executor-session-create
+ */
+
+import type { SessionPolicy } from 'dsh-invest-executor-session-format';
+import type { Strategy } from '../../shared/trading/index.ts';
+
+/** 派生输入。 */
+export interface StrategySessionDefaultsInput {
+  /** 策略（只读创建所需的两个字段）；缺省表示不是策略会话。 */
+  readonly strategy: Pick<Strategy, 'riskRuleId' | 'riskRuleConfig'> | undefined;
+  /** 调用方显式给的标的清单；`undefined` 才回落到策略 allowlist。 */
+  readonly accountInstruments: readonly string[] | undefined;
+  /** 调用方显式给的风险规则 id；优先级最高。 */
+  readonly riskMode: string | undefined;
+  /** 调用方显式给的 policies；其中的 risk 用来补/覆盖默认值。 */
+  readonly providedPolicies: Readonly<Record<string, SessionPolicy>> | undefined;
+}
+
+/** 派生结果。 */
+export interface StrategySessionDefaults {
+  readonly instruments: readonly string[];
+  readonly risk: SessionPolicy;
+}
+
+function plainRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/**
+ * 算出这条会话的 instruments 与 risk policy。
+ *
+ * 优先级：调用方显式值 > 策略声明 > 缺省（`full-access` / 空清单）。
+ * @param input - 策略、账户与调用方覆盖。
+ * @returns 账户 instruments 与可写进 header 的 risk policy。
+ */
+export function strategySessionDefaults(input: StrategySessionDefaultsInput): StrategySessionDefaults {
+  const limits = input.strategy?.riskRuleConfig?.limits;
+  const provided = input.providedPolicies?.['risk'];
+  const providedValue = plainRecord(provided?.value);
+  const providedMode = typeof providedValue?.['mode'] === 'string' ? providedValue['mode'] : undefined;
+  const providedLimits = providedValue?.['limits'];
+  const riskLimits = providedLimits === undefined ? limits : providedLimits;
+  return {
+    instruments: input.accountInstruments ?? limits?.symbolAllowlist ?? [],
+    risk: {
+      version: provided?.version ?? 1,
+      value: {
+        ...(providedValue ?? {}),
+        mode: input.riskMode ?? providedMode ?? input.strategy?.riskRuleId ?? 'full-access',
+        ...(riskLimits === undefined ? {} : { limits: riskLimits }),
+      },
+    },
+  };
+}

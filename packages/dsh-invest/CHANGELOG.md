@@ -27,6 +27,10 @@
 
 ### Fixed
 
+- **执行会话创建继承策略风控**：`executor.create` 只给 `strategyId` 时回读策略的
+  `riskRuleId` / `riskRuleConfig.limits` 与 `symbolAllowlist`；显式
+  `riskMode` / `policies` / `instruments` 仍优先。空白名单现在表示「不限制标的」，
+  不再是「一张单都下不了」。
 - **图表顶栏不再露出市场段（`spot:BTC/USDT`）**：币安现货的目录行来自湖名录的上游
   写法（`BTCUSDT`），而目录/图表用规范标的（`BTC/USDT`）；overlay 按 ticker 精确
   匹配，provider 的规范行整批被丢掉，`/data/binance/symbol` 因此查不到 `BTC/USDT`，
