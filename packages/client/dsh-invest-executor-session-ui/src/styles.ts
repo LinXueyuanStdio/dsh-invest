@@ -2735,6 +2735,18 @@ export const SESSION_UI_CSS = `
   }
 }
 /* run-log alignment: 26px avatar + 10px gap + full-width cards; turn heads and system folds sit on the content edge. */
+/* dock follows the same 760px run-log seat: 10px page inset, 16px shell, 42px head. */
+.dsh-invest-executor-session-composer-seat { padding-bottom: 6px; }
+.dsh-invest-executor-session-dock,
+.dsh-invest-executor-session-approval-composer { width: calc(100% - 20px); max-width: 760px; margin: 8px auto 0; border-radius: 16px; }
+.dsh-invest-executor-session-dock-bar { min-height: 42px; padding: 0 10px; gap: 8px; }
+.dsh-invest-executor-session-dock-fold { width: 26px; height: 26px; border-radius: 8px; background: var(--ex-panel-3); }
+.dsh-invest-executor-session-dock-tabs { gap: 12px; }
+.dsh-invest-executor-session-dock-tabs button { height: 42px; padding: 0; border-radius: 0; font-size: 12px; background: transparent; }
+.dsh-invest-executor-session-dock-tabs button:hover { background: transparent; color: var(--ex-text); }
+.dsh-invest-executor-session-dock-tabs button[aria-selected="true"] { background: transparent; color: var(--ex-text); font-weight: 600; }
+.dsh-invest-executor-session-dock-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ex-blue); }
+
 .dsh-invest-executor-session-chat-day { margin: 4px 0 4px 36px; color: var(--ex-dim); font-size: 10px; }
 .dsh-invest-executor-session-chat-turn-trigger { gap: 6px; }
 .dsh-invest-executor-session-chat-aside { padding: 0 0 4px; }
