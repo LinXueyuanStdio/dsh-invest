@@ -2735,6 +2735,20 @@ export const SESSION_UI_CSS = `
   }
 }
 /* run-log alignment: 26px avatar + 10px gap + full-width cards; turn heads and system folds sit on the content edge. */
+.dsh-invest-executor-session-chat [data-density="detailed"] .dsh-invest-executor-session-chat-bubble { margin-top: 0; }
+.dsh-invest-executor-session-chat .dsh-invest-executor-session-chat-bubble { font-size: 14px; }
+.dsh-invest-executor-session-chat .dsh-invest-executor-session-chat-fold-header { min-height: 28px; font-size: 11px; line-height: 1.4; }
+
+.dsh-invest-executor-session-chat-who { font-size: 10px; line-height: 1.2; }
+.dsh-invest-executor-session-chat-row .dsh-invest-executor-session-chat-bubble { margin-top: 0; }
+.dsh-invest-executor-session-chat-turn-meta { margin-top: 5px; }
+.dsh-invest-executor-session-chat-fold-header { min-height: 28px; font-size: 11px; line-height: 1.4; }
+
+.dsh-invest-executor-session-chat-card-time { margin-left: auto; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dsh-invest-executor-session-chat-bubble > .dsh-invest-executor-session-chat-card-time { float: right; margin-left: 8px; padding-top: 1px; }
+.dsh-invest-executor-session-chat-debug { display: flex; gap: 8px; margin-top: 2px; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 8.5px; overflow-wrap: anywhere; }
+.dsh-invest-executor-session-chat-debug span + span::before { content: "·"; margin-right: 8px; color: var(--ex-line-2); }
+
 /* dock follows the same 760px run-log seat: 10px page inset, 16px shell, 42px head. */
 .dsh-invest-executor-session-composer-seat { padding-bottom: 6px; }
 .dsh-invest-executor-session-dock,
@@ -2801,6 +2815,8 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-fold > summary,
 .dsh-invest-executor-session-chat-fold-header { justify-content: flex-start; text-align: left; }
 .dsh-invest-executor-session-chat-fold-header { padding: 5px 8px; border: 1px solid var(--ex-line); border-radius: 6px; background: var(--ex-panel-2); }
+
+.dsh-invest-executor-session-chat [data-density="detailed"] .dsh-invest-executor-session-chat-bubble { margin-top: 0; }
 `;
 
 const SESSION_MOTION_CSS = `
