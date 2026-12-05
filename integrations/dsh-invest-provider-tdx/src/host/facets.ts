@@ -20,7 +20,7 @@ import {
   tsOf,
 } from '../shared/venue.ts';
 import { barOf, type TdxDay } from './package.ts';
-import type { TdxDays } from './days.ts';
+import { mapLimit, type TdxDays } from './days.ts';
 import { TdxError } from './parse.ts';
 
 /** 历史一页冷读最多下载几个盘后包。 */
@@ -86,28 +86,29 @@ export async function barsBetween(
   const start = Math.max(from, TDX_FIRST_TS);
   const end = to;
   const oldest = dayOf(start);
-  let cursor = dayOf(end);
-  const bars: Bar[] = [];
-  let downloaded = 0;
   const limitOf = Math.max(1, Math.min(TDX_PAGE_SIZE, Math.floor(limit)));
   /*
-   * 从终点往起点走：湖和图表都只要「紧邻 to 的那一页」。停牌日没有 bar，
-   * 继续往前找，直到凑够 limit 或走到 from。
+   * 从终点往起点排出最近的 limit 个交易日；湖和图表都只要「紧邻 to 的那一页」。
+   * 冷读预算按**未缓存**的日期数算，缓存命中不占额度。
    */
-  while (cursor >= oldest && bars.length < limitOf) {
-    if (!isTradingDay(cursor)) {
-      cursor = dayOf(tsOf(cursor) - 86_400_000);
-      continue;
+  const dates: string[] = [];
+  for (let cursor = dayOf(end); cursor >= oldest && dates.length < limitOf; cursor = dayOf(tsOf(cursor) - 86_400_000)) {
+    if (isTradingDay(cursor)) dates.push(cursor);
+  }
+  const chosen: string[] = [];
+  let downloaded = 0;
+  for (const date of dates) {
+    if (!days.cached(date)) {
+      if (downloaded >= cold) break;
+      downloaded += 1;
     }
-    const cached = days.cached(cursor);
-    if (!cached && downloaded >= cold) break;
-    const day = await days.day(port, cursor);
-    if (!cached) downloaded += 1;
-    if (day !== undefined) {
-      const bar = barOfDay(code, cursor, day);
-      if (bar !== undefined) bars.push(bar);
-    }
-    cursor = dayOf(tsOf(cursor) - 86_400_000);
+    chosen.push(date);
+  }
+  const loaded = await mapLimit(chosen, 4, async (date) => ({ date, day: await days.day(port, date) }));
+  const bars: Bar[] = [];
+  for (const entry of loaded) {
+    const bar = barOfDay(code, entry.date, entry.day);
+    if (bar !== undefined) bars.push(bar);
   }
   return bars.reverse();
 }
