@@ -36,6 +36,7 @@ import { makeSettingsCard } from './components/settings-card.tsx';
 import { LazyWatchlistSurface } from './lazy-watchlist-surface.tsx';
 import { makeWatchlistWindow } from './window.tsx';
 import { chartSymbolOf } from './symbol.ts';
+import { setWatchlistHistory } from './history.ts';
 import { builtInColumns } from './columns.ts';
 import { positionsSourceOf, type PositionsSource } from './positions.ts';
 import { boundTranslate, translateWith, createLocaleSource, type LocaleSource } from './i18n.ts';
@@ -447,10 +448,12 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['invest'], (injected) => {
     const invest = investOf(injected.get('invest'));
     if (invest === undefined) {
+      setWatchlistHistory(undefined);
       log.warn('invest 形状不符,窗口与扩展面未接。');
       return;
     }
     investHolder.set(invest);
+    setWatchlistHistory(invest.history);
     const disposers: Array<() => void> = [];
     if (invest.features.includes('windowType') && !windowOwners.has(invest)) {
       windowOwners.add(invest);
@@ -575,6 +578,7 @@ export function apply(ctx: ClientCtx): void {
       log.warn('核心没有 nav 能力面:自选页挂不进导航组。');
     }
     return () => {
+      setWatchlistHistory(undefined);
       if (investHolder.getSnapshot() === invest) investHolder.set(undefined);
       for (const dispose of disposers.reverse()) {
         try {

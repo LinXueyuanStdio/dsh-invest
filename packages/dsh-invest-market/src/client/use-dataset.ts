@@ -245,17 +245,20 @@ export function useDataset<T>(
   useEffect(() => {
     const history = options.history;
     if (history === undefined || state.status !== 'ready' || !state.cached) return;
-    if (hydratedRef.current === state.value) return;
-    hydratedRef.current = state.value;
-    let cancelled = false;
-    void history.hydrate(state.value).then((value) => {
-      if (cancelled || value === state.value) return;
-      hydratedRef.current = value;
-      setState((current) => current.status === 'ready' && current.value === state.value
-        ? { ...current, value: value as T }
+    const value = state.value;
+    if (hydratedRef.current === value) return;
+    hydratedRef.current = value;
+    /*
+     * 不按 state 变化取消：seed 与缓存补读会各给一帧同样的 value 引用，取消一次
+     * 就会让另一帧误以为「已经补过」。用 functional update 挡住已被新帧覆盖的画面。
+     */
+    void history.hydrate(value).then((hydrated) => {
+      if (hydrated === value) return;
+      hydratedRef.current = hydrated;
+      setState((current) => current.status === 'ready' && current.value === value
+        ? { ...current, value: hydrated as T }
         : current);
     }).catch(() => { /* 补不到就少一段分时 */ });
-    return () => { cancelled = true; };
   }, [state, options.history]);
 
   const retry = useCallback(() => {

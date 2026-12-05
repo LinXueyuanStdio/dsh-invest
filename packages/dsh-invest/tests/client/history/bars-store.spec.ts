@@ -4,8 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createBarsHistory } from '../../../src/client/history/bars-store.ts';
+import { createInvestHistoryApi } from '../../../src/client/history/api.ts';
 import type { HistoryPersistence } from '../../../src/client/history/persistence.ts';
-import type { SeriesMeta, StoredSeries } from '../../../src/client/history/types.ts';
+import type { SeriesMeta, StoredLineSeries, StoredSeries } from '../../../src/client/history/types.ts';
 
 const NOW = Date.UTC(2026, 11, 5, 8, 0);
 const HOUR = 3_600_000;
@@ -17,6 +18,7 @@ function bar(time: number, close = 1) {
 /** 内存持久面：记录每次写入/删除，方便断言。 */
 function fakePersistence(seed: StoredSeries[] = []): HistoryPersistence & {
   readonly records: Map<string, StoredSeries>;
+  readonly lines: Map<string, StoredLineSeries>;
   readonly metas: Map<string, SeriesMeta>;
   readonly removed: string[];
   writes: number;
@@ -29,26 +31,36 @@ function fakePersistence(seed: StoredSeries[] = []): HistoryPersistence & {
     usedAt: row.usedAt,
   }]));
   const removed: string[] = [];
+  const lines = new Map<string, StoredLineSeries>();
   const state = {
     records,
+    lines,
     metas,
     removed,
     writes: 0,
     async loadMeta() { return [...metas.values()]; },
     async read(key: string) { return records.get(key); },
+    async readLine(key: string) { return lines.get(key); },
     async write(series: StoredSeries, meta: SeriesMeta) {
       state.writes += 1;
       records.set(series.key, series);
+      metas.set(series.key, meta);
+    },
+    async writeLine(series: StoredLineSeries, meta: SeriesMeta) {
+      state.writes += 1;
+      lines.set(series.key, series);
       metas.set(series.key, meta);
     },
     async touch(meta: SeriesMeta) { metas.set(meta.key, meta); },
     async remove(key: string) {
       removed.push(key);
       records.delete(key);
+      lines.delete(key);
       metas.delete(key);
     },
     async clear() {
       records.clear();
+      lines.clear();
       metas.clear();
     },
   };
@@ -160,5 +172,48 @@ describe('createBarsHistory', () => {
     await store.clear();
     expect(store.get('binance|BTCUSDT|60')).toBeUndefined();
     expect(persistence.records.size).toBe(0);
+  });
+});
+
+
+describe('线序列（spark / trends）', () => {
+  it('覆盖写而不是 merge，cold read 从持久层灌回', async () => {
+    const key = 'eastmoney|000001|1m|trends';
+    const persistence = fakePersistence();
+    const store = createBarsHistory({ persistence, now: () => NOW });
+    await store.writeLine({ venue: 'eastmoney', ticker: '000001', timeframe: '1m', session: 'trends' }, [
+      { time: 0, value: 1, average: 1 },
+      { time: 60_000, value: 2, average: 1.5 },
+    ]);
+    await store.writeLine({ venue: 'eastmoney', ticker: '000001', timeframe: '1m', session: 'trends' }, [
+      { time: 0, value: 3 },
+    ]);
+    expect(store.getLine(key)?.map((point) => point.value)).toEqual([3]);
+    await store.flush();
+    expect(persistence.lines.get(key)?.points.length).toBe(1);
+
+    const cold = createBarsHistory({ persistence, now: () => NOW });
+    const record = await cold.readLine(key);
+    expect(record?.points.map((point) => point.value)).toEqual([3]);
+  });
+
+  it('子插件门面读写同一条序列', async () => {
+    const store = createBarsHistory({ persistence: null, now: () => NOW });
+    const api = createInvestHistoryApi(store);
+    await api.writeLine({ venue: 'eastmoney', ticker: '000001', timeframe: '1m', session: 'trends' }, [
+      { time: 0, value: 7 },
+    ]);
+    const points = await api.readLine({ venue: 'eastmoney', ticker: '000001', timeframe: '1m', session: 'trends' });
+    expect(points?.map((point) => point.value)).toEqual([7]);
+  });
+
+  it('LRU 把线序列也算进整库字节', async () => {
+    const persistence = fakePersistence();
+    const store = createBarsHistory({ persistence, maxBytes: 700, now: () => NOW });
+    const points = Array.from({ length: 20 }, (_one, index) => ({ time: index * 60_000, value: index }));
+    await store.writeLine({ venue: 'a', ticker: 'A', timeframe: '1m', session: 'spark' }, points);
+    await store.writeLine({ venue: 'b', ticker: 'B', timeframe: '1m', session: 'spark' }, points);
+    expect(store.getLine('a|A|1m|spark')).toBeUndefined();
+    expect(store.getLine('b|B|1m|spark')?.length).toBe(20);
   });
 });

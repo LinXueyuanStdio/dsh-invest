@@ -1,6 +1,6 @@
 # 前端行情历史：一份 IndexedDB，而不是四处缓存
 
-**Status:** ready-for-agent（第一阶段已实现；分时 spark / 指数 trends 是第二阶段）
+**Status:** ready-for-agent（已实现：K 线、预测、分时 spark、指数 trends）
 **Date:** 2026-12-05
 **Decision:** 已收盘 K 线与预测市场历史收进浏览器唯一的历史库
 （`src/client/history/*`），内存只留一份同步镜像，持久层是 IndexedDB，按总字节
@@ -54,32 +54,37 @@ LRU 淘汰；`getBars` 的读穿透只用于初次历史读取，实时轮询永
 - 历史库按 Vela 当前深度截尾后再交给脚本（`depthBars`），避免「屏幕 1000 根、
   脚本跑 2 万根」。
 
-## 3. 范围
-
-### 本阶段（已实现）
+## 3. 范围（全部已实现）
 
 - 图页、详情图、订单图、昨收、预测市场的已收盘 K 线。
-- 新存储与 provider 包装的单元测试。
+- **分时 `spark`**：`WatchlistQuote` 上的 1m 收盘窗口。自选行情落 localStorage 前
+  摘掉 `spark`/`sparkAverage`，写进历史库；重开时 `store` 异步水合回来。
+- **指数 `trends`**：`eastmoney:trends` 的 `points`。dataset 快照写入前摘掉
+  points，写进历史库；`useDataset` 的 `history` 适配器在缓存帧上异步补回。
+- **不放进历史库的**：行情快照（quote / dataset 的标量帧）会持续变化、需要 TTL，
+  仍留在各自的首帧缓存里。核心的 dataset 快照仍保留**最后一帧**（24h），它是
+  「快照」不是「历史」；历史库里那份才是长期副本。
 
-### 第二阶段（未实现）
+### 3.1 子插件门面
 
-- **分时 `spark` / 指数 `trends`**：它们不是 `DataProvider` 的 bars，而是
-  `WatchlistQuote` 与 dataset 载荷里的数组，且渲染在第一帧就用到。收进来的前提：
-  1. 把历史库通过 `ctx.invest.history` 暴露给子插件（现在只有核心能值导入；
-     子插件只许 `import type`）；
-  2. 子插件把 `spark` / `trends.points` 从**持久化**里摘掉，改成从历史库异步水合，
-     否则只是多存一份而不是少存一份；
-  3. 水合失败时退回「先画没有走势列/走势图」而不是空白页。
-- **行情快照（quote / dataset）**：会持续变化，需要 TTL，不放进历史库。
+`ctx.invest.history`（`src/client/history/api.ts`）只暴露两条：
+
+- `readLine({ venue, ticker, timeframe, session })`
+- `writeLine(query, points)`
+
+K 线不需要第二条写路径：它仍由核心的 `withHistory` 在 provider 层读写。
 
 ## 4. 验收
 
 - `tests/client/history/bars-store.spec.ts`：合并去重、已收盘过滤、cold read、
-  并发单飞、坏记录、LRU、持久层失败降级、clear。
+  并发单飞、坏记录、LRU、持久层失败降级、clear、线序列覆盖写。
 - `tests/client/history/provider.spec.ts`：缓存命中不打上游、太旧要打、`limit<=2`
   永远打、progressive 每批写回、覆盖切片。
+- `dsh-invest-watchlist/tests/client/history.spec.ts`：spark 写入/摘除/水合。
+- `dsh-invest-market/tests/client/history.spec.ts` + `use-dataset-history.spec.tsx`：
+  trends 写入/摘除/水合与 hook 的异步替换。
 - 既有 `vela-controller` / `mount` / `previous-close` / `instrument-detail-bars` /
-  `prediction` 用例全绿。
+  `prediction` / `cache` / `store` / `use-dataset` 用例全绿。
 
 ## 5. 回滚
 

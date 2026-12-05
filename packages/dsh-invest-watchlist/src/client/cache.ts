@@ -11,6 +11,7 @@
  */
 
 import type { WatchlistDocument, WatchlistFieldDecl, WatchlistQuote } from 'dsh-invest/client/service';
+import { rememberSparks, stripSpark, watchlistHistory } from './history.ts';
 
 /** 缓存作用域:工作区自选与全局自选互不串用。 */
 export type CacheScope = 'workspace' | 'global';
@@ -149,7 +150,14 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
   const persistQuotes = (key: string, value: CachedQuotesFrame): void => {
     if (!persistableQuotes(key)) return;
     try {
-      storage?.setItem(QUOTES_KEY_PREFIX + key, JSON.stringify(value));
+      /*
+       * 有历史库时 spark 的持久副本只留在那边；localStorage 这份只留能让首帧
+       * 画出价格/涨跌的标量。没有历史库时保持旧行为，不能把走势列弄丢。
+       */
+      const persisted = watchlistHistory() === undefined
+        ? value
+        : { ...value, quotes: value.quotes.map(stripSpark) };
+      storage?.setItem(QUOTES_KEY_PREFIX + key, JSON.stringify(persisted));
     } catch {
       /* 配额满/隐私模式:退回进程内缓存。 */
     }
@@ -224,6 +232,7 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
       quotesCache.set(key, frame);
       const last = persistedQuotesAt.get(key);
       if (last === undefined || at - last >= QUOTES_PERSIST_MIN_MS) {
+        rememberSparks(frame.quotes);
         persistQuotes(key, frame);
         persistedQuotesAt.set(key, at);
       }

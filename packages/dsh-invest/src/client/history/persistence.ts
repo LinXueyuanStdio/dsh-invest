@@ -11,7 +11,7 @@
  * @module dsh-invest/client/history/persistence
  */
 
-import type { SeriesMeta, StoredSeries } from './types.ts';
+import type { SeriesMeta, StoredLineSeries, StoredSeries } from './types.ts';
 
 /** 持久面的最小切面（测试注入内存实现）。 */
 export interface HistoryPersistence {
@@ -19,8 +19,12 @@ export interface HistoryPersistence {
   loadMeta(): Promise<readonly SeriesMeta[]>;
   /** 读一条序列；没有/坏掉返回 undefined。 */
   read(key: string): Promise<StoredSeries | undefined>;
+  /** 读一条线序列（spark / trends）；没有/坏掉返回 undefined。 */
+  readLine(key: string): Promise<StoredLineSeries | undefined>;
   /** 写一条序列与它的元数据（同一个事务）。 */
   write(series: StoredSeries, meta: SeriesMeta): Promise<void>;
+  /** 写一条线序列与它的元数据（同一个事务）。 */
+  writeLine(series: StoredLineSeries, meta: SeriesMeta): Promise<void>;
   /** 只更新访问时间（LRU）；失败静默。 */
   touch(meta: SeriesMeta): Promise<void>;
   /** 删一条序列与元数据。 */
@@ -38,8 +42,9 @@ export interface IdbPersistenceOptions {
 }
 
 const DEFAULT_DB_NAME = 'dsh-invest:history';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const SERIES_STORE = 'series';
+const LINES_STORE = 'lines';
 const META_STORE = 'meta';
 
 /** 浏览器里的 indexedDB；被禁用/不存在时 undefined。 */
@@ -80,6 +85,7 @@ export function createIdbPersistence(options: IdbPersistenceOptions = {}): Histo
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(SERIES_STORE)) db.createObjectStore(SERIES_STORE, { keyPath: 'key' });
+        if (!db.objectStoreNames.contains(LINES_STORE)) db.createObjectStore(LINES_STORE, { keyPath: 'key' });
         if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE, { keyPath: 'key' });
       };
       request.onerror = () => {
@@ -147,6 +153,13 @@ export function createIdbPersistence(options: IdbPersistenceOptions = {}): Histo
       }, undefined);
     },
 
+    async readLine(key) {
+      return run(async (db) => {
+        const row = await requestOf<unknown>(db, LINES_STORE, 'readonly', (store) => store.get(key));
+        return typeof row === 'object' && row !== null ? row as StoredLineSeries : undefined;
+      }, undefined);
+    },
+
     async write(series, meta) {
       await run(async (db) => {
         await new Promise<void>((resolve, reject) => {
@@ -155,6 +168,20 @@ export function createIdbPersistence(options: IdbPersistenceOptions = {}): Histo
           tx.onerror = () => reject(tx.error ?? new Error('transaction failed'));
           tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
           tx.objectStore(SERIES_STORE).put(series);
+          tx.objectStore(META_STORE).put(meta);
+        });
+        return undefined;
+      }, undefined);
+    },
+
+    async writeLine(series, meta) {
+      await run(async (db) => {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction([LINES_STORE, META_STORE], 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('transaction failed'));
+          tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
+          tx.objectStore(LINES_STORE).put(series);
           tx.objectStore(META_STORE).put(meta);
         });
         return undefined;
@@ -177,11 +204,12 @@ export function createIdbPersistence(options: IdbPersistenceOptions = {}): Histo
     async remove(key) {
       await run(async (db) => {
         await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction([SERIES_STORE, META_STORE], 'readwrite');
+          const tx = db.transaction([SERIES_STORE, LINES_STORE, META_STORE], 'readwrite');
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error ?? new Error('transaction failed'));
           tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
           tx.objectStore(SERIES_STORE).delete(key);
+          tx.objectStore(LINES_STORE).delete(key);
           tx.objectStore(META_STORE).delete(key);
         });
         return undefined;
@@ -191,11 +219,12 @@ export function createIdbPersistence(options: IdbPersistenceOptions = {}): Histo
     async clear() {
       await run(async (db) => {
         await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction([SERIES_STORE, META_STORE], 'readwrite');
+          const tx = db.transaction([SERIES_STORE, LINES_STORE, META_STORE], 'readwrite');
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error ?? new Error('transaction failed'));
           tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
           tx.objectStore(SERIES_STORE).clear();
+          tx.objectStore(LINES_STORE).clear();
           tx.objectStore(META_STORE).clear();
         });
         return undefined;

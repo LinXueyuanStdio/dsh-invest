@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import type {
   InstrumentDetailFace,
   InvestDataApi,
+  InvestHistoryApi,
   InvestNavEntry,
   InvestPagesApi,
 } from 'dsh-invest/client/service';
@@ -45,6 +46,8 @@ export interface MarketInvestService {
   readonly instrumentDetail?: InstrumentDetailFace;
   /** 核心的页面栈（D-18）；旧宿主可能没有，缺了详情退回窗口级浮层。 */
   readonly pages?: InvestPagesApi;
+  /** 行情历史面（spark / trends）；旧宿主可能没有，缺了保留载荷缓存。 */
+  readonly history?: InvestHistoryApi;
 }
 
 /** 浏览器半的 ctx 最小切面。 */
