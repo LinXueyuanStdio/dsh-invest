@@ -192,12 +192,6 @@
     "reason": ""
   },
   {
-    "file": "packages/dsh-invest/src/client/detail-model.ts",
-    "line": 40,
-    "text": "const at = text.indexOf(':');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest/src/client/instrument/book-body.tsx",
     "line": 118,
     "text": "const at = ticker.indexOf(':');",

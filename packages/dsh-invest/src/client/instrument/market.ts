@@ -47,14 +47,13 @@ export function marketOfTicker(
 export function createDetailMarketApi(): MarketApi {
   return {
     async bars({ venue, ticker, market, timeframe, limit, from, to }) {
-      const scoped = marketOfTicker(ticker, market);
       const range = {
         ...(limit === undefined ? {} : { limit }),
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
       };
       return loadDetailBars(
-        `${venue}:${scoped.ticker}`,
+        { venue, ticker, ...(market === undefined ? {} : { market }) },
         timeframe,
         Object.keys(range).length === 0 ? {} : range,
       );
