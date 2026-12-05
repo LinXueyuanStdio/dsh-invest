@@ -1,4 +1,4 @@
-import type { ActionCall, ActionCapabilities, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
+import type { ActionCall, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
 export type { ActionCall } from 'dsh-invest-executor';
 import type {
   ClockSchedule,
