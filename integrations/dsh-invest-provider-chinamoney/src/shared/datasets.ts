@@ -57,3 +57,37 @@ export interface RepoFixingPayload {
   /** 按日期**升序**；`limit` 取的是最近的 N 个交易日。 */
   readonly rows: readonly RepoFixingRow[];
 }
+
+/**
+ * 人民币汇率中间价（最新一期）。
+ *
+ * 上游是官网 `data/fx/ccpr.json` 的静态文件：一天一份、覆盖 25 个币种，没有历史查询入口。
+ * 与回购定盘利率不同，它是**横截面**（一行一个币种），所以不按日期翻页、也没有 `limit`。
+ */
+export const CCRP_DATASET = 'chinamoney:ccpr';
+
+/** 中间价的静态文件。 */
+export const CCRP_URL = `${CHINAMONEY_BASE}/r/cms/www/chinamoney/data/fx/ccpr.json`;
+
+/** 一个币种的中间价。 */
+export interface CcprRow {
+  /** 外币代码（`USD` / `EUR`；人民币对澳门元那行是 `MOP`）。 */
+  readonly code: string;
+  /** 货币对（上游 `vrtEName`，`USD/CNY`）。 */
+  readonly pair: string;
+  /** 中文名（`美元/人民币`）。 */
+  readonly name: string;
+  /** 中间价（1 外币兑人民币）。 */
+  readonly price: number;
+  /** 较上一交易日的基点变动（上游 `bpDouble`，带符号）。 */
+  readonly changeBp?: number;
+}
+
+/** `chinamoney:ccpr` 的载荷。 */
+export interface CcprPayload {
+  /** 发布日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 发布时刻 `HH:mm`（上游是 `9:15`，这里补成两位）。 */
+  readonly time: string;
+  readonly rows: readonly CcprRow[];
+}
