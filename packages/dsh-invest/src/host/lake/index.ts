@@ -175,29 +175,29 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
      * 是 BREAK），排序/全量下载会把它们当正常标的，取数必然 400。状态词各家不同
      * （binance TRADING、sse/szse active），所以按语义归一后过滤。
      */
-    const snapshot = options.catalog?.()?.snapshotFor(venue, marketType);
-    if (snapshot !== undefined) {
-      const symbols: string[] = [];
-      /*
-       * 目录的 ticker 偶尔带 `spot:` 这类市场前缀（币安现货 0G/TRY 这种带斜杠的
-       * 标的），而湖的 selector.symbols 不接受冒号（会把它当成路径分隔）。这里
-       * 只剥市场前缀，保留 ccxt 合约 `BTC/USDT:USDT` 自己的冒号。
-       */
-      const prefix = `${marketType}:`;
-      for await (const page of snapshot.iterate({ status: 'trading' })) {
-        for (const row of page) {
-          symbols.push(row.ticker.startsWith(prefix) ? row.ticker.slice(prefix.length) : row.ticker);
-        }
-      }
-      if (symbols.length > 0) return [...new Set(symbols)].sort();
-    }
+    /*
+     * 名录缓存里的 symbol 才是湖的取数单位（上游认的写法）。目录（catalog）的
+     * ticker 是展示身份：币安期货是 `linear-usdt:BTC/USDT:USDT` 这种带市场段和
+     * 结算段的规范形状，直接当 selector.symbols 会被 `seriesId` 的冒号判据拒掉，
+     * 也会拼出上游不认的 K 线 URL。缓存没有这个市场时才退到目录。
+     */
     const cache = ensureCache();
     const cached = cache === undefined ? [] : cache.instrumentsOf(venue, marketType);
     const rows = cached.length > 0 ? cached : await driver.bars.listInstruments();
     const symbols = rows
       .filter((instrument) => isTradableStatus(instrument.status))
       .map((instrument) => instrument.symbol);
-    return [...new Set(symbols)].sort();
+    if (symbols.length > 0) return [...new Set(symbols)].sort();
+    const snapshot = options.catalog?.()?.snapshotFor(venue, marketType);
+    if (snapshot === undefined) return [];
+    const fallback: string[] = [];
+    const prefix = `${marketType}:`;
+    for await (const page of snapshot.iterate({ status: 'trading' })) {
+      for (const row of page) {
+        fallback.push(row.ticker.startsWith(prefix) ? row.ticker.slice(prefix.length) : row.ticker);
+      }
+    }
+    return [...new Set(fallback)].sort();
   }
 
   /**
