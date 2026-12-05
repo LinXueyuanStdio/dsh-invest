@@ -34,7 +34,7 @@ describe('apply', () => {
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('szse');
     expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'execution', 'history', 'lake', 'stream']);
-    expect(datasets).toEqual(['szse:etf-shares']);
+    expect(datasets).toEqual(['szse:etf-shares', 'szse:trading-calendar']);
 
     for (const dispose of effects) dispose();
     expect(manifests).toEqual([]);

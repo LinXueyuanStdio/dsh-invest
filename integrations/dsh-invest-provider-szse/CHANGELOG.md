@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **新增 `szse:trading-calendar`**：深交所官网 `monthList` 的整月交易日历，逐日
+  `isOpen`（`jybz=1` 开市）。参数 `month`（`YYYY-MM`，缺省北京时间当月）。
+  空 `data` = 该月尚未公布（`not-covered`）；行数少于当月天数不报错，用 `complete`
+  标出。此前 A 股日历只有 `tencent` 的 `holidays.json` + 人工跑脚本，2027 年官方发布后
+  无需再跑脚本也能读。
+
 - **湖日历补齐 1990–2023 的沪深休市日（由指数日线反推），周末从 1990 生成到 2030**：全历史回填不会再在
   1990 年代以来的国庆/春节窗口上对每个标的取一次空页；湖驱动与 `lake.caps.calendars`
   都显式提供这份日历。

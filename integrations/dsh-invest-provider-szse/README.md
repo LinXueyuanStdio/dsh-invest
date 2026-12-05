@@ -34,6 +34,13 @@ pnpm add dsh-invest-provider-szse
 | 周期 | `D / W / M`（上游只有日线；周/月按 ISO 周 / 自然月从日线聚合） |
 | 目录 | 深交所「ETF列表」（`CATALOGID=1945`），按 `type: etf` 上报 |
 | 推送 | 没有（未声明 `stream`，核心走 HTTP 轮询与落盘缓存） |
+| dataset | `szse:etf-shares`（最新 ETF 份额快照）；`szse:trading-calendar`（官方整月交易日历） |
+
+`szse:trading-calendar` 的参数只有 `month`（`YYYY-MM`，缺省北京时间当月）。载荷是
+逐日的 `isOpen`：上游 `jybz=1` 为开市。**空 `data` 是 `not-covered`**（未来月份尚未
+公布），行数少于当月天数**不是错误** —— 上游可能只放出一部分，用 `complete` 分辨
+「这个月只开了几天」与「还没公布完」。周末也逐日返回（`isOpen=false`），消费方不必
+自己推星期。
 
 代码写法：裸 6 位（`159915`）或带前缀（`sz159915` / `SZ159915`）。只认深市 ETF
 代码段（`158` / `159`）—— 沪市股票（`600519`）、沪市 ETF（`510050`）、深市 LOF
