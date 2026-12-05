@@ -421,6 +421,20 @@ describe('数据集服务面(ctx.invest.data)', () => {
     expect(new Set(INVEST_FEATURES).size).toBe(INVEST_FEATURES.length);
   });
 
+  it('service.history 就是注入的历史面，能力清单宣告 history', () => {
+    const history = {
+      async readLine() { return undefined; },
+      async writeLine() { /* 替身不落盘 */ },
+    };
+    const service = createInvestWorkbenchService({
+      warn: () => { /* 静音 */ },
+      instrumentDetail: fakeDetailFace(),
+      history,
+    });
+    expect(service.history).toBe(history);
+    expect(service.features).toContain('history');
+  });
+
   it('不传 data 的老调用照常工作:只是没有数据面,其余能力不变', () => {
     const { service } = makeService();
     expect(service.data).toBeUndefined();
