@@ -10,6 +10,7 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { thsDatasets } from './host/datasets.ts';
 import { limitUpRowsOf } from './host/rankings.ts';
+import { toLimitUpScene } from './host/scene-adapt.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-provider-ths';
@@ -34,5 +35,14 @@ export function apply(ctx: InvestHostCtx): void {
       plugin: name,
       adapt: limitUpRowsOf,
     }), 'ths:scene');
+
+    // 行情页 A 股「涨停池」的第二家：同花顺有题材归因与板型，连板是文字（场景契约允许）。
+    ctx.effect(() => ctx.invest.provideSceneBinding!({
+      scene: 'market:a-share-limit-up',
+      sceneVersion: 1,
+      source: 'ths:limit-up',
+      plugin: name,
+      adapt: toLimitUpScene,
+    }), 'ths:scene-limit-up');
   }
 }
