@@ -28,7 +28,8 @@
 | C-4 | `focus`/`blur` 监听了却从不参与可见性判定 | 低 |
 | C-5 | 工作区头编码在包内复制了一份 | 低 |
 
-下面分节展开。**A-1 是唯一一条「用户现在就能看见」的缺陷**，其余是数据态与一致性。
+下面分节展开。**A-1 是唯一一条会让数字本身变错的缺陷**；A-2/A-3 是失败路径上的静默，
+其余是数据态与一致性。
 
 ## 1. A-1 报价键重复加场所前缀
 
@@ -69,12 +70,22 @@ ticker = position.instrumentId                  // binance:BTC/USDT
 - `packages/dsh-invest-asset/src/client/model.ts:348` —— `viewsWithMarks` 用同一个
   键去 `marks.get(...)`，所以**两处必须一起改**；只改订阅那一处，mark 仍然合不进来。
 - 宿主报价按请求里的 `row.id` 回填（`packages/dsh-invest/src/host/quotes/service.ts:322-330`
-  的 `apply`），provider 没有这个标的就落进 `missing`，不会报错、也不会纠错。
+  的 `apply`），provider 没有这个标的就落进 `missing`；整批都缺时才回一条
+  `quote-failed`，不会把「键拼错了」纠回来。而那条错误也没有出口（见 A-3）。
 
 旁证：自选插件的「持仓」页签已经修过同一件事——
 `packages/dsh-invest-watchlist/src/client/positions.ts:137-152` 先判
 `qualified`（id 已带同一场所就保持原写法，不重复加前缀），并在注释里写明
 永续裸 id 会被拆错。提交 `13341945` 的标题就是这件事。
+
+本机复核（`node --experimental-strip-types` 直接跑 `model.ts`，输入是核心会产出的形状
+`{ instrumentId: 'binance:BTC/USDT', venue: 'binance' }`）：
+
+```
+quoteRowsOf(...)          => [{ id: 'binance:binance:BTC/USDT', ticker: 'binance:BTC/USDT' }]
+marks = { 'binance:BTC/USDT': 120 }  => viewsWithMarks 后 markPrice 仍是 110（没合进来）
+marks = { 'binance:binance:BTC/USDT': 120 } => 120（只有拼错的那个键才命中）
+```
 
 ### 影响
 
@@ -231,7 +242,7 @@ function quoteKeyOf(venue: string, instrumentId: string): string {
 
 | 缺的 prop | 丢的能力 |
 |---|---|
-| `workspace` | 订阅按宿主默认解析；缓存键落到空串 `''`（`portfolio-cache.ts:25-27`），窗口之间、窗口与无 workspace 的页面之间会串缓存 |
+| `workspace` | 订阅按宿主默认解析（同一页里通常仍是本会话的工作区）；缓存键落到空串 `''`（`portfolio-cache.ts:25-27`），换工作区再打开窗口会把上一个工作区的帧先画出来 |
 | `liveSession` / `sessionId` / `onOpenExecutorSession` | 窗口里没有「实盘」按钮 |
 | `onOpenInstrument` | 窗口里的标的不可点开详情 |
 | `onRestartGuide` | 窗口的空态没有「跑一个 paper」的出口 |
@@ -246,17 +257,18 @@ function quoteKeyOf(venue: string, instrumentId: string): string {
 三个方法都在，外加 `features` 是数组，否则 `invest` 整体视为缺席——窗口、导航页、
 命令全都不会注册。但页面真正用到的是 `features` 与 `nav`/`windowType` 两个能力位。
 按仓库的「缺了只降级」判据，这里应该逐能力探测，而不是一次性 fail closed。
-旧核心上这会表现为「插件装了，资产页没了」，且日志只有一句「形状不符」。
+今天 `^0.5.0` 的核心四样都有，所以这只是替身/未来核心的风险；真发生时的表现是
+「插件装了，资产页没了」，日志只有一句「形状不符」。
 
 ### B-4 `windowOwners` 记账与清理不一致
 
 `index.tsx:102-103` 的 `windowOwners` 在**注册尝试之前**就 `add`
 （`:409-410`），卸载的善后（`:446-455`）只 dispose，不 `delete`。而
-`ctx.inject` 的语义是「依赖变化时卸载回调并重跑」
-（cordis `registry.d.ts` 的 `inject` 注释：*the callback is unloaded and re-run
-whenever a required service changes*）。只要重跑时拿到的是同一个 `invest` 对象，
-窗口类型就会「因为记过账而不再注册」，而旧的注册已经在上一轮被 dispose 了，
-日志里只有 `:427` 那句「窗口类型注册被拒」都不会出现——是静默的。
+`ctx.inject` 的语义是「依赖变化时卸载回调并重跑」（cordis `Context.inject` 的
+JSDoc：*the callback is unloaded and re-run whenever a required service changes*）。
+只要重跑时拿到的是同一个 `invest` 对象，窗口类型就会「因为记过账而不再注册」，
+而旧的注册已经在上一轮被 dispose 了；跳过这一步本身没有任何日志（`:427` 那句只
+覆盖抛错），所以是静默的。
 `mountedHosts`（`:180`）反而是对的（cleanup 里 delete），两处的纪律应该统一。
 
 ## 4. 可选优化
@@ -282,8 +294,8 @@ whenever a required service changes*）。只要重跑时拿到的是同一个 `
 ## 5. 已核对、判定不是问题的点
 
 - **paper 账户不进账户切片**：`runtime.ts:1963` 明确跳过 `mode === 'paper'`，
-  所以资产页注释里「账户切片只收非 paper 账户」是对的。策略切片来自执行会话投影，
-  两边不重叠。
+  所以资产页注释里「账户切片只收非 paper 账户」是对的。策略切片来自执行会话投影；
+  同一个 live 账户的成交会同时出现在两个切片里，那是两种读法，不是重复计数。
 - **空帧 / 空页不是错误**：`usePortfolios` 对空 `portfolios` 走空态，不报错；符合
   「空页是合法页」。
 - **缺权益/现金不补 0**：`totalsOf` 只在有值时累加，`AssetHero` 缺失画 `—`。
