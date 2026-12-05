@@ -403,6 +403,7 @@ describe('dataset', () => {
       SINA_A_SHARE_MOVERS_DATASET,
       'sina:index-constituents',
       'sina:option-chain',
+      'sina:adjust-factor',
     ]);
     for (const id of [
       SINA_HK_DATASET, SINA_US_DATASET, SINA_FUTURES_DATASET, SINA_METALS_DATASET,

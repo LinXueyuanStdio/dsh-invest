@@ -517,8 +517,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'discovery',
     order: 10,
     chips: ['quote', 'catalog', 'snapshot'],
-    summary: { zh: '全球指数、期货、贵金属与可转债快照，以及期货连续合约日线；免 Key。', en: 'Snapshots of global indices, futures, metals and convertibles, plus daily futures continuous contracts; no key needed.' },
-    coverage: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照；另含港股、期货、贵金属、可转债与指数成分；sina.futures 提供 26 个连续合约的目录与日/周/月 K 线', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold; plus HK, futures, metals, convertibles and index constituents; sina.futures adds catalog and daily/weekly/monthly candles for 26 continuous contracts' },
+    summary: { zh: '全球指数、期货、贵金属与可转债快照，期货连续合约日线，以及 A 股复权因子；免 Key。', en: 'Snapshots of global indices, futures, metals and convertibles, futures continuous-contract daily bars, and A-share adjustment factors; no key needed.' },
+    coverage: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照；另含港股、期货、贵金属、可转债与指数成分、ETF 期权链；sina.futures 提供连续合约的目录与日/周/月 K 线；sina:adjust-factor 给个股 / 基金的 qfq / hfq 因子序列', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold; plus HK, futures, metals, convertibles, index constituents and the ETF option chain; sina.futures adds catalog and daily/weekly/monthly continuous-contract bars; sina:adjust-factor gives stock/fund qfq/hfq factor series' },
     docs: `${REPO}/integrations/dsh-invest-provider-sina`,
   },
   {

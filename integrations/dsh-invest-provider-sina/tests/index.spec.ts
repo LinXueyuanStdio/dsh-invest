@@ -34,6 +34,7 @@ describe('apply', () => {
       'sina:a-share-movers',
       'sina:index-constituents',
       'sina:option-chain',
+      'sina:adjust-factor',
     ]);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
