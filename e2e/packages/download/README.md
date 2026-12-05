@@ -6,6 +6,8 @@
 | `02-data-matrix` | 代表执行器（binance spot/coinm/usdm、腾讯 A 股、上交所/深交所 ETF、东财 ETF、ccxt.okx mock、Polymarket）的下载矩阵：最近 1 年、从最早到现在、指定 6 个月、多周期、多标的、组合、1 分钟单日、按成交量前 N、latest、follow；每条都真的由湖调度器取数、落盘、结算，断言读 `/lake/intents/:id` 与 `/lake/series?intentId=` |
 | `03-rank-api` | 用户原请求的接口级回归：binance 现货 rank 100（按成交量）、100 只全部可交易、全部 done、没有 400 |
 | `04-progress-restore` | 下载中离开数据台账再回来，进度卡片从湖里的 Intent 恢复（不是页面内存） |
+| `05-upstream-budget` | 一次真实公网下载的上游预算 + 数据完整性：没有重复请求窗口、请求间隔不小于市场声明的 `60000/weightPerMinute`、任意 60 秒不超过权重、没有被限流的 attempt；落盘行按市场日历校验 |
+| `06-selectors` | 选择器/窗口/去重场景（ccxt mock，不碰公网）：`all`、`list`、`rank`、单日 `1m`、同一请求再次提交复用同一条 Intent |
 
 ## 跑
 
@@ -18,6 +20,23 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,
 默认只用 binance 公网 + ccxt mock，是因为 1 年/全史的矩阵在真实 provider 上是分钟级 +
 真实配额；全量代表市场是手动/夜间跑的。账户类 provider（FMP/Longbridge/Infoway）不在
 矩阵里：没有凭据时它们的下载与目录都不可用，故事会在枚举阶段发现它们不在管理页。
+
+## 场景覆盖
+
+故事回答的是「用户会怎么下」，矩阵负责把维度铺开。当前覆盖与缺口：
+
+| 维度 | 取值 | 覆盖 |
+|---|---|---|
+| 市场 | binance spot/usdm/coinm、tencent、sse、szse、eastmoney、ccxt mock、polymarket | `02`（`DSH_E2E_DOWNLOAD_MARKETS` 全量；默认 binance:spot + ccxt.okx:spot） |
+| action | `static` / `latest` / `follow` | `02`、`03`、`04` |
+| selector | `all` / `list` / `rank` | `02`（list、rank-volume）、`03`（rank 100）、`06`（all、list、rank） |
+| 窗口 | 最近 1 年 / 全史 / 6 个月 / 90 天 / 单日 / 单根 / 周末边界 | `02`（前五种）、`06`（单日 1m）；单根与周末边界待补 |
+| timeframe | `1d` / `1m` / 多周期 | `02`、`06` |
+| 标的数 | 1 / 多只 / rank N | `02`、`03`、`06` |
+| 生命周期 | create / pause / resume / retry / delete / extend / dedupe | `04`（跨页恢复）、`06`（dedupe）；其余待补 |
+| 数据状态 | 正常 / verified-empty / 上市前 / 已退市 / fatal | `02`（polymarket 的 verified-empty）；退市与 fatal 待补 |
+| 上游预算 | 请求窗口去重、间隔、每分钟上限、限流 | `05` |
+| 数据完整性 | parquet 行、日历开市日、session、网格、OHLC | `02`、`05`、`06` 共用 `expectSeriesData` |
 
 ## 已实跑过的市场（2026-11-22，本机）
 
@@ -147,7 +166,8 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,
 - L0：`expectIntentDone`。
 - L1：`expectSeriesComplete`（行数 = `symbol×tf`、`bytes>0`、`missing` 为空）。
 - L2：`firstTs/lastTs` 是整条序列的水位，**不是**这次 Intent 的窗口，不能用它断首尾；窗口的首尾由 L3 的 parquet 行（按 Intent target 裁剪）来钉，`lastClosedBar` 的日历回退在 L3 的日集合校验里。
-- L3：`expectSeriesData` 用湖同一个 `hyparquet` 读 `<lake>/series/...` 的 parquet，断行数、时间递增、窗口内、OHLC、volume；未过 L3 的下载不记通过。
+- L3：`expectSeriesData` 用湖同一个 `hyparquet` 读 `<lake>/series/...` 的 parquet，断行数、时间递增、无重复、窗口内、OHLC、volume；给了市场记录时按 `calendar` 校验：bar 的本地日期不是休市日、本地时刻落在 session 内；`1d` 的日期集合等于首末 bar 之间的开市日集合；分钟/小时线在同一 session 内严格按 `tf` 连续。未过 L3 的下载不记通过。
+- 上游预算：`05` 从 e2e 状态库的 `event` 表读本次 Intent 的 attempt，断「同一 `series × 窗口` 不重复请求」「相邻请求间隔 ≥ `60000/weightPerMinute`」「任意 60 秒 ≤ 权重」「没有 `rate-limited`/`upstream-error`」。目录 warm 在矩阵/预算/选择器故事里都被拦掉，避免为了下载去访问几十个 provider 目录。
 - L4：`03-rank-api`、`latest` 的 `resolvedTo`、`follow` 的 `pause` 断言。
 
 ### 跑与产物

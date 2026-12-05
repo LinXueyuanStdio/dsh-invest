@@ -80,9 +80,12 @@ function selectedMarkets(): readonly MarketConfig[] {
 }
 
 /** 一个市场的湖元数据（timeframes）。 */
-async function marketTimeframes(page: Page, installation: string): Promise<readonly string[]> {
+async function marketMeta(page: Page, installation: string): Promise<{
+  readonly market: Record<string, unknown>;
+  readonly timeframes: readonly string[];
+}> {
   const market = await waitForMarket(page, installation);
-  return (market['timeframes'] ?? []) as readonly string[];
+  return { market, timeframes: (market['timeframes'] ?? []) as readonly string[] };
 }
 
 /**
@@ -163,7 +166,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
 
     for (const config of configs) {
       const [venue, marketType] = config.installation.split(':') as [string, string];
-      const timeframes = await marketTimeframes(page, config.installation);
+      const { market, timeframes } = await marketMeta(page, config.installation);
       /*
        * 标的以目录为准：目录空了（providers 的实时名录不可达）就跳过这个市场，
        * 否则标的弹窗里没有任何行，故事会假装在测下载。精选代码不在目录里时
@@ -222,7 +225,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
           const rows = await intentSeries(page, id);
           const window = { from: live.target.from };
           expectSeriesComplete(rows, facts.selector.symbols.length, facts.tfs.length);
-          for (const row of rows) await expectSeriesData(config.installation, row, window);
+          for (const row of rows) await expectSeriesData(config.installation, row, window, market);
           await pauseIntent(page, id);
           expect((await intentFacts(page, id)).state).toBe('paused');
         } else {
@@ -235,7 +238,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
             ...(done.target.to === undefined ? {} : { to: done.target.to }),
           };
           expectSeriesComplete(rows, facts.selector.symbols.length, facts.tfs.length);
-          for (const row of rows) await expectSeriesData(config.installation, row, window);
+          for (const row of rows) await expectSeriesData(config.installation, row, window, market);
           if (spec.action === 'latest') expect(typeof done.resolvedTo).toBe('number');
         }
         console.info(`[dl2] case verified ${spec.id} in ${String(Date.now() - started)}ms`);
