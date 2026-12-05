@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import type { ChatField, ChatFill, ChatRow } from './chat-row-model.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
 import { formatChatClock } from './chat-clock.ts';
+import { sessionOutcomeOf } from './chat-row-model.ts';
 import { ChatRowActions } from './chat-row-actions.tsx';
 import { ChatAvatar } from './chat-avatar.tsx';
 import { useChatDockActions, type ChatDockActions } from './chat-dock-actions.tsx';
@@ -121,6 +122,7 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
         t={t}
         row={row}
         status={turn?.status ?? (row.turnClosed === true ? 'closed' : 'open')}
+        outcome={sessionOutcomeOf(view, turn?.turn ?? row.turnNumber)}
         open
         collapsible={false}
         mode={mode}

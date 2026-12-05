@@ -2,6 +2,7 @@ import type { ExecutorTurnStatus } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
 import { ChatRowView } from './chat-row-view.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
+import { sessionOutcomeOf } from './chat-row-model.ts';
 import type { ExecutorChatNode } from './conversation-core/index.ts';
 import { registerExecutorNodeRenderer, resolveExecutorNodeRenderer, type ExecutorNodeRenderer, type ExecutorNodeRendererProps } from './conversation-core/index.ts';
 import type { ExecutorChatNodeKind } from './conversation-core/index.ts';
@@ -16,6 +17,7 @@ function turnHeader({ node, row, view, t, mode }: ExecutorNodeRendererProps): Re
       t={t}
       row={{ ...row, time: turn.time, turnCause: row.turnCause ?? 'schedule' }}
       status={turn.status}
+      outcome={sessionOutcomeOf(view, turn.turn)}
       open
       collapsible={false}
       mode={mode}
@@ -47,6 +49,7 @@ function turnProcess({ node, row, view, t, mode, open = false, onToggle, empty =
       t={t}
       row={headerRow}
       status={status}
+      outcome={sessionOutcomeOf(view, data.turn)}
       open={open}
       collapsible={!(empty || !canCollapse)}
       mode={mode}

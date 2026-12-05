@@ -42,3 +42,14 @@ it('fires the fold callback from the header control', () => {
   expect(onToggle).toHaveBeenCalledTimes(1);
   view.unmount();
 });
+
+it('uses the session outcome for the closing turn', () => {
+  const stopped = mount(<ChatTurnHeader t={t} row={row} status="closed" outcome="stopped" open collapsible={false} mode="balanced" />);
+  expect(stopped.text()).toContain('已停止');
+  expect(stopped.text()).not.toContain('已完成');
+  stopped.unmount();
+  const failed = mount(<ChatTurnHeader t={t} row={row} status="closed" outcome="failed" open collapsible={false} mode="balanced" />);
+  expect(failed.text()).toContain('失败');
+  expect(failed.text()).not.toContain('已完成');
+  failed.unmount();
+});
