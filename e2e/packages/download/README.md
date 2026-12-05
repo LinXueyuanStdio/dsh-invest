@@ -188,6 +188,20 @@ reader 读路径仍走 REST。当月、归档还没发布的月份、以及归�
 - 上游预算：`05` 从 e2e 状态库的 `event` 表读本次 Intent 的 attempt，断「同一 `series × 窗口` 不重复请求」「相邻请求间隔 ≥ `60000/weightPerMinute`」「任意 60 秒 ≤ 权重」「没有 `rate-limited`/`upstream-error`」。目录 warm 在矩阵/预算/选择器故事里都被拦掉，避免为了下载去访问几十个 provider 目录。
 - L4：`03-rank-api`、`latest` 的 `resolvedTo`、`follow` 的 `pause` 断言。
 
+### 内容审计（跑完之后，独立复核每个文件）
+
+用例里的 L3 已经逐条读 parquet；跑完还可以用同一条读取器把每个 Intent 的最终落盘再独立核对一遍：
+
+```bash
+node --experimental-strip-types scripts/audit-lake-content.mjs --log logs/e2e-dl2-rest-20261205f.log [--json .tmp/audit.json]
+```
+
+它按日志里的 home 与 `[dl2] <市场> <用例> -> in_...` 找出每条下载，再对每条 `symbol × kind × tf` 核：
+文件字节与文件数、行数、严格时间序与去重、Intent 窗口、OHLC/量合法性、`1d` 日期集合
+（A 股/ETF 按 provider 日历，加密按每天）、分钟/小时线同一 UTC 日的网格连续性。
+
+2026-12-05 的三份日志（binance:spot 11、默认矩阵 22、六市场 40）共 73 条下载、73/73 通过。
+
 ### 跑与产物
 
 ```bash
