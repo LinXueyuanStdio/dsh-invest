@@ -63,6 +63,10 @@ Pine 是 AGPL-3.0-only,与 MIT 的其余包**分开分发**;装 workbench 等于
 dsh plugin --profile web add dsh-invest-workbench
 ```
 
+> 刚发布的版本可能解析不到:pnpm 11 默认 `minimumReleaseAge` 是 24 小时,`pnpm add` 会
+> 落到上一个旧版本。要立刻试新版本,在 profile 的 `pnpm-workspace.yaml` 里写
+> `minimumReleaseAge: 0`,或把 `dsh-invest*` 加进 `minimumReleaseAgeExclude`。
+
 本地开发时把 `install_bundle` 的 `target` 指向**本目录**(`apps/dsh-invest-workbench`),
 不是仓库根。
 
