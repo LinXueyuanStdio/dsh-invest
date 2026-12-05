@@ -1,7 +1,7 @@
 /**
- * ticker 聚合：把一批 instrument id 折成 market ticker 的首帧。
+ * ticker 聚合：把一批结构化标的折成 market ticker 的首帧。
  *
- * 订阅生命周期归 Hub；这里只负责 id → StreamRequest、首帧收集、ticker 不可用时
+ * 订阅生命周期归 Hub；这里只负责 target → StreamRequest、首帧收集、ticker 不可用时
  * 的 bars 兜底。没有自己的 refcount/重连账本。
  *
  * @module dsh-invest/host/quotes/ticker-aggregator
@@ -10,13 +10,15 @@
 import type { InvestHub } from '../invest/hub/index.ts';
 import type { QuoteBatch, QuoteRow } from '../../shared/invest/quote.ts';
 import type { StreamTicker } from '../../shared/invest/stream.ts';
-import { marketOfKey, parseInstrument } from '../../shared/invest/identity.ts';
+import { marketOfKey } from '../../shared/invest/identity.ts';
 
 /** 一条 ticker 聚合的目标。 */
 export interface TickerTarget {
   readonly instrumentId: string;
   readonly venue: string;
   readonly ticker: string;
+  /** 规范市场键；给了就不再问 `marketOf`。 */
+  readonly market?: string;
   readonly family?: 'spot' | 'stock' | 'perp' | 'future' | 'option' | 'fx';
 }
 
@@ -35,7 +37,7 @@ export interface TickerReadOptions {
 
 /** 聚合面。 */
 export interface TickerAggregator {
-  read(ids: readonly string[], options?: TickerReadOptions): Promise<QuoteBatch>;
+  read(targets: readonly TickerTarget[], options?: TickerReadOptions): Promise<QuoteBatch>;
 }
 
 /** 构造参数。 */
@@ -48,12 +50,6 @@ export interface TickerAggregatorOptions {
   readonly now?: () => number;
   /** 首帧等待上限；超时后走 bars。 */
   readonly timeoutMs?: number;
-}
-
-/** `venue:ticker`；没有冒号时 undefined。 */
-export function targetOf(id: string): TickerTarget | undefined {
-  const parsed = parseInstrument(id);
-  return parsed === undefined ? undefined : { instrumentId: id, venue: parsed.venue, ticker: parsed.symbol };
 }
 
 /** ticker 帧能落成的字段；只映射帧里出现过的。 */
@@ -116,14 +112,14 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
   const now = options.now ?? Date.now;
   const timeoutMs = options.timeoutMs ?? 1_500;
   return {
-    async read(ids, readOptions = {}) {
+    async read(targets, readOptions = {}) {
       const rows: QuoteRow[] = [];
       const missing: string[] = [];
       const asOf = now();
 
-      const one = (id: string): Promise<void> => {
-        const target = targetOf(id);
-        if (target === undefined) {
+      const one = (target: TickerTarget): Promise<void> => {
+        const id = target.instrumentId;
+        if (target.venue === '' || target.ticker === '') {
           missing.push(id);
           return Promise.resolve();
         }
@@ -156,7 +152,7 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
             );
           };
           timer = setTimeout(fallback, timeoutMs);
-          const market = options.marketOf?.(target.venue, target.ticker);
+          const market = target.market ?? options.marketOf?.(target.venue, target.ticker);
           const parsed = market === undefined ? undefined : marketOfKey(market);
           void options.hub.subscribe(
             target.venue,
@@ -193,7 +189,7 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
         });
       };
 
-      await Promise.all(ids.map((id) => one(id)));
+      await Promise.all(targets.map((target) => one(target)));
       return { rows, asOf, ...(missing.length === 0 ? {} : { missing }) };
     },
   };
