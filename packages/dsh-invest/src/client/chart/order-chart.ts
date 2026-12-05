@@ -10,6 +10,7 @@
 
 import type { Vela } from '@luxalgo/vela';
 import type { OrderChartAnnotations } from './order-chart-model.ts';
+import { withHistory } from '../history/provider.ts';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
 
 /** 初始深度；与图表 tab 的 INITIAL_BARS 一致。 */
@@ -137,7 +138,7 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
       height: '100%',
       bars: depth,
     });
-    chart.data.registerProvider(venue, provider());
+    chart.data.registerProvider(venue, withHistory(venue, provider()));
   } catch (caught) {
     status({ kind: 'error', message: caught instanceof Error ? caught.message : String(caught) });
     return placeholder;

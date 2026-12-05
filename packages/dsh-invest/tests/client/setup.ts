@@ -4,6 +4,9 @@
  * 由 `vitest.config.ts` 的 client 项目通过 `setupFiles` 引入。
  */
 
+import { beforeEach } from 'vitest';
+import { barsHistory } from '../../src/client/history/bars-store.ts';
+
 /*
  * React 需要一个显式的 act 环境标志。没有它,每次 `act()` 都会打印
  * 「The current testing environment is not configured to support act(...)」,
@@ -81,3 +84,8 @@ if (typeof (globalThis as { localStorage?: { clear?: unknown } }).localStorage?.
   });
 }
 
+/*
+ * 页面历史库是模块级单例；用例之间不清会让「上一条用例拉到的 bars」进入下一条。
+ * 测试环境没有 IndexedDB，清的是内存面。
+ */
+beforeEach(async () => { await barsHistory().clear(); });
