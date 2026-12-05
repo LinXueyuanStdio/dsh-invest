@@ -70,18 +70,41 @@ export interface DownloadCase {
 export const TICK_WAIT_MS = 1_800_000;
 
 /** 页面侧 fetch 一个湖接口并解析 JSON。 */
-export async function lakeJson(page: Page, path: string): Promise<Record<string, unknown>> {
-  return page.evaluate(async (url) => {
-    // 目录/覆盖接口在上游慢时可能几十秒；给个上限，别让整条故事挂死。
-    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-    const text = await response.text();
-    if (!response.ok) throw new Error(`GET ${url} 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
-    return JSON.parse(text) as Record<string, unknown>;
-  }, path);
+export async function lakeJson(_page: Page, path: string): Promise<Record<string, unknown>> {
+  /*
+   * 走测试进程自己的 fetch，而不是 page.evaluate：客户端在下载期间会同时渲染
+   * 进度卡/图表/IndexedDB，主线程一忙，evaluate 的往返能拖到分钟级。
+   */
+  const base = process.env['DSH_E2E_URL'];
+  if (base === undefined || base === '') throw new Error('DSH_E2E_URL is not set');
+  const url = new URL(path, base);
+  const token = new URL(base).searchParams.get('token');
+  if (token !== null) url.searchParams.set('token', token);
+  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`GET ${path} 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
+  return JSON.parse(text) as Record<string, unknown>;
 }
 
 /** 账号可用的执行器行（管理页按市场一行；同一市场多个执行器会有多行）。 */
 export async function openManager(page: Page): Promise<Locator> {
+  /*
+   * 宿主冷启动时客户端插件可能在首屏渲染中途失败（页面空、`simulator-page` 的
+   * executor 行一直不出现）；重试整条导航一次比让整条故事在第一步红掉划算。
+   */
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await openManagerOnce(page);
+    } catch (error) {
+      if (attempt === 1) throw error;
+      await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await page.waitForTimeout(2_000);
+    }
+  }
+  throw new Error('unreachable');
+}
+
+async function openManagerOnce(page: Page): Promise<Locator> {
   await openChart(page);
   await passModalGates(page);
   await enterTrading(page);
