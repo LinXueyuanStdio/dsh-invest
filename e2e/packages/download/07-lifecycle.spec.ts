@@ -29,7 +29,7 @@ test('follow 暂停/恢复/删除，静态任务暂停/恢复/延长', async ({ 
 
   const follow = await submitCase(page, 'ccxt.okx::spot', {
     id: 'follow-lifecycle', action: 'follow', from: dayAgo(7),
-    tfs: ['1d'], symbols: ['BTC%2FUSDT'],
+    tfs: ['1d'], symbols: ['BTC/USDT'],
   });
   expect((await waitForLive(page, follow)).state).toBe('live');
   await intentAction(page, follow, 'pause');
@@ -43,7 +43,7 @@ test('follow 暂停/恢复/删除，静态任务暂停/恢复/延长', async ({ 
 
   const id = await submitCase(page, 'ccxt.okx::spot', {
     id: 'static-lifecycle', action: 'static', from: dayAgo(60), to: dayAgo(30),
-    tfs: ['1d'], symbols: ['BTC%2FUSDT'],
+    tfs: ['1d'], symbols: ['BTC/USDT'],
   });
   await intentAction(page, id, 'pause');
   expect((await intentFacts(page, id)).state).toBe('paused');
