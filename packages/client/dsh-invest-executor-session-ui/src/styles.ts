@@ -1124,10 +1124,67 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-account-slice-cell { min-width: 80px; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 10.5px; text-align: right; }
 .dsh-invest-executor-session-account-slice-cell small { display: block; color: var(--ex-dim); font-family: inherit; font-size: 8.5px; }
 .dsh-invest-executor-session-account-empty { margin: 0; padding: 12px 0; color: var(--ex-dim); font-size: 10.5px; }
+/* ── 订单 / 成交历史 ─────────────────────────────────────────── */
 .dsh-invest-executor-session-records { display: flex; flex-direction: column; gap: 10px; }
-.dsh-invest-executor-session-record-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dsh-invest-executor-session-record-head h2 { margin: 0; color: var(--ex-text); font-size: 14px; font-weight: 600; }
-.dsh-invest-executor-session-record-head > span { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 10px; }
+/*
+ * 吸顶筛选头：历史是长列表，滚到几百行仍要能改筛选。负 margin 把头部拉进
+ * pane 的顶部内边距里，滚动内容不会从上方漏出来；560 档在容器查询里改成 12px。
+ */
+.dsh-invest-executor-session-record-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -14px -16px 0;
+  padding: 14px 16px 8px;
+  background: var(--ex-bg);
+  border-bottom: 1px solid var(--ex-line);
+}
+/* pane 的 14px 顶部内边距在吸顶头之上；补一块同色背景，滚动的行不会从上面漏出来。 */
+.dsh-invest-executor-session-record-head::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 14px;
+  background: var(--ex-bg);
+}
+.dsh-invest-executor-session-record-head-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.dsh-invest-executor-session-record-head-main h2 { margin: 0; color: var(--ex-text); font-size: 14px; font-weight: 600; }
+.dsh-invest-executor-session-record-head-main > span { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 10px; }
+.dsh-invest-executor-session-record-search {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 220px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid var(--ex-line);
+  border-radius: 7px;
+  background: var(--ex-panel);
+  color: var(--ex-dim);
+}
+.dsh-invest-executor-session-record-search:focus-within { border-color: var(--ex-line-2); color: var(--ex-muted); }
+.dsh-invest-executor-session-record-search svg { width: 11px; height: 11px; flex: 0 0 auto; }
+.dsh-invest-executor-session-record-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ex-text);
+  font-size: 10px;
+  outline: none;
+}
+.dsh-invest-executor-session-record-search input::placeholder { color: var(--ex-dim); }
+.dsh-invest-executor-session-record-head-filters { display: flex; align-items: center; min-width: 0; }
 .dsh-invest-executor-session-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; }
 .dsh-invest-executor-session-filter {
   height: 26px;
@@ -1163,21 +1220,96 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-filter-clear:hover { border-color: var(--ex-muted); color: var(--ex-text); }
 .dsh-invest-executor-session-record-progress { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9.5px; }
-.dsh-invest-executor-session-record-list { border-top: 1px solid var(--ex-line); }
-.dsh-invest-executor-session-record-row {
+.dsh-invest-executor-session-record-scope {
+  padding: 1px 6px;
+  border: 1px solid var(--ex-line);
+  border-radius: 999px;
+  color: var(--ex-muted);
+  font-family: var(--ex-mono);
+  font-size: 9px;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-record-list { display: flex; flex-direction: column; gap: 6px; }
+.dsh-invest-executor-session-record-day { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dsh-invest-executor-session-record-day + .dsh-invest-executor-session-record-day { margin-top: 3px; }
+.dsh-invest-executor-session-record-day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 2px 0;
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  letter-spacing: .03em;
+}
+.dsh-invest-executor-session-record-day-head b { margin-left: auto; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 9px; font-weight: 550; white-space: nowrap; }
+.dsh-invest-executor-session-record-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dsh-invest-executor-session-record-top {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.dsh-invest-executor-session-record-top:focus-visible { outline: 2px solid var(--ex-blue); outline-offset: 2px; }
+.dsh-invest-executor-session-record-card-slot { display: flex; flex: 1 1 auto; min-width: 0; }
+.dsh-invest-executor-session-record-card-slot > * { flex: 1 1 auto; min-width: 0; }
+.dsh-invest-executor-session-record-compact {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 9px 2px;
-  border-bottom: 1px solid var(--ex-line);
+  gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--ex-line);
+  border-radius: 10px;
+  background: var(--ex-panel);
 }
-.dsh-invest-executor-session-record-row:hover { background: color-mix(in srgb, var(--ex-panel) 55%, transparent); }
-.dsh-invest-executor-session-record-row[data-record-custom] { padding: 6px 0; border-bottom: 0; }
-.dsh-invest-executor-session-record-row[data-record-custom]:hover { background: transparent; }
-.dsh-invest-executor-session-record-main { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
-.dsh-invest-executor-session-record-main b { color: var(--ex-text); font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-invest-executor-session-record-main span { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-record-top:hover .dsh-invest-executor-session-record-compact { border-color: var(--ex-line-2); }
+.dsh-invest-executor-session-record-top:hover .dsh-invest-executor-order-card { border-color: var(--ex-line-2); }
+.dsh-invest-executor-session-record-compact-main { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
+.dsh-invest-executor-session-record-compact-main b { color: var(--ex-text); font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-record-compact-main span { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-record-compact-id {
+  flex: 0 1 auto;
+  max-width: 30%;
+  overflow: hidden;
+  color: var(--ex-dim);
+  font-family: var(--ex-mono);
+  font-size: 8.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-record-chevron { flex: 0 0 auto; align-self: center; display: grid; place-items: center; width: 18px; height: 26px; color: var(--ex-dim); }
+.dsh-invest-executor-session-record-chevron svg { width: 11px; height: 11px; transition: transform .14s ease; }
+.dsh-invest-executor-session-record-top[aria-expanded="true"] .dsh-invest-executor-session-record-chevron svg { transform: rotate(180deg); }
+.dsh-invest-executor-session-record-detail {
+  margin: 2px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--ex-line);
+  border-radius: 8px;
+  background: var(--ex-panel-2);
+}
+.dsh-invest-executor-session-record-detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.dsh-invest-executor-session-record-detail-head span { color: var(--ex-dim); font-size: 9px; letter-spacing: .04em; }
+.dsh-invest-executor-session-record-copy {
+  margin-left: auto;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--ex-line);
+  border-radius: 6px;
+  background: var(--ex-panel);
+  color: var(--ex-muted);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-record-copy:hover { border-color: var(--ex-line-2); color: var(--ex-text); }
+.dsh-invest-executor-session-record-copy:focus-visible { outline: 2px solid var(--ex-blue); outline-offset: 1px; }
+.dsh-invest-executor-session-record-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; margin: 0; }
+.dsh-invest-executor-session-record-facts > div { min-width: 0; }
+.dsh-invest-executor-session-record-facts dt { color: var(--ex-dim); font-size: 8.5px; letter-spacing: .03em; }
+.dsh-invest-executor-session-record-facts dd { margin: 1px 0 0; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
 .dsh-invest-executor-session-record-status {
   flex: 0 0 auto;
   padding: 1px 6px;
@@ -2478,11 +2610,14 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-pos-account-balance { text-align: left; }
   .dsh-invest-executor-session-pos-book-data { grid-template-columns: 1fr 1fr; }
   .dsh-invest-executor-session-pos-qty { margin-left: auto; }
-  .dsh-invest-executor-session-record-head { align-items: flex-start; }
+  .dsh-invest-executor-session-record-head { margin: -12px -12px 0; padding: 12px 12px 8px; }
+  .dsh-invest-executor-session-record-head::before { height: 12px; }
+  .dsh-invest-executor-session-record-head-main { align-items: flex-start; }
+  .dsh-invest-executor-session-record-search { flex: 1 1 100%; max-width: none; margin-left: 0; order: 10; }
   .dsh-invest-executor-session-filters { width: 100%; margin-left: 0; }
   .dsh-invest-executor-session-filter { flex: 1 1 auto; justify-content: center; }
-  .dsh-invest-executor-session-record-row { flex-wrap: wrap; gap: 6px; }
   .dsh-invest-executor-session-record-status { margin-left: auto; }
+  .dsh-invest-executor-session-record-facts { grid-template-columns: 1fr; }
   .dsh-invest-executor-session-account-slice-cell { min-width: 70px; }
   .dsh-invest-executor-session-dock-order-head { flex-wrap: wrap; }
 }
@@ -2499,6 +2634,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-executor-menu,
   .dsh-invest-executor-session-mode-menu,
   .dsh-invest-executor-session-filter-menu,
+  .dsh-invest-executor-session-record-chevron svg,
   .dsh-invest-executor-session-load-dot {
     transition: none !important;
     animation: none !important;

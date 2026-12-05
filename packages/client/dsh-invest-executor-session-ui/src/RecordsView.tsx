@@ -1,7 +1,8 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionView, FillView, OrderView } from 'dsh-invest-executor-api';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
-import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
+import { formatNumberText } from 'dsh-invest-executor-ui';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
+import { dateLocale, LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorLabel, executorName, fillSourceLabel, modeLabel, orderStatusLabel } from './labels.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
 
@@ -13,6 +14,8 @@ export interface RecordFilters {
   readonly date?: string;
   readonly liquidity?: string;
   readonly executor?: string;
+  /** 单号 / 标的的关键词；空串 = 不过滤。 */
+  readonly query?: string;
 }
 
 /** 一页多少笔。首屏就是这一页 —— 进 tab 不点任何按钮也有记录看（自动加载）。 */
@@ -22,6 +25,14 @@ export const RECORD_PREFETCH_PX = 240;
 
 const ORDER_FILTERS = ['status', 'side', 'symbol', 'date', 'executor'] as const;
 const FILL_FILTERS = ['liquidity', 'side', 'symbol', 'date', 'executor'] as const;
+
+/**
+ * 菜单候选值的稳定顺序。之前它们按「最近一条记录里出现的先后」排，
+ * 同样的数据换一页就会出现新顺序；状态/方向应当按业务生命周期排。
+ */
+const STATUS_ORDER = ['new', 'intent', 'submitted', 'ack', 'partial', 'filled', 'canceled', 'cancelled', 'rejected', 'expired', 'unknown'] as const;
+const SIDE_ORDER = ['buy', 'sell'] as const;
+const LIQUIDITY_ORDER = ['session', 'external', 'reconciled'] as const;
 
 const FILTER_LABEL: Readonly<Record<string, string>> = {
   status: 'executor.records.filter.status',
@@ -37,6 +48,19 @@ const SIDE_LABEL: Readonly<Record<string, string>> = {
   sell: 'executor.records.side.sell',
 };
 
+const ORDER_TYPE_KEYS: Readonly<Record<string, string>> = {
+  market: 'market',
+  limit: 'limit',
+  'stop-limit': 'stopLimit',
+  'stop-market': 'stopMarket',
+  'take-profit-limit': 'takeProfitLimit',
+  'take-profit-market': 'takeProfitMarket',
+  'trailing-stop': 'trailingStop',
+};
+
+/** SSR 下 `useLayoutEffect` 会告警；浏览器里用它避免「筛选后先画整份结果」的一帧。 */
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 function sideLabel(t: Translate, side: string | undefined): string {
   if (side === undefined || side === '') return '';
   const key = SIDE_LABEL[side];
@@ -51,9 +75,21 @@ export function recordDateKey(time: number): string {
   return `${String(date.getFullYear())}-${month}-${day}`;
 }
 
+function yesterdayKey(): string {
+  const date = new Date();
+  date.setDate(date.getDate() - 1);
+  return recordDateKey(date.getTime());
+}
+
 function dateLabel(t: Translate, key: string): string {
   const today = recordDateKey(Date.now());
-  return key === today ? t('executor.records.today', { date: key.slice(5) }) : key;
+  if (key === today) return t('executor.records.today', { date: key.slice(5) });
+  if (key === yesterdayKey()) return t('executor.records.yesterday', { date: key.slice(5) });
+  return key;
+}
+
+function dayLabel(t: Translate, key: string): string {
+  return key === 'unknown' ? t('executor.records.day.unknown') : dateLabel(t, key);
 }
 
 function timeText(t: Translate, time: number | undefined): string {
@@ -62,6 +98,29 @@ function timeText(t: Translate, time: number | undefined): string {
     : new Date(time).toLocaleString(dateLocale(t), {
       month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
     });
+}
+
+function fullTimeText(t: Translate, time: number | undefined): string {
+  return time === undefined
+    ? t('executor.dash')
+    : new Date(time).toLocaleString(dateLocale(t), {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    });
+}
+
+function numberText(t: Translate, value: string | number | undefined): string {
+  return formatNumberText(value, dateLocale(t));
+}
+
+function priceTextOf(t: Translate, row: OrderView | FillView): string {
+  if ('clientOrderId' in row && row.orderType === 'market') return t('executor.records.orderType.market');
+  return row.price === '' ? t('executor.dash') : numberText(t, row.price);
+}
+
+function orderTypeLabel(t: Translate, orderType: string | undefined): string | undefined {
+  if (orderType === undefined || orderType === '') return undefined;
+  const key = ORDER_TYPE_KEYS[orderType];
+  return key === undefined ? orderType : t(`executor.records.orderType.${key}`);
 }
 
 interface RecordCommon {
@@ -73,7 +132,8 @@ interface RecordCommon {
 }
 
 function matchesCommon(value: RecordCommon, filters: RecordFilters, accounts?: readonly string[]): boolean {
-  if (accounts !== undefined && accounts.length > 0 && !accounts.includes(value.accountId)) return false;
+  // 显式传入的账户范围就是「只留这些」；空数组表示一个都不留，而不是不过滤。
+  if (accounts !== undefined && !accounts.includes(value.accountId)) return false;
   if (filters.executor !== undefined && filters.executor !== '' && value.executorId !== filters.executor) return false;
   if (filters.side !== undefined && filters.side !== '' && value.side !== filters.side) return false;
   if (filters.symbol !== undefined && filters.symbol !== '' && value.instrument !== filters.symbol) return false;
@@ -83,13 +143,24 @@ function matchesCommon(value: RecordCommon, filters: RecordFilters, accounts?: r
   return true;
 }
 
+function matchesQuery(row: OrderView | FillView, query: string | undefined): boolean {
+  const needle = query?.trim().toLowerCase() ?? '';
+  if (needle === '') return true;
+  const values = 'clientOrderId' in row
+    ? [row.clientOrderId, row.venueOrderId, row.instrument]
+    : [row.fillId, row.orderId, row.instrument];
+  return values.some((value) => value !== undefined && value.toLowerCase().includes(needle));
+}
+
 export function filterOrders(rows: readonly OrderView[], filters: RecordFilters, visibleAccountIds?: readonly string[]): readonly OrderView[] {
   return rows.filter((row) => matchesCommon(row, filters, visibleAccountIds)
+    && matchesQuery(row, filters.query)
     && (filters.status === undefined || filters.status === '' || row.status === filters.status));
 }
 
 export function filterFills(rows: readonly FillView[], filters: RecordFilters, visibleAccountIds?: readonly string[]): readonly FillView[] {
   return rows.filter((row) => matchesCommon(row, filters, visibleAccountIds)
+    && matchesQuery(row, filters.query)
     && (filters.liquidity === undefined || filters.liquidity === '' || row.source === filters.liquidity));
 }
 
@@ -130,6 +201,29 @@ function optionValueOf(key: string, row: OrderView | FillView): string | undefin
   return undefined;
 }
 
+function rankOf(order: readonly string[], value: string): number {
+  const index = order.indexOf(value);
+  return index === -1 ? order.length : index;
+}
+
+function sortFilterValues(
+  key: string,
+  values: readonly string[],
+  view: ExecutorSessionView,
+): readonly string[] {
+  const list = [...values];
+  if (key === 'date') return list.sort((left, right) => right.localeCompare(left));
+  if (key === 'symbol') return list.sort((left, right) => left.localeCompare(right));
+  if (key === 'status') return list.sort((left, right) => rankOf(STATUS_ORDER, left) - rankOf(STATUS_ORDER, right) || left.localeCompare(right));
+  if (key === 'side') return list.sort((left, right) => rankOf(SIDE_ORDER, left) - rankOf(SIDE_ORDER, right) || left.localeCompare(right));
+  if (key === 'liquidity') return list.sort((left, right) => rankOf(LIQUIDITY_ORDER, left) - rankOf(LIQUIDITY_ORDER, right) || left.localeCompare(right));
+  if (key === 'executor') {
+    const order = new Map(view.executors.map((executor, index) => [executor.executorId, index]));
+    return list.sort((left, right) => (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER) || left.localeCompare(right));
+  }
+  return list;
+}
+
 /**
  * 过滤器的候选值来自**账户作用域内的全部记录**，不是当前页或当前过滤结果：
  * 选了「已成交」之后，状态菜单里仍要有「已撤销」可换回去。
@@ -142,10 +236,8 @@ function filterOptionsOf(
 ): readonly RecordFilterOption[] {
   const values = new Set<string>();
   for (const row of rows) pushUnique(values, optionValueOf(key, row));
-  const list = [...values];
-  if (key === 'date') list.sort((left, right) => right.localeCompare(left));
-  if (key === 'symbol') list.sort((left, right) => left.localeCompare(right));
-  return list.map((value) => ({ value, label: displayValue(t, key, value, view) }));
+  return sortFilterValues(key, [...values], view)
+    .map((value) => ({ value, label: displayValue(t, key, value, view) }));
 }
 
 function displayValue(t: Translate, key: string, value: string | undefined, view: ExecutorSessionView): string {
@@ -161,39 +253,231 @@ function displayValue(t: Translate, key: string, value: string | undefined, view
   return value;
 }
 
-function recordTitleOf(t: Translate, row: OrderView | FillView): string {
-  const parts = [row.instrument ?? ('clientOrderId' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId)];
-  const side = sideLabel(t, row.side);
-  if (side !== '') parts.push(side);
-  parts.push(`${row.qty} @ ${row.price}`);
-  return parts.join(' · ');
+function accountLabelOf(view: ExecutorSessionView, accountId: string): string {
+  const account = view.accounts.find((entry) => entry.accountId === accountId);
+  if (account === undefined) return accountId;
+  return account.label === '' ? account.accountId : account.label;
 }
 
-const ORDER_TYPE_KEYS: Readonly<Record<string, string>> = {
-  market: 'market',
-  limit: 'limit',
-  'stop-limit': 'stopLimit',
-  'stop-market': 'stopMarket',
-  'take-profit-limit': 'takeProfitLimit',
-  'take-profit-market': 'takeProfitMarket',
-  'trailing-stop': 'trailingStop',
-};
+function compactTitleOf(t: Translate, row: OrderView | FillView): string {
+  const instrument = row.instrument ?? ('clientOrderId' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId);
+  const side = sideLabel(t, row.side);
+  return side === '' ? instrument : `${instrument} · ${side}`;
+}
 
-function rowDetailOf(t: Translate, row: OrderView | FillView, view: ExecutorSessionView): string {
+function compactMetaOf(t: Translate, row: OrderView | FillView, view: ExecutorSessionView): string {
+  const parts = [
+    `${numberText(t, row.qty)} @ ${priceTextOf(t, row)}`,
+    accountLabelOf(view, row.accountId),
+    modeLabel(t, row.mode),
+    row.time === undefined ? '' : timeText(t, row.time),
+  ];
+  return parts.filter((part) => part !== '').join(' · ');
+}
+
+interface RecordDetailEntry {
+  readonly key: string;
+  readonly label: string;
+  readonly value: string;
+}
+
+function notionalOf(t: Translate, view: ExecutorSessionView, row: OrderView | FillView): string | undefined {
+  const qty = Number(row.qty);
+  const price = Number(row.price);
+  if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0 || price <= 0) return undefined;
+  const account = view.accounts.find((entry) => entry.accountId === row.accountId);
+  const currency = account?.currency === null || account?.currency === undefined ? '' : ` ${account.currency}`;
+  return `${money(t, qty * price)}${currency}`;
+}
+
+function detailEntriesOf(t: Translate, view: ExecutorSessionView, row: OrderView | FillView): readonly RecordDetailEntry[] {
+  const account = view.accounts.find((entry) => entry.accountId === row.accountId);
+  const accountValue = account === undefined
+    ? row.accountId
+    : [account.label === '' ? account.accountId : account.label, account.currency ?? ''].filter((part) => part !== '').join(' · ');
   const executor = view.executors.find((entry) => entry.executorId === row.executorId);
-  const executorText = executor === undefined ? row.executorId : executorLabel(t, executor);
+  const side = sideLabel(t, row.side);
+  const entries: RecordDetailEntry[] = [
+    { key: 'symbol', label: t('executor.records.detail.symbol'), value: row.instrument ?? t('executor.dash') },
+    { key: 'side', label: t('executor.records.detail.side'), value: side === '' ? t('executor.dash') : side },
+    { key: 'account', label: t('executor.records.detail.account'), value: accountValue === '' ? t('executor.dash') : accountValue },
+    { key: 'executor', label: t('executor.records.detail.executor'), value: executor === undefined ? row.executorId : executorLabel(t, executor) },
+    { key: 'mode', label: t('executor.records.detail.mode'), value: modeLabel(t, row.mode) },
+  ];
   if ('clientOrderId' in row) {
-    const parts = [row.clientOrderId, executorText, row.accountId, modeLabel(t, row.mode), timeText(t, row.time)];
-    const orderTypeKey = row.orderType === undefined ? undefined : ORDER_TYPE_KEYS[row.orderType];
-    if (orderTypeKey !== undefined) parts.push(t(`executor.records.orderType.${orderTypeKey}`));
-    if (row.reduceOnly === true) parts.push(t('executor.records.reduceOnly'));
-    if (row.leverage !== undefined) parts.push(t('executor.records.leverage', { value: row.leverage }));
+    const type = orderTypeLabel(t, row.orderType);
+    if (type !== undefined) entries.push({ key: 'type', label: t('executor.records.detail.type'), value: type });
+    entries.push(
+      { key: 'qty', label: t('executor.records.detail.qty'), value: numberText(t, row.qty) },
+      { key: 'price', label: t('executor.records.detail.price'), value: priceTextOf(t, row) },
+    );
     if (row.filledQty !== undefined && row.filledQty !== '' && row.filledQty !== '0') {
-      parts.push(t('executor.records.filled', { qty: row.filledQty }));
+      entries.push({ key: 'filled', label: t('executor.records.detail.filled'), value: numberText(t, row.filledQty) });
     }
-    return parts.join(' · ');
+    if (row.reduceOnly === true) {
+      entries.push({ key: 'reduceOnly', label: t('executor.records.detail.reduceOnly'), value: t('executor.records.detail.yes') });
+    }
+    if (row.leverage !== undefined) {
+      entries.push({ key: 'leverage', label: t('executor.records.detail.leverage'), value: `${row.leverage}×` });
+    }
+    const notional = notionalOf(t, view, row);
+    if (notional !== undefined) {
+      entries.push({ key: 'notional', label: t('executor.records.detail.notional'), value: notional });
+    }
+    entries.push({ key: 'orderId', label: t('executor.records.detail.orderId'), value: row.clientOrderId });
+    if (row.venueOrderId !== undefined && row.venueOrderId !== '') {
+      entries.push({ key: 'venueOrderId', label: t('executor.records.detail.venueOrderId'), value: row.venueOrderId });
+    }
+  } else {
+    const notional = notionalOf(t, view, row);
+    entries.push(
+      { key: 'source', label: t('executor.records.detail.source'), value: fillSourceLabel(t, row.source) },
+      { key: 'qty', label: t('executor.records.detail.qty'), value: numberText(t, row.qty) },
+      { key: 'price', label: t('executor.records.detail.price'), value: priceTextOf(t, row) },
+    );
+    if (row.fee !== undefined) {
+      const currency = account?.currency === null || account?.currency === undefined ? '' : ` ${account.currency}`;
+      entries.push({ key: 'fee', label: t('executor.records.detail.fee'), value: `${numberText(t, row.fee)}${currency}` });
+    }
+    if (notional !== undefined) {
+      entries.push({ key: 'notional', label: t('executor.records.detail.notional'), value: notional });
+    }
+    if (row.orderId !== undefined) {
+      entries.push({ key: 'orderId', label: t('executor.records.detail.orderId'), value: row.orderId });
+    }
+    entries.push({ key: 'fillId', label: t('executor.records.detail.fillId'), value: row.fillId });
   }
-  return `${fillSourceLabel(t, row.source)} · ${t('executor.records.fee', { fee: row.fee ?? t('executor.dash') })} · ${executorText} · ${row.accountId} · ${timeText(t, row.time)}`;
+  entries.push({ key: 'time', label: t('executor.records.detail.time'), value: fullTimeText(t, row.time) });
+  return entries;
+}
+
+interface RecordGroup {
+  readonly key: string;
+  readonly label: string;
+  readonly rows: readonly (OrderView | FillView)[];
+}
+
+/** 按本地日期分组；没有时间的行落在末尾的「时间未知」。 */
+function groupRecords(t: Translate, rows: readonly (OrderView | FillView)[]): readonly RecordGroup[] {
+  const groups: { key: string; label: string; rows: (OrderView | FillView)[] }[] = [];
+  for (const row of rows) {
+    const key = row.time === undefined ? 'unknown' : recordDateKey(row.time);
+    const last = groups.at(-1);
+    if (last === undefined || last.key !== key) {
+      groups.push({ key, label: dayLabel(t, key), rows: [] });
+    }
+    groups[groups.length - 1]!.rows.push(row);
+  }
+  return groups;
+}
+
+function recordDomId(kind: RecordKind, index: number): string {
+  return `dsh-invest-record-${kind}-${String(index)}`;
+}
+
+function RecordDetail({ t, view, row, copied, onCopy }: {
+  readonly t: Translate;
+  readonly view: ExecutorSessionView;
+  readonly row: OrderView | FillView;
+  readonly copied: boolean;
+  onCopy(): void;
+}): ReactElement {
+  const entries = detailEntriesOf(t, view, row);
+  return (
+    <div className="dsh-invest-executor-session-record-detail" data-record-detail>
+      <div className="dsh-invest-executor-session-record-detail-head">
+        <span>{t('executor.records.detail.title')}</span>
+        <button className="dsh-invest-executor-session-record-copy" type="button" data-record-copy aria-live="polite" onClick={onCopy}>
+          {copied ? t('executor.records.copied') : t('executor.records.copyId')}
+        </button>
+      </div>
+      <dl className="dsh-invest-executor-session-record-facts">
+        {entries.map((entry) => (
+          <div key={entry.key} data-record-fact={entry.key}>
+            <dt>{entry.label}</dt>
+            <dd title={entry.value}>{entry.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function RecordRow({ t, view, kind, row, index, expanded, copied, onToggle, onCopy }: {
+  readonly t: Translate;
+  readonly view: ExecutorSessionView;
+  readonly kind: RecordKind;
+  readonly row: OrderView | FillView;
+  readonly index: number;
+  readonly expanded: boolean;
+  readonly copied: boolean;
+  onToggle(): void;
+  onCopy(): void;
+}): ReactElement {
+  const id = 'clientOrderId' in row ? row.clientOrderId : row.fillId;
+  const detailId = recordDomId(kind, index);
+  const orderCard = 'clientOrderId' in row ? executorOrderCard({ t, view, order: row, variant: 'history' }) : undefined;
+  const executor = view.executors.find((entry) => entry.executorId === row.executorId);
+  const toggle = (): void => { onToggle(); };
+  return (
+    <div
+      className="dsh-invest-executor-session-record-row"
+      data-record-row
+      data-record-id={id}
+      data-record-custom={orderCard === undefined ? undefined : true}
+      data-record-expanded={expanded ? 'true' : undefined}
+    >
+      <div
+        className="dsh-invest-executor-session-record-top"
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        aria-controls={detailId}
+        data-record-toggle
+        onClick={(event) => {
+          const target = event.target as Element;
+          if (target.closest('button, a, input, select, textarea, [data-record-interactive]') !== null) return;
+          toggle();
+        }}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          toggle();
+        }}
+      >
+        {orderCard === undefined ? (
+          <span className="dsh-invest-executor-session-record-compact">
+            <span className="dsh-invest-executor-session-venue" aria-hidden="true">
+              {(executor === undefined ? executorName(row.executorId) : executorName(executor.pluginId)).slice(0, 1)}
+            </span>
+            <span className="dsh-invest-executor-session-record-compact-main">
+              <b>{compactTitleOf(t, row)}</b>
+              <span>{compactMetaOf(t, row, view)}</span>
+            </span>
+            <span className="dsh-invest-executor-session-record-compact-id" title={id}>
+              {id}
+            </span>
+            {'clientOrderId' in row ? (
+              <span className="dsh-invest-executor-session-record-status" data-order-status={row.status}>{orderStatusLabel(t, row.status)}</span>
+            ) : (
+              <span className="dsh-invest-executor-session-record-status" data-fill-source={row.source}>{fillSourceLabel(t, row.source)}</span>
+            )}
+          </span>
+        ) : (
+          <div className="dsh-invest-executor-session-record-card-slot">{orderCard}</div>
+        )}
+        <span className="dsh-invest-executor-session-record-chevron" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>
+        </span>
+      </div>
+      {expanded ? (
+        <div id={detailId}>
+          <RecordDetail t={t} view={view} row={row} copied={copied} onCopy={onCopy} />
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export interface RecordsViewProps {
@@ -202,6 +486,7 @@ export interface RecordsViewProps {
   readonly kind: RecordKind;
   readonly filters: RecordFilters;
   onFilters(filters: RecordFilters): void;
+  /** 账户范围；`undefined` = 全部，`[]` = 一个都不留。 */
   readonly visibleAccountIds?: readonly string[];
   readonly pageSize?: number;
 }
@@ -212,6 +497,10 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
   const pageSize = Number.isFinite(requestedPageSize) && requestedPageSize > 0 ? Math.trunc(requestedPageSize) : RECORD_PAGE_SIZE;
   const scroll = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<string | undefined>(undefined);
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+  const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
+  const [copiedId, setCopiedId] = useState<string | undefined>(undefined);
+  const copyTimer = useRef<number | undefined>(undefined);
 
   /*
    * 账户作用域先算一遍：过滤器候选值用这份（不随其它过滤器缩水），
@@ -229,20 +518,34 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
       : sortFills(filterFills(view.fills, filters, visibleAccountIds)),
     [kind, view.orders, view.fills, filters, visibleAccountIds],
   );
+  const filterOptions = useMemo(
+    () => Object.fromEntries(keys.map((key) => [key, filterOptionsOf(t, key, scopedRows, view)])) as Readonly<Record<string, readonly RecordFilterOption[]>>,
+    [keys, scopedRows, t, view],
+  );
 
-  const [visibleCount, setVisibleCount] = useState(pageSize);
   const hasMore = visibleCount < rows.length;
-  const visible = rows.slice(0, visibleCount);
+  const visible = useMemo(() => rows.slice(0, visibleCount), [rows, visibleCount]);
+  const groups = useMemo(() => groupRecords(t, visible), [t, visible]);
+  const indexById = useMemo(
+    () => new Map(visible.map((row, index) => ['clientOrderId' in row ? row.clientOrderId : row.fillId, index])),
+    [visible],
+  );
 
-  const scopeKey = (visibleAccountIds ?? []).join('\u0001');
-  const filterKey = [filters.status, filters.side, filters.symbol, filters.date, filters.liquidity, filters.executor]
+  const scopeKey = visibleAccountIds === undefined ? '\u0000all' : visibleAccountIds.join('\u0001');
+  const filterKey = [filters.status, filters.side, filters.symbol, filters.date, filters.liquidity, filters.executor, filters.query]
     .map((value) => value ?? '').join('\u0001');
 
   // 切 tab / 改过滤器 / 改账户都回到最新一页的顶部，不继承上一份数据的滚动位置。
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     setVisibleCount(pageSize);
+    setExpandedId(undefined);
+    setCopiedId(undefined);
     if (scroll.current !== null) scroll.current.scrollTop = 0;
   }, [kind, pageSize, filterKey, scopeKey]);
+
+  useEffect(() => () => {
+    if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
+  }, []);
 
   const loadMore = useCallback(() => {
     setVisibleCount((current) => (current >= rows.length ? current : Math.min(rows.length, current + pageSize)));
@@ -267,10 +570,35 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
     loadMore();
   };
 
+  const copyId = (id: string): void => {
+    const clipboard = navigator.clipboard;
+    if (clipboard === undefined) return;
+    void clipboard.writeText(id).then(() => {
+      setCopiedId(id);
+      if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => { setCopiedId(undefined); }, 1200);
+    }).catch(() => undefined);
+  };
+
   const clearFilters = (): void => { onFilters({}); };
-  const activeFilters = keys.some((key) => filters[key] !== undefined && filters[key] !== '');
+  const activeFilters = (filters.query !== undefined && filters.query.trim() !== '')
+    || keys.some((key) => filters[key] !== undefined && filters[key] !== '');
   const scopedEmpty = scopedRows.length === 0;
+  const scopedAccountCount = visibleAccountIds === undefined
+    ? view.accounts.length
+    : view.accounts.filter((account) => visibleAccountIds.includes(account.accountId)).length;
+  const scopeActive = visibleAccountIds !== undefined && view.accounts.length > 0 && scopedAccountCount !== view.accounts.length;
+  const totalRows = kind === 'orders' ? view.orders.length : view.fills.length;
+  const scopedOut = scopedEmpty && totalRows > 0;
   const filteredEmpty = !scopedEmpty && rows.length === 0;
+  const emptyTitle = scopedOut
+    ? (kind === 'orders' ? t('executor.records.emptyScoped.orders') : t('executor.records.emptyScoped.fills'))
+    : scopedEmpty
+      ? (kind === 'orders' ? t('executor.records.empty.orders') : t('executor.records.empty.fills'))
+      : (kind === 'orders' ? t('executor.records.emptyFilter.orders') : t('executor.records.emptyFilter.fills'));
+  const emptyHint = scopedOut
+    ? t('executor.records.emptyScopedHint')
+    : scopedEmpty ? t('executor.records.emptyHint') : t('executor.records.emptyFilterHint');
 
   return (
     <section
@@ -281,106 +609,125 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
       onScroll={onScroll}
     >
       <div className="dsh-invest-executor-session-record-head">
-        <h2>{kind === 'orders' ? t('executor.records.title.orders') : t('executor.records.title.fills')}</h2>
-        <span data-record-count>{t('executor.records.count', { count: rows.length })}</span>
-        {hasMore ? <span className="dsh-invest-executor-session-record-progress" data-record-progress>{t('executor.records.progress', { count: visible.length })}</span> : null}
-        <div className="dsh-invest-executor-session-filters">
-          {keys.map((key) => (
-            <Menu
-              key={key}
-              open={open === key}
-              portal
-              align="end"
-              listClassName="dsh-invest-executor-session-filter-menu"
-              anchor={(
-                <button
-                  className="dsh-invest-executor-session-filter"
-                  type="button"
-                  data-filter={key}
-                  data-filter-active={filters[key] !== undefined && filters[key] !== '' ? 'true' : undefined}
-                  aria-expanded={open === key}
-                  aria-haspopup="menu"
-                  onClick={() => setOpen(open === key ? undefined : key)}
-                >
-                  <span>{FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key])}</span>
-                  <b>{displayValue(t, key, filters[key], view)}</b>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                </button>
-              )}
-              onClose={() => setOpen(undefined)}
-            >
-              <div className="dsh-invest-executor-session-menu-body" role="group" aria-label={t('executor.records.filter.menu', { label: FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key]) })}>
-                <div className="dsh-invest-executor-session-menu-title">
-                  <span>{FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key])}</span>
-                  <small>{kind === 'orders' ? t('executor.records.title.orders') : t('executor.records.title.fills')}</small>
-                </div>
-                <button
-                  className="dsh-invest-executor-session-filter-option"
-                  type="button"
-                  data-filter-option=""
-                  data-selected={filters[key] === undefined || filters[key] === '' ? 'true' : undefined}
-                  aria-pressed={filters[key] === undefined || filters[key] === ''}
-                  onClick={() => { onFilters({ ...filters, [key]: '' }); setOpen(undefined); }}
-                >
-                  {t('executor.records.all')}
-                </button>
-                {filterOptionsOf(t, key, scopedRows, view).map((option) => (
+        <div className="dsh-invest-executor-session-record-head-main">
+          <h2>{kind === 'orders' ? t('executor.records.title.orders') : t('executor.records.title.fills')}</h2>
+          <span data-record-count>{t('executor.records.count', { count: rows.length })}</span>
+          {hasMore ? <span className="dsh-invest-executor-session-record-progress" data-record-progress>{t('executor.records.progress', { count: visible.length })}</span> : null}
+          {scopeActive ? (
+            <span className="dsh-invest-executor-session-record-scope" data-record-scope>
+              {t('executor.records.scope', { visible: scopedAccountCount, total: view.accounts.length })}
+            </span>
+          ) : null}
+          <label className="dsh-invest-executor-session-record-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input
+              type="search"
+              data-record-search
+              value={filters.query ?? ''}
+              aria-label={t('executor.records.search.label')}
+              placeholder={t('executor.records.search.placeholder')}
+              onChange={(event) => { onFilters({ ...filters, query: event.target.value }); }}
+            />
+          </label>
+        </div>
+        <div className="dsh-invest-executor-session-record-head-filters">
+          <div className="dsh-invest-executor-session-filters">
+            {keys.map((key) => (
+              <Menu
+                key={key}
+                open={open === key}
+                portal
+                align="end"
+                listClassName="dsh-invest-executor-session-filter-menu"
+                anchor={(
                   <button
-                    key={option.value}
+                    className="dsh-invest-executor-session-filter"
+                    type="button"
+                    data-filter={key}
+                    data-filter-active={filters[key] !== undefined && filters[key] !== '' ? 'true' : undefined}
+                    aria-expanded={open === key}
+                    aria-haspopup="menu"
+                    onClick={() => setOpen(open === key ? undefined : key)}
+                  >
+                    <span>{FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key])}</span>
+                    <b>{displayValue(t, key, filters[key], view)}</b>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
+                )}
+                onClose={() => setOpen(undefined)}
+              >
+                <div className="dsh-invest-executor-session-menu-body" role="group" aria-label={t('executor.records.filter.menu', { label: FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key]) })}>
+                  <div className="dsh-invest-executor-session-menu-title">
+                    <span>{FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key])}</span>
+                    <small>{kind === 'orders' ? t('executor.records.title.orders') : t('executor.records.title.fills')}</small>
+                  </div>
+                  <button
                     className="dsh-invest-executor-session-filter-option"
                     type="button"
-                    data-filter-option={option.value}
-                    data-selected={filters[key] === option.value ? 'true' : undefined}
-                    aria-pressed={filters[key] === option.value}
-                    onClick={() => { onFilters({ ...filters, [key]: option.value }); setOpen(undefined); }}
+                    role="menuitem"
+                    data-filter-option=""
+                    data-selected={filters[key] === undefined || filters[key] === '' ? 'true' : undefined}
+                    aria-pressed={filters[key] === undefined || filters[key] === ''}
+                    onClick={() => { onFilters({ ...filters, [key]: '' }); setOpen(undefined); }}
                   >
-                    {option.label}
+                    {t('executor.records.all')}
                   </button>
-                ))}
-              </div>
-            </Menu>
-          ))}
-          {activeFilters ? (
-            <button className="dsh-invest-executor-session-filter-clear" type="button" data-filter-clear onClick={clearFilters}>{t('executor.records.clear')}</button>
-          ) : null}
+                  {(filterOptions[key] ?? []).map((option) => (
+                    <button
+                      key={option.value}
+                      className="dsh-invest-executor-session-filter-option"
+                      type="button"
+                      role="menuitem"
+                      data-filter-option={option.value}
+                      data-selected={filters[key] === option.value ? 'true' : undefined}
+                      aria-pressed={filters[key] === option.value}
+                      onClick={() => { onFilters({ ...filters, [key]: option.value }); setOpen(undefined); }}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </Menu>
+            ))}
+            {activeFilters ? (
+              <button className="dsh-invest-executor-session-filter-clear" type="button" data-filter-clear onClick={clearFilters}>{t('executor.records.clear')}</button>
+            ) : null}
+          </div>
         </div>
       </div>
       {rows.length === 0 ? (
         <div className="dsh-invest-executor-session-record-empty" data-record-empty>
-          <b>{scopedEmpty ? (kind === 'orders' ? t('executor.records.empty.orders') : t('executor.records.empty.fills')) : (kind === 'orders' ? t('executor.records.emptyFilter.orders') : t('executor.records.emptyFilter.fills'))}</b>
-          <span>{scopedEmpty ? t('executor.records.emptyHint') : t('executor.records.emptyFilterHint')}</span>
+          <b>{emptyTitle}</b>
+          <span>{emptyHint}</span>
           {filteredEmpty ? <button className="dsh-invest-executor-session-record-empty-action" type="button" data-record-clear onClick={clearFilters}>{t('executor.records.clearFilters')}</button> : null}
         </div>
       ) : null}
       <div className="dsh-invest-executor-session-record-list">
-        {visible.map((row) => {
-          const executor = view.executors.find((entry) => entry.executorId === row.executorId);
-          const orderCard = 'clientOrderId' in row ? executorOrderCard({ t, view, order: row }) : undefined;
-          return (
-            <div
-              key={'clientOrderId' in row ? `order:${row.clientOrderId}` : `fill:${row.fillId}`}
-              className="dsh-invest-executor-session-record-row"
-              data-record-row
-              data-record-id={'clientOrderId' in row ? row.clientOrderId : row.fillId}
-              data-record-custom={orderCard === undefined ? undefined : true}
-            >
-              {orderCard ?? (
-                <>
-                  <span className="dsh-invest-executor-session-venue" aria-hidden="true">{(executor === undefined ? executorName(row.executorId) : executorName(executor.pluginId)).slice(0, 1)}</span>
-                  <span className="dsh-invest-executor-session-record-main">
-                    <b>{recordTitleOf(t, row)}</b>
-                    <span>{rowDetailOf(t, row, view)}</span>
-                  </span>
-                  {'clientOrderId' in row ? (
-                    <span className="dsh-invest-executor-session-record-status" data-order-status={row.status}>{orderStatusLabel(t, row.status)}</span>
-                  ) : (
-                    <span className="dsh-invest-executor-session-record-status" data-fill-source={row.source}>{fillSourceLabel(t, row.source)}</span>
-                  )}
-                </>
-              )}
+        {groups.map((group) => (
+          <div key={group.key} className="dsh-invest-executor-session-record-day" data-record-day={group.key}>
+            <div className="dsh-invest-executor-session-record-day-head">
+              <span>{group.label}</span>
+              <b>{t('executor.records.count', { count: group.rows.length })}</b>
             </div>
-          );
-        })}
+            {group.rows.map((row) => {
+              const id = 'clientOrderId' in row ? row.clientOrderId : row.fillId;
+              return (
+                <RecordRow
+                  key={id}
+                  t={t}
+                  view={view}
+                  kind={kind}
+                  row={row}
+                  index={indexById.get(id) ?? 0}
+                  expanded={expandedId === id}
+                  copied={copiedId === id}
+                  onToggle={() => setExpandedId((current) => current === id ? undefined : id)}
+                  onCopy={() => copyId(id)}
+                />
+              );
+            })}
+          </div>
+        ))}
       </div>
       {rows.length === 0 ? null : hasMore ? (
         <div className="dsh-invest-executor-session-record-more" data-record-more role="status">
