@@ -1031,6 +1031,8 @@
   .followup-inline[data-state="offline"] .fu-agent { color: var(--rose); }
   .followup-inline[data-state="retrying"] .fu-agent { color: var(--amber); }
   .fu-countdown { color: var(--amber); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+  .fu-elapsed { color: var(--ink-2); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+  .fu-elapsed b { color: var(--blue); font: 600 10px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
   .fu-notice { margin-top: 6px; padding: 4px 6px; border-radius: 4px; background: var(--surface-2); color: var(--ink-3); font-size: 9.5px; line-height: 1.5; }
   .fu-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
   .fu-actions button { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-2); font-size: 10px; cursor: pointer; }
@@ -1243,8 +1245,8 @@
         </div>
       </div>
       <ul class="mobile-list">
-        <li>Agent 处理中：查看 Agent 会话 / 手动接管；5 秒后 Agent 自动解决。</li>
-        <li>手动接管：通知 Agent，回绝其处理方案；切到「需要你决定」。</li>
+        <li>Agent 处理中：卡片显示「于 11:20:44 接管」和「已处理 00:05」；动作是查看 Agent 会话 / 手动接管；5 秒后自动解决。</li>
+        <li>手动接管：卡片显示「你于 11:20:46 接管」；通知 Agent，回绝其处理方案；切到「需要你决定」。</li>
         <li>需要你决定：采纳 / 忽略 / 重试 / 拉闸 / 平仓；不显示 Agent 处理中。</li>
         <li>系统重试中：拉闸 / 平仓；不显示采纳 / 忽略。</li>
         <li>Agent 离线：手动选项；不显示查看 Agent 会话。</li>
@@ -1344,7 +1346,7 @@
       <div class="case-row"><b>对账失败</b><span>reconcile/failed · inject/failed · kill-switch · turn error</span><span>定时对账 → 对账卡内系统重试中（拉闸/平仓）+ 两条失败日志</span><span>下单禁用；对账警告；仓位可能过期</span></div>
       <div class="case-row"><b>停止与撤单</b><span>session stopped · order/canceled · approval/withdrawn · final reconcile · late fill</span><span>操作者停止 → 撤单/撤回/终局对账/迟到成交日志</span><span>只读；挂单 0</span></div>
       <div class="case-row"><b>外部成交</b><span>reconcile/drift adopt · external fill</span><span>对账发现外部成交 → 一条采纳日志 + “查看持仓”</span><span>ETH 1.20 → 0.80；敞口更新</span></div>
-      <div class="case-row"><b>Agent 交接</b><span>对账差异 · handoff · agent replied · proposed</span><span>对账卡内 Agent 处理中（5 秒后自动解决，演示压缩）→ 查看 Agent 会话/手动接管（通知并回绝 Agent）→ 采纳/让 Agent 执行 → 回写日志</span><span>持仓等待结果；Agent 动作走风控/审批</span></div>
+      <div class="case-row"><b>Agent 交接</b><span>对账差异 · handoff · agent replied · proposed</span><span>对账卡内 Agent 处理中（接管时间 + 已处理计时；5 秒后自动解决，演示压缩）→ 查看 Agent 会话/手动接管（通知并回绝 Agent）→ 采纳/让 Agent 执行 → 回写日志</span><span>持仓等待结果；Agent 动作走风控/审批</span></div>
       <div class="case-row"><b>Agent 离线</b><span>inject/failed · handoff failed</span><span>对账卡内 Agent 离线 → 手动选项</span><span>不阻塞；可手动采纳/忽略/拉闸/平仓</span></div>
       <div class="case-row"><b>执行器失败</b><span>session failed · final reconcile failed</span><span>连接中断 → 失败日志 + 终局对账失败</span><span>只读；仓位与权益过期</span></div>
       <p class="split-note">10 个 case 覆盖日志里需要人看/决策的形态；市场、调度、触发、订阅、账户投影等 P2–P3 状态留在状态表与 dock，不进入日志。</p>
@@ -1524,7 +1526,7 @@
         diff: [['本地', '1.20 ETH'], ['交易所', '0.80 ETH']],
         detail: [['外部单号', '842-ext-2'], ['决策', 'escalate'], ['未决', 'true']],
       },
-      followup: { id: 't3-drift', state: 'assigned', title: '外部卖出 0.4 ETH', agent: 'Agent 已接管', sla: 'SLA 60 秒', attempt: '尝试 1 / 3', diffText: '本地 1.20 / 交易所 0.80', time: '10:03:30', agentAvailable: true },
+      followup: { id: 't3-drift', state: 'assigned', title: '外部卖出 0.4 ETH', agent: 'Agent 处理中', sla: 'SLA 60 秒', attempt: '尝试 1 / 3', diffText: '本地 1.20 / 交易所 0.80', time: '10:03:30', agentAvailable: true },
       system: {
         counts: '对账 2 次，行情 3 次，投递 1 次，时钟 1 次，连接 1 次',
         rows: [
@@ -1595,12 +1597,12 @@
       entity: 'Agent 交互', count: '14 个状态', note: 'Agent 会话是独立 surface；日志的对账卡内直接显示处理者和动作。不是 69 个事件类型；Agent 的动作仍走风控/审批。',
       rows: [
         ['handoff requested', 'inject / UI', 'P0', '操作事件 + 对账卡内交接', '全/操/操'],
-        ['assigned', 'agent session', 'P1', '对账卡内：Agent 处理中', '全/全/全'],
+        ['assigned', 'agent session', 'P1', '对账卡内：Agent 处理中 + 计时', '全/全/全'],
         ['awaiting-human', 'SLA 到期 / 手动接管', 'P0', '对账卡内：需要你决定', '全/全/全'],
-        ['manual-takeover', 'UI', 'P0', '操作事件 + 人工选项', '全/操/操'],
+        ['manual-takeover', 'UI', 'P0', '操作事件 + 接管时间 + 人工选项', '全/操/操'],
         ['takeover-notified', 'inject / Agent 会话', 'P0', '通知 Agent + 回绝方案', '全/操/隐'],
         ['auto-resolved', 'Agent 自动采纳', 'P1', '策略结果 + dock', '全/收/隐'],
-        ['processing', 'agent session', 'P1', '对账卡内状态', '全/全/全'],
+        ['processing', 'agent session', 'P1', '对账卡内：计时 + 状态', '全/全/全'],
         ['replied', 'agent session', 'P1', 'Agent 建议卡', '全/全/全'],
         ['proposed', 'agent session', 'P0', 'Agent 建议 + 采纳/执行', '全/全/全'],
         ['accepted', 'approval/action', 'P1', '操作事件 + 对账解决', '全/操/隐'],
@@ -1655,7 +1657,7 @@
         ['finished', 'reconcile/finished', 'P2', '系统摘要', '摘/摘/隐'],
         ['failed · retryable=true', 'reconcile/failed retryable', 'P1', '警告日志行', '全/服/隐'],
         ['failed · retryable=false', 'reconcile/failed', 'P0', '异常服务', '全/服/服'],
-        ['assigned · Agent 接管', 'reconcile/drift escalate + inject', 'P0', '对账卡内：Agent 处理中', '全/全/全'],
+        ['assigned · Agent 接管', 'reconcile/drift escalate + inject', 'P0', '对账卡内：Agent 处理中 + 计时', '全/全/全'],
         ['awaiting-human', 'SLA 到期 / Agent 无法处理', 'P0', '对账卡内：需要你决定', '全/全/全'],
         ['auto-adopt', 'Agent 采纳外部', 'P1', '策略结果 + 日志', '全/收/隐'],
         ['human-adopt / ignore', '操作者决策', 'P1', '操作事件 + 对账解决', '全/操/隐'],
@@ -1984,7 +1986,7 @@
           diff: [['本地', '1.20 ETH'], ['交易所', '0.80 ETH']], followUp: 'Agent 已接管 · SLA 60 秒', time: '11:20:44',
           detail: [['外部单号', '842-ext-3'], ['决策', 'escalate'], ['未决', 'true']],
         },
-        followup: { id: 'ag-1', state: 'assigned', simulate: 5, title: '外部卖出 0.4 ETH', agent: 'Agent 已接管', sla: 'SLA 60 秒', attempt: '尝试 1 / 3', diffText: '本地 1.20 / 交易所 0.80', time: '11:20:44', agentAvailable: true },
+        followup: { id: 'ag-1', state: 'assigned', simulate: 5, title: '外部卖出 0.4 ETH', agent: 'Agent 处理中', sla: 'SLA 60 秒', attempt: '尝试 1 / 3', diffText: '本地 1.20 / 交易所 0.80', time: '11:20:44', agentAvailable: true },
         services: [{ tone: 'ok', text: '已把对账上下文交给 Agent', time: '11:20:44' }],
         system: { counts: '对账 1 次，投递 1 次，行情 2 次', rows: [['11:20:43', 'reconcile/drift escalate', '外部成交'], ['11:20:44', 'inject/delivered', '已送达']] },
       }],
@@ -2052,6 +2054,9 @@
     followupChoice: {},
     agentNotified: {},
     agentDeclined: {},
+    agentElapsed: {},
+    agentTakeoverAt: {},
+    agentResolvedAt: {},
     agentOpenId: null,
     dockOpen: false,
     dockTab: 'positions',
@@ -2071,6 +2076,20 @@
     const safe = Math.max(0, Math.round(seconds));
     return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
   };
+  const formatElapsed = (seconds) => {
+    const safe = Math.max(0, Math.floor(seconds));
+    return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
+  };
+  const clockSeconds = (text) => {
+    const [hours, minutes, seconds] = text.split(':').map(Number);
+    return hours * 3600 + minutes * 60 + seconds;
+  };
+  const formatClock = (seconds) => {
+    const safe = Math.max(0, Math.floor(seconds)) % 86400;
+    return `${String(Math.floor(safe / 3600)).padStart(2, '0')}:${String(Math.floor((safe % 3600) / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
+  };
+  const elapsedOf = (id) => state.agentElapsed[id] === undefined ? 0 : Math.max(0, Math.floor((Date.now() - state.agentElapsed[id]) / 1000));
+  const mockNow = (followup) => formatClock(clockSeconds(followup.time) + elapsedOf(followup.id));
   const liveElapsed = () => Math.max(0, Math.floor((Date.now() - state.liveStart) / 1000));
   const turnById = (id) => TURNS.find((turn) => turn.id === id);
   const approvalOf = (turn) => turn.approval === undefined
@@ -2222,24 +2241,26 @@
     const followup = turn.followup;
     if (followup === undefined) return '';
     const phase = state.followupChoice[followup.id] !== undefined ? 'done' : (state.followupState[followup.id] || followup.state || 'awaiting');
+    const elapsed = elapsedOf(followup.id);
+    const takeoverAt = state.agentTakeoverAt[followup.id] || followup.time;
     const statusText = phase === 'assigned'
-      ? `<span class="fu-agent">${esc(followup.agent)}</span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
+      ? `<span class="fu-agent">${esc(followup.agent)}</span><span>于 ${esc(followup.time)} 接管</span><span class="fu-elapsed">已处理 <b data-agent-elapsed="${followup.id}">${formatElapsed(elapsed)}</b></span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
       : phase === 'offline'
         ? `<span class="fu-agent">Agent 离线</span><span>${esc(followup.sla)}</span>`
         : phase === 'retrying'
           ? `<span class="fu-agent">系统重试中</span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
           : phase === 'done'
             ? '<span class="fu-agent">已处理</span>'
-            : '<span class="fu-agent">需要你决定</span><span>人工接管</span>';
+            : `<span class="fu-agent">需要你决定</span><span>你于 ${esc(takeoverAt)} 接管</span>`;
     const countdown = followup.simulate !== undefined && phase === 'assigned' ? '<span class="fu-countdown"><b data-agent-countdown>5s</b> 后回报</span>' : '';
     const status = `<div class="fu-status">${statusText}${countdown}</div>`;
     const takeoverRecord = state.agentNotified[followup.id] === true
-      ? `${renderOperator({ verb: '手动接管', target: followup.title, tone: 'warn', time: followup.time, fields: [['处理', '回绝 Agent 方案'], ['通知', 'Agent 已收到']] })}<div class="fu-notice">已通知 Agent：由你接管 · 已回绝其处理方案</div>`
+      ? `${renderOperator({ verb: '手动接管', target: followup.title, tone: 'warn', time: state.agentTakeoverAt[followup.id] || followup.time, fields: [['处理', '回绝 Agent 方案'], ['通知', 'Agent 已收到']] })}<div class="fu-notice">你于 ${esc(state.agentTakeoverAt[followup.id] || followup.time)} 接管 · 已通知 Agent · 已回绝其处理方案</div>`
       : '';
     const choice = state.followupChoice[followup.id];
     if (choice === 'agent-auto') {
       return `<div class="followup-inline" data-state="done">${status}
-        ${renderPolicyResult({ label: 'Agent 已自动解决', title: followup.title, line: '已采纳外部成交 0.4 ETH', time: followup.time, tone: 'ok', dockAction: { label: '查看持仓', tab: 'positions' } })}
+        ${renderPolicyResult({ label: 'Agent 已自动解决', title: followup.title, line: '已采纳外部成交 0.4 ETH', time: state.agentResolvedAt[followup.id] || followup.time, tone: 'ok', dockAction: { label: '查看持仓', tab: 'positions' } })}
       </div>`;
     }
     if (choice !== undefined) {
@@ -2247,8 +2268,8 @@
       const label = labels[choice] || choice;
       const resolved = choice === 'retry' ? '已提交重试' : choice === 'halt' ? '已拉闸' : choice === 'flatten' ? '已平仓' : choice === 'agent-exec' ? 'Agent 执行中' : '对账已解决';
       return `<div class="followup-inline" data-state="done">${status}${takeoverRecord}
-        ${renderOperator({ verb: label, target: followup.title, tone: choice === 'halt' ? 'bad' : choice === 'retry' ? 'warn' : 'ok', time: followup.time, fields: [['差异', followup.diffText], ['处理', label]] })}
-        ${renderPolicyResult({ label: resolved, title: followup.title, line: choice === 'retry' ? '等待下一次对账' : '差异已关闭', time: followup.time, tone: choice === 'halt' ? 'bad' : 'ok', dockAction: choice === 'retry' || choice === 'agent-exec' ? undefined : { label: '查看持仓', tab: 'positions' } })}
+        ${renderOperator({ verb: label, target: followup.title, tone: choice === 'halt' ? 'bad' : choice === 'retry' ? 'warn' : 'ok', time: mockNow(followup), fields: [['差异', followup.diffText], ['处理', label]] })}
+        ${renderPolicyResult({ label: resolved, title: followup.title, line: choice === 'retry' ? '等待下一次对账' : '差异已关闭', time: mockNow(followup), tone: choice === 'halt' ? 'bad' : 'ok', dockAction: choice === 'retry' || choice === 'agent-exec' ? undefined : { label: '查看持仓', tab: 'positions' } })}
       </div>`;
     }
     if (phase === 'assigned') {
@@ -2524,6 +2545,7 @@
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     startAgentDemo();
+    primeAgentElapsed();
   };
 
   const clearAgentDemo = () => {
@@ -2536,6 +2558,7 @@
   const resolveAgentAuto = (followup) => {
     if (state.followupChoice[followup.id] !== undefined) return;
     if ((state.followupState[followup.id] || followup.state || 'awaiting') !== 'assigned') return;
+    state.agentResolvedAt[followup.id] = mockNow(followup);
     state.followupChoice[followup.id] = 'agent-auto';
     applyDockResolution(followup, 'adopt');
     closeAgent();
@@ -2549,6 +2572,7 @@
     const followup = turn.followup;
     if (state.followupChoice[followup.id] !== undefined) return;
     if ((state.followupState[followup.id] || followup.state || 'awaiting') !== 'assigned') return;
+    if (state.agentElapsed[followup.id] === undefined) state.agentElapsed[followup.id] = Date.now();
     agentDeadline = Date.now() + followup.simulate * 1000;
     const update = () => {
       const left = Math.max(0, Math.ceil((agentDeadline - Date.now()) / 1000));
@@ -2560,6 +2584,16 @@
     };
     update();
     agentTimer = setInterval(update, 250);
+  };
+
+  const primeAgentElapsed = () => {
+    for (const turn of TURNS) {
+      const followup = turn.followup;
+      if (followup === undefined) continue;
+      if (state.followupChoice[followup.id] !== undefined) continue;
+      if ((state.followupState[followup.id] || followup.state || 'awaiting') !== 'assigned') continue;
+      if (state.agentElapsed[followup.id] === undefined) state.agentElapsed[followup.id] = Date.now();
+    }
   };
 
   const appendAgentMessage = (role, text) => {
@@ -2716,6 +2750,8 @@
     const followupTakeover = target.closest('[data-followup-takeover]');
     if (followupTakeover instanceof HTMLElement) {
       const id = followupTakeover.dataset.followupTakeover;
+      const turn = TURNS.find((entry) => entry.followup !== undefined && entry.followup.id === id);
+      if (turn !== undefined) state.agentTakeoverAt[id] = mockNow(turn.followup);
       clearAgentDemo();
       state.followupState[id] = 'awaiting';
       state.agentNotified[id] = true;
@@ -2859,7 +2895,13 @@
   }, 1000);
 
   render();
+  primeAgentElapsed();
   renderCoverage();
+  setInterval(() => {
+    for (const element of document.querySelectorAll('[data-agent-elapsed]')) {
+      element.textContent = formatElapsed(elapsedOf(element.dataset.agentElapsed));
+    }
+  }, 1000);
 })();
 </script>
 </body>
