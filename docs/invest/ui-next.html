@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>执行会话 · 对话页设计</title>
+<title>执行会话 · 运行日志设计</title>
 <style>
   :root {
     color-scheme: light;
@@ -784,7 +784,7 @@
     .case-row b { margin-bottom: 1px; }
     .case-row > span::before { color: var(--ink-4); font-size: 9.5px; }
     .case-row > span:nth-of-type(1)::before { content: '覆盖：'; }
-    .case-row > span:nth-of-type(2)::before { content: '对话：'; }
+    .case-row > span:nth-of-type(2)::before { content: '日志：'; }
     .case-row > span:nth-of-type(3)::before { content: 'dock：'; }
   }
   .coverage-legend .prio { flex: none; }
@@ -902,6 +902,93 @@
     .icon-btn,
     .theme-seg button { transition: none; }
   }
+
+  /* ── run log (executor session) ───────────────────────── */
+  .chat { background: var(--bg); background-image: none; }
+  .msg-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; margin: 14px 0; align-items: start; }
+  .msg-avatar { width: 26px; height: 26px; border-radius: 8px; font-size: 10.5px; margin-top: 0; box-shadow: none; }
+  .msg-stack { max-width: 100%; width: 100%; }
+  .msg-stack--keyboard { max-width: 100%; width: 100%; }
+  .sender { margin: 0 0 4px; font-size: 10px; font-weight: 600; letter-spacing: .03em; }
+  .bubble {
+    width: 100%; max-width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: none;
+  }
+  .bubble--in, .bubble--out { max-width: 100%; border-radius: 10px; background: var(--surface); color: var(--ink); }
+  .bubble-text { font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
+  .headline { font-size: 13.5px; }
+  .bubble-time { justify-content: flex-start; }
+  .control-card { border-color: var(--line); }
+
+  .date-pill { align-self: flex-start; margin: 4px 0 4px 36px; padding: 0; border: 0; background: none; color: var(--ink-4); font-size: 10px; }
+  .log-event { display: grid; grid-template-columns: 56px 10px minmax(0, 1fr); gap: 6px; align-items: baseline; padding: 3px 0 3px 36px; color: var(--ink-3); font-size: 10.5px; line-height: 1.5; }
+  .log-time { color: var(--ink-4); font: 9px/1.5 var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+  .log-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); align-self: center; }
+  .log-event[data-tone="warn"] .log-dot { background: var(--amber); }
+  .log-event[data-tone="bad"] .log-dot { background: var(--rose); }
+  .log-event[data-tone="muted"] .log-dot { background: var(--ink-4); }
+  .log-text { min-width: 0; overflow-wrap: anywhere; }
+
+  .turn-head { margin: 30px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .turn-head-top { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+  .turn-index { color: var(--ink-4); font: 600 10px/1.4 var(--mono); }
+  .turn-title { color: var(--ink); font-size: 11.5px; font-weight: 600; }
+  .turn-time { color: var(--ink-4); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .turn-status { margin-left: auto; font-size: 9.5px; color: var(--ink-3); }
+  .turn-status[data-tone="ok"] { color: var(--green); }
+  .turn-status[data-tone="warn"] { color: var(--amber); }
+  .turn-status[data-tone="bad"] { color: var(--rose); }
+  .turn-status[data-tone="muted"] { color: var(--ink-4); }
+  .turn-trigger { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 6px; color: var(--ink-3); font-size: 10.5px; }
+  .trigger-label { padding: 1px 5px; border: 1px solid var(--blue); border-radius: 3px; color: var(--blue); font-size: 8.5px; font-weight: 600; letter-spacing: .04em; }
+  .turn-trigger small { color: var(--ink-4); font-size: 9.5px; }
+
+  .operator-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; margin: 10px 0; }
+  .op-avatar { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: var(--blue); color: #fff; font-size: 10.5px; font-weight: 600; }
+  .op-card { padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line)); border-left: 2px solid var(--blue); border-radius: 8px; background: var(--blue-soft); }
+  .op-card[data-tone="warn"] { border-color: color-mix(in srgb, var(--amber) 26%, var(--line)); border-left-color: var(--amber); background: var(--amber-soft); }
+  .op-card[data-tone="bad"] { border-color: color-mix(in srgb, var(--rose) 26%, var(--line)); border-left-color: var(--rose); background: var(--rose-soft); }
+  .op-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .op-verb { color: var(--blue); font-size: 10.5px; font-weight: 600; }
+  .op-card[data-tone="warn"] .op-verb { color: var(--amber); }
+  .op-card[data-tone="bad"] .op-verb { color: var(--rose); }
+  .op-target { color: var(--ink); font-size: 11.5px; font-weight: 600; }
+  .op-head time { margin-left: auto; color: var(--ink-4); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+  .op-fields { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; color: var(--ink-3); font-size: 10px; }
+  .op-fields b { margin-right: 3px; color: var(--ink-4); font-weight: 500; }
+
+  .policy-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; align-items: start; margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-left: 2px solid var(--amber); border-radius: 8px; background: var(--surface-2); }
+  .policy-row[data-tone="bad"] { border-left-color: var(--rose); }
+  .policy-icon { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: var(--amber-soft); color: var(--amber); font-size: 10px; font-weight: 600; }
+  .policy-copy { min-width: 0; display: grid; gap: 2px; }
+  .policy-copy b { color: var(--ink); font-size: 10.5px; font-weight: 600; }
+  .policy-copy span { color: var(--ink-3); font-size: 10px; line-height: 1.5; }
+  .policy-row time { color: var(--ink-4); font-size: 9.5px; }
+
+  .running-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 12px 0; color: var(--ink-3); font-size: 10.5px; }
+  .run-pulse { width: 7px; height: 7px; margin-left: 10px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue) 45%, transparent); animation: runpulse 1.5s infinite; }
+  .running-row time { color: var(--ink-4); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+  @keyframes runpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue) 45%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+  .system-wrap { width: 100%; max-width: none; align-self: stretch; margin: 10px 0 0; }
+  .system-pill { width: 100%; justify-content: flex-start; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+
+  @container (max-width: 640px) {
+    .msg-row, .operator-row { grid-template-columns: 22px minmax(0, 1fr); gap: 8px; }
+    .msg-avatar, .op-avatar { width: 22px; height: 22px; border-radius: 6px; font-size: 9.5px; margin-top: 0; }
+    .bubble { padding: 9px 10px; }
+    .headline { font-size: 13px; }
+    .bubble-text { font-size: 12px; }
+    .turn-head { margin-top: 24px; }
+    .log-event { grid-template-columns: 48px 8px minmax(0, 1fr); padding-left: 30px; }
+    .date-pill { margin-left: 30px; }
+    .op-head time { flex-basis: 100%; margin-left: 0; }
+  }
 </style>
 </head>
 <body>
@@ -917,16 +1004,16 @@
         <p><span class="live-dot" aria-hidden="true"></span><span>运行中</span><span class="sub-sep">·</span><span>4 个执行器</span><span class="hide-xs"> · 4 个账户</span></p>
       </div>
       <div class="head-actions">
-        <button class="icon-btn" type="button" aria-label="搜索">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+        <button class="icon-btn" type="button" aria-label="停止会话">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
         </button>
-        <button class="icon-btn" type="button" aria-label="更多">
+        <button class="icon-btn" type="button" aria-label="运行设置">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
         </button>
       </div>
     </div>
     <div class="chat-tabs">
-      <div class="tabs" id="mode-control" role="tablist" aria-label="对话显示模式">
+      <div class="tabs" id="mode-control" role="tablist" aria-label="日志显示模式">
         <button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-mode="detailed">详细</button>
         <button class="tab" type="button" role="tab" aria-selected="true" tabindex="0" data-mode="balanced">平衡</button>
         <button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-mode="compact">精简</button>
@@ -993,45 +1080,44 @@
 
 <section class="spec">
   <div class="spec-panel">
-    <h2>对话页重设计：Telegram 式消息流，结果优先</h2>
-    <p class="spec-intro">这一稿先做取舍：对话只回答四个问题——我要求了什么、Agent 做了什么、结果是什么、哪里需要我。持仓、挂单、手动下单在底部 dock，不重复进 chat；其余过程收进每轮末尾的一行系统摘要。</p>
+    <h2>执行会话页：运行日志与操作介入</h2>
+    <p class="spec-intro">执行会话由触发器驱动，执行器自己跑；人在运行日志里审计决策、在需要的地方介入。这里没有自然语言输入，也没有用户气泡。</p>
 
     <section class="spec-section">
-      <h3>为什么用 Telegram 的语言</h3>
-      <p>执行会话本来就是多方消息：你、执行器、审批、对账。Telegram 的消息类型正好一一对应，不需要发明新的卡片体系。</p>
+      <h3>执行会话与 Agent 会话</h3>
       <div class="mapping">
-        <div class="mapping-row"><b>右侧气泡</b><span>用户意图。默认只放原话；action 元信息只在详细模式。</span></div>
-        <div class="mapping-row"><b>左侧机器人气泡</b><span>执行器决策、审批请求、对账异常。带头像、名字、时间。</span></div>
-        <div class="mapping-row"><b>内联键盘</b><span>需要你做的事：批准/拒绝、去处理。按钮跟消息同宽。</span></div>
-        <div class="mapping-row"><b>服务消息</b><span>轮次边界、系统过程摘要。已解决的超时就近写进决策标题/正文。</span></div>
-        <div class="mapping-row"><b>置顶栏</b><span>会话级上下文：运行状态、tick、历史位置。</span></div>
-        <div class="mapping-row"><b>底部 dock</b><span>持仓 / 挂单 / 下单三页；账户与执行器筛选。它不是 chat 的输入栏，也不承载叙事。</span></div>
+        <div class="mapping-row"><b>Agent 会话</b><span>自然语言 prompt → 规划/工具调用 → 回答。人和 Agent 对话，输入框是主入口。</span></div>
+        <div class="mapping-row"><b>执行会话</b><span>触发器 → 执行器决策 → 风控/审批 → 订单/成交 → 对账。执行器自主推进，人只监督和介入。</span></div>
+        <div class="mapping-row"><b>本页目的</b><span>回答四件事：为什么跑、做了什么、结果是什么、哪里需要我。它是一份运行日志，交互以审计和介入为主。</span></div>
+        <div class="mapping-row"><b>人的动作</b><span>批准/拒绝、停止、调整风控、手动下单/撤单、平仓、重试对账、采纳/忽略差异。全部是结构化操作。</span></div>
       </div>
+      <p>操作者是结构化操作卡，执行器是决策卡，触发器单独标出。</p>
     </section>
 
     <section class="spec-section">
-      <h3>Chat 与底部 dock 的分工</h3>
+      <h3>运行日志与底部 dock 的分工</h3>
       <div class="split">
         <div class="split-col">
-          <h4>Chat · 叙事与决策</h4>
+          <h4>日志 · 审计与介入</h4>
           <ul>
-            <li>用户意图、执行器决策与结果</li>
-            <li>待审批；已决定的引用/回执</li>
+            <li>触发器：定时 / 价格 / 外部成交 / 手动</li>
+            <li>执行器决策与结果</li>
+            <li>待审批；已决定的操作事件</li>
             <li>未解决异常与差异</li>
-            <li>轮次边界、系统摘要</li>
+            <li>会话启停、系统摘要</li>
           </ul>
         </div>
         <div class="split-col split-col--dock">
           <h4>Dock · 实时状态与操作</h4>
           <ul>
             <li>权益、持仓、浮盈</li>
-            <li>挂单；撤单与改单</li>
+            <li>挂单；撤单</li>
             <li>手动下单、盘口</li>
             <li>账户 / 执行器筛选、审批角标</li>
           </ul>
         </div>
         <div class="split-col">
-          <h4>不进对话</h4>
+          <h4>不进日志</h4>
           <ul>
             <li>完整成交 / 订单历史（顶部页签）</li>
             <li>盘口明细（dock 内展开）</li>
@@ -1040,7 +1126,7 @@
           </ul>
         </div>
       </div>
-      <p class="split-note">审批在 chat 做，dock 的审批角标跳回 chat；手动下单在 dock，chat 的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，对话保持会话级；三档密度只改 chat，dock 始终完整。Dock 默认收起为 42px 的一条栏，点页签展开；持仓 / 挂单 / 下单三页，右侧是执行器选择器。</p>
+      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；持仓 / 挂单 / 下单三页，右侧是执行器选择器。</p>
     </section>
 
     <section class="spec-section">
@@ -1049,7 +1135,7 @@
         <div class="priority-col" data-p="1">
           <h4>P0 主信息</h4>
           <ul>
-            <li>用户原话</li>
+            <li>操作者介入（批准/拒绝/调整/停止）</li>
             <li>执行器决策与结果</li>
             <li>待审批</li>
             <li>未解决异常/差异</li>
@@ -1074,7 +1160,7 @@
           </ul>
         </div>
         <div class="priority-col" data-p="4">
-          <h4>P3 不进对话（dock/交易页）</h4>
+          <h4>P3 不进日志（dock/交易页）</h4>
           <ul>
             <li>link / trigger 生命周期</li>
             <li>title / strategy 变更</li>
@@ -1089,11 +1175,11 @@
     <section class="spec-section">
       <h3>一轮的结构</h3>
       <div class="flow">
-        <div class="step"><span class="step-num">1</span><div><b>轮次服务消息</b><span>只写边界：第几轮、时间、耗时、状态。不写计数。</span></div></div>
-        <div class="step"><span class="step-num">2</span><div><b>用户气泡</b><span>右侧，原话。action 元信息只在详细模式出现。</span></div></div>
-        <div class="step"><span class="step-num">3</span><div><b>执行器决策气泡</b><span>第一行就是结果句；下面一句理由；再下面是订单预览。动作与订单合并，不再出现两张卡。</span></div></div>
-        <div class="step"><span class="step-num">4</span><div><b>审批/异常气泡</b><span>只在需要人处理时出现。审批用内联键盘；“去处理”同样挂在消息下面。</span></div></div>
-        <div class="step"><span class="step-num">5</span><div><b>系统过程</b><span>一行服务摘要：对账 n 次，行情 n 次，投递 n 次。展开才看逐条。</span></div></div>
+        <div class="step"><span class="step-num">1</span><div><b>轮次头 + 触发器</b><span>第几轮、时间、耗时、状态，以及这轮为什么跑：定时 / 价格 / 外部成交 / 手动操作。</span></div></div>
+        <div class="step"><span class="step-num">2</span><div><b>操作事件</b><span>只在你介入时出现：批准、改价、停止、调整风控。结构化字段，不写原话。</span></div></div>
+        <div class="step"><span class="step-num">3</span><div><b>执行器决策卡</b><span>第一行是结果句；下一句理由；再下面是订单预览。执行器动作与订单合并成一张卡。</span></div></div>
+        <div class="step"><span class="step-num">4</span><div><b>控制卡</b><span>待审批、异常、对账差异只在需要人处理时出现；按钮挂在卡片下面。</span></div></div>
+        <div class="step"><span class="step-num">5</span><div><b>日志行 / 系统摘要</b><span>会话启停、撤单、终局对账、投递失败是一行日志；系统过程展开才看逐条。</span></div></div>
       </div>
     </section>
 
@@ -1103,11 +1189,12 @@
         <div>
           <h4>合并</h4>
           <ul>
-            <li>执行器动作 + 订单结果 → 一张决策气泡。</li>
-            <li>待审批 → 独立消息 + 内联键盘；已决定 → 决策气泡里的引用或一条回执。</li>
-            <li>已解决的超时 → 写进决策标题/正文，不再单独占一条消息。</li>
-            <li>对账差异 + Agent 跟进 → 一张异常气泡。</li>
-            <li>轮次开始/结束 → 一条服务消息。</li>
+            <li>执行器动作 + 订单结果 → 一张决策卡。</li>
+            <li>审批请求 → 控制卡 + 内联键盘；已决定 → 一条操作事件。</li>
+            <li>操作者动作 → 一条操作事件（结构化），不写原话。</li>
+            <li>已解决的超时 → 写进决策标题/正文或日志行。</li>
+            <li>对账差异 + Agent 跟进 → 一张控制卡。</li>
+            <li>轮次开始/结束 → 轮次头。</li>
           </ul>
         </div>
         <div>
@@ -1125,36 +1212,36 @@
 
     <section class="spec-section">
       <h3>场景 case</h3>
-      <p>顶部场景选择器是设计稿控件；真实页面里一个执行会话对应一条 chat 流，场景由会话状态自然产生。</p>
-      <div class="case-row case-row--head"><span>场景</span><span>覆盖状态</span><span>对话里出现</span><span>dock 行为</span></div>
-      <div class="case-row"><b>主路径</b><span>filled · ack · partial · pending approval · escalate · live</span><span>3 轮：成交、超时→对账补记、改价部分成交 + 待审批 + 外部差异</span><span>持仓 3 行、挂单 1 笔、审批角标 1</span></div>
-      <div class="case-row"><b>风控拒绝</b><span>risk/assess deny · 未下单</span><span>决策气泡 + 风控拒绝块 + “去下单页调整”</span><span>风控横幅；下单页可改数量</span></div>
-      <div class="case-row"><b>订单拒绝</b><span>order/rejected · post-only</span><span>订单预览“已拒绝” + “去下单页改市价”</span><span>无挂单；改市价票据</span></div>
-      <div class="case-row"><b>审批超时</b><span>approval timeout · 未下单</span><span>等待审批块 + 超时回执 + 手动兜底</span><span>无挂单；可手动提交</span></div>
-      <div class="case-row"><b>对账失败</b><span>reconcile/failed · inject/failed · kill-switch · turn error</span><span>异常气泡 + 重试 + 两条失败服务</span><span>下单禁用；对账警告；仓位可能过期</span></div>
-      <div class="case-row"><b>停止与撤单</b><span>session stopped · order/canceled · approval/withdrawn · final reconcile · late fill</span><span>停止决策 + 撤回回执 + 4 条服务</span><span>只读；挂单 0；撤单与终局对账</span></div>
-      <div class="case-row"><b>外部成交</b><span>reconcile/drift adopt · external fill</span><span>一条“已采纳外部成交”服务 + “查看持仓”</span><span>ETH 1.20 → 0.80；敞口更新</span></div>
-      <div class="case-row"><b>执行器失败</b><span>session failed · final reconcile failed</span><span>失败服务 + 终局对账失败</span><span>只读；仓位与权益过期</span></div>
-      <p class="split-note">8 个 case 覆盖 chat 里需要人看/决策的形态；市场、调度、触发、订阅、账户投影等 P2–P3 状态留在状态表与 dock，不进入 chat。</p>
+      <p>顶部场景选择器是设计稿控件；真实页面里一个执行会话对应一条运行日志，场景由会话状态自然产生。</p>
+      <div class="case-row case-row--head"><span>场景</span><span>覆盖状态</span><span>日志里出现</span><span>dock 行为</span></div>
+      <div class="case-row"><b>主路径</b><span>filled · ack · partial · pending approval · escalate · live</span><span>3 轮：定时 → 成交；价格 → 批准 → 超时补记；手动改价 → 部分成交 + 待审批 + 外部差异</span><span>持仓 3 行、挂单 1 笔、审批 1</span></div>
+      <div class="case-row"><b>风控拒绝</b><span>risk/assess deny · 未下单</span><span>定时 tick → 风控拒绝块；操作者调整单笔上限</span><span>风控横幅；下单页可改数量</span></div>
+      <div class="case-row"><b>订单拒绝</b><span>order/rejected · post-only</span><span>操作者从 dock 手动卖出 → 交易所拒绝</span><span>无挂单；改市价票据</span></div>
+      <div class="case-row"><b>审批超时</b><span>approval timeout · 未下单</span><span>价格触发 → 等待审批 → 超时自动拒绝；操作者可手动下单</span><span>无挂单；可手动提交</span></div>
+      <div class="case-row"><b>对账失败</b><span>reconcile/failed · inject/failed · kill-switch · turn error</span><span>定时对账 → 异常控制卡 + 重试；两条失败日志</span><span>下单禁用；对账警告；仓位可能过期</span></div>
+      <div class="case-row"><b>停止与撤单</b><span>session stopped · order/canceled · approval/withdrawn · final reconcile · late fill</span><span>操作者停止 → 撤单/撤回/终局对账/迟到成交日志</span><span>只读；挂单 0</span></div>
+      <div class="case-row"><b>外部成交</b><span>reconcile/drift adopt · external fill</span><span>对账发现外部成交 → 一条采纳日志 + “查看持仓”</span><span>ETH 1.20 → 0.80；敞口更新</span></div>
+      <div class="case-row"><b>执行器失败</b><span>session failed · final reconcile failed</span><span>连接中断 → 失败日志 + 终局对账失败</span><span>只读；仓位与权益过期</span></div>
+      <p class="split-note">8 个 case 覆盖日志里需要人看/决策的形态；市场、调度、触发、订阅、账户投影等 P2–P3 状态留在状态表与 dock，不进入日志。</p>
     </section>
 
     <section class="spec-section">
       <h3>三种模式</h3>
-      <p>三档只改 chat 的密度；dock 不随模式变化，始终保留完整持仓、挂单与下单票据。</p>
+      <p>三档只改运行日志的密度；dock 不随模式变化，始终保留完整持仓、挂单与下单票据。</p>
       <div class="modes">
         <div class="mode-col" data-mode="detailed">
           <h4>详细</h4>
           <ul>
-            <li>全部服务消息与系统逐条</li>
+            <li>全部日志行与系统逐条</li>
             <li>订单阶段、单号、来源</li>
             <li>审批/异常完整字段</li>
-            <li>用户 action 元信息</li>
+            <li>操作事件字段、动作 id</li>
           </ul>
         </div>
         <div class="mode-col" data-mode="balanced">
           <h4>平衡</h4>
           <ul>
-            <li>消息流 + 决策/订单合并</li>
+            <li>日志流 + 决策/订单合并</li>
             <li>审批/异常完整</li>
             <li>已解决事项写进决策标题/正文</li>
             <li>系统摘要收起</li>
@@ -1163,7 +1250,7 @@
         <div class="mode-col" data-mode="compact">
           <h4>精简</h4>
           <ul>
-            <li>轮次、用户、决策标题与结果</li>
+            <li>轮次、触发器、决策标题与结果</li>
             <li>待审批、未解决异常</li>
             <li>已解决事项写进决策标题</li>
             <li>不显示系统摘要</li>
@@ -1174,18 +1261,18 @@
 
     <section class="spec-section" id="coverage">
       <h3>状态机全集与信息优先级</h3>
-      <p>主对话只走一条主路径；其余分支在这里覆盖到状态级，不把 69 种状态塞进同一条对话。P0–P3 是信息层级，模式列说明每种状态在详细/平衡/精简里的落点。</p>
+      <p>主日志只走一条主路径；其余分支在这里覆盖到状态级，不把 69 种状态塞进同一条日志。P0–P3 是信息层级，模式列说明每种状态在详细/平衡/精简里的落点。</p>
       <div class="coverage-legend">
         <span class="prio" data-p="P0">P0</span><span class="mode-key">主信息</span>
         <span class="prio" data-p="P1">P1</span><span class="mode-key">次信息</span>
         <span class="prio" data-p="P2">P2</span><span class="mode-key">背景</span>
-        <span class="prio" data-p="P3">P3</span><span class="mode-key">不进对话</span>
-        <span class="mode-key">模式：全=详细全字段 / 预=平衡预览 / 标=精简标题或一行 / 服=服务消息 / 摘=系统摘要 / 隐=不显示</span>
+        <span class="prio" data-p="P3">P3</span><span class="mode-key">不进日志</span>
+        <span class="mode-key">模式：全=详细全字段 / 预=平衡预览 / 标=精简标题或一行 / 操=操作事件 / 服=日志行 / 摘=系统摘要 / 隐=不显示</span>
       </div>
       <div id="state-coverage"></div>
       <h4 class="subhead">69 个一等事件逐一落点</h4>
       <div id="event-coverage"></div>
-      <p class="coverage-note">未单列的事件组：agent/turn → 系统摘要（P2）；book/snapshot、link/*、title/title、strategy/revision → 不进对话（dock/交易页，P3）；stream/connected|disconnected 不在 69 个一等事件里，按未知事件兜底（P1 警告服务，详细保留 payload）。</p>
+      <p class="coverage-note">未单列的事件组：agent/turn → 系统摘要（P2）；book/snapshot、link/*、title/title、strategy/revision → 不进日志（dock/交易页，P3）；stream/connected|disconnected 不在 69 个一等事件里，按未知事件兜底（P1 警告日志行，详细保留 payload）。</p>
       <h4 class="subhead">状态样例</h4>
       <div id="state-gallery"></div>
       <p class="coverage-check" id="coverage-check"></p>
@@ -1196,14 +1283,14 @@
       <ul class="mobile-list">
         <li>390px 为基准；标题栏、模式页签、置顶栏保持可见，消息区随页面滚动。</li>
         <li>底部 dock 收起为 42px；展开后持仓/挂单/下单三页签一行，下单票据单列，盘口保留。</li>
-        <li>用户气泡最宽 86%；执行器/审批/对账气泡最多占满剩余宽度，内联键盘按钮 ≥ 44px。</li>
+        <li>日志卡占满宽度；操作事件与执行器卡同一栅格；内联键盘按钮 ≥ 44px。</li>
         <li>模式页签仍是一行；主题切换收成右侧图标段。</li>
         <li>系统摘要一行；320px 下隐藏计数文本，只留“系统过程”和展开箭头。</li>
         <li>订单金额、数量、状态不截断；长单号用 overflow-wrap。</li>
       </ul>
     </section>
 
-    <p class="spec-note">状态机口径来自 ExecutorSessionStatus / ExecutorTurnStatus / ApprovalView.outcome / ReconcileView.status / InjectView.status；动作与订单来自 conversation-core 的 node kind。设计稿覆盖对话页 + 底部 dock 的持仓/挂单/下单；订单历史、成交历史与完整交易详情在顶部页签（本稿未画）。</p>
+    <p class="spec-note">状态机口径来自 ExecutorSessionStatus / ExecutorTurnStatus / ApprovalView.outcome / ReconcileView.status / InjectView.status；动作与订单来自 conversation-core 的 node kind。设计稿覆盖执行会话运行日志 + 底部 dock 的持仓/挂单/下单；订单历史、成交历史与完整交易详情在顶部页签（本稿未画）。</p>
   </div>
 </section>
 
@@ -1220,7 +1307,7 @@
   const MAIN_TURNS = [
     {
       id: 't1', n: 1, status: 'done', statusLabel: '已完成', start: '09:30', end: '09:31', duration: '1 分 08 秒',
-      user: { time: '09:30:04', text: '先看下四个账户的敞口，别超过 30%。', meta: '人工 · 立即 · a-7f31' },
+      trigger: { kind: 'schedule', label: '定时 tick', detail: '第 12 根 bar · 每 60 秒', time: '09:30:00' },
       decision: {
         time: '09:30:20',
         headline: '买入 BTCUSDT 0.05，已成交 @ 68,418',
@@ -1249,12 +1336,15 @@
     },
     {
       id: 't2', n: 2, status: 'attention', statusLabel: '已对账', start: '09:32', end: '09:35', duration: '2 分 22 秒',
-      user: { time: '09:32:40', text: '港股 0700.HK 到 380 就买一手。', meta: '人工 · 立即 · a-7f32' },
+      trigger: { kind: 'price', label: '价格触发 0700.HK 380.20', detail: '条件单 · 价格 ≤ 380.20', time: '09:32:40' },
+      operator: {
+        verb: '批准', target: '0700.HK 买入 100 股', beforeDecision: true, tone: 'ok', time: '09:34:05',
+        fields: [['限价', '380.20'], ['名义', 'HK$38,020'], ['审批', 'a-lb-07']],
+      },
       decision: {
         time: '09:34:31',
         headline: 'Longbridge 超时后，对账补记 0700.HK 100 股',
         body: '限价 380.20，买入 100 股；名义 HK$38,020 触达单笔上限，转人工审批。下单后 Longbridge 超时，对账补记成交。',
-        quote: { label: '你已批准', text: '0700.HK 买入 100 股', time: '09:34:05' },
         order: {
           side: 'buy', instrument: '0700.HK', market: '港股', unit: '股', qty: '100',
           filled: '100', price: '380.20', fee: 'HK$5.09', status: 'filled', statusLabel: '已成交',
@@ -1278,7 +1368,11 @@
     },
     {
       id: 't3', n: 3, status: 'live', statusLabel: '进行中', start: '10:03', end: null, duration: '进行中',
-      user: { time: '10:03:02', text: '把剩余 0.02 BTC 改到 68,420，保留只减仓。', meta: '人工 · 立即 · a-7f33' },
+      trigger: { kind: 'operator', label: '手动操作', detail: '改价 BTCUSDT 剩余 0.02', time: '10:03:02' },
+      operator: {
+        verb: '改价', target: 'BTCUSDT 剩余 0.02', beforeDecision: true, tone: 'info', time: '10:03:02',
+        fields: [['原价', '68,418.0'], ['新价', '68,420.0'], ['条件', '只减仓']],
+      },
       decision: {
         time: '10:03:07',
         headline: '改价后部分成交 0.03/0.05，剩余 0.02 挂单中',
@@ -1327,36 +1421,51 @@
     {
       entity: '会话', count: '4 个状态', note: '只有 created/running/stopped/failed；paused/interrupted 是旧字典标签，不在当前会话状态类型里。',
       rows: [
-        ['created', 'session/created', 'P1', '服务消息：执行会话已启动', '全/服/服'],
-        ['running', 'session/started · session/recovered', 'P1', '置顶栏 + 服务消息', '全/服/服'],
-        ['stopped', 'session/stopped', 'P1', '服务消息：已停止', '全/服/服'],
-        ['failed', 'session/failed', 'P0', '异常服务消息', '全/服/服'],
+        ['created', 'session/created', 'P1', '日志行：执行会话已启动', '全/服/服'],
+        ['running', 'session/started · session/recovered', 'P1', '置顶栏 + 日志行', '全/服/服'],
+        ['stopped', 'session/stopped', 'P1', '日志行：已停止', '全/服/服'],
+        ['failed', 'session/failed', 'P0', '异常日志行', '全/服/服'],
       ],
     },
     {
       entity: '轮次', count: '5 个状态', note: 'reason 决定 closed/error/aborted/interrupted；错误与中断不折叠。',
       rows: [
-        ['open', 'cycle/start', 'P1', '轮次服务消息', '全/服/服'],
-        ['closed', 'cycle/end reason=completed', 'P1', '轮次服务消息', '全/服/服'],
-        ['error', 'cycle/end reason=error', 'P0', '轮次服务消息 + 异常', '全/服/服'],
-        ['aborted', 'cycle/end reason=aborted', 'P0', '轮次服务消息', '全/服/服'],
-        ['interrupted', 'cycle/end reason=interrupted', 'P0', '轮次服务消息', '全/服/服'],
+        ['open', 'cycle/start', 'P1', '轮次头', '全/服/服'],
+        ['closed', 'cycle/end reason=completed', 'P1', '轮次头', '全/服/服'],
+        ['error', 'cycle/end reason=error', 'P0', '轮次头 + 异常日志', '全/服/服'],
+        ['aborted', 'cycle/end reason=aborted', 'P0', '轮次头', '全/服/服'],
+        ['interrupted', 'cycle/end reason=interrupted', 'P0', '轮次头', '全/服/服'],
       ],
     },
     {
-      entity: '动作/Inbox', count: '3 状态 + 3 结果', note: 'actor（human/agent/loop/automation）与 admission 是维度，不是状态；claimed 是内部态。',
+      entity: '执行器动作 / Inbox', count: '3 状态 + 3 结果', note: 'actor=agent/loop/automation 的执行器动作；human 的介入见下方操作者动作。admission 是维度，不是状态；claimed 是内部态。',
       rows: [
-        ['pending', 'action/call', 'P0', '用户气泡/执行器决策气泡', '全/预/标'],
+        ['pending', 'action/call', 'P0', '执行器决策卡', '全/预/标'],
         ['claimed', 'action/result（内部）', 'P2', '不单独出消息', '隐/隐/隐'],
-        ['settled · accepted', 'action/result accepted', 'P1', '气泡内状态', '全/预/标'],
-        ['settled · rejected', 'action/result rejected', 'P0', '气泡内状态 + 异常', '全/服/标'],
-        ['settled · unknown', 'action/result unknown', 'P0', '气泡内状态 + 异常', '全/服/标'],
+        ['settled · accepted', 'action/result accepted', 'P1', '决策卡内状态', '全/预/标'],
+        ['settled · rejected', 'action/result rejected', 'P0', '决策卡内状态 + 异常', '全/服/标'],
+        ['settled · unknown', 'action/result unknown', 'P0', '决策卡内状态 + 异常', '全/服/标'],
+      ],
+    },
+    {
+      entity: '操作者动作', count: '10 类', note: '这些是 UI 操作，不是新的事件类型；分别落到 approval/decided、session/stopped、policy/set、order/intent、order/canceled、reconcile/resolved 等。全部结构化，没有自由文本。',
+      rows: [
+        ['批准', 'approval/decided by=human', 'P0', '操作事件：你 · 批准', '全/操/操'],
+        ['拒绝', 'approval/decided by=human', 'P0', '操作事件：你 · 拒绝', '全/操/操'],
+        ['停止', 'session/stopped', 'P0', '操作事件 + 日志行', '全/操/操'],
+        ['调整风控', 'policy/set', 'P0', '操作事件：参数变化', '全/操/标'],
+        ['手动下单', 'order/intent source=manual', 'P1', '操作事件 + 订单结果', '全/操/标'],
+        ['撤单', 'order/canceled', 'P1', '操作事件', '全/操/标'],
+        ['平仓', 'order/intent（reduce-only）', 'P0', '操作事件 + 订单', '全/操/操'],
+        ['重试对账', 'reconcile/started', 'P1', '操作事件', '全/操/隐'],
+        ['采纳/忽略差异', 'reconcile/resolved', 'P1', '操作事件', '全/操/隐'],
+        ['确认告警', 'AttentionView（UI）', 'P2', '操作事件', '全/操/隐'],
       ],
     },
     {
       entity: '订单', count: '8 个状态', note: 'OrderStatus 只有 intent/ack/partial/filled/canceled/rejected/unknown/adopted；submitted/expired/new/cancelled 是标签兜底，不在投影状态机里。',
       rows: [
-        ['intent', 'order/intent', 'P0', '决策气泡里的订单预览', '全/预/标'],
+        ['intent', 'order/intent', 'P0', '决策卡里的订单预览', '全/预/标'],
         ['ack', 'order/ack', 'P1', '订单预览状态', '全/预/标'],
         ['partial', 'order/partial', 'P0', '订单预览 + 进度', '全/预/标'],
         ['filled', 'order/filled', 'P0', '订单预览 + 成交', '全/预/标'],
@@ -1377,11 +1486,11 @@
     {
       entity: '审批', count: '4 状态 + 3 结果', note: '投影 status 是 pending/approved/rejected/withdrawn；ApprovalView.outcome 是 approved/rejected/timeout，pending 是缺省。timeout 在投影里是 by=timeout 的裁决，不是独立 status。决策人 human/policy/timeout；agent 代理按 timeout 策略的来源展示，不新增状态。精简模式不单独出已决回执；已决定的审批并入决策结果句。',
       rows: [
-        ['pending', 'approval/request', 'P0', '审批消息 + 内联键盘', '全/全/全'],
-        ['approved', 'approval/decided approved', 'P1', '决策引用或回执', '全/引/隐'],
-        ['rejected', 'approval/decided rejected', 'P1', '决策引用或回执', '全/引/隐'],
-        ['withdrawn', 'approval/withdrawn（stop）', 'P1', '回执「已撤回」', '全/收/隐'],
-        ['timeout', 'approval/decided by=timeout', 'P1', '回执「超时」', '全/收/隐'],
+        ['pending', 'approval/request', 'P0', '审批控制卡 + 内联键盘', '全/全/全'],
+        ['approved', 'approval/decided approved', 'P1', '操作事件', '全/引/隐'],
+        ['rejected', 'approval/decided rejected', 'P1', '操作事件', '全/引/隐'],
+        ['withdrawn', 'approval/withdrawn（stop）', 'P1', '操作事件「撤回」', '全/收/隐'],
+        ['timeout', 'approval/decided by=timeout', 'P1', '操作事件「超时」', '全/收/隐'],
       ],
     },
     {
@@ -1391,12 +1500,12 @@
         ['snapshot', 'reconcile/snapshot', 'P2', '系统摘要', '摘/摘/隐'],
         ['drift · adopt', 'reconcile/drift decision=adopt', 'P2', '系统摘要（自动采纳）', '摘/摘/隐'],
         ['drift · ignore', 'reconcile/drift decision=ignore', 'P2', '系统摘要', '摘/摘/隐'],
-        ['drift · halt', 'reconcile/drift decision=halt', 'P0', '异常消息 + 键盘', '全/全/全'],
-        ['drift · escalate', 'reconcile/drift decision=escalate', 'P0', '异常消息 + 键盘', '全/全/全'],
-        ['resolved · outstanding=false', 'reconcile/resolved', 'P2', '摘要/回执', '全/收/隐'],
-        ['resolved · outstanding=true', 'reconcile/resolved outstanding', 'P0', '异常消息保持', '全/全/全'],
+        ['drift · halt', 'reconcile/drift decision=halt', 'P0', '异常控制卡 + 键盘', '全/全/全'],
+        ['drift · escalate', 'reconcile/drift decision=escalate', 'P0', '异常控制卡 + 键盘', '全/全/全'],
+        ['resolved · outstanding=false', 'reconcile/resolved', 'P2', '摘要/操作事件', '全/收/隐'],
+        ['resolved · outstanding=true', 'reconcile/resolved outstanding', 'P0', '异常控制卡保持', '全/全/全'],
         ['finished', 'reconcile/finished', 'P2', '系统摘要', '摘/摘/隐'],
-        ['failed · retryable=true', 'reconcile/failed retryable', 'P1', '警告服务', '全/服/隐'],
+        ['failed · retryable=true', 'reconcile/failed retryable', 'P1', '警告日志行', '全/服/隐'],
         ['failed · retryable=false', 'reconcile/failed', 'P0', '异常服务', '全/服/服'],
       ],
     },
@@ -1406,7 +1515,7 @@
         ['prepared', 'inject/prepared', 'P2', '系统摘要', '摘/摘/隐'],
         ['sent', 'inject/sent', 'P2', '系统摘要', '摘/摘/隐'],
         ['delivered', 'inject/delivered', 'P2', '系统摘要', '摘/摘/隐'],
-        ['failed（offline）', 'inject/failed', 'P1', '警告服务', '全/服/服'],
+        ['failed（offline）', 'inject/failed', 'P1', '警告日志行', '全/服/服'],
       ],
     },
     {
@@ -1421,65 +1530,65 @@
       entity: '连接', count: '3 × 3', note: '只出异常；正常连接不占消息。',
       rows: [
         ['scheduler · running', 'ConnectivityView.scheduler', 'P2', '系统摘要', '摘/摘/隐'],
-        ['scheduler · stopped/unknown', 'ConnectivityView.scheduler', 'P1', '警告服务', '全/服/隐'],
+        ['scheduler · stopped/unknown', 'ConnectivityView.scheduler', 'P1', '警告日志行', '全/服/隐'],
         ['venue · ok', 'ConnectivityView.venue', 'P2', '系统摘要', '摘/摘/隐'],
-        ['venue · error', 'ConnectivityView.venue=error · venue/error', 'P0', '异常消息', '全/服/服'],
-        ['venue · unknown', 'ConnectivityView.venue=unknown', 'P1', '警告服务', '全/服/隐'],
+        ['venue · error', 'ConnectivityView.venue=error · venue/error', 'P0', '异常控制卡', '全/服/服'],
+        ['venue · unknown', 'ConnectivityView.venue=unknown', 'P1', '警告日志行', '全/服/隐'],
         ['watch · open/closed', 'ConnectivityView.watch', 'P2', '系统摘要', '摘/摘/隐'],
-        ['watch · unknown/degraded', 'ConnectivityView.watch', 'P1', '警告服务', '全/服/隐'],
+        ['watch · unknown/degraded', 'ConnectivityView.watch', 'P1', '警告日志行', '全/服/隐'],
       ],
     },
     {
-      entity: '链接', count: '3 个状态', note: 'none/linked/broken 是会话拓扑，不进对话；会话头与交易页读取。',
+      entity: '链接', count: '3 个状态', note: 'none/linked/broken 是会话拓扑，不进日志；会话头与交易页读取。',
       rows: [
-        ['none/linked/broken', 'link/agent-* · link/account-*', 'P3', '不进对话（会话头/交易页）', '隐/隐/隐'],
+        ['none/linked/broken', 'link/agent-* · link/account-*', 'P3', '不进日志（会话头/交易页）', '隐/隐/隐'],
       ],
     },
     {
       entity: '风控', count: '3 裁决 + 开关', note: 'allow 背景；warn 警告；deny/kill-switch 拉闸出异常。',
       rows: [
         ['allow', 'risk/assess verdict=allow', 'P2', '系统摘要', '摘/摘/隐'],
-        ['warn', 'risk/assess verdict=warn', 'P1', '警告服务', '全/服/隐'],
-        ['deny', 'risk/assess verdict=deny', 'P0', '异常消息', '全/服/服'],
+        ['warn', 'risk/assess verdict=warn', 'P1', '警告日志行', '全/服/隐'],
+        ['deny', 'risk/assess verdict=deny', 'P0', '异常控制卡', '全/服/服'],
         ['kill-switch · false', 'risk/kill-switch latched=false', 'P2', '系统摘要', '摘/摘/隐'],
-        ['kill-switch · true', 'risk/kill-switch latched=true', 'P0', '异常消息', '全/服/服'],
+        ['kill-switch · true', 'risk/kill-switch latched=true', 'P0', '异常控制卡', '全/服/服'],
       ],
     },
     {
       entity: '错误', count: '2 个状态', note: 'raised 是异常；cleared 是恢复回执。',
       rows: [
-        ['raised', 'error/raised', 'P0', '异常消息', '全/服/服'],
+        ['raised', 'error/raised', 'P0', '异常控制卡', '全/服/服'],
         ['cleared', 'error/cleared', 'P1', '回执/摘要', '全/收/隐'],
       ],
     },
     {
-      entity: '行情/调度/触发', count: '6 + 5 + 8 个事件', note: '事件级优先级见下方清单；这里给出对话形式。触发不进对话，行情与调度只在摘要/警告出现。',
+      entity: '行情/调度/触发', count: '6 + 5 + 8 个事件', note: '事件级优先级见下方清单；这里给出日志形式。触发不进日志，行情与调度只在摘要/警告出现。',
       rows: [
         ['market · opened/closed/observation', 'market/watch-* · observation', 'P2', '系统摘要', '摘/摘/隐'],
-        ['market · degraded/truncated/gap', 'market/watch-degraded · truncated · gap', 'P1', '警告服务', '全/服/隐'],
+        ['market · degraded/truncated/gap', 'market/watch-degraded · truncated · gap', 'P1', '警告日志行', '全/服/隐'],
         ['scheduler · armed/tick/coalesced', 'scheduler/armed · tick · coalesced', 'P2', '系统摘要', '摘/摘/隐'],
-        ['scheduler · stalled/stopped', 'scheduler/stalled · stopped', 'P1', '警告服务', '全/服/隐'],
-        ['trigger · defined/armed/disarmed/fired/suppressed/rebased/rejected/closed', 'trigger/*', 'P3', '不进对话（轨迹/自动化）', '隐/隐/隐'],
+        ['scheduler · stalled/stopped', 'scheduler/stalled · stopped', 'P1', '警告日志行', '全/服/隐'],
+        ['trigger · defined/armed/disarmed/fired/suppressed/rebased/rejected/closed', 'trigger/*', 'P3', '不进日志（轨迹/自动化）', '隐/隐/隐'],
       ],
     },
     {
-      entity: '策略/标题/检查点/日志', count: '5 个事件', note: '只有 log/repaired 需要提醒；其余背景或不进对话。',
+      entity: '策略/标题/检查点/日志', count: '5 个事件', note: '只有 log/repaired 需要提醒；其余背景或不进日志。',
       rows: [
         ['policy/set', 'policy/set', 'P2', '系统摘要', '摘/摘/隐'],
         ['checkpoint/created', 'checkpoint/created', 'P2', '系统摘要', '摘/摘/隐'],
-        ['log/repaired', 'log/repaired', 'P1', '警告服务', '全/服/隐'],
-        ['title/title', 'title/title', 'P3', '不进对话', '隐/隐/隐'],
-        ['strategy/revision', 'strategy/revision', 'P3', '不进对话', '隐/隐/隐'],
+        ['log/repaired', 'log/repaired', 'P1', '警告日志行', '全/服/隐'],
+        ['title/title', 'title/title', 'P3', '不进日志', '隐/隐/隐'],
+        ['strategy/revision', 'strategy/revision', 'P3', '不进日志', '隐/隐/隐'],
       ],
     },
     {
-      entity: '账户/订阅/注意力', count: '投影', note: '账户、持仓、订阅不进对话；AttentionView 是派生列表，对应待审批、未解决差异、投递失败。',
+      entity: '账户/订阅/注意力', count: '投影', note: '账户、持仓、订阅不进日志；AttentionView 是派生列表，对应待审批、未解决差异、投递失败。',
       rows: [
         ['account/position/book', 'AccountView · PositionView · book/snapshot', 'P3', '交易页/账本', '隐/隐/隐'],
-        ['subscription · pending/open/closed', 'SubscriptionView.status', 'P3', '不进对话', '隐/隐/隐'],
-        ['attention · approval', 'AttentionView.kind=approval', 'P0', '待审批消息', '全/全/全'],
-        ['attention · drift', 'AttentionView.kind=drift', 'P0', '异常消息', '全/全/全'],
-        ['attention · inject', 'AttentionView.kind=inject', 'P1', '警告服务', '全/服/隐'],
+        ['subscription · pending/open/closed', 'SubscriptionView.status', 'P3', '不进日志', '隐/隐/隐'],
+        ['attention · approval', 'AttentionView.kind=approval', 'P0', '待审批控制卡', '全/全/全'],
+        ['attention · drift', 'AttentionView.kind=drift', 'P0', '异常控制卡', '全/全/全'],
+        ['attention · inject', 'AttentionView.kind=inject', 'P1', '警告日志行', '全/服/隐'],
       ],
     },
     {
@@ -1522,7 +1631,8 @@
     ['会话 / 轮次', [['created', 'P1'], ['running', 'P1'], ['stopped', 'P1'], ['failed', 'P0'], ['open', 'P1'], ['closed', 'P1'], ['error', 'P0'], ['aborted', 'P0'], ['interrupted', 'P0']]],
     ['投递 / 风控 / 错误', [['prepared', 'P2'], ['sent', 'P2'], ['delivered', 'P2'], ['failed', 'P1'], ['allow', 'P2'], ['warn', 'P1'], ['deny', 'P0'], ['kill-switch', 'P0'], ['raised', 'P0'], ['cleared', 'P1']]],
     ['行情 / 调度 / 连接', [['opened', 'P2'], ['degraded', 'P1'], ['truncated', 'P1'], ['gap', 'P1'], ['closed', 'P2'], ['armed', 'P2'], ['tick', 'P2'], ['stalled', 'P1'], ['stopped', 'P1'], ['connected', 'P2'], ['disconnected', 'P1']]],
-    ['不进对话', [['link', 'P3'], ['trigger', 'P3'], ['title', 'P3'], ['strategy', 'P3'], ['book', 'P3'], ['subscription', 'P3']]],
+    ['操作者', [['批准', 'P0'], ['拒绝', 'P0'], ['停止', 'P0'], ['调整风控', 'P0'], ['手动下单', 'P1'], ['撤单', 'P1'], ['平仓', 'P0'], ['重试对账', 'P1'], ['采纳/忽略', 'P1'], ['确认告警', 'P2']]],
+    ['不进日志', [['link', 'P3'], ['trigger', 'P3'], ['title', 'P3'], ['strategy', 'P3'], ['book', 'P3'], ['subscription', 'P3']]],
   ];
 
   const BOOK = {
@@ -1553,13 +1663,17 @@
       subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 新订单需风控通过',
       turns: [{
         id: 'risk1', n: 1, status: 'attention', statusLabel: '已拦截', start: '10:20', end: '10:20', duration: '0 分 12 秒',
-        user: { text: '再加 0.1 BTC，突破 68,500 就追。', time: '10:20:02', meta: 'admission: next-step' },
+        trigger: { kind: 'schedule', label: '定时 tick', detail: '第 31 根 bar · 每 60 秒', time: '10:20:02' },
         decision: {
           time: '10:20:14', headline: '未下单：风控拦截',
           body: '这笔会把单笔名义推到 $7,120，超过 $5,000 上限；当前敞口 18.4%。',
           risk: { label: '风控拒绝', rule: '单笔名义上限 $5,000；本笔 $7,120', tone: 'bad' },
           dockAction: { label: '去下单页调整', tab: 'order' },
           detail: [['策略', 'risk-single-order'], ['动作 id', 'a-7f40'], ['当前敞口', '18.4%']],
+        },
+        operator: {
+          verb: '调整风控', target: '单笔名义上限', beforeDecision: false, tone: 'warn', time: '10:20:40',
+          fields: [['原值', '$5,000'], ['新值', '$3,000'], ['范围', 'session']],
         },
         system: { counts: '风控 1 次，行情 3 次', rows: [['10:20:13', 'risk/assess deny', '拒绝'], ['10:20:12', 'market/observation BTCUSDT', '18.4%']] },
       }],
@@ -1575,7 +1689,8 @@
       subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 交易所拒单会立即回执',
       turns: [{
         id: 'rejected1', n: 1, status: 'attention', statusLabel: '已拒绝', start: '10:26', end: '10:26', duration: '0 分 18 秒',
-        user: { text: '把 BTCUSDT 的 0.05 卖掉。', time: '10:26:01', meta: 'admission: immediate' },
+        trigger: { kind: 'operator', label: '手动操作', detail: '从 dock 手动卖出 BTCUSDT 0.05', time: '10:26:01' },
+        operator: { verb: '手动卖出', target: 'BTCUSDT 0.05', beforeDecision: true, tone: 'info', time: '10:26:01', fields: [['来源', 'dock / 下单页'], ['类型', 'post-only'], ['价格', '68,430.0']] },
         decision: {
           time: '10:26:19', headline: '卖出 BTCUSDT 0.05 被交易所拒绝',
           body: 'post-only 会立即成交，Binance 拒单；仓位未变。',
@@ -1601,7 +1716,7 @@
       subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 审批超时按策略处理',
       turns: [{
         id: 'approval1', n: 1, status: 'attention', statusLabel: '已超时', start: '10:34', end: '10:38', duration: '4 分',
-        user: { text: '0700.HK 到 380 买一手。', time: '10:34:02', meta: 'admission: next-step' },
+        trigger: { kind: 'price', label: '价格触发 0700.HK 380.20', detail: '条件单 · 价格 ≤ 380.20', time: '10:34:02' },
         decision: {
           time: '10:34:30', headline: '等待审批：0700.HK 100 股',
           body: '限价 380.20；名义 HK$38,020，触达单笔上限后转人工审批。',
@@ -1627,6 +1742,7 @@
       subtitle: '4 个执行器 · 4 个账户', pinned: '风控已拉闸 · 新订单暂停',
       turns: [{
         id: 'reconcile1', n: 4, status: 'error', statusLabel: '已中断', start: '11:02', end: '11:03', duration: '1 分',
+        trigger: { kind: 'schedule', label: '定时对账', detail: '每 60 秒 · 第 4 轮', time: '11:02:00' },
         exception: {
           title: '对账失败：Binance 接口超时', body: '本轮拉取仓位快照失败，无法确认实际持仓；已停止自动补单。',
           diff: [['本地', '1.20 ETH'], ['交易所', '—']], followUp: '重试 2 次后仍失败 · 自动补单已暂停', time: '11:03:10',
@@ -1651,7 +1767,8 @@
       subtitle: '只读 · 4 个账户', pinned: '会话已停止 · 只读',
       turns: [{
         id: 'stop1', n: 5, status: 'muted', statusLabel: '已停止', start: '11:10', end: '11:11', duration: '1 分',
-        user: { text: '停止会话，撤掉挂单，撤回待审批。', time: '11:10:02', meta: 'admission: immediate' },
+        trigger: { kind: 'operator', label: '手动操作', detail: '从运行控制停止会话', time: '11:10:02' },
+        operator: { verb: '停止会话', target: '多市场组合', beforeDecision: true, tone: 'warn', time: '11:10:02', fields: [['撤单', '1 笔'], ['审批', '1 个'], ['终局对账', '是']] },
         decision: {
           time: '11:11:04', headline: '已停止：撤单与终局对账完成',
           body: '撤销 1 笔挂单，撤回 1 个待审批；迟到成交已忽略。',
@@ -1684,6 +1801,7 @@
       subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 外部成交会同步到持仓',
       turns: [{
         id: 'external1', n: 6, status: 'done', statusLabel: '已完成', start: '11:20', end: '11:21', duration: '1 分',
+        trigger: { kind: 'reconcile', label: '对账发现外部成交', detail: 'ETHUSDT · 外部卖出 0.4', time: '11:20:43' },
         services: [{ tone: 'ok', text: '已采纳外部成交 0.4 ETH · 持仓 1.20 → 0.80', time: '11:20:44' }],
         dockAction: { label: '查看持仓', tab: 'positions' },
         system: { counts: '对账 1 次，行情 2 次', rows: [['11:20:43', 'reconcile/drift adopt', '外部成交'], ['11:20:44', 'reconcile/resolved', 'outstanding=false']] },
@@ -1701,6 +1819,7 @@
       subtitle: '只读 · 仓位可能过期', pinned: '执行会话失败 · 仓位可能过期',
       turns: [{
         id: 'failed1', n: 7, status: 'error', statusLabel: '失败', start: '11:30', end: '11:30', duration: '0 分 04 秒',
+        trigger: { kind: 'error', label: '执行器连接中断', detail: 'WebSocket closed 1006', time: '11:30:04' },
         services: [
           { tone: 'bad', text: '执行会话失败 · 执行器连接中断', time: '11:30:04' },
           { tone: 'bad', text: '终局对账失败 · 仓位可能过期', time: '11:30:06' },
@@ -1791,47 +1910,52 @@
     </div>`;
   };
 
-  const renderTurnSeparator = (turn) => {
+  const renderTurnHead = (turn) => {
     const live = turn.status === 'live';
-    return `<div class="service turn-sep" data-status="${turn.status}" data-turn-sep="${turn.id}">
-      <span class="dot"></span>
-      <span class="sep-title">第 ${turn.n} 轮</span>
-      <span class="sep-meta">${esc(turn.start)}${turn.end ? '–' + esc(turn.end) : (live ? '–' : '')}</span>
-      ${live ? '' : `<span class="sep-meta">${esc(turn.duration)}</span>`}
-      <span class="sep-status">${esc(turn.statusLabel)}</span>
-      ${live ? `<span class="live-time" data-live-time>${duration(liveElapsed())}</span>` : ''}
+    const tone = turn.status === 'error' ? 'bad' : turn.status === 'attention' ? 'warn' : turn.status === 'muted' ? 'muted' : 'ok';
+    const trigger = turn.trigger === undefined ? '' : `<div class="turn-trigger"><span class="trigger-label">触发</span><span>${esc(turn.trigger.label)}</span>${turn.trigger.detail === undefined ? '' : `<small>${esc(turn.trigger.detail)}</small>`}</div>`;
+    return `<div class="turn-head" data-turn-sep="${turn.id}" data-status="${turn.status}">
+      <div class="turn-head-top">
+        <span class="turn-index">${String(turn.n).padStart(2, '0')}</span>
+        <span class="turn-title">第 ${turn.n} 轮</span>
+        <span class="turn-time">${esc(turn.start)}${turn.end ? '–' + esc(turn.end) : (live ? '–' : '')} · ${live ? '进行中' : esc(turn.duration)}</span>
+        <span class="turn-status" data-tone="${tone}">${esc(turn.statusLabel)}</span>
+        ${live ? `<span class="live-time" data-live-time>${duration(liveElapsed())}</span>` : ''}
+      </div>
+      ${trigger}
     </div>`;
   };
 
-  const renderUser = (turn) => turn.user === undefined ? '' : `<div class="msg-row msg-row--out">
-    <div class="bubble bubble--out">
-      <div class="bubble-text">${esc(turn.user.text)}</div>
-      ${state.mode === 'detailed' ? `<div class="user-meta-line">${esc(turn.user.meta)}</div>` : ''}
-      <div class="bubble-time">${esc(turn.user.time)} <span class="checks">${ICONS.checks}</span></div>
+  const renderOperator = (op) => op === undefined ? '' : `<div class="operator-row">
+    <span class="op-avatar" aria-hidden="true">你</span>
+    <div class="op-card" data-tone="${op.tone || 'info'}">
+      <div class="op-head"><span class="op-verb">${esc(op.verb)}</span><span class="op-target">${esc(op.target)}</span><time>${esc(op.time)}</time></div>
+      <div class="op-fields">${op.fields.map(([label, value]) => `<span><b>${esc(label)}</b>${esc(value)}</span>`).join('')}</div>
     </div>
   </div>`;
+
+  const renderPolicyResult = (result) => `<div class="policy-row" data-tone="${result.tone || 'warn'}">
+    <span class="policy-icon" aria-hidden="true">策</span>
+    <div class="policy-copy"><b>${esc(result.label)}</b><span>${esc(result.title)}${result.line === undefined ? '' : ' · ' + esc(result.line)}</span></div>
+    <time>${esc(result.time)}</time>
+  </div>
+  ${result.dockAction === undefined ? '' : `<button class="dock-link" type="button" data-open-dock="${result.dockAction.tab}">${esc(result.dockAction.label)} →</button>`}`;
 
   const renderDecision = (turn) => {
     const decision = turn.decision;
     if (decision === undefined) return '';
-    const quote = decision.quote === undefined ? '' : `<div class="quote">
-      <span class="quote-label">${esc(decision.quote.label)}</span>
-      <span class="quote-text">${esc(decision.quote.text)}</span>
-      <span class="quote-time">${esc(decision.quote.time)}</span>
-    </div>`;
     return `<div class="msg-row msg-row--in">
       <div class="msg-avatar avatar--exec" aria-hidden="true">执</div>
       <div class="msg-stack">
         <div class="sender sender--exec">执行器</div>
         <div class="bubble bubble--in">
-          ${state.mode === 'compact' ? '' : quote}
           <div class="headline">${esc(decision.headline)}</div>
           ${state.mode === 'compact' ? '' : `<div class="bubble-text">${esc(decision.body)}</div>`}
           ${decision.risk === undefined ? '' : `<div class="risk-block" data-tone="${decision.risk.tone || 'bad'}"><b>${esc(decision.risk.label)}</b><span>${esc(decision.risk.rule)}</span></div>`}
           ${decision.pending === undefined ? '' : `<div class="pending-block"><b>${esc(decision.pending.label)}</b><span>${esc(decision.pending.text)}</span></div>`}
           ${decision.order === undefined ? '' : renderOrder(decision.order, state.mode)}
           ${decision.dockAction === undefined ? '' : `<button class="dock-link" type="button" data-open-dock="${decision.dockAction.tab}">${esc(decision.dockAction.label)} →</button>`}
-          ${state.mode === 'detailed' && decision.order === undefined && decision.detail === undefined ? '' : (state.mode === 'detailed' && decision.order === undefined ? renderDetail(decision.detail) : '')}
+          ${state.mode === 'detailed' && decision.order === undefined ? renderDetail(decision.detail) : ''}
           <div class="bubble-time">${esc(decision.time)}</div>
         </div>
       </div>
@@ -1846,8 +1970,8 @@
       return `<div class="msg-row msg-row--in">
         <div class="msg-avatar avatar--approval" aria-hidden="true">批</div>
         <div class="msg-stack msg-stack--keyboard">
-          <div class="sender sender--approval">审批</div>
-          <div class="bubble bubble--in">
+          <div class="sender sender--approval">审批 · 需要你操作</div>
+          <div class="bubble bubble--in control-card">
             <div class="approval-label">需要你批准</div>
             <div class="headline">${esc(approval.title)}</div>
             <div class="bubble-text">${esc(approval.line)} · 名义 ${esc(approval.notional)}</div>
@@ -1864,22 +1988,17 @@
       </div>`;
     }
     const approved = approval.state === 'approved';
-    const label = approval.state === 'timeout' ? '审批超时，已自动拒绝'
-      : approval.state === 'withdrawn' ? '审批已撤回（停止）'
-        : approved ? '已批准' : '已拒绝';
-    return `<div class="msg-row msg-row--in">
-      <div class="msg-avatar avatar--approval" aria-hidden="true">批</div>
-      <div class="msg-stack">
-        <div class="sender sender--approval">审批</div>
-        <div class="bubble bubble--in bubble--receipt">
-          <span class="receipt-check" data-tone="${approved ? 'ok' : approval.state === 'withdrawn' ? 'muted' : 'bad'}" aria-hidden="true">${approved ? ICONS.check : ICONS.x}</span>
-          <span class="receipt-title">${label} ${esc(approval.title)}</span>
-          ${approval.line === undefined ? '' : `<span class="receipt-line">${esc(approval.line)}</span>`}
-          <span class="bubble-time">${esc(approval.at || '10:04')}</span>
-        </div>
-        ${approval.dockAction === undefined ? '' : `<button class="dock-link" type="button" data-open-dock="${approval.dockAction.tab}">${esc(approval.dockAction.label)} →</button>`}
-      </div>
-    </div>`;
+    if (approval.state === 'approved' || approval.state === 'rejected') {
+      return renderOperator({
+        verb: approved ? '批准' : '拒绝', target: approval.title, tone: approved ? 'ok' : 'bad',
+        time: approval.at || '10:04', fields: [['审批', approval.id], ['方式', '人工']],
+      });
+    }
+    return renderPolicyResult({
+      label: approval.state === 'timeout' ? '审批超时 · 自动拒绝' : '审批撤回 · 会话停止',
+      title: approval.title, line: approval.line, time: approval.at || '10:38:05', tone: 'warn',
+      dockAction: approval.dockAction,
+    });
   };
 
   const renderException = (turn) => {
@@ -1890,8 +2009,8 @@
     return `<div class="msg-row msg-row--in">
       <div class="msg-avatar avatar--reconcile" aria-hidden="true">账</div>
       <div class="msg-stack msg-stack--keyboard">
-        <div class="sender sender--reconcile">对账</div>
-        <div class="bubble bubble--in">
+        <div class="sender sender--reconcile">对账 · 需要你处理</div>
+        <div class="bubble bubble--in control-card">
           <div class="exception-label">异常</div>
           <div class="headline">${esc(exception.title)}</div>
           <div class="bubble-text">${esc(exception.body)}</div>
@@ -1919,22 +2038,20 @@
     </div>`;
   };
 
-  const renderServices = (turn) => (turn.services || []).map((service) => `<div class="service" data-tone="${service.tone || 'ok'}"><span class="dot"></span><span>${esc(service.text)}</span>${service.time === undefined ? '' : `<time class="service-time">${esc(service.time)}</time>`}</div>`).join('');
+  const renderServices = (turn) => (turn.services || []).map((service) => `<div class="log-event" data-tone="${service.tone || 'ok'}"><span class="log-time">${esc(service.time || '')}</span><span class="log-dot" aria-hidden="true"></span><span class="log-text">${esc(service.text)}</span></div>`).join('');
 
   const renderTurn = (turn) => {
     const live = turn.status === 'live';
-    return `${renderTurnSeparator(turn)}
-      ${renderUser(turn)}
+    const ops = turn.operator === undefined ? [] : (Array.isArray(turn.operator) ? turn.operator : [turn.operator]);
+    return `${renderTurnHead(turn)}
+      ${ops.filter((op) => op.beforeDecision === true).map(renderOperator).join('')}
       ${renderDecision(turn)}
       ${renderApproval(turn)}
       ${renderException(turn)}
       ${renderServices(turn)}
-      ${turn.dockAction === undefined ? '' : `<button class="dock-link dock-link--center" type="button" data-open-dock="${turn.dockAction.tab}">${esc(turn.dockAction.label)} →</button>`}
+      ${ops.filter((op) => op.beforeDecision !== true).map(renderOperator).join('')}
       ${renderSystem(turn)}
-      ${live ? `<div class="msg-row msg-row--in typing-row">
-        <div class="msg-avatar avatar--exec" aria-hidden="true">执</div>
-        <div class="typing-bubble" aria-label="执行器正在执行"><span></span><span></span><span></span></div>
-      </div>` : ''}`;
+      ${live ? `<div class="running-row"><span class="run-pulse" aria-hidden="true"></span><span>执行器正在执行</span><time>${duration(liveElapsed())}</time></div>` : ''}`;
   };
 
   const worstPriority = (priority) => priority.includes('P0') ? 'P0'
@@ -2049,11 +2166,12 @@
     }
     const count = dock.querySelector('[data-dock-orders]');
     if (count !== null) count.textContent = String(data.openOrders);
+    const pendingCount = TURNS.reduce((count, turn) => count + (approvalPending(turn) ? 1 : 0), 0);
     const badge = dock.querySelector('[data-dock-approval]');
     if (badge !== null) {
-      badge.hidden = data.approvalCount === 0;
+      badge.hidden = pendingCount === 0;
       const value = badge.querySelector('[data-dock-approval-count]');
-      if (value !== null) value.textContent = String(data.approvalCount);
+      if (value !== null) value.textContent = String(pendingCount);
     }
     const execLabel = dock.querySelector('[data-dock-exec-label]');
     if (execLabel !== null) execLabel.textContent = data.exec;
@@ -2086,7 +2204,7 @@
   const render = () => {
     const stream = document.getElementById('stream');
     stream.innerHTML = `<div class="date-pill">今天</div>
-      <div class="service" data-tone="ok"><span class="dot"></span>执行会话已启动 · 4 个执行器 · 4 个账户</div>
+      <div class="log-event" data-tone="ok"><span class="log-time">09:30:00</span><span class="log-dot" aria-hidden="true"></span><span class="log-text">执行会话已启动 · 4 个执行器 · 4 个账户</span></div>
       ${TURNS.map(renderTurn).join('')}`;
     stream.dataset.mode = state.mode;
     renderChrome();
@@ -2148,7 +2266,7 @@
     const turn = TURNS.find((entry) => approvalPending(entry));
     if (turn === undefined) return;
     const approval = turn.approval;
-    state.approvals[approval.id] = { state: 'rejected', at: '10:07', by: '超时' };
+    state.approvals[approval.id] = { state: 'timeout', at: '10:07', by: '超时' };
     render();
   };
 
@@ -2157,7 +2275,6 @@
     if (turn === undefined || !approvalPending(turn)) return;
     state.approvals[id] = { state: decision, at: '10:04', by: '你' };
     render();
-    focusElement('.bubble--receipt');
   };
 
   document.getElementById('stream').addEventListener('click', (event) => {
@@ -2185,6 +2302,8 @@
       focusElement(`[data-system="${id}"]`);
     }
   });
+
+  document.querySelector('[aria-label="停止会话"]').addEventListener('click', () => setScenario('stop'));
 
   document.getElementById('scenario-select').addEventListener('change', (event) => {
     const target = event.target;
