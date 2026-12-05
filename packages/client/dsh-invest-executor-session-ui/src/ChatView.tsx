@@ -410,16 +410,17 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const lastFocused = useRef<Element | null>(null);
   const annotated = conversation !== undefined ? [...visible] : annotateTurnKeys(visible);
   const turnStatus = new Map((conversation?.turns ?? []).map((turn) => [turn.turn, turn.status]));
-  const turnOutcome = new Map<number, 'stopped' | 'failed'>();
+  const turnOutcome = new Map<number, 'stopped' | 'failed' | 'reconcile'>();
   for (const event of [...(chatHistory?.activity ?? []), ...(view.activity ?? [])]) {
     if (event.type !== 'session/stopped' && event.type !== 'session/failed') continue;
     const raw = (event.data as Record<string, unknown>)['turn'];
     const turn = typeof raw === 'number' ? raw : Number(raw);
     if (Number.isInteger(turn) && turn > 0) turnOutcome.set(turn, event.type === 'session/stopped' ? 'stopped' : 'failed');
   }
-  if (view.status === 'stopped' || view.status === 'failed') {
-    const lastTurn = conversation?.turns.at(-1)?.turn ?? view.turns?.at(-1)?.turn;
-    if (lastTurn !== undefined && !turnOutcome.has(lastTurn)) turnOutcome.set(lastTurn, view.status);
+  const lastTurn = conversation?.turns.at(-1)?.turn ?? view.turns?.at(-1)?.turn;
+  if (lastTurn !== undefined) {
+    if ((view.status === 'stopped' || view.status === 'failed') && !turnOutcome.has(lastTurn)) turnOutcome.set(lastTurn, view.status);
+    else if (view.reconcile.some((entry) => entry.status === 'drift') && !turnOutcome.has(lastTurn)) turnOutcome.set(lastTurn, 'reconcile');
   }
   const fallbackOutcome = [...turnOutcome.values()].at(-1);
   const pending = {

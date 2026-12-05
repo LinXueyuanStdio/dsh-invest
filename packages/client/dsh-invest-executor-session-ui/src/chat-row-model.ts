@@ -23,12 +23,13 @@ export interface ChatFill {
 
 export type ChatPriority = 'high' | 'normal' | 'low';
 
-/** 当前轮次是否以会话停止/失败收尾；只作用于最后一轮。 */
-export function sessionOutcomeOf(view: ExecutorSessionView, turn: number | undefined): 'stopped' | 'failed' | undefined {
-  if (view.status !== 'stopped' && view.status !== 'failed') return undefined;
+/** 当前轮次是否以会话停止/失败/对账差异收尾；只作用于最后一轮。 */
+export type ChatTurnOutcome = 'stopped' | 'failed' | 'reconcile';
+export function sessionOutcomeOf(view: ExecutorSessionView, turn: number | undefined): ChatTurnOutcome | undefined {
   const last = view.turns?.at(-1)?.turn;
   if (turn !== undefined && last !== undefined && turn !== last) return undefined;
-  return view.status;
+  if (view.status === 'stopped' || view.status === 'failed') return view.status;
+  return view.reconcile.some((entry) => entry.status === 'drift') ? 'reconcile' : undefined;
 }
 
 export interface ChatRow {

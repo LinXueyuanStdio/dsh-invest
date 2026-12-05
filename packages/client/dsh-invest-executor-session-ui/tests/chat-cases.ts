@@ -41,6 +41,7 @@ function view(overrides: Partial<ExecutorSessionView>): ExecutorSessionView {
 
 const rejected = { ...approval, outcome: 'rejected' as const, decidedBy: 'human' };
 const drift = event(7, 'reconcile/drift', { field: 'qty', local: '1.20', venue: '0.80', executorId: 'live:longbridge:stock', accountId: 'a3', turn: 1 });
+const driftView = { status: 'drift' as const, driftId: 'd1', decision: 'adopt' as const, policyId: 'p', executorId: 'live:longbridge:stock', accountId: 'a3', diff: [{ field: 'qty', local: '1.20', external: '0.80' }], outstanding: true, seq: 7 };
 const reconcileFailed = event(8, 'reconcile/failed', { executorId: 'live:longbridge:stock', accountId: 'a3', reason: '仓位可能过期' });
 const risk = event(8, 'risk/kill-switch', { latched: true, reason: '日内回撤超过上限', turn: 1 });
 const stopped = event(9, 'session/stopped', { reason: 'user', turn: 1 });
@@ -53,11 +54,11 @@ export const CHAT_CASES: readonly ChatCase[] = [
   { id: 'risk', label: '风控拦截', view: view({ approvals: [], activity: [start(1), risk, end(1, at + 8_000)] }), expectKind: 'system', expectText: ['风控', '日内回撤'] },
   { id: 'rejected', label: '审批拒绝', view: view({ approvals: [rejected] }), expectKind: 'approval', expectText: ['已拒绝', '0700.HK'] },
   { id: 'approval', label: '待审批', view: view({ approvals: [approval] }), expectKind: 'approval', expectText: ['待审批', '去底部审批'] },
-  { id: 'reconcile', label: '对账差异', view: view({ approvals: [], activity: [start(1), drift, end(1)] }), expectKind: 'reconcile', expectText: ['对账', '1.20', '0.80'] },
+  { id: 'reconcile', label: '对账差异', view: view({ approvals: [], reconcile: [driftView], activity: [start(1), drift, end(1)] }), expectKind: 'reconcile', expectText: ['对账', '1.20', '0.80'] },
   { id: 'stop', label: '会话停止', view: view({ status: 'stopped', approvals: [], activity: [event(2, 'cycle/start', { cycleId: 'cy_1', turn: 1, stimulus: { cause: 'manual' } }, at), stopped, end(1)] }), expectText: ['已停止'] },
   { id: 'external', label: '外部成交', view: view({ approvals: [], activity: [start(1), { ...fill, data: { ...fill.data, source: 'external' } }, end(1)] }), expectKind: 'venue', expectText: ['已成交', '0700.HK'] },
-  { id: 'agent', label: 'Agent 已接管', view: view({ approvals: [], activity: [start(1), drift, delivered, end(1)] }), expectKind: 'agent', expectText: ['Agent', '已送达', '发现对账差异'] },
-  { id: 'agentOffline', label: 'Agent 离线', view: view({ approvals: [], activity: [start(1), drift, injectFailed, end(1)] }), expectKind: 'agent', expectText: ['Agent', '投递失败', '发现对账差异'] },
+  { id: 'agent', label: 'Agent 已接管', view: view({ approvals: [], reconcile: [driftView], activity: [start(1), drift, delivered, end(1)] }), expectKind: 'agent', expectText: ['Agent', '已送达', '发现对账差异'] },
+  { id: 'agentOffline', label: 'Agent 离线', view: view({ approvals: [], reconcile: [driftView], activity: [start(1), drift, injectFailed, end(1)] }), expectKind: 'agent', expectText: ['Agent', '投递失败', '发现对账差异'] },
   { id: 'failed', label: '执行失败', view: view({ status: 'failed', approvals: [], activity: [start(1), failed] }), expectKind: 'system', expectText: ['失败', '执行会话失败'] },
 ];
 

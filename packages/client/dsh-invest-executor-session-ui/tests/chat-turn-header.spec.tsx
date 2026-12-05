@@ -52,4 +52,8 @@ it('uses the session outcome for the closing turn', () => {
   expect(failed.text()).toContain('失败');
   expect(failed.text()).not.toContain('已完成');
   failed.unmount();
+  const reconcile = mount(<ChatTurnHeader t={t} row={row} status="closed" outcome="reconcile" open collapsible={false} mode="balanced" />);
+  expect(reconcile.text()).toContain('对账差异');
+  expect(reconcile.text()).not.toContain('已完成');
+  reconcile.unmount();
 });
