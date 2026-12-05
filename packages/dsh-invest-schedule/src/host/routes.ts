@@ -22,6 +22,8 @@ import type { ScheduleDetail, ScheduleView } from 'dsh-invest';
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
 import type { DeclaredScheduleChild, DeclaredScheduleDetail, DeclaredScheduleSummary } from '../shared/declared.ts';
 import type { EventHit, EventSourceInfo } from '../shared/event-alert.ts';
+import type { PriceAlertErrorCode, PriceAlertService } from './price-alerts/service.ts';
+import type { CreatePriceAlertInput, PriceAlertFilter, PriceAlertRule, UpdatePriceAlertPatch } from '../shared/price-alert.ts';
 import { ruleInputOf } from './rule-input.ts';
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
 import type { CreateScheduleInput, ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
@@ -84,6 +86,8 @@ export interface ScheduleRouteDeps {
   readonly hits?: (id: string, limit?: number) => readonly EventHit[];
   /** 事件源清单;缺席时表单没有来源可多选。 */
   readonly sources?: () => readonly EventSourceInfo[];
+  /** 价格预警服务;缺席时 /alerts 回 503。 */
+  readonly priceAlerts?: () => PriceAlertService | undefined;
   /** 订阅宿主的 `domain/changed`(已按 domain 名过滤)。 */
   readonly subscribeChanged: (listener: () => void) => () => void;
   readonly warn?: (message: string) => void;
@@ -275,6 +279,76 @@ function filterOf(value: string | null): ScheduleFilter {
   return value === 'active' || value === 'paused' || value === 'ended' ? value : 'all';
 }
 
+function priceAlertStatusOf(code: PriceAlertErrorCode): number {
+  switch (code) {
+    case 'not-found': return 404;
+    case 'invalid-input': return 400;
+    case 'workspace-missing':
+    case 'schedule_conflict': return 409;
+    case 'storage-unavailable':
+    case 'market-watch-unavailable': return 503;
+    default: return 500;
+  }
+}
+
+function priceFilterOf(value: string | null): PriceAlertFilter {
+  return value === 'active' || value === 'paused' || value === 'error' ? value : 'all';
+}
+
+function priceRuleOf(value: unknown): PriceAlertRule | undefined {
+  const record = recordField(value);
+  if (record === undefined) return undefined;
+  const level = record['level'];
+  if (typeof level !== 'number' || !Number.isFinite(level)) return undefined;
+  const timeframe = stringField(record['timeframe']);
+  const direction = stringField(record['direction']);
+  const venue = stringField(record['venue']);
+  const ticker = stringField(record['ticker']);
+  if (timeframe === undefined || direction === undefined || venue === undefined || ticker === undefined) return undefined;
+  return {
+    venue,
+    ticker,
+    timeframe: timeframe as PriceAlertRule['timeframe'],
+    direction: direction as PriceAlertRule['direction'],
+    level,
+  };
+}
+
+function priceAlertInputOf(body: Record<string, unknown>): CreatePriceAlertInput | undefined {
+  const title = stringField(body['title']);
+  const rule = priceRuleOf(body['rule']);
+  if (title === undefined || rule === undefined) return undefined;
+  const delivery = body['delivery'] === 'host' ? 'host' as const : 'inbox' as const;
+  const workspace = stringField(body['workspace']);
+  const sessionId = stringField(body['sessionId']);
+  const locale = body['locale'];
+  return {
+    title,
+    rule,
+    delivery,
+    ...(workspace === undefined ? {} : { workspace }),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(locale === 'zh' || locale === 'en' ? { locale } : {}),
+  };
+}
+
+function pricePatchOf(body: Record<string, unknown>): UpdatePriceAlertPatch {
+  const nested = recordField(body['patch']);
+  const source = nested ?? body;
+  const rule = source['rule'] === undefined ? undefined : priceRuleOf(source['rule']);
+  const workspace = source['workspace'];
+  const sessionId = source['sessionId'];
+  const locale = source['locale'];
+  return {
+    ...(stringField(source['title']) === undefined ? {} : { title: stringField(source['title']) }),
+    ...(rule === undefined ? {} : { rule }),
+    ...(source['delivery'] === 'inbox' || source['delivery'] === 'host' ? { delivery: source['delivery'] } : {}),
+    ...(workspace === null ? { workspace: null } : typeof workspace === 'string' ? { workspace } : {}),
+    ...(sessionId === null ? { sessionId: null } : typeof sessionId === 'string' ? { sessionId } : {}),
+    ...(locale === null ? { locale: null } : locale === 'zh' || locale === 'en' ? { locale } : {}),
+  };
+}
+
 /**
  * 处理一条前缀路由。
  * @param req - 请求。
@@ -333,6 +407,85 @@ export async function handleScheduleRoute(
   // GET /status —— 界面用它区分“还没有任务”与“存储还没打开”。
   if (method === 'GET' && (path === '/status' || path === '/status/')) {
     write(req, res, 200, { ok: true, value: { ready: deps.service() !== undefined } });
+    return true;
+  }
+
+  const alerts = deps.priceAlerts?.();
+  if (parts[0] === 'alerts') {
+    if (alerts === undefined) {
+      fail(req, res, 503, 'storage-unavailable', '价格预警存储尚未就绪。');
+      return true;
+    }
+    if (method === 'GET' && parts.length === 1) {
+      const query = queryOf(req.url);
+      write(req, res, 200, { ok: true, value: { alerts: alerts.list(priceFilterOf(query.get('status')), query.get('search') ?? '') } });
+      return true;
+    }
+    if (method === 'POST' && parts.length === 1) {
+      const body = await readBody(req);
+      if (body.status !== 'ok') {
+        fail(req, res, body.status === 'too-large' ? 413 : 400, 'invalid-input', '请求体必须是 JSON 对象。');
+        return true;
+      }
+      const input = priceAlertInputOf(body.value);
+      if (input === undefined) {
+        fail(req, res, 400, 'invalid-input', 'title / rule 都必填。');
+        return true;
+      }
+      const result = await alerts.create(input);
+      if (!result.ok) fail(req, res, priceAlertStatusOf(result.code), result.code, result.message);
+      else write(req, res, 201, result);
+      return true;
+    }
+    if (parts.length >= 2) {
+      const id = decodeURIComponent(parts[1] ?? '');
+      const action = parts[2];
+      if (id === '') {
+        fail(req, res, 404, 'not-found', '没有预警。');
+        return true;
+      }
+      if (method === 'GET' && action === undefined) {
+        const detail = alerts.view(id);
+        if (detail === undefined) {
+          fail(req, res, 404, 'not-found', `没有预警 ${id}。`);
+          return true;
+        }
+        write(req, res, 200, { ok: true, value: detail });
+        return true;
+      }
+      if (method === 'PATCH' && action === undefined) {
+        const body = await readBody(req);
+        if (body.status !== 'ok') {
+          fail(req, res, body.status === 'too-large' ? 413 : 400, 'invalid-input', '请求体必须是 JSON 对象。');
+          return true;
+        }
+        const patchSource = recordField(body.value['patch']) ?? body.value;
+        if (patchSource['rule'] !== undefined && priceRuleOf(patchSource['rule']) === undefined) {
+          fail(req, res, 400, 'invalid-input', 'rule 不完整。');
+          return true;
+        }
+        const expected = stringField(body.value['expectedUpdatedAt']);
+        const result = await alerts.update(id, pricePatchOf(body.value), expected);
+        if (!result.ok) fail(req, res, priceAlertStatusOf(result.code), result.code, result.message);
+        else write(req, res, 200, result);
+        return true;
+      }
+      if (method === 'DELETE' && action === undefined) {
+        const result = await alerts.remove(id);
+        if (!result.ok) fail(req, res, priceAlertStatusOf(result.code), result.code, result.message);
+        else write(req, res, 200, result);
+        return true;
+      }
+      if (method === 'POST' && (action === 'pause' || action === 'resume')) {
+        const body = await readBody(req);
+        const expected = body.status === 'ok' ? stringField(body.value['expectedUpdatedAt']) : undefined;
+        const result = action === 'pause' ? await alerts.pause(id, expected) : await alerts.resume(id, expected);
+        if (!result.ok) fail(req, res, priceAlertStatusOf(result.code), result.code, result.message);
+        else write(req, res, 200, result);
+        return true;
+      }
+    }
+    fail(req, res, 404, 'not-found', '未知的价格预警接口。');
     return true;
   }
 

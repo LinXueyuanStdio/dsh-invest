@@ -8,13 +8,18 @@
  */
 
 import { createElement, type ComponentType, type ReactNode } from 'react';
-import { CalendarClock } from 'lucide-react';
+import { BellRing, CalendarClock } from 'lucide-react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { DeclaredScheduleSummary } from '../shared/declared.ts';
 import type { ScheduleTaskView } from '../shared/schedule.ts';
 import { SchedulePage } from './components/schedule-page.tsx';
 import { ScheduleTaskPage, type ScheduleTaskPageParams } from './components/task-page.tsx';
 import { ScheduleEditorPage, type ScheduleEditorPageParams } from './components/editor-page.tsx';
+import { PriceAlertPage } from './components/price-alert-page.tsx';
+import { PriceAlertEditorPage, type PriceAlertEditorPageParams } from './components/price-alert-editor-page.tsx';
+import { PriceAlertDetailPage, type PriceAlertDetailPageParams } from './components/price-alert-detail-page.tsx';
+import { createPriceAlertApi } from './price-alert-api.ts';
+import { PriceAlertStore } from './price-alert-store.ts';
 import { createScheduleApi } from './api.ts';
 import {
   DICT_EN,
@@ -42,6 +47,9 @@ export const inject = ['slots'];
 export const SCHEDULE_PAGE_KIND = 'invest:schedule';
 export const SCHEDULE_TASK_PAGE_KIND = 'invest:schedule-task';
 export const SCHEDULE_EDITOR_PAGE_KIND = 'invest:schedule-editor';
+export const PRICE_ALERT_PAGE_KIND = 'invest:price-alerts';
+export const PRICE_ALERT_EDITOR_PAGE_KIND = 'invest:price-alert-editor';
+export const PRICE_ALERT_DETAIL_PAGE_KIND = 'invest:price-alert-detail';
 
 /** 「我的」条目席位名(契约来自 dsh-invest-me/entries)。 */
 const ME_ITEMS_SLOT = 'dsh-invest-me.items';
@@ -128,11 +136,14 @@ export function apply(ctx: ClientCtx): void {
   const localeSource = createLocaleSource();
   const api = createScheduleApi();
   const store = new ScheduleStore(api);
+  const priceAlertStore = new PriceAlertStore(createPriceAlertApi());
   const settings = createHostPageSettings();
   store.start();
+  priceAlertStore.start();
   const slots = slotsOf(ctx);
   if (slots === undefined) {
     store.dispose();
+    priceAlertStore.dispose();
     mountedHosts.delete(host);
     return;
   }
@@ -140,6 +151,7 @@ export function apply(ctx: ClientCtx): void {
   try {
     ctx.effect(() => () => {
       store.dispose();
+      priceAlertStore.dispose();
       mountedHosts.delete(host);
     }, 'dsh-invest-schedule: client runtime');
   } catch {
@@ -229,6 +241,46 @@ export function apply(ctx: ClientCtx): void {
     }
   };
 
+  /** 「我的 → 价格预警」条目。 */
+  const registerPriceEntry = (): (() => void) | undefined => {
+    try {
+      return slots.inject(ME_ITEMS_SLOT, () => {
+        if (entrySeated(slots, 'price-alerts')) return undefined;
+        const status = {
+          read: () => {
+            const snapshot = priceAlertStore.getSnapshot();
+            const t = boundTranslate(localeSource.getSnapshot());
+            if (snapshot.status === 'loading') return { text: t('priceAlert.loading'), tone: 'default' as const };
+            if (snapshot.status === 'error') return { text: t('priceAlert.status.error'), tone: 'warn' as const };
+            const count = snapshot.alerts.filter((view) => view.record.enabled).length;
+            return count === 0
+              ? { text: t('entry.priceAlert.empty'), tone: 'default' as const }
+              : { text: t('entry.priceAlert.count', { count }), tone: 'default' as const };
+          },
+          subscribe: priceAlertStore.subscribe,
+        };
+        const component = entryComponent({
+          title: () => translateWith(localeSource, 'entry.priceAlert.title'),
+          icon: (size: number) => createElement(BellRing, { size, strokeWidth: 1.75, 'aria-hidden': 'true' }),
+          status,
+          target: { kind: 'page', pageKind: PRICE_ALERT_PAGE_KIND, params: {}, title: () => translateWith(localeSource, 'entry.priceAlert.title') },
+        });
+        try {
+          return slots.register({
+            name: ME_ITEMS_SLOT,
+            id: 'price-alerts',
+            order: 26,
+            label: () => translateWith(localeSource, 'entry.priceAlert.title'),
+          }, component);
+        } catch {
+          return undefined;
+        }
+      });
+    } catch {
+      return undefined;
+    }
+  };
+
   // 页面栈由 core 提供；页面与「我的」条目一起登记，条目才有去处。
   ctx.inject?.(['invest'], (injected) => {
     const pages: PagesFace | undefined = pagesOf(injected.get('invest'));
@@ -250,6 +302,12 @@ export function apply(ctx: ClientCtx): void {
     };
     const openEditor = (params: { taskId?: string }): void => {
       open(SCHEDULE_EDITOR_PAGE_KIND, params);
+    };
+    const openPriceAlert = (view: import('../shared/price-alert.ts').PriceAlertView): void => {
+      open(PRICE_ALERT_DETAIL_PAGE_KIND, { alertId: view.record.id }, view.record.title);
+    };
+    const openPriceAlertEditor = (params: PriceAlertEditorPageParams): void => {
+      open(PRICE_ALERT_EDITOR_PAGE_KIND, params);
     };
 
     const disposers: Array<() => void> = [];
@@ -303,10 +361,42 @@ export function apply(ctx: ClientCtx): void {
       }),
     );
 
+    register<unknown>(
+      PRICE_ALERT_PAGE_KIND,
+      (props) => createElement(PriceAlertPage, {
+        ...props,
+        store: priceAlertStore,
+        localeSource,
+        onOpen: openPriceAlert,
+        onNew: () => { openPriceAlertEditor({}); },
+      }),
+    );
+    register<PriceAlertEditorPageParams>(
+      PRICE_ALERT_EDITOR_PAGE_KIND,
+      (props) => createElement(PriceAlertEditorPage, {
+        ...props,
+        store: priceAlertStore,
+        api: createPriceAlertApi(),
+        localeSource,
+      }),
+    );
+    register<PriceAlertDetailPageParams>(
+      PRICE_ALERT_DETAIL_PAGE_KIND,
+      (props) => createElement(PriceAlertDetailPage, {
+        ...props,
+        store: priceAlertStore,
+        api: createPriceAlertApi(),
+        localeSource,
+        onEdit: (record) => { openPriceAlertEditor({ alertId: record.id }); },
+      }),
+    );
+
     const entryDispose = registerEntry();
+    const priceEntryDispose = registerPriceEntry();
     return () => {
       try {
         entryDispose?.();
+        priceEntryDispose?.();
       } catch {
         /* 已清理 */
       }

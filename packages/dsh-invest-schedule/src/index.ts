@@ -15,9 +15,12 @@
  */
 
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
-import type { ActionRegistry, InvestReadsService, InvestScheduleService } from 'dsh-invest';
+import type { ActionRegistry, InvestMarketWatch, InvestReadsService, InvestScheduleService } from 'dsh-invest';
 import { scheduleDomain, type ScheduleDomain } from './host/domain.ts';
 import { registerScheduleActions } from './host/actions.ts';
+import { registerPriceAlertActions } from './host/price-alert-actions.ts';
+import { PriceAlertService } from './host/price-alerts/service.ts';
+import { createE2eMarketWatch } from './host/price-alerts/e2e.ts';
 import {
   handleScheduleRoute,
   writeScheduleNotFound,
@@ -220,6 +223,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const hostPage = (): boolean => resolveConfig(config).hostPage;
   let service: ScheduleService | undefined;
   let eventRuntime: EventWatchRuntime | undefined;
+  let priceAlerts: PriceAlertService | undefined;
   let opening = false;
   let disposed = false;
   let actionsRegistry: ActionRegistry | undefined;
@@ -227,6 +231,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let reads: InvestReadsService | undefined;
   let llm: EventLlmLike | undefined;
   let hostSchedule: HostScheduleLike | undefined;
+  let investMarketWatch: InvestMarketWatch | undefined;
   let disposeActions: (() => void) | undefined;
   const pendingHandlers = new Map<string, { readonly handler: ScheduleHandler; readonly title?: string }>();
   const changeListeners = new Set<() => void>();
@@ -288,10 +293,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const registerActions = (): void => {
     const registry = actionsRegistry;
     const live = service;
-    if (registry === undefined || live === undefined || disposeActions !== undefined) return;
+    const alerts = priceAlerts;
+    if (registry === undefined || live === undefined || alerts === undefined || disposeActions !== undefined) return;
     try {
-      disposeActions = registerScheduleActions(registry, live);
-      log.info('已注册 me.schedule.* 宿主动作');
+      const disposeSchedule = registerScheduleActions(registry, live);
+      const disposeAlerts = registerPriceAlertActions(registry, alerts);
+      disposeActions = () => { disposeSchedule(); disposeAlerts(); };
+      log.info('已注册 me.schedule.* 与 me.schedule.alert.* 宿主动作');
     } catch (error) {
       warn(`me.schedule.* 动作注册失败(可能已被注册): ${describeError(error)}`);
     }
@@ -363,12 +371,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         });
       }
       created.registerHandler('event-alert', (input) => runtime.run(input), 'Event alert');
+      const alerts = new PriceAlertService({
+        domain: opened,
+        marketWatch: process.env.DSH_E2E_PRICE_ALERT === '1'
+          ? () => createE2eMarketWatch()
+          : () => investMarketWatch,
+        hostSchedule: () => hostSchedule,
+        hostPage,
+        warn,
+        isWorkspaceAvailable: workspaceAvailable,
+      });
+      priceAlerts = alerts;
       service = created;
       if (coreScheduler !== undefined) created.attachScheduler(coreScheduler);
       created.start();
+      alerts.start();
       if (typeof ctx.effect === 'function') {
         ctx.effect(() => () => {
           disposed = true;
+          alerts.dispose();
           void created.dispose().finally(() => opened.close().catch((error: unknown) => {
             warn(`关闭自动化任务 domain 失败: ${describeError(error)}`);
           }));
@@ -536,6 +557,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return () => { reads = undefined; };
   });
 
+  // 行情订阅面：价格预警的 bar 来源。晚到也没关系，到达后重新 arm。
+  ctx.inject(['investMarketWatch'], (injected) => {
+    investMarketWatch = injected.get('investMarketWatch') as InvestMarketWatch | undefined;
+    priceAlerts?.rearmAll();
+    return () => { investMarketWatch = undefined; };
+  });
+
   // 判定面：宿主 LLM。缺席时事件照常入库，只是判定记 unknown。
   ctx.inject(['llm'], (injected) => {
     llm = injected.get('llm') as EventLlmLike | undefined;
@@ -579,6 +607,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             declared: () => coreScheduler?.list() ?? [],
             declaredDetail: (id) => coreScheduler?.detail(id),
             hits: (id, limit) => service?.hitsOf(id, limit) ?? [],
+            priceAlerts: () => priceAlerts,
             sources: () => eventRuntime?.sourceInfos() ?? [],
             subscribeChanged: (listener) => {
               changeListeners.add(listener);

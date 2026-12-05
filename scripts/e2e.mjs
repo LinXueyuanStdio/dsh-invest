@@ -632,6 +632,8 @@ async function main() {
     }
     // 自动化任务的故事要一条不依赖公网、必定命中的事件源；只有这个隔离 DSH 会注册它。
     process.env.DSH_E2E_EVENT_SOURCE = '1';
+    // 价格预警故事用确定性假行情源（schedule 包内，生产不注册）。
+    process.env.DSH_E2E_PRICE_ALERT = '1';
     dshProcess = startDsh({ dshHome, workspace, pnpmDir });
     const appUrl = await dshProcess.url;
     console.log(`\n[e2e] DSH: ${appUrl}`);

@@ -96,6 +96,7 @@ import { createInvestDirectory, type InvestDirectory } from './host/invest/direc
 import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
 import { createInvestReads } from './host/invest/reads.ts';
+import { createInvestMarketWatch } from './host/invest/market-watch.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
 import { createDatasetSnapshotStore } from './host/invest/datasets/snapshot-store.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
@@ -531,6 +532,17 @@ export type {
  * 只读取数面的类型：`ctx.investReads.dataset` 与 `ctx.investReads.detail`。
  * 事件提醒与以后的数据 sdk 消费它；provider 的细节不外泄。
  */
+export type {
+  InvestMarketWatch,
+  InvestMarketWatchBar,
+  InvestMarketWatchEvent,
+  InvestMarketWatchHandle,
+  InvestMarketWatchRead,
+  InvestMarketWatchSubject,
+  MarketWatchSupport,
+  MarketWatchTimeframe,
+  MarketWatchTransport,
+} from './shared/invest/market-watch.ts';
 export type {
   InvestReadDetailQuery,
   InvestReadDetailSection,
@@ -3862,6 +3874,51 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       };
     },
   });
+
+  /*
+   * host 侧行情订阅面：价格预警/以后的盯盘类插件只拿结构化 subject，
+   * 由这里折成 `liveSourceFor`（与 executor/浏览器同一个上游）与 `feed.bars`。
+   */
+  try {
+    const marketWatch = createInvestMarketWatch({
+      venues: () => investRuntime.venues(),
+      defaultRoot: () => processWorkspaceRoot() ?? process.cwd(),
+      read: async (query, root, limit) => {
+        const feed = await routerFeedFor({ cwd: root });
+        const result = await feed.bars({
+          venue: query.venue,
+          ticker: query.ticker,
+          timeframe: query.timeframe,
+          limit,
+          ...(query.session === undefined ? {} : { session: query.session }),
+        });
+        return {
+          bars: result.bars,
+          asOf: result.asOf,
+          ...(result.stale === true ? { stale: true } : {}),
+        };
+      },
+      subscribe: (query, root, onEvent, signal) => {
+        const live = liveSourceFor(root);
+        const sub = live.subscribe(
+          {
+            venue: query.venue,
+            ticker: query.ticker,
+            timeframe: query.timeframe,
+            ...(query.session === undefined ? {} : { session: query.session }),
+          },
+          (event) => {
+            onEvent({ bar: event.bar, closed: event.closed, transport: event.transport });
+          },
+        );
+        void signal;
+        return { stop: () => { sub.stop(); }, transport: () => sub.transport() };
+      },
+    });
+    ctx.provide?.('investMarketWatch', marketWatch);
+  } catch (error) {
+    log.warn(`investMarketWatch 未提供(可能已被提供):${describeError(error)}`);
+  }
 
   /**
    * 行情落盘实例，全局一份。

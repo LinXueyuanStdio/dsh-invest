@@ -4,7 +4,9 @@
  * 一个 domain、三张表、`per-record`:
  *  · `tasks` —— 一条任务一个文档;数量少、读多写少;
  *  · `runs` —— 一次执行一个文档;会随运行增长,由服务按任务裁剪;
- *  · `hits` —— 事件提醒的命中记录;每个任务保留最近 200 条。
+ *  · `hits` —— 事件提醒的命中记录;每个任务保留最近 200 条;
+ *  · `alerts` —— 价格预警的定义与用户意图;
+ *  · `price_hits` —— 价格预警的命中记录;每个预警保留最近 200 条。
  *
  * 三张表共享同一条写链,于是「先写 run、再改 task」的落盘顺序是确定的。
  * 宿主 domain 层不提供跨表事务,全序是它能给的最强保证。
@@ -26,6 +28,7 @@ import {
   type ScheduleTask,
 } from '../shared/schedule.ts';
 import { eventHitSchema, type EventHit } from '../shared/event-alert.ts';
+import { priceAlertRecordSchema, priceHitSchema, type PriceAlertRecord, type PriceHit } from '../shared/price-alert.ts';
 
 /** 自动化任务的 domain。 */
 export const scheduleDomain = defineDomain({
@@ -36,6 +39,8 @@ export const scheduleDomain = defineDomain({
     tasks: domainTable<string, ScheduleTask>(taskSchema),
     runs: domainTable<string, ScheduleRun>(runSchema),
     hits: domainTable<string, EventHit>(eventHitSchema),
+    alerts: domainTable<string, PriceAlertRecord>(priceAlertRecordSchema),
+    price_hits: domainTable<string, PriceHit>(priceHitSchema),
   },
 });
 

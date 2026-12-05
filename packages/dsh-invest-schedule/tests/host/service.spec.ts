@@ -63,7 +63,7 @@ describe('domain 声明', () => {
     expect(scheduleDomain.name).toBe('dsh_invest_schedule');
     expect(scheduleDomain.version).toBe(1);
     expect((scheduleDomain as unknown as { compatibleVersions?: readonly number[] }).compatibleVersions).toBeUndefined();
-    expect(Object.keys(scheduleDomain.tables).sort()).toEqual(['hits', 'runs', 'tasks']);
+    expect(Object.keys(scheduleDomain.tables).sort()).toEqual(['alerts', 'hits', 'price_hits', 'runs', 'tasks']);
   });
 });
 
