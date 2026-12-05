@@ -124,7 +124,10 @@ function fakeChart(symbol?: { readonly description?: string }) {
       emitConfig() {
         for (const cb of configListeners) cb();
       },
-      data: { resolve: () => ({ provider: 'binance', ticker: 'BTCUSDT' }), symbolInfo },
+      data: { resolve: (symbol: string) => {
+        const [provider = '', ...rest] = symbol.split(':');
+        return { provider, ticker: rest.join(':') };
+      }, symbolInfo },
       renderer: {
         config: { grid: true } as unknown,
         get() { return undefined; },

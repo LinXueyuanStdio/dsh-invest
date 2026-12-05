@@ -273,7 +273,7 @@ describe('自选联动', () => {
     } as never);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    active = 'bad';
+    active = '';
     for (const listener of [...listeners]) listener();
     await settle();
     expect(lastController().getState().symbol).toBe('binance:spot:BTC/USDT');
