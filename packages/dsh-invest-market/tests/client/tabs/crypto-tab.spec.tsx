@@ -91,7 +91,7 @@ describe('CryptoTab', () => {
     expect(first.querySelector('.dsh-invest-market-secondary')?.classList.contains('is-down')).toBe(true);
   });
 
-  it('点一行打开 quote-only 详情（binance:<SYMBOL>USDT）', async () => {
+  it('点一行打开 quote-only 详情（裸符号，由核心按目录解析）', async () => {
     const open = vi.fn();
     const { view } = mountCrypto({ onOpenInstrument: open });
     mounted = view;
@@ -99,7 +99,7 @@ describe('CryptoTab', () => {
     const row = view.query('[data-module="coin-cap"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'binance:BTCUSDT',
+      instrumentId: 'BTC',
       template: 'stock',
       name: 'Bitcoin',
       price: 59404,

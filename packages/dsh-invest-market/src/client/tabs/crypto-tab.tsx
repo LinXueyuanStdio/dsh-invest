@@ -67,7 +67,7 @@ function CoinRows(props: {
                 openLabel: t('instrument.open', { name: row.name }),
                 onOpen: () => {
                   onOpenInstrument({
-                    instrumentId: `binance:${symbol}USDT`,
+                    instrumentId: symbol,
                     // 装 Binance 时这里是带 K 线的个股模板；没装时核心会画「未覆盖」，
                     // 报价与名称仍来自 quoteHint，不会因为缺一个 venue 整页空白。
                     template: 'stock',
