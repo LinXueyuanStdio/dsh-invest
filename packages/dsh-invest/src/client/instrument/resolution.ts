@@ -212,7 +212,7 @@ export async function resolveTemplate(options: ResolveTemplateOptions): Promise<
     const { ticker } = detailIdentityOf(options.target);
     const catalog = options.catalog === undefined
       ? undefined
-      : await withTimeout(options.catalog.symbol(venue, ticker), timeoutMs);
+      : await withTimeout(options.catalog.symbol(venue, ticker, options.target.market), timeoutMs);
     if (catalog !== undefined) {
       facts = {
         ...(catalog.assetClass === undefined ? {} : { assetClass: catalog.assetClass }),

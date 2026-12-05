@@ -446,7 +446,8 @@ export interface CatalogSymbolInfo {
 
 /** 读取 per-symbol 类别；失败返回 undefined。 */
 export interface CatalogPort {
-  symbol(venue: string, ticker: string): Promise<CatalogSymbolInfo | undefined>;
+  /** 单标的信息；`market` 是多市场 venue 的身份轴（宿主按它消歧）。 */
+  symbol(venue: string, ticker: string, market?: string): Promise<CatalogSymbolInfo | undefined>;
 }
 
 /** 模板注册表。 */

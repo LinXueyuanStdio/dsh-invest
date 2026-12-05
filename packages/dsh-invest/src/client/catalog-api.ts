@@ -38,8 +38,9 @@ export function createCatalogApi(options: CatalogApiOptions = {}): CatalogPort {
   const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
   const prefix = options.prefix ?? '/dsh-invest';
   return {
-    async symbol(venue, ticker): Promise<CatalogSymbolInfo | undefined> {
+    async symbol(venue, ticker, market): Promise<CatalogSymbolInfo | undefined> {
       const query = new URLSearchParams({ venue, ticker });
+      if (market !== undefined && market !== '') query.set('market', market);
       let response: Response;
       try {
         response = await doFetch(`${prefix}/catalog/symbol?${query.toString()}`, {
@@ -58,10 +59,10 @@ export function createCatalogApi(options: CatalogApiOptions = {}): CatalogPort {
       const record = recordOf(body);
       if (record === undefined) return undefined;
       const assetClass = record['assetClass'];
-      const market = record['market'];
+      const catalogMarket = record['market'];
       return {
         ...(isAssetClass(assetClass) ? { assetClass } : {}),
-        ...(typeof market === 'string' && market !== '' ? { market } : {}),
+        ...(typeof catalogMarket === 'string' && catalogMarket !== '' ? { market: catalogMarket } : {}),
       };
     },
   };
