@@ -1025,17 +1025,19 @@
     .agent-compose input { font-size: 16px; }
   }
 
-  .followup-card { margin: 10px 0 10px 36px; padding: 8px 10px; border: 1px solid var(--line); border-left: 2px solid var(--blue); border-radius: 8px; background: var(--surface); }
-  .followup-card[data-state="done"] { background: var(--surface-2); }
+  .followup-inline { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
   .fu-status { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; color: var(--ink-4); font-size: 10px; }
   .fu-agent { color: var(--blue); font-size: 10.5px; font-weight: 600; }
-  .fu-agent-open { margin-left: auto; height: 22px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--blue); font-size: 10px; cursor: pointer; }
-  .fu-options { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
-  .fu-options button { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-2); font-size: 10px; cursor: pointer; }
-  .fu-options button:first-child { border-color: var(--blue); color: var(--blue); }
+  .followup-inline[data-state="offline"] .fu-agent { color: var(--rose); }
+  .followup-inline[data-state="retrying"] .fu-agent { color: var(--amber); }
+  .fu-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+  .fu-actions button { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-2); font-size: 10px; cursor: pointer; }
+  .fu-actions button:first-child { border-color: var(--blue); color: var(--blue); }
+  .followup-inline[data-state="retrying"] .fu-actions button:first-child { border-color: var(--rose); color: var(--rose); }
+  .followup-inline .operator-row { margin: 8px 0 0; }
+  .followup-inline .policy-row { margin: 8px 0 0; }
   @container (max-width: 640px) {
-    .followup-card { margin-left: 30px; }
-    .fu-agent-open { margin-left: 0; }
+    .fu-actions { gap: 5px; }
   }
 </style>
 </head>
@@ -1209,13 +1211,13 @@
 
     <section class="spec-section">
       <h3>与 Agent 的交互</h3>
-      <p>Agent 会话是独立 surface：从日志里的「查看 Agent 会话」打开；诊断、追问、方案都在这里发生。日志只保留交接卡、Agent 建议和最终回写。</p>
+      <p>Agent 会话是独立 surface：从对账卡里的「查看 Agent 会话」打开；诊断、追问、方案都在这里发生。日志的对账卡直接显示当前处理者与可用动作。</p>
       <div class="split">
         <div class="split-col">
           <h4>入口</h4>
           <ul>
             <li>对账异常 / 决策卡的「查看 Agent 会话」</li>
-            <li>交接卡：Agent 已接管 · SLA</li>
+            <li>对账卡内：Agent 处理中 / 需要你决定 / 系统重试中 / Agent 离线</li>
             <li>Agent 离线时降级为手动处理</li>
           </ul>
         </div>
@@ -1233,12 +1235,18 @@
           <ul>
             <li>「采纳建议」→ 操作事件 + 对账解决</li>
             <li>「让 Agent 执行」→ Agent 执行中</li>
-            <li>关闭 → 回到原交接卡</li>
+            <li>关闭 → 回到对账卡</li>
             <li>Agent 的动作仍走风控/审批</li>
           </ul>
         </div>
       </div>
-      <p class="split-note">交接状态：已交出 → Agent 处理中 → 已回复 / 已提案 → 你采纳或让 Agent 执行 → 已回写。Agent 离线 / 超时 → 日志里给出手动选项，不阻塞执行器。</p>
+      <ul class="mobile-list">
+        <li>Agent 处理中：查看 Agent 会话 / 手动接管；不显示人工决策。</li>
+        <li>需要你决定：采纳 / 忽略 / 重试 / 拉闸 / 平仓；不显示 Agent 处理中。</li>
+        <li>系统重试中：拉闸 / 平仓；不显示采纳 / 忽略。</li>
+        <li>Agent 离线：手动选项；不显示查看 Agent 会话。</li>
+      </ul>
+      <p class="split-note">对账卡直接显示状态和动作。交接状态：已交出 → Agent 处理中 → 已回复 / 已提案 → 你采纳或让 Agent 执行 → 已回写。</p>
     </section>
 
     <section class="spec-section">
@@ -1326,15 +1334,15 @@
       <h3>场景 case</h3>
       <p>顶部场景选择器是设计稿控件；真实页面里一个执行会话对应一条运行日志，场景由会话状态自然产生。</p>
       <div class="case-row case-row--head"><span>场景</span><span>覆盖状态</span><span>日志里出现</span><span>dock 行为</span></div>
-      <div class="case-row"><b>主路径</b><span>filled · ack · partial · pending approval · escalate · live</span><span>3 轮：定时 → 成交；价格 → 批准 → 超时补记；手动改价 → 部分成交 + 待审批 + 外部差异</span><span>持仓 3 行、挂单 1 笔、审批 1</span></div>
+      <div class="case-row"><b>主路径</b><span>filled · ack · partial · pending approval · escalate · live</span><span>3 轮：定时 → 成交；价格 → 批准 → 超时补记；手动改价 → 部分成交 + 待审批 + 外部差异 → Agent 处理中（查看/接管）</span><span>持仓 3 行、挂单 1 笔、审批 1</span></div>
       <div class="case-row"><b>风控拒绝</b><span>risk/assess deny · 未下单</span><span>定时 tick → 风控拒绝块；操作者调整单笔上限</span><span>风控横幅；下单页可改数量</span></div>
       <div class="case-row"><b>订单拒绝</b><span>order/rejected · post-only</span><span>操作者从 dock 手动卖出 → 交易所拒绝</span><span>无挂单；改市价票据</span></div>
       <div class="case-row"><b>审批超时</b><span>approval timeout · 未下单</span><span>价格触发 → 等待审批 → 超时自动拒绝；操作者可手动下单</span><span>无挂单；可手动提交</span></div>
-      <div class="case-row"><b>对账失败</b><span>reconcile/failed · inject/failed · kill-switch · turn error</span><span>定时对账 → 异常控制卡 + 重试；两条失败日志</span><span>下单禁用；对账警告；仓位可能过期</span></div>
+      <div class="case-row"><b>对账失败</b><span>reconcile/failed · inject/failed · kill-switch · turn error</span><span>定时对账 → 对账卡内系统重试中（拉闸/平仓）+ 两条失败日志</span><span>下单禁用；对账警告；仓位可能过期</span></div>
       <div class="case-row"><b>停止与撤单</b><span>session stopped · order/canceled · approval/withdrawn · final reconcile · late fill</span><span>操作者停止 → 撤单/撤回/终局对账/迟到成交日志</span><span>只读；挂单 0</span></div>
       <div class="case-row"><b>外部成交</b><span>reconcile/drift adopt · external fill</span><span>对账发现外部成交 → 一条采纳日志 + “查看持仓”</span><span>ETH 1.20 → 0.80；敞口更新</span></div>
-      <div class="case-row"><b>Agent 交接</b><span>对账差异 · handoff · agent replied · proposed</span><span>异常卡 + 交接卡 → Agent 会话诊断/建议 → 采纳/让 Agent 执行 → 回写日志</span><span>持仓等待结果；Agent 动作走风控/审批</span></div>
-      <div class="case-row"><b>Agent 离线</b><span>inject/failed · handoff failed</span><span>异常卡 + 离线交接卡 + 手动选项</span><span>不阻塞；可手动采纳/忽略/拉闸/平仓</span></div>
+      <div class="case-row"><b>Agent 交接</b><span>对账差异 · handoff · agent replied · proposed</span><span>对账卡内 Agent 处理中 → 查看 Agent 会话/手动接管 → 采纳/让 Agent 执行 → 回写日志</span><span>持仓等待结果；Agent 动作走风控/审批</span></div>
+      <div class="case-row"><b>Agent 离线</b><span>inject/failed · handoff failed</span><span>对账卡内 Agent 离线 → 手动选项</span><span>不阻塞；可手动采纳/忽略/拉闸/平仓</span></div>
       <div class="case-row"><b>执行器失败</b><span>session failed · final reconcile failed</span><span>连接中断 → 失败日志 + 终局对账失败</span><span>只读；仓位与权益过期</span></div>
       <p class="split-note">10 个 case 覆盖日志里需要人看/决策的形态；市场、调度、触发、订阅、账户投影等 P2–P3 状态留在状态表与 dock，不进入日志。</p>
     </section>
@@ -1511,10 +1519,9 @@
         time: '10:03:30', title: '发现外部卖出 0.4 ETH',
         body: '本地 1.20 / 交易所 0.80。差异解决前暂停 ETHUSDT 的自动补单。',
         diff: [['本地', '1.20 ETH'], ['交易所', '0.80 ETH']],
-        action: '去处理', followUp: 'Agent 已接管 · SLA 60 秒',
         detail: [['外部单号', '842-ext-2'], ['决策', 'escalate'], ['未决', 'true']],
       },
-      followup: { id: 't3-drift', title: '外部卖出 0.4 ETH', agent: 'Agent 已接管', sla: 'SLA 60 秒', attempt: '尝试 1 / 3', diffText: '本地 1.20 / 交易所 0.80', time: '10:03:30', agentAvailable: true },
+      followup: { id: 't3-drift', state: 'assigned', title: '外部卖出 0.4 ETH', agent: 'Agent 已接管', sla: 'SLA 60 秒', attempt: '尝试 1 / 3', diffText: '本地 1.20 / 交易所 0.80', time: '10:03:30', agentAvailable: true },
       system: {
         counts: '对账 2 次，行情 3 次，投递 1 次，时钟 1 次，连接 1 次',
         rows: [
@@ -1563,7 +1570,7 @@
       ],
     },
     {
-      entity: '操作者动作', count: '13 类', note: '这些是 UI 操作，不是新的事件类型；分别落到 approval/decided、session/stopped、policy/set、order/intent、order/canceled、reconcile/resolved、inject 等。Agent 交接走 Agent 会话，日志只留交接卡和结果。',
+      entity: '操作者动作', count: '13 类', note: '这些是 UI 操作，不是新的事件类型；分别落到 approval/decided、session/stopped、policy/set、order/intent、order/canceled、reconcile/resolved、inject 等。Agent 交接走 Agent 会话，日志的对账卡内留处理者和结果。',
       rows: [
         ['批准', 'approval/decided by=human', 'P0', '操作事件：你 · 批准', '全/操/操'],
         ['拒绝', 'approval/decided by=human', 'P0', '操作事件：你 · 拒绝', '全/操/操'],
@@ -1575,24 +1582,26 @@
         ['重试对账', 'reconcile/started', 'P1', '操作事件', '全/操/隐'],
         ['采纳/忽略差异', 'reconcile/resolved', 'P1', '操作事件', '全/操/隐'],
         ['确认告警', 'AttentionView（UI）', 'P2', '操作事件', '全/操/隐'],
-        ['交给 Agent', 'inject / agent session', 'P1', '操作事件 + 交接卡', '全/操/操'],
+        ['交给 Agent', 'inject / agent session', 'P1', '操作事件 + 对账卡内交接', '全/操/操'],
         ['采纳 Agent 建议', 'reconcile/resolved 或 action', 'P1', '操作事件 + 对账解决', '全/操/隐'],
         ['让 Agent 执行', 'action/call', 'P1', '操作事件 + Agent 执行', '全/操/隐'],
       ],
     },
     {
-      entity: 'Agent 交互', count: '10 个状态', note: 'Agent 会话是独立 surface；日志只留交接卡、建议和结果。不是 69 个事件类型；Agent 的动作仍走风控/审批。',
+      entity: 'Agent 交互', count: '12 个状态', note: 'Agent 会话是独立 surface；日志的对账卡内直接显示处理者和动作。不是 69 个事件类型；Agent 的动作仍走风控/审批。',
       rows: [
-        ['handoff requested', 'inject / UI', 'P0', '操作事件 + 交接卡', '全/操/操'],
-        ['assigned', 'agent session', 'P1', '交接卡：Agent 处理中', '全/全/全'],
-        ['processing', 'agent session', 'P1', '交接卡状态', '全/全/全'],
-        ['replied', 'agent session', 'P1', '建议卡', '全/全/全'],
+        ['handoff requested', 'inject / UI', 'P0', '操作事件 + 对账卡内交接', '全/操/操'],
+        ['assigned', 'agent session', 'P1', '对账卡内：Agent 处理中', '全/全/全'],
+        ['awaiting-human', 'SLA 到期 / 手动接管', 'P0', '对账卡内：需要你决定', '全/全/全'],
+        ['manual-takeover', 'UI', 'P0', '操作事件 + 人工选项', '全/操/操'],
+        ['processing', 'agent session', 'P1', '对账卡内状态', '全/全/全'],
+        ['replied', 'agent session', 'P1', 'Agent 建议卡', '全/全/全'],
         ['proposed', 'agent session', 'P0', 'Agent 建议 + 采纳/执行', '全/全/全'],
         ['accepted', 'approval/action', 'P1', '操作事件 + 对账解决', '全/操/隐'],
         ['executed', 'action/call', 'P1', 'Agent 执行中 + 结果', '全/操/隐'],
-        ['offline', 'inject/failed', 'P0', '离线交接卡 + 手动选项', '全/全/全'],
-        ['timeout', 'agent session', 'P0', 'SLA 到期 + 手动选项', '全/全/全'],
-        ['canceled', 'UI', 'P1', '交接卡关闭', '全/隐/隐'],
+        ['offline', 'inject/failed', 'P0', '对账卡内：Agent 离线 + 手动选项', '全/全/全'],
+        ['timeout', 'agent session', 'P0', '对账卡内：SLA 到期 + 手动选项', '全/全/全'],
+        ['canceled', 'UI', 'P1', '对账卡内交接关闭', '全/隐/隐'],
       ],
     },
     {
@@ -1640,13 +1649,15 @@
         ['finished', 'reconcile/finished', 'P2', '系统摘要', '摘/摘/隐'],
         ['failed · retryable=true', 'reconcile/failed retryable', 'P1', '警告日志行', '全/服/隐'],
         ['failed · retryable=false', 'reconcile/failed', 'P0', '异常服务', '全/服/服'],
-        ['assigned · Agent 接管', 'reconcile/drift escalate + inject', 'P0', '异常控制卡 + 交接卡', '全/全/全'],
-        ['awaiting-human', 'SLA 到期 / Agent 无法处理', 'P0', '待决策控制卡', '全/全/全'],
+        ['assigned · Agent 接管', 'reconcile/drift escalate + inject', 'P0', '对账卡内：Agent 处理中', '全/全/全'],
+        ['awaiting-human', 'SLA 到期 / Agent 无法处理', 'P0', '对账卡内：需要你决定', '全/全/全'],
         ['auto-adopt', 'Agent 采纳外部', 'P1', '策略结果 + 日志', '全/收/隐'],
         ['human-adopt / ignore', '操作者决策', 'P1', '操作事件 + 对账解决', '全/操/隐'],
         ['halt / flatten', '操作者决策', 'P0', '操作事件 + 拉闸/平仓', '全/操/操'],
         ['retry-exhausted', 'reconcile/failed retryable', 'P0', '策略结果 + 拉闸', '全/全/全'],
         ['reopened', 'resolved 后再次 drift', 'P0', '异常控制卡', '全/全/全'],
+        ['retrying', 'reconcile/failed retryable', 'P1', '对账卡内：系统重试中', '全/全/全'],
+        ['manual-takeover', 'UI（接管 Agent）', 'P0', '操作事件 + 人工选项', '全/操/操'],
       ],
     },
     {
@@ -1887,9 +1898,9 @@
         exception: {
           title: '对账失败：Binance 接口超时', body: '本轮拉取仓位快照失败，无法确认实际持仓；已停止自动补单。',
           diff: [['本地', '1.20 ETH'], ['交易所', '—']], followUp: '重试 2 次后仍失败 · 自动补单已暂停', time: '11:03:10',
-          action: '重试对账', detail: [['对账 id', 'rec-3f2'], ['原因', 'venue timeout'], ['重试', '2 / 3']],
+          detail: [['对账 id', 'rec-3f2'], ['原因', 'venue timeout'], ['重试', '2 / 3']],
         },
-        followup: { id: 'rec-3f2', title: '对账失败：Binance 接口超时', agent: '系统重试', sla: '自动重试', attempt: '1 / 3', diffText: '本地 1.20 / 交易所 —', time: '11:03:10', agentAvailable: false, options: ['retry', 'halt', 'flatten'] },
+        followup: { id: 'rec-3f2', state: 'retrying', title: '对账失败：Binance 接口超时', agent: '系统重试', sla: '自动重试', attempt: '1 / 3', diffText: '本地 1.20 / 交易所 —', time: '11:03:10', agentAvailable: false, options: ['retry', 'halt', 'flatten'] },
         services: [
           { tone: 'bad', text: '投递失败：agent 离线，行情信号未送达', time: '11:02:40' },
           { tone: 'bad', text: '风控已拉闸：新订单暂停', time: '11:03:12' },
@@ -1965,9 +1976,9 @@
         exception: {
           title: '发现外部卖出 0.4 ETH', body: '本地 1.20 / 交易所 0.80；已交给 Agent 诊断，等待建议。',
           diff: [['本地', '1.20 ETH'], ['交易所', '0.80 ETH']], followUp: 'Agent 已接管 · SLA 60 秒', time: '11:20:44',
-          action: '去处理', detail: [['外部单号', '842-ext-3'], ['决策', 'escalate'], ['未决', 'true']],
+          detail: [['外部单号', '842-ext-3'], ['决策', 'escalate'], ['未决', 'true']],
         },
-        followup: { id: 'ag-1', title: '外部卖出 0.4 ETH', agent: 'Agent 已接管', sla: 'SLA 60 秒', attempt: '尝试 1 / 3', diffText: '本地 1.20 / 交易所 0.80', time: '11:20:44', agentAvailable: true },
+        followup: { id: 'ag-1', state: 'assigned', title: '外部卖出 0.4 ETH', agent: 'Agent 已接管', sla: 'SLA 60 秒', attempt: '尝试 1 / 3', diffText: '本地 1.20 / 交易所 0.80', time: '11:20:44', agentAvailable: true },
         services: [{ tone: 'ok', text: '已把对账上下文交给 Agent', time: '11:20:44' }],
         system: { counts: '对账 1 次，投递 1 次，行情 2 次', rows: [['11:20:43', 'reconcile/drift escalate', '外部成交'], ['11:20:44', 'inject/delivered', '已送达']] },
       }],
@@ -1988,9 +1999,9 @@
         exception: {
           title: '对账差异 · Agent 离线', body: '本地 1.20 / 交易所 0.80；投递 Agent 失败，无法自动诊断。',
           diff: [['本地', '1.20 ETH'], ['交易所', '0.80 ETH']], followUp: '投递失败 · agent offline', time: '11:28:12',
-          action: '去处理', detail: [['外部单号', '842-ext-4'], ['决策', 'escalate'], ['未决', 'true']],
+          detail: [['外部单号', '842-ext-4'], ['决策', 'escalate'], ['未决', 'true']],
         },
-        followup: { id: 'ag-off', title: '外部卖出 0.4 ETH', agent: 'Agent 离线', sla: '投递失败', attempt: '—', diffText: '本地 1.20 / 交易所 0.80', time: '11:28:12', agentAvailable: false },
+        followup: { id: 'ag-off', state: 'offline', title: '外部卖出 0.4 ETH', agent: 'Agent 离线', sla: '投递失败', attempt: '—', diffText: '本地 1.20 / 交易所 0.80', time: '11:28:12', agentAvailable: false },
         services: [{ tone: 'bad', text: '投递 Agent 失败：agent offline', time: '11:28:11' }],
         system: { counts: '对账 1 次，投递 1 次，行情 2 次', rows: [['11:28:10', 'reconcile/drift escalate', '外部成交'], ['11:28:11', 'inject/failed offline', '失败']] },
       }],
@@ -2031,7 +2042,7 @@
     theme: 'light',
     approvals: {},
     systemOpen: {},
-    followupOpen: {},
+    followupState: {},
     followupChoice: {},
     agentOpenId: null,
     dockOpen: false,
@@ -2199,21 +2210,46 @@
   const renderFollowup = (turn) => {
     const followup = turn.followup;
     if (followup === undefined) return '';
-    const status = `<div class="fu-status"><span class="fu-agent">${esc(followup.agent)}</span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}${followup.agentAvailable === false ? '' : `<button class="fu-agent-open" type="button" data-agent-open="${followup.id}">查看 Agent 会话</button>`}</div>`;
+    const phase = state.followupState[followup.id] || followup.state || 'awaiting';
+    const statusText = phase === 'assigned'
+      ? `<span class="fu-agent">${esc(followup.agent)}</span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
+      : phase === 'offline'
+        ? `<span class="fu-agent">Agent 离线</span><span>${esc(followup.sla)}</span>`
+        : phase === 'retrying'
+          ? `<span class="fu-agent">系统重试中</span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
+          : phase === 'done'
+            ? '<span class="fu-agent">已处理</span>'
+            : '<span class="fu-agent">需要你决定</span><span>人工接管</span>';
+    const status = `<div class="fu-status">${statusText}</div>`;
     const choice = state.followupChoice[followup.id];
     if (choice !== undefined) {
       const labels = { adopt: '采纳外部', ignore: '忽略差异', retry: '重试对账', halt: '拉闸', flatten: '平仓', 'adopt-agent': '采纳 Agent 建议', 'agent-exec': '让 Agent 执行' };
       const label = labels[choice] || choice;
       const resolved = choice === 'retry' ? '已提交重试' : choice === 'halt' ? '已拉闸' : choice === 'flatten' ? '已平仓' : choice === 'agent-exec' ? 'Agent 执行中' : '对账已解决';
-      return `<div class="followup-card" data-state="done">${status}
+      return `<div class="followup-inline" data-state="done">${status}
         ${renderOperator({ verb: label, target: followup.title, tone: choice === 'halt' ? 'bad' : choice === 'retry' ? 'warn' : 'ok', time: followup.time, fields: [['差异', followup.diffText], ['处理', label]] })}
         ${renderPolicyResult({ label: resolved, title: followup.title, line: choice === 'retry' ? '等待下一次对账' : '差异已关闭', time: followup.time, tone: choice === 'halt' ? 'bad' : 'ok', dockAction: choice === 'retry' || choice === 'agent-exec' ? undefined : { label: '查看持仓', tab: 'positions' } })}
       </div>`;
     }
-    const open = state.followupOpen[followup.id] === true;
-    return `<div class="followup-card" data-state="${open ? 'open' : 'idle'}">
-      ${status}
-      ${open ? `<div class="fu-options">${(followup.options === undefined ? FOLLOWUP_ACTIONS : FOLLOWUP_ACTIONS.filter(([key]) => followup.options.includes(key))).map(([key, label]) => `<button type="button" data-followup-id="${followup.id}" data-followup-action="${key}">${label}</button>`).join('')}</div>` : ''}
+    if (phase === 'assigned') {
+      return `<div class="followup-inline" data-state="assigned">${status}
+        <div class="fu-actions">
+          ${followup.agentAvailable === false ? '' : `<button type="button" data-agent-open="${followup.id}">查看 Agent 会话</button>`}
+          <button type="button" data-followup-takeover="${followup.id}">手动接管</button>
+        </div>
+      </div>`;
+    }
+    if (phase === 'retrying') {
+      return `<div class="followup-inline" data-state="retrying">${status}
+        <div class="fu-actions">
+          <button type="button" data-followup-id="${followup.id}" data-followup-action="halt">拉闸</button>
+          <button type="button" data-followup-id="${followup.id}" data-followup-action="flatten">平仓</button>
+        </div>
+      </div>`;
+    }
+    const options = phase === 'offline' || followup.options === undefined ? FOLLOWUP_ACTIONS : FOLLOWUP_ACTIONS.filter(([key]) => followup.options.includes(key));
+    return `<div class="followup-inline" data-state="${phase}">${status}
+      <div class="fu-actions">${options.map(([key, label]) => `<button type="button" data-followup-id="${followup.id}" data-followup-action="${key}">${label}</button>`).join('')}</div>
     </div>`;
   };
 
@@ -2221,21 +2257,25 @@
     const exception = turn.exception;
     if (exception === undefined) return '';
     const detail = state.mode === 'detailed' ? renderDetail(exception.detail) : '';
-    const actionTarget = turn.followup !== undefined
-      ? `data-followup-open="${turn.followup.id}"`
-      : exception.dockAction === undefined ? '' : `data-open-dock="${exception.dockAction.tab}"`;
-    const action = exception.action === undefined || followupResolved(turn) ? '' : `<div class="keyboard keyboard--single"><button type="button" ${actionTarget}>${esc(exception.action)}</button></div>`;
+    const action = exception.action === undefined || turn.followup !== undefined || followupResolved(turn) ? '' : `<div class="keyboard keyboard--single"><button type="button" ${exception.dockAction === undefined ? '' : `data-open-dock="${exception.dockAction.tab}"`}>${esc(exception.action)}</button></div>`;
+    const phase = turn.followup === undefined ? undefined : (state.followupState[turn.followup.id] || turn.followup.state || 'awaiting');
+    const senderLabel = turn.followup === undefined || state.followupChoice[turn.followup.id] !== undefined
+      ? (turn.followup === undefined ? '对账 · 需要你处理' : '对账 · 已处理')
+      : phase === 'assigned' ? '对账 · Agent 处理中'
+        : phase === 'retrying' ? '对账 · 系统重试'
+          : '对账 · 需要你处理';
     return `<div class="msg-row msg-row--in">
       <div class="msg-avatar avatar--reconcile" aria-hidden="true">账</div>
       <div class="msg-stack msg-stack--keyboard">
-        <div class="sender sender--reconcile">对账 · 需要你处理</div>
+        <div class="sender sender--reconcile">${senderLabel}</div>
         <div class="bubble bubble--in control-card">
           <div class="exception-label">异常</div>
           <div class="headline">${esc(exception.title)}</div>
           <div class="bubble-text">${esc(exception.body)}</div>
           ${(exception.diff || []).length === 0 ? '' : `<div class="diff">${exception.diff.map(([label, value]) => `<div class="diff-item"><b>${esc(label)}</b><span>${esc(value)}</span></div>`).join('')}</div>`}
-          <div class="follow-up">${esc(exception.followUp)}</div>
+          ${exception.followUp === undefined || turn.followup !== undefined ? '' : `<div class="follow-up">${esc(exception.followUp)}</div>`}
           ${detail}
+          ${turn.followup === undefined ? '' : renderFollowup(turn)}
           <div class="bubble-time">${esc(exception.time)}</div>
         </div>
         ${action}
@@ -2312,7 +2352,6 @@
       ${renderDecision(turn)}
       ${renderApproval(turn)}
       ${renderException(turn)}
-      ${renderFollowup(turn)}
       ${renderServices(turn)}
       ${ops.filter((op) => op.beforeDecision !== true).map(renderOperator).join('')}
       ${renderSystem(turn)}
@@ -2614,9 +2653,9 @@
   document.getElementById('stream').addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    const followupOpen = target.closest('[data-followup-open]');
-    if (followupOpen instanceof HTMLElement) {
-      state.followupOpen[followupOpen.dataset.followupOpen] = true;
+    const followupTakeover = target.closest('[data-followup-takeover]');
+    if (followupTakeover instanceof HTMLElement) {
+      state.followupState[followupTakeover.dataset.followupTakeover] = 'awaiting';
       render();
       return;
     }
