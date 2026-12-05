@@ -18,16 +18,15 @@ import {
   MARKETS,
   MAX_BYTES,
   MIN_INTERVAL_MS,
-  PACKAGE_DIR,
-  TDX_BASE,
-  USER_AGENT,
   type DailyOrder,
   type DailyPackagePayload,
   type DailyRow,
   type Market,
 } from '../shared/datasets.ts';
-import { TdxError, parseCodeTable, parseQuoteBlocks, rowsOf } from './parse.ts';
-import { unzip } from './unzip.ts';
+import { packageRows, readPackage, shanghaiToday, stampOf } from './package.ts';
+import { TdxError } from './parse.ts';
+
+export { packageUrl, shanghaiToday } from './package.ts';
 
 /** 出站面只用到 fetchJson。 */
 type Port = Pick<EgressPort, 'fetchJson'>;
@@ -40,15 +39,6 @@ export interface DailyParams {
   readonly order: DailyOrder;
 }
 
-/** 上海时区的今天。宿主的进程时区不可信（可能是 UTC），必须显式换算。 */
-export function shanghaiToday(nowMs: number): string {
-  return new Date(nowMs + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
-/** `2026-12-04` → `20261204`。 */
-function compact(date: string): string {
-  return date.replaceAll('-', '');
-}
 
 /** 合法且真实存在的 `YYYY-MM-DD`。 */
 function isDay(value: string): boolean {
@@ -57,15 +47,6 @@ function isDay(value: string): boolean {
   return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === value;
 }
 
-/** 盘后包地址。 */
-export function packageUrl(date: string): string {
-  return `${TDX_BASE}${PACKAGE_DIR}/${compact(date)}.zip`;
-}
-
-/** 包内文件名的时间戳（`YYMMDD`）。 */
-function stamp(date: string): string {
-  return compact(date).slice(2);
-}
 
 /** `market` 参数。 */
 function marketOf(value: unknown): Market | undefined {
@@ -118,47 +99,6 @@ export function dailyParamsOf(params: Readonly<Record<string, unknown>>, nowMs: 
   };
 }
 
-/**
- * 打一次上游并解压。
- * @param port - 出站面。
- * @param date - 交易日 `YYYY-MM-DD`。
- * @returns 文件名到内容的映射。
- * @throws TdxError 404 → `not-covered`；429 → `rate-limited`；其余 → `upstream-error`。
- */
-async function readPackage(port: Port, date: string): Promise<Map<string, Uint8Array>> {
-  let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
-  try {
-    response = await port.fetchJson(packageUrl(date), {
-      binary: true,
-      headers: { 'user-agent': USER_AGENT, accept: 'application/zip' },
-    });
-  } catch (error) {
-    throw new TdxError(
-      'upstream-error',
-      `通达信 ${date} 盘后包请求失败：${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  if (response.status === 404) {
-    throw new TdxError('not-covered', `通达信 ${date} 没有盘后包（非交易日，或尚未发布）。`);
-  }
-  if (response.status === 429) {
-    throw new TdxError('rate-limited', '通达信盘后包被限流（HTTP 429），请稍后再读。');
-  }
-  if (response.status < 200 || response.status >= 300) {
-    throw new TdxError('upstream-error', `通达信盘后包返回 HTTP ${response.status}。`);
-  }
-  if (response.bytes === undefined || response.bytes.byteLength === 0) {
-    throw new TdxError('upstream-error', '通达信盘后包没有返回 zip 字节。');
-  }
-  return unzip(response.bytes);
-}
-
-/** 包内必须存在的文件。 */
-function fileOf(files: ReadonlyMap<string, Uint8Array>, name: string): Uint8Array {
-  const found = files.get(name);
-  if (found === undefined) throw new TdxError('upstream-error', `通达信盘后包里没有 ${name}。`);
-  return found;
-}
 
 /** 代码升序；同代码（沪深各有一只）时按市场。 */
 function byCode(a: DailyRow, b: DailyRow): number {
@@ -192,7 +132,7 @@ export function dailyPayloadOf(
     throw new TdxError('not-covered', `通达信 ${date} 的盘后包还不含京市（${BJ_FIRST_DATE} 起才有）。`);
   }
   if (hasBj) {
-    const ymd = stamp(date);
+    const ymd = stampOf(date);
     for (const suffix of ['cod', 'md1'] as const) {
       if (!files.has(`bj${ymd}.${suffix}`)) {
         throw new TdxError('upstream-error', `通达信 ${date} 的盘后包缺京市文件 bj${ymd}.${suffix}。`);
@@ -203,13 +143,7 @@ export function dailyPayloadOf(
   const markets: readonly Market[] = market === undefined
     ? (hasBj ? ['sh', 'sz', 'bj'] : ['sh', 'sz'])
     : [market];
-  const ymd = stamp(date);
-  const rows: DailyRow[] = [];
-  for (const one of markets) {
-    const codes = parseCodeTable(fileOf(files, `${one}${ymd}.cod`), one);
-    const blocks = parseQuoteBlocks(fileOf(files, `${one}${ymd}.md1`), one);
-    rows.push(...rowsOf(one, codes, blocks));
-  }
+  const rows: DailyRow[] = packageRows(files, date, markets);
 
   rows.sort(order === 'amount' ? (a, b) => b.amount - a.amount || byCode(a, b) : byCode);
   const total = rows.length;

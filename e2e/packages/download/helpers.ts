@@ -102,6 +102,28 @@ export async function lakeJson(_page: Page, path: string): Promise<Record<string
   throw last;
 }
 
+/** 页面侧 POST 一个湖接口（测试进程自己的 fetch，理由同 {@link lakeJson}）。 */
+export async function lakePost(
+  _page: Page,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const base = process.env['DSH_E2E_URL'];
+  if (base === undefined || base === '') throw new Error('DSH_E2E_URL is not set');
+  const url = new URL(path, base);
+  const token = new URL(base).searchParams.get('token');
+  if (token !== null) url.searchParams.set('token', token);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`POST ${path} 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
 /** 账号可用的执行器行（管理页按市场一行；同一市场多个执行器会有多行）。 */
 export async function openManager(page: Page): Promise<Locator> {
   /*

@@ -1,7 +1,8 @@
 # dsh-invest-provider-tdx:把通达信官网的每日盘后包注册进核心的微内核。
 #
-# 本包只有 host 半(没有浏览器半),向 `ctx.invest.provideDatasets` 注册一个 dataset:
-# `tdx:daily-package`。盘后包是「某交易日全市场的一张表」,没有标的与周期轴。
+# 本包只有 host 半(没有浏览器半),向两个注册面各注册一次:
+# - `ctx.invest.provideDatasets`:`tdx:daily-package`(某交易日全市场横截面);
+# - `ctx.invest.provideVenues`:`tdx`(目录/日线/快照/湖,单标的序列由逐日包拼出)。
 #
 # 不需要 API Key:上游是官网数据栏目按日发布的静态 zip。
 - insert:
