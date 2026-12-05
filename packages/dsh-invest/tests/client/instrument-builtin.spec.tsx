@@ -17,7 +17,7 @@ vi.mock('../../src/client/components/instrument-detail-chart.tsx', async () => {
   };
 });
 
-import { CoreChart } from '../../src/client/instrument/builtin/chart.tsx';
+import { CoreChart, nextSymbolFor } from '../../src/client/instrument/builtin/chart.tsx';
 import { DockLayout } from '../../src/client/instrument/builtin/dock.tsx';
 import { CoreHeader } from '../../src/client/instrument/builtin/header.tsx';
 import { StandardLayout } from '../../src/client/instrument/builtin/layout.tsx';
@@ -282,6 +282,14 @@ describe('DockLayout', () => {
 });
 
 describe('CoreChart', () => {
+  test('换 ticker 时保持目标的 venue/market，没有再拆 instrumentId', () => {
+    expect(nextSymbolFor({
+      instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
+    }, 'ETHUSDT')).toBe('binance:spot:ETHUSDT');
+    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT' }, 'BINANCE:spot:ETHUSDT')).toBe('BINANCE:spot:ETHUSDT');
+    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT' }, 'ETHUSDT')).toBe('binance:ETHUSDT');
+  });
+
   test('把 port 交给实例', () => {
     const ctx = context();
     const view = mount(createElement('div', null, CoreChart(ctx)));

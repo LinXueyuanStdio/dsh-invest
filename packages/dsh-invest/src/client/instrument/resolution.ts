@@ -178,9 +178,15 @@ export async function resolveTemplate(options: ResolveTemplateOptions): Promise<
     source: 'target',
   };
 
+  const withFacts = (result: TemplateResolution): TemplateResolution => (
+    result.assetClass === undefined && facts.assetClass !== undefined
+      ? { ...result, assetClass: facts.assetClass }
+      : result
+  );
+
   const firstMatch = pickMatch(templates, options.target, facts);
   if (firstMatch !== undefined) {
-    const result: TemplateResolution = { id: firstMatch.id, resolvedBy: 'match' };
+    const result = withFacts({ id: firstMatch.id, resolvedBy: 'match' });
     remember(cache, key, result);
     return result;
   }
@@ -219,20 +225,21 @@ export async function resolveTemplate(options: ResolveTemplateOptions): Promise<
   if (facts.assetClass !== undefined || facts.family !== undefined) {
     const secondMatch = pickMatch(templates, options.target, facts);
     if (secondMatch !== undefined) {
-      const result: TemplateResolution = { id: secondMatch.id, resolvedBy: 'match' };
+      const result = withFacts({ id: secondMatch.id, resolvedBy: 'match' });
       remember(cache, key, result);
       return result;
     }
     const builtin = builtinId(facts);
     if (builtin !== undefined && templates.some((template) => template.id === builtin.id)) {
-      remember(cache, key, builtin);
-      return builtin;
+      const result = withFacts(builtin);
+      remember(cache, key, result);
+      return result;
     }
   }
 
   const fallback = templates.find((template) => template.id === 'default') ?? templates[0];
   if (fallback === undefined) throw new Error('详情模板: 没有注册任何模板（至少要有 default）');
-  const result: TemplateResolution = { id: fallback.id, resolvedBy: 'default' };
+  const result = withFacts({ id: fallback.id, resolvedBy: 'default' });
   remember(cache, key, result);
   return result;
 }

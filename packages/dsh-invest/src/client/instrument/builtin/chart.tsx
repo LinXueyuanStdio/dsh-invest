@@ -8,8 +8,29 @@
  */
 
 import { createElement, type ReactNode } from 'react';
+import { parseInstrumentRef, symbolOfInstrument } from '../../../shared/invest/identity.ts';
 import { InstrumentDetailChart } from '../../components/instrument-detail-chart.tsx';
-import type { DetailChartPort, DetailContext } from '../types.ts';
+import type { DetailChartPort, DetailContext, InstrumentDetailTarget } from '../types.ts';
+
+/**
+ * 图里换了 ticker 后，详情该打开的标的。
+ *
+ * 图给的 ticker 可能不带 venue；保持当前 venue/市场，避免又按第一个冒号拆一次
+ * `instrumentId`。已经是完整标的串时原样返回。
+ * @param target - 当前详情目标。
+ * @param symbol - 图交回的 ticker 或完整标的串。
+ * @returns 下一个标的串。
+ */
+export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): string {
+  if (parseInstrumentRef(symbol) !== undefined) return symbol;
+  const venue = target.venue ?? parseInstrumentRef(target.instrumentId)?.venue ?? '';
+  if (venue === '') return symbol;
+  return symbolOfInstrument({
+    venue,
+    ticker: symbol,
+    ...(target.market === undefined ? {} : { market: target.market }),
+  });
+}
 
 /**
  * 默认图表。
@@ -27,13 +48,7 @@ export function CoreChart(ctx: DetailContext): ReactNode {
     ...(ctx.colors.down === undefined ? {} : { downColor: ctx.colors.down }),
     onPort: (port: DetailChartPort | undefined) => { ctx.attachChart(port); },
     onSymbolChange: async (symbol: string) => {
-      // ticker 允许不带 venue；保持当前 venue 才能让详情数据跟着图走。
-      if (symbol.includes(':')) {
-        ctx.openSymbol(symbol);
-        return;
-      }
-      const at = ctx.target.instrumentId.indexOf(':');
-      ctx.openSymbol(at > 0 ? `${ctx.target.instrumentId.slice(0, at)}:${symbol}` : symbol);
+      ctx.openSymbol(nextSymbolFor(ctx.target, symbol));
     },
   });
 }

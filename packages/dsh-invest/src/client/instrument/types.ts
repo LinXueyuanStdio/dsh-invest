@@ -130,6 +130,8 @@ export type TemplateResolvedBy = 'explicit' | 'match' | 'assetClass' | 'venue' |
 export interface TemplateResolution {
   readonly id: string;
   readonly resolvedBy: TemplateResolvedBy;
+  /** 判定时读到的品种类别；controller 会补进 target，供盘口/展示消费。 */
+  readonly assetClass?: AssetClass;
 }
 
 /** 实例快照。同一实例在两次变更之间返回同一引用（喂 useSyncExternalStore）。 */

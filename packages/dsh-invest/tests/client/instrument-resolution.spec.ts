@@ -53,7 +53,7 @@ describe('resolveTemplate', () => {
         template('a:high', { match: { priority: 10, test: () => true } }),
       ],
     }));
-    expect(result).toEqual({ id: 'a:high', resolvedBy: 'match' });
+    expect(result).toEqual({ id: 'a:high', resolvedBy: 'match', assetClass: 'index' });
   });
 
   test('assetClass 映射到内置模板', async () => {
@@ -66,25 +66,25 @@ describe('resolveTemplate', () => {
         target: { ...TARGET, assetClass },
         templates: [template('default'), template('stock'), template('etf'), template('index')],
       }));
-      expect(result).toEqual({ id, resolvedBy: 'assetClass' });
+      expect(result).toEqual({ id, resolvedBy: 'assetClass', assetClass });
     }
   });
 
   test('crypto 的 spot / perp 按 market 区分', async () => {
     const templates = [template('default'), template('crypto-spot'), template('crypto-perp')];
     await expect(resolveTemplate(base({ target: { ...TARGET, assetClass: 'crypto', market: 'spot' }, templates })))
-      .resolves.toEqual({ id: 'crypto-spot', resolvedBy: 'assetClass' });
+      .resolves.toEqual({ id: 'crypto-spot', resolvedBy: 'assetClass', assetClass: 'crypto' });
     await expect(resolveTemplate(base({ target: { ...TARGET, assetClass: 'crypto', market: 'linear-usdt' }, templates })))
-      .resolves.toEqual({ id: 'crypto-perp', resolvedBy: 'assetClass' });
+      .resolves.toEqual({ id: 'crypto-perp', resolvedBy: 'assetClass', assetClass: 'crypto' });
   });
 
   test('同一标的的不同 market hint 不共用缓存', async () => {
     const cache = new Map<string, TemplateResolution>();
     const templates = [template('default'), template('crypto-spot'), template('crypto-perp')];
     await expect(resolveTemplate(base({ cache, target: { ...TARGET, assetClass: 'crypto', market: 'spot' }, templates })))
-      .resolves.toEqual({ id: 'crypto-spot', resolvedBy: 'assetClass' });
+      .resolves.toEqual({ id: 'crypto-spot', resolvedBy: 'assetClass', assetClass: 'crypto' });
     await expect(resolveTemplate(base({ cache, target: { ...TARGET, assetClass: 'crypto', market: 'linear-usdt' }, templates })))
-      .resolves.toEqual({ id: 'crypto-perp', resolvedBy: 'assetClass' });
+      .resolves.toEqual({ id: 'crypto-perp', resolvedBy: 'assetClass', assetClass: 'crypto' });
   });
 
   test('没有 target.assetClass 时走 venue 投影', async () => {
@@ -93,7 +93,7 @@ describe('resolveTemplate', () => {
       templates: [template('default'), template('etf')],
       venueInfo: { info: venueInfo },
     }));
-    expect(result).toEqual({ id: 'etf', resolvedBy: 'venue' });
+    expect(result).toEqual({ id: 'etf', resolvedBy: 'venue', assetClass: 'etf' });
     expect(venueInfo).toHaveBeenCalledWith('tencent');
   });
 
@@ -103,7 +103,7 @@ describe('resolveTemplate', () => {
       templates: [template('default'), template('index')],
       catalog: { symbol: catalog },
     }));
-    expect(result).toEqual({ id: 'index', resolvedBy: 'assetClass' });
+    expect(result).toEqual({ id: 'index', resolvedBy: 'assetClass', assetClass: 'index' });
     expect(catalog).toHaveBeenCalledWith('tencent', '000001');
   });
 
