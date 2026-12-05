@@ -48,19 +48,18 @@ test.describe('US-7 策略回测', () => {
     await expect(wizard).toBeVisible();
     await wizard.getByTestId('wizard-choice-prompt').click();
     await wizard.getByTestId('wizard-prompt').fill('Buy when the 1h close breaks the prior 20-bar high; risk 1% per trade.');
-    await wizard.getByTestId('wizard-next').click();
     await wizard.getByTestId('wizard-name').fill(name);
     const path = (await wizard.getByTestId('wizard-path').textContent()) ?? '';
     const slug = /strategies\/([^/]+)\/strategy\.md/.exec(path)?.[1];
     expect(slug).toBeTruthy();
     await wizard.getByTestId('wizard-next').click();
 
-    // 第 3 步只有数据源;账户在执行时选,不绑在策略上。
+    // 第 2 步只有数据源;账户在执行时选,不绑在策略上。
     const source = wizard.getByTestId('wizard-source-binance');
     if (await source.isVisible().catch(() => false)) await source.check();
     await expect(wizard.getByTestId('wizard-bindings-summary')).toContainText(/观察|watches/i);
     await wizard.getByTestId('wizard-next').click();
-    // 第 4 步风控默认 human approval;第 5 步确认后创建。
+    // 第 3 步风控默认 human approval;第 4 步确认后创建。
     await expect(wizard.getByTestId('wizard-rule-human-approval')).toHaveAttribute('aria-checked', 'true');
     // 硬上限与白名单在规则配置里;回测只需要标的能通过启动器的校验。
     await wizard.getByTestId('wizard-allowlist').fill('BTC/USDT');

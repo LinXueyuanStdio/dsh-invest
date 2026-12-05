@@ -469,7 +469,6 @@ describe('TradingWorkspacePage', () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'Buy breakouts.');
       prompt.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
     const name = document.body.querySelector('[data-testid="wizard-name"]') as HTMLInputElement;
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Wizard Created');
@@ -544,14 +543,13 @@ describe('TradingWorkspacePage / 对话框接线', () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'buy the breakout');
       prompt.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
     const name = document.body.querySelector('[data-testid="wizard-name"]') as HTMLInputElement;
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Bindings');
       name.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
-    // 第 3 步的「添加数据源」打开设置对话框,并停在提供商配置页(策略不绑账户)。
+    // 第 2 步的「添加数据源」打开设置对话框,并停在提供商配置页(策略不绑账户)。
     expect(document.body.querySelector('[data-testid="wizard-add-account"]')).toBeNull();
     await flush(() => { (document.body.querySelector('[data-testid="wizard-add-source"]') as HTMLButtonElement).click(); });
     const dialog = document.body.querySelector('.dsh-invest-dialog');
@@ -600,7 +598,6 @@ describe('插件源 label 的双语解析', () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'buy the breakout');
       prompt.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
     const name = document.body.querySelector('[data-testid="wizard-name"]') as HTMLInputElement;
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Labels');

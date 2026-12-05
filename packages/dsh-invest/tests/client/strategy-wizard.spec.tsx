@@ -116,7 +116,7 @@ async function click(selector: string): Promise<void> {
   await flush(() => { (bodyQuery(selector) as HTMLButtonElement).click(); });
 }
 
-/** 第 1→4 步的公共轨迹:来源与提示词 → 基础信息 → 数据源/账户 → 风控。 */
+/** 第 1 步填完来源与身份，再走到风控步骤。 */
 async function reachRiskStep(
   api: TradingApi,
   overrides: {
@@ -141,16 +141,17 @@ async function reachRiskStep(
   await flush(() => {});
   if (overrides.mode === 'template') {
     await click('[data-testid="wizard-choice-template"]');
+    await click('[data-testid="wizard-template-trigger"]');
     await click(`[data-testid="wizard-template-${overrides.templateId ?? ''}"]`);
   } else {
     await click('[data-testid="wizard-choice-prompt"]');
     await type('[data-testid="wizard-prompt"]', 'Buy when the 4h close breaks the prior high.');
   }
-  await click('[data-testid="wizard-next"]');
   await type('[data-testid="wizard-name"]', overrides.name ?? 'My Strategy');
   if (overrides.description !== undefined) await type('[data-testid="wizard-description"]', overrides.description);
   if (overrides.tags !== undefined) await type('[data-testid="wizard-tags"]', overrides.tags);
   await click('[data-testid="wizard-next"]');
+  // 第 2 步是数据源(可以空着),再下一步才是风控。
   await click('[data-testid="wizard-next"]');
   return view;
 }
@@ -165,7 +166,7 @@ describe('StrategyWizard', () => {
     const dialog = bodyQuery('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog?.getAttribute('aria-modal')).toBe('true');
-    expect(bodyQuery('[data-testid="wizard-step-title"]')?.textContent).toBe('trading.wizard.source.title');
+    expect(bodyQuery('[data-testid="wizard-step-title"]')?.textContent).toBe('trading.wizard.identity.title');
     expect(document.activeElement).toBe(bodyQuery('[data-testid="wizard-choice-template"]'));
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
 
@@ -173,6 +174,8 @@ describe('StrategyWizard', () => {
     await click('[data-testid="wizard-choice-prompt"]');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
     await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
+    // 名称会跟着提示词给一个建议;用户仍可改名。
+    expect((bodyQuery('[data-testid="wizard-name"]') as HTMLInputElement).value).toBe('Buy breakouts');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
 
     // 已经填了内容:Esc 先问「放弃创建?」,不直接关。
@@ -201,27 +204,25 @@ describe('StrategyWizard', () => {
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
     await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
-    await click('[data-testid="wizard-next"]');
 
-    // 第 2 步:名称生成 slug 并预览路径。
-    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toBe('trading.wizard.pathEmpty');
+    // 名称在同一屏:改名后 slug 与路径立即跟上。
     await type('[data-testid="wizard-name"]', 'My Breakout!');
-    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toBe('strategies/my-breakout/strategy.md');
+    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toContain('strategies/my-breakout/strategy.md');
     await type('[data-testid="wizard-description"]', 'A simple breakout.');
     await type('[data-testid="wizard-tags"]', 'trend, btc');
     await click('[data-testid="wizard-next"]');
 
-    // 第 3 步只选数据源:没有数据源时明说,仍允许 Next(只有文档的策略也合法),并给一句总结。
+    // 第 2 步只选数据源:没有数据源时明说,仍允许 Next(只有文档的策略也合法),并给一句总结。
     expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('trading.wizard.noSources');
     expect(bodyQuery('[data-testid="wizard-bindings-summary"]')?.textContent).toContain('trading.wizard.bindings.summaryEmpty');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
     await click('[data-testid="wizard-next"]');
 
-    // 第 4 步:风控模式与硬上限。默认 human-approval。
+    // 第 3 步:风控模式与硬上限。默认 human-approval。
     expect((bodyQuery('[data-testid="wizard-rule-human-approval"]') as HTMLButtonElement).getAttribute('aria-checked')).toBe('true');
     await click('[data-testid="wizard-next"]');
 
-    // 第 5 步:确认摘要之后才能创建。
+    // 第 4 步:确认摘要之后才能创建。
     expect(bodyQuery('[data-testid="wizard-confirm-path"]')?.textContent).toBe('strategies/my-breakout/strategy.md');
     expect((bodyQuery('[data-testid="wizard-create"]') as HTMLButtonElement).disabled).toBe(false);
     await click('[data-testid="wizard-create"]');
@@ -275,14 +276,15 @@ describe('StrategyWizard', () => {
 
     // 选了来源但还没选复制对象,不能继续。
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
+    await click('[data-testid="wizard-template-trigger"]');
     await click('[data-testid="wizard-template-base"]');
+    // 选中后身份字段自动填好,目录换成不撞原策略的 copy 目录。
+    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toContain('strategies/base-copy/strategy.md');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
-    await click('[data-testid="wizard-next"]');
-
     await type('[data-testid="wizard-name"]', 'Fade The Move');
     await click('[data-testid="wizard-next"]');
 
-    // 模板复制带上数据源,并且第 3 步的自然语言总结跟着变。账户不在这里:策略不绑账户。
+    // 模板复制带上数据源,并且第 2 步的自然语言总结跟着变。账户不在这里:策略不绑账户。
     expect((bodyQuery('[data-testid="wizard-source-binance"]') as HTMLInputElement).checked).toBe(true);
     expect(bodyQuery('[data-testid="wizard-account-a1"]')).toBeNull();
     expect(bodyQuery('[data-testid="wizard-bindings-summary"]')?.textContent).toContain('trading.wizard.bindings.sourcesSummary');
@@ -326,9 +328,8 @@ describe('StrategyWizard', () => {
     await flush(() => {});
     await click('[data-testid="wizard-choice-prompt"]');
     await type('[data-testid="wizard-prompt"]', 'x');
-    await click('[data-testid="wizard-next"]');
     await type('[data-testid="wizard-name"]', 'AB');
-    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toBe('strategies/ab/strategy.md');
+    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toContain('strategies/ab/strategy.md');
     expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('trading.wizard.slugInvalid');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
     // 改名后同一个按钮恢复可用。
@@ -360,7 +361,6 @@ describe('StrategyWizard', () => {
     await flush(() => {});
     await click('[data-testid="wizard-choice-prompt"]');
     await type('[data-testid="wizard-prompt"]', 'hello');
-    await click('[data-testid="wizard-next"]');
     await type('[data-testid="wizard-name"]', 'Rollback Me');
     await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-next"]');
@@ -450,7 +450,7 @@ describe('StrategyWizard', () => {
     const close = vi.fn();
     const client = stub();
     const view = await reachRiskStep(client.api, { onClose: close });
-    // 第 4 步:上限非法时不能进入确认。
+    // 第 3 步:上限非法时不能进入确认。
     await type('[data-testid="wizard-max-order"]', '0');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
     await type('[data-testid="wizard-max-order"]', '500');
@@ -473,11 +473,11 @@ describe('StrategyWizard', () => {
     expect(bodyQuery('[data-testid="wizard-reason"]')?.textContent).toBe('trading.wizard.reason.source');
     await click('[data-testid="wizard-choice-prompt"]');
     expect(bodyQuery('[data-testid="wizard-reason"]')?.textContent).toBe('trading.wizard.reason.content');
-    // 名称还没填,先按提示词给一条预览路径;第 2 步的路径才是最终值。
-    expect(bodyQuery('[data-testid="wizard-prompt-path"]')?.textContent)
+    // 名称还没填,先按提示词给一条预览路径;填了提示词后名称自动跟着来。
+    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent)
       .toBe('trading.wizard.prompt.path:将保存为 strategies/untitled-strategy/strategy.md');
     await type('[data-testid="wizard-prompt"]', 'Buy the breakout');
-    expect(bodyQuery('[data-testid="wizard-prompt-path"]')?.textContent)
+    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent)
       .toBe('trading.wizard.prompt.path:将保存为 strategies/buy-the-breakout/strategy.md');
     expect(bodyQuery('[data-testid="wizard-reason"]')).toBeNull();
     view.unmount();
@@ -510,7 +510,7 @@ describe('StrategyWizard', () => {
     typed.unmount();
   });
 
-  test('step 3 opens settings for adding a data source', async () => {
+  test('step 2 opens settings for adding a data source', async () => {
     const openSettings = vi.fn();
     const view = mountWizard(
       <StrategyWizard t={t} api={stub().api} sources={[]} onOpenSettings={openSettings} onClose={vi.fn()} onCreated={vi.fn()} />,
@@ -518,11 +518,10 @@ describe('StrategyWizard', () => {
     await flush(() => {});
     await click('[data-testid="wizard-choice-prompt"]');
     await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
-    await click('[data-testid="wizard-next"]');
     await type('[data-testid="wizard-name"]', 'Settings Shortcut');
     await click('[data-testid="wizard-next"]');
 
-    // 第 3 步只剩数据源入口(账户不是策略的成员);它指向设置的「数据源」页签。
+    // 第 2 步只剩数据源入口(账户不是策略的成员);它指向设置的「数据源」页签。
     expect(bodyQuery('[data-testid="wizard-add-account"]')).toBeNull();
     await flush(() => { (bodyQuery('[data-testid="wizard-add-source"]') as HTMLButtonElement).click(); });
     expect(openSettings).toHaveBeenLastCalledWith('providers');
@@ -536,7 +535,6 @@ describe('StrategyWizard', () => {
     await flush(() => {});
     await click('[data-testid="wizard-choice-prompt"]');
     await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
-    await click('[data-testid="wizard-next"]');
     await type('[data-testid="wizard-name"]', 'Prune Me');
     await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-source-binance"]');
@@ -566,8 +564,8 @@ describe('StrategyWizard', () => {
       );
       await flush(() => {});
       await click('[data-testid="wizard-choice-template"]');
+      await click('[data-testid="wizard-template-trigger"]');
       await click('[data-testid="wizard-template-base"]');
-      await click('[data-testid="wizard-next"]');
       await type('[data-testid="wizard-name"]', 'Copy Me');
       await click('[data-testid="wizard-next"]');
       await click('[data-testid="wizard-next"]');
@@ -602,6 +600,7 @@ describe('StrategyWizard', () => {
     await flush(() => {});
 
     await click('[data-testid="wizard-choice-template"]');
+    await click('[data-testid="wizard-template-trigger"]');
     await click('[data-testid="wizard-template-base"]');
     await click('[data-testid="wizard-choice-prompt"]');
     await type('[data-testid="wizard-prompt"]', 'Use my own prompt.');
@@ -609,8 +608,8 @@ describe('StrategyWizard', () => {
     await click('[data-testid="wizard-choice-template"]');
     await click('[data-testid="wizard-choice-prompt"]');
     expect((bodyQuery('[data-testid="wizard-prompt"]') as HTMLTextAreaElement).value).toBe('Use my own prompt.');
-
-    await click('[data-testid="wizard-next"]');
+    // 模板带来的身份字段在切换时被清掉;名称按提示词重新建议。
+    expect((bodyQuery('[data-testid="wizard-name"]') as HTMLInputElement).value).toBe('Use my own prompt');
     await type('[data-testid="wizard-name"]', 'Own Prompt');
     await click('[data-testid="wizard-next"]');
 
@@ -697,6 +696,144 @@ describe('StrategyWizard', () => {
     });
     expect(bodyQuery('[data-testid="wizard-rules-dropped"]')?.textContent).toContain('gone:test');
     expect(bodyQuery('[data-testid="wizard-rule-human-approval"]')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  test('template picker pages in on scroll, searches, and fills identity from the pick', async () => {
+    const templates = Array.from({ length: 30 }, (_, index) => {
+      const id = `tpl-${index + 1}`;
+      return {
+        id,
+        slug: id,
+        name: `Template ${index + 1}`,
+        strategy: {
+          id, slug: id, name: `Template ${index + 1}`, createdAt: 1, updatedAt: 1,
+          ...(index === 29 ? { description: 'Copied description', tags: ['copied', 'tag'] } : {}),
+        },
+        accounts: [], executorSessions: [], dataProviderIds: [], status: 'created', lastActivityAt: 1,
+      } as unknown as StrategyView;
+    });
+    const view = mountWizard(
+      <StrategyWizard t={t} api={stub().api} sources={[]} templates={templates} onClose={vi.fn()} onCreated={vi.fn()} />,
+    );
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-template"]');
+    await click('[data-testid="wizard-template-trigger"]');
+
+    // 第一页 12 条;滚到接近底部时自动补一页。
+    expect(document.body.querySelectorAll('[data-testid^="wizard-template-tpl-"]').length).toBe(12);
+    await flush(() => {
+      const list = bodyQuery('[data-testid="wizard-template-list"]') as HTMLElement;
+      Object.defineProperty(list, 'scrollTop', { configurable: true, value: 600 });
+      Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
+      Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 800 });
+      list.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    expect(document.body.querySelectorAll('[data-testid^="wizard-template-tpl-"]').length).toBe(24);
+
+    // 搜索收窄到唯一一条。
+    await type('[data-testid="wizard-template-search"]', 'Template 30');
+    expect(document.body.querySelectorAll('[data-testid^="wizard-template-tpl-"]').length).toBe(1);
+
+    // 选中后名称/描述/标签/路径一起变;目录用 copy 后缀避免撞原策略。
+    await click('[data-testid="wizard-template-tpl-30"]');
+    expect((bodyQuery('[data-testid="wizard-name"]') as HTMLInputElement).value)
+      .toBe('Template 30 trading.wizard.template.copySuffix');
+    expect((bodyQuery('[data-testid="wizard-description"]') as HTMLInputElement).value).toBe('Copied description');
+    expect((bodyQuery('[data-testid="wizard-tags"]') as HTMLInputElement).value).toBe('copied, tag');
+    expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toContain('strategies/tpl-30-copy/strategy.md');
+    view.unmount();
+  });
+
+  test('marks an occupied slug red before the host is called', async () => {
+    const taken = {
+      id: 'taken', slug: 'taken', name: 'Taken',
+      strategy: { id: 'taken', slug: 'taken', name: 'Taken', createdAt: 1, updatedAt: 1 },
+      accounts: [], executorSessions: [], dataProviderIds: [], status: 'created', lastActivityAt: 1,
+    } as unknown as StrategyView;
+    const view = mountWizard(
+      <StrategyWizard t={t} api={stub().api} sources={[]} templates={[taken]} onClose={vi.fn()} onCreated={vi.fn()} />,
+    );
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
+    await type('[data-testid="wizard-name"]', 'Taken');
+    expect(bodyQuery('[data-testid="wizard-path"]')?.getAttribute('data-state')).toBe('taken');
+    expect(bodyQuery('[data-testid="wizard-slug-taken"]')?.textContent).toContain('taken');
+    expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
+    await type('[data-testid="wizard-name"]', 'Taken Two');
+    expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
+    view.unmount();
+  });
+
+  test('groups, filters and searches sources, and allows live plus testnet together', async () => {
+    const sources = ['binance-live', 'binance-testnet', 'okx-spot', 'tencent'];
+    const sourceLabels = {
+      'binance-live': 'Binance Spot',
+      'binance-testnet': 'Binance Spot',
+      'okx-spot': 'OKX Spot',
+      tencent: 'Tencent Finance',
+    };
+    const sourceMeta = {
+      'binance-live': { kind: 'exchange' as const, exchangeId: 'binance', exchangeLabel: 'Binance', market: 'spot', mode: 'live' as const },
+      'binance-testnet': { kind: 'exchange' as const, exchangeId: 'binance', exchangeLabel: 'Binance', market: 'spot', mode: 'testnet' as const },
+      'okx-spot': { kind: 'exchange' as const, exchangeId: 'okx', exchangeLabel: 'OKX', market: 'spot', mode: 'live' as const },
+      tencent: { kind: 'public' as const, market: 'stock' },
+    };
+    const view = mountWizard(
+      <StrategyWizard
+        t={t}
+        api={stub().api}
+        sources={sources}
+        sourceLabels={sourceLabels}
+        sourceMeta={sourceMeta}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    );
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
+    await click('[data-testid="wizard-next"]');
+
+    // 默认按交易所分组:两条同名 Binance Spot 被市场/模式徽标区分开。
+    expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-"]').length).toBe(4);
+    expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('Binance');
+    expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('OKX');
+    expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('Tencent Finance');
+    expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('trading.wizard.sources.public');
+
+    // 分组维度可切换:市场。
+    await click('[data-testid="wizard-source-group"] button');
+    const marketGroup = [...document.querySelectorAll('[role="menuitem"]')]
+      .find((item) => item.textContent === 'trading.wizard.sources.group.market');
+    await flush(() => { (marketGroup as HTMLButtonElement).click(); });
+    expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('trading.market.spot');
+    expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('trading.market.stock');
+
+    // 模式过滤是多选:测试网 + 实盘一起选,列表里就同时有这两类。
+    await click('[data-testid="wizard-source-filter-mode"] button');
+    const testnet = [...document.querySelectorAll('[role="menuitem"]')]
+      .find((item) => item.textContent?.startsWith('trading.mode.testnet'));
+    await flush(() => { (testnet as HTMLButtonElement).click(); });
+    expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-"]').length).toBe(1);
+    // 宿主 Menu 在多选菜单里由拥有者决定是否保持打开;替身点一次就关,所以重新打开。
+    await click('[data-testid="wizard-source-filter-mode"] button');
+    const live = [...document.querySelectorAll('[role="menuitem"]')]
+      .find((item) => item.textContent?.startsWith('trading.mode.live'));
+    await flush(() => { (live as HTMLButtonElement).click(); });
+    expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-"]').length).toBe(3);
+
+    // 同时选实盘与测试网:允许,并给一句「每个执行会话仍只落在一个账户上」的提示。
+    await click('[data-testid="wizard-source-binance-live"]');
+    await click('[data-testid="wizard-source-binance-testnet"]');
+    expect(bodyQuery('[data-testid="wizard-sources-mixed-modes"]')).not.toBeNull();
+
+    // 清除筛选后 4 条都回来;搜索再收窄。
+    await click('[data-testid="wizard-source-clear-filters"]');
+    expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-"]').length).toBe(4);
+    await type('[data-testid="wizard-source-search"]', 'okx');
+    expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-"]').length).toBe(1);
+    view.unmount();
   });
 });
 
