@@ -46,8 +46,9 @@ node e2e/packages/executor-session/ui/render.mjs
 dock composer 的审批接管属于 `SessionShell`，由真实页面故事
 `31-approval-dock.spec.ts` 与 journey 的 paper 路径覆盖，不在这里重复。
 
-审批卡的订单信息走 `executorOrderCard`（provider 注册的 `OrderCard`），图册里注册的
-是真实的 Binance / Longbridge provider，不是手写的假卡。
+审批卡的订单信息走 `executorOrderCard`（provider 注册的 `OrderCard`），聊天里取
+`history` 紧凑档、底部 dock 取完整执行档；图册里注册的是真实的 Binance /
+Longbridge provider，不是手写的假卡。
 
 ## 加一个状态
 

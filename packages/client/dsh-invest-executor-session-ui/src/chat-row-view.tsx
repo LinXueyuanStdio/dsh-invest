@@ -121,7 +121,8 @@ function ChatNotice({ row, mode, t }: ChatRowViewProps): ReactElement {
  * 外层不再复制 title/status/notional（旧实现会同时出现两套）。
  */
 function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: ApprovalView, dock: ChatDockActions): ReactElement {
-  const orderCard = approval.orderView === undefined ? undefined : executorOrderCard({ t, view, order: approval.orderView });
+  /* 聊天里的审批是引用，不是执行面：用执行器自己的订单卡，但取 history 紧凑档。 */
+  const orderCard = approval.orderView === undefined ? undefined : executorOrderCard({ t, view, order: approval.orderView, variant: 'history' });
   const decided = approval.outcome !== undefined;
   const timedOut = approval.outcome === 'timeout' || approval.decisionSource === 'timeout';
   const withdrawn = approval.decisionSource === 'withdrawn';
