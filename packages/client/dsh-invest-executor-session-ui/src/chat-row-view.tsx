@@ -5,8 +5,8 @@ import type { ChatField, ChatFill, ChatRow } from './chat-row-model.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
 import { formatChatClock } from './chat-clock.ts';
 import { sessionOutcomeOf } from './chat-row-model.ts';
-import { ChatRowActions } from './chat-row-actions.tsx';
 import { ChatAvatar } from './chat-avatar.tsx';
+import { ChatRowActions } from './chat-row-actions.tsx';
 import { useChatDockActions, type ChatDockActions } from './chat-dock-actions.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
 import { ChatUnknownPayload } from './chat-unknown-payload.tsx';
@@ -94,10 +94,9 @@ function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: Approv
       <div className="dsh-invest-executor-session-chat-stack">
         <div className="dsh-invest-executor-session-chat-aside">
           <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
-          <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
-          <ChatRowActions row={row} t={t} />
         </div>
         <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
+          <time className="dsh-invest-executor-session-chat-card-time" data-chat-time>{formatChatClock(row.time, t)}</time>
           <ApprovalThread t={t} view={approval} density={mode === 'compact' ? 'compact' : 'detailed'} {...(orderCard === undefined ? {} : { orderCard })} />
           {approval.outcome === undefined && dock.onFocusApproval !== undefined ? (
             <button type="button" className="dsh-invest-executor-session-chat-dock-link" data-chat-dock-link="approval" onClick={dock.onFocusApproval}>{t('executor.chat.approval.openDock')}</button>
@@ -158,10 +157,6 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
       <div className="dsh-invest-executor-session-chat-stack">
         <div className="dsh-invest-executor-session-chat-aside">
           <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>
-          <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
-          {row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
-          {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
-          <ChatRowActions row={row} t={t} />
         </div>
         {hasBubble ? (
         <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
@@ -173,7 +168,14 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
             ) : (
               <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
             )}
+            <time className="dsh-invest-executor-session-chat-card-time" data-chat-time>{formatChatClock(row.time, t)}</time>
           </div>
+          {mode === 'detailed' && (row.event !== undefined || row.id !== '') ? (
+            <div className="dsh-invest-executor-session-chat-debug" data-chat-debug>
+              {row.event === undefined ? null : <span>{row.event}</span>}
+              <span>{row.id}</span>
+            </div>
+          ) : null}
           {row.body === undefined ? null : (
             <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
           )}
