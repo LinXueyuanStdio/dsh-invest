@@ -47,21 +47,25 @@ export interface TrendTicker {
   readonly market: TrendMarket;
 }
 
-/** 券商/行情源常见的代码后缀：`600519.SS`、`0700.HK`、`AAPL.US`。 */
-const MARKET_SUFFIX = /\.(ss|sz|sh|hk|us)$/i;
-
 /**
- * `venue[:market]:ticker` → ticker。
+ * 详情 target → 源侧 ticker。
  *
- * venue 段里有点（`eastmoney.sh.etf`），市场段只在它是市场键时才占一段 —— 所以
- * 交给 `parseInstrumentRef`，不按最后一个冒号切（那样 `a:b:c` 会丢一段）。
- * @param instrumentId - 详情页的标的 id。
+ * `target.ticker` 已经是结构字段时直接用它；只有旧调用方（只给 instrumentId）
+ * 才走规范解析器。市场段只在它是市场键时才占一段（`eastmoney.sh.etf:510050`）。
+ * @param target - 详情的结构化身份。
  * @returns ticker；空串时为 undefined。
  */
-export function tickerOfInstrument(instrumentId: string): string | undefined {
-  const ticker = (parseInstrumentRef(instrumentId)?.ticker ?? instrumentId).trim();
+export function tickerOfTarget(target: {
+  readonly instrumentId: string;
+  readonly ticker?: string;
+}): string | undefined {
+  const given = target.ticker?.trim() ?? '';
+  const ticker = (given === '' ? parseInstrumentRef(target.instrumentId)?.ticker ?? target.instrumentId : given).trim();
   return ticker === '' ? undefined : ticker;
 }
+
+/** 券商/行情源常见的代码后缀：`600519.SS`、`0700.HK`、`AAPL.US`。 */
+const MARKET_SUFFIX = /\.(ss|sz|sh|hk|us)$/i;
 
 /**
  * 折成上游认的代码。
