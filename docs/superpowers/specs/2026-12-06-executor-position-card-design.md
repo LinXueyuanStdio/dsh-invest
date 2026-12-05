@@ -5,7 +5,8 @@ Status: implemented (2026-12-06)
 ## Brief
 
 谁看：在 Executor Session 底部 dock 里盯持仓、准备平仓或挂保护单的交易者/操作员。
-看什么：一只持仓的方向、数量、成本、当前标记、未实现盈亏与其幅度、市值、占仓。
+看什么：一只持仓的方向、数量、成本、当前标记、未实现盈亏与其幅度、市值、占仓；
+  衍生品还要保证金、强平价、杠杆与保证金模式。
 要做什么：3 秒内回答「离成本多远、现在赚亏多少、占账户多少」，并直接平仓/保护。
 它出现在：dock 的持仓页签、资产页的「持仓账目」（只读）、动态页签的持仓快照（只读）。
 
@@ -29,24 +30,33 @@ Status: implemented (2026-12-06)
 但主角不同：订单卡回答「还会成交多少」，持仓卡回答「离成本多远、现在赚亏多少」。
 
 ```
-[B] BTCUSDT  [多头]                0.05
-+0.13  +0.004%                3,421.03 USDT
-未实现盈亏                          市值
+[B] BTCUSDT  [多头] [全仓 20x]        0.05
++0.13  +0.076%                  3,421.03
+未实现盈亏 (USDT)               名义价值 (USDT)
 ────────────────────────────────────────────
-均价          标记            占仓
-68,418       68,420.5         31.6%
-             +0.004%         ▰▰▰▰▱▱▱▱▱▱
+均价 (USDT)   标记 (USDT)        占仓
+68,418       68,420.5           31.6%
+             +0.004%           ▰▰▰▰▱▱▱▱
+保证金 (USDT) 强平价 (USDT)
+171.05       61,200
 ────────────────────────────────────────────
 成本 3,420.90 USDT              [平仓] [保护单]
 ```
 
 ### 信息层级
 
-1. **身份**（一行）：场馆字母块、ticker、方向签、风险模式签、数量。
-2. **主角**（一行）：未实现盈亏 + 相对成本的百分比；右侧市值 + 币种。
-   卡片上只有这一个数字用涨跌色。
+1. **身份**（一行）：场馆字母块、ticker、方向签、`全仓/逐仓 + 杠杆`签、
+   风险模式签、数量。
+2. **主角**（一行）：未实现盈亏 + 回报率；右侧名义价值（现货/股票仍叫市值）。
+   卡片上只有这一个数字用涨跌色。回报率在衍生品上按保证金、现货/股票按成本。
 3. **参照**（一行）：均价 / 标记（下方是相对均价的百分比）/ 占仓（下方是仓位条）。
-4. **底部**：成本基准（均价 × |数量|，卡面上唯一不在别处出现的量）与两个动作。
+4. **合约事实**（一行，仅衍生品）：保证金 / 强平价。保证金由名义价值与杠杆算出，
+   反向合约再除以标记价（结算币计价）。
+5. **底部**：成本基准（均价 × |数量|）与两个动作；反向合约不画成本
+   （价格 × 张数不是同一量纲）。
+6. **单位进标签**：`未实现盈亏 (USDT)`、`均价 (USD)`、`保证金 (BTC)`。
+   单位不是「账户币种」一个答案：线性永续价格/名义是 USDT，反向合约价格/名义是
+   USD、盈亏与保证金是结算币 BTC。市场键（`linear-usdt` / `inverse-btc`）是来源。
 
 ### Tokens
 
@@ -67,12 +77,41 @@ Status: implemented (2026-12-06)
 
 1. 一张卡只有一个彩色主角：盈亏。方向色只出现在方向签与占仓条；不再画左侧色条——
    方向标签已经说了同一件事。
+   反向合约的占仓不画（名义 USD ÷ 权益 BTC 是错的口径），显示占位符。
 2. 缺字段画 `—`，不用 0 或均价推算「看起来像真的」的数；空头数量取绝对值，方向由签表达。
 3. 百分比在 |值| < 1% 时留三位小数（`+0.004%`），否则两位，避免「0.00%」被读成没动。
 4. 动作只在调用方真的能提交时出现（`onAction` 且非 `readOnly`）；
    `canProtect === false` 仍画平仓、不画保护单。
 5. 不做阴影、渐变、logo；卡片靠 1px 边框、10px radius 与发丝分层。
 6. 窄容器（≤300px）：参照带折成两列，占仓独占一行；动作换行后仍右对齐。
+
+## 数据链路：缺字段还是丢字段（2026-12-06 核实）
+
+结论：杠杆、强平价、保证金模式**不是交易所不给**，而是我们自己在中途的白名单里丢的；
+保证金比率、ADL、止盈止损属于链路里还没有的事实。
+
+| 事实 | 交易所原始数据 | 宿主 `HoldingView` | 日志/投影 | 旧卡片视图 | 处理 |
+|---|---|---|---|---|---|
+| 杠杆 | Binance / CCXT / 纸面永续都有 | 有 `leverage?` | 不透明 JSON，原样 | 被丢 | 补上 |
+| 强平价 | Binance / CCXT 有 | 有 `liquidationPrice?` | 原样 | 被丢 | 补上 |
+| 保证金模式 | Binance / CCXT 有 | 有 `marginMode?` | 原样 | 被丢 | 补上 |
+| 保证金 | Binance `positionInitialMargin`/`isolatedMargin`，CCXT `initialMargin`/`collateral` | 没读 | — | — | 按名义 ÷ 杠杆算 |
+| 保证金比率 | 交易所风险档位 | 没读 | — | — | 不算（需要维持保证金） |
+| 止盈止损 | 条件单在 `openOrders`，带 `triggerPrice` | 订单侧有 `OpenOrderView.triggerPrice` | `Order` / `OrderView` 没带它，持仓卡也拿不到兄弟订单 | 没有 | 另立链路 |
+| ADL 档位 | 部分交易所有 | 没读 | — | — | 不做 |
+
+丢点按链路顺序：
+
+1. `packages/dsh-invest/src/host/trading/executor-adapter.ts` 的 `bookSnapshotOf()`
+   只写 `instrument/qty/avg/mark/notional`，杠杆/强平/模式在写日志前就没了。
+2. `packages/api/dsh-invest-executor-api/src/view.ts` 的 `bookOf()` 又从 JSON 里只读
+   5 个字段，并把 `mode` 硬编码成 `paper`；live 仓位会被标成模拟盘。
+3. `PositionView` 本身没有这三个字段（公开契约的缺失）。
+4. `runtime.accountPositions()` 把投影映射回 `HoldingView` 时又只映射 5 个字段
+   （资产页用这条）。
+
+本轮把 1–4 补齐，`mode` 改为从 header 的账户取；保证金在卡片里算，并带估算说明。
+保证金比率、ADL、止盈止损仍然不画，理由见「刻意不做」。
 
 ## 订单卡的补充信息
 
@@ -96,14 +135,20 @@ Status: implemented (2026-12-06)
 - 样式类以 `.dsh-invest-executor-pos-*` 开头；保留 `data-pos-row`、
   `data-pos-side`、`data-pos-action`、`data-executor-ui`、
   `data-executor-ui-slot="position"` 钩子。
-- 卡片按字段 memo（订单、账户、locale、venue、callback），投影每次快照重建对象时
-  字段没变不重画。
+- `PositionView` 增加可选的 `leverage` / `liquidationPrice` / `marginMode`；
+  adapter、视图、`runtime.accountPositions()` 三层都放行。
+- 卡片按字段 memo（仓位、账户、locale、venue、杠杆/模式、callback），投影每次快照
+  重建对象时字段没变不重画。
 
 ## 验证
 
-- `dsh-invest-executor-ui`：`tests/position-card-frame.spec.tsx` 6 项（方向/绝对值、
-  盈亏幅度、颜色 token、动作与只读、空值、样式表方向色）；
-  `tests/order-card-frame.spec.tsx` 8 项（新增成交百分比/剩余/交易所单号/外部签/完整类型）。
+- `dsh-invest-executor-ui`：`tests/position-card-frame.spec.tsx` 11 项（方向/绝对值、
+  盈亏幅度、颜色 token、动作与只读、空值、样式表方向色、单位、杠杆/保证金/强平、
+  账户级杠杆兜底、反向合约单位与不画成本）；
+  `tests/order-card-frame.spec.tsx` 8 项（成交百分比/剩余/交易所单号/外部签/完整类型）。
+- `dsh-invest-executor-api`：book 快照把 `leverage/liquidationPrice/marginMode`
+  投影进 `PositionView`，且 live 仓位的 `mode` 不再被写成 `paper`。
+- `dsh-invest`：`executor-adapter.spec.ts` 钉住 `bookSnapshotOf` 不再丢这三项。
 - `dsh-invest-executor-session-ui`：`positions.spec.tsx`、`position-actions.spec.tsx`、
   `records.spec.tsx`、`plugin-ui.spec.tsx`。
 - 五个 provider 的 client UI 测试；`j12` paper 交易 journey 的文字断言不变
@@ -113,6 +158,12 @@ Status: implemented (2026-12-06)
 
 ## 刻意不做
 
-- 不改 host/projection 的 `PositionView`：没有保证金、杠杆、爆仓价这类字段就不画。
-- 不加持仓时长、开仓时间：投影里没有，推算会给出假事实。
-- 改动账本头部与权益曲线（ribbon / KPI）不在本次范围。
+- **保证金比率**：那是交易所的风险档位（维持保证金口径），需要 `maintMargin` /
+  risk tier；用名义 ÷ 权益冒充会给出假信号。
+- **ADL 档位**：只有部分交易所有，且当前没有 provider 读它。
+- **止盈止损**：条件单本身有 `triggerPrice`，但 `Order` / `OrderView` 没带，
+  持仓卡也拿不到同标的的兄弟订单；要补「订单投影 + 卡片入参」两条链路，
+  本轮只确认了位置，不假装画出来。
+- **持仓时长、开仓时间**：投影里没有。
+- **账本头部与权益曲线（ribbon / KPI）**：不在本次范围；反向账户的「持仓占比」
+  在账本头部也改为占位符，避免 USD/BTC 直接相除。

@@ -93,3 +93,53 @@ it('keeps the side colors tied to the host palette in the stylesheet', () => {
   expect(POSITION_CARD_CSS).toContain('[data-pos-side="long"] { --dsh-pos-side: var(--dsh-invest-up');
   expect(POSITION_CARD_CSS).toContain('[data-pos-side="short"] { --dsh-pos-side: var(--dsh-invest-down');
 });
+
+it('labels amounts and prices with the settle/quote unit', () => {
+  const html = render();
+  expect(html).toContain('未实现盈亏 (USDT)');
+  expect(html).toContain('名义价值 (USDT)');
+  expect(html).toContain('均价 (USDT)');
+  expect(html).toContain('标记 (USDT)');
+});
+
+it('surfaces leverage, margin and liquidation when the venue reports them', () => {
+  const html = render({
+    position: { ...position, leverage: 20, marginMode: 'cross', liquidationPrice: '53285.73' },
+  });
+  expect(html).toContain('全仓 20x');
+  // 3421.03 / 20 = 171.05，按保证金口径回报率是 0.13 / 171.05。
+  expect(html).toContain('保证金 (USDT)');
+  expect(html).toContain('171.05');
+  expect(html).toContain('强平价 (USDT)');
+  expect(html).toContain('53,285.73');
+  expect(html).toContain('盈亏 / 保证金');
+  expect(html).toContain('+0.076%');
+});
+
+it('falls back to the account leverage and margin mode', () => {
+  const html = render({ account: { ...account, leverage: 10, marginMode: 'isolated' } });
+  expect(html).toContain('逐仓 10x');
+  expect(html).toContain('保证金 (USDT)');
+});
+
+it('uses the inverse market units instead of the settle currency for prices', () => {
+  const inverse = render({
+    executor: { ...executor, marketType: 'inverse-btc' },
+    account: { ...account, currency: 'BTC', equity: '1.5' },
+    position: {
+      executorId: executor.executorId, accountId: account.accountId, instrument: 'BTCUSD_PERP', mode: 'paper',
+      qty: '10', avg: '90000', mark: '95000', notional: '1000', unrealizedPnl: '0.0005',
+      liquidationPrice: '80000', leverage: 20,
+    },
+  });
+  expect(inverse).toContain('未实现盈亏 (BTC)');
+  expect(inverse).toContain('名义价值 (USD)');
+  expect(inverse).toContain('均价 (USD)');
+  expect(inverse).toContain('保证金 (BTC)');
+  expect(inverse).toContain('强平价 (USD)');
+  expect(inverse).toContain('80,000');
+  // 1000 / 20 / 95000 = 0.000526 BTC。
+  expect(inverse).toContain('0.000526');
+  // 反向合约的「成本 = 价格 × 张数」不是同一个量纲，不画。
+  expect(inverse).not.toContain('成本');
+});

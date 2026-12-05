@@ -63,11 +63,13 @@ export interface AccountView {
    */
   readonly initialCash?: number;
   /**
-   * 衍生品账户的杠杆，只从 header 的出生事实来（paper 建会话时填的）。
-   * live/testnet 的杠杆是账户配置，不在 header 里，所以这里缺席 —— 界面不要拿
-   * `maxLeverage` 或别的字段猜。
+   * 衍生品账户的杠杆/保证金模式/持仓模式，只从 header 的出生事实来。
+   * live/testnet 的账户配置在建会话时被写进 header；没有写就是执行器沿用
+   * 交易所现状，界面不要拿 `maxLeverage` 或别的字段猜。
    */
   readonly leverage?: number;
+  readonly marginMode?: 'cross' | 'isolated';
+  readonly positionMode?: 'one-way' | 'hedge';
 }
 
 export interface ActionView extends ActionListingWithCapabilities {
@@ -139,6 +141,15 @@ export interface PositionView {
   readonly mark?: string;
   readonly unrealizedPnl?: string;
   readonly notional?: string;
+  /**
+   * 执行器/交易所给出的强平价。缺席表示这个场所不提供，不是 0；
+   * 0 也不写（Binance 用 0 表示「没有强平风险」）。
+   */
+  readonly liquidationPrice?: string;
+  /** 这个仓位的杠杆倍数；执行器没给就缺席，不要用账户的 maxLeverage 冒充。 */
+  readonly leverage?: number;
+  /** 这个仓位的保证金模式；没有就沿用账户级 header。 */
+  readonly marginMode?: 'cross' | 'isolated';
 }
 
 export interface PortfolioSlice {
@@ -310,6 +321,8 @@ export interface ExecutorSessionAccountInput {
   readonly instruments?: readonly string[];
   readonly initialCash?: number;
   readonly leverage?: number;
+  readonly marginMode?: 'cross' | 'isolated';
+  readonly positionMode?: 'one-way' | 'hedge';
 }
 
 /**
@@ -485,7 +498,7 @@ interface BookFacts {
   readonly balances: Readonly<Record<string, { currency: string | null; cash: string | null; equity: string | null }>>;
 }
 
-function bookOf(snapshot: ExecutorSessionSnapshot): BookFacts {
+function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: string) => ExecutorMode | undefined): BookFacts {
   /*
    * 一条会话可以有多个账户（实盘会话同时挂现货与永续）。只读 `snapshot.book`
    * 会把最后写入的那一个账户当成全部，其他账户的持仓在对账里就成了「本地没有」。
@@ -506,16 +519,25 @@ function bookOf(snapshot: ExecutorSessionSnapshot): BookFacts {
       const mark = numberField(position['mark']) ?? numberField(position['markPrice']);
       const notional = numberField(position['notional']) ?? (qty === undefined || mark === undefined ? undefined : qty * mark);
       const unrealized = qty === undefined || avg === undefined || mark === undefined ? undefined : (mark - avg) * qty;
+      const liquidationPrice = numberField(position['liquidationPrice']);
+      const leverage = numberField(position['leverage']);
+      const marginMode = position['marginMode'] === 'isolated'
+        ? 'isolated' as const
+        : position['marginMode'] === 'cross' ? 'cross' as const : undefined;
       positions.push({
         executorId: book.executorId,
         accountId: book.accountId,
         instrument,
-        mode: 'paper',
+        // 仓位模式来自账户的出生事实，不是 book 自己：live 的仓位也曾被写成 paper。
+        mode: modeOfAccount(book.accountId) ?? 'paper',
         qty: decimalOf(position['qty']),
         avg: decimalOf(position['avg']),
         ...(mark === undefined ? {} : { mark: String(mark) }),
         ...(notional === undefined ? {} : { notional: String(notional) }),
         ...(unrealized === undefined ? {} : { unrealizedPnl: String(unrealized) }),
+        ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice: String(liquidationPrice) }),
+        ...(leverage === undefined || leverage <= 0 ? {} : { leverage }),
+        ...(marginMode === undefined ? {} : { marginMode }),
       });
     }
     const raw = plain(book.balances);
@@ -584,7 +606,9 @@ export interface ExecutorSessionViewInput {
 export function createExecutorSessionView(input: ExecutorSessionViewInput): ExecutorSessionView {
   const { header, snapshot } = input;
   const eventTimes = input.eventTimes ?? new Map((input.events ?? []).map((event) => [event.seq, event.at]));
-  const book = bookOf(snapshot);
+  const accountModeOf = (accountId: string): ExecutorMode | undefined =>
+    header.accounts.find((entry) => entry.accountId === accountId)?.mode;
+  const book = bookOf(snapshot, accountModeOf);
   const actionsFacts = input.actionFacts ?? actionFactsOf(input.events ?? []);
   const modeOf = (target: ActionTarget): ExecutorMode => target.kind === 'executor'
     ? header.accounts.find((entry) => entry.executorId === target.executorId && entry.accountId === target.accountId)?.mode ?? 'paper'
@@ -603,6 +627,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       currency: balance?.currency ?? input.executorSettleCurrencyOf?.(entry.executorId) ?? null,
       ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
       ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
+      ...(entry.marginMode === undefined ? {} : { marginMode: entry.marginMode }),
+      ...(entry.positionMode === undefined ? {} : { positionMode: entry.positionMode }),
     };
   });
 

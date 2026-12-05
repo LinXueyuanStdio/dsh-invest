@@ -232,7 +232,10 @@ test('collapses account and position snapshots into one book/snapshot', async ()
       cash: 100,
       equity: 120,
       positions: [
-        { instrumentId: 'BTCUSDT', qty: 0.01, avgPrice: 68000, markPrice: 68000, notional: 680 },
+        {
+          instrumentId: 'BTCUSDT', qty: 0.01, avgPrice: 68000, markPrice: 68000, notional: 680,
+          liquidationPrice: 61_200, leverage: 20, marginMode: 'isolated',
+        },
         { instrumentId: 'ETHUSDT', qty: 2, avgPrice: 3000, markPrice: 3000, notional: 6000 },
       ],
     }),
@@ -249,7 +252,10 @@ test('collapses account and position snapshots into one book/snapshot', async ()
     accountId: 'acc-1',
     source: 'venue',
     positions: [
-      { instrument: 'BTCUSDT', qty: 0.01, avg: 68000, mark: 68000, notional: 680 },
+      {
+        instrument: 'BTCUSDT', qty: 0.01, avg: 68000, mark: 68000, notional: 680,
+        liquidationPrice: 61_200, leverage: 20, marginMode: 'isolated',
+      },
       { instrument: 'ETHUSDT', qty: 2, avg: 3000, mark: 3000, notional: 6000 },
     ],
     balances: { currency: 'USDT', cash: 100, equity: 120 },

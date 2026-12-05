@@ -118,15 +118,36 @@ export function bookSnapshotOf(
       readonly avgPrice?: unknown;
       readonly markPrice?: unknown;
       readonly notional?: unknown;
+      readonly liquidationPrice?: unknown;
+      readonly leverage?: unknown;
+      readonly marginMode?: unknown;
     }[];
     readonly equity?: number;
   },
   settleCurrency?: string,
 ): {
-  readonly positions: ReadonlyArray<{ instrument: string; qty: number; avg: number; mark?: number; notional?: number }>;
+  readonly positions: ReadonlyArray<{
+    instrument: string;
+    qty: number;
+    avg: number;
+    mark?: number;
+    notional?: number;
+    liquidationPrice?: number;
+    leverage?: number;
+    marginMode?: 'cross' | 'isolated';
+  }>;
   readonly balances: { currency?: string; cash?: number; equity?: number };
 } {
-  const positions: Array<{ instrument: string; qty: number; avg: number; mark?: number; notional?: number }> = [];
+  const positions: Array<{
+    instrument: string;
+    qty: number;
+    avg: number;
+    mark?: number;
+    notional?: number;
+    liquidationPrice?: number;
+    leverage?: number;
+    marginMode?: 'cross' | 'isolated';
+  }> = [];
   for (const position of Array.isArray(snapshot.positions) ? snapshot.positions : []) {
     const instrument = payloadText(position.instrumentId);
     const qty = finiteOf(position.qty);
@@ -138,10 +159,19 @@ export function bookSnapshotOf(
      */
     const mark = finiteOf(position.markPrice);
     const notional = finiteOf(position.notional) ?? (mark === undefined ? undefined : qty * mark);
+    const liquidationPrice = finiteOf(position.liquidationPrice);
+    const leverage = finiteOf(position.leverage);
+    const marginMode = position.marginMode === 'isolated'
+      ? 'isolated' as const
+      : position.marginMode === 'cross' ? 'cross' as const : undefined;
     positions.push({
       instrument, qty, avg,
       ...(mark === undefined ? {} : { mark }),
       ...(notional === undefined ? {} : { notional }),
+      // 交易所已经给出了这三项，投影层是不透明 JSON；这里丢掉就等于永远补不回来。
+      ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice }),
+      ...(leverage === undefined || leverage <= 0 ? {} : { leverage }),
+      ...(marginMode === undefined ? {} : { marginMode }),
     });
   }
   const cash = finiteOf(snapshot.cash);
