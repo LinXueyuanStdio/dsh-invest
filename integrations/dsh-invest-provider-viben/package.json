@@ -89,6 +89,10 @@
   },
   "devDependencies": {
     "@deepseek-ai/schemastery": "^3.18.4",
+    "@opentelemetry/api": "~1.9.1",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.222.0",
+    "@opentelemetry/resources": "^2.11.0",
+    "@opentelemetry/sdk-trace-node": "^2.11.0",
     "@types/node": "^22.20.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
@@ -102,11 +106,13 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "lucide-react": "^0.468.0"
+  },
+  "optionalDependencies": {
     "@opentelemetry/api": "~1.9.1",
     "@opentelemetry/exporter-trace-otlp-proto": "^0.222.0",
     "@opentelemetry/resources": "^2.11.0",
-    "@opentelemetry/sdk-trace-node": "^2.11.0",
-    "lucide-react": "^0.468.0"
+    "@opentelemetry/sdk-trace-node": "^2.11.0"
   },
   "icon": "icon.svg"
 }

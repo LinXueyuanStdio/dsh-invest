@@ -18,6 +18,14 @@ const check = (ok, label, detail = '') => {
 };
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+
+/** 云 trace 的四个包：可选依赖（包管理器默认装，失败不阻断），本地构建另靠 devDependencies。 */
+const OTEL_DEPS = [
+  '@opentelemetry/api',
+  '@opentelemetry/exporter-trace-otlp-proto',
+  '@opentelemetry/resources',
+  '@opentelemetry/sdk-trace-node',
+];
 const norm = (one) => one.replace(/^\.\//, '');
 
 console.log('清单:');
@@ -31,14 +39,12 @@ const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'u
 check(patch.includes('dsh-invest-provider-viben'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
 const runtimeDeps = Object.keys(pkg.dependencies ?? {}).sort();
-const expectedDeps = [
-  '@opentelemetry/api',
-  '@opentelemetry/exporter-trace-otlp-proto',
-  '@opentelemetry/resources',
-  '@opentelemetry/sdk-trace-node',
-  'lucide-react',
-].sort();
-check(runtimeDeps.join(',') === expectedDeps.join(','), `运行期依赖只有图标与 OTel 云 trace(实际:${runtimeDeps.join(',')})`);
+check(runtimeDeps.join(',') === 'lucide-react', `运行期依赖只有图标(实际:${runtimeDeps.join(',')})`);
+const optionalDeps = Object.keys(pkg.optionalDependencies ?? {}).sort();
+check(optionalDeps.join(',') === [...OTEL_DEPS].sort().join(','), `云 trace 的四个包在 optionalDependencies(实际:${optionalDeps.join(',')})`);
+for (const one of OTEL_DEPS) {
+  check(pkg.devDependencies?.[one] !== undefined, `${one} 在 devDependencies 里供本地构建`);
+}
 check(String(pkg.peerDependencies?.['dsh-invest-home'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖首页');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);
 
