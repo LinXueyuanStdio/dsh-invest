@@ -1096,6 +1096,8 @@
   .running-line { display: flex; align-items: center; gap: 7px; margin: 10px 0 4px; color: var(--ink-3); font-size: 10.5px; }
   .running-loader { width: 18px; height: 18px; display: grid; place-items: center; color: var(--blue); }
   .running-loader svg { width: 14px; height: 14px; animation: spin 1.5s linear infinite; }
+  .running-timer { display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; color: var(--blue); font: 600 10px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+  .running-timer svg { width: 11px; height: 11px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @container (max-width: 640px) {
     .day-divider, .session-start { margin-left: 30px; }
@@ -1291,7 +1293,7 @@
 
     <section class="spec-section">
       <h3>会话头与运行中</h3>
-      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一行：loader + 「执行器正在执行」；已用时间放轮次头第二行，不重复阶段、待办或进度。</p>
+      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一行：loader + 「执行器正在执行」+ 已用时间计时器；不重复阶段、待办或进度。</p>
     </section>
 
     <section class="spec-section">
@@ -2494,7 +2496,7 @@
 
   const renderServices = (turn) => (turn.services || []).map((service) => `<div class="log-event" data-tone="${service.tone || 'ok'}"><span class="log-time">${esc(service.time || '')}</span><span class="log-dot" aria-hidden="true"></span><span class="log-text">${esc(service.text)}</span></div>`).join('');
 
-  const renderRunning = () => `<div class="running-line"><span class="running-loader" aria-hidden="true">${icon('loader')}</span><span>执行器正在执行</span></div>`;
+  const renderRunning = () => `<div class="running-line"><span class="running-loader" aria-hidden="true">${icon('loader')}</span><span>执行器正在执行</span><span class="running-timer">${icon('clock')}<span data-run-time>${duration(liveElapsed())}</span></span></div>`;
 
   const renderTurn = (turn) => {
     const live = turn.status === 'live';
@@ -3073,6 +3075,7 @@
   setInterval(() => {
     const live = document.querySelector('[data-live-time]');
     if (live instanceof HTMLElement) live.textContent = duration(liveElapsed());
+    for (const run of document.querySelectorAll('[data-run-time]')) run.textContent = duration(liveElapsed());
     updateCountdown();
   }, 1000);
 
