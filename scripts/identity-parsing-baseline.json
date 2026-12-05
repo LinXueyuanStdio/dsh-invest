@@ -66,30 +66,6 @@
     "reason": ""
   },
   {
-    "file": "packages/dsh-invest/src/client/chart/candle-overlay.ts",
-    "line": 134,
-    "text": "const at = raw.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/candle-overlay.ts",
-    "line": 137,
-    "text": "const second = ticker.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/candle-overlay.ts",
-    "line": 555,
-    "text": "const at = symbol.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/candle-overlay.ts",
-    "line": 674,
-    "text": "const venue = element('span', 'dsh-invest-ext-caption', row.symbol.split(':')[0] ?? '');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest/src/client/chart/extensions.ts",
     "line": 389,
     "text": "const colon = instrumentId.indexOf(':');",
