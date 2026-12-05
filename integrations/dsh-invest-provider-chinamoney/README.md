@@ -7,6 +7,7 @@
 ```text
 dataset:  chinamoney:repo-fixing     FR（全市场）/ FDR（银银间）回购定盘利率，一天一行、三个期限
 dataset:  chinamoney:ccpr            人民币汇率中间价，最新一期、25 个币种
+dataset:  chinamoney:shibor          上海银行间同业拆放利率，最新一期、8 个期限
 ```
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
@@ -17,6 +18,13 @@ dataset:  chinamoney:ccpr            人民币汇率中间价，最新一期、2
 载荷是 `{ date, time, rows }`，每行 `{ code, pair, name, price, changeBp? }` ——
 `price` 是「1 外币兑人民币」（日元那行是 100 日元），`changeBp` 取上游的带符号基点变动
 `bpDouble`。价格写成 `---` 或 `isShow=false` 的币种跳过，不写成 0。没有参数。
+
+## SHIBOR（`chinamoney:shibor`）
+
+上游是官网 `data/shibor/shibor.json` 的静态文件：一天一份、8 个期限（O/N–1Y），
+没有历史查询入口（历史只能在页面上导出 xlsx，本包不接）。载荷 `{ date, time, rows }`，
+每行 `{ term, ratePct, changeBp? }` —— `changeBp` 取上游 `shibIdUpDownNum`（带符号基点）。
+没有参数。
 
 ## 它接什么
 

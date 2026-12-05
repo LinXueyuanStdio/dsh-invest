@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **新增 `chinamoney:shibor`**：最新一期 SHIBOR（8 个期限 + 较上一交易日的基点变动）。
+  上游是官网静态 JSON `data/shibor/shibor.json`；历史只能在页面上导出 xlsx，本包不接。
+
 - **新增 `chinamoney:ccpr`**：人民币汇率中间价（最新一期）。上游是官网静态 JSON
   `data/fx/ccpr.json`，25 个币种，没有历史入口。`price` 是「1 外币兑人民币」（日元行是
   100 日元），`changeBp` 取 `bpDouble`（带符号基点）；`---` 与 `isShow=false` 跳过、不写 0。

@@ -600,8 +600,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'macro',
     order: 60,
     chips: ['snapshot'],
-    summary: { zh: 'FR / FDR 回购定盘利率与人民币汇率中间价；免 Key。', en: 'FR/FDR repo fixing rates and the CNY central parity; no key needed.' },
-    coverage: { zh: '全市场（FR）与银银间（FDR）的资金面日频利率；最新一期人民币汇率中间价（25 个币种）', en: 'Daily funding rates for the whole market (FR) and interbank (FDR) money market, plus the latest CNY central parity across 25 currencies' },
+    summary: { zh: 'FR / FDR 回购定盘利率、SHIBOR 与人民币汇率中间价；免 Key。', en: 'FR/FDR repo fixing rates, SHIBOR and the CNY central parity; no key needed.' },
+    coverage: { zh: '全市场（FR）与银银间（FDR）的资金面日频利率；最新一期 SHIBOR（8 个期限）；最新一期人民币汇率中间价（25 个币种）', en: 'Daily funding rates for the whole market (FR) and interbank (FDR), the latest SHIBOR across 8 tenors, and the latest CNY central parity across 25 currencies' },
     docs: `${REPO}/integrations/dsh-invest-provider-chinamoney`,
   },
   {

@@ -91,3 +91,33 @@ export interface CcprPayload {
   readonly time: string;
   readonly rows: readonly CcprRow[];
 }
+
+/**
+ * 上海银行间同业拆放利率（SHIBOR，最新一期）。
+ *
+ * 上游是官网 `data/shibor/shibor.json` 的静态文件：一天一份、8 个期限（O/N 到 1Y），
+ * 没有历史查询入口（历史只能在页面上导出 xlsx）。与中间价一样是横截面，没有参数。
+ */
+export const SHIBOR_DATASET = 'chinamoney:shibor';
+
+/** SHIBOR 的静态文件。 */
+export const SHIBOR_URL = `${CHINAMONEY_BASE}/r/cms/www/chinamoney/data/shibor/shibor.json`;
+
+/** 一个期限的定盘利率。 */
+export interface ShiborRow {
+  /** 期限（`O/N` / `1W` / `2W` / `1M` / `3M` / `6M` / `9M` / `1Y`）。 */
+  readonly term: string;
+  /** 利率（百分数，`1.255` 即 1.255%）。 */
+  readonly ratePct: number;
+  /** 较上一交易日的变动（基点，带符号；上游 `shibIdUpDownNum`）。 */
+  readonly changeBp?: number;
+}
+
+/** `chinamoney:shibor` 的载荷。 */
+export interface ShiborPayload {
+  /** 定盘日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 发布时刻 `HH:mm`。 */
+  readonly time: string;
+  readonly rows: readonly ShiborRow[];
+}

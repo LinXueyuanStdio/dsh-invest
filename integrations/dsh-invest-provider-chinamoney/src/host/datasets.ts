@@ -12,6 +12,8 @@ import {
   CCRP_DATASET,
   CCRP_URL,
   CHINAMONEY_BASE,
+  SHIBOR_DATASET,
+  SHIBOR_URL,
   LIMIT_DEFAULT,
   LIMIT_MAX,
   LIMIT_MIN,
@@ -24,6 +26,8 @@ import {
   type CcprPayload,
   type CcprRow,
   type RepoFixingPayload,
+  type ShiborPayload,
+  type ShiborRow,
   type RepoKind,
 } from '../shared/datasets.ts';
 import { ChinamoneyError, parseRepoFixingCsv } from './parse.ts';
@@ -170,6 +174,54 @@ export function parseCcpr(body: unknown): CcprPayload {
   return { date: match[1]!, time: `${match[2]!.padStart(2, '0')}:${match[3]!}`, rows };
 }
 
+/**
+ * 解析 SHIBOR 最新一期。
+ *
+ * 上游 `shibor` 是百分数字符串、`shibIdUpDownNum` 是带符号的基点变动；期限以 `termCode`
+ * 为准（`O/N` 这类带斜杠的写法要原样保留）。
+ * @param body - `shibor.json` 解析后的对象。
+ * @returns 载荷。
+ * @throws ChinamoneyError `upstream-error` 当结构不符或一行都解析不出。
+ */
+export function parseShibor(body: unknown): ShiborPayload {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new ChinamoneyError('upstream-error', '中国货币网 SHIBOR 响应不是对象。');
+  }
+  const data = (body as Record<string, unknown>)['data'];
+  const records = (body as Record<string, unknown>)['records'];
+  if (typeof data !== 'object' || data === null || !Array.isArray(records)) {
+    throw new ChinamoneyError('upstream-error', '中国货币网 SHIBOR 缺 data / records，结构可能已变。');
+  }
+  const showDate = (data as Record<string, unknown>)['showDateCN'];
+  const match = typeof showDate === 'string'
+    ? /^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})$/u.exec(showDate.trim())
+    : null;
+  if (match === null) {
+    throw new ChinamoneyError('upstream-error', `中国货币网 SHIBOR 的发布时刻认不出：${String(showDate)}`);
+  }
+
+  const rows: ShiborRow[] = [];
+  for (const raw of records) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      throw new ChinamoneyError('upstream-error', '中国货币网 SHIBOR 的行不是对象。');
+    }
+    const record = raw as Record<string, unknown>;
+    const term = typeof record['termCode'] === 'string' ? record['termCode'].trim() : '';
+    const ratePct = latestNum(record['shibor']);
+    if (term === '' || ratePct === undefined) continue;
+    const changeBp = latestNum(record['shibIdUpDownNum']);
+    rows.push({ term, ratePct, ...(changeBp === undefined ? {} : { changeBp }) });
+  }
+  if (rows.length === 0) {
+    throw new ChinamoneyError('upstream-error', '中国货币网 SHIBOR 一行都解析不出，结构可能已变。');
+  }
+  return {
+    date: match[1]!,
+    time: `${match[2]!.padStart(2, '0')}:${match[3]!}`,
+    rows,
+  };
+}
+
 export function chinamoneyDatasets(
   options: { readonly fetch?: EgressPort['fetchJson'] } = {},
 ): readonly DatasetProvider[] {
@@ -237,5 +289,37 @@ export function chinamoneyDatasets(
     },
   };
 
-  return [repoFixing, ccpr];
+  const shibor: DatasetProvider = {
+    id: SHIBOR_DATASET,
+    title: { zh: '上海银行间同业拆放利率', en: 'SHIBOR' },
+    description: {
+      zh: '中国货币网最新一期 SHIBOR（8 个期限，另带较上一交易日的基点变动；无参数，只读最新一期）',
+      en: 'The latest SHIBOR fixing from CFETS across 8 tenors, with the daily basis-point change',
+    },
+    minIntervalMs: MIN_INTERVAL_MS,
+    cacheTtlMs: MIN_INTERVAL_MS,
+    async read(ctx) {
+      const port = portOf(ctx.port);
+      let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
+      try {
+        response = await port.fetchJson(SHIBOR_URL, {
+          headers: { 'user-agent': USER_AGENT, referer: REFERER },
+        });
+      } catch (error) {
+        throw new ChinamoneyError(
+          'upstream-error',
+          `中国货币网 SHIBOR 请求失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (response.status === 429) {
+        throw new ChinamoneyError('rate-limited', '中国货币网 SHIBOR 被限流（HTTP 429）。');
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new ChinamoneyError('upstream-error', `中国货币网 SHIBOR 返回 HTTP ${response.status}。`);
+      }
+      return parseShibor(response.body) satisfies ShiborPayload;
+    },
+  };
+
+  return [repoFixing, ccpr, shibor];
 }
