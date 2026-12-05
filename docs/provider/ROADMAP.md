@@ -301,7 +301,7 @@
 | 6 | `eastmoney` | `stock-fund-flow` 加 `klt=1` 分钟口径 | 3 | 待排期 |
 | 7 | `nbs` | CPI / PPI（同站「数据发布」页） | 11 | **已落**（2026-12-05，9 个用例 + 真实页面复核）：`nbs:cpi` / `nbs:ppi`；GDP 未接（季频、版式另算） |
 | 8 | `chinamoney` | SHIBOR、人民币中间价 | 11 | **中间价已落**（2026-12-05，5 个用例）：`chinamoney:ccpr`，上游静态 JSON `data/fx/ccpr.json`（25 币种、最新一期）；**SHIBOR 仍缺**：`POST /ags/ms/cm-u-bk-shibor/ShiborHis` 换各种 `startDate/endDate` 与分页参数都只回口径列表、不回 `records` |
-| 9 | `pbc` | M2 / 社融存量（同一三级跳链路） | 11 | **待实测**（2026-12-05 已排除：「货币统计概览」专题页挂的是**国际储备与外币流动性模板**与 ARC 日历，不是 M2；社融存量与 M2 需在年份页另找栏目） |
+| 9 | `pbc` | M2 / 社融存量 | 11 | **M2 已落**（2026-12-05，5 个用例）：`pbc:money-supply` 走「新闻发布」→《金融统计数据报告》正文（年份页没有货币供应量栏目）。**社融存量仍缺**（只有增量） |
 | 10 | `hkex` | 南向资金 + 每日成交额（同 DailyStat 文件族） | 3/11 | **已落**（2026-12-05，9 个用例）：`hkex:southbound`，与北向同一文件；南向港元、汇总多买/卖分项 |
 | 11 | `sse` / `szse` | 官方两融明细、官方龙虎榜 | 3/4 | **两融 SSE 已落**（2026-12-05，9 个用例）：`sse:margin-trading`。**官方龙虎榜已落**（2026-12-05，9 个用例）：`sse:dragon-tiger`，按小节解析「前五只证券」表 + 买卖前五营业部（真实响应做 fixture）。SZSE 官方两融（`fund.szse.cn` / `ShowReport`）本机 TLS 不通，未落 |
 | 12 | `sina` | `sina:research-reports`（研报第二来源） | 2 | ⚠️ 待裁决：HTML 表格，属既有包扩口 |

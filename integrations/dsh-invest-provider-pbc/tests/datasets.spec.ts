@@ -90,13 +90,17 @@ function read(provider: DatasetProvider, params: Record<string, unknown>, port: 
 }
 
 describe('声明', () => {
-  it('只有一个 dataset，月频快照节奏', () => {
+  it('两个 dataset，都是月频快照节奏', () => {
     const all = pbcDatasets();
-    expect(all.map((one) => one.id)).toEqual([SOCIAL_FINANCING_DATASET]);
-    expect(all[0]?.minIntervalMs).toBe(6 * 60 * 60 * 1000);
-    expect(all[0]?.cacheTtlMs).toBe(12 * 60 * 60 * 1000);
-    expect(all[0]?.subscribe).toBeUndefined();
+    expect(all.map((one) => one.id)).toEqual([SOCIAL_FINANCING_DATASET, 'pbc:money-supply']);
+    for (const one of all) {
+      expect(one.minIntervalMs).toBe(6 * 60 * 60 * 1000);
+      expect(one.cacheTtlMs).toBe(12 * 60 * 60 * 1000);
+      expect(one.subscribe).toBeUndefined();
+    }
     expect(all[0]?.params).toHaveProperty('year');
+    // 货币供应量只读最新一期，没有参数。
+    expect(all[1]?.params).toBeUndefined();
   });
 });
 

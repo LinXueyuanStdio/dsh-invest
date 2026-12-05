@@ -606,12 +606,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   },
   {
     package: 'dsh-invest-provider-pbc',
-    title: { zh: '人民银行社融', en: 'PBOC social financing' },
+    title: { zh: '人民银行社融与货币供应量', en: 'PBOC financing & money supply' },
     group: 'macro',
     order: 70,
     chips: ['snapshot'],
-    summary: { zh: '社会融资规模增量（月度，12 列）；免 Key。', en: 'Monthly aggregate financing to the real economy, 12 columns; no key needed.' },
-    coverage: { zh: '2021 年起逐月社融增量与分项（人民币贷款 / 政府债券 / 企业债券等）', en: 'Monthly totals and components since 2021 (RMB loans, government bonds, corporate bonds and more)' },
+    summary: { zh: '社融增量（月度，12 列）与 M2 / M1 / M0；免 Key。', en: 'Monthly aggregate financing (12 columns) plus M2/M1/M0; no key needed.' },
+    coverage: { zh: '2021 年起逐月社融增量与分项（人民币贷款 / 政府债券 / 企业债券等）；最新一期 M2 / M1 / M0 余额与同比（来自《金融统计数据报告》正文）', en: 'Monthly financing totals and components since 2021 (RMB loans, government bonds, corporate bonds and more); latest M2/M1/M0 balances and YoY from the financial statistics release' },
     docs: `${REPO}/integrations/dsh-invest-provider-pbc`,
   },
   {
