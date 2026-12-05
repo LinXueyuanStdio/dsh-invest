@@ -893,3 +893,42 @@ export function toLhbScene(data: unknown): { date?: string; rows: Array<Record<s
   const date = typeof record?.['date'] === 'string' ? record['date'] : undefined;
   return { ...(date === undefined ? {} : { date }), rows: out };
 }
+
+/**
+ * 把上交所两融明细映射成行情页「两融」场景的载荷。
+ *
+ * 交易所的行用 `code`，场景要 `ticker`；融券余额可能为 null（上交所不披露金额），
+ * 映射后**省略**这个键 —— 场景契约里 null 不算有限数，界面也该显示 `—` 而不是 0。
+ * @param data - `sse:margin-trading` 的载荷。
+ * @returns 场景载荷。
+ */
+export function toMarginScene(data: unknown): { date?: string; rows: Array<Record<string, unknown>> } {
+  const record = recordOf(data);
+  const rows = Array.isArray(record?.['rows']) ? record['rows'] : [];
+  const out: Array<Record<string, unknown>> = [];
+  for (const raw of rows) {
+    const row = recordOf(raw);
+    if (row === undefined) continue;
+    const ticker = typeof row['code'] === 'string' ? row['code'] : '';
+    const name = typeof row['name'] === 'string' ? row['name'] : '';
+    const balance = typeof row['marginBalance'] === 'number' && Number.isFinite(row['marginBalance'])
+      ? row['marginBalance']
+      : undefined;
+    if (!/^\d{6}$/u.test(ticker) || name === '' || balance === undefined) continue;
+    const buy = typeof row['marginBuy'] === 'number' && Number.isFinite(row['marginBuy'])
+      ? row['marginBuy']
+      : undefined;
+    const short = typeof row['shortBalance'] === 'number' && Number.isFinite(row['shortBalance'])
+      ? row['shortBalance']
+      : undefined;
+    out.push({
+      ticker,
+      name,
+      marginBalance: balance,
+      ...(buy === undefined ? {} : { marginBuy: buy }),
+      ...(short === undefined ? {} : { shortBalance: short }),
+    });
+  }
+  const date = typeof record?.['date'] === 'string' ? record['date'] : undefined;
+  return { ...(date === undefined ? {} : { date }), rows: out };
+}

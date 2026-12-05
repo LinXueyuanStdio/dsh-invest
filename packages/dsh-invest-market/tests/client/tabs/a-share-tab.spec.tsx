@@ -52,6 +52,10 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       netOutflow: [{ ticker: '688825', name: '长鑫科技', price: 30, changePct: -3.2, netInflow: -1_680_000_000 }],
       unavailable: [],
     },
+    'market:a-share-margin': {
+      date: '2026-12-03',
+      rows: [{ ticker: '600519', name: '贵州茅台', marginBalance: 12_000_000_000, shortBalance: 15_000_000 }],
+    },
     'market:a-share-lhb': {
       date: '2026-11-20',
       rows: [{ ticker: '600212', name: '绿能慧充', reason: '日涨幅偏离值达到 7%', netBuy: 86_340_000 }],
@@ -129,7 +133,7 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
-  it('默认「大盘」：指数 / 脉搏 / 估值 / 资金四段，分时画进指数卡', async () => {
+  it('默认「大盘」：指数 / 脉搏 / 两融 / 资金 / 估值五段，分时画进指数卡', async () => {
     mounted = mountAShare();
     await flush();
     const segments = mounted.queryAll('.dsh-invest-market-segment');
@@ -137,7 +141,7 @@ describe('AShareTab', () => {
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'valuation', 'capital-flow',
+      'indices', 'pulse', 'margin', 'valuation', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);

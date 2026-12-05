@@ -173,3 +173,27 @@ describe('详情页财务与分红场景校验', () => {
     expect(validate({ ticker: '600519', rows: [{ date: 'x', dividendPerShare: '1' }] })).toMatch(/dividendPerShare/u);
   });
 });
+
+describe('两融场景校验', () => {
+  it('market:a-share-margin 接受上交所口径（融券余额可缺）', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'market:a-share-margin');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['sse:margin-trading']);
+    const validate = scene!.validate;
+    expect(validate({
+      date: '2026-12-03',
+      rows: [{ ticker: '600519', name: '贵州茅台', marginBalance: 1.2e10, marginBuy: 3e8 }],
+    })).toBe(true);
+    expect(validate({ date: '2026-12-03', rows: [{ ticker: '600000', name: '浦发银行', marginBalance: 5e9, shortBalance: 1.5e7 }] })).toBe(true);
+  });
+
+  it('market:a-share-margin 挡掉缺字段或非数值', () => {
+    const validate = MARKET_SCENES.find((one) => one.id === 'market:a-share-margin')!.validate;
+    expect(validate({ rows: [] })).toMatch(/date/u);
+    expect(validate({ date: '2026-12-03' })).toMatch(/rows/u);
+    expect(validate({ date: '2026-12-03', rows: [{ name: '缺代码', marginBalance: 1 }] })).toMatch(/ticker/u);
+    expect(validate({ date: '2026-12-03', rows: [{ ticker: '600519', name: 'x' }] })).toMatch(/marginBalance/u);
+    expect(validate({ date: '2026-12-03', rows: [{ ticker: '600519', name: 'x', marginBalance: 1, shortBalance: null }] }))
+      .toMatch(/shortBalance/u);
+  });
+});

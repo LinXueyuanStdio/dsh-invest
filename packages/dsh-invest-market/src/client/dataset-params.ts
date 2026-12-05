@@ -50,6 +50,9 @@ export const LIMIT_UP_PARAMS = Object.freeze({ limit: 12 });
 /** 龙虎榜：20 行（东财一页 50，取前 20 够看）。 */
 export const LHB_PARAMS = Object.freeze({ limit: 20 });
 
+/** 两融：10 行（按融资余额降序，上游默认已是这个序）。 */
+export const MARGIN_PARAMS = Object.freeze({ limit: 10 });
+
 /** 要闻：10 条（第一条做导语，其余单行）。 */
 export const HEADLINES_PARAMS = Object.freeze({ limit: 10 });
 

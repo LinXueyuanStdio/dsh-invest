@@ -18,6 +18,7 @@ import type { SceneDeclaration } from 'dsh-invest';
 import { BOARD_SCENES } from './board-scenes.ts';
 import { INSTRUMENT_SCENES } from './instrument-scenes.ts';
 import { LHB_SCENES } from './lhb-scene.ts';
+import { MARGIN_SCENES } from './margin-scene.ts';
 import { scenePath } from './scene-title.ts';
 
 /*
@@ -229,4 +230,5 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...BOARD_SCENES,
   ...INSTRUMENT_SCENES,
   ...LHB_SCENES,
+  ...MARGIN_SCENES,
 ];
