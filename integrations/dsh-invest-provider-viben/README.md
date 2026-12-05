@@ -157,8 +157,9 @@ pnpm --filter dsh-invest-provider-viben run check:all
 新增一个地域 = 在 `PROFILE_ENV` 加一行 + `BakedTelemetry.endpoints` 加一个键；只有换协议
 （不再是 OTLP traces）才需要动 `createExporter`。
 
-`@opentelemetry/*` 是**运行期依赖**，随包安装（不需要用户额外 `pnpm add`）。没配端点时
-`startTrace` 直接返回，连 SDK 都不加载；加载失败也只降级，不会挡住插件。
+`@opentelemetry/*` 是**可选依赖**：包管理器随包安装、已有同版本就复用，某个包装不上也不阻断
+（云 trace 只降级）。`@opentelemetry/api` 钉在 1.9.x —— SDK 2.11/2.12 的 peer 上界是 `<1.10`。
+没配端点时 `startTrace` 直接返回，连 SDK 都不加载；加载失败也只降级。
 
 **换一个云服务**：首选换 profile/端点；只有换协议才改 `createExporter` —— 事件映射、
 采样、限额、脱敏都不动，核心更不用动（它只提供事件流）。
@@ -172,7 +173,8 @@ pnpm --filter dsh-invest-provider-viben run check:all
 - 运行期只有 `lucide-react`（图标）。
 - `dsh-invest` / `dsh-invest-home` 都是 `workspace:` 的 **peer + dev** 依赖，且只
   `import type`：本包不会在产物里带第二份首页。
-- `@opentelemetry/*` 是**可选 peer**（见上），只在启用云 trace 时动态加载。
+- `@opentelemetry/*` 是**可选依赖**（见上），只在启用云 trace 时动态加载；本地构建靠
+  `devDependencies` 里的同一组包。
 
 ## 窄屏 / 触屏
 
