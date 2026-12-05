@@ -110,7 +110,7 @@ describe('Binance COIN-M paper 执行器', () => {
 
     const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
         expect(snapshot.cash).toBeCloseTo(1 - 0.000_001, 12);
-    expect(snapshot.positions).toEqual([{
+    expect(snapshot.positions).toMatchObject([{
       instrumentId: 'BTC/USD:BTC',
       qty: 1,
       avgPrice: 50_000,
@@ -207,6 +207,18 @@ describe('Binance COIN-M paper 执行器', () => {
     // 名义是 USD：1 张 × 100；maker 2bps 折成币 = 0.02 / 49,000。
     expect(view.filledNotional).toBe(CONTRACT_SIZE);
     expect(view.feeNotional).toBeCloseTo((CONTRACT_SIZE * 2 / 10_000) / 49_000, 12);
+  });
+
+  it('COIN-M 强平价以币计', async () => {
+    const ex = createBinanceCoinmPaperExecutor({
+      scope: scope({ bars: { BTCUSD_PERP: bar(50_000) } }),
+      id: 'paper:binance:inverse-btc', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+      maintenanceMarginBps: 50, fees: { takerBps: 0, makerBps: 0 },
+    });
+    await ex.place(intent({ qty: 10, leverage: 5 }), account({ balance: 0.01 }));
+    const one = await ex.snapshotExecutorSession(account({ balance: 0.01 }), 'r1');
+    // p = C×(q + |q|×mmr) / (cash + q×C/avg) = 100×10.05 / (0.01 + 10×100/50000) = 33,500
+    expect(one.positions[0]?.liquidationPrice).toBeCloseTo(33_500, 3);
   });
 
   it('checkpoint 原样保存 contractSize 与币本位账，restore 后可继续快照', async () => {

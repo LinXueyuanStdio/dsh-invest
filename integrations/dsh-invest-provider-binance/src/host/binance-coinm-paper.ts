@@ -116,6 +116,8 @@ export interface BinanceCoinmPaperOptions {
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
   /** 资金费重查节流；缺省 60s。 */
   readonly fundingCheckMs?: number;
+  /** 维持保证金率（基点）；缺省 50 = 0.5%。模拟盘近似值，不是交易所档位表。 */
+  readonly maintenanceMarginBps?: number;
 }
 
 function finite(value: unknown): value is number {
@@ -222,6 +224,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
   const dataVenue = options.dataVenue ?? options.venue;
   const data: PaperMarketData | undefined = options.scope.paper;
   const fundingCheckMs = options.fundingCheckMs ?? 60_000;
+  const maintenanceMarginBps = options.maintenanceMarginBps ?? 50;
   const fees = {
     makerBps: options.fees?.makerBps ?? DEFAULT_FEES.makerBps,
     takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
@@ -469,6 +472,22 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         notional: Math.abs(position.qty) * book.contractSize,
         leverage: position.leverage,
       });
+    }
+    /*
+     * 反向合约的权益/维持保证金都以币计。解 equity = maintenance：
+     *   cash + qty×C×(1/avg − 1/p) = |qty|×C×m/p
+     *   p = C×(qty + |qty|×m) / (cash + qty×C/avg)
+     */
+    const only = positions.length === 1 ? positions[0] : undefined;
+    if (only !== undefined) {
+      const qty = only.qty;
+      const denominator = book.cash + qty * book.contractSize / only.avgPrice;
+      const price = denominator === 0
+        ? undefined
+        : book.contractSize * (qty + Math.abs(qty) * (maintenanceMarginBps / 10_000)) / denominator;
+      if (price !== undefined && Number.isFinite(price) && price > 0) {
+        positions[0] = { ...only, liquidationPrice: price };
+      }
     }
     return {
       cash: book.cash,
