@@ -94,6 +94,30 @@ export function apply(ctx: InvestHostCtx): void {
         return undefined;
       }
     }, 'dsh-invest-provider-lixinger:scene-constituents');
+
+    // 详情页「财务」「分红」：理杏仁是主源（字段最全），TuShare 只在失败时接。
+    const detailScenes = [
+      { scene: 'instrument:financials', source: 'lixinger:company-financials', label: 'lixinger:scene-financials' },
+      { scene: 'instrument:dividend', source: 'lixinger:company-dividend', label: 'lixinger:scene-dividend' },
+    ] as const;
+    for (const one of detailScenes) {
+      ctx.effect(() => {
+        try {
+          return ctx.invest.provideSceneBinding!({
+            scene: one.scene,
+            sceneVersion: 1,
+            source: one.source,
+            plugin: name,
+            available: async () => (await resolveToken({
+              credentials: () => ctx.invest.credentials,
+            })) !== undefined,
+          });
+        } catch (error) {
+          warn(`注册 ${one.scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+          return undefined;
+        }
+      }, one.label);
+    }
   }
   registerProviderConfig(ctx, warn);
 }

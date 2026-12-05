@@ -18,6 +18,12 @@ export const SCENE_INDEX_CONSTITUENTS = 'instrument:index-constituents';
 /** 场景版本；载荷形状变化时 +1。 */
 export const INSTRUMENT_SCENE_VERSION = 1;
 
+/** 个股财务（年报口径的营收/净利/ROE）。 */
+export const SCENE_FINANCIALS = 'instrument:financials';
+
+/** 个股分红。 */
+export const SCENE_DIVIDEND = 'instrument:dividend';
+
 /**
  * 成分股的一行。
  *
@@ -89,4 +95,97 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
       'lixinger:index-constituents',
     ],
   },
+  {
+    id: SCENE_FINANCIALS,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '个股财务', en: 'Company financials' }),
+    validate: validateFinancials,
+    // 理杏仁的字段最全（ROE/扣非），TuShare 是免费兜底；两家都只覆盖 A 股。
+    order: ['lixinger:company-financials', 'tushare:financials'],
+  },
+  {
+    id: SCENE_DIVIDEND,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '个股分红', en: 'Company dividends' }),
+    validate: validateDividend,
+    order: ['lixinger:company-dividend', 'tushare:dividend'],
+  },
 ];
+
+/** 一个报告期。 */
+export interface FinancialPeriod {
+  /** 报告期（`2026-09-30`）。 */
+  readonly period: string;
+  readonly revenue?: number;
+  readonly netProfit?: number;
+  readonly roePercent?: number;
+  readonly eps?: number;
+}
+
+/** `instrument:financials` 的载荷。 */
+export interface FinancialsPayload {
+  /** 6 位代码。 */
+  readonly ticker: string;
+  readonly rows: readonly FinancialPeriod[];
+}
+
+/** 一次分红。 */
+export interface DividendRow {
+  /** 除权除息日；没有时退回报告期。 */
+  readonly date: string;
+  readonly exDate?: string;
+  /** 每股股息（元）。 */
+  readonly dividendPerShare?: number;
+  /** 分红总额（元）。 */
+  readonly dividendAmount?: number;
+  /** 港股/部分 A 股的原始说明。 */
+  readonly content?: string;
+}
+
+/** `instrument:dividend` 的载荷。 */
+export interface DividendPayload {
+  readonly ticker: string;
+  readonly rows: readonly DividendRow[];
+}
+
+/** 校验财务：`ticker` 非空、`rows` 每行有 period，可选数值有值必须是有限数。 */
+export function validateFinancials(data: unknown): true | string {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return '载荷不是对象';
+  const payload = data as Record<string, unknown>;
+  if (typeof payload['ticker'] !== 'string' || payload['ticker'].trim() === '') return 'ticker 不是字符串';
+  if (!Array.isArray(payload['rows'])) return 'rows 不是数组';
+  for (const row of payload['rows']) {
+    if (typeof row !== 'object' || row === null || Array.isArray(row)) return 'rows 的元素不是对象';
+    const one = row as Record<string, unknown>;
+    if (typeof one['period'] !== 'string' || one['period'].trim() === '') return 'row.period 不是字符串';
+    for (const field of ['revenue', 'netProfit', 'roePercent', 'eps'] as const) {
+      const value = one[field];
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+        return `row.${field} 不是有限数`;
+      }
+    }
+  }
+  return true;
+}
+
+/** 校验分红：`ticker` 非空、`rows` 每行有 date，可选数值有值必须是有限数。 */
+export function validateDividend(data: unknown): true | string {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return '载荷不是对象';
+  const payload = data as Record<string, unknown>;
+  if (typeof payload['ticker'] !== 'string' || payload['ticker'].trim() === '') return 'ticker 不是字符串';
+  if (!Array.isArray(payload['rows'])) return 'rows 不是数组';
+  for (const row of payload['rows']) {
+    if (typeof row !== 'object' || row === null || Array.isArray(row)) return 'rows 的元素不是对象';
+    const one = row as Record<string, unknown>;
+    if (typeof one['date'] !== 'string' || one['date'].trim() === '') return 'row.date 不是字符串';
+    if (one['exDate'] !== undefined && typeof one['exDate'] !== 'string') return 'row.exDate 不是字符串';
+    if (one['content'] !== undefined && typeof one['content'] !== 'string') return 'row.content 不是字符串';
+    for (const field of ['dividendPerShare', 'dividendAmount'] as const) {
+      const value = one[field];
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+        return `row.${field} 不是有限数`;
+      }
+    }
+  }
+  return true;
+}

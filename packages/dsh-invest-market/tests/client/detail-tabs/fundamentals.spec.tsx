@@ -25,17 +25,26 @@ afterEach(() => {
 /** 造一个按 id 回一帧的数据面；`extras` 按 dataset id 覆盖默认载荷。 */
 function fakeData(payload: unknown, extras: Record<string, unknown> = {}) {
   const calls: Array<{ id: string; params: unknown }> = [];
+  const subscribe = (
+    id: string,
+    params: unknown,
+    onData: (frame: unknown) => void,
+    _onError?: unknown,
+    onStatus?: (status: string) => void,
+  ) => {
+    calls.push({ id, params });
+    onStatus?.('live');
+    const data = extras[id] ?? payload;
+    onData({ data, asOf: 1 });
+    return () => {};
+  };
   const api = {
-    subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
-      calls.push({ id, params });
-      onStatus?.('live');
-      const data = extras[id] ?? payload;
-      onData({ data, asOf: 1 });
-      return () => {};
-    },
+    subscribe,
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    // 场景面与 dataset 面共用同一套载荷表：tab 只认 id。
+    scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
   return { api, calls };
 }
@@ -84,7 +93,7 @@ describe('market:fundamentals', () => {
     const fake = fakeData(
       { ticker: '600519', peTtm: 22.61 },
       {
-        'lixinger:company-financials': {
+        'instrument:financials': {
           ticker: '600519',
           rows: [
             { period: '2025-12-31', revenue: 172054171891, netProfit: 82320067102, roePercent: 32.53 },
@@ -95,7 +104,7 @@ describe('market:fundamentals', () => {
     );
     mounted = mount(tab(fake.api));
     await settle();
-    expect(fake.calls.map((one) => one.id)).toContain('lixinger:company-financials');
+    expect(fake.calls.map((one) => one.id)).toContain('instrument:financials');
     const text = mounted.text();
     expect(text).toContain('2025-12-31');
     expect(text).toContain('172.05B');
@@ -107,7 +116,7 @@ describe('market:fundamentals', () => {
     const fake = fakeData(
       { market: 'cn', ticker: '600519', peTtm: 22.61 },
       {
-        'lixinger:company-dividend': {
+        'instrument:dividend': {
           market: 'cn',
           ticker: '600519',
           rows: [

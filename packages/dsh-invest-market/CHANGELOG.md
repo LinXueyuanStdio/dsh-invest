@@ -11,6 +11,8 @@
   上交所每日交易信息 / TuShare 兜底，三家自荐）。东财给净买额、上交所只有成交额，
   缺的那列留空不写 0；点 6 位代码的行切标的。
 - 行情设置里多一个模块开关 `a.lhb`（旧用户默认显示）。
+- **详情页「财务」「分红」改为场景**：`instrument:financials`（理杏仁主源 / TuShare 兜底）与
+  `instrument:dividend`（同）；Tab 只订阅场景 id，选源与降级由核心记账。
 
 - **行情页正文改成按需 chunk**：启动时只加载导航/命令/设置与样式这层薄壳
   （`lib/client.js` 215KB），页面组件树（`lib/client.market.js` 193KB）在第一次打开

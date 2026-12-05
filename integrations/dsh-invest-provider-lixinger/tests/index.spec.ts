@@ -39,11 +39,11 @@ function fakeCtx(options: { providerConfig?: boolean; sceneBinding?: boolean; to
   const datasets: DatasetProvider[] = [];
   const backends: ProviderConfigBackend[] = [];
   const disposers: Array<() => void> = [];
-  const bindings: Array<{ available?: () => boolean | Promise<boolean> }> = [];
+  const bindings: Array<{ scene: string; available?: () => boolean | Promise<boolean> }> = [];
   const invest = {
     ...(options.sceneBinding === true
       ? {
-          provideSceneBinding: (binding: { available?: () => boolean | Promise<boolean> }) => {
+          provideSceneBinding: (binding: { scene: string; available?: () => boolean | Promise<boolean> }) => {
             bindings.push(binding);
             return () => {
               const index = bindings.indexOf(binding);
@@ -145,7 +145,7 @@ describe('场景自荐', () => {
     vi.stubEnv('LIXINGER_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(2);
+    expect(missing.bindings).toHaveLength(4);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -162,6 +162,10 @@ describe('场景自荐', () => {
       plugin: name,
     });
     expect(await missing.bindings[1]!.available!()).toBe(false);
+
+    // 详情页财务 / 分红：同一份 Token 决定的可用性。
+    expect(missing.bindings.slice(2).map((one) => one.scene).sort())
+      .toEqual(['instrument:dividend', 'instrument:financials']);
 
     const present = fakeCtx({ sceneBinding: true, token: 'token' });
     apply(present.ctx as never);

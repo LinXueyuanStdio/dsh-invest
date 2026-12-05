@@ -21,9 +21,10 @@ import type { InvestHostCtx } from 'dsh-invest';
 import { tushareDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { resolveToken } from './host/auth.ts';
-import { INDEX_VALUATION_DATASET, TOP_LIST_DATASET } from './shared/dataset.ts';
+import { DIVIDEND_DATASET, FINANCIALS_DATASET, INDEX_VALUATION_DATASET, TOP_LIST_DATASET } from './shared/dataset.ts';
 import { lhbRowsOf } from './host/rankings.ts';
 import { toLhbScene } from './host/lhb-scene.ts';
+import { toDividendScene, toFinancialsScene } from './host/scene-adapt.ts';
 import { createBreadthDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
@@ -205,6 +206,39 @@ export function apply(ctx: InvestHostCtx): void {
         return undefined;
       }
     }, 'tushare:scene-lhb-scene');
+
+    // 详情页「财务」「分红」：理杏仁是主源，TuShare 是免费兜底（列名不同，走 adapt）。
+    const detailScenes = [
+      { scene: 'instrument:financials', source: FINANCIALS_DATASET, adapt: toFinancialsScene, label: 'tushare:scene-financials' },
+      { scene: 'instrument:dividend', source: DIVIDEND_DATASET, adapt: toDividendScene, label: 'tushare:scene-dividend' },
+    ] as const;
+    for (const one of detailScenes) {
+      ctx.effect(() => {
+        try {
+          return ctx.invest.provideSceneBinding!({
+            scene: one.scene,
+            sceneVersion: 1,
+            source: one.source,
+            plugin: PLUGIN_NAME,
+            available: async () => (await resolveToken({
+              credentials: () => ctx.invest.credentials,
+              environment: () => process.env,
+            })) !== undefined,
+            supports: ({ params }) => {
+              if (typeof params !== 'object' || params === null) return false;
+              const record = params as { readonly market?: unknown; readonly ticker?: unknown };
+              return record.market === 'cn'
+                && typeof record.ticker === 'string'
+                && /^\d{6}$/u.test(record.ticker);
+            },
+            adapt: one.adapt,
+          });
+        } catch (error) {
+          log.warn(`注册 ${one.scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+          return undefined;
+        }
+      }, one.label);
+    }
   }
 
   registerProviderConfig(ctx, (message) => log.warn(message));

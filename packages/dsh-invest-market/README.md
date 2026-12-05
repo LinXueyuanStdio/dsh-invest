@@ -234,7 +234,7 @@ MIT。Lucide 图标随客户端产物分发，许可见 `THIRD-PARTY-NOTICES.md`
 provider 只提供 dataset：
 
 - 指数：成分（`instrument:index-constituents` 场景：东财 / 中证 / 国证 / 新浪 / 理杏仁，由**核心**选源与回退）、估值；
-- 个股：所属板块、资金流、研报、资金与股东（龙虎榜/两融/股东户数/分红/大宗）；
+- 个股：所属板块、资金流、研报、资金与股东（龙虎榜/两融/股东户数/分红/大宗）；基本面（估值 + `instrument:financials` 财务 / `instrument:dividend` 分红，理杏仁主源、TuShare 兜底）；
 - ETF：持仓（天天基金 F10 / FMP，`market:etf` 模板默认第一项）、期权链（新浪近月）；
 - 板块：成员；
 - 全球资产：`market:quote` 模板 + 只读报价 tab。
