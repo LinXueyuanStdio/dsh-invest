@@ -28,6 +28,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { unifiedSymbolOf } from '../shared/symbols.ts';
 
 /** 公开 taker 费率（基点）的快照；长尾缺省 10 bps。 */
 export const PAPER_FEE_BPS: Readonly<Record<string, number>> = {
@@ -98,18 +99,6 @@ export interface CcxtSnapshot {
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
-}
-
-/**
- * 交易面 instrumentId → unified symbol。
- *
- * 只剥**venue 前缀**（`CCXT.COINBASE:BTC/USDT`），不能按第一个冒号切：
- * 永续的 unified symbol 本身就是 `BTC/USDC:USDC`，切掉会把结算币当成标的。
- */
-function symbolOf(instrumentId: string): string {
-  const text = instrumentId.trim();
-  const prefix = /^[A-Za-z0-9_.-]+:(?=[A-Za-z0-9]+\/)/.exec(text);
-  return prefix === null ? text : text.slice(prefix[0].length);
 }
 
 /** 湖里的 symbol；与 `encodeLakeSymbol` 同一映射。 */
@@ -186,7 +175,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         venue: options.venue,
         marketType: options.market,
         exchange: exchangeId,
-        ticker: lakeSymbolOf(symbolOf(intent.instrumentId)),
+        ticker: lakeSymbolOf(unifiedSymbolOf(intent.instrumentId)),
       });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
@@ -230,7 +219,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   }
 
   function applySpotFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
-    const symbol = symbolOf(intent.instrumentId);
+    const symbol = unifiedSymbolOf(intent.instrumentId);
     const current = book.spot[symbol];
     const held = current?.qty ?? 0;
     const notional = intent.qty * price;
@@ -269,7 +258,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   }
 
   function applyPerpFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
-    const symbol = symbolOf(intent.instrumentId);
+    const symbol = unifiedSymbolOf(intent.instrumentId);
     const current = book.perp[symbol];
     const held = current?.qty ?? 0;
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
@@ -397,7 +386,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
           venue: options.venue,
           marketType: options.market,
           exchange: exchangeId,
-          ticker: lakeSymbolOf(symbolOf(intent.instrumentId)),
+          ticker: lakeSymbolOf(unifiedSymbolOf(intent.instrumentId)),
         });
       } catch {
         instrument = undefined;
