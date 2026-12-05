@@ -160,6 +160,9 @@
     text-overflow: ellipsis;
   }
   .live-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--green); }
+  .live-dot[data-tone="warn"] { background: var(--amber); }
+  .live-dot[data-tone="bad"] { background: var(--rose); }
+  .live-dot[data-tone="muted"] { background: var(--ink-4); }
   .sub-sep { color: var(--ink-4); }
   .head-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 
@@ -239,6 +242,13 @@
   .pinned-inner svg { width: 12px; height: 12px; flex: none; color: var(--blue); }
   .pinned-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pinned-history { margin-left: auto; flex: none; color: var(--ink-3); font-size: 10.5px; }
+  .scenario-select {
+    margin-left: auto; flex: none;
+    max-width: 112px; height: 22px; padding: 0 4px;
+    border: 1px solid var(--line); border-radius: 5px;
+    background: var(--surface); color: var(--ink-3);
+    font-size: 10px; cursor: pointer;
+  }
 
   /* ── chat / wallpaper ─────────────────────────────────── */
   .chat {
@@ -301,6 +311,13 @@
   .turn-sep[data-status="done"] .sep-status { color: var(--green); }
   .turn-sep[data-status="attention"] .sep-status { color: var(--amber); }
   .turn-sep[data-status="live"] .sep-status { color: var(--blue); }
+  .turn-sep[data-status="error"] .sep-status { color: var(--rose); }
+  .turn-sep[data-status="muted"] .sep-status { color: var(--ink-3); }
+  .turn-sep[data-status="done"] .dot { background: var(--green); }
+  .turn-sep[data-status="attention"] .dot { background: var(--amber); }
+  .turn-sep[data-status="live"] .dot { background: var(--blue); }
+  .turn-sep[data-status="error"] .dot { background: var(--rose); }
+  .turn-sep[data-status="muted"] .dot { background: var(--ink-4); }
   .turn-sep .live-time { color: var(--blue); font-variant-numeric: tabular-nums; }
 
   /* ── messages ─────────────────────────────────────────── */
@@ -450,6 +467,15 @@
   .diff-item b { display: block; color: var(--ink-4); font-size: 9.5px; font-weight: 500; }
   .diff-item span { color: var(--ink); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .follow-up { margin-top: 7px; color: var(--ink-3); font-size: 10.5px; }
+  .risk-block { margin-top: 7px; padding: 6px 8px; border-left: 2px solid var(--rose); border-radius: 5px; background: var(--rose-soft); display: grid; gap: 2px; }
+  .risk-block b { color: var(--rose); font-size: 10.5px; font-weight: 600; }
+  .risk-block span { color: var(--ink-2); font-size: 10.5px; line-height: 1.45; }
+  .pending-block { margin-top: 7px; padding: 6px 8px; border-left: 2px solid var(--amber); border-radius: 5px; background: var(--amber-soft); display: grid; gap: 2px; }
+  .pending-block b { color: var(--amber); font-size: 10.5px; font-weight: 600; }
+  .pending-block span { color: var(--ink-2); font-size: 10.5px; line-height: 1.45; }
+  .dock-link { margin-top: 7px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--blue); font-size: 10.5px; cursor: pointer; }
+  .service-time { margin-left: 6px; color: var(--ink-4); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+  .dock-link--center { display: block; margin: 2px auto 8px; }
 
   .keyboard {
     width: 100%;
@@ -476,9 +502,14 @@
   .keyboard .key-primary { font-weight: 600; }
   .keyboard button:hover { background: var(--surface-2); }
 
-  .bubble--receipt { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
-  .receipt-check { color: var(--green); display: inline-flex; }
+  .bubble--receipt { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 6px; row-gap: 2px; align-items: start; font-size: 12.5px; }
+  .receipt-check { color: var(--green); display: inline-flex; grid-column: 1; grid-row: 1; margin-top: 2px; }
+  .receipt-check[data-tone="bad"] { color: var(--rose); }
+  .receipt-check[data-tone="muted"] { color: var(--ink-3); }
   .receipt-check svg { width: 12px; height: 12px; }
+  .receipt-title { grid-column: 2; }
+  .receipt-line { grid-column: 2; color: var(--ink-3); font-size: 11.5px; line-height: 1.45; }
+  .bubble--receipt .bubble-time { grid-column: 2; justify-self: end; margin-top: 2px; }
 
   /* system process */
   .system-wrap {
@@ -538,47 +569,131 @@
   .typing-bubble span:nth-child(3) { animation-delay: .3s; }
   @keyframes typing { 0%, 60%, 100% { opacity: .35; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
 
-  /* composer */
-  .composer {
+  /* ── bottom dock ──────────────────────────────────────── */
+  .dock {
     position: sticky;
     bottom: 0;
-    z-index: 30;
-    background: var(--header);
-    border-top: 1px solid var(--line);
+    z-index: 32;
+    padding: 0 10px calc(6px + env(safe-area-inset-bottom));
+    pointer-events: none;
+    background: linear-gradient(to top, var(--bg) 46%, transparent);
   }
-  .composer-inner {
+  .dock-shell {
+    pointer-events: auto;
+    position: relative;
     width: min(760px, 100%);
     margin: 0 auto;
-    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
-    display: flex;
-    align-items: center;
-    gap: 7px;
+    background: var(--header);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 12px 36px color-mix(in srgb, #10233a 18%, transparent);
   }
-  .composer-input {
-    flex: 1;
-    min-width: 0;
-    height: 38px;
-    padding: 0 14px;
-    display: flex;
-    align-items: center;
-    border-radius: 999px;
-    background: var(--surface-2);
-    color: var(--ink-3);
-    font-size: 14px;
-  }
-  .composer-send {
-    width: 38px;
-    height: 38px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: 50%;
-    background: var(--blue);
-    color: #fff;
+  .dock-head { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 10px; }
+  .dock[data-open="true"] .dock-head { border-bottom: 1px solid var(--line); }
+  .dock-toggle {
+    width: 26px; height: 26px; flex: none;
+    display: grid; place-items: center;
+    border: 0; border-radius: 8px;
+    background: var(--surface-2); color: var(--ink-3);
     cursor: pointer;
   }
-  .composer-send svg { width: 17px; height: 17px; }
+  .dock-toggle svg { width: 13px; height: 13px; transition: transform .18s ease; }
+  .dock[data-open="true"] .dock-toggle svg { transform: rotate(180deg); }
+  .dock-tabs { display: flex; align-items: stretch; gap: 12px; min-width: 0; }
+  .dock-tab {
+    position: relative;
+    height: 42px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-3);
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .dock-tab[aria-selected="true"] { color: var(--ink); font-weight: 600; }
+  .dock-tab[aria-selected="true"]::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+    height: 2px; border-radius: 2px; background: var(--blue);
+  }
+  .dock-count { color: var(--ink-4); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+  .dock-approval {
+    margin-left: auto; flex: none;
+    height: 24px; padding: 0 7px;
+    border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
+    border-radius: 999px;
+    background: var(--amber-soft); color: var(--amber);
+    font-size: 10px; font-weight: 600; cursor: pointer;
+  }
+  .dock-approval b { font-weight: 700; }
+  .dock-exec-wrap { position: relative; flex: none; }
+  .dock-exec {
+    height: 26px; padding: 0 6px 0 8px;
+    display: inline-flex; align-items: center; gap: 4px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface); color: var(--ink-2);
+    font-size: 10.5px; cursor: pointer;
+  }
+  .dock-exec svg { width: 11px; height: 11px; color: var(--ink-4); }
+  .dock-exec-more { color: var(--blue); font-weight: 600; }
+  .dock-exec-menu {
+    position: absolute; right: 0; bottom: 34px; z-index: 5;
+    width: 164px; padding: 6px;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface); box-shadow: var(--shadow);
+  }
+  .dock-exec-menu label { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; color: var(--ink-2); font-size: 11px; cursor: pointer; }
+  .dock-exec-menu label:hover { background: var(--surface-2); }
+  .dock-exec-menu input { accent-color: var(--blue); }
+  .dock-body { max-height: 292px; overflow: auto; padding: 9px 12px 12px; }
+  .dock[data-open="false"] .dock-body { display: none; }
+  .dock-body::-webkit-scrollbar { width: 6px; }
+  .dock-body::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+  .dock-banner {
+    margin: 0 0 9px; padding: 6px 8px;
+    border-left: 2px solid var(--amber); border-radius: 4px;
+    background: var(--amber-soft); color: var(--ink-2);
+    font-size: 10.5px; line-height: 1.45;
+  }
+  .dock-banner[data-tone="bad"] { border-left-color: var(--rose); background: var(--rose-soft); }
+  .dock-banner[data-tone="ok"] { border-left-color: var(--green); background: var(--green-soft); }
+  .dock-summary { display: flex; gap: 16px; align-items: baseline; margin-bottom: 8px; color: var(--ink-4); font-size: 10px; }
+  .dock-summary b { color: var(--ink); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .dock-table { display: grid; gap: 0; }
+  .dock-tr { display: grid; grid-template-columns: minmax(0, 1.2fr) 62px 70px 74px; gap: 6px; padding: 5px 0; border-top: 1px solid var(--line); align-items: baseline; font-size: 10.5px; }
+  .dock-tr--head { color: var(--ink-4); font-size: 9.5px; border-top: 0; padding-top: 0; }
+  .dock-inst { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dock-num { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dock-pnl[data-tone="ok"] { color: var(--green); }
+  .dock-pnl[data-tone="bad"] { color: var(--rose); }
+  .dock-pnl[data-tone="muted"] { color: var(--ink-4); }
+  .dock-order-tr { display: grid; grid-template-columns: 34px minmax(0, 1fr) 54px 68px 84px; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); align-items: baseline; font-size: 10.5px; }
+  .dock-order-tr--head { color: var(--ink-4); font-size: 9.5px; border-top: 0; padding-top: 0; }
+  .dock-side { font-weight: 600; }
+  .dock-side[data-side="buy"] { color: var(--green); }
+  .dock-side[data-side="sell"] { color: var(--rose); }
+  .dock-empty { padding: 14px 0; color: var(--ink-4); font-size: 11px; text-align: center; }
+  .dock-cancel { border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-3); font-size: 9.5px; padding: 2px 6px; cursor: pointer; }
+  .dock-ticket { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 14px; }
+  .dock-side-seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--surface-2); }
+  .dock-side-seg button { height: 24px; padding: 0 12px; border: 0; border-radius: 5px; background: none; color: var(--ink-3); font-size: 10.5px; cursor: pointer; }
+  .dock-side-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+  .dock-field { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .dock-field label { flex: 0 0 34px; color: var(--ink-4); font-size: 10px; }
+  .dock-field input, .dock-field select {
+    flex: 1; min-width: 0; height: 28px; padding: 0 8px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: var(--surface); color: var(--ink); font-size: 11px;
+  }
+  .dock-submit { width: 100%; height: 30px; margin-top: 8px; border: 0; border-radius: 7px; background: var(--blue); color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  .dock-submit[disabled] { background: var(--surface-2); color: var(--ink-4); cursor: not-allowed; }
+  .dock-book { border-left: 1px solid var(--line); padding-left: 12px; }
+  .dock-book-head { display: flex; justify-content: space-between; color: var(--ink-4); font-size: 9.5px; margin-bottom: 4px; }
+  .dock-book-row { display: flex; justify-content: space-between; padding: 2px 0; font-size: 10px; font-variant-numeric: tabular-nums; }
+  .dock-book-row[data-side="ask"] { color: var(--rose); }
+  .dock-book-row[data-side="bid"] { color: var(--green); }
+  .dock-book-mid { margin: 3px 0; padding: 3px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--ink); font-size: 11px; font-weight: 600; }
+  .app.dock-open .chat-inner { padding-bottom: 356px; }
 
   /* ── spec ─────────────────────────────────────────────── */
   .spec {
@@ -653,6 +768,25 @@
   .state-item span { display: block; margin-top: 3px; color: var(--ink-3); }
 
   .coverage-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; align-items: center; overflow-wrap: anywhere; }
+  .split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
+  .split-col { padding-top: 8px; border-top: 2px solid var(--line); }
+  .split-col--dock { border-top-color: var(--blue); }
+  .split-col h4 { margin: 0 0 5px; font-size: 11.5px; font-weight: 600; color: var(--ink); }
+  .split-col ul { margin: 0; padding-left: 15px; color: var(--ink-3); font-size: 11px; line-height: 1.65; }
+  .split-note { margin: 9px 0 0; color: var(--ink-4); font-size: 10.5px; line-height: 1.6; }
+  .case-row { display: grid; grid-template-columns: 96px minmax(0, 1.2fr) minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 10.5px; line-height: 1.55; color: var(--ink-3); }
+  .case-row--head { color: var(--ink-4); font-size: 9.5px; border-top: 0; }
+  .case-row b { color: var(--ink); font-weight: 600; }
+  @container (max-width: 640px) {
+    .split { grid-template-columns: 1fr; }
+    .case-row { grid-template-columns: 1fr; gap: 2px; padding: 9px 0; }
+    .case-row--head { display: none; }
+    .case-row b { margin-bottom: 1px; }
+    .case-row > span::before { color: var(--ink-4); font-size: 9.5px; }
+    .case-row > span:nth-of-type(1)::before { content: '覆盖：'; }
+    .case-row > span:nth-of-type(2)::before { content: '对话：'; }
+    .case-row > span:nth-of-type(3)::before { content: 'dock：'; }
+  }
   .coverage-legend .prio { flex: none; }
   .coverage-legend .mode-key { color: var(--ink-4); font-size: 10px; }
   .subhead { margin: 20px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--ink); }
@@ -748,6 +882,7 @@
     .tabs { gap: 14px; }
     .tab { font-size: 12px; }
     .pinned-history { display: none; }
+    .scenario-select { max-width: 96px; }
     .msg-avatar { width: 30px; height: 30px; font-size: 12px; margin-top: 16px; }
     .msg-row { gap: 6px; }
     .msg-stack { max-width: calc(100% - 36px); }
@@ -808,8 +943,17 @@
     <div class="pinned">
       <div class="pinned-inner">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4 6 0 1 6 3 3v1H5v-1l3-3 1-6Z"/><path d="M12 14v6"/></svg>
-        <span class="pinned-text">执行会话运行中 · 每 60 秒一个 tick</span>
-        <span class="pinned-history">历史 42/64</span>
+        <span class="pinned-text" id="pinned-text">执行会话运行中 · 每 60 秒一个 tick</span>
+        <select class="scenario-select" id="scenario-select" aria-label="场景">
+          <option value="main">主路径</option>
+          <option value="risk">风控拒绝</option>
+          <option value="rejected">订单拒绝</option>
+          <option value="approval">审批超时</option>
+          <option value="reconcile">对账失败</option>
+          <option value="stop">停止与撤单</option>
+          <option value="external">外部成交</option>
+          <option value="failed">执行器失败</option>
+        </select>
       </div>
     </div>
   </header>
@@ -818,15 +962,31 @@
     <div class="chat-inner" id="stream"></div>
   </main>
 
-  <footer class="composer">
-    <div class="composer-inner">
-      <button class="icon-btn" type="button" aria-label="附件">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.1-8.1a3.4 3.4 0 0 1 4.8 4.8l-8.1 8.1a1.8 1.8 0 0 1-2.5-2.5l7.4-7.4"/></svg>
-      </button>
-      <div class="composer-input">消息</div>
-      <button class="composer-send" type="button" aria-label="发送">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 16-8-6 16-3-7-7-1Z"/></svg>
-      </button>
+  <footer class="dock" id="dock" data-open="false" data-tab="positions">
+    <div class="dock-shell">
+      <div class="dock-head">
+        <button class="dock-toggle" type="button" data-dock-toggle aria-expanded="false" aria-label="展开交易面板">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+        </button>
+        <div class="dock-tabs" role="tablist" aria-label="交易面板">
+          <button class="dock-tab" type="button" role="tab" data-dock-tab="positions" aria-selected="true">持仓</button>
+          <button class="dock-tab" type="button" role="tab" data-dock-tab="orders" aria-selected="false">挂单 <span class="dock-count" data-dock-orders>1</span></button>
+          <button class="dock-tab" type="button" role="tab" data-dock-tab="order" aria-selected="false">下单</button>
+        </div>
+        <button class="dock-approval" type="button" data-dock-approval hidden>审批 <b data-dock-approval-count>1</b></button>
+        <div class="dock-exec-wrap">
+          <button class="dock-exec" type="button" data-dock-exec aria-expanded="false">
+            <span data-dock-exec-label>Binance Perp</span><span class="dock-exec-more" data-dock-exec-more>+2</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="dock-exec-menu" data-dock-exec-menu hidden>
+            <label><input type="checkbox" checked> Binance Perp</label>
+            <label><input type="checkbox" checked> Longbridge</label>
+            <label><input type="checkbox"> 华泰 A 股</label>
+          </div>
+        </div>
+      </div>
+      <div class="dock-body" id="dock-body"></div>
     </div>
   </footer>
 </div>
@@ -834,7 +994,7 @@
 <section class="spec">
   <div class="spec-panel">
     <h2>对话页重设计：Telegram 式消息流，结果优先</h2>
-    <p class="spec-intro">这一稿先做取舍：对话页只回答四个问题——我要求了什么、Agent 做了什么、结果是什么、哪里需要我。其余过程收进每轮末尾的一行系统摘要，不再逐条占位。</p>
+    <p class="spec-intro">这一稿先做取舍：对话只回答四个问题——我要求了什么、Agent 做了什么、结果是什么、哪里需要我。持仓、挂单、手动下单在底部 dock，不重复进 chat；其余过程收进每轮末尾的一行系统摘要。</p>
 
     <section class="spec-section">
       <h3>为什么用 Telegram 的语言</h3>
@@ -845,8 +1005,42 @@
         <div class="mapping-row"><b>内联键盘</b><span>需要你做的事：批准/拒绝、去处理。按钮跟消息同宽。</span></div>
         <div class="mapping-row"><b>服务消息</b><span>轮次边界、系统过程摘要。已解决的超时就近写进决策标题/正文。</span></div>
         <div class="mapping-row"><b>置顶栏</b><span>会话级上下文：运行状态、tick、历史位置。</span></div>
-        <div class="mapping-row"><b>输入栏</b><span>页面占位；真实宿主里由交易 dock 接管。</span></div>
+        <div class="mapping-row"><b>底部 dock</b><span>持仓 / 挂单 / 下单三页；账户与执行器筛选。它不是 chat 的输入栏，也不承载叙事。</span></div>
       </div>
+    </section>
+
+    <section class="spec-section">
+      <h3>Chat 与底部 dock 的分工</h3>
+      <div class="split">
+        <div class="split-col">
+          <h4>Chat · 叙事与决策</h4>
+          <ul>
+            <li>用户意图、执行器决策与结果</li>
+            <li>待审批；已决定的引用/回执</li>
+            <li>未解决异常与差异</li>
+            <li>轮次边界、系统摘要</li>
+          </ul>
+        </div>
+        <div class="split-col split-col--dock">
+          <h4>Dock · 实时状态与操作</h4>
+          <ul>
+            <li>权益、持仓、浮盈</li>
+            <li>挂单；撤单与改单</li>
+            <li>手动下单、盘口</li>
+            <li>账户 / 执行器筛选、审批角标</li>
+          </ul>
+        </div>
+        <div class="split-col">
+          <h4>不进对话</h4>
+          <ul>
+            <li>完整成交 / 订单历史（顶部页签）</li>
+            <li>盘口明细（dock 内展开）</li>
+            <li>账户 / 订阅投影</li>
+            <li>轨迹原始事件</li>
+          </ul>
+        </div>
+      </div>
+      <p class="split-note">审批在 chat 做，dock 的审批角标跳回 chat；手动下单在 dock，chat 的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，对话保持会话级；三档密度只改 chat，dock 始终完整。Dock 默认收起为 42px 的一条栏，点页签展开；持仓 / 挂单 / 下单三页，右侧是执行器选择器。</p>
     </section>
 
     <section class="spec-section">
@@ -880,12 +1074,12 @@
           </ul>
         </div>
         <div class="priority-col" data-p="4">
-          <h4>P3 不进对话</h4>
+          <h4>P3 不进对话（dock/交易页）</h4>
           <ul>
             <li>link / trigger 生命周期</li>
             <li>title / strategy 变更</li>
             <li>账户/持仓/订阅投影</li>
-            <li>book/snapshot</li>
+            <li>book/snapshot 在 dock</li>
           </ul>
         </div>
       </div>
@@ -920,7 +1114,7 @@
           <h4>省略</h4>
           <ul>
             <li>心跳、时钟 tick、合并的 tick。</li>
-            <li>行情观察、账户/余额快照。</li>
+            <li>行情观察；账户/持仓/挂单在 dock。</li>
             <li>成功投递的 inject 生命周期。</li>
             <li>自动对账的 started/resolved 明细。</li>
             <li>已决定审批的完整线程。</li>
@@ -930,7 +1124,23 @@
     </section>
 
     <section class="spec-section">
+      <h3>场景 case</h3>
+      <p>顶部场景选择器是设计稿控件；真实页面里一个执行会话对应一条 chat 流，场景由会话状态自然产生。</p>
+      <div class="case-row case-row--head"><span>场景</span><span>覆盖状态</span><span>对话里出现</span><span>dock 行为</span></div>
+      <div class="case-row"><b>主路径</b><span>filled · ack · partial · pending approval · escalate · live</span><span>3 轮：成交、超时→对账补记、改价部分成交 + 待审批 + 外部差异</span><span>持仓 3 行、挂单 1 笔、审批角标 1</span></div>
+      <div class="case-row"><b>风控拒绝</b><span>risk/assess deny · 未下单</span><span>决策气泡 + 风控拒绝块 + “去下单页调整”</span><span>风控横幅；下单页可改数量</span></div>
+      <div class="case-row"><b>订单拒绝</b><span>order/rejected · post-only</span><span>订单预览“已拒绝” + “去下单页改市价”</span><span>无挂单；改市价票据</span></div>
+      <div class="case-row"><b>审批超时</b><span>approval timeout · 未下单</span><span>等待审批块 + 超时回执 + 手动兜底</span><span>无挂单；可手动提交</span></div>
+      <div class="case-row"><b>对账失败</b><span>reconcile/failed · inject/failed · kill-switch · turn error</span><span>异常气泡 + 重试 + 两条失败服务</span><span>下单禁用；对账警告；仓位可能过期</span></div>
+      <div class="case-row"><b>停止与撤单</b><span>session stopped · order/canceled · approval/withdrawn · final reconcile · late fill</span><span>停止决策 + 撤回回执 + 4 条服务</span><span>只读；挂单 0；撤单与终局对账</span></div>
+      <div class="case-row"><b>外部成交</b><span>reconcile/drift adopt · external fill</span><span>一条“已采纳外部成交”服务 + “查看持仓”</span><span>ETH 1.20 → 0.80；敞口更新</span></div>
+      <div class="case-row"><b>执行器失败</b><span>session failed · final reconcile failed</span><span>失败服务 + 终局对账失败</span><span>只读；仓位与权益过期</span></div>
+      <p class="split-note">8 个 case 覆盖 chat 里需要人看/决策的形态；市场、调度、触发、订阅、账户投影等 P2–P3 状态留在状态表与 dock，不进入 chat。</p>
+    </section>
+
+    <section class="spec-section">
       <h3>三种模式</h3>
+      <p>三档只改 chat 的密度；dock 不随模式变化，始终保留完整持仓、挂单与下单票据。</p>
       <div class="modes">
         <div class="mode-col" data-mode="detailed">
           <h4>详细</h4>
@@ -975,7 +1185,7 @@
       <div id="state-coverage"></div>
       <h4 class="subhead">69 个一等事件逐一落点</h4>
       <div id="event-coverage"></div>
-      <p class="coverage-note">未单列的事件组：agent/turn → 系统摘要（P2）；book/snapshot、link/*、title/title、strategy/revision → 不进对话（P3）；stream/connected|disconnected 不在 69 个一等事件里，按未知事件兜底（P1 警告服务，详细保留 payload）。</p>
+      <p class="coverage-note">未单列的事件组：agent/turn → 系统摘要（P2）；book/snapshot、link/*、title/title、strategy/revision → 不进对话（dock/交易页，P3）；stream/connected|disconnected 不在 69 个一等事件里，按未知事件兜底（P1 警告服务，详细保留 payload）。</p>
       <h4 class="subhead">状态样例</h4>
       <div id="state-gallery"></div>
       <p class="coverage-check" id="coverage-check"></p>
@@ -985,6 +1195,7 @@
       <h3>移动端</h3>
       <ul class="mobile-list">
         <li>390px 为基准；标题栏、模式页签、置顶栏保持可见，消息区随页面滚动。</li>
+        <li>底部 dock 收起为 42px；展开后持仓/挂单/下单三页签一行，下单票据单列，盘口保留。</li>
         <li>用户气泡最宽 86%；执行器/审批/对账气泡最多占满剩余宽度，内联键盘按钮 ≥ 44px。</li>
         <li>模式页签仍是一行；主题切换收成右侧图标段。</li>
         <li>系统摘要一行；320px 下隐藏计数文本，只留“系统过程”和展开箭头。</li>
@@ -992,7 +1203,7 @@
       </ul>
     </section>
 
-    <p class="spec-note">状态机口径来自 ExecutorSessionStatus / ExecutorTurnStatus / ApprovalView.outcome / ReconcileView.status / InjectView.status；动作与订单来自 conversation-core 的 node kind。设计稿只覆盖对话页；交易详情、订单历史、成交历史与真实交易 dock 不在本稿范围，输入栏仅作页面占位。</p>
+    <p class="spec-note">状态机口径来自 ExecutorSessionStatus / ExecutorTurnStatus / ApprovalView.outcome / ReconcileView.status / InjectView.status；动作与订单来自 conversation-core 的 node kind。设计稿覆盖对话页 + 底部 dock 的持仓/挂单/下单；订单历史、成交历史与完整交易详情在顶部页签（本稿未画）。</p>
   </div>
 </section>
 
@@ -1006,7 +1217,7 @@
     checks: '<svg viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 5.5 3 3L10 2.5"/><path d="m6.5 8.5 3 0L15 2.5"/></svg>',
   };
 
-  const TURNS = [
+  const MAIN_TURNS = [
     {
       id: 't1', n: 1, status: 'done', statusLabel: '已完成', start: '09:30', end: '09:31', duration: '1 分 08 秒',
       user: { time: '09:30:04', text: '先看下四个账户的敞口，别超过 30%。', meta: '人工 · 立即 · a-7f31' },
@@ -1072,6 +1283,7 @@
         time: '10:03:07',
         headline: '改价后部分成交 0.03/0.05，剩余 0.02 挂单中',
         body: '改价到 68,420，保留只减仓；原单剩余 0.02。',
+        dockAction: { label: '查看挂单', tab: 'orders' },
         order: {
           side: 'buy', instrument: 'BTCUSDT', market: '永续', unit: 'BTC', qty: '0.05',
           filled: '0.03', price: '68,420.0', fee: '$1.03', status: 'partial', statusLabel: '部分成交',
@@ -1313,11 +1525,209 @@
     ['不进对话', [['link', 'P3'], ['trigger', 'P3'], ['title', 'P3'], ['strategy', 'P3'], ['book', 'P3'], ['subscription', 'P3']]],
   ];
 
+  const BOOK = {
+    asks: ['68,430.0', '68,428.5', '68,425.0'],
+    bids: ['68,418.0', '68,415.5', '68,412.0'],
+  };
+  const DOCK_MAIN = {
+    approvalCount: 1, openOrders: 1, equity: '$268,742', exposure: '18.4%',
+    positions: [
+      ['BTCUSDT', '0.03', '68,420.0', '+$12.4', 'ok'],
+      ['0700.HK', '100', '380.20', '-HK$120', 'bad'],
+      ['ETHUSDT', '1.20', '3,180.0', '+$84.0', 'ok'],
+    ],
+    orders: [['buy', 'BTCUSDT', '0.02', '68,420.0', '剩余 0.02']],
+    banner: null, disabled: false,
+    ticket: { side: 'buy', instrument: 'BTCUSDT', qty: '0.01', price: '68,420.0' },
+    exec: 'Binance Perp', execMore: '+2',
+  };
+
+  const SCENARIOS = {
+    main: {
+      id: 'main', label: '主路径', tone: 'ok', statusLabel: '运行中',
+      subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 每 60 秒一个 tick',
+      turns: MAIN_TURNS, dock: DOCK_MAIN,
+    },
+    risk: {
+      id: 'risk', label: '风控拒绝', tone: 'ok', statusLabel: '运行中',
+      subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 新订单需风控通过',
+      turns: [{
+        id: 'risk1', n: 1, status: 'attention', statusLabel: '已拦截', start: '10:20', end: '10:20', duration: '0 分 12 秒',
+        user: { text: '再加 0.1 BTC，突破 68,500 就追。', time: '10:20:02', meta: 'admission: next-step' },
+        decision: {
+          time: '10:20:14', headline: '未下单：风控拦截',
+          body: '这笔会把单笔名义推到 $7,120，超过 $5,000 上限；当前敞口 18.4%。',
+          risk: { label: '风控拒绝', rule: '单笔名义上限 $5,000；本笔 $7,120', tone: 'bad' },
+          dockAction: { label: '去下单页调整', tab: 'order' },
+          detail: [['策略', 'risk-single-order'], ['动作 id', 'a-7f40'], ['当前敞口', '18.4%']],
+        },
+        system: { counts: '风控 1 次，行情 3 次', rows: [['10:20:13', 'risk/assess deny', '拒绝'], ['10:20:12', 'market/observation BTCUSDT', '18.4%']] },
+      }],
+      dock: {
+        approvalCount: 0, openOrders: 0, equity: '$268,742', exposure: '18.4%',
+        positions: [['BTCUSDT', '0.03', '68,420.0', '+$12.4', 'ok'], ['0700.HK', '100', '380.20', '-HK$120', 'bad'], ['ETHUSDT', '1.20', '3,180.0', '+$84.0', 'ok']],
+        orders: [], banner: { tone: 'warn', text: '风控拦截：单笔名义上限 $5,000。可在下单页改小数量。' },
+        disabled: false, ticket: { side: 'buy', instrument: 'BTCUSDT', qty: '0.03', price: '68,500.0' }, exec: 'Binance Perp', execMore: '+2',
+      },
+    },
+    rejected: {
+      id: 'rejected', label: '订单拒绝', tone: 'ok', statusLabel: '运行中',
+      subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 交易所拒单会立即回执',
+      turns: [{
+        id: 'rejected1', n: 1, status: 'attention', statusLabel: '已拒绝', start: '10:26', end: '10:26', duration: '0 分 18 秒',
+        user: { text: '把 BTCUSDT 的 0.05 卖掉。', time: '10:26:01', meta: 'admission: immediate' },
+        decision: {
+          time: '10:26:19', headline: '卖出 BTCUSDT 0.05 被交易所拒绝',
+          body: 'post-only 会立即成交，Binance 拒单；仓位未变。',
+          order: {
+            side: 'sell', instrument: 'BTCUSDT', market: 'Perp', qty: '0.05', unit: 'BTC', price: '68,430.0', filled: '—',
+            status: 'rejected', statusLabel: '已拒绝', fee: '—', executor: 'Binance Perp', account: 'acc-01',
+            note: 'post-only 会立即成交', stages: ['intent', 'ack', 'rejected'],
+            detail: [['委托', 'co-9c21'], ['错误', 'POST_ONLY_WOULD_TAKE'], ['原单', '未成交']],
+          },
+          dockAction: { label: '去下单页改市价', tab: 'order' },
+        },
+        system: { counts: '下单 1 次，行情 2 次', rows: [['10:26:18', 'order/rejected co-9c21', 'POST_ONLY_WOULD_TAKE']] },
+      }],
+      dock: {
+        approvalCount: 0, openOrders: 0, equity: '$268,742', exposure: '18.4%',
+        positions: [['BTCUSDT', '0.03', '68,420.0', '+$12.4', 'ok'], ['0700.HK', '100', '380.20', '-HK$120', 'bad'], ['ETHUSDT', '1.20', '3,180.0', '+$84.0', 'ok']],
+        orders: [], banner: { tone: 'bad', text: '交易所拒绝：post-only 会立即成交。改市价或去掉 post-only。' },
+        disabled: false, ticket: { side: 'sell', instrument: 'BTCUSDT', qty: '0.05', price: '68,430.0' }, exec: 'Binance Perp', execMore: '+2',
+      },
+    },
+    approval: {
+      id: 'approval', label: '审批超时', tone: 'ok', statusLabel: '运行中',
+      subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 审批超时按策略处理',
+      turns: [{
+        id: 'approval1', n: 1, status: 'attention', statusLabel: '已超时', start: '10:34', end: '10:38', duration: '4 分',
+        user: { text: '0700.HK 到 380 买一手。', time: '10:34:02', meta: 'admission: next-step' },
+        decision: {
+          time: '10:34:30', headline: '等待审批：0700.HK 100 股',
+          body: '限价 380.20；名义 HK$38,020，触达单笔上限后转人工审批。',
+          pending: { label: '等待审批', text: '4 分钟内未处理，按策略自动拒绝。' },
+          detail: [['动作 id', 'a-4b21'], ['审批策略', 'human-approval'], ['截止', '10:38:30']],
+        },
+        approval: {
+          id: 'a-timeout', state: 'timeout', title: '0700.HK 买入 100 股', line: '4 分钟内未处理，按策略自动拒绝；未下单。',
+          at: '10:38:05', policy: 'human-approval', timeout: '拒绝',
+          dockAction: { label: '去下单页手动提交', tab: 'order' },
+        },
+        system: { counts: '审批 1 次，行情 2 次', rows: [['10:38:05', 'approval/decided timeout', 'rejected']] },
+      }],
+      dock: {
+        approvalCount: 0, openOrders: 0, equity: '$268,742', exposure: '18.4%',
+        positions: [['BTCUSDT', '0.03', '68,420.0', '+$12.4', 'ok'], ['0700.HK', '100', '380.20', '-HK$120', 'bad'], ['ETHUSDT', '1.20', '3,180.0', '+$84.0', 'ok']],
+        orders: [], banner: { tone: 'warn', text: '审批超时已自动拒绝；可在下单页手动提交。' },
+        disabled: false, ticket: { side: 'buy', instrument: '0700.HK', qty: '100', price: '380.20' }, exec: 'Longbridge', execMore: '+2',
+      },
+    },
+    reconcile: {
+      id: 'reconcile', label: '对账失败', tone: 'warn', statusLabel: '运行中 · 已拉闸',
+      subtitle: '4 个执行器 · 4 个账户', pinned: '风控已拉闸 · 新订单暂停',
+      turns: [{
+        id: 'reconcile1', n: 4, status: 'error', statusLabel: '已中断', start: '11:02', end: '11:03', duration: '1 分',
+        exception: {
+          title: '对账失败：Binance 接口超时', body: '本轮拉取仓位快照失败，无法确认实际持仓；已停止自动补单。',
+          diff: [['本地', '1.20 ETH'], ['交易所', '—']], followUp: '重试 2 次后仍失败 · 自动补单已暂停', time: '11:03:10',
+          action: '重试对账', detail: [['对账 id', 'rec-3f2'], ['原因', 'venue timeout'], ['重试', '2 / 3']],
+        },
+        services: [
+          { tone: 'bad', text: '投递失败：agent 离线，行情信号未送达', time: '11:02:40' },
+          { tone: 'bad', text: '风控已拉闸：新订单暂停', time: '11:03:12' },
+        ],
+        system: { counts: '对账 2 次，投递 1 次，行情 3 次', rows: [['11:02:40', 'inject/failed offline', '失败'], ['11:03:10', 'reconcile/failed', '重试']] },
+      }],
+      dock: {
+        approvalCount: 0, openOrders: 1, equity: '$268,742', exposure: '18.4%',
+        positions: [['BTCUSDT', '0.03', '68,420.0', '+$12.4', 'ok'], ['ETHUSDT', '1.20', '3,180.0', '—', 'muted'], ['0700.HK', '100', '380.20', '-HK$120', 'bad']],
+        orders: [['buy', 'BTCUSDT', '0.02', '68,420.0', '剩余 0.02']],
+        banner: { tone: 'bad', text: '对账失败，仓位可能不准；已拉闸，暂停新订单。' },
+        disabled: true, ticket: { side: 'buy', instrument: 'BTCUSDT', qty: '0.01', price: '68,420.0' }, exec: 'Binance Perp', execMore: '+2',
+      },
+    },
+    stop: {
+      id: 'stop', label: '停止与撤单', tone: 'muted', statusLabel: '已停止',
+      subtitle: '只读 · 4 个账户', pinned: '会话已停止 · 只读',
+      turns: [{
+        id: 'stop1', n: 5, status: 'muted', statusLabel: '已停止', start: '11:10', end: '11:11', duration: '1 分',
+        user: { text: '停止会话，撤掉挂单，撤回待审批。', time: '11:10:02', meta: 'admission: immediate' },
+        decision: {
+          time: '11:11:04', headline: '已停止：撤单与终局对账完成',
+          body: '撤销 1 笔挂单，撤回 1 个待审批；迟到成交已忽略。',
+          order: {
+            side: 'buy', instrument: 'BTCUSDT', market: 'Perp', qty: '0.02', unit: 'BTC', price: '68,420.0',
+            status: 'canceled', statusLabel: '已撤销', fee: '$0.00', executor: 'Binance Perp', account: 'acc-01',
+            note: '会话停止，撤单', stages: ['intent', 'ack', 'canceled'],
+            detail: [['委托', 'co-8a11'], ['撤销原因', 'session stopped'], ['剩余', '0.02']],
+          },
+          detail: [['会话状态', 'stopped'], ['终局对账', '差异 0'], ['撤单', '1 笔']],
+        },
+        approval: { id: 'a-withdrawn', state: 'withdrawn', title: 'BTCUSDT 买入 0.02', line: '会话停止，待审批已撤回。', at: '11:11:02', policy: 'human-approval', timeout: '撤回' },
+        services: [
+          { tone: 'ok', text: '撤销 BTCUSDT 挂单 0.02', time: '11:10:58' },
+          { tone: 'ok', text: '终局对账完成 · 差异 0', time: '11:11:01' },
+          { tone: 'muted', text: '会话已停止', time: '11:11:02' },
+          { tone: 'warn', text: '停止后迟到成交 0.01 BTC 已忽略', time: '11:11:20' },
+        ],
+        system: { counts: '撤单 1 次，对账 1 次', rows: [['11:10:58', 'order/canceled co-8a11', '已撤销'], ['11:11:01', 'reconcile/finished', '差异 0']] },
+      }],
+      dock: {
+        approvalCount: 0, openOrders: 0, equity: '$268,742', exposure: '18.4%',
+        positions: [['BTCUSDT', '0.03', '68,420.0', '+$12.4', 'ok'], ['0700.HK', '100', '380.20', '-HK$120', 'bad'], ['ETHUSDT', '1.20', '3,180.0', '+$84.0', 'ok']],
+        orders: [], banner: { tone: 'warn', text: '会话已停止；挂单已撤销，面板只读。' },
+        disabled: true, ticket: { side: 'buy', instrument: 'BTCUSDT', qty: '0.01', price: '68,420.0' }, exec: 'Binance Perp', execMore: '+2',
+      },
+    },
+    external: {
+      id: 'external', label: '外部成交', tone: 'ok', statusLabel: '运行中',
+      subtitle: '4 个执行器 · 4 个账户', pinned: '执行会话运行中 · 外部成交会同步到持仓',
+      turns: [{
+        id: 'external1', n: 6, status: 'done', statusLabel: '已完成', start: '11:20', end: '11:21', duration: '1 分',
+        services: [{ tone: 'ok', text: '已采纳外部成交 0.4 ETH · 持仓 1.20 → 0.80', time: '11:20:44' }],
+        dockAction: { label: '查看持仓', tab: 'positions' },
+        system: { counts: '对账 1 次，行情 2 次', rows: [['11:20:43', 'reconcile/drift adopt', '外部成交'], ['11:20:44', 'reconcile/resolved', 'outstanding=false']] },
+      }],
+      dock: {
+        approvalCount: 0, openOrders: 1, equity: '$268,646', exposure: '17.9%',
+        positions: [['BTCUSDT', '0.03', '68,420.0', '+$12.4', 'ok'], ['0700.HK', '100', '380.20', '-HK$120', 'bad'], ['ETHUSDT', '0.80', '3,180.0', '+$56.0', 'ok']],
+        orders: [['buy', 'BTCUSDT', '0.02', '68,420.0', '剩余 0.02']],
+        banner: { tone: 'ok', text: '外部成交已采纳：ETH 0.80（原 1.20）。' },
+        disabled: false, ticket: { side: 'buy', instrument: 'ETHUSDT', qty: '0.10', price: '3,180.0' }, exec: 'Binance Perp', execMore: '+2',
+      },
+    },
+    failed: {
+      id: 'failed', label: '执行器失败', tone: 'bad', statusLabel: '失败',
+      subtitle: '只读 · 仓位可能过期', pinned: '执行会话失败 · 仓位可能过期',
+      turns: [{
+        id: 'failed1', n: 7, status: 'error', statusLabel: '失败', start: '11:30', end: '11:30', duration: '0 分 04 秒',
+        services: [
+          { tone: 'bad', text: '执行会话失败 · 执行器连接中断', time: '11:30:04' },
+          { tone: 'bad', text: '终局对账失败 · 仓位可能过期', time: '11:30:06' },
+        ],
+        system: { counts: '错误 1 次，对账 1 次', rows: [['11:30:04', 'error/raised executor', '连接中断'], ['11:30:06', 'reconcile/failed', '终局']] },
+      }],
+      dock: {
+        approvalCount: 0, openOrders: 0, equity: '$268,742', exposure: '18.4%',
+        positions: [['BTCUSDT', '0.03', '68,420.0', '—', 'muted'], ['0700.HK', '100', '380.20', '—', 'muted'], ['ETHUSDT', '1.20', '3,180.0', '—', 'muted']],
+        orders: [], banner: { tone: 'bad', text: '执行会话失败；仓位与权益可能过期。' },
+        disabled: true, ticket: { side: 'buy', instrument: 'BTCUSDT', qty: '0.01', price: '68,420.0' }, exec: 'Binance Perp', execMore: '+2',
+      },
+    },
+  };
+  let TURNS = MAIN_TURNS;
+
+
   const state = {
+    scenario: 'main',
     mode: 'balanced',
     theme: 'light',
     approvals: {},
     systemOpen: {},
+    dockOpen: false,
+    dockTab: 'positions',
+    dockExecOpen: false,
+    dockSide: 'buy',
     liveStart: Date.now() - 62_000,
     deadline: Date.now() + 252_000,
   };
@@ -1393,7 +1803,7 @@
     </div>`;
   };
 
-  const renderUser = (turn) => `<div class="msg-row msg-row--out">
+  const renderUser = (turn) => turn.user === undefined ? '' : `<div class="msg-row msg-row--out">
     <div class="bubble bubble--out">
       <div class="bubble-text">${esc(turn.user.text)}</div>
       ${state.mode === 'detailed' ? `<div class="user-meta-line">${esc(turn.user.meta)}</div>` : ''}
@@ -1403,6 +1813,7 @@
 
   const renderDecision = (turn) => {
     const decision = turn.decision;
+    if (decision === undefined) return '';
     const quote = decision.quote === undefined ? '' : `<div class="quote">
       <span class="quote-label">${esc(decision.quote.label)}</span>
       <span class="quote-text">${esc(decision.quote.text)}</span>
@@ -1416,7 +1827,11 @@
           ${state.mode === 'compact' ? '' : quote}
           <div class="headline">${esc(decision.headline)}</div>
           ${state.mode === 'compact' ? '' : `<div class="bubble-text">${esc(decision.body)}</div>`}
-          ${renderOrder(decision.order, state.mode)}
+          ${decision.risk === undefined ? '' : `<div class="risk-block" data-tone="${decision.risk.tone || 'bad'}"><b>${esc(decision.risk.label)}</b><span>${esc(decision.risk.rule)}</span></div>`}
+          ${decision.pending === undefined ? '' : `<div class="pending-block"><b>${esc(decision.pending.label)}</b><span>${esc(decision.pending.text)}</span></div>`}
+          ${decision.order === undefined ? '' : renderOrder(decision.order, state.mode)}
+          ${decision.dockAction === undefined ? '' : `<button class="dock-link" type="button" data-open-dock="${decision.dockAction.tab}">${esc(decision.dockAction.label)} →</button>`}
+          ${state.mode === 'detailed' && decision.order === undefined && decision.detail === undefined ? '' : (state.mode === 'detailed' && decision.order === undefined ? renderDetail(decision.detail) : '')}
           <div class="bubble-time">${esc(decision.time)}</div>
         </div>
       </div>
@@ -1449,15 +1864,20 @@
       </div>`;
     }
     const approved = approval.state === 'approved';
+    const label = approval.state === 'timeout' ? '审批超时，已自动拒绝'
+      : approval.state === 'withdrawn' ? '审批已撤回（停止）'
+        : approved ? '已批准' : '已拒绝';
     return `<div class="msg-row msg-row--in">
       <div class="msg-avatar avatar--approval" aria-hidden="true">批</div>
       <div class="msg-stack">
         <div class="sender sender--approval">审批</div>
         <div class="bubble bubble--in bubble--receipt">
-          <span class="receipt-check" aria-hidden="true">${approved ? ICONS.check : ICONS.x}</span>
-          <span>${approved ? '已批准' : '已拒绝'} ${esc(approval.title)}</span>
+          <span class="receipt-check" data-tone="${approved ? 'ok' : approval.state === 'withdrawn' ? 'muted' : 'bad'}" aria-hidden="true">${approved ? ICONS.check : ICONS.x}</span>
+          <span class="receipt-title">${label} ${esc(approval.title)}</span>
+          ${approval.line === undefined ? '' : `<span class="receipt-line">${esc(approval.line)}</span>`}
           <span class="bubble-time">${esc(approval.at || '10:04')}</span>
         </div>
+        ${approval.dockAction === undefined ? '' : `<button class="dock-link" type="button" data-open-dock="${approval.dockAction.tab}">${esc(approval.dockAction.label)} →</button>`}
       </div>
     </div>`;
   };
@@ -1466,6 +1886,7 @@
     const exception = turn.exception;
     if (exception === undefined) return '';
     const detail = state.mode === 'detailed' ? renderDetail(exception.detail) : '';
+    const action = exception.action === undefined ? '' : `<div class="keyboard keyboard--single"><button type="button" ${exception.dockAction === undefined ? '' : `data-open-dock="${exception.dockAction.tab}"`}>${esc(exception.action)}</button></div>`;
     return `<div class="msg-row msg-row--in">
       <div class="msg-avatar avatar--reconcile" aria-hidden="true">账</div>
       <div class="msg-stack msg-stack--keyboard">
@@ -1474,17 +1895,18 @@
           <div class="exception-label">异常</div>
           <div class="headline">${esc(exception.title)}</div>
           <div class="bubble-text">${esc(exception.body)}</div>
-          <div class="diff">${exception.diff.map(([label, value]) => `<div class="diff-item"><b>${esc(label)}</b><span>${esc(value)}</span></div>`).join('')}</div>
+          ${(exception.diff || []).length === 0 ? '' : `<div class="diff">${exception.diff.map(([label, value]) => `<div class="diff-item"><b>${esc(label)}</b><span>${esc(value)}</span></div>`).join('')}</div>`}
           <div class="follow-up">${esc(exception.followUp)}</div>
           ${detail}
           <div class="bubble-time">${esc(exception.time)}</div>
         </div>
-        <div class="keyboard keyboard--single"><button type="button">${esc(exception.action)}</button></div>
+        ${action}
       </div>
     </div>`;
   };
 
   const renderSystem = (turn) => {
+    if (turn.system === undefined) return '';
     if (state.mode === 'compact') return '';
     const open = systemOpen(turn);
     return `<div class="system-wrap">
@@ -1497,6 +1919,8 @@
     </div>`;
   };
 
+  const renderServices = (turn) => (turn.services || []).map((service) => `<div class="service" data-tone="${service.tone || 'ok'}"><span class="dot"></span><span>${esc(service.text)}</span>${service.time === undefined ? '' : `<time class="service-time">${esc(service.time)}</time>`}</div>`).join('');
+
   const renderTurn = (turn) => {
     const live = turn.status === 'live';
     return `${renderTurnSeparator(turn)}
@@ -1504,6 +1928,8 @@
       ${renderDecision(turn)}
       ${renderApproval(turn)}
       ${renderException(turn)}
+      ${renderServices(turn)}
+      ${turn.dockAction === undefined ? '' : `<button class="dock-link dock-link--center" type="button" data-open-dock="${turn.dockAction.tab}">${esc(turn.dockAction.label)} →</button>`}
       ${renderSystem(turn)}
       ${live ? `<div class="msg-row msg-row--in typing-row">
         <div class="msg-avatar avatar--exec" aria-hidden="true">执</div>
@@ -1554,12 +1980,117 @@
     }
   };
 
+  const currentScenario = () => SCENARIOS[state.scenario];
+
+  const renderChrome = () => {
+    const scenario = currentScenario();
+    const status = document.querySelector('.chat-title p');
+    if (status !== null) {
+      status.innerHTML = `<span class="live-dot" data-tone="${scenario.tone}" aria-hidden="true"></span><span>${esc(scenario.statusLabel)}</span><span class="sub-sep">·</span><span>${esc(scenario.subtitle)}</span>`;
+    }
+    const pinned = document.getElementById('pinned-text');
+    if (pinned !== null) pinned.textContent = scenario.pinned;
+    const select = document.getElementById('scenario-select');
+    if (select instanceof HTMLSelectElement) select.value = state.scenario;
+  };
+
+  const renderDockBody = (data) => {
+    const banner = data.banner === null ? '' : `<div class="dock-banner" data-tone="${data.banner.tone || 'warn'}">${esc(data.banner.text)}</div>`;
+    if (state.dockTab === 'positions') {
+      return `${banner}
+        <div class="dock-summary"><span>权益 <b>${esc(data.equity)}</b></span><span>敞口 <b>${esc(data.exposure)}</b></span><span>挂单 <b>${data.openOrders}</b></span></div>
+        <div class="dock-table">
+          <div class="dock-tr dock-tr--head"><span>标的</span><span>数量</span><span>均价</span><span>浮盈</span></div>
+          ${data.positions.map(([instrument, qty, avg, pnl, tone]) => `<div class="dock-tr"><span class="dock-inst" title="${esc(instrument)}">${esc(instrument)}</span><span class="dock-num">${esc(qty)}</span><span class="dock-num">${esc(avg)}</span><span class="dock-pnl" data-tone="${tone}">${esc(pnl)}</span></div>`).join('')}
+        </div>`;
+    }
+    if (state.dockTab === 'orders') {
+      if (data.orders.length === 0) return `${banner}<div class="dock-empty">暂无挂单</div>`;
+      return `${banner}
+        <div class="dock-order-tr dock-order-tr--head"><span>方向</span><span>标的</span><span>数量</span><span>价格</span><span>状态</span></div>
+        ${data.orders.map(([side, instrument, qty, price, note]) => `<div class="dock-order-tr"><span class="dock-side" data-side="${side}">${side === 'buy' ? '买入' : '卖出'}</span><span class="dock-inst">${esc(instrument)}</span><span class="dock-num">${esc(qty)}</span><span class="dock-num">${esc(price)}</span><span class="dock-num">${esc(note)} <button class="dock-cancel" type="button" data-dock-cancel>撤单</button></span></div>`).join('')}`;
+    }
+    const side = state.dockSide || data.ticket.side;
+    const disabled = data.disabled;
+    return `${banner}
+      <div class="dock-ticket">
+        <div>
+          <div class="dock-side-seg">
+            <button type="button" data-dock-side="buy" aria-pressed="${side === 'buy'}">买入</button>
+            <button type="button" data-dock-side="sell" aria-pressed="${side === 'sell'}">卖出</button>
+          </div>
+          <div class="dock-field"><label>标的</label><input value="${esc(data.ticket.instrument)}" readonly></div>
+          <div class="dock-field"><label>数量</label><input value="${esc(data.ticket.qty)}" readonly></div>
+          <div class="dock-field"><label>价格</label><input value="${esc(data.ticket.price)}" readonly></div>
+          <button class="dock-submit" type="button" data-dock-submit ${disabled ? 'disabled' : ''}>${disabled ? '当前不可下单' : '提交订单'}</button>
+        </div>
+        <div class="dock-book">
+          <div class="dock-book-head"><span>卖盘</span><span>价格</span></div>
+          ${(data.book || BOOK).asks.slice().reverse().map((price) => `<div class="dock-book-row" data-side="ask"><span>—</span><span>${esc(price)}</span></div>`).join('')}
+          <div class="dock-book-mid">${esc((data.book || BOOK).bids[0])}</div>
+          <div class="dock-book-head"><span>买盘</span><span>价格</span></div>
+          ${(data.book || BOOK).bids.map((price) => `<div class="dock-book-row" data-side="bid"><span>—</span><span>${esc(price)}</span></div>`).join('')}
+        </div>
+      </div>`;
+  };
+
+  const renderDock = () => {
+    const dock = document.getElementById('dock');
+    if (dock === null) return;
+    const data = currentScenario().dock;
+    dock.dataset.open = String(state.dockOpen);
+    dock.dataset.tab = state.dockTab;
+    const app = document.querySelector('.app');
+    if (app !== null) app.classList.toggle('dock-open', state.dockOpen);
+    const toggle = dock.querySelector('[data-dock-toggle]');
+    if (toggle !== null) toggle.setAttribute('aria-expanded', String(state.dockOpen));
+    for (const tab of dock.querySelectorAll('[data-dock-tab]')) {
+      tab.setAttribute('aria-selected', String(tab.dataset.dockTab === state.dockTab));
+    }
+    const count = dock.querySelector('[data-dock-orders]');
+    if (count !== null) count.textContent = String(data.openOrders);
+    const badge = dock.querySelector('[data-dock-approval]');
+    if (badge !== null) {
+      badge.hidden = data.approvalCount === 0;
+      const value = badge.querySelector('[data-dock-approval-count]');
+      if (value !== null) value.textContent = String(data.approvalCount);
+    }
+    const execLabel = dock.querySelector('[data-dock-exec-label]');
+    if (execLabel !== null) execLabel.textContent = data.exec;
+    const execMore = dock.querySelector('[data-dock-exec-more]');
+    if (execMore !== null) execMore.textContent = data.execMore;
+    const menu = dock.querySelector('[data-dock-exec-menu]');
+    if (menu !== null) menu.hidden = !state.dockExecOpen;
+    const exec = dock.querySelector('[data-dock-exec]');
+    if (exec !== null) exec.setAttribute('aria-expanded', String(state.dockExecOpen));
+    const body = document.getElementById('dock-body');
+    if (body === null) return;
+    body.innerHTML = state.dockOpen ? renderDockBody(data) : '';
+  };
+
+  const setScenario = (id) => {
+    if (SCENARIOS[id] === undefined) return;
+    state.scenario = id;
+    TURNS = SCENARIOS[id].turns;
+    state.approvals = {};
+    state.systemOpen = {};
+    state.dockOpen = false;
+    state.dockTab = 'positions';
+    state.dockExecOpen = false;
+    state.dockSide = SCENARIOS[id].dock.ticket.side;
+    state.liveStart = Date.now() - 62_000;
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const render = () => {
     const stream = document.getElementById('stream');
     stream.innerHTML = `<div class="date-pill">今天</div>
       <div class="service" data-tone="ok"><span class="dot"></span>执行会话已启动 · 4 个执行器 · 4 个账户</div>
       ${TURNS.map(renderTurn).join('')}`;
     stream.dataset.mode = state.mode;
+    renderChrome();
+    renderDock();
     updateCountdown();
   };
 
@@ -1632,6 +2163,13 @@
   document.getElementById('stream').addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const dockLink = target.closest('[data-open-dock]');
+    if (dockLink instanceof HTMLElement) {
+      state.dockOpen = true;
+      state.dockTab = dockLink.dataset.openDock;
+      renderDock();
+      return;
+    }
     const approvalButton = target.closest('[data-approval]');
     if (approvalButton instanceof HTMLElement) {
       decideApproval(approvalButton.dataset.approval, approvalButton.dataset.decision);
@@ -1645,6 +2183,46 @@
       state.systemOpen[id] = !systemOpen(turn);
       render();
       focusElement(`[data-system="${id}"]`);
+    }
+  });
+
+  document.getElementById('scenario-select').addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLSelectElement) setScenario(target.value);
+  });
+
+  document.getElementById('dock').addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const toggle = target.closest('[data-dock-toggle]');
+    if (toggle !== null) {
+      state.dockOpen = !state.dockOpen;
+      renderDock();
+      return;
+    }
+    const tab = target.closest('[data-dock-tab]');
+    if (tab !== null) {
+      state.dockTab = tab.dataset.dockTab;
+      state.dockOpen = true;
+      renderDock();
+      return;
+    }
+    const approval = target.closest('[data-dock-approval]');
+    if (approval !== null) {
+      const pending = document.querySelector('.sender--approval');
+      if (pending !== null) pending.closest('.msg-row')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    const exec = target.closest('[data-dock-exec]');
+    if (exec !== null) {
+      state.dockExecOpen = !state.dockExecOpen;
+      renderDock();
+      return;
+    }
+    const side = target.closest('[data-dock-side]');
+    if (side !== null) {
+      state.dockSide = side.dataset.dockSide;
+      renderDock();
     }
   });
 
