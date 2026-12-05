@@ -118,6 +118,11 @@ export interface StartPaperRunOptions {
    * 无人值守的下单故事传 `full-access`，订单才会直接执行而不是停在审批卡上。
    */
   readonly riskRuleId?: 'full-access' | 'human-approval';
+  /**
+   * 点「启动」之前的观察点。接收已经选好执行器、资金与风控的启动器，
+   * 让故事自己断言收据/标的白名单，而不把这些文案断言塞进公共 helper。
+   */
+  readonly beforeStart?: (launcher: Locator) => Promise<void>;
 }
 
 /**
@@ -151,6 +156,7 @@ export async function startPaperRun(page: Page, strategyName: string, options: S
     await rule.click();
     await expect(rule).toHaveAttribute('aria-checked', 'true');
   }
+  if (options.beforeStart !== undefined) await options.beforeStart(launcher);
   await launcher.locator('.dsh-invest-session-start').click();
 
   const shell = page.locator('[data-session-shell]');

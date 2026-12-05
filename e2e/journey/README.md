@@ -21,6 +21,18 @@
 | `11-template-chart.spec.ts` **（fixme）** | 首跑 → 选 crypto/research → 模板卡「一句话出图」→ BB + MACD + 画线 | `chart.json` 里有两条指标与一条画线 | `journey-template-chart.png` |
 | `12-paper-trading.spec.ts` | 新建策略 → 策略行的「执行会话」→ 选 Binance 现货模拟盘、起始资金 10000、完全权限 → 启动 → 票据里按市价买入 0.001 BTC/USDT → 看持仓/权益/敞口 → 用持仓的「平仓」市价卖出 → 复盘订单与成交 → 停会话 | 买入后持仓是 0.001 BTC/USDT、权益仍是 10000 附近、敞口不是 0；卖出后持仓空态、敞口 0.00%、订单与成交各两条；会话库里的头是 paper、两笔 `fill/fill` 已落盘 | `us52-holding.png`、`us52-equity.png`、`us52-orders.png`、`us52-fills.png`、`us52-stopped.png` |
 
+### US-52 的细化轨迹
+
+1. 打开投资，等图表页把图表列表读完，再切策略页；新建策略（提示词、名字、允许 `BTC/USDT`），列表行尾出现「执行会话」。
+2. 点「执行会话」，在启动器里确认：Binance 现货模拟盘已选中、起始资金 `10000`、标的 chips 是 `BTC/USDT`、风控是完全权限、启动按钮可用。
+3. 启动后先看执行会话页：状态是运行中，账户是 Paper。
+4. 展开底部「下单」，把标的切到 `BTC/USDT`，等盘口 ready；票据显示 spot、当前持仓 `—`；切「市价」，数量填 `0.001`，点买入。
+5. 时间线出现 Place order、Accepted、Account balance updated——这是用户能看到的受理与扣款回执。
+6. 持仓卡出现 `0.001 BTC/USDT` 的均价/标记/市值/PnL；「挂单」页是空态；交易页权益仍在 10000 附近，敞口不再是 0。
+7. 在持仓卡点「平仓」，票据预填一张卖出市价单：方向 sell、数量 `0.001`；确认后提交。
+8. 持仓回到空态；订单历史两条（Buy / Sell，都是 Filled），成交历史两条（都带 Fee）；交易页敞口 `0.00%`，PnL 已结算（正负由两次成交价决定）。
+9. 停止会话；读 `sessions.sqlite`，确认 header 是 paper、两笔 `fill/fill` 已落盘，状态是 stopped。
+
 ## 跑
 
 ```bash
