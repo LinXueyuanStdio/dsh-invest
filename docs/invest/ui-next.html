@@ -85,7 +85,8 @@
   /* ── telegram shell ───────────────────────────────────── */
   .app {
     container-type: inline-size;
-    min-height: 100dvh;
+    height: 100dvh;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
   }
@@ -253,6 +254,9 @@
   /* ── chat / wallpaper ─────────────────────────────────── */
   .chat {
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background-color: var(--bg);
     background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--ink) 7%, transparent) 1px, transparent 0);
     background-size: 18px 18px;
@@ -261,7 +265,7 @@
   .chat-inner {
     width: min(760px, 100%);
     margin: 0 auto;
-    padding: 14px 14px calc(var(--dock-height, 52px) + 12px + env(safe-area-inset-bottom));
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
   }
@@ -570,8 +574,7 @@
 
   /* ── bottom dock ──────────────────────────────────────── */
   .dock {
-    position: sticky;
-    bottom: 0;
+    position: relative;
     z-index: 32;
     padding: 0 10px calc(6px + env(safe-area-inset-bottom));
     pointer-events: none;
@@ -877,7 +880,7 @@
     .chat-tabs { padding: 0 10px; gap: 6px; }
     .tabs { gap: 18px; }
     .pinned-inner { padding: 0 10px; }
-    .chat-inner { padding: 10px 10px calc(var(--dock-height, 52px) + 12px + env(safe-area-inset-bottom)); }
+    .chat-inner { padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); }
     .msg-stack { max-width: calc(100% - 42px); }
     .msg-stack--keyboard { max-width: calc(100% - 42px); width: 100%; }
     .bubble--out { max-width: 86%; }
@@ -1099,7 +1102,8 @@
   .session-start-title { color: var(--ink); font-size: 12.5px; font-weight: 600; }
   .session-start-badge { padding: 1px 5px; border-radius: 3px; background: var(--green-soft); color: var(--green); font-size: 8.5px; font-weight: 600; }
   .session-start-meta { margin-top: 3px; color: var(--ink-3); font-size: 10px; line-height: 1.5; }
-  .running-line { display: flex; align-items: center; gap: 7px; margin: 10px 0 4px; color: var(--ink-3); font-size: 10.5px; }
+  .running-line { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 14px; border-top: 1px solid var(--line); background: var(--header); color: var(--ink-3); font-size: 10.5px; }
+  #running-bar[hidden] { display: none; }
   .running-loader { width: 18px; height: 18px; display: grid; place-items: center; color: var(--blue); }
   .running-loader svg { width: 14px; height: 14px; animation: spin 1.5s linear infinite; }
   .running-timer { display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; color: var(--blue); font: 600 10px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
@@ -1176,6 +1180,8 @@
   <main class="chat">
     <div class="chat-inner" id="stream"></div>
   </main>
+
+  <div class="running-line" id="running-bar" hidden></div>
 
   <footer class="dock" id="dock" data-open="false" data-tab="order">
     <div class="dock-shell">
@@ -1294,12 +1300,12 @@
           </ul>
         </div>
       </div>
-      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；下单 / 持仓 / 挂单三页，默认下单，body 在上、账户条在中、bar 在下，右侧是执行器选择器。有 pending 审批时，dock 的 tab 栏隐藏，审批 composer 占据整个 dock，只能操作审批按钮；日志只留审批引用和结果。滚动区底部按 dock 实测高度留白（ResizeObserver），审批 composer 变高时最后一行仍能滚到它上方。</p>
+      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；下单 / 持仓 / 挂单三页，默认下单，body 在上、账户条在中、bar 在下，右侧是执行器选择器。有 pending 审批时，dock 的 tab 栏隐藏，审批 composer 占据整个 dock，只能操作审批按钮；日志只留审批引用和结果。chat 是独立滚动区；「执行器正在执行」是 chat 与 dock 之间的固定状态条，dock 展开或审批时都不盖它。</p>
     </section>
 
     <section class="spec-section">
       <h3>会话头与运行中</h3>
-      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一行：loader + 「执行器正在执行」+ 已用时间计时器；不重复阶段或进度。进行中轮次头的审批/对账角标随处理消失：Agent 自动解决后对账消失，批准后审批消失。</p>
+      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一行：loader + 「执行器正在执行」+ 已用时间计时器；它固定在 chat 与 dock 之间，不随日志滚走。进行中轮次头的审批/对账角标随处理消失：Agent 自动解决后对账消失，批准后审批消失。</p>
       <p>头像按角色区分：执行器用蓝色终端提示符，操作者用墨色用户，审批用琥珀盾，对账用玫红天平，Agent 用紫色星芒；统一圆角方形与 1px 高光描边。</p>
     </section>
 
@@ -2523,7 +2529,7 @@
       ${ops.filter((op) => op.beforeDecision !== true).map(renderOperator).join('')}
       ${renderSystem(turn)}`;
     return `${renderTurnHead(turn, collapsed)}
-      ${collapsed ? (live ? renderRunning() : '') : `<div class="turn-body" data-turn-body="${turn.id}">${body}${live ? renderRunning() : ''}</div>`}`;
+      ${collapsed ? '' : `<div class="turn-body" data-turn-body="${turn.id}">${body}</div>`}`;
   };
 
   const worstPriority = (priority) => priority.includes('P0') ? 'P0'
@@ -2701,6 +2707,7 @@
     state.dockSide = SCENARIOS[id].dock.ticket.side;
     state.liveStart = Date.now() - 62_000;
     render();
+    document.querySelector('.chat')?.scrollTo({ top: 0, behavior: 'smooth' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
     startAgentDemo();
     primeAgentElapsed();
@@ -2835,6 +2842,12 @@
         </div>
       </div>
       ${TURNS.map(renderTurn).join('')}`;
+    const runningBar = document.getElementById('running-bar');
+    if (runningBar !== null) {
+      const liveTurn = TURNS.find((turn) => turn.status === 'live');
+      runningBar.hidden = liveTurn === undefined;
+      runningBar.innerHTML = liveTurn === undefined ? '' : renderRunning();
+    }
     stream.dataset.mode = state.mode;
     renderChrome();
     renderDock();
@@ -2865,9 +2878,10 @@
     render();
     if (anchor !== undefined) {
       const target = document.querySelector(`[data-turn-sep="${anchor}"]`);
-      if (target instanceof HTMLElement) {
-        const top = target.getBoundingClientRect().top + window.scrollY - headerHeight - 8;
-        window.scrollTo({ top: Math.max(0, top) });
+      const chat = document.querySelector('.chat');
+      if (target instanceof HTMLElement && chat !== null) {
+        const top = target.getBoundingClientRect().top - chat.getBoundingClientRect().top + chat.scrollTop - 8;
+        chat.scrollTo({ top: Math.max(0, top) });
       }
     }
   };
@@ -3093,12 +3107,6 @@
   render();
   primeAgentElapsed();
   startAgentDemo();
-  const dockEl = document.getElementById('dock');
-  if (dockEl !== null) {
-    const syncDockHeight = () => document.documentElement.style.setProperty('--dock-height', `${dockEl.offsetHeight}px`);
-    syncDockHeight();
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncDockHeight).observe(dockEl);
-  }
   renderCoverage();
   setInterval(() => {
     for (const element of document.querySelectorAll('[data-agent-elapsed]')) {
