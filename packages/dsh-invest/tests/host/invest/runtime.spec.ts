@@ -28,6 +28,8 @@ describe('provideVenue(s)', () => {
     expect(runtime.ids()).toEqual(['sse']);
     expect(runtime.sources()).toHaveLength(1);
     expect(runtime.sources()[0]!.id).toBe('sse');
+    expect(runtime.source('sse')?.id).toBe('sse');
+    expect(runtime.source('nope')).toBeUndefined();
     expect(runtime.venueObjects()[0]!.timeframes).toEqual(['D', 'W', 'M']);
     expect(runtime.venueObjects()[0]!.accepts?.('510050')).toBe(true);
     expect(runtime.stats()).toEqual({ venues: 1, facets: { catalog: 1, history: 1, snapshot: 0, stream: 0, detail: 0, lake: 0, execution: 0 }, detailProviders: 0 });
@@ -35,6 +37,7 @@ describe('provideVenue(s)', () => {
 
     handle();
     expect(runtime.sources()).toEqual([]);
+    expect(runtime.source('sse')).toBeUndefined();
     expect(runtime.venues()).toEqual([]);
     expect(runtime.ids()).toEqual([]);
     expect(runtime.revision()).toBeGreaterThan(before + 1);

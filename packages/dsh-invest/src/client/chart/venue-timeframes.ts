@@ -1,56 +1,49 @@
 /**
  * venue 支持的周期表(Vela 写法),供详情页的周期条按源过滤。
  *
- * `/sources` 的 venue 投影声明了 `timeframes`,但这份表只有**主图表页**读过;
- * 用户从自选直接点进详情时,模块级的 `HOST_VENUES_META` 可能还是空的。所以这里
- * 按需读一次(请求与 60 秒缓存由 `sources-store` 持有):拿到就按它过滤,拿不到
- * (没有 shell / 请求失败 / 旧宿主)返回 undefined —— 调用方保留全部档位,这是
- * fail open,不是把周期条藏起来。
+ * venue 投影里有 `timeframes` / `clock` / `caps.stream.channels`，但主图表页
+ * 只登记自己那一份：用户从自选直接点进详情时，模块级的 `HOST_VENUES_META` 可能
+ * 还是空的。所以这里按需读**一个** venue（`/sources/:id`，请求与 60 秒缓存由
+ * `sources-store` 持有）：拿到就按它过滤，拿不到（没有 shell / 请求失败 / 旧宿主）
+ * 返回 undefined —— 调用方保留全部档位，这是 fail open，不是把周期条藏起来。
  *
- * 注册回 `registerHostVenue` 是顺手:同一份响应本来就要解析,详情图的 provider
- * 也需要这份元数据(能力/展示名)。每次调用都按当前语言重登记,切语言后展示名
- * 才会跟着变。
+ * 先读已登记的表：图表页已经拉过整份清单时，这条路径一个请求都不发。拿到新行后
+ * 注册回 `registerHostVenue`，详情图的 provider 也需要这份元数据（能力/展示名）。
+ * 每次调用都按当前语言重登记，切语言后展示名才会跟着变。
  *
  * @module dsh-invest/client/chart/venue-timeframes
  */
 
-import type { PluginSourceInfo, ProviderVenueInfo } from '../../shared/sources.ts';
+import type { ProviderVenueInfo } from '../../shared/sources.ts';
 import type { StreamChannel } from '../../shared/invest/stream.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
 import { getShell } from '../shell.ts';
-import { hostVenueTimeframes, registerHostVenue } from './host-provider.ts';
+import { hostVenueInfo, hostVenueTimeframes, registerHostVenue } from './host-provider.ts';
 
 /**
- * 读 `/sources`(失败折成空表,不抛给详情页)。
+ * 取一个 venue 的投影：已登记的直接用，否则按 id 读一条（不是整份清单）。
  *
- * 这里不再留自己的 promise 缓存:请求与快照都归 `sources-store`,重复缓存会让
- * 「store 已换代、这份还是旧的」以及切语言不更新展示名两件事同时发生。
+ * 没有 shell 时不发请求：组件被单独挂载（测试/嵌入）不是「宿主读失败」。
+ * @param venue - venue id。
+ * @param locale - 登记展示名用的语言。
+ * @returns 投影；没有/读不到时 undefined。
  */
-async function loadSources(locale: 'zh' | 'en'): Promise<readonly PluginSourceInfo[]> {
-  const shell = getShell();
-  if (shell === undefined) return [];
-  try {
-    const list = await shell.settings.listSources();
-    for (const row of list) {
-      if (row.venue !== undefined) registerHostVenue(row.venue, locale);
-    }
-    return list;
-  } catch {
-    return [];
+async function loadVenue(
+  venue: string,
+  locale: 'zh' | 'en',
+): Promise<ProviderVenueInfo | undefined> {
+  const known = hostVenueInfo(venue);
+  if (known !== undefined) {
+    // 双语展示名就在 known 里；重新登记只换语言，不发请求。
+    registerHostVenue(known, locale);
+    return known;
   }
-}
-
-/** `/sources` 的行 → 该 venue 的投影。 */
-function venueIn(list: readonly PluginSourceInfo[], venue: string): ProviderVenueInfo | undefined {
-  const key = venue.trim().toLowerCase();
-  if (key === '') return undefined;
-  return list.find((row) => (row.venue?.id ?? row.id).trim().toLowerCase() === key)?.venue;
-}
-
-/** `/sources` 的行 → 该 venue 的周期表。 */
-function timeframesIn(list: readonly PluginSourceInfo[], venue: string): readonly string[] | undefined {
-  const timeframes = venueIn(list, venue)?.timeframes;
-  return timeframes !== undefined && timeframes.length > 0 ? timeframes : undefined;
+  const shell = getShell();
+  if (shell === undefined) return undefined;
+  const source = await shell.settings.source(venue);
+  if (source?.venue === undefined) return undefined;
+  registerHostVenue(source.venue, locale);
+  return source.venue;
 }
 
 /**
@@ -65,7 +58,8 @@ export async function venueTimeframesOf(
 ): Promise<readonly string[] | undefined> {
   const known = hostVenueTimeframes(venue);
   if (known !== undefined && known.length > 0) return known;
-  return timeframesIn(await loadSources(locale), venue);
+  const timeframes = (await loadVenue(venue, locale))?.timeframes;
+  return timeframes !== undefined && timeframes.length > 0 ? timeframes : undefined;
 }
 
 /**
@@ -78,7 +72,7 @@ export async function venueInfoOf(
   venue: string,
   locale: 'zh' | 'en',
 ): Promise<ProviderVenueInfo | undefined> {
-  return venueIn(await loadSources(locale), venue);
+  return loadVenue(venue, locale);
 }
 
 /**
@@ -91,7 +85,7 @@ export async function venueClockOf(
   venue: string,
   locale: 'zh' | 'en',
 ): Promise<VenueClock | undefined> {
-  return (await venueInfoOf(venue, locale))?.clock;
+  return (await loadVenue(venue, locale))?.clock;
 }
 
 /**
@@ -104,5 +98,5 @@ export async function venueStreamChannelsOf(
   venue: string,
   locale: 'zh' | 'en',
 ): Promise<readonly StreamChannel[] | undefined> {
-  return (await venueInfoOf(venue, locale))?.caps?.stream?.channels;
+  return (await loadVenue(venue, locale))?.caps?.stream?.channels;
 }

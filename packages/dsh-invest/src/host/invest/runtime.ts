@@ -82,6 +82,15 @@ export interface InvestRuntime {
   venueObjects(): readonly Venue[];
   /** 当前源的只读元数据；给 watchlist/设置页等跨插件消费者。 */
   sources(): readonly import('../../shared/sources.ts').PluginSourceInfo[];
+  /**
+   * 一个源的只读元数据。
+   *
+   * 按 manifest id 精确查表：详情页/详情 K 线只要一个 venue 的事实，不该为了
+   * 它把 150 个 manifest 各投影一遍。
+   * @param id - manifest id（与 `/sources` 的 `id` 相同）。
+   * @returns 投影；没有这个源时 undefined。
+   */
+  source(id: string): import('../../shared/sources.ts').PluginSourceInfo | undefined;
   /** 当前占用的 venue id（旧注册表的撞车检查读它）。 */
   ids(): readonly string[];
   /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
@@ -788,6 +797,13 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     sources() {
       return [...entries.values()].map((entry) =>
         sourceInfoOf(entry.manifest, entry.venue, entry.manifest.facets.stream !== undefined));
+    },
+
+    source(id) {
+      const entry = entries.get(id);
+      return entry === undefined
+        ? undefined
+        : sourceInfoOf(entry.manifest, entry.venue, entry.manifest.facets.stream !== undefined);
     },
 
     venueObjects() {

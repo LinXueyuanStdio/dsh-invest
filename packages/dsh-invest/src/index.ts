@@ -1025,6 +1025,8 @@ export interface InvestHandlerExtras {
   skillAvailable?: () => boolean;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
+  /** 单个源的元数据；`/sources/:id` 用它避免为一条源投影整表。 */
+  pluginSource?: (id: string) => PluginSourceInfo | undefined;
   /** 数据源注册的 revision;`/sources` 的 ETag 与投影缓存用它失效。 */
   pluginSourcesRevision?: () => number;
   /** provider 注册的配置（字段 + 后端实现）；缺席时 `/provider-config*` 回 503。 */
@@ -1976,6 +1978,8 @@ function sendError(
  * 路由表:
  *  · GET|HEAD /dsh-invest/health → 存活 + 构建时间戳 + 阶段数 + 生效偏好;
  *  · GET|HEAD /dsh-invest/stages → 完整阶段模型(双语,见文件头的 locale 协议);
+ *  · GET|HEAD /dsh-invest/sources → 插件数据源清单(`{ sources }`,ETag + 60 秒);
+ *  · GET|HEAD /dsh-invest/sources/:id → 单个源(同一份投影,只含这一条);
  *  · GET|HEAD /dsh-invest/actions → `{ apiVersion, host, actions }`(只含宿主侧动作);
  *  · POST     /dsh-invest/actions/:name → `ActionResult`(CLI 派发宿主动作);
  *  · GET|HEAD /dsh-invest/chart  → `{ document, revision, source }`;
@@ -2688,6 +2692,66 @@ export function createInvestHandler(
         res.setHeader('cache-control', 'private, max-age=60');
         res.setHeader('etag', etag);
         res.end(sourcesBody.body);
+      } catch (error) {
+        sendError(res, route, 500, 'not-implemented', `读取插件数据源失败:${describeError(error)}`);
+      }
+      return;
+    }
+    /*
+     * `/sources/:id` 只发一条。详情模板判定与详情 K 线各需要一个 venue 的
+     * 事实；冷启动直链时为一个 venue 拉 150 个源的整表是实打实的过度取数。
+     *
+     * 信封仍是 `{ sources }`（与清单同形），所以调用方/测试替身把这一条当成
+     * 「过滤后的清单」处理也不会走岔。
+     */
+    const sourceMatch = /^\/sources\/([^/]+)$/.exec(route);
+    if (sourceMatch !== null) {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      if (extras?.pluginSources === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接插件数据源注册表。');
+        return;
+      }
+      try {
+        let id: string;
+        try {
+          id = decodeURIComponent(sourceMatch[1] as string).trim();
+        } catch {
+          sendError(res, route, 400, 'bad-args', '数据源 id 不是合法的 URL 编码。');
+          return;
+        }
+        if (id === '') {
+          sendError(res, route, 400, 'bad-args', '数据源 id 不能为空。');
+          return;
+        }
+        const revision = extras.pluginSourcesRevision?.() ?? 0;
+        const etag = `"sources-${revision}"`;
+        if (req.headers?.['if-none-match'] === etag) {
+          res.statusCode = 304;
+          res.setHeader('etag', etag);
+          res.setHeader('cache-control', 'private, max-age=60');
+          res.end();
+          return;
+        }
+        const key = id.toLowerCase();
+        const matches = (one: PluginSourceInfo): boolean => one.id === id
+          || one.id.toLowerCase() === key
+          || (one.venue?.id ?? '').toLowerCase() === key
+          || (one.aliases ?? []).some((alias) => alias.toLowerCase() === key);
+        let source = extras.pluginSource?.(id);
+        // 别名/大小写与旧测试替身只接了清单时走这里；精确 id 不会投影整表。
+        if (source === undefined) source = extras.pluginSources().find(matches);
+        if (source === undefined) {
+          sendError(res, route, 404, 'not-found', `没有这个数据源:${id}。`);
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('cache-control', 'private, max-age=60');
+        res.setHeader('etag', etag);
+        res.end(JSON.stringify({ sources: [source] }));
       } catch (error) {
         sendError(res, route, 500, 'not-implemented', `读取插件数据源失败:${describeError(error)}`);
       }
@@ -5791,6 +5855,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           instrumentIdOf: (venue, ticker, market) => investRuntime.instrumentIdOf(venue, ticker, market),
           updateCheck: (hints, force) => runtime.updateCheck(hints, { force }),
           pluginSources: () => sourceRegistry.list(),
+          pluginSource: (id) => sourceRegistry.source(id),
           pluginSourcesRevision: () => investRuntime.revision(),
           providerConfigs,
           workspaceRoot: (hints) => resolveWorkspace.resolve(hints),

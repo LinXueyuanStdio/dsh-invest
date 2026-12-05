@@ -224,6 +224,17 @@ export function hostVenueTimeframes(venueId: string): readonly string[] | undefi
 }
 
 /**
+ * 已登记的 venue 元数据（精确 id → 最长 `_` 前缀）。
+ *
+ * 详情/详情 K 线先读它：图表页已经把整份清单登记过时，这条路径不再发请求。
+ * @param venueId - provider id。
+ * @returns 元数据或 undefined。
+ */
+export function hostVenueInfo(venueId: string): ProviderVenueInfo | undefined {
+  return metaOf(venueId);
+}
+
+/**
  * 取一个 venue 的 capabilities:精确 id → 最长 `_` 前缀 → 今天的全 true。
  * @param venueId - provider id。
  * @returns 能力声明。

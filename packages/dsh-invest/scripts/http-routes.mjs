@@ -20,6 +20,7 @@ export const HTTP_ROUTES = [
   { methods: ['POST'], path: '/client-log', group: 'base' },
   { methods: ['GET'], path: '/browser-probe', group: 'base' },
   { methods: ['GET'], path: '/sources', group: 'base' },
+  { methods: ['GET'], path: '/sources/:id', group: 'base' },
   { methods: ['GET'], path: '/update-check', group: 'base' },
 
   // ── 动作 ──────────────────────────────────────────────────────────────
