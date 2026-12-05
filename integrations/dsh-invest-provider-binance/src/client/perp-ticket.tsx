@@ -690,15 +690,15 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           </div>
 
           <div className="dsh-invest-binance-perp-chips" role="group">
-            <span className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.marginMode') ?? '保证金模式'}>
+            <div className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.marginMode') ?? '保证金模式'}>
               {marginMode === 'isolated' ? copy.isolated : copy.cross}
-            </span>
-            <span className="dsh-invest-binance-perp-chip dsh-invest-binance-perp-chip-leverage" title={t?.('executor.ticket.leverage') ?? '杠杆'}>
+            </div>
+            <div className="dsh-invest-binance-perp-chip dsh-invest-binance-perp-chip-leverage" title={t?.('executor.ticket.leverage') ?? '杠杆'}>
               {leverage === undefined ? '—' : `${leverage}x`}
-            </span>
-            <span className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.positionMode') ?? '持仓模式'}>
+            </div>
+            <div className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.positionMode') ?? '持仓模式'}>
               {positionMode === 'hedge' ? copy.hedge : copy.oneWay}
-            </span>
+            </div>
           </div>
 
           <div className="dsh-invest-binance-perp-select" data-ticket-type={draft.type}>
