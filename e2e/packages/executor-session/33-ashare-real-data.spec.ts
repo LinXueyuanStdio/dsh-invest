@@ -1,0 +1,99 @@
+/**
+ * 真实数据：腾讯 A 股日线 → 本地湖 → paper 执行器成交。
+ *
+ * 这个用例不用任何 mock：先用 `/lake/downloads/static` 让腾讯的湖驱动去公开
+ * K 线接口取 600022（山东钢铁）的日线，再建一条 `paper:tencent:stock` 执行会话，在 dock
+ * 里下真实的一手买单，最后从界面上读到持仓。
+ *
+ * 网络不可用/上游休市时跳过，不让它变成 CI 的随机红。
+ */
+import { expect, test } from '@playwright/test';
+import {
+  attachStrategy, createExecutorSession, createStrategy, openDockTicket, openTrading, startExecutorSession, unique,
+} from '../../support/trading.ts';
+import { pickTicketSymbol } from '../../journey/helpers.ts';
+
+const DAY = 86_400_000;
+/** 真实行情 e2e 默认跳过；手动验证时设 `DSH_E2E_REAL_DATA=1`。 */
+const REAL = process.env['DSH_E2E_REAL_DATA'] === '1';
+
+async function seedAshare(page: import('@playwright/test').Page): Promise<boolean> {
+  return page.evaluate(async ({ day }) => {
+    const now = Date.now();
+    const to = Math.floor(now / day) * day - day;
+    const from = to - 30 * day;
+    const response = await fetch('/dsh-invest/lake/downloads/static', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        requestId: 'e2e-ashare-600022',
+        venue: 'tencent',
+        marketType: 'stock',
+        selector: { kind: 'list', symbols: ['600022'] },
+        kinds: ['trade'],
+        tfs: ['1d'],
+        from,
+        to,
+      }),
+    });
+    if (!response.ok) return false;
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const series = await fetch('/dsh-invest/lake/series?venue=tencent&marketType=stock&limit=200');
+      if (!series.ok) continue;
+      const body = await series.json() as { series?: readonly { symbol?: unknown; tf?: unknown; tailRows?: unknown }[] };
+      const row = (body.series ?? []).find((entry) => entry.symbol === '600022' && entry.tf === '1d');
+      if (row !== undefined && Number(row.tailRows ?? 0) > 0) return true;
+    }
+    return false;
+  }, { day: DAY });
+}
+
+
+/** 冷工作区里目录是空的；先把 tencent 的 600022 预热出来，标的弹窗才点得到。 */
+async function warmCatalog(page: import('@playwright/test').Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      const response = await fetch('/dsh-invest/catalog/search?q=600022&venues=tencent&limit=5');
+      if (response.ok) {
+        const body = await response.json() as { rows?: readonly { venue?: unknown; ticker?: unknown }[] };
+        if ((body.rows ?? []).some((row) => row.venue === 'tencent' && row.ticker === '600022')) return true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+    return false;
+  });
+}
+
+test.describe('A 股 paper 真实数据', () => {
+  test('600022 的真实日线驱动一手成交', async ({ page }, testInfo) => {
+    test.skip(!REAL, '真实行情 e2e 需 DSH_E2E_REAL_DATA=1');
+    test.setTimeout(240_000);
+    await openTrading(page);
+    const seeded = await seedAshare(page);
+    test.skip(!seeded, '腾讯日线没有在 90s 内落到本地湖（网络/休市/上游限流）');
+    const catalogued = await warmCatalog(page);
+    test.skip(!catalogued, '腾讯目录没有在 90s 内就绪');
+
+    const strategy = await createStrategy(page, unique('e2e-ashare'), 'A-share real data', '600022', '10000');
+    await attachStrategy(page, strategy);
+    await createExecutorSession(page, 'A-share paper', 'full-access', { executorId: 'paper:tencent:stock', cash: '100000' }, strategy);
+    await startExecutorSession(page);
+
+    const ticket = await openDockTicket(page);
+    // 会话票据的标的入口是搜索弹窗；目录里有腾讯的真实标的。
+    await pickTicketSymbol(page, '600022');
+    await ticket.locator('[data-ticket-type-option="market"]').click();
+    await ticket.locator('[data-ticket-qty]').fill('100');
+    const submit = ticket.locator('[data-ticket-submit]');
+    await expect(submit).toBeEnabled({ timeout: 15_000 });
+    await submit.click();
+
+    // 切到持仓：真实成交后应出现 600022 的 100 股。
+    await page.locator('[data-dock-tab="positions"]').click();
+    await expect(page.locator('[data-pos-row]').filter({ hasText: '600022' }).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-pos-row]').filter({ hasText: '600022' }).first()).toContainText('100');
+
+    await page.screenshot({ path: testInfo.outputPath('ashare-real-data-position.png'), fullPage: true });
+  });
+});
