@@ -34,7 +34,14 @@ pnpm add dsh-invest-provider-sse
 | 周期 | `D / W / M`（上游只有日线，周/月由本包从日线聚合） |
 | 目录 | `commonQuery.do` 的「ETF 基金列表」，一页 100 条，串行读完 |
 | 复权 | 不复权（上游没有复权参数，按原始成交价返回） |
-| dataset | `sse:etf-shares`（ETF 份额）；`sse:e-interaction`（上证 e 互动）；`sse:margin-trading`（两融明细） |
+| dataset | `sse:etf-shares`（ETF 份额）；`sse:e-interaction`（上证 e 互动）；`sse:margin-trading`（两融明细）；`sse:dragon-tiger`（每日交易信息 / 沪市龙虎榜） |
+
+`sse:dragon-tiger` 是交易所一手口径的「每日交易信息」：按**上榜原因**分小节，
+每行带指标（`偏离值%` / `振幅%` / `换手率%` / `累计偏离值%`）、成交量、成交金额（万元），
+再挂买入 / 卖出前五营业部；「连续三个交易日」这类小节多一个 `period`（`12.01-12.03`）。
+上游没有 JSON 结构，是**按行排的纯文本**（`fileContents` 字符串数组），解析是行状态机；
+非交易日 `isTradeDate=false`，`fileContents` 为 null，折 `not-covered` 后继续往回找。
+参数：`date` / `ticker` / `limit`（1–200，缺省 100）。
 
 `sse:margin-trading` 按交易日取上交所全市场两融明细：`date`（缺省从北京时间今天往回
 找 5 天）、`ticker`（只看一只）、`limit`（1–100，缺省 50）。全市场视图按**融资余额降序**

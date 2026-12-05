@@ -35,6 +35,17 @@ import {
   MARGIN_PAGE_SIZE,
   MARGIN_REFERER,
   MARGIN_TRADING_DATASET,
+  DRAGON_TIGER_DATASET,
+  LHB_BASE,
+  LHB_LIMIT_DEFAULT,
+  LHB_LIMIT_MAX,
+  LHB_LIMIT_MIN,
+  LHB_LOOKBACK_DAYS,
+  LHB_MIN_INTERVAL_MS,
+  LHB_REFERER,
+  type DragonTigerPayload,
+  type DragonTigerRow,
+  type DragonTigerSeat,
   type MarginTradingPayload,
   type MarginTradingRow,
   SHARES_BASE,
@@ -344,6 +355,208 @@ function classifyDatasetError(error: unknown): 'rate-limited' | 'not-covered' | 
   return undefined;
 }
 
+/** 龙虎榜的 `limit`。 */
+function lhbLimitOf(value: unknown): number {
+  if (value === undefined) return LHB_LIMIT_DEFAULT;
+  if (typeof value !== 'number' || !Number.isInteger(value)
+    || value < LHB_LIMIT_MIN || value > LHB_LIMIT_MAX) {
+    throw failed('bad-args', `limit 必须是 ${LHB_LIMIT_MIN}–${LHB_LIMIT_MAX} 的整数。`);
+  }
+  return value;
+}
+
+/** 某交易日的「每日交易信息」URL（JSONP，`jsonCallBack=cb`）。 */
+export function dragonTigerUrl(date: string): string {
+  const params = new URLSearchParams({
+    jsonCallBack: 'cb',
+    isPagination: 'false',
+    dateTx: date,
+  });
+  return `${LHB_BASE}/infodisplay/showTradePublicFile.do?${params.toString()}`;
+}
+
+/** 小节标题：`一、有价格涨跌幅限制的…:`。 */
+const LHB_SECTION = /^([一二三四五六七八九十]+)、(.+)$/u;
+/** 板块：` 1、A股`。 */
+const LHB_BOARD = /^\s*\d+、\s*(\S+)\s*$/u;
+/** 一只证券的营业部分块头：`证券代码: 600212 … 证券简称: 绿能慧充`。 */
+const LHB_STOCK = /证券代码:\s*(\d{6})[\s\S]*?证券简称:\s*(\S+)/u;
+/** 席位行：`(1) 开源证券…营业部     8351868.00`。 */
+const LHB_SEAT = /^\s*\(\d+\)\s+(.+?)\s{2,}([\d,]+\.\d{2})\s*$/u;
+/** 表格数据行首两列：`(1)` 与 6 位代码。 */
+const LHB_ROW = /^\(\d+\)$/u;
+
+/** 内部可变行；席位是逐块补进来的。 */
+interface MutableDragonTigerRow {
+  code: string;
+  name: string;
+  reason: string;
+  board?: string;
+  metricLabel?: string;
+  metricValue?: number;
+  volume?: number;
+  amountWan?: number;
+  period?: string;
+  buySeats?: DragonTigerSeat[];
+  sellSeats?: DragonTigerSeat[];
+}
+
+/**
+ * 解析「每日交易信息」。
+ *
+ * 上游没有 JSON 结构：它是按行排的纯文本 —— 小节标题 → 板块 → 表头 → 数据行 →
+ * 每只证券的营业部块。所以按行做状态机，**不按出现次序猜**：
+ *  · 小节标题变了就重置板块/表头/席位上下文；
+ *  · 营业部块用 `证券代码:` 挂回**当前小节里最近一行**同代码的证券（同一只票可以在
+ *    多个小节里各上一次榜，席位也跟着各自的小节）；
+ *  · `买入/卖出营业部名称` 是席位区的分界。
+ * @param body - JSONP 解析后的对象。
+ * @param date - 请求的交易日。
+ * @returns 载荷；非交易日（`isTradeDate=false`）时 undefined。
+ * @throws 结构不符时 `upstream-error`。
+ */
+export function parseDragonTiger(body: unknown, date: string): DragonTigerPayload | undefined {
+  const record = recordOf(body);
+  if (record === undefined) throw failed('upstream-error', '上交所龙虎榜响应不是对象。');
+  const contents = record['fileContents'];
+  if (record['isTradeDate'] === false || contents === null || contents === undefined) return undefined;
+  if (!Array.isArray(contents) || !contents.every((line) => typeof line === 'string')) {
+    throw failed('upstream-error', '上交所龙虎榜的 fileContents 不是字符串列表，结构可能已变。');
+  }
+  const dateTx = record['dateTx'];
+  if (typeof dateTx === 'string' && dateTx !== date) {
+    throw failed('upstream-error', `上交所龙虎榜请求 ${date}，却返回了 ${dateTx}。`);
+  }
+
+  const rows: MutableDragonTigerRow[] = [];
+  const byCode = new Map<string, MutableDragonTigerRow[]>();
+  let reason = '';
+  let board: string | undefined;
+  let metricLabel: string | undefined;
+  let mode: 'buy' | 'sell' | undefined;
+  let current: MutableDragonTigerRow | undefined;
+
+  for (const raw of contents) {
+    const line = raw.replaceAll('\u001a', '').trimEnd();
+    const trimmed = line.trim();
+    if (trimmed === '') continue;
+
+    const section = LHB_SECTION.exec(trimmed);
+    if (section !== null) {
+      reason = section[2]!.replace(/[:：]\s*$/u, '').trim();
+      board = undefined;
+      metricLabel = undefined;
+      mode = undefined;
+      current = undefined;
+      byCode.clear();
+      continue;
+    }
+
+    const boardHit = LHB_BOARD.exec(line);
+    if (boardHit !== null) {
+      board = boardHit[1]!.replace(/[:：]\s*$/u, '');
+      mode = undefined;
+      current = undefined;
+      continue;
+    }
+
+    // 营业部分块头也含「证券代码 / 证券简称」两个词，必须先认它再认表头，
+    // 否则每个分块头都会被当成表头、席位永远挂不上。
+    const stock = LHB_STOCK.exec(trimmed);
+    if (stock !== null) {
+      const candidates = byCode.get(stock[1]!);
+      current = candidates?.[candidates.length - 1];
+      mode = undefined;
+      continue;
+    }
+
+    if (trimmed.includes('证券代码') && trimmed.includes('证券简称')) {
+      const tokens = trimmed.split(/\s{2,}/u);
+      metricLabel = tokens.find((one) => one.endsWith('%'));
+      continue;
+    }
+    if (trimmed.includes('买入营业部名称')) {
+      mode = 'buy';
+      continue;
+    }
+    if (trimmed.includes('卖出营业部名称')) {
+      mode = 'sell';
+      continue;
+    }
+
+    const parts = trimmed.split(/\s{2,}/u);
+    if (parts.length >= 4 && LHB_ROW.test(parts[0] ?? '') && /^\d{6}$/u.test(parts[1] ?? '')) {
+      const code = parts[1]!;
+      const name = parts[2] ?? '';
+      if (name === '') throw failed('upstream-error', `上交所龙虎榜 ${code} 缺证券简称。`);
+      const rest = parts.slice(3);
+      const metricValue = rest.find((one) => /^-?\d+(?:\.\d+)?%$/u.test(one));
+      const volume = rest.find((one) => /^[\d,]+$/u.test(one));
+      const amountWan = rest.find((one) => /^[\d,]+\.\d{2}$/u.test(one));
+      const period = rest.find((one) => /^\d{2}\.\d{2}-\d{2}\.\d{2}$/u.test(one));
+      const row: MutableDragonTigerRow = {
+        code,
+        name,
+        reason,
+        ...(board === undefined ? {} : { board }),
+        ...(metricLabel === undefined ? {} : { metricLabel }),
+        ...(metricValue === undefined ? {} : { metricValue: Number(metricValue.slice(0, -1)) }),
+        ...(volume === undefined ? {} : { volume: Number(volume.replaceAll(',', '')) }),
+        ...(amountWan === undefined ? {} : { amountWan: Number(amountWan.replaceAll(',', '')) }),
+        ...(period === undefined ? {} : { period }),
+      };
+      rows.push(row);
+      const list = byCode.get(code);
+      if (list === undefined) byCode.set(code, [row]);
+      else list.push(row);
+      current = row;
+      mode = undefined;
+      continue;
+    }
+
+    if (mode !== undefined && current !== undefined) {
+      const seat = LHB_SEAT.exec(line);
+      if (seat !== null) {
+        const target = mode === 'buy' ? (current.buySeats ??= []) : (current.sellSeats ??= []);
+        target.push({ name: seat[1]!.trim(), amount: Number(seat[2]!.replaceAll(',', '')) });
+      }
+    }
+  }
+
+  return { date, rows };
+}
+
+/** 读一天的龙虎榜并做状态码分类。 */
+async function readDragonTiger(
+  ctx: DatasetReadContext,
+  date: string,
+): Promise<DragonTigerPayload | undefined> {
+  const response = await ctx.port.fetchJson(dragonTigerUrl(date), {
+    headers: { Referer: LHB_REFERER },
+  });
+  if (response.status === 429) {
+    throw failed('rate-limited', '上交所每日交易信息接口被限流（HTTP 429）。');
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw failed('upstream-error', `上交所每日交易信息接口返回 HTTP ${response.status}。`);
+  }
+  if (typeof response.body !== 'string') {
+    throw failed('upstream-error', '上交所每日交易信息返回的不是 JSONP 文本。');
+  }
+  // JSONP：`cb({...})`；上游也可能直接回 JSON。
+  const text = response.body.trim();
+  const start = text.indexOf('(');
+  const end = text.lastIndexOf(')');
+  const payload = start >= 0 && end > start ? text.slice(start + 1, end) : text;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload);
+  } catch {
+    throw failed('upstream-error', '上交所每日交易信息不是可解析的 JSON。');
+  }
+  return parseDragonTiger(parsed, date);
+}
+
 /** 两融的 `limit`：与 e 互动的上下界不同，单独解。 */
 function marginLimitOf(value: unknown): number {
   if (value === undefined) return MARGIN_LIMIT_DEFAULT;
@@ -602,5 +815,48 @@ export function sseDatasets(options: { readonly now?: () => number } = {}): read
     },
   };
 
-  return [etfShares, interaction, margin];
+  const dragonTiger: DatasetProvider = {
+    id: DRAGON_TIGER_DATASET,
+    title: { zh: '上交所每日交易信息', en: 'SSE daily trading disclosures' },
+    description: {
+      zh: '上交所「每日交易信息」（沪市龙虎榜）：按上榜原因分小节，含指标值 / 成交量 / 成交金额（万元）与买卖前五营业部',
+      en: "SSE's daily trading disclosures (Shanghai billboard): per reason, with the metric, volume, turnover and the top-5 buy/sell seats",
+    },
+    minIntervalMs: LHB_MIN_INTERVAL_MS,
+    cacheTtlMs: LHB_MIN_INTERVAL_MS,
+    params: {
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省从北京时间今天往回找 5 天' },
+      ticker: { type: 'string', description: '只看这一只（6 位代码）' },
+      limit: {
+        type: 'integer',
+        minimum: LHB_LIMIT_MIN,
+        maximum: LHB_LIMIT_MAX,
+        description: `行数，缺省 ${LHB_LIMIT_DEFAULT}`,
+      },
+    },
+    classifyError: classifyDatasetError,
+    async read(ctx: DatasetReadContext): Promise<DragonTigerPayload> {
+      const rawTicker = ctx.params['ticker'];
+      const ticker = typeof rawTicker === 'string' ? rawTicker.trim() : '';
+      if (ticker !== '' && !/^\d{6}$/u.test(ticker)) {
+        throw failed('bad-args', 'ticker 必须是 6 位代码。');
+      }
+      const limit = lhbLimitOf(ctx.params['limit']);
+      const asked = dateParamOf(ctx.params['date']);
+      const candidates = asked === undefined
+        ? Array.from({ length: LHB_LOOKBACK_DAYS + 1 }, (_, back) => shiftDay(shanghaiToday(now()), -back))
+        : [asked];
+      for (const date of candidates) {
+        const payload = await readDragonTiger(ctx, date);
+        if (payload === undefined) continue;
+        const rows = ticker === '' ? payload.rows : payload.rows.filter((one) => one.code === ticker);
+        return { date: payload.date, rows: rows.slice(0, limit) };
+      }
+      throw failed('not-covered', asked === undefined
+        ? `从北京时间今天往回 ${LHB_LOOKBACK_DAYS} 天都没有上交所每日交易信息（连休，或尚未发布）。`
+        : `上交所 ${asked} 没有每日交易信息：非交易日，或尚未发布。`);
+    },
+  };
+
+  return [etfShares, interaction, margin, dragonTiger];
 }
