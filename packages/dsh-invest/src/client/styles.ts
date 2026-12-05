@@ -18360,10 +18360,16 @@ const CSS = `
   }
 }
 
-.dsh-invest-executor-session-page-error { display: flex; flex-direction: column; gap: 8px; padding: 16px; color: var(--dsw-alias-state-error-primary, inherit); }
 /*
- * 读不到会话时的整页兜底：弹窗给出原因与重试，页内留一个同义入口 ——
- * 关掉弹窗之后不能落到一块没有出路的空白上。
+ * 执行会话页根节点。版式（flex 列、100% 高）由 session-ui 的样式表负责，那一半
+ * 拿不到这里的规则；核心只保证自己叠上去的失败兜底有一个可收缩的容器。
+ */
+.dsh-invest-executor-session-page {
+  min-height: 0;
+}
+/*
+ * 执行会话整页的失败兜底（读不到会话、渲染抛错）：弹窗给出原因与重试，
+ * 页内留一个同义入口 —— 关掉弹窗之后不能落到一块没有出路的空白上。
  */
 .dsh-invest-executor-session-error {
   display: flex;

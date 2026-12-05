@@ -36,7 +36,7 @@ export interface ExecutorSessionPageParams {
  * @returns 执行会话正文；返回键由 surface 标题行画。
  */
 export function ExecutorSessionPageView({ params, back, t, locale }: PageRenderProps<ExecutorSessionPageParams>): ReactElement {
-  return createElement(ExecutorSessionBoundary, null, createElement(ExecutorSessionPage, {
+  return createElement(ExecutorSessionBoundary, { t }, createElement(ExecutorSessionPage, {
     executorSessionId: params.executorSessionId,
     onBack: back,
     t,
