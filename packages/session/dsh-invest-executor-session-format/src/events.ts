@@ -7,7 +7,7 @@ export const EXECUTOR_EVENT_GROUPS = [
 
 export type ExecutorEventGroup = (typeof EXECUTOR_EVENT_GROUPS)[number];
 
-/** 日志的 69 个一等事件类型。 */
+/** 日志的 70 个一等事件类型。 */
 export const EXECUTOR_EVENT_TYPES = [
   'session/created', 'session/started', 'session/stopped', 'session/failed', 'session/recovered',
   'link/agent-opened', 'link/agent-closed', 'link/account-opened', 'link/account-closed',
@@ -21,7 +21,7 @@ export const EXECUTOR_EVENT_TYPES = [
   'agent/turn',
   'action/call', 'action/result', 'action/rejected',
   'policy/set',
-  'risk/assess', 'risk/kill-switch',
+  'risk/assess', 'risk/kill-switch', 'risk/liquidation',
   'approval/request', 'approval/decided', 'approval/withdrawn',
   'venue/call', 'venue/result', 'venue/error',
   'order/intent', 'order/ack', 'order/partial', 'order/filled', 'order/canceled', 'order/rejected',
