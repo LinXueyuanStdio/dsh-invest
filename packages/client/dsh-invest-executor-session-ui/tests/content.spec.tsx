@@ -8,12 +8,13 @@ import { TrajectoryView } from '../src/TrajectoryView.tsx';
 import { flush, mount, sessionView, withManyActions } from './helpers.ts';
 import { act } from 'react-dom/test-utils';
 
-it('puts user actions on the right, agents on the left, and never prints raw names', () => {
+it('keeps every stream row left-aligned, draws human actions as operator cards, and never prints raw names', () => {
   const view = sessionView();
   const rows = buildChatRows(view);
   const html = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
-  expect(html).toContain('data-align="end"');
   expect(html).toContain('data-align="start"');
+  expect(html).not.toContain('data-align="end"');
+  expect(html).toContain('data-chat-operator');
   expect(html).not.toContain('order.place');
   expect(html).not.toContain('stream/disconnected');
   expect(rows.filter((r) => r.kind === 'approval')).toHaveLength(1);
@@ -55,13 +56,12 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
   expect(html).toContain('data-chat-field');
   expect(html).toContain('data-chat-fill');
   expect(html).toContain('data-chat-turn');
-  expect(html).toContain('突破后补仓');
+  expect(html).toContain('data-chat-operator');
   expect(html).toContain('买入');
   expect(html).toContain('0.02 / 0.05');
   expect(html).toContain('手续费');
-  expect(html).toContain('dsh-invest-executor-session-chat-user-title');
   expect(html).toContain('data-chat-fold');
-  expect(html).toContain('已折叠 2 条过程');
+  expect(html).toContain('已折叠');
   expect(html).toContain('已受理');
   expect(html).not.toContain('动作已受理');
   expect(html).not.toContain('order.place');
@@ -286,12 +286,12 @@ it('renders the page history window instead of a local eight-row slice', () => {
   expect(chat.queryAll('[data-chat-row]').length).toBeGreaterThan(50);
 });
 
-it('draws the user action as a card in every density', () => {
+it('draws the human action as an operator card in every density', () => {
   const view = sessionView();
   for (const mode of ['balanced', 'compact', 'detailed'] as const) {
     const chat = mount(<ChatView view={view} mode={mode} onMode={() => {}} />);
     expect(chat.query('[data-kind="user"]')).not.toBeNull();
-    expect(chat.query('[data-kind="user"] .dsh-invest-executor-session-chat-bubble')).not.toBeNull();
+    expect(chat.query('[data-kind="user"] [data-chat-operator]')).not.toBeNull();
     chat.unmount();
   }
 });
@@ -398,7 +398,7 @@ it('例行对账开始画成「对账进行中」，只有 drift 才是「发现
   const started = rowsOf([
     { seq: 1, time: 1, type: 'reconcile/started', data: { executorId, accountId, trigger: 'manual' } },
   ]);
-  expect(started[0]).toMatchObject({ kind: 'reconcile', title: '对账进行中', tone: 'info' });
+  expect(started[0]).toMatchObject({ kind: 'system', title: '对账进行中', tone: 'info' });
   const drifted = rowsOf([
     {
       seq: 2, time: 2, type: 'reconcile/drift',
@@ -409,7 +409,7 @@ it('例行对账开始画成「对账进行中」，只有 drift 才是「发现
   const finished = rowsOf([
     { seq: 3, time: 3, type: 'reconcile/finished', data: { executorId, accountId, sourceSeq: 1, count: 0 } },
   ]);
-  expect(finished[0]).toMatchObject({ kind: 'reconcile', title: '对账完成', tone: 'ok' });
+  expect(finished[0]).toMatchObject({ kind: 'system', title: '对账完成', tone: 'ok' });
 });
 
 it('会话状态不再画成一行居中通知', () => {

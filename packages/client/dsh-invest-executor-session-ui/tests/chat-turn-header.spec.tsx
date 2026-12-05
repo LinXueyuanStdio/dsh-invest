@@ -15,7 +15,7 @@ it('renders trigger and state/time, not the turn number', () => {
   const view = mount(<ChatTurnHeader t={t} row={row} status="closed" open collapsible={false} mode="balanced" />);
   const text = view.text();
   expect(text).toContain('触发');
-  expect(text).toContain('bar 触发');
+  expect(text).toContain('定时 tick');
   expect(text).toContain('12 根 bar');
   expect(text).toContain('已完成');
   expect(text).toContain('用时');

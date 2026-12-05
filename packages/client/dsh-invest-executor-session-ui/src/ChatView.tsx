@@ -1,5 +1,4 @@
 import type { ActivityEventView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { formatChatClock } from './chat-clock.ts';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { buildChatRows, reasonText, turnCauseOf, type ChatRow } from './chat-row-model.ts';
@@ -36,6 +35,7 @@ export interface ChatViewProps {
   /** 完成轮次何时收起；默认一关就收。 */
   readonly collapseTiming?: CollapseTiming;
   onFocusApproval?(): void;
+  onOpenDock?(tab: 'order' | 'positions' | 'orders'): void;
   onOpenAgentSession?(sessionId: string): void;
 }
 
@@ -56,7 +56,6 @@ import { ChatTurnHeader } from './chat-turn-header.tsx';
 import { ChatSessionIntro } from './chat-session-intro.tsx';
 import { ChatDockActionsProvider } from './chat-dock-actions.tsx';
 import { ChatAgentActionsProvider } from './chat-agent-actions.tsx';
-import { liveProcessOf } from './live-process.ts';
 import './executor-node-renderers.tsx';
 
 /**
@@ -87,6 +86,8 @@ function ChatRowSlot({ hidden, foldKey, turnKey, groupKey, children }: {
       data-chat-turn-key={foldKey}
       data-chat-row-turn={turnKey}
       data-chat-row-group={groupKey}
+      /* SSR/静态截图也要真的收起；挂载后再升级成 hidden="until-found"（可被浏览器查找命中）。 */
+      hidden={hidden || undefined}
       tabIndex={-1}
     >{children}</div>
   );
@@ -157,6 +158,7 @@ const FOLD_CATEGORY_KEY: Readonly<Record<string, string>> = {
   executor: 'executor.chat.foldCategory.executor',
   error: 'executor.chat.foldCategory.error',
   reconcile: 'executor.chat.foldCategory.reconcile',
+  risk: 'executor.chat.foldCategory.risk',
 };
 
 function ChatHistoryControl({ t, history, onMore, edgeRef, held }: {
@@ -219,7 +221,7 @@ function ChatRunningRow({ t, startTime }: {
   );
 }
 
-export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion', onFocusApproval, onOpenAgentSession }: ChatViewProps): ReactElement {
+export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion', onFocusApproval, onOpenDock, onOpenAgentSession }: ChatViewProps): ReactElement {
   const remote = chatHistory !== undefined;
   const conversationRows = conversation === undefined ? undefined : buildConversationRowSet({ view, t, selectedAccountIds, activity: chatHistory?.activity ?? view.activity, conversation });
   const rawRows = conversationRows?.rows ?? buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
@@ -229,7 +231,36 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     t('executor.chat.clock.started'),
     t('executor.chat.status.running'),
   ]);
-  const rows = rawRows.filter((row) => !introTitles.has(row.title));
+  /*
+   * 审批行按投影时间落在某一轮里；给它补 turnKey，收起该轮时它才不会单独留在
+   * 正文里（设计稿的 stop 只有轮次头，撤回回执随轮次一起收）。
+   */
+  const turnEndTime = new Map<number, number>();
+  for (const turn of view.turns ?? []) {
+    const end = turn.endSeq === undefined ? undefined : (chatHistory?.activity ?? view.activity ?? []).find((entry) => entry.seq === turn.endSeq);
+    if (end !== undefined) turnEndTime.set(turn.turn, end.time);
+  }
+  const rows = rawRows
+    .filter((row) => !introTitles.has(row.title))
+    .map((row) => {
+      if (row.kind !== 'approval') return row;
+      /*
+       * 人工裁决发生在决策之前：操作者卡排在对应的动作/决策卡前面，
+       * 与设计稿的「批准 → 执行器下单」顺序一致。超时/撤回仍落在决策之后。
+       */
+      const approvalView = row.actionId === undefined ? undefined : view.approvals.find((entry) => entry.actionId === row.actionId);
+      const decidedByHuman = approvalView?.outcome === 'approved'
+        || (approvalView?.outcome === 'rejected' && approvalView.decisionSource !== 'timeout' && approvalView.decisionSource !== 'withdrawn');
+      const actionRow = decidedByHuman && row.actionId !== undefined
+        ? rawRows.find((entry) => entry.actionId === row.actionId && entry.id !== row.id && (entry.kind === 'agent' || entry.kind === 'executor'))
+        : undefined;
+      const stamped = actionRow === undefined ? row : { ...row, time: actionRow.time - 1 };
+      if (stamped.turnKey !== undefined) return stamped;
+      const turn = (conversation?.turns ?? view.turns ?? []).find((entry) => stamped.time >= entry.time && stamped.time <= (turnEndTime.get(entry.turn) ?? Number.POSITIVE_INFINITY));
+      return turn === undefined ? stamped : { ...stamped, turnKey: String(turn.turn) };
+    })
+    /* 时间被改写后重排，操作者卡才会真的落在决策卡上面。 */
+    .sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
   const nodeRows = conversationRows?.nodeRows ?? new Map<string, ChatRow>();
   const rowNodeKey = conversationRows?.rowNodeKey ?? new Map<string, string>();
   const [unread, setUnread] = useState(0);
@@ -430,6 +461,29 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     approvals: view.approvals.filter((entry) => entry.outcome === undefined).length,
     reconciles: view.reconcile.filter((entry) => entry.status === 'drift').length,
   };
+  /*
+   * 设计稿把已完成的轮次再分两档：只有例行对账/成交的收起来，读一遍才能放心的
+   * （有下单、审批、风控、对账差异）保持展开。这比只看 open/closed 更接近
+   * 「用户是否需要看这一轮」，`attention` 由轮次区间里的事件类型决定。
+   */
+  const attentionTurns = new Set<number>();
+  if (conversation !== undefined) {
+    const entries = chatHistory?.activity ?? view.activity ?? [];
+    for (const turn of conversation.turns) {
+      const end = turn.endSeq ?? Number.MAX_SAFE_INTEGER;
+      const needs = entries.some((entry) => {
+        if (entry.seq < turn.turnSeq || entry.seq > end) return false;
+        if (entry.type === 'action/call' || entry.type.startsWith('order/') || entry.type.startsWith('approval/') || entry.type === 'risk/assess') return true;
+        if (entry.type !== 'reconcile/drift') return false;
+        const data = entry.data !== null && typeof entry.data === 'object' && !Array.isArray(entry.data)
+          ? entry.data as Record<string, unknown>
+          : {};
+        return data['decision'] === 'halt' || data['decision'] === 'escalate';
+      });
+      if (needs) attentionTurns.add(turn.turn);
+    }
+  }
+  const lastConversationTurn = conversation?.turns.at(-1)?.turn;
   const conversationFolds: ChatTurnFold[] = conversation === undefined ? [] : conversation.groups.turns.flatMap((turn) => {
     const controlKey = turn.controlKey;
     const control = controlKey === null ? undefined : nodeRows.get(controlKey);
@@ -437,6 +491,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     /* 只有进行中与正常完成的轮次可折；失败/中断留全文（ui-chat 的 turnProcessAlwaysOpen）。 */
     const collapsible = mode !== 'detailed'
       && (turnStatus.get(turn.turn) === 'open' || turnStatus.get(turn.turn) === 'closed');
+    const attention = attentionTurns.has(turn.turn) && !(view.status === 'stopped' && turn.turn === lastConversationTurn);
     const groups: ChatProcessGroup[] = turn.groups.map((group) => ({
       key: group.key,
       rows: group.members.flatMap((key) => { const row = nodeRows.get(key); return row === undefined ? [] : [row]; }),
@@ -457,7 +512,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       turnKey: String(turn.turn),
       turn: turn.turn,
       control,
-      closed: collapsible && turn.closed,
+      closed: collapsible && turn.closed && !attention,
       collapsible,
       groups,
     }];
@@ -580,90 +635,101 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     return () => { node.removeEventListener('beforematch', onBeforeMatch, true); };
   }, []);
   const foldByTurn = new Map(folds.map((fold) => [fold.turnKey, fold]));
-  const foldedGroupRows = new Set<string>();
-  const groupByFirst = new Map<string, { readonly fold: ChatTurnFold; readonly group: ChatProcessGroup }>();
+  const groupByRow = new Map<string, { readonly fold: ChatTurnFold; readonly group: ChatProcessGroup }>();
   for (const fold of folds) {
     for (const group of fold.groups) {
-      for (const row of group.rows) foldedGroupRows.add(row.id);
-      const first = group.rows[0];
-      if (first !== undefined) groupByFirst.set(first.id, { fold, group });
+      for (const row of group.rows) groupByRow.set(row.id, { fold, group });
     }
   }
-  const timeOf = (time: number): string => formatChatClock(time, t);
-  const renderMiniRow = (row: ChatRow): ReactElement => (
-    <div
-      key={row.id}
-      className="dsh-invest-executor-session-chat-mini"
-      data-chat-mini
-      data-kind={row.kind}
-      data-tone={row.tone}
-    >
-      <span className="dsh-invest-executor-session-chat-mini-time">{timeOf(row.time)}</span>
-      <b>{row.title}</b>
-      {row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-mini-text">{row.event}</span>}
-      {row.status === undefined ? null : <span className="dsh-invest-executor-session-chat-mini-status" data-tone={row.status.tone}>{row.status.label}</span>}
-    </div>
-  );
   const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup, closing: boolean, rowsHidden: boolean): ReactElement => {
     /* 组默认收起只看轮次是否「历史」：跑着的轮次与 next-input 等收的轮次都展开。 */
-    const open = closing || isGroupOpen(foldState, group.key, fold.closed && !deferredClosures.has(fold.key));
+    const turnLive = turnStatus.get(fold.turn) === 'open';
+    const open = closing || isGroupOpen(foldState, group.key, !turnLive || (fold.closed && !deferredClosures.has(fold.key)));
+    /*
+     * 设计稿的轮次正文有自己的顺序：操作者/决策/审批/对账卡在折叠之外，
+     * 关键服务事实（对账失败、终局对账……）以 log-event 行留在正文里，
+     * 只有例行系统过程才进折叠。别把所有 system 行一股脑塞进 fold。
+     */
     const actors = group.rows.filter((row) => row.kind !== 'system');
-    const processRows = group.rows.filter((row) => row.kind === 'system');
-    const categoryOf = (row: ChatRow): string => row.event === t('executor.chat.event.reconcile') ? 'reconcile' : row.tone === 'bad' ? 'error' : 'system';
-    const counts = processRows.length > 0
-      ? [...processRows.reduce((map, row) => {
+    const serviceRows = group.rows.filter((row) => row.kind === 'system' && row.service === true);
+    /* 会话启动行已经在 intro 卡里，不再进系统过程的计数与列表。 */
+    const processRows = group.rows.filter((row) => row.kind === 'system' && row.service !== true
+      && row.rawType !== 'session/created' && row.rawType !== 'session/started');
+    const categoryOf = (row: ChatRow): string => {
+      const raw = row.rawType ?? '';
+      if (raw.startsWith('reconcile/')) return 'reconcile';
+      if (raw.startsWith('policy/') || raw === 'risk/assess' || raw === 'risk/kill-switch') return 'risk';
+      if (raw.startsWith('inject/') || raw === 'agent/turn') return 'inject';
+      if (raw.startsWith('market/')) return 'market';
+      if (raw.startsWith('scheduler/')) return 'clock';
+      if (raw.startsWith('order/')) return 'order';
+      if (raw === 'fill/fill') return 'fill';
+      if (row.tone === 'bad') return 'error';
+      return 'system';
+    };
+    const countedRows = processRows.length > 0 ? processRows : serviceRows;
+    const showFold = processRows.length > 0 || (!turnLive && serviceRows.length > 0);
+    const counts = countedRows.length > 0
+      ? [...countedRows.reduce((map, row) => {
         const key = categoryOf(row);
         map.set(key, (map.get(key) ?? 0) + 1);
         return map;
       }, new Map<string, number>()).entries()]
-        .map(([category, count]) => `${t(FOLD_CATEGORY_KEY[category] ?? 'executor.chat.foldCategory.system')} ${count}`)
+        .map(([category, count]) => t('executor.chat.system.count', { name: t(FOLD_CATEGORY_KEY[category] ?? 'executor.chat.foldCategory.system'), count }))
         .join(' · ')
-      : group.categories.map((entry) => `${t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system')} ${entry.count}`).join(' · ');
-    const turnOpen = foldIsOpen(fold);
-    const live = turnOpen && !fold.closed && conversation !== undefined
-      ? liveProcessOf((group.nodeKeys ?? []).flatMap((key) => {
-        const node = conversation.nodes.get(key);
-        return node === undefined ? [] : [node];
-      }), t)
-      : undefined;
+      : group.categories.map((entry) => t('executor.chat.system.count', { name: t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system'), count: entry.count })).join(' · ');
     return (
       <Fragment key={group.key}>
         {actors.map((row) => (
           <ChatRowSlot key={row.id} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
-            {mode === 'detailed' ? <ChatRowView row={row} view={view} t={t} mode={mode} /> : renderMiniRow(row)}
+            <ChatRowView row={row} view={view} t={t} mode={mode} />
           </ChatRowSlot>
         ))}
-        <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`} data-chat-turn-closing={closing || undefined} data-chat-fold-hidden={rowsHidden || undefined}>
-          {rowsHidden ? null : <button
-            type="button"
-            className="dsh-invest-executor-session-chat-fold-header"
-            data-chat-fold-header
-            aria-expanded={open}
-            onClick={(event) => {
-              event.currentTarget.focus();
-              setFoldState((state) => reduceFoldState(state, { type: 'set-group', key: group.key, open: !open }));
-            }}
-          >
-            <span className="dsh-invest-executor-session-chat-fold-chevron" data-open={open} aria-hidden="true">›</span>
-            <span className="dsh-invest-executor-session-chat-fold-categories">
-              {live === undefined ? counts : `${live} · ${counts}`}
-            </span>
-          </button>}
-          {/* key 固定：收起轮次的 group 没有 header，展开时插入 header 不能重挂 body 里的行。 */}
-          <div key="body" className="dsh-invest-executor-session-chat-fold-collapse" data-chat-fold-open={open}>
-            <div className="dsh-invest-executor-session-chat-fold-inner">{processRows.map((row) => (
-              <ChatRowSlot key={row.id} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
-                {mode === 'detailed' ? <ChatRowView row={row} view={view} t={t} mode={mode} /> : renderMiniRow(row)}
-              </ChatRowSlot>
-            ))}</div>
+        {serviceRows.map((row) => (
+          <ChatRowSlot key={row.id} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
+            <ChatRowView row={row} view={view} t={t} mode={mode} />
+          </ChatRowSlot>
+        ))}
+        {!showFold ? null : (
+          <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`} data-chat-turn-closing={closing || undefined} data-chat-fold-hidden={rowsHidden || undefined}>
+            {rowsHidden ? null : <button
+              type="button"
+              className="dsh-invest-executor-session-chat-fold-header"
+              data-chat-fold-header
+              aria-expanded={open}
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setFoldState((state) => reduceFoldState(state, { type: 'set-group', key: group.key, open: !open }));
+              }}
+            >
+              <span className="dsh-invest-executor-session-chat-fold-chevron" data-open={open} aria-hidden="true">›</span>
+              <span className="dsh-invest-executor-session-chat-fold-label">{t('executor.chat.system.label')}</span>
+              <span className="dsh-invest-executor-session-chat-fold-categories">
+                {counts}
+              </span>
+            </button>}
+            {/* key 固定：收起轮次的 group 没有 header，展开时插入 header 不能重挂 body 里的行。 */}
+            <div key="body" className="dsh-invest-executor-session-chat-fold-collapse" data-chat-fold-open={open}>
+              <div className="dsh-invest-executor-session-chat-fold-inner">{processRows.map((row) => (
+                <ChatRowSlot key={row.id} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
+                  <ChatRowView row={row} view={view} t={t} mode={mode} />
+                </ChatRowSlot>
+              ))}</div>
+            </div>
           </div>
-        </div>
+        )}
       </Fragment>
     );
   };
   const renderTurnControl = (row: ChatRow, fold: ChatTurnFold, empty: boolean): ReactElement => {
     const open = foldIsOpen(fold);
     const status = turnStatus.get(fold.turn) ?? (row.turnClosed === true ? 'closed' : 'open');
+    /* 会话失败/停止的轮次没有 cycle/end；结束时间取 turn.endSeq 指向的那条事件。 */
+    const turnRecord = view.turns?.find((entry) => entry.turn === fold.turn);
+    const endEvent = turnRecord?.endSeq === undefined ? undefined : (view.activity ?? []).find((entry) => entry.seq === turnRecord.endSeq);
+    const headerRow = row.turnEndTime === undefined && status !== 'open' && endEvent !== undefined
+      ? { ...row, turnEndTime: endEvent.time, turnClosed: true }
+      : row;
     const onToggle = (): void => {
       setDeferredClosures((previous) => (previous.has(fold.key) ? new Set([...previous].filter((key) => key !== fold.key)) : previous));
       setFoldState((state) => (open
@@ -674,7 +740,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       <ChatTurnHeader
         key={row.id}
         t={t}
-        row={row}
+        row={headerRow}
         status={status}
         outcome={turnOutcome.get(fold.turn) ?? fallbackOutcome}
         open={open}
@@ -713,23 +779,25 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           : <div key={row.id}>{header}</div>);
         continue;
       }
-      const first = groupByFirst.get(row.id);
-      if (first !== undefined) {
-        const closing = closingTurns.has(first.fold.key);
-        const turnOpen = foldIsOpen(first.fold);
-        if (!turnOpen && !closing) {
-          if (!renderedGroups.has(first.group.key)) {
-            renderedGroups.add(first.group.key);
-            elements.push(renderGroup(first.fold, first.group, closing, true));
-          }
-          continue;
-        }
-        if (renderedGroups.has(first.group.key)) continue;
-        renderedGroups.add(first.group.key);
-        elements.push(renderGroup(first.fold, first.group, closing, false));
+      /*
+       * 组在「第一条还活着的成员」处整体出现。不能只认 group.rows[0]：那一条
+       * 可能被上方的 intro 去重过滤掉（session/created），整组的操作者卡就会被
+       * 一起吞掉。
+       */
+      const grouped = groupByRow.get(row.id);
+      if (grouped !== undefined) {
+        if (renderedGroups.has(grouped.group.key)) continue;
+        renderedGroups.add(grouped.group.key);
+        const closing = closingTurns.has(grouped.fold.key);
+        const turnOpen = foldIsOpen(grouped.fold);
+        elements.push(renderGroup(grouped.fold, grouped.group, closing, !turnOpen && !closing));
         continue;
       }
-      if (foldedGroupRows.has(row.id)) continue;
+      /* 组外的行（错误、已裁决的审批）也要随轮次收起来；待审批永远不能消失。 */
+      const rowFold = row.turnKey === undefined ? undefined : foldByTurn.get(row.turnKey);
+      const approvalPending = row.kind === 'approval' && row.actionId !== undefined
+        && view.approvals.some((entry) => entry.actionId === row.actionId && entry.outcome === undefined);
+      if (row.kind !== 'turn' && !approvalPending && rowFold !== undefined && !foldIsOpen(rowFold)) continue;
       const fold = row.turnKey === undefined ? undefined : foldByTurn.get(row.turnKey);
       if (row.kind === 'turn' && fold !== undefined) {
         const controlNodeKey = rowNodeKey.get(row.id);
@@ -755,7 +823,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         : <ChatRowView key={row.id} row={row} view={view} t={t} mode={mode} />);
     }
     /* 进行中的轮次在末尾补一行计时；status 一旦不再是 running 就整行消失。 */
-    const openTurn = [...folds].reverse().find((fold) => fold.collapsible && !fold.closed
+    const openTurn = [...folds].reverse().find((fold) => fold.collapsible && turnStatus.get(fold.turn) === 'open'
       && isTurnOpen(foldState, fold.key, fold.closed));
     if (view.status === 'running' && openTurn !== undefined) {
       elements.push(<ChatRunningRow key="chat-running" t={t} startTime={openTurn.control.time} />);
@@ -830,7 +898,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const legacyGroups = groupRows(visible, mode);
   return (
     <ChatAgentActionsProvider value={onOpenAgentSession === undefined ? {} : { onOpenAgentSession }}>
-    <ChatDockActionsProvider value={onFocusApproval === undefined ? {} : { onFocusApproval }}>
+    <ChatDockActionsProvider value={{ ...(onFocusApproval === undefined ? {} : { onFocusApproval }), ...(onOpenDock === undefined ? {} : { onOpenDock }) }}>
     <div className="dsh-invest-executor-session-chat-shell">
     <span className="dsh-invest-executor-session-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
     <section

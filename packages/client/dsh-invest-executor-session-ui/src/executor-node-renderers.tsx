@@ -41,8 +41,10 @@ function turnProcess({ node, row, view, t, mode, open = false, onToggle, empty =
   if (data.kind !== 'turn-process') return null;
   const turn = view.turns?.find((entry) => entry.turn === data.turn);
   const status: ExecutorTurnStatus = turn?.status ?? (data.status as ExecutorTurnStatus);
-  const headerRow = status !== 'open' && row.turnEndTime === undefined && node.events.length > 1
-    ? { ...row, turnEndTime: node.events[node.events.length - 1]!.time }
+  /* 失败/停止的轮次没有 cycle/end；用 turn.endSeq 指向的事件补结束时间。 */
+  const endEvent = turn?.endSeq === undefined ? undefined : (view.activity ?? []).find((entry) => entry.seq === turn.endSeq);
+  const headerRow = status !== 'open' && row.turnEndTime === undefined && endEvent !== undefined
+    ? { ...row, turnEndTime: endEvent.time, turnClosed: true }
     : row;
   return (
     <ChatTurnHeader

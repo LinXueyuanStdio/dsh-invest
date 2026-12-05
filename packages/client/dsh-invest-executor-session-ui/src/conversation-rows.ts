@@ -91,7 +91,29 @@ export function buildConversationRowSet(options: {
   const nodeRows = new Map<string, ChatRow>();
   const rowNodeKey = new Map<string, string>();
   const rows: ChatRow[] = [];
+  /* 订单节点已经承载了成交（卡里有 filled 进度）；同一笔的 fill 节点不再单独出卡。 */
+  const orderKeys = new Set([...conversation.nodes.values()]
+    .filter((node) => node.kind === 'order')
+    .map((node) => node.key.slice('order:'.length)));
+  const actionIds = new Set([...conversation.nodes.values()]
+    .filter((node) => node.kind === 'action' && node.data.kind === 'action' && node.data.actionId !== undefined)
+    .map((node) => (node.data as { readonly actionId?: string }).actionId));
   for (const node of conversation.nodes.values()) {
+    /* 风控裁决已经画进决策卡；同 actionId 的 activity approval 节点不再单独占一行。 */
+    if (node.kind === 'approval' && node.source === 'activity' && node.events[0] !== undefined) {
+      const payload = node.events[0].data;
+      const actionId = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)['actionId']
+        : undefined;
+      if (typeof actionId === 'string' && actionIds.has(actionId)) continue;
+    }
+    if (node.kind === 'fill' && node.events[0] !== undefined) {
+      const data = node.events[0].data;
+      const orderId = data !== null && typeof data === 'object' && !Array.isArray(data)
+        ? (data as Record<string, unknown>)['orderId']
+        : undefined;
+      if (typeof orderId === 'string' && orderKeys.has(orderId)) continue;
+    }
     const row = chatRowOfNode({ node, view, t, selectedAccountIds, turns: conversation.turns });
     if (row === undefined) continue;
     nodeRows.set(node.key, row);
@@ -103,7 +125,8 @@ export function buildConversationRowSet(options: {
   const hasSession = [...covered].some((key) => key.startsWith('session:'));
   for (const row of unkeyedRows(view, t, selectedAccountIds)) {
     if (row.id === 'session-status' && hasSession) continue;
-    if (row.actionId !== undefined && covered.has(`approval:${row.actionId}`)) continue;
+    /* 只有投影审批节点才是审批线程的 owner；activity 的 risk/assess 也占 approval:* key。 */
+    if (row.actionId !== undefined && conversation.nodes.get(`approval:${row.actionId}`)?.source === 'projection') continue;
     rows.push(row);
   }
   rows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
