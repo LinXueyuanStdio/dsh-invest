@@ -140,3 +140,20 @@ it('marks external and reconciled orders in the history variant too', () => {
   );
   expect(session).not.toContain('data-order-source');
 });
+
+it('股票类订单把数量标成「股」、价格标成账户币种', () => {
+  const html = renderToStaticMarkup(
+    <OrderCardFrame
+      t={undefined}
+      executor={{ ...executor, executorId: 'paper:tencent:stock', pluginId: 'tencent', kind: 'stock', venue: 'tencent' }}
+      account={{ ...account, executorId: 'paper:tencent:stock', venue: 'tencent', currency: 'CNY' }}
+      order={{ ...order, instrument: 'sh600022', qty: '100', price: '1.16' }}
+      venue={{ mark: 'T', accent: '#5b9dff', name: 'Tencent' }}
+      provider="tencent"
+      quantityUnit="shares"
+    />,
+  );
+  expect(html).toContain('数量 (股)');
+  expect(html).toContain('价格 (CNY)');
+  expect(html).toContain('100');
+});

@@ -12,6 +12,8 @@ export interface OrderCardVenue {
 export interface OrderCardFrameProps extends OrderCardUiProps {
   readonly provider: string;
   readonly venue: OrderCardVenue;
+  /** 股票类订单以「股」计；缺省只写数量，不猜单位。 */
+  readonly quantityUnit?: 'shares';
 }
 
 type StatusTone = 'working' | 'warn' | 'done' | 'dead' | 'bad' | 'flat';
@@ -24,6 +26,7 @@ interface OrderCardCopy {
   readonly limit: string;
   readonly market: string;
   readonly qty: string;
+  readonly shares: string;
   readonly price: string;
   readonly notional: string;
   readonly filled: string;
@@ -41,7 +44,7 @@ interface OrderCardCopy {
 }
 const ZH: OrderCardCopy = {
   fallback: '委托', buy: '买入', sell: '卖出', sideUnknown: '方向未知', limit: '限价', market: '市价',
-  qty: '数量', price: '价格', notional: '约合', filled: '成交', remaining: '剩余', cancel: '撤单', sync: '同步', amend: '改价', reduceOnly: '只减仓', leverage: '杠杆',
+  qty: '数量', shares: '股', price: '价格', notional: '约合', filled: '成交', remaining: '剩余', cancel: '撤单', sync: '同步', amend: '改价', reduceOnly: '只减仓', leverage: '杠杆',
   venueOrderId: '交易所委托号',
   types: {
     limit: '限价', market: '市价', 'stop-limit': '止损限价', 'stop-market': '止损市价',
@@ -56,7 +59,7 @@ const ZH: OrderCardCopy = {
 };
 const EN: OrderCardCopy = {
   fallback: 'Order', buy: 'Buy', sell: 'Sell', sideUnknown: 'Side n/a', limit: 'Limit', market: 'Market',
-  qty: 'Qty', price: 'Price', notional: 'Notional', filled: 'Filled', remaining: 'Left', cancel: 'Cancel', sync: 'Sync', amend: 'Amend', reduceOnly: 'Reduce only', leverage: 'Leverage',
+  qty: 'Qty', shares: 'shares', price: 'Price', notional: 'Notional', filled: 'Filled', remaining: 'Left', cancel: 'Cancel', sync: 'Sync', amend: 'Amend', reduceOnly: 'Reduce only', leverage: 'Leverage',
   venueOrderId: 'Venue order id',
   types: {
     limit: 'Limit', market: 'Market', 'stop-limit': 'Stop limit', 'stop-market': 'Stop market',
@@ -214,7 +217,7 @@ function compactCard(input: CompactCardInput): ReactElement {
  * 方向文字与成交进度条上；成交状态一律中性，只有未成交/拒单/异常才用彩色印章，
  * 避免和方向色抢同一套红绿。
  */
-function OrderCardFrameComponent({ t, account, order, onAction, variant, provider, venue }: OrderCardFrameProps): ReactElement {
+function OrderCardFrameComponent({ t, account, order, onAction, variant, provider, venue, quantityUnit }: OrderCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensureOrderCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
@@ -231,6 +234,10 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
     });
   }
   const qtyText = formatNumberText(order.qty, locale);
+  const qtyLabel = quantityUnit === 'shares' ? `${copy.qty} (${copy.shares})` : copy.qty;
+  const priceLabel = quantityUnit === 'shares' && account.currency !== null && account.currency !== ''
+    ? `${copy.price} (${account.currency})`
+    : copy.price;
   const filledText = fill === undefined ? undefined : `${formatNumberText(fill.filled, locale)} / ${qtyText}`;
   return (
     <article
@@ -259,11 +266,11 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
       </div>
       <div className="dsh-invest-executor-order-quote">
         <div>
-          <span className="dsh-invest-executor-order-label">{copy.qty}</span>
+          <span className="dsh-invest-executor-order-label">{qtyLabel}</span>
           <b className="dsh-invest-executor-order-value" title={order.qty}>{qtyText}</b>
         </div>
         <div className="dsh-invest-executor-order-price">
-          <span className="dsh-invest-executor-order-label">{copy.price}</span>
+          <span className="dsh-invest-executor-order-label">{priceLabel}</span>
           <b className="dsh-invest-executor-order-value" title={order.price === '' ? undefined : order.price}>{priceDisplay}</b>
         </div>
         {notional === undefined ? null : (
@@ -333,6 +340,7 @@ function sameFrame(prev: OrderCardFrameProps, next: OrderCardFrameProps): boolea
     && prev.onAction === next.onAction
     && (prev.variant ?? 'dock') === (next.variant ?? 'dock')
     && prev.provider === next.provider
+    && prev.quantityUnit === next.quantityUnit
     && prev.venue.mark === next.venue.mark
     && prev.venue.accent === next.venue.accent
     && prev.venue.name === next.venue.name;

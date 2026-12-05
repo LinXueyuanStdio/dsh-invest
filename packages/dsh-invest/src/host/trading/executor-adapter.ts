@@ -252,6 +252,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ? {}
       : { quantityUnit: (input.trading.lotSize > 1 ? 'lot' : 'share') as 'lot' | 'share' }),
     ...(input.trading.settlementDays === undefined ? {} : { settlementDays: input.trading.settlementDays }),
+    ...(input.trading.supportsTpSl === undefined ? {} : { supportsTpSl: input.trading.supportsTpSl }),
     ...(input.trading.priceLimitBps === undefined
       ? {}
       : { priceLimitPct: { up: input.trading.priceLimitBps / 100, down: input.trading.priceLimitBps / 100 } }),

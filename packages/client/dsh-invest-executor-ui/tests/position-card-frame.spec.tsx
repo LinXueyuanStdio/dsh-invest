@@ -143,3 +143,25 @@ it('uses the inverse market units instead of the settle currency for prices', ()
   // 反向合约的「成本 = 价格 × 张数」不是同一个量纲，不画。
   expect(inverse).not.toContain('成本');
 });
+
+it('A 股现金账户按三列对齐，可卖/今日买入带股，动作为卖出且没有保护单', () => {
+  const html = render({
+    executor: { ...executor, executorId: 'paper:tencent:stock', pluginId: 'tencent', kind: 'stock', venue: 'tencent' },
+    account: { ...account, executorId: 'paper:tencent:stock', venue: 'tencent', currency: 'CNY', equity: '99995' },
+    position: {
+      ...position, instrument: 'sh600022', qty: '100', avg: '1.16', mark: '1.16',
+      unrealizedPnl: '0', notional: '116', sellable: '0', todayQty: '100',
+    },
+    quantityUnit: 'shares',
+    canProtect: false,
+    onAction: vi.fn(),
+  });
+  expect(html).toContain('data-cols="3"');
+  expect(html).toContain('可卖');
+  expect(html).toContain('今日买入');
+  expect(html).toContain('100<small>股</small>');
+  expect(html).toContain('data-pos-action="close"');
+  expect(html).not.toContain('data-pos-action="protect"');
+  expect(html).toContain('>卖出<');
+  expect(html).not.toContain('>平仓<');
+});

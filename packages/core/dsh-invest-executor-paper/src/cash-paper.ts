@@ -679,6 +679,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     accountKind: 'cash',
     supportsLeverage: false,
     supportsShort: false,
+    supportsTpSl: false,
     fees: { takerBps: rules.fee.commissionBps },
     lotSize: rules.lotSize,
     settlementDays: rules.settlementDays ?? (rules.t1 ? 1 : 0),

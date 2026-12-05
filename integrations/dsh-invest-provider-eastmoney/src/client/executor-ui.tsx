@@ -100,7 +100,7 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
         {(['buy', 'sell'] as const).map((value) => (
           <button key={value} type="button" aria-pressed={side === value}
-            style={{ ...button, height: 28, color: side === value ? (value === 'buy' ? '#d92d4a' : '#079b62') : undefined, background: side === value ? 'color-mix(in srgb, currentColor 9%, transparent)' : undefined }}
+            style={{ ...button, height: 28, color: side === value ? (value === 'buy' ? 'var(--dsh-invest-up, #d92d4a)' : 'var(--dsh-invest-down, #079b62)') : undefined, background: side === value ? 'color-mix(in srgb, currentColor 9%, transparent)' : undefined }}
             onClick={() => setSide(value)}>
             {value === 'buy' ? '买入' : '卖出'}
           </button>
@@ -125,7 +125,7 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
         <span style={sub}>可用</span><span style={{ ...sub, textAlign: 'right', color: 'var(--dsw-alias-label-secondary, #5d6b7e)' }}>{available === undefined ? '—' : `¥${Number(available).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`}</span>
         <span style={sub}>可卖</span><span style={{ ...sub, textAlign: 'right', color: 'var(--dsw-alias-label-secondary, #5d6b7e)' }}>{sellable === undefined ? '—' : `${sellable} 股${t1 ? ' · T+1' : ''}`}</span>
       </div>
-      <button type="button" disabled={!valid} style={{ height: 34, border: 0, borderRadius: 8, background: side === 'buy' ? '#d92d4a' : '#0a9b62', color: '#fff', fontSize: 12, fontWeight: 650, opacity: valid ? 1 : .5 }}
+      <button type="button" disabled={!valid} style={{ height: 34, border: 0, borderRadius: 8, background: side === 'buy' ? 'var(--dsh-invest-up, #d92d4a)' : 'var(--dsh-invest-down, #0a9b62)', color: '#fff', fontSize: 12, fontWeight: 650, opacity: valid ? 1 : .5 }}
         onClick={() => { props.submit({ actionName: props.action.name, args: { instrument, side, type, qty, ...(type === 'limit' ? { price } : {}) } }); }}>
         {side === 'buy' ? '买入' : '卖出'} {instrument}
       </button>
@@ -135,11 +135,11 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
 }
 
 function EastmoneyPositionCard(props: PositionCardUiProps): ReactElement {
-  return <PositionCardFrame {...props} provider="eastmoney" quantityUnit="shares" venue={{ mark: '东', accent: '#d95c5c', name: '东方财富' }} />;
+  return <PositionCardFrame {...props} provider="eastmoney" quantityUnit="shares" canProtect={false} venue={{ mark: '东', accent: '#d95c5c', name: '东方财富' }} />;
 }
 
 function EastmoneyOrderCard(props: OrderCardUiProps): ReactElement {
-  return <OrderCardFrame {...props} provider="eastmoney" venue={{ mark: '东', accent: '#d95c5c', name: '东方财富' }} />;
+  return <OrderCardFrame {...props} provider="eastmoney" quantityUnit="shares" venue={{ mark: '东', accent: '#d95c5c', name: '东方财富' }} />;
 }
 
 let activeRegistration: (() => void) | undefined;
