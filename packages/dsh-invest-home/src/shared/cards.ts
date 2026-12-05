@@ -201,6 +201,14 @@ export type HomeCardData =
   | { readonly status: 'empty' }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () => void };
 
+/** 首页打开标的的结构化目标。 */
+export interface HomeOpenTarget {
+  readonly instrumentId: string;
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly market?: string;
+}
+
 /** 卡片组件 props。外框(标题/点击/状态点/拖拽把手)归容器,组件只画 body。 */
 export interface HomeCardProps extends GlobalStandardProps {
   /** 完整卡 id（布局/详情查找用）。 */
@@ -216,6 +224,6 @@ export interface HomeCardProps extends GlobalStandardProps {
   readonly data: HomeCardData;
   open(): void;
   /** 第三段 `name` 只是 header 的显示名：没有目录/简况的标的按它显示，不给就露裸代码。 */
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument(target: string | HomeOpenTarget, template?: string, name?: string): void;
   openPage(pageId: string): void;
 }

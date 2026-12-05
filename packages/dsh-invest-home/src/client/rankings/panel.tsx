@@ -4,6 +4,7 @@
  * @module dsh-invest-home/client/rankings/panel
  */
 
+import type { HomeOpenTarget } from '../../shared/cards.ts';
 import {
   createElement,
   useEffect,
@@ -36,7 +37,7 @@ export interface RankingPanelHostProps {
   readonly cache?: CardCache;
   readonly locale?: string;
   readonly data?: InvestDataApi;
-  readonly openInstrument: (id: string, template?: string, name?: string) => void;
+  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => void;
 }
 
 function dictOf(locale: string | undefined): Readonly<Record<DictKey, string>> {
@@ -59,7 +60,7 @@ function Row(props: {
   readonly index: number;
   readonly entry: RankingEntry;
   readonly locale?: string;
-  readonly openInstrument: (id: string, template?: string, name?: string) => void;
+  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => void;
 }): ReactElement {
   const { row, index, entry, locale, openInstrument } = props;
   const body = [
@@ -99,7 +100,7 @@ function Row(props: {
     createElement('button', {
       type: 'button',
       className,
-      onClick: () => { openInstrument(row.instrument!.id, row.instrument!.template, row.instrument!.name); },
+      onClick: () => { openInstrument(row.instrument!.target ?? row.instrument!.id, row.instrument!.template, row.instrument!.name); },
       'aria-label': row.name,
     }, body));
 }
@@ -111,7 +112,7 @@ function DefaultRows(props: {
   readonly entry: RankingEntry;
   readonly locale?: string;
   readonly t: (key: DictKey, params?: Record<string, string | number>) => string;
-  readonly openInstrument: (id: string, template?: string, name?: string) => void;
+  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => void;
 }): ReactElement {
   const { rows, revealed, entry, locale, t, openInstrument } = props;
   const visible = rows.slice(0, Math.min(revealed, rows.length));

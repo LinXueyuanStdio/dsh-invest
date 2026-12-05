@@ -81,7 +81,7 @@ describe('人气榜卡片', () => {
     const rows = mounted.queryAll('button.dsh-invest-home-hotrank-row');
     expect(rows).toHaveLength(2);
     (rows[1] as HTMLElement).click();
-    expect(openInstrument).toHaveBeenCalledWith('tencent:sh600410', undefined, '华胜天成');
+    expect(openInstrument).toHaveBeenCalledWith(expect.objectContaining({ instrumentId: 'tencent:sh600410' }), undefined, '华胜天成');
   });
 
   it('失败态给原因与重试,不再把状态词画一遍在 body 里', () => {    const retry = vi.fn();

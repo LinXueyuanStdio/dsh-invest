@@ -29,6 +29,7 @@
  * @module dsh-invest-home/client
  */
 
+import type { HomeOpenTarget } from '../shared/cards.ts';
 import { createElement, type ReactElement } from 'react';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
 import { createHomeCardPage } from './pages/card-page.tsx';
@@ -136,7 +137,7 @@ function makeHomeNavPage(deps: {
   /** 宿主页面栈;窄屏的搜索页要用它。 */
   readonly pages?: InvestPagesApi;
   /** 打开标的详情(symbol search 选中后跳转)。 */
-  readonly openInstrument?: (instrumentId: string, template?: string, name?: string) => boolean;
+  readonly openInstrument?: (target: string | HomeOpenTarget, template?: string, name?: string) => boolean;
   /** 插件更新面;核心老一点时缺席,首页只是不画那个按钮。 */
   readonly update?: import('./types.ts').InvestUpdateFace;
   readonly onRestartGuide?: () => void;
@@ -191,7 +192,7 @@ function instrumentDetailOf(invest: unknown): InstrumentDetailFace | undefined {
 
 /** 发现面拿到的两个外部打开动作(都是失败开放:没有对应服务时返回 false)。 */
 interface DiscoverOpeners {
-  openInstrument(instrumentId: string, template?: string, name?: string): boolean;
+  openInstrument(target: string | HomeOpenTarget, template?: string, name?: string): boolean;
   openPage(pageId: string): boolean;
 }
 
@@ -210,11 +211,12 @@ function makeDiscoverOpeners(invest: unknown): DiscoverOpeners {
   const coreOpen = asRecord(invest)?.['openInstrument'];
   const nav = navFaceOf(invest)?.nav;
   return {
-    openInstrument(instrumentId, template, name) {
-      if (typeof instrumentId !== 'string' || instrumentId === '') return false;
+    openInstrument(target, template, name) {
+      const targetId = typeof target === 'string' ? target.trim() : target.instrumentId.trim();
+      if (targetId === '') return false;
       if (typeof coreOpen === 'function') {
         try {
-          return (coreOpen as (id: string, tpl?: string, display?: string) => boolean)(instrumentId, template, name) === true;
+          return (coreOpen as (value: string | HomeOpenTarget, tpl?: string, display?: string) => boolean)(target, template, name) === true;
         } catch {
           return false;
         }
@@ -222,7 +224,7 @@ function makeDiscoverOpeners(invest: unknown): DiscoverOpeners {
       if (detail === undefined) return false;
       try {
         void Promise.resolve(detail.open({
-          instrumentId,
+          ...(typeof target === 'string' ? { instrumentId: targetId } : target),
           ...(template === undefined ? {} : { template }),
           ...(name === undefined ? {} : { name }),
         })).catch(() => undefined);

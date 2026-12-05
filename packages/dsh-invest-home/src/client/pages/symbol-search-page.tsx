@@ -10,6 +10,7 @@
  * @module dsh-invest-home/client/pages/symbol-search-page
  */
 
+import type { HomeOpenTarget } from '../../shared/cards.ts';
 import { createElement, type ReactNode } from 'react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
@@ -17,7 +18,7 @@ import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 /** 页面组件需要的环境(入口在 apply 时闭包进来)。 */
 export interface SymbolSearchPageDeps {
   /** 选中一行后打开标的详情。 */
-  readonly openInstrument: (instrumentId: string, template?: string, name?: string) => boolean;
+  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => boolean;
 }
 
 /**

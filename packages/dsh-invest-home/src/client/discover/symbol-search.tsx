@@ -7,6 +7,7 @@
  * @module dsh-invest-home/client/discover/symbol-search
  */
 
+import type { HomeOpenTarget } from '../../shared/cards.ts';
 import { createElement, useMemo, type ReactElement } from 'react';
 import {
   SymbolSearchPanel,
@@ -34,7 +35,7 @@ export interface HomeSymbolSearchProps {
   readonly t: Translate;
   readonly locale?: string;
   /** 选中后打开标的详情。 */
-  readonly openInstrument: (instrumentId: string, template?: string, name?: string) => boolean;
+  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => boolean;
   /** 关闭弹窗/退栈。 */
   readonly onClose: () => void;
 }

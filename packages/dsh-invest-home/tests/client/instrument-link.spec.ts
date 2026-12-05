@@ -7,12 +7,12 @@ import { aShareInstrumentOf, cryptoInstrumentOf } from '../../src/client/instrum
 
 describe('aShareInstrumentOf', () => {
   it('上游 market 有就拼腾讯 id，没有就给裸代码让核心解析', () => {
-    expect(aShareInstrumentOf('600519', 'sh')).toBe('tencent:sh600519');
-    expect(aShareInstrumentOf('000001', 'sz')).toBe('tencent:sz000001');
-    expect(aShareInstrumentOf('920001', 'bj')).toBe('tencent:bj920001');
+    expect(aShareInstrumentOf('600519', 'sh')).toEqual({ instrumentId: 'tencent:sh600519', venue: 'tencent', ticker: 'sh600519' });
+    expect(aShareInstrumentOf('000001', 'sz')).toEqual({ instrumentId: 'tencent:sz000001', venue: 'tencent', ticker: 'sz000001' });
+    expect(aShareInstrumentOf('920001', 'bj')).toEqual({ instrumentId: 'tencent:bj920001', venue: 'tencent', ticker: 'bj920001' });
     // 缺 market 时不按代码段猜交易所：交给核心的目录解析。
-    expect(aShareInstrumentOf('600519')).toBe('600519');
-    expect(aShareInstrumentOf('920001')).toBe('920001');
+    expect(aShareInstrumentOf('600519')).toEqual({ instrumentId: '600519' });
+    expect(aShareInstrumentOf('920001')).toEqual({ instrumentId: '920001' });
   });
 
   it('不是 6 位代码时不猜', () => {
