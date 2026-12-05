@@ -108,7 +108,7 @@ export function apply(ctx: Ctx): void {
 }
 ```
 
-创建任务前服务会校验 handler 已注册。内置只剩 `event-alert`；旧任务的
+创建任务前服务会校验 handler 已注册。任务处理器内置只剩 `event-alert`（价格预警是独立运行时，见下）；旧任务的
 `executor.tick` / `market.alert` / `review.judge` / `event.remind` 没有等价实现，
 完全迁移时在启动阶段连同 runs/hits 一起删除。
 
