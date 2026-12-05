@@ -20,6 +20,11 @@ import { positiveOf, softRecord } from './parse.ts';
 const MAX_LIMIT = 1000;
 /** 现货归档的起点（Binance Public Data 最早的现货月）。 */
 const ARCHIVE_START = Date.UTC(2017, 6, 14);
+/**
+ * 一次 bulk 最多交回多少根。1m 全史按归档整段读会是几百万根，一口气写进内存
+ * 既慢又没必要；切一段后 `nextFrom` 会让调度器从下一段继续（最多重读一个月）。
+ */
+const MAX_BULK_BARS = 50_000;
 
 /** 现货 K 线 URL。 */
 export function spotKlinesUrl(symbol: string, tf: Timeframe, from: number, to: number, limit: number): string {
@@ -157,6 +162,9 @@ export function createBinanceSpotLakeDriver(
     async fetchBulk(request: BarRequest): Promise<BarPage | undefined> {
       if (request.kind !== 'trade') throw new TypeError('binance-spot: 只支持 trade');
       const tfMs = TF_MS[request.tf];
+      const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
+      // 一页 REST 就能盖住的窗口不走归档：多下十几个 ZIP 反而更慢。
+      if (request.to - request.from <= limit * tfMs) return undefined;
       const clock = now();
       const archiveEnd = utcMonthStart(clock) - 1;
       const archiveFrom = Math.max(request.from, ARCHIVE_START);
@@ -171,16 +179,23 @@ export function createBinanceSpotLakeDriver(
       const records: Bar[] = [];
       if (archiveFrom <= archiveTo) {
         try {
-          records.push(...await fetchArchiveKlines(http, {
+          const rows = await fetchArchiveKlines(http, {
             market: 'spot', symbol: request.symbol, tf: request.tf, from: archiveFrom, to: archiveTo, clock,
-          }));
+          });
+          records.push(...rows);
+          /*
+           * 整月归档不是每月 1 号就发布：上个月的 ZIP 常常还没生成。归档没盖到
+           * archiveTo 时，剩下的尾巴交给 REST，否则那几个月的覆盖会永远缺着。
+           */
+          const covered = rows.at(-1)?.eventTime;
+          const tail = covered === undefined ? archiveFrom : covered + tfMs;
+          if (tail <= archiveTo) segments.push({ from: tail, to: archiveTo });
         } catch {
           segments.push({ from: archiveFrom, to: archiveTo });
         }
       }
       for (const segment of segments) {
         if (segment.from > segment.to) continue;
-        const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
         const response = await http(
           spotKlinesUrl(request.symbol, request.tf, segment.from, segment.to, limit),
         );
@@ -197,7 +212,7 @@ export function createBinanceSpotLakeDriver(
       }
       const byTime = new Map<number, Bar>();
       for (const value of records) byTime.set(value.eventTime, value);
-      const sorted = [...byTime.values()].sort((left, right) => left.eventTime - right.eventTime);
+      const sorted = [...byTime.values()].sort((left, right) => left.eventTime - right.eventTime).slice(0, MAX_BULK_BARS);
       const last = sorted.at(-1);
       return {
         records: sorted,

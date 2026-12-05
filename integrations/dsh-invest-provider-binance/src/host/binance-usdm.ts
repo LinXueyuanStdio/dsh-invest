@@ -13,9 +13,15 @@ import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { COINM_BASE } from '../shared/descriptor.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { INVERSE_MARKET, LINEAR_MARKET } from '../shared/market.ts';
+import { fetchArchiveKlines, utcMonthStart, type ArchiveMarket } from './binance-archive.ts';
 
 const BASE = 'https://fapi.binance.com';
 const MAX_LIMIT = 1500;
+/** 合约归档的起点：USDⓈ-M 2020-01，COIN-M 2020-08。 */
+const UM_ARCHIVE_START = Date.UTC(2020, 0, 1);
+const CM_ARCHIVE_START = Date.UTC(2020, 7, 1);
+/** 一次 bulk 最多交回多少根；1m 全史按段交给后续拍。 */
+const MAX_BULK_BARS = 50_000;
 
 /** K 线 URL。 */
 export function klinesUrl(symbol: string, tf: Timeframe, startTime: number, limit: number, base = BASE, prefix = 'fapi'): string {
@@ -59,13 +65,18 @@ export function fromExchangeInfo(item: unknown, marketType: DerivativeMarket = L
   const symbol = record['symbol'];
   if (typeof symbol !== 'string' || symbol === '') return undefined;
   const listedAt = number('onboardDate');
+  // COIN-M 的 exchangeInfo 没有 `status`，交易状态在 `contractStatus`；不认这个字段
+  // 会让整个 inverse-btc 目录都变成 UNKNOWN，被「只列可交易标的」的读路径滤空。
+  const status = typeof record['status'] === 'string'
+    ? record['status']
+    : (typeof record['contractStatus'] === 'string' ? record['contractStatus'] : 'UNKNOWN');
   return instrumentFileOf({
     schemaVersion: 1,
     instrumentId: `binance:${marketType}:${symbol}`,
     venue: 'binance',
     marketType,
     symbol,
-    status: typeof record['status'] === 'string' ? record['status'] : 'UNKNOWN',
+    status,
     ...(number('tickSize') === undefined ? {} : { tickSize: number('tickSize') }),
     ...(number('stepSize') === undefined ? {} : { stepSize: number('stepSize') }),
     ...(number('minQty') === undefined ? {} : { minQty: number('minQty') }),
@@ -122,7 +133,10 @@ export function createBinanceDerivativeVolumeLookup(
 
 /** 造驱动。 */
 export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
-  return createBinanceDerivativeDriver(http, now, { base: BASE, prefix: 'fapi', marketType: LINEAR_MARKET });
+  return createBinanceDerivativeDriver(http, now, {
+    base: BASE, prefix: 'fapi', marketType: LINEAR_MARKET,
+    archiveMarket: 'um', archiveStart: UM_ARCHIVE_START,
+  });
 }
 
 /** 衍生品市场：`linear-usdt` 或 `inverse-btc`。 */
@@ -132,9 +146,30 @@ interface DerivativeDriverOptions {
   readonly base: string;
   readonly prefix: string;
   readonly marketType: DerivativeMarket;
+  readonly archiveMarket: ArchiveMarket;
+  readonly archiveStart: number;
 }
 
 function createBinanceDerivativeDriver(http: FetchJson, now: () => number, options: DerivativeDriverOptions): BarSource {
+  /** 一页 REST K 线；`fetchBars` 与批量路径的兜底段共用。 */
+  const restPage = async (request: BarRequest, from: number, to: number): Promise<Bar[]> => {
+    const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
+    const response = await http(klinesUrl(request.symbol, request.tf, from, limit, options.base, options.prefix));
+    assertHttpOk(response);
+    const rows = Array.isArray(response.body) ? response.body : [];
+    const tfMs = TF_MS[request.tf];
+    const clock = now();
+    const records: Bar[] = [];
+    for (const row of rows) {
+      if (!Array.isArray(row)) continue;
+      const value = toBar(row, options.marketType);
+      if (value === undefined) continue;
+      if (value.eventTime + tfMs > clock) continue;
+      if (value.eventTime < request.from || value.eventTime > to) continue;
+      records.push(value);
+    }
+    return records;
+  };
   return {
     id: 'binance',
     marketTypes: [options.marketType],
@@ -142,6 +177,8 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
     calendar: TWENTY_FOUR_SEVEN_CALENDAR,
     // 合约官方 2400 weight/min；klines 的 weight 随 limit 变（costOf）。
     limits: { weightPerMinute: 2400, cost: (request: BarRequest) => costOf(request.limit) },
+    // `rank` 选择器按 24h 成交额排序；缺了它 futures 只能退回目录顺序。
+    volumeOf: createBinanceDerivativeVolumeLookup(http, options.prefix === 'dapi' ? 'coinm' : 'futures', now),
     async listInstruments() {
       const response = await http(`${options.base}/${options.prefix}/v1/exchangeInfo`);
       assertHttpOk(response);
@@ -156,24 +193,64 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
     },
     async fetchBars(request: BarRequest): Promise<BarPage> {
       if (request.kind !== 'trade') throw new TypeError('binance-usdm: 只支持 trade');
-      const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
-      const response = await http(klinesUrl(request.symbol, request.tf, request.from, limit, options.base, options.prefix));
-      assertHttpOk(response);
-      const rows = Array.isArray(response.body) ? response.body : [];
-      const tfMs = TF_MS[request.tf];
-      const records: Bar[] = [];
-      for (const row of rows) {
-        if (!Array.isArray(row)) continue;
-        const value = toBar(row, options.marketType);
-        if (value === undefined) continue;
-        if (value.eventTime + tfMs > now()) continue;
-        if (value.eventTime < request.from || value.eventTime > request.to) continue;
-        records.push(value);
-      }
+      const records = await restPage(request, request.from, request.to);
       const last = records.at(-1);
       return {
         records,
-        ...(last === undefined ? {} : { nextFrom: last.eventTime + tfMs }),
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + TF_MS[request.tf] }),
+      };
+    },
+    /*
+     * 批量下载路径：只由调度器对「跨度足够长的非 reader 窗口」调用。历史整月走
+     * 官方归档，归档发布前的起点与当月回退 REST；归档失败时整段回退 REST。
+     */
+    async fetchBulk(request: BarRequest): Promise<BarPage | undefined> {
+      if (request.kind !== 'trade') throw new TypeError('binance-usdm: 只支持 trade');
+      // 一页 REST 就能盖住的窗口不走归档。
+      if (request.to - request.from <= Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit))) * TF_MS[request.tf]) return undefined;
+      const clock = now();
+      const archiveEnd = utcMonthStart(clock) - 1;
+      const archiveFrom = Math.max(request.from, options.archiveStart);
+      const archiveTo = Math.min(request.to, archiveEnd);
+      const segments: Array<{ from: number; to: number }> = [];
+      if (request.from < options.archiveStart) {
+        segments.push({ from: request.from, to: Math.min(request.to, options.archiveStart - 1) });
+      }
+      if (request.to > archiveEnd) {
+        segments.push({ from: Math.max(request.from, Math.max(options.archiveStart, archiveEnd + 1)), to: request.to });
+      }
+      const records: Bar[] = [];
+      if (archiveFrom <= archiveTo) {
+        try {
+          const rows = await fetchArchiveKlines(http, {
+            market: options.archiveMarket,
+            symbol: request.symbol,
+            tf: request.tf,
+            from: archiveFrom,
+            to: archiveTo,
+            clock,
+            marketType: options.marketType,
+          });
+          records.push(...rows);
+          // 上个月的归档可能还没发布：没盖到 archiveTo 的尾巴交给 REST。
+          const covered = rows.at(-1)?.eventTime;
+          const tail = covered === undefined ? archiveFrom : covered + TF_MS[request.tf];
+          if (tail <= archiveTo) segments.push({ from: tail, to: archiveTo });
+        } catch {
+          segments.push({ from: archiveFrom, to: archiveTo });
+        }
+      }
+      for (const segment of segments) {
+        if (segment.from > segment.to) continue;
+        records.push(...await restPage(request, segment.from, segment.to));
+      }
+      const byTime = new Map<number, Bar>();
+      for (const value of records) byTime.set(value.eventTime, value);
+      const sorted = [...byTime.values()].sort((left, right) => left.eventTime - right.eventTime).slice(0, MAX_BULK_BARS);
+      const last = sorted.at(-1);
+      return {
+        records: sorted,
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + TF_MS[request.tf] }),
       };
     },
     classifyError: classifyBinanceError,
@@ -184,5 +261,8 @@ export type { DataKind };
 
 /** Binance COIN-M 驱动；路径与 USDT-M 分开，但 K 线列形状相同。 */
 export function createBinanceCoinmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
-  return createBinanceDerivativeDriver(http, now, { base: COINM_BASE, prefix: 'dapi', marketType: INVERSE_MARKET });
+  return createBinanceDerivativeDriver(http, now, {
+    base: COINM_BASE, prefix: 'dapi', marketType: INVERSE_MARKET,
+    archiveMarket: 'cm', archiveStart: CM_ARCHIVE_START,
+  });
 }

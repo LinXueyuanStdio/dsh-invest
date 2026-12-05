@@ -8,6 +8,8 @@ import {
   unzipSingle,
   utcMonthOf,
 } from '../src/host/binance-archive.ts';
+import { createBinanceUsdmDriver } from '../src/host/binance-usdm.ts';
+import { createBinanceSpotLakeDriver } from '../src/host/binance-spot-lake.ts';
 
 function zipOf(name: string, data: Uint8Array, deflate: boolean): Uint8Array {
   const nameBytes = new TextEncoder().encode(name);
@@ -95,5 +97,66 @@ describe('binance archive', () => {
     });
     expect(http).toHaveBeenCalledTimes(2);
     expect(bars.map((bar) => bar.eventTime)).toEqual([1704067200000, 1704153600000]);
+  });
+});
+
+describe('binance 批量下载', () => {
+  const FEB = [
+    [Date.UTC(2024, 1, 1), '43000', '44000', '42000', '43500', '20', Date.UTC(2024, 1, 1, 23, 59, 59, 999), '870000', '10', '5', '400000', '0'],
+    [Date.UTC(2024, 1, 2), '43500', '44500', '43000', '44000', '22', Date.UTC(2024, 1, 2, 23, 59, 59, 999), '960000', '11', '6', '450000', '0'],
+  ];
+
+  it('2025 后的归档时间戳是微秒，解析时归一成毫秒', () => {
+    const micro = '1780272000000000,1,1,1,1,1,1780358399999999,1,1,1,1,0';
+    expect(parseKlinesCsv(micro).map((bar) => bar.eventTime)).toEqual([1780272000000]);
+  });
+
+  it('COIN-M 的归档量取币量（第 8 列），不是张数', () => {
+    const bars = parseKlinesCsv(CSV, 'inverse-btc');
+    expect(bars.map((bar) => bar.volume)).toEqual([425000, 516000]);
+  });
+
+  it('整月走归档、当月回退 REST，合并后按时间排序', async () => {
+    const http = vi.fn(async (url: string) => {
+      if (url.startsWith('https://data.binance.vision/')) {
+        return { status: 200, body: undefined, bytes: zipOf('x.csv', new TextEncoder().encode(CSV), true) };
+      }
+      return { status: 200, body: FEB };
+    });
+    const driver = createBinanceUsdmDriver(http, () => Date.UTC(2024, 1, 15));
+    const page = await driver.fetchBulk!({
+      kind: 'trade', symbol: 'BTCUSDT', tf: '1d',
+      from: Date.UTC(2024, 0, 1), to: Date.UTC(2024, 1, 15), limit: 10,
+    });
+    expect(page?.records.map((bar) => bar.eventTime)).toEqual([
+      Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 2), Date.UTC(2024, 1, 1), Date.UTC(2024, 1, 2),
+    ]);
+    // 归档只盖到 1 月 2 日（夹具里的最后一行），1 月剩下的尾巴和 2 月都回退 REST。
+    expect(http.mock.calls.map(([url]) => String(url).split('?')[0])).toEqual([
+      'https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2024-01.zip',
+      'https://fapi.binance.com/fapi/v1/klines',
+      'https://fapi.binance.com/fapi/v1/klines',
+    ]);
+    expect(http.mock.calls[1]![0]).toContain(`startTime=${String(Date.UTC(2024, 1, 1))}`);
+    expect(http.mock.calls[2]![0]).toContain(`startTime=${String(Date.UTC(2024, 0, 3))}`);
+  });
+
+  it('现货批量也走归档，并把没盖到的尾巴补回 REST', async () => {
+    const http = vi.fn(async (url: string) => {
+      if (url.startsWith('https://data.binance.vision/')) {
+        return { status: 200, body: undefined, bytes: zipOf('x.csv', new TextEncoder().encode(CSV), true) };
+      }
+      return { status: 200, body: FEB };
+    });
+    const driver = createBinanceSpotLakeDriver(http, () => Date.UTC(2024, 1, 15));
+    const page = await driver.bars.fetchBulk!({
+      kind: 'trade', symbol: 'BTCUSDT', tf: '1d',
+      from: Date.UTC(2024, 0, 1), to: Date.UTC(2024, 1, 15), limit: 10,
+    });
+    expect(page?.records.map((bar) => bar.eventTime)).toEqual([
+      Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 2), Date.UTC(2024, 1, 1), Date.UTC(2024, 1, 2),
+    ]);
+    expect(String(http.mock.calls[0]![0])).toContain('/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2024-01.zip');
+    expect(http.mock.calls.slice(1).every(([url]) => String(url).includes('/api/v3/klines'))).toBe(true);
   });
 });
