@@ -1,12 +1,15 @@
 # dsh-invest-provider-hkex
 
-把**香港交易所（港交所）每日市场统计里的北向表**注册进核心 `dsh-invest` 的数据面。
+把**香港交易所（港交所）每日市场统计里的跨市场表**注册进核心 `dsh-invest` 的数据面。
 
-装上它，宿主多出一个可订阅的 dataset：
+装上它，宿主多出两个可订阅的 dataset（**读同一个日度文件**）：
 
 ```text
-dataset:  hkex:northbound    某交易日沪深股通的成交额 / 笔数 / ETF 成交额 + 十大成交活跃股
+dataset:  hkex:northbound    某交易日沪深股通的成交额 / 笔数 / ETF 成交额 + 十大成交活跃股（人民币）
+dataset:  hkex:southbound    某交易日港股通（沪/深）的成交额与买/卖分项 / 笔数 / ETF 成交额 + 十大活跃股（港元）
 ```
+
+两张表**不能合并**：北向是人民币、南向是港元，且南向汇总多了买入/卖出分项。
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
 
@@ -21,12 +24,16 @@ https://www.hkex.com.hk/chi/csm/DailyStat/data_tab_daily_YYYYMMDDc.js
 - 响应**不是 JSON**：文件是 JS 字面量 `tabData = [ ... ];`（前面偶有 BOM，末尾没有分号）。
   本包剥掉 `tabData = ` 外壳后按 JSON 解析。
 - 一天的文件里有四个市场块：`SSE Northbound` / `SSE Southbound` / `SZSE Northbound` /
-  `SZSE Southbound`。本包只取 `* Northbound`，`market` 保留上游原文，不翻译。
+  `SZSE Southbound`。北向两块给 `hkex:northbound`、南向两块给 `hkex:southbound`；
+  `market` 保留上游原文，不翻译。
 - 每个块两张表：
-  - **成交汇总**（`tradingTable`）：`Total Turnover` / `Total Trade Count` / `DQB` /
-    `ETF Turnover`，上游把这张表**竖着**存（一行一格）。
-  - **十大成交活跃股**（`top10Table`）：`Rank` / `Stock Code` / `Stock Name` /
-    `Total Turnover`。
+  - **成交汇总**（`tradingTable`）：北向是 `Total Turnover` / `Total Trade Count` / `DQB` /
+    `ETF Turnover`；南向是 `Total Turnover` / `Buy Turnover` / `Sell Turnover` /
+    `Total Trade Count` / `Buy Trade Count` / `Sell Trade Count` / `ETF Turnover`。
+    上游把这张表**竖着**存（一行一格），单位是**百万元**（北向人民币、南向港元）。
+  - **十大成交活跃股**（`top10Table`）：北向四列（`Rank` / `Stock Code` / `Stock Name` /
+    `Total Turnover`），南向六列（多 `Buy Turnover` / `Sell Turnover`）。这张表是
+    **绝对金额**，不乘 100 万。
 - **非交易日**有两种表现：周末与部分假日直接 404（响应体是一页 HTML）；另一些假日文件
   **存在但 `tradingDay` 是 0、整表写 `-`**。两种都折成「这一天没有数据」，继续往回找，
   而不是 `upstream-error`。

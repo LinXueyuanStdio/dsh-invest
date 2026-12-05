@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **新增 `hkex:southbound`**：与 `hkex:northbound` 读同一个日度文件，取里面两块
+  `* Southbound`。汇总表比北向多买入/卖出分项与笔数，单位是**港元**（上游百万元）；
+  十大活跃股是绝对金额、六列（多买/卖两列）。两张表不合并 —— 币种与分项都不同。
+
 ## 0.1.0
 
 - 首个版本：一个 dataset —— `hkex:northbound`。

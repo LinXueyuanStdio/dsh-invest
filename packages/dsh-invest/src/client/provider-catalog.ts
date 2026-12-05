@@ -546,12 +546,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   },
   {
     package: 'dsh-invest-provider-hkex',
-    title: { zh: '港交所北向统计', en: 'HKEX northbound' },
+    title: { zh: '港交所南北向统计', en: 'HKEX Stock Connect stats' },
     group: 'a-share',
     order: 65,
     chips: ['snapshot', 'rank'],
-    summary: { zh: '沪深股通日度成交额 / 成交笔数与十大活跃股；免 Key。', en: 'Daily northbound turnover, trade count and top active stocks; no key needed.' },
-    coverage: { zh: '官方权威北向口径（同花顺盘中序列已不可靠）与活跃股榜单', en: 'Authoritative northbound figures and the top active list' },
+    summary: { zh: '沪深股通与港股通的日度成交额 / 笔数与十大活跃股；免 Key。', en: 'Daily northbound and southbound turnover, trade counts and top active stocks; no key needed.' },
+    coverage: { zh: '官方权威北向口径（同花顺盘中序列已不可靠）与南向口径，各带活跃股榜单；北向人民币、南向港元', en: 'Authoritative northbound and southbound figures, each with the top active list; CNY northbound, HKD southbound' },
     docs: `${REPO}/integrations/dsh-invest-provider-hkex`,
   },
   {

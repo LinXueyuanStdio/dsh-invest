@@ -13,6 +13,11 @@ import {
   type NorthboundMarket,
   type NorthboundPayload,
 } from '../shared/northbound.ts';
+import type {
+  SouthboundActiveStock,
+  SouthboundMarket,
+  SouthboundPayload,
+} from '../shared/southbound.ts';
 
 /** 数据面错误码（核心按 `code` 折成客户端错误码）。 */
 export class HkexError extends Error {
@@ -30,6 +35,17 @@ export const TURNOVER_HEADER = ['Total Turnover', 'Total Trade Count', 'DQB', 'E
 
 /** 十大成交活跃股的表头。 */
 export const TOP_ACTIVE_HEADER = ['Rank', 'Stock Code', 'Stock Name', 'Total Turnover'] as const;
+
+/** 南向汇总表的表头：比北向多买/卖两列与它们的笔数，没有额度余额。 */
+export const SOUTHBOUND_SUMMARY_HEADER = [
+  'Total Turnover', 'Buy Turnover', 'Sell Turnover',
+  'Total Trade Count', 'Buy Trade Count', 'Sell Trade Count', 'ETF Turnover',
+] as const;
+
+/** 南向活跃股的表头：比北向多买/卖两列。 */
+export const SOUTHBOUND_ACTIVE_HEADER = [
+  'Rank', 'Stock Code', 'Stock Name', 'Buy Turnover', 'Sell Turnover', 'Total Turnover',
+] as const;
 
 /** `YYYY-MM-DD`。 */
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -254,6 +270,146 @@ export function parseNorthbound(text: string): NorthboundPayload | undefined {
         ? {}
         : { quotaBalance: Math.round(quotaMn * 1e6) }),
       ...(etfMn === undefined ? {} : { etfTurnover: Math.round(etfMn * 1e6) }),
+    });
+    if (active === undefined) {
+      throw new HkexError('upstream-error', `港交所 ${market} 的交易日缺十大活跃股表，结构变了。`);
+    }
+    topActive.push(...active);
+  }
+
+  if (date === undefined) return undefined;
+  return { date, markets, topActive };
+}
+
+/**
+ * 南向活跃股：一行六格（名次 / 代码 / 名称 / 买 / 卖 / 合计）。
+ * @param table - 上游的表。
+ * @param market - 所属通道。
+ * @returns 行；形状不认识时 undefined。
+ */
+function southboundActiveRowsOf(table: Fields, market: string): SouthboundActiveStock[] | undefined {
+  const rows = rowsOf(table);
+  if (rows === undefined) return undefined;
+  const out: SouthboundActiveStock[] = [];
+  for (const cells of rows) {
+    if (cells.length !== SOUTHBOUND_ACTIVE_HEADER.length) return undefined;
+    const rank = numOf(cells[0]);
+    const code = (cells[1] ?? '').trim();
+    const name = nameOf(cells[2]);
+    const buy = numOf(cells[3]);
+    const sell = numOf(cells[4]);
+    const total = numOf(cells[5]);
+    if (rank === undefined || code === '' || code === '-' || name === undefined || total === undefined) continue;
+    // 活跃股表是**绝对金额**（与北向同一口径）；只有汇总表才是「百万元」。
+    out.push({
+      market,
+      rank,
+      code,
+      name,
+      ...(buy === undefined ? {} : { buyTurnover: buy }),
+      ...(sell === undefined ? {} : { sellTurnover: sell }),
+      turnover: total,
+    });
+  }
+  return out;
+}
+
+/**
+ * 解析一天的南向表。
+ *
+ * 与 {@link parseNorthbound} 读同一个文件、只取 `* Southbound` 两块。单位是**港元**
+ * （上游百万元），不能与北向的人民币直接相加。假日文件 `tradingDay = 0`，返回
+ * undefined 让调用方继续往回找。
+ * @param text - 上游原始文本。
+ * @returns 南向载荷；这一天不是交易日 / 没有南向块时 undefined。
+ * @throws HkexError `upstream-error` 当结构或表头不认识。
+ */
+export function parseSouthbound(text: string): SouthboundPayload | undefined {
+  const entries = parseTabData(text);
+  const markets: SouthboundMarket[] = [];
+  const topActive: SouthboundActiveStock[] = [];
+  let date: string | undefined;
+
+  for (const entry of entries) {
+    if (!isFields(entry)) {
+      throw new HkexError('upstream-error', '港交所 tabData 里出现了不是对象的一行。');
+    }
+    const market: unknown = entry['market'];
+    if (typeof market !== 'string' || !market.endsWith('Southbound')) continue;
+    const tradingDay: unknown = entry['tradingDay'];
+    if (tradingDay === 0) continue;
+    if (tradingDay !== 1) {
+      throw new HkexError('upstream-error', `港交所 ${market} 的 tradingDay 不是 0/1（${String(tradingDay)}）。`);
+    }
+    const day: unknown = entry['date'];
+    if (typeof day !== 'string' || !ISO_DAY.test(day)) {
+      throw new HkexError('upstream-error', `港交所 ${market} 的交易日不是 YYYY-MM-DD（${String(day)}）。`);
+    }
+    if (date !== undefined && date !== day) {
+      throw new HkexError('upstream-error', `港交所同一天里出现了两个交易日：${date} 与 ${day}。`);
+    }
+    date = day;
+
+    const content: unknown = entry['content'];
+    if (!Array.isArray(content)) {
+      throw new HkexError('upstream-error', `港交所 ${market} 的 content 不是数组。`);
+    }
+    let summary: Record<string, string> | undefined;
+    let active: SouthboundActiveStock[] | undefined;
+    for (const item of content) {
+      if (!isFields(item)) {
+        throw new HkexError('upstream-error', `港交所 ${market} 的内容块不是对象。`);
+      }
+      const table: unknown = item['table'];
+      if (!isFields(table)) {
+        throw new HkexError('upstream-error', `港交所 ${market} 的内容块没有 table。`);
+      }
+      const headers = headersOf(table);
+      if (headers === undefined) {
+        throw new HkexError('upstream-error', `港交所 ${market} 的表没有表头。`);
+      }
+      if (sameHeaders(headers, SOUTHBOUND_SUMMARY_HEADER)) {
+        summary = columnValuesOf(table, SOUTHBOUND_SUMMARY_HEADER);
+        if (summary === undefined) {
+          throw new HkexError('upstream-error', `港交所 ${market} 的成交额表行数不对，结构变了。`);
+        }
+      } else if (sameHeaders(headers, SOUTHBOUND_ACTIVE_HEADER)) {
+        active = southboundActiveRowsOf(table, market);
+        if (active === undefined) {
+          throw new HkexError('upstream-error', `港交所 ${market} 的活跃股表行形状不对，结构变了。`);
+        }
+      }
+    }
+    if (summary === undefined) {
+      throw new HkexError('upstream-error', `港交所 ${market} 的交易日缺成交额表，结构变了。`);
+    }
+
+    const million = (cell: string | undefined, what: string): number | undefined => {
+      const value = numOf(cell);
+      if (value === undefined && cell !== undefined && cell.trim() !== '' && cell.trim() !== '-') {
+        throw new HkexError('upstream-error', `港交所 ${market} 的 ${what} 不是数字。`);
+      }
+      return value === undefined ? undefined : Math.round(value * 1e6);
+    };
+    const turnover = million(summary['Total Turnover'], 'Total Turnover');
+    if (turnover === undefined) {
+      throw new HkexError('upstream-error', `港交所 ${market} 的 Total Turnover 不是数字。`);
+    }
+    const buy = million(summary['Buy Turnover'], 'Buy Turnover');
+    const sell = million(summary['Sell Turnover'], 'Sell Turnover');
+    const tradeCount = numOf(summary['Total Trade Count']);
+    const buyCount = numOf(summary['Buy Trade Count']);
+    const sellCount = numOf(summary['Sell Trade Count']);
+    const etf = million(summary['ETF Turnover'], 'ETF Turnover');
+    markets.push({
+      market,
+      turnover,
+      ...(buy === undefined ? {} : { buyTurnover: buy }),
+      ...(sell === undefined ? {} : { sellTurnover: sell }),
+      ...(tradeCount === undefined ? {} : { tradeCount }),
+      ...(buyCount === undefined ? {} : { buyTradeCount: buyCount }),
+      ...(sellCount === undefined ? {} : { sellTradeCount: sellCount }),
+      ...(etf === undefined ? {} : { etfTurnover: etf }),
     });
     if (active === undefined) {
       throw new HkexError('upstream-error', `港交所 ${market} 的交易日缺十大活跃股表，结构变了。`);

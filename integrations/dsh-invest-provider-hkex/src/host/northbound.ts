@@ -1,5 +1,9 @@
 /**
- * `hkex:northbound`：港交所每日市场统计里的北向表。
+ * `hkex:northbound` / `hkex:southbound`：港交所每日市场统计里的两张跨市场表。
+ *
+ * 两个 dataset 读**同一个日度文件**：一天四块市场（北向两块、南向两块）。分开是因为
+ * 单位不同（北向人民币、南向港元）且南向汇总多了买/卖分项 —— 合成一条序列一定会
+ * 在某个消费方那里变成「把港元当人民币」。
  *
  * 上游只有按日发布的静态文件（`data_tab_daily_YYYYMMDDc.js`），没有 API，所以
  * 「最近一个已发布的交易日」要自己往回找：默认从北京时间今天起，最多退
@@ -16,7 +20,8 @@ import {
   NORTHBOUND_DATASET,
   USER_AGENT,
 } from '../shared/northbound.ts';
-import { HkexError, parseNorthbound } from './parse.ts';
+import { HkexError, parseNorthbound, parseSouthbound } from './parse.ts';
+import { SOUTHBOUND_DATASET, type SouthboundPayload } from '../shared/southbound.ts';
 
 /** 出站面只用到 fetchJson。 */
 type Port = Pick<EgressPort, 'fetchJson'>;
@@ -48,7 +53,7 @@ export function dateOf(value: unknown): string | undefined {
   return value;
 }
 
-/** 某天的北向统计文件。 */
+/** 某天的每日市场统计文件；北向与南向都在里面。 */
 export function northboundUrl(date: string): string {
   return `${HKEX_BASE}/chi/csm/DailyStat/data_tab_daily_${date.replaceAll('-', '')}c.js`;
 }
@@ -150,5 +155,39 @@ export function hkexDatasets(
     },
   };
 
-  return [northbound];
+  const southbound: DatasetProvider = {
+    id: SOUTHBOUND_DATASET,
+    title: { zh: '港股通南向每日统计', en: 'Stock Connect southbound daily' },
+    description: {
+      zh: '港交所每日市场统计的南向表：港股通（沪/深）的成交额与买/卖分项、成交笔数、ETF 成交额与十大成交活跃股（港元）',
+      en: 'HKEX daily southbound table: Shanghai/Shenzhen Connect turnover with buy/sell split, trade counts, ETF turnover and the top-10 active stocks, in HKD',
+    },
+    minIntervalMs: MIN_INTERVAL_MS,
+    cacheTtlMs: MIN_INTERVAL_MS,
+    params: {
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省从北京时间今天往回找最近一个已发布的交易日' },
+    },
+    async read(ctx) {
+      const date = dateOf(ctx.params['date']);
+      const port = portOf(ctx.port);
+      for (const day of candidatesOf(date, now())) {
+        const text = await fetchTab(port, northboundUrl(day), '港交所南向每日统计');
+        if (text === undefined) continue;
+        const payload: SouthboundPayload | undefined = parseSouthbound(text);
+        if (payload === undefined) continue;
+        if (payload.date !== day) {
+          throw new HkexError('upstream-error', `请求 ${day} 的港交所南向统计，却拿到 ${payload.date} 的文件。`);
+        }
+        return payload;
+      }
+      throw new HkexError(
+        'not-covered',
+        date === undefined
+          ? `从北京时间今天往回 ${LOOKBACK_DAYS} 天都没有港交所的南向统计（连休，或上游尚未发布）。`
+          : `港交所 ${date} 没有南向统计：非交易日，或尚未发布。`,
+      );
+    },
+  };
+
+  return [northbound, southbound];
 }

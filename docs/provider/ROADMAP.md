@@ -46,7 +46,7 @@
 
 | 缺口 | 影响 | 落点 |
 |---|---|---|
-| 港股公告 | 有港股权限的四个包（longbridge / eastmoney.hk.stock / yahoo.hk / futu.hk）都没有 `announcements` | 新包 `provider-hkexnews` |
+| 港股公告 | 有港股权限的四个包（longbridge / eastmoney.hk.stock / yahoo.hk / futu.hk）都没有 `announcements` | 新包 `provider-hkexnews` —— **当前阻塞**（披露易要会话 Cookie，出站口没有这个面） |
 | 官方两融 / 龙虎榜备胎 | 东财 WAF 一封就成片失联，没有独立降级路径 | 扩 `sse` / `szse` |
 | 中国结算首发源 | 质押只有理杏仁（要 Token），东财是转口 | 新包 `provider-chinaclear`（待实测文件形态） |
 
@@ -91,7 +91,7 @@
 | P2 | `provider-gfex` / `provider-sge` | dataset ×3 | 广期所日行情与期权 / 上金所现货 | 官网数据接口 | 免 | 13 | **已落**（2026-12-05；四家交易所此前已落） |
 | — | 研报 PDF / 一致预期 | 动作 + dataset 字段 | A 股研究 | 东财 | — | 2 | **已落**（2026-12-05，扩 `eastmoney` 而非新包） |
 | — | `provider-hkex` / `provider-tdx` / `provider-sws` | dataset ×3 | 北向权威口径 / 全市场日线 / 申万行业变迁 | 官方文件与接口 | 免 | 1/3/6 | **已落**（2026-12-05） |
-| **P1** | `provider-hkexnews` | detail venue ×1（`announcements`）+ dataset ×1 | 港股公告 / 业绩发布日历 | 港交所披露易（HKEXnews） | 免 | 7 | **待开工**（2026-12-05 建卡；港股公告是四个港股包唯一的空面） |
+| **P1** | `provider-hkexnews` | detail venue ×1（`announcements`）+ dataset ×1 | 港股公告 / 业绩发布日历 | 港交所披露易（HKEXnews） | 免 | 7 | **阻塞**（2026-12-05 实测：`titleSearchServlet.do` 在无会话 Cookie 时恒回 `recordCnt=0`，`prefix.do` 却正常 → 它要 Akamai 会话；`EgressPort` 读不到响应头、也没有 cookie 罐。要么先给核心加 cookie 面，要么改用别的港股公告源） |
 | P2 | `provider-chinaclear` | dataset ×2 | 股权质押（周度）/ 新增投资者数 | 中国结算官网数据栏目 | 免 | 14 / 3 | **待实测**（文件形态可能是 xls/PDF，不是接口；条款未核） |
 | P2 | `provider-bse` | venue ×1（`quote`）或 dataset ×1 | 北交所全板 / 单票五档快照 | 北交所官网行情接口（匿名 Cookie） | 免 | 1 | **待实测**（`eastmoney.bj.stock` 已有 catalog/history，只缺官方五档） |
 | P2 | `provider-dce` | — | 大商所官方日行情 | 大连商品交易所 | 免 | 13 | **阻塞**（首页/日行情/导出全 412；大商所品种的 K 线与实时价走 `sina.futures`） |
@@ -302,7 +302,7 @@
 | 7 | `nbs` | CPI / PPI / GDP（同站「数据发布」页） | 11 | 待排期 |
 | 8 | `chinamoney` | SHIBOR、人民币中间价（同栏目 CSV） | 11 | 待排期 |
 | 9 | `pbc` | M2 / 社融存量（同一三级跳链路） | 11 | 待排期 |
-| 10 | `hkex` | 南向资金 + 每日成交额（同 DailyStat 文件族） | 3/11 | 待排期 |
+| 10 | `hkex` | 南向资金 + 每日成交额（同 DailyStat 文件族） | 3/11 | **已落**（2026-12-05，9 个用例）：`hkex:southbound`，与北向同一文件；南向港元、汇总多买/卖分项 |
 | 11 | `sse` / `szse` | 官方两融明细、官方龙虎榜 | 3/4 | 待排期；东财 WAF 被封时的唯一降级路径 |
 | 12 | `sina` | `sina:research-reports`（研报第二来源） | 2 | ⚠️ 待裁决：HTML 表格，属既有包扩口 |
 | 13 | `ths` | `ths:eps-forecast`（一致预期第二来源，GBK 页面） | 2 | ⚠️ 待裁决：东财已有一份，边际价值低 |
