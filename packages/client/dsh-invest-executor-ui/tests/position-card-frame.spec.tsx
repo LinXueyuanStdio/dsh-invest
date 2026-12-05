@@ -37,7 +37,7 @@ it('renders the position slip with side, PnL, price ladder and share', () => {
   expect(html).toContain('68,420.5');
   expect(html).toContain('3,421.03');
   expect(html).toContain('31.6%');
-  // 成本 = 均价 × |数量|，是卡面上唯一不在别处出现的量。
+  // 成本 = 开仓价 × |数量|，是卡面上唯一不在别处出现的量。
   expect(html).toContain('成本 3,420.90 USDT');
   // 模拟盘不占卡面；实盘才有风险签。
   expect(html).not.toContain('data-mode="paper"');
@@ -59,8 +59,8 @@ it('uses the executor kind for the side and draws the absolute quantity', () => 
 
 it('labels stock quantities as shares only when the provider says so', () => {
   const shares = render({ executor: { ...executor, kind: 'hk' }, quantityUnit: 'shares', position: { ...position, qty: '100' } });
-  expect(shares).toContain('>100</b><small>股</small>');
-  expect(render()).toContain('>0.05</b><small>数量</small>');
+  expect(shares).toContain('100<small>股</small>');
+  expect(render()).toContain('持仓数量');
 });
 
 it('colors PnL by the host up/down palette', () => {
@@ -98,8 +98,8 @@ it('labels amounts and prices with the settle/quote unit', () => {
   const html = render();
   expect(html).toContain('未实现盈亏 (USDT)');
   expect(html).toContain('名义价值 (USDT)');
-  expect(html).toContain('均价 (USDT)');
-  expect(html).toContain('标记 (USDT)');
+  expect(html).toContain('开仓价格 (USDT)');
+  expect(html).toContain('标记价格 (USDT)');
 });
 
 it('surfaces leverage, margin and liquidation when the venue reports them', () => {
@@ -110,7 +110,7 @@ it('surfaces leverage, margin and liquidation when the venue reports them', () =
   // 3421.03 / 20 = 171.05，按保证金口径回报率是 0.13 / 171.05。
   expect(html).toContain('保证金 (USDT)');
   expect(html).toContain('171.05');
-  expect(html).toContain('强平价 (USDT)');
+  expect(html).toContain('强平价格 (USDT)');
   expect(html).toContain('53,285.73');
   expect(html).toContain('盈亏 / 保证金');
   expect(html).toContain('+0.076%');
@@ -134,9 +134,9 @@ it('uses the inverse market units instead of the settle currency for prices', ()
   });
   expect(inverse).toContain('未实现盈亏 (BTC)');
   expect(inverse).toContain('名义价值 (USD)');
-  expect(inverse).toContain('均价 (USD)');
+  expect(inverse).toContain('开仓价格 (USD)');
   expect(inverse).toContain('保证金 (BTC)');
-  expect(inverse).toContain('强平价 (USD)');
+  expect(inverse).toContain('强平价格 (USD)');
   expect(inverse).toContain('80,000');
   // 1000 / 20 / 95000 = 0.000526 BTC。
   expect(inverse).toContain('0.000526');

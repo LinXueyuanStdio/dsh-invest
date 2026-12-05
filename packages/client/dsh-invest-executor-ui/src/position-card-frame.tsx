@@ -53,17 +53,17 @@ interface PositionCardCopy {
 
 const ZH: PositionCardCopy = {
   long: '多头', short: '空头', hold: '持有',
-  avg: '均价', mark: '标记', value: '市值', notional: '名义价值', pnl: '未实现盈亏', share: '占仓', qty: '数量', cost: '成本', shares: '股',
-  margin: '保证金', liquidation: '强平价', cross: '全仓', isolated: '逐仓',
+  avg: '开仓价格', mark: '标记价格', value: '市值', notional: '名义价值', pnl: '未实现盈亏', share: '持仓占比', qty: '持仓数量', cost: '成本', shares: '股',
+  margin: '保证金', liquidation: '强平价格', cross: '全仓', isolated: '逐仓',
   roiOnMargin: '盈亏 / 保证金', roiOnCost: '盈亏 / 成本',
-  marginHint: '按名义价值 ÷ 杠杆估算', marginHintInverse: '按名义价值 ÷ 杠杆 ÷ 标记价估算',
+  marginHint: '按名义价值 ÷ 杠杆估算', marginHintInverse: '按名义价值 ÷ 杠杆 ÷ 标记价格估算',
   close: '平仓', protect: '保护单', dash: '—',
   mode: { paper: '模拟', live: '实盘', testnet: '测试网', backtest: '回测' },
 };
 const EN: PositionCardCopy = {
   long: 'Long', short: 'Short', hold: 'Held',
-  avg: 'Avg price', mark: 'Mark', value: 'Value', notional: 'Notional', pnl: 'Unrealized PnL', share: 'Share', qty: 'Qty', cost: 'Cost', shares: 'shares',
-  margin: 'Margin', liquidation: 'Liq. price', cross: 'Cross', isolated: 'Isolated',
+  avg: 'Entry price', mark: 'Mark price', value: 'Value', notional: 'Notional', pnl: 'Unrealized PnL', share: 'Position share', qty: 'Position size', cost: 'Cost', shares: 'shares',
+  margin: 'Margin', liquidation: 'Liquidation price', cross: 'Cross', isolated: 'Isolated',
   roiOnMargin: 'PnL / margin', roiOnCost: 'PnL / cost',
   marginHint: 'Estimated as notional / leverage', marginHintInverse: 'Estimated as notional / leverage / mark',
   close: 'Close', protect: 'Protect', dash: '—',
@@ -144,9 +144,9 @@ function ModeTag({ mode, copy }: { readonly mode: string; readonly copy: Positio
  * 因为它们在同一个 dock 里相邻出现；但主角不同：订单卡回答「还会成交多少」，
  * 持仓卡回答「离成本多远、现在赚亏多少」。
  *
- * 取舍：只有盈亏用涨跌色。方向色在方向签与占仓条上（不再画左侧色条——
- * 方向标签已经说了同一件事）；均价/标记/市值保持中性，避免六个彩色数字互相打架。
- * 投影缺字段时一律画占位符，不用 0 或均价推算「看起来像真的」的数。
+ * 取舍：只有盈亏用涨跌色。方向色只在方向签上（不再画左侧色条——方向标签
+ * 已经说了同一件事）；开仓价/标记价/市值保持中性，避免彩色数字互相打架。
+ * 投影缺字段时一律画占位符，不用 0 或开仓价推算「看起来像真的」的数。
  */
 function PositionCardFrameComponent({
   t, venue, provider, executor, position, account, onAction, readOnly, canProtect, quantityUnit,
@@ -162,7 +162,6 @@ function PositionCardFrameComponent({
   const notional = numberOf(position.notional);
   const pnl = numberOf(position.unrealizedPnl);
   const cost = avg !== undefined && qty !== undefined ? avg * Math.abs(qty) : undefined;
-  const delta = avg !== undefined && mark !== undefined && avg !== 0 ? ((mark - avg) / avg) * 100 : undefined;
   const equity = numberOf(account.equity ?? undefined);
   const pnlTone = pnl === undefined ? undefined : pnlColorOf(pnl);
   const currency = account.currency === null || account.currency === '' ? undefined : account.currency;
@@ -202,10 +201,10 @@ function PositionCardFrameComponent({
   const roiBase = isPerp ? marginBasis ?? costBasis : cost;
   const roi = pnl !== undefined && roiBase !== undefined && roiBase > 0 ? (pnl / roiBase) * 100 : undefined;
   const roiOnMargin = isPerp && marginBasis !== undefined;
-  const showPerpFacts = isPerp && (margin !== undefined || liquidation !== undefined);
   const marginUnit = inverse ? settleUnit : priceUnit;
+  const qtyUnit = quantityUnit === 'shares' ? copy.shares : undefined;
   /*
-   * 占仓 = 名义价值 / 权益。反向合约的两边不同量纲（名义 USD、权益结算币），
+   * 持仓占比 = 名义价值 / 权益。反向合约的两边不同量纲（名义 USD、权益结算币），
    * 没有一个能在卡片里拿到的换算价（权益是 BTC 计价，而仓位可能是 ETH 的），
    * 所以这里只对线性/现货算；反向画占位符，不画一个假的 100%。
    */
@@ -230,10 +229,6 @@ function PositionCardFrameComponent({
         <span className="dsh-invest-executor-pos-side" data-pos-side={side}>{sideLabel(copy, side)}</span>
         <MarginTag copy={copy} leverage={isPerp ? leverage : undefined} marginMode={isPerp ? marginMode : undefined} />
         <ModeTag mode={position.mode} copy={copy} />
-        <span className="dsh-invest-executor-pos-qty" title={copy.qty}>
-          <b>{qtyText}</b>
-          <small>{quantityUnit === 'shares' ? copy.shares : copy.qty}</small>
-        </span>
       </header>
       <div className="dsh-invest-executor-pos-hero">
         <span className="dsh-invest-executor-pos-pnl">
@@ -250,39 +245,36 @@ function PositionCardFrameComponent({
           <small className="dsh-invest-executor-pos-label">{withUnit(isPerp ? copy.notional : copy.value, valueUnit)}</small>
         </span>
       </div>
-      <div className="dsh-invest-executor-pos-facts">
-        <div className="dsh-invest-executor-pos-band">
-          <div className="dsh-invest-executor-pos-cell">
-            <span className="dsh-invest-executor-pos-label">{withUnit(copy.avg, priceUnit)}</span>
-            <b title={position.avg}>{avg === undefined ? position.avg || copy.dash : formatNumberText(avg, locale)}</b>
-          </div>
-          <div className="dsh-invest-executor-pos-cell">
-            <span className="dsh-invest-executor-pos-label">{withUnit(copy.mark, priceUnit)}</span>
-            <b>{mark === undefined ? copy.dash : formatNumberText(mark, locale)}</b>
-            <span className="dsh-invest-executor-pos-delta" title={`${copy.mark} - ${copy.avg}`}>{delta === undefined ? copy.dash : percentText(delta, locale)}</span>
-          </div>
-          <div className="dsh-invest-executor-pos-cell dsh-invest-executor-pos-balance">
-            <span className="dsh-invest-executor-pos-label">{copy.share}</span>
-            <b>{ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
-            <div className="dsh-invest-executor-pos-meter" aria-hidden="true">
-              <i style={{ width: `${ratio === undefined ? 0 : ratio}%` }} />
-            </div>
-          </div>
+      <div className="dsh-invest-executor-pos-facts" data-cols={isPerp ? '3' : '2'}>
+        <div className="dsh-invest-executor-pos-cell">
+          <span className="dsh-invest-executor-pos-label">{copy.qty}</span>
+          <b>
+            {qtyText}
+            {qtyUnit === undefined ? null : <small>{qtyUnit}</small>}
+          </b>
         </div>
-        {showPerpFacts ? (
-          <div className="dsh-invest-executor-pos-extra">
-            {margin === undefined ? null : (
-              <div className="dsh-invest-executor-pos-cell" data-pos-fact="margin">
-                <span className="dsh-invest-executor-pos-label">{withUnit(copy.margin, marginUnit)}</span>
-                <b title={inverse ? copy.marginHintInverse : copy.marginHint}>{amountText(margin, locale)}</b>
-              </div>
-            )}
-            {liquidation === undefined ? null : (
-              <div className="dsh-invest-executor-pos-cell" data-pos-fact="liquidation">
-                <span className="dsh-invest-executor-pos-label">{withUnit(copy.liquidation, priceUnit)}</span>
-                <b>{formatNumberText(liquidation, locale)}</b>
-              </div>
-            )}
+        {isPerp ? (
+          <div className="dsh-invest-executor-pos-cell">
+            <span className="dsh-invest-executor-pos-label">{withUnit(copy.margin, marginUnit)}</span>
+            <b title={inverse ? copy.marginHintInverse : copy.marginHint}>{margin === undefined ? copy.dash : amountText(margin, locale)}</b>
+          </div>
+        ) : null}
+        <div className="dsh-invest-executor-pos-cell dsh-invest-executor-pos-end">
+          <span className="dsh-invest-executor-pos-label">{copy.share}</span>
+          <b>{ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
+        </div>
+        <div className="dsh-invest-executor-pos-cell">
+          <span className="dsh-invest-executor-pos-label">{withUnit(copy.avg, priceUnit)}</span>
+          <b title={position.avg}>{avg === undefined ? position.avg || copy.dash : formatNumberText(avg, locale)}</b>
+        </div>
+        <div className={isPerp ? 'dsh-invest-executor-pos-cell' : 'dsh-invest-executor-pos-cell dsh-invest-executor-pos-end'}>
+          <span className="dsh-invest-executor-pos-label">{withUnit(copy.mark, priceUnit)}</span>
+          <b>{mark === undefined ? copy.dash : formatNumberText(mark, locale)}</b>
+        </div>
+        {isPerp ? (
+          <div className="dsh-invest-executor-pos-cell dsh-invest-executor-pos-end">
+            <span className="dsh-invest-executor-pos-label">{withUnit(copy.liquidation, priceUnit)}</span>
+            <b>{liquidation === undefined ? copy.dash : formatNumberText(liquidation, locale)}</b>
           </div>
         ) : null}
       </div>
