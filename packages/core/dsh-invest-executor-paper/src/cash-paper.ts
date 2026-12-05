@@ -250,7 +250,7 @@ function priceOfTick(price: number, tick: number | undefined): number {
  * @returns `TradingExecutor` 加账本方法。
  */
 export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExecutor {
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? options.scope.now ?? (() => Date.now());
   const rules = options.rules;
   const books = new Map<string, Book>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
