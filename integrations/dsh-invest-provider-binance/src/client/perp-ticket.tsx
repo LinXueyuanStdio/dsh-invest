@@ -587,8 +587,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     ? (closeQty === undefined ? '—' : `${formatNumber(closeQty, t, 8)} ${coinUnit}`)
     : (maxNotional === undefined ? '—' : `${formatNumber(maxNotional, t, 2)} ${quoteUnit}`);
   const marginValue = orderValue === undefined
-    ? '0.00'
-    : margin === undefined ? '—' : formatNumber(margin, t, 2);
+    ? `0.00 ${quoteUnit}`
+    : margin === undefined ? '—' : `${margin.toFixed(2)} ${quoteUnit}`;
 
   return (
     <div
