@@ -29,6 +29,8 @@ interface OrderCardCopy {
   readonly filled: string;
   readonly remaining: string;
   readonly cancel: string;
+  readonly sync: string;
+  readonly amend: string;
   readonly reduceOnly: string;
   readonly leverage: string;
   readonly venueOrderId: string;
@@ -39,7 +41,7 @@ interface OrderCardCopy {
 }
 const ZH: OrderCardCopy = {
   fallback: '委托', buy: '买入', sell: '卖出', sideUnknown: '方向未知', limit: '限价', market: '市价',
-  qty: '数量', price: '价格', notional: '约合', filled: '成交', remaining: '剩余', cancel: '撤单', reduceOnly: '只减仓', leverage: '杠杆',
+  qty: '数量', price: '价格', notional: '约合', filled: '成交', remaining: '剩余', cancel: '撤单', sync: '同步', amend: '改价', reduceOnly: '只减仓', leverage: '杠杆',
   venueOrderId: '交易所委托号',
   types: {
     limit: '限价', market: '市价', 'stop-limit': '止损限价', 'stop-market': '止损市价',
@@ -54,7 +56,7 @@ const ZH: OrderCardCopy = {
 };
 const EN: OrderCardCopy = {
   fallback: 'Order', buy: 'Buy', sell: 'Sell', sideUnknown: 'Side n/a', limit: 'Limit', market: 'Market',
-  qty: 'Qty', price: 'Price', notional: 'Notional', filled: 'Filled', remaining: 'Left', cancel: 'Cancel', reduceOnly: 'Reduce only', leverage: 'Leverage',
+  qty: 'Qty', price: 'Price', notional: 'Notional', filled: 'Filled', remaining: 'Left', cancel: 'Cancel', sync: 'Sync', amend: 'Amend', reduceOnly: 'Reduce only', leverage: 'Leverage',
   venueOrderId: 'Venue order id',
   types: {
     limit: 'Limit', market: 'Market', 'stop-limit': 'Stop limit', 'stop-market': 'Stop market',
@@ -287,7 +289,11 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
         )}
         <span className="dsh-invest-executor-order-venue">{venue.name}{time === undefined ? '' : ` · ${time}`}</span>
         {onAction === undefined ? null : (
-          <button className="dsh-invest-executor-order-cancel" type="button" data-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>
+          <span className="dsh-invest-executor-order-actions">
+            <button className="dsh-invest-executor-order-amend" type="button" data-order-action="amend" onClick={() => { onAction({ kind: 'amend', order }); }}>{copy.amend}</button>
+            <button className="dsh-invest-executor-order-sync" type="button" data-order-action="sync" onClick={() => { onAction({ kind: 'sync', order }); }}>{copy.sync}</button>
+            <button className="dsh-invest-executor-order-cancel" type="button" data-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>
+          </span>
         )}
       </footer>
     </article>

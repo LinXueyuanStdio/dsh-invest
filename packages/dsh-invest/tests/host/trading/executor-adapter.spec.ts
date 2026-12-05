@@ -121,6 +121,27 @@ test('周期同步只写增量成交与终态，未变化/查不到不写成 unk
   expect(events).toHaveLength(seen);
 });
 
+test('执行器的整手/涨跌停/费用声明变成 order.place 的能力，票据不用再猜', () => {
+  const executor = adapt(legacy({
+    lotSize: 100,
+    settlementDays: 1,
+    priceLimitBps: 1_000,
+    settleCurrency: 'CNY',
+    orderTypes: ['limit', 'market'],
+    feeSchedule: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
+  }), { mode: 'paper' });
+  const place = executor.actions().find((action) => action.name === 'order.place');
+  expect(place?.capabilities).toMatchObject({
+    lotSize: 100,
+    quantityUnit: 'lot',
+    priceUnit: 'CNY',
+    settlementDays: 1,
+    priceLimitPct: { up: 10, down: 10 },
+    orderTypes: ['limit', 'market'],
+    feeSchedule: { commissionBps: 3, commissionMin: 5, stampDutyBps: 5 },
+  });
+});
+
 test('synthesizes one stable catalog and only invents cancel when the executor supports it', () => {
   const bare = adapt(legacy());
   expect(bare.actions().map((action) => action.name)).toEqual(['order.place']);

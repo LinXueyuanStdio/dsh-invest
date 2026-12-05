@@ -16,7 +16,7 @@
 import type { ExecutionFacet, HistoryFacet, MarketKey } from 'dsh-invest';
 import { marketKey } from 'dsh-invest/identity';
 import type { MarketSpec, VenueSpec } from '../shared/markets.ts';
-import { createInfowayPaperExecutor } from './paper.ts';
+import { createInfowayCnPaperExecutor, createInfowayPaperExecutor } from './paper.ts';
 
 /** 能交给模拟盘的市场族(现金、只做多);其余(perp 等)不注册执行器。 */
 const CASH_FAMILIES: ReadonlySet<string> = new Set(['stock', 'spot', 'fx']);
@@ -47,6 +47,18 @@ export function infowayExecutionFacet(spec: VenueSpec, history: HistoryFacet): E
     createIn: (mode, market, scope) => {
       const decl = tradable.find((one) => keyOf(one) === market);
       if (decl === undefined) throw new Error(`infoway 没有 ${market} 的现金市场`);
+      // A 股单独走「一手/T+1/涨跌停/费用」的现金账户引擎；其余市场保持通用口径。
+      if (spec.id === 'infoway.cn' && decl.family === 'stock') {
+        return createInfowayCnPaperExecutor({
+          scope,
+          id: `${mode}:${spec.id}:${market}`,
+          venue: spec.id,
+          marketType: market,
+          history,
+          label: spec.display,
+          now: scope.now,
+        });
+      }
       return createInfowayPaperExecutor({
         scope,
         id: `${mode}:${spec.id}:${market}`,

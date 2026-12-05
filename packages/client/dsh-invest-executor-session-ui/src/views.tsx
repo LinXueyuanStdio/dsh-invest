@@ -241,7 +241,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
  */
 const TERMINAL_ORDER_STATUSES: ReadonlySet<string> = new Set(['filled', 'canceled', 'cancelled', 'rejected', 'expired']);
 
-function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onSubmitTicket?: (call: ActionCall) => void): ReactNode {
+function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onSubmitTicket?: (call: ActionCall) => void, onAmendOrder?: (order: import('dsh-invest-executor-api').OrderView) => void): ReactNode {
   /* 挂单页的账户过滤同样在 dock 顶部；缺省（undefined）表示不过滤。 */
   const visibleAccounts = ui.orderAccountIds ?? view.accounts.map((account) => account.accountId);
   const rows = view.orders.filter((order) => visibleAccounts.includes(order.accountId)
@@ -277,24 +277,39 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
           && action.target.kind === 'executor'
           && action.target.executorId === order.executorId
           && action.target.accountId === order.accountId);
+        const syncAction = view.actions.find((action) => action.name === 'order.sync'
+          && action.available
+          && action.target.kind === 'executor'
+          && action.target.executorId === order.executorId
+          && action.target.accountId === order.accountId);
+        const submitOrderAction = (
+          fallback: typeof cancelAction,
+          intent: { readonly kind: 'cancel' | 'sync'; readonly actionName?: string; readonly args?: Readonly<Record<string, unknown>> },
+        ): void => {
+          if (onSubmitTicket === undefined || fallback === undefined || fallback.target.kind !== 'executor') return;
+          const name = intent.actionName ?? fallback.name;
+          const selected = name === fallback.name
+            ? fallback
+            : view.actions.find((entry) => entry.name === name && entry.available
+              && entry.target.kind === 'executor' && entry.target.executorId === order.executorId);
+          if (selected === undefined || selected.target.kind !== 'executor') return;
+          onSubmitTicket({
+            actionId: nextActionId(),
+            name,
+            actor: 'human',
+            admission: 'next-step',
+            target: selected.target,
+            args: intent.args ?? (intent.kind === 'cancel' ? { clientOrderId: order.clientOrderId } : {}),
+          });
+        };
         const onCancel = onSubmitTicket === undefined || cancelAction === undefined || cancelAction.target.kind !== 'executor'
           ? undefined
-          : (intent: { readonly kind: 'cancel'; readonly actionName?: string; readonly args?: Readonly<Record<string, unknown>> }) => {
-            if (intent.kind !== 'cancel') return;
-            const name = intent.actionName ?? cancelAction.name;
-            const selected = name === cancelAction.name
-              ? cancelAction
-              : view.actions.find((entry) => entry.name === name && entry.available
-                && entry.target.kind === 'executor' && entry.target.executorId === order.executorId);
-            if (selected === undefined || selected.target.kind !== 'executor') return;
-            onSubmitTicket({
-              actionId: nextActionId(),
-              name,
-              actor: 'human',
-              admission: 'next-step',
-              target: selected.target,
-              args: intent.args ?? { clientOrderId: order.clientOrderId },
-            });
+          : (intent: { readonly kind: 'cancel' | 'sync' | 'amend'; readonly actionName?: string; readonly args?: Readonly<Record<string, unknown>> }) => {
+            if (intent.kind === 'amend') {
+              onAmendOrder?.(order);
+              return;
+            }
+            submitOrderAction(intent.kind === 'sync' ? syncAction : cancelAction, intent as { readonly kind: 'cancel' | 'sync'; readonly actionName?: string; readonly args?: Readonly<Record<string, unknown>> });
           };
         if (plugin !== undefined && executor !== undefined && account !== undefined) {
           const OrderCard = plugin;
@@ -345,6 +360,7 @@ export function buildDockViews(input: {
   onSubmitTicket(call: ActionCall): void;
   readonly ticketSeed?: TicketSeed;
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
+  onAmendOrder?(order: import('dsh-invest-executor-api').OrderView): void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
@@ -463,6 +479,11 @@ export function buildDockViews(input: {
               onSubmitTicket={input.onSubmitTicket}
               loadBook={input.loadBook}
               {...(input.subscribeBook === undefined ? {} : { subscribeBook: input.subscribeBook })}
+              {...(account === undefined ? {} : {
+                ...((account.availableCash ?? account.cash) === undefined
+                  ? {}
+                  : { availableCash: account.availableCash ?? account.cash }),
+              })}
               {...(notifyInstrument === undefined ? {} : { onInstrumentChange: notifyInstrument })}
               {...(openInstrument === undefined ? {} : { onOpenInstrument: openInstrument })}
             />
@@ -480,7 +501,7 @@ export function buildDockViews(input: {
     order,
     ...(orderSubject === undefined ? {} : { orderSubject }),
     positions: positionRows(view, ui, t, input.onPositionAction),
-    orders: orderRows(view, ui, t, input.onSubmitTicket),
+    orders: orderRows(view, ui, t, input.onSubmitTicket, input.onAmendOrder),
   };
 }
 
@@ -524,7 +545,7 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
       action={action}
       instruments={instruments}
       {...(seed === undefined ? {} : { seed })}
-      {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty } })}
+      {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
       {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(action.pluginId, current, action.kind) })}
       submit={submitIntent}
       {...(loadBook === undefined ? {} : { loadBook })}
@@ -538,13 +559,14 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   );
 }
 
-function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook, onInstrumentChange, onOpenInstrument }: {
+function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbol, onSubmitTicket, loadBook, subscribeBook, onInstrumentChange, onOpenInstrument }: {
   readonly t: Translate;
   readonly model: TicketModel;
   /** `executor.marketType`；老会话没有，Ticker 会退回 `model.kind`。 */
   readonly market?: string;
   readonly positions: readonly PositionView[];
   readonly seed?: TicketSeed;
+  readonly availableCash?: string;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onSubmitTicket(call: ActionCall): void;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
@@ -593,7 +615,8 @@ function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTick
       draft={draft}
       {...(market === undefined ? {} : { market })}
       book={[]}
-      {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty } })}
+      {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
+      {...(availableCash === undefined ? {} : { availableCash })}
       {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(model.pluginId, current, model.kind) })}
       onChange={setDraft}
       onSubmit={onSubmitTicket}

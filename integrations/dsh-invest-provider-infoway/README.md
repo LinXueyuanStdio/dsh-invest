@@ -35,16 +35,18 @@ paper」的切面不带 adapter。
 |---|---|
 | 执行器 id | `paper:infoway.us:stock`、`paper:infoway.crypto:spot`、`paper:infoway.fx:fx` … |
 | 记账币 | 跟随 venue:`USD` / `HKD` / `CNY` / `JPY` / `INR` / `KRW` / `TWD` / `USDT` |
-| 撮合 | 按**本包 history 的最近一根日线**:市价按收盘价;限价只有最后一根日线的振幅穿过才成交(买:`low ≤ 限价`,卖:`high ≥ 限价`),否则拒绝 `paper-limit-not-crossed` |
-| 挂单 | **不支持**。一个数据源没有交易所侧的挂单簿,模拟盘也不假装有;`cancel` 恒为 `false` |
-| 账户 | 现金、只做多;股票按整股(`1` 股步长),加密按 `1e-6` 步长 |
-| 手续费 | 股票/外汇 `0`;加密 `10 bps`(taker) |
-| 结算 | 股票 `T+1`;外汇/加密 `T+0` |
+| 撮合 | 按**本包 history 的最近一根日线**:市价按收盘价;限价只有最后一根日线的振幅穿过才成交(买:`low ≤ 限价`,卖:`high ≥ 限价`) |
+| A 股 | `infoway.cn` 单独走 A 股规则:100 股一手、T+1、涨跌停(主板 10%/创业板科创板 20%/北交所 30%)、佣金最低 5 元、卖出印花税、过户费 |
+| 挂单 | `infoway.cn` 支持限价挂单、撤单与按新 bar 推进成交;其余市场仍**不支持**挂单(数据源没有交易所侧的挂单簿,不假装有) |
+| 账户 | 现金、只做多;A 股按整手,其他股票按整股(`1` 股步长),加密按 `1e-6` 步长 |
+| 手续费 | A 股按佣金/印花税/过户费;其余股票/外汇 `0`;加密 `10 bps`(taker) |
+| 结算 | A 股 `T+1`;其他股票 `T+1`;外汇/加密 `T+0` |
 | 永续 | `infoway.crypto` 的 `linear-usdt` / `linear-usdc` **不注册执行器** —— 这里没有保证金、资金费与强平模型,挂一个 perp 执行器会假装有 |
 
 **降级**:取不到行情(缺 Key / 限速 / 网络 / 这段没有 bar)时,按委托里的
 `referencePrice`(市价)或 `limitPrice`(限价)成交;连委托价都没有才拒绝
-(`price-required`)。这是降级路径,不是默认路径。
+(`price-required`)。这是降级路径,不是默认路径。A 股的限价单在没有 bar 时挂起,
+等下一根 bar 再按振幅判定。
 
 账本按 Executor Session 记(现金 / 持仓 / 已实现盈亏 / 手续费 / seq),通过
 `readState` / `restoreState` 交给核心写进该 Executor Session 的 `checkpoint.json`;

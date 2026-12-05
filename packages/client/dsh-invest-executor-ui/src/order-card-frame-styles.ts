@@ -233,7 +233,10 @@ const ORDER_CARD_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh-invest-executor-order-cancel {
+.dsh-invest-executor-order-actions { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
+.dsh-invest-executor-order-cancel,
+.dsh-invest-executor-order-sync,
+.dsh-invest-executor-order-amend {
   flex: none;
   height: 22px;
   padding: 0 8px;
@@ -244,12 +247,14 @@ const ORDER_CARD_CSS = `
   font-size: 9.5px;
   cursor: pointer;
 }
-.dsh-invest-executor-order-cancel:hover {
+.dsh-invest-executor-order-cancel:hover,
   border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d92d4a) 35%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d92d4a) 7%, transparent);
   color: var(--dsw-alias-state-error-primary, #d92d4a);
 }
-.dsh-invest-executor-order-cancel:focus-visible {
+.dsh-invest-executor-order-cancel:focus-visible,
+.dsh-invest-executor-order-sync:focus-visible,
+.dsh-invest-executor-order-amend:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary, #2f6fed);
   outline-offset: 1px;
 }
@@ -339,7 +344,10 @@ const ORDER_CARD_CSS = `
   .dsh-invest-executor-order-notional { grid-column: 1 / -1; justify-self: end; }
   .dsh-invest-executor-order-foot { flex-wrap: wrap; }
   .dsh-invest-executor-order-venue { margin-left: 0; order: 3; }
-  .dsh-invest-executor-order-cancel { margin-left: auto; }
+  .dsh-invest-executor-order-actions { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
+.dsh-invest-executor-order-cancel,
+.dsh-invest-executor-order-sync,
+.dsh-invest-executor-order-amend { margin-left: auto; }
 }
 @container (max-width: 420px) {
   .dsh-invest-executor-order-compact-body { flex-wrap: wrap; }

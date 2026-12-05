@@ -32,6 +32,18 @@ export type OrderIntent =
     /** provider 可覆盖动作名与参数；缺省由 session-ui 用 order.cancel + clientOrderId。 */
     readonly actionName?: string;
     readonly args?: Readonly<Record<string, unknown>>;
+  }
+  | {
+    readonly kind: 'sync';
+    readonly order: OrderView;
+    readonly actionName?: string;
+    readonly args?: Readonly<Record<string, unknown>>;
+  }
+  | {
+    readonly kind: 'amend';
+    readonly order: OrderView;
+    readonly actionName?: string;
+    readonly args?: Readonly<Record<string, unknown>>;
   };
 
 /** 从持仓带进 ticket 的种子；与 session-ui 的 TicketSeed 结构一致。 */
@@ -86,7 +98,7 @@ export interface TicketUiProps {
   readonly action: ActionView;
   readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
   readonly seed?: TicketSeed;
-  readonly position?: { readonly instrument: string; readonly qty: string };
+  readonly position?: { readonly instrument: string; readonly qty: string; readonly sellable?: string };
   readonly book?: readonly OrderBookLevel[];
   /** 首屏盘口；`market` 是 `executor.marketType`（`spot` / `linear-usdt` / `stock`…）。 */
   readonly loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;

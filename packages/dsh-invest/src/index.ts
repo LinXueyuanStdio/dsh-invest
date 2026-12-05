@@ -3564,10 +3564,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         )
         : candidates[0];
       if (picked === undefined) return undefined;
-      const bars = await reader.readSeries(picked.key, { last: 1 });
+      const bars = await reader.readSeries(picked.key, { last: 2 });
       const bar = bars.at(-1);
       if (bar === undefined) return undefined;
-      return { at: bar.eventTime, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
+      const previous = bars.at(-2);
+      return {
+        at: bar.eventTime, open: bar.open, high: bar.high, low: bar.low, close: bar.close,
+        ...(previous === undefined || !(previous.close > 0) ? {} : { prevClose: previous.close }),
+      };
     } catch {
       // 湖还没起来/读失败：对 paper 就是“没有已安装数据”，不要回退实时行情。
       return undefined;

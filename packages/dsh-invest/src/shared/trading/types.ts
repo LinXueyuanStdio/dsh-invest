@@ -442,6 +442,13 @@ export interface OrderIntentBase {
   readonly qty: number;
   readonly basis: string;
   /**
+   * 下单时的参考价（最新价/昨收）。
+   *
+   * 市价单用它兜底成交价；限价单用它做涨跌停校验 —— 限价本身不能拿来做
+   * 「相对昨收涨了多少」的分母，否则任何价格都等于 0% 波动。
+   */
+  readonly referencePrice?: number;
+  /**
    * 人读的退出计划(何时止损/止盈/离场);缺省表示这一笔没写。
    *
    * 与 `basis` 分开:开仓理由回答「为什么现在做」,退出计划回答「什么条件下不再持有」。
@@ -654,6 +661,16 @@ export interface HoldingView {
   /** 最近观察价；没有行情时等于 avgPrice。 */
   readonly markPrice: number;
   readonly notional: number;
+  /**
+   * 当前可卖数量（已扣 T+1 锁定与挂着的卖单）。
+   *
+   * 现金账户专用；衍生品不填。缺席表示这个场所不提供，不是 0。
+   */
+  readonly sellableQty?: number;
+  /** 今天买入、受 T+1 锁定、今天不能卖的数量。 */
+  readonly todayQty?: number;
+  /** 被挂着的卖单冻结的数量。 */
+  readonly frozenQty?: number;
   /** 交易所给的强平价；没有这个字段表示这个场所不提供，不是 0。 */
   readonly liquidationPrice?: number;
   /** 这个仓位当前的杠杆倍数（衍生品）。 */

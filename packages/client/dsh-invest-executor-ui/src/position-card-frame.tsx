@@ -35,6 +35,7 @@ interface PositionCardCopy {
   readonly pnl: string;
   readonly share: string;
   readonly qty: string;
+  readonly sellable: string;
   readonly cost: string;
   readonly shares: string;
   readonly margin: string;
@@ -53,7 +54,7 @@ interface PositionCardCopy {
 
 const ZH: PositionCardCopy = {
   long: '多头', short: '空头', hold: '持有',
-  avg: '开仓价格', mark: '标记价格', value: '市值', notional: '名义价值', pnl: '未实现盈亏', share: '持仓占比', qty: '持仓数量', cost: '成本', shares: '股',
+  avg: '开仓价格', mark: '标记价格', value: '市值', notional: '名义价值', pnl: '未实现盈亏', share: '持仓占比', qty: '持仓数量', sellable: '可卖', cost: '成本', shares: '股',
   margin: '保证金', liquidation: '强平价格', cross: '全仓', isolated: '逐仓',
   roiOnMargin: '盈亏 / 保证金', roiOnCost: '盈亏 / 成本',
   marginHint: '按名义价值 ÷ 杠杆估算', marginHintInverse: '按名义价值 ÷ 杠杆 ÷ 标记价格估算',
@@ -62,7 +63,7 @@ const ZH: PositionCardCopy = {
 };
 const EN: PositionCardCopy = {
   long: 'Long', short: 'Short', hold: 'Held',
-  avg: 'Entry price', mark: 'Mark price', value: 'Value', notional: 'Notional', pnl: 'Unrealized PnL', share: 'Position share', qty: 'Position size', cost: 'Cost', shares: 'shares',
+  avg: 'Entry price', mark: 'Mark price', value: 'Value', notional: 'Notional', pnl: 'Unrealized PnL', share: 'Position share', qty: 'Position size', sellable: 'Sellable', cost: 'Cost', shares: 'shares',
   margin: 'Margin', liquidation: 'Liquidation price', cross: 'Cross', isolated: 'Isolated',
   roiOnMargin: 'PnL / margin', roiOnCost: 'PnL / cost',
   marginHint: 'Estimated as notional / leverage', marginHintInverse: 'Estimated as notional / leverage / mark',
@@ -157,6 +158,7 @@ function PositionCardFrameComponent({
   const side = sideOf(position, executor.kind);
   const qty = numberOf(position.qty);
   const qtyText = qty === undefined ? position.qty : formatNumberText(Math.abs(qty), locale);
+  const sellable = numberOf(position.sellable);
   const avg = numberOf(position.avg);
   const mark = numberOf(position.mark);
   const notional = numberOf(position.notional);
@@ -253,6 +255,15 @@ function PositionCardFrameComponent({
             {qtyUnit === undefined ? null : <small>{qtyUnit}</small>}
           </b>
         </div>
+        {!isPerp && sellable !== undefined ? (
+          <div className="dsh-invest-executor-pos-cell">
+            <span className="dsh-invest-executor-pos-label">{copy.sellable}</span>
+            <b>
+              {formatNumberText(sellable, locale)}
+              {qtyUnit === undefined ? null : <small>{qtyUnit}</small>}
+            </b>
+          </div>
+        ) : null}
         {isPerp ? (
           <div className="dsh-invest-executor-pos-cell">
             <span className="dsh-invest-executor-pos-label">{withUnit(copy.margin, marginUnit)}</span>
