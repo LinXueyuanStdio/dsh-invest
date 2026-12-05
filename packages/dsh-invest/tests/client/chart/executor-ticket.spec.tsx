@@ -46,7 +46,7 @@ test('matches the live executor and mounts its provider ticket', async () => {
   const onActive = vi.fn();
   const text = (zh: string, _en: string): string => zh;
   const mounted = mount(
-    <ChartExecutorTicket text={text} api={api} locale="zh" symbol="BINANCE:BTCUSDT" onActive={onActive} />,
+    <ChartExecutorTicket text={text} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} onActive={onActive} />,
   );
   for (let i = 0; i < 8; i += 1) await flush(() => {});
   expect(posts[0]).toMatchObject({
@@ -87,7 +87,7 @@ test('takes over the chart ticket with the approval composer while an approval i
       };
     },
   } as unknown as TradingApi;
-  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" symbol="BINANCE:BTCUSDT" />);
+  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} />);
   for (let i = 0; i < 8; i += 1) await flush(() => {});
   expect(mounted.query('[data-approval-composer]')).not.toBeNull();
   await flush(() => { (mounted.query('[data-approval-action="allow"]') as HTMLButtonElement).click(); });
@@ -126,7 +126,7 @@ test('retries a failed chart approval decision in the same card', async () => {
       };
     },
   } as unknown as TradingApi;
-  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" symbol="BINANCE:BTCUSDT" />);
+  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} />);
   for (let i = 0; i < 8; i += 1) await flush(() => {});
   await flush(() => { (mounted.query('[data-approval-action="allow"]') as HTMLButtonElement).click(); });
   await flush(async () => { await Promise.resolve(); });
@@ -186,7 +186,7 @@ test('lists every matching account in a horizontal strip and switches the sessio
       };
     },
   } as unknown as TradingApi;
-  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" symbol="BINANCE:BTCUSDT" />);
+  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} />);
   for (let i = 0; i < 8; i += 1) await flush(() => {});
 
   expect(mounted.query('[data-chart-executor-accounts]')).not.toBeNull();

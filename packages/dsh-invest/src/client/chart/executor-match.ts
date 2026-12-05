@@ -1,9 +1,11 @@
 /**
  * 图表标的 → executor 的匹配。
  *
- * 图表的 ticker 是“provider 命名空间 + 交易所写法”，executor 的清单是
- * “venue + marketType + kind”。这里只做纯映射，不读网络、不建会话，方便在
- * jsdom 里直接钉住“同一个 BTCUSDT 为什么选 spot 而不是 perp”。
+ * 入参是**结构化**身份：venue + 规范市场键。不从 ticker 串猜市场 —— 现货与
+ * USDⓈ-M 常常同名（`BTCUSDT`），按形状判 market 正是「把一张现货单送进合约账户」
+ * 的来源，而图表文档里本来就有 `instrument.venue` / `instrument.market`。
+ *
+ * ticker 只在票据里当默认标的，最终由执行器自己报的 instrument 清单校验。
  *
  * @module dsh-invest/client/chart/executor-match
  */
@@ -12,63 +14,19 @@ import { marketOfKey } from '../../shared/invest/identity.ts';
 import type { TradingAccount } from '../../shared/trading/index.ts';
 import type { ExecutorInfo } from '../trading-api.ts';
 
+/** 一个可点的执行器；live/testnet 必须带账户，paper 自己就是账户。 */
 export interface ExecutorMatch {
   readonly executor: ExecutorInfo;
-  /** live/testnet 必须带账户；paper 自己就是账户。 */
+  /** live/testnet 必须带账户；paper 没有独立账户。 */
   readonly account?: TradingAccount;
 }
 
-const QUOTE_ASSETS = ['FDUSD', 'USDT', 'USDC', 'BUSD', 'TUSD', 'DAI', 'BTC', 'ETH', 'BNB', 'USD', 'EUR', 'TRY', 'BRL', 'JPY'] as const;
-
-/** 标的里的 provider 段：`BINANCE:BTCUSDT` → `binance`。 */
-export function venueOfSymbol(symbol: string): string {
-  const at = symbol.indexOf(':');
-  return at < 0 ? '' : symbol.slice(0, at).trim().toLowerCase();
-}
-
-/** 交易用的 `BASE/QUOTE`；去掉 provider 与市场键前缀。 */
-export function instrumentOfSymbol(symbol: string): string {
-  const at = symbol.indexOf(':');
-  let raw = (at < 0 ? symbol : symbol.slice(at + 1)).trim().toUpperCase();
-  if (raw === '') return '';
-  const keyColon = raw.indexOf(':');
-  if (keyColon > 0 && marketOfKey(raw.slice(0, keyColon).toLowerCase()) !== undefined) {
-    raw = raw.slice(keyColon + 1).trim();
-  }
-  if (raw === '') return '';
-  if (raw.includes('/')) return raw;
-  if (raw.includes('-')) return raw.replaceAll('-', '/');
-  for (const quote of QUOTE_ASSETS) {
-    if (raw.length > quote.length && raw.endsWith(quote)) return `${raw.slice(0, raw.length - quote.length)}/${quote}`;
-  }
-  return raw;
-}
-
-/**
- * 图表 ticker 里的市场键（`BINANCE:inverse-btc:BTC/USD:BTC` → `inverse-btc`）。
- * 没有市场键时 undefined：`BTCUSDT` 这种写法分不出线性还是反向。
- */
-export function marketKeyOfSymbol(symbol: string): string | undefined {
-  for (const part of symbol.split(':').map((segment) => segment.trim().toLowerCase())) {
-    if (part !== '' && marketOfKey(part) !== undefined) return part;
-  }
-  return undefined;
-}
-
-/**
- * 图表 ticker 暗示的市场。市场键前缀（`inverse-btc:`）优先；没有前缀时按现货。
- *
- * 不把 `BTCUSDT` 猜成永续：Binance 的现货与永续 ticker 本来就同名，猜错会把
- * 一张现货单送进合约账户。
- */
-export function marketHintOfSymbol(symbol: string): 'spot' | 'perp' {
-  // ticker 可能是 `BINANCE:inverse-btc:BTC/USD:BTC`：venue 在前，市场键在第二段。
-  for (const part of symbol.split(':').map((segment) => segment.trim().toLowerCase())) {
-    if (part === '') continue;
-    const market = marketOfKey(part);
-    if (market !== undefined && (market.family === 'perp' || market.family === 'future' || market.family === 'option')) return 'perp';
-  }
-  return /(?:^|[:_-])perp(?:$|[:_-])/i.test(symbol) ? 'perp' : 'spot';
+/** 匹配用的标的身份。`market` 缺省表示图表没有声明市场轴（单市场 venue）。 */
+export interface ChartSubject {
+  /** venue / provider id。 */
+  readonly venue: string;
+  /** 规范市场键（`spot` / `linear-usdt` / `inverse-btc` …）。 */
+  readonly market?: string;
 }
 
 /** 执行器属于现货还是衍生品；账户条按它收窄到图表同一类市场。 */
@@ -76,6 +34,14 @@ export function executorMarketOf(executor: ExecutorInfo): 'spot' | 'perp' {
   if (executor.market === 'perp' || executor.kind === 'perp') return 'perp';
   if (executor.marketType !== undefined && marketOfKey(executor.marketType)?.family === 'perp') return 'perp';
   return 'spot';
+}
+
+/** 规范市场键 → 票据口径的 `spot` / `perp`；键不认识时 undefined（不猜）。 */
+function familyOfMarket(market: string | undefined): 'spot' | 'perp' | undefined {
+  if (market === undefined || market.trim() === '') return undefined;
+  const family = marketOfKey(market)?.family;
+  if (family === undefined) return undefined;
+  return family === 'perp' || family === 'future' || family === 'option' ? 'perp' : 'spot';
 }
 
 function modeRank(mode: string | undefined): number {
@@ -93,13 +59,17 @@ function modeRank(mode: string | undefined): number {
  *
  * @param executors - `/executors` 的清单。
  * @param accounts - 交易账户；live/testnet 必须在其中找到同 executor 的账户。
- * @param symbol - 图表 ticker。
+ * @param subject - 图表标的的 venue 与（可选的）市场键。
  * @returns 按匹配度排序的候选；空表示这张图没有可下单的执行器。
  */
-export function matchingExecutors(executors: readonly ExecutorInfo[], accounts: readonly TradingAccount[], symbol: string): readonly ExecutorMatch[] {
-  const venue = venueOfSymbol(symbol);
+export function matchingExecutors(
+  executors: readonly ExecutorInfo[],
+  accounts: readonly TradingAccount[],
+  subject: ChartSubject,
+): readonly ExecutorMatch[] {
+  const venue = subject.venue.trim().toLowerCase();
   if (venue === '') return [];
-  const hint = marketHintOfSymbol(symbol);
+  const hint = familyOfMarket(subject.market);
   const rows: Array<{ match: ExecutorMatch; rank: number }> = [];
   for (const executor of executors) {
     const mode = executor.mode ?? executor.modes[0];
@@ -108,7 +78,7 @@ export function matchingExecutors(executors: readonly ExecutorInfo[], accounts: 
     const books: readonly (TradingAccount | undefined)[] = mode === 'paper'
       ? [undefined]
       : accounts.filter((item) => item.executorId === executor.id && item.mode === mode);
-    const rank = (modeRank(mode) * 10) + (executorMarketOf(executor) === hint ? 0 : 1);
+    const rank = (modeRank(mode) * 10) + (hint === undefined || executorMarketOf(executor) === hint ? 0 : 1);
     for (const account of books) {
       rows.push({ match: { executor, ...(account === undefined ? {} : { account }) }, rank });
     }

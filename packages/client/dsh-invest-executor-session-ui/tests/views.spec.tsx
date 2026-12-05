@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { buildDockViews, pendingApprovalOf } from '../src/views.tsx';
 import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
-import { sessionView, withPendingApproval } from './helpers.ts';
+import { SPOT, sessionView, withPendingApproval } from './helpers.ts';
 
 function render(views: ReturnType<typeof buildDockViews>) {
   return renderToStaticMarkup(<>{views.order}</>);
@@ -85,4 +85,23 @@ it('shows the open-orders empty state when only filled orders remain', () => {
   const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onSubmitTicket: () => {} }).orders}</>);
   expect(html).toContain('data-orders-empty');
   expect(html).not.toContain('filled-1');
+});
+
+it('resolves a chart ticker against the executor declared instruments', () => {
+  const view = sessionView();
+  const base = { ...createSessionUiState({ executorIds: [SPOT], accountIds: ['a2'] }), collapsed: false };
+  const seed = { executorId: SPOT, instrument: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: '', nonce: 1 };
+  const seeded = renderToStaticMarkup(<>{buildDockViews({ view, ui: base, ticketSeed: seed, onSubmitTicket: () => {} }).order}</>);
+  // 清单里写的是 `BTCUSDT`；图表给的 `BTC/USDT` 归一后命中，票据必须用清单的写法。
+  expect(seeded).toContain('BTCUSDT');
+  expect(seeded).not.toContain('BTC/USDT');
+
+  // 清单非空但匹配不到时不塞一条编出来的标的（否则票据会默认选一只执行器不认识的票）。
+  const unknown = renderToStaticMarkup(<>{buildDockViews({
+    view,
+    ui: base,
+    ticketSeed: { ...seed, instrument: 'ETH/USDT' },
+    onSubmitTicket: () => {},
+  }).order}</>);
+  expect(unknown).not.toContain('ETH/USDT');
 });

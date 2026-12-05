@@ -11,6 +11,7 @@
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { TradingApi } from '../trading-api.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
 import { ChartExecutorTicket } from './executor-ticket.tsx';
 
 /** 面板语言。 */
@@ -20,6 +21,13 @@ export type OrderPanelLocale = 'zh' | 'en';
 export interface OrderPanelContext {
   /** 当前标的;Vela 在切标的后仍返回新值。 */
   readonly symbol: string;
+  /**
+   * 标的串 → 结构化身份。
+   *
+   * Vela 只给 ticker 串，图表页手里有 `knownInstruments`；把它接进来，面板与票据
+   * 就不必再从串里猜 venue/市场。
+   */
+  readonly instrumentOf?: (symbol: string) => ChartInstrument | undefined;
   readonly timeframe: string;
   /** 图表事件与当前市场;测试可以不给。 */
   readonly chart?: {
@@ -77,12 +85,22 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       root.render(createElement('p', { className: 'dsh-invest-chart-executor-ticket-status' }, text('交易服务不可用', 'Trading service unavailable')));
       return;
     }
+    const instrument = options.ctx.instrumentOf?.(symbol);
+    if (instrument === undefined) {
+      /*
+       * 没有结构化身份就不下单：从串里猜 venue/市场正是「把现货单送进合约账户」
+       * 的来源。切一次标的（或图表 ready 后）会重新 render，不是永久转圈。
+       */
+      root.render(createElement('p', { className: 'dsh-invest-chart-executor-ticket-status' },
+        text('正在读取标的身份…', 'Reading the instrument identity…')));
+      return;
+    }
     root.render(createElement(ChartExecutorTicket, {
       key: `${symbol}:${nonce}`,
       text,
       api,
       locale,
-      symbol,
+      instrument,
     }));
   };
 

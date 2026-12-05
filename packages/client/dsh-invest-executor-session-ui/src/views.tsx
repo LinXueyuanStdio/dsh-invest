@@ -42,6 +42,32 @@ export interface TicketSeed {
   readonly nonce: number;
 }
 
+/**
+ * 归一比较两份标的写法：`BTC/USDT`、`BTCUSDT`、`BTC-USD` 是同一只。
+ *
+ * 分隔符与大小写是**各 provider 自己的书写习惯**，不是身份；图表给的 ticker 与
+ * 执行器清单里的写法只要归一后相等，就选清单里的那个（票据必须提交 provider 认的写法）。
+ */
+function looseSymbolKey(symbol: string): string {
+  return symbol.replace(/[^a-z0-9]/gi, '').toUpperCase();
+}
+
+/**
+ * 在 provider 声明的清单里找图表那只标的。
+ * @param list - 执行器报的 instrument 清单。
+ * @param wanted - 图表给的 ticker。
+ * @returns 清单里的写法；没有匹配时 undefined（**不**凭空加一条）。
+ */
+function declaredInstrumentOf(list: readonly { readonly symbol: string }[], wanted: string): string | undefined {
+  const text = wanted.trim();
+  if (text === '') return undefined;
+  const exact = list.find((entry) => entry.symbol === text);
+  if (exact !== undefined) return exact.symbol;
+  const key = looseSymbolKey(text);
+  if (key === '') return undefined;
+  return list.find((entry) => looseSymbolKey(entry.symbol) === key)?.symbol;
+}
+
 export function pendingApprovalOf(view: ExecutorSessionView, ui: SessionUiState): readonly ApprovalView[] {
   return view.approvals.filter((approval) => approval.outcome === undefined && !ui.decidedApprovalIds.includes(approval.actionId));
 }
@@ -390,15 +416,25 @@ export function buildDockViews(input: {
       const instruments = capabilityInstruments.length > 0
         ? [...capabilityInstruments]
         : [...known].map((symbol) => ({ symbol }));
-      const seed = input.ticketSeed?.executorId === executorId ? input.ticketSeed : undefined;
-      if (seed !== undefined && !instruments.some((instrument) => instrument.symbol === seed.instrument)) {
-        instruments.push({ symbol: seed.instrument });
+      const rawSeed = input.ticketSeed?.executorId === executorId ? input.ticketSeed : undefined;
+      /*
+       * 图表给的 ticker 与 provider 的写法未必一样（`BTCUSDT` vs `BTC/USDT`）。按清单
+       * 归一匹配，选清单里的那个；清单非空又匹配不到时不往清单里塞一条编出来的标的
+       * —— 那正是「点进票据就选中一只执行器不认识的票」的来源。
+       */
+      let seeded = rawSeed === undefined ? undefined : declaredInstrumentOf(instruments, rawSeed.instrument);
+      if (rawSeed !== undefined && seeded === undefined && instruments.length === 0) {
+        instruments.push({ symbol: rawSeed.instrument });
+        seeded = rawSeed.instrument;
       }
+      const seed = rawSeed === undefined || seeded === undefined || seeded === rawSeed.instrument
+        ? rawSeed
+        : { ...rawSeed, instrument: seeded };
       const enriched = { ...action, capabilities: { ...action.capabilities, instruments } };
       const accountId = action.target.kind === 'executor' ? action.target.accountId : undefined;
       const executor = view.executors.find((entry) => entry.executorId === executorId);
       const account = view.accounts.find((entry) => entry.accountId === accountId);
-      const subjectInstrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
+      const subjectInstrument = seeded ?? instruments[0]?.symbol ?? '';
       orderSubject = {
         executorId,
         accountId: accountId ?? executor?.accountId ?? '',
@@ -545,7 +581,7 @@ function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTick
     if (seed === undefined) return base;
     return {
       ...base,
-      instrument: model.instruments.some((instrument) => instrument.symbol === seed.instrument) ? seed.instrument : base.instrument,
+      instrument: declaredInstrumentOf(model.instruments, seed.instrument) ?? base.instrument,
       side: seed.side,
       type: seed.type,
       qty: seed.qty,

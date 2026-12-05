@@ -1597,6 +1597,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               return { ok: false, message: describeError(error) };
             }
           },
+          instrumentOf(symbol: string) {
+            return controllerRef.current?.instrumentOf?.(symbol);
+          },
           locale() {
             return resolvedLocaleOf(localeRef.current);
           },

@@ -58,6 +58,7 @@ import { predictionPanelContribution } from './prediction-panel.ts';
 import { predictionOverlayContribution } from './prediction-overlay.ts';
 import { withSessionHeader } from '../session.ts';
 import { getShell } from '../shell.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
 import { mountOrderPanel } from './order-panel.ts';
 import { mountStockDetailPanel, type StockDetailChart } from './stock-detail-panel.ts';
 import type { DetailSection } from '../../shared/detail.ts';
@@ -140,6 +141,11 @@ export interface VelaExtensionsBridge {
    * 叠加另一只别的源的票时必须显式补一次，否则 Vela 解析不到它。
    */
   ensureProvider?(venue: string): void;
+  /**
+   * 标的串 → 结构化身份。Vela 的扩展面只给 ticker 串，页面手里有
+   * `knownInstruments`；下单面板拿到结构就不必再从串里猜 venue/市场。
+   */
+  instrumentOf?(symbol: string): ChartInstrument | undefined;
 }
 
 /** 当前页面的桥;没有页面时扩展仍可注册,只是不持久化。 */
@@ -1472,10 +1478,16 @@ export function installVelaExtensions(): void {
     maxWidth: 640,
     resizable: true,
     mount(ctx, body) {
+      const page = bridgeOf();
       const panel = mountOrderPanel({
-        ctx,
+        ctx: {
+          ...ctx,
+          ...(page?.instrumentOf === undefined
+            ? {}
+            : { instrumentOf: (symbol: string) => page.instrumentOf!(symbol) }),
+        },
         body,
-        locale: bridgeOf()?.locale() ?? 'zh',
+        locale: page?.locale() ?? 'zh',
         ...(getShell()?.trading === undefined ? {} : { api: getShell()!.trading }),
       });
       return {

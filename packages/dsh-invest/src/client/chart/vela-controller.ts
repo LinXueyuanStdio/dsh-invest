@@ -1963,6 +1963,19 @@ export function createVelaController(
       applySymbol(symbol, instrument);
     },
 
+    /**
+     * 标的串 → 结构化身份。
+     *
+     * Vela 的扩展面（下单面板、脚本、侧栏）只拿到串；这里先查文档里登记过的
+     * `knownInstruments`，没有再走规范解析器。它是本控制器**唯一**拆串的出口，
+     * 下游拿到的是结构，不必各自再拆。
+     * @param symbol - Vela 的标的串。
+     * @returns 结构化身份；写法不认识时 undefined。
+     */
+    instrumentOf(symbol: string): ChartInstrument | undefined {
+      return knownInstruments.get(symbol) ?? instrumentOfText(symbol);
+    },
+
     openSymbolSearch(query?: string, context?: SymbolSearchContext, pick?: ChartSymbolSearchPick) {
       symbolSearchOpen?.(query, context, pick);
     },
