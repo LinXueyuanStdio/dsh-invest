@@ -181,6 +181,7 @@ export interface SymbolCatalogRow {
   readonly ticker: string;
   readonly description?: string;
   readonly type?: string;
+  readonly assetClass?: string;
   readonly base?: string;
   readonly quote?: string;
   readonly name?: string;
@@ -444,37 +445,45 @@ interface CategoryMark {
 /**
  * 从目录行推类别。
  *
- * 只读 `sourceAssetClass` 与 `market` —— 两者都是目录投影里的字段。不再从
- * ticker 后缀（`.HK`/`.SS`）、6 位码或 venue id 白名单猜：那会把「展示徽标」
- * 变成第二套身份判据。
+ * 资产类别先看 `sourceAssetClass` / `type`；股票的地区交给 `regionOfEntry` ——
+ * 与结果分页、跨源聚合同一个判据。目录里的市场键对股票一律是通用的 `stock`，
+ * 直接拿它拼标记会得到「ST」（那是 A 股的特别处理标识，不是地区）。
  */
-export function categoryMarkOf(entry: SymbolSearchEntry): CategoryMark {
-  const asset = (entry.sourceAssetClass ?? '').toLowerCase();
+export function categoryMarkOf(entry: SymbolSearchEntry, source?: SymbolSourceInfo): CategoryMark {
+  const asset = (entry.sourceAssetClass ?? entry.type ?? '').toLowerCase();
   const market = (entry.market ?? '').toLowerCase();
   if (asset === 'etf' || asset === 'fund') return { key: 'etf', label: 'ETF' };
   if (asset === 'crypto' || market === 'crypto') return { key: 'crypto', label: 'C' };
-  if (asset === 'future' || asset === 'option') return { key: 'future', label: 'F' };
-  if (asset === 'fx') return { key: 'fx', label: 'FX' };
+  if (asset === 'future' || asset === 'futures' || asset === 'option') return { key: 'future', label: 'F' };
+  if (asset === 'fx' || asset === 'forex') return { key: 'fx', label: 'FX' };
   if (asset === 'prediction') return { key: 'prediction', label: 'P' };
   if (asset === 'index') return { key: 'index', label: 'I' };
   if (asset === 'bond' || asset === 'convertible') return { key: 'bond', label: 'B' };
-  const marketMark = market.toUpperCase();
-  if (/^(cn|a|ashare|a-share|sh|sz|sse|szse|bj)([-_].*)?$/.test(market)) return { key: 'a-share', label: 'A' };
-  if (marketMark.startsWith('HK')) return { key: 'hk', label: 'HK' };
-  if (marketMark.startsWith('US') || marketMark === 'NASDAQ' || marketMark === 'NYSE') return { key: 'us', label: 'US' };
-  if (marketMark.startsWith('JP') || marketMark === 'TSE') return { key: 'jp', label: 'JP' };
-  if (marketMark.startsWith('KR') || marketMark === 'KRX') return { key: 'kr', label: 'KR' };
-  if (marketMark.startsWith('TW') || marketMark === 'TWSE') return { key: 'tw', label: 'TW' };
-  if (marketMark.startsWith('IN') || marketMark === 'NSE') return { key: 'in', label: 'IN' };
-  if (asset === 'equity' || asset === 'stock') {
-    return marketMark === '' ? { key: 'equity', label: 'STK' } : { key: `equity-${marketMark}`, label: marketMark.slice(0, 2) };
-  }
+  const region = regionOfEntry(entry, source);
+  if (region === 'cn') return { key: 'a-share', label: 'A' };
+  if (region === 'hk') return { key: 'hk', label: 'HK' };
+  if (region === 'us') return { key: 'us', label: 'US' };
+  if (region === 'hkUs') return { key: 'hk-us', label: 'HK/US' };
+  if (region === 'jp') return { key: 'jp', label: 'JP' };
+  if (region === 'kr') return { key: 'kr', label: 'KR' };
+  if (region === 'tw') return { key: 'tw', label: 'TW' };
+  if (region === 'in') return { key: 'in', label: 'IN' };
+  if (region === 'sg') return { key: 'sg', label: 'SG' };
+  if (region === 'etf' || region === 'fund') return { key: 'etf', label: 'ETF' };
+  if (region === 'crypto') return { key: 'crypto', label: 'C' };
+  if (region === 'futures') return { key: 'future', label: 'F' };
+  if (region === 'fx') return { key: 'fx', label: 'FX' };
+  if (region === 'prediction') return { key: 'prediction', label: 'P' };
+  if (region === 'index') return { key: 'index', label: 'I' };
+  if (region === 'bond') return { key: 'bond', label: 'B' };
+  if (asset === 'equity' || asset === 'stock') return { key: 'equity', label: 'STK' };
   return { key: 'other', label: '?' };
 }
 
 /** 资产图标(真实 logo 资源未随包分发时的稳定替代)。 */
-function AssetMark({ entry, base, size = 28, iconFor }: {
+function AssetMark({ entry, source, base, size = 28, iconFor }: {
   entry?: SymbolSearchEntry;
+  source?: SymbolSourceInfo;
   base?: string;
   size?: number;
   iconFor?: (base: string) => string | undefined;
@@ -491,7 +500,9 @@ function AssetMark({ entry, base, size = 28, iconFor }: {
       />
     );
   }
-  const mark = entry === undefined ? { key: 'other', label: key.slice(0, 1).toUpperCase() || '?' } : categoryMarkOf(entry);
+  const mark = entry === undefined
+    ? { key: 'other', label: key.slice(0, 1).toUpperCase() || '?' }
+    : categoryMarkOf(entry, source);
   const glyphSize = size * (mark.label.length >= 3 ? 0.3 : mark.label.length === 2 ? 0.38 : 0.48);
   return (
     <span
@@ -670,6 +681,7 @@ function entryOf(
     readonly ticker: string;
     readonly market?: string;
     readonly type?: string;
+    readonly assetClass?: string;
     readonly description?: string;
     readonly base?: string;
     readonly quote?: string;
@@ -688,6 +700,8 @@ function entryOf(
     : paired && pairBase !== '' ? pairBase : row.ticker;
   const quote = row.quote !== undefined ? row.quote.trim() : paired ? pairQuote : '';
   const name = row.name?.trim();
+  const rowAssetClass = row.assetClass?.trim();
+  const assetClass = rowAssetClass !== undefined && rowAssetClass !== '' ? rowAssetClass : source.assetClass;
   return {
     instrumentId: `${source.id}:${row.ticker}`,
     venue: source.id,
@@ -695,7 +709,7 @@ function entryOf(
     ...(row.market === undefined ? {} : { market: row.market }),
     ...(row.type === undefined || row.type.trim() === '' ? {} : { type: row.type.trim() }),
     venueLabel: sourceLabelOf(source, locale),
-    ...(source.assetClass === undefined ? {} : { sourceAssetClass: source.assetClass }),
+    ...(assetClass === undefined ? {} : { sourceAssetClass: assetClass }),
     ...(source.marketType === undefined ? {} : { sourceMarketType: source.marketType }),
     ticker: row.ticker,
     base,
@@ -2032,7 +2046,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                           onChange={() => symbol.eventId === undefined ? toggleSymbol(symbol) : toggleEvent(symbol)}
                         />
                       )}
-                      <AssetMark entry={primary} iconFor={props.iconFor} />
+                      <AssetMark entry={primary} source={sourceById.get(primary.venue)} iconFor={props.iconFor} />
                       <span className="dsh-invest-watchlist-add-name">
                         <strong>{displayNameOf(symbol)}</strong>
                         <small>
@@ -2090,7 +2104,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             ) : (
               <>
                 <header className="dsh-invest-watchlist-add-detail-head">
-                  <AssetMark entry={primaryOf(focusedSymbol)} base={focusedSymbol.base} size={44} iconFor={props.iconFor} />
+                  <AssetMark entry={primaryOf(focusedSymbol)} source={sourceById.get(primaryOf(focusedSymbol)?.venue ?? '')} base={focusedSymbol.base} size={44} iconFor={props.iconFor} />
                   <span>
                     <strong>{displayNameOf(focusedSymbol)}</strong>
                     <small>

@@ -18862,10 +18862,12 @@ const CSS = `
 .dsh-invest-watchlist-asset-icon.mark-a-share { background: #b23a48; }
 .dsh-invest-watchlist-asset-icon.mark-hk { background: #7f3fbf; }
 .dsh-invest-watchlist-asset-icon.mark-us { background: #2c5f9e; }
+.dsh-invest-watchlist-asset-icon.mark-hk-us { background: #6a4f9e; }
 .dsh-invest-watchlist-asset-icon.mark-jp { background: #9b3b3b; }
 .dsh-invest-watchlist-asset-icon.mark-kr { background: #2f6f6a; }
 .dsh-invest-watchlist-asset-icon.mark-tw { background: #466b8a; }
 .dsh-invest-watchlist-asset-icon.mark-in { background: #a5642a; }
+.dsh-invest-watchlist-asset-icon.mark-sg { background: #2f6f6a; }
 .dsh-invest-watchlist-asset-icon.mark-etf { background: #0f8f7a; }
 .dsh-invest-watchlist-asset-icon.mark-crypto { background: #d9822b; }
 .dsh-invest-watchlist-asset-icon.mark-future { background: #8a5a2b; }

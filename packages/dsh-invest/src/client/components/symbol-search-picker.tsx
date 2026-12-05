@@ -64,6 +64,7 @@ function rowOf(row: SymbolSearchPickerRow): SymbolCatalogRow {
     ...(row.name === undefined ? {} : { name: row.name }),
     ...(row.description === undefined ? {} : { description: row.description }),
     ...(row.type === undefined ? {} : { type: row.type }),
+    ...(row.assetClass === undefined ? {} : { assetClass: row.assetClass }),
     ...(row.market === undefined ? {} : { market: row.market }),
     ...(row.base === undefined ? {} : { base: row.base }),
     ...(row.quote === undefined ? {} : { quote: row.quote }),
