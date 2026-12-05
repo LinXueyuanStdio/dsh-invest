@@ -428,6 +428,72 @@ describe('Binance paper 执行器', () => {
     });
   });
 
+  it('权益低于维持保证金时强制平仓，并返回可去重的 effect', async () => {
+    let price = 60_000;
+    const clock = { value: T0 };
+    const data = { bars: { BTCUSDT: bar(price) } };
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: {
+        ...scope(data),
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return bar(price); },
+          async funding() { return []; },
+        },
+      },
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => clock.value,
+      fundingCheckMs: 0, maintenanceMarginBps: 50, liquidationFeeBps: 125,
+    });
+    const opened = account({ balance: 10_000 });
+    await ex.place(intent({ qty: 1, leverage: 10 }), opened);
+    // 挂一张不会被触发的单，强平应把它撤掉。
+    await ex.place(intent({ clientOrderId: 'rest', type: 'limit', limitPrice: 40_000 }), opened);
+
+    clock.value += HOUR;
+    price = 50_000;
+    const effects = await ex.advance(opened, 'r1', { acknowledged: [] });
+    expect(effects).toHaveLength(1);
+    expect(effects[0]).toMatchObject({
+      kind: 'liquidation', instrumentId: 'BTC/USDT:USDT', side: 'sell', qty: 1, price: 50_000,
+      currency: 'USDT', reason: 'maintenance-margin', canceledOrderIds: ['rest'],
+    });
+    expect(await ex.openOrders(opened)).toEqual([]);
+    const snapshot = await ex.snapshotExecutorSession(opened, 'r1');
+    expect(snapshot.positions).toEqual([]);
+    expect(snapshot.cash).toBe(0);
+    // 重复调用 + ack 后不再返回。
+    expect(await ex.advance(opened, 'r1', { acknowledged: [effects[0]!.effectId] })).toEqual([]);
+    await expectExecutionFailure(ex.place(intent({ clientOrderId: 'after', qty: 1 }), opened), 'rejected', 'liquidated');
+  });
+
+  it('effect 随 checkpoint 往返，重放用同一个 id', async () => {
+    let price = 60_000;
+    const clock = { value: T0 };
+    const make = () => createBinanceUsdmPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSDT: bar(price) } }),
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return bar(price); },
+          async funding() { return []; },
+        },
+      },
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => clock.value,
+      fundingCheckMs: 0, maintenanceMarginBps: 50, liquidationFeeBps: 125,
+    });
+    const first = make();
+    const opened = account({ balance: 10_000 });
+    await first.place(intent({ qty: 1, leverage: 10 }), opened);
+    clock.value += HOUR;
+    price = 50_000;
+    const before = await first.advance(opened, 'r1', { acknowledged: [] });
+    const state = first.readState('r1');
+    const second = make();
+    second.restoreState('r1', state);
+    const after = await second.advance(opened, 'r1', { acknowledged: [] });
+    expect(after[0]?.effectId).toBe(before[0]?.effectId);
+  });
+
   it('单持仓给出强平价；多持仓不给聚合值', async () => {
     const options = {
       scope: scope({ bars: { BTCUSDT: bar(60_000) } }),

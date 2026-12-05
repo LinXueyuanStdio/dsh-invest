@@ -9,7 +9,7 @@
  */
 
 import type { LocalizedText } from '../../shared/locale.ts';
-import type { AccountState, CredentialField, ExecutionMode, OrderEntryType, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, OrderEntryType, OrderIntent, OrderSide, OrderStatusView, OrderType, HoldingView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { LiveSocket } from '../feed/live.ts';
 import type { CredentialStoreOptions, ProviderCredentials } from './credentials.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -17,6 +17,40 @@ import type { EgressFetch } from '../feed/egress.ts';
 
 /* 执行器 id 的构造与解析只有一份实现，host 半与浏览器半共用。 */
 export { executorIdOf, modeOfExecutorId } from '../../shared/trading/executor-id.ts';
+
+/**
+ * 执行器自己完成、但**不是用户动作**引起的账户事件。
+ *
+ * 第一个成员是强制平仓；以后 ADL/到期结算可以加到同一个判别联合里，核心只按
+ * `kind` 分派。金额单位由 `currency` 标明（USDⓈ-M 是 USDT，COIN-M 是币）。
+ */
+export interface TradingEffectLiquidation {
+  readonly kind: 'liquidation';
+  /** 稳定 id，也是合成订单的 `clientOrderId`；同一笔持仓重放时不变。 */
+  readonly effectId: string;
+  readonly accountId: string;
+  readonly instrumentId: string;
+  readonly side: OrderSide;
+  readonly qty: number;
+  readonly price: number;
+  /** 合约面名义；COIN-M 是 USD，USDⓈ-M 是 USDT。 */
+  readonly notional: number;
+  readonly currency: string;
+  readonly feeNotional?: number;
+  readonly at: number;
+  readonly reason: 'maintenance-margin' | 'adl' | 'settlement';
+  /** 强平同时撤掉的挂单 id；适配器据此写 `order/canceled`。 */
+  readonly canceledOrderIds?: readonly string[];
+  readonly detail: {
+    readonly markPrice: number;
+    readonly equity: number;
+    readonly maintenanceMargin: number;
+    readonly liquidationPrice?: number;
+    readonly badDebt?: number;
+  };
+}
+
+export type TradingEffect = TradingEffectLiquidation;
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
@@ -173,6 +207,18 @@ export interface TradingExecutor {
    * 实现方负责重连；这里不要求调用方兜住网络错误。
    */
   watch?(account: TradingAccount, onEvent: (event: ExecutorAccountEvent) => void): () => void;
+  /**
+   * 可选：让执行器推进自己的账本（估值、资金费、维持保证金检查），返回本次发生的
+   * **非用户动作**账户事件。核心只负责把它们写进 journal。
+   *
+   * `acknowledged` 是宿主已经写进 journal 的 effect id；执行器据此清掉待发队列。
+   * 只有 paper 执行器实现；live/testnet 由交易所侧事件另行处理。
+   */
+  advance?(
+    account: TradingAccount,
+    executorSessionId: string,
+    input: { readonly acknowledged: readonly string[] },
+  ): Promise<readonly TradingEffect[]>;
 }
 
 /**
