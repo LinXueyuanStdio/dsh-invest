@@ -325,13 +325,15 @@ export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteRow
       const id = quoteRowId(venue, position.instrumentId);
       if (rows.has(id)) continue;
       /*
-       * 不发 `ticker`：宿主在 wire 入口按 `id` 拆一次，`BTC/USDT:USDT` 的结算段
-       * 会原样留下。子插件 value-import 核心的解析器会把核心打进自己的 bundle，
-       * 所以这里只给结构字段。
+       * `ticker` 是组合帧自带的源侧写法；和 `id` 一起发，宿主就不必再从 `id`
+       * 拆一次（`BTC/USDT:USDT` 的结算段才不会丢）。
        */
       rows.set(id, {
         id,
         venue,
+        ...(position.ticker === undefined || position.ticker.trim() === ''
+          ? {}
+          : { ticker: position.ticker.trim() }),
         ...(market === undefined ? {} : { market }),
       });
     }
