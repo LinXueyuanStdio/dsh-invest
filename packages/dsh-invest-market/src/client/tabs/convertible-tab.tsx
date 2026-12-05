@@ -64,10 +64,10 @@ function ConvertibleRows(props: {
             : {
               openLabel: t('instrument.open', { name: row.name }),
               onOpen: () => {
-                const instrumentId = convertibleInstrumentOf(row.code);
-                if (instrumentId === undefined) return;
+                const target = convertibleInstrumentOf(row.code);
+                if (target === undefined) return;
                 onOpenInstrument({
-                  instrumentId,
+                  ...target,
                   template: 'market:bond',
                   name: row.name,
                   price: row.price,

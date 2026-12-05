@@ -227,6 +227,8 @@ export function AShareTab(props: MarketTabProps): ReactNode {
                             // 腾讯的指数 K 线（fqkline）对 sh000001 / sz399001 都可用；
                             // 东财 push2his 在部分网络下会 socket hang up，指数页就没图。
                             instrumentId: `tencent.index:${ticker}`,
+                            venue: 'tencent.index',
+                            ticker,
                             template: 'index',
                             assetClass: 'index',
                             name: t(`index.${id}`),

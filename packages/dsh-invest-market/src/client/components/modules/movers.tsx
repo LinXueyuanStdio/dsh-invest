@@ -59,6 +59,8 @@ export function MoverList(props: {
               onOpen: () => {
                 onOpenInstrument({
                   instrumentId: `tencent:${row.ticker}`,
+                  venue: 'tencent',
+                  ticker: row.ticker,
                   template: 'stock',
                   name: row.name,
                   price: row.price,

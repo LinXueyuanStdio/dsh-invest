@@ -52,6 +52,9 @@ export interface ConstituentListRow {
   readonly weightPercent?: number;
   /** 能打开时是 `venue:ticker`；没有映射的行保持不可点。 */
   readonly instrumentId?: string;
+  /** 结构化身份；与 `instrumentId` 同一份，给了就不再让详情拆串。 */
+  readonly venue?: string;
+  readonly ticker?: string;
 }
 
 /** 入参。 */
@@ -119,11 +122,18 @@ export function marketLabelOfConstituent(
 export function openConstituent(
   ctx: DetailContext,
   deps: DetailTabDeps,
-  row: { readonly instrumentId: string; readonly name: string },
+  row: {
+    readonly instrumentId: string;
+    readonly name: string;
+    readonly venue?: string;
+    readonly ticker?: string;
+  },
 ): void {
   if (ctx.variant === 'page' && deps.openInstrument !== undefined) {
     deps.openInstrument({
       instrumentId: row.instrumentId,
+      ...(row.venue === undefined ? {} : { venue: row.venue }),
+      ...(row.ticker === undefined ? {} : { ticker: row.ticker }),
       name: row.name,
       // 两个 dataset 的成员都是股票；显式给模板免得详情先画一帧 default。
       template: 'stock',
@@ -131,7 +141,11 @@ export function openConstituent(
     });
     return;
   }
-  ctx.openSymbol(row.instrumentId);
+  ctx.openSymbol({
+    instrumentId: row.instrumentId,
+    ...(row.venue === undefined ? {} : { venue: row.venue }),
+    ...(row.ticker === undefined ? {} : { ticker: row.ticker }),
+  });
 }
 
 /** 一个值在本次名单里的条形长度（相对最大权重）。 */

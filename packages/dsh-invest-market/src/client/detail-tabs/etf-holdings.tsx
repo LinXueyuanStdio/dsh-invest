@@ -44,6 +44,7 @@ function listRowsOf(
         market: t('constituents.us'),
         weightPercent: row.weightPercent,
         instrumentId: FMP_TICKER.test(symbol) ? `fmp:${symbol}` : undefined,
+        ...(FMP_TICKER.test(symbol) ? { venue: 'fmp', ticker: symbol } : {}),
       };
     }
     const ticker = tickerOfConstituent(row);
@@ -54,6 +55,7 @@ function listRowsOf(
       market: marketLabelOfConstituent(row, t),
       weightPercent: row.weightPercent,
       instrumentId: ticker === undefined ? undefined : `tencent:${ticker}`,
+      ...(ticker === undefined ? {} : { venue: 'tencent', ticker }),
     };
   });
 }

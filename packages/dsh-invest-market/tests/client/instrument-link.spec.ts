@@ -10,6 +10,7 @@ import {
   aShareParamsOf,
   etfInstrumentOf,
   futuresInstrumentOf,
+  globalIdOf,
   indexCodeOfInstrument,
   lixingerCompanyOf,
   optionUnderlyingOf,
@@ -44,11 +45,46 @@ describe('worldIndexIdOf', () => {
     expect(worldIndexIdOf('eastmoney.world:FCHI')).toBe('cac');
   });
 
-  it('世界指数 target：腾讯六个 + 东财四个都走有图模板', () => {
-    expect(worldIndexTargetOf('hsi')).toEqual({ instrumentId: 'tencent.index.world:hkHSI', template: 'market:index' });
-    expect(worldIndexTargetOf('nikkei')).toEqual({ instrumentId: 'eastmoney.world:N225', template: 'market:index' });
-    expect(worldIndexTargetOf('dax')).toEqual({ instrumentId: 'eastmoney.world:GDAXI', template: 'market:index' });
+  it('世界指数 target：腾讯六个 + 东财四个都走有图模板，并带结构', () => {
+    expect(worldIndexTargetOf('hsi')).toEqual({
+      instrumentId: 'tencent.index.world:hkHSI',
+      venue: 'tencent.index.world',
+      ticker: 'hkHSI',
+      template: 'market:index',
+    });
+    expect(worldIndexTargetOf('nikkei')).toEqual({
+      instrumentId: 'eastmoney.world:N225',
+      venue: 'eastmoney.world',
+      ticker: 'N225',
+      template: 'market:index',
+    });
+    expect(worldIndexTargetOf('dax')).toEqual({
+      instrumentId: 'eastmoney.world:GDAXI',
+      venue: 'eastmoney.world',
+      ticker: 'GDAXI',
+      template: 'market:index',
+    });
+    // 兜底那支的数据集 id 在 ticker 里，没有干净结构，只给 id。
     expect(worldIndexTargetOf('unknown')).toEqual({ instrumentId: 'sina:world-indices:unknown', template: 'market:quote' });
+  });
+
+  it('结构化的 target 不再拆 id', () => {
+    expect(worldIndexIdOf({
+      instrumentId: 'tencent.index.world:hkHSI',
+      venue: 'tencent.index.world',
+      ticker: 'hkHSI',
+    })).toBe('hsi');
+    expect(worldIndexIdOf({
+      instrumentId: 'eastmoney.world:N225',
+      venue: 'eastmoney.world',
+      ticker: 'N225',
+    })).toBe('nikkei');
+    expect(worldIndexIdOf({
+      instrumentId: 'sina:world-indices:hsi',
+      venue: 'sina',
+      ticker: 'world-indices:hsi',
+    })).toBe('hsi');
+    expect(worldIndexIdOf({ instrumentId: 'sina:hk:00700', venue: 'sina', ticker: 'hk:00700' })).toBeUndefined();
   });
 
   it('其它 venue 不是全球指数', () => {
@@ -75,10 +111,10 @@ describe('结构化 target 的详情 helper', () => {
 
 describe('etfInstrumentOf', () => {
   it('沪市 ETF 走 tencent:sh，深市走 tencent:sz（图表用腾讯）', () => {
-    expect(etfInstrumentOf('510300')).toBe('tencent:sh510300');
-    expect(etfInstrumentOf('588000')).toBe('tencent:sh588000');
-    expect(etfInstrumentOf('159915')).toBe('tencent:sz159915');
-    expect(etfInstrumentOf('161226')).toBe('tencent:sz161226');
+    expect(etfInstrumentOf('510300')).toEqual({ instrumentId: 'tencent:sh510300', venue: 'tencent', ticker: 'sh510300' });
+    expect(etfInstrumentOf('588000')).toEqual({ instrumentId: 'tencent:sh588000', venue: 'tencent', ticker: 'sh588000' });
+    expect(etfInstrumentOf('159915')).toEqual({ instrumentId: 'tencent:sz159915', venue: 'tencent', ticker: 'sz159915' });
+    expect(etfInstrumentOf('161226')).toEqual({ instrumentId: 'tencent:sz161226', venue: 'tencent', ticker: 'sz161226' });
   });
 
   it('不是 6 位代码时 undefined', () => {
@@ -89,14 +125,17 @@ describe('etfInstrumentOf', () => {
 
 describe('期货与可转债的 venue', () => {
   it('期货/贵金属统一走 sina.futures', () => {
-    expect(futuresInstrumentOf('if')).toBe('sina.futures:if');
-    expect(futuresInstrumentOf('gc')).toBe('sina.futures:gc');
+    expect(futuresInstrumentOf('if')).toEqual({ instrumentId: 'sina.futures:if', venue: 'sina.futures', ticker: 'if' });
+    expect(futuresInstrumentOf('gc')).toEqual({ instrumentId: 'sina.futures:gc', venue: 'sina.futures', ticker: 'gc' });
   });
 
   it('转债按沪深分段进东财股票 venue', () => {
-    expect(convertibleInstrumentOf('111012')).toBe('eastmoney.sh.stock:111012');
-    expect(convertibleInstrumentOf('118075')).toBe('eastmoney.sh.stock:118075');
-    expect(convertibleInstrumentOf('123275')).toBe('eastmoney.sz.stock:123275');
+    expect(convertibleInstrumentOf('111012'))
+      .toEqual({ instrumentId: 'eastmoney.sh.stock:111012', venue: 'eastmoney.sh.stock', ticker: '111012' });
+    expect(convertibleInstrumentOf('118075'))
+      .toEqual({ instrumentId: 'eastmoney.sh.stock:118075', venue: 'eastmoney.sh.stock', ticker: '118075' });
+    expect(convertibleInstrumentOf('123275'))
+      .toEqual({ instrumentId: 'eastmoney.sz.stock:123275', venue: 'eastmoney.sz.stock', ticker: '123275' });
     expect(convertibleInstrumentOf('600519')).toBeUndefined();
     expect(convertibleInstrumentOf('510300')).toBeUndefined();
   });
@@ -110,5 +149,17 @@ describe('详情 tab 的归属', () => {
     expect(when({ target: { instrumentId: 'sina:world-indices:nikkei' } })).toBe(true);
     expect(when({ target: { instrumentId: 'tencent.index:hkHSI' } })).toBe(true);
     expect(when({ target: { instrumentId: 'sina:hk:00700' } })).toBe(false);
+  });
+});
+
+describe('globalIdOf', () => {
+  it('有结构时直接用 ticker', () => {
+    expect(globalIdOf({ instrumentId: 'sina-global:gold', venue: 'sina-global', ticker: 'gold' })).toBe('gold');
+    expect(globalIdOf({ instrumentId: 'fmp:stock:AAPL', venue: 'fmp', ticker: 'AAPL' })).toBeUndefined();
+  });
+
+  it('旧页面栈的串仍能读', () => {
+    expect(globalIdOf('sina-global:gold')).toBe('gold');
+    expect(globalIdOf('sina:world-indices:hsi')).toBeUndefined();
   });
 });

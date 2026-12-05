@@ -135,7 +135,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                 : {
                   onOpen: (id, quote) => {
                     open({
-                      instrumentId: futuresInstrumentOf(id),
+                      ...futuresInstrumentOf(id),
                       template: 'market:index',
                       name: t(`quote.${id}` as DictKey),
                       price: quote.price,

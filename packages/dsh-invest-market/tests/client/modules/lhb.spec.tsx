@@ -74,6 +74,6 @@ describe('LhbBoard', () => {
     mounted = mountLhb({ onOpenInstrument: open });
     const first = mounted.query('.dsh-invest-market-limit-up-row') as HTMLElement | null;
     await flush(() => { first?.click(); });
-    expect(open).toHaveBeenCalledWith({ instrumentId: 'tencent:600212', template: 'stock', name: '绿能慧充' });
+    expect(open).toHaveBeenCalledWith({ instrumentId: 'tencent:600212', venue: 'tencent', ticker: '600212', template: 'stock', name: '绿能慧充' });
   });
 });
