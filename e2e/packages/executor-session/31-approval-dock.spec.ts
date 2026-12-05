@@ -10,10 +10,8 @@
  * （票据选标的那一步），不碰 `/executor-sessions/*` 的任何响应。
  */
 import { expect, test, type Page } from '@playwright/test';
-import {
-  attachStrategy, createExecutorSession, createStrategy, openManualOrder, openTrading,
-  startExecutorSession, unique,
-} from '../../support/trading.ts';
+import { openManualOrder, openTrading, unique } from '../../support/trading.ts';
+import { createStrategyViaWizard, startPaperRun } from '../../journey/helpers.ts';
 
 test.describe.configure({ retries: 0 });
 
@@ -33,13 +31,9 @@ test.describe('US-42 待审批接管 composer 与 dock', () => {
     }));
 
     await openTrading(page);
-    const strategy = await createStrategy(page, unique('e2e-approval-dock'), 'E2E Approval Dock');
-    await attachStrategy(page, strategy);
-    await createExecutorSession(
-      page, 'E2E Approval Dock Session', 'human-approval',
-      { executorId: 'paper:binance:spot', cash: '10000' }, strategy,
-    );
-    await startExecutorSession(page);
+    const name = `E2E Approval Dock ${unique('e2e-approval-dock')}`;
+    await createStrategyViaWizard(page, name);
+    await startPaperRun(page, name, { riskRuleId: 'human-approval' });
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
 

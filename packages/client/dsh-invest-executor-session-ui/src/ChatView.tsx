@@ -754,9 +754,12 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   };
   const renderTurnRows = (): readonly ReactElement[] => {
     const renderedGroups = new Set<string>();
+    /* 真实投影会同时给 clock-tick 和 turn-process；一轮只留一个轮次头。 */
+    const controlTurnKeys = new Set(rows.filter((entry) => entry.kind === 'turn' && entry.turnHeader !== true && entry.turnKey !== undefined).map((entry) => entry.turnKey!));
     const elements: ReactElement[] = [];
     for (const row of annotated) {
       if (row.turnHeader === true) {
+        if (row.turnKey !== undefined && controlTurnKeys.has(row.turnKey)) continue;
         const cause = turnCauseOf(view, row.turnNumber ?? view.turns?.at(-1)?.turn) ?? row.turnCause;
         const header = (
           <ChatTurnHeader

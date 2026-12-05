@@ -80,6 +80,7 @@ const ORDER_STATUS_KEY: Readonly<Record<string, string>> = {
   rejected: 'executor.order.rejected',
   expired: 'executor.order.expired',
   unknown: 'executor.order.unknown',
+  adopted: 'executor.order.adopted',
 };
 
 export function orderStatusLabel(t: Translate, status: string): string;

@@ -105,7 +105,12 @@ export function buildConversationRowSet(options: {
       const actionId = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
         ? (payload as Record<string, unknown>)['actionId']
         : undefined;
-      if (typeof actionId === 'string' && actionIds.has(actionId)) continue;
+      const verdict = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)['verdict']
+        : undefined;
+      /* 风控拒绝/提醒已画进决策卡；ask 没有独立块，保留它自己的「转人工审批」行。 */
+      if (typeof actionId === 'string' && actionIds.has(actionId)
+        && (verdict === 'deny' || verdict === 'reject' || verdict === 'block' || verdict === 'warn')) continue;
     }
     if (node.kind === 'fill' && node.events[0] !== undefined) {
       const data = node.events[0].data;

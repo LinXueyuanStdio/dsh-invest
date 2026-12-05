@@ -50,7 +50,7 @@ const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\
  * @param venue - 这个执行器的 venue（pluginId）。
  * @returns 结构化的标的；空串时 undefined。
  */
-function orderInstrumentOf(raw: string, venue: string): OrderInstrumentRef | undefined {
+export function orderInstrumentOf(raw: string, venue: string): OrderInstrumentRef | undefined {
   const text = raw.trim();
   if (text === '') return undefined;
   const local = venue.trim().toLowerCase();

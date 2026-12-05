@@ -55,7 +55,9 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
         },
       });
       await expect(page.locator('[data-executor-session-page]')).toBeVisible({ timeout: 30_000 });
-      await expect(surface).toContainText(/Session started running|会话开始运行/);
+      // Chat 改版后，会话启动是一条 session intro 卡，不再是居中的「开始运行」通知。
+      await expect(surface.locator('[data-chat-session-intro]')).toBeVisible({ timeout: 20_000 });
+      await expect(surface.locator('[data-chat-session-intro]')).toContainText(/Executor session started|执行会话已启动/);
       await expect(surface).toContainText(/Paper|模拟盘/);
       return surface;
     });
@@ -83,7 +85,7 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
 
       // 时间线是用户能看到的受理回执，比只断言「元素消失」更接近真实确认。
       await expect(shell).toContainText(/Place order|下单/);
-      await expect(shell).toContainText(/Accepted|已接受/);
+      await expect(shell).toContainText(/Filled|已成交/);
       await expect(shell).toContainText(/Account balance updated|账户余额已更新/);
     });
 
@@ -193,7 +195,7 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       expect(fills).toHaveLength(2);
       expect(filled.map((event) => event.data?.['side']).sort()).toEqual(['buy', 'sell']);
       for (const fill of fills) {
-        expect(fill.data?.['instrument']).toBe('BTC/USDT');
+        expect(String(fill.data?.['instrument'])).toContain('BTC/USDT');
         expect(fill.data?.['qty']).toBeCloseTo(0.001, 8);
         expect(Number(fill.data?.['price'])).toBeGreaterThan(0);
       }

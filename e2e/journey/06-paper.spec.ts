@@ -19,7 +19,7 @@ test.describe('US-46 纸面盘', () => {
     await createStrategyViaWizard(page, name);
     const shell = await startPaperRun(page, name);
 
-    await expect(shell).toContainText(/Session started running|会话开始运行/);
+    await expect(shell.locator('[data-chat-session-intro]')).toContainText(/Executor session started|执行会话已启动/);
     await expect(page.locator('[data-view-tab]')).toHaveCount(5);
     for (const id of ['chat', 'trade', 'history', 'fills']) {
       await expect(page.locator(`[data-view-tab="${id}"]`)).toBeVisible();

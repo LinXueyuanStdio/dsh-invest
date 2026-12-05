@@ -50,3 +50,7 @@ Status: done（10 个用例的真实 DSH e2e 仍留作可选后续；fixture e2e
 - approval → dock：`31-approval-dock.spec.ts` 用真实限价单触发人工审批，验证
   聊天入口聚焦 composer、审批期间 dock 被 composer 接管、批准后恢复。
 - 截图：`artifacts/e2e/chat-case-pairs/` 10 组 760×760 并排图，已逐张打开核对。
+- 状态图册：`e2e/packages/executor-session/ui` 69 个状态页 + 截图，
+  `artifacts/e2e/executor-session-ui/<id>.png`；审批卡走真实 provider OrderCard。
+- paper 真实路径：`06-paper` / `12-paper-trading` 全绿（建策略→会话→下单→持仓→平仓→复盘→停止→落盘）。
+- 风控白名单用结构化 `intent.instrument`（venue/market + ticker）比较，不解析 instrumentId。

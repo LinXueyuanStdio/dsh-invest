@@ -88,6 +88,13 @@ describe('createExecutorRiskGate', () => {
       .resolves.toEqual({ verdict: 'allow' });
   });
 
+  it('白名单可以只写 ticker，结构化身份由 header 的 venue 补齐', async () => {
+    await expect(gate(header('full-access', ['QQQUSDT']))(item(ORDER)))
+      .resolves.toEqual({ verdict: 'allow' });
+    await expect(gate(header('full-access', ['linear-usdt:QQQUSDT']))(item(ORDER)))
+      .resolves.toEqual({ verdict: 'allow' });
+  });
+
   it('白名单外拒单', async () => {
     const decision = await gate(header('full-access', ['BINANCE:linear-usdt:SPYUSDT']))(item(ORDER));
     expect(decision.verdict).toBe('deny');

@@ -34,7 +34,8 @@ function triggerOf(t: Translate, cause: string | undefined): string {
   if (cause === 'schedule') return t('executor.chat.turn.causeSchedule');
   if (cause === 'manual') return t('executor.chat.turn.causeManual');
   if (cause === 'error') return t('executor.chat.turn.causeError');
-  if (cause === 'restart') return t('executor.chat.turn.causeRestart');
+  if (cause === 'restart' || cause === 'restore') return t('executor.chat.turn.causeRestore');
+  if (cause === 'push') return t('executor.chat.turn.causePush');
   return t('executor.chat.turn.causeUnknown');
 }
 

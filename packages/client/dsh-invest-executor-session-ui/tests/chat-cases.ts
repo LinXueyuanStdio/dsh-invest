@@ -2,6 +2,7 @@ import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ApprovalView, ExecutorSessionView, ExecutorTurnView } from 'dsh-invest-executor-api';
 import { ChatView } from '../src/ChatView.tsx';
+import type { ChatMode } from '../src/state.ts';
 import { createConversationController } from '../src/conversation-core/index.ts';
 import { translatorFor } from '../src/i18n.ts';
 import { SESSION_UI_CSS } from '../src/styles.ts';
@@ -50,6 +51,10 @@ const approvalOf = (overrides: Partial<ApprovalView>): ApprovalView => ({
   actionId: 'a-approval',
   target: { kind: 'executor', executorId: HK, accountId: 'a3' },
   order: 'BUY 100 0700.HK · limit 380.20',
+  orderView: {
+    clientOrderId: 'c-approval', executorId: HK, accountId: 'a3', mode: 'live', status: 'intent',
+    qty: '100', price: '380.20', instrument: '0700.HK', side: 'buy', orderType: 'limit',
+  },
   notional: 'HK$38,020',
   reason: '超过本会话单笔上限 HK$30,000',
   remainingMs: 300_000,
@@ -153,7 +158,7 @@ const mainActivity = [
     driftId: 'd-3', executorId: HK, accountId: 'a3', field: 'qty', local: '1.20', venue: '0.80',
     decision: 'escalate', policyId: 'reconcile-escalate', outstanding: true, turn: 3,
   }),
-  event(27, 245, 'inject/delivered', { ...deliveredInject, turn: 3 }),
+  event(27, 245, 'inject/delivered', { ...deliveredInject, source: { kind: 'reconcile', key: 'd-3' }, turn: 3 }),
   event(28, 246, 'reconcile/finished', { driftCount: 1, unresolvedCount: 1, turn: 3 }),
 ];
 
@@ -320,9 +325,9 @@ export const CHAT_CASES: readonly ChatCase[] = [
         driftOf({ driftId: 'd-main', status: 'resolved', decision: 'adopt', outstanding: false, seq: at(68) }),
         driftOf({ driftId: 'd-3', seq: at(245) }),
       ],
-      injects: [deliveredInject],
+      injects: [{ ...deliveredInject, source: { kind: 'reconcile', key: 'd-3' } }],
     }),
-    expectKind: 'approval', expectText: ['执行会话已启动', '待审批', '全部成交'],
+    expectKind: 'approval', expectText: ['执行会话已启动', '待审批', '全部成交', 'Agent 处理中'],
   },
   {
     id: 'risk', label: '风控拒绝',
@@ -406,7 +411,7 @@ export const CHAT_CASES: readonly ChatCase[] = [
   },
 ];
 
-export function renderCaseDocument(testCase: ChatCase): string {
+export function renderCaseDocument(testCase: { readonly view: ExecutorSessionView }, mode: ChatMode = 'balanced'): string {
   const t = translatorFor('zh');
   const conversation = createConversationController(testCase.view.activity ?? [], testCase.view.turns ?? []).snapshot();
   const activity = testCase.view.activity ?? [];
@@ -416,7 +421,7 @@ export function renderCaseDocument(testCase: ChatCase): string {
   };
   const rendered = renderToStaticMarkup(createElement('div', {
     className: 'dsh-invest-executor-session',
-    style: { width: 760, height: 760, overflow: 'hidden', background: 'var(--ex-bg)', padding: 12 },
-  }, createElement(ChatView, { view: testCase.view, mode: 'balanced', onMode: () => {}, t, conversation, chatHistory, onFocusApproval: () => {}, onOpenDock: () => {}, onOpenAgentSession: () => {} })));
+    style: { width: 760, minHeight: 760, background: 'var(--ex-bg)', padding: 12 },
+  }, createElement(ChatView, { view: testCase.view, mode, onMode: () => {}, t, conversation, chatHistory, onFocusApproval: () => {}, onOpenDock: () => {}, onOpenAgentSession: () => {} })));
   return `<!doctype html><html lang="zh" data-theme="light"><head><meta charset="utf-8"><style>:root{--dsw-alias-bg-base:#e9eef5;--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#f3f7fb;--dsw-alias-bg-layer-3:#e8eff7;--dsw-alias-border-l2:#e1e9f2;--dsw-alias-border-l3:#cbd8e6;--dsw-alias-label-primary:#0f1720;--dsw-alias-label-secondary:#526274;--dsw-alias-label-tertiary:#7c8b9c;--dsw-alias-state-success-primary:#4dcd5e;--dsw-alias-state-error-primary:#e5534b;--dsw-alias-state-warn-primary:#e8a33a;--dsw-alias-state-business-primary:#3390ec;}${SESSION_UI_CSS}\nhtml,body{margin:0;background:#e9eef5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}</style></head><body>${rendered}</body></html>`;
 }
