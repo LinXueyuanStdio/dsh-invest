@@ -171,7 +171,13 @@ export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdi
    * 比较，不从 instrumentId 里反解。旧意图没有 `instrument` 时仍只认完整 id。
    */
   const instrument = intent.instrument;
-  const allowed = limits.symbolAllowlist.includes(intent.instrumentId)
+  /*
+   * 空白名单不是「什么都不许」：它是「不限制标的」，与执行会话创建时
+   * `instruments` 的缺省一致；其余上限照常生效。旧行为把空表当成全拒，
+   * 结果是从策略继承到空 allowlist 的会话一张单都下不了。
+   */
+  const allowed = limits.symbolAllowlist.length === 0
+    || limits.symbolAllowlist.includes(intent.instrumentId)
     || (instrument !== undefined && limits.symbolAllowlist.some((entry) =>
       entry === instrument.ticker
       || entry === `${instrument.venue}:${instrument.ticker}`
