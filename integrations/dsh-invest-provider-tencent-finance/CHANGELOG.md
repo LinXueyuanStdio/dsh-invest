@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **新增 `tencent:ticks` 当日逐笔**：最近一个交易日的**全部分笔**（约 3 秒一笔，价/手/元/方向），
+  从最新往前翻到当日第一笔。页与页之间按内容对齐（上游后台有几份明细、序号差几笔），
+  载荷带 `complete`（是否翻到第一笔）与 `pages`；北交所与指数回 `bad-args`。
+  与 `trades` 通道互补：通道给增量、dataset 给整天。
+
 - **`tencent:etf` 目录改读场内基金榜**：原来所有市场共用 A 股榜，ETF 槽位被写成
   5582 只 A 股。现在 `etf` 市场走 `rank/fund/getList?fund_type=inner&board_type=ETF`
   （实测 1743 只，保留 `sh` / `sz` 前缀），`stock` 市场仍走 `getBoardRankList`。

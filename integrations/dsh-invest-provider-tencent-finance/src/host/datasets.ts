@@ -57,6 +57,7 @@ import {
 } from '../shared/datasets.ts';
 import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
 import { tencentSymbolOf } from './symbol.ts';
+import { ticksProvider } from './ticks-dataset.ts';
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
 export class DatasetError extends Error {
@@ -649,6 +650,7 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
   const now = options.now ?? Date.now;
   return [
     indexQuotesProvider(now),
+    ticksProvider(),
     turnoverProvider(),
     quotesProvider(),
     overseasSnapshotProvider(
