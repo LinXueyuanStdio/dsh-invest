@@ -261,7 +261,7 @@
   .chat-inner {
     width: min(760px, 100%);
     margin: 0 auto;
-    padding: 14px 14px calc(82px + env(safe-area-inset-bottom));
+    padding: 14px 14px calc(var(--dock-height, 52px) + 12px + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
   }
@@ -729,7 +729,6 @@
   .dock-book-row[data-side="ask"] { color: var(--rose); }
   .dock-book-row[data-side="bid"] { color: var(--green); }
   .dock-book-mid { margin: 3px 0; padding: 3px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--ink); font-size: 11px; font-weight: 600; }
-  .app.dock-open .chat-inner { padding-bottom: 356px; }
 
   /* ── spec ─────────────────────────────────────────────── */
   .spec {
@@ -878,7 +877,7 @@
     .chat-tabs { padding: 0 10px; gap: 6px; }
     .tabs { gap: 18px; }
     .pinned-inner { padding: 0 10px; }
-    .chat-inner { padding: 10px 10px calc(76px + env(safe-area-inset-bottom)); }
+    .chat-inner { padding: 10px 10px calc(var(--dock-height, 52px) + 12px + env(safe-area-inset-bottom)); }
     .msg-stack { max-width: calc(100% - 42px); }
     .msg-stack--keyboard { max-width: calc(100% - 42px); width: 100%; }
     .bubble--out { max-width: 86%; }
@@ -1295,7 +1294,7 @@
           </ul>
         </div>
       </div>
-      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；下单 / 持仓 / 挂单三页，默认下单，body 在上、账户条在中、bar 在下，右侧是执行器选择器。有 pending 审批时，dock 的 tab 栏隐藏，审批 composer 占据整个 dock，只能操作审批按钮；日志只留审批引用和结果。</p>
+      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；下单 / 持仓 / 挂单三页，默认下单，body 在上、账户条在中、bar 在下，右侧是执行器选择器。有 pending 审批时，dock 的 tab 栏隐藏，审批 composer 占据整个 dock，只能操作审批按钮；日志只留审批引用和结果。滚动区底部按 dock 实测高度留白（ResizeObserver），审批 composer 变高时最后一行仍能滚到它上方。</p>
     </section>
 
     <section class="spec-section">
@@ -3094,6 +3093,12 @@
   render();
   primeAgentElapsed();
   startAgentDemo();
+  const dockEl = document.getElementById('dock');
+  if (dockEl !== null) {
+    const syncDockHeight = () => document.documentElement.style.setProperty('--dock-height', `${dockEl.offsetHeight}px`);
+    syncDockHeight();
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncDockHeight).observe(dockEl);
+  }
   renderCoverage();
   setInterval(() => {
     for (const element of document.querySelectorAll('[data-agent-elapsed]')) {
