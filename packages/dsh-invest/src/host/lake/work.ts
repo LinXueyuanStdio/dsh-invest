@@ -74,7 +74,7 @@ export interface PlanWorkDeps {
    * 后者本来就是显式清单。
    */
   readonly symbolsOf: (intent: Intent) => Promise<readonly string[]> | readonly string[];
-  /** 单个窗口的上限；缺省 90 天。 */
+  /** 单个窗口的上限；缺省按市场声明，再缺省 90 天。 */
   readonly maxWindowMs?: number;
 }
 
@@ -140,8 +140,7 @@ export function targetEnd(
 
 /** 产出一轮 work：只含 `missing`，减掉暂停与不可用窗口，切窗后 newest first。 */
 export async function planWork(deps: PlanWorkDeps): Promise<WorkItem[]> {
-  const maxWindowMs = deps.maxWindowMs ?? DEFAULT_MAX_WINDOW_MS;
-  if (!Number.isFinite(maxWindowMs) || maxWindowMs <= 0) {
+  if (deps.maxWindowMs !== undefined && (!Number.isFinite(deps.maxWindowMs) || deps.maxWindowMs <= 0)) {
     throw new TypeError('lake: maxWindowMs 必须是正有限数');
   }
   const intents = isIntentsFile(deps.intents) ? deps.intents.intents : deps.intents;
@@ -157,6 +156,13 @@ export async function planWork(deps: PlanWorkDeps): Promise<WorkItem[]> {
     const completion = completionOf(deps.completions, current.id);
     const sinceRetry = latestRetryOf(deps.attempts, current.id);
     const symbols = await resolveSymbols(current, deps.symbolsOf);
+    /*
+     * 窗口上限按市场声明取：驱动知道自己单页能装多少根，90 天是给没有声明的
+     * 驱动的保守缺省。调用方显式给的值优先（测试与特殊部署）。
+     */
+    const declared = market.maxWindowMs;
+    const maxWindowMs = deps.maxWindowMs
+      ?? (declared !== undefined && Number.isFinite(declared) && declared > 0 ? declared : DEFAULT_MAX_WINDOW_MS);
 
     for (const symbol of symbols) {
       for (const kind of current.kinds) {

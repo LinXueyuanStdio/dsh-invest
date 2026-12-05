@@ -22,6 +22,8 @@ export interface Market {
   readonly timeframes: readonly Timeframe[];
   readonly calendar: MarketCalendar;
   readonly volumeOf?: (symbol: string) => Promise<number | undefined>;
+  /** 驱动声明的单请求最大跨度；缺省由 `planWork` 取 90 天。 */
+  readonly maxWindowMs?: number;
 }
 
 /** 造一个市场所需的输入；只有前三个字段必填。 */
@@ -34,6 +36,8 @@ export interface MarketInput {
   /** 交易日历；必填，24x7 市场也要显式给。 */
   readonly calendar: MarketCalendar;
   readonly volumeOf?: (symbol: string) => Promise<number | undefined>;
+  /** 驱动声明的单请求最大跨度；缺省由 `planWork` 取 90 天。 */
+  readonly maxWindowMs?: number;
 }
 
 /** 闭区间（两端闭）。 */
@@ -98,6 +102,7 @@ export function createMarket(input: MarketInput): Market {
     timeframes: [...(input.timeframes ?? TIMEFRAMES)],
     calendar,
     ...(input.volumeOf === undefined ? {} : { volumeOf: input.volumeOf }),
+    ...(input.maxWindowMs === undefined ? {} : { maxWindowMs: input.maxWindowMs }),
   };
 }
 
@@ -111,6 +116,7 @@ export function marketOfDriver(driver: MarketDriver, marketType: string): Market
     ...(driver.timeframes === undefined ? {} : { timeframes: driver.timeframes }),
     calendar: driver.calendar,
     ...(driver.volumeOf === undefined ? {} : { volumeOf: driver.volumeOf }),
+    ...(driver.limits.maxWindowMs === undefined ? {} : { maxWindowMs: driver.limits.maxWindowMs }),
   });
 }
 

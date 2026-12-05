@@ -30,7 +30,7 @@
  *    把任一 tf 推出它自己的最后一根收盘 bar）；被裁过（`pruned`）、有 `missing`、
  *    有 `unknown`、被 `blockedWindows` 挡住，任一成立都不写，已有 completion 绝不覆盖。
  *    `unknown` 尤其不能当成「已覆盖」——它只说明这段区间读不出来。
- * 7. **每轮只扫一段**。规划成本是 O(序列数)，而执行上限是 `perTick`（缺省 3）：
+ * 7. **每轮只扫一段**。规划成本是 O(序列数)，而执行上限是 `perTick`（缺省 90）：
  *    全市场 Intent 每轮全量解析覆盖就是拿几千次磁盘扫描换 3 个请求。所以每个 Intent
  *    维护一个扫描游标，每轮只看一段（`scanWindow`，缺省 512），跑满一圈回到起点。
  *    游标不改变任何事实，只决定「这一拍看哪一段」；latest 的完成判定也只在整圈
@@ -189,7 +189,11 @@ interface WeightBucket {
   last: number;
 }
 
-const DEFAULT_PER_TICK = 50;
+/*
+ * 每拍执行上限。5 分钟一拍、腾讯 3 秒一个请求，90 个约 270 秒，正好用满
+ * 20/min 的额度又不会让一拍跨到下一拍。
+ */
+const DEFAULT_PER_TICK = 90;
 /** 一个 work item 单拍最多连续取几页；页间的 slot 由 runItem 自己等。 */
 const MAX_PAGES_PER_ITEM = 8;
 /** 只有跨度够长的窗口才值得走批量源（归档）；短窗口的固定开销更大。 */
@@ -520,8 +524,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     state: TickState,
     calendar: MarketCalendar,
     allowBulk: boolean,
+    intent: Intent | undefined,
   ): Promise<number> {
     const seriesId = seriesIdOf(item.key);
+    const prefixLearnable = intent !== undefined
+      && !(intent.requestId ?? '').startsWith('lake-reader:')
+      && driver.bars.startsAtFirstBar === true;
     const gapMs = Math.max(0, Math.ceil(60_000 / Math.max(1, driver.bars.limits.weightPerMinute)));
     let current = request;
     let pageSize: number | undefined;
@@ -538,6 +546,35 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       // 本地写入单独一层：磁盘满 / 只读不是上游错误，不能交给 classifyError。
       try {
         await record({ root, cache, warn, now }, item.key, page.records);
+        /*
+         * 驱动声明「从请求起点开始返回全部可用 bar」时，首根晚于起点、且这一页
+         * 没取满，说明中间那段确定没有数据（上市前/停牌）。写一条 verified-empty
+         * 台账，下一拍规划就不会再把它当缺口死死地重取。
+         *
+         * 窗口起点来自 missing 段，所以前缀落在 missing 里，不会覆盖已有数据。
+         */
+        const firstBar = page.records[0];
+        if (prefixLearnable && firstBar !== undefined && firstBar.eventTime > current.from
+          && page.records.length < Math.max(1, Math.floor(current.limit))) {
+          // 到首根时间戳的前 1ms：日线的时间戳代表一整天，减一个 tf 会漏掉
+          // 「首根那天之前」的最后一格。
+          const prefixTo = firstBar.eventTime - 1;
+          if (prefixTo >= current.from
+            && openRanges({ calendar }, { from: current.from, to: prefixTo }).length > 0) {
+            await upsertCheck(root, {
+              venue: item.key.venue,
+              marketType: item.key.marketType,
+              symbol: item.key.symbol,
+              kind: item.key.kind,
+              timeframe: item.key.tf,
+              from: current.from,
+              to: prefixTo,
+              reasonType: 'no-data',
+              reason: '上市前或停牌（驱动从首根 bar 开始返回）',
+              verified: true,
+            });
+          }
+        }
         /*
          * 只有**空页**才说明这段没有数据。返回了 bar 却「起点没有 bar」不是空结果：
          * 窗口可能比驱动的一页更大（驱动按契约只回靠近 `to` 的那一页），也可能市场
@@ -1072,7 +1109,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         const allowBulk = intent !== undefined
           && !(intent.requestId ?? '').startsWith('lake-reader:')
           && item.to - item.from >= BULK_MIN_SPAN_MS;
-        await runItem(item, driver, request, marketKey, state, calendar, allowBulk);
+        await runItem(item, driver, request, marketKey, state, calendar, allowBulk, intent);
       }
 
       /*

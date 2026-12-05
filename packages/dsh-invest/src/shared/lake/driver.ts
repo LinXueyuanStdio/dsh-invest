@@ -110,6 +110,13 @@ export interface BarSource {
   readonly limits: {
     readonly weightPerMinute: number;
     cost(request: BarRequest): number;
+    /**
+     * 单次请求能稳定覆盖的最大跨度。
+     *
+     * 缺省 90 天（见 `work.ts`）。窗口小于驱动单页能装的 bar 数时，请求数按窗口
+     * 成倍增加；驱动知道自己的单页上限，就在这里声明。
+     */
+    readonly maxWindowMs?: number;
   };
   /**
    * 空页是否算「已核实没有数据」。
@@ -119,6 +126,14 @@ export interface BarSource {
    * 到 done；普通 K 线市场不要开 —— 空页也可能是上游截断。
    */
   readonly emptyIsVerified?: boolean;
+  /**
+   * 从请求起点开始返回全部可用 bar（上游按首根截断）。
+   *
+   * 调度器看到「首根晚于请求起点、本次又没取满一页」时，把中间那段写成
+   * verified-empty：上市前、长期停牌都属于这种情况。日线这类上游返回完整序列的
+   * 驱动才可以声明；会做分页截断的驱动声明了会把缺口当成已核实。
+   */
+  readonly startsAtFirstBar?: boolean;
   listInstruments(): Promise<readonly InstrumentFile[]>;
   fetchBars(request: BarRequest): Promise<BarPage>;
   /**

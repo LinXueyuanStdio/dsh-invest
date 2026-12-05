@@ -99,6 +99,12 @@ describe('marketOfDriver', () => {
     });
   });
 
+  it('driver 的 limits.maxWindowMs 传进市场；没声明时不补字段', () => {
+    const wide: MarketDriver = { ...driver, limits: { ...driver.limits, maxWindowMs: 30 * 86_400_000 } };
+    expect(marketOfDriver(wide, 'usdm').maxWindowMs).toBe(30 * 86_400_000);
+    expect(marketOfDriver(driver, 'usdm').maxWindowMs).toBeUndefined();
+  });
+
   it('driver 没给 label/timeframes 时补缺省，日历沿用驱动的', () => {
     const bare: MarketDriver = { ...driver, label: undefined, timeframes: undefined };
     const market = marketOfDriver(bare, 'usdm');

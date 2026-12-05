@@ -17,6 +17,7 @@ import { createMarket } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
 import { readSettlements, settleOnce, settlementsPath } from '../../../src/host/lake/settlements.ts';
+import { recordBars } from '../../../src/host/lake/record.ts';
 import { stateDbFor } from '../../../src/host/lake/state.ts';
 import { sweepCompaction } from '../../../src/host/lake/sweep.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
@@ -1504,12 +1505,12 @@ describe('download.* 动作', () => {
     return { registry, dispose };
   }
 
-  it('注册 15 个宿主动作，写动作声明 display', async () => {
+  it('注册 16 个宿主动作，写动作声明 display', async () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const { registry, dispose } = actionsFor(root, cache);
     const list = registry.list();
-    expect(list).toHaveLength(15);
+    expect(list).toHaveLength(16);
     for (const action of list) {
       expect(action.name.startsWith('download.')).toBe(true);
       expect(action.side).toBe('host');
@@ -1562,6 +1563,31 @@ describe('download.* 动作', () => {
     expect(removed.deleted).toBe(true);
     const removedAgain = await registry.get('download.delete')!.run({ intentId: created.intent.intentId }) as { deleted: boolean };
     expect(removedAgain.deleted).toBe(false);
+    dispose();
+  });
+
+  it('download.progress 按序列水位估完成度', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const { registry, dispose } = actionsFor(root, cache);
+    const created = await registry.get('download.create')!.run({
+      venue: 'binance', marketType: 'usdm', mode: 'static', symbols: ['AAA'],
+      kinds: ['trade'], tfs: ['5m', '1h'], from: NOW - 7 * DAY, to: NOW - DAY,
+    }) as { intent: { intentId: string } };
+
+    // 只把 1h 序列写到终点；5m 一条都没写。
+    const bars: Bar[] = [];
+    for (let at = NOW - 8 * DAY; at <= NOW - DAY; at += HOUR) bars.push(bar(at, 1, 1, 1, 1));
+    await recordBars(
+      { root, cache, warn: () => {}, now: () => NOW },
+      { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '1h' },
+      bars,
+    );
+
+    const progress = await registry.get('download.progress')!.run({ intentId: created.intent.intentId }) as {
+      state: string; seriesTotal: number; seriesDone: number; coveragePct: number; attemptsPerMinute: number;
+    };
+    expect(progress).toMatchObject({ state: 'queued', seriesTotal: 2, seriesDone: 1, coveragePct: 50, attemptsPerMinute: 0 });
     dispose();
   });
 
