@@ -37,15 +37,15 @@ export function intentVenueOf(intent: OrderIntent): string | undefined {
 }
 
 /**
- * 意图的源侧 ticker（行情面写法，可带市场键前缀）。
+ * 意图的源侧 ticker（裸写法）。
  *
- * 结构化身份把 venue 与 ticker 分开存，市场键单独在 `market` 上；这里按行情面的
- * 语法接回去，交给 `upstreamSymbolOf` 折上游写法。
+ * 结构化身份把 venue、ticker 与市场键分开存；调用方折上游写法时只需要 ticker，
+ * 市场键不再拼回串里让下游再拆一次。旧事件仍返回 `instrumentId`，由
+ * `binanceSymbol` 兜底。
  * @param intent - 订单意图。
- * @returns 行情面 ticker。
+ * @returns 源侧 ticker（旧事件是 `instrumentId`）。
  */
 export function intentTickerOf(intent: OrderIntent): string {
   const ref = intent.instrument;
-  if (ref === undefined) return intent.instrumentId;
-  return ref.market === undefined ? ref.ticker : `${ref.market}:${ref.ticker}`;
+  return ref === undefined ? intent.instrumentId : ref.ticker;
 }
