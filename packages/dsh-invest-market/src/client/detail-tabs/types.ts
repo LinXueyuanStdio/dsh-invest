@@ -1,7 +1,7 @@
 /**
  * 详情 tab 的注册规格：id、模板、可见性、渲染。
  *
- * 数据来源与状态由每个 tab 自己通过 `useDetailSources` 负责；这一层只回答
+ * 数据来源与状态由每个 tab 自己订阅（指数类走场景，单源走 dataset）；这一层只回答
  * 「什么时候出现」。
  *
  * @module dsh-invest-market/client/detail-tabs/types

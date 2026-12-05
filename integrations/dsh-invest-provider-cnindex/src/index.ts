@@ -72,5 +72,31 @@ export function apply(ctx: InvestHostCtx): void {
         return undefined;
       }
     }, 'dsh-invest-provider-cnindex:scene');
+
+    // 详情页成分股：官方文件只覆盖自己的号段，找不到时上游 404 折 not-covered，核心换下一家。
+    ctx.effect(() => {
+      const disposers: Array<() => void> = [];
+      for (const source of ['cnindex:csi-constituents', 'cnindex:cni-constituents']) {
+        try {
+          const dispose = ctx.invest.provideSceneBinding!({
+            scene: 'instrument:index-constituents',
+            sceneVersion: 1,
+            source,
+            plugin: name,
+            supports: ({ params }) => {
+              if (typeof params !== 'object' || params === null) return false;
+              const index = (params as { readonly index?: unknown }).index;
+              return typeof index === 'string' && /^\d{6}$/u.test(index);
+            },
+          });
+          if (typeof dispose === 'function') disposers.push(dispose);
+        } catch (error) {
+          warn(`注册成分股场景绑定失败（${source}）：${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      return () => {
+        for (const dispose of disposers.reverse()) dispose();
+      };
+    }, 'dsh-invest-provider-cnindex:scene-constituents');
   }
 }

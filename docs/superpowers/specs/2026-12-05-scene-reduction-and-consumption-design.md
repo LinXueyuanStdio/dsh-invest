@@ -118,15 +118,21 @@ node scripts/…   # 脚本见本节末尾（一次性，未入库）
 
 ---
 
-## 4 · 关键约束：scene 没有「适配器」
+## 4 · 关键约束：`adapt` 只是「一次映射」，不是「多源归一」
 
-`SceneBinding.source` 只指向一个 dataset id，核心**不做字段变换**，直接拿 dataset 的载荷去跑
-场景的 `validate`。所以「归一」必须发生在 provider 侧，只有两条路：
+`SceneBinding` 有 `adapt`（`packages/dsh-invest/src/shared/invest/scene.ts`）：绑定可以把
+dataset 的原始载荷映射成场景声明的形状，且只作用于这一次读取的返回值（缓存仍按原始载荷
+共享）。所以 provider **可以**在不改 dataset 的情况下供一个不同形状的场景 —— 本文初稿
+写成「scene 没有适配器」，是错的（2026-12-05 按代码改正）。
+
+`adapt` 解决的是**形状差异**，解决不了**语义差异**：它拿不到 `params`，也不能挑数据子集。
+所以「归一」的两条路仍是：
 
 | 做法 | 代价 | 适用 |
 |---|---|---|
 | **A. 改现有 dataset 的载荷**为 scene 契约 | 破坏性；只在该 dataset 没有别的消费方时可行 | 孤儿（`sse:dragon-tiger`、`eastmoney:pledge`、`tushare:financials`…） |
 | **B. 新增一个 scene 形状的 dataset** | 数据读两遍（同一份上游）；但不动旧契约 | 已有别的消费方（`tushare:top-list` 已服务 `home:ranking:*`；`eastmoney:stock-ownership` 服务详情页四张子表） |
+| **C. 用 `adapt` 映射** | 一次纯映射；形状差异能吃掉，字段语义差异吃不掉 | 同一语义、字段名/可选项不同（成分股的 `market` vs `exchange`） |
 
 本计划的取舍：
 
@@ -159,7 +165,9 @@ node scripts/…   # 脚本见本节末尾（一次性，未入库）
 ## 6 · 实施顺序（按「去重 × 已有界面」取）
 
 1. **`instrument:index-constituents`** —— 5 个源里有 3 个是孤儿，客户端手写回退可删；
-   风险最低、收益最直观。顺带把 `fmp` / `finnhub` 两个美股成分源接上（`supports(market)`）。
+   风险最低、收益最直观。**已落（2026-12-05）**：场景声明 + 5 家自荐 + 详情 tab 迁移 + 
+   `use-detail-sources.ts` 删除。`fmp` / `finnhub` 的美股成分源仍未接（它们的载荷是 
+   `{ etf/index, holdings }` 形状，需要 `adapt` 才能进同一个契约）。
 2. **`instrument:financials` + `instrument:dividend`** —— 详情页财务 tab 目前只有理杏仁；
    tushare（免费、需积分）与 finnhub（美股）接上后，A 股用户不强依赖 Token。
 3. **A 股 tab 三张新卡 + 三个 scene**（龙虎榜 / 两融 / 北向）—— 7/8 需要新增归一 dataset，

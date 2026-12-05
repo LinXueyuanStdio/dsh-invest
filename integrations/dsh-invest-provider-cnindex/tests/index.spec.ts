@@ -31,13 +31,21 @@ describe('apply', () => {
       'cnindex:cni-constituents',
       'cnindex:index-valuation',
     ]);
-    expect(bindings).toHaveLength(1);
+    expect(bindings).toHaveLength(3);
     expect(bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
       source: 'cnindex:index-valuation',
       plugin: name,
     });
+    // 成分股两个号段各一条：官方文件只覆盖自己的段，找不到时上游 404 折 not-covered。
+    expect(bindings.slice(1).map((one) => one.source).sort())
+      .toEqual(['cnindex:cni-constituents', 'cnindex:csi-constituents']);
+    for (const one of bindings.slice(1)) {
+      expect(one).toMatchObject({ scene: 'instrument:index-constituents', sceneVersion: 1, plugin: name });
+      expect(one.supports?.({ params: { index: '000300' } })).toBe(true);
+      expect(one.supports?.({ params: { index: 'HSI' } })).toBe(false);
+    }
     const supports = bindings[0]?.supports;
     expect(supports?.({ params: { market: 'cn', index: '000300' } })).toBe(true);
     expect(supports?.({ params: { market: 'hk', index: 'HSI' } })).toBe(false);

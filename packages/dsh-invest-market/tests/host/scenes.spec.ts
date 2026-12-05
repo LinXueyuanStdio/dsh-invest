@@ -70,3 +70,40 @@ describe('行情场景校验', () => {
     expect(validateTopCoins({ rows: [{ ...row, rank: '1' }] })).toMatch(/rank/u);
   });
 });
+
+describe('详情页场景校验', () => {
+  it('instrument:index-constituents 接受三种来源形状（market / exchange / 都没有）', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'instrument:index-constituents');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual([
+      'eastmoney:index-constituents',
+      'cnindex:csi-constituents',
+      'cnindex:cni-constituents',
+      'sina:index-constituents',
+      'lixinger:index-constituents',
+    ]);
+    const validate = scene!.validate;
+    // 东财 / 新浪：market 号
+    expect(validate({ index: '000300', rows: [{ code: '600519', name: '贵州茅台', market: 1 }] })).toBe(true);
+    // 中证 / 国证：交易所原文 + 权重
+    expect(validate({
+      index: '000300', asOf: '2026-11-19', source: 'csi',
+      rows: [{ code: '600519', name: '贵州茅台', exchange: '上海证券交易所', weightPercent: 0.5 }],
+    })).toBe(true);
+    // 理杏仁：只有代码与名称
+    expect(validate({ market: 'cn', index: '000300', rows: [{ code: '600519', name: '贵州茅台' }] })).toBe(true);
+    // 空表是合法结果（这一天没有成分/上游给了空文件）
+    expect(validate({ index: '000300', rows: [] })).toBe(true);
+  });
+
+  it('instrument:index-constituents 挡掉形状不对的载荷', () => {
+    const validate = MARKET_SCENES.find((one) => one.id === 'instrument:index-constituents')!.validate;
+    expect(validate(null)).toMatch(/对象/u);
+    expect(validate({ rows: [] })).toMatch(/index/u);
+    expect(validate({ index: '000300' })).toMatch(/rows/u);
+    expect(validate({ index: '000300', rows: [{ name: '缺代码' }] })).toMatch(/code/u);
+    expect(validate({ index: '000300', rows: [{ code: '600519', name: '茅台', market: 'sh' }] })).toMatch(/market/u);
+    expect(validate({ index: '000300', rows: [{ code: '600519', name: '茅台', weightPercent: '0.5' }] }))
+      .toMatch(/weightPercent/u);
+  });
+});

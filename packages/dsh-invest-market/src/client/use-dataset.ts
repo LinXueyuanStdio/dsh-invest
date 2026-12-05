@@ -43,6 +43,16 @@ interface Retryable {
   readonly retry: () => void;
 }
 
+/** 历史被摘到核心 IndexedDB 后的补写/补读适配器（trends 用它）。 */
+export interface DatasetHistory {
+  /** 落快照前摘掉历史数组。 */
+  strip(data: unknown): unknown;
+  /** 从历史库补回数组。 */
+  hydrate(data: unknown): Promise<unknown>;
+  /** 新帧到达时写历史库。 */
+  write(data: unknown): void;
+}
+
 /** 一条 dataset 的视图状态。 */
 export type DatasetState<T> =
   | ({ readonly status: 'loading' } & Retryable)
@@ -54,6 +64,11 @@ export type DatasetState<T> =
     readonly stale: boolean;
     /** 这一帧来自缓存（上次打开时看到的），还没被本次的推送覆盖。 */
     readonly cached: boolean;
+    /**
+     * 实际供数的 dataset id。只有**场景**帧才有（核心在场景路径上填 `source`）；
+     * dataset 帧没有这个字段。详情页用它标「官方口径」这类徽标。
+     */
+    readonly source?: string;
   } & Retryable)
   | ({ readonly status: 'empty' } & Retryable)
   | ({ readonly status: 'unconfigured' } & Retryable)
@@ -72,6 +87,8 @@ interface Frame {
   readonly data: unknown;
   readonly asOf: number;
   readonly stale?: true;
+  /** 场景路径上由核心填的实际供数源（dataset id）。 */
+  readonly source?: string;
 }
 
 /** 把一帧折成 ready/empty。 */
@@ -84,6 +101,7 @@ function frameState<T>(frame: Frame, cached: boolean): InnerState<T> {
     asOf,
     stale: frame.stale === true,
     cached,
+    ...(typeof frame.source === 'string' && frame.source !== '' ? { source: frame.source } : {}),
   };
 }
 
@@ -186,7 +204,13 @@ export function useDataset<T>(
   params?: Readonly<Record<string, unknown>>,
   nonce = 0,
   cache?: DatasetCache,
-  options: { readonly enabled?: boolean; readonly visible?: boolean; readonly scene?: boolean } = {},
+  options: {
+    readonly enabled?: boolean;
+    readonly visible?: boolean;
+    readonly scene?: boolean;
+    /** 历史被摘到 IndexedDB 的 dataset（trends）用它补读/补写。 */
+    readonly history?: DatasetHistory;
+  } = {},
 ): DatasetState<T> {
   const enabled = options.enabled !== false;
   const scene = options.scene === true;
@@ -212,6 +236,27 @@ export function useDataset<T>(
     setState(next);
   }
   const [generation, setGeneration] = useState(0);
+
+  /*
+   * 缓存帧可能已经把历史数组摘掉了（points/spark）。等历史库补回来后再替换；
+   * 只对 `cached: true` 的帧做一次，新推来的帧永远优先。
+   */
+  const hydratedRef = useRef<unknown>(undefined);
+  useEffect(() => {
+    const history = options.history;
+    if (history === undefined || state.status !== 'ready' || !state.cached) return;
+    if (hydratedRef.current === state.value) return;
+    hydratedRef.current = state.value;
+    let cancelled = false;
+    void history.hydrate(state.value).then((value) => {
+      if (cancelled || value === state.value) return;
+      hydratedRef.current = value;
+      setState((current) => current.status === 'ready' && current.value === state.value
+        ? { ...current, value: value as T }
+        : current);
+    }).catch(() => { /* 补不到就少一段分时 */ });
+    return () => { cancelled = true; };
+  }, [state, options.history]);
 
   const retry = useCallback(() => {
     setGeneration((one) => one + 1);
@@ -255,7 +300,8 @@ export function useDataset<T>(
 
     /** 把一帧/一个终态写进缓存：重开时直接画这个结果，不重新空转。 */
     const remember = (data: unknown, asOf: number = Date.now()): void => {
-      cache?.save({ dataset: id, params: params ?? {}, data, asOf });
+      options.history?.write(data);
+      cache?.save({ dataset: id, params: params ?? {}, data: options.history?.strip(data) ?? data, asOf });
     };
 
     // 先吃 store/缓存里已有的那一帧；没有才进入 loading。

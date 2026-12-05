@@ -232,11 +232,15 @@ MIT。Lucide 图标随客户端产物分发，许可见 `THIRD-PARTY-NOTICES.md`
 行情页的指数/个股/ETF/板块/全球资产都能打开核心详情页。`market` 独占 tab UI，
 provider 只提供 dataset：
 
-- 指数：成分（东财→中证→国证→新浪）、估值；
+- 指数：成分（`instrument:index-constituents` 场景：东财 / 中证 / 国证 / 新浪 / 理杏仁，由**核心**选源与回退）、估值；
 - 个股：所属板块、资金流、研报、资金与股东（龙虎榜/两融/股东户数/分红/大宗）；
 - ETF：持仓（天天基金 F10 / FMP，`market:etf` 模板默认第一项）、期权链（新浪近月）；
 - 板块：成员；
 - 全球资产：`market:quote` 模板 + 只读报价 tab。
 
-每个 tab 共用 `src/client/detail-tabs/frame.tsx` 的四态外壳与
-`use-detail-sources.ts` 的顺序回退。目录见 `docs/instrument-detail/tabs.md`。
+每个 tab 共用 `src/client/detail-tabs/frame.tsx` 的四态外壳（loading / empty / error / unconfigured）。
+
+**选源在后端**：同义源（如成分股的 5 家）由核心的场景运行时挑（打分、粘滞、熔断、
+降级），客户端只订阅一个场景 id。这里以前有一个 `use-detail-sources.ts` 在浏览器里排
+来源顺序 —— 那是错的位置，已删除。单源 tab 仍按 dataset 直连。
+目录见 `docs/instrument-detail/tabs.md`。

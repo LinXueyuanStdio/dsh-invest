@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **选源器从浏览器搬到核心**：详情页「成分股」改订阅场景 `instrument:index-constituents`
+  （东财 / 中证 / 国证 / 新浪 / 理杏仁 五家自荐），由核心打分、粘滞、熔断与回退；
+  删除 `use-detail-sources.ts`（客户端手写的顺序回退）与它的用例。客户端只认一个契约。
+- 详情 tab 外壳补 `unconfigured` 态：场景的全部候选都没配好时显示「需要配置数据源」，
+  而不是画成加载失败或空白。
+
 - **行情页正文改成按需 chunk**：启动时只加载导航/命令/设置与样式这层薄壳
   （`lib/client.js` 215KB），页面组件树（`lib/client.market.js` 193KB）在第一次打开
   行情页时由 `require.async` 取回；加载中与失败（带重试）都有可读状态。父产物里带
