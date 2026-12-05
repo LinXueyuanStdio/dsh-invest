@@ -115,7 +115,7 @@ function FillCardFrameComponent({ t, account, fill, provider, venue }: FillCardF
       <header className="dsh-invest-executor-fill-head">
         <span className="dsh-invest-executor-fill-mark" title={venue.name} aria-hidden="true">{venue.mark}</span>
         <b className="dsh-invest-executor-fill-ticker" title={fill.instrument ?? copy.fallback}>{fill.instrument ?? copy.fallback}</b>
-        <span className="dsh-invest-executor-fill-side" data-side={side}>{sideText}</span>
+        <span className="dsh-invest-executor-fill-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{sideText}</span>
         {fill.mode === 'live' || fill.mode === 'testnet' ? <ModeTag fill={fill} copy={copy} /> : null}
         <SourceTag fill={fill} copy={copy} />
         <span className="dsh-invest-executor-fill-stamp">{copy.stamp}</span>
