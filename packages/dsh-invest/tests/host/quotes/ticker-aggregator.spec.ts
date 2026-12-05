@@ -76,6 +76,14 @@ describe('TickerAggregator', () => {
     expect(batch.missing).toEqual(['bad']);
   });
 
+  test('bars 兜底拿到的 target 带市场键', async () => {
+    const hub = { subscribe: vi.fn(async () => { throw Object.assign(new Error('no-ticker'), { code: 'not-covered' }); }) } as unknown as Pick<InvestHub, 'subscribe'>;
+    const bars = vi.fn(async () => ({ instrumentId: 'sse:linear-usdt:BTCUSDT', price: 3, timestamp: 1 }));
+    const aggregator = createTickerAggregator({ hub, timeoutMs: 20, bars, marketOf: () => 'linear-usdt' });
+    await aggregator.read([{ instrumentId: 'sse:linear-usdt:BTCUSDT', venue: 'sse', ticker: 'BTCUSDT' }]);
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ market: 'linear-usdt' }), undefined);
+  });
+
   test('市场轴进 family，结算段留在 ticker 里', async () => {
     const requests: unknown[] = [];
     const hub = {
