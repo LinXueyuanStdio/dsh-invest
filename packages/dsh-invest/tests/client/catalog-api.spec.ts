@@ -24,6 +24,14 @@ describe('createCatalogApi', () => {
     expect(url).toContain('ticker=000001');
   });
 
+  it('把 market 一起送给宿主（多市场 venue 靠它消歧）', async () => {
+    const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => response(200, { assetClass: 'equity', market: 'stock' }));
+    const api = createCatalogApi({ fetch: fetchMock });
+    await expect(api.symbol('tencent', '600519', 'stock')).resolves.toEqual({ assetClass: 'equity', market: 'stock' });
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toContain('market=stock');
+  });
+
   it('404、非 2xx、坏 JSON、网络错误都退成 undefined', async () => {
     await expect(createCatalogApi({ fetch: async () => response(404, { code: 'not-found' }) }).symbol('x', 'y'))
       .resolves.toBeUndefined();

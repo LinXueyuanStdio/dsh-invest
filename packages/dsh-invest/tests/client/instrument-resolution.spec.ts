@@ -100,11 +100,12 @@ describe('resolveTemplate', () => {
   test('venue 没有答案时走 catalog', async () => {
     const catalog = vi.fn(async () => ({ assetClass: 'index' as const }));
     const result = await resolveTemplate(base({
+      target: { ...TARGET, market: 'stock' },
       templates: [template('default'), template('index')],
       catalog: { symbol: catalog },
     }));
     expect(result).toEqual({ id: 'index', resolvedBy: 'assetClass', assetClass: 'index' });
-    expect(catalog).toHaveBeenCalledWith('tencent', '000001');
+    expect(catalog).toHaveBeenCalledWith('tencent', '000001', 'stock');
   });
 
   test('全部未知 → default', async () => {
