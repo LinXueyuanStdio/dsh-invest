@@ -8,7 +8,7 @@
 
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
-import { marketOfKey } from '../../shared/invest/identity.ts';
+import { marketOfKey, parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
 
 /** 迷你图提供的周期档位（Vela 写法）。 */
 export const ORDER_CHART_TIMEFRAMES = ['15', '60', '240', 'D'] as const;
@@ -79,28 +79,63 @@ function positive(value: string | number | undefined): number | undefined {
   return parsed !== undefined && parsed > 0 ? parsed : undefined;
 }
 
+/** 交易面标的的结构化拆法；`symbol` 只在「已经是完整标的串」时保留原写法。 */
+export interface OrderChartRef {
+  /** Vela 的 provider 段；已带前缀时保留原大小写。 */
+  readonly venue: string;
+  /** 源侧 ticker；可含结算段（`BTC/USDT:USDT`）。 */
+  readonly ticker: string;
+  /** 规范市场键。 */
+  readonly market?: string;
+  /** 已经是完整 `VENUE[:MARKET]:TICKER` 时，原样交给 Vela。 */
+  readonly symbol?: string;
+}
+
+/** 只取前缀的大小写，不改写；合法性仍由 `parseInstrumentRef` 判。 */
+const VENUE_PREFIX = /^([A-Za-z][A-Za-z0-9_.-]*):/;
+
 /**
- * 交易面标的 → 图表 symbol（`venue[:market]:instrument`）。
+ * 交易面标的 → 结构化身份。
  *
- * 已经带 venue 段的写法原样保留；`BTC/USDT:USDT` 这种结算段不是 venue，
- * 因为冒号前含 `/`。
+ * `instrument` 已带 venue 时保留原写法（Vela 的 provider id 区分大小写）；
+ * 否则用执行器自己的 `venue/pluginId` 与 `marketType` 拼。`BTC/USDT:USDT`
+ * 的前缀含 `/`，不会被误认成 venue。
  * @param subject - 当前执行器/账户/标的。
- * @returns 图表 symbol；没有 venue 或标的时 undefined。
+ * @returns 结构化身份；没有 venue 或标的时 undefined。
  */
-export function orderChartSymbol(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): string | undefined {
+export function orderChartRef(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): OrderChartRef | undefined {
   const instrument = subject.instrument.trim();
   if (instrument === '') return undefined;
-  const colon = instrument.indexOf(':');
-  if (colon > 0) {
-    const head = instrument.slice(0, colon);
-    if (!head.includes('/') && /^[A-Za-z0-9_.-]+$/.test(head)) return instrument;
+  const parsed = parseInstrumentRef(instrument);
+  if (parsed !== undefined) {
+    const rawVenue = VENUE_PREFIX.exec(instrument)?.[1] ?? parsed.venue;
+    return {
+      venue: rawVenue,
+      ticker: parsed.ticker,
+      ...(parsed.market === undefined ? {} : { market: parsed.market }),
+      symbol: instrument,
+    };
   }
   const venue = (subject.venue || subject.pluginId).trim();
   if (venue === '') return undefined;
   const market = subject.marketType?.trim().toLowerCase();
-  return market !== undefined && market !== '' && marketOfKey(market) !== undefined
-    ? `${venue}:${market}:${instrument}`
-    : `${venue}:${instrument}`;
+  return {
+    venue,
+    ticker: instrument,
+    ...(market === undefined || market === '' || marketOfKey(market) === undefined ? {} : { market }),
+  };
+}
+
+/**
+ * 交易面标的 → 图表 symbol（`venue[:market]:instrument`）。
+ * @param subject - 当前执行器/账户/标的。
+ * @returns 图表 symbol；没有 venue 或标的时 undefined。
+ */
+export function orderChartSymbol(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): string | undefined {
+  const ref = orderChartRef(subject);
+  if (ref === undefined) return undefined;
+  if (ref.symbol !== undefined) return ref.symbol;
+  return symbolOfInstrument(ref);
 }
 
 /**
@@ -109,11 +144,7 @@ export function orderChartSymbol(subject: Pick<OrderChartSubject, 'instrument' |
  * @returns provider 段；没有 symbol 时 undefined。
  */
 export function orderChartProviderKey(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): string | undefined {
-  const symbol = orderChartSymbol(subject);
-  if (symbol === undefined) return undefined;
-  const colon = symbol.indexOf(':');
-  if (colon <= 0) return undefined;
-  return symbol.slice(0, colon);
+  return orderChartRef(subject)?.venue;
 }
 
 /**
