@@ -70,6 +70,7 @@ type TestDriver = VenueDriver & Partial<MarketMeta>;
 
 function driverOf(options: {
   readonly fetchBars: (request: BarRequest) => Promise<BarPage>;
+  readonly fetchBulk?: (request: BarRequest) => Promise<BarPage | undefined>;
   readonly classifyError?: (error: unknown) => VenueErrorKind;
   readonly calendar?: MarketMeta['calendar'];
   readonly timeframes?: readonly Timeframe[];
@@ -96,6 +97,7 @@ function driverOf(options: {
       },
       listInstruments: async () => [],
       fetchBars: options.fetchBars,
+      ...(options.fetchBulk === undefined ? {} : { fetchBulk: options.fetchBulk }),
       classifyError: options.classifyError ?? (() => ({ kind: 'transient' })),
       ...(options.emptyIsVerified === true ? { emptyIsVerified: true } : {}),
     },
@@ -426,6 +428,29 @@ describe('lake scheduler', () => {
     const newest = many.reduce((sum, symbol) => sum + count(symbol), 0);
     expect(newest).toBeGreaterThanOrEqual(25);
     expect(count('OLD0USDT')).toBeLessThanOrEqual(5);
+  });
+
+  it('宽历史非 reader 优先批量源，reader 只用 fetchBars', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const fetchBulk = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const bulk = schedulerOf(
+      driverOf({ fetchBars, fetchBulk }),
+      fileOf(intent({ id: 'in_bulk', requestId: 'dl-1', target: { kind: 'range', from: T0, to: T0 + 30 * DAY }, createdAt: T0 + 5 * DAY })),
+      { now: () => T0 + 10 * DAY },
+    );
+    await bulk.tick();
+    expect(fetchBulk).toHaveBeenCalledTimes(1);
+    expect(fetchBars).not.toHaveBeenCalled();
+
+    const readerBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const readerBulk = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const reader = schedulerOf(
+      driverOf({ fetchBars: readerBars, fetchBulk: readerBulk }),
+      fileOf(intent({ id: 'in_reader', requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:1d', target: { kind: 'range', from: T0, to: T0 + 30 * DAY }, createdAt: T0 + 5 * DAY })),
+      { now: () => T0 + 10 * DAY },
+    );
+    await reader.tick();
+    expect(readerBulk).not.toHaveBeenCalled();
   });
 
   it('声明 emptyIsVerified 的稀疏市场：空窗口写 verified-empty 并结算', async () => {

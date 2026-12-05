@@ -121,6 +121,13 @@ export interface BarSource {
   readonly emptyIsVerified?: boolean;
   listInstruments(): Promise<readonly InstrumentFile[]>;
   fetchBars(request: BarRequest): Promise<BarPage>;
+  /**
+   * 只给下载调度器用的批量读取：宽历史窗口可以走交易所归档等批量源。
+   *
+   * 返回 `undefined` 表示这段不适用（调度器回退 `fetchBars`）。图表/reader 的
+   * 窗口不走这里：它们要的是逐点补缺，不是整段历史。
+   */
+  fetchBulk?(request: BarRequest): Promise<BarPage | undefined>;
   classifyError(error: unknown): VenueErrorKind;
 }
 
