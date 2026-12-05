@@ -42,7 +42,7 @@ schema 只能表达字段，不能表达：
 
 ## 2. 包与解析键
 
-新包 `dsh-invest-executor-ui` 是**契约 + 进程内注册表 + 共享卡片骨架**（订单卡 / 持仓卡）：
+新包 `dsh-invest-executor-ui` 是**契约 + 进程内注册表 + 共享卡片骨架**（订单卡 / 持仓卡 / 成交回单卡）：
 
 - `registerExecutorUi({ pluginId, kind?, Ticket?, PositionCard?, OrderCard? })`
 - `resolveExecutorUi(pluginId, kind)`：精确 `kind` → 该 plugin 的通配 →
@@ -53,6 +53,10 @@ schema 只能表达字段，不能表达：
 - 注册表挂在 `globalThis[Symbol.for('dsh-invest.executor-ui/v1')]`：provider
   client bundle 与核心 client bundle 各自打包本包，模块级 Map 会是两份，只有
   共享一个全局表注册才能传过去。
+- 成交历史用 `FillCardFrame`（只展示、不发动作、没有 provider 注册切面）：
+  成交字段与场馆无关，也不需要撤单/平仓这类意图，session-ui 直接传入
+  `FillView` 与场馆的字母标记/品牌色即可。没有注册 `OrderCard` 的 executor
+  仍回退记录的通用紧凑行。
 
 解析顺序（ticket 为例）：
 
@@ -137,10 +141,14 @@ export function apply(ctx) {
   `var(--dsw-alias-*, fallback)` 读取。盈亏的涨跌色统一读
   `var(--dsh-invest-up|down, fallback)`（用户选的「红涨绿跌 / 绿涨红跌」），
   状态色仍走 `--dsw-alias-state-success|error-*`。
-- 订单卡与持仓卡现在都走共享骨架：`OrderCardFrame` / `PositionCardFrame` 自带
-  `ensure*Styles(document)` 的按 document 注入（与 session-ui 的 `styles.ts` 无关），
+- 订单卡与持仓卡现在都走共享骨架：`OrderCardFrame` / `PositionCardFrame` / `FillCardFrame`
+  自带 `ensure*Styles(document)` 的按 document 注入（与 session-ui 的 `styles.ts` 无关），
   provider 的 wrapper 只传 `venue`（字母 mark / accent / 展示名）。这样五个 provider
-  不再各写一套字段顺序；差异只剩场馆身份。
+  不再各写一套字段顺序；差异只剩场馆身份。成交历史没有 provider wrapper：
+  session-ui 用 `venue.ts` 的字母标记与品牌色直接渲染 `FillCardFrame`。
+- 成交回单卡与订单历史的紧凑卡共用一套密度与色义：13px ticker、11.5px
+  数量@价格、9–9.5px 标签；方向色只出现在方向文字，完成印章保持中性，
+  外部/对账来源用独立小签，不与印章抢色。
 
 ## 5. 回退与渐进迁移
 
@@ -160,9 +168,10 @@ export function apply(ctx) {
 ## 6. 验证
 
 - `dsh-invest-executor-ui`：精确 kind、通配回退、分切面注册、重复注册、disposer；
-  `OrderCardFrame` / `PositionCardFrame` 的字段、空值、动作与主题方向色。
+  `OrderCardFrame` / `PositionCardFrame` / `FillCardFrame` 的字段、空值、动作与主题方向色。
 - `dsh-invest-executor-session-ui`：注册组件覆盖通用组件；ticket intent 被包成
-  带 target 的 ActionCall；持仓卡 close 只回调、不直接提交。
+  带 target 的 ActionCall；持仓卡 close 只回调、不直接提交；成交历史画共享回单卡，
+  执行器/账户缺席时回退通用紧凑行。
 - Binance：client 半注册 perp/spot 三件套，disposer 后解析为空。
 - Longbridge：client 半注册 stock/hk 三件套；重复 apply 幂等，disposer 后解析为空。
 - CCXT / Eastmoney / Infoway：前缀注册，任意 `ccxt.*` / `eastmoney.*` / `infoway.*`

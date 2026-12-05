@@ -2,10 +2,7 @@ import type { AccountView } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { modeLabel } from './labels.ts';
-
-const VENUE_TONE: Readonly<Record<string, string>> = {
-  binance: '#f0b90b', longbridge: '#e08a3c', eastmoney: '#d95c5c', ccxt: '#5b9dff',
-};
+import { venueColor } from './venue.ts';
 
 export interface AccountStripProps {
   readonly t?: Translate;
@@ -64,7 +61,7 @@ export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selec
             >
               <span
                 className="dsh-invest-executor-session-venue"
-                style={{ color: VENUE_TONE[account.venue] ?? '#5b9dff' }}
+                style={{ color: venueColor(account.venue) }}
                 aria-hidden="true"
               >
                 {(account.venue?.[0] ?? '?').toUpperCase()}

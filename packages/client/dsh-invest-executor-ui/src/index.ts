@@ -19,6 +19,8 @@ export * from './registry.ts';
 export * from './price-tone.ts';
 export * from './order-card-frame.tsx';
 export * from './order-card-frame-styles.ts';
+export * from './fill-card-frame.tsx';
+export * from './fill-card-frame-styles.ts';
 export * from './position-card-frame.tsx';
 export * from './position-card-frame-styles.ts';
 export * from './number-format.ts';
