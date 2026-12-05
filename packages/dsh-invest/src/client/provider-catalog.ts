@@ -130,7 +130,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     order: 50,
     chips: ['rank'],
     summary: { zh: 'A 股人气热榜与题材归因；只读榜单。', en: 'A-share popularity rankings and theme attribution; read-only.' },
-    coverage: { zh: 'A 股人气榜、题材归因、涨停揭秘与北向分钟', en: 'A-share popularity ranking, theme attribution, limit-up breakdown and northbound minutes' },
+    coverage: { zh: 'A 股人气榜、当日强势股题材归因（人工标签）、涨停揭秘与北向分钟', en: "A-share popularity ranking, the day's strong stocks with editorial theme tags, limit-up breakdown and northbound minutes" },
     docs: `${REPO}/integrations/dsh-invest-provider-ths`,
   },
   {

@@ -1,9 +1,9 @@
 /**
- * 同花顺人气热榜 → `ths:hot-list`。
+ * 同花顺三个榜单 dataset：人气热榜、北向分钟、涨停揭秘，另加强势股题材归因。
  *
- * 这是**唯一**一个本包接的同花顺端点：它是 UTF-8 JSON。同花顺的 K 线 / 一致预期 /
- * F10 都是 GBK 页面，而宿主的出站口把响应体按 UTF-8 解码 —— 中文表头必然是乱码，
- * 按列位猜解析规则不属于我们愿意背的技术债（见 README）。
+ * 前三个是 UTF-8 JSON；`ths:hot-reason` 的上游是 GBK，本包按 `binary: true` 取回字节
+ * 后自己 `TextDecoder('gbk')` 解码 —— 用 UTF-8 读不报错，只会把名称与题材归因变成
+ * 一屏乱码，所以解码方式必须显式写在这里。
  *
  * @module dsh-invest-provider-ths/host/datasets
  */
@@ -15,6 +15,8 @@ import {
   DATASET_MIN_INTERVAL_MS,
   HOT_LIST_DATASET,
   HOT_LIST_URL,
+  HOT_REASON_DATASET,
+  hotReasonUrl,
   LIMIT_UP_DATASET,
   LIMIT_UP_FIELDS,
   LIMIT_UP_FILTER,
@@ -23,6 +25,8 @@ import {
   NORTHBOUND_URL,
   USER_AGENT,
   type HotListRow,
+  type HotReasonPayload,
+  type HotReasonRow,
   type LimitUpCount,
   type LimitUpPayload,
   type LimitUpRow,
@@ -33,9 +37,9 @@ import {
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
 export class DatasetError extends Error {
-  readonly code: 'not-covered' | 'bad-args' | 'upstream-error';
+  readonly code: 'not-covered' | 'bad-args' | 'rate-limited' | 'upstream-error';
 
-  constructor(code: 'not-covered' | 'bad-args' | 'upstream-error', message: string) {
+  constructor(code: 'not-covered' | 'bad-args' | 'rate-limited' | 'upstream-error', message: string) {
     super(message);
     this.name = 'DatasetError';
     this.code = code;
@@ -200,6 +204,64 @@ export function parseNorthbound(body: unknown): NorthboundPayload | undefined {
 }
 
 /** 北京时间的今天（`YYYY-MM-DD`）。 */
+/**
+ * 强势股上限：上游一天约 125 只，而本包的统一上限是 100 —— 取前 100 足够看当天主升，
+ * 也守住 dataset 的载荷预算。
+ */
+const HOT_REASON_MAX_ROWS = DATASET_LIMIT_MAX;
+
+/**
+ * 解析强势股题材归因（GBK 已解码的 JSON）。
+ *
+ * `errocode` 是上游拼错的字段名，照抄；缺代码 / 名称的行跳过（榜单里缺一格不该整表失败）。
+ * @param text - 已解码的响应体。
+ * @returns 行；结构不符时 undefined。
+ */
+export function parseHotReason(text: string): HotReasonRow[] | undefined {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const root = recordOf(body);
+  if (root === undefined || numberOf(root['errocode']) !== 0) return undefined;
+  const data = root['data'];
+  if (!Array.isArray(data)) return undefined;
+
+  const rows: HotReasonRow[] = [];
+  for (const item of data) {
+    const record = recordOf(item);
+    if (record === undefined) continue;
+    const ticker = textOf(record['code']);
+    const name = textOf(record['name']);
+    if (ticker === undefined || name === undefined || !/^\d{6}$/u.test(ticker)) continue;
+    const reason = textOf(record['reason']);
+    const close = numberOf(record['close']);
+    const change = numberOf(record['zhangdie']);
+    const changePct = numberOf(record['zhangfu']);
+    const turnoverPct = numberOf(record['huanshou']);
+    const amount = numberOf(record['chengjiaoe']);
+    const volume = numberOf(record['chengjiaoliang']);
+    const dde = numberOf(record['ddejingliang']);
+    const market = textOf(record['market']);
+    rows.push({
+      ticker,
+      name,
+      ...(reason === undefined ? {} : { reason }),
+      ...(close === undefined ? {} : { close }),
+      ...(change === undefined ? {} : { change }),
+      ...(changePct === undefined ? {} : { changePct }),
+      ...(turnoverPct === undefined ? {} : { turnoverPct }),
+      ...(amount === undefined ? {} : { amount }),
+      ...(volume === undefined ? {} : { volume }),
+      ...(dde === undefined ? {} : { dde }),
+      ...(market === undefined ? {} : { market }),
+    });
+  }
+  return rows;
+}
+
 export function shanghaiToday(now: number = Date.now()): string {
   return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
@@ -439,5 +501,61 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
     },
   };
 
-  return [hotList, northbound, limitUp];
+  const hotReason: DatasetProvider = {
+    id: HOT_REASON_DATASET,
+    title: { zh: '强势股题材归因', en: 'Strong stocks with reason tags' },
+    description: {
+      zh: '当日强势股 + 同花顺人工题材归因（东财没有这个口径）',
+      en: "The day's strong stocks with THS-editorial theme tags (Eastmoney has no equivalent)",
+    },
+    minIntervalMs: DATASET_MIN_INTERVAL_MS,
+    params: {
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天' },
+      limit: { type: 'integer', minimum: DATASET_LIMIT_MIN, maximum: DATASET_LIMIT_MAX, description: `行数，缺省 ${DATASET_LIMIT_MAX}（上游一天约 125 只，取前 N）` },
+    },
+    async read(ctx) {
+      const rawLimit = ctx.params['limit'];
+      const limit = rawLimit === undefined
+        ? HOT_REASON_MAX_ROWS
+        : (typeof rawLimit === 'number' && Number.isInteger(rawLimit)
+          && rawLimit >= DATASET_LIMIT_MIN && rawLimit <= DATASET_LIMIT_MAX)
+          ? rawLimit
+          : undefined;
+      if (limit === undefined) {
+        throw new DatasetError('bad-args', `limit 必须是 ${DATASET_LIMIT_MIN}–${DATASET_LIMIT_MAX} 的整数。`);
+      }
+      const day = ctx.params['date'] === undefined ? shanghaiToday() : ctx.params['date'];
+      if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(day)) {
+        throw new DatasetError('bad-args', 'date 必须是 YYYY-MM-DD。');
+      }
+
+      const url = hotReasonUrl(day);
+      let response: { readonly status: number; readonly body: unknown; readonly bytes?: Uint8Array };
+      try {
+        const init = { binary: true as const, headers: { 'user-agent': USER_AGENT } };
+        response = options.fetch === undefined
+          ? await ctx.port.fetchJson(url, init)
+          : await options.fetch(url, init);
+      } catch (error) {
+        throw new DatasetError('upstream-error', `同花顺强势股请求失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (response.status === 429) {
+        throw new DatasetError('rate-limited', '同花顺强势股被限速（HTTP 429）。');
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new DatasetError('upstream-error', `同花顺强势股返回 HTTP ${response.status}。`);
+      }
+      if (response.bytes === undefined) {
+        throw new DatasetError('upstream-error', '同花顺强势股响应没有字节体。');
+      }
+      const text = new TextDecoder('gbk').decode(response.bytes);
+      const rows = parseHotReason(text);
+      if (rows === undefined) {
+        throw new DatasetError('upstream-error', '同花顺强势股响应不认识，接口可能已变。');
+      }
+      return { date: day, rows: rows.slice(0, limit) } satisfies HotReasonPayload;
+    },
+  };
+
+  return [hotList, northbound, limitUp, hotReason];
 }
