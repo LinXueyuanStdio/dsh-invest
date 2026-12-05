@@ -10,7 +10,7 @@
  * @module dsh-invest/host/mux/kinds/detail
  */
 
-import { DETAIL_SECTIONS, type DetailResponse, type DetailSection } from '../../../shared/detail.ts';
+import { DETAIL_SECTIONS, type DetailQuery, type DetailResponse, type DetailSection } from '../../../shared/detail.ts';
 import type { WorkspaceHints } from '../../workspace.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
@@ -25,7 +25,7 @@ export const DETAIL_POLL_MS: Readonly<Record<DetailSection, number>> = {
 /** 读取一个 section 的最小面；生产实现是 `DetailService.read`。 */
 export type DetailStreamRead = (
   section: DetailSection,
-  query: { readonly venue: string; readonly ticker: string; readonly locale: 'zh' | 'en' },
+  query: Pick<DetailQuery, 'venue' | 'ticker' | 'locale' | 'assetClass' | 'market' | 'family'>,
   hints: WorkspaceHints,
 ) => Promise<DetailResponse<unknown>>;
 
@@ -45,6 +45,9 @@ interface DetailKey {
   readonly ticker: string;
   readonly section: DetailSection;
   readonly locale: 'zh' | 'en';
+  readonly assetClass?: string;
+  readonly market?: string;
+  readonly family?: string;
 }
 
 /** `bad-args`。 */
@@ -72,11 +75,19 @@ export function normalizeDetailKey(raw: unknown): DetailKey {
   }
   const locale = row['locale'];
   if (locale !== 'zh' && locale !== 'en') badArgs("locale 只能是 'zh' 或 'en'");
+  const optional = (name: string): string | undefined => {
+    const value = row[name];
+    if (value === undefined) return undefined;
+    return text(value, name);
+  };
   return {
     venue: text(row['venue'], 'venue'),
     ticker: text(row['ticker'], 'ticker'),
     section: section as DetailSection,
     locale,
+    ...(optional('assetClass') === undefined ? {} : { assetClass: optional('assetClass') }),
+    ...(optional('market') === undefined ? {} : { market: optional('market') }),
+    ...(optional('family') === undefined ? {} : { family: optional('family') }),
   };
 }
 
@@ -118,7 +129,14 @@ export function createDetailPlanner(options: DetailPlannerOptions): MuxPlanner {
           try {
             const response = await options.read(
               key.section,
-              { venue: key.venue, ticker: key.ticker, locale: key.locale },
+              {
+                venue: key.venue,
+                ticker: key.ticker,
+                locale: key.locale,
+                ...(key.assetClass === undefined ? {} : { assetClass: key.assetClass as DetailQuery['assetClass'] }),
+                ...(key.market === undefined ? {} : { market: key.market }),
+                ...(key.family === undefined ? {} : { family: key.family as DetailQuery['family'] }),
+              },
               hints,
             );
             if (!stopped) sink.push(response satisfies DetailResponse<unknown>, { asOf: Date.now() });

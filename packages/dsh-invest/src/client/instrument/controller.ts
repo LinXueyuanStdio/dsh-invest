@@ -284,7 +284,15 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     for (const section of wanted) {
       if (subs.has(section)) continue;
       const off = deps.stream.subscribe(
-        { venue, ticker, section, locale: deps.locale() },
+        {
+          venue,
+          ticker,
+          section,
+          locale: deps.locale(),
+          ...(snapshot.target.assetClass === undefined ? {} : { assetClass: snapshot.target.assetClass }),
+          ...(snapshot.target.market === undefined ? {} : { market: snapshot.target.market }),
+          ...(snapshot.target.family === undefined ? {} : { family: snapshot.target.family }),
+        },
         (response) => {
           if (disposed || !isVisible()) return;
           if (response.ok === true) applySuccess(section, response);
