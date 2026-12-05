@@ -2754,8 +2754,8 @@ export const SESSION_UI_CSS = `
 /* dock follows the same 760px run-log seat: 10px page inset, 16px shell, 42px head. */
 .dsh-invest-executor-session-composer-seat { padding-bottom: 6px; }
 .dsh-invest-executor-session-dock,
-.dsh-invest-executor-session-approval-composer { width: calc(100% - 20px); max-width: 760px; margin: 8px auto 0; border-radius: 16px; }
-.dsh-invest-executor-session-dock-bar { min-height: 42px; padding: 0 10px; gap: 8px; }
+.dsh-invest-executor-session-approval-composer { width: calc(100% - 8px); max-width: 760px; margin: 8px auto 0; border-radius: 16px; }
+.dsh-invest-executor-session-dock-bar { min-height: 42px; padding: 0 6px; gap: 8px; }
 .dsh-invest-executor-session-dock-fold { width: 26px; height: 26px; border-radius: 8px; background: var(--ex-panel-3); }
 .dsh-invest-executor-session-dock-tabs { gap: 12px; }
 .dsh-invest-executor-session-dock-tabs button { height: 42px; padding: 0; border-radius: 0; font-size: 12px; background: transparent; }
