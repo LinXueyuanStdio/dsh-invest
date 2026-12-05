@@ -29,7 +29,33 @@ it('registers Binance executor UI for perp and spot, and disposes it', () => {
 });
 
 
-it('forwards the live order-book subscription into the inner ticket', () => {
+it('forwards the live order-book subscription into the generic (spot) inner ticket', () => {
+  let cleanup: (() => void) | undefined;
+  apply({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const TicketComponent = resolveExecutorUi('binance', 'spot').Ticket!;
+    const action = {
+      actionId: 'a1', name: 'order.place', kind: 'spot', pluginId: 'binance', mode: 'paper',
+      target: { kind: 'executor' as const, executorId: 'e1', accountId: 'a1' },
+      available: true, capabilities: { instruments: [{ symbol: 'BTCUSDT' }] },
+    };
+    const html = renderToStaticMarkup(
+      <TicketComponent
+        executor={{ executorId: 'e1', pluginId: 'binance', kind: 'spot', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }}
+        account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }}
+        action={action as never}
+        instruments={[{ symbol: 'BTCUSDT' }]}
+        submit={() => {}}
+        subscribeBook={() => () => {}}
+      />,
+    );
+    expect(html).toContain('data-subscribe="yes"');
+  } finally {
+    cleanup?.();
+  }
+});
+
+it('renders the Binance perp ticket with open/close, leverage, price/qty and two submit sides', () => {
   let cleanup: (() => void) | undefined;
   apply({ effect: (fn) => { cleanup = fn(); } });
   try {
@@ -41,15 +67,21 @@ it('forwards the live order-book subscription into the inner ticket', () => {
     };
     const html = renderToStaticMarkup(
       <TicketComponent
-        executor={{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }}
-        account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }}
+        executor={{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok', marketType: 'linear-usdt' }}
+        account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT', leverage: 20 }}
         action={action as never}
         instruments={[{ symbol: 'BTCUSDT' }]}
         submit={() => {}}
-        subscribeBook={() => () => {}}
+        book={[]}
       />,
     );
-    expect(html).toContain('data-subscribe="yes"');
+    for (const marker of ['data-binance-perp-ticket', 'data-ticket-mode="open"', 'data-ticket-mode="close"', 'data-ticket-type-select', 'data-ticket-price', 'data-ticket-qty', 'data-ticket-side-buy', 'data-ticket-side-sell', 'data-ticket-submit']) {
+      expect(html).toContain(marker);
+    }
+    expect(html).toContain('开多');
+    expect(html).toContain('开空');
+    expect(html).toContain('20x');
+    expect(html).toContain('可用');
   } finally {
     cleanup?.();
   }

@@ -142,8 +142,9 @@ export function apply(ctx) {
 ## 5. 回退与渐进迁移
 
 - 没有注册的 executor 仍走通用 Ticket、通用持仓卡、通用挂单卡。
-- 已注册：Binance（perp/spot，通用 model + 账户条）、Longbridge（hk，自建港股
-  表单）、CCXT（`ccxt.*` 前缀；perp/spot 用通用 model，其他市场用最小表单）、
+- 已注册：Binance（USDT 本位永续用专属表单：开仓/平仓、杠杆、可用保证金、
+  最优价、开多/开空；现货与币本位反向永续用通用 model + 账户条）、Longbridge
+  （hk，自建港股表单）、CCXT（`ccxt.*` 前缀；perp/spot 用通用 model，其他市场用最小表单）、
   Eastmoney（`eastmoney.*`，A 股/ETF 整手与 T+1）、Infoway（`infoway.*`，
   九市场最小表单）。
 - 旧 `dsh-invest-executor-ticket` 的 `registerTicketVariant` 保留为兼容层；

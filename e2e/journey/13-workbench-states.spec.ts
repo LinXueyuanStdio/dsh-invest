@@ -178,12 +178,16 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     await expect(ticket).toHaveAttribute('data-ticket-kind', 'perp');
     await expect(ticket.locator('[data-ticket-reduce-only]')).toBeVisible();
     await expect(ticket.locator('[data-ticket-tpsl-toggle]')).toBeVisible();
-    expect(await ticket.locator('[data-ticket-type-option]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-ticket-type-option'))))
+    // 合约票据默认按 USDT 报数量；这条故事要下 0.001 BTC 的纸面单，先切到币种。
+    const unitSelect = ticket.locator('[data-ticket-unit]');
+    if (await unitSelect.count() > 0) await unitSelect.selectOption('coin');
+    const typeSelect = ticket.locator('[data-ticket-type-select]');
+    expect(await typeSelect.locator('option').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('value'))))
       .toEqual([...TICKET_TYPES]);
 
     await test.step('七种订单类型的字段与校验', async () => {
       for (const type of TICKET_TYPES) {
-        await ticket.locator(`[data-ticket-type-option="${type}"]`).click();
+        await typeSelect.selectOption(type);
         await expect(ticket.locator('[data-ticket-type]')).toHaveAttribute('data-ticket-type', type);
         const hasPrice = type !== 'market';
         const hasTrigger = type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market';
@@ -197,7 +201,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
         if (hasTrailing) await ticket.locator('[data-ticket-trailing]').fill('1');
         await expect(ticket.locator('[data-ticket-submit]')).toBeEnabled();
       }
-      await ticket.locator('[data-ticket-type-option="limit"]').click();
+      await typeSelect.selectOption('limit');
       await ticket.locator('[data-ticket-price]').fill('50000');
       await ticket.locator('[data-ticket-price]').fill('');
       await expect(ticket.locator('[data-ticket-error]')).toContainText(/Enter a price|请输入价格|价格/);
@@ -205,19 +209,19 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await page.screenshot({ path: testInfo.outputPath('us53-ticket-types.png'), fullPage: true });
     });
 
-    await test.step('买卖、只减仓、止盈止损开关', async () => {
-      await ticket.locator('[data-ticket-type-option="limit"]').click();
-      await ticket.locator('[data-ticket-side-buy]').click();
-      await expect(ticket.locator('[data-ticket-side-buy]')).toHaveAttribute('aria-pressed', 'true');
-      await expect(ticket.locator('[data-ticket-submit]')).toContainText(/Buy \/ Long|买入 \/ 做多/);
-      await ticket.locator('[data-ticket-side-sell]').click();
-      await expect(ticket.locator('[data-ticket-submit]')).toContainText(/Sell \/ Short|卖出 \/ 做空/);
-      await ticket.locator('[data-ticket-side-buy]').click();
+    await test.step('开多/开空、开仓/平仓与止盈止损开关', async () => {
+      await typeSelect.selectOption('limit');
+      await ticket.locator('[data-ticket-price]').fill('50000');
+      await expect(ticket.locator('[data-ticket-submit-long]')).toContainText(/Long|开多/);
+      await expect(ticket.locator('[data-ticket-submit-short]')).toContainText(/Short|开空/);
 
+      const closeTab = ticket.locator('[data-ticket-mode="close"]');
       const reduce = ticket.locator('[data-ticket-reduce-only]');
-      await reduce.click();
+      await closeTab.click();
       await expect(reduce).toHaveAttribute('aria-checked', 'true');
-      await reduce.click();
+      await expect(ticket.locator('[data-ticket-submit-long]')).toContainText(/Close short|平空/);
+      await expect(ticket.locator('[data-ticket-submit-short]')).toContainText(/Close long|平多/);
+      await ticket.locator('[data-ticket-mode="open"]').click();
       await expect(reduce).toHaveAttribute('aria-checked', 'false');
 
       const tpsl = ticket.locator('[data-ticket-tpsl-toggle]');
@@ -229,8 +233,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     });
 
     await test.step('待审批：批准后成交', async () => {
-      await ticket.locator('[data-ticket-type-option="limit"]').click();
-      await ticket.locator('[data-ticket-side-buy]').click();
+      await typeSelect.selectOption('limit');
       await ticket.locator('[data-ticket-qty]').fill('0.001');
       await ticket.locator('[data-ticket-price]').fill('50000');
       await submitTicket(page);
@@ -266,8 +269,10 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       const second = page.locator('[data-ticket]');
       // 第一次审批后票据会回到目录第一行；真实用户会重新选回白名单里的标的。
       await pickTicketSymbol(page, 'BTC/USDT');
-      await second.locator('[data-ticket-type-option="limit"]').click();
-      await second.locator('[data-ticket-side-buy]').click();
+      // 审批后票据会按新的视图重挂，单位回到默认的 USDT；再切回币种。
+      const secondUnit = second.locator('[data-ticket-unit]');
+      if (await secondUnit.count() > 0) await secondUnit.selectOption('coin');
+      await second.locator('[data-ticket-type-select]').selectOption('limit');
       await second.locator('[data-ticket-qty]').fill('0.001');
       await second.locator('[data-ticket-price]').fill('50000');
       await submitTicket(page);

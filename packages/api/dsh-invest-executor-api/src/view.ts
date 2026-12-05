@@ -62,6 +62,12 @@ export interface AccountView {
    * `initialCash`，所以视图里带上它之后，页面不必再为这几项多发一次 HTTP。
    */
   readonly initialCash?: number;
+  /**
+   * 衍生品账户的杠杆，只从 header 的出生事实来（paper 建会话时填的）。
+   * live/testnet 的杠杆是账户配置，不在 header 里，所以这里缺席 —— 界面不要拿
+   * `maxLeverage` 或别的字段猜。
+   */
+  readonly leverage?: number;
 }
 
 export interface ActionView extends ActionListingWithCapabilities {
@@ -596,6 +602,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       equity: balance?.equity ?? (entry.initialCash === undefined ? null : String(entry.initialCash)),
       currency: balance?.currency ?? input.executorSettleCurrencyOf?.(entry.executorId) ?? null,
       ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
+      ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
     };
   });
 

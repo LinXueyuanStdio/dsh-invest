@@ -215,6 +215,33 @@ it('没有 book 快照时用执行器的记账币兜底，并把浮盈/敞口落
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
 });
 
+it('只把 header 里真实写过的杠杆投影到账户；没有就不编', () => {
+  const born = header();
+  const withLeverage = {
+    ...born,
+    accounts: born.accounts.map((account) => ({ ...account, leverage: 20 })),
+  };
+  const events = [...BASE];
+  const leveraged = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: withLeverage,
+    snapshot: projectExecutorSession(events, { agents: withLeverage.agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+  });
+  expect(leveraged.accounts[0]?.leverage).toBe(20);
+  const plain = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: born,
+    snapshot: projectExecutorSession(events, { agents: born.agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+  });
+  expect(plain.accounts[0]).not.toHaveProperty('leverage');
+});
+
 it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真值', () => {
   const events = [
     ...BASE,
