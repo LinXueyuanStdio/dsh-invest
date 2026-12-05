@@ -117,6 +117,7 @@ const EVENT_KEYS: Readonly<Record<string, string>> = {
   'action/rejected': 'executor.event.action.rejected',
   'risk/assess': 'executor.event.risk.assess',
   'risk/kill-switch': 'executor.event.risk.killSwitch',
+  'risk/liquidation': 'executor.event.risk.liquidation',
   'venue/call': 'executor.event.venue.call',
   'venue/result': 'executor.event.venue.result',
   'venue/error': 'executor.event.venue.error',
@@ -374,6 +375,7 @@ export function createTrajectoryCopy(t: Translate): TrajectoryCopy {
     orderKind: lookup(t, {
       protective: 'executor.trajectory.kind.protective',
       standard: 'executor.trajectory.kind.standard',
+      liquidation: 'executor.trajectory.kind.liquidation',
     }),
     orderType: lookup(t, {
       limit: 'executor.chat.type.limit',

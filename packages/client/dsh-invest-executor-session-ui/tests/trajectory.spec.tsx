@@ -8,6 +8,7 @@ import {
   filterTrajectoryModel,
 } from '../src/trajectory-model.ts';
 import { translatorFor } from '../src/i18n.ts';
+import { createTrajectoryCopy, eventTitle } from '../src/trajectory-copy.ts';
 import { flush, mount, sessionView } from './helpers.ts';
 
 const BASE_TIME = new Date(2026, 10, 21, 14, 3, 20, 120).getTime();
@@ -227,4 +228,10 @@ it('keeps timeline segments at one per row and degrades only for very long logs'
   const longModel = buildTrajectoryModel(many, translatorFor('zh'));
   const longTimeline = buildTrajectoryTimeline(longModel.groups);
   expect(longTimeline.every((item) => item.kind === 'group')).toBe(true);
+});
+
+it('names forced liquidation in the trajectory vocabulary', () => {
+  const copy = createTrajectoryCopy(translatorFor('zh'));
+  expect(eventTitle(copy, 'risk/liquidation')).toBe('强制平仓');
+  expect(copy.orderKind['liquidation']).toBe('强平');
 });
