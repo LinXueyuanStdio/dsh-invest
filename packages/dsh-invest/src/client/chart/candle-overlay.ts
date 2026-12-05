@@ -18,7 +18,7 @@ import { Eye, EyeOff, X, createElement as lucideElement } from 'lucide';
 import { marketOfKey } from '../../shared/invest/identity.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
 import { venueOfChartSymbol } from './prediction.ts';
-import { bareTickerOf } from './venue-market.ts';
+import { bareTickerOf, tickerWithoutMarket } from './venue-market.ts';
 
 /** 原生指标类型，也是 chart.json 里 `natives[].type`。 */
 export const CANDLE_OVERLAY_TYPE = 'dsh-invest-candle-overlay';
@@ -106,6 +106,19 @@ export function isPriceCandleCandidate(candidate: OverlayCandidate): boolean {
  */
 export function chartIsPriceCandle(symbol: string): boolean {
   return !hostVenueIsPrediction(venueOfChartSymbol(symbol));
+}
+
+/**
+ * 候选（结构化字段）的规范键，与 {@link overlayInstrumentKey} 同一口径。
+ *
+ * 面板拿到的 `OverlayCandidate` 已经带 venue/ticker；不要再把
+ * `instrumentId` 传回来拆一遍 —— 那条串的市场段还会被剥掉，两个不同的市场
+ * 会撞成同一个键。
+ * @param parts - venue 与 ticker。
+ * @returns 可比较的键。
+ */
+function overlayKeyOf(parts: { readonly venue: string; readonly ticker: string }): string {
+  return `${parts.venue.trim().toLowerCase()}:${tickerWithoutMarket(parts.ticker.trim()).toUpperCase()}`;
 }
 
 /**
@@ -586,7 +599,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       fail(text('当前宿主不支持叠加。', 'This host cannot overlay candles.'));
       return;
     }
-    const wanted = overlayInstrumentKey(candidate.instrumentId);
+    const wanted = overlayKeyOf(candidate);
     if (wanted === '' || wanted === overlayInstrumentKey(context.symbol)) {
       fail(text('它就是当前标的。', 'That is the current symbol.'));
       return;
@@ -614,7 +627,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     const opened = options.openPicker({
       accept(candidate) {
         if (!isPriceCandleCandidate(candidate)) return false;
-        const wanted = overlayInstrumentKey(candidate.instrumentId);
+        const wanted = overlayKeyOf(candidate);
         if (wanted === '' || wanted === overlayInstrumentKey(context.symbol)) return false;
         return !rows().some((row) => overlayInstrumentKey(row.symbol) === wanted);
       },

@@ -13,6 +13,7 @@
 
 import { createHmac } from 'node:crypto';
 import type { OrderStatusView, TradingAccount } from 'dsh-invest';
+import { parseExecutorId } from 'dsh-invest/identity';
 import { INVERSE_MARKET, LINEAR_MARKET, LINEAR_PREFIX } from '../shared/market.ts';
 import { executionError, type ExecutionErrorCode } from './execution-error.ts';
 
@@ -267,7 +268,7 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
      * 与 live 的 `dapi` origin 都能指认它。时间端点的路径前缀必须跟着市场走,
      * 否则 -1021 重试会打到不存在的 `/api/v3/time`。
      */
-    const market = account.executorId.split(':')[2] ?? '';
+    const market = parseExecutorId(account.executorId).marketType ?? '';
     const coinm = market === INVERSE_MARKET || origin.includes('dapi');
     const futures = market === LINEAR_MARKET || origin.includes('fapi');
     const timePath = coinm ? '/dapi/v1/time' : futures ? '/fapi/v1/time' : '/api/v3/time';

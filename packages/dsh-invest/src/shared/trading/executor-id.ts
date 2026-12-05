@@ -75,3 +75,20 @@ export function executorIdOf(mode: ExecutionMode, venue: string, marketType: str
 export function modeOfExecutorId(id: string): ExecutionMode | undefined {
   return parseExecutorId(id).mode;
 }
+
+/**
+ * 执行器/账户 id 里的 venue 段。
+ *
+ * 两种写法：执行器 id `<mode>:<venue>:<marketType>`，旧账户 id `<venue>:<market>`
+ * （没有模式前缀）。后者 `parseExecutorId` 会把整串当 venue，所以这里单独认一次
+ * 两段形态 —— 全链路只此一处认旧账户 id。
+ * @param id - 执行器或账户 id。
+ * @returns venue；认不出时空串。
+ */
+export function venueOfExecutorId(id: string): string {
+  const value = id.trim();
+  const parsed = parseExecutorId(value);
+  if (parsed.mode !== undefined) return parsed.venue;
+  const parts = value.split(':');
+  return parts.length === 2 ? (parts[0] ?? '') : parsed.venue;
+}

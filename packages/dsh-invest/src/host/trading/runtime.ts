@@ -45,6 +45,7 @@ import {
   instrumentKeyOf,
   orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
+import { parseExecutorId } from '../../shared/trading/executor-id.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
 import { probeEgressIp, type EgressProbe } from './egress.ts';
@@ -1241,7 +1242,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           if (!candidate.modes.includes('paper')) throw new Error(`mode-unsupported: ${item.executorId}`);
           if (seen.has(item.executorId)) throw new Error(`duplicate-paper-executor: ${item.executorId}`);
           seen.add(item.executorId);
-          const base = item.executorId.split(':').slice(2).join('-') || String(index + 1);
+          // 账户后缀取市场段；按冒号切会把 `spot:1d` 截成 `spot`。
+          const base = parseExecutorId(item.executorId).marketType?.replaceAll(':', '-') || String(index + 1);
           let suffix = base;
           let n = 2;
           while (seen.has(`id:${suffix}`)) suffix = `${base}-${n++}`;

@@ -302,12 +302,13 @@ const FLUSH_TIMEOUT_MS = 1000;
  */
 /**
  * 从标的里取 provider 段(`binance:BTCUSDT` → `binance`)。
+ *
+ * 委托给页面唯一的串→结构入口，不再自己按冒号切。
  * @param symbol - 图表里的标的。
- * @returns provider 段;没有冒号时空串。
+ * @returns provider 段;写法不认识时空串。
  */
 function venueOfSymbol(symbol: string): string {
-  const colon = symbol.indexOf(':');
-  return colon < 0 ? '' : symbol.slice(0, colon).trim();
+  return instrumentOfSymbolText(symbol)?.venue ?? '';
 }
 
 /**
@@ -438,19 +439,28 @@ export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): strin
 }
 
 /**
- * 默认文档的标的选择：当前 provider 有源就保留，没有就换第一个可画的默认标的。
+ * 默认文档的标的选择：当前 venue 有源就保留，没有就换第一个可画的默认标的。
  *
  * `DEFAULT_CHART_DOCUMENT.symbol` 是刻意的 fail-open（见 `shared/document.ts`），
  * 不能删；但它只在 binance 源在场时画得出来。一个源都没有时保留原标的（空态），
  * 不编一个不存在的 venue。
- * @param symbol - 默认文档里的标的。
+ *
+ * 只在真换源时才把 `defaultInstrument`（源声明的**串**）解析回结构；当前 venue
+ * 有源时原样保留结构，不绕一圈「结构 → 串 → 结构」。
+ * @param instrument - 文档里的结构化标的。
  * @param sources - 当前 `/sources` 投影。
  * @returns 实际交给控制器的标的。
  */
-function defaultSymbolOf(symbol: string, sources: readonly PluginSourceInfo[]): string {
-  const currentVenue = venueOfSymbol(symbol);
-  if (currentVenue !== '' && sources.some((source) => sourceMatchesVenue(source, currentVenue))) return symbol;
-  return defaultInstrumentOf(sources) ?? symbol;
+function defaultInstrumentChoice(
+  instrument: ChartInstrument,
+  sources: readonly PluginSourceInfo[],
+): ChartInstrument {
+  const served = instrument.venue !== ''
+    && sources.some((source) => sourceMatchesVenue(source, instrument.venue));
+  if (served) return instrument;
+  const fallback = defaultInstrumentOf(sources);
+  const derived = fallback === undefined ? undefined : instrumentOfSymbolText(fallback);
+  return derived ?? instrument;
 }
 
 /** 字符串标的 → 结构化身份（页面这一侧的外部输入只有这一个入口）。 */
@@ -1367,7 +1377,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (disposed) return;
       let instrument = document.instrument;
       if (read.source === 'default') {
-        instrument = instrumentOfSymbolText(defaultSymbolOf(symbolOfInstrument(instrument), sources)) ?? instrument;
+        instrument = defaultInstrumentChoice(instrument, sources);
       }
       /*
        * 旧文档的身份修复：源还在、市场轴已经不在它声明的表里 → 去掉市场轴，按源的

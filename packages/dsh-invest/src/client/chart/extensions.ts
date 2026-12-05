@@ -20,6 +20,7 @@ import {
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
+import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
 import {
   CalendarCheck,
   CalendarClock,
@@ -311,7 +312,9 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
   const response = await fetch('/dsh-invest/watchlist', { headers: withSessionHeader() });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const payload = await response.json() as {
-    document?: { items?: Array<{ instrumentId?: unknown }> };
+    document?: {
+      items?: Array<{ instrumentId?: unknown; provider?: unknown; ticker?: unknown; market?: unknown }>;
+    };
   };
   const items = payload.document?.items;
   if (!Array.isArray(items)) throw new Error('watchlist response has no document.items');
@@ -320,19 +323,28 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
   for (const item of items) {
     const raw = typeof item.instrumentId === 'string' ? item.instrumentId.trim() : '';
     if (raw === '') continue;
-    const colon = raw.indexOf(':');
+    /*
+     * 文档现在自带 `provider`/`ticker`/`market`（加入时从目录投影记下）。旧文档没有
+     * 它们时，才用规范解析器从 `instrumentId` 拆一次 —— 这是读时迁移，不是每个
+     * 调用点各拆一遍。
+     */
+    const given = {
+      venue: typeof item.provider === 'string' ? item.provider.trim() : '',
+      ticker: typeof item.ticker === 'string' ? item.ticker.trim() : '',
+      market: typeof item.market === 'string' ? item.market.trim() : '',
+    };
+    const parts = given.venue !== '' && given.ticker !== '' ? undefined : parseInstrumentRef(raw);
+    const venue = given.venue !== '' ? given.venue : parts?.venue ?? '';
     // 原样:venue 是 provider 的注册名,ticker 是上游写法;这里改大小写就会和
     // 设置里的 id 对不上(而且界面上会显示第三种写法)。
-    const ticker = (colon < 0 ? raw : raw.slice(colon + 1)).trim();
-    const venue = colon < 0 ? '' : raw.slice(0, colon);
-    const key = `${venue}:${ticker}`;
-    if (ticker === '' || seen.has(key)) continue;
-    seen.add(key);
-    symbols.push({
-      ticker,
-      venue,
-      symbol: venue === '' ? ticker : `${venue}:${ticker}`,
-    });
+    const ticker = given.ticker !== '' ? given.ticker : parts?.ticker ?? '';
+    if (ticker === '') continue;
+    const market = given.market !== '' ? given.market : parts?.market;
+    // 市场轴必须进 Vela 串：同一 venue 的现货与永续 ticker 常常同名。
+    const symbol = symbolOfInstrument({ venue, ...(market === undefined || market === '' ? {} : { market }), ticker });
+    if (seen.has(symbol)) continue;
+    seen.add(symbol);
+    symbols.push({ ticker, venue, symbol });
   }
   return symbols;
 }

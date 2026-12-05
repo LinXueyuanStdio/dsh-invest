@@ -7,7 +7,7 @@
  * @module dsh-invest/client/trading-account
  */
 
-import { parseExecutorId } from '../shared/trading/executor-id.ts';
+import { venueOfExecutorId } from '../shared/trading/executor-id.ts';
 
 /**
  * 账户的 venue（小写）。
@@ -15,10 +15,7 @@ import { parseExecutorId } from '../shared/trading/executor-id.ts';
  * @returns venue；认不出时为空串。
  */
 export function accountVenueOf(account: { readonly executorId: string; readonly venue?: string }): string {
-  const id = account.executorId.trim();
-  const parsed = parseExecutorId(id);
-  // 旧账户是两段 `<venue>:<market>`：没有模式前缀，但首段仍是 venue。
-  const legacy = parsed.mode === undefined ? id.split(':') : [];
-  const venue = account.venue ?? (legacy.length === 2 ? legacy[0]! : parsed.venue);
+  // 旧两段账户 id 的识别收在 `venueOfExecutorId` 一处，这里不再自己拆。
+  const venue = account.venue ?? venueOfExecutorId(account.executorId);
   return venue.trim().toLowerCase();
 }
