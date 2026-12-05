@@ -122,8 +122,8 @@ function ConstituentsBody(props: {
  */
 export function ConstituentsTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t, locale } = useDetailLocale(props.deps.localeSource);
-  const index = indexCodeOfInstrument(props.ctx.target.instrumentId);
-  const board = boardCodeOfInstrument(props.ctx.target.instrumentId);
+  const index = indexCodeOfInstrument(props.ctx.target);
+  const board = boardCodeOfInstrument(props.ctx.target);
   if (index === undefined && board === undefined) {
     return <p className="dsh-invest-market-empty">{t('constituents.notIndex')}</p>;
   }

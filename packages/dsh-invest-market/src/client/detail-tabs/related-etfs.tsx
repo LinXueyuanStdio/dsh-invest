@@ -75,7 +75,7 @@ function RelatedBody(props: {
  */
 export function RelatedEtfsTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t } = useDetailLocale(props.deps.localeSource);
-  const index = indexCodeOfInstrument(props.ctx.target.instrumentId);
+  const index = indexCodeOfInstrument(props.ctx.target);
   if (index === undefined) {
     return <p className="dsh-invest-market-empty">{t('relatedEtfs.notIndex')}</p>;
   }

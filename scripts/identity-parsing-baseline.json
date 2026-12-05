@@ -1,29 +1,5 @@
 [
   {
-    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
-    "line": 124,
-    "text": "const at = text.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
-    "line": 140,
-    "text": "const at = text.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
-    "line": 233,
-    "text": "const at = text.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
-    "line": 308,
-    "text": "const at = text.indexOf(':');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest-watchlist/src/client/actions.ts",
     "line": 91,
     "text": "const code = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;",

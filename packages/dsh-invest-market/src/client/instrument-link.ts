@@ -111,6 +111,21 @@ export function etfInstrumentOf(code: string): string | undefined {
   return code.startsWith('5') ? `tencent:sh${code}` : `tencent:sz${code}`;
 }
 
+/** 详情 target 里与身份有关的最小形状。 */
+export interface InstrumentTargetLike {
+  readonly instrumentId: string;
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly market?: string;
+}
+
+/** 结构化 venue/ticker；缺一个就 undefined，不再从 `instrumentId` 拆。 */
+function venueTickerOf(target: InstrumentTargetLike): { readonly venue: string; readonly ticker: string } | undefined {
+  const venue = target.venue?.trim().toLowerCase() ?? '';
+  const ticker = target.ticker?.trim() ?? '';
+  return venue === '' || ticker === '' ? undefined : { venue, ticker };
+}
+
 /**
  * 指数 ticker → 6 位指数代码。
  *
@@ -119,11 +134,10 @@ export function etfInstrumentOf(code: string): string | undefined {
  * @param instrumentId - `venue:ticker` 或裸 ticker。
  * @returns 6 位代码；不是沪深指数时 undefined。
  */
-export function indexCodeOfInstrument(instrumentId: string): string | undefined {
-  const text = instrumentId.trim().toLowerCase();
-  const at = text.indexOf(':');
-  const venue = at >= 0 ? text.slice(0, at) : '';
-  const ticker = at >= 0 ? text.slice(at + 1) : text;
+export function indexCodeOfInstrument(target: InstrumentTargetLike): string | undefined {
+  const parts = venueTickerOf(target);
+  if (parts === undefined) return undefined;
+  const { venue, ticker } = parts;
   if (venue === 'eastmoney.index' && /^\d{6}$/.test(ticker)) return ticker;
   if (/^sh0\d{5}$/.test(ticker)) return ticker.slice(2);
   if (/^sz399\d{3}$/.test(ticker)) return ticker.slice(2);
@@ -135,12 +149,11 @@ export function indexCodeOfInstrument(instrumentId: string): string | undefined 
  * @param instrumentId - `venue:ticker` 或裸 ticker。
  * @returns `BK` 开头 4 位数字；不是板块时 undefined。
  */
-export function boardCodeOfInstrument(instrumentId: string): string | undefined {
-  const text = instrumentId.trim().toLowerCase();
-  const at = text.indexOf(':');
-  const venue = at >= 0 ? text.slice(0, at) : '';
-  const ticker = (at >= 0 ? text.slice(at + 1) : text).toUpperCase();
-  if (venue === 'eastmoney.board' && /^BK\d{4}$/.test(ticker)) return ticker;
+export function boardCodeOfInstrument(target: InstrumentTargetLike): string | undefined {
+  const parts = venueTickerOf(target);
+  if (parts === undefined) return undefined;
+  const ticker = parts.ticker.toUpperCase();
+  if (parts.venue === 'eastmoney.board' && /^BK\d{4}$/.test(ticker)) return ticker;
   return undefined;
 }
 
@@ -228,11 +241,10 @@ export interface LixingerCompanyRef {
  * @param instrumentId - `venue:ticker`。
  * @returns 市场与代码；不是 A 股/港股/美股个股时 undefined。
  */
-export function lixingerCompanyOf(instrumentId: string): LixingerCompanyRef | undefined {
-  const text = instrumentId.trim();
-  const at = text.indexOf(':');
-  const venue = (at >= 0 ? text.slice(0, at) : '').toLowerCase();
-  const ticker = (at >= 0 ? text.slice(at + 1) : text).trim();
+export function lixingerCompanyOf(target: InstrumentTargetLike): LixingerCompanyRef | undefined {
+  const parts = venueTickerOf(target);
+  if (parts === undefined) return undefined;
+  const { venue, ticker } = parts;
   if (venue === 'longbridge') {
     const match = /^([A-Za-z0-9.-]{1,20})\.(HK|US)$/i.exec(ticker);
     if (match === null) return undefined;
@@ -303,10 +315,8 @@ export function globalIdOf(instrumentId: string): string | undefined {
 const OPTION_UNDERLYINGS = new Set(['510050', '510300', '588000', '510500']);
 
 /** ETF target → 期权标的代码。 */
-export function optionUnderlyingOf(instrumentId: string): string | undefined {
-  const text = instrumentId.trim();
-  const at = text.indexOf(':');
-  const ticker = (at >= 0 ? text.slice(at + 1) : text).toUpperCase();
+export function optionUnderlyingOf(target: Pick<InstrumentTargetLike, 'ticker'>): string | undefined {
+  const ticker = target.ticker?.trim().toUpperCase() ?? '';
   return /^\d{6}$/.test(ticker) && OPTION_UNDERLYINGS.has(ticker) ? ticker : undefined;
 }
 

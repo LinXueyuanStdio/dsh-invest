@@ -441,32 +441,32 @@ interface CategoryMark {
   readonly label: string;
 }
 
-/** 从目录行推类别;A 股按代码/市场识别,其余按资产类别与市场。 */
-function categoryMarkOf(entry: SymbolSearchEntry): CategoryMark {
+/**
+ * 从目录行推类别。
+ *
+ * 只读 `sourceAssetClass` 与 `market` —— 两者都是目录投影里的字段。不再从
+ * ticker 后缀（`.HK`/`.SS`）、6 位码或 venue id 白名单猜：那会把「展示徽标」
+ * 变成第二套身份判据。
+ */
+export function categoryMarkOf(entry: SymbolSearchEntry): CategoryMark {
   const asset = (entry.sourceAssetClass ?? '').toLowerCase();
   const market = (entry.market ?? '').toLowerCase();
-  const ticker = entry.ticker.toUpperCase();
-  const venue = entry.venue.toLowerCase();
-  const aShare = /^(cn|a|ashare|a-share|sh|sz|sse|szse|bj)([-_].*)?$/.test(market)
-    || /\.(SS|SH|SZ|BJ)$/.test(ticker)
-    || (/^\d{6}$/.test(ticker) && /^(tencent|eastmoney|sse|szse|cninfo|lixinger)$/.test(venue));
-  if (aShare && !asset.includes('etf') && !asset.includes('index')) return { key: 'a-share', label: 'A' };
-  if (asset.includes('etf') || asset.includes('fund')) return { key: 'etf', label: 'ETF' };
-  if (asset.includes('crypto') || market.includes('crypto')) return { key: 'crypto', label: 'C' };
-  if (asset.includes('future') || asset.includes('option')) return { key: 'future', label: 'F' };
-  if (asset.includes('fx') || asset.includes('forex') || asset.includes('currency')) return { key: 'fx', label: 'FX' };
-  if (asset.includes('prediction')) return { key: 'prediction', label: 'P' };
-  if (asset.includes('index')) return { key: 'index', label: 'I' };
-  if (asset.includes('bond') || asset.includes('convertible')) return { key: 'bond', label: 'B' };
-  if (asset.includes('commodity')) return { key: 'commodity', label: 'C' };
+  if (asset === 'etf' || asset === 'fund') return { key: 'etf', label: 'ETF' };
+  if (asset === 'crypto' || market === 'crypto') return { key: 'crypto', label: 'C' };
+  if (asset === 'future' || asset === 'option') return { key: 'future', label: 'F' };
+  if (asset === 'fx') return { key: 'fx', label: 'FX' };
+  if (asset === 'prediction') return { key: 'prediction', label: 'P' };
+  if (asset === 'index') return { key: 'index', label: 'I' };
+  if (asset === 'bond' || asset === 'convertible') return { key: 'bond', label: 'B' };
   const marketMark = market.toUpperCase();
-  if (marketMark.startsWith('HK') || ticker.endsWith('.HK')) return { key: 'hk', label: 'HK' };
+  if (/^(cn|a|ashare|a-share|sh|sz|sse|szse|bj)([-_].*)?$/.test(market)) return { key: 'a-share', label: 'A' };
+  if (marketMark.startsWith('HK')) return { key: 'hk', label: 'HK' };
   if (marketMark.startsWith('US') || marketMark === 'NASDAQ' || marketMark === 'NYSE') return { key: 'us', label: 'US' };
   if (marketMark.startsWith('JP') || marketMark === 'TSE') return { key: 'jp', label: 'JP' };
   if (marketMark.startsWith('KR') || marketMark === 'KRX') return { key: 'kr', label: 'KR' };
   if (marketMark.startsWith('TW') || marketMark === 'TWSE') return { key: 'tw', label: 'TW' };
   if (marketMark.startsWith('IN') || marketMark === 'NSE') return { key: 'in', label: 'IN' };
-  if (asset.includes('equity') || asset.includes('stock')) {
+  if (asset === 'equity' || asset === 'stock') {
     return marketMark === '' ? { key: 'equity', label: 'STK' } : { key: `equity-${marketMark}`, label: marketMark.slice(0, 2) };
   }
   return { key: 'other', label: '?' };

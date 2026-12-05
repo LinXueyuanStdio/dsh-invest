@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { act } from 'react';
 import {
+  categoryMarkOf,
   SymbolSearchPanel,
   type SymbolCatalogPort,
   type SymbolCatalogRow,
@@ -143,6 +144,19 @@ async function settleOpen(): Promise<void> {
 function dispatchRevision(): void {
   window.dispatchEvent(new CustomEvent('dsh-invest:catalog', { detail: { type: 'revision' } }));
 }
+
+describe('categoryMarkOf', () => {
+  const entry = (patch: Record<string, unknown>) => ({
+    instrumentId: 'x:1', venue: 'x', provider: 'x', venueLabel: 'X', ticker: '1', base: '1', quote: '', ...patch,
+  }) as never;
+
+  it('只读 sourceAssetClass 与 market，不从 ticker/venue 猜', () => {
+    expect(categoryMarkOf(entry({ sourceAssetClass: 'equity', market: 'us', ticker: 'AAPL' }))).toEqual({ key: 'us', label: 'US' });
+    expect(categoryMarkOf(entry({ sourceAssetClass: 'equity', market: 'cn', ticker: '600519' }))).toEqual({ key: 'a-share', label: 'A' });
+    expect(categoryMarkOf(entry({ sourceAssetClass: 'crypto', ticker: 'BTCUSDT' }))).toEqual({ key: 'crypto', label: 'C' });
+    expect(categoryMarkOf(entry({ ticker: 'AAPL' }))).toEqual({ key: 'other', label: '?' });
+  });
+});
 
 describe('SymbolSearchPanel 的报价请求', () => {
   it('只为画出来的那一段取报价,并在面板重开后直接用缓存', async () => {

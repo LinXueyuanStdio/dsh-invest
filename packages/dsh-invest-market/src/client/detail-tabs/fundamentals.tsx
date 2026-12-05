@@ -239,7 +239,7 @@ function FundamentalsBody(props: {
  */
 export function FundamentalsTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t, locale } = useDetailLocale(props.deps.localeSource);
-  const ref = lixingerCompanyOf(props.ctx.target.instrumentId);
+  const ref = lixingerCompanyOf(props.ctx.target);
   if (ref === undefined) {
     return <p className="dsh-invest-market-empty">{t('fundamentals.notStock')}</p>;
   }

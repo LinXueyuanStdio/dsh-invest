@@ -83,7 +83,7 @@ function OptionsBody(props: {
  */
 export function OptionsTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t } = useDetailLocale(props.deps.localeSource);
-  const underlying = optionUnderlyingOf(props.ctx.target.instrumentId);
+  const underlying = optionUnderlyingOf(props.ctx.target);
   if (underlying === undefined) {
     return <p className="dsh-invest-market-empty">{t('options.notSupported')}</p>;
   }

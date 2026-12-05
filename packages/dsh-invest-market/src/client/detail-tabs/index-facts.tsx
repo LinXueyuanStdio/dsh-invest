@@ -31,7 +31,7 @@ export function IndexFacts(props: {
   readonly localeSource: LocaleSource;
 }): ReactNode {
   const { ctx, data, cache, localeSource } = props;
-  const code = ctx.template === 'index' ? indexCodeOfInstrument(ctx.target.instrumentId) : undefined;
+  const code = ctx.template === 'index' ? indexCodeOfInstrument(ctx.target) : undefined;
   const { t, locale } = useLocale(localeSource);
   const state = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, 0, cache, {
     enabled: code !== undefined,
