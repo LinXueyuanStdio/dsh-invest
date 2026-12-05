@@ -16,6 +16,9 @@ import type { HttpRequestLike } from './http.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './routes.ts';
 import type { AttemptRecord } from './attempts.ts';
 import type { IntentView } from './projections.ts';
+import { completionOf } from './completions.ts';
+import { seriesIdOf } from './paths.ts';
+import { targetEnd, targetStart } from './work.ts';
 import { describeError } from '../../shared/errors.ts';
 
 /** 动作拿湖依赖的方式；湖未启动时返回 undefined。 */
@@ -431,6 +434,60 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
             ...(last.code === undefined ? {} : { code: last.code }),
             ...(last.message === undefined ? {} : { message: last.message }),
           },
+      };
+    }),
+  });
+
+  add({
+    name: 'download.progress', side: 'host', title: '单条下载的进度估算（按序列水位，不解析覆盖段）',
+    args: {
+      type: 'object', required: ['intentId'],
+      properties: { intentId: INTENT_ID },
+    },
+    idempotency: 'pure', timeoutMs: 5_000,
+    run: (args) => withDeps(async (deps) => {
+      const intentId = requiredText(args, 'intentId');
+      const file = await deps.intents.read();
+      const intent = file.intents.find((one) => one.id === intentId);
+      if (intent === undefined) throw codedError('bad-args', `Intent 不存在：${intentId}`);
+      const market = deps.market(intent.venue, intent.marketType);
+      if (market === undefined) throw codedError('not-implemented', `市场未注册：${intent.venue}:${intent.marketType}`);
+      const completion = completionOf(await deps.completions.read(), intent.id);
+      const now = deps.now();
+      const attempts = await deps.attempts.read();
+      const attemptsPerMinute = attempts.filter((one) =>
+        one.type === 'attempt' && one.intentId === intentId
+        && one.at > now - 60_000 && one.at <= now).length;
+      let seriesTotal = 0;
+      let seriesDone = 0;
+      for (const symbol of intent.selector.symbols) {
+        for (const kind of intent.kinds) {
+          for (const tf of intent.tfs) {
+            const key = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
+            let from: number;
+            let to: number;
+            try {
+              from = targetStart(intent, market, tf);
+              to = targetEnd(intent, market, completion, now, tf);
+            } catch {
+              continue;
+            }
+            seriesTotal += 1;
+            if (to < from) { seriesDone += 1; continue; }
+            const state = deps.cache.seriesState(seriesIdOf(key));
+            if (state !== undefined && state.lastTs >= to) seriesDone += 1;
+          }
+        }
+      }
+      const view = oneIntent(await call(deps, 'GET', `/lake/intents/${encodeURIComponent(intentId)}?view=brief`));
+      return {
+        intentId,
+        state: view['state'],
+        seriesTotal,
+        seriesDone,
+        coveragePct: seriesTotal === 0 ? 0 : Math.floor((seriesDone / seriesTotal) * 100),
+        attemptsPerMinute,
+        note: '按序列最近水位估算；段级完成度以 Intent 状态与 /lake/series 为准',
       };
     }),
   });

@@ -78,6 +78,7 @@ function driverOf(options: {
   readonly weightPerMinute?: number;
   readonly cost?: (request: BarRequest) => number;
   readonly emptyIsVerified?: boolean;
+  readonly startsAtFirstBar?: boolean;
 }): TestDriver {
   const marketTypes = options.marketTypes ?? ['usdm'];
   return {
@@ -100,6 +101,7 @@ function driverOf(options: {
       ...(options.fetchBulk === undefined ? {} : { fetchBulk: options.fetchBulk }),
       classifyError: options.classifyError ?? (() => ({ kind: 'transient' })),
       ...(options.emptyIsVerified === true ? { emptyIsVerified: true } : {}),
+      ...(options.startsAtFirstBar === true ? { startsAtFirstBar: true } : {}),
     },
   };
 }
@@ -181,6 +183,55 @@ describe('lake scheduler', () => {
     await scheduler.tick();
     expect(fetchBars).toHaveBeenCalledTimes(1);
     expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it('startsAtFirstBar：首根前缀写 verified-empty，下一拍不再排 work', async () => {
+    const listed = T0 + 2 * DAY;
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      const step = TF_MS[request.tf];
+      const records: Bar[] = [];
+      for (let time = Math.max(request.from, listed); time <= request.to; time += step) {
+        records.push(bar(time, 1, 1, 1, 1));
+      }
+      return { records };
+    });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, startsAtFirstBar: true }),
+      fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 5 * DAY } })),
+      { perTick: 5 },
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    const checks = await readChecks(root, { venue: 'binance', marketType: 'usdm' });
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatchObject({
+      symbol: 'BTCUSDT', kind: 'trade', timeframe: '1d',
+      from: T0, to: listed - 1, verified: true,
+    });
+
+    // 覆盖解析把前缀读成 verified-empty，下一拍没有新请求。
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    // 剩余段已经覆盖 → 结算 done。
+    expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
+  it('reader 窗口不写前缀台账', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      const step = TF_MS[request.tf];
+      const records: Bar[] = [];
+      for (let time = request.from + 2 * DAY; time <= request.to; time += step) records.push(bar(time, 1, 1, 1, 1));
+      return { records };
+    });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, startsAtFirstBar: true }),
+      fileOf(intent({ requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:1d' })),
+      { perTick: 5 },
+    );
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(await readChecks(root, { venue: 'binance', marketType: 'usdm' })).toEqual([]);
   });
 
   it('静态任务的 to 落在 bar 中间时只取那一根，之后不再每拍重取', async () => {

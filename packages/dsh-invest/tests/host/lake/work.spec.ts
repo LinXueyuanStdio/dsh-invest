@@ -161,6 +161,24 @@ describe('planWork 目标区间', () => {
     expect(coverage).toHaveBeenCalledTimes(1);
   });
 
+  it('窗口上限按市场声明的 maxWindowMs，显式值优先', async () => {
+    const wide = createMarket({
+      venue: 'binance', marketType: 'usdm', kinds: ['trade'],
+      calendar: ALWAYS_OPEN_CALENDAR,
+      maxWindowMs: 30 * DAY,
+    });
+    const markets = new Map([[USDM_KEY, wide]]);
+    const work = await plan({ markets });
+    expect(work.length).toBeGreaterThan(1);
+    for (const item of work) expect(item.to - item.from).toBeLessThanOrEqual(30 * DAY);
+    expect(work[0]!.to).toBe(T0 + 200 * DAY);
+
+    // 调用方显式给的上限压过市场声明：100 天 → 两段。
+    const override = await plan({ markets, maxWindowMs: 100 * DAY });
+    expect(override).toHaveLength(2);
+    for (const item of override) expect(item.to - item.from).toBeLessThanOrEqual(100 * DAY);
+  });
+
   it('windows 首尾相接且没有空/反向窗口；全 covered 时没有 work', async () => {
     const work = await plan();
     // [T0, T0+200d] 按 90 天从新往旧切：不丢点、不重叠。
