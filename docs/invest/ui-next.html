@@ -127,7 +127,7 @@
     flex: none;
     display: grid;
     place-items: center;
-    border-radius: 50%;
+    border-radius: 11px;
     color: #fff;
     font-size: 14px;
     font-weight: 600;
@@ -329,12 +329,11 @@
     flex: none;
     display: grid;
     place-items: center;
-    border-radius: 50%;
+    border-radius: 11px;
     color: #fff;
     font-size: 13px;
     font-weight: 600;
     margin-top: 17px;
-    box-shadow: var(--shadow);
   }
   .msg-stack { min-width: 0; max-width: 84%; display: flex; flex-direction: column; align-items: flex-start; }
   .msg-stack--keyboard { width: min(100%, 450px); }
@@ -992,7 +991,7 @@
   .turn-trigger small { color: var(--ink-4); font-size: 9.5px; }
 
   .operator-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; margin: 10px 0; }
-  .op-avatar { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: var(--blue); color: #fff; font-size: 10.5px; font-weight: 600; }
+  .op-avatar { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 9px; background: linear-gradient(145deg, #475569, #111827); color: #fff; }
   .op-card { padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line)); border-left: 2px solid var(--blue); border-radius: 8px; background: var(--blue-soft); }
   .op-card[data-tone="warn"] { border-color: color-mix(in srgb, var(--amber) 26%, var(--line)); border-left-color: var(--amber); background: var(--amber-soft); }
   .op-card[data-tone="bad"] { border-color: color-mix(in srgb, var(--rose) 26%, var(--line)); border-left-color: var(--rose); background: var(--rose-soft); }
@@ -1019,7 +1018,9 @@
 
   @container (max-width: 640px) {
     .msg-row, .operator-row { grid-template-columns: 22px minmax(0, 1fr); gap: 8px; }
-    .msg-avatar, .op-avatar { width: 22px; height: 22px; border-radius: 6px; font-size: 9.5px; margin-top: 0; }
+    .msg-avatar, .op-avatar { width: 22px; height: 22px; border-radius: 7px; font-size: 9.5px; margin-top: 0; }
+    .msg-avatar svg { width: 15px; height: 15px; }
+    .op-avatar svg { width: 12px; height: 12px; }
     .bubble { padding: 9px 10px; }
     .headline { font-size: 13px; }
     .bubble-text { font-size: 12px; }
@@ -1036,15 +1037,19 @@
   .op-verb svg, .trigger-icon svg, .da-label svg, .da-countdown svg, .da-actions svg, .fu-actions svg, .dock-cancel svg, .dock-submit svg, .agent-close svg, .agent-compose button svg, .agent-proposal-actions svg { width: 12px; height: 12px; flex: none; }
   .agent-panel { position: relative; width: min(560px, 100%); max-height: min(760px, 86dvh); display: flex; flex-direction: column; overflow: hidden; background: var(--header); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 70px color-mix(in srgb, #07111d 34%, transparent); }
   .agent-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  .agent-avatar { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(145deg, #4aa3f5, #2f7fd2); color: #fff; font-size: 13px; font-weight: 600; }
+  .agent-avatar { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 11px; background: linear-gradient(145deg, #8b7cf6, #5b4ad6); color: #fff; }
   .agent-title { min-width: 0; }
   .agent-title b { font-size: 13px; font-weight: 600; }
   .agent-title p { margin: 1px 0 0; color: var(--ink-3); font-size: 10px; }
   .agent-close { margin-left: auto; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--surface-2); color: var(--ink-3); cursor: pointer; }
+  .avatar, .msg-avatar, .op-avatar, .agent-avatar, .agent-msg-avatar { border: 1px solid color-mix(in srgb, #fff 22%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 2px 6px rgba(15, 23, 42, .14); }
+  .avatar svg, .msg-avatar svg, .agent-avatar svg { width: 18px; height: 18px; }
+  .op-avatar svg { width: 14px; height: 14px; }
+  .agent-msg-avatar svg { width: 13px; height: 13px; }
   .agent-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--bg); }
   .agent-msg { display: flex; align-items: flex-start; gap: 8px; }
   .agent-msg--user { justify-content: flex-end; }
-  .agent-msg-avatar { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 7px; background: var(--blue); color: #fff; font-size: 10px; font-weight: 600; }
+  .agent-msg-avatar { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 8px; background: linear-gradient(145deg, #8b7cf6, #5b4ad6); color: #fff; }
   .agent-bubble { max-width: 84%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-2); font-size: 12px; line-height: 1.55; }
   .agent-msg--user .agent-bubble { border-color: color-mix(in srgb, var(--blue) 22%, var(--line)); background: var(--blue-soft); color: var(--ink); }
   .agent-proposal { margin-top: 2px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line)); border-left: 2px solid var(--blue); border-radius: 10px; background: var(--blue-soft); }
@@ -1120,7 +1125,7 @@
       <button class="icon-btn" type="button" aria-label="返回">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </button>
-      <span class="avatar avatar--exec" aria-hidden="true">执</span>
+      <span class="avatar avatar--exec" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 7 4 4-4 4"/><path d="M11 16h7"/></svg></span>
       <div class="chat-title">
         <h1>多市场组合</h1>
         <p><span class="live-dot" aria-hidden="true"></span><span>运行中</span><span class="sub-sep">·</span><span>4 个执行器</span><span class="hide-xs"> · 4 个账户</span></p>
@@ -1217,14 +1222,14 @@
   <div class="agent-backdrop" data-agent-close></div>
   <section class="agent-panel" role="dialog" aria-modal="true" aria-label="Agent 会话">
     <header class="agent-head">
-      <span class="agent-avatar" aria-hidden="true">A</span>
+      <span class="agent-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5Z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7Z"/></svg></span>
       <div class="agent-title"><b>Agent 会话</b><p>多市场组合 · 对账差异</p></div>
       <button class="agent-close" type="button" data-agent-close aria-label="关闭 Agent 会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </header>
     <div class="agent-body" id="agent-body">
-      <div class="agent-msg agent-msg--agent"><span class="agent-msg-avatar">A</span><div class="agent-bubble">我核对了两边：交易所多出一笔 0.4 ETH 外部卖出，价格 3,180；本地没有这笔。差异在数量，不在价格。</div></div>
+      <div class="agent-msg agent-msg--agent"><span class="agent-msg-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5Z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7Z"/></svg></span><div class="agent-bubble">我核对了两边：交易所多出一笔 0.4 ETH 外部卖出，价格 3,180；本地没有这笔。差异在数量，不在价格。</div></div>
       <div class="agent-msg agent-msg--user"><div class="agent-bubble">这笔能直接采纳吗？会不会影响止损？</div></div>
-      <div class="agent-msg agent-msg--agent"><span class="agent-msg-avatar">A</span><div class="agent-bubble">可以采纳，本地 ETH 从 1.20 改到 0.80。止损单挂在 3,050，平仓不会动它；要不要把剩余 0.4 也平掉，由你定。</div></div>
+      <div class="agent-msg agent-msg--agent"><span class="agent-msg-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5Z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7Z"/></svg></span><div class="agent-bubble">可以采纳，本地 ETH 从 1.20 改到 0.80。止损单挂在 3,050，平仓不会动它；要不要把剩余 0.4 也平掉，由你定。</div></div>
       <div class="agent-proposal">
         <div class="agent-proposal-head"><b>Agent 建议</b><span>对账差异 · 外部卖出 0.4 ETH</span></div>
         <div class="agent-proposal-body"><span>采纳外部成交</span><span>剩余 0.4 ETH 平仓</span></div>
@@ -1296,6 +1301,7 @@
     <section class="spec-section">
       <h3>会话头与运行中</h3>
       <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一行：loader + 「执行器正在执行」+ 已用时间计时器；不重复阶段或进度。进行中轮次头的审批/对账角标随处理消失：Agent 自动解决后对账消失，批准后审批消失。</p>
+      <p>头像按角色区分：执行器用蓝色终端提示符，操作者用墨色用户，审批用琥珀盾，对账用玫红天平，Agent 用紫色星芒；统一圆角方形与 1px 高光描边。</p>
     </section>
 
     <section class="spec-section">
@@ -1515,6 +1521,8 @@
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
     checks: '<svg viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 5.5 3 3L10 2.5"/><path d="m6.5 8.5 3 0L15 2.5"/></svg>',
     power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>',
+    term: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 7 4 4-4 4"/><path d="M11 16h7"/></svg>',
+    scale: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M5 7h14"/><path d="m7 7-3 7h6L7 7Z"/><path d="m17 7-3 7h6l-3-7Z"/></svg>',
     loader: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 3a9 9 0 0 1 9 9" opacity=".28"/></svg>',
     user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>',
@@ -2281,7 +2289,7 @@
   const operatorIcon = (verb) => OPERATOR_ICONS[verb] ?? 'check';
 
   const renderOperator = (op) => op === undefined ? '' : `<div class="operator-row">
-    <span class="op-avatar" aria-hidden="true">你</span>
+    <span class="op-avatar" aria-hidden="true">${icon('user')}</span>
     <div class="op-card" data-tone="${op.tone || 'info'}">
       <div class="op-head"><span class="op-verb">${icon(operatorIcon(op.verb))}${esc(op.verb)}</span><span class="op-target">${esc(op.target)}</span><time>${esc(op.time)}</time></div>
       <div class="op-fields">${op.fields.map(([label, value]) => `<span><b>${esc(label)}</b>${esc(value)}</span>`).join('')}</div>
@@ -2299,7 +2307,7 @@
     const decision = turn.decision;
     if (decision === undefined) return '';
     return `<div class="msg-row msg-row--in">
-      <div class="msg-avatar avatar--exec" aria-hidden="true">执</div>
+      <div class="msg-avatar avatar--exec" aria-hidden="true">${icon('term')}</div>
       <div class="msg-stack">
         <div class="sender sender--exec">执行器</div>
         <div class="bubble bubble--in">
@@ -2321,7 +2329,7 @@
     if (approval === undefined) return '';
     if (approval.state === 'pending') {
       return `<div class="msg-row msg-row--in">
-        <div class="msg-avatar avatar--approval" aria-hidden="true">批</div>
+        <div class="msg-avatar avatar--approval" aria-hidden="true">${icon('shield')}</div>
         <div class="msg-stack">
           <div class="sender sender--approval">审批 · 待你在底部处理</div>
           <div class="bubble bubble--in approval-ref">
@@ -2423,7 +2431,7 @@
         : phase === 'retrying' ? '对账 · 系统重试'
           : '对账 · 需要你处理';
     return `<div class="msg-row msg-row--in">
-      <div class="msg-avatar avatar--reconcile" aria-hidden="true">账</div>
+      <div class="msg-avatar avatar--reconcile" aria-hidden="true">${icon('scale')}</div>
       <div class="msg-stack msg-stack--keyboard">
         <div class="sender sender--reconcile">${senderLabel}</div>
         <div class="bubble bubble--in control-card">
@@ -2753,7 +2761,7 @@
     const proposal = body.querySelector('.agent-proposal');
     const row = document.createElement('div');
     row.className = `agent-msg agent-msg--${role}`;
-    const avatar = role === 'agent' ? '<span class="agent-msg-avatar" aria-hidden="true">A</span>' : '';
+    const avatar = role === 'agent' ? `<span class="agent-msg-avatar" aria-hidden="true">${icon('sparkles')}</span>` : '';
     row.innerHTML = `${avatar}<div class="agent-bubble">${esc(text)}</div>`;
     if (proposal === null) body.appendChild(row); else body.insertBefore(row, proposal);
     body.scrollTop = body.scrollHeight;
