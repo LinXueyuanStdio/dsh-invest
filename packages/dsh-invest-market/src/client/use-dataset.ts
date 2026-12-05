@@ -244,7 +244,9 @@ export function useDataset<T>(
   const hydratedRef = useRef<unknown>(undefined);
   useEffect(() => {
     const history = options.history;
-    if (history === undefined || state.status !== 'ready' || !state.cached) return;
+    if (history === undefined || state.status !== 'ready') return;
+    // 插件缓存帧（cached）与核心快照的回放帧（stale）都可能被摘过历史数组。
+    if (!state.cached && !state.stale) return;
     const value = state.value;
     if (hydratedRef.current === value) return;
     hydratedRef.current = value;

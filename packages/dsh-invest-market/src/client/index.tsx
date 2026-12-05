@@ -37,7 +37,7 @@ import {
   type LocaleSource,
 } from './i18n.ts';
 import { instrumentDetailOf, investOf, localeFaceOf, loggerOf, pagesOf } from './services.ts';
-import { setMarketHistory } from './history.ts';
+import { setMarketHistory, stripTrends } from './history.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, MarketInvestService, OpenInstrumentTarget } from './types.ts';
 
@@ -127,6 +127,8 @@ export function apply(ctx: ClientCtx): void {
       if (investFace === invest) return;
       investFace = invest;
       setMarketHistory(invest.history);
+      // 核心的 24h 最后一帧快照也只留标量；points 的持久副本在历史库。
+      invest.data.setSnapshotTransform?.('eastmoney:trends', stripTrends);
       navDispose?.();
       navDispose = undefined;
       disposeDetail();
@@ -293,6 +295,7 @@ export function apply(ctx: ClientCtx): void {
       localeDispose?.();
       localeDispose = undefined;
       localeFace = undefined;
+      investFace?.data.setSnapshotTransform?.('eastmoney:trends', undefined);
       investFace = undefined;
       setMarketHistory(undefined);
       localeSource.set(undefined);

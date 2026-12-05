@@ -450,6 +450,24 @@ describe('dataset 快照缓存', () => {
     second.dispose();
   });
 
+  it('快照 transform 只落盘转换后的数据', async () => {
+    const storage = new MemoryStorage();
+    const firstStream = fakeStream();
+    const first = createDatasetStore({ stream: firstStream, storage, snapshotDelayMs: 0 });
+    first.setSnapshotTransform?.('x:y', (data) => ({ ...(data as object), history: [] }));
+    first.subscribe('x:y', {}, () => {});
+    firstStream.emit(0, { data: { rows: [1], history: [1, 2] }, asOf: 123 });
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    first.dispose();
+
+    const second = createDatasetStore({ stream: fakeStream(), storage });
+    expect(second.peek('x:y', {})).toMatchObject({
+      data: { rows: [1], history: [] },
+      stale: true,
+    });
+    second.dispose();
+  });
+
   it('超过 TTL 的快照当作没有', async () => {
     const storage = new MemoryStorage();
     const firstStream = fakeStream();
