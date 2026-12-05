@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`sina:option-chain` 支持点名月份与全月份**：新增 `month`（`YYYY-MM` 或 `all`，
+  缺省仍是近月）。每行带 `month`，载荷新增 `months`；`all` 取前 8 个月 —— 每多一个月
+  是 3 次上游请求。上游没有的月份折 `not-covered`，写法不对折 `bad-args`。
+
 - **新增 `sina:adjust-factor`**：个股 / 基金的 qfq / hfq 因子序列。个股是比例因子
   （qfq 除、hfq 乘），基金是份额折算 + 分红；载荷用 `mode` 区分，混杂口径直接折
   `upstream-error` 而不猜。上游文件不是合法 JSON（`var x={…}` + base64 注释），本包

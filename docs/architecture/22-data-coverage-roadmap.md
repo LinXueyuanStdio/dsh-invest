@@ -153,7 +153,7 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 | 6 基础 | 东财 F10、`st-risk`；理杏仁；TuShare；`sws:industry-history` 行业变迁史 | A 股退市日（只有理杏仁基金）；免费口径的估值历史（`tushare:daily-basic` 要 2000 积分） |
 | 7 公告 | 巨潮 `announcements`（含 PDF 直链）+ `cninfo:announcement-search` 全文检索；`sec`（美股 EDGAR）；理杏仁；东财 `data-center` | **港股公告**（四个港股包都没有 `announcements`） |
 | 8 打板 | 东财 `limit-pools`（涨停/炸板/跌停/昨涨停四池）；同花顺 `limit-up`（涨停/跌停/炸板计数） | 连板梯队与炸板率这类情绪指标要前端派生，没有现成 dataset |
-| 9 ETF 期权 | 新浪 `option-chain`（**近月** T 型报价 + Delta/Gamma/Theta/Vega/IV） | **全月份链**、单合约历史 |
+| 9 ETF 期权 | 新浪 `option-chain`（T 型报价 + Delta/Gamma/Theta/Vega/IV，可点名月份或一次取前 8 个月） | 单合约历史 |
 | 10 舆情 | 巨潮 `irm`（深市）；`sse:e-interaction`（沪市）；同花顺 `hot-list`；东财 `hot-rank` | 雪球/股吧 |
 | 11 宏观利率 | 东财 `lpr` / `calendar`；`chinabond:yield-curve` / `chinamoney:repo-fixing` / `pbc:social-financing` / `nbs:pmi`；Fed / ECB / BIS / WorldBank | — |
 | 12 指数日历 | 中证/国证成分与估值（`cnindex`）；理杏仁 `index-*`；东财 `index-constituents`；新浪 `index-constituents`；`szse:trading-calendar`（官方整月，运行时）；`tencent` 的休市日数据文件 + 生成脚本 | 半日市 |

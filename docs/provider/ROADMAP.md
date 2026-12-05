@@ -297,7 +297,7 @@
 | 2 | `sina` | `sina:adjust-factor`（qfq/hfq 因子序列） | 1 | **已落**（2026-12-05，9 个用例）；个股比例口径 / 基金份额折算口径用 `mode` 区分，混杂直接折 `upstream-error` |
 | 3 | `eastmoney` | `eastmoney:pledge`（`RPT_CSDC_LIST`） | 14 | **已落**（2026-12-05，6 个用例）；`ticker` 读历史 / `date` 读全市场（缺省最近一期），北交所折 `not-covered` |
 | 4 | `ths` | `ths:hot-reason`（`getharden` 强势股+题材归因） | 3 | **已落**（2026-12-05，8 个用例）；上游 GBK，按 `binary: true` 取字节后自己解码 |
-| 5 | `sina` | 期权链加 `month` 参数（全月份） | 9 | **待开工**；希腊字母/IV 已有，缺的是全月份 |
+| 5 | `sina` | 期权链加 `month` 参数（全月份） | 9 | **已落**（2026-12-05，11 个用例）；`month=YYYY-MM` 或 `all`（前 8 个月），每行带 `month` |
 | 6 | `eastmoney` | `stock-fund-flow` 加 `klt=1` 分钟口径 | 3 | 待排期 |
 | 7 | `nbs` | CPI / PPI / GDP（同站「数据发布」页） | 11 | 待排期 |
 | 8 | `chinamoney` | SHIBOR、人民币中间价（同栏目 CSV） | 11 | 待排期 |

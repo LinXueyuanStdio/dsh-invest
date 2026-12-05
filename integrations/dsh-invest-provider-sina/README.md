@@ -61,6 +61,17 @@ ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UT
 `split`（份额折算比例，`s`）与 `dividend`（每份累计分红，`u`）；`factor` 在基金口径下
 恒为 1。北交所没有因子文件（404 → `not-covered`）；`data` 为空也是 `not-covered`。
 
+## ETF 期权链（`sina:option-chain`）
+
+参数：`underlying`（510050 / 510300 / 588000 / 510500）、`month`（`YYYY-MM`，或 `all`
+取前 8 个月；缺省近月）、`count`（每侧档数 1–10，缺省 5）。
+
+- 每行是 T 型报价的一档：`code` / `name` / `month` / `type` / `strike` / 最新价 / 持仓 / 成交量，
+  以及同一合约的 `delta` / `gamma` / `theta` / `vega` / `ivPct`。
+- **希腊字母的行权价必须与报价一致**：对不上时整组不返回（不贴别人的 Delta）。
+- `month=all` 一次取前 8 个月；每多一个月是 3 次上游请求，所以更远的月份请点名要。
+- 上游没有这个月份 / 没有这个 ETF 的期权 → `not-covered`；`month` 写法不对 → `bad-args`。
+
 ## 载荷
 
 ```json

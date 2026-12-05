@@ -357,13 +357,18 @@ export interface SinaIndexConstituentsPayload {
   readonly rows: readonly SinaConstituentRow[];
 }
 
-/** ETF 期权链（新浪近月；含希腊字母与隐含波动率）。 */
+/** ETF 期权链（新浪；含希腊字母与隐含波动率，可点名月份或一次取全部）。 */
 export const SINA_OPTION_CHAIN_DATASET = 'sina:option-chain';
+
+/** `month` 取 `all` 时最多返回几个月：每多一个月是 3 次上游请求。 */
+export const OPTION_MONTHS_ALL_MAX = 8;
 
 /** 一个期权合约的 T 型报价；希腊字母来自同一条链的 `CON_SO_`。 */
 export interface OptionContract {
   readonly code: string;
   readonly name: string;
+  /** 所属月份 `YYYY-MM`。 */
+  readonly month: string;
   readonly type: 'call' | 'put';
   readonly strike: number;
   readonly last?: number;
@@ -381,7 +386,10 @@ export interface OptionContract {
 /** `sina:option-chain` 的载荷。 */
 export interface OptionChainPayload {
   readonly underlying: string;
+  /** 本次返回的第一个月份（单月读时就是它）；保留它是为了旧消费方不破。 */
   readonly month: string;
+  /** 本次返回了哪些月份，升序。 */
+  readonly months: readonly string[];
   readonly rows: readonly OptionContract[];
 }
 
