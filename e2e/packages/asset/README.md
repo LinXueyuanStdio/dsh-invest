@@ -8,7 +8,7 @@
 | US-4 | [`04-provider-positions.spec.ts`](./04-provider-positions.spec.ts) | 账户切片用 provider 的只读持仓卡（Binance 永续），策略切片回退通用表；390 下卡片单列 |
 | US-5 | [`05-asset-notices.spec.ts`](./05-asset-notices.spec.ts) | 读取失败、逐条 failures 与对账残差共用一套页边批注；亮/暗/390 都成立 |
 | US-6 | [`06-asset-push.spec.ts`](./06-asset-push.spec.ts) | 订阅推送到达即更新，不需要手动刷新；全程没有 `/trading/portfolios` 的 HTTP 请求 |
-| US-7 | [`07-live-session.spec.ts`](./07-live-session.spec.ts) | 右上角「实盘」按钮；没有 live 连接时点击落成可读说明，按钮回到可点状态，页面无异常 |
+| US-7 | [`07-live-session.spec.ts`](./07-live-session.spec.ts) | 右上角「实盘」按钮；没有 live 连接时点击弹出宿主弹窗（标题 + 服务端说明 + 重试/关闭），关掉后按钮回到可点状态，页面无异常 |
 
 ## 前置数据
 

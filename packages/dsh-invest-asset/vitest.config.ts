@@ -1,10 +1,20 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
  * 两个项目:host 侧是纯 node,浏览器侧要 jsdom 与 React。
  *
  * 用例一律 import `src/**`;产物层由 `scripts/verify*.mjs` 负责。
+ *
+ * 宿主的 UI 原语在 jsdom 里必须换成替身(理由见
+ * `tests/client/helpers/primitives-stub.tsx`)。`find` 用锚定正则:字符串是前缀
+ * 匹配,会把 `@deepseek-ai/dsh-client-ui-primitives/…` 的子路径一起吞掉。
  */
+const primitiveStubAlias = [{
+  find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
+  replacement: fileURLToPath(new URL('./tests/client/helpers/primitives-stub.tsx', import.meta.url)),
+}];
+
 export default defineConfig({
   test: {
     reporters: ['dot'],
@@ -23,6 +33,8 @@ export default defineConfig({
           environment: 'jsdom',
           setupFiles: ['tests/client/setup.ts'],
         },
+        // 只有浏览器半会 value-import 宿主原语。
+        resolve: { alias: primitiveStubAlias },
       },
     ],
   },
