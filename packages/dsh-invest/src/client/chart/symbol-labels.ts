@@ -13,8 +13,6 @@
  * @module dsh-invest/client/chart/symbol-labels
  */
 
-import { bareTickerOf } from './venue-market.ts';
-
 /**
  * Vela 里显示 ticker 的三个节点：顶栏、状态栏与窄屏(mobile chrome)底栏。
  *
@@ -30,6 +28,8 @@ export interface SymbolLabelsOptions {
   readonly root: () => HTMLElement | undefined;
   /** 当前标的(可能带 `VENUE:` 前缀)。 */
   readonly symbol: () => string;
+  /** 结构化 ticker；缺省时不补 ticker（名字仍可显示）。 */
+  readonly ticker?: () => string | undefined;
   /** 显示名解析;undefined/失败都表示「没有名字」,保留 ticker。 */
   readonly resolve: (symbol: string) => Promise<string | undefined>;
   /** false 时不碰节点（预测市场有自己的两行 symbol 槽）。 */
@@ -42,11 +42,6 @@ export interface SymbolLabels {
   refresh(): void;
   /** 断开观察,之后不再改任何节点。 */
   dispose(): void;
-}
-
-/** 标的 → ticker(Vela 只显示冒号后的部分,市场段不算 ticker)。 */
-function tickerOf(symbol: string): string {
-  return bareTickerOf(symbol);
 }
 
 /**
@@ -69,9 +64,10 @@ export function createSymbolLabels(options: SymbolLabelsOptions): SymbolLabels {
   const apply = (): void => {
     if (disposed || options.enabled?.() === false) return;
     const symbol = options.symbol();
-    const ticker = tickerOf(symbol);
+    const ticker = options.ticker?.() ?? '';
     const name = names.get(symbol);
     const text = name === undefined || name === '' ? ticker : name;
+    if (text === '') return;
     const title = name === undefined || name === '' ? '' : `${name} (${ticker})`;
     for (const node of targets()) {
       if (observers.get(node) === undefined) {

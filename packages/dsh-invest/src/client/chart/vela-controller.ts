@@ -1241,6 +1241,8 @@ export function createVelaController(
       symbolLabels = createSymbolLabels({
         root: () => element,
         symbol: () => cell?.symbol ?? options.symbol,
+        /* Vela 的 resolve 已经给结构化 provider/ticker；不要在这里再拆串。 */
+        ticker: () => currentCell().chart.data.resolve(cell?.symbol ?? options.symbol)?.ticker,
         enabled: () => !hostVenueIsPrediction(venueOfChartSymbol(cell?.symbol ?? options.symbol)),
         resolve: async (symbol) => {
           const description = (await currentCell().chart.data.symbolInfo(symbol))?.['description'];

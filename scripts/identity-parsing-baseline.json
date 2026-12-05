@@ -1,11 +1,5 @@
 [
   {
-    "file": "packages/dsh-invest-watchlist/src/client/components/dynamic-group-dialog.tsx",
-    "line": 135,
-    "text": "const colon = candidate.instrumentId.indexOf(':');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest-watchlist/src/client/manual.ts",
     "line": 50,
     "text": "const colon = text.indexOf(':');",
@@ -57,18 +51,6 @@
     "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
     "line": 125,
     "text": "const at = symbol.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/components/chart-avatar.ts",
-    "line": 14,
-    "text": "const at = symbol.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/components/symbol-search-picker.tsx",
-    "line": 69,
-    "text": "const colon = instrument.indexOf(':');",
     "reason": ""
   },
   {

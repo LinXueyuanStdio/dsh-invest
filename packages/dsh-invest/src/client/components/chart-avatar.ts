@@ -9,15 +9,9 @@
 
 import type { ChartSummary } from '../../shared/charts.ts';
 
-/** 标的的 ticker 段（`BINANCE:BTCUSDT` → `BTCUSDT`；坏图没有 instrument 时的后备）。 */
-export function tickerOf(symbol: string): string {
-  const at = symbol.indexOf(':');
-  return at < 0 ? symbol : symbol.slice(at + 1);
-}
-
-/** 摘要里的 ticker：优先结构化身份，没有再退回派生串。 */
+/** 摘要里的 ticker：只读结构化身份，不再从 `symbol` 拆。 */
 export function tickerOfChart(chart: ChartSummary): string {
-  return chart.instrument?.ticker ?? tickerOf(chart.symbol);
+  return chart.instrument?.ticker ?? '';
 }
 
 /** 头像里的那个字母：ticker 首字母；没有标的时退回名字首字母。 */
