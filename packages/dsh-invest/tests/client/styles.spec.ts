@@ -154,6 +154,13 @@ describe('STYLE_TEXT', () => {
     expect(bottomBlock).toContain('backdrop-filter: none');
     expect(bottomBlock).toContain('border-top: 1px solid');
     expect(bottomBlock).toContain('background: var(--dsw-alias-bg-base');
+    /*
+     * 横栏是贴边的滚动容器：向外的焦点环会被栏边裁掉，所以底部档把环画在内侧。
+     * 这是可用性（看得见焦点），不是装饰。
+     */
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav-item:focus-visible \{\s*outline-offset: -2px;/,
+    );
   });
 
   test('一级导航:宽档左侧竖排、窄档底部横排,触控目标够大', () => {
