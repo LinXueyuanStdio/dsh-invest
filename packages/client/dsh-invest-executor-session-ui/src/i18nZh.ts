@@ -43,6 +43,7 @@ export const DICT_ZH = {
   'executor.order.rejected': '已拒绝',
   'executor.order.expired': '已过期',
   'executor.order.unknown': '状态未知',
+  'executor.order.adopted': '对账补记',
   'executor.order.other': '状态更新',
 
   'executor.fillSource.session': '本会话',
@@ -374,6 +375,7 @@ export const DICT_ZH = {
   'executor.chat.verdict.warn': '有提醒',
   'executor.chat.verdict.deny': '拦截',
   'executor.chat.verdict.reject': '拒绝',
+  'executor.chat.verdict.ask': '转人工审批',
   'executor.chat.verdict.block': '拦截',
   'executor.chat.verdict.assessed': '已评估',
   'executor.chat.verdict.title': '风控{verdict}',
@@ -615,6 +617,8 @@ export const DICT_ZH = {
   'executor.chat.clock.otherYear': '{year}年{month}月{day}日 {time}',
   'executor.chat.fill.status': '已成交',
   'executor.chat.fill.title': '成交回报',
+  'executor.chat.fill.externalTitled': '{instrument} 外部成交',
+  'executor.chat.fill.reconciledTitled': '{instrument} 对账补记',
   'executor.chat.fill.titled': '{instrument} 成交',
   'executor.chat.fill.fee': '手续费 {fee}',
 
@@ -876,6 +880,20 @@ export const DICT_ZH = {
   'executor.chat.agent.elapsed': '已处理 {duration}',
   'executor.chat.agent.attempts': '尝试 {count}',
   'executor.chat.agent.open': '查看 Agent 会话',
+  'executor.chat.clock.stalled': '时钟停滞',
+  'executor.chat.clock.late': '迟到 {ms} ms',
+  'executor.chat.log.repaired': '日志修复',
+  'executor.chat.log.truncated': '截断到序号 {seq}',
+  'executor.chat.error.cleared': '错误已清除',
+  'executor.chat.market.opened': '行情订阅',
+  'executor.chat.market.closed': '行情关闭',
+  'executor.chat.market.degraded': '行情降级',
+  'executor.chat.market.truncated': '行情截断',
+  'executor.chat.market.gap': '行情缺口',
+  'executor.chat.action.rejectedTitle': '{action} 被拒绝',
+  'executor.chat.action.rejectedStatus': '被拒绝',
+  'executor.chat.turn.causePush': '行情推送',
+  'executor.chat.turn.causeRestore': '重启恢复',
 } as const;
 
 /** 本包的字典 key。 */

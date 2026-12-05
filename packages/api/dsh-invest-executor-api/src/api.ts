@@ -96,6 +96,12 @@ const ACTIVITY_KEYS = [
   'coalescedCount', 'pendingCount', 'barCount', 'currency', 'equity', 'cash',
 ] as const;
 
+/** 动作参数里允许进 activity 的标量；刻意不整包透传 args（可能带 provider 私有字段）。 */
+const ACTIVITY_ARG_KEYS = [
+  'instrument', 'side', 'type', 'qty', 'price', 'referencePrice', 'stopPrice',
+  'clientOrderId', 'timeInForce',
+] as const;
+
 function activityData(data: unknown): unknown {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return {};
   const source = data as Record<string, unknown>;
@@ -103,6 +109,34 @@ function activityData(data: unknown): unknown {
   for (const key of ACTIVITY_KEYS) {
     const value = source[key];
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+  }
+  /*
+   * action/call 的标的、方向、数量、价格在 args 里；对话的决策/操作者卡要用它们，
+   * 而 journal 的 args 是完整对象。只把交易面上要展示的标量放行，整包透传会把
+   * provider 私有字段也带出去。
+   */
+  const args = source['args'];
+  if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
+    const row = args as Record<string, unknown>;
+    for (const key of ACTIVITY_ARG_KEYS) {
+      const value = row[key];
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+    }
+    if (row['reduceOnly'] === true) out['reduceOnly'] = true;
+  }
+  /* 订单意图的结构化标的（venue/ticker/market）原样保留；字符串形态仍走上面的标量分支。 */
+  const instrument = source['instrument'];
+  if (instrument !== null && typeof instrument === 'object' && !Array.isArray(instrument)) {
+    const row = instrument as Record<string, unknown>;
+    const venue = typeof row['venue'] === 'string' ? row['venue'] : undefined;
+    const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : undefined;
+    if (venue !== undefined && ticker !== undefined) {
+      out['instrument'] = {
+        venue,
+        ticker,
+        ...(typeof row['market'] === 'string' ? { market: row['market'] } : {}),
+      };
+    }
   }
   const target = source['target'];
   if (target !== null && typeof target === 'object' && !Array.isArray(target)) {

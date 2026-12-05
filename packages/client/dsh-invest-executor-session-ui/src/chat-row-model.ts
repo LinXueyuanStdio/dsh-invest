@@ -141,6 +141,7 @@ const REASON_LABEL: Readonly<Record<string, string>> = {
 };
 const VERDICT_LABEL: Readonly<Record<string, string>> = {
   allow: 'executor.chat.verdict.allow', pass: 'executor.chat.verdict.allow', approve: 'executor.chat.verdict.allow',
+  ask: 'executor.chat.verdict.ask',
   warn: 'executor.chat.verdict.warn', deny: 'executor.chat.verdict.deny', reject: 'executor.chat.verdict.reject',
   block: 'executor.chat.verdict.block',
 };
@@ -311,16 +312,22 @@ function fillRow(t: Translate, event: ActivityEventView, view: ExecutorSessionVi
   const instrument = text(data['instrument']);
   const executorId = text(data['executorId']);
   const orderKey = text(data['clientOrderId']) || text(data['orderId']);
+  const source = text(data['source']) || 'session';
+  /* 外部成交与对账补记是两种要用户看见的来源；平衡模式不显示 meta，写进标题。 */
+  const title = instrument === '' ? t('executor.chat.fill.title')
+    : source === 'external' ? t('executor.chat.fill.externalTitled', { instrument })
+      : source === 'reconciled' ? t('executor.chat.fill.reconciledTitled', { instrument })
+        : t('executor.chat.fill.titled', { instrument });
   return {
     seq: event.seq,
     id: `event:${String(event.seq)}`, priority: 'high', time: event.time, kind: 'venue',
     orderKind: 'fill',
     ...(orderKey === '' ? {} : { orderKey, stages: [t('executor.chat.fill.status')] }),
-    title: instrument === '' ? t('executor.chat.fill.title') : t('executor.chat.fill.titled', { instrument }),
+    title,
     event: t('executor.chat.event.fill'), status: { label: t('executor.chat.fill.status'), tone: 'ok' },
     meta: metaOf([
       ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
-      fillSourceLabel(t, text(data['source']) || 'session'),
+      fillSourceLabel(t, source),
     ]),
     fields: compact([
       field(t('executor.chat.field.side'), sideText(t, data['side']), sideTone(data['side'])),
@@ -356,8 +363,8 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       body: t('executor.chat.clock.pending', { count: scalar(data['pendingCount']) || t('executor.dash') }),
     };
     case 'scheduler/stalled': return {
-      ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.coalescedTitle'), event: t('executor.chat.event.schedule'), tone: 'warn',
-      body: t('executor.chat.turn.bars', { count: scalar(data['lateMs']) || '0' }),
+      ...base, priority: 'high', kind: 'system', title: t('executor.chat.clock.stalled'), event: t('executor.chat.event.schedule'), tone: 'warn',
+      body: t('executor.chat.clock.late', { ms: scalar(data['lateMs']) || '0' }),
     };
     case 'scheduler/stopped': return {
       ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.stopped'), event: t('executor.chat.event.schedule'), tone: 'muted',
@@ -408,7 +415,9 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       const failed = status === 'failed';
       return {
         ...base, priority: failed ? 'high' : 'normal', kind: 'system', service: true,
-        title: failed ? t('executor.chat.inject.failed') : t('executor.chat.inject.handedOff'),
+        title: failed ? t('executor.chat.inject.failed')
+          : status === 'delivered' ? t('executor.chat.inject.handedOff')
+            : t('executor.chat.inject.title', { agent: agentSessionId || t('executor.dash') }),
         event: t('executor.chat.event.inject'),
         tone: failed ? 'bad' : 'ok',
         ...(failed ? { body: text(data['reason']) || t('executor.chat.inject.failed') } : {}),
@@ -436,14 +445,21 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
     case 'market/watch-closed':
     case 'market/watch-degraded':
     case 'market/watch-truncated':
-    case 'market/gap': return {
-      ...base, priority: 'low', kind: 'system', title: t('executor.chat.market.title', { watch: text(data['watchId']) || t('executor.dash') }),
+    case 'market/gap': {
+      const marketTitle = event.type === 'market/watch-degraded' ? t('executor.chat.market.degraded')
+        : event.type === 'market/watch-truncated' ? t('executor.chat.market.truncated')
+          : event.type === 'market/gap' ? t('executor.chat.market.gap')
+            : event.type === 'market/watch-closed' ? t('executor.chat.market.closed')
+              : t('executor.chat.market.opened');
+      return {
+      ...base, priority: 'low', kind: 'system', title: `${marketTitle} · ${text(data['watchId']) || t('executor.dash')}`,
       event: t('executor.chat.event.schedule'), tone: event.type === 'market/gap' || event.type === 'market/watch-degraded' ? 'warn' : 'info',
       ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
-    };
+      };
+    }
     case 'log/repaired': return {
-      ...base, priority: 'high', kind: 'system', title: t('executor.chat.session.updated'), event: t('executor.chat.event.status'), tone: 'warn',
-      body: scalar(data['truncatedToSeq']),
+      ...base, priority: 'high', kind: 'system', service: true, title: t('executor.chat.log.repaired'), event: t('executor.chat.event.status'), tone: 'warn',
+      body: t('executor.chat.log.truncated', { seq: scalar(data['truncatedToSeq']) || t('executor.dash') }),
     };
     case 'checkpoint/created': return {
       ...base, priority: 'low', kind: 'system', title: t('executor.chat.session.updated'), event: t('executor.chat.event.status'), tone: 'muted',
@@ -458,10 +474,12 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       const executor = executorId === '' ? '' : executorOf(t, view, executorId);
       const admission = text(data['admission']);
       const resultStatus = results.get(actionId);
-      const result = resultStatus === undefined ? undefined : {
-        label: ACTION_RESULT_LABEL[resultStatus] === undefined ? t('executor.chat.result.handled') : t(ACTION_RESULT_LABEL[resultStatus]!),
-        tone: resultStatus === 'rejected' ? 'bad' as const : resultStatus === 'accepted' ? 'ok' as const : 'warn' as const,
-      };
+      const result = resultStatus === undefined
+        ? { label: t('executor.chat.result.pending'), tone: 'warn' as const }
+        : {
+          label: ACTION_RESULT_LABEL[resultStatus] === undefined ? t('executor.chat.result.handled') : t(ACTION_RESULT_LABEL[resultStatus]!),
+          tone: resultStatus === 'rejected' ? 'bad' as const : resultStatus === 'accepted' ? 'ok' as const : 'warn' as const,
+        };
       /* 风控裁决与动作同一个 actionId：决策卡里直接给出拒绝理由，而不是另一行。 */
       const assess = actionId === '' ? undefined : (view.activity ?? []).find((entry) => {
         if (entry.type !== 'risk/assess') return false;
@@ -471,12 +489,26 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       const assessData = assess === undefined ? undefined : objectOf(assess.data);
       const verdict = text(assessData?.['verdict']);
       const blocked = verdict === 'deny' || verdict === 'reject' || verdict === 'block';
-      const risky = blocked;
+      /* 提醒本身值得看见；但如果这笔动作已经转成审批，审批块会承担同一事实，避免重复。 */
+      const hasApproval = actionId !== '' && view.approvals.some((entry) => entry.actionId === actionId);
+      const risky = blocked || (verdict === 'warn' && !hasApproval);
       const risk = assessData === undefined || !risky ? undefined : {
         label: blocked ? t('executor.chat.risk.verdictLabel') : t('executor.chat.risk.warnLabel'),
         rule: text(assessData['reason']) || actionName(t, name),
         tone: (blocked ? 'bad' : 'warn') as ChatTone,
       };
+      /*
+       * activity 会把 action/call 的 args 摊平成标量（只放行展示字段）；旧 fixture/事件
+       * 仍可能直接带 args。两处都读，决策卡在真实会话里才有标的/方向/数量/价格。
+       */
+      const flatArgs = (() => {
+        const args = { ...(objectOf(data['args']) ?? {}) };
+        for (const key of ['instrument', 'side', 'type', 'qty', 'price', 'referencePrice', 'stopPrice', 'clientOrderId', 'timeInForce']) {
+          if (args[key] === undefined && data[key] !== undefined) args[key] = data[key];
+        }
+        if (args['reduceOnly'] === undefined && data['reduceOnly'] === true) args['reduceOnly'] = true;
+        return args;
+      })();
       return {
         ...base,
         priority: 'high',
@@ -491,7 +523,29 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
           ...(actionId === '' ? [] : [actionId]),
         ]),
         ...(text(data['rationale']) === '' ? {} : { body: text(data['rationale']) }),
-        fields: actionFields(t, objectOf(data['args']) ?? {}),
+        fields: actionFields(t, flatArgs),
+        actionId,
+      };
+    }
+    /*
+     * 宿主在动作根本没被接纳时写 `action/rejected`（agent 未绑定、actionId 重复）。
+     * 它没有 actor 字段，按同一 actionId 的 action/call 还原发送者；找不到就留系统行。
+     */
+    case 'action/rejected': {
+      const actionId = text(data['actionId']);
+      const call = (view.activity ?? []).find((entry) => {
+        if (entry.type !== 'action/call') return false;
+        const payload = objectOf(entry.data);
+        return text(payload?.['actionId']) === actionId;
+      });
+      const callData = call === undefined ? undefined : objectOf(call.data);
+      const actor = text(callData?.['actor']);
+      return {
+        ...base, priority: 'high', kind: actor === 'agent' ? 'agent' : actor === 'human' ? 'user' : 'executor',
+        title: t('executor.chat.action.rejectedTitle', { action: actionName(t, text(callData?.['name'])) }),
+        event: t('executor.chat.event.action'), tone: 'bad',
+        status: { label: t('executor.chat.action.rejectedStatus'), tone: 'bad' },
+        ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
         actionId,
       };
     }
@@ -505,7 +559,7 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       const verdictKey = VERDICT_LABEL[verdict];
       return {
         ...base,
-        priority: verdict === 'deny' || verdict === 'reject' || verdict === 'block' || verdict === 'warn' ? 'high' : 'low',
+        priority: verdict === 'deny' || verdict === 'reject' || verdict === 'block' || verdict === 'warn' || verdict === 'ask' ? 'high' : 'low',
         kind: 'system',
         actionId: text(data['actionId']),
         title: t('executor.chat.verdict.title', { verdict: verdictKey === undefined ? t('executor.chat.verdict.assessed') : t(verdictKey) }),
@@ -561,7 +615,8 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
     case 'error/raised':
     case 'error/cleared': return {
       ...base, priority: event.type === 'error/raised' ? 'high' : 'low', kind: 'system', service: true,
-      title: t('executor.chat.error.title'), event: t('executor.chat.event.error'),
+      title: event.type === 'error/raised' ? t('executor.chat.error.title') : t('executor.chat.error.cleared'),
+      event: t('executor.chat.event.error'),
       tone: event.type === 'error/raised' ? 'bad' : 'ok',
       body: text(data['message']) || text(data['code']) || t('executor.chat.session.failedBody'),
     };
@@ -588,7 +643,8 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
         const decision = text(data['decision']);
         /* 只有需要人/Agent 决定的对账差异才占一张异常卡；自动采纳与例行对账进系统过程。 */
         const needsAttention = (status === 'failed' && !failedSession)
-          || (status === 'drift' && decision !== 'adopt' && decision !== 'ignore');
+          || (status === 'drift' && decision !== 'adopt' && decision !== 'ignore')
+          || (status === 'resolved' && outstanding);
         const statusLabel = status === 'failed' ? { label: t('executor.chat.venue.failed'), tone: 'bad' as const }
           : status === 'resolved' ? { label: outstanding ? t('executor.reconcile.outstanding') : t('executor.chat.reconcile.resolved'), tone: outstanding ? 'bad' as const : 'ok' as const }
             : status === 'finished' ? { label: driftCount === '' || driftCount === '0' ? t('executor.chat.reconcile.noDiff') : t('executor.chat.reconcile.count', { count: driftCount }), tone: 'ok' as const }
@@ -601,7 +657,7 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
            * 对账失败与终局对账是用户要直接看见的服务事实，留在正文日志里；
            * 例行 started/snapshot 与自动采纳进系统过程折叠。
            */
-          ...(failedSession || (status === 'finished' && (view.status === 'stopped' || view.status === 'failed')) || status === 'resolved' || (status === 'drift' && !needsAttention)
+          ...(failedSession || (status === 'finished' && (view.status === 'stopped' || view.status === 'failed')) || (status === 'resolved' && !outstanding) || (status === 'drift' && !needsAttention)
             ? { service: true as const }
             : {}),
           title: status === 'resolved' ? (outstanding ? t('executor.chat.reconcile.outstandingTitle') : t('executor.chat.reconcile.resolved'))

@@ -216,6 +216,12 @@ function ChatOperator({ row, t, mode, operatorTarget }: ChatRowViewProps & { rea
             {target === '' ? null : <span className="dsh-invest-executor-session-chat-operator-target">{target}</span>}
             <time>{formatChatClock(row.time, t)}</time>
           </div>
+          {row.risk === undefined ? null : (
+            <div className="dsh-invest-executor-session-chat-risk" data-chat-risk data-tone={row.risk.tone}>
+              <b>{row.risk.label}</b>
+              <span>{row.risk.rule}</span>
+            </div>
+          )}
           {row.fields === undefined || row.fields.length === 0 ? null : (
             <div className="dsh-invest-executor-session-chat-operator-fields">
               {row.fields.map((entry) => <span key={`${entry.label}:${entry.value}`}><b>{entry.label}</b>{entry.value}</span>)}
@@ -286,9 +292,12 @@ function ChatReconcile({ row, view, t, mode }: ChatRowViewProps): ReactElement {
   const assigned = inject !== undefined && inject.status !== 'failed';
   const offline = inject !== undefined && inject.status === 'failed';
   const retrying = row.reconcileState === 'failed' || (row.reconcileDecision === 'escalate' && !assigned);
-  const resolved = row.reconcileState === 'resolved' || row.reconcileState === 'finished';
+  const resolved = (row.reconcileState === 'resolved' || row.reconcileState === 'finished') && reconcile?.outstanding !== true;
   const diff = reconcile?.diff ?? [];
-  const options: readonly string[] = assigned || resolved ? [] : offline ? ['adopt', 'ignore', 'retry', 'halt', 'flatten'] : retrying ? ['halt', 'flatten'] : ['adopt', 'ignore', 'halt'];
+  const options: readonly string[] = assigned || resolved ? []
+    : offline ? ['adopt', 'ignore', 'retry', 'halt', 'flatten']
+      : retrying || row.reconcileDecision === 'halt' ? ['halt', 'flatten']
+        : ['adopt', 'ignore', 'halt'];
   const state = assigned ? t('executor.chat.reconcile.agentState') : offline ? t('executor.chat.reconcile.offlineState') : retrying ? t('executor.chat.reconcile.retryState') : t('executor.chat.reconcile.manualState');
   return (
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="reconcile" data-align="start" data-density={mode}>
@@ -396,8 +405,8 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
   const fields = row.fields === undefined || mode === 'compact' || (decision && mode !== 'detailed') ? [] : row.fields;
   const meta = mode === 'detailed' && row.meta !== undefined && row.meta.length > 0 ? row.meta.join(' · ') : undefined;
   const relatedApproval = row.actionId === undefined ? undefined : view.approvals.find((entry) => entry.actionId === row.actionId);
-  const waiting = relatedApproval !== undefined && (relatedApproval.outcome === undefined
-    || relatedApproval.outcome === 'timeout' || relatedApproval.decisionSource === 'withdrawn');
+  /* 已裁决的审批不再显示「等待审批/去底部审批」：超时/撤回由回执行承担。 */
+  const waiting = relatedApproval?.outcome === undefined;
   const pendingApproval = waiting ? relatedApproval : undefined;
   const title = pendingApproval === undefined ? row.title : t('executor.chat.approval.waitingHeadline');
   const minutes = pendingApproval === undefined ? 0 : Math.max(1, Math.ceil(pendingApproval.remainingMs / 60_000));

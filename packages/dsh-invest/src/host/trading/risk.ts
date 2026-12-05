@@ -166,7 +166,17 @@ export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdi
     return ALLOW;
   }
   const notional = intent.qty * orderPrice(intent);
-  if (!limits.symbolAllowlist.includes(intent.instrumentId)) {
+  /*
+   * 白名单是用户按标的写的；订单意图带结构化身份时按 venue/market + ticker 组合
+   * 比较，不从 instrumentId 里反解。旧意图没有 `instrument` 时仍只认完整 id。
+   */
+  const instrument = intent.instrument;
+  const allowed = limits.symbolAllowlist.includes(intent.instrumentId)
+    || (instrument !== undefined && limits.symbolAllowlist.some((entry) =>
+      entry === instrument.ticker
+      || entry === `${instrument.venue}:${instrument.ticker}`
+      || (instrument.market !== undefined && entry === `${instrument.market}:${instrument.ticker}`)));
+  if (!allowed) {
     return deny('symbol-not-allowed', `${intent.instrumentId} is not in the allowlist`);
   }
   if (notional > limits.maxOrderNotional) {

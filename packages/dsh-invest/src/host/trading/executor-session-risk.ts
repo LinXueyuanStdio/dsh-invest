@@ -16,6 +16,7 @@ import type {
 import type { InboxItem } from 'dsh-invest-executor';
 import type { RiskGate } from 'dsh-invest-executor-loop';
 import { checkRiskLimits, type RiskInput } from './risk.ts';
+import { orderInstrumentOf } from './executor-adapter.ts';
 import { normalizeRiskLimits } from '../../shared/trading/schema.ts';
 import type { OrderIntent, RiskLimits } from '../../shared/trading/types.ts';
 
@@ -124,6 +125,7 @@ function intentOf(
   item: Pick<InboxItem, 'actionId' | 'rationale'>,
   executorSessionId: string,
   accountId: string,
+  venue: string,
 ): OrderIntent | undefined {
   const instrumentId = args['instrument'];
   const side = args['side'] === 'buy' ? 'buy' as const : args['side'] === 'sell' ? 'sell' as const : undefined;
@@ -134,11 +136,13 @@ function intentOf(
   const price = positive(args['price']);
   const referencePrice = positive(args['referencePrice']);
   const leverage = positive(args['leverage']);
+  const instrumentRef = orderInstrumentOf(instrumentId, venue);
   const base = {
     clientOrderId: typeof args['clientOrderId'] === 'string' ? args['clientOrderId'] : `${executorSessionId}-${item.actionId}`,
     executorSessionId,
     accountId,
     instrumentId,
+    ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
     side,
     qty,
     basis: typeof args['basis'] === 'string' ? args['basis'] : (item.rationale ?? ''),
@@ -171,7 +175,9 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
     const policy = limitsOf(header);
     if (policy === undefined) return { verdict: 'deny', reason: 'risk-policy-missing' };
     const accountId = item.target.kind === 'executor' ? item.target.accountId : '';
-    const intent = intentOf(args, item, executorSessionId, accountId);
+    /* 结构化身份来自 header 里冻结的账户：执行器的 venue 是已知字段，不靠拆字符串。 */
+    const account = header?.accounts.find((entry) => entry.accountId === accountId);
+    const intent = intentOf(args, item, executorSessionId, accountId, account?.pluginId ?? account?.venue ?? '');
     if (intent === undefined) return { verdict: 'deny', reason: 'bad-args' };
     const at = now();
     const book = foldBook(await options.eventsOf(executorSessionId), at);
