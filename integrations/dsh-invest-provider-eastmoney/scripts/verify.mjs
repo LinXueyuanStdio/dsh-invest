@@ -121,7 +121,10 @@ export async function verifyArtifacts() {
       problems.push(`lib/client.js 的 banner id 与包名(${pkg.name})不一致 —— Desktop 会拒绝加载。`);
     }
     if (!clientJs.includes(CLIENT_FOOTER.trim())) problems.push('lib/client.js 缺少收尾的 factory footer。');
-    if (DEP_IMPORT.test(clientJs)) problems.push('lib/client.js 运行期 import 了核心/首页 —— 只允许 import type。');
+    // 与 index.js 同一条例外：`ok/v` 解析器是无状态纯函数，浏览器半也值导入它。
+    if (DEP_IMPORT.test(clientJs.replaceAll('dsh-invest/identity', ''))) {
+      problems.push('lib/client.js 运行期 import 了核心/首页 —— 只允许 import type（例外：dsh-invest/identity）。');
+    }
     for (const marker of CLIENT_MARKERS) {
       if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有稳定名字「${marker}」`);
     }
