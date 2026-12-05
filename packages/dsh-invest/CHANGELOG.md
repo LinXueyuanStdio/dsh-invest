@@ -648,7 +648,7 @@
 - 执行会话的 live 跟随只更新 `activity`：连接之后追加的事件没有进
   title / clock / turns / 成交与持仓，`history.totalEvents` 也停住。现在 live patch
   同时投影到全量日志，窗口内的 `activity` 不变。
-- 新建的 JSONL 会话点开就退：启动器关闭后先读回 `session.v1.jsonl` 投影再打开，
+- 新建的 JSONL 会话点开就退：启动器关闭后先读回 `session.jsonl` 投影再打开，
   页面栈与局部视图都认这条会话；左栏面板/没有页面栈时退回局部视图而不是无反应。
 
 ## [0.3.0] - 2026-11-16
