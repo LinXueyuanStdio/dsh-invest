@@ -7,6 +7,8 @@
  * @module dsh-invest/host/detail/routes
  */
 
+import { isAssetClass } from '../../shared/market/ids.ts';
+import { MARKET_FAMILIES } from '../../shared/invest/identity.ts';
 import {
   DETAIL_SECTIONS,
   type DetailErrorCode,
@@ -145,9 +147,24 @@ export async function handleDetailRoute(
     return true;
   }
 
+  const assetClassRaw = params.get('assetClass')?.trim() ?? '';
+  if (assetClassRaw !== '' && !isAssetClass(assetClassRaw)) {
+    badArgs(res, 'assetClass 不是已知品种类别。');
+    return true;
+  }
+  const familyRaw = params.get('family')?.trim() ?? '';
+  if (familyRaw !== '' && !(MARKET_FAMILIES as readonly string[]).includes(familyRaw)) {
+    badArgs(res, 'family 不是已知市场家族。');
+    return true;
+  }
+  const marketRaw = params.get('market')?.trim() ?? '';
+
   const query: DetailQuery = {
     venue,
     ticker,
+    ...(assetClassRaw === '' ? {} : { assetClass: assetClassRaw as DetailQuery['assetClass'] }),
+    ...(marketRaw === '' ? {} : { market: marketRaw }),
+    ...(familyRaw === '' ? {} : { family: familyRaw as DetailQuery['family'] }),
     locale: localeRaw === 'en' ? 'en' : 'zh',
     ...(section === 'news' && limit !== undefined ? { limit } : {}),
     ...(section === 'news' && cursor !== undefined ? { cursor } : {}),

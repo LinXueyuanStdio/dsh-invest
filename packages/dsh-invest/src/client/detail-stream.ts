@@ -14,6 +14,9 @@ import { muxDetailPort } from './mux/port.ts';
 export interface DetailStreamQuery {
   readonly venue: string;
   readonly ticker: string;
+  readonly assetClass?: string;
+  readonly market?: string;
+  readonly family?: string;
   readonly section: DetailSection;
   readonly locale: 'zh' | 'en';
 }

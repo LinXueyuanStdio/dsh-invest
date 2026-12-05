@@ -21,6 +21,10 @@ import { withSessionHeader } from './session.ts';
 export interface DetailClientQuery {
   readonly venue: string;
   readonly ticker: string;
+  /** 结构化身份；调用方已知就直传，宿主不再从 ticker 猜市场。 */
+  readonly assetClass?: string;
+  readonly market?: string;
+  readonly family?: string;
   readonly locale: 'zh' | 'en';
   readonly limit?: number;
   readonly cursor?: string;
@@ -105,6 +109,9 @@ export function createDetailApi(options: DetailApiOptions = {}): DetailApi {
 
   async function read<T>(section: DetailSection, query: DetailClientQuery): Promise<DetailResponse<T>> {
     const params = new URLSearchParams({ locale: query.locale });
+    if (query.assetClass !== undefined) params.set('assetClass', query.assetClass);
+    if (query.market !== undefined) params.set('market', query.market);
+    if (query.family !== undefined) params.set('family', query.family);
     if (isFeedSection(section) && query.limit !== undefined) params.set('limit', String(query.limit));
     if (isFeedSection(section) && query.cursor !== undefined) params.set('cursor', query.cursor);
     const url = `/dsh-invest/detail/${encodeURIComponent(query.venue)}/${encodeURIComponent(query.ticker)}/${section}?${params.toString()}`;

@@ -389,6 +389,12 @@ export interface DetailCaps {
 export interface DetailTarget {
   readonly venue: string;
   readonly symbol: string;
+  /** 品种类别；调用方已知时直传，不再由 provider 从 ticker 猜。 */
+  readonly assetClass?: AssetClass;
+  /** 规范市场键。 */
+  readonly market?: string;
+  /** 市场家族。 */
+  readonly family?: MarketFamily;
 }
 
 export interface DetailFacet {

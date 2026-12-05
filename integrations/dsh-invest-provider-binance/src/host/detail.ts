@@ -27,7 +27,8 @@ import type {
   ProfileSection,
 } from 'dsh-invest';
 import { COINM_BASE, FUTURES_BASE, SPOT_DATA_BASE, SPOT_TESTNET_BASE } from '../shared/descriptor.ts';
-import { binanceCoinmInstrument, INVERSE_MARKET, marketOfTicker, upstreamSymbolOf } from '../shared/market.ts';
+import { binanceCoinmInstrument, binanceCoinmSymbol, INVERSE_MARKET, upstreamSymbolOf } from '../shared/market.ts';
+import { marketOfKey } from 'dsh-invest/identity';
 
 /** 注册表 id（`<plugin>:<local>`）。 */
 export const BINANCE_DETAIL_ID = 'binance:market';
@@ -80,30 +81,26 @@ const COINM_ENDPOINTS: Endpoints = {
  */
 function endpointsOf(
   venue: string,
-  rawTicker: string,
+  query: { readonly ticker: string; readonly market?: string; readonly family?: string },
 ): { endpoints: Endpoints; symbol: string; market: 'spot' | 'coinm' } | undefined {
   if (venue !== 'binance' && venue !== 'binance-testnet') return undefined;
-  const ticker = rawTicker.trim();
+  const ticker = query.ticker.trim();
   if (ticker === '') return undefined;
-  const market = marketOfTicker(ticker);
-  const symbol = upstreamSymbolOf(ticker);
+  const identity = query.market === undefined ? undefined : marketOfKey(query.market);
+  const inverse = identity?.contract?.margin === 'inverse';
+  const linear = identity?.family === 'perp' && !inverse;
+  const symbol = inverse ? binanceCoinmSymbol(ticker) : upstreamSymbolOf(ticker);
   if (symbol === '') return undefined;
-  if (market === INVERSE_MARKET) {
+  if (inverse) {
     if (venue !== 'binance') return undefined;
     if (!COINM_SYMBOL_SHAPE.test(symbol)) return undefined;
     return { endpoints: COINM_ENDPOINTS, symbol, market: 'coinm' };
   }
   if (!SPOT_SYMBOL_SHAPE.test(symbol) || !hasQuoteSuffix(symbol)) return undefined;
-  const linear = isLinearShape(ticker);
-  // 测试网只有现货；线性永续的前缀/结算段不能落到测试网端点。
+  // 测试网只有现货；声明为永续的请求不能落到测试网端点。
   if (linear && venue !== 'binance') return undefined;
   const endpoints = linear ? FUTURES_ENDPOINTS : ENDPOINTS.get(venue);
   return endpoints === undefined ? undefined : { endpoints, symbol, market: 'spot' };
-}
-
-/** USDⓈ-M 的写法：旧市场键前缀，或规范标的的 `:SETTLE` 段（`BTC/USDT:USDT`）。 */
-function isLinearShape(ticker: string): boolean {
-  return /^linear-usdt:/i.test(ticker) || /^[^/:]+\/[^/:]+:[^/:]+$/u.test(ticker);
 }
 
 /** 必须以一个已知报价资产结尾：`AAPL`、`600519` 不是交易对。 */
@@ -535,9 +532,9 @@ export function binanceDetailProvider(): DetailProvider {
     id: BINANCE_DETAIL_ID,
     label: { zh: 'Binance', en: 'Binance' },
     priority: 100,
-    accepts: ({ venue, ticker }) => endpointsOf(venue, ticker) !== undefined,
+    accepts: (query) => endpointsOf(query.venue, query) !== undefined,
     async profile(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
-      const resolved = endpointsOf(query.venue, query.ticker);
+      const resolved = endpointsOf(query.venue, query);
       if (resolved === undefined) {
         return { ok: false, code: 'not-covered', message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.') };
       }
@@ -568,7 +565,7 @@ export function binanceDetailProvider(): DetailProvider {
       };
     },
     async news(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
-      const resolved = endpointsOf(query.venue, query.ticker);
+      const resolved = endpointsOf(query.venue, query);
       if (resolved === undefined) {
         return { ok: false, code: 'not-covered', message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.') };
       }
