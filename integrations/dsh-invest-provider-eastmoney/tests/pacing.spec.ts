@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EgressPort, HistoryQuery } from 'dsh-invest';
 import { FeedError } from '../src/host/errors.ts';
 import { eastmoneyIndexHistoryFacet } from '../src/host/index-history.ts';
+import { getJson } from '../src/host/http.ts';
 import {
   classifyPacing,
   configurePacing,
@@ -23,10 +24,11 @@ import {
 const KLINE = 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=90.BK1326';
 const CLIST = 'https://push2.eastmoney.com/api/qt/clist/get?fs=b:MK0021';
 
-/** 不真等的时钟：`sleep` 只推进虚拟时间。 */
+/** 不真等的时钟：`sleep` 只推进虚拟时间；抖动固定为 0。 */
 function clockwork(): {
-  readonly deps: { now: () => number; sleep: (ms: number) => Promise<void> };
+  readonly deps: { now: () => number; sleep: (ms: number) => Promise<void>; random: () => number };
   readonly waited: () => number;
+  readonly advance: (ms: number) => void;
 } {
   let now = 0;
   let waited = 0;
@@ -37,10 +39,22 @@ function clockwork(): {
         waited += ms;
         now += ms;
       },
+      random: () => 0,
     },
     waited: () => waited,
+    advance: (ms: number) => {
+      now += ms;
+    },
   };
 }
+
+/** 「不成闸但我们还要看冷却」：速率极快、窗口不设顶、抖动为 0。 */
+const FAST = {
+  perSecond: 1000,
+  minuteLimit: 0,
+  fiveMinuteLimit: 0,
+  jitterMs: 0,
+} as const;
 
 describe('createPacer', () => {
   it('先给突发额度，用完才按稳态速率排队', async () => {
@@ -61,21 +75,68 @@ describe('createPacer', () => {
     expect(clock.waited()).toBe(0);
   });
 
-  it('失败按主机退避，且逐次翻倍', () => {
+  it('60 秒滑动窗口比稳态更硬：超出窗口上限的枪要等最早那一枪滑出去', async () => {
     const clock = clockwork();
-    const pacer = createPacer({ ...PACING_LIMITS, baseCooldownMs: 10_000, maxCooldownMs: 600_000 }, clock.deps);
+    const pacer = createPacer(
+      { ...PACING_LIMITS, burst: 99, perSecond: 1000, jitterMs: 0, minuteLimit: 2, fiveMinuteLimit: 0, maxWaitMs: 120_000 },
+      clock.deps,
+    );
+    await pacer.acquire(KLINE);
+    await pacer.acquire(KLINE);
+    expect(clock.waited()).toBe(0);
+    await pacer.acquire(KLINE);
+    expect(clock.waited()).toBe(60_000);
+  });
+
+  it('排队超过上限就不发：让调用方去用上次的结果', async () => {
+    const clock = clockwork();
+    const pacer = createPacer({ ...PACING_LIMITS, burst: 1, perSecond: 0.8, maxWaitMs: 1_000 }, clock.deps);
+    await pacer.acquire(KLINE);
+    const error = await pacer.acquire(KLINE).catch((thrown: unknown) => thrown);
+    expect(classifyPacing(error)).toBe('rate-limited');
+    expect((error as Error).message).toContain('排队过长');
+    // 一秒都没等：它明明是「要等 1250ms」才轮到的，超过上限就直接拒。
+    expect(clock.waited()).toBe(0);
+  });
+
+  it('失败按主机退避，逐回合翻倍', async () => {
+    const clock = clockwork();
+    const pacer = createPacer(
+      { ...PACING_LIMITS, ...FAST, baseCooldownMs: 10_000, maxCooldownMs: 600_000 },
+      clock.deps,
+    );
     pacer.fail(KLINE);
     expect(pacer.cooling(KLINE)).toBe(10_000);
+    expect(pacer.cooling(CLIST)).toBe(0);
+    // 冷却到期探一枪（成功/失败都清掉这一回合），再失败才翻倍。
+    clock.advance(10_000);
+    await pacer.acquire(KLINE);
     pacer.fail(KLINE);
     expect(pacer.cooling(KLINE)).toBe(20_000);
+    clock.advance(20_000);
+    await pacer.acquire(KLINE);
     pacer.fail(KLINE);
     expect(pacer.cooling(KLINE)).toBe(40_000);
-    expect(pacer.cooling(CLIST)).toBe(0);
+  });
+
+  it('同一回合里的多次失败只算一次：三发在飞一起失败不该连翻三次', () => {
+    const clock = clockwork();
+    const pacer = createPacer(
+      { ...PACING_LIMITS, ...FAST, baseCooldownMs: 10_000, maxCooldownMs: 600_000 },
+      clock.deps,
+    );
+    pacer.fail(KLINE);
+    pacer.fail(KLINE);
+    pacer.fail(KLINE);
+    expect(pacer.cooling(KLINE)).toBe(10_000);
   });
 
   it('退避期内不发请求，直接给 rate-limited', async () => {
     const clock = clockwork();
-    const pacer = createPacer({ ...PACING_LIMITS, baseCooldownMs: 30_000, maxCooldownMs: 600_000 }, clock.deps);
+    const pacer = createPacer(
+      { ...PACING_LIMITS, baseCooldownMs: 30_000, maxCooldownMs: 600_000 },
+      clock.deps,
+    );
     pacer.fail(KLINE);
     const error = await pacer.acquire(KLINE).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(FeedError);
@@ -87,24 +148,31 @@ describe('createPacer', () => {
     const clock = clockwork();
     const pacer = createPacer(PACING_LIMITS, clock.deps);
     pacer.fail(KLINE);
-    pacer.fail(KLINE);
     expect(pacer.cooling(KLINE)).toBeGreaterThan(0);
     pacer.succeed(KLINE);
     expect(pacer.cooling(KLINE)).toBe(0);
     await expect(pacer.acquire(KLINE)).resolves.toBeUndefined();
   });
 
-  it('退避封顶不无限翻倍', () => {
+  it('退避封顶不无限翻倍', async () => {
     const clock = clockwork();
-    const pacer = createPacer({ ...PACING_LIMITS, baseCooldownMs: 10_000, maxCooldownMs: 60_000 }, clock.deps);
-    for (let i = 0; i < 12; i += 1) pacer.fail(KLINE);
+    const pacer = createPacer(
+      { ...PACING_LIMITS, ...FAST, baseCooldownMs: 10_000, maxCooldownMs: 60_000 },
+      clock.deps,
+    );
+    for (let i = 0; i < 8; i += 1) {
+      pacer.fail(KLINE);
+      clock.advance(pacer.cooling(KLINE));
+      await pacer.acquire(KLINE);
+    }
+    pacer.fail(KLINE);
     expect(pacer.cooling(KLINE)).toBe(60_000);
   });
 });
 
 describe('pacedFetchJson', () => {
   beforeEach(() => {
-    configurePacing({ burst: 10, perSecond: 1000, baseCooldownMs: 60_000, maxCooldownMs: 600_000 });
+    configurePacing({ ...FAST, baseCooldownMs: 60_000, maxCooldownMs: 600_000 });
   });
 
   it('把掐线的对端关进退避，冷却期内不再拨号', async () => {
@@ -145,12 +213,31 @@ describe('pacedFetchJson', () => {
     await pacedFetchJson(broken, KLINE);
     expect(pacing().cooling(KLINE)).toBeGreaterThan(0);
   });
+
+  it('403 是封禁而不是参数错：进冷却，并折成 rate-limited', async () => {
+    const blocked = { fetchJson: async () => ({ status: 403, body: null }) };
+    await expect(pacedFetchJson(blocked, CLIST)).resolves.toEqual({ status: 403, body: null });
+    expect(pacing().cooling(CLIST)).toBeGreaterThan(0);
+
+    // 403 不解一次封就换镜像主机：同一张 IP 换哪台都一样。
+    await expect(pacedFetchJson(blocked, CLIST)).rejects.toThrow(/退避/);
+
+    const error = await getJson({ fetchJson: async () => ({ status: 403, body: null }) }, KLINE, '东财榜单')
+      .catch((thrown: unknown) => thrown);
+    expect(classifyPacing(error)).toBe('rate-limited');
+  });
+
+  it('别的 4xx 说明主机还活着：不进冷却', async () => {
+    const missing = { fetchJson: async () => ({ status: 404, body: null }) };
+    await pacedFetchJson(missing, CLIST);
+    expect(pacing().cooling(CLIST)).toBe(0);
+  });
 });
 
 describe('pacedFetch', () => {
   beforeEach(() => {
     resetPacing();
-    configurePacing({ perSecond: 1000, baseCooldownMs: 1, maxCooldownMs: 1 });
+    configurePacing({ ...FAST, baseCooldownMs: 1, maxCooldownMs: 1 });
   });
 
   it('原样透传出站函数的返回与错误', async () => {
@@ -166,7 +253,7 @@ describe('pacedFetch', () => {
 
 describe('切面分类', () => {
   beforeEach(() => {
-    configurePacing({ burst: 10, perSecond: 1000, baseCooldownMs: 60_000, maxCooldownMs: 600_000 });
+    configurePacing({ ...FAST, baseCooldownMs: 60_000, maxCooldownMs: 600_000 });
   });
 
   it('板块 K 线被掐线后，再取一次给的是 rate-limited 而不是 upstream-error', async () => {

@@ -8,6 +8,8 @@
 import type { CatalogFacet, EgressPort, MarketKey, SymbolRow } from 'dsh-invest';
 import { CATALOG_HOSTS } from '../shared/descriptor.ts';
 import { CATALOG_MAX_PAGES, CATALOG_PAGE_SIZE, catalogUrl } from './catalog.ts';
+import { EASTMONEY_REFERER, UA } from './http.ts';
+import { pacedFetchJson } from './pacing.ts';
 
 export type EastmoneyOverseasMarket = 'hk' | 'us';
 
@@ -139,7 +141,12 @@ export function eastmoneyOverseasCatalogFacet(market: EastmoneyOverseasMarket): 
   return {
     caps: { names: true },
     async list(_market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]> {
-      const rows = await fetchOverseasCatalog(market, (url) => port.fetchJson(url));
+      // 全量目录要翻很多页 —— 这是本包唯一的「N 次请求」路径，必须过配额的闸，
+      // 否则它会成为绕过 `pacing.ts` 的那条路（原来就是裸 `port.fetchJson`）。
+      const rows = await fetchOverseasCatalog(
+        market,
+        (url) => pacedFetchJson(port, url, { headers: { 'user-agent': UA, referer: EASTMONEY_REFERER } }),
+      );
       return rows.map((row) => ({ ticker: row.code, description: row.name, type: 'stock' }));
     },
   };
