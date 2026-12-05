@@ -8,6 +8,8 @@ export const TICKET_CSS = `
   --tk-text: var(--dsw-alias-label-primary, #e9eef7);
   --tk-muted: var(--dsw-alias-label-secondary, #9aa7b8);
   --tk-dim: var(--dsw-alias-label-tertiary, #687587);
+  --tk-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
+  --tk-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
   --tk-green: var(--dsw-alias-state-success-primary, #0ecb81);
   --tk-red: var(--dsw-alias-state-error-primary, #f6465d);
   --tk-amber: var(--dsw-alias-state-warn-primary, #f0b90b);
@@ -153,8 +155,8 @@ export const TICKET_CSS = `
   background: var(--tk-bg-2);
 }
 .dsh-invest-ticket-side button { height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--tk-dim); font-size: 11.5px; font-weight: 650; }
-.dsh-invest-ticket-side-buy[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-green) 16%, var(--tk-bg-3)); color: var(--tk-green); }
-.dsh-invest-ticket-side-sell[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-red) 16%, var(--tk-bg-3)); color: var(--tk-red); }
+.dsh-invest-ticket-side-buy[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-up) 16%, var(--tk-bg-3)); color: var(--tk-up); }
+.dsh-invest-ticket-side-sell[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-down) 16%, var(--tk-bg-3)); color: var(--tk-down); }
 .dsh-invest-ticket-size {
   display: grid;
   gap: 2px;
@@ -344,13 +346,13 @@ export const TICKET_CSS = `
   margin-top: 0;
   border: 0;
   border-radius: 9px;
-  background: var(--tk-green);
-  color: #04130d;
+  background: var(--tk-up);
+  color: #fff;
   font-size: 13.5px;
   font-weight: 650;
   letter-spacing: .01em;
 }
-.dsh-invest-ticket[data-side="sell"] .dsh-invest-ticket-submit { background: var(--tk-red); color: #22060b; }
+.dsh-invest-ticket[data-side="sell"] .dsh-invest-ticket-submit { background: var(--tk-down); color: #fff; }
 .dsh-invest-ticket-submit:hover { filter: brightness(1.05); }
 .dsh-invest-ticket-submit:disabled { opacity: .45; cursor: not-allowed; filter: none; }
 .dsh-invest-ticket-book {
@@ -401,10 +403,10 @@ export const TICKET_CSS = `
   will-change: width;
   transition: width .36s cubic-bezier(.22,.8,.24,1), background-color .24s ease;
 }
-.dsh-invest-ticket-ob-depth-ask { background: color-mix(in srgb, var(--tk-red) 13%, transparent); }
-.dsh-invest-ticket-ob-depth-bid { background: color-mix(in srgb, var(--tk-green) 12%, transparent); }
-.dsh-invest-ticket-ob-asks .dsh-invest-ticket-ob-price { color: var(--tk-red); }
-.dsh-invest-ticket-ob-bids .dsh-invest-ticket-ob-price { color: var(--tk-green); }
+.dsh-invest-ticket-ob-depth-ask { background: color-mix(in srgb, var(--tk-down) 13%, transparent); }
+.dsh-invest-ticket-ob-depth-bid { background: color-mix(in srgb, var(--tk-up) 12%, transparent); }
+.dsh-invest-ticket-ob-asks .dsh-invest-ticket-ob-price { color: var(--tk-down); }
+.dsh-invest-ticket-ob-bids .dsh-invest-ticket-ob-price { color: var(--tk-up); }
 .dsh-invest-ticket-ob-qty { color: var(--tk-muted); }
 .dsh-invest-ticket-ob-price,
 .dsh-invest-ticket-ob-qty,
@@ -443,8 +445,8 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket-ob-foot span:last-of-type { text-align: right; }
 .dsh-invest-ticket-ob-foot-bar { grid-column: 1 / -1; display: flex; height: 3px; overflow: hidden; border-radius: 999px; background: var(--tk-line); }
-.dsh-invest-ticket-ob-foot-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--tk-green) 70%, var(--tk-line)); transition: width .36s cubic-bezier(.22,.8,.24,1); }
-.dsh-invest-ticket-ob-foot-bar b { display: block; flex: 1; height: 100%; background: color-mix(in srgb, var(--tk-red) 62%, var(--tk-line)); }
+.dsh-invest-ticket-ob-foot-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--tk-up) 70%, var(--tk-line)); transition: width .36s cubic-bezier(.22,.8,.24,1); }
+.dsh-invest-ticket-ob-foot-bar b { display: block; flex: 1; height: 100%; background: color-mix(in srgb, var(--tk-down) 62%, var(--tk-line)); }
 .dsh-invest-ticket-book-empty { flex: 1; display: grid; place-content: center; gap: 4px; padding: 18px 12px; text-align: center; }
 .dsh-invest-ticket-book-empty b { color: var(--tk-muted); font-size: 10.5px; font-weight: 600; }
 .dsh-invest-ticket-book-empty span { color: var(--tk-dim); font-size: 9px; line-height: 1.5; }

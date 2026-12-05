@@ -108,6 +108,8 @@ export interface TradingExecutor {
   readonly maxLeverage?: number;
   /** 是否允许做空（现金现货/ETF 不行，永续可以）。 */
   readonly supportsShort?: boolean;
+  /** 是否支持止盈止损；现金股票/ETF 不声明保护单。 */
+  readonly supportsTpSl?: boolean;
   /** 手续费（基点）；给界面估算与 agent 说明用，不参与撮合。 */
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
   /**

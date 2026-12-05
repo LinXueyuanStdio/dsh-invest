@@ -204,6 +204,12 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                   />
                 );
               }
+              /*
+               * A 股/场内基金是现金账户：数量以「股」计、没有保护单。
+               * 这里按 capabilities 识别，tencent/sse/szse 没有自己的 client 半时也能对齐。
+               */
+              const cashEquity = orderAction?.capabilities?.quantityUnit === 'lot'
+                && orderAction?.capabilities?.priceUnit === 'CNY';
               return (
                 <PositionCardFrame
                   key={`${position.executorId}-${position.instrument}`}
@@ -221,6 +227,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                   position={position}
                   provider={executor.pluginId}
                   venue={{ mark: venueGlyph(executor.pluginId), accent: venueColor(executor.pluginId), name: executorName(executor.pluginId) }}
+                  {...(cashEquity ? { quantityUnit: 'shares' as const, canProtect: false } : {})}
                   {...(onPositionAction === undefined || orderAction === undefined
                     ? {}
                     : { onAction: (intent: { readonly kind: 'close' | 'protect' }) => onPositionAction(position, intent.kind) })}
@@ -277,6 +284,8 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
           && action.target.kind === 'executor'
           && action.target.executorId === order.executorId
           && action.target.accountId === order.accountId);
+        const cashEquity = cancelAction?.capabilities?.quantityUnit === 'lot'
+          && cancelAction?.capabilities?.priceUnit === 'CNY';
         const syncAction = view.actions.find((action) => action.name === 'order.sync'
           && action.available
           && action.target.kind === 'executor'
@@ -320,6 +329,7 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
               executor={executor}
               account={account}
               order={order}
+              {...(cashEquity ? { quantityUnit: 'shares' as const } : {})}
               {...(onCancel === undefined ? {} : { onAction: onCancel })}
             />
           );

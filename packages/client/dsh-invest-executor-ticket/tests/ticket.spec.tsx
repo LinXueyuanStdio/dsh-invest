@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { createTicketModel } from '../src/model.ts';
 import { createTicketDraft, ticketActionCall } from '../src/call.ts';
 import { Ticket } from '../src/Ticket.tsx';
+import { TICKET_CSS } from '../src/styles.ts';
 import { actionView, mount } from './helpers.ts';
 
 const HM = 'paper:binance:usdm';
@@ -260,4 +261,12 @@ it('A 股票据展示委托金额、佣金、可用、可卖与 T+1/涨跌停', 
   expect(view.query('[data-ticket-available]')?.textContent).toContain('34,800');
   expect(view.query('[data-ticket-sellable]')?.textContent).toContain('0');
   expect(view.query('[data-ticket-fee]')?.textContent).toContain('5.01');
+});
+
+it('买卖按钮与提交色跟随宿主红涨绿跌/绿涨红跌', () => {
+  expect(TICKET_CSS).toContain('--tk-up: var(--dsh-invest-up');
+  expect(TICKET_CSS).toContain('--tk-down: var(--dsh-invest-down');
+  expect(TICKET_CSS).toContain('.dsh-invest-ticket-side-buy[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-up)');
+  expect(TICKET_CSS).toContain('.dsh-invest-ticket-side-sell[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-down)');
+  expect(TICKET_CSS).toContain('.dsh-invest-ticket[data-side="sell"] .dsh-invest-ticket-submit { background: var(--tk-down)');
 });

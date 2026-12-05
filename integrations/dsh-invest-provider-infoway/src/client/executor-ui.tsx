@@ -99,7 +99,7 @@ function InfowayTicket(props: TicketUiProps): ReactElement {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
         {(['buy', 'sell'] as const).map((value) => (
           <button key={value} type="button" aria-pressed={side === value}
-            style={{ ...button, height: 28, color: side === value ? (value === 'buy' ? '#079b62' : '#d92d4a') : undefined, background: side === value ? 'color-mix(in srgb, currentColor 9%, transparent)' : undefined }}
+            style={{ ...button, height: 28, color: side === value ? (value === 'buy' ? 'var(--dsh-invest-up, #079b62)' : 'var(--dsh-invest-down, #d92d4a)') : undefined, background: side === value ? 'color-mix(in srgb, currentColor 9%, transparent)' : undefined }}
             onClick={() => setSide(value)}>
             {value === 'buy' ? '买入' : '卖出'}
           </button>
@@ -125,7 +125,7 @@ function InfowayTicket(props: TicketUiProps): ReactElement {
           <span style={sub}>可卖</span><span style={{ ...sub, textAlign: 'right', color: 'var(--dsw-alias-label-secondary, #5d6b7e)' }}>{sellable === undefined ? '—' : `${sellable} 股${t1 ? ' · T+1' : ''}`}</span>
         </div>
       ) : null}
-      <button type="button" disabled={!valid} style={{ height: 34, border: 0, borderRadius: 8, background: side === 'buy' ? '#0a9b62' : '#d92d4a', color: '#fff', fontSize: 12, fontWeight: 650, opacity: valid ? 1 : .5 }}
+      <button type="button" disabled={!valid} style={{ height: 34, border: 0, borderRadius: 8, background: side === 'buy' ? 'var(--dsh-invest-up, #0a9b62)' : 'var(--dsh-invest-down, #d92d4a)', color: '#fff', fontSize: 12, fontWeight: 650, opacity: valid ? 1 : .5 }}
         onClick={() => { props.submit({ actionName: props.action.name, args: { instrument, side, type, qty, ...(type === 'limit' ? { price } : {}) } }); }}>
         {side === 'buy' ? '买入' : '卖出'} {instrument}
       </button>
@@ -135,11 +135,11 @@ function InfowayTicket(props: TicketUiProps): ReactElement {
 }
 
 function InfowayPositionCard(props: PositionCardUiProps): ReactElement {
-  return <PositionCardFrame {...props} provider="infoway" venue={{ mark: 'I', accent: '#5b9dff', name: 'Infoway' }} />;
+  return <PositionCardFrame {...props} provider="infoway" quantityUnit="shares" canProtect={false} venue={{ mark: 'I', accent: '#5b9dff', name: 'Infoway' }} />;
 }
 
 function InfowayOrderCard(props: OrderCardUiProps): ReactElement {
-  return <OrderCardFrame {...props} provider="infoway" venue={{ mark: 'I', accent: '#5b9dff', name: 'Infoway' }} />;
+  return <OrderCardFrame {...props} provider="infoway" quantityUnit="shares" venue={{ mark: 'I', accent: '#5b9dff', name: 'Infoway' }} />;
 }
 
 let activeRegistration: (() => void) | undefined;
