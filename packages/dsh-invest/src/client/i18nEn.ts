@@ -1872,6 +1872,7 @@ export const DICT_EN = {
   'executor.page.readFailedMissing': 'This executor session does not exist; it may have been deleted.',
   'executor.page.httpFailed': 'The host returned HTTP {status}.',
   'executor.page.actionFailedTitle': 'The action did not complete',
+  'executor.page.renderFailedTitle': 'The executor session could not be rendered',
   'executor.page.submitFailed': 'Could not submit the action: {error}',
   'executor.page.stopFailed': 'Could not stop the session: {error}',
   'executor.page.fallbackNotice': 'The executor session could not be read ({error}); showing the legacy detail.',

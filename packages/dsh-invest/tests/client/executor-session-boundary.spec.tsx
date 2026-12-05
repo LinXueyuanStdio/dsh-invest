@@ -1,0 +1,69 @@
+/**
+ * 执行会话渲染边界的兜底界面：弹窗报原因，页内留重试。
+ * @module tests/client/executor-session-boundary
+ */
+
+import { afterEach, expect, it, vi } from 'vitest';
+import type { ReactElement } from 'react';
+import { translatorFor } from '../../src/client/i18n.ts';
+import { ExecutorSessionBoundary } from '../../src/client/executor-session-boundary.tsx';
+import { flush, mount } from './helpers/kit.ts';
+
+/** 会抛错的子节点；`armed` 为 false 时不再抛（模拟「重试后恢复正常」）。 */
+let armed = true;
+function Boom(): ReactElement {
+  if (armed) throw new Error('boom from child');
+  return <span data-testid="recovered">recovered</span>;
+}
+
+const t = translatorFor('zh');
+
+afterEach(() => {
+  armed = false;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('renders the child verbatim when nothing throws', () => {
+  armed = false;
+  const page = mount(<ExecutorSessionBoundary t={t}><Boom /></ExecutorSessionBoundary>);
+  expect(page.query('[data-testid="recovered"]')).not.toBeNull();
+  expect(page.query('[data-session-render-error]')).toBeNull();
+  page.unmount();
+});
+
+it('reports a render failure in a host dialog and keeps a retry entry on the page', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+  // React 会把捕获到的错误再往 console.error 打一份；静音即可，断言的是界面。
+  vi.spyOn(console, 'error').mockImplementation(() => { /* 静音 */ });
+  armed = true;
+  const page = mount(<ExecutorSessionBoundary t={t}><Boom /></ExecutorSessionBoundary>);
+
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('执行会话没能画出来');
+  expect(dialog?.textContent).toContain('boom from child');
+
+  // 关掉弹窗之后，页内的重试入口还在 —— 不能只剩一块空白。
+  await flush(() => {
+    (dialog?.querySelector('button[aria-label="关闭"]') as HTMLButtonElement | null)?.click();
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  expect(page.query('[data-session-render-error] button')).not.toBeNull();
+
+  // 子节点恢复正常后再重试，界面必须真的回来。
+  armed = false;
+  await flush(() => { (page.query('[data-session-render-error] button') as HTMLButtonElement).click(); });
+  expect(page.query('[data-testid="recovered"]')).not.toBeNull();
+  expect(page.query('[data-session-render-error]')).toBeNull();
+  page.unmount();
+});
+
+it('falls back to English when no translator is injected', () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+  vi.spyOn(console, 'error').mockImplementation(() => { /* 静音 */ });
+  armed = true;
+  const page = mount(<ExecutorSessionBoundary><Boom /></ExecutorSessionBoundary>);
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('The executor session could not be rendered');
+  page.unmount();
+});

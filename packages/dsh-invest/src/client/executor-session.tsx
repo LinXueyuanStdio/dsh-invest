@@ -67,5 +67,5 @@ export function ExecutorSessionSurface(props: ExecutorSessionSurfaceProps): Reac
     ensureTicketStyles();
     ensureActionUiStyles();
   }
-  return <ExecutorSessionBoundary><SessionShell {...props} /></ExecutorSessionBoundary>;
+  return <ExecutorSessionBoundary t={props.t}><SessionShell {...props} /></ExecutorSessionBoundary>;
 }

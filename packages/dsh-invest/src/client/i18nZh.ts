@@ -1872,6 +1872,7 @@ export const DICT_ZH = {
   'executor.page.readFailedMissing': '这条执行会话不存在，可能已被删除。',
   'executor.page.httpFailed': '宿主返回 HTTP {status}。',
   'executor.page.actionFailedTitle': '操作没有完成',
+  'executor.page.renderFailedTitle': '执行会话没能画出来',
   'executor.page.submitFailed': '提交动作失败：{error}',
   'executor.page.stopFailed': '停止失败：{error}',
   'executor.page.fallbackNotice': '执行会话读取失败（{error}），当前显示旧详情。',
