@@ -74,6 +74,8 @@ interface Draft {
   keywordsText: string;
   judgePrompt: string;
   delivery: 'inbox' | 'host';
+  /** detail 源取数时用的语言；新建时取当前界面语言。 */
+  locale: 'zh' | 'en';
 }
 
 /** 浏览器时区。 */
@@ -108,7 +110,7 @@ function minutesOf(ms: number): string {
 }
 
 /** 空白草稿。 */
-function blankDraft(workspace: string): Draft {
+function blankDraft(workspace: string, locale: 'zh' | 'en'): Draft {
   return {
     mode: 'new',
     title: '',
@@ -131,11 +133,12 @@ function blankDraft(workspace: string): Draft {
     keywordsText: '',
     judgePrompt: '',
     delivery: 'inbox',
+    locale,
   };
 }
 
 /** 任务 → 草稿。优先用原始规则，老记录回退到规范化后的 cron/rrule。 */
-function draftOf(task: ScheduleTaskView): Draft {
+function draftOf(task: ScheduleTaskView, locale: 'zh' | 'en'): Draft {
   const rule = task.rule;
   const kind = rule?.kind ?? task.timing.kind;
   const base: Draft = {
@@ -162,6 +165,7 @@ function draftOf(task: ScheduleTaskView): Draft {
     keywordsText: '',
     judgePrompt: '',
     delivery: 'inbox',
+    locale,
   };
   const parsed = task.handler === EVENT_ALERT_HANDLER ? eventAlertPayloadSchema.safeParse(task.payload) : undefined;
   if (parsed?.success === true) {
@@ -180,6 +184,7 @@ function draftOf(task: ScheduleTaskView): Draft {
       keywordsText: (spec.judge?.keywords ?? []).join('，'),
       judgePrompt: spec.judge?.prompt ?? '',
       delivery: spec.delivery,
+      locale: spec.locale ?? locale,
     };
   }
   if (rule?.kind === 'cron') return { ...base, expression: rule.expression, timeZone: rule.timeZone };
@@ -251,6 +256,7 @@ function eventOf(draft: Draft): { ok: true; spec: EventWatchSpec; timing: Schedu
       },
     }),
     delivery: draft.delivery,
+    locale: draft.locale,
   };
   const parsed = eventAlertPayloadSchema.safeParse({ spec });
   if (!parsed.success) {
@@ -282,7 +288,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     : snapshot.tasks.find((one) => one.id === params.taskId);
 
   const [draft, setDraft] = useState<Draft | undefined>(
-    params.taskId === undefined ? blankDraft('') : undefined,
+    params.taskId === undefined ? blankDraft('', locale) : undefined,
   );
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -290,8 +296,8 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
   // 编辑:任务比对目录晚到时补一次草稿;用户已经改过就不再覆盖。
   useEffect(() => {
     if (params.taskId === undefined || task === undefined) return;
-    setDraft((current) => current ?? draftOf(task));
-  }, [params.taskId, task]);
+    setDraft((current) => current ?? draftOf(task, locale));
+  }, [params.taskId, task, locale]);
 
   const patch = useCallback((part: Partial<Draft>): void => {
     setDraft((current) => (current === undefined ? current : { ...current, ...part }));

@@ -56,6 +56,8 @@ export const eventWatchSpecSchema = z.object({
   every: z.number().int().min(EVENT_MIN_EVERY_MS).max(EVENT_MAX_EVERY_MS).multipleOf(60_000),
   /** 首跑回看窗口。 */
   lookbackMs: z.number().int().min(EVENT_MIN_EVERY_MS).max(EVENT_MAX_LOOKBACK_MS),
+  /** detail 源取数时用的界面语言；缺省 zh。 */
+  locale: z.enum(['zh', 'en']).optional(),
   /** 判定。keywords 先过滤；prompt 给了才进模型。 */
   judge: z.object({
     keywords: z.array(text(64)).max(64).optional(),

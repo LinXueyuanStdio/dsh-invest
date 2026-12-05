@@ -123,6 +123,7 @@ const watch = ctx.investEventWatch.subscribe({
   lookbackMs: 86_400_000,
   judge: { keywords: ['预增'], prompt: '是否构成业绩预增' },
   delivery: 'inbox', // 或 'host'
+  locale: 'zh', // detail 源取数语言；省略按 zh
 }, { sessionId });
 await watch.ready;
 
