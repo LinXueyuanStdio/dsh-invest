@@ -57,7 +57,6 @@ const SOURCES_FRESH_MS = 60_000;
 const SOURCES_TIMEOUT_MS = 10_000;
 
 let cached: { readonly sources: readonly InvestSourceInfo[]; readonly at: number } | undefined;
-const listeners = new Set<() => void>();
 
 /** 一个传输层自己的原始行缓存与单飞。 */
 interface TransportState {
@@ -155,18 +154,11 @@ function writeStoredSources(sources: readonly InvestSourceInfo[], now = Date.now
   }
 }
 
-/** 新数据到了：更新内存与存储，再通知订阅者。 */
+/** 新数据到了：更新内存与存储。 */
 function publish(rows: readonly unknown[], at: number): void {
   const sources = projectRows(rows);
   cached = { sources, at };
   writeStoredSources(sources, at);
-  for (const listener of [...listeners]) {
-    try {
-      listener();
-    } catch {
-      /* 一个订阅者抛错不该让其余的收不到 */
-    }
-  }
 }
 
 /**
@@ -278,16 +270,8 @@ export async function loadSources(): Promise<SourcesLoad | undefined> {
 }
 
 /**
- * 订阅「清单被新数据替换」；首帧读缓存时不通知。
- * @param listener - 回调。
- * @returns 取消订阅。
+ * 清空内存、各传输层的缓存与存储（测试用）。
  */
-export function subscribeSources(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-/** 清空内存、各传输层的缓存与存储（测试用）。 */
 export function resetSourcesStore(): void {
   cached = undefined;
   transports = new WeakMap();

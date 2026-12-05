@@ -10,7 +10,6 @@ import {
   projectSourceInfo,
   resetSourcesStore,
   SOURCES_STORAGE_KEY,
-  subscribeSources,
 } from '../../src/client/sources-store.ts';
 
 const row = (id: string) => ({
@@ -91,19 +90,6 @@ describe('sources-store', () => {
     resetSourcesStore();
     const bare = await loadSources();
     expect(bare).toBeUndefined();
-  });
-
-  it('新数据替换清单时通知订阅者', async () => {
-    stubFetch({ sources: [row('a')] });
-    let seen = 0;
-    const off = subscribeSources(() => { seen += 1; });
-    await loadSources();
-    expect(seen).toBe(1);
-    off();
-    vi.unstubAllGlobals();
-    stubFetch({ sources: [row('b')] });
-    await loadSources();
-    expect(seen).toBe(1);
   });
 
   it('投影认不出的行被丢弃', () => {

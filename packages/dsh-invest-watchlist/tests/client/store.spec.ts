@@ -70,8 +70,7 @@ function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
       state.document = { ...state.document, revision: state.document.revision + 1 };
       return { ok: true, document: state.document, revision: state.document.revision };
     },
-    // 目录/快照/数据源投影不在本文件的判据里,但接口要求它们在。
-    async sources() { return []; },
+    // 目录/快照不在本文件的判据里,但接口要求它们在。
     async symbols() { return []; },
     async catalogSearch() { return { ok: true as const, q: '', rows: [], total: 0, limit: 0 }; },
     async catalogStatus() { return { ok: false as const, code: 'unavailable', message: 'test' }; },
