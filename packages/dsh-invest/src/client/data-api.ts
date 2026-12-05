@@ -88,6 +88,13 @@ export interface InvestDataApi {
   refresh(dataset: string, params?: unknown): void;
   /** 这份身份最后收到的一帧(`lastTtlMs` 内);没有则 undefined。 */
   peek(dataset: string, params?: unknown): DatasetEvent | undefined;
+  /**
+   * 注册一份 dataset 的**快照转换**：落 localStorage 前摘掉/替换历史数组。
+   *
+   * 只影响快照，不改内存里的帧。子插件用它把 spark/trends 的持久副本收进
+   * 历史库；老宿主没有这个方法时调用方按可选处理。
+   */
+  setSnapshotTransform?(dataset: string, transform: ((data: unknown) => unknown) | undefined): void;
   /** 页面/market 连接状态;dataset 订阅自己的状态在 `subscribe` 的 `onStatus` 上。 */
   status(): StreamStatus;
   /** 场景(虚拟 dataset)订阅面;dataset 与场景的身份、校验都分开。 */
@@ -169,6 +176,9 @@ export function createInvestDataApi(options: {
       storeOf()?.refresh(dataset, paramsOf(params));
     },
     peek: (dataset, params) => storeOf()?.peek(dataset, paramsOf(params)),
+    setSnapshotTransform: (dataset, transform) => {
+      storeOf()?.setSnapshotTransform?.(dataset, transform);
+    },
     status: () => storeOf()?.status() ?? 'retrying',
     scene: {
       subscribe: (scene, params, onData, onError, onStatus) =>

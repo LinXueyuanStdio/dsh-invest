@@ -64,13 +64,13 @@ describe('InvestDataApi', () => {
   // 账本是模块级槽位：每个用例结束都恢复成「没有装过」。
   afterEach(() => { installDatasetStore(undefined); });
 
-  it('只有 subscribe / refresh / peek / status / scene —— 没有 read', () => {
+  it('只有 subscribe / refresh / peek / status / scene / setSnapshotTransform —— 没有 read', () => {
     const { store } = fakeStore();
     const api = createInvestDataApi({ store });
 
     expect('read' in api).toBe(false);
-    expect(Object.keys(api).sort()).toEqual(['peek', 'refresh', 'scene', 'status', 'subscribe']);
-    for (const name of ['subscribe', 'refresh', 'peek', 'status'] as const) {
+    expect(Object.keys(api).sort()).toEqual(['peek', 'refresh', 'scene', 'setSnapshotTransform', 'status', 'subscribe']);
+    for (const name of ['subscribe', 'refresh', 'peek', 'status', 'setSnapshotTransform'] as const) {
       expect(api[name]).toBeTypeOf('function');
     }
     expect(Object.keys(api.scene).sort()).toEqual(['peek', 'refresh', 'subscribe']);

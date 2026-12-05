@@ -62,6 +62,21 @@ describe('useDataset history', () => {
     expect(mounted.text()).toBe('2');
   });
 
+  it('核心快照回放的 stale 帧也会补历史', async () => {
+    const cache = memoryCache();
+    const history: DatasetHistory = {
+      strip: (data) => data,
+      hydrate: vi.fn(async () => ({ n: 7 })),
+      write: vi.fn(),
+    };
+    const data = fakeData();
+    (data as unknown as { peek: unknown }).peek = () => ({ data: { n: 1 }, asOf: 1, stale: true });
+    mounted = mount(createElement(Probe, { data, cache, history }));
+    expect(mounted.text()).toBe('1');
+    await settle();
+    expect(mounted.text()).toBe('7');
+  });
+
   it('新帧到达时写历史库，落盘用 strip 后的载荷', async () => {
     const cache = memoryCache();
     const history: DatasetHistory = {

@@ -83,6 +83,8 @@ export const INVEST_FEATURES = [
   'portfolios',
   /** `ctx.invest.watchlistDocument.subscribe`:自选文档变更推送。 */
   'watchlistDocument',
+  /** `ctx.invest.history`:spark / trends 的线序列历史库。 */
+  'history',
   /** mux 的 `delta: true` 订阅与增量帧（文档/行情/组合）。 */
   'tableDelta',
   /** `ctx.invest.nav`:一级页面（左侧/底部导航组）注册面。 */

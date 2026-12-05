@@ -111,6 +111,13 @@ export interface DatasetStore {
    * 首帧超时，把「连接晚到」画成「数据源不可用」。
    */
   reconnect(): void;
+  /**
+   * 注册一份 dataset 的**快照转换**：落 localStorage 前把历史数组摘掉/替换。
+   *
+   * 只影响快照，不改内存里的帧；传 `undefined` 撤销。子插件用它把 spark/trends
+   * 的持久副本收进历史库，而不是在快照里再留一份。
+   */
+  setSnapshotTransform?(dataset: string, transform: ((data: unknown) => unknown) | undefined): void;
   /** 清定时器、停句柄、丢监听；之后不再订阅，幂等。 */
   dispose(): void;
 }
@@ -223,7 +230,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
 
   const entries = new Map<string, Entry>();
   let disposed = false;
-  const pendingSnapshots = new Map<string, { event: DatasetEvent; savedAt: number }>();
+  const pendingSnapshots = new Map<string, { dataset: string; event: DatasetEvent; savedAt: number }>();
+  /** dataset id → 落盘前转换（不常驻，按需注册；见 `setSnapshotTransform`）。 */
+  const snapshotTransforms = new Map<string, (data: unknown) => unknown>();
   let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** 停宽限计时器（幂等）。 */
@@ -324,8 +333,10 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     pendingSnapshots.clear();
     pruneSnapshots(batch.length);
     for (const [key, entry] of batch) {
+      const transform = snapshotTransforms.get(entry.dataset);
+      const data = transform === undefined ? entry.event.data : transform(entry.event.data);
       const payload = JSON.stringify({
-        data: entry.event.data,
+        data,
         asOf: entry.event.asOf,
         ...(entry.event.stale === true ? { stale: true } : {}),
         ...(entry.event.source === undefined ? {} : { source: entry.event.source }),
@@ -341,9 +352,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     }
   };
 
-  const scheduleSnapshot = (key: string, event: DatasetEvent): void => {
+  const scheduleSnapshot = (dataset: string, key: string, event: DatasetEvent): void => {
     if (storage === undefined || disposed) return;
-    pendingSnapshots.set(key, { event, savedAt: now() });
+    pendingSnapshots.set(key, { dataset, event, savedAt: now() });
     if (snapshotTimer !== undefined) return;
     snapshotTimer = setTimeout(flushSnapshots, options.snapshotDelayMs ?? SNAPSHOT_DELAY_MS);
   };
@@ -393,7 +404,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (maxKeys <= 0 || lastTtlMs <= 0) return;
     entry.last = event;
     entry.lastAt = now();
-    scheduleSnapshot(key, event);
+    scheduleSnapshot(entry.dataset, key, event);
 
     // 先清过期的，再按数量淘汰最旧的：两个上限各自记账会让「过期但没被 peek」的
     // 条目永久占住 maxKeys 的名额。
@@ -655,6 +666,13 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         stopHandle(entry);
         openHandle(key, entry);
       }
+    },
+
+    setSnapshotTransform(dataset, transform) {
+      const key = dataset.trim();
+      if (key === '') return;
+      if (transform === undefined) snapshotTransforms.delete(key);
+      else snapshotTransforms.set(key, transform);
     },
 
     dispose() {
