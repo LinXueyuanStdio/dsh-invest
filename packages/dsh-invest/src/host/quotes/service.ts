@@ -280,7 +280,19 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
 
     if (pending.size > 0) {
       try {
-        const fallback = await options.aggregator.read([...pending], {
+        /*
+         * 结构化目标已经在 `unique` 里拆好；兜底只挑还没拿到价的那些，
+         * 不再把 id 传下去让聚合器从串里重拆市场段。
+         */
+        const targets = unique
+          .filter((row) => pending.has(row.id))
+          .map((row) => ({
+            instrumentId: row.id,
+            venue: row.venue,
+            ticker: row.ticker,
+            ...(row.market === undefined ? {} : { market: row.market }),
+          }));
+        const fallback = await options.aggregator.read(targets, {
           ...(workspace === undefined ? {} : { workspace }),
           ...(noFallback.size === 0 ? {} : { barsFallback: (id: string) => !noFallback.has(id) }),
         });
