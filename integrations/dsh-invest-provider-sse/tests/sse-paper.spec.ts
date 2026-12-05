@@ -153,6 +153,22 @@ describe('SSE ETF paper 执行器', () => {
       .rejects.toMatchObject({ code: 'not-covered' });
   });
 
+  it('带 venue / 市场段的标的仍按裸代码读湖', async () => {
+    /*
+     * `PaperMarketRef.ticker` 不含 venue 段。把整条 id 传下去时湖会按
+     * `sh` + 整串拼候选（`sh` + `sse:510050`），读不到已安装的日线，撮合与
+     * 持仓 mark 都会静默回落参考价。
+     */
+    const prices: Record<string, number> = { '510050': 10 };
+    const ex = executorOf(scope(prices));
+    const fill = await ex.place(intent({ instrumentId: 'sse:510050' }), account());
+    expect(fill.price).toBe(10);
+
+    prices['510050'] = 12;
+    const snapshot = await ex.snapshotExecutorSession(account(), 'es1');
+    expect(snapshot.positions[0]?.markPrice).toBe(12);
+  });
+
   it('没有 bar 时市价按参考价成交', async () => {
     const ex = paperOf();
     const fill = await ex.place(intent(), account());
