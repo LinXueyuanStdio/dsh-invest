@@ -39,6 +39,7 @@ import {
   formatVolume,
 } from '../detail-format.ts';
 import { useDataJournal, useDataNeed } from '../use-data-need.ts';
+import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import { marketOfTicker } from './market.ts';
 import type { DetailContext } from './types.ts';
 
@@ -102,21 +103,16 @@ function useSlow(status: string): boolean {
 /**
  * 这个标的的盘口该用哪套列。
  *
- * `assetClass` 是调用方已经知道的；缺省按 venue 判——币安、CCXT 与 Infoway 的
- * 加密市场。预测市场/期货仍走股票那套。
+ * 只认 `assetClass`：它由详情模板判定写回 target（见 `resolution`/`controller`）。
+ * 核心不认识具体交易所，不能再靠 venue id 猜。
  */
-function bookMarketOf(venue: string, assetClass: string | undefined): BookMarket {
-  if (assetClass === 'crypto') return 'crypto';
-  const id = venue.toLowerCase();
-  return id === 'binance' || id === 'binance-testnet' || id === 'infoway.crypto' || id.startsWith('ccxt.')
-    ? 'crypto'
-    : 'stock';
+function bookMarketOf(assetClass: string | undefined): BookMarket {
+  return assetClass === 'crypto' ? 'crypto' : 'stock';
 }
 
 /** 加密交易对的两个币种；认不出时只给能认出的那一段。 */
 function pairUnitsOf(ticker: string): { base?: string; quote?: string } {
-  const at = ticker.indexOf(':');
-  const raw = at >= 0 ? ticker.slice(at + 1) : ticker;
+  const raw = parseInstrumentRef(ticker)?.ticker ?? ticker;
   if (raw.includes('/')) {
     const [base, rest] = raw.split('/');
     const quote = rest?.split(':')[0];
@@ -183,7 +179,7 @@ function bookPresentationOf(
 export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
   const parsed = detailIdentityOf(ctx.target);
   const market = marketOfTicker(parsed.ticker, ctx.target.market);
-  const bookMarket = bookMarketOf(parsed.venue, ctx.target.assetClass);
+  const bookMarket = bookMarketOf(ctx.target.assetClass);
   const identity = [
     parsed.venue,
     market.ticker,

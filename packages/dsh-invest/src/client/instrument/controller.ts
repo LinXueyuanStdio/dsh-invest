@@ -378,7 +378,12 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     const first = appliedTemplate === undefined;
     const preferPersisted = first || appliedTemplate !== resolution.id;
     appliedTemplate = resolution.id;
-    commit({ template: { id: resolution.id, resolvedBy: resolution.resolvedBy, status: 'ready' } });
+    commit({
+      ...(resolution.assetClass === undefined || snapshot.target.assetClass !== undefined
+        ? {}
+        : { target: { ...snapshot.target, assetClass: resolution.assetClass } }),
+      template: { id: resolution.id, resolvedBy: resolution.resolvedBy, status: 'ready' },
+    });
     applyTabs(resolution.id, preferPersisted, first);
     ensureData();
   };

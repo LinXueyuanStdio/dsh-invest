@@ -688,8 +688,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       const active = invest.getSnapshot(scope).activeInstrumentId;
       if (active === null) return;
       const symbol = String(active).trim();
-      const colon = symbol.indexOf(':');
-      if (colon <= 0 || colon === symbol.length - 1) return;
+      if (symbol === '') return;
       if (!symbolsRef.current.includes(symbol)) symbolsRef.current = [...symbolsRef.current, symbol];
       const controller = controllerRef.current;
       if (controller === undefined || controller.getState().symbol === symbol) return;

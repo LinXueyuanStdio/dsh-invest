@@ -127,7 +127,7 @@ describe('BookBody', () => {
 
   test('加密盘口：三列表头、无档位标签、合计用计价金额累计', async () => {
     const { calls } = install();
-    const view = mount(createElement(BookBody, { ctx: context({ target: { instrumentId: 'binance:BTCUSDT' } }) }));
+    const view = mount(createElement(BookBody, { ctx: context({ target: { instrumentId: 'binance:BTCUSDT', assetClass: 'crypto' } }) }));
     await settle();
     await flush(() => {
       callOf(calls, 'orderbook').handlers.onFrame({

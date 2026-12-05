@@ -180,27 +180,9 @@
     "reason": ""
   },
   {
-    "file": "packages/dsh-invest/src/client/components/chart-page.tsx",
-    "line": 691,
-    "text": "const colon = symbol.indexOf(':');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest/src/client/components/symbol-search-picker.tsx",
     "line": 69,
     "text": "const colon = instrument.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/instrument/book-body.tsx",
-    "line": 118,
-    "text": "const at = ticker.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/instrument/builtin/chart.tsx",
-    "line": 35,
-    "text": "const at = ctx.target.instrumentId.indexOf(':');",
     "reason": ""
   },
   {
