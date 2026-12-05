@@ -22,7 +22,8 @@ import {
   type ReactNode,
 } from 'react';
 import { Play, RefreshCw } from 'lucide-react';
-import type { LiveSessionApi } from '../live-session-api.ts';
+import type { LiveSessionApi, LiveSessionOwner, LiveSessionTakeoverReason } from '../live-session-api.ts';
+import type { Translate } from '../i18n.ts';
 import type {
   AssetError,
   AssetFailure,
@@ -53,6 +54,44 @@ import { AssetHero } from './hero.tsx';
 import { LiveErrorDialog } from './live-error-dialog.tsx';
 import { EmptyBlock } from './shared.tsx';
 import { ErrorBanner, FailureList, Reconciliation, RECON_TTL_MS } from './warnings.tsx';
+
+/**
+ * 「打开实盘」失败的界面文案。
+ *
+ * 服务端的 `message` 是中文兜底（同时给日志/CLI 用）；结构化字段才是界面原料：
+ * 锁在谁手里、为什么没接管成。认不出码时才原样显示服务端那句。
+ * @param t - 当前语言的翻译函数。
+ * @param result - `open` 的失败结果。
+ * @returns 弹窗正文。
+ */
+function liveFailureText(t: Translate, result: {
+  readonly code: string;
+  readonly message: string;
+  readonly owner?: LiveSessionOwner;
+  readonly reason?: LiveSessionTakeoverReason;
+  readonly detail?: string;
+}): string {
+  const owner = result.owner === undefined ? undefined : `${result.owner.host}:${result.owner.pid}`;
+  switch (result.code) {
+    case 'no-live-accounts':
+      return t('asset.live.noAccounts');
+    case 'live-account-busy':
+      return t('asset.live.busy');
+    case 'live-session-terminal':
+      return t('asset.live.terminal');
+    case 'live-session-locked':
+      return owner === undefined ? result.message : t('asset.live.locked', { owner });
+    case 'live-session-takeover-unavailable':
+      if (result.reason === 'no-owner') return t('asset.live.takeoverNoOwner');
+      if (result.reason === 'no-endpoint' && owner !== undefined) return t('asset.live.takeoverNoEndpoint', { owner });
+      if (result.reason === 'remote' && owner !== undefined) return t('asset.live.takeoverRemote', { owner });
+      if (result.reason === 'release-failed' && owner !== undefined) return t('asset.live.takeoverReleaseFailed', { owner });
+      if (result.reason === 'link-failed') return t('asset.live.takeoverLinkFailed', { detail: result.detail ?? result.message });
+      return result.message;
+    default:
+      return result.message;
+  }
+}
 
 /** 展示面 props。 */
 export interface AssetSurfaceProps {
@@ -579,17 +618,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         props.onOpenExecutorSession?.();
         return;
       }
-      /*
-       * 已知码给一句人话；其余把宿主/服务端的原文带出来（例如锁的持有者）。
-       * 弹窗的标题已经说明「打开失败」，这里只留失败本身。
-       */
-      const message = result.code === 'no-live-accounts'
-        ? tRef.current('asset.live.noAccounts')
-        : result.code === 'live-account-busy'
-          ? tRef.current('asset.live.busy')
-          : result.code === 'live-session-terminal'
-            ? tRef.current('asset.live.terminal')
-            : result.message;
+      const message = liveFailureText(tRef.current, result);
       setLive({
         running: false,
         busy: false,

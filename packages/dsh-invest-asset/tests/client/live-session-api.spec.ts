@@ -83,6 +83,56 @@ describe('实盘会话面', () => {
     expect(JSON.parse(plain.calls[0]?.init?.body ?? '{}')).toEqual({ agentSessionId: 'agent_1' });
   });
 
+  it('锁冲突把 owner/reason/detail 折出来,供界面按语言组织句子', async () => {
+    const locked = recorder({
+      ok: false,
+      status: 409,
+      payload: {
+        code: 'live-session-locked',
+        message: '兜底',
+        owner: { host: 'other-host', pid: 42 },
+      },
+    });
+    await expect(createLiveSessionApi({ fetcher: locked.fetcher }).open('agent_1')).resolves.toEqual({
+      ok: false,
+      code: 'live-session-locked',
+      message: '兜底',
+      retryable: false,
+      owner: { host: 'other-host', pid: 42 },
+    });
+
+    const failed = recorder({
+      ok: false,
+      status: 409,
+      payload: {
+        code: 'live-session-takeover-unavailable',
+        message: '兜底',
+        owner: { host: 'other-host', pid: 42 },
+        reason: 'link-failed',
+        detail: 'duplicate: busy',
+      },
+    });
+    await expect(createLiveSessionApi({ fetcher: failed.fetcher }).open('agent_1', { force: true })).resolves.toMatchObject({
+      ok: false,
+      owner: { host: 'other-host', pid: 42 },
+      reason: 'link-failed',
+      detail: 'duplicate: busy',
+    });
+
+    // 坏字段不往界面塞:owner 缺 pid、reason 不在封闭集合里都当没有。
+    const bad = recorder({
+      ok: false,
+      status: 409,
+      payload: { code: 'x', message: 'm', owner: { host: 'h' }, reason: 'weird' },
+    });
+    await expect(createLiveSessionApi({ fetcher: bad.fetcher }).open()).resolves.toEqual({
+      ok: false,
+      code: 'x',
+      message: 'm',
+      retryable: false,
+    });
+  });
+
   it('网络异常落成可重试的 network 错误,read 落成 error', async () => {
     const offline = recorder({ ok: false, status: 0, throw: new Error('offline') });
     const api = createLiveSessionApi({ fetcher: offline.fetcher });

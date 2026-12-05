@@ -152,7 +152,16 @@ export async function handleTradingRoute(
     /** 工作区实盘会话：账户由已连接的 live 交易所派生。 */
     readonly liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<
       | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
-      | { readonly ok: false; readonly code: string; readonly message: string }
+      | {
+        readonly ok: false;
+        readonly code: string;
+        /** 中文兜底文案（日志/CLI/旧客户端都读它）。 */
+        readonly message: string;
+        /** 锁在谁手里；界面按当前语言自己组织句子时用它。 */
+        readonly owner?: { readonly host: string; readonly pid: number };
+        readonly reason?: 'no-owner' | 'no-endpoint' | 'remote' | 'release-failed' | 'link-failed';
+        readonly detail?: string;
+      }
     >;
     readonly liveSessionStatus?: () => Promise<{ readonly running: boolean }>;
   } = {},
@@ -603,7 +612,13 @@ export async function handleTradingRoute(
         ...(raw['force'] === true ? { force: true } : {}),
       });
       if (!result.ok) {
-        send(res, 409, { code: result.code, message: result.message });
+        send(res, 409, {
+          code: result.code,
+          message: result.message,
+          ...(result.owner === undefined ? {} : { owner: result.owner }),
+          ...(result.reason === undefined ? {} : { reason: result.reason }),
+          ...(result.detail === undefined ? {} : { detail: result.detail }),
+        });
         return true;
       }
       send(res, 200, result);

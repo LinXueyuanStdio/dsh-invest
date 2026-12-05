@@ -929,6 +929,46 @@ describe('实盘会话路由', () => {
     expect(seen).toEqual([true, undefined, undefined]);
   });
 
+  it('锁冲突的结构化字段(owner/reason/detail)原样透给客户端', async () => {
+    const locked = await call('/trading/live-session', {
+      method: 'POST',
+      body: {},
+      liveSession: async () => ({
+        ok: false,
+        code: 'live-session-locked',
+        message: '兜底',
+        owner: { host: 'other-host', pid: 42 },
+      }),
+    });
+    expect(locked.status).toBe(409);
+    expect(locked.body).toEqual({
+      code: 'live-session-locked',
+      message: '兜底',
+      owner: { host: 'other-host', pid: 42 },
+    });
+
+    const failed = await call('/trading/live-session', {
+      method: 'POST',
+      body: { force: true },
+      liveSession: async () => ({
+        ok: false,
+        code: 'live-session-takeover-unavailable',
+        message: '锁已释放,但本进程没能拿到它',
+        owner: { host: 'other-host', pid: 42 },
+        reason: 'link-failed',
+        detail: 'duplicate: session is locked by other-host:42',
+      }),
+    });
+    expect(failed.status).toBe(409);
+    expect(failed.body).toEqual({
+      code: 'live-session-takeover-unavailable',
+      message: '锁已释放,但本进程没能拿到它',
+      owner: { host: 'other-host', pid: 42 },
+      reason: 'link-failed',
+      detail: 'duplicate: session is locked by other-host:42',
+    });
+  });
+
   it('live 账户被占用时回 409 和错误码', async () => {
     const response = await call('/trading/live-session', {
       method: 'POST',

@@ -1045,8 +1045,9 @@ describe('实盘入口', () => {
           : {
             ok: false,
             code: 'live-session-locked',
-            message: '实盘会话正被 other-host:123 持有；强制接管会让那个实例先断开它。',
+            message: '服务端中文兜底，界面不该直接显示它。',
             retryable: false,
+            owner: { host: 'other-host', pid: 123 },
           };
       },
     };
@@ -1066,7 +1067,9 @@ describe('实盘入口', () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain(DICT_EN['asset.live.force']);
     expect(dialog?.textContent).toContain(DICT_EN['asset.live.forceHint']);
-    expect(dialog?.textContent).toContain('other-host:123');
+    // 正文按当前语言（测试默认 en）组织，不直接显示服务端的中文兜底。
+    expect(dialog?.textContent).toContain('The live session is held by other-host:123.');
+    expect(dialog?.textContent).not.toContain('服务端中文兜底');
     // 锁冲突不画重试：重试还是同一把锁。
     expect([...dialog?.querySelectorAll('button') ?? []].some((one) => one.textContent === DICT_EN['asset.retry'])).toBe(false);
 

@@ -1148,7 +1148,14 @@ export interface InvestHandlerExtras {
   /** 工作区实盘会话；缺席时 `POST /trading/live-session` 回 503。 */
   liveSession?: (hints: WorkspaceHints, input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<
     | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
-    | { readonly ok: false; readonly code: string; readonly message: string }
+    | {
+      readonly ok: false;
+      readonly code: string;
+      readonly message: string;
+      readonly owner?: { readonly host: string; readonly pid: number };
+      readonly reason?: 'no-owner' | 'no-endpoint' | 'remote' | 'release-failed' | 'link-failed';
+      readonly detail?: string;
+    }
   >;
   liveSessionStatus?: (hints: WorkspaceHints) => Promise<{ readonly running: boolean }>;
   /** 新的执行会话 HTTP 面；缺席时 `/executor-sessions*` 回 503。 */
@@ -4738,9 +4745,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 两个 DSH 之间唯一有鉴权的调用面，不新开一条无鉴权路由。令牌只放请求头，
    * 不进日志。
    */
-  const releaseLiveSessionOn = async (ownerPid: number, workspace: string): Promise<boolean> => {
+  const releaseLiveSessionOn = async (
+    ownerPid: number,
+    workspace: string,
+  ): Promise<'ok' | 'no-endpoint' | 'failed'> => {
     const record = await endpointRecordFor(ownerPid);
-    if (record === undefined) return false;
+    if (record === undefined) return 'no-endpoint';
     const base = record.origin.replace(/\/+$/u, '');
     try {
       const response = await fetch(`${base}/dsh-invest/actions/${encodeURIComponent('live.detach')}`, {
@@ -4749,12 +4759,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         body: JSON.stringify({ args: {}, cwd: workspace }),
         signal: AbortSignal.timeout(5_000),
       });
-      if (!response.ok) return false;
+      if (!response.ok) return 'failed';
       const payload = await response.json() as { readonly ok?: unknown };
-      return payload.ok === true;
+      return payload.ok === true ? 'ok' : 'failed';
     } catch (error) {
       log.warn(`[dsh-invest] live session detach request failed:${describeError(error)}`);
-      return false;
+      return 'failed';
     }
   };
 
@@ -4775,7 +4785,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     force = false,
   ): Promise<
     | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
-    | { readonly ok: false; readonly code: string; readonly message: string }
+    | {
+      readonly ok: false;
+      readonly code: string;
+      readonly message: string;
+      readonly owner?: { readonly host: string; readonly pid: number };
+      readonly reason?: 'no-owner' | 'no-endpoint' | 'remote' | 'release-failed' | 'link-failed';
+      readonly detail?: string;
+    }
   > => {
     const currentRoot = await resolveWorkspace.resolve(hints);
     const existing = await livePersistenceFor().readHeader(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
@@ -4801,6 +4818,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-locked',
                 message: `实盘会话正被 ${ownerText} 持有；强制接管会让那个实例先断开它。`,
+                ...(owner === undefined ? {} : { owner }),
               };
             }
             if (owner === undefined || owner.pid === process.pid) {
@@ -4808,6 +4826,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-takeover-unavailable',
                 message: `实盘会话被 ${ownerText} 持有，但读不到可请求释放的端点记录。`,
+                ...(owner === undefined ? {} : { owner }),
+                reason: 'no-owner',
               };
             }
             if (owner.host !== hostname()) {
@@ -4815,14 +4835,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-takeover-unavailable',
                 message: `实盘会话被另一台机器（${ownerText}）持有，本机无法请求它释放。`,
+                owner,
+                reason: 'remote',
               };
             }
             const workspace = await liveWorkspaceFor(currentRoot);
-            if (!(await releaseLiveSessionOn(owner.pid, workspace)) || !(await waitForLiveLockRelease())) {
+            const released = await releaseLiveSessionOn(owner.pid, workspace);
+            if (released !== 'ok' || !(await waitForLiveLockRelease())) {
               return {
                 ok: false,
                 code: 'live-session-takeover-unavailable',
                 message: `没能让 ${ownerText} 释放实盘会话；可以先关掉那个 DSH 实例再重试。`,
+                owner,
+                reason: released === 'no-endpoint' ? 'no-endpoint' : 'release-failed',
               };
             }
             // 锁已释放：这一笔 link 同时把 writer 锁拿到本进程。对方若在几毫秒内
@@ -4834,6 +4859,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-takeover-unavailable',
                 message: `锁已释放，但本进程没能拿到它：${describeError(error)}`,
+                owner,
+                reason: 'link-failed',
+                detail: describeError(error),
               };
             }
             tookOver = true;
