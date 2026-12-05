@@ -78,8 +78,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'a-share',
     order: 10,
     chips: ['quote', 'catalog', 'detail'],
-    summary: { zh: '沪深京 A 股与指数；K 线、目录、盘口，免 Key。', en: 'Shanghai/Shenzhen/Beijing A-shares and indices; bars, directory and depth, no key.' },
-    coverage: { zh: '沪深京 A 股与主要指数；日线 / 周线 / 月线与分钟线', en: 'Shanghai/Shenzhen/Beijing A-shares and major indices; daily/weekly/monthly and intraday' },
+    summary: { zh: '沪深京 A 股与指数；K 线、目录、盘口与当日逐笔，免 Key。', en: 'Shanghai/Shenzhen/Beijing A-shares and indices; bars, directory, depth and the day\'s ticks, no key.' },
+    coverage: { zh: '沪深京 A 股与主要指数；日线 / 周线 / 月线与分钟线；当日全部分笔（`tencent:ticks`）', en: 'Shanghai/Shenzhen/Beijing A-shares and major indices; daily/weekly/monthly and intraday bars, plus all trade prints for the latest trading day' },
     docs: `${REPO}/integrations/dsh-invest-provider-tencent-finance`,
   },
   {

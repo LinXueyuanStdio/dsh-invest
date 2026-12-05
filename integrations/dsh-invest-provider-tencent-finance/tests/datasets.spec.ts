@@ -37,6 +37,7 @@ import {
   type IndexQuote,
   type OverseasSnapshotPayload,
 } from '../src/shared/datasets.ts';
+import { TICKS_DATASET } from '../src/shared/ticks-dataset.ts';
 
 /** 批量报价目标：ticker 按第一个冒号切（夹具里的 id 都是 `venue:ticker`）。 */
 function q(ids: readonly string[]): { instrumentId: string; venue: string; ticker: string }[] {
@@ -466,19 +467,20 @@ describe('港美快照', () => {
 });
 
 describe('声明', () => {
-  it('五个 read-only dataset：指数 5s、成交趋势 60s、批量行情 5s、港美快照 10s', () => {
+  it('六个 read-only dataset：指数 5s、成交趋势 60s、批量行情 5s、港美快照 10s、逐笔 30s', () => {
     const all = tencentDatasets();
     expect(all.map((one) => one.id)).toEqual([
-      INDEX_QUOTES_DATASET, TURNOVER_DATASET, QUOTES_DATASET,
+      INDEX_QUOTES_DATASET, TICKS_DATASET, TURNOVER_DATASET, QUOTES_DATASET,
       HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET,
     ]);
-    expect(all[3]?.minIntervalMs).toBe(10_000);
+    expect(all[1]?.minIntervalMs).toBe(30_000);
     expect(all[4]?.minIntervalMs).toBe(10_000);
+    expect(all[5]?.minIntervalMs).toBe(10_000);
     expect(all[0]?.minIntervalMs).toBe(5000);
-    expect(all[1]?.minIntervalMs).toBe(60_000);
-    expect(all[1]?.cacheTtlMs).toBe(60_000);
-    expect(all[2]?.minIntervalMs).toBe(5000);
-    expect(all[2]?.cacheTtlMs).toBe(5000);
+    expect(all[2]?.minIntervalMs).toBe(60_000);
+    expect(all[2]?.cacheTtlMs).toBe(60_000);
+    expect(all[3]?.minIntervalMs).toBe(5000);
+    expect(all[3]?.cacheTtlMs).toBe(5000);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
       expect(provider.control).toBeUndefined();
