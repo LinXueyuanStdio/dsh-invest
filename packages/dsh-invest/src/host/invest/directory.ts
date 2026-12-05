@@ -14,7 +14,7 @@
  */
 
 import type { PluginSourceInfo } from '../../shared/sources.ts';
-import type { Venue } from '../feed/venues.ts';
+import { declaredMarketsOf, type Venue } from '../feed/venues.ts';
 import type { InvestSourcesRegistry } from '../sources/contracts.ts';
 import { parseInstrument, splitTickerMarket, type MarketKey } from '../../shared/invest/identity.ts';
 import type { SymbolMatchContext } from '../../shared/invest/manifest.ts';
@@ -101,8 +101,7 @@ export interface InvestDirectory {
 
 /** 从 ticker 前缀/唯一声明市场推出这次读的市场键；推不出返回 undefined。 */
 function marketOfRead(venue: Venue, ticker: string): MarketKey | undefined {
-  const lower = ticker.toLowerCase();
-  const prefixed = venue.markets?.find((market) => lower.startsWith(`${market.toLowerCase()}:`));
+  const prefixed = splitTickerMarket(ticker, venue.markets).market;
   if (prefixed !== undefined) return prefixed;
   const declared = venue.markets
     ?? venue.caps?.history?.markets
@@ -128,12 +127,7 @@ function marketOfRead(venue: Venue, ticker: string): MarketKey | undefined {
  * @returns 去掉已知市场前缀的 ticker 与那个市场键。
  */
 function splitDeclaredMarket(venue: Venue, ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
-  return splitTickerMarket(ticker, [
-    ...(venue.markets ?? []),
-    ...(venue.caps?.history?.markets ?? []),
-    ...(venue.caps?.snapshot?.markets ?? []),
-    ...(venue.caps?.catalog?.markets ?? []),
-  ]);
+  return splitTickerMarket(ticker, declaredMarketsOf(venue));
 }
 
 /** 这个 venue 能不能枚举标的。 */

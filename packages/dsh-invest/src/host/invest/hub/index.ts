@@ -8,7 +8,7 @@
  */
 
 import { FeedError } from '../../feed/index.ts';
-import { marketKey, marketOfKey } from '../../../shared/invest/identity.ts';
+import { marketKey, marketOfKey, splitTickerMarket } from '../../../shared/invest/identity.ts';
 import type { EgressPort, StreamFacet } from '../../../shared/invest/manifest.ts';
 import { isPrivateStreamChannel, streamTopicKey } from '../../../shared/invest/stream.ts';
 import type { ConnectionSocket, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
@@ -171,9 +171,9 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
        * 按 caps 声明的市场键把它翻回 family/contract —— 是通用规则，不认识任何
        * 交易所；客户端订阅只带 venue 级 family 时也能落到正确市场。
        */
-      const prefix = (facet.caps.markets ?? []).find((market) =>
-        request.series.symbol.toLowerCase().startsWith(`${market.toLowerCase()}:`));
-      const prefixIdentity = prefix === undefined ? undefined : marketOfKey(prefix);
+      // 市场段只在它是这个 venue 声明过的键时才占一段（`BTC/USDT:USDT` 不会被误剥）。
+      const split = splitTickerMarket(request.series.symbol, facet.caps.markets);
+      const prefixIdentity = split.market === undefined ? undefined : marketOfKey(split.market);
       const normalized: StreamRequest = prefixIdentity === undefined
         ? request
         : {
