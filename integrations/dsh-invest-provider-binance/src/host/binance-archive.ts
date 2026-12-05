@@ -10,7 +10,8 @@
 
 import { inflateRawSync } from 'node:zlib';
 import type { Bar, FetchJson } from 'dsh-invest';
-import { toBar } from './binance-usdm.ts';
+import { toBar, type DerivativeMarket } from './binance-usdm.ts';
+import { LINEAR_MARKET } from '../shared/market.ts';
 import { TF_MS, type Timeframe } from './lake-types.ts';
 
 const ARCHIVE_BASE = 'https://data.binance.vision';
@@ -88,15 +89,22 @@ export function unzipSingle(bytes: Uint8Array): Uint8Array {
   return new Uint8Array(inflateRawSync(data));
 }
 
-/** 归档 CSV → `Bar[]`；表头/空行/坏行跳过。 */
-export function parseKlinesCsv(text: string): Bar[] {
+/**
+ * 归档 CSV → `Bar[]`；表头/空行/坏行跳过。
+ *
+ * 2025 年后的归档把 `open_time` 换成了微秒（秒级到毫秒再到微秒，随年份变），
+ * 不归一化会让 2026 的月份全部落到窗口之外、被当成空窗口。
+ */
+export function parseKlinesCsv(text: string, marketType: DerivativeMarket = LINEAR_MARKET): Bar[] {
   const bars: Bar[] = [];
   for (const line of text.split('\n')) {
     const trimmed = line.trim();
     if (trimmed === '') continue;
     const cells = trimmed.split(',');
     if (cells.length !== 12) continue;
-    const value = toBar(cells);
+    const eventTime = Number(cells[0]);
+    if (Number.isFinite(eventTime) && eventTime >= 1e14) cells[0] = String(Math.floor(eventTime / 1_000));
+    const value = toBar(cells, marketType);
     if (value !== undefined) bars.push(value);
   }
   return bars;
@@ -112,6 +120,7 @@ export async function fetchArchiveKlines(
     readonly from: number;
     readonly to: number;
     readonly clock: number;
+    readonly marketType?: DerivativeMarket;
   },
 ): Promise<Bar[]> {
   const months = monthsBetween(options.from, options.to);
@@ -126,7 +135,7 @@ export async function fetchArchiveKlines(
         throw new Error(`binance-archive: ${month} 返回 HTTP ${String(response.status)}`);
       }
       if (response.bytes === undefined) throw new Error('binance-archive: 响应没有原始字节');
-      return parseKlinesCsv(new TextDecoder().decode(unzipSingle(response.bytes)));
+      return parseKlinesCsv(new TextDecoder().decode(unzipSingle(response.bytes)), options.marketType);
     }));
     for (const page of pages) rows.push(...page);
   }

@@ -60,6 +60,19 @@ describe('binance usdm driver', () => {
     expect(fromExchangeInfo({ ...perp, quoteAsset: 'BUSD' })).toBeUndefined();
   });
 
+  it('两个合约驱动都提供 rank 用的成交量', () => {
+    expect(typeof createBinanceUsdmDriver(httpOf([])).volumeOf).toBe('function');
+    expect(typeof createBinanceCoinmDriver(httpOf([])).volumeOf).toBe('function');
+  });
+
+  it('COIN-M 的交易状态读 contractStatus', () => {
+    const perp = {
+      symbol: 'BTCUSD_PERP', contractType: 'PERPETUAL', quoteAsset: 'USD',
+      contractStatus: 'TRADING', onboardDate: 1_567_296_000_000,
+    };
+    expect(fromExchangeInfo(perp, 'inverse-btc')?.status).toBe('TRADING');
+  });
+
   it('weight 成本按 limit 分档', () => {
     const driver = createBinanceUsdmDriver(httpOf([]));
     expect(driver.limits.cost({ ...request, limit: 100 })).toBe(1);
