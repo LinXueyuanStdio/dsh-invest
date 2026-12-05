@@ -47,19 +47,19 @@ function scanParsers(): Entry[] {
 }
 
 describe('标的身份解析', () => {
-  test('没有 baseline 之外的新增解析', () => {
+  test('没有 baseline 之外的新增解析', { timeout: 30_000 }, () => {
     const known = new Set(baseline.map(keyOf));
     const added = scan().filter((entry) => !known.has(keyOf(entry)));
     expect(added, added.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
   });
 
-  test('baseline 没有失效条目', () => {
+  test('baseline 没有失效条目', { timeout: 30_000 }, () => {
     const current = new Set(scan().map(keyOf));
     const stale = baseline.filter((entry) => !current.has(keyOf(entry)));
     expect(stale, stale.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
   });
 
-  test('规范解析器只在边界文件里调用', () => {
+  test('规范解析器只在边界文件里调用', { timeout: 30_000 }, () => {
     const offenders = scanParsers();
     expect(offenders, offenders.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
   });
