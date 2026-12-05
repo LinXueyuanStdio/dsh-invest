@@ -56,7 +56,16 @@ export const define = {
   __PLUGIN_VERSION__: JSON.stringify(pkg.version),
 };
 
-/** browser 半必须保持 external 的模块:由宿主 loader 的 require 解析。 */
+/**
+ * browser 半必须保持 external 的模块:由宿主 loader 的 require 解析。
+ *
+ * ⚠️ 这里**不能**加 `dsh-invest` 或 `dsh-invest-home`。esbuild 的包名 external 会连
+ * 子路径一起外部化,而宿主客户端模块表只登记每个包的 `./client` 一个 id ——
+ * `dsh-invest/identity` / `dsh-invest-home/card-id` 这类纯函数子路径在浏览器里没有
+ * 行可查,留成运行期 require 会让整份插件静默不激活(首页卡片全部显示「卡片组件
+ * 未加载」)。纯函数子路径应当被打进产物。浏览器半只外部化已登记的
+ * `dsh-invest/client`(模块表把 `/client` 折成包 id)。
+ */
 export const CLIENT_EXTERNAL = ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*'];
 
 /**

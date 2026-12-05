@@ -238,8 +238,12 @@ if (!invest.features.includes('windowGeometry')) return;   // 核心太老
    今天只有 `motion` 与 `PageHeader`（`packages/dsh-invest-home` 的
    `discover/card-frame.tsx` / `pages/card-page.tsx` 是实际消费者）。
    除此之外一律 `import type`，内部 store / service 仍不许拿。
-   **唯一的值例外是 `dsh-invest/identity`**（`marketKey` 等纯函数，入口无运行时依赖）；
-   构建正则对它显式放行。
+   值例外只有 `dsh-invest/identity`（`marketKey` 等纯函数，入口无运行时依赖），
+   但两半的构建口径不同：**host 半保持 external**（Node 按 `exports` 解析子路径）；
+   **浏览器半必须把它打包进产物** —— 客户端模块表只登记每个包的 `./client` 一个 id，
+   `dsh-invest/identity` 没有行可查，留成运行期 require 会让整份插件不激活。
+   浏览器构建的 external 因此只写 `'dsh-invest/client'`，不要写 `'dsh-invest'`
+   （esbuild 的包名 external 连子路径一起外部化）。
 2. **不许绕过服务面直接取数**（直接 `fetch` / 读文件 / 起子进程）。
    不是为了管制，是因为绕过之后：缓存失效、as-of 失效、限速失效、
    审计失效、凭据边界失效——五个正确性问题一次全中。

@@ -248,9 +248,19 @@ registry 找已发布的旧版。整条链是 `order → pack → verify-install
    核心的实现会被打进插件产物，**两个副本各自持有一份状态**
    （两份注册表、两次 UI 注册）。每个插件的 `scripts/build.mjs` 用 `CORE_IMPORT`
    正则与核心浏览器半 marker 做构建期检查。
-   ⚠️ **浏览器半是例外**：子插件可以 value-import `dsh-invest/client` 已导出的公共件
-   （`motion` / `PageHeader`）—— `dsh-invest` 与 `dsh-invest/client` 在那份构建里是
-   `external`，运行时仍由宿主加载同一份核心产物，不会出现第二个副本。
+   ⚠️ **浏览器半不是同一条规则**：
+   - 可以 value-import `dsh-invest/client` 已导出的公共件（`motion` / `PageHeader`）。
+     构建里只把 **`dsh-invest/client`** 写成 `external`；它由宿主模块表按包 id
+     `dsh-invest` 共享（`stripClientSuffix` 把 `/client` 折掉），运行时仍是同一份核心。
+   - **`dsh-invest/identity` 必须打包进产物，不能 external。** 宿主客户端模块表只给每个包
+     登记 `./client` 一个 id，没有 `dsh-invest/identity` 这一行；把它留成运行期
+     `require` 会在浏览器里抛 `missed the module table`，整份插件（连同它注册的所有
+     卡片）静默不激活。它无状态、无运行时依赖，打包一份副本是正确的。
+   - ⚠️ esbuild 的包名 external 会连子路径一起外部化：浏览器构建里只写
+     `'dsh-invest/client'`，**不要再写 `'dsh-invest'`**（eastmoney 的七张首页卡片曾因此
+     全部显示「卡片组件未加载」）。`packages/dsh-invest/tests/build/config.spec.ts`
+     扫描全部 client 构建的 external 行挡住这条回归；东财/腾讯的产物自检还要求客户端
+     产物里零 `dsh-invest` 运行期 import。
 2. **核心永不 import 插件。** 核心不知道 `home` / `watchlist` / 任何 provider 存在。
    它只知道「有人注册了一份 manifest / 一个窗口类型 / 一个一级页面」。
    这条保证插件可以被单独卸载。

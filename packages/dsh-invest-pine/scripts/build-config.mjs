@@ -52,7 +52,7 @@ export const CLIENT_BUILD = {
   format: 'cjs',
   platform: 'browser',
   target: ['es2022'],
-  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
+  external: [...CLIENT_EXTERNAL, 'dsh-invest/client'],
   mainFields: ['browser', 'module', 'main'],
   charset: 'utf8',
   sourcemap: true,
