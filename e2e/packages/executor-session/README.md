@@ -37,6 +37,7 @@
 | **US-EXEC-INVENTORY 每个 provider 的每个 executor 都注册** | 打开宿主 → `GET /dsh-invest/trading/executors` → 按 provider 分组核对 | Binance `paper:binance:spot`/`usdm`；Longbridge `testnet`/`live`；CCXT 六个 curated venue 各至少一个；Eastmoney 五个；Infoway 九个；FMP 两个；SSE/SZSE 各一个；Tencent 七个；Polymarket 一个；缺任何一个 executor id 即失败；`21-executor-inventory.spec.ts` |
 | **US-STRATEGY-OPEN 策略 tab 秒开** | 右侧栏「投资」→「策略」→ 有/无上一份缓存 → 恢复一个真实的 JSONL Executor Session → 在会话页里等正文 → 切走再切回 | 200 ms 内出现确定的界面（缓存列表或骨架），1 s 内列表/会话正文；保存的 JSONL 会话视图会真正打开整页（不静默退回策略详情，不出现「一开一关」）；会话 `view` 请求超过 30 s 读时限时出现可重试错误；空投影不再烧 18.05 s；验收口径与测量方法见 `28-strategy-tab-fast-open.story.md`（暂无对应 spec） |
 | **US-41 Chat 列表两行轮次头** | 建 paper 执行会话 → 打开 Chat → 下一笔单触发轮次 → 看轮次头 | 轮次头第一行「Trigger / 触发」，第二行「Completed / 已完成」与时间，不出现「第 1 轮」；`chat-list-header.png` |
+| **US-42 Chat 列表 10 个用例** | 用真实 ChatView 把 main / risk / rejected / approval / reconcile / stop / external / agent / agentOffline / failed 渲染成 fixture HTML → 浏览器逐 case 截图 | 每 case 有 Session 卡、日期线、对应 kind 与关键文案；`case-<id>.png` |
 | **US-EXEC-DOCK 下单与持仓面板** | 建 paper 执行会话（快照替身为合约）→ 展开「下单」→ 看到价格/数量/快捷金额/只减仓/盘口 → 切「持仓」→ 账户条与五格持仓卡片 → 点「平仓」把只减仓市价单带回下单面板 | 价格字段在数量上方；快捷金额是 `$25`；盘口五行买卖；持仓卡片有均价/标记/市值/盈亏/占仓、平仓与保护单；平仓后自动切回下单并预填 `0.05`、`reduceOnly`、`卖出 / 做空 BTC/USDT`；`us-dock-order.png`、`us-dock-positions.png`、`us-dock-close-seeded.png` |
 
 **US-14 需要「一个 agent」**（[`08-agent-led-trading.spec.ts`](./08-agent-led-trading.spec.ts)），
