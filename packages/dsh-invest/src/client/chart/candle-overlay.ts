@@ -15,7 +15,7 @@ import {
   type OHLCV,
 } from '@luxalgo/vela/plugin';
 import { Eye, EyeOff, X, createElement as lucideElement } from 'lucide';
-import { marketOfKey } from '../../shared/invest/identity.ts';
+import { parseInstrument, parseInstrumentRef } from '../../shared/invest/identity.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 import { bareTickerOf, tickerWithoutMarket } from './venue-market.ts';
@@ -131,14 +131,9 @@ function overlayKeyOf(parts: { readonly venue: string; readonly ticker: string }
  */
 export function overlayInstrumentKey(symbol: string): string {
   const raw = symbol.trim();
-  const at = raw.indexOf(':');
-  const venue = at < 0 ? '' : raw.slice(0, at).trim().toLowerCase();
-  let ticker = at < 0 ? raw : raw.slice(at + 1).trim();
-  const second = ticker.indexOf(':');
-  if (second > 0 && marketOfKey(ticker.slice(0, second).trim().toLowerCase()) !== undefined) {
-    ticker = ticker.slice(second + 1).trim();
-  }
-  return `${venue}:${ticker.toUpperCase()}`;
+  const parts = parseInstrumentRef(raw);
+  if (parts === undefined) return `:${raw.toUpperCase()}`;
+  return `${parts.venue}:${tickerWithoutMarket(parts.ticker).toUpperCase()}`;
 }
 
 /** 叠加色板：避开主图的涨跌绿/红，靠色相区分不同标的。 */
@@ -551,10 +546,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
 
   const baseOverlayable = (): boolean => chartIsPriceCandle(context.symbol);
 
-  const venueOf = (symbol: string): string => {
-    const at = symbol.indexOf(':');
-    return (at < 0 ? '' : symbol.slice(0, at)).trim().toLowerCase();
-  };
+  const venueOf = (symbol: string): string => parseInstrument(symbol)?.venue ?? '';
 
   /**
    * 图只注册「文档里出现过的标的 + 当前标的」的源。恢复出来的叠加要在面板挂上时补登记，
@@ -671,7 +663,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       const swatch = element('span', 'dsh-invest-ext-swatch');
       swatch.style.background = overlayColorOf(row.symbol);
       const title = element('span', 'dsh-invest-ext-title', bareTickerOf(row.symbol));
-      const venue = element('span', 'dsh-invest-ext-caption', row.symbol.split(':')[0] ?? '');
+      const venue = element('span', 'dsh-invest-ext-caption', parseInstrument(row.symbol)?.venue ?? '');
       const controls = element('span', 'dsh-invest-ext-row-actions');
       const toggle = rowAction(
         row.handle.visible ? Eye : EyeOff,

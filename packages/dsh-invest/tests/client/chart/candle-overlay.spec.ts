@@ -37,6 +37,7 @@ describe('叠加 K 线的兼容判据', () => {
     expect(overlayInstrumentKey('tencent:600519')).toBe('tencent:600519');
     expect(overlayInstrumentKey('BINANCE:spot:BTC/USDT')).toBe('binance:BTC/USDT');
     expect(overlayInstrumentKey('ccxt.binance:BTC/USDT:USDT')).toBe('ccxt.binance:BTC/USDT:USDT');
+    expect(overlayInstrumentKey('BINANCE:linear-usdt:BTC/USDT:USDT')).toBe('binance:BTC/USDT:USDT');
   });
 
   it('底图是预测市场时不能叠', () => {
