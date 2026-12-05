@@ -251,3 +251,34 @@ grep -rn "parseInstrumentRef\|splitTickerMarket\|marketOfKey\|parseExecutorId" \
 4. **子插件遗留**：`watchlist` 的 `positions.ts` / `host/actions.ts` /
    `host/dynamic.ts` 各有一处 `instrumentId` 拆分（子插件不能 value-import 核心，
    等 1/2 落地后由核心投影带结构）。
+
+### 第三轮进展
+
+| 切片 | 内容 | 提交 |
+|---|---|---|
+| `OrderIntent` 结构化 | 契约加 `OrderInstrumentRef`；执行器适配层从动作参数归一（裸 ticker 用执行器 venue、四段 id 用解析结果、市场键前缀折成 market 轴）；`parseOrderIntent` 认得它 | `46f28c56b` |
+| paper/live 适配器 | tencent/fmp/polymarket/infoway/szse/sse/eastmoney 与币安 paper+live 全部改读 `intent.instrument`，旧事件才回退 | `46f28c56b` `b44ace289` |
+| 门禁扩到子插件 | 子插件另起一段判据，3 处已知回退进白名单（每条写明原因），新增即失败 | `1113578af` |
+
+**为什么子插件的 3 处回退只能等核心**：子插件产物只允许 `import type` 核心
+（`dsh-invest/client` 除外），运行期 `import 'dsh-invest/identity'` 会被各自
+`build.mjs` 的产物自检拦下（实测：watchlist 的 `lib/index.js 运行期 import 了核心`）。
+所以要消掉它们，必须先让核心在投影里带结构：
+
+- `positions.ts` → `PortfolioPosition` 带 `ticker`/`market`（`valueBook` 的账本键
+  目前只有 `instrumentId`，需要在下单时把结构化身份一起记进账本）。
+- `host/actions.ts` → 自选动作的入参带结构化标的（与 `order.place` 同一类改动）。
+- `host/dynamic.ts` → 动态分组的文档已带 `provider/ticker`，这一处是读旧文档的回退，
+  可以随「读时迁移一次」一起删。
+
+仍待处理：
+
+1. **目录 `listings`（跨 venue 映射）** —— `market/home` 的 `instrument-link.ts` 仍
+   靠号段表把一只标的映射到另一个 venue（`eastmoneyStockOf`、`aShareInstrumentOf`），
+   `crypto-tab` 拼 `binance:${symbol}USDT`。需要目录侧给出「同一实体的各市场代码」，
+   再把 app 侧的表删掉、未命中就显示未覆盖。**这是最后一块**。
+2. 湖的两套冒号身份：`seriesId`（5 段）与 `instrumentKeyOf`（3 段）。`seriesKeyOf`
+   的 `parseSeriesId` 兜底**保留**：`lake/cache.ts` 的 `backfillSeriesIdentity`
+   只在打开旧库时跑一次，读侧对还没回填的行仍要能读；这是「读时迁移」的合法遗留，
+   回填完成后可删。
+3. 子插件 3 处回退（见上，需先做核心投影）。
