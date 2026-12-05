@@ -100,7 +100,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     order: 20,
     chips: ['quote', 'catalog', 'rank'],
     summary: { zh: '沪深场内 ETF 目录与前复权 K 线；另含指数 / 板块 / 港美目录、A 股新闻与 F10。', en: 'Shanghai/Shenzhen listed ETF directory and adjusted bars; plus index/board/HK/US directories, A-share news and profiles.' },
-    coverage: { zh: '沪深场内 ETF；前复权日线、指数 / 板块 / 全球指数 / 港股 / 美股静态目录、A 股新闻与 F10、板块资金流与市场宽度', en: 'Shanghai/Shenzhen listed ETFs; adjusted daily bars, static directories for CN indices, boards, world indices, HK and US stocks, A-share news and profiles, capital flow and market breadth' },
+    coverage: { zh: '沪深场内 ETF；前复权日线、指数 / 板块 / 全球指数 / 港股 / 美股静态目录、A 股新闻与 F10、板块资金流与市场宽度；研报 / 龙虎榜 / 解禁 / 增减持 / 回购 / 质押 / 涨停四池等事件表', en: 'Shanghai/Shenzhen listed ETFs; adjusted daily bars, static directories for CN indices, boards, world indices, HK and US stocks, A-share news and profiles, capital flow and market breadth; research, billboards, lockups, insider trades, buybacks, pledges and the four limit pools' },
     docs: `${REPO}/integrations/dsh-invest-provider-eastmoney`,
   },
   {
