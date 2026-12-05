@@ -12,12 +12,6 @@
     "reason": "第三方导出文本的导入边界"
   },
   {
-    "file": "packages/dsh-invest/src/client/chart/symbol-search/panel.ts",
-    "line": 85,
-    "text": "const colon = instrumentId.indexOf(':');",
-    "reason": "旧调用的读时兜底；新调用给结构字段"
-  },
-  {
     "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
     "line": 337,
     "text": "const colon = symbol.indexOf(':');",
