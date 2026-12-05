@@ -132,7 +132,10 @@ export function createBinanceDerivativeVolumeLookup(
 }
 
 /** 造驱动。 */
-export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
+export function createBinanceUsdmDriver(
+  http: FetchJson,
+  now: () => number = Date.now,
+): BarSource & { readonly volumeOf: (symbol: string) => Promise<number | undefined> } {
   return createBinanceDerivativeDriver(http, now, {
     base: BASE, prefix: 'fapi', marketType: LINEAR_MARKET,
     archiveMarket: 'um', archiveStart: UM_ARCHIVE_START,
@@ -150,7 +153,11 @@ interface DerivativeDriverOptions {
   readonly archiveStart: number;
 }
 
-function createBinanceDerivativeDriver(http: FetchJson, now: () => number, options: DerivativeDriverOptions): BarSource {
+function createBinanceDerivativeDriver(
+  http: FetchJson,
+  now: () => number,
+  options: DerivativeDriverOptions,
+): BarSource & { readonly volumeOf: (symbol: string) => Promise<number | undefined> } {
   /** 一页 REST K 线；`fetchBars` 与批量路径的兜底段共用。 */
   const restPage = async (request: BarRequest, from: number, to: number): Promise<Bar[]> => {
     const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
@@ -260,7 +267,10 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
 export type { DataKind };
 
 /** Binance COIN-M 驱动；路径与 USDT-M 分开，但 K 线列形状相同。 */
-export function createBinanceCoinmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
+export function createBinanceCoinmDriver(
+  http: FetchJson,
+  now: () => number = Date.now,
+): BarSource & { readonly volumeOf: (symbol: string) => Promise<number | undefined> } {
   return createBinanceDerivativeDriver(http, now, {
     base: COINM_BASE, prefix: 'dapi', marketType: INVERSE_MARKET,
     archiveMarket: 'cm', archiveStart: CM_ARCHIVE_START,

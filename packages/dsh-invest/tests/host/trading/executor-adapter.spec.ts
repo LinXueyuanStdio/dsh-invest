@@ -90,6 +90,37 @@ function typesOf(events: readonly ExecutorEvent[]): string[] {
   return events.map((event) => event.type);
 }
 
+test('周期同步只写增量成交与终态，未变化/查不到不写成 unknown', async () => {
+  const { append, events } = collector();
+  let status: 'open' | 'filled' | 'unknown' = 'filled';
+  const executor = adapt(legacy({
+    async orderStatus() {
+      return status === 'unknown'
+        ? { status: 'unknown', filledQty: 0, filledNotional: 0 }
+        : status === 'open'
+          ? { status: 'open', filledQty: 2, filledNotional: 20, feeNotional: 0.1 }
+          : { status: 'filled', filledQty: 2, filledNotional: 20, feeNotional: 0.1 };
+    },
+  }), { append });
+
+  // 本地已记 1 手、0.05 手续费；交易所累计 2 手、0.1 → 只补 1 手 / 0.05。
+  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c1', qty: 2, price: 10, filledQty: 1, filledNotional: 10, feeNotional: 0.05 }] });
+  const fill = events.find((event) => event.type === 'fill/fill');
+  expect(fill?.data).toMatchObject({ clientOrderId: 'c1', qty: 1, price: 10, fee: 0.05 });
+  expect(events.map((event) => event.type)).toContain('order/filled');
+
+  // 已经是这个状态：不再重复写事件。
+  const seen = events.length;
+  status = 'open';
+  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c1', qty: 2, price: 10, filledQty: 2, filledNotional: 20, feeNotional: 0.1 }] });
+  expect(events).toHaveLength(seen);
+
+  // 查不到（unknown）不写 unknown —— 周期同步不能把正常挂单变成待人工确认。
+  status = 'unknown';
+  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c2', qty: 1, price: 10, filledQty: 0 }] });
+  expect(events).toHaveLength(seen);
+});
+
 test('synthesizes one stable catalog and only invents cancel when the executor supports it', () => {
   const bare = adapt(legacy());
   expect(bare.actions().map((action) => action.name)).toEqual(['order.place']);

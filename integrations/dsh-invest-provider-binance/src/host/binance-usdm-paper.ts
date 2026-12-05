@@ -3,10 +3,11 @@
  *
  * 与现货执行器是两个独立实现：永续是 wallet + 有符号持仓，开仓只占保证金、
  * 平仓才把已实现盈亏记进现金；有资金费结算（正费率多头付、空头收）。共享的
- * 只有 bar 穿越/精度取整这些纯函数，账户与费用模型不共用。
+ * 只有 bar 穿越/精度取整/挂单撮合这些纯函数，账户与费用模型不共用。
  *
  * 价格与资金费只读本地湖：没有数据就报 `history-not-installed` 或不结算，
- * 不偷偷读实时行情。
+ * 不偷偷读实时行情。限价/条件单可以挂着等价格，由 `orderStatus` / 核心的恢复
+ * 路径收敛；手续费按 maker/taker 分档（挂单成交用 maker 档）。
  *
  * @module dsh-invest-provider-binance/host/binance-usdm-paper
  */
@@ -16,15 +17,32 @@ import type {
   HoldingView,
   OrderFill,
   OrderIntent,
+  OrderStatusView,
   PaperBar,
   PaperFundingRecord,
+  PaperInstrument,
   PaperMarketData,
+  RestingOrder,
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
 import { canonicalSymbolOf, LINEAR_MARKET } from '../shared/market.ts';
-import { paperMatchBar, paperPriceOf, paperSizeOrder } from './binance-paper-shared.ts';
+import { paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
+import {
+  matchPaperOrder,
+  paperCloseOrder,
+  paperConditional,
+  paperOpenOrderRow,
+  paperOpenOrders,
+  paperOrderOf,
+  paperOrderStatus,
+  paperOrdersBlob,
+  paperRestingOrder,
+  parsePaperOrders,
+  type PaperOrderBook,
+  type PaperOrderState,
+} from './binance-paper-orders.ts';
 import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
@@ -36,7 +54,7 @@ interface PerpPositionState {
 }
 
 /** 一条 Executor Session 的永续模拟账。 */
-interface PerpExecutorSessionBook {
+interface PerpExecutorSessionBook extends PaperOrderBook {
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -48,6 +66,8 @@ interface PerpExecutorSessionBook {
   seq: number;
   readonly startingEquity: number;
   readonly openedAt: number;
+  accountId: string;
+  touchedAt: number;
 }
 
 /** checkpoint 里的形状；核心不解释，只负责原样存回。 */
@@ -65,6 +85,10 @@ interface PerpStateBlob {
   seq: number;
   startingEquity: number;
   openedAt: number;
+  accountId: string;
+  touchedAt: number;
+  orders: ReturnType<typeof paperOrdersBlob>['orders'];
+  history: ReturnType<typeof paperOrdersBlob>['history'];
 }
 
 /** 构造参数。 */
@@ -129,6 +153,12 @@ function parseState(raw: unknown): { book: PerpExecutorSessionBook; marks: Map<s
   const fees = value['fees'];
   const funding = value['funding'];
   const seq = value['seq'];
+  let orders: PaperOrderBook;
+  try {
+    orders = parsePaperOrders(value['orders'], value['history']);
+  } catch {
+    return fail();
+  }
   return {
     book: {
       cash,
@@ -141,6 +171,9 @@ function parseState(raw: unknown): { book: PerpExecutorSessionBook; marks: Map<s
       seq: finite(seq) ? seq : 0,
       startingEquity: finite(startingEquity) ? startingEquity : cash,
       openedAt: finite(openedAt) ? openedAt : 0,
+      accountId: typeof value['accountId'] === 'string' ? value['accountId'] : '',
+      touchedAt: finite(value['touchedAt']) ? value['touchedAt'] : 0,
+      ...orders,
     },
     marks,
   };
@@ -148,7 +181,10 @@ function parseState(raw: unknown): { book: PerpExecutorSessionBook; marks: Map<s
 
 /** 永续模拟盘执行器：`TradingExecutor` + 账目明细。 */
 export interface BinanceUsdmPaperExecutor extends TradingExecutor {
-  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill | RestingOrder>;
+  orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView>;
+  openOrders(account: TradingAccount): Promise<readonly unknown[]>;
+  cancel(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   snapshot(account: TradingAccount): Promise<UsdmSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<UsdmSnapshot>;
   readState(executorSessionId: string): unknown;
@@ -182,24 +218,47 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   const books = new Map<string, PerpExecutorSessionBook>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
 
+  async function lastBar(ticker: string): Promise<PaperBar | undefined> {
+    if (data === undefined) return undefined;
+    try {
+      return await data.bar({
+        venue: dataVenue,
+        marketType: LINEAR_MARKET,
+        exchange: 'binance',
+        ticker,
+        ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function instrumentOf(ticker: string): Promise<PaperInstrument | undefined> {
+    if (data === undefined) return undefined;
+    try {
+      return await data.instrument({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker });
+    } catch {
+      return undefined;
+    }
+  }
+
   async function markOf(symbol: string, fallback: number): Promise<number> {
     const cached = marks.get(symbol);
     const at = now();
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
-    if (data === undefined) return cached?.price ?? fallback;
-    try {
-      const bar = await data.bar({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker: symbol, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
-      if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
-      marks.set(symbol, { at, price: bar.close });
-      return bar.close;
-    } catch {
-      return cached?.price ?? fallback;
-    }
+    const bar = await lastBar(symbol);
+    if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
+    marks.set(symbol, { at, price: bar.close });
+    return bar.close;
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): PerpExecutorSessionBook {
     const existing = books.get(executorSessionId);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      existing.touchedAt = Math.max(existing.touchedAt, now());
+      if (existing.accountId === '') existing.accountId = account.id;
+      return existing;
+    }
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 10_000;
@@ -214,9 +273,22 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       seq: 0,
       startingEquity,
       openedAt: now(),
+      accountId: account.id,
+      touchedAt: now(),
+      orders: {},
+      history: {},
     };
     books.set(executorSessionId, created);
     return created;
+  }
+
+  function bookWithOrder(account: TradingAccount, clientOrderId: string): { book: PerpExecutorSessionBook; order: PaperOrderState } | undefined {
+    for (const book of books.values()) {
+      if (book.accountId !== '' && book.accountId !== account.id) continue;
+      const order = book.orders[clientOrderId] ?? book.history[clientOrderId];
+      if (order !== undefined) return { book, order };
+    }
+    return undefined;
   }
 
   /**
@@ -267,24 +339,47 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     }
   }
 
-  /** 永续手续费：成交名义 × taker 基点；只算不记，被拒的单不留累计。 */
-  function feeOf(notional: number): number {
-    const bps = fees.takerBps;
+  /** 永续手续费：成交名义 × 基点；挂单成交用 maker 档。 */
+  function feeOf(notional: number, maker: boolean): number {
+    const bps = maker ? fees.makerBps : fees.takerBps;
     return Number.isFinite(bps) && bps > 0 ? notional * (bps / 10_000) : 0;
   }
 
-  function applyFill(book: PerpExecutorSessionBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
-    const notional = intent.qty * price;
-    const fee = feeOf(notional);
-    const symbol = binanceSymbol(intentTickerOf(intent));
+  function fillOf(book: PerpExecutorSessionBook, order: PaperOrderState): OrderFill {
+    return {
+      clientOrderId: order.clientOrderId,
+      fillId: `${order.clientOrderId}:${book.seq}`,
+      accountId: order.accountId,
+      instrumentId: order.instrumentId,
+      side: order.side,
+      qty: order.filledQty,
+      price: order.fillPrice ?? (order.filledQty > 0 ? order.filledNotional / order.filledQty : order.price),
+      notional: order.filledNotional,
+      ...(order.feeNotional > 0 ? { feeNotional: order.feeNotional } : {}),
+      at: order.filledAt ?? now(),
+    };
+  }
+
+  function applyFill(
+    book: PerpExecutorSessionBook,
+    order: PaperOrderState,
+    price: number,
+    at: number,
+    maker: boolean,
+    fallbackLeverage?: number,
+  ): OrderFill {
+    const qty = order.qty;
+    const notional = qty * price;
+    const fee = feeOf(notional, maker);
+    const symbol = binanceSymbol(order.instrumentId);
     const current = book.positions[symbol];
     const held = current?.qty ?? 0;
-    const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
-    const leverage = Math.min(MAX_LEVERAGE, Math.max(1, intent.leverage ?? fallbackLeverage ?? 1));
-    if (intent.reduceOnly === true) {
+    const signed = order.side === 'buy' ? qty : -qty;
+    const leverage = Math.min(MAX_LEVERAGE, Math.max(1, order.leverage ?? fallbackLeverage ?? 1));
+    if (order.reduceOnly) {
       if (held === 0) throw paperExecutionError('reduce-only-no-position');
       if (Math.sign(held) === Math.sign(signed)) throw paperExecutionError('reduce-only-wrong-side');
-      if (intent.qty > Math.abs(held)) throw paperExecutionError('reduce-only-exceeds-position');
+      if (qty > Math.abs(held)) throw paperExecutionError('reduce-only-exceeds-position');
     }
     const sameDirection = held === 0 || Math.sign(held) === Math.sign(signed);
     if (sameDirection) {
@@ -293,11 +388,11 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       const marginUsed = Math.abs(held) * (current?.avgPrice ?? price) / (current?.leverage ?? leverage);
       if (notional / leverage + fee > book.cash + unrealized - marginUsed) throw paperExecutionError('insufficient-margin');
       book.cash -= fee;
-      const qty = held + signed;
+      const nextQty = held + signed;
       const avgPrice = held === 0
         ? price
-        : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(qty);
-      book.positions[symbol] = { qty, avgPrice, leverage };
+        : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(nextQty);
+      book.positions[symbol] = { qty: nextQty, avgPrice, leverage };
       book.fundingAt[symbol] ??= at;
     } else {
       /*
@@ -306,55 +401,47 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
        */
       const closeQty = Math.min(Math.abs(signed), Math.abs(held));
       const realized = (price - (current?.avgPrice ?? price)) * closeQty * Math.sign(held);
-      const qty = held + signed;
-      const flipping = qty !== 0 && Math.sign(qty) !== Math.sign(held);
-      if (flipping && Math.abs(qty) * price / leverage > book.cash + realized - fee) {
+      const nextQty = held + signed;
+      const flipping = nextQty !== 0 && Math.sign(nextQty) !== Math.sign(held);
+      if (flipping && Math.abs(nextQty) * price / leverage > book.cash + realized - fee) {
         throw paperExecutionError('insufficient-margin');
       }
       book.realizedPnl += realized;
       book.cash += realized - fee;
-      if (qty === 0) {
+      if (nextQty === 0) {
         delete book.positions[symbol];
         delete book.fundingAt[symbol];
         delete book.checkedAt[symbol];
       } else if (flipping) {
-        book.positions[symbol] = { qty, avgPrice: price, leverage };
+        book.positions[symbol] = { qty: nextQty, avgPrice: price, leverage };
         book.fundingAt[symbol] = at;
         book.checkedAt[symbol] = at;
       } else {
-        book.positions[symbol] = { qty, avgPrice: current?.avgPrice ?? price, leverage: current?.leverage ?? leverage };
+        book.positions[symbol] = { qty: nextQty, avgPrice: current?.avgPrice ?? price, leverage: current?.leverage ?? leverage };
       }
     }
     book.fees += fee;
     book.seq += 1;
+    book.touchedAt = at;
     marks.set(symbol, { at, price });
-    return {
-      clientOrderId: intent.clientOrderId,
-      fillId: `${intent.clientOrderId}:${book.seq}`,
-      accountId: intent.accountId,
-      instrumentId: intent.instrumentId,
-      side: intent.side,
-      qty: intent.qty,
-      price,
-      notional,
-      ...(fee > 0 ? { feeNotional: fee } : {}),
-      at,
-    };
+    order.filledQty = qty;
+    order.filledNotional = notional;
+    order.feeNotional = fee;
+    order.filledAt = at;
+    order.fillPrice = price;
+    paperCloseOrder(book, order, 'filled');
+    return fillOf(book, order);
   }
 
-  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<UsdmSnapshot> {
-    const book = bookOf(account, executorSessionId);
+  async function snapshotOfBook(book: PerpExecutorSessionBook): Promise<UsdmSnapshot> {
     await settleFunding(book, now());
     let unrealized = 0;
-    let positionsValue = 0;
     const positions: HoldingView[] = [];
     for (const [symbol, position] of Object.entries(book.positions)) {
       if (position.qty === 0) continue;
       const mark = await markOf(symbol, position.avgPrice);
       const notional = Math.abs(position.qty) * mark;
-      const pnl = position.qty * (mark - position.avgPrice);
-      unrealized += pnl;
-      positionsValue += notional;
+      unrealized += position.qty * (mark - position.avgPrice);
       positions.push({
         instrumentId: canonicalSymbolOf(LINEAR_MARKET, symbol) ?? symbol,
         qty: position.qty,
@@ -374,6 +461,15 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     };
   }
 
+  function latestBookOf(account: TradingAccount): PerpExecutorSessionBook | undefined {
+    let best: PerpExecutorSessionBook | undefined;
+    for (const book of books.values()) {
+      if (book.accountId !== '' && book.accountId !== account.id) continue;
+      if (best === undefined || book.touchedAt >= best.touchedAt) best = book;
+    }
+    return best;
+  }
+
   return {
     id: options.id,
     venue: options.venue,
@@ -388,12 +484,15 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
     settlementDays: 0,
     description: {
-      zh: `Binance USDⓈ-M 永续模拟盘：保证金、可做空${options.timeframe === undefined ? '' : `、只吃 ${options.timeframe}`}`,
-      en: `Binance USDⓈ-M perpetual paper: margin, can short${options.timeframe === undefined ? '' : `, ${options.timeframe} only`}`,
+      zh: `Binance USDⓈ-M 永续模拟盘：保证金、可做空、可挂条件单与追踪单${options.timeframe === undefined ? '' : `、只吃 ${options.timeframe}`}`,
+      en: `Binance USDⓈ-M perpetual paper: margin, shorts, resting/conditional/trailing orders${options.timeframe === undefined ? '' : `, ${options.timeframe} only`}`,
     },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+    timeInForces: ['GTC', 'IOC', 'FOK'],
+    postOnly: true,
     selectable: true,
 
     async place(intent, account) {
@@ -402,49 +501,124 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
       }
       const book = bookOf(account, intent.executorSessionId);
-      const at = now();
-      let price: number;
-      let adjusted: OrderIntent = intent;
-      if (data !== undefined) {
-        const ticker = binanceSymbol(intentTickerOf(intent));
-        const bar: PaperBar | undefined = await data.bar({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
-        if (bar === undefined) {
-          const reference = paperPriceOf(intent);
-          if (!Number.isFinite(reference) || reference <= 0) throw executionError('rejected', 'binance-paper-price-required');
-          return applyFill(book, intent, reference, now());
-        }
-        const matched = paperMatchBar(intent, bar);
-        if ('error' in matched) throw paperExecutionError(matched.error);
-        price = matched.price;
-        const instrument = await data.instrument({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker });
-        const sized = paperSizeOrder(instrument, intent.qty, price);
-        if ('error' in sized) throw paperExecutionError(sized.error);
-        if (sized.qty !== intent.qty || sized.price !== price) {
-          adjusted = {
-            ...intent,
-            qty: sized.qty,
-            ...(intent.type === 'limit' ? { limitPrice: sized.price } : { referencePrice: sized.price }),
-          };
-        }
-        price = sized.price;
-      } else {
-        price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-        if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'binance-paper-price-required');
-        if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'binance-paper-qty-invalid');
+      const existing = book.orders[intent.clientOrderId] ?? book.history[intent.clientOrderId];
+      if (existing !== undefined) {
+        if (existing.status === 'open') return paperRestingOrder(existing);
+        if (existing.status === 'filled') return fillOf(book, existing);
+        throw paperExecutionError('paper-order-closed');
       }
-      // 先按旧持仓结算资金费，再改仓。
+
+      if (intent.type === 'limit' && (!Number.isFinite(intent.limitPrice) || intent.limitPrice <= 0)) {
+        throw paperExecutionError('paper-limit-price-required');
+      }
+      const ticker = binanceSymbol(intentTickerOf(intent));
+      const bar = await lastBar(ticker);
+      if (bar !== undefined && (!Number.isFinite(bar.close) || bar.close <= 0)) {
+        throw executionError('not-covered', 'history-not-installed');
+      }
+      const instrument = await instrumentOf(ticker);
+      const conditional = paperConditional(intent);
+      const reference = intent.type === 'limit' ? intent.limitPrice : paperPriceOf(intent);
+      const sizingPrice = intent.type === 'limit'
+        ? intent.limitPrice
+        : (intent.stopPrice ?? intent.trailingStop?.activationPrice ?? bar?.close ?? reference);
+      if (!Number.isFinite(reference) || reference <= 0 || !Number.isFinite(sizingPrice) || sizingPrice <= 0) {
+        throw executionError('rejected', 'binance-paper-price-required');
+      }
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) {
+        throw executionError('rejected', 'binance-paper-qty-invalid');
+      }
+      const sized = paperSizeOrder(instrument, intent.qty, sizingPrice);
+      if ('error' in sized) throw paperExecutionError(sized.error);
+      const orderPrice = intent.type === 'limit'
+        ? paperRoundPrice(intent.limitPrice, instrument)
+        : paperRoundPrice(sizingPrice, instrument);
+      const triggerPrice = conditional
+        ? paperRoundPrice(intent.stopPrice ?? intent.trailingStop?.activationPrice ?? sizingPrice, instrument)
+        : undefined;
+      const at = now();
+      const order = paperOrderOf(intent, {
+        qty: sized.qty,
+        price: orderPrice,
+        ...(triggerPrice === undefined ? {} : { triggerPrice }),
+        at,
+        barAt: bar?.at ?? 0,
+      });
+
+      if (bar !== undefined) {
+        const match = matchPaperOrder(order, bar, true);
+        if (match.kind === 'reject') throw paperExecutionError(match.reason);
+        if (match.kind === 'fill') {
+          await settleFunding(book, at);
+          return applyFill(book, order, match.price, at, match.maker, account.leverage);
+        }
+        book.orders[order.clientOrderId] = order;
+        book.touchedAt = at;
+        return paperRestingOrder(order);
+      }
+
+      if (conditional) {
+        book.orders[order.clientOrderId] = order;
+        book.touchedAt = at;
+        return paperRestingOrder(order);
+      }
+      if (intent.postOnly === true && intent.type === 'limit') {
+        if (intent.timeInForce === 'IOC') throw paperExecutionError('paper-ioc-not-filled');
+        if (intent.timeInForce === 'FOK') throw paperExecutionError('paper-fok-not-filled');
+        book.orders[order.clientOrderId] = order;
+        book.touchedAt = at;
+        return paperRestingOrder(order);
+      }
       await settleFunding(book, at);
-      return applyFill(book, adjusted, price, at, account.leverage);
+      return applyFill(book, order, orderPrice, at, false, account.leverage);
     },
 
-    async cancel() {
-      return false;
+    async orderStatus(account, resting) {
+      const found = bookWithOrder(account, resting.clientOrderId);
+      if (found === undefined) return { status: 'unknown', filledQty: 0, filledNotional: 0 };
+      const { book, order } = found;
+      if (order.status !== 'open') return paperOrderStatus(order);
+      const bar = await lastBar(binanceSymbol(order.instrumentId));
+      if (bar === undefined) return paperOrderStatus(order);
+      const match = matchPaperOrder(order, bar, false);
+      if (match.kind === 'reject') {
+        paperCloseOrder(book, order, 'rejected');
+        return paperOrderStatus(order);
+      }
+      if (match.kind === 'fill') {
+        const at = now();
+        await settleFunding(book, at);
+        try {
+          applyFill(book, order, match.price, at, match.maker, account.leverage);
+        } catch {
+          paperCloseOrder(book, order, 'rejected');
+        }
+      }
+      return paperOrderStatus(order);
+    },
+
+    async openOrders(account) {
+      const rows: unknown[] = [];
+      for (const book of books.values()) {
+        if (book.accountId !== '' && book.accountId !== account.id) continue;
+        for (const order of paperOpenOrders(book)) rows.push(paperOpenOrderRow(order));
+      }
+      return rows;
+    },
+
+    async cancel(account, clientOrderId) {
+      const found = bookWithOrder(account, clientOrderId);
+      if (found === undefined || found.order.status !== 'open') return false;
+      paperCloseOrder(found.book, found.order, 'canceled');
+      return true;
     },
 
     probe: async () => ({ state: 'connected' }),
     reconcile: async () => ({ ok: true }),
 
     async snapshot(account) {
+      const book = latestBookOf(account);
+      if (book !== undefined) return await snapshotOfBook(book);
       const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
         ? account.balance
         : 10_000;
@@ -452,7 +626,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     },
 
     async snapshotExecutorSession(account, executorSessionId) {
-      return await snapshotOf(account, executorSessionId);
+      return await snapshotOfBook(bookOf(account, executorSessionId));
     },
 
     readState(executorSessionId) {
@@ -471,6 +645,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       });
       const positionsValue = positions.reduce((sum, position) => sum + position.notional, 0);
       const unrealized = positions.reduce((sum, position) => sum + position.qty * (position.markPrice - position.avgPrice), 0);
+      const orders = paperOrdersBlob(book);
       const state: PerpStateBlob = {
         cash: book.cash,
         positions,
@@ -485,6 +660,10 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         seq: book.seq,
         startingEquity: book.startingEquity,
         openedAt: book.openedAt,
+        accountId: book.accountId,
+        touchedAt: book.touchedAt,
+        orders: orders.orders,
+        history: orders.history,
       };
       return state;
     },
@@ -494,6 +673,5 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       books.set(executorSessionId, parsed.book);
       for (const [symbol, price] of parsed.marks) marks.set(symbol, { at: now(), price });
     },
-
   };
 }

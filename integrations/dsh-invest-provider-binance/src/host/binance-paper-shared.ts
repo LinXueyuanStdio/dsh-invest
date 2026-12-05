@@ -1,5 +1,6 @@
 /**
- * spot / perp 两个模拟盘执行器共享的**纯函数**：标的拼法、bar 撮合、精度取整。
+ * spot / perp 三个模拟盘执行器共享的**纯函数**：标的拼法、价格取用与精度取整。
+ * 订单生命週期（挂单/条件单/撮合）在 `binance-paper-orders.ts`。
  *
  * 账户数学、手续费、保证金、资金费**不共享**：spot 是 quote cash + 多头，
  * perp 是 wallet + 有符号持仓 + 保证金，两者的费用模型也不同。共享这些纯函数
@@ -8,7 +9,7 @@
  * @module dsh-invest-provider-binance/host/binance-paper-shared
  */
 
-import type { OrderIntent, PaperBar, PaperInstrument } from 'dsh-invest';
+import type { OrderIntent, PaperInstrument } from 'dsh-invest';
 
 /** 内部 `BTCUSDT` → 界面/台账的 `BTC/USDT`；与线上快照同一写法。 */
 export function paperInstrumentIdOf(symbol: string): string {
@@ -37,23 +38,6 @@ export function paperFloorQty(qty: number, instrument: PaperInstrument | undefin
   const step = instrument?.stepSize;
   if (step === undefined || !Number.isFinite(step) || step <= 0) return qty;
   return Number((Math.floor(qty / step + 1e-9) * step).toFixed(12));
-}
-
-/**
- * 按已安装 bar 撮合：市价用收盘价，限价要等 high/low 穿过。
- *
- * 错误码与核心旧的 paper 撮合保持一致（`paper-limit-price-required` /
- * `paper-limit-not-crossed`），agent 与 UI 不需要学第二套词。
- */
-export function paperMatchBar(intent: OrderIntent, bar: PaperBar): { readonly price: number } | { readonly error: string } {
-  if (intent.type === 'market') {
-    if (!Number.isFinite(bar.close) || bar.close <= 0) return { error: 'history-not-installed' };
-    return { price: bar.close };
-  }
-  if (!Number.isFinite(intent.limitPrice)) return { error: 'paper-limit-price-required' };
-  const crossed = intent.side === 'buy' ? bar.low <= intent.limitPrice : bar.high >= intent.limitPrice;
-  if (!crossed) return { error: 'paper-limit-not-crossed' };
-  return { price: intent.limitPrice };
 }
 
 /**

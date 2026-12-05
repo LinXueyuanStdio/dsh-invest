@@ -61,6 +61,11 @@ export function executionError(code: ExecutionErrorCode, message: string): Execu
 const PAPER_ERROR_CODES: Readonly<Record<string, ExecutionErrorCode>> = {
   'paper-limit-price-required': 'rejected',
   'paper-limit-not-crossed': 'rejected',
+  'paper-post-only-would-take': 'rejected',
+  'paper-ioc-not-filled': 'rejected',
+  'paper-fok-not-filled': 'rejected',
+  'paper-conditional-not-filled': 'rejected',
+  'paper-order-closed': 'rejected',
   'order-too-small': 'rejected',
   'history-not-installed': 'not-covered',
   // 账户数学的拒绝:钱/持仓不够是「这张单不能下」,不是执行面坏了。

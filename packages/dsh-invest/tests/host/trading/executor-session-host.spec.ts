@@ -73,6 +73,7 @@ interface FakeExecutor {
 function fakeExecutor(options: {
   drain?: () => Promise<void>;
   recover?: (input: { orders: readonly { clientOrderId: string }[] }) => Promise<void>;
+  syncOrders?: (input: { orders: readonly { clientOrderId: string }[] }) => Promise<void>;
 } = {}): FakeExecutor {
   const closes: string[] = [];
   return {
@@ -93,6 +94,7 @@ function fakeExecutor(options: {
       },
       ...(options.drain === undefined ? {} : { drain: options.drain }),
       ...(options.recover === undefined ? {} : { recover: options.recover }),
+      ...(options.syncOrders === undefined ? {} : { syncOrders: options.syncOrders }),
       async close() {
         closes.push(EXEC);
       },
@@ -712,6 +714,31 @@ test('recovers pending injections and open orders after attaching a running sess
 
   expect(recoveredInjections).toBe(1);
   expect(recoveredOrders).toEqual([['c1']]);
+});
+
+test('tick syncs paper open orders through the executor', async () => {
+  const synced: string[][] = [];
+  let appendEvent: ((event: PendingExecutorEvent) => Promise<void>) | undefined;
+  const { host, persistence } = await rig({
+    build: (_header, append) => {
+      appendEvent = append;
+      return [fakeExecutor({
+        syncOrders: async ({ orders }) => { synced.push(orders.map((order) => order.clientOrderId)); },
+      }).executor];
+    },
+  });
+  await host.create(header('exs_paper_sync'), 'human:lxy');
+  await logOf(persistence, 'exs_paper_sync', 3);
+
+  // 模拟一条还挂着的单：tick 读日志时应当把它交给执行器的 syncOrders。
+  await appendEvent?.({
+    v: 2,
+    type: 'order/ack',
+    data: { clientOrderId: 'c1', executorId: EXEC, accountId: ACCOUNT.accountId, status: 'ack' },
+  });
+  expect(host.onBar('exs_paper_sync', BAR)).toBe(true);
+  for (let attempt = 0; attempt < 200 && synced.length === 0; attempt += 1) await flush();
+  expect(synced).toEqual([['c1']]);
 });
 
 test('reopens the agent subscriptions recorded in the log when a running session is restored', async () => {

@@ -173,6 +173,7 @@ export interface ExecutorWorkerOptions {
   append?(event: PendingExecutorEvent): Promise<void>;
   drain?(): Promise<void>;
   recover?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
+  syncOrders?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
   now?(): number;
   restore?: readonly RestoredInboxItem[];
 }
@@ -216,6 +217,9 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
     },
     async recover(input) {
       if (options.recover !== undefined) await options.recover(input);
+    },
+    async syncOrders(input) {
+      if (options.syncOrders !== undefined) await options.syncOrders(input);
     },
     async pumpOne(authorize) {
       assertOpen();

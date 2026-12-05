@@ -141,21 +141,205 @@ describe('Binance 现货 paper 执行器', () => {
     );
   });
 
-  it('限价单只在 bar 的 high/low 穿过时成交', async () => {
-    const data = { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } };
-    const ex = executor({ data });
-    await expectExecutionFailure(
-      ex.place(intent({ type: 'limit', limitPrice: 59_000 }), account()),
-      'rejected',
-      'paper-limit-not-crossed',
-    );
-    const fill = await ex.place(intent({ clientOrderId: 'l2', type: 'limit', limitPrice: 59_800 }), account()) as { price: number };
+  it('可立即成交的限价单按对手价成交，不按自己的限价占便宜', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(59_800, 59_500, 60_500) } } });
+    // 买 59,800 而现价 59,800：可成交，成交价是现价。
+    const fill = await ex.place(intent({ type: 'limit', limitPrice: 59_800 }), account()) as { price: number };
     expect(fill.price).toBe(59_800);
+  });
+
+  it('不可成交的限价单转挂单，后一根 bar 穿过才按 maker 费成交', async () => {
+    const clock = { value: T0 };
+    let current: PaperBar = bar(60_000, 59_500, 60_500);
+    const ex = createBinanceSpotPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSDT: bar(60_000) } }),
+        now: () => clock.value,
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return current; },
+          async funding() { return undefined; },
+        },
+      },
+      id: 'paper:binance:spot', venue: 'binance', now: () => clock.value,
+    });
+
+    const resting = await ex.place(intent({ type: 'limit', limitPrice: 59_000 }), account());
+    expect(resting).toMatchObject({
+      resting: true, clientOrderId: 'c1', qty: 0.1, price: 59_000, filledQty: 0,
+    });
+    expect(await ex.openOrders(account())).toMatchObject([
+      { id: 'c1', clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.1, price: 59_000, filledQty: 0 },
+    ]);
+    // 同一根 bar 不重复撮合。
+    expect(await ex.orderStatus(account(), resting as never)).toMatchObject({ status: 'open', filledQty: 0 });
+
+    clock.value += HOUR;
+    current = { at: T0 + HOUR, open: 59_000, high: 59_200, low: 58_900, close: 59_050 };
+    const view = await ex.orderStatus(account(), resting as never);
+    expect(view).toMatchObject({ status: 'filled', filledQty: 0.1 });
+    // 挂过一根 bar 才成交 → maker 10bps：5,900 × 0.1% = 5.9。
+    expect(view.filledNotional).toBeCloseTo(5_900, 10);
+    expect(view.feeNotional).toBeCloseTo(5.9, 10);
+    expect(await ex.openOrders(account())).toEqual([]);
+    // 已成交的单不能再撤。
+    expect(await ex.cancel(account(), 'c1')).toBe(false);
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.positions[0]).toMatchObject({ qty: 0.1, avgPrice: 59_000 });
+  });
+
+  it('挂单可撤；撤掉后 orderStatus 报 canceled', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+    const resting = await ex.place(intent({ type: 'limit', limitPrice: 59_000 }), account());
+    expect(await ex.cancel(account(), 'c1')).toBe(true);
+    expect(await ex.cancel(account(), 'c1')).toBe(false);
+    expect(await ex.openOrders(account())).toEqual([]);
+    expect(await ex.orderStatus(account(), resting as never)).toMatchObject({ status: 'canceled', filledQty: 0 });
+  });
+
+  it('post-only 会成交时拒单，不会成交时挂单', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
     await expectExecutionFailure(
-      ex.place(intent({ clientOrderId: 'l3', type: 'limit', side: 'sell', qty: 0.1, limitPrice: 61_000 }), account()),
+      ex.place(intent({ type: 'limit', limitPrice: 60_500, postOnly: true }), account()),
       'rejected',
-      'paper-limit-not-crossed',
+      'paper-post-only-would-take',
     );
+    const resting = await ex.place(intent({ clientOrderId: 'maker', type: 'limit', limitPrice: 59_000, postOnly: true }), account());
+    expect(resting).toMatchObject({ resting: true, postOnly: true, price: 59_000 });
+  });
+
+  it('IOC / FOK 不能立即成交时拒绝，不会留在簿子上', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'ioc', type: 'limit', limitPrice: 59_000, timeInForce: 'IOC' }), account()),
+      'rejected',
+      'paper-ioc-not-filled',
+    );
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'fok', type: 'limit', limitPrice: 59_000, timeInForce: 'FOK' }), account()),
+      'rejected',
+      'paper-fok-not-filled',
+    );
+    expect(await ex.openOrders(account())).toEqual([]);
+  });
+
+  it('stop-market 已穿过就立即触发，没穿过就挂着等下一根 bar', async () => {
+    const clock = { value: T0 };
+    let current: PaperBar = bar(60_000, 59_000, 61_000);
+    const ex = createBinanceSpotPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSDT: bar(60_000) } }),
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return current; },
+          async funding() { return undefined; },
+        },
+      },
+      id: 'paper:binance:spot', venue: 'binance', now: () => clock.value,
+    });
+
+    // 先建 0.15 多头，才有东西可止损。
+    await ex.place(intent({ clientOrderId: 'long', qty: 0.15 }), account());
+
+    // 止损卖：现价 60,000 已跌破 60,500 → 立即按触发价/收盘价成交。
+    const triggered = await ex.place(intent({
+      clientOrderId: 'stop-now', side: 'sell', qty: 0.05, type: 'market',
+      referencePrice: 60_000, stopPrice: 60_500, stopKind: 'stop', reduceOnly: true,
+    }), account());
+    expect(triggered).toMatchObject({ clientOrderId: 'stop-now', qty: 0.05 });
+
+    // 没穿过的止损卖挂单；下一根 bar 跌破才成交。
+    const resting = await ex.place(intent({
+      clientOrderId: 'stop-wait', side: 'sell', qty: 0.05, type: 'market',
+      referencePrice: 60_000, stopPrice: 58_000, stopKind: 'stop', reduceOnly: true,
+    }), account());
+    expect(resting).toMatchObject({ resting: true, triggerPrice: 58_000, entryType: 'stop-market' });
+
+    clock.value += HOUR;
+    current = { at: T0 + HOUR, open: 59_000, high: 59_100, low: 57_500, close: 57_800 };
+    const view = await ex.orderStatus(account(), resting as never);
+    expect(view).toMatchObject({ status: 'filled', filledQty: 0.05 });
+    // 跳空穿过止损价：成交只会更差（57,800），不会回到 58,000。
+    expect(view.filledNotional).toBeCloseTo(2_890, 10);
+  });
+
+  it('止损限价：触发后限价没被摸到就继续挂着，摸到才成交', async () => {
+    const clock = { value: T0 };
+    let current: PaperBar = bar(60_000, 59_000, 60_100);
+    const ex = createBinanceSpotPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSDT: bar(60_000) } }),
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return current; },
+          async funding() { return undefined; },
+        },
+      },
+      id: 'paper:binance:spot', venue: 'binance', now: () => clock.value,
+    });
+    // 买止损限价：触发 60,500、限价 60,000（回到 60,000 才买）；现价 60,000 未触发。
+    const resting = await ex.place(intent({
+      clientOrderId: 'sl', qty: 0.1, type: 'limit', limitPrice: 60_000,
+      stopPrice: 60_500, stopKind: 'stop',
+    }), account());
+    expect(resting).toMatchObject({ resting: true, triggerPrice: 60_500, price: 60_000 });
+
+    // 下一根 bar 触发，但没有跌回 60,000 → 仍挂着。
+    clock.value += HOUR;
+    current = { at: T0 + HOUR, open: 60_100, high: 60_550, low: 60_050, close: 60_400 };
+    expect(await ex.orderStatus(account(), resting as never)).toMatchObject({ status: 'open', filledQty: 0 });
+
+    // 再下一根 bar 跌回 60,000 → 成交。
+    clock.value += HOUR;
+    current = { at: T0 + 2 * HOUR, open: 60_400, high: 60_450, low: 59_900, close: 60_000 };
+    const view = await ex.orderStatus(account(), resting as never);
+    expect(view).toMatchObject({ status: 'filled', filledQty: 0.1 });
+    expect(view.filledNotional).toBeCloseTo(6_000, 10);
+  });
+
+  it('追踪止损跟着最高价回撤触发', async () => {
+    const clock = { value: T0 };
+    let current: PaperBar = bar(60_000, 59_900, 60_000);
+    const ex = createBinanceSpotPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSDT: bar(60_000) } }),
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return current; },
+          async funding() { return undefined; },
+        },
+      },
+      id: 'paper:binance:spot', venue: 'binance', now: () => clock.value,
+    });
+    await ex.place(intent(), account());
+    const resting = await ex.place(intent({
+      clientOrderId: 'trail', side: 'sell', qty: 0.1, type: 'market',
+      referencePrice: 60_000, trailingStop: { percent: 5 },
+    }), account());
+    expect(resting).toMatchObject({ resting: true, entryType: 'trailing-stop' });
+
+    // 先涨到 66,000（极值），5% 回撤线是 62,700。
+    clock.value += HOUR;
+    current = { at: T0 + HOUR, open: 60_000, high: 66_000, low: 59_900, close: 65_000 };
+    expect(await ex.orderStatus(account(), resting as never)).toMatchObject({ status: 'open', filledQty: 0 });
+
+    // 跌到 62,000 触发；成交价是回撤线 62,700。
+    clock.value += HOUR;
+    current = { at: T0 + 2 * HOUR, open: 65_000, high: 65_100, low: 62_000, close: 62_100 };
+    const view = await ex.orderStatus(account(), resting as never);
+    expect(view).toMatchObject({ status: 'filled', filledQty: 0.1 });
+    expect(view.filledNotional).toBeCloseTo(6_270, 10);
+  });
+
+  it('挂单随 checkpoint 往返：订单簿与历史都恢复', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+    await ex.place(intent({ type: 'limit', limitPrice: 59_000 }), account());
+    const state = ex.readState('r1');
+    const next = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+    next.restoreState('r1', state);
+    expect(await next.openOrders(account())).toMatchObject([
+      { clientOrderId: 'c1', id: 'c1', qty: 0.1, price: 59_000, filledQty: 0 },
+    ]);
   });
 
   it('用 instrument.json 的 tick/step/minQty/minNotional 约束', async () => {
