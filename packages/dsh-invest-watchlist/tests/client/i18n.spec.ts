@@ -49,7 +49,7 @@ describe('插值', () => {
 
   it('fallbackTranslate 走默认语言;未命中原样返回 key', () => {
     expect(fallbackTranslate('surface.refresh')).toBe(DICT_EN['surface.refresh']);
-    expect(fallbackTranslate('surface.count', { n: 3 })).toContain('3');
+    expect(fallbackTranslate('summary.rows', { n: 3 })).toContain('3');
     expect(fallbackTranslate('__missing__')).toBe('__missing__');
   });
 });
