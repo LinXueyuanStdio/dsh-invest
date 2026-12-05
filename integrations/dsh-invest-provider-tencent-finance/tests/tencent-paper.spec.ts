@@ -102,6 +102,29 @@ describe('Tencent paper 执行器', () => {
     expect(seen).toEqual({ venue: 'tencent', market: 'stock', tf: '1d' });
   });
 
+  it('优先用意图里的结构化标的，不再拆 instrumentId', async () => {
+    const base = scope({ 'stock:sh600519': 10.5 });
+    const reads: string[] = [];
+    const paper = base.paper!;
+    const sc: ExecutorScope = {
+      ...base,
+      paper: {
+        ...paper,
+        async bar(query: PaperBarQuery) { reads.push(query.ticker); return paper.bar(query); },
+      },
+    };
+    const ex = paperOf('tencent', 'stock', sc);
+    // `instrumentId` 故意写成另一只票：用哪个由结构化身份决定。
+    const fill = await ex.place(intent({
+      instrumentId: '000001',
+      instrument: { venue: 'tencent', ticker: 'sh600519' },
+    }), account());
+    expect(fill.price).toBe(10.5);
+    // `symbolOf` 把 `sh600519` 折成裸代码 + exchange，湖读用的是它。
+    expect(reads).toContain('600519');
+    expect(reads).not.toContain('000001');
+  });
+
   it('A 股一手 100 股，佣金最低 5 元并含过户费', async () => {
     const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
     const fill = await ex.place(intent(), account());

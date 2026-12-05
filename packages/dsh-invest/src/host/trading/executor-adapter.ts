@@ -7,7 +7,7 @@ import {
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
 import type { OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
-import { parseInstrumentRef } from '../../shared/invest/identity.ts';
+import { marketOfKey, parseInstrumentRef } from '../../shared/invest/identity.ts';
 import type { TradingExecutor } from './executors.ts';
 
 /**
@@ -53,16 +53,23 @@ const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\
 function orderInstrumentOf(raw: string, venue: string): OrderInstrumentRef | undefined {
   const text = raw.trim();
   if (text === '') return undefined;
-  const parsed = parseInstrumentRef(text);
-  if (parsed !== undefined) {
-    return {
-      venue: parsed.venue,
-      ticker: parsed.ticker,
-      ...(parsed.market === undefined ? {} : { market: parsed.market }),
-    };
-  }
   const local = venue.trim().toLowerCase();
-  return local === '' ? undefined : { venue: local, ticker: text };
+  const parsed = parseInstrumentRef(text);
+  if (parsed === undefined) return local === '' ? undefined : { venue: local, ticker: text };
+  /*
+   * `linear-usdt:BTCUSDT` 的首段是**市场键**，不是 venue —— 行情面把市场写在 ticker
+   * 最前面，交易面这里要把它还原成 market 轴。
+   */
+  if (marketOfKey(parsed.venue) !== undefined) {
+    return local === ''
+      ? undefined
+      : { venue: local, market: parsed.venue, ticker: parsed.ticker };
+  }
+  return {
+    venue: parsed.venue,
+    ticker: parsed.ticker,
+    ...(parsed.market === undefined ? {} : { market: parsed.market }),
+  };
 }
 
 const CONTROL = /[\u0000-\u001f\u007f]+/g;

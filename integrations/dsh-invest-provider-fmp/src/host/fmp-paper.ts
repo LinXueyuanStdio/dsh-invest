@@ -144,6 +144,14 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     const bare = parseInstrumentRef(text)?.ticker ?? text;
     return fmpSymbolOf(bare) ?? bare;
   }
+  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  function tickerOfIntent(intent: OrderIntent): string {
+    const ref = intent.instrument;
+    return ref !== undefined && ref.venue === options.venue.toLowerCase()
+      ? fmpSymbolOf(ref.ticker) ?? ref.ticker
+      : tickerOf(intent.instrumentId);
+  }
+
   const books = new Map<string, ExecutorSessionBook>();
 
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
@@ -153,7 +161,7 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
         venue: options.venue,
         marketType: options.marketType,
         exchange: 'us',
-        ticker: tickerOf(intent.instrumentId),
+        ticker: tickerOfIntent(intent),
         ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
       });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
@@ -284,7 +292,7 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       let instrument: PaperInstrument | undefined;
       try {
-        instrument = await data?.instrument({ venue: options.venue, marketType: options.marketType, exchange: 'us', ticker: tickerOf(intent.instrumentId) });
+        instrument = await data?.instrument({ venue: options.venue, marketType: options.marketType, exchange: 'us', ticker: tickerOfIntent(intent) });
       } catch {
         instrument = undefined;
       }

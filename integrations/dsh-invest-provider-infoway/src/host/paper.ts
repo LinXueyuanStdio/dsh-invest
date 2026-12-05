@@ -210,6 +210,12 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
   const feeBps = crypto ? CRYPTO_FEE_BPS : 0;
   const quantityStep = crypto ? 0.000001 : 1;
   const minQty = crypto ? 0.000001 : 1;
+  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  function tickerOfIntent(intent: OrderIntent): string {
+    const ref = intent.instrument;
+    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : intent.instrumentId;
+  }
+
   const books = new Map<string, PaperBook>();
   /** 按行情 ticker 缓存的最近日线。 */
   const marks = new Map<string, { readonly at: number; readonly bar: PaperBar }>();
@@ -407,7 +413,7 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
       const sessionId = intent.executorSessionId === '' ? 'default' : intent.executorSessionId;
       const book = bookOf(account, sessionId);
       const at = now();
-      const located = symbolOf(options.venue, intent.instrumentId);
+      const located = symbolOf(options.venue, tickerOfIntent(intent));
       if ('error' in located) throw paperExecutionError(located.error);
 
       const qty = sizeOf(intent.qty);

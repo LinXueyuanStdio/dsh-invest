@@ -416,12 +416,28 @@ export interface TrailingStop {
   readonly activationPrice?: number;
 }
 
+/** 订单标的的结构化身份：`venue` + 源侧 `ticker`（不含 venue/市场段）。 */
+export interface OrderInstrumentRef {
+  readonly venue: string;
+  readonly ticker: string;
+  /** 规范市场键（`spot` / `linear-usdt` / …）；单市场 venue 可缺省。 */
+  readonly market?: string;
+}
+
 /** 订单意图的公共字段。 */
 export interface OrderIntentBase {
   readonly clientOrderId: string;
   readonly executorSessionId: string;
   readonly accountId: string;
   readonly instrumentId: string;
+  /**
+   * 标的的结构化身份（与 `instrumentId` 同一份）。
+   *
+   * 下单链路的上游（图表、票据、执行器适配层）本来就知道 venue 与源侧 ticker；
+   * 把它带下来，provider 的 paper/live 适配器就不必再从 `instrumentId` 里拆。
+   * 旧事件没有这个字段时，各适配器才回退到解析。
+   */
+  readonly instrument?: OrderInstrumentRef;
   readonly side: OrderSide;
   readonly qty: number;
   readonly basis: string;
