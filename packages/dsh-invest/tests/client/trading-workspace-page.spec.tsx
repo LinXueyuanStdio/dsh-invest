@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { setRequestWorkspace, setSessionId } from '../../src/client/session.ts';
+import { resetSourcesStore } from '../../src/client/sources-store.ts';
 import { createPages, type InvestPagesApi } from '../../src/client/invest/pages.ts';
 import { EXECUTOR_SESSION_PAGE, type ExecutorSessionPageParams } from '../../src/client/pages/executor-session-page.tsx';
 
@@ -44,7 +45,7 @@ function api(executorSessions: readonly ExecutorSession[] = [executorSession(), 
 }
 
 /* 免责确认记在 sessionStorage,弹层 portal 在 body:两条都要在用例之间清掉。 */
-afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); localStorage.clear(); setSessionId(undefined); setRequestWorkspace(undefined); vi.unstubAllGlobals(); });
+afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); localStorage.clear(); setSessionId(undefined); setRequestWorkspace(undefined); resetSourcesStore(); vi.unstubAllGlobals(); });
 
 /*
  * 详情页的 Runs 表只认 session.jsonl(`listExecutorSessions`),不再从旧 state
@@ -565,7 +566,7 @@ describe('TradingWorkspacePage / 对话框接线', () => {
 });
 
 describe('插件源 label 的双语解析', () => {
-  /** 把源投影塞进全局 fetch（本页的 `/sources` 是不经壳客户端的裸请求）。 */
+  /** 把源投影塞进全局 fetch（向导走共享 sources store，store 用全局 `fetch`）。 */
   function stubSources(): void {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes('/dsh-invest/executor-sessions')) return jsonResponse(JSONL_SESSIONS);
