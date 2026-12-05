@@ -22,6 +22,8 @@ const NOW = 1_700_000_000_000;
 const item: WatchlistItem = {
   id: 'i-1',
   instrumentId: 'binance:BTCUSDT' as never,
+  provider: 'binance',
+  ticker: 'BTCUSDT',
   groupId: 'g',
   order: 0,
   addedAt: 1,
@@ -201,7 +203,7 @@ describe('详情', () => {
 
   it('名称与代码不同时第二行是场所 · 代码;没有市场时不写第二行', () => {
     const named = render({
-      item: { ...item, instrumentId: 'cn:600519' as never },
+      item: { ...item, instrumentId: 'cn:600519' as never, provider: 'cn', ticker: '600519' },
       quote: {
         ...quote(),
         instrumentId: 'cn:600519' as never,
@@ -223,7 +225,7 @@ describe('详情', () => {
 
     // 裸 ticker + 无 market:两行会完全相同,干脆不写第二行。
     const bare = render({
-      item: { ...item, instrumentId: 'BTCUSDT' as never },
+      item: { ...item, instrumentId: 'BTCUSDT' as never, provider: undefined, ticker: undefined },
       quote: { ...quote(), instrumentId: 'BTCUSDT' as never, market: undefined },
     });
     expect(bare.query('[data-testid="detail-title"]')?.textContent).toBe('BTCUSDT');

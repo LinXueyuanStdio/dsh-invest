@@ -41,6 +41,8 @@ function item(index: number, groupId = 'g'): WatchlistItem {
   return {
     id: `i-${index}`,
     instrumentId: `cn:${index}` as never,
+    provider: 'cn',
+    ticker: String(index),
     groupId,
     order: index,
     addedAt: 1,
