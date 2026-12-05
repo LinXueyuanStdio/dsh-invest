@@ -59,6 +59,13 @@ describe('createTencentStockDriver', () => {
     expect(marketOfDriver(driver, 'stock').timeframes).toEqual(['1d']);
     expect(driver.limits.weightPerMinute).toBe(20);
     expect(driver.limits.cost(request)).toBe(1);
+    // 480 天≈320 个交易日，正好一页；十年只需 8 个窗口。
+    expect(driver.limits.maxWindowMs).toBe(480 * 86_400_000);
+    // 空窗口是确定没有交易；上游从首根 bar 开始返回，首根之前也确定没有数据。
+    expect(driver.emptyIsVerified).toBe(true);
+    expect(driver.startsAtFirstBar).toBe(true);
+    const market = marketOfDriver(driver, 'stock');
+    expect(market.maxWindowMs).toBe(480 * 86_400_000);
   });
 
   it('日线湖日历：整日 session，周末和 A 股假日都算休市', () => {

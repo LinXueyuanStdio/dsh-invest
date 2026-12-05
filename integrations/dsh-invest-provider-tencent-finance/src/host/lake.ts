@@ -152,8 +152,15 @@ export function createTencentStockDriver(http: FetchJson, now: () => number = Da
     timeframes: ['1d'],
     calendar: LAKE_CALENDAR,
     // 腾讯不给配额文档，WAF 在几十个窗口后会回 501；日线窗口又已按休市合并，
-    // 20/min（3 秒一个）足够保守。
-    limits: { weightPerMinute: 20, cost: () => 1 },
+    // 20/min（3 秒一个）足够保守。480 天≈320 个交易日，正好一页；十年只需 8 个窗口。
+    limits: { weightPerMinute: 20, cost: () => 1, maxWindowMs: 480 * 86_400_000 },
+    /*
+     * A 股日线：空窗口是确定没有交易（上市前、长假、停牌），不是缺口；上游从
+     * 首个可用 bar 开始返回，首根之前也确定没有数据。两条一起用，全市场十年的
+     * 上市前窗口才能收敛成 verified-empty。
+     */
+    emptyIsVerified: true,
+    startsAtFirstBar: true,
 
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const instruments = await fetchCatalog(http);
