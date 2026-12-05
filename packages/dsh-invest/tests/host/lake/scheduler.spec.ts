@@ -398,6 +398,36 @@ describe('lake scheduler', () => {
     expect((await readSettlements(root))?.items['in_1']).toBeDefined();
   });
 
+  it('head 配额给本轮优先级最高的 Intent，不被更老的排队任务均分', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest): Promise<BarPage> => barsBetween(request));
+    const many = Array.from({ length: 100 }, (_, index) => `S${String(index)}USDT`);
+    const oldest = Array.from({ length: 9 }, (_, index) => intent({
+      id: `in_old_${String(index)}`,
+      selector: { kind: 'list', symbols: [`OLD${String(index)}USDT`], frozen: true },
+      target: { kind: 'range', from: T0, to: T0 + DAY },
+      createdAt: T0 + 10 * DAY + index,
+    }));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(
+        ...oldest,
+        intent({
+          id: 'in_new',
+          selector: { kind: 'list', symbols: many, frozen: true },
+          target: { kind: 'range', from: T0, to: T0 + DAY },
+          createdAt: T0 + 90 * DAY,
+        }),
+      ),
+      { now: () => T0 + 100 * DAY, perTick: 50 },
+    );
+
+    await scheduler.tick();
+    const count = (symbol: string): number => fetchBars.mock.calls.filter((call) => call[0].symbol === symbol).length;
+    const newest = many.reduce((sum, symbol) => sum + count(symbol), 0);
+    expect(newest).toBeGreaterThanOrEqual(25);
+    expect(count('OLD0USDT')).toBeLessThanOrEqual(5);
+  });
+
   it('声明 emptyIsVerified 的稀疏市场：空窗口写 verified-empty 并结算', async () => {
     const fetchBars = vi.fn(async () => ({ records: [] }));
     const scheduler = schedulerOf(
