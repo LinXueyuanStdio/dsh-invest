@@ -8,6 +8,7 @@
  * @module dsh-invest-provider-yahoo/host/symbol
  */
 
+import { parseInstrument } from 'dsh-invest/identity';
 import type { YahooMarket } from '../shared/descriptor.ts';
 
 /** 美股符号：字母开头，允许数字、点、连字符。 */
@@ -44,8 +45,7 @@ function hkCodeOf(digits: string): string {
 export function yahooSymbolOf(market: YahooMarket, raw: string): string | undefined {
   const trimmed = raw.trim();
   if (trimmed === '') return undefined;
-  const colon = trimmed.indexOf(':');
-  const body = colon < 0 ? trimmed : trimmed.slice(colon + 1).trim();
+  const body = (parseInstrument(trimmed)?.symbol ?? trimmed).trim();
 
   if (market === 'us') {
     const text = body.toUpperCase();
