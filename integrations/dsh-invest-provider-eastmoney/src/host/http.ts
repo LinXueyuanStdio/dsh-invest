@@ -54,6 +54,15 @@ export async function getJson(
   if (response.status === 429) {
     throw new FeedError('rate-limited', `${what}被上游限速（HTTP 429）。`, { status: response.status });
   }
+  // 403 不是「参数错」：东财越线后就是用 403 把 IP 关在门外，与 429 同一类。
+  // 折成 `rate-limited` 才能让界面说「稍后重试」，而且不触发换镜像主机（同一张 IP）。
+  if (response.status === 403) {
+    throw new FeedError(
+      'rate-limited',
+      `${what}被上游拒绝（HTTP 403，多为风控/限流），稍后自动重试。`,
+      { status: response.status },
+    );
+  }
   if (response.status < 200 || response.status >= 300) {
     throw new FeedError('upstream-error', `${what}返回 HTTP ${response.status}。`, { status: response.status });
   }

@@ -183,10 +183,10 @@ describe('dataset 声明', () => {
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
-    expect(interval.get(HOT_STOCKS_DATASET)).toBe(5000);
+    expect(interval.get(HOT_STOCKS_DATASET)).toBe(10_000);
     expect(interval.get(BREADTH_DATASET)).toBe(30_000);
     expect(interval.get(MOVERS_DATASET)).toBe(30_000);
-    expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(5000);
+    expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(10_000);
     expect(interval.get(CALENDAR_DATASET)).toBe(60_000);
     expect(ttl.get(CALENDAR_DATASET)).toBe(60_000);
     expect(interval.get(MA_DATASET)).toBe(60_000);

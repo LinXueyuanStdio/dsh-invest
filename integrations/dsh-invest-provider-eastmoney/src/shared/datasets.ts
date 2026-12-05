@@ -31,11 +31,18 @@ export const DATASET_LIMIT_MIN = 1;
 /** 榜单最多 100 行：再多的榜单在卡片里也读不完，且更容易触发东财风控。 */
 export const DATASET_LIMIT_MAX = 100;
 
-/** 榜单的轮询下限；与核心的 5s 地板一致（不声明它也会被核心抬到地板）。 */
-export const DATASET_MIN_INTERVAL_MS = 5000;
+/**
+ * 榜单的轮询下限（10s）。
+ *
+ * 核心自己的地板是 5s，但一台主机的配额只有 0.8 发/秒（见 `host/pacing.ts`），
+ * 而这几张 5s 的榜单（热门股票、热门板块、涨停、主力资金、板块资金流）叠在一起
+ * 就吃掉了整份 push2 配额 —— 图表与自选在同一台主机上就只剩排队。榜单慢一倍
+ * 读起来没有区别（它本身就是十秒级的横截面），但配额的余量是留给交互式读取的。
+ */
+export const DATASET_MIN_INTERVAL_MS = 10_000;
 
-/** 读缓存 TTL；与轮询下限一致，同一秒内的多张卡只打一次上游。 */
-export const DATASET_CACHE_TTL_MS = 5000;
+/** 读缓存 TTL：与轮询下限同值，一个周期内的多张卡/多次订阅只打一次上游。 */
+export const DATASET_CACHE_TTL_MS = 10_000;
 
 /** 热门股票的一行。 */
 export interface HotStockRow {
