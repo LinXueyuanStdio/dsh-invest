@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { RecordsView, recordDateKey, type RecordFilters, type RecordKind } from '../src/RecordsView.tsx';
 import { HM } from './helpers.ts';
 import { flush, mount, sessionView, withManyFills, withManyOrders } from './helpers.ts';
@@ -174,4 +174,84 @@ it('没有记录时说还没有，而不是没有匹配', () => {
   );
   expect(shell.query('[data-record-empty]')?.textContent).toContain('还没有订单');
   expect(shell.query('[data-record-clear]')).toBeNull();
+});
+
+it('按本地日期把记录分组，并给当天笔数', () => {
+  const shell = mount(<Records kind="orders" view={withManyOrders(30, sessionView())} pageSize={40} />);
+  expect(shell.queryAll('[data-record-row]')).toHaveLength(30);
+  const days = shell.queryAll('[data-record-day]');
+  expect(days).toHaveLength(3);
+  expect(days[0]?.textContent).toContain(recordDateKey(new Date(2026, 10, 20, 12, 9, 0).getTime()));
+  expect(days[1]?.textContent).toContain(recordDateKey(new Date(2026, 10, 19, 12, 9, 0).getTime()));
+  expect(days[2]?.textContent).toContain(recordDateKey(new Date(2026, 10, 18, 12, 9, 0).getTime()));
+  for (const day of days) expect(day.textContent).toContain('10 笔');
+});
+
+it('搜索单号或标的只留匹配的记录', async () => {
+  const shell = mount(<Records kind="orders" view={withManyOrders(20, sessionView())} pageSize={40} />);
+  const input = shell.query('[data-record-search]') as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  await flush(() => {
+    setter.call(input, 'BTCUSDT');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(shell.queryAll('[data-record-row]')).toHaveLength(10);
+  for (const row of shell.queryAll('[data-record-row]')) expect(row.textContent).toContain('BTCUSDT');
+
+  await flush(() => {
+    setter.call(input, 'c019');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(shell.queryAll('[data-record-row]')).toHaveLength(1);
+  expect(shell.query('[data-record-row]')?.textContent).toContain('c019');
+});
+
+it('展开行显示完整字段并可复制单号', async () => {
+  const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+  const shell = mount(<Records kind="orders" view={withManyOrders(3, sessionView())} pageSize={10} />);
+  const first = shell.queryAll('[data-record-row]')[0]!;
+  expect(first.querySelector('[data-record-detail]')).toBeNull();
+  await flush(() => { (first.querySelector('[data-record-toggle]') as HTMLElement).click(); });
+  const detail = first.querySelector('[data-record-detail]');
+  expect(detail).not.toBeNull();
+  expect(detail?.textContent).toContain('c003');
+  expect(detail?.textContent).toContain('paper:binance:usdm · USDT');
+  expect(detail?.textContent).toContain('BTCUSDT');
+  await flush(() => { (detail?.querySelector('[data-record-copy]') as HTMLButtonElement).click(); });
+  expect(clipboard.writeText).toHaveBeenCalledWith('c003');
+  await flush(() => {});
+  expect(first.querySelector('[data-record-copy]')?.textContent).toContain('已复制');
+});
+
+it('空账户集合表示一条都不留，并给出账户范围的下一步', () => {
+  const shell = mount(<Records kind="orders" view={withManyOrders(5, sessionView())} pageSize={10} accounts={[]} />);
+  expect(shell.queryAll('[data-record-row]')).toHaveLength(0);
+  expect(shell.query('[data-record-empty]')?.textContent).toContain('当前账户范围没有订单');
+  expect(shell.query('[data-record-empty]')?.textContent).toContain('把账户选回来');
+});
+
+it('筛选菜单项带 menuitem 角色，宿主的键盘遍历能走', async () => {
+  const shell = mount(<Records kind="orders" view={withManyOrders(3, sessionView())} pageSize={10} />);
+  await flush(() => { (shell.query('[data-filter="side"]') as HTMLButtonElement).click(); });
+  const options = [...document.querySelectorAll('[data-filter-option]')];
+  expect(options.length).toBeGreaterThan(0);
+  for (const option of options) expect(option.getAttribute('role')).toBe('menuitem');
+});
+
+it('展示层收掉拖尾小数，但完整值仍在展开详情里', async () => {
+  const view = withManyOrders(1, sessionView());
+  const shell = mount(
+    <RecordsView
+      view={{ ...view, orders: [{ ...view.orders[0]!, qty: '0.001', price: '44483.225000000006' }] }}
+      kind="orders"
+      filters={{}}
+      onFilters={() => {}}
+      pageSize={10}
+    />,
+  );
+  expect(shell.text()).toContain('44,483.225');
+  expect(shell.text()).not.toContain('44483.225000000006');
+  await flush(() => { (shell.query('[data-record-toggle]') as HTMLElement).click(); });
+  expect(shell.query('[data-record-detail]')?.textContent).toContain('44,483.225');
 });

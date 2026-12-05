@@ -203,6 +203,85 @@ const ORDER_CARD_CSS = `
   outline: 2px solid var(--dsw-alias-state-business-primary, #2f6fed);
   outline-offset: 1px;
 }
+/* 历史页的紧凑两行卡：head 只留身份与状态，body 用一条报价/成交/账户/单号带。 */
+.dsh-invest-executor-order-card[data-compact="true"] { padding: 7px 9px 7px 13px; }
+.dsh-invest-executor-order-card[data-compact="true"] .dsh-invest-executor-order-rail { top: 6px; bottom: 6px; }
+.dsh-invest-executor-order-compact-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin-top: 4px;
+}
+.dsh-invest-executor-order-compact-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.dsh-invest-executor-order-compact-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  overflow: hidden;
+}
+.dsh-invest-executor-order-compact-amount {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, #101827);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-order-compact-fill {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #8794a6);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dsh-invest-executor-order-compact-notional {
+  flex: none;
+  color: var(--dsw-alias-label-secondary, #5d6673);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+.dsh-invest-executor-order-compact-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  margin-left: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, #8794a6);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-order-compact-id {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, #8794a6);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-order-track i { transition: none; }
 }
@@ -212,6 +291,13 @@ const ORDER_CARD_CSS = `
   .dsh-invest-executor-order-foot { flex-wrap: wrap; }
   .dsh-invest-executor-order-venue { margin-left: 0; order: 3; }
   .dsh-invest-executor-order-cancel { margin-left: auto; }
+}
+@container (max-width: 420px) {
+  .dsh-invest-executor-order-compact-body { flex-wrap: wrap; }
+  .dsh-invest-executor-order-compact-right { width: 100%; max-width: none; justify-content: flex-start; }
+  .dsh-invest-executor-order-compact-id { max-width: none; }
+  /* 窄栏先保住「数量 @ 价格」；名义金额在展开详情的「名义金额」一行。 */
+  .dsh-invest-executor-order-compact-notional { display: none; }
 }
 `;
 const injected = new WeakSet<Document>();

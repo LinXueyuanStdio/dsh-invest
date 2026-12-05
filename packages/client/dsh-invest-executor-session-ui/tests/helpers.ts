@@ -70,9 +70,9 @@ export function sessionView(): ExecutorSessionView {
       asOfSeq: 2, currency: 'mixed', equity: '233292', unrealizedPnl: '104.56', exposure: '3421',
       openOrders: 2, pendingApprovals: 1,
       byAccount: [
-        { executorId: HM, accountId: 'a1', currency: 'USDT', equity: '10842.20', unrealizedPnl: '12', exposure: '3421' },
-        { executorId: SPOT, accountId: 'a2', currency: 'USDT', equity: '12450', unrealizedPnl: '0', exposure: '0' },
-        { executorId: HK, accountId: 'a3', currency: 'HKD', equity: '42500', unrealizedPnl: '92.56', exposure: '38100' },
+        { executorId: HM, accountId: 'a1', mode: 'paper', currency: 'USDT', equity: '10842.20', unrealizedPnl: '12', exposure: '3421' },
+        { executorId: SPOT, accountId: 'a2', mode: 'live', currency: 'USDT', equity: '12450', unrealizedPnl: '0', exposure: '0' },
+        { executorId: HK, accountId: 'a3', mode: 'live', currency: 'HKD', equity: '42500', unrealizedPnl: '92.56', exposure: '38100' },
       ],
     },
     approvals,

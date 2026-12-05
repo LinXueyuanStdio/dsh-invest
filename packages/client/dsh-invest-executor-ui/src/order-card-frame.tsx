@@ -1,6 +1,7 @@
 import type { OrderCardUiProps } from './types.ts';
 import type { CSSProperties, ReactElement } from 'react';
 import { ensureOrderCardStyles } from './order-card-frame-styles.ts';
+import { formatNumberText } from './number-format.ts';
 
 export interface OrderCardVenue {
   readonly mark: string;
@@ -87,6 +88,76 @@ function timeText(time: number | undefined, locale: string): string | undefined 
   return new Intl.DateTimeFormat(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(time));
 }
 
+interface CompactCardInput {
+  readonly account: OrderCardUiProps['account'];
+  readonly copy: OrderCardCopy;
+  readonly fill: ReturnType<typeof fillOf>;
+  readonly locale: string;
+  readonly notional: string | undefined;
+  readonly order: OrderCardUiProps['order'];
+  readonly provider: string;
+  readonly side: 'buy' | 'sell' | 'unknown';
+  readonly time: string | undefined;
+  readonly venue: OrderCardVenue;
+}
+
+/**
+ * 订单历史的两行卡：head 只放标的/方向/状态，body 放报价、成交、账户与单号。
+ *
+ * 拖尾小数（如价格 44483.225000000006）在**展示**层收掉；完整值仍在
+ * `title` 里，展开历史行的详情面板可看。历史页只读，所以即使传了 onAction
+ * 也不画撤单。
+ */
+function compactCard(input: CompactCardInput): ReactElement {
+  const { account, copy, fill, locale, notional, order, provider, side, time, venue } = input;
+  const qty = formatNumberText(order.qty, locale);
+  const price = order.orderType === 'market'
+    ? copy.market
+    : order.price === '' ? '—' : formatNumberText(order.price, locale);
+  const accountLabel = account.label === '' ? account.accountId : account.label;
+  // 时间放最前：右侧被裁掉时先保住「什么时候」，账户/模式仍可在展开详情里看全。
+  // 模式在展开详情里；紧凑行把时间/账户/单号留在外面。
+  const meta = [time, accountLabel]
+    .filter((part): part is string => part !== undefined && part !== '')
+    .join(' · ');
+  return (
+    <article
+      className="dsh-invest-executor-order-card"
+      data-compact="true"
+      data-dock-order-row
+      data-executor-ui={provider}
+      data-executor-ui-slot="order"
+      data-order-side={side}
+      style={{ '--dsh-order-venue': venue.accent } as CSSProperties}
+    >
+      <span className="dsh-invest-executor-order-rail" aria-hidden="true" />
+      <header className="dsh-invest-executor-order-head dsh-invest-executor-order-compact-head">
+        <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
+        <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
+        <span className="dsh-invest-executor-order-side" data-side={side}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
+        <span className="dsh-invest-executor-order-status" data-order-status={order.status} data-tone={toneOf(order.status)}>
+          {copy.status[order.status] ?? order.status}
+        </span>
+      </header>
+      <div className="dsh-invest-executor-order-compact-body">
+        <span className="dsh-invest-executor-order-compact-left">
+          <span className="dsh-invest-executor-order-compact-amount" title={`${qty} @ ${price}`}>{qty} @ {price}</span>
+          {fill === undefined ? null : (
+            <span className="dsh-invest-executor-order-compact-fill" title={copy.filled}>
+              {formatNumberText(fill.filled, locale)} / {qty}
+            </span>
+          )}
+          {notional === undefined ? null : <span className="dsh-invest-executor-order-compact-notional">≈ {notional}</span>}
+        </span>
+        <span className="dsh-invest-executor-order-compact-right">
+          <span className="dsh-invest-executor-order-compact-meta" title={meta}>{meta}</span>
+          <span className="dsh-invest-executor-order-compact-id" title={order.clientOrderId}>{order.clientOrderId}</span>
+        </span>
+      </div>
+    </article>
+  );
+}
+
 /**
  * 订单卡的共享视觉骨架。
  *
@@ -94,7 +165,7 @@ function timeText(time: number | undefined, locale: string): string | undefined 
  * 像一张券商的委托回单；状态是方形印章，不是彩色 pill；底部细线收住单号、
  * 场馆/模式/时间与撤单。场馆 brand 只占 18px 的字母标记，不抢方向色。
  */
-export function OrderCardFrame({ t, executor, account, order, onAction, provider, venue }: OrderCardFrameProps): ReactElement {
+export function OrderCardFrame({ t, executor, account, order, onAction, variant, provider, venue }: OrderCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensureOrderCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
@@ -105,6 +176,11 @@ export function OrderCardFrame({ t, executor, account, order, onAction, provider
   const typeLabel = order.orderType === 'market' ? copy.market : order.orderType === 'limit' ? copy.limit : undefined;
   const priceValue = order.orderType === 'market' ? copy.market : order.price === '' ? '—' : `@ ${order.price}`;
   const modeLabel = copy.mode[order.mode] ?? order.mode;
+  if (variant === 'history') {
+    return compactCard({
+      account, copy, fill, locale, notional, order, provider, side, time, venue,
+    });
+  }
   return (
     <article
       className="dsh-invest-executor-order-card"

@@ -182,9 +182,9 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       })}
     />
   ) : activeView === 'history' ? (
-    <RecordsView t={t} view={view} kind="orders" filters={orderFilters} onFilters={setOrderFilters} visibleAccountIds={ui.selectedAccountIds} />
+    <RecordsView t={t} view={view} kind="orders" filters={orderFilters} onFilters={setOrderFilters} visibleAccountIds={ui.orderAccountIds} />
   ) : activeView === 'fills' ? (
-    <RecordsView t={t} view={view} kind="fills" filters={fillFilters} onFilters={setFillFilters} visibleAccountIds={ui.selectedAccountIds} />
+    <RecordsView t={t} view={view} kind="fills" filters={fillFilters} onFilters={setFillFilters} visibleAccountIds={ui.orderAccountIds} />
   ) : PluginTab === undefined ? (
     chat
   ) : (

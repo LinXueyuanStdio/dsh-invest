@@ -39,6 +39,22 @@ it('renders the order slip with side rail, quote block, status and cancel', () =
   expect(html).toContain('dsh-invest-executor-order-rail');
 });
 
+it('renders the history variant as a compact two-line card without a cancel action', () => {
+  const onAction = vi.fn();
+  const html = renderToStaticMarkup(
+    <OrderCardFrame t={undefined} executor={executor} account={account} order={order} venue={venue} provider="binance" variant="history" onAction={onAction} />,
+  );
+  expect(html).toContain('data-compact="true"');
+  expect(html).toContain('data-order-status="partial"');
+  expect(html).toContain('data-order-side="buy"');
+  expect(html).toContain('BTCUSDT');
+  expect(html).toContain('0.05 @ 68,420');
+  expect(html).toContain('0.02 / 0.05');
+  expect(html).toContain('Binance');
+  expect(html).toContain('c1');
+  expect(html).not.toContain('data-order-action="cancel"');
+});
+
 it('uses the English copy, a filled progress and no cancel without an action', () => {
   const t = Object.assign((key: string) => key, { locale: 'en' }) as Translate;
   const filled: OrderView = { ...order, status: 'filled', filledQty: '0.05', side: 'sell' };

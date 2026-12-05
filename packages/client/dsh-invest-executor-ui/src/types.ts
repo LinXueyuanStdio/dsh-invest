@@ -101,6 +101,12 @@ export interface OrderCardUiProps {
   readonly executor: ExecutorView;
   readonly account: AccountView;
   readonly order: OrderView;
+  /**
+   * `history` = 订单历史里的紧凑两行卡；缺省是 dock / 审批线程的完整委托回单。
+   *
+   * 只影响展示密度，不改变 `OrderView`；历史页是只读面，紧凑卡不画撤单。
+   */
+  readonly variant?: 'dock' | 'history';
   onAction?(intent: OrderIntent): void;
 }
 
