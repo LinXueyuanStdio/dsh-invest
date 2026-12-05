@@ -569,3 +569,15 @@ it('folds a tail from a checkpoint to the same snapshot as a cold fold', () => {
   const tail = projectExecutorSession(FULL_LOG.slice(cut), { initial: base });
   expect(tail).toEqual(projectExecutorSession(FULL_LOG));
 });
+
+it('keeps a liquidation order kind', () => {
+  const snapshot = projectExecutorSession([
+    CREATED,
+    STARTED,
+    ev(3, 'order/filled', {
+      clientOrderId: 'liq-1', status: 'filled', qty: 1, price: 50_000,
+      instrument: 'BTC/USDT:USDT', side: 'sell', source: 'external', kind: 'liquidation',
+    }),
+  ]);
+  expect(snapshot.orders['liq-1']?.kind).toBe('liquidation');
+});

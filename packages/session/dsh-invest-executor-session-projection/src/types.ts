@@ -23,7 +23,7 @@ export type OrderStatus =
   | 'adopted';
 
 export type Mode = 'paper' | 'live' | 'testnet' | 'backtest';
-export type OrderKind = 'standard' | 'protective';
+export type OrderKind = 'standard' | 'protective' | 'liquidation';
 export type OrderSide = 'buy' | 'sell';
 export type OrderType = 'market' | 'limit' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop';
 export type OrderSource = 'session' | 'external' | 'reconciled';

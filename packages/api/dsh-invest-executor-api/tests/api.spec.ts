@@ -320,6 +320,18 @@ it('成交带上标的与方向：成交自己没写标的时按订单补', () =
   expect(view.fills[0]).toMatchObject({ fillId: 'f1', instrument: 'BTC/USDT', side: 'buy', qty: '1' });
 });
 
+it('订单 kind 透传 liquidation', () => {
+  const view = viewOf([
+    ...BASE,
+    event(10, 'order/filled', {
+      clientOrderId: 'liq-1', status: 'filled', qty: 1, price: 50_000,
+      instrument: 'BTC/USDT:USDT', side: 'sell', source: 'external', kind: 'liquidation',
+      executorId: PERP, accountId: 'a-perp',
+    }),
+  ]);
+  expect(view.orders.find((order) => order.clientOrderId === 'liq-1')?.kind).toBe('liquidation');
+});
+
 it('多账户会话按账户读 book：一个账户的持仓不会被另一个顶掉', () => {
   const base = header();
   const two = {
