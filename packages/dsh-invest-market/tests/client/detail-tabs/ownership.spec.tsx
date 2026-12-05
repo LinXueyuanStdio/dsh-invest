@@ -51,7 +51,7 @@ function fakeData(payload: unknown) {
 function tab(data: InvestDataApi) {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(OwnershipTab, {
-    ctx: { target: { instrumentId: 'tencent:600519' } } as unknown as DetailContext,
+    ctx: { target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' } } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }

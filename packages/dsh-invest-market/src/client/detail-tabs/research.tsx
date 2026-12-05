@@ -10,7 +10,7 @@ import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
 import type { DetailTabDeps } from './types.ts';
-import { eastmoneyStockOf } from '../instrument-link.ts';
+import { aShareParamsOf } from '../instrument-link.ts';
 import type { StockResearchPayload } from '../market-data.ts';
 
 /** 有 ref 后的主体。 */
@@ -71,7 +71,7 @@ function ResearchBody(props: {
  */
 export function ResearchTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t } = useDetailLocale(props.deps.localeSource);
-  const stock = eastmoneyStockOf(props.ctx.target.instrumentId);
+  const stock = aShareParamsOf(props.ctx.target);
   if (stock === undefined) {
     return <p className="dsh-invest-market-empty">{t('research.notStock')}</p>;
   }

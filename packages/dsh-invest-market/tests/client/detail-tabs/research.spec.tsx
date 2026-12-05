@@ -39,7 +39,7 @@ function fakeData(payload: unknown) {
 function tab(data: InvestDataApi) {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(ResearchTab, {
-    ctx: { target: { instrumentId: 'tencent:600519' } } as unknown as DetailContext,
+    ctx: { target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' } } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }
@@ -53,7 +53,7 @@ describe('market:research', () => {
     mounted = mount(tab(fake.api));
     await settle();
     expect(fake.calls[0]?.id).toBe('eastmoney:stock-research');
-    expect(fake.calls[0]?.params).toMatchObject({ venue: 'eastmoney.sh.stock', ticker: '600519' });
+    expect(fake.calls[0]?.params).toMatchObject({ venue: 'tencent', ticker: '600519' });
     const link = mounted.query('a.dsh-invest-market-research-title') as HTMLAnchorElement | null;
     expect(link?.textContent).toBe('利润略超预期');
     expect(link?.getAttribute('href')).toBe('https://example.test/a');

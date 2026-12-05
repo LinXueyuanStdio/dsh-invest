@@ -104,7 +104,7 @@ describe('market:etf 模板', () => {
     expect(etf).toBeDefined();
     const ctx = {
       locale: 'en',
-      target: { instrumentId: 'tencent:sh510300', name: ROW.name },
+      target: { instrumentId: 'tencent:sh510300', venue: 'tencent', ticker: 'sh510300', name: ROW.name },
       symbols: [],
       quoteHint: { price: ROW.price, changePct: ROW.changePct },
       chrome: {},

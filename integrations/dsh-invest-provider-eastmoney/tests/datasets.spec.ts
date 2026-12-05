@@ -1712,13 +1712,22 @@ describe('个股所属板块', () => {
     });
   });
 
-  it('深市走 0. 前缀；未知 venue 是 bad-args', async () => {
+  it('深市走 0. 前缀；别的 venue 由东财自己按代码段认交易所', async () => {
     const fake = fakePort(() => ({ body: { rc: 0, data: { total: 0, diff: {} } } }));
     await read(providerOf(STOCK_SECTORS_DATASET), { venue: 'eastmoney.sz.stock', ticker: '000001' }, fake.port);
     expect(fake.urls[0]).toContain('secid=0.000001');
+
+    // 详情页的 target 是 `tencent:600519`：调用方不再需要先拼一个东财 venue。
+    await read(providerOf(STOCK_SECTORS_DATASET), { venue: 'tencent', ticker: '600519' }, fake.port);
+    expect(fake.urls[1]).toContain('secid=1.600519');
+    // 带交易所前缀的写法也认。
+    await read(providerOf(STOCK_SECTORS_DATASET), { venue: 'szse', ticker: 'sh600519' }, fake.port);
+    expect(fake.urls[2]).toContain('secid=1.600519');
+
+    // 不是 A 股代码就没有交易所轴，如实报 bad-args。
     await expect(read(
       providerOf(STOCK_SECTORS_DATASET),
-      { venue: 'tencent', ticker: '600519' },
+      { venue: 'tencent', ticker: 'AAPL' },
       fake.port,
     )).rejects.toMatchObject({ code: 'bad-args' });
   });

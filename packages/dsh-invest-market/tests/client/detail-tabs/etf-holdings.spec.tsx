@@ -40,20 +40,32 @@ function fakeData(payload: unknown) {
 function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(EtfHoldingsTab, {
-    ctx: { target: { instrumentId }, openSymbol: open } as unknown as DetailContext,
+    ctx: {
+      target: (() => {
+        const at = instrumentId.indexOf(':');
+        return { instrumentId, venue: at < 0 ? '' : instrumentId.slice(0, at), ticker: at < 0 ? instrumentId : instrumentId.slice(at + 1) };
+      })(),
+      openSymbol: open,
+    } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }
 
 describe('etfHoldingsOf', () => {
-  it('东财/交易所/ FMP 都能归一', () => {
-    expect(etfHoldingsOf('eastmoney.sh.etf:510050')).toMatchObject({ id: 'eastmoney:etf-holdings', ticker: '510050' });
-    expect(etfHoldingsOf('sse:510050')).toMatchObject({ id: 'eastmoney:etf-holdings', venue: 'eastmoney.sh.etf' });
-    // 行情页打开 ETF 详情用的是带市场前缀的腾讯 id；不带前缀也要继续认。
-    expect(etfHoldingsOf('tencent:sh510300')).toMatchObject({ id: 'eastmoney:etf-holdings', ticker: '510300', venue: 'eastmoney.sh.etf' });
-    expect(etfHoldingsOf('tencent:159919')).toMatchObject({ id: 'eastmoney:etf-holdings', ticker: '159919', venue: 'eastmoney.sz.etf' });
-    expect(etfHoldingsOf('fmp:SPY')).toEqual({ id: 'fmp:etf-holdings', ticker: 'SPY' });
-    expect(etfHoldingsOf('eastmoney.sh.stock:600519')).toBeUndefined();
+  it('只挑数据源，不改写 venue；股票不算 ETF', () => {
+    // venue 原样透传（数据集只认 6 位代码），不再拼 `eastmoney.*.etf`。
+    expect(etfHoldingsOf({ venue: 'eastmoney.sh.etf', ticker: '510050' }))
+      .toEqual({ id: 'eastmoney:etf-holdings', ticker: '510050', venue: 'eastmoney.sh.etf' });
+    expect(etfHoldingsOf({ venue: 'sse', ticker: '510050' }))
+      .toEqual({ id: 'eastmoney:etf-holdings', ticker: '510050', venue: 'sse' });
+    // 腾讯的 ETF 可以是带前缀的写法。
+    expect(etfHoldingsOf({ venue: 'tencent', ticker: 'sh510300' }))
+      .toEqual({ id: 'eastmoney:etf-holdings', ticker: '510300', venue: 'tencent' });
+    expect(etfHoldingsOf({ venue: 'tencent', ticker: '159919' }))
+      .toEqual({ id: 'eastmoney:etf-holdings', ticker: '159919', venue: 'tencent' });
+    expect(etfHoldingsOf({ venue: 'fmp', ticker: 'SPY' })).toEqual({ id: 'fmp:etf-holdings', ticker: 'SPY' });
+    expect(etfHoldingsOf({ venue: 'eastmoney.sh.stock', ticker: '600519' })).toBeUndefined();
+    expect(etfHoldingsOf({ venue: 'longbridge', ticker: '0700.HK' })).toBeUndefined();
   });
 });
 

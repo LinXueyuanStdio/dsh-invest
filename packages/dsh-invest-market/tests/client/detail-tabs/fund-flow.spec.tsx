@@ -39,7 +39,7 @@ function fakeData(payload: unknown) {
 function tab(data: InvestDataApi) {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(FundFlowTab, {
-    ctx: { target: { instrumentId: 'tencent:600519' }, openSymbol: vi.fn() } as unknown as DetailContext,
+    ctx: { target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' }, openSymbol: vi.fn() } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }
@@ -58,7 +58,7 @@ describe('market:fund-flow', () => {
     await settle();
     expect(fake.calls[0]).toEqual({
       id: 'eastmoney:stock-fund-flow',
-      params: { venue: 'eastmoney.sh.stock', ticker: '600519', days: 20 },
+      params: { venue: 'tencent', ticker: '600519', days: 20 },
     });
     expect(mounted.text()).toContain(DICT_EN['fundFlow.latest']);
     expect(mounted.text()).toContain('0.42%');

@@ -10,7 +10,7 @@ import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
 import type { DetailTabDeps } from './types.ts';
-import { eastmoneyStockOf } from '../instrument-link.ts';
+import { aShareParamsOf } from '../instrument-link.ts';
 import type { StockSectorsPayload } from '../market-data.ts';
 
 /**
@@ -70,7 +70,7 @@ function SectorsBody(props: {
  */
 export function SectorsTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t } = useDetailLocale(props.deps.localeSource);
-  const ref = eastmoneyStockOf(props.ctx.target.instrumentId);
+  const ref = aShareParamsOf(props.ctx.target);
   if (ref === undefined) {
     return <p className="dsh-invest-market-empty">{t('sectors.notStock')}</p>;
   }
