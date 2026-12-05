@@ -28,7 +28,7 @@ const ORDER_STATUSES = [
   'intent', 'ack', 'partial', 'filled', 'canceled', 'rejected', 'unknown', 'adopted',
 ] as const;
 const MODES = ['paper', 'live', 'testnet', 'backtest'] as const;
-const ORDER_KINDS = ['standard', 'protective'] as const;
+const ORDER_KINDS = ['standard', 'protective', 'liquidation'] as const;
 const ORDER_SIDES = ['buy', 'sell'] as const;
 const ORDER_TYPES = ['market', 'limit', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'] as const;
 const ORDER_SOURCES = ['session', 'external', 'reconciled'] as const;

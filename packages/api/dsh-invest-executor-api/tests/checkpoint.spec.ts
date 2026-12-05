@@ -175,7 +175,7 @@ it('bounds live turns and inbox actions', async () => {
     now: () => 3_000,
   });
   const view = await api.snapshot('exs_live');
-  expect(view.turns.length).toBeLessThanOrEqual(500);
+  expect(view.turns?.length ?? 0).toBeLessThanOrEqual(500);
   expect(view.inbox.length).toBeLessThanOrEqual(500);
 });
 

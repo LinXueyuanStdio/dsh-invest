@@ -6,7 +6,7 @@ import type {
   ExecutorEvent,
   ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
-import type { ExecutorSessionSnapshot } from 'dsh-invest-executor-session-projection';
+import type { ExecutorSessionSnapshot, OrderKind } from 'dsh-invest-executor-session-projection';
 import { actionFactsOf, type ActionFact } from './action-facts.ts';
 import { EMPTY_SCHEDULER, schedulerFactsOf, schedulerStateOf, type SchedulerState } from './scheduler-facts.ts';
 
@@ -100,6 +100,7 @@ export interface OrderView {
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
   readonly orderType?: string;
+  readonly kind?: OrderKind;
   readonly reduceOnly?: boolean;
   readonly leverage?: number;
   readonly time?: number;
@@ -703,6 +704,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
       ...(order.side === undefined ? {} : { side: order.side }),
       ...(order.orderType === undefined ? {} : { orderType: order.orderType }),
+      ...(order.kind === undefined ? {} : { kind: order.kind }),
       ...(order.reduceOnly === undefined ? {} : { reduceOnly: order.reduceOnly }),
       ...(order.leverage === undefined ? {} : { leverage: order.leverage }),
       ...(order.source === undefined ? {} : { source: order.source }),
