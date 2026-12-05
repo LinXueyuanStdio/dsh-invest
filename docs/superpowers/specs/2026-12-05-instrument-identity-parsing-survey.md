@@ -220,3 +220,34 @@ grep -rn "parseInstrumentRef\|splitTickerMarket\|marketOfKey\|parseExecutorId" \
    `Instrument.listings`（`shared/market/ids.ts:125-171` 设计已有、运行期未用）。
 8. **S8 静态门禁**：等 1–4 落地后，给 `tests/build` 加一条「核心包外出现
    `indexOf(':')` / `split(':')` 的目标必须白名单」的检查。
+
+### 第二轮进展
+
+已修：
+
+| 切片 | 内容 | 提交 |
+|---|---|---|
+| P1 #9/#10/#11 | 目录 `resolveHistoryRef(ref, vela)` + `historyOf` 共用；router 结构化分支不再拼串，串入口只解析一次 | `d4ba50858` |
+| P1 #12 | `declaredMarketsOf(venue)` 收进 `host/feed/venues.ts`，Router/目录/Hub 共用 | `a2fadc354` |
+| P1 #14（部分） | Hub 与 `marketOfRead` 改用 `splitTickerMarket`，不再 `startsWith` 比对市场前缀 | `a2fadc354` |
+| P2 #37 补 | 币安 paper 的 venue 段、东财分时 ticker 改用规范解析器 | `de266b1df` |
+| P2 #26 | 资产页不再按长度为键切片取 ticker（不发 `ticker`，由宿主归一时拆一次） | 见下一提交 |
+| S8 | 静态门禁：integration 包出现 `instrumentId.indexOf/split` 即失败（无白名单） | `de266b1df` |
+
+**对 §5 的修订**：`ChartInstrument.base/quote` 不再需要 —— 票据改为按执行器
+自报的 instrument 清单归一匹配（`8c77638eb`），base/quote 的用途只剩表头展示，
+不值得为一个展示字段扩身份契约。`MarketApi` 只加了 `market`（family/contract
+在 `book` 上本来就有）。
+
+仍待处理（按价值排序）：
+
+1. **`OrderIntent` 的结构化标的**：`order.place` 的动作参数仍是 `instrument`
+   串，票据只提交串。要做需要同时改动作 schema、票据 wire 与各 paper 适配器
+   （它们目前各自 `parseInstrumentRef` 一次）。先改这里，再删适配器里的解析。
+2. **目录 `listings`**：跨 venue 映射（`market/home` 的号段表、`crypto-tab` 拼
+   `binance:${symbol}USDT`）仍靠猜。需要目录侧给出「同一实体的各市场代码」。
+3. **湖**：`seriesId`（5 段）与 `instrumentKeyOf`（3 段）两套冒号身份；
+   `seriesKeyOf` 的 `parseSeriesId` 兜底待身份列回填完成后删除。
+4. **子插件遗留**：`watchlist` 的 `positions.ts` / `host/actions.ts` /
+   `host/dynamic.ts` 各有一处 `instrumentId` 拆分（子插件不能 value-import 核心，
+   等 1/2 落地后由核心投影带结构）。
