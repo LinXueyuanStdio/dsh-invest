@@ -3,6 +3,8 @@
  * @module dsh-invest/shared/trading/types
  */
 
+import { parseInstrumentRef } from '../invest/identity.ts';
+
 /** 执行模式。 */
 export type ExecutionMode = 'paper' | 'testnet' | 'live';
 
@@ -489,10 +491,16 @@ export function orderEntryTypeOf(intent: OrderIntent): OrderEntryType {
   return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
 }
 
-/** 比较用的标的键：去掉 venue 段与分隔符，统一大写。 */
+/**
+ * 比较用的标的键：只取 ticker，去掉分隔符并统一大写。
+ *
+ * 用规范解析器取 ticker，不按第一个冒号切 —— 四段 id（`BINANCE:linear-usdt:
+ * BTC/USDT:USDT`）按冒号切会把市场段并进键里，同一只票就再也对不上持仓。
+ * @param instrumentId - 交易面标的串。
+ * @returns 归一后的比较键。
+ */
 export function instrumentKeyOf(instrumentId: string): string {
-  const at = instrumentId.indexOf(':');
-  const ticker = at < 0 ? instrumentId : instrumentId.slice(at + 1);
+  const ticker = parseInstrumentRef(instrumentId)?.ticker ?? instrumentId;
   return ticker.replace(/[^a-z0-9]/gi, '').toUpperCase();
 }
 

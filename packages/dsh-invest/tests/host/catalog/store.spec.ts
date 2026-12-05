@@ -41,12 +41,28 @@ function row(ticker: string, patch: Partial<CatalogRow> = {}): CatalogRow {
   };
 }
 
+/**
+ * 测试里的 slot 声明表：生产里由目录注册表提供，`schedule` 补占位行要用它。
+ * 这里是**测试夹具**，不是生产代码的第二套解析。
+ */
+function slotDeclOf(slot: string): { venue: string; market: string } {
+  const at = slot.indexOf(':');
+  return { venue: slot.slice(0, at), market: slot.slice(at + 1) };
+}
+
 function makeStore(): { store: CatalogStore; file: string; archive: string } {
   const dir = mkdtempSync(join(tmpdir(), 'catalog-store-'));
   dirs.push(dir);
   const file = join(dir, 'catalog.sqlite');
   const archive = join(dir, 'catalog-archive.sqlite');
-  return { store: createCatalogStore({ file, archiveFile: archive, now: () => clock, warn: () => {} }), file, archive };
+  const store = createCatalogStore({ file, archiveFile: archive, now: () => clock, warn: () => {} });
+  const schedule = store.schedule.bind(store);
+  // 没有显式身份时按夹具的 slot 表补齐，保持用例只关心排期本身。
+  const wrapped: CatalogStore = {
+    ...store,
+    schedule: (slot, next, identity) => schedule(slot, next, identity ?? slotDeclOf(slot)),
+  };
+  return { store: wrapped, file, archive };
 }
 
 async function seed(store: CatalogStore, rows: readonly CatalogRow[], at: number): Promise<number> {
@@ -303,7 +319,7 @@ describe('catalog failure history', () => {
     `);
     legacy.close();
     const store = createCatalogStore({ file, archiveFile: archive, now: () => clock, warn: () => {} });
-    store.schedule('sse:etf', { state: 'failed', nextRefreshAt: 5_000, failures: 2 });
+    store.schedule('sse:etf', { state: 'failed', nextRefreshAt: 5_000, failures: 2 }, { venue: 'sse', market: 'etf' });
     expect(store.slot('sse:etf')?.failures).toBe(2);
     store.close();
   });

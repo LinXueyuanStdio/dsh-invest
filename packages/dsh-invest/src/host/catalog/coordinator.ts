@@ -170,13 +170,14 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     const failures = (options.store.slot(slot)?.failures ?? 0) + 1;
     const blocked = isCatalogBlockingError(code);
     const retryAt = blocked ? null : now() + retryDelayMs({ failures, code });
+    const decl = options.registry.slot(slot);
     options.store.schedule(slot, {
       state: 'failed',
       nextRefreshAt: retryAt,
       error: { code, message, at: now() },
       failures,
       blocked,
-    });
+    }, decl === undefined ? undefined : { venue: decl.venue, market: decl.market });
     return retryAt;
   };
 
@@ -278,8 +279,13 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
        * 不能让它留在 due 队头每秒重试。
        */
       const retryAt = Math.max(now() + 1_000, options.store.leaseExpiry(slot) ?? now() + CLAIM_RETRY_MS);
+      const owner = options.registry.slot(slot);
       try {
-        options.store.schedule(slot, { nextRefreshAt: retryAt });
+        options.store.schedule(
+          slot,
+          { nextRefreshAt: retryAt },
+          owner === undefined ? undefined : { venue: owner.venue, market: owner.market },
+        );
       } catch {
         // 写不进去就靠下一轮；至少本次先结算等待者。
       }
@@ -420,7 +426,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         hardDeadlineAt: next === undefined ? null : next + decl.retention.hardTtlMs,
         failures: 0,
         blocked: false,
-      });
+      }, { venue: decl.venue, market: decl.market });
       const snapshot = options.store.snapshot(slot);
       publish({
         type: 'slot', slot, state: prepared.missing.length > 0 ? 'degraded' : 'active',

@@ -33,7 +33,6 @@
  * @module dsh-invest
  */
 
-import { parseInstrumentRef } from './shared/invest/identity.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
@@ -4829,20 +4828,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       bars: async (target, workspace) => {
         const scope = workspace === undefined ? { kind: 'global' as const } : { kind: 'workspace' as const, workspace };
         /*
-         * K 线聚合这条链路只拿到 instrumentId(它没有自选文档),在这里拆一次;
-         * 自选报价的 quote() 不再做这件事。
+         * `TickerTarget` 已经带 venue/ticker/family；链路上唯一缺的是市场键（它
+         * 不进 instrumentId 也能从 target 的 venue 表问到）。不再拆 instrumentId。
          */
-        const parts = parseInstrumentRef(String(target.instrumentId));
-        if (parts === undefined) return undefined;
+        const market = investRuntime.venueObjects().find((one) => one.id === target.venue)?.marketOf?.(target.ticker);
         let quote;
         try {
           quote = (await barQuotes.quote({
             scope,
             targets: [{
               instrumentId: target.instrumentId as never,
-              venue: parts.venue,
-              ticker: parts.ticker.toUpperCase(),
-              ...(parts.market === undefined ? {} : { market: parts.market }),
+              venue: target.venue,
+              ticker: target.ticker.toUpperCase(),
+              ...(market === undefined ? {} : { market }),
             }],
           }))[0];
         } catch {
