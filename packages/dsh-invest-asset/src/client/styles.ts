@@ -126,6 +126,15 @@ export const ASSET_CSS = `
   overflow-wrap: anywhere;
 }
 
+/* 「强制接管会做什么」是次要说明：排在情况说明之后，颜色压一档。 */
+.dsh-invest-asset-live-hint {
+  margin: 8px 0 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 @media (hover: hover) {
   .dsh-invest-asset-live-button:hover:not(:disabled) {
     color: var(--asset-text);

@@ -16,8 +16,12 @@ import type { Translate } from '../i18n.ts';
 
 /** 弹窗入参。 */
 export interface LiveErrorDialogProps {
-  /** 失败说明；`undefined` 时整只弹窗不渲染。 */
+  /** 弹窗标题；缺省是通用的「打开实盘失败」。 */
+  readonly title?: string;
+  /** 情况说明（谁占着、进程是多少）；`undefined` 时整只弹窗不渲染。 */
   readonly message?: string;
+  /** 强制接管会做什么；只在可接管时出现，排在情况说明之后。 */
+  readonly forceHint?: string;
   /**
    * 锁被另一个本机 DSH 实例持有。为真时给「强制接管」而不是「重试」：
    * 重试只会撞同一把锁，接管才会请对方先放手。
@@ -37,16 +41,24 @@ export interface LiveErrorDialogProps {
  * @param props - 见 {@link LiveErrorDialogProps}。
  * @returns 弹窗；没有失败时为 null。
  */
-export function LiveErrorDialog({ message, forceable = false, t, onClose, onRetry, onForce }: LiveErrorDialogProps): ReactElement | null {
+export function LiveErrorDialog({
+  title,
+  message,
+  forceHint,
+  forceable = false,
+  t,
+  onClose,
+  onRetry,
+  onForce,
+}: LiveErrorDialogProps): ReactElement | null {
   if (message === undefined) return null;
   const canForce = forceable && onForce !== undefined;
   return (
     <Modal
       open
       onClose={onClose}
-      title={t('asset.live.failed')}
+      title={title ?? t('asset.live.failed')}
       closeLabel={t('asset.live.dismiss')}
-      {...(canForce ? { description: t('asset.live.forceHint') } : {})}
       footer={(
         <>
           <Button variant="outline" size="md" onClick={onClose}>{t('asset.live.dismiss')}</Button>
@@ -57,6 +69,9 @@ export function LiveErrorDialog({ message, forceable = false, t, onClose, onRetr
       )}
     >
       <p className="dsh-invest-asset-live-error-text">{message}</p>
+      {canForce && forceHint !== undefined ? (
+        <p className="dsh-invest-asset-live-hint">{forceHint}</p>
+      ) : null}
     </Modal>
   );
 }

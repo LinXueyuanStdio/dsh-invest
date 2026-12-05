@@ -71,7 +71,7 @@ function liveFailureText(t: Translate, result: {
   readonly reason?: LiveSessionTakeoverReason;
   readonly detail?: string;
 }): string {
-  const owner = result.owner === undefined ? undefined : `${result.owner.host}:${result.owner.pid}`;
+  const owner = result.owner;
   switch (result.code) {
     case 'no-live-accounts':
       return t('asset.live.noAccounts');
@@ -80,14 +80,31 @@ function liveFailureText(t: Translate, result: {
     case 'live-session-terminal':
       return t('asset.live.terminal');
     case 'live-session-locked':
-      return owner === undefined ? result.message : t('asset.live.locked', { owner });
+      if (owner === undefined) return result.message;
+      return owner.local
+        ? t('asset.live.lockedLocal', { pid: owner.pid })
+        : t('asset.live.lockedRemote', { host: owner.host, pid: owner.pid });
     case 'live-session-takeover-unavailable':
-      if (result.reason === 'no-owner') return t('asset.live.takeoverNoOwner');
-      if (result.reason === 'no-endpoint' && owner !== undefined) return t('asset.live.takeoverNoEndpoint', { owner });
-      if (result.reason === 'remote' && owner !== undefined) return t('asset.live.takeoverRemote', { owner });
-      if (result.reason === 'release-failed' && owner !== undefined) return t('asset.live.takeoverReleaseFailed', { owner });
-      if (result.reason === 'link-failed') return t('asset.live.takeoverLinkFailed', { detail: result.detail ?? result.message });
-      return result.message;
+      switch (result.reason) {
+        case 'no-owner':
+          return t('asset.live.takeoverNoOwner');
+        case 'no-endpoint':
+          return owner === undefined
+            ? t('asset.live.takeoverNoOwner')
+            : t('asset.live.takeoverNoEndpoint', { pid: owner.pid });
+        case 'remote':
+          return owner === undefined
+            ? t('asset.live.takeoverNoOwner')
+            : t('asset.live.takeoverRemote', { host: owner.host, pid: owner.pid });
+        case 'release-failed':
+          return owner === undefined
+            ? t('asset.live.takeoverNoOwner')
+            : t('asset.live.takeoverReleaseFailed', { pid: owner.pid });
+        case 'link-failed':
+          return t('asset.live.takeoverLinkFailed', { detail: result.detail ?? result.message });
+        default:
+          return result.message;
+      }
     default:
       return result.message;
   }
@@ -480,7 +497,9 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     busy: boolean;
     error?: string;
     errorFrom?: 'read' | 'open';
-    /** 这次失败是「锁在另一个 DSH 实例手里」：可以强制接管。 */
+    /** 这次失败是「锁在另一个 DSH 实例手里」。 */
+    locked?: boolean;
+    /** 持锁实例就在本机：可以强制接管。 */
     forceable?: boolean;
   }>({
     running: false,
@@ -610,6 +629,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       busy: true,
       error: undefined,
       errorFrom: undefined,
+      locked: undefined,
       forceable: undefined,
     }));
     void api.open(props.sessionId, { force }).then((result) => {
@@ -624,15 +644,16 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         busy: false,
         error: message,
         errorFrom: 'open',
-        // 只有「锁被另一个实例持有」能强制接管；其它失败强制也没用。
-        ...(result.code === 'live-session-locked' ? { forceable: true } : {}),
+        ...(result.code === 'live-session-locked' ? { locked: true } : {}),
+        // 只有锁在**本机**的另一个实例手里时才能强制接管；远端实例请求不到。
+        ...(result.code === 'live-session-locked' && result.owner?.local === true ? { forceable: true } : {}),
       });
       if (result.retryable) setLiveAttempt((value) => value + 1);
     });
   };
 
   const closeLiveError = useCallback((): void => {
-    setLive((prev) => ({ ...prev, error: undefined, errorFrom: undefined, forceable: undefined }));
+    setLive((prev) => ({ ...prev, error: undefined, errorFrom: undefined, locked: undefined, forceable: undefined }));
   }, []);
 
   const chooseSlice = (next: AssetSlice): void => {
@@ -853,7 +874,11 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       </div>
 
       <LiveErrorDialog
+        title={live.errorFrom === 'open' && live.locked === true
+          ? t('asset.live.lockedTitle')
+          : t('asset.live.failed')}
         message={live.errorFrom === 'open' ? live.error : undefined}
+        forceHint={live.errorFrom === 'open' && live.forceable === true ? t('asset.live.forceHint') : undefined}
         forceable={live.errorFrom === 'open' && live.forceable === true}
         t={t}
         onClose={closeLiveError}

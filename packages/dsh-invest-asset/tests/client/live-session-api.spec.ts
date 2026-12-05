@@ -90,7 +90,7 @@ describe('实盘会话面', () => {
       payload: {
         code: 'live-session-locked',
         message: '兜底',
-        owner: { host: 'other-host', pid: 42 },
+        owner: { host: 'other-host', pid: 42, local: true },
       },
     });
     await expect(createLiveSessionApi({ fetcher: locked.fetcher }).open('agent_1')).resolves.toEqual({
@@ -98,7 +98,7 @@ describe('实盘会话面', () => {
       code: 'live-session-locked',
       message: '兜底',
       retryable: false,
-      owner: { host: 'other-host', pid: 42 },
+      owner: { host: 'other-host', pid: 42, local: true },
     });
 
     const failed = recorder({
@@ -107,14 +107,14 @@ describe('实盘会话面', () => {
       payload: {
         code: 'live-session-takeover-unavailable',
         message: '兜底',
-        owner: { host: 'other-host', pid: 42 },
+        owner: { host: 'other-host', pid: 42, local: true },
         reason: 'link-failed',
         detail: 'duplicate: busy',
       },
     });
     await expect(createLiveSessionApi({ fetcher: failed.fetcher }).open('agent_1', { force: true })).resolves.toMatchObject({
       ok: false,
-      owner: { host: 'other-host', pid: 42 },
+      owner: { host: 'other-host', pid: 42, local: true },
       reason: 'link-failed',
       detail: 'duplicate: busy',
     });

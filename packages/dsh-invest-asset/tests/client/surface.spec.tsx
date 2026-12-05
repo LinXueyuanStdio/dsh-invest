@@ -1047,7 +1047,7 @@ describe('实盘入口', () => {
             code: 'live-session-locked',
             message: '服务端中文兜底，界面不该直接显示它。',
             retryable: false,
-            owner: { host: 'other-host', pid: 123 },
+            owner: { host: 'this-host', pid: 123, local: true },
           };
       },
     };
@@ -1067,8 +1067,10 @@ describe('实盘入口', () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain(DICT_EN['asset.live.force']);
     expect(dialog?.textContent).toContain(DICT_EN['asset.live.forceHint']);
-    // 正文按当前语言（测试默认 en）组织，不直接显示服务端的中文兜底。
-    expect(dialog?.textContent).toContain('The live session is held by other-host:123.');
+    // 先说明情况（含 pid），再说明接管会做什么；不直接显示服务端的中文兜底。
+    expect(dialog?.textContent).toContain(DICT_EN['asset.live.lockedTitle']);
+    expect(dialog?.textContent).toContain('Another DSH instance on this machine (process 123) is running it.');
+    expect(dialog?.textContent).toContain(DICT_EN['asset.live.forceHint']);
     expect(dialog?.textContent).not.toContain('服务端中文兜底');
     // 锁冲突不画重试：重试还是同一把锁。
     expect([...dialog?.querySelectorAll('button') ?? []].some((one) => one.textContent === DICT_EN['asset.retry'])).toBe(false);
