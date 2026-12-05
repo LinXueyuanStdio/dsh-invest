@@ -527,6 +527,7 @@ export const DICT_EN = {
   'executor.chat.foldCategory.system': 'System',
   'executor.chat.foldCategory.executor': 'Executor',
   'executor.chat.foldCategory.error': 'Error',
+  'executor.chat.foldCategory.reconcile': 'Reconcile',
   'executor.chat.turnNav.aria': 'Turn navigation',
   'executor.chat.turnNav.jump': 'Jump to turn {turn}',
   'executor.chat.turnNav.turn': 'Turn {turn}',

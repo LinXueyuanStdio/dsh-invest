@@ -539,6 +539,7 @@ export const DICT_ZH = {
   'executor.chat.foldCategory.system': '系统',
   'executor.chat.foldCategory.executor': '执行器',
   'executor.chat.foldCategory.error': '错误',
+  'executor.chat.foldCategory.reconcile': '对账',
   'executor.chat.turnNav.aria': '轮次导航',
   'executor.chat.turnNav.jump': '跳到第 {turn} 轮',
   'executor.chat.turnNav.turn': '第 {turn} 轮',
