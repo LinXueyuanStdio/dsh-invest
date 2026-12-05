@@ -347,4 +347,6 @@ JSDoc：*the callback is unloaded and re-run whenever a required service changes
 | C-5 | 工作区头编码补测试 | 新增 `live-session-api.spec.ts` 三条 |
 
 修复后 `packages/dsh-invest-asset` 的 `check:all`（build / typecheck / verify / verify:plugin /
-test）通过；`e2e/packages/asset` 未在本轮跑（无真实宿主与凭据）。
+test）通过。`e2e/packages/asset` 也在真实 DSH 上跑过一遍（9 条）：6 条直接通过；
+`04-provider-positions` 的断言停在 provider 卡改千分位之前（已顺手对齐，复跑通过）；
+`08-live-global` 在整包里因前一个用例留下的账户快照失败、单跑两条全过 —— 都与本轮改动无关。

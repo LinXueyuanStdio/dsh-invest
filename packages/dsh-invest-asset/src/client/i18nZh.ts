@@ -20,7 +20,7 @@ export const DICT_ZH = {
   'asset.updated': '更新于 {time}',
   'asset.neverUpdated': '尚未读取',
   'asset.subscriptionUnavailable': '资产订阅不可用。',
-  'asset.timeout': '宿主没有回应，稍后自动重试。',
+  'asset.timeout': '宿主没有回应，可以重试。',
   'asset.quotes.stopped': '现价已停，持仓按账本价格显示。',
   'asset.notify.refreshed': '资产已刷新。',
 
