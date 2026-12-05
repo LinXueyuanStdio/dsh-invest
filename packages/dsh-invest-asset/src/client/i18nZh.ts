@@ -100,8 +100,9 @@ export const DICT_ZH = {
   'asset.live.noAccounts': '没有已连接的 live 交易所。',
   'asset.live.busy': '有 live 账户正被其他会话使用。',
   'asset.live.terminal': '实盘会话不在运行状态。',
+  'asset.live.failed': '打开实盘失败',
+  'asset.live.dismiss': '关闭',
   'asset.live.readFailed': '读取实盘状态失败。',
-  'asset.live.failedDetail': '打开实盘失败：{message}',
 
   'asset.failures.title': '组合读取失败',
   'asset.error.title': '读取资产失败',

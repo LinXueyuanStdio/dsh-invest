@@ -101,8 +101,9 @@ export const DICT_EN = {
   'asset.live.noAccounts': 'No live exchange is connected.',
   'asset.live.busy': 'A live account is in use by another session.',
   'asset.live.terminal': 'The live session is not running.',
+  'asset.live.failed': 'Failed to open the live session',
+  'asset.live.dismiss': 'Close',
   'asset.live.readFailed': 'Failed to read the live session status.',
-  'asset.live.failedDetail': 'Failed to open the live session: {message}',
 
   'asset.failures.title': 'Portfolio read failed',
   'asset.error.title': 'Failed to read assets',

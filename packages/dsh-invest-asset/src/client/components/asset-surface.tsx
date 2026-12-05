@@ -50,6 +50,7 @@ import { useAssetSettings, type AssetSettingsStore } from '../settings.ts';
 import { observePanelVisibility } from '../visibility.ts';
 import { AssetBook } from './book.tsx';
 import { AssetHero } from './hero.tsx';
+import { LiveErrorDialog } from './live-error-dialog.tsx';
 import { EmptyBlock } from './shared.tsx';
 import { ErrorBanner, FailureList, Reconciliation, RECON_TTL_MS } from './warnings.tsx';
 
@@ -570,22 +571,25 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         props.onOpenExecutorSession?.();
         return;
       }
-      const key = result.code === 'no-live-accounts'
-        ? 'asset.live.noAccounts'
+      /*
+       * 已知码给一句人话；其余把宿主/服务端的原文带出来（例如锁的持有者）。
+       * 弹窗的标题已经说明「打开失败」，这里只留失败本身。
+       */
+      const message = result.code === 'no-live-accounts'
+        ? tRef.current('asset.live.noAccounts')
         : result.code === 'live-account-busy'
-          ? 'asset.live.busy'
+          ? tRef.current('asset.live.busy')
           : result.code === 'live-session-terminal'
-            ? 'asset.live.terminal'
-            : 'asset.live.failedDetail';
-      setLive({
-        running: false,
-        busy: false,
-        error: tRef.current(key, { message: result.message }),
-        errorFrom: 'open',
-      });
+            ? tRef.current('asset.live.terminal')
+            : result.message;
+      setLive({ running: false, busy: false, error: message, errorFrom: 'open' });
       if (result.retryable) setLiveAttempt((value) => value + 1);
     });
   };
+
+  const closeLiveError = useCallback((): void => {
+    setLive((prev) => ({ ...prev, error: undefined, errorFrom: undefined }));
+  }, []);
 
   const chooseSlice = (next: AssetSlice): void => {
     sliceTouched.current = true;
@@ -765,7 +769,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         {tab('strategy')}
       </div>
 
-      {live.error === undefined ? null : (
+      {live.error === undefined || live.errorFrom === 'open' ? null : (
         <div className="dsh-invest-asset-note" role="status" data-testid="asset-live-error">{live.error}</div>
       )}
 
@@ -803,6 +807,13 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         )}
         {body}
       </div>
+
+      <LiveErrorDialog
+        message={live.errorFrom === 'open' ? live.error : undefined}
+        t={t}
+        onClose={closeLiveError}
+        onRetry={openLive}
+      />
     </div>
   );
 }

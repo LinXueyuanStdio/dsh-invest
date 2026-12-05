@@ -113,6 +113,19 @@ export const ASSET_CSS = `
   opacity: 0.55;
 }
 
+/*
+ * 弹窗正文:服务端原文可能很长(含 host:pid),必须可折行。
+ * 弹窗 portal 到 body,不在资产页根节点里,本页的 --asset-* 够不到这里,
+ * 所以直接用宿主令牌。
+ */
+.dsh-invest-asset-live-error-text {
+  margin: 0;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 @media (hover: hover) {
   .dsh-invest-asset-live-button:hover:not(:disabled) {
     color: var(--asset-text);

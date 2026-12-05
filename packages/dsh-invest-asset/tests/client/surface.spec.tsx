@@ -954,7 +954,7 @@ describe('实盘入口', () => {
     view.unmount();
   });
 
-  it('没有 live 连接时把错误码落成可断言的说明', async () => {
+  it('没有 live 连接时用宿主弹窗说明', async () => {
     const live: LiveSessionApi = {
       read: async () => ({ running: false }),
       open: async () => ({ ok: false, code: 'no-live-accounts', message: 'none', retryable: false }),
@@ -968,23 +968,31 @@ describe('实盘入口', () => {
     }));
     await settle();
     await flush(() => { (view.query('.dsh-invest-asset-live-button') as HTMLElement | null)?.click(); });
-    expect(view.text()).toContain(DICT_EN['asset.live.noAccounts']);
+    await settle();
+    // 弹窗 portal 到 body，不在页面容器里。
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(DICT_EN['asset.live.failed']);
+    expect(dialog?.textContent).toContain(DICT_EN['asset.live.noAccounts']);
+    expect(view.query('[data-testid="asset-live-error"]')).toBeNull();
     view.unmount();
   });
 
   /*
-   * 打开失败是用户刚做的那一下的结果：紧随其后的状态重读（可重试失败会触发一次）
-   * 成功，不能把唯一的那句说明抹掉 —— 否则按钮回到可点状态、页面没开、也没有任何
-   * 解释，看起来就像「点了没反应」。
+   * 打开失败是用户刚做的那一下的结果：它落在宿主弹窗里（带服务端原文与重试），
+   * 状态行不会——紧随其后的状态重读会把批注刷掉，用户看到的就是「点了没反应」。
    */
-  it('打开失败的服务端说明留到下一次点击', async () => {
+  it('打开失败用宿主弹窗给出服务端原文，重读状态不会收掉它', async () => {
     let reads = 0;
+    let opens = 0;
     const live: LiveSessionApi = {
       read: async () => {
         reads += 1;
         return { running: true };
       },
-      open: async () => ({ ok: false, code: 'duplicate', message: 'session is locked by other-host:1', retryable: true }),
+      open: async () => {
+        opens += 1;
+        return { ok: false, code: 'duplicate', message: 'session is locked by other-host:1', retryable: true };
+      },
     };
     const view = mount(createElement(AssetSurface, {
       localeSource: createLocaleSource(),
@@ -997,12 +1005,28 @@ describe('实盘入口', () => {
     const before = reads;
     await flush(() => { (view.query('.dsh-invest-asset-live-button') as HTMLElement | null)?.click(); });
     await settle();
+    // 可重试失败会触发一次状态重读；它成功了也不能把弹窗收掉。
     expect(reads).toBeGreaterThan(before);
-    expect(view.text()).toContain('session is locked by other-host:1');
-    expect(view.query('[data-testid="asset-live-error"]')).not.toBeNull();
-    // 下一次点击先收起旧说明，再报告新的结果。
-    const retry = view.query('.dsh-invest-asset-live-button') as HTMLElement | null;
-    expect(retry?.hasAttribute('disabled')).toBe(false);
+    expect(view.query('[data-testid="asset-live-error"]')).toBeNull();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(DICT_EN['asset.live.failed']);
+    expect(dialog?.textContent).toContain('session is locked by other-host:1');
+
+    // 弹窗里的「重试」再发一次打开请求。
+    const retryButton = [...(dialog?.querySelectorAll('button') ?? [])]
+      .find((one) => one.textContent === DICT_EN['asset.retry']);
+    expect(retryButton).toBeDefined();
+    await flush(() => { retryButton?.click(); });
+    await settle();
+    expect(opens).toBe(2);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('session is locked by other-host:1');
+
+    // 「关闭」收起说明，按钮仍可点（下一次点击再试）。
+    const closeButton = [...(document.querySelector('[role="dialog"]')?.querySelectorAll('button') ?? [])]
+      .find((one) => one.textContent === DICT_EN['asset.live.dismiss']);
+    await flush(() => { closeButton?.click(); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect((view.query('.dsh-invest-asset-live-button') as HTMLElement | null)?.hasAttribute('disabled')).toBe(false);
     view.unmount();
   });
 });
