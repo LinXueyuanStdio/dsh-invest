@@ -11,6 +11,7 @@
  */
 
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -94,6 +95,13 @@ interface SurfaceState {
   /** 手动刷新已发出、还没等到下一帧。 */
   readonly refreshing: boolean;
   readonly updatedAt: number;
+  /**
+   * 这一帧从哪来。
+   *
+   * `cache` 只负责「先画」，它不能替用户决定默认切片：缓存里可能只有另一侧，
+   * 真实第一帧到了就该纠正一次。没有数据时缺席。
+   */
+  readonly origin?: 'cache' | 'live';
 }
 
 /** 没有数据时的稳定空数组:effect 依赖它,不能每次渲染都给新身份。 */
@@ -101,6 +109,9 @@ const NO_VIEWS: readonly AssetPortfolio[] = [];
 
 /** 同上,给 failures 用。 */
 const NO_FAILURES: readonly AssetFailure[] = [];
+
+/** 一帧数据等多久还没落定就当成可重试的失败（冷启动实测 1–3s）。 */
+const SETTLE_TIMEOUT_MS = 12_000;
 
 /** 一次读取的初始状态。 */
 function initialState(): SurfaceState {
@@ -122,6 +133,7 @@ function initialStateFor(workspace: string | undefined): SurfaceState {
     data: { portfolios: cached.portfolios, failures: cached.failures },
     refreshing: true,
     updatedAt: cached.updatedAt,
+    origin: 'cache',
   };
 }
 
@@ -144,6 +156,8 @@ function sameMarks(left: ReadonlyMap<string, number>, right: ReadonlyMap<string,
 interface MarksState {
   readonly marks: ReadonlyMap<string, number>;
   readonly asOf: number;
+  /** 报价订阅被宿主判死 / 拒绝：现价停了，界面要说出来。 */
+  readonly degraded: boolean;
 }
 
 /**
@@ -151,10 +165,13 @@ interface MarksState {
  *
  * 行集合只在组合结构变化时变；报价由 `quotes` 推送，不走定时器。页面不可见时
  * 退订，恢复时重新订阅。
+ *
+ * 只订**当前切片**：另一侧不画，何必每秒替它查价。切页签会换一条订阅身份，
+ * 宿主会立刻读一次，代价是一次重读。
  * @param api - 报价订阅面。
- * @param views - 当前全部组合切片。
+ * @param views - 当前切片的组合。
  * @param visible - 页面是否可见。
- * @returns 标记价与最近一帧的时刻。
+ * @returns 标记价、最近一帧的时刻与降级标记。
  */
 function usePortfolioMarks(
   api: InvestQuotesApi | undefined,
@@ -165,25 +182,53 @@ function usePortfolioMarks(
   const signature = useMemo(() => rows.map((row) => row.id).sort().join('\u0000'), [rows]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const [state, setState] = useState<MarksState>({ marks: NO_MARKS, asOf: 0 });
+  const [state, setState] = useState<MarksState>({ marks: NO_MARKS, asOf: 0, degraded: false });
 
   useEffect(() => {
     if (!visible || api === undefined || signature === '') return undefined;
+    const degrade = (): void => {
+      setState((prev) => (prev.degraded ? prev : { ...prev, degraded: true }));
+    };
     const take = (quotes: readonly { readonly instrumentId: string; readonly price: number }[]): void => {
       const next = new Map<string, number>();
       for (const quote of quotes) {
         if (quote.price > 0) next.set(quote.instrumentId, quote.price);
       }
-      setState((prev) => (sameMarks(prev.marks, next) ? prev : { marks: next, asOf: Date.now() }));
+      setState((prev) => {
+        const same = sameMarks(prev.marks, next);
+        if (same && !prev.degraded) return prev;
+        return {
+          marks: same ? prev.marks : next,
+          asOf: same ? prev.asOf : Date.now(),
+          degraded: false,
+        };
+      });
     };
+    const onStatus = (status: 'live' | 'retrying' | 'down'): void => {
+      if (status === 'down') degrade();
+    };
+    let stop: (() => void) | undefined;
     const subscribeRows = api.subscribeRows;
-    const stop = subscribeRows === undefined
-      ? api.subscribe(rowsRef.current.map((row) => row.id), { refreshSec: MARKS_REFRESH_SEC }, take)
-      : subscribeRows.call(api, {
+    if (subscribeRows !== undefined) {
+      stop = subscribeRows.call(api, {
         rows: rowsRef.current,
         fields: ['price'],
         refreshSec: MARKS_REFRESH_SEC,
-      }, { onQuotes: take });
+      }, { onQuotes: take, onStatus, onError: degrade });
+    }
+    /*
+     * `subscribeRows` 存在但返回 undefined，是「这次没订上」而不是「不支持」；
+     * 旧核心没有方法时同理。两条都回退到按 id 订阅，别把现价静默丢掉。
+     */
+    if (stop === undefined) {
+      stop = api.subscribe(
+        rowsRef.current.map((row) => row.id),
+        { refreshSec: MARKS_REFRESH_SEC },
+        take,
+        degrade,
+        onStatus,
+      );
+    }
     return () => { stop?.(); };
   }, [api, signature, visible]);
 
@@ -195,12 +240,23 @@ function usePortfolioMarks(
  *
  * 一条订阅覆盖整个挂载期：首帧由宿主立刻给（一次 `portfolioViews()`），之后按
  * 成交/账户写入推送。页面不可见时退订，恢复时重新订阅拿最新一帧。
+ *
+ * 两条订阅都要有「最多等多久」：宿主的组合流对连续失败做了去重，一次刷新失败
+ * 可能什么事件都不发，只靠事件复位 `refreshing` 会让刷新按钮永远转下去。
+ * @param api - 组合订阅面。
+ * @param workspace - 工作区。
+ * @param visible - 页面是否可见。
+ * @param unavailableText - 没有订阅能力时的那句话。
+ * @param timeoutText - 等不到帧时的那句话。
+ * @param notify - 手动刷新成功后的通知。
+ * @returns 状态与刷新入口。
  */
 function usePortfolios(
   api: InvestPortfoliosApi | undefined,
   workspace: string | undefined,
   visible: boolean,
   unavailableText: { readonly current: string },
+  timeoutText: { readonly current: string },
   notify: () => void,
 ): { state: SurfaceState; refresh: () => void } {
   const [state, setState] = useState<SurfaceState>(() => initialStateFor(workspace));
@@ -211,18 +267,37 @@ function usePortfolios(
   const notifyNext = useRef(false);
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const clearTimer = (): void => {
+    if (timerRef.current === undefined) return;
+    clearTimeout(timerRef.current);
+    timerRef.current = undefined;
+  };
+
+  const fail = (code: string, message: string, retryable: boolean): void => {
+    clearTimer();
+    setState((prev) => ({
+      status: prev.data === undefined ? 'unavailable' : 'ready',
+      ...(prev.data === undefined ? {} : { data: prev.data }),
+      ...(prev.origin === undefined ? {} : { origin: prev.origin }),
+      error: { ok: false, code, message, retryable },
+      refreshing: false,
+      updatedAt: prev.updatedAt,
+    }));
+  };
+
+  /** 一次订阅 / 一次刷新最多等这么久；到点落成可重试的失败。 */
+  const armTimer = (message: string, code: string): void => {
+    clearTimer();
+    timerRef.current = setTimeout(() => {
+      timerRef.current = undefined;
+      fail(code, message, true);
+    }, SETTLE_TIMEOUT_MS);
+  };
 
   useEffect(() => {
     if (!visible) return;
-    const fail = (code: string, message: string, retryable: boolean): void => {
-      setState((prev) => ({
-        status: prev.data === undefined ? 'unavailable' : 'ready',
-        ...(prev.data === undefined ? {} : { data: prev.data }),
-        error: { ok: false, code, message, retryable },
-        refreshing: false,
-        updatedAt: prev.updatedAt,
-      }));
-    };
     // 工作区变了就是另一份数据:先清空,避免把上一个工作区的资产画成当前的。
     const scopeChanged = scopeRef.current !== workspace;
     scopeRef.current = workspace;
@@ -234,12 +309,14 @@ function usePortfolios(
     }, {
       onPortfolios(frame, meta) {
         downRef.current = false;
+        clearTimer();
         const updatedAt = meta.asOf ?? Date.now();
         setState({
           status: 'ready',
           data: { portfolios: frame.portfolios, failures: frame.failures },
           refreshing: false,
           updatedAt,
+          origin: 'live',
         });
         writePortfolioCache(workspace, {
           portfolios: frame.portfolios,
@@ -252,11 +329,20 @@ function usePortfolios(
         }
       },
       onStatus(status) {
-        if (status !== 'down') return;
+        if (status === 'retrying') {
+          // 重连中:保留已有数据，等看门狗兜底，不把一次抖动画成错误。
+          return;
+        }
+        if (status !== 'down') {
+          clearTimer();
+          return;
+        }
         downRef.current = true;
+        clearTimer();
         setState((prev) => ({
           status: prev.data === undefined ? 'unavailable' : 'ready',
           ...(prev.data === undefined ? {} : { data: prev.data }),
+          ...(prev.origin === undefined ? {} : { origin: prev.origin }),
           error: prev.error ?? { ok: false, code: 'down', message: unavailableText.current, retryable: true },
           refreshing: false,
           updatedAt: prev.updatedAt,
@@ -271,11 +357,13 @@ function usePortfolios(
       return;
     }
     subRef.current = sub;
+    armTimer(timeoutText.current, 'timeout');
     return () => {
+      clearTimer();
       sub.stop();
       if (subRef.current === sub) subRef.current = undefined;
     };
-  }, [api, workspace, visible, attempt, unavailableText]);
+  }, [api, workspace, visible, attempt, unavailableText, timeoutText]);
 
   const refresh = (): void => {
     const sub = subRef.current;
@@ -287,6 +375,7 @@ function usePortfolios(
     }
     notifyNext.current = true;
     setState((prev) => ({ ...prev, refreshing: true }));
+    armTimer(timeoutText.current, 'timeout');
     sub.refresh();
   };
   return { state, refresh };
@@ -329,11 +418,14 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   };
   const unavailableText = useRef(t('asset.subscriptionUnavailable'));
   unavailableText.current = t('asset.subscriptionUnavailable');
+  const timeoutText = useRef(t('asset.timeout'));
+  timeoutText.current = t('asset.timeout');
   const { state, refresh } = usePortfolios(
     props.portfolios,
     props.workspace,
     pageVisible,
     unavailableText,
+    timeoutText,
     notify,
   );
 
@@ -361,20 +453,26 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const reconExpiresAt = useRef<number | undefined>(undefined);
   const sliceTouched = useRef(false);
   const sliceSettled = useRef(false);
+  const settledScope = useRef(props.workspace);
 
   const rawViews = state.data?.portfolios ?? NO_VIEWS;
-  const marks = usePortfolioMarks(props.quotes, rawViews, pageVisible);
-  const views = useMemo(
-    () => viewsWithMarks(rawViews, marks.marks, marks.asOf),
-    [rawViews, marks],
-  );
+  // 现价只订当前切片那几行:另一侧不画,没必要每秒替它查价。
+  const markRows = useMemo(() => sliceViews(rawViews, slice), [rawViews, slice]);
+  const marks = usePortfolioMarks(props.quotes, markRows, pageVisible);
+  const views = useMemo(() => viewsWithMarks(rawViews, marks.marks), [rawViews, marks.marks]);
   const updatedAt = Math.max(state.updatedAt, marks.asOf);
   const loaded = state.data !== undefined;
-  const current = sliceViews(views, slice);
-  const totals = totalsOf(views, slice);
-  const composition = compositionOf(current);
-  const concentration = concentrationOf(current, slice === 'account' ? totals.equity : totals.gross);
-  const reconRows = prefs.showReconciliation ? reconciliationRowsOf(views) : [];
+  const current = useMemo(() => sliceViews(views, slice), [views, slice]);
+  const totals = useMemo(() => totalsOf(views, slice), [views, slice]);
+  const composition = useMemo(() => compositionOf(current), [current]);
+  const concentration = useMemo(
+    () => concentrationOf(current, slice === 'account' ? totals.equity : totals.gross),
+    [current, slice, totals.equity, totals.gross],
+  );
+  const reconRows = useMemo(
+    () => (prefs.showReconciliation ? reconciliationRowsOf(views) : []),
+    [prefs.showReconciliation, views],
+  );
   const hasRecon = reconRows.length > 0;
   const failures = state.data?.failures ?? NO_FAILURES;
   const chosen = expanded[slice];
@@ -398,19 +496,42 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   /*
    * 打开时落在有数据的切片:账户切片只收非 paper 账户,而多数用户的数据在策略侧。
    * 只决定**一次**——之后哪怕另一侧长出数据,也不在用户看的时候把页面挪走。
+   *
+   * 例外是缓存:它只负责先画,里面可能只有另一侧。真实第一帧到达后,如果当前这一侧
+   * 是空的、另一侧有数据,再纠正一次；换了工作区也重新决定。
    */
   useEffect(() => {
+    if (settledScope.current !== props.workspace) {
+      settledScope.current = props.workspace;
+      sliceSettled.current = false;
+      // 这一轮还带着上一个工作区的视图:等新数据落定再决定。
+      return;
+    }
     if (!loaded) {
       sliceSettled.current = false;
       return;
     }
-    if (sliceSettled.current) return;
-    sliceSettled.current = true;
-    if (sliceTouched.current) return;
+    if (!sliceSettled.current) {
+      sliceSettled.current = true;
+      if (sliceTouched.current) return;
+      const preferred = preferredSliceOf(views, prefs.defaultSlice);
+      setSlice(preferred);
+      setAutoSlice(preferred === prefs.defaultSlice ? undefined : preferred);
+      return;
+    }
+    if (state.origin !== 'live' || sliceTouched.current || current.length > 0) return;
     const preferred = preferredSliceOf(views, prefs.defaultSlice);
+    if (preferred === slice) return;
     setSlice(preferred);
     setAutoSlice(preferred === prefs.defaultSlice ? undefined : preferred);
-  }, [loaded, views, prefs.defaultSlice]);
+  }, [loaded, views, prefs.defaultSlice, props.workspace, state.origin, current.length, slice]);
+
+  // 偏好那一侧后来有了数据:页面按设计不挪走，但「已经切到策略」这句话该收回了。
+  const preferredHasData = views.some((view) => view.scope.kind === prefs.defaultSlice);
+  useEffect(() => {
+    if (autoSlice === undefined || !preferredHasData) return;
+    setAutoSlice(undefined);
+  }, [autoSlice, preferredHasData]);
 
   useEffect(() => {
     const api = props.liveSession;
@@ -452,6 +573,11 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     setAutoSlice(undefined);
     setSlice(next);
   };
+
+  // 稳定下来，账页的 memo 才有机会在「只换了个状态行」的渲染里跳过整本账。
+  const toggleExpanded = useCallback((id: string): void => {
+    setExpanded((old) => ({ ...old, [slice]: expandedId === id ? null : id }));
+  }, [expandedId, slice]);
 
   const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, id: AssetSlice): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
@@ -554,9 +680,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         <AssetBook
           views={current}
           {...(expandedId === undefined ? {} : { expandedId })}
-          onExpand={(id) => {
-            setExpanded((old) => ({ ...old, [slice]: expandedId === id ? null : id }));
-          }}
+          onExpand={toggleExpanded}
           t={t}
           locale={locale}
           sort={positionSort}
@@ -631,6 +755,12 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
           {t(autoSlice === 'strategy' ? 'asset.empty.switchedToStrategy' : 'asset.empty.switchedToAccount')}
         </div>
       )}
+
+      {marks.degraded ? (
+        <div className="dsh-invest-asset-note" role="status" data-testid="asset-quotes-stopped">
+          {t('asset.quotes.stopped')}
+        </div>
+      ) : null}
 
       {error === undefined ? null : (
         <ErrorBanner

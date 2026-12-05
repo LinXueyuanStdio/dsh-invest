@@ -1,0 +1,75 @@
+/**
+ * 实盘会话的 HTTP 面：请求头编码与错误码折法。
+ *
+ * 工作区头的 `enc:` 前缀是核心 `shared/session.ts` 的约定；这里复制了一份实现，
+ * 所以要用一条测试钉住它，避免两边各自漂移。
+ */
+
+import { describe, expect, it } from 'vitest';
+import { createLiveSessionApi } from '../../src/client/live-session-api.ts';
+import type { FetchLike } from '../../src/client/fetch.ts';
+
+/** 记下请求头的一次调用。 */
+function recorder(response: { ok: boolean; status: number; payload?: unknown; throw?: unknown }): {
+  readonly fetcher: FetchLike;
+  readonly calls: Array<{ url: string; init?: { method?: string; headers?: Record<string, string>; body?: string } }>;
+} {
+  const calls: Array<{ url: string; init?: { method?: string; headers?: Record<string, string>; body?: string } }> = [];
+  const fetcher: FetchLike = async (url, init) => {
+    calls.push({ url, ...(init === undefined ? {} : { init }) });
+    if (response.throw !== undefined) throw response.throw;
+    return {
+      ok: response.ok,
+      status: response.status,
+      json: async () => response.payload,
+    };
+  };
+  return { fetcher, calls };
+}
+
+describe('实盘会话面', () => {
+  it('非 ASCII 工作区按 enc: 前缀百分号编码,ASCII 原样发', async () => {
+    const chinese = recorder({ ok: true, status: 200, payload: { running: false } });
+    await createLiveSessionApi({
+      fetcher: chinese.fetcher,
+      sessionId: () => 'agent_1',
+      workspace: () => '/Users/张三/项目',
+    }).read();
+    expect(chinese.calls[0]?.init?.headers?.['x-dsh-invest-workspace'])
+      .toBe(`enc:${encodeURIComponent('/Users/张三/项目')}`);
+    expect(chinese.calls[0]?.init?.headers?.['x-dsh-invest-session']).toBe('agent_1');
+
+    const ascii = recorder({ ok: true, status: 200, payload: { running: true } });
+    await createLiveSessionApi({
+      fetcher: ascii.fetcher,
+      workspace: () => '/work/demo',
+    }).read();
+    expect(ascii.calls[0]?.init?.headers?.['x-dsh-invest-workspace']).toBe('/work/demo');
+    expect(ascii.calls[0]?.init?.headers?.['x-dsh-invest-session']).toBeUndefined();
+  });
+
+  it('open 把宿主的错误码与可重试性折出来', async () => {
+    const busy = recorder({ ok: false, status: 409, payload: { code: 'live-account-busy', message: '忙' } });
+    await expect(createLiveSessionApi({ fetcher: busy.fetcher }).open('agent_1')).resolves.toEqual({
+      ok: false,
+      code: 'live-account-busy',
+      message: '忙',
+      retryable: false,
+    });
+    expect(busy.calls[0]?.init?.method).toBe('POST');
+    expect(busy.calls[0]?.init?.body).toBe(JSON.stringify({ agentSessionId: 'agent_1' }));
+
+    const broken = recorder({ ok: false, status: 500, payload: { code: 'internal', message: '炸了' } });
+    await expect(createLiveSessionApi({ fetcher: broken.fetcher }).open()).resolves.toMatchObject({
+      ok: false,
+      retryable: true,
+    });
+  });
+
+  it('网络异常落成可重试的 network 错误,read 落成 error', async () => {
+    const offline = recorder({ ok: false, status: 0, throw: new Error('offline') });
+    const api = createLiveSessionApi({ fetcher: offline.fetcher });
+    await expect(api.open()).resolves.toMatchObject({ ok: false, code: 'network', retryable: true });
+    await expect(api.read()).resolves.toEqual({ error: 'offline' });
+  });
+});

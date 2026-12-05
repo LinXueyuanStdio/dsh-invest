@@ -9,7 +9,7 @@ import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import type { LocaleFace, SettingsScopeLike } from '../../src/client/types.ts';
 
 /** 一个够真的宿主替身。 */
-function makeHost(options: { omit?: readonly string[] } = {}) {
+function makeHost(options: { omit?: readonly string[]; investPatch?: Record<string, unknown> } = {}) {
   const omit = new Set(options.omit ?? []);
   const services: Record<string, unknown> = {};
   const cleanups: Array<() => void> = [];
@@ -87,6 +87,8 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
     getSnapshot: () => ({ scope: null, windows: [], activeInstrumentId: null, version: 0 }),
     subscribe: () => () => undefined,
   };
+
+  if (options.investPatch !== undefined) Object.assign(invest, options.investPatch);
 
   const locale: LocaleFace = {
     register(namespace, dicts) {
@@ -226,5 +228,30 @@ describe('apply', () => {
     expect(host.windows).toEqual([]);
     apply(host.ctx as never);
     expect(host.navEntries.filter((one) => one['id'] === 'assets')).toHaveLength(1);
+    // 窗口类型也要回来:它的注册跟着上一轮的 disposer 一起撤掉了。
+    expect(host.windows.filter((one) => one['id'] === ASSET_WINDOW_ID)).toHaveLength(1);
+  });
+
+  it('核心只宣告 nav 时,缺窗口方法也照样挂资产页', () => {
+    const host = makeHost({
+      investPatch: {
+        features: ['nav'],
+        registerWindowType: undefined,
+        openWindow: undefined,
+        setActiveInstrument: undefined,
+      },
+    });
+    apply(host.ctx as never);
+    expect(host.navEntries.map((one) => one['id'])).toEqual([ASSET_NAV_ID]);
+    expect(host.windows).toEqual([]);
+  });
+
+  it('宣告了 windowType 却没有那把方法时,按形状不符降级', () => {
+    const host = makeHost({
+      investPatch: { features: ['windowType', 'nav'], registerWindowType: undefined },
+    });
+    apply(host.ctx as never);
+    expect(host.navEntries).toEqual([]);
+    expect(host.windows).toEqual([]);
   });
 });

@@ -225,13 +225,56 @@ describe('quoteRowsOf / viewsWithMarks', () => {
     ]);
   });
 
+  it('id 已经带场所时不再拼一次前缀,ticker 也不带场所', () => {
+    // 核心的组合视图给的是 qualify 过的 id + 独立的 venue;现货/股票都是这种形状。
+    const qualified: AssetPortfolio = {
+      ...account,
+      positions: [{
+        instrumentId: 'binance:BTC/USDT',
+        venue: 'binance',
+        qty: 0.1,
+        avgPrice: 60_000,
+        markPrice: 65_000,
+        notional: 6_500,
+        unrealizedPnl: 500,
+        weight: 0.62,
+      }],
+    };
+    expect(quoteRowsOf([qualified])).toEqual([
+      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+    ]);
+    // 同一个键必须让标记价命中,否则订阅与重估各用一套键。
+    const marked = viewsWithMarks([qualified], new Map([['binance:BTC/USDT', 66_000]]));
+    expect(marked[0]?.positions[0]?.markPrice).toBe(66_000);
+  });
+
+  it('永续的 id 本身带冒号时只去场所前缀,不按冒号拆 ticker', () => {
+    const perp: AssetPortfolio = {
+      ...account,
+      positions: [{
+        instrumentId: 'BTC/USDT:USDT',
+        venue: 'binance',
+        qty: 1,
+        avgPrice: 60_000,
+        markPrice: 60_000,
+        notional: 60_000,
+        unrealizedPnl: 0,
+        weight: 1,
+      }],
+    };
+    expect(quoteRowsOf([perp])).toEqual([
+      { id: 'binance:BTC/USDT:USDT', venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+    ]);
+  });
+
   it('按标记价重估名义价值、盈亏、敞口、权重与权益', () => {
     const views = viewsWithMarks([account], new Map([
       ['binance:BTC/USDT', 70_000],
       ['binance:ETH/USDT', 3_000],
-    ]), 1_800_000_000_000);
+    ]));
     const view = views[0]!;
-    expect(view.asOf).toBe(1_800_000_000_000);
+    // asOf 是核心的重算时刻,不跟着报价走。
+    expect(view.asOf).toBe(ACCOUNT_WIRE.asOf);
     expect(view.positions[0]).toMatchObject({ markPrice: 70_000, notional: 7_000, unrealizedPnl: 1_000 });
     expect(view.positions[1]).toMatchObject({ markPrice: 3_000, notional: -3_000, unrealizedPnl: 0 });
     expect(view.exposure).toEqual({ net: 4_000, gross: 10_000 });
@@ -246,7 +289,7 @@ describe('quoteRowsOf / viewsWithMarks', () => {
       ...STRATEGY_WIRE,
       positions: STRATEGY_WIRE.positions.map((position) => ({ ...position, venue: 'binance' })),
     };
-    const views = viewsWithMarks([strategy], new Map([['binance:SOL/USDT', 120]]), 1_800_000_000_000);
+    const views = viewsWithMarks([strategy], new Map([['binance:SOL/USDT', 120]]));
     const view = views[0]!;
     expect(view.positions[0]).toMatchObject({ markPrice: 120, notional: 1_200, unrealizedPnl: 200, weight: 1 });
     expect(view.exposure).toEqual({ net: 1_200, gross: 1_200 });
@@ -255,7 +298,7 @@ describe('quoteRowsOf / viewsWithMarks', () => {
 
   it('没有命中的标记价时原样返回同一份视图', () => {
     const input = [account];
-    const views = viewsWithMarks(input, new Map([['binance:DOGE/USDT', 1]]), 1_800_000_000_000);
+    const views = viewsWithMarks(input, new Map([['binance:DOGE/USDT', 1]]));
     expect(views).toBe(input);
     expect(views[0]).toBe(account);
   });

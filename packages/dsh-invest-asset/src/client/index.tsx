@@ -99,9 +99,6 @@ function createValueStore<T>(): ValueStore<T> {
   };
 }
 
-/** 已经注册过窗口类型的 invest 实例(HMR/重注入时不重复注册)。 */
-const windowOwners = new WeakSet<object>();
-
 /**
  * 已经挂过本插件的**宿主**。
  *
@@ -406,8 +403,12 @@ export function apply(ctx: ClientCtx): void {
     }
     investHolder.set(invest);
     const disposers: Array<() => void> = [];
-    if (invest.features.includes('windowType') && !windowOwners.has(invest)) {
-      windowOwners.add(invest);
+    /*
+     * 每次注入都重新注册:`ctx.inject` 在依赖变化时会先跑上一轮的 disposer 再重跑，
+     * 所以「旧注册已被撤掉」是常态。不再用 WeakSet 记账——那把锁不会随 disposer
+     * 释放，重跑时会让窗口类型静默消失。
+     */
+    if (invest.features.includes('windowType')) {
       try {
         disposers.push(invest.registerWindowType({
           id: ASSET_WINDOW_ID,

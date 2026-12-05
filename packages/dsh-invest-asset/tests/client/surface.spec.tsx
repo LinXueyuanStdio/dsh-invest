@@ -237,6 +237,34 @@ describe('挂载时的缓存', () => {
     expect(second.text()).not.toContain(DICT_EN['asset.loading']);
   });
 
+  it('缓存只有策略、真实帧只有账户时,真实帧把切片纠正一次', async () => {
+    writePortfolioCache('/work/demo', {
+      portfolios: [STRATEGY_WIRE],
+      failures: [],
+      updatedAt: 1_760_000_000_000,
+    });
+    const view = render(fakeApi({ portfolios: [ACCOUNT_WIRE], failures: [] }));
+    // 缓存只负责先画。
+    expect(view.text()).toContain('BTC 动量');
+    await settle();
+    expect(view.text()).toContain('Paper · Main');
+    expect(view.text()).not.toContain('BTC 动量');
+  });
+
+  it('偏好那一侧后来有数据时,「已切到策略」的说明收回去', async () => {
+    writePortfolioCache('/work/demo', {
+      portfolios: [STRATEGY_WIRE],
+      failures: [],
+      updatedAt: 1_760_000_000_000,
+    });
+    const view = render(fakeApi());
+    expect(view.text()).toContain(DICT_EN['asset.empty.switchedToStrategy']);
+    await settle();
+    expect(view.text()).not.toContain(DICT_EN['asset.empty.switchedToStrategy']);
+    // 页面按设计不挪走:还停在策略。
+    expect(view.text()).toContain('BTC 动量');
+  });
+
   it('缓存的那一帧不是今天时,更新时刻带日期', () => {
     const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60_000;
     writePortfolioCache('/work/demo', {
@@ -608,6 +636,45 @@ describe('现价订阅', () => {
     expect(mounted.text()).toContain('+$1,200.00');
   });
 
+  it('报价订阅被宿主判死时给一句说明,不装作现价还在', async () => {
+    const api: InvestQuotesApi = {
+      subscribe() { return undefined; },
+      subscribeRows(_need, handlers) {
+        queueMicrotask(() => { handlers.onStatus?.('down'); });
+        return () => undefined;
+      },
+    };
+    mounted = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi({ portfolios: [marked], failures: [] }).api,
+      quotes: api,
+      workspace: '/work/demo',
+    }));
+    await settle();
+    expect(mounted.query('[data-testid="asset-quotes-stopped"]')?.textContent)
+      .toContain(DICT_EN['asset.quotes.stopped']);
+  });
+
+  it('subscribeRows 这次没订上时回退到按 id 订阅', async () => {
+    let fallbacks = 0;
+    const api: InvestQuotesApi = {
+      subscribe() { fallbacks += 1; return () => undefined; },
+      subscribeRows() { return undefined; },
+    };
+    mounted = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi({ portfolios: [marked], failures: [] }).api,
+      quotes: api,
+      workspace: '/work/demo',
+    }));
+    await settle();
+    expect(fallbacks).toBe(1);
+  });
+
   it('页面隐藏时两条订阅都退订', async () => {
     const quotes = quoteApi();
     mounted = mount(createElement(AssetSurface, {
@@ -722,6 +789,47 @@ describe('失败与重试', () => {
     await settle();
     expect(view.text()).toContain(DICT_EN['asset.empty']);
     expect(view.text()).toContain(DICT_EN['asset.emptyHint']);
+  });
+});
+
+describe('等待与看门狗', () => {
+  it('一帧都等不到时落成可重试的失败,刷新按钮不永远转', async () => {
+    vi.useFakeTimers();
+    try {
+      const view = render(silentApi());
+      expect(view.text()).toContain(DICT_EN['asset.loading']);
+      await flush(async () => { await vi.advanceTimersByTimeAsync(13_000); });
+      expect(view.text()).toContain(DICT_EN['asset.timeout']);
+      expect(view.text()).not.toContain(DICT_EN['asset.loading']);
+      const refresh = view.queryAll('button')
+        .find((button) => button.getAttribute('aria-label') === DICT_EN['asset.refresh']);
+      expect((refresh as HTMLButtonElement).disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('报错后再刷新又没回应时,看门狗把刷新按钮放回来', async () => {
+    vi.useFakeTimers();
+    try {
+      const api: InvestPortfoliosApi = {
+        subscribe(_options, handlers) {
+          queueMicrotask(() => { handlers.onError?.('upstream-error', '读数失败'); });
+          return { stop: () => undefined, refresh: () => undefined };
+        },
+      };
+      const view = render({ api });
+      await settle();
+      expect(view.text()).toContain('读数失败');
+      const retry = view.queryAll('button')
+        .find((button) => button.textContent?.includes(DICT_EN['asset.retry']));
+      await flush(() => { (retry as HTMLElement).click(); });
+      expect(view.query('.dsh-invest-asset-icon-button.is-refreshing')).not.toBeNull();
+      await flush(async () => { await vi.advanceTimersByTimeAsync(13_000); });
+      expect(view.query('.dsh-invest-asset-icon-button.is-refreshing')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
