@@ -1547,3 +1547,24 @@ describe('标的搜索弹窗接线', () => {
     expect(document.querySelector('.dsh-invest-watchlist-add-backdrop')).toBeNull();
   });
 });
+
+describe('顶栏显示名', () => {
+  it('解析不到名字时回退到结构化 ticker，市场段不进顶栏', () => {
+    /*
+     * Vela 只按第一个冒号切 `VENUE:MARKET:TICKER`，它的 ticker 会带着 `spot:`。
+     * 显示名解析不到时如果原样回退，顶栏就永远露出市场段。
+     */
+    const el = container();
+    el.innerHTML = '<button class="vela-widget-symbol">spot:BTC/USDT</button>';
+    const controller = createVelaController(el, {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:spot:BTC/USDT',
+      timeframe: '60',
+    });
+    controller.mount(el);
+    expect(el.querySelector('.vela-widget-symbol')?.textContent).toBe('BTC/USDT');
+    controller.destroy();
+  });
+});

@@ -1241,8 +1241,15 @@ export function createVelaController(
       symbolLabels = createSymbolLabels({
         root: () => element,
         symbol: () => cell?.symbol ?? options.symbol,
-        /* Vela 的 resolve 已经给结构化 provider/ticker；不要在这里再拆串。 */
-        ticker: () => currentCell().chart.data.resolve(cell?.symbol ?? options.symbol)?.ticker,
+        /*
+         * 回退值用**结构化 ticker**，不要用 Vela 的 `resolve().ticker`：后者只按
+         * 第一个冒号切，三段式文档（`binance:spot:BTC/USDT`）会把市场段留在 ticker
+         * 里，显示名解析不到时顶栏就露出 `spot:`。
+         */
+        ticker: () => {
+          const active = cell?.symbol ?? options.symbol;
+          return (knownInstruments.get(active) ?? instrumentOfText(active))?.ticker;
+        },
         enabled: () => !hostVenueIsPrediction(venueOfChartSymbol(cell?.symbol ?? options.symbol)),
         resolve: async (symbol) => {
           const description = (await currentCell().chart.data.symbolInfo(symbol))?.['description'];
