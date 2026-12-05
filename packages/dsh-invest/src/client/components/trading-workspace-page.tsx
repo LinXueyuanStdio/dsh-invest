@@ -224,10 +224,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [pageRoot]);
   const pollNow = useCallback((): boolean => pageVisible.current && shouldPollNow(), []);
   /**
-   * 读一次 session.v1.jsonl 的会话列表。
+   * 读一次会话日志的会话列表。
    *
-   * 单独抽出来的理由：新建会话只写 JSONL，启动器关闭后必须先把这份投影读回来
-   * 再打开整页；否则随后的一次 legacy `load()` 会把「state 里没有这条会话」当成
+   * 单独抽出来的理由：新建会话只写日志，启动器关闭后必须先把这份投影读回来
+   * 再打开整页；否则随后的一次旧 `load()` 会把「state 里没有这条会话」当成
    * 事实，把刚打开的页退回列表。
    */
   const loadJsonlSessions = useCallback(async (): Promise<void> => {
@@ -718,7 +718,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   };
   /*
    * Executor Session 的落点：有页面栈且是 JSONL 会话 ⇒ 压栈成整页，底页回到进入前那一层。
-   * 没有页面栈（旧宿主/测试）时退回列表；旧 v1 记录没有详情页。
+   * 没有页面栈（旧宿主/测试）时退回列表；旧记录没有详情页。
    */
   /** 保存的会话是否只活在 JSONL 列表里；它的状态/标题以那份投影为准。 */
   const jsonlRow = view.kind === 'session'
