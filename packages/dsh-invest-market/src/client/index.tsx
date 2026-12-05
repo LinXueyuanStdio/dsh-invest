@@ -37,6 +37,7 @@ import {
   type LocaleSource,
 } from './i18n.ts';
 import { instrumentDetailOf, investOf, localeFaceOf, loggerOf, pagesOf } from './services.ts';
+import { setMarketHistory } from './history.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, MarketInvestService, OpenInstrumentTarget } from './types.ts';
 
@@ -125,6 +126,7 @@ export function apply(ctx: ClientCtx): void {
       }
       if (investFace === invest) return;
       investFace = invest;
+      setMarketHistory(invest.history);
       navDispose?.();
       navDispose = undefined;
       disposeDetail();
@@ -292,6 +294,7 @@ export function apply(ctx: ClientCtx): void {
       localeDispose = undefined;
       localeFace = undefined;
       investFace = undefined;
+      setMarketHistory(undefined);
       localeSource.set(undefined);
     };
   }, 'dsh-invest-market: client');

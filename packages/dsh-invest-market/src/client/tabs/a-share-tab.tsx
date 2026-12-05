@@ -41,6 +41,7 @@ import type {
   TrendsPayload,
   TurnoverPayload,
 } from '../market-data.ts';
+import { TRENDS_HISTORY } from '../history.ts';
 import type { MarketTabProps } from '../types.ts';
 import { BreadthBody } from '../components/modules/breadth.tsx';
 import { CapitalFlowList } from '../components/modules/capital-flow.tsx';
@@ -100,7 +101,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const stockPrefs = useModulePrefs('a-share/stocks');
 
   const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices'), scene: true });
-  const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices') });
+  const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices'), history: TRENDS_HISTORY });
   const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
   const turnover = useDataset<TurnoverPayload>(data, 'tencent:turnover', TURNOVER_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.pulse') });
   const capital = useDataset<CapitalFlowPayload>(data, 'eastmoney:capital-flow', CAPITAL_FLOW_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.capital') });

@@ -19,6 +19,7 @@
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
+import type { InvestHistoryApi } from '../history/api.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
@@ -180,6 +181,8 @@ export interface InvestWorkbenchOptions {
   readonly portfolios?: InvestPortfoliosApi;
   /** 自选文档订阅面；不传时 `ctx.invest.watchlistDocument` 缺席（自选回退轮询）。 */
   readonly watchlistDocument?: InvestWatchlistDocumentApi;
+  /** 行情历史面；不传时 `ctx.invest.history` 缺席（子插件保留自己的载荷缓存）。 */
+  readonly history?: InvestHistoryApi;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -402,6 +405,7 @@ export function createInvestWorkbenchService(
     ...(options.quotes === undefined ? {} : { quotes: options.quotes }),
     ...(options.portfolios === undefined ? {} : { portfolios: options.portfolios }),
     ...(options.watchlistDocument === undefined ? {} : { watchlistDocument: options.watchlistDocument }),
+    ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.update === undefined ? {} : { update: options.update }),
     pages,
     watchlist,

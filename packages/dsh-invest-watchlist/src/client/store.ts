@@ -32,6 +32,7 @@ import type {
 import type { WatchlistApi } from './api.ts';
 import type { WatchlistChangesStream } from './changes.ts';
 import { watchlistCache, type WatchlistCache } from './cache.ts';
+import { hydrateSparks, watchlistHistory } from './history.ts';
 import { applyWatchlistDelta } from './document-delta.ts';
 
 /**
@@ -644,6 +645,33 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     commit({ lastUpdated: seeded.at });
   };
 
+  /** 从历史库补首帧缺的 spark；只补一次，且不覆盖已经到达的新帧。 */
+  let sparkHydrationStarted = false;
+  const hydrateSparksFromHistory = (): void => {
+    if (sparkHydrationStarted || watchlistHistory() === undefined) return;
+    const missing = [...quotes.values()].filter((quote) => quote.spark === undefined);
+    if (missing.length === 0) return;
+    sparkHydrationStarted = true;
+    void hydrateSparks(missing).then((patched) => {
+      if (disposed) return;
+      let changed = false;
+      const next = new Map(quotes);
+      for (const quote of patched) {
+        if (quote.spark === undefined) continue;
+        const current = quotes.get(quote.instrumentId);
+        if (current === undefined || current.spark !== undefined) continue;
+        next.set(quote.instrumentId, quote);
+        changed = true;
+      }
+      if (!changed) {
+        sparkHydrationStarted = false;
+        return;
+      }
+      quotes = next;
+      commit({});
+    }).catch(() => { sparkHydrationStarted = false; /* 补不到就少一条走势列 */ });
+  };
+
   /**
    * 让报价订阅跟上「可见窗口 + 节奏 + 作用域」。
    *
@@ -652,6 +680,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    */
   const syncQuotes = (): void => {
     hydrateQuotesFromCache();
+    hydrateSparksFromHistory();
     const stream = options.quotesStream;
     if (disposed || !visible) {
       stopQuotes();

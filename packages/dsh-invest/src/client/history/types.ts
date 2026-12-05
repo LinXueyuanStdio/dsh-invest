@@ -141,6 +141,11 @@ export function bytesOf(key: string, barCount: number): number {
   return barCount * 6 * 8 + key.length * 2 + 64;
 }
 
+/** 一条线序列在盘上的字节估算（最多 3 个 float64 + 键开销）。 */
+export function bytesOfLine(key: string, pointCount: number): number {
+  return pointCount * 3 * 8 + key.length * 2 + 64;
+}
+
 /** 把内存 bar 编成紧凑行。 */
 export function encodeBars(bars: readonly OHLCV[]): StoredBar[] {
   const out: StoredBar[] = [];
@@ -209,4 +214,93 @@ export function identityOfKey(key: string): HistoryIdentity | undefined {
     timeframe,
     ...(session === undefined || session === '' ? {} : { session }),
   };
+}
+
+
+/** 一条「线」序列的点：spark 的分钟收盘、指数 trends 的分时价。 */
+export interface HistoryLinePoint {
+  readonly time: number;
+  readonly value: number;
+  /** 均价线（spark 的 VWAP / trends 的 averagePrice）；缺省 = 没有。 */
+  readonly average?: number;
+}
+
+/** 一条线序列（内存面的形状）。 */
+export interface LineRecord {
+  readonly key: string;
+  readonly identity: HistoryIdentity;
+  readonly points: readonly HistoryLinePoint[];
+  readonly updatedAt: number;
+  readonly usedAt: number;
+}
+
+/** 落盘的紧凑点：`[time, value, average?]`。 */
+export type StoredLinePoint = readonly [number, number, number?];
+
+/** IndexedDB 里的一条线序列。 */
+export interface StoredLineSeries {
+  readonly key: string;
+  readonly venue: string;
+  readonly ticker: string;
+  readonly timeframe: string;
+  readonly session?: string;
+  readonly points: readonly StoredLinePoint[];
+  readonly updatedAt: number;
+  readonly usedAt: number;
+}
+
+/** 把点编成紧凑行；坏点跳过。 */
+export function encodeLinePoints(points: readonly HistoryLinePoint[]): StoredLinePoint[] {
+  const out: StoredLinePoint[] = [];
+  for (const point of points) {
+    if (!Number.isFinite(point.time) || !Number.isFinite(point.value)) continue;
+    out.push(point.average === undefined || !Number.isFinite(point.average)
+      ? [point.time, point.value]
+      : [point.time, point.value, point.average]);
+  }
+  return out;
+}
+
+/** 把紧凑行解回点；坏行跳过。 */
+export function decodeLinePoints(points: readonly StoredLinePoint[]): HistoryLinePoint[] {
+  const out: HistoryLinePoint[] = [];
+  for (const row of points) {
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const [time, value, average] = row;
+    if (!Number.isFinite(time) || !Number.isFinite(value)) continue;
+    out.push({
+      time,
+      value,
+      ...(average === undefined || !Number.isFinite(average) ? {} : { average }),
+    });
+  }
+  return out;
+}
+
+/** 一条线序列 → 落盘形状。 */
+export function storedLineOf(record: LineRecord): StoredLineSeries {
+  return {
+    key: record.key,
+    venue: record.identity.venue,
+    ticker: record.identity.ticker,
+    timeframe: record.identity.timeframe,
+    ...(record.identity.session === undefined ? {} : { session: record.identity.session }),
+    points: encodeLinePoints(record.points),
+    updatedAt: record.updatedAt,
+    usedAt: record.usedAt,
+  };
+}
+
+/** 一条线序列的落盘形状校验。 */
+export function isStoredLineSeries(value: unknown): value is StoredLineSeries {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (typeof record['key'] !== 'string' || record['key'] === '') return false;
+  if (typeof record['venue'] !== 'string' || typeof record['ticker'] !== 'string') return false;
+  if (typeof record['timeframe'] !== 'string') return false;
+  if (!Array.isArray(record['points'])) return false;
+  if (typeof record['updatedAt'] !== 'number' || !Number.isFinite(record['updatedAt'])) return false;
+  if (typeof record['usedAt'] !== 'number' || !Number.isFinite(record['usedAt'])) return false;
+  if (record['session'] !== undefined && typeof record['session'] !== 'string') return false;
+  return true;
 }

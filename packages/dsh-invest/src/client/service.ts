@@ -63,4 +63,5 @@ export type * from './portfolios-api.ts';
 export type * from './quotes-api.ts';
 export type * from '../shared/invest/quote.ts';
 export type * from './watchlist-document-api.ts';
+export type * from './history/api.ts';
 export type * from '../shared/trading/portfolio.ts';

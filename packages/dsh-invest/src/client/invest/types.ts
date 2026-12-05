@@ -20,6 +20,7 @@ import type { InvestDataApi } from '../data-api.ts';
 import type { InvestQuotesApi } from '../quotes-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
+import type { InvestHistoryApi } from '../history/api.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
 import type { InvestPagesApi } from './pages.ts';
@@ -302,6 +303,13 @@ export interface InvestWorkbenchServiceLike {
    * `refreshSec` 轮询。
    */
   readonly watchlistDocument?: InvestWatchlistDocumentApi;
+  /**
+   * 行情历史面（`ctx.invest.history`）：读/写 spark、指数 trends 这类线序列。
+   *
+   * 只给子插件一条窄门面；K 线的读穿透仍在核心的 provider 层。缺席时子插件
+   * 保持自己的载荷缓存，不丢功能。
+   */
+  readonly history?: InvestHistoryApi;
   /**
    * 页面栈（`ctx.invest.pages`）。
    *

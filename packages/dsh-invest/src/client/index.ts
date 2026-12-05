@@ -56,6 +56,7 @@ import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
+import { createInvestHistoryApi } from './history/api.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { attachPageHistory } from './pages/back-history.ts';
 import { BROWSER_PAGE } from '../shared/pages.ts';
@@ -515,6 +516,7 @@ export function apply(ctx: ClientCtx): void {
     /* 组合视图：资产页订阅账户/策略切片；没有端口时门面缺席。 */
     portfolios: createInvestPortfoliosApi({ port: () => muxPortfoliosPort() }),
     watchlistDocument: createInvestWatchlistDocumentApi({ port: () => muxWatchlistPort() }),
+    history: createInvestHistoryApi(),
     pages,
     update,
   });

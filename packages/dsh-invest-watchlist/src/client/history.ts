@@ -1,0 +1,125 @@
+/**
+ * 自选行情里的分时 spark 与核心历史库的接缝。
+ *
+ * spark 是 `WatchlistQuote` 上的一个 1m 收盘窗口，原来跟着整份行情一起写进
+ * localStorage。现在**持久副本只留在核心的 IndexedDB 历史库**里：写盘前把
+ * `spark`/`sparkAverage` 摘掉，重开时再从这里异步水合回来。
+ *
+ * 键用 `instrumentId` 拆出的 venue/ticker，`timeframe: '1m'`、`session: 'spark'`；
+ * 没有逐点时间，按 `asOf` 向前推 1 分钟（渲染只关心值的顺序）。每次写覆盖整条
+ * 窗口 —— spark 是「最近一窗」，不是可追加的历史。
+ *
+ * @module dsh-invest-watchlist/client/history
+ */
+
+import type { InvestHistoryApi, WatchlistQuote } from 'dsh-invest/client/service';
+
+/** 一分钟。 */
+const MINUTE = 60_000;
+
+/** 历史库；核心没给时为 undefined，调用方回退旧载荷缓存。 */
+let port: InvestHistoryApi | undefined;
+
+/** 核心服务晚到/HMR 重挂时替换。 */
+export function setWatchlistHistory(next: InvestHistoryApi | undefined): void {
+  port = next;
+}
+
+/** 当前历史库面。 */
+export function watchlistHistory(): InvestHistoryApi | undefined {
+  return port;
+}
+
+/** instrumentId → 历史库身份；拆不出 venue 时 undefined。 */
+function queryOf(quote: WatchlistQuote): {
+  venue: string;
+  ticker: string;
+  timeframe: string;
+  session: string;
+} | undefined {
+  const at = quote.instrumentId.indexOf(':');
+  if (at <= 0) return undefined;
+  return {
+    venue: quote.instrumentId.slice(0, at),
+    ticker: quote.instrumentId.slice(at + 1),
+    timeframe: '1m',
+    session: 'spark',
+  };
+}
+
+/** 一份 quote 的 spark/average → 历史库点。 */
+function pointsOf(quote: WatchlistQuote): readonly { time: number; value: number; average?: number }[] {
+  const values = quote.spark;
+  if (values === undefined || values.length < 2) return [];
+  const average = quote.sparkAverage;
+  const start = quote.asOf - (values.length - 1) * MINUTE;
+  return values.map((value, index) => ({
+    time: start + index * MINUTE,
+    value,
+    ...(average !== undefined && average.length === values.length && Number.isFinite(average[index])
+      ? { average: average[index]! }
+      : {}),
+  }));
+}
+
+/** 把行情里的 spark 写进历史库；失败静默（spark 只是走势列）。 */
+export function rememberSparks(quotes: readonly WatchlistQuote[]): void {
+  const target = port;
+  if (target === undefined) return;
+  for (const quote of quotes) {
+    const query = queryOf(quote);
+    if (query === undefined) continue;
+    const points = pointsOf(quote);
+    if (points.length === 0) continue;
+    void target.writeLine(query, points).catch(() => { /* 缓存写失败不影响行情 */ });
+  }
+}
+
+/** 行情落盘前摘掉 spark/average：持久副本只在历史库。 */
+export function stripSpark(quote: WatchlistQuote): WatchlistQuote {
+  if (quote.spark === undefined && quote.sparkAverage === undefined) return quote;
+  const { spark: _spark, sparkAverage: _average, ...rest } = quote;
+  return rest;
+}
+
+/**
+ * 从历史库补齐缺少 spark 的行情。
+ * @param quotes - 缺 spark 的行。
+ * @returns 补好的行（补不到的保持原样）。
+ */
+export async function hydrateSparks(quotes: readonly WatchlistQuote[]): Promise<readonly WatchlistQuote[]> {
+  const target = port;
+  if (target === undefined) return quotes;
+  const out: WatchlistQuote[] = [];
+  for (const quote of quotes) {
+    if (quote.spark !== undefined) {
+      out.push(quote);
+      continue;
+    }
+    const query = queryOf(quote);
+    if (query === undefined) {
+      out.push(quote);
+      continue;
+    }
+    let points: Awaited<ReturnType<InvestHistoryApi['readLine']>>;
+    try {
+      points = await target.readLine(query);
+    } catch {
+      points = undefined;
+    }
+    if (points === undefined || points.length < 2) {
+      out.push(quote);
+      continue;
+    }
+    const spark = points.map((point) => point.value);
+    const average = points.every((point) => point.average !== undefined)
+      ? points.map((point) => point.average!)
+      : undefined;
+    out.push({
+      ...quote,
+      spark,
+      ...(average === undefined ? {} : { sparkAverage: average }),
+    });
+  }
+  return out;
+}
