@@ -906,6 +906,23 @@ export function visibleRange(
   };
 }
 
+/** 报价订阅窗口按多少行一块对齐:滚过一整块才换订阅,不在块内每一行都重订。 */
+export const QUOTES_WINDOW_BLOCK = 100;
+
+/**
+ * 把可见窗口扩到整块:块内的滚动不改变订阅身份。
+ * @param range - 表格报来的可见行。
+ * @param total - 视图总行数。
+ * @param block - 块大小。
+ * @returns 对齐后的闭区间;空表返回 `0..0`。
+ */
+export function quotesWindowRange(range: VisibleRange, total: number, block = QUOTES_WINDOW_BLOCK): VisibleRange {
+  if (total <= 0) return { start: 0, end: 0 };
+  const start = Math.floor(Math.max(0, range.start) / block) * block;
+  const end = Math.min(total - 1, Math.ceil((range.end + 1) / block) * block - 1);
+  return { start, end: Math.max(start, end) };
+}
+
 /**
  * 取可见窗口里的 instrumentId(去重)。
  *

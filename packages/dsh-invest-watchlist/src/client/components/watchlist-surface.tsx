@@ -2949,7 +2949,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             venueCounts,
             quotes: state.quotes,
             ...(gridEmptyText === undefined ? {} : { emptyText: gridEmptyText }),
-            frameAt: state.lastUpdated,
             ...(document?.labels === undefined ? {} : { labels: document.labels }),
             columns: visibleColumns,
             selectedId: state.selected,

@@ -112,10 +112,10 @@ test('5000 行自选：空帧、滚动重订与隐藏暂停', async ({ page }, t
   const activeRestored = mock.active();
 
   // 行为判据：只订阅可见窗口；滚完只剩一条；隐藏即退订；回来能重订。
-  expect(maxRows).toBeLessThan(200);
+  expect(maxRows).toBeLessThan(300);
   expect(activeAfterScroll).toBeLessThanOrEqual(2);
   // 20 次滚轮最多几次窗口变化；这条挡的是「每个滚动事件都重订」那一类回归。
-  expect(subscribedAfterScroll).toBeLessThan(60);
+  expect(subscribedAfterScroll).toBeLessThan(20);
   expect(unsubscribedAfterScroll).toBeGreaterThanOrEqual(subscribedAfterScroll - 1);
   expect(activeHidden).toBe(0);
   expect(activeRestored).toBeGreaterThan(0);

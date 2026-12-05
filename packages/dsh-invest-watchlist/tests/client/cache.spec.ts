@@ -124,6 +124,22 @@ describe('watchlistCache', () => {
     expect(storage.data.size).toBe(0);
   });
 
+  it('行情落盘有最小间隔：连续帧只写第一次，间隔够了再写', () => {
+    let now = 0;
+    const storage = memoryStorage();
+    const cache = createWatchlistCache({ storage, now: () => now });
+    cache.rememberQuotes('workspace:/tmp/w', [quote('cn:1')]);
+    now = 100;
+    cache.rememberQuotes('workspace:/tmp/w', [quote('cn:2')]);
+    expect(cache.quotes('workspace:/tmp/w')?.quotes[0]?.instrumentId).toBe('cn:2');
+    expect(JSON.parse(storage.getItem('dsh-invest:watchlist:quotes:v1:workspace:/tmp/w') ?? '{}')
+      .quotes[0].instrumentId).toBe('cn:1');
+    now = 10_000;
+    cache.rememberQuotes('workspace:/tmp/w', [quote('cn:3')]);
+    expect(JSON.parse(storage.getItem('dsh-invest:watchlist:quotes:v1:workspace:/tmp/w') ?? '{}')
+      .quotes[0].instrumentId).toBe('cn:3');
+  });
+
   it('行情最多落盘 2,000 行', () => {
     const storage = memoryStorage();
     const cache = createWatchlistCache({ storage });

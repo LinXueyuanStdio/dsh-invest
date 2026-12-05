@@ -46,7 +46,7 @@ DSH_E2E_PATH=e2e/performance pnpm run e2e:run
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
 | `01-invest-tab-budget.spec.ts` | 启动 → 拉开右侧栏 → 点「投资」→ 等数据到齐 | tab 正文根可见；账单 JSON 写出 | `invest-tab-open.png` |
-| `02-watchlist-quotes-budget.spec.ts` | 5000 行自选 → 空增量帧 → 价格帧 → 连续滚动 → 切到图表再切回 | 报价订阅只覆盖可见窗口、滚完不泄漏、隐藏即退订；账单 JSON 写出 | `watchlist-5k.png` |
+| `02-watchlist-quotes-budget.spec.ts` | 5000 行自选 → 空增量帧 → 价格帧 → 连续滚动 → 切到图表再切回 | 报价订阅只覆盖可见窗口（按 100 行块对齐）、滚完不泄漏、隐藏即退订；账单 JSON 写出 | `watchlist-5k.png` |
 | `03-hidden-page-push-budget.spec.ts` | 自选 5 只 Binance 标的 → 静置 → 切到图表 → 切回 | 可见期有 quotes 推帧、隐藏期 0 帧、恢复期恢复；`mux.sockets === 1` | `hidden-page-push.png` |
 
 ## 共用采集面

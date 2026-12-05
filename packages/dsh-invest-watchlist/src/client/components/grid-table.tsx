@@ -36,6 +36,7 @@ import {
   DEFAULT_ROW_HEIGHT,
   isSectionRow,
   presentationClass,
+  quotesWindowRange,
   visibleInstrumentIds,
   type GridPresentation,
   type GridRow,
@@ -83,11 +84,6 @@ export interface GridTableProps {
   readonly resizable?: boolean;
   /** 表格为空时的文案；首屏 loading 用它而不是「没有数据」。 */
   readonly emptyText?: string;
-  /**
-   * 行情帧时刻。状态列（实时/延迟/过期）按它重算；空增量也推进它。
-   * 缺省用当前时间。
-   */
-  readonly frameAt?: number;
   /**
    * 当前的视图排序。
    *
@@ -296,21 +292,28 @@ export function GridTable(props: GridTableProps): ReactElement {
     props.t,
     props.labels,
     props.locale,
-    props.frameAt ?? Date.now(),
+    Date.now(),
     props.venueCounts,
     presentation,
-  ), [props.rows, props.quotes, visible, props.t, props.labels, props.locale, props.frameAt, props.venueCounts, presentation]);
+  ), [props.rows, props.quotes, visible, props.t, props.labels, props.locale, props.venueCounts, presentation]);
 
-  /** 每行的整行数据:cell 的 formatter/style 要跨列读(price 的涨跌方向读 pct)。 */
+  /**
+   * 每行的整行数据:cell 的 formatter/style 要跨列读(price 的涨跌方向读 pct)。
+   *
+   * 按需建、按 payload 缓存:一行只在被画到时才组装,不会因为行情帧把 5,000 行
+   * 的整行对象全部重建一遍。payload 一换缓存就跟着换。
+   */
   const rowData = useMemo(() => {
-    const out: Record<number, Record<string, unknown>> = {};
-    for (let index = 0; index < props.rows.length; index += 1) {
+    const rows = new Map<number, Record<string, unknown>>();
+    return (index: number): Record<string, unknown> => {
+      const hit = rows.get(index);
+      if (hit !== undefined) return hit;
       const data: Record<string, unknown> = {};
       for (const [id, values] of Object.entries(payload.data)) data[id] = values[index];
-      out[index] = data;
-    }
-    return out;
-  }, [payload, props.rows.length]);
+      rows.set(index, data);
+      return data;
+    };
+  }, [payload]);
 
   /*
    * 上下滚动时把当前分组标题钉在表头下方。Glide 没有 sticky 行,canvas 里也画不出
@@ -439,7 +442,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     const value = payload.data[column.contribution.id]?.[rowIndex];
     const formatter = payload.columns[colIndex]?.cells?.formatter;
     const style = payload.columns[colIndex]?.cells?.style;
-    return cellOf(column, value, rowIndex, section, palette, formatter as never, style as never, rowData[rowIndex] ?? {});
+    return cellOf(column, value, rowIndex, section, palette, formatter as never, style as never, rowData(rowIndex));
   }, [visible, props.rows, payload, palette, rowData]);
 
   // 数据变了只重绘可见区域:canvas 不产生 DOM,这一步不会触发样式重算。
@@ -456,7 +459,10 @@ export function GridTable(props: GridTableProps): ReactElement {
 
   const onVisible = useCallback((range: Rectangle) => {
     setVisibleRange(range);
-    props.onVisibleRange(visibleInstrumentIds(props.rows, { start: range.y, end: range.y + range.height - 1 }));
+    props.onVisibleRange(visibleInstrumentIds(
+      props.rows,
+      quotesWindowRange({ start: range.y, end: range.y + range.height - 1 }, props.rows.length),
+    ));
   }, [props.rows, props.onVisibleRange]);
 
   const selectedRow = useMemo(() => {

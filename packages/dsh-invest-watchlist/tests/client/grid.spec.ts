@@ -14,6 +14,7 @@ import {
   columnMinWidth,
   isSectionRow,
   presentationClass,
+  quotesWindowRange,
   SECTION_MARK,
   nodeToText,
   signOf,
@@ -837,5 +838,13 @@ describe('可见窗口', () => {
   it('可见窗口跳过分组标题行,不为它取行情', () => {
     const rows = [{ section: 'A', count: 1 }, item(1), { section: 'B', count: 1 }, item(2)];
     expect(visibleInstrumentIds(rows, { start: 0, end: 3 })).toEqual(['cn:1', 'cn:2']);
+  });
+
+  it('报价窗口按块对齐:块内滚动不换订阅,跨块才扩到相邻块', () => {
+    expect(quotesWindowRange({ start: 0, end: 20 }, 5_000)).toEqual({ start: 0, end: 99 });
+    expect(quotesWindowRange({ start: 30, end: 50 }, 5_000)).toEqual({ start: 0, end: 99 });
+    expect(quotesWindowRange({ start: 99, end: 120 }, 5_000)).toEqual({ start: 0, end: 199 });
+    expect(quotesWindowRange({ start: 4_990, end: 4_999 }, 5_000)).toEqual({ start: 4_900, end: 4_999 });
+    expect(quotesWindowRange({ start: 0, end: 0 }, 0)).toEqual({ start: 0, end: 0 });
   });
 });
