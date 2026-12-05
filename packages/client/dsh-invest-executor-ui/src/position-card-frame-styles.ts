@@ -1,13 +1,12 @@
 const POSITION_CARD_CSS = `
-/* 持仓回单：与订单卡同一套印刷语言（左轨、方形身份块、等宽数字、发丝分隔）。 */
+/* 持仓回单：与订单卡同一套印刷语言（方形身份块、等宽数字、发丝分隔）。 */
 .dsh-invest-executor-pos-card {
   --dsh-pos-side: var(--dsw-alias-border-l3, #c8d0db);
-  --dsh-pos-tone: var(--dsw-alias-label-primary, #101827);
   position: relative;
   display: grid;
   gap: 0;
   min-width: 0;
-  padding: 9px 10px 9px 14px;
+  padding: 9px 10px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-2, #f6f8fb);
@@ -19,16 +18,6 @@ const POSITION_CARD_CSS = `
 .dsh-invest-executor-pos-card[data-pos-side="long"] { --dsh-pos-side: var(--dsh-invest-up, #f6465d); }
 .dsh-invest-executor-pos-card[data-pos-side="short"] { --dsh-pos-side: var(--dsh-invest-down, #0ecb81); }
 .dsh-invest-executor-pos-card[data-pos-side="flat"] { --dsh-pos-side: var(--dsw-alias-border-l3, #c8d0db); }
-.dsh-invest-executor-pos-rail {
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--dsh-pos-side);
-  opacity: 0.9;
-}
 .dsh-invest-executor-pos-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .dsh-invest-executor-pos-mark {
   display: grid;
@@ -60,7 +49,7 @@ const POSITION_CARD_CSS = `
   padding: 0 5px;
   border: 1px solid color-mix(in srgb, var(--dsh-pos-side) 34%, transparent);
   border-radius: 4px;
-  /* 方向文字与正文色轻混：浅色主题里压暗一档，9px 也保得住对比度；左轨仍是纯方向色。 */
+  /* 方向文字与正文色轻混：浅色主题里压暗一档，9px 也保得住对比度；方向签的描边与文字仍用方向色。 */
   color: color-mix(in srgb, var(--dsh-pos-side) 78%, var(--dsw-alias-label-primary, #101827));
   font-size: 9px;
   font-weight: 650;

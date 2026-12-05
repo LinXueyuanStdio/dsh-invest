@@ -171,7 +171,6 @@ function compactCard(input: CompactCardInput): ReactElement {
       data-order-side={side}
       style={{ '--dsh-order-venue': venue.accent } as CSSProperties}
     >
-      <span className="dsh-invest-executor-order-rail" aria-hidden="true" />
       <header className="dsh-invest-executor-order-head dsh-invest-executor-order-compact-head">
         <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
         <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
@@ -204,12 +203,14 @@ function compactCard(input: CompactCardInput): ReactElement {
 /**
  * 订单卡的共享视觉骨架。
  *
- * 取舍：不画通用 SaaS 白卡。左侧 3px 方向轨 + 单行 ticker + 右对齐报价块，
+ * 取舍：不画通用 SaaS 白卡。单行 ticker + 右对齐报价块 + 成交进度条，
  * 像一张券商的委托回单；状态是方形印章，不是彩色 pill；底部细线收住单号、
  * 场馆/时间与撤单。场馆 brand 只占 18px 的字母标记，不抢方向色。
+ * 不再画左侧方向色条：方向文字已经说了同一件事，色条只是重复一遍。
  *
- * 方向色跟着宿主「红涨绿跌 / 绿涨红跌」走：买 = up、卖 = down；成交状态
- * 一律中性，只有未成交/拒单/异常才用彩色印章，避免和方向色抢同一套红绿。
+ * 方向色跟着宿主「红涨绿跌 / 绿涨红跌」走：买 = up、卖 = down，只出现在
+ * 方向文字与成交进度条上；成交状态一律中性，只有未成交/拒单/异常才用彩色印章，
+ * 避免和方向色抢同一套红绿。
  */
 function OrderCardFrameComponent({ t, account, order, onAction, variant, provider, venue }: OrderCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensureOrderCardStyles(document);
@@ -239,7 +240,6 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
       data-order-side={side}
       style={{ '--dsh-order-venue': venue.accent } as CSSProperties}
     >
-      <span className="dsh-invest-executor-order-rail" aria-hidden="true" />
       <header className="dsh-invest-executor-order-head">
         <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
         <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
