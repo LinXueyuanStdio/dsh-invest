@@ -589,7 +589,7 @@
     box-shadow: 0 12px 36px color-mix(in srgb, #10233a 18%, transparent);
   }
   .dock-head { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 10px; }
-  .dock[data-open="true"] .dock-head { border-bottom: 1px solid var(--line); }
+  .dock[data-open="true"] .dock-head { border-bottom: 0; }
   .dock-toggle {
     width: 26px; height: 26px; flex: none;
     display: grid; place-items: center;
@@ -604,6 +604,9 @@
     position: relative;
     height: 42px;
     padding: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     border: 0;
     background: none;
     color: var(--ink-3);
@@ -611,6 +614,7 @@
     cursor: pointer;
     white-space: nowrap;
   }
+  .dock-tab svg { width: 12px; height: 12px; flex: none; }
   .dock-tab[aria-selected="true"] { color: var(--ink); font-weight: 600; }
   .dock-tab[aria-selected="true"]::after {
     content: ""; position: absolute; left: 0; right: 0; bottom: 0;
@@ -645,7 +649,14 @@
   .dock-exec-menu label { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; color: var(--ink-2); font-size: 11px; cursor: pointer; }
   .dock-exec-menu label:hover { background: var(--surface-2); }
   .dock-exec-menu input { accent-color: var(--blue); }
-  .dock-body { max-height: 292px; overflow: auto; padding: 9px 12px 12px; }
+  .dock-body { max-height: min(58vh, 420px); overflow: auto; padding: 9px 12px 12px; }
+  .dock-accounts { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .dock[data-open="false"] .dock-accounts, .dock[data-approval-cover="true"] .dock-accounts { display: none; }
+  .dock-accounts-label { color: var(--ink-4); font-size: 9.5px; }
+  .dock-account { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-3); font-size: 9.5px; cursor: pointer; }
+  .dock-account svg { width: 10px; height: 10px; }
+  .dock-account[aria-pressed="true"] { border-color: color-mix(in srgb, var(--blue) 26%, var(--line)); background: var(--blue-soft); color: var(--blue); }
+  .dock-account-all { height: 22px; padding: 0 4px; border: 0; background: none; color: var(--blue); font-size: 9.5px; cursor: pointer; }
   .dock[data-open="false"] .dock-body { display: none; }
   .dock-body::-webkit-scrollbar { width: 6px; }
   .dock-body::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
@@ -674,8 +685,8 @@
   .dock-side[data-side="sell"] { color: var(--rose); }
   .dock-empty { padding: 14px 0; color: var(--ink-4); font-size: 11px; text-align: center; }
   .dock-approval-composer { padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
-  .dock[data-approval="true"] .dock-head, .dock[data-approval="true"] .dock-body { display: none; }
-  .dock[data-approval="true"] .dock-approval-composer { border-bottom: 0; border-radius: 16px; }
+  .dock[data-approval-cover="true"] .dock-head, .dock[data-approval-cover="true"] .dock-body { display: none; }
+  .dock[data-approval-cover="true"] .dock-approval-composer { border-bottom: 0; border-radius: 16px; }
   .dock-approval-composer[hidden] { display: none; }
   .da-composer-head { display: flex; align-items: baseline; gap: 7px; }
   .da-queue { color: var(--ink-4); font: 9.5px/1.4 var(--mono); }
@@ -684,13 +695,13 @@
   .dock-alert[hidden] { display: none; }
   .dock-approval-card { padding: 2px 0 8px; }
   .da-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .da-label { color: var(--amber); font-size: 10.5px; font-weight: 600; }
-  .da-countdown { color: var(--amber); font: 600 10px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+  .da-label { display: inline-flex; align-items: center; gap: 4px; color: var(--amber); font-size: 10.5px; font-weight: 600; }
+  .da-countdown { display: inline-flex; align-items: center; gap: 3px; color: var(--amber); font: 600 10px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
   .da-title { margin-top: 4px; font-size: 13px; font-weight: 600; }
   .da-meta { margin-top: 3px; color: var(--ink-3); font-size: 10px; }
   .da-reason { margin-top: 6px; padding: 5px 7px; border-radius: 5px; background: var(--surface-2); color: var(--ink-2); font-size: 10.5px; line-height: 1.5; }
   .da-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-  .da-actions button { height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 11px; cursor: pointer; }
+  .da-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 11px; cursor: pointer; }
   .da-actions .key-primary { border-color: var(--blue); background: var(--blue); color: #fff; }
   .da-section { margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink-4); font-size: 9.5px; letter-spacing: .04em; }
   .da-history-row { display: grid; grid-template-columns: 48px 46px minmax(0, 1fr); gap: 6px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 10px; }
@@ -699,7 +710,7 @@
   .da-history-row[data-tone="ok"] span:nth-child(2) { color: var(--green); }
   .da-history-row[data-tone="bad"] span:nth-child(2) { color: var(--rose); }
   .da-history-title { color: var(--ink-2) !important; overflow-wrap: anywhere; }
-  .dock-cancel { border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-3); font-size: 9.5px; padding: 2px 6px; cursor: pointer; }
+  .dock-cancel { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-3); font-size: 9.5px; padding: 2px 6px; cursor: pointer; }
   .dock-ticket { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 14px; }
   .dock-side-seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--surface-2); }
   .dock-side-seg button { height: 24px; padding: 0 12px; border: 0; border-radius: 5px; background: none; color: var(--ink-3); font-size: 10.5px; cursor: pointer; }
@@ -711,7 +722,7 @@
     border: 1px solid var(--line); border-radius: 6px;
     background: var(--surface); color: var(--ink); font-size: 11px;
   }
-  .dock-submit { width: 100%; height: 30px; margin-top: 8px; border: 0; border-radius: 7px; background: var(--blue); color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  .dock-submit { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 30px; margin-top: 8px; border: 0; border-radius: 7px; background: var(--blue); color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer; }
   .dock-submit[disabled] { background: var(--surface-2); color: var(--ink-4); cursor: not-allowed; }
   .dock-book { border-left: 1px solid var(--line); padding-left: 12px; }
   .dock-book-head { display: flex; justify-content: space-between; color: var(--ink-4); font-size: 9.5px; margin-bottom: 4px; }
@@ -972,6 +983,7 @@
   .turn-status[data-tone="muted"] { color: var(--ink-4); }
   .turn-trigger { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 6px; color: var(--ink-3); font-size: 10.5px; }
   .trigger-label { padding: 1px 5px; border: 1px solid var(--blue); border-radius: 3px; color: var(--blue); font-size: 8.5px; font-weight: 600; letter-spacing: .04em; }
+  .trigger-icon { display: inline-flex; align-items: center; color: var(--blue); }
   .turn-trigger small { color: var(--ink-4); font-size: 9.5px; }
 
   .operator-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; margin: 10px 0; }
@@ -980,7 +992,7 @@
   .op-card[data-tone="warn"] { border-color: color-mix(in srgb, var(--amber) 26%, var(--line)); border-left-color: var(--amber); background: var(--amber-soft); }
   .op-card[data-tone="bad"] { border-color: color-mix(in srgb, var(--rose) 26%, var(--line)); border-left-color: var(--rose); background: var(--rose-soft); }
   .op-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-  .op-verb { color: var(--blue); font-size: 10.5px; font-weight: 600; }
+  .op-verb { display: inline-flex; align-items: center; gap: 4px; color: var(--blue); font-size: 10.5px; font-weight: 600; }
   .op-card[data-tone="warn"] .op-verb { color: var(--amber); }
   .op-card[data-tone="bad"] .op-verb { color: var(--rose); }
   .op-target { color: var(--ink); font-size: 11.5px; font-weight: 600; }
@@ -1020,13 +1032,14 @@
   .agent-sheet { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; }
   .agent-sheet[hidden] { display: none; }
   .agent-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, #07111d 52%, transparent); backdrop-filter: blur(3px); }
+  .op-verb svg, .trigger-icon svg, .da-label svg, .da-countdown svg, .da-actions svg, .fu-actions svg, .dock-cancel svg, .dock-submit svg, .agent-close svg, .agent-compose button svg, .agent-proposal-actions svg { width: 12px; height: 12px; flex: none; }
   .agent-panel { position: relative; width: min(560px, 100%); max-height: min(760px, 86dvh); display: flex; flex-direction: column; overflow: hidden; background: var(--header); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 70px color-mix(in srgb, #07111d 34%, transparent); }
   .agent-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
   .agent-avatar { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(145deg, #4aa3f5, #2f7fd2); color: #fff; font-size: 13px; font-weight: 600; }
   .agent-title { min-width: 0; }
   .agent-title b { font-size: 13px; font-weight: 600; }
   .agent-title p { margin: 1px 0 0; color: var(--ink-3); font-size: 10px; }
-  .agent-close { margin-left: auto; width: 28px; height: 28px; flex: none; border: 0; border-radius: 8px; background: var(--surface-2); color: var(--ink-3); font-size: 16px; line-height: 1; cursor: pointer; }
+  .agent-close { margin-left: auto; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--surface-2); color: var(--ink-3); cursor: pointer; }
   .agent-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--bg); }
   .agent-msg { display: flex; align-items: flex-start; gap: 8px; }
   .agent-msg--user { justify-content: flex-end; }
@@ -1040,20 +1053,22 @@
   .agent-proposal-body { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
   .agent-proposal-body span { padding: 2px 6px; border: 1px solid color-mix(in srgb, var(--blue) 18%, var(--line)); border-radius: 4px; background: var(--surface); color: var(--ink-2); font-size: 10px; }
   .agent-proposal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-  .agent-proposal-actions button { height: 30px; border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line)); border-radius: 6px; background: var(--surface); color: var(--blue); font-size: 10.5px; cursor: pointer; }
+  .agent-proposal-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line)); border-radius: 6px; background: var(--surface); color: var(--blue); font-size: 10.5px; cursor: pointer; }
   .agent-proposal-actions button:first-child { background: var(--blue); border-color: var(--blue); color: #fff; }
   .agent-compose { display: flex; align-items: center; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--header); }
   .agent-compose input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--surface-2); color: var(--ink); font-size: 13px; outline: none; }
-  .agent-compose button { height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--blue); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .agent-compose button { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--blue); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
   @media (max-width: 640px) {
     .agent-sheet { align-items: end; padding: 0; }
-    .agent-panel { width: 100%; max-height: 92dvh; border-radius: 16px 16px 0 0; }
+    .op-verb svg, .trigger-icon svg, .da-label svg, .da-countdown svg, .da-actions svg, .fu-actions svg, .dock-cancel svg, .dock-submit svg, .agent-close svg, .agent-compose button svg, .agent-proposal-actions svg { width: 12px; height: 12px; flex: none; }
+  .agent-panel { width: 100%; max-height: 92dvh; border-radius: 16px 16px 0 0; }
     .agent-compose input { font-size: 16px; }
   }
 
   .followup-inline { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
   .fu-status { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; color: var(--ink-4); font-size: 10px; }
-  .fu-agent { color: var(--blue); font-size: 10.5px; font-weight: 600; }
+  .fu-agent { display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font-size: 10.5px; font-weight: 600; }
+  .fu-status svg, .fu-elapsed svg { width: 11px; height: 11px; flex: none; }
   .followup-inline[data-state="offline"] .fu-agent { color: var(--rose); }
   .followup-inline[data-state="retrying"] .fu-agent { color: var(--amber); }
   .fu-countdown { color: var(--amber); font-size: 9.5px; font-variant-numeric: tabular-nums; }
@@ -1061,7 +1076,7 @@
   .fu-elapsed b { color: var(--blue); font: 600 10px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
   .fu-notice { margin-top: 6px; padding: 4px 6px; border-radius: 4px; background: var(--surface-2); color: var(--ink-3); font-size: 9.5px; line-height: 1.5; }
   .fu-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
-  .fu-actions button { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-2); font-size: 10px; cursor: pointer; }
+  .fu-actions button { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink-2); font-size: 10px; cursor: pointer; }
   .fu-actions button:first-child { border-color: var(--blue); color: var(--blue); }
   .followup-inline[data-state="retrying"] .fu-actions button:first-child { border-color: var(--rose); color: var(--rose); }
   .followup-inline .operator-row { margin: 8px 0 0; }
@@ -1131,20 +1146,32 @@
     <div class="chat-inner" id="stream"></div>
   </main>
 
-  <footer class="dock" id="dock" data-open="false" data-tab="positions">
+  <footer class="dock" id="dock" data-open="false" data-tab="order">
     <div class="dock-shell">
       <div class="dock-approval-composer" id="dock-approval-composer" hidden></div>
-      <div class="dock-head">
+      <div class="dock-body" id="dock-body"></div>
+      <div class="dock-accounts" id="dock-accounts"></div>
+      <div class="dock-head" data-dock-bar>
         <button class="dock-toggle" type="button" data-dock-toggle aria-expanded="false" aria-label="展开交易面板">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
         </button>
         <div class="dock-tabs" role="tablist" aria-label="交易面板">
-          <button class="dock-tab" type="button" role="tab" data-dock-tab="positions" aria-selected="true">持仓</button>
-          <button class="dock-tab" type="button" role="tab" data-dock-tab="orders" aria-selected="false">挂单 <span class="dock-count" data-dock-orders>1</span></button>
-          <button class="dock-tab" type="button" role="tab" data-dock-tab="order" aria-selected="false">下单<span class="dock-alert" data-dock-approval-dot hidden></span></button>
+          <button class="dock-tab" type="button" role="tab" data-dock-tab="order" aria-selected="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            下单<span class="dock-alert" data-dock-approval-dot hidden></span>
+          </button>
+          <button class="dock-tab" type="button" role="tab" data-dock-tab="positions" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9Z"/><path d="M12 3a9 9 0 0 1 9 9h-9Z"/></svg>
+            持仓
+          </button>
+          <button class="dock-tab" type="button" role="tab" data-dock-tab="orders" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+            挂单 <span class="dock-count" data-dock-orders>1</span>
+          </button>
         </div>
         <div class="dock-exec-wrap">
           <button class="dock-exec" type="button" data-dock-exec aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M8 7h4M8 11h4M8 15h4M3 21h18"/></svg>
             <span data-dock-exec-label>Binance Perp</span><span class="dock-exec-more" data-dock-exec-more>+2</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
@@ -1155,7 +1182,6 @@
           </div>
         </div>
       </div>
-      <div class="dock-body" id="dock-body"></div>
     </div>
   </footer>
 </div>
@@ -1166,7 +1192,7 @@
     <header class="agent-head">
       <span class="agent-avatar" aria-hidden="true">A</span>
       <div class="agent-title"><b>Agent 会话</b><p>多市场组合 · 第 3 轮 · 对账差异</p></div>
-      <button class="agent-close" type="button" data-agent-close aria-label="关闭 Agent 会话">×</button>
+      <button class="agent-close" type="button" data-agent-close aria-label="关闭 Agent 会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </header>
     <div class="agent-body" id="agent-body">
       <div class="agent-msg agent-msg--agent"><span class="agent-msg-avatar">A</span><div class="agent-bubble">我核对了两边：交易所多出一笔 0.4 ETH 外部卖出，价格 3,180；本地没有这笔。差异在数量，不在价格。</div></div>
@@ -1176,14 +1202,14 @@
         <div class="agent-proposal-head"><b>Agent 建议</b><span>对账差异 · 外部卖出 0.4 ETH</span></div>
         <div class="agent-proposal-body"><span>采纳外部成交</span><span>剩余 0.4 ETH 平仓</span></div>
         <div class="agent-proposal-actions">
-          <button type="button" data-agent-accept="adopt-agent">采纳建议</button>
-          <button type="button" data-agent-accept="agent-exec">让 Agent 执行</button>
+          <button type="button" data-agent-accept="adopt-agent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg>采纳建议</button>
+          <button type="button" data-agent-accept="agent-exec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5Z"/></svg>让 Agent 执行</button>
         </div>
       </div>
     </div>
     <form class="agent-compose" id="agent-form">
       <input id="agent-input" autocomplete="off" placeholder="问 Agent…" aria-label="问 Agent">
-      <button type="submit">发送</button>
+      <button type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 16-8-6 16-3-7-7-1Z"/></svg>发送</button>
     </form>
   </section>
 </div>
@@ -1237,7 +1263,7 @@
           </ul>
         </div>
       </div>
-      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；持仓 / 挂单 / 下单三页，右侧是执行器选择器。有 pending 审批时，dock 的 tab 栏隐藏，审批 composer 占据整个 dock，只能操作审批按钮；日志只留审批引用和结果。</p>
+      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；下单 / 持仓 / 挂单三页，默认下单，body 在上、账户条在中、bar 在下，右侧是执行器选择器。有 pending 审批时，dock 的 tab 栏隐藏，审批 composer 占据整个 dock，只能操作审批按钮；日志只留审批引用和结果。</p>
     </section>
 
     <section class="spec-section">
@@ -1436,7 +1462,7 @@
       <h3>移动端</h3>
       <ul class="mobile-list">
         <li>390px 为基准；标题栏、模式页签、置顶栏保持可见，消息区随页面滚动。</li>
-        <li>底部 dock 收起为 42px；展开后持仓/挂单/下单三页签一行；审批时 tab 栏隐藏，审批 composer 覆盖整个 dock。</li>
+        <li>底部 dock 收起为 42px；展开后下单/持仓/挂单三页签一行；审批时 tab 栏隐藏，审批 composer 覆盖整个 dock。</li>
         <li>日志卡占满宽度；操作事件与执行器卡同一栅格；审批时 dock tab 隐藏、composer 覆盖 dock，按钮 ≥ 44px。</li>
         <li>模式页签仍是一行；主题切换收成右侧图标段。</li>
         <li>系统摘要一行；320px 下隐藏计数文本，只留“系统过程”和展开箭头。</li>
@@ -1444,7 +1470,7 @@
       </ul>
     </section>
 
-    <p class="spec-note">状态机口径来自 ExecutorSessionStatus / ExecutorTurnStatus / ApprovalView.outcome / ReconcileView.status / InjectView.status；动作与订单来自 conversation-core 的 node kind。设计稿覆盖执行会话运行日志 + 底部 dock 的持仓/挂单/下单；订单历史、成交历史与完整交易详情在顶部页签（本稿未画）。</p>
+    <p class="spec-note">状态机口径来自 ExecutorSessionStatus / ExecutorTurnStatus / ApprovalView.outcome / ReconcileView.status / InjectView.status；动作与订单来自 conversation-core 的 node kind。设计稿覆盖执行会话运行日志 + 底部 dock 的下单/持仓/挂单；订单历史、成交历史与完整交易详情在顶部页签（本稿未画）。</p>
   </div>
 </section>
 
@@ -1456,7 +1482,26 @@
     chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
     checks: '<svg viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 5.5 3 3L10 2.5"/><path d="m6.5 8.5 3 0L15 2.5"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>',
+    rotate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    ban: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m6 6 12 12"/></svg>',
+    minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 4.2A9.9 9.9 0 0 1 12 4c5 0 8.5 4.5 9.5 6a12.6 12.6 0 0 1-2.2 2.8M6.2 6.2A12.4 12.4 0 0 0 2.5 12c1 1.5 4.5 6 9.5 6 1.2 0 2.3-.3 3.3-.7"/></svg>',
+    sparkles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5Z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7Z"/></svg>',
+    hand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5a2 2 0 1 1 4 0v6"/><path d="M12 11V4a2 2 0 1 1 4 0v7"/><path d="M16 12V6a2 2 0 1 1 4 0v9a6 6 0 0 1-6 6h-2a6 6 0 0 1-4.5-2L4 14a2 2 0 0 1 3-3l2 2"/></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
+    trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.8 3h15.4a2 2 0 0 0 1.8-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 16-8-6 16-3-7-7-1Z"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
+    building: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M8 7h4M8 11h4M8 15h4M3 21h18"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
   };
+  const icon = (name) => ICONS[name] ?? '';
 
   const MAIN_TURNS = [
     {
@@ -2086,9 +2131,10 @@
     agentResolvedAt: {},
     agentOpenId: null,
     dockOpen: false,
-    dockTab: 'positions',
+    dockTab: 'order',
     dockExecOpen: false,
     dockSide: 'buy',
+    dockAccounts: ['binance', 'longbridge'],
     liveStart: Date.now() - 62_000,
     deadline: Date.now() + 252_000,
   };
@@ -2172,7 +2218,7 @@
   const renderTurnHead = (turn) => {
     const live = turn.status === 'live';
     const tone = turn.status === 'error' ? 'bad' : turn.status === 'attention' ? 'warn' : turn.status === 'muted' ? 'muted' : 'ok';
-    const trigger = turn.trigger === undefined ? '' : `<div class="turn-trigger"><span class="trigger-label">触发</span><span>${esc(turn.trigger.label)}</span>${turn.trigger.detail === undefined ? '' : `<small>${esc(turn.trigger.detail)}</small>`}</div>`;
+    const trigger = turn.trigger === undefined ? '' : `<div class="turn-trigger"><span class="trigger-label">触发</span><span class="trigger-icon">${icon({ schedule: 'clock', price: 'trend', operator: 'hand', reconcile: 'link', error: 'alert' }[turn.trigger.kind] ?? 'clock')}</span><span>${esc(turn.trigger.label)}</span>${turn.trigger.detail === undefined ? '' : `<small>${esc(turn.trigger.detail)}</small>`}</div>`;
     return `<div class="turn-head" data-turn-sep="${turn.id}" data-status="${turn.status}">
       <div class="turn-head-top">
         <span class="turn-index">${String(turn.n).padStart(2, '0')}</span>
@@ -2185,10 +2231,13 @@
     </div>`;
   };
 
+  const OPERATOR_ICONS = { '批准': 'check', '拒绝': 'x', '手动接管': 'hand', '调整风控': 'shield', '手动卖出': 'trend', '改价': 'trend', '停止会话': 'stop', '采纳 Agent 建议': 'sparkles', '让 Agent 执行': 'sparkles', '采纳外部': 'check', '忽略差异': 'eyeOff', '重试对账': 'rotate', '拉闸': 'ban', '平仓': 'minus', '撤单': 'x' };
+  const operatorIcon = (verb) => OPERATOR_ICONS[verb] ?? 'check';
+
   const renderOperator = (op) => op === undefined ? '' : `<div class="operator-row">
     <span class="op-avatar" aria-hidden="true">你</span>
     <div class="op-card" data-tone="${op.tone || 'info'}">
-      <div class="op-head"><span class="op-verb">${esc(op.verb)}</span><span class="op-target">${esc(op.target)}</span><time>${esc(op.time)}</time></div>
+      <div class="op-head"><span class="op-verb">${icon(operatorIcon(op.verb))}${esc(op.verb)}</span><span class="op-target">${esc(op.target)}</span><time>${esc(op.time)}</time></div>
       <div class="op-fields">${op.fields.map(([label, value]) => `<span><b>${esc(label)}</b>${esc(value)}</span>`).join('')}</div>
     </div>
   </div>`;
@@ -2255,6 +2304,7 @@
   };
 
   const FOLLOWUP_ACTIONS = [['adopt', '采纳外部'], ['ignore', '忽略差异'], ['retry', '重试对账'], ['halt', '拉闸'], ['flatten', '平仓']];
+  const FOLLOWUP_ICONS = { adopt: 'check', ignore: 'eyeOff', retry: 'rotate', halt: 'ban', flatten: 'minus', agent: 'sparkles' };
 
   const followupResolved = (turn) => turn.followup !== undefined && state.followupChoice[turn.followup.id] !== undefined;
 
@@ -2265,14 +2315,14 @@
     const elapsed = elapsedOf(followup.id);
     const takeoverAt = state.agentTakeoverAt[followup.id] || followup.time;
     const statusText = phase === 'assigned'
-      ? `<span class="fu-agent">${esc(followup.agent)}</span><span>于 ${esc(followup.time)} 接管</span><span class="fu-elapsed">已处理 <b data-agent-elapsed="${followup.id}">${formatElapsed(elapsed)}</b></span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
+      ? `<span class="fu-agent">${icon('sparkles')}${esc(followup.agent)}</span><span>于 ${esc(followup.time)} 接管</span><span class="fu-elapsed">${icon('clock')}已处理 <b data-agent-elapsed="${followup.id}">${formatElapsed(elapsed)}</b></span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
       : phase === 'offline'
-        ? `<span class="fu-agent">Agent 离线</span><span>${esc(followup.sla)}</span>`
+        ? `<span class="fu-agent">${icon('alert')}Agent 离线</span><span>${esc(followup.sla)}</span>`
         : phase === 'retrying'
-          ? `<span class="fu-agent">系统重试中</span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
+          ? `<span class="fu-agent">${icon('rotate')}系统重试中</span><span>${esc(followup.sla)}</span>${followup.attempt === undefined ? '' : `<span>${esc(followup.attempt)}</span>`}`
           : phase === 'done'
-            ? '<span class="fu-agent">已处理</span>'
-            : `<span class="fu-agent">需要你决定</span><span>你于 ${esc(takeoverAt)} 接管</span>`;
+            ? `<span class="fu-agent">${icon('check')}已处理</span>`
+            : `<span class="fu-agent">${icon('hand')}需要你决定</span><span>你于 ${esc(takeoverAt)} 接管</span>`;
     const countdown = followup.simulate !== undefined && phase === 'assigned' ? '<span class="fu-countdown"><b data-agent-countdown>5s</b> 后回报</span>' : '';
     const status = `<div class="fu-status">${statusText}${countdown}</div>`;
     const takeoverRecord = state.agentNotified[followup.id] === true
@@ -2296,22 +2346,22 @@
     if (phase === 'assigned') {
       return `<div class="followup-inline" data-state="assigned">${status}
         <div class="fu-actions">
-          ${followup.agentAvailable === false ? '' : `<button type="button" data-agent-open="${followup.id}">查看 Agent 会话</button>`}
-          <button type="button" data-followup-takeover="${followup.id}">手动接管</button>
+          ${followup.agentAvailable === false ? '' : `<button type="button" data-agent-open="${followup.id}">${icon('sparkles')}查看 Agent 会话</button>`}
+          <button type="button" data-followup-takeover="${followup.id}">${icon('hand')}手动接管</button>
         </div>
       </div>`;
     }
     if (phase === 'retrying') {
       return `<div class="followup-inline" data-state="retrying">${status}
         <div class="fu-actions">
-          <button type="button" data-followup-id="${followup.id}" data-followup-action="halt">拉闸</button>
-          <button type="button" data-followup-id="${followup.id}" data-followup-action="flatten">平仓</button>
+          <button type="button" data-followup-id="${followup.id}" data-followup-action="halt">${icon('ban')}拉闸</button>
+          <button type="button" data-followup-id="${followup.id}" data-followup-action="flatten">${icon('minus')}平仓</button>
         </div>
       </div>`;
     }
     const options = phase === 'offline' || followup.options === undefined ? FOLLOWUP_ACTIONS : FOLLOWUP_ACTIONS.filter(([key]) => followup.options.includes(key));
     return `<div class="followup-inline" data-state="${phase}">${status}${takeoverRecord}
-      <div class="fu-actions">${options.map(([key, label]) => `<button type="button" data-followup-id="${followup.id}" data-followup-action="${key}">${label}</button>`).join('')}</div>
+      <div class="fu-actions">${options.map(([key, label]) => `<button type="button" data-followup-id="${followup.id}" data-followup-action="${key}">${icon(FOLLOWUP_ICONS[key])}${label}</button>`).join('')}</div>
     </div>`;
   };
 
@@ -2482,15 +2532,26 @@
     if (pending.length === 0) return '';
     const approval = pending[0];
     const remaining = Math.max(0, Math.round((state.deadline - Date.now()) / 1000));
-    return `<div class="da-composer-head"><span class="da-label">审批 · 待你决定</span><span class="da-queue">1 / ${pending.length}</span><span class="da-countdown" data-countdown aria-label="剩余时间 ${duration(remaining)}">${duration(remaining)}</span></div>
+    return `<div class="da-composer-head"><span class="da-label">${icon('shield')}审批 · 待你决定</span><span class="da-queue">1 / ${pending.length}</span><span class="da-countdown" data-countdown aria-label="剩余时间 ${duration(remaining)}">${icon('clock')}${duration(remaining)}</span></div>
       <div class="da-title">${esc(approval.title)}</div>
       <div class="da-meta">${esc(approval.line)} · 名义 ${esc(approval.notional)}</div>
       <div class="da-reason">${esc(approval.reason)}</div>
       <div class="da-meta">${esc(approval.policy)} · 超时后${esc(approval.timeout)} · 请求 ${esc(approval.time)}</div>
       <div class="da-actions">
-        <button type="button" data-approval="${approval.id}" data-decision="rejected">拒绝</button>
-        <button type="button" class="key-primary" data-approval="${approval.id}" data-decision="approved">批准</button>
+        <button type="button" data-approval="${approval.id}" data-decision="rejected">${icon('x')}拒绝</button>
+        <button type="button" class="key-primary" data-approval="${approval.id}" data-decision="approved">${icon('check')}批准</button>
       </div>`;
+  };
+
+  const dockAccountList = [['binance', 'Binance Perp'], ['longbridge', 'Longbridge'], ['htsc', '华泰 A 股']];
+
+  const renderDockAccounts = (data) => {
+    if (state.dockTab === 'order') {
+      const id = data.exec === 'Longbridge' ? 'longbridge' : 'binance';
+      const label = dockAccountList.find(([key]) => key === id)?.[1] ?? data.exec;
+      return `<span class="dock-accounts-label">账户</span><button class="dock-account" type="button" aria-pressed="true">${icon('user')}${esc(label)}</button>`;
+    }
+    return `<span class="dock-accounts-label">账户</span>${dockAccountList.map(([id, label]) => `<button class="dock-account" type="button" data-dock-account="${id}" aria-pressed="${state.dockAccounts.includes(id)}">${icon('user')}${esc(label)}</button>`).join('')}<button class="dock-account-all" type="button" data-dock-account="all">全选</button>`;
   };
 
   const renderDockBody = (data) => {
@@ -2507,7 +2568,7 @@
       if (data.orders.length === 0) return `${banner}<div class="dock-empty">暂无挂单</div>`;
       return `${banner}
         <div class="dock-order-tr dock-order-tr--head"><span>方向</span><span>标的</span><span>数量</span><span>价格</span><span>状态</span></div>
-        ${data.orders.map(([side, instrument, qty, price, note]) => `<div class="dock-order-tr"><span class="dock-side" data-side="${side}">${side === 'buy' ? '买入' : '卖出'}</span><span class="dock-inst">${esc(instrument)}</span><span class="dock-num">${esc(qty)}</span><span class="dock-num">${esc(price)}</span><span class="dock-num">${esc(note)} <button class="dock-cancel" type="button" data-dock-cancel>撤单</button></span></div>`).join('')}`;
+        ${data.orders.map(([side, instrument, qty, price, note]) => `<div class="dock-order-tr"><span class="dock-side" data-side="${side}">${side === 'buy' ? '买入' : '卖出'}</span><span class="dock-inst">${esc(instrument)}</span><span class="dock-num">${esc(qty)}</span><span class="dock-num">${esc(price)}</span><span class="dock-num">${esc(note)} <button class="dock-cancel" type="button" data-dock-cancel>${icon('x')}撤单</button></span></div>`).join('')}`;
     }
     const side = state.dockSide || data.ticket.side;
     const disabled = data.disabled;
@@ -2521,7 +2582,7 @@
           <div class="dock-field"><label>标的</label><input value="${esc(data.ticket.instrument)}" readonly></div>
           <div class="dock-field"><label>数量</label><input value="${esc(data.ticket.qty)}" readonly></div>
           <div class="dock-field"><label>价格</label><input value="${esc(data.ticket.price)}" readonly></div>
-          <button class="dock-submit" type="button" data-dock-submit ${disabled ? 'disabled' : ''}>${disabled ? '当前不可下单' : '提交订单'}</button>
+          <button class="dock-submit" type="button" data-dock-submit ${disabled ? 'disabled' : ''}>${disabled ? '当前不可下单' : `${icon('up')}提交订单`}</button>
         </div>
         <div class="dock-book">
           <div class="dock-book-head"><span>卖盘</span><span>价格</span></div>
@@ -2539,7 +2600,7 @@
     const data = currentScenario().dock;
     dock.dataset.open = String(state.dockOpen);
     dock.dataset.tab = state.dockTab;
-    dock.dataset.approval = String(TURNS.reduce((total, turn) => total + (approvalPending(turn) ? 1 : 0), 0) > 0);
+    dock.dataset.approvalCover = String(TURNS.reduce((total, turn) => total + (approvalPending(turn) ? 1 : 0), 0) > 0);
     const app = document.querySelector('.app');
     if (app !== null) app.classList.toggle('dock-open', state.dockOpen);
     const toggle = dock.querySelector('[data-dock-toggle]');
@@ -2565,6 +2626,8 @@
     if (menu !== null) menu.hidden = !state.dockExecOpen;
     const exec = dock.querySelector('[data-dock-exec]');
     if (exec !== null) exec.setAttribute('aria-expanded', String(state.dockExecOpen));
+    const accounts = document.getElementById('dock-accounts');
+    if (accounts !== null) accounts.innerHTML = state.dockOpen ? renderDockAccounts(data) : '';
     const body = document.getElementById('dock-body');
     if (body === null) return;
     body.innerHTML = state.dockOpen ? renderDockBody(data) : '';
@@ -2577,7 +2640,7 @@
     state.approvals = {};
     state.systemOpen = {};
     state.dockOpen = false;
-    state.dockTab = 'positions';
+    state.dockTab = 'order';
     state.dockExecOpen = false;
     state.dockSide = SCENARIOS[id].dock.ticket.side;
     state.liveStart = Date.now() - 62_000;
@@ -2884,9 +2947,24 @@
       renderDock();
       return;
     }
+    const account = target.closest('[data-dock-account]');
+    if (account !== null) {
+      const id = account.dataset.dockAccount;
+      if (id === 'all') state.dockAccounts = dockAccountList.map(([key]) => key);
+      else if (state.dockAccounts.includes(id)) state.dockAccounts = state.dockAccounts.filter((key) => key !== id);
+      else state.dockAccounts = [...state.dockAccounts, id];
+      renderDock();
+      return;
+    }
     const side = target.closest('[data-dock-side]');
     if (side !== null) {
       state.dockSide = side.dataset.dockSide;
+      renderDock();
+      return;
+    }
+    const bar = target.closest('[data-dock-bar]');
+    if (bar !== null) {
+      state.dockOpen = !state.dockOpen;
       renderDock();
     }
   });
