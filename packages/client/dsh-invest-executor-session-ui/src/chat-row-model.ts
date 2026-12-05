@@ -90,6 +90,18 @@ export interface ChatRow {
   readonly orderKind?: 'order' | 'fill';
   readonly fill?: ChatFill;
   readonly tone?: ChatTone;
+  /** 原始事件类型；详细模式在系统行里作为证据展示，平衡/精简只显示人话。 */
+  readonly rawType?: string;
+  /** 对账差异身份；行与 ReconcileView 靠它对齐。 */
+  readonly driftId?: string;
+  /** 对账事件级状态（started/drift/resolved/finished/failed）。 */
+  readonly reconcileState?: string;
+  /** 对账决策（adopt/ignore/halt/escalate），对账卡按它决定可用处理方式。 */
+  readonly reconcileDecision?: string;
+  /** 关键系统事实：作为日志行留在正文里，不参与系统过程折叠。 */
+  readonly service?: boolean;
+  /** 风控裁决（与 actionId 关联）；决策卡内单独成块。 */
+  readonly risk?: { readonly label: string; readonly rule: string; readonly tone: ChatTone };
   /** 没有专属渲染的事件：类型与 payload 留在行上，界面用 details 摊开。 */
   readonly unknown?: { readonly type: string; readonly payload: unknown };
 }
@@ -125,6 +137,7 @@ const REASON_LABEL: Readonly<Record<string, string>> = {
   completed: 'executor.chat.reason.completed', stopped: 'executor.chat.reason.stopped', error: 'executor.chat.reason.error',
   timeout: 'executor.chat.reason.timeout', abort: 'executor.chat.reason.abort', aborted: 'executor.chat.reason.abort',
   schedule: 'executor.chat.reason.schedule', manual: 'executor.chat.reason.manual', restart: 'executor.chat.reason.restart',
+  user: 'executor.chat.reason.byUser',
 };
 const VERDICT_LABEL: Readonly<Record<string, string>> = {
   allow: 'executor.chat.verdict.allow', pass: 'executor.chat.verdict.allow', approve: 'executor.chat.verdict.allow',
@@ -144,7 +157,8 @@ export function reasonText(t: Translate, value: unknown): string {
   const raw = text(value);
   if (raw === '') return '';
   const key = REASON_LABEL[raw];
-  return key === undefined ? t('executor.chat.reason.other') : t(key);
+  /* 宿主允许执行器写自由文本原因；能映射的映射，映射不了就原样显示，别吞成「原因已记录」。 */
+  return key === undefined ? raw : t(key);
 }
 function actionName(t: Translate, name: string): string { return actionLabel(t, name); }
 function actorText(t: Translate, actor: string): string {
@@ -232,12 +246,19 @@ function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessio
       ...base, kind: 'system', title: t('executor.chat.session.recovered'), event: t('executor.chat.event.status'), tone: 'info',
       body: t('executor.chat.session.recoveredBody', { gap: scalar(data['gapMs']) || '0' }),
     };
-    case 'session/stopped': return undefined;
+    case 'session/stopped': return {
+      ...base, kind: 'system', service: true, title: t('executor.chat.session.stopped'), event: t('executor.chat.event.status'),
+      tone: 'muted', turnEndTime: event.time,
+      ...(reasonText(t, data['reason']) === '' ? {} : { body: reasonText(t, data['reason']) }),
+      ...(text(data['cycleId']) === '' && typeof data['turn'] !== 'number' ? {} : { turnKey: text(data['cycleId']) || String(data['turn']) }),
+    };
     case 'session/failed': {
       const cycle = text(data['cycleId']) || scalar(data['turn']);
+      const reason = text(data['reason']);
       return {
-        ...base, kind: 'system', title: t('executor.chat.session.failed'), event: t('executor.chat.event.status'), tone: 'bad',
-        body: reasonText(t, data['reason']) || t('executor.chat.session.failedBody'),
+        ...base, kind: 'system', service: true, title: t('executor.chat.session.failed'), event: t('executor.chat.event.status'), tone: 'bad',
+        body: reasonText(t, reason) || t('executor.chat.session.failedBody'),
+        turnEndTime: event.time,
         ...(cycle === '' ? {} : { turnKey: cycle }),
       };
     }
@@ -268,6 +289,7 @@ function orderRow(t: Translate, event: ActivityEventView, view: ExecutorSessionV
     title: orderTitle(t, status, instrument),
     event: t('executor.chat.event.order'),
     status: { label: orderStatusLabel(t, status), tone: orderTone(status) },
+    ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
     meta: metaOf([
       ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
       ...(text(data['clientOrderId']) === '' ? [] : [text(data['clientOrderId'])]),
@@ -383,15 +405,14 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
     case 'inject/failed': {
       const status = event.type.slice('inject/'.length);
       const agentSessionId = text(data['agentSessionId']);
+      const failed = status === 'failed';
       return {
-        ...base, priority: status === 'failed' ? 'high' : 'normal', kind: 'agent',
-        title: t('executor.chat.inject.title', { agent: agentSessionId || t('executor.dash') }),
+        ...base, priority: failed ? 'high' : 'normal', kind: 'system', service: true,
+        title: failed ? t('executor.chat.inject.failed') : t('executor.chat.inject.handedOff'),
         event: t('executor.chat.event.inject'),
-        status: status === 'failed'
-          ? { label: t('executor.chat.inject.failed'), tone: 'bad' }
-          : { label: t('executor.chat.inject.delivered'), tone: status === 'delivered' ? 'ok' : 'info' },
+        tone: failed ? 'bad' : 'ok',
+        ...(failed ? { body: text(data['reason']) || t('executor.chat.inject.failed') } : {}),
         ...(text(objectOf(data['source'])?.['kind']) === '' ? {} : { meta: [text(objectOf(data['source'])?.['kind']) + ' · ' + text(objectOf(data['source'])?.['key'])] }),
-        ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
       };
     }
     case 'agent/turn': return {
@@ -406,7 +427,8 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       meta: metaOf([text(data['by']) === '' ? '' : text(data['by']), scalar(data['version']) === '' ? '' : `v${scalar(data['version'])}`]),
     };
     case 'risk/kill-switch': return {
-      ...base, priority: 'high', kind: 'system', title: t('executor.chat.verdict.title', { verdict: t('executor.chat.verdict.assessed') }),
+      ...base, priority: 'high', kind: 'system', service: true,
+      title: data['latched'] === true ? t('executor.chat.risk.killSwitch') : t('executor.chat.risk.killSwitchCleared'),
       event: t('executor.chat.event.risk'), tone: data['latched'] === true ? 'bad' : 'ok',
       ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
     };
@@ -431,29 +453,46 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       const target = objectOf(data['target']);
       const actor = text(data['actor']);
       const name = text(data['name']);
+      const actionId = text(data['actionId']);
       const executorId = text(target?.['executorId']) || text(data['executorId']);
       const executor = executorId === '' ? '' : executorOf(t, view, executorId);
       const admission = text(data['admission']);
-      const resultStatus = results.get(text(data['actionId']));
+      const resultStatus = results.get(actionId);
       const result = resultStatus === undefined ? undefined : {
         label: ACTION_RESULT_LABEL[resultStatus] === undefined ? t('executor.chat.result.handled') : t(ACTION_RESULT_LABEL[resultStatus]!),
         tone: resultStatus === 'rejected' ? 'bad' as const : resultStatus === 'accepted' ? 'ok' as const : 'warn' as const,
       };
+      /* 风控裁决与动作同一个 actionId：决策卡里直接给出拒绝理由，而不是另一行。 */
+      const assess = actionId === '' ? undefined : (view.activity ?? []).find((entry) => {
+        if (entry.type !== 'risk/assess') return false;
+        const payload = objectOf(entry.data);
+        return text(payload?.['actionId']) === actionId;
+      });
+      const assessData = assess === undefined ? undefined : objectOf(assess.data);
+      const verdict = text(assessData?.['verdict']);
+      const blocked = verdict === 'deny' || verdict === 'reject' || verdict === 'block';
+      const risky = blocked;
+      const risk = assessData === undefined || !risky ? undefined : {
+        label: blocked ? t('executor.chat.risk.verdictLabel') : t('executor.chat.risk.warnLabel'),
+        rule: text(assessData['reason']) || actionName(t, name),
+        tone: (blocked ? 'bad' : 'warn') as ChatTone,
+      };
       return {
         ...base,
         priority: 'high',
-        kind: actor === 'human' ? 'user' : 'agent',
-        title: actor === 'human' ? actionName(t, name) : `${actorText(t, actor)} ${actionName(t, name)}`,
+        kind: actor === 'agent' ? 'agent' : actor === 'human' ? 'user' : 'executor',
+        title: blocked ? t('executor.chat.risk.blockedHeadline') : actionName(t, name),
         event: t('executor.chat.event.action'),
         ...(result === undefined ? {} : { status: result }),
+        ...(risk === undefined ? {} : { risk }),
         meta: metaOf([
           ...(executor === '' ? [] : [executor]),
           ...(admission === '' ? [] : [t('executor.chat.admissionMeta', { value: admissionText(t, admission) })]),
-          ...(text(data['actionId']) === '' ? [] : [text(data['actionId'])]),
+          ...(actionId === '' ? [] : [actionId]),
         ]),
         ...(text(data['rationale']) === '' ? {} : { body: text(data['rationale']) }),
         fields: actionFields(t, objectOf(data['args']) ?? {}),
-        actionId: text(data['actionId']),
+        actionId,
       };
     }
     // 动作结果并回 action/call 的状态,不再单独占一张“动作已受理”卡片。
@@ -461,11 +500,14 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
     case 'risk/assess': {
       const verdict = text(data['verdict']);
       const reason = text(data['reason']);
+      /* 放行是例行过程，不单独占一行；拒绝/提醒才值得被看见（决策卡里还会再引一次理由）。 */
+      if (verdict === 'allow' || verdict === 'pass' || verdict === 'approve') return undefined;
       const verdictKey = VERDICT_LABEL[verdict];
       return {
         ...base,
         priority: verdict === 'deny' || verdict === 'reject' || verdict === 'block' || verdict === 'warn' ? 'high' : 'low',
         kind: 'system',
+        actionId: text(data['actionId']),
         title: t('executor.chat.verdict.title', { verdict: verdictKey === undefined ? t('executor.chat.verdict.assessed') : t(verdictKey) }),
         event: t('executor.chat.event.risk'),
         tone: verdict === 'deny' || verdict === 'reject' || verdict === 'block' ? 'bad' : verdict === 'warn' ? 'warn' : 'ok',
@@ -518,7 +560,8 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
     }
     case 'error/raised':
     case 'error/cleared': return {
-      ...base, priority: event.type === 'error/raised' ? 'high' : 'low', kind: 'system', title: t('executor.chat.error.title'), event: t('executor.chat.event.error'),
+      ...base, priority: event.type === 'error/raised' ? 'high' : 'low', kind: 'system', service: true,
+      title: t('executor.chat.error.title'), event: t('executor.chat.event.error'),
       tone: event.type === 'error/raised' ? 'bad' : 'ok',
       body: text(data['message']) || text(data['code']) || t('executor.chat.session.failedBody'),
     };
@@ -534,18 +577,49 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
          * 才是差异，started 只是「对账进行中」。
          */
         const executorId = text(data['executorId']);
+        const driftId = text(data['driftId']);
+        const reason = text(data['reason']);
+        const outstanding = data['outstanding'] === true;
+        const resolvedBy = text(data['resolvedBy']) || text(data['by']);
+        const driftCount = scalar(data['driftCount']);
+        const terminal = status === 'failed' || status === 'finished' || status === 'resolved';
+        /* 终局失败是服务日志；运行中的对账失败仍是异常卡（要给出重试/拉闸）。 */
+        const failedSession = status === 'failed' && view.status === 'failed';
+        const decision = text(data['decision']);
+        /* 只有需要人/Agent 决定的对账差异才占一张异常卡；自动采纳与例行对账进系统过程。 */
+        const needsAttention = (status === 'failed' && !failedSession)
+          || (status === 'drift' && decision !== 'adopt' && decision !== 'ignore');
+        const statusLabel = status === 'failed' ? { label: t('executor.chat.venue.failed'), tone: 'bad' as const }
+          : status === 'resolved' ? { label: outstanding ? t('executor.reconcile.outstanding') : t('executor.chat.reconcile.resolved'), tone: outstanding ? 'bad' as const : 'ok' as const }
+            : status === 'finished' ? { label: driftCount === '' || driftCount === '0' ? t('executor.chat.reconcile.noDiff') : t('executor.chat.reconcile.count', { count: driftCount }), tone: 'ok' as const }
+              : undefined;
         return {
           ...base,
           priority: status === 'started' || status === 'snapshot' || status === 'finished' ? 'normal' : 'high',
-          kind: status === 'failed' ? 'system' : 'reconcile',
-          title: status === 'resolved' ? t('executor.chat.reconcile.resolved')
-            : status === 'failed' ? t('executor.chat.reconcile.failed')
+          kind: failedSession || !needsAttention ? 'system' : 'reconcile',
+          /*
+           * 对账失败与终局对账是用户要直接看见的服务事实，留在正文日志里；
+           * 例行 started/snapshot 与自动采纳进系统过程折叠。
+           */
+          ...(failedSession || (status === 'finished' && (view.status === 'stopped' || view.status === 'failed')) || status === 'resolved' || (status === 'drift' && !needsAttention)
+            ? { service: true as const }
+            : {}),
+          title: status === 'resolved' ? (outstanding ? t('executor.chat.reconcile.outstandingTitle') : t('executor.chat.reconcile.resolved'))
+            : status === 'failed' ? (failedSession ? t('executor.chat.reconcile.finalFailed') : t('executor.chat.reconcile.failed'))
               : status === 'started' || status === 'snapshot' ? t('executor.chat.reconcile.progress')
                 : status === 'finished' ? t('executor.chat.reconcile.finished')
                   : t('executor.chat.reconcile.drift'),
           event: status === 'drift' ? t('executor.chat.event.diff') : t('executor.chat.event.reconcile'),
-          tone: status === 'failed' ? 'bad' : status === 'resolved' || status === 'finished' ? 'ok' : status === 'started' || status === 'snapshot' ? 'info' : 'warn',
-          ...(first === undefined ? {} : { body: t('executor.chat.reconcile.body', { local: text(first['local']), external: text(first['venue']) }) }),
+          tone: status === 'failed' ? 'bad' : status === 'resolved' || status === 'finished' ? (outstanding ? 'bad' : 'ok') : status === 'started' || status === 'snapshot' ? 'info' : 'warn',
+          ...(statusLabel === undefined ? {} : { status: statusLabel }),
+          ...(text(data['decision']) === '' ? {} : { reconcileDecision: text(data['decision']) }),
+          ...(driftId === '' ? {} : { driftId }),
+          reconcileState: status,
+          turnEndTime: terminal ? event.time : undefined,
+          ...(status === 'failed' && reason !== '' ? { body: reason }
+            : status === 'finished' ? { body: driftCount === '' ? undefined : t('executor.chat.reconcile.driftCount', { count: driftCount }) }
+              : status === 'resolved' ? { body: resolvedBy === '' ? undefined : t('executor.chat.reconcile.resolvedBy', { by: resolvedBy }) }
+                : first === undefined ? {} : { body: t('executor.chat.reconcile.body', { local: text(first['local']), external: text(first['venue']) }) }),
           meta: metaOf([
             ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
             ...(text(data['accountId']) === '' ? [] : [text(data['accountId'])]),
@@ -575,7 +649,7 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
 
 function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, results: ReadonlyMap<string, string>): ChatRow | undefined {
   const row = activityRowRaw(t, event, view, results);
-  return row === undefined ? undefined : { ...row, seq: event.seq };
+  return row === undefined ? undefined : { ...row, seq: event.seq, rawType: event.type };
 }
 
 function approvalRow(t: Translate, approval: ApprovalView, view: ExecutorSessionView): ChatRow {
@@ -660,6 +734,7 @@ function mergeTurnRows(rows: readonly ChatRow[]): readonly ChatRow[] {
     const first = ordered[0]!;
     const last = ordered[ordered.length - 1]!;
     const meta = [...new Set([...(first.meta ?? []), ...(last.meta ?? [])])];
+    const endTime = last.turnEndTime ?? (last.turnClosed === true ? last.time : undefined);
     rest.push({
       ...first,
       id: `turn:${key}`,
@@ -667,7 +742,7 @@ function mergeTurnRows(rows: readonly ChatRow[]): readonly ChatRow[] {
       time: first.time,
       title: first.title,
       turnClosed: last.turnClosed === true,
-      ...(last.turnClosed === true ? { turnEndTime: last.time } : {}),
+      ...(endTime === undefined ? {} : { turnEndTime: endTime }),
       ...(last.turnReason === undefined ? {} : { turnReason: last.turnReason }),
       ...(meta.length === 0 ? { meta: undefined } : { meta }),
     });
@@ -690,7 +765,8 @@ export function buildChatRows(
   };
   const approvals = new Map<string, ChatRow>();
   for (const approval of view.approvals) approvals.set(approval.actionId, approvalRow(t, approval, view));
-  /** 同一个 actionId 只留审批线程，不再重复画一条动作气泡。 */
+  /** 待审批的 actionId 只留审批线程；已裁决的审批还要留动作本身，才看得到谁在什么之上做的决定。 */
+  const pendingApprovalIds = new Set(view.approvals.filter((approval) => approval.outcome === undefined).map((approval) => approval.actionId));
   const approvalIds = new Set(approvals.keys());
   if (activity.length > 0) {
     const results = new Map<string, string>();
@@ -702,7 +778,7 @@ export function buildChatRows(
     }
     const rows = activity.filter(keep)
       .map((event) => activityRow(t, event, view, results))
-      .filter((row): row is ChatRow => row !== undefined && (row.actionId === undefined || !approvalIds.has(row.actionId)));
+      .filter((row): row is ChatRow => row !== undefined && (row.actionId === undefined || !pendingApprovalIds.has(row.actionId)));
     // 审批是独立事实:即使同一个 actionId 已经有动作气泡,也要画出审批线程。
     rows.push(...approvals.values());
     return mergeTurnRows(mergeOrderRows(rows));

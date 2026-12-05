@@ -25,6 +25,29 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
     if ((await dock.getAttribute('data-collapsed')) === 'true') await page.locator('[data-dock-fold]').click();
     await page.locator('[data-dock-tab="order"]').click();
     await expect(page.locator('[data-ticket]')).toBeVisible({ timeout: 15_000 });
+    /*
+     * 账户没有预置标的时票面停在「Choose symbol」，数量/价格填了也不会解锁提交。
+     * 先走一次真实的 symbol search 选中 BTC/USDT。
+     */
+    const picker = page.locator('[data-ticket-instrument-picker]');
+    if (await picker.count() > 0) {
+      await picker.click();
+      /*
+       * 这里拿到的是宿主的 symbol picker（自选/标的目录共用），不是 invest 自带的
+       * `.dsh-invest-symbol-search-card`；按可见输入框驱动它。
+       */
+      const search = page.getByPlaceholder(/Search by pair or name|按代码或名称搜索/);
+      await expect(search).toBeVisible({ timeout: 10_000 });
+      await search.fill('BTC');
+      const row = page.getByText(/BTC\s*\/\s*USDT/).first();
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      await row.click();
+      /* 列表行只负责选中标的；右侧还要点一次交易场所才会写回票面。 */
+      const venue = page.getByText('spot:BTC/USDT', { exact: true }).last();
+      await expect(venue).toBeVisible({ timeout: 10_000 });
+      await venue.click();
+      await expect(picker).toContainText(/BTC/);
+    }
     await page.locator('[data-ticket-qty]').fill('0.001');
     await page.locator('[data-ticket-price]').fill('200000');
     const submit = page.locator('[data-ticket-submit]');

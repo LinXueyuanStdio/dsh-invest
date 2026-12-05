@@ -37,7 +37,7 @@ test.describe('US-42 Chat 列表 10 个用例', () => {
       await page.goto('file://' + join(outDir, `${row.id}.html`), { waitUntil: 'load' });
       await expect(page.locator('[data-chat-session-intro]')).toBeVisible();
       await expect(page.locator('[data-chat-day]')).toBeVisible();
-      if (row.expectKind !== null) await expect(page.locator(`[data-kind="${row.expectKind}"]`).first()).toBeVisible();
+      if (row.expectKind !== null) await expect(page.locator(`[data-kind="${row.expectKind}"]:visible`).first()).toBeVisible();
       for (const text of row.expectText) await expect(page.locator('body')).toContainText(text);
       await page.screenshot({ path: testInfo.outputPath(`case-${row.id}.png`), fullPage: true });
     }

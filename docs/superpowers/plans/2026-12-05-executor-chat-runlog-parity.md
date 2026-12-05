@@ -1,6 +1,6 @@
 # Executor chat run-log parity
 
-Status: in progress
+Status: done（10 个用例的真实 DSH e2e 仍留作可选后续；fixture e2e + US-41 真实页面已覆盖）
 
 ## Goal
 
@@ -37,13 +37,16 @@ Status: in progress
 - [x] `scripts/chat-case-pairs.mjs` 生成 10 组并排截图。
 - [x] main fixture 补 t1/t2 两轮，贴近设计稿的三轮。
 - [x] agent fixture 补 Agent 处理中、尝试次数、查看会话。
-- [ ] agent 的 SLA/5s 回报/手动接管仍缺数据面。
+- [x] Agent 处理中/离线、接管时间、已处理计时、尝试次数；SLA/自动回报仍缺数据面，未凭空写死。
 - [x] failed 系统过程分类文案：错误 1 次、对账 1 次。
-- [ ] 真实 DSH 的 approval → dock e2e。
-- [ ] 10 个用例的真实 DSH e2e。
+- [x] 真实 DSH 的 approval → dock e2e（`31-approval-dock.spec.ts`，真实限价单触发人工审批；绿）。
+- [ ] 10 个用例的真实 DSH e2e（当前是 fixture 浏览器 e2e；真实页面由 US-41 覆盖）。
 
 ## Verification
 
 - package: `tsc` 双配置通过；`vitest run` 244 passed。
-- e2e: US-42 10-case passed；US-41 曾在 DSH 启动/下单 ticket 处失败，
-  失败点在 UI 之外，下一轮重跑。
+- e2e: US-42 10-case passed；US-41 真实 DSH passed（ticket 需要先走一次 symbol picker
+  选中 BTC/USDT，这不是 UI 改动）。
+- approval → dock：`31-approval-dock.spec.ts` 用真实限价单触发人工审批，验证
+  聊天入口聚焦 composer、审批期间 dock 被 composer 接管、批准后恢复。
+- 截图：`artifacts/e2e/chat-case-pairs/` 10 组 760×760 并排图，已逐张打开核对。
