@@ -9,6 +9,7 @@ import {
   createHeadlineMatcher,
   createHeadlineMatcherPool,
   cryptoPairOf,
+  cryptoPlaneOf,
   isCryptoVenue,
   PATTERN_CACHE_LIMIT,
   termsFor,
@@ -128,5 +129,20 @@ describe('HeadlineMatcherPool', () => {
     expect(pool.for(workspaceA).size()).toBeGreaterThan(0);
     // 模块级/实例级缓存会让这里也 > 0；按工作区分桶才是隔离的。
     expect(pool.for(workspaceB).size()).toBe(0);
+  });
+});
+
+describe('cryptoPlaneOf', () => {
+  test('结构化 family/market 优先于 ticker 形状', () => {
+    expect(cryptoPlaneOf('BTCUSDT', 'perp')).toBe('crypto:perp');
+    expect(cryptoPlaneOf('BTCUSDT', undefined, 'linear-usdt')).toBe('crypto:perp');
+    expect(cryptoPlaneOf('BTC/USDT:USDT', 'spot')).toBe('crypto:spot');
+    expect(cryptoPlaneOf('BTC/USDT:USDT', undefined, 'spot')).toBe('crypto:spot');
+  });
+
+  test('缺结构时退回 ticker 形状（旧目标）', () => {
+    expect(cryptoPlaneOf('BTC/USDT:USDT')).toBe('crypto:perp');
+    expect(cryptoPlaneOf('LINEAR-USDT:BTCUSDT')).toBe('crypto:perp');
+    expect(cryptoPlaneOf('BTCUSDT')).toBe('crypto:spot');
   });
 });
