@@ -6,7 +6,7 @@ const ORDER_CARD_CSS = `
   display: grid;
   gap: 0;
   min-width: 0;
-  padding: 9px 10px 8px 14px;
+  padding: 9px 10px 8px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-2, #f6f8fb);
@@ -18,16 +18,6 @@ const ORDER_CARD_CSS = `
 .dsh-invest-executor-order-card[data-order-side="buy"] { --dsh-order-side: var(--dsh-invest-up, #f6465d); }
 .dsh-invest-executor-order-card[data-order-side="sell"] { --dsh-order-side: var(--dsh-invest-down, #0ecb81); }
 .dsh-invest-executor-order-card[data-order-side="unknown"] { --dsh-order-side: var(--dsw-alias-border-l3, #c8d0db); }
-.dsh-invest-executor-order-rail {
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--dsh-order-side);
-  opacity: 0.9;
-}
 .dsh-invest-executor-order-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
 /* 模式是风险信号，不是场所信息：模拟盘只留文字，实盘/测试网才给彩色小签。 */
 .dsh-invest-executor-order-mode {
@@ -264,8 +254,7 @@ const ORDER_CARD_CSS = `
   outline-offset: 1px;
 }
 /* 历史页的紧凑两行卡：head 只留身份与状态，body 用一条报价/成交/账户/单号带。 */
-.dsh-invest-executor-order-card[data-compact="true"] { padding: 7px 9px 7px 13px; }
-.dsh-invest-executor-order-card[data-compact="true"] .dsh-invest-executor-order-rail { top: 6px; bottom: 6px; }
+.dsh-invest-executor-order-card[data-compact="true"] { padding: 7px 9px; }
 .dsh-invest-executor-order-compact-body {
   display: flex;
   align-items: center;

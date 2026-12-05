@@ -18,7 +18,7 @@ const order: OrderView = {
 };
 const venue = { mark: 'B', accent: '#f0b90b', name: 'Binance' };
 
-it('renders the order slip with side rail, quote block, status and cancel', () => {
+it('renders the order slip with side label, quote block, status and cancel', () => {
   const onAction = vi.fn();
   const html = renderToStaticMarkup(
     <OrderCardFrame t={undefined} executor={executor} account={account} order={order} venue={venue} provider="binance" onAction={onAction} />,
@@ -37,7 +37,7 @@ it('renders the order slip with side rail, quote block, status and cancel', () =
   expect(html).toContain('部分成交');
   expect(html).toContain('0.02 / 0.05');
   expect(html).toContain('撤单');
-  expect(html).toContain('dsh-invest-executor-order-rail');
+  expect(html).not.toContain('dsh-invest-executor-order-rail');
   expect(html).toContain('data-mode="paper"');
   expect(html).toContain('dsh-invest-executor-order-mode');
 });

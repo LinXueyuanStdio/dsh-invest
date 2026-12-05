@@ -101,12 +101,12 @@ function ModeTag({ mode, copy }: { readonly mode: string; readonly copy: Positio
 /**
  * 持仓卡：一张「持仓回单」。
  *
- * 它与订单卡共用同一套语言（左轨、方形身份块、等宽数字、发丝分隔），
+ * 它与订单卡共用同一套语言（方形身份块、等宽数字、发丝分隔），
  * 因为它们在同一个 dock 里相邻出现；但主角不同：订单卡回答「还会成交多少」，
  * 持仓卡回答「离成本多远、现在赚亏多少」。
  *
- * 取舍：只有盈亏用涨跌色。方向色在左轨和方向签上，占仓条跟着方向；
- * 均价/标记/市值保持中性，避免六个彩色数字互相打架。
+ * 取舍：只有盈亏用涨跌色。方向色在方向签与占仓条上（不再画左侧色条——
+ * 方向标签已经说了同一件事）；均价/标记/市值保持中性，避免六个彩色数字互相打架。
  * 投影缺字段时一律画占位符，不用 0 或均价推算「看起来像真的」的数。
  */
 function PositionCardFrameComponent({
@@ -138,7 +138,6 @@ function PositionCardFrameComponent({
       data-pos-side={side}
       style={{ '--dsh-pos-venue': venue.accent } as CSSProperties}
     >
-      <span className="dsh-invest-executor-pos-rail" aria-hidden="true" />
       <header className="dsh-invest-executor-pos-head">
         <span className="dsh-invest-executor-pos-mark" aria-hidden="true">{venue.mark}</span>
         <b className="dsh-invest-executor-pos-ticker" title={position.instrument}>{position.instrument}</b>
