@@ -481,15 +481,24 @@ function createDocumentsClient(options: {
   const doFetch: FetchLike = options.fetchImpl
     ?? ((input, init) => globalThis.fetch(input, init));
   const url = `/dsh-invest/charts/${encodeURIComponent(options.slug)}`;
+  /*
+   * 同一个 slug 的最近一次读：`read()` 带 ETag 条件请求，304 直接回它。
+   * 切 tab / 重新挂载不必重新下载文档；宿主/别的标签页改了 revision 时服务器
+   * 会回 200，缓存随之更新。
+   */
+  let cached: ReadResult | undefined;
   return {
     async read() {
       const response = await doFetch(url, {
         method: 'GET',
         // 会话 id 在**这里**读(不是在 mountShell 时捕获):正文可能比壳晚挂载,
         // 而 Host 靠这个头选工作区。
-        headers: withSessionHeader(),
+        headers: withSessionHeader(
+          cached === undefined ? {} : { 'if-none-match': `"chart-${cached.revision}-${cached.source}"` },
+        ),
         signal: AbortSignal.timeout(options.timeoutMs),
       });
+      if (response.status === 304 && cached !== undefined) return cached;
       const body = await jsonOf(response);
       if (!response.ok || body === null) {
         throw new Error(errorMessageOf(body) ?? `读取图表文档失败(HTTP ${response.status})`);
@@ -503,12 +512,13 @@ function createDocumentsClient(options: {
       if (typeof revision !== 'number' || !Number.isFinite(revision)) {
         throw new Error('读取图表文档失败:响应形状不符(revision 不是有限数)。');
       }
-      return {
+      cached = {
         document: body.document as ChartDocument,
         revision,
         // source 只认 file/backup;未知值按 default 处理(界面显示「默认文档」)。
         source: body.source === 'file' || body.source === 'backup' ? body.source : 'default',
       };
+      return cached;
     },
 
     async commit(patch, baseRevision) {
@@ -534,9 +544,17 @@ function createDocumentsClient(options: {
       const body = await jsonOf(response);
       if (response.ok) {
         const revision = body?.revision;
-        return typeof revision === 'number'
-          ? { ok: true, revision }
-          : { ok: false, code: 'not-implemented', message: '提交成功但响应里没有 revision。' };
+        if (typeof revision !== 'number') {
+          return { ok: false, code: 'not-implemented', message: '提交成功但响应里没有 revision。' };
+        }
+        if (cached !== undefined) {
+          cached = {
+            ...cached,
+            document: { ...cached.document, ...patch } as ChartDocument,
+            revision,
+          };
+        }
+        return { ok: true, revision };
       }
       const code = errorCodeOf(body);
       const revision = body?.revision;

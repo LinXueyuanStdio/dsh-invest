@@ -60,7 +60,7 @@ import {
 import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
-import { reportToHost } from '../diagnostics.ts';
+import { reportBatched, reportToHost } from '../diagnostics.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { dismissToast, showToast } from '../notifications.ts';
@@ -75,7 +75,7 @@ import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
-import { getSessionId, getShell, type ReadResult } from '../shell.ts';
+import { getSessionId, getShell, type CommitResult, type ReadResult } from '../shell.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
@@ -134,6 +134,9 @@ interface PageDocument {
   /** 读失败(不是"读到了一份默认文档")。 */
   readonly degraded: boolean;
 }
+
+/** studies 写回防抖：恢复/连续增删会连发多次回调，合并成一次 patch。 */
+const STUDIES_WRITE_DEBOUNCE_MS = 150;
 
 /** 文档还没回来时的替身:框架已经画出去了,徽标先用默认市场。 */
 const INITIAL_DOCUMENT: PageDocument = {
@@ -906,13 +909,49 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const indicatorEngines = shell.indicatorEngines;
     const documents = shell.documentsFor(props.slug);
 
+    /*
+     * 本页对 chart.json 的读写只走这两条口子。
+     *
+     * 以前每个写回都先 `documents.read()` 拿 revision 再 `commit`：一次打开会为
+     * 同一份文档发十来条 GET，而且多个 effect 并发提交时会互相 409。这里把
+     * 「最近一次读/写后的快照」留在本地，写回排进一条队列：队列内的写共享
+     * revision，只有真正撞车（别的标签页写了）才强制重读。读也共用同一份快照。
+     */
+    let latestRead: ReadResult | undefined;
+    let writeChain: Promise<void> = Promise.resolve();
+    const readLatest = async (force = false): Promise<ReadResult> => {
+      if (!force && latestRead !== undefined) return latestRead;
+      latestRead = await documents.read();
+      return latestRead;
+    };
+    /** 排一次写；返回宿主结果，stale 由调用方决定是否重读重提。 */
+    const commitQueued = (patch: Partial<ChartDocument>): Promise<CommitResult> => {
+      const run = async (): Promise<CommitResult> => {
+        const current = await readLatest();
+        const result = await documents.commit(patch, current.revision);
+        if (result.ok) {
+          latestRead = {
+            document: { ...current.document, ...patch } as ChartDocument,
+            revision: result.revision,
+            source: current.source,
+          };
+        }
+        return result;
+      };
+      const next = writeChain.then(run);
+      writeChain = next.then(() => undefined, () => undefined);
+      return next;
+    };
+
     /** Vela 的 workspace 状态写入 chart.json.workspace;CAS 与 root 摘要共用文档客户端。 */
     async function writeWorkspace(state: unknown): Promise<void> {
       for (let attempt = 0; ; attempt += 1) {
-        const current = await documents.read();
-        const result = await documents.commit({ workspace: state }, current.revision);
+        const result = await commitQueued({ workspace: state });
         if (result.ok) return;
-        if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
+        if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) {
+          await readLatest(true);
+          continue;
+        }
         throw new Error('message' in result ? result.message : result.code);
       }
     }
@@ -933,7 +972,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const workspaceStorage = {
       async get() {
         try {
-          const current = await documents.read();
+          // 初始读已经发生过；切 tab/重挂时 `documentsFor` 还会用 ETag 校验。
+          const current = await readLatest();
           return current.document.workspace === undefined
             ? null
             : JSON.stringify(withDocumentMarket(
@@ -981,6 +1021,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         });
       }
       await Promise.allSettled([
+        flushStudies(),
         sync === undefined ? Promise.resolve() : sync.flush(),
         workspaceWrite,
       ]);
@@ -1012,7 +1053,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (disposed || target === undefined) return;
       let read: ReadResult;
       try {
-        read = await documents.read();
+        read = await readLatest(true);
       } catch (error) {
         throw new Error(`重读图表文档失败:${describeError(error)}`);
       }
@@ -1057,11 +1098,16 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
     /** 恢复期间屏蔽「新增指标」上报;恢复结束后把基线落到 Vela 的实际状态。 */
     function holdStudiesBaseline(target: ChartController): void {
-      // 回调是异步排队的,等一拍再落基线,避免把恢复出来的指标当成用户新增。
-      setTimeout(() => {
-        studiesRef.current = (target.getState().studies ?? []) as readonly Study[];
-        restoringStudiesRef.current = false;
-      }, 0);
+      /*
+       * 同步落基线：恢复的 `await` 已经结束，此刻 Vela 的状态就是最终状态。
+       * 晚到的回调与基线相同，不会算成「用户新增」，也不会产生 studies 写入。
+       * （以前等一拍 setTimeout，测试里的 emitStudies 会落在「仍在恢复」的窗口里。）
+       */
+      const studies = (target.getState().studies ?? []) as readonly Study[];
+      studiesRef.current = studies;
+      restoringStudiesRef.current = false;
+      // 恢复结束统一落一次盘；与文档一致时不会产生请求。
+      void persistStudies([...studies]);
     }
 
     /** 把文档里的画线/指标铺回图上;失败只上报,不推翻已经画出来的图。 */
@@ -1101,7 +1147,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       };
       try {
         for (let attempt = 0; ; attempt += 1) {
-          const current = await documents.read();
+          const current = await readLatest(attempt > 0);
           if (
             current.document.symbol === canonical
             && current.document.timeframe === timeframe
@@ -1109,7 +1155,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             setMarketFailed(false);
             return;
           }
-          const result = await documents.commit({ instrument, symbol: canonical, timeframe }, current.revision);
+          const result = await commitQueued({ instrument, symbol: canonical, timeframe });
           if (result.ok) {
             setMarketFailed(false);
             return;
@@ -1128,18 +1174,47 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
     }
 
+    /** 一拍的 studies 写回（恢复/连续增删合并到这里）。 */
+    let studiesTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingStudies: Study[] | undefined;
+
     /**
      * 写回指标清单;与画线同一条纪律:失败只告警,不推翻已经画出来的图。
      *
      * `studies` 是**当前活动 cell** 的清单。文档里还要保留其它 cell 的条目,
      * 所以按 cellId 合并;老文档里没有 cellId 的条目属于活动 cell,由这次写入取代。
+     *
+     * 恢复文档时 Vela 会连续回调 4 次（每个指标一次），逐次提交就是 4 个 patch；
+     * 这里留一个 150ms 的窗口，只写最后一次。
      */
-    async function persistStudies(studies: Study[]): Promise<void> {
-      if (documentStateRef.current.degraded) return;
+    function persistStudies(studies: Study[]): Promise<void> {
+      if (documentStateRef.current.degraded) return Promise.resolve();
+      pendingStudies = studies;
+      if (studiesTimer === undefined) {
+        studiesTimer = setTimeout(() => {
+          studiesTimer = undefined;
+          void flushStudies();
+        }, STUDIES_WRITE_DEBOUNCE_MS);
+      }
+      return Promise.resolve();
+    }
+
+    /** 立刻把挂起的 studies 写出（切 tab/卸载/测试用）。 */
+    async function flushStudies(): Promise<void> {
+      if (studiesTimer !== undefined) {
+        clearTimeout(studiesTimer);
+        studiesTimer = undefined;
+      }
+      const next = pendingStudies;
+      pendingStudies = undefined;
+      if (next !== undefined) await writeStudiesNow(next);
+    }
+
+    async function writeStudiesNow(studies: Study[]): Promise<void> {
       const cellId = controllerRef.current?.activeCellId() ?? null;
       try {
         for (let attempt = 0; ; attempt += 1) {
-          const current = await documents.read();
+          const current = await readLatest(attempt > 0);
           const next = cellId === null
             ? studies
             : [
@@ -1150,7 +1225,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             documentStudiesRef.current = next;
             return;
           }
-          const result = await documents.commit({ studies: next }, current.revision);
+          const result = await commitQueued({ studies: next });
           if (result.ok) {
             documentStudiesRef.current = next;
             return;
@@ -1169,9 +1244,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (documentStateRef.current.degraded) return;
       try {
         for (let attempt = 0; ; attempt += 1) {
-          const current = await documents.read();
+          const current = await readLatest(attempt > 0);
           if (current.document.priceStyle === priceStyle) return;
-          const result = await documents.commit({ priceStyle }, current.revision);
+          const result = await commitQueued({ priceStyle });
           if (result.ok) return;
           if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
           notifyFailure('type', t('chart.notice.chartTypeFailed', { message: 'message' in result ? result.message : result.code }));
@@ -1192,9 +1267,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         viewTimer.current = undefined;
         void (async () => {
           try {
-            const current = await documents.read();
+            const current = await readLatest();
             if (current.document.view.from === from && current.document.view.to === to) return;
-            const result = await documents.commit({ view: { from, to } }, current.revision);
+            const result = await commitQueued({ view: { from, to } });
             if (!result.ok) {
               notifyFailure('view', t('chart.notice.viewFailed', { message: 'message' in result ? result.message : result.code }));
             }
@@ -1213,9 +1288,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         configTimer.current = undefined;
         void (async () => {
           try {
-            const current = await documents.read();
+            const current = await readLatest();
             if (JSON.stringify(current.document.config) === JSON.stringify(config)) return;
-            const result = await documents.commit({ config }, current.revision);
+            const result = await commitQueued({ config });
             if (!result.ok) {
               notifyFailure('config', t('chart.notice.configFailed', { message: 'message' in result ? result.message : result.code }));
             }
@@ -1230,7 +1305,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       let read: ReadResult;
       let degraded = false;
       try {
-        read = await documents.read();
+        read = await readLatest();
       } catch {
         // 读失败不是错误页:默认文档 + 降级标记(见文件头)。
         degraded = true;
@@ -1371,18 +1446,18 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               const seen = new Set(previous.map((study) => study.id));
               for (const study of studies) {
                 if (seen.has(study.id) || study.title === '') continue;
-                reportToHost('ui.indicator.add', {
+                reportBatched('ui.indicator.add', {
                   indicator: study.title.slice(0, 120),
                   kind: study.nativeType === undefined || study.nativeType === '' ? 'script' : 'native',
                 });
               }
             }
             /*
-             * 两种模式都写回:根文档的 studies 是脚本指标唯一的持久记录(见挂载时
-             * `applyDocumentStudies` 的说明)。如果只在无 workspace 时写,用户在
-             * workspace 模式下删掉的指标在下次挂载时就会被文档"复活"。
+             * 恢复期间不逐条写回：一次恢复会触发 4 次回调，逐条提交就是 4 个
+             * 相同的 studies patch。等基线落定后统一写一次（`holdStudiesBaseline`），
+             * 内容没变时 `persistStudies` 自己会跳过。
              */
-            void persistStudies(studies);
+            if (!restoringStudiesRef.current) void persistStudies(studies);
           },
           onPriceStyleChange: (style) => {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
@@ -1457,15 +1532,15 @@ export function ChartPage(props: ChartPageProps): ReactElement {
          */
         configureVelaExtensions({
           async read() {
-            const current = await documents.read();
+            const current = await readLatest();
             return { extensions: dshExtensionsOf(current.document), revision: current.revision };
           },
           async update(mutator) {
             for (let attempt = 0; ; attempt += 1) {
-              const current = await documents.read();
+              const current = await readLatest(attempt > 0);
               const root = recordOf(current.document.extensions) ?? {};
               const nextRoot = { ...root, dshInvest: mutator(dshExtensionsOf(current.document)) };
-              const result = await documents.commit({ extensions: nextRoot }, current.revision);
+              const result = await commitQueued({ extensions: nextRoot });
               if (result.ok) return;
               if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
               throw new Error('message' in result ? result.message : result.code);
@@ -1657,15 +1732,16 @@ export function ChartPage(props: ChartPageProps): ReactElement {
                * `origin.appliedRevision` 追平到写后的 revision，否则「刚导入、
                * 还没碰」的图会立刻被判成「本地改过」，更新功能永远不可用。
                */
-              const current = await documents.read();
+              await writeChain;
+              const current = await readLatest(true);
               const nextRevision = current.revision + 1;
               const origin = document.origin;
-              const result = await documents.commit({
+              const result = await commitQueued({
                 workspace: state,
                 ...(origin === undefined
                   ? {}
                   : { origin: { ...origin, appliedRevision: nextRevision } }),
-              }, current.revision);
+              });
               if (!result.ok) {
                 throw new Error('message' in result ? result.message : result.code);
               }
@@ -1704,6 +1780,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       unsubscribeDisplay();
       unsubscribeStatus?.();
       props.registerFlush?.(undefined);
+      // 先让挂起的 studies 拿到 activeCellId，再清控制器引用。
+      void flushStudies();
       controllerRef.current = undefined;
       void (async () => {
         let timer: ReturnType<typeof setTimeout> | undefined;

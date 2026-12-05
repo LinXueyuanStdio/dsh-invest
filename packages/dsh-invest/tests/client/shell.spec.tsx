@@ -1607,6 +1607,23 @@ describe('documents 客户端', () => {
     });
   });
 
+  test('第二次 read 带 If-None-Match;304 复用缓存,不再解析文档', async () => {
+    const calls: Array<Record<string, string> | undefined> = [];
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async (_url, init) => {
+        calls.push(init?.headers);
+        return calls.length === 1
+          ? response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 3, source: 'file' })
+          : response(304, {});
+      },
+    });
+    const client = shell.documentsFor('main');
+    const first = await client.read();
+    const second = await client.read();
+    expect(second).toEqual(first);
+    expect(calls[1]?.['if-none-match']).toBe('"chart-3-file"');
+  });
+
   test('read 在请求头里带当前会话 id(供 Host 选工作区)', async () => {
     setSessionId('session-a');
     const tracker = trackedFetch(async () => response(200, {

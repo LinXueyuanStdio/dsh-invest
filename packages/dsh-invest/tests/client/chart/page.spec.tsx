@@ -202,6 +202,11 @@ async function settle(): Promise<void> {
   });
 }
 
+/** studies 写回有 150ms 防抖；等它落地后再断言写入。 */
+async function settleStudies(): Promise<void> {
+  await flush(() => new Promise((resolve) => { setTimeout(resolve, 250); }));
+}
+
 /** 页面级通知宿主:生产里挂在 `shell.overlay` 上,测试里每个用例挂一份,断言看 document.body。 */
 let toastHost: ReturnType<typeof mount> | undefined;
 
@@ -1120,6 +1125,7 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
       ]);
       for (let index = 0; index < 10; index += 1) await Promise.resolve();
     });
+    await settleStudies();
 
     const patches = server.writes.map((body) => body['patch'] as Record<string, unknown> | undefined);
     const last = [...patches].reverse().find((patch) => Array.isArray(patch?.['studies']));
@@ -1140,6 +1146,7 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
       controller().emitStudies([]);
       for (let index = 0; index < 10; index += 1) await Promise.resolve();
     });
+    await settleStudies();
 
     const patches = server.writes.map((body) => body['patch'] as Record<string, unknown> | undefined);
     expect(patches.some((patch) => Array.isArray(patch?.['studies']) && patch['studies'].length === 0))
@@ -1316,7 +1323,8 @@ describe('workspace 状态存储', () => {
   it('控制器拿到 Vela storage 适配器;get/set 走 chart.json', async () => {
     const calls: string[] = [];
     mountTestShell([
-      okDocument(DEFAULT_CHART_DOCUMENT),
+      // 首读就带 workspace：storage.get 走本地快照，不再为它多打一条 GET。
+      okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
       okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
       okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
     ]);

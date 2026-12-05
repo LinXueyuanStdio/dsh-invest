@@ -88,6 +88,22 @@ describe('GET /charts/:slug', () => {
     expect(JSON.parse(res.body)).toMatchObject({ document: { symbol: DEFAULT_CHART_DOCUMENT.symbol }, revision: 1 });
   });
 
+  test('ETag 按 revision 走;If-None-Match 命中回 304', async () => {
+    const store = await readyStore();
+    const h = handlerFor(store);
+    const slug = await firstSlug(store);
+    const first = await invoke(h, { url: `${ROUTE_PREFIX}/charts/${slug}` });
+    expect(first.statusCode).toBe(200);
+    const etag = first.headers['etag'];
+    expect(etag).toBe('"chart-1-file"');
+    const second = await invoke(h, {
+      url: `${ROUTE_PREFIX}/charts/${slug}`,
+      headers: { 'if-none-match': etag! },
+    });
+    expect(second.statusCode).toBe(304);
+    expect(second.body).toBe('');
+  });
+
   test('404 unknown-chart（不回落、不新建）', async () => {
     const store = await readyStore();
     const before = (await readdir(chartsRoot(dir))).sort();

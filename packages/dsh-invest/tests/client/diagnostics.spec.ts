@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   installDiagnostics,
+  reportBatched,
   reportToHost,
   resetDiagnosticsForTest,
 } from '../../src/client/diagnostics.ts';
@@ -83,11 +84,14 @@ describe('installDiagnostics', () => {
 
     expect(timer.pending()).toBe(true);
     timer.fire();
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    // 两条记录合成一个批量请求；日志行形状不变。
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
     const calls = fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>;
     expect(calls[0]?.[0]).toBe('/dsh-invest/client-log');
-    const body = JSON.parse(String(calls[0]?.[1]?.body)) as Record<string, unknown>;
-    expect(body).toMatchObject({ kind: 'log', level: 'warn', name: 'dsh-invest/client' });
+    const body = JSON.parse(String(calls[0]?.[1]?.body)) as { entries: Array<Record<string, unknown>> };
+    expect(body.entries).toHaveLength(2);
+    expect(body.entries[0]).toMatchObject({ kind: 'log', level: 'warn', name: 'dsh-invest/client' });
+    expect(body.entries[1]).toMatchObject({ kind: 'log', level: 'error', name: 'dsh-invest/client' });
     dispose();
   });
 
@@ -105,7 +109,10 @@ describe('installDiagnostics', () => {
     const exporter = exporters[0]!;
     for (let index = 0; index < 5; index += 1) exporter.export(message({ args: [`m${index}`] }));
     timer.fire();
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const calls = fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>;
+    const body = JSON.parse(String(calls[0]?.[1]?.body)) as { entries: unknown[] };
+    expect(body.entries).toHaveLength(2);
     expect(() => dispose()).not.toThrow();
   });
 
@@ -122,6 +129,9 @@ describe('installDiagnostics', () => {
     dispose();
     expect(timer.pending()).toBe(false);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const calls = fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>;
+    const body = JSON.parse(String(calls[0]?.[1]?.body)) as { entries: unknown[] };
+    expect(body.entries).toHaveLength(1);
   });
 });
 
@@ -149,5 +159,29 @@ describe('reportToHost', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('reportBatched', () => {
+  test('高频事件攒进同一批，一次 flush 一个请求', () => {
+    const { source } = fakeLogger();
+    const timer = manualTimer();
+    const fetchImpl = vi.fn(async () => new Response('{}'));
+    const dispose = installDiagnostics(source, {
+      fetch: fetchImpl as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+      clearTimer: timer.clearTimer,
+    });
+    reportBatched('ui.indicator.add', { indicator: 'Bollinger Bands' });
+    reportBatched('ui.indicator.add', { indicator: 'MACD' });
+    reportBatched('ui.indicator.add', { indicator: 'Volume' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    timer.fire();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const calls = fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>;
+    const body = JSON.parse(String(calls[0]?.[1]?.body)) as { entries: Array<Record<string, unknown>> };
+    expect(body.entries).toHaveLength(3);
+    expect(body.entries[0]).toMatchObject({ kind: 'diag', event: 'ui.indicator.add' });
+    dispose();
   });
 });

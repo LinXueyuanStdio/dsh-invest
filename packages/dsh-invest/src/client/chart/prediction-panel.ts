@@ -24,6 +24,7 @@ import {
   type PredictionOutcomeView,
 } from './prediction-view.ts';
 import { venueOfChartSymbol } from './prediction.ts';
+import { hostVenueInfo, hostVenueIsPrediction } from './host-provider.ts';
 import {
   isPredictionOverlayEnabled,
   predictionOverlayData,
@@ -60,6 +61,7 @@ const TF_MS: Readonly<Record<string, number>> = {
 
 function textOf(locale: 'zh' | 'en'): {
   loading: string;
+  unsupported: string;
   empty: string;
   failed: string;
   retry: string;
@@ -78,6 +80,7 @@ function textOf(locale: 'zh' | 'en'): {
   return locale === 'zh'
     ? {
       loading: '正在读取 outcomes…',
+      unsupported: '当前标的不属于预测市场。',
       empty: '没有同市场的其他 outcome。',
       failed: '读取失败。',
       retry: '重试',
@@ -95,6 +98,7 @@ function textOf(locale: 'zh' | 'en'): {
     }
     : {
       loading: 'Loading outcomes…',
+      unsupported: 'This symbol is not a prediction market.',
       empty: 'No sibling outcomes.',
       failed: 'Could not load.',
       retry: 'Retry',
@@ -249,6 +253,9 @@ export const predictionPanelContribution: ChartPanelContribution = {
     let offEnabled: (() => void) | undefined;
     let last: Loaded | undefined;
     let retries = 0;
+    let disposed = false;
+    /** venue 元数据比面板晚到时，短延迟重试几次；不先发数据请求。 */
+    let metaAttempts = 0;
 
     const seriesNow = (): readonly PredictionOverlaySeries[] | undefined =>
       predictionOverlayData(api.symbol, api.timeframe);
@@ -416,7 +423,29 @@ export const predictionPanelContribution: ChartPanelContribution = {
     };
 
     async function refresh(): Promise<void> {
+      if (disposed) return;
       const current = ++seq;
+      const venue = venueOfChartSymbol(api.symbol);
+      if (hostVenueInfo(venue) === undefined) {
+        /*
+         * 面板比 `/sources` 先挂载时，不能先发 event/profile 请求：那会在非预测
+         * 标的上也拉一整套。元数据晚到就短延迟再看一眼，不猜。
+         */
+        renderMessage(textOf(api.locale).loading);
+        if (metaAttempts < 5) {
+          metaAttempts += 1;
+          setTimeout(() => { if (!disposed) void refresh(); }, 200);
+        } else {
+          renderMessage(textOf(api.locale).failed, true);
+        }
+        return;
+      }
+      metaAttempts = 0;
+      if (!hostVenueIsPrediction(venue)) {
+        last = undefined;
+        renderMessage(textOf(api.locale).unsupported);
+        return;
+      }
       render();
       try {
         const loaded = await loadOutcomes(api);
@@ -439,13 +468,14 @@ export const predictionPanelContribution: ChartPanelContribution = {
       }
     }
 
-    offMarket = api.onMarketChange(() => { void refresh(); });
+    offMarket = api.onMarketChange(() => { metaAttempts = 0; void refresh(); });
     offData = subscribePredictionOverlayData(() => { render(); });
     offEnabled = subscribePredictionOverlayEnabled(() => { render(); });
     renderMessage(textOf(api.locale).loading);
     void refresh();
 
     return () => {
+      disposed = true;
       seq += 1;
       offMarket?.();
       offMarket = undefined;
