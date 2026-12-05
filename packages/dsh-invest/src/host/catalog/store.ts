@@ -111,7 +111,13 @@ export interface CatalogStore {
   leaseExpiry(slot: string): number | undefined;
   release(slot: string, owner: string): void;
   commit(input: CatalogCommitInput): Promise<CatalogCommitResult>;
-  /** 写下一代刷新点；行还不存在（首次刷新失败）时补一条没有 generation 的占位行。 */
+  /**
+   * 写下一代刷新点；行还不存在（首次刷新失败）时补一条没有 generation 的占位行。
+   *
+   * `identity` 是 slot 的结构化身份（`CatalogSlotDecl` 的 venue/market）。补占位行
+   * 必须有它 —— 从 `slot` 串里拆是另一种身份语法，拆错会写进一个读不回来的 slot。
+   * 不补占位行时（行已经存在）可以不传。
+   */
   schedule(slot: string, next: {
     nextRefreshAt?: number | null;
     hardDeadlineAt?: number | null;
@@ -120,7 +126,7 @@ export interface CatalogStore {
     failures?: number;
     /** 暂停自动刷新；只有配置变化或手动刷新才会再试。 */
     blocked?: boolean;
-  }): void;
+  }, identity?: { readonly venue: string; readonly market: string }): void;
   /** 当前提交版本；客户端只靠它判断内容变没变。 */
   revision(): number;
   search(query: CatalogSearchQuery): CatalogPage;
@@ -968,7 +974,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const row = database.prepare("SELECT value FROM meta WHERE key = 'revision'").get() as Row | undefined;
       return Number(row?.['value'] ?? 0);
     },
-    schedule(slot, next) {
+    schedule(slot, next, identity) {
       const database = hotDb();
       if (database === undefined) return;
       const fields: string[] = [];
@@ -988,9 +994,9 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
        * 于是 `due` / `nextDueAt` / 页面声明都看不到这个 slot，它会永远停在「等待首次刷新」
        * 且不再重试。这里补一条 generation 0 的占位行；提交成功后 ON CONFLICT 会覆盖它。
        */
-      const separator = slot.indexOf(':');
-      const venue = separator < 0 ? slot : slot.slice(0, separator);
-      const market = separator < 0 ? '' : slot.slice(separator + 1);
+      // 没有结构化身份就不补占位行：从 slot 串拆会写出一个 identity 与 id 不一致的行。
+      if (identity === undefined) return;
+      const { venue, market } = identity;
       database.prepare(
         `INSERT OR IGNORE INTO slot
           (id, venue, market, generation, source, contributors, missing,
