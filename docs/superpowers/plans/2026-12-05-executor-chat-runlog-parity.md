@@ -35,8 +35,9 @@ Status: in progress
 - [x] dock shell 16 圆角、42px head、42px tab 下划线、26px fold。
 - [x] 10 个 fixture 用例 e2e（US-42）。
 - [x] `scripts/chat-case-pairs.mjs` 生成 10 组并排截图。
-- [ ] main fixture 补 t1/t2 两轮，贴近设计稿的三轮。
-- [ ] agent fixture 补 Agent 处理中/SLA/尝试次数/查看会话/手动接管。
+- [x] main fixture 补 t1/t2 两轮，贴近设计稿的三轮。
+- [x] agent fixture 补 Agent 处理中、尝试次数、查看会话。
+- [ ] agent 的 SLA/5s 回报/手动接管仍缺数据面。
 - [x] failed 系统过程分类文案：错误 1 次、对账 1 次。
 - [ ] 真实 DSH 的 approval → dock e2e。
 - [ ] 10 个用例的真实 DSH e2e。
