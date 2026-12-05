@@ -37,9 +37,6 @@ describe('Binance 推送', () => {
       .toBe('btcusd_perp@kline_4h');
     // 回归：现货/永续的归一仍在（`BTC/USDT` → `btcusdt`）。
     expect(streams.spot.batch?.channel({ ticker: 'BTC/USDT', timeframe: '1' })).toBe('btcusdt@kline_1m');
-    // 带 venue 段时去掉它，但保留 `_`。
-    expect(streams.coinm.batch?.channel({ ticker: 'BINANCE:BTCUSD_PERP', timeframe: '1' }))
-      .toBe('btcusd_perp@kline_1m');
   });
 
   it('COIN-M 的推送帧取 q（币量），不是 v（张数）', () => {

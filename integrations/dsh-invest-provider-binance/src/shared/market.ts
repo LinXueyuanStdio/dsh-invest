@@ -13,7 +13,7 @@
  * @module dsh-invest-provider-binance/shared/market
  */
 
-import { marketKey } from 'dsh-invest/identity';
+import { marketKey, marketOfKey } from 'dsh-invest/identity';
 import type { MarketKey } from 'dsh-invest';
 
 /** 现货市场键。 */
@@ -32,86 +32,33 @@ export const LINEAR_PREFIX = `${LINEAR_MARKET}:`;
 const INVERSE_SYMBOL = /^[A-Z0-9]+_(?:PERP|\d{6})$/;
 
 /**
- * 是不是线性的行情面写法。
- *
- * 认三种：新写法带市场键（`linear-usdt:...`）、旧写法带旧前缀、规范标的自带结算段
- * （`BTC/USDT:USDT`）。
+ * 线性永续的**上游/规范写法**：`BTC/USDT:USDT`（结算段）或旧 `_PERP`。
+ * 裸 `BTCUSDT` 分不出现货/永续，不在谓词里猜。
  */
 export function isPerpTicker(ticker: string): boolean {
-  const text = withoutVenue(ticker);
-  const { market, symbol } = splitTicker(text);
-  if (market !== undefined) return market === LINEAR_MARKET;
-  if (text.toUpperCase().startsWith(LINEAR_PREFIX.toUpperCase())) return true;
-  const [pair = '', settle = ''] = symbol.toUpperCase().split(':');
+  const text = ticker.trim().toUpperCase();
+  if (text === '') return false;
+  if (text.includes('_PERP')) return true;
+  const [pair = '', settle = ''] = text.split(':');
   if (!pair.includes('/') || settle === '') return false;
   const quote = (pair.split('/')[1] ?? '').split('-')[0] ?? '';
   return settle.split('-')[0] === quote && quote !== '';
 }
 
-/** 行情面 ticker → 上游 symbol。没有前缀时原样返回。 */
-export function stripPerpPrefix(ticker: string): string {
-  const value = ticker.trim();
-  return isPerpTicker(value) ? value.slice(LINEAR_PREFIX.length) : value;
-}
-
-/**
- * 是不是反向永续的行情面写法。
- *
- * 认三种：新写法带市场键（`inverse-btc:...`）、DAPI 原生符号（`BTCUSD_PERP`）、
- * 规范标的自带结算段且结算≠计价（`BTC/USD:BTC`）。
- */
+/** 反向永续：DAPI 的 `BASEUSD_PERP`/`BASEUSD_YYMMDD`，或 `BASE/USD:BASE`。 */
 export function isInverseTicker(ticker: string): boolean {
-  const text = withoutVenue(ticker);
-  const { market, symbol } = splitTicker(text);
-  if (market !== undefined) return market === INVERSE_MARKET;
-  if (INVERSE_SYMBOL.test(symbol.toUpperCase())) return true;
-  const [pair = '', settle = ''] = symbol.toUpperCase().split(':');
+  const text = ticker.trim().toUpperCase();
+  if (text === '') return false;
+  if (INVERSE_SYMBOL.test(text)) return true;
+  const [pair = '', settle = ''] = text.split(':');
   if (!pair.includes('/') || settle === '') return false;
   const quote = (pair.split('/')[1] ?? '').split('-')[0] ?? '';
   return settle.split('-')[0] !== quote;
 }
 
-/** 现货：带 `spot:` 市场键，或既不是线性也不是反向的旧写法。 */
+/** 现货：既不是线性也不是反向的裸写法（`BTCUSDT` / `BTC/USDT`）。 */
 export function isSpotTicker(ticker: string): boolean {
-  const { market } = splitTicker(withoutVenue(ticker));
-  if (market !== undefined) return market === SPOT_MARKET;
   return !isPerpTicker(ticker) && !isInverseTicker(ticker);
-}
-
-/** 行情面 ticker 的市场键前缀：`spot:BTC/USDT`、`inverse-btc:BTC/USD:BTC`。 */
-export function tickerOf(market: MarketKey, symbol: string): string {
-  return `${market}:${symbol}`;
-}
-
-/**
- * 拆出行情面 ticker 的市场键与标的。
- *
- * 只认**已声明**的三个市场键；`BTC/USDT:USDT` 的冒号后是结算币，不是市场键。
- * @param ticker - 行情面 ticker（可能带市场键前缀，也可能是旧写法）。
- * @returns 市场键（没有时 undefined）与去掉前缀的标的。
- */
-export function splitTicker(ticker: string): { readonly market?: MarketKey; readonly symbol: string } {
-  const text = ticker.trim();
-  const colon = text.indexOf(':');
-  if (colon <= 0) return { symbol: text };
-  const head = text.slice(0, colon).toLowerCase();
-  if (head !== SPOT_MARKET && head !== LINEAR_MARKET && head !== INVERSE_MARKET) return { symbol: text };
-  return { market: head, symbol: text.slice(colon + 1).trim() };
-}
-
-/**
- * 拆掉 venue 段（`BINANCE:`），保留市场键。
- *
- * 市场键与 venue 段长得一样（`linear-usdt:` / `spot:`），先按已知市场键放行，
- * 否则 `linear-usdt:BTCUSDT` 会被当成「venue=linear-usdt」剥掉。
- */
-function withoutVenue(ticker: string): string {
-  const text = ticker.trim();
-  const colon = text.indexOf(':');
-  if (colon <= 0) return text;
-  const head = text.slice(0, colon).toLowerCase();
-  if (head === SPOT_MARKET || head === LINEAR_MARKET || head === INVERSE_MARKET) return text;
-  return /^[A-Za-z0-9_.-]+$/.test(text.slice(0, colon)) ? text.slice(colon + 1).trim() : text;
 }
 
 /** 报价资产。长的在前：`FDUSD` 必须先于 `USD`，否则会切错币种。 */
@@ -145,17 +92,17 @@ function pairOfSymbol(symbol: string): { readonly base: string; readonly quote: 
  * @returns 规范标的。
  */
 export function canonicalSymbolOf(market: MarketKey, ticker: string): string | undefined {
-  const raw = splitTicker(withoutVenue(ticker)).symbol.trim();
+  const raw = ticker.trim().toUpperCase();
   if (raw === '') return undefined;
   if (market === INVERSE_MARKET) {
-    if (isInverseTicker(raw)) return binanceCoinmInstrument(raw.toUpperCase());
-    const [pair = '', settle = ''] = raw.toUpperCase().split(':');
+    if (isInverseTicker(raw)) return binanceCoinmInstrument(raw);
+    const [pair = '', settle = ''] = raw.split(':');
     const [base = '', quote = ''] = pair.split('/');
     if (base === '' || quote === '') return undefined;
     const expiry = settle.split('-')[1];
     return expiry === undefined || expiry === '' ? `${base}/${quote}:${base}` : `${base}/${quote}:${base}-${expiry}`;
   }
-  const [pair = '', settle = ''] = raw.toUpperCase().split(':');
+  const [pair = '', settle = ''] = raw.split(':');
   if (pair.includes('/')) {
     const [base = '', quote = ''] = pair.split('/');
     if (base === '' || quote === '') return undefined;
@@ -171,68 +118,33 @@ export function canonicalSymbolOf(market: MarketKey, ticker: string): string | u
 }
 
 /**
- * 行情面 ticker（可带市场键）→ **上游**认的 symbol。
+ * 结构化标的 → **上游**认的 symbol。
  *
- * 三个上游的写法互不相同：现货/USDⓈ-M 是连写（`BTCUSDT`），反向永续是 DAPI 的
- * `BTCUSD_PERP`。`request` / 推送频道 / 详情端点都从这里取。
- * @param ticker - 行情面 ticker（可带 venue 段、市场键、规范标的）。
- * @returns 上游 symbol；认不出时原样返回（让上游报 400，而不是在本机编一个）。
+ * 市场由 `contract.margin` 决定，ticker 只放源侧写法；不再从 ticker 前缀反推市场。
+ * @param series - 至少要有 `symbol`；反向永续还要 `contract.margin`。
+ * @returns 上游 symbol。
  */
-export function upstreamSymbolOf(ticker: string): string {
-  const text = withoutVenue(ticker);
-  const { market, symbol } = splitTicker(text);
-  if (market === INVERSE_MARKET || (market === undefined && isInverseTicker(symbol))) {
-    return binanceCoinmSymbol(symbol);
-  }
-  // 规范标的的 `:SETTLE` 段不属上游 symbol；只有 DAPI 的 `_` 要保留（上面已处理）。
-  return (symbol.split(':')[0] ?? '').replace(/[/-]/g, '').toUpperCase();
+export function upstreamSymbolOf(series: {
+  readonly symbol: string;
+  readonly contract?: { readonly margin?: string };
+}): string {
+  const text = series.symbol.trim();
+  if (series.contract?.margin === 'inverse') return binanceCoinmSymbol(text);
+  return (text.split(':')[0] ?? '').replace(/[/-]/g, '').toUpperCase();
 }
 
 /**
- * 行情面 ticker → 市场键。
- *
- * 市场键前缀优先（`inverse-btc:...`）；没有前缀时按**旧写法**兜底（线性前缀、
- * `_PERP` 后缀、规范标的的结算段）—— 旧图表文档与自选在迁移前还能读。
- * @param ticker - 行情面 ticker。
+ * 一次读的市场：只读结构化 `family`/`contract`。
+ * @param series - 订阅/历史查询的结构化身份。
  * @returns 规范市场键。
- */
-export function marketOfTicker(ticker: string): MarketKey {
-  const text = withoutVenue(ticker);
-  const byKey = splitTicker(text).market;
-  if (byKey !== undefined) return byKey;
-  if (isPerpTicker(text)) return LINEAR_MARKET;
-  if (isInverseTicker(text)) return INVERSE_MARKET;
-  // 新形状但没有市场键：`BASE/QUOTE:SETTLE`，结算≠计价即反向。
-  const [pair = '', settle = ''] = text.split(':');
-  if (pair.includes('/') && settle !== '') {
-    const quote = pair.slice(pair.indexOf('/') + 1).split('-')[0] ?? '';
-    return settle.split('-')[0]?.toUpperCase() === quote.toUpperCase() ? LINEAR_MARKET : INVERSE_MARKET;
-  }
-  return SPOT_MARKET;
-}
-
-/**
- * 一次读的市场。优先级：ticker 里显式声明的市场键 > 结构化 `family`/`contract` >
- * 旧符号形状。
- *
- * 形状兜底放在最后：结构化字段是调用方对「这次要读哪个市场」的声明，一个手写的
- * 符号不该把它顶掉。旧写法（`BTCUSDT_PERP`、`BTC/USD:BTC`，没有市场键、family
- * 只是缺省的 spot）仍能靠形状读出来，那是迁移期唯一的例外。
  */
 export function marketOfSeries(series: {
   readonly family: string;
   readonly contract?: { readonly margin?: string; readonly settle?: string };
-  readonly symbol: string;
 }): MarketKey {
-  const text = withoutVenue(series.symbol);
-  const byKey = splitTicker(text).market;
-  if (byKey !== undefined) return byKey;
   if (series.family === 'perp') {
     return series.contract?.margin === 'inverse' ? INVERSE_MARKET : LINEAR_MARKET;
   }
-  if (series.family !== 'spot' && series.family !== '') return SPOT_MARKET;
-  if (isInverseTicker(text)) return INVERSE_MARKET;
-  if (isPerpTicker(text)) return LINEAR_MARKET;
   return SPOT_MARKET;
 }
 
@@ -249,7 +161,7 @@ const DAPI_SYMBOL = /^[A-Z0-9]+_(?:PERP|\d{6})$/;
  * @returns 上游 `dapi` 认的符号；认不出时尽力拼一个（可能是空串）。
  */
 export function binanceCoinmSymbol(instrumentId: string): string {
-  const stripped = splitTicker(withoutVenue(instrumentId)).symbol.trim().toUpperCase();
+  const stripped = instrumentId.trim().toUpperCase();
   if (stripped === '') return '';
   if (DAPI_SYMBOL.test(stripped)) return stripped;
   const [pair = '', settle = ''] = stripped.split(':');
@@ -284,14 +196,16 @@ export function binanceCoinmInstrument(symbol: string): string {
  * @param ticker - 行情面 ticker（可带 venue 段）。
  * @returns 交易面 instrumentId；认不出时 undefined。
  */
-export function tradingInstrumentOf(ticker: string): string | undefined {
-  const text = withoutVenue(ticker);
+export function tradingInstrumentOf(ticker: string, market?: string): string | undefined {
+  const text = ticker.trim();
   if (text === '') return undefined;
-  const byKey = splitTicker(text).market;
-  if (byKey !== undefined) return canonicalSymbolOf(byKey, text);
-  const market = marketOfTicker(text);
-  // 旧写法里 `BTCUSDT` 不带任何结构，按市场补出规范形状。
-  return canonicalSymbolOf(market, text);
+  if (market !== undefined) {
+    const identity = marketOfKey(market);
+    if (identity === undefined) return undefined;
+    return canonicalSymbolOf(market, text);
+  }
+  // 没有市场声明时只认 DAPI 原生反向写法；其余按现货折。
+  return canonicalSymbolOf(isInverseTicker(text) ? INVERSE_MARKET : SPOT_MARKET, text);
 }
 
 

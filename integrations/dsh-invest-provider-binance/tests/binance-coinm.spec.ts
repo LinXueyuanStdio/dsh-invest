@@ -91,7 +91,6 @@ describe('Binance COIN-M 永续执行器', () => {
     expect(binanceCoinmSymbol('BTC/USD:BTC')).toBe('BTCUSD_PERP');
     expect(binanceCoinmSymbol('BTC/USD:BTC-250328')).toBe('BTCUSD_250328');
     expect(binanceCoinmSymbol('BTC/USD')).toBe('BTCUSD_PERP');
-    expect(binanceCoinmSymbol('BINANCE:BTCUSD_PERP')).toBe('BTCUSD_PERP');
     expect(binanceCoinmInstrument('BTCUSD_PERP')).toBe('BTC/USD:BTC');
     expect(binanceCoinmInstrument('BTCUSD_250328')).toBe('BTC/USD:BTC-250328');
     expect(binanceCoinmInstrument('WEIRD')).toBe('WEIRD');

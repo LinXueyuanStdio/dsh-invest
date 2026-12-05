@@ -148,7 +148,7 @@ export async function handleTradingRoute(
      * 行情面 ticker → 交易面 instrumentId（`GET /trading/instrument`）。
      * 缺席时这条路由回 404，界面回退，而不是假装解析成功。
      */
-    readonly instrumentIdOf?: (venue: string, ticker: string) => string | undefined;
+    readonly instrumentIdOf?: (venue: string, ticker: string, market?: string) => string | undefined;
     /** 工作区实盘会话：账户由已连接的 live 交易所派生。 */
     readonly liveSession?: (input: { readonly agentSessionId?: string }) => Promise<
       | { readonly ok: true; readonly reused: boolean }
@@ -187,10 +187,13 @@ export async function handleTradingRoute(
       const venue = (params.get('venue') ?? '').trim();
       const ticker = (params.get('ticker') ?? '').trim();
       const raw = (params.get('instrument') ?? '').trim();
+      const market = (params.get('market') ?? '').trim() || undefined;
       const parsed = venue !== '' && ticker !== ''
         ? { venue: venue.toLowerCase(), symbol: ticker }
         : parseInstrument(raw);
-      const instrumentId = parsed === undefined ? undefined : options.instrumentIdOf(parsed.venue, parsed.symbol);
+      const instrumentId = parsed === undefined
+        ? undefined
+        : options.instrumentIdOf(parsed.venue, parsed.symbol, market);
       if (instrumentId === undefined) {
         const label = venue !== '' && ticker !== '' ? `${venue}:${ticker}` : (raw || '(空)');
         send(res, 404, { code: 'unknown-instrument', message: `${label} 没有交易面的标的身份。` });

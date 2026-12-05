@@ -8,7 +8,7 @@
  */
 
 import { FeedError } from '../../feed/index.ts';
-import { marketKey, marketOfKey, splitTickerMarket } from '../../../shared/invest/identity.ts';
+import { marketKey } from '../../../shared/invest/identity.ts';
 import type { EgressPort, StreamFacet } from '../../../shared/invest/manifest.ts';
 import { isPrivateStreamChannel, streamTopicKey } from '../../../shared/invest/stream.ts';
 import type { ConnectionSocket, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
@@ -167,23 +167,10 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
         throw new FeedError('not-covered', `venue ${venue} 没有 stream 切面`);
       }
       /*
-       * 多市场 venue 把市场键写在 ticker 前缀里（`linear-usdt:BTCUSDT`）。这里
-       * 按 caps 声明的市场键把它翻回 family/contract —— 是通用规则，不认识任何
-       * 交易所；客户端订阅只带 venue 级 family 时也能落到正确市场。
+       * 市场轴已经是 `series.family/contract` 的结构字段；ticker 只放源侧写法。
+       * 不再从 ticker 前缀反推市场（那是订阅方已经知道的声明）。
        */
-      // 市场段只在它是这个 venue 声明过的键时才占一段（`BTC/USDT:USDT` 不会被误剥）。
-      const split = splitTickerMarket(request.series.symbol, facet.caps.markets);
-      const prefixIdentity = split.market === undefined ? undefined : marketOfKey(split.market);
-      const normalized: StreamRequest = prefixIdentity === undefined
-        ? request
-        : {
-          ...request,
-          series: {
-            ...request.series,
-            family: prefixIdentity.family,
-            ...(prefixIdentity.contract === undefined ? {} : { contract: prefixIdentity.contract }),
-          },
-        };
+      const normalized: StreamRequest = request;
       /*
        * 周期只属于 bars。盘口/成交的订阅帧仍带 timeframe（协议形状统一），但它
        * 不该进 topic 键：同一标的在 1m 与 5m 图表上打开盘口必须命中同一个 topic

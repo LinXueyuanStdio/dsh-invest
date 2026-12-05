@@ -20,14 +20,13 @@ describe('tradingInstrumentOf', () => {
     expect(tradingInstrumentOf('BTCUSDT')).toBe('BTC/USDT');
     expect(tradingInstrumentOf('1000SHIBUSDT')).toBe('1000SHIB/USDT');
     expect(tradingInstrumentOf('ETHBTC')).toBe('ETH/BTC');
-    expect(tradingInstrumentOf('BINANCE:ETHUSDT')).toBe('ETH/USDT');
     expect(tradingInstrumentOf('btcusdt')).toBe('BTC/USDT');
   });
 
   it('USDⓈ-M：摘掉市场键，形状带结算段（`BASE/QUOTE:QUOTE`）', () => {
-    expect(tradingInstrumentOf('linear-usdt:BTCUSDT')).toBe('BTC/USDT:USDT');
-    expect(tradingInstrumentOf('LINEAR-USDT:ETHUSDT')).toBe('ETH/USDT:USDT');
-    expect(tradingInstrumentOf('linear-usdt:BTC/USDT:USDT')).toBe('BTC/USDT:USDT');
+    expect(tradingInstrumentOf('BTCUSDT', LINEAR_MARKET)).toBe('BTC/USDT:USDT');
+    expect(tradingInstrumentOf('ETHUSDT', LINEAR_MARKET)).toBe('ETH/USDT:USDT');
+    expect(tradingInstrumentOf('BTC/USDT:USDT', LINEAR_MARKET)).toBe('BTC/USDT:USDT');
   });
 
   it('反向永续：ccxt 形式 BASE/USD:SETTLE', () => {
@@ -52,7 +51,6 @@ describe('binanceCoinmSymbol / binanceCoinmInstrument', () => {
     expect(binanceCoinmSymbol('BTC/USD:BTC')).toBe('BTCUSD_PERP');
     expect(binanceCoinmSymbol('BTC/USD:BTC-250328')).toBe('BTCUSD_250328');
     expect(binanceCoinmSymbol('BTCUSD_PERP')).toBe('BTCUSD_PERP');
-    expect(binanceCoinmSymbol('BINANCE:BTCUSD_PERP')).toBe('BTCUSD_PERP');
     expect(binanceCoinmInstrument('BTCUSD_PERP')).toBe('BTC/USD:BTC');
     expect(binanceCoinmInstrument('BTCUSD_250328')).toBe('BTC/USD:BTC-250328');
   });
@@ -76,14 +74,9 @@ describe('marketOfSeries', () => {
     expect(marketOfSeries({ family: 'spot', symbol: 'BTCUSDT' })).toBe(SPOT_MARKET);
   });
 
-  it('ticker 里的显式市场键最优先', () => {
-    expect(marketOfSeries({ family: 'spot', symbol: 'linear-usdt:BTCUSDT' })).toBe(LINEAR_MARKET);
-    expect(marketOfSeries({ family: 'spot', symbol: 'inverse-btc:BTC/USD:BTC' })).toBe(INVERSE_MARKET);
-  });
-
-  it('旧写法（无市场键、family 缺省 spot）才按形状兜底', () => {
-    expect(marketOfSeries({ family: 'spot', symbol: 'BTCUSD_PERP' })).toBe(INVERSE_MARKET);
-    expect(marketOfSeries({ family: 'spot', symbol: 'BTC/USD:BTC' })).toBe(INVERSE_MARKET);
-    expect(marketOfSeries({ family: 'spot', symbol: 'BTC/USDT:USDT' })).toBe(LINEAR_MARKET);
+  it('不再按 ticker 形状兜底：市场只来自 family/contract', () => {
+    expect(marketOfSeries({ family: 'spot', symbol: 'linear-usdt:BTCUSDT' })).toBe(SPOT_MARKET);
+    expect(marketOfSeries({ family: 'spot', symbol: 'BTCUSD_PERP' })).toBe(SPOT_MARKET);
+    expect(marketOfSeries({ family: 'spot', symbol: 'BTC/USDT:USDT' })).toBe(SPOT_MARKET);
   });
 });

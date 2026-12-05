@@ -513,7 +513,7 @@ export interface ExecutionFacet {
    *
    * 纯函数、无网络：注册期数据，返回 undefined 表示这个 ticker 不属于它。
    */
-  readonly instrumentIdOf?: (ticker: string) => string | undefined;
+  readonly instrumentIdOf?: (ticker: string, market?: string) => string | undefined;
   create?(mode: ExecutionMode, scope: ExecutorScope): TradingExecutor;
   /** `perMarket: true` 时使用；market 是 caps.markets 里的规范键。 */
   createIn?(mode: ExecutionMode, market: MarketKey, scope: ExecutorScope): TradingExecutor;

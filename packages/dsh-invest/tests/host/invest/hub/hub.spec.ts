@@ -412,16 +412,18 @@ describe('InvestHub 的入口校验与并发', () => {
     await hub.dispose();
   });
 
-  it('ticker 前缀带回市场：family 只给 spot 也能订阅 linear-usdt', async () => {
+  it('订阅帧的 family/contract 原样进上游，ticker 保持裸写法', async () => {
     const { facet, driver } = fakeFacet();
     facet.caps = { ...facet.caps, markets: ['spot', 'linear-usdt'] } as typeof facet.caps;
     const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
     const sub = await hub.subscribe('x', {
-      series: { venue: 'x', family: 'spot', symbol: 'linear-usdt:BTCUSDT', timeframe: '1m' },
+      series: { venue: 'x', family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, symbol: 'BTCUSDT', timeframe: '1m' },
       channel: 'bars',
     }, { push: () => {} });
-    const init = (facet.connect as unknown as { mock: { calls: [{ specs: { series: { family: string; contract?: unknown } }[] }][] } }).mock.calls[0]![0];
-    expect(init.specs[0]!.series).toMatchObject({ family: 'perp', contract: { margin: 'linear', settle: 'USDT' } });
+    const init = (facet.connect as unknown as { mock: { calls: [{ specs: { series: { family: string; contract?: unknown; symbol: string } }[] }][] } }).mock.calls[0]![0];
+    expect(init.specs[0]!.series).toMatchObject({
+      family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, symbol: 'BTCUSDT',
+    });
     expect(driver.subscribe).toHaveBeenCalled();
     sub.stop();
     await hub.dispose();

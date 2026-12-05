@@ -102,7 +102,7 @@ describe('Binance venue 标的枚举', () => {
         { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
         { symbol: 'OLDUSDT', status: 'BREAK', baseAsset: 'OLD', quoteAsset: 'USDT' },
       ],
-    })).toEqual([{ ticker: 'spot:BTC/USDT', description: 'BTC / USDT', type: 'crypto' }]);
+    })).toEqual([{ ticker: 'BTC/USDT', market: 'spot', description: 'BTC / USDT', type: 'crypto' }]);
   });
 
   it('永续:走 fapi,只留 PERPETUAL/TRADING,type=futures', () => {
@@ -115,8 +115,8 @@ describe('Binance venue 标的枚举', () => {
         { symbol: 'AAPLUSDT', contractType: 'TRADIFI_PERPETUAL', status: 'TRADING', baseAsset: 'AAPL', quoteAsset: 'USDT' },
       ],
     })).toEqual([
-      { ticker: 'linear-usdt:BTC/USDT:USDT', description: 'BTC / USDT Perpetual', type: 'crypto' },
-      { ticker: 'linear-usdt:AAPL/USDT:USDT', description: 'AAPL / USDT Perpetual', type: 'crypto' },
+      { ticker: 'BTC/USDT:USDT', market: 'linear-usdt', description: 'BTC / USDT Perpetual', type: 'crypto' },
+      { ticker: 'AAPL/USDT:USDT', market: 'linear-usdt', description: 'AAPL / USDT Perpetual', type: 'crypto' },
     ]);
   });
 
@@ -146,7 +146,7 @@ describe('Binance venue 标的枚举', () => {
         filters: [{ filterType: 'PRICE_FILTER', tickSize: 'not-a-number' }],
       }],
     });
-    expect(parsed).toEqual([{ ticker: 'spot:ETH/USDT', description: 'ETH / USDT', type: 'crypto' }]);
+    expect(parsed).toEqual([{ ticker: 'ETH/USDT', market: 'spot', description: 'ETH / USDT', type: 'crypto' }]);
   });
 
   it('形状不对/缺字段 → 整份列表作废', () => {
