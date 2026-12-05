@@ -8,11 +8,12 @@
  * @module dsh-invest-market/client/components/modules/capital-flow
  */
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { formatAmount, formatPct, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { CapitalFlowPayload } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
+import { aShareStockTargetOf } from '../../instrument-target.ts';
 import { EmptyState, Row, listOf } from './shared.tsx';
 
 /** 净流入榜。 */
@@ -23,7 +24,7 @@ export function CapitalFlowList(props: {
   readonly closed: boolean;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
-  const rows = listOf(props.value.rows);
+  const rows = useMemo(() => listOf(props.value.rows).map((row) => ({ ...row, target: aShareStockTargetOf(row) })), [props.value.rows]);
   if (rows.length === 0) return <EmptyState t={props.t} closed={props.closed} />;
   return (
     <ul className="dsh-invest-market-rows">
@@ -37,21 +38,11 @@ export function CapitalFlowList(props: {
           primary={formatAmount(row.mainNet, props.locale)}
           secondary={formatPct(row.mainPct)}
           secondaryTone={toneOf(row.mainPct)}
-          {...(props.onOpenInstrument === undefined || !/^\d{6}$/.test(row.ticker)
+          {...(props.onOpenInstrument === undefined || row.target === undefined
             ? {}
             : {
               openLabel: props.t('instrument.open', { name: row.name }),
-              onOpen: () => {
-                props.onOpenInstrument?.({
-                  instrumentId: `tencent:${row.ticker}`,
-                  venue: 'tencent',
-                  ticker: row.ticker,
-                  template: 'stock',
-                  name: row.name,
-                  price: row.price,
-                  changePct: row.changePct,
-                });
-              },
+              onOpen: () => { props.onOpenInstrument?.(row.target!); },
             })}
         />
       ))}

@@ -12,6 +12,7 @@ import { formatPct, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { HotspotGroup, HotspotsPayload } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
+import { boardTargetOf } from '../../instrument-target.ts';
 import { Card, EmptyState, RetryNotice, Row, listOf } from './shared.tsx';
 
 /** 两组板块热点。 */
@@ -31,7 +32,7 @@ export function HotspotsGrid(props: {
     <div className="dsh-invest-market-hotspots">
       {HOTSPOT_GROUPS.map((group) => {
         const missing = unavailable.includes(group);
-        const rows = listOf(value[group]);
+        const rows = listOf(value[group]).map((row) => ({ ...row, target: boardTargetOf(row) }));
         const peak = rows.reduce((max, row) => Math.max(max, Math.abs(row.changePct)), 0);
         return (
           <Card key={group} module={group} title={t(`hotspots.${group}`)} t={t}>
@@ -50,22 +51,11 @@ export function HotspotsGrid(props: {
                     tone={toneOf(row.changePct)}
                     primary={formatPct(row.changePct)}
                     heat={peak > 0 ? Math.sqrt(Math.abs(row.changePct) / peak) : 0}
-                    {...(props.onOpenInstrument === undefined || !/^BK\d{4}$/.test(row.code)
+                    {...(props.onOpenInstrument === undefined || row.target === undefined
                       ? {}
                       : {
                         openLabel: t('instrument.open', { name: row.name }),
-                        onOpen: () => {
-                          props.onOpenInstrument?.({
-                            instrumentId: `eastmoney.board:${row.code}`,
-                            venue: 'eastmoney.board',
-                            ticker: row.code,
-                            template: 'market:board',
-                            assetClass: 'index',
-                            name: row.name,
-                            ...(row.price === undefined ? {} : { price: row.price }),
-                            changePct: row.changePct,
-                          });
-                        },
+                        onOpen: () => { props.onOpenInstrument?.(row.target!); },
                       })}
                   />
                 ))}

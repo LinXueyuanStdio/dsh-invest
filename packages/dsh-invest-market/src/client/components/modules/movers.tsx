@@ -8,11 +8,12 @@
  * @module dsh-invest-market/client/components/modules/movers
  */
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { formatAmount, formatPct, formatPrice, toneOf, type Tone } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { MoverRow, MoverSection, MoversPayload } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
+import { aShareStockTargetOf } from '../../instrument-target.ts';
 import { Card, EmptyState, RetryNotice, Row, listOf } from './shared.tsx';
 
 /** 四张个股榜。 */
@@ -36,7 +37,7 @@ export function MoverList(props: {
   onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const { rows, section, t, locale, closed, onOpenInstrument } = props;
-  const safeRows = listOf(rows);
+  const safeRows = useMemo(() => listOf(rows).map((row) => ({ ...row, target: aShareStockTargetOf(row) })), [rows]);
   if (safeRows.length === 0) return <EmptyState t={t} closed={closed} />;
   const flow = section === 'netInflow' || section === 'netOutflow';
   return (
@@ -52,21 +53,11 @@ export function MoverList(props: {
           primary={flow ? (row.netInflow === undefined ? '—' : formatAmount(row.netInflow, locale)) : formatPct(row.changePct)}
           secondary={flow ? formatPct(row.changePct) : formatPrice(row.price, locale)}
           {...(flow ? { secondaryTone: toneOf(row.changePct) } : {})}
-          {...(onOpenInstrument === undefined || !/^\d{6}$/.test(row.ticker)
+          {...(onOpenInstrument === undefined || row.target === undefined
             ? {}
             : {
               openLabel: t('instrument.open', { name: row.name }),
-              onOpen: () => {
-                onOpenInstrument({
-                  instrumentId: `tencent:${row.ticker}`,
-                  venue: 'tencent',
-                  ticker: row.ticker,
-                  template: 'stock',
-                  name: row.name,
-                  price: row.price,
-                  changePct: row.changePct,
-                });
-              },
+              onOpen: () => { onOpenInstrument(row.target!); },
             })}
         />
       ))}
