@@ -55,7 +55,7 @@ test('all / list / rank / 单日 1m / 重复请求复用', async ({ page }) => {
 
   const day = await submitCase(page, 'ccxt.okx::spot', {
     id: 'minute-day', action: 'static', from: dayAgo(1), to: dayAgo(1),
-    tfs: ['1m'], symbols: ['BTC%2FUSDT'],
+    tfs: ['1m'], symbols: ['BTC/USDT'],
   });
   const dayDone = (await waitIntentsSettled(page, [day])).get(day)!;
   expectIntentDone(dayDone);

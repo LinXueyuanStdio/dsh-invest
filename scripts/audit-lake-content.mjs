@@ -15,6 +15,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readSeries } from '../packages/dsh-invest/src/host/lake/read.ts';
 import { seriesDir } from '../packages/dsh-invest/src/host/lake/paths.ts';
+import { wireSymbolOf } from '../packages/dsh-invest/src/host/lake/symbol-wire.ts';
 import { LAKE_CALENDAR as TENCENT_CALENDAR } from '../integrations/dsh-invest-provider-tencent-finance/src/host/lake.ts';
 import { LAKE_CALENDAR as SSE_CALENDAR } from '../integrations/dsh-invest-provider-sse/src/host/lake.ts';
 
@@ -154,7 +155,7 @@ for (const entry of cases) {
           first = Math.min(first, bars[0].eventTime);
           last = Math.max(last, bars[bars.length - 1].eventTime);
         }
-        series.push({ symbol, kind, tf, rows: bars.length, bytes: disk.bytes, files: disk.files });
+        series.push({ symbol: wireSymbolOf(symbol), kind, tf, rows: bars.length, bytes: disk.bytes, files: disk.files });
       }
     }
   }

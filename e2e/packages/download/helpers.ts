@@ -13,6 +13,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readSeries } from '../../../packages/dsh-invest/src/host/lake/read.ts';
+import { lakeSymbolOf } from '../../../packages/dsh-invest/src/host/lake/symbol-wire.ts';
 import { enterTrading, openChart, passModalGates } from '../../support/trading.ts';
 
 /** 管理页一行执行器的稳定身份。 */
@@ -141,33 +142,26 @@ async function openManagerOnce(page: Page): Promise<Locator> {
  */
 async function loadAllExecutorRows(page: Page, manager: Locator): Promise<void> {
   const rows = manager.locator('tr.dsh-invest-simulator-row[data-executor]');
-  for (let pageIndex = 0; pageIndex < 16; pageIndex += 1) {
+  const deadline = Date.now() + 45_000;
+  let stalls = 0;
+  for (let pageIndex = 0; pageIndex < 16 && Date.now() < deadline; pageIndex += 1) {
     const more = manager.getByTestId('simulator-more');
     if (!(await more.isVisible().catch(() => false))) return;
     const before = await rows.count();
-    // 上一页还在读时按钮是 disabled 的，这时点了不会发请求。
     const consume = async (): Promise<boolean> => {
-      await more.scrollIntoViewIfNeeded().catch(() => {});
-      await expect(more).toBeEnabled({ timeout: 20_000 }).catch(() => {});
-      if (await more.isVisible().catch(() => false)) await more.click({ timeout: 5_000 }).catch(() => {});
-      return expect.poll(async () => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before)
+      await more.scrollIntoViewIfNeeded({ timeout: 3_000 }).catch(() => {});
+      await expect(more).toBeEnabled({ timeout: 3_000 }).catch(() => {});
+      if (await more.isVisible().catch(() => false)) await more.click({ timeout: 3_000 }).catch(() => {});
+      return expect.poll(async () => rows.count(), { timeout: 5_000 }).toBeGreaterThan(before)
         .then(() => true).catch(() => false);
     };
-    // 一次点击可能落在 loading 窗口里；再试一次仍不涨才收手。
-    if (!(await consume()) && !(await consume())) return;
+    // 冷启动时按钮可能一直 disabled（首读还没回来）：两次都点不动就收手，
+    // 当前页大小已经能装下全部模拟执行器，缺的那几行不值得把整个故事拖住。
+    if (await consume()) { stalls = 0; continue; }
+    if (await consume()) { stalls = 0; continue; }
+    stalls += 1;
+    if (stalls >= 2) return;
   }
-}
-
-/**
- * 管理页偶发首读失败（宿主冷启动时 `/executors` 那页没回来，页面停在只有安装行），
- * 重载一次重新进管理页。执行器行是台账入口，缺行会让整条故事假失败。
- */
-export async function ensureExecutorRow(page: Page, manager: Locator, installation: string): Promise<Locator> {
-  const row = manager.locator(`tr.dsh-invest-simulator-row[data-installation="${installation}"]`).first();
-  if (await row.isVisible().catch(() => false)) return manager;
-  await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.waitForTimeout(2_000);
-  return openManager(page);
 }
 
 /** 管理页上全部执行器行（去重前；`installation` 是 `venue:marketType`）。 */
@@ -600,10 +594,11 @@ export async function expectSeriesData(
   const [venue, marketType] = installation.split(':') as [string, string];
   const home = process.env['DSH_E2E_HOME'];
   if (home === undefined || home === '') throw new Error('DSH_E2E_HOME is not set');
+  // 接口给的是原始写法（`BTC/USDT`），落盘路径用湖内编码写法。
   const bars = await readSeries({ root: join(home, 'invest', 'lake') }, {
     venue,
     marketType,
-    symbol: row.symbol,
+    symbol: lakeSymbolOf(row.symbol),
     kind: row.kind as never,
     tf: row.tf as never,
   }, { from: window.from, ...(window.to === undefined ? {} : { to: window.to }) });
