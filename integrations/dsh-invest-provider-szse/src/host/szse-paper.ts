@@ -160,6 +160,12 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
   const rules = options.rules;
 
   /** 订单里的 6 位代码；带别的 venue 前缀一律拒。 */
+  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  function tickerOfIntent(intent: OrderIntent): string {
+    const ref = intent.instrument;
+    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : intent.instrumentId;
+  }
+
   function codeOf(instrumentId: string): string | undefined {
     /*
      * 交易面的 id 可能是 `szse:etf:159915`、`szse:159915` 或裸 `159915`。市场段
@@ -341,7 +347,7 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
     async place(intent, account) {
       const book = bookOf(account, sessionIdOf(intent));
       const at = now();
-      const code = codeOf(intent.instrumentId);
+      const code = codeOf(tickerOfIntent(intent));
       if (code === undefined) throw Object.assign(new Error('szse-paper-instrument-invalid'), { code: 'not-covered' });
       const matched = matchOf(intent, await barOf(code));
       if ('error' in matched) throw Object.assign(new Error(matched.error), { code: 'rejected' });

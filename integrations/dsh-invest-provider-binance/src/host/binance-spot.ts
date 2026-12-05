@@ -24,6 +24,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { intentTickerOf } from './intent-instrument.ts';
 import {
   binanceSymbol,
   createBinanceRest,
@@ -139,7 +140,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = binanceSymbol(intent.instrumentId);
+      const symbol = binanceSymbol(intentTickerOf(intent));
       const filters = await rest.filtersFor(account, symbol, '/api/v3/exchangeInfo');
       const quantity = formatStep(intent.qty, filters.stepSize);
       const referencePrice = orderPrice(intent);
@@ -148,7 +149,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       if (filters.minQty !== undefined && Number(quantity) < filters.minQty) throw executionError('rejected', 'binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw executionError('rejected', 'binance-order-too-small');
       if (intent.type === 'market') {
-        const assets = baseQuoteOf(intent.instrumentId);
+        const assets = baseQuoteOf(intentTickerOf(intent));
       const baseAsset = assets?.base ?? '';
       const quoteAsset = assets?.quote ?? '';
         if (quoteAsset === 'USDT') {
@@ -183,7 +184,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       const qty = rest.numberField(record, 'executedQty') ?? 0;
       const state = orderStatusOf(record['status']);
       const quote = rest.numberField(record, 'cummulativeQuoteQty') ?? qty * referencePrice;
-      const assets = baseQuoteOf(intent.instrumentId);
+      const assets = baseQuoteOf(intentTickerOf(intent));
       const baseAsset = assets?.base ?? '';
       const quoteAsset = assets?.quote ?? '';
       const fillPrice = qty > 0 ? quote / qty : orderPrice(intent);

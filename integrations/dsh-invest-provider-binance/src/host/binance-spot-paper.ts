@@ -22,7 +22,8 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
-import { paperInstrumentIdOf, paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+import { paperInstrumentIdOf, paperMatchBar, paperPriceOf, paperSizeOrder } from './binance-paper-shared.ts';
+import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 一个现货持仓（只做多）。 */
@@ -182,7 +183,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
   function applyFill(book: SpotExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
     const notional = intent.qty * price;
     const fee = feeOf(notional);
-    const symbol = binanceSymbol(intent.instrumentId);
+    const symbol = binanceSymbol(intentTickerOf(intent));
     const current = book.positions[symbol];
     if (intent.side === 'buy' && notional + fee > book.cash) throw paperExecutionError('insufficient-funds');
     if (intent.reduceOnly === true && intent.side === 'buy') throw paperExecutionError('reduce-only-no-short');
@@ -265,13 +266,13 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     selectable: true,
 
     async place(intent, account) {
-      const prefix = paperVenueOf(intent.instrumentId);
+      const prefix = intentVenueOf(intent);
       if (prefix !== undefined && prefix !== dataVenue) {
         throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
       }
       let price: number;
       if (data !== undefined) {
-        const ticker = binanceSymbol(intent.instrumentId);
+        const ticker = binanceSymbol(intentTickerOf(intent));
         const bar: PaperBar | undefined = await data.bar({ venue: dataVenue, marketType: 'spot', exchange: 'binance', ticker, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
         if (bar === undefined) {
           // 本地没有这个标的的 bar 时，限价/参考价仍然足以成交；不因为没有湖数据拒单。

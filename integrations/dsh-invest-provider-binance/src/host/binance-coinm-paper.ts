@@ -26,7 +26,8 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
-import { paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+import { paperMatchBar, paperPriceOf, paperSizeOrder } from './binance-paper-shared.ts';
+import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 一张反向合约缺省多少 USD；BTCUSD_PERP 就是 100。 */
@@ -413,7 +414,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     selectable: true,
 
     async place(intent, account) {
-      const prefix = paperVenueOf(intent.instrumentId);
+      const prefix = intentVenueOf(intent);
       if (prefix !== undefined && prefix !== dataVenue) {
         throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
       }

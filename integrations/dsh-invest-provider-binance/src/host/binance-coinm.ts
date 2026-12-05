@@ -31,6 +31,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { intentTickerOf } from './intent-instrument.ts';
 import {
   createBinanceRest,
   credentialPrefixOf,
@@ -247,7 +248,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       if (intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0) {
         throw executionError('not-covered', 'binance-coinm-conditional-unsupported');
       }
-      const symbol = binanceCoinmSymbol(intent.instrumentId);
+      const symbol = binanceCoinmSymbol(intentTickerOf(intent));
       if (symbol === '') throw executionError('not-covered', 'binance-coinm-symbol-missing');
       const filters = await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo');
       const stepSize = intent.type === 'market' ? filters.marketStepSize ?? filters.stepSize : filters.stepSize;
