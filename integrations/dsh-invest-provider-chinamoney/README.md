@@ -1,14 +1,22 @@
 # dsh-invest-provider-chinamoney
 
-把**中国外汇交易中心（中国货币网）的银行间回购定盘利率**注册进核心 `dsh-invest` 的数据面。
+把**中国外汇交易中心（中国货币网）的资金面与汇率数据**注册进核心 `dsh-invest` 的数据面。
 
-装上它，宿主多出一个可订阅的 dataset：
+装上它，宿主多出两个可订阅的 dataset：
 
 ```text
 dataset:  chinamoney:repo-fixing     FR（全市场）/ FDR（银银间）回购定盘利率，一天一行、三个期限
+dataset:  chinamoney:ccpr            人民币汇率中间价，最新一期、25 个币种
 ```
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
+
+## 中间价（`chinamoney:ccpr`）
+
+上游是官网 `data/fx/ccpr.json` 的静态文件：一天一份、覆盖 25 个币种，**没有历史查询入口**。
+载荷是 `{ date, time, rows }`，每行 `{ code, pair, name, price, changeBp? }` ——
+`price` 是「1 外币兑人民币」（日元那行是 100 日元），`changeBp` 取上游的带符号基点变动
+`bpDouble`。价格写成 `---` 或 `isShow=false` 的币种跳过，不写成 0。没有参数。
 
 ## 它接什么
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **新增 `chinamoney:ccpr`**：人民币汇率中间价（最新一期）。上游是官网静态 JSON
+  `data/fx/ccpr.json`，25 个币种，没有历史入口。`price` 是「1 外币兑人民币」（日元行是
+  100 日元），`changeBp` 取 `bpDouble`（带符号基点）；`---` 与 `isShow=false` 跳过、不写 0。
+  此前 repo 里只有 ECB 的欧元参考汇率与 infoway 的外汇，没有人民币官方中间价。
+
 ## 0.1.0
 
 - 首个版本：一个 dataset —— `chinamoney:repo-fixing`。

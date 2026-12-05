@@ -9,6 +9,8 @@
 
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
 import {
+  CCRP_DATASET,
+  CCRP_URL,
   CHINAMONEY_BASE,
   LIMIT_DEFAULT,
   LIMIT_MAX,
@@ -19,6 +21,8 @@ import {
   REPO_KINDS,
   REPO_KIND_FILES,
   USER_AGENT,
+  type CcprPayload,
+  type CcprRow,
   type RepoFixingPayload,
   type RepoKind,
 } from '../shared/datasets.ts';
@@ -109,6 +113,63 @@ async function fetchCsv(port: Port, url: string): Promise<string> {
  * @param options - 出站可注入（测试）。
  * @returns dataset 列表。
  */
+/** 数值字段：`---` / 空串是缺失，不是 0。 */
+function latestNum(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (text === '' || text === '---' || text === '-') return undefined;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * 解析中间价文件。
+ *
+ * 上游 `price` 是字符串、`bpDouble` 是带符号的基点变动；`isShow` 为 false 或价格写成
+ * `---` 的币种跳过（那是「这一期不展示」，不是 0）。
+ * @param body - `ccpr.json` 解析后的对象。
+ * @returns 载荷。
+ * @throws ChinamoneyError `upstream-error` 当结构不符或一行都解析不出。
+ */
+export function parseCcpr(body: unknown): CcprPayload {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new ChinamoneyError('upstream-error', '中国货币网中间价响应不是对象。');
+  }
+  const data = (body as Record<string, unknown>)['data'];
+  const records = (body as Record<string, unknown>)['records'];
+  if (typeof data !== 'object' || data === null || !Array.isArray(records)) {
+    throw new ChinamoneyError('upstream-error', '中国货币网中间价缺 data / records，结构可能已变。');
+  }
+  const lastDate = (data as Record<string, unknown>)['lastDate'];
+  const match = typeof lastDate === 'string'
+    ? /^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})$/u.exec(lastDate.trim())
+    : null;
+  if (match === null) {
+    throw new ChinamoneyError('upstream-error', `中国货币网中间价的发布时间认不出：${String(lastDate)}`);
+  }
+
+  const rows: CcprRow[] = [];
+  for (const raw of records) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      throw new ChinamoneyError('upstream-error', '中国货币网中间价的行不是对象。');
+    }
+    const record = raw as Record<string, unknown>;
+    if (record['isShow'] === false) continue;
+    const code = typeof record['foreignCName'] === 'string' ? record['foreignCName'].trim() : '';
+    const pair = typeof record['vrtEName'] === 'string' ? record['vrtEName'].trim() : '';
+    const name = typeof record['vrtName'] === 'string' ? record['vrtName'].trim() : '';
+    const price = latestNum(record['price']);
+    if (code === '' || pair === '' || name === '' || price === undefined || price <= 0) continue;
+    const changeBp = latestNum(record['bpDouble']);
+    rows.push({ code, pair, name, price, ...(changeBp === undefined ? {} : { changeBp }) });
+  }
+  if (rows.length === 0) {
+    throw new ChinamoneyError('upstream-error', '中国货币网中间价一行都解析不出，结构可能已变。');
+  }
+  return { date: match[1]!, time: `${match[2]!.padStart(2, '0')}:${match[3]!}`, rows };
+}
+
 export function chinamoneyDatasets(
   options: { readonly fetch?: EgressPort['fetchJson'] } = {},
 ): readonly DatasetProvider[] {
@@ -144,5 +205,37 @@ export function chinamoneyDatasets(
     },
   };
 
-  return [repoFixing];
+  const ccpr: DatasetProvider = {
+    id: CCRP_DATASET,
+    title: { zh: '人民币汇率中间价', en: 'CNY central parity' },
+    description: {
+      zh: '中国货币网最新一期人民币汇率中间价（25 个币种，1 外币兑人民币；无参数，只读最新一期）',
+      en: "The latest CNY central parity fixing from CFETS (25 currencies, CNY per unit of foreign currency)",
+    },
+    minIntervalMs: MIN_INTERVAL_MS,
+    cacheTtlMs: MIN_INTERVAL_MS,
+    async read(ctx) {
+      const port = portOf(ctx.port);
+      let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
+      try {
+        response = await port.fetchJson(CCRP_URL, {
+          headers: { 'user-agent': USER_AGENT, referer: REFERER },
+        });
+      } catch (error) {
+        throw new ChinamoneyError(
+          'upstream-error',
+          `中国货币网中间价请求失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (response.status === 429) {
+        throw new ChinamoneyError('rate-limited', '中国货币网中间价被限流（HTTP 429）。');
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new ChinamoneyError('upstream-error', `中国货币网中间价返回 HTTP ${response.status}。`);
+      }
+      return parseCcpr(response.body) satisfies CcprPayload;
+    },
+  };
+
+  return [repoFixing, ccpr];
 }

@@ -596,12 +596,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   },
   {
     package: 'dsh-invest-provider-chinamoney',
-    title: { zh: '银行间回购定盘利率', en: 'Interbank repo fixing' },
+    title: { zh: '中国货币网', en: 'CFETS money market & FX' },
     group: 'macro',
     order: 60,
     chips: ['snapshot'],
-    summary: { zh: 'FR / FDR 001·007·014 回购定盘利率；免 Key。', en: 'FR and FDR repo fixing rates for 001, 007 and 014; no key needed.' },
-    coverage: { zh: '全市场（FR）与银银间（FDR）的资金面日频利率', en: 'Daily funding rates for the whole market (FR) and interbank (FDR)' },
+    summary: { zh: 'FR / FDR 回购定盘利率与人民币汇率中间价；免 Key。', en: 'FR/FDR repo fixing rates and the CNY central parity; no key needed.' },
+    coverage: { zh: '全市场（FR）与银银间（FDR）的资金面日频利率；最新一期人民币汇率中间价（25 个币种）', en: 'Daily funding rates for the whole market (FR) and interbank (FDR) money market, plus the latest CNY central parity across 25 currencies' },
     docs: `${REPO}/integrations/dsh-invest-provider-chinamoney`,
   },
   {
