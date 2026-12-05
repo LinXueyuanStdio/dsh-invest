@@ -116,6 +116,20 @@ USDⓈ-M），图表下单不再自己拼字符串。
 - **现货**：只做多、quote cash、10bps 手续费；没有保证金/杠杆/资金费。
 - **永续**：有符号持仓、`notional / leverage` 保证金检查，平仓才把已实现盈亏
   记进现金；反手时新仓保证金不足会整张拒单，不先平旧仓。
+- **维持保证金与强制平仓**：每个 tick 结算资金费后检查
+  `equity <= Σ|qty|×mark×维持保证金率`；触发时按标记价**全平**、收强平费，
+  `cash = max(0, equity − fee)`，不足部分记 `badDebt`。默认维持保证金 0.5%、
+  强平费 1.25%（模拟盘近似值，不是交易所档位表，可用执行器参数覆盖）。
+  COIN-M 的权益/维持保证金/强平费全部以**币**计；多持仓不给单仓强平价。
+- **强平后的账户**：所有 open orders 立即标记 canceled，`place` 以
+  `rejected` / `liquidated` 拒绝新单（直到新会话）；`snapshotExecutorSession`
+  与 checkpoint 都保留 `liquidated` / `badDebt` / 待确认 effect。
+- **强平进 journal**：一笔强平写成 `order/filled`（`source:'external'`、
+  `kind:'liquidation'`、`orderType:'market'`、`reduceOnly:true`）+
+  `fill/fill` + 一等事件 `risk/liquidation`（权益、维持保证金、强平价、坏账、
+  币种）+ 被撤挂单的 `order/canceled` + `book/snapshot` +
+  `plugin:executor-state`。`effectId` 由持仓的 `openedSeq` 派生，重放/重启
+  不会重复记账；先写成交、后写原因，崩在中间时账本仍然对。
 - **资金费**：正费率多头付、空头收，单独累计，不进手续费；拉不到记录时**不推进
   游标**，下次补上；不会编一个固定费率。
 - **账户页取最近一本账**：`snapshot(account)` 不再永远返回「起始现金 + 空仓」；

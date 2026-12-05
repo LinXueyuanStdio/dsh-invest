@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **模拟盘维持保证金与强制平仓**：`paper:binance:{linear-usdt,inverse-btc}` 在每个
+  tick 检查 `equity <= maintenance`；触发时按标记价全平、收强平费、坏账封顶为 0，
+  并撤掉所有挂单。强平写成 `source:'external'` + `kind:'liquidation'` 的合成
+  订单/成交，外加新的一等事件 `risk/liquidation`；agent 的
+  `session-execution-events` 会把强平提示排在同单的 fill 之前。COIN-M 的维持
+  保证金/费用以币计；强平后 `place` 返回 `rejected` / `liquidated`。
 - **模拟盘补齐订单生命周期**：`paper:binance:{spot,linear-usdt,inverse-btc}` 现在支持
   挂单、撤单、条件单/追踪单、`GTC`/`IOC`/`FOK`、post-only 与 maker/taker 分档费率。
   限价单不再因为「这一刻没穿过」被拒，而是挂进订单簿等更晚的 bar；`orderStatus` /
