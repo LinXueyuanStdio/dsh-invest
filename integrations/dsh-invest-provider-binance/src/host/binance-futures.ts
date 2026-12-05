@@ -30,6 +30,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { intentTickerOf } from './intent-instrument.ts';
 import {
   binanceSymbol,
   createBinanceRest,
@@ -334,7 +335,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = binanceSymbol(intent.instrumentId);
+      const symbol = binanceSymbol(intentTickerOf(intent));
       const filters = await rest.filtersFor(account, symbol, '/fapi/v1/exchangeInfo');
       const stepSize = intent.type === 'market' ? filters.marketStepSize ?? filters.stepSize : filters.stepSize;
       const minQty = intent.type === 'market' ? filters.marketMinQty ?? filters.minQty : filters.minQty;

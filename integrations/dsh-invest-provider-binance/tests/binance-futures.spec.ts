@@ -133,6 +133,21 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(new URL(post.url).searchParams.get('symbol')).toBe('BTCUSDT');
   });
 
+  it('结构化 intent 优先：发单符号取自 intent.instrument.ticker', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/order': () => reply({ orderId: 15, status: 'FILLED', executedQty: '0.01', avgPrice: '60000', cumQuote: '600' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 4 });
+    await executor.place({
+      ...intent,
+      instrumentId: 'BINANCE:WRONGUSDT',
+      instrument: { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' },
+    }, account('testnet'));
+    const post = calls.find((call) => call.init?.method === 'POST')!;
+    expect(new URL(post.url).searchParams.get('symbol')).toBe('BTCUSDT');
+  });
+
   it('市价单用 MARKET_LOT_SIZE,参考价偏离交给 risk rule', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),

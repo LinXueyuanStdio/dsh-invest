@@ -17,9 +17,9 @@ describe('intent-instrument', () => {
     expect(intentTickerOf(one)).toBe('BTCUSDT');
   });
 
-  it('市场键接回行情面写法', () => {
+  it('市场键不再拼进 ticker', () => {
     const one = intent({ instrument: { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' } });
-    expect(intentTickerOf(one)).toBe('linear-usdt:BTCUSDT');
+    expect(intentTickerOf(one)).toBe('BTCUSDT');
   });
 
   it('旧事件回退到拆 instrumentId', () => {
