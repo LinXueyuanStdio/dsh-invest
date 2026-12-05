@@ -1179,7 +1179,7 @@
         <div class="step"><span class="step-num">2</span><div><b>操作事件</b><span>只在你介入时出现：批准、改价、停止、调整风控。结构化字段，不写原话。</span></div></div>
         <div class="step"><span class="step-num">3</span><div><b>执行器决策卡</b><span>第一行是结果句；下一句理由；再下面是订单预览。执行器动作与订单合并成一张卡。</span></div></div>
         <div class="step"><span class="step-num">4</span><div><b>控制卡</b><span>待审批、异常、对账差异只在需要人处理时出现；按钮挂在卡片下面。</span></div></div>
-        <div class="step"><span class="step-num">5</span><div><b>日志行 / 系统摘要</b><span>会话启停、撤单、终局对账、投递失败是一行日志；系统过程展开才看逐条。</span></div></div>
+        <div class="step"><span class="step-num">5</span><div><b>日志行 / 系统摘要</b><span>会话启停、撤单、终局对账、投递失败是一行日志；系统过程展开才看逐条。原始 event 名只在详细模式出现，平衡/精简用人类可读名称。</span></div></div>
       </div>
     </section>
 
@@ -1232,7 +1232,7 @@
         <div class="mode-col" data-mode="detailed">
           <h4>详细</h4>
           <ul>
-            <li>全部日志行与系统逐条</li>
+            <li>全部日志行与系统逐条，含原始 event 名</li>
             <li>订单阶段、单号、来源</li>
             <li>审批/异常完整字段</li>
             <li>操作事件字段、动作 id</li>
@@ -1244,7 +1244,7 @@
             <li>日志流 + 决策/订单合并</li>
             <li>审批/异常完整</li>
             <li>已解决事项写进决策标题/正文</li>
-            <li>系统摘要收起</li>
+            <li>系统摘要收起；展开也只显示人类可读名称</li>
           </ul>
         </div>
         <div class="mode-col" data-mode="compact">
@@ -1253,7 +1253,7 @@
             <li>轮次、触发器、决策标题与结果</li>
             <li>待审批、未解决异常</li>
             <li>已解决事项写进决策标题</li>
-            <li>不显示系统摘要</li>
+            <li>不显示系统摘要，不出现原始 event 名</li>
           </ul>
         </div>
       </div>
@@ -1339,7 +1339,7 @@
       trigger: { kind: 'price', label: '价格触发 0700.HK 380.20', detail: '条件单 · 价格 ≤ 380.20', time: '09:32:40' },
       operator: {
         verb: '批准', target: '0700.HK 买入 100 股', beforeDecision: true, tone: 'ok', time: '09:34:05',
-        fields: [['限价', '380.20'], ['名义', 'HK$38,020'], ['审批', 'a-lb-07']],
+        fields: [['限价', '380.20'], ['名义', 'HK$38,020'], ['方式', '人工']],
       },
       decision: {
         time: '09:34:31',
@@ -1673,7 +1673,7 @@
         },
         operator: {
           verb: '调整风控', target: '单笔名义上限', beforeDecision: false, tone: 'warn', time: '10:20:40',
-          fields: [['原值', '$5,000'], ['新值', '$3,000'], ['范围', 'session']],
+          fields: [['原值', '$5,000'], ['新值', '$3,000'], ['范围', '本会话']],
         },
         system: { counts: '风控 1 次，行情 3 次', rows: [['10:20:13', 'risk/assess deny', '拒绝'], ['10:20:12', 'market/observation BTCUSDT', '18.4%']] },
       }],
@@ -1690,7 +1690,7 @@
       turns: [{
         id: 'rejected1', n: 1, status: 'attention', statusLabel: '已拒绝', start: '10:26', end: '10:26', duration: '0 分 18 秒',
         trigger: { kind: 'operator', label: '手动操作', detail: '从 dock 手动卖出 BTCUSDT 0.05', time: '10:26:01' },
-        operator: { verb: '手动卖出', target: 'BTCUSDT 0.05', beforeDecision: true, tone: 'info', time: '10:26:01', fields: [['来源', 'dock / 下单页'], ['类型', 'post-only'], ['价格', '68,430.0']] },
+        operator: { verb: '手动卖出', target: 'BTCUSDT 0.05', beforeDecision: true, tone: 'info', time: '10:26:01', fields: [['来源', '底部下单页'], ['类型', 'post-only'], ['价格', '68,430.0']] },
         decision: {
           time: '10:26:19', headline: '卖出 BTCUSDT 0.05 被交易所拒绝',
           body: 'post-only 会立即成交，Binance 拒单；仓位未变。',
@@ -2024,6 +2024,45 @@
     </div>`;
   };
 
+  const SYSTEM_EVENT_LABELS = {
+    'session/created': '会话创建', 'session/started': '会话启动', 'session/stopped': '会话停止', 'session/failed': '会话失败',
+    'cycle/start': '轮次开始', 'cycle/end': '轮次结束',
+    'action/call': '动作调用', 'action/result': '动作结果', 'action/rejected': '动作拒绝',
+    'approval/request': '审批请求', 'approval/decided': '审批完成', 'approval/withdrawn': '审批撤回',
+    'order/intent': '订单意向', 'order/ack': '订单受理', 'order/partial': '订单部分成交', 'order/filled': '订单成交',
+    'order/canceled': '订单撤销', 'order/rejected': '订单拒绝', 'order/unknown': '订单状态未知', 'order/adopted': '订单对账采纳',
+    'fill/fill': '成交',
+    'inject/prepared': '投递准备', 'inject/sent': '投递已发送', 'inject/delivered': '投递送达', 'inject/failed': '投递失败',
+    'market/watch-opened': '行情订阅', 'market/watch-degraded': '行情降级', 'market/watch-closed': '行情关闭',
+    'market/watch-truncated': '行情截断', 'market/observation': '行情更新', 'market/gap': '行情缺口',
+    'risk/assess': '风控评估', 'risk/kill-switch': '风控拉闸',
+    'venue/call': '交易所请求', 'venue/result': '交易所返回', 'venue/error': '交易所错误',
+    'reconcile/started': '开始对账', 'reconcile/snapshot': '对账快照', 'reconcile/drift': '对账差异',
+    'reconcile/resolved': '对账解决', 'reconcile/finished': '对账完成', 'reconcile/failed': '对账失败',
+    'error/raised': '执行器异常', 'error/cleared': '异常恢复',
+    'scheduler/armed': '调度就绪', 'scheduler/tick': '调度 tick', 'scheduler/coalesced': '调度合并',
+    'scheduler/stalled': '调度停滞', 'scheduler/stopped': '调度停止',
+    'policy/set': '策略更新', 'checkpoint/created': '检查点', 'log/repaired': '日志修复',
+    'title/title': '标题更新', 'strategy/revision': '策略修订', 'agent/turn': 'Agent 轮次',
+    'book/snapshot': '账户快照',
+  };
+  const SYSTEM_STATUS_LABELS = {
+    'outstanding=false': '无未决', 'outstanding=true': '仍有未决',
+    'POST_ONLY_WOULD_TAKE': '交易所拒单', 'rejected': '已拒绝', 'approved': '已批准',
+    'timeout': '超时', 'adopt': '采纳', 'ignore': '忽略', 'halt': '拉闸', 'escalate': '升级',
+    'offline': '离线', 'retryable': '可重试',
+  };
+  const systemEvent = (title) => {
+    const match = title.match(/^([a-z]+\/[a-z-]+)(?:\s+(.*))?$/);
+    if (match === null) return { label: title, raw: null };
+    const type = match[1];
+    const subject = match[2];
+    let label = SYSTEM_EVENT_LABELS[type] || '系统事件';
+    if (type === 'market/observation' && subject !== undefined) label = `${subject} 行情更新`;
+    return { label, raw: subject === undefined ? type : `${type} ${subject}` };
+  };
+  const systemStatus = (status) => SYSTEM_STATUS_LABELS[status] || status;
+
   const renderSystem = (turn) => {
     if (turn.system === undefined) return '';
     if (state.mode === 'compact') return '';
@@ -2034,7 +2073,13 @@
         <span class="system-counts">${esc(turn.system.counts)}</span>
         <span class="system-chev" aria-hidden="true">${ICONS.chevron}</span>
       </button>
-      ${open ? `<div class="system-list">${turn.system.rows.map(([time, title, status]) => `<div class="sys-row"><span class="sys-time">${esc(time)}</span><span class="sys-title">${esc(title)}</span><span class="sys-status">${esc(status)}</span></div>`).join('')}</div>` : ''}
+      ${open ? `<div class="system-list">${turn.system.rows.map(([time, title, status]) => {
+        const event = systemEvent(title);
+        const readableStatus = systemStatus(status);
+        const raw = state.mode === 'detailed' && event.raw !== null ? ` <code class="sys-raw">${esc(event.raw)}</code>` : '';
+        const rawStatus = state.mode === 'detailed' && readableStatus !== status ? ` <code class="sys-raw">${esc(status)}</code>` : '';
+        return `<div class="sys-row"><span class="sys-time">${esc(time)}</span><span class="sys-title">${esc(event.label)}${raw}</span><span class="sys-status">${esc(readableStatus)}${rawStatus}</span></div>`;
+      }).join('')}</div>` : ''}
     </div>`;
   };
 
