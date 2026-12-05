@@ -116,7 +116,7 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 | `nbs` | 国家统计局 | 1 个 dataset：`nbs:pmi` | 免 |
 | `sws` | 申万研究 | 1 个 dataset：`sws:industry-history` | 免 |
 | `hkex` | 港交所 | 1 个 dataset：`hkex:northbound` | 免 |
-| `tdx` | 通达信官网盘后包 | 1 个 dataset：`tdx:daily-package`（自带解压） | 免 |
+| `tdx` | 通达信官网盘后包 | 1 个 dataset：`tdx:daily-package`（自带解压）；1 个 venue：catalog / history / snapshot / lake（逐日包拼日线） | 免 |
 | `cftc` | CFTC | 1 个 dataset：`cftc:cot` | 免 |
 | `cboe` | Cboe | history-only venue `cboe` + 1 个 dataset：`cboe:vix` | 免 |
 | `federal-reserve` / `ecb` / `bis` / `worldbank` | 美联储 · 欧央行 · BIS · 世界银行 | dataset ×2 / ×3 + venue ×1 / ×4 / ×1 | 免 |

@@ -61,7 +61,7 @@
 | `gfex` | `gfex:futures-daily` / `option-daily` | 13 期货（第五家交易所） |
 | `sge` | `sge:spot` | 13 期货（上金所现货） |
 | `hkex` | `hkex:northbound` | 3 信号（北向权威口径） |
-| `tdx` | `tdx:daily-package` | 1 行情（全市场单日 5.3 万行，含成交额） |
+| `tdx` | `tdx:daily-package` / `tdx` venue | 1 行情（全市场单日 5.3 万行，含成交额）；venue 提供 catalog / 日线 / 快照 / 湖回填 |
 | `sws` | `sws:industry-history` | 6 基础（申万行业变迁） |
 | `chinabond` | `chinabond:yield-curve` | 11 宏观（中债曲线） |
 | `chinamoney` | `chinamoney:repo-fixing` | 11 宏观（FR / FDR） |

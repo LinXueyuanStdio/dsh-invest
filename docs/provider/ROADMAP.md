@@ -90,7 +90,7 @@
 | P2 | `provider-chinabond` / `provider-pbc` / `provider-nbs` / `provider-chinamoney` | dataset ×4 | 中债曲线 / 社融 / PMI / 回购定盘利率 | 官方发布页与数据文件 | 免 | 11 | **已落**（2026-12-05） |
 | P2 | `provider-gfex` / `provider-sge` | dataset ×3 | 广期所日行情与期权 / 上金所现货 | 官网数据接口 | 免 | 13 | **已落**（2026-12-05；四家交易所此前已落） |
 | — | 研报 PDF / 一致预期 | 动作 + dataset 字段 | A 股研究 | 东财 | — | 2 | **已落**（2026-12-05，扩 `eastmoney` 而非新包） |
-| — | `provider-hkex` / `provider-tdx` / `provider-sws` | dataset ×3 | 北向权威口径 / 全市场日线 / 申万行业变迁 | 官方文件与接口 | 免 | 1/3/6 | **已落**（2026-12-05） |
+| — | `provider-hkex` / `provider-tdx` / `provider-sws` | dataset ×3（tdx 另有 venue ×1） | 北向权威口径 / 全市场日线 / 申万行业变迁 | 官方文件与接口 | 免 | 1/3/6 | **已落**（2026-12-05；tdx venue 2026-12-06 补齐） |
 | **P1** | `provider-hkexnews` | detail venue ×1（`announcements`）+ dataset ×1 | 港股公告 / 业绩发布日历 | 港交所披露易（HKEXnews） | 免 | 7 | **阻塞**（2026-12-05 实测：`titleSearchServlet.do` 在无会话 Cookie 时恒回 `recordCnt=0`，`prefix.do` 却正常 → 它要 Akamai 会话；`EgressPort` 读不到响应头、也没有 cookie 罐。要么先给核心加 cookie 面，要么改用别的港股公告源） |
 | P2 | `provider-chinaclear` | dataset ×2 | 股权质押（周度）/ 新增投资者数 | 中国结算官网数据栏目 | 免 | 14 / 3 | **待实测**（文件形态可能是 xls/PDF，不是接口；条款未核） |
 | P2 | `provider-bse` | venue ×1（`quote`）或 dataset ×1 | 北交所全板 / 单票五档快照 | 北交所官网行情接口（匿名 Cookie） | 免 | 1 | **待实测**（`eastmoney.bj.stock` 已有 catalog/history，只缺官方五档） |
