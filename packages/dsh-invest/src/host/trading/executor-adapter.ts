@@ -267,6 +267,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       : []),
   ]);
   const fillCounts = new Map<string, number>();
+  /** 本进程已经写进 journal 的 effect；重启后由宿主的 knownOrderIds 补上。 */
+  const writtenEffectIds = new Set<string>();
 
   function write(event: PendingExecutorEvent): Promise<void> | undefined {
     return input.append?.(event);
@@ -283,6 +285,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       orderId?: string; venueOrderId?: string; qty?: number; price?: number; instrument?: string;
       side?: 'buy' | 'sell'; orderType?: string; reduceOnly?: boolean;
       leverage?: number; filledQty?: number;
+      source?: 'session' | 'external' | 'reconciled';
+      kind?: 'liquidation';
     } = {},
   ): Promise<void> | undefined {
     return write({
@@ -291,7 +295,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       data: {
         ...orderBase(clientOrderId),
         status,
-        source: 'session',
+        source: extra.source ?? 'session',
+        ...(extra.kind === undefined ? {} : { kind: extra.kind }),
         ...(extra.orderId === undefined ? {} : { orderId: extra.orderId }),
         ...(extra.venueOrderId === undefined ? {} : { venueOrderId: extra.venueOrderId }),
         ...(extra.qty === undefined ? {} : { qty: extra.qty }),
@@ -371,6 +376,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   function writeFill(clientOrderId: string, fill: {
     qty: number; price: number; fee: number;
     orderId?: string; fillId?: string; instrument?: string;
+    source?: 'session' | 'external' | 'reconciled';
   }): Promise<void> | undefined {
     const next = (fillCounts.get(clientOrderId) ?? 0) + 1;
     fillCounts.set(clientOrderId, next);
@@ -388,7 +394,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         qty: fill.qty,
         price: fill.price,
         fee: fill.fee,
-        source: 'session',
+        source: fill.source ?? 'session',
       },
     });
   }
@@ -737,9 +743,12 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
    * 与 `recover` 的差别是不能把「查不到」写成 `unknown` —— 每一轮都查一次时，
    * 一张正常挂着的单不该因此变成待人工确认。已成交/已撤/被拒才收口。
    */
-  async function syncOrders(sync: { readonly orders: readonly RecoveryOrder[] }): Promise<void> {
-    if (typeof input.trading.orderStatus !== 'function') return;
+  async function syncOrders(sync: {
+    readonly orders: readonly RecoveryOrder[];
+    readonly knownOrderIds?: readonly string[];
+  }): Promise<void> {
     for (const order of sync.orders) {
+      if (typeof input.trading.orderStatus !== 'function') break;
       const id = order.clientOrderId;
       let view: OrderStatusView | undefined;
       try {
@@ -801,6 +810,72 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         await writeOrder(id, 'partial', extra);
         await writeSnapshot();
       }
+    }
+
+    if (typeof input.trading.advance !== 'function') return;
+    const journaled = new Set(sync.knownOrderIds ?? []);
+    const acknowledged = [...new Set([...writtenEffectIds, ...journaled])];
+    let effects;
+    try {
+      effects = await input.trading.advance(input.tradingAccount, input.executorSessionId, { acknowledged });
+    } catch (error) {
+      await writeError('paper-advance-failed', true, error instanceof Error ? error.message : String(error));
+      return;
+    }
+    for (const effect of effects) {
+      if (!journaled.has(effect.effectId)) {
+        const common = {
+          orderId: effect.effectId,
+          qty: effect.qty,
+          price: effect.price,
+          instrument: effect.instrumentId,
+          side: effect.side,
+          filledQty: effect.qty,
+        };
+        await writeOrder(effect.effectId, 'filled', {
+          ...common,
+          orderType: 'market',
+          reduceOnly: true,
+          source: 'external',
+          kind: 'liquidation',
+        });
+        await writeFill(effect.effectId, {
+          qty: effect.qty,
+          price: effect.price,
+          fee: effect.feeNotional ?? 0,
+          orderId: effect.effectId,
+          instrument: effect.instrumentId,
+          source: 'external',
+        });
+        await write({
+          v: 2,
+          type: 'risk/liquidation',
+          data: {
+            executorId: input.executorId,
+            accountId: input.account.accountId,
+            instrument: effect.instrumentId,
+            currency: effect.currency,
+            side: effect.side,
+            qty: effect.qty,
+            price: effect.price,
+            reason: effect.reason,
+            clientOrderId: effect.effectId,
+            ...(effect.feeNotional === undefined ? {} : { fee: effect.feeNotional }),
+            markPrice: effect.detail.markPrice,
+            equity: effect.detail.equity,
+            maintenanceMargin: effect.detail.maintenanceMargin,
+            ...(effect.detail.liquidationPrice === undefined ? {} : { liquidationPrice: effect.detail.liquidationPrice }),
+            ...(effect.detail.badDebt === undefined ? {} : { badDebt: effect.detail.badDebt }),
+            at: effect.at,
+          },
+        });
+        for (const clientOrderId of effect.canceledOrderIds ?? []) {
+          await writeOrder(clientOrderId, 'canceled');
+        }
+      }
+      // 即使去重命中也要写快照/状态：崩在 fill 与 state 之间时靠这里收敛。
+      await writeSnapshot();
+      writtenEffectIds.add(effect.effectId);
     }
   }
 

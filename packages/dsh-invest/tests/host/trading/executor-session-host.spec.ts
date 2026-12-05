@@ -73,7 +73,10 @@ interface FakeExecutor {
 function fakeExecutor(options: {
   drain?: () => Promise<void>;
   recover?: (input: { orders: readonly { clientOrderId: string }[] }) => Promise<void>;
-  syncOrders?: (input: { orders: readonly { clientOrderId: string }[] }) => Promise<void>;
+  syncOrders?: (input: {
+    orders: readonly { clientOrderId: string }[];
+    knownOrderIds?: readonly string[];
+  }) => Promise<void>;
 } = {}): FakeExecutor {
   const closes: string[] = [];
   return {
@@ -739,6 +742,23 @@ test('tick syncs paper open orders through the executor', async () => {
   expect(host.onBar('exs_paper_sync', BAR)).toBe(true);
   for (let attempt = 0; attempt < 200 && synced.length === 0; attempt += 1) await flush();
   expect(synced).toEqual([['c1']]);
+});
+
+test('tick 在没有 open order 时也推进 paper 账户', async () => {
+  const synced: { orders: string[]; known: string[] }[] = [];
+  const { host, persistence } = await rig({
+    build: () => [fakeExecutor({
+      syncOrders: async ({ orders, knownOrderIds }) => {
+        synced.push({ orders: orders.map((order) => order.clientOrderId), known: [...(knownOrderIds ?? [])] });
+      },
+    }).executor],
+  });
+  await host.create(header('exs_liquidate_empty'), 'human:lxy');
+  await logOf(persistence, 'exs_liquidate_empty', 3);
+
+  expect(host.onBar('exs_liquidate_empty', BAR)).toBe(true);
+  for (let attempt = 0; attempt < 200 && synced.length === 0; attempt += 1) await flush();
+  expect(synced[0]).toEqual({ orders: [], known: [] });
 });
 
 test('reopens the agent subscriptions recorded in the log when a running session is restored', async () => {

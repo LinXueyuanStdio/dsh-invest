@@ -616,13 +616,13 @@ export function createExecutorSessionHost(
       const snapshot = projectExecutorSession(loaded);
       for (const account of paperAccounts) {
         const orders = recoveryOrdersOf(snapshot, account);
-        if (orders.length === 0) continue;
         const executor = compose.executorOf({
           kind: 'executor', executorId: account.executorId, accountId: account.accountId,
         });
         if (executor?.syncOrders === undefined) continue;
         try {
-          await executor.syncOrders({ orders });
+          // 即使没有 open order 也要推进：持仓期间强平检查只能靠这一条。
+          await executor.syncOrders({ orders, knownOrderIds: Object.keys(snapshot.orders) });
         } catch (error) {
           warn(`[dsh-invest] paper order sync failed for ${handle.id}:${describeError(error)}`);
         }
