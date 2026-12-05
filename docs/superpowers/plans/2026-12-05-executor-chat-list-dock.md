@@ -29,8 +29,9 @@
 | `src/chat-avatar.tsx` | 角色头像：执行器/操作者/审批/对账/Agent/交易所/会话 |
 | `src/chat-row-model.ts` | `ChatRow` 的轮次触发、结束时间、计数 |
 | `src/chat-row-view.tsx` | 行 anatomy、头像、审批摘要的 dock 入口 |
+| `src/chat-dock-actions.tsx` | Chat 列表内的 dock 动作上下文 |
 | `src/ChatView.tsx` | 轮次头接入、运行行、审批/ dock 回调透传 |
-| `src/SessionShell.tsx` | 把 dock 打开/切 tab/聚焦审批传给 ChatView |
+| `src/SessionShell.tsx` | 把聚焦审批传给 ChatView |
 | `src/styles.ts` | 列表、头像、轮次头、运行行、dock 链接样式 |
 | `src/i18nZh.ts` / `src/i18nEn.ts` | 新增标签 |
 | `tests/chat-turn-header.spec.tsx` | 轮次头行为 |
@@ -79,10 +80,9 @@
 
 **Files:** `src/ChatView.tsx`, `src/chat-row-view.tsx`, `src/SessionShell.tsx`, `src/i18nZh.ts`, `src/i18nEn.ts`, `src/styles.ts`, `tests/approval-dock-link.spec.tsx`
 
-- [x] `ChatView` 增加可选 `onOpenDock?(tab: 'order' | 'positions' | 'orders'): void`、`onFocusApproval?(): void`。
+- [x] `ChatView` 增加可选 `onFocusApproval?(): void`。
 - [x] 审批摘要底部加「去底部审批」按钮，只在 `outcome === undefined` 时出现；点击调用 `onFocusApproval`。
-- [x] 订单/持仓相关行如果有「查看挂单 / 查看持仓」入口，调用 `onOpenDock`；没有现成入口就不新造。
-- [x] `SessionShell` 传入：`onFocusApproval` 聚焦/滚动 composer 席位；`onOpenDock` 调 `onUi({type:'select-tab',tab})` + `onUi({type:'open'})`。
+- [x] `SessionShell` 传入 `onFocusApproval`，聚焦/滚动 composer 席位。
 - [x] 审批 composer 已经接管 dock，保持 `ComposerDock hidden` 规则，不改。
 - [x] 测试：审批 pending 时按钮存在、点击回调；已决定时不渲染按钮。
 

@@ -35,7 +35,6 @@ export interface ChatViewProps {
   readonly conversation?: ExecutorConversationSnapshot;
   /** 完成轮次何时收起；默认一关就收。 */
   readonly collapseTiming?: CollapseTiming;
-  onOpenDock?(tab: DockTab): void;
   onFocusApproval?(): void;
 }
 
@@ -43,7 +42,7 @@ export interface ChatViewProps {
 
 /** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-import type { ChatMode, CollapseTiming, DockTab } from './state.ts';
+import type { ChatMode, CollapseTiming } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
 import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-memory.ts';
 import { nextTurnNavIndex, turnNavWindow } from './turn-navigator.ts';
@@ -216,7 +215,7 @@ function ChatRunningRow({ t, startTime }: {
   );
 }
 
-export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion', onOpenDock, onFocusApproval }: ChatViewProps): ReactElement {
+export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion', onFocusApproval }: ChatViewProps): ReactElement {
   const remote = chatHistory !== undefined;
   const conversationRows = conversation === undefined ? undefined : buildConversationRowSet({ view, t, selectedAccountIds, activity: chatHistory?.activity ?? view.activity, conversation });
   const rows = conversationRows?.rows ?? buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
@@ -803,7 +802,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   };
   const legacyGroups = groupRows(visible, mode);
   return (
-    <ChatDockActionsProvider value={{ ...(onOpenDock === undefined ? {} : { onOpenDock }), ...(onFocusApproval === undefined ? {} : { onFocusApproval }) }}>
+    <ChatDockActionsProvider value={onFocusApproval === undefined ? {} : { onFocusApproval }}>
     <div className="dsh-invest-executor-session-chat-shell">
     <span className="dsh-invest-executor-session-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
     <section
