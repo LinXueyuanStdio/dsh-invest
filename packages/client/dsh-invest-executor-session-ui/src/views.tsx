@@ -144,9 +144,13 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
           ? pnls.reduce<number>((sum, value) => sum + (value ?? 0), 0)
           : undefined;
         const equity = numberOrUndefined(account?.equity);
-        const ratio = notional !== undefined && equity !== undefined && equity > 0
-          ? Math.min(100, (notional / equity) * 100)
-          : undefined;
+        /* 反向合约：名义是 USD、权益是结算币，两个量纲不能直接相除。 */
+        const inverse = executor?.marketType?.startsWith('inverse-') === true;
+        const ratio = inverse
+          ? undefined
+          : notional !== undefined && equity !== undefined && equity > 0
+            ? Math.min(100, (notional / equity) * 100)
+            : undefined;
         return (
           <section key={executorId} className="dsh-invest-executor-session-pos-group" data-pos-group data-executor={executorId}>
             <header className="dsh-invest-executor-session-pos-account">

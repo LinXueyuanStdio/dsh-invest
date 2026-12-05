@@ -179,6 +179,9 @@ export interface ExecutorProjection {
     readonly avg: string;
     readonly mark?: string;
     readonly notional?: string;
+    readonly liquidationPrice?: string;
+    readonly leverage?: number;
+    readonly marginMode?: 'cross' | 'isolated';
   }[];
   readonly fills: readonly {
     readonly accountId: string;
@@ -1908,12 +1911,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             const avgPrice = Number(position.avg);
             const markPrice = position.mark === undefined ? avgPrice : Number(position.mark);
             const notional = position.notional === undefined ? qty * markPrice : Number(position.notional);
+            const liquidationPrice = position.liquidationPrice === undefined ? undefined : Number(position.liquidationPrice);
             return {
               instrumentId: position.instrument,
               qty,
               avgPrice,
               markPrice: Number.isFinite(markPrice) ? markPrice : avgPrice,
               notional: Number.isFinite(notional) ? notional : 0,
+              ...(liquidationPrice === undefined || !Number.isFinite(liquidationPrice) ? {} : { liquidationPrice }),
+              ...(position.leverage === undefined ? {} : { leverage: position.leverage }),
+              ...(position.marginMode === undefined ? {} : { marginMode: position.marginMode }),
             };
           });
       }

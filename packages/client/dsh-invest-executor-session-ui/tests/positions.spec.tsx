@@ -117,3 +117,23 @@ it('盈亏方向挂在涨跌类上,为 0 或缺席时不上色', () => {
   expect(missing).not.toContain('dsh-invest-executor-session-pos-up');
   expect(missing).not.toContain('dsh-invest-executor-session-pos-down');
 });
+
+it('does not divide an inverse position USD notional by BTC equity', () => {
+  const base = sessionView();
+  const view = {
+    ...base,
+    executors: base.executors.map((entry) => entry.executorId === HM ? { ...entry, marketType: 'inverse-btc' } : entry),
+    accounts: base.accounts.map((entry) => entry.accountId === 'a1' ? { ...entry, currency: 'BTC', equity: '1.5' } : entry),
+    positions: [{
+      executorId: HM, accountId: 'a1', instrument: 'BTCUSD_PERP', mode: 'paper' as const,
+      qty: '10', avg: '90000', mark: '95000', unrealizedPnl: '0.0005', notional: '1000',
+      leverage: 20, liquidationPrice: '80000',
+    }],
+  };
+  const html = positionsHtml(view, [HM]);
+  expect(html).toContain('BTCUSD_PERP');
+  expect(html).toContain('保证金 (BTC)');
+  expect(html).toContain('强平价 (USD)');
+  // 名义 USD ÷ 权益 BTC 无意义；不画 100% 的假占仓。
+  expect(html).not.toContain('100.0%');
+});

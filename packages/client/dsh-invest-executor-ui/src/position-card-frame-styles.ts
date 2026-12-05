@@ -81,6 +81,17 @@ const POSITION_CARD_CSS = `
   border-radius: 3px;
   color: var(--dsw-alias-state-business-primary, #2f6fed);
 }
+.dsh-invest-executor-pos-margin {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  border-radius: 4px;
+  color: var(--dsw-alias-label-secondary, #5d6673);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 9px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
 .dsh-invest-executor-pos-qty {
   display: grid;
   flex: none;
@@ -151,14 +162,25 @@ const POSITION_CARD_CSS = `
   font-size: 8.5px;
   font-weight: 500;
 }
+.dsh-invest-executor-pos-facts {
+  display: grid;
+  gap: 7px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18)) 70%, transparent);
+}
 .dsh-invest-executor-pos-band {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
   gap: 10px;
   align-items: start;
-  margin-top: 7px;
-  padding-top: 7px;
-  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18)) 70%, transparent);
+}
+/* 衍生品才有的第二行：保证金/强平价。和上面的均价/标记同一套单元格。 */
+.dsh-invest-executor-pos-extra {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
 }
 .dsh-invest-executor-pos-cell { min-width: 0; }
 .dsh-invest-executor-pos-cell b {

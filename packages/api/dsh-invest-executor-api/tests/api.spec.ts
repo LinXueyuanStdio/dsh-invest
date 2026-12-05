@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { apiOf, viewOf, event, listing, header, BASE, PERP, bridgeOf, recordOf, sourceWith } from './fixtures.ts';
+import { apiOf, viewOf, event, listing, header, liveHeader, BASE, PERP, bridgeOf, recordOf, sourceWith } from './fixtures.ts';
 import type { ExecutorSessionRecord } from '../src/source.ts';
 import { createExecutorSessionApi } from '../src/api.ts';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
@@ -182,6 +182,16 @@ it('reports every linked agent session, not just the first', () => {
   });
 });
 
+it('keeps the header birth roster when the API replays a log without link events', async () => {
+  const born = [
+    event(1, 'session/created', { by: 'agent' }),
+    event(2, 'session/started', { by: 'agent' }),
+    event(10, 'scheduler/armed', { schedule: { kind: 'every', everyMs: 60_000 }, committedAt: 1_000, nextAt: 61_000 }),
+  ];
+  const view = await apiOf(born).snapshot('exs_1');
+  expect(view.link).toEqual({ status: 'linked', sessionIds: ['agent-1'] });
+});
+
 it('counts the header birth roster as a linked agent when the log has no link event yet', () => {
   const born = [
     event(1, 'session/created', { by: 'agent' }),
@@ -219,7 +229,7 @@ it('只把 header 里真实写过的杠杆投影到账户；没有就不编', ()
   const born = header();
   const withLeverage = {
     ...born,
-    accounts: born.accounts.map((account) => ({ ...account, leverage: 20 })),
+    accounts: born.accounts.map((account) => ({ ...account, leverage: 20, marginMode: 'isolated' as const, positionMode: 'hedge' as const })),
   };
   const events = [...BASE];
   const leveraged = createExecutorSessionView({
@@ -230,7 +240,7 @@ it('只把 header 里真实写过的杠杆投影到账户；没有就不编', ()
     actions: [listing()],
     now: 2_000,
   });
-  expect(leveraged.accounts[0]?.leverage).toBe(20);
+  expect(leveraged.accounts[0]).toMatchObject({ leverage: 20, marginMode: 'isolated', positionMode: 'hedge' });
   const plain = createExecutorSessionView({
     executorSessionId: 'exs_1',
     header: born,
@@ -266,6 +276,33 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
   });
   expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
+});
+
+it('book 快照的杠杆/强平/保证金模式不会被读侧丢掉，模式取账户而非硬编码', () => {
+  const live = liveHeader();
+  const events = [
+    ...BASE,
+    event(20, 'book/snapshot', {
+      executorId: 'live:binance:usdm', accountId: 'a-live', source: 'venue',
+      positions: [{
+        instrument: 'BTCUSDT', qty: 0.01, avg: 68_000, mark: 69_000, notional: 690,
+        liquidationPrice: 61_200, leverage: 20, marginMode: 'isolated',
+      }],
+      balances: { currency: 'USDT', cash: 100, equity: 790 },
+    }),
+  ];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_live',
+    header: live,
+    snapshot: projectExecutorSession(events, { agents: live.agents }),
+    events,
+    actions: [],
+    now: 2_000,
+  });
+  expect(view.positions[0]).toMatchObject({
+    instrument: 'BTCUSDT', mode: 'live', leverage: 20, marginMode: 'isolated', liquidationPrice: '61200',
+  });
+  expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'live' });
 });
 
 it('成交带上标的与方向：成交自己没写标的时按订单补', () => {
