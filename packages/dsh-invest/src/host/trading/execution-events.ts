@@ -85,6 +85,17 @@ export function hintOf(event: ExecutorEvent, accountId?: string): SessionExecuti
     ...(text(data['source']) === undefined ? {} : { source: text(data['source'])! }),
   };
 
+  if (event.type === 'risk/liquidation') {
+    const clientOrderId = text(data['clientOrderId']);
+    if (clientOrderId === undefined) return undefined;
+    return {
+      ...base,
+      clientOrderId,
+      status: 'liquidated',
+      eventType: 'risk/liquidation',
+    };
+  }
+
   if (event.type === 'fill/fill') {
     const fillId = text(data['fillId']);
     const orderId = text(data['orderId']);
@@ -110,6 +121,7 @@ export function hintOf(event: ExecutorEvent, accountId?: string): SessionExecuti
 }
 
 function rank(eventType: string): number {
+  if (eventType === 'risk/liquidation') return 4;
   if (eventType === 'fill/fill') return 3;
   if (eventType === 'order/partial') return 1;
   return 2;

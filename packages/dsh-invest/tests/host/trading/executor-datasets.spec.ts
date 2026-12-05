@@ -8,6 +8,7 @@ import {
   SESSION_VIEW_DATASET_ID,
 } from '../../../src/shared/invest/session.ts';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import { hintOf, mergeHints } from '../../../src/host/trading/execution-events.ts';
 import type { DatasetReadContext } from '../../../src/shared/invest/dataset.ts';
 import type { ExecutorSessionApi, ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 
@@ -116,6 +117,21 @@ describe('executor datasets', () => {
 function event(seq: number, type: string, data: Record<string, unknown>): ExecutorEvent {
   return { v: 2, seq, at: 1_000 + seq, type, data } as unknown as ExecutorEvent;
 }
+
+test('强平提示压过合成成交', () => {
+  const fill = hintOf(event(1, 'fill/fill', {
+    fillId: 'f1', orderId: 'liq-1', clientOrderId: 'liq-1', qty: 1, price: 50_000, source: 'external',
+  }));
+  const liquidation = hintOf(event(2, 'risk/liquidation', {
+    executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', instrument: 'BTC/USDT:USDT',
+    currency: 'USDT', side: 'sell', qty: 1, price: 50_000,
+    reason: 'maintenance-margin', clientOrderId: 'liq-1',
+  }));
+  expect(liquidation).toMatchObject({
+    eventType: 'risk/liquidation', status: 'liquidated', clientOrderId: 'liq-1',
+  });
+  expect(mergeHints(fill!, liquidation!).eventType).toBe('risk/liquidation');
+});
 
 describe('session-execution-events', () => {
   test('只推选中的 order/fill；同单 100ms 合并成 fill；账户过滤', () => {
