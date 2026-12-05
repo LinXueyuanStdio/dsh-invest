@@ -46,11 +46,26 @@ function CoinRows(props: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const { rows, t, locale, onOpenInstrument } = props;
-  if (rows.length === 0) return <EmptyState t={t} closed={false} />;
+  const viewRows = rows.map((row) => {
+    const symbol = row.symbol.toUpperCase();
+    return {
+      ...row,
+      symbol,
+      target: {
+        instrumentId: symbol,
+        ticker: symbol,
+        template: 'stock',
+        name: row.name,
+        price: row.price,
+        changePct: row.changePct24h,
+      } satisfies OpenInstrumentTarget,
+    };
+  });
+  if (viewRows.length === 0) return <EmptyState t={t} closed={false} />;
   return (
     <ul className="dsh-invest-market-rows">
-      {rows.map((row, index) => {
-        const symbol = row.symbol.toUpperCase();
+      {viewRows.map((row, index) => {
+        const symbol = row.symbol;
         return (
           <Row
             key={row.id}
@@ -65,18 +80,7 @@ function CoinRows(props: {
               ? {}
               : {
                 openLabel: t('instrument.open', { name: row.name }),
-                onOpen: () => {
-                  onOpenInstrument({
-                    instrumentId: symbol,
-                    ticker: symbol,
-                    // 装 Binance 时这里是带 K 线的个股模板；没装时核心会画「未覆盖」，
-                    // 报价与名称仍来自 quoteHint，不会因为缺一个 venue 整页空白。
-                    template: 'stock',
-                    name: row.name,
-                    price: row.price,
-                    changePct: row.changePct24h,
-                  });
-                },
+                onOpen: () => { onOpenInstrument(row.target); },
               })}
           />
         );
