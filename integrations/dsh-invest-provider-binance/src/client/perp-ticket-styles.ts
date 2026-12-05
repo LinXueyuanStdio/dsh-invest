@@ -173,14 +173,14 @@ export const BINANCE_PERP_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 32px;
+  height: 34px;
   min-width: 0;
   padding: 4px 0 0;
   border: 0;
   border-radius: 8px;
   background: var(--bp-card);
   color: var(--bp-text);
-  font-size: 16.5px;
+  font-size: 19px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -334,7 +334,7 @@ export const BINANCE_PERP_CSS = `
   appearance: none;
 }
 .dsh-invest-binance-perp-unit option { background: var(--bp-panel); color: var(--bp-text); }
-.dsh-invest-binance-perp-chip-leverage { font-size: 17.5px; font-weight: 700; letter-spacing: 0; background: var(--bp-card); }
+.dsh-invest-binance-perp-chip-leverage { font-size: 22px; font-weight: 700; letter-spacing: 0; background: var(--bp-card); }
 .dsh-invest-binance-perp-percent {
   position: relative;
   display: flex;
