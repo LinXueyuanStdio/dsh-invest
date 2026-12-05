@@ -70,6 +70,21 @@ it('does not inject the journal frames that record a delivery', async () => {
   expect(calls).toEqual([]);
 });
 
+it('does not inject the work traces that a delivery would echo back', async () => {
+  const calls: unknown[] = [];
+  const { events, deliver } = rig({ get: () => ({ followup: (input: unknown) => { calls.push(input); } }) });
+  for (const [index, type] of ['action/call', 'action/result', 'agent/turn', 'venue/call'].entries()) {
+    const result = await deliver({
+      ...frame({ type: 'entry', entry: { seq: 10 + index, time: 1_000, type, data: {} } }),
+      kind: 'exec-journal',
+      key: { sessionId: 'es_1', fromSeq: 1 },
+    });
+    expect(result).toEqual({});
+  }
+  expect(events).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
 it('drops delivery bookkeeping from the opening journal page', async () => {
   const calls: Array<{ content: readonly { text: string }[] }> = [];
   const { events, deliver } = rig({ get: () => ({ followup: (input: { content: readonly { text: string }[] }) => { calls.push(input); } }) });
