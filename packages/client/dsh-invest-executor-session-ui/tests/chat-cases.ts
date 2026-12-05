@@ -41,6 +41,7 @@ function view(overrides: Partial<ExecutorSessionView>): ExecutorSessionView {
 
 const rejected = { ...approval, outcome: 'rejected' as const, decidedBy: 'human' };
 const drift = event(7, 'reconcile/drift', { field: 'qty', local: '1.20', venue: '0.80', executorId: 'live:longbridge:stock', accountId: 'a3', turn: 1 });
+const reconcileFailed = event(8, 'reconcile/failed', { executorId: 'live:longbridge:stock', accountId: 'a3', reason: '仓位可能过期' });
 const risk = event(8, 'risk/kill-switch', { latched: true, reason: '日内回撤超过上限', turn: 1 });
 const stopped = event(9, 'session/stopped', { reason: 'user', turn: 1 });
 const failed = event(9, 'session/failed', { code: 'executor-crashed', reason: 'executor crashed', turn: 1 });
@@ -55,8 +56,8 @@ export const CHAT_CASES: readonly ChatCase[] = [
   { id: 'reconcile', label: '对账差异', view: view({ approvals: [], activity: [start(1), drift, end(1)] }), expectKind: 'reconcile', expectText: ['对账', '1.20', '0.80'] },
   { id: 'stop', label: '会话停止', view: view({ status: 'stopped', approvals: [], activity: [event(2, 'cycle/start', { cycleId: 'cy_1', turn: 1, stimulus: { cause: 'manual' } }, at), stopped, end(1)] }), expectText: ['已停止'] },
   { id: 'external', label: '外部成交', view: view({ approvals: [], activity: [start(1), { ...fill, data: { ...fill.data, source: 'external' } }, end(1)] }), expectKind: 'venue', expectText: ['已成交', '0700.HK'] },
-  { id: 'agent', label: 'Agent 已接管', view: view({ approvals: [], activity: [start(1), delivered, end(1)] }), expectKind: 'agent', expectText: ['Agent', '已送达'] },
-  { id: 'agentOffline', label: 'Agent 离线', view: view({ approvals: [], activity: [start(1), injectFailed, end(1)] }), expectKind: 'agent', expectText: ['Agent', '投递失败'] },
+  { id: 'agent', label: 'Agent 已接管', view: view({ approvals: [], activity: [start(1), drift, delivered, end(1)] }), expectKind: 'agent', expectText: ['Agent', '已送达', '发现对账差异'] },
+  { id: 'agentOffline', label: 'Agent 离线', view: view({ approvals: [], activity: [start(1), drift, injectFailed, end(1)] }), expectKind: 'agent', expectText: ['Agent', '投递失败', '发现对账差异'] },
   { id: 'failed', label: '执行失败', view: view({ status: 'failed', approvals: [], activity: [start(1), failed] }), expectKind: 'system', expectText: ['失败', '执行会话失败'] },
 ];
 
