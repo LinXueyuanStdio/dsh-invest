@@ -26,6 +26,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { parseInstrumentRef } from 'dsh-invest/identity';
 import { fmpSymbolOf } from './symbol.ts';
 
 /** SEC Section 31 费率：$27.80 / $1,000,000 名义（卖出）。 */
@@ -139,7 +140,8 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
 
   /** `AAPL` / `fmp:stock:AAPL` → 湖里的 `AAPL`。 */
   function tickerOf(instrumentId: string): string {
-    const bare = instrumentId.includes(':') ? instrumentId.slice(instrumentId.lastIndexOf(':') + 1) : instrumentId;
+    const text = instrumentId.trim();
+    const bare = parseInstrumentRef(text)?.ticker ?? text;
     return fmpSymbolOf(bare) ?? bare;
   }
   const books = new Map<string, ExecutorSessionBook>();

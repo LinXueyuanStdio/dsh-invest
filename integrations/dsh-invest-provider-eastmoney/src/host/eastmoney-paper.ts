@@ -35,6 +35,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { parseInstrumentRef } from 'dsh-invest/identity';
 import { venueDeclOf, venueOfCode } from '../shared/descriptor.ts';
 
 /** 执行面封闭错误码（与核心 `order-gate` 的集合一致，不新增取值）。 */
@@ -158,9 +159,10 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-/** 标的写法里最后一段的裸代码；不认任何 venue 前缀。 */
+/** 标的写法里的裸代码；venue/市场段由规范解析器剥掉。 */
 function bareCodeOf(instrumentId: string): string | undefined {
-  const code = instrumentId.trim().split(':').at(-1) ?? '';
+  const text = instrumentId.trim();
+  const code = parseInstrumentRef(text)?.ticker ?? text;
   return /^\d{6}$/.test(code) ? code : undefined;
 }
 
@@ -177,9 +179,9 @@ function bareCodeOf(instrumentId: string): string | undefined {
 export function paperCodeOf(venue: string, instrumentId: string): string | undefined {
   const code = bareCodeOf(instrumentId);
   if (code === undefined) return undefined;
-  const parts = instrumentId.trim().split(':');
-  if (parts.length >= 2) {
-    const decl = venueDeclOf(parts[0]!.trim());
+  const declaredVenue = parseInstrumentRef(instrumentId.trim())?.venue;
+  if (declaredVenue !== undefined) {
+    const decl = venueDeclOf(declaredVenue);
     if (decl !== undefined && decl.id !== venue) return undefined;
   }
   // 代码段本身就属于另一个交易所/板块时不要放行：否则 `sh.etf` 能买深市 ETF，
