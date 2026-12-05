@@ -24,6 +24,7 @@ import {
   formatShare,
   formatSignedMoney,
 } from '../format.ts';
+import type { AssetInstrumentTarget } from '../types.ts';
 import type { Translate } from '../i18n.ts';
 import {
   positionRowsOf,
@@ -44,7 +45,7 @@ export interface PositionsTableProps {
   readonly side: PositionSide;
   readonly onSort: (sort: PositionSort) => void;
   readonly onSide: (side: PositionSide) => void;
-  readonly onOpenInstrument?: (instrumentId: string) => void;
+  readonly onOpenInstrument?: (target: AssetInstrumentTarget) => void;
 }
 
 /** 排序/筛选的一组。 */
@@ -227,7 +228,7 @@ function positionViewOf(row: AssetPositionRow, context: CardContext): PositionVi
 function PositionTable(props: {
   readonly rows: readonly AssetPositionRow[];
   readonly t: Translate;
-  readonly onOpenInstrument?: (instrumentId: string) => void;
+  readonly onOpenInstrument?: (target: AssetInstrumentTarget) => void;
 }): ReactElement {
   const { rows, t, onOpenInstrument } = props;
   return (
@@ -253,7 +254,7 @@ function PositionTable(props: {
                       type="button"
                       className="dsh-invest-asset-symbol dsh-invest-asset-symbol-button"
                       title={t('asset.col.instrument')}
-                      onClick={() => { onOpenInstrument(row.instrumentId); }}
+                      onClick={() => { if (row.target !== undefined) onOpenInstrument(row.target); }}
                     >
                       {row.instrumentId}
                     </button>

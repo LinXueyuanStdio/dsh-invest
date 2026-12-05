@@ -62,6 +62,8 @@ export const PARSER_ALLOW = [
   { file: 'packages/dsh-invest/src/shared/invest/identity.ts', text: 'const parsed = parseInstrument(text);', reason: '唯一语法实现' },
   { file: 'packages/dsh-invest/src/shared/invest/quote.ts', text: 'const parts = parseInstrumentRef(id);', reason: '报价 wire 行归一化' },
   { file: 'packages/dsh-invest/src/client/detail-model.ts', text: 'const parts = parseInstrumentRef(text);', reason: '旧 detail target 兜底' },
+  { file: 'packages/dsh-invest/src/client/instrument/target.ts', text: 'const parsed = parseInstrumentRef(instrumentId);', reason: '详情入口的旧 instrumentId 兜底（结构化字段优先）' },
+  { file: 'packages/dsh-invest-canvas/src/client/cards/builtin.tsx', text: 'const ref = parseInstrumentRef(text);', reason: '画布卡片的用户手输配置边界' },
   { file: 'packages/dsh-invest/src/client/instrument/book-body.tsx', text: 'const raw = parseInstrumentRef(ticker)?.ticker ?? ticker;', reason: 'base/quote 契约缺口（调研 §D4）' },
   { file: 'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', text: 'const ref = parseInstrumentRef(symbol);', reason: '详情图换标的入口（Vela）' },
   { file: 'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', text: 'const venue = target.venue ?? parseInstrumentRef(target.instrumentId)?.venue ?? \'\';', reason: '详情图换标的入口（Vela）' },
@@ -87,7 +89,6 @@ export const PARSER_ALLOW = [
   { file: 'integrations/dsh-invest-provider-sse/src/host/sse-paper.ts', text: 'const parts = parseInstrumentRef(instrumentId);', reason: '旧 OrderIntent 事件' },
   { file: 'integrations/dsh-invest-provider-eastmoney/src/host/eastmoney-paper.ts', text: 'const code = parseInstrumentRef(text)?.ticker ?? text;', reason: '旧 OrderIntent 事件' },
   { file: 'integrations/dsh-invest-provider-eastmoney/src/host/eastmoney-paper.ts', text: 'const declaredVenue = parseInstrumentRef(instrumentId.trim())?.venue;', reason: '旧 OrderIntent 事件' },
-  { file: 'integrations/dsh-invest-provider-eastmoney/src/shared/trends.ts', text: 'const ticker = (given === \'\' ? parseInstrumentRef(target.instrumentId)?.ticker ?? target.instrumentId : given).trim();', reason: '详情 target 的串兜底' },
   { file: 'integrations/dsh-invest-provider-binance/src/host/intent-instrument.ts', text: 'const parsed = parseInstrument(instrumentId);', reason: '旧 OrderIntent 事件' },
   { file: 'integrations/dsh-invest-provider-infoway/src/host/paper.ts', text: 'const parts = parseInstrument(text);', reason: '旧 OrderIntent 事件' },
 ];

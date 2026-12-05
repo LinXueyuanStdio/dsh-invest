@@ -30,7 +30,7 @@ describe('首页内置榜的行点击', () => {
     ]) {
       const entry = entryOf(id);
       expect(entry.instrumentOf?.({ id: 'bitcoin', symbol: 'btc', name: 'Bitcoin' }))
-        .toEqual({ id: 'BTC', name: 'Bitcoin' });
+        .toEqual({ id: 'BTC', target: { instrumentId: 'BTC', ticker: 'BTC' }, name: 'Bitcoin' });
       expect(entry.instrumentOf?.({ id: 'tether', symbol: 'usdt', name: 'Tether' })).toBeUndefined();
     }
   });

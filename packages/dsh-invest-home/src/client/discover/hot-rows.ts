@@ -7,6 +7,9 @@
  * @module dsh-invest-home/client/discover/hot-rows
  */
 
+import { aShareInstrumentOf } from '../instrument-link.ts';
+import type { HomeOpenTarget } from '../../shared/cards.ts';
+
 /** 人气榜 dataset(同花顺)。 */
 export const HOT_RANK_DATASET = 'ths:hot-list';
 
@@ -29,6 +32,8 @@ export interface HotRow {
   readonly tag?: string;
   /** 交易所;有它时标的详情不必按代码段猜。 */
   readonly market?: 'sh' | 'sz';
+  /** 行创建时算好的结构化目标;点行时不再从 ticker 恢复。 */
+  readonly target?: HomeOpenTarget;
 }
 
 /** 一个涨跌幅的文本与方向。 */
@@ -72,16 +77,19 @@ export function parseHot(value: unknown): HotRow[] {
     const concepts = Array.isArray(record['concepts'])
       ? record['concepts'].filter((one): one is string => typeof one === 'string' && one !== '')
       : [];
+    const market = record['market'] === 'sh' || record['market'] === 'sz' ? record['market'] : undefined;
+    const target = aShareInstrumentOf(record['ticker'], market);
     rows.push({
       ticker: record['ticker'],
       name: record['name'],
       rank,
+      ...(target === undefined ? {} : { target }),
       ...(typeof record['changePct'] === 'number' ? { changePct: record['changePct'] } : {}),
       ...(typeof record['rankChange'] === 'number' ? { rankChange: record['rankChange'] } : {}),
       ...(typeof record['reason'] === 'string' && record['reason'] !== '' ? { reason: record['reason'] } : {}),
       ...(concepts.length === 0 ? {} : { concepts }),
       ...(typeof record['tag'] === 'string' && record['tag'] !== '' ? { tag: record['tag'] } : {}),
-      ...(record['market'] === 'sh' || record['market'] === 'sz' ? { market: record['market'] } : {}),
+      ...(market === undefined ? {} : { market }),
     });
   }
   return rows.sort((a, b) => a.rank - b.rank);

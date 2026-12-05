@@ -238,7 +238,7 @@ describe('apply', () => {
     type Tab = {
       id: string;
       templates: readonly string[];
-      when: (ctx: { target: { instrumentId: string; venue?: string; ticker?: string } }) => boolean;
+      when: (ctx: { target: { instrumentId: string; venue?: string; ticker?: string; market?: string } }) => boolean;
       order?: number;
       hide?: unknown;
       title: string | (() => string);

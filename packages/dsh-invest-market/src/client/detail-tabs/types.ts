@@ -22,6 +22,10 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
  */
 export interface DetailOpenTarget {
   readonly instrumentId: string;
+  /** 源侧 ticker；必填，详情不再拆 `instrumentId`。 */
+  readonly ticker: string;
+  readonly venue?: string;
+  readonly market?: string;
   readonly name?: string;
   readonly template?: string;
   readonly assetClass?: string;

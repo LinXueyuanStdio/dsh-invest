@@ -1338,6 +1338,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       list.push({
         instrumentId: id,
         ...(item.provider === undefined ? {} : { provider: item.provider }),
+        ...(item.ticker === undefined ? {} : { ticker: item.ticker }),
         ...(item.market === undefined ? {} : { market: item.market }),
         name: identity.name,
         code: identity.code,

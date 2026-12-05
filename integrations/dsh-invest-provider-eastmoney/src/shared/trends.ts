@@ -8,8 +8,6 @@
  * @module dsh-invest-provider-eastmoney/shared/trends
  */
 
-import { parseInstrumentRef } from 'dsh-invest/identity';
-
 /** 一份单标的的分时。 */
 export const SYMBOL_TRENDS_DATASET = 'eastmoney:symbol-trends';
 
@@ -50,17 +48,16 @@ export interface TrendTicker {
 /**
  * 详情 target → 源侧 ticker。
  *
- * `target.ticker` 已经是结构字段时直接用它；只有旧调用方（只给 instrumentId）
- * 才走规范解析器。市场段只在它是市场键时才占一段（`eastmoney.sh.etf:510050`）。
+ * `target.ticker` 是核心补齐的结构字段；provider 不再拆 `instrumentId`
+ * （旧目标由核心的 `detailTargetOf` 在入口解析一次）。
  * @param target - 详情的结构化身份。
  * @returns ticker；空串时为 undefined。
  */
 export function tickerOfTarget(target: {
   readonly instrumentId: string;
-  readonly ticker?: string;
+  readonly ticker: string;
 }): string | undefined {
-  const given = target.ticker?.trim() ?? '';
-  const ticker = (given === '' ? parseInstrumentRef(target.instrumentId)?.ticker ?? target.instrumentId : given).trim();
+  const ticker = target.ticker.trim();
   return ticker === '' ? undefined : ticker;
 }
 

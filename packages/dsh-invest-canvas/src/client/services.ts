@@ -7,6 +7,7 @@
  * @module dsh-invest-canvas/client/services
  */
 
+import type { CanvasOpenTarget } from './card-contract.ts';
 import type {
   ClientCtx,
   InvestDataFace,
@@ -73,9 +74,9 @@ export function openFaceOf(value: unknown): InvestOpenFace {
   const open = face?.['openInstrument'];
   return {
     ...(typeof open === 'function'
-      ? { openInstrument: (id: string, template?: string, name?: string) => {
+      ? { openInstrument: (target: CanvasOpenTarget, template?: string, name?: string) => {
         try {
-          return (open as (a: string, b?: string, c?: string) => boolean).call(value, id, template, name) === true;
+          return (open as (a: CanvasOpenTarget, b?: string, c?: string) => boolean).call(value, target, template, name) === true;
         } catch {
           return false;
         }

@@ -19,7 +19,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import { instrumentIdOf } from '../../shared/descriptor.ts';
+import { instrumentTargetOf } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -92,10 +92,10 @@ function shortDateOf(date: string): string {
  * @param row - 一行事件。
  * @returns instrument id、展示名与代码；没有代码时 undefined。
  */
-function listedOf(row: EventRow): { readonly instrumentId: string; readonly name: string; readonly code: string } | undefined {
+function listedOf(row: EventRow): { readonly target: { readonly instrumentId: string; readonly venue?: string; readonly ticker: string }; readonly name: string; readonly code: string } | undefined {
   if (row.code === undefined) return undefined;
   return {
-    instrumentId: instrumentIdOf(row.code),
+    target: instrumentTargetOf(row.code),
     name: row.listedName ?? row.code,
     code: row.code,
   };
@@ -106,7 +106,7 @@ function MaLine(props: {
   readonly row: EventRow;
   readonly index: number;
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument(target: { readonly instrumentId: string; readonly venue?: string; readonly ticker: string }, template?: string, name?: string): void;
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -127,7 +127,7 @@ function MaLine(props: {
               className="dsh-invest-eastmoney-ma-listed"
               data-card-interactive="true"
               data-ma-listed={listed.code}
-              onClick={() => { props.openInstrument(listed.instrumentId, undefined, listed.name); }}
+              onClick={() => { props.openInstrument(listed.target, undefined, listed.name); }}
             >
               <span className="dsh-invest-eastmoney-ma-listed-label">{t('ma.listed')}</span>
               {row.listedName === undefined ? null : (

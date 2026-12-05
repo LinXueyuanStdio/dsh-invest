@@ -23,6 +23,7 @@ import {
 } from 'react';
 import { Play, RefreshCw } from 'lucide-react';
 import type { LiveSessionApi, LiveSessionOwner, LiveSessionTakeoverReason } from '../live-session-api.ts';
+import type { AssetInstrumentTarget } from '../types.ts';
 import type { Translate } from '../i18n.ts';
 import type {
   AssetError,
@@ -124,7 +125,7 @@ export interface AssetSurfaceProps {
   readonly workspace?: string;
   readonly onNotify?: (message: string) => void;
   /** 点持仓标的名打开核心详情;旧核心没有详情面时不传。 */
-  readonly onOpenInstrument?: (instrumentId: string) => void;
+  readonly onOpenInstrument?: (target: AssetInstrumentTarget) => void;
   /** 空态里的「让引导跑一个 paper 账户」。 */
   readonly onRestartGuide?: () => void;
   /** 实盘会话面；缺席时不画实盘按钮。 */

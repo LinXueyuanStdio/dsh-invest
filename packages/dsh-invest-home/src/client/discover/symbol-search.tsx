@@ -35,7 +35,7 @@ export interface HomeSymbolSearchProps {
   readonly t: Translate;
   readonly locale?: string;
   /** 选中后打开标的详情。 */
-  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => boolean;
+  readonly openInstrument: (target: HomeOpenTarget, template?: string, name?: string) => boolean;
   /** 关闭弹窗/退栈。 */
   readonly onClose: () => void;
 }
@@ -56,7 +56,12 @@ export function HomeSymbolSearch(props: HomeSymbolSearchProps): ReactElement {
     loadQuotes: loadSymbolQuotes,
     sparkFor: (quote) => quoteSparkUri(quote),
     onPick: (instrumentId: string, entry: SymbolSearchEntry) => {
-      props.openInstrument(instrumentId, undefined, entry.name ?? entry.ticker);
+      props.openInstrument({
+        instrumentId,
+        venue: entry.venue,
+        ticker: entry.ticker,
+        ...(entry.market === undefined ? {} : { market: entry.market }),
+      }, undefined, entry.name ?? entry.ticker);
       props.onClose();
     },
     onClose: props.onClose,

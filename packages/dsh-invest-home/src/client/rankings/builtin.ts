@@ -117,10 +117,10 @@ const CRYPTO_MARKET_CAP: RankingEntry = {
   ],
   instrumentOf: (row) => {
     const symbol = textAt(row, 'symbol');
-    const id = symbol === undefined ? undefined : cryptoInstrumentOf(symbol);
-    if (id === undefined) return undefined;
+    const target = symbol === undefined ? undefined : cryptoInstrumentOf(symbol);
+    if (target === undefined) return undefined;
     const name = textAt(row, 'name');
-    return { id, ...(name === undefined ? {} : { name }) };
+    return { id: target.instrumentId, target, ...(name === undefined ? {} : { name }) };
   },
 };
 

@@ -64,8 +64,8 @@ export function makeAssetWindow(
           params: { executorSessionId: LIVE_EXECUTOR_SESSION_ID },
         });
       },
-      onOpenInstrument: (instrumentId) => {
-        void invest.instrumentDetail?.open({ instrumentId });
+      onOpenInstrument: (target) => {
+        void invest.instrumentDetail?.open(target);
       },
       onRestartGuide: () => { invest.onboarding.request(); },
     });

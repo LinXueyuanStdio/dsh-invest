@@ -12,6 +12,7 @@ import { reportToHost } from '../diagnostics.ts';
 import { getSessionId, subscribeSessionId } from '../session.ts';
 import { getShell as currentShell, type Shell } from '../shell.ts';
 import { symbolOfInstrument } from '../../shared/invest/identity.ts';
+import { detailTargetOf } from './target.ts';
 import type {
   InstrumentDetailCreateOptions,
   InstrumentDetailFace,
@@ -36,7 +37,7 @@ export interface InstrumentDetailFaceDeps {
   readonly warn?: (message: string) => void;
 }
 
-function targetOf(input: InstrumentDetailOpenInput): InstrumentDetailTarget | undefined {
+function targetOf(input: InstrumentDetailOpenInput): ReturnType<typeof detailTargetOf> | undefined {
   const givenId = input.instrumentId?.trim() ?? '';
   const venue = input.venue?.trim() ?? '';
   const ticker = input.ticker?.trim() ?? '';
@@ -55,7 +56,7 @@ function targetOf(input: InstrumentDetailOpenInput): InstrumentDetailTarget | un
       })
       : '';
   if (instrumentId === '') return undefined;
-  return {
+  return detailTargetOf({
     instrumentId,
     ...(venue === '' ? {} : { venue }),
     ...(ticker === '' ? {} : { ticker }),
@@ -65,7 +66,7 @@ function targetOf(input: InstrumentDetailOpenInput): InstrumentDetailTarget | un
     ...(input.provider === undefined ? {} : { provider: input.provider }),
     ...(input.name === undefined ? {} : { name: input.name }),
     ...(input.code === undefined ? {} : { code: input.code }),
-  };
+  });
 }
 
 /**
@@ -162,7 +163,7 @@ export function createInstrumentDetailFace(deps: InstrumentDetailFaceDeps): Inst
         if (last === undefined) {
           return { ok: false, code: 'bad-args', message: '没有指定标的，也没有可恢复的最后标的。' };
         }
-        target = last;
+        target = detailTargetOf(last);
       }
       const ready = await ensureSession();
       if (!ready) {

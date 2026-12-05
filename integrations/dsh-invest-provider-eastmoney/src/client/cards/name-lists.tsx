@@ -25,7 +25,7 @@ import {
   toneClass,
   translator,
 } from './common.tsx';
-import { instrumentIdOf } from '../../shared/descriptor.ts';
+import { instrumentTargetOf, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import { CARD_ROWS, CountLine, DETAIL_ROWS, ListTable, type ListRow } from './list-body.tsx';
 import {
   DateTile,
@@ -41,6 +41,7 @@ import {
 
 interface StRiskEntry {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly price?: number;
   readonly changePct?: number;
@@ -60,6 +61,7 @@ function stRiskOf(value: unknown): { count: number; rows: readonly StRiskEntry[]
     const changePct = numberOf(raw['changePct']);
     rows.push({
       ticker,
+      target: instrumentTargetOf(ticker),
       name,
       ...(price === undefined ? {} : { price }),
       ...(changePct === undefined ? {} : { changePct }),
@@ -73,6 +75,7 @@ function stRiskDetailRows(rows: readonly StRiskEntry[]): ListRow[] {
   return rows.map((row) => ({
     key: row.ticker,
     ticker: row.ticker,
+    target: row.target,
     title: row.name,
     ...(row.price === undefined ? {} : { meta: row.price.toFixed(2) }),
     cells: [row.changePct === undefined ? DASH : formatPct(row.changePct)],
@@ -84,7 +87,7 @@ function stRiskDetailRows(rows: readonly StRiskEntry[]): ListRow[] {
 function StRiskLine(props: {
   readonly row: StRiskEntry;
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -96,7 +99,7 @@ function StRiskLine(props: {
       className="dsh-invest-eastmoney-ledger-row"
       data-card-interactive="true"
       data-ticker={row.ticker}
-      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+      onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
     >
       <span className="dsh-invest-eastmoney-ledger-identity">
         <span className="dsh-invest-eastmoney-ledger-name-line">
@@ -177,6 +180,7 @@ export function StRiskDetail(props: HomeCardDetailProps): ReactElement {
 
 interface LockupEntry {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly date: string;
   readonly type?: string;
@@ -203,6 +207,7 @@ function lockupOf(
     const type = textOf(raw['type']);
     rows.push({
       ticker,
+      target: instrumentTargetOf(ticker),
       name,
       date,
       ...(type === undefined ? {} : { type }),
@@ -225,7 +230,7 @@ function lockupStampOf(t: ReturnType<typeof translator>, date: string): { tone: 
 function LockupLine(props: {
   readonly row: LockupEntry;
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -237,7 +242,7 @@ function LockupLine(props: {
       className="dsh-invest-eastmoney-ledger-row is-dated"
       data-card-interactive="true"
       data-ticker={row.ticker}
-      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+      onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
     >
       <DateTile date={row.date} />
       <span className="dsh-invest-eastmoney-ledger-identity">
@@ -311,6 +316,7 @@ export function LockupDetail(props: HomeCardDetailProps): ReactElement {
             return {
               key: `${row.ticker}:${row.date}:${row.type ?? ''}`,
               ticker: row.ticker,
+              target: row.target,
               title: row.name,
               ...(row.type === undefined ? {} : { meta: row.type }),
               cells: [
@@ -341,6 +347,7 @@ export function LockupDetail(props: HomeCardDetailProps): ReactElement {
 
 interface LhbEntry {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly reason: string;
   readonly netBuy: number;
@@ -362,6 +369,7 @@ function lhbOf(value: unknown): { date: string; count: number; rows: readonly Lh
     const changePct = numberOf(raw['changePct']);
     rows.push({
       ticker,
+      target: instrumentTargetOf(ticker),
       name,
       reason,
       netBuy,
@@ -375,7 +383,7 @@ function lhbOf(value: unknown): { date: string; count: number; rows: readonly Lh
 function LhbLine(props: {
   readonly row: LhbEntry;
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -386,7 +394,7 @@ function LhbLine(props: {
       className="dsh-invest-eastmoney-ledger-row"
       data-card-interactive="true"
       data-ticker={row.ticker}
-      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+      onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
     >
       <span className="dsh-invest-eastmoney-ledger-identity">
         <span className="dsh-invest-eastmoney-ledger-name-line">
@@ -454,6 +462,7 @@ export function LhbDetail(props: HomeCardDetailProps): ReactElement {
           const rows: ListRow[] = view.rows.map((row) => ({
             key: `${row.ticker}:${row.reason}`,
             ticker: row.ticker,
+            target: row.target,
             title: row.name,
             meta: row.reason,
             cells: [

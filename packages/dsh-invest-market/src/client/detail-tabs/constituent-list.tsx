@@ -125,6 +125,7 @@ export function openConstituent(
   row: {
     readonly instrumentId: string;
     readonly name: string;
+    readonly code: string;
     readonly venue?: string;
     readonly ticker?: string;
   },
@@ -132,8 +133,8 @@ export function openConstituent(
   if (ctx.variant === 'page' && deps.openInstrument !== undefined) {
     deps.openInstrument({
       instrumentId: row.instrumentId,
+      ticker: row.ticker ?? row.code,
       ...(row.venue === undefined ? {} : { venue: row.venue }),
-      ...(row.ticker === undefined ? {} : { ticker: row.ticker }),
       name: row.name,
       // 两个 dataset 的成员都是股票；显式给模板免得详情先画一帧 default。
       template: 'stock',
@@ -143,8 +144,8 @@ export function openConstituent(
   }
   ctx.openSymbol({
     instrumentId: row.instrumentId,
+    ticker: row.ticker ?? row.code,
     ...(row.venue === undefined ? {} : { venue: row.venue }),
-    ...(row.ticker === undefined ? {} : { ticker: row.ticker }),
   });
 }
 

@@ -64,15 +64,15 @@ const GLOBAL_INDEX_OF_EASTMONEY: Readonly<Record<string, string>> = Object.fromE
  * 全球指数 → 详情 target。
  *
  * 三个来源：腾讯有图的六个、东财有图的四个、以及只有新浪报价的兜底。
- * 前两者带上 `venue/ticker`：详情页拿到的就是结构，不必再拆 id。兜底那支的
- * 数据集 id（`world-indices`）写在 ticker 里，没有干净的结构形态，只给 id。
+ * 前两者带上 `venue/ticker`：详情页拿到的就是结构，不必再拆 id。兜底那支只有
+ * 新浪报价，ticker 就用资产 id（它只用于 header 展示，不拿去请求）。
  * @param id - `sina:world-indices` 的资产 id。
- * @returns `{ instrumentId, venue?, ticker?, template }`；六+四之外走 quote-only。
+ * @returns `{ instrumentId, venue?, ticker, template }`；六+四之外走 quote-only。
  */
 export function worldIndexTargetOf(id: string): {
   readonly instrumentId: string;
   readonly venue?: string;
-  readonly ticker?: string;
+  readonly ticker: string;
   readonly template: string;
 } {
   const tencent = TENCENT_GLOBAL_INDEX[id];
@@ -93,7 +93,7 @@ export function worldIndexTargetOf(id: string): {
       template: 'market:index',
     };
   }
-  return { instrumentId: `sina:world-indices:${id}`, template: 'market:quote' };
+  return { instrumentId: `sina:world-indices:${id}`, ticker: id, template: 'market:quote' };
 }
 
 /**

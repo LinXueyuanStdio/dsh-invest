@@ -63,12 +63,12 @@ export interface ClientCtx {
 
 /** 一次「打开标的详情」的请求（分类页与壳共用）。 */
 export interface OpenInstrumentTarget {
-  /** `venue[:market]:ticker`；结构化字段给了时由核心按它们重算。 */
+  /** `venue[:market]:ticker`；完整身份串，供持久化与 header 展示。 */
   readonly instrumentId: string;
   /** 行情 venue；已知就直传，页面/详情不再拆 id。 */
   readonly venue?: string;
-  /** 源侧 ticker（不含 venue / 市场段）。 */
-  readonly ticker?: string;
+  /** 源侧 ticker（不含 venue / 市场段）；必填，下游不再拆 id。 */
+  readonly ticker: string;
   /** 规范市场键（`spot` / `linear-usdt` / …）。 */
   readonly market?: string;
   /** 显式模板：指数页用 `index`，个股用 `stock`。 */

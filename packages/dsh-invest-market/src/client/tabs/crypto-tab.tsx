@@ -68,6 +68,7 @@ function CoinRows(props: {
                 onOpen: () => {
                   onOpenInstrument({
                     instrumentId: symbol,
+                    ticker: symbol,
                     // 装 Binance 时这里是带 K 线的个股模板；没装时核心会画「未覆盖」，
                     // 报价与名称仍来自 quoteHint，不会因为缺一个 venue 整页空白。
                     template: 'stock',

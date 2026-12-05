@@ -18,9 +18,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ArrowUpRight, Check, ExternalLink, Pencil } from 'lucide-react';
 import type { LocalizedText } from 'dsh-invest';
+import { parseInstrumentRef } from 'dsh-invest/identity';
 import type {
   CanvasAgentRendererComponent,
   CanvasCardProps,
+  CanvasOpenTarget,
   CanvasCardTypeComponent,
   CanvasCardTypeDescriptor,
 } from '../card-contract.ts';
@@ -301,13 +303,30 @@ export function KlineCard(props: CanvasCardProps): ReactElement {
         )}
       <button type="button" className="dsh-invest-canvas-link" onClick={() => {
         // 标的详情页自带那张 Vela 图:先复用详情,找不到才退回图表一级页。
-        if (instrumentId !== '' && props.openInstrument(instrumentId)) return;
+        const target = instrumentTargetOf(instrumentId);
+        if (target !== undefined && props.openInstrument(target)) return;
         props.openPage('chart');
       }}>
         <ArrowUpRight size={12} /> {t('kline.open')}
       </button>
     </div>
   );
+}
+
+
+/** 用户手输的 `VENUE[:MARKET]:TICKER` → 结构化目标（画布配置的唯一解析边界）。 */
+function instrumentTargetOf(raw: string): CanvasOpenTarget | undefined {
+  const text = raw.trim();
+  if (text === '') return undefined;
+  const ref = parseInstrumentRef(text);
+  return ref === undefined
+    ? { instrumentId: text, ticker: text }
+    : {
+      instrumentId: text,
+      venue: ref.venue,
+      ticker: ref.ticker,
+      ...(ref.market === undefined ? {} : { market: ref.market }),
+    };
 }
 
 /* ────────────────────────────── 策略 / 执行会话 ────────────────────────────── */

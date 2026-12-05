@@ -53,7 +53,7 @@ const market = {
 function context(patch: Partial<DetailContext> = {}): DetailContext {
   return {
     locale: 'zh',
-    target: { instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
+    target: { ticker: 'BTCUSDT', instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
     symbols: [{ instrumentId: 'binance:BTCUSDT' }, { instrumentId: 'binance:ETHUSDT' }],
     chrome: { back: true, search: true, pager: true, chart: true },
     colors: {},
@@ -79,7 +79,7 @@ function context(patch: Partial<DetailContext> = {}): DetailContext {
 function snapshot(patch: Partial<InstrumentDetailSnapshot> = {}): InstrumentDetailSnapshot {
   return {
     id: 'detail:1',
-    target: { instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
+    target: { ticker: 'BTCUSDT', instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
     symbols: [{ instrumentId: 'binance:BTCUSDT' }],
     template: { id: 'stock', resolvedBy: 'match', status: 'ready' },
     tab: 'core:depth',

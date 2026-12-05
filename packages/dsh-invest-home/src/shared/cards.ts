@@ -52,6 +52,10 @@ export type HomeCardTarget =
   | {
     readonly kind: 'instrument';
     readonly instrumentId: string;
+    /** 源侧 ticker；必填，下游不再拆 `instrumentId`。 */
+    readonly ticker: string;
+    readonly venue?: string;
+    readonly market?: string;
     readonly template?: string;
     /** 调用方已知的显示名（板块这类没有目录的标的靠它进 header）。 */
     readonly name?: string;
@@ -201,11 +205,16 @@ export type HomeCardData =
   | { readonly status: 'empty' }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () => void };
 
-/** 首页打开标的的结构化目标。 */
+/**
+ * 首页打开标的的结构化目标。
+ *
+ * `ticker` 必填：四段 id 的 ticker 里还有段，下游（详情页 / provider 分时 tab）
+ * 不能按冒号拆。`instrumentId` 仍是完整身份串，供持久化与 header 展示。
+ */
 export interface HomeOpenTarget {
   readonly instrumentId: string;
   readonly venue?: string;
-  readonly ticker?: string;
+  readonly ticker: string;
   readonly market?: string;
 }
 
@@ -224,6 +233,6 @@ export interface HomeCardProps extends GlobalStandardProps {
   readonly data: HomeCardData;
   open(): void;
   /** 第三段 `name` 只是 header 的显示名：没有目录/简况的标的按它显示，不给就露裸代码。 */
-  openInstrument(target: string | HomeOpenTarget, template?: string, name?: string): void;
+  openInstrument(target: HomeOpenTarget, template?: string, name?: string): void;
   openPage(pageId: string): void;
 }

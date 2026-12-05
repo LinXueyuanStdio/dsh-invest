@@ -34,6 +34,8 @@ function portfolioOf(portfolio: PortfolioView): InvestAssetPortfolio {
     positions: portfolio.positions.map((position) => ({
       instrumentId: position.instrumentId,
       ...(position.venue === undefined ? {} : { venue: position.venue }),
+      ...(position.ticker === undefined ? {} : { ticker: position.ticker }),
+      ...(position.market === undefined ? {} : { market: position.market }),
       qty: position.qty,
       avgPrice: position.avgPrice,
       markPrice: position.markPrice,

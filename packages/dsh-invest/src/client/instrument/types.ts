@@ -42,6 +42,16 @@ export interface InstrumentDetailTarget {
   readonly code?: string;
 }
 
+/**
+ * 详情上下文里的目标：ticker 已由核心补齐。
+ *
+ * 入口仍接受只有 `instrumentId` 的旧调用方/旧持久化数据，但补全只发生在核心的
+ * `detailTargetOf` 一处；provider 拿到的一定是结构字段，不需要自己拆串。
+ */
+export interface DetailTarget extends InstrumentDetailTarget {
+  readonly ticker: string;
+}
+
 /** 主表已经拿到的价格：首屏不必等 ticker。不是身份，ticker 到了就让位。 */
 export interface QuoteHint {
   readonly price?: number;
@@ -249,7 +259,7 @@ export interface InstrumentDetailFace {
 /** 贡献拿到的运行时上下文。 */
 export interface DetailContext {
   readonly locale: 'zh' | 'en';
-  readonly target: InstrumentDetailTarget;
+  readonly target: DetailTarget;
   readonly symbols: readonly InstrumentDetailTarget[];
   readonly quoteHint?: QuoteHint;
   /** 当前报价（ticker 投影）；未就绪时缺席，界面退回 quoteHint。 */
@@ -278,8 +288,8 @@ export interface DetailContext {
   /** dock 变体可把 tab 条 portal 到这个宿主。 */
   readonly headerSlot?: HTMLElement;
   setTab(id: string): void;
-  /** 换标的：串入口只给 ticker/id；结构化目标直接用它，字段不再丢。 */
-  openSymbol(target: string | InstrumentDetailTarget): void;
+  /** 换标的：只收结构化目标；旧 `instrumentId` 由入口（`detail.open`）补齐。 */
+  openSymbol(target: DetailTarget): void;
   refresh(): void;
   back(): void;
   search(): void;

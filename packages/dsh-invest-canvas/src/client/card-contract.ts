@@ -125,8 +125,21 @@ export interface CanvasCardProps {
   readonly edit?: CanvasCardEditor;
   /** 宿主语言的翻译函数(内置卡片用;下游可忽略)。 */
   readonly t: Translate;
-  openInstrument(instrumentId: string, template?: string, name?: string): boolean;
+  openInstrument(target: CanvasOpenTarget, template?: string, name?: string): boolean;
   openPage(pageId: string): boolean;
+}
+
+/**
+ * 卡片打开标的的结构化目标。
+ *
+ * 画布卡片配置里是用户手输的 `VENUE[:MARKET]:TICKER` 串；点击时解析一次再交给
+ * 核心，核心不再从 `instrumentId` 拆。
+ */
+export interface CanvasOpenTarget {
+  readonly instrumentId: string;
+  readonly venue?: string;
+  readonly ticker: string;
+  readonly market?: string;
 }
 
 /** 卡片类型的描述符(挂在组件上)。 */

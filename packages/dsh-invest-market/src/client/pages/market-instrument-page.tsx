@@ -32,8 +32,8 @@ export interface MarketInstrumentPageParams {
   readonly instrumentId: string;
   /** 行情 venue；核心压页时带下来，详情不再拆 id。 */
   readonly venue?: string;
-  /** 源侧 ticker（不含 venue / 市场段）。 */
-  readonly ticker?: string;
+  /** 源侧 ticker（不含 venue / 市场段）；必填，详情不再拆 id。 */
+  readonly ticker: string;
   /** 规范市场键。 */
   readonly market?: string;
   /** 显式模板：指数用 `index`，个股用 `stock`，板块/全球资产用本插件的模板。 */
@@ -63,7 +63,7 @@ export function createMarketInstrumentPage(
         target: {
           instrumentId: params.instrumentId,
           ...(params.venue === undefined ? {} : { venue: params.venue }),
-          ...(params.ticker === undefined ? {} : { ticker: params.ticker }),
+          ticker: params.ticker,
           ...(params.market === undefined ? {} : { market: params.market }),
           ...(params.name === undefined ? {} : { name: params.name }),
           ...(params.assetClass === undefined ? {} : { assetClass: params.assetClass as never }),

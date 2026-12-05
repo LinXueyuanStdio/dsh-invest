@@ -11,7 +11,7 @@
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
 import type { UseQuoteBatch, WatchlistQuote } from 'dsh-invest/client/service';
-import { SOURCE_ID, instrumentIdOf } from '../../shared/descriptor.ts';
+import { instrumentIdOf, instrumentTargetOf, SOURCE_ID, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -35,6 +35,7 @@ const DETAIL_ROWS = 100;
 /** 校验后的一行。 */
 interface LimitUpRow {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly price: number;
   readonly changePct: number;
@@ -71,6 +72,7 @@ function limitUpOf(value: unknown): LimitUpView | undefined {
     const reason = textOf(row['reason']);
     rows.push({
       ticker,
+      target: instrumentTargetOf(ticker),
       name,
       price,
       changePct,
@@ -106,7 +108,7 @@ function LimitUpTable(props: {
   readonly rows: readonly LimitUpRow[];
   readonly t: Translate;
   readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const { t } = props;
   const ladder = new Map<number, number>();
@@ -140,7 +142,7 @@ function LimitUpTable(props: {
               data-card-interactive="true"
               data-limit-up-ticker={row.ticker}
               data-rank={index + 1}
-              onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+              onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
             >
               <span className="dsh-invest-eastmoney-limitup-name" title={row.name}>
                 <span>{row.name}</span>
@@ -167,7 +169,7 @@ function LimitUpWithQuotes({
   readonly t: Translate;
   readonly active: boolean;
   readonly useQuoteBatch: UseQuoteBatch;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const quotes = useQuoteBatch(
     rows.map((row) => instrumentIdOf(row.ticker)),
@@ -187,7 +189,7 @@ function LimitUpWithQuotes({
 function LimitUpDetailTable(props: {
   readonly rows: readonly LimitUpRow[];
   readonly t: Translate;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const { t } = props;
   return (
@@ -208,7 +210,7 @@ function LimitUpDetailTable(props: {
           data-card-interactive="true"
           data-limit-up-ticker={row.ticker}
           data-rank={index + 1}
-          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+          onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}

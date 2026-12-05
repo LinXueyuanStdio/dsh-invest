@@ -22,7 +22,7 @@ export function aShareInstrumentOf(code: string, market?: string): HomeOpenTarge
   const text = code.trim();
   if (!/^\d{6}$/.test(text)) return undefined;
   const exchange = market === 'sh' || market === 'sz' || market === 'bj' ? market : undefined;
-  if (exchange === undefined) return { instrumentId: text };
+  if (exchange === undefined) return { instrumentId: text, ticker: text };
   const ticker = `${exchange}${text}`;
   return { instrumentId: `tencent:${ticker}`, venue: 'tencent', ticker };
 }
@@ -44,10 +44,10 @@ const STABLE_SYMBOLS: ReadonlySet<string> = new Set([
  * 的排行行回答不了，所以不在这里拼 `binance:BTCUSDT` —— 由核心按目录解析。
  * 计价币本身（USDT/USDC…）不是可画的标的，返回 undefined。
  * @param symbol - 上游的币种代码（如 `btc`）。
- * @returns 裸符号；不合法或是计价币时 undefined。
+ * @returns 裸符号的结构化目标；不合法或是计价币时 undefined。
  */
-export function cryptoInstrumentOf(symbol: string): string | undefined {
+export function cryptoInstrumentOf(symbol: string): HomeOpenTarget | undefined {
   const text = symbol.trim().toUpperCase();
   if (!/^[A-Z0-9]{2,15}$/.test(text) || STABLE_SYMBOLS.has(text)) return undefined;
-  return text;
+  return { instrumentId: text, ticker: text };
 }

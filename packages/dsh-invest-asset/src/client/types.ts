@@ -25,6 +25,19 @@ export type {
   WindowComponentProps,
 } from 'dsh-invest/client/service';
 
+/**
+ * 打开标的详情所需的结构化身份。
+ *
+ * 核心的 `PortfolioPosition` 投影总会填 `ticker`；没有它的旧帧不做成可点行，
+ * 而不是让详情页再拆 `instrumentId`。
+ */
+export interface AssetInstrumentTarget {
+  readonly instrumentId: string;
+  readonly venue?: string;
+  readonly ticker: string;
+  readonly market?: string;
+}
+
 /** 读不到的一个组合切片（核心响应里的 `failures[]`）。 */
 export interface AssetFailure {
   readonly id: string;

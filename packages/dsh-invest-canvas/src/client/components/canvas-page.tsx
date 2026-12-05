@@ -64,6 +64,7 @@ import type {
   CanvasCardEditor,
   CanvasCardProps,
   CanvasCardTypeEntry,
+  CanvasOpenTarget,
   CanvasQuote,
   CanvasResolvedSubscription,
   Translate,
@@ -233,9 +234,9 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
     }
   }, [props.open]);
 
-  const openInstrument = useCallback((instrumentId: string, template?: string, name?: string): boolean => {
+  const openInstrument = useCallback((target: CanvasOpenTarget, template?: string, name?: string): boolean => {
     try {
-      return props.open?.openInstrument?.(instrumentId, template, name) === true;
+      return props.open?.openInstrument?.(target, template, name) === true;
     } catch {
       return false;
     }
