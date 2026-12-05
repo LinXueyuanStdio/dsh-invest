@@ -384,6 +384,8 @@ async function quoteOf(
 
   return {
     instrumentId: requested as never,
+    venue: parsed.venue,
+    ticker: parsed.ticker,
     code: parsed.ticker,
     // 上游只回 ticker 的源(腾讯 A 股等)靠这里补名字;目录里没有名字时保持旧行为。
     name: displayName ?? parsed.ticker,

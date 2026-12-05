@@ -12,6 +12,9 @@ const AS_OF = Date.UTC(2026, 11, 5, 7, 0);
 function quote(overrides: Partial<WatchlistQuote> = {}): WatchlistQuote {
   return {
     instrumentId: 'tencent:600519',
+    // 报价源在归一后的行上给出这两个字段；历史的键用的是它们，不是 instrumentId。
+    venue: 'tencent',
+    ticker: '600519',
     price: 10,
     prevClose: 9,
     pct: 1,

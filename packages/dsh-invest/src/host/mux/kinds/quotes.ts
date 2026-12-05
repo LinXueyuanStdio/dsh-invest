@@ -16,7 +16,7 @@ import {
   BASE_QUOTE_FIELDS,
   ROW_CONTRACT_FIELDS,
   isQuoteFieldId,
-  type QuoteReadRow,
+  type QuoteRowInput,
 } from '../../../shared/invest/quote.ts';
 import type { KindInfo } from '../../../shared/mux/wire.ts';
 import type { MuxPlanner } from '../broker.ts';
@@ -34,8 +34,13 @@ export const QUOTES_KIND_INFO: KindInfo = {
 
 /** 归一后的 key。 */
 export interface QuotesKey {
-  /** 可见行；`market` 是提示。 */
-  readonly rows: readonly QuoteReadRow[];
+  /**
+   * 可见行（wire 形态）。
+   *
+   * 不在这里拆 `id`：key 是**请求身份**，与上游怎么读无关；`venue`/`ticker`
+   * 的归一由报价服务与订阅各自在入口做一次。
+   */
+  readonly rows: readonly QuoteRowInput[];
   /** 请求字段；新形式含行契约四字段，旧形式是基础六字段。 */
   readonly fields: readonly string[];
   /** 客户端要的最小推送间隔（秒）；宿主不会比它更快。 */
@@ -48,7 +53,7 @@ export interface QuotesKey {
 
 /** 订阅工厂的入参：planner 只提供窗口与回调，上游由工厂注入。 */
 export interface QuotesSubscriptionInput {
-  readonly rows: readonly QuoteReadRow[];
+  readonly rows: readonly QuoteRowInput[];
   readonly fields: readonly string[];
   readonly refreshSec: number;
   readonly workspace?: string;
@@ -74,7 +79,7 @@ export interface QuotesPlannerOptions {
   readonly workspaceOf?: (sessionId: string | undefined) => Promise<string | undefined>;
   /** 读一批报价；没有 `openSubscription` 时的轮询回退。 */
   readonly readRows?: (
-    rows: readonly QuoteReadRow[],
+    rows: readonly QuoteRowInput[],
     fields: readonly string[],
     options: { readonly workspace?: string },
   ) => Promise<WatchlistQuoteResult>;
@@ -100,7 +105,7 @@ const REFRESH_SEC_MAX = 300;
 const DEFAULT_REFRESH_SEC = 5;
 
 /** 旧 `ids` 形式。 */
-function normalizeIds(raw: unknown): QuoteReadRow[] {
+function normalizeIds(raw: unknown): QuoteRowInput[] {
   if (!Array.isArray(raw) || raw.length === 0) badArgs('ids 必须是非空数组');
   const ids: string[] = [];
   for (const value of raw) {
@@ -115,9 +120,9 @@ function normalizeIds(raw: unknown): QuoteReadRow[] {
 }
 
 /** 新 `rows` 形式：按 id 去重，`market` 取首条非空值。 */
-function normalizeRows(raw: unknown): QuoteReadRow[] {
+function normalizeRows(raw: unknown): QuoteRowInput[] {
   if (!Array.isArray(raw) || raw.length === 0) badArgs('rows 必须是非空数组');
-  const byId = new Map<string, QuoteReadRow>();
+  const byId = new Map<string, QuoteRowInput>();
   for (const value of raw) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) badArgs('rows 只能包含对象');
     const item = value as Record<string, unknown>;
@@ -136,25 +141,18 @@ function normalizeRows(raw: unknown): QuoteReadRow[] {
       badArgs('rows[].venue 必须是非空字符串');
     }
     const key = id.trim();
-    const market = rawMarket === undefined ? undefined : rawMarket.trim();
-    const ticker = rawTicker === undefined ? undefined : rawTicker.trim();
-    const venue = rawVenue === undefined ? undefined : rawVenue.trim();
+    const market = rawMarket?.trim();
+    const ticker = rawTicker?.trim();
+    const venue = rawVenue?.trim();
+    const row: QuoteRowInput = {
+      id: key,
+      ...(venue === undefined ? {} : { venue }),
+      ...(ticker === undefined ? {} : { ticker }),
+      ...(market === undefined ? {} : { market }),
+    };
     const existing = byId.get(key);
-    if (existing === undefined) {
-      byId.set(key, {
-        id: key,
-        ...(venue === undefined ? {} : { venue }),
-        ...(ticker === undefined ? {} : { ticker }),
-        ...(market === undefined ? {} : { market }),
-      });
-    } else if (existing.market === undefined && market !== undefined) {
-      byId.set(key, {
-        ...existing,
-        ...(venue === undefined ? {} : { venue }),
-        ...(ticker === undefined ? {} : { ticker }),
-        market,
-      });
-    }
+    if (existing === undefined) byId.set(key, row);
+    else if (existing.market === undefined && market !== undefined) byId.set(key, { ...existing, market });
   }
   const rows = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
   if (rows.length > WATCHLIST_LIMITS.quoteBatch) {

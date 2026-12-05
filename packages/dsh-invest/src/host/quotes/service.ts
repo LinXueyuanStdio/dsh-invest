@@ -11,8 +11,10 @@ import {
   BASE_QUOTE_FIELDS,
   ROW_CONTRACT_FIELDS,
   isQuoteFieldId,
+  quoteRowOf,
   type QuoteBatch,
   type QuoteReadRow,
+  type QuoteRowInput,
   type QuoteRow,
   type QuoteTarget,
 } from '../../shared/invest/quote.ts';
@@ -46,7 +48,7 @@ export interface QuoteServiceReadOptions {
 /** 报价面。 */
 export interface QuoteService {
   read(ids: readonly string[], options?: QuoteServiceReadOptions): Promise<WatchlistQuoteResult>;
-  readRows(rows: readonly QuoteReadRow[], options?: QuoteServiceReadOptions): Promise<WatchlistQuoteResult>;
+  readRows(rows: readonly QuoteRowInput[], options?: QuoteServiceReadOptions): Promise<WatchlistQuoteResult>;
 }
 
 interface Cached {
@@ -76,15 +78,6 @@ function isTransientFailure(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const code = (error as { code?: unknown }).code;
   return code === 'upstream-error' || code === 'rate-limited';
-}
-
-function venueOf(id: string): string | undefined {
-  const at = id.indexOf(':');
-  return at <= 0 ? undefined : id.slice(0, at);
-}
-
-function tickerOf(id: string): string {
-  return id.slice(id.indexOf(':') + 1);
 }
 
 /** 请求字段：行契约 ∪ 请求（缺省基础六字段），去重排序。 */
@@ -125,7 +118,7 @@ function numberCell(
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function quoteOf(row: QuoteRow, now: number, venue?: string): WatchlistQuote {
+function quoteOf(row: QuoteRow, now: number, venue: string | undefined, known: QuoteReadRow | undefined): WatchlistQuote {
   const prevClose = row.prevClose
     ?? (row.pct !== undefined && row.pct !== -100 ? row.price / (1 + row.pct / 100) : row.price);
   const pct = row.pct ?? (prevClose === 0 ? 0 : ((row.price - prevClose) / prevClose) * 100);
@@ -144,6 +137,8 @@ function quoteOf(row: QuoteRow, now: number, venue?: string): WatchlistQuote {
   for (const key of Object.keys(row.cells ?? {})) fieldAsOf[key] = row.timestamp;
   return {
     instrumentId: row.instrumentId as WatchlistQuote['instrumentId'],
+    ...(venue === undefined ? {} : { venue }),
+    ...(known === undefined ? {} : { ticker: known.ticker }),
     price: row.price,
     prevClose,
     pct,
@@ -155,7 +150,7 @@ function quoteOf(row: QuoteRow, now: number, venue?: string): WatchlistQuote {
     ...(turnover === undefined ? {} : { turnover }),
     ...(vr === undefined ? {} : { vr }),
     ...(funding === undefined ? {} : { funding }),
-    providerId: venue ?? venueOf(row.instrumentId) ?? '',
+    providerId: venue ?? '',
     asOf: row.timestamp,
     fetchedAt: now,
     stale: false,
@@ -180,20 +175,11 @@ function groupRows(
 ): RowGroup[] {
   const groups = new Map<string, RowGroup>();
   for (const row of rows) {
-    // 显式 venue 优先:持仓/成交派生的裸 id 没有场所段,只能靠这一行自己的字段。
-    const explicitVenue = typeof row.venue === 'string' ? row.venue.trim() : '';
-    const venue = explicitVenue !== '' ? explicitVenue : venueOf(row.id);
-    if (venue === undefined) continue;
-    const derived = marketOf?.(venue, tickerOf(row.id));
-    const market = row.market ?? derived;
+    // 行在 wire 入口就已经结构化（见 `quoteRowOf`），这里不再拆 id。
+    const venue = row.venue.trim();
+    if (venue === '') continue;
+    const market = row.market ?? marketOf?.(venue, row.ticker);
     const key = `${venue}\u0000${market ?? ''}`;
-    const explicit = row.ticker?.trim() ?? '';
-    /*
-     * 显式 ticker 要么就是 id 本身（持仓的 `ANT/USDT:USDT`），要么是
-     * `venue:…:ticker` 的尾巴；对不上时回到拆 id，免得「取价用一个标的、
-     * 回填用另一个」。
-     */
-    const ticker = explicit !== '' && (row.id === explicit || row.id.endsWith(`:${explicit}`)) ? explicit : '';
     let group = groups.get(key);
     if (group === undefined) {
       group = { venue, ...(market === undefined ? {} : { market }), ids: [], targets: [] };
@@ -203,7 +189,7 @@ function groupRows(
     group.targets.push({
       instrumentId: row.id,
       venue,
-      ticker: ticker === '' ? tickerOf(row.id) : ticker,
+      ticker: row.ticker,
       ...(market === undefined ? {} : { market }),
     });
     if (row.market !== undefined) {
@@ -226,15 +212,23 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
   const cacheMaxEntries = options.cacheMaxEntries ?? 256;
 
   const readRows = async (
-    input: readonly QuoteReadRow[],
+    input: readonly QuoteRowInput[],
     readOptions: QuoteServiceReadOptions = {},
   ): Promise<WatchlistQuoteResult> => {
     if (input.length === 0) return { ok: true, quotes: [] };
+    /*
+     * 唯一的拆串点：结构化字段优先，缺的从 `id` 拆一次。之后的分组、切面请求与
+     * 回填只读 `venue`/`ticker`。
+     */
+    const structured = input.flatMap((row) => {
+      const next = quoteRowOf(row);
+      return next === undefined ? [] : [next];
+    });
     const workspace = readOptions.workspace;
     const ttl = Math.max(cacheTtlMs, (readOptions.refreshSec ?? 5) * 1_000);
     const requested = requestedFields(readOptions.fields);
     const rows: QuoteRow[] = [];
-    const unique = uniqueRows(input);
+    const unique = uniqueRows(structured);
     const pending = new Set(unique.map((row) => row.id));
     /** 本轮 facet 已证明上游不可用的 id:后面不再逐只票读 bar。 */
     const noFallback = new Set<string>();
@@ -305,7 +299,11 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       return { ok: false, code: 'quote-failed', message: '所有报价源都没有返回这批标的' };
     }
     const at = now();
-    return { ok: true, quotes: rows.map((row) => quoteOf(row, at, venueById.get(row.instrumentId))) };
+    const byId = new Map(unique.map((row) => [row.id, row]));
+    return {
+      ok: true,
+      quotes: rows.map((row) => quoteOf(row, at, venueById.get(row.instrumentId), byId.get(row.instrumentId))),
+    };
   };
 
   return {

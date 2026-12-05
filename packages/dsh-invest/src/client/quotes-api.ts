@@ -11,7 +11,7 @@
  * @module dsh-invest/client/quotes-api
  */
 
-import type { QuoteReadRow } from '../shared/invest/quote.ts';
+import type { QuoteRowInput } from '../shared/invest/quote.ts';
 import type { WatchlistQuote } from '../shared/watchlist.ts';
 import type { MuxStreamStatus } from './mux/client.ts';
 
@@ -23,7 +23,7 @@ export interface InvestQuotesOptions {
 
 /** 一次「可见行 × 可见列字段」的订阅。 */
 export interface QuotesRowsNeed {
-  readonly rows: readonly QuoteReadRow[];
+  readonly rows: readonly QuoteRowInput[];
   readonly fields?: readonly string[];
   readonly refreshSec?: number;
   /** 只要增量帧（核心 `tableDelta` 能力存在时）。 */

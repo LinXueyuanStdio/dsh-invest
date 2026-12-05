@@ -11,7 +11,7 @@
 
 import type { QuoteFacet, StreamFacet } from '../../shared/invest/manifest.ts';
 import { marketOfKey } from '../../shared/invest/identity.ts';
-import { BASE_QUOTE_FIELDS, type QuoteReadRow } from '../../shared/invest/quote.ts';
+import { BASE_QUOTE_FIELDS, quoteRowOf, type QuoteReadRow, type QuoteRowInput } from '../../shared/invest/quote.ts';
 import type { StreamRequest, StreamTicker } from '../../shared/invest/stream.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { InvestHub } from '../invest/hub/index.ts';
@@ -20,7 +20,10 @@ import { tickerCellsOf, type TickerField } from './ticker-aggregator.ts';
 
 /** 订阅的构造参数。 */
 export interface QuotesSubscriptionOptions {
-  readonly rows: readonly QuoteReadRow[];
+  /**
+   * 可见行。wire 形态也行：`venue`/`ticker` 缺省时在这里拆一次，之后只读结构。
+   */
+  readonly rows: readonly QuoteRowInput[];
   readonly fields: readonly string[];
   readonly refreshSec: number;
   readonly workspace?: string;
@@ -67,15 +70,6 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function venueOf(id: string): string | undefined {
-  const at = id.indexOf(':');
-  return at <= 0 ? undefined : id.slice(0, at);
-}
-
-function tickerOf(id: string): string {
-  return id.slice(id.indexOf(':') + 1);
-}
-
 /** 按 venue + market 分组；行按 id 去重。 */
 function groupRows(
   rows: readonly QuoteReadRow[],
@@ -86,10 +80,10 @@ function groupRows(
   for (const row of rows) {
     if (seen.has(row.id)) continue;
     seen.add(row.id);
-    const explicitVenue = typeof row.venue === 'string' ? row.venue.trim() : '';
-    const venue = explicitVenue !== '' ? explicitVenue : venueOf(row.id);
-    if (venue === undefined) continue;
-    const market = row.market ?? marketOf?.(venue, tickerOf(row.id));
+    // 行在 wire 入口就已经结构化（见 `normalizeQuotesKey`），这里不再拆 id。
+    const venue = row.venue.trim();
+    if (venue === '') continue;
+    const market = row.market ?? marketOf?.(venue, row.ticker);
     const key = `${venue}\u0000${market ?? ''}`;
     let group = groups.get(key);
     if (group === undefined) {
@@ -202,11 +196,12 @@ function updatedFieldAsOf(
 /** 从一帧 ticker 建首条 quote；没有价格时 undefined。 */
 function quoteOfTicker(
   id: string,
+  ticker: string,
+  venue: string,
   cells: Partial<Record<TickerField, number>>,
   supported: readonly string[],
   timestamp: number,
   now: number,
-  venue?: string,
 ): WatchlistQuote | undefined {
   const price = cells.price;
   if (price === undefined) return undefined;
@@ -222,6 +217,8 @@ function quoteOfTicker(
   }
   return {
     instrumentId: id as WatchlistQuote['instrumentId'],
+    venue,
+    ticker,
     price,
     prevClose,
     pct,
@@ -233,7 +230,7 @@ function quoteOfTicker(
     ...(cells.low === undefined || !wanted.has('low') ? {} : { low: cells.low }),
     ...(Object.keys(extras).length === 0 ? {} : { cells: extras }),
     fieldAsOf: initialFieldAsOf(cells, wanted, timestamp),
-    providerId: venue ?? venueOf(id) ?? '',
+    providerId: venue,
     asOf: timestamp,
     fetchedAt: now,
     stale: false,
@@ -285,7 +282,15 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   const now = options.now ?? Date.now;
   const intervalMs = options.refreshSec * 1_000;
   const fields = [...new Set(options.fields)].sort();
-  const groups = groupRows(options.rows, options.marketOf);
+  /*
+   * 唯一的拆串点：结构化字段优先，缺的从 `id` 拆一次。之后分组与订阅只读
+   * `venue`/`ticker`。
+   */
+  const rows = options.rows.flatMap((row) => {
+    const next = quoteRowOf(row);
+    return next === undefined ? [] : [next];
+  });
+  const groups = groupRows(rows, options.marketOf);
   const states = new Map<string, WatchlistQuote>();
   const cleanups = new Set<() => void>();
   const pollNow: Array<() => void> = [];
@@ -378,10 +383,7 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   };
 
   const startTicker = async (group: Group, row: QuoteReadRow, supported: readonly string[]): Promise<void> => {
-    const explicitTicker = row.ticker?.trim() ?? '';
-    const ticker = explicitTicker !== '' && row.id.endsWith(`:${explicitTicker}`)
-      ? explicitTicker
-      : (explicitTicker !== '' && !row.id.includes(':') ? explicitTicker : tickerOf(row.id));
+    const ticker = row.ticker.trim();
     const market = row.market ?? options.marketOf?.(group.venue, ticker);
     const parsed = market === undefined ? undefined : marketOfKey(market);
     const request: StreamRequest = {
@@ -407,7 +409,7 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
             : now();
           const prev = states.get(row.id);
           const next = prev === undefined
-            ? quoteOfTicker(row.id, cells, supported, at, now(), group.venue)
+            ? quoteOfTicker(row.id, ticker, group.venue, cells, supported, at, now())
             : mergeTicker(prev, cells, supported, at, now());
           if (next !== undefined && (prev === undefined || !sameQuoteForTable(prev, next))) {
             states.set(row.id, next);
