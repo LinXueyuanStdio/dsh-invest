@@ -130,6 +130,10 @@ git commit -m "fix(watchlist): canvas 配色跟随宿主涨跌方向与明暗主
 **Interfaces:**
 - 容器内加 `<div className="dsh-invest-watchlist-grid-caption" aria-live="polite">{t('surface.count', { n })}`；`n` 是数据行数（不含分组标题）。
 
+> **2026-12-05 移除**：视觉隐藏类没有落地，这条摘要以「23 条」显示在表格底部，与状态行
+> 已有的「N 行 / N 只」重复。已删除该节点、`dataRowCount` 与 `surface.count`；状态行
+> 就是行数的唯一出口，不再补 concealed 类。
+
 - [ ] **Step 1: 写失败的测试**——渲染 3 行数据 + 1 行分组，断言容器文本包含 `surface.count:3`。
 - [ ] **Step 2: 跑测试确认失败**。
 - [ ] **Step 3: 实现**——`dataRowCount` 复用；CSS 用 `position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)`。

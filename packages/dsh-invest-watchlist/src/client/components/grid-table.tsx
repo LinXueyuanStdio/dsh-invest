@@ -58,13 +58,6 @@ const HEADER_HEIGHT = 32;
 /** 列宽写回偏好的防抖:拖动时每帧都会回调,不能每帧落一次盘。 */
 const COLUMN_WIDTH_DEBOUNCE_MS = 300;
 
-/** 数据行数(分组标题不算)。 */
-function dataRowCount(rows: readonly GridRow[]): number {
-  let count = 0;
-  for (const row of rows) if (!isSectionRow(row)) count += 1;
-  return count;
-}
-
 /** GridTable 的 props。 */
 export interface GridTableProps {
   /**
@@ -626,9 +619,5 @@ export function GridTable(props: GridTableProps): ReactElement {
   stickySection === undefined ? null : createElement('div', {
     className: 'dsh-invest-watchlist-grid-sticky-section',
     style: { top: HEADER_HEIGHT, height: rowHeight },
-  }, `${stickySection.section} (${stickySection.count})`),
-  createElement('div', {
-    className: 'dsh-invest-watchlist-grid-caption',
-    'aria-live': 'polite',
-  }, props.t('surface.count', { n: dataRowCount(props.rows) })));
+  }, `${stickySection.section} (${stickySection.count})`));
 }
