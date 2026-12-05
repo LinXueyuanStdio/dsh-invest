@@ -37,8 +37,12 @@ export interface ComposedAccount {
   readonly instruments: readonly string[];
   /** paper 账户的起始现金；live/testnet 忽略（那里的现金是交易所事实）。 */
   readonly initialCash?: number;
-  /** paper 衍生品账户的杠杆；live/testnet 读账户配置。 */
+  /** 衍生品账户的杠杆；paper 是建会话时填的，live/testnet 来自账户配置。 */
   readonly leverage?: number;
+  /** 衍生品账户的保证金模式；缺省时由执行器沿用交易所现状。 */
+  readonly marginMode?: 'cross' | 'isolated';
+  /** 衍生品账户的持仓模式；缺省时由执行器沿用交易所现状。 */
+  readonly positionMode?: 'one-way' | 'hedge';
 }
 
 export interface SessionStrategyRef {
@@ -78,7 +82,7 @@ const HEADER_OPTIONAL_KEYS = ['purpose', 'strategy'] as const;
 const ACCOUNT_KEYS = [
   'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef', 'instruments',
 ] as const;
-const ACCOUNT_OPTIONAL_KEYS = ['initialCash', 'leverage'] as const;
+const ACCOUNT_OPTIONAL_KEYS = ['initialCash', 'leverage', 'marginMode', 'positionMode'] as const;
 const STRATEGY_KEYS = ['strategyId', 'revision', 'digest'] as const;
 const POLICY_KEYS = ['version', 'value'] as const;
 const CONTROL = /[\u0000-\u001f]/;
@@ -168,6 +172,14 @@ function parseAccount(value: unknown, index: number): ComposedAccount {
     && (typeof leverage !== 'number' || !Number.isFinite(leverage) || leverage <= 0)) {
     invalid(`${label}.leverage must be positive`);
   }
+  const marginMode = value['marginMode'];
+  if (marginMode !== undefined && marginMode !== 'cross' && marginMode !== 'isolated') {
+    invalid(`${label}.marginMode must be cross or isolated`);
+  }
+  const positionMode = value['positionMode'];
+  if (positionMode !== undefined && positionMode !== 'one-way' && positionMode !== 'hedge') {
+    invalid(`${label}.positionMode must be one-way or hedge`);
+  }
   return Object.freeze({
     executorId: stringField(value['executorId'], `${label}.executorId`),
     pluginId: stringField(value['pluginId'], `${label}.pluginId`),
@@ -179,6 +191,8 @@ function parseAccount(value: unknown, index: number): ComposedAccount {
     instruments: Object.freeze(instruments),
     ...(initialCash === undefined ? {} : { initialCash }),
     ...(leverage === undefined ? {} : { leverage }),
+    ...(marginMode === undefined ? {} : { marginMode }),
+    ...(positionMode === undefined ? {} : { positionMode }),
   });
 }
 

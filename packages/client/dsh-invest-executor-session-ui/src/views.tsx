@@ -348,6 +348,9 @@ export function buildDockViews(input: {
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: import('dsh-invest-executor-ui').TicketTicker) => void) => () => void;
+  subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: import('dsh-invest-executor-ui').TicketMarkPrice) => void) => () => void;
+  subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: import('dsh-invest-executor-ui').TicketFundingRate) => void) => () => void;
   onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string }): void;
   onOpenInstrument?(subject: OrderChartSubject): void;
 }): DockViews {
@@ -437,6 +440,9 @@ export function buildDockViews(input: {
             onSubmitTicket={input.onSubmitTicket}
             loadBook={input.loadBook}
             {...(input.subscribeBook === undefined ? {} : { subscribeBook: input.subscribeBook })}
+            {...(input.subscribeTicker === undefined ? {} : { subscribeTicker: input.subscribeTicker })}
+            {...(input.subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice: input.subscribeMarkPrice })}
+            {...(input.subscribeFundingRate === undefined ? {} : { subscribeFundingRate: input.subscribeFundingRate })}
             {...(notifyInstrument === undefined ? {} : { onInstrumentChange: notifyInstrument })}
             {...(openInstrument === undefined ? {} : { onOpenInstrument: openInstrument })}
           />
@@ -478,7 +484,7 @@ export function buildDockViews(input: {
   };
 }
 
-function PluginTicketFor({ TicketComponent, t, executor, account, action, instruments, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook, onInstrumentChange, onOpenInstrument }: {
+function PluginTicketFor({ TicketComponent, t, executor, account, action, instruments, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook, subscribeTicker, subscribeMarkPrice, subscribeFundingRate, onInstrumentChange, onOpenInstrument }: {
   readonly TicketComponent: import('dsh-invest-executor-ui').TicketUiProps extends never ? never : import('react').ComponentType<import('dsh-invest-executor-ui').TicketUiProps>;
   readonly executor: ExecutorView;
   readonly account: AccountView;
@@ -491,6 +497,9 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   onSubmitTicket(call: ActionCall): void;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: import('dsh-invest-executor-ui').TicketTicker) => void) => () => void;
+  subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: import('dsh-invest-executor-ui').TicketMarkPrice) => void) => () => void;
+  subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: import('dsh-invest-executor-ui').TicketFundingRate) => void) => () => void;
   onInstrumentChange?(instrument: string): void;
   onOpenInstrument?(instrument: string): void;
 }): ReactElement {
@@ -520,6 +529,9 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
       submit={submitIntent}
       {...(loadBook === undefined ? {} : { loadBook })}
       {...(subscribeBook === undefined ? {} : { subscribeBook })}
+      {...(subscribeTicker === undefined ? {} : { subscribeTicker })}
+      {...(subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice })}
+      {...(subscribeFundingRate === undefined ? {} : { subscribeFundingRate })}
       {...(onInstrumentChange === undefined ? {} : { onInstrumentChange })}
       {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
     />

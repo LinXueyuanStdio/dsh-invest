@@ -14,6 +14,7 @@
 import { useState, type CSSProperties, type ReactElement } from 'react';
 import { createTicketDraft, createTicketModel, Ticket, translatorFor } from 'dsh-invest-executor-ticket';
 import { BinancePerpTicket } from './perp-ticket.tsx';
+import { installPremiumData, premiumDataOf } from './premium-data.ts';
 import {
   OrderCardFrame,
   PositionCardFrame,
@@ -126,7 +127,25 @@ function BinanceOrderCard(props: OrderCardUiProps): ReactElement {
 /** 浏览器半入口：注册 Binance 的三种 executor UI。 */
 let activeRegistration: (() => void) | undefined;
 
-export function apply(ctx: { effect?: (fn: () => () => void, label?: string) => void }): void {
+export function apply(ctx: {
+  effect?: (fn: () => () => void, label?: string) => void;
+  inject?: (deps: readonly string[], fn: (injected: { get(name: string): unknown }) => (() => void) | void) => (() => void) | void;
+  invest?: unknown;
+}): void {
+  /*
+   * `ctx.invest` 不是静态注入的服务：直接读属性会在 Cordis 上报
+   * “cannot get property without inject” 并让整个 client apply 失败（表现是票退回
+   * 通用 Ticket）。和 eastmoney 一样走动态 inject。
+   */
+  const install = (value: unknown): void => { installPremiumData(premiumDataOf(value)); };
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['invest'], (injected) => {
+      install(injected.get('invest'));
+      return () => { installPremiumData(undefined); };
+    });
+  } else {
+    install(ctx.invest);
+  }
   const register = (): (() => void) => {
     if (activeRegistration !== undefined) return activeRegistration;
     const dispose = [

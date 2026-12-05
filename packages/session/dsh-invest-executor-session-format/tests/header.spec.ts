@@ -155,6 +155,7 @@ test('carries paper birth facts on accounts', () => {
   }));
   // 出生事实跟着账户走；JSON 往返之后语义不变（它们是日志里的历史值）。
   expect(parsed.accounts[0]).toMatchObject({ initialCash: 2500, leverage: 3 });
+
   const roundtrip = parseExecutorSessionHeader(JSON.parse(JSON.stringify(parsed)) as unknown);
   expect(roundtrip).toEqual(parsed);
   expect(roundtrip.accounts[0]?.initialCash).toBe(2500);
@@ -170,6 +171,14 @@ test('carries paper birth facts on accounts', () => {
   expect(parseExecutorSessionHeader(header({
     accounts: [account({ initialCash: 0, leverage: 1 })],
   })).accounts[0]).toMatchObject({ initialCash: 0, leverage: 1 });
+});
+
+test('marginMode and positionMode round-trip when present', () => {
+  const parsed = parseExecutorSessionHeader(header({
+    accounts: [account({ mode: 'paper', marginMode: 'isolated', positionMode: 'hedge' })],
+  }));
+  expect(parsed.accounts[0]).toMatchObject({ marginMode: 'isolated', positionMode: 'hedge' });
+  expect('marginMode' in (account() as object)).toBe(false);
 });
 
 test('rejects invalid paper birth facts', () => {

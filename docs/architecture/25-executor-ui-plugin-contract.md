@@ -77,6 +77,9 @@ interface TicketUiProps {
   // 缺了它宿主判 not-covered；它缺席（执行器已不在注册表）时票据不订盘口。
   loadBook?: (venue, instrument, market) => Promise<OrderBookLevel[]>;
   subscribeBook?: (venue, instrument, market, onLevels) => () => void;
+  subscribeTicker?: (venue, instrument, market, onTick) => () => void;
+  subscribeMarkPrice?: (venue, instrument, market, onPrice) => () => void;
+  subscribeFundingRate?: (venue, instrument, market, onRate) => () => void;
   disabled?: boolean;
   onPickSymbol?: (current: string) => Promise<string | undefined>;
   submit(intent: TicketIntent): void;        // 只给动作名 + 参数
@@ -143,7 +146,10 @@ export function apply(ctx) {
 
 - 没有注册的 executor 仍走通用 Ticket、通用持仓卡、通用挂单卡。
 - 已注册：Binance（USDT 本位永续用专属表单：开仓/平仓、杠杆、可用保证金、
-  最优价、开多/开空；现货与币本位反向永续用通用 model + 账户条）、Longbridge
+  最优价、仓位比例、开多/开空、TP/SL 与 GTC；盘口带资金费率/倒计时与最新/标记价。
+  资金费率/标记价走 provider 自己的 `binance:premium-index` dataset（宿主 2s 轮询
+  REST），因为部分网络下期货 WS 的 markPrice/ticker 频道没有帧、只有 depth 有帧。
+  现货与币本位反向永续用通用 model + 账户条）、Longbridge
   （hk，自建港股表单）、CCXT（`ccxt.*` 前缀；perp/spot 用通用 model，其他市场用最小表单）、
   Eastmoney（`eastmoney.*`，A 股/ETF 整手与 T+1）、Infoway（`infoway.*`，
   九市场最小表单）。

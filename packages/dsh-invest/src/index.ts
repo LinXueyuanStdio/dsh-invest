@@ -4658,6 +4658,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               instruments: account.instruments ?? [],
               ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
               ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
+              ...(account.marginMode === undefined ? {} : { marginMode: account.marginMode }),
+              ...(account.positionMode === undefined ? {} : { positionMode: account.positionMode }),
             })),
             ...(input.strategyId === undefined
               ? {}
@@ -4908,6 +4910,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         accountId: account.id,
         accountRef: account.id,
         instruments: [],
+        ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
+        ...(account.marginMode === undefined ? {} : { marginMode: account.marginMode }),
+        ...(account.positionMode === undefined ? {} : { positionMode: account.positionMode }),
       });
     }
     const riskMode = accounts.some((account) => account.defaultRiskRuleId === 'human-approval')

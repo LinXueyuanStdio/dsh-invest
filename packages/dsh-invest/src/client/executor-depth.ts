@@ -7,7 +7,7 @@
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { DepthSnapshot } from '../shared/detail.ts';
 import { marketOfKey } from '../shared/invest/identity.ts';
-import type { BookQuery } from './stream-types.ts';
+import type { BookQuery, PushQuery } from './stream-types.ts';
 import type { MarketStream } from './chart/market-stream.ts';
 import { marketIdentityOfTicker } from './chart/venue-market.ts';
 
@@ -28,7 +28,7 @@ const BOOK_FIRST_TIMEOUT_MS = 10_000;
  * `prediction`，而客户端缺省是 `spot` —— ticker 没有市场键时，订阅在宿主能力检查
  * 那一行就被判 `not-covered`，盘口永远空着。
  */
-export function bookQueryOf(venue: string, instrument: string, market: string): BookQuery {
+export function pushQueryOf(venue: string, instrument: string, market: string): PushQuery {
   const identity = marketIdentityOfTicker(instrument) ?? marketOfKey(market.trim().toLowerCase());
   return {
     venue,
@@ -36,6 +36,14 @@ export function bookQueryOf(venue: string, instrument: string, market: string): 
     ...(identity === undefined ? {} : { family: identity.family }),
     ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
   };
+}
+
+/*
+ * 盘口默认要 10 档：票据只画 7 档，但币安部分档位流的 10 档比 5 档多不了多少，
+ * 而 5 档在 7 行的票据里会短一截。查询身份与其余行情通道共用 `pushQueryOf`。
+ */
+export function bookQueryOf(venue: string, instrument: string, market: string): BookQuery {
+  return { ...pushQueryOf(venue, instrument, market), depth: 10 };
 }
 
 /** DepthSnapshot 的档位 → ticket 的 OrderBookLevel；首屏与推送共用。 */
@@ -66,6 +74,73 @@ export interface BookFeed {
  * @param firstFrameTimeoutMs - 首屏上限；缺省 10s。
  * @returns ticket 的 `loadBook` / `subscribeBook`。
  */
+export interface MarketFactTicker {
+  readonly last?: number;
+  readonly bid?: number;
+  readonly ask?: number;
+  readonly changePct?: number;
+}
+
+export interface MarketFactMarkPrice {
+  readonly markPrice: number;
+  readonly indexPrice?: number;
+}
+
+export interface MarketFactFundingRate {
+  readonly fundingRate: number;
+  readonly nextFundingTime?: number;
+}
+
+export interface MarketFactsFeed {
+  readonly subscribeTicker: (venue: string, instrument: string, market: string, onTick: (tick: MarketFactTicker) => void) => () => void;
+  readonly subscribeMarkPrice: (venue: string, instrument: string, market: string, onPrice: (price: MarketFactMarkPrice) => void) => () => void;
+  readonly subscribeFundingRate: (venue: string, instrument: string, market: string, onRate: (rate: MarketFactFundingRate) => void) => () => void;
+}
+
+/**
+ * 票据需要的最新价 / 标记价 / 资金费率。
+ *
+ * 三条都走页面唯一的 mux 连接；空实现（没有 mux）让回调永远不来，票据画 `—`，
+ * 不轮询，也不自己开 socket。
+ * @param stream - 页面行情面。
+ * @returns 三个订阅函数。
+ */
+export function createMarketFactsFeed(
+  stream: Pick<MarketStream, 'subscribeTicker' | 'subscribeMarkPrice' | 'subscribeFundingRate'>,
+): MarketFactsFeed {
+  return {
+    subscribeTicker: (venue, instrument, market, onTick) =>
+      stream.subscribeTicker(
+        pushQueryOf(venue, instrument, market),
+        (tick) => onTick({
+          ...(tick.last === undefined ? {} : { last: tick.last }),
+          ...(tick.bid === undefined ? {} : { bid: tick.bid }),
+          ...(tick.ask === undefined ? {} : { ask: tick.ask }),
+          ...(tick.changePct === undefined ? {} : { changePct: tick.changePct }),
+        }),
+        () => { /* 保留上一帧；Hub 会在同一 topic 上重连 */ },
+      ),
+    subscribeMarkPrice: (venue, instrument, market, onPrice) =>
+      stream.subscribeMarkPrice(
+        pushQueryOf(venue, instrument, market),
+        (price) => onPrice({
+          markPrice: price.markPrice,
+          ...(price.indexPrice === undefined ? {} : { indexPrice: price.indexPrice }),
+        }),
+        () => { /* 同上 */ },
+      ),
+    subscribeFundingRate: (venue, instrument, market, onRate) =>
+      stream.subscribeFundingRate(
+        pushQueryOf(venue, instrument, market),
+        (rate) => onRate({
+          fundingRate: rate.fundingRate,
+          ...(rate.nextFundingTime === undefined ? {} : { nextFundingTime: rate.nextFundingTime }),
+        }),
+        () => { /* 同上 */ },
+      ),
+  };
+}
+
 export function createBookFeed(stream: Pick<MarketStream, 'subscribeBook'>, firstFrameTimeoutMs = BOOK_FIRST_TIMEOUT_MS): BookFeed {
   const loadBook = (venue: string, instrument: string, market: string): Promise<readonly OrderBookLevel[]> => new Promise((resolve) => {
     let settled = false;

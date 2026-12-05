@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { bookQueryOf, createBookFeed, depthLevelsOf } from '../../src/client/executor-depth.ts';
+import { bookQueryOf, createBookFeed, createMarketFactsFeed, depthLevelsOf } from '../../src/client/executor-depth.ts';
 
 it('keeps the instrument as the market ticker and maps asks/bids', () => {
   /*
@@ -7,8 +7,8 @@ it('keeps the instrument as the market ticker and maps asks/bids', () => {
    * `ANTUSDT:USDT`。provider 会把后者读成「venue=ANTUSDT、symbol=USDT」，
    * 首帧永远等不到，票据于是显示「暂无盘口」而同一标的的 K 线是通的。
    */
-  expect(bookQueryOf('binance', 'ANT/USDT:USDT', 'usdm')).toEqual({ venue: 'binance', ticker: 'ANT/USDT:USDT' });
-  expect(bookQueryOf('tencent', '600519', 'stock')).toEqual({ venue: 'tencent', ticker: '600519', family: 'stock' });
+  expect(bookQueryOf('binance', 'ANT/USDT:USDT', 'usdm')).toEqual({ venue: 'binance', ticker: 'ANT/USDT:USDT', depth: 10 });
+  expect(bookQueryOf('tencent', '600519', 'stock')).toEqual({ venue: 'tencent', ticker: '600519', family: 'stock', depth: 10 });
   expect(depthLevelsOf({ asks: [{ price: 2, volume: 3 }], bids: [{ price: 1, volume: 4 }] })).toEqual([
     { price: '2', qty: '3', side: 'ask' },
     { price: '1', qty: '4', side: 'bid' },
@@ -42,7 +42,7 @@ it('takes the market identity from the executor', () => {
     contract: { margin: 'linear', settle: 'USDT' },
   });
   // 认不出的市场身份（binance 的旧口径 `usdm`）不带 family，留给 provider 从 ticker 推导。
-  expect(bookQueryOf('binance', 'ANT/USDT:USDT', 'usdm')).toEqual({ venue: 'binance', ticker: 'ANT/USDT:USDT' });
+  expect(bookQueryOf('binance', 'ANT/USDT:USDT', 'usdm')).toEqual({ venue: 'binance', ticker: 'ANT/USDT:USDT', depth: 10 });
   // ticker 自带的市场键优先于执行器。
   expect(bookQueryOf('binance', 'spot:BTC/USDT', 'linear-usdt')).toMatchObject({ family: 'spot' });
 });
@@ -53,7 +53,7 @@ it('feeds the first frame through one query and releases the snapshot subscripti
   const subscribeBook = vi.fn((_query: unknown, onBook: typeof push) => { push = onBook; return off; });
   const feed = createBookFeed({ subscribeBook } as never);
   const pending = feed.loadBook('binance', 'ANT/USDT:USDT', 'usdm');
-  expect(subscribeBook).toHaveBeenCalledWith({ venue: 'binance', ticker: 'ANT/USDT:USDT' }, expect.any(Function), expect.any(Function));
+  expect(subscribeBook).toHaveBeenCalledWith({ venue: 'binance', ticker: 'ANT/USDT:USDT', depth: 10 }, expect.any(Function), expect.any(Function));
   push!({ asks: [{ price: 2, volume: 3 }], bids: [{ price: 1, volume: 4 }] });
   await expect(pending).resolves.toEqual([
     { price: '2', qty: '3', side: 'ask' },
@@ -94,4 +94,30 @@ it('gives up on the first frame after the timeout instead of hanging the ticket'
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('maps ticker/mark/funding frames to the minimal ticket shapes', () => {
+  const subscribeTicker = vi.fn((_query: unknown, onTick: (tick: never) => void) => {
+    onTick({ last: 100, bid: 99, ask: 101, changePct: 2.5, timestamp: 1 } as never);
+    return () => {};
+  });
+  const subscribeMarkPrice = vi.fn((_query: unknown, onPrice: (price: never) => void) => {
+    onPrice({ markPrice: 100.5, indexPrice: 100.4, timestamp: 1 } as never);
+    return () => {};
+  });
+  const subscribeFundingRate = vi.fn((_query: unknown, onRate: (rate: never) => void) => {
+    onRate({ fundingRate: 0.0001, nextFundingTime: 2_000, timestamp: 1 } as never);
+    return () => {};
+  });
+  const feed = createMarketFactsFeed({ subscribeTicker, subscribeMarkPrice, subscribeFundingRate } as never);
+  const ticks: unknown[] = [];
+  const marks: unknown[] = [];
+  const rates: unknown[] = [];
+  feed.subscribeTicker('binance', 'BTCUSDT', 'linear-usdt', (tick) => ticks.push(tick));
+  feed.subscribeMarkPrice('binance', 'BTCUSDT', 'linear-usdt', (price) => marks.push(price));
+  feed.subscribeFundingRate('binance', 'BTCUSDT', 'linear-usdt', (rate) => rates.push(rate));
+  expect(ticks).toEqual([{ last: 100, bid: 99, ask: 101, changePct: 2.5 }]);
+  expect(marks).toEqual([{ markPrice: 100.5, indexPrice: 100.4 }]);
+  expect(rates).toEqual([{ fundingRate: 0.0001, nextFundingTime: 2_000 }]);
+  expect(subscribeTicker.mock.calls[0]?.[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT', family: 'perp' });
 });

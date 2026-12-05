@@ -45,6 +45,7 @@ import {
 import { binanceManifests } from './shared/manifest.ts';
 import { createBinancePrivateStream } from './host/private-stream.ts';
 import { BINANCE_TOP_TICKERS_DATASET, createTopTickersDataset } from './host/top-tickers.ts';
+import { createPremiumIndexDataset } from './host/premium-index.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
 function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
@@ -326,6 +327,7 @@ export function apply(ctx: InvestHostCtx): void {
     if (typeof ctx.invest.provideDatasets !== 'function') return undefined;
     return ctx.invest.provideDatasets([
       { ...createTopTickersDataset(), plugin: PLUGIN_NAME },
+      { ...createPremiumIndexDataset(), plugin: PLUGIN_NAME },
     ]);
   }, 'binance:datasets');
 

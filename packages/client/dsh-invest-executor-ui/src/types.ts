@@ -52,6 +52,26 @@ export interface OrderBookLevel {
   readonly side: 'bid' | 'ask';
 }
 
+/** 票据需要的 ticker 切片；`changePct` 是 24h 涨跌幅（百分数）。 */
+export interface TicketTicker {
+  readonly last?: number;
+  readonly bid?: number;
+  readonly ask?: number;
+  readonly changePct?: number;
+}
+
+/** 标记价（衍生品）。 */
+export interface TicketMarkPrice {
+  readonly markPrice: number;
+  readonly indexPrice?: number;
+}
+
+/** 资金费率与下次结算时间（epoch ms）。 */
+export interface TicketFundingRate {
+  readonly fundingRate: number;
+  readonly nextFundingTime?: number;
+}
+
 /**
  * provider 自己拥有表单状态与 model。
  *
@@ -72,6 +92,12 @@ export interface TicketUiProps {
   readonly loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   /** 盘口推送；provider card 可忽略，通用 ticket 用它替换轮询/一次性快照。 */
   readonly subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  /** 最新价/24h 涨跌推送；票据可用来画最新价与符号下方的涨跌幅。 */
+  readonly subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: TicketTicker) => void) => () => void;
+  /** 标记价推送；衍生品票据用来画标记价。 */
+  readonly subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: TicketMarkPrice) => void) => () => void;
+  /** 资金费率/下次结算推送；衍生品票据用来画资金费率与倒计时。 */
+  readonly subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: TicketFundingRate) => void) => () => void;
   readonly disabled?: boolean;
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
   /** 当前标的变了；宿主用它同步左侧走势图。 */
