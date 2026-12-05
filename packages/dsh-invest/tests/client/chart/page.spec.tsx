@@ -1118,6 +1118,8 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
     const server = mountTestShell([okDocument(document)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
+    // 等恢复静默窗口结束，后续 emitStudies 才算用户编辑。
+    await settleStudies();
 
     await flush(async () => {
       controller().emitStudies([
@@ -1141,6 +1143,7 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
     const server = mountTestShell([okDocument(WORKSPACE_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
+    await settleStudies();
 
     await flush(async () => {
       controller().emitStudies([]);

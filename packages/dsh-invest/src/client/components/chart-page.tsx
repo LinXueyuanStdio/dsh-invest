@@ -135,6 +135,11 @@ interface PageDocument {
   readonly degraded: boolean;
 }
 
+/** 原生指标（由 workspace 的 ledger 恢复，不靠根文档 `studies` 持久化）。 */
+function isNativeStudy(study: Study): boolean {
+  return study.language === 'native' || study.nativeType !== undefined;
+}
+
 /** studies 写回防抖：恢复/连续增删会连发多次回调，合并成一次 patch。 */
 const STUDIES_WRITE_DEBOUNCE_MS = 150;
 
@@ -1096,18 +1101,26 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       });
     });
 
-    /** 恢复期间屏蔽「新增指标」上报;恢复结束后把基线落到 Vela 的实际状态。 */
+    /** 恢复期间屏蔽「新增指标」上报;恢复的尾巴安静下来后再开闸。 */
     function holdStudiesBaseline(target: ChartController): void {
-      /*
-       * 同步落基线：恢复的 `await` 已经结束，此刻 Vela 的状态就是最终状态。
-       * 晚到的回调与基线相同，不会算成「用户新增」，也不会产生 studies 写入。
-       * （以前等一拍 setTimeout，测试里的 emitStudies 会落在「仍在恢复」的窗口里。）
-       */
-      const studies = (target.getState().studies ?? []) as readonly Study[];
-      studiesRef.current = studies;
-      restoringStudiesRef.current = false;
-      // 恢复结束统一落一次盘；与文档一致时不会产生请求。
-      void persistStudies([...studies]);
+      studiesRef.current = (target.getState().studies ?? []) as readonly Study[];
+      settleRestoreStudies(target);
+    }
+
+    /**
+     * 等恢复的回调安静下来再结束「恢复中」。
+     *
+     * Vela 的 `onStudiesChange` 不保证在 `applyDocumentStudies` 的 await 内完成；
+     * 只等一次 await 会把后续回调当成用户编辑，产生没有用户的 studies 写回。
+     * 静默 200ms 后再开闸，期间只更新基线、不落盘。
+     */
+    function settleRestoreStudies(target: ChartController): void {
+      if (restoreSettleTimer !== undefined) clearTimeout(restoreSettleTimer);
+      restoreSettleTimer = setTimeout(() => {
+        restoreSettleTimer = undefined;
+        studiesRef.current = (target.getState().studies ?? []) as readonly Study[];
+        restoringStudiesRef.current = false;
+      }, 200);
     }
 
     /** 把文档里的画线/指标铺回图上;失败只上报,不推翻已经画出来的图。 */
@@ -1177,6 +1190,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     /** 一拍的 studies 写回（恢复/连续增删合并到这里）。 */
     let studiesTimer: ReturnType<typeof setTimeout> | undefined;
     let pendingStudies: Study[] | undefined;
+    /** 恢复期静默计时器：Vela 的回调会在 apply 之后才排队，不能只等一次 await。 */
+    let restoreSettleTimer: ReturnType<typeof setTimeout> | undefined;
 
     /**
      * 写回指标清单;与画线同一条纪律:失败只告警,不推翻已经画出来的图。
@@ -1215,11 +1230,27 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       try {
         for (let attempt = 0; ; attempt += 1) {
           const current = await readLatest(attempt > 0);
+          /*
+           * workspace 模式下，原生指标由 workspace 的 native ledger 持久化；根
+           * `studies` 只负责脚本指标（脚本是它唯一的持久记录）。恢复时 Vela 会把
+           * 原生指标也回调出来，如果照单全收，就会在没有用户编辑时把同一份
+           * studies 写回文件。这里只保留“根文档里已经存在”的原生条目，并跟随
+           * 用户删除；新增原生指标交给 workspace。
+           */
+          const workspaceMode = current.document.workspace !== undefined;
+          const incomingNativeIds = new Set(studies.filter(isNativeStudy).map((study) => study.id));
+          const legacyNatives = workspaceMode
+            ? current.document.studies.filter((study) => isNativeStudy(study)
+              && (cellId === null || study.cellId === undefined || study.cellId === cellId)
+              && incomingNativeIds.has(study.id))
+            : [];
+          const persisted = workspaceMode ? studies.filter((study) => !isNativeStudy(study)) : studies;
           const next = cellId === null
-            ? studies
+            ? [...legacyNatives, ...persisted]
             : [
               ...current.document.studies.filter((study) => study.cellId !== undefined && study.cellId !== cellId),
-              ...studies.map((study) => ({ ...study, cellId })),
+              ...legacyNatives,
+              ...persisted.map((study) => ({ ...study, cellId })),
             ];
           if (JSON.stringify(current.document.studies) === JSON.stringify(next)) {
             documentStudiesRef.current = next;
@@ -1442,7 +1473,16 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              */
             const previous = studiesRef.current;
             studiesRef.current = studies;
-            if (!restoringStudiesRef.current && previous !== undefined) {
+            if (restoringStudiesRef.current) {
+              /*
+               * 恢复不是用户编辑：把静默窗口往后推，等 Vela 的回调彻底停下再开闸。
+               * 开闸后也不写回 —— 根文档/workspace 本来就是它们的来源。
+               */
+              const target = controllerRef.current;
+              if (target !== undefined) settleRestoreStudies(target);
+              return;
+            }
+            if (previous !== undefined) {
               const seen = new Set(previous.map((study) => study.id));
               for (const study of studies) {
                 if (seen.has(study.id) || study.title === '') continue;
@@ -1452,12 +1492,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
                 });
               }
             }
-            /*
-             * 恢复期间不逐条写回：一次恢复会触发 4 次回调，逐条提交就是 4 个
-             * 相同的 studies patch。等基线落定后统一写一次（`holdStudiesBaseline`），
-             * 内容没变时 `persistStudies` 自己会跳过。
-             */
-            if (!restoringStudiesRef.current) void persistStudies(studies);
+            void persistStudies(studies);
           },
           onPriceStyleChange: (style) => {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
@@ -1774,6 +1809,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       configureVelaExtensions(undefined);
       if (viewTimer.current !== undefined) clearTimeout(viewTimer.current);
       if (configTimer.current !== undefined) clearTimeout(configTimer.current);
+      if (restoreSettleTimer !== undefined) clearTimeout(restoreSettleTimer);
       viewTimer.current = undefined;
       configTimer.current = undefined;
       disposeActions();
