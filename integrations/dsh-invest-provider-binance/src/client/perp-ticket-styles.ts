@@ -138,13 +138,13 @@ export const BINANCE_PERP_CSS = `
 .dsh-invest-binance-perp-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(172px, 1fr);
-  align-items: start;
+  align-items: stretch;
   gap: 10px;
   min-width: 0;
   margin-top: 4px;
 }
 .dsh-invest-binance-perp[data-book="none"] .dsh-invest-binance-perp-layout { grid-template-columns: minmax(0, 1fr); }
-.dsh-invest-binance-perp-form { display: grid; align-content: start; gap: 3px; min-width: 0; }
+.dsh-invest-binance-perp-form { display: grid; align-content: space-between; gap: 3px; min-width: 0; height: 100%; }
 .dsh-invest-binance-perp-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -171,7 +171,7 @@ export const BINANCE_PERP_CSS = `
   justify-content: center;
   height: 28px;
   min-width: 0;
-  padding: 0 4px;
+  padding: 0 2px;
   border-radius: 8px;
   background: var(--bp-card);
   color: var(--bp-text);
@@ -192,7 +192,7 @@ export const BINANCE_PERP_CSS = `
   flex: 1 1 auto;
   width: 100%;
   height: 100%;
-  padding: 0 56px 0 7px;
+  padding: 0 52px 0 4px;
   border: 0;
   outline: 0;
   background: transparent;
@@ -221,7 +221,7 @@ export const BINANCE_PERP_CSS = `
   gap: 2px;
   min-width: 0;
   height: 38px;
-  padding: 2px 6px;
+  padding: 1px 4px;
   border-radius: 9px;
   background: var(--bp-card);
 }
@@ -276,7 +276,7 @@ export const BINANCE_PERP_CSS = `
   align-items: center;
   gap: 8px;
   height: 32px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: 9px;
   background: var(--bp-card);
 }
@@ -433,8 +433,8 @@ export const BINANCE_PERP_CSS = `
   color: var(--bp-red);
   font-size: 11.5px;
 }
-.dsh-invest-binance-perp-book-col { min-width: 0; }
-.dsh-invest-binance-perp-book { display: grid; align-content: start; gap: 0; min-width: 0; }
+.dsh-invest-binance-perp-book-col { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+.dsh-invest-binance-perp-book { display: grid; align-content: space-between; gap: 0; min-width: 0; height: 100%; }
 .dsh-invest-binance-perp-book-funding { display: grid; justify-items: center; gap: 0; padding: 0 0 2px; text-align: center; }
 .dsh-invest-binance-perp-book-funding-label { color: var(--bp-dim); font-size: 10.5px; border-bottom: 1px dotted var(--bp-dim); }
 .dsh-invest-binance-perp-book-funding b { color: var(--bp-text); font-family: var(--bp-mono); font-size: 12px; font-weight: 500; }
@@ -480,7 +480,7 @@ export const BINANCE_PERP_CSS = `
 .dsh-invest-binance-perp-book-step select {
   width: 100%;
   height: 26px;
-  padding: 0 14px 0 5px;
+  padding: 0 12px 0 4px;
   border: 0;
   border-radius: 6px;
   background: var(--bp-card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23687587' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center / 11px;
