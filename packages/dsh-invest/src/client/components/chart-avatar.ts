@@ -46,16 +46,16 @@ export function avatarToneOf(seed: string): number {
 /**
  * 图表标的的类别标记。
  *
- * `chart.instrument.type` 是目录写进文档的资产类别；旧文档没有它时，用
- * `/sources` 的缓存按 venue 补。两处都没有就退回调用方的首字母头像。
+ * 资产类别只读 `chart.instrument.type`；`/sources` 只用来补股票的地区。
+ * 没有类别时退回调用方的首字母头像。
  * @param chart - 图表摘要。
- * @returns 可渲染的类别标记；没有结构化身份时不返回。
+ * @returns 可渲染的类别标记；判不出类别时不返回。
  */
 export function markOfChart(chart: ChartSummary): CategoryMark | undefined {
   const instrument = chart.instrument;
-  if (instrument === undefined) return undefined;
+  const type = instrument?.type;
+  if (instrument === undefined || type === undefined || type === '') return undefined;
   const source = venueSourceOf(instrument.venue);
-  const assetClass = instrument.type ?? source.assetClass;
   const entry: SymbolSearchEntry = {
     instrumentId: `${instrument.venue}:${instrument.ticker}`,
     venue: instrument.venue,
@@ -65,9 +65,8 @@ export function markOfChart(chart: ChartSummary): CategoryMark | undefined {
     base: instrument.ticker,
     quote: '',
     ...(instrument.market === undefined ? {} : { market: instrument.market }),
-    ...(instrument.type === undefined ? {} : { type: instrument.type }),
+    type,
     ...(instrument.name === undefined ? {} : { name: instrument.name }),
-    ...(assetClass === undefined ? {} : { sourceAssetClass: assetClass }),
   };
   const mark = categoryMarkOf(entry, source);
   return mark.key === 'other' ? undefined : mark;
