@@ -1,4 +1,3 @@
-import { parseInstrument } from 'dsh-invest/identity';
 /**
  * 长桥的标的写法、K 线周期与市场时区。
  *
@@ -47,7 +46,8 @@ export function normalizeLongbridgeSymbol(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed === '') throw new LongbridgeSymbolError('证券代码不能为空。');
   // 只剥第一个冒号之前的部分:标的自身不含冒号。
-  const body = (parseInstrument(trimmed)?.symbol ?? trimmed).trim().toUpperCase();
+  const colon = trimmed.indexOf(':');
+  const body = (colon < 0 ? trimmed : trimmed.slice(colon + 1)).trim().toUpperCase();
   if (!SYMBOL_PATTERN.test(body)) {
     throw new LongbridgeSymbolError(
       `无效的长桥证券代码 "${raw}":请使用 代码.市场 格式,例如 700.HK / AAPL.US。`,

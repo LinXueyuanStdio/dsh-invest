@@ -13,7 +13,7 @@
  * @module dsh-invest-provider-binance/shared/market
  */
 
-import { marketKey, parseInstrument, splitTickerMarket } from 'dsh-invest/identity';
+import { marketKey } from 'dsh-invest/identity';
 import type { MarketKey } from 'dsh-invest';
 
 /** 现货市场键。 */
@@ -91,8 +91,12 @@ export function tickerOf(market: MarketKey, symbol: string): string {
  * @returns 市场键（没有时 undefined）与去掉前缀的标的。
  */
 export function splitTicker(ticker: string): { readonly market?: MarketKey; readonly symbol: string } {
-  const split = splitTickerMarket(ticker, [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET]);
-  return { ...(split.market === undefined ? {} : { market: split.market }), symbol: split.ticker };
+  const text = ticker.trim();
+  const colon = text.indexOf(':');
+  if (colon <= 0) return { symbol: text };
+  const head = text.slice(0, colon).toLowerCase();
+  if (head !== SPOT_MARKET && head !== LINEAR_MARKET && head !== INVERSE_MARKET) return { symbol: text };
+  return { market: head, symbol: text.slice(colon + 1).trim() };
 }
 
 /**
@@ -103,9 +107,11 @@ export function splitTicker(ticker: string): { readonly market?: MarketKey; read
  */
 function withoutVenue(ticker: string): string {
   const text = ticker.trim();
-  // 市场键前缀是行情面语法，不能当 venue 剥（`linear-usdt:BTCUSDT` 要原样留给 splitTicker）。
-  if (splitTicker(text).market !== undefined) return text;
-  return parseInstrument(text)?.symbol ?? text;
+  const colon = text.indexOf(':');
+  if (colon <= 0) return text;
+  const head = text.slice(0, colon).toLowerCase();
+  if (head === SPOT_MARKET || head === LINEAR_MARKET || head === INVERSE_MARKET) return text;
+  return /^[A-Za-z0-9_.-]+$/.test(text.slice(0, colon)) ? text.slice(colon + 1).trim() : text;
 }
 
 /** 报价资产。长的在前：`FDUSD` 必须先于 `USD`，否则会切错币种。 */

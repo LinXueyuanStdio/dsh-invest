@@ -1,4 +1,3 @@
-import { parseInstrument } from 'dsh-invest/identity';
 /** 标的写法：`700.HK` / `AAPL.US` / `600519.SH` / `000001.SZ` → 市场号 + 代码。 */
 
 export type FutuMarket = 'HK' | 'US' | 'SH' | 'SZ';
@@ -17,7 +16,8 @@ const PATTERN = /^([A-Z0-9][A-Z0-9.-]{0,19})\.(HK|US|SH|SZ)$/;
 export function futuSymbolOf(raw: string): FutuSymbol | undefined {
   const trimmed = raw.trim();
   if (trimmed === '') return undefined;
-  const body = (parseInstrument(trimmed)?.symbol ?? trimmed).trim().toUpperCase();
+  const colon = trimmed.indexOf(':');
+  const body = (colon < 0 ? trimmed : trimmed.slice(colon + 1)).trim().toUpperCase();
   const match = PATTERN.exec(body);
   if (match === null) return undefined;
   const market = match[2] as FutuMarket;
