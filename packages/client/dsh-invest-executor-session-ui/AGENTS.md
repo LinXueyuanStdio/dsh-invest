@@ -7,7 +7,7 @@
 - 只能依赖：`dsh-invest-executor-api`（**仅类型**）、`dsh-invest-executor-ui`（契约与注册表）、`dsh-invest-executor-ticket`、`dsh-invest-executor-action-ui`、`@deepseek-ai/dsh-client-ui-primitives` 的 `Menu`、React peer。不要 import 核心包 `dsh-invest`（核心已依赖本包，会成环）、不要 import 任何 provider、不要 import api 包里的 HTTP/SSE 客户端、不要读 session 文件或落任何存储。
 - `ExecutorSessionView` 是外部事实，本包只读不造；跨组件的 UI 状态只住 `src/state.ts` 的纯 reducer。组件里的 `useState` 只允许视觉态：菜单开合、`ChatView.visibleCount` / `RecordsView` 的分页窗口、`SessionShell` 的订单/成交筛选草稿与 `ticketSeed`。
 - 这里不写日志、不发请求、不抛业务错误给调用方：ticket 造不出来就降级成 prompt（`src/views.tsx` 的 `buildDockViews`）。
-- ticket / 持仓卡 / 挂单卡先按 `dsh-invest-executor-ui` 的 `resolveExecutorUi(pluginId, kind)` 解析 provider 注册的组件；没有注册时回退 `Ticket` / `positionCard` / 通用订单行。插件的唯一出口是 intent（ticket 的 `submit({actionName,args})`、持仓的 close/protect、挂单的 cancel），`ActionCall` 的 actionId/actor/target 与提交仍由本包 `views.tsx` 构造。插件卡片必须保留通用卡片的 `data-*` 钩子。
+- ticket / 持仓卡 / 挂单卡先按 `dsh-invest-executor-ui` 的 `resolveExecutorUi(pluginId, kind)` 解析 provider 注册的组件；没有注册时回退 `Ticket` / `positionCard` / 通用订单行。插件的唯一出口是 intent（ticket 的 `submit({actionName,args})`、持仓的 close/protect、挂单的 cancel），`ActionCall` 的 actionId/actor/target 与提交仍由本包 `views.tsx` 构造。插件卡片必须保留通用卡片的 `data-*` 钩子。成交历史没有 provider 切面：`RecordsView` 直接用 `dsh-invest-executor-ui` 的 `FillCardFrame` 画共享成交回单，只有执行器/账户缺席时才回退通用紧凑行。
 
 ## 不变量
 
