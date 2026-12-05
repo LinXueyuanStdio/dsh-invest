@@ -16,7 +16,23 @@ import {
 import { normalizeVenueClock } from '../../shared/venue-clock.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { VenueManifest } from '../../shared/invest/manifest.ts';
-import { projectVenueInfo } from '../../shared/invest/projection.ts';
+import { projectVenueInfo, type VenueCaps } from '../../shared/invest/projection.ts';
+
+/**
+ * wire 上不带 `lake` 切面。
+ *
+ * 它的 `calendars` 是 host 侧路由用的：按市场整份节假日表，同市场的每个 venue
+ * 各带一份，单条可以到几十 KB。浏览器侧没有任何消费者读 `caps.lake`（图表只用
+ * `caps.history` 的存在性与 `caps.stream.channels`），实测它占了 `/sources` 体积
+ * 的八成。需要 lake 能力的 host 代码直接读 `projectVenueInfo(manifest).caps`。
+ * @param caps - manifest 的能力投影。
+ * @returns 去掉 `lake` 的副本。
+ */
+function wireCapsOf(caps: VenueCaps): VenueCaps {
+  const wire: Record<string, unknown> = { ...caps };
+  delete wire['lake'];
+  return wire as VenueCaps;
+}
 
 /**
  * `Venue` → 可过 wire 的元数据。
@@ -75,8 +91,11 @@ export function sourceInfoOf(
   hasStream: boolean,
 ): PluginSourceInfo {
   const icon = sanitizePluginIcon(manifest.icon);
-  // `projectVenueInfo` 的 caps 已是纯数据（stream 不含 connKey），可直接过 wire。
-  const caps: ProviderVenueCaps | undefined = venue === undefined ? undefined : projectVenueInfo(manifest).caps;
+  // `projectVenueInfo` 的 caps 已是纯数据（stream 不含 connKey），可直接过 wire；
+  // 但 `lake` 只服务 host 路由，不上 wire（见 {@link wireCapsOf}）。
+  const caps: ProviderVenueCaps | undefined = venue === undefined
+    ? undefined
+    : wireCapsOf(projectVenueInfo(manifest).caps);
   return {
     id: manifest.id,
     label: { ...manifest.display },

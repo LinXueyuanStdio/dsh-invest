@@ -72,6 +72,9 @@ export interface ProviderVenueInfo {
   /**
    * manifest 的能力投影：Router、设置页、图表选择器共用同一份判据。
    * 缺省（旧宿主）时客户端按 `markets`/`timeframes` 的粗字段降级。
+   *
+   * wire 上不含 `lake` 切面：它的 `calendars` 是 host 路由用的（同市场的 venue
+   * 会各带一份整表），浏览器侧没有消费者。
    */
   readonly caps?: ProviderVenueCaps;
 }

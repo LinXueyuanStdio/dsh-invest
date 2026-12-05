@@ -15,7 +15,6 @@ export {
   peekSources,
   resetSourcesStore,
   SOURCES_STORAGE_KEY as INVEST_SOURCES_STORAGE_KEY,
-  subscribeSources,
 } from '../../../../dsh-invest/src/client/sources-store.ts';
 export type {
   InvestSourceInfo,

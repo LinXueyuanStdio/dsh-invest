@@ -132,4 +132,32 @@ describe('caps 的 wire 投影', () => {
     expect(JSON.stringify(round)).toBe(JSON.stringify(info));
     expect(JSON.stringify(round)).not.toContain('connKey');
   });
+
+  it('`lake` 切面不上 wire：日历只服务 host 路由', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      facets: {
+        ...base.facets,
+        lake: {
+          caps: {
+            markets: ['etf'],
+            kinds: ['trade'],
+            weightPerMinute: 60,
+            calendars: {
+              etf: {
+                timezone: 'Asia/Shanghai',
+                sessions: [{ open: '09:30', close: '15:00' }],
+                holidays: ['2026-01-01'],
+              },
+            },
+          },
+          create: () => [],
+        },
+      },
+    });
+    const info = sourceInfoOf(manifest, projectVenue(manifest), false);
+    // 其余切面照常过 wire，`lake` 连键都不出现。
+    expect(Object.hasOwn(info.venue!.caps!, 'history')).toBe(true);
+    expect(Object.hasOwn(info.venue!.caps!, 'lake')).toBe(false);
+  });
 });

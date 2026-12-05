@@ -1238,10 +1238,8 @@ export { SymbolSearchPanel } from './components/symbol-search-panel.tsx';
 export {
   loadSources,
   peekSources,
-  projectSourceInfo,
   resetSourcesStore,
   SOURCES_STORAGE_KEY as INVEST_SOURCES_STORAGE_KEY,
-  subscribeSources,
   type InvestSourceInfo,
   type SourcesLoad,
 } from './sources-store.ts';
