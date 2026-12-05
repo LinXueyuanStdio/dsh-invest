@@ -243,6 +243,9 @@ export async function handleBarsRoute(
           ...(one.market === undefined ? {} : { market: one.market }),
           ...(one.description === undefined ? {} : { description: one.description }),
           ...(one.type === undefined ? {} : { type: one.type }),
+          // 基础/计价资产来自目录行；带上它，客户端就不必从描述/后缀里推。
+          ...(one.base === undefined ? {} : { base: one.base }),
+          ...(one.quote === undefined ? {} : { quote: one.quote }),
           ...(one.price === undefined ? {} : { price: one.price }),
           ...(one.eventId === undefined ? {} : { eventId: one.eventId }),
           ...(one.eventTitle === undefined ? {} : { eventTitle: one.eventTitle }),

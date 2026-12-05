@@ -461,6 +461,23 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     });
   });
 
+  it('getSymbolInfo：结构化 base/quote 优先于描述里的写法', async () => {
+    const { fetchImpl } = stubFetch({
+      // 描述故意写成不含分隔符的写法：只有结构化字段能给出正确的 base/quote。
+      body: { ticker: 'BTCUSDT', description: 'WRONG DESCRIPTION', base: 'BTC', quote: 'USDT' },
+    });
+    const info = await createHostProvider('symbol-base-test', fetchImpl).getSymbolInfo!('BTCUSDT');
+    expect(info).toMatchObject({ basecurrency: 'BTC', currency: 'USDT' });
+  });
+
+  it('getSymbolInfo：没有结构化字段时仍从描述/ticker 兜底', async () => {
+    const { fetchImpl } = stubFetch({
+      body: { ticker: 'ETHBTC', description: 'ETH / BTC' },
+    });
+    const info = await createHostProvider('symbol-fallback-test', fetchImpl).getSymbolInfo!('ETHBTC');
+    expect(info).toMatchObject({ basecurrency: 'ETH', currency: 'BTC' });
+  });
+
   it('getSymbolInfo:按 venue 声明的市场键拆 ticker，市场显式随请求传', async () => {
     registerHostVenue({
       id: 'tencent-qualified-test',
