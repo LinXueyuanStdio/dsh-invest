@@ -158,7 +158,7 @@ export async function handleTradingRoute(
         /** 中文兜底文案（日志/CLI/旧客户端都读它）。 */
         readonly message: string;
         /** 锁在谁手里；界面按当前语言自己组织句子时用它。 */
-        readonly owner?: { readonly host: string; readonly pid: number };
+        readonly owner?: { readonly host: string; readonly pid: number; readonly local?: boolean };
         readonly reason?: 'no-owner' | 'no-endpoint' | 'remote' | 'release-failed' | 'link-failed';
         readonly detail?: string;
       }

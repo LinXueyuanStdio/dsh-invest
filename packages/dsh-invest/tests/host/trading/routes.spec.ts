@@ -937,14 +937,14 @@ describe('实盘会话路由', () => {
         ok: false,
         code: 'live-session-locked',
         message: '兜底',
-        owner: { host: 'other-host', pid: 42 },
+        owner: { host: 'other-host', pid: 42, local: true },
       }),
     });
     expect(locked.status).toBe(409);
     expect(locked.body).toEqual({
       code: 'live-session-locked',
       message: '兜底',
-      owner: { host: 'other-host', pid: 42 },
+      owner: { host: 'other-host', pid: 42, local: true },
     });
 
     const failed = await call('/trading/live-session', {
@@ -954,7 +954,7 @@ describe('实盘会话路由', () => {
         ok: false,
         code: 'live-session-takeover-unavailable',
         message: '锁已释放,但本进程没能拿到它',
-        owner: { host: 'other-host', pid: 42 },
+        owner: { host: 'other-host', pid: 42, local: true },
         reason: 'link-failed',
         detail: 'duplicate: session is locked by other-host:42',
       }),
@@ -963,7 +963,7 @@ describe('实盘会话路由', () => {
     expect(failed.body).toEqual({
       code: 'live-session-takeover-unavailable',
       message: '锁已释放,但本进程没能拿到它',
-      owner: { host: 'other-host', pid: 42 },
+      owner: { host: 'other-host', pid: 42, local: true },
       reason: 'link-failed',
       detail: 'duplicate: session is locked by other-host:42',
     });

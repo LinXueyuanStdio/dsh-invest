@@ -1152,7 +1152,7 @@ export interface InvestHandlerExtras {
       readonly ok: false;
       readonly code: string;
       readonly message: string;
-      readonly owner?: { readonly host: string; readonly pid: number };
+      readonly owner?: { readonly host: string; readonly pid: number; readonly local?: boolean };
       readonly reason?: 'no-owner' | 'no-endpoint' | 'remote' | 'release-failed' | 'link-failed';
       readonly detail?: string;
     }
@@ -4789,7 +4789,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       readonly ok: false;
       readonly code: string;
       readonly message: string;
-      readonly owner?: { readonly host: string; readonly pid: number };
+      readonly owner?: { readonly host: string; readonly pid: number; readonly local?: boolean };
       readonly reason?: 'no-owner' | 'no-endpoint' | 'remote' | 'release-failed' | 'link-failed';
       readonly detail?: string;
     }
@@ -4818,7 +4818,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-locked',
                 message: `实盘会话正被 ${ownerText} 持有；强制接管会让那个实例先断开它。`,
-                ...(owner === undefined ? {} : { owner }),
+                ...(owner === undefined ? {} : { owner: { ...owner, local: owner.host === hostname() } }),
               };
             }
             if (owner === undefined || owner.pid === process.pid) {
@@ -4826,7 +4826,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-takeover-unavailable',
                 message: `实盘会话被 ${ownerText} 持有，但读不到可请求释放的端点记录。`,
-                ...(owner === undefined ? {} : { owner }),
+                ...(owner === undefined ? {} : { owner: { ...owner, local: owner.host === hostname() } }),
                 reason: 'no-owner',
               };
             }
@@ -4835,7 +4835,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-takeover-unavailable',
                 message: `实盘会话被另一台机器（${ownerText}）持有，本机无法请求它释放。`,
-                owner,
+                owner: { ...owner, local: false },
                 reason: 'remote',
               };
             }
@@ -4846,7 +4846,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-takeover-unavailable',
                 message: `没能让 ${ownerText} 释放实盘会话；可以先关掉那个 DSH 实例再重试。`,
-                owner,
+                owner: { ...owner, local: true },
                 reason: released === 'no-endpoint' ? 'no-endpoint' : 'release-failed',
               };
             }
@@ -4859,7 +4859,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 ok: false,
                 code: 'live-session-takeover-unavailable',
                 message: `锁已释放，但本进程没能拿到它：${describeError(error)}`,
-                owner,
+                owner: { ...owner, local: true },
                 reason: 'link-failed',
                 detail: describeError(error),
               };

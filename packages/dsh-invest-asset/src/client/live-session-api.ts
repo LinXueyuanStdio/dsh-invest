@@ -19,6 +19,8 @@ export interface LiveSessionState {
 export interface LiveSessionOwner {
   readonly host: string;
   readonly pid: number;
+  /** 就在本机：只有本机实例才会被界面当作「可以强制接管」。 */
+  readonly local: boolean;
 }
 
 /**
@@ -121,7 +123,11 @@ export function createLiveSessionApi(options: {
           const validOwner = typeof owner === 'object' && owner !== null
             && typeof (owner as Record<string, unknown>)['host'] === 'string'
             && typeof (owner as Record<string, unknown>)['pid'] === 'number'
-            ? { host: (owner as Record<string, unknown>)['host'] as string, pid: (owner as Record<string, unknown>)['pid'] as number }
+            ? {
+              host: (owner as Record<string, unknown>)['host'] as string,
+              pid: (owner as Record<string, unknown>)['pid'] as number,
+              local: (owner as Record<string, unknown>)['local'] === true,
+            }
             : undefined;
           const reason = payload?.['reason'];
           return {

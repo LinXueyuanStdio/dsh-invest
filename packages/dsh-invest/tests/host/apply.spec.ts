@@ -737,7 +737,7 @@ describe('全局实盘会话', () => {
       expect(opened.statusCode).toBe(409);
       const body = JSON.parse(opened.body) as { code: string; owner?: { host: string; pid: number } };
       expect(body.code).toBe('live-session-locked');
-      expect(body.owner).toEqual({ host: hostname(), pid: holder.pid });
+      expect(body.owner).toEqual({ host: hostname(), pid: holder.pid, local: true });
 
       // 端点记录缺席（它不是一个 DSH 宿主）时，强制接管只能如实失败。
       const forced = await callRoute(ctx.routes, '/trading/live-session', {}, {
@@ -748,7 +748,7 @@ describe('全局实盘会话', () => {
       expect(JSON.parse(forced.body)).toMatchObject({
         code: 'live-session-takeover-unavailable',
         reason: 'no-endpoint',
-        owner: { host: hostname(), pid: holder.pid },
+        owner: { host: hostname(), pid: holder.pid, local: true },
       });
     } finally {
       await holder.stop();

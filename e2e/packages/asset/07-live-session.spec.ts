@@ -36,7 +36,9 @@ test.describe('US-7 资产页实盘入口', () => {
     await expect(surface.getByTestId('asset-live-error')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: /重试|Retry/ })).toBeVisible();
 
-    // 截图要在状态稳定之后、关闭之前：要证明的是这只弹窗。
+    // 截图要在状态稳定之后、关闭之前：要证明的是这只弹窗。入场动画落定再拍，
+    // 否则卡片停在半透明的一帧上。
+    await page.waitForTimeout(250);
     await page.screenshot({ path: testInfo.outputPath('us7-live-dialog.png') });
 
     // 「关闭」收起说明后按钮仍可点。
@@ -76,7 +78,7 @@ test.describe('US-7 实盘被另一个实例持有', () => {
         body: JSON.stringify({
           code: 'live-session-locked',
           message: '服务端中文兜底（界面应自己组织句子）。',
-          owner: { host: 'other-host', pid: 123 },
+          owner: { host: 'this-host', pid: 123, local: true },
         }),
       });
     });
@@ -85,10 +87,14 @@ test.describe('US-7 实盘被另一个实例持有', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog).toContainText(/强制接管|Take over/);
-    // 正文跟着语言走：E2E 默认英文，不显示服务端那句中文兜底。
-    await expect(dialog).toContainText(/The live session is held by other-host:123|实盘会话正被 other-host:123 持有/);
+    // 先说明情况（含 pid），再说明接管会做什么；E2E 默认英文，不显示中文兜底。
+    await expect(dialog).toContainText(/process 123|进程 123/);
+    await expect(dialog).toContainText(/Another DSH instance|另一个 DSH 实例/);
+    await expect(dialog).toContainText(/If that instance is no longer in use|如果那个实例已经不用了/);
     await expect(dialog).not.toContainText('服务端中文兜底');
     await expect(dialog.getByRole('button', { name: /强制接管|Take over/ })).toBeVisible();
+    // 入场动画落定再拍，否则卡片停在半透明的一帧上。
+    await page.waitForTimeout(250);
     await page.screenshot({ path: testInfo.outputPath('us7-live-force-dialog.png') });
 
     await dialog.getByRole('button', { name: /强制接管|Take over/ }).click();
