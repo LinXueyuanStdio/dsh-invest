@@ -1,0 +1,71 @@
+import { createElement, type ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ChatView } from '../src/ChatView.tsx';
+import { createConversationController } from '../src/conversation-core/index.ts';
+import { translatorFor } from '../src/i18n.ts';
+import { SESSION_UI_CSS } from '../src/styles.ts';
+import { sessionView } from './helpers.ts';
+import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+
+export type ChatCaseId = 'main' | 'risk' | 'rejected' | 'approval' | 'reconcile' | 'stop' | 'external' | 'agent' | 'agentOffline' | 'failed';
+
+export interface ChatCase {
+  readonly id: ChatCaseId;
+  readonly label: string;
+  readonly view: ExecutorSessionView;
+  readonly expectKind?: string;
+  readonly expectText: readonly string[];
+}
+
+const base = sessionView();
+const at = Date.now() - 60_000;
+const approval = base.approvals[0]!;
+const ended = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: at, endSeq: 9, status: 'closed' as const };
+const open = { turn: 2, anchorSeq: 10, turnSeq: 11, tickSeq: 10, time: at + 10_000, status: 'open' as const };
+const event = (seq: number, type: string, data: Record<string, unknown>, time = at + seq * 1_000) => ({ seq, time, type, data });
+const start = (turn: number, time = at) => event(2, 'cycle/start', { cycleId: `cy_${turn}`, stimulus: { cause: 'schedule' } }, time);
+const end = (turn: number, time = at + 8_000) => event(9, 'cycle/end', { cycleId: `cy_${turn}`, reason: 'completed' }, time);
+const action = event(3, 'action/call', {
+  actionId: 'act-2', name: 'order.place', actor: 'human', admission: 'next-step',
+  target: { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a3' },
+  args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' },
+});
+const request = event(4, 'approval/request', { approvalId: 'ap-1', actionId: 'act-2', policyId: 'human-approval', dueAt: at + 300_000 });
+const order = event(5, 'order/ack', { clientOrderId: 'c-1', orderId: 'o-1', executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', instrument: '0700.HK', side: 'buy', qty: '100', price: '380.20', status: 'ack' });
+const fill = event(6, 'fill/fill', { fillId: 'f-1', orderId: 'o-1', executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', instrument: '0700.HK', qty: '100', price: '380.20', fee: '5.09', source: 'session' });
+const normalTurn = [start(1), action, request, order, fill, end(1)];
+
+function view(overrides: Partial<ExecutorSessionView>): ExecutorSessionView {
+  return { ...base, turns: [ended], activity: normalTurn, ...overrides };
+}
+
+const rejected = { ...approval, outcome: 'rejected' as const, decidedBy: 'human' };
+const drift = event(7, 'reconcile/drift', { field: 'qty', local: '1.20', venue: '0.80', executorId: 'live:longbridge:stock', accountId: 'a3' });
+const risk = event(8, 'risk/kill-switch', { latched: true, reason: '日内回撤超过上限' });
+const stopped = event(9, 'session/stopped', { reason: 'user' });
+const failed = event(9, 'session/failed', { code: 'executor-crashed', reason: 'executor crashed' });
+const delivered = event(7, 'inject/delivered', { injectionId: 'inj-1', subscriptionId: 'sub-1', agentSessionId: 'agent-1', agentSeq: 4, source: { kind: 'reconcile', key: 'drift-1' }, messageId: 'm-1', digest: 'd', text: '请核对' });
+const injectFailed = event(7, 'inject/failed', { injectionId: 'inj-1', subscriptionId: 'sub-1', agentSessionId: 'agent-1', reason: 'agent offline', source: { kind: 'reconcile', key: 'drift-1' }, messageId: 'm-1', digest: 'd', text: '请核对' });
+
+export const CHAT_CASES: readonly ChatCase[] = [
+  { id: 'main', label: '主路径', view: view({ status: 'running', turns: [ended, open], activity: [...normalTurn, event(10, 'cycle/start', { cycleId: 'cy_2', stimulus: { cause: 'schedule' } }, at + 10_000)] }), expectKind: 'approval', expectText: ['执行会话已启动', '待审批', '已受理'] },
+  { id: 'risk', label: '风控拦截', view: view({ approvals: [], activity: [start(1), risk, end(1, at + 8_000)] }), expectKind: 'system', expectText: ['风控', '日内回撤'] },
+  { id: 'rejected', label: '审批拒绝', view: view({ approvals: [rejected] }), expectKind: 'approval', expectText: ['已拒绝', '0700.HK'] },
+  { id: 'approval', label: '待审批', view: view({ approvals: [approval] }), expectKind: 'approval', expectText: ['待审批', '去底部审批'] },
+  { id: 'reconcile', label: '对账差异', view: view({ approvals: [], activity: [start(1), drift, end(1)] }), expectKind: 'reconcile', expectText: ['对账', '1.20', '0.80'] },
+  { id: 'stop', label: '会话停止', view: view({ status: 'stopped', approvals: [], activity: [start(1), stopped, end(1)] }), expectText: ['已停止', '执行会话已停止'] },
+  { id: 'external', label: '外部成交', view: view({ approvals: [], activity: [start(1), { ...fill, data: { ...fill.data, source: 'external' } }, end(1)] }), expectKind: 'venue', expectText: ['已成交', '0700.HK'] },
+  { id: 'agent', label: 'Agent 已接管', view: view({ approvals: [], activity: [start(1), delivered, end(1)] }), expectKind: 'agent', expectText: ['Agent', '已送达'] },
+  { id: 'agentOffline', label: 'Agent 离线', view: view({ approvals: [], activity: [start(1), injectFailed, end(1)] }), expectKind: 'agent', expectText: ['Agent', '投递失败'] },
+  { id: 'failed', label: '执行失败', view: view({ status: 'failed', approvals: [], activity: [start(1), failed] }), expectKind: 'system', expectText: ['失败', '执行会话失败'] },
+];
+
+export function renderCaseDocument(testCase: ChatCase): string {
+  const t = translatorFor('zh');
+  const conversation = createConversationController(testCase.view.activity ?? [], testCase.view.turns ?? []).snapshot();
+  const rendered = renderToStaticMarkup(createElement('div', {
+    className: 'dsh-invest-executor-session',
+    style: { width: 760, height: 760, overflow: 'hidden', background: 'var(--ex-bg)', padding: 12 },
+  }, createElement(ChatView, { view: testCase.view, mode: 'detailed', onMode: () => {}, t, conversation, onFocusApproval: () => {} })));
+  return `<!doctype html><html lang="zh" data-theme="light"><head><meta charset="utf-8"><style>:root{--dsw-alias-bg-base:#e9eef5;--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#f3f7fb;--dsw-alias-bg-layer-3:#e8eff7;--dsw-alias-border-l2:#e1e9f2;--dsw-alias-border-l3:#cbd8e6;--dsw-alias-label-primary:#0f1720;--dsw-alias-label-secondary:#526274;--dsw-alias-label-tertiary:#7c8b9c;--dsw-alias-state-success-primary:#4dcd5e;--dsw-alias-state-error-primary:#e5534b;--dsw-alias-state-warn-primary:#e8a33a;--dsw-alias-state-business-primary:#3390ec;}${SESSION_UI_CSS}\nhtml,body{margin:0;background:#e9eef5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}</style></head><body>${rendered}</body></html>`;
+}
