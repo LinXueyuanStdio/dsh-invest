@@ -34,6 +34,13 @@ pnpm add dsh-invest-provider-sse
 | 周期 | `D / W / M`（上游只有日线，周/月由本包从日线聚合） |
 | 目录 | `commonQuery.do` 的「ETF 基金列表」，一页 100 条，串行读完 |
 | 复权 | 不复权（上游没有复权参数，按原始成交价返回） |
+| dataset | `sse:etf-shares`（ETF 份额）；`sse:e-interaction`（上证 e 互动）；`sse:margin-trading`（两融明细） |
+
+`sse:margin-trading` 按交易日取上交所全市场两融明细：`date`（缺省从北京时间今天往回
+找 5 天）、`ticker`（只看一只）、`limit`（1–100，缺省 50）。全市场视图按**融资余额降序**
+截断，载荷里的 `total` 是上游自报的全市场行数（未截断）。服务端把单页压到 2000 行，
+本包按 `pageHelp.total` 翻页并核对总数。**融券余额金额**（`rqylje`）上交所经常不披露，
+这时是 `null` 而不是 0；非交易日回 `total = 0`，折 `not-covered` 后继续往回找。
 
 **没有分钟线**。上游 `dayk` 只提供日线，所以本包不声明 `1 / 5 / 15 / 30 / 60`：
 声明了却拿不到，界面上就是一条「支持但永远空」的周期。请求这些周期会被核心折成

@@ -148,7 +148,7 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 | 1 行情 | 腾讯日周月 + 1~240m + 五档；东财 10 份 venue；交易所 ETF 日线；TuShare 沪深京；`tdx:daily-package` 全市场单日；`sse/szse:etf-shares`；`sina:adjust-factor` 复权因子；港美各源 | 当日分笔 tape（只有 `stream.trades` 实时）；港美分红 |
 | 2 研报 | 东财 `stock-research`（含一致预期 EPS）+ `industry-research` + `research.download_pdf` 动作 | 新浪研报列表（第二来源）；NL 检索（iwencai，负清单） |
 | 3 信号 | 东财 `hot-sectors`（含板块主力净流入）/`hotspots`（行业/概念）/`board-members`/`stock-sectors`/`capital-flow`；同花顺 `hot-list`/`hot-reason`/`limit-up`/`northbound`；`hkex:northbound`/`southbound`（官方日度口径）；TuShare `top-list`（龙虎榜）；东财 `stock-ownership.dragonTiger` | 分钟级资金流；板块资金流的历史序列 |
-| 4 资金面 | 东财 `stock-fund-flow`（120 日）/`stock-ownership`/`chip-distribution`（本地推演）；`sse/szse:etf-shares`；TuShare；理杏仁 | 超过 120 日的资金流序列（上游不给） |
+| 4 资金面 | 东财 `stock-fund-flow`（120 日）/`stock-ownership`/`chip-distribution`（本地推演）；`sse:margin-trading`（官方两融）；`sse/szse:etf-shares`；TuShare；理杏仁 | 超过 120 日的资金流序列（上游不给）；深交所官方两融 |
 | 5 新闻 | 东财 `headlines`/`flash`；CoinDesk / The Block（加密 RSS） | 财联社、华尔街见闻快讯、新闻联播（第三方/正文页，暂不做） |
 | 6 基础 | 东财 F10、`st-risk`；理杏仁；TuShare；`sws:industry-history` 行业变迁史 | A 股退市日（只有理杏仁基金）；免费口径的估值历史（`tushare:daily-basic` 要 2000 积分） |
 | 7 公告 | 巨潮 `announcements`（含 PDF 直链）+ `cninfo:announcement-search` 全文检索；`sec`（美股 EDGAR）；理杏仁；东财 `data-center` | **港股公告**（四个港股包都没有 `announcements`） |

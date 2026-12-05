@@ -76,3 +76,62 @@ export interface EInteractionRow {
 export interface EInteractionPayload {
   readonly rows: readonly EInteractionRow[];
 }
+
+/**
+ * 上交所融资融券明细（按交易日全市场）。
+ *
+ * 与 ETF 份额同一个查询主机，但不是同一张表：这里一行一只标的，字段是
+ * 融资余额 / 融资买入 / 偿还与融券余量 / 卖出 / 偿还。**融券余额金额（`rqylje`）
+ * 上交所经常不披露**，因此它是 `null` 而不是 0。
+ */
+export const MARGIN_TRADING_DATASET = 'sse:margin-trading';
+
+/** 两融查询端点（与份额同一个主机）。 */
+export const MARGIN_BASE = 'https://query.sse.com.cn';
+
+/** 两融查询要的 Referer（不带时上游回非 JSON）。 */
+export const MARGIN_REFERER = 'https://www.sse.com.cn/';
+
+/** 两融明细一天只更新一次（收盘后）；6 小时足够。 */
+export const MARGIN_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/** 缺省往回找几个自然日：周末 + 一天假期用 5 天覆盖。 */
+export const MARGIN_LOOKBACK_DAYS = 5;
+
+/** 单页上限：服务端会把 5000 压到 2000（实测），所以按它的上限翻页。 */
+export const MARGIN_PAGE_SIZE = 2000;
+
+/** 返回行数下限 / 上限 / 缺省。 */
+export const MARGIN_LIMIT_MIN = 1;
+export const MARGIN_LIMIT_MAX = 100;
+export const MARGIN_LIMIT_DEFAULT = 50;
+
+/** 两融明细的一行；金额单位元、数量单位股/份。 */
+export interface MarginTradingRow {
+  /** 裸 6 位代码。 */
+  readonly code: string;
+  readonly name: string;
+  /** 融资余额（元）。 */
+  readonly marginBalance: number;
+  /** 融资买入额（元）。 */
+  readonly marginBuy?: number;
+  /** 融资偿还额（元）。 */
+  readonly marginRepay?: number;
+  /** 融券余量（股/份）。 */
+  readonly shortVolume?: number;
+  /** 融券卖出量（股/份）。 */
+  readonly shortSellVolume?: number;
+  /** 融券偿还量（股/份）。 */
+  readonly shortRepayVolume?: number;
+  /** 融券余额（元）；上交所不披露时为 null。 */
+  readonly shortBalance: number | null;
+}
+
+/** `sse:margin-trading` 的载荷。 */
+export interface MarginTradingPayload {
+  /** 实际数据的交易日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 上游自报的当日总行数（全市场，未截断）。 */
+  readonly total: number;
+  readonly rows: readonly MarginTradingRow[];
+}

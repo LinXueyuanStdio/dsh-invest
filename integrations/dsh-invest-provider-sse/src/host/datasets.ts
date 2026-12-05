@@ -26,6 +26,17 @@ import {
   INTERACTION_LIMIT_MIN,
   INTERACTION_MIN_INTERVAL_MS,
   INTERACTION_REFERER,
+  MARGIN_BASE,
+  MARGIN_LIMIT_DEFAULT,
+  MARGIN_LIMIT_MAX,
+  MARGIN_LIMIT_MIN,
+  MARGIN_LOOKBACK_DAYS,
+  MARGIN_MIN_INTERVAL_MS,
+  MARGIN_PAGE_SIZE,
+  MARGIN_REFERER,
+  MARGIN_TRADING_DATASET,
+  type MarginTradingPayload,
+  type MarginTradingRow,
   SHARES_BASE,
   SHARES_MIN_INTERVAL_MS,
   SHARES_REFERER,
@@ -333,6 +344,146 @@ function classifyDatasetError(error: unknown): 'rate-limited' | 'not-covered' | 
   return undefined;
 }
 
+/** 两融的 `limit`：与 e 互动的上下界不同，单独解。 */
+function marginLimitOf(value: unknown): number {
+  if (value === undefined) return MARGIN_LIMIT_DEFAULT;
+  if (typeof value !== 'number' || !Number.isInteger(value)
+    || value < MARGIN_LIMIT_MIN || value > MARGIN_LIMIT_MAX) {
+    throw failed('bad-args', `limit 必须是 ${MARGIN_LIMIT_MIN}–${MARGIN_LIMIT_MAX} 的整数。`);
+  }
+  return value;
+}
+
+/** 某交易日某一页的两融明细 URL。 */
+export function marginUrl(date: string, page: number): string {
+  const params = new URLSearchParams({
+    isPagination: 'true',
+    tabType: 'mxtype',
+    detailsDate: date.replaceAll('-', ''),
+    'pageHelp.pageSize': String(MARGIN_PAGE_SIZE),
+    'pageHelp.pageNo': String(page),
+    'pageHelp.beginPage': '1',
+    'pageHelp.cacheSize': '1',
+    'pageHelp.endPage': '1',
+  });
+  return `${MARGIN_BASE}/marketdata/tradedata/queryMargin.do?${params.toString()}`;
+}
+
+/** 数值字段：null / 空串是缺失，不是 0。 */
+function marginNum(value: unknown, what: string): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(parsed)) {
+    throw failed('upstream-error', `上交所两融的 ${what} 不是数字：${String(value)}`);
+  }
+  return parsed;
+}
+
+/**
+ * 解析一页两融明细。
+ *
+ * `pageHelp.data` 才是行数组；每行的 `opDate` 必须等于请求日 —— 上游对非交易日回
+ * `total = 0`，对错了日期回的是另一天的表，两种都不能混。
+ * @param body - 响应体。
+ * @param date - 请求的交易日。
+ * @param page - 页码（诊断用）。
+ * @returns 总行数与这一页的行。
+ */
+export function parseMarginPage(
+  body: unknown,
+  date: string,
+  page: number,
+): { readonly total: number; readonly rows: readonly MarginTradingRow[] } {
+  const pageHelp = recordOf(recordOf(body)?.['pageHelp']);
+  const data = pageHelp?.['data'];
+  const total = pageHelp?.['total'];
+  if (!Array.isArray(data) || typeof total !== 'number' || !Number.isInteger(total) || total < 0) {
+    throw failed('upstream-error', `上交所两融第 ${page} 页的 pageHelp 不完整。`);
+  }
+  const wanted = date.replaceAll('-', '');
+  const rows: MarginTradingRow[] = [];
+  for (const raw of data) {
+    const row = recordOf(raw);
+    if (row === undefined) throw failed('upstream-error', `上交所两融第 ${page} 页的行不是对象。`);
+    const opDate = typeof row['opDate'] === 'string' ? row['opDate'] : '';
+    if (opDate !== wanted) {
+      throw failed('upstream-error', `上交所两融请求 ${date}，却返回了 ${opDate || '空日期'} 的行。`);
+    }
+    const code = typeof row['stockCode'] === 'string' ? row['stockCode'].trim() : '';
+    const name = typeof row['securityAbbr'] === 'string' ? row['securityAbbr'].trim() : '';
+    if (!/^\d{6}$/u.test(code) || name === '') {
+      throw failed('upstream-error', `上交所两融第 ${page} 页的行缺 6 位代码或名称。`);
+    }
+    const balance = marginNum(row['rzye'], `${code} 的融资余额`);
+    if (balance === undefined) {
+      throw failed('upstream-error', `上交所两融 ${code} 缺融资余额。`);
+    }
+    const buy = marginNum(row['rzmre'], `${code} 的融资买入额`);
+    const repay = marginNum(row['rzche'], `${code} 的融资偿还额`);
+    const shortVolume = marginNum(row['rqyl'], `${code} 的融券余量`);
+    const shortSell = marginNum(row['rqmcl'], `${code} 的融券卖出量`);
+    const shortRepay = marginNum(row['rqchl'], `${code} 的融券偿还量`);
+    const shortBalance = marginNum(row['rqylje'], `${code} 的融券余额`);
+    rows.push({
+      code,
+      name,
+      marginBalance: balance,
+      ...(buy === undefined ? {} : { marginBuy: buy }),
+      ...(repay === undefined ? {} : { marginRepay: repay }),
+      ...(shortVolume === undefined ? {} : { shortVolume }),
+      ...(shortSell === undefined ? {} : { shortSellVolume: shortSell }),
+      ...(shortRepay === undefined ? {} : { shortRepayVolume: shortRepay }),
+      shortBalance: shortBalance ?? null,
+    });
+  }
+  return { total, rows };
+}
+
+/**
+ * 读一个交易日的整张表（服务端把单页压到 2000，要翻页）。
+ * @param ctx - 读取上下文。
+ * @param date - 交易日。
+ * @returns 全市场行；这一天没有数据时 undefined。
+ */
+async function readMarginTable(
+  ctx: DatasetReadContext,
+  date: string,
+): Promise<{ readonly total: number; readonly rows: readonly MarginTradingRow[] } | undefined> {
+  const first = await readMarginPage(ctx, date, 1);
+  if (first.total === 0) return undefined;
+  const rows = [...first.rows];
+  const pages = Math.ceil(first.total / MARGIN_PAGE_SIZE);
+  for (let page = 2; page <= pages; page += 1) {
+    const next = await readMarginPage(ctx, date, page);
+    if (next.total !== first.total) {
+      throw failed('upstream-error', `上交所两融翻页时总数从 ${first.total} 变成 ${next.total}。`);
+    }
+    rows.push(...next.rows);
+  }
+  if (rows.length !== first.total) {
+    throw failed('upstream-error', `上交所两融取到 ${rows.length} 行，自报 ${first.total} 行。`);
+  }
+  return { total: first.total, rows };
+}
+
+/** 读一页并做状态码分类。 */
+async function readMarginPage(
+  ctx: DatasetReadContext,
+  date: string,
+  page: number,
+): Promise<{ readonly total: number; readonly rows: readonly MarginTradingRow[] }> {
+  const response = await ctx.port.fetchJson(marginUrl(date, page), {
+    headers: { Referer: MARGIN_REFERER },
+  });
+  if (response.status === 429) {
+    throw failed('rate-limited', '上交所两融接口被限流（HTTP 429）。');
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw failed('upstream-error', `上交所两融接口返回 HTTP ${response.status}。`);
+  }
+  return parseMarginPage(response.body, date, page);
+}
+
 /**
  * 造两个 dataset 面。
  * @param options - 时钟可注入（测试）。
@@ -405,5 +556,51 @@ export function sseDatasets(options: { readonly now?: () => number } = {}): read
     },
   };
 
-  return [etfShares, interaction];
+  const margin: DatasetProvider = {
+    id: MARGIN_TRADING_DATASET,
+    title: { zh: '上交所融资融券', en: 'SSE margin trading' },
+    description: {
+      zh: '上交所融资融券明细（按交易日）：融资余额 / 买入 / 偿还，融券余量 / 卖出 / 偿还；全市场按融资余额降序取前 N',
+      en: 'SSE margin trading by date: financing balance/buy/repay and short volume/sell/repay; market view sorted by financing balance',
+    },
+    minIntervalMs: MARGIN_MIN_INTERVAL_MS,
+    cacheTtlMs: MARGIN_MIN_INTERVAL_MS,
+    params: {
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省从北京时间今天往回找 5 天' },
+      ticker: { type: 'string', description: '只看这一只（6 位代码）' },
+      limit: {
+        type: 'integer',
+        minimum: MARGIN_LIMIT_MIN,
+        maximum: MARGIN_LIMIT_MAX,
+        description: `行数，缺省 ${MARGIN_LIMIT_DEFAULT}（按融资余额降序）`,
+      },
+    },
+    classifyError: classifyDatasetError,
+    async read(ctx: DatasetReadContext): Promise<MarginTradingPayload> {
+      const rawTicker = ctx.params['ticker'];
+      const ticker = typeof rawTicker === 'string' ? rawTicker.trim() : '';
+      if (ticker !== '' && !/^\d{6}$/u.test(ticker)) {
+        throw failed('bad-args', 'ticker 必须是 6 位代码。');
+      }
+      const limit = marginLimitOf(ctx.params['limit']);
+      const asked = dateParamOf(ctx.params['date']);
+      const candidates = asked === undefined
+        ? Array.from({ length: MARGIN_LOOKBACK_DAYS + 1 }, (_, back) => shiftDay(shanghaiToday(now()), -back))
+        : [asked];
+      for (const date of candidates) {
+        const all = await readMarginTable(ctx, date);
+        if (all === undefined) continue;
+        const matched = ticker === '' ? all.rows : all.rows.filter((one) => one.code === ticker);
+        const sorted = ticker === ''
+          ? [...matched].sort((left, right) => right.marginBalance - left.marginBalance)
+          : matched;
+        return { date, total: all.total, rows: sorted.slice(0, limit) };
+      }
+      throw failed('not-covered', asked === undefined
+        ? `从北京时间今天往回 ${MARGIN_LOOKBACK_DAYS} 天都没有上交所两融明细（连休，或尚未发布）。`
+        : `上交所 ${asked} 没有两融明细：非交易日，或尚未发布。`);
+    },
+  };
+
+  return [etfShares, interaction, margin];
 }
