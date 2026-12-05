@@ -419,9 +419,7 @@ export const DICT_EN = {
 
   'executor.chat.session.created': 'Session created',  'executor.chat.day.today': 'Today',
   'executor.chat.intro.title': 'Executor session started',
-  'executor.chat.intro.running': 'Running',
-  'executor.chat.intro.stopped': 'Stopped',
-  'executor.chat.intro.failed': 'Failed',
+  'executor.chat.intro.started': 'Started',
   'executor.chat.intro.counts': '{executors} executors · {accounts} accounts',
   'executor.chat.intro.tick': 'One tick every {seconds}s',
   'executor.chat.intro.schedule': 'Advancing by {kind}',
