@@ -4717,8 +4717,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async submit(id, call) {
         const result = await (await executorApiFor(root, id)).submit(id, call);
-        // 写操作不该等到下一次定时 tick（默认 5 分钟）才执行；inject 按定义不唤醒 loop。
-        if (result.ok && shouldWakeOnSubmit(call.admission)) executorHostFor(root).wake(id);
+        /*
+         * 写操作不该等到下一次定时 tick（默认 5 分钟）才执行；inject 按定义不唤醒 loop。
+         *
+         * 唤醒必须走**这条会话所在的栈**：`live` 会话的数据根是
+         * `~/.dsh/invest/live`，而 `executorHostFor(root)` 是工作区栈。拿错栈时
+         * wake 是 no-op，agent 的 submit 会一直排队，直到页面 resume 或下一次
+         * 自然 tick。
+         */
+        if (result.ok && shouldWakeOnSubmit(call.admission)) (await stackOf(id)).host.wake(id);
         return result;
       },
       async *eventStream(id, fromSeq) {

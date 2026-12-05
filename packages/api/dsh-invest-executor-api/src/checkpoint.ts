@@ -40,6 +40,14 @@ export interface ProjectionCheckpointState {
 
 export interface CheckpointFoldOptions {
   readonly purpose?: 'strategy' | 'live';
+  /**
+   * header 的出生名单。
+   *
+   * header 在事件之外，冷折（没有检查点）时折叠器看不到它；不给就会把
+   * 「创建时就带着 agent」的会话读成 `link.none`（live 会话正是这样创建的）。
+   * 之后由 `link/agent-closed` 事件覆盖。
+   */
+  readonly agents?: readonly string[];
 }
 
 /** header 的稳定摘要；不引 Node crypto，浏览器与 host 都能算。 */
@@ -72,7 +80,7 @@ export function checkpointStateOf(
   events: readonly ExecutorEvent[],
   options: CheckpointFoldOptions = {},
 ): ProjectionCheckpointState {
-  const base = emptyCheckpointState(projectExecutorSession([]));
+  const base = emptyCheckpointState(projectExecutorSession([], { agents: options.agents }));
   return foldCheckpoint(base, events, options);
 }
 

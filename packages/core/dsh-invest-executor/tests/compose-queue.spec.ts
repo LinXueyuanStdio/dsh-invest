@@ -32,6 +32,18 @@ it('queues an executor call with a action/call and touches neither inbox of the 
   expect(actionCallOf(compose.inbox()[0]!)).toMatchObject({ actionId: 'a', name: 'order.place', target: E1 });
 });
 
+it('narrows the listing target before writing action/call', async () => {
+  const { compose, appended } = build();
+  /*
+   * 动作清单给模型的 target 带 pluginId/kindLabel/mode；agent 原样回传时格式层会
+   * 判它们未知键，整条提交以 invalid-event 落空。写入日志前收窄成最小形状。
+   */
+  const listing = { ...E1, pluginId: 'binance', kindLabel: 'perp', mode: 'paper' } as never;
+  await expect(compose.submit(call('order.place', listing, { actionId: 'a' }))).resolves.toEqual({ actionId: 'a', status: 'queued' });
+  expect(appended[0]).toMatchObject({ type: 'action/call', data: { target: E1 } });
+  expectValid(appended);
+});
+
 it('queues a compose call in the compose inbox and claims only that one', async () => {
   const { compose, executor } = build();
   await compose.submit(call('order.place', E1, { actionId: 'a' }));

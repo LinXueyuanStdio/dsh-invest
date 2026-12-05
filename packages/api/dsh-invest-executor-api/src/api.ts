@@ -303,7 +303,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       state = foldCheckpoint(savedState, events, { purpose: record.header.purpose });
     } else {
       events = await readRange(record, 0, lastSeq);
-      state = checkpointStateOf(events, { purpose: record.header.purpose });
+      state = checkpointStateOf(events, { purpose: record.header.purpose, agents: record.header.agents });
     }
     const resolvedLast = Math.max(lastSeq ?? 0, state.snapshot.asOfSeq);
     const entry: SessionReplay = {
@@ -400,7 +400,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       return chatBaselineOf(baselineStateOf(state), asOfSeq);
     }
     const prefix = await readRange(record, 0, asOfSeq);
-    return chatBaselineOf(baselineStateOf(checkpointStateOf(prefix, { purpose: record.header.purpose })), asOfSeq);
+    return chatBaselineOf(baselineStateOf(checkpointStateOf(prefix, { purpose: record.header.purpose, agents: record.header.agents })), asOfSeq);
   };
 
   return {
