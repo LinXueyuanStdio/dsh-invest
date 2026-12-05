@@ -306,3 +306,25 @@ grep -rn "parseInstrumentRef\|splitTickerMarket\|marketOfKey\|parseExecutorId" \
    两条都要求「同一实体的各市场代码」这份数据，属于目录侧的 `Instrument.listings`。
 2. 湖：`seriesId`（5 段）与 `instrumentKeyOf`（3 段）两套冒号身份；`parseSeriesId`
    兜底保留（`backfillSeriesIdentity` 只在打开旧库时跑一次）。
+
+### 第五轮进展
+
+跨源映射定案为「点开时按目录解析」（用户选的 A 案）：
+
+| 切片 | 内容 | 提交 |
+|---|---|---|
+| 目录解析 | `resolveSymbolListing(symbol)`：按目录搜索行的 ticker/base 归一比较，回答「这个符号落在哪个 venue/ticker」，指数/板块行排除 | `892189098` |
+| 打开标的 | `ctx.invest.openInstrument` 收到没有 venue 的符号时先解析再压页；解析不到发 `detail.resolveFailed` 通知（zh/en 文案） | `892189098` |
+| 首页榜 | `cryptoInstrumentOf` 只返回裸符号；`aShareInstrumentOf` 缺 `market` 时也只返回裸代码——两处都不再拼别家 venue 的 id | `892189098` |
+
+**门禁无白名单**：integration 包与子插件都不允许出现 `<instrumentId>.indexOf/split`，
+新增任何拆法直接失败。
+
+仍待处理（**最后一条，纯展示层**）：
+
+- `ChartInstrument.base/quote`：审计里它原本是给票据猜 base/quote 用的，票据改成
+  「按执行器清单归一匹配」后不再需要。剩下唯一的消费者是**展示**：
+  `host-provider.baseAssetOf` 从 `description`/ticker 的后缀推 `syminfo.basecurrency`
+  与图标 `{base}`。要彻底消掉这处形状推导，结构得从目录一路带出来：
+  `CatalogRow.base/quote`（已有）→ `SymbolRow` → `VenueSymbol`（`/symbols`）→
+  `ContributionSymbol` → `baseAssetOf` 优先用结构化字段。改的是展示链路，不动身份。
