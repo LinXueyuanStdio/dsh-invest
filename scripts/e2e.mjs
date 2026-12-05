@@ -615,6 +615,8 @@ async function main() {
       && (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') === '') {
       console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/integrations/dsh-invest-provider-longbridge 的故事会失败');
     }
+    // 自动化任务的故事要一条不依赖公网、必定命中的事件源；只有这个隔离 DSH 会注册它。
+    process.env.DSH_E2E_EVENT_SOURCE = '1';
     dsh = startDsh({ home, workspace, pnpmDir });
     const appUrl = await dsh.url;
     console.log(`\n[e2e] DSH: ${appUrl}`);

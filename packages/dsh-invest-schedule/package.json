@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-schedule",
-  "description": "DSH 插件:invest 的自动化任务 —— 宿主存储上的定时处理器(executor tick / 行情预警 / 复盘判定 / 事件提醒) | DSH plugin: scheduled handlers on the Host storage domain for the invest workbench.",
+  "description": "DSH 插件:invest 的自动化任务 —— 宿主存储上的定时处理器(事件提醒 event-alert,下游插件共用订阅面) | DSH plugin: scheduled handlers on the Host storage domain for the invest workbench.",
   "icon": "icon.svg",
   "version": "0.2.0",
   "type": "module",
@@ -93,6 +93,7 @@
     "zod": "4.6.6"
   },
   "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.2",
     "dsh-invest": "workspace:^",
     "dsh-invest-me": "workspace:^",
     "react": "^18.3.1",
@@ -107,6 +108,7 @@
     }
   },
   "devDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.4",
     "@types/node": "^22.20.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",

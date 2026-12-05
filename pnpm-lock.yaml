@@ -2179,6 +2179,9 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
     devDependencies:
+      '@deepseek-ai/schemastery':
+        specifier: ^3.18.4
+        version: 3.19.0
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5

@@ -12,6 +12,7 @@
 
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/constants.ts';
 import type { ScheduleHandlerInfo, ScheduleTaskView } from '../shared/schedule.ts';
+import type { EventSourceInfo } from '../shared/event-alert.ts';
 import type { DeclaredScheduleSummary } from '../shared/declared.ts';
 import { createScheduleApi, type ScheduleApi } from './api.ts';
 
@@ -20,6 +21,8 @@ export interface ScheduleSnapshot {
   readonly status: 'loading' | 'ready' | 'error';
   readonly tasks: readonly ScheduleTaskView[];
   readonly handlers: readonly ScheduleHandlerInfo[];
+  /** 事件提醒可用的源。 */
+  readonly sources: readonly EventSourceInfo[];
   /** 应用内置的周期任务。 */
   readonly declared: readonly DeclaredScheduleSummary[];
   /** 任务存储是否就绪；false 时任务区只显示说明。 */
@@ -34,6 +37,7 @@ const INITIAL: ScheduleSnapshot = {
   status: 'loading',
   tasks: [],
   handlers: [],
+  sources: [],
   declared: [],
   storage: true,
   revision: 0,
@@ -91,6 +95,7 @@ export class ScheduleStore {
             status: 'ready',
             tasks: result.value.tasks,
             handlers: result.value.handlers,
+            sources: result.value.sources ?? [],
             declared: result.value.declared,
             storage: result.value.storage !== false,
             revision: this.snapshot.revision + 1,

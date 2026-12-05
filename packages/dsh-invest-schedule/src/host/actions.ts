@@ -117,7 +117,7 @@ function describeGroup(registry: ActionRegistry, id: string, text: string): (() 
 
 export function registerScheduleActions(registry: ActionRegistry, service: ScheduleService): () => void {
   const disposers: Array<() => void> = [];
-  const hint = describeGroup(registry, 'me.schedule', '自动化任务:me.schedule.*;executor tick / 预警 / 复盘 / 事件;run 只跑一次。');
+  const hint = describeGroup(registry, 'me.schedule', '自动化任务:me.schedule.*;事件提醒(event-alert, payload = { spec }) 与下游注册的处理器;run 只跑一次。');
   if (hint !== undefined) disposers.push(hint);
   const add = (action: InvestAction): void => {
     disposers.push(registry.register(action));

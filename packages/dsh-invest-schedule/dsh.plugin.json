@@ -5,8 +5,8 @@
     "en": "Scheduled tasks"
   },
   "description": {
-    "zh": "投资侧的定时任务：executor tick、行情预警、复盘判定与事件提醒；需要 dsh-invest；可选。",
-    "en": "Invest-side scheduled tasks: executor ticks, market alerts, review judgements and event reminders; requires dsh-invest; optional."
+    "zh": "投资侧的定时任务：事件提醒（event-alert），下游插件共用订阅面；需要 dsh-invest；可选。",
+    "en": "Invest-side scheduled tasks: event alerts on a shared subscription plane; requires dsh-invest; optional."
   },
   "version": "0.1.0",
   "contributes": {}

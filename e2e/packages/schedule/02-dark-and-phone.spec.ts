@@ -28,7 +28,7 @@ test.describe('US-93 自动化任务:深色与窄屏', () => {
 
     const title = unique('Nightly review');
     await openEditor(page);
-    await saveTask(page, { title, expression: '10 22 * * 1-5', handler: 'review.judge' });
+    await saveTask(page, { title, query: '收盘异动', sources: ['e2e:fake'], keywords: '收盘' });
     await expect(page.locator('.dsh-invest-schedule-row[data-own="true"]', { hasText: title }))
       .toBeVisible({ timeout: 20_000 });
 

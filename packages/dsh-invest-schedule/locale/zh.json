@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "自动化任务",
-    "description": "投资侧的定时任务：executor tick、行情预警、复盘判定与事件提醒；需要 dsh-invest；可选。"
+    "description": "投资侧的定时任务：事件提醒（event-alert），下游插件共用订阅面；需要 dsh-invest；可选。"
   }
 }

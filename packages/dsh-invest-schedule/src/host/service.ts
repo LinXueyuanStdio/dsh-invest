@@ -29,6 +29,7 @@ import type { ScheduleDomain } from './domain.ts';
 import { firstFutureOccurrence, nextAfter, normalizeTiming, resolveOccurrence, TimingError } from './recurrence.ts';
 import {
   BUILTIN_HANDLERS,
+  RETIRED_HANDLERS,
   matchesFilter,
   matchesSearch,
   taskView,
@@ -43,6 +44,7 @@ import {
   type ScheduleTiming,
   type UpdateSchedulePatch,
 } from '../shared/schedule.ts';
+import type { EventHit } from '../shared/event-alert.ts';
 
 /** 任务同时只跑一个实例;单次执行上限。 */
 export const DEFAULT_TIMEOUT_MS = 60_000;
@@ -111,17 +113,25 @@ export interface ScheduleServiceOptions {
   readonly timers?: ScheduleTimers;
   /** 工作区是否仍存在;undefined 表示这个部署没有 workspace registry(fail open)。 */
   readonly isWorkspaceAvailable?: (workspace: string) => boolean | undefined;
-  /** 发出内置处理器的 Cordis 事件。 */
-  readonly emit?: (event: string, payload: unknown) => void;
   readonly warn?: (message: string) => void;
   readonly timeoutMs?: number;
   readonly maxFailures?: number;
   readonly backoffBaseMs?: number;
   readonly backoffMaxMs?: number;
   readonly runRetention?: number;
+  /** 每个任务保留的命中记录数。 */
+  readonly hitRetention?: number;
   readonly randomId?: () => string;
   /** core 的调度服务；缺席时任务只存储、不驱动。 */
   readonly scheduler?: InvestScheduleService;
+  /**
+   * 写入前校验 handler/payload;返回一句「哪个字段不对」或 undefined。
+   * 动作面与路由都靠它把坏参数折成 `bad-args` / `invalid-input`。
+   */
+  readonly validateTask?: (input: {
+    readonly handler: string;
+    readonly payload: Readonly<Record<string, unknown>>;
+  }) => string | undefined;
 }
 
 /** CAS 失败。变换在 domain 写链上抛它,内存与介质都不会变。 */
@@ -193,11 +203,13 @@ export class ScheduleService {
   private readonly timers: ScheduleTimers;
   private readonly tasks: KvTable<string, ScheduleTask>;
   private readonly runs: KvTable<string, ScheduleRun>;
+  private readonly hits: KvTable<string, EventHit>;
   private readonly timeoutMs: number;
   private readonly maxFailures: number;
   private readonly backoffBaseMs: number;
   private readonly backoffMaxMs: number;
   private readonly runRetention: number;
+  private readonly hitRetention: number;
   private readonly randomId: () => string;
   private readonly handlers = new Map<string, ScheduleHandler>();
   private readonly handlerTitles = new Map<string, string>();
@@ -217,25 +229,15 @@ export class ScheduleService {
     this.timers = options.timers ?? defaultTimers;
     this.tasks = options.domain.table('tasks');
     this.runs = options.domain.table('runs');
+    this.hits = options.domain.table('hits');
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.maxFailures = options.maxFailures ?? DEFAULT_MAX_FAILURES;
     this.backoffBaseMs = options.backoffBaseMs ?? DEFAULT_BACKOFF_BASE_MS;
     this.backoffMaxMs = options.backoffMaxMs ?? DEFAULT_BACKOFF_MAX_MS;
     this.runRetention = options.runRetention ?? DEFAULT_RUN_RETENTION;
+    this.hitRetention = options.hitRetention ?? 200;
     this.randomId = options.randomId ?? (() => randomUUID());
     this.scheduler = options.scheduler;
-    const emit = options.emit;
-    const events: Readonly<Record<string, string>> = {
-      'executor.tick': 'invest-schedule/tick',
-      'market.alert': 'invest-schedule/alert',
-      'review.judge': 'invest-schedule/review',
-      'event.remind': 'invest-schedule/remind',
-    };
-    for (const [id, event] of Object.entries(events)) {
-      this.registerHandler(id, (input) => {
-        emit?.(event, { task: input.task, occurrenceAt: input.occurrenceAt, trigger: input.trigger });
-      }, id);
-    }
   }
 
   /** 注册一个处理器。同名后注册的覆盖先注册的;返回撤销器。 */
@@ -293,6 +295,43 @@ export class ScheduleService {
       .sort((left, right) => right.startedAt.localeCompare(left.startedAt))
       .slice(0, Math.max(1, Math.min(limit, this.runRetention)));
     return { task: taskView(task), runs: all };
+  }
+
+  /** 读一个任务的命中记录(新到旧,最多保留 200 条)。 */
+  hitsOf(id: string, limit = this.hitRetention): readonly EventHit[] {
+    return [...this.hits.entries()]
+      .map(([, hit]) => hit)
+      .filter((hit) => hit.taskId === id)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .slice(0, Math.max(1, Math.min(limit, this.hitRetention)));
+  }
+
+  /** 写一条命中并裁剪到每任务上限。命中写失败只告警,不推翻整次运行。 */
+  async recordHit(hit: EventHit): Promise<void> {
+    try {
+      await this.hits.put(hit.id, hit);
+      await this.pruneHits(hit.taskId);
+    } catch (error) {
+      this.options.warn?.(`hit ${hit.id} was not saved: ${String(error)}`);
+    }
+  }
+
+  /**
+   * 只改 payload(事件提醒用来写 cursor 与去重窗口)。不动 timing/状态。
+   * @param id - 任务 id。
+   * @param patch - 合并进 payload 的字段。
+   */
+  async patchPayload(id: string, patch: Readonly<Record<string, unknown>>): Promise<void> {
+    const at = this.now();
+    try {
+      await this.tasks.update(id, (stored) => ({
+        ...stored,
+        payload: { ...stored.payload, ...patch },
+        updatedAt: nextUpdatedAt(stored.updatedAt, at),
+      }));
+    } catch (error) {
+      this.options.warn?.(`task ${id} payload was not saved: ${String(error)}`);
+    }
   }
 
   /** 接上 core 调度器；已启动时把现有任务全部登记为 define。 */
@@ -528,6 +567,11 @@ export class ScheduleService {
     if (!this.handlers.has(handler)) {
       return { ok: false, code: 'invalid-input', message: `handler ${handler} is not registered` };
     }
+    const payload = { ...(input.payload ?? {}) };
+    if (this.options.validateTask !== undefined) {
+      const problem = this.options.validateTask({ handler, payload });
+      if (problem !== undefined) return { ok: false, code: 'invalid-input', message: problem };
+    }
     const workspace = input.workspace?.trim();
     if (workspace !== undefined && (workspace === '' || !isAbsolute(workspace))) {
       return { ok: false, code: 'invalid-input', message: 'workspace must be an absolute path' };
@@ -553,7 +597,7 @@ export class ScheduleService {
       id: `task-${this.randomId()}`,
       title,
       handler,
-      payload: { ...(input.payload ?? {}) },
+      payload: { ...payload },
       ...(workspace === undefined ? {} : { workspace }),
       ...(sessionId === undefined ? {} : { sessionId }),
       timing,
@@ -592,6 +636,11 @@ export class ScheduleService {
     if (handler === '') return { ok: false, code: 'invalid-input', message: 'handler must not be empty' };
     if (patch.handler !== undefined && !this.handlers.has(handler)) {
       return { ok: false, code: 'invalid-input', message: `handler ${handler} is not registered` };
+    }
+    const nextPayload = { ...(patch.payload ?? current.payload) };
+    if (this.options.validateTask !== undefined) {
+      const problem = this.options.validateTask({ handler, payload: nextPayload });
+      if (problem !== undefined) return { ok: false, code: 'invalid-input', message: problem };
     }
     let workspace = current.workspace;
     if (patch.workspace !== undefined) {
@@ -644,7 +693,7 @@ export class ScheduleService {
           title,
           handler,
           workspace,
-          payload: { ...(patch.payload ?? stored.payload) },
+          payload: { ...nextPayload },
           timing,
           ...(patch.timing === undefined ? {} : { rule: patch.timing }),
           scheduledAt,
@@ -764,6 +813,16 @@ export class ScheduleService {
           this.options.warn?.(`runs cleanup failed for ${id}: ${String(error)}`);
         }
       }
+      const hitKeys = [...this.hits.entries()]
+        .filter(([, hit]) => hit.taskId === id)
+        .map(([key]) => key);
+      if (hitKeys.length > 0) {
+        try {
+          await this.hits.deleteMany(hitKeys);
+        } catch (error) {
+          this.options.warn?.(`hits cleanup failed for ${id}: ${String(error)}`);
+        }
+      }
       this.requestDrive();
       return { ok: true, value: { deleted } };
     } catch (error) {
@@ -797,8 +856,33 @@ export class ScheduleService {
     if (this.started || this.stopping) return;
     this.started = true;
     if (this.scheduler === undefined) this.options.warn?.('investSchedule 缺席：任务只存储不驱动');
+    void this.retireRetiredHandlers();
     for (const id of this.tasks.keys()) this.syncTask(id);
     this.startSweep();
+  }
+
+  /**
+   * 旧任务里的退役处理器：不注册、不改写，直接标成 `handler-missing` 停用。
+   * 只认已知的退役 id，避免把「插件稍后才注册的处理器」误停用。
+   */
+  private async retireRetiredHandlers(): Promise<void> {
+    const retired = new Set(RETIRED_HANDLERS);
+    const at = this.now();
+    for (const [id, task] of [...this.tasks.entries()]) {
+      if (!retired.has(task.handler) || task.status === 'disabled') continue;
+      try {
+        await this.tasks.update(id, (stored) => stored.status === 'disabled' ? stored : {
+          ...stored,
+          status: 'disabled',
+          disabledReason: 'handler-missing',
+          nextAttemptAt: undefined,
+          updatedAt: nextUpdatedAt(stored.updatedAt, at),
+        });
+        this.scheduler?.touch();
+      } catch (error) {
+        this.options.warn?.(`retired task ${id} could not be disabled: ${String(error)}`);
+      }
+    }
   }
 
   /** 停止:撤销 define、清 sweep。 */
@@ -917,6 +1001,22 @@ export class ScheduleService {
       await this.runs.deleteMany(keys);
     } catch (error) {
       this.options.warn?.(`run pruning failed for ${taskId}: ${String(error)}`);
+    }
+  }
+
+  /** 每个任务只保留最近 N 条命中记录。 */
+  private async pruneHits(taskId: string): Promise<void> {
+    const keys = [...this.hits.entries()]
+      .filter(([, hit]) => hit.taskId === taskId)
+      .map(([key, hit]) => ({ key, at: hit.createdAt }))
+      .sort((left, right) => right.at.localeCompare(left.at))
+      .slice(this.hitRetention)
+      .map((entry) => entry.key);
+    if (keys.length === 0) return;
+    try {
+      await this.hits.deleteMany(keys);
+    } catch (error) {
+      this.options.warn?.(`hit pruning failed for ${taskId}: ${String(error)}`);
     }
   }
 

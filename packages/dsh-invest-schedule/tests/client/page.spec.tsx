@@ -4,6 +4,7 @@ import type { ScheduleApi } from '../../src/client/api.ts';
 import { SchedulePage } from '../../src/client/components/schedule-page.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
+import { createHostPageSettings } from '../../src/client/settings.ts';
 import type { ScheduleTaskView } from '../../src/shared/schedule.ts';
 import { ACTIVE, DECLARED, PAUSED, fakeApi } from './fixtures.ts';
 import { flush, mount, settle } from './kit.ts';
@@ -12,20 +13,23 @@ function page(api: ScheduleApi) {
   const store = new ScheduleStore(api);
   const localeSource = createLocaleSource();
   const opened: string[] = [];
-  const seeds: Array<{ title: string; handler: string; expression: string } | null> = [];
+  const settings = createHostPageSettings();
+  const news: number[] = [];
   return {
     store,
     opened,
-    seeds,
+    settings,
+    news,
     element: createElement(SchedulePage, {
       params: {},
       back: () => undefined,
       t: (key: string) => key,
       store,
+      settings,
       localeSource,
       onOpenTask: (task) => { opened.push(`task:${task.id}`); },
       onOpenDeclared: (one) => { opened.push(`declared:${one.id}`); },
-      onNewTask: (seed) => { seeds.push(seed ?? null); },
+      onNewTask: () => { news.push(1); },
     }),
   };
 }
@@ -57,7 +61,7 @@ describe('自动化任务列表页', () => {
     const { api } = fakeApi([]);
     const storageDown: ScheduleApi = {
       ...api,
-      list: async () => ({ ok: true as const, value: { tasks: [], handlers: [], declared: [DECLARED], storage: false } }),
+      list: async () => ({ ok: true as const, value: { tasks: [], handlers: [], sources: [], declared: [DECLARED], storage: false } }),
     };
     const { store, element } = page(storageDown);
     await store.refresh();
@@ -100,8 +104,8 @@ describe('自动化任务列表页', () => {
     expect(text).toContain('Open check');
     expect(text).toContain('Active');
     expect(text).toContain('09:20');
-    expect(text).toContain('Show on the Host scheduled tasks page');
-    expect(text).toContain('Experimental');
+    expect(text).toContain('Allow host delivery');
+    expect(text).toContain('Global switch; when off, delivery=host subscriptions are rejected at creation.');
     const toggle = mounted.query('[role="switch"]');
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
     mounted.unmount();
@@ -150,22 +154,16 @@ describe('自动化任务列表页', () => {
     store.dispose();
   });
 
-  it('空态的三个推荐项带着初始规则进编辑器', async () => {
+  it('空态只说明怎么开始，新建按钮交给页面栈', async () => {
     const { api } = fakeApi([]);
-    const { store, element, seeds } = page(api);
+    const { store, element, news } = page(api);
     await store.refresh();
     const mounted = mount(element);
-    expect(mounted.text()).toContain('Pre-open check');
-    expect(mounted.text()).toContain('Close review');
-    expect(mounted.text()).toContain('Watchlist alert');
-    const use = mounted.query('[data-testid="schedule-recommendation-open"] button') as HTMLElement | null;
-    await flush(() => { use?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(mounted.text()).toContain('Create an event subscription');
+    const create = mounted.query('[data-testid="schedule-new"]') as HTMLElement | null;
+    await flush(() => { create?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
-    expect(seeds[0]).toEqual({
-      title: 'Pre-open check',
-      handler: 'executor.tick',
-      expression: '20 9 * * 1-5',
-    });
+    expect(news).toHaveLength(1);
     mounted.unmount();
     store.dispose();
   });

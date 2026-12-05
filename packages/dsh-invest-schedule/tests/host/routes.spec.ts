@@ -63,6 +63,7 @@ function makeService(clock: FakeClock): { service: ScheduleService; domain: Fake
       return () => `id-${String(++next)}`;
     })(),
   });
+  service.registerHandler('event-alert', () => {});
   service.start();
   return { service, domain };
 }
@@ -94,7 +95,7 @@ describe('HTTP 路由', () => {
     const created = response();
     await handleScheduleRoute(request('POST', `${base}/tasks`, {
       title: '每分钟检查',
-      handler: 'executor.tick',
+      handler: 'event-alert',
       workspace: '/tmp/ws',
       payload: {},
       timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
@@ -108,7 +109,7 @@ describe('HTTP 路由', () => {
     expect(list.status).toBe(200);
     const listBody = JSON.parse(list.body) as { value: { tasks: unknown[]; handlers: unknown[] } };
     expect(listBody.value.tasks).toHaveLength(1);
-    expect(listBody.value.handlers.length).toBeGreaterThanOrEqual(4);
+    expect(listBody.value.handlers.length).toBeGreaterThanOrEqual(1);
 
     const detail = response();
     await handleScheduleRoute(request('GET', `${base}/tasks/${createdBody.value.id}`), detail, deps);
@@ -128,7 +129,7 @@ describe('HTTP 路由', () => {
 
     const created = response();
     await handleScheduleRoute(request('POST', `${base}/tasks`, {
-      title: '全局', handler: 'executor.tick', payload: {}, timing,
+      title: '全局', handler: 'event-alert', payload: {}, timing,
     }), created, deps);
     expect(created.status).toBe(201);
     const body = JSON.parse(created.body) as { value: { id: string; workspace?: string } };
@@ -158,7 +159,7 @@ describe('HTTP 路由', () => {
     const daily = response();
     await handleScheduleRoute(request('POST', `${base}/tasks`, {
       title: '每天检查',
-      handler: 'executor.tick',
+      handler: 'event-alert',
       workspace: '/tmp/ws',
       timing: { kind: 'daily', time: '09:20', timeZone: 'Asia/Shanghai' },
     }), daily, deps);
@@ -170,7 +171,7 @@ describe('HTTP 路由', () => {
     const every = response();
     await handleScheduleRoute(request('POST', `${base}/tasks`, {
       title: '每五分钟',
-      handler: 'executor.tick',
+      handler: 'event-alert',
       workspace: '/tmp/ws',
       timing: { kind: 'every', everyMs: 300_000, anchor: '2026-11-29T00:02:00.000Z' },
     }), every, deps);
@@ -184,7 +185,7 @@ describe('HTTP 路由', () => {
     const deps = { service: () => service, subscribeChanged: () => () => {} };
     const created = await service.create({
       title: '原',
-      handler: 'executor.tick',
+      handler: 'event-alert',
       workspace: '/tmp/ws',
       payload: {},
       timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
@@ -206,11 +207,11 @@ describe('HTTP 路由', () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service } = makeService(clock);
     let called = 0;
-    service.registerHandler('executor.tick', () => { called += 1; });
+    service.registerHandler('event-alert', () => { called += 1; });
     const deps = { service: () => service, subscribeChanged: () => () => {} };
     const created = await service.create({
       title: '跑一次',
-      handler: 'executor.tick',
+      handler: 'event-alert',
       workspace: '/tmp/ws',
       payload: {},
       timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },

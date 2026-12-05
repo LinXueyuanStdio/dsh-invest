@@ -960,8 +960,30 @@ export const SCHEDULE_CSS = `
 
 .dsh-invest-schedule-form {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
-  max-width: 560px;
+  max-width: 760px;
+}
+
+/*
+ * 宽屏两栏；需要整行的字段（文本域、chip 组、标的列表、动作行）跨两栏。
+ * 窄容器（侧栏 / 手机）退回单列。:has 只用来选「这一行里有没有那种控件」。
+ */
+.dsh-invest-schedule-form > .dsh-invest-schedule-form-row:has(textarea),
+.dsh-invest-schedule-form > .dsh-invest-schedule-form-row:has(.dsh-invest-schedule-chips),
+.dsh-invest-schedule-form > .dsh-invest-schedule-form-row:has(.dsh-invest-schedule-subjects),
+.dsh-invest-schedule-form > .dsh-invest-schedule-form-section,
+.dsh-invest-schedule-form > .dsh-invest-schedule-form-error,
+.dsh-invest-schedule-form > .dsh-invest-schedule-actions {
+  grid-column: 1 / -1;
+}
+
+@container dsh-invest (max-width: 640px) {
+  .dsh-invest-schedule-form {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 100%;
+  }
 }
 
 
@@ -1206,6 +1228,153 @@ export const SCHEDULE_CSS = `
 
   .dsh-invest-schedule-field {
     grid-template-columns: 68px minmax(0, 1fr);
+  }
+}
+
+
+/* ── 事件提醒：表单与命中 ───────────────────────────────── */
+.dsh-invest-schedule-form-section {
+  margin: 4px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-invest-schedule-form-section-title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.dsh-invest-schedule-select {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.dsh-invest-schedule-subjects {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-schedule-subject {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.8fr) minmax(0, 1.4fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-schedule-subject .dsh-invest-schedule-input {
+  min-width: 0;
+}
+
+.dsh-invest-schedule-hits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.dsh-invest-schedule-hit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.dsh-invest-schedule-hit {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-invest-schedule-hit:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-schedule-hit-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-schedule-hit-title {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-schedule-hit-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.dsh-invest-schedule-hit-title a:hover {
+  text-decoration: underline;
+}
+
+.dsh-invest-schedule-hit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+}
+
+.dsh-invest-schedule-hit-reason {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10.5px;
+}
+
+.dsh-invest-schedule-hit-tail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.dsh-invest-schedule-hit-ref {
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--dsh-invest-mono, ui-monospace, monospace);
+  font-size: 9px;
+}
+
+@container dsh-invest (max-width: 560px) {
+  .dsh-invest-schedule-subject {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .dsh-invest-schedule-subject .dsh-invest-schedule-select {
+    grid-column: 1 / -1;
+  }
+
+  .dsh-invest-schedule-hit {
+    flex-direction: column;
+  }
+
+  .dsh-invest-schedule-hit-tail {
+    flex-direction: row;
+    align-items: center;
   }
 }
 

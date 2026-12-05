@@ -1,70 +1,59 @@
 /**
- * 自动化任务:六种时间规则里的结构化输入(每天 / 间隔)与编辑回填。
+ * 自动化任务:事件订阅的结构化输入与编辑回填。
  *
- * @module e2e/packages/schedule/04-timing-kinds
+ * @module e2e/packages/schedule/04-event-fields
  */
 
 import { expect, test } from '@playwright/test';
 import {
-  back,
   editorSurface,
   formOf,
   openEditor,
   openSchedule,
   openTask,
   resetOwnTasks,
-  scheduleSurface,
   unique,
   workspaceDir,
 } from './helpers.ts';
 
-test.describe('US-95 自动化任务:结构化时间规则', () => {
-  test('每天 → 保存 → 详情与编辑仍是「每天」;间隔只需分钟数', async ({ page }, testInfo) => {
+test.describe('US-95 自动化任务:事件订阅字段', () => {
+  test('节奏 / 回看 / 来源 / 判定 / 投递 → 保存 → 编辑回填', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openSchedule(page);
     await resetOwnTasks(page);
 
-    const title = unique('Daily check');
+    const title = unique('Macro watch');
     await openEditor(page);
     const form = formOf(page);
     await form.locator('[data-field="title"]').fill(title);
+    await form.locator('[data-field="query"]').fill('美国 CPI');
+    await form.locator('[data-field="event-every"]').fill('30');
+    await form.locator('[data-field="event-lookback"]').fill('120');
+    await form.locator('[data-source="e2e:fake"]').click();
+    await form.locator('[data-field="keywords"]').fill('CPI，通胀');
+    await form.locator('[data-field="judge-prompt"]').fill('这是不是一条美国 CPI 数据');
+    await form.locator('[data-delivery="inbox"]').click();
     const workspace = form.locator('[data-field="workspace"]');
     if ((await workspace.inputValue()) === '') await workspace.fill(workspaceDir());
-    await form.locator('[data-kind="daily"]').click();
-    await form.locator('[data-field="time"]').fill('09:20');
-    await form.locator('[data-field="zone"]').fill('Asia/Shanghai');
     await page.waitForTimeout(300);
-    await page.screenshot({ path: testInfo.outputPath('schedule-form-daily.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('schedule-form-event.png'), fullPage: true });
     await form.getByRole('button', { name: /^Save$|^保存$/ }).click();
     await expect(editorSurface(page)).toHaveCount(0, { timeout: 20_000 });
 
     const detail = await openTask(page, title);
-    await expect(detail.getByTestId('schedule-rule')).toContainText(/Daily 09:20|每天 09:20/);
+    await expect(detail.getByTestId('schedule-rule')).toContainText(/Every 30 min|每 30 分钟/);
     await page.waitForTimeout(300);
-    await page.screenshot({ path: testInfo.outputPath('schedule-detail-daily.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('schedule-detail-event.png'), fullPage: true });
 
     await detail.getByTestId('schedule-task-edit').click();
     const edit = formOf(page);
-    await expect(edit.locator('[data-kind="daily"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(edit.locator('[data-field="time"]')).toHaveValue('09:20');
+    await expect(edit.locator('[data-field="query"]')).toHaveValue('美国 CPI');
+    await expect(edit.locator('[data-field="event-every"]')).toHaveValue('30');
+    await expect(edit.locator('[data-field="event-lookback"]')).toHaveValue('120');
+    await expect(edit.locator('[data-field="keywords"]')).toHaveValue('CPI，通胀');
+    await expect(edit.locator('[data-field="judge-prompt"]')).toHaveValue('这是不是一条美国 CPI 数据');
+    await expect(edit.locator('[data-delivery="inbox"]')).toHaveAttribute('aria-pressed', 'true');
     await edit.getByRole('button', { name: /^Cancel$|^取消$/ }).click();
     await expect(page.locator('[data-testid="schedule-detail"]').last()).toBeVisible();
-
-    // 间隔:只要分钟数,不再填 cron。
-    await back(page);
-    await expect(scheduleSurface(page)).toBeVisible();
-    const everyTitle = unique('Every five');
-    await openEditor(page);
-    const everyForm = formOf(page);
-    await everyForm.locator('[data-field="title"]').fill(everyTitle);
-    const everyWorkspace = everyForm.locator('[data-field="workspace"]');
-    if ((await everyWorkspace.inputValue()) === '') await everyWorkspace.fill(workspaceDir());
-    await everyForm.locator('[data-kind="every"]').click();
-    await everyForm.locator('[data-field="every"]').fill('5');
-    await everyForm.getByRole('button', { name: /^Save$|^保存$/ }).click();
-    await expect(editorSurface(page)).toHaveCount(0, { timeout: 20_000 });
-
-    const everyDetail = await openTask(page, everyTitle);
-    await expect(everyDetail.getByTestId('schedule-rule')).toContainText(/Every 5 min|每 5 分钟/);
   });
 });

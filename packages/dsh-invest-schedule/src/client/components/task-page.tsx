@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import { PageHeader } from 'dsh-invest/client';
 import { PencilLine } from 'lucide-react';
 import type { ScheduleRun, ScheduleStatus, ScheduleTaskView } from '../../shared/schedule.ts';
+import type { EventHit } from '../../shared/event-alert.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary, DeclaredScheduleStatus } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi } from '../api.ts';
@@ -171,6 +172,7 @@ function TaskDetail(props: {
 }): ReactElement {
   const { task, api, store, revision, now, locale, t, onEdit, onBack } = props;
   const [runs, setRuns] = useState<readonly ScheduleRun[] | undefined>(undefined);
+  const [hits, setHits] = useState<readonly EventHit[]>([]);
   const [runsError, setRunsError] = useState<string | undefined>(undefined);
   const [runsNonce, setRunsNonce] = useState(0);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | undefined>(undefined);
@@ -183,9 +185,11 @@ function TaskDetail(props: {
       if (!live) return;
       if (result.ok) {
         setRuns(result.value.runs);
+        setHits(result.value.hits ?? []);
         setRunsError(undefined);
       } else {
         setRuns([]);
+        setHits([]);
         setRunsError(result.message);
       }
     });
@@ -311,6 +315,8 @@ function TaskDetail(props: {
         t={t}
         onRetry={() => { setRunsNonce((value) => value + 1); }}
       />
+
+      <HitHistory hits={hits} locale={locale} t={t} />
 
       <section className="dsh-invest-schedule-facts">
         <h2 className="dsh-invest-schedule-section-title">{t('detail.info')}</h2>
@@ -444,6 +450,64 @@ function RunHistory(props: {
             ))}
           </ol>
         </>
+      )}
+    </section>
+  );
+}
+
+/** 命中记录：事件提醒的核心产物；判定与投递回执各一列。 */
+function HitHistory(props: {
+  readonly hits: readonly EventHit[];
+  readonly locale: string | undefined;
+  readonly t: Translate;
+}): ReactElement {
+  const { hits, locale, t } = props;
+  return (
+    <section className="dsh-invest-schedule-hits" data-testid="schedule-hits">
+      <header className="dsh-invest-schedule-section-head">
+        <h2 className="dsh-invest-schedule-section-title">{t('hits.title')}</h2>
+        {hits.length > 0 && (
+          <span className="dsh-invest-schedule-section-meta">{t('hits.summary', { count: hits.length })}</span>
+        )}
+      </header>
+      {hits.length === 0 ? (
+        <p className="dsh-invest-schedule-muted">{t('hits.empty')}</p>
+      ) : (
+        <ol className="dsh-invest-schedule-hit-list">
+          {hits.map((hit) => (
+            <li key={hit.id} className="dsh-invest-schedule-hit" data-verdict={hit.verdict} data-delivery={hit.delivery}>
+              <span className="dsh-invest-schedule-hit-main">
+                <span className="dsh-invest-schedule-hit-title">
+                  {hit.url === undefined
+                    ? hit.title
+                    : <a href={hit.url} target="_blank" rel="noreferrer">{hit.title}</a>}
+                </span>
+                <span className="dsh-invest-schedule-hit-meta">
+                  <span>{formatDateTime(hit.at, locale)}</span>
+                  <span>{hit.source}</span>
+                  {hit.summary !== undefined && <span>{hit.summary}</span>}
+                </span>
+                {hit.reason !== undefined && (
+                  <span className="dsh-invest-schedule-hit-reason">{t('hits.reason')}: {hit.reason}</span>
+                )}
+                {hit.deliveryError !== undefined && (
+                  <span className="dsh-invest-schedule-hit-reason" data-tone="bad">{hit.deliveryError}</span>
+                )}
+              </span>
+              <span className="dsh-invest-schedule-hit-tail">
+                <span className="dsh-invest-schedule-badge" data-tone={hit.verdict === 'unknown' ? 'warn' : 'ok'}>
+                  {t(`hits.verdict.${hit.verdict}`)}
+                </span>
+                <span className="dsh-invest-schedule-badge" data-tone={hit.delivery === 'failed' ? 'bad' : hit.delivery === 'host' ? 'ok' : 'muted'}>
+                  {t(`hits.delivery.${hit.delivery}`)}
+                </span>
+                {hit.deliveryRef !== undefined && (
+                  <span className="dsh-invest-schedule-hit-ref">{hit.deliveryRef}</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   );

@@ -83,12 +83,13 @@ class Table {
   }
 }
 
-/** 一个两表 domain。 */
+/** 一个三表 domain。 */
 export class FakeDomain {
   readonly name = 'dsh_invest_schedule';
   readonly tables = {
     tasks: new Table('tasks'),
     runs: new Table('runs'),
+    hits: new Table('hits'),
   };
   private closed = false;
 
@@ -96,6 +97,7 @@ export class FakeDomain {
     if (this.closed) throw new DomainError('closed', 'domain is closed');
     if (name === 'tasks') return this.tables.tasks;
     if (name === 'runs') return this.tables.runs;
+    if (name === 'hits') return this.tables.hits;
     throw new Error(`unknown table ${name}`);
   }
 
@@ -104,5 +106,6 @@ export class FakeDomain {
     this.closed = true;
     this.tables.tasks.close();
     this.tables.runs.close();
+    this.tables.hits.close();
   }
 }

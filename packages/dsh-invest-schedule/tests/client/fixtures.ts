@@ -19,17 +19,20 @@ function localAt(month: number, day: number, hour: number, minute: number, ms = 
 }
 
 export const HANDLERS: readonly ScheduleHandlerInfo[] = [
-  { id: 'executor.tick', label: 'Executor tick' },
-  { id: 'market.alert', label: 'Market alert' },
-  { id: 'review.judge', label: 'Review judgement' },
-  { id: 'event.remind', label: 'Event reminder' },
+  { id: 'event-alert', label: 'Event alert' },
+  { id: 'test.timing', label: 'Timing test' },
 ];
+
+export const SOURCES = [
+  { id: 'dsh-invest:detail', title: { zh: '标的公告与资讯', en: 'Instrument filings and news' } },
+  { id: 'cninfo:announcement-search', title: { zh: '巨潮公告全文检索', en: 'CNINFO filing full-text search' } },
+] as const;
 
 export const ACTIVE: ScheduleTaskView = {
   id: 'task-1',
   title: 'Open check',
-  handler: 'executor.tick',
-  payload: {},
+  handler: 'event-alert',
+  payload: { spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, delivery: 'inbox' } },
   workspace: '/tmp/ws',
   timing: { kind: 'cron', expression: '20 9 * * 1-5', timeZone: 'Asia/Shanghai' },
   scheduledAt: localAt(11, 30, 9, 20),
@@ -44,7 +47,7 @@ export const PAUSED: ScheduleTaskView = {
   ...ACTIVE,
   id: 'task-2',
   title: 'Close review',
-  handler: 'review.judge',
+  handler: 'event-alert',
   status: 'paused',
   nextAt: undefined,
 };
@@ -101,9 +104,20 @@ export const RUNS: readonly ScheduleRun[] = [
   },
 ];
 
+export const HITS = [
+  {
+    id: 'hit-1', taskId: 'task-1', occurrenceKey: 'e2e:fake:hit-1', source: 'e2e:fake',
+    candidateId: 'hit-1', at: localAt(11, 30, 9, 20), title: '公司业绩预增',
+    summary: '预增 50%', verdict: 'llm' as const, reason: '预增 50%',
+    delivery: 'host' as const, deliveryRef: 'schedule-host-1',
+    createdAt: localAt(11, 30, 9, 20, 100),
+  },
+];
+
 export interface FakeApiOptions {
   readonly declared?: readonly DeclaredScheduleSummary[];
   readonly runs?: readonly ScheduleRun[];
+  readonly hits?: readonly typeof HITS[number][];
 }
 
 export interface FakeApi {
@@ -117,19 +131,20 @@ export interface FakeApi {
 export function fakeApi(tasks: readonly ScheduleTaskView[], options: FakeApiOptions = {}): FakeApi {
   const declared = options.declared ?? [];
   const runs = options.runs ?? [];
+  const hits = options.hits ?? [];
   const calls: string[] = [];
   const created: CreateScheduleInput[] = [];
   const updated: UpdateSchedulePatch[] = [];
   const api: ScheduleApi = {
     async list() {
-      return { ok: true, value: { tasks, handlers: HANDLERS, declared } };
+      return { ok: true, value: { tasks, handlers: HANDLERS, sources: SOURCES, declared } };
     },
     async detail(id) {
       calls.push(`detail:${id}`);
       const task = tasks.find((one) => one.id === id);
       return task === undefined
         ? { ok: false as const, code: 'not-found', message: 'missing' }
-        : { ok: true as const, value: { task, runs } };
+        : { ok: true as const, value: { task, runs, hits } };
     },
     async declaredDetail(id) {
       calls.push(`declared:${id}`);
@@ -190,6 +205,12 @@ export function fakeApi(tasks: readonly ScheduleTaskView[], options: FakeApiOpti
 
 /** 受控 input 的值要走原型上的 setter,React 才看得见。 */
 export function setInput(element: Element | null, value: string): void {
+  if (element instanceof HTMLTextAreaElement) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    setter?.call(element, value);
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
   if (!(element instanceof HTMLInputElement)) return;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   setter?.call(element, value);

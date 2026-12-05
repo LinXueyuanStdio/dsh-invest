@@ -43,14 +43,14 @@ function makeService(options: {
       return () => `id-${String(++next)}`;
     })(),
   });
-  if (options.handler !== undefined) service.registerHandler('executor.tick', options.handler);
+  service.registerHandler('event-alert', options.handler ?? (() => { /* 默认空处理器 */ }));
   return { service, domain };
 }
 
 function input(overrides: Partial<CreateScheduleInput> = {}): CreateScheduleInput {
   return {
     title: '每分钟检查',
-    handler: 'executor.tick',
+    handler: 'event-alert',
     workspace: '/tmp/ws',
     timing: CRON,
     payload: {},
@@ -59,10 +59,11 @@ function input(overrides: Partial<CreateScheduleInput> = {}): CreateScheduleInpu
 }
 
 describe('domain 声明', () => {
-  it('名字/版本/两张表符合宿主规则', () => {
+  it('名字/版本/三张表符合宿主规则', () => {
     expect(scheduleDomain.name).toBe('dsh_invest_schedule');
-    expect(scheduleDomain.version).toBe(1);
-    expect(Object.keys(scheduleDomain.tables).sort()).toEqual(['runs', 'tasks']);
+    expect(scheduleDomain.version).toBe(2);
+    expect((scheduleDomain as unknown as { compatibleVersions?: readonly number[] }).compatibleVersions).toEqual([1]);
+    expect(Object.keys(scheduleDomain.tables).sort()).toEqual(['hits', 'runs', 'tasks']);
   });
 });
 
@@ -203,7 +204,7 @@ describe('原始规则的保留', () => {
     const { service } = makeService({ clock });
     const created = await service.create({
       title: '每天检查',
-      handler: 'executor.tick',
+      handler: 'event-alert',
       workspace: '/tmp/ws',
       timing: { kind: 'daily', time: '09:20', timeZone: 'Asia/Shanghai' },
     });
@@ -236,7 +237,7 @@ describe('ScheduleService：define 桥', () => {
       })(),
     });
     const handler = vi.fn(async (_input: ScheduleHandlerInput) => {});
-    service.registerHandler('executor.tick', handler);
+    service.registerHandler('event-alert', handler);
     return { service, domain, fake, handler };
   }
 
@@ -356,52 +357,40 @@ describe('ScheduleService：define 桥', () => {
 });
 
 describe('ScheduleService：兼容 handler 与 sweep', () => {
-  it('有 emit 时自注册四个兼容 handler', async () => {
+  it('只注册 event-alert，退役 id 不注册', async () => {
     const clock = new FakeClock(0);
     const domain = new FakeDomain();
     const service = new ScheduleService({
       domain: domainOf(domain),
       now: () => clock.now,
       timers: clock.timersPort,
-      emit: vi.fn(),
     });
-    expect(service.handlersList().map((one) => one.id)).toEqual(expect.arrayContaining([
-      'executor.tick', 'market.alert', 'review.judge', 'event.remind',
-    ]));
-    const handler = service.handlersList().length > 0;
-    expect(handler).toBe(true);
+    expect(service.handlersList().map((one) => one.id)).toContain('event-alert');
+    for (const retired of ['executor.tick', 'market.alert', 'review.judge', 'event.remind']) {
+      expect(service.handlersList().map((one) => one.id)).not.toContain(retired);
+    }
     await service.dispose();
   });
 
-  it('兼容 handler 通过注册表执行并 emit', async () => {
+  it('旧任务里的退役 handler 在 start 时标 handler-missing', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const domain = new FakeDomain();
-    const fake = createFakeScheduler(() => clock.now);
-    const emit = vi.fn();
     const service = new ScheduleService({
       domain: domainOf(domain),
       now: () => clock.now,
       timers: clock.timersPort,
-      scheduler: fake.service,
-      emit,
-      randomId: (() => {
-        let next = 0;
-        return () => `id-${String(++next)}`;
-      })(),
+      randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),
+    });
+    // 直接写一条旧记录：绕过 create 的「handler 已注册」检查。
+    await domain.tables.tasks.put('task-old', {
+      id: 'task-old', title: '旧任务', handler: 'executor.tick', payload: {},
+      timing: CRON, scheduledAt: '2026-11-29T00:00:00.000Z', status: 'active', failures: 0,
+      createdAt: '2026-11-29T00:00:00.000Z', updatedAt: '2026-11-29T00:00:00.000Z',
     });
     service.start();
-    const created = await service.create(input({ handler: 'executor.tick' }));
-    if (!created.ok) throw new Error('create failed');
-    const spec = fake.defined.get(`task:${created.value.id}`);
-    if (spec === undefined) throw new Error('not defined');
-    const scheduledAt = Date.parse(created.value.scheduledAt);
-    clock.advance(60_000);
-    const outcome = await spec.run({ at: clock.now, scheduledAt, cause: 'due', signal: new AbortController().signal });
-    await spec.onSettled?.({ at: clock.now, scheduledAt, cause: 'due', outcome });
-    expect(emit).toHaveBeenCalledWith('invest-schedule/tick', expect.objectContaining({
-      task: expect.objectContaining({ id: created.value.id }),
-      trigger: 'schedule',
-    }));
+    await flush();
+    expect(service.view('task-old')?.status).toBe('disabled');
+    expect(service.view('task-old')?.disabledReason).toBe('handler-missing');
     await service.dispose();
   });
 
@@ -420,6 +409,7 @@ describe('ScheduleService：兼容 handler 与 sweep', () => {
         return () => `id-${String(++next)}`;
       })(),
     });
+    service.registerHandler('event-alert', () => {});
     service.start();
     const created = await service.create(input());
     const global = await service.create(input({ workspace: undefined }));
@@ -447,7 +437,7 @@ describe('ScheduleService：失败阶梯与补跑', () => {
         return () => `id-${String(++next)}`;
       })(),
     });
-    if (handler !== undefined) service.registerHandler('executor.tick', handler);
+    if (handler !== undefined) service.registerHandler('event-alert', handler);
     return { service, fake };
   }
 
@@ -507,6 +497,7 @@ describe('ScheduleService：失败阶梯与补跑', () => {
         return () => `id-${String(++next)}`;
       })(),
     });
+    service.registerHandler('event-alert', () => {});
     service.start();
     const created = await service.create(input());
     if (!created.ok) throw new Error('create failed');
@@ -585,11 +576,11 @@ describe('ScheduleService：真实 core 契约', () => {
   it('update 之后 runNow 仍写 run，duration 非 0', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service, core } = real(clock);
+    service.registerHandler('event-alert', async () => { clock.advance(40); });
     service.start();
     const created = await service.create(input());
     if (!created.ok) throw new Error('create failed');
     const id = created.value.id;
-    service.registerHandler('executor.tick', async () => { clock.advance(40); });
     await service.update(id, { title: '改过' });
     const result = await service.runNow(id);
     expect(result.ok).toBe(true);
@@ -605,7 +596,7 @@ describe('ScheduleService：真实 core 契约', () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service, core } = real(clock);
     service.start();
-    service.registerHandler('executor.tick', async () => { clock.advance(5); });
+    service.registerHandler('event-alert', async () => { clock.advance(5); });
     const created = await service.create(input({ workspace: undefined }));
     if (!created.ok) throw new Error('create failed');
     const result = await service.runNow(created.value.id);
@@ -619,11 +610,11 @@ describe('ScheduleService：真实 core 契约', () => {
   it('连续失败停用后可以 resume', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service, core } = real(clock);
+    service.registerHandler('event-alert', async () => { throw new Error('boom'); });
     service.start();
     const created = await service.create(input());
     if (!created.ok) throw new Error('create failed');
     const id = created.value.id;
-    service.registerHandler('executor.tick', async () => { throw new Error('boom'); });
     for (let index = 0; index < 5; index += 1) {
       const result = await service.runNow(id);
       expect(result.ok).toBe(true);
