@@ -39,14 +39,15 @@ interface BinanceCopy {
   readonly perp: string;
   readonly spot: string;
   readonly unreadEquity: string;
+  readonly liquidation: string;
 }
 
 const ZH_COPY: BinanceCopy = {
-  perp: 'U 本位 · 永续', spot: '现货', unreadEquity: '尚未读到权益',
+  perp: 'U 本位 · 永续', spot: '现货', unreadEquity: '尚未读到权益', liquidation: '强平',
 };
 
 const EN_COPY: BinanceCopy = {
-  perp: 'USDⓈ-M · Perp', spot: 'Spot', unreadEquity: 'Equity not loaded',
+  perp: 'USDⓈ-M · Perp', spot: 'Spot', unreadEquity: 'Equity not loaded', liquidation: 'Liquidation',
 };
 
 function copyOf(locale: string | undefined): BinanceCopy {
@@ -121,7 +122,24 @@ function BinancePositionCard(props: PositionCardUiProps): ReactElement {
 }
 
 function BinanceOrderCard(props: OrderCardUiProps): ReactElement {
-  return <OrderCardFrame {...props} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} />;
+  const copy = copyOf(props.t?.locale);
+  return (
+    <>
+      {props.order.kind === 'liquidation' ? (
+        <div
+          data-order-liquidation
+          style={{
+            display: 'inline-flex', alignItems: 'center', padding: '1px 7px', borderRadius: 999,
+            background: 'color-mix(in srgb, #f0b90b 18%, transparent)', color: '#8a5b00',
+            fontSize: 10, fontWeight: 700, marginBottom: 4,
+          }}
+        >
+          {copy.liquidation}
+        </div>
+      ) : null}
+      <OrderCardFrame {...props} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} />
+    </>
+  );
 }
 
 /** 浏览器半入口：注册 Binance 的三种 executor UI。 */
