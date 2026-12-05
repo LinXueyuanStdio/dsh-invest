@@ -216,6 +216,89 @@ export function staleBaseline(offenders, baseline) {
   return baseline.filter((entry) => !current.has(`${entry.file}\u0000${entry.text}`));
 }
 
+/* ── 第二类判据：按字符形状猜身份 ────────────────────────────────────
+ *
+ * 冒号判据只看「把串拆开」；同一个坏味道还有另一副面孔：不拆串，而是看字符
+ * 形状（`5` 开头就是沪市、`sh` 前缀就是上交所、`USDT` 后缀就是计价币）。这类
+ * 解析在生产方**有结构字段**时同样不应该存在。
+ *
+ * 为什么只扫 packages 与 apps 的全部源码，再加 integration 的 src/client：
+ * provider 的 host 侧读的是**上游符号语法**（新浪 `sh600519`、东财 `1.600519`、
+ * 富途 `700.HK`），按 AGENTS.md 的微内核判据必须留在包内，不算本仓库的身份
+ * 解析。integration 的 client 侧是应用层代码，照同一条规则判。
+ */
+
+/** 形状推断的基线：与冒号基线分开，因为两类的消解节奏不同。 */
+const SHAPE_BASELINE = join(ROOT, 'scripts/identity-shape-baseline.json');
+
+/** 身份变量名；只在这些名字上判形状，避免误伤版本号、颜色这类字符串。 */
+const SHAPE_ID = String.raw`(?:instrumentId|instrument|symbol|ticker|code|raw|text|bare|id)`;
+
+/** 形状判据。每条都对应一种「用字符形状代替结构字段」的写法。 */
+export const SHAPE_RULES = [
+  {
+    name: 'venue-prefix-strip',
+    pattern: new RegExp(String.raw`${SHAPE_ID}\s*\.\s*replace\(\s*/\\^\(\?:[^)]*(?:sh|sz|bj|hk|us)[^)]*\)`, 'i'),
+  },
+  {
+    name: 'venue-prefix-test',
+    pattern: new RegExp(String.raw`${SHAPE_ID}\s*\.\s*startsWith\(\s*['"](?:sh|sz|bj|hk|us)[^'"]*['"]\s*\)`, 'i'),
+  },
+  {
+    name: 'code-segment',
+    pattern: new RegExp(String.raw`${SHAPE_ID}\s*\.\s*startsWith\(\s*['"]\d{1,3}['"]\s*\)`),
+  },
+  {
+    name: 'segment-regex',
+    pattern: /\/\^\(\?:(?:sh|sz|bj)/i,
+  },
+];
+
+/**
+ * 一条路径要不要按形状判据扫。
+ * @param {string} relativePath - 相对仓库根、`/` 分隔。
+ * @returns {boolean} 属于判据范围时为 true。
+ */
+function shapeAppliesTo(relativePath) {
+  if (relativePath.startsWith('packages/') || relativePath.startsWith('apps/')) return true;
+  if (!relativePath.startsWith('integrations/')) return false;
+  return relativePath.includes('/src/client/');
+}
+
+/**
+ * 扫一遍形状推断。
+ * @param {string} [root] - 扫描根（默认仓库根；测试用临时目录）。
+ * @returns {Promise<Array<{ file: string, line: number, text: string, rule: string }>>} 违规项。
+ */
+export async function scanShapes(root = ROOT) {
+  const offenders = [];
+  for (const area of ['packages', 'integrations', 'apps']) {
+    for (const file of await sourcesOf(join(root, area))) {
+      const relativePath = relative(root, file).split('\\').join('/');
+      if (!shapeAppliesTo(relativePath)) continue;
+      const source = await readFile(file, 'utf8');
+      for (const [index, line] of source.split('\n').entries()) {
+        const rule = SHAPE_RULES.find((one) => one.pattern.test(line));
+        if (rule === undefined) continue;
+        offenders.push({ file: relativePath, line: index + 1, text: line.trim(), rule: rule.name });
+      }
+    }
+  }
+  return offenders;
+}
+
+/**
+ * 读形状基线；不存在时空表。
+ * @returns {Promise<Awaited<ReturnType<typeof scanShapes>>>} 基线。
+ */
+export async function shapeBaselineOf() {
+  try {
+    return JSON.parse(await readFile(SHAPE_BASELINE, 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
 /** 命令行入口。 */
 async function main() {
   const argv = process.argv.slice(2);
@@ -224,6 +307,22 @@ async function main() {
   const root = rootAt >= 0 && argv[rootAt + 1] !== undefined ? resolve(argv[rootAt + 1]) : ROOT;
   if (args.has('--parsers')) {
     process.stdout.write(`${JSON.stringify(await scanParsers(root))}\n`);
+    return;
+  }
+  if (args.has('--shapes')) {
+    process.stdout.write(`${JSON.stringify(await scanShapes(root))}\n`);
+    return;
+  }
+  if (args.has('--write-shapes')) {
+    const previous = await shapeBaselineOf();
+    const reasons = new Map(previous.map((entry) => [`${entry.file}\u0000${entry.text}`, entry.reason ?? '']));
+    const shapes = await scanShapes(root);
+    const next = shapes.map((entry) => ({
+      ...entry,
+      reason: reasons.get(`${entry.file}\u0000${entry.text}`) ?? '',
+    }));
+    await writeFile(SHAPE_BASELINE, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+    process.stdout.write(`identity-parsing: 写入 ${next.length} 条形状基线\n`);
     return;
   }
   const offenders = await scan();
@@ -255,6 +354,21 @@ async function main() {
   if (parsers.length > 0) {
     process.stderr.write(`identity-parsing: ${parsers.length} 条规范解析器调用不在边界白名单\n`);
     for (const entry of parsers) process.stderr.write(`  ${entry.file}:${entry.line}: ${entry.text}\n`);
+    process.exitCode = 1;
+  }
+
+  const shapes = await scanShapes();
+  const shapeBaseline = await shapeBaselineOf();
+  const addedShapes = addedOffenders(shapes, shapeBaseline);
+  const staleShapes = staleBaseline(shapes, shapeBaseline);
+  if (staleShapes.length > 0) {
+    process.stderr.write(`identity-parsing: ${staleShapes.length} 条形状基线已失效，修复后请重写 baseline\n`);
+  }
+  if (addedShapes.length > 0) {
+    process.stderr.write(`identity-parsing: ${addedShapes.length} 条新增形状推断\n`);
+    for (const entry of addedShapes) {
+      process.stderr.write(`  ${entry.file}:${entry.line}: [${entry.rule}] ${entry.text}\n`);
+    }
     process.exitCode = 1;
   }
 }

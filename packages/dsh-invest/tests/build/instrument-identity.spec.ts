@@ -20,6 +20,7 @@ import { describe, expect, test } from 'vitest';
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const SCRIPT = fileURLToPath(new URL('../../../../scripts/identity-parsing.mjs', import.meta.url));
 const BASELINE = fileURLToPath(new URL('../../../../scripts/identity-parsing-baseline.json', import.meta.url));
+const SHAPE_BASELINE = fileURLToPath(new URL('../../../../scripts/identity-shape-baseline.json', import.meta.url));
 
 interface Entry {
   readonly file: string;
@@ -39,10 +40,27 @@ function scan(): Entry[] {
 }
 
 const baseline = JSON.parse(readFileSync(BASELINE, 'utf8')) as Entry[];
+const shapeBaseline = JSON.parse(readFileSync(SHAPE_BASELINE, 'utf8')) as Entry[];
 
 /** 跑一次 parser 扫描：白名单外的规范解析器调用。 */
 function scanParsers(): Entry[] {
   return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--parsers'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
+/** 跑一次形状推断扫描。 */
+function scanShapes(): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--shapes'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
+/** 指定扫描根做形状推断（夹具用）。 */
+function scanShapesAt(root: string): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--root', root, '--shapes'], {
     cwd: ROOT,
     encoding: 'utf8',
   })) as Entry[];
@@ -90,5 +108,39 @@ describe('标的身份解析', () => {
   test('规范解析器只在边界文件里调用', { timeout: 30_000 }, () => {
     const offenders = scanParsers();
     expect(offenders, offenders.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+
+  test('没有 baseline 之外的新增形状推断', { timeout: 30_000 }, () => {
+    const known = new Set(shapeBaseline.map(keyOf));
+    const added = scanShapes().filter((entry) => !known.has(keyOf(entry)));
+    expect(added, added.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+
+  test('形状推断 baseline 没有失效条目', { timeout: 30_000 }, () => {
+    const current = new Set(scanShapes().map(keyOf));
+    const stale = shapeBaseline.filter((entry) => !current.has(keyOf(entry)));
+    expect(stale, stale.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+
+  test('形状判据只扫应用层，不扫 provider 的 host 侧', () => {
+    const root = mkdtempSync(join(tmpdir(), 'identity-shape-'));
+    try {
+      const client = join(root, 'packages/dsh-invest-market/src/client/a.ts');
+      mkdirSync(dirname(client), { recursive: true });
+      writeFileSync(client, "const venue = code.startsWith('5') ? 'sh' : 'sz';\n");
+      expect(scanShapesAt(root)).toHaveLength(1);
+
+      const host = join(root, 'integrations/dsh-invest-provider-x/src/host/b.ts');
+      mkdirSync(dirname(host), { recursive: true });
+      writeFileSync(host, "const venue = code.startsWith('5') ? 'sh' : 'sz';\n");
+      expect(scanShapesAt(root)).toHaveLength(1);
+
+      const providerClient = join(root, 'integrations/dsh-invest-provider-x/src/client/c.ts');
+      mkdirSync(dirname(providerClient), { recursive: true });
+      writeFileSync(providerClient, "const venue = code.startsWith('5') ? 'sh' : 'sz';\n");
+      expect(scanShapesAt(root)).toHaveLength(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
