@@ -264,12 +264,12 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="trading-downloads"]') as HTMLButtonElement).click(); });
     await flush(() => {});
-    expect(calls[0]).toMatchObject({ limit: 40 });
+    expect(calls[0]).toMatchObject({ limit: 200 });
     const more = view.query('[data-testid="simulator-more"]') as HTMLButtonElement | null;
     expect(more).not.toBeNull();
     await flush(() => { more!.click(); });
     await flush(() => {});
-    expect(calls[1]).toMatchObject({ cursor: 'paper:bench:0', limit: 40 });
+    expect(calls[1]).toMatchObject({ cursor: 'paper:bench:0', limit: 200 });
     expect(view.query('[data-testid="simulator-more"]')).toBeNull();
     view.unmount();
   });
