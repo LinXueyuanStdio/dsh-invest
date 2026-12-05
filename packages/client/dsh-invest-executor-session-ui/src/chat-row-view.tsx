@@ -149,38 +149,29 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
    * 用户行的标题/状态在左侧 aside；没有正文、字段、成交进度或详细 meta 时
    * 不再画一个空气泡（截图里会只剩一个圆角空壳）。
    */
-  const hasBubble = !user || row.body !== undefined || fields.length > 0 || row.fill !== undefined || meta !== undefined;
+  const hasBubble = true;
   return (
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
       <ChatAvatar role={row.kind} />
       <div className="dsh-invest-executor-session-chat-stack">
         <div className="dsh-invest-executor-session-chat-aside">
-          {user ? (
-            <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
-          ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>}
+          <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>
           <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
-          {!user || row.status === undefined ? null : mode === 'compact' ? (
-            <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
-          ) : (
-            <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-          )}
-          {user || row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
+          {row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
           {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
           <ChatRowActions row={row} t={t} />
         </div>
         {hasBubble ? (
         <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
           {meta === undefined ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{meta}</div>}
-          {user ? null : (
-            <div className="dsh-invest-executor-session-chat-head">
-              <span className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</span>
-              {row.status === undefined ? null : mode === 'compact' ? (
-                <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
-              ) : (
-                <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-              )}
-            </div>
-          )}
+          <div className="dsh-invest-executor-session-chat-head">
+            <span className={user ? 'dsh-invest-executor-session-chat-user-title' : 'dsh-invest-executor-session-chat-title'} data-chat-title>{row.title}</span>
+            {row.status === undefined ? null : mode === 'compact' ? (
+              <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
+            ) : (
+              <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
+            )}
+          </div>
           {row.body === undefined ? null : (
             <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
           )}

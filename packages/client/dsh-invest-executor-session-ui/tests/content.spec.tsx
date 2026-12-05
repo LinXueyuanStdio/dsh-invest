@@ -286,18 +286,14 @@ it('renders the page history window instead of a local eight-row slice', () => {
   expect(chat.queryAll('[data-chat-row]').length).toBeGreaterThan(50);
 });
 
-it('does not draw an empty user bubble in balanced or compact', () => {
+it('draws the user action as a card in every density', () => {
   const view = sessionView();
-  for (const mode of ['balanced', 'compact'] as const) {
+  for (const mode of ['balanced', 'compact', 'detailed'] as const) {
     const chat = mount(<ChatView view={view} mode={mode} onMode={() => {}} />);
     expect(chat.query('[data-kind="user"]')).not.toBeNull();
-    expect(chat.query('[data-kind="user"] .dsh-invest-executor-session-chat-bubble')).toBeNull();
+    expect(chat.query('[data-kind="user"] .dsh-invest-executor-session-chat-bubble')).not.toBeNull();
     chat.unmount();
   }
-  // 详细模式保留 meta，所以同一条用户动作仍有气泡。
-  const detailed = mount(<ChatView view={view} mode="detailed" onMode={() => {}} />);
-  expect(detailed.query('[data-kind="user"] .dsh-invest-executor-session-chat-bubble')).not.toBeNull();
-  detailed.unmount();
 });
 
 it('renders an approval as one thread instead of duplicating title/status around it', () => {
