@@ -105,12 +105,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   },
   {
     package: 'dsh-invest-provider-sse',
-    title: { zh: '上交所 ETF 与两融', en: 'SSE ETFs & margin' },
+    title: { zh: '上交所 ETF、两融与龙虎榜', en: 'SSE ETFs, margin & billboard' },
     group: 'a-share',
     order: 30,
     chips: ['quote', 'catalog'],
-    summary: { zh: '上交所 ETF 目录与日线，另给 ETF 份额、e 互动问答与融资融券明细。', en: 'SSE ETF directory and daily bars, plus ETF shares, e-interaction Q&A and margin trading.' },
-    coverage: { zh: '上交所 ETF；日线（周 / 月由日线聚合）；ETF 份额；上证 e 互动全市场问答；官方两融明细（融资余额/买入/偿还、融券余量/卖出/偿还）', en: 'SSE ETFs; daily bars (weekly/monthly aggregated); ETF shares; market-wide e-interaction Q&A; official margin trading (financing balance/buy/repay, short volume/sell/repay)' },
+    summary: { zh: '上交所 ETF 目录与日线，另给 ETF 份额、e 互动问答、两融明细与每日交易信息。', en: 'SSE ETF directory and daily bars, plus ETF shares, e-interaction Q&A, margin trading and the daily billboard.' },
+    coverage: { zh: '上交所 ETF；日线（周 / 月由日线聚合）；ETF 份额；上证 e 互动全市场问答；官方两融明细；每日交易信息（龙虎榜）含上榜原因与买卖前五营业部', en: 'SSE ETFs; daily bars (weekly/monthly aggregated); ETF shares; market-wide e-interaction Q&A; official margin trading; daily trading disclosures (billboard) with reasons and top-5 seats' },
     docs: `${REPO}/integrations/dsh-invest-provider-sse`,
   },
   {

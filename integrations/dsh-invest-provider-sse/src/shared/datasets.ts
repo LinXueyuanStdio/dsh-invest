@@ -135,3 +135,72 @@ export interface MarginTradingPayload {
   readonly total: number;
   readonly rows: readonly MarginTradingRow[];
 }
+
+/**
+ * 上交所「每日交易信息」（即沪市龙虎榜）。
+ *
+ * 上游回的是按小节切好的**纯文本**：每小节一个上榜原因，先一张「前五只证券」表，
+ * 再逐只给买卖营业部明细。它没有 JSON 结构，所以解析按行做状态机（见 `parseDragonTiger`）。
+ *
+ * 与「东财龙虎榜」的区别：这里是交易所一手文本，字段是「偏离值% / 振幅% / 换手率% +
+ * 成交量 + 成交金额（万元）」与买卖营业部；东财那份是结构化 JSON（含净买额、上榜类型）。
+ * 两份并存：东财给结构，交易所给一手口径与降级路径。
+ */
+export const DRAGON_TIGER_DATASET = 'sse:dragon-tiger';
+
+/** 龙虎榜端点（与两融同一个查询主机）。 */
+export const LHB_BASE = 'https://query.sse.com.cn';
+
+/** 龙虎榜端点要的 Referer。 */
+export const LHB_REFERER = 'https://www.sse.com.cn/disclosure/diclosure/public/';
+
+/** 收盘后发布；6 小时足够。 */
+export const LHB_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/** 缺省往回找几个自然日（周末 + 一天假期）。 */
+export const LHB_LOOKBACK_DAYS = 5;
+
+/** 返回行数下限 / 上限 / 缺省。 */
+export const LHB_LIMIT_MIN = 1;
+export const LHB_LIMIT_MAX = 200;
+export const LHB_LIMIT_DEFAULT = 100;
+
+/** 一个营业部席位。 */
+export interface DragonTigerSeat {
+  /** 营业部名称（上游原文，可能含「沪股通专用」「机构专用」）。 */
+  readonly name: string;
+  /** 累计买入 / 卖出金额（**元**）。 */
+  readonly amount: number;
+}
+
+/** 上榜的一只证券。 */
+export interface DragonTigerRow {
+  /** 6 位代码。 */
+  readonly code: string;
+  readonly name: string;
+  /** 上榜原因（小节标题，去掉序号与尾部冒号）。 */
+  readonly reason: string;
+  /** 板块（`A股` / `B股` / `封闭式基金`）；上游没写时不出现。 */
+  readonly board?: string;
+  /** 指标列名（`偏离值%` / `振幅%` / `换手率%` / `累计偏离值%`）。 */
+  readonly metricLabel?: string;
+  /** 指标值（百分数）。 */
+  readonly metricValue?: number;
+  /** 成交量（股 / 份）。 */
+  readonly volume?: number;
+  /** 成交金额（**万元**，上游原单位）。 */
+  readonly amountWan?: number;
+  /** 异常期间（`12.01-12.03`），只有「连续三个交易日」这类小节有。 */
+  readonly period?: string;
+  /** 买入前五营业部。 */
+  readonly buySeats?: readonly DragonTigerSeat[];
+  /** 卖出前五营业部。 */
+  readonly sellSeats?: readonly DragonTigerSeat[];
+}
+
+/** `sse:dragon-tiger` 的载荷。 */
+export interface DragonTigerPayload {
+  /** 实际数据的交易日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  readonly rows: readonly DragonTigerRow[];
+}
