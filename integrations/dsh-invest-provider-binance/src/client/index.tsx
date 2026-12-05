@@ -15,7 +15,7 @@ import { useState, type CSSProperties, type ReactElement } from 'react';
 import { createTicketDraft, createTicketModel, Ticket, translatorFor } from 'dsh-invest-executor-ticket';
 import {
   OrderCardFrame,
-  pnlColorOf,
+  PositionCardFrame,
   registerExecutorUi,
   type OrderCardUiProps,
   type PositionCardUiProps,
@@ -25,28 +25,9 @@ import {
 /** 插件名（宿主 loader 诊断用，必须与包名一致）。 */
 export const name = 'dsh-invest-provider-binance';
 
-const panel: CSSProperties = {
-  display: 'grid',
-  gap: 6,
-  padding: '8px 10px',
-  border: '1px solid var(--dsw-alias-border-l2, #dde5ee)',
-  borderRadius: 9,
-  background: 'var(--dsw-alias-bg-layer-2, #f6f8fb)',
-};
-
 const row: CSSProperties = { display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', minWidth: 0 };
 const strong: CSSProperties = { color: 'var(--dsw-alias-label-primary, #101827)', fontSize: 12, fontWeight: 600 };
 const sub: CSSProperties = { color: 'var(--dsw-alias-label-tertiary, #8794a6)', fontSize: 9, fontFamily: 'ui-monospace, monospace' };
-const button: CSSProperties = {
-  height: 22,
-  padding: '0 8px',
-  border: '1px solid var(--dsw-alias-border-l2, #dde5ee)',
-  borderRadius: 6,
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-secondary, #5d6b7e)',
-  fontSize: 10,
-  cursor: 'pointer',
-};
 
 /*
  * provider 自己的文案：不依赖核心字典（provider 不该知道核心的 key），只按
@@ -56,49 +37,18 @@ interface BinanceCopy {
   readonly perp: string;
   readonly spot: string;
   readonly unreadEquity: string;
-  readonly avg: string;
-  readonly mark: string;
-  readonly value: string;
-  readonly pnl: string;
-  readonly share: string;
-  readonly close: string;
-  readonly protect: string;
-  readonly orderFallback: string;
-  readonly buy: string;
-  readonly sell: string;
-  readonly cancel: string;
-  readonly statusOther: string;
-  readonly status: Readonly<Record<string, string>>;
 }
 
 const ZH_COPY: BinanceCopy = {
   perp: 'U 本位 · 永续', spot: '现货', unreadEquity: '尚未读到权益',
-  avg: '均价', mark: '标记', value: '市值', pnl: '盈亏', share: '占仓', close: '平仓', protect: '保护单',
-  orderFallback: '委托', buy: '买入', sell: '卖出', cancel: '撤单', statusOther: '状态更新',
-  status: {
-    new: '新单', intent: '待提交', submitted: '已提交', ack: '已受理',
-    partial: '部分成交', filled: '已成交', canceled: '已撤销', cancelled: '已撤销',
-    rejected: '已拒绝', expired: '已过期', unknown: '待核对',
-  },
 };
 
 const EN_COPY: BinanceCopy = {
   perp: 'USDⓈ-M · Perp', spot: 'Spot', unreadEquity: 'Equity not loaded',
-  avg: 'Avg price', mark: 'Mark', value: 'Value', pnl: 'PnL', share: 'Share', close: 'Close', protect: 'Protect',
-  orderFallback: 'Order', buy: 'Buy', sell: 'Sell', cancel: 'Cancel', statusOther: 'Status updated',
-  status: {
-    new: 'New', intent: 'Pending submit', submitted: 'Submitted', ack: 'Acknowledged',
-    partial: 'Partially filled', filled: 'Filled', canceled: 'Canceled', cancelled: 'Canceled',
-    rejected: 'Rejected', expired: 'Expired', unknown: 'Checking',
-  },
 };
 
 function copyOf(locale: string | undefined): BinanceCopy {
   return locale === 'en' ? EN_COPY : ZH_COPY;
-}
-
-function numberLocale(locale: string | undefined): string {
-  return locale === 'en' ? 'en-US' : 'zh-CN';
 }
 
 function BinanceHeader({ label, kind, equity, currency, copy }: { label: string; kind: string; equity: string | null; currency: string | null; copy: BinanceCopy }): ReactElement {
@@ -151,42 +101,8 @@ function BinanceTicket(props: TicketUiProps): ReactElement {
   );
 }
 
-function BinancePositionCard({ t, position, account, onAction, readOnly }: PositionCardUiProps): ReactElement {
-  const copy = copyOf(t?.locale);
-  const pnl = Number(position.unrealizedPnl);
-  const pnlText = Number.isFinite(pnl) ? `${pnl > 0 ? '+' : ''}${pnl.toFixed(2)}` : '—';
-  const notional = Number(position.notional);
-  const equity = account.equity === null ? Number.NaN : Number(account.equity);
-  const ratio = Number.isFinite(notional) && Number.isFinite(equity) && equity > 0 ? Math.min(100, (notional / equity) * 100) : undefined;
-  /** 模拟盘的均/标记价来自撮合与 bar close，可能是 49673.615000000004 这种浮点残渣；不收敛会挤爆五列。 */
-  const priceText = (value: string | undefined): string => {
-    const parsed = value === undefined ? Number.NaN : Number(value);
-    return Number.isFinite(parsed)
-      ? parsed.toLocaleString(numberLocale(t?.locale), { maximumFractionDigits: 8 })
-      : '—';
-  };
-  return (
-    <div data-pos-row data-executor-ui="binance" data-executor-ui-slot="position" style={panel}>
-      <div style={row}>
-        <strong style={strong}>{position.instrument}</strong>
-        <span style={sub}>{position.qty}</span>
-        <span style={{ ...sub, marginLeft: 'auto' }}>{account.label} · {account.currency ?? '—'}</span>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4 }}>
-        <span><span style={sub}>{copy.avg}</span><br /><b style={strong}>{priceText(position.avg)}</b></span>
-        <span><span style={sub}>{copy.mark}</span><br /><b style={strong}>{priceText(position.mark)}</b></span>
-        <span><span style={sub}>{copy.value}</span><br /><b style={strong}>{Number.isFinite(notional) ? notional.toLocaleString(numberLocale(t?.locale), { maximumFractionDigits: 2 }) : '—'}</b></span>
-        <span><span style={sub}>{copy.pnl}</span><br /><b style={{ ...strong, color: pnlColorOf(pnl) }}>{pnlText}</b></span>
-        <span><span style={sub}>{copy.share}</span><br /><b style={strong}>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b></span>
-      </div>
-      {readOnly === true ? null : <div style={{ ...row, justifyContent: 'flex-end' }}>
-        <span style={{ display: 'flex', gap: 4 }}>
-          <button type="button" style={button} data-pos-action="close" onClick={() => { onAction?.({ kind: 'close', position }); }}>{copy.close}</button>
-          <button type="button" style={button} data-pos-action="protect" onClick={() => { onAction?.({ kind: 'protect', position }); }}>{copy.protect}</button>
-        </span>
-      </div>}
-    </div>
-  );
+function BinancePositionCard(props: PositionCardUiProps): ReactElement {
+  return <PositionCardFrame {...props} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} />;
 }
 
 function BinanceOrderCard(props: OrderCardUiProps): ReactElement {

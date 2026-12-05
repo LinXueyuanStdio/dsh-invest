@@ -42,7 +42,7 @@ schema 只能表达字段，不能表达：
 
 ## 2. 包与解析键
 
-新包 `dsh-invest-executor-ui` 是**契约 + 进程内注册表 + 共享订单卡骨架**：
+新包 `dsh-invest-executor-ui` 是**契约 + 进程内注册表 + 共享卡片骨架**（订单卡 / 持仓卡）：
 
 - `registerExecutorUi({ pluginId, kind?, Ticket?, PositionCard?, OrderCard? })`
 - `resolveExecutorUi(pluginId, kind)`：精确 `kind` → 该 plugin 的通配 →
@@ -134,6 +134,10 @@ export function apply(ctx) {
   `var(--dsw-alias-*, fallback)` 读取。盈亏的涨跌色统一读
   `var(--dsh-invest-up|down, fallback)`（用户选的「红涨绿跌 / 绿涨红跌」），
   状态色仍走 `--dsw-alias-state-success|error-*`。
+- 订单卡与持仓卡现在都走共享骨架：`OrderCardFrame` / `PositionCardFrame` 自带
+  `ensure*Styles(document)` 的按 document 注入（与 session-ui 的 `styles.ts` 无关），
+  provider 的 wrapper 只传 `venue`（字母 mark / accent / 展示名）。这样五个 provider
+  不再各写一套字段顺序；差异只剩场馆身份。
 
 ## 5. 回退与渐进迁移
 
@@ -148,7 +152,8 @@ export function apply(ctx) {
 
 ## 6. 验证
 
-- `dsh-invest-executor-ui`：精确 kind、通配回退、分切面注册、重复注册、disposer。
+- `dsh-invest-executor-ui`：精确 kind、通配回退、分切面注册、重复注册、disposer；
+  `OrderCardFrame` / `PositionCardFrame` 的字段、空值、动作与主题方向色。
 - `dsh-invest-executor-session-ui`：注册组件覆盖通用组件；ticket intent 被包成
   带 target 的 ActionCall；持仓卡 close 只回调、不直接提交。
 - Binance：client 半注册 perp/spot 三件套，disposer 后解析为空。
@@ -161,7 +166,7 @@ export function apply(ctx) {
 
 ## 7. 未决
 
-- 每个 provider 的 CSS 由谁注入？当前参考实现用内联样式；若组件变多，建议
-  provider 自带 style 注入，核心不接 CSS。
+- 每个 provider 的 CSS 由谁注入？订单卡/持仓卡已由共享骨架自己注入；provider
+  自定义卡片仍可用内联样式，核心不接 CSS。
 - 契约版本号：`Symbol.for(.../v1)`；破坏性字段变更要升 v2，不能静默改形状。
 - 旧 `variants.ts` 何时删除：等所有注册方迁到 `dsh-invest-executor-ui` 后。

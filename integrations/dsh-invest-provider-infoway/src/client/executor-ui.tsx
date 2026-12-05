@@ -8,13 +8,8 @@
  */
 
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
-import { InstrumentDetailButton, OrderBook, OrderCardFrame, pnlColorOf, registerExecutorUi, useOrderBookFeed, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import { InstrumentDetailButton, OrderBook, OrderCardFrame, PositionCardFrame, registerExecutorUi, useOrderBookFeed, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 
-const panel: CSSProperties = {
-  display: 'grid', gap: 6, padding: '8px 10px',
-  border: '1px solid var(--dsw-alias-border-l2, #dde5ee)', borderRadius: 9,
-  background: 'var(--dsw-alias-bg-layer-2, #f6f8fb)',
-};
 const row: CSSProperties = { display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', minWidth: 0 };
 const strong: CSSProperties = { color: 'var(--dsw-alias-label-primary, #101827)', fontSize: 12, fontWeight: 600 };
 const sub: CSSProperties = { color: 'var(--dsw-alias-label-tertiary, #8794a6)', fontSize: 9, fontFamily: 'ui-monospace, monospace' };
@@ -114,31 +109,8 @@ function InfowayTicket(props: TicketUiProps): ReactElement {
   );
 }
 
-function InfowayPositionCard({ position, account, onAction, readOnly }: PositionCardUiProps): ReactElement {
-  const pnl = Number(position.unrealizedPnl);
-  const notional = Number(position.notional);
-  const equity = account.equity === null ? Number.NaN : Number(account.equity);
-  const ratio = Number.isFinite(notional) && Number.isFinite(equity) && equity > 0 ? Math.min(100, (notional / equity) * 100) : undefined;
-  return (
-    <div data-pos-row data-executor-ui="infoway" data-executor-ui-slot="position" style={panel}>
-      <div style={row}>
-        <strong style={strong}>{position.instrument}</strong>
-        <span style={sub}>{position.qty}</span>
-        <span style={{ ...sub, marginLeft: 'auto' }}>{account.label} · {account.currency ?? '—'}</span>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4 }}>
-        <span><span style={sub}>均价</span><br /><b style={strong}>{position.avg}</b></span>
-        <span><span style={sub}>标记</span><br /><b style={strong}>{position.mark ?? '—'}</b></span>
-        <span><span style={sub}>市值</span><br /><b style={strong}>{Number.isFinite(notional) ? notional.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '—'}</b></span>
-        <span><span style={sub}>盈亏</span><br /><b style={{ ...strong, color: pnlColorOf(pnl) }}>{Number.isFinite(pnl) ? `${pnl > 0 ? '+' : ''}${pnl.toFixed(2)}` : '—'}</b></span>
-        <span><span style={sub}>占仓</span><br /><b style={strong}>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b></span>
-      </div>
-      {readOnly === true ? null : <div style={{ ...row, justifyContent: 'flex-end' }}>
-        <button type="button" style={button} data-pos-action="close" onClick={() => { onAction?.({ kind: 'close', position }); }}>平仓</button>
-        <button type="button" style={button} data-pos-action="protect" onClick={() => { onAction?.({ kind: 'protect', position }); }}>保护单</button>
-      </div>}
-    </div>
-  );
+function InfowayPositionCard(props: PositionCardUiProps): ReactElement {
+  return <PositionCardFrame {...props} provider="infoway" venue={{ mark: 'I', accent: '#5b9dff', name: 'Infoway' }} />;
 }
 
 function InfowayOrderCard(props: OrderCardUiProps): ReactElement {

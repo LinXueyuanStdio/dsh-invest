@@ -1,0 +1,95 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import type { AccountView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
+import { PositionCardFrame, type PositionCardFrameProps } from '../src/position-card-frame.tsx';
+import { POSITION_CARD_CSS } from '../src/position-card-frame-styles.ts';
+
+const executor: ExecutorView = {
+  executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',
+  accountId: 'a1', venue: 'binance', health: 'ok',
+};
+const account: AccountView = {
+  accountId: 'a1', executorId: 'paper:binance:usdm', label: 'Binance', mode: 'paper', venue: 'binance', equity: '10842.20', currency: 'USDT',
+};
+const position: PositionView = {
+  executorId: executor.executorId, accountId: account.accountId, instrument: 'BTCUSDT', mode: 'paper',
+  qty: '0.05', avg: '68418', mark: '68420.5', unrealizedPnl: '0.13', notional: '3421.03',
+};
+const venue = { mark: 'B', accent: '#f0b90b', name: 'Binance' };
+
+function render(overrides: Partial<PositionCardFrameProps> = {}): string {
+  return renderToStaticMarkup(
+    <PositionCardFrame t={undefined} executor={executor} account={account} position={position} venue={venue} provider="binance" {...overrides} />,
+  );
+}
+
+it('renders the position slip with side, PnL, price ladder and share', () => {
+  const html = render();
+  expect(html).toContain('data-pos-row');
+  expect(html).toContain('data-executor-ui="binance"');
+  expect(html).toContain('data-executor-ui-slot="position"');
+  expect(html).toContain('data-pos-side="long"');
+  expect(html).toContain('BTCUSDT');
+  expect(html).toContain('多头');
+  expect(html).toContain('+0.13');
+  expect(html).toContain('+0.004%');
+  expect(html).toContain('68,418');
+  expect(html).toContain('68,420.5');
+  expect(html).toContain('3,421.03');
+  expect(html).toContain('31.6%');
+  // 成本 = 均价 × |数量|，是卡面上唯一不在别处出现的量。
+  expect(html).toContain('成本 3,420.90 USDT');
+  // 模拟盘不占卡面；实盘才有风险签。
+  expect(html).not.toContain('data-mode="paper"');
+  expect(html).not.toContain('data-pos-action');
+});
+
+it('uses the executor kind for the side and draws the absolute quantity', () => {
+  const short = render({ position: { ...position, qty: '-1.5', avg: '3450.2', mark: '3402.8', unrealizedPnl: '71.1', notional: '5104.2' } });
+  expect(short).toContain('data-pos-side="short"');
+  expect(short).toContain('空头');
+  expect(short).toContain('1.5');
+  expect(short).not.toContain('-1.5');
+  expect(short).toContain('+1.37%');
+
+  const spot = render({ executor: { ...executor, kind: 'spot' }, position: { ...position, qty: '1.5' } });
+  expect(spot).toContain('data-pos-side="flat"');
+  expect(spot).toContain('持有');
+});
+
+it('labels stock quantities as shares only when the provider says so', () => {
+  const shares = render({ executor: { ...executor, kind: 'hk' }, quantityUnit: 'shares', position: { ...position, qty: '100' } });
+  expect(shares).toContain('>100</b><small>股</small>');
+  expect(render()).toContain('>0.05</b><small>数量</small>');
+});
+
+it('colors PnL by the host up/down palette', () => {
+  expect(render()).toContain('var(--dsh-invest-up');
+  expect(render({ position: { ...position, unrealizedPnl: '-0.13' } })).toContain('var(--dsh-invest-down');
+});
+
+it('only draws actions when the caller can submit them', () => {
+  const onAction = vi.fn();
+  const html = render({ onAction });
+  expect(html).toContain('data-pos-action="close"');
+  expect(html).toContain('data-pos-action="protect"');
+  expect(render({ onAction, readOnly: true })).not.toContain('data-pos-action');
+  const noProtect = render({ onAction, canProtect: false });
+  expect(noProtect).toContain('data-pos-action="close"');
+  expect(noProtect).not.toContain('data-pos-action="protect"');
+});
+
+it('keeps missing fields as em dashes instead of inventing numbers', () => {
+  const html = render({
+    position: { executorId: executor.executorId, accountId: account.accountId, instrument: 'BTCUSDT', mode: 'paper', qty: '0.05', avg: '68418' },
+    account: { ...account, equity: null },
+  });
+  expect(html).toContain('—');
+  expect(html).not.toContain('NaN');
+  expect(html).not.toContain('31.6%');
+});
+
+it('keeps the side colors tied to the host palette in the stylesheet', () => {
+  expect(POSITION_CARD_CSS).toContain('[data-pos-side="long"] { --dsh-pos-side: var(--dsh-invest-up');
+  expect(POSITION_CARD_CSS).toContain('[data-pos-side="short"] { --dsh-pos-side: var(--dsh-invest-down');
+});

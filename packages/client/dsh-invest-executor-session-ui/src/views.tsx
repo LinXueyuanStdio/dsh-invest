@@ -1,5 +1,5 @@
 import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
-import { resolveExecutorUi, type TicketIntent } from 'dsh-invest-executor-ui';
+import { PositionCardFrame, resolveExecutorUi, type TicketIntent } from 'dsh-invest-executor-ui';
 import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type OrderBookLevel, type TicketModel } from 'dsh-invest-executor-ticket';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
@@ -106,59 +106,6 @@ function accountNameOf(t: Translate, executor: { readonly pluginId: string; read
     : executorName(executor.pluginId);
 }
 
-/** 永续才分多空；现货/港股/A 股一律「持有」。 */
-function positionSideOf(t: Translate, position: PositionView, kind: string | undefined): { readonly label: string; readonly tone: 'long' | 'short' | 'flat' } {
-  if (kind !== 'perp') return { label: t('executor.positions.side.hold'), tone: 'flat' };
-  return Number(position.qty) < 0
-    ? { label: t('executor.positions.side.short'), tone: 'short' }
-    : { label: t('executor.positions.side.long'), tone: 'long' };
-}
-
-function positionCard(position: PositionView, input: {
-  readonly t: Translate;
-  readonly pluginId: string;
-  readonly kind: string | undefined;
-  readonly equity: number | undefined;
-  readonly onAction?: (action: 'close' | 'protect') => void;
-  readonly canProtect?: boolean;
-}): ReactElement {
-  const pnl = numberOrUndefined(position.unrealizedPnl);
-  const notional = numberOrUndefined(position.notional);
-  const side = positionSideOf(input.t, position, input.kind);
-  const qty = Number(position.qty);
-  const qtyText = Number.isFinite(qty) ? String(Math.abs(qty)) : position.qty;
-  const ratio = notional !== undefined && input.equity !== undefined && input.equity > 0
-    ? Math.min(100, (notional / input.equity) * 100)
-    : undefined;
-  return (
-    <div key={`${position.executorId}-${position.instrument}`} className="dsh-invest-executor-session-pos-book" data-pos-row>
-      <div className="dsh-invest-executor-session-pos-book-top">
-        <span className="dsh-invest-executor-session-pos-symbol">
-          <span className="dsh-invest-executor-session-venue" style={{ color: venueColor(input.pluginId) }} aria-hidden="true">{venueGlyph(input.pluginId)}</span>
-          <b>{position.instrument}</b>
-          <span className="dsh-invest-executor-session-pos-side" data-pos-side={side.tone}>{side.label}</span>
-        </span>
-        <span className="dsh-invest-executor-session-pos-qty">{qtyText}</span>
-        {input.onAction === undefined ? null : (
-          <span className="dsh-invest-executor-session-pos-actions">
-            <button className="dsh-invest-executor-session-pos-action" type="button" data-pos-action="close" onClick={() => input.onAction?.('close')}>{input.t('executor.positions.close')}</button>
-            {input.canProtect === false ? null : (
-              <button className="dsh-invest-executor-session-pos-action" type="button" data-pos-action="protect" onClick={() => input.onAction?.('protect')}>{input.t('executor.positions.protect')}</button>
-            )}
-          </span>
-        )}
-      </div>
-      <div className="dsh-invest-executor-session-pos-book-data">
-        <div><span>{input.t('executor.positions.avg')}</span><b>{position.avg}</b></div>
-        <div><span>{input.t('executor.positions.mark')}</span><b>{position.mark ?? input.t('executor.dash')}</b></div>
-        <div><span>{input.t('executor.positions.value')}</span><b>{money(input.t, notional)}</b></div>
-        <div><span>{input.t('executor.positions.pnl')}</span><b className={pnl === undefined || pnl === 0 ? '' : pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? input.t('executor.dash') : `${pnl > 0 ? '+' : ''}${money(input.t, pnl)}`}</b></div>
-        <div><span>{input.t('executor.positions.occupancy')}</span><b>{ratio === undefined ? input.t('executor.dash') : `${ratio.toFixed(1)}%`}</b></div>
-      </div>
-    </div>
-  );
-}
-
 function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onPositionAction?: (position: PositionView, action: 'close' | 'protect') => void): ReactNode {
   /* 持仓页的账户过滤在 dock 顶部的卡片行里；缺省（undefined）表示不过滤。 */
   const visibleAccounts = ui.positionAccountIds ?? view.accounts.map((account) => account.accountId);
@@ -253,16 +200,29 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                   />
                 );
               }
-              return positionCard(position, {
-                t,
-                pluginId: executor?.pluginId ?? executorId,
-                kind: executor?.kind,
-                equity,
-                ...(onPositionAction === undefined || orderAction === undefined
-                  ? {}
-                  : { onAction: (action: 'close' | 'protect') => onPositionAction(position, action) }),
-                ...(orderAction?.capabilities?.supportsTpSl === false ? { canProtect: false } : {}),
-              });
+              return (
+                <PositionCardFrame
+                  key={`${position.executorId}-${position.instrument}`}
+                  t={t}
+                  executor={executor}
+                  account={account ?? {
+                    accountId: position.accountId,
+                    executorId: position.executorId,
+                    label: position.accountId,
+                    mode: position.mode,
+                    venue: executor.venue,
+                    equity: null,
+                    currency: null,
+                  }}
+                  position={position}
+                  provider={executor.pluginId}
+                  venue={{ mark: venueGlyph(executor.pluginId), accent: venueColor(executor.pluginId), name: executorName(executor.pluginId) }}
+                  {...(onPositionAction === undefined || orderAction === undefined
+                    ? {}
+                    : { onAction: (intent: { readonly kind: 'close' | 'protect' }) => onPositionAction(position, intent.kind) })}
+                  {...(orderAction?.capabilities?.supportsTpSl === false ? { canProtect: false } : {})}
+                />
+              );
             })}
           </section>
         );

@@ -117,6 +117,22 @@ const ORDER_CARD_CSS = `
 }
 .dsh-invest-executor-order-side[data-side="unknown"] { color: var(--dsw-alias-label-tertiary, #8794a6); }
 .dsh-invest-executor-order-type { color: var(--dsw-alias-label-tertiary, #8794a6); font-size: 9px; white-space: nowrap; }
+.dsh-invest-executor-order-source {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  border-radius: 3px;
+  color: var(--dsw-alias-label-tertiary, #8794a6);
+  font-size: 9px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+/* 外部单不是本次会话下的：用警示色让它从「本会话委托」里分出来。 */
+.dsh-invest-executor-order-source[data-order-source="external"] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b47500) 30%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b47500) 7%, transparent);
+  color: var(--dsw-alias-state-warn-primary, #b47500);
+}
 .dsh-invest-executor-order-tag {
   padding: 0 4px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
@@ -173,6 +189,14 @@ const ORDER_CARD_CSS = `
   background: var(--dsh-order-side);
   transition: width 180ms ease;
 }
+.dsh-invest-executor-order-fill-rest {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #8794a6);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .dsh-invest-executor-order-fill-text {
   flex: none;
   color: var(--dsw-alias-label-tertiary, #8794a6);
@@ -191,6 +215,16 @@ const ORDER_CARD_CSS = `
 }
 .dsh-invest-executor-order-id {
   min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, #8794a6);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 9px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-order-venue-id {
+  flex: none;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, #8794a6);
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
