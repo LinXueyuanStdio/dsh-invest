@@ -9,6 +9,7 @@
 | `05-upstream-budget` | 一次真实公网下载的上游预算 + 数据完整性：没有重复请求窗口、请求间隔不小于市场声明的 `60000/weightPerMinute`、任意 60 秒不超过权重、没有被限流的 attempt；落盘行按市场日历校验 |
 | `06-selectors` | 选择器/窗口/去重场景（ccxt mock，不碰公网）：`all`、`list`、`rank`、单日 `1m`、同一请求再次提交复用同一条 Intent |
 | `07-lifecycle` | 生命周期：follow 的 live → 暂停 → 恢复 → 删除；静态任务的暂停/恢复/延长（换更远的 `to`，旧 Intent 暂停、新 Intent 重新下完） |
+| `08-a-share-history` | A 股十年窗口：`000001` 从 2016-12-06 到最近的日线，单标的 done + 行级日历校验（全市场十年不进 CI） |
 
 ## 跑
 

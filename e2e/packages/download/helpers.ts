@@ -642,10 +642,20 @@ export async function expectSeriesData(
       const expected = openDays(calendar, dates[0]!, dates[dates.length - 1]!);
       const have = new Set(dates);
       const want = new Set(expected);
-      const missing = expected.filter((date) => !have.has(date)).slice(0, 5).join(',');
+      /*
+       * 开市日没有 bar 时，只有台账说这段是 verified-empty / closed 才放行：
+       * A 股停牌（比如 000001 在 2020-05-11..13）没有 bar，但湖已经核实过。
+       */
+      const explained = (date: string): boolean => {
+        const at = Date.parse(`${date}T00:00:00Z`);
+        return row.segments.some((segment) =>
+          (segment.status === 'verified-empty' || segment.status === 'closed')
+          && segment.from <= at && at <= segment.to);
+      };
+      const missing = expected.filter((date) => !have.has(date) && !explained(date));
       const extra = dates.filter((date) => !want.has(date)).slice(0, 5).join(',');
-      if (missing !== '' || extra !== '' || dates.length !== expected.length) {
-        fail(`1d 日期集合与开市日不一致：缺 ${missing} 多 ${extra}`);
+      if (missing.length > 0 || extra !== '') {
+        fail(`1d 日期集合与开市日不一致：缺 ${missing.slice(0, 5).join(',')} 多 ${extra}`);
       }
     } else {
       // 分钟/小时线：同一 session 内必须严格按 tf 连续，不能有跳过的 bar。
