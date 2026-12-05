@@ -73,6 +73,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'a.limit-up', titleKey: 'section.limitUp' },
+        { id: 'a.lhb', titleKey: 'section.lhb' },
         { id: 'a.movers', titleKey: 'section.movers' },
       ],
     }],

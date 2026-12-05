@@ -109,7 +109,7 @@ node scripts/…   # 脚本见本节末尾（一次性，未入库）
 | 4 | `instrument:dividend` | `{ market, ticker, rows:[{date, cashPerShare?, plan?}] }` | `tushare:dividend`、`lixinger:company-dividend` | 详情页分红 tab |
 | 5 | `instrument:shareholder-count` | `{ market, ticker, rows:[{date, holders, changePct?}] }` | `tushare:holder-number`、`eastmoney:stock-ownership` | 详情页股东 tab（新增） |
 | 6 | `instrument:pledge` | `{ market, ticker, rows:[{date, ratioPct}] }` | `lixinger:company-pledge`、`eastmoney:pledge` | 详情页质押段（新增） |
-| 7 | `market:a-share-lhb` | `{ date, rows:[{ticker,name,reason?,netBuy?,amount?}] }` | `eastmoney:lhb`、`sse:dragon-tiger`、`tushare:top-list`（后两者需新增归一 dataset，见 §4） | A 股 tab 新增「龙虎榜」卡 |
+| 7 | `market:a-share-lhb` | `{ date?, rows:[{ticker,name,reason?,netBuy?,amount?}] }` | `eastmoney:lhb`（原样）、`sse:dragon-tiger`（`adapt`）、`tushare:top-list`（`adapt`） | A 股 tab「龙虎榜」卡（**已落** 2026-12-05） |
 | 8 | `market:margin` | `{ date, rows:[{ticker, marginBalance, marginBuy?, shortBalance?}] }` | `sse:margin-trading`、`eastmoney:stock-ownership`（需拆面，见 §4） | A 股 tab 新增「两融」卡 |
 | 9 | `market:northbound` | `{ date, markets:[{id,turnover,tradeCount?}], topActive? }` | `hkex:northbound`（官方日度）；`ths:northbound` 是分钟序列，先不绑 | A 股 tab 新增「北向」卡 |
 
@@ -170,8 +170,9 @@ dataset 的原始载荷映射成场景声明的形状，且只作用于这一次
    `{ etf/index, holdings }` 形状，需要 `adapt` 才能进同一个契约）。
 2. **`instrument:financials` + `instrument:dividend`** —— 详情页财务 tab 目前只有理杏仁；
    tushare（免费、需积分）与 finnhub（美股）接上后，A 股用户不强依赖 Token。
-3. **A 股 tab 三张新卡 + 三个 scene**（龙虎榜 / 两融 / 北向）—— 7/8 需要新增归一 dataset，
-   先做 9（只绑 hkex）验证链路，再做 7/8。
+3. **A 股 tab 三张新卡 + 三个 scene**（龙虎榜 / 两融 / 北向）—— **7 已落**（2026-12-05，
+   场景 + 三家绑定 + 卡片 + 模块开关）；8 需要先把 `eastmoney:stock-ownership` 拆出
+   `eastmoney:margin`，9 只绑 `hkex:northbound`。
 4. **宏观仪表盘** —— 16 个孤儿里最有价值的一批；先是只读卡，不做图表。
 5. **事件日历 / 风控面板** —— 11 个孤儿；与详情页「按 ticker」形态一起设计。
 

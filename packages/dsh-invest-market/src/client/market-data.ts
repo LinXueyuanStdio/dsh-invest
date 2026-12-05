@@ -376,6 +376,26 @@ export interface IndexConstituent {
   readonly includedAt?: string;
 }
 
+/** `market:a-share-lhb` 的一行。 */
+export interface LhbRow {
+  readonly ticker: string;
+  readonly name: string;
+  readonly reason?: string;
+  /** 净买入（元，净卖出为负）。 */
+  readonly netBuy?: number;
+  readonly buy?: number;
+  readonly sell?: number;
+  /** 成交额（元）；上交所口径没有净买额时用它。 */
+  readonly amount?: number;
+  readonly changePct?: number;
+}
+
+/** `market:a-share-lhb` 的载荷。 */
+export interface LhbPayload {
+  readonly date?: string;
+  readonly rows: readonly LhbRow[];
+}
+
 /** `eastmoney:board-members` 的载荷。 */
 export interface BoardMembersPayload {
   readonly board: string;

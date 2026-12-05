@@ -303,7 +303,7 @@
 | 8 | `chinamoney` | SHIBOR、人民币中间价 | 11 | **中间价已落**（2026-12-05，5 个用例）：`chinamoney:ccpr`，上游静态 JSON `data/fx/ccpr.json`（25 币种、最新一期）；**SHIBOR 已落**（2026-12-05，4 个用例）：`chinamoney:shibor`，上游静态 JSON `data/shibor/shibor.json`（8 期限 + 基点变动）。注：`ShiborHis` 那条 AJAX 仍只回口径列表，历史只能走页面导出的 xlsx，本包不接 |
 | 9 | `pbc` | M2 / 社融存量 | 11 | **M2 已落**（2026-12-05，5 个用例）：`pbc:money-supply` 走「新闻发布」→《金融统计数据报告》正文（年份页没有货币供应量栏目）。**社融存量仍缺**（只有增量） |
 | 10 | `hkex` | 南向资金 + 每日成交额（同 DailyStat 文件族） | 3/11 | **已落**（2026-12-05，9 个用例）：`hkex:southbound`，与北向同一文件；南向港元、汇总多买/卖分项 |
-| 11 | `sse` / `szse` | 官方两融明细、官方龙虎榜 | 3/4 | **两融 SSE 已落**（2026-12-05，9 个用例）：`sse:margin-trading`。**官方龙虎榜已落**（2026-12-05，9 个用例）：`sse:dragon-tiger`，按小节解析「前五只证券」表 + 买卖前五营业部（真实响应做 fixture）。SZSE 官方两融（`fund.szse.cn` / `ShowReport`）本机 TLS 不通，未落 |
+| 11 | `sse` / `szse` | 官方两融明细、官方龙虎榜 | 3/4 | **两融 SSE 已落**（2026-12-05，9 个用例）：`sse:margin-trading`。**官方龙虎榜已落并已上界面**（2026-12-05，9 个用例）：`sse:dragon-tiger` 按小节解析「前五只证券」表 + 买卖前五营业部（真实响应做 fixture），并在行情页 A 股「龙虎榜」卡里作为 `market:a-share-lhb` 场景的第二家自荐（`adapt` 把 code 映射成 ticker、万元换算成元）。SZSE 官方两融（`fund.szse.cn` / `ShowReport`）本机 TLS 不通，未落 |
 | 12 | `sina` | `sina:research-reports`（研报第二来源） | 2 | ⚠️ 待裁决：HTML 表格，属既有包扩口 |
 | 13 | `ths` | `ths:eps-forecast`（一致预期第二来源，GBK 页面） | 2 | ⚠️ 待裁决：东财已有一份，边际价值低 |
 | 14 | `eastmoney` | 退市日 | 6 | 待排期；影响回测生存偏差，先确认上游字段 |

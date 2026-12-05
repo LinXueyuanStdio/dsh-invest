@@ -207,6 +207,8 @@ export const DICT_ZH = {
   'section.capitalFlow': '主力资金',
   'section.hotSectors': '热门板块',
   'section.limitUp': '涨停池',
+  'section.lhb': '龙虎榜',
+  'lhb.count': '共 {count} 家上榜',
   'limitUp.count': '{count} 只涨停',
   'limitUp.streak': '{count} 连板',
   'section.hkMovers': '港股涨跌榜',

@@ -261,6 +261,13 @@ export function apply(ctx: HostCtx): void {
             source: 'eastmoney:etf-quotes',
             plugin: name,
           });
+          // 行情页 A 股「龙虎榜」的主源：结构化口径（净买入 / 买卖额 / 换手率）。
+          const lhbDispose = invest.provideSceneBinding!({
+            scene: 'market:a-share-lhb',
+            sceneVersion: 1,
+            source: 'eastmoney:lhb',
+            plugin: name,
+          });
           // 详情页「成分股」：东财覆盖面最广，排场景 order 的第一位。
           const constituentsDispose = invest.provideSceneBinding!({
             scene: 'instrument:index-constituents',
@@ -305,6 +312,7 @@ export function apply(ctx: HostCtx): void {
           return () => {
             if (typeof breadthDispose === 'function') breadthDispose();
             if (typeof constituentsDispose === 'function') constituentsDispose();
+            if (typeof lhbDispose === 'function') lhbDispose();
             if (typeof indexDispose === 'function') indexDispose();
             if (typeof convertibleDispose === 'function') convertibleDispose();
             if (typeof worldDispose === 'function') worldDispose();

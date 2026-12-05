@@ -52,6 +52,10 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       netOutflow: [{ ticker: '688825', name: '长鑫科技', price: 30, changePct: -3.2, netInflow: -1_680_000_000 }],
       unavailable: [],
     },
+    'market:a-share-lhb': {
+      date: '2026-11-20',
+      rows: [{ ticker: '600212', name: '绿能慧充', reason: '日涨幅偏离值达到 7%', netBuy: 86_340_000 }],
+    },
     'eastmoney:hotspots': {
       industry: [{ code: 'BK1295', name: '其他数字媒体', changePct: 15 }],
       concept: [{ code: 'BK1051', name: '昨日连板', changePct: 1.17 }],
@@ -199,13 +203,15 @@ describe('AShareTab', () => {
     expect(mounted.query('section[data-section="hot-sectors"]')?.textContent).toContain('招商银行');
   });
 
-  it('切到「个股」：涨停池 + 四张排行榜', async () => {
+  it('切到「个股」：涨停池 + 龙虎榜 + 四张排行榜', async () => {
     mounted = mountAShare();
     await flush();
     const button = mounted.query('[data-segment="stocks"]') as HTMLElement;
     await flush(() => { button.click(); });
     const sections = mounted.queryAll('section[data-section]');
-    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['limit-up', 'movers']);
+    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['limit-up', 'lhb', 'movers']);
+    expect(mounted.query('section[data-section="lhb"]')?.textContent).toContain('绿能慧充');
+    expect(mounted.query('section[data-section="lhb"]')?.textContent).toContain('+86.34M');
     expect(mounted.query('section[data-section="limit-up"]')?.textContent).toContain('23 limit-up');
     expect(mounted.query('section[data-section="limit-up"]')?.textContent).toContain('九阳股份');
     expect(mounted.queryAll('section[data-section="movers"] .dsh-invest-market-card')).toHaveLength(4);

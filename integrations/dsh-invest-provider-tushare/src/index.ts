@@ -23,6 +23,7 @@ import { registerProviderConfig } from './host/provider-config.ts';
 import { resolveToken } from './host/auth.ts';
 import { INDEX_VALUATION_DATASET, TOP_LIST_DATASET } from './shared/dataset.ts';
 import { lhbRowsOf } from './host/rankings.ts';
+import { toLhbScene } from './host/lhb-scene.ts';
 import { createBreadthDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
@@ -185,7 +186,25 @@ export function apply(ctx: InvestHostCtx): void {
       }
     }, 'tushare:scene-breadth');
 
-
+    // 行情页 A 股「龙虎榜」的兜底：TuShare 的列名与主源不同，走 adapt。
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideSceneBinding!({
+          scene: 'market:a-share-lhb',
+          sceneVersion: 1,
+          source: TOP_LIST_DATASET,
+          plugin: PLUGIN_NAME,
+          available: async () => (await resolveToken({
+            credentials: () => ctx.invest.credentials,
+            environment: () => process.env,
+          })) !== undefined,
+          adapt: toLhbScene,
+        });
+      } catch (error) {
+        log.warn(`注册龙虎榜场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'tushare:scene-lhb-scene');
   }
 
   registerProviderConfig(ctx, (message) => log.warn(message));

@@ -17,7 +17,7 @@
 上下排序、恢复默认；隐藏的模块连数据订阅都不发。设置存在浏览器本地
 （`dsh-invest-market:modules:v1`），刷新后仍生效。
 
-A 股页内分「大盘 / 板块 / 个股」三段（指数含分时、脉搏、资金、涨停、排行、
+A 股页内分「大盘 / 板块 / 个股」三段（指数含分时、脉搏、资金、涨停、龙虎榜、排行、
 热点）；港股/美股是分组报价板 + 涨跌榜（指数与个股点开都有 K 线），期货/黄金是分组报价板（同样有 K 线）；ETF 是一张行情板
 （读数带 + 成交额/涨幅/跌幅切换，宽栏并排），可转债画三张榜，加密货币是总览 +
 四张榜单，点一行打开 Binance 详情（有 K 线）。配了理杏仁
@@ -53,6 +53,7 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 | 个股排行 | `eastmoney:movers` | `dsh-invest-provider-eastmoney` |
 | 板块热点 / 热门板块 | `eastmoney:hotspots` / `hot-sectors` | `dsh-invest-provider-eastmoney` |
 | 主力资金 / 涨停池 | `eastmoney:capital-flow` / `limit-up` | `dsh-invest-provider-eastmoney` |
+| 龙虎榜（多源） | `market:a-share-lhb` 场景：`eastmoney:lhb` / `sse:dragon-tiger` / `tushare:top-list` | 东财 / 上交所 / TuShare |
 | 港股（三指数 + 7 蓝筹 + 5 科技） | `sina:hk` | `dsh-invest-provider-sina` |
 | 美股（三指数 + 7 龙头 + 5 中概） | `sina:us` | `dsh-invest-provider-sina` |
 | 期货（股指 + 国债 + 国内商品主连 + 外盘） | `sina:futures` | `dsh-invest-provider-sina` |

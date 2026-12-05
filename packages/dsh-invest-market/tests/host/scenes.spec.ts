@@ -107,3 +107,30 @@ describe('详情页场景校验', () => {
       .toMatch(/weightPercent/u);
   });
 });
+
+describe('龙虎榜场景校验', () => {
+  it('market:a-share-lhb 接受三家形状：只要求 ticker/name', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'market:a-share-lhb');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['eastmoney:lhb', 'sse:dragon-tiger', 'tushare:top-list']);
+    const validate = scene!.validate;
+    // 东财：净买入与买卖额都有
+    expect(validate({
+      date: '2026-12-03',
+      rows: [{ ticker: '600212', name: '绿能慧充', reason: '涨幅偏离', netBuy: 1, buy: 2, sell: 1, changePct: 10.02 }],
+    })).toBe(true);
+    // 上交所：只有成交金额
+    expect(validate({ date: '2026-12-03', rows: [{ ticker: '600212', name: '绿能慧充', amount: 35_779_200 }] })).toBe(true);
+    // TuShare：没有顶层 date
+    expect(validate({ rows: [{ ticker: '600212', name: '绿能慧充', netBuy: -1 }] })).toBe(true);
+  });
+
+  it('market:a-share-lhb 挡掉缺 ticker/name 或非数值字段', () => {
+    const validate = MARKET_SCENES.find((one) => one.id === 'market:a-share-lhb')!.validate;
+    expect(validate({})).toMatch(/rows/u);
+    expect(validate({ rows: [{ name: '缺代码' }] })).toMatch(/ticker/u);
+    expect(validate({ rows: [{ ticker: '600212' }] })).toMatch(/name/u);
+    expect(validate({ rows: [{ ticker: '600212', name: 'x', netBuy: '1' }] })).toMatch(/netBuy/u);
+    expect(validate({ date: 20261203, rows: [] })).toMatch(/date/u);
+  });
+});

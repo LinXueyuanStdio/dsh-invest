@@ -182,7 +182,7 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(3);
+    expect(missing.bindings).toHaveLength(4);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -190,6 +190,12 @@ describe('场景自荐', () => {
       plugin: name,
     });
     expect(await missing.bindings[0]!.available!()).toBe(false);
+
+    // 行情页「龙虎榜」的兜底：同样按 Token 判可用性，映射函数随绑定走。
+    const lhbScene = missing.bindings.find((one) => one.scene === 'market:a-share-lhb');
+    expect(lhbScene).toMatchObject({ sceneVersion: 1, source: 'tushare:top-list', plugin: name });
+    expect(typeof lhbScene?.adapt).toBe('function');
+    expect(await lhbScene!.available!()).toBe(false);
 
     const present = fakeCtx({ sceneBinding: true, token: 'token' });
     apply(present.ctx as never);

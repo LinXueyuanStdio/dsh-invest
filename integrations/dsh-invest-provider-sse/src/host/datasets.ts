@@ -860,3 +860,36 @@ export function sseDatasets(options: { readonly now?: () => number } = {}): read
 
   return [etfShares, interaction, margin, dragonTiger];
 }
+
+/**
+ * 把「每日交易信息」映射成行情页龙虎榜场景的载荷。
+ *
+ * 场景要 `ticker`，交易所文本给的是 `code`；交易所没有净买额，只有成交金额（万元），
+ * 所以 `amount` 换成元、`netBuy` 留空 —— 缺的那列界面留空，不写 0。
+ * @param data - `sse:dragon-tiger` 的载荷。
+ * @returns 场景载荷。
+ */
+export function toLhbScene(data: unknown): { date?: string; rows: Array<Record<string, unknown>> } {
+  const record = recordOf(data);
+  const rows = Array.isArray(record?.['rows']) ? record['rows'] : [];
+  const out: Array<Record<string, unknown>> = [];
+  for (const raw of rows) {
+    const row = recordOf(raw);
+    if (row === undefined) continue;
+    const ticker = typeof row['code'] === 'string' ? row['code'] : '';
+    const name = typeof row['name'] === 'string' ? row['name'] : '';
+    if (!/^\d{6}$/u.test(ticker) || name === '') continue;
+    const amountWan = typeof row['amountWan'] === 'number' && Number.isFinite(row['amountWan'])
+      ? row['amountWan']
+      : undefined;
+    const reason = typeof row['reason'] === 'string' ? row['reason'] : undefined;
+    out.push({
+      ticker,
+      name,
+      ...(reason === undefined ? {} : { reason }),
+      ...(amountWan === undefined ? {} : { amount: Math.round(amountWan * 10_000) }),
+    });
+  }
+  const date = typeof record?.['date'] === 'string' ? record['date'] : undefined;
+  return { ...(date === undefined ? {} : { date }), rows: out };
+}
