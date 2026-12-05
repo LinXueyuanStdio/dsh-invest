@@ -80,6 +80,7 @@ export type {
   HomeCardRegistration,
   HomeCardTarget,
   HomeCardView,
+  HomeOpenTarget,
   LayoutRow,
 } from '../shared/cards.ts';
 
