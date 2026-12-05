@@ -105,6 +105,7 @@ export function apply(ctx: ClientCtx): void {
 | 图表侧的一种贡献（面板/动作/指标/画法……） | `ctx.invest.chart.*`（14 个能力名） | 把描述符编译成 Vela 的接缝（§6.5） |
 | 浏览器直连的图表 provider / 周期表 | `ctx.invest.charts`（`chartProvider`） | 只登记，不代替宿主取数（见 §7 U-12） |
 | 消费宿主推送的数据（卡片/榜单/热力图） | `ctx.invest.data`（`datasets`） | mux 上的 dataset 订阅：身份合并、轮询/推送、版本投影 |
+| 读/写 spark、指数 trends 这类线序列历史 | `ctx.invest.history`（`history`） | 唯一 IndexedDB 历史库：覆盖写最近一窗；K 线仍由 provider 读穿透 |
 | 往自选表里加列/动作/详情页 | `ctx.invest.watchlist`（`watchlist`） | 数据与文件由核心持有，插件只扩展示 |
 | 插件更新检查 / 安装 | `ctx.invest.update`（`update`） | 24h 缓存、只读 peer 的权限门 |
 | 请求重新打开首次引导 | `ctx.invest.onboarding`（`onboarding`） | 全局引导状态与画像 |
