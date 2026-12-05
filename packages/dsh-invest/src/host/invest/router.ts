@@ -420,6 +420,21 @@ export interface InvestRouterOptions {
     readonly type?: string;
     readonly workspace?: string;
   }) => void;
+  /**
+   * 单只报价：用 provider 的 `quote` 切面（与自选/订阅同一条上游）。
+   *
+   * 缺席、返回 undefined 或抛错时回落 `feed.tickers`（旧快照）。这是 `/router/quote`
+   * 能覆盖大多数源的唯一方式 —— 声明 `quote` 切面的源远多于声明 `snapshot` 的源。
+   */
+  readonly quotes?: (
+    target: {
+      readonly instrumentId: string;
+      readonly venue: string;
+      readonly ticker: string;
+      readonly market?: string;
+    },
+    workspace?: string,
+  ) => Promise<VenueTicker | undefined>;
 }
 
 /** 目录/快照/元数据/日历的读请求；都是 Router 的 unary 面。 */
@@ -1070,14 +1085,38 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       if (resolution.kind === 'no-venue') {
         return fail('not-covered', `没有覆盖 ${label} 的 venue`);
       }
-      if (feed.tickers === undefined) {
-        return fail('not-covered', `venue ${resolution.venue.id} 没有快照能力`);
-      }
       // 与目录同一条规则：市场轴（`linear-usdt:`）不是快照里的 ticker 前缀。
-      const symbol = splitMarketPrefix(
+      const split = splitMarketPrefix(
         resolution.venue,
         ref?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim(),
-      ).ticker;
+      );
+      const symbol = split.ticker;
+      const market = ref?.market ?? split.market;
+      const instrumentId = q.instrument ?? symbolOfInstrument({
+        venue: resolution.venue.id,
+        ticker: symbol,
+        ...(market === undefined ? {} : { market }),
+      });
+      /*
+       * 先问 `quote` 切面：声明它的源远多于声明 `snapshot` 的源（腾讯、东财、新浪、
+       * ccxt、finnhub…都只有 quote）。返回 undefined/抛错才回落到旧快照。
+       */
+      try {
+        const viaQuote = await options.quotes?.({
+          instrumentId,
+          venue: resolution.venue.id,
+          ticker: symbol,
+          ...(market === undefined ? {} : { market }),
+        }, options.workspace);
+        if (viaQuote !== undefined) {
+          return { ok: true, data: { venue: resolution.venue.id, ticker: viaQuote }, asOf: now() };
+        }
+      } catch {
+        // 切面失败按「没有报价」处理；下一段会给出可读的 not-covered/upstream-error。
+      }
+      if (feed.tickers === undefined) {
+        return fail('not-covered', `venue ${resolution.venue.id} 没有报价能力`);
+      }
       try {
         const snapshot = await feed.tickers(resolution.venue.id);
         const ticker = snapshot.tickers.find((one) => one.ticker === symbol);

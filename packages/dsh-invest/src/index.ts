@@ -893,6 +893,20 @@ export interface InvestHandlerExtras {
     readonly workspace?: string;
   }) => void;
   /**
+   * 单只报价（`/router/quote`）：走 provider 的 `quote` 切面，与自选/订阅同一条上游。
+   *
+   * 缺席时 Router 回落 `feed.tickers`（旧快照）—— 那条路只有三个源声明了 snapshot。
+   */
+  quotes?: (
+    target: {
+      readonly instrumentId: string;
+      readonly venue: string;
+      readonly ticker: string;
+      readonly market?: string;
+    },
+    workspace?: string,
+  ) => Promise<{ readonly ticker: string; readonly price: number; readonly changePct?: number; readonly quoteVolume?: number; readonly open?: number; readonly high?: number; readonly low?: number; readonly prevClose?: number; readonly volume?: number } | undefined>;
+  /**
    * 观测层快照(`/telemetry`)。缺席时该路由回 503。
    */
   telemetry?: (limit: number) => TelemetrySnapshot;
@@ -2109,6 +2123,7 @@ export function createInvestHandler(
         ...(extras?.hub === undefined ? {} : { hub: extras.hub }),
         ...(extras?.routerStats === undefined ? {} : { stats: extras.routerStats() }),
         ...(extras?.barSelection === undefined ? {} : { selection: extras.barSelection }),
+        ...(extras?.quotes === undefined ? {} : { quotes: extras.quotes }),
         ...(typeof sessionHintOf(req).workspace === 'string'
           ? { workspace: sessionHintOf(req).workspace as string }
           : {}),
@@ -5470,6 +5485,28 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           charts,
           backtestEngines,
           lake: async () => lakeRuntime?.deps(),
+          quotes: async (target, workspace) => {
+            const result = await quoteService.readRows([{
+              id: target.instrumentId,
+              venue: target.venue,
+              ticker: target.ticker,
+              ...(target.market === undefined ? {} : { market: target.market }),
+            }], { ...(workspace === undefined ? {} : { workspace }) });
+            if (!result.ok) return undefined;
+            const row = result.quotes[0];
+            if (row === undefined || !Number.isFinite(row.price)) return undefined;
+            return {
+              ticker: row.ticker ?? target.ticker,
+              price: row.price,
+              ...(row.pct === undefined ? {} : { changePct: row.pct }),
+              ...(row.amount === undefined ? {} : { quoteVolume: row.amount }),
+              ...(row.open === undefined ? {} : { open: row.open }),
+              ...(row.high === undefined ? {} : { high: row.high }),
+              ...(row.low === undefined ? {} : { low: row.low }),
+              ...(row.prevClose === undefined ? {} : { prevClose: row.prevClose }),
+              ...(row.volume === undefined ? {} : { volume: row.volume }),
+            };
+          },
         isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: (hints) => runtime.feed(hints),
           catalog: catalogFor,

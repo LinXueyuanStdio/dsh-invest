@@ -17,7 +17,7 @@ test.describe('provider / finnhub', () => {
         call(`/dsh-invest/datasets/${encodeURIComponent(id)}?params=${encodeURIComponent(JSON.stringify(params))}`);
       return {
         symbols: await call('/dsh-invest/data/finnhub/symbols?limit=5'),
-        quote: await call('/dsh-invest/router/quote?instrument=finnhub%3AAAPL'),
+        quote: await call('/dsh-invest/router/quote?venue=finnhub&ticker=AAPL'),
         profile: await call('/dsh-invest/detail/finnhub/AAPL/profile'),
         news: await call('/dsh-invest/detail/finnhub/AAPL/news'),
         earnings: await dataset('finnhub:earnings-surprises', { ticker: 'AAPL' }),
@@ -33,7 +33,8 @@ test.describe('provider / finnhub', () => {
     expect(result.symbols.status).toBe(200);
     expect(Array.isArray(result.symbols.body.symbols) ? result.symbols.body.symbols.length : 0).toBeGreaterThan(0);
     expect(result.quote.status).toBe(200);
-    expect(result.quote.body.data?.price).toBeGreaterThan(0);
+    expect(result.quote.body.data?.venue).toBe('finnhub');
+    expect(result.quote.body.data?.ticker?.price).toBeGreaterThan(0);
     expect(result.profile.status).toBe(200);
     expect(result.profile.body.ok).toBe(true);
     expect(result.news.status).toBe(200);

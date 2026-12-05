@@ -1297,6 +1297,29 @@ describe('/router/query 与 /router/coverage', () => {
     expect(json(missing)).toMatchObject({ ok: false, code: 'bad-args' });
   });
 
+  test('quote 优先用 extras.quotes（quote 切面），不再要求 snapshot', async () => {
+    const quotes = vi.fn(async () => ({ ticker: 'BTCUSDT', price: 12 }));
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      feed: { bars: vi.fn(), symbols: vi.fn() } as never,
+      investDirectory: {
+        list: () => [],
+        venues: () => [],
+        resolveHistory: () => ({ kind: 'no-venue' as const }),
+        resolveQuote: () => ({ kind: 'no-venue' as const }),
+        resolveQuoteRef: () => ({ kind: 'ok' as const, venue: { id: 'sse' } }),
+        resolveCatalog: () => [],
+      } as never,
+      quotes,
+    });
+    const res = await request(handler, { url: '/router/quote?venue=sse&ticker=BTCUSDT&market=spot' });
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toMatchObject({ ok: true, data: { venue: 'sse', ticker: { ticker: 'BTCUSDT', price: 12 } } });
+    expect(quotes).toHaveBeenCalledWith(
+      { instrumentId: 'sse:spot:BTCUSDT', venue: 'sse', ticker: 'BTCUSDT', market: 'spot' },
+      undefined,
+    );
+  });
+
   test('/health 的 venues/stream/errors 是 §13.2 的三段投影', () => {
     const res = call(createInvestHandler(DEFAULT_PREFS, undefined, {
       investStats: () => ({ venues: 2, facets: { catalog: 1, history: 1, snapshot: 0, stream: 1, detail: 0, lake: 1, execution: 0 }, detailProviders: 0 }),

@@ -450,6 +450,23 @@ describe('router.quote', () => {
     }
   });
 
+  it('报价走 quote 切面：没有 snapshot 能力的源也能回答', async () => {
+    const quotes = vi.fn(async () => ({ ticker: 'BTCUSDT', price: 100, changePct: 1.5, quoteVolume: 9 }));
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: { bars: vi.fn(), symbols: vi.fn(async () => ({ symbols: [], asOf: 1 })) } as unknown as HostFeed,
+      quotes,
+    });
+    expect(await router.quote({ venue: 'sse', ticker: 'BTCUSDT', market: 'spot' })).toMatchObject({
+      ok: true,
+      data: { venue: 'sse', ticker: { ticker: 'BTCUSDT', price: 100, changePct: 1.5, quoteVolume: 9 } },
+    });
+    expect(quotes).toHaveBeenCalledWith(
+      { instrumentId: 'sse:spot:BTCUSDT', venue: 'sse', ticker: 'BTCUSDT', market: 'spot' },
+      undefined,
+    );
+  });
+
   it('结构化报价的 venue 大小写不敏感（旧串入口会小写化）', async () => {
     const router = createInvestRouter({
       directory: directoryFor(['D'], () => true, ['spot']),
