@@ -92,23 +92,6 @@ const POSITION_CARD_CSS = `
   line-height: 1.55;
   white-space: nowrap;
 }
-.dsh-invest-executor-pos-qty {
-  display: grid;
-  flex: none;
-  gap: 0;
-  margin-left: auto;
-  text-align: right;
-}
-.dsh-invest-executor-pos-qty b {
-  color: var(--dsw-alias-label-primary, #101827);
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.dsh-invest-executor-pos-qty small { color: var(--dsw-alias-label-tertiary, #8794a6); font-size: 8px; line-height: 1.3; }
 /* 盈亏是卡片的唯一彩色主角；其余数字保持中性，免得和方向色抢注意力。 */
 .dsh-invest-executor-pos-hero {
   display: flex;
@@ -164,24 +147,15 @@ const POSITION_CARD_CSS = `
 }
 .dsh-invest-executor-pos-facts {
   display: grid;
-  gap: 7px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
   margin-top: 7px;
   padding-top: 7px;
   border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18)) 70%, transparent);
 }
-.dsh-invest-executor-pos-band {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
-  gap: 10px;
-  align-items: start;
-}
-/* 衍生品才有的第二行：保证金/强平价。和上面的均价/标记同一套单元格。 */
-.dsh-invest-executor-pos-extra {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  align-items: start;
-}
+/* 现货/股票没有保证金与强平价，用两列；最后一列仍右对齐，和衍生品同一套轴。 */
+.dsh-invest-executor-pos-facts[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dsh-invest-executor-pos-end { text-align: right; }
 .dsh-invest-executor-pos-cell { min-width: 0; }
 .dsh-invest-executor-pos-cell b {
   display: block;
@@ -196,32 +170,11 @@ const POSITION_CARD_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh-invest-executor-pos-delta {
-  display: block;
-  overflow: hidden;
-  margin-top: 1px;
+.dsh-invest-executor-pos-cell b small {
+  margin-left: 3px;
   color: var(--dsw-alias-label-tertiary, #8794a6);
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 8.5px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dsh-invest-executor-pos-meter {
-  height: 3px;
-  margin-top: 4px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-alias-border-l2, #d5dbe3) 65%, transparent);
-}
-.dsh-invest-executor-pos-meter i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--dsh-pos-side);
-  opacity: 0.75;
-  transition: width 180ms ease;
+  font-weight: 500;
 }
 .dsh-invest-executor-pos-foot {
   display: flex;
@@ -264,11 +217,9 @@ const POSITION_CARD_CSS = `
   outline-offset: 1px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .dsh-invest-executor-pos-meter i { transition: none; }
 }
 @container (max-width: 300px) {
-  .dsh-invest-executor-pos-band { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .dsh-invest-executor-pos-balance { grid-column: 1 / -1; }
+  .dsh-invest-executor-pos-facts { gap: 8px 6px; }
   .dsh-invest-executor-pos-foot { flex-wrap: wrap; }
 }
 `;

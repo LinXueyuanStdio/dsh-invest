@@ -11,12 +11,12 @@ function positionsHtml(view = sessionView(), executorIds = view.executors.map((e
   );
 }
 
-it('draws the account strip and per-position book with the five reference cells', () => {
+it('draws the account strip and the per-position facts grid', () => {
   const html = positionsHtml();
   expect(html).toContain('持仓账本');
   expect(html).toContain('永续 · 模拟 · USDT');
   expect(html).toContain('a1');
-  for (const label of ['权益', '持仓市值', '总市值', '未实现盈亏', '敞口', '持仓占比', '均价', '标记', '市值', '盈亏', '占仓']) {
+  for (const label of ['权益', '持仓市值', '总市值', '未实现盈亏', '敞口', '持仓占比', '开仓价格', '标记价格', '市值', '盈亏', '持仓数量', '成本']) {
     expect(html).toContain(label);
   }
   expect(html).toContain('data-pos-row');
@@ -133,7 +133,7 @@ it('does not divide an inverse position USD notional by BTC equity', () => {
   const html = positionsHtml(view, [HM]);
   expect(html).toContain('BTCUSD_PERP');
   expect(html).toContain('保证金 (BTC)');
-  expect(html).toContain('强平价 (USD)');
-  // 名义 USD ÷ 权益 BTC 无意义；不画 100% 的假占仓。
+  expect(html).toContain('强平价格 (USD)');
+  // 名义 USD ÷ 权益 BTC 无意义；不画 100% 的假持仓占比。
   expect(html).not.toContain('100.0%');
 });

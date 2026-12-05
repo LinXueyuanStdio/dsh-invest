@@ -40,7 +40,7 @@
 | **US-42 待审批接管 composer 与 dock** | 建 human-approval 的 paper 执行会话 → 在 dock 票据下单 → 宿主真实审批进 Chat → 点「去底部审批」→ 批准 | Chat 审批行可见且带入口；点击后焦点在 `[data-approval-composer]` 内；审批期间 composer 覆盖、`[data-dock]` 与页签 hidden；批准后 composer 消失、dock 与 Order 页签恢复可点；`approval-pending.png`、`approval-allowed.png` |
 | **US-UI Chat 状态图册** | 用真实 ChatView 渲染 69 个状态（设计稿 10 例 + 会话/轮次/动作/订单/成交/审批/对账/风控/系统/密度）→ 逐页断言并截图 | 每个状态有可见的断言文本与稳定 id；截图在 `artifacts/e2e/executor-session-ui/<id>.png`；审批卡用真实 provider OrderCard |
 | **US-42 Chat 列表 10 个用例** | 用真实 ChatView 把 main / risk / rejected / approval / reconcile / stop / external / agent / agentOffline / failed 渲染成 fixture HTML → 浏览器逐 case 截图 | 每 case 有 Session 卡、日期线、对应 kind 与关键文案；`case-<id>.png` |
-| **US-EXEC-DOCK 下单与持仓面板** | 建 paper 执行会话（快照替身为合约）→ 展开「下单」→ 看到价格/数量/快捷金额/只减仓/盘口 → 切「持仓」→ 账户条与五格持仓卡片 → 点「平仓」把只减仓市价单带回下单面板 | 价格字段在数量上方；快捷金额是 `$25`；盘口五行买卖；持仓卡片有均价/标记/市值/盈亏/占仓、平仓与保护单；平仓后自动切回下单并预填 `0.05`、`reduceOnly`、`卖出 / 做空 BTC/USDT`；`us-dock-order.png`、`us-dock-positions.png`、`us-dock-close-seeded.png` |
+| **US-EXEC-DOCK 下单与持仓面板** | 建 paper 执行会话（快照替身为合约）→ 展开「下单」→ 看到价格/数量/仓位比例/开仓平仓/止盈止损/盘口 → 切「持仓」→ 账户条与持仓卡（持仓数量/保证金/持仓占比 + 开仓/标记/强平价格） → 点「平仓」把只减仓市价单带回下单面板 | 价格字段在数量上方；仓位比例是五档菱形；盘口七行买卖（按 USDT 名义量）；持仓卡有开仓价格/标记价格/强平价格/市值/盈亏/持仓占比、平仓与保护单；平仓后自动切回下单并预填 `0.05`、`reduceOnly`、`卖出 / 做空 BTC/USDT`；`us-dock-order.png`、`us-dock-positions.png`、`us-dock-close-seeded.png` |
 
 **US-14 需要「一个 agent」**（[`08-agent-led-trading.spec.ts`](./08-agent-led-trading.spec.ts)），
 默认跳过。两种跑法：

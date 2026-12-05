@@ -94,7 +94,7 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       const holding = page.locator('[data-pos-row]').filter({ hasText: 'BTC/USDT' });
       await expect(holding).toBeVisible({ timeout: 20_000 });
       await expect(holding).toContainText('0.001');
-      await expect(holding).toContainText(/Avg price|均价/);
+      await expect(holding).toContainText(/Entry price|开仓价格/);
       await expect(holding).toContainText(/Mark|标记/);
       await expect(holding).toContainText(/Value|市值/);
       await expect(holding).toContainText(/PnL|盈亏/);
