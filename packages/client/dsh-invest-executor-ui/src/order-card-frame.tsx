@@ -179,7 +179,7 @@ function compactCard(input: CompactCardInput): ReactElement {
       <header className="dsh-invest-executor-order-head dsh-invest-executor-order-compact-head">
         <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
         <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
-        <span className="dsh-invest-executor-order-side" data-side={side}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
+        <span className="dsh-invest-executor-order-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
         {order.mode === 'live' || order.mode === 'testnet' ? <ModeTag order={order} copy={copy} /> : null}
         <SourceTag order={order} copy={copy} />
         <span className="dsh-invest-executor-order-status" data-order-status={order.status} data-tone={toneOf(order.status)}>
@@ -258,7 +258,7 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
         </span>
       </header>
       <div className="dsh-invest-executor-order-sub">
-        <span className="dsh-invest-executor-order-side" data-side={side}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
+        <span className="dsh-invest-executor-order-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
         {typeLabel === undefined ? null : <span className="dsh-invest-executor-order-type">{typeLabel}</span>}
         {order.reduceOnly === true ? <span className="dsh-invest-executor-order-tag">{copy.reduceOnly}</span> : null}
         {order.leverage === undefined ? null : <span className="dsh-invest-executor-order-tag">{copy.leverage} {order.leverage}x</span>}
