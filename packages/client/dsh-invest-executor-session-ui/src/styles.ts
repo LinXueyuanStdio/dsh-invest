@@ -2734,6 +2734,40 @@ export const SESSION_UI_CSS = `
     animation: none !important;
   }
 }
+/* run-log alignment: 26px avatar + 10px gap + full-width cards; turn heads and system folds sit on the content edge. */
+.dsh-invest-executor-session-chat, .dsh-invest-executor-session-chat * { box-sizing: border-box; }
+
+.dsh-invest-executor-session-chat { padding: 14px; }
+.dsh-invest-executor-session-chat-rows { gap: 0; }
+.dsh-invest-executor-session-chat-intro-row { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0; min-width: 0; }
+.dsh-invest-executor-session-chat-intro-row > .dsh-invest-executor-session-chat-avatar { margin-top: 0; }
+.dsh-invest-executor-session-chat-intro { flex: 1 1 auto; min-width: 0; display: block; margin: 0; padding: 10px 12px; border: 1px solid var(--ex-line); border-radius: 11px; background: var(--ex-panel); }
+.dsh-invest-executor-session-chat-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; margin: 14px 0; align-items: start; }
+.dsh-invest-executor-session-chat-row[data-kind="turn"] { display: block; margin: 24px 0 8px; }
+.dsh-invest-executor-session-chat-row[data-kind="system"] { display: block; margin: 2px 0; }
+.dsh-invest-executor-session-chat-row[data-kind="system"] .dsh-invest-executor-session-chat-notice { width: 100%; }
+.dsh-invest-executor-session-chat-fold-inner .dsh-invest-executor-session-chat-notice { justify-content: flex-start; max-width: none; margin: 0; padding: 0 2px; text-align: left; }
+.dsh-invest-executor-session-chat-row[data-align="end"] { justify-content: initial; }
+.dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-avatar { order: 0; }
+.dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-aside { order: 0; text-align: left; }
+.dsh-invest-executor-session-chat-avatar { width: 26px; height: 26px; margin-top: 0; border-radius: 8px; }
+.dsh-invest-executor-session-chat-avatar svg { width: 14px; height: 14px; }
+.dsh-invest-executor-session-chat-stack { grid-column: 2; width: 100%; }
+.dsh-invest-executor-session-chat-bubble,
+.dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-bubble,
+.dsh-invest-executor-session-chat-row[data-kind="session"] .dsh-invest-executor-session-chat-bubble,
+.dsh-invest-executor-session-chat [data-density="detailed"] .dsh-invest-executor-session-chat-bubble {
+  width: 100%;
+  max-width: none;
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.dsh-invest-executor-session-chat-turn-head { padding: 12px 0 0; gap: 5px; }
+.dsh-invest-executor-session-chat-fold { width: 100%; max-width: none; margin: 10px 0 0; }
+.dsh-invest-executor-session-chat-fold > summary,
+.dsh-invest-executor-session-chat-fold-header { justify-content: flex-start; text-align: left; }
+.dsh-invest-executor-session-chat-fold-header { padding: 5px 8px; border: 1px solid var(--ex-line); border-radius: 6px; background: var(--ex-panel-2); }
 `;
 
 const SESSION_MOTION_CSS = `
@@ -2744,6 +2778,7 @@ const SESSION_MOTION_CSS = `
 @keyframes dsh-invest-executor-session-spin {
   to { transform: rotate(360deg); }
 }
+
 `;
 
 const injected = new WeakSet<Document>();
