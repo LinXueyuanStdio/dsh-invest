@@ -21,7 +21,7 @@ function chart(slug: string, symbol = 'BINANCE:BTCUSDT', extra: Partial<ChartSum
     slug,
     name: symbol.replace('BINANCE:', ''),
     symbol,
-    instrument: { venue: 'BINANCE', ticker: symbol.replace('BINANCE:', '') },
+    instrument: { venue: 'BINANCE', ticker: symbol.replace('BINANCE:', ''), type: 'crypto' },
     timeframe: '60',
     revision: 1,
     updatedAt: 1,
@@ -233,14 +233,22 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
-  test('头像：ticker 首字母 + 同一标的稳定 tone', () => {
-    const first = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
-    const second = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
-    const avatar = first.query('.dsh-invest-chart-tab-avatar');
-    expect(avatar?.textContent).toBe('B');
-    expect(avatar?.getAttribute('data-tone')).toBe(second.query('.dsh-invest-chart-tab-avatar')?.getAttribute('data-tone'));
-    first.unmount();
-    second.unmount();
+  test('头像：有类别时用类别标记', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
+    const avatar = view.query('.dsh-invest-chart-tab-avatar');
+    expect(avatar?.textContent).toBe('C');
+    expect(avatar?.classList.contains('mark-crypto')).toBe(true);
+    view.unmount();
+  });
+
+  test('A 股图显示类别 A', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('a', 'TENCENT:600519', {
+      instrument: { venue: 'tencent', market: 'stock', ticker: '600519', type: 'equity' },
+    })])} />);
+    const avatar = view.query('.dsh-invest-chart-tab-avatar');
+    expect(avatar?.textContent).toBe('A');
+    expect(avatar?.classList.contains('mark-a-share')).toBe(true);
+    view.unmount();
   });
 });
 

@@ -18859,25 +18859,25 @@ const CSS = `
   letter-spacing: -0.02em;
 }
 
-.dsh-invest-watchlist-asset-icon.mark-a-share { background: #b23a48; }
-.dsh-invest-watchlist-asset-icon.mark-hk { background: #7f3fbf; }
-.dsh-invest-watchlist-asset-icon.mark-us { background: #2c5f9e; }
-.dsh-invest-watchlist-asset-icon.mark-hk-us { background: #6a4f9e; }
-.dsh-invest-watchlist-asset-icon.mark-jp { background: #9b3b3b; }
-.dsh-invest-watchlist-asset-icon.mark-kr { background: #2f6f6a; }
-.dsh-invest-watchlist-asset-icon.mark-tw { background: #466b8a; }
-.dsh-invest-watchlist-asset-icon.mark-in { background: #a5642a; }
-.dsh-invest-watchlist-asset-icon.mark-sg { background: #2f6f6a; }
-.dsh-invest-watchlist-asset-icon.mark-etf { background: #0f8f7a; }
-.dsh-invest-watchlist-asset-icon.mark-crypto { background: #d9822b; }
-.dsh-invest-watchlist-asset-icon.mark-future { background: #8a5a2b; }
-.dsh-invest-watchlist-asset-icon.mark-fx { background: #2f8f4e; }
-.dsh-invest-watchlist-asset-icon.mark-index { background: #5b6b7a; }
-.dsh-invest-watchlist-asset-icon.mark-bond { background: #6b5b95; }
-.dsh-invest-watchlist-asset-icon.mark-prediction { background: #6a4c93; }
-.dsh-invest-watchlist-asset-icon.mark-commodity { background: #8a6a3b; }
-.dsh-invest-watchlist-asset-icon.mark-equity { background: #3b4a5a; }
-.dsh-invest-watchlist-asset-icon.mark-other { background: #4a4f57; }
+.dsh-invest-asset-mark.mark-a-share { background: #b23a48; }
+.dsh-invest-asset-mark.mark-hk { background: #7f3fbf; }
+.dsh-invest-asset-mark.mark-us { background: #2c5f9e; }
+.dsh-invest-asset-mark.mark-hk-us { background: #6a4f9e; }
+.dsh-invest-asset-mark.mark-jp { background: #9b3b3b; }
+.dsh-invest-asset-mark.mark-kr { background: #2f6f6a; }
+.dsh-invest-asset-mark.mark-tw { background: #466b8a; }
+.dsh-invest-asset-mark.mark-in { background: #a5642a; }
+.dsh-invest-asset-mark.mark-sg { background: #2f6f6a; }
+.dsh-invest-asset-mark.mark-etf { background: #0f8f7a; }
+.dsh-invest-asset-mark.mark-crypto { background: #d9822b; }
+.dsh-invest-asset-mark.mark-future { background: #8a5a2b; }
+.dsh-invest-asset-mark.mark-fx { background: #2f8f4e; }
+.dsh-invest-asset-mark.mark-index { background: #5b6b7a; }
+.dsh-invest-asset-mark.mark-bond { background: #6b5b95; }
+.dsh-invest-asset-mark.mark-prediction { background: #6a4c93; }
+.dsh-invest-asset-mark.mark-commodity { background: #8a6a3b; }
+.dsh-invest-asset-mark.mark-equity { background: #3b4a5a; }
+.dsh-invest-asset-mark.mark-other { background: #4a4f57; }
 
 /* 添加标的:参考 screenshots/add.png */
 .dsh-invest-watchlist-add-backdrop {

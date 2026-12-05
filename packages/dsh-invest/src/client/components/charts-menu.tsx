@@ -16,7 +16,7 @@ import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ChartCapabilities, ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
-import { avatarInitialOf, avatarToneOf, tickerOfChart } from './chart-avatar.ts';
+import { avatarInitialOf, avatarToneOf, markGlyphSize, markOfChart, tickerOfChart } from './chart-avatar.ts';
 
 /** 入参。 */
 export interface ChartsMenuProps {
@@ -115,34 +115,40 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
       </label>
       <div className="dsh-invest-workspace-label">{t('chartTabs.openTabs')}</div>
       <div className="dsh-invest-workspace-list">
-        {visible.map((chart) => (
-          <div
-            key={chart.slug}
-            role="button"
-            tabIndex={0}
-            className="dsh-invest-workspace-row"
-            data-active={chart.slug === active}
-            data-slug={chart.slug}
-            onClick={() => props.onSelect(chart.slug)}
-            onKeyDown={(event) => { if (event.key === 'Enter') props.onSelect(chart.slug); }}
-          >
-            <button type="button" className="dsh-invest-workspace-item">
-              <span
-                className="dsh-invest-workspace-avatar"
-                data-tone={avatarToneOf(chart.symbol || chart.slug)}
-                aria-hidden="true"
-              >
-                {avatarInitialOf(chart)}
-              </span>
-              <span className="dsh-invest-workspace-name">{chart.name}</span>
-              <span className="dsh-invest-workspace-date">
-                {chart.name === tickerOfChart(chart)
-                  ? chart.timeframe
-                  : `${tickerOfChart(chart)} · ${chart.timeframe}`}
-              </span>
-            </button>
-          </div>
-        ))}
+        {visible.map((chart) => {
+          const mark = markOfChart(chart);
+          return (
+            <div
+              key={chart.slug}
+              role="button"
+              tabIndex={0}
+              className="dsh-invest-workspace-row"
+              data-active={chart.slug === active}
+              data-slug={chart.slug}
+              onClick={() => props.onSelect(chart.slug)}
+              onKeyDown={(event) => { if (event.key === 'Enter') props.onSelect(chart.slug); }}
+            >
+              <button type="button" className="dsh-invest-workspace-item">
+                <span
+                  className={mark === undefined
+                    ? 'dsh-invest-workspace-avatar'
+                    : `dsh-invest-workspace-avatar dsh-invest-asset-mark mark-${mark.key}`}
+                  {...(mark === undefined ? { 'data-tone': avatarToneOf(chart.symbol || chart.slug) } : {})}
+                  {...(mark === undefined ? {} : { style: { fontSize: markGlyphSize(20, mark.label) } })}
+                  aria-hidden="true"
+                >
+                  {mark?.label ?? avatarInitialOf(chart)}
+                </span>
+                <span className="dsh-invest-workspace-name">{chart.name}</span>
+                <span className="dsh-invest-workspace-date">
+                  {chart.name === tickerOfChart(chart)
+                    ? chart.timeframe
+                    : `${tickerOfChart(chart)} · ${chart.timeframe}`}
+                </span>
+              </button>
+            </div>
+          );
+        })}
         {visible.length === 0 ? <div className="dsh-invest-workspace-empty">{t('chartTabs.noMatch')}</div> : null}
       </div>
       <button type="button" className="dsh-invest-workspace-item" data-role="new" onClick={props.onCreate}>

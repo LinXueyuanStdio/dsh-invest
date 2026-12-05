@@ -19,7 +19,7 @@ import { ChevronDown, ChevronUp, PanelsTopLeft, Plus, X } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
 import type { ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
-import { avatarInitialOf, avatarToneOf, tickerOfChart } from './chart-avatar.ts';
+import { avatarInitialOf, avatarToneOf, markGlyphSize, markOfChart, tickerOfChart } from './chart-avatar.ts';
 import { ChartTip } from './chart-tip.tsx';
 
 /** 入参。 */
@@ -116,6 +116,7 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
         const tip = chart.broken === undefined
           ? (meta === undefined ? chart.name : `${chart.name} — ${meta}`)
           : `${chart.name} — ${t('chartTabs.broken')}`;
+        const mark = markOfChart(chart);
         return (
           <ChartTip key={chart.slug} label={tip} hidden={props.tipHidden === true}>
           <div
@@ -142,11 +143,14 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
             }}
           >
             <span
-              className="dsh-invest-chart-tab-avatar"
-              data-tone={avatarToneOf(chart.symbol || chart.slug)}
+              className={mark === undefined
+                ? 'dsh-invest-chart-tab-avatar'
+                : `dsh-invest-chart-tab-avatar dsh-invest-asset-mark mark-${mark.key}`}
+              {...(mark === undefined ? { 'data-tone': avatarToneOf(chart.symbol || chart.slug) } : {})}
+              {...(mark === undefined ? {} : { style: { fontSize: markGlyphSize(24, mark.label) } })}
               aria-hidden="true"
             >
-              {avatarInitialOf(chart)}
+              {mark?.label ?? avatarInitialOf(chart)}
             </span>
             <span className="dsh-invest-chart-tab-label">{chart.name}</span>
             {chart.broken === undefined
