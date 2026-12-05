@@ -43,6 +43,7 @@ import {
   SINA_METALS_ASSETS,
   SINA_METALS_DATASET,
   SINA_OPTION_CHAIN_DATASET,
+  OPTION_MONTHS_ALL_MAX,
   SINA_QUOTES_URL,
   SINA_REFERER,
   SINA_US_ASSETS,
@@ -963,7 +964,7 @@ export function greeksOf(fields: readonly string[]): OptionGreeks {
 }
 
 /** 解析期权 T 报价。 */
-function optionOf(code: string, type: 'call' | 'put', fields: readonly string[]): OptionContract | undefined {
+function optionOf(code: string, type: 'call' | 'put', fields: readonly string[]): Omit<OptionContract, 'month'> | undefined {
   if (fields.length < 43) return undefined;
   const numberAt = (at: number): number | undefined => {
     const parsed = Number(fields[at]);
@@ -1029,6 +1030,83 @@ function greeksOfFor(map: Map<string, readonly string[]>, contract: OptionContra
   return greeksOf(fields);
 }
 
+/** 期权月份：清单里的 `YYYY-MM` 与新浪合约代码里的 `YYMM`。 */
+export interface OptionMonth {
+  readonly label: string;
+  readonly yymm: string;
+}
+
+/**
+ * 上游月份 → `YYYY-MM` + `YYMM`；认不出时 undefined。
+ *
+ * 清单里偶尔混着非月份元素（表头 / 空串），按「认不出就跳过」处理，不让一行脏数据
+ * 把整条链打成 `upstream-error`。
+ * @param value - 清单里的一个元素。
+ * @returns 月份；认不出时 undefined。
+ */
+export function optionMonthOf(value: unknown): OptionMonth | undefined {
+  if (typeof value !== 'string') return undefined;
+  const match = /^(\d{4})-(\d{2})$/u.exec(value.trim());
+  if (match === null) return undefined;
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return undefined;
+  return { label: `${match[1]}-${match[2]}`, yymm: `${match[1]!.slice(2)}${match[2]}` };
+}
+
+/**
+ * 取一个月份的整条链（合约清单 → 报价 → 希腊字母），每侧按中位行权价取 `count` 档。
+ *
+ * 三个请求是该端点的最小代价：清单一次、整条链报价一次（新浪支持逗号分隔多代码）、
+ * 希腊字母一次。
+ * @param ctx - 读取上下文（只用出站面）。
+ * @param underlying - ETF 代码（`510050`）。
+ * @param month - 月份。
+ * @param count - 每侧档数。
+ * @returns 该月份的合约行；空表表示上游没有这个月的合约。
+ */
+async function chainOfMonth(
+  ctx: DatasetReadContext,
+  underlying: string,
+  month: OptionMonth,
+  count: number,
+): Promise<OptionContract[]> {
+  const listText = await fetchSinaText(
+    ctx.port,
+    `https://hq.sinajs.cn/list=OP_UP_${underlying}${month.yymm},OP_DOWN_${underlying}${month.yymm}`,
+    '新浪期权合约清单',
+  );
+  const lists = assignmentMap(listText);
+  const callCodes = contractCodesOf(lists.get(`OP_UP_${underlying}${month.yymm}`));
+  const putCodes = contractCodesOf(lists.get(`OP_DOWN_${underlying}${month.yymm}`));
+  if (callCodes.length === 0 || putCodes.length === 0) return [];
+
+  const wanted = [
+    ...callCodes.map((code) => ({ code, type: 'call' as const })),
+    ...putCodes.map((code) => ({ code, type: 'put' as const })),
+  ];
+  const quoteText = await fetchSinaText(
+    ctx.port,
+    `https://hq.sinajs.cn/list=${wanted.map((one) => one.code).join(',')}`,
+    '新浪期权报价',
+  );
+  const quotes = assignmentMap(quoteText);
+  const all: OptionContract[] = [];
+  for (const one of wanted) {
+    const built = optionOf(one.code, one.type, quotes.get(one.code) ?? []);
+    if (built !== undefined) all.push({ ...built, month: month.label });
+  }
+  if (all.length === 0) return [];
+
+  const window = centeredContracts(all, count);
+  const greeksText = await fetchSinaText(
+    ctx.port,
+    `https://hq.sinajs.cn/list=${window.map((one) => `CON_SO_${one.code}`).join(',')}`,
+    '新浪期权希腊字母',
+  );
+  const greeks = assignmentMap(greeksText);
+  return window.map((one) => ({ ...one, ...greeksOfFor(greeks, one) }));
+}
+
 /** 造 `sina:option-chain`（近月、每侧按中位行权价取 `count` 档）。 */
 function optionChain(): DatasetProvider {
   return {
@@ -1043,6 +1121,7 @@ function optionChain(): DatasetProvider {
     classifyError: classifyDatasetError,
     params: {
       underlying: { type: 'string', description: '510050 / 510300 / 588000 / 510500' },
+      month: { type: 'string', description: `YYYY-MM，或 all 取前 ${OPTION_MONTHS_ALL_MAX} 个月；缺省近月` },
       count: { type: 'number', description: `每侧档数 1–${OPTION_STRIKES_MAX}，缺省 ${OPTION_STRIKES_DEFAULT}` },
     },
     async read(ctx) {
@@ -1078,59 +1157,52 @@ function optionChain(): DatasetProvider {
           throw new DatasetError('upstream-error', `新浪期权月份请求失败：${error instanceof Error ? error.message : String(error)}`);
         }
       })();
-      const months = (monthsBody as { result?: { data?: { contractMonth?: unknown } } } | undefined)
+      const rawMonths = (monthsBody as { result?: { data?: { contractMonth?: unknown } } } | undefined)
         ?.result?.data?.contractMonth;
-      const first = Array.isArray(months) ? months[0] : undefined;
-      if (typeof first !== 'string') {
+      const available: OptionMonth[] = [];
+      for (const one of Array.isArray(rawMonths) ? rawMonths : []) {
+        const parsed = optionMonthOf(one);
+        if (parsed !== undefined) available.push(parsed);
+      }
+      if (available.length === 0) {
         throw new DatasetError('not-covered', '新浪没有返回这个 ETF 的期权月份。');
       }
-      const [year, month] = first.split('-');
-      if (year === undefined || month === undefined) {
-        throw new DatasetError('upstream-error', '新浪期权月份格式异常。');
+
+      const rawMonth = ctx.params['month'];
+      let wanted: readonly OptionMonth[];
+      if (rawMonth === undefined) {
+        wanted = [available[0]!];
+      } else if (rawMonth === 'all') {
+        // 每多一个月是 3 次上游请求，所以 `all` 有上限；更远的月份点名要。
+        wanted = available.slice(0, OPTION_MONTHS_ALL_MAX);
+      } else {
+        const asked = typeof rawMonth === 'string' ? optionMonthOf(rawMonth) : undefined;
+        if (asked === undefined) {
+          throw new DatasetError('bad-args', 'month 必须是 YYYY-MM 或 all。');
+        }
+        const found = available.find((one) => one.label === asked.label);
+        if (found === undefined) {
+          throw new DatasetError(
+            'not-covered',
+            `新浪没有 ${underlying} ${asked.label} 的期权；可选 ${available.map((one) => one.label).join(' / ')}。`,
+          );
+        }
+        wanted = [found];
       }
-      const yymm = `${year.slice(2)}${month}`;
-      const listText = await fetchSinaText(
-        ctx.port,
-        `https://hq.sinajs.cn/list=OP_UP_${underlying}${yymm},OP_DOWN_${underlying}${yymm}`,
-        '新浪期权合约清单',
-      );
-      const lists = assignmentMap(listText);
-      const callCodes = contractCodesOf(lists.get(`OP_UP_${underlying}${yymm}`));
-      const putCodes = contractCodesOf(lists.get(`OP_DOWN_${underlying}${yymm}`));
-      if (callCodes.length === 0 || putCodes.length === 0) {
-        throw new DatasetError('not-covered', `新浪没有 ${underlying} ${first} 的期权合约。`);
-      }
-      const wanted = [
-        ...callCodes.map((code) => ({ code, type: 'call' as const })),
-        ...putCodes.map((code) => ({ code, type: 'put' as const })),
-      ];
-      // 一次请求拿整条链：每合约单独请求会变成 26 次上游（新浪对多代码逗号列表是原生支持的）。
-      const quoteText = await fetchSinaText(
-        ctx.port,
-        `https://hq.sinajs.cn/list=${wanted.map((one) => one.code).join(',')}`,
-        '新浪期权报价',
-      );
-      const quotes = assignmentMap(quoteText);
-      const all: OptionContract[] = [];
+
+      const rows: OptionContract[] = [];
       for (const one of wanted) {
-        const built = optionOf(one.code, one.type, quotes.get(one.code) ?? []);
-        if (built !== undefined) all.push(built);
+        rows.push(...await chainOfMonth(ctx, underlying, one, count));
       }
-      if (all.length === 0) {
+      if (rows.length === 0) {
         throw new DatasetError('upstream-error', '新浪期权报价没有一行能解析，接口可能已变。');
       }
-      const window = centeredContracts(all, count);
-      const greeksText = await fetchSinaText(
-        ctx.port,
-        `https://hq.sinajs.cn/list=${window.map((one) => `CON_SO_${one.code}`).join(',')}`,
-        '新浪期权希腊字母',
-      );
-      const greeks = assignmentMap(greeksText);
-      const rows = window.map((one) => ({
-        ...one,
-        ...greeksOfFor(greeks, one),
-      }));
-      return { underlying, month: first, rows } satisfies OptionChainPayload;
+      return {
+        underlying,
+        month: wanted[0]!.label,
+        months: wanted.map((one) => one.label),
+        rows,
+      } satisfies OptionChainPayload;
     },
   };
 }

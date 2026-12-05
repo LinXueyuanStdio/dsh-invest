@@ -42,10 +42,12 @@ function fakePort(options: { readonly ivStrikeShift?: number } = {}): EgressPort
         return { status: 200, body: { result: { data: { contractMonth: ['2026-11', '2026-12'] } } } };
       }
       if (url.includes('OP_UP_') || url.includes('OP_DOWN_')) {
-        const calls = STRIKES.map((_, at) => `CON_OP_${11 + at}`).join(',');
-        const puts = STRIKES.map((_, at) => `CON_OP_${21 + at}`).join(',');
-        const text = `var hq_str_OP_UP_5100502611="${calls},";${String.fromCharCode(10)}`
-          + `var hq_str_OP_DOWN_5100502611="${puts},";`;
+        // 合约代码带月份，才能让「一次取全部月份」的用例拿到两组不同的代码。
+        const yymm = /OP_(?:UP|DOWN)_510050(\d{4})/u.exec(url)?.[1] ?? '2611';
+        const calls = STRIKES.map((_, at) => `CON_OP_${yymm}${11 + at}`).join(',');
+        const puts = STRIKES.map((_, at) => `CON_OP_${yymm}${21 + at}`).join(',');
+        const text = `var hq_str_OP_UP_510050${yymm}="${calls},";${String.fromCharCode(10)}`
+          + `var hq_str_OP_DOWN_510050${yymm}="${puts},";`;
         return { status: 200, body: undefined, bytes: new TextEncoder().encode(text) };
       }
       if (url.includes('CON_OP_')) {
@@ -53,7 +55,7 @@ function fakePort(options: { readonly ivStrikeShift?: number } = {}): EgressPort
         const vars = codes.map((code) => {
           const at = Number(code) % 10;
           const strike = STRIKES[at] ?? 0;
-          const name = Number(code) < 20 ? `CALL-${String(strike)}` : `PUT-${String(strike)}`;
+          const name = Number(code.slice(-2)) < 20 ? `CALL-${String(strike)}` : `PUT-${String(strike)}`;
           return `var hq_str_CON_OP_${code}="${quoteFields(name, strike)}";`;
         });
         return { status: 200, body: undefined, bytes: new TextEncoder().encode(vars.join(String.fromCharCode(10))) };
@@ -80,8 +82,9 @@ function read(params: Record<string, unknown>, port: EgressPort = fakePort()): P
 interface Chain {
   readonly underlying: string;
   readonly month: string;
+  readonly months: readonly string[];
   readonly rows: ReadonlyArray<{
-    type: string; name: string; strike: number;
+    code: string; type: string; name: string; strike: number; month: string;
     delta?: number; gamma?: number; theta?: number; vega?: number; ivPct?: number;
   }>;
 }
@@ -121,6 +124,28 @@ describe('sina:option-chain', () => {
   it('不支持的标的是 bad-args', async () => {
     await expect(read({ underlying: '000001' })).rejects.toMatchObject({ code: 'bad-args' });
   });
+
+  it('month 点名一个月份；每行带 month', async () => {
+    const payload = await read({ underlying: '510050', month: '2026-12' }) as Chain;
+    expect(payload).toMatchObject({ month: '2026-12', months: ['2026-12'] });
+    expect(payload.rows).toHaveLength(10);
+    expect(payload.rows.every((one) => one.month === '2026-12')).toBe(true);
+  });
+
+  it('month=all 一次取全部月份，每行标明所属月份', async () => {
+    const payload = await read({ underlying: '510050', month: 'all' }) as Chain;
+    expect(payload.months).toEqual(['2026-11', '2026-12']);
+    expect(payload.rows).toHaveLength(20);
+    expect(payload.rows.filter((one) => one.month === '2026-11')).toHaveLength(10);
+    expect(payload.rows.filter((one) => one.month === '2026-12')).toHaveLength(10);
+    // 代码跨月份不重复，表格按 code 做 key 才成立
+    expect(new Set(payload.rows.map((one) => one.code)).size).toBe(20);
+  });
+
+  it('month 写法不对是 bad-args，上游没有的月份是 not-covered', async () => {
+    await expect(read({ underlying: '510050', month: '2026/12' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(read({ underlying: '510050', month: '2027-06' })).rejects.toMatchObject({ code: 'not-covered' });
+  });
 });
 
 describe('assignmentMap / greeksOf', () => {
@@ -138,8 +163,8 @@ describe('assignmentMap / greeksOf', () => {
 describe('centeredContracts', () => {
   it('行权价升序输出，两侧各自居中', () => {
     const rows = [1, 2, 3, 4, 5].flatMap((step) => [
-      { code: `CON_OP_${String(step)}`, name: 'c', type: 'call' as const, strike: step },
-      { code: `CON_OP_1${String(step)}`, name: 'p', type: 'put' as const, strike: step },
+      { code: `CON_OP_${String(step)}`, name: 'c', month: '2026-11', type: 'call' as const, strike: step },
+      { code: `CON_OP_1${String(step)}`, name: 'p', month: '2026-11', type: 'put' as const, strike: step },
     ]);
     const picked = centeredContracts(rows, 3);
     expect(picked.map((one) => `${one.type}:${String(one.strike)}`))

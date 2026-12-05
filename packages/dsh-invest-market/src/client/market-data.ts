@@ -529,6 +529,8 @@ export interface LixingerCompanyFundamentalPayload {
 export interface OptionContract {
   readonly code: string;
   readonly name: string;
+  /** 所属月份 `YYYY-MM`。 */
+  readonly month: string;
   readonly type: 'call' | 'put';
   readonly strike: number;
   readonly last?: number;
@@ -542,6 +544,8 @@ export interface OptionContract {
 export interface OptionChainPayload {
   readonly underlying: string;
   readonly month: string;
+  /** 本次返回了哪些月份（升序）；单月读时只有一个。 */
+  readonly months: readonly string[];
   readonly rows: readonly OptionContract[];
 }
 
