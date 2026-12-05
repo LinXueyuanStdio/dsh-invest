@@ -189,7 +189,7 @@ export interface CatalogSearchProviderOptions {
    *
    * 缺席 = 当前部署没有标的详情面:结果全部 `disabled`,点了也不该假装能打开。
    */
-  readonly openInstrument?: (target: string | HomeOpenTarget, template?: string, name?: string) => boolean;
+  readonly openInstrument?: (target: HomeOpenTarget, template?: string, name?: string) => boolean;
 }
 
 /** 把未知值收窄成普通对象(数组不算)。 */

@@ -39,7 +39,7 @@ function fullOf(local: string): string {
 
 /** 三个已装卡各自的可打开目标。 */
 const TARGETS: Readonly<Record<string, HomeCardTarget>> = {
-  'hot-stocks': { kind: 'instrument', instrumentId: 'eastmoney.sh.stock:600519' },
+  'hot-stocks': { kind: 'instrument', instrumentId: 'eastmoney.sh.stock:600519', ticker: '600519' },
   'hot-sectors': { kind: 'detail' },
   'limit-up': { kind: 'page', pageId: 'limit-up' },
   'data-center': { kind: 'page', pageId: 'data-center' },
@@ -570,7 +570,7 @@ describe('DiscoverContainer:打开动作', () => {
         createElement('button', {
           type: 'button',
           'data-open-instrument': 'true',
-          onClick: () => { props.openInstrument('probe:instrument', 'stock'); },
+          onClick: () => { props.openInstrument({ instrumentId: 'probe:instrument', ticker: 'probe' }, 'stock'); },
         }, 'open instrument'),
         createElement('button', {
           type: 'button',
@@ -602,7 +602,7 @@ describe('DiscoverContainer:打开动作', () => {
     await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
     expect(openCardDetail).toHaveBeenCalledWith(fullOf('hot-stocks'));
     // 卡片 target 没有名字:第三段明确传 undefined,不猜显示名。
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined, undefined);
+    expect(openInstrument).toHaveBeenCalledWith({ kind: 'instrument', instrumentId: 'eastmoney.sh.stock:600519', ticker: '600519' }, undefined, undefined);
 
     await flush(() => { buttonNamed(mounted!, '热门板块')?.click(); });
     expect(openCardDetail).toHaveBeenCalledWith(fullOf('hot-sectors'));
@@ -615,7 +615,7 @@ describe('DiscoverContainer:打开动作', () => {
     await flush(() => {
       (hot?.querySelector('button[data-open-instrument]') as HTMLButtonElement | null)?.click();
     });
-    expect(openInstrument).toHaveBeenCalledWith('probe:instrument', 'stock', undefined);
+    expect(openInstrument).toHaveBeenCalledWith({ instrumentId: 'probe:instrument', ticker: 'probe' }, 'stock', undefined);
 
     await flush(() => {
       (hot?.querySelector('button[data-open-page]') as HTMLButtonElement | null)?.click();

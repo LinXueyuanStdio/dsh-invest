@@ -7,7 +7,7 @@
  * @module dsh-invest-asset/client/model
  */
 
-import type { AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteRowInput } from './types.ts';
+import type { AssetInstrumentTarget, AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteRowInput } from './types.ts';
 
 /** 切片维度。 */
 export type AssetSlice = 'account' | 'strategy';
@@ -85,6 +85,8 @@ export function totalsOf(views: readonly AssetPortfolio[], slice: AssetSlice): A
 /** 持仓表的一行。 */
 export interface AssetPositionRow extends AssetPosition {
   readonly side: 'long' | 'short' | 'flat';
+  /** 行创建时算好的打开目标；点行时不再从各字段拼一次。 */
+  readonly target?: AssetInstrumentTarget;
   /** 未实现盈亏率;成本为 0 时缺席(不编造百分比)。 */
   readonly pnlPct?: number;
 }
@@ -102,10 +104,21 @@ export function positionRowsOf(view: AssetPortfolio): readonly AssetPositionRow[
     })
     .map((position) => {
       const basis = Math.abs(position.avgPrice * position.qty);
+      const ticker = position.ticker?.trim() ?? '';
       return {
         ...position,
         side: position.qty > 0 ? 'long' : position.qty < 0 ? 'short' : 'flat',
         ...(basis > 0 ? { pnlPct: (position.unrealizedPnl / basis) * 100 } : {}),
+        ...(ticker === ''
+          ? {}
+          : {
+            target: {
+              instrumentId: position.instrumentId,
+              ticker,
+              ...(position.venue === undefined ? {} : { venue: position.venue }),
+              ...(position.market === undefined ? {} : { market: position.market }),
+            },
+          }),
       } satisfies AssetPositionRow;
     });
 }

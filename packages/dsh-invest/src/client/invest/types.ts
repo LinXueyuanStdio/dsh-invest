@@ -240,11 +240,16 @@ export interface WindowTypeDescriptor extends DescriptorBase {
   component(props: WindowComponentProps): ReactNode;
 }
 
-/** 打开标的详情的结构化入参；字符串形式仍然兼容。 */
+/**
+ * 打开标的详情的结构化入参。
+ *
+ * `ticker` 必填：四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）的 ticker 里还有段，
+ * 下游按第一个冒号拆会查不到详情 section。`instrumentId` 仍是持久化/展示用的完整串。
+ */
 export interface InstrumentOpenTarget {
   readonly instrumentId: string;
   readonly venue?: string;
-  readonly ticker?: string;
+  readonly ticker: string;
   readonly market?: string;
   readonly name?: string;
 }
@@ -319,14 +324,13 @@ export interface InvestWorkbenchServiceLike {
   /**
    * 打开标的详情：窄容器走页面栈，宽容器走详情面自己的浮层/停靠。
    *
-   * 传字符串等价于只传 `{ instrumentId }`。调用方已知 `venue`/`ticker`/`market` 时
-   * 应传结构：四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）的 ticker 里还有段，
-   * 下游按第一个冒号拆会查不到详情 section。
+   * 只收结构化目标，`ticker` 必填：四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）
+   * 的 ticker 里还有段，下游按第一个冒号拆会查不到详情 section。
    *
    * `name` 只是显示名：没有目录/简况的标的（板块、海外指数）拿不到名字，不给就会
    * 在 header 里露出裸代码。
    */
-  openInstrument(target: string | InstrumentOpenTarget, template?: string, name?: string): boolean;
+  openInstrument(target: InstrumentOpenTarget, template?: string, name?: string): boolean;
   /**
    * 自选扩展面:列 / 行动作 / 详情页 / 事件。
    *

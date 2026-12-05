@@ -12,6 +12,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
+import type { InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -34,6 +35,7 @@ const DETAIL_ROWS = 100;
 /** 校验后的一行。 */
 interface SectorRow {
   readonly code: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly changePct: number;
   readonly leader?: string;
@@ -58,6 +60,7 @@ function sectorsOf(value: unknown): readonly SectorRow[] | undefined {
     const inflow = numberOf(row['inflow']);
     parsed.push({
       code,
+      target: { instrumentId: `eastmoney.board:${code.toUpperCase()}`, venue: 'eastmoney.board', ticker: code.toUpperCase() },
       name,
       changePct,
       ...(leader === undefined ? {} : { leader }),
@@ -74,7 +77,7 @@ const BOARD_TEMPLATE = 'market:board';
 function SectorsTable(props: {
   readonly rows: readonly SectorRow[];
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   return (
@@ -93,7 +96,7 @@ function SectorsTable(props: {
           data-card-interactive="true"
           data-sector-code={row.code}
           data-rank={index + 1}
-          onClick={() => { props.openInstrument(`eastmoney.board:${row.code}`, BOARD_TEMPLATE, row.name); }}
+          onClick={() => { props.openInstrument(row.target, BOARD_TEMPLATE, row.name); }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}
@@ -147,7 +150,7 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
                       data-card-interactive="true"
                       data-sector-code={row.code}
                       data-rank={index + 1}
-                      onClick={() => { props.openInstrument(`eastmoney.board:${row.code}`, BOARD_TEMPLATE, row.name); }}
+                      onClick={() => { props.openInstrument(row.target, BOARD_TEMPLATE, row.name); }}
                     >
                       <span className="dsh-invest-eastmoney-sector-id">
                         <span className="dsh-invest-eastmoney-sector-name" title={row.name}>{row.name}</span>

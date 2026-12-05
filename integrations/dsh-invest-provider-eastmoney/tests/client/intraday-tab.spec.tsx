@@ -105,7 +105,7 @@ function fakeData(): {
 function detailCtx(instrumentId: string, visible = true): DetailContext {
   return {
     locale: 'zh',
-    target: { instrumentId },
+    target: { instrumentId, ticker: instrumentId.split(':').pop() ?? instrumentId },
     symbols: [],
     chrome: { back: false, search: false, pager: false },
     colors: { up: '#e5484d', down: '#0ecb81' },

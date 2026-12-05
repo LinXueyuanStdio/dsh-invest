@@ -161,7 +161,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           nonce={nonce}
           localeSource={localeSource}
           {...(open === undefined ? {} : { onOpenInstrument: open })}
-          instrumentIdOf={(row) => `eastmoney.us.stock:${row.code.toUpperCase()}`}
+          targetOf={(row) => ({ instrumentId: `eastmoney.us.stock:${row.code.toUpperCase()}`, venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() })}
           template="market:index"
         />
         <OverseasMoversBoard
@@ -175,7 +175,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           nonce={nonce}
           localeSource={localeSource}
           {...(open === undefined ? {} : { onOpenInstrument: open })}
-          instrumentIdOf={(row) => `eastmoney.hk.stock:${row.code}`}
+          targetOf={(row) => ({ instrumentId: `eastmoney.hk.stock:${row.code}`, venue: 'eastmoney.hk.stock', ticker: row.code })}
           template="market:index"
         />
       </ModuleSlot>

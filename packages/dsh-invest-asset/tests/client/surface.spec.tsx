@@ -293,7 +293,7 @@ describe('持仓账目', () => {
     const button = mounted.query('.dsh-invest-asset-symbol-button') as HTMLElement | null;
     expect(button).not.toBeNull();
     await flush(() => { button?.click(); });
-    expect(onOpenInstrument).toHaveBeenCalledWith(button?.textContent);
+    expect(onOpenInstrument).toHaveBeenCalledWith({ instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT' });
   });
 
   it('四列 + 副行保住数量、均价与现价,权重带百分数与条', async () => {
@@ -622,8 +622,8 @@ describe('现价订阅', () => {
 
     // 行按场所 + 交易面标的给出，报价的 id 与它一一对应。
     expect(quotes.rows).toEqual([
-      { id: 'binance:BTC/USDT', venue: 'binance', market: 'linear-usdt' },
-      { id: 'binance:ETH/USDT', venue: 'binance', market: 'linear-usdt' },
+      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { id: 'binance:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
     ]);
     expect(mounted.text()).toContain('$10,800.00');
     expect(mounted.text()).toContain('Mark 70,000.00');

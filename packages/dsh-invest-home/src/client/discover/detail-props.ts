@@ -24,7 +24,7 @@ export interface HomeCardDetailProps {
   /** 退栈(页面 header 的返回也走同一条)。 */
   close(): void;
   /** 打开标的详情(复用核心的详情面)。`name` 是 header 的显示名。 */
-  openInstrument(target: string | HomeOpenTarget, template?: string, name?: string): void;
+  openInstrument(target: HomeOpenTarget, template?: string, name?: string): void;
   /** 切到一级导航页。 */
   openPage(pageId: string): void;
 }

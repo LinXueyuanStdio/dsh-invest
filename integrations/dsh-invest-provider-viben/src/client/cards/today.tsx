@@ -43,16 +43,23 @@ const MAX_TICKERS = 3;
  *
  * 与 provider 的 `instrumentIdOf` 同一套代码段：沪 5/6/9/11/12、北 4/8、其余深市。
  * @param code - 裸 6 位 A 股代码。
- * @returns `<venue>:<code>`。
+ * @returns 结构化目标（`instrumentId` + `venue` + `ticker`）。
  */
-function aShareInstrumentId(code: string): string {
-  if (/^(5|15|16|18)/.test(code)) return `eastmoney.${/^5/.test(code) ? 'sh' : 'sz'}.etf:${code}`;
+function aShareInstrumentOf(code: string): {
+  readonly instrumentId: string;
+  readonly venue: string;
+  readonly ticker: string;
+} {
+  if (/^(5|15|16|18)/.test(code)) {
+    const venue = `eastmoney.${/^5/.test(code) ? 'sh' : 'sz'}.etf`;
+    return { instrumentId: `${venue}:${code}`, venue, ticker: code };
+  }
   const venue = /^(92)/.test(code) ? 'eastmoney.bj.stock' : /^(6|11|12)/.test(code)
     ? 'eastmoney.sh.stock'
     : /^(4|8)/.test(code)
       ? 'eastmoney.bj.stock'
       : 'eastmoney.sz.stock';
-  return `${venue}:${code}`;
+  return { instrumentId: `${venue}:${code}`, venue, ticker: code };
 }
 
 /** 文案函数(与首页外框一样只认 `en`,否则 `en-US` 下会出现英文 body + 中文标题)。 */
@@ -199,7 +206,7 @@ function TopicRow(props: {
   readonly locale?: string;
   readonly detail: boolean;
   readonly lead?: boolean;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const { row, index, locale, detail, lead = false } = props;
   const t = translator(locale);
@@ -233,7 +240,7 @@ function TopicRow(props: {
                 className="dsh-invest-viben-today-ticker"
                 data-card-interactive="true"
                 data-viben-ticker={code}
-                onClick={() => { props.openInstrument(aShareInstrumentId(code)); }}
+                onClick={() => { props.openInstrument(aShareInstrumentOf(code)); }}
               >{code}</button>
             ))}
           </div>
@@ -257,7 +264,7 @@ function TopicList(props: {
   readonly rows: readonly TodayRow[];
   readonly locale?: string;
   readonly detail: boolean;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   return (
     <ul className="dsh-invest-viben-today-list" role="list">

@@ -16,7 +16,7 @@ import {
   IPO_DATASET,
   MONITOR_DATASET,
 } from '../../shared/datasets.ts';
-import { instrumentIdOf } from '../../shared/descriptor.ts';
+import { instrumentIdOf, instrumentTargetOf, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -65,6 +65,7 @@ function listOf(value: unknown): { count: number; rows: readonly Record<string, 
 
 interface MonitorEntry {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly from: string;
   readonly to: string;
@@ -80,13 +81,14 @@ function monitorOf(value: unknown): { count: number; rows: readonly MonitorEntry
     const from = textOf(raw['from']);
     const to = textOf(raw['to']);
     if (ticker === undefined || name === undefined || from === undefined || to === undefined) continue;
-    rows.push({ ticker, name, from, to });
+    rows.push({ ticker, target: instrumentTargetOf(ticker), name, from, to });
   }
   return { count: list.count, rows };
 }
 
 interface AnomalyEntry {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly changePct?: number;
   readonly deviation?: number;
@@ -108,6 +110,7 @@ function anomalyOf(value: unknown): { date?: string; count: number; rows: readon
     const ruleText = textOf(raw['ruleText']);
     rows.push({
       ticker,
+      target: instrumentTargetOf(ticker),
       name,
       ...(changePct === undefined ? {} : { changePct }),
       ...(deviation === undefined ? {} : { deviation }),
@@ -121,6 +124,7 @@ function anomalyOf(value: unknown): { date?: string; count: number; rows: readon
 
 interface IpoEntry {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly board?: string;
   readonly applyDate: string;
@@ -142,6 +146,7 @@ function ipoOf(value: unknown): { from?: string; count: number; rows: readonly I
     const winRatePct = numberOf(raw['winRatePct']);
     rows.push({
       ticker,
+      target: instrumentTargetOf(ticker),
       name,
       applyDate,
       ...(board === undefined ? {} : { board }),
@@ -155,6 +160,7 @@ function ipoOf(value: unknown): { from?: string; count: number; rows: readonly I
 
 interface HotRankEntry {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name?: string;
   readonly rank: number;
   readonly rankChange?: number;
@@ -174,6 +180,7 @@ function hotRankOf(value: unknown): { count: number; rows: readonly HotRankEntry
     const changePct = numberOf(raw['changePct']);
     rows.push({
       ticker,
+      target: instrumentTargetOf(ticker),
       rank,
       ...(name === undefined ? {} : { name }),
       ...(rankChange === undefined ? {} : { rankChange }),
@@ -195,6 +202,7 @@ const SPECS: Readonly<Record<string, CardSpec>> = {
       const rows: ListRow[] = view.rows.map((row) => ({
         key: `${row.ticker}:${row.from}`,
         ticker: row.ticker,
+        target: instrumentTargetOf(row.ticker),
         title: row.name,
         cells: [`${row.from.slice(5)}~${row.to.slice(5)}`],
       }));
@@ -210,6 +218,7 @@ const SPECS: Readonly<Record<string, CardSpec>> = {
       const rows: ListRow[] = view.rows.map((row) => ({
         key: row.ticker,
         ticker: row.ticker,
+        target: instrumentTargetOf(row.ticker),
         title: row.name,
         ...(row.ruleText === undefined ? {} : { meta: row.ruleText }),
         cells: [
@@ -237,6 +246,7 @@ const SPECS: Readonly<Record<string, CardSpec>> = {
       const rows: ListRow[] = view.rows.map((row) => ({
         key: row.ticker,
         ticker: row.ticker,
+        target: instrumentTargetOf(row.ticker),
         title: row.name,
         ...(row.board === undefined && row.winRatePct === undefined
           ? {}
@@ -266,6 +276,7 @@ const SPECS: Readonly<Record<string, CardSpec>> = {
         rows.push({
           key: ticker,
           ticker,
+          target: instrumentTargetOf(ticker),
           title: name ?? ticker,
           cells: [
             rankChange === undefined ? DASH : rankChange > 0 ? `+${String(rankChange)}` : String(rankChange),
@@ -307,7 +318,7 @@ function monitorStatusOf(
 function MonitorLine(props: {
   readonly row: MonitorEntry;
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -319,7 +330,7 @@ function MonitorLine(props: {
       className="dsh-invest-eastmoney-ledger-row"
       data-card-interactive="true"
       data-ticker={row.ticker}
-      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+      onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
     >
       <span className="dsh-invest-eastmoney-ledger-identity">
         <span className="dsh-invest-eastmoney-ledger-name-line">
@@ -375,7 +386,7 @@ function MonitorCard(props: HomeCardProps): ReactElement {
 function AnomalyLine(props: {
   readonly row: AnomalyEntry;
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -386,7 +397,7 @@ function AnomalyLine(props: {
       className="dsh-invest-eastmoney-ledger-row"
       data-card-interactive="true"
       data-ticker={row.ticker}
-      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+      onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
     >
       <span className="dsh-invest-eastmoney-ledger-identity">
         <span className="dsh-invest-eastmoney-ledger-name-line">
@@ -460,7 +471,7 @@ function ipoStatusOf(t: Translate, applyDate: string): { readonly text: string; 
 function IpoLine(props: {
   readonly row: IpoEntry;
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -476,7 +487,7 @@ function IpoLine(props: {
       className="dsh-invest-eastmoney-ledger-row is-dated"
       data-card-interactive="true"
       data-ticker={row.ticker}
-      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+      onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
     >
       <DateTile date={row.applyDate} />
       <span className="dsh-invest-eastmoney-ledger-identity">
@@ -537,7 +548,7 @@ function IpoCard(props: HomeCardProps): ReactElement {
 function HotRankLine(props: {
   readonly row: HotRankEntry;
   readonly locale?: string;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -548,7 +559,7 @@ function HotRankLine(props: {
       className="dsh-invest-eastmoney-ledger-row is-ranked"
       data-card-interactive="true"
       data-ticker={row.ticker}
-      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, title); }}
+      onClick={() => { props.openInstrument(row.target, undefined, title); }}
     >
       <span className="dsh-invest-eastmoney-ledger-rank" data-top={row.rank <= 3 ? 'true' : undefined}>
         {row.rank}
@@ -618,7 +629,7 @@ function SignalBody(props: {
   readonly data: HomeCardProps['data'];
   readonly limit: number;
   readonly headers?: readonly string[];
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const spec = SPECS[props.id];
   const t = translator(props.locale);

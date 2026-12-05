@@ -37,7 +37,7 @@ describe('MarketInstrumentPage', () => {
     const page = createMarketInstrumentPage(face);
     act(() => {
       root.render(createElement(page, {
-        params: { instrumentId: 'BINANCE:BTCUSDT', price: 60000, changePct: 1.5 },
+        params: { instrumentId: 'BINANCE:BTCUSDT', ticker: 'BTCUSDT', price: 60000, changePct: 1.5 },
         back: () => undefined,
         t: (key: string) => key,
       }));

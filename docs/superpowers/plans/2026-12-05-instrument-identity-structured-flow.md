@@ -485,7 +485,7 @@ git commit -m "refactor(market): resolve instrument tabs from structured target"
 - Test: `packages/dsh-invest-market/tests/client/tabs/crypto-tab.spec.tsx`
 
 **Interfaces:**
-- `aShareInstrumentOf(code, market?)` 返回 `{ instrumentId: string; venue?: string; ticker?: string } | undefined`（`venue:'tencent'`、`ticker:\`${exchange}${code}\``）。
+- `aShareInstrumentOf(code, market?)` 返回 `HomeOpenTarget | undefined`，`ticker` **必填**（缺 `market` 时 `{ instrumentId: code, ticker: code }` 交给核心解析）；`cryptoInstrumentOf` 同样返回结构化目标而不是裸符号。
 - `watchlistTargetsOf(instrumentIds: readonly string[]): readonly { instrumentId: string; provider: string; ticker: string; market?: string }[]`：从 `extensions.ts` 导出，内部只调一次 `parseInstrumentRef`。
 - `search.ts` 的 `open()` 传 `{ instrumentId, venue, ticker, market, name }`。
 - `crypto-tab` 传裸 `symbol` 作为 `instrumentId`，由核心目录解析（与 `cryptoInstrumentOf` 的裁定一致）。
@@ -494,7 +494,7 @@ git commit -m "refactor(market): resolve instrument tabs from structured target"
 
 ```ts
 expect(aShareInstrumentOf('600519', 'sh')).toEqual({ instrumentId: 'tencent:sh600519', venue: 'tencent', ticker: 'sh600519' });
-expect(aShareInstrumentOf('600519')).toEqual({ instrumentId: '600519' });
+expect(aShareInstrumentOf('600519')).toEqual({ instrumentId: '600519', ticker: '600519' });
 expect(watchlistTargetsOf(['BINANCE:linear-usdt:BTC/USDT:USDT'])).toEqual([
   { instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT', provider: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
 ]);

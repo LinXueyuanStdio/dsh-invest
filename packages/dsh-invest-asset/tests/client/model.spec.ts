@@ -219,10 +219,10 @@ describe('quoteRowsOf / viewsWithMarks', () => {
 
   it('持仓标的折成报价行,按场所+标的去重', () => {
     const rows = quoteRowsOf([account, { ...account, id: 'acct:second' }]);
-    // 夹具没有 ticker 时只发 id/venue/market；有 ticker 时随行带上。
+    // 投影带的 ticker 随行透传；缺省时不下发空字段。
     expect(rows).toEqual([
-      { id: 'binance:BTC/USDT', venue: 'binance', market: 'linear-usdt' },
-      { id: 'binance:ETH/USDT', venue: 'binance', market: 'linear-usdt' },
+      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { id: 'binance:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
     ]);
   });
 

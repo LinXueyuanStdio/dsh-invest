@@ -137,7 +137,7 @@ describe('createInstrumentDetailFace', () => {
     await expect(empty.face.open({})).resolves.toMatchObject({ ok: false, code: 'bad-args' });
     const withLast = setup({ last: 'binance:SOLUSDT' });
     await expect(withLast.face.open({})).resolves.toMatchObject({ ok: true });
-    expect(withLast.instances[0]?.controller.setTarget).toHaveBeenCalledWith({ instrumentId: 'binance:SOLUSDT' }, undefined);
+    expect(withLast.instances[0]?.controller.setTarget).toHaveBeenCalledWith({ instrumentId: 'binance:SOLUSDT', venue: 'binance', ticker: 'SOLUSDT' }, undefined);
   });
 
   test('ensureSession 失败 → ui-not-ready，不创建实例', async () => {

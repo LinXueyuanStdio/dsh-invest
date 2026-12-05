@@ -71,7 +71,7 @@ export interface HomePageProps {
   /** 核心命名空间的翻译(symbol search 的文案都在核心字典)。 */
   readonly symbolT?: Translate;
   /** 选中标的后打开详情。 */
-  readonly openInstrument?: (target: string | HomeOpenTarget, template?: string, name?: string) => boolean;
+  readonly openInstrument?: (target: HomeOpenTarget, template?: string, name?: string) => boolean;
   /** 请求重新打开引导（核心的 `ctx.invest.onboarding`）；缺席时不画入口。 */
   readonly onRestartGuide?: () => void;
   /** 上报一条浏览器侧行为(核心的 `ctx.invest.report`);缺席时只是不报。 */

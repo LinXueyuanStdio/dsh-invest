@@ -64,7 +64,7 @@
   },
   {
     "file": "integrations/dsh-invest-provider-eastmoney/src/client/rankings.ts",
-    "line": 103,
+    "line": 107,
     "text": "const exchange = ticker.startsWith('399') ? 'sz' : 'sh';",
     "rule": "code-segment",
     "reason": "客户端榜单拼东财 venue id；需目录 listings"
@@ -72,14 +72,14 @@
   {
     "file": "integrations/dsh-invest-provider-sina/src/client/rankings.ts",
     "line": 70,
-    "text": "if (code.startsWith('11')) return `eastmoney.sh.stock:${code}`;",
+    "text": "if (code.startsWith('11')) {",
     "rule": "code-segment",
     "reason": "客户端榜单拼东财 venue id；需目录 listings"
   },
   {
     "file": "integrations/dsh-invest-provider-sina/src/client/rankings.ts",
-    "line": 71,
-    "text": "if (code.startsWith('12')) return `eastmoney.sz.stock:${code}`;",
+    "line": 74,
+    "text": "if (code.startsWith('12')) {",
     "rule": "code-segment",
     "reason": "客户端榜单拼东财 venue id；需目录 listings"
   }

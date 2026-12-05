@@ -38,7 +38,7 @@ const ENTRY: RankingEntry = {
   itemsPath: 'items',
   row: { idPath: 'id', namePath: 'name' },
   columns: [{ key: 'c', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' }],
-  instrumentOf: (row) => ({ id: `inst:${String(row['id'])}`, name: String(row['name']) }),
+  instrumentOf: (row) => ({ id: `inst:${String(row['id'])}`, target: { instrumentId: `inst:${String(row['id'])}`, ticker: String(row['id']) }, name: String(row['name']) }),
 };
 
 const COMPONENT: RankingPanelComponent = Object.assign(
@@ -134,7 +134,7 @@ describe('榜单面板', () => {
     mounted = render(fake, { openInstrument: open });
     await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
     (mounted.query('.dsh-invest-home-ranking-row') as HTMLElement).click();
-    expect(open).toHaveBeenCalledWith('inst:a', undefined, 'A');
+    expect(open).toHaveBeenCalledWith({ instrumentId: 'inst:a', ticker: 'a' }, undefined, 'A');
   });
 
   it('没有标的映射的行不是按钮,也不画成可点', async () => {

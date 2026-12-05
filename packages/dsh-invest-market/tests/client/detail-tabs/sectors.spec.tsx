@@ -85,6 +85,6 @@ describe('market:sectors', () => {
     await flush(() => {
       (mounted!.queryAll('.dsh-invest-market-board-row')[1] as HTMLElement | undefined)?.click();
     });
-    expect(open).toHaveBeenCalledWith('eastmoney.board:BK0896');
+    expect(open).toHaveBeenCalledWith({ instrumentId: 'eastmoney.board:BK0896', venue: 'eastmoney.board', ticker: 'BK0896' });
   });
 });

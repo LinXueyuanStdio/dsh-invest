@@ -278,10 +278,10 @@ export function apply(ctx: ClientCtx): void {
         });
       },
       onNotify: (message) => notify(message),
-      onOpenInstrument: (instrumentId) => {
+      onOpenInstrument: (target) => {
         const invest = investHolder.getSnapshot();
         if (invest?.instrumentDetail === undefined) return;
-        void invest.instrumentDetail.open({ instrumentId });
+        void invest.instrumentDetail.open(target);
       },
       onRestartGuide: () => { investHolder.getSnapshot()?.onboarding.request(); },
     });

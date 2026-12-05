@@ -7,6 +7,7 @@
  * @module dsh-invest/client/instrument/instance
  */
 
+import { detailTargetOf } from './target.ts';
 import {
   createElement,
   memo,
@@ -163,7 +164,7 @@ export function createInstrumentDetailInstance(
     const chrome: InstrumentDetailChrome = { ...initialChrome, ...(state.chrome ?? {}) };
     const ctx: DetailContext = {
       locale,
-      target: state.target,
+      target: detailTargetOf(state.target),
       symbols: state.symbols,
       ...(state.quoteHint === undefined ? {} : { quoteHint: state.quoteHint }),
       get quote() { return quoteSlot.getSnapshot(); },

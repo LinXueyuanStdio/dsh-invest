@@ -37,6 +37,8 @@ function openInput(args: unknown): InstrumentDetailOpenInput {
     ...(stringArg(args, 'instrumentId') === undefined ? {} : { instrumentId: stringArg(args, 'instrumentId')! }),
     ...(stringArg(args, 'template') === undefined ? {} : { template: stringArg(args, 'template')! }),
     ...(stringArg(args, 'tab') === undefined ? {} : { tab: stringArg(args, 'tab')! }),
+    ...(stringArg(args, 'venue') === undefined ? {} : { venue: stringArg(args, 'venue')! }),
+    ...(stringArg(args, 'ticker') === undefined ? {} : { ticker: stringArg(args, 'ticker')! }),
     ...(stringArg(args, 'market') === undefined ? {} : { market: stringArg(args, 'market')! }),
     ...(stringArg(args, 'provider') === undefined ? {} : { provider: stringArg(args, 'provider')! }),
     ...(stringArg(args, 'name') === undefined ? {} : { name: stringArg(args, 'name')! }),
@@ -56,7 +58,10 @@ function definitions(face: InstrumentDetailFace): InvestAction[] {
       args: {
         type: 'object',
         properties: {
-          instrumentId: { type: 'string', description: 'venue:ticker' },
+          instrumentId: { type: 'string', description: 'venue[:market]:ticker' },
+          venue: { type: 'string', description: '行情 venue（结构化身份，可选）' },
+          ticker: { type: 'string', description: '源侧 ticker（结构化身份，可选；缺省时由核心解析 instrumentId）' },
+          market: { type: 'string', description: '规范市场键（结构化身份，可选）' },
           template: { type: 'string', description: '显式模板 id（可选）' },
           tab: { type: 'string', description: '初始 tab id（可选）' },
           provider: { type: 'string', description: 'provider id（可选，裸 ticker 时帮助消歧）' },

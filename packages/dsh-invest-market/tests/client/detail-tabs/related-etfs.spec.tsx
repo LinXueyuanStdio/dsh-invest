@@ -68,7 +68,7 @@ describe('market:related-etfs', () => {
     await flush(() => {
       (mounted!.queryAll('.dsh-invest-market-board-row')[1] as HTMLElement | undefined)?.click();
     });
-    expect(open).toHaveBeenCalledWith('eastmoney.sz.etf:159919');
+    expect(open).toHaveBeenCalledWith({ instrumentId: 'eastmoney.sz.etf:159919', venue: 'eastmoney.sz.etf', ticker: '159919' });
   });
 
   it('空列表显示空态', async () => {

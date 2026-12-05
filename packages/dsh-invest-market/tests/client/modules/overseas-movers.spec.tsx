@@ -51,7 +51,7 @@ function mountBoard(options: {
     nonce: 0,
     localeSource: createLocaleSource(),
     ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
-    instrumentIdOf: (row: { code: string }) => `eastmoney:hk:${row.code}`,
+    targetOf: (row: { code: string }) => ({ instrumentId: `eastmoney:hk:${row.code}`, venue: 'eastmoney.hk.stock', ticker: row.code }),
   }));
   return { view, calls: fake.calls };
 }

@@ -4,7 +4,7 @@ import { createConversationController, createJournalSupervisor, createJournalWin
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { currentInvestService } from './invest/current.ts';
-import { orderChartSymbol } from './chart/order-chart-model.ts';
+import { orderChartRef, orderChartSymbol } from './chart/order-chart-model.ts';
 import { tickerWithoutMarket } from './chart/venue-market.ts';
 import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
@@ -582,7 +582,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const equityAccounts = view.accounts.map((account) => ({ accountId: account.accountId, label: account.label }));
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page data-executor-session-id={executorSessionId}>
-      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { currentInvestService()?.openInstrument(orderChartSymbol(subject) ?? subject.instrument); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { const ref = orderChartRef(subject); const symbol = orderChartSymbol(subject); if (ref === undefined || symbol === undefined) return; currentInvestService()?.openInstrument({ instrumentId: symbol, venue: ref.venue, ticker: ref.ticker, ...(ref.market === undefined ? {} : { market: ref.market }) }); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       accounts={equityAccounts}
       {...(equityAccount === undefined ? {} : { account: equityAccount })}

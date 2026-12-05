@@ -18,7 +18,7 @@ import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 /** 页面组件需要的环境(入口在 apply 时闭包进来)。 */
 export interface SymbolSearchPageDeps {
   /** 选中一行后打开标的详情。 */
-  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => boolean;
+  readonly openInstrument: (target: HomeOpenTarget, template?: string, name?: string) => boolean;
 }
 
 /**

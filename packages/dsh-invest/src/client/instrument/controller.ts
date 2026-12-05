@@ -11,6 +11,7 @@ import type { DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '.
 import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import { DetailClientError, type DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
+import { detailTargetOf } from './target.ts';
 import { initialDetailState, detailIdentityOf, type DetailSectionState } from '../detail-model.ts';
 import {
   contributionMatchesTemplate,
@@ -25,6 +26,7 @@ import {
   type InstrumentDetailSlotRegistry,
   type InstrumentDetailTarget,
   type InstrumentDetailTemplateRegistry,
+  type DetailTarget,
   type InstrumentDetailVariant,
   type QuoteHint,
   type TemplateResolution,
@@ -72,8 +74,8 @@ function sectionOfTab(tabId: string): DetailSection | undefined {
     : undefined;
 }
 
-function normalizeTarget(target: InstrumentDetailTarget): InstrumentDetailTarget {
-  return { ...target, instrumentId: target.instrumentId.trim() };
+function normalizeTarget(target: InstrumentDetailTarget): DetailTarget {
+  return detailTargetOf(target);
 }
 
 /** 没有注入行情端口时的空实现；插件 tab 的 `when` 不应依赖它。 */
@@ -323,7 +325,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
 
   const context = (): DetailContext => ({
     locale: deps.locale(),
-    target: snapshot.target,
+    target: detailTargetOf(snapshot.target),
     symbols: snapshot.symbols,
     ...(snapshot.quoteHint === undefined ? {} : { quoteHint: snapshot.quoteHint }),
     chrome,
@@ -336,7 +338,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     market,
     setTab: (id) => { self.setTab(id); },
     openSymbol: (target) => {
-      self.setTarget(typeof target === 'string' ? { instrumentId: target } : target);
+      self.setTarget(target);
     },
     refresh: () => { self.refresh(); },
     back: () => { self.back(); },

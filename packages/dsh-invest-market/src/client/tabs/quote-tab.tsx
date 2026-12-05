@@ -35,6 +35,9 @@ import {
 /** 点一格时打开的详情 target。 */
 export interface QuoteTarget {
   readonly instrumentId: string;
+  readonly ticker: string;
+  readonly venue?: string;
+  readonly market?: string;
   readonly template: string;
 }
 
@@ -65,7 +68,7 @@ export const HK_QUOTE_CONFIG: QuotePageConfig = {
     if (index.template === 'market:index') return index;
     const stock = hkStockInstrumentOf(id);
     if (stock !== undefined) return { ...stock, template: 'market:index' };
-    return { instrumentId: `sina:hk:${id}`, template: 'market:quote' };
+    return { instrumentId: `sina:hk:${id}`, ticker: id, template: 'market:quote' };
   },
 };
 
@@ -91,7 +94,7 @@ export const US_QUOTE_CONFIG: QuotePageConfig = {
     if (index.template === 'market:index') return index;
     const stock = usStockInstrumentOf(id);
     if (stock !== undefined) return { ...stock, template: 'market:index' };
-    return { instrumentId: `sina:us:${id}`, template: 'market:quote' };
+    return { instrumentId: `sina:us:${id}`, ticker: id, template: 'market:quote' };
   },
 };
 

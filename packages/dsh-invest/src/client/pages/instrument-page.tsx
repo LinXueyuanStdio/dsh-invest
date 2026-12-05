@@ -16,9 +16,10 @@ import type { PageRenderProps } from '../invest/pages.ts';
 export interface InstrumentPageParams {
   readonly instrumentId: string;
   readonly template?: string;
+  /** 源侧 ticker；打开入口必填，下游不再拆 `instrumentId`。 */
+  readonly ticker: string;
   /** 调用方已知的身份段；给了下游就不必拆 `instrumentId`。 */
   readonly venue?: string;
-  readonly ticker?: string;
   readonly market?: string;
   /** 调用方已知的显示名（板块/海外指数没有目录可查）。 */
   readonly name?: string;
@@ -37,8 +38,8 @@ export function createInstrumentPage(detail: InstrumentDetailFace): (props: Page
       const created = detail.create({
         target: {
           instrumentId: params.instrumentId,
+          ticker: params.ticker,
           ...(params.venue === undefined ? {} : { venue: params.venue }),
-          ...(params.ticker === undefined ? {} : { ticker: params.ticker }),
           ...(params.market === undefined ? {} : { market: params.market }),
           ...(params.name === undefined ? {} : { name: params.name }),
         },

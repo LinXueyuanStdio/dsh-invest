@@ -77,17 +77,17 @@ describe('东财榜单注册', () => {
     const { entries, ctx } = register();
     apply(ctx as never);
     expect(rankingOf(entries, 'eastmoney:a-share-gainers')?.instrumentOf?.({ ticker: '600000', name: '浦发银行' }))
-      .toEqual({ id: 'eastmoney.sh.stock:600000', name: '浦发银行' });
+      .toEqual({ id: 'eastmoney.sh.stock:600000', target: { instrumentId: 'eastmoney.sh.stock:600000', venue: 'eastmoney.sh.stock', ticker: '600000' }, name: '浦发银行' });
     expect(rankingOf(entries, 'eastmoney:etf-amount')?.instrumentOf?.({ code: '510300', name: '沪深300ETF' }))
-      .toEqual({ id: 'eastmoney.sh.etf:510300', name: '沪深300ETF' });
+      .toEqual({ id: 'eastmoney.sh.etf:510300', target: { instrumentId: 'eastmoney.sh.etf:510300', venue: 'eastmoney.sh.etf', ticker: '510300' }, name: '沪深300ETF' });
     expect(rankingOf(entries, 'eastmoney:hk-gainers')?.instrumentOf?.({ code: '00700', name: '腾讯控股' }))
-      .toEqual({ id: 'eastmoney.hk.stock:00700', name: '腾讯控股' });
+      .toEqual({ id: 'eastmoney.hk.stock:00700', target: { instrumentId: 'eastmoney.hk.stock:00700', venue: 'eastmoney.hk.stock', ticker: '00700' }, name: '腾讯控股' });
     expect(rankingOf(entries, 'eastmoney:us-gainers')?.instrumentOf?.({ code: 'aapl', name: 'Apple' }))
-      .toEqual({ id: 'eastmoney.us.stock:AAPL', name: 'Apple' });
+      .toEqual({ id: 'eastmoney.us.stock:AAPL', target: { instrumentId: 'eastmoney.us.stock:AAPL', venue: 'eastmoney.us.stock', ticker: 'AAPL' }, name: 'Apple' });
     expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ ticker: '000001', name: '上证指数' }))
-      .toEqual({ id: 'tencent.index:sh000001', template: 'market:index', name: '上证指数' });
+      .toEqual({ id: 'tencent.index:sh000001', target: { instrumentId: 'tencent.index:sh000001', venue: 'tencent.index', ticker: 'sh000001' }, template: 'market:index', name: '上证指数' });
     expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ ticker: '399001', name: '深证成指' }))
-      .toEqual({ id: 'tencent.index:sz399001', template: 'market:index', name: '深证成指' });
+      .toEqual({ id: 'tencent.index:sz399001', target: { instrumentId: 'tencent.index:sz399001', venue: 'tencent.index', ticker: 'sz399001' }, template: 'market:index', name: '深证成指' });
     for (const id of [
       'eastmoney:sector-gainers',
       'eastmoney:sector-industry',
@@ -95,7 +95,7 @@ describe('东财榜单注册', () => {
       'eastmoney:sector-flow',
     ]) {
       expect(rankingOf(entries, id)?.instrumentOf?.({ code: 'BK0475', name: '银行' }))
-        .toEqual({ id: 'eastmoney.board:BK0475', template: 'market:board', name: '银行' });
+        .toEqual({ id: 'eastmoney.board:BK0475', target: { instrumentId: 'eastmoney.board:BK0475', venue: 'eastmoney.board', ticker: 'BK0475' }, template: 'market:board', name: '银行' });
     }
     expect(rankingOf(entries, 'eastmoney:sector-gainers')?.instrumentOf?.({ code: '600000', name: '浦发银行' }))
       .toBeUndefined();

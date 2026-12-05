@@ -10,7 +10,7 @@
 import { createElement, type ReactNode } from 'react';
 import { parseInstrumentRef, symbolOfInstrument } from '../../../shared/invest/identity.ts';
 import { InstrumentDetailChart } from '../../components/instrument-detail-chart.tsx';
-import type { DetailChartPort, DetailContext, InstrumentDetailTarget } from '../types.ts';
+import type { DetailChartPort, DetailContext, DetailTarget, InstrumentDetailTarget } from '../types.ts';
 
 /**
  * 图里换了 ticker 后，详情该打开的标的。
@@ -21,7 +21,7 @@ import type { DetailChartPort, DetailContext, InstrumentDetailTarget } from '../
  * @param symbol - 图交回的 ticker 或完整标的串。
  * @returns 下一个结构化目标。
  */
-export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): InstrumentDetailTarget {
+export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): DetailTarget {
   const ref = parseInstrumentRef(symbol);
   if (ref !== undefined) {
     return {
@@ -32,7 +32,7 @@ export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): I
     };
   }
   const venue = target.venue ?? parseInstrumentRef(target.instrumentId)?.venue ?? '';
-  if (venue === '') return { instrumentId: symbol };
+  if (venue === '') return { instrumentId: symbol, ticker: symbol };
   return {
     instrumentId: symbolOfInstrument({
       venue,

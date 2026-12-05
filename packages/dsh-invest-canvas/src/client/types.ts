@@ -5,7 +5,7 @@
  * @module dsh-invest-canvas/client/types
  */
 
-import type { Translate } from './card-contract.ts';
+import type { CanvasOpenTarget, Translate } from './card-contract.ts';
 
 /** 语言面。 */
 export interface LocaleFace {
@@ -101,7 +101,7 @@ export interface InvestQuotesFace {
 
 /** 打开标的/页面的动作面。 */
 export interface InvestOpenFace {
-  openInstrument?(instrumentId: string, template?: string, name?: string): boolean;
+  openInstrument?(target: CanvasOpenTarget, template?: string, name?: string): boolean;
   nav?: InvestNavRegistryLike;
 }
 

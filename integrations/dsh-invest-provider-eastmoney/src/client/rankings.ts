@@ -28,7 +28,7 @@ import {
   MOVERS_DATASET,
   US_MOVERS_DATASET,
 } from '../shared/datasets.ts';
-import { instrumentIdOf } from '../shared/descriptor.ts';
+import { instrumentTargetOf } from '../shared/descriptor.ts';
 
 const HOME_RANKINGS_SLOT: HomeRankingsSlotName = 'dsh-invest-home.rankings';
 
@@ -68,32 +68,36 @@ function text(key: string, zh: string, en: string, tier: RankingColumn['tier'] =
   return { key, label: { zh, en }, path: key, kind: 'text', tier };
 }
 
+function rankingTargetOf(venue: string, ticker: string) {
+  return { instrumentId: `${venue}:${ticker}`, venue, ticker };
+}
+
 function aShareInstrument(row: Readonly<Record<string, unknown>>) {
   const ticker = textOf(row['ticker']);
-  return ticker === undefined
-    ? undefined
-    : { id: instrumentIdOf(ticker), ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+  if (ticker === undefined) return undefined;
+  const target = instrumentTargetOf(ticker);
+  return { id: target.instrumentId, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
 function etfInstrument(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
-  return code === undefined
-    ? undefined
-    : { id: instrumentIdOf(code), ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+  if (code === undefined) return undefined;
+  const target = instrumentTargetOf(code);
+  return { id: target.instrumentId, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
 function hkInstrument(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
-  return code === undefined || !/^\d{5}$/.test(code)
-    ? undefined
-    : { id: `eastmoney.hk.stock:${code}`, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+  if (code === undefined || !/^\d{5}$/.test(code)) return undefined;
+  const target = rankingTargetOf('eastmoney.hk.stock', code);
+  return { id: target.instrumentId, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
 function usInstrument(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
-  return code === undefined || !/^[A-Za-z][A-Za-z0-9.-]{0,9}$/.test(code)
-    ? undefined
-    : { id: `eastmoney.us.stock:${code.toUpperCase()}`, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+  if (code === undefined || !/^[A-Za-z][A-Za-z0-9.-]{0,9}$/.test(code)) return undefined;
+  const target = rankingTargetOf('eastmoney.us.stock', code.toUpperCase());
+  return { id: target.instrumentId, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
 function indexInstrument(row: Readonly<Record<string, unknown>>) {
@@ -101,8 +105,10 @@ function indexInstrument(row: Readonly<Record<string, unknown>>) {
   if (ticker === undefined || !/^\d{6}$/.test(ticker)) return undefined;
   // 指数详情用腾讯的 K 线 venue：与行情页的四个指数同一来源，东财只供快照。
   const exchange = ticker.startsWith('399') ? 'sz' : 'sh';
+  const target = rankingTargetOf('tencent.index', `${exchange}${ticker}`);
   return {
-    id: `tencent.index:${exchange}${ticker}`,
+    id: target.instrumentId,
+    target,
     template: 'market:index',
     ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }),
   };
@@ -111,8 +117,10 @@ function indexInstrument(row: Readonly<Record<string, unknown>>) {
 function boardInstrument(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
   if (code === undefined || !/^BK\d{4}$/i.test(code)) return undefined;
+  const target = rankingTargetOf('eastmoney.board', code.toUpperCase());
   return {
-    id: `eastmoney.board:${code.toUpperCase()}`,
+    id: target.instrumentId,
+    target,
     template: 'market:board',
     ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }),
   };

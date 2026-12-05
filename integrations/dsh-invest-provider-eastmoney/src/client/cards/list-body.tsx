@@ -8,7 +8,8 @@
  */
 
 import type { ReactElement } from 'react';
-import { instrumentIdOf } from '../../shared/descriptor.ts';
+import type { HomeCardProps } from 'dsh-invest-home/client/service';
+import type { InstrumentRowTarget } from '../../shared/descriptor.ts';
 import type { Translate } from './common.tsx';
 
 /** 卡片最多画 5 行。 */
@@ -21,6 +22,8 @@ export const DETAIL_ROWS = 100;
 export interface ListRow {
   readonly key: string;
   readonly ticker?: string;
+  /** 打开详情用的结构化目标；随行一起造，点击时不再从 ticker 恢复。 */
+  readonly target?: InstrumentRowTarget;
   readonly title: string;
   readonly meta?: string;
   /** 逐格文本；格数必须与表格的列定义一致。 */
@@ -48,7 +51,7 @@ export function ListTable(props: {
   readonly rows: readonly ListRow[];
   readonly table: string;
   readonly headers?: readonly string[];
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const rowClass = `dsh-invest-eastmoney-row dsh-invest-eastmoney-row-${props.table}`;
   return (
@@ -68,8 +71,8 @@ export function ListTable(props: {
           data-card-interactive="true"
           data-ticker={row.ticker}
           onClick={() => {
-            if (row.ticker === undefined) return;
-            props.openInstrument(instrumentIdOf(row.ticker), undefined, row.title);
+            if (row.target === undefined) return;
+            props.openInstrument(row.target, undefined, row.title);
           }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.title}>

@@ -15,7 +15,7 @@
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
 import type { UseQuoteBatch, WatchlistQuote } from 'dsh-invest/client/service';
-import { SOURCE_ID, instrumentIdOf } from '../../shared/descriptor.ts';
+import { instrumentIdOf, instrumentTargetOf, SOURCE_ID, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -39,6 +39,7 @@ const DETAIL_ROWS = 100;
 /** 校验后的一行。 */
 interface StockRow {
   readonly ticker: string;
+  readonly target: InstrumentRowTarget;
   readonly name: string;
   readonly price: number;
   readonly changePct: number;
@@ -62,7 +63,7 @@ function stocksOf(value: unknown): readonly StockRow[] | undefined {
     const turnover = numberOf(row['turnover']);
     if (ticker === undefined || name === undefined) continue;
     if (price === undefined || changePct === undefined || turnover === undefined) continue;
-    parsed.push({ ticker, name, price, changePct, turnover });
+    parsed.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, turnover });
   }
   return parsed;
 }
@@ -72,7 +73,7 @@ function StocksTable(props: {
   readonly rows: readonly StockRow[];
   readonly locale?: string;
   readonly detail: boolean;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
   const detail = props.detail;
@@ -93,7 +94,7 @@ function StocksTable(props: {
           data-card-interactive="true"
           data-stock-ticker={row.ticker}
           data-rank={index + 1}
-          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+          onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
         >
           <span className="dsh-invest-eastmoney-rank">{index + 1}</span>
           <span className="dsh-invest-eastmoney-name" title={row.name}>
@@ -116,7 +117,7 @@ function StockRows(props: {
   readonly rows: readonly StockRow[];
   readonly locale?: string;
   readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   return (
     <div className="dsh-invest-eastmoney-stock-list">
@@ -132,7 +133,7 @@ function StockRows(props: {
             data-card-interactive="true"
             data-stock-ticker={row.ticker}
             data-rank={index + 1}
-            onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
+            onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
           >
             <span className="dsh-invest-eastmoney-stock-rank">{index + 1}</span>
             <span className="dsh-invest-eastmoney-stock-id">
@@ -160,7 +161,7 @@ function StocksWithQuotes({
   readonly locale?: string;
   readonly active: boolean;
   readonly useQuoteBatch: UseQuoteBatch;
-  openInstrument(instrumentId: string, template?: string, name?: string): void;
+  openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const quotes = useQuoteBatch(
     rows.map((row) => instrumentIdOf(row.ticker)),

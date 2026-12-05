@@ -18,7 +18,7 @@ import { useCardData } from '../discover/use-card-data.ts';
 import { StatusChip } from '../discover/status-chip.tsx';
 import { useHomeLayout } from '../discover/use-layout.ts';
 import type { HomeCardDetailProps } from '../discover/detail-props.ts';
-import type { HomeCardView } from '../../shared/cards.ts';
+import type { HomeCardView, HomeOpenTarget } from '../../shared/cards.ts';
 import { PageHeader } from 'dsh-invest/client';
 
 /** `home-card` 页的入口参数。 */
@@ -38,7 +38,7 @@ export interface HomeCardPageParams {
 export interface HomeCardPageDeps {
   readonly slots: SlotsLike;
   readonly data: InvestDataApi;
-  readonly openInstrument: (instrumentId: string, template?: string, name?: string) => boolean;
+  readonly openInstrument: (target: HomeOpenTarget, template?: string, name?: string) => boolean;
   readonly openPage: (pageId: string) => boolean;
 }
 
@@ -90,8 +90,8 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
         card,
         data,
         close: back,
-        openInstrument: (instrumentId: string, template?: string, name?: string): void => {
-          void deps.openInstrument(instrumentId, template, name);
+        openInstrument: (target: HomeOpenTarget, template?: string, name?: string): void => {
+          void deps.openInstrument(target, template, name);
         },
         openPage: (pageId: string): void => { void deps.openPage(pageId); },
         ...(locale === undefined ? {} : { locale }),

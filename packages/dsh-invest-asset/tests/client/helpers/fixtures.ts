@@ -18,8 +18,8 @@ export const ACCOUNT_WIRE = {
   cash: 500,
   equity: 10_500,
   positions: [
-    { instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.619047619 },
-    { instrumentId: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.266666667 },
+    { instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.619047619 },
+    { instrumentId: 'ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.266666667 },
   ],
   exposure: { net: 3_700, gross: 9_300 },
   reconciliation: [

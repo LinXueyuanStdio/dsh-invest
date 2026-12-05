@@ -80,13 +80,13 @@ export function OverseasMoversBoard(props: {
   readonly nonce: number;
   readonly localeSource: LocaleSource;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-  readonly instrumentIdOf: (row: OverseasMoverRow) => string;
+  readonly targetOf: (row: OverseasMoverRow) => { readonly instrumentId: string; readonly venue?: string; readonly ticker: string };
   /** 打开用的详情模板；默认 quote-only，接了 K 线的页面传 `market:index`。 */
   readonly template?: string;
 }): ReactNode {
   const {
     datasetId, params, titleKey, kind, emptyHintKey, data, cache, nonce, localeSource,
-    onOpenInstrument, instrumentIdOf, template = 'market:quote',
+    onOpenInstrument, targetOf, template = 'market:quote',
   } = props;
   const state = useDataset<OverseasMoversPayload>(data, datasetId, params, nonce, cache);
   const { t, locale } = useLocale(localeSource);
@@ -95,7 +95,7 @@ export function OverseasMoversBoard(props: {
     ? undefined
     : (row: OverseasMoverRow): void => {
       onOpenInstrument({
-        instrumentId: instrumentIdOf(row),
+        ...targetOf(row),
         template,
         name: row.name,
         price: row.price,

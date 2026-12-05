@@ -122,6 +122,28 @@ export function instrumentIdOf(ticker: string): string {
   return venue === undefined ? `${SOURCE_ID}:${text}` : `${venue}:${bare}`;
 }
 
+/**
+ * 卡片行的 ticker → 结构化打开目标。
+ *
+ * 打开详情必须带 `ticker`：四段 id 的 ticker 里还有段，详情页/provider 不能再拆。
+ * @param ticker - 上游行的 ticker。
+ * @returns `instrumentId` + 能认出的 `venue` + 源侧 `ticker`。
+ */
+export interface InstrumentRowTarget {
+  readonly instrumentId: string;
+  readonly venue?: string;
+  readonly ticker: string;
+}
+
+export function instrumentTargetOf(ticker: string): InstrumentRowTarget {
+  const text = ticker.trim().toLowerCase();
+  const bare = /^(?:sh|sz)?(\d{6})$/.exec(text)?.[1] ?? text;
+  const venue = venueOfCode(bare);
+  return venue === undefined
+    ? { instrumentId: `${SOURCE_ID}:${text}`, ticker: text }
+    : { instrumentId: `${venue}:${bare}`, venue, ticker: bare };
+}
+
 /** 注册表 / venue id。不能带连字符:Vela 的 provider 段只认 `[A-Za-z0-9_.]`。 */
 export const SOURCE_ID = 'eastmoney';
 

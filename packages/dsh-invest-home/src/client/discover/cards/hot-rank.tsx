@@ -12,7 +12,6 @@ import { createElement, type ReactElement } from 'react';
 import type { HomeCardProps } from '../../../shared/cards.ts';
 import { CardErrorState, CardLoadingState } from '../card-state.tsx';
 import { parseHot, pctOf, type HotRow } from '../hot-rows.ts';
-import { aShareInstrumentOf } from '../../instrument-link.ts';
 import { DICT_EN } from '../../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../../i18nZh.ts';
 
@@ -73,7 +72,7 @@ export function HotRankCard(props: HomeCardProps): ReactElement {
   return createElement('div', null,
     createElement('ol', { className: 'dsh-invest-home-hotrank' },
       rows.map((row) => {
-        const target = aShareInstrumentOf(row.ticker, row.market);
+        const target = row.target;
         return createElement(RankRow, {
           key: `${row.rank}-${row.ticker}`,
           row,

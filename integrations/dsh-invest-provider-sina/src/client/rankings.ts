@@ -65,19 +65,26 @@ const AMOUNT: RankingColumn = {
   tier: 'secondary',
 };
 
-function convertibleInstrumentOf(code: string): string | undefined {
+function convertibleInstrumentOf(code: string): { readonly instrumentId: string; readonly venue: string; readonly ticker: string } | undefined {
   if (!/^\d{6}$/.test(code)) return undefined;
-  if (code.startsWith('11')) return `eastmoney.sh.stock:${code}`;
-  if (code.startsWith('12')) return `eastmoney.sz.stock:${code}`;
+  if (code.startsWith('11')) {
+    const venue = 'eastmoney.sh.stock';
+    return { instrumentId: `${venue}:${code}`, venue, ticker: code };
+  }
+  if (code.startsWith('12')) {
+    const venue = 'eastmoney.sz.stock';
+    return { instrumentId: `${venue}:${code}`, venue, ticker: code };
+  }
   return undefined;
 }
 
 function instrumentFor(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
-  const id = code === undefined ? undefined : convertibleInstrumentOf(code);
-  if (id === undefined) return undefined;
+  const target = code === undefined ? undefined : convertibleInstrumentOf(code);
+  if (target === undefined) return undefined;
   return {
-    id,
+    id: target.instrumentId,
+    target,
     template: 'market:bond',
     ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }),
   };

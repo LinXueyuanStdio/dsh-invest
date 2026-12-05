@@ -20,6 +20,7 @@ import {
   formatSignedMoney,
   pnlTone,
 } from '../format.ts';
+import type { AssetInstrumentTarget } from '../types.ts';
 import type { Translate } from '../i18n.ts';
 import type { PositionSide, PositionSort } from '../model.ts';
 import { PositionsTable } from './positions.tsx';
@@ -37,7 +38,7 @@ export interface AssetBookProps {
   readonly side: PositionSide;
   readonly onSort: (sort: PositionSort) => void;
   readonly onSide: (side: PositionSide) => void;
-  readonly onOpenInstrument?: (instrumentId: string) => void;
+  readonly onOpenInstrument?: (target: AssetInstrumentTarget) => void;
   /** aria id 的稳定前缀(多组合时每个展开体一个)。 */
   readonly baseId: string;
 }

@@ -9,6 +9,7 @@
 
 import type { DetailColorChart } from '../detail-vela-colors.ts';
 import { resolveDetailColors, subscribeDetailColors } from '../detail-vela-colors.ts';
+import { detailTargetOf } from '../instrument/target.ts';
 import type { InstrumentDetailFace, InstrumentDetailInstance } from '../instrument/types.ts';
 import { currentInvestService } from '../invest/current.ts';
 
@@ -88,14 +89,14 @@ function mountInstancePanel(
     visible: true,
     chrome: { back: false, search: false, pager: false },
     headerSlot: options.header.slot,
-    ...(chart?.symbol === undefined ? {} : { target: { instrumentId: chart.symbol } }),
+    ...(chart?.symbol === undefined ? {} : { target: detailTargetOf({ instrumentId: chart.symbol }) }),
     upColor: initialColors.up,
     downColor: initialColors.down,
   });
 
   const sync = (): void => {
     if (chart?.symbol !== undefined && chart.symbol.trim() !== '') {
-      instance.controller.setTarget({ instrumentId: chart.symbol });
+      instance.controller.setTarget(detailTargetOf({ instrumentId: chart.symbol }));
     }
     const colors = resolveDetailColors(chart);
     instance.controller.setColors(colors.up, colors.down);

@@ -106,7 +106,7 @@ export interface DiscoverSurfaceProps {
    */
   openCardDetail(cardId: string): boolean;
   /** 打开标的详情;没有标的详情服务时返回 false。`name` 是 header 的显示名。 */
-  openInstrument(target: string | HomeOpenTarget, template?: string, name?: string): boolean;
+  openInstrument(target: HomeOpenTarget, template?: string, name?: string): boolean;
   /** 切到一级导航页;没有导航壳时返回 false。 */
   openPage(pageId: string): boolean;
   /** 当前布局(只有默认面收)。 */
@@ -326,7 +326,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       return true;
     }
     const target = card?.target;
-    if (target?.kind === 'instrument') return props.openInstrument(target.instrumentId, target.template, target.name);
+    if (target?.kind === 'instrument') return props.openInstrument(target, target.template, target.name);
     if (target?.kind === 'page') return props.openPage(target.pageId);
     if (target?.kind === 'stack') {
       if (props.pages === undefined) return false;

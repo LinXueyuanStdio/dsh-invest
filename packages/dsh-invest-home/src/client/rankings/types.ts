@@ -27,8 +27,8 @@ export interface RankingRow {
 /** 行点击目标。 */
 export interface RankingInstrument {
   readonly id: string;
-  /** 结构化目标；有它就不再让下游从 id 拆。 */
-  readonly target?: HomeOpenTarget;
+  /** 结构化目标；下游不再从 id 拆。 */
+  readonly target: HomeOpenTarget;
   readonly template?: string;
   readonly name?: string;
 }
@@ -101,7 +101,7 @@ export interface RankingPanelProps {
   readonly revealed: number;
   loadMore(): void;
   retry(): void;
-  openInstrument(target: string | HomeOpenTarget, template?: string, name?: string): void;
+  openInstrument(target: HomeOpenTarget, template?: string, name?: string): void;
   /** 首页的通用列表。 */
   renderDefault(): ReactElement;
 }

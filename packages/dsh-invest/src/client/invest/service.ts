@@ -429,24 +429,43 @@ export function createInvestWorkbenchService(
     chart: chartContributionRegistry,
     openInstrument: (target, template, name) => {
       if (options.pages === undefined) return false;
-      const input = typeof target === 'string' ? { instrumentId: target } : target;
+      /*
+       * 只收结构化目标。旧插件如果还传字符串，这里直接拒绝而不是让详情页拿到一个
+       * 没有 ticker 的目标 —— 后者会让下游 provider 各写一份拆串兜底。
+       */
+      if (typeof target !== 'object' || target === null) {
+        warn('打开标的失败：openInstrument 只接受结构化目标（instrumentId + ticker）');
+        return false;
+      }
+      const ticker = target.ticker.trim();
+      const venue = target.venue?.trim() ?? '';
+      const instrumentId = target.instrumentId.trim() === ''
+        ? venue === ''
+          ? ''
+          : symbolOfInstrument({ venue, ticker, ...(target.market === undefined ? {} : { market: target.market }) })
+        : target.instrumentId.trim();
+      if (instrumentId === '' || ticker === '') {
+        warn(`打开标的失败：目标缺少 ${instrumentId === '' ? 'instrumentId' : 'ticker'}`);
+        return false;
+      }
+      const input = { ...target, instrumentId, ticker, ...(venue === '' ? {} : { venue }) };
       const displayName = input.name ?? name;
       const open = (one: typeof input, resolvedTicker?: string): boolean => {
-        const instrumentId = resolvedTicker === undefined
+        const resolvedId = resolvedTicker === undefined
           ? one.instrumentId
           : symbolOfInstrument({ venue: one.venue ?? '', ticker: resolvedTicker, ...(one.market === undefined ? {} : { market: one.market }) });
         try {
           options.pages!.open({
             kind: 'instrument',
             params: {
-              instrumentId,
+              instrumentId: resolvedId,
               ...(one.venue === undefined ? {} : { venue: one.venue }),
-              ...(one.ticker === undefined ? {} : { ticker: one.ticker }),
+              ticker: one.ticker,
               ...(one.market === undefined ? {} : { market: one.market }),
               ...(template === undefined ? {} : { template }),
               ...(displayName === undefined ? {} : { name: displayName }),
             },
-            title: displayName ?? instrumentId,
+            title: displayName ?? resolvedId,
           });
           return true;
         } catch {
@@ -469,6 +488,11 @@ export function createInvestWorkbenchService(
             ...input,
             venue: resolved.venue,
             ticker: resolved.ticker,
+            instrumentId: symbolOfInstrument({
+              venue: resolved.venue,
+              ticker: resolved.ticker,
+              ...(resolved.market === undefined ? {} : { market: resolved.market }),
+            }),
             ...(resolved.market === undefined ? {} : { market: resolved.market }),
           }, resolved.ticker);
         })
