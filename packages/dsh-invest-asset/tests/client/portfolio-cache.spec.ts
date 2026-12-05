@@ -48,4 +48,44 @@ describe('组合缓存', () => {
     }));
     expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
   });
+
+  it('持仓里坏一行 → 整份当作没有缓存,不画半份组合', () => {
+    const key = 'dsh-invest-asset:portfolios:v1:/work/demo';
+    const frame = (positions: unknown) => JSON.stringify({
+      portfolios: [{ ...ACCOUNT_WIRE, positions }],
+      failures: [],
+      updatedAt: 1,
+    });
+
+    window.localStorage.setItem(key, frame([null]));
+    expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
+
+    // 缺一个数值字段:画出来就是 NaN 或失去稳定排序。
+    window.localStorage.setItem(key, frame([{ instrumentId: 'BTC/USDT', qty: 1 }]));
+    expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
+
+    // 数量不是有限数。
+    window.localStorage.setItem(key, frame([{
+      instrumentId: 'BTC/USDT',
+      qty: '1',
+      avgPrice: 1,
+      markPrice: 1,
+      notional: 1,
+      unrealizedPnl: 0,
+      weight: 0,
+    }]));
+    expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
+
+    // 执行器身份坏掉:provider 持仓卡会按它选型,不能留给界面。
+    window.localStorage.setItem(key, JSON.stringify({
+      portfolios: [{ ...ACCOUNT_WIRE, executor: { pluginId: 'binance' } }],
+      failures: [],
+      updatedAt: 1,
+    }));
+    expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
+
+    // 好的一条仍然读得回来。
+    window.localStorage.setItem(key, frame(ACCOUNT_WIRE.positions));
+    expect(readPortfolioCache(WORKSPACE)?.portfolios).toHaveLength(1);
+  });
 });

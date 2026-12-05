@@ -130,9 +130,27 @@ export function visiblePositionRows(
   sort: PositionSort,
   side: PositionSide,
 ): readonly AssetPositionRow[] {
-  const rows = positionRowsOf(view).filter((row) => side === 'all' || row.side === side);
-  if (sort === 'exposure') return rows;
-  return [...rows].sort((left, right) => {
+  return visibleRowsOf(positionRowsOf(view), sort, side);
+}
+
+/**
+ * 已经排好敞口序的行上的筛选与重排。
+ *
+ * 表格要同时知道总数与可见行；分开算会让 `positionRowsOf` 跑两遍（每遍一次
+ * 排序 + 每个持仓一次对象展开），所以总行由调用方给一次，这里只做剩余的事。
+ * @param rows - {@link positionRowsOf} 的结果。
+ * @param sort - 排序方式。
+ * @param side - 方向筛选。
+ * @returns 行。
+ */
+export function visibleRowsOf(
+  rows: readonly AssetPositionRow[],
+  sort: PositionSort,
+  side: PositionSide,
+): readonly AssetPositionRow[] {
+  const visible = rows.filter((row) => side === 'all' || row.side === side);
+  if (sort === 'exposure') return visible;
+  return [...visible].sort((left, right) => {
     const byPnl = right.unrealizedPnl - left.unrealizedPnl;
     if (byPnl !== 0) return byPnl;
     const byNotional = Math.abs(right.notional) - Math.abs(left.notional);
@@ -272,16 +290,41 @@ export function reconciliationRowsOf(views: readonly AssetPortfolio[]): readonly
   });
 }
 
-/** 报价行的身份：场所 + 交易面标的。 */
+/**
+ * 报价行的身份：场所 + 交易面标的。
+ *
+ * 组合视图的 `instrumentId` **可能已经带场所**（核心的 `qualifyInstrument` 会给
+ * 不带冒号的 id 补上），这时不能再拼一次，否则键会变成
+ * `binance:binance:BTC/USDT`，报价永远对不上。
+ * @param venue - 场所 id。
+ * @param instrumentId - 交易面标的。
+ * @returns 报价键。
+ */
 export function quoteRowId(venue: string, instrumentId: string): string {
-  return `${venue}:${instrumentId}`;
+  return instrumentId.toLowerCase().startsWith(`${venue.toLowerCase()}:`)
+    ? instrumentId
+    : `${venue}:${instrumentId}`;
+}
+
+/**
+ * 报价键对应的源侧 ticker：去掉场所前缀。
+ *
+ * 键有两种来源（自带场所 / 这里补的），但都从 `${venue}:` 开始，所以截掉同样的
+ * 长度即可；不能按冒号拆，永续的 `BTC/USDT:USDT` 会被拆成 `USDT`。
+ * @param id - {@link quoteRowId} 的结果。
+ * @param venue - 场所 id。
+ * @returns 源侧 ticker。
+ */
+function tickerOfQuoteId(id: string, venue: string): string {
+  return id.slice(venue.length + 1);
 }
 
 /**
  * 组合里所有持仓标的的报价行。
  *
- * id 以 `venue:` 开头、以 `instrumentId` 结尾，报价订阅据此拆出场所并把源侧
- * ticker 还原成 provider 认的写法；`market` 只在账户执行器声明了市场键时给。
+ * 键见 {@link quoteRowId}：核心已经补过场所的 id 原样用，只有裸 id 才拼前缀。
+ * 源侧 ticker 取「键去掉场所前缀」，provider 直接用它；`market` 只在账户执行器
+ * 声明了市场键时给。
  * @param views - 当前全部组合切片。
  * @returns 去重后的报价行。
  */
@@ -297,7 +340,7 @@ export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteRea
       rows.set(id, {
         id,
         venue,
-        ticker: position.instrumentId,
+        ticker: tickerOfQuoteId(id, venue),
         ...(market === undefined ? {} : { market }),
       });
     }
@@ -328,15 +371,16 @@ function remarkPosition(position: AssetPosition, markPrice: number): AssetPositi
  * 只改由行情决定的那几个数：标记价、名义价值、未实现盈亏、敞口与权重。现金与
  * 已实现盈亏仍来自最近一次账本读；权益按未实现盈亏的增量平移（保证金账户的
  * 保证金余额就是这么动的）。
+ *
+ * **不改 `asOf`**：那是核心给的「重算时刻」，报价只是观测，混进同一个字段会让
+ * 账页写出一句假的「计算于」。报价时刻由调用方自己拿着（页头的「更新于」）。
  * @param views - 宿主给的组合切片。
  * @param marks - 标记价（键见 {@link quoteRowId}）。
- * @param asOf - 这一帧的观测时刻。
  * @returns 合过价的切片；没有命中任何标记价时原样返回。
  */
 export function viewsWithMarks(
   views: readonly AssetPortfolio[],
   marks: AssetMarks,
-  asOf: number,
 ): readonly AssetPortfolio[] {
   if (marks.size === 0) return views;
   let any = false;
@@ -366,13 +410,14 @@ export function viewsWithMarks(
       ? undefined
       : view.equity + (unrealizedPnl - view.unrealizedPnl);
     const denominator = view.scope.kind === 'account' ? equity : gross;
-    const weighted = positions.map((position) => ({
-      ...position,
-      weight: denominator === undefined || denominator === 0 ? 0 : position.notional / denominator,
-    }));
+    // 权重也随分母变，但分母没动时（另一个视图的报价、或分母不可用）保留原对象，
+    // 让下游的 memo 有机会跳过这一行。
+    const weighted = positions.map((position) => {
+      const weight = denominator === undefined || denominator === 0 ? 0 : position.notional / denominator;
+      return position.weight === weight ? position : { ...position, weight };
+    });
     return {
       ...view,
-      asOf,
       positions: weighted,
       exposure: { net, gross },
       unrealizedPnl,

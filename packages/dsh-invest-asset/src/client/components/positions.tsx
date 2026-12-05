@@ -27,7 +27,7 @@ import {
 import type { Translate } from '../i18n.ts';
 import {
   positionRowsOf,
-  visiblePositionRows,
+  visibleRowsOf,
   type AssetPositionRow,
   type PositionSide,
   type PositionSort,
@@ -303,8 +303,9 @@ function PositionTable(props: {
  */
 export function PositionsTable(props: PositionsTableProps): ReactElement {
   const { view, t, locale, sort, side, onSort, onSide, onOpenInstrument } = props;
-  const total = positionRowsOf(view).length;
-  const rows = visiblePositionRows(view, sort, side);
+  const all = positionRowsOf(view);
+  const total = all.length;
+  const rows = visibleRowsOf(all, sort, side);
   const context = cardContextOf(view, t, locale);
   let body: ReactElement;
   if (rows.length === 0) {

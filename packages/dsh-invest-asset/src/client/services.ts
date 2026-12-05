@@ -86,13 +86,28 @@ export function notificationsOf(value: unknown): NotificationsLike | undefined {
   return face !== null && typeof face.notify === 'function' ? value as NotificationsLike : undefined;
 }
 
-/** `ctx.invest`(核心的工作台服务面)。 */
+/**
+ * `ctx.invest`(核心的工作台服务面)。
+ *
+ * 按 `features` 逐能力探测：宣告了 `windowType`/`nav` 就得真的有那两把方法，
+ * 没宣告的能力不要求。一次要求全部能力会让「少一个入口」升级成「整页不注册」。
+ * @param value - 服务面。
+ * @returns 服务面；不是工作台时 undefined。
+ */
 export function investOf(value: unknown): InvestWorkbenchServiceLike | undefined {
   const face = asRecord(value);
-  if (face === null) return undefined;
-  if (typeof face.registerWindowType !== 'function') return undefined;
-  if (typeof face.openWindow !== 'function') return undefined;
-  if (typeof face.setActiveInstrument !== 'function') return undefined;
-  if (!Array.isArray(face.features)) return undefined;
+  if (face === null || !Array.isArray(face['features'])) return undefined;
+  const features = face['features'] as readonly unknown[];
+  if (features.includes('windowType')) {
+    if (typeof face['registerWindowType'] !== 'function' || typeof face['openWindow'] !== 'function') {
+      return undefined;
+    }
+  }
+  if (features.includes('nav')) {
+    const nav = asRecord(face['nav']);
+    if (nav === null || typeof nav['register'] !== 'function' || typeof nav['show'] !== 'function') {
+      return undefined;
+    }
+  }
   return value as InvestWorkbenchServiceLike;
 }

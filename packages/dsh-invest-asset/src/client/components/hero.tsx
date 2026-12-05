@@ -7,7 +7,7 @@
  * @module dsh-invest-asset/client/components/hero
  */
 
-import type { ReactElement } from 'react';
+import { memo, type ReactElement } from 'react';
 import {
   MISSING,
   formatMoney,
@@ -91,7 +91,7 @@ function CompositionBand(props: {
  * @param props - 见 {@link AssetHeroProps}。
  * @returns hero、构成带与数字行。
  */
-export function AssetHero(props: AssetHeroProps): ReactElement {
+function AssetHeroView(props: AssetHeroProps): ReactElement {
   const { slice, loaded, totals, composition, concentration, t } = props;
   const money = (value: number | undefined): string => (loaded ? formatMoney(value) : MISSING);
   const signed = (value: number): string => (loaded ? formatSignedMoney(value) : MISSING);
@@ -173,3 +173,6 @@ export function AssetHero(props: AssetHeroProps): ReactElement {
     </section>
   );
 }
+
+/** memo 包装：数字没变的帧不重画 hero。 */
+export const AssetHero = memo(AssetHeroView);

@@ -9,6 +9,9 @@
 严重度只分三档：**高**＝真实部署里用户看到错的数据/卡死的界面；**中**＝某类数据态或
 入口会悄悄退化；**低**＝语义或一致性瑕疵、可读性问题。
 
+> **2026-12-05 更新：本文列出的条目已全部修完，落点与验证见文末 §7。**
+> 下面的正文保留的是**改动前**的代码路径与行号，改动后行号会移动。
+
 ## 0. 摘要
 
 | # | 问题 | 严重度 |
@@ -323,3 +326,25 @@ JSDoc：*the callback is unloaded and re-run whenever a required service changes
 改完 A-1/A-2/A-3 后，`packages/dsh-invest-asset` 的 `check:all` 与
 `e2e/packages/asset` 应各跑一遍；A-1 的复现必须用「核心会产出的帧形状」
 （`instrumentId` 带场所 + `venue` 同值），否则测试和现场仍然是两套数据。
+
+## 7. 处理结果（2026-12-05）
+
+| 条目 | 落点 | 验证 |
+|---|---|---|
+| A-1 | `model.ts` 的 `quoteRowId` 认「已带同一场所」并原样使用，`quoteRowsOf` 的 ticker 取「键去掉场所前缀」 | `model.spec.ts` 新增带场所 id 与永续冒号两条；订阅与 `viewsWithMarks` 共用同一个键 |
+| A-2 | `asset-surface.tsx` 的组合订阅与手动刷新共用 12s 看门狗，到点 `fail('timeout', …)`；`retrying` 保留旧数据、交给看门狗兜底 | `surface.spec.tsx` 两条假时钟用例：首帧超时、报错后刷新无回应 |
+| A-3 | 报价订阅接 `onStatus`/`onError`，`degraded` 时画「现价已停」；`subscribeRows` 返回 `undefined` 回退 `subscribe` | `surface.spec.tsx` 两条：判死文案、回退调用 |
+| A-4 | `portfolio-cache.ts` 校验下到持仓数值字段、执行器身份与对账行；`asset-surface.tsx` 让真实第一帧（`origin === 'live'`）纠正一次切片，换工作区重新决定 | `portfolio-cache.spec.ts` 坏持仓四条；`surface.spec.tsx` 缓存只有策略/真实帧只有账户 |
+| A-5 | 偏好侧出现数据后清 `autoSlice` | `surface.spec.tsx` 一条 |
+| B-1 | `viewsWithMarks` 去掉 `asOf` 形参，不再改写重算时刻 | `model.spec.ts` 断言 `asOf` 保持核心值 |
+| B-2 | `window.tsx` 接上实盘、标的详情、空态引导与作用域会话 | 新增 `window.spec.tsx` 四条 |
+| B-3 | `services.ts` 的 `investOf` 按 `features` 逐能力探测 | `apply.spec.tsx` 两条（只宣告 nav / 宣告了却缺方法） |
+| B-4 | 删掉 `windowOwners`，窗口类型随 disposer 一起撤、重挂再注册 | `apply.spec.tsx` 的「卸载后可以重新挂载」补了窗口断言 |
+| C-1 | `model.ts` 新增 `visibleRowsOf`，表格只算一次 `positionRowsOf` | 既有排序/筛选用例 |
+| C-2 | `viewsWithMarks` 权重没变时复用持仓对象；`AssetBook`/`AssetHero` memo；派生数组 `useMemo` | 既有用例（无新断言；属于渲染成本，不改变输出） |
+| C-3 | 现价只订当前切片 | `surface.spec.tsx` 的报价用例仍按当前切片断言行 |
+| C-4 | 删掉 `focus`/`blur` 监听 | — |
+| C-5 | 工作区头编码补测试 | 新增 `live-session-api.spec.ts` 三条 |
+
+修复后 `packages/dsh-invest-asset` 的 `check:all`（build / typecheck / verify / verify:plugin /
+test）通过；`e2e/packages/asset` 未在本轮跑（无真实宿主与凭据）。

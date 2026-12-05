@@ -69,11 +69,13 @@ export function observePanelVisibility(element: () => HTMLElement | null): Panel
     observer.observe(node);
   };
 
+  /*
+   * 听 `focus`/`blur` 没有意义:`current()` 只读文档可见性与在线状态，失焦不会改变
+   * 其中任何一个。要「失焦即暂停」得先把焦点算进判定里，那是另一条规则。
+   */
   const onEnvironmentChange = (): void => { notify(); };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onEnvironmentChange);
   if (typeof window !== 'undefined') {
-    window.addEventListener('focus', onEnvironmentChange);
-    window.addEventListener('blur', onEnvironmentChange);
     window.addEventListener('online', onEnvironmentChange);
     window.addEventListener('offline', onEnvironmentChange);
   }
@@ -95,8 +97,6 @@ export function observePanelVisibility(element: () => HTMLElement | null): Panel
       observer = undefined;
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onEnvironmentChange);
       if (typeof window !== 'undefined') {
-        window.removeEventListener('focus', onEnvironmentChange);
-        window.removeEventListener('blur', onEnvironmentChange);
         window.removeEventListener('online', onEnvironmentChange);
         window.removeEventListener('offline', onEnvironmentChange);
       }

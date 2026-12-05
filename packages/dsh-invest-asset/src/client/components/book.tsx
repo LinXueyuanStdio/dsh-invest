@@ -11,7 +11,7 @@
  * @module dsh-invest-asset/client/components/book
  */
 
-import type { ReactElement } from 'react';
+import { memo, type ReactElement } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { AssetPortfolio } from '../types.ts';
 import {
@@ -79,7 +79,7 @@ function primaryLabel(view: AssetPortfolio, t: Translate): string {
  * @param props - 见 {@link AssetBookProps}。
  * @returns 账目。
  */
-export function AssetBook(props: AssetBookProps): ReactElement {
+function AssetBookView(props: AssetBookProps): ReactElement {
   const { views, expandedId, onExpand, t, locale, sort, side, onSort, onSide, onOpenInstrument, baseId } = props;
   const positionsProps = {
     t,
@@ -168,3 +168,6 @@ export function AssetBook(props: AssetBookProps): ReactElement {
     </section>
   );
 }
+
+/** memo 包装：父级只因状态行/计时器重渲染时跳过整本账。 */
+export const AssetBook = memo(AssetBookView);

@@ -87,6 +87,60 @@ function cachedOf(value: unknown): CachedPortfolios | undefined {
   return { portfolios, failures, updatedAt };
 }
 
+/** 持仓上参与展示与排序的数值字段；缺一个就会画出 NaN 或让排序失去稳定序。 */
+const POSITION_NUMBERS = ['qty', 'avgPrice', 'markPrice', 'notional', 'unrealizedPnl', 'weight'] as const;
+
+/**
+ * 一个缓存里的持仓。
+ *
+ * 校验要下到字段：只查 `Array.isArray(positions)` 会放过 `[null]` 或缺 `notional`
+ * 的帧，那正是「半份组合」的来源。
+ * @param value - 缓存里的 `positions`。
+ * @returns 通过校验的数组；坏一条整份作废。
+ */
+function positionsOf(value: unknown): AssetPortfolio['positions'] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) return undefined;
+    const row = entry as Record<string, unknown>;
+    const instrumentId = row['instrumentId'];
+    if (typeof instrumentId !== 'string' || instrumentId === '') return undefined;
+    if (row['venue'] !== undefined && typeof row['venue'] !== 'string') return undefined;
+    for (const field of POSITION_NUMBERS) {
+      const number = row[field];
+      if (typeof number !== 'number' || !Number.isFinite(number)) return undefined;
+    }
+  }
+  return value as AssetPortfolio['positions'];
+}
+
+/** 账户绑定的执行器身份；provider 持仓卡按它选型,形状不对就不能留给界面。 */
+function executorOf(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const row = value as Record<string, unknown>;
+  for (const field of ['executorId', 'pluginId', 'kind', 'venue', 'mode'] as const) {
+    if (typeof row[field] !== 'string' || row[field] === '') return false;
+  }
+  for (const field of ['marketType', 'currency'] as const) {
+    if (row[field] !== undefined && typeof row[field] !== 'string') return false;
+  }
+  return true;
+}
+
+/** 对账行；差额不是有限数就没法画,也说明这一帧不完整。 */
+function reconciliationOf(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) return false;
+    const row = entry as Record<string, unknown>;
+    if (typeof row['instrumentId'] !== 'string') return false;
+    for (const field of ['oursQty', 'venueQty', 'diffQty'] as const) {
+      if (typeof row[field] !== 'number' || !Number.isFinite(row[field])) return false;
+    }
+  }
+  return true;
+}
+
 function portfoliosOf(value: unknown): readonly AssetPortfolio[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const rows: AssetPortfolio[] = [];
@@ -95,8 +149,13 @@ function portfoliosOf(value: unknown): readonly AssetPortfolio[] | undefined {
     const row = entry as Record<string, unknown>;
     if (typeof row['id'] !== 'string' || typeof row['label'] !== 'string') return undefined;
     if (typeof row['asOf'] !== 'number' || !Number.isFinite(row['asOf'])) return undefined;
-    if (!Array.isArray(row['positions'])) return undefined;
+    const positions = positionsOf(row['positions']);
+    if (positions === undefined) return undefined;
     if (typeof row['realizedPnl'] !== 'number' || typeof row['unrealizedPnl'] !== 'number') return undefined;
+    for (const field of ['cash', 'equity'] as const) {
+      const amount = row[field];
+      if (amount !== undefined && (typeof amount !== 'number' || !Number.isFinite(amount))) return undefined;
+    }
     const scope = row['scope'];
     if (typeof scope !== 'object' || scope === null) return undefined;
     const kind = (scope as Record<string, unknown>)['kind'];
@@ -105,7 +164,10 @@ function portfoliosOf(value: unknown): readonly AssetPortfolio[] | undefined {
     if (typeof exposure !== 'object' || exposure === null) return undefined;
     const net = (exposure as Record<string, unknown>)['net'];
     const gross = (exposure as Record<string, unknown>)['gross'];
-    if (typeof net !== 'number' || typeof gross !== 'number') return undefined;
+    if (typeof net !== 'number' || !Number.isFinite(net)) return undefined;
+    if (typeof gross !== 'number' || !Number.isFinite(gross)) return undefined;
+    if (row['executor'] !== undefined && !executorOf(row['executor'])) return undefined;
+    if (row['reconciliation'] !== undefined && !reconciliationOf(row['reconciliation'])) return undefined;
     rows.push(row as unknown as AssetPortfolio);
   }
   return rows;
