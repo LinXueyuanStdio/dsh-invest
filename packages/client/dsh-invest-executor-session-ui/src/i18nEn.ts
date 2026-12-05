@@ -809,4 +809,11 @@ export const DICT_EN = {
   'executor.event.fallback.approval': 'Approval event',
   'executor.event.fallback.stream': 'Live connection',
   'executor.dock.resizeChart': 'Resize the price chart',
+  'executor.chat.agent.processing': 'processing',
+  'executor.chat.agent.delivered': 'delivered',
+  'executor.chat.agent.failed': 'delivery failed',
+  'executor.chat.agent.since': 'took over at {time}',
+  'executor.chat.agent.elapsed': 'worked {duration}',
+  'executor.chat.agent.attempts': 'attempt {count}',
+  'executor.chat.agent.open': 'Open agent session',
 } satisfies Record<DictKey, string>;

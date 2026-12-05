@@ -36,6 +36,7 @@ export interface ChatViewProps {
   /** 完成轮次何时收起；默认一关就收。 */
   readonly collapseTiming?: CollapseTiming;
   onFocusApproval?(): void;
+  onOpenAgentSession?(sessionId: string): void;
 }
 
 
@@ -54,6 +55,7 @@ import { ChatRowView } from './chat-row-view.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
 import { ChatSessionIntro } from './chat-session-intro.tsx';
 import { ChatDockActionsProvider } from './chat-dock-actions.tsx';
+import { ChatAgentActionsProvider } from './chat-agent-actions.tsx';
 import { liveProcessOf } from './live-process.ts';
 import './executor-node-renderers.tsx';
 
@@ -217,7 +219,7 @@ function ChatRunningRow({ t, startTime }: {
   );
 }
 
-export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion', onFocusApproval }: ChatViewProps): ReactElement {
+export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion', onFocusApproval, onOpenAgentSession }: ChatViewProps): ReactElement {
   const remote = chatHistory !== undefined;
   const conversationRows = conversation === undefined ? undefined : buildConversationRowSet({ view, t, selectedAccountIds, activity: chatHistory?.activity ?? view.activity, conversation });
   const rawRows = conversationRows?.rows ?? buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
@@ -827,6 +829,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   };
   const legacyGroups = groupRows(visible, mode);
   return (
+    <ChatAgentActionsProvider value={onOpenAgentSession === undefined ? {} : { onOpenAgentSession }}>
     <ChatDockActionsProvider value={onFocusApproval === undefined ? {} : { onFocusApproval }}>
     <div className="dsh-invest-executor-session-chat-shell">
     <span className="dsh-invest-executor-session-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
@@ -970,5 +973,6 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       ) : null}
     </div>
     </ChatDockActionsProvider>
+    </ChatAgentActionsProvider>
   );
 }

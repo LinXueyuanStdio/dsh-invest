@@ -821,6 +821,13 @@ export const DICT_ZH = {
   'executor.event.fallback.reconcile': '对账事件',
   'executor.event.fallback.approval': '审批事件',
   'executor.event.fallback.stream': '实时连接',
+  'executor.chat.agent.processing': '处理中',
+  'executor.chat.agent.delivered': '已送达',
+  'executor.chat.agent.failed': '投递失败',
+  'executor.chat.agent.since': '{time} 接管',
+  'executor.chat.agent.elapsed': '已处理 {duration}',
+  'executor.chat.agent.attempts': '尝试 {count}',
+  'executor.chat.agent.open': '查看 Agent 会话',
 } as const;
 
 /** 本包的字典 key。 */
