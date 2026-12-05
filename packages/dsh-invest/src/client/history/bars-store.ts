@@ -18,7 +18,6 @@ import { createIdbPersistence, type HistoryPersistence } from './persistence.ts'
 import {
   bytesOf,
   decodeBars,
-  encodeBars,
   historyKeyOf,
   historyTimeframeMs,
   isStoredSeries,
@@ -173,7 +172,7 @@ export function createBarsHistory(options: BarsHistoryOptions = {}): BarsHistory
 
   const remember = (key: string, record: HistoryRecord): void => {
     const previous = meta.get(key);
-    const bytes = bytesOf(key, encodeBars(record.bars));
+    const bytes = bytesOf(key, record.bars.length);
     series.set(key, record);
     meta.set(key, { key, bytes, updatedAt: record.updatedAt, usedAt: record.usedAt });
     totalBytes += bytes - (previous?.bytes ?? 0);
@@ -185,7 +184,7 @@ export function createBarsHistory(options: BarsHistoryOptions = {}): BarsHistory
   /** 从持久层读回来的那条：只进内存与账本，不再写回。 */
   const adopt = (key: string, record: HistoryRecord): void => {
     const previous = meta.get(key);
-    const bytes = bytesOf(key, encodeBars(record.bars));
+    const bytes = bytesOf(key, record.bars.length);
     series.set(key, record);
     meta.set(key, { key, bytes, updatedAt: record.updatedAt, usedAt: record.usedAt });
     totalBytes += bytes - (previous?.bytes ?? 0);

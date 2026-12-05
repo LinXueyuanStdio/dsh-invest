@@ -136,9 +136,9 @@ export function historyTimeframeMs(timeframe: string): number {
   return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 60_000;
 }
 
-/** 一组 bar 在盘上的字节估算（6 个 float64 + 键开销）。 */
-export function bytesOf(key: string, bars: readonly StoredBar[]): number {
-  return bars.length * 6 * 8 + key.length * 2 + 64;
+/** 一条序列在盘上的字节估算（6 个 float64 + 键开销）。 */
+export function bytesOf(key: string, barCount: number): number {
+  return barCount * 6 * 8 + key.length * 2 + 64;
 }
 
 /** 把内存 bar 编成紧凑行。 */
