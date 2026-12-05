@@ -4643,10 +4643,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const busy = running.find((entry) => entry.inspection?.header.accounts
             .some((account) => occupied.has(account.accountId)) === true);
           if (busy !== undefined) throw new Error(`live account is in use by ${busy.sessionId}`);
-          const strategy = input.strategyId === undefined
-            ? undefined
-            : (await tradingRuntimeFor(root).strategies.read()).items.find((item) => item.id === input.strategyId);
-          const limits = strategy?.riskRuleConfig?.limits;
           const header = buildExecutorSessionHeader({
             sessionId: input.sessionId ?? `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
             by: input.by ?? 'human',
@@ -4663,7 +4659,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               venue: account.venue,
               accountId: account.accountId,
               accountRef: account.accountRef,
-              instruments: account.instruments ?? limits?.symbolAllowlist ?? [],
+              instruments: account.instruments ?? [],
               ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
               ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
               ...(account.marginMode === undefined ? {} : { marginMode: account.marginMode }),
@@ -4673,14 +4669,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               ? {}
               : { strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' } }),
             policies: {
-              risk: {
-                version: 1,
-                value: {
-                  mode: input.riskMode ?? strategy?.riskRuleId ?? 'full-access',
-                  ...(strategy?.riskRuleId === undefined ? {} : { ruleId: strategy.riskRuleId }),
-                  ...(limits === undefined ? {} : { limits }),
-                },
-              },
+              risk: { version: 1, value: { mode: input.riskMode ?? 'full-access' } },
               scheduler: { version: 1, value: input.scheduler ?? { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
               ...(input.policies ?? {}),
             },
