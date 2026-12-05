@@ -617,6 +617,15 @@ export const SESSION_UI_CSS = `
   animation: dsh-invest-executor-session-spin .9s linear infinite;
 }
 .dsh-invest-executor-session-chat-rows { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 0; }
+.dsh-invest-executor-session-chat-intro { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 9px; margin: 2px 0 8px; padding: 10px 12px; border: 1px solid var(--ex-line); border-radius: 12px; background: var(--ex-panel); }
+.dsh-invest-executor-session-chat-intro-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dsh-invest-executor-session-chat-intro-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.dsh-invest-executor-session-chat-intro-title { color: var(--ex-text); font-size: 13px; font-weight: 600; }
+.dsh-invest-executor-session-chat-intro-badge { padding: 1px 5px; border-radius: 3px; background: color-mix(in srgb, var(--ex-green) 14%, transparent); color: var(--ex-green); font-size: 8.5px; font-weight: 600; }
+.dsh-invest-executor-session-chat-intro-badge[data-tone="failed"] { background: color-mix(in srgb, var(--ex-red) 14%, transparent); color: var(--ex-red); }
+.dsh-invest-executor-session-chat-intro-badge[data-tone="stopped"] { background: var(--ex-panel-3); color: var(--ex-dim); }
+.dsh-invest-executor-session-chat-intro-meta { color: var(--ex-muted); font-size: 10.5px; line-height: 1.5; display: flex; flex-wrap: wrap; gap: 4px; }
+
 .dsh-invest-executor-session-chat-row { display: flex; align-items: flex-start; gap: 9px; margin: 3px 0; min-width: 0; }
 .dsh-invest-executor-session-chat-avatar { order: 0; flex: none; width: 26px; height: 26px; margin-top: 1px; display: grid; place-items: center; border: 1px solid color-mix(in srgb, #fff 22%, transparent); border-radius: 8px; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 2px 6px rgba(0,0,0,.14); }
 .dsh-invest-executor-session-chat-avatar svg { width: 14px; height: 14px; }
@@ -723,8 +732,20 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-row[data-kind="reconcile"] .dsh-invest-executor-session-chat-bubble { border-left-color: color-mix(in srgb, var(--ex-amber) 55%, var(--ex-line)); border-right-color: var(--ex-line); }
 .dsh-invest-executor-session-chat-row[data-kind="session"] .dsh-invest-executor-session-chat-bubble { border-left-color: color-mix(in srgb, var(--ex-green) 45%, var(--ex-line)); border-right-color: var(--ex-line); }
 .dsh-invest-executor-session-chat-row[data-kind="executor"] .dsh-invest-executor-session-chat-bubble { border-left-color: color-mix(in srgb, var(--ex-blue) 40%, var(--ex-line)); }
-.dsh-invest-executor-session-chat-title { font-size: 13px; }
-.dsh-invest-executor-session-chat-body { margin-top: 5px; font-size: 12.5px; line-height: 1.6; }
+ .dsh-invest-executor-session-chat-intro-title { font-size: 14px; }
+  .dsh-invest-executor-session-chat-intro-meta { font-size: 11px; }
+  .dsh-invest-executor-session-chat-turn-head { padding: 12px 0 8px; gap: 6px; }
+  .dsh-invest-executor-session-chat-turn-trigger { font-size: 11.5px; }
+  .dsh-invest-executor-session-chat-turn-trigger-label { font-size: 9px; }
+  .dsh-invest-executor-session-chat-turn-trigger small { font-size: 10px; }
+  .dsh-invest-executor-session-chat-turn-state { font-size: 10.5px; }
+  .dsh-invest-executor-session-chat-turn-time, .dsh-invest-executor-session-chat-turn-duration { font-size: 10.5px; }
+  .dsh-invest-executor-session-chat-turn-badge { font-size: 9.5px; }
+  .dsh-invest-executor-session-chat-title { font-size: 13.5px; }
+  .dsh-invest-executor-session-chat-body { margin-top: 5px; font-size: 13px; line-height: 1.6; }
+  .dsh-invest-executor-session-chat-who { font-size: 11.5px; }
+  .dsh-invest-executor-session-chat-field { font-size: 10.5px; }
+
 @container (max-width: 560px) {
   .dsh-invest-executor-session-chat-row .dsh-invest-executor-session-chat-bubble,
   .dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-bubble { max-width: none; }

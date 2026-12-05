@@ -97,7 +97,7 @@ function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: Approv
           <ChatRowActions row={row} t={t} />
         </div>
         <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
-          <ApprovalThread t={t} view={approval} density={mode} {...(orderCard === undefined ? {} : { orderCard })} />
+          <ApprovalThread t={t} view={approval} density={mode === 'compact' ? 'compact' : 'detailed'} {...(orderCard === undefined ? {} : { orderCard })} />
           {approval.outcome === undefined && dock.onFocusApproval !== undefined ? (
             <button type="button" className="dsh-invest-executor-session-chat-dock-link" data-chat-dock-link="approval" onClick={dock.onFocusApproval}>{t('executor.chat.approval.openDock')}</button>
           ) : null}

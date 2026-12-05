@@ -52,6 +52,7 @@ import { resolveExecutorNodeRenderer } from './conversation-core/index.ts';
 import { NodeSeat } from './node-seat.tsx';
 import { ChatRowView } from './chat-row-view.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
+import { ChatSessionIntro } from './chat-session-intro.tsx';
 import { ChatDockActionsProvider } from './chat-dock-actions.tsx';
 import { liveProcessOf } from './live-process.ts';
 import './executor-node-renderers.tsx';
@@ -218,7 +219,14 @@ function ChatRunningRow({ t, startTime }: {
 export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion', onFocusApproval }: ChatViewProps): ReactElement {
   const remote = chatHistory !== undefined;
   const conversationRows = conversation === undefined ? undefined : buildConversationRowSet({ view, t, selectedAccountIds, activity: chatHistory?.activity ?? view.activity, conversation });
-  const rows = conversationRows?.rows ?? buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
+  const rawRows = conversationRows?.rows ?? buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
+  const introTitles = new Set([
+    t('executor.chat.session.created'),
+    t('executor.chat.session.running'),
+    t('executor.chat.clock.started'),
+    t('executor.chat.status.running'),
+  ]);
+  const rows = rawRows.filter((row) => !introTitles.has(row.title));
   const nodeRows = conversationRows?.nodeRows ?? new Map<string, ChatRow>();
   const rowNodeKey = conversationRows?.rowNodeKey ?? new Map<string, string>();
   const [unread, setUnread] = useState(0);
@@ -858,6 +866,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         </button>
       ) : null}
       <div className="dsh-invest-executor-session-chat-rows">
+        <ChatSessionIntro t={t} view={view} />
         {folds.length > 0 ? renderTurnRows() : legacyGroups.map((group) => group.kind === 'fold' ? (
           <details key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`}>
             <summary>

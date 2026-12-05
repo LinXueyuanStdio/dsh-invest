@@ -58,14 +58,14 @@ describe('对话与记录页的双语', () => {
     const en = renderToStaticMarkup(
       <ChatView t={translatorFor('en')} view={sessionView()} mode="balanced" onMode={() => {}} />,
     );
-    expect(en).toContain('Executor session running');
+    expect(en).toContain('Executor session started');
     expect(en).toContain('Pending approval');
     expect(en).not.toContain('执行会话运行中');
 
     const zh = renderToStaticMarkup(
       <ChatView t={translatorFor('zh')} view={sessionView()} mode="balanced" onMode={() => {}} />,
     );
-    expect(zh).toContain('执行会话运行中');
+    expect(zh).toContain('执行会话已启动');
   });
 
   test('订单历史的表头、筛选器与行文案', () => {
