@@ -15,11 +15,34 @@ export interface LiveSessionState {
   readonly executorSessionId?: string;
 }
 
+/** 持有实盘会话写锁的那个 DSH 实例。 */
+export interface LiveSessionOwner {
+  readonly host: string;
+  readonly pid: number;
+}
+
+/**
+ * 强制接管失败的原因。
+ *
+ * 服务端的 `message` 是中文的（它同时给日志/CLI 用），界面要按当前语言展示，
+ * 所以把「为什么没接管成」折成封闭的枚举，措辞留在字典里。
+ */
+export type LiveSessionTakeoverReason = 'no-owner' | 'no-endpoint' | 'remote' | 'release-failed' | 'link-failed';
+
 /** 打开/复用的结果。 */
 export type LiveSessionOpenResult =
   /** `tookOver`：锁原本在另一个 DSH 实例手里，这次把它接管了过来。 */
   | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
-  | { readonly ok: false; readonly code: string; readonly message: string; readonly retryable: boolean };
+  | {
+    readonly ok: false;
+    readonly code: string;
+    readonly message: string;
+    readonly retryable: boolean;
+    readonly owner?: LiveSessionOwner;
+    readonly reason?: LiveSessionTakeoverReason;
+    /** 接管在「释放之后拿锁」这一步失败时的底层原因（给 `link-failed` 用）。 */
+    readonly detail?: string;
+  };
 
 /** 面。 */
 export interface LiveSessionApi {
@@ -94,11 +117,23 @@ export function createLiveSessionApi(options: {
         });
         const payload = await response.json().catch(() => undefined) as Record<string, unknown> | undefined;
         if (!response.ok) {
+          const owner = payload?.['owner'];
+          const validOwner = typeof owner === 'object' && owner !== null
+            && typeof (owner as Record<string, unknown>)['host'] === 'string'
+            && typeof (owner as Record<string, unknown>)['pid'] === 'number'
+            ? { host: (owner as Record<string, unknown>)['host'] as string, pid: (owner as Record<string, unknown>)['pid'] as number }
+            : undefined;
+          const reason = payload?.['reason'];
           return {
             ok: false,
             code: typeof payload?.['code'] === 'string' ? payload['code'] : `http-${response.status}`,
             message: typeof payload?.['message'] === 'string' ? payload['message'] : `HTTP ${response.status}`,
             retryable: response.status === 0 || response.status >= 500,
+            ...(validOwner === undefined ? {} : { owner: validOwner }),
+            ...(reason === 'no-owner' || reason === 'no-endpoint' || reason === 'remote' || reason === 'release-failed' || reason === 'link-failed'
+              ? { reason }
+              : {}),
+            ...(typeof payload?.['detail'] === 'string' ? { detail: payload['detail'] } : {}),
           };
         }
         return {

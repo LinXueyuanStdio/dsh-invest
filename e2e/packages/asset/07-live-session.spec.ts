@@ -75,7 +75,8 @@ test.describe('US-7 实盘被另一个实例持有', () => {
         contentType: 'application/json',
         body: JSON.stringify({
           code: 'live-session-locked',
-          message: '实盘会话正被 other-host:123 持有；强制接管会让那个实例先断开它。',
+          message: '服务端中文兜底（界面应自己组织句子）。',
+          owner: { host: 'other-host', pid: 123 },
         }),
       });
     });
@@ -84,7 +85,9 @@ test.describe('US-7 实盘被另一个实例持有', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog).toContainText(/强制接管|Take over/);
-    await expect(dialog).toContainText('other-host:123');
+    // 正文跟着语言走：E2E 默认英文，不显示服务端那句中文兜底。
+    await expect(dialog).toContainText(/The live session is held by other-host:123|实盘会话正被 other-host:123 持有/);
+    await expect(dialog).not.toContainText('服务端中文兜底');
     await expect(dialog.getByRole('button', { name: /强制接管|Take over/ })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us7-live-force-dialog.png') });
 
