@@ -256,6 +256,12 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     }
   }
 
+  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  function tickerOfIntent(intent: OrderIntent): string {
+    const ref = intent.instrument;
+    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : intent.instrumentId;
+  }
+
   async function barOf(code: string): Promise<PaperBar | undefined> {
     if (data === undefined) return undefined;
     try {
@@ -322,7 +328,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
 
   /** 按当前 bar 撮合；没有 bar 就报错，绝不拿限价/参考价当成交价。 */
   async function fillPriceOf(intent: OrderIntent): Promise<number> {
-    const code = paperCodeOf(options.venue, intent.instrumentId);
+    const code = paperCodeOf(options.venue, tickerOfIntent(intent));
     if (code === undefined) {
       throw executionError('not-covered', `eastmoney-paper-instrument-invalid: ${intent.instrumentId}`);
     }
@@ -458,7 +464,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
       if (!finite(intent.qty) || intent.qty <= 0 || !Number.isInteger(intent.qty)) {
         throw executionError('rejected', 'paper-qty-invalid');
       }
-      const code = paperCodeOf(options.venue, intent.instrumentId);
+      const code = paperCodeOf(options.venue, tickerOfIntent(intent));
       if (code === undefined) {
         throw executionError('not-covered', `eastmoney-paper-instrument-invalid: ${intent.instrumentId}`);
       }

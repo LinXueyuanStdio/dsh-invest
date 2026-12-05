@@ -24,7 +24,8 @@ import type {
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
 import { canonicalSymbolOf, LINEAR_MARKET } from '../shared/market.ts';
-import { paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+import { paperMatchBar, paperPriceOf, paperSizeOrder } from './binance-paper-shared.ts';
+import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 一个永续持仓；`qty` 带符号（负=空）。 */
@@ -275,7 +276,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   function applyFill(book: PerpExecutorSessionBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
     const notional = intent.qty * price;
     const fee = feeOf(notional);
-    const symbol = binanceSymbol(intent.instrumentId);
+    const symbol = binanceSymbol(intentTickerOf(intent));
     const current = book.positions[symbol];
     const held = current?.qty ?? 0;
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
@@ -396,7 +397,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     selectable: true,
 
     async place(intent, account) {
-      const prefix = paperVenueOf(intent.instrumentId);
+      const prefix = intentVenueOf(intent);
       if (prefix !== undefined && prefix !== dataVenue) {
         throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
       }
@@ -405,7 +406,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       let price: number;
       let adjusted: OrderIntent = intent;
       if (data !== undefined) {
-        const ticker = binanceSymbol(intent.instrumentId);
+        const ticker = binanceSymbol(intentTickerOf(intent));
         const bar: PaperBar | undefined = await data.bar({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker, ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }) });
         if (bar === undefined) {
           const reference = paperPriceOf(intent);

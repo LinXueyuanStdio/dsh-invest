@@ -9,22 +9,6 @@
  */
 
 import type { OrderIntent, PaperBar, PaperInstrument } from 'dsh-invest';
-import { parseInstrument } from 'dsh-invest/identity';
-
-/**
- * `BINANCE:BTCUSDT` → venue 段；没有段时 undefined。
- *
- * 交易面的 ccxt 写法（`BTC/USD:BTC`）也带冒号，但冒号前是**交易对**而不是
- * venue。判据是「冒号前只有 venue 允许的字符」：含 `/` 就不是 venue。
- * @param instrumentId - 交易面标的。
- * @returns 小写 venue（聚合器的 `.` 命名空间取第一段）；不是 venue 前缀时 undefined。
- */
-export function paperVenueOf(instrumentId: string): string | undefined {
-  const parsed = parseInstrument(instrumentId);
-  if (parsed === undefined) return undefined;
-  // 聚合器的 `.` 命名空间取第一段（`ccxt.coinbase` → `ccxt`）。
-  return parsed.venue.split('.')[0];
-}
 
 /** 内部 `BTCUSDT` → 界面/台账的 `BTC/USDT`；与线上快照同一写法。 */
 export function paperInstrumentIdOf(symbol: string): string {
