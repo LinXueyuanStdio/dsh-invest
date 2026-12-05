@@ -621,10 +621,10 @@ provider 自己的上游符号语法（ccxt `BTC/USDT:USDT`、新浪 `sh600519`�
 | B8 | `integrations/dsh-invest-provider-tushare/src/host/datasets.ts:469`；`integrations/dsh-invest-provider-viben/src/client/cards/today.tsx:50`；`integrations/dsh-invest-provider-infoway/src/host/symbol.ts:52` | 号段拼 `SH/SZ`、复制东财号段表拼 `eastmoney.*` id |
 | B9 | base/quote 后缀表共 8 处：`book-body.tsx:65`；`catalog.ts:427`；`watchlist/grouping.ts:95`；`coingecko/symbol.ts:42`；`binance/shared/market.ts:65`；`binance/host/detail.ts:132`；`coindesk/symbol.ts:27`；`theblock/shared/descriptor.ts:109`；`ccxt/host/executors.ts:37` | ticker 后缀推计价币（`USDT/USDC/…`） |
 
-**这 31 行号段判据与 16 行 `sh/sz/bj` 前缀判据，`scripts/identity-parsing.mjs`
-一条都不扫**：它的 `CORE_OP` / `INSTRUMENT_SPLIT` 只认 `instrumentId|instrument|
-symbol|ticker|code|raw|text` 上的 `indexOf/split(':')`，`parseInstrument*` 走另一条
-按行白名单。所以门禁绿 ≠ 形状推断没了。
+**这 31 行号段判据与 16 行 `sh/sz/bj` 前缀判据，旧的冒号门禁一条都不扫**：它的
+`CORE_OP` / `INSTRUMENT_SPLIT` 只认 `instrumentId|instrument|symbol|ticker|code|
+raw|text` 上的 `indexOf/split(':')`，`parseInstrument*` 走另一条按行白名单。
+（第十一轮已补 `--shapes` 判据，见 §F.5；provider 的 host 侧按微内核判据仍排除。）
 
 ### C. 同一份语法的多份实现（P2，维护面）
 
@@ -663,7 +663,10 @@ symbol|ticker|code|raw|text` 上的 `indexOf/split(':')`，`parseInstrument*` �
    B9 的 8 张后缀表才能删。
 4. **B3/B4**：coindesk/theblock 的 assetClass 缺省改读 venue 声明的 `assetClass`，
    白名单只留作最后的兜底或直接删。
-5. **门禁**：把判据从「冒号拆解」扩到「正则/号段表/模板拼串」会一次红出几十处；
-   建议先只拦**新增**（按行基线），把 B1-B9 逐条消掉后再转反向白名单。
+5. **门禁**：已扩到「正则/号段表」。`scripts/identity-parsing.mjs` 新增
+   `--shapes` 判据与 `scripts/identity-shape-baseline.json`（12 条，全部是 B1-B9
+   的存量）。默认只拦新增；`integrations/*/src/host` 按微内核判据排除，只扫
+   `packages/**`、`apps/**` 与 `integrations/*/src/client`。模板拼串还没进判据，
+   B1-B9 消掉后应把 baseline 清零。
 6. **B5-B8**：provider 内部的号段表属于上游协议知识，可留；但
    `venueDeclOf(...).market` / `marketOfVenue` 就在旁边时不该再猜。

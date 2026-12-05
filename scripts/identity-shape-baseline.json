@@ -1,0 +1,86 @@
+[
+  {
+    "file": "packages/dsh-invest/src/client/symbol-catalog.ts",
+    "line": 331,
+    "text": "return text.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(?:SH|SZ|BJ)(?=\\d{6}$)/, '');",
+    "rule": "segment-regex",
+    "reason": "排行榜裸代码的比较键；目录解析前没有结构化替代，低危"
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/components/etf-detail-hero.tsx",
+    "line": 39,
+    "text": "return code.startsWith('5') ? 'sh' : code.startsWith('1') ? 'sz' : undefined;",
+    "rule": "code-segment",
+    "reason": "场内 ETF 号段表，与 etfInstrumentOf 同一判据"
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 148,
+    "text": "const ticker = code.startsWith('5') ? `sh${code}` : `sz${code}`;",
+    "rule": "code-segment",
+    "reason": "A 股号段表：目录 listings 落地前没有结构化替代"
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 207,
+    "text": "return code.startsWith('6') ? `sh${code}` : `sz${code}`;",
+    "rule": "code-segment",
+    "reason": "A 股号段表：目录 listings 落地前没有结构化替代"
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 238,
+    "text": "const A_SHARE_CODE = /^(?:sh|sz|bj)?\\d{6}$/i;",
+    "rule": "segment-regex",
+    "reason": "A 股号段表：目录 listings 落地前没有结构化替代"
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 303,
+    "text": "const bare = /^(?:sh|sz|bj)?(\\d{6})$/i.exec(ticker)?.[1];",
+    "rule": "segment-regex",
+    "reason": "A 股号段表：目录 listings 落地前没有结构化替代"
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 328,
+    "text": "const bare = /^(?:sh|sz|bj)?(\\d{6})$/i.exec(ticker)?.[1];",
+    "rule": "segment-regex",
+    "reason": "A 股号段表：目录 listings 落地前没有结构化替代"
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 385,
+    "text": "if (code.startsWith('11')) {",
+    "rule": "code-segment",
+    "reason": "A 股号段表：目录 listings 落地前没有结构化替代"
+  },
+  {
+    "file": "packages/dsh-invest-market/src/client/instrument-link.ts",
+    "line": 388,
+    "text": "if (code.startsWith('12')) {",
+    "rule": "code-segment",
+    "reason": "A 股号段表：目录 listings 落地前没有结构化替代"
+  },
+  {
+    "file": "integrations/dsh-invest-provider-eastmoney/src/client/rankings.ts",
+    "line": 103,
+    "text": "const exchange = ticker.startsWith('399') ? 'sz' : 'sh';",
+    "rule": "code-segment",
+    "reason": "客户端榜单拼东财 venue id；需目录 listings"
+  },
+  {
+    "file": "integrations/dsh-invest-provider-sina/src/client/rankings.ts",
+    "line": 70,
+    "text": "if (code.startsWith('11')) return `eastmoney.sh.stock:${code}`;",
+    "rule": "code-segment",
+    "reason": "客户端榜单拼东财 venue id；需目录 listings"
+  },
+  {
+    "file": "integrations/dsh-invest-provider-sina/src/client/rankings.ts",
+    "line": 71,
+    "text": "if (code.startsWith('12')) return `eastmoney.sz.stock:${code}`;",
+    "rule": "code-segment",
+    "reason": "客户端榜单拼东财 venue id；需目录 listings"
+  }
+]
