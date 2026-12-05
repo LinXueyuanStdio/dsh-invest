@@ -185,6 +185,30 @@ describe('host apply', () => {
     await flush();
   });
 
+  it('服务打开前注册的事件源在打开后仍可撤销', async () => {
+    const host = makeHost();
+    apply(host.ctx);
+    const sources = host.provided.get('investEventSources') as {
+      register(source: unknown): () => void;
+      list(): readonly { id: string }[];
+    };
+    const dispose = sources.register({
+      id: 'provider:test',
+      title: { zh: '测试源', en: 'Test source' },
+      async search() { return []; },
+    });
+    expect(sources.list().map((one) => one.id)).toContain('provider:test');
+
+    runInjection(host, 'storageDomain', { open: async () => host.domain });
+    await flush();
+    expect(sources.list().map((one) => one.id)).toContain('provider:test');
+
+    dispose();
+    expect(sources.list().map((one) => one.id)).not.toContain('provider:test');
+    for (const effect of host.effects.splice(0).reverse()) effect();
+    await flush();
+  });
+
   it('storageDomain 缺席时只降级，不抛', async () => {
     const host = makeHost();
     apply(host.ctx);

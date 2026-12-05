@@ -1246,6 +1246,11 @@ export const SCHEDULE_CSS = `
   letter-spacing: 0.02em;
 }
 
+.dsh-invest-schedule-chip[data-missing="true"] {
+  border-style: dashed;
+  color: var(--dsw-alias-state-warn-primary, #d99a2b);
+}
+
 .dsh-invest-schedule-select {
   min-height: 30px;
   padding: 0 8px;
@@ -1266,7 +1271,7 @@ export const SCHEDULE_CSS = `
 
 .dsh-invest-schedule-subject {
   display: grid;
-  grid-template-columns: minmax(90px, 0.8fr) minmax(0, 1.4fr) auto auto;
+  grid-template-columns: minmax(84px, 0.7fr) minmax(0, 1.2fr) minmax(0, 0.8fr) auto auto;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -1364,7 +1369,8 @@ export const SCHEDULE_CSS = `
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .dsh-invest-schedule-subject .dsh-invest-schedule-select {
+  .dsh-invest-schedule-subject .dsh-invest-schedule-select,
+  .dsh-invest-schedule-subject .dsh-invest-schedule-input {
     grid-column: 1 / -1;
   }
 

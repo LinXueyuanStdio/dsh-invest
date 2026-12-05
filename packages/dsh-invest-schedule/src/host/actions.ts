@@ -10,7 +10,8 @@
 import type { ActionRegistry, ActionRunContext, InvestAction } from 'dsh-invest';
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
 import { ruleInputOf } from './rule-input.ts';
-import type { ScheduleFilter, UpdateSchedulePatch } from '../shared/schedule.ts';
+import type { ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
+import { EVENT_ALERT_HANDLER, eventAlertPayloadSchema } from '../shared/event-alert.ts';
 
 /** 能原样交给核心的动作码。 */
 type ActionCode =
@@ -102,6 +103,14 @@ function expectedOf(args: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+/** 事件订阅没有单独的 timing：节奏就在 spec.every 里。 */
+function eventTimingOf(payload: Readonly<Record<string, unknown>>, now = new Date()): ScheduleRuleInput | undefined {
+  const parsed = eventAlertPayloadSchema.safeParse(payload);
+  return parsed.success
+    ? { kind: 'every', everyMs: parsed.data.spec.every, anchor: now.toISOString() }
+    : undefined;
+}
+
 /**
  * 注册 `me.schedule.*`。
  * @param registry - 核心的 `investActions` 注册表。
@@ -154,13 +163,13 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
         title: { type: 'string', description: 'Task title (1..120 chars)' },
         handler: { type: 'string', description: 'Registered handler id' },
         workspace: { type: 'string', description: 'Absolute workspace path' },
-        payload: { type: 'object', description: 'Handler-specific JSON' },
+        payload: { type: 'object', description: 'Handler-specific JSON; event-alert uses { spec: { title, query, every, lookbackMs, delivery, subjects?, sources?, judge? } }' },
         timing: {
           type: 'object',
           description: 'cron | rrule | once | every | daily | weekly',
         },
       },
-      required: ['title', 'handler', 'timing'],
+      required: ['title', 'handler'],
     },
     async run(args: unknown, context?: ActionRunContext): Promise<unknown> {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) {
@@ -172,13 +181,16 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
       const workspace = typeof source['workspace'] === 'string' && source['workspace'].trim() !== ''
         ? source['workspace']
         : undefined;
-      const timing = ruleInputOf(source['timing']);
-      if (title.trim() === '' || handler.trim() === '' || timing === undefined) {
-        throw new ScheduleActionError('bad-args', 'title / handler / timing 都必填');
-      }
       const payload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
         ? source['payload'] as Record<string, unknown>
         : {};
+      // event-alert 的节奏以 spec.every 为准；外部给的 timing 不能与它打架。
+      const timing = handler === EVENT_ALERT_HANDLER
+        ? eventTimingOf(payload) ?? ruleInputOf(source['timing'])
+        : ruleInputOf(source['timing']);
+      if (title.trim() === '' || handler.trim() === '' || timing === undefined) {
+        throw new ScheduleActionError('bad-args', 'title / handler / timing 都必填（event-alert 可由 payload.spec.every 推出 timing）');
+      }
       return settled(await service.create({
         title,
         handler,
@@ -199,7 +211,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
         expectedUpdatedAt: { type: 'string', description: 'Last observed updatedAt for optimistic concurrency' },
         title: { type: 'string' },
         handler: { type: 'string' },
-        payload: { type: 'object' },
+        payload: { type: 'object', description: 'New handler payload; event-alert uses { spec } and may omit timing' },
         timing: { type: 'object' },
         workspace: { type: ['string', 'null'], description: 'Absolute path; null clears to global' },
       },
@@ -210,16 +222,25 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
         throw new ScheduleActionError('bad-args', 'args must be an object');
       }
       const source = args as Record<string, unknown>;
+      const id = idOf(args);
+      const current = service.view(id);
+      const handlerChanged = typeof source['handler'] === 'string' && source['handler'] !== current?.handler;
+      const nextHandler = typeof source['handler'] === 'string' ? source['handler'] : current?.handler;
+      const rawPayload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
+        ? source['payload'] as Record<string, unknown>
+        : undefined;
+      const nextPayload = rawPayload ?? (handlerChanged ? undefined : current?.payload);
+      const timing = nextHandler === EVENT_ALERT_HANDLER && nextPayload !== undefined
+        ? eventTimingOf(nextPayload) ?? ruleInputOf(source['timing'])
+        : ruleInputOf(source['timing']);
       const patch: UpdateSchedulePatch = {
         ...(typeof source['title'] === 'string' ? { title: source['title'] } : {}),
         ...(typeof source['handler'] === 'string' ? { handler: source['handler'] } : {}),
-        ...(typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
-          ? { payload: source['payload'] as Record<string, unknown> }
-          : {}),
-        ...(ruleInputOf(source['timing']) === undefined ? {} : { timing: ruleInputOf(source['timing']) }),
+        ...(rawPayload !== undefined ? { payload: rawPayload } : handlerChanged ? { payload: {} } : {}),
+        ...(timing === undefined ? {} : { timing }),
         ...(source['workspace'] === null ? { workspace: null } : typeof source['workspace'] === 'string' ? { workspace: source['workspace'] } : {}),
       };
-      return settled(await service.update(idOf(args), patch, expectedOf(args)));
+      return settled(await service.update(id, patch, expectedOf(args)));
     },
   });
 

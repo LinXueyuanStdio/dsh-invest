@@ -295,6 +295,9 @@ export class EventWatchRuntime {
     };
 
     const selected = this.selectedSources(spec);
+    for (const id of spec.sources ?? []) {
+      if (!this.sources.has(id)) note(`not-covered: 源 ${id} 未注册`);
+    }
     if (selected.length === 0) {
       note('not-covered: 没有可用的事件源');
       await this.persistState(taskId, state, notes, nowIso, {
@@ -345,6 +348,7 @@ export class EventWatchRuntime {
     // 关键词先过滤标题 + 摘要；没有关键词就全量进入判定。
     const keywords = (spec.judge?.keywords ?? []).map((one) => one.trim().toLowerCase()).filter((one) => one !== '');
     const filtered: Array<{ readonly collected: Collected; readonly keyword?: string }> = [];
+    const excludedByKeyword: Collected[] = [];
     for (const one of sorted) {
       if (keywords.length === 0) {
         filtered.push({ collected: one });
@@ -353,11 +357,20 @@ export class EventWatchRuntime {
       const haystack = `${one.candidate.title}\n${one.candidate.summary ?? ''}`.toLowerCase();
       const matched = keywords.find((keyword) => haystack.includes(keyword));
       if (matched !== undefined) filtered.push({ collected: one, keyword: matched });
+      else excludedByKeyword.push(one);
     }
 
     // 给了 prompt 才进模型；一次运行最多 20 条，且这批之后的候选不推进 cursor。
     const modelJudged = spec.judge?.prompt !== undefined && spec.judge.prompt.trim() !== '';
     const batch = modelJudged ? filtered.slice(0, EVENT_MAX_JUDGE_BATCH) : filtered;
+    /*
+     * 模型批之后还有未处理的候选时，cursor 只能停在本批最后一条。关键词已排除的
+     * 候选只要不晚于这条边界，也算「处理过」——否则它们的 at 落在 cursor 之后，
+     * 每一轮都会被重新取回，cursor 永远推不动。
+     */
+    const boundaryAt = modelJudged && filtered.length > batch.length
+      ? batch[batch.length - 1]?.collected.candidate.at
+      : undefined;
     const verdicts = modelJudged
       ? await this.judge(batch.map((one) => one.collected.candidate), spec, signal)
       : undefined;
@@ -378,11 +391,21 @@ export class EventWatchRuntime {
         ? { kind: 'yes', ...(keyword === undefined ? {} : { reason: `关键词 ${keyword}` }) }
         : verdicts[index] ?? { kind: 'unknown', reason: '模型没有给出这一条的判定' };
       if (verdict.kind === 'no') continue;
+      // 崩溃恢复时 state 可能没落盘，但 hit 已经写了；同一个 occurrenceKey 不再投递。
+      if (this.options.service.hasHit(taskId, one.occurrenceKey)) continue;
       if (verdict.kind === 'unknown') unknown += 1;
       if (verdict.kind === 'yes') matched += 1;
 
       const hit = await this.storeHit(taskId, spec, one, verdict, input.task.sessionId);
       if (hit.delivery === 'host') delivered += 1;
+    }
+
+    // 关键词排除的候选也推进 cursor / 去重窗口，但不写 hit。
+    for (const one of excludedByKeyword) {
+      if (boundaryAt !== undefined && one.candidate.at > boundaryAt) continue;
+      processedKeys.push(one.occurrenceKey);
+      const at = Date.parse(one.candidate.at);
+      if (Number.isFinite(at)) maxProcessedAt = Math.max(maxProcessedAt, at);
     }
 
     // 模型批之外的候选没有处理：cursor 停在这批末尾，下一次从这里续。

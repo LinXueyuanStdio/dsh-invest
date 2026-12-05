@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import { PageHeader } from 'dsh-invest/client';
 import { PencilLine } from 'lucide-react';
 import type { ScheduleRun, ScheduleStatus, ScheduleTaskView } from '../../shared/schedule.ts';
-import type { EventHit } from '../../shared/event-alert.ts';
+import { eventAlertPayloadSchema, type EventHit } from '../../shared/event-alert.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary, DeclaredScheduleStatus } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi } from '../api.ts';
@@ -198,6 +198,8 @@ function TaskDetail(props: {
 
   const failure = disabledText(task, t);
   const retrying = task.status === 'active' && task.nextAttemptAt !== undefined;
+  const eventState = task.handler === 'event-alert' ? eventAlertPayloadSchema.safeParse(task.payload) : undefined;
+  const notCovered = eventState?.success ? eventState.data.state?.notCovered ?? [] : [];
 
   const run = useCallback((): void => {
     setBusy('run');
@@ -317,6 +319,12 @@ function TaskDetail(props: {
       />
 
       <HitHistory hits={hits} locale={locale} t={t} />
+
+      {notCovered.length > 0 && (
+        <p className="dsh-invest-schedule-note" data-tone="warn" data-testid="schedule-not-covered">
+          {t('hits.notCovered')}: {notCovered.slice(0, 6).join(' · ')}
+        </p>
+      )}
 
       <section className="dsh-invest-schedule-facts">
         <h2 className="dsh-invest-schedule-section-title">{t('detail.info')}</h2>

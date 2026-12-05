@@ -168,6 +168,26 @@ describe('事件提醒运行时', () => {
     expect(test.service.hitsOf(task.id)).toHaveLength(1);
   });
 
+  it('关键词排除的候选也推进 cursor，不会每轮重取', async () => {
+    const calls: Array<{ source: string; since: string }> = [];
+    const test = harness({
+      sources: [sourceOf('fake:news', () => [
+        { id: 'a', at: '2026-11-29T00:00:10.000Z', title: '公司业绩预增' },
+        { id: 'b', at: '2026-11-29T00:00:20.000Z', title: '无关公告' },
+      ], calls)],
+    });
+    const task = await createTask(test, spec({ judge: { keywords: ['预增'] } }));
+    await runTask(test, task.id);
+
+    const stored = test.domain.tables.tasks.get(task.id) as ScheduleTask;
+    const cursor = (stored.payload['state'] as { cursor?: string }).cursor;
+    expect(cursor).toBe('2026-11-29T00:00:20.000Z');
+
+    test.clock.now += 60_000;
+    await runTask(test, task.id);
+    expect(calls[1]?.since).toBe(cursor);
+  });
+
   it('重启从 cursor 续查；首跑只回看 lookbackMs', async () => {
     const calls: Array<{ source: string; since: string }> = [];
     const test = harness({ sources: [sourceOf('fake:news', () => [], calls)] });
@@ -234,6 +254,22 @@ describe('事件提醒运行时', () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]).toMatchObject({ verdict: 'unknown', delivery: 'inbox' });
     expect(test.hostCalls).toHaveLength(0);
+  });
+
+  it('崩溃恢复幂等：state 丢了也不重复写同一个 occurrenceKey', async () => {
+    const calls: Array<{ source: string; since: string }> = [];
+    const test = harness({ sources: [sourceOf('fake:news', () => [
+      { id: 'a', at: '2026-11-29T00:00:10.000Z', title: '业绩预增' },
+    ], calls)] });
+    const task = await createTask(test, spec({ judge: { keywords: ['预增'] } }));
+    await runTask(test, task.id);
+    expect(test.service.hitsOf(task.id)).toHaveLength(1);
+
+    // 模拟 hit 已落盘、state 还没写的崩溃窗口。
+    await test.service.patchPayload(task.id, { state: {} });
+    test.clock.now += 60_000;
+    await runTask(test, task.id);
+    expect(test.service.hitsOf(task.id)).toHaveLength(1);
   });
 
   it('delivery=host 建一条宿主一次性任务；有绑定会话用 session，没有用 new_once', async () => {

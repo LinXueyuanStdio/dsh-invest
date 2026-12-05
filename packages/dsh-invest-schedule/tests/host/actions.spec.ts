@@ -44,13 +44,31 @@ describe('me.schedule.* 动作', () => {
   it('create 记录动作上下文的 sessionId，workspace 可省', async () => {
     const { service, actions, dispose } = setup();
     const created = await actions.get('me.schedule.create')?.run(
-      { title: '全局', handler: 'event-alert', timing: CRON },
+      { title: '全局', handler: 'event-alert', payload: { spec: { title: '全局', query: '测试', every: 60_000, lookbackMs: 3_600_000, delivery: 'inbox' } } },
       { sessionId: 'sess-1' },
     ) as { id: string; sessionId?: string; workspace?: string };
     expect(created.sessionId).toBe('sess-1');
     expect(created.workspace).toBeUndefined();
     const updated = await actions.get('me.schedule.update')?.run({ id: created.id, workspace: null }) as { workspace?: string };
     expect(updated.workspace).toBeUndefined();
+    dispose();
+    await service.dispose();
+  });
+
+  it('event-alert 可由 payload.spec.every 推出 timing', async () => {
+    const { service, actions, dispose } = setup();
+    const spec = (every: number) => ({
+      title: '事件', query: '业绩预增', every, lookbackMs: 86_400_000, delivery: 'inbox',
+    });
+    const created = await actions.get('me.schedule.create')?.run({
+      title: '事件', handler: 'event-alert', payload: { spec: spec(120_000) },
+    }) as { id: string; rule?: unknown };
+    expect(created.rule).toMatchObject({ kind: 'every', everyMs: 120_000 });
+
+    const updated = await actions.get('me.schedule.update')?.run({
+      id: created.id, payload: { spec: spec(300_000) },
+    }) as { rule?: unknown };
+    expect(updated.rule).toMatchObject({ kind: 'every', everyMs: 300_000 });
     dispose();
     await service.dispose();
   });
