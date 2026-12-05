@@ -14,7 +14,7 @@ import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest
 import { eastmoneyDatasetProviders } from '../src/host/datasets.ts';
 import { resetOverseasMarketCache } from '../src/host/stock-history.ts';
 import { parseSymbolTrend, trendSecidsOf } from '../src/host/trends.ts';
-import { SYMBOL_TRENDS_DATASET, trendTickerOf } from '../src/shared/trends.ts';
+import { SYMBOL_TRENDS_DATASET, tickerOfTarget, trendTickerOf } from '../src/shared/trends.ts';
 
 /** 一条 `trends2` 的分钟行：时间, 开, 收, 高, 低, 量, 额, 均价。 */
 function row(time: string, price: number, average: number): string {
@@ -85,6 +85,15 @@ describe('trendTickerOf', () => {
     expect(trendTickerOf('  ')).toBeUndefined();
     expect(trendTickerOf('600519.SS.SS.SS')).toBeUndefined();
     expect(trendTickerOf('D05.SG')).toBeUndefined();
+  });
+});
+
+describe('tickerOfTarget', () => {
+  it('结构化 ticker 优先，旧 target 才解析 instrumentId', () => {
+    expect(tickerOfTarget({ instrumentId: 'eastmoney.sh.etf:510050', ticker: '510050' })).toBe('510050');
+    expect(tickerOfTarget({ instrumentId: 'eastmoney.sh.etf:WRONG', ticker: '510050' })).toBe('510050');
+    expect(tickerOfTarget({ instrumentId: 'eastmoney.sh.etf:510050' })).toBe('510050');
+    expect(tickerOfTarget({ instrumentId: '', ticker: '  ' })).toBeUndefined();
   });
 });
 
