@@ -9,7 +9,7 @@ import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
 import {
   ORDER_CHART_TIMEFRAMES,
-  orderChartAnnotations, orderChartDefaultTimeframe, orderChartProviderKey, orderChartSymbol, orderChartTimeframes,
+  orderChartAnnotations, orderChartDefaultTimeframe, orderChartProviderKey, orderChartRef, orderChartSymbol, orderChartTimeframes,
 } from '../../../src/client/chart/order-chart-model.ts';
 
 const subject: OrderChartSubject = {
@@ -27,6 +27,16 @@ function viewOf(patch: Partial<ExecutorSessionView> = {}): ExecutorSessionView {
     ...patch,
   } as unknown as ExecutorSessionView;
 }
+
+describe('orderChartRef', () => {
+  it('结构化 ref 与字符串同源；已带前缀时保留原大小写', () => {
+    expect(orderChartRef(subject)).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
+    expect(orderChartRef({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toEqual({
+      venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT', symbol: 'BINANCE:spot:BTC/USDT',
+    });
+    expect(orderChartProviderKey({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE');
+  });
+});
 
 describe('orderChartSymbol', () => {
   it('现货/永续按 venue + 市场键拼；已带 venue 的原样保留', () => {

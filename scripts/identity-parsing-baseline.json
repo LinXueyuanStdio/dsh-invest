@@ -102,18 +102,6 @@
     "reason": ""
   },
   {
-    "file": "packages/dsh-invest/src/client/chart/order-chart-model.ts",
-    "line": 93,
-    "text": "const colon = instrument.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/order-chart-model.ts",
-    "line": 114,
-    "text": "const colon = symbol.indexOf(':');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest/src/client/chart/prediction-panel.ts",
     "line": 381,
     "text": "const colon = api.symbol.lastIndexOf(':');",
