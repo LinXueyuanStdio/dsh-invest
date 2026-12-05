@@ -30,12 +30,12 @@ import {
 
 /** 一张榜的行。 */
 function MoverRows(props: {
-  readonly rows: readonly OverseasMoverRow[];
+  readonly rows: readonly (OverseasMoverRow & { readonly target?: OpenInstrumentTarget })[];
   readonly t: Translate;
   readonly locale: string;
   readonly unavailable: boolean;
   readonly emptyHint: string;
-  readonly onOpen?: (row: OverseasMoverRow) => void;
+  readonly onOpen?: (row: OverseasMoverRow & { readonly target?: OpenInstrumentTarget }) => void;
   readonly openLabelOf?: (row: OverseasMoverRow) => string;
 }): ReactNode {
   const { rows, t, locale, unavailable, emptyHint, onOpen, openLabelOf } = props;
@@ -91,16 +91,20 @@ export function OverseasMoversBoard(props: {
   const state = useDataset<OverseasMoversPayload>(data, datasetId, params, nonce, cache);
   const { t, locale } = useLocale(localeSource);
 
+  const rowsWithTarget = (rows: readonly OverseasMoverRow[]) => rows.map((row) => ({
+    ...row,
+    target: {
+      ...targetOf(row),
+      template,
+      name: row.name,
+      price: row.price,
+      changePct: row.changePct,
+    },
+  }));
   const open = onOpenInstrument === undefined
     ? undefined
-    : (row: OverseasMoverRow): void => {
-      onOpenInstrument({
-        ...targetOf(row),
-        template,
-        name: row.name,
-        price: row.price,
-        changePct: row.changePct,
-      });
+    : (row: OverseasMoverRow & { readonly target?: OpenInstrumentTarget }): void => {
+      if (row.target !== undefined) onOpenInstrument(row.target);
     };
   const openLabelOf = (row: OverseasMoverRow): string => t('instrument.open', { name: row.name });
 
@@ -115,7 +119,7 @@ export function OverseasMoversBoard(props: {
       <SectionBody state={stateOf} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
         {(value) => (
           <MoverRows
-            rows={value[which]}
+            rows={rowsWithTarget(value[which])}
             t={t}
             locale={locale}
             unavailable={value.unavailable.includes(which)}
