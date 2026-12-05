@@ -171,3 +171,52 @@ grep -rn "parseInstrumentRef\|splitTickerMarket\|marketOfKey\|parseExecutorId" \
    两边都不成立。
 5. 收敛 §4 的六张表到 `identity.ts` + `marketOfKey`；`tests/build` 可加一条静态门禁：
    核心包之外出现 `indexOf(':')`/`split(':')` 的目标必须是白名单（展示/上游协议）。
+
+## 7. 实施进展（2026-12-05）
+
+裁定：`InstrumentId` **承认它就是 symbolKey**（`venue[:market]:ticker`，品牌挪到
+`SymbolKey`，`InstrumentId` 只留给实体 id）；旧持久化数据**读时迁移一次**，之后
+只认新格式。下面按这两条推进。
+
+已修：
+
+| 切片 | 内容 | 提交 |
+|---|---|---|
+| P0 #3 | szse/sse paper 不再把 instrumentId 当 ticker 传湖（含 mark 价格回归用例） | `8b62d528e` |
+| P0 #4/#5 | binance 市场由 family/contract 决定；`symbolOfMarket` 不再丢 market | `db3cd5531` |
+| S2 | 标的串改名 `SymbolKey`，watchlist/报价/工作台不再标成不可读 id | `22f39a46e` |
+| P0 #1/#2 | 票据按结构化标的匹配执行器；删 `QUOTE_ASSETS` 猜测，seed 由执行器清单归一 | `8c77638eb` |
+| P1 #7/#8 | `MarketApi` 带 market；`marketOfTicker` 收口为「显式 > 前缀」 | `80651b578` |
+| P1 #13 | 报价行拆成 wire 输入与归一后行，`quoteRowOf` 是唯一拆串点 | `53581708d` |
+| P1 #20/#21 | 目录 slot 身份与 `instrumentKeyOf` 不再从串拆 | `a9c54e8be` |
+| P1 #9 部分 | `TickerTarget` 兜底直接用 venue/ticker | `a9c54e8be` |
+| P1 #17 | 叠加面板用候选自带 venue/ticker 造键 | `8e0d81503` |
+| P1 #18 | 默认文档换源不再「结构 → 串 → 结构」 | `8e0d81503` |
+| P1 #16 部分 | 自选侧栏读 `provider/ticker/market`，市场轴不再丢 | `8e0d81503` |
+| executor id | 收口到 `parseExecutorId` / `venueOfExecutorId`（含旧两段账户 id） | `8e0d81503` |
+| P0 #6 | 东财按 `marketOfVenue` 声明表定交易所 | `2f2dd2d50` |
+| P2 #37 | ccxt unified symbol 只有一处剥法（修掉裸 `BTC/USDC:USDC` 被截） | `2f2dd2d50` |
+| P2 #36 | tencent/fmp/eastmoney/polymarket/infoway paper 用规范解析器 | `785fab17f` |
+
+仍待处理（按建议顺序）：
+
+1. **P1 #9/#10/#11 核心 `router` / `directory`**：`resolveSeriesOf` 仍按串解析；
+   目录四个方法吃串，结构化解法只到 `resolveHistoryRefCandidates`。建议给
+   `directory` 增加 `resolveHistoryRef()`，router 的结构化分支直接用它。
+2. **P1 #14 hub**：`StreamRequest.series` 仍以 venue 级 family 订阅，Hub 从
+   ticker 前缀反推市场。修法是把市场键带进订阅帧（`SeriesKey` 或
+   `StreamRequest` 上加 `market`），Hub 不再嗅探前缀。
+3. **P1 #15 lake**：`seriesId`（5 段）与 `instrumentKeyOf`（3 段）两套冒号身份；
+   `seriesKeyOf` 仍有 `parseSeriesId` 兜底。身份列回填完成后应删掉兜底。
+4. **P1 #12 市场表合并**：`router.declaredMarketsOf`（含 `stream.markets`）与
+   `directory.splitDeclaredMarket`（不含）仍各写一份，建议收进 `shared/invest`。
+5. **P1 #19 vela-controller**：`noteSymbolFacts` 仍按首冒号切 venue —— 但
+   `hostProviderFor` 要求**原样大小写**的 venue，结构化身份里的是小写，这条是
+   Vela 边界；要消掉得把「原样 venue 段」一并传进来。
+6. **P2 #22–#26**：自选/资产应用包的 `MARKET_SEGMENT` 词表、`quoteRowId` 按长度
+   回切、`eastmoneyStockOf` 号段猜测。前者应改用 `marketOfKey`；后两者需要目录
+   侧给出 `listings`。
+7. **P2 #27/#29（market/home 跨 venue 映射）**：仍是号段表。真正的解法是
+   `Instrument.listings`（`shared/market/ids.ts:125-171` 设计已有、运行期未用）。
+8. **S8 静态门禁**：等 1–4 落地后，给 `tests/build` 加一条「核心包外出现
+   `indexOf(':')` / `split(':')` 的目标必须白名单」的检查。
