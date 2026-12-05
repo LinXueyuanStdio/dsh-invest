@@ -376,6 +376,28 @@ describe('lake scheduler', () => {
     expect((await readSettlements(root))?.items['in_1']).toBeDefined();
   });
 
+  it('多周期 + 单页只回一部分：1d/4h/1h 都能补完并结算', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest): Promise<BarPage> => {
+      const step = TF_MS[request.tf];
+      const last = Math.min(request.to, request.from + 500 * step - 1);
+      const records: Bar[] = [];
+      for (let time = request.from; time <= last; time += step) records.push(bar(time, 1, 1, 1, 1));
+      return { records };
+    });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, timeframes: ['1d', '4h', '1h'] }),
+      fileOf(intent({
+        target: { kind: 'range', from: T0, to: T0 + 90 * DAY },
+        tfs: ['1d', '4h', '1h'],
+        createdAt: T0 + 99 * DAY,
+      })),
+      { now: () => T0 + 100 * DAY },
+    );
+
+    for (let round = 0; round < 20; round += 1) await scheduler.tick();
+    expect((await readSettlements(root))?.items['in_1']).toBeDefined();
+  });
+
   it('声明 emptyIsVerified 的稀疏市场：空窗口写 verified-empty 并结算', async () => {
     const fetchBars = vi.fn(async () => ({ records: [] }));
     const scheduler = schedulerOf(
