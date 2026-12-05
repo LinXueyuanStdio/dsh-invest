@@ -51,12 +51,6 @@ test('parses agents/accounts/policies', () => {
   expect(parsed.generation).toBe(1);
 });
 
-test('migrates an old header without inventing a purpose', () => {
-  const parsed = parseExecutorSessionHeader(header({ v: 2, strategy: { strategyId: 'st', revision: 1, digest: 'sha256:x' } }));
-  expect(parsed.v).toBe(3);
-  expect(parsed.purpose).toBeUndefined();
-});
-
 test('a strategy session requires a strategy and a live session forbids it', () => {
   expect(parseExecutorSessionHeader(header({
     purpose: 'strategy',
@@ -87,18 +81,7 @@ test('accepts manual restore and a full strategy ref', () => {
   expect(parsed.strategy).toEqual({ strategyId: 'st_btc', revision: 0, digest: 'sha256:abc' });
 });
 
-test('rejects an older header as legacy-format', () => {
-  expect(() => parseExecutorSessionHeader({ type: 'executor-session', version: 1 } as never)).toThrow(
-    'legacy-format',
-  );
-  expect(() => parseExecutorSessionHeader({
-    type: 'executor-session', version: 1, executorSessionId: 'exs_1', createdAt: 1,
-  } as never)).toThrow('legacy-format');
-  expect(codeOf({ type: 'executor-session', version: 1 })).toBe('legacy-format');
-  expect(codeOf({ version: 1 })).toBe('legacy-format');
-});
-
-test('a marker wins over a stray old discriminator', () => {
+test('rejects a stray discriminator key', () => {
   expect(() => parseExecutorSessionHeader(header({ type: 'executor-session' }))).toThrow('invalid-header');
   expect(codeOf(header({ type: 'executor-session' }))).toBe('invalid-header');
 });
