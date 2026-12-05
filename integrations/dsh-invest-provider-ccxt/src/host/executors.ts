@@ -26,6 +26,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
+import { unifiedSymbolOf } from '../shared/symbols.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
@@ -53,12 +54,6 @@ export interface CcxtExecutorOptions {
 /** 订单的参考价(与核心 `shared/trading` 同义)。 */
 function orderPrice(intent: OrderIntent): number {
   return intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-}
-
-/** 把 `venue:ticker` 折回 ccxt 的 unified symbol。 */
-function symbolOf(instrumentId: string): string {
-  const colon = instrumentId.indexOf(':');
-  return colon === -1 ? instrumentId : instrumentId.slice(colon + 1);
 }
 
 /** 只留非空凭据。 */
@@ -225,7 +220,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const supported = (this as unknown as { orderEntryTypes?: readonly string[] }).orderEntryTypes ?? ['limit', 'market'];
       if (!supported.includes(entryType)) throw executionError('not-covered', `ccxt: ${info.id} 不支持 ${entryType}`);
       if (intent.postOnly === true && !info.has.createPostOnlyOrder) throw executionError('not-covered', `ccxt: ${info.id} 不支持 post-only`);
-      const symbol = symbolOf(intent.instrumentId);
+      const symbol = unifiedSymbolOf(intent.instrumentId);
       if (derivative && intent.leverage !== undefined && typeof exchange.setLeverage === 'function') {
         // 杠杆设置失败不该挡住下单:交易所可能沿用账户当前档位。
         await exchange.setLeverage(intent.leverage, symbol).catch(() => undefined);
@@ -305,7 +300,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.fetchOrder !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchOrder`);
-      const symbol = symbolOf(order.instrumentId);
+      const symbol = unifiedSymbolOf(order.instrumentId);
       const id = order.venueOrderId ?? order.clientOrderId;
       const raw = await exchange.fetchOrder(id, symbol, { clientOrderId: order.clientOrderId });
       const record = recordOf(raw);

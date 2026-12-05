@@ -16,6 +16,7 @@
  * @module dsh-invest-provider-ccxt/shared/manifest
  */
 
+import { marketOfKey } from 'dsh-invest/identity';
 import { marketKey, executorIdOf } from 'dsh-invest/identity';
 import type {
   Bar,
@@ -126,7 +127,8 @@ export function ccxtSymbolGrammar(market: string): SymbolGrammar {
     return { matches: (ticker) => !ticker.includes(':') && !ticker.includes('-') };
   }
   if (market.startsWith('linear') || market.startsWith('inverse')) {
-    const settle = market.split('-')[1]?.toUpperCase();
+    // 规范市场键（`linear-usdc`）→ 结算币：只有 `marketOfKey` 该读这份语法。
+    const settle = marketOfKey(market)?.contract?.settle;
     return {
       matches: (ticker) => {
         const at = ticker.indexOf(':');
@@ -173,10 +175,13 @@ export function ccxtMarketDecl(market: string): MarketDecl {
   if (key === 'spot') {
     return { family: 'spot', display: displayOf(key), symbols: ccxtSymbolGrammar(key) };
   }
-  const [margin, settle] = key.split('-') as ['linear' | 'inverse', string];
+  const identity = marketOfKey(key);
+  if (identity === undefined || identity.family !== 'perp' || identity.contract === undefined) {
+    throw new Error(`ccxt: 不认识的 market '${key}'`);
+  }
   return {
     family: 'perp',
-    contract: { margin, settle: settle.toUpperCase() },
+    contract: identity.contract,
     display: displayOf(key),
     symbols: ccxtSymbolGrammar(key),
   };

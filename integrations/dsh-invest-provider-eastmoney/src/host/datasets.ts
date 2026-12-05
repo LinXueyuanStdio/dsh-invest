@@ -182,6 +182,7 @@ import { SYMBOL_TRENDS_DATASET, type SymbolTrendPayload } from '../shared/trends
 import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
 import { classifyPacing, pacedFetchJson } from './pacing.ts';
+import { marketOfVenue } from './symbol.ts';
 import { numberOf, textOf } from './parse.ts';
 import { computeChips, type ChipBar } from './chips.ts';
 import { fetchSymbolTrend } from './trends.ts';
@@ -4585,8 +4586,12 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
           missing.push(quoteTarget.instrumentId);
           continue;
         }
-        // 沪/深靠 venue 与代码首位判：ticker 本身只有六位数字。
-        const market = quoteTarget.venue.includes('.sh') || raw.startsWith('sh') || /^[569]/.test(code) ? 1 : 0;
+        /*
+         * 沪/深由 venue 的声明表给出（`marketOfVenue`）；声明表里没有才看 ticker
+         * 前缀与代码段 —— 从 venue id 里切 `.sh` 是把命名空间当身份。
+         */
+        const market = marketOfVenue(quoteTarget.venue)
+          ?? ((raw.startsWith('sh') || /^[569]/.test(code)) ? 1 : 0);
         targets.push({ id: quoteTarget.instrumentId, secid: `${market}.${code}`, code });
       }
       if (targets.length === 0) return { rows: [], asOf: Date.now(), missing };
