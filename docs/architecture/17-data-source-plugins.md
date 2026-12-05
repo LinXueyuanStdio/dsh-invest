@@ -74,7 +74,8 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 > [22 数据覆盖路线图](./22-data-coverage-roadmap.md) §1；本节其余内容讲的是**契约与形状**，
 > 与包数量无关，仍然有效。
 
-**26 个 provider 包，一个源一个包**（`integrations/` 目录即清单）：
+**26 个 provider 包，一个源一个包**（`integrations/` 目录即清单）。**下表是 2026-11-27 的 26 包快照**；
+2026-12-05 之后新增的九包见本节末尾的补充表（当前共 54 包）：
 
 | 包（`dsh-invest-provider-…`） | 源 / 市场 | 注册面（代码事实） | 凭据 |
 |---|---|---|---|
@@ -102,6 +103,29 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 | `futu` | 港股 / 美股 / 沪深股（本机 FutuOpenD） | 4 份 history-only venue（`futu.hk` / `.us` / `.sh` / `.sz`），经 `openWebSocket` | 免（需本机 OpenD） |
 | `infoway` | 美 / 港 / A / 日 / 印 / 韩 / 台 / 加密 / 外汇 | 9 份 venue（catalog·history·stream·execution）+ provider 配置卡片 | `INFOWAY_API_KEY` |
 | `viben` | 社区动态流 | 1 个 dataset（`viben:today`）+ 自己的 `/dsh-invest-viben/*` 路由 + 首页 tab，不注册 invest 数据面 | 可选（登录走 OAuth） |
+
+**2026-11-28 ~ 12-05 新增的 28 个包**（上表之后的第二批，仍然一个源一个包）：
+
+| 包 | 源 / 市场 | 注册面（代码事实） | 凭据 |
+|---|---|---|---|
+| `cffex` / `shfe` / `ine` / `czce` / `gfex` | 五家期货交易所 | 各 3 个 dataset：`futures-daily` / `option-daily` / `position-rank`（`gfex` 没有持仓排名，上游不公布） | 免 |
+| `sge` | 上海黄金交易所 | 1 个 dataset：`sge:spot` | 免 |
+| `chinabond` | 中央结算公司 | 1 个 dataset：`chinabond:yield-curve` | 免 |
+| `chinamoney` | 中国货币网 | 1 个 dataset：`chinamoney:repo-fixing` | 免 |
+| `pbc` | 人民银行 | 1 个 dataset：`pbc:social-financing` | 免 |
+| `nbs` | 国家统计局 | 1 个 dataset：`nbs:pmi` | 免 |
+| `sws` | 申万研究 | 1 个 dataset：`sws:industry-history` | 免 |
+| `hkex` | 港交所 | 1 个 dataset：`hkex:northbound` | 免 |
+| `tdx` | 通达信官网盘后包 | 1 个 dataset：`tdx:daily-package`（自带解压） | 免 |
+| `cftc` | CFTC | 1 个 dataset：`cftc:cot` | 免 |
+| `cboe` | Cboe | history-only venue `cboe` + 1 个 dataset：`cboe:vix` | 免 |
+| `federal-reserve` / `ecb` / `bis` / `worldbank` | 美联储 · 欧央行 · BIS · 世界银行 | dataset ×2 / ×3 + venue ×1 / ×4 / ×1 | 免 |
+| `sec` | SEC EDGAR | detail venue `sec`（`announcements` + `profile`）+ 1 个 dataset：`sec:xbrl` | 免 |
+| `kalshi` | 预测市场 | 1 份 venue（catalog·history·quote·detail） | 免（行情） |
+| `defillama` / `dexscreener` / `alternative-me` / `blockchain-com` | 加密旁路 | dataset ×3 / ×1 / ×1 / ×2 | 免 |
+| `forex-factory` | 全球财经日历 | 1 个 dataset | 免 |
+| `openfigi` | 标识映射 | 1 个 dataset | 免 |
+| `finnhub` | 美股 / 外汇 / 加密 | venue ×3 + 百余个 dataset + 动作 + 推送 | `FINNHUB_API_KEY` |
 
 **候选库 → 决策**（§3 的 A–F 表是库级调研；下表是「最后用了谁」）：
 
