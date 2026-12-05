@@ -140,15 +140,30 @@ ctx.investEventSources.register({
 契约细节（cursor、判定、两种投递、内置三源）见 `docs/schedule/index.html`
 的「事件订阅契约」一节。
 
+## 价格预警
+
+价格预警不走 `event-alert` 的 cursor/keywords/prompt：它盯**已收盘 K 线**的 close，
+`above = previous < level && current >= level`，`below` 反之。定义与用户意图落
+`alerts`，命中落 `price_hits`；运行时状态（lastBarAt/lastClose/lastError/transport）
+只在内存，页面可见时轮询。
+
+核心面是 `ctx.investMarketWatch`（`read / supports / subscribe`），复用
+`liveSourceFor` / `liveRegistry`，和 executor 盯盘、浏览器推送同一条上游。arm 先
+`read` 一根已收盘 bar 播种，没有就 error + 退避且不订阅；进行中的 bar 按
+`time + timeframe` 设 bar-close timer，11:30 / 15:00 的最后一根不用等下一交易日。
+v1 一条预警一条规则，周期只做 `1m / 5m / 15m / 30m / 60m`。
+
 ## 存储
 
-`defineDomain({ name: 'dsh_invest_schedule', version: 1, layout: 'per-record' })`，三张表：
+`defineDomain({ name: 'dsh_invest_schedule', version: 1, layout: 'per-record' })`，五张表：
 
 | 表 | 内容 |
 |---|---|
 | `tasks` | 任务记录（timing、rule、scheduledAt、status、failures、lastResult、workspace?、sessionId?） |
 | `runs` | 每次执行的记录（trigger、occurrenceAt、耗时、错误） |
 | `hits` | 事件提醒命中（occurrenceKey、判定、理由、投递回执、时间；每任务保留 200 条） |
+| `alerts` | 价格预警定义 + `enabled`（用户意图）；运行期状态不落盘 |
+| `price_hits` | 价格预警命中（barAt、price、level、direction、投递回执；每预警保留 200 条） |
 
 `ctx.storageDomain.open(spec)` 挂在 `ctx.effect` 里，卸载时 `close()`。读是同步内存读，
 写按 domain 的唯一写链排队；界面只在 `domain/changed`（经 SSE）后重读。
@@ -168,6 +183,10 @@ ctx.investEventSources.register({
 也可用「使用当前工作区」回填，编辑时可清空改回全局。详情页在 runs 之外多一段「命中」。
 保存后回栈。三个页面都是页面栈里的整页，窄屏与全屏同一套版式。
 
+「我的 → 价格预警」是另一张独立列表：状态徽章、最近收盘/最近触发、筛选与搜索；
+点行进详情（规则、运行时状态、最近命中、暂停/恢复/编辑/删除）。新建/编辑在独立
+编辑器里填标的、方向、价位、周期、投递与工作区。
+
 ## 动作
 
 `me.schedule.list`、`me.schedule.create`、`me.schedule.update`、`me.schedule.pause`、
@@ -175,10 +194,14 @@ ctx.investEventSources.register({
 `investActions`。`create` 的 `workspace` 可选，`sessionId` 取自动作上下文；
 `update` 的 `workspace: null` 清成全局。动作只操作持久任务，不暴露 `declare` / `define`。
 
+价格预警另有一组 `me.schedule.alert.{list,create,update,pause,resume,remove,lastEvent}`；
+`create` 的 `delivery: 'host'` 在写入前检查 `hostPage` 与 `ctx.schedule`。
+
 ## 路由
 
 `/dsh-invest-schedule/*`（loopback）：`GET/POST /tasks`、`GET/PATCH/DELETE /tasks/:id`、
-`POST /tasks/:id/{run,pause,resume}`、`GET /events`（SSE）、`GET /status`。
+`POST /tasks/:id/{run,pause,resume}`、`GET/POST /alerts`、`GET/PATCH/DELETE /alerts/:id`、
+`POST /alerts/:id/{pause,resume}`、`GET /events`（SSE）、`GET /status`。
 
 ## 已知限制
 
@@ -186,3 +209,5 @@ ctx.investEventSources.register({
 - 宿主页开关目前不会在宿主页产生行：`ui-schedule` 的 `main/schedules` 是整页注册，
   没有行级 slot 或外部投影服务。
 - 运行记录每个任务保留最近 50 条。
+- 价格预警一条规则、周期不含日线、不补发停机期间错过的穿线；运行时状态不落盘，
+  重启后从最后一根已收盘 bar 重新播种。
