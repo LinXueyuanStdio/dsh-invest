@@ -674,6 +674,10 @@ export interface VenueSymbol {
   description?: string;
   /** 资产类别,如 `crypto` / `futures`。 */
   type?: string;
+  /** 基础资产（`BTC`）；目录行给得出时才带，展示层不必再从描述里推。 */
+  base?: string;
+  /** 计价资产（`USDT`）。 */
+  quote?: string;
   /** 上游状态词。 */
   status?: string;
   /** 目录里的最新价（预测市场用概率）；`/symbols` 会带上它。 */

@@ -105,8 +105,9 @@ export function catalogRowOf(
     market,
     ...(symbol.description === undefined ? {} : { name: symbol.description }),
     ...(symbol.description === undefined ? {} : { description: symbol.description }),
-    base: parts.base,
-    quote: parts.quote,
+    // provider 给了就用；没给才按 ticker 推（推法是东财/币安各自的老规则）。
+    base: symbol.base?.trim() || parts.base,
+    quote: symbol.quote?.trim() || parts.quote,
     assetClass,
     ...(symbol.type === undefined ? {} : { type: symbol.type }),
     ...(symbol.status === undefined ? {} : { status: catalogStatusOf(symbol.status) }),
@@ -328,5 +329,7 @@ export function venueSymbolsOf(rows: readonly CatalogRow[]): VenueSymbol[] {
     ...(row.type === undefined ? {} : { type: row.type }),
     ...(row.status === undefined ? {} : { status: row.status }),
     ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+    ...(row.base === undefined || row.base === '' ? {} : { base: row.base }),
+    ...(row.quote === undefined || row.quote === '' ? {} : { quote: row.quote }),
   }));
 }

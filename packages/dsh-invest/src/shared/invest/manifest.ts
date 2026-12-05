@@ -53,6 +53,12 @@ export interface SymbolRow {
   readonly description?: string;
   /** 资产类别 / 市场类型。 */
   readonly type?: string;
+  /**
+   * 基础/计价资产。provider 知道时给了最好；不知道时目录按 ticker 推
+   * （`splitCatalogSymbol`）。给了就优先，展示层不再从字符串里剥后缀。
+   */
+  readonly base?: string;
+  readonly quote?: string;
   /** 最小价格变动。 */
   readonly mintick?: number;
   /** 上游状态词（TRADING/ACTIVE/HALTED…）。 */

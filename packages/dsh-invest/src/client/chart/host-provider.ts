@@ -380,11 +380,15 @@ function symbolOf(value: unknown, index: number): SymbolDescriptor {
   if (typeof ticker !== 'string' || ticker.trim() === '') {
     throw new Error(`宿主标的列表形状不符:第 ${index} 项缺 ticker。`);
   }
-  const descriptor: SymbolDescriptor = { ticker };
+  const descriptor: DescribedSymbol = { ticker };
   const description = row['description'];
   if (typeof description === 'string' && description !== '') descriptor.description = description;
   const type = symbolTabTypeOf(row['type']);
   if (type !== undefined) descriptor.type = type;
+  const base = row['base'];
+  if (typeof base === 'string' && base.trim() !== '') (descriptor as { base?: string }).base = base.trim();
+  const quote = row['quote'];
+  if (typeof quote === 'string' && quote.trim() !== '') (descriptor as { quote?: string }).quote = quote.trim();
   const price = row['price'];
   if (typeof price === 'number' && Number.isFinite(price)) (descriptor as { price?: number }).price = price;
   const eventId = row['eventId'];
@@ -415,7 +419,15 @@ export function providerNameOf(venueId: string): string {
  * @param symbol - 一个标的描述。
  * @returns 基础资产;推不出来时退回整个 ticker。
  */
-export function baseAssetOf(symbol: Pick<SymbolDescriptor, 'ticker' | 'description'>): string {
+export type DescribedSymbol = SymbolDescriptor & {
+  /** 目录给的 base/quote；没有时才从 description/ticker 推。 */
+  readonly base?: string;
+  readonly quote?: string;
+};
+
+function baseAssetOf(symbol: Pick<DescribedSymbol, 'ticker' | 'description' | 'base'>): string {
+  const structured = symbol.base?.trim();
+  if (structured !== undefined && structured !== '') return structured;
   const fromDescription = symbol.description?.split('/')[0]?.trim();
   if (fromDescription !== undefined && fromDescription !== '') {
     return fromDescription.replace(/\s+Perpetual$/i, '');
@@ -428,7 +440,9 @@ export function baseAssetOf(symbol: Pick<SymbolDescriptor, 'ticker' | 'descripti
 }
 
 /** 从描述推计价资产(第二段);没有时空串。 */
-function quoteAssetOf(symbol: Pick<SymbolDescriptor, 'description'>): string {
+function quoteAssetOf(symbol: Pick<DescribedSymbol, 'description' | 'quote'>): string {
+  const structured = symbol.quote?.trim();
+  if (structured !== undefined && structured !== '') return structured;
   const parts = symbol.description?.split('/') ?? [];
   return (parts[1] ?? '').trim().replace(/\s+Perpetual$/i, '');
 }
@@ -510,11 +524,15 @@ function symbolInfoOf(
   }
   // 标的的写法以**调用方给的**为准(与 Vela 自己的 provider 一致);宿主那条只用来
   // 校验存在性与取描述。
-  const descriptor: SymbolDescriptor = { ticker };
+  const descriptor: DescribedSymbol = { ticker };
   const description = row['description'];
   if (typeof description === 'string' && description !== '') descriptor.description = description;
   const type = symbolTabTypeOf(row['type']);
   if (type !== undefined) descriptor.type = type;
+  const structuredBase = row['base'];
+  if (typeof structuredBase === 'string' && structuredBase.trim() !== '') (descriptor as { base?: string }).base = structuredBase.trim();
+  const structuredQuote = row['quote'];
+  if (typeof structuredQuote === 'string' && structuredQuote.trim() !== '') (descriptor as { quote?: string }).quote = structuredQuote.trim();
   const mintick = row['mintick'];
 
   const prefix = providerNameOf(venueId);
@@ -544,7 +562,7 @@ function symbolInfoOf(
  * 模板过 wire（`/sources`），所以它是字符串而不是函数：`{ticker}` / `{base}`
  * 两个占位符，未知占位符原样保留。没有模板 → undefined（首字母兜底，不制造 404）。
  */
-function renderSymbolIcon(template: string, symbol: SymbolDescriptor): string | undefined {
+function renderSymbolIcon(template: string, symbol: DescribedSymbol): string | undefined {
   const ticker = symbol.ticker.trim();
   if (ticker === '') return undefined;
   const base = baseAssetOf(symbol).trim();
