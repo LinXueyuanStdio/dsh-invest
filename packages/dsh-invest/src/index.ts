@@ -4826,10 +4826,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       bars: async (target, workspace) => {
         const scope = workspace === undefined ? { kind: 'global' as const } : { kind: 'workspace' as const, workspace };
         /*
-         * `TickerTarget` 已经带 venue/ticker/family；链路上唯一缺的是市场键（它
-         * 不进 instrumentId 也能从 target 的 venue 表问到）。不再拆 instrumentId。
+         * 聚合器已经把市场键放进 target（显式 market 优先，缺省才问 venue 表）；
+         * 这里只用结构字段，不再从 ticker 形状反推。
          */
-        const market = investRuntime.venueObjects().find((one) => one.id === target.venue)?.marketOf?.(target.ticker);
+        const market = target.market
+          ?? investRuntime.venueObjects().find((one) => one.id === target.venue)?.marketOf?.(target.ticker);
         let quote;
         try {
           quote = (await barQuotes.quote({

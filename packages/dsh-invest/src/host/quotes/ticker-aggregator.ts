@@ -127,6 +127,9 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
           let settled = false;
           let subscription: { stop(): void } | undefined;
           let timer: ReturnType<typeof setTimeout> | undefined;
+          const market = target.market ?? options.marketOf?.(target.venue, target.ticker);
+          // 兜底也吃结构化市场：消费方不必再从 ticker 形状反推。
+          const barsTarget: TickerTarget = market === undefined ? target : { ...target, market };
           const finish = (row: QuoteRow | undefined): void => {
             if (settled) return;
             settled = true;
@@ -146,13 +149,12 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
               resolve();
               return;
             }
-            void options.bars(target, readOptions.workspace).then(
+            void options.bars(barsTarget, readOptions.workspace).then(
               (row) => { if (row === undefined) missing.push(id); else rows.push(row); resolve(); },
               () => { missing.push(id); resolve(); },
             );
           };
           timer = setTimeout(fallback, timeoutMs);
-          const market = target.market ?? options.marketOf?.(target.venue, target.ticker);
           const parsed = market === undefined ? undefined : marketOfKey(market);
           void options.hub.subscribe(
             target.venue,
