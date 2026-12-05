@@ -53,7 +53,7 @@ export const DICT_EN = {
   'status.error': 'Error',
   'status.retrying': 'Retrying',
   'disabled.failures': 'Disabled after {count} failures',
-  'disabled.handlerMissing': 'Handler is retired or not registered',
+  'disabled.handlerMissing': 'Handler is not registered',
   'disabled.invalidTiming': 'Timing rule cannot advance',
   'disabled.workspace': 'Workspace is gone',
 

@@ -61,8 +61,8 @@ function input(overrides: Partial<CreateScheduleInput> = {}): CreateScheduleInpu
 describe('domain 声明', () => {
   it('名字/版本/三张表符合宿主规则', () => {
     expect(scheduleDomain.name).toBe('dsh_invest_schedule');
-    expect(scheduleDomain.version).toBe(2);
-    expect((scheduleDomain as unknown as { compatibleVersions?: readonly number[] }).compatibleVersions).toEqual([1]);
+    expect(scheduleDomain.version).toBe(1);
+    expect((scheduleDomain as unknown as { compatibleVersions?: readonly number[] }).compatibleVersions).toBeUndefined();
     expect(Object.keys(scheduleDomain.tables).sort()).toEqual(['hits', 'runs', 'tasks']);
   });
 });
@@ -372,7 +372,7 @@ describe('ScheduleService：兼容 handler 与 sweep', () => {
     await service.dispose();
   });
 
-  it('旧任务里的退役 handler 在 start 时标 handler-missing', async () => {
+  it('旧任务里的退役 handler 在 start 时连同 runs/hits 删除', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const domain = new FakeDomain();
     const service = new ScheduleService({
@@ -387,10 +387,21 @@ describe('ScheduleService：兼容 handler 与 sweep', () => {
       timing: CRON, scheduledAt: '2026-11-29T00:00:00.000Z', status: 'active', failures: 0,
       createdAt: '2026-11-29T00:00:00.000Z', updatedAt: '2026-11-29T00:00:00.000Z',
     });
+    await domain.tables.runs.put('run-old', {
+      id: 'run-old', taskId: 'task-old', trigger: 'schedule',
+      occurrenceAt: '2026-11-29T00:00:00.000Z', startedAt: '2026-11-29T00:00:00.000Z',
+      finishedAt: '2026-11-29T00:00:00.100Z', ok: true, durationMs: 100,
+    });
+    await domain.tables.hits.put('hit-old', {
+      id: 'hit-old', taskId: 'task-old', occurrenceKey: 'x:1', source: 'x',
+      candidateId: '1', at: '2026-11-29T00:00:00.000Z', title: '旧命中',
+      verdict: 'keyword', delivery: 'inbox', createdAt: '2026-11-29T00:00:00.100Z',
+    });
     service.start();
     await flush();
-    expect(service.view('task-old')?.status).toBe('disabled');
-    expect(service.view('task-old')?.disabledReason).toBe('handler-missing');
+    expect(service.view('task-old')).toBeUndefined();
+    expect(domain.tables.runs.get('run-old')).toBeUndefined();
+    expect(domain.tables.hits.get('hit-old')).toBeUndefined();
     await service.dispose();
   });
 

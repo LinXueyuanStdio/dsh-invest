@@ -109,8 +109,8 @@ export function apply(ctx: Ctx): void {
 ```
 
 创建任务前服务会校验 handler 已注册。内置只剩 `event-alert`；旧任务的
-`executor.tick` / `market.alert` / `review.judge` / `event.remind` 按退役处理：
-不注册、不改写，启动时标成 `disabledReason: 'handler-missing'`，界面显示「已退役」。
+`executor.tick` / `market.alert` / `review.judge` / `event.remind` 没有等价实现，
+完全迁移时在启动阶段连同 runs/hits 一起删除。
 
 ## 事件提醒
 
@@ -141,7 +141,7 @@ ctx.investEventSources.register({
 
 ## 存储
 
-`defineDomain({ name: 'dsh_invest_schedule', version: 2, compatibleVersions: [1], layout: 'per-record' })`，三张表：
+`defineDomain({ name: 'dsh_invest_schedule', version: 1, layout: 'per-record' })`，三张表：
 
 | 表 | 内容 |
 |---|---|

@@ -340,7 +340,7 @@
         <p>
           domain 名 <code>dsh_invest_schedule</code>（宿主 <code>UNIT_NAME_RE</code> 是
           <code>^[a-z][a-z0-9_]*$</code>，不能用连字符；包名仍是 <code>dsh-invest-schedule</code>）。
-          <code>version: 2</code>（<code>compatibleVersions: [1]</code>），<code>layout: 'per-record'</code>，三张表：
+          <code>version: 1</code>，<code>layout: 'per-record'</code>，三张表：
           <code>tasks</code> / <code>runs</code> / <code>hits</code>。tasks 与 runs 的形状没有变。
         </p>
         <pre><code><span class="c">// tasks 表：key = task.id</span>
@@ -681,8 +681,8 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
                   <span class="s">下次 今天 12:00 · event-alert</span><span class="s">2 次失败</span>
                 </div>
                 <div class="demo-row">
-                  <span class="t">竞价异动（旧任务）</span><span class="badge bad">已停用</span>
-                  <span class="s">处理器已退役 · market.alert</span><span class="s">3 小时前</span>
+                  <span class="t">自选异动</span><span class="badge bad">已停用</span>
+                  <span class="s">连续失败 5 次 · event-alert</span><span class="s">3 小时前</span>
                 </div>
               </div>
               <div class="demo-switch on">
@@ -784,8 +784,8 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
         <h2><span class="num">08</span>验证与开放问题</h2>
         <h3>包内验证（只跑本包）</h3>
         <ul>
-          <li><b>domain 形状：</b>名字 / 版本 2 / 三张表（tasks、runs、hits）与
-            <code>compatibleVersions: [1]</code>；zod 拒绝缺字段、坏 timing、坏时间戳。</li>
+          <li><b>domain 形状：</b>名字 / 版本 1 / 三张表（tasks、runs、hits），
+            没有 <code>compatibleVersions</code>；zod 拒绝缺字段、坏 timing、坏时间戳。</li>
           <li><b>recurrence：</b>cron 显式时区、rrule 两行；<code>nextAfter</code> 严格递增；无未来时点。</li>
           <li><b>服务：</b>CAS 冲突、等价编辑不挪点、补跑只一次、单实例、超时、失败退避到 disabled、
             工作区消失标 disabled 不删除。</li>
@@ -801,7 +801,7 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
             <code>delivery: 'host'</code> 去建真实宿主任务。</li>
           <li>处理器清单由宿主侧注册表决定；内置只剩 <code>event-alert</code>，其余由插件注册。
             旧任务的 <code>executor.tick</code> / <code>market.alert</code> / <code>review.judge</code> /
-            <code>event.remind</code> 按退役处理，列表显示“处理器已退役或未注册”。</li>
+            <code>event.remind</code> 没有等价实现，完全迁移时在启动阶段连同 runs/hits 删除。</li>
           <li>要不要支持一次性 <code>at</code>？当前只做 cron/rrule；事件提醒用 rrule <code>COUNT=1</code>
             表达，语义相同且不增加第三种时间类型。</li>
           <li>运行记录裁剪策略（每任务 50 条）是本地常量；若宿主提供统一的保留配置，再提升为配置项。</li>

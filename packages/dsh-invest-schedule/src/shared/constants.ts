@@ -25,8 +25,8 @@ export const SCHEDULE_NAMESPACE = 'dsh-invest-schedule';
 /** 宿主路由前缀。 */
 export const SCHEDULE_ROUTE_PREFIX = '/dsh-invest-schedule';
 
-/** 任务记录与运行记录的当前 domain 版本。v2 新增 hits 表；v1 可读。 */
-export const SCHEDULE_DOMAIN_VERSION = 2;
+/** domain 版本。tasks/runs 形状没变，hits 是新增表；不引入 v2 / 兼容声明。 */
+export const SCHEDULE_DOMAIN_VERSION = 1;
 
 /** 一个处理器名与它的展示信息。 */
 export interface ScheduleHandlerInfo {
@@ -41,17 +41,6 @@ export interface ScheduleHandlerInfo {
  */
 export const BUILTIN_HANDLERS: readonly ScheduleHandlerInfo[] = Object.freeze([
   { id: 'event-alert', label: 'Event alert' },
-]);
-
-/**
- * 已退役的处理器 id。不注册、不改写成别的处理器；旧任务在启动时标成
- * `disabledReason: 'handler-missing'`，界面显示「处理器已退役」。
- */
-export const RETIRED_HANDLERS: readonly string[] = Object.freeze([
-  'executor.tick',
-  'market.alert',
-  'review.judge',
-  'event.remind',
 ]);
 
 /** 归一化任务为视图。 */

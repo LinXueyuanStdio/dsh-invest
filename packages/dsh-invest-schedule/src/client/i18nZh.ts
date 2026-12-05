@@ -50,7 +50,7 @@ export const DICT_ZH = {
   'status.error': '异常',
   'status.retrying': '重试中',
   'disabled.failures': '连续失败 {count} 次后停用',
-  'disabled.handlerMissing': '处理器已退役或未注册',
+  'disabled.handlerMissing': '处理器未注册',
   'disabled.invalidTiming': '时间规则无法推进',
   'disabled.workspace': '工作区已不存在',
 

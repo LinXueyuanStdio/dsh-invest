@@ -10,8 +10,8 @@
  * 宿主 domain 层不提供跨表事务,全序是它能给的最强保证。
  *
  * 版本只增不改:当前 schema 必须能解码所有已存行;新增字段必须是 optional 并在读取时
- * 归一化。v2 只**新增** `hits` 表,tasks/runs 形状不动,所以 `compatibleVersions: [1]`
- * 让 v1 的库原地可读。
+ * 归一化。`hits` 是纯新增表,tasks/runs 形状不动,所以版本仍是 1 —— 没有 v2,也没有
+ * `compatibleVersions`:旧库原地打开,新表为空。
  *
  * @module dsh-invest-schedule/host/domain
  */
@@ -31,7 +31,6 @@ import { eventHitSchema, type EventHit } from '../shared/event-alert.ts';
 export const scheduleDomain = defineDomain({
   name: SCHEDULE_DOMAIN_NAME,
   version: SCHEDULE_DOMAIN_VERSION,
-  compatibleVersions: [1],
   layout: 'per-record',
   tables: {
     tasks: domainTable<string, ScheduleTask>(taskSchema),
