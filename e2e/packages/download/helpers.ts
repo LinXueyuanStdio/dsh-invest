@@ -81,10 +81,25 @@ export async function lakeJson(_page: Page, path: string): Promise<Record<string
   const url = new URL(path, base);
   const token = new URL(base).searchParams.get('token');
   if (token !== null) url.searchParams.set('token', token);
-  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`GET ${path} 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
-  return JSON.parse(text) as Record<string, unknown>;
+  /*
+   * 本机宿主偶尔会把复用的 keep-alive 连接关掉（轮询 /progress 时读到 ECONNRESET），
+   * 一次瞬时错误不该让整条矩阵重跑；同一条幂等 GET 重试两次就够。
+   */
+  let last: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      const text = await response.text();
+      if (!response.ok) throw new Error(`GET ${path} 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch (error) {
+      last = error;
+      const code = (error as { cause?: { code?: string } }).cause?.code ?? '';
+      if (attempt === 2 || !['ECONNRESET', 'ECONNREFUSED', 'EPIPE'].includes(code)) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, 250); });
+    }
+  }
+  throw last;
 }
 
 /** 账号可用的执行器行（管理页按市场一行；同一市场多个执行器会有多行）。 */

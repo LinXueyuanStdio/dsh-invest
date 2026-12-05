@@ -462,7 +462,9 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
       let seriesDone = 0;
       for (const symbol of intent.selector.symbols) {
         for (const kind of intent.kinds) {
+          if (!market.kinds.includes(kind)) continue;
           for (const tf of intent.tfs) {
+            if (!market.timeframes.includes(tf)) continue;
             const key = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
             let from: number;
             let to: number;
