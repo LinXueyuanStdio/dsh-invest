@@ -54,6 +54,24 @@ it('mounts the composer over the scroll stage and keeps the footer after it', ()
   shell.unmount();
 });
 
+it('gives the records search and filters a touchable narrow layout', () => {
+  const coarseStart = SESSION_UI_CSS.indexOf('@media (pointer: coarse)');
+  const coarseEnd = SESSION_UI_CSS.indexOf('@media (prefers-reduced-motion', coarseStart);
+  expect(coarseStart).toBeGreaterThan(-1);
+  const coarse = SESSION_UI_CSS.slice(coarseStart, coarseEnd === -1 ? undefined : coarseEnd);
+  expect(coarse).toContain('.dsh-invest-executor-session-record-search { height: 40px;');
+  expect(coarse).toContain('.dsh-invest-executor-session-record-search input { font-size: 16px; }');
+  expect(coarse).toContain('.dsh-invest-executor-session-filter { height: 40px;');
+  expect(coarse).toContain('.dsh-invest-executor-session-filter-option {');
+  expect(coarse).toContain('min-height: 44px;');
+  // 窄栏（非触屏侧栏）也不该再回到 26px 的桌面尺寸。
+  const narrowStart = SESSION_UI_CSS.indexOf('.dsh-invest-executor-session-record-search {\n    flex: 1 1 100%;');
+  expect(narrowStart).toBeGreaterThan(-1);
+  const narrow = SESSION_UI_CSS.slice(narrowStart, SESSION_UI_CSS.indexOf('.dsh-invest-executor-session-record-status', narrowStart));
+  expect(narrow).toContain('height: 32px;');
+  expect(narrow).toContain('.dsh-invest-executor-session-filter {');
+});
+
 it('scopes every selector, uses container queries, and injects once', () => {
   const scoped = SESSION_UI_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
   for (const selector of scoped.matchAll(/(^|\})\s*([^@{}][^{}]*)\{/g)) {
