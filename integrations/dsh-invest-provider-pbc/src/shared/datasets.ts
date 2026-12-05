@@ -72,3 +72,36 @@ export interface SocialFinancingPayload {
   /** 按月份升序；未发布月份已被丢掉。 */
   readonly rows: readonly SocialFinancingRow[];
 }
+
+/**
+ * 货币供应量（M2 / M1 / M0，最新一期）。
+ *
+ * 2026 年的「统计数据」年份页里**没有货币供应量栏目**（货币统计概览挂的是国际储备与
+ * 外币流动性模板）；M2 只在《金融统计数据报告》这份月度新闻稿的正文里，所以这里走
+ * 「新闻发布」列表 → 文章页，而不是 xls 附件。
+ */
+export const MONEY_SUPPLY_DATASET = 'pbc:money-supply';
+
+/** 「新闻发布」列表页；最新一期《金融统计数据报告》在这一页。 */
+export const PBC_NEWS_INDEX = 'https://www.pbc.gov.cn/goutongjiaoliu/113456/113469/index.html';
+
+/** 文章标题的判据。 */
+export const MONEY_REPORT_TITLE = /(\d{4})年(\d{1,2})月金融统计数据报告/u;
+
+/** 最新一期货币供应量；余额单位是**万亿元**。 */
+export interface MoneySupplyPayload {
+  /** 统计月份 `YYYY-MM`（发布月通常是次月）。 */
+  readonly period: string;
+  /** 广义货币 M2 余额（万亿元）。 */
+  readonly m2BalanceWanYi: number;
+  /** M2 同比（%），下降为负。 */
+  readonly m2YoyPct: number;
+  /** 狭义货币 M1 余额（万亿元）。 */
+  readonly m1BalanceWanYi: number;
+  readonly m1YoyPct: number;
+  /** 流通中货币 M0 余额（万亿元）。 */
+  readonly m0BalanceWanYi: number;
+  readonly m0YoyPct: number;
+  /** 文章地址，界面标注来源用。 */
+  readonly sourceUrl: string;
+}

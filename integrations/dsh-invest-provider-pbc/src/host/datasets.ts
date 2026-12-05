@@ -15,13 +15,17 @@ import {
   CACHE_TTL_MS,
   FIRST_SUPPORTED_YEAR,
   MIN_INTERVAL_MS,
+  MONEY_REPORT_TITLE,
+  MONEY_SUPPLY_DATASET,
   PBC_BASE,
+  PBC_NEWS_INDEX,
   PBC_STATS_INDEX,
   SOCIAL_FINANCING_DATASET,
   USER_AGENT,
+  type MoneySupplyPayload,
   type SocialFinancingPayload,
 } from '../shared/datasets.ts';
-import { PbcError, parseSocialFinancing } from './parse.ts';
+import { PbcError, parseMoneySupply, parseSocialFinancing } from './parse.ts';
 
 /** 出站面只用到 fetchJson。 */
 type Port = Pick<EgressPort, 'fetchJson'>;
@@ -223,5 +227,33 @@ export function pbcDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
     },
   };
 
-  return [socialFinancing];
+  const moneySupply: DatasetProvider = {
+    id: MONEY_SUPPLY_DATASET,
+    title: { zh: '货币供应量', en: 'Money supply' },
+    description: {
+      zh: '人民银行最新一期《金融统计数据报告》里的 M2 / M1 / M0 余额（万亿元）与同比（无参数，只读最新一期）',
+      en: "M2/M1/M0 balances (trillion CNY) and YoY growth from the latest PBC financial statistics release",
+    },
+    minIntervalMs: MIN_INTERVAL_MS,
+    cacheTtlMs: CACHE_TTL_MS,
+    async read(ctx) {
+      const port = portOf(ctx.port);
+      const listHtml = textOf(await fetchBytes(port, PBC_NEWS_INDEX, '人民银行新闻发布列表'));
+      let href: string | undefined;
+      for (const anchor of anchorsOf(listHtml)) {
+        if (MONEY_REPORT_TITLE.test(anchor.text)) {
+          href = anchor.href;
+          break;
+        }
+      }
+      if (href === undefined) {
+        throw new PbcError('not-covered', '人民银行「新闻发布」首页里没有《金融统计数据报告》（尚未发布或已翻页）。');
+      }
+      const sourceUrl = absolute(href);
+      const article = textOf(await fetchBytes(port, sourceUrl, '人民银行金融统计数据报告'));
+      return parseMoneySupply(article, sourceUrl) satisfies MoneySupplyPayload;
+    },
+  };
+
+  return [socialFinancing, moneySupply];
 }

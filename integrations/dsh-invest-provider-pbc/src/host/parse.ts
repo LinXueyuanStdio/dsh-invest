@@ -8,7 +8,7 @@
  */
 
 import * as XLSX from 'xlsx';
-import type { SocialFinancingRow } from '../shared/datasets.ts';
+import type { MoneySupplyPayload, SocialFinancingRow } from '../shared/datasets.ts';
 
 /** 数据面错误码（核心按 `code` 折成客户端错误码）。 */
 export class PbcError extends Error {
@@ -152,4 +152,58 @@ export function parseSocialFinancing(bytes: Uint8Array, year: number): SocialFin
   }
   out.sort((left, right) => left.month.localeCompare(right.month));
   return out;
+}
+
+
+/** 新闻稿正文里的一个「余额 + 同比」口径。 */
+const MONEY_BALANCE = (name: string) =>
+  new RegExp(`${name}余额([\\d.]+)万亿元，同比(增长|下降)([\\d.]+)%`, 'u');
+
+/**
+ * 从《金融统计数据报告》正文里取 M2 / M1 / M0。
+ *
+ * 正文的写法是固定句式：`广义货币(M2)余额359.06万亿元，同比增长7.1%`。三个口径缺一个
+ * 就抛 —— 折成 null 会让调用方以为这一期没发布货币供应量。
+ * @param html - 文章页。
+ * @param sourceUrl - 文章地址（进载荷）。
+ * @returns 最新一期。
+ * @throws PbcError `upstream-error` 当正文为空或三个口径读不全。
+ */
+export function parseMoneySupply(html: string, sourceUrl: string): MoneySupplyPayload {
+  const text = html
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, '');
+  if (text === '') throw new PbcError('upstream-error', '人民银行金融统计数据报告正文为空。');
+
+  const period = /(\d{4})年(\d{1,2})月金融统计数据报告/u.exec(text);
+  if (period === null) {
+    throw new PbcError('upstream-error', '人民银行金融统计数据报告里读不到「YYYY年M月」。');
+  }
+
+  const read = (name: string): { readonly balance: number; readonly yoy: number } => {
+    const match = MONEY_BALANCE(name).exec(text);
+    const balance = match?.[1] === undefined ? undefined : Number(match[1]);
+    const yoy = match?.[3] === undefined ? undefined : Number(match[3]);
+    if (match === null || balance === undefined || !Number.isFinite(balance)
+      || yoy === undefined || !Number.isFinite(yoy)) {
+      throw new PbcError('upstream-error', `人民银行金融统计数据报告里读不到${name}的余额或同比，版式可能变了。`);
+    }
+    return { balance, yoy: match[2] === '下降' ? -yoy : yoy };
+  };
+
+  const m2 = read('广义货币\\(M2\\)');
+  const m1 = read('狭义货币\\(M1\\)');
+  const m0 = read('流通中货币\\(M0\\)');
+  return {
+    period: `${period[1]}-${period[2]!.padStart(2, '0')}`,
+    m2BalanceWanYi: m2.balance,
+    m2YoyPct: m2.yoy,
+    m1BalanceWanYi: m1.balance,
+    m1YoyPct: m1.yoy,
+    m0BalanceWanYi: m0.balance,
+    m0YoyPct: m0.yoy,
+    sourceUrl,
+  };
 }
