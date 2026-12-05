@@ -40,7 +40,7 @@ await build({
   format: 'cjs',
   platform: 'browser',
   target: ['es2022'],
-  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
+  external: [...CLIENT_EXTERNAL, 'dsh-invest/client'],
   mainFields: ['browser', 'module', 'main'],
   sourcemap: true,
   charset: 'utf8',

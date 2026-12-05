@@ -99,7 +99,7 @@ await build({
   platform: 'browser',
   target: ['es2022'],
   jsx: 'automatic',
-  external: [...CLIENT_EXTERNAL, 'dsh-invest', 'dsh-invest-home'],
+  external: [...CLIENT_EXTERNAL, 'dsh-invest/client', 'dsh-invest-home/client'],
   mainFields: ['browser', 'module', 'main'],
   sourcemap: true,
   charset: 'utf8',

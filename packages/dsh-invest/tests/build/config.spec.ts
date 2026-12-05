@@ -83,15 +83,66 @@ describe('CLIENT_EXTERNAL', () => {
     }
   });
 
-  it('pine 的 client external 在共享列表之后**追加** dsh-invest', () => {
+  it('pine 的 client external 在共享列表之后**追加** dsh-invest/client', () => {
     /*
-     * 这条是防「漏掉 'dsh-invest'」的**配置级**判据:漏了它 esbuild 会把核心浏览器半
+     * 这条是防「漏掉核心公共件」的**配置级**判据:漏了它 esbuild 会把核心浏览器半
      * 内联进来,而产物里所有 `dsh-invest/client` 说明符都会消失 —— 只查产物说明符的
      * 闸门查不出来。核心与 pinets 的 host external 也在这里钉住。
+     *
+     * 只能写 `/client` 子路径:包名 `dsh-invest` 在 esbuild 里连子路径一起外部化,
+     * 会把没有模块行的 `dsh-invest/identity` 留成运行期 require(浏览器里必抛)。
      */
-    expect(pineConfig.CLIENT_BUILD.external).toEqual([...config.CLIENT_EXTERNAL, 'dsh-invest']);
-    expect(pineConfig.CLIENT_BUILD.external).toContain('dsh-invest');
+    expect(pineConfig.CLIENT_BUILD.external).toEqual([...config.CLIENT_EXTERNAL, 'dsh-invest/client']);
+    expect(pineConfig.CLIENT_BUILD.external).toContain('dsh-invest/client');
+    expect(pineConfig.CLIENT_BUILD.external).not.toContain('dsh-invest');
     expect(pineConfig.HOST_BUILD.external).toEqual(['dsh-invest', 'pinets']);
+  });
+});
+
+describe('浏览器半的 externals', () => {
+  /**
+   * 所有 client 构建里 `external` 那一行的文本。
+   *
+   * 判据是**包名不能整个外部化**:esbuild 的 `dsh-invest` external 连
+   * `dsh-invest/identity` 一起外部化,而宿主客户端模块表只登记 `./client` 一个 id。
+   * 2026-12-06 的线上表现就是东财七张卡片全显示「卡片组件未加载」。
+   */
+  async function clientExternalLines(): Promise<Array<{ file: string; line: string }>> {
+    const { readdir } = await import('node:fs/promises');
+    const repo = new URL('../../../../', import.meta.url);
+    const roots = [new URL('integrations/', repo), new URL('packages/', repo)];
+    const found: Array<{ file: string; line: string }> = [];
+    for (const root of roots) {
+      for (const entry of await readdir(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const dir = new URL(`${entry.name}/scripts/`, root);
+        let files: string[];
+        try {
+          files = await readdir(dir);
+        } catch {
+          continue;
+        }
+        for (const name of files) {
+          if (name !== 'build.mjs' && name !== 'build-config.mjs') continue;
+          const text = await readFile(new URL(name, dir), 'utf8');
+          for (const line of text.split('\n')) {
+            if (line.includes('external:') && line.includes('CLIENT_EXTERNAL')) {
+              found.push({ file: new URL(name, dir).pathname, line: line.trim() });
+            }
+          }
+        }
+      }
+    }
+    return found;
+  }
+
+  it('client external 只写 /client 子路径,不写包名本身', async () => {
+    const lines = await clientExternalLines();
+    expect(lines.length).toBeGreaterThan(0);
+    for (const { file, line } of lines) {
+      expect(line, file).not.toMatch(/['"]dsh-invest(?:-home)?['"]/);
+      expect(line, file).not.toContain("'dsh-invest/identity'");
+    }
   });
 });
 

@@ -121,9 +121,14 @@ export async function verifyArtifacts() {
       problems.push(`lib/client.js 的 banner id 与包名(${pkg.name})不一致 —— Desktop 会拒绝加载。`);
     }
     if (!clientJs.includes(CLIENT_FOOTER.trim())) problems.push('lib/client.js 缺少收尾的 factory footer。');
-    // 与 index.js 同一条例外：`ok/v` 解析器是无状态纯函数，浏览器半也值导入它。
-    if (DEP_IMPORT.test(clientJs.replaceAll('dsh-invest/identity', ''))) {
-      problems.push('lib/client.js 运行期 import 了核心/首页 —— 只允许 import type（例外：dsh-invest/identity）。');
+    /*
+     * 浏览器半一条例外也没有。`dsh-invest/identity` 虽然是纯函数，但宿主客户端模块表
+     * 只登记每个包的 `./client` 一个 id —— `dsh-invest/identity` 在浏览器里没有行可查，
+     * 运行期 require 必然抛错并让整份卡片组件不注册。它必须被打进产物（external 里
+     * 只写 `dsh-invest/client`，包名不要再写）。
+     */
+    if (DEP_IMPORT.test(clientJs)) {
+      problems.push('lib/client.js 运行期 import 了核心/首页 —— 只允许 import type；dsh-invest/identity 必须打包进来。');
     }
     for (const marker of CLIENT_MARKERS) {
       if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有稳定名字「${marker}」`);
