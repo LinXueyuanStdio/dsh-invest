@@ -9,6 +9,7 @@
  */
 
 import type { OrderIntent, PaperBar, PaperInstrument } from 'dsh-invest';
+import { parseInstrument } from 'dsh-invest/identity';
 
 /**
  * `BINANCE:BTCUSDT` → venue 段；没有段时 undefined。
@@ -19,11 +20,10 @@ import type { OrderIntent, PaperBar, PaperInstrument } from 'dsh-invest';
  * @returns 小写 venue（聚合器的 `.` 命名空间取第一段）；不是 venue 前缀时 undefined。
  */
 export function paperVenueOf(instrumentId: string): string | undefined {
-  const at = instrumentId.indexOf(':');
-  if (at <= 0) return undefined;
-  const head = instrumentId.slice(0, at);
-  if (!/^[A-Za-z0-9_.-]+$/.test(head)) return undefined;
-  return head.toLowerCase().split('.')[0];
+  const parsed = parseInstrument(instrumentId);
+  if (parsed === undefined) return undefined;
+  // 聚合器的 `.` 命名空间取第一段（`ccxt.coinbase` → `ccxt`）。
+  return parsed.venue.split('.')[0];
 }
 
 /** 内部 `BTCUSDT` → 界面/台账的 `BTC/USDT`；与线上快照同一写法。 */
