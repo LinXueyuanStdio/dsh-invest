@@ -212,18 +212,28 @@ export function marketOfTicker(ticker: string): MarketKey {
 }
 
 /**
- * 一次读的市场：先看 family/contract（核心反投影时按匹配到的市场填），
- * 再由 ticker 纠正 —— 两者冲突时以 ticker 的市场键/形状为准。
+ * 一次读的市场。优先级：ticker 里显式声明的市场键 > 结构化 `family`/`contract` >
+ * 旧符号形状。
+ *
+ * 形状兜底放在最后：结构化字段是调用方对「这次要读哪个市场」的声明，一个手写的
+ * 符号不该把它顶掉。旧写法（`BTCUSDT_PERP`、`BTC/USD:BTC`，没有市场键、family
+ * 只是缺省的 spot）仍能靠形状读出来，那是迁移期唯一的例外。
  */
 export function marketOfSeries(series: {
   readonly family: string;
-  readonly contract?: { readonly margin?: string };
+  readonly contract?: { readonly margin?: string; readonly settle?: string };
   readonly symbol: string;
 }): MarketKey {
-  const byTicker = marketOfTicker(series.symbol);
-  if (byTicker !== SPOT_MARKET) return byTicker;
-  if (series.contract?.margin === 'inverse') return INVERSE_MARKET;
-  return series.family === 'perp' ? LINEAR_MARKET : SPOT_MARKET;
+  const text = withoutVenue(series.symbol);
+  const byKey = splitTicker(text).market;
+  if (byKey !== undefined) return byKey;
+  if (series.family === 'perp') {
+    return series.contract?.margin === 'inverse' ? INVERSE_MARKET : LINEAR_MARKET;
+  }
+  if (series.family !== 'spot' && series.family !== '') return SPOT_MARKET;
+  if (isInverseTicker(text)) return INVERSE_MARKET;
+  if (isPerpTicker(text)) return LINEAR_MARKET;
+  return SPOT_MARKET;
 }
 
 /** DAPI 的原生合约符号（已经带 `_PERP` / `_YYMMDD` 时原样保留）。 */

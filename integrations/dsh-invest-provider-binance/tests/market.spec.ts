@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  INVERSE_MARKET,
+  LINEAR_MARKET,
+  SPOT_MARKET,
   binanceCoinmInstrument,
   binanceCoinmSymbol,
+  marketOfSeries,
   tradingInstrumentOf,
 } from '../src/shared/market.ts';
 
@@ -56,5 +60,30 @@ describe('binanceCoinmSymbol / binanceCoinmInstrument', () => {
   it('认不出的符号不编造 base/quote', () => {
     expect(binanceCoinmInstrument('WEIRD')).toBe('WEIRD');
     expect(binanceCoinmSymbol('')).toBe('');
+  });
+});
+
+describe('marketOfSeries', () => {
+  /*
+   * 结构化 family/contract 是调用方对「这次读哪个市场」的声明，ticker 形状不能顶掉
+   * 它：现货与 USDⓈ-M 用同一个 `BTCUSDT`，按形状只会永远读成现货。
+   */
+  it('结构化 family/contract 优先于 ticker 形状', () => {
+    expect(marketOfSeries({ family: 'perp', contract: { margin: 'linear' }, symbol: 'BTCUSDT' }))
+      .toBe(LINEAR_MARKET);
+    expect(marketOfSeries({ family: 'perp', contract: { margin: 'inverse' }, symbol: 'BTCUSDT' }))
+      .toBe(INVERSE_MARKET);
+    expect(marketOfSeries({ family: 'spot', symbol: 'BTCUSDT' })).toBe(SPOT_MARKET);
+  });
+
+  it('ticker 里的显式市场键最优先', () => {
+    expect(marketOfSeries({ family: 'spot', symbol: 'linear-usdt:BTCUSDT' })).toBe(LINEAR_MARKET);
+    expect(marketOfSeries({ family: 'spot', symbol: 'inverse-btc:BTC/USD:BTC' })).toBe(INVERSE_MARKET);
+  });
+
+  it('旧写法（无市场键、family 缺省 spot）才按形状兜底', () => {
+    expect(marketOfSeries({ family: 'spot', symbol: 'BTCUSD_PERP' })).toBe(INVERSE_MARKET);
+    expect(marketOfSeries({ family: 'spot', symbol: 'BTC/USD:BTC' })).toBe(INVERSE_MARKET);
+    expect(marketOfSeries({ family: 'spot', symbol: 'BTC/USDT:USDT' })).toBe(LINEAR_MARKET);
   });
 });
