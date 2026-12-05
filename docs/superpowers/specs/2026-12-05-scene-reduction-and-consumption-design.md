@@ -105,12 +105,12 @@ node scripts/…   # 脚本见本节末尾（一次性，未入库）
 |---|---|---|---|---|
 | 1 | `instrument:index-constituents` | `{ index, date?, rows:[{code,name,exchange?,weightPercent?}] }` | `eastmoney:index-constituents`、`cnindex:csi-constituents`、`cnindex:cni-constituents`、`sina:index-constituents`、`lixinger:index-constituents`、`fmp:index-constituents`、`finnhub:index-constituents` | 详情页成分股 tab（替换 §2.1 的 5 源手写回退） |
 | 2 | `instrument:etf-holdings` | `{ etf, date?, rows:[{code,name,weightPercent?}] }` | `eastmoney:etf-holdings`、`fmp:etf-holdings`、`finnhub:etf-holdings` | 详情页 ETF 持仓 tab |
-| 3 | `instrument:financials` | `{ market, ticker, periods:[{period, revenue?, netProfit?, roe?}] }` | `lixinger:company-financials`、`tushare:financials`、`finnhub:financials`、`sec:xbrl` | 详情页财务 tab |
-| 4 | `instrument:dividend` | `{ market, ticker, rows:[{date, cashPerShare?, plan?}] }` | `tushare:dividend`、`lixinger:company-dividend` | 详情页分红 tab |
+| 3 | `instrument:financials` | `{ ticker, rows:[{period, revenue?, netProfit?, roePercent?, eps?}] }` | `lixinger:company-financials`（原样）、`tushare:financials`（`adapt` 利润表）；finnhub/sec 未接 | 详情页财务（**已落** 2026-12-05） |
+| 4 | `instrument:dividend` | `{ ticker, rows:[{date, exDate?, dividendPerShare?, content?}] }` | `lixinger:company-dividend`（原样）、`tushare:dividend`（`adapt`） | 详情页分红（**已落** 2026-12-05） |
 | 5 | `instrument:shareholder-count` | `{ market, ticker, rows:[{date, holders, changePct?}] }` | `tushare:holder-number`、`eastmoney:stock-ownership` | 详情页股东 tab（新增） |
 | 6 | `instrument:pledge` | `{ market, ticker, rows:[{date, ratioPct}] }` | `lixinger:company-pledge`、`eastmoney:pledge` | 详情页质押段（新增） |
 | 7 | `market:a-share-lhb` | `{ date?, rows:[{ticker,name,reason?,netBuy?,amount?}] }` | `eastmoney:lhb`（原样）、`sse:dragon-tiger`（`adapt`）、`tushare:top-list`（`adapt`） | A 股 tab「龙虎榜」卡（**已落** 2026-12-05） |
-| 8 | `market:margin` | `{ date, rows:[{ticker, marginBalance, marginBuy?, shortBalance?}] }` | `sse:margin-trading`、`eastmoney:stock-ownership`（需拆面，见 §4） | A 股 tab 新增「两融」卡 |
+| 8 | `market:a-share-margin` | `{ date, rows:[{ticker, name, marginBalance, marginBuy?, shortBalance?}] }` | `sse:margin-trading`（`adapt`；深交所源接上后加进 `order`） | A 股「大盘」段「两融」卡（**已落** 2026-12-05） |
 | 9 | `market:northbound` | `{ date, markets:[{id,turnover,tradeCount?}], topActive? }` | `hkex:northbound`（官方日度）；`ths:northbound` 是分钟序列，先不绑 | A 股 tab 新增「北向」卡 |
 
 **为什么是这 9 个**：每个都满足「同一张卡 / 同一组参数 / 源可互换」；且除 1/3 外
@@ -173,8 +173,9 @@ dataset 的原始载荷映射成场景声明的形状，且只作用于这一次
 3. **A 股 tab 三张新卡 + 三个 scene**（龙虎榜 / 两融 / 北向）—— **7 已落**（2026-12-05，
    场景 + 三家绑定 + 卡片 + 模块开关）；8 需要先把 `eastmoney:stock-ownership` 拆出
    `eastmoney:margin`，9 只绑 `hkex:northbound`。
-4. **宏观仪表盘** —— 16 个孤儿里最有价值的一批；先是只读卡，不做图表。
-5. **事件日历 / 风控面板** —— 11 个孤儿；与详情页「按 ticker」形态一起设计。
+4. **`market:a-share-limit-up`**（涨停池：东财 + 同花顺，文字/数字连板联合类型）—— **已落**（2026-12-05）。
+5. **宏观仪表盘** —— 16 个孤儿里最有价值的一批；先是只读卡，不做图表。
+6. **事件日历 / 风控面板** —— 11 个孤儿；与详情页「按 ticker」形态一起设计。
 
 每一步的验收沿用 scene 自检：`GET /dsh-invest/scenes` 能看到候选、帧上有 `source`、
 `unconfigured` 时卡片隐藏、`not-covered` 不进熔断。
