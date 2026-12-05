@@ -160,7 +160,7 @@ describe('handleRouterRoute', () => {
     const quote = fakeRes();
     await handleRouterRoute({ url: '/router/quote?venue=sse&ticker=510050&market=etf' }, quote.res, {
       quote: async (q: unknown) => {
-        expect(q).toEqual({ instrument: 'sse:etf:510050' });
+        expect(q).toEqual({ venue: 'sse', ticker: '510050', market: 'etf' });
         return ok({ venue: 'sse', ticker: { ticker: '510050', price: 1 } });
       },
     } as unknown as InvestRouter);
@@ -171,7 +171,7 @@ describe('handleRouterRoute', () => {
       url: '/router/coverage?venue=eastmoney&ticker=600519&market=stock&timeframe=1d&from=1&to=2',
     }, coverage.res, {
       coverage: async (q: unknown) => {
-        expect(q).toEqual({ instrument: 'eastmoney:stock:600519', timeframe: '1d', from: 1, to: 2 });
+        expect(q).toEqual({ venue: 'eastmoney', ticker: '600519', market: 'stock', timeframe: '1d', from: 1, to: 2 });
         return ok({ complete: true, bars: 1, gaps: [] });
       },
     } as unknown as InvestRouter);

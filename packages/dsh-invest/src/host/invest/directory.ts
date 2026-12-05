@@ -97,6 +97,13 @@ export interface InvestDirectory {
    * @param instrument - `VENUE:TICKER` 或裸 ticker。
    */
   resolveQuote(instrument: string): QuoteResolution;
+  /**
+   * 结构化报价选源：venue 已定，ticker 与市场键分开给。
+   *
+   * 可选：旧测试替身没有它时 Router 回落串入口。
+   * @param ref - 身份（venue + ticker + 可选市场键）。
+   */
+  resolveQuoteRef?(ref: StructuredRef): QuoteResolution;
 }
 
 /** 从 ticker 前缀/唯一声明市场推出这次读的市场键；推不出返回 undefined。 */
@@ -216,6 +223,16 @@ export function createInvestDirectory(
     });
   };
 
+  /** 一个 venue 能不能供这只标的的报价快照；市场键显式给了就不再从 ticker 前缀猜。 */
+  const quoteVenueOf = (venue: Venue, ticker: string, market?: string): boolean => {
+    const split = market === undefined ? splitDeclaredMarket(venue, ticker) : { ticker, market };
+    if (!(venue.accepts?.(split.ticker) ?? true)) return false;
+    const caps = venue.caps as VenueCaps | undefined;
+    // 没有 caps 的旧注册项只能按 accepts 认；有 caps 的 manifest 必须由能力表回答。
+    if (caps === undefined) return true;
+    const resolved = split.market ?? marketOfRead(venue, split.ticker);
+    return resolved !== undefined && supports(caps, { kind: 'snapshot', market: resolved });
+  };
 
   return {
     list: () => sources.list(),
@@ -275,20 +292,13 @@ export function createInvestDirectory(
       const candidates = parsed === undefined
         ? allVenues()
         : allVenues().filter((venue) => venue.id === parsed.venue);
-      const match = candidates.find((venue) => {
-        /*
-         * `VENUE:linear-usdt:BTCUSDT` 的市场轴在 symbol 段里。先按该 venue 声明的
-         * 市场剥掉再问 `accepts` —— 否则多市场 venue 会拿带前缀的 ticker 去匹配，
-         * 答案永远是 false。只剥声明过的键，不猜 ccxt 的 `BTC/USDT:USDT`。
-         */
-        const split = splitDeclaredMarket(venue, parsed?.symbol ?? instrument.trim());
-        if (!(venue.accepts?.(split.ticker) ?? true)) return false;
-        const caps = venue.caps as VenueCaps | undefined;
-        // 没有 caps 的旧注册项只能按 accepts 认；有 caps 的 manifest 必须由能力表回答。
-        if (caps === undefined) return true;
-        const market = split.market ?? marketOfRead(venue, split.ticker);
-        return market !== undefined && supports(caps, { kind: 'snapshot', market });
-      });
+      const match = candidates.find((venue) => quoteVenueOf(venue, parsed?.symbol ?? instrument.trim()));
+      return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };
+    },
+
+    resolveQuoteRef(ref) {
+      const candidates = allVenues().filter((venue) => venue.id === ref.venue);
+      const match = candidates.find((venue) => quoteVenueOf(venue, ref.ticker, ref.market));
       return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };
     },
 

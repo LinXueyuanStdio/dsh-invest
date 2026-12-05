@@ -449,6 +449,16 @@ describe('router.quote', () => {
       expect(await router.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code });
     }
   });
+
+  it('结构化报价：venue/ticker/market 不拼回串', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true, ['spot']),
+      feed: quoteFeed(async () => ({ tickers: [ticker], asOf: 5 })),
+    });
+    expect(await router.quote({ venue: 'sse', ticker: 'BTCUSDT', market: 'spot' })).toEqual({
+      ok: true, data: { venue: 'sse', ticker }, asOf: 5,
+    });
+  });
 });
 
 /** 一个带 `sources`/`coverage` 的 feed 替身；bars 的调用记在 `bars` 上。 */
@@ -770,6 +780,16 @@ describe('router.coverage', () => {
       .toMatchObject({ ok: false, code: 'bad-args' });
     expect(await router.coverage({ instrument: 'nope:X', timeframe: '1d', from: 0, to: 1 }))
       .toMatchObject({ ok: false, code: 'not-covered' });
+  });
+
+  it('结构化覆盖度：venue/ticker/market 直传 feed', async () => {
+    const coverage = vi.fn(async () => ({ complete: true, bars: 1, gaps: [] }));
+    const { feed } = seriesFeed(async () => ({ bars: [BAR], asOf: 1 }), coverage as never);
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true, ['stock']), feed });
+    await router.coverage({ venue: 'sse', ticker: '600519', market: 'stock', timeframe: '1d', from: 0, to: DAY });
+    expect(coverage).toHaveBeenCalledWith({
+      venue: 'sse', ticker: '600519', market: 'stock', timeframe: 'D', from: 0, to: DAY,
+    });
   });
 });
 
