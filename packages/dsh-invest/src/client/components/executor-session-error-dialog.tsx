@@ -1,0 +1,58 @@
+/**
+ * 执行会话页的错误弹窗。
+ *
+ * 执行会话页的失败分两类，含义完全不同：
+ *  · **读不到会话** —— 页面没有内容可画，用户在等一个永远画不出来的页面；
+ *  · **动作没做成** —— 会话、持仓、票据都还在屏幕上，只是刚才那一步失败了。
+ *
+ * 两类都用宿主 `Modal`：遮罩、焦点陷阱、Esc 与「只关最上层」由宿主管，这里只
+ * 负责文案与「重试 / 关闭」。动作失败**不能**走页面级错误态 —— 那会把用户正在
+ * 看的会话整页换成一句红字，看起来像会话没了。
+ * @module dsh-invest/client/components/executor-session-error-dialog
+ */
+
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import type { ReactElement } from 'react';
+import type { Translate } from '../i18n.ts';
+
+/** 弹窗入参。 */
+export interface ExecutorSessionErrorDialogProps {
+  /** 翻译函数（标题、按钮与关闭的读屏文案都跟随语言）。 */
+  readonly t: Translate;
+  /** 弹窗标题。 */
+  readonly title: string;
+  /** 一句用户能读懂的原因；内部诊断码由调用方先折成可读文本。 */
+  readonly message: string;
+  /** 关闭：X、Esc 与点遮罩都走它。 */
+  readonly onClose: () => void;
+  /** 重试；缺省 = 只给「关闭」。 */
+  readonly onRetry?: (() => void) | undefined;
+}
+
+/**
+ * 用宿主 `Modal` 报一次执行会话的失败。
+ * @param props - 见 {@link ExecutorSessionErrorDialogProps}。
+ * @returns 已打开的对话框（调用方按条件渲染，关掉即卸载）。
+ */
+export function ExecutorSessionErrorDialog({ t, title, message, onClose, onRetry }: ExecutorSessionErrorDialogProps): ReactElement {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={title}
+      closeLabel={t('close')}
+      className="dsh-invest-executor-session-error-dialog"
+      contentClassName="dsh-invest-executor-session-error-dialog-body"
+      footer={(
+        <>
+          <Button variant="ghost" onClick={onClose}>{t('close')}</Button>
+          {onRetry === undefined ? null : <Button variant="primary" onClick={onRetry}>{t('retry')}</Button>}
+        </>
+      )}
+    >
+      <p className="dsh-invest-executor-session-error-dialog-message" data-executor-session-error-message>
+        {message}
+      </p>
+    </Modal>
+  );
+}

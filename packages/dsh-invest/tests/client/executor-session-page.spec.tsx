@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { translatorFor } from 'dsh-invest-executor-session-ui';
-import { fallbackTranslate } from '../../src/client/i18n.ts';
+import { fallbackTranslate, translatorFor as coreTranslatorFor } from '../../src/client/i18n.ts';
 import { ExecutorSessionPage, accountStatsOf } from '../../src/client/executor-session-page.tsx';
 import { installSilentExecutorPort } from './helpers/executor-stream.ts';
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
@@ -90,13 +90,99 @@ it('derives account facts from the view instead of reading each account summary'
   vi.unstubAllGlobals();
 });
 
-it('renders the read failure and the retry button in English', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+it('reports a failed read in a host dialog and keeps a retry entry on the page', async () => {
+  const fetchMock = vi.fn(async () => { throw new Error('offline'); });
+  vi.stubGlobal('fetch', fetchMock);
   const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={fallbackTranslate} />);
   await flush(async () => { await Promise.resolve(); });
-  expect(page.text()).toContain('Could not read the executor session: offline');
-  expect(page.text()).toContain('Retry');
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('Could not read the executor session');
+  expect(dialog?.textContent).toContain('offline');
+  // 关掉弹窗后，页内还留着同一个重试入口，不落进没有出路的空白。
+  await flush(() => {
+    (dialog?.querySelector('button[aria-label="Close"]') as HTMLButtonElement | null)?.click();
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  expect(page.query('[data-executor-session-error]')).not.toBeNull();
+  expect(page.text()).toContain('Could not read the executor session');
+  const calls = fetchMock.mock.calls.length;
+  await flush(() => { (page.query('[data-executor-session-error] button') as HTMLButtonElement).click(); });
+  await flush(async () => { await Promise.resolve(); });
+  expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
+  page.unmount();
+  vi.unstubAllGlobals();
+});
+
+it('turns a 404 read into a readable sentence instead of the HTTP code', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={fallbackTranslate} />);
+  await flush(async () => { await Promise.resolve(); });
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('This executor session does not exist; it may have been deleted.');
+  expect(dialog?.textContent).not.toContain('executor-session-http-404');
+  page.unmount();
+  vi.unstubAllGlobals();
+});
+
+it('keeps the session page and reports a failed join in a dialog', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === '/dsh-invest/executor-sessions/es_1/link' && init?.method === 'POST') {
+      return new Response(JSON.stringify({ code: 'link-failed' }), { status: 404, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  await flush(() => { setSessionId('agent-2'); });
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={coreTranslatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  const join = page.query('[data-session-agent-join]') as HTMLButtonElement;
+  await flush(() => { join.click(); });
+  await flush(async () => { await Promise.resolve(); });
+  // 会话本身没受影响：页还在，只是多了一个弹窗。
+  expect(page.query('[data-session-shell]')).not.toBeNull();
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('加入失败：执行会话不可用或已经停止。');
   expect(page.text()).not.toContain('执行会话读取失败');
+  await flush(() => {
+    (dialog?.querySelector('button[aria-label="关闭"]') as HTMLButtonElement | null)?.click();
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  page.unmount();
+  await flush(() => { setSessionId(undefined); });
+  vi.unstubAllGlobals();
+});
+
+it('does not offer join on a terminal session the host will refuse', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ...view, status: 'stopped' }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })));
+  await flush(() => { setSessionId('agent-2'); });
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={coreTranslatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  expect(page.query('[data-session-agent-join]')).toBeNull();
+  page.unmount();
+  await flush(() => { setSessionId(undefined); });
+  vi.unstubAllGlobals();
+});
+
+it('keeps the session page and reports a failed stop in a dialog', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === '/dsh-invest/executor-sessions/es_1/stop' && init?.method === 'POST') {
+      return new Response(JSON.stringify({ code: 'invalid-state' }), { status: 500, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={coreTranslatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  await flush(async () => {
+    (page.query('[data-session-stop]') as HTMLButtonElement).click();
+    await Promise.resolve();
+  });
+  await flush(async () => { await Promise.resolve(); });
+  expect(page.query('[data-session-shell]')).not.toBeNull();
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('停止失败：宿主返回 HTTP 500。');
+  page.unmount();
   vi.unstubAllGlobals();
 });
 

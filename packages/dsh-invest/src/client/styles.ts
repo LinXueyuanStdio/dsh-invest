@@ -18361,6 +18361,41 @@ const CSS = `
 }
 
 .dsh-invest-executor-session-page-error { display: flex; flex-direction: column; gap: 8px; padding: 16px; color: var(--dsw-alias-state-error-primary, inherit); }
+/*
+ * 读不到会话时的整页兜底：弹窗给出原因与重试，页内留一个同义入口 ——
+ * 关掉弹窗之后不能落到一块没有出路的空白上。
+ */
+.dsh-invest-executor-session-error {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+  padding: 24px;
+  background: var(--dsw-alias-bg-base, #0f1319);
+  color: var(--dsw-alias-label-primary, #e9eef7);
+}
+.dsh-invest-executor-session-error-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 360px;
+  text-align: center;
+}
+.dsh-invest-executor-session-error-title { margin: 0; font-size: 13px; font-weight: 500; }
+.dsh-invest-executor-session-error-dialog { width: min(440px, calc(100vw - 48px)); }
+.dsh-invest-executor-session-error-dialog-body { display: flex; flex-direction: column; gap: 10px; }
+.dsh-invest-executor-session-error-dialog-message {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .dsh-invest-executor-session-loading {
   container-type: inline-size;
   display: flex;
