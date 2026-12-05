@@ -23,7 +23,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest'],
+  external: ['dsh-invest', 'dsh-invest/identity'],
   charset: 'utf8',
 });
 
@@ -40,8 +40,8 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 
 // 核心只能是类型依赖:产物里不该出现运行期的 dsh-invest(含副作用 import)。
 const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
-if (CORE_IMPORT.test(indexJs)) {
-  problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`。');
+if (CORE_IMPORT.test(indexJs.replaceAll('dsh-invest/identity', ''))) {
+  problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`（身份子路径除外）。');
 }
 
 // 核心被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。
@@ -67,5 +67,5 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
-  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;零运行期依赖。`);
+  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;运行期只依赖宿主的注册面与 dsh-invest/identity 纯值入口。`);
 }

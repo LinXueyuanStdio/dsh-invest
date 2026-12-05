@@ -84,6 +84,16 @@ describe('apply', () => {
     expect(detail.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);
   });
 
+  it('核心给了 assetClass 时不再看 venue 白名单', () => {
+    const { ctx, manifests } = fakeCtx();
+    apply(ctx as never);
+    const detail = facetOf(manifests);
+    // longbridge 在 NON_CRYPTO 名单里；结构说它是加密，就以结构为准。
+    expect(detail.accepts({ venue: 'longbridge', symbol: 'BTCUSDT', assetClass: 'crypto' })).toBe(true);
+    expect(detail.accepts({ venue: 'longbridge', symbol: 'BTCUSDT' })).toBe(false);
+    expect(detail.accepts({ venue: 'binance', symbol: 'BTCUSDT', assetClass: 'equity' })).toBe(false);
+  });
+
   it('注册失败时不抛', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = {

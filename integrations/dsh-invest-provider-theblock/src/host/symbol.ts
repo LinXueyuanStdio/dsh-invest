@@ -14,6 +14,7 @@
  * @module dsh-invest-provider-theblock/host/symbol
  */
 
+import { marketOfKey, type MarketFamily, type MarketKey } from 'dsh-invest/identity';
 import { CRYPTO_VENUES, NON_CRYPTO_VENUES, QUOTE_ASSETS } from '../shared/descriptor.ts';
 
 /** 报价后缀按长度降序;`USDC` 必须先于 `USD`。 */
@@ -291,12 +292,27 @@ export function isCryptoVenue(venue: string): boolean {
 /**
  * 资讯场景的平面：现货 / 永续。
  *
- * 资讯按资产而不是按市场，但两个平面的候选不混。永续有三种写法：市场键前缀
- * （`LINEAR-USDT:`）、`BASE/QUOTE:SETTLE` 结算段、DAPI 的 `_PERP`；其余算现货。
- * @param ticker - 图表侧 ticker。
+ * 资讯按资产而不是按市场，但两个平面的候选不混。
+ *
+ * **先读结构**：`family`（或由规范市场键解出的 family）就是答案。只有旧目标
+ * （详情路由可被直接打 URL、第三方字符串没有市场轴）才回退到 ticker 形状：
+ * 市场键前缀（`LINEAR-USDT:`）、`BASE/QUOTE:SETTLE` 结算段、DAPI 的 `_PERP`。
+ * @param ticker - 图表侧 ticker；仅在缺结构时使用。
+ * @param family - 市场家族；调用方已知时直传。
+ * @param market - 规范市场键；没有 family 时用它解 family。
  * @returns `crypto:spot` / `crypto:perp`。
  */
-export function cryptoPlaneOf(ticker: string): 'crypto:spot' | 'crypto:perp' {
+export function cryptoPlaneOf(
+  ticker: string,
+  family?: MarketFamily,
+  market?: MarketKey,
+): 'crypto:spot' | 'crypto:perp' {
+  const resolved = family ?? (market === undefined ? undefined : marketOfKey(market)?.family);
+  if (resolved !== undefined) {
+    return resolved === 'perp' || resolved === 'future' || resolved === 'option'
+      ? 'crypto:perp'
+      : 'crypto:spot';
+  }
   const text = ticker.trim().toUpperCase();
   const perp = /^(?:LINEAR|INVERSE)-/u.test(text)
     || /\/[^:]*:[^:]+$/u.test(text)
