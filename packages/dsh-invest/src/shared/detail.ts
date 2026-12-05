@@ -16,6 +16,8 @@
  */
 
 import type { LocalizedText } from './locale.ts';
+import type { AssetClass } from './market/ids.ts';
+import type { MarketFamily } from './invest/identity.ts';
 
 /** 详情内容的三个 section。 */
 export const DETAIL_SECTIONS = ['news', 'announcements', 'profile'] as const;
@@ -44,6 +46,12 @@ export interface DetailQuery {
   readonly venue: string;
   /** 图表侧 ticker 原文（`600519` / `BTCUSDT` / `700.HK`）。 */
   readonly ticker: string;
+  /** 品种类别；图表/目录已经知道时直传，provider 不再按 ticker 猜。 */
+  readonly assetClass?: AssetClass;
+  /** 规范市场键（`spot` / `linear-usdt` / …）；多市场 venue 用它选切面。 */
+  readonly market?: string;
+  /** 市场家族；与 `market` 同源，provider 只读它。 */
+  readonly family?: MarketFamily;
   /** 当前界面语言；provider 据此给标题与错误说明。 */
   readonly locale: 'zh' | 'en';
   /** news 的每页条数；其余 section 忽略。 */
@@ -299,6 +307,15 @@ export interface DepthSnapshot {
   readonly note?: string;
 }
 
+/** 详情候选选择用的结构化身份。 */
+export interface DetailSelectionRef {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly assetClass?: AssetClass;
+  readonly market?: string;
+  readonly family?: MarketFamily;
+}
+
 /** 一个详情数据源。 */
 export interface DetailProvider {
   /** 必须 `<plugin>:<local>`；一个 section 一份，local 就是 section（`sse:news`）。 */
@@ -320,9 +337,9 @@ export interface DetailProvider {
    * ticker 带市场信息时（`linear-usdt:BTCUSDT` / `BTC/USDT:USDT`）能精确到现货
    * 或永续；缺省 = `planes` 的唯一值。
    */
-  planeOf?(query: { readonly venue: string; readonly ticker: string }): string | undefined;
+  planeOf?(query: DetailSelectionRef): string | undefined;
   /** 这个源认不认这只标的。核心会 try/catch，抛错按 false。 */
-  accepts(query: { readonly venue: string; readonly ticker: string }): boolean;
+  accepts(query: DetailSelectionRef): boolean;
   news?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   /** 公告/披露。形状与 `news` 相同，但**不共用回退链**（见文件头）。 */
   announcements?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
@@ -354,7 +371,7 @@ export interface InvestDetailsCatalog {
   /** wire 安全的投影：没有函数。 */
   list(): readonly DetailProviderInfo[];
   /** 按 accepts 过滤后的候选，已按 priority + 注册序排序。 */
-  providers(query: { readonly venue: string; readonly ticker: string }): readonly DetailProvider[];
+  providers(query: DetailSelectionRef): readonly DetailProvider[];
   /** 单调递增；缓存签名/诊断用。 */
   signature(): string;
 }

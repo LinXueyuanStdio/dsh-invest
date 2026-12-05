@@ -10,6 +10,7 @@
 
 import type { ComponentType, ReactNode } from 'react';
 import type { AssetClass } from '../../shared/market/ids.ts';
+import type { MarketFamily } from '../../shared/invest/identity.ts';
 import type { DetailSection } from '../../shared/detail.ts';
 import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import type { DetailSectionState } from '../detail-model.ts';
@@ -33,6 +34,8 @@ export interface InstrumentDetailTarget {
   readonly assetClass?: AssetClass;
   /** 规范市场键（`spot` / `linear-usdt` / …）。 */
   readonly market?: string;
+  /** 市场家族；与 `market` 同源，详情 provider 只读它。 */
+  readonly family?: MarketFamily;
   /** 行情来源 id；与 instrumentId 的 venue 段可能不同。 */
   readonly provider?: string;
   readonly name?: string;

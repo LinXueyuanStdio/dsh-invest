@@ -243,7 +243,15 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     const controller = new AbortController();
     flights.set(section, controller);
     if (!quiet) sectionState(section, { status: 'loading' });
-    const query = { venue, ticker, locale: deps.locale(), signal: controller.signal };
+    const query = {
+      venue,
+      ticker,
+      ...(snapshot.target.assetClass === undefined ? {} : { assetClass: snapshot.target.assetClass }),
+      ...(snapshot.target.market === undefined ? {} : { market: snapshot.target.market }),
+      ...(snapshot.target.family === undefined ? {} : { family: snapshot.target.family }),
+      locale: deps.locale(),
+      signal: controller.signal,
+    };
     try {
       const response = section === 'news'
         ? await deps.api.news({ ...query, limit: 20 })
@@ -439,7 +447,12 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     moreFlight = controller;
     try {
       const response = await deps.api.news({
-        venue, ticker, locale: deps.locale(), limit: 20, cursor, signal: controller.signal,
+        venue,
+        ticker,
+        ...(snapshot.target.assetClass === undefined ? {} : { assetClass: snapshot.target.assetClass }),
+        ...(snapshot.target.market === undefined ? {} : { market: snapshot.target.market }),
+        ...(snapshot.target.family === undefined ? {} : { family: snapshot.target.family }),
+        locale: deps.locale(), limit: 20, cursor, signal: controller.signal,
       });
       if (controller.signal.aborted || disposed) return;
       if (response.ok !== true) {

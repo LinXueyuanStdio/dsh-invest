@@ -248,7 +248,13 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       const proxyUrl = await deps.proxyFor?.(hints).catch(() => undefined);
 
       const candidates = deps.registry
-        .providers({ venue: query.venue, ticker: query.ticker })
+        .providers({
+        venue: query.venue,
+        ticker: query.ticker,
+        ...(query.assetClass === undefined ? {} : { assetClass: query.assetClass }),
+        ...(query.market === undefined ? {} : { market: query.market }),
+        ...(query.family === undefined ? {} : { family: query.family }),
+      })
         .filter((provider) => typeof (provider as Partial<Record<DetailSection, unknown>>)[section] === 'function');
       /*
        * 详情场景是 core-owned：候选来自 manifest 的 detail 切面，不新增 binding。
@@ -256,7 +262,13 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
        */
       // 平面由候选自报（ticker 带市场时能分出 A 股/ETF、现货/永续）；未知时落到
       // 未分平面的旧 id。它必须在记账前确定 —— 场景 id 与样本键都按它分。
-      const plane = detailPlaneOf(candidates, { venue: query.venue, ticker: query.ticker });
+      const plane = detailPlaneOf(candidates, {
+        venue: query.venue,
+        ticker: query.ticker,
+        ...(query.assetClass === undefined ? {} : { assetClass: query.assetClass }),
+        ...(query.market === undefined ? {} : { market: query.market }),
+        ...(query.family === undefined ? {} : { family: query.family }),
+      });
       const scene = detailSceneOf(section, plane);
       const topic = `detail:${section}${plane === undefined ? '' : `:${plane}`}`
         + `:${query.venue}:${query.ticker}:${workspaceKeyOf(hints)}`;
@@ -403,7 +415,13 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
   ): Promise<DetailLive | undefined> => {
     if (deps.connect === undefined) return undefined;
     const candidates = deps.registry
-      .providers({ venue: query.venue, ticker: query.ticker })
+      .providers({
+        venue: query.venue,
+        ticker: query.ticker,
+        ...(query.assetClass === undefined ? {} : { assetClass: query.assetClass }),
+        ...(query.market === undefined ? {} : { market: query.market }),
+        ...(query.family === undefined ? {} : { family: query.family }),
+      })
       .filter((provider) => typeof provider.live === 'function');
     if (candidates.length === 0) return undefined;
     let fetchJson: DetailFetchJson;

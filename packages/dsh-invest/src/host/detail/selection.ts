@@ -11,7 +11,7 @@
  * @module dsh-invest/host/detail/selection
  */
 
-import type { DetailProvider, DetailSection } from '../../shared/detail.ts';
+import type { DetailProvider, DetailSection, DetailSelectionRef } from '../../shared/detail.ts';
 import type { SceneSample } from '../../shared/invest/scene.ts';
 import type { ScenePlane, SceneSourceInput } from '../invest/scenes/arbiter.ts';
 
@@ -68,7 +68,7 @@ const SECTION_LABEL: Readonly<Record<'news' | 'announcements', { zh: string; en:
  */
 export function detailPlaneOf(
   providers: readonly DetailProvider[],
-  query: { readonly venue: string; readonly ticker: string },
+  query: DetailSelectionRef,
 ): string | undefined {
   for (const provider of providers) {
     let plane: string | undefined;

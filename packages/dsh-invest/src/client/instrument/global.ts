@@ -61,6 +61,7 @@ function targetOf(input: InstrumentDetailOpenInput): InstrumentDetailTarget | un
     ...(ticker === '' ? {} : { ticker }),
     ...(input.assetClass === undefined ? {} : { assetClass: input.assetClass }),
     ...(input.market === undefined ? {} : { market: input.market }),
+    ...(input.family === undefined ? {} : { family: input.family }),
     ...(input.provider === undefined ? {} : { provider: input.provider }),
     ...(input.name === undefined ? {} : { name: input.name }),
     ...(input.code === undefined ? {} : { code: input.code }),
