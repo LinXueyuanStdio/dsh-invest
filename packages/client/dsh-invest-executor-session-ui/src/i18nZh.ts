@@ -428,7 +428,8 @@ export const DICT_ZH = {
   'executor.chat.event.reconcile': '对账',
   'executor.chat.event.connection': '连接',
 
-  'executor.chat.session.created': '创建执行会话',  'executor.chat.intro.title': '执行会话已启动',
+  'executor.chat.session.created': '创建执行会话',  'executor.chat.day.today': '今天',
+  'executor.chat.intro.title': '执行会话已启动',
   'executor.chat.intro.running': '运行中',
   'executor.chat.intro.stopped': '已停止',
   'executor.chat.intro.failed': '失败',
