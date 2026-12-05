@@ -1,7 +1,7 @@
 import type { ActivityEventView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { formatChatClock } from './chat-clock.ts';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { buildChatRows, reasonText, turnCauseOf, type ChatRow } from './chat-row-model.ts';
 import { buildConversationRowSet } from './conversation-rows.ts';
 export { buildChatRows, type ChatField, type ChatFill, type ChatPriority, type ChatRow, type ChatTone } from './chat-row-model.ts';
@@ -615,7 +615,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const actors = group.rows.filter((row) => row.kind !== 'system');
     const processRows = group.rows.filter((row) => row.kind === 'system');
     return (
-      <>
+      <Fragment key={group.key}>
         {actors.map((row) => (
           <ChatRowSlot key={row.id} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
             {mode === 'detailed' ? <ChatRowView row={row} view={view} t={t} mode={mode} /> : renderMiniRow(row)}
@@ -646,7 +646,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
             ))}</div>
           </div>
         </div>
-      </>
+      </Fragment>
     );
   };
   const renderTurnControl = (row: ChatRow, fold: ChatTurnFold, empty: boolean): ReactElement => {
