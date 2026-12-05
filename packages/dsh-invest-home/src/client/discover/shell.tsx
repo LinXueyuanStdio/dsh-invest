@@ -30,6 +30,7 @@
  * @module dsh-invest-home/client/discover/shell
  */
 
+import type { HomeOpenTarget } from '../../shared/cards.ts';
 import {
   createElement,
   useCallback,
@@ -105,7 +106,7 @@ export interface DiscoverSurfaceProps {
    */
   openCardDetail(cardId: string): boolean;
   /** 打开标的详情;没有标的详情服务时返回 false。`name` 是 header 的显示名。 */
-  openInstrument(instrumentId: string, template?: string, name?: string): boolean;
+  openInstrument(target: string | HomeOpenTarget, template?: string, name?: string): boolean;
   /** 切到一级导航页;没有导航壳时返回 false。 */
   openPage(pageId: string): boolean;
   /** 当前布局(只有默认面收)。 */

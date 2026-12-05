@@ -7,6 +7,7 @@
  * @module dsh-invest-home/client/rankings/page
  */
 
+import type { HomeOpenTarget } from '../../shared/cards.ts';
 import {
   createElement,
   useEffect,
@@ -43,7 +44,7 @@ export interface RankingPageProps {
   /** 首页「热榜」tab 是否活跃。 */
   readonly active: boolean;
   readonly locale?: string;
-  readonly openInstrument: (id: string, template?: string, name?: string) => void;
+  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => void;
 }
 
 function dictOf(locale: string | undefined): Readonly<Record<DictKey, string>> {
@@ -62,7 +63,7 @@ function CategoryPanel(props: {
   readonly pageActive: boolean;
   readonly locale?: string;
   readonly data?: InvestDataApi;
-  readonly openInstrument: (id: string, template?: string, name?: string) => void;
+  readonly openInstrument: (target: string | HomeOpenTarget, template?: string, name?: string) => void;
   readonly t: (key: DictKey, params?: Record<string, string | number>) => string;
 }): ReactElement {
   const { category, active, pageActive, locale, data, openInstrument, t } = props;

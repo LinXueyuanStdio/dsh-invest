@@ -16,9 +16,9 @@ describe('首页内置榜的行点击', () => {
   it('同花顺人气按 market / 代码段映射到腾讯 A 股 venue', () => {
     const entry = entryOf('dsh-invest-home:ths-hot');
     expect(entry.instrumentOf?.({ ticker: '600519', name: '贵州茅台', market: 'sh' }))
-      .toEqual({ id: 'tencent:sh600519', name: '贵州茅台' });
+      .toEqual({ id: 'tencent:sh600519', target: { instrumentId: 'tencent:sh600519', venue: 'tencent', ticker: 'sh600519' }, name: '贵州茅台' });
     expect(entry.instrumentOf?.({ ticker: '000001', name: '平安银行', market: 'sz' }))
-      .toEqual({ id: 'tencent:sz000001', name: '平安银行' });
+      .toEqual({ id: 'tencent:sz000001', target: { instrumentId: 'tencent:sz000001', venue: 'tencent', ticker: 'sz000001' }, name: '平安银行' });
     expect(entry.instrumentOf?.({ ticker: '60051', name: '坏行' })).toBeUndefined();
   });
 

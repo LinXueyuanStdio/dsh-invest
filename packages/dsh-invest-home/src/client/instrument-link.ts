@@ -1,3 +1,4 @@
+import type { HomeOpenTarget } from '../shared/cards.ts';
 /**
  * 热榜行 → 标的详情的身份映射。
  *
@@ -15,13 +16,15 @@
  * **没有就不猜交易所**，返回裸代码，由核心按目录解析成真实 venue + ticker。
  * @param code - 6 位代码。
  * @param market - 上游给的交易所。
- * @returns `tencent:<exchange><code>`、裸代码，或 undefined（不是 6 位代码）。
+ * @returns 结构化目标（`tencent:<exchange><code>` 或裸代码），或 undefined（不是 6 位代码）。
  */
-export function aShareInstrumentOf(code: string, market?: string): string | undefined {
+export function aShareInstrumentOf(code: string, market?: string): HomeOpenTarget | undefined {
   const text = code.trim();
   if (!/^\d{6}$/.test(text)) return undefined;
   const exchange = market === 'sh' || market === 'sz' || market === 'bj' ? market : undefined;
-  return exchange === undefined ? text : `tencent:${exchange}${text}`;
+  if (exchange === undefined) return { instrumentId: text };
+  const ticker = `${exchange}${text}`;
+  return { instrumentId: `tencent:${ticker}`, venue: 'tencent', ticker };
 }
 
 /**

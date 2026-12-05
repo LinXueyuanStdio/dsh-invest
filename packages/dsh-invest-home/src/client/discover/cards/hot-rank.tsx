@@ -73,13 +73,13 @@ export function HotRankCard(props: HomeCardProps): ReactElement {
   return createElement('div', null,
     createElement('ol', { className: 'dsh-invest-home-hotrank' },
       rows.map((row) => {
-        const instrumentId = aShareInstrumentOf(row.ticker, row.market);
+        const target = aShareInstrumentOf(row.ticker, row.market);
         return createElement(RankRow, {
           key: `${row.rank}-${row.ticker}`,
           row,
-          ...(instrumentId === undefined || typeof openInstrument !== 'function'
+          ...(target === undefined || typeof openInstrument !== 'function'
             ? {}
-            : { onOpen: () => { openInstrument(instrumentId, undefined, row.name); } }),
+            : { onOpen: () => { openInstrument(target, undefined, row.name); } }),
         });
       })));
 }

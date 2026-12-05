@@ -103,7 +103,7 @@ function render(fake: Fake, options: {
     data: fake.api,
     ...(options.cache === undefined ? {} : { cache: options.cache }),
     ...(options.view === undefined ? {} : { view: options.view }),
-    openInstrument: options.openInstrument ?? (() => undefined),
+    openInstrument: (options.openInstrument ?? (() => undefined)) as never,
   }));
 }
 

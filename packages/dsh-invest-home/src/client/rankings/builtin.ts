@@ -52,10 +52,10 @@ const THS_HOT: RankingEntry = {
   ],
   instrumentOf: (row) => {
     const ticker = textAt(row, 'ticker');
-    const id = ticker === undefined ? undefined : aShareInstrumentOf(ticker, textAt(row, 'market'));
-    if (id === undefined) return undefined;
+    const target = ticker === undefined ? undefined : aShareInstrumentOf(ticker, textAt(row, 'market'));
+    if (target === undefined) return undefined;
     const name = textAt(row, 'name');
-    return { id, ...(name === undefined ? {} : { name }) };
+    return { id: target.instrumentId, target, ...(name === undefined ? {} : { name }) };
   },
 };
 

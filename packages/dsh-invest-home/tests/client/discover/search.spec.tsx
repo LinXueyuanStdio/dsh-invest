@@ -153,7 +153,7 @@ describe('目录 provider(wire 映射)', () => {
     rows[0]?.open();
     expect(openInstrument).toHaveBeenCalledTimes(1);
     // 命中行自带名字,直接带进详情 header。
-    expect(openInstrument).toHaveBeenCalledWith('sse:600519', undefined, '贵州茅台');
+    expect(openInstrument).toHaveBeenCalledWith(expect.objectContaining({ instrumentId: 'sse:600519' }), undefined, '贵州茅台');
   });
 
   it('503 折成 warming 的 SearchUnavailable,而不是普通错误', async () => {
