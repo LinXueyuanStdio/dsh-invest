@@ -2,11 +2,11 @@
 
 Status: accepted
 Date: 2026-11-25
-Design: `docs/invest/next.html`（v3）
+Design: `docs/invest/next.html`
 
 ## 问题
 
-v2 有 23 组 / 97 类事件：多 agent 被做成 binding/role/capability 组织，paused 变成半个运行态，
+旧设计有 23 组 / 97 类事件：多 agent 被做成 binding/role/capability 组织，paused 变成半个运行态，
 approval 被做成 agent 参与模型，reconcile 有 disposition/assigned，action 有队列与组合拆腿。
 同一件事有四种说法。
 

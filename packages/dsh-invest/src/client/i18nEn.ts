@@ -581,7 +581,7 @@ export const DICT_EN = {
   'trading.sessions.legacy': 'Legacy records (backtest / old)',
   'trading.sessions.backtest': 'Backtest records',
   'trading.sessions.refresh': 'Refresh',
-  'trading.sessions.newHint': 'From session.v1.jsonl',
+  'trading.sessions.newHint': 'From the session log',
   'trading.sessions.noMatch': 'No executor sessions match the search.',
   'trading.sessions.search': 'Search executor sessions',
   'trading.sessions.sort': 'Newest',

@@ -18,7 +18,7 @@ export interface FakeClock extends Clock {
   emitCoalesced(event: ExecutorClockCoalesced): Promise<void>;
 }
 
-/** 与 v1 测试同一份假 clock：一个 active tick、stop 等它收尾。 */
+/** 与 loop 测试同一份假 clock：一个 active tick、stop 等它收尾。 */
 export function fakeClock(options: { nextAt?: number; schedule?: ClockSchedule } = {}): FakeClock {
   let handlers: ClockHandlers | undefined;
   let status: Clock['status'] = 'idle';

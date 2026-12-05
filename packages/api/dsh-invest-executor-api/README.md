@@ -6,7 +6,7 @@ executor session 的对外读取面：把一条会话的 header 与事件日志�
 （`executors` / `accounts` / `actions` / `inbox` / `portfolio` …），再投影成
 `/dsh-invest/executor-sessions/*` 下的三条 host 路由与一条按 `seq` 单调的 SSE 增量流；提交只经 Bridge。
 host 接线（[`packages/dsh-invest`](../../dsh-invest)）和它的浏览器半都只认这份 view model，不读
-`session.v1.jsonl`。
+`session.jsonl`。
 
 ## 职责
 

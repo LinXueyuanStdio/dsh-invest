@@ -128,7 +128,7 @@ test('every catalog type reaches a payload guard instead of being unknown', () =
   }
 });
 
-test('rejects v1 and malformed envelopes before dispatching', () => {
+test('rejects older and malformed envelopes before dispatching', () => {
   fails(event('session/created', { by: 'human:lxy' }, { v: 1 }), 'invalid-envelope');
   fails({ seq: 1, time: 1, type: 'session/created', data: { by: 'human:lxy' } }, 'invalid-envelope');
   fails({ v: 2, seq: 1, at: 1, type: 'session/created' }, 'invalid-envelope', 'data');
@@ -172,7 +172,7 @@ test('every catalog type reaches a payload guard instead of being unknown', () =
   }
 });
 
-test('rejects v1 and malformed envelopes before dispatching', () => {
+test('rejects older and malformed envelopes before dispatching', () => {
   fails(event('session/created', { by: 'human:lxy' }, { v: 1 }), 'invalid-envelope');
   fails({ seq: 1, time: 1, type: 'session/created', data: { by: 'human:lxy' } }, 'invalid-envelope');
   fails({ v: 2, seq: 1, at: 1, type: 'session/created' }, 'invalid-envelope', 'data');

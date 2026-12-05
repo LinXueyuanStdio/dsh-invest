@@ -22,7 +22,7 @@ import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { PersistenceError } from 'dsh-invest-executor-session-persistence';
 
 /**
- * 日志的每会话运行时：像 v1 一样持有 clock + loop 的配对，差别只有状态来源与调度来源。
+ * 日志的每会话运行时：持有 clock + loop 的配对，状态来源与调度来源都从日志与 header 拿。
  *
  * - 状态从日志折叠（`handle.events()` + `reduceExecutorSessionState`），不看句柄上的
  *   可变字段：attach 的判据是「这份日志现在是什么」，而不是某个调用方以为的什么。

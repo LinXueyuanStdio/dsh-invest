@@ -47,7 +47,7 @@ function api(executorSessions: readonly ExecutorSession[] = [executorSession(), 
 afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); localStorage.clear(); setSessionId(undefined); setRequestWorkspace(undefined); vi.unstubAllGlobals(); });
 
 /*
- * 详情页的 Runs 表只认 session.v1.jsonl(`listExecutorSessions`),不再从 legacy
+ * 详情页的 Runs 表只认 session.jsonl(`listExecutorSessions`),不再从旧 state
  * state 里补;默认把这些 fixtures 里的会话投影回去,个别用例再覆盖自己的 fetch。
  */
 const JSONL_SESSIONS = [
@@ -361,7 +361,7 @@ describe('TradingWorkspacePage', () => {
 
   test('the live launcher creates a executorSession and opens it', async () => {
     /*
-     * 新建的会话只走 session.v1.jsonl:启动按钮 POST 到 `/executor-sessions`,
+     * 新建的会话只走 session.jsonl:启动按钮 POST 到 `/executor-sessions`,
      * 不再经过 legacy 的 `client.createExecutorSession`。断言请求体里的 header
      * 形状与打开行为。
      */

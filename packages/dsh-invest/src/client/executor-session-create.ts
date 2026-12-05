@@ -1,7 +1,7 @@
 /**
  * 新执行会话的账户入参。
  *
- * v2 创建接口只认 `ExecutorSessionAccountInput`：paper 的账户 id 由会话 id 派生，
+ * 创建接口只认 `ExecutorSessionAccountInput`：paper 的账户 id 由会话 id 派生，
  * live/testnet 才引用真实账户。两个创建入口（管理页、启动器）共用这一份映射。
  *
  * @module dsh-invest/client/executor-session-create

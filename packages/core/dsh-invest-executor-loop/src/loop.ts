@@ -10,8 +10,8 @@ import { observationKey, type MarketObservationPort, type MarketSeries } from '.
 /**
  * 循环：scheduler/* 记调度，cycle/start..end 是一次 tick 的括号，step/* 不再落日志。
  *
- * 与 v1 相同的部分：clock 驱动、BarInbox、MarketObservationPort、claim/pump 顺序、
- * stop 的三步顺序。三处形状差异必须记住：
+ * clock 驱动、BarInbox、MarketObservationPort、claim/pump 顺序与 stop 的三步顺序
+ * 都不变。三处形状必须记住：
  *
  * 1. 一次 tick 先求值（bars + 行情快照 + inbox），写自己的 `scheduler/tick`；空 tick
  *    只有这一行，不开 cycle（spec 表 9「空 tick 不开 cycle」）。
@@ -131,7 +131,7 @@ function deniedOf(receipt: ExecutorReceipt): boolean {
     && (receipt.data as { code?: unknown }).code === 'authorize-denied';
 }
 
-/** v1 clock 的 tick/coalesced cause → scheduler 的四种 cause。 */
+/** clock 的 tick/coalesced cause → scheduler 的四种 cause。 */
 function schedulerCauseOf(cause: ExecutorClockTick['cause']): SchedulerCause {
   switch (cause) {
     case 'bar': return 'push';

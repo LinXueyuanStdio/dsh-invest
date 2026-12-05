@@ -76,7 +76,7 @@ describe('组合视图', () => {
 
 
 
-  it('v2 投影的成交与持仓进入组合、NAV 和账户持仓', async () => {
+  it('执行会话投影的成交与持仓进入组合、NAV 和账户持仓', async () => {
     runtime = createTestRuntime({
       root,
       now: () => 1000,

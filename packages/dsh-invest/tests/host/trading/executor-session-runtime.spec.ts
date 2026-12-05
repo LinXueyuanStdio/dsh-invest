@@ -287,11 +287,11 @@ it('forwards bars and wakes to the attached loop and ignores unknown ids', async
   expect(runtime.wake(SESSION)).toBe(false);
 });
 
-it('uses the v2 loop when no factory is injected', async () => {
+it('uses the loop when no factory is injected', async () => {
   const { runtime, handle, appended } = rig({ useRealLoop: true });
   await runtime.created(handle);
   await flush();
-  // v1 会写 clock/started；v2 的第一条永远是 scheduler/armed。
+  // 第一条永远是 scheduler/armed；不再有 clock/started。
   expect(appended.map((entry) => entry.type)).toEqual(['scheduler/armed']);
   expect(appended[0]?.data).toMatchObject({ schedule: EVERY_MINUTE, committedAt: NOW });
   expect(runtime.clockOf(SESSION)?.nextAt).toBe(NOW + 60_000);

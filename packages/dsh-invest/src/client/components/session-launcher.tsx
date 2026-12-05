@@ -381,8 +381,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   }
 
   /**
-   * 新执行会话的唯一创建路径：直接写 session.v1.jsonl，不再经过旧 TradingRuntime。
-   * 没有 Executor Session 可启动的第二跳 —— create 返回时 loop 已经 attach。
+   * 新执行会话的唯一创建路径：直接写会话日志；create 返回时 loop 已经 attach，
+   * 没有「先建后启动」的第二跳。
    */
   async function startExecutorSession(): Promise<void> {
     if (!hasTarget) return;

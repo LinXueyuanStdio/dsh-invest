@@ -134,11 +134,11 @@ test('rejects a non-contiguous batch before persistence and keeps lastSeq', asyn
   await handle.close();
 });
 
-test('rejects a v1 envelope before persistence', async () => {
+test('rejects an older envelope before persistence', async () => {
   const persistence = memoryPersistence();
   const handle = await createExecutorSession({ header: header('s_1'), persistence });
-  const v1 = { seq: 1, time: 1762596180001, type: 'session/created', data: { by: 'human:lxy' } };
-  await expect(handle.append([v1 as unknown as ExecutorEvent])).rejects.toMatchObject({
+  const older = { seq: 1, time: 1762596180001, type: 'session/created', data: { by: 'human:lxy' } };
+  await expect(handle.append([older as unknown as ExecutorEvent])).rejects.toMatchObject({
     code: 'invalid-envelope',
   });
   expect(handle.lastSeq).toBe(0);
@@ -317,10 +317,10 @@ test('open rejects a missing session as not-found', async () => {
 
 test('create rejects a non-header as invalid-header', async () => {
   const persistence = memoryPersistence();
-  const legacy = {
+  const oldHeader = {
     type: 'executor-session', version: 1, executorSessionId: 's_1',
   } as unknown as ExecutorSessionHeader;
-  await expect(createExecutorSession({ header: legacy, persistence })).rejects.toMatchObject({
+  await expect(createExecutorSession({ header: oldHeader, persistence })).rejects.toMatchObject({
     code: 'invalid-header',
   });
   expect(await persistence.list()).toEqual([]);

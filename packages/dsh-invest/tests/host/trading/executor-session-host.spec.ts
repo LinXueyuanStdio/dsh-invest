@@ -167,7 +167,7 @@ async function rig(options: {
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
-    const root = await mkdtemp(join(tmpdir(), 'executor-session-host-v2-'));
+    const root = await mkdtemp(join(tmpdir(), 'executor-session-host-'));
     roots.push(root);
     persistence = createJsonlExecutorSessionPersistence({ root });
   }
@@ -233,7 +233,7 @@ test('create writes created/started and arms the scheduler', async () => {
 
   const events = await logOf(persistence, SESSION, 3);
   expectGuardValid(events);
-  // v2 的第一批就是这两条：状态先落盘，循环随后武装（v1 的 clock/started 不再出现）。
+  // 第一批就是这两条：状态先落盘，循环随后武装（不再有 clock/started）。
   expect(events.map((event) => event.type)).toEqual([
     'session/created',
     'session/started',
@@ -358,7 +358,7 @@ test('open attaches a running session whose log has no terminal event', async ()
   expect(armed).toHaveLength(2);
 });
 
-test('link, listAgents and unlink delegate to the shared v2 log', async () => {
+test('link, listAgents and unlink delegate to the shared session log', async () => {
   const { host, persistence } = await rig();
   await host.create(header(), 'human:lxy');
   await logOf(persistence, SESSION, 3);
@@ -521,7 +521,7 @@ test('hands the session header and its append to buildExecutors', async () => {
   expect(captured?.header.sessionId).toBe(SESSION);
   expect(captured?.header.accounts[0]?.executorId).toBe(EXEC);
 
-  // 交出去的是这条会话的写入口：seq/at 由 service 盖，事件立刻过 v2 guard。
+  // 交出去的是这条会话的写入口：seq/at 由 service 盖，事件立刻过事件 guard。
   await captured!.append({ v: 2, type: 'log/repaired', data: { truncatedToSeq: 1 } });
   const grown = await persistence.read(SESSION);
   expect(grown.at(-1)).toMatchObject({ type: 'log/repaired', seq: events.length + 1, at: NOW });

@@ -61,7 +61,7 @@ async function setup(wrap?: (persistence: ExecutorSessionPersistence) => Executo
   service: ReturnType<typeof createExecutorSessionService>;
   warnings: ExecutorSessionWarning[];
 }> {
-  const root = await mkdtemp(join(tmpdir(), 'executor-session-service-v2-'));
+  const root = await mkdtemp(join(tmpdir(), 'executor-session-service-'));
   roots.push(root);
   const warnings: ExecutorSessionWarning[] = [];
   const base = createJsonlExecutorSessionPersistence({
@@ -113,7 +113,7 @@ function expectValid(events: readonly ExecutorEvent[]): void {
   }
 }
 
-test('append stamps v/seq/at and refuses a payload the v2 guard rejects', async () => {
+test('append stamps v/seq/at and refuses a payload the guard rejects', async () => {
   const { persistence, service } = await setup();
   const handle = await service.create(header('exs_stamp'));
   expect(handle.lastSeq).toBe(0);
@@ -359,7 +359,7 @@ test('stop on a session that never started is refused by the log state machine',
   const handle = await service.create(header('exs_idle'));
   await service.append(handle, pending('session/created', { by: 'host' }));
 
-  // created -> stopped 不在 v2 转换表里：service 不合成非法终态，错误原样冒泡。
+  // created -> stopped 不在状态转换表里：service 不合成非法终态，错误原样冒泡。
   await expect(service.stop('exs_idle')).rejects.toMatchObject({ code: 'invalid-transition' });
   expect(handle.state).toBe('created');
   expect((await persistence.read('exs_idle')).map((event) => event.type)).toEqual(['session/created']);

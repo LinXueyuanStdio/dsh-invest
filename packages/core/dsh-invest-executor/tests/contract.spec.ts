@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { ComposeError, executorActionKey, type ActionCall, type PendingExecutorEvent } from '../src/contract.ts';
 
-it('keys a variant with the v1 key rule', () => {
+it('keys a variant with the key rule', () => {
   expect(executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } }))
     .toBe('executor:order.place:paper:binance:usdm:a1');
 });
@@ -13,7 +13,7 @@ it('carries a stable compose error code', () => {
   expect(new ComposeError('foreign-target', 'x').message).toBe('foreign-target: x');
 });
 
-it('keeps the v1 compose codes and adds only the agent gate', () => {
+it('keeps the compose codes and adds only the agent gate', () => {
   const codes = [
     'missing-target', 'foreign-target', 'unknown-action', 'bad-admission', 'duplicate',
     'bad-owner', 'invalid-composition', 'unknown-subscription', 'closed', 'missing-agent-session',

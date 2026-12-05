@@ -3373,7 +3373,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
   /*
-   * 账户/策略/归因是 v1 runtime 与 v2 装配共享的文件事实。
+   * 账户/策略/归因是 runtime 与执行会话装配共享的文件事实。
    * 每个 `.dsh/invest` 只能有一个 `CollectionStore` 实例，否则两边各自缓存
    * revision，后写的会覆盖先写的。
    */
@@ -3781,7 +3781,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
         marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
         /*
-         * 组合/NAV/账户持仓从 v2 投影读。每次现读，不缓存整份 view：执行会话
+         * 组合/NAV/账户持仓从执行会话投影读。每次现读，不缓存整份 view：执行会话
          * 随时在追加事件，缓存会让页头与交易页看到不同的成交。
          */
         executorSessions: async () => {
@@ -3863,7 +3863,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
     return tradingRuntimeFor(root);
   };
-  /** 一个执行会话根的 v2 栈；生命周期跟着 apply 的清理链走。 */
+  /** 一个执行会话根的栈；生命周期跟着 apply 的清理链走。 */
   type ExecutorStack = {
     readonly key: string;
     readonly workspaceRoot: string;
@@ -3906,11 +3906,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       onWarning: (message) => { log.warn(message); },
     });
     /*
-     * v2 的 risk/approval gate 是**整个宿主一份**（loop 交来的 item 不带会话 id），而审批
+     * risk/approval gate 是**整个宿主一份**（loop 交来的 item 不带会话 id），而审批
      * 中转与 UI 的 decide 都按会话分键。于是 attach 时按 inbox target 记一份
      * 「(executorId, accountId) → sessionId」的登记，gate 进来时按 item.target 反查。
-     * 同一个 live 账户被两条会话同时占用会撞键（按 attach 顺序取第一条）：v1 在这里是
-     * 每会话一个 gate，v2 的 gate 面缺会话维度，这是切换时已知且被刻意保留的退化。
+     * 同一个 live 账户被两条会话同时占用会撞键（按 attach 顺序取第一条）：gate 面缺
+     * 会话维度，这是已知且被刻意保留的退化。
      */
     const targetSessions = new Map<string, string[]>();
     const sessionHeaders = new Map<string, ExecutorSessionHeader>();
@@ -3966,8 +3966,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     };
     /**
      * 执行器自己持有的账本（paper/live 的现金、持仓、资金费游标）落在 `plugin:executor-state`。
-     * v1 的 compose 从日志折出每个执行器最新的一条再 restore；v2 的 compose 不替宿主做这件事，
-     * 所以这里在读日志时自己折一遍，按 executorId 取最后一条。
+     * compose 不替宿主恢复这份账本，所以这里在读日志时自己折一遍，按 executorId 取最后一条。
      */
     const executorStatesOf = (events: readonly ExecutorEvent[]): ReadonlyMap<string, unknown> => {
       const states = new Map<string, unknown>();
@@ -3983,10 +3982,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return states;
     };
     /**
-     * 一个账户 ref → 「执行器实例 + 交易账户」。与 v1 的 `openExecution` 同一份逻辑：
+     * 一个账户 ref → 「执行器实例 + 交易账户」：
      * paper 账户只构造身份（账本在执行器自己手里），live/testnet 才读账户库。
      *
-     * paper 的起始现金/杠杆来自 v2 header 的 account（见 `paperTradingAccountOf`）：
+     * paper 的起始现金/杠杆来自 header 的 account（见 `paperTradingAccountOf`）：
      * 它们是账户出生时点的事实，不写 accounts.json，也不在这里另造默认值。
      */
     const openTradingExecution = async (entry: ComposedAccount): Promise<OpenedExecution> => {
@@ -4006,9 +4005,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return { trading, tradingAccount };
     };
     /**
-     * v2 host 的 create 强制要求至少一个执行器，而「只写终态日志」的回测会话没有可连的交易
+     * create 强制要求至少一个执行器，而「只写终态日志」的回测会话没有可连的交易
      * 执行器：给一个只有身份、没有动作的占位执行器。会话随即被 `createTerminal` 停掉，
-     * 它永远不会被 pump。v1 的 createTerminal 根本不建 compose，这里只是满足 v2 的形状。
+     * 它永远不会被 pump。
      */
     const inertExecutorOf = (account: ComposedAccount): Executor => {
       const executorAccount: ExecutorAccount = {
@@ -4315,7 +4314,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
 
   const executorHostFor = (root: string): ExecutorSessionHost => executorStackFor(root).host;
   /**
-   * 一条会话的 v2 读取面。
+   * 一条会话的读取面。
    *
    * 读侧**不 open**：`host.open` 会顺带 attach，而 attach 要连交易所、跑恢复前的对账；
    * 把它塞进 GET 会让首屏停在骨架上几十秒（实测一次 Binance 对账 27s）。页面照旧
@@ -4327,9 +4326,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (cached !== undefined) return cached;
     const { host, persistence } = stack;
     /*
-     * bridge 只读 `actions()/submit()/inbox()`，v1 与 v2 在这三处等价（`ActionCall` 是
-     * v1 的超集）；只有 `recordResult` 的第三参数不同，所以类型上必须显式断言。把 bridge
-     * 换成 v2 面属于 API 包的后续任务，不在这里复制一份。
+     * bridge 只读 `actions()/submit()/inbox()`；只有 `recordResult` 的第三参数不同，
+     * 所以类型上必须显式断言。把 bridge 收窄到 API 包的完整面是后续任务，不在这里复制一份。
      *
      * 装配是后台完成的，所以 bridge 必须每次按**当前** compose 取：缓存一份在创建
      * API 时还是空的 stub，恢复完成后下单会一直报 missing-target。

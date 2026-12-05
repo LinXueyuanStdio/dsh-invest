@@ -121,7 +121,7 @@ function calendarZone(value: Record<string, unknown>, fallback: string): string 
 }
 
 /**
- * 日志的 clock 域比 v1 `ClockSchedule` 宽（多了 daily / weekly），而 clock 只消费
+ * 日志的 clock 域比 `ClockSchedule` 宽（多了 daily / weekly），而 clock 只消费
  * `ClockSchedule`。这里把日历式调度折成等价的五字段 cron，时区缺省用 header 的
  * `timezone`；表达不出或字段不合法就返回 undefined，由调用方 fail closed。
  */

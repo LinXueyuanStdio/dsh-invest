@@ -8,7 +8,7 @@
 
 拥有三样东西：**UI 状态**（`src/state.ts` 的纯 reducer + 选择器，外加组件内的菜单开合、聊天分页条数、dock 筛选草稿）、**四段骨架**（title row / tablist / body / composer dock，见 `src/SessionShell.tsx`）、**投影**（把 `ExecutorSessionView` 变成对话行、轨迹行、四个 KPI、平铺的订单与成交行）。dock 里显示 ticket 还是提示语由 `buildDockViews` 决定；有没有待审批、该给哪一张卡由 `pendingApprovalOf` + `SessionApprovalComposer` 决定（审批不进入 dock 分支）。
 
-不拥有：它不发请求（HTTP / SSE 在核心的 client 半），不读 `session.v1.jsonl`，不画 ticket 与审批卡的内部（那两个是上面两个包的组件，本包只决定「此刻该挂哪一个」），不做风控与权限判定，也不持久化偏好——`SessionUiState` 在内存里，刷新即重建。界面文案在 `src/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.` 开头），组件只接受 `t`。
+不拥有：它不发请求（HTTP / SSE 在核心的 client 半），不读 `session.jsonl`，不画 ticket 与审批卡的内部（那两个是上面两个包的组件，本包只决定「此刻该挂哪一个」），不做风控与权限判定，也不持久化偏好——`SessionUiState` 在内存里，刷新即重建。界面文案在 `src/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.` 开头），组件只接受 `t`。
 
 ## 在依赖图中的位置
 

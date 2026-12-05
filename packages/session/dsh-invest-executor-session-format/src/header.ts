@@ -7,7 +7,7 @@ export type ComposedAccountMode = 'paper' | 'live' | 'testnet' | 'backtest';
  * 会话的出生目的。
  *
  * `strategy` 是策略的执行会话；`live` 是工作区级的实盘会话，没有策略，账户全部来自
- * 已连接的 live 交易所。缺省（v2 迁移来的旧 header）不参与实盘单例查找。
+ * 已连接的 live 交易所。缺省（没有 purpose 的旧 header）不参与实盘单例查找。
  */
 export type ExecutorSessionPurpose = 'strategy' | 'live';
 
@@ -217,7 +217,7 @@ function parsePolicies(value: unknown): Readonly<Record<string, SessionPolicy>> 
   return Object.freeze(Object.fromEntries(entries));
 }
 
-/** 判据是 标记；只有没有 标记的 v1 出生事实才报 legacy-format。 */
+/** 更早的 executor-session header 只读：它们没有当前 header 的判别键。 */
 function isLegacyHeader(value: Record<string, unknown>): boolean {
   if (value['v'] === 2 || value['kind'] === 'header') return false;
   return value['type'] === 'executor-session' || value['version'] === 1;
@@ -227,14 +227,14 @@ function isLegacyHeader(value: Record<string, unknown>): boolean {
 export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeader {
   if (!isPlain(value)) invalid('header must be a plain object');
   if (isLegacyHeader(value)) {
-    throw new SessionFormatError('legacy-format', 'v1 executor-session header is read-only');
+    throw new SessionFormatError('legacy-format', '旧 executor-session header 只读');
   }
-  // 与 v1 header 同序：secret 扫描先于未知键检查，避免 secret-field 被 invalid-header 掩盖。
+  // secret 扫描先于未知键检查，避免 secret-field 被 invalid-header 掩盖。
   scanSecrets(value, '$');
   assertKeys(value, HEADER_KEYS, HEADER_OPTIONAL_KEYS, 'header');
 
   const version = value['v'];
-  // v2 是迁移输入：旧日志没有 purpose，读进来按没有 purpose 的 v3 继续。
+  // 兼容上一版 header：旧日志没有 purpose，读进来按没有 purpose 继续。
   if (version !== 2 && version !== 3) invalid('v must be 3');
   if (value['kind'] !== 'header') invalid('kind must be header');
   if (value['seq'] !== 0) invalid('seq must be 0');

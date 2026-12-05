@@ -1043,7 +1043,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-fold-header small { color: var(--ex-dim); font-size: 8.5px; }
 .dsh-invest-executor-session-chat-fold-categories { color: var(--ex-muted); font-family: var(--ex-mono); font-size: 8.5px; }
 .dsh-invest-executor-session-chat-fold-chevron[data-open="true"] { transform: rotate(90deg); }
-/* 与 legacy details 的 .chat-fold-body 分开：那份是 flex，display 一样就不能靠 0fr 收起。 */
+/* 与详情面板的 .chat-fold-body 分开：那份是 flex，display 一样就不能靠 0fr 收起。 */
 .dsh-invest-executor-session-chat-fold-collapse {
   display: grid;
   grid-template-rows: 0fr;

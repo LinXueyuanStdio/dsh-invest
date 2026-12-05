@@ -7,7 +7,7 @@ The read surface of an executor session: it folds a session's header and event l
 that into the three host routes under `/dsh-invest/executor-sessions/*` plus a `seq`-ordered SSE delta
 stream; submission goes through the Bridge only. The host wiring
 ([`packages/dsh-invest`](../../dsh-invest)) and its browser half consume this view model only; neither
-reads `session.v1.jsonl`.
+reads `session.jsonl`.
 
 ## Responsibility
 

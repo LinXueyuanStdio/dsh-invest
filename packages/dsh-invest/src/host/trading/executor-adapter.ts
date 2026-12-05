@@ -6,18 +6,18 @@ import {
 } from 'dsh-invest-executor';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
-import type { OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import type { TradingExecutor } from './executors.ts';
 
 /**
- * 执行器适配层：与 `executor-adapter.ts` 同一个交易语义，只把落盘的事件换成 形状。
+ * 执行器适配层：把交易执行器折成会话日志事件。
  *
- * v1 与 只有两处真正的差别，其余逐字搬运：
+ * 与交易执行器原始面的两处差别：
  *
- * - `order/submitted` 在 目录里不存在，落到 `order/ack`（没有「已提交」这一档）。
- * - 账户与持仓快照不再是两条 v1 事件，合成一条 `book/snapshot{source:'venue'}`；
- *   里面的 positions/balances 是**不透明 JSON**（投影只做转发），所以这里沿用 v1
- *   两张载荷的字段名，让读侧不必再造一套形状。
+ * - `order/submitted` 在日志目录里不存在，落到 `order/ack`（没有「已提交」这一档）。
+ * - 账户与持仓快照合成一条 `book/snapshot{source:'venue'}`；里面的 positions/balances
+ *   是**不透明 JSON**（投影只做转发），沿用原两张载荷的字段名，读侧不必再造一套形状。
  *
  * 执行器自己的账本仍然落 `plugin:executor-state`（`ignorable` 是 日志的信封要求）：
  * paper 的现金/持仓/资金费游标归执行器，重启恢复靠这条记录，不属于可丢的观测。
@@ -39,6 +39,32 @@ export interface AdaptTradingExecutorInput {
 }
 
 const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\s*\S+/gi;
+
+/**
+ * 订单标的的结构化身份。
+ *
+ * 票据给的是执行器自己的写法（`BTC/USDT`、`0700.HK`），多数是裸 ticker；只有调用方
+ * 显式写了 `VENUE[:MARKET]:TICKER` 才拆。市场键前缀（`linear-usdt:`）不是这个
+ * 执行器的 venue，会落到「裸 ticker」分支交给适配器自己的语法处理。
+ * @param raw - 动作里的 `instrument`。
+ * @param venue - 这个执行器的 venue（pluginId）。
+ * @returns 结构化的标的；空串时 undefined。
+ */
+function orderInstrumentOf(raw: string, venue: string): OrderInstrumentRef | undefined {
+  const text = raw.trim();
+  if (text === '') return undefined;
+  const parsed = parseInstrumentRef(text);
+  if (parsed !== undefined) {
+    return {
+      venue: parsed.venue,
+      ticker: parsed.ticker,
+      ...(parsed.market === undefined ? {} : { market: parsed.market }),
+    };
+  }
+  const local = venue.trim().toLowerCase();
+  return local === '' ? undefined : { venue: local, ticker: text };
+}
+
 const CONTROL = /[\u0000-\u001f\u007f]+/g;
 /** 与 session-format 的 `text` 上限一致：payload 里的短文本超过就会被 guard 拒。 */
 const TEXT_MAX = 200;
@@ -213,7 +239,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     });
   }
 
-  /** v1 的 `error/error` 在 是 `error/raised`；文本先脱敏再折叠，别让凭据进日志。 */
+  /** 错误事件写到 `error/raised`；文本先脱敏再折叠，别让凭据进日志。 */
   function writeError(code: string, retryable: boolean, message: string): Promise<void> | undefined {
     return write({
       v: 2,
@@ -241,7 +267,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   }
 
   /**
-   * 一条 `book/snapshot` 取代 v1 的 `account/snapshot` + 每持仓一条 `position/snapshot`。
+   * 一条 `book/snapshot` 承载账户与持仓快照（不再是分开的两类事件）。
    * 不写 `at`：它是**交易所**的快照时刻，而我们只有本地时钟；信封的 `at` 已经记了写入时间，
    * 拿本地时间冒充 venue 时间是伪造事实。
    */
@@ -351,11 +377,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ?? payloadText(`${input.executorSessionId}-${call.actionId}`)
       ?? call.actionId;
     const stopKind = type === 'take-profit-limit' || type === 'take-profit-market' ? 'take-profit' as const : 'stop' as const;
+    const instrumentRef = orderInstrumentOf(instrument, input.pluginId);
     const base = {
       clientOrderId,
       executorSessionId: input.executorSessionId,
       accountId: input.tradingAccount.id,
       instrumentId: instrumentIdOf(instrument),
+      ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
       side: side as 'buy' | 'sell',
       qty,
       basis: typeof args['basis'] === 'string' ? args['basis'] : (call.rationale ?? 'executor session action'),

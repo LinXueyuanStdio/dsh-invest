@@ -8,7 +8,7 @@ import type { RestoredInboxItem } from 'dsh-invest-executor';
 
 /**
  * host 侧的 组合根。这一层只做三件事：把订阅动作装成 compose 自有动作、把事件写入口
- * 钉在 service 上、保持 v1 同一份 `ComposeExecutor` 语义。
+ * 钉在 service 上、保持同一份 `ComposeExecutor` 语义。
  *
  * `append` 收的是函数而不是 `(service, handle)`：seq/at 的盖章只属于
  * `ExecutorSessionService.append`，宿主已经持有 handle，组合根不该再碰句柄与锁。

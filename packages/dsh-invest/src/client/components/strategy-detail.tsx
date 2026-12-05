@@ -270,7 +270,7 @@ export function StrategyDetail({
   };
 
   /*
-   * Runs 表就是新的执行会话表：数据来自 session.v1.jsonl，而不是旧 TradingRuntime。
+   * Runs 表就是执行会话表：数据来自会话日志。
    * 映射成旧表的行形状，保留搜索/状态/时间范围/列开关等交互。
    */
   const executorSessions = jsonlSessions.map((row) => ({
