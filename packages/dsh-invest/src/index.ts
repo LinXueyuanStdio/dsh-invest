@@ -36,6 +36,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import {
@@ -72,7 +73,7 @@ import {
   type ActionCatalogPayload,
   type ActionTraceList,
 } from './host/actions/catalog.ts';
-import { removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
+import { hostsDir, removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
@@ -94,6 +95,7 @@ import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
+import { createInvestReads } from './host/invest/reads.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
 import { createDatasetSnapshotStore } from './host/invest/datasets/snapshot-store.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
@@ -204,6 +206,11 @@ import type { ApprovalGate, RiskGate } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import { createSqliteExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-sqlite';
+import {
+  isSessionLockedByOther,
+  readSessionLockOwner,
+  sessionDirectory,
+} from 'dsh-invest-executor-session-persistence-jsonl';
 import type { ReconcileReport } from './host/trading/executor-session-contract.ts';
 import { adaptTradingExecutor } from './host/trading/executor-adapter.ts';
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
@@ -518,6 +525,18 @@ export type {
   SceneReport,
   SceneSample,
 } from './shared/invest/scene.ts';
+/**
+ * 只读取数面的类型：`ctx.investReads.dataset` 与 `ctx.investReads.detail`。
+ * 事件提醒与以后的数据 sdk 消费它；provider 的细节不外泄。
+ */
+export type {
+  InvestReadDetailQuery,
+  InvestReadDetailSection,
+  InvestReadOptions,
+  InvestReadResult,
+  InvestReadSubject,
+  InvestReadsService,
+} from './shared/invest/reads.ts';
 export type { LocalizedText } from './shared/locale.ts';
 export { createInvestSchedule } from './host/schedule/index.ts';
 export type {
@@ -1127,8 +1146,8 @@ export interface InvestHandlerExtras {
    */
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
   /** 工作区实盘会话；缺席时 `POST /trading/live-session` 回 503。 */
-  liveSession?: (hints: WorkspaceHints, input: { readonly agentSessionId?: string }) => Promise<
-    | { readonly ok: true; readonly reused: boolean }
+  liveSession?: (hints: WorkspaceHints, input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<
+    | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
     | { readonly ok: false; readonly code: string; readonly message: string }
   >;
   liveSessionStatus?: (hints: WorkspaceHints) => Promise<{ readonly running: boolean }>;
@@ -4687,11 +4706,75 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 它只有一条日志，没有创建/停止/换代；已经存在就直接复用。创建它的工作区
    * 写在 `policies.live.workspace`，执行器与账户仍从那个工作区取。
    */
+  /*
+   * 实盘会话的写锁只在「本进程真正打开会话」时建立。锁被另一个 DSH 实例持有时，
+   * 本进程只能读日志；「强制接管」＝请那个实例先关掉这条会话（让它把执行器、
+   * 循环与锁一起放掉），再由本进程 link 拿锁。跨进程只有两样东西：锁文件里的
+   * pid/host，以及那个宿主自己写的端点记录（`hosts/<pid>.json` 的 origin + token）。
+   */
+  const liveLockDirectory = (): string => sessionDirectory(liveDataDir(), LIVE_EXECUTOR_SESSION_ID);
+
+  /** 读另一个本机宿主的端点记录；字段不合契约就当作没有。 */
+  const endpointRecordFor = async (pid: number): Promise<{ readonly origin: string; readonly token: string } | undefined> => {
+    const raw = await readFile(join(hostsDir(), `${String(pid)}.json`), 'utf8').catch(() => undefined);
+    if (raw === undefined) return undefined;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (parsed['pid'] !== pid) return undefined;
+      const origin = parsed['origin'];
+      const token = parsed['token'];
+      if (typeof origin !== 'string' || !/^https?:\/\/[^\s]+$/u.test(origin)) return undefined;
+      if (typeof token !== 'string' || token === '') return undefined;
+      return { origin, token };
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * 请另一个本机宿主释放实盘会话。
+   *
+   * 走它自己的 `/actions/<name>` 通道（带它写在端点记录里的 token）——那是本机
+   * 两个 DSH 之间唯一有鉴权的调用面，不新开一条无鉴权路由。令牌只放请求头，
+   * 不进日志。
+   */
+  const releaseLiveSessionOn = async (ownerPid: number, workspace: string): Promise<boolean> => {
+    const record = await endpointRecordFor(ownerPid);
+    if (record === undefined) return false;
+    const base = record.origin.replace(/\/+$/u, '');
+    try {
+      const response = await fetch(`${base}/dsh-invest/actions/${encodeURIComponent('live.detach')}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-dsh-invest-token': record.token },
+        body: JSON.stringify({ args: {}, cwd: workspace }),
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) return false;
+      const payload = await response.json() as { readonly ok?: unknown };
+      return payload.ok === true;
+    } catch (error) {
+      log.warn(`[dsh-invest] live session detach request failed:${describeError(error)}`);
+      return false;
+    }
+  };
+
+  /** 等锁从目录里消失：对方 close 返回时锁应已释放，超时即当作接管失败。 */
+  const waitForLiveLockRelease = async (): Promise<boolean> => {
+    const directory = liveLockDirectory();
+    const deadline = Date.now() + 3_000;
+    for (;;) {
+      if ((await readSessionLockOwner(directory)) === undefined) return true;
+      if (Date.now() >= deadline) return false;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+
   const liveSessionFor = async (
     hints: WorkspaceHints,
     agentSessionId?: string,
+    force = false,
   ): Promise<
-    | { readonly ok: true; readonly reused: boolean }
+    | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
     | { readonly ok: false; readonly code: string; readonly message: string }
   > => {
     const currentRoot = await resolveWorkspace.resolve(hints);
@@ -4702,17 +4785,62 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         return { ok: false, code: 'live-session-terminal', message: '实盘会话不在运行状态。' };
       }
       const stack = await liveStackFor(currentRoot);
+      let tookOver = false;
       if (agentSessionId !== undefined && agentSessionId !== '') {
-        /*
-         * 关联 agent 是附带的一笔写，不是打开会话的前提：页面读侧只读日志，
-         * 恢复在后台另走 `resume`。另一个 DSH 实例持有 writer 锁时这笔写会抛
-         * `duplicate`，把「打开实盘」整个打成 500 —— 用户点了按钮却什么都不发生。
-         */
-        await stack.host.link(LIVE_EXECUTOR_SESSION_ID, agentSessionId).catch((error: unknown) => {
-          log.warn(`[dsh-invest] live session link failed:${describeError(error)}`);
-        });
+        try {
+          await stack.host.link(LIVE_EXECUTOR_SESSION_ID, agentSessionId);
+        } catch (error) {
+          if (!isSessionLockedByOther(error)) {
+            // 关联 agent 是附带的一笔写：不是锁冲突的失败不该把「打开实盘」打掉。
+            log.warn(`[dsh-invest] live session link failed:${describeError(error)}`);
+          } else {
+            const owner = await readSessionLockOwner(liveLockDirectory());
+            const ownerText = owner === undefined ? '另一个 DSH 实例' : `${owner.host}:${owner.pid}`;
+            if (!force) {
+              return {
+                ok: false,
+                code: 'live-session-locked',
+                message: `实盘会话正被 ${ownerText} 持有；强制接管会让那个实例先断开它。`,
+              };
+            }
+            if (owner === undefined || owner.pid === process.pid) {
+              return {
+                ok: false,
+                code: 'live-session-takeover-unavailable',
+                message: `实盘会话被 ${ownerText} 持有，但读不到可请求释放的端点记录。`,
+              };
+            }
+            if (owner.host !== hostname()) {
+              return {
+                ok: false,
+                code: 'live-session-takeover-unavailable',
+                message: `实盘会话被另一台机器（${ownerText}）持有，本机无法请求它释放。`,
+              };
+            }
+            const workspace = await liveWorkspaceFor(currentRoot);
+            if (!(await releaseLiveSessionOn(owner.pid, workspace)) || !(await waitForLiveLockRelease())) {
+              return {
+                ok: false,
+                code: 'live-session-takeover-unavailable',
+                message: `没能让 ${ownerText} 释放实盘会话；可以先关掉那个 DSH 实例再重试。`,
+              };
+            }
+            // 锁已释放：这一笔 link 同时把 writer 锁拿到本进程。对方若在几毫秒内
+            // 又自己接回去（它还开着那个页面），这里会撞锁——如实说没接到，让用户重试。
+            try {
+              await stack.host.link(LIVE_EXECUTOR_SESSION_ID, agentSessionId);
+            } catch (error) {
+              return {
+                ok: false,
+                code: 'live-session-takeover-unavailable',
+                message: `锁已释放，但本进程没能拿到它：${describeError(error)}`,
+              };
+            }
+            tookOver = true;
+          }
+        }
       }
-      return { ok: true, reused: true };
+      return { ok: true, reused: true, ...(tookOver ? { tookOver: true } : {}) };
     }
     const runtime = tradingRuntimeFor(currentRoot);
     const accounts = (await runtime.accounts.read()).items
@@ -4782,6 +4910,33 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const stat = await livePersistenceFor().stat(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
     return { running: stat?.state === 'running' };
   };
+
+  /*
+   * 让另一个 DSH 实例接管实盘会话时，本进程要能被要求「先放手」：停掉会话的循环、
+   * 关掉执行器、释放 writer 锁，但不写任何生命周期事件（日志保持 running，下一位
+   * 打开它时会走恢复）。动作放在宿主侧而不是新开路由，是因为 `/actions` 是两台
+   * 本机 DSH 之间唯一带 token 鉴权的调用面。
+   */
+  ctx.effect(() => hostActions.register({
+    name: 'live.detach',
+    side: 'host',
+    title: '释放实盘执行会话的写锁（让另一个 DSH 实例接管）',
+    idempotency: 'mutable',
+    args: { type: 'object' },
+    /*
+     * 不按调用方的 cwd 找栈：实盘栈的键是「数据根 + 工作区」，而工作区取自
+     * header。这里按数据根扫一遍本进程开过的实盘栈，谁拿着就关谁 —— 调用方是
+     * 另一个工作区也不会关错对象。
+     */
+    run: async () => {
+      const prefix = `${liveDataDir()}\u0000`;
+      for (const [key, stack] of executorStacks) {
+        if (!key.startsWith(prefix)) continue;
+        await stack.host.close(LIVE_EXECUTOR_SESSION_ID);
+      }
+      return { ok: true, sessionId: LIVE_EXECUTOR_SESSION_ID };
+    },
+  }), 'dsh-invest: live detach action');
   /* v8 ignore stop */
   const riskRules = createRiskRuleRegistry();
   riskRules.register(createFullAccessRule());
@@ -5234,6 +5389,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => log.warn(`${message}`),
   });
   /*
+   * 只读取数面：事件提醒与以后的数据 sdk 都走这一条，不再各自拼 dataset id 之外的
+   * 东西。它只做归一化，dataset 的缓存与详情的选择仍归各自的服务。
+   */
+  try {
+    ctx.provide?.('investReads', createInvestReads({
+      reader: datasetReader,
+      datasetOf: (id) => investRuntime.datasetOf(id),
+      detail: detailService,
+      hasDetail: (section) => detailRegistry.list().some((info) => info.sections.includes(section)),
+    }));
+  } catch (error) {
+    log.warn(`investReads 未提供(可能已被提供):${describeError(error)}`);
+  }
+  /*
    * 详情读取也进动作面:agent 读「资讯 / 简况 / 盘口」不该被迫打开面板再截图。
    * 数据仍由 `ctx.detail 切面` 的 provider 提供,动作只是 DetailService 的代理,
    * 所以这里不新增任何市场知识。
@@ -5521,7 +5690,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           onboarding: () => onboardingStore,
           skillAvailable: () => skillsAvailable,
           trading: tradingFor,
-          liveSession: (hints, input) => liveSessionFor(hints, input.agentSessionId),
+          liveSession: (hints, input) => liveSessionFor(hints, input.agentSessionId, input.force === true),
           liveSessionStatus: liveSessionStatusFor,
           executorSessions: executorSessionsFor,
           executorEquity: executorEquityFor,

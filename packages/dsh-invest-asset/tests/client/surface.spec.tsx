@@ -1029,4 +1029,53 @@ describe('实盘入口', () => {
     expect((view.query('.dsh-invest-asset-live-button') as HTMLElement | null)?.hasAttribute('disabled')).toBe(false);
     view.unmount();
   });
+
+  /*
+   * 锁被另一个本机 DSH 实例持有：弹窗给「强制接管」而不是「重试」（重试只会撞
+   * 同一把锁）。接管时带上 force，第二次请求成功后打开整页。
+   */
+  it('锁在别的实例手里时弹窗给强制接管', async () => {
+    const calls: Array<{ readonly force: boolean }> = [];
+    const live: LiveSessionApi = {
+      read: async () => ({ running: true }),
+      open: async (_agentSessionId, options) => {
+        calls.push({ force: options?.force === true });
+        return options?.force === true
+          ? { ok: true, reused: true, tookOver: true }
+          : {
+            ok: false,
+            code: 'live-session-locked',
+            message: '实盘会话正被 other-host:123 持有；强制接管会让那个实例先断开它。',
+            retryable: false,
+          };
+      },
+    };
+    let opened = false;
+    const view = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi().api,
+      liveSession: live,
+      onOpenExecutorSession: () => { opened = true; },
+    }));
+    await settle();
+    await flush(() => { (view.query('.dsh-invest-asset-live-button') as HTMLElement | null)?.click(); });
+    await settle();
+
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(DICT_EN['asset.live.force']);
+    expect(dialog?.textContent).toContain(DICT_EN['asset.live.forceHint']);
+    expect(dialog?.textContent).toContain('other-host:123');
+    // 锁冲突不画重试：重试还是同一把锁。
+    expect([...dialog?.querySelectorAll('button') ?? []].some((one) => one.textContent === DICT_EN['asset.retry'])).toBe(false);
+
+    const force = [...dialog?.querySelectorAll('button') ?? []].find((one) => one.textContent === DICT_EN['asset.live.force']);
+    await flush(() => { force?.click(); });
+    await settle();
+    expect(calls).toEqual([{ force: false }, { force: true }]);
+    expect(opened).toBe(true);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    view.unmount();
+  });
 });

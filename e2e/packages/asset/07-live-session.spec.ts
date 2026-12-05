@@ -46,3 +46,51 @@ test.describe('US-7 资产页实盘入口', () => {
     await expect(errors, errors.join('\n')).toEqual([]);
   });
 });
+
+test.describe('US-7 实盘被另一个实例持有', () => {
+  /*
+   * 真实的两宿主冲突在本套件里造不出来（隔离 HOME 只有一台宿主），所以在 HTTP
+   * 边界上固定两条响应：普通打开回 409 `live-session-locked`，带 force 的再回
+   * 200。它证明的是界面接线——弹窗给「强制接管」、点击真的把 force 发出去、
+   * 成功后压执行会话整页。
+   */
+  test('锁被另一个实例持有时，弹窗里的强制接管会带 force 再请求', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const bodies: Array<{ force?: boolean }> = [];
+    await openAssets(page);
+    await page.route('**/dsh-invest/trading/live-session', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const body = JSON.parse(route.request().postData() ?? '{}') as { force?: boolean };
+      bodies.push(body);
+      if (body.force === true) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, reused: true, tookOver: true }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'live-session-locked',
+          message: '实盘会话正被 other-host:123 持有；强制接管会让那个实例先断开它。',
+        }),
+      });
+    });
+
+    await page.getByTestId('asset-live-button').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(dialog).toContainText(/强制接管|Take over/);
+    await expect(dialog).toContainText('other-host:123');
+    await expect(dialog.getByRole('button', { name: /强制接管|Take over/ })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us7-live-force-dialog.png') });
+
+    await dialog.getByRole('button', { name: /强制接管|Take over/ }).click();
+    await expect.poll(() => bodies).toContainEqual(expect.objectContaining({ force: true }));
+    await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(1, { timeout: 20_000 });
+    await expect(dialog).toHaveCount(0);
+  });
+});

@@ -36,11 +36,12 @@ export const Button = forwardRef<HTMLButtonElement, {
  * 真身的焦点圈禁、层栈与遮罩动画属于上游；这里保留「弹窗不在页面容器里、
  * 测试能从 body 上读到它」这一条契约。
  */
-export function Modal({ open, onClose, title, closeLabel, children, footer }: {
+export function Modal({ open, onClose, title, closeLabel, description, children, footer }: {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly title: string;
   readonly closeLabel?: string;
+  readonly description?: string;
   readonly children?: ReactNode;
   readonly footer?: ReactNode;
 }) {
@@ -50,6 +51,7 @@ export function Modal({ open, onClose, title, closeLabel, children, footer }: {
       createElement('header', null,
         createElement('h2', null, title),
         closeLabel === undefined ? null : createElement('button', { type: 'button', 'aria-label': closeLabel, onClick: onClose }, '×')),
+      description === undefined ? null : createElement('p', null, description),
       createElement('div', null, children),
       footer === undefined ? null : createElement('footer', null, footer)),
     document.body,

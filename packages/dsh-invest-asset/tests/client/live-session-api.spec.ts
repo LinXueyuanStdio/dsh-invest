@@ -66,6 +66,23 @@ describe('实盘会话面', () => {
     });
   });
 
+  it('force 只在显式要求时进 body,tookOver 从响应折出来', async () => {
+    const forced = recorder({ ok: true, status: 200, payload: { reused: true, tookOver: true } });
+    await expect(createLiveSessionApi({ fetcher: forced.fetcher }).open('agent_1', { force: true })).resolves.toEqual({
+      ok: true,
+      reused: true,
+      tookOver: true,
+    });
+    expect(JSON.parse(forced.calls[0]?.init?.body ?? '{}')).toEqual({ agentSessionId: 'agent_1', force: true });
+
+    const plain = recorder({ ok: true, status: 200, payload: { reused: false } });
+    await expect(createLiveSessionApi({ fetcher: plain.fetcher }).open('agent_1')).resolves.toEqual({
+      ok: true,
+      reused: false,
+    });
+    expect(JSON.parse(plain.calls[0]?.init?.body ?? '{}')).toEqual({ agentSessionId: 'agent_1' });
+  });
+
   it('网络异常落成可重试的 network 错误,read 落成 error', async () => {
     const offline = recorder({ ok: false, status: 0, throw: new Error('offline') });
     const api = createLiveSessionApi({ fetcher: offline.fetcher });

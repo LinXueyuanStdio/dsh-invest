@@ -103,6 +103,8 @@ export const DICT_EN = {
   'asset.live.terminal': 'The live session is not running.',
   'asset.live.failed': 'Failed to open the live session',
   'asset.live.dismiss': 'Close',
+  'asset.live.force': 'Take over',
+  'asset.live.forceHint': 'Taking over releases the live session from the other DSH instance; it will not be able to trade there.',
   'asset.live.readFailed': 'Failed to read the live session status.',
 
   'asset.failures.title': 'Portfolio read failed',

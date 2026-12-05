@@ -102,6 +102,8 @@ export const DICT_ZH = {
   'asset.live.terminal': '实盘会话不在运行状态。',
   'asset.live.failed': '打开实盘失败',
   'asset.live.dismiss': '关闭',
+  'asset.live.force': '强制接管',
+  'asset.live.forceHint': '接管会先让另一个 DSH 实例断开这条实盘会话；那边将不能再下单。',
   'asset.live.readFailed': '读取实盘状态失败。',
 
   'asset.failures.title': '组合读取失败',
