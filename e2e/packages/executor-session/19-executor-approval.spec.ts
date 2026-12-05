@@ -44,10 +44,10 @@ test('审批卡出现，批准请求打到 host，随后 composer 折叠', async
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
   }
   await expect(shell).toBeVisible({ timeout: 25_000 });
-  await expect(shell.locator('[data-approval-panel]')).toBeVisible({ timeout: 15_000 });
+  await expect(shell.locator('[data-approval-composer]')).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: testInfo.outputPath('approval-pending.png'), fullPage: true });
   await shell.locator('[data-approval-action="allow"]').click();
-  await expect(shell.locator('[data-approval-panel]')).toHaveCount(0, { timeout: 15_000 });
+  await expect(shell.locator('[data-approval-composer]')).toHaveCount(0, { timeout: 15_000 });
   expect(approvalPosts).toBe(1);
   await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'true');
   await page.screenshot({ path: testInfo.outputPath('approval-collapsed.png'), fullPage: true });
