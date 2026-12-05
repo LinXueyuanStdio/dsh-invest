@@ -102,24 +102,6 @@
     "reason": ""
   },
   {
-    "file": "packages/dsh-invest/src/client/chart/prediction-panel.ts",
-    "line": 381,
-    "text": "const colon = api.symbol.lastIndexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/prediction-view.ts",
-    "line": 45,
-    "text": "const at = symbol.lastIndexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/prediction.ts",
-    "line": 30,
-    "text": "const at = symbol.indexOf(':');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest/src/client/chart/symbol-search/panel.ts",
     "line": 85,
     "text": "const colon = instrumentId.indexOf(':');",

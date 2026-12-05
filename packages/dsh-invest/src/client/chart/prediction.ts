@@ -6,6 +6,8 @@
  * @module dsh-invest/client/chart/prediction
  */
 
+import { parseInstrument } from '../../shared/invest/identity.ts';
+
 /** 一个概率轴刻度。 */
 export interface PredictionAxisTick {
   price: number;
@@ -27,8 +29,7 @@ export interface PredictionAxisContext {
  * @returns 小写 provider；没有 provider 段时为空串。
  */
 export function venueOfChartSymbol(symbol: string): string {
-  const at = symbol.indexOf(':');
-  return at < 0 ? '' : symbol.slice(0, at).trim().toLowerCase();
+  return parseInstrument(symbol)?.venue ?? '';
 }
 
 /** 安装概率轴需要的 renderer 面。 */
