@@ -42,24 +42,24 @@ function targetOf(input: InstrumentDetailOpenInput): ReturnType<typeof detailTar
   const venue = input.venue?.trim() ?? '';
   const ticker = input.ticker?.trim() ?? '';
   /*
-   * 结构化字段优先：只给 venue+ticker 时在这里拼一次 id，往下就不再拆回来。
-   * `instrumentId` 与结构字段同时给时保留字段原样（venue 可能带 provider 的
-   * 大小写），id 只作为派生串。
+   * 只收结构字段。缺少 ticker 的入口直接拒绝，不再从 `instrumentId` 解析——
+   * 旧持久化数据由 persistence 读取时过滤。
    */
+  if (ticker === '') return undefined;
   const instrumentId = givenId !== ''
     ? givenId
-    : venue !== '' && ticker !== ''
-      ? symbolOfInstrument({
+    : venue === ''
+      ? ''
+      : symbolOfInstrument({
         venue,
         ticker,
         ...(input.market === undefined ? {} : { market: input.market }),
-      })
-      : '';
+      });
   if (instrumentId === '') return undefined;
   return detailTargetOf({
     instrumentId,
+    ticker,
     ...(venue === '' ? {} : { venue }),
-    ...(ticker === '' ? {} : { ticker }),
     ...(input.assetClass === undefined ? {} : { assetClass: input.assetClass }),
     ...(input.market === undefined ? {} : { market: input.market }),
     ...(input.family === undefined ? {} : { family: input.family }),

@@ -42,7 +42,7 @@ function callOf(calls: readonly Call[], kind: string): Call {
 function context(patch: Partial<DetailContext> = {}): DetailContext {
   return {
     locale: 'zh',
-    target: { ticker: '600519', instrumentId: 'tencent:600519' },
+    target: { ticker: '600519', instrumentId: 'tencent:600519', venue: 'tencent' },
     symbols: [],
     chrome: { back: false, search: false, pager: false, chart: true },
     colors: {},
@@ -127,7 +127,7 @@ describe('BookBody', () => {
 
   test('加密盘口：三列表头、无档位标签、合计用计价金额累计', async () => {
     const { calls } = install();
-    const view = mount(createElement(BookBody, { ctx: context({ target: { ticker: 'BTCUSDT', instrumentId: 'binance:BTCUSDT', assetClass: 'crypto' } }) }));
+    const view = mount(createElement(BookBody, { ctx: context({ target: { ticker: 'BTCUSDT', instrumentId: 'binance:BTCUSDT', venue: 'binance', assetClass: 'crypto' } }) }));
     await settle();
     await flush(() => {
       callOf(calls, 'orderbook').handlers.onFrame({
@@ -246,7 +246,7 @@ describe('BookBody', () => {
     });
     expect(view.queryAll('[data-testid="stock-detail-trade"]')).toHaveLength(1);
 
-    view.rerender(createElement(BookBody, { ctx: context({ target: { ticker: '000001', instrumentId: 'tencent:000001' } }) }));
+    view.rerender(createElement(BookBody, { ctx: context({ target: { ticker: '000001', instrumentId: 'tencent:000001', venue: 'tencent' } }) }));
     await settle();
     expect(view.queryAll('[data-testid="stock-detail-trade"]')).toHaveLength(0);
     view.unmount();

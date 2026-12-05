@@ -9,7 +9,9 @@
 
 import type { DetailColorChart } from '../detail-vela-colors.ts';
 import { resolveDetailColors, subscribeDetailColors } from '../detail-vela-colors.ts';
+import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import { detailTargetOf } from '../instrument/target.ts';
+import type { InstrumentDetailTarget } from '../instrument/types.ts';
 import type { InstrumentDetailFace, InstrumentDetailInstance } from '../instrument/types.ts';
 import { currentInvestService } from '../invest/current.ts';
 
@@ -38,6 +40,24 @@ const NOOP_HANDLE: StockDetailPanelHandle = {
   onOpen: () => {},
   destroy: () => {},
 };
+
+/**
+ * Vela 只给字符串：在详情入口解析一次，构造结构化 target。
+ * @param symbol - Vela 的标的串。
+ * @returns 带 ticker 的详情目标。
+ */
+function targetOfSymbol(symbol: string): InstrumentDetailTarget {
+  const text = symbol.trim();
+  const ref = parseInstrumentRef(text);
+  return detailTargetOf(ref === undefined
+    ? { instrumentId: text, ticker: text }
+    : {
+      instrumentId: text,
+      venue: ref.venue,
+      ticker: ref.ticker,
+      ...(ref.market === undefined ? {} : { market: ref.market }),
+    });
+}
 
 /**
  * 挂载面板。
@@ -89,14 +109,14 @@ function mountInstancePanel(
     visible: true,
     chrome: { back: false, search: false, pager: false },
     headerSlot: options.header.slot,
-    ...(chart?.symbol === undefined ? {} : { target: detailTargetOf({ instrumentId: chart.symbol }) }),
+    ...(chart?.symbol === undefined ? {} : { target: targetOfSymbol(chart.symbol) }),
     upColor: initialColors.up,
     downColor: initialColors.down,
   });
 
   const sync = (): void => {
     if (chart?.symbol !== undefined && chart.symbol.trim() !== '') {
-      instance.controller.setTarget(detailTargetOf({ instrumentId: chart.symbol }));
+      instance.controller.setTarget(targetOfSymbol(chart.symbol));
     }
     const colors = resolveDetailColors(chart);
     instance.controller.setColors(colors.up, colors.down);

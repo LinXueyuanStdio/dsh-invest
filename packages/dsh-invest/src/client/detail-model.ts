@@ -36,11 +36,10 @@ export interface DetailSectionState {
 }
 
 /**
- * 从 Vela 标的解析 venue/ticker。
+ * 从 Vela 标的串解析 venue/ticker。
  *
- * 只服务旧 `instrumentId` 的兜底；新调用方直接给 `InstrumentDetailTarget` 的
- * `venue/ticker`，不再走这里。四段 id 由规范解析器处理，`lastIndexOf` 那套会
- * 把 `BTC/USDT:USDT` 截成 `USDT`。
+ * Vela 只回传字符串，这是少数保留的字符串边界；详情目标本身必须是结构化的。
+ * 四段 id 由规范解析器处理，`lastIndexOf` 那套会把 `BTC/USDT:USDT` 截成 `USDT`。
  */
 export function parseDetailSymbol(symbol: string | undefined): { venue: string; ticker: string } {
   const text = typeof symbol === 'string' ? symbol : '';
@@ -52,16 +51,14 @@ export function parseDetailSymbol(symbol: string | undefined): { venue: string; 
 /**
  * 标的详情目标的结构化身份。
  *
- * `venue`/`ticker` 是调用方已知的字段；只有旧调用方（只给了 `instrumentId`）才按
- * 第一个冒号拆 —— 那条路对四段 id 读不出真正的 ticker。
+ * 只读结构字段；`ticker` 由入口保证存在，这里不再从 `instrumentId` 解析。
  * @param target - 详情目标。
  * @returns venue（小写）与 ticker。
  */
 export function detailIdentityOf(target: InstrumentDetailTarget | undefined): { venue: string; ticker: string } {
   if (target === undefined) return { venue: '', ticker: '' };
-  if (target.ticker === undefined || target.ticker.trim() === '') return parseDetailSymbol(target.instrumentId);
   return {
-    venue: (target.venue ?? parseDetailSymbol(target.instrumentId).venue).trim().toLowerCase(),
+    venue: (target.venue ?? '').trim().toLowerCase(),
     ticker: target.ticker.trim(),
   };
 }

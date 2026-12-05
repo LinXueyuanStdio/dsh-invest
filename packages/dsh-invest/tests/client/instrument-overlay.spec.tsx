@@ -19,7 +19,7 @@ import { flush, mount } from './helpers/kit.ts';
 function snapshot(visible: boolean): InstrumentDetailSnapshot {
   return {
     id: 'detail:1',
-    target: { instrumentId: 'binance:BTCUSDT' },
+    target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
     symbols: [],
     template: { id: 'stock', resolvedBy: 'default', status: 'ready' },
     tab: 'core:depth',
@@ -123,8 +123,8 @@ describe('registerInstrumentDetailActions', () => {
     const actions = createActionRegistry();
     registerInstrumentDetailActions(actions, face);
     const open = actions.get('detail.open');
-    await expect(open?.run({ instrumentId: 'binance:BTCUSDT' })).resolves.toMatchObject({ ok: true });
-    expect(face.open).toHaveBeenCalledWith({ instrumentId: 'binance:BTCUSDT' });
+    await expect(open?.run({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' })).resolves.toMatchObject({ ok: true });
+    expect(face.open).toHaveBeenCalledWith({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
     const state = actions.get('detail.state');
     await expect(state?.run({})).rejects.toMatchObject({ code: 'ui-not-ready' });
   });

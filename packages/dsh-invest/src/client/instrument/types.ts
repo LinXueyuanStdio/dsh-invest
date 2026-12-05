@@ -22,14 +22,10 @@ import type { DetailStream } from '../detail-stream.ts';
 export interface InstrumentDetailTarget {
   /** `venue[:market]:ticker`；持久化与展示用。 */
   readonly instrumentId: string;
-  /**
-   * 行情 venue 与源侧 ticker；调用方已知就填。
-   *
-   * 只给 `instrumentId` 时下游只能按第一个冒号拆，而 `BINANCE:linear-usdt:BTC/USDT:USDT`
-   * 这种四段 id 的 ticker 里还有市场段与结算段，拆出来的 ticker 查不到任何 section。
-   */
+  /** 行情 venue；已知就填，详情不再从 `instrumentId` 拆。 */
   readonly venue?: string;
-  readonly ticker?: string;
+  /** 源侧 ticker（不含 venue / 市场段）；必填。 */
+  readonly ticker: string;
   /** 已知类别；不给就由模板判定链去判。 */
   readonly assetClass?: AssetClass;
   /** 规范市场键（`spot` / `linear-usdt` / …）。 */
@@ -42,15 +38,8 @@ export interface InstrumentDetailTarget {
   readonly code?: string;
 }
 
-/**
- * 详情上下文里的目标：ticker 已由核心补齐。
- *
- * 入口仍接受只有 `instrumentId` 的旧调用方/旧持久化数据，但补全只发生在核心的
- * `detailTargetOf` 一处；provider 拿到的一定是结构字段，不需要自己拆串。
- */
-export interface DetailTarget extends InstrumentDetailTarget {
-  readonly ticker: string;
-}
+/** 详情上下文里的目标；`ticker` 必填，和 {@link InstrumentDetailTarget} 同一份。 */
+export type DetailTarget = InstrumentDetailTarget;
 
 /** 主表已经拿到的价格：首屏不必等 ticker。不是身份，ticker 到了就让位。 */
 export interface QuoteHint {
