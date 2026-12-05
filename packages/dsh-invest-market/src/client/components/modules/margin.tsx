@@ -6,11 +6,12 @@
  * @module dsh-invest-market/client/components/modules/margin
  */
 
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useMemo, type KeyboardEvent, type ReactNode } from 'react';
 import { formatAmount, formatCount } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { MarginPayload, MarginRow } from '../../../shared/margin-scene.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
+import { aShareStockTargetOf } from '../../instrument-target.ts';
 import { EmptyState, listOf } from './shared.tsx';
 
 /** 一行。 */
@@ -64,7 +65,7 @@ export function MarginBoard(props: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const { value, t, locale, closed } = props;
-  const rows = listOf(value.rows);
+  const rows = useMemo(() => listOf(value.rows).map((row) => ({ ...row, target: aShareStockTargetOf(row) })), [value.rows]);
   if (rows.length === 0) return <EmptyState t={t} closed={closed} />;
   return (
     <div className="dsh-invest-market-limit-up">
@@ -80,19 +81,11 @@ export function MarginBoard(props: {
             rank={index + 1}
             locale={locale}
             t={t}
-            {...(props.onOpenInstrument === undefined || !/^\d{6}$/.test(row.ticker)
+            {...(props.onOpenInstrument === undefined || row.target === undefined
               ? {}
               : {
                 openLabel: t('instrument.open', { name: row.name }),
-                onOpen: () => {
-                  props.onOpenInstrument?.({
-                    instrumentId: `tencent:${row.ticker}`,
-                    venue: 'tencent',
-                    ticker: row.ticker,
-                    template: 'stock',
-                    name: row.name,
-                  });
-                },
+                onOpen: () => { props.onOpenInstrument?.(row.target!); },
               })}
           />
         ))}

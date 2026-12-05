@@ -8,11 +8,12 @@
  * @module dsh-invest-market/client/components/modules/hot-sectors
  */
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { formatAmount, formatPct, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { HotSectorsPayload } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
+import { boardTargetOf } from '../../instrument-target.ts';
 import { EmptyState, Row, listOf } from './shared.tsx';
 
 /** 热门板块榜。 */
@@ -23,7 +24,7 @@ export function HotSectorList(props: {
   readonly closed: boolean;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
-  const rows = listOf(props.value.rows);
+  const rows = useMemo(() => listOf(props.value.rows).map((row) => ({ ...row, target: boardTargetOf(row) })), [props.value.rows]);
   if (rows.length === 0) return <EmptyState t={props.t} closed={props.closed} />;
   return (
     <ul className="dsh-invest-market-rows">
@@ -36,21 +37,11 @@ export function HotSectorList(props: {
           tone={toneOf(row.changePct)}
           primary={formatPct(row.changePct)}
           secondary={row.leader ?? (row.inflow === undefined ? undefined : formatAmount(row.inflow, props.locale))}
-          {...(props.onOpenInstrument === undefined || !/^BK\d{4}$/.test(row.code)
+          {...(props.onOpenInstrument === undefined || row.target === undefined
             ? {}
             : {
               openLabel: props.t('instrument.open', { name: row.name }),
-              onOpen: () => {
-                props.onOpenInstrument?.({
-                  instrumentId: `eastmoney.board:${row.code}`,
-                  venue: 'eastmoney.board',
-                  ticker: row.code,
-                  template: 'market:board',
-                  assetClass: 'index',
-                  name: row.name,
-                  changePct: row.changePct,
-                });
-              },
+              onOpen: () => { props.onOpenInstrument?.(row.target!); },
             })}
         />
       ))}
