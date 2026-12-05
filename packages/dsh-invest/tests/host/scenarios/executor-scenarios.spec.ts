@@ -857,6 +857,24 @@ test('F6 agent 订阅 exec-journal：对账差异经订阅到达，而不是自�
     .toMatchObject({ agentSessionId: AGENT1, source: { kind: 'exec-journal' } });
 });
 
+test('F6b agent 订阅 exec-journal：投递记账帧不再投回 agent', async () => {
+  const h = await harness();
+  await subscribe(h, AGENT1, 'exec-journal', { sessionId: 'exs_scenario', fromSeq: 1 });
+  await h.frame({ type: 'reconcile/drift', data: { driftId: 'dr_1', decision: 'escalate' } });
+  await h.waitFor((list) => list.some((event) => event.type === 'inject/delivered'));
+  const before = h.followups.length;
+
+  // 复刻真会话：投递自己写下的 inject/* 又作为新帧回到订阅。投回去就是无限自激。
+  for (const request of h.requests) {
+    request.sink.push({
+      type: 'entry',
+      entry: { seq: 999, time: 1, type: 'inject/prepared', data: { injectionId: 'inj_prev', text: 'nested' } },
+    });
+  }
+  await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  expect(h.followups).toHaveLength(before);
+});
+
 function executionProvider(h: Harness): ReturnType<typeof createExecutorDatasets>[number] {
   const provider = createExecutorDatasets({
     sessionsFor: async () => { throw new Error('execution-events 不使用 API 读面'); },

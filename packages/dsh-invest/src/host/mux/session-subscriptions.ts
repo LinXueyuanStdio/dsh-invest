@@ -73,6 +73,14 @@ export interface MuxSessionSubscriptionsOptions {
   /** agent 会话 → 工作区；解析不出即拒绝开订阅。 */
   readonly workspaceOf: (agentSessionId: string) => string | undefined | Promise<string | undefined>;
   readonly deliver: MuxSubscriptionDeliver;
+  /**
+   * agent 面的准入：返回说明即在 `open` 阶段拒绝，不碰上游。
+   *
+   * 页面投影（`exec-view` / `dataset session-view`）不能投给 agent：它们的帧会因为
+   * 本次投递写下的 `inject/*` 记账事件而变化，投回去就是「自己唤醒自己」。agent 读
+   * 快照走 `executor.snapshot`，跟踪事件走 `exec-journal` / `session-journal`。
+   */
+  readonly agentDeny?: (kind: KindId, key: unknown) => string | undefined;
   /** 非致命失败的出口（停上游失败、投递失败）。 */
   readonly warn?: (message: string) => void;
 }
@@ -204,6 +212,10 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
     async open({ agentSessionId, kind, key, subscriptionId }) {
       if (!isKindId(kind)) {
         throw Object.assign(new Error(`未知订阅 kind '${kind}'`), { code: 'unsupported' });
+      }
+      const denial = options.agentDeny?.(kind, key);
+      if (denial !== undefined) {
+        throw Object.assign(new Error(denial), { code: 'forbidden' });
       }
       // 工作区只在这里当授权判据；转发给 kind 的是 agent 会话 id（见下）。
       if ((await workspaceFor(agentSessionId)) === undefined) {

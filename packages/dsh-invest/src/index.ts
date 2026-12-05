@@ -121,6 +121,7 @@ import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
 import type { ManifestLakeFactory } from './host/invest/lake.ts';
 import type { ConnectionSocket } from './shared/invest/stream.ts';
+import { SESSION_VIEW_DATASET_ID } from './shared/invest/session.ts';
 import type { EgressPort } from './shared/invest/manifest.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
@@ -4142,6 +4143,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         }
       },
       deliver: deliverInjection,
+      agentDeny: (kind, key) => {
+        if (kind === 'exec-view') {
+          return '执行视图是页面投影；agent 请订阅 exec-journal，或用 executor.snapshot 读快照';
+        }
+        if (kind === 'dataset' && typeof key === 'object' && key !== null
+          && (key as { dataset?: unknown }).dataset === SESSION_VIEW_DATASET_ID) {
+          return 'session-view 是页面投影；agent 请订阅 session-journal，或用 executor.snapshot 读快照';
+        }
+        return undefined;
+      },
       warn: (message) => log.warn(message),
     });
     /** 每个会话一个包装端口：记录下来源，投递才知道该往哪条日志写。 */
