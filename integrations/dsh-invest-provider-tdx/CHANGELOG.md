@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- 新增 `tdx` venue：catalog（最近一个包里的 A 股股票）、history（逐日包拼日线）、
+  snapshot（全市场横截面）、lake（日线回填，480 天窗口）。
+- 逐日包缓存：内存 + `<DSH_HOME>/invest/cache/tdx-daily/*.bin` 紧凑二进制，同一天单飞、4 路并发。
+- 历史冷读一次最多补 20 个包，避免图表首屏等几百个 zip。
+- 起点 2022-05-05；更早窗口返回空页。
+
 ## 0.1.0
 
 - 首个版本：一个 dataset —— `tdx:daily-package`。

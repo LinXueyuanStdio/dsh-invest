@@ -1,14 +1,15 @@
 # dsh-invest-provider-tdx
 
-把**通达信官网每日盘后包**里的全市场日行情注册进核心 `dsh-invest` 的数据面。
-
-装上它，宿主多出一个可订阅的 dataset：
+把**通达信官网每日盘后包**注册进核心 `dsh-invest` 的两个面：横截面的 dataset，
+以及从逐日包拼出单标的日线、目录与湖回填的 `tdx` venue。
 
 ```text
 dataset:  tdx:daily-package     某交易日沪深京全市场（一行一只证券）
+venue:    tdx                   沪深京 A 股（裸 6 位代码）的 catalog / history / snapshot / lake
 ```
 
-卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
+装上它，宿主多出上面的 dataset 与 venue；卸掉它，依赖它的卡片显示 `dataset-missing`，
+图表/湖里来自 `tdx` 的读会 `not-covered`，其它界面不受影响。
 
 ## 它接什么
 
@@ -82,6 +83,33 @@ GET https://www.tdx.com.cn/products/data/data/g4day/YYYYMMDD.zip
 | 上游 429 | `rate-limited` |
 | 5xx、网络失败、不是 zip、文件缺失、布局/下限校验失败 | `upstream-error` |
 
+## venue
+
+`tdx` 只声明一个市场 `stock`，ticker 是**裸 6 位股票代码**；ETF/指数/债券不进来
+（`000001` 在沪市是上证指数、在深市是平安银行，按代码段只收股票段，避免串台）。
+
+| 切面 | 行为 |
+|---|---|
+| `catalog` | 最近一个包里的 A 股股票，带中文简称；`block`/`amount` 不参与 |
+| `history` | 日线 `1d`，只声明 `none`（盘后包是原始价）；一页最多 320 根；从 `to` 往回拼逐日包，**冷读一次最多下载 20 个包**，剩下的交给图表下一页 |
+| `snapshot` | 最近一个包的全市场横截面：现价、昨收、涨跌幅、开高低、成交量/额 |
+| `lake` | 日线回填；480 天窗口≈320 个交易日；`emptyIsVerified` + `startsAtFirstBar`，上市前/停牌窗口收敛成 verified-empty |
+
+- **价格不复权**：盘后包给的是当日原始价，历史缺口不补权。
+- **成交量单位是股**（腾讯按手显示，别混）。
+- 起点是 **2022-05-05**；更早的窗口返回空页，不是错误。
+- 读 `history`/`lake` 时按交易日逐日取包：单个标的打开一年的图，冷缓存要下载约
+  250 个包（约 700 MB）。这不是给首屏热读设计的路径，日常看图请用 tencent；
+  湖回填时同一天的包只下载一次，全市场共用。
+
+### 缓存与限流
+
+- 逐日包落在 `<DSH_HOME>/invest/cache/tdx-daily/YYYYMMDD.bin`（紧凑二进制：代码 +
+  开高低收 Float32 + 成交量 Float64，约 178 KB/天）；内存再留最多 480 天。
+- 同一天单飞，4 路并发；重启后磁盘命中不再打上游。
+- 湖的 `weightPerMinute` 是 60 个 work item，包下载的节奏由缓存与并发控制。
+- 快照/目录走最近一个包，与 dataset 一样一天只发布一次。
+
 ## 体积与限流
 
 - 一次冷读下载约 **2.7 MB** 的 zip，解压后约 **35 MB**（只在内存里）。
@@ -104,10 +132,11 @@ GET https://www.tdx.com.cn/products/data/data/g4day/YYYYMMDD.zip
 
 成交量本包是 5,751,546 **股**（腾讯按手显示 57,515 手，另含零股）。
 
-## 未接的面
+## 不接的面
 
-单个证券的连续 K 线需要标的与周期轴，属于 venue 的 history 面；本包只注册 dataset，
-不注册 venue。
+- `quote` / `stream`：盘后包没有盘中行情，硬造一条推送只会让自选显示昨天的价格。
+- `execution`：不是券商通道。
+- `detail`：包里只有代码、名称与当日 OHLC，没有公告/简讯/公司资料。
 
 ## 许可
 

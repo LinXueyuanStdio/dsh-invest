@@ -74,6 +74,7 @@ const WORKBENCH_DIR = join(ROOT, 'apps', 'dsh-invest-workbench');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
 const PINE_DIR = join(ROOT, 'packages', 'dsh-invest-pine');
 const PROVIDER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tencent-finance');
+const TDX_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tdx');
 const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
 const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
 // 预测市场:Polymarket 的事件合约(只读)。目录按 24h 成交额取前几页,故事里
@@ -485,6 +486,7 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-home'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tdx'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-polymarket'], { env });
@@ -524,6 +526,10 @@ async function main() {
     // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
     // 否则 /sources 里没有 tencent,故事里的 tencent:600519 只会得到一行失败。
     run(DSH, ['plugin', '--profile', 'web', 'add', PROVIDER_DIR], { env });
+    // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
+    const wantsTdx = (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
+      || process.env.DSH_E2E_TDX === '1';
+    if (wantsTdx) run(DSH, ['plugin', '--profile', 'web', 'add', TDX_DIR], { env });
     // Binance 也已经是应用插件:图表故事里的 BINANCE / 交易账户都靠它注册,
     // 不装的话核心只剩 coinbase / hyperliquid 两个内置源。
     run(DSH, ['plugin', '--profile', 'web', 'add', BINANCE_DIR], { env });
