@@ -64,6 +64,11 @@ export interface MarketApi {
   bars(query: {
     readonly venue: string;
     readonly ticker: string;
+    /**
+     * 规范市场键。调用方手里已有它时直传 —— 否则实现只能从 ticker 前缀里拆，
+     * 那是 `VENUE:MARKET:TICKER` 的语法，不是行情面协议。
+     */
+    readonly market?: string;
     readonly timeframe: string;
     readonly limit?: number;
     readonly from?: number;
@@ -77,6 +82,8 @@ export interface MarketApi {
     query: {
       readonly venue: string;
       readonly ticker: string;
+      /** 规范市场键；缺省时实现从 ticker 前缀兜底（旧文档）。 */
+      readonly market?: string;
       readonly timeframe: string;
       readonly session?: 'regular' | 'extended';
     },

@@ -41,7 +41,7 @@ import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { StreamChannel } from '../../shared/invest/stream.ts';
 import type { InstrumentDetailTarget } from '../instrument/types.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
-import { marketIdentityOfKey } from '../chart/venue-market.ts';
+import { marketOfTicker } from '../instrument/market.ts';
 import { readDocumentTheme, type VelaThemeName } from '../chart/theme.ts';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
 import { stripWorkspaceThemeEchoes } from '../chart/config-theme.ts';
@@ -182,14 +182,6 @@ const DEFAULT_PERIOD = 'D';
 
 function copy(locale: 'zh' | 'en', zh: string, en: string): string {
   return locale === 'en' ? en : zh;
-}
-
-/** ticker 里的市场键前缀（`linear-usdt:BTCUSDT`）→ 推送订阅要的 family/contract。 */
-function marketOfTicker(ticker: string): { ticker: string; family?: MarketFamily; contract?: ContractSpec } {
-  const at = ticker.indexOf(':');
-  if (at <= 0) return { ticker };
-  const identity = marketIdentityOfKey(ticker.slice(0, at));
-  return { ticker: ticker.slice(at + 1), ...(identity ?? {}) };
 }
 
 /**
