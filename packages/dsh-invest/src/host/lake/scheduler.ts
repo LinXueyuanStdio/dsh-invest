@@ -975,7 +975,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
        * 排在最前面的（最新/最近活跃）Intent 拿一半的 perTick：新下载不该和 155 个
        * 历史任务均分「每拍 1 个请求」。其余仍按公平配额分剩下的预算。
        */
-      const headIntentId = work[0]?.intentId;
+      // work 的顺序来自规划器的 rotation，不是优先级；head 必须取本轮优先级最高的 Intent。
+      const headIntentId = selected[0]?.id ?? work[0]?.intentId;
       const headCap = Math.max(perIntentCap, Math.ceil(perTick / 2));
       const perIntentDone = new Map<string, number>();
       for (const item of work) {
