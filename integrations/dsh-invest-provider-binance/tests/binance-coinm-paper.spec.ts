@@ -180,6 +180,35 @@ describe('Binance COIN-M paper 执行器', () => {
     expect(snapshot.cash).toBeCloseTo(1 - 0.000_001 - 0.000_000_2, 12);
   });
 
+  it('限价单挂着等后一根 bar；maker 费按币计', async () => {
+    let at = T0;
+    let current: PaperBar = bar(50_000, 49_500, 50_500);
+    const ex = createBinanceCoinmPaperExecutor({
+      scope: {
+        ...scope({ bars: { 'BTCUSD_PERP': bar(50_000) } }),
+        paper: {
+          async instrument() { return { contractSize: CONTRACT_SIZE }; },
+          async bar() { return current; },
+          async funding() { return undefined; },
+        },
+      },
+      id: 'paper:binance:inverse-btc', venue: 'binance', now: () => at, fundingCheckMs: 0,
+    });
+    const resting = await ex.place(intent({ type: 'limit', limitPrice: 49_000 }), account());
+    expect(resting).toMatchObject({ resting: true, price: 49_000, qty: 1 });
+    expect(await ex.openOrders(account())).toMatchObject([
+      { id: 'c1', clientOrderId: 'c1', qty: 1, price: 49_000, filledQty: 0 },
+    ]);
+
+    at += HOUR;
+    current = { at: T0 + HOUR, open: 49_000, high: 49_200, low: 48_900, close: 49_050 };
+    const view = await ex.orderStatus(account(), resting as never);
+    expect(view).toMatchObject({ status: 'filled', filledQty: 1 });
+    // 名义是 USD：1 张 × 100；maker 2bps 折成币 = 0.02 / 49,000。
+    expect(view.filledNotional).toBe(CONTRACT_SIZE);
+    expect(view.feeNotional).toBeCloseTo((CONTRACT_SIZE * 2 / 10_000) / 49_000, 12);
+  });
+
   it('checkpoint 原样保存 contractSize 与币本位账，restore 后可继续快照', async () => {
     const ex = executor({ data: { bars: { 'BTCUSD_PERP': bar(50_000) } } });
     await ex.place(intent(), account());
