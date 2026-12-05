@@ -18,6 +18,7 @@ import {
   HOT_SECTORS_PARAMS,
   LHB_PARAMS,
   LIMIT_UP_PARAMS,
+  MARGIN_PARAMS,
   MOVERS_PARAMS,
   TURNOVER_PARAMS,
 } from '../dataset-params.ts';
@@ -26,6 +27,7 @@ import { useModulePrefs } from '../module-prefs.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import { SCENE_A_SHARE_INDICES, SCENE_BREADTH, SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import { SCENE_LHB } from '../../shared/lhb-scene.ts';
+import { SCENE_MARGIN, type MarginPayload } from '../../shared/margin-scene.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
 import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import type { DictKey } from '../i18n.ts';
@@ -52,6 +54,7 @@ import { HotSectorList } from '../components/modules/hot-sectors.tsx';
 import { HotspotsGrid } from '../components/modules/hotspots.tsx';
 import { IndexBoard } from '../components/modules/index-board.tsx';
 import { LhbBoard } from '../components/modules/lhb.tsx';
+import { MarginBoard } from '../components/modules/margin.tsx';
 import { LimitUpBoard } from '../components/modules/limit-up.tsx';
 import { MoversGrid } from '../components/modules/movers.tsx';
 import {
@@ -109,6 +112,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
   const turnover = useDataset<TurnoverPayload>(data, 'tencent:turnover', TURNOVER_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.pulse') });
   const capital = useDataset<CapitalFlowPayload>(data, 'eastmoney:capital-flow', CAPITAL_FLOW_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.capital') });
+  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.margin'), scene: true });
   const limitUp = useDataset<LimitUpPayload>(data, 'eastmoney:limit-up', LIMIT_UP_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.limit-up') });
   const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.lhb'), scene: true });
   const movers = useDataset<MoversPayload>(data, 'eastmoney:movers', MOVERS_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.movers') });
@@ -263,6 +267,21 @@ export function AShareTab(props: MarketTabProps): ReactNode {
                 </SectionBody>
               </Card>
             </div>
+          </Section>
+          </ModuleSlot>
+
+          <ModuleSlot prefs={marketPrefs} id="a.margin">
+          <Section
+            kind="margin"
+            title={t('section.margin')}
+            chips={chipsFor(margin)}
+            retry={retryActionOf(t, margin)}
+          >
+            <SectionBody state={margin} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+              {(value) => (
+                <MarginBoard value={value} t={t} locale={locale} closed={quiet} {...openStock} />
+              )}
+            </SectionBody>
           </Section>
           </ModuleSlot>
 
