@@ -857,18 +857,26 @@ test('F6 agent 订阅 exec-journal：对账差异经订阅到达，而不是自�
     .toMatchObject({ agentSessionId: AGENT1, source: { kind: 'exec-journal' } });
 });
 
-test('F6b agent 订阅 exec-journal：投递记账帧不再投回 agent', async () => {
+test('F6b agent 订阅 exec-journal：投递记账与工作痕迹不再投回 agent', async () => {
   const h = await harness();
   await subscribe(h, AGENT1, 'exec-journal', { sessionId: 'exs_scenario', fromSeq: 1 });
   await h.frame({ type: 'reconcile/drift', data: { driftId: 'dr_1', decision: 'escalate' } });
   await h.waitFor((list) => list.some((event) => event.type === 'inject/delivered'));
   const before = h.followups.length;
 
-  // 复刻真会话：投递自己写下的 inject/* 又作为新帧回到订阅。投回去就是无限自激。
+  // 复刻真会话：投递自己写下的 inject/*、agent 自己的 action/venue 轨迹又作为新帧回到订阅。
   for (const request of h.requests) {
     request.sink.push({
       type: 'entry',
       entry: { seq: 999, time: 1, type: 'inject/prepared', data: { injectionId: 'inj_prev', text: 'nested' } },
+    });
+    request.sink.push({
+      type: 'entry',
+      entry: { seq: 1_000, time: 1, type: 'action/call', data: { actionId: 'a_1', agentSessionId: AGENT1 } },
+    });
+    request.sink.push({
+      type: 'entry',
+      entry: { seq: 1_001, time: 1, type: 'venue/call', data: { executorId: EXEC, method: 'place' } },
     });
   }
   await new Promise<void>((resolve) => setTimeout(resolve, 25));

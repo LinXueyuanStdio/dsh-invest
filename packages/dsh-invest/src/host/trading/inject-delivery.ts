@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { MuxSubscriptionDelivery } from '../mux/session-subscriptions.ts';
+import { injectionPayloadOf } from './wake-policy.ts';
 
 /** 订阅帧交给 agent 的正文上限（UTF-8 字节）；与 format 的 inject 校验一致。 */
 const MAX_BODY_BYTES = 16_384;
@@ -73,34 +74,6 @@ function keyText(key: unknown): string {
   } catch {
     return '';
   }
-}
-
-/** 一条日志展示事件是不是「投递记账」（`inject/*`）。 */
-function isInjectionEntry(entry: unknown): boolean {
-  if (entry === null || typeof entry !== 'object') return false;
-  const type = (entry as { type?: unknown }).type;
-  return typeof type === 'string' && type.startsWith('inject/');
-}
-
-/**
- * 把订阅帧折成可投递的载荷；返回 undefined 表示这一帧不该投给 agent。
- *
- * `inject/*` 是**上一次投递自己写下**的记账事件。把它再折成一次注入，就是
- * 「投递唤醒投递」：一次注入写 3 条 inject 事件，每条又被投递成一次注入，
- * 于是呈指数级自激（真会话里抓到过 `exec-journal` 订阅的无限循环）。
- * journal 的首帧 `opened.entries` 同样要摘掉这些行，否则一次打开就会把整段
- * 注入历史塞进同一句提示。页面走 mux 连接，不经过这里，仍然能看到 inject 行。
- * @param payload - 订阅帧的原始载荷。
- * @returns 可投递的载荷；`undefined` = 吞掉这一帧。
- */
-export function injectionPayloadOf(payload: unknown): unknown | undefined {
-  if (payload === null || typeof payload !== 'object') return payload;
-  const row = payload as Record<string, unknown>;
-  if (row['type'] === 'entry' && isInjectionEntry(row['entry'])) return undefined;
-  if (row['type'] === 'opened' && Array.isArray(row['entries'])) {
-    return { ...row, entries: row['entries'].filter((entry) => !isInjectionEntry(entry)) };
-  }
-  return payload;
 }
 
 /** 订阅帧 → 给 agent 的一条 user message；只带这一帧，不拼完整日志。 */

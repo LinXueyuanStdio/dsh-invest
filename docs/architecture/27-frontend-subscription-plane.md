@@ -421,3 +421,27 @@ paper 不可用、长桥的 balance/positions 是 30s 快照），在浏览器�
 
 **后果**：资产页同时持有 `portfolios` 与 `quotes` 两条订阅；页面隐藏或面板收起时两条都退订，
 恢复时重新订阅。权重、敞口与权益按新标记价在浏览器侧重算，现金与已实现盈亏仍以账本为准。
+
+### D-77 · agent 订阅的唤醒面只投事实，不投投递/工作痕迹
+
+**决定**：agent 订阅（mux 的 `exec-journal`、dataset `session-journal` 等）只把
+`WAKEABLE_GROUPS` 里的事件折成注入；`inject` / `agent` / `action` / `venue` /
+`checkpoint` / `log` 六组一律不唤醒。`exec-view` 与 dataset `session-view` 在
+`session-subscriptions.open` 阶段直接拒绝。分类集中在
+`src/host/trading/wake-policy.ts`，并由 `tests/host/trading/wake-policy.spec.ts`
+逐个比对 `EXECUTOR_EVENT_GROUPS`：新增一组不表态就红。
+
+**为什么**：2026-12-06 的执行会话 `es_6927109aaa1e`（workspace template）里，agent
+在 seq 104 用 actor=agent 订阅了自己的 `exec-journal`（`sub_1`, `fromSeq:103`）；投递写下的
+`inject/prepared` 又作为新帧回到订阅，一次投递写 3 条、每条再各投一次，4 分钟里写了
+29,073 条注入、87,500 条事件，agent 会话被刷死。只要「订阅上游 = 投递自己写的日志」，
+这个结构就会复现；只挡 `inject/*` 不够，`action/*`、`agent/turn`、`venue/*` 同样是
+agent 自己的工作痕迹，回灌后仍可能形成「做事 → 看见自己的痕迹 → 再做」的环。
+
+**否决**：按频率静默丢帧（会丢掉成交/对账这些交易事实）；只挡 `inject/*`（同类工作
+痕迹还有 action/venue/agent）；把过滤放在页面路径（页面需要完整日志）；允许
+`exec-view`（每次 append 都会变，投给 agent 必然自激）。
+
+**后果**：agent 的 journal 订阅不再看到自己的 action/venue/turn 轨迹；需要这些轨迹时
+读 `executor.snapshot` / 页面。页面仍走 mux 连接，不受影响。新增事件组、kind 或
+dataset 时必须先在 `wake-policy.ts` 表态，并想清楚它是不是「投递自己写下的」。
