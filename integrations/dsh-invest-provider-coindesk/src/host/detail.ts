@@ -265,7 +265,8 @@ export function coindeskDetailProvider(options: CoinDeskDetailOptions = {}): Det
     id: `${VENUE_ID}:detail`,
     label: DETAIL_LABEL,
     priority: DETAIL_PRIORITY,
-    accepts: ({ venue, ticker }) => isCryptoVenue(venue) && cryptoPairOf(ticker) !== undefined,
+    accepts: (query) => (query.assetClass === 'crypto' || (query.assetClass === undefined && isCryptoVenue(query.venue)))
+      && cryptoPairOf(query.ticker) !== undefined,
 
     async news(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
       try {
