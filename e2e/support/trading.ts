@@ -153,7 +153,7 @@ export async function openChart(page: Page, options: OpenChartOptions = {}): Pro
   }
 
   await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
+  await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness|Into the Unknown|Invest/, { timeout: 20_000 });
   await page.waitForTimeout(1200);
   await passModalGates(page);
 

@@ -49,6 +49,21 @@ function freezeTarget(target: ActionTarget): ActionTarget {
   return Object.freeze({ ...target });
 }
 
+/**
+ * 事件载荷里的 target 只允许 `kind/executorId/accountId`。
+ *
+ * 动作清单给界面的 target 还带着 `pluginId/kindLabel/mode`（选型用）；agent 把
+ * 清单里的 target 原样回传给 `executor.submit` 时，那些键会被格式层判成未知键，
+ * 整条提交以 `invalid-event` 落空。写入日志前在这里收窄一次。
+ * @param target - 调用方给的 target。
+ * @returns 事件载荷允许的最小形状。
+ */
+function eventTargetOf(target: ActionTarget): ActionTarget {
+  return target.kind === 'compose'
+    ? { kind: 'compose' }
+    : { kind: 'executor', executorId: target.executorId, accountId: target.accountId };
+}
+
 function freezeListing(listing: ActionListing): ActionListing {
   return Object.freeze({ ...listing, target: freezeTarget(listing.target) });
 }
@@ -199,7 +214,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
           ...(call.refs === undefined ? {} : { refs: call.refs }),
           data: {
             actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
-            target: call.target, args: call.args,
+            target: eventTargetOf(call.target), args: call.args,
             ...(rationale === undefined ? {} : { rationale }),
             ...(requestId === undefined ? {} : { requestId }),
             ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
@@ -229,7 +244,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
           ...(call.refs === undefined ? {} : { refs: call.refs }),
           data: {
             actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
-            target: call.target, args: call.args,
+            target: eventTargetOf(call.target), args: call.args,
             ...(rationale === undefined ? {} : { rationale }),
             ...(requestId === undefined ? {} : { requestId }),
             ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),

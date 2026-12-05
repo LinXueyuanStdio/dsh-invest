@@ -46,6 +46,7 @@ e2e/
 | `schedule` | [`packages/schedule/`](./packages/schedule/) | 自动化任务：发车板 → 详情页（执行历史）→ 编辑器；深色与 390px | 无（任务由故事自己建） |
 | `onboarding` | [`onboarding/`](./onboarding/) | 首次引导：首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
 | `journey` | [`journey/`](./journey/) | 新用户路径：装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
+| `rsi` | [`rsi/`](./rsi/) | 递归自我改进闭环：Token Plan 登录 → 连接交易所 → 实盘会话 → Agent 联建/切模型/下单平仓 → 收益 → 续费 | 无（Token Plan 与 ccxt 都是本地替身） |
 | `perf` | [`performance/`](./performance/) | 资源账单：启动 → 打开投资 tab、5000 行自选的空帧/滚动/隐藏、隐藏页行情停推 | 无（数字随机器负载抖动，只做对比） |
 | `providers` | [`integrations/`](./integrations/) | 所有数据源/交易所：每个源一条「搜到 → 点中 → 画出 K 线」，外加 ui/data 故事 | 公网；部分源要凭据（没有时自己 skip） |
 | `ccxt` | [`integrations/dsh-invest-provider-ccxt/`](./integrations/dsh-invest-provider-ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |

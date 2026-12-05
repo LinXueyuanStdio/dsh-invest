@@ -28,6 +28,25 @@ const TF_MS = {
 
 const BASE_PRICE = { 'BTC/USDT': 60_000, 'ETH/USDT': 3_000, 'SOL/USDT': 150, 'DOGE/USDT': 0.12 };
 
+/*
+ * 成交后标记价上行的幅度。
+ *
+ * 真实交易所里成交价之后会随行情变动;固定价格下「买入 → 平仓」的收益恒为 0,
+ * 收益那一屏就永远没有东西可断言。E2E 的 rsi 路径要证明「agent 赚到钱」这个
+ * 环节,所以 mock 在买入成交后把标记价抬 10%(卖出不动)。这只影响本地替身,
+ * 不改变生产路径。
+ */
+const FILL_MARK_RISE = 1.1;
+
+/*
+ * 每个「交易所 + Key」的现货账与标记价状态放在模块级。
+ *
+ * 执行器会在页面 resumed/重新 attach 时重建 ccxt 客户端；状态若挂在实例上，
+ * 买入后的标记价上行会随旧实例一起丢掉，平仓又按原始价成交 —— 收益变成 0。
+ * 模块级状态让同一 DSH 进程里重建的客户端看到同一本账。
+ */
+const SPOT_STATE = new Map();
+
 function priceOf(symbol) {
   const base = symbol.toUpperCase();
   for (const [key, value] of Object.entries(BASE_PRICE)) {
@@ -53,6 +72,14 @@ class MockExchange {
     this.markets = undefined;
     this.orders = new Map();
     this.nextOrder = 1;
+    /* 现货余额按成交变动:固定余额会让「买入后权益变了」这类故事无从断言。 */
+    const stateKey = `${id}:${config.apiKey ?? ''}`;
+    let state = SPOT_STATE.get(stateKey);
+    if (state === undefined) {
+      state = { balances: { USDT: 10_000 }, markRise: new Map() };
+      SPOT_STATE.set(stateKey, state);
+    }
+    this.state = state;
   }
 
   async loadMarkets() {
@@ -123,7 +150,10 @@ class MockExchange {
     return rows;
   }
 
-  async fetchTicker(symbol) { return { symbol, last: priceOf(symbol), close: priceOf(symbol) }; }
+  async fetchTicker(symbol) {
+    const last = priceOf(symbol) * (this.state.markRise.get(symbol) ?? 1);
+    return { symbol, last, close: last };
+  }
 
   /**
    * 盘口：给「标的详情 → 盘口」用。固定按现价上下 0.1%/0.2%… 造五档，
@@ -158,26 +188,60 @@ class MockExchange {
     if (this.config.apiKey === undefined || this.config.apiKey === '') {
       throw new Error('AuthenticationError: apiKey is required');
     }
-    return {
-      total: { USDT: 10_000, BTC: 0.001, ETH: 0.01 },
-      free: { USDT: 10_000, BTC: 0.001, ETH: 0.01 },
-      used: { USDT: 0, BTC: 0, ETH: 0 },
-    };
+    /* 每次给一份拷贝:调用方就地改返回值不该改到替身自己的账。 */
+    const total = { ...this.state.balances };
+    return { total, free: { ...total }, used: { USDT: 0 } };
   }
 
   async createOrder(symbol, type, side, amount, price, params = {}) {
+    /*
+     * 真实 ccxt 会在下单前懒加载市场表；替身也必须这样。
+     *
+     * 执行器的客户端与发现阶段是两份实例：发现时 `loadMarkets` 过的市场表不会传到
+     * 下单实例。不在这里补一次，`applyFill` 找不到 `market.spot`，成交后余额不变、
+     * 标记价不动 —— 实盘会话的持仓与收益就永远是空的。
+     */
+    if (this.markets === undefined) await this.loadMarkets();
     const id = `mock-${this.nextOrder++}`;
     const filled = type === 'market' ? amount : 0;
-    const average = type === 'market' ? (price ?? priceOf(symbol)) : (price ?? priceOf(symbol));
+    /* 市价成交用当前标记价（含买入后的上行），否则平仓永远按原始价成交、收益恒为 0。 */
+    const mark = priceOf(symbol) * (this.state.markRise.get(symbol) ?? 1);
+    const average = price ?? mark;
+    const cost = filled * average;
+    const fee = cost * 0.001;
     const order = {
       id, clientOrderId: params.clientOrderId ?? id, symbol, type, side,
       status: filled > 0 ? 'closed' : 'open', amount, filled,
-      price: average, average, cost: filled * average,
-      fee: { cost: filled * average * 0.001, currency: 'USDT' },
+      price: average, average, cost,
+      fee: { cost: fee, currency: 'USDT' },
       timestamp: Date.now(),
     };
     this.orders.set(id, order);
+    this.applyFill(symbol, side, filled, average, fee);
     return { ...order };
+  }
+
+  /**
+   * 把一次现货成交记进余额,并让买入后的标记价上行。
+   *
+   * 只处理现货:永续的仓位由 `fetchPositions` 负责。卖出时不动标记价,
+   * 这样「买入 → 平仓」的价差就是 mock 里唯一的收益来源。
+   */
+  applyFill(symbol, side, filled, price, fee) {
+    if (!(filled > 0)) return;
+    const market = this.markets?.[symbol];
+    if (market?.spot !== true) return;
+    const base = market.base;
+    const quote = market.quote ?? 'USDT';
+    const notional = filled * price;
+    if (side === 'buy') {
+      this.state.balances[quote] = (this.state.balances[quote] ?? 0) - notional - fee;
+      this.state.balances[base] = (this.state.balances[base] ?? 0) + filled;
+      this.state.markRise.set(symbol, FILL_MARK_RISE);
+    } else {
+      this.state.balances[quote] = (this.state.balances[quote] ?? 0) + notional - fee;
+      this.state.balances[base] = (this.state.balances[base] ?? 0) - filled;
+    }
   }
 
   async fetchOrder(id) {
@@ -198,11 +262,13 @@ class MockExchange {
   }
 
   async fetchPositions() {
-    return [{
-      symbol: 'BTC/USDT:USDT', contracts: 0.1, contractSize: 1, side: 'long',
-      entryPrice: 58_000, markPrice: 60_000, notional: 6_000,
-      liquidationPrice: 40_000, leverage: 3, marginMode: 'cross',
-    }];
+    /*
+     * 仓位从成交派生,不再塞一条固定的 BTC/USDT:USDT 多头。
+     *
+     * 那条固定仓位会让每条实盘故事一打开就显示 +200 的浮盈,既不来自 agent 的
+     * 交易,也让「收益」那一步无法与下单建立因果。E2E 的收益路径只走现货。
+     */
+    return [];
   }
 
   async fetchFundingRate() {
