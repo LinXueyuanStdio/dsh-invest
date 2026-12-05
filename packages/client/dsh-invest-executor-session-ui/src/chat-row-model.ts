@@ -23,6 +23,23 @@ export interface ChatFill {
 
 export type ChatPriority = 'high' | 'normal' | 'low';
 
+/** Turn cause from the cycle/start event that opened the turn. */
+export function turnCauseOf(view: ExecutorSessionView, turn: number | undefined): string | undefined {
+  if (turn === undefined) return undefined;
+  for (const event of view.activity ?? []) {
+    if (event.type !== 'cycle/start') continue;
+    const data = event.data as Record<string, unknown>;
+    const raw = data['turn'];
+    const eventTurn = typeof raw === 'number' ? raw : Number(raw);
+    if (eventTurn !== turn) continue;
+    const stimulus = data['stimulus'];
+    if (stimulus === null || typeof stimulus !== 'object') return undefined;
+    const cause = (stimulus as Record<string, unknown>)['cause'];
+    return typeof cause === 'string' ? cause : undefined;
+  }
+  return undefined;
+}
+
 /** 当前轮次是否以会话停止/失败/对账差异收尾；只作用于最后一轮。 */
 export type ChatTurnOutcome = 'stopped' | 'failed' | 'reconcile';
 export function sessionOutcomeOf(view: ExecutorSessionView, turn: number | undefined): ChatTurnOutcome | undefined {
@@ -220,7 +237,7 @@ function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessio
       const cycle = text(data['cycleId']) || scalar(data['turn']);
       return {
         ...base, kind: 'system', title: t('executor.chat.session.failed'), event: t('executor.chat.event.status'), tone: 'bad',
-        body: t('executor.chat.session.failedBody'),
+        body: reasonText(t, data['reason']) || t('executor.chat.session.failedBody'),
         ...(cycle === '' ? {} : { turnKey: cycle }),
       };
     }
@@ -520,7 +537,7 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
         return {
           ...base,
           priority: status === 'started' || status === 'snapshot' || status === 'finished' ? 'normal' : 'high',
-          kind: 'reconcile',
+          kind: status === 'failed' ? 'system' : 'reconcile',
           title: status === 'resolved' ? t('executor.chat.reconcile.resolved')
             : status === 'failed' ? t('executor.chat.reconcile.failed')
               : status === 'started' || status === 'snapshot' ? t('executor.chat.reconcile.progress')

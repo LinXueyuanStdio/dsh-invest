@@ -460,6 +460,7 @@ export const DICT_EN = {
   'executor.chat.turn.trigger': 'Trigger',
   'executor.chat.turn.causeManual': 'Manual',
   'executor.chat.turn.causeRestart': 'Restart',
+  'executor.chat.turn.causeError': 'Executor connection lost',
   'executor.chat.turn.causeUnknown': '—',
   'executor.chat.turn.durationSeconds': '{seconds}s',
   'executor.chat.turn.durationMinutesSeconds': '{minutes}m {seconds}s',

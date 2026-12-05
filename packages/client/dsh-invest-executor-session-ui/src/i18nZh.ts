@@ -472,6 +472,7 @@ export const DICT_ZH = {
   'executor.chat.turn.trigger': '触发',
   'executor.chat.turn.causeManual': '手动',
   'executor.chat.turn.causeRestart': '重启',
+  'executor.chat.turn.causeError': '执行器连接中断',
   'executor.chat.turn.causeUnknown': '—',
   'executor.chat.turn.durationSeconds': '{seconds} 秒',
   'executor.chat.turn.durationMinutesSeconds': '{minutes} 分 {seconds} 秒',
