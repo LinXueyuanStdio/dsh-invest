@@ -56,6 +56,7 @@ import {
   INVERSE_MARKET,
   LINEAR_MARKET,
   SPOT_MARKET,
+  binanceCoinmSymbol,
   isInverseTicker,
   isPerpTicker,
   isSpotTicker,
@@ -144,8 +145,15 @@ function venueOfMarket(market: MarketKey): Venue {
   throw Object.assign(new Error(`binance: 不认识的市场 ${market}。`), { code: 'not-covered' });
 }
 
-/** 行情面 ticker → 上游 symbol：市场键/规范标的都在这里折成交易所写法。 */
-function symbolOfMarket(_market: MarketKey, ticker: string): string {
+/**
+ * 行情面 ticker → 上游 symbol。
+ *
+ * 市场键已经是调用方的声明，所以反向永续直接按 DAPI 写法折 —— 从 ticker 形状再认
+ * 一次会把「声明了 inverse 但 ticker 是规范写法 `BTC/USD`」折成 `BTCUSD`（少了
+ * `_PERP`），上游只会回 400。
+ */
+function symbolOfMarket(market: MarketKey, ticker: string): string {
+  if (market === INVERSE_MARKET) return binanceCoinmSymbol(ticker);
   return upstreamSymbolOf(ticker);
 }
 
