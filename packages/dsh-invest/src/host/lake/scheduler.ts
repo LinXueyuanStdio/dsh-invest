@@ -190,6 +190,8 @@ interface WeightBucket {
 }
 
 const DEFAULT_PER_TICK = 50;
+/** 一个 work item 单拍最多连续取几页；页间的 slot 由 runItem 自己等。 */
+const MAX_PAGES_PER_ITEM = 8;
 /** 每轮每个 Intent 的默认扫描窗口（见 {@link SchedulerOptions.scanWindow}）。 */
 const DEFAULT_SCAN_WINDOW = 512;
 /**
@@ -502,6 +504,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     warn(`[lake] ${nameOf(item.key)} 取数失败：${messageOf(error)}`);
   }
 
+  /**
+   * 取一个 work item：从当前窗口起连续取页，直到页未满/没有新的缺口/到页上限。
+   *
+   * 驱动按契约只回一页（binance 1h 一次 1000 根），90 天的 1h 要三页。以前每页
+   * 等下一拍（60s），multi-tf 就这样被拉成十分钟；页间只该等市场的 slot。
+   */
   async function runItem(
     item: WorkItem,
     driver: VenueDriver,
@@ -509,66 +517,89 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     marketKey: string,
     state: TickState,
     calendar: MarketCalendar,
-  ): Promise<void> {
+  ): Promise<number> {
     const seriesId = seriesIdOf(item.key);
-    let page: BarPage;
-    try {
-      page = await driver.bars.fetchBars(request);
-    } catch (error) {
-      await handleFetchError(item, seriesId, driver, error, marketKey, state);
-      return;
-    }
-    // 本地写入单独一层：磁盘满 / 只读不是上游错误，不能交给 classifyError。
-    try {
-      await record({ root, cache, warn, now }, item.key, page.records);
-      /*
-       * 只有**空页**才说明这段没有数据。返回了 bar 却「起点没有 bar」不是空结果：
-       * 窗口可能比驱动的一页更大（驱动按契约只回靠近 `to` 的那一页），也可能市场
-       * 在窗口起点休市/标的刚上市。把它记成 empty 会让 blockedWindows 在三次之后
-       * 挡住**整个窗口**，而窗口里还有这一页没覆盖的段 —— 那是永久的数据丢失。
-       *
-       * 记录实际返回了什么就够了：下一页由覆盖把 missing 缩小后重新规划，跑不动
-       * 的窗口最终会因为真的返回空页而进 empty 计数。
-       */
-      /*
-       * 窗口整段落在交易日历的休市区里时，空页是**确定没有数据**，不需要 provider
-       * 再声明 emptyIsVerified。2022 国庆、周末这类窗口以前会一直停在 empty 上重试，
-       * 覆盖永远补不满，Intent 永远 done 不了。
-       */
-      const closedWindow = page.records.length === 0
-        && openRanges({ calendar }, { from: item.from, to: item.to }).length === 0;
-      const verifiedEmpty = page.records.length === 0
-        && (closedWindow || driver.bars.emptyIsVerified === true);
-      if (verifiedEmpty) {
-        /*
-         * 稀疏市场（预测市场）的空窗口是「核实过没有」，不是缺口：写进缺口台账的
-         * verified 行，覆盖解析才会把它当 verified-empty。否则 blockedWindows 三次
-         * 之后挡住窗口，Intent 永远 done 不了。
-         */
-        await upsertCheck(root, {
-          venue: item.key.venue,
-          marketType: item.key.marketType,
-          symbol: item.key.symbol,
-          kind: item.key.kind,
-          timeframe: item.key.tf,
-          from: item.from,
-          to: item.to,
-          reasonType: 'no-data',
-          reason: closedWindow ? '窗口按交易日历休市' : '驱动报告该窗口没有 bar（稀疏市场）',
-          verified: true,
-        });
+    const gapMs = Math.max(0, Math.ceil(60_000 / Math.max(1, driver.bars.limits.weightPerMinute)));
+    let current = request;
+    let pageSize: number | undefined;
+    let pages = 0;
+    for (;;) {
+      let page: BarPage;
+      try {
+        page = await driver.bars.fetchBars(current);
+      } catch (error) {
+        await handleFetchError(item, seriesId, driver, error, marketKey, state);
+        return pages;
       }
-      await appendAttempt(root, {
-        intentId: item.intentId,
-        seriesId,
-        from: item.from,
-        to: item.to,
-        at: Math.trunc(now()),
-        outcome: verifiedEmpty ? 'verified-empty' : (page.records.length === 0 ? 'empty' : 'bars'),
-      });
-    } catch (error) {
-      backoff.set(marketKey, now() + TRANSIENT_BACKOFF_MS);
-      warn(`[lake] ${nameOf(item.key)} 本地写入失败：${messageOf(error)}`);
+      // 本地写入单独一层：磁盘满 / 只读不是上游错误，不能交给 classifyError。
+      try {
+        await record({ root, cache, warn, now }, item.key, page.records);
+        /*
+         * 只有**空页**才说明这段没有数据。返回了 bar 却「起点没有 bar」不是空结果：
+         * 窗口可能比驱动的一页更大（驱动按契约只回靠近 `to` 的那一页），也可能市场
+         * 在窗口起点休市/标的刚上市。把它记成 empty 会让 blockedWindows 在三次之后
+         * 挡住**整个窗口**，而窗口里还有这一页没覆盖的段 —— 那是永久的数据丢失。
+         *
+         * 记录实际返回了什么就够了：下一页由覆盖把 missing 缩小后重新规划，跑不动
+         * 的窗口最终会因为真的返回空页而进 empty 计数。
+         */
+        /*
+         * 窗口整段落在交易日历的休市区里时，空页是**确定没有数据**，不需要 provider
+         * 再声明 emptyIsVerified。2022 国庆、周末这类窗口以前会一直停在 empty 上重试，
+         * 覆盖永远补不满，Intent 永远 done 不了。
+         */
+        const closedWindow = page.records.length === 0
+          && openRanges({ calendar }, { from: current.from, to: current.to }).length === 0;
+        const verifiedEmpty = page.records.length === 0
+          && (closedWindow || driver.bars.emptyIsVerified === true);
+        if (verifiedEmpty) {
+          /*
+           * 稀疏市场（预测市场）的空窗口是「核实过没有」，不是缺口：写进缺口台账的
+           * verified 行，覆盖解析才会把它当 verified-empty。否则 blockedWindows 三次
+           * 之后挡住窗口，Intent 永远 done 不了。
+           */
+          await upsertCheck(root, {
+            venue: item.key.venue,
+            marketType: item.key.marketType,
+            symbol: item.key.symbol,
+            kind: item.key.kind,
+            timeframe: item.key.tf,
+            from: current.from,
+            to: current.to,
+            reasonType: 'no-data',
+            reason: closedWindow ? '窗口按交易日历休市' : '驱动报告该窗口没有 bar（稀疏市场）',
+            verified: true,
+          });
+        }
+        await appendAttempt(root, {
+          intentId: item.intentId,
+          seriesId,
+          from: current.from,
+          to: current.to,
+          at: Math.trunc(now()),
+          outcome: verifiedEmpty ? 'verified-empty' : (page.records.length === 0 ? 'empty' : 'bars'),
+        });
+      } catch (error) {
+        backoff.set(marketKey, now() + TRANSIENT_BACKOFF_MS);
+        warn(`[lake] ${nameOf(item.key)} 本地写入失败：${messageOf(error)}`);
+        return pages;
+      }
+      pages += 1;
+      if (page.records.length === 0) return pages;
+      // 页未满说明这条序列在窗口里就这么多；剩下的交给覆盖判 missing/empty。
+      if (pageSize !== undefined && page.records.length < pageSize) return pages;
+      pageSize = page.records.length;
+      if (pages >= MAX_PAGES_PER_ITEM) return pages;
+      let segments: readonly CoverageSegment[];
+      try {
+        segments = await coverage(item.key, { from: item.from, to: item.to });
+      } catch {
+        return pages;
+      }
+      const gap = segments.find((segment) => segment.status === 'missing' && segment.from >= current.from);
+      if (gap === undefined || gap.from <= current.from) return pages;
+      if (gapMs > 0) await sleep(gapMs);
+      current = { ...current, from: gap.from };
     }
   }
 
