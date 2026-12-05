@@ -20,6 +20,7 @@
  * @module dsh-invest/shared/watchlist
  */
 
+import type { MarketFamily } from './invest/identity.ts';
 import type { SymbolKey } from './invest/identity.ts';
 
 /**
@@ -177,6 +178,8 @@ export interface WatchlistItem {
    * 多市场 venue 的 ticker 可能完全相同。它是**身份**,不是行情字段。
    */
   readonly market?: string;
+  /** 市场家族；由核心按 `market` 投影，子插件不再自己解析市场键。 */
+  readonly family?: MarketFamily;
   /** 所属分组;必须存在。 */
   readonly groupId: string;
   /**

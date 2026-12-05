@@ -45,11 +45,8 @@ export type AssetClass = 'crypto' | 'stocks' | 'fx';
 
 /** 标的的 venue(条目加入时记下的 provider;旧文档回落到身份前缀)。 */
 export function venueOf(item: WatchlistItem): string {
-  const provider = item.provider?.trim() ?? '';
-  if (provider !== '') return provider;
-  const value = String(item.instrumentId);
-  const index = value.indexOf(':');
-  return index > 0 ? value.slice(0, index) : value;
+  /* 旧文档由核心在 `shape.ts` 读时补齐 provider；这里不再拆 id。 */
+  return item.provider?.trim() ?? String(item.instrumentId);
 }
 
 /** 标的的资产类别:由数据源投影的 `assetClass` 决定,不认识具体交易所。 */
@@ -62,20 +59,17 @@ export function assetOf(item: WatchlistItem, venues?: VenueMetaLookup): AssetCla
 
 /** 标的市场类型:条目记下的市场键优先,其次由数据源投影的 `marketType` 决定。 */
 export function marketOf(item: WatchlistItem, venues?: VenueMetaLookup): 'spot' | 'perp' {
-  const key = item.market?.trim() ?? '';
-  if (key !== '') {
-    // 规范市场键(`spot` / `linear-usdt` / `inverse-usdt` / …):只有合约家族是永续。
-    if (key === 'spot' || key === 'margin') return 'spot';
-    if (key === 'perp' || /^(?:linear|inverse|future|option)-/.test(key)) return 'perp';
+  const family = item.family;
+  if (family !== undefined) {
+    return family === 'perp' || family === 'future' || family === 'option' ? 'perp' : 'spot';
   }
+  /* 旧文档没有 family 时才看 venue 的粗声明；多市场 venue 的逐市场结论不在这里猜。 */
   return venues?.get(venueOf(item))?.marketType === 'perp' ? 'perp' : 'spot';
 }
 
-/** 旧文档（没有 `ticker`）才按第一个冒号拆；新条目都自带 ticker。 */
+/** 旧文档（没有 `ticker`）才用 id 原文；新条目都自带 ticker。 */
 function bareTickerOf(item: WatchlistItem): string {
-  const raw = String(item.instrumentId);
-  const colon = raw.indexOf(':');
-  return (colon < 0 ? raw : raw.slice(colon + 1)).trim();
+  return (item.ticker?.trim() || String(item.instrumentId)).trim();
 }
 
 /**

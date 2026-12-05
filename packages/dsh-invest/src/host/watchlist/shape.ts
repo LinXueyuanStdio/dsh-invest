@@ -15,7 +15,7 @@
  * @module dsh-invest/host/watchlist/shape
  */
 
-import { parseInstrumentRef } from '../../shared/invest/identity.ts';
+import { MARKET_FAMILIES, marketOfKey, parseInstrumentRef } from '../../shared/invest/identity.ts';
 import {
   WATCHLIST_LIMITS,
   WATCHLIST_SCHEMA_VERSION,
@@ -343,6 +343,10 @@ function parseItems(
     if (entry.market !== undefined && nonEmptyString(entry.market) === undefined) {
       return { error: `items[${index}].market 必须是字符串` };
     }
+    if (entry.family !== undefined
+      && (typeof entry.family !== 'string' || !(MARKET_FAMILIES as readonly string[]).includes(entry.family))) {
+      return { error: `items[${index}].family 必须是已知市场家族` };
+    }
     if (entry.origin !== undefined && entry.origin !== 'manual' && entry.origin !== 'dynamic') {
       return { error: `items[${index}].origin 必须是 manual 或 dynamic` };
     }
@@ -361,6 +365,9 @@ function parseItems(
     const provider = entry.provider === undefined ? parts?.venue : String(entry.provider).trim();
     const ticker = entry.ticker === undefined ? parts?.ticker : String(entry.ticker).trim();
     const market = entry.market === undefined ? parts?.market : String(entry.market).trim();
+    const family = entry.family === undefined
+      ? (market === undefined || market === '' ? undefined : marketOfKey(market)?.family)
+      : entry.family as WatchlistItem['family'];
     items.push({
       ...(entry as unknown as WatchlistItem),
       id,
@@ -373,6 +380,7 @@ function parseItems(
       ...(provider === undefined ? {} : { provider }),
       ...(ticker === undefined ? {} : { ticker }),
       ...(market === undefined ? {} : { market }),
+      ...(family === undefined ? {} : { family }),
       ...(entry.origin === undefined ? {} : { origin: entry.origin as 'manual' | 'dynamic' }),
       addedAt,
     });

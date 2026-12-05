@@ -64,12 +64,20 @@ export interface TradingViewRejection {
 }
 
 /** 一次解析的结果。 */
+export interface TradingViewItem {
+  readonly instrumentId: string;
+  readonly provider: string;
+  readonly ticker: string;
+}
+
 export interface TradingViewParse {
-  /** 去重后的 instrumentId,保持文件里的先后顺序。 */
+  /** 去重后的结构化条目,保持文件里的先后顺序。 */
+  readonly items: TradingViewItem[];
+  /** 派生串；旧调用/测试仍读它，新代码用 `items`。 */
   readonly instrumentIds: string[];
   /** 没有变成新标的的行数(不含空行、注释与表头)。 */
   readonly skipped: number;
-  /** 没拿到 `/sources` 时置位：没有解析任何行，`instrumentIds` 恒为空。 */
+  /** 没拿到 `/sources` 时置位：没有解析任何行，`items` 恒为空。 */
   readonly sourcesUnavailable?: true;
   /** 每一条没变成标的的内容行及原因；没有拒绝时省略。 */
   readonly rejected?: readonly TradingViewRejection[];
@@ -130,9 +138,10 @@ function firstCell(line: string): string | undefined {
  * 不把任何前缀当成已知交易所。
  * @param text - 导出文件的全文(可带 BOM、CRLF、引号与注释)。
  * @param venues - 当前 `/sources` 的 id/aliases；这是唯一的前缀真源。
- * @returns 去重后的 instrumentId、跳过的行数与拒绝原因。
+ * @returns 去重后的结构化条目、跳过的行数与拒绝原因。
  */
 export function parseTradingViewList(text: string, venues?: readonly TradingViewVenue[]): TradingViewParse {
+  const items: TradingViewItem[] = [];
   const instrumentIds: string[] = [];
   const rejected: TradingViewRejection[] = [];
   const seen = new Set<string>();
@@ -194,10 +203,12 @@ export function parseTradingViewList(text: string, venues?: readonly TradingView
       continue;
     }
     seen.add(id);
+    items.push({ instrumentId: id, provider: venue, ticker });
     instrumentIds.push(id);
   }
 
   return {
+    items,
     instrumentIds,
     skipped,
     ...(sourcesUnavailable ? { sourcesUnavailable: true as const } : {}),

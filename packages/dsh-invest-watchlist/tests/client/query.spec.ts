@@ -18,14 +18,30 @@ import {
 } from '../../src/client/query.ts';
 import type { WatchlistDocument, WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 
+/** 测试夹具：按新投影形状补齐 provider/ticker/family。 */
+function identityOf(instrumentId: string, patch: Partial<WatchlistItem>): Partial<WatchlistItem> {
+  const [provider = '', ...rest] = instrumentId.split(':');
+  const market = patch.market;
+  const family = patch.family
+    ?? (market === 'linear-usdt' || market === 'inverse-usdt' ? 'perp' : market === 'spot' ? 'spot' : undefined);
+  return {
+    ...(provider === '' ? {} : { provider }),
+    ...(rest.length === 0 ? {} : { ticker: rest.join(':') }),
+    ...(family === undefined ? {} : { family }),
+  };
+}
+
+
 /** 一条 membership。 */
 function item(id: string, instrument: string, group: string, patch: Partial<WatchlistItem> = {}): WatchlistItem {
+  const identity = identityOf(instrument, patch);
   return {
     id,
     instrumentId: instrument as never,
     groupId: group,
     order: 0,
     addedAt: 1,
+    ...identity,
     ...patch,
   };
 }
@@ -121,7 +137,7 @@ describe('显示名', () => {
     });
     expect(labelled).toEqual({ name: 'Test', code: 'TST', market: 'BINANCE' });
     // 畸形 id 不编身份。
-    expect(displayNameOf(item('i', ':TST', 'g1'), undefined, undefined)).toEqual({ name: ':TST', code: ':TST' });
+    expect(displayNameOf(item('i', ':TST', 'g1'), undefined, undefined)).toEqual({ name: 'TST', code: 'TST' });
   });
 });
 

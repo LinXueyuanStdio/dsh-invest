@@ -116,22 +116,18 @@ export interface DisplayName {
 }
 
 /**
- * 没有行情也没有 labels 时的身份:**解析** `venue:ticker`,而不是把整串当名字。
+ * 没有行情也没有 labels 时的身份：用条目自带的 `ticker/provider`。
  *
- * 直接回落到 raw 会让一格同时出现 `binance:TST0000` 与 `TST0000` —— 同一只票写成
- * 两行,读起来像两个标的;`venue` 也会丢掉。所以 name/code 都取 ticker,venue 上升
- * 成 market(与有行情时同一个字段),格子的格式化再按 name===code 去重。
- * @param raw - instrumentId。
+ * 旧文档没有这两个字段时只把 `instrumentId` 原样当名字；不再拆串 —— 四段 id
+ * 的 ticker 会被截断，而且拆出来的 market 与有行情时不是同一个量纲。
+ * @param item - 自选行。
  * @returns 名称/代码/市场。
  */
-function fallbackIdentity(raw: string): DisplayName {
-  const colon = raw.indexOf(':');
-  if (colon < 0) return { name: raw, code: raw };
-  const venue = raw.slice(0, colon).trim();
-  const ticker = raw.slice(colon + 1).trim();
-  // 畸形 id(`:BTC` / `binance:`)保持原样:解析不出来时不要编一个身份。
-  if (ticker === '' || venue === '') return { name: raw, code: raw };
-  return { name: ticker, code: ticker, market: venue.toUpperCase() };
+function fallbackIdentity(item: WatchlistItem): DisplayName {
+  const ticker = item.ticker?.trim() ?? '';
+  const provider = item.provider?.trim() ?? '';
+  if (ticker === '') return { name: String(item.instrumentId), code: String(item.instrumentId) };
+  return { name: ticker, code: ticker, ...(provider === '' ? {} : { market: provider.toUpperCase() }) };
 }
 
 /**
@@ -160,7 +156,7 @@ export function displayNameOf(
   labels: Readonly<Record<string, WatchlistLabel>> | undefined,
 ): DisplayName {
   const label = labels?.[String(item.instrumentId)];
-  const fallback = fallbackIdentity(String(item.instrumentId));
+  const fallback = fallbackIdentity(item);
   // 条目记下的 provider 是加入时的来源;旧文档没有它时才解析身份前缀。
   const provider = item.provider?.trim() ?? '';
   const market = quote?.market ?? label?.market ?? (provider === '' ? fallback.market : provider.toUpperCase());
