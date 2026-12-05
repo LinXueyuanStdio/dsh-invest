@@ -68,8 +68,8 @@ Status: implemented (2026-12-05)
 - `pnpm --filter dsh-invest-executor-session-ui exec tsc --noEmit -p tsconfig.json`
   + `tsconfig.tests.json`
 - `dsh-invest-executor-ui` vitest：13 项全过（含紧凑卡新增用例）
-- `dsh-invest-executor-session-ui` vitest：230 项全过（含 records 新增 6 项：
-  日期分组、搜索、展开详情/复制、空账户集合、menuitem、数字格式化）
+- `dsh-invest-executor-session-ui` vitest：231 项全过（含 records 新增 7 项：
+  日期分组、搜索、展开详情/复制、空账户集合、menuitem、数字格式化、行级 memo）
 - `packages/dsh-invest` 的 `executor-ui-i18n` 与 `client-i18n-keys` 两道静态门禁
 - `pnpm --filter dsh-invest run build` 的类名覆盖检查
 - 组件 fixture（真实 CSS / 真实 `RecordsView` / 真实 provider 紧凑卡，Menu 用

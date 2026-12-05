@@ -1,6 +1,7 @@
+import { memo, type CSSProperties, type ReactElement } from 'react';
 import type { OrderCardUiProps } from './types.ts';
-import type { CSSProperties, ReactElement } from 'react';
 import { ensureOrderCardStyles } from './order-card-frame-styles.ts';
+import { formatDateText } from './date-format.ts';
 import { formatNumberText } from './number-format.ts';
 
 export interface OrderCardVenue {
@@ -63,15 +64,11 @@ function toneOf(status: string): StatusTone {
   return 'flat';
 }
 
-function numberText(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
-}
-
 function notionalOf(order: OrderCardUiProps['order'], account: OrderCardUiProps['account'], locale: string): string | undefined {
   const qty = Number(order.qty);
   const price = Number(order.price);
   if (!Number.isFinite(qty) || !Number.isFinite(price) || price <= 0) return undefined;
-  const value = numberText(qty * price, locale);
+  const value = formatNumberText(qty * price, locale, 2);
   return account.currency === null || account.currency === '' ? value : `${value} ${account.currency}`;
 }
 
@@ -84,8 +81,17 @@ function fillOf(order: OrderCardUiProps['order']): { filled: string; pct: number
 }
 
 function timeText(time: number | undefined, locale: string): string | undefined {
-  if (time === undefined || !Number.isFinite(time)) return undefined;
-  return new Intl.DateTimeFormat(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(time));
+  return formatDateText(time, locale, 'short');
+}
+
+function priceTextOf(order: OrderCardUiProps['order'], copy: OrderCardCopy, locale: string): string {
+  if (order.orderType === 'market') return copy.market;
+  return order.price === '' ? '—' : formatNumberText(order.price, locale);
+}
+
+function ModeTag({ order, copy }: { readonly order: OrderCardUiProps['order']; readonly copy: OrderCardCopy }): ReactElement {
+  const label = copy.mode[order.mode] ?? order.mode;
+  return <span className="dsh-invest-executor-order-mode" data-mode={order.mode}>{label}</span>;
 }
 
 interface CompactCardInput {
@@ -107,16 +113,16 @@ interface CompactCardInput {
  * 拖尾小数（如价格 44483.225000000006）在**展示**层收掉；完整值仍在
  * `title` 里，展开历史行的详情面板可看。历史页只读，所以即使传了 onAction
  * 也不画撤单。
+ *
+ * 模式只在 `live` / `testnet` 时进 head：模拟盘是默认语境，不占一行宽度；
+ * 实盘是需要一眼看到的例外。纸面模式仍在展开详情里。
  */
 function compactCard(input: CompactCardInput): ReactElement {
   const { account, copy, fill, locale, notional, order, provider, side, time, venue } = input;
   const qty = formatNumberText(order.qty, locale);
-  const price = order.orderType === 'market'
-    ? copy.market
-    : order.price === '' ? '—' : formatNumberText(order.price, locale);
+  const price = priceTextOf(order, copy, locale);
   const accountLabel = account.label === '' ? account.accountId : account.label;
   // 时间放最前：右侧被裁掉时先保住「什么时候」，账户/模式仍可在展开详情里看全。
-  // 模式在展开详情里；紧凑行把时间/账户/单号留在外面。
   const meta = [time, accountLabel]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ');
@@ -124,6 +130,7 @@ function compactCard(input: CompactCardInput): ReactElement {
     <article
       className="dsh-invest-executor-order-card"
       data-compact="true"
+      data-mode={order.mode}
       data-dock-order-row
       data-executor-ui={provider}
       data-executor-ui-slot="order"
@@ -135,6 +142,7 @@ function compactCard(input: CompactCardInput): ReactElement {
         <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
         <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
         <span className="dsh-invest-executor-order-side" data-side={side}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
+        {order.mode === 'live' || order.mode === 'testnet' ? <ModeTag order={order} copy={copy} /> : null}
         <span className="dsh-invest-executor-order-status" data-order-status={order.status} data-tone={toneOf(order.status)}>
           {copy.status[order.status] ?? order.status}
         </span>
@@ -163,9 +171,12 @@ function compactCard(input: CompactCardInput): ReactElement {
  *
  * 取舍：不画通用 SaaS 白卡。左侧 3px 方向轨 + 单行 ticker + 右对齐报价块，
  * 像一张券商的委托回单；状态是方形印章，不是彩色 pill；底部细线收住单号、
- * 场馆/模式/时间与撤单。场馆 brand 只占 18px 的字母标记，不抢方向色。
+ * 场馆/时间与撤单。场馆 brand 只占 18px 的字母标记，不抢方向色。
+ *
+ * 方向色跟着宿主「红涨绿跌 / 绿涨红跌」走：买 = up、卖 = down；成交状态
+ * 一律中性，只有未成交/拒单/异常才用彩色印章，避免和方向色抢同一套红绿。
  */
-export function OrderCardFrame({ t, executor, account, order, onAction, variant, provider, venue }: OrderCardFrameProps): ReactElement {
+function OrderCardFrameComponent({ t, account, order, onAction, variant, provider, venue }: OrderCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensureOrderCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
@@ -174,16 +185,19 @@ export function OrderCardFrame({ t, executor, account, order, onAction, variant,
   const fill = fillOf(order);
   const time = timeText(order.time, locale);
   const typeLabel = order.orderType === 'market' ? copy.market : order.orderType === 'limit' ? copy.limit : undefined;
-  const priceValue = order.orderType === 'market' ? copy.market : order.price === '' ? '—' : `@ ${order.price}`;
-  const modeLabel = copy.mode[order.mode] ?? order.mode;
+  const priceValue = priceTextOf(order, copy, locale);
+  const priceDisplay = order.orderType === 'market' || order.price === '' ? priceValue : `@ ${priceValue}`;
   if (variant === 'history') {
     return compactCard({
       account, copy, fill, locale, notional, order, provider, side, time, venue,
     });
   }
+  const qtyText = formatNumberText(order.qty, locale);
+  const filledText = fill === undefined ? undefined : `${formatNumberText(fill.filled, locale)} / ${qtyText}`;
   return (
     <article
       className="dsh-invest-executor-order-card"
+      data-mode={order.mode}
       data-dock-order-row
       data-executor-ui={provider}
       data-executor-ui-slot="order"
@@ -194,6 +208,7 @@ export function OrderCardFrame({ t, executor, account, order, onAction, variant,
       <header className="dsh-invest-executor-order-head">
         <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
         <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
+        <ModeTag order={order} copy={copy} />
         <span className="dsh-invest-executor-order-status" data-order-status={order.status} data-tone={toneOf(order.status)}>
           {copy.status[order.status] ?? order.status}
         </span>
@@ -207,11 +222,11 @@ export function OrderCardFrame({ t, executor, account, order, onAction, variant,
       <div className="dsh-invest-executor-order-quote">
         <div>
           <span className="dsh-invest-executor-order-label">{copy.qty}</span>
-          <b className="dsh-invest-executor-order-value">{order.qty}</b>
+          <b className="dsh-invest-executor-order-value" title={order.qty}>{qtyText}</b>
         </div>
         <div className="dsh-invest-executor-order-price">
           <span className="dsh-invest-executor-order-label">{copy.price}</span>
-          <b className="dsh-invest-executor-order-value">{priceValue}</b>
+          <b className="dsh-invest-executor-order-value" title={order.price === '' ? undefined : order.price}>{priceDisplay}</b>
         </div>
         {notional === undefined ? null : (
           <div className="dsh-invest-executor-order-notional">
@@ -220,15 +235,15 @@ export function OrderCardFrame({ t, executor, account, order, onAction, variant,
           </div>
         )}
       </div>
-      {fill === undefined ? null : (
+      {fill === undefined || filledText === undefined ? null : (
         <div className="dsh-invest-executor-order-fill" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fill.pct)} aria-label={copy.filled}>
           <span className="dsh-invest-executor-order-track"><i style={{ width: `${fill.pct}%` }} /></span>
-          <span className="dsh-invest-executor-order-fill-text">{fill.filled} / {order.qty}</span>
+          <span className="dsh-invest-executor-order-fill-text">{filledText}</span>
         </div>
       )}
       <footer className="dsh-invest-executor-order-foot">
         <span className="dsh-invest-executor-order-id" title={order.clientOrderId}>{order.clientOrderId}</span>
-        <span className="dsh-invest-executor-order-venue">{venue.name} · {modeLabel}{time === undefined ? '' : ` · ${time}`}</span>
+        <span className="dsh-invest-executor-order-venue">{venue.name}{time === undefined ? '' : ` · ${time}`}</span>
         {onAction === undefined ? null : (
           <button className="dsh-invest-executor-order-cancel" type="button" data-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>
         )}
@@ -236,3 +251,43 @@ export function OrderCardFrame({ t, executor, account, order, onAction, variant,
     </article>
   );
 }
+
+function sameOrder(left: OrderCardUiProps['order'], right: OrderCardUiProps['order']): boolean {
+  return left.clientOrderId === right.clientOrderId
+    && left.executorId === right.executorId
+    && left.accountId === right.accountId
+    && left.mode === right.mode
+    && left.status === right.status
+    && left.qty === right.qty
+    && left.price === right.price
+    && left.filledQty === right.filledQty
+    && left.venueOrderId === right.venueOrderId
+    && left.instrument === right.instrument
+    && left.side === right.side
+    && left.orderType === right.orderType
+    && left.reduceOnly === right.reduceOnly
+    && left.leverage === right.leverage
+    && left.time === right.time
+    && left.source === right.source;
+}
+
+/**
+ * 父级（筛选菜单开合、复制态、SSE 快照重建）经常带着同一份订单重渲染。
+ * 用字段比较而不是对象引用：投影每次快照都会新建 order，引用比较会全部失效；
+ * 只比较真正参与渲染的字段，未变化的卡直接跳过。
+ */
+function sameFrame(prev: OrderCardFrameProps, next: OrderCardFrameProps): boolean {
+  return (prev.t?.locale === 'en') === (next.t?.locale === 'en')
+    && prev.account.accountId === next.account.accountId
+    && prev.account.label === next.account.label
+    && prev.account.currency === next.account.currency
+    && sameOrder(prev.order, next.order)
+    && prev.onAction === next.onAction
+    && (prev.variant ?? 'dock') === (next.variant ?? 'dock')
+    && prev.provider === next.provider
+    && prev.venue.mark === next.venue.mark
+    && prev.venue.accent === next.venue.accent
+    && prev.venue.name === next.venue.name;
+}
+
+export const OrderCardFrame = memo(OrderCardFrameComponent, sameFrame);

@@ -14,8 +14,9 @@ const ORDER_CARD_CSS = `
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-.dsh-invest-executor-order-card[data-order-side="buy"] { --dsh-order-side: var(--dsw-alias-state-success-primary, #0f9d63); }
-.dsh-invest-executor-order-card[data-order-side="sell"] { --dsh-order-side: var(--dsw-alias-state-error-primary, #d92d4a); }
+/* 方向色跟宿主涨跌配色走：cn 红买绿卖、intl 绿买红卖。状态色不跟着换。 */
+.dsh-invest-executor-order-card[data-order-side="buy"] { --dsh-order-side: var(--dsh-invest-up, #f6465d); }
+.dsh-invest-executor-order-card[data-order-side="sell"] { --dsh-order-side: var(--dsh-invest-down, #0ecb81); }
 .dsh-invest-executor-order-card[data-order-side="unknown"] { --dsh-order-side: var(--dsw-alias-border-l3, #c8d0db); }
 .dsh-invest-executor-order-rail {
   position: absolute;
@@ -28,6 +29,28 @@ const ORDER_CARD_CSS = `
   opacity: 0.9;
 }
 .dsh-invest-executor-order-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+/* 模式是风险信号，不是场所信息：模拟盘只留文字，实盘/测试网才给彩色小签。 */
+.dsh-invest-executor-order-mode {
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--dsw-alias-label-tertiary, #8794a6);
+  font-size: 9px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.dsh-invest-executor-order-mode[data-mode="live"] {
+  padding: 0 4px;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b47500) 32%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b47500) 8%, transparent);
+  color: var(--dsw-alias-state-warn-primary, #b47500);
+}
+.dsh-invest-executor-order-mode[data-mode="testnet"] {
+  padding: 0 4px;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2f6fed) 30%, transparent);
+  color: var(--dsw-alias-state-business-primary, #2f6fed);
+}
 .dsh-invest-executor-order-mark {
   display: grid;
   flex: none;
@@ -78,12 +101,15 @@ const ORDER_CARD_CSS = `
 }
 .dsh-invest-executor-order-status[data-tone="working"] { --dsh-order-status: var(--dsw-alias-state-business-primary, #2f6fed); }
 .dsh-invest-executor-order-status[data-tone="warn"] { --dsh-order-status: var(--dsw-alias-state-warn-primary, #b47500); }
-.dsh-invest-executor-order-status[data-tone="done"] { --dsh-order-status: var(--dsw-alias-state-success-primary, #0f9d63); }
+/* 已成交是「完成」而不是「上涨」：中性印章，把红绿留给方向。 */
+.dsh-invest-executor-order-status[data-tone="done"] { --dsh-order-status: var(--dsw-alias-label-secondary, #5d6673); }
 .dsh-invest-executor-order-status[data-tone="dead"] { --dsh-order-status: var(--dsw-alias-label-tertiary, #8794a6); }
 .dsh-invest-executor-order-status[data-tone="bad"] { --dsh-order-status: var(--dsw-alias-state-error-primary, #d92d4a); }
 .dsh-invest-executor-order-sub { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 5px; }
 .dsh-invest-executor-order-side {
-  color: var(--dsh-order-side);
+  /* 方向文字用方向色与正文色轻混：浅色主题里压暗一点，10px 也够对比度；
+     方向轨/成交条仍用纯方向色，保住视觉信号。 */
+  color: color-mix(in srgb, var(--dsh-order-side) 84%, var(--dsw-alias-label-primary, #101827));
   font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.01em;

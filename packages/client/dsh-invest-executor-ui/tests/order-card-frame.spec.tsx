@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { AccountView, ExecutorView, OrderView } from 'dsh-invest-executor-api';
 import { OrderCardFrame } from '../src/order-card-frame.tsx';
+import { ORDER_CARD_CSS } from '../src/order-card-frame-styles.ts';
 import type { Translate } from 'dsh-invest-executor-ticket';
 
 const executor: ExecutorView = {
@@ -31,12 +32,14 @@ it('renders the order slip with side rail, quote block, status and cancel', () =
   expect(html).toContain('买入');
   expect(html).toContain('限价');
   expect(html).toContain('0.05');
-  expect(html).toContain('@ 68420');
+  expect(html).toContain('@ 68,420');
   expect(html).toContain('≈ 3,421 USDT');
   expect(html).toContain('部分成交');
   expect(html).toContain('0.02 / 0.05');
   expect(html).toContain('撤单');
   expect(html).toContain('dsh-invest-executor-order-rail');
+  expect(html).toContain('data-mode="paper"');
+  expect(html).toContain('dsh-invest-executor-order-mode');
 });
 
 it('renders the history variant as a compact two-line card without a cancel action', () => {
@@ -45,6 +48,7 @@ it('renders the history variant as a compact two-line card without a cancel acti
     <OrderCardFrame t={undefined} executor={executor} account={account} order={order} venue={venue} provider="binance" variant="history" onAction={onAction} />,
   );
   expect(html).toContain('data-compact="true"');
+  expect(html).toContain('data-mode="paper"');
   expect(html).toContain('data-order-status="partial"');
   expect(html).toContain('data-order-side="buy"');
   expect(html).toContain('BTCUSDT');
@@ -66,4 +70,28 @@ it('uses the English copy, a filled progress and no cancel without an action', (
   expect(html).toContain('data-order-side="sell"');
   expect(html).not.toContain('data-order-action="cancel"');
   expect(html).toContain('aria-valuenow="100"');
+});
+
+
+it('direction colors follow the host up/down scheme while status stays semantic', () => {
+  expect(ORDER_CARD_CSS).toContain('[data-order-side="buy"] { --dsh-order-side: var(--dsh-invest-up, #f6465d); }');
+  expect(ORDER_CARD_CSS).toContain('[data-order-side="sell"] { --dsh-order-side: var(--dsh-invest-down, #0ecb81); }');
+  expect(ORDER_CARD_CSS).toContain('[data-tone="done"] { --dsh-order-status: var(--dsw-alias-label-secondary');
+  expect(ORDER_CARD_CSS).not.toContain('[data-order-side="buy"] { --dsh-order-side: var(--dsw-alias-state-success-primary');
+});
+
+it('marks live orders with a risk badge in both card densities', () => {
+  const live: OrderView = { ...order, mode: 'live' };
+  const full = renderToStaticMarkup(
+    <OrderCardFrame t={undefined} executor={executor} account={account} order={live} venue={venue} provider="binance" />,
+  );
+  expect(full).toContain('data-mode="live"');
+  expect(full).toContain('dsh-invest-executor-order-mode');
+  expect(full).toContain('实盘');
+
+  const compact = renderToStaticMarkup(
+    <OrderCardFrame t={undefined} executor={executor} account={account} order={live} venue={venue} provider="binance" variant="history" />,
+  );
+  expect(compact).toContain('data-mode="live"');
+  expect(compact).toContain('实盘');
 });

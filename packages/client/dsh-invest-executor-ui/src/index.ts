@@ -20,6 +20,7 @@ export * from './price-tone.ts';
 export * from './order-card-frame.tsx';
 export * from './order-card-frame-styles.ts';
 export * from './number-format.ts';
+export * from './date-format.ts';
 export * from './order-book.ts';
 export * from './instrument-detail-button.tsx';
 export { OrderBook } from 'dsh-invest-executor-ticket';
