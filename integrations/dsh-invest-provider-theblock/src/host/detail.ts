@@ -206,9 +206,11 @@ export function theBlockNewsProvider(options: TheBlockDetailOptions = {}): Detai
     label: DETAIL_LABEL,
     priority: PRIORITY,
 
-    accepts: ({ venue, ticker }) => {
+    accepts: (query) => {
       try {
-        return isCryptoVenue(venue.trim().toLowerCase()) && cryptoPairOf(ticker) !== undefined;
+        const crypto = query.assetClass === 'crypto'
+          || (query.assetClass === undefined && isCryptoVenue(query.venue.trim().toLowerCase()));
+        return crypto && cryptoPairOf(query.ticker) !== undefined;
       } catch {
         // accepts 抛错会被核心按 false 处理,但这里自己吞掉更明确。
         return false;
@@ -218,7 +220,9 @@ export function theBlockNewsProvider(options: TheBlockDetailOptions = {}): Detai
     async news(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
       const pair = cryptoPairOf(query.ticker);
       const venue = typeof query.venue === 'string' ? query.venue.trim().toLowerCase() : '';
-      if (pair === undefined || !isCryptoVenue(venue)) {
+      const crypto = query.assetClass === 'crypto'
+        || (query.assetClass === undefined && isCryptoVenue(venue));
+      if (pair === undefined || !crypto) {
         return {
           ok: false,
           code: 'not-covered',

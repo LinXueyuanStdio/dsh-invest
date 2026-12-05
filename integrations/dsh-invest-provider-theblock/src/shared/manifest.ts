@@ -10,7 +10,6 @@
 
 import type { DetailFacet, VenueManifest } from 'dsh-invest';
 import { theBlockNewsProvider, type TheBlockDetailOptions } from '../host/detail.ts';
-import { cryptoPlaneOf } from '../host/symbol.ts';
 import { DETAIL_LABEL, PRIORITY, VENUE_DESCRIPTION, VENUE_ID } from './descriptor.ts';
 
 /**
@@ -25,7 +24,7 @@ export function theblockDetailFacet(options: TheBlockDetailOptions = {}): Detail
   return {
     caps: { sections: ['news'], planes: ['crypto:spot', 'crypto:perp'] },
     priority: provider.priority ?? PRIORITY,
-    planeOf: (ref) => cryptoPlaneOf(ref.symbol),
+    planeOf: (ref) => (ref.family === 'perp' || ref.market?.includes('perp') === true ? 'crypto:perp' : 'crypto:spot'),
     accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     news: (query, ports) => provider.news!(query, ports),
   };
