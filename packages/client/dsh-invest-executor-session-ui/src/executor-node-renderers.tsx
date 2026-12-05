@@ -1,78 +1,60 @@
+import type { ExecutorTurnStatus } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
 import { ChatRowView } from './chat-row-view.tsx';
+import { ChatTurnHeader } from './chat-turn-header.tsx';
 import type { ExecutorChatNode } from './conversation-core/index.ts';
-import { formatChatClock } from './chat-clock.ts';
-import { formatSpan } from './trajectory-model.ts';
 import { registerExecutorNodeRenderer, resolveExecutorNodeRenderer, type ExecutorNodeRenderer, type ExecutorNodeRendererProps } from './conversation-core/index.ts';
 import type { ExecutorChatNodeKind } from './conversation-core/index.ts';
 
 /** Tick boundary: the Turn header. */
-function turnHeader({ node, view, t }: ExecutorNodeRendererProps): ReactElement | null {
+function turnHeader({ node, row, view, t, mode }: ExecutorNodeRendererProps): ReactElement | null {
   if (node.data.kind !== 'clock-tick') return null;
   const turn = view.turns?.find((entry) => entry.anchorSeq === node.anchorSeq);
   if (turn === undefined) return null;
-  const status = turn.status === 'open' ? t('executor.chat.turnNav.open')
-    : turn.status === 'error' ? t('executor.chat.turnNav.failed') : t('executor.chat.turnNav.closed');
-  const time = formatChatClock(turn.time, t);
-  const tick = turn.tickSeq === null ? '' : `#${String(turn.tickSeq)}`;
   return (
-    <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-chat-turn-header>
-      <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
-        <span>{t('executor.chat.turn.start', { turn: turn.turn })}</span>
-        <span className="dsh-invest-executor-session-chat-turn-status" data-chat-turn-status={turn.status}>{status}</span>
-        <small>{[time, tick].filter((value) => value !== '').join(' · ')}</small>
-      </div>
-    </div>
+    <ChatTurnHeader
+      t={t}
+      row={{ ...row, time: turn.time, turnCause: row.turnCause ?? 'schedule' }}
+      status={turn.status}
+      open
+      collapsible={false}
+      mode={mode}
+      pending={pendingOf(view)}
+      anchorKey={`node:${node.key}`}
+      tick
+    />
   );
+}
+
+function pendingOf(view: ExecutorNodeRendererProps['view']): { readonly approvals: number; readonly reconciles: number } {
+  return {
+    approvals: view.approvals.filter((entry) => entry.outcome === undefined).length,
+    reconciles: view.reconcile.filter((entry) => entry.status === 'drift').length,
+  };
 }
 
 /** 轮次开始处的折叠控件；ChatView 只提供 open/onToggle。 */
-function turnProcess({ node, view, t, mode, open = false, onToggle, empty = false, canCollapse = true }: ExecutorNodeRendererProps): ReactElement | null {
+function turnProcess({ node, row, view, t, mode, open = false, onToggle, empty = false, canCollapse = true }: ExecutorNodeRendererProps): ReactElement | null {
   const data = node.data;
   if (data.kind !== 'turn-process') return null;
   const turn = view.turns?.find((entry) => entry.turn === data.turn);
-  const status = turn?.status === 'open' ? t('executor.chat.turnNav.open')
-    : turn?.status === 'error' ? t('executor.chat.turnNav.failed') : t('executor.chat.turnNav.closed');
-  const time = formatChatClock(turn?.time ?? node.time, t);
-  const title = t('executor.chat.turn.start', { turn: data.turn });
-  const duration = turnDuration(node);
-  if (empty || !canCollapse) {
-    return (
-      <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={String(data.turn)}>
-        <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
-          <span>{title}</span>
-          <span className="dsh-invest-executor-session-chat-turn-status" data-chat-turn-status={turn?.status ?? data.status}>{status}</span>
-          <small>{time}</small>
-          {duration === undefined ? null : <span className="dsh-invest-executor-session-chat-turn-duration">{t('executor.chat.turn.duration', { duration })}</span>}
-        </div>
-      </div>
-    );
-  }
+  const status: ExecutorTurnStatus = turn?.status ?? (data.status as ExecutorTurnStatus);
+  const headerRow = status !== 'open' && row.turnEndTime === undefined && node.events.length > 1
+    ? { ...row, turnEndTime: node.events[node.events.length - 1]!.time }
+    : row;
   return (
-    <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={String(data.turn)}>
-      <button
-        type="button"
-        className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
-        data-chat-turn-control
-        data-chat-turn-key={String(data.turn)}
-        aria-expanded={open}
-        onClick={(event) => { event.currentTarget.focus(); onToggle?.(); }}
-      >
-        <span>{title}</span>
-        <span className="dsh-invest-executor-session-chat-turn-status" data-chat-turn-status={turn?.status ?? data.status}>{status}</span>
-        <small>{time}</small>
-        {duration === undefined ? null : <span className="dsh-invest-executor-session-chat-turn-duration">{t('executor.chat.turn.duration', { duration })}</span>}
-        <span className="dsh-invest-executor-session-chat-turn-chevron" data-open={open} aria-hidden="true">›</span>
-      </button>
-    </div>
+    <ChatTurnHeader
+      t={t}
+      row={headerRow}
+      status={status}
+      open={open}
+      collapsible={!(empty || !canCollapse)}
+      mode={mode}
+      pending={pendingOf(view)}
+      anchorKey={`node:${node.key}`}
+      {...(onToggle === undefined ? {} : { onToggle })}
+    />
   );
-}
-
-/** 轮次耗时：Node 首末事件的间隔；只有一个事件时不猜。 */
-function turnDuration(node: ExecutorChatNode): string | undefined {
-  if (node.events.length < 2) return undefined;
-  const span = node.events[node.events.length - 1]!.time - node.events[0]!.time;
-  return Number.isFinite(span) && span >= 0 ? formatSpan(span) : undefined;
 }
 
 /**

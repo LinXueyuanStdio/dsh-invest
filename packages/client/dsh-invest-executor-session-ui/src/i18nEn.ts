@@ -451,6 +451,14 @@ export const DICT_EN = {
   'executor.chat.turn.causeBar': 'triggered by bar',
   'executor.chat.turn.causeSchedule': 'advanced by clock',
   'executor.chat.turn.bars': '{count} bars',
+  'executor.chat.turn.trigger': 'Trigger',
+  'executor.chat.turn.causeManual': 'Manual',
+  'executor.chat.turn.causeRestart': 'Restart',
+  'executor.chat.turn.causeUnknown': '—',
+  'executor.chat.turn.durationSeconds': '{seconds}s',
+  'executor.chat.turn.durationMinutesSeconds': '{minutes}m {seconds}s',
+  'executor.chat.turn.badgeApproval': 'Approval {count}',
+  'executor.chat.turn.badgeReconcile': 'Reconcile {count}',
 
 
   'executor.chat.venue.request': 'Request sent to {executor}',
@@ -486,6 +494,7 @@ export const DICT_EN = {
   'executor.chat.approval.rejected': 'Rejected',
   'executor.chat.approval.timeout': 'Timed out',
   'executor.chat.approval.pending': 'Pending approval',
+  'executor.chat.approval.openDock': 'Open in dock',
 
   'executor.chat.status.running': 'Executor session running',
   'executor.chat.status.stopped': 'Executor session stopped',
@@ -531,7 +540,7 @@ export const DICT_EN = {
   'executor.chat.live.order': 'Working on the {instrument} order',
   'executor.chat.live.market': 'Waiting for market data',
   'executor.chat.live.clock': 'Advancing by clock',
-  'executor.chat.live.running': 'Running turn {turn} · {duration}',
+  'executor.chat.live.running': 'Executor is running',
   'executor.chat.turn.duration': '{duration}',
   'executor.chat.clock.thisYear': '{month}/{day} {time}',
   'executor.chat.clock.otherYear': '{year}/{month}/{day} {time}',

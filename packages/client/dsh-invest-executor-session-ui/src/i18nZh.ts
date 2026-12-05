@@ -462,6 +462,14 @@ export const DICT_ZH = {
   'executor.chat.turn.causeBar': 'bar 触发',
   'executor.chat.turn.causeSchedule': '按时钟推进',
   'executor.chat.turn.bars': '{count} 根 bar',
+  'executor.chat.turn.trigger': '触发',
+  'executor.chat.turn.causeManual': '手动',
+  'executor.chat.turn.causeRestart': '重启',
+  'executor.chat.turn.causeUnknown': '—',
+  'executor.chat.turn.durationSeconds': '{seconds} 秒',
+  'executor.chat.turn.durationMinutesSeconds': '{minutes} 分 {seconds} 秒',
+  'executor.chat.turn.badgeApproval': '审批 {count}',
+  'executor.chat.turn.badgeReconcile': '对账 {count}',
 
 
   'executor.chat.venue.request': '向 {executor} 发出请求',
@@ -497,6 +505,7 @@ export const DICT_ZH = {
   'executor.chat.approval.rejected': '已拒绝',
   'executor.chat.approval.timeout': '已超时',
   'executor.chat.approval.pending': '待审批',
+  'executor.chat.approval.openDock': '去底部审批',
 
   'executor.chat.status.running': '执行会话运行中',
   'executor.chat.status.stopped': '执行会话已停止',
@@ -542,7 +551,7 @@ export const DICT_ZH = {
   'executor.chat.live.order': '正在处理 {instrument} 的订单',
   'executor.chat.live.market': '正在等待行情',
   'executor.chat.live.clock': '按时钟推进',
-  'executor.chat.live.running': '正在执行第 {turn} 轮 · 用时 {duration}',
+  'executor.chat.live.running': '执行器正在执行',
   'executor.chat.turn.duration': '用时 {duration}',
   'executor.chat.clock.thisYear': '{month}月{day}日 {time}',
   'executor.chat.clock.otherYear': '{year}年{month}月{day}日 {time}',
