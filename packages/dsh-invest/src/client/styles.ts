@@ -11592,6 +11592,32 @@ const CSS = `
   overflow-wrap: anywhere;
 }
 
+/* 路径的状态是文字 + 颜色双重语义:只靠红色会让色觉障碍用户看不出「已被占用」。 */
+.dsh-invest-wizard-path[data-state='invalid'],
+.dsh-invest-wizard-path[data-state='taken'] {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-wizard-path[data-state='ok'] {
+  border-color: var(--dsw-alias-state-success-secondary, currentColor);
+  color: var(--dsw-alias-state-success-primary, inherit);
+}
+
+.dsh-invest-wizard-field-error {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary, #b42318);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-wizard-ok {
+  margin: 0;
+  color: var(--dsw-alias-state-success-primary, inherit);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
 .dsh-invest-wizard-empty {
   margin: 0;
   padding: 7px 9px;
@@ -11600,6 +11626,355 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 10px;
   line-height: 1.55;
+}
+
+/* 模板下拉:面板展开在触发按钮下面,不浮层(向导正文的 overflow 会裁掉浮层)。 */
+.dsh-invest-wizard-template-picker {
+  display: grid;
+  gap: 5px;
+}
+
+.dsh-invest-wizard-template-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-template-trigger:hover {
+  border-color: var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-wizard-template-trigger-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-wizard-template-trigger strong {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-wizard-template-trigger small {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-wizard-template-panel {
+  display: grid;
+  gap: 5px;
+  padding: 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-wizard-template-list {
+  display: grid;
+  gap: 3px;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-invest-wizard-template-option {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-template-option:hover {
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-wizard-template-option[aria-selected='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 7%, transparent);
+}
+
+.dsh-invest-wizard-template-option strong {
+  font-size: 10.5px;
+}
+
+.dsh-invest-wizard-template-option small {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+}
+
+.dsh-invest-wizard-template-more {
+  padding: 5px 8px;
+  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary, inherit);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+/* 数据源多选:搜索框、分组/过滤的分割按钮在同一行,窄卡片自动换行。 */
+.dsh-invest-wizard-source-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dsh-invest-wizard-search {
+  display: flex;
+  flex: 1 1 170px;
+  align-items: center;
+  gap: 5px;
+  min-width: 140px;
+  padding: 0 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-wizard-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 10px;
+  outline: none;
+}
+
+/* 分割按钮:左边是当前值,右边箭头开菜单;两段共享一个外框。 */
+.dsh-invest-wizard-split {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  overflow: hidden;
+}
+
+.dsh-invest-wizard-split-main,
+.dsh-invest-wizard-split-arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-split-main {
+  padding: 0 7px;
+  min-height: 26px;
+}
+
+.dsh-invest-wizard-split-arrow { /* dup-ok: 基础按钮样式来自上面同组，这里只补箭头段的分隔线 */
+  justify-content: center;
+  width: 21px;
+  border-left: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-wizard-split-main:hover,
+.dsh-invest-wizard-split-arrow:hover {
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-wizard-split-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 14%, transparent);
+  color: var(--dsw-alias-brand-primary, inherit);
+  font-size: 8.5px;
+}
+
+.dsh-invest-wizard-source-clear {
+  min-height: 26px;
+  padding: 0 7px;
+  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-source-clear:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-wizard-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dsh-invest-wizard-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-chip:hover {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-wizard-chip.is-clear {
+  border-style: dashed;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-wizard-source-groups {
+  display: grid;
+  gap: 7px;
+}
+
+.dsh-invest-wizard-source-group {
+  display: grid;
+  gap: 3px;
+}
+
+.dsh-invest-wizard-source-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.dsh-invest-wizard-source-group-head h4 {
+  margin: 0;
+  font-size: 10px;
+}
+
+.dsh-invest-wizard-source-group-count {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+}
+
+.dsh-invest-wizard-source-group-toggle {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary, inherit);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-source-list {
+  display: grid;
+  gap: 4px;
+}
+
+.dsh-invest-wizard-source-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-source-row:hover {
+  border-color: var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-wizard-source-copy {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-wizard-source-copy strong {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-wizard-source-copy small {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+/* 模式徽标:实盘用错误色,测试网用警告色,公开行情保持中性。 */
+.dsh-invest-wizard-source-badge {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 8.5px;
+  white-space: nowrap;
+}
+
+.dsh-invest-wizard-source-badge[data-mode='live'] {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-wizard-source-badge[data-mode='testnet'] {
+  border-color: var(--dsw-alias-state-warn-secondary, currentColor);
+  color: var(--dsw-alias-state-warn-primary, inherit);
+}
+
+.dsh-invest-wizard-template-trigger:focus-visible,
+.dsh-invest-wizard-template-option:focus-visible,
+.dsh-invest-wizard-template-more:focus-visible,
+.dsh-invest-wizard-split-main:focus-visible,
+.dsh-invest-wizard-split-arrow:focus-visible,
+.dsh-invest-wizard-source-clear:focus-visible,
+.dsh-invest-wizard-source-group-toggle:focus-visible,
+.dsh-invest-wizard-chip:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, currentColor);
+  outline-offset: -2px;
 }
 
 .dsh-invest-wizard-check {

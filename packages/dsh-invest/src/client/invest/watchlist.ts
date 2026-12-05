@@ -25,7 +25,7 @@
 import type { ReactNode } from 'react';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import { isQuoteFieldId } from '../../shared/invest/quote.ts';
-import { instrumentId as brandedInstrumentId, type InstrumentId } from '../../shared/market/ids.ts';
+import type { SymbolKey } from '../../shared/invest/identity.ts';
 import type { DetailContext, DetailTabContribution, InstrumentDetailSlotRegistry } from '../instrument/types.ts';
 import {
   WATCHLIST_FEATURES,
@@ -90,7 +90,7 @@ export interface WatchlistApi {
   /** 改 membership 的 groupId。 */
   move(itemIds: readonly string[], groupId: string): Promise<void>;
   /** 删除一只标的的所有 membership。 */
-  removeInstrument(instrumentId: InstrumentId): Promise<void>;
+  removeInstrument(instrumentId: SymbolKey): Promise<void>;
 }
 
 /** 一个行动作(右键菜单 / 行菜单)。 */
@@ -244,7 +244,7 @@ function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContr
       const quote = ctx.quoteHint;
       const item = {
         id: ctx.target.instrumentId,
-        instrumentId: brandedInstrumentId(ctx.target.instrumentId),
+        instrumentId: ctx.target.instrumentId,
         ...(ctx.target.provider === undefined ? {} : { provider: ctx.target.provider }),
         ...(ctx.target.market === undefined ? {} : { market: ctx.target.market }),
         groupId: 'default',
@@ -255,7 +255,7 @@ function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContr
         item,
         ...(quote?.price === undefined ? {} : {
           quote: {
-            instrumentId: brandedInstrumentId(ctx.target.instrumentId),
+            instrumentId: ctx.target.instrumentId,
             price: quote.price,
             prevClose: quote.price,
             pct: quote.changePct ?? 0,

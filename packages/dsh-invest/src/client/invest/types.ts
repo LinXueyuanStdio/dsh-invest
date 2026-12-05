@@ -13,7 +13,7 @@ import type { ProviderConfigPanel, ProviderConfigPanelRegistry } from '../../sha
 import type { ReactNode } from 'react';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
-import type { InstrumentId } from '../../shared/market/ids.ts';
+import type { SymbolKey } from '../../shared/invest/identity.ts';
 import type { AsOf, Resolution } from '../../shared/market/time.ts';
 import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
 import type { InvestDataApi } from '../data-api.ts';
@@ -78,7 +78,7 @@ export interface WindowSeed {
   /** 覆盖几何(部分字段)。 */
   readonly geometry?: Partial<WindowGeometry>;
   /** 初始标的。缺省时取当前作用域的活动标的。 */
-  readonly instrumentId?: InstrumentId;
+  readonly instrumentId?: SymbolKey;
   /** 实例私有状态,原样交给类型插件。 */
   readonly meta?: unknown;
 }
@@ -102,7 +102,7 @@ export interface InvestWindow {
   /** 是否跟随作用域的活动标的。 */
   readonly link: boolean;
   /** 本窗口的标的;`null` 表示未绑定(此时跟随活动标的)。 */
-  readonly instrumentId: InstrumentId | null;
+  readonly instrumentId: SymbolKey | null;
   /** 实例私有状态。 */
   readonly meta: unknown;
   /**
@@ -121,7 +121,7 @@ export interface WindowPatch {
   readonly state?: WindowState;
   readonly link?: boolean;
   /** 显式传 `null` 表示解绑(此后跟随活动标的)。 */
-  readonly instrumentId?: InstrumentId | null;
+  readonly instrumentId?: SymbolKey | null;
   readonly meta?: unknown;
 }
 
@@ -132,7 +132,7 @@ export interface WorkbenchSnapshot {
   /** 窗口,按层序(数组序 = 层叠序,末位最上)。 */
   readonly windows: readonly InvestWindow[];
   /** 当前活动标的。 */
-  readonly activeInstrumentId: InstrumentId | null;
+  readonly activeInstrumentId: SymbolKey | null;
   /** 每次变更自增。供 memo 比较器与"内容换了没有"的判断用。 */
   readonly version: number;
 }
@@ -160,7 +160,7 @@ export interface WidgetComponentProps {
   /** 所在作用域。 */
   readonly scope: InvestScope;
   /** 当前活动标的(联动位:widget 自己决定要不要跟随)。 */
-  readonly activeInstrumentId: InstrumentId | null;
+  readonly activeInstrumentId: SymbolKey | null;
   /** 是否可见。 */
   readonly visible: boolean;
 }
@@ -168,9 +168,9 @@ export interface WidgetComponentProps {
 /** 数据视图在构造请求时能看到的上下文。 */
 export interface DataViewState {
   /** 本视图绑定的标的(`null` 时用活动标的)。 */
-  readonly instrumentId: InstrumentId | null;
+  readonly instrumentId: SymbolKey | null;
   /** 当前活动标的。 */
-  readonly activeInstrumentId: InstrumentId | null;
+  readonly activeInstrumentId: SymbolKey | null;
   /** 频率。 */
   readonly resolution: Resolution;
 }
@@ -382,7 +382,7 @@ export interface InvestWorkbenchServiceLike {
   /** 改一个窗口的若干字段,返回是否找到。 */
   updateWindow(windowId: string, patch: WindowPatch, scope: InvestScope): boolean;
   /** 设置作用域的活动标的。 */
-  setActiveInstrument(instrumentId: InstrumentId | null, scope: InvestScope): void;
+  setActiveInstrument(instrumentId: SymbolKey | null, scope: InvestScope): void;
   /** 取快照。**同一作用域在两次变更之间返回同一个对象**(喂 `useSyncExternalStore`)。 */
   getSnapshot(scope: InvestScope): WorkbenchSnapshot;
   /** 订阅任何作用域的变化。 */

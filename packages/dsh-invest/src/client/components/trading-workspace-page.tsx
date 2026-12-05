@@ -35,6 +35,7 @@ import { StrategyDisclaimer, disclaimerAcknowledged, rememberDisclaimer } from '
 import { SettingsDialog, type SettingsDialogTab } from './settings-dialog.tsx';
 import { StrategyList } from './strategy-list.tsx';
 import { StrategyWizard } from './strategy-wizard.tsx';
+import type { SourceMeta } from './strategy-wizard-source-picker.tsx';
 import { SimulatorPage } from './simulator-page.tsx';
 import { SimulatorDataPage } from './simulator-data-page.tsx';
 import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
@@ -282,14 +283,16 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   const [disclaimer, setDisclaimer] = useState(false);
   /*
-   * 向导的第 3 步要能独立选数据源:来源是**设置里启用的数据源**,不是账户的副产物。
+   * 向导的第 2 步要能独立选数据源:来源是**设置里启用的数据源**,不是账户的副产物。
    * 没有设置客户端(测试注入 / 旧宿主)时退回「账户声明的源」,至少不是空的。
    */
   const [configuredSources, setConfiguredSources] = useState<readonly string[]>([]);
   /** `/sources` 里的插件源(公开行情);微内核之后它们不在 `InvestSettings` 里。 */
-  const [pluginSources, setPluginSources] = useState<ReadonlyArray<{ id: string; label: string }>>([]);
+  const [pluginSources, setPluginSources] = useState<ReadonlyArray<{ id: string; label: string; market?: string }>>([]);
   /** 数据源 id → 设置里的名字;缺失时界面退回 id(旧账户没有 label)。 */
   const [configuredSourceLabels, setConfiguredSourceLabels] = useState<Readonly<Record<string, string>>>({});
+  /** 设置里录入了交易所连接的源:交易所/市场/模式三项让第 2 步能分组与过滤。 */
+  const [configuredSourceMeta, setConfiguredSourceMeta] = useState<Readonly<Record<string, SourceMeta>>>({});
   /** 设置对话框停在哪一页;undefined = 关着。 */
   const [settingsTab, setSettingsTab] = useState<SettingsDialogTab | undefined>(undefined);
   /** 每次 +1 重读设置(在设置里加/删数据源之后)。 */
@@ -592,7 +595,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [load]);
 
 
-  /** 把一份设置投影成向导第 3 步的数据源列表与名字。 */
+  /** 把一份设置投影成向导第 2 步的数据源列表、名字与元信息。 */
   const applySettings = useCallback((value: InvestSettings): void => {
     // 交易所 Key 派生的源也是可绑定的 venue —— 它们只在这里(settings.exchangeSources),
     // 不在插件注册表里。
@@ -603,6 +606,28 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     ];
     setConfiguredSources([...new Set(providers.map((provider) => provider.id))]);
     setConfiguredSourceLabels(Object.fromEntries(providers.map((provider) => [provider.id, provider.label.trim() === '' ? provider.id : provider.label])));
+    /*
+     * 交易所派生的源把连接上的模式、适配器的交易所名与市场带出来。名字可能重复
+     * (同一个连接名建了实盘与测试网),这三项是第 2 步区分它们、分组与过滤的依据。
+     */
+    const connections = new Map(value.exchanges.map((connection) => [connection.id, connection]));
+    const meta: Record<string, SourceMeta> = {};
+    for (const provider of [...value.builtins, ...value.custom]) {
+      if (!provider.enabled) continue;
+      meta[provider.id] = { kind: 'public' };
+    }
+    for (const source of value.exchangeSources) {
+      if (!source.enabled) continue;
+      const connection = connections.get(source.connectionId);
+      meta[source.id] = {
+        kind: 'exchange',
+        exchangeId: source.exchangeId,
+        ...(connection?.exchangeLabel === undefined ? {} : { exchangeLabel: connection.exchangeLabel }),
+        market: source.market,
+        ...(connection?.mode === undefined ? {} : { mode: connection.mode }),
+      };
+    }
+    setConfiguredSourceMeta(meta);
   }, []);
 
   useEffect(() => {
@@ -633,7 +658,13 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           const id = entry['id'];
           if (typeof id !== 'string' || id === '') return [];
           if (typeof entry['venue'] !== 'object' || entry['venue'] === null) return [];
-          return [{ id, label: sourceLabelOf(entry['label'], id, sourceLocale) }];
+          const marketType = entry['marketType'];
+          const market = typeof marketType === 'string' && marketType !== '' ? marketType : undefined;
+          return [{
+            id,
+            label: sourceLabelOf(entry['label'], id, sourceLocale),
+            ...(market === undefined ? {} : { market }),
+          }];
         }));
       })
       .catch(() => undefined);
@@ -673,6 +704,17 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const sourceLabels: Readonly<Record<string, string>> = {
     ...Object.fromEntries(pluginSources.map((one) => [one.id, one.label])),
     ...configuredSourceLabels,
+  };
+  /*
+   * 插件源没有连接模式,统一归到公开行情;交易所派生的源用设置里连接的模式/交易所名。
+   * 同名源(同一个连接名建了实盘与测试网)靠这份元信息在向导里仍能分辨。
+   */
+  const sourceMeta: Readonly<Record<string, SourceMeta>> = {
+    ...Object.fromEntries(pluginSources.map((one) => [one.id, {
+      kind: 'public' as const,
+      ...(one.market === undefined ? {} : { market: one.market }),
+    }])),
+    ...configuredSourceMeta,
   };
   /*
    * Executor Session 的落点：有页面栈且是 JSONL 会话 ⇒ 压栈成整页，底页回到进入前那一层。
@@ -995,6 +1037,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           api={client}
           sources={sources}
           sourceLabels={sourceLabels}
+          sourceMeta={sourceMeta}
           templates={strategies}
           {...(settingsApi === undefined ? {} : { onOpenSettings: openSettings })}
           onClose={() => { setWizard(false); }}

@@ -1,12 +1,11 @@
 /**
- * 创建策略向导:五个步骤把「策略从哪来」问清楚,再落成 Strategy + strategy.md。
+ * 创建策略向导:四步把「策略从哪来」问清楚,再落成 Strategy + strategy.md。
  *
  * 两个决定值得写在这里:
  *
- * 1. **先读一次 state 只为 baseRevision。** 组件的入参是账户与数据源(它们来自页面
- *    已经读到的那份 state),但 create 需要 strategies 的 revision;props 里没有它,
- *    也不该为了它把整个 state 塞进来。host 的 revision 是单写者账本,读一次比沿用
- *    一个可能过期的数字诚实。
+ * 1. **来源与身份在同一步。** 「从模板新建」与「从提示词新建」的差别只在内容怎么来;
+ *    名称、描述、标签与落盘路径两步都要,拆成两步只会让用户在两个页面之间来回确认。
+ *    模板一选就把这些字段填好,用户可以在同一个屏里改;路径随名称实时校验。
  * 2. **文档写入失败必须回滚,且回滚失败要明说。** `createStrategy` 已经落盘(还会
  *    建一份默认 strategy.md),只把错误画出来会让用户以为什么都没发生。没有删除
  *    接口或删除失败时,提示里必须保留「这个策略还在」,不能声称已回滚。
@@ -16,7 +15,7 @@
  * @module dsh-invest/client/components/strategy-wizard
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { X } from 'lucide-react';
 import { DEFAULT_RISK_LIMITS, slugOf } from '../../shared/trading/index.ts';
@@ -25,6 +24,8 @@ import type { ReconcilePolicyInfo, RiskRuleInfo, TradingApi } from '../trading-a
 import type { StrategyView } from '../trading-workspace.ts';
 import { messageOf } from '../trading-errors.ts';
 import { formatMoney } from '../trading-format.ts';
+import { SourcePicker, type SourceMeta } from './strategy-wizard-source-picker.tsx';
+import { TemplatePicker } from './strategy-wizard-template-picker.tsx';
 
 /** 入参。 */
 export interface StrategyWizardProps {
@@ -34,10 +35,12 @@ export interface StrategyWizardProps {
   readonly sources: readonly string[];
   /** 数据源 id → 人能读的名字;缺失时界面退回 id。 */
   readonly sourceLabels?: Readonly<Record<string, string>>;
+  /** 数据源 id → 交易所/市场/模式;第 2 步的分组、过滤与模式混选靠它。 */
+  readonly sourceMeta?: Readonly<Record<string, SourceMeta>>;
   /** 可复制的已有策略(模板来源);没有时模板模式给空态。 */
   readonly templates?: readonly StrategyView[];
   /**
-   * 打开设置对话框(第 3 步的「添加数据源 / 添加交易账户」)。
+   * 打开设置对话框(第 2 步的「添加数据源」)。
    *
    * 向导自己不实现设置面:设置是页面级的一份对话框,由页面复用既有组件挂上。
    * 没有这个回调(精简部署/单测)时按钮不画。
@@ -56,9 +59,8 @@ type RulesState =
   | { readonly kind: 'unsupported' }
   | { readonly kind: 'error'; readonly message: string };
 
-/** 五步的字典 key。 */
+/** 四步的字典 key。 */
 const STEP_KEYS = [
-  'trading.wizard.step.source',
   'trading.wizard.step.identity',
   'trading.wizard.step.bindings',
   'trading.wizard.step.risk',
@@ -83,6 +85,33 @@ function tagsOf(value: string): readonly string[] {
 }
 
 /**
+ * 从提示词里取一个建议名称:前四个词。生成不出 slug 时不建议(例如纯中文)。
+ *
+ * 只是**建议**:用户一改名称就不再跟着提示词变(见 `nameAuto`)。
+ */
+function suggestedNameOf(prompt: string): string {
+  const words = prompt.trim().split(/\s+/).filter((word) => word !== '').slice(0, 4).join(' ').replace(/[.,;:!?，。；：！？]+$/g, '');
+  return words !== '' && slugFor(words) !== '' ? words : '';
+}
+
+/**
+ * 模板复制用的目录名:`<原 slug>-copy`;被占用就 `-copy-2`、`-copy-3`……
+ *
+ * 名称里带中文后缀时 `slugOf` 会退化成原 slug(副本二字被抹掉),所以复制必须
+ * 显式给一个目录,不能只依赖名称推导。
+ */
+function copySlugOf(base: string, taken: ReadonlySet<string>): string {
+  for (let index = 1; index < 100; index += 1) {
+    const suffix = index === 1 ? '-copy' : `-copy-${index}`;
+    // 先给后缀留位置再截断:48 字符的 slug 直接在尾部追加会被截回原 slug。
+    const root = base.slice(0, Math.max(3, 48 - suffix.length)).replace(/-+$/g, '');
+    const candidate = `${root}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return `${base.slice(0, 43).replace(/-+$/g, '')}-copy`;
+}
+
+/**
  * 从 create 的响应里取 revision;形状不对时按「创建前 + 1」算。
  *
  * 集合存储的 create 一定 +1,所以兜底不是猜;但能读到真值时优先用真值,否则一次
@@ -94,11 +123,6 @@ function revisionOf(value: unknown, baseRevision: number): number {
     if (typeof revision === 'number') return revision;
   }
   return baseRevision + 1;
-}
-
-/** 在列表里切换一项。 */
-function toggle(list: readonly string[], id: string): readonly string[] {
-  return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 }
 
 /**
@@ -116,14 +140,30 @@ function stripLeadingH1(markdown: string): string {
  * @param props - 见 {@link StrategyWizardProps}。
  * @returns 对话框。
  */
-export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpenSettings, onClose, onCreated }: StrategyWizardProps): ReactElement {
+export function StrategyWizard({
+  t,
+  api,
+  sources,
+  sourceLabels,
+  sourceMeta,
+  templates,
+  onOpenSettings,
+  onClose,
+  onCreated,
+}: StrategyWizardProps): ReactElement {
   const [step, setStep] = useState(1);
   const [choice, setChoice] = useState<'template' | 'prompt' | undefined>(undefined);
   const [templateId, setTemplateId] = useState<string | undefined>(undefined);
   const [prompt, setPrompt] = useState('');
   const [name, setName] = useState('');
+  /** 名称是不是还跟着来源自动变;用户一改名就关掉。 */
+  const [nameAuto, setNameAuto] = useState(true);
   const [description, setDescription] = useState('');
+  const [descriptionAuto, setDescriptionAuto] = useState(false);
   const [tags, setTags] = useState('');
+  const [tagsAuto, setTagsAuto] = useState(false);
+  /** 模板复制时显式给的目录名;用户改名后清掉,让目录重新跟名称走。 */
+  const [slugOverride, setSlugOverride] = useState<string | undefined>(undefined);
   const [sourceIds, setSourceIds] = useState<readonly string[]>([]);
   const [riskRuleId, setRiskRuleId] = useState('human-approval');
   const [reconcilePolicyId, setReconcilePolicyId] = useState('record');
@@ -148,13 +188,35 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   apiRef.current = api;
   const tRef = useRef(t);
   tRef.current = t;
-  const slug = slugFor(name);
-  const path = slug === '' ? '' : `strategies/${slug}/strategy.md`;
-  /*
-   * 第 ① 步就要让用户看到文件会落在哪(输入 36)。名称在第 ② 步才定,所以这里
-   * 按提示词的头几个词先给一条**预览**路径;第 ② 步的路径才是最终值。
-   */
+
+  const takenSlugs = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of templates ?? []) {
+      set.add(item.slug.toLowerCase());
+      set.add(item.id.toLowerCase());
+    }
+    return set;
+  }, [templates]);
+
+  const template = (templates ?? []).find((item) => item.id === templateId);
+  const derivedSlug = slugFor(name);
+  const slug = slugOverride ?? derivedSlug;
+  const slugInvalid = name.trim() !== '' && !SLUG_PATTERN.test(slug);
+  const slugTaken = slug !== '' && takenSlugs.has(slug.toLowerCase());
   const promptSlug = slugFor(prompt.trim().split(/\s+/).slice(0, 3).join(' ')) || 'untitled-strategy';
+  const path = slug === '' ? '' : `strategies/${slug}/strategy.md`;
+  const previewPath = `strategies/${slug === '' ? promptSlug : slug}/strategy.md`;
+  const pathState = name.trim() === ''
+    ? 'empty'
+    : slug === '' || slugInvalid
+      ? 'invalid'
+      : slugTaken ? 'taken' : 'ok';
+  /** 第 1 步要全部满足:来源选了、内容真的填了、目录名合法且没被占用。 */
+  const identityReady = choice !== undefined
+    && (choice === 'template' ? template !== undefined : prompt.trim() !== '')
+    && slug !== ''
+    && !slugInvalid
+    && !slugTaken;
   /** 界面只说人能读的名字;数据源 id 只进请求体。 */
   const labelOfSource = (id: string): string => sourceLabels?.[id] ?? id;
   const ruleItems = rules.kind === 'ready' ? rules.items : [];
@@ -170,38 +232,41 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     return policies.kind === 'ready' ? policies.items.find((item) => item.id === id)?.label ?? id : id;
   };
   const policyItems = policies.kind === 'ready' ? policies.items : [];
-  const template = (templates ?? []).find((item) => item.id === templateId);
-  const slugInvalid = name.trim() !== '' && !SLUG_PATTERN.test(slug);
   const orderLimit = Number(maxOrder);
   const dailyLimit = Number(maxDaily);
   const limitsOk = Number.isFinite(orderLimit) && orderLimit > 0 && Number.isFinite(dailyLimit) && dailyLimit > 0;
   /*
-   * 步骤顺序按规格:① 来源(含模板/提示词内容)② 基础信息 ③ 市场与账户 ④ 风控 ⑤ 确认。
-   * 第 ① 步的「下一步」要同时满足「选了来源」和「内容真的填了」。
+   * 步骤顺序:① 名称/描述(含来源与内容)② 数据源 ③ 风控 ④ 确认。
+   * 第 ① 步的「下一步」要同时满足来源、内容与名称。
    */
   const canNext = step === 1
-    ? choice !== undefined && (choice === 'template' ? template !== undefined : prompt.trim() !== '')
+    ? identityReady
     : step === 2
-      ? !slugInvalid && slug !== ''
+      ? true
       : step === 3
-        ? true
-        : step === 4
-          ? limitsOk
-          : true;
-  const canCreate = !busy && slug !== '' && !slugInvalid && limitsOk;
+        ? limitsOk
+        : true;
+  const canCreate = !busy && identityReady && limitsOk;
   /*
-   * footer 左侧的禁用原因:只说**当前这一步**要满足什么,不把五步的规则一次倒出来。
+   * footer 左侧的禁用原因:只说**当前这一步**要满足什么,不把四步的规则一次倒出来。
    * 按钮为什么不能点,不该让用户逐项去猜(输入 37)。
    */
+  const identityReason = choice === undefined
+    ? t('trading.wizard.reason.source')
+    : choice === 'template'
+      ? (template === undefined ? t('trading.wizard.reason.template') : '')
+      : (prompt.trim() === '' ? t('trading.wizard.reason.content') : '');
   const footerReason = step === 1
-    ? choice === undefined
-      ? t('trading.wizard.reason.source')
-      : choice === 'template'
-        ? (template === undefined ? t('trading.wizard.reason.template') : '')
-        : (prompt.trim() === '' ? t('trading.wizard.reason.content') : '')
-    : step === 2
-      ? (slug === '' ? t('trading.wizard.pathEmpty') : slugInvalid ? t('trading.wizard.slugInvalid', { slug }) : '')
-      : step === 4 && !limitsOk ? t('trading.wizard.reason.limits') : '';
+    ? (identityReason !== ''
+      ? identityReason
+      : name.trim() === ''
+        ? t('trading.wizard.pathEmpty')
+        : slug === ''
+          ? t('trading.wizard.pathEmpty')
+          : slugInvalid
+            ? t('trading.wizard.slugInvalid', { slug })
+            : slugTaken ? t('trading.wizard.slugTaken', { slug }) : '')
+    : step === 3 && !limitsOk ? t('trading.wizard.reason.limits') : '';
 
   /*
    * 每一步都重新聚焦第一个控件:上一步的按钮在换步之后已经不在文档里,焦点会掉到
@@ -270,10 +335,35 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     requestClose();
   }
 
-  /** 选中一个已有策略:把数据源/风控一并带过来(模板复制的合同)。 */
+  /** 提示词变化:名称还在自动档时,顺手给一个可用的建议名。 */
+  function changePrompt(value: string): void {
+    setPrompt(value);
+    if (choice !== 'prompt' || !nameAuto) return;
+    const suggestion = suggestedNameOf(value);
+    setName(suggestion);
+    if (suggestion !== '') setSlugOverride(undefined);
+  }
+
+  /**
+   * 选中一个已有策略:把身份字段与数据源/风控一并带过来(模板复制的合同)。
+   *
+   * 名称加一个本地化的「副本」后缀;目录用 `copySlugOf` 显式给,避免中文后缀
+   * 在 `slugOf` 里被抹掉后撞上原策略的目录。
+   */
   function pickTemplate(item: StrategyView): void {
     setTemplateId(item.id);
     setSourceIds(item.dataProviderIds.filter((id) => sources.includes(id)));
+    /*
+     * 换模板时先把上一份模板带过来的风控/上限清干净,再按这一份覆盖。
+     * 只在「有值才写」会让 B 模板继承 A 模板的完全权限 —— 那是危险的方向。
+     */
+    setRiskRuleId('human-approval');
+    setRuleDropped(undefined);
+    setReconcilePolicyId('record');
+    setReconcileTarget('current');
+    setMaxOrder('1000');
+    setMaxDaily('10000');
+    setAllowlist('');
     const wanted = item.strategy.riskRuleId;
     if (wanted !== undefined) {
       const available = rules.kind === 'ready' ? rules.items.some((rule) => rule.id === wanted) : true;
@@ -296,14 +386,23 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
       setMaxDaily(String(limits.maxDailyNotional));
       setAllowlist((limits.symbolAllowlist ?? []).join(', '));
     }
+    setSlugOverride(copySlugOf(item.slug, takenSlugs));
+    setName(`${item.name} ${t('trading.wizard.template.copySuffix')}`.trim());
+    setNameAuto(true);
+    setDescription(item.strategy.description ?? '');
+    setDescriptionAuto(true);
+    setTags((item.strategy.tags ?? []).join(', '));
+    setTagsAuto(true);
   }
 
   /**
    * 切换来源。
    *
-   * 模板会把数据源/账户/风控写进同一份状态;换到提示词却留着它们,用户会在第 3、4 步
-   * 看到一份自己没选过的配置。切换只发生在第 1 步(数据源/账户还没手工选过),
-   * 所以清掉是安全的;提示词正文保留,切回去不用重写。
+   * 模板会把身份/数据源/账户/风控写进同一份状态;换到提示词却留着它们,用户会在第 2、3 步
+   * 看到一份自己没选过的配置。切换只发生在第 1 步(数据源尚未手工选过),所以清掉是安全的;
+   * 提示词正文保留,切回去不用重写。
+   *
+   * 身份字段只清**自动填的**那份:用户亲手改过的名称/描述/标签不跟着来源消失。
    */
   function chooseSource(next: 'template' | 'prompt'): void {
     if (choice !== next) {
@@ -314,6 +413,20 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
       setMaxOrder('1000');
       setMaxDaily('10000');
       setAllowlist('');
+      setSlugOverride(undefined);
+      if (nameAuto) setName('');
+      if (descriptionAuto) setDescription('');
+      if (tagsAuto) setTags('');
+      setNameAuto(true);
+      setDescriptionAuto(false);
+      setTagsAuto(false);
+      if (next === 'prompt') {
+        const suggestion = suggestedNameOf(prompt);
+        if (suggestion !== '') {
+          setName(suggestion);
+          setNameAuto(true);
+        }
+      }
     }
     setChoice(next);
   }
@@ -331,6 +444,11 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
       return next.length === current.length ? current : next;
     });
   }, [sources]);
+
+  /* 模板列表变了(别处刚创建/删除了策略):选中的那条不在时不能让「下一步」继续以为它还在。 */
+  useEffect(() => {
+    setTemplateId((current) => (current !== undefined && !(templates ?? []).some((item) => item.id === current) ? undefined : current));
+  }, [templates]);
 
   async function create(): Promise<void> {
     if (!canCreate) return;
@@ -388,7 +506,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     }
 
     /*
-     * 第 ④ 步只收三项;其余字段(持仓、频率、回撤……)取默认值。
+     * 第 ③ 步只收三项;其余字段(持仓、频率、回撤……)取默认值。
      * 账户的外包络不在这里合成:策略不绑账户,合成发生在创建 Executor Session 时
      * (规则配置)，用户设的「单笔 1000」不会因为某个账户的默认值
      * 在向导里就被静默改掉。
@@ -406,10 +524,10 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         ...(tagsOf(tags).length === 0 ? {} : { tags: tagsOf(tags) }),
         sourceIds,
         riskRuleId,
-        // 第 ④ 步选的解决策略:差异出现时由 host 按它决定叫醒谁 / 要不要暂停。
+        // 第 ③ 步选的解决策略:差异出现时由 host 按它决定叫醒谁 / 要不要暂停。
         reconcilePolicyId,
         ...(reconcilePolicyId === 'auto-review' ? { reconcilePolicyConfig: { target: reconcileTarget } } : {}),
-        // 第 ④ 步收集的硬上限属于规则配置;Executor Session 启动时冻结整份配置。
+        // 第 ③ 步收集的硬上限属于规则配置;Executor Session 启动时冻结整份配置。
         riskRuleConfig: {
           limits: {
             ...baseLimits,
@@ -481,8 +599,8 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         <div className="dsh-invest-wizard-body" ref={bodyRef}>
           {step === 1 ? (
             <section>
-              <h3 data-testid="wizard-step-title">{t('trading.wizard.source.title')}</h3>
-              <p className="dsh-invest-wizard-lead">{t('trading.wizard.source.lead')}</p>
+              <h3 data-testid="wizard-step-title">{t('trading.wizard.identity.title')}</h3>
+              <p className="dsh-invest-wizard-lead">{t('trading.wizard.identity.lead')}</p>
               <div className="dsh-invest-wizard-choice-row">
                 <button type="button" className="dsh-invest-wizard-choice" data-testid="wizard-choice-template" aria-pressed={choice === 'template'} onClick={() => { chooseSource('template'); }}>
                   <strong>{t('trading.wizard.source.template')}</strong>
@@ -493,57 +611,66 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
                   <small>{t('trading.wizard.source.promptHint')}</small>
                 </button>
               </div>
-              {/* 来源与内容在同一步:选了「模板」就要选哪一个,选了「提示词」就要写出来。 */}
+              {/* 来源只决定内容怎么来;下面的名称/描述/标签/路径在两个场景里都可见。 */}
               {choice === 'template' ? (
-                (templates ?? []).length === 0 ? <p className="dsh-invest-wizard-empty">{t('trading.wizard.template.empty')}</p> : (
-                  <div className="dsh-invest-wizard-templates">
-                    {(templates ?? []).map((item) => (
-                      <button key={item.id} type="button" className="dsh-invest-wizard-template" data-testid={`wizard-template-${item.id}`} aria-pressed={templateId === item.id} onClick={() => { pickTemplate(item); }}>
-                        <strong>{item.name}</strong>
-                        <small>{t('trading.wizard.template.copyHint', { slug: item.slug, executorSessions: item.executorSessions.length })}</small>
-                      </button>
-                    ))}
-                  </div>
-                )
+                (templates ?? []).length === 0
+                  ? <p className="dsh-invest-wizard-empty" data-testid="wizard-template-empty">{t('trading.wizard.template.empty')}</p>
+                  : <TemplatePicker t={t} templates={templates ?? []} selectedId={templateId} onPick={pickTemplate} />
               ) : null}
               {choice === 'prompt' ? (
-                <>
-                  <label className="dsh-invest-wizard-field">
-                    {t('trading.wizard.prompt.label')}
-                    <textarea data-testid="wizard-prompt" rows={7} placeholder={t('trading.wizard.prompt.placeholder')} value={prompt} onChange={(event) => { setPrompt(event.target.value); }} />
-                  </label>
-                  <p className="dsh-invest-wizard-path" data-testid="wizard-prompt-path">
-                    {t('trading.wizard.prompt.path', { path: `strategies/${promptSlug}/strategy.md` })}
-                  </p>
-                </>
+                <label className="dsh-invest-wizard-field">
+                  {t('trading.wizard.prompt.label')}
+                  <textarea data-testid="wizard-prompt" rows={5} placeholder={t('trading.wizard.prompt.placeholder')} value={prompt} onChange={(event) => { changePrompt(event.target.value); }} />
+                </label>
               ) : null}
+              <label className="dsh-invest-wizard-field">
+                {t('trading.wizard.name')}
+                <input
+                  data-testid="wizard-name"
+                  autoComplete="off"
+                  value={name}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setNameAuto(false);
+                    setSlugOverride(undefined);
+                  }}
+                />
+              </label>
+              <label className="dsh-invest-wizard-field">
+                {t('trading.wizard.description')}
+                <input
+                  data-testid="wizard-description"
+                  autoComplete="off"
+                  value={description}
+                  onChange={(event) => { setDescription(event.target.value); setDescriptionAuto(false); }}
+                />
+              </label>
+              <label className="dsh-invest-wizard-field">
+                {t('trading.wizard.tags')}
+                <input
+                  data-testid="wizard-tags"
+                  autoComplete="off"
+                  placeholder={t('trading.wizard.tagsHint')}
+                  value={tags}
+                  onChange={(event) => { setTags(event.target.value); setTagsAuto(false); }}
+                />
+              </label>
+              <p className="dsh-invest-wizard-path" data-testid="wizard-path" data-state={pathState}>
+                {path !== ''
+                  ? t('trading.wizard.prompt.path', { path })
+                  : name.trim() === ''
+                    ? t('trading.wizard.prompt.path', { path: previewPath })
+                    : t('trading.wizard.pathEmpty')}
+              </p>
+              {slugTaken ? <p className="dsh-invest-wizard-field-error" role="status" data-testid="wizard-slug-taken">{t('trading.wizard.slugTaken', { slug })}</p> : null}
+              {name.trim() !== '' && slug === ''
+                ? <p className="dsh-invest-wizard-field-error" role="status" data-testid="wizard-slug-invalid">{t('trading.wizard.pathEmpty')}</p>
+                : slugInvalid ? <p className="dsh-invest-wizard-field-error" role="status" data-testid="wizard-slug-invalid">{t('trading.wizard.slugInvalid', { slug })}</p> : null}
+              {!slugInvalid && !slugTaken && slug !== '' ? <p className="dsh-invest-wizard-ok" data-testid="wizard-path-ok">{t('trading.wizard.pathAvailable')}</p> : null}
             </section>
           ) : null}
 
           {step === 2 ? (
-            <section>
-              <h3 data-testid="wizard-step-title">{t('trading.wizard.identity.title')}</h3>
-              <p className="dsh-invest-wizard-lead">{t('trading.wizard.identity.lead')}</p>
-              <label className="dsh-invest-wizard-field">
-                {t('trading.wizard.name')}
-                <input data-testid="wizard-name" autoComplete="off" value={name} onChange={(event) => { setName(event.target.value); }} />
-              </label>
-              <label className="dsh-invest-wizard-field">
-                {t('trading.wizard.description')}
-                <input data-testid="wizard-description" autoComplete="off" value={description} onChange={(event) => { setDescription(event.target.value); }} />
-              </label>
-              <label className="dsh-invest-wizard-field">
-                {t('trading.wizard.tags')}
-                <input data-testid="wizard-tags" autoComplete="off" placeholder={t('trading.wizard.tagsHint')} value={tags} onChange={(event) => { setTags(event.target.value); }} />
-              </label>
-              <p className="dsh-invest-wizard-path" data-testid="wizard-path">
-                {path === '' ? t('trading.wizard.pathEmpty') : path}
-              </p>
-              {slugInvalid ? <p className="dsh-invest-trade-error" role="status">{t('trading.wizard.slugInvalid', { slug })}</p> : null}
-            </section>
-          ) : null}
-
-          {step === 3 ? (
             <section>
               <h3 data-testid="wizard-step-title">{t('trading.wizard.bindings.title')}</h3>
               <p className="dsh-invest-wizard-lead">{t('trading.wizard.bindings.lead')}</p>
@@ -555,27 +682,18 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
                   </button>
                 )}
               </div>
-              {sources.length === 0 ? (
-                <p className="dsh-invest-wizard-empty">{t('trading.wizard.noSources')}</p>
-              ) : (
-                <div className="dsh-invest-wizard-checks">
-                  {sources.map((id) => (
-                    <label key={id} className="dsh-invest-wizard-check">
-                      <input type="checkbox" data-testid={`wizard-source-${id}`} checked={sourceIds.includes(id)} onChange={() => { setSourceIds((current) => toggle(current, id)); }} />
-                      <span>{labelOfSource(id)}</span>
-                    </label>
-                  ))}
-                </div>
-              )}
-              <p className="dsh-invest-wizard-lead" data-testid="wizard-bindings-summary">
-                {sourceIds.length === 0
-                  ? t('trading.wizard.bindings.summaryEmpty')
-                  : t('trading.wizard.bindings.sourcesSummary', { sources: sourceIds.map(labelOfSource).join(', ') })}
-              </p>
+              <SourcePicker
+                t={t}
+                sources={sources}
+                sourceLabels={sourceLabels}
+                sourceMeta={sourceMeta}
+                selected={sourceIds}
+                onChange={(next) => { setSourceIds(next); }}
+              />
             </section>
           ) : null}
 
-          {step === 4 ? (
+          {step === 3 ? (
             <section>
               <h3 data-testid="wizard-step-title">{t('trading.wizard.risk.heading')}</h3>
               <p className="dsh-invest-wizard-lead">{t('trading.wizard.risk.lead')}</p>
@@ -670,12 +788,14 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
             </section>
           ) : null}
 
-          {step === 5 ? (
+          {step === 4 ? (
             <section>
               <h3 data-testid="wizard-step-title">{t('trading.wizard.confirm.title')}</h3>
               <dl className="dsh-invest-wizard-summary">
                 <div><dt>{t('trading.wizard.confirm.sourceKind')}</dt><dd>{choice === 'template' ? `${t('trading.wizard.confirm.template')} · ${template?.name ?? '—'}` : t('trading.wizard.confirm.prompt')}</dd></div>
                 <div><dt>{t('trading.wizard.name')}</dt><dd>{name.trim()}</dd></div>
+                <div><dt>{t('trading.wizard.description')}</dt><dd>{description.trim() === '' ? '—' : description.trim()}</dd></div>
+                <div><dt>{t('trading.wizard.tags')}</dt><dd>{tagsOf(tags).length === 0 ? '—' : tagsOf(tags).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.path')}</dt><dd data-testid="wizard-confirm-path">{path}</dd></div>
                 <div><dt>{t('trading.wizard.sources')}</dt><dd>{sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.rule')}</dt><dd>{`${labelOfRule(riskRuleId)} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
@@ -704,7 +824,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
           {footerReason === '' ? null : <span className="dsh-invest-wizard-reason" id="wizard-reason" data-testid="wizard-reason">{footerReason}</span>}
           <button type="button" data-testid="wizard-cancel" disabled={busy} onClick={requestClose}>{t('trading.wizard.cancel')}</button>
           {step > 1 ? <button type="button" data-testid="wizard-back" disabled={busy} onClick={() => { setStep(step - 1); }}>{t('trading.wizard.back')}</button> : null}
-          {step < 5 ? (
+          {step < 4 ? (
             <button type="button" data-testid="wizard-next" aria-describedby={footerReason === '' ? undefined : 'wizard-reason'} disabled={!canNext || busy} onClick={() => { setStep(step + 1); }}>{t('trading.wizard.next')}</button>
           ) : (
             <button type="button" data-testid="wizard-create" aria-describedby={footerReason === '' ? undefined : 'wizard-reason'} disabled={!canCreate} onClick={() => { void create(); }}>{t(busy ? 'trading.wizard.creating' : 'trading.wizard.create')}</button>
