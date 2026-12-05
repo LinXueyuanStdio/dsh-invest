@@ -2,7 +2,6 @@
 export type SessionFormatErrorCode =
   | 'invalid-header'
   | 'invalid-envelope'
-  | 'legacy-format'
   | 'missing-executors'
   | 'secret-field'
   | 'invalid-event'

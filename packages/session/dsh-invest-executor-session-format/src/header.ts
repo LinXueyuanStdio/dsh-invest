@@ -217,25 +217,14 @@ function parsePolicies(value: unknown): Readonly<Record<string, SessionPolicy>> 
   return Object.freeze(Object.fromEntries(entries));
 }
 
-/** 更早的 executor-session header 只读：它们没有当前 header 的判别键。 */
-function isLegacyHeader(value: Record<string, unknown>): boolean {
-  if (value['v'] === 2 || value['kind'] === 'header') return false;
-  return value['type'] === 'executor-session' || value['version'] === 1;
-}
-
 /** 解析并冻结一个 header。 */
 export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeader {
   if (!isPlain(value)) invalid('header must be a plain object');
-  if (isLegacyHeader(value)) {
-    throw new SessionFormatError('legacy-format', '旧 executor-session header 只读');
-  }
   // secret 扫描先于未知键检查，避免 secret-field 被 invalid-header 掩盖。
   scanSecrets(value, '$');
   assertKeys(value, HEADER_KEYS, HEADER_OPTIONAL_KEYS, 'header');
 
-  const version = value['v'];
-  // 兼容上一版 header：旧日志没有 purpose，读进来按没有 purpose 继续。
-  if (version !== 2 && version !== 3) invalid('v must be 3');
+  if (value['v'] !== 3) invalid('v must be 3');
   if (value['kind'] !== 'header') invalid('kind must be header');
   if (value['seq'] !== 0) invalid('seq must be 0');
   const sessionId = stringField(value['sessionId'], 'sessionId', 512);

@@ -40,7 +40,6 @@ import {
   type NavFill,
   type NavMark,
   navSeries,
-  type CreateExecutorSessionExecution,
   type RestingOrder,
   instrumentKeyOf,
   orderEntryTypeOf,
@@ -58,7 +57,6 @@ import { executorIdentityOf } from './executor-host.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
 import { createExecutorSessionJournal, type ExecutorSessionJournal } from './journal.ts';
-import { listExecutorSessionFiles as listExecutorSessionFilesIn, type ExecutorSessionFile } from './session-files.ts';
 import { isOrderOpen, reduceOrderState, type OrderRecord } from './order-state.ts';
 import { createOrderGate, type ApprovalOutcome } from './order-gate.ts';
 import { createTriggerEngine } from './triggers.ts';
@@ -81,34 +79,6 @@ import { listStrategyFiles } from './strategy-files.ts';
  * `execution` 是唯一的执行目标来源：回测自带 `initialCash`，实盘类带 `accountId`。
  * 不存在「账户 + 模式 + 种类」三个可以互相矛盾的平行字段。
  */
-export interface CreateExecutorSessionInput {
-  readonly strategyId: string;
-  readonly name: string;
-  readonly slug?: string;
-  /** paper 可以不传 accountId：带上执行器与起始资金，runtime 生成 per-Executor Session 纸面账户。 */
-  readonly execution: CreateExecutorSessionExecution;
-  /** 覆盖策略/账户的默认规则;缺省依次回落。 */
-  readonly riskRuleId?: string;
-  /** 策略级硬上限;缺省时读策略自己的声明。 */
-  readonly riskRuleConfig?: RiskRuleConfig;
-  /** 这次运行实际用的数据源(只进 provenance,不参与账本)。 */
-  readonly sourceId?: string;
-  readonly sessionId?: string;
-}
-
-/** 一次落 Executor Session 的额外形态:起始状态与 result.json 的正文。 */
-interface ExecutorSessionSeed {
-  readonly status: ExecutorSession['status'];
-  readonly stoppedAt?: number;
-  /**
-   * 缺省写空绩效(实盘 Executor Session 的起点);回测用它写引擎结果。
-   * `lastTransactionSeq` 是本次 journal 里最后一条交易的 seq,写进 `lastTransactionSeq`。
-   */
-  readonly resultOf?: (executorSession: ExecutorSession, startingEquity: number, lastTransactionSeq: number) => Record<string, unknown>;
-  /** checkpoint 之前追加的 transactions;回测用它把成交写进 journal。 */
-  readonly recordTransactions?: (executorSession: ExecutorSession) => Promise<void>;
-}
-
 /** 下单输入（runtime 补 account/executorSession）。 */
 export interface PlaceInput {
   readonly executorSessionId: string;
@@ -308,37 +278,6 @@ function checkpointOf(executorSession: ExecutorSession, lastSeq: Record<string, 
 }
 
 /** 有限数才算有值;`0` 是真实值,不能当缺失。 */
-
-/** 初始 result。 */
-function emptyResult(executorSession: ExecutorSession, startingEquity = 0): Record<string, unknown> {
-  return {
-    schemaVersion: 1,
-    executorSessionId: executorSession.id,
-    asOf: executorSession.createdAt,
-    lastTransactionSeq: 0,
-    data: { providerId: executorSession.provenance?.providerId, from: executorSession.createdAt, to: executorSession.createdAt },
-    metrics: {
-      startingEquity,
-      equity: startingEquity,
-      pnl: 0,
-      returnPct: 0,
-      maxDrawdownPct: 0,
-      trades: 0,
-      orders: 0,
-      winRate: 0,
-      fees: 0,
-      exposurePct: 0,
-    },
-  };
-}
-
-/** README 模板。回测没有账户,写它自己的模拟账本。 */
-function readmeOf(executorSession: ExecutorSession): string {
-  const where = executorSession.execution.kind === 'backtest'
-    ? `backtest (sim:${executorSession.id})`
-    : `${executorSession.execution.kind === 'paper' ? executorSession.execution.accounts.map((account) => account.accountId).join(', ') : executorSession.execution.accountId} (${executorSession.execution.kind})`;
-  return `# 执行会话: ${executorSession.name}\nslug: ${executorSession.slug}   status: ${executorSession.status}   book: ${where}\nriskRuleId: ${executorSession.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— resume 元信息 + paper 的当前状态（现金/持仓/总市值）\n2. result.json      —— 当前绩效快照\n3. position.csv     —— 持仓 + Cash 历史；权益按现货市值 / 期货保证金+浮盈恢复\n4. transaction.csv  —— 订单/成交历史（一行一单，含委托编号），最高权威\n5. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n6. audit.jsonl      —— 这次执行会话的审计流水；与工作区级审计分开\n7. protective-orders.json / approvals.json —— 这个执行会话的止盈止损与待批单\n8. session.log          —— 人读日志；不参与恢复\n\n## 常用查看\ncolumn -s, -t < position.csv | tail -20\ncolumn -s, -t < transaction.csv | tail -20\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- checkpoint.json 是**当前状态**（paper 的现金/持仓/总市值）；position.csv / transaction.csv 是**历史**。\n- position.csv / transaction.csv 用中文表头；transaction.csv 额外带委托编号用于定位。\n- 这个目录里的文件都属于这个执行会话：没有跨执行会话共用的 paper.json / protective-orders.json / approvals.json。\n- 不要手改 checkpoint 或 events；恢复只信 checkpoint 的当前状态 + transaction.csv 的重放 + 交易所对账。\n- 宿主重启后执行会话先 interrupted；先对账，再由人 resume。\n`;
-}
 
 /** FillView → 组合成交；数字解析失败就丢掉这一条。 */
 function projectionFillOf(
@@ -550,10 +489,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       audit: await journal.lastSeq('audit'),
     };
     await journal.replaceSnapshot('checkpoint.json', checkpointOf(executorSession, seqs, paperStateOf(executorSession)));
-  }
-
-  async function saveTriggers(executorSession: ExecutorSession): Promise<void> {
-    await store.replace(`${pathOf(executorSession)}/triggers.json`, `${JSON.stringify({ schemaVersion: 1, triggers: triggers.list(executorSession.id), states: triggers.states(executorSession.id) }, null, 2)}\n`);
   }
 
   let protectiveSave: Promise<void> = Promise.resolve();
@@ -1194,217 +1129,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * 执行目标是 tagged union：回测没有账户、不占执行器，所以它可以在任何实盘 Executor Session
    * 运行期间再跑；paper/testnet/live 要求账户存在，且同一账户一次只能有一条未停止
    * 的 Executor Session（单账本约束，见 18 §8，不是领域规则）。
-   */
-  async function createExecutorSessionWith(input: CreateExecutorSessionInput, seed: ExecutorSessionSeed): Promise<ExecutorSession> {
-    const requested = input.execution;
-    const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-    /*
-     * slug 必须在第一个 await 之前订下来：先读 accounts/strategies 再查重，两个并发
-     * 请求会同时通过检查，然后写同一个目录。预留失败要释放，否则一次校验失败会
-     * 把这个 slug 永久占住。
-     */
-    const slug = input.slug ?? slugOf(input.name);
-    const releaseSlug = reserveSlug(input.strategyId, slug);
-    /*
-     * 落盘是分步的（appendix journal → result → checkpoint）。中途失败时整个目录都要
-     * 清掉：否则下一次同名创建会读到上一轮残留的 transactions，绩效和成交数就对不上了。
-     */
-    let executorSessionDir: string | undefined;
-    try {
-      const strategySnapshot = await strategies.read();
-      const strategy = strategySnapshot.items.find((item) => item.id === input.strategyId);
-      if (strategy === undefined) throw new Error('strategy-not-found');
-      /*
-       * paper 没有全局账户：每条 Executor Session 就地生成自己的纸面账户（`paper:<executorSessionId>`），
-       * 账户列表按 mode 过滤掉它。testnet/live 仍然绑定既有账户。
-       */
-      let execution: ExecutorSessionExecution;
-      let account: TradingAccount | undefined;
-      if (requested.kind === 'paper' && !('accountId' in requested)) {
-        const paperRequest = requested as {
-          accounts?: readonly { accountId?: string; executorId: string; initialCash: number; leverage?: number }[];
-          executorId?: string;
-          initialCash?: number;
-          leverage?: number;
-        };
-        const inputs = paperRequest.accounts
-          ?? (paperRequest.executorId === undefined || paperRequest.initialCash === undefined
-            ? []
-            : [{ executorId: paperRequest.executorId, initialCash: paperRequest.initialCash, ...(paperRequest.leverage === undefined ? {} : { leverage: paperRequest.leverage }) }]);
-        if (inputs.length === 0) throw new Error('accounts-required');
-        const defaultRiskRuleId = input.riskRuleId ?? strategy.riskRuleId ?? 'full-access';
-        const createdAt = now();
-        const seen = new Set<string>();
-        const specs: PaperAccountSpec[] = [];
-        for (const [index, item] of inputs.entries()) {
-          const candidate = executors.get(item.executorId);
-          if (candidate === undefined) throw new Error(`executor-missing: ${item.executorId}`);
-          if (!candidate.modes.includes('paper')) throw new Error(`mode-unsupported: ${item.executorId}`);
-          if (seen.has(item.executorId)) throw new Error(`duplicate-paper-executor: ${item.executorId}`);
-          seen.add(item.executorId);
-          // 账户后缀取市场段；按冒号切会把 `spot:1d` 截成 `spot`。
-          const base = parseExecutorId(item.executorId).marketType?.replaceAll(':', '-') || String(index + 1);
-          let suffix = base;
-          let n = 2;
-          while (seen.has(`id:${suffix}`)) suffix = `${base}-${n++}`;
-          seen.add(`id:${suffix}`);
-          specs.push({
-            accountId: item.accountId ?? `paper:${executorSessionId}:${suffix}`,
-            executorId: item.executorId,
-            initialCash: item.initialCash,
-            ...(item.leverage === undefined ? {} : { leverage: item.leverage }),
-            label: `${input.name} · ${suffix}`,
-          });
-        }
-        execution = { kind: 'paper', accounts: specs };
-        const primary = specs[0]!;
-        account = {
-          id: primary.accountId,
-          label: input.name,
-          executorId: primary.executorId,
-          mode: 'paper',
-          balance: primary.initialCash,
-          defaultRiskRuleId,
-          createdAt,
-          updatedAt: createdAt,
-          ...(primary.leverage === undefined ? {} : { leverage: primary.leverage }),
-        };
-      } else {
-        const target = requested as ExecutorSessionExecution;
-        execution = target;
-        if (target.kind === 'paper') throw new Error('paper-requires-accounts');
-        account = target.kind === 'backtest' ? undefined : await accountById(target.accountId);
-      }
-      if (execution.kind !== 'backtest' && account === undefined) throw new Error('account-not-found');
-      /*
-       * 执行目标的 kind 必须与账户模式一致：否则「live 的 Executor Session」可以挂在一个 paper
-       * 账户上，而启动/订单门读 execution.kind、执行器读 account.mode，两边会各说各话。
-       */
-      if (account !== undefined && execution.kind !== account.mode) throw new Error('mode-mismatch');
-      if (account !== undefined) {
-        for (const executorSession of executorSessions.values()) {
-          if (accountIdOf(executorSession) === account.id && executorSession.status !== 'stopped') throw new Error('session-active');
-        }
-      }
-      for (const executorSession of executorSessions.values()) {
-        if (executorSession.strategyId === strategy.id && executorSession.slug === slug) throw new Error('slug-taken');
-      }
-      /*
-       * 风控规则的优先级：调用方显式 → **策略自己的配置** → 账户默认。
-       *
-       * 策略那一档不能省：用户把策略配成 human-approval 之后，建 Executor Session 若不显式带
-       * riskRuleId 就会落回账户默认，可能一声不响地绕过人类审批。
-       */
-      const riskRuleId = input.riskRuleId ?? strategy.riskRuleId ?? account?.defaultRiskRuleId ?? 'human-approval';
-      if (!riskRules.list().some((rule) => rule.id === riskRuleId)) throw new Error('risk-rule-missing');
-      const riskRuleConfig = input.riskRuleConfig ?? strategy.riskRuleConfig ?? DEFAULT_RISK_RULE_CONFIG;
-      const providerId = input.sourceId ?? strategy.sourceIds?.[0];
-      const parsed = parseExecutorSession({
-        id: executorSessionId,
-        slug,
-        name: input.name,
-        strategyId: strategy.id,
-        execution,
-        sessionId: input.sessionId ?? '',
-        status: seed.status,
-        riskRuleId,
-        // 快照是创建时生效的那一份：硬上限和审批配置都冻结在这里，不再从账户合并。
-        riskRuleConfigSnapshot: riskRuleConfig,
-        createdAt: now(),
-        ...(seed.stoppedAt === undefined ? {} : { stoppedAt: seed.stoppedAt }),
-        ...(providerId === undefined ? {} : { provenance: { providerId } }),
-      });
-      if (!parsed.ok) throw new Error(parsed.message);
-      const executorSession = parsed.value;
-      executorSessionDir = sessionDirOf(strategy.slug, executorSession.slug);
-      paths.set(executorSession.id, executorSessionDir);
-      const journal = journalOf(executorSession);
-      await journal.initialize();
-      // journal 先写：result 与 checkpoint 一旦可见，里面的绩效和成交数就必须已经对得上。
-      if (seed.recordTransactions !== undefined) await seed.recordTransactions(executorSession);
-      const lastTransactionSeq = await journal.lastSeq('transactions');
-      /*
-       * 创建时就先把「这次 Executor Session 的初始资金」定下来:live/testnet 读账户真实权益,
-       * paper 用配置的起始现金,回测用启动器里填的 initialCash。启动时还会再确认
-       * 一次(见 startExecutorSession)—— 创建与真正开始之间账户余额可能已经变了。
-       */
-      const paperSpecs = execution.kind === 'paper' ? paperAccountsOfExecutorSession(executorSession) : [];
-      const startingEquity = execution.kind === 'backtest'
-        ? execution.initialCash
-        : execution.kind === 'paper' && paperSpecs.length > 0
-          ? paperSpecs.reduce((sum, spec) => sum + spec.initialCash, 0)
-          : account === undefined ? 0 : await startingEquityFor(executorSession, account);
-      await journal.replaceSnapshot('result.json', seed.resultOf === undefined ? emptyResult(executorSession, startingEquity) : seed.resultOf(executorSession, startingEquity, lastTransactionSeq));
-      await store.replace(`${pathOf(executorSession)}/README.md`, readmeOf(executorSession));
-      // paper 的每个市场账户各自一本账；执行器自己持有时核心不再建第二本。
-      let paperOwnerCount = 0;
-      if (execution.kind === 'paper' && paperSpecs.length === 0 && account !== undefined) {
-        const owner = paperExecutorOf(account);
-        if (owner !== undefined) {
-          paperOwnerCount += 1;
-          paperExecutors.set(account.id, owner);
-          if (owner.snapshotExecutorSession !== undefined) await owner.snapshotExecutorSession(account, executorSession.id).catch(() => undefined);
-        }
-      }
-      if (execution.kind === 'paper') {
-        for (const spec of paperSpecs) {
-          const target = paperAccountOfSpec(executorSession, spec);
-          const owner = paperExecutorOf(target);
-          if (owner === undefined) continue;
-          paperOwnerCount += 1;
-          paperExecutors.set(target.id, owner);
-          if (owner.snapshotExecutorSession !== undefined) await owner.snapshotExecutorSession(target, executorSession.id).catch(() => undefined);
-        }
-      }
-      await journal.append('audit', { type: 'session.created', executorSessionId: executorSession.id, book: account?.id ?? `sim:${executorSession.id}` });
-      await journal.log(`session.created executorSession=${executorSession.id} book=${account?.id ?? `sim:${executorSession.id}`}`);
-      // checkpoint 的 lastSeq 必须是真的 seq：它同时是「恢复时从哪继续」的依据。
-      await save(executorSession, {
-        events: await journal.lastSeq('events'),
-        transactions: lastTransactionSeq,
-        positions: await journal.lastSeq('positions'),
-        audit: await journal.lastSeq('audit'),
-      });
-      executorSessions.set(executorSession.id, executorSession);
-      return executorSession;
-    } catch (error) {
-      // 清理是旁路：删不掉也不能掩盖原始失败。
-      if (executorSessionId !== undefined) {
-        paths.delete(executorSessionId);
-        journals.delete(executorSessionId);
-        // paper 的内存账本也一起撤掉；目录已删，不能留下一条没有 Executor Session 的账。
-        for (const key of [...paperExecutors.keys()]) if (key.startsWith(`paper:${executorSessionId}`)) paperExecutors.delete(key);
-      }
-      if (executorSessionDir !== undefined) {
-        // 清理是旁路：目录可能已经不在，删不掉也不能掩盖原始失败。
-        await store.removeTree(executorSessionDir).catch(() => undefined);
-      }
-      throw error;
-    } finally {
-      releaseSlug();
-    }
-  }
-
-  /*
-   * ── host 侧账户采样 ────────────────────────────────────────────────
-   *
-   * `position.csv` / `result.json` 的唯一生产者是 `refreshResult`。从前它只由
-   * 行情 tick（`observePrice`，进而 market-watch 或浏览器推送）驱动 ——
-   * 于是**没人推行情的时候台账就不动**。
-   *
-   * 2026-11-04 实测：交易所报 cash 12.089，`position.csv` 记 10.410，
-   * 而 agent 口头报的 8.400 是更早一次采样的残影。**三份数都不一致，
-   * 谁都没错，只是没人去写。**
-   *
-   * 所以采样改由宿主自己定时驱动：不看浏览器、不看行情订阅、不看图表是否打开。
-   * 间隔取 60s：这是给台账用的，不是为了画曲线，秒级没有意义。
-   */
-  /**
-   * paper 条件单的触发判定。
-   *
-   * 交易所侧条件单由交易所托管；paper 没有交易所，只能由宿主按行情 tick 判断。
-   * 这里刻意只实现 stop / take-profit / trailing 三种触发语义，成交仍交给 provider
-   * 的 paper 执行器（现金、持仓、手续费都在它那里算）。
    */
   function paperConditionalTriggered(state: PaperConditional, price: number): boolean {
     const intent = state.intent;
