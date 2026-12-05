@@ -404,9 +404,6 @@ export const BINANCE_PERP_CSS = `
   background: var(--bp-panel);
 }
 .dsh-invest-binance-perp-action {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   position: relative;
   display: grid;
   place-items: center;
