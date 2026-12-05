@@ -144,7 +144,8 @@ function structuredRefOf(target: {
 } | undefined {
   if (target.venue === undefined || target.venue === '' || target.ticker === undefined || target.ticker === '') return undefined;
   return {
-    venue: target.venue,
+    // venue id 契约定为小写；旧串入口由 `parseInstrument` 小写化，结构化入口要对齐。
+    venue: target.venue.trim().toLowerCase(),
     ticker: target.ticker,
     ...(target.market === undefined || target.market === '' ? {} : { market: target.market }),
     ...(target.type === undefined || target.type === '' ? {} : { type: target.type }),
