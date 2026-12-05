@@ -9,6 +9,7 @@
 
 import type {
   ExecutorScope,
+  OrderFill,
   OrderIntent,
   PaperBar,
   PaperInstrument,
@@ -47,9 +48,11 @@ export type SseSnapshot = CashPaperSnapshot;
 
 /** 上交所 ETF 模拟盘执行器。 */
 export interface SsePaperExecutor extends TradingExecutor {
-  place(intent: OrderIntent, account: TradingAccount): ReturnType<TradingExecutor['place']>;
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<SseSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<SseSnapshot>;
+  openOrders(account: TradingAccount): Promise<readonly unknown[]>;
+  cancel(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   readState(executorSessionId: string): unknown;
   restoreState(executorSessionId: string, state: unknown): void;
 }
@@ -130,5 +133,5 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
       en: `SSE ETFs paper: ${options.rules.t1 ? 'T+1' : 'T+0'}, ${options.rules.lotSize}-unit lots, no stamp duty`,
     },
     ...(options.now === undefined ? {} : { now: options.now }),
-  }) as SsePaperExecutor;
+  }) as unknown as SsePaperExecutor;
 }

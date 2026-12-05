@@ -10,6 +10,7 @@
 
 import type {
   ExecutorScope,
+  OrderFill,
   OrderIntent,
   PaperBar,
   PaperInstrument,
@@ -60,9 +61,11 @@ export interface EastmoneyPaperOptions {
 
 /** 模拟盘执行器：`TradingExecutor` + 账目明细。 */
 export interface EastmoneyPaperExecutor extends TradingExecutor {
-  place(intent: OrderIntent, account: TradingAccount): ReturnType<TradingExecutor['place']>;
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<EastmoneyPaperSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<EastmoneyPaperSnapshot>;
+  openOrders(account: TradingAccount): Promise<readonly unknown[]>;
+  cancel(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   readState(executorSessionId: string): unknown;
   restoreState(executorSessionId: string, state: unknown): void;
 }
@@ -184,5 +187,5 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
       en: `${etf ? 'ETFs' : 'A-shares'} paper: T+1, ${LOT_SIZE}-share lots${etf ? ', no stamp duty or transfer fee' : ''}`,
     },
     ...(options.now === undefined ? {} : { now: options.now }),
-  }) as EastmoneyPaperExecutor;
+  }) as unknown as EastmoneyPaperExecutor;
 }
