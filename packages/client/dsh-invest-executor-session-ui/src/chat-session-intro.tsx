@@ -17,16 +17,15 @@ export function ChatSessionIntro({ t, view }: ChatSessionIntroProps): ReactEleme
   const meta = every === undefined
     ? t('executor.chat.intro.schedule', { kind: view.clock.scheduleKind ?? '—' })
     : t('executor.chat.intro.tick', { seconds: every });
-  const badge = view.status === 'running' ? t('executor.chat.intro.running')
-    : view.status === 'failed' ? t('executor.chat.intro.failed')
-      : t('executor.chat.intro.stopped');
+  /* 启动卡记录会话开始这一刻；当前状态在会话外壳，不随停止/失败改写这条历史。 */
+  const badge = t('executor.chat.intro.started');
   return (
     <div className="dsh-invest-executor-session-chat-intro" data-chat-session-intro>
       <ChatAvatar role="session" />
       <div className="dsh-invest-executor-session-chat-intro-main">
         <div className="dsh-invest-executor-session-chat-intro-head">
           <span className="dsh-invest-executor-session-chat-intro-title">{t('executor.chat.intro.title')}</span>
-          <span className="dsh-invest-executor-session-chat-intro-badge" data-tone={view.status}>{badge}</span>
+          <span className="dsh-invest-executor-session-chat-intro-badge" data-tone="started">{badge}</span>
         </div>
         <div className="dsh-invest-executor-session-chat-intro-meta">
           <span>{startedAt === undefined ? t('executor.dash') : formatChatClock(startedAt, t)}</span>
