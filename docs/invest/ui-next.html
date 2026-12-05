@@ -674,6 +674,8 @@
   .dock-side[data-side="sell"] { color: var(--rose); }
   .dock-empty { padding: 14px 0; color: var(--ink-4); font-size: 11px; text-align: center; }
   .dock-approval-composer { padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+  .dock[data-approval="true"] .dock-head, .dock[data-approval="true"] .dock-body { display: none; }
+  .dock[data-approval="true"] .dock-approval-composer { border-bottom: 0; border-radius: 16px; }
   .dock-approval-composer[hidden] { display: none; }
   .da-composer-head { display: flex; align-items: baseline; gap: 7px; }
   .da-queue { color: var(--ink-4); font: 9.5px/1.4 var(--mono); }
@@ -1219,7 +1221,7 @@
           <h4>Dock · 实时状态与操作</h4>
           <ul>
             <li>权益、持仓、浮盈</li>
-            <li>审批 composer（请求 / 理由 / 倒计时 / 批准 / 拒绝）</li>
+            <li>审批 composer（覆盖 dock tab；请求 / 理由 / 倒计时 / 批准 / 拒绝）</li>
             <li>挂单；撤单</li>
             <li>手动下单、盘口</li>
             <li>账户 / 执行器筛选、审批角标</li>
@@ -1235,7 +1237,7 @@
           </ul>
         </div>
       </div>
-      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；持仓 / 挂单 / 下单三页，右侧是执行器选择器。有 pending 审批时，审批 composer 浮在 tab 栏上方，下单 tab 出现红点；日志只留审批引用和结果。</p>
+      <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；持仓 / 挂单 / 下单三页，右侧是执行器选择器。有 pending 审批时，dock 的 tab 栏隐藏，审批 composer 占据整个 dock，只能操作审批按钮；日志只留审批引用和结果。</p>
     </section>
 
     <section class="spec-section">
@@ -1364,7 +1366,7 @@
       <h3>场景 case</h3>
       <p>顶部场景选择器是设计稿控件；真实页面里一个执行会话对应一条运行日志，场景由会话状态自然产生。</p>
       <div class="case-row case-row--head"><span>场景</span><span>覆盖状态</span><span>日志里出现</span><span>dock 行为</span></div>
-      <div class="case-row"><b>主路径</b><span>filled · ack · partial · pending approval · escalate · live</span><span>3 轮：定时 → 成交；价格 → 批准 → 超时补记；手动改价 → 部分成交 + 待审批 + 外部差异 → Agent 处理中（5s 自动解决，可接管）</span><span>持仓 3 行、挂单 1 笔、下单 tab 红点 + 审批 composer</span></div>
+      <div class="case-row"><b>主路径</b><span>filled · ack · partial · pending approval · escalate · live</span><span>3 轮：定时 → 成交；价格 → 批准 → 超时补记；手动改价 → 部分成交 + 待审批 + 外部差异 → Agent 处理中（5s 自动解决，可接管）</span><span>持仓 3 行、挂单 1 笔、审批 composer 覆盖 dock</span></div>
       <div class="case-row"><b>风控拒绝</b><span>risk/assess deny · 未下单</span><span>定时 tick → 风控拒绝块；操作者调整单笔上限</span><span>风控横幅；下单页可改数量</span></div>
       <div class="case-row"><b>订单拒绝</b><span>order/rejected · post-only</span><span>操作者从 dock 手动卖出 → 交易所拒绝</span><span>无挂单；改市价票据</span></div>
       <div class="case-row"><b>审批超时</b><span>approval timeout · 未下单</span><span>价格触发 → 等待审批 → 超时自动拒绝；操作者可手动下单</span><span>审批 composer 已超时；可手动下单</span></div>
@@ -1434,8 +1436,8 @@
       <h3>移动端</h3>
       <ul class="mobile-list">
         <li>390px 为基准；标题栏、模式页签、置顶栏保持可见，消息区随页面滚动。</li>
-        <li>底部 dock 收起为 42px；展开后持仓/挂单/下单三页签一行；审批 composer 在 tab 栏上方，下单 tab 有红点。</li>
-        <li>日志卡占满宽度；操作事件与执行器卡同一栅格；审批在 dock composer，按钮 ≥ 44px。</li>
+        <li>底部 dock 收起为 42px；展开后持仓/挂单/下单三页签一行；审批时 tab 栏隐藏，审批 composer 覆盖整个 dock。</li>
+        <li>日志卡占满宽度；操作事件与执行器卡同一栅格；审批时 dock tab 隐藏、composer 覆盖 dock，按钮 ≥ 44px。</li>
         <li>模式页签仍是一行；主题切换收成右侧图标段。</li>
         <li>系统摘要一行；320px 下隐藏计数文本，只留“系统过程”和展开箭头。</li>
         <li>订单金额、数量、状态不截断；长单号用 overflow-wrap。</li>
@@ -1661,7 +1663,7 @@
     {
       entity: '审批', count: '4 状态 + 3 结果', note: '投影 status 是 pending/approved/rejected/withdrawn；ApprovalView.outcome 是 approved/rejected/timeout，pending 是缺省。timeout 在投影里是 by=timeout 的裁决，不是独立 status。决策人 human/policy/timeout；agent 代理按 timeout 策略的来源展示，不新增状态。精简模式不单独出已决回执；已决定的审批并入决策结果句。',
       rows: [
-        ['pending', 'approval/request', 'P0', '日志引用 + dock 审批 composer', '全/全/全'],
+        ['pending', 'approval/request', 'P0', '日志引用 + dock 审批 composer（覆盖 tab）', '全/全/全'],
         ['approved', 'approval/decided approved', 'P1', '操作事件', '全/引/隐'],
         ['rejected', 'approval/decided rejected', 'P1', '操作事件', '全/引/隐'],
         ['withdrawn', 'approval/withdrawn（stop）', 'P1', '操作事件「撤回」', '全/收/隐'],
@@ -1770,7 +1772,7 @@
       rows: [
         ['account/position/book', 'AccountView · PositionView · book/snapshot', 'P3', '交易页/账本', '隐/隐/隐'],
         ['subscription · pending/open/closed', 'SubscriptionView.status', 'P3', '不进日志', '隐/隐/隐'],
-        ['attention · approval', 'AttentionView.kind=approval', 'P0', 'dock 审批 composer', '全/全/全'],
+        ['attention · approval', 'AttentionView.kind=approval', 'P0', 'dock 审批 composer（覆盖 tab）', '全/全/全'],
         ['attention · drift', 'AttentionView.kind=drift', 'P0', '异常控制卡', '全/全/全'],
         ['attention · inject', 'AttentionView.kind=inject', 'P1', '警告日志行', '全/服/隐'],
       ],
@@ -2232,7 +2234,7 @@
             <div class="headline">${esc(approval.title)}</div>
             <div class="bubble-text">${esc(approval.line)} · 名义 ${esc(approval.notional)}</div>
             <div class="approval-meta">${esc(approval.policy)} · 超时后${esc(approval.timeout)}</div>
-            <button class="dock-link" type="button" data-open-dock="order">去底部审批 →</button>
+            <button class="dock-link" type="button" data-focus-approval>去底部审批 →</button>
             <div class="bubble-time">${esc(approval.time)}</div>
           </div>
         </div>
@@ -2537,6 +2539,7 @@
     const data = currentScenario().dock;
     dock.dataset.open = String(state.dockOpen);
     dock.dataset.tab = state.dockTab;
+    dock.dataset.approval = String(TURNS.reduce((total, turn) => total + (approvalPending(turn) ? 1 : 0), 0) > 0);
     const app = document.querySelector('.app');
     if (app !== null) app.classList.toggle('dock-open', state.dockOpen);
     const toggle = dock.querySelector('[data-dock-toggle]');
@@ -2807,6 +2810,15 @@
     const agentOpen = target.closest('[data-agent-open]');
     if (agentOpen instanceof HTMLElement) {
       openAgent(agentOpen.dataset.agentOpen);
+      return;
+    }
+    const focusApproval = target.closest('[data-focus-approval]');
+    if (focusApproval instanceof HTMLElement) {
+      const composer = document.getElementById('dock-approval-composer');
+      if (composer !== null) {
+        composer.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        composer.querySelector('[data-approval]')?.focus({ preventScroll: true });
+      }
       return;
     }
     const dockLink = target.closest('[data-open-dock]');
