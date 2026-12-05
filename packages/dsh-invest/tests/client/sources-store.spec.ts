@@ -3,6 +3,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SourcesFetch } from '../../src/client/sources-store.ts';
 import {
   loadSourceInfo,
   loadSourceInfos,
@@ -41,6 +42,24 @@ function stubRoutes(
   }));
   return calls;
 }
+
+/** 固定响应的传输层（与 settings 面曾经的测试同形）。 */
+function fakeFetch(response: { ok: boolean; status: number; json(): Promise<unknown> }): {
+  fetch: SourcesFetch;
+  calls: Array<{ url: string }>;
+} {
+  const calls: Array<{ url: string }> = [];
+  return {
+    calls,
+    fetch: async (url) => {
+      calls.push({ url });
+      return response;
+    },
+  };
+}
+
+const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+const fail = (status: number, body: unknown) => ({ ok: false, status, json: async () => body });
 
 beforeEach(() => {
   resetSourcesStore();
@@ -190,5 +209,202 @@ describe('loadSourceInfo（单条）', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('loadSourceInfos（整表）', () => {
+  it('GET /dsh-invest/sources,过滤坏条目', async () => {
+    const { fetch, calls } = fakeFetch(ok({
+      sources: [
+        { id: 'plugin-x', label: { zh: 'Plugin X', en: 'Plugin X' }, description: { zh: '插件行情', en: 'Plugin quote' } },
+        { id: 'binance', label: { zh: 'Binance', en: 'Binance' }, builtin: true, dynamicScreen: true, assetClass: 'crypto', marketType: 'spot', order: 0 },
+        { id: '', label: { zh: 'bad', en: 'bad' } },
+        { id: 123, label: null },
+        null,
+      ],
+    }));
+    await expect(loadSourceInfos(fetch)).resolves.toEqual([
+      { id: 'plugin-x', label: { zh: 'Plugin X', en: 'Plugin X' }, description: { zh: '插件行情', en: 'Plugin quote' } },
+      {
+        id: 'binance', label: { zh: 'Binance', en: 'Binance' }, builtin: true, dynamicScreen: true,
+        assetClass: 'crypto', marketType: 'spot', order: 0,
+      },
+    ]);
+    expect(calls[0]?.url).toBe('/dsh-invest/sources');
+  });
+
+  it('HTTP 失败:优先说明,否则状态码', async () => {
+    await expect(loadSourceInfos(fakeFetch(fail(503, { message: '没有接上插件' })).fetch)).rejects.toThrow('没有接上插件');
+    await expect(loadSourceInfos(fakeFetch(fail(500, {})).fetch)).rejects.toThrow(/HTTP 500/);
+  });
+
+  it('缺 sources 数组 → 形状错误', async () => {
+    await expect(loadSourceInfos(fakeFetch(ok({})).fetch)).rejects.toThrow(/sources/);
+  });
+});
+
+describe('loadSourceInfos 缓存', () => {
+  it('并发调用共用一次请求', async () => {
+    const { fetch, calls } = fakeFetch(ok({ sources: [{ id: 'binance', label: 'Binance' }] }));
+    const [a, b] = await Promise.all([loadSourceInfos(fetch), loadSourceInfos(fetch)]);
+    expect(a).toEqual(b);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('60 秒内重复调用不再请求', async () => {
+    const { fetch, calls } = fakeFetch(ok({ sources: [{ id: 'binance', label: 'Binance' }] }));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      await loadSourceInfos(fetch);
+      now.mockReturnValue(1_000_000 + 59_999);
+      await loadSourceInfos(fetch);
+      expect(calls).toHaveLength(1);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('过了新鲜窗口会重读', async () => {
+    const { fetch, calls } = fakeFetch(ok({ sources: [{ id: 'binance', label: 'Binance' }] }));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      await loadSourceInfos(fetch);
+      now.mockReturnValue(1_000_000 + 60_001);
+      await loadSourceInfos(fetch);
+      expect(calls).toHaveLength(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+});
+
+describe('loadSourceInfos 的 venue 投影', () => {
+  it('带 venue 的源解析出 id/timeframes/maxLimit;坏 venue 被丢掉', async () => {
+    const { fetch } = fakeFetch(ok({
+      sources: [
+        {
+          id: 'tencent',
+          label: '腾讯行情',
+          venue: { id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 },
+        },
+        { id: 'broken', label: 'Broken', venue: { id: 'broken', timeframes: 'D' } },
+        { id: 'no-max', label: 'No max', venue: { id: 'no-max', timeframes: ['D'] } },
+        { id: 'bad-id', label: 'Bad id', venue: { id: 123, timeframes: ['D'] } },
+        { id: 'empty-times', label: 'Empty', venue: { id: 'empty-times', timeframes: [] } },
+        { id: 'mixed', label: 'Mixed', venue: { id: 'mixed', timeframes: [1, 'D', ' '] } },
+      ],
+    }));
+    const sources = await loadSourceInfos(fetch);
+    expect(sources[0]?.venue).toEqual({ id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 });
+    expect(sources[1]?.venue).toBeUndefined();
+    expect(sources[2]?.venue).toEqual({ id: 'no-max', timeframes: ['D'], maxLimit: 0 });
+    expect(sources[3]?.venue).toBeUndefined();
+    expect(sources[4]?.venue).toBeUndefined();
+    expect(sources[5]?.venue).toEqual({ id: 'mixed', timeframes: ['D'], maxLimit: 0 });
+  });
+
+  it('保留 markets/defaultMarket(多市场 venue 的 family 来源);坏项逐条丢', async () => {
+    const { fetch } = fakeFetch(ok({
+      sources: [
+        {
+          id: 'merged',
+          label: 'Merged',
+          venue: {
+            id: 'merged',
+            timeframes: ['60'],
+            maxLimit: 500,
+            markets: ['spot', '', 7, 'linear-usdt'],
+            defaultMarket: 'linear-usdt',
+            ticks: { spot: { price: 0.01, amount: 0.001 }, bad: { price: 0, amount: 1 } },
+          },
+        },
+        {
+          id: 'bad-default',
+          label: 'Bad default',
+          venue: { id: 'bad-default', timeframes: ['60'], markets: 'spot', defaultMarket: 7 },
+        },
+      ],
+    }));
+    const sources = await loadSourceInfos(fetch);
+    expect(sources[0]?.venue).toEqual({
+      id: 'merged',
+      timeframes: ['60'],
+      maxLimit: 500,
+      markets: ['spot', 'linear-usdt'],
+      defaultMarket: 'linear-usdt',
+      ticks: { spot: { price: 0.01, amount: 0.001 } },
+    });
+    // 形状不对的字段只是缺席,不连累整条 venue。
+    expect(sources[1]?.venue).toEqual({ id: 'bad-default', timeframes: ['60'], maxLimit: 0 });
+  });
+
+  it('保留 clock/symbolIcon/capabilities;坏 clock 只丢时钟,不丢整条源', async () => {
+    const { fetch } = fakeFetch(ok({
+      sources: [
+        {
+          id: 'tencent',
+          label: '腾讯行情',
+          venue: {
+            id: 'tencent',
+            timeframes: ['1', 'D'],
+            maxLimit: 320,
+            displayName: { zh: '腾讯行情', en: 'Tencent Finance' },
+            requiresApiKey: true,
+            clock: {
+              timezone: 'Asia/Shanghai',
+              sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+            },
+            symbolIcon: 'https://example.test/{ticker}.png',
+            capabilities: { enumerate: true, stream: true, symbolInfo: true },
+            caps: {
+              catalog: { markets: ['stock'] },
+              history: { markets: ['stock'], timeframes: ['1d'], pageSize: 320, adjust: ['none'] },
+              stream: { channels: ['bars'], markets: ['stock'], unwatch: true },
+            },
+          },
+        },
+        {
+          id: 'broken-clock',
+          label: 'Broken clock',
+          venue: {
+            id: 'broken-clock',
+            timeframes: ['D'],
+            clock: { timezone: 'Asia/Shanghia', sessions: [{ open: '09:30', close: '15:00' }] },
+          },
+        },
+        {
+          id: 'broken-caps',
+          label: 'Broken caps',
+          venue: {
+            id: 'broken-caps',
+            timeframes: ['D'],
+            capabilities: { enumerate: 'yes', stream: true, symbolInfo: true },
+            caps: { history: 'nope', catalog: [] },
+          },
+        },
+      ],
+    }));
+    const sources = await loadSourceInfos(fetch);
+    expect(sources[0]?.venue).toEqual({
+      id: 'tencent',
+      timeframes: ['1', 'D'],
+      maxLimit: 320,
+      displayName: { zh: '腾讯行情', en: 'Tencent Finance' },
+      requiresApiKey: true,
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        holidays: [],
+      },
+      symbolIcon: 'https://example.test/{ticker}.png',
+      capabilities: { enumerate: true, stream: true, symbolInfo: true },
+      caps: {
+        catalog: { markets: ['stock'] },
+        history: { markets: ['stock'], timeframes: ['1d'], pageSize: 320, adjust: ['none'] },
+        stream: { channels: ['bars'], markets: ['stock'], unwatch: true },
+      },
+    });
+    expect(sources[1]?.venue).toEqual({ id: 'broken-clock', timeframes: ['D'], maxLimit: 0 });
+    expect(sources[2]?.venue).toEqual({ id: 'broken-caps', timeframes: ['D'], maxLimit: 0 });
   });
 });

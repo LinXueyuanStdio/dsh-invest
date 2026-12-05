@@ -2,8 +2,8 @@
  * 本地模拟执行器管理页：插件 → 市场 → 品种 → 执行器。
  *
  * 数据来自行情湖的 `listInstallations()`（venue × marketType 的安装状态），
- * 执行器 id 就在同一行（`paperExecutorId`）。数据源插件的展示名从
- * `settings.listSources()` 补：没装插件元数据时退回 venue id，页面仍然可用。
+ * 执行器 id 就在同一行（`paperExecutorId`）。数据源插件的展示名从核心的
+ * `Shell.sources` 读面补：没装插件元数据时退回 venue id，页面仍然可用。
  *
  * 这里**不**提供高级维护/安装市场入口：安装只从具体品种的数据台账进入，
  * 避免在管理页对「装哪个市场」做第二次全局决策。
@@ -16,7 +16,8 @@ import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { DownloadsApi, InstallationView, MarketView } from '../downloads-api.ts';
 import type { ExecutorInfo } from '../trading-api.ts';
-import type { SettingsApi } from '../settings-api.ts';
+import { getShell } from '../shell.ts';
+import type { SourcesClient } from '../sources-store.ts';
 import type { Translate } from '../i18n.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
@@ -25,8 +26,8 @@ import type { PluginSourceInfo } from '../../shared/sources.ts';
 export interface SimulatorPageProps {
   readonly t: Translate;
   readonly api: DownloadsApi;
-  /** 数据源插件元数据；缺省时插件/市场展示退回 venue id。 */
-  readonly settings?: SettingsApi;
+  /** 数据源目录读面；缺省时走 `getShell()?.sources`，再缺省退回 venue id。 */
+  readonly sources?: SourcesClient;
   readonly onBack: () => void;
   /** 进入单个品种的数据台账。 */
   readonly onOpenData: (row: InstallationView) => void;
@@ -105,7 +106,7 @@ function marketKeyOf(row: InstallationView): string {
  * @param props - 见 {@link SimulatorPageProps}。
  * @returns 页面。
  */
-export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors, executorsHasNext, executorsLoading, executorsError, onLoadMoreExecutors }: SimulatorPageProps): ReactElement {
+export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData, executors, executorsHasNext, executorsLoading, executorsError, onLoadMoreExecutors }: SimulatorPageProps): ReactElement {
   const [rows, setRows] = useState<readonly InstallationView[]>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [sources, setSources] = useState<readonly PluginSourceInfo[]>([]);
@@ -204,13 +205,14 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors,
   }, [api]);
 
   useEffect(() => {
-    if (settings === undefined) return undefined;
+    const face = sourcesFace ?? getShell()?.sources;
+    if (face === undefined) return undefined;
     let cancelled = false;
-    void settings.listSources().then((value) => {
+    void face.list().then((value) => {
       if (!cancelled) setSources(value);
     }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [settings]);
+  }, [sourcesFace]);
 
   useEffect(() => {
     let cancelled = false;

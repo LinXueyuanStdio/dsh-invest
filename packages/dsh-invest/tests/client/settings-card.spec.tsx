@@ -39,7 +39,6 @@ function fakeApi(initial: InvestSettings = DEFAULT_SETTINGS) {
   const api = {
     read,
     write,
-    listSources: vi.fn(async () => []),
     testProxy,
   } as unknown as SettingsApi;
   return { api, read, write, testProxy };

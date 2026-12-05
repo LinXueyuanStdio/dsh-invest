@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { projectVenue } from '../../../src/host/invest/project.ts';
 import { sourceInfoOf } from '../../../src/host/sources/project.ts';
-import { createSettingsApi } from '../../../src/client/settings-api.ts';
+import { loadSourceInfos } from '../../../src/client/sources-store.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
 
 const port = { fetchJson: async () => ({ status: 200, body: {} }) };
@@ -91,10 +91,9 @@ describe('/sources 的客户端 round-trip', () => {
     const info = sourceInfoOf(manifest, projectVenue(manifest), false);
     // 先按真实 wire 走一遍 JSON：函数/undefined 不能靠对象引用偷偷传过去。
     const wire = JSON.parse(JSON.stringify(info)) as unknown;
-    const api = createSettingsApi({
-      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ sources: [wire] }) }),
-    });
-    const [source] = await api.listSources();
+    const [source] = await loadSourceInfos(async () => ({
+      ok: true, status: 200, json: async () => ({ sources: [wire] }),
+    }));
     expect(source!.aliases).toEqual(['financialmodelingprep']);
     expect(source!.venue?.requiresApiKey).toBe(true);
   });

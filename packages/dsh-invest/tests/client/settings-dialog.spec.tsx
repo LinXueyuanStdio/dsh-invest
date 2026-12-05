@@ -15,7 +15,6 @@ function settingsApi(read: () => Promise<InvestSettings> = async () => DEFAULT_S
   const api = {
     read: vi.fn(read),
     write: vi.fn(async (next: InvestSettings) => next),
-    listSources: vi.fn(async () => []),
   };
   return { client: api as unknown as SettingsApi, ...api };
 }
