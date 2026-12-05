@@ -11460,7 +11460,7 @@ const CSS = `
   margin-top: 4px;
 }
 
-.dsh-invest-wizard-section-head h4 {
+.dsh-invest-wizard-section-head h3 {
   margin: 0;
 }
 
@@ -11597,11 +11597,6 @@ const CSS = `
 .dsh-invest-wizard-path[data-state='taken'] {
   border-color: var(--dsw-alias-state-error-secondary, currentColor);
   color: var(--dsw-alias-state-error-primary, inherit);
-}
-
-.dsh-invest-wizard-path[data-state='ok'] {
-  border-color: var(--dsw-alias-state-success-secondary, currentColor);
-  color: var(--dsw-alias-state-success-primary, inherit);
 }
 
 .dsh-invest-wizard-field-error {
@@ -11883,9 +11878,31 @@ const CSS = `
   padding: 0 2px;
 }
 
-.dsh-invest-wizard-source-group-head h4 {
-  margin: 0;
+.dsh-invest-wizard-source-group-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-source-group-title:hover .dsh-invest-wizard-source-group-name {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-wizard-source-group-name {
+  overflow: hidden;
   font-size: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-wizard-source-group-count {
@@ -11972,6 +11989,7 @@ const CSS = `
 .dsh-invest-wizard-split-arrow:focus-visible,
 .dsh-invest-wizard-source-clear:focus-visible,
 .dsh-invest-wizard-source-group-toggle:focus-visible,
+.dsh-invest-wizard-source-group-title:focus-visible,
 .dsh-invest-wizard-chip:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary, currentColor);
   outline-offset: -2px;

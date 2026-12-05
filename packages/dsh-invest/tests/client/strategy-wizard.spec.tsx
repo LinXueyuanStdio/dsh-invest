@@ -738,9 +738,32 @@ describe('StrategyWizard', () => {
     await click('[data-testid="wizard-template-tpl-30"]');
     expect((bodyQuery('[data-testid="wizard-name"]') as HTMLInputElement).value)
       .toBe('Template 30 trading.wizard.template.copySuffix');
-    expect((bodyQuery('[data-testid="wizard-description"]') as HTMLInputElement).value).toBe('Copied description');
+    expect((bodyQuery('[data-testid="wizard-description"]') as HTMLTextAreaElement).value).toBe('Copied description');
     expect((bodyQuery('[data-testid="wizard-tags"]') as HTMLInputElement).value).toBe('copied, tag');
     expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toContain('strategies/tpl-30-copy/strategy.md');
+    view.unmount();
+  });
+
+  test('collapses a large public-feed group by default and expands it on demand', async () => {
+    const sources = Array.from({ length: 25 }, (_, index) => `pub-${index}`);
+    const sourceMeta = Object.fromEntries(sources.map((id) => [id, { kind: 'public' as const, market: 'spot' }]));
+    const view = mountWizard(
+      <StrategyWizard t={t} api={stub().api} sources={sources} sourceMeta={sourceMeta} onClose={vi.fn()} onCreated={vi.fn()} />,
+    );
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
+    await click('[data-testid="wizard-next"]');
+
+    // 大组默认折叠:标题与条数可见,行不画。
+    expect(bodyQuery('[data-testid="wizard-source-group-title-public"]')?.textContent).toContain('trading.wizard.sources.public');
+    expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-pub-"]').length).toBe(0);
+    // 超过 20 条的组不画「全选」,避免一次勾中一整屏。
+    expect(bodyQuery('[data-testid="wizard-source-group-toggle-public"]')).toBeNull();
+
+    await click('[data-testid="wizard-source-group-title-public"]');
+    expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-pub-"]').length).toBe(25);
+    expect(bodyQuery('[data-testid="wizard-source-group-toggle-public"]')).toBeNull();
     view.unmount();
   });
 

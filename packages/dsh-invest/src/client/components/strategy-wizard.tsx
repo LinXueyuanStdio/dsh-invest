@@ -256,16 +256,14 @@ export function StrategyWizard({
     : choice === 'template'
       ? (template === undefined ? t('trading.wizard.reason.template') : '')
       : (prompt.trim() === '' ? t('trading.wizard.reason.content') : '');
+  /*
+   * 目录非法/被占用的说明已经贴在路径下面,footer 不再重复一遍:同一句红字在
+   * 一屏里出现两次,只会让用户以为踩了两个不同的错。
+   */
   const footerReason = step === 1
     ? (identityReason !== ''
       ? identityReason
-      : name.trim() === ''
-        ? t('trading.wizard.pathEmpty')
-        : slug === ''
-          ? t('trading.wizard.pathEmpty')
-          : slugInvalid
-            ? t('trading.wizard.slugInvalid', { slug })
-            : slugTaken ? t('trading.wizard.slugTaken', { slug }) : '')
+      : name.trim() === '' ? t('trading.wizard.pathEmpty') : '')
     : step === 3 && !limitsOk ? t('trading.wizard.reason.limits') : '';
 
   /*
@@ -638,9 +636,9 @@ export function StrategyWizard({
               </label>
               <label className="dsh-invest-wizard-field">
                 {t('trading.wizard.description')}
-                <input
+                <textarea
                   data-testid="wizard-description"
-                  autoComplete="off"
+                  rows={2}
                   value={description}
                   onChange={(event) => { setDescription(event.target.value); setDescriptionAuto(false); }}
                 />
@@ -666,22 +664,20 @@ export function StrategyWizard({
               {name.trim() !== '' && slug === ''
                 ? <p className="dsh-invest-wizard-field-error" role="status" data-testid="wizard-slug-invalid">{t('trading.wizard.pathEmpty')}</p>
                 : slugInvalid ? <p className="dsh-invest-wizard-field-error" role="status" data-testid="wizard-slug-invalid">{t('trading.wizard.slugInvalid', { slug })}</p> : null}
-              {!slugInvalid && !slugTaken && slug !== '' ? <p className="dsh-invest-wizard-ok" data-testid="wizard-path-ok">{t('trading.wizard.pathAvailable')}</p> : null}
             </section>
           ) : null}
 
           {step === 2 ? (
             <section>
-              <h3 data-testid="wizard-step-title">{t('trading.wizard.bindings.title')}</h3>
-              <p className="dsh-invest-wizard-lead">{t('trading.wizard.bindings.lead')}</p>
               <div className="dsh-invest-wizard-section-head">
-                <h4>{t('trading.wizard.sources')}</h4>
+                <h3 data-testid="wizard-step-title">{t('trading.wizard.bindings.title')}</h3>
                 {onOpenSettings === undefined ? null : (
                   <button type="button" className="dsh-invest-wizard-add" data-testid="wizard-add-source" onClick={() => { onOpenSettings('providers'); }}>
                     {t('trading.wizard.addSource')}
                   </button>
                 )}
               </div>
+              <p className="dsh-invest-wizard-lead">{t('trading.wizard.bindings.lead')}</p>
               <SourcePicker
                 t={t}
                 sources={sources}

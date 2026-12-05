@@ -1560,7 +1560,6 @@ export const DICT_EN = {
   'trading.wizard.pathEmpty': 'Name it first; the name must work as a directory (lowercase letters, digits, dashes).',
   'trading.wizard.slugInvalid': '"{slug}" is not a valid directory: at least 3 characters, lowercase letters, digits and dashes only.',
   'trading.wizard.slugTaken': '"{slug}" already exists: strategies/{slug}/strategy.md is taken. Pick another name.',
-  'trading.wizard.pathAvailable': 'Directory available.',
   'trading.wizard.bindings.title': 'Data sources',
   'trading.wizard.bindings.lead': 'Selected sources join the strategy; accounts are chosen per executor session, not bound to the strategy. Live and testnet connections can be mixed.',
   'trading.wizard.sources': 'Data sources',

@@ -98,3 +98,76 @@ test.describe('US-8 创建策略向导', () => {
     await page.screenshot({ path: testInfo.outputPath('us8-strategy-wizard.png'), fullPage: true });
   });
 });
+
+test.describe('US-8 模板下拉', () => {
+  test('选中模板自动填身份,已存在目录标红', async ({ page }, testInfo) => {
+    const dismissDisclaimer = async (): Promise<void> => {
+      const disclaimer = page.locator('.dsh-invest-disclaimer');
+      if (!(await disclaimer.isVisible().catch(() => false))) return;
+      await page.getByTestId('disclaimer-ack').check();
+      await page.getByTestId('disclaimer-confirm').click();
+      await expect(disclaimer).toBeHidden();
+    };
+    const openWizard = async (): Promise<import('@playwright/test').Locator> => {
+      await page.getByTestId('trading-new-strategy').click();
+      await dismissDisclaimer();
+      const wizard = page.getByTestId('strategy-wizard');
+      await expect(wizard).toBeVisible({ timeout: 20_000 });
+      return wizard;
+    };
+    /** 进入策略列表(旧平铺工作区上多一步「返回策略」)。 */
+    const openList = async (): Promise<void> => {
+      await openTrading(page);
+      const legacy = page.locator('.dsh-invest-workspace-legacy-bar button');
+      if (await legacy.isVisible().catch(() => false)) await legacy.click();
+      await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
+    };
+
+    await openList();
+
+    // 先造一条带描述/标签的策略,作为下面的模板。
+    const seedName = unique('Template Seed');
+    const seed = await openWizard();
+    await seed.getByTestId('wizard-choice-prompt').click();
+    await seed.getByTestId('wizard-prompt').fill('Seed strategy for template copy.');
+    await seed.getByTestId('wizard-name').fill(seedName);
+    await seed.getByTestId('wizard-description').fill('Seed description');
+    await seed.getByTestId('wizard-tags').fill('seed, template');
+    const path = (await seed.getByTestId('wizard-path').textContent()) ?? '';
+    const slug = /strategies\/([^/]+)\/strategy\.md/.exec(path)?.[1] ?? '';
+    expect(slug).not.toBe('');
+    await seed.getByTestId('wizard-next').click();
+    await seed.getByTestId('wizard-next').click();
+    await seed.getByTestId('wizard-next').click();
+    await seed.getByTestId('wizard-create').click();
+    await expect(seed).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('.dsh-invest-strategy-row').filter({ hasText: seedName }).first()).toBeVisible({ timeout: 30_000 });
+
+    // 再次新建:从模板下拉里选刚建的策略。
+    const wizard = await openWizard();
+    await wizard.getByTestId('wizard-choice-template').click();
+    await wizard.getByTestId('wizard-template-trigger').click();
+    await expect(wizard.getByTestId('wizard-template-panel')).toBeVisible();
+    await wizard.getByTestId('wizard-template-search').fill(seedName);
+    await expect(wizard.getByTestId(`wizard-template-${slug}`)).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us8-template-dropdown.png') });
+    await wizard.getByTestId(`wizard-template-${slug}`).click();
+
+    // 身份字段、数据源与目录都跟着模板走;目录用 copy 后缀避开原策略。
+    await expect(wizard.getByTestId('wizard-name')).toHaveValue(new RegExp(`^${seedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (copy|副本)$`, 'i'));
+    await expect(wizard.getByTestId('wizard-description')).toHaveValue('Seed description');
+    await expect(wizard.getByTestId('wizard-tags')).toHaveValue('seed, template');
+    await expect(wizard.getByTestId('wizard-path')).toContainText(`strategies/${slug}-copy/strategy.md`);
+    await page.screenshot({ path: testInfo.outputPath('us8-template-filled.png') });
+
+    // 改回原策略名:目录已存在,红字且不能继续。
+    await wizard.getByTestId('wizard-name').fill(seedName);
+    await expect(wizard.getByTestId('wizard-slug-taken')).toBeVisible();
+    await expect(wizard.getByTestId('wizard-next')).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath('us8-template-taken.png') });
+
+    await wizard.getByTestId('wizard-cancel').click();
+    await wizard.getByTestId('wizard-discard').click();
+    await expect(wizard).toBeHidden();
+  });
+});
