@@ -5,14 +5,15 @@
  * 1. 把 Binance 的 ticket / 持仓卡 / 挂单卡注册进 `dsh-invest-executor-ui`；
  * 2. 组件只产出 action intent，不下单、不撤单、不碰凭据。
  *
- * 通用 ticket 仍由 `dsh-invest-executor-ticket` 提供；Binance 的差异先体现在
- * 账户条与卡片字段上，后续 provider 可以替换成完全自定义的表单。
+ * 现货与币本位反向合约仍走通用 ticket；USDT 本位永续换成币安下单页形状的
+ * 专属表单（开仓/平仓、杠杆、可用保证金、最优价、开多/开空）。
  *
  * @module dsh-invest-provider-binance/client
  */
 
 import { useState, type CSSProperties, type ReactElement } from 'react';
 import { createTicketDraft, createTicketModel, Ticket, translatorFor } from 'dsh-invest-executor-ticket';
+import { BinancePerpTicket } from './perp-ticket.tsx';
 import {
   OrderCardFrame,
   PositionCardFrame,
@@ -62,7 +63,7 @@ function BinanceHeader({ label, kind, equity, currency, copy }: { label: string;
   );
 }
 
-function BinanceTicket(props: TicketUiProps): ReactElement {
+function BinanceGenericTicket(props: TicketUiProps): ReactElement {
   const model = createTicketModel(props.action, undefined, { allowEmptyInstruments: true });
   const [draft, setDraft] = useState(() => {
     const base = createTicketDraft(model);
@@ -99,6 +100,19 @@ function BinanceTicket(props: TicketUiProps): ReactElement {
       />
     </div>
   );
+}
+
+/**
+ * 按市场分派：USDT 本位永续走专属表单；现货与币本位反向永续沿用通用 Ticket。
+ *
+ * 条件渲染只发生在这一层：两个子组件各自持自己的 hooks，不会出现
+ * 「marketType 变了，hook 数量跟着变」。
+ */
+function BinanceTicket(props: TicketUiProps): ReactElement {
+  const inverse = (props.executor.marketType ?? '').startsWith('inverse');
+  return props.executor.kind === 'perp' && !inverse
+    ? <BinancePerpTicket {...props} />
+    : <BinanceGenericTicket {...props} />;
 }
 
 function BinancePositionCard(props: PositionCardUiProps): ReactElement {
