@@ -119,6 +119,16 @@ describe('实盘会话面', () => {
       detail: 'duplicate: busy',
     });
 
+    // 旧宿主不带 local:按本机处理（刷新页面不该把「强制接管」藏掉）。
+    const legacy = recorder({
+      ok: false,
+      status: 409,
+      payload: { code: 'live-session-locked', message: '兜底', owner: { host: 'h', pid: 7 } },
+    });
+    await expect(createLiveSessionApi({ fetcher: legacy.fetcher }).open()).resolves.toMatchObject({
+      owner: { host: 'h', pid: 7, local: true },
+    });
+
     // 坏字段不往界面塞:owner 缺 pid、reason 不在封闭集合里都当没有。
     const bad = recorder({
       ok: false,

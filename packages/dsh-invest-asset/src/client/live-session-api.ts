@@ -19,7 +19,10 @@ export interface LiveSessionState {
 export interface LiveSessionOwner {
   readonly host: string;
   readonly pid: number;
-  /** 就在本机：只有本机实例才会被界面当作「可以强制接管」。 */
+  /**
+   * 就在本机：只有本机实例才会被界面当作「可以强制接管」。
+   * 旧宿主不带这个字段——缺省按本机处理，别让刷新页面把「强制接管」藏掉。
+   */
   readonly local: boolean;
 }
 
@@ -126,7 +129,7 @@ export function createLiveSessionApi(options: {
             ? {
               host: (owner as Record<string, unknown>)['host'] as string,
               pid: (owner as Record<string, unknown>)['pid'] as number,
-              local: (owner as Record<string, unknown>)['local'] === true,
+              local: (owner as Record<string, unknown>)['local'] !== false,
             }
             : undefined;
           const reason = payload?.['reason'];
