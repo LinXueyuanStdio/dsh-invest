@@ -110,6 +110,22 @@ describe('createInstrumentDetailFace', () => {
     expect(createInstance).toHaveBeenCalledTimes(1);
   });
 
+  test('venue+ticker 不要求调用方先拼 instrumentId', async () => {
+    const { face, instances } = setup();
+    await face.open({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
+    expect(instances[0]?.controller.setTarget).toHaveBeenCalledWith({
+      instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
+    }, undefined);
+  });
+
+  test('instrumentId 与 venue/ticker 同时给时原样保留结构', async () => {
+    const { face, instances } = setup();
+    await face.open({ instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT', venue: 'BINANCE', ticker: 'BTC/USDT:USDT' });
+    expect(instances[0]?.controller.setTarget).toHaveBeenCalledWith(expect.objectContaining({
+      venue: 'BINANCE', ticker: 'BTC/USDT:USDT',
+    }), undefined);
+  });
+
   test('open({ tab }) 在 tab 已就绪时立即切换', async () => {
     const { face, instances } = setup();
     await face.open({ instrumentId: 'binance:BTCUSDT', tab: 'core:profile' });

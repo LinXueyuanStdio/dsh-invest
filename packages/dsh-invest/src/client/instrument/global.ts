@@ -11,6 +11,7 @@ import { TAB_ID } from '../constants.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getSessionId, subscribeSessionId } from '../session.ts';
 import { getShell as currentShell, type Shell } from '../shell.ts';
+import { symbolOfInstrument } from '../../shared/invest/identity.ts';
 import type {
   InstrumentDetailCreateOptions,
   InstrumentDetailFace,
@@ -36,9 +37,28 @@ export interface InstrumentDetailFaceDeps {
 }
 
 function targetOf(input: InstrumentDetailOpenInput): InstrumentDetailTarget | undefined {
-  if (input.instrumentId === undefined || input.instrumentId.trim() === '') return undefined;
+  const givenId = input.instrumentId?.trim() ?? '';
+  const venue = input.venue?.trim() ?? '';
+  const ticker = input.ticker?.trim() ?? '';
+  /*
+   * 结构化字段优先：只给 venue+ticker 时在这里拼一次 id，往下就不再拆回来。
+   * `instrumentId` 与结构字段同时给时保留字段原样（venue 可能带 provider 的
+   * 大小写），id 只作为派生串。
+   */
+  const instrumentId = givenId !== ''
+    ? givenId
+    : venue !== '' && ticker !== ''
+      ? symbolOfInstrument({
+        venue,
+        ticker,
+        ...(input.market === undefined ? {} : { market: input.market }),
+      })
+      : '';
+  if (instrumentId === '') return undefined;
   return {
-    instrumentId: input.instrumentId.trim(),
+    instrumentId,
+    ...(venue === '' ? {} : { venue }),
+    ...(ticker === '' ? {} : { ticker }),
     ...(input.assetClass === undefined ? {} : { assetClass: input.assetClass }),
     ...(input.market === undefined ? {} : { market: input.market }),
     ...(input.provider === undefined ? {} : { provider: input.provider }),
