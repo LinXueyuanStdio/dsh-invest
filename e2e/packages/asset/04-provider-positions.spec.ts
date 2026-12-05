@@ -65,8 +65,8 @@ test.describe('US-4 provider 持仓卡', () => {
     const cards = surface.locator('.dsh-invest-asset-position-cards [data-executor-ui-slot="position"]');
     await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText('BTC/USDT:USDT');
-    // provider 卡的标记价原样显示，不做资产页的千分位格式化。
-    await expect(cards.first()).toContainText('65340');
+    // 数字由 provider 卡自己格式化（千分位）；资产页只递原始字符串。
+    await expect(cards.first()).toContainText('65,340');
     // 只读概览不画交易动作。
     await expect(surface.locator('[data-pos-action]')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('asset-provider-cards.png'), fullPage: true });
