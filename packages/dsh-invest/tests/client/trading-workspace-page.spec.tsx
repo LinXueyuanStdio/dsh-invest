@@ -532,7 +532,6 @@ describe('TradingWorkspacePage / 对话框接线', () => {
     const settingsApi = {
       async read() { return DEFAULT_SETTINGS; },
       async write(next: unknown) { return next; },
-      async listSources() { return []; },
     } as unknown as SettingsApi;
     const view = mount(<TradingWorkspacePage t={t} api={api()} settingsApi={settingsApi} />);
     await flush(() => {});

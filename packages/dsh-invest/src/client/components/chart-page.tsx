@@ -794,7 +794,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        */
       const [settingsResult, sourcesResult] = await Promise.allSettled([
         shell.settings.read(),
-        shell.settings.listSources(),
+        shell.sources.list(),
       ]);
       if (cancelled) return;
 
@@ -1259,7 +1259,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        */
       let sources: readonly PluginSourceInfo[] = [];
       try {
-        sources = await shell.settings.listSources();
+        sources = await shell.sources.list();
       } catch {
         // 读不到源 = 无法校验标的身份；不据此判「源没了」，也不另外炸一页。
       }

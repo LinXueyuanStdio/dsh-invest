@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SimulatorPage } from '../../src/client/components/simulator-page.tsx';
 import type { DownloadsApi, InstallationView } from '../../src/client/downloads-api.ts';
-import type { SettingsApi } from '../../src/client/settings-api.ts';
+import type { SourcesClient } from '../../src/client/sources-store.ts';
 import type { ExecutorInfo } from '../../src/client/trading-api.ts';
 import type { Translate } from '../../src/client/i18n.ts';
 import { interpolate } from '../../src/client/i18n.ts';
@@ -39,12 +39,13 @@ function fakeApi(installations: readonly InstallationView[]): DownloadsApi {
   } as unknown as DownloadsApi;
 }
 
-const SETTINGS = {
-  listSources: async () => ([{
+const SOURCES: SourcesClient = {
+  list: async () => ([{
     id: 'binance', label: { zh: 'Binance', en: 'Binance' },
     venue: { id: 'binance', displayName: { zh: 'Binance', en: 'Binance' }, timeframes: ['1h'], maxLimit: 1000 },
   }]),
-} as unknown as SettingsApi;
+  get: async () => undefined,
+};
 
 function setInputValue(input: HTMLInputElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -60,7 +61,7 @@ function setSelectValue(select: HTMLSelectElement, value: string): void {
 
 async function mountPage(installations: readonly InstallationView[], onOpenData = vi.fn(), executors?: readonly ExecutorInfo[]): Promise<{ container: HTMLElement; onOpenData: typeof onOpenData }> {
   const view = mount(
-    <SimulatorPage t={t} api={fakeApi(installations)} settings={SETTINGS} onBack={vi.fn()} onOpenData={onOpenData} executors={executors} />,
+    <SimulatorPage t={t} api={fakeApi(installations)} sources={SOURCES} onBack={vi.fn()} onOpenData={onOpenData} executors={executors} />,
   );
   await flush(async () => { await Promise.resolve(); });
   return { container: view.container, onOpenData };

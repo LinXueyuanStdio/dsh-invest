@@ -71,6 +71,7 @@ import { asRecord } from './services.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
 import { createChartsApi, type ChartsClient } from './charts-api.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
+import { createSourcesClient, type SourcesClient } from './sources-store.ts';
 import { createProviderConfigApi, type ProviderConfigApi } from './provider-config-api.ts';
 import { createProviderStatusApi, type ProviderStatusApi } from './provider-status-api.ts';
 import { createScenesApi, type ScenesApi } from './scenes-api.ts';
@@ -178,6 +179,8 @@ export interface Shell {
   readonly charts: ChartsClient;
   /** 数据源设置与更新检查的 HTTP 客户端。 */
   readonly settings: SettingsApi;
+  /** 数据源目录的只读面（清单/单条）；与设置面分开。 */
+  readonly sources: SourcesClient;
   /** 交易账户/组合/Executor Session/订单的 HTTP 客户端。 */
   readonly trading: TradingApi;
   /** provider 配置（字段 + 后端）的 HTTP 客户端。 */
@@ -1212,6 +1215,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
   });
+  const sources = createSourcesClient(options.fetchImpl);
 
   const shell: Shell = {
     actions,
@@ -1220,6 +1224,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     providerConfigs,
     providerStatus,
     scenes,
+    sources,
     charts: createChartsApi({
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       epoch,

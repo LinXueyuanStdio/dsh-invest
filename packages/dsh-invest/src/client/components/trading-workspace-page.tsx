@@ -922,7 +922,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             executorsLoading={executorPager.loading}
             {...(executorPager.error === undefined ? {} : { executorsError: executorPager.error })}
             onLoadMoreExecutors={executorPager.loadMore}
-            {...(settingsApi === undefined ? {} : { settings: settingsApi })}
             onBack={() => {
               restoreDownloadsFocus.current = true;
               setSimulatorOpen(false);

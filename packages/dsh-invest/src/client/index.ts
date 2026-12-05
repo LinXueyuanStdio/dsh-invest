@@ -368,7 +368,7 @@ export function apply(ctx: ClientCtx): void {
        * 只读这一个 venue（`/sources/:id`）：详情模板判定只要三个字段，冷启动
        * 直链不该为它拉整份源清单。清单已在内存时 store 直接命中，不发请求。
        */
-      const source = await shell.settings.source(venue);
+      const source = await shell.sources.get(venue);
       if (source?.venue === undefined) return undefined;
       return {
         ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
@@ -1234,12 +1234,15 @@ export { observePanelVisibility, type PanelVisibility } from './panel-visibility
  */
 export { SymbolSearchPanel } from './components/symbol-search-panel.tsx';
 export {
+  createSourcesClient,
   loadSourceInfo,
+  loadSourceInfos,
   loadSources,
   peekSources,
   resetSourcesStore,
   SOURCES_STORAGE_KEY as INVEST_SOURCES_STORAGE_KEY,
   type InvestSourceInfo,
+  type SourcesClient,
   type SourcesLoad,
 } from './sources-store.ts';
 export { createSymbolCatalogApi, loadSymbolQuotes } from './symbol-catalog.ts';

@@ -628,6 +628,36 @@ export async function loadSourceInfo(
 }
 
 /**
+ * 数据源目录的读取面。
+ *
+ * 它属于核心（`Shell.sources` / `dsh-invest/client` 的导出），不再挂在
+ * `settings` 上：设置面读的是本工作区的偏好与凭据，数据源目录是注册表的
+ * 只读投影，两者的失败语义与调用时机都不同。
+ */
+export interface SourcesClient {
+  /** 完整清单（含 `venue` 的周期/能力投影）；失败抛 {@link SourcesReadError}。 */
+  list(): Promise<readonly PluginSourceInfo[]>;
+  /** 单个源；没有/读不到时 undefined（展示面 fail open）。 */
+  get(id: string): Promise<PluginSourceInfo | undefined>;
+}
+
+/**
+ * 造一份绑定到指定传输层的读取面。
+ *
+ * 壳把它放在 `Shell.sources`，于是测试注入的 fetch 与生产完全同一条路径；
+ * 子插件可以直接用公开导出的 {@link loadSourceInfos} / {@link loadSourceInfo}
+ * （走全局 fetch）。
+ * @param fetchImpl - 注入的传输层；省略走全局 `fetch`。
+ * @returns 只读面。
+ */
+export function createSourcesClient(fetchImpl?: SourcesFetch): SourcesClient {
+  return {
+    list: () => loadSourceInfos(fetchImpl),
+    get: (id) => loadSourceInfo(id, fetchImpl),
+  };
+}
+
+/**
  * 清空内存、各传输层的缓存与存储（测试用）。
  */
 export function resetSourcesStore(): void {

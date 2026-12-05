@@ -40,7 +40,7 @@ async function loadVenue(
   }
   const shell = getShell();
   if (shell === undefined) return undefined;
-  const source = await shell.settings.source(venue);
+  const source = await shell.sources.get(venue);
   if (source?.venue === undefined) return undefined;
   registerHostVenue(source.venue, locale);
   return source.venue;
