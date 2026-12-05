@@ -195,8 +195,9 @@ interface InvestPagesApi {
 - 卡详情：恒 `pages.open({kind:'home-card', params:{cardId, card}})`（home 的
   `openCardDetail`，`discover/shell.tsx`）。
 - 标的详情：**没有宽度分支**（原计划的 720px 分流未实现）。实际有三条独立入口：
-  - `ctx.invest.openInstrument(id, template?)` → 无条件 `pages.open({kind:'instrument'})`
-    （`invest/service.ts`）；home 的 openers 优先用它，旧核心没有它时才退回
+  - `ctx.invest.openInstrument({ instrumentId, ticker, venue?, market? }, template?)` →
+    无条件 `pages.open({kind:'instrument'})`（`invest/service.ts`）；`ticker` 必填，
+    上游不再只传 id。home 的 openers 优先用它，旧核心没有它时才退回
     `instrumentDetail.open()`（全局浮层）。
   - `ctx.invest.instrumentDetail.open(...)` → 全局 **page 变体 + 模态**，
     渲染在 `shell.overlay`（`instrument/overlay.tsx`）。
