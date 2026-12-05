@@ -34,7 +34,7 @@ describe('apply', () => {
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('sse');
     expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'execution', 'history', 'lake', 'stream']);
-    expect(datasets.sort()).toEqual(['sse:e-interaction', 'sse:etf-shares']);
+    expect(datasets.sort()).toEqual(['sse:e-interaction', 'sse:etf-shares', 'sse:margin-trading']);
 
     // 卸载：注册随 effect 消失。
     for (const dispose of effects) dispose();

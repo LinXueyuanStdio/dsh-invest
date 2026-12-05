@@ -105,12 +105,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   },
   {
     package: 'dsh-invest-provider-sse',
-    title: { zh: '上交所 ETF', en: 'SSE ETFs' },
+    title: { zh: '上交所 ETF 与两融', en: 'SSE ETFs & margin' },
     group: 'a-share',
     order: 30,
     chips: ['quote', 'catalog'],
-    summary: { zh: '上交所 ETF 目录与日线；周/月由日线聚合。', en: 'SSE ETF directory and daily bars; weekly/monthly aggregated from daily.' },
-    coverage: { zh: '上交所 ETF；日线（周 / 月由日线聚合）', en: 'SSE ETFs; daily bars (weekly/monthly aggregated)' },
+    summary: { zh: '上交所 ETF 目录与日线，另给 ETF 份额、e 互动问答与融资融券明细。', en: 'SSE ETF directory and daily bars, plus ETF shares, e-interaction Q&A and margin trading.' },
+    coverage: { zh: '上交所 ETF；日线（周 / 月由日线聚合）；ETF 份额；上证 e 互动全市场问答；官方两融明细（融资余额/买入/偿还、融券余量/卖出/偿还）', en: 'SSE ETFs; daily bars (weekly/monthly aggregated); ETF shares; market-wide e-interaction Q&A; official margin trading (financing balance/buy/repay, short volume/sell/repay)' },
     docs: `${REPO}/integrations/dsh-invest-provider-sse`,
   },
   {

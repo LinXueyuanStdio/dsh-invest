@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "上交所 ETF",
-    "description": "沪市 ETF 目录、日线与盘中推送；无需 API Key，免费；可选。"
+    "title": "上交所 ETF 与两融",
+    "description": "沪市 ETF 目录、日线与盘中推送，以及官方 ETF 份额、上证 e 互动与融资融券明细；无需 API Key，免费；可选。"
   }
 }
