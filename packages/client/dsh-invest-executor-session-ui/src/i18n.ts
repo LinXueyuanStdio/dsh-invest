@@ -9,6 +9,7 @@
  * @module dsh-invest-executor-session-ui/i18n
  */
 
+import { formatNumberText } from 'dsh-invest-executor-ui';
 import { DICT_EN as ACTION_EN, DICT_ZH as ACTION_ZH } from 'dsh-invest-executor-action-ui';
 import { DICT_EN as TICKET_EN, DICT_ZH as TICKET_ZH } from 'dsh-invest-executor-ticket';
 import { COMMON_EN, DICT_EN } from './i18nEn.ts';
@@ -104,7 +105,7 @@ export function dateLocale(t: Translate | undefined): string {
  */
 export function money(t: Translate | undefined, value: number | undefined, digits = 2): string {
   if (value === undefined || !Number.isFinite(value)) return '—';
-  return value.toLocaleString(dateLocale(t), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return formatNumberText(value, dateLocale(t), digits, digits);
 }
 
 /**

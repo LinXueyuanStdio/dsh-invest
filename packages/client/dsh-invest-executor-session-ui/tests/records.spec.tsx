@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
+import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { RecordsView, recordDateKey, type RecordFilters, type RecordKind } from '../src/RecordsView.tsx';
 import { HM } from './helpers.ts';
 import { flush, mount, sessionView, withManyFills, withManyOrders } from './helpers.ts';
@@ -254,4 +255,49 @@ it('展示层收掉拖尾小数，但完整值仍在展开详情里', async () =
   expect(shell.text()).not.toContain('44483.225000000006');
   await flush(() => { (shell.query('[data-record-toggle]') as HTMLElement).click(); });
   expect(shell.query('[data-record-detail]')?.textContent).toContain('44,483.225');
+});
+
+
+it('菜单开合不重渲染未变化的行，展开只重渲染那一行', async () => {
+  const executorId = 'perf:exec';
+  const accountId = 'perf-account';
+  const base = sessionView();
+  const view = {
+    ...base,
+    executors: [{ executorId, pluginId: 'perf-venue', kind: 'spot', mode: 'paper' as const, accountId, venue: 'perf-venue', health: 'ok' as const }],
+    accounts: [{ accountId, executorId, label: 'Perf', mode: 'paper' as const, venue: 'perf-venue', equity: '1000', currency: 'USDT' }],
+    fills: [],
+    orders: Array.from({ length: 3 }, (_, index) => ({
+      clientOrderId: `perf-${String(index + 1)}`,
+      executorId,
+      accountId,
+      mode: 'paper' as const,
+      status: 'ack',
+      qty: '1',
+      price: String(100 + index),
+      instrument: 'BTCUSDT',
+      side: (index % 2 === 0 ? 'buy' : 'sell') as 'buy' | 'sell',
+      time: Date.now() - index * 60_000,
+    })),
+  };
+  let renders = 0;
+  const dispose = registerExecutorUi({
+    pluginId: 'perf-venue',
+    kind: 'spot',
+    OrderCard: () => { renders += 1; return <div data-perf-card />; },
+  });
+  try {
+    const shell = mount(<Records kind="orders" view={view} pageSize={10} />);
+    const initial = renders;
+    expect(initial).toBe(3);
+
+    await flush(() => { (shell.query('[data-filter="side"]') as HTMLButtonElement).click(); });
+    expect(renders).toBe(initial);
+
+    await flush(() => { (shell.query('[data-record-toggle]') as HTMLElement).click(); });
+    expect(renders).toBe(initial + 1);
+    shell.unmount();
+  } finally {
+    dispose();
+  }
 });

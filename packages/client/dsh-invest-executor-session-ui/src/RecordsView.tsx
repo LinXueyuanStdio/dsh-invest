@@ -1,7 +1,7 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionView, FillView, OrderView } from 'dsh-invest-executor-api';
-import { formatNumberText } from 'dsh-invest-executor-ui';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
+import { formatDateText, formatNumberText } from 'dsh-invest-executor-ui';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
 import { dateLocale, LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorLabel, executorName, fillSourceLabel, modeLabel, orderStatusLabel } from './labels.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
@@ -93,19 +93,11 @@ function dayLabel(t: Translate, key: string): string {
 }
 
 function timeText(t: Translate, time: number | undefined): string {
-  return time === undefined
-    ? t('executor.dash')
-    : new Date(time).toLocaleString(dateLocale(t), {
-      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-    });
+  return formatDateText(time, dateLocale(t), 'short') ?? t('executor.dash');
 }
 
 function fullTimeText(t: Translate, time: number | undefined): string {
-  return time === undefined
-    ? t('executor.dash')
-    : new Date(time).toLocaleString(dateLocale(t), {
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-    });
+  return formatDateText(time, dateLocale(t), 'full') ?? t('executor.dash');
 }
 
 function numberText(t: Translate, value: string | number | undefined): string {
@@ -371,8 +363,10 @@ function groupRecords(t: Translate, rows: readonly (OrderView | FillView)[]): re
   return groups;
 }
 
-function recordDomId(kind: RecordKind, index: number): string {
-  return `dsh-invest-record-${kind}-${String(index)}`;
+function recordDomId(kind: RecordKind, id: string): string {
+  // 稳定 id：新订单 prepend 时索引会整体后移，用 id 才能让未变化的行保持 memo 命中。
+  // encodeURIComponent 保留原 id 的唯一性（替换成下划线会让 a/b 与 a_b 撞车）。
+  return `dsh-invest-record-${kind}-${encodeURIComponent(id)}`;
 }
 
 function RecordDetail({ t, view, row, copied, onCopy }: {
@@ -403,22 +397,20 @@ function RecordDetail({ t, view, row, copied, onCopy }: {
   );
 }
 
-function RecordRow({ t, view, kind, row, index, expanded, copied, onToggle, onCopy }: {
+const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied, onToggle, onCopy }: {
   readonly t: Translate;
   readonly view: ExecutorSessionView;
   readonly kind: RecordKind;
   readonly row: OrderView | FillView;
-  readonly index: number;
   readonly expanded: boolean;
   readonly copied: boolean;
-  onToggle(): void;
-  onCopy(): void;
+  onToggle(id: string): void;
+  onCopy(id: string): void;
 }): ReactElement {
   const id = 'clientOrderId' in row ? row.clientOrderId : row.fillId;
-  const detailId = recordDomId(kind, index);
+  const detailId = recordDomId(kind, id);
   const orderCard = 'clientOrderId' in row ? executorOrderCard({ t, view, order: row, variant: 'history' }) : undefined;
   const executor = view.executors.find((entry) => entry.executorId === row.executorId);
-  const toggle = (): void => { onToggle(); };
   return (
     <div
       className="dsh-invest-executor-session-record-row"
@@ -437,13 +429,13 @@ function RecordRow({ t, view, kind, row, index, expanded, copied, onToggle, onCo
         onClick={(event) => {
           const target = event.target as Element;
           if (target.closest('button, a, input, select, textarea, [data-record-interactive]') !== null) return;
-          toggle();
+          onToggle(id);
         }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           if (event.key !== 'Enter' && event.key !== ' ') return;
           event.preventDefault();
-          toggle();
+          onToggle(id);
         }}
       >
         {orderCard === undefined ? (
@@ -473,12 +465,19 @@ function RecordRow({ t, view, kind, row, index, expanded, copied, onToggle, onCo
       </div>
       {expanded ? (
         <div id={detailId}>
-          <RecordDetail t={t} view={view} row={row} copied={copied} onCopy={onCopy} />
+          <RecordDetail t={t} view={view} row={row} copied={copied} onCopy={() => onCopy(id)} />
         </div>
       ) : null}
     </div>
   );
-}
+}, (prev, next) => prev.t === next.t
+  && prev.view === next.view
+  && prev.kind === next.kind
+  && prev.row === next.row
+  && prev.expanded === next.expanded
+  && prev.copied === next.copied
+  && prev.onToggle === next.onToggle
+  && prev.onCopy === next.onCopy);
 
 export interface RecordsViewProps {
   readonly t?: Translate;
@@ -526,10 +525,6 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
   const hasMore = visibleCount < rows.length;
   const visible = useMemo(() => rows.slice(0, visibleCount), [rows, visibleCount]);
   const groups = useMemo(() => groupRecords(t, visible), [t, visible]);
-  const indexById = useMemo(
-    () => new Map(visible.map((row, index) => ['clientOrderId' in row ? row.clientOrderId : row.fillId, index])),
-    [visible],
-  );
 
   const scopeKey = visibleAccountIds === undefined ? '\u0000all' : visibleAccountIds.join('\u0001');
   const filterKey = [filters.status, filters.side, filters.symbol, filters.date, filters.liquidity, filters.executor, filters.query]
@@ -570,7 +565,7 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
     loadMore();
   };
 
-  const copyId = (id: string): void => {
+  const copyId = useCallback((id: string): void => {
     const clipboard = navigator.clipboard;
     if (clipboard === undefined) return;
     void clipboard.writeText(id).then(() => {
@@ -578,7 +573,10 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
       if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => { setCopiedId(undefined); }, 1200);
     }).catch(() => undefined);
-  };
+  }, []);
+  const toggleRow = useCallback((id: string): void => {
+    setExpandedId((current) => (current === id ? undefined : id));
+  }, []);
 
   const clearFilters = (): void => { onFilters({}); };
   const activeFilters = (filters.query !== undefined && filters.query.trim() !== '')
@@ -718,11 +716,10 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
                   view={view}
                   kind={kind}
                   row={row}
-                  index={indexById.get(id) ?? 0}
                   expanded={expandedId === id}
                   copied={copiedId === id}
-                  onToggle={() => setExpandedId((current) => current === id ? undefined : id)}
-                  onCopy={() => copyId(id)}
+                  onToggle={toggleRow}
+                  onCopy={copyId}
                 />
               );
             })}
