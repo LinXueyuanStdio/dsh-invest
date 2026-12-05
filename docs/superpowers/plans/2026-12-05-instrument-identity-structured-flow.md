@@ -200,7 +200,7 @@ git commit -m "fix(market): carry venue/ticker/market through the instrument pag
 - Test: `packages/dsh-invest/tests/client/instrument-detail-chart.spec.tsx`
 
 **Interfaces:**
-- `export interface DetailBarsQuery { readonly venue: string; readonly ticker: string; readonly market?: string }`
+- `export interface DetailBarsQuery { readonly venue: string; readonly ticker: string; readonly market?: string }`（Task 13 再加 `family/contract/assetClass`）
 - `export async function loadDetailBars(query: DetailBarsQuery, timeframe: string, range?: BarRange): Promise<readonly OHLCV[]>`
 - `DetailChartOptions` 增加 `venue?/ticker?/market?`；组件从 `target` 传。
 - `parseDetailSymbol` 的实现改成 `parseInstrumentRef`，仍只服务旧 `instrumentId` 兜底。
@@ -221,7 +221,7 @@ Expected: FAIL（签名不匹配）。
 
 - [ ] **Step 3: 改实现**
 
-- `loadDetailBars` 不再解析 symbol；provider 调用用 `query.ticker`（需要给 Vela 的市场轴时只在函数内部编码一次）。
+- `loadDetailBars` 不再解析 symbol；`market` 通过 provider 的结构化事实端口（`noteSymbolFacts`）传下去，**不编码进 ticker**。
 - `parseDetailSymbol` body 换成 `parseInstrumentRef(text)`。
 - `instrument-detail-chart` 的 mount/effect 用 `options.venue ?? parseDetailSymbol(...)`，删除 `:827` 的重复解析。
 - `createDetailMarketApi.bars` 直接传 `{ venue, ticker: scoped.ticker, market }`，不再拼 `${venue}:${ticker}`。
@@ -620,69 +620,61 @@ git commit -m "fix(asset): send the source ticker with quote rows"
 
 ---
 
-### Task 13: provider 侧收口（binance / ccxt / eastmoney / futu / 前缀剥离）
+### Task 13: 删除 binance 的串解析；让数据面把结构传下来
+
+> **方向修正（2026-12-05）**：`splitTicker` / `withoutVenue` / `marketOfTicker` 这类函数**不修、不包装，直接删**。正确做法是让 `SeriesKey` / `DetailTarget` 带上 `family` / `contract` / `market`，provider 只读结构字段。任何“让下游解析得更准”的改动都停。
 
 **Files:**
-- Modify: `integrations/dsh-invest-provider-binance/src/shared/market.ts:82-115, 199-237`
-- Modify: `integrations/dsh-invest-provider-binance/src/host/intent-instrument.ts:47-51`
-- Modify: `integrations/dsh-invest-provider-ccxt/src/shared/manifest.ts:106-112`
-- Modify: `integrations/dsh-invest-provider-ccxt/src/host/lake.ts:87-99, 243`
-- Modify: `integrations/dsh-invest-provider-eastmoney/src/host/datasets.ts:4592-4604, 583-596`
-- Modify: `integrations/dsh-invest-provider-futu/src/host/venue.ts:17-20, 43`
-- Modify: 八个 `*SymbolOf` 包：`tiingo`、`polygon`、`alpaca`、`twelvedata`、`finnhub`、`yahoo`、`longbridge`、`futu`（`symbol.ts` 的前缀剥离）
-- Test: `integrations/dsh-invest-provider-binance/tests/market.spec.ts`
-- Test: `integrations/dsh-invest-provider-binance/tests/intent-instrument.spec.ts`
-- Test: `integrations/dsh-invest-provider-ccxt/tests/manifest.spec.ts`
-- Test: `integrations/dsh-invest-provider-eastmoney/tests/datasets.spec.ts`
-- Test: `integrations/dsh-invest-provider-futu/tests/venue.spec.ts`（不存在则新建）
+- Modify: `packages/dsh-invest/src/shared/invest/manifest.ts`（`DetailTarget`）
+- Modify: `packages/dsh-invest/src/shared/detail.ts`（`DetailQuery` 若在）
+- Modify: `packages/dsh-invest/src/client/detail-api.ts`、`detail-stream.ts`
+- Modify: `packages/dsh-invest/src/host/detail/routes.ts`、`service.ts`
+- Modify: `integrations/dsh-invest-provider-binance/src/shared/market.ts`
+- Modify: `integrations/dsh-invest-provider-binance/src/shared/manifest.ts`
+- Modify: `integrations/dsh-invest-provider-binance/src/host/{detail,market-stream,stream-driver,private-stream,channels}.ts`
+- Test: `packages/dsh-invest/tests/host/detail/*.spec.ts`
+- Test: `integrations/dsh-invest-provider-binance/tests/{market,manifest,detail,market-stream}.spec.ts`
 
 **Interfaces:**
-- `binance.splitTicker(ticker)` 委托 `splitTickerMarket(ticker, [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET])`；`withoutVenue` 委托 `parseInstrument(ticker)?.symbol ?? ticker`；`marketOfTicker`/`marketOfSeries` 行为不变。
-- `binance.intentTickerOf(intent)` 用 `intent.instrument` 的 `market+ticker` 直接格式化，不先拼 `instrumentId`。
-- `ccxt.displayOf(market)` 用 `marketOfKey(market)?.contract` 取 margin/settle。
-- `eastmoney` 有 `venueDeclOf(venue)?.market` 时不再用代码段兜底；只在 venue 未声明时保留协议兜底并注释。
-- `futu.timeZoneOf(venue, ticker)` 先按 venue 映射（`futu.hk`/`futu.us`/`futu.sh`/`futu.sz`），不再从 `.HK` 后缀推。
-- 八个 `*SymbolOf` 的 `indexOf(':')` 改成 `parseInstrument(raw)?.symbol ?? raw`。
+- `DetailTarget` 增加 `readonly assetClass?: AssetClass; readonly market?: string; readonly family?: MarketFamily`（`venue+symbol` 仍是身份，新增字段只用于选市场/资产类别）。
+- `DetailQuery` / 客户端 query 透传 `market`/`family`/`assetClass`；`/detail/:venue/:ticker/:section?market=…&family=…&assetClass=…`。
+- binance 的 `upstreamSymbolOf(series: Pick<SeriesKey, 'symbol' | 'family' | 'contract'>)`；`marketOfSeries(series)` 只读 `family/contract`；`splitTicker` / `withoutVenue` / `marketOfTicker` **删除**。
+- `SeriesKey` 的生产者必须从 `market` 键填 `family/contract`：`host/invest/project.ts`、`host/invest/router.ts:seriesIdentityOf`、客户端 `market-stream.ts`；补测试钉住。
 
-- [ ] **Step 1: 写测试**
+- [ ] **Step 1: 先钉住“SeriesKey 带结构”**
 
-binance：
+在 `host/invest/router.ts` / `project.ts` 的测试里加断言：`series.family` / `series.contract` 来自请求的 `market`，`symbol` 是裸 ticker。跑对应 host 测试。
+
+- [ ] **Step 2: `DetailTarget` 带结构**
+
+扩 `DetailTarget` 与 detail 路由 query；客户端 `loadDetailBars({venue,ticker,market,family,assetClass})` 把字段透传给 `/detail`/provider。测试：binance detail 收到 `family:'perp', contract:{margin:'inverse'}` 时不再看 ticker 前缀。
+
+- [ ] **Step 3: 删 binance 的三个函数**
+
+- 删除 `splitTicker`、`withoutVenue`、`marketOfTicker`。
+- `marketOfSeries(series)` 改成：
 
 ```ts
-expect(splitTicker('linear-usdt:BTCUSDT')).toEqual({ market: 'linear-usdt', symbol: 'BTCUSDT' });
-expect(splitTicker('BTC/USDT:USDT')).toEqual({ symbol: 'BTC/USDT:USDT' });
-expect(upstreamSymbolOf('BINANCE:linear-usdt:BTC/USDT:USDT')).toBe('BTCUSDT');
+if (series.family === 'perp') {
+  return series.contract?.margin === 'inverse' ? INVERSE_MARKET : LINEAR_MARKET;
+}
+return SPOT_MARKET;
 ```
 
-ccxt：`displayOf('linear-usdt')` 仍给 `USDT 永续`；`displayOf('inverse-btc')` 给 `BTC 永续`。
-eastmoney：venue 声明 `.sh` 时，即使 ticker 以 `sz` 开头也按声明走 `1.code`。
-futu：`futu.hk` + `700.HK` 与 `futu.us` + `AAPL.US` 的时区来自 venue。
+- `upstreamSymbolOf` 改成吃 `{ symbol, family, contract }`；COIN-M 由 `contract.margin === 'inverse'` 决定，不再由 ticker 形状决定。
+- 更新所有调用点（`manifest.ts` / `host/venue.ts` / `market-stream.ts` / `stream-driver.ts` / `private-stream.ts` / `channels.ts` / `detail.ts`）。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [ ] **Step 4: 跑 binance 与 host detail 测试**
 
-Run: `pnpm --filter dsh-invest-provider-binance exec vitest run tests/market.spec.ts tests/intent-instrument.spec.ts`
-Run: `pnpm --filter dsh-invest-provider-ccxt exec vitest run tests/manifest.spec.ts`
-Run: `pnpm --filter dsh-invest-provider-eastmoney exec vitest run tests/datasets.spec.ts`
-Expected: 逐包跑，先红后绿。
-
-- [ ] **Step 3: 实现**
-
-按 Interfaces 改；provider 可以 value-import `dsh-invest/identity`，这是允许的边界。
-
-- [ ] **Step 4: 跑各包测试**
-
-逐包：
-`pnpm --filter dsh-invest-provider-binance exec vitest run tests/market.spec.ts tests/intent-instrument.spec.ts`
-`pnpm --filter dsh-invest-provider-ccxt exec vitest run tests/manifest.spec.ts`
-`pnpm --filter dsh-invest-provider-eastmoney exec vitest run tests/datasets.spec.ts`
-`pnpm --filter dsh-invest-provider-futu exec vitest run tests/venue.spec.ts`
-`pnpm --filter dsh-invest-provider-tiingo exec vitest run tests/symbol.spec.ts`（各包按实际文件名）
+Run: `pnpm --filter dsh-invest-provider-binance exec vitest run tests/market.spec.ts tests/manifest.spec.ts tests/detail.spec.ts tests/market-stream.spec.ts`
+Run: `pnpm --filter dsh-invest exec vitest run tests/host/detail`
+Expected: PASS；门禁里 binance 不再新增任何 `instrumentId|instrument` 冒号解析。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add integrations/dsh-invest-provider-binance integrations/dsh-invest-provider-ccxt integrations/dsh-invest-provider-eastmoney integrations/dsh-invest-provider-futu integrations/dsh-invest-provider-tiingo integrations/dsh-invest-provider-polygon integrations/dsh-invest-provider-alpaca integrations/dsh-invest-provider-twelvedata integrations/dsh-invest-provider-finnhub integrations/dsh-invest-provider-yahoo integrations/dsh-invest-provider-longbridge
-git commit -m "refactor(providers): use the shared identity parser for core symbol syntax"
+git add packages/dsh-invest/src/shared/invest/manifest.ts packages/dsh-invest/src/client/detail-api.ts packages/dsh-invest/src/client/detail-stream.ts packages/dsh-invest/src/host/detail integrations/dsh-invest-provider-binance
+git commit -m "refactor(binance): delete ticker parsing and carry identity structure"
 ```
 
 ---

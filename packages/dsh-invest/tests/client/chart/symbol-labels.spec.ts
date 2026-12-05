@@ -19,6 +19,7 @@ describe('symbol labels', () => {
     const labels = createSymbolLabels({
       root: () => root,
       symbol: () => 'tencent:603986',
+      ticker: () => '603986',
       resolve: async () => '兆易创新',
     });
     labels.refresh();
@@ -36,6 +37,7 @@ describe('symbol labels', () => {
     const labels = createSymbolLabels({
       root: () => root,
       symbol: () => 'tencent:stock:000001',
+      ticker: () => '000001',
       resolve: async () => '平安银行',
     });
     labels.refresh();
@@ -51,6 +53,7 @@ describe('symbol labels', () => {
     const labels = createSymbolLabels({
       root: () => root,
       symbol: () => 'tencent:603986',
+      ticker: () => '603986',
       resolve: async () => '兆易创新',
     });
     labels.refresh();
@@ -67,6 +70,7 @@ describe('symbol labels', () => {
     const labels = createSymbolLabels({
       root: () => root,
       symbol: () => 'binance:BTCUSDT',
+      ticker: () => 'BTCUSDT',
       resolve: async () => undefined,
     });
     labels.refresh();
@@ -82,6 +86,7 @@ describe('symbol labels', () => {
     const labels = createSymbolLabels({
       root: () => root,
       symbol: () => 'tencent:603986',
+      ticker: () => '603986',
       resolve: async () => '兆易创新',
     });
     labels.refresh();
