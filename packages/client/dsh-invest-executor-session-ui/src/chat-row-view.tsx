@@ -8,6 +8,7 @@ import { sessionOutcomeOf } from './chat-row-model.ts';
 import { ChatAvatar } from './chat-avatar.tsx';
 import { ChatRowActions } from './chat-row-actions.tsx';
 import { useChatDockActions, type ChatDockActions } from './chat-dock-actions.tsx';
+import { useChatAgentActions } from './chat-agent-actions.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
 import { ChatUnknownPayload } from './chat-unknown-payload.tsx';
 import { type Translate } from './i18n.ts';
@@ -107,6 +108,34 @@ function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: Approv
   );
 }
 
+function ChatAgentHandoff({ row, view, t }: ChatRowViewProps): ReactElement | null {
+  const actions = useChatAgentActions();
+  if (row.kind !== 'reconcile') return null;
+  const reconcile = view.reconcile.find((entry) => entry.status === 'drift');
+  const injects = view.injects.filter((entry) => entry.source.kind === 'reconcile' && (reconcile === undefined || entry.source.key === reconcile.driftId));
+  const inject = injects.at(-1);
+  if (inject === undefined) return null;
+  const status = inject.status === 'failed' ? t('executor.chat.agent.failed')
+    : inject.status === 'delivered' ? t('executor.chat.agent.delivered')
+      : t('executor.chat.agent.processing');
+  const now = view.clock.lastTickAt ?? inject.preparedAt;
+  const seconds = Math.max(0, Math.round((now - inject.preparedAt) / 1_000));
+  const elapsed = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  return (
+    <div className="dsh-invest-executor-session-chat-agent-handoff" data-chat-agent-handoff data-tone={inject.status === 'failed' ? 'bad' : 'info'}>
+      <span className="dsh-invest-executor-session-chat-agent-status">Agent {status}</span>
+      <span>{t('executor.chat.agent.since', { time: formatChatClock(inject.preparedAt, t) })}</span>
+      <span>{t('executor.chat.agent.elapsed', { duration: elapsed })}</span>
+      <span>{t('executor.chat.agent.attempts', { count: injects.length })}</span>
+      {actions.onOpenAgentSession === undefined ? null : (
+        <button type="button" className="dsh-invest-executor-session-chat-agent-open" onClick={() => actions.onOpenAgentSession?.(inject.agentSessionId)}>
+          {t('executor.chat.agent.open')}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function ChatRowView(props: ChatRowViewProps): ReactElement {
   const { row, view, t, mode } = props;
   const dock = useChatDockActions();
@@ -180,6 +209,7 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
             <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
           )}
           {fields.length === 0 ? null : <ChatFields fields={fields} />}
+          <ChatAgentHandoff row={row} view={view} t={t} mode={mode} />
           {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
           {mode !== 'detailed' || row.stages === undefined || row.stages.length < 2 ? null : (
             <div className="dsh-invest-executor-session-chat-stages" data-chat-stages>{row.stages.join(' → ')}</div>
