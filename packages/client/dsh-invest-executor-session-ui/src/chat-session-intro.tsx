@@ -20,8 +20,9 @@ export function ChatSessionIntro({ t, view }: ChatSessionIntroProps): ReactEleme
   /* 启动卡记录会话开始这一刻；当前状态在会话外壳，不随停止/失败改写这条历史。 */
   const badge = t('executor.chat.intro.started');
   return (
-    <div className="dsh-invest-executor-session-chat-intro" data-chat-session-intro>
+    <div className="dsh-invest-executor-session-chat-intro-row" data-chat-session-intro>
       <ChatAvatar role="session" />
+      <div className="dsh-invest-executor-session-chat-intro">
       <div className="dsh-invest-executor-session-chat-intro-main">
         <div className="dsh-invest-executor-session-chat-intro-head">
           <span className="dsh-invest-executor-session-chat-intro-title">{t('executor.chat.intro.title')}</span>
@@ -34,6 +35,7 @@ export function ChatSessionIntro({ t, view }: ChatSessionIntroProps): ReactEleme
           <span>·</span>
           <span>{meta}</span>
         </div>
+      </div>
       </div>
     </div>
   );
