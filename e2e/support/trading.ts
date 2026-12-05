@@ -557,7 +557,7 @@ export async function seedJsonlSession(
         accounts: [{
           accountId: `paper:${strategyId}:binance:spot`,
           accountRef: 'paper:binance:spot',
-          instruments: ['BTCUSDT'],
+          instruments: [],
           executorId: 'paper:binance:spot',
           pluginId: 'binance',
           kind: 'spot',
