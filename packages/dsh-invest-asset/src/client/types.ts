@@ -17,7 +17,7 @@ export type {
   InvestQuotesApi,
   InvestScope,
   InvestWorkbenchServiceLike,
-  QuoteReadRow,
+  QuoteRowInput,
   PortfolioExecutor as AssetExecutorIdentity,
   PortfolioPosition as AssetPosition,
   PortfolioReconciliationRow as AssetReconciliationRow,

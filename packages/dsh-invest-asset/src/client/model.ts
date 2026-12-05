@@ -7,7 +7,7 @@
  * @module dsh-invest-asset/client/model
  */
 
-import type { AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteReadRow } from './types.ts';
+import type { AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteRowInput } from './types.ts';
 
 /** 切片维度。 */
 export type AssetSlice = 'account' | 'strategy';
@@ -307,19 +307,6 @@ export function quoteRowId(venue: string, instrumentId: string): string {
 }
 
 /**
- * 报价键对应的源侧 ticker：去掉场所前缀。
- *
- * 键有两种来源（自带场所 / 这里补的），但都从 `${venue}:` 开始，所以截掉同样的
- * 长度即可；不能按冒号拆，永续的 `BTC/USDT:USDT` 会被拆成 `USDT`。
- * @param id - {@link quoteRowId} 的结果。
- * @param venue - 场所 id。
- * @returns 源侧 ticker。
- */
-function tickerOfQuoteId(id: string, venue: string): string {
-  return id.slice(venue.length + 1);
-}
-
-/**
  * 组合里所有持仓标的的报价行。
  *
  * 键见 {@link quoteRowId}：核心已经补过场所的 id 原样用，只有裸 id 才拼前缀。
@@ -328,8 +315,8 @@ function tickerOfQuoteId(id: string, venue: string): string {
  * @param views - 当前全部组合切片。
  * @returns 去重后的报价行。
  */
-export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteReadRow[] {
-  const rows = new Map<string, QuoteReadRow>();
+export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteRowInput[] {
+  const rows = new Map<string, QuoteRowInput>();
   for (const view of views) {
     const market = view.executor?.marketType;
     for (const position of view.positions) {
@@ -337,10 +324,14 @@ export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteRea
       if (venue === '' || position.qty === 0) continue;
       const id = quoteRowId(venue, position.instrumentId);
       if (rows.has(id)) continue;
+      /*
+       * 不发 `ticker`：宿主在 wire 入口按 `id` 拆一次，`BTC/USDT:USDT` 的结算段
+       * 会原样留下。子插件 value-import 核心的解析器会把核心打进自己的 bundle，
+       * 所以这里只给结构字段。
+       */
       rows.set(id, {
         id,
         venue,
-        ticker: tickerOfQuoteId(id, venue),
         ...(market === undefined ? {} : { market }),
       });
     }
