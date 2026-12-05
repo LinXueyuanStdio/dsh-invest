@@ -133,22 +133,11 @@ function stringsOf(value: unknown): string[] | undefined {
 }
 
 /**
- * 取 `instrumentId` 的 venue 段;没有 venue 段时返回空串。
- *
- * 不 import 核心的解析器：子插件的产物只允许 `import type` 核心（`dsh-invest/client`
- * 除外），运行期 import 会被 build 自检拦下。等动作入参带上结构化标的再删这里。
- */
-function venueOfInstrument(instrumentId: string): string {
-  const colon = instrumentId.indexOf(':');
-  if (colon <= 0) return '';
-  return instrumentId.slice(0, colon).trim().toLowerCase();
-}
-
-/**
  * 按 venue 声明的市场键校验条目。返回第一条不合法的说明,全部合法返回 undefined。
  *
- * 只在能查到 venue 且它声明了市场时才判:provider 缺失时回落到 instrumentId 的
- * venue 段,与取数端选 venue 的顺序一致。
+ * 只在能查到 venue 且它声明了市场时才判。`provider` 缺失时**不**去拆
+ * `instrumentId`（子插件拿不到核心解析器，产物也不该再发明一种拆法）：跳过校
+ * 验，由核心在读取文档时按 venue 补齐结构化字段。
  * @param additions - 待写入的条目。
  * @param marketsOf - venue → 已声明的市场键。
  * @returns 错误说明或 undefined。
@@ -160,7 +149,7 @@ function marketProblemOf(
   for (const addition of additions) {
     const market = addition.market?.trim();
     if (market === undefined || market === '') continue;
-    const venue = (addition.provider?.trim() || venueOfInstrument(String(addition.instrumentId))).toLowerCase();
+    const venue = addition.provider?.trim().toLowerCase() ?? '';
     if (venue === '') continue;
     const markets = marketsOf(venue);
     if (markets === undefined || markets.length === 0) continue;

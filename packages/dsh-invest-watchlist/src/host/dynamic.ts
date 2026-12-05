@@ -533,8 +533,11 @@ export function replaceGroupItems(
 ): WatchlistItem[] {
   const kept = document.items.filter((item) => item.groupId !== groupId);
   const added: WatchlistItem[] = instrumentIds.map((instrumentId, index) => {
-    const colon = instrumentId.indexOf(':');
-    const provider = providerOf?.get(instrumentId) ?? (colon > 0 ? instrumentId.slice(0, colon).trim() : '');
+    /*
+     * 结构只从筛选结果来。没有命中就不写 provider/ticker/market：核心在读取文档时
+     * 会按 instrumentId 补齐（子插件拿不到核心解析器，也不该自己发明一种拆法）。
+     */
+    const provider = providerOf?.get(instrumentId) ?? '';
     const market = marketOf?.get(instrumentId);
     return {
       id: `m-dyn-${now.toString(36)}-${index}`,
