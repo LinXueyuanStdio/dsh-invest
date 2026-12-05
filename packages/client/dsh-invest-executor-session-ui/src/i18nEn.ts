@@ -532,6 +532,7 @@ export const DICT_EN = {
   'executor.chat.turnNav.open': 'In progress',
   'executor.chat.turnNav.closed': 'Completed',
   'executor.chat.turnNav.stopped': 'Stopped',
+  'executor.chat.turnNav.reconcile': 'Reconcile',
   'executor.chat.turnNav.failed': 'Failed',
   'executor.chat.toBottom': 'Back to bottom',
   'executor.chat.announce.turnDone': 'Turn {turn} finished',

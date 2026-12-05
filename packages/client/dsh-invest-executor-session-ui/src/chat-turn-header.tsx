@@ -1,6 +1,6 @@
 import type { ExecutorTurnStatus } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
-import type { ChatRow } from './chat-row-model.ts';
+import type { ChatRow, ChatTurnOutcome } from './chat-row-model.ts';
 import { formatChatClock } from './chat-clock.ts';
 import type { Translate } from './i18n.ts';
 import type { ChatMode } from './state.ts';
@@ -9,7 +9,7 @@ export interface ChatTurnHeaderProps {
   readonly t: Translate;
   readonly row: ChatRow;
   readonly status: ExecutorTurnStatus;
-  readonly outcome?: 'stopped' | 'failed';
+  readonly outcome?: ChatTurnOutcome;
   readonly open: boolean;
   readonly collapsible: boolean;
   readonly mode: ChatMode;
@@ -51,16 +51,17 @@ function clockLabel(time: number, t: Translate): string {
   return /^\d{2}:\d{2}:\d{2}$/.test(label) ? label.slice(0, 5) : label;
 }
 
-function statusLabel(t: Translate, status: ExecutorTurnStatus, outcome?: 'stopped' | 'failed'): string {
+function statusLabel(t: Translate, status: ExecutorTurnStatus, outcome?: ChatTurnOutcome): string {
   if (outcome === 'stopped') return t('executor.chat.turnNav.stopped');
   if (outcome === 'failed') return t('executor.chat.turnNav.failed');
+  if (outcome === 'reconcile') return t('executor.chat.turnNav.reconcile');
   if (status === 'open') return t('executor.chat.turnNav.open');
   if (status === 'error' || status === 'aborted' || status === 'interrupted') return t('executor.chat.turnNav.failed');
   return t('executor.chat.turnNav.closed');
 }
 
-function statusTone(status: ExecutorTurnStatus, outcome?: 'stopped' | 'failed'): 'ok' | 'warn' | 'bad' {
-  if (outcome === 'stopped') return 'warn';
+function statusTone(status: ExecutorTurnStatus, outcome?: ChatTurnOutcome): 'ok' | 'warn' | 'bad' {
+  if (outcome === 'stopped' || outcome === 'reconcile') return 'warn';
   if (outcome === 'failed') return 'bad';
   if (status === 'open') return 'warn';
   if (status === 'error' || status === 'aborted' || status === 'interrupted') return 'bad';
