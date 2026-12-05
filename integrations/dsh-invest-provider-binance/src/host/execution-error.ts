@@ -76,6 +76,7 @@ const PAPER_ERROR_CODES: Readonly<Record<string, ExecutionErrorCode>> = {
   'reduce-only-no-position': 'rejected',
   'reduce-only-wrong-side': 'rejected',
   'reduce-only-exceeds-position': 'rejected',
+  'liquidated': 'rejected',
 };
 
 /**
