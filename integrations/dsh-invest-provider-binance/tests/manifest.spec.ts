@@ -368,6 +368,13 @@ describe('binanceManifests', () => {
     expect(maps['linear-usdt']!.ticker!('ETHUSDT')).toBe('ETHUSDT');
     expect(maps['inverse-btc']!.ticker!('btcusd_perp')).toBe('BTCUSD_PERP');
 
+    // 反方向：湖名录的上游写法要折回目录/图表用的规范标的。
+    expect(maps['spot']!.canonical!('BTCUSDT')).toBe('BTC/USDT');
+    expect(maps['linear-usdt']!.canonical!('BTCUSDT')).toBe('BTC/USDT:USDT');
+    expect(maps['inverse-btc']!.canonical!('BTCUSD_PERP')).toBe('BTC/USD:BTC');
+    expect(maps['spot']!.canonical!(maps['spot']!.ticker!('BTC/USDT'))).toBe('BTC/USDT');
+    expect(maps['linear-usdt']!.canonical!(maps['linear-usdt']!.ticker!('BTC/USDT:USDT'))).toBe('BTC/USDT:USDT');
+
     const created = lake.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
     const drivers = Array.isArray(created) ? created : [created];
     expect(drivers.map((driver) => driver.marketTypes)).toEqual([['spot'], ['linear-usdt'], ['inverse-btc']]);

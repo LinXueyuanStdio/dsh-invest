@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyCatalogError, createCatalogSourceRegistry, catalogStatusOf } from '../../../src/host/catalog/sources.ts';
+import { prepareCatalog } from '../../../src/host/catalog/merge.ts';
 import { isCatalogBlockingError } from '../../../src/shared/invest/catalog.ts';
 import type { CatalogRow } from '../../../src/shared/invest/catalog.ts';
 import type { VenueManifest } from '../../../src/shared/invest/manifest.ts';
@@ -27,7 +28,12 @@ function manifest(): VenueManifest {
       },
       lake: {
         caps: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1, calendars: { spot: ALWAYS_OPEN_CALENDAR } },
-        map: { venue: 'okx', marketType: 'spot' },
+        // 与币安同形：湖名录给上游写法，目录要的是规范标的。
+        map: {
+          venue: 'okx',
+          marketType: 'spot',
+          canonical: (symbol: string) => (symbol.toUpperCase() === 'BTCUSDT' ? 'BTC/USDT' : symbol),
+        },
         create: () => [],
       },
     },
@@ -66,6 +72,40 @@ describe('catalog source registry', () => {
     })).rows) lakeRows.push(...page);
     expect(lakeRows[0]).toMatchObject({
       ticker: 'BTC/USDT', status: 'trading', mintick: 0.01,
+    });
+  });
+
+  it('湖名录的上游写法折回规范 ticker，并与 provider 的行叠出显示名', async () => {
+    const registry = createCatalogSourceRegistry({
+      lakeIndex: async () => [{
+        symbol: 'BTCUSDT', marketType: 'spot', status: 'TRADING', tickSize: 0.01,
+      }],
+    });
+    registry.register({ manifest: manifest(), marketKeys: ['spot'] });
+    const slot = registry.slotFor('ccxt.okx', 'spot')!;
+    const sources = registry.sources(slot.id);
+    const port = { fetchJson: async () => ({ status: 200, body: {} }) };
+
+    const lakeRows: CatalogRow[] = [];
+    for await (const page of (await sources[1]!.read({
+      slot, port, signal: new AbortController().signal, now: 1,
+    })).rows) lakeRows.push(...page);
+    expect(lakeRows[0]).toMatchObject({
+      ticker: 'BTC/USDT', market: 'spot', status: 'trading', mintick: 0.01,
+    });
+
+    const providerRows: CatalogRow[] = [];
+    for await (const page of (await sources[0]!.read({
+      slot, port, signal: new AbortController().signal, now: 1,
+    })).rows) providerRows.push(...page);
+    // 湖名录是主源；规整 ticker 之后，provider 的 description 才叠得上去。
+    const merged = prepareCatalog(slot, [
+      { source: 'lake:ccxt.okx:spot', asOf: 1, rows: lakeRows },
+      { source: 'provider:ccxt.okx:spot', asOf: 1, rows: providerRows },
+    ]);
+    expect(merged.rows).toHaveLength(1);
+    expect(merged.rows[0]).toMatchObject({
+      ticker: 'BTC/USDT', description: 'BTC / USDT', status: 'trading',
     });
   });
 

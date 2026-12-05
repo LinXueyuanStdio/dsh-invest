@@ -2,8 +2,9 @@
  * Binance 的 manifest：一个身份（`binance`，三个市场）+ 保留的测试网。
  *
  * 合并的是**行情面身份**，不是上游:现货、USDⓈ-M、COIN-M 仍是三个不同的 origin，
- * 切面内部按市场分派到原来的 venue/驱动。这样图里只有一条 `binance`；市场由
- * ticker 前缀表达（`linear-usdt:BTCUSDT`），旧 venue 名不再被接受。
+ * 切面内部按市场分派到原来的 venue/驱动。这样图里只有一条 `binance`；市场是
+ * 结构化字段（`marketKey`），ticker 用规范标的（`BTC/USDT` / `BTC/USDT:USDT` /
+ * `BTC/USD:BTC`），旧 venue 名不再被接受。
  *
  * 测试网是独立上游（`testnet.binance.vision`），数据不能与线上混用，所以它保留
  * 自己的 manifest，不并进 `binance`。
@@ -58,6 +59,7 @@ import {
   LINEAR_MARKET,
   SPOT_MARKET,
   binanceCoinmSymbol,
+  canonicalSymbolOf,
   isInverseTicker,
   isPerpTicker,
   isSpotTicker,
@@ -484,9 +486,23 @@ function detailOf(venueId: string): DetailFacet {
   };
 }
 
-/** 湖里的读身份：ticker 大小写归一，线性永续先摘市场键前缀。 */
-function lakeMap(marketType: string, ticker: (ticker: string) => string) {
-  return { venue: 'binance', marketType, ticker };
+/**
+ * 湖里的读身份：ticker 大小写归一，线性永续先摘市场键前缀。
+ *
+ * 两个方向都要给：写入按上游写法（`BTCUSDT`），目录把湖名录折回规范标的时按
+ * `canonical`（`BTC/USDT`）。只给一个方向会让同一只标的在目录里占两行。
+ */
+function lakeMap(
+  marketType: string,
+  market: MarketKey,
+  ticker: (ticker: string) => string,
+) {
+  return {
+    venue: 'binance',
+    marketType,
+    ticker,
+    canonical: (symbol: string) => canonicalSymbolOf(market, symbol) ?? symbol,
+  };
 }
 
 /** 合并湖切面：一个 manifest 三个驱动（spot / linear-usdt / inverse-btc）。 */
@@ -505,9 +521,9 @@ function mergedLake(): LakeFacet {
      * （`backfillOnlyMarkets` 是「只采集不读」的豁免，现在一个都不需要。）
      */
     maps: {
-      [SPOT_MARKET]: lakeMap('spot', (ticker) => upstreamSymbolOf({ symbol: ticker }).toUpperCase()),
-      [LINEAR_MARKET]: lakeMap(LINEAR_MARKET, (ticker) => upstreamSymbolOf({ symbol: ticker }).toUpperCase()),
-      [INVERSE_MARKET]: lakeMap(INVERSE_MARKET, (ticker) => upstreamSymbolOf({ symbol: ticker, contract: { margin: 'inverse' } }).toUpperCase()),
+      [SPOT_MARKET]: lakeMap('spot', SPOT_MARKET, (ticker) => upstreamSymbolOf({ symbol: ticker }).toUpperCase()),
+      [LINEAR_MARKET]: lakeMap(LINEAR_MARKET, LINEAR_MARKET, (ticker) => upstreamSymbolOf({ symbol: ticker }).toUpperCase()),
+      [INVERSE_MARKET]: lakeMap(INVERSE_MARKET, INVERSE_MARKET, (ticker) => upstreamSymbolOf({ symbol: ticker, contract: { margin: 'inverse' } }).toUpperCase()),
     },
     create(port) {
       const http = port.fetchJson as never;
