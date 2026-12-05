@@ -9,6 +9,7 @@ export interface ChatTurnHeaderProps {
   readonly t: Translate;
   readonly row: ChatRow;
   readonly status: ExecutorTurnStatus;
+  readonly outcome?: 'stopped' | 'failed';
   readonly open: boolean;
   readonly collapsible: boolean;
   readonly mode: ChatMode;
@@ -50,13 +51,17 @@ function clockLabel(time: number, t: Translate): string {
   return /^\d{2}:\d{2}:\d{2}$/.test(label) ? label.slice(0, 5) : label;
 }
 
-function statusLabel(t: Translate, status: ExecutorTurnStatus): string {
+function statusLabel(t: Translate, status: ExecutorTurnStatus, outcome?: 'stopped' | 'failed'): string {
+  if (outcome === 'stopped') return t('executor.chat.turnNav.stopped');
+  if (outcome === 'failed') return t('executor.chat.turnNav.failed');
   if (status === 'open') return t('executor.chat.turnNav.open');
   if (status === 'error' || status === 'aborted' || status === 'interrupted') return t('executor.chat.turnNav.failed');
   return t('executor.chat.turnNav.closed');
 }
 
-function statusTone(status: ExecutorTurnStatus): 'ok' | 'warn' | 'bad' {
+function statusTone(status: ExecutorTurnStatus, outcome?: 'stopped' | 'failed'): 'ok' | 'warn' | 'bad' {
+  if (outcome === 'stopped') return 'warn';
+  if (outcome === 'failed') return 'bad';
   if (status === 'open') return 'warn';
   if (status === 'error' || status === 'aborted' || status === 'interrupted') return 'bad';
   return 'ok';
@@ -67,7 +72,7 @@ function statusTone(status: ExecutorTurnStatus): 'ok' | 'warn' | 'bad' {
  * two. It deliberately does not render the turn number — the sequence is the
  * navigator's job, not the row's.
  */
-export function ChatTurnHeader({ t, row, status, open, collapsible, mode, pending, anchorKey, tick = false, onToggle }: ChatTurnHeaderProps): ReactElement {
+export function ChatTurnHeader({ t, row, status, outcome, open, collapsible, mode, pending, anchorKey, tick = false, onToggle }: ChatTurnHeaderProps): ReactElement {
   const duration = status === 'open' ? undefined : durationOf(t, row);
   const start = clockLabel(row.time, t);
   const end = row.turnEndTime === undefined ? undefined : clockLabel(row.turnEndTime, t);
@@ -80,7 +85,7 @@ export function ChatTurnHeader({ t, row, status, open, collapsible, mode, pendin
     : [];
   const meta = (
     <>
-      <span className="dsh-invest-executor-session-chat-turn-state" data-tone={statusTone(status)}>{statusLabel(t, status)}</span>
+      <span className="dsh-invest-executor-session-chat-turn-state" data-tone={statusTone(status, outcome)}>{statusLabel(t, status, outcome)}</span>
       <span className="dsh-invest-executor-session-chat-turn-time">{line}</span>
       {duration === undefined ? null : <span className="dsh-invest-executor-session-chat-turn-duration">{t('executor.chat.turn.duration', { duration })}</span>}
       {badges.map((entry) => (

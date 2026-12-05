@@ -543,6 +543,7 @@ export const DICT_ZH = {
   'executor.chat.turnNav.turn': '第 {turn} 轮',
   'executor.chat.turnNav.open': '进行中',
   'executor.chat.turnNav.closed': '已完成',
+  'executor.chat.turnNav.stopped': '已停止',
   'executor.chat.turnNav.failed': '失败',
   'executor.chat.toBottom': '回到底部',
   'executor.chat.announce.turnDone': '第 {turn} 轮已完成',
