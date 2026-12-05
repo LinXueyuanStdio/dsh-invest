@@ -507,10 +507,7 @@ export interface InfowayCnPaperOptions {
  * @returns `TradingExecutor`。
  */
 export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): TradingExecutor {
-  const crypto = false;
-  const cash = false;
   const quantityStep = 100;
-  const minQty = 100;
 
   /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
   function tickerOfIntent(intent: OrderIntent): string {
