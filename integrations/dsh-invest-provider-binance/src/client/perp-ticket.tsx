@@ -689,7 +689,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </button>
           </div>
 
-          <div className="dsh-invest-binance-perp-chips">
+          <div className="dsh-invest-binance-perp-chips" role="group">
             <span className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.marginMode') ?? '保证金模式'}>
               {marginMode === 'isolated' ? copy.isolated : copy.cross}
             </span>
@@ -702,6 +702,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           </div>
 
           <div className="dsh-invest-binance-perp-select" data-ticket-type={draft.type}>
+            <span className="dsh-invest-binance-perp-type-value" aria-hidden="true">{copy.types[draft.type] ?? draft.type}</span>
             <select
               className="dsh-invest-binance-perp-type-select"
               data-ticket-type-select
