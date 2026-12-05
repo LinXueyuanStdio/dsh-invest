@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { InvestHistoryApi, WatchlistQuote } from 'dsh-invest/client/service';
 import { hydrateSparks, rememberSparks, setWatchlistHistory, stripSpark } from '../../src/client/history.ts';
+import { createWatchlistCache } from '../../src/client/cache.ts';
 
 const AS_OF = Date.UTC(2026, 11, 5, 7, 0);
 
@@ -82,5 +83,23 @@ describe('spark 历史接缝', () => {
     setWatchlistHistory(port);
     rememberSparks([one]);
     expect(port.written).toHaveLength(1);
+  });
+});
+
+
+describe('行情缓存落盘', () => {
+  it('有历史库时 localStorage 不再留 spark', () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); },
+    };
+    const cache = createWatchlistCache({ storage });
+    setWatchlistHistory(fakePort());
+    cache.rememberQuotes('workspace:/w', [quote({ spark: [1, 2, 3], sparkAverage: [1, 1.5, 2] })]);
+    const raw = [...values.values()].join('\n');
+    expect(raw).not.toContain('spark');
+    expect(raw).toContain('tencent:600519');
   });
 });
