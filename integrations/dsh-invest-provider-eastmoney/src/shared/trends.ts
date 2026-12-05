@@ -8,6 +8,8 @@
  * @module dsh-invest-provider-eastmoney/shared/trends
  */
 
+import { parseInstrumentRef } from 'dsh-invest/identity';
+
 /** 一份单标的的分时。 */
 export const SYMBOL_TRENDS_DATASET = 'eastmoney:symbol-trends';
 
@@ -49,15 +51,15 @@ export interface TrendTicker {
 const MARKET_SUFFIX = /\.(ss|sz|sh|hk|us)$/i;
 
 /**
- * `venue:ticker` → ticker。
+ * `venue[:market]:ticker` → ticker。
  *
- * venue 段里有点（`eastmoney.sh.etf`），所以取**最后一个**冒号之后。
+ * venue 段里有点（`eastmoney.sh.etf`），市场段只在它是市场键时才占一段 —— 所以
+ * 交给 `parseInstrumentRef`，不按最后一个冒号切（那样 `a:b:c` 会丢一段）。
  * @param instrumentId - 详情页的标的 id。
  * @returns ticker；空串时为 undefined。
  */
 export function tickerOfInstrument(instrumentId: string): string | undefined {
-  const at = instrumentId.lastIndexOf(':');
-  const ticker = (at === -1 ? instrumentId : instrumentId.slice(at + 1)).trim();
+  const ticker = (parseInstrumentRef(instrumentId)?.ticker ?? instrumentId).trim();
   return ticker === '' ? undefined : ticker;
 }
 
