@@ -21,8 +21,8 @@ const PORTFOLIOS = [
     scope: { kind: 'account', accountId: 'paper-main' } as const,
     asOf: 1,
     positions: [
-      { instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.6 },
-      { instrumentId: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.3 },
+      { instrumentId: 'BTC/USDT', ticker: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.6 },
+      { instrumentId: 'ETH/USDT', ticker: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.3 },
     ],
   },
   {
@@ -31,7 +31,7 @@ const PORTFOLIOS = [
     scope: { kind: 'strategy', strategyId: 'btc-momentum' } as const,
     asOf: 1,
     positions: [
-      { instrumentId: 'binance:spot:BTCUSDT', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
+      { instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
     ],
   },
 ] as const;
@@ -48,7 +48,7 @@ describe('positionItemsOf', () => {
     expect(items.map((item) => item.order)).toEqual([0, 1, 0]);
   });
 
-  it('拆出 provider / 市场键 / ticker（持仓只给 instrumentId）', () => {
+  it('直接用核心投影的 ticker/market，不再拆 instrumentId', () => {
     const items = positionItemsOf(PORTFOLIOS);
     expect(items[2]).toMatchObject({
       provider: 'binance',
@@ -63,7 +63,7 @@ describe('positionItemsOf', () => {
       label: 'Paper',
       scope: { kind: 'account', accountId: 'paper-main' },
       asOf: 1,
-      positions: [{ instrumentId: 'BTC/USDT', venue: 'binance', qty: 1, avgPrice: 1, markPrice: 1, notional: 1, unrealizedPnl: 0, weight: 1 }],
+      positions: [{ instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', qty: 1, avgPrice: 1, markPrice: 1, notional: 1, unrealizedPnl: 0, weight: 1 }],
     }]);
     expect(items[0]).toMatchObject({
       provider: 'binance',
@@ -82,6 +82,8 @@ describe('positionItemsOf', () => {
       positions: [{
         instrumentId: 'binance:spot:BTCUSDT',
         venue: 'binance',
+        ticker: 'BTCUSDT',
+        market: 'spot',
         qty: 1,
         avgPrice: 1,
         markPrice: 1,
@@ -108,6 +110,7 @@ describe('positionItemsOf', () => {
       positions: [{
         instrumentId: 'ANT/USDT:USDT',
         venue: 'binance',
+        ticker: 'ANT/USDT:USDT',
         qty: 0.45,
         avgPrice: 89.96,
         markPrice: 108.5,
@@ -127,7 +130,7 @@ describe('positionItemsOf', () => {
   it('没有 venue 段的持仓 id 不编造 provider（现货账户给的是 BTC/USDT）', () => {
     const items = positionItemsOf(PORTFOLIOS);
     expect(items[0]?.provider).toBeUndefined();
-    expect(items[0]?.ticker).toBeUndefined();
+    expect(items[0]?.ticker).toBe('BTC/USDT');
   });
 
   it('不丢份额为零的持仓:组合里有没有它是账本的事,不是视图的事', () => {

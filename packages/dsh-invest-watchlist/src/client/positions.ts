@@ -86,38 +86,6 @@ export interface PositionsRead {
   refresh(): void;
 }
 
-/** 市场段的判定与 `grouping.ts` 的 `marketOf` 同一条；只用于拆 instrumentId。 */
-const MARKET_SEGMENT = /^(?:spot|margin|perp|linear|inverse|future|option)-|^(?:spot|margin|perp)$/;
-
-/**
- * 从 instrumentId 拆出 provider / 市场键 / ticker。
- *
- * 持仓来自执行器，只给 `venue[:market]:ticker` 这一串；自选行的行情订阅需要
- * `market` 提示，名称格需要 ticker。
- * @param instrumentId - 执行器给的标的 id。
- * @returns 自选行的身份字段；拆不出来时为空对象。
- */
-function identityOf(instrumentId: string): Pick<WatchlistItem, 'provider' | 'market' | 'ticker'> {
-  const segments = instrumentId.split(':');
-  // 现货账户快照给的是 `BTC/USDT`:没有 venue 段，别把整串当 provider。
-  if (segments.length < 2) return {};
-  const provider = segments[0]?.trim() ?? '';
-  if (provider === '') return {};
-  let rest = segments.slice(1);
-  let market: string | undefined;
-  const second = rest[0]?.trim() ?? '';
-  if (second !== '' && MARKET_SEGMENT.test(second)) {
-    market = second;
-    rest = rest.slice(1);
-  }
-  const ticker = rest.join(':').trim();
-  return {
-    provider,
-    ...(market === undefined ? {} : { market }),
-    ...(ticker === '' ? {} : { ticker }),
-  };
-}
-
 /**
  * 把一个持仓折成自选行。
  *
@@ -137,27 +105,23 @@ function itemOf(
   const qualified = venue !== ''
     && position.instrumentId.toLowerCase().startsWith(`${venue.toLowerCase()}:`);
   /*
-   * 组合帧给了场所、id 只是 ticker（Binance 永续 `ANT/USDT:USDT`）时，不能按
-   * `venue:market:ticker` 拆 —— 拆出来会变成 provider `ANT/USDT`、ticker `USDT`。
-   * 行情 id 前缀场所（`binance:ANT/USDT:USDT`），图表/详情仍用原 instrumentId。
-   * id 自己已经带同一场所时保持原写法，不重复加前缀。
+   * 组合帧来自核心，已经带 `ticker`/`market`（`valueBook` 解析一次）。这里不再拆
+   * `instrumentId`：裸 id（Binance 永续 `ANT/USDT:USDT`）按冒号拆会变成
+   * provider `ANT/USDT`、ticker `USDT`。
    */
-  const identity = venue === '' || qualified
-    ? identityOf(position.instrumentId)
-    : {
-      provider: venue,
-      ticker: position.instrumentId,
-      quoteId: `${venue}:${position.instrumentId}`,
-      ...(portfolio.marketType === undefined ? {} : { market: portfolio.marketType }),
-    };
   return {
     id: `positions:${portfolio.id}:${index}`,
     instrumentId: position.instrumentId,
     groupId: portfolio.id,
     order: index,
     addedAt: 0,
-    ...identity,
     ...(venue === '' ? {} : { provider: venue }),
+    ...(position.ticker === undefined ? {} : { ticker: position.ticker }),
+    ...(position.market ?? portfolio.marketType) === undefined
+      ? {}
+      : { market: position.market ?? portfolio.marketType! },
+    // 行情 id 前缀场所；id 自己已经带同一场所时保持原写法，不重复加前缀。
+    ...(venue === '' || qualified ? {} : { quoteId: `${venue}:${position.instrumentId}` }),
   };
 }
 

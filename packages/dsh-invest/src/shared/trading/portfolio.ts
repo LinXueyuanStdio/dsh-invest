@@ -15,6 +15,7 @@
  * @module dsh-invest/shared/trading/portfolio
  */
 
+import { parseInstrumentRef } from '../invest/identity.ts';
 import type { ExecutionMode, HoldingView } from './types.ts';
 
 /** 切片维度。 */
@@ -27,6 +28,14 @@ export interface PortfolioPosition {
   readonly instrumentId: string;
   /** 场所 id（执行器给的）；持仓的报价/图表靠它，不要求 id 里带。 */
   readonly venue?: string;
+  /**
+   * 源侧 ticker（不含 venue/市场段）。核心投影时总会填；旧帧/测试夹具可缺省。
+   *
+   * 子插件（自选、资产页）不能 value-import 核心的解析器，结构只能由这里带出去。
+   */
+  readonly ticker?: string;
+  /** 规范市场键；`instrumentId` 里带了市场段时由核心填。 */
+  readonly market?: string;
   /** 有符号：负数是空头。 */
   readonly qty: number;
   /** 有符号成本；空头为负。 */
@@ -153,6 +162,21 @@ export function bookFromFills(fills: readonly PortfolioFill[]): { readonly book:
   return { book, realizedPnl };
 }
 
+/**
+ * 标的一行 → 组合行里要带出去的 identity 字段。
+ *
+ * 解析只在这里发生一次（核心拥有语法）；下游拿到 ticker/market 就不再拆串。
+ * @param instrumentId - 账本键。
+ * @returns ticker 与（可选的）市场键。
+ */
+function identityOfPosition(instrumentId: string): { readonly ticker: string; readonly market?: string } {
+  const parts = parseInstrumentRef(instrumentId);
+  return {
+    ticker: parts?.ticker ?? instrumentId,
+    ...(parts?.market === undefined ? {} : { market: parts.market }),
+  };
+}
+
 /** 把账本按给定的 mark 价格标成组合行。 */
 export function valueBook(
   book: ReadonlyMap<string, BookPosition>,
@@ -166,6 +190,7 @@ export function valueBook(
     unrealizedPnl += unrealized;
     positions.push({
       instrumentId,
+      ...identityOfPosition(instrumentId),
       qty: position.qty,
       avgPrice: position.avgPrice,
       markPrice,
@@ -221,6 +246,7 @@ export function buildAccountPortfolio(input: {
       const notional = position.qty < 0 ? -Math.abs(position.notional) : Math.abs(position.notional);
       return {
         instrumentId: position.instrumentId,
+        ...identityOfPosition(position.instrumentId),
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: position.markPrice,

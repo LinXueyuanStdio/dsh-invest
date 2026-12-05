@@ -81,7 +81,8 @@ describe('buildAllocatedPortfolio', () => {
     expect(view.scope).toEqual({ kind: 'strategy', strategyId: 's1' });
     // 只拿自己那 60%：数量 6，未实现 (110-100)*6 = 60。
     expect(view.positions).toEqual([{
-      instrumentId: 'BTC/USDT', qty: 6, avgPrice: 100, markPrice: 110, notional: 660, unrealizedPnl: 60, weight: 1,
+      instrumentId: 'BTC/USDT',
+      ticker: 'BTC/USDT', qty: 6, avgPrice: 100, markPrice: 110, notional: 660, unrealizedPnl: 60, weight: 1,
     }]);
     expect(view.exposure).toEqual({ net: 660, gross: 660 });
     expect(view.unrealizedPnl).toBe(60);
