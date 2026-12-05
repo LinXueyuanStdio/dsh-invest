@@ -5,7 +5,7 @@
  * 请求了几次、请求了哪些 id,不是渲染细节。
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import {
   categoryMarkOf,
@@ -223,3 +223,63 @@ describe('SymbolSearchPanel 的索引刷新', () => {
     view.unmount();
   }, 20_000);
 });
+
+describe('SymbolSearchPanel 的跨搜索多选', () => {
+  it('分两次搜到的标的都在确认时交回', async () => {
+    const row = (ticker: string): SymbolCatalogRow => ({
+      venue: 'multi', ticker, market: 'spot', base: ticker, quote: 'USDT', name: ticker,
+    });
+    const onConfirm = vi.fn();
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={{
+          async sources() {
+            return [{
+              id: 'multi', label: { zh: '多选源', en: 'Multi' }, assetClass: 'crypto', order: 0,
+              venue: { capabilities: { enumerate: true } },
+            }];
+          },
+          async catalogStatus() { return { ok: true, index: { available: true, rows: 2 } }; },
+          async catalogSearch(q, limit) {
+            const rows = q === 'AAA' ? [row('AAA')] : q === 'BBB' ? [row('BBB')] : [row('AAA'), row('BBB')];
+            return { ok: true, q, rows: rows.slice(0, limit ?? 500), total: rows.length, limit: limit ?? 500 };
+          },
+          async catalogWarm() {
+            return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
+          },
+        }}
+        mode="dialog"
+        selection="multiple"
+        loadQuotes={async () => new Map()}
+        onConfirm={onConfirm}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+
+    const input = view.query('[data-testid="batch-input"]') as HTMLInputElement;
+    const type = async (text: string): Promise<void> => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      await act(async () => {
+        setter?.call(input, text);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await settle(500);
+    };
+
+    await type('AAA');
+    (view.query('input[aria-label="AAA"]') as HTMLInputElement).click();
+    await type('BBB');
+    (view.query('input[aria-label="BBB"]') as HTMLInputElement).click();
+    await act(async () => {
+      (view.query('[data-testid="batch-submit"]') as HTMLButtonElement).click();
+    });
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    const entries = onConfirm.mock.calls[0]![1] as readonly { ticker: string }[];
+    expect(entries.map((entry) => entry.ticker).sort()).toEqual(['AAA', 'BBB']);
+    view.unmount();
+  });
+});
+
