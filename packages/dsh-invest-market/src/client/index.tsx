@@ -276,7 +276,7 @@ export function apply(ctx: ClientCtx): void {
           detailDisposers.push(detail.slots.registerTabFilter({
             id: 'market:index-core-hide',
             templates: ['index'],
-            when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined,
+            when: (ctx) => indexCodeOfInstrument(ctx.target) !== undefined,
             hide: (tab) => tab.source === 'core',
           }));
         }

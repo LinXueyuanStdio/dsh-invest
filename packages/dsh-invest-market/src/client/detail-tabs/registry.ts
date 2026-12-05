@@ -36,7 +36,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.relatedEtfs',
     templates: ['index'],
     order: 25,
-    when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => indexCodeOfInstrument(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(RelatedEtfsTab, { ctx, deps }),
   },
   {
@@ -44,7 +44,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.options',
     templates: ['etf', 'market:etf'],
     order: 110,
-    when: (ctx) => optionUnderlyingOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => optionUnderlyingOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(OptionsTab, { ctx, deps }),
   },
   {
@@ -68,7 +68,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.fundamentals',
     templates: ['stock'],
     order: 22,
-    when: (ctx) => lixingerCompanyOf(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => lixingerCompanyOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(FundamentalsTab, { ctx, deps }),
   },
   {
@@ -76,7 +76,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.valuation',
     templates: ['index'],
     order: 20,
-    when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => indexCodeOfInstrument(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(IndexValuationTab, { ctx, deps }),
   },
   {
@@ -137,8 +137,8 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     titleKey: 'detail.constituents',
     templates: ['index', 'market:board'],
     order: 15,
-    when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined
-      || boardCodeOfInstrument(ctx.target.instrumentId) !== undefined,
+    when: (ctx) => indexCodeOfInstrument(ctx.target) !== undefined
+      || boardCodeOfInstrument(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(ConstituentsTab, { ctx, deps }),
   },
 ];

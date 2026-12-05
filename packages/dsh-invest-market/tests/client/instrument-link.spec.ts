@@ -10,6 +10,9 @@ import {
   aShareParamsOf,
   etfInstrumentOf,
   futuresInstrumentOf,
+  indexCodeOfInstrument,
+  lixingerCompanyOf,
+  optionUnderlyingOf,
   worldIndexIdOf,
   worldIndexTargetOf,
 } from '../../src/client/instrument-link.ts';
@@ -52,6 +55,21 @@ describe('worldIndexIdOf', () => {
     expect(worldIndexIdOf('sina:hk:00700')).toBeUndefined();
     expect(worldIndexIdOf('eastmoney.index:000001')).toBeUndefined();
     expect(worldIndexIdOf('tencent.index.world:jpN225')).toBeUndefined();
+  });
+});
+
+describe('结构化 target 的详情 helper', () => {
+  it('指数/板块/理杏仁/期权只读 target 字段', () => {
+    expect(indexCodeOfInstrument({ instrumentId: 'eastmoney.index:000001', venue: 'eastmoney.index', ticker: '000001' })).toBe('000001');
+    expect(indexCodeOfInstrument({ instrumentId: 'tencent:sh000001', venue: 'tencent', ticker: 'sh000001' })).toBe('000001');
+    expect(lixingerCompanyOf({ instrumentId: 'fmp:stock:AAPL', venue: 'fmp', ticker: 'AAPL', market: 'stock' }))
+      .toEqual({ market: 'us', ticker: 'AAPL' });
+    expect(optionUnderlyingOf({ ticker: '510050' })).toBe('510050');
+  });
+
+  it('缺结构化字段时不从 instrumentId 再拆', () => {
+    expect(indexCodeOfInstrument({ instrumentId: 'eastmoney.index:000001' })).toBeUndefined();
+    expect(lixingerCompanyOf({ instrumentId: 'fmp:stock:AAPL' })).toBeUndefined();
   });
 });
 
