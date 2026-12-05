@@ -9,7 +9,6 @@
  */
 
 import type { BarRange, DataProvider, OHLCV } from '@luxalgo/vela';
-import { splitTickerMarket } from '../shared/invest/identity.ts';
 import { createHostProvider } from './chart/host-provider.ts';
 import { clientChartProviderOf } from './chart/provider-registry.ts';
 import { barsHistory } from './history/bars-store.ts';
@@ -70,13 +69,9 @@ export async function loadDetailBars(
   const venue = query.venue.trim();
   const rawTicker = query.ticker.trim();
   if (venue === '' || rawTicker === '') throw new Error(`无法解析标的:${venue}:${rawTicker}`);
-  const bare = query.market === undefined
-    ? rawTicker
-    : splitTickerMarket(rawTicker, [query.market]).ticker;
-  const ticker = query.market === undefined ? bare : `${query.market}:${bare}`;
   const identity = {
     venue,
-    ticker,
+    ticker: rawTicker,
     timeframe,
     ...(range.session === undefined ? {} : { session: range.session }),
   };
@@ -87,8 +82,18 @@ export async function loadDetailBars(
     timer = setTimeout(() => { reject(new Error('K 线读取超时。')); }, BARS_TIMEOUT_MS);
   });
   try {
+    const provider = detailProviderOf(venue);
+    /*
+     * 市场轴走 provider 的结构化事实端口，不再编码进 ticker。直连插件没有这个
+     * 端口时，它自己的 getBars 就用裸 ticker；宿主 provider 靠 facts 认市场。
+     */
+    (provider as DataProvider & { noteSymbolFacts?: (ticker: string, facts: { ticker: string; market?: string }) => void })
+      .noteSymbolFacts?.(
+        rawTicker,
+        query.market === undefined ? { ticker: rawTicker } : { ticker: rawTicker, market: query.market },
+      );
     const bars = await Promise.race([
-      detailProviderOf(venue).getBars(ticker, timeframe, range),
+      provider.getBars(rawTicker, timeframe, range),
       timeout,
     ]);
     if (bars.length > 0) {
