@@ -282,3 +282,27 @@ grep -rn "parseInstrumentRef\|splitTickerMarket\|marketOfKey\|parseExecutorId" \
    只在打开旧库时跑一次，读侧对还没回填的行仍要能读；这是「读时迁移」的合法遗留，
    回填完成后可删。
 3. 子插件 3 处回退（见上，需先做核心投影）。
+
+### 第四轮进展
+
+| 切片 | 内容 | 提交 |
+|---|---|---|
+| 东财数据集认外部 venue | `secidOfStock` 用 `venueOfCode` 补交易所轴：`tencent:600519` / `sse:510050` 可直接当参数（`dc42c...` → `3613a214`） | `3613a2142` |
+| market 详情 tab | 删掉 `eastmoneyStockOf` 这张跨 venue 映射表，换成 `aShareParamsOf`（只回答「是不是 A 股」、原样透传 venue/ticker）；板块/研报/股东/资金流四个 tab 与 registry 可见性都改用结构化 target | `3613a2142` |
+| ETF 持仓来源 | `etfHoldingsOf` 只挑数据源（东财/ FMP），不再拼 `eastmoney.*.etf` | `3613a2142` |
+| 组合持仓 | `PortfolioPosition` 增加 `ticker`/`market`，`valueBook` 与账户切面投影时解析一次；自选持仓行删掉 `MARKET_SEGMENT` 词表与 `identityOf` | `9b37286eb` |
+| 子插件清空 | 自选动作与动态分组不再拆 `instrumentId`；门禁**白名单清空并删掉这个概念** | `b45a2a27a` |
+
+产物验证：`dsh-invest-market` / `-watchlist` / `-asset` 的 `build` 自检通过（子插件
+不能运行期 import 核心这条约束仍然成立，结构全靠核心投影）。
+
+仍待处理：
+
+1. **目录 `listings`（最后一块）**：`home` 的 `aShareInstrumentOf(code, market)` 与
+   `cryptoInstrumentOf(symbol)` 仍在「代码/符号 → 某 venue 的 id」。
+   - `cryptoInstrumentOf` 是真正的跨源映射（CoinGecko 符号 → 币安 USDT 对），
+     CoinGecko 不知道币安的交易对；要么由目录给出 listings，要么接受「可能未覆盖」。
+   - `aShareInstrumentOf` 优先用行上的 `market`，缺省按代码段推。
+   两条都要求「同一实体的各市场代码」这份数据，属于目录侧的 `Instrument.listings`。
+2. 湖：`seriesId`（5 段）与 `instrumentKeyOf`（3 段）两套冒号身份；`parseSeriesId`
+   兜底保留（`backfillSeriesIdentity` 只在打开旧库时跑一次）。
