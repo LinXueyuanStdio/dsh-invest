@@ -26,6 +26,8 @@
 
 ```bash
 DSH_E2E_PATH=e2e/performance pnpm run e2e:run
+# 只看数据源元数据的两条读路径
+DSH_E2E_PATH=e2e/performance/04-sources-read-budget.spec.ts pnpm run e2e:run
 ```
 
 改了 `src/` 要先构建（`pnpm run e2e` 或 `pnpm run build:all`），否则测的是旧 `lib/`。
@@ -48,6 +50,7 @@ DSH_E2E_PATH=e2e/performance pnpm run e2e:run
 | `01-invest-tab-budget.spec.ts` | 启动 → 拉开右侧栏 → 点「投资」→ 等数据到齐 | tab 正文根可见；账单 JSON 写出 | `invest-tab-open.png` |
 | `02-watchlist-quotes-budget.spec.ts` | 5000 行自选 → 空增量帧 → 价格帧 → 连续滚动 → 切到图表再切回 | 报价订阅只覆盖可见窗口（按 100 行块对齐）、滚完不泄漏、隐藏即退订；账单 JSON 写出 | `watchlist-5k.png` |
 | `03-hidden-page-push-budget.spec.ts` | 自选 5 只 Binance 标的 → 静置 → 切到图表 → 切回 | 可见期有 quotes 推帧、隐藏期 0 帧、恢复期恢复；`mux.sockets === 1` | `hidden-page-push.png` |
+| `04-sources-read-budget.spec.ts` | 不打开 tab；在真实页面上下文里交替冷读 `/sources` 与 `/sources/:id`，再在 4G + CPU 4x 下重复 | 两条都 200；整表 > 1 行、单条恰 1 行且命中 `tencent`；整表文本 ≥ 10× 单条；账单 JSON 写出 | — |
 
 ## 共用采集面
 
@@ -57,3 +60,5 @@ DSH_E2E_PATH=e2e/performance pnpm run e2e:run
 
 `02` 用 mux 替身把「表格收到一帧之后做什么」隔离出来；`03` 走真实宿主与真实
 mux，用 `/health.mux.pushedByKind.quotes` 的累计值判定隐藏页是否真的停推。
+`04` 不碰 UI：只借页面上下文打两条只读路由，所以不受图表缓存与 WS 订阅干扰；
+它回答的是「详情/详情 K 线为一个 venue 拉整表」与「只读一条」的差距。
