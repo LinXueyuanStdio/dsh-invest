@@ -29,7 +29,7 @@ import type {
 import {
   symbolTrendParams,
   SYMBOL_TRENDS_DATASET,
-  tickerOfInstrument,
+  tickerOfTarget,
   trendTickerOf,
   type SymbolTrendPayload,
   type TrendMarket,
@@ -359,7 +359,7 @@ function placeholder(
 export function IntradayTab(props: { readonly ctx: DetailContext; readonly data: InvestDataApi }): ReactElement {
   const { ctx, data } = props;
   const t = translator(ctx.locale);
-  const raw = tickerOfInstrument(ctx.target.instrumentId) ?? '';
+  const raw = tickerOfTarget(ctx.target) ?? '';
   const { state, retry } = useTrend(data, raw, ctx.visible);
 
   if (state.status !== 'ready') return placeholder(t, state, retry);
@@ -423,7 +423,7 @@ export function registerIntradayTab(detail: InstrumentDetailFace, data: InvestDa
     order: 5,
     templates: ['stock', 'etf', 'market:etf'],
     when: (ctx) => {
-      const ticker = tickerOfInstrument(ctx.target.instrumentId);
+      const ticker = tickerOfTarget(ctx.target);
       return ticker !== undefined && trendTickerOf(ticker) !== undefined;
     },
     render: (ctx) => <IntradayTab ctx={ctx} data={data} />,

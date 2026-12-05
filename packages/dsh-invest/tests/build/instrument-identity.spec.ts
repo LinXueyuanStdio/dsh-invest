@@ -38,6 +38,14 @@ function scan(): Entry[] {
 
 const baseline = JSON.parse(readFileSync(BASELINE, 'utf8')) as Entry[];
 
+/** 跑一次 parser 扫描：白名单外的规范解析器调用。 */
+function scanParsers(): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--parsers'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
 describe('标的身份解析', () => {
   test('没有 baseline 之外的新增解析', () => {
     const known = new Set(baseline.map(keyOf));
@@ -49,5 +57,10 @@ describe('标的身份解析', () => {
     const current = new Set(scan().map(keyOf));
     const stale = baseline.filter((entry) => !current.has(keyOf(entry)));
     expect(stale, stale.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+
+  test('规范解析器只在边界文件里调用', () => {
+    const offenders = scanParsers();
+    expect(offenders, offenders.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
   });
 });

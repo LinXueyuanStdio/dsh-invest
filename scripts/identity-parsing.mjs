@@ -39,6 +39,53 @@ const INTEGRATION_OP = /\b(?:instrumentId|instrument)\s*\.\s*(?:indexOf|lastInde
 /** 核心/子插件/Vela 边界：再加上常见串变量名。 */
 const CORE_OP = /\b(?:instrumentId|instrument|symbol|ticker|code|raw|text)\s*\.\s*(?:indexOf|lastIndexOf|split)\(\s*['"]:[^'"]*['"]\s*\)/;
 
+/** 规范解析器的调用；只有边界文件允许。 */
+const PARSER_CALL = /\b(?:parseInstrumentRef|parseInstrument)\s*\(/;
+
+/** 允许调用规范解析器的边界文件；每条都要能说出为什么。 */
+export const PARSER_BOUNDARY = new Set([
+  // ── 核心：HTTP / 动作 / 旧串入口（外部输入的第一道门）──
+  'packages/dsh-invest/src/host/invest/routes.ts',           // HTTP 查询串入口
+  'packages/dsh-invest/src/host/invest/directory.ts',        // 旧串入口（结构化重载已存在）
+  'packages/dsh-invest/src/host/invest/router.ts',           // 旧串入口（quote/coverage 已有结构分支）
+  'packages/dsh-invest/src/host/charts/actions.ts',          // agent 动作入参
+  'packages/dsh-invest/src/host/catalog/routes.ts',          // HTTP 查询
+  'packages/dsh-invest/src/host/trading/routes.ts',          // HTTP /instrument
+  'packages/dsh-invest/src/host/trading/executor-adapter.ts', // 下单意图归一
+  'packages/dsh-invest/src/shared/invest/quote.ts',          // 报价 wire 行归一化
+  'packages/dsh-invest/src/shared/invest/identity.ts',       // 唯一语法实现
+  // ── 核心：旧持久化/旧帧的读时迁移 ──
+  'packages/dsh-invest/src/host/watchlist/shape.ts',         // 旧自选文档读时迁移
+  'packages/dsh-invest/src/shared/trading/portfolio.ts',     // 旧账本键
+  'packages/dsh-invest/src/shared/trading/types.ts',         // 旧帧的标的比较键
+  // ── 客户端：Vela 只回传字符串 ──
+  'packages/dsh-invest/src/client/chart/extensions.ts',      // 自选读时迁移 + Vela 回调
+  'packages/dsh-invest/src/client/chart/vela-controller.ts', // Vela 缓存/换标的
+  'packages/dsh-invest/src/client/chart/host-provider.ts',   // Vela 入口
+  'packages/dsh-invest/src/client/chart/venue-market.ts',    // 市场前缀唯一收口
+  'packages/dsh-invest/src/client/chart/prediction.ts',      // Vela 预测面板
+  'packages/dsh-invest/src/client/chart/prediction-view.ts', // Vela 预测面板
+  'packages/dsh-invest/src/client/chart/prediction-panel.ts', // Vela 预测面板
+  'packages/dsh-invest/src/client/chart/candle-overlay.ts',  // Vela 叠加
+  'packages/dsh-invest/src/client/chart/order-chart-model.ts', // Vela 交易图
+  'packages/dsh-invest/src/client/components/chart-page.tsx', // 图表文档里的派生串
+  'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', // 详情图换标的入口
+  // ── 客户端：旧 target / 外部入参的兜底 ──
+  'packages/dsh-invest/src/client/invest/service.ts',        // openInstrument 的外部入参
+  'packages/dsh-invest/src/client/detail-model.ts',          // 旧 detail target 兜底
+  'packages/dsh-invest/src/client/instrument/book-body.tsx', // base/quote 契约缺口（调研 §D4）
+  // ── provider：旧 OrderIntent 事件、详情入参的兜底 ──
+  'integrations/dsh-invest-provider-binance/src/host/intent-instrument.ts', // 旧 OrderIntent 事件
+  'integrations/dsh-invest-provider-eastmoney/src/host/eastmoney-paper.ts', // 旧 OrderIntent 事件
+  'integrations/dsh-invest-provider-eastmoney/src/shared/trends.ts',        // 详情 target 的串兜底
+  'integrations/dsh-invest-provider-fmp/src/host/fmp-paper.ts',             // 旧 OrderIntent 事件
+  'integrations/dsh-invest-provider-infoway/src/host/paper.ts',             // 旧 OrderIntent 事件
+  'integrations/dsh-invest-provider-polymarket/src/host/paper.ts',          // 旧 OrderIntent 事件
+  'integrations/dsh-invest-provider-sse/src/host/sse-paper.ts',             // 旧 OrderIntent 事件
+  'integrations/dsh-invest-provider-szse/src/host/szse-paper.ts',           // 旧 OrderIntent 事件
+  'integrations/dsh-invest-provider-tencent-finance/src/host/tencent-paper.ts', // 旧 OrderIntent 事件
+]);
+
 /**
  * 收集一个目录下的源码。
  * @param {string} directory - 绝对目录。
@@ -72,6 +119,27 @@ async function sourcesOf(directory) {
  */
 function isOffender(relativePath, line) {
   return (relativePath.startsWith('integrations/') ? INTEGRATION_OP : CORE_OP).test(line);
+}
+
+/**
+ * 规范解析器在非边界文件里的调用。
+ * @returns {Promise<Array<{ file: string, line: number, text: string }>>} 违规项。
+ */
+export async function scanParsers() {
+  const offenders = [];
+  for (const root of ['packages', 'integrations', 'apps']) {
+    for (const file of await sourcesOf(join(ROOT, root))) {
+      const relativePath = relative(ROOT, file).split('\\').join('/');
+      if (PARSER_BOUNDARY.has(relativePath)) continue;
+      const source = await readFile(file, 'utf8');
+      for (const [index, line] of source.split('\n').entries()) {
+        if (!PARSER_CALL.test(line)) continue;
+        if (/^\s*(?:import|export\s+function|function)/.test(line)) continue;
+        offenders.push({ file: relativePath, line: index + 1, text: line.trim() });
+      }
+    }
+  }
+  return offenders;
 }
 
 /**
@@ -145,6 +213,10 @@ async function main() {
     process.stdout.write(`${JSON.stringify(offenders)}\n`);
     return;
   }
+  if (args.has('--parsers')) {
+    process.stdout.write(`${JSON.stringify(await scanParsers())}\n`);
+    return;
+  }
   const baseline = await baselineOf();
   const added = addedOffenders(offenders, baseline);
   const stale = staleBaseline(offenders, baseline);
@@ -154,6 +226,13 @@ async function main() {
   if (added.length > 0) {
     process.stderr.write(`identity-parsing: ${added.length} 条新增解析\n`);
     for (const entry of added) process.stderr.write(`  ${entry.file}:${entry.line}: ${entry.text}\n`);
+    process.exitCode = 1;
+  }
+
+  const parsers = await scanParsers();
+  if (parsers.length > 0) {
+    process.stderr.write(`identity-parsing: ${parsers.length} 条规范解析器调用不在边界白名单\n`);
+    for (const entry of parsers) process.stderr.write(`  ${entry.file}:${entry.line}: ${entry.text}\n`);
     process.exitCode = 1;
   }
 }

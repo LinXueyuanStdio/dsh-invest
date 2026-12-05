@@ -106,7 +106,7 @@ export async function writeJsonAtomic(path: string, value: unknown): Promise<voi
 }
 
 /** 解析一份 `instrument.json`；坏文件按没有处理。 */
-function parseInstrument(raw: string | undefined): InstrumentFile | undefined {
+function parseInstrumentFile(raw: string | undefined): InstrumentFile | undefined {
   if (raw === undefined) return undefined;
   try {
     return instrumentFileOf(JSON.parse(raw));
@@ -129,13 +129,13 @@ export async function readInstrument(
   cache: Pick<LakeCache, 'findInstrument'> | undefined,
   key: SeriesKey,
 ): Promise<InstrumentFile | undefined> {
-  const direct = parseInstrument(await readFile(instrumentPath(root, key), 'utf8').catch(() => undefined));
+  const direct = parseInstrumentFile(await readFile(instrumentPath(root, key), 'utf8').catch(() => undefined));
   if (direct !== undefined) return direct;
   if (cache === undefined) return undefined;
 
   const match = cache.findInstrument(key.venue, key.symbol, key.marketType);
   if (match === undefined || match.marketType === key.marketType) return undefined;
-  return parseInstrument(await readFile(instrumentPath(root, { ...key, marketType: match.marketType }), 'utf8')
+  return parseInstrumentFile(await readFile(instrumentPath(root, { ...key, marketType: match.marketType }), 'utf8')
     .catch(() => undefined));
 }
 
