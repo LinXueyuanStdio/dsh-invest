@@ -141,20 +141,33 @@ async function openManagerOnce(page: Page): Promise<Locator> {
  */
 async function loadAllExecutorRows(page: Page, manager: Locator): Promise<void> {
   const rows = manager.locator('tr.dsh-invest-simulator-row[data-executor]');
-  for (let pageIndex = 0; pageIndex < 12; pageIndex += 1) {
+  for (let pageIndex = 0; pageIndex < 16; pageIndex += 1) {
     const more = manager.getByTestId('simulator-more');
     if (!(await more.isVisible().catch(() => false))) return;
     const before = await rows.count();
-    await more.scrollIntoViewIfNeeded().catch(() => {});
     // 上一页还在读时按钮是 disabled 的，这时点了不会发请求。
-    await expect(more).toBeEnabled({ timeout: 20_000 }).catch(() => {});
-    if (await more.isVisible().catch(() => false)) await more.click({ timeout: 5_000 }).catch(() => {});
-    try {
-      await expect.poll(async () => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before);
-    } catch {
-      return;
-    }
+    const consume = async (): Promise<boolean> => {
+      await more.scrollIntoViewIfNeeded().catch(() => {});
+      await expect(more).toBeEnabled({ timeout: 20_000 }).catch(() => {});
+      if (await more.isVisible().catch(() => false)) await more.click({ timeout: 5_000 }).catch(() => {});
+      return expect.poll(async () => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before)
+        .then(() => true).catch(() => false);
+    };
+    // 一次点击可能落在 loading 窗口里；再试一次仍不涨才收手。
+    if (!(await consume()) && !(await consume())) return;
   }
+}
+
+/**
+ * 管理页偶发首读失败（宿主冷启动时 `/executors` 那页没回来，页面停在只有安装行），
+ * 重载一次重新进管理页。执行器行是台账入口，缺行会让整条故事假失败。
+ */
+export async function ensureExecutorRow(page: Page, manager: Locator, installation: string): Promise<Locator> {
+  const row = manager.locator(`tr.dsh-invest-simulator-row[data-installation="${installation}"]`).first();
+  if (await row.isVisible().catch(() => false)) return manager;
+  await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+  await page.waitForTimeout(2_000);
+  return openManager(page);
 }
 
 /** 管理页上全部执行器行（去重前；`installation` 是 `venue:marketType`）。 */
