@@ -63,9 +63,14 @@ export const CHAT_CASES: readonly ChatCase[] = [
 export function renderCaseDocument(testCase: ChatCase): string {
   const t = translatorFor('zh');
   const conversation = createConversationController(testCase.view.activity ?? [], testCase.view.turns ?? []).snapshot();
+  const activity = testCase.view.activity ?? [];
+  const chatHistory = {
+    activity, firstSeq: 1, hasMore: false, totalEvents: activity.length, loadedEvents: activity.length,
+    status: 'idle' as const, loadOlder: async () => {}, loadThrough: async () => {}, consumeOlder: () => false, retry: async () => {},
+  };
   const rendered = renderToStaticMarkup(createElement('div', {
     className: 'dsh-invest-executor-session',
     style: { width: 760, height: 760, overflow: 'hidden', background: 'var(--ex-bg)', padding: 12 },
-  }, createElement(ChatView, { view: testCase.view, mode: 'detailed', onMode: () => {}, t, conversation, onFocusApproval: () => {} })));
+  }, createElement(ChatView, { view: testCase.view, mode: 'detailed', onMode: () => {}, t, conversation, chatHistory, onFocusApproval: () => {} })));
   return `<!doctype html><html lang="zh" data-theme="light"><head><meta charset="utf-8"><style>:root{--dsw-alias-bg-base:#e9eef5;--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#f3f7fb;--dsw-alias-bg-layer-3:#e8eff7;--dsw-alias-border-l2:#e1e9f2;--dsw-alias-border-l3:#cbd8e6;--dsw-alias-label-primary:#0f1720;--dsw-alias-label-secondary:#526274;--dsw-alias-label-tertiary:#7c8b9c;--dsw-alias-state-success-primary:#4dcd5e;--dsw-alias-state-error-primary:#e5534b;--dsw-alias-state-warn-primary:#e8a33a;--dsw-alias-state-business-primary:#3390ec;}${SESSION_UI_CSS}\nhtml,body{margin:0;background:#e9eef5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}</style></head><body>${rendered}</body></html>`;
 }

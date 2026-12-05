@@ -206,11 +206,22 @@ function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessio
       ...base, kind: 'system', title: t('executor.chat.session.recovered'), event: t('executor.chat.event.status'), tone: 'info',
       body: t('executor.chat.session.recoveredBody', { gap: scalar(data['gapMs']) || '0' }),
     };
-    case 'session/stopped': return {
-      ...base, kind: 'system', title: t('executor.chat.session.stopped'), event: t('executor.chat.event.status'), tone: 'muted',
-      ...(reasonText(t, data['reason']) === '' ? {} : { body: reasonText(t, data['reason']) }),
-    };
-    case 'session/failed': return { ...base, kind: 'system', title: t('executor.chat.session.failed'), event: t('executor.chat.event.status'), tone: 'bad', body: t('executor.chat.session.failedBody') };
+    case 'session/stopped': {
+      const cycle = text(data['cycleId']) || scalar(data['turn']);
+      return {
+        ...base, kind: 'system', title: t('executor.chat.session.stopped'), event: t('executor.chat.event.status'), tone: 'muted',
+        ...(cycle === '' ? {} : { turnKey: cycle }),
+        ...(reasonText(t, data['reason']) === '' ? {} : { body: reasonText(t, data['reason']) }),
+      };
+    }
+    case 'session/failed': {
+      const cycle = text(data['cycleId']) || scalar(data['turn']);
+      return {
+        ...base, kind: 'system', title: t('executor.chat.session.failed'), event: t('executor.chat.event.status'), tone: 'bad',
+        body: t('executor.chat.session.failedBody'),
+        ...(cycle === '' ? {} : { turnKey: cycle }),
+      };
+    }
     default: return { ...base, kind: 'system', title: t('executor.chat.session.updated'), event: t('executor.chat.event.status'), priority: 'low' };
   }
 }
@@ -678,25 +689,6 @@ export function buildChatRows(
     return mergeTurnRows(mergeOrderRows(rows));
   }
   const rows: ChatRow[] = [];
-  const statusKey = view.status === 'running' ? 'executor.chat.status.running'
-    : view.status === 'stopped' ? 'executor.chat.status.stopped'
-      : view.status === 'failed' ? 'executor.chat.status.failed'
-        : 'executor.chat.status.created';
-  /*
-   * 还没有第一次 tick 时 `lastTickAt` 是 null/0。直接拿它当行时间会画出
-   * 1970/1/1，新用户第一眼看到的是一个明显坏掉的日期；这一行表达的是
-   * 「此刻的状态」，没有 tick 就用当下。
-   */
-  const hasTick = view.clock.lastTickAt !== null && view.clock.lastTickAt > 0;
-  const statusTime = hasTick ? view.clock.lastTickAt : Date.now();
-  const statusText = t(statusKey);
-  const clockText = view.clock.scheduleKind === null
-    ? t('executor.chat.clock.none')
-    : `${t('executor.chat.clock.every', { kind: view.clock.scheduleKind === 'every' ? t('executor.chat.clock.second60') : view.clock.scheduleKind })}${hasTick ? ` · ${t('executor.chat.clock.lastTick', { time: new Date(statusTime).toLocaleTimeString(dateLocale(t), { hour12: false }) })}` : ''}`;
-  rows.push({
-    id: 'session-status', priority: 'high', kind: 'system', time: statusTime, title: statusText, event: t('executor.chat.event.status'),
-    body: `${view.executors.map((entry) => executorLabel(t, entry)).join(' · ') || t('executor.digest.noExecutor')} · ${clockText}`,
-  });
   const keepAccount = (accountId: string): boolean => selectedAccountIds.length === 0
     || accountId === ''
     || selectedAccountIds.includes(accountId);
