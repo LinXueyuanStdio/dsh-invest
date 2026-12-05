@@ -354,6 +354,36 @@ export const SCHEDULE_CSS = `
   min-width: 0;
 }
 
+/*
+ * 价格预警行只有「主列 + 尾列」两段（没有 schedule 的钟点/状态点轨道）；
+ * 复用 row 的边框/悬停，只把轨道换成两列，避免标题被挤进 50px。
+ */
+.dsh-invest-schedule-price-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.dsh-invest-schedule-price-row .dsh-invest-schedule-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dsh-invest-schedule-price-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-schedule-price-when {
+  color: var(--sch-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+
 .dsh-invest-schedule-row-last {
   overflow: hidden;
   max-width: 15em;

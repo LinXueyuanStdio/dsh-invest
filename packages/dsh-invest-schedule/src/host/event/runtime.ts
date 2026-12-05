@@ -9,6 +9,7 @@
 
 import type { InvestReadsService } from 'dsh-invest';
 import type { ScheduleHandlerInput, ScheduleService } from '../service.ts';
+import { deliverHostAlert, type HostScheduleLike } from '../alert-delivery.ts';
 import {
   EVENT_ALERT_HANDLER,
   EVENT_HIT_RETENTION,
@@ -34,18 +35,7 @@ import {
   type EventSourceSearchInput,
 } from './sources.ts';
 
-/** 宿主的 `ctx.schedule` 最小面（`create` 一条一次性对话任务）。 */
-export interface HostScheduleLike {
-  create(request: {
-    readonly title: string;
-    readonly prompt: string;
-    readonly timing: { readonly kind: 'at'; readonly at: string };
-    readonly target?:
-      | { readonly kind: 'session'; readonly sessionId: string }
-      | { readonly kind: 'new_once' };
-  }): Promise<unknown>;
-}
-
+export type { HostScheduleLike } from '../alert-delivery.ts';
 /** `ctx.llm` 的最小面。 */
 export interface EventLlmLike {
   listProviders(): Array<{ readonly id: string; readonly name?: string }>;
@@ -532,29 +522,16 @@ export class EventWatchRuntime {
     sessionId: string | undefined,
   ): Promise<Pick<EventHit, 'delivery' | 'deliveryRef' | 'deliveryError'>> {
     if (spec.delivery === 'inbox') return { delivery: 'inbox' };
-    if (!this.options.hostPage()) {
-      return { delivery: 'failed', deliveryError: '宿主投递已在插件设置里关闭(hostPage=false)' };
-    }
-    const host = this.options.hostSchedule();
-    if (host === undefined) {
-      return { delivery: 'failed', deliveryError: '宿主没有装配 ctx.schedule' };
-    }
-    const at = new Date(Math.max(this.now(), Date.parse(candidate.at)) + 5_000).toISOString();
-    const target = sessionId === undefined
-      ? { kind: 'new_once' as const }
-      : { kind: 'session' as const, sessionId };
-    try {
-      const created = await host.create({
-        title: spec.title.slice(0, 120),
-        prompt: this.promptOf(spec, candidate),
-        timing: { kind: 'at', at },
-        target,
-      });
-      const id = textOf(recordOf(created)?.['id']);
-      return { delivery: 'host', ...(id === undefined ? {} : { deliveryRef: id }) };
-    } catch (error) {
-      return { delivery: 'failed', deliveryError: describeError(error) };
-    }
+    return deliverHostAlert({
+      title: spec.title,
+      prompt: this.promptOf(spec, candidate),
+      ...(sessionId === undefined ? {} : { sessionId }),
+      at: candidate.at,
+    }, {
+      hostSchedule: this.options.hostSchedule,
+      hostPage: this.options.hostPage,
+      now: this.now,
+    });
   }
 
   private promptOf(spec: EventWatchSpec, candidate: EventCandidate): string {

@@ -676,6 +676,45 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
       </section>
 
       <section id="ui">
+        <h2><span class="num">05.6</span>价格预警：已收盘穿线、定义落盘、状态页</h2>
+        <p>
+          详细设计见
+          <a href="../superpowers/specs/2026-12-06-price-alert-design.md">价格预警设计</a>。
+          它<b>不是</b> <code>event-alert</code> 的一个 source：判定、游标、命中、状态都不同。
+        </p>
+        <h3>核心面</h3>
+        <p>
+          <code>ctx.investMarketWatch</code> 提供 <code>read / supports / subscribe</code>，
+          只收结构化的 <code>venue/ticker/timeframe</code>，内部复用
+          <code>liveSourceFor</code> / <code>liveRegistry</code>。周期只做
+          <code>1m / 5m / 15m / 30m / 60m</code>；不做日线。
+        </p>
+        <h3>存储与运行时</h3>
+        <p>
+          同一个 <code>dsh_invest_schedule</code> domain（仍是 v1）新增
+          <code>alerts</code>（定义 + <code>enabled</code>）与
+          <code>price_hits</code>（每预警保留最近 200 条）。<b>运行时状态不落盘</b>：
+          <code>lastBarAt / lastClose / lastError / transport / attempts / retryAt</code>
+          只在 <code>PriceAlertService</code> 内存里，页面可见时 10 秒轮询；这样每根
+          K 线不会写记录、也不会撞掉用户编辑的 CAS。
+        </p>
+        <h3>长驻订阅</h3>
+        <p>
+          一个 alert 一条订阅。arm 是事务性的：先 <code>read</code> 到一根已收盘 bar
+          播种，没有就 <code>error</code> + 退避且<b>不订阅</b>；首轮 300 根历史因此永远
+          不参与穿线。进行中的 bar 按 <code>time + timeframe</code> 设 bar-close timer，
+          11:30 / 15:00 的最后一根不用等下一交易日。编辑保留 <code>enabled</code>：
+          暂停的预警不会因为保存偷偷恢复。
+        </p>
+        <h3>界面与动作</h3>
+        <p>
+          「我的 → 价格预警」独立二级页：列表/状态、编辑器、详情（最近命中）。
+          投递沿用 <code>inbox | host</code> 与 <code>hostPage</code>；host 是真实的
+          <code>ctx.schedule.create</code> 任务。动作是
+          <code>me.schedule.alert.*</code>，路由是
+          <code>/dsh-invest-schedule/alerts</code>。
+        </p>
+
         <h2><span class="num">06</span>界面：我的 → 自动化任务</h2>
         <p>
           默认入口是「我的」的条目，<b>不新开一级 nav tab</b>。条目状态显示任务数与最近一次结果；

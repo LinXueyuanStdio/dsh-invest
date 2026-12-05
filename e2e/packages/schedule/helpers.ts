@@ -144,3 +144,86 @@ export async function saveTask(
   await editor.getByRole('button', { name: /^Save$|^保存$/ }).click();
   await expect(editor).toHaveCount(0, { timeout: 20_000 });
 }
+
+/** 价格预警列表页。 */
+export function priceAlertSurface(page: Page): Locator {
+  return page.locator('[data-testid="price-alert-page"]').last();
+}
+
+/** 价格预警详情页。 */
+export function priceAlertDetailSurface(page: Page): Locator {
+  return page.locator('[data-testid="price-alert-detail"]').last();
+}
+
+/** 价格预警编辑器。 */
+export function priceAlertEditorSurface(page: Page): Locator {
+  return page.locator('[data-testid="price-alert-editor"]').last();
+}
+
+/**
+ * 打开「我的 → 价格预警」。
+ * @param page - Playwright 页面。
+ * @returns 列表页根节点。
+ */
+export async function openPriceAlerts(page: Page): Promise<Locator> {
+  await openMe(page);
+  await openMeEntry(page, 'price-alerts');
+  const surface = priceAlertSurface(page);
+  await expect(surface).toBeVisible({ timeout: 20_000 });
+  return surface;
+}
+
+/** 清掉自己的价格预警。 */
+export async function resetOwnPriceAlerts(page: Page): Promise<void> {
+  const ids = await page.evaluate(async () => {
+    const response = await fetch('/dsh-invest-schedule/alerts?status=all');
+    if (!response.ok) return [];
+    const body = await response.json() as { value?: { alerts?: readonly { record?: { id?: string } }[] } };
+    return (body.value?.alerts ?? []).map((one) => one.record?.id).filter((id): id is string => typeof id === 'string');
+  });
+  for (const id of ids) {
+    await page.evaluate(async (alertId: string) => {
+      await fetch(`/dsh-invest-schedule/alerts/${encodeURIComponent(alertId)}`, { method: 'DELETE' });
+    }, id);
+  }
+}
+
+/** 点页头「新建」进价格预警编辑器。 */
+export async function openPriceAlertEditor(page: Page): Promise<Locator> {
+  await page.getByTestId('price-alert-new').click();
+  const editor = priceAlertEditorSurface(page);
+  await expect(editor).toBeVisible({ timeout: 20_000 });
+  return editor;
+}
+
+/** 填价格预警表单并保存。 */
+export async function savePriceAlert(
+  page: Page,
+  options: {
+    readonly title: string;
+    readonly ticker: string;
+    readonly level: string;
+    readonly timeframe?: string;
+    readonly delivery?: 'inbox' | 'host';
+  },
+): Promise<void> {
+  const editor = priceAlertEditorSurface(page);
+  await expect(editor).toBeVisible({ timeout: 20_000 });
+  await editor.locator('[data-field="title"]').fill(options.title);
+  await editor.locator('[data-field="ticker"]').fill(options.ticker);
+  await editor.locator('[data-field="level"]').fill(options.level);
+  if (options.timeframe !== undefined) await editor.locator(`[data-timeframe="${options.timeframe}"]`).click();
+  if (options.delivery !== undefined) await editor.locator(`[data-delivery="${options.delivery}"]`).click();
+  await editor.getByTestId('price-alert-save').click();
+  await expect(editor).toHaveCount(0, { timeout: 20_000 });
+}
+
+/** 从列表点一行进价格预警详情。 */
+export async function openPriceAlert(page: Page, title: string): Promise<Locator> {
+  const row = page.locator('[data-testid="price-alert-row"]', { hasText: title }).first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.click();
+  const detail = priceAlertDetailSurface(page);
+  await expect(detail).toBeVisible({ timeout: 20_000 });
+  return detail;
+}

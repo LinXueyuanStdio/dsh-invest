@@ -90,6 +90,8 @@ export class FakeDomain {
     tasks: new Table('tasks'),
     runs: new Table('runs'),
     hits: new Table('hits'),
+    alerts: new Table('alerts'),
+    price_hits: new Table('price_hits'),
   };
   private closed = false;
 
@@ -98,6 +100,8 @@ export class FakeDomain {
     if (name === 'tasks') return this.tables.tasks;
     if (name === 'runs') return this.tables.runs;
     if (name === 'hits') return this.tables.hits;
+    if (name === 'alerts') return this.tables.alerts;
+    if (name === 'price_hits') return this.tables.price_hits;
     throw new Error(`unknown table ${name}`);
   }
 
@@ -107,5 +111,7 @@ export class FakeDomain {
     this.tables.tasks.close();
     this.tables.runs.close();
     this.tables.hits.close();
+    this.tables.alerts.close();
+    this.tables.price_hits.close();
   }
 }

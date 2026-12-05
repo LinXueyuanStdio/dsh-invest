@@ -413,6 +413,24 @@ core 在 host 侧把两条既有读路折成同一份只读结果，作为 `ctx.
 这个方法面，而不是在插件里长第二条取数链。注意它**不**做缓存：缓存、单飞、退避仍
 分别归 `DatasetReader` 与 `DetailService`，否则同一份上游会被记两本账。
 
+### 6.2 行情订阅面 `ctx.investMarketWatch`（2026-12）
+
+价格预警要盯已收盘 K 线，但插件不能自己建 WS/轮询。core 把 `liveSourceFor(root)`
+（manifest 流 → Hub，其余 → `liveRegistry` 共享轮询）与 `feed.bars` 折成 host 面：
+
+| 方法 | 作用 |
+|---|---|
+| `supports({ venue, ticker, timeframe, session? }, { workspace? })` | 结构校验：周期有 Vela 写法、venue 已注册、caps 覆盖；永久失败在创建时就拒绝 |
+| `read(subject, { workspace?, limit? })` | 一次只读；给 arm 播种/状态页，`stale` 的 bar 不能用来穿线 |
+| `subscribe(subject, onEvent, { workspace?, signal? })` | 订阅 bar；`closed` 如实透传，轮询源恒 `false` |
+
+周期只接受契约层 `1m / 5m / 15m / 30m / 60m`（日线要按 session 判收盘，v1 不做）。
+`read`/`subscribe` 都按 `workspace ?? process.cwd()` 取 root，与 executor 盯盘、浏览器
+推送共享同一条上游。契约在
+[`src/shared/invest/market-watch.ts`](../../packages/dsh-invest/src/shared/invest/market-watch.ts)，
+实现是 [`src/host/invest/market-watch.ts`](../../packages/dsh-invest/src/host/invest/market-watch.ts)。
+消费方只 `import type`；失败是 `MarketWatchError` 或 `supports` 的返回值，不是静默空表。
+
 ## 7 · 为什么这些决定是回测的前置条件
 
 回测对数据层有三个硬要求。任何一个不满足，回测结果就是**假的**：

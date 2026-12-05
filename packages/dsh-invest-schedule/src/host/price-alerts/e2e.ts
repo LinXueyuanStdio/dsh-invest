@@ -1,0 +1,43 @@
+/**
+ * e2e 的确定性行情源：只有 `DSH_E2E_PRICE_ALERT=1` 的隔离 DSH 才会构造它。
+ *
+ * 生产分支永不进入；它让价格预警故事不依赖公网、也不依赖真实波动：read 播种 99，
+ * 订阅后发一根 101 的收盘 bar 穿过 100。
+ *
+ * @module dsh-invest-schedule/host/price-alerts/e2e
+ */
+
+import type { InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject } from 'dsh-invest';
+
+function bar(time: number, close: number): InvestMarketWatchBar {
+  return { time, open: close, high: close, low: close, close };
+}
+
+/** 造一个 e2e 假行情面。 */
+export function createE2eMarketWatch(): InvestMarketWatch {
+  return {
+    async read() {
+      const now = Date.now();
+      return { bars: [bar(now - 120_000, 98), bar(now - 60_000, 99)], asOf: now };
+    },
+    supports(_subject: InvestMarketWatchSubject) {
+      return { ok: true };
+    },
+    subscribe(subject, onEvent) {
+      const timer = setTimeout(() => {
+        const event: InvestMarketWatchEvent = {
+          subject,
+          bar: bar(Date.now(), 101),
+          closed: true,
+          transport: 'polling',
+        };
+        onEvent(event);
+      }, 400);
+      (timer as { unref?: () => void }).unref?.();
+      return {
+        stop() { clearTimeout(timer); },
+        transport: () => 'polling' as const,
+      };
+    },
+  };
+}
