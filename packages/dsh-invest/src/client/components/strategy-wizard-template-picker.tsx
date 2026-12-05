@@ -130,7 +130,7 @@ export function TemplatePicker({ t, templates, selectedId, onPick }: TemplatePic
 
       {open ? (
         <div className="dsh-invest-wizard-template-panel" data-testid="wizard-template-panel">
-          <label className="dsh-invest-wizard-search">
+          <label className="dsh-invest-wizard-search dsh-invest-wizard-search-inset">
             <Search size={12} aria-hidden="true" />
             <input
               data-testid="wizard-template-search"

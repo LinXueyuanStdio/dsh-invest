@@ -1,10 +1,9 @@
 /**
  * 会话的行情适配：`header.accounts[].instruments` → live 订阅 → `host.onBar`。
  *
- * 与 v1 `executor-session-market` 的差别不是接口，而是事实来源：日志的标的是 header
- * 的出生事实（`ComposedAccount.instruments`），不随持仓变化，所以这里没有
- * `positionsOf`、没有定时重读，也不写 `market/stream/*` 事件 —— 日志里没有这类
- * 记录，会话看到的世界只有 bar 与 loop 自己写的 cycle/step。
+ * 事实来源是 header 的出生事实（`ComposedAccount.instruments`），不随持仓变化，
+ * 所以这里没有 `positionsOf`、没有定时重读，也不写 `market/stream/*` 事件 —— 日志里
+ * 没有这类记录，会话看到的世界只有 bar 与 loop 自己写的 cycle/step。
  *
  * 同一个 `(venue,ticker,timeframe)` 在多个会话之间共用一条上游订阅（轮询源按会话
  * 复制会成倍打上游），每个会话各自维护播种进度。
@@ -21,15 +20,15 @@ import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { tickerOf } from '../feed/live.ts';
 
 export interface ExecutorSessionMarketOptions {
-  /** 共享的实时源（与浏览器推送、v1 盯盘共用一条上游）。 */
+  /** 共享的实时源（与浏览器推送、盯盘共用一条上游）。 */
   live(): Pick<LiveBars, 'subscribe'>;
   /** 投一根新 bar 进会话循环；返回 false 表示那个会话当前没有 loop（终态/未 attach）。 */
   host: { onBar(executorSessionId: string, bar: InboundBar): boolean };
   /** 把 watch 事实写进会话日志；缺席 = 只喂 loop，不落 watch 事件。 */
   journal?(executorSessionId: string, event: PendingExecutorEvent): Promise<void> | undefined;
-  /** 订阅的周期；缺省 1 分钟（与 v1 及 clock 默认的 60s 对齐）。 */
+  /** 订阅的周期；缺省 1 分钟（与 clock 默认的 60s 对齐）。 */
   readonly timeframe?: string;
-  /** 把收盘 K 线写进行情缓存；与 v1 盯盘共用同一条节流写路径。 */
+  /** 把收盘 K 线写进行情缓存；与盯盘共用同一条节流写路径。 */
   readonly persistBars?: (query: { readonly venue: string; readonly ticker: string; readonly timeframe: string }, bars: readonly FeedBar[]) => void;
   readonly warn?: (message: string) => void;
 }

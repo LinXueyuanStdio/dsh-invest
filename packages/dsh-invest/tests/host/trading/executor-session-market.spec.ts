@@ -146,7 +146,7 @@ it('skips empty instruments and unknown sessions stay unsubscribed', () => {
   market.dispose();
 });
 
-it('skips the priming batch, then forwards new bars to host.onBar with the v2 session id', async () => {
+it('skips the priming batch, then forwards new bars to host.onBar with the session id', async () => {
   const { subscriptions, live } = fakeLive();
   const { calls, host } = fakeHost();
   const market = createExecutorSessionMarket({ live: () => live, host });

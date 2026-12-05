@@ -130,7 +130,7 @@ test('append rejects a gap before writing it and a later contiguous batch succee
   await writer.close();
 });
 
-test('append refuses a v1-shaped event and leaves the log untouched', async () => {
+test('append refuses an older-shaped event and leaves the log untouched', async () => {
   const { persistence, fileOf } = await setup();
   const writer = await persistence.create(header('exs_4'));
   await expect(writer.append([{ seq: 1, time: 1, type: 'session/created', data: {} } as unknown as ExecutorEvent]))

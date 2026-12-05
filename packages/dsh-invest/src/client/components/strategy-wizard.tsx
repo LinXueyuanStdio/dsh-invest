@@ -17,7 +17,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
-import { X } from 'lucide-react';
+import { Copy, FileText, Plus, Sparkles, X } from 'lucide-react';
 import { DEFAULT_RISK_LIMITS, slugOf } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { ReconcilePolicyInfo, RiskRuleInfo, TradingApi } from '../trading-api.ts';
@@ -601,11 +601,17 @@ export function StrategyWizard({
               <p className="dsh-invest-wizard-lead">{t('trading.wizard.identity.lead')}</p>
               <div className="dsh-invest-wizard-choice-row">
                 <button type="button" className="dsh-invest-wizard-choice" data-testid="wizard-choice-template" aria-pressed={choice === 'template'} onClick={() => { chooseSource('template'); }}>
-                  <strong>{t('trading.wizard.source.template')}</strong>
+                  <span className="dsh-invest-wizard-choice-head">
+                    <span className="dsh-invest-wizard-choice-icon" aria-hidden="true"><Copy size={12} /></span>
+                    <strong>{t('trading.wizard.source.template')}</strong>
+                  </span>
                   <small>{t('trading.wizard.source.templateHint')}</small>
                 </button>
                 <button type="button" className="dsh-invest-wizard-choice" data-testid="wizard-choice-prompt" aria-pressed={choice === 'prompt'} onClick={() => { chooseSource('prompt'); }}>
-                  <strong>{t('trading.wizard.source.prompt')}</strong>
+                  <span className="dsh-invest-wizard-choice-head">
+                    <span className="dsh-invest-wizard-choice-icon" aria-hidden="true"><Sparkles size={12} /></span>
+                    <strong>{t('trading.wizard.source.prompt')}</strong>
+                  </span>
                   <small>{t('trading.wizard.source.promptHint')}</small>
                 </button>
               </div>
@@ -654,11 +660,14 @@ export function StrategyWizard({
                 />
               </label>
               <p className="dsh-invest-wizard-path" data-testid="wizard-path" data-state={pathState}>
-                {path !== ''
-                  ? t('trading.wizard.prompt.path', { path })
-                  : name.trim() === ''
-                    ? t('trading.wizard.prompt.path', { path: previewPath })
-                    : t('trading.wizard.pathEmpty')}
+                <FileText size={11} aria-hidden="true" />
+                <span>
+                  {path !== ''
+                    ? t('trading.wizard.prompt.path', { path })
+                    : name.trim() === ''
+                      ? t('trading.wizard.prompt.path', { path: previewPath })
+                      : t('trading.wizard.pathEmpty')}
+                </span>
               </p>
               {slugTaken ? <p className="dsh-invest-wizard-field-error" role="status" data-testid="wizard-slug-taken">{t('trading.wizard.slugTaken', { slug })}</p> : null}
               {name.trim() !== '' && slug === ''
@@ -673,6 +682,7 @@ export function StrategyWizard({
                 <h3 data-testid="wizard-step-title">{t('trading.wizard.bindings.title')}</h3>
                 {onOpenSettings === undefined ? null : (
                   <button type="button" className="dsh-invest-wizard-add" data-testid="wizard-add-source" onClick={() => { onOpenSettings('providers'); }}>
+                    <Plus size={11} aria-hidden="true" />
                     {t('trading.wizard.addSource')}
                   </button>
                 )}

@@ -9,6 +9,22 @@
 import { expect, test } from '@playwright/test';
 import { openTrading, unique } from '../../support/trading.ts';
 
+/** 截图用:host 的深浅色由 html/body 的属性驱动,切换后等一帧让 CSS 变量生效。 */
+async function setTheme(page: import('@playwright/test').Page, dark: boolean): Promise<void> {
+  await page.evaluate((enabled) => {
+    for (const element of [document.documentElement, document.body]) {
+      if (enabled) {
+        element.setAttribute('data-ds-dark-theme', '');
+        element.setAttribute('data-theme', 'dark');
+      } else {
+        element.removeAttribute('data-ds-dark-theme');
+        element.removeAttribute('data-theme');
+      }
+    }
+  }, dark);
+  await page.waitForTimeout(150);
+}
+
 test.describe('US-8 创建策略向导', () => {
   test('用提示词创建策略并出现在列表里', async ({ page }, testInfo) => {
     await openTrading(page);
@@ -67,6 +83,18 @@ test.describe('US-8 创建策略向导', () => {
     await expect(wizard.getByTestId('wizard-next')).toBeVisible();
 
     await page.screenshot({ path: testInfo.outputPath('us8-3-bindings.png') });
+
+    // 大组默认折叠;展开后是一张带发丝分隔的列表,不是一叠卡片。
+    const publicGroup = wizard.getByTestId('wizard-source-group-title-public');
+    if (await publicGroup.isVisible().catch(() => false)) {
+      await publicGroup.click();
+      await expect(wizard.locator('[data-testid^="wizard-source-row-"]').first()).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath('us8-3-bindings-expanded.png') });
+      await setTheme(page, true);
+      await page.screenshot({ path: testInfo.outputPath('us8-3-bindings-dark.png') });
+      await setTheme(page, false);
+      await publicGroup.click();
+    }
     await wizard.getByTestId('wizard-next').click();
 
     // 第 3 步:单选风控规则 + 硬上限;默认人类审批。
@@ -165,6 +193,9 @@ test.describe('US-8 模板下拉', () => {
     await expect(wizard.getByTestId('wizard-slug-taken')).toBeVisible();
     await expect(wizard.getByTestId('wizard-next')).toBeDisabled();
     await page.screenshot({ path: testInfo.outputPath('us8-template-taken.png') });
+    await setTheme(page, true);
+    await page.screenshot({ path: testInfo.outputPath('us8-template-taken-dark.png') });
+    await setTheme(page, false);
 
     await wizard.getByTestId('wizard-cancel').click();
     await wizard.getByTestId('wizard-discard').click();

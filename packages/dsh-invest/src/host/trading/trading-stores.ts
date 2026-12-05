@@ -2,7 +2,7 @@
  * 交易集合文件存储：账户全机共享，策略/归因按工作区。
  *
  * 这三种文件只能有**一个**实例：`CollectionStore` 按 revision 做 CAS，并缓存
- * 文件身份；v1 runtime 与 v2 装配各建一份，会让两边看到不同的 revision，
+ * 文件身份；同一个路径建两份，会让两边看到不同的 revision，
  * 后写的覆盖先写的。
  *
  * @module dsh-invest/host/trading/trading-stores

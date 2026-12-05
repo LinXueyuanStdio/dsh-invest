@@ -160,7 +160,7 @@ describe('本地回退与 harness 的 translate 给出同样的结果', () => {
 describe('交易页用真字典渲染', () => {
   test('DICT_EN:列表、详情与 Executor Session 页正文都不出现原始 key', async () => {
     /*
-     * 详情页的 Runs 表只认 session.v1.jsonl：把这条会话投影回去，才能走到
+     * 详情页的 Runs 表只认 session.jsonl：把这条会话投影回去，才能走到
      * Executor Session 页（否则点击目标根本不存在）。
      */
     vi.stubGlobal('fetch', vi.fn(async () => ({

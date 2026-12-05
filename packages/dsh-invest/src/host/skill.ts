@@ -108,7 +108,7 @@ ask_user_question { "questions": [{
 
 - 这条策略下有 \`created\` / \`running\` 的执行会话 →
   说清 id、状态、成交笔数、什么时候建的，然后问「新开一个执行会话，还是先停掉旧的？」：
-  - v2 没有 pause / resume：已经 \`running\` 的会话用 \`executor.snapshot\` 继续。
+  - 执行会话没有 pause / resume：已经 \`running\` 的会话用 \`executor.snapshot\` 继续。
   - **新开** = 第 7 步的 \`executor.create\`；同一个账户上还有未结束的执行会话时，
     先 \`executor.sessions\` 找到旧的并 \`executor.stop\`，再建新的。
 - 只有 \`stopped\` 的 → 直接新开，不用问：那是历史记录，不是正在跑的东西。
@@ -263,7 +263,7 @@ invest_action { "name": "settings.set", "args": { "settings": { "proxy": { "enab
 
 ## 7. 跑一个执行会话（默认 paper）
 
-v2 的执行会话创建后自动 attach 并开始 loop；没有单独的 start / resume。
+执行会话创建后自动 attach 并开始 loop；没有单独的 start / resume。
 
 \`\`\`
 invest_action { "name": "executor.create", "args": {
@@ -313,7 +313,7 @@ invest_action { "name": "executor.submit", "args": {
 - \`human-approval\` 的订单会停在 \`executor.inbox\` 里等人；你没有批准动作，也不能把 approval 塞进 args。
 - 查挂单/成交/历史：\`executor.snapshot\`。\`ok\` 只代表受理；没有成交记录就是**未完成**。
 - 撤单：\`executor.submit\` 的 \`order.cancel\`，\`clientOrderId\` 从 snapshot 里取。
-- 止损/保护：v2 没有独立的保护单动作；用 provider 支持的止损/条件单，或在成交后立即减仓。
+- 止损/保护：执行会话没有独立的保护单动作；用 provider 支持的止损/条件单，或在成交后立即减仓。
 
 ## 10. 停手与收尾
 

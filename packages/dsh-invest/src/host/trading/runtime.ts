@@ -189,7 +189,7 @@ interface PaperConditional {
   activated?: boolean;
 }
 
-/** v2 执行会话投影里组合/NAV 要用的那几块。 */
+/** 执行会话投影里组合/NAV 要用的那几块。 */
 export interface ExecutorProjection {
   readonly executorSessionId: string;
   readonly strategyId?: string;
@@ -232,7 +232,7 @@ export interface TradingRuntimeOptions {
   readonly stores?: TradingStores;
   /** host 侧账户采样间隔（毫秒）；缺省 60_000。0 或负数表示不采样（测试用）。 */
   readonly sampleIntervalMs?: number;
-  /** v2 执行会话投影；组合、NAV 与账户持仓从它派生。 */
+  /** 执行会话投影；组合、NAV 与账户持仓从它派生。 */
   readonly executorSessions?: () => Promise<readonly ExecutorProjection[]>;
   /** 共享风控规则注册表；缺省时每个 runtime 自己建一个并注入内置规则。 */
   readonly riskRules?: RiskRuleRegistry;
@@ -340,7 +340,7 @@ function readmeOf(executorSession: ExecutorSession): string {
   return `# 执行会话: ${executorSession.name}\nslug: ${executorSession.slug}   status: ${executorSession.status}   book: ${where}\nriskRuleId: ${executorSession.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— resume 元信息 + paper 的当前状态（现金/持仓/总市值）\n2. result.json      —— 当前绩效快照\n3. position.csv     —— 持仓 + Cash 历史；权益按现货市值 / 期货保证金+浮盈恢复\n4. transaction.csv  —— 订单/成交历史（一行一单，含委托编号），最高权威\n5. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n6. audit.jsonl      —— 这次执行会话的审计流水；与工作区级审计分开\n7. protective-orders.json / approvals.json —— 这个执行会话的止盈止损与待批单\n8. session.log          —— 人读日志；不参与恢复\n\n## 常用查看\ncolumn -s, -t < position.csv | tail -20\ncolumn -s, -t < transaction.csv | tail -20\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- checkpoint.json 是**当前状态**（paper 的现金/持仓/总市值）；position.csv / transaction.csv 是**历史**。\n- position.csv / transaction.csv 用中文表头；transaction.csv 额外带委托编号用于定位。\n- 这个目录里的文件都属于这个执行会话：没有跨执行会话共用的 paper.json / protective-orders.json / approvals.json。\n- 不要手改 checkpoint 或 events；恢复只信 checkpoint 的当前状态 + transaction.csv 的重放 + 交易所对账。\n- 宿主重启后执行会话先 interrupted；先对账，再由人 resume。\n`;
 }
 
-/** v2 FillView → 组合成交；数字解析失败就丢掉这一条。 */
+/** FillView → 组合成交；数字解析失败就丢掉这一条。 */
 function projectionFillOf(
   fill: ExecutorProjection['fills'][number],
   venue: string | undefined,

@@ -1,7 +1,7 @@
 /**
  * 执行会话的下单前风控：读 header 里冻结的 `policies.risk`，按**净持仓**判一笔 order.place。
  *
- * v3 的 gate 面不带会话维度，只有 item.target；所以这里按 target 反查会话，再用该会话
+ * gate 面不带会话维度，只有 item.target；所以这里按 target 反查会话，再用该会话
  * header 的 limits 与它自己的日志折叠出仓位/日计数。审批仍然只是「ask」，收口由 loop 的
  * approval gate 做 —— 本模块不写任何 approval 事件。
  *

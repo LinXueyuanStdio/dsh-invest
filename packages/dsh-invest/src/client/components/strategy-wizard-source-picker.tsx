@@ -245,16 +245,17 @@ function toggle(list: readonly string[], id: string): readonly string[] {
 }
 
 /** 分割按钮:左边显示当前值,右边箭头开菜单。 */
-function SplitButton({ label, count, open, onClick, testId, arrowLabel }: {
+function SplitButton({ label, count, open, onClick, testId, arrowLabel, kind = 'filter' }: {
   readonly label: string;
   readonly count?: number | undefined;
   readonly open: boolean;
   readonly onClick: () => void;
   readonly testId: string;
   readonly arrowLabel: string;
+  readonly kind?: 'group' | 'filter';
 }): ReactElement {
   return (
-    <span className="dsh-invest-wizard-split" data-testid={testId}>
+    <span className={`dsh-invest-wizard-split ${kind === 'group' ? 'is-group' : 'is-filter'}`} data-testid={testId}>
       <button type="button" className="dsh-invest-wizard-split-main" aria-haspopup="menu" aria-expanded={open} onClick={onClick}>
         <span>{label}</span>
         {count === undefined || count === 0 ? null : <span className="dsh-invest-wizard-split-count">{count}</span>}
@@ -392,7 +393,7 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
     return (
       <>
         <p className="dsh-invest-wizard-empty" data-testid="wizard-no-sources">{t('trading.wizard.noSources')}</p>
-        <p className="dsh-invest-wizard-lead" data-testid="wizard-bindings-summary">{t('trading.wizard.bindings.summaryEmpty')}</p>
+        <p className="dsh-invest-wizard-lead dsh-invest-wizard-source-summary" data-testid="wizard-bindings-summary">{t('trading.wizard.bindings.summaryEmpty')}</p>
       </>
     );
   }
@@ -446,6 +447,7 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
               open={groupOpen}
               testId="wizard-source-group"
               arrowLabel={t('trading.wizard.sources.group.by')}
+              kind="group"
               onClick={() => { setGroupOpen((current) => !current); }}
             />
           )}
@@ -513,6 +515,14 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
         </div>
       )}
 
+      <p className="dsh-invest-wizard-lead" data-testid="wizard-bindings-summary">
+        {selectedRows.length === 0
+          ? t('trading.wizard.bindings.summaryEmpty')
+          : t('trading.wizard.bindings.sourcesSummary', { sources: selectedRows.map((row) => row.primary).join(', ') })}
+      </p>
+      {mixedModes ? (
+        <p className="dsh-invest-wizard-lead" data-testid="wizard-sources-mixed-modes">{t('trading.wizard.sources.mixedModes')}</p>
+      ) : null}
       <div className="dsh-invest-wizard-source-groups">
         {groups.length === 0 ? (
           <p className="dsh-invest-wizard-empty" data-testid="wizard-source-no-match">{t('trading.wizard.sources.noMatch')}</p>
@@ -563,14 +573,6 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
         })}
       </div>
 
-      <p className="dsh-invest-wizard-lead" data-testid="wizard-bindings-summary">
-        {selectedRows.length === 0
-          ? t('trading.wizard.bindings.summaryEmpty')
-          : t('trading.wizard.bindings.sourcesSummary', { sources: selectedRows.map((row) => row.primary).join(', ') })}
-      </p>
-      {mixedModes ? (
-        <p className="dsh-invest-wizard-lead" data-testid="wizard-sources-mixed-modes">{t('trading.wizard.sources.mixedModes')}</p>
-      ) : null}
     </>
   );
 }

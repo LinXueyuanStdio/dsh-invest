@@ -655,7 +655,7 @@ export const DICT_EN = {
   'executor.trajectory.noFacts': 'This event has no structured fields.',
   'executor.trajectory.rawJson': 'Raw JSON',
   'executor.trajectory.emptyTitle': 'No trajectory events yet',
-  'executor.trajectory.emptyBody': 'Once the executor starts, events from session.v1.jsonl appear here grouped by turn.',
+  'executor.trajectory.emptyBody': 'Once the executor starts, session events appear here grouped by turn.',
   'executor.trajectory.emptyFilterTitle': 'No matching events',
   'executor.trajectory.emptyFilterBody': 'Try another keyword, or clear the filters.',
   'executor.trajectory.yes': 'Yes',

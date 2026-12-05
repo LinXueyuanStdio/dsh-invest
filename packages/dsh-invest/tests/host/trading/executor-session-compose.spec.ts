@@ -105,13 +105,13 @@ afterEach(async () => {
 
 /**
  * 组合根用的是**真** service + JSONL 持久化：只有这样才能证明 append 交出去的是 pending
- * 形态、seq/at 由 service 盖、以及每条事件都过得了 v2 guard。
+ * 形态、seq/at 由 service 盖、以及每条事件都过得了事件 guard。
  */
 async function rig(options: {
   subscriptions?: SubscriptionPort;
   restore?: readonly RestoredInboxItem[];
 } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'executor-session-compose-v2-'));
+  const root = await mkdtemp(join(tmpdir(), 'executor-session-compose-'));
   roots.push(root);
   const persistence = createJsonlExecutorSessionPersistence({ root });
   const service = createExecutorSessionService({ persistence, now: () => NOW });
@@ -144,7 +144,7 @@ async function rig(options: {
   return { handle, persistence, service, compose, worker, calls, seen, append };
 }
 
-/** seq 从 1 起连续、每条都过 v2 guard —— 日志的准入门槛。 */
+/** seq 从 1 起连续、每条都过事件 guard —— 日志的准入门槛。 */
 function expectGuardValid(events: readonly ExecutorEvent[]): void {
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index]!;
@@ -163,7 +163,7 @@ test('submits an agent order through the executor and keeps agentSessionId on ac
 
   await expect(compose.submit(request)).resolves.toEqual({ actionId: 'o1', status: 'queued' });
 
-  // 交给 append 的是 v2 pending 形态：没有 seq/at，也没有 v1 的 time。
+  // 交给 append 的是 pending 形态：没有 seq/at，也没有旧的 time 字段。
   expect(seen[0]).toMatchObject({
     v: 2, type: 'action/call',
     data: { actionId: 'o1', name: 'order.place', actor: 'agent', target: TARGET, agentSessionId: 'agent-1' },

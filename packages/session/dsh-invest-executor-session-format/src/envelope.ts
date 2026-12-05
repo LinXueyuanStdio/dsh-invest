@@ -43,7 +43,7 @@ function parseRefs(value: unknown): Readonly<Record<string, string | number>> {
   return Object.freeze(Object.fromEntries(entries));
 }
 
-/** 解析并冻结一条 事件信封；v1 信封按 invalid-envelope 拒绝。 */
+/** 解析并冻结一条事件信封；旧版本信封按 invalid-envelope 拒绝。 */
 export function parseExecutorEvent(value: unknown): ExecutorEvent {
   if (!isPlain(value)) invalid('event must be a plain object');
   const extra = Object.keys(value).filter((key) => !KEYS.has(key));

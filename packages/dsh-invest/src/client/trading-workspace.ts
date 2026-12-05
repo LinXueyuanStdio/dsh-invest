@@ -141,7 +141,7 @@ export function resolveView(
     return findStrategy(state, view.strategyId) === undefined ? { kind: 'list' } : view;
   }
   /*
-   * 新建的会话只写 session.v1.jsonl，不在 legacy state 里；调用方给得出 JSONL
+   * 新建的会话只写 session.jsonl，不在旧的 state 里；调用方给得出 JSONL
    * 的 id 集合时，不能把它判成「不存在」—— 那会把刚打开的页在下一拍退回列表。
    */
   return jsonlSessionIds?.has(view.executorSessionId) === true ? view : { kind: 'list' };

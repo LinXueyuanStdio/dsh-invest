@@ -403,7 +403,7 @@ export async function attachStrategy(page: Page, strategyId: string): Promise<vo
   }, strategyId);
 }
 
-/** 创建一个 v2 Executor Session；返回会话 id 与 paper 账户 id。 */
+/** 创建一个 Executor Session；返回会话 id 与 paper 账户 id。 */
 export async function createExecutorSession(
   page: Page,
   _name = 'E2E Executor Session',
@@ -431,7 +431,7 @@ export async function createExecutorSession(
 }
 
 /**
- * v2 创建时 loop 已经 attach，页面也已经打开；这里只读回当前会话 id。
+ * 创建时 loop 已经 attach，页面也已经打开；这里只读回当前会话 id。
  * @param page - Playwright 页面。
  * @returns 当前 Executor Session id。
  */
@@ -519,7 +519,7 @@ export interface SeedJsonlSessionOptions {
 }
 
 /**
- * 用 v2 `/executor-sessions` 建一条会写 JSONL 的执行会话。
+ * 用 `/executor-sessions` 建一条会写会话日志的执行会话。
  */
 export async function seedJsonlSession(
   page: Page,
@@ -630,7 +630,7 @@ async function jsonlSessionFile(workspace: string, executorSessionId: string): P
 }
 
 /**
- * Append v2 events to a JSONL executor session for history-paging stories.
+ * Append events to an executor session log for history-paging stories.
  * The host reads the file on the next snapshot; call this before navigating to
  * the session page.
  */

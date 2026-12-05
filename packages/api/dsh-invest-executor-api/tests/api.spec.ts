@@ -4,7 +4,7 @@ import type { ExecutorSessionRecord } from '../src/source.ts';
 import { createExecutorSessionApi } from '../src/api.ts';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { createExecutorSessionView } from '../src/view.ts';
-it('serializes exactly the documented wire keys and no v1 status', () => {
+it('serializes exactly the documented wire keys and no removed status', () => {
   const view = viewOf(BASE);
   expect(Object.keys(view).sort()).toEqual([
     'accounts', 'actions', 'activity', 'approvals', 'asOfSeq', 'attention', 'clock',
@@ -164,11 +164,11 @@ it('keeps the last known nextAt so the footer countdown survives a tick', () => 
   ];
   expect(viewOf(withNextAt).clock).toMatchObject({ status: 'running', nextAt: 121_000 });
   // 旧日志的 tick 没有 nextAt：不能把 nextAt 清成 null，否则 footer 会显示成「—」。
-  const legacyTick = [
+  const oldTick = [
     ...BASE,
     event(11, 'scheduler/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', evaluated: 0, fired: 0 }),
   ];
-  expect(viewOf(legacyTick).clock).toMatchObject({ status: 'running', nextAt: 61_000 });
+  expect(viewOf(oldTick).clock).toMatchObject({ status: 'running', nextAt: 61_000 });
 });
 
 it('reports every linked agent session, not just the first', () => {

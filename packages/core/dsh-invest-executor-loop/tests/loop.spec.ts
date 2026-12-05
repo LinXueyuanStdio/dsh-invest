@@ -664,7 +664,7 @@ it('does not write risk/assess without a gate', async () => {
   expectValid(appended);
 });
 
-it('never writes a v1 event group', async () => {
+it('never writes a removed event group', async () => {
   const { compose, appended } = loopCompose();
   const clock = fakeClock();
   const loop = createExecutorLoop({

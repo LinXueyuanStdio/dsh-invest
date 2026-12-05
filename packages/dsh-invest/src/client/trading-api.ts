@@ -309,7 +309,7 @@ export interface TradingApi {
    * 风控白名单对齐，不是下单的前置条件。
    */
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
-  /** 把一次回测落成 v2 执行会话；旧 host 没有这条路由时消费方回退到只读结果。 */
+  /** 把一次回测落成执行会话；旧 host 没有这条路由时消费方回退到只读结果。 */
   createExecutorBacktest?(input: {
     readonly name: string;
     readonly strategyId?: string;

@@ -11465,11 +11465,13 @@ const CSS = `
 }
 
 .dsh-invest-wizard-add {
+  display: inline-flex;
+  align-items: center;
   flex: none;
-  min-height: 24px;
-  padding: 0 9px;
-  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
+  gap: 4px;
+  min-height: 22px;
+  padding: 0 2px;
+  border: 0;
   background: transparent;
   color: var(--dsw-alias-brand-primary, inherit);
   font: inherit;
@@ -11478,7 +11480,8 @@ const CSS = `
 }
 
 .dsh-invest-wizard-add:hover {
-  border-style: solid;
+  color: var(--dsw-alias-label-primary, inherit);
+  text-decoration: underline;
 }
 
 .dsh-invest-wizard-lead {
@@ -11486,6 +11489,11 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 10px;
   line-height: 1.55;
+}
+
+/* 选择总结比 hint 更重要:它回答「这个策略观察什么」,用次级墨色而不是灰。 */
+.dsh-invest-wizard-source-summary {
+  color: var(--dsw-alias-label-secondary, inherit);
 }
 
 .dsh-invest-wizard-choice-row,
@@ -11521,8 +11529,8 @@ const CSS = `
 .dsh-invest-wizard-choice,
 .dsh-invest-wizard-template {
   display: grid;
-  gap: 3px;
-  padding: 9px 10px;
+  gap: 2px;
+  padding: 8px 10px;
   text-align: start;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 7px;
@@ -11530,6 +11538,28 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
   font: inherit;
   cursor: pointer;
+}
+
+.dsh-invest-wizard-choice-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dsh-invest-wizard-choice-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-wizard-choice[aria-pressed='true'] .dsh-invest-wizard-choice-icon {
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 12%, transparent);
+  color: var(--dsw-alias-brand-primary, inherit);
 }
 
 .dsh-invest-wizard-choice:hover,
@@ -11547,6 +11577,7 @@ const CSS = `
 .dsh-invest-wizard-choice strong,
 .dsh-invest-wizard-template strong {
   font-size: 11px;
+  font-weight: 500;
 }
 
 .dsh-invest-wizard-choice small,
@@ -11560,7 +11591,7 @@ const CSS = `
   display: grid;
   gap: 4px;
   color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9.5px;
+  font-size: 10px;
 }
 
 .dsh-invest-wizard-field input,
@@ -11582,20 +11613,40 @@ const CSS = `
 }
 
 .dsh-invest-wizard-path {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   margin: 0;
   padding: 6px 8px;
-  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
   color: var(--dsw-alias-label-secondary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.dsh-invest-wizard-path > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-wizard-path > span {
+  min-width: 0;
 }
 
 /* 路径的状态是文字 + 颜色双重语义:只靠红色会让色觉障碍用户看不出「已被占用」。 */
 .dsh-invest-wizard-path[data-state='invalid'],
 .dsh-invest-wizard-path[data-state='taken'] {
   border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-wizard-path[data-state='invalid'] > svg,
+.dsh-invest-wizard-path[data-state='taken'] > svg {
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
@@ -11658,6 +11709,7 @@ const CSS = `
 .dsh-invest-wizard-template-trigger strong {
   overflow: hidden;
   font-size: 11px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -11673,16 +11725,16 @@ const CSS = `
 
 .dsh-invest-wizard-template-panel {
   display: grid;
-  gap: 5px;
-  padding: 7px;
+  gap: 4px;
+  padding: 6px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
+  background: var(--dsw-alias-bg-layer-2, transparent);
 }
 
 .dsh-invest-wizard-template-list {
   display: grid;
-  gap: 3px;
+  gap: 1px;
   max-height: 220px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -11691,8 +11743,8 @@ const CSS = `
 .dsh-invest-wizard-template-option {
   display: grid;
   gap: 2px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
+  padding: 7px 8px;
+  border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--dsw-alias-label-primary, inherit);
@@ -11702,16 +11754,17 @@ const CSS = `
 }
 
 .dsh-invest-wizard-template-option:hover {
-  background: var(--dsw-alias-bg-layer-2, transparent);
+  background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
 .dsh-invest-wizard-template-option[aria-selected='true'] {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 7%, transparent);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary, currentColor);
 }
 
 .dsh-invest-wizard-template-option strong {
   font-size: 10.5px;
+  font-weight: 500;
 }
 
 .dsh-invest-wizard-template-option small {
@@ -11721,13 +11774,17 @@ const CSS = `
 
 .dsh-invest-wizard-template-more {
   padding: 5px 8px;
-  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
+  border: 0;
   background: transparent;
   color: var(--dsw-alias-brand-primary, inherit);
   font: inherit;
   font-size: 9.5px;
+  text-align: start;
   cursor: pointer;
+}
+
+.dsh-invest-wizard-template-more:hover {
+  text-decoration: underline;
 }
 
 /* 数据源多选:搜索框、分组/过滤的分割按钮在同一行,窄卡片自动换行。 */
@@ -11763,6 +11820,15 @@ const CSS = `
   outline: none;
 }
 
+.dsh-invest-wizard-search-inset {
+  border-color: transparent;
+  background: var(--dsw-alias-bg-base, transparent);
+}
+
+.dsh-invest-wizard-search-inset:focus-within {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
 /* 分割按钮:左边是当前值,右边箭头开菜单;两段共享一个外框。 */
 .dsh-invest-wizard-split {
   display: inline-flex;
@@ -11771,6 +11837,16 @@ const CSS = `
   border-radius: 5px;
   background: var(--dsw-alias-bg-layer-1, transparent);
   overflow: hidden;
+}
+
+.dsh-invest-wizard-split.is-group {
+  border-color: var(--dsw-alias-border-l1, currentColor);
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-wizard-split.is-group .dsh-invest-wizard-split-main {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 500;
 }
 
 .dsh-invest-wizard-split-main,
@@ -11900,14 +11976,17 @@ const CSS = `
 .dsh-invest-wizard-source-group-name {
   overflow: hidden;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dsh-invest-wizard-source-group-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
   color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9px;
+  font-size: 8.5px;
 }
 
 .dsh-invest-wizard-source-group-toggle {
@@ -11923,22 +12002,67 @@ const CSS = `
 
 .dsh-invest-wizard-source-list {
   display: grid;
-  gap: 4px;
+  gap: 0;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  overflow: hidden;
 }
 
 .dsh-invest-wizard-source-row {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
+  padding: 7px 9px;
+  background: transparent;
   cursor: pointer;
 }
 
-.dsh-invest-wizard-source-row:hover {
-  border-color: var(--dsw-alias-border-l1, currentColor);
+.dsh-invest-wizard-source-row + .dsh-invest-wizard-source-row {
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-wizard-source-row:hover,
+.dsh-invest-wizard-source-row:focus-within {
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-wizard-source-row input:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, currentColor);
+  outline-offset: 1px;
+}
+
+/* 原生 checkbox 在深色主题里是一块白方块;用宿主令牌画一个两主题一致的勾选框。 */
+.dsh-invest-wizard-source-row input[type='checkbox'] {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  appearance: none;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 3px;
+  background: var(--dsw-alias-bg-base, transparent);
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-source-row input[type='checkbox']::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  transform: scale(0);
+  background: var(--dsw-alias-label-primary-foreground, #fff);
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+
+.dsh-invest-wizard-source-row input[type='checkbox']:checked {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  background: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-wizard-source-row input[type='checkbox']:checked::before {
+  transform: scale(1);
 }
 
 .dsh-invest-wizard-source-copy {
@@ -11951,6 +12075,7 @@ const CSS = `
 .dsh-invest-wizard-source-copy strong {
   overflow: hidden;
   font-size: 10px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

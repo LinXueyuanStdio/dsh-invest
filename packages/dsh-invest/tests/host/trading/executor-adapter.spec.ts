@@ -30,7 +30,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-/** v1 目录里存在、v2 里不存在的类型；它们一旦出现在日志里就是适配层没换干净。 */
+/** 已不存在的旧事件类型；它们一旦出现在日志里就是适配层没换干净。 */
 const V1_ONLY_TYPES = ['order/submitted', 'account/snapshot', 'position/snapshot', 'error/error'];
 
 function legacy(overrides: Partial<TradingExecutor> = {}): TradingExecutor {
@@ -42,7 +42,7 @@ function call(name: string, args: unknown, target = TARGET): ActionCall {
 }
 
 /**
- * 收集器就是日志的替身：补上 service 会盖的 seq/at，然后**立刻**过 v2 guard。
+ * 收集器就是日志的替身：补上 service 会盖的 seq/at，然后**立刻**过事件 guard。
  * 于是一条写歪的事件在它发生的那一步就红，而不是等读侧回放时才炸。
  */
 function collector(): { append: (event: PendingExecutorEvent) => Promise<void>; events: ExecutorEvent[] } {
@@ -75,7 +75,7 @@ function adapt(
 }
 
 /**
- * v1 类型一条都不许出现。类型本身已由收集器里的 `assertExecutorEvent` 证明是 v2 一等类型
+ * 旧的类型一条都不许出现。类型本身已由收集器里的 `assertExecutorEvent` 证明是一等事件类型
  * 或合法的 plugin 记录（后者必须 ignorable），这里只补上「v1 的四个名字不在里面」。
  */
 function expectOnly(events: readonly ExecutorEvent[]): void {
@@ -111,7 +111,7 @@ test('queues a submit without placing and executes only on pumpOne', async () =>
   expect(executor.inbox()).toEqual([]);
 });
 
-test('writes only v2 events for an immediately filled limit order (submitted becomes ack)', async () => {
+test('writes only current events for an immediately filled limit order (submitted becomes ack)', async () => {
   const sink = collector();
   const executor = adapt(legacy(), { append: sink.append });
   await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }));
@@ -128,7 +128,7 @@ test('writes only v2 events for an immediately filled limit order (submitted bec
     clientOrderId: 'es_1-act-1', status: 'intent', source: 'session',
     qty: 1, price: 1, instrument: 'BTCUSDT', side: 'buy', orderType: 'limit',
   });
-  // v1 的 submitted 与 ack 在 v2 都叫 ack：没有独立的一档「已提交」。
+  // submitted 与 ack 统一叫 ack：没有独立的一档「已提交」。
   expect(sink.events[2]?.data).toMatchObject({ clientOrderId: 'es_1-act-1', status: 'ack' });
   expect(sink.events[3]?.data).toMatchObject({
     clientOrderId: 'es_1-act-1', status: 'filled', orderId: 'o-1', qty: 1, filledQty: 1,
@@ -330,14 +330,14 @@ test('normalizes an unprintable clientOrderId so the order facts stay guard-vali
   }));
   await executor.pumpOne();
 
-  // v2 的 text 不允许控制字符：折叠成空格后 intent 与日志用同一个 id，而不是让 append 抛错。
+  // 事件的 text 不允许控制字符：折叠成空格后 intent 与日志用同一个 id，而不是让 append 抛错。
   expect(placed[0]?.clientOrderId).toBe('bad id');
   expect(sink.events[1]?.data).toMatchObject({ clientOrderId: 'bad id', status: 'intent' });
   expectOnly(sink.events);
 });
 
-test('records action/result through compose on the real v2 service', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'executor-adapter-v2-'));
+test('records action/result through compose on the real service', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'executor-adapter-'));
   roots.push(root);
   try {
     const persistence = createJsonlExecutorSessionPersistence({ root });

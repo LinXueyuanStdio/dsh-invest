@@ -1,7 +1,7 @@
 /**
  * 实时 K 线落盘：把 live 订阅收到的收盘 K 线写进 `cache/bars.sqlite`。
  *
- * 盯盘与 v2 执行会话共用这一条写路径。缓存写入按序列节流，避免 1m 订阅每来一根
+ * 盯盘与执行会话共用这一条写路径。缓存写入按序列节流，避免 1m 订阅每来一根
  * 就排队一次 SQLite 写；失败只告警，缓存本身可以从上游重拉。
  *
  * @module dsh-invest/host/trading/live-bar-recorder

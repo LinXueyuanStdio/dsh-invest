@@ -668,7 +668,7 @@ export const DICT_ZH = {
   'executor.trajectory.noFacts': '这条事件没有结构化字段。',
   'executor.trajectory.rawJson': '原始 JSON',
   'executor.trajectory.emptyTitle': '还没有轨迹事件',
-  'executor.trajectory.emptyBody': '执行器开始运行后，session.v1.jsonl 的事件会按轮次出现在这里。',
+  'executor.trajectory.emptyBody': '执行器开始运行后，会话日志的事件会按轮次出现在这里。',
   'executor.trajectory.emptyFilterTitle': '没有匹配的事件',
   'executor.trajectory.emptyFilterBody': '换个关键词，或清除筛选后再看。',
   'executor.trajectory.yes': '是',

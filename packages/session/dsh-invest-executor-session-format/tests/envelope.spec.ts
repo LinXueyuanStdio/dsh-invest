@@ -17,7 +17,7 @@ test('accepts a envelope and keeps refs', () => {
   expect(event.ignorable).toBeUndefined();
 });
 
-test('rejects v1 and any other version', () => {
+test('rejects older envelopes and any other version', () => {
   expect(() => parseExecutorEvent({
     v: 1, seq: 1, at: 1, type: 'session/created', data: {},
   })).toThrow('invalid-envelope');

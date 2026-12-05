@@ -45,7 +45,7 @@ export interface ChatRow {
   readonly stages?: readonly string[];
   /** 轮次身份；turn/start 与 turn/end 合并成一条分隔线。 */
   readonly turnKey?: string;
-  /** 轮次序号；cycle 事件自己带 turn，legacy 的 turnKey 是 cycleId，不能拿它转数字。 */
+  /** 轮次序号；cycle 事件自己带 turn；没有 turn 字段的事件只能靠 cycleId 定位。 */
   readonly turnNumber?: number;
   /** 该轮次是否已经收到 turn/end。 */
   readonly turnClosed?: boolean;
