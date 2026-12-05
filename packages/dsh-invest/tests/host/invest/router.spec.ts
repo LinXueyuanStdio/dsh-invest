@@ -450,6 +450,16 @@ describe('router.quote', () => {
     }
   });
 
+  it('结构化报价的 venue 大小写不敏感（旧串入口会小写化）', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true, ['spot']),
+      feed: quoteFeed(async () => ({ tickers: [ticker], asOf: 5 })),
+    });
+    expect(await router.quote({ venue: 'SSE', ticker: 'BTCUSDT', market: 'spot' })).toMatchObject({
+      ok: true, data: { venue: 'sse' },
+    });
+  });
+
   it('结构化报价：venue/ticker/market 不拼回串', async () => {
     const router = createInvestRouter({
       directory: directoryFor(['D'], () => true, ['spot']),
