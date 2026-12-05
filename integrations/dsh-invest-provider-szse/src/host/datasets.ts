@@ -14,12 +14,18 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
+  CALENDAR_BASE,
+  CALENDAR_MIN_INTERVAL_MS,
+  CALENDAR_REFERER,
   ETF_SHARES_DATASET,
   SHARES_BASE,
   SHARES_CATALOG_ID,
   SHARES_MIN_INTERVAL_MS,
   SHARES_REFERER,
   SHARES_TABKEY,
+  TRADING_CALENDAR_DATASET,
+  type SzseCalendarDay,
+  type SzseCalendarPayload,
   type SzseShareRow,
   type SzseSharesPayload,
 } from '../shared/datasets.ts';
@@ -45,6 +51,21 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 /** 上海时区的今天。宿主的进程时区不可信，必须显式换算。 */
 export function shanghaiToday(nowMs: number): string {
   return new Date(nowMs + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** 上海时区的当前月份 `YYYY-MM`；理由同上。 */
+export function shanghaiMonth(nowMs: number): string {
+  return shanghaiToday(nowMs).slice(0, 7);
+}
+
+/** `YYYY-MM` 的天数；月份写法不合法时 undefined。 */
+export function daysInMonth(month: string): number | undefined {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  if (match === null) return undefined;
+  const monthNumber = Number(match[2]);
+  if (monthNumber < 1 || monthNumber > 12) return undefined;
+  // 下个月的第 0 天 = 本月最后一天；全程 UTC，避免本地时区把 1 号挪到上个月。
+  return new Date(Date.UTC(Number(match[1]), monthNumber, 0)).getUTCDate();
 }
 
 /** 合法且真实存在的 `YYYY-MM-DD`。 */
@@ -175,6 +196,67 @@ function classifyDatasetError(error: unknown): 'rate-limited' | 'not-covered' | 
   return undefined;
 }
 
+/** 月历的端点；只有 `month` 一个查询参数。 */
+export function calendarUrl(month: string, base: string = CALENDAR_BASE): string {
+  return `${base}/api/report/exchange/onepersistenthour/monthList?month=${month}`;
+}
+
+/** 参数里的 `month`。 */
+function monthParamOf(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || daysInMonth(value) === undefined) {
+    throw failed('bad-args', 'month 必须是 YYYY-MM。');
+  }
+  return value;
+}
+
+/**
+ * 解析一个月的月历。
+ *
+ * 空 `data` = 该月还没公布（未来月份的常态），折 `not-covered` 而不是空表 ——
+ * 消费方要能把「尚未公布」与「这个月没有交易日」分开。行数少于当月天数不是错误
+ * （上游可能只放出一部分），由 `complete` 如实标出。
+ * @param payload - `monthList` 的响应体。
+ * @param month - 请求的 `YYYY-MM`。
+ * @returns 该月逐日开市标志。
+ */
+export function parseCalendarMonth(payload: unknown, month: string): SzseCalendarPayload {
+  const total = daysInMonth(month);
+  if (total === undefined) throw failed('bad-args', 'month 必须是 YYYY-MM。');
+  const data = recordOf(payload)?.['data'];
+  if (!Array.isArray(data)) throw failed('upstream-error', '深交所月历响应缺 data 数组。');
+  if (data.length === 0) throw failed('not-covered', `深交所 ${month} 的月历尚未发布。`);
+
+  const seen = new Set<string>();
+  const days: SzseCalendarDay[] = [];
+  for (const raw of data) {
+    const row = recordOf(raw);
+    if (row === undefined) throw failed('upstream-error', '深交所月历的行不是对象。');
+    const date = typeof row['jyrq'] === 'string' ? row['jyrq'].trim() : '';
+    if (!isDay(date)) {
+      throw failed('upstream-error', `深交所月历里有认不出的日期：${String(row['jyrq'])}`);
+    }
+    if (!date.startsWith(`${month}-`)) {
+      throw failed('upstream-error', `深交所 ${month} 的月历返回了 ${date}。`);
+    }
+    if (seen.has(date)) throw failed('upstream-error', `深交所月历里 ${date} 出现两次。`);
+    // 上游 `jybz` 有时是字符串、有时是数字；只认 0/1，别的值不能猜成休市。
+    const flag = String(row['jybz']);
+    if (flag !== '0' && flag !== '1') {
+      throw failed('upstream-error', `深交所月历 ${date} 的开市标志不认识：${flag}`);
+    }
+    seen.add(date);
+    days.push({ date, isOpen: flag === '1' });
+  }
+  days.sort((left, right) => left.date.localeCompare(right.date));
+  return {
+    month,
+    complete: days.length === total,
+    days,
+    openDays: days.filter((one) => one.isOpen).length,
+  };
+}
+
 /**
  * 造 ETF 份额 dataset。
  * @param options - 时钟可注入（测试）。
@@ -221,5 +303,33 @@ export function szseDatasets(options: { readonly now?: () => number } = {}): rea
     },
   };
 
-  return [etfShares];
+  const tradingCalendar: DatasetProvider = {
+    id: TRADING_CALENDAR_DATASET,
+    title: { zh: '深交所交易日历', en: 'SZSE trading calendar' },
+    description: {
+      zh: '深交所官方整月日历，逐日 isOpen；未来月份可能只公布一部分，用 complete 分辨',
+      en: 'Official SZSE month calendar with a per-day isOpen flag; future months may be partial (see complete)',
+    },
+    minIntervalMs: CALENDAR_MIN_INTERVAL_MS,
+    cacheTtlMs: CALENDAR_MIN_INTERVAL_MS,
+    params: {
+      month: { type: 'string', description: '自然月 YYYY-MM，缺省北京时间当月' },
+    },
+    classifyError: classifyDatasetError,
+    async read(ctx: DatasetReadContext): Promise<SzseCalendarPayload> {
+      const month = monthParamOf(ctx.params['month']) ?? shanghaiMonth(now());
+      const response = await ctx.port.fetchJson(calendarUrl(month), {
+        headers: { Referer: CALENDAR_REFERER },
+      });
+      if (response.status === 429) {
+        throw failed('rate-limited', '深交所月历接口被限流（HTTP 429）。');
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw failed('upstream-error', `深交所月历返回 HTTP ${response.status}。`);
+      }
+      return parseCalendarMonth(response.body, month);
+    },
+  };
+
+  return [etfShares, tradingCalendar];
 }

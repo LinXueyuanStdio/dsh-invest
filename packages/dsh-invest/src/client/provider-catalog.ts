@@ -119,8 +119,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'a-share',
     order: 40,
     chips: ['quote', 'catalog'],
-    summary: { zh: '深交所 ETF 目录与日线；周/月由日线聚合。', en: 'SZSE ETF directory and daily bars; weekly/monthly aggregated from daily.' },
-    coverage: { zh: '深交所 ETF；日线（周 / 月由日线聚合）', en: 'SZSE ETFs; daily bars (weekly/monthly aggregated)' },
+    summary: { zh: '深交所 ETF 目录与日线，另给 ETF 份额与官方交易日历。', en: 'SZSE ETF directory and daily bars, plus ETF shares and the official trading calendar.' },
+    coverage: { zh: '深交所 ETF；日线（周 / 月由日线聚合）；ETF 份额；官方整月交易日历', en: 'SZSE ETFs; daily bars (weekly/monthly aggregated); ETF shares; official month trading calendar' },
     docs: `${REPO}/integrations/dsh-invest-provider-szse`,
   },
   {

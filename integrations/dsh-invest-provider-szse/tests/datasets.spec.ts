@@ -2,7 +2,14 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
-import { parseSharesPage, sharesUrl, shanghaiToday, szseDatasets } from '../src/host/datasets.ts';
+import {
+  calendarUrl,
+  daysInMonth,
+  parseSharesPage,
+  sharesUrl,
+  shanghaiToday,
+  szseDatasets,
+} from '../src/host/datasets.ts';
 
 const NOW = Date.parse('2026-12-04T10:00:00+08:00');
 
@@ -164,5 +171,95 @@ describe('辅助', () => {
   it('parseSharesPage 直接入口按 tab1 取行', () => {
     const parsed = parseSharesPage(page('2026-12-04', 1, 1, [row('158000', '甲', '1,000')]), 1);
     expect(parsed.rows).toEqual([{ code: '158000', name: '甲', fundCategory: 'ETF', shares10k: 1000 }]);
+  });
+});
+
+/** 月历 provider（第二个 dataset）。 */
+function calendarProvider(): DatasetProvider {
+  const provider = szseDatasets({ now: () => NOW })[1];
+  if (provider === undefined) throw new Error('没有 szse:trading-calendar');
+  return provider;
+}
+
+/** 一个月的月历响应；`closed` 里的日期标休市，其余（周一到周五以外也照给）标开市。 */
+function calendarOf(month: string, closed: readonly string[] = []): unknown {
+  const total = daysInMonth(month) ?? 0;
+  const data = [];
+  for (let day = 1; day <= total; day += 1) {
+    const date = `${month}-${String(day).padStart(2, '0')}`;
+    data.push({ jyrq: date, jybz: closed.includes(date) ? '0' : '1' });
+  }
+  return { data, nowdate: '2026-12-04' };
+}
+
+describe('szse:trading-calendar', () => {
+  it('缺省月份是北京时间当月，逐日解析开市标志', async () => {
+    const calls: Array<{ url: string; referer: string | undefined }> = [];
+    const payload = await read(calendarProvider(), {}, async (url, init) => {
+      calls.push({ url, referer: init?.headers?.['Referer'] });
+      return { status: 200, body: calendarOf('2026-12', ['2026-12-25']) };
+    }) as { month: string; complete: boolean; days: unknown[]; openDays: number };
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(calendarUrl('2026-12'));
+    expect(calls[0]?.referer).toBe('https://www.szse.cn/');
+    expect(payload.month).toBe('2026-12');
+    expect(payload.complete).toBe(true);
+    expect(payload.days).toHaveLength(31);
+    expect(payload.openDays).toBe(30);
+    expect(payload.days[0]).toEqual({ date: '2026-12-01', isOpen: true });
+    expect((payload.days[24] as { isOpen: boolean }).isOpen).toBe(false);
+  });
+
+  it('只返回一部分时 complete=false，不报错（未来月份）', async () => {
+    const payload = await read(calendarProvider(), { month: '2027-01' }, async () => ({
+      status: 200,
+      body: { data: [{ jyrq: '2027-01-04', jybz: '1' }, { jyrq: '2027-01-05', jybz: '1' }] },
+    })) as { complete: boolean; openDays: number; days: unknown[] };
+    expect(payload.complete).toBe(false);
+    expect(payload.openDays).toBe(2);
+    expect(payload.days).toHaveLength(2);
+  });
+
+  it('空 data 是 not-covered（该月未公布）', async () => {
+    expect(await codeOf(read(calendarProvider(), { month: '2027-02' }, async () => ({
+      status: 200,
+      body: { data: [] },
+    })))).toBe('not-covered');
+  });
+
+  it('结构变化是 upstream-error：缺 data / 日期越界 / 重复 / 标志不认识', async () => {
+    expect(await codeOf(read(calendarProvider(), { month: '2026-12' }, async () => ({
+      status: 200,
+      body: {},
+    })))).toBe('upstream-error');
+    expect(await codeOf(read(calendarProvider(), { month: '2026-12' }, async () => ({
+      status: 200,
+      body: { data: [{ jyrq: '2026-11-30', jybz: '1' }] },
+    })))).toBe('upstream-error');
+    expect(await codeOf(read(calendarProvider(), { month: '2026-12' }, async () => ({
+      status: 200,
+      body: { data: [{ jyrq: '2026-12-01', jybz: '1' }, { jyrq: '2026-12-01', jybz: '1' }] },
+    })))).toBe('upstream-error');
+    expect(await codeOf(read(calendarProvider(), { month: '2026-12' }, async () => ({
+      status: 200,
+      body: { data: [{ jyrq: '2026-12-01', jybz: '2' }] },
+    })))).toBe('upstream-error');
+  });
+
+  it('month 写法不对是 bad-args；429 折 rate-limited', async () => {
+    expect(await codeOf(read(calendarProvider(), { month: '2026-13' }, async () => ({
+      status: 200,
+      body: calendarOf('2026-12'),
+    })))).toBe('bad-args');
+    expect(await codeOf(read(calendarProvider(), { month: '2026/12' }, async () => ({
+      status: 200,
+      body: calendarOf('2026-12'),
+    })))).toBe('bad-args');
+
+    const provider = calendarProvider();
+    const limited = await read(provider, {}, async () => ({ status: 429, body: undefined }))
+      .catch((thrown: unknown) => thrown);
+    expect(provider.classifyError?.(limited)).toBe('rate-limited');
   });
 });
