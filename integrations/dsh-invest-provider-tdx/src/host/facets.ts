@@ -108,7 +108,8 @@ export async function barsBetween(
   const bars: Bar[] = [];
   for (const entry of loaded) {
     const bar = barOfDay(code, entry.date, entry.day);
-    if (bar !== undefined) bars.push(bar);
+    // 契约要求裁到 [from, to]；日线起点固定是 UTC 零点，from 落在盘中时不能多给。
+    if (bar !== undefined && bar.eventTime >= from && bar.eventTime <= to) bars.push(bar);
   }
   return bars.reverse();
 }
