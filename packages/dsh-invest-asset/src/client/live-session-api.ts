@@ -17,13 +17,20 @@ export interface LiveSessionState {
 
 /** 打开/复用的结果。 */
 export type LiveSessionOpenResult =
-  | { readonly ok: true; readonly reused: boolean }
+  /** `tookOver`：锁原本在另一个 DSH 实例手里，这次把它接管了过来。 */
+  | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
   | { readonly ok: false; readonly code: string; readonly message: string; readonly retryable: boolean };
 
 /** 面。 */
 export interface LiveSessionApi {
   read(): Promise<LiveSessionState | { readonly error: string }>;
-  open(agentSessionId?: string): Promise<LiveSessionOpenResult>;
+  /**
+   * 打开/复用实盘执行会话。
+   * @param agentSessionId - 当前 agent session（写进 header.agents 的关联）。
+   * @param options.force - 锁被另一个本机 DSH 实例持有时，请它先释放再接管。
+   *   只有用户显式点「强制接管」时才传；普通打开不抢锁。
+   */
+  open(agentSessionId?: string, options?: { readonly force?: boolean }): Promise<LiveSessionOpenResult>;
 }
 
 /** 造面。 */
@@ -73,13 +80,16 @@ export function createLiveSessionApi(options: {
         return { error: error instanceof Error ? error.message : String(error) };
       }
     },
-    async open(agentSessionId) {
+    async open(agentSessionId, options) {
       try {
         const timeout = signal();
         const response = await doFetch(basePath, {
           method: 'POST',
           headers: { ...headers(), 'content-type': 'application/json' },
-          body: JSON.stringify({ ...(agentSessionId === undefined ? {} : { agentSessionId }) }),
+          body: JSON.stringify({
+            ...(agentSessionId === undefined ? {} : { agentSessionId }),
+            ...(options?.force === true ? { force: true } : {}),
+          }),
           ...(timeout === undefined ? {} : { signal: timeout }),
         });
         const payload = await response.json().catch(() => undefined) as Record<string, unknown> | undefined;
@@ -91,7 +101,11 @@ export function createLiveSessionApi(options: {
             retryable: response.status === 0 || response.status >= 500,
           };
         }
-        return { ok: true, reused: payload?.['reused'] === true };
+        return {
+          ok: true,
+          reused: payload?.['reused'] === true,
+          ...(payload?.['tookOver'] === true ? { tookOver: true } : {}),
+        };
       } catch (error) {
         return {
           ok: false,

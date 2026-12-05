@@ -441,6 +441,8 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     busy: boolean;
     error?: string;
     errorFrom?: 'read' | 'open';
+    /** 这次失败是「锁在另一个 DSH 实例手里」：可以强制接管。 */
+    forceable?: boolean;
   }>({
     running: false,
     busy: false,
@@ -561,11 +563,17 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     return () => { cancelled = true; };
   }, [props.liveSession, pageVisible, liveAttempt]);
 
-  const openLive = (): void => {
+  const openLive = (force = false): void => {
     const api = props.liveSession;
     if (api === undefined) return;
-    setLive((prev) => ({ ...prev, busy: true, error: undefined, errorFrom: undefined }));
-    void api.open(props.sessionId).then((result) => {
+    setLive((prev) => ({
+      ...prev,
+      busy: true,
+      error: undefined,
+      errorFrom: undefined,
+      forceable: undefined,
+    }));
+    void api.open(props.sessionId, { force }).then((result) => {
       if (result.ok) {
         setLive({ running: true, busy: false });
         props.onOpenExecutorSession?.();
@@ -582,13 +590,20 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
           : result.code === 'live-session-terminal'
             ? tRef.current('asset.live.terminal')
             : result.message;
-      setLive({ running: false, busy: false, error: message, errorFrom: 'open' });
+      setLive({
+        running: false,
+        busy: false,
+        error: message,
+        errorFrom: 'open',
+        // 只有「锁被另一个实例持有」能强制接管；其它失败强制也没用。
+        ...(result.code === 'live-session-locked' ? { forceable: true } : {}),
+      });
       if (result.retryable) setLiveAttempt((value) => value + 1);
     });
   };
 
   const closeLiveError = useCallback((): void => {
-    setLive((prev) => ({ ...prev, error: undefined, errorFrom: undefined }));
+    setLive((prev) => ({ ...prev, error: undefined, errorFrom: undefined, forceable: undefined }));
   }, []);
 
   const chooseSlice = (next: AssetSlice): void => {
@@ -734,7 +749,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
               data-testid="asset-live-button"
               data-state={live.running ? 'running' : 'idle'}
               disabled={live.busy}
-              onClick={openLive}
+              onClick={() => { openLive(); }}
             >
               <Play size={12} aria-hidden="true" />
               {live.busy
@@ -810,9 +825,11 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
 
       <LiveErrorDialog
         message={live.errorFrom === 'open' ? live.error : undefined}
+        forceable={live.errorFrom === 'open' && live.forceable === true}
         t={t}
         onClose={closeLiveError}
-        onRetry={openLive}
+        onRetry={() => { openLive(); }}
+        onForce={() => { openLive(true); }}
       />
     </div>
   );

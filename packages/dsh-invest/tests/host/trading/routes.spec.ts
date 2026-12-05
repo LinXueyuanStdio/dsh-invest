@@ -19,7 +19,7 @@ interface CallResult {
 
 const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]; liveSession?: (input: { readonly agentSessionId?: string }) => Promise<{ readonly ok: true; readonly executorSessionId: string; readonly reused: boolean } | { readonly ok: false; readonly code: string; readonly message: string }>; liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }> } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]; liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<{ readonly ok: true; readonly executorSessionId: string; readonly reused: boolean } | { readonly ok: false; readonly code: string; readonly message: string }>; liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }> } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -914,6 +914,19 @@ describe('实盘会话路由', () => {
     expect(created.status).toBe(200);
     expect(created.body).toEqual({ ok: true, executorSessionId: 'es_live', reused: false });
     expect(seen).toEqual(['agent_1']);
+  });
+
+  it('force 只有显式布尔 true 才透传', async () => {
+    const seen: Array<boolean | undefined> = [];
+    const live = async (input: { readonly force?: boolean }) => {
+      seen.push(input.force);
+      return { ok: true as const, executorSessionId: 'es_live', reused: true };
+    };
+    await call('/trading/live-session', { method: 'POST', body: { force: true }, liveSession: live });
+    await call('/trading/live-session', { method: 'POST', body: { force: false }, liveSession: live });
+    // 宽松解析（字符串 "true"）会把普通点击误当成强制接管。
+    await call('/trading/live-session', { method: 'POST', body: { force: 'true' }, liveSession: live });
+    expect(seen).toEqual([true, undefined, undefined]);
   });
 
   it('live 账户被占用时回 409 和错误码', async () => {

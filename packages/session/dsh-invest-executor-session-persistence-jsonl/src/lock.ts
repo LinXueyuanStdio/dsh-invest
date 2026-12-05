@@ -47,6 +47,50 @@ async function readRecord(path: string): Promise<LockRecord | undefined> {
   }
 }
 
+/** 当前锁的持有者。 */
+export interface SessionLockOwner {
+  /** 持有者进程 id。 */
+  readonly pid: number;
+  /** 持有者主机名；与本机比较才能判断「能不能去请它释放」。 */
+  readonly host: string;
+}
+
+/**
+ * 读当前锁的持有者。
+ *
+ * 没有锁、文件读不成或字段不合法都返回 undefined —— 这个读侧只用于「能不能
+ * 请对方释放」这一种判断，坏记录不该把它变成一次失败。
+ * @param directory - 会话目录（锁文件在它下面）。
+ * @returns 持有者；没有可信记录时 undefined。
+ */
+export async function readSessionLockOwner(directory: string): Promise<SessionLockOwner | undefined> {
+  let record: LockRecord | undefined;
+  try {
+    record = await readRecord(join(directory, 'session.lock'));
+  } catch {
+    return undefined;
+  }
+  if (record === undefined) return undefined;
+  const { pid, host } = record;
+  if (typeof host !== 'string' || host === '') return undefined;
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return undefined;
+  return { pid, host };
+}
+
+/**
+ * 这个失败是不是「另一个进程正持有 session.lock」。
+ *
+ * 消息格式由本模块独占（见 {@link acquireSessionLock}），所以判据放在这里，
+ * 调用方不必去认英文。
+ * @param error - 捕获到的失败。
+ * @returns 锁被别的进程持有。
+ */
+export function isSessionLockedByOther(error: unknown): boolean {
+  return error instanceof PersistenceError
+    && error.code === 'duplicate'
+    && error.message.includes('session is locked by ');
+}
+
 /** 一个 session 目录的独占 lock；stale pid 只在本机回收。 */
 export async function acquireSessionLock(directory: string): Promise<SessionLock> {
   await mkdir(directory, { recursive: true });

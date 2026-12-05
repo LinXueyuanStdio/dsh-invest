@@ -9,6 +9,9 @@
  */
 
 import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -163,6 +166,24 @@ async function callRoute(
   const done = route.handler(req, response);
   await done;
   return res;
+}
+
+/**
+ * 一个真的活着、但不是本进程的 pid —— 锁的「另一台宿主」判据用 `kill(pid,0)`，
+ * 死 pid 会被当作 stale 回收，测不出冲突。
+ */
+async function foreignProcess(): Promise<{ readonly pid: number; stop(): Promise<void> }> {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  if (child.pid === undefined) throw new Error('child has no pid');
+  // 等 it 真的起来:刚 spawn 的 pid 在 kill(pid,0) 之前也可能已经可用,但稳一点。
+  await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+  return {
+    pid: child.pid,
+    async stop() {
+      child.kill('SIGKILL');
+      await new Promise<void>((resolve) => { child.once('exit', () => { resolve(); }); });
+    },
+  };
 }
 
 beforeEach(async () => {
@@ -672,14 +693,15 @@ describe('invest 注册面', () => {
 });
 
 /**
- * 全局实盘会话的复用路径。
+ * 全局实盘会话的锁与接管。
  *
  * 实盘只有一条 `live`，数据在 `$DSH_HOME/invest/live`；同一台机器上跑两个 DSH
- * 进程（桌面 + 远程 web）时，后启动的那个**读得到**日志，但拿不到 writer 锁。
- * 这条用例钉住：那不该让「打开实盘」失败 —— 页面读侧只读日志。
+ * 进程（桌面 + 远程 web）时，后启动的那个读得到日志，但拿不到 writer 锁。
+ * 打开时不抢锁，而是回一个可断言的 `live-session-locked`；用户点「强制接管」
+ * 才去请持锁实例（它自己写的端点记录 + token）先放手，再由本进程拿锁。
  */
 describe('全局实盘会话', () => {
-  it('writer 被另一个进程持有时,复用仍然成功', async () => {
+  it('writer 被另一个进程持有时返回可接管的锁错误', async () => {
     const root = join(home, 'invest', 'live');
     const persistence = createSqliteExecutorSessionPersistence({ root });
     const writer = await persistence.create(buildExecutorSessionHeader({
@@ -690,28 +712,136 @@ describe('全局实盘会话', () => {
     }));
     await writer.append([{ v: 2, seq: 1, at: Date.now(), type: 'session/started', data: { by: 'host' } }]);
     await writer.close();
-    // 活 pid + 本机 hostname：锁不会被当成 stale 回收，open 必然抛 duplicate。
-    await writeFile(join(root, 'session.lock'), `${JSON.stringify({
+    // 真正活着的另一个进程 + 本机 hostname：锁不被回收，open 必然抛 duplicate。
+    const holder = await foreignProcess();
+    try {
+      await writeFile(join(root, 'session.lock'), `${JSON.stringify({
+        token: 'other-process',
+        pid: holder.pid,
+        host: hostname(),
+        createdAt: Date.now(),
+      })}\n`, 'utf8');
+
+      ctx = fakeCtx();
+      apply(ctx as unknown as ApplyCtx, {});
+      await readRecord();
+
+      const status = await callRoute(ctx.routes, '/trading/live-session');
+      expect(status.statusCode).toBe(200);
+      expect(JSON.parse(status.body)).toMatchObject({ running: true });
+
+      const opened = await callRoute(ctx.routes, '/trading/live-session', {}, {
+        method: 'POST',
+        body: JSON.stringify({ agentSessionId: 'agent-1' }),
+      });
+      expect(opened.statusCode).toBe(409);
+      const body = JSON.parse(opened.body) as { code: string; message: string };
+      expect(body.code).toBe('live-session-locked');
+      expect(body.message).toContain(`${hostname()}:${String(holder.pid)}`);
+
+      // 端点记录缺席（它不是一个 DSH 宿主）时，强制接管只能如实失败。
+      const forced = await callRoute(ctx.routes, '/trading/live-session', {}, {
+        method: 'POST',
+        body: JSON.stringify({ agentSessionId: 'agent-1', force: true }),
+      });
+      expect(forced.statusCode).toBe(409);
+      expect(JSON.parse(forced.body)).toMatchObject({ code: 'live-session-takeover-unavailable' });
+    } finally {
+      await holder.stop();
+    }
+  });
+
+  it('强制接管请持锁实例释放,再由本进程拿锁', async () => {
+    const root = join(home, 'invest', 'live');
+    const persistence = createSqliteExecutorSessionPersistence({ root });
+    const writer = await persistence.create(buildExecutorSessionHeader({
+      sessionId: 'live',
+      by: 'human',
+      purpose: 'live',
+      accounts: [],
+    }));
+    await writer.append([{ v: 2, seq: 1, at: Date.now(), type: 'session/started', data: { by: 'host' } }]);
+    await writer.close();
+    const lockFile = join(root, 'session.lock');
+    const holder = await foreignProcess();
+    const ownerPid = holder.pid;
+    await writeFile(lockFile, `${JSON.stringify({
       token: 'other-process',
-      pid: process.pid,
+      pid: ownerPid,
       host: hostname(),
       createdAt: Date.now(),
     })}\n`, 'utf8');
 
-    ctx = fakeCtx();
-    apply(ctx as unknown as ApplyCtx, {});
-    await readRecord();
-
-    const status = await callRoute(ctx.routes, '/trading/live-session');
-    expect(status.statusCode).toBe(200);
-    expect(JSON.parse(status.body)).toMatchObject({ running: true });
-
-    // 关联 agent 是附带的一笔写；写不进去也不该把整个打开打成 500。
-    const opened = await callRoute(ctx.routes, '/trading/live-session', {}, {
-      method: 'POST',
-      body: JSON.stringify({ agentSessionId: 'agent-1' }),
+    /*
+     * 替身「另一个宿主」：只实现 `/actions/live.detach`，收到后把锁删掉（真宿主是
+     * close 掉会话，锁随 writer 一起释放），再回一条成功的 ActionResult 信封。
+     */
+    const requests: Array<{ url?: string; token?: string; body: string }> = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk: Buffer) => { body += chunk.toString('utf8'); });
+      req.on('end', () => {
+        requests.push({
+          url: req.url,
+          ...(typeof req.headers['x-dsh-invest-token'] === 'string' ? { token: req.headers['x-dsh-invest-token'] } : {}),
+          body,
+        });
+        void rm(lockFile, { force: true }).then(() => {
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ ok: true, result: { ok: true, sessionId: 'live' } }));
+        });
+      });
     });
-    expect(opened.statusCode).toBe(200);
-    expect(JSON.parse(opened.body)).toEqual({ ok: true, reused: true });
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    try {
+      const port = (server.address() as AddressInfo).port;
+      const hosts = join(home, 'invest', 'hosts');
+      await mkdir(hosts, { recursive: true });
+      await writeFile(join(hosts, `${String(ownerPid)}.json`), JSON.stringify({
+        apiVersion: 1,
+        origin: `http://127.0.0.1:${String(port)}`,
+        pid: ownerPid,
+        token: 'secret-token',
+        workspace: home,
+        startedAt: Date.now(),
+        version: 'test',
+        build: 'test',
+      }), 'utf8');
+
+      ctx = fakeCtx();
+      apply(ctx as unknown as ApplyCtx, {});
+      await readRecord();
+
+      const forced = await callRoute(ctx.routes, '/trading/live-session', {}, {
+        method: 'POST',
+        body: JSON.stringify({ agentSessionId: 'agent-1', force: true }),
+      });
+      expect(forced.statusCode).toBe(200);
+      expect(JSON.parse(forced.body)).toEqual({ ok: true, reused: true, tookOver: true });
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.url).toBe('/dsh-invest/actions/live.detach');
+      expect(requests[0]?.token).toBe('secret-token');
+      expect(JSON.parse(requests[0]?.body ?? '{}')).toMatchObject({ args: {} });
+      // writer 锁已经归本进程。
+      const lock = JSON.parse(await readFile(lockFile, 'utf8')) as { pid: number };
+      expect(lock.pid).toBe(process.pid);
+
+      /*
+       * 反过来：本进程现在是持锁方，别的实例（替身）会调这条动作要我们放手。
+       * 走它自己的带 token 路由，确认动作真的把实盘栈关掉、锁也释放。
+       */
+      const endpoint = await readRecord();
+      const detached = await callRoute(ctx.routes, '/actions/live.detach', {
+        'x-dsh-invest-token': endpoint.token,
+        'content-type': 'application/json',
+      }, { method: 'POST', body: JSON.stringify({ args: {} }) });
+      expect(detached.statusCode).toBe(200);
+      expect(JSON.parse(detached.body)).toMatchObject({ ok: true });
+      expect(existsSync(lockFile)).toBe(false);
+    } finally {
+      await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
+      await holder.stop();
+    }
   });
 });

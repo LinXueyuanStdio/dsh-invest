@@ -18,11 +18,18 @@ import type { Translate } from '../i18n.ts';
 export interface LiveErrorDialogProps {
   /** 失败说明；`undefined` 时整只弹窗不渲染。 */
   readonly message?: string;
+  /**
+   * 锁被另一个本机 DSH 实例持有。为真时给「强制接管」而不是「重试」：
+   * 重试只会撞同一把锁，接管才会请对方先放手。
+   */
+  readonly forceable?: boolean;
   readonly t: Translate;
   /** 关闭 / Esc / 点遮罩：收起这次失败的说明。 */
   readonly onClose: () => void;
   /** 重试：再发一次打开请求（会先收起旧说明）。 */
   readonly onRetry: () => void;
+  /** 强制接管：请持有写锁的实例断开，再由本进程拿锁。 */
+  readonly onForce?: () => void;
 }
 
 /**
@@ -30,18 +37,22 @@ export interface LiveErrorDialogProps {
  * @param props - 见 {@link LiveErrorDialogProps}。
  * @returns 弹窗；没有失败时为 null。
  */
-export function LiveErrorDialog({ message, t, onClose, onRetry }: LiveErrorDialogProps): ReactElement | null {
+export function LiveErrorDialog({ message, forceable = false, t, onClose, onRetry, onForce }: LiveErrorDialogProps): ReactElement | null {
   if (message === undefined) return null;
+  const canForce = forceable && onForce !== undefined;
   return (
     <Modal
       open
       onClose={onClose}
       title={t('asset.live.failed')}
       closeLabel={t('asset.live.dismiss')}
+      {...(canForce ? { description: t('asset.live.forceHint') } : {})}
       footer={(
         <>
           <Button variant="outline" size="md" onClick={onClose}>{t('asset.live.dismiss')}</Button>
-          <Button variant="primary" size="md" onClick={onRetry}>{t('asset.retry')}</Button>
+          {canForce
+            ? <Button variant="primary" size="md" onClick={onForce}>{t('asset.live.force')}</Button>
+            : <Button variant="primary" size="md" onClick={onRetry}>{t('asset.retry')}</Button>}
         </>
       )}
     >

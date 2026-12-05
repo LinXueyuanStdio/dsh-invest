@@ -150,8 +150,8 @@ export async function handleTradingRoute(
      */
     readonly instrumentIdOf?: (venue: string, ticker: string, market?: string) => string | undefined;
     /** 工作区实盘会话：账户由已连接的 live 交易所派生。 */
-    readonly liveSession?: (input: { readonly agentSessionId?: string }) => Promise<
-      | { readonly ok: true; readonly reused: boolean }
+    readonly liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<
+      | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
       | { readonly ok: false; readonly code: string; readonly message: string }
     >;
     readonly liveSessionStatus?: () => Promise<{ readonly running: boolean }>;
@@ -599,6 +599,8 @@ export async function handleTradingRoute(
         ...(typeof raw['agentSessionId'] === 'string' && raw['agentSessionId'] !== ''
           ? { agentSessionId: raw['agentSessionId'] }
           : {}),
+        // 只有显式 true 才强制；字符串 "true" 之类的宽松解析会误伤正常点击。
+        ...(raw['force'] === true ? { force: true } : {}),
       });
       if (!result.ok) {
         send(res, 409, { code: result.code, message: result.message });
