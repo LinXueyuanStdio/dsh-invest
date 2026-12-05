@@ -23,16 +23,16 @@ const approval = base.approvals[0]!;
 const ended = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: at, endSeq: 9, status: 'closed' as const };
 const open = { turn: 2, anchorSeq: 10, turnSeq: 11, tickSeq: 10, time: at + 10_000, status: 'open' as const };
 const event = (seq: number, type: string, data: Record<string, unknown>, time = at + seq * 1_000) => ({ seq, time, type, data });
-const start = (turn: number, time = at) => event(2, 'cycle/start', { cycleId: `cy_${turn}`, stimulus: { cause: 'schedule' } }, time);
-const end = (turn: number, time = at + 8_000) => event(9, 'cycle/end', { cycleId: `cy_${turn}`, reason: 'completed' }, time);
+const start = (turn: number, time = at) => event(2, 'cycle/start', { cycleId: `cy_${turn}`, turn, stimulus: { cause: 'schedule' } }, time);
+const end = (turn: number, time = at + 8_000) => event(9, 'cycle/end', { cycleId: `cy_${turn}`, turn, reason: 'completed' }, time);
 const action = event(3, 'action/call', {
-  actionId: 'act-2', name: 'order.place', actor: 'human', admission: 'next-step',
+  actionId: 'act-2', name: 'order.place', actor: 'human', admission: 'next-step', turn: 1,
   target: { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a3' },
   args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' },
 });
-const request = event(4, 'approval/request', { approvalId: 'ap-1', actionId: 'act-2', policyId: 'human-approval', dueAt: at + 300_000 });
-const order = event(5, 'order/ack', { clientOrderId: 'c-1', orderId: 'o-1', executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', instrument: '0700.HK', side: 'buy', qty: '100', price: '380.20', status: 'ack' });
-const fill = event(6, 'fill/fill', { fillId: 'f-1', orderId: 'o-1', executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', instrument: '0700.HK', qty: '100', price: '380.20', fee: '5.09', source: 'session' });
+const request = event(4, 'approval/request', { approvalId: 'ap-1', actionId: 'act-2', policyId: 'human-approval', dueAt: at + 300_000, turn: 1 });
+const order = event(5, 'order/ack', { clientOrderId: 'c-1', orderId: 'o-1', executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', instrument: '0700.HK', side: 'buy', qty: '100', price: '380.20', status: 'ack', turn: 1 });
+const fill = event(6, 'fill/fill', { fillId: 'f-1', orderId: 'o-1', executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', instrument: '0700.HK', qty: '100', price: '380.20', fee: '5.09', source: 'session', turn: 1 });
 const normalTurn = [start(1), action, request, order, fill, end(1)];
 
 function view(overrides: Partial<ExecutorSessionView>): ExecutorSessionView {
@@ -40,12 +40,12 @@ function view(overrides: Partial<ExecutorSessionView>): ExecutorSessionView {
 }
 
 const rejected = { ...approval, outcome: 'rejected' as const, decidedBy: 'human' };
-const drift = event(7, 'reconcile/drift', { field: 'qty', local: '1.20', venue: '0.80', executorId: 'live:longbridge:stock', accountId: 'a3' });
-const risk = event(8, 'risk/kill-switch', { latched: true, reason: '日内回撤超过上限' });
-const stopped = event(9, 'session/stopped', { reason: 'user' });
-const failed = event(9, 'session/failed', { code: 'executor-crashed', reason: 'executor crashed' });
-const delivered = event(7, 'inject/delivered', { injectionId: 'inj-1', subscriptionId: 'sub-1', agentSessionId: 'agent-1', agentSeq: 4, source: { kind: 'reconcile', key: 'drift-1' }, messageId: 'm-1', digest: 'd', text: '请核对' });
-const injectFailed = event(7, 'inject/failed', { injectionId: 'inj-1', subscriptionId: 'sub-1', agentSessionId: 'agent-1', reason: 'agent offline', source: { kind: 'reconcile', key: 'drift-1' }, messageId: 'm-1', digest: 'd', text: '请核对' });
+const drift = event(7, 'reconcile/drift', { field: 'qty', local: '1.20', venue: '0.80', executorId: 'live:longbridge:stock', accountId: 'a3', turn: 1 });
+const risk = event(8, 'risk/kill-switch', { latched: true, reason: '日内回撤超过上限', turn: 1 });
+const stopped = event(9, 'session/stopped', { reason: 'user', turn: 1 });
+const failed = event(9, 'session/failed', { code: 'executor-crashed', reason: 'executor crashed', turn: 1 });
+const delivered = event(7, 'inject/delivered', { injectionId: 'inj-1', subscriptionId: 'sub-1', agentSessionId: 'agent-1', agentSeq: 4, source: { kind: 'reconcile', key: 'drift-1' }, messageId: 'm-1', digest: 'd', text: '请核对', turn: 1 });
+const injectFailed = event(7, 'inject/failed', { injectionId: 'inj-1', subscriptionId: 'sub-1', agentSessionId: 'agent-1', reason: 'agent offline', source: { kind: 'reconcile', key: 'drift-1' }, messageId: 'm-1', digest: 'd', text: '请核对', turn: 1 });
 
 export const CHAT_CASES: readonly ChatCase[] = [
   { id: 'main', label: '主路径', view: view({ status: 'running', turns: [ended, open], activity: [...normalTurn, event(10, 'cycle/start', { cycleId: 'cy_2', stimulus: { cause: 'schedule' } }, at + 10_000)] }), expectKind: 'approval', expectText: ['执行会话已启动', '待审批', '已受理'] },
