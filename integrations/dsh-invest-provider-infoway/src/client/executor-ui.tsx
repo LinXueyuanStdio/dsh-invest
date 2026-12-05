@@ -60,8 +60,24 @@ function InfowayTicket(props: TicketUiProps): ReactElement {
   });
   const qtyNumber = Number(qty);
   const priceNumber = Number(price);
-  const valid = instrument !== '' && Number.isFinite(qtyNumber) && qtyNumber > 0
+  const cn = props.executor.pluginId === 'infoway.cn';
+  const lot = props.action.capabilities?.lotSize ?? (cn ? 100 : 1);
+  const lotOk = Number.isFinite(qtyNumber) && qtyNumber > 0 && (!cn || qtyNumber % lot === 0);
+  const valid = instrument !== '' && lotOk
     && (type === 'market' || (Number.isFinite(priceNumber) && priceNumber > 0));
+  const fee = props.action.capabilities?.feeSchedule;
+  const notional = Number.isFinite(qtyNumber) && Number.isFinite(priceNumber) && type === 'limit'
+    ? qtyNumber * priceNumber
+    : undefined;
+  const commission = fee === undefined || notional === undefined
+    ? undefined
+    : Math.max(fee.commissionMin, notional * (fee.commissionBps / 10_000))
+      + notional * ((fee.transferBps ?? 0) / 10_000)
+      + (side === 'sell' && (fee.stampDutyOnSellOnly ?? true) ? notional * ((fee.stampDutyBps ?? 0) / 10_000) : 0);
+  const available = props.account.availableCash ?? props.account.cash;
+  const sellable = props.position?.sellable;
+  const t1 = props.action.capabilities?.settlementDays === 1;
+  const limitPct = props.action.capabilities?.priceLimitPct;
   return (
     <div data-ticket data-executor-ui="infoway" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <InfowayHeader props={props} />
@@ -97,9 +113,18 @@ function InfowayTicket(props: TicketUiProps): ReactElement {
             {value === 'limit' ? '限价' : '市价'}
           </button>
         ))}
+        {cn ? <span style={{ ...sub, marginLeft: 'auto' }}>整手 {lot} 股{t1 ? ' · T+1' : ''}{limitPct === undefined ? '' : ` · 涨跌停 ±${String(limitPct.up)}%`}</span> : null}
       </div>
       <label style={field}><span style={sub}>数量</span><input style={input} value={qty} inputMode="decimal" aria-label="数量" onChange={(event) => setQty(event.target.value)} /></label>
       {type === 'limit' ? <label style={field}><span style={sub}>价格</span><input style={input} value={price} inputMode="decimal" aria-label="价格" onChange={(event) => setPrice(event.target.value)} /></label> : null}
+      {cn ? (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '3px 10px', padding: '2px 0' }}>
+          <span style={sub}>委托金额</span><span style={{ ...sub, textAlign: 'right', color: 'var(--dsw-alias-label-secondary, #5d6b7e)' }}>{notional === undefined ? '—' : `¥${notional.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`}</span>
+          <span style={sub}>佣金</span><span style={{ ...sub, textAlign: 'right', color: 'var(--dsw-alias-label-secondary, #5d6b7e)' }}>{commission === undefined ? '—' : `¥${commission.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`}</span>
+          <span style={sub}>可用</span><span style={{ ...sub, textAlign: 'right', color: 'var(--dsw-alias-label-secondary, #5d6b7e)' }}>{available === undefined ? '—' : `¥${Number(available).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`}</span>
+          <span style={sub}>可卖</span><span style={{ ...sub, textAlign: 'right', color: 'var(--dsw-alias-label-secondary, #5d6b7e)' }}>{sellable === undefined ? '—' : `${sellable} 股${t1 ? ' · T+1' : ''}`}</span>
+        </div>
+      ) : null}
       <button type="button" disabled={!valid} style={{ height: 34, border: 0, borderRadius: 8, background: side === 'buy' ? '#0a9b62' : '#d92d4a', color: '#fff', fontSize: 12, fontWeight: 650, opacity: valid ? 1 : .5 }}
         onClick={() => { props.submit({ actionName: props.action.name, args: { instrument, side, type, qty, ...(type === 'limit' ? { price } : {}) } }); }}>
         {side === 'buy' ? '买入' : '卖出'} {instrument}

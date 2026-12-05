@@ -375,3 +375,35 @@ describe('execution facet', () => {
       .toThrow(/没有 spot 的现金市场/);
   });
 });
+
+describe('infoway.cn 的 A 股规则', () => {
+  it('100 股一手、T+1、佣金最低 5 元', async () => {
+    const history: HistoryFacet = {
+      caps: { timeframes: ['1d'], pageSize: 500, adjust: ['none'] },
+      async fetch() {
+        return {
+          bars: [{ eventTime: T as unknown as Bar['eventTime'], open: 10, high: 10, low: 10, close: 10 }],
+        };
+      },
+    };
+    const spec = venueSpecOf('infoway.cn')!;
+    const scope: ExecutorScope = {
+      root: '/tmp/infoway-cn',
+      now: () => T,
+      egress: async () => (async () => ({ ok: true, status: 200, text: async () => '', json: async () => ({}) })),
+      credentialStore: () => { throw new Error('paper 不需要凭据'); },
+    } as ExecutorScope;
+    const executor = infowayExecutionFacet(spec, history).createIn!('paper', 'stock', scope);
+    const intent: OrderIntent = {
+      clientOrderId: 'cn-1', executorSessionId: 's1', accountId: 'a1',
+      instrumentId: 'infoway.cn:600519.SH', side: 'buy', type: 'market', qty: 150, referencePrice: 10, basis: 'test',
+    };
+    await expect(executor.place(intent, accountOf())).rejects.toMatchObject({ message: 'order-lot-size' });
+
+    const fill = await executor.place({ ...intent, clientOrderId: 'cn-2', qty: 100 }, accountOf());
+    expect(fill).toMatchObject({ qty: 100, price: 10 });
+    const snapshot = await (executor as unknown as { snapshotExecutorSession: (a: TradingAccount, s: string) => Promise<{ positions: readonly unknown[] }> })
+      .snapshotExecutorSession(accountOf(), 's1');
+    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'infoway.cn:600519.SH', qty: 100, sellableQty: 0 });
+  });
+});

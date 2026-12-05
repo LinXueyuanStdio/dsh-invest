@@ -76,8 +76,23 @@ export interface TradingExecutor {
   readonly supportsShort?: boolean;
   /** 手续费（基点）；给界面估算与 agent 说明用，不参与撮合。 */
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
+  /**
+   * 费用明细；下单票据用它估算佣金/印花税/过户费。
+   *
+   * `fees` 只有一个 bps，表达不了「佣金最低 5 元、卖出才收印花税」这类现金账户
+   * 的真实口径。两者可以并存：`fees` 是给通用展示的简写。
+   */
+  readonly feeSchedule?: {
+    readonly commissionBps: number;
+    readonly commissionMin: number;
+    readonly transferBps?: number;
+    readonly stampDutyBps?: number;
+    readonly stampDutyOnSellOnly?: boolean;
+  };
   /** 一手多少股/张；给下单数量提示用。 */
   readonly lotSize?: number;
+  /** 涨跌停幅度（基点，1000 = 10%）；给票据提示用，不参与撮合。 */
+  readonly priceLimitBps?: number;
   /** 结算周期：成交后几个交易日可用（`0` = T+0，`1` = T+1，`2` = T+2）。 */
   readonly settlementDays?: number;
   /** 人读说明（双语）；执行器 id 不好看的地方用它。 */
@@ -183,6 +198,13 @@ export interface PaperBar {
   readonly high: number;
   readonly low: number;
   readonly close: number;
+  /**
+   * 上一根已安装 bar 的收盘价（交易所的「昨收」）。
+   *
+   * 没有它时涨跌停只能拿当日开盘价近似；有它时撮合能判「一字板不能成交」，
+   * 并让限价单的涨跌停校验有正确分母。
+   */
+  readonly prevClose?: number;
 }
 
 /** 一个标的的交易精度/最小下单约束（湖的 `instrument.json`）。 */

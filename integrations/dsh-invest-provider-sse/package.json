@@ -69,6 +69,7 @@
   "devDependencies": {
     "@types/node": "^22.20.5",
     "dsh-invest": "workspace:*",
+    "dsh-invest-executor-paper": "workspace:*",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^3.2.4"

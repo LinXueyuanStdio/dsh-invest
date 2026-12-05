@@ -157,6 +157,9 @@ describe('买入与费用', () => {
       avgPrice: BAR.close,
       markPrice: BAR.close,
       notional: 1000,
+      sellableQty: 0,
+      todayQty: 100,
+      frozenQty: 0,
     }]);
     expect(snapshot.equity).toBeCloseTo(snapshot.cash + 1000, 10);
   });
@@ -176,7 +179,7 @@ describe('买入与费用', () => {
   it('一手 100 股：非整数倍拒单', async () => {
     const { executor } = executorOf({ '510050': BAR }, { at: NOW });
     await expect(executor.place(marketIntent('buy', LOT_SIZE - 50), ACCOUNT))
-      .rejects.toMatchObject({ code: 'rejected', message: expect.stringContaining('eastmoney-lot-size') });
+      .rejects.toMatchObject({ code: 'rejected', message: 'order-lot-size' });
   });
 
   it('现金不足拒单，且不留下半本账', async () => {
@@ -235,15 +238,18 @@ describe('撮合：只认湖里的那根 bar', () => {
     expect(fill.notional).toBeCloseTo(990, 10);
     // 990 × 2.5bp = 2.475 → 最低 5；ETF 免过户费。
     expect(fill.feeNotional).toBeCloseTo(5, 10);
-    await expect(executor.place(limitIntent('buy', 100, 9.7), ACCOUNT))
-      .rejects.toMatchObject({ code: 'rejected', message: 'paper-limit-not-crossed' });
+    const resting = await executor.place(limitIntent('buy', 100, 9.7), ACCOUNT);
+    expect(resting).toMatchObject({ resting: true, price: 9.7 });
+    expect(await executor.openOrders(ACCOUNT)).toHaveLength(1);
+    expect(await executor.cancel(ACCOUNT, 'limit-buy-100-9.7')).toBe(true);
   });
 
   it('限价卖出同样只在 high 穿过时成交，成交价取限价', async () => {
     const { executor, clock } = await afterBuy();
     clock.at = Date.parse('2026-11-19T10:00:00+08:00');
-    await expect(executor.place(limitIntent('sell', 100, 10.3), ACCOUNT))
-      .rejects.toMatchObject({ code: 'rejected', message: 'paper-limit-not-crossed' });
+    const resting = await executor.place(limitIntent('sell', 100, 10.3), ACCOUNT);
+    expect(resting).toMatchObject({ resting: true, price: 10.3 });
+    expect(await executor.cancel(ACCOUNT, 'limit-sell-100-10.3')).toBe(true);
     const sell = await executor.place(limitIntent('sell', 100, 10.1), ACCOUNT);
     expect(sell.price).toBe(10.1);
   });
@@ -291,7 +297,7 @@ describe('其他 A 股 venue 与整手卖出', () => {
     const { executor, clock } = await afterBuy();
     clock.at = Date.parse('2026-11-19T10:00:00+08:00');
     await expect(executor.place(marketIntent('sell', 50), ACCOUNT))
-      .rejects.toMatchObject({ code: 'rejected', message: expect.stringContaining('eastmoney-lot-size') });
+      .rejects.toMatchObject({ code: 'rejected', message: 'order-lot-size' });
     await expect(executor.place(marketIntent('sell', 100), ACCOUNT)).resolves.toMatchObject({ side: 'sell', qty: 100 });
   });
 });
@@ -361,6 +367,6 @@ describe('checkpoint 状态', () => {
   it('没有账本时 readState 返回 undefined；snapshot 只答账户起始资金', async () => {
     const { executor } = executorOf({ '510050': BAR }, { at: NOW });
     expect(executor.readState(RUN)).toBeUndefined();
-    await expect(executor.snapshot(ACCOUNT)).resolves.toEqual({ cash: 10_000, positions: [], equity: 10_000, realizedPnl: 0, fees: 0 });
+    await expect(executor.snapshot(ACCOUNT)).resolves.toMatchObject({ cash: 10_000, positions: [], equity: 10_000, realizedPnl: 0, fees: 0 });
   });
 });

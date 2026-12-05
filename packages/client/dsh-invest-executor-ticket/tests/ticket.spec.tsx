@@ -232,3 +232,32 @@ it('submits post-only on a plain limit', async () => {
   expect(call.args).toMatchObject({ type: 'limit', price: '62000', postOnly: true });
   view.unmount();
 });
+
+it('A 股票据展示委托金额、佣金、可用、可卖与 T+1/涨跌停', () => {
+  const model = createTicketModel(actionView({
+    kind: 'ashare',
+    capabilities: {
+      instruments: [{ symbol: '600519.SH' }],
+      lotSize: 100,
+      priceUnit: 'CNY',
+      settlementDays: 1,
+      priceLimitPct: { up: 10, down: 10 },
+      feeSchedule: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
+    },
+  }));
+  const view = mount(
+    <Ticket
+      model={model}
+      draft={{ ...createTicketDraft(model), instrument: '600519.SH', qty: '100', price: '10' }}
+      position={{ instrument: '600519.SH', qty: '100', sellable: '0' }}
+      availableCash="34800"
+      onChange={() => {}}
+      onSubmit={() => {}}
+    />,
+  );
+  expect(view.text()).toContain('涨跌停 ±10%');
+  expect(view.text()).toContain('T+1');
+  expect(view.query('[data-ticket-available]')?.textContent).toContain('34,800');
+  expect(view.query('[data-ticket-sellable]')?.textContent).toContain('0');
+  expect(view.query('[data-ticket-fee]')?.textContent).toContain('5.01');
+});

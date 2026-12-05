@@ -27,6 +27,36 @@ export interface ExecutorAccount {
   readonly currency?: string;
 }
 
+/**
+ * 动作的能力声明；下单票据据此决定字段、单位与校验。
+ *
+ * 核心只转发，不解释；provider 的执行器把自己的规则填进来（整手、涨跌停、
+ * 费用、结算周期）。缺省字段表示「这个动作不提供这项信息」，不是 0。
+ */
+export interface ActionCapabilities {
+  readonly lotSize?: number;
+  readonly tickSize?: number;
+  readonly priceUnit?: string;
+  readonly quantityUnit?: 'coin' | 'quote' | 'share' | 'lot';
+  readonly supportsTpSl?: boolean;
+  readonly supportsReduceOnly?: boolean;
+  readonly orderTypes?: readonly string[];
+  readonly timeInForces?: readonly string[];
+  readonly postOnly?: boolean;
+  readonly priceLimit?: { readonly up: string; readonly down: string };
+  /** 涨跌停幅度（百分比，10 = ±10%）；没有 absolute 价格时用它画提示。 */
+  readonly priceLimitPct?: { readonly up: number; readonly down: number };
+  readonly settlementDays?: number;
+  readonly feeSchedule?: {
+    readonly commissionBps: number;
+    readonly commissionMin: number;
+    readonly transferBps?: number;
+    readonly stampDutyBps?: number;
+    readonly stampDutyOnSellOnly?: boolean;
+  };
+  readonly instruments?: readonly { readonly symbol: string; readonly label?: string }[];
+}
+
 export interface ActionDescriptor {
   readonly name: string;
   readonly owner: ActionOwner;
@@ -34,6 +64,7 @@ export interface ActionDescriptor {
   readonly riskClass: RiskClass;
   readonly admission?: Admission;
   readonly available?: boolean;
+  readonly capabilities?: ActionCapabilities;
 }
 
 export interface ActionCall {

@@ -33,6 +33,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { parseInstrument } from 'dsh-invest/identity';
+import { createCashPaperExecutor } from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 撮合只吃这个周期(与 `TradingExecutor.timeframe` 一致)。 */
@@ -483,4 +484,116 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
       books.set(executorSessionId, parseState(state));
     },
   };
+}
+
+/** 构造参数：A 股专用模拟盘（`paper:infoway.cn:stock`）。 */
+export interface InfowayCnPaperOptions {
+  readonly scope: ExecutorScope;
+  readonly id: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly history: HistoryFacet;
+  readonly label: LocalizedText;
+  readonly now?: () => number;
+}
+
+/**
+ * Infoway 的 A 股模拟盘：规则、T+1、整手与费用走核心现金账户引擎。
+ *
+ * 与通用 `createInfowayPaperExecutor` 的差别全部是 A 股规则：100 股一手、T+1、
+ * 涨跌停按板块、佣金/印花税/过户费。行情仍来自本包自己的 history 切面（最近一根
+ * 日线），拿不到 bar 时市价单用委托里的参考价兜底。
+ * @param options - 身份、history 切面与时钟。
+ * @returns `TradingExecutor`。
+ */
+export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): TradingExecutor {
+  const crypto = false;
+  const cash = false;
+  const quantityStep = 100;
+  const minQty = 100;
+
+  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  function tickerOfIntent(intent: OrderIntent): string {
+    const ref = intent.instrument;
+    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : intent.instrumentId;
+  }
+
+  function located(intent: OrderIntent): { symbol: string } | undefined {
+    const found = symbolOf(options.venue, tickerOfIntent(intent));
+    return 'error' in found ? undefined : found;
+  }
+
+  async function barOfSymbol(symbol: string): Promise<PaperBar | undefined> {
+    const at = options.now?.() ?? Date.now();
+    try {
+      const egress = await options.scope.egress();
+      const port: EgressPort = {
+        async fetchJson(url, init) {
+          const response = await egress(url, init);
+          let body: unknown;
+          try {
+            body = await response.json();
+          } catch {
+            body = undefined;
+          }
+          return { status: response.status, body };
+        },
+      };
+      const page = await options.history.fetch({
+        series: { venue: options.venue, family: 'stock', symbol, timeframe: TIMEFRAME },
+        from: at - LOOKBACK_MS,
+        to: at,
+        limit: 2,
+      }, port);
+      const last = page.bars.at(-1);
+      const previous = page.bars.at(-2);
+      if (last === undefined) return undefined;
+      const bar: PaperBar = {
+        at: last.eventTime, open: last.open, high: last.high, low: last.low, close: last.close,
+        ...(previous === undefined || !(previous.close > 0) ? {} : { prevClose: previous.close }),
+      };
+      return validBar(bar) ? bar : undefined;
+    } catch {
+      // 缺 Key / 限速 / 网络：市价单退回委托参考价，限价单继续挂着。
+      return undefined;
+    }
+  }
+
+  /** 板块幅度：创业板/科创板 20%、北交所 30%、其余 10%。ST 无名称，按板块。 */
+  function limitBpsOf(symbol: string): number {
+    const code = symbol.replace(/\.(?:SH|SZ)$/i, '');
+    if (/^(?:4|8|92)/.test(code)) return 3_000;
+    if (/^(?:300|301|688|689)/.test(code)) return 2_000;
+    return 1_000;
+  }
+
+  return createCashPaperExecutor({
+    scope: options.scope,
+    id: options.id,
+    venue: options.venue,
+    marketType: options.marketType,
+    settleCurrency: 'CNY',
+    rules: {
+      missingBar: 'reference',
+      instrumentErrorLabel: 'infoway-paper-instrument-invalid',
+      lotSize: quantityStep,
+      t1: true,
+      priceLimitBps: 1_000,
+      priceLimitBpsOf: (ref) => limitBpsOf(ref.code),
+      fee: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
+    },
+    instrumentOf: (intent) => {
+      const found = located(intent);
+      return found === undefined ? undefined : { key: `${options.venue}:${found.symbol}`, code: found.symbol, exchange: found.symbol.slice(-2).toLowerCase() };
+    },
+    barOf: async (ref) => await barOfSymbol(ref.code),
+    refOfKey: (key) => {
+      const symbol = key.startsWith(`${options.venue}:`) ? key.slice(options.venue.length + 1) : key;
+      return /\.(?:SH|SZ)$/i.test(symbol)
+        ? { key: `${options.venue}:${symbol}`, code: symbol, exchange: symbol.slice(-2).toLowerCase() }
+        : undefined;
+    },
+    label: { ...options.label },
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
 }

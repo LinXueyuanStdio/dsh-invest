@@ -45,7 +45,9 @@ export interface TicketProps {
   /** 盘口推送：首屏仍由 `loadBook` 负责，后续更新走这条订阅（通常是一条 WS）。 */
   readonly subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   /** 本会话当前仓位（同标的）；只用于摘要，不参与下单校验。 */
-  readonly position?: { readonly qty: string; readonly instrument: string };
+  readonly position?: { readonly qty: string; readonly instrument: string; readonly sellable?: string };
+  /** 账户可用现金（已扣挂单冻结）；由 session-ui 从 AccountView 传下来。 */
+  readonly availableCash?: string;
   /**
    * 覆盖内置的标的 select：点击标的行时由调用方打开自己的搜索弹窗并返回选中的
    * ticker。返回 undefined 表示取消。缺席时保留原生 select（测试/旧调用方）。
@@ -141,6 +143,26 @@ function currencyMark(unit: string): string {
   if (unit === 'HKD') return 'HK$';
   if (unit === 'CNY') return '¥';
   return unit;
+}
+
+/** A 股涨跌停按板块：主板 10%、创业板/科创板 20%、北交所 30%。 */
+function priceLimitPctOf(model: TicketModel, instrument: string): { readonly up: number; readonly down: number } | undefined {
+  if (model.priceLimitPct === undefined) return undefined;
+  if (model.priceUnit !== 'CNY' || model.quantityUnit !== 'lot') return model.priceLimitPct;
+  const code = displayInstrument(instrument).replace(/^(?:sh|sz|bj)/i, '');
+  if (/^(?:30|301|688|689)/.test(code)) return { up: 20, down: 20 };
+  if (/^(?:4|8|92)/.test(code)) return { up: 30, down: 30 };
+  return model.priceLimitPct;
+}
+
+function estimatedFeeOf(model: TicketModel, notional: number, side: 'buy' | 'sell'): number | undefined {
+  const fee = model.feeSchedule;
+  if (fee === undefined || !(notional > 0)) return undefined;
+  const commission = Math.max(fee.commissionMin, notional * (fee.commissionBps / 10_000));
+  const transfer = notional * ((fee.transferBps ?? 0) / 10_000);
+  const stamp = (fee.stampDutyOnSellOnly ?? true) && side === 'buy' ? 0 : notional * ((fee.stampDutyBps ?? 0) / 10_000);
+  const total = commission + transfer + stamp;
+  return Number.isFinite(total) && total > 0 ? total : undefined;
 }
 
 function positionWord(t: Translate, kind: TicketModel['kind'], qty: string): string {
@@ -305,6 +327,16 @@ export function Ticket(props: TicketProps): ReactElement {
   const orderValue = limitLike(draft.type)
     ? (numeric(draft.qty) !== undefined && numeric(draft.price) !== undefined ? (numeric(draft.qty)! * numeric(draft.price)!) : undefined)
     : undefined;
+  const estimatePrice = limitLike(draft.type) ? numeric(draft.price) : marketReference;
+  const estimateQty = numeric(draft.qty);
+  const estimatedNotional = estimatePrice !== undefined && estimateQty !== undefined ? estimatePrice * estimateQty : undefined;
+  const estimatedFee = estimatedNotional === undefined ? undefined : estimatedFeeOf(model, estimatedNotional, draft.side);
+  const availableCash = props.availableCash;
+  const sellableQty = props.position !== undefined && props.position.instrument === draft.instrument
+    ? props.position.sellable ?? props.position.qty
+    : undefined;
+  const t1 = model.settlementDays === 1;
+  const limitPct = priceLimitPctOf(model, draft.instrument);
   const quickPrice = numeric(draft.price);
   const quickEnabled = (model.kind === 'perp' || model.kind === 'spot') && limitLike(draft.type) && quickPrice !== undefined && quickPrice > 0;
   const quickAmounts = [25, 50, 100, 250] as const;
@@ -396,6 +428,8 @@ export function Ticket(props: TicketProps): ReactElement {
               <span className="dsh-invest-ticket-product-badge">{kindLabel(t, model.kind)}</span>
               <span>{t('executor.ticket.settlement', { mode: model.mode === 'live' ? t('executor.ticket.mode.live') : model.mode === 'testnet' ? t('executor.ticket.mode.testnet') : t('executor.ticket.mode.paper'), unit: model.priceUnit })}</span>
               {model.priceLimit === undefined ? null : <span>{t('executor.ticket.priceLimit', { up: model.priceLimit.up, down: model.priceLimit.down })}</span>}
+              {limitPct === undefined ? null : <span>{t('executor.ticket.priceLimitPct', { pct: String(limitPct.up) })}</span>}
+              {t1 ? <span>{t('executor.ticket.t1')}</span> : null}
             </div>
           </div>
           <div className="dsh-invest-ticket-type" role="group" aria-label={t('executor.ticket.orderType')} data-ticket-type={draft.type}>
@@ -539,6 +573,28 @@ export function Ticket(props: TicketProps): ReactElement {
                   ? '—'
                   : `${Number.isFinite(Number(props.position.qty)) ? String(Math.abs(Number(props.position.qty))) : props.position.qty} · ${positionWord(t, model.kind, props.position.qty)}`}
               </span>
+              {sellableQty === undefined ? null : (
+                <>
+                  <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.sellable')}</span>
+                  <span className="dsh-invest-ticket-summary-value" data-ticket-sellable>{sellableQty} {unit}</span>
+                </>
+              )}
+              {availableCash === undefined ? null : (
+                <>
+                  <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.available')}</span>
+                  <span className="dsh-invest-ticket-summary-value" data-ticket-available>
+                    {Number(availableCash).toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} {model.priceUnit}
+                  </span>
+                </>
+              )}
+              {estimatedFee === undefined ? null : (
+                <>
+                  <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.commission')}</span>
+                  <span className="dsh-invest-ticket-summary-value" data-ticket-fee>
+                    {estimatedFee.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} {model.priceUnit}
+                  </span>
+                </>
+              )}
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.executor')}</span>
               <span className="dsh-invest-ticket-summary-value">{model.pluginId} · {kindLabel(t, model.kind)}</span>
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.mode')}</span>

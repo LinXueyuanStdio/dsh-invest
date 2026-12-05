@@ -134,6 +134,34 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     ...(props.pickSymbol === undefined ? {} : { pickSymbol: props.pickSymbol }),
     ticketSeed,
     onPositionAction,
+    onAmendOrder: (order) => {
+      const cancel = view.actions.find((entry) => entry.name === 'order.cancel'
+        && entry.available
+        && entry.target.kind === 'executor'
+        && entry.target.executorId === order.executorId);
+      if (cancel !== undefined && cancel.target.kind === 'executor' && props.onSubmitTicket !== undefined) {
+        props.onSubmitTicket({
+          actionId: `amend-${order.clientOrderId}-${String(Date.now())}`,
+          name: cancel.name,
+          actor: 'human',
+          admission: 'next-step',
+          target: cancel.target,
+          args: { clientOrderId: order.clientOrderId },
+        });
+      }
+      const side = order.side === 'sell' ? 'sell' : 'buy';
+      onUi({ type: 'select-executor', id: order.executorId });
+      onUi({ type: 'select-tab', tab: 'order' });
+      setTicketSeed({
+        executorId: order.executorId,
+        instrument: order.instrument ?? '',
+        side,
+        type: 'limit',
+        qty: order.qty,
+        ...(order.price === '' ? {} : { price: order.price }),
+        nonce: Date.now(),
+      });
+    },
     onOrderInstrumentChange: (next) => {
       setOrderInstrument((current) => current?.executorId === next.executorId && current.instrument === next.instrument ? current : next);
     },

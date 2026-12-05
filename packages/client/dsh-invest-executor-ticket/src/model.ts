@@ -34,6 +34,18 @@ export interface TicketModel {
   readonly timeInForces: readonly TimeInForce[];
   readonly postOnly: boolean;
   readonly priceLimit?: { readonly up: string; readonly down: string };
+  /** 涨跌停幅度（百分比，10 = ±10%）；没有绝对价格时的提示。 */
+  readonly priceLimitPct?: { readonly up: number; readonly down: number };
+  /** 结算周期：0 = T+0、1 = T+1；缺省不显示。 */
+  readonly settlementDays?: number;
+  /** 费用明细；现金账户票据用它估算佣金/印花税/过户费。 */
+  readonly feeSchedule?: {
+    readonly commissionBps: number;
+    readonly commissionMin: number;
+    readonly transferBps?: number;
+    readonly stampDutyBps?: number;
+    readonly stampDutyOnSellOnly?: boolean;
+  };
 }
 
 export class ExecutorTicketError extends Error {
@@ -43,13 +55,13 @@ export class ExecutorTicketError extends Error {
   }
 }
 
-type VariantDefaults = Omit<TicketModel, 'executorId' | 'accountId' | 'mode' | 'pluginId' | 'instruments' | 'priceLimit'>;
+type VariantDefaults = Omit<TicketModel, 'executorId' | 'accountId' | 'mode' | 'pluginId' | 'instruments' | 'priceLimit' | 'priceLimitPct' | 'settlementDays' | 'feeSchedule'>;
 
 export const TICKET_VARIANTS: Readonly<Record<TicketKind, VariantDefaults>> = {
   perp: { kind: 'perp', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.1, supportsTpSl: true, supportsReduceOnly: true, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
   spot: { kind: 'spot', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
   hk: { kind: 'hk', quantityUnit: 'share', priceUnit: 'HKD', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
-  ashare: { kind: 'ashare', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
+  ashare: { kind: 'ashare', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
   // 没有 provider 专用 UI 的市场：美股/韩股等 stock、场内 ETF、预测市场。
   // 具体币种、整手与 tick 由 action.capabilities 覆盖，这里只给能渲染的默认值。
   stock: { kind: 'stock', quantityUnit: 'share', priceUnit: 'USD', lotSize: 1, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
@@ -86,6 +98,21 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
   const priceLimit = cap?.priceLimit !== undefined && typeof cap.priceLimit.up === 'string' && typeof cap.priceLimit.down === 'string'
     ? Object.freeze({ up: cap.priceLimit.up, down: cap.priceLimit.down })
     : undefined;
+  const priceLimitPct = cap?.priceLimitPct !== undefined
+    && Number.isFinite(cap.priceLimitPct.up) && Number.isFinite(cap.priceLimitPct.down)
+    ? Object.freeze({ up: cap.priceLimitPct.up, down: cap.priceLimitPct.down })
+    : undefined;
+  const feeSchedule = cap?.feeSchedule !== undefined
+    && Number.isFinite(cap.feeSchedule.commissionBps)
+    && Number.isFinite(cap.feeSchedule.commissionMin)
+    ? Object.freeze({
+      commissionBps: cap.feeSchedule.commissionBps,
+      commissionMin: cap.feeSchedule.commissionMin,
+      ...(cap.feeSchedule.transferBps === undefined ? {} : { transferBps: cap.feeSchedule.transferBps }),
+      ...(cap.feeSchedule.stampDutyBps === undefined ? {} : { stampDutyBps: cap.feeSchedule.stampDutyBps }),
+      ...(cap.feeSchedule.stampDutyOnSellOnly === undefined ? {} : { stampDutyOnSellOnly: cap.feeSchedule.stampDutyOnSellOnly }),
+    })
+    : undefined;
   return Object.freeze({
     kind,
     executorId: action.target.executorId,
@@ -103,5 +130,8 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
     timeInForces: Object.freeze(timeInForces),
     postOnly: cap?.postOnly ?? defaults.postOnly,
     ...(priceLimit === undefined ? {} : { priceLimit }),
+    ...(priceLimitPct === undefined ? {} : { priceLimitPct }),
+    ...(cap?.settlementDays === undefined ? {} : { settlementDays: cap.settlementDays }),
+    ...(feeSchedule === undefined ? {} : { feeSchedule }),
   });
 }

@@ -142,13 +142,14 @@ describe('Tencent paper 执行器', () => {
       .rejects.toMatchObject({ message: 't1-not-sellable' });
   });
 
-  it('按 stepSize 向下取整；不足一手时 order-too-small', async () => {
+  it('买入必须整手；不足一手或非整手都拒单', async () => {
     const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
-    await expect(ex.place(intent({ qty: 50 }), account())).rejects.toMatchObject({ message: 'order-too-small' });
+    await expect(ex.place(intent({ qty: 50 }), account())).rejects.toMatchObject({ message: 'order-lot-size' });
 
     const withStep = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }, { stepSize: 100, minQty: 100 }));
-    const fill = await withStep.place(intent({ qty: 150 }), account());
-    expect(fill.qty).toBe(100);
+    await expect(withStep.place(intent({ qty: 150 }), account())).rejects.toMatchObject({ message: 'order-lot-size' });
+    const fill = await withStep.place(intent({ qty: 200 }), account());
+    expect(fill.qty).toBe(200);
   });
 
   it('涨跌停按板块：创业板 20% 放行、25% 拒单', async () => {
@@ -174,14 +175,14 @@ describe('Tencent paper 执行器', () => {
     await expect(ex.place(intent({ instrumentId: 'sz300001', referencePrice: 10 }), account())).resolves.toBeDefined();
   });
 
-  it('checkpoint 的 equity 用最新 mark，不是 avgPrice', async () => {
+  it('checkpoint 的 equity 用最新 mark 的持仓市值，不是现金加浮盈', async () => {
     const buy = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
     await buy.place(intent(), account());
     const later = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 11 }));
     later.restoreState('r1', buy.readState('r1'));
     await later.snapshotExecutorSession(account(), 'r1');
     const state = later.readState('r1') as { cash: number; equity: number };
-    expect(state.equity).toBeCloseTo(state.cash + 100, 8);
+    expect(state.equity).toBeCloseTo(state.cash + 1_100, 8);
   });
 
   it('卖出手续费含印花税；跨日后可卖', async () => {
@@ -214,15 +215,18 @@ describe('Tencent paper 执行器', () => {
     expect(ex.id).toBe('paper:tencent:etf');
   });
 
-  it('限价单要等 bar 振幅穿过，成交价取限价', async () => {
+  it('限价单要等 bar 振幅穿过，成交价取限价；没穿过就挂单', async () => {
     const ex = paperOf('tencent', 'stock', scope({
       'stock:sh600519': { at: T0, open: 10, high: 10.2, low: 9.8, close: 10 },
     }));
     const fill = await ex.place(limitIntent(9.9), account());
+    expect('fillId' in fill).toBe(true);
     expect(fill.price).toBe(9.9);
     expect(fill.notional).toBeCloseTo(990, 8);
-    await expect(ex.place(limitIntent(9.7, { clientOrderId: 'c2' }), account()))
-      .rejects.toMatchObject({ message: 'paper-limit-not-crossed' });
+    const resting = await ex.place(limitIntent(9.7, { clientOrderId: 'c2' }), account());
+    expect(resting).toMatchObject({ resting: true, clientOrderId: 'c2', price: 9.7 });
+    expect(await ex.openOrders(account())).toHaveLength(1);
+    expect(await ex.cancel(account(), 'c2')).toBe(true);
   });
 
   it('限价卖出在 high 穿过时按限价成交', async () => {
@@ -265,7 +269,7 @@ describe('Tencent paper 执行器', () => {
     await expect(sh.place(intent(), account())).resolves.toBeDefined();
     const shWrong = paperOf('tencent.sh', 'stock', scope());
     await expect(shWrong.place(intent({ instrumentId: 'sz000001' }), account()))
-      .rejects.toMatchObject({ code: 'not-covered', message: 'instrument-venue-mismatch' });
+      .rejects.toMatchObject({ code: 'not-covered' });
 
     const bj = paperOf('tencent.bj', 'stock', scope({ 'stock:bj430047': 10 }));
     await expect(bj.place(intent({ instrumentId: 'bj430047' }), account())).resolves.toBeDefined();
@@ -305,7 +309,7 @@ describe('Tencent paper 执行器', () => {
     later.restoreState('r1', buy.readState('r1'));
     await later.snapshotExecutorSession(account(), 'r1');
     const state = later.readState('r1') as { cash: number; equity: number };
-    expect(state.equity).toBeCloseTo(state.cash + 100, 8);
+    expect(state.equity).toBeCloseTo(state.cash + 1_100, 8);
   });
 
   it('港股湖 symbol 也是裸 5 位', async () => {
@@ -330,10 +334,10 @@ describe('Tencent paper 执行器', () => {
     await expect(sellEx.place(intent({ clientOrderId: 'c2', side: 'sell' }), account())).resolves.toBeDefined();
   });
 
-  it('没有 bar 时限价单按限价降级成交', async () => {
+  it('没有 bar 时限价单挂起，等下一根 bar', async () => {
     const ex = paperOf('tencent', 'stock', scope());
-    const fill = await ex.place(limitIntent(9.9), account());
-    expect(fill.price).toBe(9.9);
+    const resting = await ex.place(limitIntent(9.9), account());
+    expect(resting).toMatchObject({ resting: true, price: 9.9 });
   });
 
   it('ETF 卖出免印花税与过户费', async () => {

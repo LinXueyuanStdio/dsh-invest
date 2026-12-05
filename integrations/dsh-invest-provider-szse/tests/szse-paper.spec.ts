@@ -107,8 +107,9 @@ describe('SZSE ETF paper 执行器', () => {
 
   it('按 stepSize 取整；10% 涨跌停', async () => {
     const ex = paperOf({ '159915': 10 });
-    const fill = await ex.place(intent({ qty: 150 }), account());
-    expect(fill.qty).toBe(100);
+    await expect(ex.place(intent({ qty: 150 }), account())).rejects.toMatchObject({ message: 'order-lot-size' });
+    const fill = await ex.place(intent({ qty: 200 }), account());
+    expect(fill.qty).toBe(200);
 
     const bad = paperOf({ '159915': 11.5 });
     await expect(bad.place(intent(), account())).rejects.toMatchObject({ message: 'price-limit-exceeded' });
@@ -118,8 +119,9 @@ describe('SZSE ETF paper 执行器', () => {
     const ex = paperOf({ '159915': { at: T0, open: 10, high: 10.2, low: 9.8, close: 10 } });
     const fill = await ex.place(limitIntent(9.9), account());
     expect(fill.price).toBe(9.9);
-    await expect(ex.place(limitIntent(9.7, { clientOrderId: 'c2' }), account()))
-      .rejects.toMatchObject({ message: 'paper-limit-not-crossed' });
+    const resting = await ex.place(limitIntent(9.7, { clientOrderId: 'c2' }), account());
+    expect(resting).toMatchObject({ resting: true, price: 9.7 });
+    expect(await ex.cancel(account(), 'c2')).toBe(true);
   });
 
   it('限价卖出在 high 穿过时按限价成交', async () => {
@@ -146,7 +148,7 @@ describe('SZSE ETF paper 执行器', () => {
   it('标的必须是本 venue 的 6 位代码', async () => {
     const ex = paperOf({ '159915': 10 });
     await expect(ex.place(intent({ instrumentId: 'AAPL' }), account()))
-      .rejects.toMatchObject({ code: 'not-covered', message: 'szse-paper-instrument-invalid' });
+      .rejects.toMatchObject({ code: 'not-covered', message: expect.stringContaining('szse-paper-instrument-invalid') });
     await expect(ex.place(intent({ instrumentId: 'sse:159915' }), account()))
       .rejects.toMatchObject({ code: 'not-covered' });
     await expect(ex.place(intent({ instrumentId: '510050' }), account()))

@@ -1,4 +1,4 @@
-import type { ActionCall, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
+import type { ActionCall, ActionCapabilities, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
 export type { ActionCall } from 'dsh-invest-executor';
 import type {
   ClockSchedule,
@@ -14,22 +14,9 @@ export type ExecutorSessionStatus = 'created' | 'running' | 'stopped' | 'failed'
 export type ActionActor = ActionCall['actor'];
 export type ActionAdmission = ActionCall['admission'];
 
-export interface ActionCapabilities {
-  readonly lotSize?: number;
-  readonly tickSize?: number;
-  readonly priceUnit?: string;
-  readonly quantityUnit?: 'coin' | 'quote' | 'share' | 'lot';
-  readonly supportsTpSl?: boolean;
-  /** 是否支持只减仓（永续平仓）。缺省按品种默认：永续支持，现货/股票不支持。 */
-  readonly supportsReduceOnly?: boolean;
-  readonly orderTypes?: readonly string[];
-  readonly timeInForces?: readonly string[];
-  readonly postOnly?: boolean;
-  readonly priceLimit?: { readonly up: string; readonly down: string };
-  readonly instruments?: readonly { readonly symbol: string; readonly label?: string }[];
-}
+export type { ActionCapabilities } from 'dsh-invest-executor';
 
-export type ActionListingWithCapabilities = ActionListing & { readonly capabilities?: ActionCapabilities };
+export type ActionListingWithCapabilities = ActionListing;
 
 export interface ExecutorView {
   readonly executorId: string;
@@ -55,6 +42,10 @@ export interface AccountView {
   readonly venue: string;
   readonly equity: string | null;
   readonly currency: string | null;
+  /** 现金账户的现金。 */
+  readonly cash?: string;
+  /** 现金账户的可用现金（扣掉挂单冻结）。 */
+  readonly availableCash?: string;
   /**
    * 会话冻结的起始资金（只从 header 来：paper 是创建时填的现金，live/testnet 没有）。
    *
@@ -150,6 +141,12 @@ export interface PositionView {
   readonly leverage?: number;
   /** 这个仓位的保证金模式；没有就沿用账户级 header。 */
   readonly marginMode?: 'cross' | 'isolated';
+  /** 现金账户的可卖数量（已扣 T+1 与挂单冻结）。 */
+  readonly sellable?: string;
+  /** 今天买入、受 T+1 锁定、不能卖的数量。 */
+  readonly todayQty?: string;
+  /** 被挂着的卖单冻结的数量。 */
+  readonly frozenQty?: string;
 }
 
 export interface PortfolioSlice {
@@ -495,7 +492,12 @@ function scheduleFromHeader(header: ExecutorSessionHeader): ClockSchedule | unde
 /** book/snapshot 的仓位/余额是本仓写入的已知形状（adapter 侧），坏行只丢自己。 */
 interface BookFacts {
   readonly positions: readonly PositionView[];
-  readonly balances: Readonly<Record<string, { currency: string | null; cash: string | null; equity: string | null }>>;
+  readonly balances: Readonly<Record<string, {
+    currency: string | null;
+    cash: string | null;
+    equity: string | null;
+    availableCash?: string | null;
+  }>>;
 }
 
 function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: string) => ExecutorMode | undefined): BookFacts {
@@ -507,7 +509,12 @@ function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: st
     ? (snapshot.book === undefined ? [] : [snapshot.book])
     : Object.values(snapshot.books);
   const positions: PositionView[] = [];
-  const balances: Record<string, { currency: string | null; cash: string | null; equity: string | null }> = {};
+  const balances: Record<string, {
+    currency: string | null;
+    cash: string | null;
+    equity: string | null;
+    availableCash?: string | null;
+  }> = {};
   for (const book of books) {
     for (const row of Array.isArray(book.positions) ? book.positions : []) {
       const position = plain(row);
@@ -521,6 +528,9 @@ function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: st
       const unrealized = qty === undefined || avg === undefined || mark === undefined ? undefined : (mark - avg) * qty;
       const liquidationPrice = numberField(position['liquidationPrice']);
       const leverage = numberField(position['leverage']);
+      const sellable = numberField(position['sellable']);
+      const todayQty = numberField(position['today']);
+      const frozenQty = numberField(position['frozen']);
       const marginMode = position['marginMode'] === 'isolated'
         ? 'isolated' as const
         : position['marginMode'] === 'cross' ? 'cross' as const : undefined;
@@ -538,6 +548,9 @@ function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: st
         ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice: String(liquidationPrice) }),
         ...(leverage === undefined || leverage <= 0 ? {} : { leverage }),
         ...(marginMode === undefined ? {} : { marginMode }),
+        ...(sellable === undefined ? {} : { sellable: String(Math.max(0, sellable)) }),
+        ...(todayQty === undefined ? {} : { todayQty: String(Math.max(0, todayQty)) }),
+        ...(frozenQty === undefined ? {} : { frozenQty: String(Math.max(0, frozenQty)) }),
       });
     }
     const raw = plain(book.balances);
@@ -546,6 +559,7 @@ function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: st
         currency: textOf(raw['currency']) ?? null,
         cash: typeof raw['cash'] === 'number' ? String(raw['cash']) : null,
         equity: typeof raw['equity'] === 'number' ? String(raw['equity']) : null,
+        availableCash: typeof raw['availableCash'] === 'number' ? String(raw['availableCash']) : null,
       };
     }
   }
@@ -625,6 +639,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       venue: entry.venue,
       equity: balance?.equity ?? (entry.initialCash === undefined ? null : String(entry.initialCash)),
       currency: balance?.currency ?? input.executorSettleCurrencyOf?.(entry.executorId) ?? null,
+      ...(balance?.cash === undefined || balance.cash === null ? {} : { cash: balance.cash }),
+      ...(balance?.availableCash === undefined || balance.availableCash === null ? {} : { availableCash: balance.availableCash }),
       ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
       ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
       ...(entry.marginMode === undefined ? {} : { marginMode: entry.marginMode }),

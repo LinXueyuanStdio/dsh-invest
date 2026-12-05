@@ -624,6 +624,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       dsh-invest-executor-ui:
         specifier: workspace:*
         version: link:../../packages/client/dsh-invest-executor-ui
@@ -840,6 +843,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       dsh-invest-executor-ui:
         specifier: workspace:*
         version: link:../../packages/client/dsh-invest-executor-ui
@@ -1109,6 +1115,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1149,6 +1158,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1191,6 +1203,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       dsh-invest-home:
         specifier: workspace:*
         version: link:../../packages/dsh-invest-home
@@ -1690,6 +1705,21 @@ importers:
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
+  packages/core/dsh-invest-executor-paper:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../dsh-invest
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

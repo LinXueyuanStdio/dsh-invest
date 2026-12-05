@@ -121,8 +121,12 @@ export function bookSnapshotOf(
       readonly liquidationPrice?: unknown;
       readonly leverage?: unknown;
       readonly marginMode?: unknown;
+      readonly sellableQty?: unknown;
+      readonly todayQty?: unknown;
+      readonly frozenQty?: unknown;
     }[];
     readonly equity?: number;
+    readonly availableCash?: number;
   },
   settleCurrency?: string,
 ): {
@@ -161,6 +165,9 @@ export function bookSnapshotOf(
     const notional = finiteOf(position.notional) ?? (mark === undefined ? undefined : qty * mark);
     const liquidationPrice = finiteOf(position.liquidationPrice);
     const leverage = finiteOf(position.leverage);
+    const sellable = finiteOf(position.sellableQty);
+    const today = finiteOf(position.todayQty);
+    const frozen = finiteOf(position.frozenQty);
     const marginMode = position.marginMode === 'isolated'
       ? 'isolated' as const
       : position.marginMode === 'cross' ? 'cross' as const : undefined;
@@ -172,16 +179,21 @@ export function bookSnapshotOf(
       ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice }),
       ...(leverage === undefined || leverage <= 0 ? {} : { leverage }),
       ...(marginMode === undefined ? {} : { marginMode }),
+      ...(sellable === undefined ? {} : { sellable: Math.max(0, sellable) }),
+      ...(today === undefined ? {} : { today: Math.max(0, today) }),
+      ...(frozen === undefined ? {} : { frozen: Math.max(0, frozen) }),
     });
   }
   const cash = finiteOf(snapshot.cash);
   const equity = finiteOf(snapshot.equity) ?? cash;
+  const availableCash = finiteOf(snapshot.availableCash);
   return {
     positions,
     balances: {
       ...(settleCurrency === undefined ? {} : { currency: settleCurrency }),
       ...(cash === undefined ? {} : { cash }),
       ...(equity === undefined ? {} : { equity }),
+      ...(availableCash === undefined ? {} : { availableCash }),
     },
   };
 }
@@ -230,10 +242,28 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   const now = input.now ?? (() => Date.now());
   const instrumentIdOf = input.instrumentIdOf ?? ((symbol: string) => symbol);
   const mode = input.account.mode;
+  const capabilities = {
+    ...(input.trading.orderTypes === undefined ? {} : { orderTypes: input.trading.orderTypes }),
+    ...(input.trading.timeInForces === undefined ? {} : { timeInForces: input.trading.timeInForces }),
+    ...(input.trading.postOnly === undefined ? {} : { postOnly: input.trading.postOnly }),
+    ...(input.trading.lotSize === undefined ? {} : { lotSize: input.trading.lotSize }),
+    ...(input.trading.settleCurrency === undefined ? {} : { priceUnit: input.trading.settleCurrency }),
+    ...(input.trading.lotSize === undefined
+      ? {}
+      : { quantityUnit: (input.trading.lotSize > 1 ? 'lot' : 'share') as 'lot' | 'share' }),
+    ...(input.trading.settlementDays === undefined ? {} : { settlementDays: input.trading.settlementDays }),
+    ...(input.trading.priceLimitBps === undefined
+      ? {}
+      : { priceLimitPct: { up: input.trading.priceLimitBps / 100, down: input.trading.priceLimitBps / 100 } }),
+    ...(input.trading.feeSchedule === undefined ? {} : { feeSchedule: input.trading.feeSchedule }),
+  };
   const actions: readonly ActionDescriptor[] = Object.freeze([
-    { name: 'order.place', owner: 'executor', inputSchema: {}, riskClass: 'write' },
+    { name: 'order.place', owner: 'executor', inputSchema: {}, riskClass: 'write', capabilities },
     ...(typeof input.trading.cancel === 'function'
       ? [{ name: 'order.cancel', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const }]
+      : []),
+    ...(typeof input.trading.openOrders === 'function' && typeof input.trading.orderStatus === 'function'
+      ? [{ name: 'order.sync', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const }]
       : []),
   ]);
   const fillCounts = new Map<string, number>();
@@ -361,6 +391,77 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         source: 'session',
       },
     });
+  }
+
+  /**
+   * 挂单同步：只把**差额**写成 fill，绝不重发订单。
+   *
+   * paper 的 bar 推进/撤单释放都在执行器内部；核心看不到。这里按交易所当前的
+   * 累计成交与本地看到的累计成交做差，写 `fill/fill` 与终态，让投影跟上。
+   */
+  async function sync(call: ActionCall): Promise<ExecutorReceipt> {
+    try {
+      const rows = await input.trading.openOrders!(input.tradingAccount);
+      let synced = 0;
+      let filled = 0;
+      for (const raw of rows) {
+        const row = record(raw);
+        if (row === undefined) continue;
+        const clientOrderId = payloadText(row['clientOrderId']) ?? payloadText(row['id']);
+        if (clientOrderId === undefined) continue;
+        const side = row['side'] === 'sell' ? 'sell' as const : 'buy' as const;
+        const qty = positive(row['qty']) ?? positive(row['origQty']) ?? 0;
+        const price = positive(row['price']) ?? 0;
+        const baseline = nonNegative(row['filledQty']) ?? nonNegative(row['executedQty']) ?? 0;
+        const instrument = payloadText(row['instrumentId']);
+        const status = await input.trading.orderStatus!(input.tradingAccount, {
+          resting: true,
+          clientOrderId,
+          accountId: input.account.accountId,
+          instrumentId: instrument ?? '',
+          side,
+          type: 'limit',
+          qty,
+          price,
+          filledQty: baseline,
+          createdAt: 0,
+        });
+        synced += 1;
+        const delta = status.filledQty - baseline;
+        if (delta > 0 && status.filledNotional > 0) {
+          await writeFill(clientOrderId, {
+            qty: delta,
+            price: status.filledNotional / status.filledQty,
+            fee: status.feeNotional ?? 0,
+            ...(status.venueOrderId === undefined ? {} : { orderId: status.venueOrderId }),
+            ...(instrument === undefined ? {} : { instrument }),
+          });
+          filled += 1;
+        }
+        const terminal = status.status === 'filled' || status.status === 'canceled'
+          || status.status === 'expired' || status.status === 'rejected';
+        if (terminal) {
+          await writeOrder(clientOrderId, status.status === 'canceled' ? 'canceled'
+            : status.status === 'rejected' ? 'rejected' : 'filled', {
+            ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
+            ...(qty > 0 ? { qty } : {}),
+            ...(price > 0 ? { price } : {}),
+            ...(instrument === undefined ? {} : { instrument }),
+            ...(status.filledQty > 0 ? { filledQty: status.filledQty } : {}),
+          });
+        }
+      }
+      await writeSnapshot();
+      return { requestId: call.actionId, status: 'accepted', data: { synced, filled } };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await writeError('venue-error', false, message);
+      return {
+        requestId: call.actionId,
+        status: 'unknown',
+        data: { code: 'venue-error', message: redactMessage(message) },
+      };
+    }
   }
 
   async function place(call: ActionCall): Promise<ExecutorReceipt> {
@@ -743,7 +844,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     recover,
     syncOrders,
     ...(input.append === undefined ? {} : { append: input.append }),
-    execute: (call) => call.name === 'order.cancel' ? cancel(call) : place(call),
+    execute: (call) => call.name === 'order.cancel' ? cancel(call)
+      : call.name === 'order.sync' ? sync(call)
+        : place(call),
   });
   let closePromise: Promise<void> | undefined;
   return {
