@@ -25,6 +25,15 @@
   不再带市场段，市场写在 `VenueSymbol.market`；`instrumentIdOf` 增加可选 `market`。
   客户端删除 `chart-avatar.tickerOf` / `symbol-search-picker.tickerOf`，改用结构字段。
 
+### Fixed
+
+- **图表顶栏不再露出市场段（`spot:BTC/USDT`）**：币安现货的目录行来自湖名录的上游
+  写法（`BTCUSDT`），而目录/图表用规范标的（`BTC/USDT`）；overlay 按 ticker 精确
+  匹配，provider 的规范行整批被丢掉，`/data/binance/symbol` 因此查不到 `BTC/USDT`，
+  图表解析不到显示名后回退成 Vela 的 `spot:BTC/USDT`。`LakeMap` 新增 `canonical`，
+  目录把湖名录折回规范 ticker；`symbol-labels` 的回退也改用结构化 ticker，不再借
+  Vela 的字符串。
+
 ## [0.5.0] - 2026-12-04
 
 ### Changed
