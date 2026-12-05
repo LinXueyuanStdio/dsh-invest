@@ -194,7 +194,7 @@ function actionFields(t: Translate, args: Record<string, unknown>): readonly Cha
   ]);
 }
 
-function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
+function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow | undefined {
   // 会话生命周期是「系统 / 过程」，用居中通知而不是气泡；它是关键节点，不折。
   const base = { seq: event.seq, id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
   // 不能用 map(executorLabel)：回调的第二个参数是 index，会被误当成 t/executor 重载。
@@ -214,14 +214,7 @@ function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessio
       ...base, kind: 'system', title: t('executor.chat.session.recovered'), event: t('executor.chat.event.status'), tone: 'info',
       body: t('executor.chat.session.recoveredBody', { gap: scalar(data['gapMs']) || '0' }),
     };
-    case 'session/stopped': {
-      const cycle = text(data['cycleId']) || scalar(data['turn']);
-      return {
-        ...base, kind: 'system', title: t('executor.chat.session.stopped'), event: t('executor.chat.event.status'), tone: 'muted',
-        ...(cycle === '' ? {} : { turnKey: cycle }),
-        ...(reasonText(t, data['reason']) === '' ? {} : { body: reasonText(t, data['reason']) }),
-      };
-    }
+    case 'session/stopped': return undefined;
     case 'session/failed': {
       const cycle = text(data['cycleId']) || scalar(data['turn']);
       return {

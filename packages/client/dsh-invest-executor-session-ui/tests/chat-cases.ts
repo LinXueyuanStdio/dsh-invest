@@ -53,7 +53,7 @@ export const CHAT_CASES: readonly ChatCase[] = [
   { id: 'rejected', label: '审批拒绝', view: view({ approvals: [rejected] }), expectKind: 'approval', expectText: ['已拒绝', '0700.HK'] },
   { id: 'approval', label: '待审批', view: view({ approvals: [approval] }), expectKind: 'approval', expectText: ['待审批', '去底部审批'] },
   { id: 'reconcile', label: '对账差异', view: view({ approvals: [], activity: [start(1), drift, end(1)] }), expectKind: 'reconcile', expectText: ['对账', '1.20', '0.80'] },
-  { id: 'stop', label: '会话停止', view: view({ status: 'stopped', approvals: [], activity: [event(2, 'cycle/start', { cycleId: 'cy_1', turn: 1, stimulus: { cause: 'manual' } }, at), stopped, end(1)] }), expectText: ['已停止', '执行会话已停止'] },
+  { id: 'stop', label: '会话停止', view: view({ status: 'stopped', approvals: [], activity: [event(2, 'cycle/start', { cycleId: 'cy_1', turn: 1, stimulus: { cause: 'manual' } }, at), stopped, end(1)] }), expectText: ['已停止'] },
   { id: 'external', label: '外部成交', view: view({ approvals: [], activity: [start(1), { ...fill, data: { ...fill.data, source: 'external' } }, end(1)] }), expectKind: 'venue', expectText: ['已成交', '0700.HK'] },
   { id: 'agent', label: 'Agent 已接管', view: view({ approvals: [], activity: [start(1), delivered, end(1)] }), expectKind: 'agent', expectText: ['Agent', '已送达'] },
   { id: 'agentOffline', label: 'Agent 离线', view: view({ approvals: [], activity: [start(1), injectFailed, end(1)] }), expectKind: 'agent', expectText: ['Agent', '投递失败'] },
