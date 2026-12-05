@@ -25,6 +25,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { parseInstrumentRef } from 'dsh-invest/identity';
 
 /** 一个市场的交易规则与费用。 */
 export interface SseMarketRules {
@@ -160,20 +161,30 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
 
   /** 订单里的 6 位代码；带别的 venue 前缀一律拒。 */
   function codeOf(instrumentId: string): string | undefined {
-    const parts = instrumentId.trim().split(':');
-    if (parts.length >= 2 && parts[0]!.trim().toLowerCase() !== 'sse') return undefined;
-    const code = (parts.at(-1) ?? '').trim();
+    /*
+     * 交易面的 id 可能是 `sse:etf:510050`、`sse:510050` 或裸 `510050`。市场段
+     * 只在它是市场键时才占一段（`etf` 是，`510050` 不是），所以解析交给核心的
+     * `parseInstrumentRef`，这里不再按冒号切 —— 切法会随 id 语法变化。
+     */
+    const parts = parseInstrumentRef(instrumentId);
+    if (parts !== undefined && parts.venue !== 'sse') return undefined;
+    const code = parts?.ticker ?? instrumentId.trim();
     return /^5\d{5}$/.test(code) ? code : undefined;
   }
 
   async function barOf(instrumentId: string): Promise<PaperBar | undefined> {
-    if (data === undefined) return undefined;
+    /*
+     * `PaperMarketRef.ticker` 是**不含 venue 段**的源侧写法；直接把订单 id 传下去
+     * 会让湖按 `sh` + `sse:510050` 拼候选，永远命中不了。
+     */
+    const code = codeOf(instrumentId);
+    if (data === undefined || code === undefined) return undefined;
     try {
       const bar: PaperBar | undefined = await data.bar({
         venue: options.venue,
         marketType: options.marketType,
         exchange,
-        ticker: instrumentId,
+        ticker: code,
         ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
       });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar;
