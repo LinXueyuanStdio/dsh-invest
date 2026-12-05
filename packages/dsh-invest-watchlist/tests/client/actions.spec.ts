@@ -17,15 +17,32 @@ import type { WatchlistStore } from '../../src/client/store.ts';
 
 const t = (key: string): string => key;
 
+/** 测试夹具：按新投影形状补齐 provider/ticker/family。 */
+function identityOf(instrumentId: string, patch: Partial<WatchlistItem>): Partial<WatchlistItem> {
+  const [provider = '', ...rest] = instrumentId.split(':');
+  const market = patch.market;
+  const family = patch.family
+    ?? (market === 'linear-usdt' || market === 'inverse-usdt' ? 'perp' : market === 'spot' ? 'spot' : undefined);
+  return {
+    ...(provider === '' ? {} : { provider }),
+    ...(rest.length === 0 ? {} : { ticker: rest.join(':') }),
+    ...(family === undefined ? {} : { family }),
+  };
+}
+
+
 /** 一条 membership。 */
 function item(patch: Partial<WatchlistItem> = {}): WatchlistItem {
+  const instrumentId = patch.instrumentId ?? 'cn:600519';
+  const identity = identityOf(instrumentId, patch);
   return {
     id: 'i-1',
-    instrumentId: 'cn:600519' as never,
+    instrumentId: instrumentId as never,
     groupId: 'g1',
     order: 0,
     addedAt: 1,
     pinned: false,
+    ...identity,
     ...patch,
   };
 }

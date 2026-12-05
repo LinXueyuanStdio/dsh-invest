@@ -1,26 +1,8 @@
 [
   {
-    "file": "packages/dsh-invest-watchlist/src/client/actions.ts",
-    "line": 91,
-    "text": "const code = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest-watchlist/src/client/components/dynamic-group-dialog.tsx",
     "line": 135,
     "text": "const colon = candidate.instrumentId.indexOf(':');",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest-watchlist/src/client/components/watchlist-surface.tsx",
-    "line": 1528,
-    "text": "provider: instrumentId.slice(0, instrumentId.indexOf(':')),",
-    "reason": ""
-  },
-  {
-    "file": "packages/dsh-invest-watchlist/src/client/grouping.ts",
-    "line": 77,
-    "text": "const colon = raw.indexOf(':');",
     "reason": ""
   },
   {
@@ -30,14 +12,8 @@
     "reason": ""
   },
   {
-    "file": "packages/dsh-invest-watchlist/src/client/query.ts",
-    "line": 128,
-    "text": "const colon = raw.indexOf(':');",
-    "reason": ""
-  },
-  {
     "file": "packages/dsh-invest-watchlist/src/client/tradingview.ts",
-    "line": 174,
+    "line": 183,
     "text": "const colon = symbol.indexOf(':');",
     "reason": ""
   },

@@ -87,8 +87,7 @@ export function createRowActions(options: RowActionOptions): RowAction[] {
       label: t('action.copyCode'),
       icon: 'copy',
       run: async () => {
-        const raw = String(item.instrumentId);
-        const code = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;
+        const code = item.ticker?.trim() || String(item.instrumentId);
         await navigator.clipboard?.writeText?.(code);
       },
     },

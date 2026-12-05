@@ -25,14 +25,30 @@ import type { WatchlistGroup, WatchlistItem } from 'dsh-invest/client/service';
 /** 翻译透传:断言 key 比断言某一版文案稳。 */
 const t = (key: string): string => key;
 
+/** 测试夹具：按新投影形状补齐 provider/ticker/family。 */
+function identityOf(instrumentId: string, patch: Partial<WatchlistItem>): Partial<WatchlistItem> {
+  const [provider = '', ...rest] = instrumentId.split(':');
+  const market = patch.market;
+  const family = patch.family
+    ?? (market === 'linear-usdt' || market === 'inverse-usdt' ? 'perp' : market === 'spot' ? 'spot' : undefined);
+  return {
+    ...(provider === '' ? {} : { provider }),
+    ...(rest.length === 0 ? {} : { ticker: rest.join(':') }),
+    ...(family === undefined ? {} : { family }),
+  };
+}
+
+
 /** 一条 membership。 */
 function item(instrumentId: string, patch: Partial<WatchlistItem> = {}): WatchlistItem {
+  const identity = identityOf(instrumentId, patch);
   return {
     id: `i-${instrumentId}`,
     instrumentId: instrumentId as never,
     groupId: 'g1',
     order: 0,
     addedAt: 1,
+    ...identity,
     ...patch,
   };
 }
@@ -92,7 +108,7 @@ describe('聚合规则', () => {
     // 条目自带 ticker 时不再拆 instrumentId（四段 id 的 ticker 里还有市场段）。
     expect(tickerKeyOf(item('BINANCE:linear-usdt:BTC/USDT', { ticker: 'BTC/USDT' }), VENUES)).toBe('BTC/USDT');
     // 畸形身份保持原样,不编一个空代码。
-    expect(tickerKeyOf(item('binance:'), VENUES)).toBe('');
+    expect(tickerKeyOf(item('binance:'), VENUES)).toBe('BINANCE:');
     expect(tickerKeyOf(item('noColon'), VENUES)).toBe('NOCOLON');
     // 去后缀后什么都不剩时不清成空串。
     expect(tickerKeyOf(item('binance:USDT'), VENUES)).toBe('USDT');

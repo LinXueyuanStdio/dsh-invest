@@ -1502,7 +1502,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const unknownNote = unknownPrefixes.length === 0
       ? ''
       : ` ${t('notice.importTradingViewUnknownVenue', { prefixes: unknownPrefixes.join(', ') })}`;
-    if (parsed.instrumentIds.length === 0) {
+    if (parsed.items.length === 0) {
       announceImport(t('notice.importTradingViewEmpty', { skipped: parsed.skipped }) + unknownNote);
       return;
     }
@@ -1517,15 +1517,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         .filter((item) => scoped.has(item.groupId))
         .map((item) => String(item.instrumentId)),
     );
-    const fresh = parsed.instrumentIds.filter((instrumentId) => !present.has(instrumentId));
-    const existing = parsed.instrumentIds.length - fresh.length;
+    const fresh = parsed.items.filter((item) => !present.has(item.instrumentId));
+    const existing = parsed.items.length - fresh.length;
     if (fresh.length === 0) {
       announceImport(t('notice.importTradingViewExisting', { existing, skipped: parsed.skipped }) + unknownNote);
       return;
     }
-    const ok = await store.add(fresh.map((instrumentId) => ({
-      instrumentId,
-      provider: instrumentId.slice(0, instrumentId.indexOf(':')),
+    const ok = await store.add(fresh.map((item) => ({
+      instrumentId: item.instrumentId,
+      provider: item.provider,
+      ticker: item.ticker,
       groupId: targetGroup,
     })));
     if (!ok) {
