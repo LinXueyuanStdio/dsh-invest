@@ -640,6 +640,7 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
             <input
               type="search"
               data-record-search
+              enterKeyHint="search"
               value={filters.query ?? ''}
               aria-label={t('executor.records.search.label')}
               placeholder={t('executor.records.search.placeholder')}

@@ -2656,14 +2656,60 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-pos-account-balance { text-align: left; }
   .dsh-invest-executor-session-record-head { margin: -12px -12px 0; padding: 12px 12px 8px; }
   .dsh-invest-executor-session-record-head::before { height: 12px; }
-  .dsh-invest-executor-session-record-head-main { align-items: flex-start; }
-  .dsh-invest-executor-session-record-search { flex: 1 1 100%; max-width: none; margin-left: 0; order: 10; }
-  .dsh-invest-executor-session-filters { width: 100%; margin-left: 0; }
-  .dsh-invest-executor-session-filter { flex: 1 1 auto; justify-content: center; }
+  .dsh-invest-executor-session-record-head-main { align-items: center; row-gap: 8px; }
+  .dsh-invest-executor-session-record-search {
+    flex: 1 1 100%;
+    max-width: none;
+    height: 32px;
+    margin-left: 0;
+    padding: 0 10px;
+    border-radius: 9px;
+    order: 10;
+  }
+  .dsh-invest-executor-session-record-search svg { width: 13px; height: 13px; }
+  .dsh-invest-executor-session-record-search input { font-size: 11.5px; }
+  .dsh-invest-executor-session-filters { width: 100%; margin-left: 0; gap: 6px; }
+  .dsh-invest-executor-session-filter {
+    flex: 1 1 auto;
+    height: 32px;
+    justify-content: center;
+    padding: 0 8px;
+    border-radius: 9px;
+    font-size: 11px;
+  }
+  .dsh-invest-executor-session-filter svg { width: 11px; height: 11px; }
+  .dsh-invest-executor-session-filter-clear { height: 32px; padding: 0 10px; font-size: 11px; }
   .dsh-invest-executor-session-record-status { margin-left: auto; }
   .dsh-invest-executor-session-record-facts { grid-template-columns: 1fr; }
   .dsh-invest-executor-session-account-slice-cell { min-width: 70px; }
   .dsh-invest-executor-session-dock-order-head { flex-wrap: wrap; }
+}
+/*
+ * 触屏的输入下限：iOS Safari 聚焦小于 16px 的输入框会放大整页，且没有 JS 能还原；
+ * 筛选与菜单项按 40px 命中区。这里问的是输入能力，不是宽度 —— 手机横屏时容器
+ * 仍可能很宽，容器查询覆盖不到。
+ */
+@media (pointer: coarse) {
+  .dsh-invest-executor-session-record-search { height: 40px; padding: 0 12px; gap: 7px; border-radius: 10px; }
+  .dsh-invest-executor-session-record-search svg { width: 15px; height: 15px; }
+  .dsh-invest-executor-session-record-search input { font-size: 16px; }
+  .dsh-invest-executor-session-filter { height: 40px; padding: 0 10px; border-radius: 10px; gap: 6px; font-size: 13px; }
+  .dsh-invest-executor-session-filter b { max-width: 140px; }
+  .dsh-invest-executor-session-filter svg { width: 13px; height: 13px; }
+  .dsh-invest-executor-session-filter-clear { height: 40px; padding: 0 12px; font-size: 13px; }
+  .dsh-invest-executor-session-filter-menu { width: min(220px, calc(100vw - 32px)); padding: 6px; }
+  .dsh-invest-executor-session-menu-title { padding: 8px 8px 6px; }
+  .dsh-invest-executor-session-menu-title span { font-size: 11px; }
+  .dsh-invest-executor-session-menu-title small { font-size: 9.5px; }
+  .dsh-invest-executor-session-filter-option {
+    min-height: 44px;
+    height: auto;
+    padding: 8px 10px;
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-session-dock-body,
