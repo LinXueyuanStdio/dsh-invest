@@ -105,10 +105,9 @@ function resolutionsOf(source: CcxtSource): Resolution[] {
 /** 市场身份的展示文案。 */
 function displayOf(market: string): { zh: string; en: string } {
   if (market === 'spot') return { zh: '现货', en: 'Spot' };
-  const identity = marketOfKey(market);
-  if (identity?.family === 'perp' && identity.contract !== undefined) {
-    const settle = identity.contract.settle.toUpperCase();
-    return { zh: `${settle} 永续`, en: `${settle} perpetual` };
+  const [margin, settle = ''] = market.split('-');
+  if (margin === 'linear' || margin === 'inverse') {
+    return { zh: `${settle.toUpperCase()} 永续`, en: `${settle.toUpperCase()} perpetual` };
   }
   return { zh: market, en: market };
 }
