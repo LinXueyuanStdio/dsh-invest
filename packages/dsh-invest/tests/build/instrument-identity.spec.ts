@@ -11,7 +11,9 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
@@ -46,6 +48,14 @@ function scanParsers(): Entry[] {
   })) as Entry[];
 }
 
+/** 指定扫描根（夹具用）。 */
+function scanParsersAt(root: string): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--root', root, '--parsers'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
 describe('标的身份解析', () => {
   test('没有 baseline 之外的新增解析', { timeout: 30_000 }, () => {
     const known = new Set(baseline.map(keyOf));
@@ -57,6 +67,24 @@ describe('标的身份解析', () => {
     const current = new Set(scan().map(keyOf));
     const stale = baseline.filter((entry) => !current.has(keyOf(entry)));
     expect(stale, stale.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+
+  test('规范解析器白名单按行：同一文件里的新调用也会失败', () => {
+    const root = mkdtempSync(join(tmpdir(), 'identity-gate-'));
+    try {
+      const file = join(root, 'packages/dsh-invest/src/host/invest/directory.ts');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'const parsed = parseInstrument(instrument);\n');
+      expect(scanParsersAt(root)).toEqual([]);
+
+      writeFileSync(file, 'const parsed = parseInstrument(instrument);\nconst extra = parseInstrument(unknown);\n');
+      expect(scanParsersAt(root)).toHaveLength(1);
+
+      writeFileSync(file, 'export function parseInstrument(text: string) { return text; }\nconst extra = parseInstrumentRef(value);\n');
+      expect(scanParsersAt(root)).toHaveLength(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('规范解析器只在边界文件里调用', { timeout: 30_000 }, () => {
