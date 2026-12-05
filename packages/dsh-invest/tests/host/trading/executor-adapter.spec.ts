@@ -172,6 +172,7 @@ test('周期同步先同步挂单再 advance，并按顺序写强平事件', asy
     'book/snapshot', 'plugin:executor-state',
   ]);
   expect(events[0]?.data).toMatchObject({ clientOrderId: 'liq-1', kind: 'liquidation', source: 'external' });
+  expect(events[1]?.data).toMatchObject({ fillId: 'liq-1:fill', orderId: 'liq-1' });
   expect(events[2]?.data).toMatchObject({ currency: 'USDT', maintenanceMargin: 250, badDebt: 6.25 });
 
   // 去重命中不写成交/原因/撤单，但仍写快照与状态让账本收敛。

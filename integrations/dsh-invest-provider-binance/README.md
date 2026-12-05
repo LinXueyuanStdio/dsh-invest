@@ -122,8 +122,8 @@ USDⓈ-M），图表下单不再自己拼字符串。
   强平费 1.25%（模拟盘近似值，不是交易所档位表，可用执行器参数覆盖）。
   COIN-M 的权益/维持保证金/强平费全部以**币**计；多持仓不给单仓强平价。
 - **强平后的账户**：所有 open orders 立即标记 canceled，`place` 以
-  `rejected` / `liquidated` 拒绝新单（直到新会话）；`snapshotExecutorSession`
-  与 checkpoint 都保留 `liquidated` / `badDebt` / 待确认 effect。
+  `rejected` / `liquidated` 拒绝新单（直到新会话）；checkpoint 保留
+  `liquidated` / `badDebt` / 待确认 effect，账户快照本身只报现金与持仓。
 - **强平进 journal**：一笔强平写成 `order/filled`（`source:'external'`、
   `kind:'liquidation'`、`orderType:'market'`、`reduceOnly:true`）+
   `fill/fill` + 一等事件 `risk/liquidation`（权益、维持保证金、强平价、坏账、

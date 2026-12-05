@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 中文
 
-执行会话的格式层：不可变 header、事件信封、22 组 / 69 条 first-class 事件的封闭目录，以及每个载荷的严格校验。写会话的一方（executor、clock、loop）和读会话的一方（persistence、projection、api）共用这一份 schema。它零依赖（`package.json` 里没有 `dependencies`），也不发布、不是 Cordis 插件、没有 profile 挂载行，是从 `src/index.ts` 直接导出的工作区内联库。
+执行会话的格式层：不可变 header、事件信封、22 组 / 70 条 first-class 事件的封闭目录，以及每个载荷的严格校验。写会话的一方（executor、clock、loop）和读会话的一方（persistence、projection、api）共用这一份 schema。它零依赖（`package.json` 里没有 `dependencies`），也不发布、不是 Cordis 插件、没有 profile 挂载行，是从 `src/index.ts` 直接导出的工作区内联库。
 
 ## 职责
 
@@ -10,7 +10,7 @@
 
 第一是 **header**：`type` / `version` / `executorSessionId` / `createdAt` / `origin` / `clock` / `compose` / `risk` 八个键的封闭形状与严格解析，`compose.executors[]` 每项七个键（`executorId` 沿用 `mode:venue:marketType[:timeframe]`），`clock.schedule` 的 `every` / `cron` / `rrule` 三种形状，以及创建路径上「缺省写 `every`/60000ms」这一条默认（只由 `resolveSessionClock(undefined)` 提供）。
 
-第二是 **事件**：信封 `{ v: 2, seq, at, type, refs?, data, ignorable? }` 的解析、`seq` 从 1 起严格 +1 的连续性断言、22 组 69 类型的封闭注册表。未知一等类型被拒绝；`plugin:` 记录是唯一允许未知 type 的缝，且必须带 `ignorable: true`。
+第二是 **事件**：信封 `{ v: 2, seq, at, type, refs?, data, ignorable? }` 的解析、`seq` 从 1 起严格 +1 的连续性断言、22 组 70 类型的封闭注册表。未知一等类型被拒绝；`plugin:` 记录是唯一允许未知 type 的缝，且必须带 `ignorable: true`。
 
 第三是 **载荷**：25 个有专属形状的类型（15 个独立 type 加 `order/*` 的 10 条）的 guard，以及按 type 把这些 guard 路由出去的 `assertExecutorEventData`。其余类型只受信封约束。
 
@@ -123,7 +123,7 @@ export const EXECUTOR_EVENT_GROUPS = [
   'order', 'fill', 'position', 'account', 'reconcile', 'error', 'title',
 ] as const;
 
-export const EXECUTOR_EVENT_TYPES = [/* 69 条，顺序即 spec 的分类树顺序 */] as const;
+export const EXECUTOR_EVENT_TYPES = [/* 70 条，顺序即 spec 的分类树顺序 */] as const;
 
 export function groupOf(type: ExecutorEventType): ExecutorEventGroup;
 export function isExecutorEventType(value: string): value is ExecutorEventType;

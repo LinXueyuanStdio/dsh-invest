@@ -127,7 +127,7 @@ function rank(eventType: string): number {
   return 2;
 }
 
-/** 同一张单的两条提示合并：fill 优先，同优先级取后到；seq 取最大。 */
+/** 同一张单的两条提示合并：强平 > fill > partial，同优先级取后到；seq 取最大。 */
 export function mergeHints(
   previous: SessionExecutionEventHint,
   next: SessionExecutionEventHint,

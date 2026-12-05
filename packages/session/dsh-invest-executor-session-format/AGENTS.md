@@ -13,7 +13,7 @@ executor session 的唯一 schema 真源：header、事件目录、payload guard
 - **两份手写清单必须同步**：每个载荷既有 TS interface / type，又有 guard 里的 `shape(required, optional, kinds)`。测试只覆盖其中一部分字段，所以「类型里有、guard 拒绝」不会被现有用例抓到。改字段时同时改三处：interface、`shape`、`tests/payloads-*.spec.ts` 的样例。
 - **guard 只断言，parser 才构造**。`assert*` 一律不返回、不 freeze、不补字段；返回冻结副本是 `parseExecutorSessionHeader`、`parseExecutorEvent`、`parseClockSchedule` 的职责。不要顺手给 guard 加返回值，那会改公共出口。
 - **错误 message 的格式是断言契约**：必须以 `code` 开头（`new SessionFormatError(code, detail)`）；payload guard 的 detail 再以载荷标签或字段名开头（`session` / `link` / `scheduler` / `trigger` / `cycle` / `market` / `inject` / `agent` / `action` / `policy` / `risk` / `approval` / `venue` / `order` / `fill` / `book` / `reconcile` / `error` / `checkpoint` / `log` / `title` / `strategy`）。测试是按 `toThrow('invalid-header')`、`toThrow('clock')`、`toThrow('target')` 这样的子串钉的。detail 里绝不能出现被校验的值（`secret-field` 只报键路径）。
-- **22 / 69 是 spec 常量，不是实现细节**。`tests/events.spec.ts` 断言组集合恰好是那 22 个、`EXECUTOR_EVENT_TYPES` 恰好 69 条；加一条事件类型就是 spec 变更，必须同时改 spec 与这些断言，不能只改 `EXECUTOR_EVENT_TYPES`。
+- **22 / 70 是 spec 常量，不是实现细节**。`tests/events.spec.ts` 断言组集合恰好是那 22 个、`EXECUTOR_EVENT_TYPES` 恰好 70 条；加一条事件类型就是 spec 变更，必须同时改 spec 与这些断言，不能只改 `EXECUTOR_EVENT_TYPES`。
 - **严格键集合是刻意的**：`exact` / `only` / `onlyKeys` 对未知键一律拒绝，不做前向兼容。放宽任何一处等于放行拼写错误的字段，而错误的字段名会静默丢失语义。
 - **`ignorable` 的两条反向规则不能合并**：一等事件禁止 `ignorable`，`plugin:` 记录必须有 `ignorable: true`。合并成「可选的 ignorable」会同时放过两种非法信封。
 - **header 的 secret 扫描先于未知键检查**，并且是递归的。调整顺序会让 `secret-field` 被 `invalid-header` 掩盖，测试（`tests/header.spec.ts` 的 secret 用例）会先红。
@@ -35,7 +35,7 @@ pnpm --filter dsh-invest-executor-session-format exec tsc --noEmit -p tsconfig.t
 pnpm --filter dsh-invest-executor-session-format exec vitest run
 ```
 
-- 基线是 8 个 spec / 97 条用例全绿。三条命令都必须在仓库根跑；不要在根目录 `npx vitest`（pnpm isolated linker，根看不到本包的 vitest）。
+- 基线是 8 个 spec / 99 条用例全绿。三条命令都必须在仓库根跑；不要在根目录 `npx vitest`（pnpm isolated linker，根看不到本包的 vitest）。
 - `tsconfig.tests.json` 的 `include` 被仓库测试 `packages/dsh-invest/tests/host/executor-workspace-layout.spec.ts` 要求包含 `tests/**/*.ts` 与 `vitest.config.ts`。不要靠扩 `include` 去补 src 检查：`tests` 与 `src` 本来就由上面两条 tsc 命令分别负责，且 `src/index.ts` 被 `tests/public-surface.spec.ts` import，src 全量已在测试项目里。
 - 断言行为而不是日志文本：用 `toThrow(<code 或载荷标签>)` 与返回值 / 冻结状态，不要去 spy `console`（本包不写 console）。
 
