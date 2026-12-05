@@ -54,3 +54,26 @@ it('opens a reduce-only market ticket from 平仓 and a TP/SL ticket from 保护
   expect(shell.query('[data-ticket-tp]')).not.toBeNull();
   expect(shell.query('[data-ticket-sl]')).not.toBeNull();
 });
+
+it('平仓 seed 的标的即使不在能力清单那一页，也保留为持仓标的', async () => {
+  const base = sessionView();
+  const view: ExecutorSessionView = {
+    ...base,
+    approvals: [],
+    orders: [],
+    positions: [{
+      executorId: HM, accountId: 'a1', instrument: 'BTC/USDT', mode: 'paper',
+      qty: '0.001', avg: '43819.51', mark: '43819.51', unrealizedPnl: '0', notional: '43.82',
+    }],
+    actions: base.actions.map((action) => action.target.kind === 'executor' && action.target.executorId === HM
+      ? { ...action, capabilities: { ...action.capabilities, instruments: [{ symbol: '0G/TRY' }] } }
+      : action),
+  };
+  const shell = mount(<Shell view={view} />);
+
+  await flush(() => { (shell.query('[data-dock-tab="positions"]') as HTMLButtonElement).click(); });
+  await flush(() => { (shell.query('[data-pos-action="close"]') as HTMLButtonElement).click(); });
+
+  const picker = shell.query('[data-ticket-instrument]') as HTMLSelectElement;
+  expect(picker.value).toBe('BTC/USDT');
+});

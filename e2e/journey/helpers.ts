@@ -46,6 +46,17 @@ export async function openOnboardingTemplates(page: Page, market: string, goal: 
   return templates;
 }
 
+/**
+ * 把输入框里已经预填的消息发出去（模板卡只预填，发送是用户的下一步）。
+ * @param page - Playwright 页面。
+ */
+export async function sendComposer(page: Page): Promise<void> {
+  const composer = page.locator('[data-input-scroll] [contenteditable="true"]').first();
+  await expect(composer).toBeVisible({ timeout: 30_000 });
+  await composer.click();
+  await composer.press('Enter');
+}
+
 /** 投资面板里的七个一级页面（顺序与注册表一致）。 */
 export const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy', 'me'] as const;
 
@@ -269,6 +280,9 @@ export async function seedPaperSession(
     };
     const suffix = Math.random().toString(36).slice(2, 8);
     const strategyId = `e2e-journey-${suffix}`;
+    // 会话 id 由调用方给（与客户端建会话时同一条规则），accountId 才能在创建前写全。
+    const plannedSessionId = `es_e2e${suffix}`;
+    const accountId = `paper:${plannedSessionId}:paper-binance-spot`;
     const created = await fetch('/dsh-invest/trading/strategies', {
       method: 'POST',
       headers,
@@ -290,10 +304,21 @@ export async function seedPaperSession(
       headers: { ...headers, 'x-dsh-invest-token': token },
       body: JSON.stringify({
         strategyId,
+        sessionId: plannedSessionId,
         ...(agentSessionId === '' ? {} : { agentSessionId }),
         scheduler: { kind: 'every', everyMs: 300_000 },
         riskMode: 'full-access',
-        accounts: [{ executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', venue: 'binance', initialCash: 10000 }],
+        accounts: [{
+          executorId: 'paper:binance:spot',
+          pluginId: 'binance',
+          kind: 'spot',
+          mode: 'paper',
+          venue: 'binance',
+          accountId,
+          accountRef: `paper:${plannedSessionId}:paper:binance:spot`,
+          initialCash: 10000,
+          instruments: ['BTC/USDT'],
+        }],
       }),
     });
     if (!session.ok) throw new Error(`session ${session.status}: ${await session.text()}`);

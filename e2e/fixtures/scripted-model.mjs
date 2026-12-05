@@ -101,6 +101,97 @@ function lastToolResult(messages) {
   return undefined;
 }
 
+/** 从历史里找模板卡的痕迹：模板卡的 prompt 是用户原话，直接认标题即可。 */
+function templateOf(messages) {
+  const text = JSON.stringify(messages ?? '');
+  if (text.includes('先纸面盘跑一周') || text.includes('Paper-trade for a week')) return 'paper';
+  if (text.includes('BB + MACD + 我画的线') || text.includes('BB + MACD + a line I drew')) return 'chart';
+  return undefined;
+}
+
+/** 上一轮工具结果里的最后一根 bar（画线锚点用）。 */
+function lastBar(messages) {
+  const text = lastToolResult(messages);
+  if (typeof text !== 'string') return undefined;
+  try {
+    const body = JSON.parse(text);
+    const bars = Array.isArray(body?.bars) ? body.bars : [];
+    const bar = bars.at(-1);
+    return typeof bar?.time === 'number' && typeof bar?.close === 'number' ? bar : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 模板二：paper 会话。顺序固定：开面板 → 建策略 → 起 paper 执行会话。 */
+function paperTemplateCall(messages) {
+  const count = issuedCalls(messages).length;
+  if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'strategy' } };
+  if (count === 1) {
+    return {
+      action: 'strategy.create',
+      args: {
+        id: 'strat_template_paper',
+        slug: 'template-paper',
+        name: '纸面盘 · BTC/USDT 永续 1 小时',
+        document: '# 纸面盘 · BTC/USDT 永续 1 小时\n\n先把执行会话跑起来；策略细节留到会话里。\n',
+        riskRuleId: 'full-access',
+        riskRuleConfig: { limits: { maxOrderNotional: 1000, symbolAllowlist: ['BTC/USDT'] } },
+        sourceIds: ['binance'],
+      },
+    };
+  }
+  if (count === 2) {
+    return {
+      action: 'executor.create',
+      args: {
+        strategyId: 'strat_template_paper',
+        purpose: 'strategy',
+        riskMode: 'full-access',
+        accounts: [{
+          executorId: 'paper:binance:linear-usdt',
+          pluginId: 'binance',
+          kind: 'perp',
+          mode: 'paper',
+          venue: 'binance',
+          accountId: 'paper:template-paper:paper-binance-linear-usdt',
+          accountRef: 'paper:template-paper:paper:binance:linear-usdt',
+          initialCash: 10000,
+          leverage: 5,
+          marginMode: 'cross',
+          positionMode: 'one-way',
+          instruments: ['BTC/USDT'],
+        }],
+      },
+    };
+  }
+  return undefined;
+}
+
+/** 模板三：一句话出图。顺序固定：开面板 → BB → MACD → 读两根 bar → 画一条线。 */
+function chartTemplateCall(messages) {
+  const count = issuedCalls(messages).length;
+  const bollinger = '//@version=6\nindicator("Bollinger Bands")\nbasis = ta.sma(close, 20)\ndev = ta.stdev(close, 20)\nplot(basis, "Basis", color.blue)\nplot(basis + 2 * dev, "Upper", color.gray)\nplot(basis - 2 * dev, "Lower", color.gray)';
+  const macd = '//@version=6\nindicator("MACD")\nfast = ta.ema(close, 12)\nslow = ta.ema(close, 26)\nmacd = fast - slow\nsignal = ta.ema(macd, 9)\nplot(macd, "MACD", color.blue)\nplot(signal, "Signal", color.orange)';
+  if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'chart' } };
+  if (count === 1) return { action: 'chart.apply_script', args: { source: bollinger, title: 'Bollinger Bands (BB)' } };
+  if (count === 2) return { action: 'chart.apply_script', args: { source: macd, title: 'MACD' } };
+  if (count === 3) return { action: 'chart.bars', args: { limit: 2 } };
+  if (count === 4) {
+    const bar = lastBar(messages);
+    return {
+      action: 'chart.add_drawing',
+      args: {
+        type: 'hline',
+        points: [{ time: bar?.time ?? Date.now(), price: bar?.close ?? 60000 }],
+        label: '我画的线',
+        color: '#2962ff',
+      },
+    };
+  }
+  return undefined;
+}
+
 /**
  * 根据**上一条工具结果**决定下一步，而不是按次数硬编码。
  *
@@ -109,6 +200,10 @@ function lastToolResult(messages) {
  * @returns {{action: string, args: Record<string, unknown>} | undefined} 下一步；undefined = 收尾文本。
  */
 function callFor(messages) {
+  // 模板卡的故事走各自固定的回合，不参与下面的账户/策略/下单脚本。
+  const template = templateOf(messages);
+  if (template === 'paper') return paperTemplateCall(messages);
+  if (template === 'chart') return chartTemplateCall(messages);
   const calls = issuedCalls(messages);
   const last = lastToolResult(messages);
   // 诊断用标记：只影响带 `mux-e5` 的那条故事（见 e2e/packages/core/mux/06）。

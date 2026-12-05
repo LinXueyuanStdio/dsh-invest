@@ -17208,6 +17208,69 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
+.dsh-invest-onboarding-templates {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.dsh-invest-onboarding-template-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.dsh-invest-onboarding-template {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  background: var(--dsw-alias-settings-card-fill, transparent);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-onboarding-template:hover {
+  border-color: var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.4));
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-onboarding-template:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.dsh-invest-onboarding-template-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dsh-invest-onboarding-template-blurb {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-onboarding-template-meta {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-onboarding-template-done {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
 .dsh-invest-onboarding-group {
   display: flex;
   flex-direction: column;

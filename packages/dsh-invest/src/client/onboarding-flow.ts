@@ -12,7 +12,7 @@
  * @module dsh-invest/client/onboarding-flow
  */
 
-import type { OnboardingAnswers } from '../shared/onboarding.ts';
+import type { OnboardingAnswers, OnboardingTemplate } from '../shared/onboarding.ts';
 import type { OnboardingApi } from './onboarding-api.ts';
 import type { Translate } from './i18n.ts';
 
@@ -70,6 +70,8 @@ export interface OnboardingFlowInput {
   readonly api: OnboardingApi;
   readonly prompt: string;
   readonly answers?: OnboardingAnswers;
+  /** 这次从哪张模板卡进来；写进 `onboarding.json` 的 templates。 */
+  readonly templates?: readonly OnboardingTemplate[];
   readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly t: Translate;
@@ -170,6 +172,7 @@ export async function prefillOnboardingSession(
       await input.api.update({
         status: 'started',
         ...(input.answers === undefined ? {} : { answers: input.answers }),
+        ...(input.templates === undefined ? {} : { templates: input.templates }),
       });
     } catch {
       return { ok: true, prefill: 'verified' };
@@ -206,6 +209,7 @@ export async function prefillOnboardingSession(
     await input.api.update({
       status: 'started',
       ...(input.answers === undefined ? {} : { answers: input.answers }),
+      ...(input.templates === undefined ? {} : { templates: input.templates }),
     });
   } catch {
     /*

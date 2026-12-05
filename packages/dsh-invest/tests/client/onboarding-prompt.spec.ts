@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DICT_EN, DICT_ZH, interpolate, type Translate } from '../../src/client/i18n.ts';
-import { buildOnboardingPrompt } from '../../src/client/onboarding-prompt.ts';
+import { buildOnboardingPrompt, buildOnboardingTemplatePrompt } from '../../src/client/onboarding-prompt.ts';
 
 /** 用离线字典造一个翻译函数（与没有 locale 服务时的路径一致）。 */
 function translator(dict: Record<string, string>): Translate {
@@ -57,5 +57,31 @@ describe('引导 prompt', () => {
     const text = buildOnboardingPrompt({ mode: 'fallback', t: zh, markets: [], goal: 'watch' });
     expect(text).toContain('未选择');
     expect(text).not.toContain('{markets}');
+  });
+});
+
+describe('模板卡 prompt', () => {
+  it('三张卡各自带产出物，且不夹内部 id', () => {
+    const watch = buildOnboardingTemplatePrompt({ t: zh, template: 'watch' });
+    expect(watch).toContain('600519');
+    expect(watch).toContain('3%');
+
+    const paper = buildOnboardingTemplatePrompt({ t: zh, template: 'paper' });
+    expect(paper).toContain('paper');
+    expect(paper).toContain('BTC/USDT');
+
+    const chart = buildOnboardingTemplatePrompt({ t: zh, template: 'chart' });
+    expect(chart).toContain('BB + MACD + 我画的线');
+
+    for (const text of [watch, paper, chart]) {
+      expect(text).not.toContain('onboarding.template');
+      expect(text).not.toContain('/Users/');
+    }
+  });
+
+  it('英文模板也不夹 key', () => {
+    const text = buildOnboardingTemplatePrompt({ t: en, template: 'chart' });
+    expect(text).toContain('BB + MACD + a line I drew');
+    expect(text).not.toContain('onboarding.template');
   });
 });

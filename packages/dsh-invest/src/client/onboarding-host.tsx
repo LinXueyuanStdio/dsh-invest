@@ -20,11 +20,12 @@ import type {
   OnboardingAnswers,
   OnboardingGoal,
   OnboardingMarket,
+  OnboardingTemplate,
 } from '../shared/onboarding.ts';
 import { currentInvestService } from './invest/current.ts';
 import type { InvestPagesApi } from './invest/pages.ts';
 import { ONBOARDING_PAGE } from '../shared/pages.ts';
-import { buildOnboardingPrompt } from './onboarding-prompt.ts';
+import { buildOnboardingPrompt, buildOnboardingTemplatePrompt } from './onboarding-prompt.ts';
 import { prefillOnboardingSession, type OnboardingServices } from './onboarding-flow.ts';
 import { createOnboardingApi, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
 import { coachSeen, markCoachSeen, touchCoachActive } from './coach-storage.ts';
@@ -462,19 +463,18 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     })();
   };
 
-  const start = (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }): void => {
+  const start = (input: {
+    markets: OnboardingMarket[];
+    goal: OnboardingGoal;
+    template: OnboardingTemplate;
+  }): void => {
     const attached = runtime;
     if (attached === undefined) {
       setError(t('onboarding.error.services'));
       return;
     }
     const answers: OnboardingAnswers = { markets: input.markets, goal: input.goal };
-    const prompt = buildOnboardingPrompt({
-      mode: snapshot?.skill === 'unavailable' ? 'fallback' : 'first',
-      t,
-      markets: answers.markets,
-      goal: answers.goal,
-    });
+    const prompt = buildOnboardingTemplatePrompt({ t, template: input.template });
     setBusy(true);
     setError(undefined);
     void prefillOnboardingSession({
@@ -482,6 +482,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       api: attached.api,
       prompt,
       answers,
+      templates: [input.template],
       ...(choice.id === undefined ? {} : { workspaceId: choice.id }),
       ...(workspacePath === undefined ? {} : { workspacePath }),
       t,
@@ -489,7 +490,13 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       setBusy(false);
       if (result.ok && result.prefill === 'verified') {
         markLocalDone();
-        setSnapshot({ status: 'started', skill: snapshot?.skill ?? 'unavailable' });
+        setSnapshot((previous) => previous === undefined
+          ? previous
+          : {
+            ...previous,
+            status: 'started',
+            templates: [...(previous.templates ?? []).filter((one) => one !== input.template), input.template],
+          });
         close();
         return;
       }
@@ -583,6 +590,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       workspaceLabel,
       ...(workspacePath === undefined ? {} : { workspacePath }),
       onStart: start,
+      ...(snapshot.templates === undefined ? {} : { completedTemplates: snapshot.templates }),
       ...(snapshot.answers === undefined ? {} : {
         initialMarkets: snapshot.answers.markets,
         initialGoal: snapshot.answers.goal,
@@ -679,6 +687,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     workspaceLabel,
     ...(workspacePath === undefined ? {} : { workspacePath }),
     onStart: start,
+    ...(snapshot.templates === undefined ? {} : { completedTemplates: snapshot.templates }),
     ...(snapshot.answers === undefined ? {} : {
       initialMarkets: snapshot.answers.markets,
       initialGoal: snapshot.answers.goal,

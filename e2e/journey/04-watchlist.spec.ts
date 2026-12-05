@@ -5,7 +5,7 @@
  * 状态，也不把「自动建了空文件」画成警告；从工具栏加一只票后，行里有真实价格。
  */
 import { expect, test } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist } from '../support/watchlist.ts';
+import { addSymbol, openWatchlist, resetWatchlist, rowOf } from '../support/watchlist.ts';
 
 test.describe('US-44 自选', () => {
   test('空态有出路、没有假等待，加一只后行情行出现', async ({ page }, testInfo) => {
@@ -21,9 +21,10 @@ test.describe('US-44 自选', () => {
     await page.screenshot({ path: testInfo.outputPath('journey-watchlist-empty.png'), fullPage: true });
 
     // 用不带斜杠的代码，目录里落到 Binance 这只（ccxt.coinbase 的报价在本机偶发 301）。
-    const row = await addSymbol(page, 'BTCUSDT');
-    await expect(row).toBeVisible({ timeout: 20_000 });
-    await expect(row).toContainText(/[\d,]+\.\d{2}/);
+    await addSymbol(page, 'BTCUSDT');
+    // 读屏表是 canvas 的隐藏副本，行本身不可见；断言它的文本。
+    const row = rowOf(page, 'BTCUSDT');
+    await expect(row).toContainText(/[\d,]+\.\d{2}/, { timeout: 20_000 });
     await expect(panel).toContainText(/实时|Live/);
 
     // 加完先让表格落定再截图，别把更新中的半帧当结果。

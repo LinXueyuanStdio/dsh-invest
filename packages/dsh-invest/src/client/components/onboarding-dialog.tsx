@@ -23,8 +23,10 @@ import {
 import {
   ONBOARDING_GOALS,
   ONBOARDING_MARKETS,
+  ONBOARDING_TEMPLATES,
   type OnboardingGoal,
   type OnboardingMarket,
+  type OnboardingTemplate,
 } from '../../shared/onboarding.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -37,7 +39,13 @@ export interface OnboardingFormProps {
   readonly error?: string;
   readonly workspaceLabel: string;
   readonly workspacePath?: string;
-  readonly onStart: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
+  readonly onStart: (input: {
+    markets: OnboardingMarket[];
+    goal: OnboardingGoal;
+    template: OnboardingTemplate;
+  }) => void;
+  /** 已经跑过的模板卡（`onboarding.json` 的 templates）；只用于标记。 */
+  readonly completedTemplates?: readonly OnboardingTemplate[];
   /** 上一次的选择（dismissed 后重开 / 重新引导时恢复）。 */
   readonly initialMarkets?: OnboardingMarket[];
   readonly initialGoal?: OnboardingGoal;
@@ -98,6 +106,8 @@ export function OnboardingForm(props: OnboardingFormProps): ReactElement {
   const [goal, setGoal] = useState<OnboardingGoal>(props.initialGoal ?? 'watch');
   /* 窄档当前页；宽档三步同屏可见，这个值不参与布局。 */
   const [page, setPage] = useState(0);
+  /* 问完两题后进入模板卡；模板卡不是分页里的一页，宽窄同屏。 */
+  const [stage, setStage] = useState<'form' | 'templates'>('form');
   const base = useId().replace(/:/g, '');
   const goalRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const fallbackRef = useRef<HTMLTextAreaElement | null>(null);
@@ -149,7 +159,10 @@ export function OnboardingForm(props: OnboardingFormProps): ReactElement {
 
   /* 会话已经开了：兜底是收尾页，不再让分页把用户带去空白页。 */
   useEffect(() => {
-    if (fallback) setPage(0);
+    if (fallback) {
+      setPage(0);
+      setStage('form');
+    }
   }, [fallback]);
 
   /*
@@ -323,35 +336,69 @@ export function OnboardingForm(props: OnboardingFormProps): ReactElement {
       className: 'dsh-invest-onboarding-start',
       'data-testid': 'onboarding-start',
       disabled: !canStart,
-      onClick: () => { props.onStart({ markets, goal }); },
+      onClick: () => { if (canStart) setStage('templates'); },
     },
     props.busy ? t('onboarding.starting') : t('onboarding.start'),
     createElement(ArrowRight, { size: 16, 'aria-hidden': 'true' })));
 
+  const templatesPane = createElement('section', {
+    className: 'dsh-invest-onboarding-templates',
+    'data-testid': 'onboarding-templates',
+  },
+  createElement('h3', { className: 'dsh-invest-onboarding-label' }, t('onboarding.templates.title')),
+  createElement('p', { className: 'dsh-invest-onboarding-promise' }, t('onboarding.templates.hint')),
+  createElement('div', { className: 'dsh-invest-onboarding-template-grid' },
+    ONBOARDING_TEMPLATES.map((template) => {
+      const done = props.completedTemplates?.includes(template) === true;
+      return createElement('button', {
+        key: template,
+        type: 'button',
+        className: 'dsh-invest-onboarding-template',
+        'data-testid': `onboarding-template-${template}`,
+        'data-template': template,
+        disabled: props.busy,
+        onClick: () => { props.onStart({ markets, goal, template }); },
+      },
+      createElement('strong', { className: 'dsh-invest-onboarding-template-title' }, t(`onboarding.template.${template}.title`)),
+      createElement('span', { className: 'dsh-invest-onboarding-template-blurb' }, t(`onboarding.template.${template}.blurb`)),
+      createElement('small', { className: 'dsh-invest-onboarding-template-meta' }, t(`onboarding.template.${template}.meta`)),
+      done ? createElement('span', { className: 'dsh-invest-onboarding-template-done' }, t('onboarding.templates.done')) : null);
+    })),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-onboarding-later',
+    'data-testid': 'onboarding-templates-back',
+    onClick: () => { setStage('form'); },
+  }, t('onboarding.templates.back')));
+
   return createElement('div', {
     className: 'dsh-invest-onboarding-form',
     'data-variant': props.variant ?? 'dialog',
+    'data-stage': stage,
   },
   createElement('div', {
     className: 'dsh-invest-onboarding-layout',
-    'data-page': String(page),
+    'data-page': stage === 'templates' ? 'templates' : String(page),
   },
   createElement('div', { className: 'dsh-invest-onboarding-pane' },
     createElement('div', { className: 'dsh-invest-onboarding-main', ref: mainRef },
-      createElement('section', { className: 'dsh-invest-onboarding-step', 'data-step': '0' },
-        createElement('p', { className: 'dsh-invest-onboarding-promise' }, t('onboarding.promise')),
-        fallback ? fallbackBlock : marketGroup),
-      fallback
-        ? null
-        : createElement('section', { className: 'dsh-invest-onboarding-step', 'data-step': '1' }, goalGroup),
-      fallback
-        ? null
-        : createElement('section', { className: 'dsh-invest-onboarding-step', 'data-step': '2' },
-          startSummary,
-          workspaceRow,
-          props.hint === undefined
+      stage === 'templates'
+        ? templatesPane
+        : createElement(Fragment, null,
+          createElement('section', { className: 'dsh-invest-onboarding-step', 'data-step': '0' },
+            createElement('p', { className: 'dsh-invest-onboarding-promise' }, t('onboarding.promise')),
+            fallback ? fallbackBlock : marketGroup),
+          fallback
             ? null
-            : createElement('p', { className: 'dsh-invest-onboarding-hint' }, props.hint))),
+            : createElement('section', { className: 'dsh-invest-onboarding-step', 'data-step': '1' }, goalGroup),
+          fallback
+            ? null
+            : createElement('section', { className: 'dsh-invest-onboarding-step', 'data-step': '2' },
+              startSummary,
+              workspaceRow,
+              props.hint === undefined
+                ? null
+                : createElement('p', { className: 'dsh-invest-onboarding-hint' }, props.hint)))),
     createElement('footer', { className: 'dsh-invest-onboarding-footer' },
       createElement('span', { className: 'dsh-invest-onboarding-note' },
         createElement(Lock, { size: 12, 'aria-hidden': 'true' }),
@@ -359,7 +406,7 @@ export function OnboardingForm(props: OnboardingFormProps): ReactElement {
       props.error === undefined
         ? null
         : createElement('p', { className: 'dsh-invest-onboarding-error', role: 'alert' }, props.error),
-      fallback
+      fallback || stage === 'templates'
         ? null
         : createElement('div', { className: 'dsh-invest-onboarding-actions' },
           markets.length === 0

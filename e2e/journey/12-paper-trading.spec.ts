@@ -123,6 +123,8 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       const closeTicket = page.locator('[data-ticket]');
       await expect(closeTicket).toHaveAttribute('data-side', 'sell', { timeout: 15_000 });
       await expect(closeTicket.locator('[data-ticket-type="market"]')).toBeVisible();
+      // 票据的标的池是目录前 80 行，不含 BTC/USDT；平仓 seed 必须按持仓的标的落票。
+      await expect(closeTicket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT');
       await expect(page.locator('[data-ticket-qty]')).toHaveValue('0.001');
       await expect(closeTicket.locator('[data-ticket-submit]')).toContainText(/Sell|卖出/);
       await expect(closeTicket).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });

@@ -406,9 +406,19 @@ export function buildDockViews(input: {
       for (const existing of view.orders) if (existing.executorId === executorId && existing.instrument !== undefined) known.add(existing.instrument);
       for (const position of view.positions) if (position.executorId === executorId) known.add(position.instrument);
       const capabilityInstruments = action.capabilities?.instruments ?? [];
+      /*
+       * 能力清单常常只是目录的一页（执行会话页取前 80 行），而持仓/挂单里的标的是
+       * 事实：BTC/USDT 不在那一页时，平仓 seed 会匹配不到、票据回落到清单第一行，
+       * 把一张 BTC 的卖单发成别的票。事实标的必须并进清单，图表 ticker 才不并。
+       */
       const instruments = capabilityInstruments.length > 0
         ? [...capabilityInstruments]
-        : [...known].map((symbol) => ({ symbol }));
+        : [];
+      for (const symbol of known) {
+        if (!instruments.some((entry) => looseSymbolKey(entry.symbol) === looseSymbolKey(symbol))) {
+          instruments.push({ symbol });
+        }
+      }
       const rawSeed = input.ticketSeed?.executorId === executorId ? input.ticketSeed : undefined;
       /*
        * 图表给的 ticker 与 provider 的写法未必一样（`BTCUSDT` vs `BTC/USDT`）。按清单

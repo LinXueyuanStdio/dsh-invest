@@ -96,7 +96,7 @@ jobs:
               { id: "schedule", path: "e2e/packages/schedule", needs: [] },
               { id: "onboarding", path: "e2e/onboarding", needs: [] },
               // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
-              { id: "journey", path: "e2e/journey", needs: [] },
+              { id: "journey", path: "e2e/journey", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 递归自我改进闭环:Token Plan 登录 → 连接交易所 → 实盘会话 → Agent 联建/切模型/下单平仓 → 收益 → 续费。
               // Token Plan 与 ccxt 都是本地替身(见 e2e/fixtures),agent 的模型请求也发到替身。
               { id: "rsi", path: "e2e/rsi", needs: [] },

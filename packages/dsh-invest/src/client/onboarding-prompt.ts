@@ -14,6 +14,7 @@ import type {
   InvestmentProfile,
   OnboardingGoal,
   OnboardingMarket,
+  OnboardingTemplate,
 } from '../shared/onboarding.ts';
 import type { Translate } from './i18n.ts';
 
@@ -76,4 +77,19 @@ export function buildOnboardingPrompt(input: OnboardingPromptInput): string {
     markets,
     goal: input.t(`onboarding.goal.${input.goal}`),
   });
+}
+
+/** 模板卡的 prompt 入参。 */
+export interface OnboardingTemplatePromptInput {
+  readonly t: Translate;
+  readonly template: OnboardingTemplate;
+}
+
+/**
+ * 组装模板卡要预填的那段话：它就是用户对 agent 说的一句话，产出物写在里面。
+ * @param input - 模板 id 与翻译函数。
+ * @returns 一段纯文本。
+ */
+export function buildOnboardingTemplatePrompt(input: OnboardingTemplatePromptInput): string {
+  return input.t(`onboarding.template.${input.template}.prompt`);
 }
