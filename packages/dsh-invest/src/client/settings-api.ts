@@ -15,7 +15,7 @@
 import { normalizeSettings, type InvestSettings, type ProxySettings } from '../shared/settings.ts';
 import type { ProxyTestResult } from '../host/feed/egress.ts';
 import type { PluginSourceInfo } from '../shared/sources.ts';
-import { loadSourceInfos } from './sources-store.ts';
+import { loadSourceInfo, loadSourceInfos } from './sources-store.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -32,6 +32,13 @@ export interface SettingsApi {
    * `shell.settings` 的调用方。
    */
   listSources(): Promise<readonly PluginSourceInfo[]>;
+  /**
+   * 只读**一个**源（`/sources/:id`）。
+   *
+   * 详情模板判定与详情 K 线只要一个 venue 的事实；清单已在内存时 store 直接
+   * 命中，冷启动直链也只发这一条的请求。
+   */
+  source(id: string): Promise<PluginSourceInfo | undefined>;
   /**
    * 用一份**尚未保存**的代理草稿测一次出站。地址非法/请求不成会 reject;
    * 测通了但上游拒答以 `ok:false` 返回。
@@ -121,6 +128,10 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
 
     async listSources(): Promise<readonly PluginSourceInfo[]> {
       return loadSourceInfos(options.fetchImpl);
+    },
+
+    async source(id: string): Promise<PluginSourceInfo | undefined> {
+      return loadSourceInfo(id, options.fetchImpl);
     },
 
     async testProxy(proxy) {

@@ -14,6 +14,8 @@ import type { Venue } from '../feed/venues.ts';
 export interface InvestSourcesRegistry {
   /** 当前源的元数据（wire 可直接发）。 */
   list(): readonly PluginSourceInfo[];
+  /** 一个源的元数据；`/sources/:id` 用它，避免为一条源投影整表。 */
+  source(id: string): PluginSourceInfo | undefined;
   /** 当前源的 host venue（取数用）。 */
   venues(): readonly Venue[];
 }

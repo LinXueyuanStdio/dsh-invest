@@ -37,6 +37,10 @@ export function createTestSources(): TestSourcesRegistry {
     list(): readonly PluginSourceInfo[] {
       return [...entries.values()].map(infoOf);
     },
+    source(id: string): PluginSourceInfo | undefined {
+      const found = entries.get(id);
+      return found === undefined ? undefined : infoOf(found);
+    },
     venues(): readonly Venue[] {
       return [...entries.values()].flatMap((one) => one.venue === undefined ? [] : [one.venue]);
     },

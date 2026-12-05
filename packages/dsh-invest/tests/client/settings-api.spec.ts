@@ -150,6 +150,29 @@ describe('listSources', () => {
   });
 });
 
+describe('source(id)', () => {
+  it('GET /dsh-invest/sources/:id,只解析这一条', async () => {
+    const { fetch, calls } = fakeFetch(ok({
+      sources: [{
+        id: 'tencent',
+        label: { zh: '腾讯行情', en: 'Tencent Finance' },
+        assetClass: 'equity',
+        venue: { id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 },
+      }],
+    }));
+    const api = createSettingsApi({ fetchImpl: fetch });
+    const one = await api.source('tencent');
+    expect(one?.id).toBe('tencent');
+    expect(one?.venue?.timeframes).toEqual(['1', 'D']);
+    expect(calls[0]?.url).toBe('/dsh-invest/sources/tencent');
+  });
+
+  it('404 → undefined(展示面不把「没有这个源」当读失败)', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(fail(404, { message: '没有这个数据源' })).fetch });
+    await expect(api.source('gone')).resolves.toBeUndefined();
+  });
+});
+
 describe('listSources 缓存', () => {
   it('并发调用共用一次请求', async () => {
     const { fetch, calls } = fakeFetch(ok({ sources: [{ id: 'binance', label: 'Binance' }] }));

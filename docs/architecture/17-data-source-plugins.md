@@ -249,8 +249,10 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 | `capabilitiesFor(ticker)` | `(ticker) => ProviderVenueCapabilities \| undefined` | 逐标的能力；宿主经 `/symbol` 响应带给客户端，客户端在 `getSymbolInfo` 时缓存 |
 | 能力 | 由 `venueInfoOf` 推导 | `enumerate` = 有目录方法；`symbolInfo` = 有目录**或**有时钟；`stream` 恒 true |
 
-wire 投影在 `/sources`（`ProviderVenueInfo.displayName / requiresApiKey / clock / symbolIcon / capabilities`）；
-`displayName` 是双语的，客户端按当前 locale 选一个交给 Vela。按标的解析的时钟与能力走
+wire 投影在 `/sources`（清单）与 `/sources/:id`（单条，信封同形）：
+`ProviderVenueInfo.displayName / requiresApiKey / clock / symbolIcon / capabilities`；
+`displayName` 是双语的，客户端按当前 locale 选一个交给 Vela。详情模板判定与详情 K 线
+只要一个 venue 的事实，走 `/sources/:id`，不为一条源拉整份清单。按标的解析的时钟与能力走
 `GET /data/:venue/symbol`（无目录也返回 `{ticker, clock}`），开市窗口走
 `GET /data/:venue/calendar?ticker=&from=&to=&session=`。`bars` 与浏览器推送都接受可选
 `session ∈ {regular, extended}`；regular 与 extended 在内存缓存、单飞、湖、WS 多路复用键上都分开。

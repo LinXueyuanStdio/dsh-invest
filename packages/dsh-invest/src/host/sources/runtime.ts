@@ -19,6 +19,7 @@ import type { InvestSourcesRegistry } from './contracts.ts';
 export function createRuntimeSources(runtime: InvestRuntime): InvestSourcesRegistry {
   return {
     list: () => runtime.sources(),
+    source: (id) => runtime.source(id),
     venues: () => runtime.venueObjects(),
   };
 }

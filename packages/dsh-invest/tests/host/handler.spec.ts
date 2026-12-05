@@ -1012,6 +1012,42 @@ describe('插件数据源清单', () => {
     expect(second.statusCode).toBe(304);
     expect(second.body).toBe('');
   });
+
+  test('GET /sources/:id 只回一条;别名/大小写可查;404/503/405/304', () => {
+    const sources = [
+      { id: 'plugin-x', label: { zh: '插件 X', en: 'Plugin X' }, aliases: ['old-x'] },
+      { id: 'plugin-y', label: { zh: '插件 Y', en: 'Plugin Y' } },
+    ] as const;
+    const h = createInvestHandler(DEFAULT_PREFS, undefined, {
+      pluginSources: () => sources,
+      // 生产接线按 id 做一次投影；测试同时钉住「只回这一条」，不是整份清单。
+      pluginSource: (id) => sources.find((one) => one.id === id),
+      pluginSourcesRevision: () => 7,
+    }) as Handler;
+
+    const one = call(h, { url: '/sources/plugin-x' });
+    expect(one.statusCode).toBe(200);
+    expect(json(one)['sources']).toEqual([sources[0]]);
+    expect(one.headers['etag']).toBe('"sources-7"');
+
+    const alias = call(h, { url: '/sources/OLD-X' });
+    expect(alias.statusCode).toBe(200);
+    expect((json(alias)['sources'] as unknown as unknown[])[0]).toEqual(sources[0]);
+
+    const missing = call(h, { url: '/sources/nope' });
+    expect(missing.statusCode).toBe(404);
+    expect((json(missing)['error'] as unknown as { code?: string }).code).toBe('not-found');
+
+    const noRegistry = call(createInvestHandler(DEFAULT_PREFS) as Handler, { url: '/sources/nope' });
+    expect(noRegistry.statusCode).toBe(503);
+
+    const post = call(h, { method: 'POST', url: '/sources/plugin-x' });
+    expect(post.statusCode).toBe(405);
+
+    const cached = call(h, { url: '/sources/plugin-x', headers: { 'if-none-match': '"sources-7"' } });
+    expect(cached.statusCode).toBe(304);
+    expect(cached.body).toBe('');
+  });
 });
 
 describe('自选接线', () => {

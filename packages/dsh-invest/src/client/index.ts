@@ -364,19 +364,17 @@ export function apply(ctx: ClientCtx): void {
     async info(venue) {
       const shell = getShell();
       if (shell === undefined) return undefined;
-      try {
-        const list = await shell.settings.listSources();
-        const key = venue.trim().toLowerCase();
-        const row = list.find((one) => (one.venue?.id ?? one.id).trim().toLowerCase() === key);
-        if (row?.venue === undefined) return undefined;
-        return {
-          ...(row.assetClass === undefined ? {} : { assetClass: row.assetClass }),
-          ...(row.venue.marketType === undefined ? {} : { marketType: row.venue.marketType }),
-          ...(row.venue.markets === undefined ? {} : { markets: row.venue.markets }),
-        };
-      } catch {
-        return undefined;
-      }
+      /*
+       * 只读这一个 venue（`/sources/:id`）：详情模板判定只要三个字段，冷启动
+       * 直链不该为它拉整份源清单。清单已在内存时 store 直接命中，不发请求。
+       */
+      const source = await shell.settings.source(venue);
+      if (source?.venue === undefined) return undefined;
+      return {
+        ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+        ...(source.venue.marketType === undefined ? {} : { marketType: source.venue.marketType }),
+        ...(source.venue.markets === undefined ? {} : { markets: source.venue.markets }),
+      };
     },
   };
   const detailCatalog = createCatalogApi();
@@ -1236,6 +1234,7 @@ export { observePanelVisibility, type PanelVisibility } from './panel-visibility
  */
 export { SymbolSearchPanel } from './components/symbol-search-panel.tsx';
 export {
+  loadSourceInfo,
   loadSources,
   peekSources,
   resetSourcesStore,

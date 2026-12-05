@@ -11,6 +11,7 @@ export const HTTP_ROUTE_INDEX = [
   "POST /dsh-invest/client-log",
   "GET /dsh-invest/browser-probe",
   "GET /dsh-invest/sources",
+  "GET /dsh-invest/sources/:id",
   "GET /dsh-invest/update-check",
   "GET /dsh-invest/actions",
   "POST /dsh-invest/actions/:name",

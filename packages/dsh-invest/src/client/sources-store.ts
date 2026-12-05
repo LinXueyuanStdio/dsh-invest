@@ -10,6 +10,10 @@
  * 完整投影 {@link loadSourceInfos}（图表/详情要 `venue` 周期与能力）。两者共用
  * 传输层缓存，调用方不再各写一遍解析。
  *
+ * 详情页只需要**一个** venue 的事实，走 {@link loadSourceInfo}
+ *（`/sources/:id`）：冷启动直链不该为一条源拉整表；清单已在内存时它直接命中，
+ * 不发第二条请求。
+ *
  * 缓存按 fetch 实现分桶：宿主注入的传输层与全局 `fetch` 各有一份，测试互不串味。
  *
  * @module dsh-invest/client/sources-store
@@ -56,6 +60,9 @@ export type SourcesFetch = (
 /** 读取失败；消息保留宿主返回的说明，设置面直接抛给调用方。 */
 export class SourcesReadError extends Error {}
 
+/** 单条读取时宿主没有这个源（404）；与「读失败」分开，前者不该回退旧快照。 */
+export class SourceNotFoundError extends SourcesReadError {}
+
 /** 存储键；投影形状变了就换版本。 */
 export const SOURCES_STORAGE_KEY = 'dsh-invest:sources:v1';
 
@@ -72,6 +79,9 @@ let projected: { readonly rows: readonly unknown[]; readonly infos: readonly Plu
 interface TransportState {
   snapshot?: { readonly rows: readonly unknown[]; readonly at: number };
   inflight?: Promise<SourceRowsLoad>;
+  /** 单条读取的快照：键是小写 id。列表快照新鲜时不会走这里。 */
+  byId?: Map<string, { readonly rows: readonly unknown[]; readonly at: number }>;
+  inflightById?: Map<string, Promise<readonly unknown[]>>;
 }
 
 let transports = new WeakMap<object, TransportState>();
@@ -413,6 +423,40 @@ async function readRows(fetchImpl: SourcesFetch): Promise<readonly unknown[]> {
   return rows;
 }
 
+/**
+ * 发一次单条请求（`GET /dsh-invest/sources/:id`）。
+ *
+ * 信封与清单同形（`{ sources }`），所以测试替身把这一条当成过滤后的清单也能
+ * 被消费；404 单独成类，让调用方知道「这个源真的没有了」而不是读失败。
+ * @param id - 源 id。
+ * @param fetchImpl - 传输层。
+ * @returns 原始行（零或一条）。
+ */
+async function readSourceRows(id: string, fetchImpl: SourcesFetch): Promise<readonly unknown[]> {
+  const response = await fetchImpl(`/dsh-invest/sources/${encodeURIComponent(id)}`, {
+    headers: withSessionHeader({ accept: 'application/json' }),
+    signal: AbortSignal.timeout(SOURCES_TIMEOUT_MS),
+  });
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  const record = typeof body === 'object' && body !== null && !Array.isArray(body)
+    ? body as Record<string, unknown>
+    : null;
+  if (response.status === 404) {
+    throw new SourceNotFoundError(sourcesMessageOf(record) ?? `没有这个数据源:${id}`);
+  }
+  if (!response.ok) {
+    throw new SourcesReadError(sourcesMessageOf(record) ?? `读取数据源失败(HTTP ${response.status})`);
+  }
+  const rows = record?.['sources'];
+  if (!Array.isArray(rows)) throw new SourcesReadError('数据源响应形状不符:缺 sources 数组。');
+  return rows;
+}
+
 /** 传输层对应的缓存桶；同一个 fetch 实现共用一份。 */
 function stateOf(fetchImpl: SourcesFetch | undefined): TransportState {
   const key = (fetchImpl ?? globalThis.fetch ?? GLOBAL_FETCH) as object;
@@ -476,6 +520,21 @@ export async function loadSources(): Promise<SourcesLoad | undefined> {
 }
 
 /**
+ * 原始行 → 完整投影；同一份行快照只解析一次。
+ *
+ * 图表页登记完清单后，详情页的 `loadSourceInfo` 会拿着同一个 `rows` 数组来查
+ * 一条源——不该把 150 条重新校验一遍。
+ * @param rows - `/sources` 的原始行。
+ * @returns 完整投影。
+ */
+function infosOfRows(rows: readonly unknown[]): readonly PluginSourceInfo[] {
+  if (projected?.rows === rows) return projected.infos;
+  const infos = projectSourceRows(rows);
+  projected = { rows, infos };
+  return infos;
+}
+
+/**
  * 读一次完整清单（含 `venue` 的周期/能力投影）。
  *
  * 与 {@link loadSources} 共用同一次请求与 60 秒快照；这一层只多一次投影，
@@ -485,10 +544,87 @@ export async function loadSources(): Promise<SourcesLoad | undefined> {
  */
 export async function loadSourceInfos(fetchImpl?: SourcesFetch): Promise<readonly PluginSourceInfo[]> {
   const loaded = await loadSourceRows(fetchImpl);
-  if (projected?.rows === loaded.rows) return projected.infos;
-  const infos = projectSourceRows(loaded.rows);
-  projected = { rows: loaded.rows, infos };
-  return infos;
+  return infosOfRows(loaded.rows);
+}
+
+/** 一条源是否就是调用方要的 id：源 id、venue id 与旧别名都认。 */
+function matchesSourceId(source: PluginSourceInfo, key: string): boolean {
+  return source.id.toLowerCase() === key
+    || (source.venue?.id ?? '').toLowerCase() === key
+    || (source.aliases ?? []).some((alias) => alias.toLowerCase() === key);
+}
+
+/**
+ * 读**一个**源（`GET /dsh-invest/sources/:id`）。
+ *
+ * 详情模板判定与详情 K 线只需要一个 venue 的事实；冷启动直链时不该为它拉
+ * 整份清单。三条复用规则：
+ *  1. 清单快照在 60 秒窗口内 → 直接在里面找，不发请求；
+ *  2. 清单正在读 → 等它，命中就共用（图表页会同时要清单与 venue 事实）；
+ *  3. 否则发单条请求，按 id 单飞并缓存 60 秒。
+ *
+ * 读失败回旧快照（清单或单条），404 不回退 —— 源被删掉时旧数据只会骗人。
+ * 这个面**不抛**：展示面拿不到元数据时应保持「不知道」，而不是把详情压成错误。
+ * @param id - 源/venue id（大小写不敏感；旧别名也认）。
+ * @param fetchImpl - 注入的传输层；省略走全局 `fetch`。
+ * @returns 投影；没有这个源或读不到时 undefined。
+ */
+export async function loadSourceInfo(
+  id: string,
+  fetchImpl?: SourcesFetch,
+): Promise<PluginSourceInfo | undefined> {
+  const wanted = id.trim();
+  if (wanted === '') return undefined;
+  const key = wanted.toLowerCase();
+  const state = stateOf(fetchImpl);
+  const find = (rows: readonly unknown[]): PluginSourceInfo | undefined =>
+    infosOfRows(rows).find((one) => matchesSourceId(one, key));
+
+  const snapshot = state.snapshot;
+  if (snapshot !== undefined && Date.now() - snapshot.at < SOURCES_FRESH_MS) {
+    return find(snapshot.rows);
+  }
+  const cached = state.byId?.get(key);
+  if (cached !== undefined && Date.now() - cached.at < SOURCES_FRESH_MS) {
+    return find(cached.rows);
+  }
+  const stale = (): PluginSourceInfo | undefined => (cached !== undefined
+    ? find(cached.rows)
+    : snapshot !== undefined ? find(snapshot.rows) : undefined);
+  if (state.inflight !== undefined) {
+    try {
+      const loaded = await state.inflight;
+      const found = find(loaded.rows);
+      if (found !== undefined) return found;
+    } catch {
+      /* 清单失败不是单条的失败：下面还有自己的请求 */
+    }
+  }
+  const shared = state.inflightById?.get(key);
+  if (shared !== undefined) {
+    try {
+      return find(await shared);
+    } catch {
+      return stale();
+    }
+  }
+
+  const flight = (async (): Promise<readonly unknown[]> => {
+    const rows = await readSourceRows(wanted, fetchImpl ?? GLOBAL_FETCH);
+    state.byId ??= new Map();
+    state.byId.set(key, { rows, at: Date.now() });
+    return rows;
+  })();
+  state.inflightById ??= new Map();
+  state.inflightById.set(key, flight);
+  try {
+    return find(await flight);
+  } catch (error) {
+    if (error instanceof SourceNotFoundError) return undefined;
+    return stale();
+  } finally {
+    if (state.inflightById?.get(key) === flight) state.inflightById.delete(key);
+  }
 }
 
 /**

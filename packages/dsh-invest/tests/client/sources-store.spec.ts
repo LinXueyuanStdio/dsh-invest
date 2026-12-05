@@ -4,6 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  loadSourceInfo,
   loadSourceInfos,
   loadSourceRows,
   loadSources,
@@ -25,6 +26,18 @@ function stubFetch(payload: unknown, ok = true): Array<{ url: string; headers?: 
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
     calls.push({ url, headers: init?.headers });
     return { ok, status: ok ? 200 : 500, json: async () => payload };
+  }));
+  return calls;
+}
+
+/** 按 URL 分派的替身；返回调用过的 URL。 */
+function stubRoutes(
+  handler: (url: string) => { ok: boolean; status: number; json(): Promise<unknown> },
+): string[] {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    calls.push(url);
+    return handler(url);
   }));
   return calls;
 }
@@ -110,5 +123,72 @@ describe('sources-store', () => {
   it('投影认不出的行被丢弃', () => {
     expect(projectSourceInfo({ id: '' })).toBeUndefined();
     expect(projectSourceInfo({ id: 'x', label: { zh: '', en: '' } })?.label).toEqual({ zh: 'x', en: 'x' });
+  });
+});
+
+describe('loadSourceInfo（单条）', () => {
+  const fullRow = {
+    id: 'tencent',
+    label: { zh: '腾讯行情', en: 'Tencent Finance' },
+    assetClass: 'equity',
+    venue: { id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 },
+  };
+
+  it('清单不在内存时只请求这一条，不拉整表', async () => {
+    const calls = stubRoutes(() => ({ ok: true, status: 200, json: async () => ({ sources: [fullRow] }) }));
+    const info = await loadSourceInfo('tencent');
+    expect(info?.id).toBe('tencent');
+    expect(info?.venue?.timeframes).toEqual(['1', 'D']);
+    expect(calls).toEqual(['/dsh-invest/sources/tencent']);
+  });
+
+  it('清单已在 60 秒窗口内时直接从内存拿，不再请求', async () => {
+    const calls = stubRoutes((url) => (url === '/dsh-invest/sources'
+      ? { ok: true, status: 200, json: async () => ({ sources: [row('tencent')] }) }
+      : { ok: false, status: 404, json: async () => ({ code: 'not-found' }) }));
+    await loadSources();
+    const info = await loadSourceInfo('tencent');
+    expect(info?.id).toBe('tencent');
+    expect(calls).toEqual(['/dsh-invest/sources']);
+  });
+
+  it('并发单条读共用一次请求', async () => {
+    const calls = stubRoutes(() => ({ ok: true, status: 200, json: async () => ({ sources: [fullRow] }) }));
+    const [a, b] = await Promise.all([loadSourceInfo('tencent'), loadSourceInfo('tencent')]);
+    expect(a?.id).toBe('tencent');
+    expect(b?.id).toBe('tencent');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('宿主 404 回 undefined（源真的没有了，不回退旧快照）', async () => {
+    stubRoutes(() => ({ ok: false, status: 404, json: async () => ({ message: '没有这个数据源' }) }));
+    await expect(loadSourceInfo('gone')).resolves.toBeUndefined();
+  });
+
+  it('读失败不抛给展示面', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); }));
+    await expect(loadSourceInfo('tencent')).resolves.toBeUndefined();
+  });
+
+  it('单条读失败时回清单快照（过期也比没有强）', async () => {
+    let failed = false;
+    const calls = stubRoutes((url) => {
+      if (!failed && url === '/dsh-invest/sources') {
+        return { ok: true, status: 200, json: async () => ({ sources: [fullRow] }) };
+      }
+      return { ok: false, status: 500, json: async () => ({ message: '注册表坏了' }) };
+    });
+    await loadSources();
+    failed = true;
+    // 把清单快照推到 60 秒窗口外，单条请求才会真的发生。
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 61_000);
+    try {
+      const info = await loadSourceInfo('tencent');
+      expect(info?.id).toBe('tencent');
+      expect(calls).toEqual(['/dsh-invest/sources', '/dsh-invest/sources/tencent']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
