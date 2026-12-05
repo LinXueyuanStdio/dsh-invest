@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **模拟盘补齐订单生命周期**：`paper:binance:{spot,linear-usdt,inverse-btc}` 现在支持
+  挂单、撤单、条件单/追踪单、`GTC`/`IOC`/`FOK`、post-only 与 maker/taker 分档费率。
+  限价单不再因为「这一刻没穿过」被拒，而是挂进订单簿等更晚的 bar；`orderStatus` /
+  `openOrders` / checkpoint 都带上挂单与历史单。核心的 tick 对 paper 账户周期性
+  调用 `orderStatus` 收敛成交（新增可选的 `Executor.syncOrders`），live/testnet 不轮询。
+  账户级 `snapshot` 改为取最近一本账，不再永远空仓。
 - 湖驱动与 `lake.caps.calendars` 显式提供 24×7 交易日历（UTC 全天开市）。
 
 - **市场身份迁到规范市场键**：湖与执行器 id 里的 `usdm` / `coinm` 统一改成

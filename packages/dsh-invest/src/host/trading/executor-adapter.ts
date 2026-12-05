@@ -598,7 +598,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       }
       const filledQty = view.filledQty;
       const fee = view.feeNotional;
-      const price = filledQty > 0 && view.filledNotional > 0 ? view.filledNotional / filledQty : order.price;
+      const localNotional = order.filledNotional ?? (order.price === undefined ? 0 : order.price * (order.filledQty ?? 0));
+      const deltaNotional = view.filledNotional - localNotional;
+      const price = filledQty > (order.filledQty ?? 0) && deltaNotional > 0
+        ? deltaNotional / (filledQty - (order.filledQty ?? 0))
+        : order.price;
       const extra = {
         ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
         ...(order.qty === undefined ? {} : { qty: order.qty }),
@@ -609,8 +613,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       };
       const already = order.filledQty ?? 0;
       if (filledQty > already && price !== undefined) {
+        const feeDelta = fee === undefined ? 0 : Math.max(0, fee - (order.feeNotional ?? 0));
         await writeFill(id, {
-          qty: filledQty - already, price, fee: fee ?? 0,
+          qty: filledQty - already, price, fee: feeDelta,
           ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
           ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
         });
@@ -622,6 +627,79 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       else if (view.status === 'expired') await writeOrder(id, 'rejected', extra);
       else if (view.status === 'rejected') await writeOrder(id, 'rejected', extra);
       else await writeOrder(id, 'unknown');
+    }
+  }
+
+  /**
+   * 周期性同步：只写**增量**成交与终态。
+   *
+   * 与 `recover` 的差别是不能把「查不到」写成 `unknown` —— 每一轮都查一次时，
+   * 一张正常挂着的单不该因此变成待人工确认。已成交/已撤/被拒才收口。
+   */
+  async function syncOrders(sync: { readonly orders: readonly RecoveryOrder[] }): Promise<void> {
+    if (typeof input.trading.orderStatus !== 'function') return;
+    for (const order of sync.orders) {
+      const id = order.clientOrderId;
+      let view: OrderStatusView | undefined;
+      try {
+        const resting: RestingOrder = {
+          resting: true,
+          clientOrderId: id,
+          accountId: input.tradingAccount.id,
+          instrumentId: order.instrument ?? '',
+          side: order.side ?? 'buy',
+          type: 'limit',
+          qty: order.qty ?? 0,
+          price: order.price ?? 0,
+          filledQty: order.filledQty ?? 0,
+          createdAt: 0,
+        };
+        view = await input.trading.orderStatus(input.tradingAccount, resting);
+      } catch {
+        continue;
+      }
+      if (view === undefined || view.status === 'unknown') continue;
+      const already = order.filledQty ?? 0;
+      const deltaQty = view.filledQty - already;
+      const localNotional = order.filledNotional ?? (order.price === undefined ? 0 : order.price * already);
+      const deltaNotional = view.filledNotional - localNotional;
+      const price = deltaQty > 0 && deltaNotional > 0 ? deltaNotional / deltaQty : undefined;
+      const feeDelta = view.feeNotional === undefined
+        ? 0
+        : Math.max(0, view.feeNotional - (order.feeNotional ?? 0));
+      if (deltaQty > 0 && price !== undefined) {
+        await writeFill(id, {
+          qty: deltaQty,
+          price,
+          fee: feeDelta,
+          ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+          ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
+        });
+      }
+      const extra = {
+        ...(order.qty === undefined ? {} : { qty: order.qty }),
+        ...(order.price === undefined ? {} : { price: order.price }),
+        ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+        ...(order.side === undefined ? {} : { side: order.side }),
+        ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
+        ...(view.filledQty > 0 ? { filledQty: view.filledQty } : {}),
+      };
+      if (view.status === 'filled') {
+        await writeOrder(id, 'filled', extra);
+        await writeState();
+        if (deltaQty > 0) await writeSnapshot();
+      } else if (view.status === 'canceled' || view.status === 'expired') {
+        await writeOrder(id, 'canceled', extra);
+        await writeState();
+        if (deltaQty > 0) await writeSnapshot();
+      } else if (view.status === 'rejected') {
+        await writeOrder(id, 'rejected', extra);
+        await writeState();
+        if (deltaQty > 0) await writeSnapshot();
+      } else if (deltaQty > 0) {
+        await writeOrder(id, 'partial', extra);
+        await writeSnapshot();
+      }
     }
   }
 
@@ -663,6 +741,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     now,
     drain,
     recover,
+    syncOrders,
     ...(input.append === undefined ? {} : { append: input.append }),
     execute: (call) => call.name === 'order.cancel' ? cancel(call) : place(call),
   });
@@ -679,6 +758,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     pumpOne: (authorize) => worker.pumpOne(authorize),
     drain: () => worker.drain?.() ?? Promise.resolve(),
     recover: (input) => worker.recover?.(input) ?? Promise.resolve(),
+    syncOrders: (input) => worker.syncOrders?.(input) ?? Promise.resolve(),
     close: () => {
       if (closePromise === undefined) {
         closePromise = (async () => { await worker.close(); input.onClose?.(); })();

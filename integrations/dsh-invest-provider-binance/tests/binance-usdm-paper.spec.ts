@@ -141,23 +141,76 @@ describe('Binance paper 执行器', () => {
     expect(fill.price).toBe(61_234);
   });
 
-  it('限价单只在 bar 的 high/low 穿过时成交', async () => {
-    const data = { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } };
-    const ex = executor({ data });
-    await expectExecutionFailure(
-      ex.place(intent({ clientOrderId: 'l1', type: 'limit', limitPrice: 59_000 }), account()),
-      'rejected',
-      'paper-limit-not-crossed',
-    );
+  it('可立即成交的限价单按现价成交，taker 费 5bps', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(59_800, 59_500, 60_500) } } });
     const fill = await ex.place(intent({ clientOrderId: 'l2', type: 'limit', limitPrice: 59_800 }), account()) as { price: number; notional: number; feeNotional?: number };
     expect(fill.price).toBe(59_800);
     expect(fill.notional).toBe(598);
     expect(fill.feeNotional).toBeCloseTo(0.299, 10);
-    await expectExecutionFailure(
-      ex.place(intent({ clientOrderId: 'l3', type: 'limit', side: 'sell', qty: 0.01, limitPrice: 61_000 }), account()),
-      'rejected',
-      'paper-limit-not-crossed',
-    );
+  });
+
+  it('不可成交的限价单转挂单，后一根 bar 穿过按 maker 费成交', async () => {
+    const clock = { value: T0 };
+    let current: PaperBar = bar(60_000, 59_500, 60_500);
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSDT: bar(60_000) } }),
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return current; },
+          async funding() { return []; },
+        },
+      },
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => clock.value, fundingCheckMs: 0,
+    });
+    const resting = await ex.place(intent({ clientOrderId: 'l1', type: 'limit', limitPrice: 59_000 }), account());
+    expect(resting).toMatchObject({ resting: true, clientOrderId: 'l1', qty: 0.01, price: 59_000 });
+    expect(await ex.openOrders(account())).toMatchObject([
+      { id: 'l1', clientOrderId: 'l1', instrumentId: 'BTC/USDT:USDT', qty: 0.01, price: 59_000, filledQty: 0 },
+    ]);
+
+    clock.value += HOUR;
+    current = { at: T0 + HOUR, open: 59_000, high: 59_200, low: 58_900, close: 59_050 };
+    const view = await ex.orderStatus(account(), resting as never);
+    expect(view).toMatchObject({ status: 'filled', filledQty: 0.01 });
+    // maker 2bps：590 × 0.02% = 0.118。
+    expect(view.feeNotional).toBeCloseTo(0.118, 10);
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.positions[0]).toMatchObject({ qty: 0.01, avgPrice: 59_000 });
+    expect(snapshot.cash).toBeCloseTo(1_000 - 0.118, 10);
+  });
+
+  it('条件单：stop-market 触发后成交，未触发时留在 openOrders', async () => {
+    const clock = { value: T0 };
+    let current: PaperBar = bar(60_000, 59_500, 60_500);
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSDT: bar(60_000) } }),
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return current; },
+          async funding() { return []; },
+        },
+      },
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => clock.value, fundingCheckMs: 0,
+    });
+    await ex.place(intent({ clientOrderId: 'long', qty: 0.01 }), account());
+    const resting = await ex.place(intent({
+      clientOrderId: 'stop', side: 'sell', qty: 0.01, type: 'market',
+      referencePrice: 60_000, stopPrice: 58_000, stopKind: 'stop', reduceOnly: true,
+    }), account());
+    expect(resting).toMatchObject({ resting: true, entryType: 'stop-market', triggerPrice: 58_000 });
+    expect(await ex.openOrders(account())).toHaveLength(1);
+
+    clock.value += HOUR;
+    current = { at: T0 + HOUR, open: 59_000, high: 59_100, low: 57_500, close: 57_800 };
+    const view = await ex.orderStatus(account(), resting as never);
+    expect(view).toMatchObject({ status: 'filled', filledQty: 0.01 });
+    // 跳空穿过止损价：成交只会更差（57,800）。
+    expect(view.filledNotional).toBeCloseTo(578, 10);
+    expect(await ex.openOrders(account())).toEqual([]);
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.positions).toEqual([]);
   });
 
   it('永续空头回补:已实现盈亏进现金,权益含浮盈', async () => {
@@ -356,6 +409,23 @@ describe('Binance paper 执行器', () => {
     const snapshot = await next.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(999.7, 10);
     expect(snapshot.positions[0]).toMatchObject({ qty: 0.01, avgPrice: 60_000 });
+  });
+
+  it('挂单随 checkpoint 往返；账户快照取最近一本账', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+    await ex.place(intent({ type: 'limit', limitPrice: 59_000 }), account());
+    const state = ex.readState('r1');
+    const next = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+    next.restoreState('r1', state);
+    expect(await next.openOrders(account())).toMatchObject([
+      { clientOrderId: 'c1', id: 'c1', qty: 0.01, price: 59_000, filledQty: 0 },
+    ]);
+    // 账户页不带 Executor Session 时读最近一本，而不是永远空仓。
+    await expect(next.snapshot(account())).resolves.toMatchObject({ cash: 1_000, positions: [] });
+    await next.place(intent({ clientOrderId: 'fill', qty: 0.01 }), account());
+    await expect(next.snapshot(account())).resolves.toMatchObject({
+      positions: [{ qty: 0.01, avgPrice: 60_000 }],
+    });
   });
 
   it('snapshotExecutorSession 只看点名的 Executor Session,不串账', async () => {

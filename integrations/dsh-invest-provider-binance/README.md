@@ -93,20 +93,33 @@ USDⓈ-M），图表下单不再自己拼字符串。
 都实现核心的 `TradingExecutor`，所以订单门、
 风控、账户页、`result.json` 采样与资金费路由都和实盘走同一条路径。不同之处都在本包内：
 
-- **本地成交**：市价按 `referencePrice`、限价按 `limitPrice`；限价单要等标记价已经
-  穿过才成交(`paper-limit-not-crossed`)，不拿没到过的价格成交。
+- **订单生命周期与线上同接口**：限价单可以**挂着等价格**（不再用
+  `paper-limit-not-crossed` 直接拒单）；`cancel` / `openOrders` / `orderStatus` 都是真的，
+  挂单与历史单随 checkpoint 一起往返。
+- **成交价不占便宜**：可立即成交的限价按对手价成交；挂单要等**更晚的 bar** 穿过，
+  开盘跳过限价时按开盘价（价格改善）成交；同一根 bar 不重复撮合。
+- **条件单/追踪单**：stop-limit / stop-market / take-profit-limit / take-profit-market
+  （永续另有 trailing-stop）在触发价未被穿过时挂着；触发后按市价或限价腿成交。
+  追踪止损按极值回撤触发，回撤判定用收盘价，避免同一根宽幅 bar 里「先涨后跌」被
+  当成两次行情。
+- **费用分档**：挂单成交按 maker 基点、吃单/触发按 taker 基点。现货 10/10，
+  USDⓈ-M 与 COIN-M 2/5（与线上 VIP0 同档）。
+- **TIF / post-only**：`GTC` / `IOC` / `FOK` 与 post-only 都按线上语义执行 ——
+  会立即吃单的 post-only 被拒，IOC/FOK 不能立即成交时被拒，不会留在簿子上。
 - **账本按 Executor Session 记，落在 Executor Session 目录**：执行器只持有内存账本，`readState` 交给核心写进
   `strategies/<slug>/sessions/<slug>/checkpoint.json` 的 `state`；重启时核心把 state 交回
   `restoreState`。执行器自己不落任何文件，工作区根没有 `paper/` 目录。
-- **价格/资金费来自湖**：成交用最后一根已安装 bar 的收盘价，限价要等 bar 的
-  high/low 穿过；资金费按湖的 funding 序列逐条入账。没有数据时明确报
-  `history-not-installed` / 不结算，不偷偷读实时行情。
+- **价格/资金费来自湖**：成交用最后一根已安装 bar；资金费按湖的 funding 序列逐条
+  入账。没有数据时明确报 `history-not-installed` / 不结算，不偷偷读实时行情。
+  挂单由核心的 tick 周期（只在 paper 账户上）调 `orderStatus` 收敛，重启时
+  走同一条恢复路径。
 - **现货**：只做多、quote cash、10bps 手续费；没有保证金/杠杆/资金费。
-- **永续**：有符号持仓、`notional / leverage` 保证金检查、taker 5bps 固定档费率
-  (没有挂单队列，成交都是主动吃单)，平仓才把已实现盈亏记进现金。
+- **永续**：有符号持仓、`notional / leverage` 保证金检查，平仓才把已实现盈亏
+  记进现金；反手时新仓保证金不足会整张拒单，不先平旧仓。
 - **资金费**：正费率多头付、空头收，单独累计，不进手续费；拉不到记录时**不推进
   游标**，下次补上；不会编一个固定费率。
-- **现货**：只做多、零费率(与核心旧纸面账口径一致)，没有 `funding`。
+- **账户页取最近一本账**：`snapshot(account)` 不再永远返回「起始现金 + 空仓」；
+  带 Executor Session 的读取仍然只看点名的账本。
 
 核心不知道 `fundingRate`、保证金或费率这些词；它只调用执行器接口。这也是
 「微内核」在交易侧的判据：`dsh-invest` 里出现某个交易所的协议字段就是缺陷。

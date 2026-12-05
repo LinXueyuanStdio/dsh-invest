@@ -1,5 +1,5 @@
 import type {
-  ComposeExecutor, Executor, PendingExecutorEvent, PumpAuthorize, SubscriptionPort,
+  ComposeExecutor, Executor, PendingExecutorEvent, PumpAuthorize, RecoveryOrder, SubscriptionPort,
 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type {
@@ -482,6 +482,47 @@ export function createExecutorSessionHost(
   const OPEN_ORDER = new Set(['intent', 'ack', 'partial']);
 
   /**
+   * 本地已经记过的累计成交额/手续费（按 clientOrderId）。
+   *
+   * 订单投影只有 `filledQty`；成交额与手续费在成交行上。不汇总它们，周期同步
+   * 会把整笔成交额/手续费再写一遍。
+   */
+  function cumulativeFillsOf(snapshot: ReturnType<typeof projectExecutorSession>): Map<string, { notional: number; fee: number }> {
+    const totals = new Map<string, { notional: number; fee: number }>();
+    for (const fill of Object.values(snapshot.fills)) {
+      const clientOrderId = fill.clientOrderId;
+      if (clientOrderId === undefined) continue;
+      const current = totals.get(clientOrderId) ?? { notional: 0, fee: 0 };
+      current.notional += fill.qty * fill.price;
+      current.fee += fill.fee ?? 0;
+      totals.set(clientOrderId, current);
+    }
+    return totals;
+  }
+
+  /** 某个账户还开着的订单 → 恢复/同步所需的增量事实。 */
+  function recoveryOrdersOf(
+    snapshot: ReturnType<typeof projectExecutorSession>,
+    account: ExecutorSessionHeader['accounts'][number],
+  ): readonly RecoveryOrder[] {
+    const totals = cumulativeFillsOf(snapshot);
+    return Object.values(snapshot.orders)
+      .filter((order) => OPEN_ORDER.has(order.status)
+        && order.executorId === account.executorId
+        && order.accountId === account.accountId)
+      .map((order) => ({
+        clientOrderId: order.clientOrderId,
+        ...(order.qty === undefined ? {} : { qty: order.qty }),
+        ...(order.price === undefined ? {} : { price: order.price }),
+        ...(order.filledQty === undefined ? {} : { filledQty: order.filledQty }),
+        ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+        ...(order.side === undefined ? {} : { side: order.side }),
+        ...(totals.has(order.clientOrderId) ? { filledNotional: totals.get(order.clientOrderId)!.notional } : {}),
+        ...(totals.has(order.clientOrderId) ? { feeNotional: totals.get(order.clientOrderId)!.fee } : {}),
+      }));
+  }
+
+  /**
    * attach 之后的恢复：先收口注入，再按 clientOrderId 回查订单。只补事实，不重发单。
    * 失败只 warn：恢复是尽力而为，不能因为一个 agent 不在线就让会话打不开。
    */
@@ -496,18 +537,8 @@ export function createExecutorSessionHost(
     }
     const compose = composes.get(handle.id)?.compose;
     if (compose === undefined) return;
-    const open = Object.values(snapshot.orders).filter((order) => OPEN_ORDER.has(order.status));
     for (const account of handle.header.accounts) {
-      const orders = open
-        .filter((order) => order.executorId === account.executorId && order.accountId === account.accountId)
-        .map((order) => ({
-          clientOrderId: order.clientOrderId,
-          ...(order.qty === undefined ? {} : { qty: order.qty }),
-          ...(order.price === undefined ? {} : { price: order.price }),
-          ...(order.filledQty === undefined ? {} : { filledQty: order.filledQty }),
-          ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
-          ...(order.side === undefined ? {} : { side: order.side }),
-        }));
+      const orders = recoveryOrdersOf(snapshot, account);
       if (orders.length === 0) continue;
       const executor = compose.executorOf({
         kind: 'executor', executorId: account.executorId, accountId: account.accountId,
@@ -569,9 +600,40 @@ export function createExecutorSessionHost(
     handle: ExecutorSessionHandle,
     input: { readonly at: number; readonly tickSeq: number; readonly bars: readonly BarAggregate[] },
   ): Promise<void> {
+    let events: readonly ExecutorEvent[] | undefined;
+    /*
+     * paper 的挂单只能靠这里收敛：执行器没有自己的时钟，核心也不在别的路径上查
+     * 订单状态。只在 paper 账户上做 —— live/testnet 的 `orderStatus` 是一次真实
+     * 网络请求，每个 tick 轮询会把交易所限速打穿。空 tick 也要跑：没有新 bar
+     * 不等于没有需要收口的挂单。
+     */
+    const compose = composes.get(handle.id)?.compose;
+    const paperAccounts = handle.header.accounts.filter((account) => account.mode === 'paper');
+    if (compose !== undefined && paperAccounts.length > 0) {
+      const loaded: ExecutorEvent[] = [];
+      for await (const event of handle.events()) loaded.push(event);
+      events = loaded;
+      const snapshot = projectExecutorSession(loaded);
+      for (const account of paperAccounts) {
+        const orders = recoveryOrdersOf(snapshot, account);
+        if (orders.length === 0) continue;
+        const executor = compose.executorOf({
+          kind: 'executor', executorId: account.executorId, accountId: account.accountId,
+        });
+        if (executor?.syncOrders === undefined) continue;
+        try {
+          await executor.syncOrders({ orders });
+        } catch (error) {
+          warn(`[dsh-invest] paper order sync failed for ${handle.id}:${describeError(error)}`);
+        }
+      }
+    }
     if (input.bars.length === 0) return;
-    const events: ExecutorEvent[] = [];
-    for await (const event of handle.events()) events.push(event);
+    if (events === undefined) {
+      const loaded: ExecutorEvent[] = [];
+      for await (const event of handle.events()) loaded.push(event);
+      events = loaded;
+    }
     const states = foldTriggers(events).values();
     let previous = watchCloses.get(handle.id);
     if (previous === undefined) {

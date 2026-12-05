@@ -121,6 +121,10 @@ export interface RecoveryOrder {
   readonly filledQty?: number;
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
+  /** 本地账本里已经记过的累计成交额；同步只写差额。 */
+  readonly filledNotional?: number;
+  /** 本地账本里已经记过的累计手续费；同步只写差额。 */
+  readonly feeNotional?: number;
 }
 
 export interface Executor {
@@ -138,6 +142,13 @@ export interface Executor {
   drain?(): Promise<void>;
   /** 恢复：按 clientOrderId 回查交易所并补 ack/fill/unknown；绝不重新下单。 */
   recover?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
+  /**
+   * 周期性同步挂单：只补**增量**成交与终态，未变化的挂单不刷事件。
+   *
+   * 与 {@link recover} 的区别是「不确定这张单还在」：查不到就什么都不写，
+   * 让恢复/对账去处理。
+   */
+  syncOrders?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
   close(): Promise<void>;
 }
 
