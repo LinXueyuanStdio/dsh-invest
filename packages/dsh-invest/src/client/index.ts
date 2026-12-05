@@ -52,6 +52,7 @@ import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { InvestToastHost } from './components/toast-host.tsx';
 import { showDetailToast } from './notifications.ts';
+import { resolveSymbolListing } from './symbol-catalog.ts';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
@@ -506,6 +507,14 @@ export function apply(ctx: ClientCtx): void {
   const invest = createInvestWorkbenchService({
     warn: (message) => { log.warn(`${message}`); },
     instrumentDetail,
+    /*
+     * 排行行只给「代码/币种符号」时，由目录回答它落在哪个场上 —— 首页/行情不再
+     * 按代码段或 `USDT` 后缀拼一个别的 venue 的 id。解析不到就提示未覆盖。
+     */
+    resolveInstrument: (symbol) => resolveSymbolListing(symbol),
+    onResolveInstrumentFailed: (symbol) => {
+      showDetailToast(translateWith(localeSource, NAMESPACE, 'detail.resolveFailed', { symbol }), 'error');
+    },
     data,
     /*
      * 报价订阅面：端口要等 `connection` 服务到位才装得上，所以每次订阅时再解析

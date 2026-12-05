@@ -22,7 +22,7 @@ describe('首页内置榜的行点击', () => {
     expect(entry.instrumentOf?.({ ticker: '60051', name: '坏行' })).toBeUndefined();
   });
 
-  it('加密三张榜都映射到 Binance USDT 对,计价币不点', () => {
+  it('加密三张榜都给裸符号（交易对由核心按目录解析）,计价币不点', () => {
     for (const id of [
       'dsh-invest-home:crypto-market-cap',
       'dsh-invest-home:crypto-gainers',
@@ -30,7 +30,7 @@ describe('首页内置榜的行点击', () => {
     ]) {
       const entry = entryOf(id);
       expect(entry.instrumentOf?.({ id: 'bitcoin', symbol: 'btc', name: 'Bitcoin' }))
-        .toEqual({ id: 'binance:BTCUSDT', name: 'Bitcoin' });
+        .toEqual({ id: 'BTC', name: 'Bitcoin' });
       expect(entry.instrumentOf?.({ id: 'tether', symbol: 'usdt', name: 'Tether' })).toBeUndefined();
     }
   });
