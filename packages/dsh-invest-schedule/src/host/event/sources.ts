@@ -142,7 +142,7 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
         for (const section of ['announcements', 'news'] as const) {
           const result = await service.detail(
             section,
-            { ...ref, locale: 'zh', limit: 20 },
+            { ...ref, locale: spec.locale ?? 'zh', limit: 20 },
             { ...(workspace === undefined ? {} : { workspace }), signal },
           );
           if (!result.ok) {

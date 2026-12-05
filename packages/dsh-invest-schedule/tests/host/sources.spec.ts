@@ -33,6 +33,27 @@ function spec(overrides: Partial<EventWatchSpec> = {}): EventWatchSpec {
 }
 
 describe('内置事件源', () => {
+  it('detail 源按 spec.locale 取数', async () => {
+    const seen: Array<string | undefined> = [];
+    const reads: InvestReadsService = {
+      async dataset() { return { ok: true, data: { rows: [] } }; },
+      async detail(_section, query) {
+        seen.push(query.locale);
+        return { ok: true, data: { items: [] } };
+      },
+      hasDataset: () => false,
+      hasDetail: () => true,
+    };
+    const sources = builtinEventSources(() => reads);
+    const detail = sources.find((source) => source.id === 'dsh-invest:detail');
+    await detail!.search({
+      spec: spec({ locale: 'en' }),
+      since: '2026-11-01T00:00:00.000Z',
+      signal: new AbortController().signal,
+    });
+    expect(seen).toEqual(['en', 'en']);
+  });
+
   it('巨潮全文检索只保留 subjects 里的代码', async () => {
     const sources = builtinEventSources(() => readsOf({
       'cninfo:announcement-search': {
