@@ -126,6 +126,12 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     const parsed = parseInstrument(text);
     return parsed === undefined || parsed.venue !== 'polymarket' ? text : parsed.symbol;
   }
+  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  function tickerOfIntent(intent: OrderIntent): string {
+    const ref = intent.instrument;
+    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : tickerOf(intent.instrumentId);
+  }
+
   const books = new Map<string, ExecutorSessionBook>();
 
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
@@ -135,7 +141,7 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
         venue: options.venue,
         marketType: options.market,
         exchange: 'polymarket',
-        ticker: tickerOf(intent.instrumentId),
+        ticker: tickerOfIntent(intent),
       });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {

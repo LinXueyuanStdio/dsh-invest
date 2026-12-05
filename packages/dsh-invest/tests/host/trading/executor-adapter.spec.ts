@@ -98,6 +98,37 @@ test('synthesizes one stable catalog and only invents cancel when the executor s
   expect(withCancel.actions().map((action) => action.name)).toEqual(['order.place', 'order.cancel']);
 });
 
+test('交给执行器的意图带结构化标的：venue/ticker 分开，不靠下游拆串', async () => {
+  const seen: Array<{ instrumentId: string; instrument?: { venue: string; ticker: string; market?: string } }> = [];
+  const place = async (intent: { instrumentId: string; instrument?: { venue: string; ticker: string; market?: string } }) => {
+    seen.push({ instrumentId: intent.instrumentId, ...(intent.instrument === undefined ? {} : { instrument: intent.instrument }) });
+    return { orderId: 'o-1' };
+  };
+  const executor = adapt(legacy({ place: place as never }));
+  const base = { side: 'buy', type: 'limit', qty: '1', price: '1' } as const;
+
+  // 裸 ticker：venue 取执行器自己的。
+  const withId = (actionId: string, instrument: string) => ({
+    actionId, name: 'order.place', actor: 'human' as const, admission: 'next-step' as const, target: TARGET,
+    args: { instrument, ...base },
+  });
+  await executor.submit(withId('a1', 'BTCUSDT'));
+  // 显式写完 identity：拆出来的 venue/ticker 与裸 ticker 一致。
+  await executor.submit(withId('a2', 'BINANCE:BTCUSDT'));
+  // 行情面的市场键前缀：还原成 market 轴，不当作 venue。
+  await executor.submit(withId('a3', 'linear-usdt:BTCUSDT'));
+
+  await executor.pumpOne();
+  await executor.pumpOne();
+  await executor.pumpOne();
+
+  expect(seen).toEqual([
+    { instrumentId: 'BTCUSDT', instrument: { venue: 'binance', ticker: 'BTCUSDT' } },
+    { instrumentId: 'BINANCE:BTCUSDT', instrument: { venue: 'binance', ticker: 'BTCUSDT' } },
+    { instrumentId: 'linear-usdt:BTCUSDT', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' } },
+  ]);
+});
+
 test('queues a submit without placing and executes only on pumpOne', async () => {
   const place = vi.fn(async () => ({ orderId: 'o-1' }));
   const executor = adapt(legacy({ place }));

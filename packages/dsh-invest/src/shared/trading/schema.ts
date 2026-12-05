@@ -10,6 +10,7 @@ import {
   type AccountState,
   type ExecutionMode,
   type OrderEntryType,
+  type OrderInstrumentRef,
   type OrderIntent,
   type Strategy,
   type RiskLimits,
@@ -354,6 +355,22 @@ export function parseExecutorSession(raw: unknown): Parsed<ExecutorSession> {
   };
 }
 
+
+/**
+ * 订单标的的结构化身份：venue/ticker 都非空才收，market 可选。
+ * @param raw - 事件里的 `instrument` 字段。
+ * @returns 规整后的身份；形状不对时 undefined（按旧事件处理）。
+ */
+function orderInstrumentOf(raw: unknown): OrderInstrumentRef | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const row = raw as Record<string, unknown>;
+  const venue = text(row['venue']);
+  const ticker = text(row['ticker']);
+  if (venue === undefined || ticker === undefined) return undefined;
+  const market = text(row['market']);
+  return { venue, ticker, ...(market === undefined ? {} : { market }) };
+}
+
 /** 规整订单意图。 */
 export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'intent must be an object' };
@@ -362,6 +379,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   const executorSessionId = text(value.executorSessionId);
   const accountId = text(value.accountId);
   const instrumentId = text(value.instrumentId);
+  const instrument = orderInstrumentOf(value.instrument);
   const side: 'buy' | 'sell' | undefined = value.side === 'buy' || value.side === 'sell' ? value.side : undefined;
   const entryType = value.type === undefined
     ? 'limit' as const
@@ -430,6 +448,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     executorSessionId,
     accountId,
     instrumentId,
+    ...(instrument === undefined ? {} : { instrument }),
     side,
     qty,
     basis: text(value.basis) ?? '',

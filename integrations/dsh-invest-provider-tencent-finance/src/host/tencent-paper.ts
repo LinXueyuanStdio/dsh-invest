@@ -184,9 +184,16 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     return parseInstrumentRef(text)?.ticker ?? text;
   }
 
+  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  function tickerOfIntent(intent: OrderIntent): string {
+    const ref = intent.instrument;
+    return ref !== undefined && ref.venue === options.venue.toLowerCase()
+      ? ref.ticker
+      : tickerOf(intent.instrumentId);
+  }
+
   /** 子 venue 只接本交易所的票；主 venue 接全部 A 股/ETF，港股另有 venue。 */
-  function symbolOf(instrumentId: string): string {
-    const ticker = tickerOf(instrumentId);
+  function symbolOf(ticker: string): string {
     if (options.venue === 'tencent.hk') {
       const hk = tencentHkSymbolOf(ticker);
       if (hk === undefined) throw Object.assign(new Error('instrument-venue-mismatch'), { code: 'not-covered' });
@@ -422,7 +429,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     async place(intent, account) {
       const book = bookOf(account, intent.executorSessionId);
       const at = now();
-      const symbol = symbolOf(intent.instrumentId);
+      const symbol = symbolOf(tickerOfIntent(intent));
       const matched = matchOf(intent, await barOf(symbol));
       if ('error' in matched) {
         throw Object.assign(new Error(matched.error), { code: 'rejected' });

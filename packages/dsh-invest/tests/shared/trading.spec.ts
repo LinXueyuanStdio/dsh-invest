@@ -112,6 +112,24 @@ describe('trading contracts', () => {
     expect(parseExecutorSession({ ...base, execution: 'paper' }).ok).toBe(false);
   });
 
+  it('keeps the structured instrument on an intent (and drops a malformed one)', () => {
+    const base = {
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, qty: 0.01, basis: 'sig',
+    };
+    const parsed = parseOrderIntent({
+      ...base,
+      type: 'market',
+      referencePrice: 60_000,
+      instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+    });
+    expect(parsed.ok && parsed.value.instrument).toEqual({ venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' });
+
+    // 形状不对就当旧事件：不带 instrument，而不是把半份身份传下去。
+    const bad = parseOrderIntent({ ...base, type: 'market', referencePrice: 60_000, instrument: { venue: 'binance' } });
+    expect(bad.ok && bad.value.instrument).toBeUndefined();
+  });
+
   it('parses a market intent with a reference price', () => {
     const base = {
       clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
