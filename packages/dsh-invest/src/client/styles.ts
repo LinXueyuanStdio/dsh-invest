@@ -666,6 +666,14 @@ const CSS = `
   height: auto;
 }
 
+/*
+ * 底部横栏是贴边的横向滚动容器，overflow 会把向外扩的焦点环切掉。这里把环画在内侧：
+ * 第一项/最后一项、以及上下缘都不会被栏边裁掉，键盘用户仍能看见焦点。
+ */
+.dsh-invest-app[data-layout="bottom"] .dsh-invest-nav-item:focus-visible {
+  outline-offset: -2px;
+}
+
 /* ---------- 导航按钮的悬停/再次点击浮层（图表快捷切换） ---------- */
 
 /*
