@@ -971,17 +971,20 @@
   .log-event[data-tone="muted"] .log-dot { background: var(--ink-4); }
   .log-text { min-width: 0; overflow-wrap: anywhere; }
 
-  .turn-head { margin: 30px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
-  .turn-head-top { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
-  .turn-index { color: var(--ink-4); font: 600 10px/1.4 var(--mono); }
-  .turn-title { color: var(--ink); font-size: 11.5px; font-weight: 600; }
+  .turn-head { margin: 24px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .turn-toggle { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+  .turn-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 4px; }
+  .turn-meta { display: flex; align-items: baseline; gap: 7px; margin-top: 5px; color: var(--ink-3); font-size: 10px; }
   .turn-time { color: var(--ink-4); font-size: 10px; font-variant-numeric: tabular-nums; }
-  .turn-status { margin-left: auto; font-size: 9.5px; color: var(--ink-3); }
+  .turn-status { margin-left: 0; font-size: 9.5px; color: var(--ink-3); }
   .turn-status[data-tone="ok"] { color: var(--green); }
   .turn-status[data-tone="warn"] { color: var(--amber); }
   .turn-status[data-tone="bad"] { color: var(--rose); }
   .turn-status[data-tone="muted"] { color: var(--ink-4); }
-  .turn-trigger { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 6px; color: var(--ink-3); font-size: 10.5px; }
+  .turn-chev { display: inline-flex; margin-left: auto; color: var(--ink-4); transition: transform .18s ease; }
+  .turn-chev svg { width: 12px; height: 12px; }
+  .turn-toggle[aria-expanded="false"] .turn-chev { transform: rotate(-90deg); }
+  .turn-trigger { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin: 0; color: var(--ink-3); font-size: 10.5px; }
   .trigger-label { padding: 1px 5px; border: 1px solid var(--blue); border-radius: 3px; color: var(--blue); font-size: 8.5px; font-weight: 600; letter-spacing: .04em; }
   .trigger-icon { display: inline-flex; align-items: center; color: var(--blue); }
   .turn-trigger small { color: var(--ink-4); font-size: 9.5px; }
@@ -1008,10 +1011,6 @@
   .policy-copy span { color: var(--ink-3); font-size: 10px; line-height: 1.5; }
   .policy-row time { color: var(--ink-4); font-size: 9.5px; }
 
-  .running-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 12px 0; color: var(--ink-3); font-size: 10.5px; }
-  .run-pulse { width: 7px; height: 7px; margin-left: 10px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue) 45%, transparent); animation: runpulse 1.5s infinite; }
-  .running-row time { color: var(--ink-4); font-size: 9.5px; font-variant-numeric: tabular-nums; }
-  @keyframes runpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue) 45%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 
   .system-wrap { width: 100%; max-width: none; align-self: stretch; margin: 10px 0 0; }
   .system-pill { width: 100%; justify-content: flex-start; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
@@ -1094,27 +1093,14 @@
   .session-start-title { color: var(--ink); font-size: 12.5px; font-weight: 600; }
   .session-start-badge { padding: 1px 5px; border-radius: 3px; background: var(--green-soft); color: var(--green); font-size: 8.5px; font-weight: 600; }
   .session-start-meta { margin-top: 3px; color: var(--ink-3); font-size: 10px; line-height: 1.5; }
-  .running-card { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; margin: 14px 0 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line)); border-radius: 10px; background: var(--surface); }
-  .running-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--blue-soft); color: var(--blue); }
-  .running-icon svg { width: 16px; height: 16px; animation: spin 1.5s linear infinite; }
-  .running-head { display: flex; align-items: baseline; gap: 8px; }
-  .running-title { color: var(--ink); font-size: 12px; font-weight: 600; }
-  .running-time { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font: 600 10px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
-  .running-time svg { width: 11px; height: 11px; }
-  .running-phase { display: flex; align-items: center; gap: 4px; margin-top: 3px; color: var(--ink-3); font-size: 10.5px; }
-  .running-phase svg { width: 11px; height: 11px; flex: none; color: var(--blue); }
-  .running-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
-  .running-badge { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink-3); font-size: 9px; }
-  .running-badge svg { width: 10px; height: 10px; }
-  .running-bar { margin-top: 7px; height: 2px; border-radius: 2px; overflow: hidden; background: var(--line); }
-  .running-bar i { display: block; width: 38%; height: 100%; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--blue), transparent); animation: runbar 1.8s ease-in-out infinite; }
+  .running-line { display: flex; align-items: center; gap: 7px; margin: 10px 0 4px; color: var(--ink-3); font-size: 10.5px; }
+  .running-loader { width: 18px; height: 18px; display: grid; place-items: center; color: var(--blue); }
+  .running-loader svg { width: 14px; height: 14px; animation: spin 1.5s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes runbar { 0% { transform: translateX(-100%); } 100% { transform: translateX(280%); } }
   @container (max-width: 640px) {
-    .day-divider, .session-start, .running-card { margin-left: 30px; }
-    .session-start, .running-card { grid-template-columns: 26px minmax(0, 1fr); gap: 8px; padding: 9px 10px; }
-    .session-start-icon, .running-icon { width: 24px; height: 24px; }
-    .running-time { margin-left: 0; }
+    .day-divider, .session-start { margin-left: 30px; }
+    .session-start { grid-template-columns: 26px minmax(0, 1fr); gap: 8px; padding: 9px 10px; }
+    .session-start-icon { width: 24px; height: 24px; }
   }
 
   @container (max-width: 380px) {
@@ -1228,7 +1214,7 @@
   <section class="agent-panel" role="dialog" aria-modal="true" aria-label="Agent 会话">
     <header class="agent-head">
       <span class="agent-avatar" aria-hidden="true">A</span>
-      <div class="agent-title"><b>Agent 会话</b><p>多市场组合 · 第 3 轮 · 对账差异</p></div>
+      <div class="agent-title"><b>Agent 会话</b><p>多市场组合 · 对账差异</p></div>
       <button class="agent-close" type="button" data-agent-close aria-label="关闭 Agent 会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </header>
     <div class="agent-body" id="agent-body">
@@ -1305,7 +1291,7 @@
 
     <section class="spec-section">
       <h3>会话头与运行中</h3>
-      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一张底部运行卡：loader、已用时间、当前阶段、待办角标和进度条，轮次结束后消失。</p>
+      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一行：loader + 「执行器正在执行」；已用时间放轮次头第二行，不重复阶段、待办或进度。</p>
     </section>
 
     <section class="spec-section">
@@ -1395,7 +1381,7 @@
     <section class="spec-section">
       <h3>一轮的结构</h3>
       <div class="flow">
-        <div class="step"><span class="step-num">1</span><div><b>轮次头 + 触发器</b><span>第几轮、时间、耗时、状态，以及这轮为什么跑：定时 / 价格 / 外部成交 / 手动操作。</span></div></div>
+        <div class="step"><span class="step-num">1</span><div><b>轮次头（可折叠）</b><span>第一行是触发器；第二行是状态、起止时间与用时。不写轮次编号或「第几轮」。</span></div></div>
         <div class="step"><span class="step-num">2</span><div><b>操作事件</b><span>只在你介入时出现：批准、改价、停止、调整风控。结构化字段，不写原话。</span></div></div>
         <div class="step"><span class="step-num">3</span><div><b>执行器决策卡</b><span>第一行是结果句；下一句理由；再下面是订单预览。执行器动作与订单合并成一张卡。</span></div></div>
         <div class="step"><span class="step-num">4</span><div><b>控制卡</b><span>审批在日志里只留引用，动作在 dock 审批 composer；异常与对账差异的控制按钮挂在卡片下面。</span></div></div>
@@ -1611,7 +1597,6 @@
     },
     {
       id: 't3', n: 3, status: 'live', statusLabel: '进行中', start: '10:03', end: null, duration: '进行中',
-      running: { phase: '等待成交回报 · 剩余 0.02 挂单', badges: [['shield', '审批 1'], ['alert', '对账 1']] },
       trigger: { kind: 'operator', label: '手动操作', detail: '改价 BTCUSDT 剩余 0.02', time: '10:03:02' },
       operator: {
         verb: '改价', target: 'BTCUSDT 剩余 0.02', beforeDecision: true, tone: 'info', time: '10:03:02',
@@ -1674,7 +1659,7 @@
     {
       entity: '轮次', count: '5 个状态', note: 'reason 决定 closed/error/aborted/interrupted；错误与中断不折叠。',
       rows: [
-        ['open', 'cycle/start', 'P1', '轮次头 + 运行卡', '全/全/全'],
+        ['open', 'cycle/start', 'P1', '轮次头 + 运行行', '全/全/全'],
         ['closed', 'cycle/end reason=completed', 'P1', '轮次头', '全/服/服'],
         ['error', 'cycle/end reason=error', 'P0', '轮次头 + 异常日志', '全/服/服'],
         ['aborted', 'cycle/end reason=aborted', 'P0', '轮次头', '全/服/服'],
@@ -2169,6 +2154,7 @@
     systemOpen: {},
     followupState: {},
     followupChoice: {},
+    collapsedTurns: {},
     agentNotified: {},
     agentDeclined: {},
     agentElapsed: {},
@@ -2260,19 +2246,26 @@
     </div>`;
   };
 
-  const renderTurnHead = (turn) => {
+  const turnCollapsed = (turn) => {
+    if (state.collapsedTurns[turn.id] !== undefined) return state.collapsedTurns[turn.id];
+    return turn.status === 'done' || turn.status === 'muted';
+  };
+
+  const renderTurnHead = (turn, collapsed) => {
     const live = turn.status === 'live';
     const tone = turn.status === 'error' ? 'bad' : turn.status === 'attention' ? 'warn' : turn.status === 'muted' ? 'muted' : 'ok';
-    const trigger = turn.trigger === undefined ? '' : `<div class="turn-trigger"><span class="trigger-label">触发</span><span class="trigger-icon">${icon({ schedule: 'clock', price: 'trend', operator: 'hand', reconcile: 'link', error: 'alert' }[turn.trigger.kind] ?? 'clock')}</span><span>${esc(turn.trigger.label)}</span>${turn.trigger.detail === undefined ? '' : `<small>${esc(turn.trigger.detail)}</small>`}</div>`;
+    const time = `${esc(turn.start)}${turn.end ? '–' + esc(turn.end) : (live ? '–' : '')}`;
+    const elapsed = live ? `<span data-live-time>${duration(liveElapsed())}</span>` : esc(turn.duration);
+    const trigger = turn.trigger === undefined ? '' : `<span class="turn-trigger"><span class="trigger-label">触发</span><span class="trigger-icon">${icon({ schedule: 'clock', price: 'trend', operator: 'hand', reconcile: 'link', error: 'alert' }[turn.trigger.kind] ?? 'clock')}</span><span>${esc(turn.trigger.label)}</span>${turn.trigger.detail === undefined ? '' : `<small>${esc(turn.trigger.detail)}</small>`}</span>`;
     return `<div class="turn-head" data-turn-sep="${turn.id}" data-status="${turn.status}">
-      <div class="turn-head-top">
-        <span class="turn-index">${String(turn.n).padStart(2, '0')}</span>
-        <span class="turn-title">第 ${turn.n} 轮</span>
-        <span class="turn-time">${esc(turn.start)}${turn.end ? '–' + esc(turn.end) : (live ? '–' : '')} · ${live ? '进行中' : esc(turn.duration)}</span>
-        <span class="turn-status" data-tone="${tone}">${esc(turn.statusLabel)}</span>
-        ${live ? `<span class="live-time" data-live-time>${duration(liveElapsed())}</span>` : ''}
-      </div>
-      ${trigger}
+      <button class="turn-toggle" type="button" data-turn-toggle="${turn.id}" aria-expanded="${!collapsed}">
+        ${trigger}
+        <span class="turn-meta">
+          <span class="turn-status" data-tone="${tone}">${esc(turn.statusLabel)}</span>
+          <span class="turn-time">${time} · 用时 ${elapsed}</span>
+          <span class="turn-chev" aria-hidden="true">${ICONS.chevron}</span>
+        </span>
+      </button>
     </div>`;
   };
 
@@ -2501,36 +2494,21 @@
 
   const renderServices = (turn) => (turn.services || []).map((service) => `<div class="log-event" data-tone="${service.tone || 'ok'}"><span class="log-time">${esc(service.time || '')}</span><span class="log-dot" aria-hidden="true"></span><span class="log-text">${esc(service.text)}</span></div>`).join('');
 
-  const renderRunning = (turn) => {
-    const running = turn.running ?? { phase: '执行器正在执行', badges: [] };
-    const badges = (running.badges ?? []).filter(([, label]) => {
-      if (label.startsWith('审批')) return approvalPending(turn);
-      if (label.startsWith('对账')) return turn.followup === undefined || state.followupChoice[turn.followup.id] === undefined;
-      return true;
-    }).map(([name, label]) => `<span class="running-badge">${icon(name)}${esc(label)}</span>`).join('');
-    return `<div class="running-card">
-      <span class="running-icon" aria-hidden="true">${icon('loader')}</span>
-      <div class="running-main">
-        <div class="running-head"><span class="running-title">执行器正在执行</span><span class="running-time">${icon('clock')}<span data-run-time>${duration(liveElapsed())}</span></span></div>
-        <div class="running-phase">${icon('trend')}<span>${esc(running.phase)}</span></div>
-        ${badges === '' ? '' : `<div class="running-badges">${badges}</div>`}
-        <div class="running-bar" aria-hidden="true"><i></i></div>
-      </div>
-    </div>`;
-  };
+  const renderRunning = () => `<div class="running-line"><span class="running-loader" aria-hidden="true">${icon('loader')}</span><span>执行器正在执行</span></div>`;
 
   const renderTurn = (turn) => {
     const live = turn.status === 'live';
+    const collapsed = turnCollapsed(turn);
     const ops = turn.operator === undefined ? [] : (Array.isArray(turn.operator) ? turn.operator : [turn.operator]);
-    return `${renderTurnHead(turn)}
-      ${ops.filter((op) => op.beforeDecision === true).map(renderOperator).join('')}
+    const body = `${ops.filter((op) => op.beforeDecision === true).map(renderOperator).join('')}
       ${renderDecision(turn)}
       ${renderApproval(turn)}
       ${renderException(turn)}
       ${renderServices(turn)}
       ${ops.filter((op) => op.beforeDecision !== true).map(renderOperator).join('')}
-      ${renderSystem(turn)}
-      ${live ? renderRunning(turn) : ''}`;
+      ${renderSystem(turn)}`;
+    return `${renderTurnHead(turn, collapsed)}
+      ${collapsed ? (live ? renderRunning() : '') : `<div class="turn-body" data-turn-body="${turn.id}">${body}${live ? renderRunning() : ''}</div>`}`;
   };
 
   const worstPriority = (priority) => priority.includes('P0') ? 'P0'
@@ -2919,6 +2897,15 @@
   document.getElementById('stream').addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const turnToggle = target.closest('[data-turn-toggle]');
+    if (turnToggle instanceof HTMLElement) {
+      const turn = turnById(turnToggle.dataset.turnToggle);
+      if (turn !== undefined) {
+        state.collapsedTurns[turn.id] = !turnCollapsed(turn);
+        render();
+      }
+      return;
+    }
     const followupTakeover = target.closest('[data-followup-takeover]');
     if (followupTakeover instanceof HTMLElement) {
       const id = followupTakeover.dataset.followupTakeover;
@@ -3086,7 +3073,6 @@
   setInterval(() => {
     const live = document.querySelector('[data-live-time]');
     if (live instanceof HTMLElement) live.textContent = duration(liveElapsed());
-    for (const run of document.querySelectorAll('[data-run-time]')) run.textContent = duration(liveElapsed());
     updateCountdown();
   }, 1000);
 
