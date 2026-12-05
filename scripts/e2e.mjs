@@ -269,6 +269,8 @@ function startDsh({ home, workspace, pnpmDir }) {
       HOME: home,
       DSH_HOME: home,
       DSH_INVEST_WORKSPACE: workspace,
+      // 一拍 5 分钟太长：e2e 的每条用例都在等下一拍结算。
+      DSH_INVEST_LAKE_TICK_MS: process.env['DSH_INVEST_LAKE_TICK_MS'] ?? '3000',
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     },
     stdio: ['ignore', 'pipe', 'pipe'],

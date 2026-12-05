@@ -46,7 +46,14 @@ import type { MarketMeta, VenueDriver } from './venues/types.ts';
 /** 没有注入诊断出口时的后备(console)。 */
 const fallbackLog = createLogger(undefined, 'dsh-invest/lake');
 
+/**
+ * 默认一拍 5 分钟。e2e/开发可以用 `DSH_INVEST_LAKE_TICK_MS` 缩短；生产不改。
+ */
 const TICK_MS = 300_000;
+function tickIntervalMs(): number {
+  const raw = Number(process.env.DSH_INVEST_LAKE_TICK_MS);
+  return Number.isFinite(raw) && raw >= 250 ? Math.trunc(raw) : TICK_MS;
+}
 const SWEEP_MS = 300_000;
 const BUDGET_MS = 3_600_000;
 /** `rank` 排序时同时在飞的 `volumeOf` 上限（全市场目录有五千多条）。 */
@@ -545,11 +552,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         }
         if (closed) return;
         startedAt = now();
+        const tickMs = tickIntervalMs();
         const tick = setInterval(() => {
           // 只读实例不能写：调度器会写 tail/attempt/completion。
           if (lock === undefined) return;
           void runTick();
-        }, TICK_MS);
+        }, tickMs);
         const sweep = setInterval(() => {
           if (readOnly) return;
           void sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now }).catch((error: unknown) => warn(`[lake] 压实失败: ${String(error)}`));
@@ -612,7 +620,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     status: () => ({ state: 'idle' as const, readOnly: lock === undefined }),
     schedule() {
       const anchor = lastTickAt ?? startedAt;
-      const nextAt = anchor === undefined || lock === undefined ? undefined : anchor + TICK_MS;
+      const nextAt = anchor === undefined || lock === undefined ? undefined : anchor + tickIntervalMs();
       return {
         started: startedAt !== undefined,
         readOnly: lock === undefined,
