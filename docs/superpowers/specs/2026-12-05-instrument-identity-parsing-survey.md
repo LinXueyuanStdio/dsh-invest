@@ -350,3 +350,95 @@ grep -rn "parseInstrumentRef\|splitTickerMarket\|marketOfKey\|parseExecutorId" \
 | 首页跨源映射 | 点开时按目录解析，解析不到提示未覆盖 |
 | 湖的 `parseSeriesId` 兜底 | 按裁定保留（读时迁移，`backfillSeriesIdentity` 回填后自然失效） |
 | `ChartInstrument.base/quote` | 不加：改为目录行带 base/quote 到展示层（见上） |
+
+---
+
+## 第七轮复扫（2026-12-05 晚）：收尾声明不成立
+
+上面「全部收敛」的结论按**文档**读是完整的，按**代码**读不成立。本轮在 `b97ea4ce1`
+上用 grep + 逐文件读复核了 `packages/*/src`、`packages/client`、`integrations/*/src`，
+未跑测试、未改代码。结论：
+
+1. **坏味道仍在**，而且不再是「零散几处」，而是集中在几条**结构被压回字符串的链路**上。
+2. **门禁有洞**：`tests/build/provider-identity-parsing.spec.ts` 只扫 `.ts`、只认
+   `instrumentId|instrument` 两个变量名、不扫核心；它绿不代表规则成立。
+3. **最贵的不是解析函数，是「上游有字段、边界丢字段」**：几个公共入口把
+   `venue`/`ticker`/`market` 丢掉后，下游只能拆串。
+
+### A. 结构在边界被丢弃（P0）
+
+| # | 位置 | 事实 | 后果 |
+|---|---|---|---|
+| 1 | `packages/dsh-invest/src/client/instrument/global.ts:38-48` | `targetOf()` 只复制 `instrumentId/assetClass/market/provider/name/code`，**不复制 `venue`/`ticker`**；且没有 `instrumentId` 直接返回 undefined | 调用方明明传了 `{venue,ticker}`，`instrumentDetail.open()` 仍报 `bad-args`；下游 `detailIdentityOf` 退化成拆串 |
+| 2 | `packages/dsh-invest-market/src/client/pages/market-instrument-page.tsx:30-42`、`:56-61` | 页参数类型只有 `instrumentId`，`detail.create` 也只传 `instrumentId`；而核心 `invest/service.ts:442-450` 是**带着** `venue/ticker/market` 压页的 | 结构化字段在页面入口被 TypeScript 类型「合法地」丢掉，行情页 8 个详情 tab 因此全部重拆（见 A #4） |
+| 3 | `packages/dsh-invest-home/src/client/discover/search.ts:216-230` | 目录行的 `venue/ticker/market` 读出来后，`market` 被塞进 React key 的 `@` 后缀，`instrumentId` 仍是 `${venue}:${ticker}`；`open()` 只传串 | 同一份结构化行被拆成「串 + 私有后缀」两种表示 |
+| 4 | `packages/dsh-invest-asset/src/client/model.ts:327-340` | `quoteRowsOf()` 手里有 `position.ticker`，却只发 `{ id, venue, market }`，注释写「只给结构字段」 | 宿主 `quoteRowOf` 只能从 `id` 再拆一次；`ticker` 字段白拿不用 |
+| 5 | `packages/dsh-invest/src/client/instrument/market.ts:50-60` 与 `components/instrument-detail-chart.tsx:242` | 有 `venue` 与 `ticker`，却拼 `` `${venue}:${ticker}` `` 交给 `loadDetailBars(symbol)` | `loadDetailBars` 里的 `parseDetailSymbol` 是纯往返；四段 id 还会再丢一次市场段 |
+| 6 | `packages/dsh-invest/src/client/instrument/builtin/chart.tsx:31-37` | `ctx.target.venue` 就在手，换标的时仍 `ctx.target.instrumentId.indexOf(':')` 取 venue | `InstrumentDetailTarget.venue`（`instrument/types.ts:30-37`）形同虚设 |
+| 7 | `packages/dsh-invest/src/client/components/instrument-detail-chart.tsx:763`、`:827` | 同一文件先按 `target?.venue ?? parsed.venue` 算过 `venue`，`:827` 的周期 effect 里又 `parseDetailSymbol(symbol)` | 同一次渲染拆两遍；`target.venue` 在 effect 里被绕过 |
+
+### B. 同一份语法仍有多套实现（P1）
+
+| # | 位置 | 代码 | 说明 |
+|---|---|---|---|
+| 8 | `packages/dsh-invest-market/src/client/instrument-link.ts:122-144`、`:231-254`、`:296-310` | `text.indexOf(':')` 拆 venue/ticker；`:245` 还 `ticker.replace(/^stock:/i,'')` | 5 个 helper 都吃 `instrumentId: string`；调用方 `registry.ts:39/47/55/63/71/79/140` 与各 tab body 手里都是 `ctx.target`（带 `venue/ticker`） |
+| 9 | `packages/dsh-invest-market/src/client/detail-tabs/*` | 同一次渲染里 `when()` 与正文各拆一次 | 包内已有正例：`etfHoldingsOf(ctx.target)`、`aShareParamsOf(ctx.target)`（`:87`、`:108`），没有推广 |
+| 10 | `packages/dsh-invest/src/client/components/symbol-search-panel.tsx:445-474` | `entry.ticker` 后缀（`.HK`/`.SS`）、6 位码、venue 白名单（`tencent/eastmoney/sse/...`）一起推资产类别 | 核心认识具体 provider id；`sourceAssetClass` 已是结构字段，却用 `includes()` 子串匹配 |
+| 11 | `packages/dsh-invest/src/client/instrument/book-body.tsx:108-135` | `bookMarketOf` 用 `binance`/`infoway.crypto`/`ccxt.` 白名单判加密；`pairUnitsOf` 用 `/` 与 `QUOTE_SUFFIXES` 拆 base/quote | 核心里的交易所名单，违反微内核判据；`target.assetClass` 已有，缺的只是 base/quote |
+| 12 | `packages/dsh-invest/src/client/chart/order-chart-model.ts:93-119` | `orderChartSymbol()` 拼 `venue:market:instrument`，`orderChartProviderKey()` 再 `indexOf(':')` 拆首段 | 同一个 `subject` 里 `venue`/`pluginId` 都是现成字段 |
+| 13 | `packages/dsh-invest/src/client/chart/prediction.ts:29-32` 与 `prediction-view.ts:44-49` | 一个取**首**冒号做 venue，一个取**末**冒号做 ticker | 两套约定；`lastIndexOf` 遇到 `BINANCE:linear-usdt:BTC/USDT:USDT` 会得到 `USDT` |
+| 14 | `packages/dsh-invest/src/client/chart/candle-overlay.ts:119-146`、`:555-558`、`:674` | `overlayInstrumentKey`/`venueOf`/`row.symbol.split(':')[0]` 三处 | Vela 只存字符串，属边界；但同一文件已有结构化的 `overlayKeyOf(candidate)`，两套并存 |
+| 15 | `packages/dsh-invest/src/client/chart/vela-controller.ts:728-736` | `noteSymbolFacts` 用首冒号取 venue，`instrument.venue` 就是同一值 | 已知残留（Vela 要原样大小写）；把原样 venue 一并传进来即可消掉 |
+| 16 | `packages/dsh-invest/src/client/detail-model.ts:38-45` | `parseDetailSymbol` 仍是公共 fallback | 函数注释自己写着「四段 id 读不出真正的 ticker」；它存在的前提就是上游丢字段 |
+| 17 | `packages/dsh-invest/src/client/components/chart-page.tsx:691` | `activeInstrumentId.indexOf(':')` 校验后再 `setSymbol` | `InvestSnapshot.activeInstrumentId` 只有 `SymbolKey`，没有 `venue/ticker`（契约缺口）；`workbench` 的窗口模型同样只有 `instrumentId` |
+| 18 | `packages/dsh-invest/src/client/chart/extensions.ts:388-396`；`dsh-invest-watchlist/src/client/symbol.ts:15-19` | 两处按首冒号拆 provider/ticker 再拼 | 自选文档已带 `provider/ticker/market`；`addWatchlistSymbols` 的入参是 `readonly string[]`，把结构压掉了 |
+| 19 | `dsh-invest-watchlist/src/client/grouping.ts:47-78`、`:90-97`；`actions.ts:90-91`；`query.ts:127-134`；`components/watchlist-surface.tsx:1528` | venue/ticker 兜底拆串、`/^(linear\|inverse\|...)-/` 二次实现 `marketOfKey`、`USDT` 后缀去计价币、`lastIndexOf` 取代码、venue 塞进 `market` | 多数是旧文档兜底，但 `watchlist-surface.tsx:1528` 是**导入后立刻拆回** `tradingview.ts:191` 刚拼的 id（纯往返） |
+| 20 | `packages/client/dsh-invest-executor-ticket/src/Ticket.tsx:128-131`、`:155-166`；`OrderBook.tsx:47-50` | `symbol.replace(/^(?:[a-z][a-z0-9-]*(?::\|\.))+/, '')` 与后缀表猜 base/quote | 与核心 `identity.ts:30` 漂移：`VENUE_ID` 允许 `_`，这条正则不允许；`TicketModel` 没有 venue/ticker/base/quote |
+| 21 | `dsh-invest-home/src/client/instrument-link.ts:20-25`；`rankings/builtin.ts:53-55` | `aShareInstrumentOf` 把 `market` + `code` 拼成 `tencent:sh600519` | 行上 `ticker`/`market` 是分开的，交给 `openInstrument(instrumentId)` 又变成串 |
+| 22 | `dsh-invest-market/src/client/tabs/crypto-tab.tsx:70`；`quote-tab.tsx:68`、`:94` | 写死 `binance:${symbol}USDT`、`sina:hk:<id>` | 与第五轮「只返回裸符号、由核心按目录解析」的裁定相反；`sina` 的 `hk`/`us` 是 dataset id，不是 `marketKey` |
+
+### C. Provider 侧（P2）
+
+| # | 位置 | 说明 |
+|---|---|---|
+| 23 | `integrations/dsh-invest-provider-binance/src/shared/market.ts:93-115`、`:199-237` | `splitTicker`/`withoutVenue` 是 `splitTickerMarket`/`parseInstrument` 的第二套；`marketOfTicker`/`marketOfSeries` 又让 ticker 上的市场键压过 `family`/`contract`；`:82` 的 `tickerOf` 与 `host/intent-instrument.ts:47` 拼了再拆 |
+| 24 | `integrations/dsh-invest-provider-ccxt/src/shared/manifest.ts:108`；`host/lake.ts:87-99`、`:243` | `market.split('-')` 反解析市场键（`marketOfKey` 现成）；湖写盘手拼 `venue:marketType:symbol` |
+| 25 | `integrations/dsh-invest-provider-eastmoney/src/host/datasets.ts:4592-4604`、`:583-596`；`shared/descriptor.ts:101-123`；`shared/trends.ts:74-88`；`host/detail.ts:81-85` | venue/assetClass/market 由 6 位号段、`sh/sz` 前缀、venue 后缀推；`venueDeclOf(...).market` 与 `marketType` 就在旁边 |
+| 26 | `integrations/dsh-invest-provider-coindesk/src/host/symbol.ts:54-59`、`:363-384`；`theblock/src/host/symbol.ts:171`、`:283-305` | `stripVenuePrefix` 自写 `VENUE_ID` 正则；`isCryptoVenue` 用 venue 白名单推 assetClass；`cryptoPlaneOf` 用 ticker 形状推 family |
+| 27 | `integrations/dsh-invest-provider-futu/src/host/venue.ts:17-20`、`:43` | venue 已唯一决定市场，仍从 `700.HK` 后缀取时区 |
+| 28 | `integrations/dsh-invest-provider-viben/src/client/cards/today.tsx:48-56` | 在资讯源里复制了东财的号段映射并手拼 `eastmoney.*` id |
+| 29 | `integrations/dsh-invest-provider-tencent-finance/src/host/tencent-paper.ts:196-206` | `options.venue.slice('tencent.'.length)` 再和 ticker 前缀比 |
+| 30 | 八份 `*SymbolOf`：`tiingo/polygon/alpaca/twelvedata/finnhub/yahoo/longbridge/futu` 各 `indexOf(':')` | 同一份「剥 `VENUE:`」复制八次；都只丢不猜，但语法一改要改八处 |
+
+### 门禁为什么没拦住
+
+`packages/dsh-invest/tests/build/provider-identity-parsing.spec.ts`：
+
+- `:50` 只 yield `path.endsWith('.ts')`，**`.tsx` 全部漏扫**。因此
+  `watchlist-surface.tsx:1528`、`dynamic-group-dialog.tsx:135` 这两处
+  `instrumentId.indexOf(':')` 能被 `:31` 的正则命中却永远不会被扫到。
+- `:31` 只认变量名 `instrumentId|instrument`；`symbol/ticker/code/raw/text/id` 一律放过，
+  B/C 两类的绝大多数因此不在判据内。
+- 只扫 `integrations/` 与 `packages/dsh-invest-*`，**不扫核心** `packages/dsh-invest`，
+  所以 `global.ts` / `book-body.tsx` / `symbol-search-panel.tsx` 这些最该守的地方是盲区。
+
+### 仍然缺字段的契约（修这里比修调用点小）
+
+| 缺的字段 | 位置 | 被逼出来的解析 |
+|---|---|---|
+| `DetailTarget` 只有 `venue + symbol`（无 `assetClass`/`family`/`market`） | `shared/invest/manifest.ts:389-394` | `coindesk`/`theblock` 的 `isCryptoVenue`、`cryptoPlaneOf`；`binance` 的 `marketOfTicker` |
+| `MarketInstrumentPageParams` / `OpenInstrumentTarget` 只有串 | `market/src/client/pages/market-instrument-page.tsx:30-42`、`market/src/client/types.ts:65-75` | A #2、#4，以及全仓 20+ 处 `openInstrument({ instrumentId: … })` |
+| `instrumentDetail.open()` 接受结构却在 `targetOf` 丢掉 | `client/instrument/global.ts:38-48` | A #1，下游全部 fallback |
+| 订阅帧 `SeriesKey` 的 `family` 只到 venue 级，市场轴留在 ticker 前缀 | `shared/invest/stream.ts:37-60`；`host/invest/hub/index.ts:175` | Hub 与 `binance.marketOfSeries` 都必须嗅探前缀 |
+| `ChartDocument.symbol` 是派生串 | `shared/document.ts:81-99`；`host/document/shape.ts:381` | 文档每次读回都要 `symbolOfInstrument` 再在某些路径拆 |
+
+### 建议顺序（本轮不改代码）
+
+1. 先补 A #1/#2 的字段透传（`targetOf` 复制 `venue/ticker`；页参数与
+   `OpenInstrumentTarget` 加 `venue/ticker/market`），再删 `detail-model.parseDetailSymbol`
+   的调用点。这一步收益最大，因为它一次性消掉行情页 8 个 tab 的重复解析。
+2. A #4：`quoteRowsOf` 直接发 `position.ticker`（宿主已经支持）。
+3. A #5：`loadDetailBars` 改吃 `{ venue, ticker, market }`。
+4. 门禁补 `.tsx`、扩大变量名、加核心白名单；先让它对现有代码**红**，再逐条修。
+5. 最后才动 provider（binance/eastmoney/coindesk/theblock）；它们的 B/C 多数是
+   上游契约缺字段的症状，先补字段能少改一半。
