@@ -1,9 +1,11 @@
 /**
  * 图表里的执行器下单面板。
  *
- * 图表只认识 ticker；这里按 ticker 的 provider/市场找到对应 executor，确保有一条
- * JSONL 执行会话，然后把 `buildDockViews` 解析出的 provider ticket 画出来。提交走
- * `order.place` 的 ActionCall，和 Executor Session 页面是同一条路。
+ * 入参是图表文档里的**结构化**标的（venue + 市场键 + ticker），不是一串需要再拆的
+ * ticker：现货与 USDⓈ-M 同名，按字符串判市场会把单子送进错账户。这里按 venue 与
+ * 市场键找到 executor，确保有一条 JSONL 执行会话，再把 `buildDockViews` 解析出的
+ * provider ticket 画出来。提交走 `order.place` 的 ActionCall，和 Executor Session
+ * 页面是同一条路。
  *
  * ticket 下面不再另画一套下单按钮：executor 的票据已经带提交按钮。底部改成
  * Executor Session dock 同款横向账户条，切换账户等于换一条执行会话。
@@ -30,7 +32,9 @@ import {
 } from 'dsh-invest-executor-session-ui';
 import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
 import type { TradingApi } from '../trading-api.ts';
-import { instrumentOfSymbol, executorMarketOf, matchingExecutors, marketHintOfSymbol, marketKeyOfSymbol, type ExecutorMatch } from './executor-match.ts';
+import { executorMarketOf, matchingExecutors, type ExecutorMatch } from './executor-match.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
+import { marketOfKey } from '../../shared/invest/identity.ts';
 import { createBookFeed } from '../executor-depth.ts';
 import { sharedMarketStream } from './market-stream.ts';
 
@@ -65,19 +69,21 @@ function venueOf(match: ExecutorMatch): string {
  *
  * `matchingExecutors` 的市场维度只排序不硬过滤（provider 可能只有一个执行器，
  * 硬过滤会让面板空着），但账户条是可点的：把反向合约混进现货图，用户点中就
- * 会拿错市场下单。先按 ticker 的市场键精确收窄，再退到现货/衍生品同族；
+ * 会拿错市场下单。先按图表声明的市场键精确收窄，再退到现货/衍生品同族；
  * 两者都匹配不到时保留原清单（旧行为）。
+ *
+ * 图表没有市场轴（单市场 venue）时不收窄 —— 那时没有「同一市场」可比，
+ * 按形状猜一个反而会把对的那个账户藏起来。
  */
-function matchesForChart(candidates: readonly ExecutorMatch[], symbol: string): readonly ExecutorMatch[] {
-  if (candidates.length === 0) return candidates;
-  const key = marketKeyOfSymbol(symbol);
-  if (key !== undefined) {
-    const exact = candidates.filter((entry) => entry.executor.marketType === key);
-    if (exact.length > 0) return exact;
-  }
-  const hint = marketHintOfSymbol(symbol);
-  const family = candidates.filter((entry) => executorMarketOf(entry.executor) === hint);
-  return family.length > 0 ? family : candidates;
+function matchesForChart(candidates: readonly ExecutorMatch[], market: string | undefined): readonly ExecutorMatch[] {
+  if (candidates.length === 0 || market === undefined || market.trim() === '') return candidates;
+  const exact = candidates.filter((entry) => entry.executor.marketType === market);
+  if (exact.length > 0) return exact;
+  const family = marketOfKey(market)?.family;
+  if (family === undefined) return candidates;
+  const hint = family === 'perp' || family === 'future' || family === 'option' ? 'perp' : 'spot';
+  const same = candidates.filter((entry) => executorMarketOf(entry.executor) === hint);
+  return same.length > 0 ? same : candidates;
 }
 
 function readStored(key: string): string | undefined {
@@ -154,7 +160,8 @@ export interface ChartExecutorTicketProps {
   readonly text: (zh: string, en: string) => string;
   readonly api: TradingApi;
   readonly locale: 'zh' | 'en';
-  readonly symbol: string;
+  /** 图表标的的结构化身份；面板只按它匹配执行器与填默认标的。 */
+  readonly instrument: ChartInstrument;
   /** 账户条挂到面板底部（滚动区外）；为 undefined 时退回 ticket 内部。 */
   readonly accountsHost?: HTMLElement;
   /** ticket 是否接管了面板；false 时调用方保留旧表单。 */
@@ -162,7 +169,8 @@ export interface ChartExecutorTicketProps {
   onError?(message: string | undefined): void;
 }
 
-export function ChartExecutorTicket({ text, api, locale, symbol, accountsHost, onActive, onError }: ChartExecutorTicketProps): ReactElement {
+export function ChartExecutorTicket({ text, api, locale, instrument, accountsHost, onActive, onError }: ChartExecutorTicketProps): ReactElement {
+  const { venue, market, ticker } = instrument;
   const [matches, setMatches] = useState<readonly ExecutorMatch[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
@@ -201,7 +209,7 @@ export function ChartExecutorTicket({ text, api, locale, symbol, accountsHost, o
       try {
         const [executors, state] = await Promise.all([api.listExecutors(), api.readState()]);
         if (cancelled) return;
-        const candidates = matchesForChart(matchingExecutors(executors, state.accounts.items, symbol), symbol);
+        const candidates = matchesForChart(matchingExecutors(executors, state.accounts.items, { venue, ...(market === undefined ? {} : { market }) }), market);
         if (candidates.length === 0) {
           setError(text('这张图没有匹配的执行器', 'No executor matches this chart'));
           onError?.(text('这张图没有匹配的执行器', 'No executor matches this chart'));
@@ -218,7 +226,7 @@ export function ChartExecutorTicket({ text, api, locale, symbol, accountsHost, o
       }
     })();
     return () => { cancelled = true; };
-  }, [api, symbol, text]);
+  }, [api, venue, market, text]);
 
   const match = useMemo(
     () => selectedKey === undefined ? undefined : matches.find((entry) => accountKeyOf(entry) === selectedKey),
@@ -272,13 +280,17 @@ export function ChartExecutorTicket({ text, api, locale, symbol, accountsHost, o
     if (match === undefined) return undefined;
     return {
       executorId: match.executor.id,
-      instrument: instrumentOfSymbol(symbol),
+      /*
+       * 交易面默认标的用图表自己的 ticker，**不**在这里拼 base/quote：执行器认哪种
+       * 写法由它自己的 instrument 清单回答（`buildDockViews` 会按清单归一匹配）。
+       */
+      instrument: ticker,
       side: 'buy' as const,
       type: 'limit' as const,
       qty: '',
       nonce: Date.now(),
     };
-  }, [symbol, match?.executor.id]);
+  }, [ticker, match?.executor.id]);
 
   const refresh = async (): Promise<void> => {
     if (viewId === undefined) return;

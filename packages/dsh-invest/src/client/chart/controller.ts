@@ -129,6 +129,13 @@ export interface ChartController {
   /** 换标的。`instrument` 已结构化时一并给出，避免再从串里拆。 */
   setSymbol(symbol: string, instrument?: ChartInstrument): Promise<void>;
   /**
+   * 标的串 → 结构化身份。
+   *
+   * 可选：测试替身与旧实现没有它。Vela 的扩展面只给串，页面用它把结构交给
+   * 下单面板，避免下游再从串里猜 venue/市场。
+   */
+  instrumentOf?(symbol: string): ChartInstrument | undefined;
+  /**
    * 打开核心自己的标的搜索弹窗（与贡献面的 `api.openSymbolSearch` 同一入口）。
    * 可选：测试替身与旧实现没有它。
    * @param pick - 覆盖候选过滤与选中回调（叠加面板用）。
