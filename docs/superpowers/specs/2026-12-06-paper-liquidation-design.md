@@ -1,6 +1,6 @@
 # 模拟盘维持保证金与强制平仓 · 设计
 
-- 状态：草案（待用户批准）
+- 状态：accepted（2026-12-06 用户批准；实现见同名 plan）
 - 日期：2026-12-06
 - 落点：`integrations/dsh-invest-provider-binance`（账户数学）+
   `packages/session/*`（journal / projection）+ `packages/dsh-invest`（宿主接线）
