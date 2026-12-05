@@ -7,6 +7,12 @@
 
 ### Changed
 
+- **`/router/quote` 改走 `quote` 切面**：以前只用 `HostFeed.tickers`（`snapshot` 切面），
+  而声明 `quote` 的源（腾讯、东财、新浪、ccxt、finnhub…）远多于声明 `snapshot` 的源 ——
+  同一只标的在 `/watchlist/quotes` 有价、在 `/router/quote` 却是 `not-covered`。
+  现在优先问 `quote`（与自选/订阅同一条上游），缺席或失败才回落旧快照；目录选源也同时
+  接受 `quote` 与 `snapshot` 能力。
+
 - **标的身份改为结构直传**：`DetailQuery` / `DetailTarget` 带 `assetClass/market/family`；
   Hub 与客户端订阅不再从 `linear-usdt:` 前缀反推市场。binance 删除了
   `splitTicker` / `withoutVenue` / `marketOfTicker` / `tickerOf`，目录行的 `ticker`

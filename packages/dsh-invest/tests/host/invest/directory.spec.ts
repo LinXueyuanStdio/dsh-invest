@@ -110,6 +110,18 @@ describe('InvestDirectory', () => {
     expect(directory.resolveQuote('binance:linear-usdt:BTCUSDT')).toEqual({ kind: 'no-venue' });
   });
 
+  it('resolveQuote：只声明 quote 切面的 venue 也能被选中', () => {
+    const registry = createTestSources();
+    registry.register(source('tencent', {
+      ...venue('tencent', ['D'], () => true),
+      markets: ['stock', 'etf'],
+      caps: { quote: { markets: ['stock', 'etf'] } },
+    } as never));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveQuote('tencent:stock:600519')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'tencent' }) });
+    expect(directory.resolveQuote('tencent:etf:510050')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'tencent' }) });
+  });
+
   it('resolveHistory：市场键前缀不是 ticker 的一部分（严格 accepts 也要剥）', () => {
     const registry = createTestSources();
     registry.register(source('tencent', {

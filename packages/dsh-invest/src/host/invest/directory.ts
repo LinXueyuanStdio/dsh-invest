@@ -223,7 +223,12 @@ export function createInvestDirectory(
     });
   };
 
-  /** 一个 venue 能不能供这只标的的报价快照；市场键显式给了就不再从 ticker 前缀猜。 */
+  /**
+   * 一个 venue 能不能供这只标的的报价；市场键显式给了就不再从 ticker 前缀猜。
+   *
+   * `quote` 切面优先（大多数源只实现它），`snapshot` 是旧源的兜底 —— 两者都能
+   * 回答「这一只现在的报价」。
+   */
   const quoteVenueOf = (venue: Venue, ticker: string, market?: string): boolean => {
     const split = market === undefined ? splitDeclaredMarket(venue, ticker) : { ticker, market };
     if (!(venue.accepts?.(split.ticker) ?? true)) return false;
@@ -231,7 +236,9 @@ export function createInvestDirectory(
     // 没有 caps 的旧注册项只能按 accepts 认；有 caps 的 manifest 必须由能力表回答。
     if (caps === undefined) return true;
     const resolved = split.market ?? marketOfRead(venue, split.ticker);
-    return resolved !== undefined && supports(caps, { kind: 'snapshot', market: resolved });
+    return resolved !== undefined
+      && (supports(caps, { kind: 'quote', market: resolved })
+        || supports(caps, { kind: 'snapshot', market: resolved }));
   };
 
   return {

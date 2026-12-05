@@ -89,7 +89,8 @@ export type CapabilityQuery =
   | { readonly kind: 'stream'; readonly market: MarketKey; readonly channel: StreamChannel; readonly timeframe?: Timeframe }
   | { readonly kind: 'lake'; readonly market: MarketKey; readonly dataKind: DataKind }
   | { readonly kind: 'execution'; readonly market: MarketKey; readonly mode: ExecutionMode; readonly method: ExecutionMethod }
-  | { readonly kind: 'detail'; readonly section: DetailSection };
+  | { readonly kind: 'detail'; readonly section: DetailSection }
+  | { readonly kind: 'quote'; readonly market?: MarketKey };
 
 /** 补全省略的 `caps.markets`。 */
 function withMarkets<T extends { readonly markets?: readonly MarketKey[] }>(
@@ -237,6 +238,11 @@ export function supports(caps: VenueCaps, q: CapabilityQuery): boolean {
     const snapshot = caps.snapshot;
     if (snapshot === undefined) return false;
     return q.market === undefined || (snapshot.markets ?? []).includes(q.market);
+  }
+  if (q.kind === 'quote') {
+    const quote = caps.quote;
+    if (quote === undefined) return false;
+    return q.market === undefined || (quote.markets ?? []).includes(q.market);
   }
   if (q.kind === 'stream') {
     const stream = caps.stream;
