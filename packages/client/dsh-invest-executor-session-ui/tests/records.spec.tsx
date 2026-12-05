@@ -155,6 +155,37 @@ it('成交按标的过滤用的是 instrument，不是 orderId', () => {
   }
 });
 
+it('成交历史画共享回单卡，来源、手续费与展开详情都保留', async () => {
+  const shell = mount(<Records kind="fills" view={withManyFills(4, sessionView())} pageSize={10} />);
+  const rows = shell.queryAll('[data-record-row]');
+  expect(rows).toHaveLength(4);
+  expect(shell.queryAll('[data-executor-ui-slot="fill"]')).toHaveLength(4);
+  for (const row of rows) expect(row.getAttribute('data-record-custom')).toBe('true');
+
+  // 夹具里每隔四条有一条外部成交；回单卡要把它和本会话成交分开。
+  const external = rows.find((row) => row.querySelector('[data-fill-source="external"]') !== null);
+  expect(external).not.toBeUndefined();
+  expect(external?.textContent).toContain('外部成交');
+  expect(rows[1]?.textContent).toContain('手续费');
+
+  const first = rows[0]!;
+  expect(first.querySelector('[data-record-detail]')).toBeNull();
+  await flush(() => { (first.querySelector('[data-record-toggle]') as HTMLElement).click(); });
+  const detail = first.querySelector('[data-record-detail]');
+  expect(detail?.textContent).toContain('成交号');
+  expect(detail?.textContent).toContain('来源');
+  expect(detail?.textContent).toContain('手续费');
+});
+
+it('成交找不到执行器或账户时退回通用紧凑行，而不是整行消失', () => {
+  const view = withManyFills(3, sessionView());
+  const orphaned = { ...view, fills: view.fills.map((fill) => ({ ...fill, executorId: 'missing-executor' })) };
+  const shell = mount(<Records kind="fills" view={orphaned} pageSize={10} />);
+  expect(shell.queryAll('[data-record-row]')).toHaveLength(3);
+  expect(shell.queryAll('[data-executor-ui-slot="fill"]')).toHaveLength(0);
+  expect(shell.text()).toContain('本会话');
+});
+
 it('过滤器可以清空没有匹配记录的状态', () => {
   const shell = mount(
     <RecordsView

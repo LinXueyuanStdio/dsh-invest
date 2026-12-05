@@ -4,6 +4,7 @@ import { useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorName, kindLabel, modeLabel } from './labels.ts';
 import { createSessionUiState, executorPickerState } from './state.ts';
+import { venueColor } from './venue.ts';
 
 export interface ExecutorPickerProps {
   readonly t?: Translate;
@@ -17,13 +18,9 @@ export interface ExecutorPickerProps {
   onClear(): void;
 }
 
-const VENUE_TONE: Readonly<Record<string, string>> = {
-  binance: '#f0b90b', longbridge: '#e08a3c', eastmoney: '#d95c5c', ccxt: '#5b9dff',
-};
-
 /** 与 ui.html 同一种“执行器标记”：单字母色块，颜色只用来区分 venue。 */
 function venueTone(pluginId: string): { readonly color: string } {
-  return { color: VENUE_TONE[pluginId] ?? '#5b9dff' };
+  return { color: venueColor(pluginId) };
 }
 
 export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], selected, selectionCleared = false, onToggle, onAll, onClear }: ExecutorPickerProps): ReactElement {

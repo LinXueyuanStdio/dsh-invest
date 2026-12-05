@@ -1,10 +1,11 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionView, FillView, OrderView } from 'dsh-invest-executor-api';
-import { formatDateText, formatNumberText } from 'dsh-invest-executor-ui';
+import { FillCardFrame, formatDateText, formatNumberText } from 'dsh-invest-executor-ui';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
 import { dateLocale, LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorLabel, executorName, fillSourceLabel, modeLabel, orderStatusLabel } from './labels.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
+import { venueColor, venueGlyph } from './venue.ts';
 
 export type RecordKind = 'orders' | 'fills';
 export interface RecordFilters {
@@ -409,14 +410,32 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
 }): ReactElement {
   const id = 'clientOrderId' in row ? row.clientOrderId : row.fillId;
   const detailId = recordDomId(kind, id);
-  const orderCard = 'clientOrderId' in row ? executorOrderCard({ t, view, order: row, variant: 'history' }) : undefined;
   const executor = view.executors.find((entry) => entry.executorId === row.executorId);
+  const account = view.accounts.find((entry) => entry.accountId === row.accountId);
+  const orderCard = 'clientOrderId' in row ? executorOrderCard({ t, view, order: row, variant: 'history' }) : undefined;
+  /*
+   * 成交没有可替换的 provider 卡：字段与场馆无关，也不产出动作，所以直接画
+   * 共享回单骨架。执行器/账户不在视图里时退回通用紧凑行 —— 那行至少还能给出
+   * 单号、数量与时间，不要因为查不到品牌色就整行消失。
+   */
+  const fillCard = 'fillId' in row && executor !== undefined && account !== undefined
+    ? (
+      <FillCardFrame
+        t={t}
+        account={account}
+        fill={row}
+        provider={executor.pluginId}
+        venue={{ mark: venueGlyph(executor.pluginId), accent: venueColor(executor.pluginId), name: executorName(executor.pluginId) }}
+      />
+    )
+    : undefined;
+  const customCard = orderCard ?? fillCard;
   return (
     <div
       className="dsh-invest-executor-session-record-row"
       data-record-row
       data-record-id={id}
-      data-record-custom={orderCard === undefined ? undefined : true}
+      data-record-custom={customCard === undefined ? undefined : true}
       data-record-expanded={expanded ? 'true' : undefined}
     >
       <div
@@ -438,7 +457,7 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
           onToggle(id);
         }}
       >
-        {orderCard === undefined ? (
+        {customCard === undefined ? (
           <span className="dsh-invest-executor-session-record-compact">
             <span className="dsh-invest-executor-session-venue" aria-hidden="true">
               {(executor === undefined ? executorName(row.executorId) : executorName(executor.pluginId)).slice(0, 1)}
@@ -457,7 +476,7 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
             )}
           </span>
         ) : (
-          <div className="dsh-invest-executor-session-record-card-slot">{orderCard}</div>
+          <div className="dsh-invest-executor-session-record-card-slot">{customCard}</div>
         )}
         <span className="dsh-invest-executor-session-record-chevron" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>

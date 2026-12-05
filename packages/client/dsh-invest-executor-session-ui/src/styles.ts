@@ -1360,6 +1360,7 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-record-top:hover .dsh-invest-executor-session-record-compact { border-color: var(--ex-line-2); }
 .dsh-invest-executor-session-record-top:hover .dsh-invest-executor-order-card { border-color: var(--ex-line-2); }
+.dsh-invest-executor-session-record-top:hover .dsh-invest-executor-fill-card { border-color: var(--ex-line-2); }
 .dsh-invest-executor-session-record-compact-main { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
 .dsh-invest-executor-session-record-compact-main b { color: var(--ex-text); font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-invest-executor-session-record-compact-main span { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
