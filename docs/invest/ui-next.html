@@ -1084,6 +1084,43 @@
   @container (max-width: 640px) {
     .fu-actions { gap: 5px; }
   }
+
+  .day-divider { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px 36px; color: var(--ink-4); font-size: 10px; }
+  .day-divider i { flex: 1; height: 1px; background: var(--line); }
+  .session-start { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; margin: 12px 0 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .session-start-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--blue-soft); color: var(--blue); }
+  .session-start-icon svg { width: 15px; height: 15px; }
+  .session-start-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .session-start-title { color: var(--ink); font-size: 12.5px; font-weight: 600; }
+  .session-start-badge { padding: 1px 5px; border-radius: 3px; background: var(--green-soft); color: var(--green); font-size: 8.5px; font-weight: 600; }
+  .session-start-meta { margin-top: 3px; color: var(--ink-3); font-size: 10px; line-height: 1.5; }
+  .running-card { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; margin: 14px 0 4px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line)); border-radius: 10px; background: var(--surface); }
+  .running-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--blue-soft); color: var(--blue); }
+  .running-icon svg { width: 16px; height: 16px; animation: spin 1.5s linear infinite; }
+  .running-head { display: flex; align-items: baseline; gap: 8px; }
+  .running-title { color: var(--ink); font-size: 12px; font-weight: 600; }
+  .running-time { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font: 600 10px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+  .running-time svg { width: 11px; height: 11px; }
+  .running-phase { display: flex; align-items: center; gap: 4px; margin-top: 3px; color: var(--ink-3); font-size: 10.5px; }
+  .running-phase svg { width: 11px; height: 11px; flex: none; color: var(--blue); }
+  .running-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .running-badge { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink-3); font-size: 9px; }
+  .running-badge svg { width: 10px; height: 10px; }
+  .running-bar { margin-top: 7px; height: 2px; border-radius: 2px; overflow: hidden; background: var(--line); }
+  .running-bar i { display: block; width: 38%; height: 100%; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--blue), transparent); animation: runbar 1.8s ease-in-out infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes runbar { 0% { transform: translateX(-100%); } 100% { transform: translateX(280%); } }
+  @container (max-width: 640px) {
+    .day-divider, .session-start, .running-card { margin-left: 30px; }
+    .session-start, .running-card { grid-template-columns: 26px minmax(0, 1fr); gap: 8px; padding: 9px 10px; }
+    .session-start-icon, .running-icon { width: 24px; height: 24px; }
+    .running-time { margin-left: 0; }
+  }
+
+  @container (max-width: 380px) {
+    .dock-tab svg { display: none; }
+    .dock-exec [data-dock-exec-label] { max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
 </style>
 </head>
 <body>
@@ -1264,6 +1301,11 @@
         </div>
       </div>
       <p class="split-note">审批在日志里做，dock 的审批角标跳回日志；手动下单在 dock，日志里的结果按钮跳到 dock。账户/执行器筛选只作用于 dock，日志保持会话级；三档密度只改日志，dock 始终完整。标题栏右侧是运行控制：停止、运行设置。Dock 默认收起为 42px 的一条栏，点页签展开；下单 / 持仓 / 挂单三页，默认下单，body 在上、账户条在中、bar 在下，右侧是执行器选择器。有 pending 审批时，dock 的 tab 栏隐藏，审批 composer 占据整个 dock，只能操作审批按钮；日志只留审批引用和结果。</p>
+    </section>
+
+    <section class="spec-section">
+      <h3>会话头与运行中</h3>
+      <p>会话启动是里程碑，不占轮次：日期线 + 启动卡，写启动时间、执行器、账户和 tick 周期。执行器运行中是一张底部运行卡：loader、已用时间、当前阶段、待办角标和进度条，轮次结束后消失。</p>
     </section>
 
     <section class="spec-section">
@@ -1482,6 +1524,8 @@
     chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
     checks: '<svg viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 5.5 3 3L10 2.5"/><path d="m6.5 8.5 3 0L15 2.5"/></svg>',
+    power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>',
+    loader: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 3a9 9 0 0 1 9 9" opacity=".28"/></svg>',
     user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>',
@@ -1567,6 +1611,7 @@
     },
     {
       id: 't3', n: 3, status: 'live', statusLabel: '进行中', start: '10:03', end: null, duration: '进行中',
+      running: { phase: '等待成交回报 · 剩余 0.02 挂单', badges: [['shield', '审批 1'], ['alert', '对账 1']] },
       trigger: { kind: 'operator', label: '手动操作', detail: '改价 BTCUSDT 剩余 0.02', time: '10:03:02' },
       operator: {
         verb: '改价', target: 'BTCUSDT 剩余 0.02', beforeDecision: true, tone: 'info', time: '10:03:02',
@@ -1629,7 +1674,7 @@
     {
       entity: '轮次', count: '5 个状态', note: 'reason 决定 closed/error/aborted/interrupted；错误与中断不折叠。',
       rows: [
-        ['open', 'cycle/start', 'P1', '轮次头', '全/服/服'],
+        ['open', 'cycle/start', 'P1', '轮次头 + 运行卡', '全/全/全'],
         ['closed', 'cycle/end reason=completed', 'P1', '轮次头', '全/服/服'],
         ['error', 'cycle/end reason=error', 'P0', '轮次头 + 异常日志', '全/服/服'],
         ['aborted', 'cycle/end reason=aborted', 'P0', '轮次头', '全/服/服'],
@@ -2456,6 +2501,24 @@
 
   const renderServices = (turn) => (turn.services || []).map((service) => `<div class="log-event" data-tone="${service.tone || 'ok'}"><span class="log-time">${esc(service.time || '')}</span><span class="log-dot" aria-hidden="true"></span><span class="log-text">${esc(service.text)}</span></div>`).join('');
 
+  const renderRunning = (turn) => {
+    const running = turn.running ?? { phase: '执行器正在执行', badges: [] };
+    const badges = (running.badges ?? []).filter(([, label]) => {
+      if (label.startsWith('审批')) return approvalPending(turn);
+      if (label.startsWith('对账')) return turn.followup === undefined || state.followupChoice[turn.followup.id] === undefined;
+      return true;
+    }).map(([name, label]) => `<span class="running-badge">${icon(name)}${esc(label)}</span>`).join('');
+    return `<div class="running-card">
+      <span class="running-icon" aria-hidden="true">${icon('loader')}</span>
+      <div class="running-main">
+        <div class="running-head"><span class="running-title">执行器正在执行</span><span class="running-time">${icon('clock')}<span data-run-time>${duration(liveElapsed())}</span></span></div>
+        <div class="running-phase">${icon('trend')}<span>${esc(running.phase)}</span></div>
+        ${badges === '' ? '' : `<div class="running-badges">${badges}</div>`}
+        <div class="running-bar" aria-hidden="true"><i></i></div>
+      </div>
+    </div>`;
+  };
+
   const renderTurn = (turn) => {
     const live = turn.status === 'live';
     const ops = turn.operator === undefined ? [] : (Array.isArray(turn.operator) ? turn.operator : [turn.operator]);
@@ -2467,7 +2530,7 @@
       ${renderServices(turn)}
       ${ops.filter((op) => op.beforeDecision !== true).map(renderOperator).join('')}
       ${renderSystem(turn)}
-      ${live ? `<div class="running-row"><span class="run-pulse" aria-hidden="true"></span><span>执行器正在执行</span><time>${duration(liveElapsed())}</time></div>` : ''}`;
+      ${live ? renderRunning(turn) : ''}`;
   };
 
   const worstPriority = (priority) => priority.includes('P0') ? 'P0'
@@ -2770,8 +2833,14 @@
 
   const render = () => {
     const stream = document.getElementById('stream');
-    stream.innerHTML = `<div class="date-pill">今天</div>
-      <div class="log-event" data-tone="ok"><span class="log-time">09:30:00</span><span class="log-dot" aria-hidden="true"></span><span class="log-text">执行会话已启动 · 4 个执行器 · 4 个账户</span></div>
+    stream.innerHTML = `<div class="day-divider"><span>今天</span><i></i></div>
+      <div class="session-start">
+        <span class="session-start-icon">${icon('power')}</span>
+        <div class="session-start-main">
+          <div class="session-start-head"><span class="session-start-title">执行会话已启动</span><span class="session-start-badge">已启动</span></div>
+          <div class="session-start-meta">09:30:00 · 4 个执行器 · 4 个账户 · 每 60 秒一个 tick</div>
+        </div>
+      </div>
       ${TURNS.map(renderTurn).join('')}`;
     stream.dataset.mode = state.mode;
     renderChrome();
@@ -3017,6 +3086,7 @@
   setInterval(() => {
     const live = document.querySelector('[data-live-time]');
     if (live instanceof HTMLElement) live.textContent = duration(liveElapsed());
+    for (const run of document.querySelectorAll('[data-run-time]')) run.textContent = duration(liveElapsed());
     updateCountdown();
   }, 1000);
 
