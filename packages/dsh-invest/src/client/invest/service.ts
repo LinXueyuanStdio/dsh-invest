@@ -26,7 +26,7 @@ import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
-import type { InstrumentId } from '../../shared/market/ids.ts';
+import type { SymbolKey } from '../../shared/invest/identity.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
@@ -146,7 +146,7 @@ const DEFAULT_GEOMETRY: WindowGeometry = { x: 48, y: 48, w: 560, h: 380 };
 
 /** 一个作用域的运行时状态。 */
 interface ScopeState {
-  activeInstrumentId: InstrumentId | null;
+  activeInstrumentId: SymbolKey | null;
   /** 数组序 = 层叠序(末位最上)。 */
   windows: readonly InvestWindow[];
   snapshot: WorkbenchSnapshot;
@@ -222,8 +222,8 @@ function titleOf(title: string | (() => string)): string {
  */
 export function displayedInstrument(
   win: InvestWindow,
-  activeInstrumentId: InstrumentId | null,
-): InstrumentId | null {
+  activeInstrumentId: SymbolKey | null,
+): SymbolKey | null {
   return win.link ? activeInstrumentId : win.instrumentId ?? activeInstrumentId;
 }
 

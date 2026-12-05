@@ -20,7 +20,7 @@
  * @module dsh-invest/shared/watchlist
  */
 
-import type { InstrumentId } from './market/ids.ts';
+import type { SymbolKey } from './invest/identity.ts';
 
 /**
  * `watchlist.json` 的当前 schema 版本。
@@ -154,7 +154,7 @@ export interface WatchlistItem {
   /** membership id。 */
   readonly id: WatchlistMembershipId;
   /** 标的身份(不可读的稳定 id,不是代码)。 */
-  readonly instrumentId: InstrumentId;
+  readonly instrumentId: SymbolKey;
   /**
    * 行情来源 id(venue)。加入时从目录投影记下。
    *
@@ -291,7 +291,7 @@ export interface WatchlistDocumentDelta {
  * 界面据它们显示「刷新于 / 已过期」,但它们永远不落盘。
  */
 export interface WatchlistQuote {
-  readonly instrumentId: InstrumentId;
+  readonly instrumentId: SymbolKey;
   /** 代码(行情优先于 labels)。 */
   readonly code?: string;
   /** 名称(行情优先于 labels)。 */
@@ -362,7 +362,7 @@ export type WatchlistScope =
  * `instrumentId` 字符串里二次解析。`instrumentId` 只作为回包的对齐键。
  */
 export interface WatchlistQuoteTarget {
-  readonly instrumentId: InstrumentId;
+  readonly instrumentId: SymbolKey;
   /** 行情来源 id(venue)。 */
   readonly venue: string;
   /** 源侧 ticker(不含 venue / 市场段)。 */
@@ -432,7 +432,7 @@ export type WatchlistQuoteResult =
 
 /** 新增一条 membership 的入参(服务端分配 id/order/addedAt)。 */
 export interface WatchlistAddition {
-  readonly instrumentId: InstrumentId;
+  readonly instrumentId: SymbolKey;
   /** 行情来源 id;目录里选出来的条目必须带上。 */
   readonly provider?: string;
   /** 源侧 ticker;目录里选出来的条目必须带上。 */
@@ -449,7 +449,7 @@ export interface WatchlistAddition {
 export type WatchlistOp =
   | { readonly kind: 'add'; readonly items: readonly WatchlistAddition[] }
   | { readonly kind: 'remove'; readonly itemIds: readonly string[] }
-  | { readonly kind: 'remove-instrument'; readonly instrumentId: InstrumentId }
+  | { readonly kind: 'remove-instrument'; readonly instrumentId: SymbolKey }
   | { readonly kind: 'move'; readonly itemIds: readonly string[]; readonly groupId: string }
   | { readonly kind: 'pin'; readonly itemIds: readonly string[]; readonly pinned: boolean }
   | { readonly kind: 'view'; readonly view: WatchlistView }
@@ -491,7 +491,7 @@ export interface WatchlistHostService {
   /** 删除一只标的的**所有** membership。 */
   removeInstrument(
     scope: WatchlistScope,
-    instrumentId: InstrumentId,
+    instrumentId: SymbolKey,
     baseRevision: number,
   ): Promise<WatchlistCommit>;
   /** 改 membership 的 groupId(不是复制)。 */

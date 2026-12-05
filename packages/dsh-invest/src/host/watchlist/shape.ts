@@ -15,7 +15,6 @@
  * @module dsh-invest/host/watchlist/shape
  */
 
-import type { InstrumentId } from '../../shared/market/ids.ts';
 import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import {
   WATCHLIST_LIMITS,
@@ -364,7 +363,7 @@ function parseItems(
     items.push({
       ...(entry as unknown as WatchlistItem),
       id,
-      instrumentId: instrumentId as InstrumentId,
+      instrumentId,
       groupId,
       order,
       ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),

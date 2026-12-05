@@ -12,7 +12,6 @@
  * @module dsh-invest/host/watchlist/service
  */
 
-import type { InstrumentId } from '../../shared/market/ids.ts';
 import {
   WATCHLIST_HOST_FEATURES,
   WATCHLIST_LIMITS,
@@ -142,7 +141,7 @@ export function applyWatchlistOps(
           const market = nonEmpty(addition.market);
           const item: WatchlistItem = {
             id,
-            instrumentId: instrumentId as InstrumentId,
+            instrumentId,
             ...(provider === undefined ? {} : { provider }),
             ...(ticker === undefined ? {} : { ticker }),
             ...(market === undefined ? {} : { market }),

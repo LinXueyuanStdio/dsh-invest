@@ -22,7 +22,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { InstrumentId, WatchlistItem, WatchlistLabel, WatchlistQuote } from 'dsh-invest/client/service';
+import type { WatchlistItem, WatchlistLabel, WatchlistQuote } from 'dsh-invest/client/service';
 import type {
   InvestAssetDelta,
   InvestAssetPortfolio,
@@ -152,7 +152,7 @@ function itemOf(
     };
   return {
     id: `positions:${portfolio.id}:${index}`,
-    instrumentId: position.instrumentId as InstrumentId,
+    instrumentId: position.instrumentId,
     groupId: portfolio.id,
     order: index,
     addedAt: 0,

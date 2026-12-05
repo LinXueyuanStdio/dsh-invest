@@ -31,6 +31,7 @@ export type * from './types.ts';
 export type * from '../shared/watchlist.ts';
 export type * from '../shared/watchlist-fields.ts';
 export type * from '../shared/market/ids.ts';
+export type * from '../shared/invest/identity.ts';
 export type * from '../shared/chart-contributions/types.ts';
 export type * from '../shared/log.ts';
 export type * from '../shared/observability.ts';

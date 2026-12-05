@@ -41,6 +41,18 @@ const CONTRACT_FAMILIES: ReadonlySet<string> = new Set(['perp', 'future', 'optio
 export type VenueId = string;
 
 /**
+ * 标的串：`venue[:market]:ticker`（例如 `BINANCE:linear-usdt:BTC/USDT:USDT`）。
+ *
+ * 它**不是**「不可读的实体 id」——它就是一份结构化标的引用被写成了串。唯一合法的
+ * 解析入口是 {@link parseInstrumentRef}（有了 venue 的市场表就用
+ * {@link splitTickerMarket}）。任何 `indexOf(':')` / `split(':')` / 自写正则都是在
+ * 重写这份语法，而每多一份写法，语义就多一种漂移方式。
+ *
+ * 真正不可读的实体身份在 `shared/market/ids.ts` 的 `InstrumentId`；两者不要混用。
+ */
+export type SymbolKey = string;
+
+/**
  * 交易机制（family）。它只是身份的一轴；永续的线性/反向在 {@link ContractSpec} 里。
  *
  * `prediction` 是**事件合约**：一个市场有 N 个 outcome，每个 outcome 的价格是 0–1
@@ -262,7 +274,7 @@ export function symbolOfInstrument(parts: {
   readonly venue: string;
   readonly market?: string;
   readonly ticker: string;
-}): string {
+}): SymbolKey {
   const market = parts.market?.trim() ?? '';
   return market === '' ? `${parts.venue}:${parts.ticker}` : `${parts.venue}:${market}:${parts.ticker}`;
 }
