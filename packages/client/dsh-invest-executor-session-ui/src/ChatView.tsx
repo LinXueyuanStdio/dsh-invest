@@ -872,7 +872,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         </button>
       ) : null}
       <div className="dsh-invest-executor-session-chat-rows">
-        <div className="dsh-invest-executor-session-chat-day" data-chat-day><span>{t('executor.chat.day.today')}</span><i aria-hidden="true" /></div>
+        <div className="dsh-invest-executor-session-chat-day" data-chat-day><span>{t('executor.chat.day.today')}</span></div>
         <ChatSessionIntro t={t} view={view} />
         {folds.length > 0 ? renderTurnRows() : legacyGroups.map((group) => group.kind === 'fold' ? (
           <details key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`}>

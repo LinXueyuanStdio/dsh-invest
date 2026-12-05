@@ -2735,6 +2735,27 @@ export const SESSION_UI_CSS = `
   }
 }
 /* run-log alignment: 26px avatar + 10px gap + full-width cards; turn heads and system folds sit on the content edge. */
+.dsh-invest-executor-session-chat-day { margin: 4px 0 4px 36px; color: var(--ex-dim); font-size: 10px; }
+.dsh-invest-executor-session-chat-turn-trigger { gap: 6px; }
+.dsh-invest-executor-session-chat-aside { padding: 0 0 4px; }
+.dsh-invest-executor-session-chat-bubble { margin-top: 0; }
+.dsh-invest-executor-session-chat-fold-inner .dsh-invest-executor-session-chat-notice {
+  display: grid;
+  grid-template-columns: 56px 10px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 3px 0 3px 36px;
+  text-align: left;
+}
+.dsh-invest-executor-session-chat-fold-inner .dsh-invest-executor-session-chat-notice-dot { grid-column: 2; grid-row: 1; }
+.dsh-invest-executor-session-chat-fold-inner .dsh-invest-executor-session-chat-notice-time { grid-column: 1; grid-row: 1; text-align: right; }
+.dsh-invest-executor-session-chat-fold-inner .dsh-invest-executor-session-chat-notice-text { grid-column: 3; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-chat-fold-inner .dsh-invest-executor-session-chat-notice-detail { grid-column: 3; }
+.dsh-invest-executor-session-chat-fold-inner .dsh-invest-executor-session-chat-row-action { display: none; }
+
 .dsh-invest-executor-session-chat, .dsh-invest-executor-session-chat * { box-sizing: border-box; }
 
 .dsh-invest-executor-session-chat { padding: 14px; }
