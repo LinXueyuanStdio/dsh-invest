@@ -155,31 +155,39 @@ export const BINANCE_PERP_CSS = `
 }
 .dsh-invest-binance-perp-tab {
   height: 22px;
-  padding: 0;
+  padding: 2px 0 0;
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--bp-dim);
-  font-size: 14.5px;
-  font-weight: 600;
-}
-.dsh-invest-binance-perp-tab[aria-pressed="true"] { background: var(--bp-card-strong); color: var(--bp-text); }
-.dsh-invest-binance-perp-chips { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-.dsh-invest-binance-perp-chip {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 34px;
+  color: var(--bp-dim);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+.dsh-invest-binance-perp-tab[aria-pressed="true"] { background: var(--bp-card-strong); color: var(--bp-text); }
+.dsh-invest-binance-perp-chips { display: flex; align-items: center; height: 34px; border-top: 1px solid var(--bp-line); border-bottom: 1px solid var(--bp-line); }
+.dsh-invest-binance-perp-chip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
   min-width: 0;
-  padding: 0;
-  border-radius: 8px;
-  background: var(--bp-card);
+  padding: 4px 14px 0;
+  border-left: 1px solid var(--bp-line);
+  border-radius: 0;
+  background: transparent;
   color: var(--bp-text);
   font-size: 19px;
   font-weight: 600;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.dsh-invest-binance-perp-chip:first-child { border-left: 0; }
 .dsh-invest-binance-perp-select {
   position: relative;
   display: flex;
@@ -189,21 +197,39 @@ export const BINANCE_PERP_CSS = `
   background: var(--bp-card);
 }
 .dsh-invest-binance-perp-type-select {
-  flex: 1 1 auto;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  padding: 0 52px 0 4px;
+  padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--bp-text);
   font-size: 14.5px;
   font-weight: 550;
+  opacity: 0;
+  cursor: pointer;
   appearance: none;
+  z-index: 2;
+}
+.dsh-invest-binance-perp-type-value {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 3px 0 0 4px;
+  font-size: 14.5px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .dsh-invest-binance-perp-type-select option { background: var(--bp-panel); color: var(--bp-text); }
 .dsh-invest-binance-perp-type-info {
   position: absolute;
+  pointer-events: none;
   right: 38px;
   display: grid;
   place-items: center;
@@ -212,7 +238,8 @@ export const BINANCE_PERP_CSS = `
   color: var(--bp-dim);
 }
 .dsh-invest-binance-perp-type-info svg { width: 14px; height: 14px; }
-.dsh-invest-binance-perp-type-divider { position: absolute; right: 28px; top: 9px; bottom: 9px; width: 1px; background: var(--bp-line); }
+.dsh-invest-binance-perp-type-divider { position: absolute;
+  pointer-events: none; right: 28px; top: 9px; bottom: 9px; width: 1px; background: var(--bp-line); }
 .dsh-invest-binance-perp-select > .dsh-invest-binance-perp-chevron { position: absolute; right: 10px; color: var(--bp-muted); }
 .dsh-invest-binance-perp-price-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 6px; min-width: 0; }
 .dsh-invest-binance-perp-price-card {
@@ -276,7 +303,7 @@ export const BINANCE_PERP_CSS = `
   align-items: center;
   gap: 8px;
   height: 32px;
-  padding: 0 4px;
+  padding: 2px 4px 0;
   border-radius: 9px;
   background: var(--bp-card);
 }
@@ -299,6 +326,7 @@ export const BINANCE_PERP_CSS = `
   flex: 0 0 auto;
   height: 28px;
   padding: 0 20px 0 2px;
+  line-height: 1;
   border: 0;
   outline: 0;
   background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23687587' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 4px center / 11px;
@@ -308,7 +336,7 @@ export const BINANCE_PERP_CSS = `
   appearance: none;
 }
 .dsh-invest-binance-perp-unit option { background: var(--bp-panel); color: var(--bp-text); }
-.dsh-invest-binance-perp-chip-leverage { font-size: 22px; font-weight: 700; letter-spacing: 0; }
+.dsh-invest-binance-perp-chip-leverage { font-size: 22px; font-weight: 700; letter-spacing: 0; background: transparent; }
 .dsh-invest-binance-perp-percent {
   position: relative;
   display: flex;
@@ -330,7 +358,7 @@ export const BINANCE_PERP_CSS = `
   cursor: pointer;
 }
 .dsh-invest-binance-perp-percent-stop[aria-pressed="true"] { border-color: var(--bp-text); background: var(--bp-text); }
-.dsh-invest-binance-perp-available { display: flex; align-items: center; gap: 6px; padding: 0; color: var(--bp-dim); font-size: 12px; line-height: 1.2; }
+.dsh-invest-binance-perp-available { display: flex; align-items: center; gap: 6px; padding: 1px 0 0; color: var(--bp-dim); font-size: 12px; line-height: 1.2; }
 .dsh-invest-binance-perp-available b { margin-left: auto; color: var(--bp-text); font-family: var(--bp-mono); font-size: 14px; font-weight: 500; }
 .dsh-invest-binance-perp-available b[data-empty] { color: var(--bp-dim); }
 .dsh-invest-binance-perp-plus {
@@ -345,7 +373,7 @@ export const BINANCE_PERP_CSS = `
   font-weight: 700;
   line-height: 1;
 }
-.dsh-invest-binance-perp-check { display: flex; align-items: center; gap: 5px; color: var(--bp-muted); font-size: 12.5px; cursor: pointer; user-select: none; line-height: 1.2; }
+.dsh-invest-binance-perp-check { display: flex; align-items: center; gap: 5px; padding-top: 1px; color: var(--bp-muted); font-size: 12.5px; cursor: pointer; user-select: none; line-height: 1.2; }
 .dsh-invest-binance-perp-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--bp-text); cursor: pointer; }
 .dsh-invest-binance-perp-check span { border-bottom: 1px dotted var(--bp-dim); }
 .dsh-invest-binance-perp-tpsl-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
@@ -376,7 +404,8 @@ export const BINANCE_PERP_CSS = `
 .dsh-invest-binance-perp-tif { display: flex; align-items: center; }
 .dsh-invest-binance-perp-tif select {
   height: 16px;
-  padding: 0 14px 0 0;
+  padding: 1px 14px 0 0;
+  line-height: 1;
   border: 0;
   outline: 0;
   background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23687587' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 2px center / 11px;
@@ -391,6 +420,8 @@ export const BINANCE_PERP_CSS = `
 .dsh-invest-binance-perp-stats {
   display: grid;
   grid-template-columns: auto 1fr;
+  align-items: center;
+  padding-top: 1px;
   gap: 0 6px;
   padding: 0;
   color: var(--bp-dim);
@@ -414,6 +445,7 @@ export const BINANCE_PERP_CSS = `
   display: grid;
   place-items: center;
   height: 32px;
+  padding-top: 1px;
   border: 0;
   border-radius: 9px;
   font-size: 15px;
@@ -480,7 +512,8 @@ export const BINANCE_PERP_CSS = `
 .dsh-invest-binance-perp-book-step select {
   width: 100%;
   height: 26px;
-  padding: 0 12px 0 4px;
+  padding: 1px 12px 0 4px;
+  line-height: 1;
   border: 0;
   border-radius: 6px;
   background: var(--bp-card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23687587' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center / 11px;
