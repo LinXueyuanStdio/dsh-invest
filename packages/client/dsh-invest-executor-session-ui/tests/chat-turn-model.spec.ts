@@ -27,3 +27,28 @@ it('leaves the end time off while the turn is open', () => {
   expect(turn!.turnCause).toBe('schedule');
   expect(turn!.turnEndTime).toBeUndefined();
 });
+
+it('以强平标题呈现合成强平成交与 risk/liquidation 事件', () => {
+  const rows = buildChatRows(sessionView(), t, [], [
+    {
+      seq: 1, time: 1_000, type: 'order/filled',
+      data: {
+        clientOrderId: 'liq-1', status: 'filled', instrument: 'BTC/USDT:USDT', side: 'sell',
+        qty: 1, price: 50_000, filledQty: 1, kind: 'liquidation', source: 'external',
+        executorId: 'paper:binance:linear-usdt', accountId: 'a1',
+      },
+    },
+    {
+      seq: 2, time: 1_001, type: 'risk/liquidation',
+      data: {
+        executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: 'BTC/USDT:USDT',
+        currency: 'USDT', side: 'sell', qty: 1, price: 50_000,
+        reason: 'maintenance-margin', clientOrderId: 'liq-1',
+      },
+    },
+  ]);
+  const order = rows.find((row) => row.orderKey === 'liq-1');
+  expect(order?.title).toContain('强制平仓');
+  expect(order?.status?.label).toBe('强平');
+  expect(rows.some((row) => row.title.includes('强制平仓 · BTC/USDT:USDT'))).toBe(true);
+});

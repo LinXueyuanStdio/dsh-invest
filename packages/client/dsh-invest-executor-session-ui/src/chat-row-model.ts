@@ -281,15 +281,19 @@ function orderRow(t: Translate, event: ActivityEventView, view: ExecutorSessionV
     ? Math.max(0, Math.min(100, (filledNumber / qtyNumber) * 100))
     : undefined;
   const orderKey = text(data['clientOrderId']) || text(data['orderId']);
+  const liquidation = text(data['kind']) === 'liquidation';
+  const target = instrument === '' ? t('executor.chat.order.fallback') : instrument;
   return {
     ...base,
     kind: 'venue',
     orderKind: 'order',
     ...(orderKey === '' ? {} : { orderKey }),
-    ...(orderKey === '' ? {} : { stages: [orderStatusLabel(t, status)] }),
-    title: orderTitle(t, status, instrument),
-    event: t('executor.chat.event.order'),
-    status: { label: orderStatusLabel(t, status), tone: orderTone(status) },
+    ...(orderKey === '' ? {} : { stages: [liquidation ? t('executor.chat.order.liquidated') : orderStatusLabel(t, status)] }),
+    title: liquidation ? t('executor.chat.order.liquidatedTitle', { target }) : orderTitle(t, status, instrument),
+    event: liquidation ? t('executor.chat.event.risk') : t('executor.chat.event.order'),
+    status: liquidation
+      ? { label: t('executor.chat.order.liquidated'), tone: 'bad' }
+      : { label: orderStatusLabel(t, status), tone: orderTone(status) },
     ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
     meta: metaOf([
       ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
@@ -435,6 +439,15 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       event: t('executor.chat.event.risk'), tone: 'info',
       meta: metaOf([text(data['by']) === '' ? '' : text(data['by']), scalar(data['version']) === '' ? '' : `v${scalar(data['version'])}`]),
     };
+    case 'risk/liquidation': {
+      const target = text(data['instrument']) || t('executor.chat.order.fallback');
+      return {
+        ...base, priority: 'high', kind: 'system', service: true,
+        title: t('executor.chat.risk.liquidation', { target }),
+        event: t('executor.chat.event.risk'), tone: 'bad',
+        body: t('executor.chat.risk.liquidationBody'),
+      };
+    }
     case 'risk/kill-switch': return {
       ...base, priority: 'high', kind: 'system', service: true,
       title: data['latched'] === true ? t('executor.chat.risk.killSwitch') : t('executor.chat.risk.killSwitchCleared'),
