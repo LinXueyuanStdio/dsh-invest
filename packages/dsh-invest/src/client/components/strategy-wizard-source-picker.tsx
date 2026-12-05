@@ -322,7 +322,9 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
   const [modeFilter, setModeFilter] = useState<readonly string[]>([]);
 
   const rows = useMemo(
-    () => sources.map((id) => rowOf(t, id, sourceLabels, sourceMeta)),
+    () => sources
+      .map((id) => rowOf(t, id, sourceLabels, sourceMeta))
+      .sort((left, right) => left.primary.localeCompare(right.primary)),
     [sources, sourceLabels, sourceMeta, t],
   );
   const exchangeOptions = useMemo(() => optionsOf(rows, (row) => row.exchangeKey, (row) => row.exchangeLabel), [rows]);
@@ -356,7 +358,8 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
       if (group === undefined) map.set(key, { key, label, rows: [row] });
       else group.rows.push(row);
     }
-    return [...map.values()].sort((left, right) => left.label.localeCompare(right.label));
+    const publicLast = (key: string): number => (key === PUBLIC_KEY ? 2 : key === OTHER_KEY ? 1 : 0);
+    return [...map.values()].sort((left, right) => publicLast(left.key) - publicLast(right.key) || left.label.localeCompare(right.label));
   }, [visible, groupBy, t]);
 
   const groupItems: readonly MenuEntry[] = GROUP_ORDER.map((key) => ({
@@ -508,17 +511,19 @@ export function SourcePicker({ t, sources, sourceLabels, sourceMeta, selected, o
               <div className="dsh-invest-wizard-source-group-head">
                 <h4>{group.label}</h4>
                 <span className="dsh-invest-wizard-source-group-count">{group.rows.length}</span>
-                <button
-                  type="button"
-                  className="dsh-invest-wizard-source-group-toggle"
-                  data-testid={`wizard-source-group-toggle-${safeKey}`}
-                  onClick={() => {
-                    const ids = group.rows.map((row) => row.id);
-                    onChange(allSelected ? selected.filter((id) => !ids.includes(id)) : [...new Set([...selected, ...ids])]);
-                  }}
-                >
-                  {t(allSelected ? 'trading.wizard.sources.group.clear' : 'trading.wizard.sources.group.selectAll')}
-                </button>
+                {group.rows.length > 1 ? (
+                  <button
+                    type="button"
+                    className="dsh-invest-wizard-source-group-toggle"
+                    data-testid={`wizard-source-group-toggle-${safeKey}`}
+                    onClick={() => {
+                      const ids = group.rows.map((row) => row.id);
+                      onChange(allSelected ? selected.filter((id) => !ids.includes(id)) : [...new Set([...selected, ...ids])]);
+                    }}
+                  >
+                    {t(allSelected ? 'trading.wizard.sources.group.clear' : 'trading.wizard.sources.group.selectAll')}
+                  </button>
+                ) : null}
               </div>
               <div className="dsh-invest-wizard-source-list">{group.rows.map(renderRow)}</div>
             </div>

@@ -65,7 +65,7 @@ export async function openInvest(page: Page): Promise<Locator> {
 }
 
 /**
- * 走完「新建策略」向导：免责门 → 提示词 → 名字 → 数据源 → 风控 → 确认。
+ * 走完「新建策略」向导：免责门 → 提示词与名字（同一屏）→ 数据源 → 风控 → 确认。
  *
  * 用提示词入口是因为新用户第一次没有可复制的模板；风险规则保持默认的
  * human-approval（新建策略最安全的一档）。
@@ -85,12 +85,11 @@ export async function createStrategyViaWizard(page: Page, name: string): Promise
 
   await page.getByTestId('wizard-choice-prompt').click();
   await page.getByTestId('wizard-prompt').fill('只做 BTC/USDT；跌破 5 日线平仓。');
-  await page.getByTestId('wizard-next').click();
-
+  // 名称和提示词同一步；提示词为纯中文时不会自动给出可用目录名。
   await page.getByTestId('wizard-name').fill(name);
   await page.getByTestId('wizard-next').click();
 
-  // 第 3 步只有数据源，可以空着：策略不绑账户，执行时再定。
+  // 第 2 步只有数据源，可以空着：策略不绑账户，执行时再定。
   await page.getByTestId('wizard-next').click();
 
   await page.getByTestId('wizard-allowlist').fill('BTC/USDT');

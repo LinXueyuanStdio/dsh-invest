@@ -1,8 +1,8 @@
 /**
  * 用户故事 8:从「新建策略」向导创建一条策略。
  *
- * 轨迹是真实用户能走的那条:策略列表 → 新建策略 → 提示词 → 名称 → 数据源
- * → 风险确认 → 创建。第 3 步只有数据源:账户在执行时随 Executor Session 指定，不绑定在策略上；
+ * 轨迹是真实用户能走的那条:策略列表 → 新建策略 → 提示词与名称(同一屏) → 数据源
+ * → 风险确认 → 创建。第 2 步只有数据源:账户在执行时随 Executor Session 指定，不绑定在策略上；
  * 这里的「添加数据源」打开同一个设置对话框，验证设置与向导之间的状态同步。
  */
 
@@ -29,39 +29,36 @@ test.describe('US-8 创建策略向导', () => {
 
     const wizard = page.getByTestId('strategy-wizard');
     await expect(wizard).toBeVisible();
-    // 第 1 步:来源与内容在同一步,选提示词后仍要写出正文。
-    await expect(wizard).toContainText(/策略从哪里来|Where does the strategy come from/i);
+    // 第 1 步:来源、内容、名称、描述、标签与落盘路径在同一屏。
+    await expect(wizard).toContainText(/名称 \/ 描述|Name \/ description/i);
     await expect(wizard.getByTestId('wizard-next')).toBeDisabled();
     // 出口始终在视口里:这是布局回归的判据,而不是「元素存在」。
     await expect(wizard.getByTestId('wizard-next')).toBeInViewport();
-    await page.screenshot({ path: testInfo.outputPath('us8-1-source.png') });
+    await page.screenshot({ path: testInfo.outputPath('us8-1-identity.png') });
     await wizard.getByTestId('wizard-choice-prompt').click();
     await expect(wizard.getByTestId('wizard-next')).toBeDisabled();
-    await expect(wizard.getByTestId('wizard-prompt-path')).toContainText(/strategies\/.*\/strategy\.md/);
+    await expect(wizard.getByTestId('wizard-path')).toContainText(/strategies\/.*\/strategy\.md/);
     await wizard.getByTestId('wizard-prompt').fill('Buy when the 1h close breaks the prior 20-bar high, stop at the breakout level, risk 1% per trade.');
-    // 提示词一填,预览路径就跟着换(名称在第 2 步才定)。
-    await expect(wizard.getByTestId('wizard-prompt-path')).toContainText(/strategies\/buy-when-the\/strategy\.md/);
-    await expect(wizard.getByTestId('wizard-next')).toBeEnabled();
-    await page.screenshot({ path: testInfo.outputPath('us8-1-prompt.png') });
-    await wizard.getByTestId('wizard-next').click();
-
+    // 提示词一填,建议名称与路径就跟着换;用户仍可改名。
+    await expect(wizard.getByTestId('wizard-path')).toContainText(/strategies\/buy-when-the/);
     const name = unique('Wizard Strategy');
     await wizard.getByTestId('wizard-name').fill(name);
     // 名称生成 slug,预览必须是真实会落盘的路径。
     await expect(wizard.getByTestId('wizard-path')).toContainText(/strategies\/wizard-strategy-[a-z0-9-]+\/strategy\.md/);
-    await page.screenshot({ path: testInfo.outputPath('us8-2-name.png') });
+    await expect(wizard.getByTestId('wizard-next')).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath('us8-1-prompt.png') });
     await wizard.getByTestId('wizard-next').click();
 
-    // 第 3 步只有数据源:账户不绑在策略上,Next 仍可用。
+    // 第 2 步只有数据源:账户不绑在策略上,Next 仍可用。
     await expect(wizard).toContainText(/数据源|Data sources/i);
     await expect(wizard).not.toContainText(/交易账户|Trading accounts/i);
     await expect(wizard.getByTestId('wizard-next')).toBeEnabled();
 
-    // 「添加数据源」指向设置的「数据」页;关掉之后向导仍停在第三步。
+    // 「添加数据源」指向设置的「数据」页;关掉之后向导仍停在第二步。
     await wizard.getByTestId('wizard-add-source').click();
     const settings = page.locator('.dsh-invest-dialog');
     await expect(settings).toBeVisible();
-    await expect(settings.getByRole('tab', { name: /数据|Data/i })).toHaveAttribute('aria-selected', 'true');
+    await expect(settings.getByRole('tab', { name: /Provider settings|提供商配置/i })).toHaveAttribute('aria-selected', 'true');
     // 宿主 Modal 有 200ms 的淡入;截图要等它结束,否则会拍到半透明的中间帧。
     await expect(settings).toHaveCSS('opacity', '1');
     await page.screenshot({ path: testInfo.outputPath('us8-3-settings.png') });
@@ -72,14 +69,14 @@ test.describe('US-8 创建策略向导', () => {
     await page.screenshot({ path: testInfo.outputPath('us8-3-bindings.png') });
     await wizard.getByTestId('wizard-next').click();
 
-    // 第 4 步:单选风控规则 + 硬上限;默认人类审批。
+    // 第 3 步:单选风控规则 + 硬上限;默认人类审批。
     await expect(wizard.getByTestId('wizard-rule-human-approval')).toHaveAttribute('aria-checked', 'true');
     await expect(wizard.getByTestId('wizard-rule-full-access')).toBeVisible();
     await expect(wizard.getByTestId('wizard-max-order')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us8-4-risk.png') });
     await wizard.getByTestId('wizard-next').click();
 
-    // 第 5 步:确认摘要之后才能创建。
+    // 第 4 步:确认摘要之后才能创建。
     await expect(wizard.getByTestId('wizard-confirm-path')).toContainText(/strategies\/wizard-strategy-[a-z0-9-]+\/strategy\.md/);
     await expect(wizard.getByTestId('wizard-create')).toBeEnabled();
     await expect(wizard.getByTestId('wizard-create')).toBeInViewport();
