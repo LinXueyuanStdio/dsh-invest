@@ -279,8 +279,7 @@ describe('事件提醒运行时', () => {
       now: () => noHost.clock.now,
       warn: () => {},
     });
-    await expect(runtime.subscribe(spec({ delivery: 'host' })))
-      .rejects.toBeInstanceOf(EventWatchError);
+    expect(() => runtime.subscribe(spec({ delivery: 'host' }))).toThrow(EventWatchError);
 
     const off = new EventWatchRuntime({
       service: noHost.service,
@@ -291,14 +290,14 @@ describe('事件提醒运行时', () => {
       now: () => noHost.clock.now,
       warn: () => {},
     });
-    await expect(off.subscribe(spec({ delivery: 'host' })))
-      .rejects.toMatchObject({ code: 'host-disabled' });
+    expect(() => off.subscribe(spec({ delivery: 'host' }))).toThrow(expect.objectContaining({ code: 'host-disabled' }));
   });
 
   it('subscribe 落成 handler=event-alert 的任务，list 读回 spec', async () => {
     const test = harness();
-    const handle = await test.runtime.subscribe(spec({ every: 120_000 }), { sessionId: 'sess-1' });
+    const handle = test.runtime.subscribe(spec({ every: 120_000 }), { sessionId: 'sess-1' });
     expect(handle.id).toMatch(/^task-/);
+    await handle.ready;
     const list = test.runtime.list();
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({

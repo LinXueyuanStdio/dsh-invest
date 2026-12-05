@@ -562,9 +562,10 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
         </p>
 
         <h3>订阅（watch）</h3>
-        <pre><code>ctx.investEventWatch.subscribe(spec, { sessionId?, workspace? }) → { id, pause, resume, dispose }
+        <pre><code>ctx.investEventWatch.subscribe(spec, { sessionId?, workspace? }) → { id, ready, pause, resume, dispose }
 ctx.investEventWatch.list() → EventWatchInfo[]</code></pre>
-        <p><code>spec</code> 落在任务的 <code>payload.spec</code>，由
+        <p><code>subscribe</code> 同步返回句柄，<code>ready</code> 是持久化结果（失败时 reject）；
+          <code>spec</code> 落在任务的 <code>payload.spec</code>，由
           <code>eventWatchSpecSchema</code> 校验：</p>
         <table>
           <thead><tr><th>字段</th><th>约束</th><th>说明</th></tr></thead>

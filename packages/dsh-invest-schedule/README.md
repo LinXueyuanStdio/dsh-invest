@@ -115,7 +115,7 @@ export function apply(ctx: Ctx): void {
 ## 事件提醒
 
 ```ts
-const watch = await ctx.investEventWatch.subscribe({
+const watch = ctx.investEventWatch.subscribe({
   title: '业绩预告',
   query: '业绩预增',
   subjects: [{ venue: 'tencent', ticker: '600519' }],
@@ -123,7 +123,8 @@ const watch = await ctx.investEventWatch.subscribe({
   lookbackMs: 86_400_000,
   judge: { keywords: ['预增'], prompt: '是否构成业绩预增' },
   delivery: 'inbox', // 或 'host'
-}, { sessionId })
+}, { sessionId });
+await watch.ready;
 
 ctx.investEventSources.register({
   id: 'acme:events',

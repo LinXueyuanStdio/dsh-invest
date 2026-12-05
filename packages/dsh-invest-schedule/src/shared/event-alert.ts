@@ -154,9 +154,11 @@ export interface EventSourceInfo {
   readonly windowMs?: number;
 }
 
-/** 订阅句柄。`subscribe` 成功后立即可用。 */
+/** 订阅句柄。`subscribe` 同步返回；持久化失败通过 `ready` 暴露。 */
 export interface EventWatchHandle {
   readonly id: string;
+  /** 任务写入结果；失败时 reject。方法会先等它。 */
+  readonly ready: Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   dispose(): Promise<void>;
