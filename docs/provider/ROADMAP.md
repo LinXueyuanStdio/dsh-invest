@@ -300,8 +300,8 @@
 | 5 | `sina` | 期权链加 `month` 参数（全月份） | 9 | **已落**（2026-12-05，11 个用例）；`month=YYYY-MM` 或 `all`（前 8 个月），每行带 `month` |
 | 6 | `eastmoney` | `stock-fund-flow` 加 `klt=1` 分钟口径 | 3 | 待排期 |
 | 7 | `nbs` | CPI / PPI（同站「数据发布」页） | 11 | **已落**（2026-12-05，9 个用例 + 真实页面复核）：`nbs:cpi` / `nbs:ppi`；GDP 未接（季频、版式另算） |
-| 8 | `chinamoney` | SHIBOR、人民币中间价（同栏目 CSV） | 11 | 待排期 |
-| 9 | `pbc` | M2 / 社融存量（同一三级跳链路） | 11 | 待排期 |
+| 8 | `chinamoney` | SHIBOR、人民币中间价 | 11 | **待实测**（2026-12-05 已排除：旧 CSV 路径 `data/currency/{shibor,cnyfx}-chrt.csv` 全 404；SHIBOR 走 `POST /ags/ms/cm-u-bk-shibor/ShiborHis`，但 `startDate/endDate` 换 `yyyy-MM-dd`、`yyyyMMdd`、加 `pageNum/pageSize` 都只回口径列表、**不回数据行**；中间价是 JS 片段按页 id 拉数，入口还没定位） |
+| 9 | `pbc` | M2 / 社融存量（同一三级跳链路） | 11 | **待实测**（2026-12-05 已排除：「货币统计概览」专题页挂的是**国际储备与外币流动性模板**与 ARC 日历，不是 M2；社融存量与 M2 需在年份页另找栏目） |
 | 10 | `hkex` | 南向资金 + 每日成交额（同 DailyStat 文件族） | 3/11 | **已落**（2026-12-05，9 个用例）：`hkex:southbound`，与北向同一文件；南向港元、汇总多买/卖分项 |
 | 11 | `sse` / `szse` | 官方两融明细、官方龙虎榜 | 3/4 | **SSE 已落**（2026-12-05，9 个用例）：`sse:margin-trading`。SZSE 官方两融（`fund.szse.cn` / `ShowReport`）本机 TLS 不通，未落；龙虎榜两者的表结构都还没摸 |
 | 12 | `sina` | `sina:research-reports`（研报第二来源） | 2 | ⚠️ 待裁决：HTML 表格，属既有包扩口 |
