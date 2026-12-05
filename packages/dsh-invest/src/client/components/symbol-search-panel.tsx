@@ -766,6 +766,14 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   }, [parentOwnsSources, ownSources, loadSources]);
   const reloadSources = props.onReloadSources ?? loadSources;
   const [catalog, setCatalog] = useState<readonly SymbolSearchEntry[]>([]);
+  /*
+   * 跨搜索记住已经出现过的目录行：多选时用户会分几次搜不同的代码，确认那一步
+   * 需要把已选 id 映射回 ticker，而 catalog 只保留当前这一次查询的结果。
+   */
+  const seenEntries = useRef(new Map<string, SymbolSearchEntry>());
+  const rememberEntries = useCallback((entries: readonly SymbolSearchEntry[]): void => {
+    for (const entry of entries) seenEntries.current.set(entry.instrumentId, entry);
+  }, []);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
@@ -965,6 +973,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (entries.length === 0) return;
     const accepted = props.acceptEntry === undefined ? entries : entries.filter(props.acceptEntry);
     if (accepted.length === 0) return;
+    rememberEntries(accepted);
     setCatalog((current) => {
       const seen = new Set(current.map((entry) => entry.instrumentId));
       const next = [...current];
@@ -975,7 +984,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       }
       return next;
     });
-  }, [props.acceptEntry]);
+  }, [props.acceptEntry, rememberEntries]);
 
   /** 预热进度存两份:轮询要比较上一刻的 running,不能等下一次渲染。 */
   const applyWarming = useCallback((info: SymbolWarmInfo | undefined): void => {
@@ -1100,6 +1109,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const cached = searchCacheFor(props.api).get(key);
     const at = Date.now();
     if (cached !== undefined && at - cached.at < SEARCH_CACHE_TTL_MS && alive.current && gen === generation.current) {
+      rememberEntries(rowsToEntries(cached.rows));
       setCatalog(rowsToEntries(cached.rows));
       setCatalogFailed(false);
       setCatalogLoading(false);
@@ -1112,6 +1122,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       return;
     }
     const entries = rowsToEntries(result.rows);
+    rememberEntries(entries);
     setCatalog(entries);
     lastPageIds.current = result.rows.map((row) => `${row.venue}:${row.ticker}`);
     {
@@ -1136,7 +1147,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     // 索引还在补且一条都没有:继续显示 loading,别先闪一下「无结果」。
     setCatalogLoading(entries.length === 0 && stillWarming);
     if (!stillWarming) warmLongTail();
-  }, [applyWarming, datasetKeyOf, props.api, rowsToEntries, warmLongTail]);
+  }, [applyWarming, datasetKeyOf, props.api, rememberEntries, rowsToEntries, warmLongTail]);
 
   /*
    * 打开弹窗时探测宿主目录索引,并按需预热主源。
@@ -1469,7 +1480,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   /** 按 id 取回完整候选（含 provider/ticker/market），调用方不必再拆 id。 */
   const entriesOf = useCallback((ids: readonly string[]): SymbolSearchEntry[] => {
-    const byId = new Map(catalog.map((entry) => [entry.instrumentId, entry]));
+    const byId = new Map(seenEntries.current);
     return ids.flatMap((id) => {
       const entry = byId.get(id);
       return entry === undefined ? [] : [entry];
@@ -1691,7 +1702,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   };
   const submit = async (): Promise<void> => {
     if (count === 0) return;
-    const byId = new Map(catalog.map((entry) => [entry.instrumentId, entry]));
+    const byId = new Map(seenEntries.current);
     if (props.onConfirm !== undefined) {
       props.onConfirm(
         [...selected],
