@@ -9,7 +9,7 @@
  */
 
 import type { BarRange, DataProvider, OHLCV } from '@luxalgo/vela';
-import { parseDetailSymbol } from './detail-model.ts';
+import { splitTickerMarket } from '../shared/invest/identity.ts';
 import { createHostProvider } from './chart/host-provider.ts';
 import { clientChartProviderOf } from './chart/provider-registry.ts';
 import { barsHistory } from './history/bars-store.ts';
@@ -44,20 +44,36 @@ export function detailProviderOf(venue: string): DataProvider {
   return provider;
 }
 
+/** 详情 bars 的结构化入参；调用方手里本来就有这三段。 */
+export interface DetailBarsQuery {
+  readonly venue: string;
+  readonly ticker: string;
+  /** 规范市场键；缺省时 ticker 自带前缀（旧文档）。 */
+  readonly market?: string;
+}
+
 /**
- * 默认取 bars。`symbol` 是 `venue:ticker`。
- * @param symbol - 标的 id。
+ * 默认取 bars。
+ *
+ * `market` 到 Vela 的 ticker 只在这里编码一次（`linear-usdt:BTC/USDT:USDT`），
+ * 不再让每个调用方自己拼 `venue:ticker` 再让下层拆回来。
+ * @param query - venue/ticker/市场键。
  * @param timeframe - Vela 周期。
  * @param range - Vela 的区间；缺省取一屏。
- * @returns 升序 bars；认不出 venue/ticker 时抛错（由调用方落成可重试的说明）。
+ * @returns 升序 bars；缺 venue/ticker 时抛错（由调用方落成可重试的说明）。
  */
 export async function loadDetailBars(
-  symbol: string,
+  query: DetailBarsQuery,
   timeframe: string,
   range: BarRange = { limit: DETAIL_BARS },
 ): Promise<readonly OHLCV[]> {
-  const { venue, ticker } = parseDetailSymbol(symbol);
-  if (venue === '' || ticker === '') throw new Error(`无法解析标的:${symbol}`);
+  const venue = query.venue.trim();
+  const rawTicker = query.ticker.trim();
+  if (venue === '' || rawTicker === '') throw new Error(`无法解析标的:${venue}:${rawTicker}`);
+  const bare = query.market === undefined
+    ? rawTicker
+    : splitTickerMarket(rawTicker, [query.market]).ticker;
+  const ticker = query.market === undefined ? bare : `${query.market}:${bare}`;
   const identity = {
     venue,
     ticker,

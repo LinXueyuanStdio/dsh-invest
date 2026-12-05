@@ -114,6 +114,10 @@ export interface DetailChartHandle {
 /** 建图入参。 */
 export interface DetailChartOptions {
   readonly symbol: string;
+  /** 结构化身份；缺省时从 `symbol` 兜底解析。 */
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly market?: string;
   readonly timeframe: string;
   readonly theme: VelaThemeName;
   /** 界面语言;缺省英文。Vela 的菜单/设置/指标目录按它翻译。 */
@@ -239,7 +243,7 @@ function chartProviderOf(
       const historyRequest = range.from !== undefined || range.to !== undefined;
       if (!historyRequest) onStatus?.('loading');
       try {
-        const bars = await loadDetailBars(`${venue}:${ticker}`, timeframe, range);
+        const bars = await loadDetailBars({ venue, ticker }, timeframe, range);
         if (bars.length === 0) {
           if (!historyRequest) onStatus?.('empty');
           return [];
@@ -335,7 +339,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     if (status === 'empty' || status === 'error') terminal = status;
     options.onStatus?.(status, message);
   };
-  const { venue } = parseDetailSymbol(options.symbol);
+  const venue = options.venue ?? parseDetailSymbol(options.symbol).venue;
   if (venue === '') throw new Error(`无法解析标的:${options.symbol}`);
   const pausable = chartProviderOf(venue, (status, message) => { report(status, message); });
   /*
@@ -824,7 +828,6 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     }
     let cancelled = false;
     setTimeframesReady(false);
-    const { venue } = parseDetailSymbol(symbol);
     /*
      * `/sources` 可能挂住(尤其桌面壳刚起、设置面还没到)。周期表只是顶栏的
      * chips,不能让它挡住整张图:最多等 1.2s,先按全档位建图;列表晚到再按
@@ -842,7 +845,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       }
     });
     return () => { cancelled = true; clearTimeout(fallback); };
-  }, [symbol, locale, props.supportedTimeframes]);
+  }, [symbol, venue, locale, props.supportedTimeframes]);
 
   const availableTimeframes = (() => {
     const list = props.supportedTimeframes ?? fetchedTimeframes;
@@ -907,6 +910,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       try {
         const chart = await create(container, {
           symbol,
+          ...(target?.venue === undefined ? {} : { venue: target.venue }),
+          ...(target?.ticker === undefined ? {} : { ticker: target.ticker }),
+          ...(target?.market === undefined ? {} : { market: target.market }),
           timeframe,
           timeframes: availableTimeframes,
           favoriteTimeframes: availableTimeframes,

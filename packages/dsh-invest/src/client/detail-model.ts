@@ -13,6 +13,7 @@ import type {
   NewsFeed,
   ProfileDocument,
 } from '../shared/detail.ts';
+import { parseInstrumentRef } from '../shared/invest/identity.ts';
 import type { InstrumentDetailTarget } from './instrument/types.ts';
 
 /** 把双语常量取成当前语言。 */
@@ -34,15 +35,18 @@ export interface DetailSectionState {
   readonly nextCursor?: string;
 }
 
-/** 从 Vela 标的解析 venue/ticker。 */
+/**
+ * 从 Vela 标的解析 venue/ticker。
+ *
+ * 只服务旧 `instrumentId` 的兜底；新调用方直接给 `InstrumentDetailTarget` 的
+ * `venue/ticker`，不再走这里。四段 id 由规范解析器处理，`lastIndexOf` 那套会
+ * 把 `BTC/USDT:USDT` 截成 `USDT`。
+ */
 export function parseDetailSymbol(symbol: string | undefined): { venue: string; ticker: string } {
   const text = typeof symbol === 'string' ? symbol : '';
-  const at = text.indexOf(':');
-  if (at < 0) return { venue: '', ticker: text.trim() };
-  return {
-    venue: text.slice(0, at).toLowerCase(),
-    ticker: text.slice(at + 1).trim(),
-  };
+  const parts = parseInstrumentRef(text);
+  if (parts === undefined) return { venue: '', ticker: text.trim() };
+  return { venue: parts.venue, ticker: parts.ticker };
 }
 
 /**

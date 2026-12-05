@@ -20,10 +20,25 @@ describe('详情图 bars range', () => {
     };
     const dispose = registerClientChartProvider({ id: 'range-test', create: () => provider });
     try {
-      await loadDetailBars('range-test:ABC', 'D', { from: 100, to: 200, limit: 10 });
+      await loadDetailBars({ venue: 'range-test', ticker: 'ABC' }, 'D', { from: 100, to: 200, limit: 10 });
       expect(getBars).toHaveBeenLastCalledWith('ABC', 'D', { from: 100, to: 200, limit: 10 });
-      await loadDetailBars('range-test:ABC', 'D');
+      await loadDetailBars({ venue: 'range-test', ticker: 'ABC' }, 'D');
       expect(getBars).toHaveBeenLastCalledWith('ABC', 'D', { limit: 240 });
+    } finally {
+      dispose();
+    }
+  });
+
+  it('四段 id 的 ticker 不会被截成最后一个冒号段', async () => {
+    const getBars = vi.fn(async (_ticker: string) => [bar(1)]);
+    const provider: DataProvider = {
+      info: () => ({ name: 'canonical-test', capabilities: { enumerate: false, stream: false, symbolInfo: false } }),
+      getBars,
+    };
+    const dispose = registerClientChartProvider({ id: 'canonical-test', create: () => provider });
+    try {
+      await loadDetailBars({ venue: 'canonical-test', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' }, 'D');
+      expect(getBars).toHaveBeenLastCalledWith('linear-usdt:BTC/USDT:USDT', 'D', expect.anything());
     } finally {
       dispose();
     }
