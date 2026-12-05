@@ -4,6 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  loadSourceInfos,
   loadSourceRows,
   loadSources,
   peekSources,
@@ -59,6 +60,20 @@ describe('sources-store', () => {
     expect(rows.rows).toHaveLength(1);
     expect(loaded?.sources[0]?.id).toBe('sina');
     expect(calls).toHaveLength(1);
+  });
+
+  it('窄投影与完整投影共用同一次请求与一份快照', async () => {
+    const calls = stubFetch({
+      sources: [{
+        id: 'tencent',
+        label: { zh: '腾讯行情', en: 'Tencent Finance' },
+        venue: { id: 'tencent', timeframes: ['D'], maxLimit: 320 },
+      }],
+    });
+    const [narrow, infos] = await Promise.all([loadSources(), loadSourceInfos()]);
+    expect(calls).toHaveLength(1);
+    expect(narrow?.sources[0]?.label).toEqual({ zh: '腾讯行情', en: 'Tencent Finance' });
+    expect(infos[0]?.venue?.timeframes).toEqual(['D']);
   });
 
   it('60 秒内重复读不再请求', async () => {

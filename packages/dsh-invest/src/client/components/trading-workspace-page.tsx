@@ -14,13 +14,14 @@ import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import type { InvestDataApi } from '../data-api.ts';
 import { SESSION_LIST_DATASET_ID } from '../../shared/invest/session.ts';
 import { listExecutorSessions } from '../executor-session-api.ts';
-import { DEFAULT_LOCALE, resolveText, type LocaleId, type LocalizedText } from '../../shared/locale.ts';
+import { DEFAULT_LOCALE, resolveText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import { reportToHost } from '../diagnostics.ts';
-import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
+import { loadSources } from '../sources-store.ts';
+import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace } from '../session.ts';
 import { createDownloadsApi, type DownloadsApi, type InstallationView } from '../downloads-api.ts';
 import type { ExecutorPageInfo, ExecutorPageOptions, TradingApi, TradingState } from '../trading-api.ts';
 import { useExecutorPager } from '../executor-pager.ts';
@@ -59,26 +60,6 @@ function sessionRowsOf(value: unknown): readonly ExecutorSessionSummaryView[] | 
 /* 会话投影的廉价签名:内容没变就不换引用,列表的 memo 才能真的省下工作。 */
 function jsonlKeyOf(rows: readonly ExecutorSessionSummaryView[]): string {
   return rows.map((row) => `${row.executorSessionId}\u0000${row.status}\u0000${row.createdAt}\u0000${row.title ?? ''}`).join('\u0001');
-}
-
-/**
- * `/sources` 的 `label` 是双语的（{@link LocalizedText}），不是字符串。
- *
- * 与 `settings-api.ts` 的 `localizedOf` 同一判据：两种语言都非空才收；缺一种
- * 就退回 id，而不是把整条源丢掉。按当前界面语言选，不按浏览器语言猜 ——
- * `t.locale` 是语言服务给的那一个，没有语言服务时用共享的默认语言。
- * @param value - wire 上的 `label`。
- * @param fallback - 形状不认时的展示名（通常是源 id）。
- * @param locale - 当前界面语言。
- * @returns 该语言下的展示名。
- */
-function sourceLabelOf(value: unknown, fallback: string, locale: LocaleId): string {
-  if (typeof value !== 'object' || value === null) return fallback;
-  const record = value as Record<string, unknown>;
-  const zh = record['zh'];
-  const en = record['en'];
-  if (typeof zh !== 'string' || typeof en !== 'string' || zh.trim() === '' || en.trim() === '') return fallback;
-  return resolveText({ zh, en }, locale);
 }
 
 /** 读回上次停的页面;非法/形状不对一律当没有。 */
@@ -645,30 +626,22 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /*
    * 插件源(binance / tencent / ccxt 的公开行情)不在 `InvestSettings` 里 —— 微内核之后
    * 设置只存用户可编辑的 builtins/custom 与交易所派生源。向导第 3 步要能把插件源也
-   * 列出来,所以额外读一次 `/sources`;读不到就只显示设置里的源,不阻塞建策略。
+   * 列出来,所以读共享的 `/sources` 投影(请求/缓存都在 sources-store);读不到就只
+   * 显示设置里的源,不阻塞建策略。
    */
   useEffect(() => {
     let cancelled = false;
-    void fetch('/dsh-invest/sources', { headers: withSessionHeader() })
-      .then((response) => response.ok ? response.json() : undefined)
-      .then((body: unknown) => {
+    void loadSources()
+      .then((loaded) => {
         if (cancelled) return;
-        const list = typeof body === 'object' && body !== null && Array.isArray((body as { sources?: unknown }).sources)
-          ? (body as { sources: Array<Record<string, unknown>> }).sources
-          : [];
         // 只收**能取数**的插件源:metadata-only 的目录条目没有 venue,绑给策略也取不到行情。
-        setPluginSources(list.flatMap((entry) => {
-          const id = entry['id'];
-          if (typeof id !== 'string' || id === '') return [];
-          if (typeof entry['venue'] !== 'object' || entry['venue'] === null) return [];
-          const marketType = entry['marketType'];
-          const market = typeof marketType === 'string' && marketType !== '' ? marketType : undefined;
-          return [{
-            id,
-            label: sourceLabelOf(entry['label'], id, sourceLocale),
-            ...(market === undefined ? {} : { market }),
-          }];
-        }));
+        setPluginSources((loaded?.sources ?? []).flatMap((source) => (
+          source.venue === undefined ? [] : [{
+            id: source.id,
+            label: resolveText(source.label, sourceLocale) || source.id,
+            ...(source.marketType === undefined ? {} : { market: source.marketType }),
+          }]
+        )));
       })
       .catch(() => undefined);
     return () => { cancelled = true; };

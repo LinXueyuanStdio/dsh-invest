@@ -14,165 +14,10 @@
 
 import { normalizeSettings, type InvestSettings, type ProxySettings } from '../shared/settings.ts';
 import type { ProxyTestResult } from '../host/feed/egress.ts';
-import type { PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
-import { loadSourceRows } from './sources-store.ts';
-import type { ProviderVenueCapabilities } from '../shared/venue-clock.ts';
-import { normalizeVenueClock } from '../shared/venue-clock.ts';
-import type { VenueCaps } from '../shared/invest/projection.ts';
-import type { LocalizedText } from '../shared/locale.ts';
+import type { PluginSourceInfo } from '../shared/sources.ts';
+import { loadSourceInfos } from './sources-store.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
-
-/** 读一条 `venue` 的能力声明；三个布尔都认才收。 */
-function capabilitiesOf(value: unknown): ProviderVenueCapabilities | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const record = value as Record<string, unknown>;
-  const enumerate = record['enumerate'];
-  const stream = record['stream'];
-  const symbolInfo = record['symbolInfo'];
-  if (typeof enumerate !== 'boolean' || typeof stream !== 'boolean' || typeof symbolInfo !== 'boolean') {
-    return undefined;
-  }
-  return { enumerate, stream, symbolInfo };
-}
-
-/** `VenueCaps` 的七个切面键。 */
-const CAP_KEYS = ['catalog', 'history', 'snapshot', 'stream', 'lake', 'execution', 'detail'] as const;
-
-/**
- * 读一份 `caps` 投影。
- *
- * 它是**纯 JSON**：函数（`stream.connKey`）已经被序列化丢掉，所以客户端只做
- * 「七个键里哪些是普通对象」的形状校验，内部字段原样交给消费者。坏项逐条丢，
- * 一个坏切面不该连累整条 venue —— 消费者拿不到 caps 时会回退到布尔能力。
- * @param value - 响应里的 `source.venue.caps`。
- * @returns 能力投影；一个可认的切面都没有时 undefined。
- */
-function capsOf(value: unknown): VenueCaps | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const record = value as Record<string, unknown>;
-  const caps: Record<string, unknown> = {};
-  for (const key of CAP_KEYS) {
-    const facet = record[key];
-    if (typeof facet === 'object' && facet !== null && !Array.isArray(facet)) {
-      caps[key] = { ...(facet as Record<string, unknown>) };
-    }
-  }
-  return Object.keys(caps).length === 0 ? undefined : caps as VenueCaps;
-}
-
-/**
- * 读一条 `venue` 投影。
- *
- * 只认能画图的最小形状:id 非空、timeframes 是至少一项的字符串数组。缺
- * `maxLimit` 时用 0(宿主读侧只会用它做提示);`markets` / `defaultMarket` 是
- * 多市场 venue 的 family 来源,原样收下(推导见 `chart/venue-market.ts`)。
- * 形状不认就**整条丢掉** —— 一个坏 venue 不该让设置页连带失败。
- * @param value - 响应里的 `source.venue`。
- * @returns 投影;形状不认时 undefined。
- */
-function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  const id = typeof record['id'] === 'string' ? record['id'].trim() : '';
-  if (id === '' || !Array.isArray(record['timeframes'])) return undefined;
-  const timeframes = record['timeframes']
-    .filter((one): one is string => typeof one === 'string' && one.trim() !== '');
-  if (timeframes.length === 0) return undefined;
-  const maxLimit = typeof record['maxLimit'] === 'number' && Number.isFinite(record['maxLimit'])
-    ? record['maxLimit']
-    : 0;
-  const clock = normalizeVenueClock(record['clock']);
-  const symbolIcon = typeof record['symbolIcon'] === 'string' && record['symbolIcon'].trim() !== ''
-    ? record['symbolIcon'].trim()
-    : undefined;
-  const capabilities = capabilitiesOf(record['capabilities']);
-  const caps = capsOf(record['caps']);
-  const displayName = localizedOf(record['displayName']);
-  const requiresApiKey = record['requiresApiKey'] === true ? true : undefined;
-  /*
-   * 多市场 venue 的市场轴。坏项/空串逐条丢掉,但**不**因为一条坏键就丢整份 venue:
-   * 缺省的 `defaultMarket` 仍能解析出 family,丢整份会让这个源彻底不能画图。
-   */
-  const markets = Array.isArray(record['markets'])
-    ? record['markets'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-    : [];
-  const defaultMarket = typeof record['defaultMarket'] === 'string' && record['defaultMarket'].trim() !== ''
-    ? record['defaultMarket'].trim()
-    : undefined;
-  const ticks = ticksOf(record['ticks']);
-  return {
-    id,
-    timeframes,
-    maxLimit,
-    ...(displayName === undefined ? {} : { displayName }),
-    ...(requiresApiKey === undefined ? {} : { requiresApiKey }),
-    ...(markets.length === 0 ? {} : { markets }),
-    ...(defaultMarket === undefined ? {} : { defaultMarket }),
-    ...(ticks === undefined ? {} : { ticks }),
-    ...(clock === undefined ? {} : { clock }),
-    ...(symbolIcon === undefined ? {} : { symbolIcon }),
-    ...(capabilities === undefined ? {} : { capabilities }),
-    ...(caps === undefined ? {} : { caps }),
-  };
-}
-
-/** 每市场最小变动；键必须是非空字符串，值必须是两个正数。 */
-function ticksOf(value: unknown): Readonly<Record<string, { readonly price: number; readonly amount: number }>> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const out: Record<string, { readonly price: number; readonly amount: number }> = {};
-  for (const [market, raw] of Object.entries(value as Record<string, unknown>)) {
-    if (market.trim() === '' || typeof raw !== 'object' || raw === null) continue;
-    const tick = raw as Record<string, unknown>;
-    const price = typeof tick['price'] === 'number' && Number.isFinite(tick['price']) && tick['price'] > 0 ? tick['price'] : undefined;
-    const amount = typeof tick['amount'] === 'number' && Number.isFinite(tick['amount']) && tick['amount'] > 0 ? tick['amount'] : undefined;
-    if (price === undefined || amount === undefined) continue;
-    out[market] = { price, amount };
-  }
-  return Object.keys(out).length === 0 ? undefined : out;
-}
-
-/** 读一段双语文案；两语都非空才收。 */
-function localizedOf(value: unknown): LocalizedText | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  const zh = record['zh'];
-  const en = record['en'];
-  return typeof zh === 'string' && typeof en === 'string' && zh.trim() !== '' && en.trim() !== ''
-    ? { zh, en }
-    : undefined;
-}
-
-/** 读一个图标；不认的形状丢掉（图标是展示面，不该拖垮整条源）。 */
-function iconOf(value: unknown): PluginIcon | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  if (record['kind'] === 'builtin' && typeof record['id'] === 'string' && record['id'].trim() !== '') {
-    return { kind: 'builtin', id: record['id'] };
-  }
-  if (record['kind'] === 'svg' && typeof record['viewBox'] === 'string' && typeof record['body'] === 'string') {
-    return { kind: 'svg', viewBox: record['viewBox'], body: record['body'] };
-  }
-  return undefined;
-}
-
-/** 读外链列表；坏项逐条丢弃。 */
-function linksOf(value: unknown): readonly PluginLink[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const links: PluginLink[] = [];
-  for (const one of value) {
-    if (typeof one !== 'object' || one === null) continue;
-    const record = one as Record<string, unknown>;
-    const rel = record['rel'];
-    const url = record['url'];
-    if (rel !== 'homepage' && rel !== 'docs' && rel !== 'api-key' && rel !== 'support' && rel !== 'status') continue;
-    if (typeof url !== 'string' || url.trim() === '') continue;
-    const mode = record['mode'] === 'live' || record['mode'] === 'testnet' ? record['mode'] : undefined;
-    const label = localizedOf(record['label']);
-    links.push({ rel, url, ...(mode === undefined ? {} : { mode }), ...(label === undefined ? {} : { label }) });
-  }
-  return links.length === 0 ? undefined : links;
-}
 
 /** 设置面的读取/保存/更新检查。 */
 export interface SettingsApi {
@@ -180,7 +25,12 @@ export interface SettingsApi {
   read(): Promise<InvestSettings>;
   /** 保存设置;返回宿主规整后的那一份。 */
   write(settings: InvestSettings): Promise<InvestSettings>;
-  /** 读取其他 DSH 插件注册的数据源元数据。 */
+  /**
+   * 读其他 DSH 插件注册的数据源元数据（完整投影）。
+   *
+   * 请求、60 秒缓存与投影都在 `sources-store.ts`；这里保留入口是为了不打断
+   * `shell.settings` 的调用方。
+   */
   listSources(): Promise<readonly PluginSourceInfo[]>;
   /**
    * 用一份**尚未保存**的代理草稿测一次出站。地址非法/请求不成会 reject;
@@ -233,43 +83,6 @@ function settingsOf(body: Record<string, unknown> | null): InvestSettings {
   return normalizeSettings(settings);
 }
 
-/** `/sources` 的原始行 → 完整 `PluginSourceInfo`；坏条目丢掉。 */
-function sourcesOf(rows: readonly unknown[]): readonly PluginSourceInfo[] {
-  return rows
-    .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
-    .map((value): PluginSourceInfo => {
-      const venue = venueInfoOf(value['venue']);
-      const id = typeof value['id'] === 'string' ? value['id'] : '';
-      const label = localizedOf(value['label']);
-      const description = localizedOf(value['description']);
-      const icon = iconOf(value['icon']);
-      const links = linksOf(value['links']);
-      const defaultInstrument = typeof value['defaultInstrument'] === 'string' && value['defaultInstrument'].trim() !== ''
-        ? value['defaultInstrument']
-        : undefined;
-      const aliases = Array.isArray(value['aliases'])
-        ? value['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-        : [];
-      return {
-        id,
-        label: label ?? { zh: id, en: id },
-        ...(description === undefined ? {} : { description }),
-        ...(icon === undefined ? {} : { icon }),
-        ...(links === undefined ? {} : { links }),
-        ...(defaultInstrument === undefined ? {} : { defaultInstrument }),
-        ...(aliases.length === 0 ? {} : { aliases }),
-        ...(value['builtin'] === true ? { builtin: true } : {}),
-        ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
-        ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] as PluginSourceInfo['assetClass'] } : {}),
-        ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] as PluginSourceInfo['marketType'] } : {}),
-        ...(typeof value['plugin'] === 'string' ? { plugin: value['plugin'] } : {}),
-        ...(typeof value['order'] === 'number' ? { order: value['order'] } : {}),
-        ...(venue === undefined ? {} : { venue }),
-      };
-    })
-    .filter((source) => source.id !== '');
-}
-
 /**
  * 造设置客户端。
  * @param options - 注入面。
@@ -307,8 +120,7 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
     },
 
     async listSources(): Promise<readonly PluginSourceInfo[]> {
-      const loaded = await loadSourceRows(options.fetchImpl);
-      return sourcesOf(loaded.rows);
+      return loadSourceInfos(options.fetchImpl);
     },
 
     async testProxy(proxy) {
