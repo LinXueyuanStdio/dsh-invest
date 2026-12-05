@@ -307,6 +307,14 @@ export class ScheduleService {
     return { task: taskView(task), runs: all };
   }
 
+  /** 这个任务是否已经写过同一个 occurrenceKey 的命中（崩溃恢复的幂等闸）。 */
+  hasHit(taskId: string, occurrenceKey: string): boolean {
+    for (const [, hit] of this.hits.entries()) {
+      if (hit.taskId === taskId && hit.occurrenceKey === occurrenceKey) return true;
+    }
+    return false;
+  }
+
   /** 读一个任务的命中记录(新到旧,最多保留 200 条)。 */
   hitsOf(id: string, limit = this.hitRetention): readonly EventHit[] {
     return [...this.hits.entries()]

@@ -231,7 +231,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const pendingHandlers = new Map<string, { readonly handler: ScheduleHandler; readonly title?: string }>();
   const changeListeners = new Set<() => void>();
   /** 事件源注册表先于服务存在；服务打开时把内置源与已注册源交给运行时。 */
-  const sourceRegistry = new Map<string, EventSource>();
+  const sourceRegistry = new Map<string, { readonly source: EventSource; runtimeDispose?: () => void }>();
 
   const warn = (message: string): void => log.warn(message);
 
@@ -332,8 +332,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         hostSchedule: () => hostSchedule,
         hostPage,
         warn,
-        sources: [...sourceRegistry.values()],
+        // 先不传源：下面的 register 会返回撤销器，预注册的源在服务打开后仍可撤销。
       });
+      for (const record of sourceRegistry.values()) {
+        try {
+          record.runtimeDispose = runtime.register(record.source);
+        } catch (error) {
+          warn(`事件源 ${record.source.id} 注册失败: ${describeError(error)}`);
+        }
+      }
       sourceRegistry.clear();
       eventRuntime = runtime;
       /*
@@ -460,11 +467,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         if (id === '') throw new Error('event source id must not be empty');
         if (eventRuntime !== undefined) return eventRuntime.register(source);
         if (sourceRegistry.has(id)) throw new Error(`event source ${id} is already registered`);
-        sourceRegistry.set(id, source);
-        return () => { sourceRegistry.delete(id); };
+        const record: { readonly source: EventSource; runtimeDispose?: () => void } = { source };
+        sourceRegistry.set(id, record);
+        return () => {
+          sourceRegistry.delete(id);
+          record.runtimeDispose?.();
+          record.runtimeDispose = undefined;
+        };
       },
       list(): readonly EventSourceInfo[] {
-        return eventRuntime?.sourceInfos() ?? [...sourceRegistry.values()].map(sourceInfo);
+        return eventRuntime?.sourceInfos() ?? [...sourceRegistry.values()].map((record) => sourceInfo(record.source));
       },
     } satisfies InvestEventSourcesSeam);
   } catch (error) {

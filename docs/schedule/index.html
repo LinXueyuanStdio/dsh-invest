@@ -272,6 +272,16 @@
             <p class="small">投递不等模型完成；回执只证明处理器被调用、返回或失败。</p>
           </div>
         </div>
+        <h3>处理器表</h3>
+        <table>
+          <thead><tr><th>handler</th><th>来源</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>event-alert</code></td><td>本包内置</td>
+              <td>事件提醒：订阅、取数、判定、命中与两种投递。payload = <code>{ spec, state? }</code>。</td></tr>
+            <tr><td>下游注册的处理器</td><td><code>ctx.investScheduleTasks.registerHandler(id)</code></td>
+              <td>payload 由插件自己定义；本包只校验 handler 已注册，不解释它的参数。</td></tr>
+          </tbody>
+        </table>
         <div class="note">
           <b>判据：</b>任务最终要把“文本”送进对话，就走宿主；要让“代码/回调”在到点时跑一次，就走 invest。
           两条链可以并存，但不能互相代理：invest 不维护 Session 收件箱，宿主也不认识投资处理器。
@@ -572,7 +582,8 @@ ctx.investEventWatch.list() → EventWatchInfo[]</code></pre>
           <tbody>
             <tr><td><code>title</code></td><td>1..120</td><td>提醒标题；也是宿主投递任务的标题前缀。</td></tr>
             <tr><td><code>subjects</code></td><td><code>{ venue, ticker, market? }[]</code></td>
-              <td>结构化标的；<b>不解析 instrument 串</b>。全市场检索类事件可以省略。</td></tr>
+              <td>结构化标的；<b>不解析 instrument 串</b>。表单给 venue / ticker / 可选市场键；
+                全市场检索类事件可以省略。</td></tr>
             <tr><td><code>query</code></td><td>1..2000</td><td>自然语言查询；关键词/模型判定的主输入。</td></tr>
             <tr><td><code>sources</code></td><td>string[]，可省</td><td>只跑这些源；缺省 = 全部已注册源。</td></tr>
             <tr><td><code>every</code></td><td>≥60s，整分钟</td><td>轮询节奏；任务 timing 也由它生成。</td></tr>
@@ -611,7 +622,9 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
         </table>
         <div class="note">
           <b>取数只走 <code>ctx.investReads</code>：</b>dataset 与 detail section 两个方法，
-          只 <code>import type</code>，不解析 instrument 串、不 import provider。源不可用时
+          只 <code>import type</code>，不解析 instrument 串、不 import provider。全市场源
+          （巨潮检索、东财业绩预告）在给了 <code>subjects</code> 时按 ticker 过滤，只把
+          订阅标的的候选交给判定。源不可用时
           <code>search</code> 抛错 → 运行时降级（其它源照常、cursor 不越过失败窗口）；
           标的未覆盖时通过 <code>note('not-covered: …')</code> 记进任务状态，不静默丢。
         </div>
@@ -649,6 +662,14 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           <code>payload.state</code>。重启后从 cursor 续查；首跑只回看 <code>lookbackMs</code>。
           没有新候选且所有源成功时 cursor 推进到本次运行时刻；有源失败时停在失败源的窗口下界，
           下一次重读那一小段。命中按 occurrenceKey 去重，崩溃重跑不会重复投递。
+          关键词排除的候选也计入 cursor / 去重窗口（它们不会再被每轮重取）；命中写失败或
+          state 没落盘时，下一次运行先查 hits 表里的 occurrenceKey，避免重复投递。
+        </p>
+        <p>
+          动作面：<code>me.schedule.create</code> 对 <code>event-alert</code> 可省略
+          <code>timing</code>，由 <code>payload.spec.every</code> 推出；<code>me.schedule.update</code>
+          改了 spec 的节奏也会跟着重算。编辑同一条订阅时保留 <code>payload.state</code>
+          （cursor / 去重窗口），不会因为改标题就重新回看。
         </p>
       </section>
 

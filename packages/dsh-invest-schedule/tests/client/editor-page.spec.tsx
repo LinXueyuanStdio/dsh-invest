@@ -177,6 +177,48 @@ describe('任务编辑器', () => {
     store.dispose();
   });
 
+  it('编辑事件订阅保留 cursor / 去重窗口', async () => {
+    const withState = {
+      ...ACTIVE,
+      payload: {
+        spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, delivery: 'inbox' as const },
+        state: { cursor: '2026-11-29T00:00:00.000Z', recent: ['e2e:fake:hit-1'] },
+      },
+    };
+    const { api, updated } = fakeApi([withState]);
+    const { store, element } = editorPage(api, { taskId: withState.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(updated[0]?.payload).toMatchObject({
+      state: { cursor: '2026-11-29T00:00:00.000Z', recent: ['e2e:fake:hit-1'] },
+    });
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('编辑其它处理器时保留它的 payload', async () => {
+    const custom = {
+      ...ACTIVE,
+      handler: 'test.timing',
+      payload: { venue: 'SSE', threshold: 42 },
+      rule: { kind: 'cron' as const, expression: '20 9 * * 1-5', timeZone: 'Asia/Shanghai' },
+      timing: { kind: 'cron' as const, expression: '20 9 * * 1-5', timeZone: 'Asia/Shanghai' },
+    };
+    const { api, updated } = fakeApi([custom]);
+    const { store, element } = editorPage(api, { taskId: custom.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(updated[0]?.payload).toEqual({ venue: 'SSE', threshold: 42 });
+    mounted.unmount();
+    store.dispose();
+  });
+
   it('默认处理器是事件提醒，填查询与节奏即可保存 spec', async () => {
     const { api, created } = fakeApi([]);
     const { store, element } = editorPage(api);

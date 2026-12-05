@@ -67,6 +67,25 @@ describe('任务详情页', () => {
     store.dispose();
   });
 
+  it('展示源未覆盖的标的，不让 not-covered 静默消失', async () => {
+    const withNotes = {
+      ...ACTIVE,
+      payload: {
+        spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, delivery: 'inbox' as const },
+        state: { cursor: '2026-11-29T00:00:00.000Z', notCovered: ['not-covered: tencent:600519 没有 announcements 覆盖'] },
+      },
+    };
+    const { api } = fakeApi([withNotes]);
+    const { store, element } = taskPage(api, { taskId: withNotes.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const note = mounted.query('[data-testid="schedule-not-covered"]');
+    expect(note?.textContent).toContain('tencent:600519');
+    mounted.unmount();
+    store.dispose();
+  });
+
   it('全局任务显示全局与绑定的会话', async () => {
     const global: ScheduleTaskView = { ...ACTIVE, id: 'task-global', workspace: undefined, sessionId: 'sess-1' };
     const { api } = fakeApi([global]);

@@ -19,7 +19,7 @@ import {
 } from '../../shared/event-alert.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi } from '../api.ts';
-import { boundTranslate, handlerLabel, type LocaleSource, type Translate } from '../i18n.ts';
+import { boundTranslate, handlerLabel, localeIdOf, type LocaleSource, type Translate } from '../i18n.ts';
 import type { ScheduleStore } from '../store.ts';
 
 /** 编辑器入口参数。 */
@@ -275,6 +275,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
+  const locale = localeIdOf(localeFace) === 'en' ? 'en' as const : 'zh' as const;
 
   const task = params.taskId === undefined
     ? undefined
@@ -319,14 +320,22 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     const workspacePath = draft.workspace.trim();
     let timing: ScheduleRuleInput | undefined;
     let payload: Readonly<Record<string, unknown>> = {};
+    // 编辑同一种处理器时保留它的 payload；换处理器则不把旧 payload 带过去。
+    const sameHandler = draft.mode === 'edit' && task !== undefined && task.handler === draft.handler;
     if (draft.handler === EVENT_ALERT_HANDLER) {
       const event = eventOf(draft);
       if (!event.ok) { setError(event.message); return; }
       timing = event.timing;
-      payload = { spec: event.spec };
+      // cursor / occurrenceKey 窗口属于这条订阅的运行状态，编辑 spec 不该把它清掉。
+      const previousState = sameHandler ? task?.payload['state'] : undefined;
+      const state = typeof previousState === 'object' && previousState !== null && !Array.isArray(previousState)
+        ? previousState as Record<string, unknown>
+        : undefined;
+      payload = { spec: event.spec, ...(state === undefined ? {} : { state }) };
     } else {
       timing = timingOf(draft);
       if (timing === undefined) { setError(t('form.invalid')); return; }
+      payload = sameHandler ? { ...(task?.payload ?? {}) } : {};
     }
     setError(undefined);
     setBusy(true);
@@ -388,6 +397,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
             currentWorkspace={workspace}
             handlers={snapshot.handlers.map((handler) => handler.id)}
             sources={snapshot.sources}
+            locale={locale}
             busy={busy}
             error={error}
             t={t}
@@ -408,6 +418,7 @@ function DraftForm(props: {
   readonly currentWorkspace?: string;
   readonly handlers: readonly string[];
   readonly sources: readonly EventSourceInfo[];
+  readonly locale: 'zh' | 'en';
   readonly busy: boolean;
   readonly error?: string;
   readonly t: Translate;
@@ -416,7 +427,7 @@ function DraftForm(props: {
   onSave(): void;
   onCancel(): void;
 }): ReactElement {
-  const { draft, currentWorkspace, handlers, sources, busy, error, t, onPatch, onPickSubject, onSave, onCancel } = props;
+  const { draft, currentWorkspace, handlers, sources, locale, busy, error, t, onPatch, onPickSubject, onSave, onCancel } = props;
   const choices = [...new Set([draft.handler, ...handlers])].filter((id) => id !== '');
   const isEvent = draft.handler === EVENT_ALERT_HANDLER;
   return (
@@ -447,7 +458,7 @@ function DraftForm(props: {
         </div>
       </div>
       {isEvent && (
-        <EventFields draft={draft} sources={sources} t={t} onPatch={onPatch} onPickSubject={onPickSubject} />
+        <EventFields draft={draft} sources={sources} locale={locale} t={t} onPatch={onPatch} onPickSubject={onPickSubject} />
       )}
       {!isEvent && (
         <TimingFields draft={draft} t={t} onPatch={onPatch} />
@@ -492,11 +503,12 @@ function DraftForm(props: {
 function EventFields(props: {
   readonly draft: Draft;
   readonly sources: readonly EventSourceInfo[];
+  readonly locale: 'zh' | 'en';
   readonly t: Translate;
   onPatch(patch: Partial<Draft>): void;
   onPickSubject(index: number, venue: string): void;
 }): ReactElement {
-  const { draft, sources, t, onPatch, onPickSubject } = props;
+  const { draft, sources, locale, t, onPatch, onPickSubject } = props;
   const [venues, setVenues] = useState<readonly { id: string; label: string }[]>([]);
   useEffect(() => {
     let live = true;
@@ -505,12 +517,12 @@ function EventFields(props: {
         if (!live) return;
         setVenues((loaded?.sources ?? []).map((one) => ({
           id: one.id,
-          label: one.label.zh || one.id,
+          label: (locale === 'en' ? one.label.en : one.label.zh) || one.id,
         })));
       })
       .catch(() => { /* 读不到就只用手填的市场 id */ });
     return () => { live = false; };
-  }, []);
+  }, [locale]);
   const venueChoices = venues.length > 0 ? venues : [{ id: 'tencent', label: 'tencent' }];
   const setSubject = (index: number, part: Partial<SubjectDraft>): void => {
     onPatch({ subjects: draft.subjects.map((one, at) => (at === index ? { ...one, ...part } : one)) });
@@ -564,10 +576,22 @@ function EventFields(props: {
       </label>
       <div className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label">{t('form.event.sources')}</span>
-        {sources.length === 0 ? (
+        {sources.length === 0 && draft.sources.length === 0 ? (
           <span className="dsh-invest-schedule-muted">{t('form.event.sources.hint')}</span>
         ) : (
           <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.event.sources')}>
+            {draft.sources.filter((id) => !sources.some((source) => source.id === id)).map((id) => (
+              <button
+                key={`missing-${id}`}
+                type="button"
+                className="dsh-invest-schedule-chip"
+                data-source={id}
+                data-missing="true"
+                aria-pressed="true"
+                title={t('form.event.sources.missing')}
+                onClick={() => { onPatch({ sources: draft.sources.filter((one) => one !== id) }); }}
+              >{id}</button>
+            ))}
             {sources.map((source) => {
               const pressed = draft.sources.includes(source.id);
               return (
@@ -584,7 +608,7 @@ function EventFields(props: {
                         : [...draft.sources, source.id],
                     });
                   }}
-                >{source.title.zh}</button>
+                >{source.title[locale]}</button>
               );
             })}
           </div>
@@ -613,6 +637,16 @@ function EventFields(props: {
                 value={subject.ticker}
                 placeholder={t('form.event.subject.ticker')}
                 onChange={(event) => { setSubject(index, { ticker: event.target.value }); }}
+              />
+              <input
+                className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+                aria-label={t('form.event.subject.market')}
+                value={subject.market ?? ''}
+                placeholder={t('form.event.subject.market')}
+                onChange={(event) => {
+                  const market = event.target.value.trim();
+                  setSubject(index, market === '' ? { market: undefined } : { market });
+                }}
               />
               <button
                 type="button"
