@@ -41,6 +41,7 @@ import {
   marketOfKey,
   parseInstrument,
   splitTickerMarket,
+  symbolOfInstrument,
   type ContractSpec,
   type MarketFamily,
   type MarketKey,
@@ -267,7 +268,11 @@ export interface DataFrame {
 
 /** 一次冷段覆盖查询。 */
 export interface CoverageRequest {
-  readonly instrument: string;
+  /** 旧串入口；与 `venue`+`ticker` 二选一。 */
+  readonly instrument?: string;
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly market?: string;
   readonly timeframe: string;
   readonly from: number;
   readonly to: number;
@@ -282,8 +287,11 @@ export interface CoverageData {
 
 /** 一次报价读取。 */
 export interface QuoteRequest {
-  /** `VENUE:TICKER` 或裸 ticker。 */
-  readonly instrument: string;
+  /** 旧串入口；与 `venue`+`ticker` 二选一。 */
+  readonly instrument?: string;
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly market?: string;
 }
 
 /** 报价结果。 */
@@ -968,7 +976,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     },
 
     async coverage(q) {
-      const checked = resolveSeriesOf(directory, feed, { instrument: q.instrument }, q.timeframe);
+      const checked = resolveSeriesOf(directory, feed, q, q.timeframe);
       if (!checked.ok) return checked.result;
       if (!Number.isFinite(q.from) || !Number.isFinite(q.to)) {
         return fail('bad-args', 'from 与 to 必填，且必须是有限数');
@@ -1052,16 +1060,23 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     },
 
     async quote(q) {
-      const resolution = directory.resolveQuote(q.instrument);
+      const ref = structuredRefOf(q);
+      const instrument = q.instrument ?? '';
+      const label = ref === undefined ? instrument : `${ref.venue}:${ref.ticker}`;
+      const resolution = ref === undefined
+        ? directory.resolveQuote(instrument)
+        : directory.resolveQuoteRef?.(ref) ?? directory.resolveQuote(symbolOfInstrument(ref));
       if (resolution.kind === 'no-venue') {
-        return fail('not-covered', `没有覆盖 ${q.instrument} 的 venue`);
+        return fail('not-covered', `没有覆盖 ${label} 的 venue`);
       }
       if (feed.tickers === undefined) {
         return fail('not-covered', `venue ${resolution.venue.id} 没有快照能力`);
       }
-      const parsed = parseInstrument(q.instrument);
       // 与目录同一条规则：市场轴（`linear-usdt:`）不是快照里的 ticker 前缀。
-      const symbol = splitMarketPrefix(resolution.venue, parsed?.symbol ?? q.instrument.trim()).ticker;
+      const symbol = splitMarketPrefix(
+        resolution.venue,
+        ref?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim(),
+      ).ticker;
       try {
         const snapshot = await feed.tickers(resolution.venue.id);
         const ticker = snapshot.tickers.find((one) => one.ticker === symbol);
@@ -1072,7 +1087,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       } catch (error) {
         if (error instanceof FeedError) return fail(error.code, error.message);
         if (error instanceof Error && error.name === 'AbortError') {
-          return fail('cancelled', `读取 ${q.instrument} 的报价被取消`);
+          return fail('cancelled', `读取 ${label} 的报价被取消`);
         }
         return fail('upstream-error', describeError(error));
       }
