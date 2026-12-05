@@ -575,3 +575,95 @@ provider 自己的上游符号语法（ccxt `BTC/USDT:USDT`、新浪 `sh600519`�
 
 `marketOfKey` 的 17 处调用**不要**一起删：它读的是 `marketKey()` 写出来的规范键，
 是唯一合法的逆运算；该删的是"从 `instrumentId` 里拆出市场键"的那些调用。
+
+---
+
+## 第十轮复扫（2026-12-05 深夜，HEAD `355bce5dd`）
+
+**口径**同第九轮；**方法**是 `node scripts/identity-parsing.mjs`（冒号门禁 + 解析器
+按调用点白名单）加一组第九轮没用过的判据：正则 / 号段表 / 模板拼串 / `startsWith`
+上推 venue·assetClass·base-quote。只读，不改代码。
+
+### 0. 结论
+
+1. **冒号拆解已经收口**。`packages/**/src` + `integrations/**/src` 共 57 行
+   `split(':')/indexOf(':')`：46 处是白名单里的规范解析器调用（9 类边界），冒号基线
+   12 条全部是裁定内边界，门禁绿。**这一步不要再当成主要问题**。
+2. **坏味道换了副面孔**：**正则与号段表**推身份（门禁完全看不见），以及**入口只收串**
+   把上游结构压回去。
+3. **assetClass 基本已声明化**：`client/instrument/resolution.ts:174-221` 是
+   target → venue 投影 → catalog，不再从 ticker 猜。只剩 coindesk/theblock 的
+   venue 白名单兜底（B7/B8）。
+
+### A. 入口只收串：上游有结构，下游只能拆（P1）
+
+| # | 位置 | 事实 | 上游已有 |
+|---|---|---|---|
+| A1 | `src/host/trading/risk.ts:174-179`（工作区改动，未提交） | 白名单比较时 `symbolOf()` 用 `indexOf(':')` 切 `intent.instrumentId` | `OrderIntentBase.instrument`（`shared/trading/types.ts:440`）带 `ticker` |
+| A2 | `packages/dsh-invest-market/src/client/detail-tabs/registry.ts:55`、`:63`；`global-quote.tsx:125`；`world-quote.tsx:86` | `globalIdOf(ctx.target.instrumentId)` / `worldIndexIdOf(...)` 用正则从 id 取 dataset 参数 | `ctx.target.venue/ticker` 就在同一个 `InstrumentTargetLike` 上 |
+| A3 | 行情模块与 tab 的 `onOpenInstrument({ instrumentId: … })`：`modules/movers.tsx:61`、`capital-flow:46`、`limit-up:111`、`lhb:104`、`margin:89`、`hotspots:59`、`hot-sectors:45`；`tabs/a-share-tab.tsx:229`、`quote-tab:68`、`:94`；`detail-tabs/index-constituents:59`、`etf-holdings:46`、`:56` | 行上 `ticker`/`code` 是分开的，却拼成 `tencent:${ticker}` / `eastmoney.board:${code}` 再交出去 | `OpenInstrumentTarget`（`market/src/client/types.ts:65-80`）已经收 `venue/ticker/market` |
+| A4 | `src/client/components/chart-page.tsx:688` | 自选 → 图表的同步只拿 `activeInstrumentId` 再 `setSymbol(串)` | `InvestSnapshot` 只有 `activeInstrumentId: SymbolKey`（`invest/types.ts:135`），无 venue/ticker —— 契约缺口 |
+| A5 | `src/client/instrument/book-body.tsx:114-131` | `pairUnitsOf()` 用 `/` 与 `QUOTE_SUFFIXES` 拆 base/quote | `target.assetClass` 已是结构字段；`base/quote` 在目录行有，到不了详情 target |
+| A6 | `packages/client/dsh-invest-executor-ticket/src/Ticket.tsx:128-131`、`:155-166`；`OrderBook.tsx:48-51`；`src/client/components/executor-order-chart.tsx:28` | 四份「去 venue 前缀」正则 + 后缀猜计价币；`Ticket.tsx` 的正则比 `identity.VENUE_ID` 窄（不允许 `_`） | `ActionCapabilities.instruments` 只有 `{symbol,label}`；`TicketModel` 无 venue/ticker/base/quote |
+| A7 | `src/client/symbol-catalog.ts:330-332` | `listingKey()` 在归一化时剥 `^(SH|SZ|BJ)`，即假定前缀是交易所 | 排行行只有裸代码 —— 这里靠目录兜底，属低危 |
+
+### B. 按字符形状猜身份（P2，门禁盲区）
+
+| # | 位置 | 猜什么 |
+|---|---|---|
+| B1 | `packages/dsh-invest-market/src/client/instrument-link.ts:111`、`:169`、`:191-195`、`:296`、`:339-341` | 6 位代码段 → 交易所 / ETF / 转债（`5`→sh、`1`→sz、`4/8`→bj、`6/9`→sh、`11/12`→沪/深、`5`/`15`/`16`/`18`→etf） |
+| B2 | `packages/dsh-invest-market/src/client/components/etf-detail-hero.tsx:39` | `exchangeOf()` 复用同一张号段表 |
+| B3 | `integrations/dsh-invest-provider-coindesk/src/host/symbol.ts:339`、`:357-370`（`isCryptoVenue`、`cryptoPlaneOf`）；`host/detail.ts:268` | 用 venue 白名单推 assetClass，用 ticker 形状推 family；`query.assetClass` 只在 `undefined` 时才退到这里 |
+| B4 | `integrations/dsh-invest-provider-theblock/src/host/symbol.ts:283`、`:299`；`host/detail.ts:211-224` | 同 B3 |
+| B5 | `integrations/dsh-invest-provider-eastmoney/src/host/detail.ts:59-66`、`:619`；`host/datasets.ts:2007`、`:2112`、`:2194`、`:2789`、`:4603`；`shared/trends.ts:86` | `sh/sz` 前缀与号段推沪深北、`marketOfVenue` 旁边仍留号段兜底 |
+| B6 | `integrations/dsh-invest-provider-sina/src/host/datasets.ts:401-405`、`:751`、`:1384`；`shared/stock.ts:59` | `sh/sz/bj` 前缀补全与市场号 |
+| B7 | `integrations/dsh-invest-provider-tencent-finance/src/host/ticks-dataset.ts:35`、`:40`；`host/datasets.ts:558`；`host/tencent-paper.ts:288-289`；`host/symbol.ts:56` | 前缀判指数/北交所、按代码段给涨跌停幅度 |
+| B8 | `integrations/dsh-invest-provider-tushare/src/host/datasets.ts:469`；`integrations/dsh-invest-provider-viben/src/client/cards/today.tsx:50`；`integrations/dsh-invest-provider-infoway/src/host/symbol.ts:52` | 号段拼 `SH/SZ`、复制东财号段表拼 `eastmoney.*` id |
+| B9 | base/quote 后缀表共 8 处：`book-body.tsx:65`；`catalog.ts:427`；`watchlist/grouping.ts:95`；`coingecko/symbol.ts:42`；`binance/shared/market.ts:65`；`binance/host/detail.ts:132`；`coindesk/symbol.ts:27`；`theblock/shared/descriptor.ts:109`；`ccxt/host/executors.ts:37` | ticker 后缀推计价币（`USDT/USDC/…`） |
+
+**这 31 行号段判据与 16 行 `sh/sz/bj` 前缀判据，`scripts/identity-parsing.mjs`
+一条都不扫**：它的 `CORE_OP` / `INSTRUMENT_SPLIT` 只认 `instrumentId|instrument|
+symbol|ticker|code|raw|text` 上的 `indexOf/split(':')`，`parseInstrument*` 走另一条
+按行白名单。所以门禁绿 ≠ 形状推断没了。
+
+### C. 同一份语法的多份实现（P2，维护面）
+
+| 职责 | 现有多份 |
+|---|---|
+| 剥 venue 前缀 | `identity.VENUE_ID`；`Ticket.tsx:130`；`OrderBook.tsx:49`；`executor-order-chart.tsx:28`；`chart/host-provider.ts:437`；`coindesk/symbol.ts:41`；`theblock/symbol.ts:33`；再加 8 个 provider 的 `symbol.ts` 各一份 `indexOf(':')`（tiingo / polygon / alpaca / twelvedata / finnhub / yahoo / longbridge / futu） |
+| 市场前缀剥离 | `identity.splitTickerMarket`；`client/chart/venue-market.ts:95`、`:110`；`order-chart-model.ts:94` 的 `VENUE_PREFIX` |
+| 市场键词表 | `identity.marketOfKey`；`watchlist/grouping.ts:76-79` 的 family 映射；`ccxt/shared/manifest.ts:134`、`host/lake.ts` 的 `market.split('-')`；`lake/paths.ts:91` 的 5 段 id |
+| executor id | `parseExecutorId`；`execution-kind.ts:16` 的 `marketType.split(':')`；`describe.ts:77` 的 `split(':')` |
+
+### D. 契约缺字段（修这里比修调用点小）
+
+| 缺的字段 | 位置 | 被逼出来的解析 |
+|---|---|---|
+| `InvestSnapshot` 的 venue/ticker | `client/invest/types.ts:135`、`:163`、`:173` | A4 |
+| `ActionCapabilities.instruments` 的 venue/ticker/base/quote | `packages/api/dsh-invest-executor-api/src/view.ts:29` | A6 |
+| `TicketModel` 的 venue/ticker/base/quote | `executor-ticket` 的 model | A6 |
+| `HoldingView` / `RestingOrder` 的结构化 instrument | `shared/trading/types.ts:578-600`、`:651-663` | `instrumentKeyOf`（`:519`）与 runtime 的串比较 |
+| `OrderChartSubject.instrument` 的结构 | `executor-session-ui/src/views.tsx:23-30` | `order-chart-model.ts:109` 的 `parseInstrumentRef` |
+
+### E. 仍然不算坏味道（沿用前九轮裁定）
+
+用户/agent 手输、TradingView 导入、Vela 的 `symbol` 串（`venue-market.ts`、
+`vela-controller.ts`、`host-provider.ts`）、旧持久化读时迁移（`watchlist/shape.ts`、
+`lake/paths.ts`）、provider 自己的上游符号语法（ccxt `BTC/USDT:USDT`、DAPI
+`BTCUSD_PERP`、新浪 `sh600519`、长桥 `700.HK`）、以及路由/卡/列/executor id
+这类复合键。
+
+### F. 建议顺序（本轮不改代码）
+
+1. **A1**：`risk.ts` 改 `intent.instrument?.ticker ?? parseInstrumentRef(...)`。这是
+   工作区里新增的一处，正好是「上游有结构、下游又拆」的样板。
+2. **A2/A3**：detail tab 的 helper 改吃 `ctx.target`；`onOpenInstrument` 补
+   `venue/ticker` —— 两处都只是把已有字段传下去，不改 wire。
+3. **A5/A6**：base/quote 从目录行带进 `InstrumentDetailTarget` 与票据 wire，之后
+   B9 的 8 张后缀表才能删。
+4. **B3/B4**：coindesk/theblock 的 assetClass 缺省改读 venue 声明的 `assetClass`，
+   白名单只留作最后的兜底或直接删。
+5. **门禁**：把判据从「冒号拆解」扩到「正则/号段表/模板拼串」会一次红出几十处；
+   建议先只拦**新增**（按行基线），把 B1-B9 逐条消掉后再转反向白名单。
+6. **B5-B8**：provider 内部的号段表属于上游协议知识，可留；但
+   `venueDeclOf(...).market` / `marketOfVenue` 就在旁边时不该再猜。
