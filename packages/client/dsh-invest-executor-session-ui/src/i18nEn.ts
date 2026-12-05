@@ -417,7 +417,8 @@ export const DICT_EN = {
   'executor.chat.event.reconcile': 'Reconciliation',
   'executor.chat.event.connection': 'Connection',
 
-  'executor.chat.session.created': 'Session created',  'executor.chat.intro.title': 'Executor session started',
+  'executor.chat.session.created': 'Session created',  'executor.chat.day.today': 'Today',
+  'executor.chat.intro.title': 'Executor session started',
   'executor.chat.intro.running': 'Running',
   'executor.chat.intro.stopped': 'Stopped',
   'executor.chat.intro.failed': 'Failed',

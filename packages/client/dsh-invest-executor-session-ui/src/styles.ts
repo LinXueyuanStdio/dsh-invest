@@ -616,7 +616,11 @@ export const SESSION_UI_CSS = `
   border-radius: 999px;
   animation: dsh-invest-executor-session-spin .9s linear infinite;
 }
-.dsh-invest-executor-session-chat-rows { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 0; }
+.dsh-invest-executor-session-chat-rows { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 0; }.dsh-invest-executor-session-chat { background-color: var(--ex-bg); background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--ex-text) 7%, transparent) 1px, transparent 0); background-size: 18px 18px; }
+.dsh-invest-executor-session-chat-day { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px 36px; color: var(--ex-dim); font-size: 9.5px; }
+.dsh-invest-executor-session-chat-day span { flex: none; }
+.dsh-invest-executor-session-chat-day i { flex: 1; height: 1px; background: var(--ex-line); }
+
 .dsh-invest-executor-session-chat-intro { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 9px; margin: 2px 0 8px; padding: 10px 12px; border: 1px solid var(--ex-line); border-radius: 12px; background: var(--ex-panel); }
 .dsh-invest-executor-session-chat-intro-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .dsh-invest-executor-session-chat-intro-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
