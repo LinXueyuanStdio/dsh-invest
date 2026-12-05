@@ -47,6 +47,9 @@ export const CAPITAL_FLOW_PARAMS = Object.freeze({ limit: 10 });
 /** 涨停池：12 行（总只数仍由载荷的 `count` 给）。 */
 export const LIMIT_UP_PARAMS = Object.freeze({ limit: 12 });
 
+/** 龙虎榜：20 行（东财一页 50，取前 20 够看）。 */
+export const LHB_PARAMS = Object.freeze({ limit: 20 });
+
 /** 要闻：10 条（第一条做导语，其余单行）。 */
 export const HEADLINES_PARAMS = Object.freeze({ limit: 10 });
 

@@ -13,7 +13,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { sseDatasets } from './host/datasets.ts';
+import { sseDatasets, toLhbScene } from './host/datasets.ts';
 import { sseManifests } from './shared/manifest.ts';
 
 /**
@@ -55,6 +55,10 @@ export const inject = ['invest'];
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
+  // 只用到 warn；宿主没给 logger 时静默（本包不写 console）。
+  const warn = (message: string): void => {
+    (ctx as unknown as { logger?: { warn?: (text: string) => void } }).logger?.warn?.(message);
+  };
   // 注册随 provider 的 fiber 撤销；`provideVenues` 返回的 disposer 由它托管。
   registerVenueEffect(ctx, 'sse:venues', () => ctx.invest.provideVenues(
     sseManifests().map((manifest) => ({ ...manifest, plugin: name })),
@@ -67,4 +71,25 @@ export function apply(ctx: InvestHostCtx): void {
       sseDatasets().map((provider) => ({ ...provider, plugin: name })),
     );
   }, 'sse:datasets');
+
+  /*
+   * 行情页 A 股「龙虎榜」的第二家：交易所一手文本是官方口径，但没有净买额，
+   * 只有成交金额（万元）；映射放在绑定里，dataset 保持原文形状。
+   */
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideSceneBinding!({
+          scene: 'market:a-share-lhb',
+          sceneVersion: 1,
+          source: 'sse:dragon-tiger',
+          plugin: name,
+          adapt: toLhbScene,
+        });
+      } catch (error) {
+        warn(`注册龙虎榜场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'sse:scene-lhb');
+  }
 }

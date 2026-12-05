@@ -207,6 +207,8 @@ export const DICT_EN = {
   'section.capitalFlow': 'Main funds',
   'section.hotSectors': 'Hot sectors',
   'section.limitUp': 'Limit-up pool',
+  'section.lhb': 'Billboard',
+  'lhb.count': '{count} listed',
   'limitUp.count': '{count} limit-up',
   'limitUp.streak': '{count}-day streak',
   'section.hkMovers': 'HK movers',
