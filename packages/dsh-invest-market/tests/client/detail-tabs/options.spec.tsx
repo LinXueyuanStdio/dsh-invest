@@ -10,6 +10,13 @@ import { createDatasetCacheClient, type DatasetCache } from '../../../src/client
 import { createLocaleSource } from '../../../src/client/i18n.ts';
 import { mount, settle, type Mounted } from '../helpers/kit.ts';
 
+/** 测试夹具：按 id 补齐详情 target 的结构字段。 */
+function targetOf(instrumentId: string) {
+  const [venue = '', ...rest] = instrumentId.split(':');
+  return { instrumentId, venue, ticker: rest.join(':') };
+}
+
+
 let mounted: Mounted | undefined;
 let cache: DatasetCache | undefined;
 
@@ -39,7 +46,7 @@ function fakeData(payload: unknown) {
 function tab(data: InvestDataApi) {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(OptionsTab, {
-    ctx: { target: { instrumentId: 'eastmoney.sh.etf:510050' } } as unknown as DetailContext,
+    ctx: { target: targetOf('eastmoney.sh.etf:510050') } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }

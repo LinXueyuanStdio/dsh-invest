@@ -37,7 +37,7 @@ describe('内建列', () => {
     expect(columnTitle(columns[0]!.title)).toBe('名称 / 代码');
     expect(columnTitle(columns[0]!.title)).toBe(t('column.name'));
     // 没有行情时名字格显示解析后的 ticker,不是整串 instrumentId。
-    expect(columns[0]!.cell({ item: { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 }, t })).toBe('1');
+    expect(columns[0]!.cell({ item: { id: 'i', instrumentId: 'cn:1' as never, provider: 'cn', ticker: '1', groupId: 'g', order: 0, addedAt: 1 }, t })).toBe('1');
   });
 
   it('资金费率列:双语文案、宽度 84、不可排序、默认隐藏', () => {
@@ -62,7 +62,7 @@ describe('内建列', () => {
   it('内建列的 cell 对缺行情给出可读占位', () => {
     const columns = builtInColumns(() => t);
     const byId = new Map(columns.map((column) => [column.id, column]));
-    const item = { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 };
+    const item = { id: 'i', instrumentId: 'cn:1' as never, provider: 'cn', ticker: '1', groupId: 'g', order: 0, addedAt: 1 };
     expect(byId.get('dsh-invest-watchlist:price')?.cell({ item, t })).toBe('—');
     expect(byId.get('dsh-invest-watchlist:spark')?.cell({ item, t })).toBe('');
     expect(byId.get('dsh-invest-watchlist:funding')?.cell({ item, t })).toBe('—');
@@ -71,7 +71,7 @@ describe('内建列', () => {
   });
 
   it('资金费率格:两位小数带百分号;有行情时读 funding', () => {
-    const item = { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 };
+    const item = { id: 'i', instrumentId: 'cn:1' as never, provider: 'cn', ticker: '1', groupId: 'g', order: 0, addedAt: 1 };
     const quote = {
       instrumentId: 'cn:1' as never,
       price: 10,
@@ -90,7 +90,7 @@ describe('内建列', () => {
 });
 
 describe('状态列', () => {
-  const item = { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 };
+  const item = { id: 'i', instrumentId: 'cn:1' as never, provider: 'cn', ticker: '1', groupId: 'g', order: 0, addedAt: 1 };
 
   /** 一只行情;`age` 是 bar 距现在多久。 */
   function quote(age: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuote {

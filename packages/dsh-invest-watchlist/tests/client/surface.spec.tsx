@@ -2591,7 +2591,7 @@ describe('批量加入', () => {
       venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT',
     };
     const stockRow = {
-      venue: 'tencent', market: '', ticker: '600519', description: '贵州茅台', base: '600519', quote: '',
+      venue: 'tencent', market: 'cn', ticker: '600519', description: '贵州茅台', base: '600519', quote: '',
     };
     const fake = makeFetch(baseDocument(), {
       sources: [

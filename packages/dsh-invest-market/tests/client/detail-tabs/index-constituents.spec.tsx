@@ -11,6 +11,13 @@ import { createDatasetCacheClient, type DatasetCache } from '../../../src/client
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
 import { flush, mount, settle, type Mounted } from '../helpers/kit.ts';
 
+/** 测试夹具：按 id 补齐详情 target 的结构字段。 */
+function targetOf(instrumentId: string) {
+  const [venue = '', ...rest] = instrumentId.split(':');
+  return { instrumentId, venue, ticker: rest.join(':') };
+}
+
+
 let mounted: Mounted | undefined;
 let cache: DatasetCache | undefined;
 
@@ -80,13 +87,13 @@ function fakeData(behaviors: Record<string, Behavior>) {
 
 function context(instrumentId: string) {
   const openSymbol = vi.fn();
-  const ctx = { target: { instrumentId }, openSymbol } as unknown as DetailContext;
+  const ctx = { target: targetOf(instrumentId), openSymbol } as unknown as DetailContext;
   return { ctx, openSymbol };
 }
 
 function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
   return createElement(ConstituentsTab, {
-    ctx: { target: { instrumentId }, openSymbol: open } as unknown as DetailContext,
+    ctx: { target: targetOf(instrumentId), openSymbol: open } as unknown as DetailContext,
     deps: { data, cache: freshCache(), localeSource: createLocaleSource() },
   });
 }
@@ -348,7 +355,7 @@ describe('market:constituents', () => {
     cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     mounted = mount(createElement(ConstituentsTab, {
       ctx: {
-        target: { instrumentId: 'eastmoney.index:000300' },
+        target: targetOf('eastmoney.index:000300'),
         variant: 'page',
         openSymbol: open,
       } as unknown as DetailContext,
@@ -376,7 +383,7 @@ describe('market:constituents', () => {
     cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     mounted = mount(createElement(ConstituentsTab, {
       ctx: {
-        target: { instrumentId: 'eastmoney.index:000300' },
+        target: targetOf('eastmoney.index:000300'),
         variant: 'pane',
         openSymbol: open,
       } as unknown as DetailContext,

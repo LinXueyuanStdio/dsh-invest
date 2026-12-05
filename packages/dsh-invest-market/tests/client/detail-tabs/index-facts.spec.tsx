@@ -12,6 +12,13 @@ import { createDatasetCacheClient, type DatasetCache } from '../../../src/client
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
+/** 测试夹具：按 id 补齐详情 target 的结构字段。 */
+function targetOf(instrumentId: string) {
+  const [venue = '', ...rest] = instrumentId.split(':');
+  return { instrumentId, venue, ticker: rest.join(':') };
+}
+
+
 let mounted: Mounted | undefined;
 let cache: DatasetCache | undefined;
 
@@ -50,7 +57,7 @@ function facts(instrumentId: string, template = 'index'): { view: Mounted; calls
   } as unknown as InvestDataApi;
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const view = mount(createElement(IndexFacts, {
-    ctx: { target: { instrumentId }, template } as unknown as DetailContext,
+    ctx: { target: targetOf(instrumentId), template } as unknown as DetailContext,
     data: api,
     cache,
     localeSource: createLocaleSource(),
