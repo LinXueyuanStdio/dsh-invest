@@ -1,8 +1,8 @@
 /**
  * 自选行 → 图表 symbol。
  *
- * 只把 venue 段折成大写：ticker 段里可能还有市场键与结算段
- * （`BINANCE:linear-usdt:BTC/USDT:USDT`），拆开再拼会把它们丢掉。
+ * 自选条目存的 `instrumentId` 已经是图表认的写法；这里只 trim，不拆段、不改写。
+ * 图表侧的 provider 解析在 `applySymbol` 里只做一次。
  *
  * @module dsh-invest-watchlist/client/symbol
  */
@@ -14,7 +14,5 @@
  */
 export function chartSymbolOf(instrumentId: string): string | undefined {
   const value = instrumentId.trim();
-  const at = value.indexOf(':');
-  if (at <= 0 || at === value.length - 1) return undefined;
-  return `${value.slice(0, at).toUpperCase()}:${value.slice(at + 1)}`;
+  return value === '' ? undefined : value;
 }
