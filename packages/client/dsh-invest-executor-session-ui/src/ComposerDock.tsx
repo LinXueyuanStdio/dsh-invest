@@ -138,6 +138,7 @@ export function ComposerDock(props: ComposerDockProps): ReactElement {
             executors={executors}
             accounts={accounts}
             selected={ui.selectedExecutorIds}
+            selectionCleared={ui.selectionCleared}
             onToggle={props.onToggleExecutor}
             onAll={props.onAllExecutors}
             onClear={props.onClearExecutors}

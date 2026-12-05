@@ -414,7 +414,9 @@ function textOf(value: unknown): string | undefined {
 }
 
 function decimalOf(value: unknown): string {
-  return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value)) return value;
+  return '';
 }
 
 function numberField(value: unknown): number | undefined {

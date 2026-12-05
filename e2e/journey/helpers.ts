@@ -119,6 +119,11 @@ export interface StartPaperRunOptions {
    */
   readonly riskRuleId?: 'full-access' | 'human-approval';
   /**
+   * 显式选择 paper 执行器（可多选）。缺省选 Binance 现货；
+   * 多选会为每条执行器生成一个纸面账户，用来覆盖工作台的多执行器状态。
+   */
+  readonly paperExecutorIds?: readonly string[];
+  /**
    * 点「启动」之前的观察点。接收已经选好执行器、资金与风控的启动器，
    * 让故事自己断言收据/标的白名单，而不把这些文案断言塞进公共 helper。
    */
@@ -146,9 +151,11 @@ export async function startPaperRun(page: Page, strategyName: string, options: S
   const executors = await paper.locator('[data-paper-executor]').evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute('data-paper-executor') ?? '').filter((value) => value !== ''));
   // binance 是 e2e profile 里必装的源；没有时退回第一个可用的 paper 执行器。
-  const target = executors.includes('paper:binance:spot') ? 'paper:binance:spot' : executors[0];
-  expect(target, '至少有一个 paper 执行器').toBeTruthy();
-  await paper.locator(`[data-paper-executor="${target}"]`).click();
+  const wanted = options.paperExecutorIds ?? ['paper:binance:spot'];
+  const targets = wanted.filter((id) => executors.includes(id));
+  const targetIds = targets.length > 0 ? targets : [executors[0]];
+  expect(targetIds[0], '至少有一个 paper 执行器').toBeTruthy();
+  for (const id of targetIds) await paper.locator(`[data-paper-executor="${id}"]`).click();
   await page.getByTestId('session-paper-cash').fill('10000');
   if (options.riskRuleId !== undefined) {
     const rule = launcher.locator(`[data-rule="${options.riskRuleId}"]`);
@@ -163,6 +170,69 @@ export async function startPaperRun(page: Page, strategyName: string, options: S
   await expect(shell).toBeVisible({ timeout: 40_000 });
   await expect(page.getByRole('button', { name: /Stop executor session|停止执行会话/ }).first()).toBeVisible({ timeout: 20_000 });
   return shell;
+}
+
+/** 盘口行里的价格文本（可能带千分位）→ 数字。 */
+function priceOf(text: string): number {
+  return Number(text.replaceAll(',', '').trim());
+}
+
+/** 展开 dock 并切到某一页。 */
+export async function openDockTab(page: Page, tab: 'order' | 'positions' | 'orders'): Promise<void> {
+  const dock = page.locator('[data-dock]');
+  if ((await dock.getAttribute('data-collapsed')) === 'true') {
+    await page.locator('[data-dock-fold]').click();
+  }
+  await page.locator(`[data-dock-tab="${tab}"]`).click();
+}
+
+/**
+ * 读票据盘口的最优档。卖盘按价格降序画，买一/卖一都在行尾。
+ * @param ticket - 票据根节点。
+ * @param side - 取卖一（ask）还是买一（bid）。
+ * @returns 这一档的价格。
+ */
+export async function bestBookPrice(ticket: Locator, side: 'ask' | 'bid'): Promise<number> {
+  const rows = ticket.locator(side === 'ask' ? '[data-ob-asks] [data-ob-row]' : '[data-ob-bids] [data-ob-row]');
+  await expect(rows.first()).toBeVisible({ timeout: 25_000 });
+  const price = priceOf(await rows.last().locator('.dsh-invest-ticket-ob-price').innerText());
+  expect(Number.isFinite(price) && price > 0, `${side} 应该是正数，实际是 ${String(price)}`).toBe(true);
+  return price;
+}
+
+/** 在票据的标的按钮里换成某个 ticker（会话首屏默认是目录第一行，不一定是白名单里的标的）。 */
+export async function pickTicketSymbol(page: Page, ticker: string): Promise<void> {
+  const ticket = page.locator('[data-ticket]');
+  const picker = ticket.locator('[data-ticket-instrument-picker]');
+  if (await picker.count() === 0) {
+    await ticket.locator('[data-ticket-instrument]').selectOption(ticker);
+    return;
+  }
+  await picker.click();
+  const dialog = page.getByRole('dialog', { name: /Search symbol|搜索标的/i });
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  await dialog.getByTestId('batch-input').fill(ticker);
+  /*
+   * 面板左列是按 base 分组的市场行（点它只聚焦），右列才是具体场馆的候选行
+   * （`data-instrument-id`）；单选模式下点右列直接交回调用方。
+   */
+  const venueRow = dialog.locator(`[data-instrument-id*="${ticker}"]`).first();
+  await expect(venueRow).toBeVisible({ timeout: 40_000 });
+  await venueRow.click();
+  await expect(dialog).toBeHidden({ timeout: 10_000 });
+  // 只看标的按钮，避免盘口标题还停留在旧标的时被整张票的文本误判。
+  await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText(ticker, { timeout: 15_000 });
+}
+
+/** 等一次下单请求并断言它被宿主接受（human-approval 时返回的是 queued，仍是 200）。 */
+export async function submitTicket(page: Page): Promise<void> {
+  const submit = page.locator('[data-ticket-submit]');
+  await expect(submit).toBeEnabled({ timeout: 15_000 });
+  const accepted = page.waitForResponse((response) => response.request().method() === 'POST'
+    && /\/dsh-invest\/executor-sessions\/[^/]+\/actions$/u.test(new URL(response.url()).pathname));
+  await submit.click();
+  const response = await accepted;
+  expect(response.ok(), `下单被拒绝：HTTP ${String(response.status())}`).toBe(true);
 }
 
 /**

@@ -10,73 +10,10 @@
  */
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { workspaceDir } from '../support/env.ts';
 import { openChart, openDockTicket, openTrading } from '../support/trading.ts';
-import { createStrategyViaWizard, startPaperRun, unique } from './helpers.ts';
-
-/** 盘口行里的价格文本（可能带千分位）→ 数字。 */
-function priceOf(text: string): number {
-  return Number(text.replaceAll(',', '').trim());
-}
-
-/** 展开 dock 并切到某一页。 */
-async function openDockTab(page: Page, tab: 'order' | 'positions' | 'orders'): Promise<void> {
-  const dock = page.locator('[data-dock]');
-  if ((await dock.getAttribute('data-collapsed')) === 'true') {
-    await page.locator('[data-dock-fold]').click();
-  }
-  await page.locator(`[data-dock-tab="${tab}"]`).click();
-}
-
-/**
- * 读票据盘口的最优档。卖盘按价格降序画，买一/卖一都在行尾。
- * @param ticket - 票据根节点。
- * @param side - 取卖一（ask）还是买一（bid）。
- * @returns 这一档的价格。
- */
-async function bestBookPrice(ticket: Locator, side: 'ask' | 'bid'): Promise<number> {
-  const rows = ticket.locator(side === 'ask' ? '[data-ob-asks] [data-ob-row]' : '[data-ob-bids] [data-ob-row]');
-  await expect(rows.first()).toBeVisible({ timeout: 25_000 });
-  const price = priceOf(await rows.last().locator('.dsh-invest-ticket-ob-price').innerText());
-  expect(Number.isFinite(price) && price > 0, `${side} 应该是正数，实际是 ${String(price)}`).toBe(true);
-  return price;
-}
-
-/** 在票据的标的按钮里换成某个 ticker（会话首屏默认是目录第一行，不一定是白名单里的标的）。 */
-async function pickTicketSymbol(page: Page, ticker: string): Promise<void> {
-  const ticket = page.locator('[data-ticket]');
-  const picker = ticket.locator('[data-ticket-instrument-picker]');
-  if (await picker.count() === 0) {
-    await ticket.locator('[data-ticket-instrument]').selectOption(ticker);
-    return;
-  }
-  await picker.click();
-  const dialog = page.getByRole('dialog', { name: /Search symbol|搜索标的/i });
-  await expect(dialog).toBeVisible({ timeout: 20_000 });
-  await dialog.getByTestId('batch-input').fill(ticker);
-  /*
-   * 面板左列是按 base 分组的市场行（点它只聚焦），右列才是具体场馆的候选行
-   * （`data-instrument-id`）；单选模式下点右列直接交回调用方。
-   */
-  const venueRow = dialog.locator(`[data-instrument-id*="${ticker}"]`).first();
-  await expect(venueRow).toBeVisible({ timeout: 40_000 });
-  await venueRow.click();
-  await expect(dialog).toBeHidden({ timeout: 10_000 });
-  // 只看标的按钮，避免盘口标题还停留在旧标的时被整张票的文本误判。
-  await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText(ticker, { timeout: 15_000 });
-}
-
-/** 等一次下单请求并断言它被宿主接受。 */
-async function submitTicket(page: Page): Promise<void> {
-  const submit = page.locator('[data-ticket-submit]');
-  await expect(submit).toBeEnabled({ timeout: 15_000 });
-  const accepted = page.waitForResponse((response) => response.request().method() === 'POST'
-    && /\/dsh-invest\/executor-sessions\/[^/]+\/actions$/u.test(new URL(response.url()).pathname));
-  await submit.click();
-  const response = await accepted;
-  expect(response.ok(), `下单被拒绝：HTTP ${String(response.status())}`).toBe(true);
-}
+import { bestBookPrice, createStrategyViaWizard, openDockTab, pickTicketSymbol, startPaperRun, submitTicket, unique } from './helpers.ts';
 
 /** 会话日志里的一行；只读用到的字段。 */
 interface SessionEvent {

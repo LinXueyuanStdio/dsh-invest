@@ -20,6 +20,7 @@
 | `10-template-paper.spec.ts` **（fixme）** | 首跑 → 选 crypto/paper-trade → 模板卡「先纸面盘跑一周」→ paper 会话 | 会话运行中，`.dsh/invest/strategies/<slug>/sessions/<slug>/` 落盘 | `journey-template-paper.png` |
 | `11-template-chart.spec.ts` **（fixme）** | 首跑 → 选 crypto/research → 模板卡「一句话出图」→ BB + MACD + 画线 | `chart.json` 里有两条指标与一条画线 | `journey-template-chart.png` |
 | `12-paper-trading.spec.ts` | 新建策略 → 策略行的「执行会话」→ 选 Binance 现货模拟盘、起始资金 10000、完全权限 → 启动 → 票据里按市价买入 0.001 BTC/USDT → 看持仓/权益/敞口 → 用持仓的「平仓」市价卖出 → 复盘订单与成交 → 停会话 | 买入后持仓是 0.001 BTC/USDT、权益仍是 10000 附近、敞口不是 0；卖出后持仓空态、敞口 0.00%、订单与成交各两条；会话库里的头是 paper、两笔 `fill/fill` 已落盘 | `us52-holding.png`、`us52-equity.png`、`us52-orders.png`、`us52-fills.png`、`us52-stopped.png` |
+| `13-workbench-states.spec.ts` | 两条：① 两执行器会话的 dock/执行器/账户/五个视图/聊天模式；② 单执行器 perp 票据的七种订单类型、买卖、只减仓、止盈止损、校验、待审批→批准/拒绝 | 执行器 all 行的 indeterminate/checked/selectionCleared；multi-executor prompt；账户筛选的 no-account 空态；三档聊天模式与折叠时机的 localStorage；七种类型的字段与 submit 禁用/启用；审批卡 pending/approved/rejected | `us53-multi-executor.png`、`us53-perp-ticket.png`、`us53-ticket-types.png`、`us53-approval.png`、`us53-approved.png` |
 
 ### US-52 的细化轨迹
 
@@ -32,6 +33,18 @@
 7. 在持仓卡点「平仓」，票据预填一张卖出市价单：方向 sell、数量 `0.001`；确认后提交。
 8. 持仓回到空态；订单历史两条（Buy / Sell，都是 Filled），成交历史两条（都带 Fee）；交易页敞口 `0.00%`，PnL 已结算（正负由两次成交价决定）。
 9. 停止会话；读 `sessions.sqlite`，确认 header 是 paper、两笔 `fill/fill` 已落盘，状态是 stopped。
+
+### US-53 的状态覆盖
+
+`13-workbench-states.spec.ts` 把工作台的状态分成两块，全部用页面上的 `data-*` 锚点与可读文本断言：
+
+| 状态面 | 覆盖到的状态 |
+|---|---|
+| `SessionUiState` | dock 折叠 / 展开；dock 页签 order / positions / orders；内建视图 chat / trajectory / trade / history / fills；聊天模式 detailed / balanced / compact；折叠时机 completion / next-input；执行器 1 个 / 2 个 / 全选 / 清空、all 行 indeterminate / checked / selectionCleared；账户全选 / 全不选（持仓与挂单各自的空态）；`order-submitted` 后 dock 折叠（US-52 的成交步骤） |
+| 票据 | 七种订单类型 limit / market / stop-limit / stop-market / take-profit-limit / take-profit-market / trailing-stop 的字段组合；买 / 卖；只减仓开关；止盈止损展开 / 收起；缺价的校验文案与 submit 禁用；市价无价格输入 |
+| 审批 | 待审批卡（pending、倒计时、策略行）、批准后成交、拒绝第二笔后不产生新成交；策略按钮 auto-reject / auto-accept / agent 的默认选中态 |
+
+执行器菜单用 `Escape` 关闭（host `Menu` 自己的关闭键），不要用坐标点击页面空白，否则可能误触票据的标的搜索并把遮罩留在场上。
 
 ## 跑
 
