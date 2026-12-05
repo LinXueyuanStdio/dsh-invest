@@ -20,7 +20,6 @@ import { getShell } from '../shell.ts';
 import { subscribeChartActivation, takePendingChartActivation } from '../invest/chart-activation.ts';
 import { OPEN_CHART_SETTINGS_EVENT } from '../chart/extensions.ts';
 import { ChartPage } from './chart-page.tsx';
-import { tickerOf } from './chart-avatar.ts';
 import { ChartsTabStrip } from './charts-tab-strip.tsx';
 import { ChartsMenu } from './charts-menu.tsx';
 import { ImportChartDialog } from './import-chart-dialog.tsx';
