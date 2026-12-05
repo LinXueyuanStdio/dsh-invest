@@ -146,7 +146,13 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       await expect(fills).toHaveCount(2, { timeout: 20_000 });
       await expect(fills.filter({ hasText: /Buy|买入/ })).toHaveCount(1);
       await expect(fills.filter({ hasText: /Sell|卖出/ })).toHaveCount(1);
-      await expect(fills.filter({ hasText: /Fee|手续费/ })).toHaveCount(2);
+      // 成交的手续费在行展开后的明细里；明细是手风琴，一次只展开一行。
+      for (let index = 0; index < 2; index += 1) {
+        await fills.nth(index).locator('[data-record-toggle]').click();
+        const detail = page.locator('[data-records="fills"] [data-record-detail]');
+        await expect(detail).toHaveCount(1);
+        await expect(detail).toContainText(/Fee|手续费/);
+      }
       await page.screenshot({ path: testInfo.outputPath('us52-fills.png'), fullPage: true });
 
       await page.locator('[data-view-tab="trade"]').click();
