@@ -328,7 +328,7 @@ describe('ChartTabsPage', () => {
     second.unmount();
   });
 
-  test('原地换工作区:标签条跟着重读,旧工作区的列表不留在屏上', async () => {
+  test('原地换会话:标签条跟着重读,上一个会话的列表不留在屏上', async () => {
     setSessionId('session-a');
     setRequestWorkspace('/ws/a');
     const server = twoWorkspaceServer();
@@ -342,7 +342,7 @@ describe('ChartTabsPage', () => {
     await settle();
     expect(tabSlugs(view)).toEqual(['a1']);
 
-    // 与真实宿主同序:正文的会话/工作区先写进模块持有者,再以新 props 重渲染。
+    // 与真实宿主同序:正文的会话/工作区先写进持有者,再以新 props 重渲染。
     setSessionId('session-b');
     setRequestWorkspace('/ws/b');
     view.rerender(createElement(ChartTabsPage, {

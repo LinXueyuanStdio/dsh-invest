@@ -30,13 +30,12 @@ export interface ChartTabsPageProps {
   readonly t: Translate;
   readonly locale?: LocaleId;
   /**
-   * 本页所属会话与工作区（`ShellBody` 按宿主给的值传下来）。
+   * 本页所属的 agent session（`ShellBody` 按宿主给的值传下来）。
    *
-   * 图库列表属于某个工作区:右栏正文在切工作区时可能原地复用,不跟着这两个值
-   * 重读,屏上就会留着 A 的标签条(见 `shell.bootstrap` 的缓存桶)。
+   * 图库列表与图表文档都按会话分桶（见 `shell.bootstrap`）:右栏正文在切会话时
+   * 可能原地复用,不跟着它重读,屏上就会留着上一个会话的标签条。
    */
   readonly sessionId?: string;
-  readonly workspace?: string;
 }
 
 /** 切 tab 的顺序契约。抽成纯函数是为了让「先 flush」能被一条普通用例钉住。 */
@@ -71,17 +70,17 @@ export async function switchToChart(deps: SwitchDeps, slug: string): Promise<voi
 const FLUSH_TIMEOUT_MS = 1000;
 
 /**
- * 一次列表读取,连同它读的是哪个工作区。
+ * 一次列表读取,连同它属于哪个 agent session。
  *
- * 宿主切工作区时旧状态还在;身份对不上就一律不画,不能把上一个工作区的列表
- * 当成新工作区「还没读到」之前的内容显示出来。
+ * 宿主切会话时旧状态还在;会话对不上就一律不画,不能把上一个会话的列表当成
+ * 新会话「还没读到」之前的内容显示出来。
  */
 interface LoadedCharts {
   readonly identity: string;
   readonly list: ChartsList;
 }
 
-/** 一次失败,连同它发生在哪个工作区。 */
+/** 一次失败,连同它发生在哪个 agent session。 */
 interface ChartsFailure {
   readonly identity: string;
   readonly message: string;
@@ -108,8 +107,8 @@ interface PointMenuOptions {
 /** 标签页宿主。 */
 export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const { t } = props;
-  /** 这一屏的列表属于哪个会话/工作区;变了就把列表与首帧聚合重来。 */
-  const identity = `${props.sessionId ?? ''}|${props.workspace ?? ''}`;
+  /** 这一屏的列表属于哪个 agent session;变了就把列表与首帧聚合重来。 */
+  const identity = props.sessionId ?? '';
   const [loaded, setLoaded] = useState<LoadedCharts | null>(null);
   const [failure, setFailure] = useState<ChartsFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -130,7 +129,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
 
   const list = loaded !== null && loaded.identity === identity ? loaded.list : null;
   const error = failure !== null && failure.identity === identity ? failure.message : null;
-  /** 丢弃比这一次更早的读取结果:同身份下的乱序响应也不该盖掉新结果。 */
+  /** 丢弃比这一次更早的读取结果:同一会话下的乱序响应也不该盖掉新结果。 */
   const loadSeq = useRef(0);
   const bootstrapped = useRef(false);
   const reload = useCallback(async (): Promise<void> => {
@@ -161,8 +160,8 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   }, [identity]);
 
   /*
-   * 身份变了就重来:上一个工作区的首帧聚合缓存与列表都不能再用。首次挂载也走
-   * 这一条(与原来「挂载后读一次」相同的时序)。
+   * 会话变了就重来:上一个会话的首帧聚合与列表都不能再画。首次挂载也走这一条
+   * (与原来「挂载后读一次」相同的时序)。
    */
   useEffect(() => {
     bootstrapped.current = false;
@@ -707,7 +706,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         </div>
       ) : (
         <ChartPage
-          // 换工作区时同一 slug 是另一份文件:身份进 key,文档的整套生命周期跟着重来。
+          // 换会话时同一 slug 是另一份文件:会话进 key,文档的整套生命周期跟着重来。
           key={`${identity}:${active}`}
           slug={active}
           t={t}

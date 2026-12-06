@@ -76,7 +76,7 @@ import { createProviderConfigApi, type ProviderConfigApi } from './provider-conf
 import { createProviderStatusApi, type ProviderStatusApi } from './provider-status-api.ts';
 import { createScenesApi, type ScenesApi } from './scenes-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
-import { requestIdentity, withSessionHeader } from './session.ts';
+import { getSessionId, withSessionHeader } from './session.ts';
 import { muxChannelLane, onMuxChannelLane } from './mux/lane.ts';
 import { getOpenSession, setSidebarResourceFace } from './navigation.ts';
 import { isDeclined, requestApproval, resetApproval } from './invest/approval.ts';
@@ -1232,23 +1232,25 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   const epoch = options.epoch ?? channel.epoch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS;
   /*
-   * 按 slug 的文档客户端与首帧聚合都**按请求身份**缓存:切工作区后同一 slug 是
-   * 另一份文件,图库列表也是另一个。身份一变就把两者作废,下一次读自然落到新
-   * 工作区;在途的旧响应也不能再种子进新身份的缓存(见 {@link bootstrap})。
+   * 前端缓存的桶键是 **agent session id**,不是工作区路径。
+   *
+   * 请求头里的 session id 就是宿主解析工作区的第一条线索(见 host/workspace.ts):
+   * 同一会话的工作区是固定的,不同会话各有各的图库与文档。按会话分桶,切会话
+   * 时不会读到上一个会话的数据,切回来也不必重读。拿不到会话(全局面板/旧宿主)
+   * 时归到空键,与请求不带会话头的那条降级路径一致。
    */
-  let cacheIdentity = requestIdentity();
-  /** slug → 客户端。缓存住实例，依赖身份才不会每次渲染都变。 */
-  const perSlug = new Map<string, DocumentsClient>();
-  let bootstrapFlight: Promise<BootstrapData | undefined> | undefined;
-  const syncCacheIdentity = (): void => {
-    const next = requestIdentity();
-    if (next === cacheIdentity) return;
-    cacheIdentity = next;
-    perSlug.clear();
-    bootstrapFlight = undefined;
-  };
+  const cacheBucket = (): string => getSessionId() ?? '';
+  /** session → slug → 客户端。会话之间不共享文档与 ETag。 */
+  const perSlugBySession = new Map<string, Map<string, DocumentsClient>>();
+  /** session → 首帧聚合。同一会话内单飞,跨会话互不命中。 */
+  const bootstrapBySession = new Map<string, Promise<BootstrapData | undefined>>();
   const documentsFor = (slug: string): DocumentsClient => {
-    syncCacheIdentity();
+    const session = cacheBucket();
+    let perSlug = perSlugBySession.get(session);
+    if (perSlug === undefined) {
+      perSlug = new Map();
+      perSlugBySession.set(session, perSlug);
+    }
     let client = perSlug.get(slug);
     if (client === undefined) {
       client = createDocumentsClient({
@@ -1263,19 +1265,19 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     return client;
   };
   /*
-   * 首帧聚合读：单飞一次，文档顺带预热进 `documentsFor` 的 ETag 缓存。
+   * 首帧聚合读：同一会话内单飞一次，文档顺带预热进该会话的 `documentsFor` 缓存。
    * 失败/旧宿主返回 404 时返回 undefined，调用方各自回退。
    */
   const bootstrap = (slug?: string): Promise<BootstrapData | undefined> => {
-    syncCacheIdentity();
-    if (bootstrapFlight !== undefined) return bootstrapFlight;
-    const identity = requestIdentity();
+    const session = cacheBucket();
+    const flying = bootstrapBySession.get(session);
+    if (flying !== undefined) return flying;
     const url = slug === undefined || slug.trim() === ''
       ? '/dsh-invest/bootstrap'
       : `/dsh-invest/bootstrap?slug=${encodeURIComponent(slug.trim())}`;
     const doFetch: FetchLike = options.fetchImpl
       ?? ((input, init) => globalThis.fetch(input, init));
-    bootstrapFlight = (async (): Promise<BootstrapData | undefined> => {
+    const flight = (async (): Promise<BootstrapData | undefined> => {
       try {
         const response = await doFetch(url, {
           headers: withSessionHeader(),
@@ -1284,10 +1286,10 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         if (!response.ok) return undefined;
         const body: unknown = await response.json();
         /*
-         * 请求途中换了工作区:这份响应属于上一个身份,交给调用方只会把 A 的
-         * 设置/源/文档写进 B 的界面与缓存。让调用方回退到自己的读。
+         * 请求途中换了会话:这份响应属于上一个会话,交给调用方只会把它写进
+         * 当前会话的界面与缓存。让调用方回退到自己的读。
          */
-        if (requestIdentity() !== identity) return undefined;
+        if (cacheBucket() !== session) return undefined;
         const record = asRecord(body);
         const charts = asRecord(record?.['charts']);
         if (record === null || charts === null || !Array.isArray(charts['charts'])) return undefined;
@@ -1305,7 +1307,8 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         return undefined;
       }
     })();
-    return bootstrapFlight;
+    bootstrapBySession.set(session, flight);
+    return flight;
   };
 
   /*
