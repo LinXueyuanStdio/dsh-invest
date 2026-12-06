@@ -706,6 +706,18 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           11:30 / 15:00 的最后一根不用等下一交易日。编辑保留 <code>enabled</code>：
           暂停的预警不会因为保存偷偷恢复。
         </p>
+        <h3>mux 与 agent 订阅</h3>
+        <p>
+          core 新增 mux kind <code>alerts</code>（<code>journal</code>，key
+          <code>{ alertId? }</code>）。它不新开行情链路，只订阅
+          <code>ctx.investAlertStream</code>：schedule 在命中/定义变化/状态转换时
+          publish，mux broker 按 key 扇出。agent 用 executor session 现成的
+          <code>subscribe</code> action（<code>kind:'alerts', key:{alertId?}</code>）
+          收命中，<code>unsubscribe</code> 用返回的 <code>subscriptionId</code>；
+          浏览器用 <code>ctx.invest.alerts</code>。价格预警页面收到事件后合并
+          <code>refresh()</code>，10 秒轮询保留为兜底。
+        </p>
+
         <h3>界面与动作</h3>
         <p>
           「我的 → 价格预警」独立二级页：列表/状态、编辑器、详情（最近命中）。

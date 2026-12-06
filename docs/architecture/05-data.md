@@ -431,6 +431,23 @@ core 在 host 侧把两条既有读路折成同一份只读结果，作为 `ctx.
 实现是 [`src/host/invest/market-watch.ts`](../../packages/dsh-invest/src/host/invest/market-watch.ts)。
 消费方只 `import type`；失败是 `MarketWatchError` 或 `supports` 的返回值，不是静默空表。
 
+### 6.3 预警事件流 `ctx.investAlertStream` 与 mux `alerts` kind（2026-12）
+
+价格预警的命中/定义变化/状态转换不经过行情 bars：core 提供一条通用的
+`ctx.investAlertStream`，schedule 负责 publish，mux 的 `alerts` kind 只订阅它：
+
+| 面 | 作用 |
+|---|---|
+| `ctx.investAlertStream.publish({ type, alertId, at, payload })` | `hit` / `changed` / `status`；返回投递条数 |
+| `ctx.investAlertStream.subscribe({ alertId? }, listener)` | 空 key = 全部；没有历史/补发 |
+| mux kind `alerts` | `delivery: journal`；key `{ alertId? }`；同一 key 共用一条 broker ref |
+
+agent 订阅走 executor session 已有的 `subscribe` action（`kind: 'alerts'`，
+`key: { alertId? }`），由 `MuxSessionSubscriptions` 把帧折成 inject 投递；
+浏览器走 `ctx.invest.alerts.subscribe`。价格预警页面收到事件后只做一次合并
+`refresh()`，HTTP 仍是内容真源，10 秒轮询保留为断线兜底。事件日志仍是
+`price_hits`，mux 不承担回放。
+
 ## 7 · 为什么这些决定是回测的前置条件
 
 回测对数据层有三个硬要求。任何一个不满足，回测结果就是**假的**：

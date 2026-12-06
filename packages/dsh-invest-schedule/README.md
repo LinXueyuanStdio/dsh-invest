@@ -153,6 +153,14 @@ ctx.investEventSources.register({
 `time + timeframe` 设 bar-close timer，11:30 / 15:00 的最后一根不用等下一交易日。
 v1 一条预警一条规则，周期只做 `1m / 5m / 15m / 30m / 60m`。
 
+### mux 与 agent 订阅
+
+core 提供 mux kind `alerts`（journal，key `{ alertId? }`）与
+`ctx.investAlertStream`。schedule 在 `hit` / `changed` / `status` 时 publish；
+agent 用 executor session 的 `subscribe` action（`kind:'alerts', key:{alertId?}`）
+收命中，用 `unsubscribe` 退订；浏览器用 `ctx.invest.alerts`。页面收到事件后
+合并 `refresh()`，10 秒轮询保留为断线兜底。
+
 ## 存储
 
 `defineDomain({ name: 'dsh_invest_schedule', version: 1, layout: 'per-record' })`，五张表：
