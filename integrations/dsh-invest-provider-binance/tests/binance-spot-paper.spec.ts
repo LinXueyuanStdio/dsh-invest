@@ -365,6 +365,22 @@ describe('Binance 现货 paper 执行器', () => {
     );
   });
 
+  it('公开数据面优先：filters 约束数量，markPrice 用于快照估值', async () => {
+    const ex = createBinanceSpotPaperExecutor({
+      scope: scope({ bars: { BTCUSDT: bar(60_000) } }),
+      id: 'paper:binance:spot', venue: 'binance', now: () => T0,
+      publicData: {
+        filters: async () => ({ tickSize: '0.1', stepSize: '0.001', minQty: 0.001, minNotional: 5 }),
+        markPrice: async () => 61_000,
+      },
+    });
+    const fill = await ex.place(intent({ qty: 0.0109 }), account()) as { qty: number; price: number };
+    expect(fill.qty).toBe(0.01);
+    expect(fill.price).toBe(60_000);
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.positions[0]?.markPrice).toBe(61_000);
+  });
+
   it('没有线上 bar 时：市价单按参考价成交，限价单拒绝（不拿委托价当成交价）', async () => {
     const ex = executor();
     const fill = await ex.place(intent(), account()) as { price: number };

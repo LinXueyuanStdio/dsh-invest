@@ -211,6 +211,58 @@ export interface BinanceRestOptions {
   readonly credentialPrefixOf: (account: TradingAccount) => string;
 }
 
+/**
+ * `exchangeInfo` 响应 → 一个标的的 {@link SymbolFilters}。
+ *
+ * 必须按 symbol 挑那一行:永续的 `exchangeInfo` **不认** `?symbol=`,无论请求
+ * 哪个标的都回整张表,而表是按字母/上架顺序排的,第一行永远是 BTCUSDT。
+ * 拿第一行当答案会让 DOGE 的步长(1)变成 BTC 的 0.001、价格被 0.1 的 tick
+ * 取整成 0,并且最小名义按 50 判 —— 除了 BTC 什么都下不出去,报错还是
+ * 误导性的 `binance-order-too-small`。现货会回单行,所以匹配不到时回退第一行。
+ * @param body - `exchangeInfo` 的 JSON。
+ * @param symbol - 交易面 symbol。
+ * @returns 该标的的过滤器；响应里没有 symbol 行时回到第一行。
+ */
+export function symbolFiltersOf(body: unknown, symbol: string): SymbolFilters {
+  const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+  const symbols = Array.isArray(record['symbols']) ? record['symbols'] : [];
+  const wanted = symbol.toUpperCase();
+  const matched = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null
+    && String(row['symbol'] ?? '').toUpperCase() === wanted);
+  const first = matched ?? symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+  if (first === undefined) return {};
+  let filters: SymbolFilters = {};
+  const contractSize = fieldNumber(first, 'contractSize');
+  if (contractSize !== undefined && contractSize > 0) filters = { ...filters, contractSize };
+  const rows = Array.isArray(first['filters']) ? first['filters'] : [];
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null) continue;
+    const filter = row as Record<string, unknown>;
+    const type = filter['filterType'];
+    if (type === 'LOT_SIZE') {
+      filters = {
+        ...filters,
+        ...(typeof filter['stepSize'] === 'string' ? { stepSize: filter['stepSize'] } : {}),
+        ...(typeof filter['minQty'] === 'string' ? { minQty: Number(filter['minQty']) } : {}),
+      };
+    }
+    if (type === 'MARKET_LOT_SIZE') {
+      filters = {
+        ...filters,
+        ...(typeof filter['stepSize'] === 'string' ? { marketStepSize: filter['stepSize'] } : {}),
+        ...(typeof filter['minQty'] === 'string' ? { marketMinQty: Number(filter['minQty']) } : {}),
+      };
+    }
+    if (type === 'PRICE_FILTER' && typeof filter['tickSize'] === 'string') filters = { ...filters, tickSize: filter['tickSize'] };
+    // 现货叫 NOTIONAL/minNotional,永续叫 MIN_NOTIONAL/notional;两者都认。
+    if (type === 'NOTIONAL' || type === 'MIN_NOTIONAL') {
+      const minimum = fieldNumber(filter, 'minNotional') ?? fieldNumber(filter, 'notional');
+      if (minimum !== undefined) filters = { ...filters, minNotional: minimum };
+    }
+  }
+  return filters;
+}
+
 /** 共享的 REST 面。 */
 export interface BinanceRest {
   credentialsOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): BinanceCredentials | undefined;
@@ -350,48 +402,7 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
     if (cached !== undefined) return cached;
     let filters: SymbolFilters = {};
     try {
-      const body = await request(account, 'GET', path, { symbol });
-      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      const symbols = Array.isArray(record['symbols']) ? record['symbols'] : [];
-      /*
-       * 必须按 symbol 挑那一行:永续的 `exchangeInfo` **不认** `?symbol=`,无论请求
-       * 哪个标的都回整张表,而表是按字母/上架顺序排的,第一行永远是 BTCUSDT。
-       * 拿第一行当答案会让 DOGE 的步长(1)变成 BTC 的 0.001、价格被 0.1 的 tick
-       * 取整成 0,并且最小名义按 50 判 —— 除了 BTC 什么都下不出去,报错还是
-       * 误导性的 `binance-order-too-small`。现货会回单行,所以匹配不到时回退第一行。
-       */
-      const wanted = symbol.toUpperCase();
-      const matched = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null
-        && String(row['symbol'] ?? '').toUpperCase() === wanted);
-      const first = matched ?? symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
-      const contractSize = first === undefined ? undefined : numberField(first, 'contractSize');
-      if (contractSize !== undefined && contractSize > 0) filters = { ...filters, contractSize };
-      const rows = first !== undefined && Array.isArray(first['filters']) ? first['filters'] : [];
-      for (const row of rows) {
-        if (typeof row !== 'object' || row === null) continue;
-        const filter = row as Record<string, unknown>;
-        const type = filter['filterType'];
-        if (type === 'LOT_SIZE') {
-          filters = {
-            ...filters,
-            ...(typeof filter['stepSize'] === 'string' ? { stepSize: filter['stepSize'] } : {}),
-            ...(typeof filter['minQty'] === 'string' ? { minQty: Number(filter['minQty']) } : {}),
-          };
-        }
-        if (type === 'MARKET_LOT_SIZE') {
-          filters = {
-            ...filters,
-            ...(typeof filter['stepSize'] === 'string' ? { marketStepSize: filter['stepSize'] } : {}),
-            ...(typeof filter['minQty'] === 'string' ? { marketMinQty: Number(filter['minQty']) } : {}),
-          };
-        }
-        if (type === 'PRICE_FILTER' && typeof filter['tickSize'] === 'string') filters = { ...filters, tickSize: filter['tickSize'] };
-        // 现货叫 NOTIONAL/minNotional,永续叫 MIN_NOTIONAL/notional;两者都认。
-        if (type === 'NOTIONAL' || type === 'MIN_NOTIONAL') {
-          const minimum = numberField(filter, 'minNotional') ?? numberField(filter, 'notional');
-          if (minimum !== undefined) filters = { ...filters, minNotional: minimum };
-        }
-      }
+      filters = symbolFiltersOf(await request(account, 'GET', path, { symbol }), symbol);
     } catch {
       // 拿不到 exchangeInfo 时保留旧行为,由交易所自己校验精度。
     }

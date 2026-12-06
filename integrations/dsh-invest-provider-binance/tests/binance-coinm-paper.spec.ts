@@ -181,6 +181,20 @@ describe('Binance COIN-M paper 执行器', () => {
     expect(snapshot.cash).toBeCloseTo(1 - 0.000_001 - 0.000_000_2, 12);
   });
 
+  it('公开数据面优先：contractSize 与 markPrice 都从线上过滤器/标记价来', async () => {
+    const ex = createBinanceCoinmPaperExecutor({
+      scope: scope({ bars: { 'BTCUSD_PERP': bar(50_000) } }),
+      id: 'paper:binance:inverse-btc', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+      publicData: {
+        filters: async () => ({ tickSize: '0.1', stepSize: '1', minQty: 1, contractSize: 10 }),
+        markPrice: async () => 51_000,
+      },
+    });
+    await ex.place(intent(), account());
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.positions[0]).toMatchObject({ markPrice: 51_000, notional: 10 });
+  });
+
   it('配了线上资金费时优先走线上，不再读湖', async () => {
     let at = T0;
     const requested: Array<[string, number, number]> = [];

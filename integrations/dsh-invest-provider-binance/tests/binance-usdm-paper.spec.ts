@@ -359,6 +359,23 @@ describe('Binance paper 执行器', () => {
     expect(short.funding).toBeCloseTo(-0.06, 10);
   });
 
+  it('公开数据面优先：filters 约束数量，markPrice 用于快照估值', async () => {
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: scope({ bars: { BTCUSDT: bar(60_000) } }),
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+      publicData: {
+        filters: async () => ({ tickSize: '0.1', stepSize: '0.001', minQty: 0.001, minNotional: 5 }),
+        markPrice: async () => 61_000,
+      },
+    });
+    const fill = await ex.place(intent({ qty: 0.0109 }), account()) as { qty: number; price: number };
+    expect(fill.qty).toBe(0.01);
+    expect(fill.price).toBe(60_000);
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.positions[0]?.markPrice).toBe(61_000);
+    expect(snapshot.equity).toBeCloseTo(1_009.7, 8);
+  });
+
   it('配了线上资金费时优先走线上，不再读湖', async () => {
     const clock = { value: T0 };
     const settlement = T0 + 8 * HOUR;

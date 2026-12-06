@@ -29,7 +29,8 @@ import type {
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
 import { canonicalSymbolOf, LINEAR_MARKET } from '../shared/market.ts';
-import { paperCanFillWithoutBar, paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
+import { paperCanFillWithoutBar, paperInstrumentOfFilters, paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
+import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   matchPaperOrder,
   paperCloseOrder,
@@ -128,6 +129,8 @@ export interface BinanceUsdmPaperOptions {
   readonly maintenanceMarginBps?: number;
   /** 强平费（基点）；缺省 125 = 1.25%。模拟盘近似值，不是交易所档位表。 */
   readonly liquidationFeeBps?: number;
+  /** 公开市场数据（exchangeInfo / premiumIndex）；生产装配注入，测试可省。 */
+  readonly publicData?: BinancePaperPublic;
 }
 
 const DEFAULT_FEES = { makerBps: 2, takerBps: 5 } as const;
@@ -283,6 +286,10 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   }
 
   async function instrumentOf(ticker: string): Promise<PaperInstrument | undefined> {
+    const online = options.publicData === undefined
+      ? undefined
+      : paperInstrumentOfFilters(await options.publicData.filters(ticker));
+    if (online !== undefined) return online;
     if (data === undefined) return undefined;
     try {
       return await data.instrument({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker });
@@ -295,6 +302,11 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     const cached = marks.get(symbol);
     const at = now();
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
+    const online = options.publicData === undefined ? undefined : await options.publicData.markPrice(symbol);
+    if (online !== undefined) {
+      marks.set(symbol, { at, price: online });
+      return online;
+    }
     const bar = await lastBar(symbol);
     if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
     marks.set(symbol, { at, price: bar.close });
@@ -510,7 +522,9 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     book.fees += fee;
     book.seq += 1;
     book.touchedAt = at;
-    marks.set(symbol, { at, price });
+    // 成交价不是标记价：配了公开数据面时由 markOf 去取 premiumIndex/ticker；
+    // 没有公开数据面时才沿用旧口径（最后一根 bar 收盘/成交价）。
+    if (options.publicData === undefined) marks.set(symbol, { at, price });
     order.filledQty = qty;
     order.filledNotional = notional;
     order.feeNotional = fee;

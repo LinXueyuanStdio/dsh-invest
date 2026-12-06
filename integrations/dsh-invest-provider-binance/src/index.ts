@@ -30,6 +30,7 @@ import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceCoinmPaperExecutor } from './host/binance-coinm-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { createBinanceOnlineFunding } from './host/binance-online-funding.ts';
+import { createBinancePaperPublic } from './host/binance-paper-public.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
 import { binanceCredentials } from './host/binance-credentials.ts';
 import { SPOT_PREFIXES } from './host/binance-spot.ts';
@@ -114,7 +115,17 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Bin
 /** 现货执行器（paper 走本地账本，testnet/live 共用一个实现）。 */
 function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') {
-    return createBinanceSpotPaperExecutor({ scope, id: binanceExecutorId('paper', SPOT_MARKET), venue: 'binance', now: scope.now });
+    return createBinanceSpotPaperExecutor({
+      scope,
+      id: binanceExecutorId('paper', SPOT_MARKET),
+      venue: 'binance',
+      now: scope.now,
+      publicData: createBinancePaperPublic({
+        egress: () => scope.egress(),
+        kind: 'spot',
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
+    });
   }
   return {
     ...createBinanceExecutor({
@@ -141,6 +152,11 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
       venue: 'binance',
       now: scope.now,
       onlineFunding: createBinanceOnlineFunding({
+        egress: () => scope.egress(),
+        kind: 'usdm',
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
+      publicData: createBinancePaperPublic({
         egress: () => scope.egress(),
         kind: 'usdm',
         ...(scope.warn === undefined ? {} : { warn: scope.warn }),
@@ -173,6 +189,11 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: 
       venue: 'binance',
       now: scope.now,
       onlineFunding: createBinanceOnlineFunding({
+        egress: () => scope.egress(),
+        kind: 'coinm',
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
+      publicData: createBinancePaperPublic({
         egress: () => scope.egress(),
         kind: 'coinm',
         ...(scope.warn === undefined ? {} : { warn: scope.warn }),
@@ -223,11 +244,25 @@ export function binanceDailyExecutionFacet(): ExecutionFacet {
     createIn: (mode, one, scope) => {
       const id = `${mode}:binance:${one}:1d`;
       const common = { scope, id, venue: 'binance', dataVenue: 'binance', timeframe: '1d', now: scope.now } as const;
-      if (one === SPOT_MARKET) return createBinanceSpotPaperExecutor(common);
+      if (one === SPOT_MARKET) {
+        return createBinanceSpotPaperExecutor({
+          ...common,
+          publicData: createBinancePaperPublic({
+            egress: () => scope.egress(),
+            kind: 'spot',
+            ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+          }),
+        });
+      }
       if (one === LINEAR_MARKET) {
         return createBinanceUsdmPaperExecutor({
           ...common,
           onlineFunding: createBinanceOnlineFunding({
+            egress: () => scope.egress(),
+            kind: 'usdm',
+            ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+          }),
+          publicData: createBinancePaperPublic({
             egress: () => scope.egress(),
             kind: 'usdm',
             ...(scope.warn === undefined ? {} : { warn: scope.warn }),
@@ -238,6 +273,11 @@ export function binanceDailyExecutionFacet(): ExecutionFacet {
         return createBinanceCoinmPaperExecutor({
           ...common,
           onlineFunding: createBinanceOnlineFunding({
+            egress: () => scope.egress(),
+            kind: 'coinm',
+            ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+          }),
+          publicData: createBinancePaperPublic({
             egress: () => scope.egress(),
             kind: 'coinm',
             ...(scope.warn === undefined ? {} : { warn: scope.warn }),
