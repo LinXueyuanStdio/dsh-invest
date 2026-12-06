@@ -16,7 +16,7 @@
 import { readdir, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { thresholdReached } from './compact.ts';
-import { parseSeriesId, seriesIdOf } from './paths.ts';
+import { marketKeyOf, parseSeriesId, seriesIdOf } from './paths.ts';
 import type { LakeCache, SeriesKey } from './types.ts';
 
 /** 存储汇总依赖。 */
@@ -126,7 +126,7 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
     partTotal += parts;
     tailTotal += tail;
 
-    const bucketKey = `${key.venue}:${key.marketType}`;
+    const bucketKey = marketKeyOf(key.venue, key.marketType);
     const bucket = markets.get(bucketKey) ?? {
       venue: key.venue, marketType: key.marketType,
       series: 0, parts: 0, tail: 0, unknownParts: 0, unindexedSeries: 0,
@@ -152,7 +152,7 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
   for (const [seriesId, key] of known) {
     if (seen.has(seriesId)) continue;
     unindexed += 1;
-    const bucketKey = `${key.venue}:${key.marketType}`;
+    const bucketKey = marketKeyOf(key.venue, key.marketType);
     const bucket = markets.get(bucketKey) ?? {
       venue: key.venue, marketType: key.marketType,
       series: 0, parts: 0, tail: 0, unknownParts: 0, unindexedSeries: 0,

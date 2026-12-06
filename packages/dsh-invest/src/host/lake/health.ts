@@ -27,7 +27,7 @@ import { isTransientFailureCode, type AttemptEvent } from './attempts.ts';
 import type { CompletionsFile } from './completions.ts';
 import type { Intent, IntentsFile } from './intents.ts';
 import { lastClosedBar, type Market } from './market.ts';
-import { parseSeriesId } from './paths.ts';
+import { marketKeyOf, parseSeriesId } from './paths.ts';
 import type { SuppressionsFile } from './suppressions.ts';
 
 /** 与旧 `SyncStatus['state']` 同一取值集合（客户端只认这几个）。 */
@@ -121,7 +121,7 @@ export function healthOfMarket(
   const done = facts.done ?? new Set<string>();
   const active = intents.filter((intent) => !paused.has(intent.id));
   const pending = active.filter((intent) => intent.target.kind !== 'follow' && !done.has(intent.id));
-  const lastError = errors.get(`${ref.venue}:${ref.marketType}`);
+  const lastError = errors.get(marketKeyOf(ref.venue, ref.marketType));
   const recentlyFailed = lastError !== undefined && lastError.at >= facts.now - ERROR_WINDOW_MS;
 
   let state: MarketState;
@@ -150,7 +150,7 @@ export function healthMap(
 ): Map<string, MarketHealth> {
   const errors = buildErrorIndex(facts.attempts);
   const map = new Map<string, MarketHealth>();
-  for (const ref of refs) map.set(`${ref.venue}:${ref.marketType}`, healthOfMarket(facts, ref, errors));
+  for (const ref of refs) map.set(marketKeyOf(ref.venue, ref.marketType), healthOfMarket(facts, ref, errors));
   return map;
 }
 
@@ -189,11 +189,11 @@ function buildErrorIndex(attempts: readonly AttemptEvent[]): ErrorIndex {
     // 新事件自带身份；旧行没有才拆 seriesId。
     let marketKey: string;
     if (event.venue !== undefined && event.marketType !== undefined) {
-      marketKey = `${event.venue}:${event.marketType}`;
+      marketKey = marketKeyOf(event.venue, event.marketType);
     } else {
       try {
         const key = parseSeriesId(seriesId);
-        marketKey = `${key.venue}:${key.marketType}`;
+        marketKey = marketKeyOf(key.venue, key.marketType);
       } catch {
         continue;
       }

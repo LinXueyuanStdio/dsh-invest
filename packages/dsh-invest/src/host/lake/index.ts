@@ -14,7 +14,7 @@ import { openLakeCache } from './cache.ts';
 import type { LakeCache } from './types.ts';
 import { ensureLake } from './init.ts';
 import { acquireWriterLock, readWriterPid, type WriterLock } from './lock.ts';
-import { lakeRoot } from './paths.ts';
+import { lakeRoot, marketKeyOf } from './paths.ts';
 import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reconcile.ts';
 import { createScheduler, type Scheduler } from './scheduler.ts';
 import { isTradableStatus } from './instrument.ts';
@@ -481,7 +481,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     },
     // 与 timer 同一道门：没有写锁就绝不跑调度器（`tick()` 会写 tail/attempt）。
     scheduler: { tick: async () => { if (lock === undefined) return; await runTick(); } },
-    health: async (venue, marketType) => (await currentHealth()).get(`${venue}:${marketType}`)
+    health: async (venue, marketType) => (await currentHealth()).get(marketKeyOf(venue, marketType))
       ?? {
         state: 'idle',
         readOnly: lock === undefined,

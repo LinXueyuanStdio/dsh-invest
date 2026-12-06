@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  instrumentKeyOf, isPortableSegment, lakeRoot, listParts, parsePartName, parseSeriesId, partName, seriesDir, seriesIdOf, seriesKeyOf, tailPath,
+  instrumentKeyOf, isPortableSegment, lakeRoot, listParts, marketKeyOf, parsePartName, parseSeriesId, partName, seriesDir, seriesIdOf, seriesKeyOf, seriesKeyOfParts, tailPath,
 } from '../../../src/host/lake/paths.ts';
 import type { SeriesKey } from '../../../src/host/lake/types.ts';
 
@@ -41,6 +41,15 @@ describe('lake paths', () => {
     expect(parseSeriesId(id)).toEqual(key);
     expect(() => parseSeriesId('binance:usdm:BTCUSDT:5m')).toThrow();
     expect(() => parseSeriesId('binance:usdm:BTCUSDT:foo:5m')).toThrow();
+  });
+
+  it('seriesKeyOfParts 与 seriesId 往返一致', () => {
+    expect(seriesKeyOfParts(key)).toEqual(key);
+    expect(seriesKeyOfParts({ ...key, marketType: '股票' }).marketType).toBe('股票');
+    expect(() => seriesKeyOfParts({ ...key, symbol: '../x' })).toThrow(/非法路径段/);
+    expect(() => seriesKeyOfParts({ ...key, kind: 'nope' as never })).toThrow(/未知 kind/);
+    expect(() => seriesKeyOfParts({ ...key, tf: '9q' as never })).toThrow(/未知 tf/);
+    expect(marketKeyOf('binance', 'usdm')).toBe('binance:usdm');
   });
 
   it('instrumentKey 不解析 id', () => {

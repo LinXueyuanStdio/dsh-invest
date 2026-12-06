@@ -6,6 +6,7 @@
  * @module dsh-invest/host/lake/venues/registry
  */
 
+import { marketKeyOf } from '../paths.ts';
 import type { VenueDriver } from './types.ts';
 
 /** 驱动注册表。 */
@@ -35,7 +36,7 @@ export function createVenueRegistry(): VenueRegistry {
       if (driver.kinds.length === 0) throw new TypeError(`lake: driver ${driver.id} 没有 kinds`);
       const keys: string[] = [];
       for (const marketType of driver.marketTypes) {
-        const key = `${driver.id}:${marketType}`;
+        const key = marketKeyOf(driver.id, marketType);
         if (byKey.has(key)) throw new TypeError(`lake: driver 重复注册 ${key}`);
         keys.push(key);
       }
@@ -50,7 +51,7 @@ export function createVenueRegistry(): VenueRegistry {
       };
     },
     get(venue: string, marketType: string): VenueDriver | undefined {
-      return byKey.get(`${venue}:${marketType}`);
+      return byKey.get(marketKeyOf(venue, marketType));
     },
     list(): readonly VenueDriver[] {
       return drivers;

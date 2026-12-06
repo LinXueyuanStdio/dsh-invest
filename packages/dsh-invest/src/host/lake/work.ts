@@ -31,7 +31,7 @@ import { completionOf, type Completion, type CompletionsFile } from './completio
 import type { CoverageSegment } from './coverage.ts';
 import type { Intent, IntentsFile } from './intents.ts';
 import { barOpenAtOrBefore, lastClosedBar, type Market } from './market.ts';
-import { seriesIdOf } from './paths.ts';
+import { marketKeyOf, seriesIdOf } from './paths.ts';
 import { clipSegments, subtractSegments, type Segment } from './segments.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
 import type { SeriesKey, Timeframe } from './types.ts';
@@ -81,15 +81,7 @@ export interface PlanWorkDeps {
 const DAY = 86_400_000;
 const DEFAULT_MAX_WINDOW_MS = 90 * DAY;
 
-/**
- * 市场映射的键：`venue:marketType`，与 `seriesIdOf` / 注册表的同一口径。
- *
- * 导出它是为了让组装 `PlanWorkDeps.markets` 的调用点不必再拼一遍分隔符 ——
- * 拼错的表现是「市场查不到 ⇒ 整个 Intent 静默不排 work」，很难在运行期发现。
- */
-export function marketKeyOf(venue: string, marketType: string): string {
-  return `${venue}:${marketType}`;
-}
+export { marketKeyOf };
 
 /**
  * 一个 Intent 的目标终点（两端闭区间的 `to`）。
