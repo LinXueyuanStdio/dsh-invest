@@ -54,3 +54,9 @@ Status: done（10 个用例的真实 DSH e2e 仍留作可选后续；fixture e2e
   `artifacts/e2e/executor-session-ui/<id>.png`；审批卡走真实 provider OrderCard。
 - paper 真实路径：`06-paper` / `12-paper-trading` 全绿（建策略→会话→下单→持仓→平仓→复盘→停止→落盘）。
 - 风控白名单用结构化 `intent.instrument`（venue/market + ticker）比较，不解析 instrumentId。
+- 真实轮次触发行：activity 保留 `cycle/start.stimulus`，`turnCauseOf` 按 `turns[].turnSeq`
+  找开启事件（真实事件没有 turn 字段）；US-41 断言不再出现「触发 —」。
+- 市价单：票据在拿到参考价前不允许提交；风控对缺 `referencePrice` 的市价单回退到
+  同结构化标的的最后成交价（仅用于名义判定）。
+- J6/J12 复跑被并行 WIP 的 wizard allowlist 改动挡住（`wizard-allowlist` 从 input 变成 div），
+  不是本轮 chat/审批改动的问题；WIP 落定后重跑。
