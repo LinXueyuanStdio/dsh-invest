@@ -1938,8 +1938,8 @@ describe('实时连接', () => {
   });
 });
 
-describe('跨工作区写回', () => {
-  it('页面卸载前换了工作区:挂起的画线不写进新工作区', async () => {
+describe('跨会话写回', () => {
+  it('页面卸载前换了会话:挂起的画线不写进新会话', async () => {
     const mounted = mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     setSessionId('session-a');
     setRequestWorkspace('/ws/a');
@@ -1949,7 +1949,7 @@ describe('跨工作区写回', () => {
     const line: Drawing = { id: 'd1', type: 'trend', points: [{ time: 1_700_000_000_000, price: 1.5 }] };
     await flush(() => { controller().emitDrawings([line]); });
 
-    // 画线还在防抖窗口里:先换工作区,再卸载 —— 提交阶段才是 flush 真正跑的时刻。
+    // 画线还在防抖窗口里:先换会话,再卸载 —— 提交阶段才是 flush 真正跑的时刻。
     setSessionId('session-b');
     setRequestWorkspace('/ws/b');
     view.unmount();

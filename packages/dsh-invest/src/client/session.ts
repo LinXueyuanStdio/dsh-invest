@@ -70,17 +70,6 @@ export function getRequestWorkspace(): string | undefined {
   return currentWorkspace;
 }
 
-/**
- * 当前请求身份的键:会话 + 工作区。
- *
- * 图库列表与图表文档都靠请求头落到某个工作区,同一 slug 在两个工作区里是两份
- * 文件。按 slug 缓存而不带上身份,切工作区后就会命中上一份。
- * @returns 可直接当缓存桶键的字符串。
- */
-export function requestIdentity(): string {
-  return `${currentSessionId ?? ''}|${currentWorkspace ?? ''}`;
-}
-
 /** 工作区变化订阅;页面在它晚到时重读,不能一直等下一次 10 秒轮询。 */
 export function subscribeWorkspace(listener: () => void): () => void {
   workspaceListeners.add(listener);
