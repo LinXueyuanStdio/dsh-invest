@@ -1,7 +1,7 @@
 /**
  * 用户故事：多张 chart.json 的标签页。
  *
- * 行为轨迹：打开图表 → `+` 新建 → 切回第一张 → 菜单里改名 → 关掉一个 tab（文件还在）
+ * 行为轨迹：打开图表 → `+` 新建 → 切回第一张 → 右键改名 → 关掉一个 tab（文件还在）
  * → 「我的全部布局」里重新打开 → 导入朋友发的 chart.json → 看到确认页 → 导入
  * → 删除它（进回收站）→ 刷新，上次看的那张还在。
  *
@@ -52,12 +52,14 @@ test.describe('US 图表标签页', () => {
     await tabs(page).first().click();
     await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
 
-    // 改名：菜单 → 重命名 → 输入 → Enter。
-    const menu = await openMenu(page);
-    await menu.locator('[data-role="rename"]').click();
-    const rename = menu.locator('[data-role="rename-input"]');
+    // 改名：右键 tab → 重命名 → 输入 → 保存。
+    await tabs(page).first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /重命名|Rename/ }).click();
+    const rename = page.getByTestId('chart-tab-rename-input');
+    await expect(rename).toBeVisible({ timeout: 10_000 });
     await rename.fill('E2E 改名后的图');
-    await rename.press('Enter');
+    await page.screenshot({ path: testInfo.outputPath('charts-tab-rename.png'), fullPage: true });
+    await page.getByTestId('chart-tab-rename-save').click();
     await expect(tabs(page).first()).toContainText('E2E 改名后的图', { timeout: 15_000 });
     // 悬停 tab 出宿主的 tooltip（名字 + ticker · 周期）。
     await tabs(page).first().hover();

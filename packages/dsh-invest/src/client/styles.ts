@@ -12547,6 +12547,25 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.18));
 }
 
+.dsh-invest-chart-tabs-rename-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.dsh-invest-chart-tabs-rename-input:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, #4c8dff);
+  outline-offset: 1px;
+}
+
 /*
  * 触屏:图表页的点击目标一律抬到 40px。宽度断点管的是「排不排得下」,这一条
  * 问的是「手指点不点得中」—— 平板上两者可能只命中一个。

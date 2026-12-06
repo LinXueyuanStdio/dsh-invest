@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **图表标签页支持右键重命名**：改名写进 `chart.json` 的 `name`，之后不再跟随标的；
+  没改过名的标签默认显示标的名称，换标的后自动更新，同名时按标签位置编号。
+
 ### Changed
 
 - **标的详情只认结构化目标（完全迁移）**：`InstrumentDetailTarget.ticker` 与
