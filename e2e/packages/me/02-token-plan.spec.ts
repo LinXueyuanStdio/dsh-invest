@@ -265,6 +265,9 @@ test.describe('US-96 Token Plan 登录后余额与模型进宿主选择器', () 
     await stack.getByTestId('token-plan-sign-in').click();
     const dialog = page.getByRole('dialog', { name: /Token Plan/ });
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('token-plan-turnstile-hint')).toBeVisible();
+    await page.waitForTimeout(250);
+    await dialog.screenshot({ path: testInfo.outputPath('token-plan-turnstile-form.png') });
     await dialog.getByLabel(/用户名|Username/).fill(TOKEN_PLAN_USERNAME);
     await dialog.getByLabel(/密码|Password/).fill(TOKEN_PLAN_PASSWORD);
     await dialog.getByRole('button', { name: /^(登录|Sign in)$/ }).click();

@@ -32,6 +32,7 @@ export const DICT_ZH = {
   'login.lead': '登录后,可用模型会直接出现在对话框的模型选择器里。',
   'login.close': '关闭',
   'login.dialog.login': '登录 Token Plan',
+  'login.turnstileBefore': '登录需要人机验证，提交后会打开验证页。',
   'login.turnstileWaiting': '等待浏览器完成人机验证…',
   'login.turnstileHint': '完成验证后会自动登录。',
   'login.turnstileOpen': '打开验证页',

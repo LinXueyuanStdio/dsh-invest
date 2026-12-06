@@ -991,6 +991,7 @@
                   <p class="tp-dialog-desc">登录后，可用模型会直接出现在对话框的模型选择器里。</p>
                   <div class="tp-dialog-body">
                     <div id="tp-password-block">
+                    <p class="tp-dialog-note">登录需要人机验证，提交后会打开验证页。</p>
                     <form id="tp-auth-form">
                       <div class="tp-field">
                         <label for="tp-user">用户名</label>
@@ -1089,7 +1090,7 @@
             <tr>
               <td>需要人机验证</td>
               <td>不变（弹窗不改变行）</td>
-              <td>密码表单照常；提交后换成「等待浏览器完成人机验证」+「打开验证页」；回调后自动登录，模型进选择器</td>
+              <td>密码表单照常，上方提示提交后会打开验证页；提交后换成「等待浏览器完成人机验证」+「打开验证页」；回调后自动登录，模型进选择器</td>
               <td>在本地 origin 渲染 Cloudflare challenge；把挑战页的脚本塞进插件</td>
             </tr>
             <tr>
@@ -1352,6 +1353,7 @@
             <tr><td><code>entry.failed</code></td><td>余额读取失败</td><td>Balance unavailable</td></tr>
             <tr><td><code>login.lead</code></td><td>登录后，可用模型会直接出现在对话框的模型选择器里。</td><td>Sign in and your models appear in the composer’s model picker.</td></tr>
             <tr><td><code>login.dialog.login</code></td><td>登录 Token Plan</td><td>Sign in to Token Plan</td></tr>
+            <tr><td><code>login.turnstileBefore</code></td><td>登录需要人机验证，提交后会打开验证页。</td><td>This site requires a human check; verification opens after you submit.</td></tr>
             <tr><td><code>login.turnstileWaiting</code></td><td>等待浏览器完成人机验证…</td><td>Waiting for the human check…</td></tr>
             <tr><td><code>login.turnstileHint</code></td><td>完成验证后会自动登录。</td><td>Sign-in continues after the check.</td></tr>
             <tr><td><code>login.turnstileOpen</code></td><td>打开验证页</td><td>Open verification page</td></tr>
