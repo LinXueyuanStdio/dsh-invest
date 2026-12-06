@@ -287,8 +287,6 @@ export interface CoverageData {
 
 /** 一次报价读取。 */
 export interface QuoteRequest {
-  /** 旧串入口；与 `venue`+`ticker` 二选一。 */
-  readonly instrument?: string;
   readonly venue?: string;
   readonly ticker?: string;
   readonly market?: string;
@@ -1079,22 +1077,15 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
 
     async quote(q) {
       const ref = structuredRefOf(q);
-      const instrument = q.instrument ?? '';
-      const label = ref === undefined ? instrument : `${ref.venue}:${ref.ticker}`;
-      const resolution = ref === undefined
-        ? directory.resolveQuote(instrument)
-        : directory.resolveQuoteRef?.(ref) ?? directory.resolveQuote(instrument);
+      if (ref === undefined) return fail('bad-args', 'venue + ticker 必填');
+      const label = `${ref.venue}:${ref.ticker}`;
+      const resolution = directory.resolveQuoteRef(ref);
       if (resolution.kind === 'no-venue') {
         return fail('not-covered', `没有覆盖 ${label} 的 venue`);
       }
-      // 与目录同一条规则：市场轴（`linear-usdt:`）不是快照里的 ticker 前缀。
-      const split = splitMarketPrefix(
-        resolution.venue,
-        ref?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim(),
-      );
-      const symbol = split.ticker;
-      const market = ref?.market ?? split.market;
-      const instrumentId = q.instrument ?? '';
+      const symbol = ref.ticker;
+      const market = ref.market;
+      const instrumentId = ref.ticker;
       /*
        * 先问 `quote` 切面：声明它的源远多于声明 `snapshot` 的源（腾讯、东财、新浪、
        * ccxt、finnhub…都只有 quote）。返回 undefined/抛错才回落到旧快照。

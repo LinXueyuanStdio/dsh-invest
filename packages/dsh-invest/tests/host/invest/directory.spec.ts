@@ -89,9 +89,9 @@ describe('InvestDirectory', () => {
     registry.register(source('a', venue('a', ['D'], () => true)));
     registry.register(source('b', venue('b', ['D'], (t) => t === '600519')));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveQuote('sse:510050')).toEqual({ kind: 'no-venue' });
-    expect(directory.resolveQuote('a:510050')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
-    expect(directory.resolveQuote('600519')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
+    expect(directory.resolveQuoteRef({ venue: 'sse', ticker: '510050' })).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveQuoteRef({ venue: 'a', ticker: '510050' })).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
+    expect(directory.resolveQuoteRef({ venue: 'a', ticker: '600519' })).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
   });
 
   it('resolveQuote：市场键前缀不是 ticker 的一部分', () => {
@@ -105,9 +105,9 @@ describe('InvestDirectory', () => {
       },
     } as never));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveQuote('binance:spot:BTCUSDT')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'binance' }) });
+    expect(directory.resolveQuoteRef({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' })).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'binance' }) });
     // snapshot 不覆盖 linear-usdt：能力表拒绝，而不是拿带前缀的 ticker 误判。
-    expect(directory.resolveQuote('binance:linear-usdt:BTCUSDT')).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveQuoteRef({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' })).toEqual({ kind: 'no-venue' });
   });
 
   it('resolveQuote：只声明 quote 切面的 venue 也能被选中', () => {
@@ -118,8 +118,8 @@ describe('InvestDirectory', () => {
       caps: { quote: { markets: ['stock', 'etf'] } },
     } as never));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveQuote('tencent:stock:600519')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'tencent' }) });
-    expect(directory.resolveQuote('tencent:etf:510050')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'tencent' }) });
+    expect(directory.resolveQuoteRef({ venue: 'tencent', ticker: '600519', market: 'stock' })).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'tencent' }) });
+    expect(directory.resolveQuoteRef({ venue: 'tencent', ticker: '510050', market: 'etf' })).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'tencent' }) });
   });
 
   it('resolveHistory：市场键前缀不是 ticker 的一部分（严格 accepts 也要剥）', () => {
@@ -168,7 +168,7 @@ describe('InvestDirectory 用 supports() 判能力', () => {
       caps: { catalog: { markets: ['etf'] }, history: { markets: ['etf'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
     } as never));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveQuote('sse:510050')).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveQuoteRef({ venue: 'sse', ticker: '510050' })).toEqual({ kind: 'no-venue' });
     expect(directory.resolveCatalog(undefined, 'spot')).toEqual([]);
     expect(directory.resolveCatalog(undefined, 'etf')).toHaveLength(1);
   });

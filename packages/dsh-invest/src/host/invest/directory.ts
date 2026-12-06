@@ -93,17 +93,11 @@ export interface InvestDirectory {
    */
   resolveCatalog(venueId?: string, market?: MarketKey): readonly Venue[];
   /**
-   * 为一个 `instrument` 选报价源（没有周期轴）。
-   * @param instrument - `VENUE:TICKER` 或裸 ticker。
-   */
-  resolveQuote(instrument: string): QuoteResolution;
-  /**
    * 结构化报价选源：venue 已定，ticker 与市场键分开给。
    *
-   * 可选：旧测试替身没有它时 Router 回落串入口。
    * @param ref - 身份（venue + ticker + 可选市场键）。
    */
-  resolveQuoteRef?(ref: StructuredRef): QuoteResolution;
+  resolveQuoteRef(ref: StructuredRef): QuoteResolution;
 }
 
 /** 从 ticker 前缀/唯一声明市场推出这次读的市场键；推不出返回 undefined。 */
@@ -292,15 +286,6 @@ export function createInvestDirectory(
           ...(ref.type === undefined ? {} : { type: ref.type }),
           ...(ref.market === undefined ? {} : { market: ref.market }),
         });
-    },
-
-    resolveQuote(instrument) {
-      const parsed = parseInstrument(instrument);
-      const candidates = parsed === undefined
-        ? allVenues()
-        : allVenues().filter((venue) => venue.id === parsed.venue);
-      const match = candidates.find((venue) => quoteVenueOf(venue, parsed?.symbol ?? instrument.trim()));
-      return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };
     },
 
     resolveQuoteRef(ref) {

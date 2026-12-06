@@ -1377,7 +1377,7 @@ describe('/router/query 与 /router/coverage', () => {
     expect(res.statusCode).toBe(200);
     expect(json(res)).toMatchObject({ ok: true, data: { venue: 'sse', ticker: { ticker: 'BTCUSDT', price: 12 } } });
     expect(quotes).toHaveBeenCalledWith(
-      { instrumentId: 'sse:spot:BTCUSDT', venue: 'sse', ticker: 'BTCUSDT', market: 'spot' },
+      { instrumentId: 'BTCUSDT', venue: 'sse', ticker: 'BTCUSDT', market: 'spot' },
       undefined,
     );
   });
