@@ -16,9 +16,9 @@ describe('首页内置榜的行点击', () => {
   it('同花顺人气按 market / 代码段映射到腾讯 A 股 venue', () => {
     const entry = entryOf('dsh-invest-home:ths-hot');
     expect(entry.instrumentOf?.({ ticker: '600519', name: '贵州茅台', market: 'sh' }))
-      .toEqual({ id: 'tencent:sh600519', target: { instrumentId: 'tencent:sh600519', venue: 'tencent', ticker: 'sh600519' }, name: '贵州茅台' });
+      .toEqual({ id: 'sh600519', target: { venue: 'tencent', ticker: 'sh600519' }, name: '贵州茅台' });
     expect(entry.instrumentOf?.({ ticker: '000001', name: '平安银行', market: 'sz' }))
-      .toEqual({ id: 'tencent:sz000001', target: { instrumentId: 'tencent:sz000001', venue: 'tencent', ticker: 'sz000001' }, name: '平安银行' });
+      .toEqual({ id: 'sz000001', target: { venue: 'tencent', ticker: 'sz000001' }, name: '平安银行' });
     expect(entry.instrumentOf?.({ ticker: '60051', name: '坏行' })).toBeUndefined();
   });
 
@@ -30,7 +30,7 @@ describe('首页内置榜的行点击', () => {
     ]) {
       const entry = entryOf(id);
       expect(entry.instrumentOf?.({ id: 'bitcoin', symbol: 'btc', name: 'Bitcoin' }))
-        .toEqual({ id: 'BTC', target: { instrumentId: 'BTC', ticker: 'BTC' }, name: 'Bitcoin' });
+        .toEqual({ id: 'BTC', target: { ticker: 'BTC' }, name: 'Bitcoin' });
       expect(entry.instrumentOf?.({ id: 'tether', symbol: 'usdt', name: 'Tether' })).toBeUndefined();
     }
   });

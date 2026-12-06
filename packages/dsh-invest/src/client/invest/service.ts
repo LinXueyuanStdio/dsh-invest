@@ -437,7 +437,7 @@ export function createInvestWorkbenchService(
        * 没有 ticker 的目标 —— 后者会让下游 provider 各写一份拆串兜底。
        */
       if (typeof target !== 'object' || target === null) {
-        warn('打开标的失败：openInstrument 只接受结构化目标（instrumentId + ticker）');
+        warn('打开标的失败：openInstrument 只接受结构化目标（ticker 必填）');
         return false;
       }
       const ticker = target.ticker.trim();
@@ -446,8 +446,7 @@ export function createInvestWorkbenchService(
         warn('打开标的失败：目标缺少 ticker');
         return false;
       }
-      const givenId = target.instrumentId?.trim() ?? '';
-      const instrumentId = givenId === '' ? ticker : givenId;
+      const instrumentId = ticker;
       const displayName = target.name ?? name;
       try {
         options.pages!.open({

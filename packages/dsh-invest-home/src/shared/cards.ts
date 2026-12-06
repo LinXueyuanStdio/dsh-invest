@@ -208,11 +208,9 @@ export type HomeCardData =
 /**
  * 首页打开标的的结构化目标。
  *
- * `ticker` 必填：四段 id 的 ticker 里还有段，下游（详情页 / provider 分时 tab）
- * 不能按冒号拆。`instrumentId` 仍是完整身份串，供持久化与 header 展示。
+ * `ticker` 必填；身份由 `venue/ticker/market` 直接给。
  */
 export interface HomeOpenTarget {
-  readonly instrumentId: string;
   readonly venue?: string;
   readonly ticker: string;
   readonly market?: string;

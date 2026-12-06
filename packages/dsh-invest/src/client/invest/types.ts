@@ -263,12 +263,9 @@ export interface WindowTypeDescriptor extends DescriptorBase {
 /**
  * 打开标的详情的结构化入参。
  *
- * `ticker` 必填：四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）的 ticker 里还有段，
- * 下游按第一个冒号拆会查不到详情 section。`instrumentId` 仍是持久化/展示用的完整串。
+ * `ticker` 必填；身份由 `venue/ticker/market` 直接给，页面键由详情层生成。
  */
 export interface InstrumentOpenTarget {
-  /** 页面/持久化键；缺省时由核心按 venue/ticker/market 生成。 */
-  readonly instrumentId?: string;
   readonly venue?: string;
   readonly ticker: string;
   readonly market?: string;
