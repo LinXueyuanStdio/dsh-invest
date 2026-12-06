@@ -134,12 +134,13 @@ function messageOf(error: unknown, t: Translate): string {
 function quoteOf(value: unknown): CanvasQuote | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const record = value as Record<string, unknown>;
-  // 报价回包的对齐键是 `key`(旧 `ids` 订阅路径回显请求的 id)。
-  const id = record['key'];
+  const key = record['key'];
+  const ticker = record['ticker'];
   const price = record['price'];
-  if (typeof id !== 'string' || typeof price !== 'number') return undefined;
+  if (typeof key !== 'string' || key === '' || typeof price !== 'number') return undefined;
   return {
-    instrumentId: id,
+    key,
+    ...(typeof ticker === 'string' ? { ticker } : {}),
     ...(typeof record['code'] === 'string' ? { code: record['code'] } : {}),
     ...(typeof record['name'] === 'string' ? { name: record['name'] } : {}),
     price,
@@ -276,15 +277,16 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
       const face = via === 'scene' ? props.data?.scene : props.data;
       face?.refresh(id, params ?? {});
     },
-    quotes(ids, handlers) {
+    quotes(targets, handlers) {
       if (props.quotes === undefined) return undefined;
       try {
-        return props.quotes.subscribe(
-          ids,
-          { refreshSec: 10 },
-          (quotes) => handlers.onQuotes(quotes.map(quoteOf).filter((one): one is CanvasQuote => one !== undefined)),
-          handlers.onError,
-          handlers.onStatus,
+        return props.quotes.subscribeRows(
+          { rows: targets, refreshSec: 10 },
+          {
+            onQuotes: (quotes) => handlers.onQuotes(quotes.map(quoteOf).filter((one): one is CanvasQuote => one !== undefined)),
+            ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
+            ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
+          },
         );
       } catch {
         return undefined;

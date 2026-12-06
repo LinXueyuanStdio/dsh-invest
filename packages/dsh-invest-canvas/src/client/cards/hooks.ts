@@ -9,9 +9,11 @@
  */
 
 import { useEffect, useState } from 'react';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type {
   CanvasCardData,
   CanvasCardProps,
+  CanvasOpenTarget,
   CanvasQuote,
   CanvasResolvedSubscription,
 } from '../card-contract.ts';
@@ -88,12 +90,13 @@ export interface QuotesState {
 function quoteOf(value: unknown): CanvasQuote | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const record = value as Record<string, unknown>;
-  // 报价回包的对齐键是 `key`(旧 `ids` 订阅路径回显请求的 id)。
-  const id = record['key'];
+  const key = record['key'];
+  const ticker = record['ticker'];
   const price = record['price'];
-  if (typeof id !== 'string' || typeof price !== 'number') return undefined;
+  if (typeof key !== 'string' || key === '' || typeof price !== 'number') return undefined;
   return {
-    instrumentId: id,
+    key,
+    ...(typeof ticker === 'string' ? { ticker } : {}),
     ...(typeof record['code'] === 'string' ? { code: record['code'] } : {}),
     ...(typeof record['name'] === 'string' ? { name: record['name'] } : {}),
     price,
@@ -108,21 +111,21 @@ function quoteOf(value: unknown): CanvasQuote | undefined {
 /**
  * 订阅一批标的的报价。
  * @param props - 卡片环境。
- * @param ids - 标的 id;空数组时不订阅。
+ * @param targets - 结构化标的;空数组时不订阅。
  * @returns 报价状态。
  */
-export function useQuotes(props: CanvasCardProps, ids: readonly string[]): QuotesState {
-  const key = ids.join(',');
+export function useQuotes(props: CanvasCardProps, targets: readonly CanvasOpenTarget[]): QuotesState {
+  const key = targets.map((target) => instrumentRefKey(target)).sort().join('\u0000');
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<QuotesState>(
-    ids.length === 0
+    targets.length === 0
       ? { status: 'idle', quotes: [], retry: () => undefined }
       : { status: 'loading', quotes: [], retry: () => undefined },
   );
 
   useEffect(() => {
     const retry = (): void => { setAttempt((value) => value + 1); };
-    if (ids.length === 0) {
+    if (targets.length === 0) {
       setState({ status: 'idle', quotes: [], retry });
       return undefined;
     }
@@ -130,7 +133,7 @@ export function useQuotes(props: CanvasCardProps, ids: readonly string[]): Quote
       setState({ status: 'loading', quotes: [], retry });
       return undefined;
     }
-    const handle = props.data.quotes(ids, {
+    const handle = props.data.quotes(targets, {
       onQuotes: (quotes) => {
         setState({ status: 'ready', quotes, retry });
       },

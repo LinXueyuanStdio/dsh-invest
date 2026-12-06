@@ -50,7 +50,10 @@ export type CanvasCardData =
 
 /** 一条报价(只列卡片用得到的字段)。 */
 export interface CanvasQuote {
-  readonly instrumentId: string;
+  /** 对齐键(`instrumentRefKey`),与订阅行同规则。 */
+  readonly key: string;
+  /** 源侧 ticker;展示兜底用。 */
+  readonly ticker?: string;
   readonly code?: string;
   readonly name?: string;
   readonly price: number;
@@ -93,8 +96,11 @@ export interface CanvasCardDataPort {
    *
    * 自选/K 线卡用它:自选是**用户数据**而不是 provider 的 dataset,走核心的报价面
    * 才不会把某一家数据源写死。
+   * @param targets - 结构化标的(venue/ticker/market)。
+   * @param handlers - 帧/错误/状态。
+   * @returns 退订函数;`undefined` = 这个部署没有报价面。
    */
-  quotes(ids: readonly string[], handlers: CanvasQuoteHandlers): (() => void) | undefined;
+  quotes(targets: readonly CanvasOpenTarget[], handlers: CanvasQuoteHandlers): (() => void) | undefined;
 }
 
 /** 卡片可用的编辑能力;只读场景整个缺席。 */

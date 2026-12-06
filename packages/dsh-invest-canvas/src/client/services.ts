@@ -64,7 +64,7 @@ export function dataFaceOf(value: unknown): InvestDataFace | undefined {
 /** 报价面。 */
 export function quotesFaceOf(value: unknown): InvestQuotesFace | undefined {
   const quotes = asRecord(value);
-  if (quotes === null || typeof quotes['subscribe'] !== 'function') return undefined;
+  if (quotes === null || typeof quotes['subscribeRows'] !== 'function') return undefined;
   return value as InvestQuotesFace;
 }
 

@@ -153,7 +153,11 @@ function idsOf(card: CanvasCard): readonly string[] {
 export function WatchlistCard(props: CanvasCardProps): ReactElement {
   const t = props.t;
   const ids = idsOf(props.card);
-  const state = useQuotes(props, ids);
+  const targets = ids.flatMap((id) => {
+    const target = parseOpenTarget(id);
+    return target === undefined ? [] : [target];
+  });
+  const state = useQuotes(props, targets);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(ids.join(', '));
 
@@ -197,8 +201,8 @@ export function WatchlistCard(props: CanvasCardProps): ReactElement {
       {state.status === 'error' ? <ErrorBlock message={state.message ?? t('watchlist.error')} retry={state.retry} retryLabel={t('action.retry')} /> : null}
       {state.quotes.map((quote) => (
         <Row
-          key={quote.instrumentId}
-          label={quote.name ?? quote.code ?? quote.instrumentId}
+          key={quote.key}
+          label={quote.name ?? quote.code ?? quote.ticker ?? quote.key}
           value={formatNumber(quote.price, props.locale)}
           pct={quote.pct}
         />
@@ -241,13 +245,12 @@ export function KlineCard(props: CanvasCardProps): ReactElement {
   const config = klineConfigOf(props.card.config);
   const target = config.target;
   const timeframe = config.timeframe;
-  // 报价面只收 instrument id 串;它由 target 现拼,不写回配置。
+  // 串只用于编辑框回显;报价与打开都读 target 的结构字段。
   const instrumentRef = target === undefined ? '' : instrumentRefOf(target);
   const [editing, setEditing] = useState(false);
   const [symbolDraft, setSymbolDraft] = useState(instrumentRef);
   const [timeframeDraft, setTimeframeDraft] = useState(timeframe);
-  const ids = instrumentRef === '' ? [] : [instrumentRef];
-  const state = useQuotes(props, ids);
+  const state = useQuotes(props, target === undefined ? [] : [target]);
   const quote = state.quotes[0];
 
   const apply = (): void => {

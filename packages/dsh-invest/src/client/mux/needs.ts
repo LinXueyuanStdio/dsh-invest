@@ -9,7 +9,8 @@
 
 import { DETAIL_DATASET_IDS } from '../../shared/detail.ts';
 import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../shared/invest/session.ts';
-import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
+import { instrumentRefKey, type ContractSpec, type MarketFamily } from '../../shared/invest/identity.ts';
+import type { QuoteRowInput } from '../../shared/invest/quote.ts';
 import type { KindId } from '../../shared/mux/wire.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { MuxClient, MuxFrameMeta, MuxStreamStatus } from './client.ts';
@@ -18,7 +19,7 @@ import type { MuxClient, MuxFrameMeta, MuxStreamStatus } from './client.ts';
 export type Need =
   | {
       readonly kind: 'price';
-      readonly instrument: string;
+      readonly target: QuoteRowInput;
       readonly refreshSec?: number;
       readonly global?: boolean;
       /** 额外列字段；宿主会再并上行契约。 */
@@ -26,7 +27,7 @@ export type Need =
     }
   | {
       readonly kind: 'quote-batch';
-      readonly ids: readonly string[];
+      readonly targets: readonly QuoteRowInput[];
       readonly refreshSec?: number;
       readonly global?: boolean;
       readonly fields?: readonly string[];
@@ -248,9 +249,12 @@ function groupKeyOf(wire: WireNeed): string {
   return wireKeyOf(wire);
 }
 
-function idsOf(wire: WireNeed): readonly string[] {
-  const ids = wire.key['ids'];
-  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id !== '') : [];
+function rowsOf(wire: WireNeed): readonly QuoteRowInput[] {
+  const rows = wire.key['rows'];
+  if (!Array.isArray(rows)) return [];
+  return rows.filter((row): row is QuoteRowInput => isRecord(row)
+    && typeof row['venue'] === 'string' && row['venue'] !== ''
+    && typeof row['ticker'] === 'string' && row['ticker'] !== '');
 }
 
 function isQuotesWire(wire: WireNeed | undefined): boolean {
@@ -264,8 +268,11 @@ function quotesParamsOf(wire: WireNeed): { refreshSec: number; global: boolean }
   };
 }
 
-function sortedIds(ids: readonly string[]): string[] {
-  return [...new Set(ids)].sort();
+/** 按对齐键去重并排序；顺序进身份会让同一批标的换序就变成另一条上游。 */
+function sortedRows(rows: readonly QuoteRowInput[]): QuoteRowInput[] {
+  const byKey = new Map<string, QuoteRowInput>();
+  for (const row of rows) byKey.set(instrumentRefKey(row), row);
+  return [...byKey.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([, row]) => row);
 }
 
 function sortedFields(fields: readonly string[] | undefined): string[] {
@@ -285,7 +292,7 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
       return {
         kind: 'quotes',
         key: {
-          ids: [need.instrument],
+          rows: [need.target],
           refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
           global: need.global ?? options.global === true,
           ...(fields.length === 0 ? {} : { fields }),
@@ -297,7 +304,7 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
       return {
         kind: 'quotes',
         key: {
-          ids: sortedIds(need.ids),
+          rows: sortedRows(need.targets),
           refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
           global: need.global ?? options.global === true,
           ...(fields.length === 0 ? {} : { fields }),
@@ -459,22 +466,22 @@ function quoteMapOf(payload: unknown): ReadonlyMap<string, WatchlistQuote> {
   const map = new Map<string, WatchlistQuote>();
   for (const item of list) {
     if (!isRecord(item)) continue;
-    const id = item['instrumentId'];
-    if (typeof id !== 'string' || id === '') continue;
-    map.set(id, item as unknown as WatchlistQuote);
+    const key = item['key'];
+    if (typeof key !== 'string' || key === '') continue;
+    map.set(key, item as unknown as WatchlistQuote);
   }
   return map;
 }
 
 function selectValue<T>(need: Need, payload: unknown): T | undefined {
   if (need.kind === 'price') {
-    const quote = quoteMapOf(payload).get(need.instrument);
+    const quote = quoteMapOf(payload).get(instrumentRefKey(need.target));
     return quote as T | undefined;
   }
   if (need.kind === 'quote-batch') {
-    const byId = quoteMapOf(payload);
-    const missing = new Set(need.ids.filter((id) => !byId.has(id)));
-    return { byId, missing } as T;
+    const byKey = quoteMapOf(payload);
+    const missing = new Set(need.targets.map((target) => instrumentRefKey(target)).filter((key) => !byKey.has(key)));
+    return { byId: byKey, missing } as T;
   }
   return payload as T | undefined;
 }
@@ -501,11 +508,11 @@ function desiredWireOf(group: Group): WireNeed | undefined {
   const wire = group.fallbackActive && first.fallbackWire !== undefined ? first.fallbackWire : first.wire;
   if (group.fallbackActive && first.fallbackWire !== undefined && !isQuotesWire(wire)) return wire;
   if (!isQuotesWire(wire)) return wire;
-  const ids = new Set<string>();
+  const rows = new Map<string, QuoteRowInput>();
   const fields = new Set<string>();
   for (const store of group.stores) {
     const source = group.fallbackActive && store.fallbackWire !== undefined ? store.fallbackWire : store.wire;
-    for (const id of idsOf(source)) ids.add(id);
+    for (const row of rowsOf(source)) rows.set(instrumentRefKey(row), row);
     for (const field of fieldsOf(source)) fields.add(field);
   }
   const params = quotesParamsOf(wire);
@@ -513,7 +520,7 @@ function desiredWireOf(group: Group): WireNeed | undefined {
   return {
     kind: 'quotes',
     key: {
-      ids: sortedIds([...ids]),
+      rows: [...rows.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([, row]) => row),
       refreshSec: params.refreshSec,
       global: params.global,
       ...(sorted.length === 0 ? {} : { fields: sorted }),

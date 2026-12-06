@@ -88,14 +88,18 @@ export interface InvestDataFace {
   };
 }
 
-/** 报价面(与核心 `ctx.invest.quotes` 同形的最小面)。 */
+/** 报价面(与核心 `ctx.invest.quotes.subscribeRows` 同形的最小面)。 */
 export interface InvestQuotesFace {
-  subscribe(
-    ids: readonly string[],
-    options: { readonly refreshSec?: number },
-    onQuotes: (quotes: readonly unknown[]) => void,
-    onError?: (code: string, message: string) => void,
-    onStatus?: (status: string) => void,
+  subscribeRows(
+    need: {
+      readonly rows: readonly { readonly venue: string; readonly ticker: string; readonly market?: string }[];
+      readonly refreshSec?: number;
+    },
+    handlers: {
+      onQuotes(quotes: readonly unknown[]): void;
+      onError?(code: string, message: string): void;
+      onStatus?(status: string): void;
+    },
   ): (() => void) | undefined;
 }
 
