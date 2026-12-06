@@ -1415,6 +1415,12 @@ export function createVelaController(
               return () => { marketListeners.delete(listener); };
             },
           },
+          instrument: () => knownInstruments.get(view.symbol)
+            ?? cellInstruments.get(cell?.id ?? '')
+            ?? instrumentOfText(view.symbol),
+          setInstrument: (instrument: ChartInstrument) => {
+            applySymbol(velaSymbolOf(instrument), instrument);
+          },
         };
         if (header === undefined) return actionApiOf(id, view, deps, pointer);
         return panelApiOf(id, view, deps, {

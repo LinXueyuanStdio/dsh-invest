@@ -14,6 +14,7 @@
  */
 
 import type { DepthSnapshot } from '../detail.ts';
+import type { ChartInstrument } from '../document.ts';
 import type { ContractSpec, MarketFamily } from '../invest/identity.ts';
 import type { ChartTypeSettingsSection } from './settings.ts';
 
@@ -155,7 +156,11 @@ export interface ChartApi {
   readonly priceStyle: string;
   readonly live: boolean;
   readonly session?: 'regular' | 'extended';
+  /** 当前活动的结构化标的；已知时面板不再从 `symbol` 拆。 */
+  readonly instrument?: ChartInstrument;
   setSymbol(symbol: string): void;
+  /** 结构化换标的：市场轴/类型直接带下去，不拼 `VENUE:MARKET:TICKER`。 */
+  setSymbolWithInstrument(instrument: ChartInstrument): void;
   setTimeframe(timeframe: string): void;
   setPriceStyle(style: string): void;
   openSymbolSearch(query?: string, context?: SymbolSearchContext): void;

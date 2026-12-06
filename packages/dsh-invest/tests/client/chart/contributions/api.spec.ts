@@ -41,7 +41,7 @@ const marketChanges = { subscribe: (_listener: () => void) => () => {} };
 describe('贡献 api', () => {
   it('字段是 live getter，不是构造时的快照', () => {
     const view = makeView();
-    const api = chartApiOf('p:x', view, { locale: () => 'zh', market: makeMarket(), marks, marketChanges });
+    const api = chartApiOf('p:x', view, { locale: () => 'zh', market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument: () => undefined });
     view.symbol = 'BB';
     view.timeframe = 'D';
     expect(api.symbol).toBe('BB');
@@ -52,7 +52,7 @@ describe('贡献 api', () => {
 
   it('setter 与命令透传给 view', () => {
     const view = makeView();
-    const api = chartApiOf('p:x', view, { locale: () => 'en', market: makeMarket(), marks, marketChanges });
+    const api = chartApiOf('p:x', view, { locale: () => 'en', market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument: () => undefined });
     api.setSymbol('X');
     api.setTimeframe('5');
     api.setPriceStyle('area');
@@ -73,7 +73,7 @@ describe('贡献 api', () => {
     const undock = vi.fn();
     const dockStrip = vi.fn(() => undock);
     const setMaximized = vi.fn();
-    const api = panelApiOf('p:x', view, { locale: () => 'zh', market: makeMarket(), marks, marketChanges }, {
+    const api = panelApiOf('p:x', view, { locale: () => 'zh', market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument: () => undefined }, {
       headerSlot, dockStrip, setMaximized,
     });
     expect(api.headerSlot).toBe(headerSlot);
@@ -86,7 +86,7 @@ describe('贡献 api', () => {
 
   it('动作 api 带 pointer，且只在给了的时候有', () => {
     const view = makeView();
-    const deps = { locale: () => 'zh' as const, market: makeMarket(), marks, marketChanges };
+    const deps = { locale: () => 'zh' as const, market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument: () => undefined };
     const withPointer = actionApiOf('p:x', view, deps, { price: 1, time: 2, paneKind: 'price' });
     expect(withPointer.pointer).toEqual({ price: 1, time: 2, paneKind: 'price' });
     expect(actionApiOf('p:x', view, deps).pointer).toBeUndefined();
