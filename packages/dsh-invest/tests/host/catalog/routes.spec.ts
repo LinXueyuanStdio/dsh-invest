@@ -215,7 +215,6 @@ describe('catalog routes', () => {
     );
     expect(seen).toEqual([{ venue: 'tencent', ticker: '000021', market: 'stock' }]);
     expect((res.body as { candidates: unknown[] }).candidates).toEqual([{
-      instrument: 'yahoo.cn:stock:000021.SZ',
       venue: 'yahoo.cn',
       ticker: '000021.SZ',
       market: 'stock',
