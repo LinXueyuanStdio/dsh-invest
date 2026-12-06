@@ -9,7 +9,7 @@
 
 import type { ChartPanelContribution, PanelApi } from '../../shared/chart-contributions/types.ts';
 import { domIdOf } from '../../shared/chart-contributions/ids.ts';
-import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
+import { instrumentIdOf, parseInstrumentRef } from '../../shared/invest/identity.ts';
 import { loadPredictionRows } from './prediction-data.ts';
 import {
   loadPredictionProfile,
@@ -387,7 +387,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
         row.addEventListener('click', () => {
           if (itemTicker === selectedTicker) return;
           const parts = parseInstrumentRef(api.symbol);
-          api.setSymbol(parts === undefined ? itemTicker : symbolOfInstrument({
+          api.setSymbol(parts === undefined ? itemTicker : instrumentIdOf({
             venue: parts.venue,
             ticker: itemTicker,
             ...(parts.market === undefined ? {} : { market: parts.market }),

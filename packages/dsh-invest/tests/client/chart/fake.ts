@@ -227,6 +227,7 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
     replayStop() { /* 假实现 */ },
     setReplayWatermark() { /* 假实现 */ },
     getWorkspaceState() { return undefined; },
+    workspaceInstruments() { return {}; },
     workspaceInfo() { return { id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {} }; },
     setLayout() { /* 假实现 */ },
     applyWorkspaceState() { /* 假实现 */ },

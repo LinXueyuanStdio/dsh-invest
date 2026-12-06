@@ -4,7 +4,8 @@ import { createConversationController, createJournalSupervisor, createJournalWin
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { currentInvestService } from './invest/current.ts';
-import { orderChartRef, orderChartSymbol } from './chart/order-chart-model.ts';
+import { orderChartRef } from './chart/order-chart-model.ts';
+import { instrumentIdOf } from '../shared/invest/identity.ts';
 import { tickerWithoutMarket } from './chart/venue-market.ts';
 import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
@@ -113,21 +114,43 @@ export function refreshesExecutorSession(action: string): boolean {
 const HTTP_FAILURE = /^executor-session-http-(\d{3})$/;
 
 /**
- * 把一次请求失败折成用户能读的一句话。
+ * 把某次**写动作**的失败折成用户能读的一句话。
  *
  * 接口抛的是 `executor-session-http-<status>` 这种诊断标识，原样塞进弹窗等于让
  * 用户读代码。网络层的原文（断网、超时）留着 —— 它本来就是人话。
  * @param reason - 抛出的值。
  * @param t - 翻译函数。
- * @param kind - `read` = 读整条会话（404 意味着这条会话不在了）；`action` = 某次写动作。
  * @returns 一句可直接显示的说明。
  */
-function failureText(reason: unknown, t: Translate, kind: 'read' | 'action'): string {
+function actionFailureText(reason: unknown, t: Translate): string {
   const raw = reason instanceof Error ? reason.message : String(reason);
   const status = HTTP_FAILURE.exec(raw)?.[1];
   if (status === undefined) return raw;
-  if (status === '404' && kind === 'read') return t('executor.page.readFailedMissing');
   return t('executor.page.httpFailed', { status });
+}
+
+/** 读整条会话失败的两种结局；`missing` 的失败重试不会变好。 */
+interface ReadFailure {
+  readonly text: string;
+  /** 404：这条会话已经被删掉/从未落盘 —— 只能离开这一页。 */
+  readonly missing: boolean;
+}
+
+/**
+ * 把首次读取的失败折成文案，并说明它是不是「会话不在了」。
+ *
+ * 分开这一位是因为两种失败的动作不同：一般失败可以原地重试，而 404 重试永远
+ * 不会成功，页面必须给一条退出的路，否则整页覆盖住工作台，用户连导航都点不到。
+ * @param reason - 抛出的值。
+ * @param t - 翻译函数。
+ * @returns 文案与是否属于会话缺失。
+ */
+function readFailureOf(reason: unknown, t: Translate): ReadFailure {
+  const raw = reason instanceof Error ? reason.message : String(reason);
+  const status = HTTP_FAILURE.exec(raw)?.[1];
+  if (status === undefined) return { text: raw, missing: false };
+  if (status === '404') return { text: t('executor.page.readFailedMissing'), missing: true };
+  return { text: t('executor.page.httpFailed', { status }), missing: false };
 }
 
 /**
@@ -211,10 +234,10 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const chatPrefs = useMemo(() => readChatDisplayPrefs(), []);
   const chatPrefsRef = useRef(chatPrefs.prefs);
   /*
-   * 两类失败分开存：`readError` 让整页进入「读不到」的兜底态；`actionError`
-   * 只在弹窗里说一句，页面与会话原样留在屏幕上。
+   * 两类失败分开存：`readFailure` 让整页进入「读不到」的兜底态（会话不存在时还带
+   * 一个退出口）；`actionError` 只在弹窗里说一句，页面与会话原样留在屏幕上。
    */
-  const [readError, setReadError] = useState<string | undefined>(undefined);
+  const [readFailure, setReadFailure] = useState<ReadFailure | undefined>(undefined);
   /** 用户关掉读失败弹窗后，页内兜底还留着；下一次读取再失败时重新弹。 */
   const [readErrorDismissed, setReadErrorDismissed] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
@@ -299,7 +322,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
 
   useEffect(() => {
     let alive = true;
-    setReadError(undefined);
+    setReadFailure(undefined);
     readExecutorSessionView(executorSessionId).then((next) => {
       if (!alive) return;
       journalWindow.open({ entries: next.activity, hasMore: next.history?.hasMore === true });
@@ -314,7 +337,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     }).catch((reason: unknown) => {
       if (!alive) return;
       setReadErrorDismissed(false);
-      setReadError(failureText(reason, translate, 'read'));
+      setReadFailure(readFailureOf(reason, translate));
     });
     return () => { alive = false; };
   }, [executorSessionId, nonce]);
@@ -501,22 +524,40 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     }
   }, [view, instruments]);
 
-  if (readError !== undefined) {
+  if (readFailure !== undefined) {
     const retryRead = (): void => { setNonce((value) => value + 1); };
+    /*
+     * 会话不存在时重试永远读不回来，主按钮改成「返回」；其它读失败（断网、超时、
+     * 5xx）仍然以重试为主。两条路都给：整页盖着工作台，关掉弹窗后也必须退得出去。
+     */
+    const canRetry = !readFailure.missing || onBack === undefined;
     return (
       <div className="dsh-invest-executor-session-error" data-executor-session-error>
-        {/* 弹窗之外留一个同义的入口：关掉弹窗也不会落到一块没有出路的空白上。 */}
+        {/* 弹窗之外留同义的入口：关掉弹窗也不会落到一块没有出路的空白上。 */}
         <div className="dsh-invest-executor-session-error-card">
           <h2 className="dsh-invest-executor-session-error-title">{translate('executor.page.readFailedTitle')}</h2>
-          <Button variant="primary" onClick={retryRead}>{translate('retry')}</Button>
+          <p className="dsh-invest-executor-session-error-message" data-executor-session-read-error>{readFailure.text}</p>
+          <div className="dsh-invest-executor-session-error-actions">
+            {canRetry ? <Button variant="primary" onClick={retryRead}>{translate('retry')}</Button> : null}
+            {onBack === undefined ? null : (
+              <Button
+                variant={canRetry ? 'ghost' : 'primary'}
+                data-executor-session-error-back
+                onClick={onBack}
+              >
+                {translate('back')}
+              </Button>
+            )}
+          </div>
         </div>
         {readErrorDismissed ? null : (
           <ExecutorSessionErrorDialog
             t={translate}
             title={translate('executor.page.readFailedTitle')}
-            message={readError}
+            message={readFailure.text}
             onClose={() => { setReadErrorDismissed(true); }}
-            onRetry={retryRead}
+            {...(canRetry ? { onRetry: retryRead } : {})}
+            {...(onBack === undefined ? {} : { onLeave: onBack })}
           />
         )}
       </div>
@@ -541,7 +582,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     void submitExecutorSessionAction(executorSessionId, call)
       .then(() => setNonce((value) => value + 1))
       .catch((reason: unknown) => {
-        setActionError(translate('executor.page.submitFailed', { error: failureText(reason, translate, 'action') }));
+        setActionError(translate('executor.page.submitFailed', { error: actionFailureText(reason, translate) }));
       })
       .finally(() => setBusy(false));
   };
@@ -585,7 +626,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     void controlExecutorSession(executorSessionId, action)
       .then(() => setNonce((value) => value + 1))
       .catch((reason: unknown) => {
-        setActionError(translate('executor.page.stopFailed', { error: failureText(reason, translate, 'action') }));
+        setActionError(translate('executor.page.stopFailed', { error: actionFailureText(reason, translate) }));
       })
       .finally(() => setBusy(false));
   };
@@ -637,7 +678,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const equityAccounts = view.accounts.map((account) => ({ accountId: account.accountId, label: account.label }));
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page data-executor-session-id={executorSessionId}>
-      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { const ref = orderChartRef(subject); const symbol = orderChartSymbol(subject); if (ref === undefined || symbol === undefined) return; currentInvestService()?.openInstrument({ instrumentId: symbol, venue: ref.venue, ticker: ref.ticker, ...(ref.market === undefined ? {} : { market: ref.market }) }); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { const ref = orderChartRef(subject); if (ref === undefined) return; currentInvestService()?.openInstrument({ instrumentId: instrumentIdOf(ref), venue: ref.venue, ticker: ref.ticker, ...(ref.market === undefined ? {} : { market: ref.market }) }); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       accounts={equityAccounts}
       {...(equityAccount === undefined ? {} : { account: equityAccount })}

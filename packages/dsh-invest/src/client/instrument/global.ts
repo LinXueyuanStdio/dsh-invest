@@ -11,7 +11,7 @@ import { TAB_ID } from '../constants.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getSessionId, subscribeSessionId } from '../session.ts';
 import { getShell as currentShell, type Shell } from '../shell.ts';
-import { symbolOfInstrument } from '../../shared/invest/identity.ts';
+import { instrumentIdOf } from '../../shared/invest/identity.ts';
 import { detailTargetOf } from './target.ts';
 import type {
   InstrumentDetailCreateOptions,
@@ -21,7 +21,6 @@ import type {
   InstrumentDetailOpenResult,
   InstrumentDetailPersistence,
   InstrumentDetailSlotRegistry,
-  InstrumentDetailTarget,
   InstrumentDetailTemplateRegistry,
 } from './types.ts';
 
@@ -50,7 +49,7 @@ function targetOf(input: InstrumentDetailOpenInput): ReturnType<typeof detailTar
     ? givenId
     : venue === ''
       ? ''
-      : symbolOfInstrument({
+      : instrumentIdOf({
         venue,
         ticker,
         ...(input.market === undefined ? {} : { market: input.market }),

@@ -16,9 +16,8 @@
 /**
  * Vela 里显示 ticker 的三个节点：顶栏、状态栏与窄屏(mobile chrome)底栏。
  *
- * 底栏是后加的：图表容器 < 640px(或粗指针)时 Vela 隐藏顶栏、改画 `.vela-mobilebar`,
- * 它的 symbol 格不在这张表里就会留着 `parseSymbol().ticker` —— 三段式文档
- * (`tencent:stock:000001`)因此在窄屏露出 `stock:` 市场段。
+ * 底栏是后加的：图表容器 < 640px(或粗指针)时 Vela 隐藏顶栏、改画 `.vela-mobilebar`，
+ * 它的 symbol 格不在这张表里就会留着 `parseSymbol().ticker`。
  */
 const TARGETS = '.vela-widget-symbol, .vela-sl-symbol, .vela-mb-symbol';
 

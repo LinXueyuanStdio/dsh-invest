@@ -216,6 +216,8 @@ export interface ChartController {
   setReplayWatermark(visible: boolean): void;
   /** 整个 workspace 的可持久化状态(多 cell / 布局 / 同步)。 */
   getWorkspaceState(): unknown;
+  /** 每个 cell 的结构化标的(键是 cell id)；与 Vela 状态一起落盘。 */
+  workspaceInstruments(): Readonly<Record<string, ChartInstrument>>;
   /** 当前布局/同步快照。 */
   workspaceInfo(): WorkspaceInfo;
   /** 切换布局;id 可以是 `1`/`2h`/`g2x2` 等。 */

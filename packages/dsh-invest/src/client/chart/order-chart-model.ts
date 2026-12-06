@@ -8,7 +8,7 @@
 
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
-import { marketOfKey, parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
+import { marketOfKey, parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
 
 /** 迷你图提供的周期档位（Vela 写法）。 */
 export const ORDER_CHART_TIMEFRAMES = ['15', '60', '240', 'D'] as const;
@@ -87,8 +87,6 @@ export interface OrderChartRef {
   readonly ticker: string;
   /** 规范市场键。 */
   readonly market?: string;
-  /** 已经是完整 `VENUE[:MARKET]:TICKER` 时，原样交给 Vela。 */
-  readonly symbol?: string;
 }
 
 /** 只取前缀的大小写，不改写；合法性仍由 `parseInstrumentRef` 判。 */
@@ -113,7 +111,6 @@ export function orderChartRef(subject: Pick<OrderChartSubject, 'instrument' | 'p
       venue: rawVenue,
       ticker: parsed.ticker,
       ...(parsed.market === undefined ? {} : { market: parsed.market }),
-      symbol: instrument,
     };
   }
   const venue = (subject.venue || subject.pluginId).trim();
@@ -127,15 +124,14 @@ export function orderChartRef(subject: Pick<OrderChartSubject, 'instrument' | 'p
 }
 
 /**
- * 交易面标的 → 图表 symbol（`venue[:market]:instrument`）。
+ * 交易面标的 → Vela 的 `venue:ticker`（市场轴另走 `OrderChartRef`）。
  * @param subject - 当前执行器/账户/标的。
  * @returns 图表 symbol；没有 venue 或标的时 undefined。
  */
 export function orderChartSymbol(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): string | undefined {
   const ref = orderChartRef(subject);
   if (ref === undefined) return undefined;
-  if (ref.symbol !== undefined) return ref.symbol;
-  return symbolOfInstrument(ref);
+  return velaSymbolOf(ref);
 }
 
 /**

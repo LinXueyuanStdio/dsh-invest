@@ -20,7 +20,7 @@ export interface ChartSummary {
   name: string;
   /** 结构化标的；坏图读不出文档时缺席。 */
   instrument?: ChartInstrument;
-  /** 派生串 `VENUE[:MARKET]:TICKER`；只为日志/兼容展示保留。 */
+  /** 派生的 Vela 串 `VENUE:TICKER`；身份用 `instrument`。 */
   symbol: string;
   timeframe: string;
   revision: number;

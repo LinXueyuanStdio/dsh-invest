@@ -266,17 +266,50 @@ function splitGlobalMarket(ticker: string): { readonly ticker: string; readonly 
 }
 
 /**
- * 结构化标的 → `VENUE[:MARKET]:TICKER`（{@link parseInstrumentRef} 的逆）。
- * @param parts - venue、可选市场键与 ticker。
- * @returns 文档/HTTP 串。
+ * 串里的 provider 段，大小写原样保留。
+ *
+ * Vela 的 venue 大小写敏感；外部串归一成 `venue:ticker` 时不能把 provider 段
+ * 小写化。语法本身只在这里读一次。
+ * @param symbol - `VENUE[:MARKET]:TICKER` 或裸 ticker。
+ * @returns provider 段；没有冒号时返回原串。
  */
-export function symbolOfInstrument(parts: {
+export function providerOfSymbol(symbol: string): string {
+  const value = symbol.trim();
+  const at = value.indexOf(':');
+  return at > 0 ? value.slice(0, at).trim() : value;
+}
+
+/**
+ * 结构化标的 → 不透明 id `VENUE[:MARKET]:TICKER`。
+ *
+ * 只用于 wire 上的 id（自选、详情、报价、订阅）。**不要**把它当展示串或 Vela 串：
+ * 下游一旦靠它恢复市场轴，就等于把结构摊平再解析。图表拿 {@link velaSymbolOf}。
+ * @param parts - venue、可选市场键与 ticker。
+ * @returns HTTP/持久化 id。
+ */
+export function instrumentIdOf(parts: {
   readonly venue: string;
   readonly market?: string;
   readonly ticker: string;
 }): SymbolKey {
   const market = parts.market?.trim() ?? '';
   return market === '' ? `${parts.venue}:${parts.ticker}` : `${parts.venue}:${market}:${parts.ticker}`;
+}
+
+/**
+ * 结构化标的 → Vela 的原生 `PROVIDER:TICKER` 键。
+ *
+ * Vela 的 `parseSymbol` 只认一个冒号；市场轴因此**不能**进这个串。结构化身份由
+ * 调用方另外带着（图表文档的 `instrument` / `workspaceInstruments`），provider 的
+ * 市场轴走 `noteSymbolFacts`。这个键只负责让 Vela 找到 provider 与 ticker。
+ * @param parts - venue 与上游 ticker。
+ * @returns Vela 串。
+ */
+export function velaSymbolOf(parts: {
+  readonly venue: string;
+  readonly ticker: string;
+}): SymbolKey {
+  return `${parts.venue}:${parts.ticker}`;
 }
 
 /**

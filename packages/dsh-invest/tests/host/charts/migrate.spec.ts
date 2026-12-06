@@ -55,7 +55,7 @@ describe('migrate-chart-instrument', () => {
 
     const migrated = JSON.parse(await readFile(file, 'utf8'));
     expect(migrated.instrument).toEqual({ venue: 'tencent', market: 'stock', ticker: '000002' });
-    expect(migrated.symbol).toBe('tencent:stock:000002');
+    expect(migrated.symbol).toBe('tencent:000002');
     // 布局字段原样保留。
     expect(migrated.timeframe).toBe('D');
     expect(JSON.parse(await readFile(`${file}.pre-instrument.bak`, 'utf8'))).toEqual(LEGACY);

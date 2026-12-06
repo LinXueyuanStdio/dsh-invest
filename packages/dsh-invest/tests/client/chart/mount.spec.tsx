@@ -882,7 +882,7 @@ describe('getState', () => {
     controller.destroy();
   });
 
-  it('带市场段的标的按原始 ticker 读缓存', () => {
+  it('按结构化 ticker 读缓存', () => {
     vela.storeGet.mockReturnValue(BARS);
     const { controller } = mounted({
       theme: 'light',
@@ -892,7 +892,7 @@ describe('getState', () => {
       timeframe: '60',
     });
     expect(controller.getState().bars).toEqual(BARS);
-    expect(vela.storeGet).toHaveBeenCalledWith('binance|spot:BTC/USDT|60');
+    expect(vela.storeGet).toHaveBeenCalledWith('binance|BTC/USDT|60');
     controller.destroy();
   });
 
@@ -1194,7 +1194,7 @@ describe('市场变更', () => {
       type: 'crypto',
       name: 'BTC / USD',
     });
-    expect(workspace().cellObject.symbol).toBe('coinbase:spot:BTC-USD');
+    expect(workspace().cellObject.symbol).toBe('coinbase:BTC-USD');
     controller.destroy();
   });
 

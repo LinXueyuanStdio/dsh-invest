@@ -42,6 +42,10 @@
   图表解析不到显示名后回退成 Vela 的 `spot:BTC/USDT`。`LakeMap` 新增 `canonical`，
   目录把湖名录折回规范 ticker；`symbol-labels` 的回退也改用结构化 ticker，不再借
   Vela 的字符串。
+- **股票图表头像不再显示 `ST`**：Vela 串只保留 `venue:ticker`，市场轴改由
+  `ChartDocument.instrument` 与新增的 `workspaceInstruments`（按 cell id）携带；
+  provider 的市场事实与 Vela 状态栏/对象树图标都从结构字段来。旧的
+  `VENUE:MARKET:TICKER` 只在读旧文档/外部字符串时解析一次。
 
 ## [0.5.0] - 2026-12-04
 

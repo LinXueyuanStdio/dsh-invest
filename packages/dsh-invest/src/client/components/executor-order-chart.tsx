@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
-import { orderChartAnnotations, orderChartDefaultTimeframe, orderChartProviderKey, orderChartSymbol, orderChartTimeframes } from '../chart/order-chart-model.ts';
+import { orderChartAnnotations, orderChartDefaultTimeframe, orderChartProviderKey, orderChartRef, orderChartSymbol, orderChartTimeframes } from '../chart/order-chart-model.ts';
 import { mountOrderChart, type OrderChartDescribe, type OrderChartHandle, type OrderChartStatus } from '../chart/order-chart.ts';
 import { readDocumentTheme } from '../chart/theme.ts';
 import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
@@ -81,6 +81,13 @@ export function ExecutorOrderChart({ t, locale, view, subject }: ExecutorOrderCh
   const mountedTimeframe = useRef('');
   const symbol = orderChartSymbol(subject) ?? '';
   const venue = orderChartProviderKey(subject) ?? subject.venue;
+  const ref = orderChartRef(subject);
+  const chartInstrument = ref === undefined ? undefined : {
+    venue,
+    ticker: ref.ticker,
+    ...(ref.market === undefined ? {} : { market: ref.market }),
+    ...(subject.marketType === undefined ? {} : { type: subject.marketType }),
+  };
   const annotations = useMemo(() => orderChartAnnotations(view, subject), [view, subject]);
   const describe = useMemo(() => describeFor(t), [t]);
   const [supported, setSupported] = useState<readonly string[] | undefined>(undefined);
@@ -134,6 +141,7 @@ export function ExecutorOrderChart({ t, locale, view, subject }: ExecutorOrderCh
         handle = await mountOrderChart({
           container: rootRef.current!,
           symbol,
+          ...(chartInstrument === undefined ? {} : { instrument: chartInstrument }),
           venue,
           timeframe: nextTimeframe,
           locale,
@@ -168,7 +176,7 @@ export function ExecutorOrderChart({ t, locale, view, subject }: ExecutorOrderCh
     const handle = handleRef.current;
     if (handle === undefined || symbol === '' || symbol === mountedSymbol.current) return;
     mountedSymbol.current = symbol;
-    void handle.setMarket(symbol, timeframeRef.current);
+    void handle.setMarket(symbol, timeframeRef.current, chartInstrument);
   }, [symbol, handleVersion]);
 
   useEffect(() => {

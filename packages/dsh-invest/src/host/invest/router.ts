@@ -41,7 +41,7 @@ import {
   marketOfKey,
   parseInstrument,
   splitTickerMarket,
-  symbolOfInstrument,
+  instrumentIdOf,
   type ContractSpec,
   type MarketFamily,
   type MarketKey,
@@ -1081,7 +1081,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       const label = ref === undefined ? instrument : `${ref.venue}:${ref.ticker}`;
       const resolution = ref === undefined
         ? directory.resolveQuote(instrument)
-        : directory.resolveQuoteRef?.(ref) ?? directory.resolveQuote(symbolOfInstrument(ref));
+        : directory.resolveQuoteRef?.(ref) ?? directory.resolveQuote(instrumentIdOf(ref));
       if (resolution.kind === 'no-venue') {
         return fail('not-covered', `没有覆盖 ${label} 的 venue`);
       }
@@ -1092,7 +1092,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       );
       const symbol = split.ticker;
       const market = ref?.market ?? split.market;
-      const instrumentId = q.instrument ?? symbolOfInstrument({
+      const instrumentId = q.instrument ?? instrumentIdOf({
         venue: resolution.venue.id,
         ticker: symbol,
         ...(market === undefined ? {} : { market }),

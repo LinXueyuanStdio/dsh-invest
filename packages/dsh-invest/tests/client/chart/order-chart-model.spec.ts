@@ -32,18 +32,18 @@ describe('orderChartRef', () => {
   it('结构化 ref 与字符串同源；已带前缀时保留原大小写', () => {
     expect(orderChartRef(subject)).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
     expect(orderChartRef({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toEqual({
-      venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT', symbol: 'BINANCE:spot:BTC/USDT',
+      venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT',
     });
     expect(orderChartProviderKey({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE');
   });
 });
 
 describe('orderChartSymbol', () => {
-  it('现货/永续按 venue + 市场键拼；已带 venue 的原样保留', () => {
-    expect(orderChartSymbol(subject)).toBe('binance:spot:BTC/USDT');
+  it('现货/永续只拼 venue + ticker；provider 大小写原样保留', () => {
+    expect(orderChartSymbol(subject)).toBe('binance:BTC/USDT');
     expect(orderChartSymbol({ ...subject, instrument: 'ANT/USDT:USDT', marketType: 'linear-usdt' }))
-      .toBe('binance:linear-usdt:ANT/USDT:USDT');
-    expect(orderChartSymbol({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE:spot:BTC/USDT');
+      .toBe('binance:ANT/USDT:USDT');
+    expect(orderChartSymbol({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE:BTC/USDT');
   });
 
   it('不把结算段当 venue；市场键不认识时退回 venue:instrument', () => {

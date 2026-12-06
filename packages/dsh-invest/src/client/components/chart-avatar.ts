@@ -53,8 +53,8 @@ export function avatarToneOf(seed: string): number {
  */
 export function markOfChart(chart: ChartSummary): CategoryMark | undefined {
   const instrument = chart.instrument;
-  const type = instrument?.type;
-  if (instrument === undefined || type === undefined || type === '') return undefined;
+  if (instrument === undefined) return undefined;
+  const type = instrument.type ?? instrument.assetClass;
   const source = venueSourceOf(instrument.venue);
   const entry: SymbolSearchEntry = {
     instrumentId: `${instrument.venue}:${instrument.ticker}`,
@@ -65,7 +65,9 @@ export function markOfChart(chart: ChartSummary): CategoryMark | undefined {
     base: instrument.ticker,
     quote: '',
     ...(instrument.market === undefined ? {} : { market: instrument.market }),
-    type,
+    ...(type === undefined ? {} : { type }),
+    ...(instrument.assetClass === undefined ? {} : { sourceAssetClass: instrument.assetClass }),
+    ...(instrument.region === undefined ? {} : { region: instrument.region }),
     ...(instrument.name === undefined ? {} : { name: instrument.name }),
   };
   const mark = categoryMarkOf(entry, source);

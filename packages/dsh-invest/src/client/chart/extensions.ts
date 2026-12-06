@@ -20,7 +20,7 @@ import {
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
-import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
+import { instrumentIdOf, parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
 import {
   CalendarCheck,
   CalendarClock,
@@ -297,8 +297,10 @@ function replayOf(ctx: WidgetContext): ReplayContext {
 interface WatchlistSymbol {
   readonly ticker: string;
   readonly venue: string;
-  /** Vela 认的完整标的:`VENUE:TICKER`(裸 provider id;数据一律由宿主给)。 */
+  /** Vela 认的标的键:`VENUE:TICKER`；市场轴不在串里。 */
   readonly symbol: string;
+  /** 带市场轴的 wire id；Vela 的字符串入口需要它把结构带回控制器。 */
+  readonly id: string;
 }
 
 /**
@@ -340,11 +342,11 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
     const ticker = given.ticker !== '' ? given.ticker : parts?.ticker ?? '';
     if (ticker === '') continue;
     const market = given.market !== '' ? given.market : parts?.market;
-    // 市场轴必须进 Vela 串：同一 venue 的现货与永续 ticker 常常同名。
-    const symbol = symbolOfInstrument({ venue, ...(market === undefined || market === '' ? {} : { market }), ticker });
-    if (seen.has(symbol)) continue;
-    seen.add(symbol);
-    symbols.push({ ticker, venue, symbol });
+    const id = instrumentIdOf({ venue, ...(market === undefined || market === '' ? {} : { market }), ticker });
+    const symbol = velaSymbolOf({ venue, ticker });
+    if (seen.has(id)) continue;
+    seen.add(id);
+    symbols.push({ ticker, venue, symbol, id });
   }
   return symbols;
 }
@@ -1371,7 +1373,7 @@ export function installVelaExtensions(): void {
         // 当前场馆的字母序列表,而不是所有源混在一起。
         const venue = parseInstrumentRef(api.symbol)?.venue ?? '';
         api.openSymbolSearch(venue === '' ? undefined : `${venue}:`, {
-          watchlist: symbols.map((symbol) => symbol.symbol),
+          watchlist: symbols.map((symbol) => symbol.id),
           groups,
           onAdd: async (symbol) => {
             const ok = await addWatchlistSymbols([symbol]);
@@ -1407,7 +1409,7 @@ export function installVelaExtensions(): void {
         for (const symbol of matches.slice(0, 100)) {
           const row = el('button', 'dsh-invest-ext-list-row');
           row.type = 'button';
-          const active = api.symbol === symbol.symbol || api.symbol === symbol.ticker;
+          const active = api.symbol === symbol.symbol || api.symbol === symbol.id || api.symbol === symbol.ticker;
           row.dataset['active'] = String(active);
           row.append(el('span', 'dsh-invest-ext-title', symbol.ticker));
           if (symbol.venue !== '') {
@@ -1415,8 +1417,8 @@ export function installVelaExtensions(): void {
           }
           if (active) row.append(el('span', 'dsh-invest-ext-badge', '●'));
           row.addEventListener('click', () => {
-            if (!active) reportToHost('ui.chart.symbol', { instrument: symbol.symbol });
-            api.setSymbol(symbol.symbol);
+            if (!active) reportToHost('ui.chart.symbol', { instrument: symbol.id });
+            api.setSymbol(symbol.id);
           });
           list.append(row);
         }

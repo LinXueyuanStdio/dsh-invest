@@ -10,6 +10,7 @@
 
 import type { Vela } from '@luxalgo/vela';
 import type { OrderChartAnnotations } from './order-chart-model.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
 import { withHistory } from '../history/provider.ts';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
 
@@ -48,6 +49,8 @@ export type OrderChartStatus =
 export interface OrderChartOptions {
   readonly container: HTMLElement;
   readonly symbol: string;
+  /** 结构化身份；市场轴与图标都由它给，不从 Vela 串里拆。 */
+  readonly instrument?: ChartInstrument;
   /** provider 段；与 symbol 的前缀一致。 */
   readonly venue: string;
   readonly timeframe: string;
@@ -64,7 +67,7 @@ export interface OrderChartOptions {
 export interface OrderChartHandle {
   setAnnotations(annotations: OrderChartAnnotations, describe: OrderChartDescribe): void;
   setTimeframe(timeframe: string): Promise<void>;
-  setMarket(symbol: string, timeframe: string): Promise<void>;
+  setMarket(symbol: string, timeframe: string, instrument?: ChartInstrument): Promise<void>;
   setLocale(locale: 'zh' | 'en'): void;
   resize(): void;
   destroy(): void;
@@ -97,6 +100,7 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
   let visibleFrom = Date.now();
   let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
   let barStore: { get(key: string): readonly { readonly time: number }[] | undefined } | undefined;
+  let noteHost: ((target: ChartInstrument, targetSymbol: string) => void) | undefined;
   const drawingIds: string[] = [];
 
   const status = (next: OrderChartStatus): void => { if (!destroyed) options.onStatus(next); };
@@ -119,6 +123,16 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
     if (destroyed) return placeholder;
     const { Vela: VelaClass, sharedBarStore } = velaModule;
     barStore = sharedBarStore;
+    noteHost = (target, targetSymbol) => {
+      const host = vela.hostProviderFor(venue);
+      host.noteSymbolFacts(target.ticker, {
+        ticker: target.ticker,
+        ...(target.market === undefined ? {} : { market: target.market }),
+        ...(target.type === undefined ? {} : { type: target.type }),
+      });
+      host.noteInstrument?.(targetSymbol, target);
+    };
+    if (options.instrument !== undefined) noteHost(options.instrument, symbol);
     const provider = vela.createVelaProviders([venue])[venue];
     if (provider === undefined) {
       status({ kind: 'unresolved' });
@@ -293,9 +307,10 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
         status({ kind: 'error', message: caught instanceof Error ? caught.message : String(caught) });
       }
     },
-    async setMarket(nextSymbol, nextTimeframe) {
+    async setMarket(nextSymbol, nextTimeframe, nextInstrument) {
       if (destroyed || chart === undefined) return;
       if (nextSymbol === symbol && nextTimeframe === timeframe) return;
+      if (nextInstrument !== undefined) noteHost?.(nextInstrument, nextSymbol);
       const symbolChanged = nextSymbol !== symbol;
       if (symbolChanged) {
         clearDrawings();

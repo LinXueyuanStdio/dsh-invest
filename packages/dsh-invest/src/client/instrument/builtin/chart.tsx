@@ -8,7 +8,7 @@
  */
 
 import { createElement, type ReactNode } from 'react';
-import { parseInstrumentRef, symbolOfInstrument } from '../../../shared/invest/identity.ts';
+import { parseInstrumentRef, instrumentIdOf } from '../../../shared/invest/identity.ts';
 import { InstrumentDetailChart } from '../../components/instrument-detail-chart.tsx';
 import type { DetailChartPort, DetailContext, DetailTarget, InstrumentDetailTarget } from '../types.ts';
 
@@ -34,7 +34,7 @@ export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): D
   const venue = target.venue ?? parseInstrumentRef(target.instrumentId)?.venue ?? '';
   if (venue === '') return { instrumentId: symbol, ticker: symbol };
   return {
-    instrumentId: symbolOfInstrument({
+    instrumentId: instrumentIdOf({
       venue,
       ticker: symbol,
       ...(target.market === undefined ? {} : { market: target.market }),

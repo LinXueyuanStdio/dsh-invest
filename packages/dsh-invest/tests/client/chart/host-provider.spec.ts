@@ -1037,6 +1037,34 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
     expect(createHostProvider('no-icon-test').resolveSymbolIcon?.({ ticker: 'BTCUSDT' }))
       .toBeUndefined();
   });
+
+  it('noteInstrument:无模板的股票头像用结构化区域，不拿 ticker 拼 ST', () => {
+    registerHostVenue({ id: 'stock-mark-test', timeframes: [], maxLimit: 0 });
+    const provider = createHostProvider('stock-mark-test');
+    provider.noteInstrument?.('stock-mark-test:600519', {
+      venue: 'stock-mark-test', market: 'stock', ticker: '600519', region: 'cn', type: 'equity',
+    });
+    const icon = provider.resolveSymbolIcon?.('stock-mark-test:600519');
+    expect(icon).toContain('data:image/svg+xml');
+    const svg = decodeURIComponent(icon!);
+    expect(svg).toContain('>A<');
+    expect(svg).not.toContain('>ST<');
+  });
+
+  it('noteInstrument 不会盖掉 venue 的真 logo 模板', () => {
+    registerHostVenue({
+      id: 'logo-stock-test',
+      timeframes: [],
+      maxLimit: 0,
+      symbolIcon: 'https://icons.test/{ticker}.png',
+    });
+    const provider = createHostProvider('logo-stock-test');
+    provider.noteInstrument?.('logo-stock-test:AAPL', {
+      venue: 'logo-stock-test', ticker: 'AAPL', region: 'us', type: 'equity',
+    });
+    expect(provider.resolveSymbolIcon?.('logo-stock-test:AAPL'))
+      .toBe('https://icons.test/AAPL.png');
+  });
 });
 
 describe('ProviderInfo 的展示名与 requiresApiKey', () => {

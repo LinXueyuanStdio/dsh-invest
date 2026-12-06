@@ -26,7 +26,7 @@ import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
-import { parseInstrument, symbolOfInstrument, type SymbolKey } from '../../shared/invest/identity.ts';
+import { parseInstrument, instrumentIdOf, type SymbolKey } from '../../shared/invest/identity.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
@@ -447,7 +447,7 @@ export function createInvestWorkbenchService(
       const instrumentId = target.instrumentId.trim() === ''
         ? venue === ''
           ? ''
-          : symbolOfInstrument({ venue, ticker, ...(target.market === undefined ? {} : { market: target.market }) })
+          : instrumentIdOf({ venue, ticker, ...(target.market === undefined ? {} : { market: target.market }) })
         : target.instrumentId.trim();
       if (instrumentId === '' || ticker === '') {
         warn(`打开标的失败：目标缺少 ${instrumentId === '' ? 'instrumentId' : 'ticker'}`);
@@ -458,7 +458,7 @@ export function createInvestWorkbenchService(
       const open = (one: typeof input, resolvedTicker?: string): boolean => {
         const resolvedId = resolvedTicker === undefined
           ? one.instrumentId
-          : symbolOfInstrument({ venue: one.venue ?? '', ticker: resolvedTicker, ...(one.market === undefined ? {} : { market: one.market }) });
+          : instrumentIdOf({ venue: one.venue ?? '', ticker: resolvedTicker, ...(one.market === undefined ? {} : { market: one.market }) });
         try {
           options.pages!.open({
             kind: 'instrument',
@@ -493,7 +493,7 @@ export function createInvestWorkbenchService(
             ...input,
             venue: resolved.venue,
             ticker: resolved.ticker,
-            instrumentId: symbolOfInstrument({
+            instrumentId: instrumentIdOf({
               venue: resolved.venue,
               ticker: resolved.ticker,
               ...(resolved.market === undefined ? {} : { market: resolved.market }),

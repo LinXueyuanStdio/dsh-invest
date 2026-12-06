@@ -38,6 +38,8 @@ import type {
   SymbolInfo,
 } from '@luxalgo/vela';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
+import { MARK_TONES, markOfInstrument } from '../../shared/invest/mark.ts';
 import { readPreviousCloseOf } from './previous-close.ts';
 import {
   normalizeVenueCapabilities,
@@ -54,7 +56,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
-import { marketIdentityOfKey, marketIdentityOfTicker, venueMarketOf } from './venue-market.ts';
+import { marketIdentityOfKey, venueMarketOf } from './venue-market.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -92,6 +94,15 @@ export interface HostProvider extends DataProvider {
     readonly type?: string;
     readonly name?: string;
   }): void;
+  /**
+   * 登记一个标的结构化身份，键是完整的 Vela 串 `venue:ticker`。
+   *
+   * 状态栏/对象树的图标由 Vela 调 `resolveSymbolIcon(symbol)`；那条路拿到的是完整串，
+   * 与 `noteSymbolFacts` 的 ticker 键不同。这里让图标也能读结构化的类别/区域。
+   */
+  noteInstrument?(symbol: string, instrument: ChartInstrument): void;
+  /** Vela 的状态栏/对象树回传完整串，其余面回传 descriptor；两种都要接。 */
+  resolveSymbolIcon?(symbol: SymbolDescriptor | string): string | undefined;
   /**
    * 读一份目录(分页扫完,上限见 `SYMBOLS_MAX_ROWS`)。
    *
@@ -585,6 +596,18 @@ function renderSymbolIcon(template: string, symbol: DescribedSymbol): string | u
   return url.trim() === '' ? undefined : url;
 }
 
+/** 结构化标的 → 类别标记的 SVG data URI（Vela 的头像只接受图片 URL）。 */
+function markIconUrl(instrument: ChartInstrument): string {
+  const mark = markOfInstrument(instrument);
+  const tone = MARK_TONES[mark.key] ?? MARK_TONES.other;
+  const fontSize = mark.label.length >= 3 ? 14 : mark.label.length === 2 ? 18 : 22;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">`
+    + `<circle cx="22" cy="22" r="22" fill="${tone}"/>`
+    + `<text x="22" y="22" fill="#fff" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${fontSize}" font-weight="700" text-anchor="middle" dominant-baseline="central">${mark.label}</text>`
+    + `</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 /** 把若干页 K 线合成一份升序、按 time 去重的数组(后到的页覆盖同 time 的旧值)。 */
 function mergePages(pages: readonly (readonly OHLCV[])[]): OHLCV[] {
   const byTime = new Map<number, OHLCV>();
@@ -643,6 +666,8 @@ export function createHostProvider(
   const symbolFacts = new Map<string, { ticker: string; market?: string; type?: string; name?: string }>();
   /** 目录行给出的市场键与类型；取数时随请求带回，让候选匹配不必只看 ticker。 */
   const symbolMeta = new Map<string, { readonly market?: string; readonly type?: string }>();
+  /** 完整 Vela 串 → 结构化标的；只给状态栏/对象树图标用。 */
+  const symbolInstruments = new Map<string, ChartInstrument>();
 
   /**
    * Vela 交给 provider 的 ticker → 这次读取的结构化身份。
@@ -911,6 +936,10 @@ export function createHostProvider(
       }
     },
 
+    noteInstrument(symbol, instrument) {
+      symbolInstruments.set(symbol, instrument);
+    },
+
     async getSymbolInfo(ticker: string): Promise<SymbolInfo | undefined> {
       const meta = metaOf(venueId);
       const fallbackClock = meta?.clock;
@@ -953,9 +982,21 @@ export function createHostProvider(
       return symbolInfoOf(venueId, bare, body, fallbackClock);
     },
 
-    resolveSymbolIcon(symbol: SymbolDescriptor): string | undefined {
+    resolveSymbolIcon(symbol: SymbolDescriptor | string): string | undefined {
+      const key = typeof symbol === 'string' ? symbol : `${symbol.prefix ?? venueId}:${symbol.ticker}`;
+      const instrument = symbolInstruments.get(key);
       const template = metaOf(venueId)?.symbolIcon;
-      return template === undefined ? undefined : renderSymbolIcon(template, symbol);
+      // 远程真 logo 优先；没有模板的股票才用结构化类别标记，不能让加密币也退成字母。
+      if (template !== undefined) {
+        const remote = typeof symbol === 'string'
+          ? instrument === undefined
+            ? undefined
+            : renderSymbolIcon(template, { ticker: instrument.ticker })
+          : renderSymbolIcon(template, symbol);
+        if (remote !== undefined) return remote;
+      }
+      if (instrument !== undefined) return markIconUrl(instrument);
+      return undefined;
     },
 
     /**
