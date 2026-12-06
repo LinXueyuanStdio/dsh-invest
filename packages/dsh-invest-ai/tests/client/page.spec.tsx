@@ -84,7 +84,6 @@ function fakeApi(status: AiStatus, options: {
     recharge: vi.fn(async (planId: number) => ({ ok: true as const, value: { planId, status } })),
     openRecharge: async () => ({ ok: true, value: { url: 'https://ai.dsh-invest.com/wallet', opened: true } }),
     login: async () => ({ ok: true, value: { status } }),
-    register: async () => ({ ok: true, value: { status } }),
     login2fa: async () => ({ ok: true, value: { status } }),
     logout: async () => ({ ok: true, value: anonymous() }),
     oauthStart: async () => ({ ok: true, value: { state: 's', url: 'https://example.com', opened: true } }),
@@ -115,21 +114,23 @@ function setInput(input: HTMLInputElement, value: string): void {
 }
 
 describe('Token Plan 页面', () => {
-  it('未登录:登录与注册两个入口,不显示空模型列表', async () => {
+  it('未登录:只有登录入口与网页注册', async () => {
     const store = await storeOf(anonymous());
     const view = renderPage(store);
     await flush();
     expect(view.text()).toContain('Sign in and your models appear');
     expect(view.text()).toContain('Sign in');
-    expect(view.text()).toContain('Register');
+    expect(view.text()).toContain('No account yet?');
     expect(view.text()).toContain('Register on the website');
     expect(view.text()).not.toContain('Available models');
+    const webRegister = view.query('[data-testid="token-plan-web-register"]') as HTMLAnchorElement | null;
+    expect(webRegister?.getAttribute('href')).toBe('https://ai.dsh-invest.com/sign-up');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     view.unmount();
     store.dispose();
   });
 
-  it('登录入口打开宿主弹窗;注册段换成邮箱与验证码', async () => {
+  it('登录入口打开宿主弹窗:只有用户名/密码,网页注册在底部', async () => {
     const store = await storeOf(anonymous());
     const view = renderPage(store);
     await flush();
@@ -142,14 +143,18 @@ describe('Token Plan 页面', () => {
     expect(dialog?.textContent).toContain('Username');
     expect(dialog?.textContent).toContain('Password');
     expect(dialog?.textContent).not.toContain('Email');
+    expect(dialog?.querySelectorAll('[role="tab"]')).toHaveLength(0);
+    const registered = dialog?.querySelector('[data-testid="token-plan-dialog-web-register"]') as HTMLAnchorElement | null;
+    expect(registered?.getAttribute('href')).toBe('https://ai.dsh-invest.com/sign-up');
 
-    const tabs = [...(dialog?.querySelectorAll('[role="tab"]') ?? [])];
-    const register = tabs.find((tab) => tab.textContent === 'Register') as HTMLButtonElement | undefined;
-    expect(register).toBeDefined();
-    await flush(() => { register?.click(); });
-    expect(dialog?.getAttribute('aria-label')).toBe('Create a Token Plan account');
-    expect(dialog?.textContent).toContain('Email');
-    expect(dialog?.textContent).toContain('Code');
+    const password = dialog?.querySelector('#dsh-invest-ai-password') as HTMLInputElement | null;
+    expect(password?.getAttribute('type')).toBe('password');
+    const toggle = dialog?.querySelector('button[aria-label="Show password"]') as HTMLButtonElement | null;
+    await flush(() => { toggle?.click(); });
+    expect(password?.getAttribute('type')).toBe('text');
+    const hide = dialog?.querySelector('button[aria-label="Hide password"]') as HTMLButtonElement | null;
+    await flush(() => { hide?.click(); });
+    expect(password?.getAttribute('type')).toBe('password');
 
     const close = dialog?.querySelector('button[aria-label="Close"]') as HTMLButtonElement | null;
     await flush(() => { close?.click(); });

@@ -544,9 +544,6 @@
   .tp-auth { padding: 2px 0; }
   .tp-auth-lead { max-width: 40ch; margin: 0 0 18px; color: var(--t-ink-2); font-size: 13px; line-height: 1.68; }
   .tp-auth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .tp-auth-alt { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--t-line); }
-  .tp-auth-alt p { margin: 0 0 7px; color: var(--t-muted); font-size: 11.5px; }
-  .tp-links { display: flex; flex-wrap: wrap; gap: 14px; }
   .tp-link {
     display: inline-flex;
     align-items: center;
@@ -612,22 +609,28 @@
   .tp-dialog-close:hover { color: var(--t-ink); background: var(--t-surface); }
   .tp-dialog-desc { margin: 0; padding: 0 24px; color: var(--t-ink-2); font-size: 13px; line-height: 1.6; }
   .tp-dialog-body { display: flex; flex-direction: column; margin-top: 18px; padding: 0 24px; }
-  .tp-seg { display: flex; gap: 3px; margin: 0 0 14px; padding: 3px; border: 1px solid var(--t-line); background: var(--t-surface); }
-  .tp-seg button {
-    flex: 1 1 auto;
-    min-height: 30px;
-    padding: 4px 8px;
+  .tp-password { position: relative; }
+  .tp-password .tp-input { padding-right: 38px; }
+  .tp-password-toggle {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
     border: 0;
+    border-radius: 6px;
     color: var(--t-muted);
     background: transparent;
-    font: inherit;
-    font-size: 12px;
+    transform: translateY(-50%);
     cursor: pointer;
   }
-  .tp-seg button[aria-selected="true"] { color: var(--t-ink); background: var(--t-surface-2); box-shadow: inset 0 0 0 1px var(--t-line-2); }
-  .tp-seg button:focus-visible { outline: 2px solid var(--t-brass); outline-offset: 1px; }
+  .tp-password-toggle:hover { color: var(--t-ink); background: var(--t-surface); }
+  .tp-password-toggle:focus-visible { outline: 2px solid var(--t-brass); outline-offset: 1px; }
+  .tp-register-hint { margin: 14px 0 0; color: var(--t-muted); font-size: 11.5px; line-height: 1.55; }
+  .tp-register-hint .tp-link { font-size: 11.5px; }
   .tp-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 11px; }
-  .tp-field[hidden] { display: none; }
   .tp-field label { color: var(--t-muted); font-size: 11.5px; }
   .tp-input {
     width: 100%;
@@ -643,6 +646,8 @@
   .tp-input:focus { outline: 2px solid color-mix(in srgb, var(--t-brass) 65%, transparent); outline-offset: 1px; border-color: var(--t-brass); }
   .tp-submit { width: 100%; min-height: 36px; margin-top: 2px; }
   .tp-dialog-note { margin: 9px 0 0; color: var(--t-muted); font-size: 11px; line-height: 1.55; }
+  .tp-dialog-register { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--t-line); }
+  .tp-dialog-register p { margin: 0; color: var(--t-muted); font-size: 11.5px; line-height: 1.55; }
   .tp-dialog-alt { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--t-line); }
   .tp-dialog-alt > span { display: block; margin-bottom: 8px; color: var(--t-muted); font-size: 11.5px; }
   .tp-dialog-error { margin: 10px 0 0; color: var(--t-danger); font-size: 12px; }
@@ -661,7 +666,8 @@
     .tp-dialog-desc, .tp-dialog-body { padding-left: 20px; padding-right: 20px; }
     .tp-field label { font-size: 12px; }
     .tp-input { min-height: 40px; font-size: 16px; }
-    .tp-seg button { min-height: 40px; }
+    .tp-password .tp-input { padding-right: 44px; }
+    .tp-password-toggle { right: 0; width: 40px; height: 40px; }
     .tp-submit { min-height: 42px; }
   }
 
@@ -778,12 +784,13 @@
           <p class="lede">
             用户在 ai.dsh-invest.com 有一份 token 额度。登录后，可用模型直接进入对话框右下角的
             模型选择器；「我的」里留一行余额摘要，点开是一张可操作的账单：看额度、看本期用量、
-            看最近一次失败，去充值，或用余额续期。登录与注册在宿主 Modal 里完成，支付仍留在站点。
+            看最近一次失败，去充值，或用余额续期。登录在宿主 Modal 里完成；注册只在站点，插件给入口。支付仍留在站点。
           </p>
           <div class="meta">
             <span><b>位置</b> 我的 → Token Plan</span>
             <span><b>页面</b> 宿主 page stack</span>
             <span><b>登录</b> 宿主 Modal</span>
+            <span><b>注册</b> 站点网页</span>
             <span><b>模型</b> 宿主 provider</span>
           </div>
         </div>
@@ -799,7 +806,8 @@
       <h2><span class="no">00</span>一页结论</h2>
       <p>首版只做四件事，且都在同一处收口：</p>
       <ul>
-        <li><strong>登录</strong>：未登录页只留一句说明与两个入口；登录/注册表单放进宿主 <code>Modal</code>，邮箱/密码走本机 host 代理，登录态与 API key 只落宿主凭据域。</li>
+        <li><strong>登录</strong>：未登录页只留一句说明、登录按钮与「在网页注册」；登录表单放进宿主 <code>Modal</code>，用户名/密码走本机 host 代理，登录态与 API key 只落宿主凭据域。</li>
+        <li><strong>注册</strong>：插件不收集注册信息；「在网页注册」打开 <code>ai.dsh-invest.com/sign-up</code>，账号在站点上创建。</li>
         <li><strong>选模型</strong>：登录后从后端取模型清单，注册成宿主 LLM provider，模型出现在对话框的模型选择器里。不另画下拉。</li>
         <li><strong>看余额</strong>：剩余额度、本期已用、最近一次失败，一行状态；详情页展开。</li>
         <li><strong>去充值</strong>：只给入口和跳转；余额支付走 new-api 的订阅余额接口，支付页面留在 ai.dsh-invest.com。</li>
@@ -830,15 +838,16 @@
         <b>边界：</b>不做模型请求中转代理。DSH 的 LLM adapter 直接请求 <code>ai.dsh-invest.com/v1/chat/completions</code>；本机 host 只代理账户类接口（登录、模型清单、余额、订阅），并把 token 留在宿主凭据域。
       </div>
       <p>
-        手机上状态行只占一行：<code>nowrap</code> + <code>text-overflow: ellipsis</code>，
-        超出省略，不把行撑高，也不横向滚动。完整金额与失败原因在详情页。
+        手机上整行仍是一行：图标 + 标题 + 状态 + 箭头；状态用
+        <code>nowrap</code> + <code>text-overflow: ellipsis</code>，超出省略，
+        不把行撑高，也不横向滚动。完整金额与失败原因在详情页。
       </p>
     </section>
 
     <section id="states">
       <h2><span class="no">02</span>状态与登录流</h2>
       <p>
-        可切换的设计稿。登录/注册不是页面里的常驻表单，而是宿主 <code>Modal</code>：
+        可切换的设计稿。登录不是页面里的常驻表单，而是宿主 <code>Modal</code>：
         页面保持安静，弹窗负责一次只做一件事。窄屏按钮把面板压到 390px，验证单列重排与弹窗几何。
       </p>
 
@@ -955,15 +964,11 @@
                   <p class="tp-auth-lead">登录后，可用模型会直接出现在对话框的模型选择器里。</p>
                   <div class="tp-auth-actions">
                     <button class="tp-button primary" type="button" data-open-auth="login">登录</button>
-                    <button class="tp-button" type="button" data-open-auth="register">注册</button>
                   </div>
-                  <div class="tp-auth-alt">
-                    <p>登录 / 注册也可以留在网页完成。</p>
-                    <div class="tp-links">
-                      <button class="tp-link" type="button">在网页登录 <span aria-hidden="true">↗</span></button>
-                      <button class="tp-link" type="button">在网页注册 <span aria-hidden="true">↗</span></button>
-                    </div>
-                  </div>
+                  <p class="tp-register-hint">
+                    还没有账号？
+                    <a class="tp-link" href="https://ai.dsh-invest.com/sign-up" target="_blank" rel="noreferrer">在网页注册 <span aria-hidden="true">↗</span></a>
+                  </p>
                 </div>
               </div>
 
@@ -979,31 +984,27 @@
                   </div>
                   <p class="tp-dialog-desc">登录后，可用模型会直接出现在对话框的模型选择器里。</p>
                   <div class="tp-dialog-body">
-                    <div class="tp-seg" role="tablist" aria-label="登录方式">
-                      <button type="button" role="tab" aria-selected="true" data-mode="login">密码登录</button>
-                      <button type="button" role="tab" aria-selected="false" data-mode="register">注册</button>
-                    </div>
                     <form id="tp-auth-form">
                       <div class="tp-field">
                         <label for="tp-user">用户名</label>
                         <input class="tp-input" id="tp-user" type="text" autocomplete="username" placeholder="linxy">
                       </div>
-                      <div class="tp-field" data-only="register" hidden>
-                        <label for="tp-email">邮箱</label>
-                        <input class="tp-input" id="tp-email" type="email" autocomplete="email" placeholder="you@example.com">
-                      </div>
                       <div class="tp-field">
                         <label for="tp-pass">密码</label>
-                        <input class="tp-input" id="tp-pass" type="password" autocomplete="current-password" placeholder="••••••••">
-                      </div>
-                      <div class="tp-field" data-only="register" hidden>
-                        <label for="tp-code">验证码</label>
-                        <input class="tp-input" id="tp-code" type="text" inputmode="numeric" autocomplete="one-time-code">
+                        <div class="tp-password">
+                          <input class="tp-input" id="tp-pass" type="password" autocomplete="current-password" placeholder="••••••••">
+                          <button class="tp-password-toggle" type="button" aria-label="显示密码" title="显示密码" data-toggle-password>
+                            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.8" stroke="currentColor" stroke-width="1.3"/></svg>
+                          </button>
+                        </div>
                       </div>
                       <button class="tp-button primary tp-submit" type="submit" id="tp-submit">登录</button>
                     </form>
-                    <p class="tp-dialog-note">密码只用于这一次登录，不会保存。</p>
                     <p class="tp-dialog-error" role="status" hidden id="tp-error"></p>
+                    <p class="tp-dialog-note">密码只用于这一次登录，不会保存。</p>
+                    <div class="tp-dialog-register">
+                      <p>还没有账号？<a class="tp-link" href="https://ai.dsh-invest.com/sign-up" target="_blank" rel="noreferrer">在网页注册 <span aria-hidden="true">↗</span></a></p>
+                    </div>
                     <div class="tp-dialog-alt">
                       <span>或</span>
                       <button class="tp-button" type="button">在浏览器登录 · github</button>
@@ -1028,7 +1029,6 @@
             <p class="control-label">弹窗</p>
             <div class="seg" role="group" aria-label="弹窗">
               <button type="button" data-dialog="login">登录</button>
-              <button type="button" data-dialog="register">注册</button>
               <button type="button" data-dialog="close">关闭</button>
             </div>
           </div>
@@ -1047,7 +1047,7 @@
             </div>
           </div>
           <p class="demo-note">
-            登录/注册是宿主 <code>Modal</code> 替身：380px 卡片、24px 边距、Esc/遮罩关闭。
+            登录是宿主 <code>Modal</code> 替身：380px 卡片、24px 边距、Esc/遮罩关闭。
             窄屏改为 342px 卡片、输入 16px、按钮 40px。
           </p>
         </div>
@@ -1060,14 +1060,14 @@
             <tr>
               <td>未登录</td>
               <td><code>登录后可用模型</code></td>
-              <td>一句说明；登录 / 注册两个入口；网页登录/注册链接</td>
+              <td>一句说明；登录按钮；在网页注册链接</td>
               <td>常驻表单；空的模型列表；写死的余额 0</td>
             </tr>
             <tr>
-              <td>登录 / 注册弹窗</td>
+              <td>登录弹窗</td>
               <td>不变（弹窗不改变行）</td>
-              <td>宿主 Modal：标题、关闭键、密码登录／注册两段、字段、主操作、错误</td>
-              <td>把注册做成另开页面；把密码写进 localStorage</td>
+              <td>宿主 Modal：标题、关闭键、用户名/密码、密码可见性、主操作、错误、网页注册链接</td>
+              <td>在弹窗里放注册表单；把密码写进 localStorage</td>
             </tr>
             <tr>
               <td>加载中</td>
@@ -1099,11 +1099,12 @@
 
       <h3 id="auth-flow">登录流</h3>
       <ol>
-        <li>页面 → 点「登录」或「注册」，弹窗按点的那个入口打开对应分段。</li>
-        <li>弹窗内可随时在「密码登录 / 注册」之间切换；切换只改字段与标题，不提交。</li>
+        <li>页面 → 点「登录」，弹窗打开；弹窗里没有注册表单。</li>
+        <li>弹窗只收用户名/密码；密码可以切换可见性，提交后主按钮进入忙碌态。</li>
         <li>提交后：成功则弹窗关闭、页面读到登录态；需要两步验证时同一弹窗换成验证码段；失败在弹窗内给可读原因。</li>
         <li>关闭：右上角、Esc、点遮罩。宿主 Modal 负责焦点归还与「只关最上层」。</li>
-        <li>浏览器 OAuth（站点启用时）放在弹窗下半段，不新开页面；网页登录/注册链接留在未登录页。</li>
+        <li>浏览器 OAuth（站点启用时）放在弹窗下半段，不新开页面。</li>
+        <li>注册只在站点：未登录页与弹窗底部都给「在网页注册」，打开站点 sign-up。</li>
       </ol>
     </section>
 
@@ -1149,7 +1150,7 @@
       </div>
       <h3>未登录页</h3>
       <p>
-        账户行 + 一句说明 + 登录/注册两个按钮 + 网页登录/注册链接。字段与弹窗不在这页出现；
+        账户行 + 一句说明 + 登录按钮 + 在网页注册链接。字段与弹窗不在这页出现；
         页面在登录成功后由 SSE 切到账单，不需要刷新。
       </p>
       <h3>余额大数字的规则</h3>
@@ -1188,7 +1189,7 @@
 
       <h3>宿主 Modal 的落点</h3>
       <p>
-        登录/注册用 <code>@deepseek-ai/dsh-client-ui-primitives</code> 的 <code>Modal</code>：
+        登录用 <code>@deepseek-ai/dsh-client-ui-primitives</code> 的 <code>Modal</code>：
         portal 到 <code>document.body</code>、自带遮罩、Esc 只关最上层、关闭后焦点回触发按钮。
         插件只提供卡片内容，不复制这套行为。
       </p>
@@ -1209,7 +1210,7 @@
       <ul>
         <li>单列；金额降到 33px；消耗条与账目行保持全宽。</li>
         <li>套餐动作换行后每个按钮 <code>flex: 1 1 auto</code>；主按钮不缩小、不变成图标。</li>
-        <li>「我的」行状态单行截断（<code>nowrap</code> + <code>ellipsis</code>），不换行、不横向滚动；完整账单在详情页。</li>
+        <li>「我的」行保持单行（图标 + 标题 + 状态 + 箭头），状态 <code>nowrap</code> + <code>ellipsis</code>；完整账单在详情页。</li>
         <li>弹窗 342px 宽；输入框在 <code>pointer: coarse</code> 下 16px，触控目标 ≥40px。</li>
         <li>hover 只在 <code>@media (hover: hover)</code> 下启用；触摸后不留背景。</li>
       </ul>
@@ -1275,7 +1276,6 @@
         <table>
           <thead><tr><th>动作</th><th>做什么</th><th>返回</th></tr></thead>
           <tbody>
-            <tr><td><code>me.token_plan.register</code></td><td>注册并自动登录；密码不保存</td><td>用户、余额摘要、模型数量</td></tr>
             <tr><td><code>me.token_plan.login</code></td><td>密码登录，建立会话与 API key</td><td>同上</td></tr>
             <tr><td><code>me.token_plan.logout</code></td><td>清会话与凭据，撤销 provider</td><td><code>{ loggedIn: false }</code></td></tr>
             <tr><td><code>me.token_plan.models</code></td><td>重新拉模型清单</td><td><code>{ models, count }</code></td></tr>
@@ -1304,9 +1304,10 @@
             <tr><td><code>entry.failed</code></td><td>余额读取失败</td><td>Balance unavailable</td></tr>
             <tr><td><code>login.lead</code></td><td>登录后，可用模型会直接出现在对话框的模型选择器里。</td><td>Sign in and your models appear in the composer’s model picker.</td></tr>
             <tr><td><code>login.dialog.login</code></td><td>登录 Token Plan</td><td>Sign in to Token Plan</td></tr>
-            <tr><td><code>login.dialog.register</code></td><td>注册 Token Plan</td><td>Create a Token Plan account</td></tr>
-            <tr><td><code>login.tab.login</code></td><td>密码登录</td><td>Password</td></tr>
-            <tr><td><code>login.tab.register</code></td><td>注册</td><td>Register</td></tr>
+            <tr><td><code>login.noAccount</code></td><td>还没有账号？</td><td>No account yet?</td></tr>
+            <tr><td><code>login.webRegister</code></td><td>在网页注册</td><td>Register on the website</td></tr>
+            <tr><td><code>login.showPassword</code></td><td>显示密码</td><td>Show password</td></tr>
+            <tr><td><code>login.hidePassword</code></td><td>隐藏密码</td><td>Hide password</td></tr>
             <tr><td><code>login.close</code></td><td>关闭</td><td>Close</td></tr>
             <tr><td><code>login.or</code></td><td>或</td><td>or</td></tr>
             <tr><td><code>login.note</code></td><td>密码只用于这一次登录，不会保存。</td><td>Your password is used once and never stored.</td></tr>
@@ -1330,15 +1331,16 @@
       <ul class="checklist">
         <li>「我的」列表出现 <code>Token Plan</code> 一行；390px 下状态单行截断、不换行、不横向滚动。</li>
         <li>点击行压入 <code>me:token-plan</code>；返回、Esc、边缘滑动、浏览器返回都能退回「我的」。</li>
-        <li>未登录：只显示说明、登录/注册按钮与网页入口；不注册 provider，模型选择器里没有空组。</li>
-        <li>登录/注册在宿主 <code>Modal</code> 里完成；Esc、遮罩、关闭键都能退回，焦点回到触发按钮。</li>
-        <li>登录成功：弹窗关闭，余额、本期用量、模型数出现；模型选择器出现 <code>dsh-invest Token Plan</code> 组，模型名与后端清单一致。</li>
+        <li>未登录：只显示说明、登录按钮与「在网页注册」；插件里没有注册表单。</li>
+        <li>登录在宿主 <code>Modal</code> 里完成；Esc、遮罩、关闭键都能退回，焦点回到触发按钮。</li>
+        <li>未登录页与登录弹窗都有「在网页注册」，href 指向站点 <code>/sign-up</code>；不向插件提交注册信息。</li>
+        <li>登录成功：弹窗关闭，余额、本期用量、模型数出现；密码可见性切换不丢输入；模型选择器出现 <code>dsh-invest Token Plan</code> 组，模型名与后端清单一致。</li>
         <li>390px：条目状态单行；详情页无横向溢出；弹窗 342px、输入 16px、主操作在视口内。</li>
         <li>余额：剩余额度与本期已用来自 <code>/status</code>，刷新不丢当前登录态；失败原因可读。</li>
         <li>充值：<code>去充值</code> 打开站点钱包页；<code>用余额续期</code> 只调用站点订阅余额接口，不接支付。</li>
         <li>凭据：token 不出现在 workspace 配置、页面文本、日志或错误消息里；退出后凭据被清理。</li>
         <li>数据态：加载、失败、空模型、低额度都有可断言文本与重试入口，不出现永恒的转圈。</li>
-        <li>e2e：<code>e2e/me/02-token-plan.spec.ts</code> 在桌面与 390px 各跑一遍，上游走本地替身。</li>
+        <li>e2e：<code>e2e/packages/me/02-token-plan.spec.ts</code> 在桌面与 390px 各跑一遍，上游走本地替身。</li>
       </ul>
     </section>
 
@@ -1356,13 +1358,12 @@
   const submit = document.getElementById('tp-submit');
   const error = document.getElementById('tp-error');
   const form = document.getElementById('tp-auth-form');
-  const modeButtons = Array.from(document.querySelectorAll('[data-mode]'));
-  const registerOnly = Array.from(document.querySelectorAll('[data-only="register"]'));
+  const passwordInput = document.getElementById('tp-pass');
+  const passwordToggle = document.querySelector('[data-toggle-password]');
   const stateButtons = Array.from(document.querySelectorAll('[data-set-state]'));
   const widthButtons = Array.from(document.querySelectorAll('[data-set-width]'));
   const themeButtons = Array.from(document.querySelectorAll('[data-set-theme]'));
   const amount = document.getElementById('amount');
-  let mode = 'login';
 
   function press(buttons, group, value) {
     buttons.forEach((button) => {
@@ -1370,21 +1371,17 @@
     });
   }
 
-  function applyMode() {
-    const register = mode === 'register';
-    title.textContent = register ? '注册 Token Plan' : '登录 Token Plan';
-    submit.textContent = register ? '注册' : '登录';
-    registerOnly.forEach((field) => { field.hidden = !register; });
-    modeButtons.forEach((button) => {
-      button.setAttribute('aria-selected', String(button.dataset.mode === mode));
-    });
-    error.hidden = true;
+  function resetPasswordView() {
+    passwordInput.type = 'password';
+    passwordToggle.setAttribute('aria-label', '显示密码');
+    passwordToggle.setAttribute('title', '显示密码');
   }
 
-  function openDialog(next) {
+  function openDialog() {
     if (tp.dataset.state !== 'logged-out') tp.dataset.state = 'logged-out';
-    mode = next;
-    applyMode();
+    title.textContent = '登录 Token Plan';
+    submit.textContent = '登录';
+    error.hidden = true;
     layer.hidden = false;
     document.getElementById('tp-user').focus();
   }
@@ -1421,14 +1418,13 @@
   });
 
   document.querySelectorAll('[data-open-auth]').forEach((button) => {
-    button.addEventListener('click', () => { openDialog(button.dataset.openAuth); });
+    button.addEventListener('click', openDialog);
   });
 
   document.querySelectorAll('[data-dialog]').forEach((button) => {
     button.addEventListener('click', () => {
-      const action = button.dataset.dialog;
-      if (action === 'close') closeDialog();
-      else openDialog(action);
+      if (button.dataset.dialog === 'close') closeDialog();
+      else openDialog();
     });
   });
 
@@ -1436,17 +1432,18 @@
     button.addEventListener('click', closeDialog);
   });
 
-  modeButtons.forEach((button) => {
-    button.addEventListener('click', () => {
-      mode = button.dataset.mode;
-      applyMode();
-    });
+  passwordToggle.addEventListener('click', () => {
+    const visible = passwordInput.type === 'text';
+    passwordInput.type = visible ? 'password' : 'text';
+    const label = visible ? '显示密码' : '隐藏密码';
+    passwordToggle.setAttribute('aria-label', label);
+    passwordToggle.setAttribute('title', label);
   });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const user = document.getElementById('tp-user').value.trim();
-    const pass = document.getElementById('tp-pass').value;
+    const pass = passwordInput.value;
     if (user === '' || pass === '') {
       error.textContent = '用户名或密码不正确。';
       error.hidden = false;
@@ -1459,16 +1456,15 @@
       press(stateButtons, 'setState', 'ready');
       amount.textContent = '12.40';
       amount.closest('.tp-amount').dataset.tone = '';
-      submit.textContent = mode === 'register' ? '注册' : '登录';
+      submit.textContent = '登录';
       form.reset();
+      resetPasswordView();
     }, 420);
   });
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !layer.hidden) closeDialog();
   });
-
-  applyMode();
 </script>
 </body>
 </html>

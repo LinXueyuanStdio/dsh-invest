@@ -111,16 +111,24 @@ test.describe('US-96 Token Plan 登录后余额与模型进宿主选择器', () 
     const { row, stack } = await openTokenPlan(page);
     await expect(row).toContainText(/登录后可用模型|Sign in to use models/);
     await expect(stack.getByTestId('token-plan-sign-in')).toBeVisible();
+    await expect(stack.getByTestId('token-plan-web-register')).toHaveAttribute('href', /\/sign-up$/);
     await expect(stack.locator('#dsh-invest-ai-username')).toHaveCount(0);
 
-    // 注册段有邮箱与验证码;切回登录段再提交。
+    // 弹窗只收用户名/密码;注册在站点完成,弹窗底部只给链接。
     await stack.getByTestId('token-plan-sign-in').click();
     const dialog = page.getByRole('dialog', { name: /Token Plan/ });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('tab', { name: /注册|Register/ }).click();
-    await expect(dialog.getByLabel(/邮箱|Email/)).toBeVisible();
-    await expect(dialog.getByLabel(/验证码|Code/)).toBeVisible();
-    await dialog.getByRole('tab', { name: /密码登录|Password/ }).click();
+    await expect(dialog.getByRole('tab')).toHaveCount(0);
+    await expect(dialog.getByLabel(/邮箱|Email/)).toHaveCount(0);
+    await expect(dialog.getByTestId('token-plan-dialog-web-register')).toHaveAttribute('href', /\/sign-up$/);
+    const password = dialog.getByLabel(/密码|Password/);
+    await expect(password).toHaveAttribute('type', 'password');
+    await dialog.getByRole('button', { name: /显示密码|Show password/ }).click();
+    await expect(password).toHaveAttribute('type', 'text');
+    await dialog.getByRole('button', { name: /隐藏密码|Hide password/ }).click();
+    await expect(password).toHaveAttribute('type', 'password');
+    await page.waitForTimeout(450);
+    await dialog.screenshot({ path: testInfo.outputPath('token-plan-login-dialog.png') });
     await dialog.getByLabel(/用户名|Username/).fill(TOKEN_PLAN_USERNAME);
     await dialog.getByLabel(/密码|Password/).fill(TOKEN_PLAN_PASSWORD);
     await dialog.getByRole('button', { name: /^(登录|Sign in)$/ }).click();
@@ -187,6 +195,8 @@ test.describe('US-96 Token Plan 登录后余额与模型进宿主选择器', () 
       await opened.stack.getByTestId('token-plan-sign-in').click();
       const dialog = page.getByRole('dialog', { name: /Token Plan/ });
       await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('tab')).toHaveCount(0);
+      await expect(dialog.getByTestId('token-plan-dialog-web-register')).toHaveAttribute('href', /\/sign-up$/);
       const card = await dialog.boundingBox();
       expect(card).not.toBeNull();
       expect(card?.x ?? -1).toBeGreaterThanOrEqual(0);

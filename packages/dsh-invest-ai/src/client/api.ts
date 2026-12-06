@@ -69,12 +69,6 @@ export interface OAuthPollPayload {
 export interface TokenPlanApi {
   status(refresh?: boolean): Promise<ApiResult<AiStatus>>;
   login(username: string, password: string): Promise<ApiResult<LoginPayload>>;
-  register(input: {
-    username: string;
-    password: string;
-    email?: string;
-    code?: string;
-  }): Promise<ApiResult<LoginPayload>>;
   login2fa(flowToken: string, code: string): Promise<ApiResult<LoginPayload>>;
   logout(): Promise<ApiResult<AiStatus>>;
   refresh(): Promise<ApiResult<AiStatus>>;
@@ -142,9 +136,6 @@ export function createTokenPlanApi(): TokenPlanApi {
     },
     login(username, password) {
       return request<LoginPayload>('/login', { method: 'POST', body: { username, password } });
-    },
-    register(input) {
-      return request<LoginPayload>('/register', { method: 'POST', body: input });
     },
     login2fa(flowToken, code) {
       return request<LoginPayload>('/login/2fa', { method: 'POST', body: { flowToken, code } });
