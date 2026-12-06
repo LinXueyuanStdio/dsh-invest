@@ -27,6 +27,7 @@ import { ArrowLeft, ChevronDown, Search, Star } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
+import { MARKET_ORDER, compareSymbolSearchRows, foldSearchText, quoteRankOf, type MarketOrderKey } from '../symbol-search-order.ts';
 
 /** 首屏先加载多少个源(按声明的 order)。其余长尾源在主源预热完后自动补。 */
 const PRIMARY_SOURCE_LIMIT = 20;
@@ -532,14 +533,7 @@ function sourceLabelOf(source: SymbolSourceInfo, locale: string | undefined): st
   return (locale === 'zh' ? source.label.zh : source.label.en) || source.id;
 }
 
-/** 扁平市场 tab 的顺序;只渲染当前源里真的存在的市场。 */
-const MARKET_ORDER = [
-  'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
-  'etf', 'index', 'futures', 'fx', 'crypto', 'prediction',
-  'bond', 'fund', 'macro', 'equity', 'other',
-] as const;
-
-type MarketKey = typeof MARKET_ORDER[number] | 'all';
+type MarketKey = MarketOrderKey | 'all';
 
 /**
  * 一个源归到哪个市场 tab。
@@ -1299,9 +1293,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();
     // 代表条目按源声明顺序选(而不是网络返回顺序/字母序):同一 base 优先落
-    // Binance(order 0),不落注册更早的 Coinbase。
+    // Binance(order 0),不落注册更早的 Coinbase;同一源里优先常见计价币。
     const ordered = [...catalog].sort((a, b) => (a.sourceOrder ?? Number.MAX_SAFE_INTEGER)
-      - (b.sourceOrder ?? Number.MAX_SAFE_INTEGER) || a.ticker.localeCompare(b.ticker));
+      - (b.sourceOrder ?? Number.MAX_SAFE_INTEGER)
+      || quoteRankOf(a.quote) - quoteRankOf(b.quote)
+      || a.ticker.localeCompare(b.ticker));
     for (const entry of ordered) {
       const key = identityOf(entry, sourceById.get(entry.venue));
       const list = byBase.get(key);
@@ -1324,20 +1320,21 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   }, [catalog, sourceById]);
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toUpperCase();
+    const needle = foldSearchText(query);
     const tabVenueSet = new Set(tabVenues ?? []);
     const list = symbols.filter((symbol) => {
       if (star && !symbol.entries.some((entry) => watchlistIds.has(entry.instrumentId))) return false;
       if (tab !== 'all' && !symbol.entries.some((entry) => tabVenueSet.has(entry.venue))) return false;
       if (needle === '') return true;
-      if ((symbol.name ?? '').toUpperCase().includes(needle)) return true;
+      if (foldSearchText(symbol.name ?? '').includes(needle)) return true;
+      if (foldSearchText(symbol.eventTitle ?? '').includes(needle)) return true;
       return symbol.entries.some((entry) =>
-        entry.ticker.toUpperCase().includes(needle)
-        || entry.base.toUpperCase().includes(needle)
-        || (entry.name ?? '').toUpperCase().includes(needle)
-        || entry.venueLabel.toUpperCase().includes(needle));
+        foldSearchText(entry.ticker).includes(needle)
+        || foldSearchText(entry.base).includes(needle)
+        || foldSearchText(entry.name ?? '').includes(needle)
+        || foldSearchText(entry.venueLabel).includes(needle));
     });
-    return list;
+    return [...list].sort((left, right) => compareSymbolSearchRows(query, left, right));
   }, [symbols, query, tab, tabVenues, star, watchlistIds]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
@@ -1485,9 +1482,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 把用户点到的行换成另一个交易所。
    */
   const primaryOf = useCallback((symbol: CatalogSymbol): SymbolSearchEntry | undefined => {
-    const needle = query.trim().toUpperCase();
+    const needle = foldSearchText(query);
     if (needle !== '') {
-      const exact = symbol.entries.find((entry) => entry.ticker.toUpperCase() === needle);
+      const exact = symbol.entries.find((entry) => foldSearchText(entry.ticker) === needle);
       if (exact !== undefined) return exact;
     }
     return symbol.entries[0];
