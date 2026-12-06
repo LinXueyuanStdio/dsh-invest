@@ -11,6 +11,26 @@
 import type { DetailTarget, InstrumentDetailTarget } from './types.ts';
 
 /**
+ * 详情页/持久化用的稳定键。
+ *
+ * 身份仍是 `venue/ticker/market`；这个串只给页面参数、pager 比较与“最后一只标的”
+ * 落盘用。调用方不必先拼它。
+ * @param parts - 结构化字段。
+ * @returns `venue[:market]:ticker`；没有 venue 时退回 ticker。
+ */
+export function detailKeyOf(parts: {
+  readonly venue?: string;
+  readonly market?: string;
+  readonly ticker: string;
+}): string {
+  const venue = parts.venue?.trim() ?? '';
+  const ticker = parts.ticker.trim();
+  if (venue === '') return ticker;
+  const market = parts.market?.trim() ?? '';
+  return market === '' ? `${venue}:${ticker}` : `${venue}:${market}:${ticker}`;
+}
+
+/**
  * 归一化一个详情目标（去首尾空白）。
  * @param target - 调用方给的结构化目标。
  * @returns 同一份结构的归一化副本。

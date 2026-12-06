@@ -21,6 +21,7 @@ import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import type { InvestHistoryApi } from '../history/api.ts';
 import { reportToHost } from '../diagnostics.ts';
+import { detailKeyOf } from '../instrument/target.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
@@ -442,11 +443,14 @@ export function createInvestWorkbenchService(
       }
       const ticker = target.ticker.trim();
       const venue = target.venue?.trim() ?? '';
-      const instrumentId = target.instrumentId.trim();
-      if (instrumentId === '' || ticker === '') {
-        warn(`打开标的失败：目标缺少 ${instrumentId === '' ? 'instrumentId' : 'ticker'}`);
+      if (ticker === '') {
+        warn('打开标的失败：目标缺少 ticker');
         return false;
       }
+      const givenId = target.instrumentId?.trim() ?? '';
+      const instrumentId = givenId === ''
+        ? detailKeyOf({ venue, ticker, ...(target.market === undefined ? {} : { market: target.market }) })
+        : givenId;
       const displayName = target.name ?? name;
       try {
         options.pages!.open({
