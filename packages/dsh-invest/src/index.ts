@@ -4374,7 +4374,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           tradingAccount: opened.tradingAccount,
           trading: opened.trading,
           append,
-          instrumentIdOf: (symbol) => investRuntime.instrumentIdOf(account.venue, symbol) ?? symbol,
+          marketType: opened.trading.marketType,
+          instrumentIdOf: (instrument) => investRuntime.instrumentIdOf(instrument.venue, instrument.ticker, instrument.market) ?? instrument.ticker,
           now: () => Date.now(),
         }));
       }
