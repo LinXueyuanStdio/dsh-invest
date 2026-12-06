@@ -14,6 +14,10 @@ export const DICT_EN = {
   'entry.error': 'Could not load',
   'entry.summary': '{count} tasks · next {next}',
   'entry.failed': '{count} tasks · {failed} disabled',
+  'entry.declared': '{count} built-in tasks',
+  'entry.eventAlert.title': 'Event alerts',
+  'entry.eventAlert.empty': 'No event alerts yet',
+  'entry.eventAlert.summary': '{count} subscriptions · next {next}',
 
   'title': 'Scheduled tasks',
   'new': 'New',
@@ -25,9 +29,14 @@ export const DICT_EN = {
 
   'empty.title': 'No scheduled tasks yet',
   'empty.own.title': 'No tasks of your own yet',
-  'empty.body': 'Create an event subscription: it checks on schedule and alerts only on a hit.',
+  'empty.body': 'Built-in tasks are declared by plugins; handlers show up here once registered.',
   'empty.search': 'No matching tasks',
   'empty.filter': 'Nothing in this filter',
+
+  'eventAlert.search': 'Search title or query',
+  'eventAlert.new': 'New event alert',
+  'eventAlert.empty.title': 'No event alerts yet',
+  'eventAlert.empty.body': 'Subscribe to an event source; it checks on schedule and alerts only on a hit.',
 
   'row.noNext': 'No next run',
   'row.last': 'Last {result}',

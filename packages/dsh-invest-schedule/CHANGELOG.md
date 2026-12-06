@@ -4,13 +4,17 @@
 
 - Event reminders are the only built-in schedule handler; the retired emit-only handlers
   are cleaned up with their runs/hits on startup.
+- "Me → Event alerts" is its own entry, level with price alerts. An event reminder is no
+  longer created or listed under "Me → Scheduled tasks"; that page keeps built-in
+  declarations and non-event handlers.
 - `ctx.investEventWatch` / `ctx.investEventSources`: subscribe by structured subjects and
   query, register event sources, persist the cursor and the 200 most recent occurrence keys.
   Built-in sources: instrument filings/news, CNINFO full-text search, Eastmoney forecasts and
   the financial calendar. Keyword prefilter plus optional LLM judgement; `inbox` hits and
   `host` one-shot tasks share one delivery module.
-- "Me → Scheduled tasks": clock-first board, detail page with live countdown and run history,
-  editor for event reminders with the core symbol picker and source selection.
+- "Me → Event alerts": clock-first board, detail page with live countdown, run history and
+  hits, editor with the core symbol picker and source selection. "Me → Scheduled tasks"
+  keeps the declared tasks and the host-page switch.
 - Price alerts as a separate long-running runtime: closed-bar close crossing, `alerts` +
   `price_hits` tables, transactional arm/seed, bar-close timer for the last bar of a session,
   retry with backoff, and in-memory runtime status.

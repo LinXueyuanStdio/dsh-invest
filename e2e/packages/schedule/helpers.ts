@@ -1,7 +1,7 @@
 /**
- * 自动化任务页的用户故事共用动作。
+ * 事件提醒页的用户故事共用动作。
  *
- * 入口与「我的」其他二级页相同:一级导航「我的」→ 条目 `schedule`。
+ * 入口与「我的」其他二级页相同:一级导航「我的」→ 条目 `event-alerts`。
  * 列表 → 任务详情 → 编辑器是三页页面栈,所以这里也按「压栈 / 回栈」来动作。
  *
  * @module e2e/packages/schedule/helpers
@@ -13,10 +13,10 @@ import { appUrl, unique, workspaceDir } from '../../support/env.ts';
 
 export { appUrl, unique, workspaceDir };
 
-/** 列表页(发车板)。 */
-export function scheduleSurface(page: Page): Locator {
+/** 事件提醒列表页。 */
+export function eventAlertSurface(page: Page): Locator {
   // 全屏切换时宿主会同时挂新旧两棵页面树,取最后挂上的那棵。
-  return page.locator('[data-testid="schedule-page"]').last();
+  return page.locator('[data-testid="event-alert-page"]').last();
 }
 
 /** 任务详情页。 */
@@ -30,14 +30,14 @@ export function editorSurface(page: Page): Locator {
 }
 
 /**
- * 打开「我的 → 自动化任务」列表页。
+ * 打开「我的 → 事件提醒」列表页。
  * @param page - Playwright 页面。
  * @returns 列表页根节点。
  */
-export async function openSchedule(page: Page): Promise<Locator> {
+export async function openEventAlerts(page: Page): Promise<Locator> {
   await openMe(page);
-  await openMeEntry(page, 'schedule');
-  const surface = scheduleSurface(page);
+  await openMeEntry(page, 'event-alerts');
+  const surface = eventAlertSurface(page);
   await expect(surface).toBeVisible({ timeout: 20_000 });
   return surface;
 }
@@ -66,9 +66,9 @@ export function formOf(page: Page): Locator {
   return page.getByTestId('schedule-form');
 }
 
-/** 点页头「新建」进编辑器。 */
-export async function openEditor(page: Page): Promise<Locator> {
-  await page.getByTestId('schedule-new').click();
+/** 点事件提醒页头的「新建」进编辑器。 */
+export async function openEventEditor(page: Page): Promise<Locator> {
+  await page.getByTestId('event-alert-new').click();
   const editor = editorSurface(page);
   await expect(editor).toBeVisible({ timeout: 20_000 });
   return editor;

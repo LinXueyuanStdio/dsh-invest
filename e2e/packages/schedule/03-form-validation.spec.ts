@@ -1,5 +1,5 @@
 /**
- * 自动化任务:编辑器里的校验与事件字段。
+ * 事件提醒:编辑器里的校验与事件字段。
  *
  * 校验失败留在表单里(错误行贴着保存键),不把页面顶部的提示条当表单错误。
  *
@@ -7,13 +7,13 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { editorSurface, openEditor, openSchedule, scheduleSurface } from './helpers.ts';
+import { editorSurface, eventAlertSurface, openEventAlerts, openEventEditor } from './helpers.ts';
 
-test.describe('US-94 自动化任务:表单校验', () => {
+test.describe('US-94 事件提醒:表单校验', () => {
   test('空表单保存给出表单内错误;事件字段与坏节奏都被指出', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
-    await openSchedule(page);
-    const editor = await openEditor(page);
+    await openEventAlerts(page);
+    const editor = await openEventEditor(page);
 
     await editor.getByRole('button', { name: /^Save$|^保存$/ }).click();
     const error = editor.locator('.dsh-invest-schedule-form-error');
@@ -40,6 +40,6 @@ test.describe('US-94 自动化任务:表单校验', () => {
 
     await editor.getByRole('button', { name: /^Cancel$|^取消$/ }).click();
     await expect(editorSurface(page)).toHaveCount(0);
-    await expect(scheduleSurface(page)).toBeVisible();
+    await expect(eventAlertSurface(page)).toBeVisible();
   });
 });

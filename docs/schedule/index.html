@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script type="importmap">{"imports": {"@luxalgo/vela-ui": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/index.js", "@luxalgo/vela-ui/styles": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/styles.js"}}</script>
-<title>自动化任务 · invest 内部的 schedule 服务 — dsh-invest 设计文档</title>
+<title>事件提醒与自动化任务 · invest 内部的 schedule 服务 — dsh-invest 设计文档</title>
 <style>
   :root {
     --bg: #0a0d12;
@@ -236,7 +236,7 @@
 
   <main>
     <div class="wrap">
-      <div class="eyebrow">dsh-invest · 自动化任务</div>
+      <div class="eyebrow">dsh-invest · 事件提醒 / 自动化任务</div>
       <h1>schedule 是投资插件的时间底座，<br>不是第二个对话投递器</h1>
       <p class="lede">
         只剩事件提醒（event-alert）一个内置处理器；它共用一套任务存储、一个宿主定时器与一条投递语义。
@@ -740,17 +740,19 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           <code>/dsh-invest-schedule/alerts</code>。
         </p>
 
-        <h2><span class="num">06</span>界面：我的 → 自动化任务</h2>
+        <h2><span class="num">06</span>界面：我的 → 事件提醒 / 自动化任务</h2>
         <p>
-          默认入口是「我的」的条目，<b>不新开一级 nav tab</b>。条目状态显示任务数与最近一次结果；
-          二级页 kind 由本插件用 <code>ctx.invest.pages.register</code> 注册。
+          默认入口是「我的」的三个平级条目：<b>事件提醒</b>（<code>event-alert</code> 任务的发车板）、
+          <b>自动化任务</b>（非 <code>event-alert</code> 的任务与只读的内置声明）、<b>价格预警</b>。
+          <b>不新开一级 nav tab</b>。条目状态显示任务数与最近一次结果；二级页 kind 由本插件用
+          <code>ctx.invest.pages.register</code> 注册。
         </p>
         <div class="demo">
           <div class="demo-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
-            <span style="margin-left:6px">我的 / 自动化任务</span></div>
+            <span style="margin-left:6px">我的 / 事件提醒</span></div>
           <div class="demo-page">
             <div class="demo-list">
-              <div class="demo-head"><h4>自动化任务</h4><span class="demo-btn primary">新建</span></div>
+              <div class="demo-head"><h4>事件提醒</h4><span class="demo-btn primary">新建事件提醒</span></div>
               <div class="demo-filters">
                 <span class="demo-filter on">已开启 3</span>
                 <span class="demo-filter">已暂停 1</span>
@@ -772,10 +774,7 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
                   <span class="s">连续失败 5 次 · event-alert</span><span class="s">3 小时前</span>
                 </div>
               </div>
-              <div class="demo-switch on">
-                <span>允许宿主投递 <span class="small">全局</span></span>
-                <span class="track"></span>
-              </div>
+              <p class="small">宿主投递开关在「自动化任务」页；事件提醒与价格预警共用它。</p>
             </div>
             <div class="demo-detail">
               <div class="demo-head"><h4>业绩预告</h4><span class="badge ok">已开启</span></div>
@@ -802,7 +801,7 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           <li>“已结束”包含 <code>ended</code> 与 <code>disabled</code>：停用任务必须看得见，不能消失。</li>
           <li>每行：标题、下次触发、上次结果（成功/失败/未运行）、连续失败次数。停用行显示停用原因。</li>
           <li>排序：活动优先，然后按 <code>nextAttemptAt ?? scheduledAt</code> 升序；没有下次触发的排最后。</li>
-          <li>空态按当前筛选给一句话；不再有推荐任务卡，只有「新建」。</li>
+          <li>空态按当前筛选给一句话；事件提醒页只有「新建事件提醒」，自动化任务页只有存在非事件处理器时才给「新建」。</li>
         </ul>
 
         <h3 id="ui-detail">详情三段</h3>
@@ -824,8 +823,9 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
         <p>底部动作：<b>立即执行</b>（不移动 <code>scheduledAt</code>）、<b>暂停/恢复</b>、<b>删除</b>（二次确认）。</p>
 
         <h3 id="ui-empty">空态</h3>
-        <p>没有自己的任务时只显示一句说明与「新建」；不再预置推荐任务。新建后编辑器默认处理器是
-          <code>event-alert</code>，填查询、节奏、来源、判定与投递即可保存。</p>
+        <p>没有事件提醒时只显示一句说明与「新建事件提醒」；新建后编辑器默认处理器是
+          <code>event-alert</code>，填查询、节奏、来源、判定与投递即可保存。自动化任务页没有可新建的
+          非事件处理器时不显示「新建」，只保留内置声明。</p>
 
         <h3 id="ui-touch">窄屏与粗指针</h3>
         <ul>

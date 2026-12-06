@@ -347,6 +347,12 @@ export const SCHEDULE_CSS = `
   line-height: 1.4;
 }
 
+.dsh-invest-schedule-row-query {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dsh-invest-schedule-row-tail {
   display: grid;
   justify-items: end;

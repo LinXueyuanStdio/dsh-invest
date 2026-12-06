@@ -236,4 +236,27 @@ describe('任务编辑器', () => {
     mounted.unmount();
     store.dispose();
   });
+
+  it('事件提醒入口只给 event-alert 处理器', async () => {
+    const { api } = fakeApi([]);
+    const { store, element } = editorPage(api, { scope: 'event-alert', handler: 'event-alert' });
+    await store.refresh();
+    const mounted = mount(element);
+    const chips = mounted.queryAll('[data-handler]').map((one) => one.getAttribute('data-handler'));
+    expect(chips).toEqual(['event-alert']);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('自动化任务入口不提供 event-alert，新建用非事件处理器', async () => {
+    const { api } = fakeApi([]);
+    const { store, element } = editorPage(api, { scope: 'schedule', handler: 'test.timing' });
+    await store.refresh();
+    const mounted = mount(element);
+    const chips = mounted.queryAll('[data-handler]').map((one) => one.getAttribute('data-handler'));
+    expect(chips).toEqual(['test.timing']);
+    expect(mounted.query('[data-field="query"]')).toBeNull();
+    mounted.unmount();
+    store.dispose();
+  });
 });

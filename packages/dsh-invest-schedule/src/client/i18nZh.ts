@@ -11,6 +11,10 @@ export const DICT_ZH = {
   'entry.error': '读取失败',
   'entry.summary': '{count} 个任务 · 下次 {next}',
   'entry.failed': '{count} 个任务 · {failed} 个停用',
+  'entry.declared': '{count} 项内置任务',
+  'entry.eventAlert.title': '事件提醒',
+  'entry.eventAlert.empty': '还没有事件提醒',
+  'entry.eventAlert.summary': '{count} 条订阅 · 下次 {next}',
 
   'title': '自动化任务',
   'new': '新建',
@@ -22,9 +26,14 @@ export const DICT_ZH = {
 
   'empty.title': '还没有自动化任务',
   'empty.own.title': '还没有自己的任务',
-  'empty.body': '新建一条事件订阅，到点自动查、命中才提醒。',
+  'empty.body': '内置任务由插件声明；其他处理器注册后可在这里新建。',
   'empty.search': '没有匹配的任务',
   'empty.filter': '这个筛选下没有任务',
+
+  'eventAlert.search': '搜索标题或查询',
+  'eventAlert.new': '新建事件提醒',
+  'eventAlert.empty.title': '还没有事件提醒',
+  'eventAlert.empty.body': '订阅一条事件源：到点自动查，命中才提醒。',
 
   'row.noNext': '不再触发',
   'row.last': '上次 {result}',

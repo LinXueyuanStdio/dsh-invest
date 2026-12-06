@@ -52,6 +52,22 @@ export const PAUSED: ScheduleTaskView = {
   nextAt: undefined,
 };
 
+export const TIMING: ScheduleTaskView = {
+  ...ACTIVE,
+  id: 'task-timing',
+  title: 'Daily sync',
+  handler: 'test.timing',
+  payload: {},
+};
+
+export const PAUSED_TIMING: ScheduleTaskView = {
+  ...PAUSED,
+  id: 'task-timing-paused',
+  title: 'Weekly sync',
+  handler: 'test.timing',
+  payload: {},
+};
+
 export const DAILY: ScheduleTaskView = {
   ...ACTIVE,
   id: 'task-daily',

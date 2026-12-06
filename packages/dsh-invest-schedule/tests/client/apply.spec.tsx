@@ -86,6 +86,7 @@ describe('client apply', () => {
       'invest:schedule',
       'invest:schedule-task',
       'invest:schedule-editor',
+      'invest:event-alerts',
       'invest:price-alerts',
       'invest:price-alert-editor',
       'invest:price-alert-detail',
@@ -96,6 +97,9 @@ describe('client apply', () => {
     // 用「我的」自己的读取器验证契约，而不是只看本地字符串。
     const descriptor = meEntryOf(entry?.component);
     expect(descriptor?.target).toMatchObject({ kind: 'page', pageKind: 'invest:schedule' });
+    const eventEntry = host.registrations.find((one) => one.spec['name'] === 'dsh-invest-me.items' && one.spec['id'] === 'event-alerts');
+    expect(eventEntry).toBeDefined();
+    expect(meEntryOf(eventEntry?.component)?.target).toMatchObject({ kind: 'page', pageKind: 'invest:event-alerts' });
     const priceEntry = host.registrations.find((one) => one.spec['name'] === 'dsh-invest-me.items' && one.spec['id'] === 'price-alerts');
     expect(priceEntry).toBeDefined();
     expect(meEntryOf(priceEntry?.component)?.target).toMatchObject({ kind: 'page', pageKind: 'invest:price-alerts' });

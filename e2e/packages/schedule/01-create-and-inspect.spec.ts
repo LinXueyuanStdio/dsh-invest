@@ -1,5 +1,5 @@
 /**
- * 自动化任务:建一条事件订阅,进详情页跑一次,看命中与宿主投递回执。
+ * 事件提醒:建一条事件订阅,进详情页跑一次,看命中与宿主投递回执。
  *
  * e2e 的隔离 DSH 会注册一个 `e2e:fake` 事件源（`DSH_E2E_EVENT_SOURCE=1`），
  * 所以这条故事不依赖公网，且必定命中。
@@ -10,29 +10,29 @@
 import { expect, test } from '@playwright/test';
 import {
   back,
-  openEditor,
-  openSchedule,
+  eventAlertSurface,
+  openEventAlerts,
+  openEventEditor,
   openTask,
   resetOwnTasks,
   saveTask,
-  scheduleSurface,
   unique,
 } from './helpers.ts';
 
-test.describe('US-92 自动化任务:建一条、看详情、跑一次', () => {
+test.describe('US-92 事件提醒:建一条、看详情、跑一次', () => {
   test('空态 → 建事件订阅 → 详情页执行一次 → 命中与宿主投递 → 暂停', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
-    await openSchedule(page);
+    await openEventAlerts(page);
     await resetOwnTasks(page);
 
-    const empty = page.getByTestId('schedule-empty');
+    const empty = page.getByTestId('event-alert-empty');
     await expect(empty).toBeVisible({ timeout: 20_000 });
-    await expect(empty).toContainText(/Create an event subscription|新建一条事件订阅/);
+    await expect(empty).toContainText(/No event alerts yet|还没有事件提醒/);
     await page.waitForTimeout(450);
-    await page.screenshot({ path: testInfo.outputPath('schedule-empty.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('event-alert-empty.png'), fullPage: true });
 
     const title = unique('Event watch');
-    await openEditor(page);
+    await openEventEditor(page);
     await saveTask(page, {
       title,
       query: '业绩预增',
@@ -69,7 +69,7 @@ test.describe('US-92 自动化任务:建一条、看详情、跑一次', () => {
       .toHaveText(/Paused|已暂停/, { timeout: 20_000 });
 
     await back(page);
-    await expect(scheduleSurface(page)).toBeVisible();
+    await expect(eventAlertSurface(page)).toBeVisible();
     await page.locator('.dsh-invest-schedule-filter', { hasText: /^Paused|^已暂停/ }).click();
     await expect(page.locator('.dsh-invest-schedule-row[data-own="true"]', { hasText: title }))
       .toContainText(/Paused|已暂停/);

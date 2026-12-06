@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement }
 import { PageHeader } from 'dsh-invest/client';
 import { Plus } from 'lucide-react';
 import type { ScheduleFilter, ScheduleStatus, ScheduleTaskView } from '../../shared/schedule.ts';
+import { EVENT_ALERT_HANDLER, eventAlertPayloadSchema } from '../../shared/event-alert.ts';
 import { useHostPageSettings, type HostPageSettingsStore } from '../settings.ts';
 import type { DeclaredScheduleStatus, DeclaredScheduleSummary } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
@@ -38,9 +39,11 @@ export interface SchedulePageInjected {
   readonly store: ScheduleStore;
   readonly settings: HostPageSettingsStore;
   readonly localeSource: LocaleSource;
+  /** 事件提醒页只列 event-alert；自动化任务页排除它。 */
+  readonly scope?: 'schedule' | 'event-alert';
   onOpenTask(task: ScheduleTaskView): void;
   onOpenDeclared(summary: DeclaredScheduleSummary): void;
-  onNewTask(): void;
+  onNewTask(handler?: string): void;
 }
 
 /** 页面 props。 */
@@ -96,10 +99,22 @@ function railOf(iso: string | undefined, now: number, locale: string | undefined
  */
 export function SchedulePage(props: SchedulePageProps): ReactElement {
   const { store, settings, localeSource, onOpenTask, onOpenDeclared, onNewTask } = props;
+  const isEventScope = props.scope === 'event-alert';
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
   const locale = localeIdOf(localeFace);
+
+  const ownTasks = useMemo(
+    () => snapshot.tasks.filter((task) => (isEventScope
+      ? task.handler === EVENT_ALERT_HANDLER
+      : task.handler !== EVENT_ALERT_HANDLER)),
+    [snapshot.tasks, isEventScope],
+  );
+  const declared = useMemo(() => (isEventScope ? [] : snapshot.declared), [isEventScope, snapshot.declared]);
+  const creatableHandler = isEventScope
+    ? (snapshot.handlers.some((one) => one.id === EVENT_ALERT_HANDLER) ? EVENT_ALERT_HANDLER : undefined)
+    : snapshot.handlers.find((one) => one.id !== EVENT_ALERT_HANDLER)?.id;
 
   const [filter, setFilter] = useState<ScheduleFilter>('active');
   const [search, setSearch] = useState('');
@@ -124,25 +139,29 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   const visibleDeclared = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const matched = needle === ''
-      ? snapshot.declared
-      : snapshot.declared.filter((one) => [
+      ? declared
+      : declared.filter((one) => [
         one.title.zh, one.title.en, one.cadence.zh, one.cadence.en, one.owner,
       ].join(' ').toLowerCase().includes(needle));
     const rank = (status: DeclaredScheduleStatus): number =>
       status === 'active' ? 0 : status === 'paused' ? 1 : 2;
     return [...matched].sort((a, b) => rank(a.status) - rank(b.status) || nextValue(a.nextAt) - nextValue(b.nextAt));
-  }, [snapshot.declared, search]);
+  }, [declared, search]);
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return snapshot.tasks.filter((task) => {
+    return ownTasks.filter((task) => {
       if (filter === 'active' && task.status !== 'active') return false;
       if (filter === 'paused' && task.status !== 'paused') return false;
       if (filter === 'ended' && task.status !== 'ended' && task.status !== 'disabled') return false;
       if (needle === '') return true;
-      return task.title.toLowerCase().includes(needle) || task.handler.toLowerCase().includes(needle);
+      const event = eventAlertPayloadSchema.safeParse(task.payload);
+      const query = event.success ? event.data.spec.query : '';
+      return task.title.toLowerCase().includes(needle)
+        || task.handler.toLowerCase().includes(needle)
+        || query.toLowerCase().includes(needle);
     });
-  }, [snapshot.tasks, filter, search]);
+  }, [ownTasks, filter, search]);
 
   /** 按下次触发时间排;没有排期的排在本组末尾。 */
   const ordered = useMemo(
@@ -154,28 +173,28 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   /** 全页只标一个「下一个」:自定义任务与内置任务一起比。 */
   const soonestAt = useMemo(() => {
     let best: number | undefined;
-    for (const task of snapshot.tasks) {
+    for (const task of ownTasks) {
       if (task.status !== 'active') continue;
       const at = nextValue(task.nextAt);
       if (at !== Number.POSITIVE_INFINITY && (best === undefined || at < best)) best = at;
     }
-    for (const one of snapshot.declared) {
+    for (const one of declared) {
       if (one.status !== 'active') continue;
       const at = nextValue(one.nextAt);
       if (at !== Number.POSITIVE_INFINITY && (best === undefined || at < best)) best = at;
     }
     return best;
-  }, [snapshot.tasks, snapshot.declared]);
+  }, [ownTasks, declared]);
 
   const isSoonest = (nextAt: string | undefined): boolean =>
     soonestAt !== undefined && nextAt !== undefined && Date.parse(nextAt) === soonestAt;
 
   const counts = useMemo(() => {
-    const active = snapshot.tasks.filter((task) => task.status === 'active').length;
-    const paused = snapshot.tasks.filter((task) => task.status === 'paused').length;
-    const ended = snapshot.tasks.filter((task) => task.status === 'ended' || task.status === 'disabled').length;
-    return { active, paused, ended, all: snapshot.tasks.length };
-  }, [snapshot.tasks]);
+    const active = ownTasks.filter((task) => task.status === 'active').length;
+    const paused = ownTasks.filter((task) => task.status === 'paused').length;
+    const ended = ownTasks.filter((task) => task.status === 'ended' || task.status === 'disabled').length;
+    return { active, paused, ended, all: ownTasks.length };
+  }, [ownTasks]);
 
   /** 「全部」筛选下按状态分组,各给一条说明;单一筛选不重复标签。 */
   const groups = useMemo(() => {
@@ -196,7 +215,7 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   };
 
   const searchActive = search.trim() !== '';
-  const noOwnTasks = snapshot.tasks.length === 0;
+  const noOwnTasks = ownTasks.length === 0;
   const storageReady = snapshot.storage !== false;
   // 「还没有任务」只在用户自己一条都没建时出现;内置任务照样在下面成组。
   const showFirstRun = snapshot.status === 'ready' && storageReady && noOwnTasks && !searchActive
@@ -205,20 +224,23 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     && !(searchActive && visibleDeclared.length > 0);
 
   return (
-    <div className="dsh-invest-schedule-root" data-testid="schedule-page">
+    <div
+      className="dsh-invest-schedule-root"
+      data-testid={isEventScope ? 'event-alert-page' : 'schedule-page'}
+    >
       <PageHeader
-        title={t('title')}
+        title={t(isEventScope ? 'entry.eventAlert.title' : 'title')}
         back={props.back}
         t={props.t}
-        actions={(
+        actions={creatableHandler === undefined ? undefined : (
           <button
             type="button"
             className="dsh-invest-schedule-header-action"
-            data-testid="schedule-new"
-            onClick={() => { onNewTask(); }}
+            data-testid={isEventScope ? 'event-alert-new' : 'schedule-new'}
+            onClick={() => { onNewTask(creatableHandler); }}
           >
             <Plus size={14} strokeWidth={2.2} aria-hidden="true" />
-            {t('new')}
+            {t(isEventScope ? 'eventAlert.new' : 'new')}
           </button>
         )}
       />
@@ -257,21 +279,28 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
             className="dsh-invest-schedule-search"
             type="search"
             value={search}
-            aria-label={t('search')}
-            placeholder={t('search')}
+            aria-label={t(isEventScope ? 'eventAlert.search' : 'search')}
+            placeholder={t(isEventScope ? 'eventAlert.search' : 'search')}
             onChange={(event) => { setSearch(event.target.value); }}
           />
         </div>
 
-        {snapshot.status === 'loading' && snapshot.tasks.length === 0 && (
+        {snapshot.status === 'loading' && ownTasks.length === 0 && (
           <p className="dsh-invest-schedule-muted">{t('entry.loading')}</p>
         )}
         {showFirstRun && (
-          <div className="dsh-invest-schedule-empty" data-testid="schedule-empty">
+          <div
+            className="dsh-invest-schedule-empty"
+            data-testid={isEventScope ? 'event-alert-empty' : 'schedule-empty'}
+          >
             <h2 className="dsh-invest-schedule-empty-title">
-              {snapshot.declared.length === 0 ? t('empty.title') : t('empty.own.title')}
+              {isEventScope
+                ? t('eventAlert.empty.title')
+                : (declared.length === 0 ? t('empty.title') : t('empty.own.title'))}
             </h2>
-            <p className="dsh-invest-schedule-empty-body">{t('empty.body')}</p>
+            <p className="dsh-invest-schedule-empty-body">
+              {t(isEventScope ? 'eventAlert.empty.body' : 'empty.body')}
+            </p>
           </div>
         )}
         {showMiss && (
@@ -297,6 +326,7 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
                     locale={locale}
                     t={t}
                     soonest={isSoonest(task.nextAt)}
+                    eventScope={isEventScope}
                     onOpen={() => { onOpenTask(task); }}
                   />
                 ))}
@@ -328,7 +358,7 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
 
         </div>
 
-        <div className="dsh-invest-schedule-settings" data-testid="schedule-settings">
+        {!isEventScope && <div className="dsh-invest-schedule-settings" data-testid="schedule-settings">
           <span className="dsh-invest-schedule-settings-label">{t('settings.hostPage')}</span>
           {hostPage.status === 'unavailable' && (
             <span className="dsh-invest-schedule-note" data-tone="warn">{t('settings.unavailable')}</span>
@@ -345,7 +375,7 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
             disabled={hostPage.status !== 'ready' || !hostPage.writable}
             onClick={toggleHostPage}
           />
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -358,13 +388,16 @@ function TaskRow(props: {
   readonly locale: string | undefined;
   readonly t: Translate;
   readonly soonest: boolean;
+  readonly eventScope: boolean;
   onOpen(): void;
 }): ReactElement {
-  const { task, now, locale, t, soonest, onOpen } = props;
+  const { task, now, locale, t, soonest, eventScope, onOpen } = props;
   const rail = railOf(task.nextAt, now, locale, t);
   const disabled = disabledText(task, t);
   const retrying = task.status === 'active' && task.nextAttemptAt !== undefined;
   const showBadge = task.status !== 'active' || retrying;
+  const event = eventScope ? eventAlertPayloadSchema.safeParse(task.payload) : undefined;
+  const handlerMeta = event?.success === true ? event.data.spec.query : handlerLabel(t, task.handler);
   return (
     <button
       type="button"
@@ -382,7 +415,7 @@ function TaskRow(props: {
       <span className="dsh-invest-schedule-row-main">
         <span className="dsh-invest-schedule-row-title">{task.title}</span>
         <span className="dsh-invest-schedule-row-meta">
-          <span>{handlerLabel(t, task.handler)}</span>
+          <span className={eventScope ? 'dsh-invest-schedule-row-query' : undefined}>{handlerMeta}</span>
           {task.sessionId !== undefined && (
             <span className="dsh-invest-schedule-note">{t('row.session', { id: task.sessionId })}</span>
           )}

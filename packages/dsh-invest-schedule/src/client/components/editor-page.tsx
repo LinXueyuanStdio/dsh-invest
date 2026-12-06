@@ -25,6 +25,10 @@ import type { ScheduleStore } from '../store.ts';
 /** 编辑器入口参数。 */
 export interface ScheduleEditorPageParams {
   readonly taskId?: string;
+  /** 新建时的初始处理器；事件提醒页传 event-alert。 */
+  readonly handler?: string;
+  /** 事件提醒页只允许 event-alert；自动化任务页排除它。 */
+  readonly scope?: 'schedule' | 'event-alert';
 }
 
 /** 编辑器注入。 */
@@ -110,11 +114,11 @@ function minutesOf(ms: number): string {
 }
 
 /** 空白草稿。 */
-function blankDraft(workspace: string, locale: 'zh' | 'en'): Draft {
+function blankDraft(workspace: string, locale: 'zh' | 'en', handler: string = EVENT_ALERT_HANDLER): Draft {
   return {
     mode: 'new',
     title: '',
-    handler: EVENT_ALERT_HANDLER,
+    handler,
     kind: 'cron',
     expression: '',
     timeZone: systemZone(),
@@ -290,7 +294,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     : snapshot.tasks.find((one) => one.id === params.taskId);
 
   const [draft, setDraft] = useState<Draft | undefined>(
-    params.taskId === undefined ? blankDraft('', locale) : undefined,
+    params.taskId === undefined ? blankDraft('', locale, params.handler ?? EVENT_ALERT_HANDLER) : undefined,
   );
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -385,6 +389,11 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     });
   }, [api, back, draft, store, t]);
 
+  const eventScope = params.scope === 'event-alert' || task?.handler === EVENT_ALERT_HANDLER;
+  const allowedHandlers = eventScope
+    ? [EVENT_ALERT_HANDLER]
+    : snapshot.handlers.map((one) => one.id).filter((id) => id !== EVENT_ALERT_HANDLER);
+
   const missing = params.taskId !== undefined && snapshot.status !== 'loading' && task === undefined;
 
   return (
@@ -403,7 +412,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
           <DraftForm
             draft={draft}
             currentWorkspace={workspace}
-            handlers={snapshot.handlers.map((handler) => handler.id)}
+            handlers={allowedHandlers}
             sources={snapshot.sources}
             locale={locale}
             busy={busy}
