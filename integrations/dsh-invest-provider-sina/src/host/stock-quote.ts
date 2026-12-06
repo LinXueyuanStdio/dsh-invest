@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-sina/host/stock-quote
  */
 
-import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow, StreamTicker } from 'dsh-invest';
+import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget, StreamTicker } from 'dsh-invest';
 import { USER_AGENT } from '../shared/datasets.ts';
 import { sinaStockAccepts } from '../shared/stock.ts';
 import { assignmentMap, gbkText } from './datasets.ts';
@@ -75,7 +75,7 @@ export function sinaStockQuoteFacet(base: string = QUOTE_BASE): QuoteFacet {
         .filter((ticker) => sinaStockAccepts(ticker));
       const unique = [...new Set(wanted)];
       const asOf = Date.now();
-      if (unique.length === 0) return { rows: [], asOf, missing: targets.map((target) => target.instrumentId) };
+      if (unique.length === 0) return { rows: [], asOf, missing: targets };
       const response = await port.fetchJson(`${base}${unique.join(',')}`, {
         binary: true,
         headers: { referer: 'https://finance.sina.com.cn/', 'user-agent': USER_AGENT },
@@ -85,14 +85,14 @@ export function sinaStockQuoteFacet(base: string = QUOTE_BASE): QuoteFacet {
       }
       const fieldsOf = assignmentMap(gbkText(response.bytes));
       const rows: QuoteRow[] = [];
-      const missing: string[] = [];
+      const missing: QuoteTarget[] = [];
       for (const target of targets) {
         const ticker = target.ticker.trim().toLowerCase();
         const fields = fieldsOf.get(ticker);
         const price = numberOf(fields?.[3]);
         const prevClose = numberOf(fields?.[2]);
         if (price === undefined || price <= 0 || prevClose === undefined || prevClose <= 0) {
-          missing.push(target.instrumentId);
+          missing.push(target);
           continue;
         }
         const open = numberOf(fields?.[1]);
@@ -102,7 +102,7 @@ export function sinaStockQuoteFacet(base: string = QUOTE_BASE): QuoteFacet {
         const amount = numberOf(fields?.[9]);
         const chg = price - prevClose;
         rows.push({
-          instrumentId: target.instrumentId,
+          ...target,
           price,
           prevClose,
           chg,

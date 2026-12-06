@@ -17,9 +17,9 @@ describe('TickerAggregator', () => {
       sink.push({ last: 10, changePct: 25, quoteVolume: 100, baseVolume: 5, timestamp: 7 });
     });
     const aggregator = createTickerAggregator({ hub, now: () => 9 });
-    const batch = await aggregator.read([{ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }]);
+    const batch = await aggregator.read([{ venue: 'binance', ticker: 'BTCUSDT' }]);
     expect(batch.rows).toEqual([{
-      instrumentId: 'binance:BTCUSDT', price: 10, prevClose: 8, pct: 25, chg: 2,
+      venue: 'binance', ticker: 'BTCUSDT', price: 10, prevClose: 8, pct: 25, chg: 2,
       amount: 100, volume: 5, timestamp: 7,
     }]);
   });
@@ -29,7 +29,7 @@ describe('TickerAggregator', () => {
       sink.push({ last: 10, open: 9, high: 12, low: 8, timestamp: 7 });
     });
     const aggregator = createTickerAggregator({ hub });
-    const batch = await aggregator.read([{ instrumentId: 'a:1', venue: 'a', ticker: '1' }]);
+    const batch = await aggregator.read([{ venue: 'a', ticker: '1' }]);
     expect(batch.rows[0]).toMatchObject({ price: 10, cells: { open: 9, high: 12, low: 8 } });
   });
 
@@ -39,48 +39,49 @@ describe('TickerAggregator', () => {
       hub,
       now: () => 10,
       timeoutMs: 50,
-      bars: async (target) => target.instrumentId === 'a:1'
-        ? { instrumentId: 'a:1', price: 3, timestamp: 1 }
+      bars: async (target) => target.ticker === '1'
+        ? { venue: 'a', ticker: '1', price: 3, timestamp: 1 }
         : undefined,
     });
     const batch = await aggregator.read([
-      { instrumentId: 'a:1', venue: 'a', ticker: '1' },
-      { instrumentId: 'a:2', venue: 'a', ticker: '2' },
+      { venue: 'a', ticker: '1' },
+      { venue: 'a', ticker: '2' },
     ]);
-    expect(batch.rows.map((row) => row.instrumentId)).toEqual(['a:1']);
-    expect(batch.missing).toEqual(['a:2']);
+    expect(batch.rows.map((row) => row.ticker)).toEqual(['1']);
+    expect(batch.missing).toEqual([{ venue: 'a', ticker: '2' }]);
   });
 
   test('barsFallback 说不的 id 不读 bar(流仍然等)', async () => {
     const hub = { subscribe: vi.fn(async () => { throw Object.assign(new Error('no-ticker'), { code: 'not-covered' }); }) } as unknown as Pick<InvestHub, 'subscribe'>;
-    const bars = vi.fn(async (target: { readonly instrumentId: string }) => ({
-      instrumentId: target.instrumentId,
+    const bars = vi.fn(async (target: { readonly venue: string; readonly ticker: string }) => ({
+      venue: target.venue,
+      ticker: target.ticker,
       price: 3,
       timestamp: 1,
     }));
     const aggregator = createTickerAggregator({ hub, timeoutMs: 20, bars });
     const batch = await aggregator.read([
-      { instrumentId: 'a:1', venue: 'a', ticker: '1' },
-      { instrumentId: 'a:2', venue: 'a', ticker: '2' },
-    ], { barsFallback: (id) => id === 'a:2' });
+      { venue: 'a', ticker: '1' },
+      { venue: 'a', ticker: '2' },
+    ], { barsFallback: (target) => target.ticker === '2' });
     expect(bars).toHaveBeenCalledTimes(1);
-    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ instrumentId: 'a:2' }), undefined);
-    expect(batch.rows.map((row) => row.instrumentId)).toEqual(['a:2']);
-    expect(batch.missing).toEqual(['a:1']);
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ venue: 'a', ticker: '2' }), undefined);
+    expect(batch.rows.map((row) => row.ticker)).toEqual(['2']);
+    expect(batch.missing).toEqual([{ venue: 'a', ticker: '1' }]);
   });
 
   test('空 venue/ticker 直接 missing', async () => {
     const aggregator = createTickerAggregator({ hub: hubOf(), timeoutMs: 20 });
-    const batch = await aggregator.read([{ instrumentId: 'bad', venue: '', ticker: '' }]);
+    const batch = await aggregator.read([{ venue: '', ticker: '' }]);
     expect(batch.rows).toEqual([]);
-    expect(batch.missing).toEqual(['bad']);
+    expect(batch.missing).toEqual([{ venue: '', ticker: '' }]);
   });
 
   test('bars 兜底拿到的 target 带市场键', async () => {
     const hub = { subscribe: vi.fn(async () => { throw Object.assign(new Error('no-ticker'), { code: 'not-covered' }); }) } as unknown as Pick<InvestHub, 'subscribe'>;
-    const bars = vi.fn(async () => ({ instrumentId: 'sse:linear-usdt:BTCUSDT', price: 3, timestamp: 1 }));
+    const bars = vi.fn(async () => ({ venue: 'sse', ticker: 'BTCUSDT', price: 3, timestamp: 1 }));
     const aggregator = createTickerAggregator({ hub, timeoutMs: 20, bars, marketOf: () => 'linear-usdt' });
-    await aggregator.read([{ instrumentId: 'sse:linear-usdt:BTCUSDT', venue: 'sse', ticker: 'BTCUSDT' }]);
+    await aggregator.read([{ venue: 'sse', ticker: 'BTCUSDT' }]);
     expect(bars).toHaveBeenCalledWith(expect.objectContaining({ market: 'linear-usdt' }), undefined);
   });
 
@@ -95,7 +96,6 @@ describe('TickerAggregator', () => {
     } as unknown as Pick<InvestHub, 'subscribe'>;
     const aggregator = createTickerAggregator({ hub });
     await aggregator.read([{
-      instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT',
       venue: 'BINANCE',
       ticker: 'BTC/USDT:USDT',
       market: 'linear-usdt',

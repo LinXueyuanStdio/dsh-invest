@@ -503,7 +503,7 @@ export type {
   StreamBalance, StreamOrder, StreamPosition, StreamMyTrade,
 } from './shared/invest/stream.ts';
 export type { StreamCaps, StreamFacet } from './shared/invest/manifest.ts';
-export type { QuoteBatch, QuoteCaps, QuoteRow } from './shared/invest/quote.ts';
+export type { QuoteBatch, QuoteCaps, QuoteRow, QuoteTarget } from './shared/invest/quote.ts';
 
 /**
  * dataset 契约的类型面，给数据源插件（`ctx.invest.provideDataset(s)`）。
@@ -5379,7 +5379,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         }
         if (quote === undefined) return undefined;
         return {
-          instrumentId: target.instrumentId,
+          venue: target.venue,
+          ticker: target.ticker,
+          ...(target.market === undefined ? {} : { market: target.market }),
           price: quote.price,
           ...(quote.prevClose === undefined ? {} : { prevClose: quote.prevClose }),
           ...(quote.pct === undefined ? {} : { pct: quote.pct }),

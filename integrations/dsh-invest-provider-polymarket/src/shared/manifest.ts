@@ -10,7 +10,7 @@
  * @module dsh-invest-provider-polymarket/shared/manifest
  */
 
-import type { DataKind, ExecutionFacet, LakeFacet, QuoteFacet, SnapshotFacet, VenueManifest } from 'dsh-invest';
+import type { DataKind, ExecutionFacet, LakeFacet, QuoteFacet, QuoteRow, QuoteTarget, SnapshotFacet, VenueManifest } from 'dsh-invest';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from './calendar.ts';
 import { executorIdOf } from 'dsh-invest/identity';
 import { createPolymarketCatalog } from '../host/catalog.ts';
@@ -64,16 +64,16 @@ function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
     async quote(targets, port) {
       const page = await snapshot.read(port);
       const byTicker = new Map(page.tickers.map((ticker) => [ticker.ticker, ticker]));
-      const rows = [];
-      const missing: string[] = [];
+      const rows: QuoteRow[] = [];
+      const missing: QuoteTarget[] = [];
       for (const target of targets) {
         const quote = byTicker.get(target.ticker);
         if (quote === undefined) {
-          missing.push(target.instrumentId);
+          missing.push(target);
           continue;
         }
         rows.push({
-          instrumentId: target.instrumentId,
+          ...target,
           price: quote.price,
           ...(quote.changePct === undefined ? {} : { pct: quote.changePct }),
           ...(quote.quoteVolume === undefined ? {} : { amount: quote.quoteVolume }),

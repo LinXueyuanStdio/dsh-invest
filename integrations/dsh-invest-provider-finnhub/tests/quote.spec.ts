@@ -6,7 +6,7 @@ import { NOW, envAuth, openGate, portOf } from './helpers.ts';
 const BASE = 'https://example.test/api/v1';
 const facet = (key = 'k') => finnhubQuoteFacet({ auth: envAuth(key), gate: openGate(), base: BASE, now: () => NOW });
 
-const target = (ticker: string) => ({ instrumentId: `finnhub:${ticker}`, venue: 'finnhub', ticker });
+const target = (ticker: string) => ({ venue: 'finnhub', ticker });
 
 /** 一份覆盖了的 `/quote` 响应。 */
 const covered = (price: number, prevClose = price - 1): unknown => ({
@@ -38,7 +38,7 @@ describe('finnhubQuoteFacet', () => {
     const batch = await facet().quote([target('AAPL'), target('SPY')], fake.port);
     expect(fake.calls).toHaveLength(2);
     expect(fake.calls[0]!.headers?.['X-Finnhub-Token']).toBe('k');
-    expect(batch.rows.map((row) => row.instrumentId)).toEqual(['finnhub:AAPL', 'finnhub:SPY']);
+    expect(batch.rows.map((row) => row.ticker)).toEqual(['AAPL', 'SPY']);
     expect(batch.rows[0]!.timestamp).toBe(Math.floor(NOW / 1000) * 1000);
     expect(batch.missing).toBeUndefined();
     expect(batch.asOf).toBe(NOW);
@@ -48,7 +48,7 @@ describe('finnhubQuoteFacet', () => {
     const fake = portOf(() => ({ status: 200, body: { c: 0, t: 0 } }));
     const batch = await facet().quote([target('AAPL'), target('NOPE')], fake.port);
     expect(batch.rows).toEqual([]);
-    expect(batch.missing).toEqual(['finnhub:AAPL', 'finnhub:NOPE']);
+    expect(batch.missing).toEqual([target('AAPL'), target('NOPE')]);
   });
 
   it('超过扇出上限的部分直接进 missing，不发请求', async () => {
@@ -57,7 +57,7 @@ describe('finnhubQuoteFacet', () => {
     const batch = await facet().quote(targets, fake.port);
     expect(fake.calls).toHaveLength(50);
     expect(batch.rows).toHaveLength(50);
-    expect(batch.missing).toEqual(['finnhub:T50']);
+    expect(batch.missing).toEqual([target('T50')]);
   });
 
   it('单只 5xx 只丢那一只，Key 无效则整批失败', async () => {
@@ -65,8 +65,8 @@ describe('finnhubQuoteFacet', () => {
       ? { status: 500, body: {} }
       : { status: 200, body: covered(10) }));
     const batch = await facet().quote([target('AAPL'), target('BAD')], partial.port);
-    expect(batch.rows.map((row) => row.instrumentId)).toEqual(['finnhub:AAPL']);
-    expect(batch.missing).toEqual(['finnhub:BAD']);
+    expect(batch.rows.map((row) => row.ticker)).toEqual(['AAPL']);
+    expect(batch.missing).toEqual([target('BAD')]);
 
     const denied = portOf(() => ({ status: 401, body: {} }));
     await expect(facet().quote([target('AAPL')], denied.port)).rejects.toBeInstanceOf(FinnhubError);

@@ -15,9 +15,11 @@ const TICKER = {
 
 describe('binance snapshotRowOf', () => {
   it('只映射请求到的字段', () => {
-    expect(snapshotRowOf('binance:spot:BTCUSDT', TICKER as never, new Set(['open', 'high', 'low', 'prev-close', 'volume']), 7))
+    expect(snapshotRowOf({ venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }, TICKER as never, new Set(['open', 'high', 'low', 'prev-close', 'volume']), 7))
       .toEqual({
-        instrumentId: 'binance:spot:BTCUSDT',
+        venue: 'binance',
+        ticker: 'BTC/USDT',
+        market: 'spot',
         price: 10,
         prevClose: 9.5,
         pct: 1,
@@ -29,8 +31,10 @@ describe('binance snapshotRowOf', () => {
   });
 
   it('没有请求就不带 cells/prevClose/volume', () => {
-    expect(snapshotRowOf('binance:spot:BTCUSDT', TICKER as never, new Set(), 7)).toEqual({
-      instrumentId: 'binance:spot:BTCUSDT',
+    expect(snapshotRowOf({ venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }, TICKER as never, new Set(), 7)).toEqual({
+      venue: 'binance',
+      ticker: 'BTC/USDT',
+      market: 'spot',
       price: 10,
       pct: 1,
       amount: 100,

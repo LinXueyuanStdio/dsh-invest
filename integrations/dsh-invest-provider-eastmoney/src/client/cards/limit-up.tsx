@@ -172,7 +172,10 @@ function LimitUpWithQuotes({
   openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const quotes = useQuoteBatch(
-    rows.map((row) => row.target.instrumentId),
+    rows.map((row) => ({
+      venue: row.target.venue ?? SOURCE_ID,
+      ticker: row.target.ticker,
+    })),
     { refreshSec: 5, active },
   );
   return (

@@ -26,6 +26,8 @@ import type {
   LocalizedText,
   QuoteBatch,
   QuoteFacet,
+  QuoteRow,
+  QuoteTarget,
 } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
@@ -4586,13 +4588,13 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
         ['float-market-cap', 'f21'], ['pb', 'f23'],
       ];
       const extraCodes = extras.filter(([field]) => requested.has(field)).map(([, code]) => code);
-      const targets: Array<{ id: string; secid: string; code: string }> = [];
-      const missing: string[] = [];
+      const targets: Array<{ readonly target: QuoteTarget; readonly secid: string; readonly code: string }> = [];
+      const missing: QuoteTarget[] = [];
       for (const quoteTarget of quoteTargets) {
         const raw = quoteTarget.ticker.trim().toLowerCase();
         const code = /^(?:sh|sz|bj)?(\d{6})$/.exec(raw)?.[1];
         if (code === undefined) {
-          missing.push(quoteTarget.instrumentId);
+          missing.push(quoteTarget);
           continue;
         }
         /*
@@ -4601,7 +4603,7 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
          */
         const market = marketOfVenue(quoteTarget.venue)
           ?? ((raw.startsWith('sh') || /^[569]/.test(code)) ? 1 : 0);
-        targets.push({ id: quoteTarget.instrumentId, secid: `${market}.${code}`, code });
+        targets.push({ target: quoteTarget, secid: `${market}.${code}`, code });
       }
       if (targets.length === 0) return { rows: [], asOf: Date.now(), missing };
       const fields = ['f2', 'f3', 'f4', 'f6', 'f12', 'f13', 'f18', ...extraCodes].join(',');
@@ -4622,7 +4624,7 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
       const body = recordOf(response.body);
       const data = recordOf(body?.['data']);
       const diff = data?.['diff'];
-      const rows = [];
+      const rows: QuoteRow[] = [];
       const byCode = new Map<string, Record<string, unknown>>();
       if (Array.isArray(diff)) {
         for (const raw of diff) {
@@ -4636,7 +4638,7 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
         const row = byCode.get(target.code);
         const price = numberOf(row?.['f2']);
         if (row === undefined || price === undefined || price <= 0) {
-          missing.push(target.id);
+          missing.push(target.target);
           continue;
         }
         const prevClose = numberOf(row['f18']);
@@ -4651,7 +4653,7 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
           if (value !== undefined) cells[field] = value;
         }
         rows.push({
-          instrumentId: target.id,
+          ...target.target,
           price,
           ...(prevClose === undefined ? {} : { prevClose }),
           ...(pct === undefined ? {} : { pct }),

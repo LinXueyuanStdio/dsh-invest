@@ -8,24 +8,13 @@
  * @module dsh-invest-provider-finnhub/host/quote
  */
 
-import type { QuoteBatch, QuoteFacet, QuoteRow } from 'dsh-invest';
+import type { QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { QUOTE_BATCH } from '../shared/descriptor.ts';
 import { resolveKey, type FinnhubAuthOptions } from './auth.ts';
 import type { TokenGate } from './gate.ts';
 import { FinnhubError, requestJson, tokenlessError } from './http.ts';
 import { numberOf, recordOf } from './parse.ts';
 import { quoteUrl } from './url.ts';
-
-/**
- * 核心的 `QuoteTarget` 没有从包入口导出，这里按字段结构重述。
- * `market` 只在本 facet 内部透传，不做解释。
- */
-export interface QuoteTargetLike {
-  readonly instrumentId: string;
-  readonly venue: string;
-  readonly ticker: string;
-  readonly market?: string;
-}
 
 /** 解析后的单只报价。 */
 export interface QuoteFields {
@@ -75,14 +64,14 @@ export function finnhubQuoteFacet(options: {
   const now = options.now ?? (() => Date.now());
   return {
     caps: { markets: ['stock'], batch: QUOTE_BATCH },
-    async quote(targets: readonly QuoteTargetLike[], port): Promise<QuoteBatch> {
+    async quote(targets: readonly QuoteTarget[], port): Promise<QuoteBatch> {
       const rows: QuoteRow[] = [];
-      const missing: string[] = [];
+      const missing: QuoteTarget[] = [];
       const key = await resolveKey(options.auth);
       if (key === undefined) throw tokenlessError();
 
       const covered = targets.slice(0, QUOTE_BATCH);
-      for (const target of targets.slice(QUOTE_BATCH)) missing.push(target.instrumentId);
+      for (const target of targets.slice(QUOTE_BATCH)) missing.push(target);
 
       for (const target of covered) {
         let body: unknown;
@@ -98,16 +87,16 @@ export function finnhubQuoteFacet(options: {
           if (error instanceof FinnhubError && (error.code === 'unauthorized' || error.code === 'forbidden')) {
             throw error;
           }
-          missing.push(target.instrumentId);
+          missing.push(target);
           continue;
         }
         const quote = quoteOf(body);
         if (quote === undefined) {
-          missing.push(target.instrumentId);
+          missing.push(target);
           continue;
         }
         rows.push({
-          instrumentId: target.instrumentId,
+          ...target,
           price: quote.price,
           timestamp: quote.timestamp,
           ...(quote.prevClose === undefined ? {} : { prevClose: quote.prevClose }),

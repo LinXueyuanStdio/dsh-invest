@@ -1,12 +1,12 @@
 /**
- * 通用批量报价服务：按 venue 选 QuoteFacet，缺批量的 id 交给 ticker 聚合。
+ * 通用批量报价服务：按 venue 选 QuoteFacet，缺批量的行交给 ticker 聚合。
  *
  * 这里不依赖 watchlist 文档/scope；`quotes` kind、HTTP 路由、其他消费者都只是调用它。
  *
  * @module dsh-invest/host/quotes/service
  */
 
-import { instrumentSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import type { EgressPort, QuoteFacet } from '../../shared/invest/manifest.ts';
 import {
   BASE_QUOTE_FIELDS,
@@ -59,12 +59,10 @@ interface Cached {
 interface RowGroup {
   readonly venue: string;
   readonly market?: string;
-  /** 给 facet 用的对齐串(结构拼出,只回显,不反解析)。 */
-  readonly ids: string[];
+  /** 本组的对齐键（`instrumentRefKey`，只在 host 内部对账）。 */
+  readonly keys: string[];
   /** 给 facet 的结构化目标。 */
   readonly targets: QuoteTarget[];
-  /** 只收**显式**的 market 提示；缺省让 provider 自己解析。 */
-  markets?: Record<string, string>;
 }
 
 /**
@@ -122,7 +120,6 @@ function numberCell(
 function quoteOf(
   row: QuoteRow,
   now: number,
-  venue: string | undefined,
   known: QuoteReadRow,
 ): WatchlistQuote {
   const prevClose = row.prevClose
@@ -143,7 +140,7 @@ function quoteOf(
   for (const key of Object.keys(row.cells ?? {})) fieldAsOf[key] = row.timestamp;
   return {
     key: known.key,
-    ...(venue === undefined ? {} : { venue }),
+    venue: row.venue,
     ticker: known.ticker,
     price: row.price,
     prevClose,
@@ -156,7 +153,7 @@ function quoteOf(
     ...(turnover === undefined ? {} : { turnover }),
     ...(vr === undefined ? {} : { vr }),
     ...(funding === undefined ? {} : { funding }),
-    providerId: venue ?? '',
+    providerId: row.venue,
     asOf: row.timestamp,
     fetchedAt: now,
     stale: false,
@@ -188,21 +185,15 @@ function groupRows(
     const key = `${venue}\u0000${market ?? ''}`;
     let group = groups.get(key);
     if (group === undefined) {
-      group = { venue, ...(market === undefined ? {} : { market }), ids: [], targets: [] };
+      group = { venue, ...(market === undefined ? {} : { market }), keys: [], targets: [] };
       groups.set(key, group);
     }
-    const providerId = instrumentSymbolOf(row);
-    group.ids.push(providerId);
+    group.keys.push(row.key);
     group.targets.push({
-      instrumentId: providerId,
       venue,
       ticker: row.ticker,
       ...(market === undefined ? {} : { market }),
     });
-    if (row.market !== undefined) {
-      group.markets ??= {};
-      group.markets[providerId] = row.market;
-    }
   }
   return [...groups.values()];
 }
@@ -236,13 +227,11 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const requested = requestedFields(readOptions.fields);
     const rows: QuoteRow[] = [];
     const unique = uniqueRows(structured);
-    /** provider 的回包按 `instrumentId`(结构拼出的对齐串)对齐到请求行。 */
-    const knownByProviderId = new Map(unique.map((row) => [instrumentSymbolOf(row), row]));
-    const pending = new Set(knownByProviderId.keys());
-    /** 本轮 facet 已证明上游不可用的对齐串:后面不再逐只票读 bar。 */
+    /** provider 的回包按结构拼出的对齐键对回请求行。 */
+    const knownByKey = new Map(unique.map((row) => [row.key, row]));
+    const pending = new Set(knownByKey.keys());
+    /** 本轮 facet 已证明上游不可用的对齐键:后面不再逐只票读 bar。 */
     const noFallback = new Set<string>();
-    /** 对齐串 → venue:回填 `providerId` 时用。 */
-    const venueById = new Map<string, string>();
     /*
      * 分组之间没有共享状态，上游也彼此独立。串行等待会把首帧拖成
      * 「最慢一家 × 组数」；并发之后首帧只由最慢的一家决定。
@@ -253,32 +242,29 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     interface GroupRead {
       readonly group: RowGroup;
       readonly rows: readonly QuoteRow[];
-      readonly missing: readonly string[];
+      readonly missing: readonly QuoteTarget[];
       readonly transient: boolean;
     }
 
     const outcomes = await Promise.all(groupRows(unique, options.marketOf).map(async (group): Promise<GroupRead> => {
-      const { venue, market, ids: venueIds, targets } = group;
+      const { venue, market, keys: groupKeys, targets } = group;
       const facet = options.facetOf(venue);
       if (facet === undefined) return { group, rows: [], missing: [], transient: false };
       const supported = supportedFields(requested, facet.caps.fields);
       const cacheKey = [workspace ?? '', venue, market ?? '', supported.join(',')].join('\u0000');
       const cached = cache.get(cacheKey);
       if (cached !== undefined && now() - cached.at <= ttl) {
-        return { group, rows: pickRows(cached.rows, venueIds), missing: [], transient: false };
+        return { group, rows: pickRows(cached.rows, groupKeys), missing: [], transient: false };
       }
       try {
         const port = await portOf();
-        const batch = await facet.quote(targets, port, {
-          fields: supported,
-          ...(group.markets === undefined ? {} : { markets: group.markets }),
-        });
+        const batch = await facet.quote(targets, port, { fields: supported });
         const clean = batch.rows.map((row) => {
           const cells = sanitizeCells(row.cells, supported);
           return cells === undefined ? row : { ...row, cells };
         });
         cache.set(cacheKey, { rows: clean, at: now() });
-        return { group, rows: pickRows(clean, venueIds), missing: batch.missing ?? [], transient: false };
+        return { group, rows: pickRows(clean, groupKeys), missing: batch.missing ?? [], transient: false };
       } catch (error) {
         /*
          * 上游不可用时**不再逐只票兜底**:兜底是 N 次 bar 读(日线 + 分钟线),
@@ -291,15 +277,14 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     }));
 
     for (const outcome of outcomes) {
-      const { venue, ids: venueIds } = outcome.group;
-      for (const id of venueIds) venueById.set(id, venue);
+      const { keys: groupKeys } = outcome.group;
       for (const row of outcome.rows) {
         rows.push(row);
-        pending.delete(row.instrumentId);
+        pending.delete(instrumentRefKey(row));
       }
-      for (const id of outcome.missing) pending.add(id);
+      for (const ref of outcome.missing) pending.add(instrumentRefKey(ref));
       if (outcome.transient) {
-        for (const id of venueIds) noFallback.add(id);
+        for (const key of groupKeys) noFallback.add(key);
       }
     }
     while (cache.size > cacheMaxEntries) {
@@ -312,31 +297,28 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       try {
         /*
          * 结构化目标已经在 `unique` 里拆好；兜底只挑还没拿到价的那些，
-         * 不再把 id 传下去让聚合器从串里重拆市场段。
+         * 不再把串传下去让聚合器重拆市场段。
          */
-        const targets = unique.flatMap((row) => {
-          const providerId = instrumentSymbolOf(row);
-          return pending.has(providerId)
-            ? [{
-              instrumentId: providerId,
-              venue: row.venue,
-              ticker: row.ticker,
-              ...(row.market === undefined ? {} : { market: row.market }),
-            }]
-            : [];
-        });
+        const targets = unique.flatMap((row) => (pending.has(row.key)
+          ? [{
+            venue: row.venue,
+            ticker: row.ticker,
+            ...(row.market === undefined ? {} : { market: row.market }),
+          }]
+          : []));
         const fallback = await options.aggregator.read(targets, {
           ...(workspace === undefined ? {} : { workspace }),
-          ...(noFallback.size === 0 ? {} : { barsFallback: (id: string) => !noFallback.has(id) }),
+          ...(noFallback.size === 0 ? {} : { barsFallback: (ref: QuoteTarget) => !noFallback.has(instrumentRefKey(ref)) }),
         });
         for (const row of fallback.rows) {
-          if (!pending.has(row.instrumentId)) continue;
+          const key = instrumentRefKey(row);
+          if (!pending.has(key)) continue;
           const cells = sanitizeCells(row.cells, requested);
           rows.push(cells === undefined ? { ...row, cells: undefined } : { ...row, cells });
-          pending.delete(row.instrumentId);
+          pending.delete(key);
         }
       } catch {
-        // 聚合失败：剩下的 id 留空。
+        // 聚合失败：剩下的行留空。
       }
     }
 
@@ -347,15 +329,10 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     return {
       ok: true,
       quotes: rows.flatMap((row) => {
-        const known = knownByProviderId.get(row.instrumentId);
-        // provider 回了没请求过的行:没有结构可对齐,直接丢掉(不反解析)。
+        const known = knownByKey.get(instrumentRefKey(row));
+        // provider 回了没请求过的行：对不上请求行，直接丢掉。
         if (known === undefined) return [];
-        return [quoteOf(
-          row,
-          at,
-          venueById.get(row.instrumentId),
-          known,
-        )];
+        return [quoteOf(row, at, known)];
       }),
     };
   };
@@ -363,12 +340,12 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
   return { readRows };
 }
 
-/** 按请求顺序挑出这批 id 的行；回包多出来的行不进来。 */
+/** 按请求顺序挑出这批目标的行；回包多出来的行不进来。 */
 function pickRows(rows: readonly QuoteRow[], wanted: readonly string[]): QuoteRow[] {
-  const byId = new Map(rows.map((row) => [row.instrumentId, row]));
+  const byKey = new Map(rows.map((row) => [instrumentRefKey(row), row]));
   const out: QuoteRow[] = [];
-  for (const id of wanted) {
-    const row = byId.get(id);
+  for (const key of wanted) {
+    const row = byKey.get(key);
     if (row !== undefined) out.push(row);
   }
   return out;

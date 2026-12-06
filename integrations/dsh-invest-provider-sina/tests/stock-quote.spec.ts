@@ -26,7 +26,7 @@ describe('sina.cn stock quote', () => {
       'Moutai', '1477.070', '1485.000', '1513.000', '1518.000', '1477.070', '0', '0', '5751546', '8640000000',
     ].concat(Array.from({ length: 20 }, () => '0')).concat(['2026-12-04', '15:00:00']))}";`;
     const batch = await sinaStockQuoteFacet().quote(
-      [{ instrumentId: 'sina.cn:sh600519', venue: 'sina.cn', ticker: 'sh600519' }],
+      [{ venue: 'sina.cn', ticker: 'sh600519' }],
       fakePort(text),
     );
     const row = batch.rows[0]!;
@@ -41,10 +41,10 @@ describe('sina.cn stock quote', () => {
 
   it('没这一行就进 missing', async () => {
     const batch = await sinaStockQuoteFacet().quote(
-      [{ instrumentId: 'sina.cn:sh000000', venue: 'sina.cn', ticker: 'sh000000' }],
+      [{ venue: 'sina.cn', ticker: 'sh000000' }],
       fakePort('var hq_str_other="x";'),
     );
     expect(batch.rows).toHaveLength(0);
-    expect(batch.missing).toEqual(['sina.cn:sh000000']);
+    expect(batch.missing).toEqual([{ venue: 'sina.cn', ticker: 'sh000000' }]);
   });
 });

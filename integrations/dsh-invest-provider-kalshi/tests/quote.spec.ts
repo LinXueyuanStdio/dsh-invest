@@ -4,11 +4,11 @@ import { KalshiError } from '../src/host/errors.ts';
 import { QUOTE_CONCURRENCY } from '../src/shared/descriptor.ts';
 import { BTC_DETAIL, BTC_MARKET, fakePort, NOT_FOUND_BODY } from './helpers.ts';
 
-/** 批量报价目标：ticker 按第一个冒号切（夹具里的 id 都是 `venue:ticker`）。 */
-function q(ids: readonly string[]): { instrumentId: string; venue: string; ticker: string }[] {
+/** 批量报价目标：把 `venue:ticker` 夹具折成结构字段。 */
+function q(ids: readonly string[]): { venue: string; ticker: string }[] {
   return ids.map((id) => {
     const at = id.indexOf(':');
-    return { instrumentId: id, venue: at < 0 ? id : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
+    return { venue: at < 0 ? id : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
   });
 }
 
@@ -30,7 +30,8 @@ describe('kalshi quote', () => {
     expect(batch.missing).toBeUndefined();
     expect(batch.rows).toHaveLength(1);
     expect(batch.rows[0]).toEqual({
-      instrumentId: `kalshi:${TICKER}`,
+      venue: 'kalshi',
+      ticker: TICKER,
       price: 0.905,
       cells: {
         bid: 0.9,
@@ -50,9 +51,13 @@ describe('kalshi quote', () => {
     const batch = await createKalshiQuote({ now: () => NOW }).quote(q([`kalshi:${TICKER}`, 'kalshi:KXNOPE-XXX', 'kalshi:not a ticker', 'kalshi:']),
       port,
     );
-    expect(batch.rows.map((row) => row.instrumentId)).toEqual([`kalshi:${TICKER}`]);
+    expect(batch.rows.map((row) => row.ticker)).toEqual([TICKER]);
     // missing 按输入顺序给，调用方才能稳定地对回自己的列表。
-    expect(batch.missing).toEqual(['kalshi:KXNOPE-XXX', 'kalshi:not a ticker', 'kalshi:']);
+    expect(batch.missing).toEqual([
+      { venue: 'kalshi', ticker: 'KXNOPE-XXX' },
+      { venue: 'kalshi', ticker: 'not a ticker' },
+      { venue: 'kalshi', ticker: '' },
+    ]);
     // 无效 id 不打网络：只查了两个合法 ticker。
     expect(port.calls.map((call) => new URL(call.url).pathname)).toEqual([
       `/trade-api/v2/markets/${TICKER}`,
@@ -64,7 +69,7 @@ describe('kalshi quote', () => {
     const port = fakePort(respond);
     const batch = await createKalshiQuote({ now: () => NOW }).quote(q([TICKER]), port);
     expect(batch.rows).toHaveLength(1);
-    expect(batch.rows[0]!.instrumentId).toBe(TICKER);
+    expect(batch.rows[0]!.ticker).toBe(TICKER);
   });
 
   it('同一 ticker 的多种写法只打一次上游', async () => {
@@ -74,7 +79,7 @@ describe('kalshi quote', () => {
     );
     expect(port.calls).toHaveLength(1);
     expect(batch.rows).toHaveLength(2);
-    expect(batch.rows.map((row) => row.instrumentId)).toEqual([`kalshi:${TICKER}`, `kalshi:${TICKER.toLowerCase()}`]);
+    expect(batch.rows.map((row) => row.ticker)).toEqual([TICKER, TICKER.toLowerCase()]);
   });
 
   it('并发上限生效（一次最多 QUOTE_CONCURRENCY 个在飞）', async () => {
@@ -109,7 +114,7 @@ describe('kalshi quote', () => {
     }));
     const batch = await createKalshiQuote({ now: () => NOW }).quote(q([`kalshi:${TICKER}`]), port);
     expect(batch.rows).toEqual([]);
-    expect(batch.missing).toEqual([`kalshi:${TICKER}`]);
+    expect(batch.missing).toEqual([{ venue: 'kalshi', ticker: TICKER }]);
   });
 
   it('没有两侧报价时退最近成交价；连最近成交都没有才退 previous', () => {

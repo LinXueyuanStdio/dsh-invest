@@ -16,7 +16,7 @@
  * @module dsh-invest-provider-kalshi/host/quote
  */
 
-import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow } from 'dsh-invest';
+import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { BASE, MARKET_KEY, QUOTE_CONCURRENCY, QUOTE_FIELDS, USER_AGENT } from '../shared/descriptor.ts';
 import { errorOfResponse, KalshiError } from './errors.ts';
 import { parseMarketDetail, type MarketRecord } from './parse.ts';
@@ -139,7 +139,7 @@ export function createKalshiQuote(options: QuoteOptions = {}): QuoteFacet {
     async quote(targets, port): Promise<QuoteBatch> {
       const asOf = now();
       // 目标自带 ticker；写不对的不发请求，但仍然按输入顺序进 missing。
-      const resolved = targets.map((target) => ({ id: target.instrumentId, ticker: parseTicker(target.ticker) }));
+      const resolved = targets.map((target) => ({ target, ticker: parseTicker(target.ticker) }));
       // 同一 ticker 出现多次时只打一次上游（大小写/前后空白不同的写法都会折到一处）。
       const tickers = [...new Set(
         resolved.flatMap((one) => (one.ticker === undefined ? [] : [one.ticker])),
@@ -151,17 +151,17 @@ export function createKalshiQuote(options: QuoteOptions = {}): QuoteFacet {
       }
 
       const rows: QuoteRow[] = [];
-      const missing: string[] = [];
-      for (const { id, ticker } of resolved) {
+      const missing: QuoteTarget[] = [];
+      for (const { target, ticker } of resolved) {
         const market = ticker === undefined ? undefined : byTicker.get(ticker);
         const price = market === undefined ? undefined : priceOf(market);
         if (market === undefined || price === undefined) {
-          missing.push(id);
+          missing.push(target);
           continue;
         }
         const cells = cellsOf(market);
         rows.push({
-          instrumentId: id,
+          ...target,
           price,
           ...(market.previousPrice === undefined || market.previousPrice <= 0
             ? {}
