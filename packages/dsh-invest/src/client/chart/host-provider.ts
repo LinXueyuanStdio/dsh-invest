@@ -954,9 +954,17 @@ export function createHostProvider(
         ? splitTickerMarket(ticker, meta?.markets)
         : { ticker: facts.ticker, market: facts.market };
       const bare = split.ticker;
+      /*
+       * 控制器登记过的名字(自选/搜索结果写入时记下的目录名)优先于宿主描述:
+       * 同一只票在不同源的目录名口径不一,用户加入时看到的那个才该一路跟着走。
+       */
+      const named = (info: SymbolInfo | undefined): SymbolInfo | undefined => {
+        const name = facts?.name?.trim() ?? '';
+        return info === undefined || name === '' ? info : { ...info, description: name };
+      };
       // 宿主说「没有逐标的元数据」：不请求；有时钟就用它合成一份最小的。
       if (meta?.capabilities?.symbolInfo === false) {
-        return minimalSymbolInfo(venueId, bare, fallbackClock);
+        return named(minimalSymbolInfo(venueId, bare, fallbackClock));
       }
       const query = new URLSearchParams({ ticker: bare });
       if (split.market !== undefined) query.set('market', split.market);
@@ -964,7 +972,7 @@ export function createHostProvider(
       const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
       if (response.status === 404) {
         // 源不认识它 / 没有目录：有时钟仍然让时段生效，否则交给引擎兜底。
-        return minimalSymbolInfo(venueId, bare, fallbackClock);
+        return named(minimalSymbolInfo(venueId, bare, fallbackClock));
       }
       const body = await bodyOf(response);
       if (!response.ok) throw new Error(errorText(body, response.status));
@@ -979,7 +987,7 @@ export function createHostProvider(
           ?? (typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined);
         if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
       }
-      return symbolInfoOf(venueId, bare, body, fallbackClock);
+      return named(symbolInfoOf(venueId, bare, body, fallbackClock));
     },
 
     resolveSymbolIcon(symbol: SymbolDescriptor | string): string | undefined {

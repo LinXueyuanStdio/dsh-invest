@@ -513,6 +513,18 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     expect(info).toMatchObject({ description: '万  科Ａ' });
   });
 
+  it('getSymbolInfo:控制器登记的名字优先于宿主描述', async () => {
+    // 同一只票在不同源的目录名口径不一(腾讯 300223 叫「君正股份」)。用户加入时
+    // 记下的名字跟着自选条目一路带进图表,不该被另一次目录查询改掉。
+    const { fetchImpl } = stubFetch({
+      body: { ticker: '300223', description: '君正股份', type: 'stock' },
+    });
+    const provider = createHostProvider('tencent-name-test', fetchImpl);
+    provider.noteSymbolFacts('300223', { ticker: '300223', name: '北京君正' });
+    const info = await provider.getSymbolInfo!('300223');
+    expect(info).toMatchObject({ description: '北京君正' });
+  });
+
   it('getSymbolInfo:交易对自带的冒号不算市场段', async () => {
     registerHostVenue({
       id: 'ccxt-test',
