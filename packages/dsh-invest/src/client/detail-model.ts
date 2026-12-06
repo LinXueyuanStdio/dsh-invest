@@ -13,7 +13,7 @@ import type {
   NewsFeed,
   ProfileDocument,
 } from '../shared/detail.ts';
-import { parseInstrumentRef } from '../shared/invest/identity.ts';
+import { detailTargetOfVelaSymbol } from './chart/vela-symbol.ts';
 import type { InstrumentDetailTarget } from './instrument/types.ts';
 
 /** 把双语常量取成当前语言。 */
@@ -43,9 +43,8 @@ export interface DetailSectionState {
  */
 export function parseDetailSymbol(symbol: string | undefined): { venue: string; ticker: string } {
   const text = typeof symbol === 'string' ? symbol : '';
-  const parts = parseInstrumentRef(text);
-  if (parts === undefined) return { venue: '', ticker: text.trim() };
-  return { venue: parts.venue, ticker: parts.ticker };
+  const target = detailTargetOfVelaSymbol(text);
+  return { venue: target.venue ?? '', ticker: target.ticker };
 }
 
 /**

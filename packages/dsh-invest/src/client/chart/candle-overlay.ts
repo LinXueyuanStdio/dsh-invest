@@ -15,7 +15,7 @@ import {
   type OHLCV,
 } from '@luxalgo/vela/plugin';
 import { Eye, EyeOff, X, createElement as lucideElement } from 'lucide';
-import { parseInstrument, parseInstrumentRef } from '../../shared/invest/identity.ts';
+import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 import { bareTickerOf, tickerWithoutMarket } from './venue-market.ts';
@@ -131,7 +131,7 @@ function overlayKeyOf(parts: { readonly venue: string; readonly ticker: string }
  */
 export function overlayInstrumentKey(symbol: string): string {
   const raw = symbol.trim();
-  const parts = parseInstrumentRef(raw);
+  const parts = instrumentOfVelaSymbol(raw);
   if (parts === undefined) return `:${raw.toUpperCase()}`;
   return `${parts.venue}:${tickerWithoutMarket(parts.ticker).toUpperCase()}`;
 }
@@ -546,7 +546,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
 
   const baseOverlayable = (): boolean => chartIsPriceCandle(context.symbol);
 
-  const venueOf = (symbol: string): string => parseInstrument(symbol)?.venue ?? '';
+  const venueOf = (symbol: string): string => instrumentOfVelaSymbol(symbol)?.venue ?? '';
 
   /**
    * 图只注册「文档里出现过的标的 + 当前标的」的源。恢复出来的叠加要在面板挂上时补登记，
@@ -663,7 +663,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       const swatch = element('span', 'dsh-invest-ext-swatch');
       swatch.style.background = overlayColorOf(row.symbol);
       const title = element('span', 'dsh-invest-ext-title', bareTickerOf(row.symbol));
-      const venue = element('span', 'dsh-invest-ext-caption', parseInstrument(row.symbol)?.venue ?? '');
+      const venue = element('span', 'dsh-invest-ext-caption', instrumentOfVelaSymbol(row.symbol)?.venue ?? '');
       const controls = element('span', 'dsh-invest-ext-row-actions');
       const toggle = rowAction(
         row.handle.visible ? Eye : EyeOff,

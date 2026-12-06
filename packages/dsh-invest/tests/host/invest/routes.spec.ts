@@ -29,7 +29,7 @@ describe('handleRouterRoute', () => {
     const { res, captured } = fakeRes();
     const router = {
       history: async (q: unknown) => {
-        expect(q).toEqual({ instrument: 'sse:510050', timeframe: '1d', from: 1, to: 2, limit: 3 });
+        expect(q).toEqual({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 1, to: 2, limit: 3 });
         return ok({ venue: 'sse', bars: [] });
       },
     } as unknown as InvestRouter;
@@ -67,7 +67,7 @@ describe('handleRouterRoute', () => {
     const { res } = fakeRes();
     const router = {
       history: async (q: unknown) => {
-        expect(q).toMatchObject({ instrument: 'fmp:AAPL', timeframe: '1m', session: 'extended' });
+        expect(q).toMatchObject({ venue: 'fmp', ticker: 'AAPL', timeframe: '1m', session: 'extended' });
         return ok({ venue: 'fmp', bars: [] });
       },
     } as unknown as InvestRouter;
@@ -88,7 +88,7 @@ describe('handleRouterRoute', () => {
     for (const [code, status] of [['bad-args', 400], ['not-covered', 404], ['rate-limited', 429], ['upstream-error', 502], ['cancelled', 499]] as const) {
       const { res, captured } = fakeRes();
       const router = { history: async () => ({ ok: false, code, message: 'x' }) } as unknown as InvestRouter;
-      await handleRouterRoute({ url: '/router/history?instrument=a&timeframe=1d' }, res, router);
+      await handleRouterRoute({ url: '/router/history?venue=sse&ticker=510050&timeframe=1d' }, res, router);
       expect(captured.statusCode).toBe(status);
       expect(JSON.parse(captured.body)).toEqual({ ok: false, code, message: 'x' });
     }
@@ -109,11 +109,11 @@ describe('handleRouterRoute', () => {
     // 400：quote 缺 instrument
     await handleRouterRoute({ url: '/router/quote' }, fakeRes().res, router);
     // 400：coverage 缺 from/to
-    await handleRouterRoute({ url: '/router/coverage?instrument=a&timeframe=1d' }, fakeRes().res, router);
+    await handleRouterRoute({ url: '/router/coverage?venue=sse&ticker=510050&timeframe=1d' }, fakeRes().res, router);
     expect(noteError).toHaveBeenCalledTimes(4);
 
     // 成功路径不记：错误计数只回答「失败了几次」。
-    await handleRouterRoute({ url: '/router/history?instrument=a&timeframe=1d' }, fakeRes().res, router);
+    await handleRouterRoute({ url: '/router/history?venue=sse&ticker=510050&timeframe=1d' }, fakeRes().res, router);
     expect(noteError).toHaveBeenCalledTimes(4);
   });
 

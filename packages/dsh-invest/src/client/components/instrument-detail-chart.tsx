@@ -48,7 +48,7 @@ import { stripWorkspaceThemeEchoes } from '../chart/config-theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from '../chart/vela-locale.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
-import { parseDetailSymbol } from '../detail-model.ts';
+import { detailTargetOfVelaSymbol } from '../chart/vela-symbol.ts';
 import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
 import { preloadDepthFor, visibleBarsBetween } from '../detail-preload.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
@@ -339,7 +339,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     if (status === 'empty' || status === 'error') terminal = status;
     options.onStatus?.(status, message);
   };
-  const venue = options.venue ?? parseDetailSymbol(options.symbol).venue;
+  const venue = options.venue ?? detailTargetOfVelaSymbol(options.symbol).venue ?? '';
   if (venue === '') throw new Error(`无法解析标的:${options.symbol}`);
   const pausable = chartProviderOf(venue, (status, message) => { report(status, message); });
   /*
@@ -769,8 +769,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
    * 字段时才回退到 symbol 的解析结果。有结构就不解析串。
    */
   const target = props.target;
-  const needsParse = target?.venue === undefined || target?.ticker === undefined;
-  const parsed = needsParse ? parseDetailSymbol(symbol) : undefined;
+  const parsed = target?.venue === undefined || target?.ticker === undefined
+    ? detailTargetOfVelaSymbol(symbol)
+    : undefined;
   const venue = target?.venue ?? parsed?.venue ?? '';
   const ticker = target?.ticker ?? parsed?.ticker ?? symbol;
   const intradaySubject: IntradaySubject = {

@@ -57,7 +57,8 @@ import {
   type Drawing,
   type Study,
 } from '../../shared/document.ts';
-import { parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentOfVelaSymbol } from '../chart/vela-symbol.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import { reportBatched, reportToHost } from '../diagnostics.ts';
@@ -477,7 +478,7 @@ function defaultInstrumentChoice(
 
 /** 字符串标的 → 结构化身份（页面这一侧的外部输入只有这一个入口）。 */
 function instrumentOfSymbolText(symbol: string): ChartInstrument | undefined {
-  const parts = parseInstrumentRef(symbol);
+  const parts = instrumentOfVelaSymbol(symbol);
   return parts === undefined
     ? undefined
     : {

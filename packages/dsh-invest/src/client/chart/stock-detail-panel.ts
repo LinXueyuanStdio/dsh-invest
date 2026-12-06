@@ -9,7 +9,7 @@
 
 import type { DetailColorChart } from '../detail-vela-colors.ts';
 import { resolveDetailColors, subscribeDetailColors } from '../detail-vela-colors.ts';
-import { parseInstrumentRef } from '../../shared/invest/identity.ts';
+import { detailTargetOfVelaSymbol } from './vela-symbol.ts';
 import { detailTargetOf } from '../instrument/target.ts';
 import type { InstrumentDetailTarget } from '../instrument/types.ts';
 import type { InstrumentDetailFace, InstrumentDetailInstance } from '../instrument/types.ts';
@@ -47,16 +47,7 @@ const NOOP_HANDLE: StockDetailPanelHandle = {
  * @returns 带 ticker 的详情目标。
  */
 function targetOfSymbol(symbol: string): InstrumentDetailTarget {
-  const text = symbol.trim();
-  const ref = parseInstrumentRef(text);
-  return detailTargetOf(ref === undefined
-    ? { instrumentId: text, ticker: text }
-    : {
-      instrumentId: text,
-      venue: ref.venue,
-      ticker: ref.ticker,
-      ...(ref.market === undefined ? {} : { market: ref.market }),
-    });
+  return detailTargetOf(detailTargetOfVelaSymbol(symbol));
 }
 
 /**

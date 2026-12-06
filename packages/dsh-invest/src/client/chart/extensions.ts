@@ -20,7 +20,8 @@ import {
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
-import { parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import {
   CalendarCheck,
   CalendarClock,
@@ -377,7 +378,7 @@ export interface WatchlistTargetInput {
  */
 export function watchlistTargetsOf(instrumentIds: readonly string[]): WatchlistTargetInput[] {
   return instrumentIds.flatMap((instrumentId) => {
-    const parts = parseInstrumentRef(instrumentId);
+    const parts = instrumentOfVelaSymbol(instrumentId);
     if (parts === undefined) return [];
     return [{
       instrumentId,
@@ -1357,7 +1358,7 @@ export function installVelaExtensions(): void {
       const picker = button(copy('搜索全部标的', 'Search all symbols'), () => {
         // 作用域 token 不区分大小写(搜索侧两侧都转小写);带上它,弹窗打开就是
         // 当前场馆的字母序列表,而不是所有源混在一起。
-        const venue = parseInstrumentRef(api.symbol)?.venue ?? '';
+        const venue = api.instrument?.venue ?? '';
         api.openSymbolSearch(venue === '' ? undefined : `${venue}:`, {
           watchlist: symbols.map((symbol) => symbol.id),
           groups,
