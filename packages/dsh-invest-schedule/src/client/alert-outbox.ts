@@ -10,7 +10,7 @@
  * @module dsh-invest-schedule/client/alert-outbox
  */
 
-import { showToast, type ToastRequest } from 'dsh-invest/client';
+import { loadSources, showToast, type InvestSourceInfo, type ToastRequest } from 'dsh-invest/client';
 import type { InvestAlertsApi } from 'dsh-invest/client/service';
 import type { InvestAlertEvent } from 'dsh-invest';
 import type { PriceAlertRule, PriceHit } from '../shared/price-alert.ts';
@@ -24,11 +24,20 @@ interface HitPayload {
   readonly hit?: unknown;
 }
 
+/** 一个标的来源的结构化展示元数据。 */
+export interface AlertSourceInfo {
+  readonly label?: string;
+  readonly assetClass?: string;
+  readonly marketType?: string;
+}
+
 /** 构造参数。 */
 export interface AlertOutboxOptions {
   readonly localeSource: LocaleSource;
   /** 测试注入；生产走 core 的 showToast。 */
   readonly notify?: (request: ToastRequest) => void;
+  /** 测试注入；生产用 loadSources 的 venue 投影。 */
+  readonly sourceOf?: (venue: string, locale: string) => AlertSourceInfo | undefined;
 }
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
@@ -68,6 +77,19 @@ export function startAlertOutbox(alerts: InvestAlertsApi | undefined, options: A
   if (alerts === undefined) return () => {};
   const notify = options.notify ?? showToast;
   const seen = new Set<string>();
+  let sources: readonly InvestSourceInfo[] = [];
+  if (options.sourceOf === undefined) {
+    void loadSources().then((loaded) => { sources = loaded?.sources ?? []; }).catch(() => { sources = []; });
+  }
+  const sourceOf = options.sourceOf ?? ((venue: string, locale: string): AlertSourceInfo | undefined => {
+    const one = sources.find((source) => source.id === venue);
+    if (one === undefined) return undefined;
+    return {
+      label: locale.toLowerCase().startsWith('zh') ? one.label.zh : one.label.en,
+      ...(one.assetClass === undefined ? {} : { assetClass: one.assetClass }),
+      ...(one.marketType === undefined ? {} : { marketType: one.marketType }),
+    };
+  });
   let stop: (() => void) | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -89,10 +111,24 @@ export function startAlertOutbox(alerts: InvestAlertsApi | undefined, options: A
     const title = typeof payload?.title === 'string' && payload.title !== ''
       ? payload.title
       : t('priceAlert.title');
-    const description = rule === undefined
+    const source = rule === undefined ? undefined : sourceOf(rule.venue, locale);
+    const translatedOrRaw = (key: string, raw: string): string => {
+      const value = t(key);
+      return value === key ? raw : value;
+    };
+    const meta = rule === undefined
+      ? undefined
+      : [
+        rule.ticker,
+        source?.label,
+        source?.assetClass === undefined ? undefined : translatedOrRaw(`priceAlert.assetClass.${source.assetClass}`, source.assetClass),
+        source?.marketType === undefined ? undefined : translatedOrRaw(`priceAlert.marketType.${source.marketType}`, source.marketType),
+        t(`priceAlert.timeframe.${rule.timeframe}`),
+      ].filter((value): value is string => typeof value === 'string' && value !== '').join(' · ');
+    const description = rule === undefined || meta === undefined
       ? t('priceAlert.toast.priceOnly', { price: String(hit.price), time: formatDateTime(hit.barAt, locale) })
       : t('priceAlert.toast.body', {
-        instrument: `${rule.venue}:${rule.ticker}`,
+        meta,
         direction: t(`priceAlert.direction.${rule.direction}`),
         level: String(rule.level),
         price: String(hit.price),
@@ -101,7 +137,7 @@ export function startAlertOutbox(alerts: InvestAlertsApi | undefined, options: A
     notify({
       id: `price-alert:${hit.id}`,
       kind: 'info',
-      title: t('priceAlert.toast.title', { title }),
+      title,
       description,
       duration: 8_000,
     });

@@ -170,6 +170,8 @@ agent 用 `executor.subscribe`（`{ kind:'alerts', key:{alertId?} }`）或 execu
 schedule 浏览器插件 `apply` 时就启动 `startAlertOutbox`，不等用户打开「我的 →
 价格预警」：它订阅 `ctx.invest.alerts` 的 `{}`，命中 `hit` 时调用 core 的
 `showToast`，在宿主 `shell.overlay` 的右下角弹 8 秒行情预警；按 `hit.id` 去重。
+toast 标题就是预警标题；描述用 `loadSources` 的 source label + `assetClass` +
+`marketType` + ticker + 周期，不再拼 `venue:ticker`。
 mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面内**提醒，不是系统
 通知；DSH App/页面没运行时不会弹，命中仍留在 `price_hits` 里。
 
