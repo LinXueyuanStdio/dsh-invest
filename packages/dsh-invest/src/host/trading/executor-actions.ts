@@ -161,6 +161,71 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   });
 
   add({
+    name: 'executor.subscribe', side: 'host', title: '订阅执行会话数据', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['executorSessionId', 'kind'],
+      properties: {
+        executorSessionId: { type: 'string' },
+        kind: { type: 'string', minLength: 1, description: '订阅 kind，例如 alerts / bars / quotes' },
+        key: { type: 'object', description: 'kind 的结构化 key；alerts 用 { alertId? }' },
+        agentSessionId: { type: 'string' },
+      },
+    },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const kind = text(value['kind'], 'kind');
+      const explicit = value['agentSessionId'];
+      const agentSessionId = typeof explicit === 'string' && explicit !== '' ? explicit : context?.sessionId;
+      if (agentSessionId === undefined || agentSessionId === '') {
+        throw new Error('agentSessionId is required: this caller has no session id');
+      }
+      const call: ActionCall = {
+        actionId: randomUUID(),
+        name: 'subscribe',
+        actor: 'agent',
+        admission: 'next-step',
+        target: { kind: 'compose' },
+        args: { kind, key: value['key'] ?? {} },
+        agentSessionId,
+      };
+      return (await apiFor(context)).submit(id, call);
+    },
+  });
+
+  add({
+    name: 'executor.unsubscribe', side: 'host', title: '退订执行会话数据', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['executorSessionId', 'subscriptionId'],
+      properties: {
+        executorSessionId: { type: 'string' },
+        subscriptionId: { type: 'string', minLength: 1 },
+        agentSessionId: { type: 'string' },
+      },
+    },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const subscriptionId = text(value['subscriptionId'], 'subscriptionId');
+      const explicit = value['agentSessionId'];
+      const agentSessionId = typeof explicit === 'string' && explicit !== '' ? explicit : context?.sessionId;
+      if (agentSessionId === undefined || agentSessionId === '') {
+        throw new Error('agentSessionId is required: this caller has no session id');
+      }
+      const call: ActionCall = {
+        actionId: randomUUID(),
+        name: 'unsubscribe',
+        actor: 'agent',
+        admission: 'next-step',
+        target: { kind: 'compose' },
+        args: { subscriptionId },
+        agentSessionId,
+      };
+      return (await apiFor(context)).submit(id, call);
+    },
+  });
+
+  add({
     name: 'executor.link', side: 'host', title: '把执行会话链接到 agent session', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' }, agentSessionId: { type: 'string' } } },
     // 连上之后把这一页摆到用户眼前（与 create 同一条 reveal）：标题末尾的连接状态就在那儿。

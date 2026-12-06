@@ -38,7 +38,7 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const dispose = registerExecutorBridgeActions(registry, async () => api);
   expect(registry.list().map((action) => action.name)).toEqual([
     'executor.sessions', 'executor.snapshot', 'executor.actions', 'executor.inbox', 'executor.create',
-    'executor.submit', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
+    'executor.submit', 'executor.subscribe', 'executor.unsubscribe', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
   ]);
 
   expect(await registry.get('executor.sessions')!.run({})).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
@@ -97,6 +97,32 @@ it('carries the calling agent session when it declares a subscription', async ()
   await expect(registry.get('executor.submit')!.run({
     executorSessionId: 'es_1', name: 'subscribe', target: { kind: 'compose' }, args: { kind: 'bars', key: {} },
   })).rejects.toThrow('agentSessionId is required for actor agent');
+});
+
+it('subscribes / unsubscribes through the compose action in one call', async () => {
+  const { api, submitted } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => api);
+  await registry.get('executor.subscribe')!.run({
+    executorSessionId: 'es_1',
+    kind: 'alerts',
+    key: { alertId: 'alert-1' },
+  }, { sessionId: 'agent-1' });
+  expect(submitted[0]).toMatchObject({
+    name: 'subscribe', actor: 'agent', agentSessionId: 'agent-1', target: { kind: 'compose' },
+    args: { kind: 'alerts', key: { alertId: 'alert-1' } },
+  });
+  await registry.get('executor.unsubscribe')!.run({
+    executorSessionId: 'es_1',
+    subscriptionId: 'sub_1',
+  }, { sessionId: 'agent-1' });
+  expect(submitted[1]).toMatchObject({
+    name: 'unsubscribe', actor: 'agent', agentSessionId: 'agent-1', target: { kind: 'compose' },
+    args: { subscriptionId: 'sub_1' },
+  });
+  await expect(registry.get('executor.subscribe')!.run({
+    executorSessionId: 'es_1', kind: 'alerts', key: {},
+  })).rejects.toThrow('agentSessionId is required');
 });
 
 it('links the calling session by default and brings its page to the front', async () => {

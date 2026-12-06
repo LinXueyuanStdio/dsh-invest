@@ -133,7 +133,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   const disposers: Array<() => void> = [];
   const face = registry as { describe?: (id: string, text: string) => () => void };
   if (typeof face.describe === 'function') {
-    disposers.push(face.describe('me.schedule.alert', '价格预警:me.schedule.alert.*;规则是已收盘 K 线 close 穿线;host 投递是真实宿主任务。收命中用 executor session 的 subscribe action(kind=alerts,key={alertId?}),不是轮询。'));
+    disposers.push(face.describe('me.schedule.alert', '价格预警:me.schedule.alert.*;规则是已收盘 K 线 close 穿线;host 投递是真实宿主任务。收命中用 executor.subscribe {kind:"alerts", key:{alertId?}}(或 executor session 的 subscribe action),不是轮询。'));
   }
   const add = (action: InvestAction): void => { disposers.push(registry.register(action)); };
 
