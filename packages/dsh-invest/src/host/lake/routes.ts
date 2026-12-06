@@ -2074,11 +2074,31 @@ export async function handleLakeRoute(
   if (route === '/lake/reindex' && method === 'POST') {
     if (readOnlyGuard(deps, res)) return true;
     const query = queryOf(req.url);
-    const seriesId = query.get('seriesId');
-    if (seriesId !== null && seriesId !== '') {
+    const textOf = (name: string): string | undefined => {
+      const raw = query.get(name)?.trim() ?? '';
+      return raw === '' ? undefined : raw;
+    };
+    const venue = textOf('venue');
+    const marketType = textOf('marketType');
+    const symbol = textOf('symbol');
+    const kind = textOf('kind');
+    const tf = textOf('tf');
+    const fields = [venue, marketType, symbol, kind, tf];
+    const given = fields.filter((one) => one !== undefined).length;
+    if (given !== 0 && given !== fields.length) {
+      sendError(res, 400, 'bad-request', '需要 venue/marketType/symbol/kind/tf 全套，或都不给。');
+      return true;
+    }
+    if (given === fields.length) {
       let key: SeriesKey;
       try {
-        key = parseSeriesId(seriesId);
+        key = seriesKeyOfParts({
+          venue: venue!,
+          marketType: marketType!,
+          symbol: lakeSymbolOf(symbol!),
+          kind: kind as DataKind,
+          tf: tf as Timeframe,
+        });
       } catch (error) {
         sendError(res, 400, 'bad-series-id', messageOf(error));
         return true;

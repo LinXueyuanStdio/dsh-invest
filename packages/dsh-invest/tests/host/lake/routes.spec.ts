@@ -1387,7 +1387,7 @@ describe('lake 事实读接口', () => {
 
     const reindex = fakeRes();
     await handleLakeRoute(
-      req('POST', `/lake/reindex?seriesId=${encodeURIComponent('binance:usdm:AAA:trade:5m')}`),
+      req('POST', '/lake/reindex?venue=binance&marketType=usdm&symbol=AAA&kind=trade&tf=5m'),
       reindex,
       '/lake/reindex',
       deps,
@@ -1452,7 +1452,7 @@ describe('lake 事实读接口', () => {
 
     const reindex = fakeRes();
     await handleLakeRoute(
-      req('POST', `/lake/reindex?seriesId=${encodeURIComponent('binance:usdm:AAA:trade:5m')}`),
+      req('POST', '/lake/reindex?venue=binance&marketType=usdm&symbol=AAA&kind=trade&tf=5m'),
       reindex,
       '/lake/reindex',
       deps,
