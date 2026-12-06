@@ -29,7 +29,7 @@ export const QUOTES_KIND_INFO: KindInfo = {
   title: { zh: '自选报价', en: 'Quotes' },
   key: 'structured',
   delivery: 'latest',
-  version: 1,
+  version: 2,
 };
 
 /** 归一后的 key。 */
