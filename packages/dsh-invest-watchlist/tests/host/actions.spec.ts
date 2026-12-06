@@ -145,6 +145,7 @@ describe('写动作', () => {
         instrumentId: 'binance:linear-usdt:BTCUSDT',
         provider: 'binance',
         market: 'linear-usdt',
+        name: '比特币',
         groupId: 'g',
         note: 'n',
         tags: ['a'],
@@ -158,6 +159,7 @@ describe('写动作', () => {
         instrumentId: 'binance:linear-usdt:BTCUSDT',
         provider: 'binance',
         market: 'linear-usdt',
+        name: '比特币',
         groupId: 'g',
       }],
     });

@@ -152,6 +152,8 @@ export interface WatchlistAdditionInput {
   readonly provider?: string;
   /** 规范市场键(`spot` / `linear-usdt` / …):同上。 */
   readonly market?: string;
+  /** 目录里的显示名;写入时进 labels。 */
+  readonly name?: string;
   readonly groupId: string;
   readonly note?: string;
   readonly tags?: readonly string[];

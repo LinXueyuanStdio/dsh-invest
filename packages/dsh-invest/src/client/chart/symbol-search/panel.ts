@@ -53,6 +53,7 @@ type WatchlistPick = {
   readonly provider: string;
   readonly ticker: string;
   readonly market?: string;
+  readonly name?: string;
 };
 
 async function addToWatchlist(
@@ -79,6 +80,7 @@ async function addToWatchlist(
           provider: entry.provider,
           ticker: entry.ticker,
           ...(entry.market === undefined ? {} : { market: entry.market }),
+          ...(entry.name === undefined || entry.name.trim() === '' ? {} : { name: entry.name.trim() }),
           groupId,
         }];
       }

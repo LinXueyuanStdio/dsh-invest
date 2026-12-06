@@ -376,6 +376,7 @@ export interface WatchlistTargetInput {
   readonly provider: string;
   readonly ticker: string;
   readonly market?: string;
+  readonly name?: string;
 }
 
 /**
@@ -399,7 +400,11 @@ export function watchlistTargetsOf(instrumentIds: readonly string[]): WatchlistT
   });
 }
 
-async function addWatchlistSymbols(instrumentIds: readonly string[], groupId?: string): Promise<boolean> {
+async function addWatchlistSymbols(
+  instrumentIds: readonly string[],
+  groupId?: string,
+  entries: readonly WatchlistTargetInput[] = [],
+): Promise<boolean> {
   const headers = withSessionHeader();
   try {
     const read = await fetch('/dsh-invest/watchlist', { headers });
@@ -414,10 +419,16 @@ async function addWatchlistSymbols(instrumentIds: readonly string[], groupId?: s
     const fallbackGroupId = payload.document?.groups?.find((group) => typeof group.id === 'string' && group.id !== '')?.id;
     const targetGroupId = groupId ?? fallbackGroupId;
     if (typeof revision !== 'number' || typeof targetGroupId !== 'string') return false;
-    const items = watchlistTargetsOf(instrumentIds).map((target) => ({
-      ...target,
-      groupId: targetGroupId,
-    }));
+    const nameById = new Map(entries.flatMap((entry) =>
+      entry.name === undefined || entry.name === '' ? [] : [[entry.instrumentId, entry.name] as const]));
+    const items = watchlistTargetsOf(instrumentIds).map((target) => {
+      const name = nameById.get(target.instrumentId);
+      return {
+        ...target,
+        ...(name === undefined ? {} : { name }),
+        groupId: targetGroupId,
+      };
+    });
     if (items.length === 0) return false;
     const write = await fetch('/dsh-invest/watchlist', {
       method: 'PUT',
@@ -1367,8 +1378,8 @@ export function installVelaExtensions(): void {
             if (ok) await load();
             return ok;
           },
-          onAddToGroup: async (symbolsToAdd, groupId) => {
-            const ok = await addWatchlistSymbols(symbolsToAdd, groupId);
+          onAddToGroup: async (symbolsToAdd, groupId, entries) => {
+            const ok = await addWatchlistSymbols(symbolsToAdd, groupId, entries);
             if (ok) await load();
             return ok;
           },

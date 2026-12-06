@@ -43,6 +43,7 @@ export interface AddSymbolDialogProps {
     provider?: string;
     ticker?: string;
     market?: string;
+    name?: string;
     groupId: string;
   }>) => Promise<boolean>;
   readonly onClose: () => void;

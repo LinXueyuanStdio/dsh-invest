@@ -285,6 +285,22 @@ describe('动态写入', () => {
     expect(ops[0]?.patch.groups.at(-1)?.dynamic.sources).toEqual(['binance', 'coinbase']);
   });
 
+  it('选中的候选把目录名字写进 labels', async () => {
+    const { service, commits } = fakeService();
+    const llm = fakeLlm('{"symbols":["binance:BTCUSDT"]}');
+    const named = {
+      ...input,
+      candidates: [{ ...input.candidates[0]!, provider: 'binance', name: '比特币' }],
+    };
+    await runDynamic({ service, llm, sources: SOURCES }, { kind: 'workspace', workspace: '/w' }, named);
+    const ops = commits[0] as Array<{ patch: { labels?: Record<string, { code?: string; name?: string; market?: string }> } }>;
+    expect(ops[0]?.patch.labels?.['binance:BTCUSDT']).toMatchObject({
+      code: 'BTCUSDT',
+      name: '比特币',
+      market: 'BINANCE',
+    });
+  });
+
   it('模型失败时保留旧 items,把 error 写进 group', async () => {
     const existing = {
       ...DOC,

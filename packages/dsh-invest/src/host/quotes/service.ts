@@ -30,25 +30,11 @@ export interface QuoteServiceOptions {
   readonly portFor: (workspace?: string) => Promise<EgressPort>;
   /** 按 venue/ticker 解析规范 marketKey；批量缓存按 venue+market 分组。 */
   readonly marketOf?: (venue: string, ticker: string) => string | undefined;
-  /**
-   * 报价行该带上的显示身份（名字/代码/市场）。
-   *
-   * 报价面本身只认行情字段；名字属于目录，由调用方补。返回 undefined 表示这一行
-   * 没有可补的身份，消费方按自己的 labels/条目兜底。
-   */
-  readonly identityOf?: (row: QuoteReadRow) => QuoteIdentity | undefined;
   readonly now?: () => number;
   /** 批量快照缓存上限；缺省 5s，实际取 max(它, refreshSec)。 */
   readonly cacheTtlMs?: number;
   /** 缓存的字段集条目上限；缺省 256，超过淘汰最旧的。 */
   readonly cacheMaxEntries?: number;
-}
-
-/** 报价行上补的显示身份。 */
-export interface QuoteIdentity {
-  readonly name?: string;
-  readonly code?: string;
-  readonly market?: string;
 }
 
 /** 一次读取的选项。 */
@@ -132,13 +118,7 @@ function numberCell(
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function quoteOf(
-  row: QuoteRow,
-  now: number,
-  venue: string | undefined,
-  known: QuoteReadRow | undefined,
-  identity: QuoteIdentity | undefined,
-): WatchlistQuote {
+function quoteOf(row: QuoteRow, now: number, venue: string | undefined, known: QuoteReadRow | undefined): WatchlistQuote {
   const prevClose = row.prevClose
     ?? (row.pct !== undefined && row.pct !== -100 ? row.price / (1 + row.pct / 100) : row.price);
   const pct = row.pct ?? (prevClose === 0 ? 0 : ((row.price - prevClose) / prevClose) * 100);
@@ -159,9 +139,6 @@ function quoteOf(
     instrumentId: row.instrumentId as WatchlistQuote['instrumentId'],
     ...(venue === undefined ? {} : { venue }),
     ...(known === undefined ? {} : { ticker: known.ticker }),
-    ...(identity?.name === undefined || identity.name === '' ? {} : { name: identity.name }),
-    ...(identity?.code === undefined || identity.code === '' ? {} : { code: identity.code }),
-    ...(identity?.market === undefined || identity.market === '' ? {} : { market: identity.market }),
     price: row.price,
     prevClose,
     pct,
@@ -337,16 +314,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const byId = new Map(unique.map((row) => [row.id, row]));
     return {
       ok: true,
-      quotes: rows.map((row) => {
-        const known = byId.get(row.instrumentId);
-        return quoteOf(
-          row,
-          at,
-          venueById.get(row.instrumentId),
-          known,
-          known === undefined ? undefined : options.identityOf?.(known),
-        );
-      }),
+      quotes: rows.map((row) => quoteOf(row, at, venueById.get(row.instrumentId), byId.get(row.instrumentId))),
     };
   };
 
