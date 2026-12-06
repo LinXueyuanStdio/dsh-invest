@@ -4613,7 +4613,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 页面读侧的后台 `resume` 触发，GET 只读日志、不等 buildExecutors/reconcile。
    */
   void (async () => {
-    if (!existsSync(join(liveDataDir(), 'sessions.sqlite'))) return;
+    if (!existsSync(join(liveDataDir(), 'session.sqlite'))) return;
     const stat = await livePersistenceFor().stat(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
     if (stat?.state !== 'running') return;
     const header = await livePersistenceFor().readHeader(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
@@ -5243,7 +5243,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const liveSessionStatusFor = async (
     _hints: WorkspaceHints,
   ): Promise<{ readonly running: boolean }> => {
-    if (!existsSync(join(liveDataDir(), 'sessions.sqlite'))) return { running: false };
+    if (!existsSync(join(liveDataDir(), 'session.sqlite'))) return { running: false };
     const stat = await livePersistenceFor().stat(LIVE_EXECUTOR_SESSION_ID).catch(() => undefined);
     return { running: stat?.state === 'running' };
   };
