@@ -17,7 +17,7 @@ export function oneChartCharts(store: DocumentStore, slug = 'main'): ChartsStore
   const summary: ChartSummary = {
     slug,
     name: slug,
-    symbol: DEFAULT_CHART_DOCUMENT.symbol,
+    instrument: DEFAULT_CHART_DOCUMENT.instrument,
     timeframe: DEFAULT_CHART_DOCUMENT.timeframe,
     revision: 1,
     updatedAt: 1,

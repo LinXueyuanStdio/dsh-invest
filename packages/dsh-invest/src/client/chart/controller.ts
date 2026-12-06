@@ -125,9 +125,8 @@ export interface ChartController {
   workspaceHost?(): HTMLElement | undefined;
   /** 同步快照。 */
   getState(): ChartState;
-  /** 换标的。 */
-  /** 换标的。`instrument` 已结构化时一并给出，避免再从串里拆。 */
-  setSymbol(symbol: string, instrument?: ChartInstrument): Promise<void>;
+  /** 换标的（结构化身份；Vela 串只由实现层派生）。 */
+  setSymbol(instrument: ChartInstrument): Promise<void>;
   /**
    * 标的串 → 结构化身份。
    *

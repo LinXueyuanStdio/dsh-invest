@@ -352,7 +352,7 @@ invest_action { "name": "executor.submit", "args": {
 图表文档的两个实现事实（建图时会踩）：指标存在
 \`workspace.charts[].indicators.natives\`（只有类型字符串、无参数），顶层
 \`studies\` 里的 native 会被客户端跳过；文档顶层与每格的身份是结构化标的
-（\`instrument: { venue, market?, ticker, type? }\`，\`symbol\` 只是派生串），
+（\`instrument: { venue, market?, ticker, type? }\`，文档不保存派生串），
 多格布局用 \`layout: "g2x3"\` 这类预设 id。
 
 ## 不要做
@@ -484,7 +484,7 @@ invest_action { "name": "profile.set", "args": { "profile": {
 
 \`\`\`
 invest_action { "name": "chart.list" }
-invest_action { "name": "chart.set_symbol", "args": { "symbol": "BINANCE:BTCUSDT" } }
+invest_action { "name": "chart.set_symbol", "args": { "venue": "binance", "ticker": "BTC/USDT", "market": "spot" } }
 invest_action { "name": "chart.set_timeframe", "args": { "timeframe": "D" } }
 invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
 \`\`\`

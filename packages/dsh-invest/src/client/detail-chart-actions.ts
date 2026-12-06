@@ -9,6 +9,7 @@
  */
 
 import { codedError, type InvestAction } from '../shared/actions.ts';
+import type { ChartInstrument } from '../shared/document.ts';
 import type { ActionRegistry } from '../shared/actions/registry.ts';
 
 /** 详情图对动作暴露的最小面。 */
@@ -17,8 +18,8 @@ export interface DetailChartActionPort {
   getState(): unknown;
   getTimeframe(): string | undefined;
   setTimeframe(timeframe: string): Promise<void>;
-  /** 换标的;由详情页把稳定 id 映射到自己的选择器。 */
-  setSymbol?(symbol: string): Promise<void>;
+  /** 换标的（结构化身份；详情图自己生成 Vela 串）。 */
+  setSymbol?(instrument: ChartInstrument): Promise<void>;
 }
 
 /** 新实例的图表 port 查找器（index 在 `apply` 里注册一次）。 */
@@ -74,21 +75,26 @@ function definitions(): InvestAction[] {
       title: '切换详情页的标的;详情页/自选跟随选中',
       args: {
         type: 'object',
-        required: ['symbol'],
+        required: ['venue', 'ticker'],
         properties: {
-          symbol: { type: 'string', description: '标的 id 或 ticker,如 binance:BTCUSDT / BTCUSDT' },
+          venue: { type: 'string', description: '场所 id,例如 binance / tencent' },
+          ticker: { type: 'string', description: '源侧 ticker,例如 BTCUSDT / 000002' },
+          market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt / stock' },
         },
       },
       idempotency: 'mutable',
       timeoutMs: 20_000,
       async run(args) {
         const record = typeof args === 'object' && args !== null ? args as Record<string, unknown> : {};
-        const symbol = typeof record['symbol'] === 'string' ? record['symbol'].trim() : '';
-        if (symbol === '') throw codedError('bad-args', 'symbol 不能为空');
+        const venue = typeof record['venue'] === 'string' ? record['venue'].trim() : '';
+        const ticker = typeof record['ticker'] === 'string' ? record['ticker'].trim() : '';
+        const market = typeof record['market'] === 'string' ? record['market'].trim() : '';
+        if (venue === '' || ticker === '') throw codedError('bad-args', 'venue 与 ticker 不能为空');
+        const instrument: ChartInstrument = { venue, ticker, ...(market === '' ? {} : { market }) };
         const port = requirePort();
         if (port.setSymbol === undefined) throw codedError('ui-not-ready', '当前详情页不支持切标的');
-        await port.setSymbol(symbol);
-        return { symbol, timeframe: port.getTimeframe() };
+        await port.setSymbol(instrument);
+        return { instrument, timeframe: port.getTimeframe() };
       },
     },
     {

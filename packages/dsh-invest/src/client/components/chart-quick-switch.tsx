@@ -195,7 +195,7 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
                 className={mark === undefined
                   ? 'dsh-invest-nav-popover-avatar'
                   : `dsh-invest-nav-popover-avatar dsh-invest-asset-mark mark-${mark.key}`}
-                {...(mark === undefined ? { 'data-tone': avatarToneOf(chart.symbol || chart.slug) } : {})}
+                {...(mark === undefined ? { 'data-tone': avatarToneOf(chart.instrument?.ticker ?? chart.slug) } : {})}
                 {...(mark === undefined ? {} : { style: { fontSize: markGlyphSize(20, mark.label) } })}
                 aria-hidden="true"
               >

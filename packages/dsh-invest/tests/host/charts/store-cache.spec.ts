@@ -78,7 +78,7 @@ describe('摘要缓存', () => {
     const store = createChartsStore({ root: dir });
     const { slug } = await store.create({ name: 'before-name' });
     const current = (await store.list()).charts.find((chart) => chart.slug === slug);
-    expect(current).toMatchObject({ name: 'before-name', symbol: DEFAULT_CHART_DOCUMENT.symbol });
+    expect(current).toMatchObject({ name: 'before-name', instrument: DEFAULT_CHART_DOCUMENT.instrument });
 
     const file = join(chartsRoot(dir), slug, 'chart.json');
     const raw = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
@@ -93,7 +93,6 @@ describe('摘要缓存', () => {
     expect(after).toMatchObject({
       name: 'after-name',
       instrument: { venue: 'binance', ticker: 'ETHUSDT' },
-      symbol: 'binance:ETHUSDT',
       timeframe: '240',
       source: 'file',
     });
@@ -106,7 +105,7 @@ describe('摘要缓存', () => {
 
     await writeChart('added', doc({ name: 'Added', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }), new Date('2021-01-01T00:00:00Z'));
     const added = (await store.list()).charts.find((chart) => chart.slug === 'added');
-    expect(added).toMatchObject({ name: 'Added', symbol: 'binance:ETHUSDT', source: 'file' });
+    expect(added).toMatchObject({ name: 'Added', instrument: { venue: 'binance', ticker: 'ETHUSDT' }, source: 'file' });
 
     await rm(join(chartsRoot(dir), 'added'), { recursive: true, force: true });
     expect((await store.list()).charts.map((chart) => chart.slug)).not.toContain('added');
@@ -127,13 +126,13 @@ describe('摘要缓存', () => {
     await writeChart('flaky', doc({ name: 'Fixed', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }), new Date('2021-01-02T00:00:00Z'));
     const fixed = (await store.list()).charts.find((chart) => chart.slug === 'flaky');
     expect(fixed?.broken).toBeUndefined();
-    expect(fixed).toMatchObject({ name: 'Fixed', symbol: 'binance:ETHUSDT', source: 'file' });
+    expect(fixed).toMatchObject({ name: 'Fixed', instrument: { venue: 'binance', ticker: 'ETHUSDT' }, source: 'file' });
   });
 
   test('版本不认识的图标 broken，文件修好后恢复', async () => {
     const store = createChartsStore({ root: dir });
     await store.list();
-    await writeChart('newer', { schemaVersion: 2 }, new Date('2021-02-01T00:00:00Z'));
+    await writeChart('newer', { schemaVersion: 3 }, new Date('2021-02-01T00:00:00Z'));
     expect((await store.list()).charts.find((chart) => chart.slug === 'newer'))
       .toMatchObject({ broken: 'not-implemented' });
 
@@ -149,10 +148,10 @@ describe('摘要缓存', () => {
     await mkdir(join(chartsRoot(dir), 'late'), { recursive: true });
 
     const before = (await store.list()).charts.find((chart) => chart.slug === 'late');
-    expect(before).toMatchObject({ source: 'default', symbol: DEFAULT_CHART_DOCUMENT.symbol });
+    expect(before).toMatchObject({ source: 'default', instrument: DEFAULT_CHART_DOCUMENT.instrument });
 
     await writeChart('late', doc({ name: 'Late', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }), new Date('2021-03-01T00:00:00Z'));
     const after = (await store.list()).charts.find((chart) => chart.slug === 'late');
-    expect(after).toMatchObject({ name: 'Late', symbol: 'binance:ETHUSDT', source: 'file' });
+    expect(after).toMatchObject({ name: 'Late', instrument: { venue: 'binance', ticker: 'ETHUSDT' }, source: 'file' });
   });
 });

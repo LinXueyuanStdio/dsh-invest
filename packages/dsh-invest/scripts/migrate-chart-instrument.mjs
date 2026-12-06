@@ -1,11 +1,11 @@
 /**
- * 一次性迁移：给旧 `chart.json` 补上结构化 `instrument`。
+ * 一次性迁移：给旧 `chart.json` 补上结构化 `instrument`，并升到 schema 2。
  *
- * 新文档以 `instrument: { venue, market?, ticker, type?, name? }` 为权威，`symbol`
- * 只是派生串。旧文件没有 `instrument`，新代码读不了 —— 所以在启用新版本之前先跑
- * 这个脚本，把每个工作区 `.dsh/invest/charts/<slug>/chart.json` 改写一次。
+ * 新文档以 `instrument: { venue, market?, ticker, type?, name? }` 为唯一身份，
+ * 不再落盘派生 `symbol`。旧文件没有 `instrument`（schema 0）或还带 `symbol`
+ * （schema 1）—— 在启用新版本之前跑这个脚本改写一次。
  *
- * 幂等：已有 `instrument` 的文件直接跳过；改写前留一份
+ * 幂等：已是 schema 2 且没有 `symbol` 的文件直接跳过；改写前留一份
  * `chart.json.pre-instrument.bak`（只留第一次的那份）。
  *
  * 用法（先 `pnpm run build`，脚本要用构建产物里的唯一解析实现）：
@@ -95,14 +95,15 @@ async function migrateFile(file) {
     console.warn(`跳过（不是对象）：${file}`);
     return 'failed';
   }
-  if (isRecord(doc.instrument) && typeof doc.instrument.venue === 'string' && typeof doc.instrument.ticker === 'string') {
-    return 'skipped';
-  }
-  if (typeof doc.symbol !== 'string' || doc.symbol.trim() === '') {
+  const structured = isRecord(doc.instrument)
+    && typeof doc.instrument.venue === 'string'
+    && typeof doc.instrument.ticker === 'string';
+  if (structured && doc.schemaVersion === 2 && doc.symbol === undefined) return 'skipped';
+  if (!structured && (typeof doc.symbol !== 'string' || doc.symbol.trim() === '')) {
     console.warn(`跳过（没有 symbol）：${file}`);
     return 'failed';
   }
-  const parts = parseInstrumentRef(doc.symbol);
+  const parts = structured ? doc.instrument : parseInstrumentRef(doc.symbol);
   if (parts === undefined) {
     console.warn(`跳过（symbol 不认识）：${file}`);
     return 'failed';
@@ -132,11 +133,12 @@ async function migrateFile(file) {
     : doc.workspace;
   const next = {
     ...doc,
+    schemaVersion: 2,
     instrument,
-    symbol: velaSymbolOf(instrument),
     ...(workspace === undefined ? {} : { workspace }),
     ...(Object.keys(workspaceInstruments).length === 0 ? {} : { workspaceInstruments }),
   };
+  delete next.symbol;
   try {
     await stat(`${file}.pre-instrument.bak`);
   } catch {

@@ -27,6 +27,7 @@ import {
   type Shell,
 } from '../../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
+import { velaSymbolOf } from '../../../src/shared/invest/identity.ts';
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
@@ -117,6 +118,8 @@ function mountServer(options: {
     if (input.includes('/sources')) return ok({ sources: [] });
     // 账户状态由别处读;它不属于 /chart 的文档读计数。
     if (input.includes('/trading/state')) return ok({ accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, executorSessions: [] });
+    // 首帧聚合读走单独端点；这一支用例只观察逐 slug 的文档读。
+    if (input.includes('/bootstrap')) return { ok: false, status: 404, json: async () => ({}) };
     if ((init?.method ?? 'GET') === 'GET') {
       if (state.failReads) return { ok: false, status: 500, json: async () => ({ message: '读失败' }) };
       if (options.hangRead === true) {
@@ -538,10 +541,14 @@ describe('指标与图表类型也写回文档', () => {
     const server = mountServer();
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
+    // 恢复期的 200ms 静默窗口内，指标事件只更新基线。
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
 
     controller().emitStudies([
       { id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)' },
     ]);
+    // studies 写回有 150ms 防抖。
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
     await microtasks();
     expect(server.commits.at(-1)?.patch).toEqual({
       studies: [{ id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)' }],
@@ -554,6 +561,7 @@ describe('指标与图表类型也写回文档', () => {
     mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
 
     await flush(async () => {
       controller().emitStudies([
@@ -585,6 +593,7 @@ describe('指标与图表类型也写回文档', () => {
     mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
 
     await flush(async () => {
       controller().emitViewport(1_700_000_000_000, 1_700_000_000_000 + 20 * 3_600_000);
@@ -668,6 +677,7 @@ describe('指标与图表类型也写回文档', () => {
     mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
 
     await flush(async () => {
       controller().emitConfig({ grid: false });
@@ -682,6 +692,7 @@ describe('指标与图表类型也写回文档', () => {
     mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
 
     await flush(async () => {
       controller().emitPriceStyle('line');
@@ -734,10 +745,9 @@ describe('顶栏换市场要落盘', () => {
     expect(server.commits).toHaveLength(1);
     expect(server.commits[0]?.patch).toEqual({
       instrument: { venue: 'coinbase', ticker: 'BTC-USD' },
-      symbol: 'coinbase:BTC-USD',
       timeframe: 'D',
     });
-    expect(server.document.symbol).toBe('coinbase:BTC-USD');
+    expect(server.document.instrument).toEqual({ venue: 'coinbase', ticker: 'BTC-USD' });
 
     // 动作路径是"先提交再动画布"的:文档已经是新值,页面不该再提交一遍。
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
@@ -757,7 +767,7 @@ describe('顶栏换市场要落盘', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    await flush(() => { controller().emitMarketChange(DEFAULT_CHART_DOCUMENT.symbol, DEFAULT_CHART_DOCUMENT.timeframe, DEFAULT_CHART_DOCUMENT.instrument); });
+    await flush(() => { controller().emitMarketChange(velaSymbolOf(DEFAULT_CHART_DOCUMENT.instrument), DEFAULT_CHART_DOCUMENT.timeframe, DEFAULT_CHART_DOCUMENT.instrument); });
     await microtasks();
 
     expect(server.commits).toHaveLength(0);
@@ -774,7 +784,7 @@ describe('顶栏换市场要落盘', () => {
 
     // 重试会触发 `setMarket({data: []})` 的合成事件;页面当前市场就是默认文档,
     // 所以它必须被忽略,而不是提交成新版本。
-    await flush(() => { controller().emitMarketChange(DEFAULT_CHART_DOCUMENT.symbol, DEFAULT_CHART_DOCUMENT.timeframe, DEFAULT_CHART_DOCUMENT.instrument); });
+    await flush(() => { controller().emitMarketChange(velaSymbolOf(DEFAULT_CHART_DOCUMENT.instrument), DEFAULT_CHART_DOCUMENT.timeframe, DEFAULT_CHART_DOCUMENT.instrument); });
     await microtasks();
 
     expect(server.commits).toHaveLength(0);
@@ -787,6 +797,7 @@ describe('顶栏换市场要落盘', () => {
     const server = mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
 
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
     await microtasks();
@@ -824,7 +835,6 @@ describe('顶栏换市场要落盘', () => {
     const read = await documents.read();
     const committed = await documents.commit({
       instrument: { venue: 'coinbase', ticker: 'BTC-USD' },
-      symbol: 'coinbase:BTC-USD',
     }, read.revision);
     expect(committed.ok).toBe(true);
     expect(server.commits).toHaveLength(1);
@@ -848,7 +858,7 @@ describe('顶栏换市场要落盘', () => {
     // 第一次 409 → 重读 revision → 第二次成功。两次 POST,一次被接受。
     expect(server.posts).toBe(2);
     expect(server.commits).toHaveLength(1);
-    expect(server.document.symbol).toBe('coinbase:BTC-USD');
+    expect(server.document.instrument).toEqual({ venue: 'coinbase', ticker: 'BTC-USD' });
     expect(server.document.timeframe).toBe('D');
     expect(view.query('.dsh-invest-chart-guide')).toBeNull();
     view.unmount();

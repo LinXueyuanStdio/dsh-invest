@@ -14,7 +14,7 @@
 import { ChevronRight, Compass, Copy, List, Pencil, Plus, Search, Upload, UploadCloud } from 'lucide-react';
 import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import type { ChartCapabilities, ChartSummary } from '../../shared/charts.ts';
+import { chartLabelOf, type ChartCapabilities, type ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
 import { avatarInitialOf, avatarToneOf, markGlyphSize, markOfChart, tickerOfChart } from './chart-avatar.ts';
 
@@ -86,7 +86,7 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
   const needle = query.trim().toLowerCase();
   const visible = needle === ''
     ? open
-    : open.filter((chart) => `${chart.name} ${chart.symbol}`.toLowerCase().includes(needle));
+    : open.filter((chart) => `${chart.name} ${chartLabelOf(chart)}`.toLowerCase().includes(needle));
 
   const submitRename = (): void => {
     const next = renaming?.trim();
@@ -133,7 +133,7 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
                   className={mark === undefined
                     ? 'dsh-invest-workspace-avatar'
                     : `dsh-invest-workspace-avatar dsh-invest-asset-mark mark-${mark.key}`}
-                  {...(mark === undefined ? { 'data-tone': avatarToneOf(chart.symbol || chart.slug) } : {})}
+                  {...(mark === undefined ? { 'data-tone': avatarToneOf(chart.instrument?.ticker ?? chart.slug) } : {})}
                   {...(mark === undefined ? {} : { style: { fontSize: markGlyphSize(20, mark.label) } })}
                   aria-hidden="true"
                 >

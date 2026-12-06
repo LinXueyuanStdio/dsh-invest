@@ -11,6 +11,8 @@
  * @module tests/client/chart/fake
  */
 
+import { velaSymbolOf } from '../../../src/shared/invest/identity.ts';
+
 import type {
   ChartController,
   ChartState,
@@ -145,7 +147,8 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
 
     getState: () => snapshotOf(state),
 
-    async setSymbol(symbol) {
+    async setSymbol(instrument) {
+      const symbol = velaSymbolOf(instrument);
       calls.setSymbol.push(symbol);
       if (initial.errors?.setSymbol !== undefined) throw initial.errors.setSymbol;
       state.symbol = symbol;

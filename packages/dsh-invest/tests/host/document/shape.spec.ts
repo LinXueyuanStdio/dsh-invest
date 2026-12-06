@@ -59,10 +59,9 @@ function populated(): Record<string, unknown> {
 
 describe('默认文档', () => {
   test('形状自洽:binance:spot:BTC/USDT / 60 / view 0-0 / 空数组 / revision 0', () => {
-    expect(DEFAULT_CHART_DOCUMENT.schemaVersion).toBe(1);
+    expect(DEFAULT_CHART_DOCUMENT.schemaVersion).toBe(2);
     expect(DEFAULT_CHART_DOCUMENT.revision).toBe(0);
     expect(DEFAULT_CHART_DOCUMENT.instrument).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
-    expect(DEFAULT_CHART_DOCUMENT.symbol).toBe('binance:BTC/USDT');
     expect(DEFAULT_CHART_DOCUMENT.timeframe).toBe('60');
     expect(DEFAULT_CHART_DOCUMENT.view).toEqual({ from: 0, to: 0 });
     expect(DEFAULT_CHART_DOCUMENT.studies).toEqual([]);
@@ -160,8 +159,8 @@ describe('版本', () => {
     expect(result.message).toContain('99');
   });
 
-  test('版本 2 也是 not-implemented(不是"差不多能用")', () => {
-    expect(parseDocument(valid({ schemaVersion: 2 }))).toMatchObject({
+  test('版本 3 是 not-implemented(不是"差不多能用")', () => {
+    expect(parseDocument(valid({ schemaVersion: 3 }))).toMatchObject({
       ok: false,
       code: 'not-implemented',
     });
@@ -194,12 +193,13 @@ describe('输入不是对象', () => {
   });
 });
 
-describe('派生 symbol', () => {
-  test('文件里的 symbol 与 instrument 不一致时，按 instrument 重算', () => {
-    const result = parseDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:ETHUSDT' });
+describe('v1 → v2', () => {
+  test('v1 文件里的派生 symbol 被丢掉，其余字段保留', () => {
+    const result = parseDocument({ ...DEFAULT_CHART_DOCUMENT, schemaVersion: 1, symbol: 'BINANCE:ETHUSDT' });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.doc.symbol).toBe('binance:BTC/USDT');
+    expect(result.doc.schemaVersion).toBe(2);
+    expect(result.doc).not.toHaveProperty('symbol');
     expect(result.doc.instrument).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
   });
 
@@ -219,10 +219,8 @@ describe('派生 symbol', () => {
   });
 
   test('只给 instrument 也能读', () => {
-    const doc: Record<string, unknown> = { ...DEFAULT_CHART_DOCUMENT };
-    delete doc.symbol;
-    const result = parseDocument(doc);
-    expect(result.ok && result.doc.symbol).toBe('binance:BTC/USDT');
+    const result = parseDocument({ ...DEFAULT_CHART_DOCUMENT });
+    expect(result.ok && result.doc.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
   });
 });
 

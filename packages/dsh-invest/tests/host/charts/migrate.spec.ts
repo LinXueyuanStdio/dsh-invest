@@ -1,5 +1,5 @@
 /**
- * 一次性迁移脚本：旧 `chart.json` 补结构化 `instrument`。
+ * 一次性迁移脚本：旧 `chart.json` 补结构化 `instrument`，并升到 schema 2。
  *
  * 这条用例跑**真进程**：脚本是用户在新版本启动前手动执行的，它自己的参数解析、
  * 幂等与备份行为不能只靠读代码相信。
@@ -48,14 +48,15 @@ async function seed(slug: string, document: unknown): Promise<string> {
 }
 
 describe('migrate-chart-instrument', () => {
-  test('补 instrument、把 symbol 归一成派生串，并留一份备份；第二次跑跳过', async () => {
+  test('补 instrument、升到 schema 2 并丢掉 symbol，留一份备份；第二次跑跳过', async () => {
     const file = await seed('000002', LEGACY);
     const first = await run(process.execPath, [SCRIPT, root!], { encoding: 'utf8' });
     expect(first.stdout).toContain('迁移 1，跳过 0');
 
     const migrated = JSON.parse(await readFile(file, 'utf8'));
+    expect(migrated.schemaVersion).toBe(2);
     expect(migrated.instrument).toEqual({ venue: 'tencent', market: 'stock', ticker: '000002' });
-    expect(migrated.symbol).toBe('tencent:000002');
+    expect(migrated).not.toHaveProperty('symbol');
     // 布局字段原样保留。
     expect(migrated.timeframe).toBe('D');
     expect(JSON.parse(await readFile(`${file}.pre-instrument.bak`, 'utf8'))).toEqual(LEGACY);

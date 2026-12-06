@@ -287,8 +287,8 @@ describe('apply 的接线', () => {
       const onDisk = JSON.parse(await readFile(
         join(workspace, '.dsh', 'invest', 'charts', 'binance-btc-usdt-60', 'chart.json'),
         'utf8',
-      )) as { schemaVersion: number; symbol: string; revision: number };
-      expect(onDisk).toMatchObject({ schemaVersion: 1, symbol: DEFAULT_CHART_DOCUMENT.symbol });
+      )) as { schemaVersion: number; revision: number };
+      expect(onDisk).toMatchObject({ schemaVersion: 2 });
       expect(onDisk.revision).toBeGreaterThanOrEqual(1);
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;

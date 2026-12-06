@@ -13,12 +13,12 @@ vi.mock('../../src/client/components/instrument-detail-chart.tsx', async () => {
     InstrumentDetailChart: (props: {
       symbol: string;
       onPort?: (port: unknown) => void;
-      onSymbolChange?: (symbol: string) => Promise<void>;
+      onSymbolChange?: (instrument: { venue: string; ticker: string; market?: string }) => Promise<void>;
     }) => {
       props.onPort?.({ fake: true });
       return h('div', null,
         h('div', { 'data-testid': 'fake-chart' }, props.symbol),
-        h('button', { 'data-testid': 'fake-change', onClick: () => { void props.onSymbolChange?.('ETHUSDT'); } }, 'change'),
+        h('button', { 'data-testid': 'fake-change', onClick: () => { void props.onSymbolChange?.({ venue: 'binance', market: 'spot', ticker: 'ETHUSDT' }); } }, 'change'),
       );
     },
   };
@@ -289,14 +289,11 @@ describe('DockLayout', () => {
 });
 
 describe('CoreChart', () => {
-  test('换 ticker 时只沿用目标已有的结构，不再从 instrumentId 拆 venue', () => {
-    expect(nextSymbolFor({
-      instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
-    }, 'ETHUSDT')).toEqual({ instrumentId: 'ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
-    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT', ticker: 'BTCUSDT' }, 'BINANCE:spot:ETHUSDT'))
+  test('换标的后交回结构化目标，不经过字符串', () => {
+    expect(nextSymbolFor({ venue: 'binance', market: 'spot', ticker: 'ETHUSDT' }))
       .toEqual({ instrumentId: 'ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
-    expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT', ticker: 'BTCUSDT' }, 'ETHUSDT'))
-      .toEqual({ instrumentId: 'ETHUSDT', ticker: 'ETHUSDT' });
+    expect(nextSymbolFor({ venue: 'coinbase', ticker: 'BTC-USD' }))
+      .toEqual({ instrumentId: 'BTC-USD', venue: 'coinbase', ticker: 'BTC-USD' });
   });
 
   test('图换标的时把结构交给 openSymbol', () => {

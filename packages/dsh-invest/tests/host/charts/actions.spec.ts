@@ -12,7 +12,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { instrumentOfActionSymbol, registerChartDocumentActions } from '../../../src/host/charts/actions.ts';
+import { registerChartDocumentActions } from '../../../src/host/charts/actions.ts';
 import { createDocumentStore, type DocumentStore } from '../../../src/host/document/index.ts';
 import { createChartsStore } from '../../../src/host/charts/store.ts';
 import { FeedError, type FeedQuery, type HostFeed } from '../../../src/host/feed/index.ts';
@@ -163,7 +163,7 @@ describe('chart.list / chart.get_state', () => {
       revision: 0,
       source: 'default',
       sourceKind: 'host',
-      document: { symbol: DEFAULT_CHART_DOCUMENT.symbol },
+      document: { instrument: DEFAULT_CHART_DOCUMENT.instrument },
     });
   });
 
@@ -180,17 +180,16 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     const before = await store.load();
     if (!before.ok) throw new Error('初始文档读不出来');
 
-    await expect(run('chart.set_symbol', { symbol: 'TENCENT:600519' }))
-      .resolves.toMatchObject({ chart: 'main', symbol: 'tencent:600519', instrument: { venue: 'tencent', ticker: '600519' } });
+    await expect(run('chart.set_symbol', { venue: 'tencent', ticker: '600519' }))
+      .resolves.toMatchObject({ chart: 'main', instrument: { venue: 'tencent', ticker: '600519' } });
 
     const after = await store.load();
     if (!after.ok) throw new Error('提交后文档读不出来');
-    expect(after.doc.symbol).toBe('tencent:600519');
     expect(after.doc.instrument).toEqual({ venue: 'tencent', ticker: '600519' });
     expect(after.doc.revision).toBe(before.doc.revision + 1);
 
-    const written = JSON.parse(await readFile(file, 'utf8')) as { symbol: string };
-    expect(written.symbol).toBe('tencent:600519');
+    const written = JSON.parse(await readFile(file, 'utf8')) as { symbol?: string };
+    expect(written).not.toHaveProperty('symbol');
   });
 
   it('换周期:只改 timeframe,不动标的', async () => {
@@ -199,17 +198,17 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     const after = await store.load();
     if (!after.ok) throw new Error('提交后文档读不出来');
     expect(after.doc.timeframe).toBe('D');
-    expect(after.doc.symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    expect(after.doc.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
   });
 
   it('标的写法不认识 → bad-args,文档一个字节不动', async () => {
     const { run, failureOf } = harness();
-    const failure = await failureOf(run('chart.set_symbol', { symbol: 'BTCUSDT' }));
+    const failure = await failureOf(run('chart.set_symbol', { ticker: 'BTCUSDT' }));
     expect(failure.code).toBe('bad-args');
-    expect(failure.message).toContain('VENUE[:MARKET]:TICKER');
+    expect(failure.message).toContain('venue');
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
-    expect(after.doc.symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    expect(after.doc.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
     // 一次都没提交:revision 不动(load 会把默认文档落盘,所以看 revision 而不是文件是否存在)。
     const written = JSON.parse(await readFile(file, 'utf8')) as { revision: number };
     expect(written.revision).toBe(0);
@@ -217,7 +216,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
 
   it('不存在的图 → bad-args,并列出可用的 slug', async () => {
     const { run, failureOf } = harness();
-    const failure = await failureOf(run('chart.set_symbol', { chart: 'nope', symbol: 'BINANCE:ETHUSDT' }));
+    const failure = await failureOf(run('chart.set_symbol', { chart: 'nope', venue: 'binance', ticker: 'ETHUSDT' }));
     expect(failure.code).toBe('bad-args');
     expect(failure.message).toContain('nope');
     expect(failure.message).toContain('main');
@@ -258,13 +257,13 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
       },
     };
     const { run } = harness({ store: racing });
-    await expect(run('chart.set_symbol', { symbol: 'BINANCE:ETHUSDT' }))
-      .resolves.toMatchObject({ symbol: 'binance:ETHUSDT', instrument: { venue: 'binance', ticker: 'ETHUSDT' } });
+    await expect(run('chart.set_symbol', { venue: 'binance', ticker: 'ETHUSDT' }))
+      .resolves.toMatchObject({ instrument: { venue: 'binance', ticker: 'ETHUSDT' } });
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     // 两次写都在:另一个窗口的周期与本次的标的没有互相覆盖。
     expect(after.doc.timeframe).toBe('D');
-    expect(after.doc.symbol).toBe('binance:ETHUSDT');
+    expect(after.doc.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
   });
 });
 
@@ -275,7 +274,7 @@ describe('chart.run_script', () => {
     const result = await run('chart.run_script', { source: 'plot(ta.ema(close, 20))', last: 5 });
     expect(result).toMatchObject({
       chart: 'main',
-      symbol: DEFAULT_CHART_DOCUMENT.symbol,
+      instrument: DEFAULT_CHART_DOCUMENT.instrument,
       bars: 2,
       series: [{ title: 'EMA', tail: [1, 2] }],
     });
@@ -440,8 +439,8 @@ describe('画线动作', () => {
   it('chart.bars 返回最近 N 根;缺省 200,越界拒绝', async () => {
     const feed = fakeFeed();
     const { run, failureOf } = harness({ feed });
-    const result = await run('chart.bars') as { bars: unknown[]; count: number; symbol: string };
-    expect(result).toMatchObject({ chart: 'main', count: 2, symbol: DEFAULT_CHART_DOCUMENT.symbol });
+    const result = await run('chart.bars') as { bars: unknown[]; count: number; instrument: unknown };
+    expect(result).toMatchObject({ chart: 'main', count: 2, instrument: DEFAULT_CHART_DOCUMENT.instrument });
     expect(result.bars).toHaveLength(2);
     expect(feed.calls[0]).toMatchObject({ limit: 200 });
 
@@ -561,34 +560,15 @@ describe('后台执行不需要页面', () => {
 
     const result = await invoke(
       broker,
-      { name: 'chart.set_symbol', args: { symbol: 'BINANCE:ETHUSDT' } },
+      { name: 'chart.set_symbol', args: { venue: 'binance', ticker: 'ETHUSDT' } },
       { sessionId: 'session-a' },
     );
     expect(result.ok).toBe(true);
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
-    expect(after.doc.symbol).toBe('binance:ETHUSDT');
+    expect(after.doc.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
   });
 });
-
-describe('instrumentOfActionSymbol', () => {
-  it('拆出 venue、市场段与 ticker，保留 venue 里的点', () => {
-    expect(instrumentOfActionSymbol('BINANCE:spot:BTC/USDT'))
-      .toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
-    expect(instrumentOfActionSymbol('binance:btcusdt')).toEqual({ venue: 'binance', ticker: 'btcusdt' });
-    expect(instrumentOfActionSymbol('ccxt.coinbase:BTC/USDT')).toEqual({ venue: 'ccxt.coinbase', ticker: 'BTC/USDT' });
-    // 交易对自带的冒号不是市场段。
-    expect(instrumentOfActionSymbol('ccxt.bybit:BTC/USDT:USDT'))
-      .toEqual({ venue: 'ccxt.bybit', ticker: 'BTC/USDT:USDT' });
-  });
-
-  it('没有冒号/空段都拒绝', () => {
-    expect(instrumentOfActionSymbol('BTCUSDT')).toBeUndefined();
-    expect(instrumentOfActionSymbol(':BTCUSDT')).toBeUndefined();
-    expect(instrumentOfActionSymbol('BINANCE:')).toBeUndefined();
-  });
-});
-
 
 describe('图表动作按调用方 agent session 解析当前图', () => {
   it('chart.list / chart.get_state 省略 chart 时用本会话的 active', async () => {

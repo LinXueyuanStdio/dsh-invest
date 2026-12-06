@@ -1629,7 +1629,7 @@ describe('documents 客户端', () => {
     const tracker = trackedFetch(async (input) => (input.startsWith('/dsh-invest/bootstrap')
       ? response(200, {
         charts: {
-          charts: [{ slug: 'main', name: 'Main', symbol: DEFAULT_CHART_DOCUMENT.symbol }],
+          charts: [{ slug: 'main', name: 'Main', instrument: DEFAULT_CHART_DOCUMENT.instrument }],
           open: ['main'],
           active: 'main',
         },

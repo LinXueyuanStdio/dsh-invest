@@ -13,6 +13,7 @@
 
 import { Upload } from 'lucide-react';
 import { useState, type ReactElement } from 'react';
+import { velaSymbolOf } from '../../shared/invest/identity.ts';
 import type { ChartDocument, ChartOrigin } from '../../shared/document.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
@@ -85,7 +86,15 @@ export function ImportChartDialog(props: ImportChartDialogProps): ReactElement {
       return;
     }
     const record = recordOf(parsed);
-    if (record === null || record?.schemaVersion !== 1 || !Array.isArray(record.studies) || !Array.isArray(record.drawings)) {
+    if (record === undefined) {
+      setError(t('chartTabs.importBadJson'));
+      return;
+    }
+    if (
+      (record['schemaVersion'] !== 1 && record['schemaVersion'] !== 2)
+      || !Array.isArray(record['studies'])
+      || !Array.isArray(record['drawings'])
+    ) {
       setError(t('chartTabs.importBadJson'));
       return;
     }
@@ -155,7 +164,7 @@ export function ImportChartDialog(props: ImportChartDialogProps): ReactElement {
         <>
           <dl className="dsh-invest-charts-import-summary">
             <div><dt>{t('chartTabs.importName')}</dt><dd>{pending.document.name ?? pending.document.instrument.name ?? pending.document.instrument.ticker}</dd></div>
-            <div><dt>{t('chartTabs.importMarket')}</dt><dd>{pending.document.symbol} · {pending.document.timeframe}</dd></div>
+            <div><dt>{t('chartTabs.importMarket')}</dt><dd>{velaSymbolOf(pending.document.instrument)} · {pending.document.timeframe}</dd></div>
             <div><dt>{t('chartTabs.importScripts')}</dt><dd>{pending.scripts}</dd></div>
             <div><dt>{t('chartTabs.importDrawings')}</dt><dd>{pending.drawings}</dd></div>
             <div><dt>{t('chartTabs.importFrom')}</dt><dd>{pending.upstream?.author ?? pending.upstream?.sourceName ?? pending.fileName}</dd></div>

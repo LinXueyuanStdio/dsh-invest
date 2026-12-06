@@ -43,7 +43,7 @@ import { setRequestWorkspace } from '../../../src/client/session.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Drawing, type Study } from '../../../src/shared/document.ts';
 import { parseInstrumentRef, velaSymbolOf } from '../../../src/shared/invest/identity.ts';
 
-/** 测试里的文档按 `VENUE[:MARKET]:TICKER` 造：`instrument` 与派生 `symbol` 一起给。 */
+/** 测试里的文档按 `VENUE[:MARKET]:TICKER` 造结构化 `instrument`。 */
 function documentWith(symbol: string, overrides: Partial<ChartDocument> = {}): ChartDocument {
   const parts = parseInstrumentRef(symbol);
   if (parts === undefined) throw new Error(`测试标的写法不对:${symbol}`);
@@ -55,7 +55,6 @@ function documentWith(symbol: string, overrides: Partial<ChartDocument> = {}): C
   const doc: ChartDocument = {
     ...DEFAULT_CHART_DOCUMENT,
     instrument,
-    symbol: velaSymbolOf(instrument),
     ...overrides,
   };
   // 测试文档模拟已迁移的 chart.json：每个 workspace cell 都带结构化 map。
@@ -551,7 +550,7 @@ describe('文档来源与降级', () => {
     expect(document.body.textContent).not.toContain(DICT_ZH['chart.document.degraded']);
     // 仍然有画布:文档坏了不该把整页压成空白。
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
-    expect(controller().options['symbol']).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    expect(controller().options['symbol']).toBe('binance:BTC/USDT');
     // 降级用的是临时默认文档，不铺默认指标：那份图还没有真实落盘位置。
     expect(controller().calls.addStudy).toHaveLength(0);
     view.unmount();
@@ -609,7 +608,7 @@ describe('文档来源与降级', () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [binance]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(controller().options['symbol']).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    expect(controller().options['symbol']).toBe('binance:BTC/USDT');
     view.unmount();
   });
 
@@ -620,7 +619,7 @@ describe('文档来源与降级', () => {
     }]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(controller().options['symbol']).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    expect(controller().options['symbol']).toBe('binance:BTC/USDT');
     view.unmount();
   });
 
@@ -841,17 +840,6 @@ describe('第一行的状态与引导', () => {
     view.unmount();
   });
 
-  it('结构化改造前的旧文档（没有 instrument）不把页面钉在加载中', async () => {
-    const legacy = { ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:spot:BTC/USDT' } as ChartDocument;
-    delete (legacy as Record<string, unknown>)['instrument'];
-    mountTestShell([okDocument(legacy, 'file')]);
-    const view = mount(createElement(ChartPage, { slug: 'legacy', t }));
-    await settle();
-    expect(fake.created).toHaveLength(1);
-    expect(controller().options['symbol']).toBe('binance:BTC/USDT');
-    view.unmount();
-  });
-
   it('ready 时不显示状态文案,也不显示引导按钮', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
@@ -871,7 +859,7 @@ describe('恢复 workspace:文档里的市场优先', () => {
     return lastController().options['workspaceStorage'] as { get(): Promise<string | null> };
   }
 
-  it('文档的 symbol/timeframe 盖到活动 cell 上,非活动 cell 保持原样', async () => {
+  it('文档的 instrument/timeframe 盖到活动 cell 上,非活动 cell 保持原样', async () => {
     /*
      * Vela 恢复持久化状态时会用它自己那份市场覆盖构造参数;而宿主侧动作(后台会话)
      * 只改 chart.json 顶层。不盖回去的话,用户打开看到的是旧标的,页面还会把旧标的
@@ -1091,7 +1079,7 @@ describe('display 动作:后台做完,前端跟上', () => {
     await deliverDisplay('account.create');
 
     expect(controller().calls.addStudy).toHaveLength(before);
-    expect(controller().getState().symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    expect(controller().getState().symbol).toBe('binance:BTC/USDT');
     expect(server.fetchCalls).toBe(reads);
     view.unmount();
   });
@@ -1853,7 +1841,7 @@ describe('旧文档身份', () => {
 
     expect(lastController().getState().symbol).toBe('tencent:000021');
     const patches = server.writes.map((body) => body['patch'] as Record<string, unknown> | undefined);
-    expect(patches.some((patch) => patch?.['symbol'] === 'tencent:000021')).toBe(true);
+    expect(patches.some((patch) => JSON.stringify(patch?.['instrument']) === JSON.stringify({ venue: 'tencent', ticker: '000021' }))).toBe(true);
     view.unmount();
   });
 });

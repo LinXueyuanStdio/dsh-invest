@@ -16,7 +16,6 @@
  * @module dsh-invest/host/document/shape
  */
 
-import { velaSymbolOf } from '../../shared/invest/identity.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
 import type {
   ChartDocument,
@@ -360,7 +359,7 @@ export function parseDocument(raw: unknown): DocumentParseResult {
   if (typeof version !== 'number' || !Number.isFinite(version)) {
     return { ok: false, code: 'malformed-source', message: 'schemaVersion 缺失或不是数字' };
   }
-  if (version !== 1) {
+  if (version !== 1 && version !== 2) {
     return { ok: false, code: 'not-implemented', message: `不认识的 schemaVersion:${version}` };
   }
   const revision = countNumber(raw.revision, 'revision');
@@ -390,16 +389,20 @@ export function parseDocument(raw: unknown): DocumentParseResult {
     if (!parsed.ok) return { ok: false, code: 'malformed-source', message: parsed.message };
     origin = parsed.value;
   }
+  /*
+   * v1 文件多一个派生的 `symbol`；读入时丢掉，下一次提交就写成 v2。
+   * 其余未知字段仍然透传（文件头那条约定）。
+   */
+  const passthrough = { ...raw };
+  delete passthrough['symbol'];
   return {
     ok: true,
     doc: {
       // 先摊开未知字段,再用已验字段覆盖:顺序反过来会让未知字段盖掉校验结果。
-      ...raw,
-      schemaVersion: 1,
+      ...passthrough,
+      schemaVersion: 2,
       revision: revision.value,
       instrument: instrument.value,
-      // `symbol` 是派生串：文件里写不对也不影响身份，一律按 instrument 重算。
-      symbol: velaSymbolOf(instrument.value),
       ...(workspaceInstruments === undefined ? {} : { workspaceInstruments }),
       timeframe: timeframe.value,
       view: view.value,

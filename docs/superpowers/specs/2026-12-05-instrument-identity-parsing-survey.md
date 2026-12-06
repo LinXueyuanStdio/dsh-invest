@@ -859,3 +859,16 @@ membership。
    `resolveInstrument` / `resolveHistory` / `resolveHistoryCandidates`，保留
    `resolveHistoryRef` / `resolveHistoryRefCandidates` / `resolveQuoteRef`；
    `instrumentQueryOf` 不再读 `instrument` 查询参数。
+
+### Vela 与 chart.json 的结构化迁移（2026-12-07）
+
+1. **`chart.json` schema 升到 2**：`ChartDocument` 只保留 `instrument`，删掉派生
+   `symbol`；`ChartSummary` 不再带 `symbol`。读入仍接受 schema 1（丢掉 `symbol`、
+   升为 2），未知版本才 `not-implemented`。`scripts/migrate-chart-instrument.mjs`
+   同时处理 schema 0（没有 `instrument`）与 schema 1（有 `symbol`），输出 schema 2。
+2. **控制器与动作只收结构**：`ChartController.setSymbol(instrument)`，
+   `chart.set_symbol` / `detail.chart.set_symbol` 的入参改成
+   `venue` + `ticker` + 可选 `market`；Vela 串只在 `cell.setSymbol` 与 workspace
+   状态里出现。
+3. **展示标签集中到一处**：列表/标签条用 `chartLabelOf` 从 `instrument` 生成
+   `venue:ticker`，不再读摘要里的 `symbol`。

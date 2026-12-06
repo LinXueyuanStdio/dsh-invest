@@ -9,6 +9,7 @@
  */
 
 import type { ComponentType, ReactNode } from 'react';
+import type { ChartInstrument } from '../../shared/document.ts';
 import type { AssetClass } from '../../shared/market/ids.ts';
 import type { MarketFamily } from '../../shared/invest/identity.ts';
 import type { DetailSection } from '../../shared/detail.ts';
@@ -166,7 +167,7 @@ export interface DetailChartPort {
   screenshot(): string | null;
   getTimeframe(): string | undefined;
   setTimeframe(timeframe: string): Promise<void>;
-  setSymbol?(symbol: string): Promise<void>;
+  setSymbol?(instrument: ChartInstrument): Promise<void>;
   resize(): void;
   /** 隐藏时退订形成中的 bar；显示时重订。**不要**在这里调 setMarket。 */
   setPaused(paused: boolean): void;

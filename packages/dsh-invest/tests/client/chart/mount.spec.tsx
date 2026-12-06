@@ -924,7 +924,7 @@ describe('getState', () => {
 describe('市场操作', () => {
   it('换标的/周期作用在单元上', async () => {
     const { controller } = mounted();
-    await controller.setSymbol('COINBASE:BTC-USD');
+    await controller.setSymbol({ venue: 'COINBASE', ticker: 'BTC-USD' });
     await controller.setTimeframe('D');
     expect(workspace().cellObject.symbol).toBe('COINBASE:BTC-USD');
     expect(workspace().cellObject.timeframe).toBe('D');
@@ -1184,10 +1184,10 @@ describe('市场变更', () => {
     });
     controller.mount(el);
 
-    await controller.setSymbol('COINBASE:BTC-USD', { venue: 'coinbase', ticker: 'BTC-USD' });
+    await controller.setSymbol({ venue: 'coinbase', ticker: 'BTC-USD' });
     expect(workspace().cellObject.symbol).toBe('coinbase:BTC-USD');
 
-    await controller.setSymbol('COINBASE:BTC-USD', {
+    await controller.setSymbol({
       venue: 'coinbase',
       market: 'spot',
       ticker: 'BTC-USD',

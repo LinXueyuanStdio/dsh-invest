@@ -65,7 +65,7 @@ describe('list', () => {
   test('读不出来的图仍然出现，并带 broken 原因', async () => {
     const store = createChartsStore({ root: dir });
     await store.list();
-    await writeChart('bad', JSON.stringify({ schemaVersion: 2 }));
+    await writeChart('bad', JSON.stringify({ schemaVersion: 3 }));
     const list = await store.list();
     const bad = list.charts.find((chart) => chart.slug === 'bad');
     expect(bad).toBeDefined();
@@ -88,7 +88,7 @@ describe('list', () => {
   test('损坏但读得下来的图 → broken(malformed-source)，而不是冒充默认图', async () => {
     const store = createChartsStore({ root: dir });
     await store.list();
-    // 形状不对（缺 symbol/timeframe/studies…）：load 会降级成默认文档，source=default。
+    // 形状不对（缺 instrument/timeframe/studies…）：load 会降级成默认文档，source=default。
     await writeChart('mangled', JSON.stringify({ schemaVersion: 1, revision: 3 }));
     const list = await store.list();
     const mangled = list.charts.find((chart) => chart.slug === 'mangled');
@@ -102,7 +102,7 @@ describe('list', () => {
     await mkdir(join(chartsRoot(dir), 'empty'), { recursive: true });
     const list = await store.list();
     const empty = list.charts.find((chart) => chart.slug === 'empty');
-    expect(empty).toMatchObject({ slug: 'empty', source: 'default', symbol: DEFAULT_CHART_DOCUMENT.symbol });
+    expect(empty).toMatchObject({ slug: 'empty', source: 'default', instrument: DEFAULT_CHART_DOCUMENT.instrument });
   });
 
   test('排序：open 顺序在前，其余按 updatedAt 倒序', async () => {
@@ -221,7 +221,6 @@ describe('create', () => {
     if (!document.ok) throw new Error(document.message);
     await (await store.open(first.slug))!.commit({
       instrument: { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', name: '以太坊' },
-      symbol: 'binance:ETH/USDT',
     }, document.doc.revision);
     const list = await store.list();
     expect(list.charts.find((chart) => chart.slug === first.slug)?.name).toBe('以太坊');
@@ -235,7 +234,6 @@ describe('create', () => {
     if (!document.ok) throw new Error(document.message);
     await (await store.open(first.slug))!.commit({
       instrument: { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', name: '以太坊' },
-      symbol: 'binance:ETH/USDT',
     }, document.doc.revision);
     const list = await store.list();
     expect(list.charts.find((chart) => chart.slug === first.slug)?.name).toBe('我的图');
@@ -248,7 +246,6 @@ describe('create', () => {
     if (!document.ok) throw new Error(document.message);
     await (await store.open(slug))!.commit({
       instrument: { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', name: '以太坊' },
-      symbol: 'binance:ETH/USDT',
     }, document.doc.revision);
     const list = await store.list();
     expect(list.charts.find((chart) => chart.slug === slug)?.name).toBe('Agent 命名');
@@ -284,7 +281,7 @@ describe('create', () => {
     await store.list();
     const root = chartsRoot(dir);
     const before = (await readdir(root)).sort();
-    await expect(store.create({ document: { schemaVersion: 2 } as never }))
+    await expect(store.create({ document: { schemaVersion: 3 } as never }))
       .rejects.toMatchObject({ code: 'not-implemented' });
     expect((await readdir(root)).sort()).toEqual(before);
   });
@@ -470,14 +467,13 @@ describe('replace（整份替换，更新用）', () => {
       ...DEFAULT_CHART_DOCUMENT,
       name: 'Replaced',
       instrument: { venue: 'binance', ticker: 'ETHUSDT' },
-      symbol: 'binance:ETHUSDT',
       studies: [],
     }, before.doc.revision);
 
     expect(result).toMatchObject({ ok: true, revision: before.doc.revision + 1 });
     const after = await (await store.open(slug))!.load();
     expect(after.ok && after.doc.name).toBe('Replaced');
-    expect(after.ok && after.doc.symbol).toBe('binance:ETHUSDT');
+    expect(after.ok && after.doc.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
 
     const trash = await readdir(join(chartsRoot(dir), '.trash'));
     expect(trash.some((name) => name.startsWith(`${slug}-`))).toBe(true);

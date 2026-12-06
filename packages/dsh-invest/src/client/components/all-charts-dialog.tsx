@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { Menu, Modal, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import type { ChartCapabilities, ChartSummary } from '../../shared/charts.ts';
+import { chartLabelOf, type ChartCapabilities, type ChartSummary } from '../../shared/charts.ts';
 import type { ChartDocument } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { LocaleId } from '../../shared/locale.ts';
@@ -378,7 +378,7 @@ export function AllChartsDialog(props: AllChartsDialogProps): ReactElement {
             {Array.from({ length: panes }, (_value, index) => (
               <span className="dsh-invest-layouts-pane" key={index}>
                 <span className="dsh-invest-layouts-pane-index">{index + 1}</span>
-                <span className="dsh-invest-layouts-pane-symbol">{current.symbol}</span>
+                <span className="dsh-invest-layouts-pane-symbol">{chartLabelOf(current)}</span>
                 <span className="dsh-invest-layouts-pane-timeframe">{current.timeframe}</span>
               </span>
             ))}
