@@ -179,6 +179,8 @@ export async function startTokenPlan() {
   const now = Math.floor(Date.now() / 1000);
   /** 用余额续期的次数；每次把套餐结束时间往后推 `RENEW_DAYS`。 */
   let renewed = 0;
+  /** 站点是否要求人机验证；e2e 用控制端点切换，验证登录弹窗的降级状态。 */
+  let turnstileCheck = false;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://token-plan.test');
     const method = (request.method ?? 'GET').toUpperCase();
@@ -242,6 +244,13 @@ export async function startTokenPlan() {
       return;
     }
 
+    if (method === 'POST' && url.pathname === '/__mock/turnstile') {
+      const body = await readBody(request);
+      turnstileCheck = body.enabled === true;
+      json(response, 200, { ok: true, enabled: turnstileCheck });
+      return;
+    }
+
     if (method === 'GET' && url.pathname === '/api/status') {
       json(response, 200, {
         success: true,
@@ -255,7 +264,7 @@ export async function startTokenPlan() {
           password_login_enabled: true,
           password_register_enabled: true,
           password_login_encryption_enabled: false,
-          turnstile_check: false,
+          turnstile_check: turnstileCheck,
           email_verification: false,
           github_oauth: false,
         },

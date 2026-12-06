@@ -73,14 +73,15 @@ export interface AiAccount {
 }
 
 /** 空状态。 */
-function anonymous(baseUrl: string, credentials: 'host' | 'memory'): AiStatus {
+function anonymous(baseUrl: string, credentials: 'host' | 'memory', info?: SiteInfo): AiStatus {
   const siteUrl = baseUrl === '' ? DEFAULT_BASE_URL : baseUrl;
   return {
     loggedIn: false,
     credentials,
     models: { count: 0 },
     key: { configured: false },
-    oauth: [],
+    oauth: info?.oauthProviders ?? [],
+    ...(info?.turnstile === true ? { turnstile: true } : {}),
     endpoints: {
       baseUrl: siteUrl,
       siteUrl,
@@ -221,10 +222,13 @@ export function createAiAccount(options: {
     return run;
   };
 
-  /** 确保站点公开状态;失败返回 undefined,不阻断登录尝试。 */
-  const ensureSite = async (): Promise<SiteInfo | undefined> => {
-    if (site !== undefined) return site;
-    const result = await upstream.site();
+  /**
+   * 确保站点公开状态;失败返回 undefined,不阻断登录尝试。
+   * `force` 只给手动刷新用:登录方式、OAuth、Turnstile 这些站点开关可以在线改。
+   */
+  const ensureSite = async (force = false): Promise<SiteInfo | undefined> => {
+    if (!force && site !== undefined) return site;
+    const result = await upstream.site(force);
     if (!result.ok) return undefined;
     site = result.value;
     return site;
@@ -243,9 +247,9 @@ export function createAiAccount(options: {
 
   /** 拉一次状态。 */
   const loadStatus = async (refresh: boolean): Promise<AiStatus> => {
-    const info = await ensureSite();
+    const info = await ensureSite(refresh);
     if (session.get().refreshToken === undefined && session.get().accessToken === undefined) {
-      return { ...anonymous(options.config().baseUrl, session.mode()), oauth: info?.oauthProviders ?? [] };
+      return anonymous(options.config().baseUrl, session.mode(), info);
     }
     if (!refresh && status.loggedIn && Date.now() - statusAt < STATUS_TTL_MS) return status;
     const [self, subscription] = await Promise.all([upstream.self(), upstream.subscriptions()]);
@@ -253,8 +257,7 @@ export function createAiAccount(options: {
       if (self.code === 'auth') {
         await session.clear();
         return {
-          ...anonymous(options.config().baseUrl, session.mode()),
-          oauth: info?.oauthProviders ?? [],
+          ...anonymous(options.config().baseUrl, session.mode(), info),
           endpoints: endpoints(),
           error: errorOf(self.code),
         };
@@ -289,6 +292,7 @@ export function createAiAccount(options: {
         ...(key === undefined || key.length < 4 ? {} : { last4: key.slice(-4) }),
       },
       oauth: info?.oauthProviders ?? [],
+      ...(info?.turnstile === true ? { turnstile: true } : {}),
       endpoints: endpoints(),
       ...(errorCode === undefined ? {} : { error: errorOf(errorCode) }),
     };
@@ -396,7 +400,7 @@ export function createAiAccount(options: {
       modelsAt = undefined;
       lastFailure = undefined;
       plansCache = undefined;
-      const next = anonymous(options.config().baseUrl, session.mode());
+      const next = anonymous(options.config().baseUrl, session.mode(), site);
       publish(next, true);
       return next;
     },

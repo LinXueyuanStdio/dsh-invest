@@ -242,4 +242,34 @@ test.describe('US-96 Token Plan 登录后余额与模型进宿主选择器', () 
       await page.screenshot({ path: testInfo.outputPath('token-plan-mobile-list-signed-in.png'), fullPage: true });
     });
   });
+
+  test('Turnstile: 弹窗不显示密码表单,改为网页登录与注册链接', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const base = process.env.DSH_E2E_TOKEN_PLAN_BASE_URL;
+    test.skip(base === undefined || base === '', '需要本地 token plan 替身');
+    const control = await fetch(`${base}/__mock/turnstile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(control.ok).toBe(true);
+
+    await ensureSignedOut(page);
+    const { stack } = await openTokenPlan(page);
+    await expect(stack).toContainText(/登录后可用模型|Sign in to use models/);
+    // 站点开关在线改:刷新一次会重新读 /api/status,不需要重启宿主。
+    await Promise.all([
+      page.waitForResponse((response) => response.url().includes('/dsh-invest-ai/refresh')),
+      stack.getByRole('button', { name: /^(Refresh|刷新)$/ }).click(),
+    ]);
+    await stack.getByTestId('token-plan-sign-in').click();
+    const dialog = page.getByRole('dialog', { name: /Token Plan/ });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(/human check|人机验证/i);
+    await expect(dialog.locator('#dsh-invest-ai-username')).toHaveCount(0);
+    await expect(dialog.getByTestId('token-plan-dialog-web-sign-in')).toHaveAttribute('href', /\/sign-in$/);
+    await expect(dialog.getByTestId('token-plan-dialog-web-register')).toHaveAttribute('href', /\/sign-up$/);
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: testInfo.outputPath('token-plan-turnstile.png'), fullPage: true });
+  });
 });

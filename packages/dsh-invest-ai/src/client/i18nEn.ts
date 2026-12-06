@@ -34,6 +34,8 @@ export const DICT_EN = {
   'login.lead': 'Sign in and your models appear in the composer’s model picker.',
   'login.close': 'Close',
   'login.dialog.login': 'Sign in to Token Plan',
+  'login.turnstile': 'This site requires a human check; password sign-in is unavailable here.',
+  'login.webSignIn': 'Sign in on the website',
   'login.or': 'or',
   'login.username': 'Username',
   'login.password': 'Password',

@@ -163,6 +163,24 @@ describe('Token Plan 页面', () => {
     store.dispose();
   });
 
+  it('站点要求人机验证:弹窗不显示密码表单,给网页登录与 OAuth', async () => {
+    const status = { ...anonymous(), turnstile: true, oauth: ['github'] };
+    const store = await storeOf(status);
+    const view = renderPage(store);
+    await flush();
+    await flush(() => { (view.query('[data-testid="token-plan-sign-in"]') as HTMLButtonElement).click(); });
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('human check');
+    expect(dialog?.querySelector('#dsh-invest-ai-username')).toBeNull();
+    expect(dialog?.querySelector('#dsh-invest-ai-password')).toBeNull();
+    const webSignIn = dialog?.querySelector('[data-testid="token-plan-dialog-web-sign-in"]') as HTMLAnchorElement | null;
+    expect(webSignIn?.getAttribute('href')).toBe('https://ai.dsh-invest.com/sign-in');
+    expect(dialog?.textContent).toContain('github');
+    view.unmount();
+    store.dispose();
+  });
+
   it('弹窗里填完用户名与密码后调用登录,成功后弹窗关闭', async () => {
     const status = loggedIn();
     const api = fakeApi(anonymous());
