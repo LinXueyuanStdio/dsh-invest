@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { PageHeader, loadSources, openSymbolPicker } from 'dsh-invest/client';
+import { NAMESPACE as CORE_NAMESPACE, PageHeader, loadSources, openSymbolPicker } from 'dsh-invest/client';
 import type { ScheduleRuleInput, ScheduleTaskView } from '../../shared/schedule.ts';
 import {
   EVENT_ALERT_HANDLER,
@@ -281,6 +281,8 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
+  // 核心 symbol picker 的字典在 `dsh-invest` 命名空间，不能用本插件的 t。
+  const coreT = boundTranslate(localeFace, CORE_NAMESPACE);
   const locale = localeIdOf(localeFace) === 'en' ? 'en' as const : 'zh' as const;
 
   const task = params.taskId === undefined
@@ -306,7 +308,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
 
   const pickSubject = useCallback((index: number, venue: string): void => {
     const current = draft?.subjects[index]?.ticker;
-    void openSymbolPicker({ venue, ...(current === undefined ? {} : { current }), t })
+    void openSymbolPicker({ venue, ...(current === undefined ? {} : { current }), t: coreT })
       .then((ticker) => {
         if (ticker === undefined) return;
         patch({
@@ -314,7 +316,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
         });
       })
       .catch(() => { /* 目录读不到时保持原值，用户仍可手填 */ });
-  }, [draft, patch, t]);
+  }, [draft, patch, coreT]);
 
   const save = useCallback((): void => {
     if (draft === undefined) return;
