@@ -164,6 +164,25 @@ function intentOf(
 export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGate {
   const now = options.now ?? Date.now;
   return async (item) => {
+    /*
+     * 账户级设置也跟随会话的风控规则：full-access 直接过，human-approval 仍然 ask。
+     * 票据里不允许再另写一套「账户设置永远免审」的旁路。
+     */
+    if (item.name === 'account.setMarginMode' || item.name === 'account.setPositionMode') {
+      const executorSessionId = options.sessionOfTarget(item.target);
+      if (executorSessionId === undefined) return { verdict: 'deny', reason: 'session-unresolved' };
+      const policy = limitsOf(options.headerOf(executorSessionId));
+      if (policy === undefined) return { verdict: 'deny', reason: 'risk-policy-missing' };
+      if (policy.mode !== 'human-approval') return { verdict: 'allow' };
+      return {
+        verdict: 'ask',
+        request: {
+          policy: 'human',
+          deadline: (options.now ?? Date.now)() + APPROVAL_TIMEOUT_MS,
+          summary: '账户设置前需要人工确认',
+        },
+      };
+    }
     if (item.name !== 'order.place') return { verdict: 'allow' };
     const executorSessionId = options.sessionOfTarget(item.target);
     if (executorSessionId === undefined) return { verdict: 'deny', reason: 'session-unresolved' };
