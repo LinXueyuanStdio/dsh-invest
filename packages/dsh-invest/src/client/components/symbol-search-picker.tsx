@@ -9,6 +9,7 @@
  */
 
 import { useMemo, type ReactElement } from 'react';
+import { instrumentKeyOf } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import {
   SymbolSearchPanel,
@@ -31,6 +32,13 @@ export interface SymbolSearchPickerRow {
   readonly marketType?: string;
 }
 
+/** 选中项的结构化身份：venue 与源侧 ticker 分开，市场可选。 */
+export interface SymbolSearchPick {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+}
+
 export interface SymbolSearchPickerQuery {
   readonly q: string;
   readonly venues: readonly string[];
@@ -51,11 +59,19 @@ export interface SymbolSearchPickerProps {
   readonly multiple: boolean;
   readonly search: (query: SymbolSearchPickerQuery) => Promise<SymbolSearchPickerPage>;
   readonly onCancel: () => void;
-  /** 交回裸 ticker；`selected` 的形态与之一致。 */
-  readonly onConfirm: (tickers: readonly string[]) => void;
+  /** 交回结构化标的；`selected` 仍按标的串预选。 */
+  readonly onConfirm: (picks: readonly SymbolSearchPick[]) => void;
   readonly confirmLabel?: string;
 }
 
+
+function pickOf(entry: SymbolSearchPickerRow): SymbolSearchPick {
+  return {
+    venue: entry.venue,
+    ticker: entry.ticker,
+    ...(entry.market === undefined ? {} : { market: entry.market }),
+  };
+}
 
 function rowOf(row: SymbolSearchPickerRow): SymbolCatalogRow {
   return {
@@ -118,11 +134,18 @@ export function SymbolSearchPicker(props: SymbolSearchPickerProps): ReactElement
       mode="dialog"
       selection={props.multiple ? 'multiple' : 'single'}
       initialSelected={props.selected}
-      onPick={(_instrument, entry) => { props.onConfirm([entry.ticker]); }}
+      onPick={(_instrument, entry) => { props.onConfirm([pickOf(entry)]); }}
       onConfirm={props.multiple
         ? (_instruments, entries) => {
-          const tickers = [...new Set(entries.map((entry) => entry.ticker))];
-          props.onConfirm(tickers);
+          const seen = new Set<string>();
+          const picks: SymbolSearchPick[] = [];
+          for (const entry of entries) {
+            const key = instrumentKeyOf(entry);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            picks.push(pickOf(entry));
+          }
+          props.onConfirm(picks);
         }
         : undefined}
       {...(props.confirmLabel === undefined ? {} : { confirmLabel: props.confirmLabel })}

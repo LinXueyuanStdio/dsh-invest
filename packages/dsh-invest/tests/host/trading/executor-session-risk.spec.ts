@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createExecutorRiskGate } from '../../../src/host/trading/executor-session-risk.ts';
 import type { ActionTarget, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import type { InboxItem } from 'dsh-invest-executor';
+import type { OrderInstrumentRef } from '../../../src/shared/trading/index.ts';
+
+const QQQ: OrderInstrumentRef = { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' };
 
 const TARGET: ActionTarget = {
   kind: 'executor',
@@ -11,7 +14,7 @@ const TARGET: ActionTarget = {
 
 const SESSION = 'r1';
 
-function header(mode: string, allowlist: string[], limits: Record<string, number> = {}): ExecutorSessionHeader {
+function header(mode: string, allowlist: readonly OrderInstrumentRef[], limits: Record<string, number> = {}): ExecutorSessionHeader {
   return {
     v: 3,
     kind: 'header',
@@ -30,7 +33,7 @@ function header(mode: string, allowlist: string[], limits: Record<string, number
       venue: 'binance',
       accountId: TARGET.kind === 'executor' ? TARGET.accountId : '',
       accountRef: 'paper:r1',
-      instruments: allowlist,
+      instruments: allowlist.map((instrument) => instrument.ticker),
       initialCash: 10000,
       leverage: 3,
     }],
@@ -84,25 +87,40 @@ const ORDER = { instrument: 'BINANCE:linear-usdt:QQQUSDT', side: 'buy', type: 'm
 
 describe('createExecutorRiskGate', () => {
   it('允许白名单内、名义在上限内的单', async () => {
-    await expect(gate(header('full-access', ['binance:QQQUSDT']))(item(ORDER)))
+    await expect(gate(header('full-access', [QQQ]))(item(ORDER)))
       .resolves.toEqual({ verdict: 'allow' });
   });
 
-  it('白名单可以只写 ticker，结构化身份由 header 的 venue 补齐', async () => {
-    await expect(gate(header('full-access', ['QQQUSDT']))(item(ORDER)))
+  it('白名单按 venue、market、ticker 三个字段比较', async () => {
+    await expect(gate(header('full-access', [{ venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' }]))(item(ORDER)))
       .resolves.toEqual({ verdict: 'allow' });
-    await expect(gate(header('full-access', ['linear-usdt:QQQUSDT']))(item(ORDER)))
+    await expect(gate(header('full-access', [{ venue: 'binance', market: 'spot', ticker: 'QQQUSDT' }]))(item(ORDER)))
+      .resolves.toMatchObject({ verdict: 'deny' });
+  });
+
+  it('市价单缺 referencePrice 时用同标的最后成交价做名义参考', async () => {
+    const noReference = { instrument: ORDER.instrument, side: 'sell', type: 'market', qty: 1 };
+    const fill = {
+      v: 2 as const, seq: 1, at: 900, type: 'order/filled',
+      data: {
+        instrumentRef: { venue: 'BINANCE', market: 'linear-usdt', ticker: 'QQQUSDT' },
+        side: 'buy', price: 600, filledQty: 1,
+      },
+    };
+    await expect(gate(header('full-access', ['BINANCE:linear-usdt:QQQUSDT']), [fill])(item(noReference)))
       .resolves.toEqual({ verdict: 'allow' });
+    const decision = await gate(header('full-access', ['BINANCE:linear-usdt:QQQUSDT']))(item(noReference));
+    expect(decision.verdict === 'deny' ? decision.reason : '').toBe('bad-args');
   });
 
   it('白名单外拒单', async () => {
-    const decision = await gate(header('full-access', ['BINANCE:linear-usdt:SPYUSDT']))(item(ORDER));
+    const decision = await gate(header('full-access', [{ venue: 'binance', market: 'linear-usdt', ticker: 'SPYUSDT' }]))(item(ORDER));
     expect(decision.verdict).toBe('deny');
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('symbol-not-allowed');
   });
 
   it('超过单笔名义上限拒单', async () => {
-    const decision = await gate(header('full-access', ['binance:QQQUSDT'], { maxOrderNotional: 100 }))(item(ORDER));
+    const decision = await gate(header('full-access', [QQQ], { maxOrderNotional: 100 }))(item(ORDER));
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('max-order-notional');
   });
 
@@ -114,8 +132,22 @@ describe('createExecutorRiskGate', () => {
   });
 
   it('human-approval 只回 ask', async () => {
-    const decision = await gate(header('human-approval', ['binance:QQQUSDT']))(item(ORDER));
+    const decision = await gate(header('human-approval', [QQQ]))(item(ORDER));
     expect(decision.verdict).toBe('ask');
+  });
+
+  it('旧的字符串白名单不会被当成不限制', async () => {
+    const legacy = {
+      ...header('full-access', []),
+      policies: {
+        risk: {
+          version: 1,
+          value: { mode: 'full-access', limits: { maxOrderNotional: 1000, symbolAllowlist: ['QQQUSDT'] } },
+        },
+      },
+    } as unknown as ExecutorSessionHeader;
+    const decision = await gate(legacy)(item(ORDER));
+    expect(decision.verdict === 'deny' ? decision.reason : '').toBe('risk-policy-missing');
   });
 
   it('没有冻结的 limits 时 fail closed', async () => {
@@ -126,7 +158,7 @@ describe('createExecutorRiskGate', () => {
 
   it('总闸拉下后拒单', async () => {
     const events = [{ v: 2, seq: 1, at: 500, type: 'risk/kill-switch', data: { latched: true } }] as readonly ExecutorEvent[];
-    const decision = await gate(header('full-access', ['binance:QQQUSDT']), events)(item(ORDER));
+    const decision = await gate(header('full-access', [QQQ]), events)(item(ORDER));
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('kill-switch');
   });
 
@@ -142,7 +174,7 @@ describe('createExecutorRiskGate', () => {
       },
     }] as readonly ExecutorEvent[];
     const decision = await gate(
-      header('full-access', ['binance:QQQUSDT'], { maxPositionNotional: 900 }),
+      header('full-access', [QQQ], { maxPositionNotional: 900 }),
       events,
     )(item(ORDER));
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('max-position-notional');

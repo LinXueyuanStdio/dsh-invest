@@ -1718,11 +1718,17 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const submit = async (): Promise<void> => {
     if (count === 0) return;
     const byId = new Map(seenEntries.current);
+    /*
+     * `initialSelected` 允许裸 ticker；它不是目录的 instrumentId，直接查表会丢掉
+     * 用户打开面板前已经选中的标的。按 ticker 再对一次。
+     */
+    const entryOfId = (instrumentId: string): SymbolSearchEntry | undefined =>
+      byId.get(instrumentId) ?? [...byId.values()].find((entry) => entry.ticker === instrumentId);
     if (props.onConfirm !== undefined) {
       props.onConfirm(
         [...selected],
         [...selected].flatMap((instrumentId) => {
-          const entry = byId.get(instrumentId);
+          const entry = entryOfId(instrumentId);
           return entry === undefined ? [] : [entry];
         }),
       );

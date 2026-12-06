@@ -168,20 +168,12 @@ export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdi
   }
   const notional = intent.qty * orderPrice(intent);
   /*
-   * 白名单是用户按标的写的；订单意图带结构化身份时按 venue/market + ticker 组合
-   * 比较，不从 instrumentId 里反解。旧意图没有 `instrument` 时仍只认完整 id。
-   */
-  /*
    * 空白名单不是「什么都不许」：它是「不限制标的」，与执行会话创建时
    * `instruments` 的缺省一致；其余上限照常生效。旧行为把空表当成全拒，
    * 结果是从策略继承到空 allowlist 的会话一张单都下不了。
    */
   const allowed = limits.symbolAllowlist.length === 0
-    || limits.symbolAllowlist.some((entry) =>
-      entry === key
-      || entry === intent.instrument.ticker
-      || entry === `${intent.instrument.venue}:${intent.instrument.ticker}`
-      || (intent.instrument.market !== undefined && entry === `${intent.instrument.market}:${intent.instrument.ticker}`));
+    || limits.symbolAllowlist.some((entry) => instrumentKeyOf(entry) === key);
   if (!allowed) {
     return deny('symbol-not-allowed', `${instrumentLabelOf(intent.instrument)} is not in the allowlist`);
   }

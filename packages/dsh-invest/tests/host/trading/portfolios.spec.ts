@@ -19,7 +19,7 @@ let runtime: TradingRuntime;
 function account(id = 'a1'): TradingAccount {
   const parsed = parseAccount({
     id, label: id, executorId: 'paper:binance:spot', mode: 'paper', balance: 10_000,
-    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 1_000_000, maxDailyNotional: 1_000_000, maxPositionNotional: 1_000_000, symbolAllowlist: ['BTC/USDT'] },
+    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 1_000_000, maxDailyNotional: 1_000_000, maxPositionNotional: 1_000_000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] },
   });
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.value;
@@ -27,7 +27,7 @@ function account(id = 'a1'): TradingAccount {
 
 async function seed(acct = account()): Promise<void> {
   await runtime.accounts.create(acct, 0);
-  const strategy = parseStrategy({ id: 'pf1', name: '主策略', slug: 'main', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
+  const strategy = parseStrategy({ id: 'pf1', name: '主策略', slug: 'main', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } } });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
 }
@@ -240,7 +240,7 @@ describe('组合视图', () => {
     runtime = createTestRuntime({ root, now: () => 1000, executors });
     const acct = parseAccount({
       id: 'a1', label: 'a1', executorId: 'flaky', mode: 'paper',
-      limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+      limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] },
     });
     if (!acct.ok) throw new Error(acct.message);
     await seed(acct.value);

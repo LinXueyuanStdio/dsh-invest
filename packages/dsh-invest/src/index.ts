@@ -4937,6 +4937,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               const defaults = strategySessionDefaults({
                 strategy,
                 accountInstruments: account.instruments,
+                accountVenue: account.venue,
                 riskMode: input.riskMode,
                 providedPolicies: input.policies,
               });

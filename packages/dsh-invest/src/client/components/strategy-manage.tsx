@@ -9,12 +9,13 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionCreateInput, ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
-import { DEFAULT_RISK_LIMITS, riskLimitsOf } from '../../shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, riskLimitsOf, type OrderInstrumentRef } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import { createExecutorSession, listExecutorSessions } from '../executor-session-api.ts';
 import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAccountOf } from '../executor-session-create.ts';
 import type { ExecutorInfo, TradingApi, TradingState } from '../trading-api.ts';
+import { SymbolAllowlistEditor } from './symbol-allowlist-editor.tsx';
 
 /** 入参。 */
 export interface StrategyManageProps {
@@ -48,7 +49,7 @@ export function StrategyManage({
   const [strategyId, setStrategyId] = useState('');
   const [strategyName, setStrategyName] = useState('');
   const [strategyMaxOrder, setStrategyMaxOrder] = useState(String(DEFAULT_RISK_LIMITS.maxOrderNotional));
-  const [strategyAllowlist, setStrategyAllowlist] = useState('');
+  const [strategyAllowlist, setStrategyAllowlist] = useState<readonly OrderInstrumentRef[]>([]);
   const [accountId, setAccountId] = useState('');
   const [runStrategy, setExecutorSessionStrategy] = useState('');
   const [sessionRisk, setExecutorSessionRisk] = useState('full-access');
@@ -110,7 +111,7 @@ export function StrategyManage({
         limits: {
           ...DEFAULT_RISK_LIMITS,
           maxOrderNotional: Number(strategyMaxOrder) || DEFAULT_RISK_LIMITS.maxOrderNotional,
-          symbolAllowlist: strategyAllowlist.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+          symbolAllowlist: strategyAllowlist,
         },
       },
     }), 'trading.strategy.created').then(() => { setExecutorSessionStrategy(strategyId); });
@@ -162,7 +163,7 @@ export function StrategyManage({
           <input data-testid="strategy-id" aria-label={t('trading.strategy.id')} placeholder={t('trading.strategy.id')} value={strategyId} onChange={(event) => { setStrategyId(event.target.value); }} />
           <input data-testid="strategy-name" aria-label={t('trading.strategy.name')} placeholder={t('trading.strategy.name')} value={strategyName} onChange={(event) => { setStrategyName(event.target.value); }} />
           <input data-testid="strategy-max-order" aria-label={t('trading.account.maxOrder')} value={strategyMaxOrder} onChange={(event) => { setStrategyMaxOrder(event.target.value); }} />
-          <input data-testid="strategy-allowlist" aria-label={t('trading.account.symbols')} placeholder="BTC/USDT" value={strategyAllowlist} onChange={(event) => { setStrategyAllowlist(event.target.value); }} />
+          <SymbolAllowlistEditor t={t} value={strategyAllowlist} onChange={setStrategyAllowlist} testId="strategy-allowlist" disabled={busy} />
           <button type="submit" data-testid="strategy-create" disabled={busy || strategyId.trim() === '' || strategyName.trim() === ''}>{t('trading.strategy.create')}</button>
         </form>
         <ul className="dsh-invest-trade-list">

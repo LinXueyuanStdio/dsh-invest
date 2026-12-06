@@ -17,7 +17,7 @@ interface CallResult {
   body: any;
 }
 
-const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
+const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } };
 
 async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]; liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<{ readonly ok: true; readonly executorSessionId: string; readonly reused: boolean } | { readonly ok: false; readonly code: string; readonly message: string }>; liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }> } = {}): Promise<CallResult> {
   const req = {
@@ -78,7 +78,7 @@ afterEach(async () => {
 
 const account = {
   id: 'a1', label: 'paper', executorId: 'paper:binance:spot', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
-  limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
+  limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] },
 };
 
 

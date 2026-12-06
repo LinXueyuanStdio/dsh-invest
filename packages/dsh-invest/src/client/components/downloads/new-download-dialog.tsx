@@ -584,7 +584,7 @@ export function NewDownloadDialog({
             };
           }}
           onCancel={() => { setPicking(undefined); }}
-          onConfirm={(next) => { setSymbols(next); setPicking(undefined); setError(undefined); }}
+          onConfirm={(next) => { setSymbols(next.map((pick) => pick.ticker)); setPicking(undefined); setError(undefined); }}
         />
       ) : null}
     </>

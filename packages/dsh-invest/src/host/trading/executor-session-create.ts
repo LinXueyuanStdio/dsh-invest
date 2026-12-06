@@ -14,7 +14,8 @@
  */
 
 import type { SessionPolicy } from 'dsh-invest-executor-session-format';
-import type { Strategy } from '../../shared/trading/index.ts';
+import type { OrderInstrumentRef, Strategy } from '../../shared/trading/index.ts';
+import { sessionInstrumentTextOf } from './session-instrument.ts';
 
 /** 派生输入。 */
 export interface StrategySessionDefaultsInput {
@@ -22,6 +23,11 @@ export interface StrategySessionDefaultsInput {
   readonly strategy: Pick<Strategy, 'riskRuleId' | 'riskRuleConfig'> | undefined;
   /** 调用方显式给的标的清单；`undefined` 才回落到策略 allowlist。 */
   readonly accountInstruments: readonly string[] | undefined;
+  /**
+   * 这个账户的 venue；回落到策略 allowlist 时只取同 venue 的项。
+   * 缺省表示不过滤（调用方没有账户上下文）。
+   */
+  readonly accountVenue?: string;
   /** 调用方显式给的风险规则 id；优先级最高。 */
   readonly riskMode: string | undefined;
   /** 调用方显式给的 policies；其中的 risk 用来补/覆盖默认值。 */
@@ -43,6 +49,23 @@ function plainRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
+ * 策略白名单 → 账户的标的串。
+ * @param allowlist - 结构化白名单。
+ * @param venue - 账户的 venue；空串或缺省时取全部。
+ * @returns header 里的标的串。
+ */
+function sessionInstrumentsOf(
+  allowlist: readonly OrderInstrumentRef[] | undefined,
+  venue: string | undefined,
+): readonly string[] {
+  if (allowlist === undefined) return [];
+  const wanted = venue?.trim().toLowerCase() ?? '';
+  return allowlist
+    .filter((instrument) => wanted === '' || instrument.venue.toLowerCase() === wanted)
+    .map(sessionInstrumentTextOf);
+}
+
+/**
  * 算出这条会话的 instruments 与 risk policy。
  *
  * 优先级：调用方显式值 > 策略声明 > 缺省（`full-access` / 空清单）。
@@ -57,7 +80,7 @@ export function strategySessionDefaults(input: StrategySessionDefaultsInput): St
   const providedLimits = providedValue?.['limits'];
   const riskLimits = providedLimits === undefined ? limits : providedLimits;
   return {
-    instruments: input.accountInstruments ?? limits?.symbolAllowlist ?? [],
+    instruments: input.accountInstruments ?? sessionInstrumentsOf(limits?.symbolAllowlist, input.accountVenue),
     risk: {
       version: provided?.version ?? 1,
       value: {

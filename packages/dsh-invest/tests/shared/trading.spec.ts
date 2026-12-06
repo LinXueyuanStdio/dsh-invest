@@ -53,12 +53,12 @@ describe('trading contracts', () => {
     // 策略级风控会随文件往返;非法模式当作没写。
     const risky = parseStrategy({
       id: 'pf_2', name: 'Risky', slug: 'risky', riskRuleId: 'full-access',
-      riskRuleConfig: { limits: { maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT', 2] } },
+      riskRuleConfig: { limits: { maxOrderNotional: 250, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
     });
     expect(risky.ok).toBe(true);
     if (risky.ok) {
       expect(risky.value.riskRuleId).toBe('full-access');
-      expect(risky.value.riskRuleConfig?.limits).toMatchObject({ maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT'] });
+      expect(risky.value.riskRuleConfig?.limits).toMatchObject({ maxOrderNotional: 250, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] });
     }
     const invalid = parseStrategy({ id: 'pf_3', name: 'Bad', slug: 'bad', riskRuleId: 'yolo' });
     expect(invalid.ok && invalid.value.riskRuleId).toBe('yolo');
@@ -220,9 +220,9 @@ describe('risk limit normalization branches', () => {
   it('falls back for a non-object and preserves partial values', () => {
     expect(normalizeRiskLimits(null)).toEqual({ ...DEFAULT_RISK_LIMITS });
     expect(normalizeRiskLimits('x')).toEqual({ ...DEFAULT_RISK_LIMITS });
-    const partial = normalizeRiskLimits({ maxOrderNotional: 7, symbolAllowlist: ['BTC/USDT', 2] });
+    const partial = normalizeRiskLimits({ maxOrderNotional: 7, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }, 2] });
     expect(partial.maxOrderNotional).toBe(7);
-    expect(partial.symbolAllowlist).toEqual(['BTC/USDT']);
+    expect(partial.symbolAllowlist).toEqual([{ venue: 'binance', ticker: 'BTC/USDT' }]);
     expect(partial.maxDailyNotional).toBe(DEFAULT_RISK_LIMITS.maxDailyNotional);
   });
 });
@@ -238,6 +238,11 @@ describe('risk rule config schema branches', () => {
       expect(kept.value.riskRuleConfig?.limits.maxOrderNotional).toBe(5);
       expect(kept.value.riskRuleConfig?.['reviewer']).toBe('auto');
     }
+    // 白名单只收结构化字段：拼好的标的名会让限制悄悄消失，所以整份拒绝。
+    expect(parseStrategy({
+      id: 'p', name: 'P', slug: 'main',
+      riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } },
+    }).ok).toBe(false);
     const executorSession = parseExecutorSession({
       id: 'r', slug: 'main-session', name: 'R', strategyId: 'p', riskRuleId: 'full-access',
       execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleConfigSnapshot: 'nope',

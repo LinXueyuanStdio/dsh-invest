@@ -61,7 +61,7 @@ interface StrategyRow {
   name: string;
   attachedSessionId?: string;
   riskRuleId?: string;
-  riskRuleConfig?: { limits?: { symbolAllowlist?: string[]; maxOrderNotional?: number } };
+  riskRuleConfig?: { limits?: { symbolAllowlist?: { venue: string; ticker: string; market?: string }[]; maxOrderNotional?: number } };
 }
 
 interface Checkpoint {
@@ -290,7 +290,7 @@ test.describe('US-14 一句话开仓', () => {
     expect(outcome.account.label).toContain(accountLabel);
 
     expect(outcome.strategy.riskRuleId).toBe('full-access');
-    expect(outcome.strategy.riskRuleConfig?.limits?.symbolAllowlist).toContain('BTC/USDT');
+    expect(outcome.strategy.riskRuleConfig?.limits?.symbolAllowlist?.some((instrument) => instrument.ticker === 'BTC/USDT')).toBe(true);
     expect(outcome.strategy.riskRuleConfig?.limits?.maxOrderNotional).toBe(100);
 
     // R5：策略正文是 agent 写的，不是 host 的默认模板（默认模板里没有标的）。

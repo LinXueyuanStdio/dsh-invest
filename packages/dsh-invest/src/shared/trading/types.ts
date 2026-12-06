@@ -93,7 +93,8 @@ export interface RiskLimits {
   readonly maxDailyNotional: number;
   readonly maxDailyOrders: number;
   readonly maxPositionNotional: number;
-  readonly symbolAllowlist: readonly string[];
+  /** 允许交易的标的；每项是结构化身份，比较走 `instrumentKeyOf`。空表 = 不限制。 */
+  readonly symbolAllowlist: readonly OrderInstrumentRef[];
   readonly maxLeverage?: number;
   readonly reduceOnlyWhenStale: boolean;
   readonly maxDailyLoss: number;

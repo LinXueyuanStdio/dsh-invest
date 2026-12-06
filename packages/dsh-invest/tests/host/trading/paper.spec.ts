@@ -5,7 +5,7 @@ import { DEFAULT_RISK_LIMITS, parseAccount, type OrderIntent, type TradingAccoun
 function account(id = 'a1', balance: number | null = 1000): TradingAccount {
   const parsed = parseAccount({
     id, label: id, executorId: 'paper', mode: 'paper', ...(balance === null ? {} : { balance }),
-    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] },
   });
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.value;

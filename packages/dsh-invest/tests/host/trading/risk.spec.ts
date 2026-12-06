@@ -8,7 +8,10 @@ import {
   type RiskInput,
   type RiskRule,
 } from '../../../src/host/trading/risk.ts';
-import { DEFAULT_RISK_LIMITS, DEFAULT_RISK_RULE_CONFIG, type RiskLimits, type RiskRuleConfig } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, DEFAULT_RISK_RULE_CONFIG, type OrderInstrumentRef, type RiskLimits, type RiskRuleConfig } from '../../../src/shared/trading/index.ts';
+
+const BTC: OrderInstrumentRef = { venue: 'binance', ticker: 'BTC/USDT' };
+const ETH: OrderInstrumentRef = { venue: 'binance', ticker: 'ETH/USDT' };
 
 function input(overrides: {
   limits?: Partial<RiskLimits>;
@@ -30,7 +33,7 @@ function input(overrides: {
 } = {}): RiskInput {
   const limits: RiskLimits = {
     ...DEFAULT_RISK_LIMITS,
-    symbolAllowlist: ['BTC/USDT'],
+    symbolAllowlist: [BTC],
     ...overrides.limits,
   };
   const qty = (overrides.notional ?? 60) / 60000;
@@ -79,12 +82,12 @@ const deny: RiskRule = {
 };
 
 async function executorSession(rules: RiskRule[], value: RiskInput) {
-  return evaluateRisk({ rules, input: value, config: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } }, timeoutMs: 20 });
+  return evaluateRisk({ rules, input: value, config: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [BTC] } }, timeoutMs: 20 });
 }
 
 /** 硬上限检查的测试入口：规则配置里的 limits。 */
 async function core(overrides: Parameters<typeof input>[0] = {}) {
-  return checkRiskLimits(input(overrides), { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], ...overrides.limits });
+  return checkRiskLimits(input(overrides), { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [BTC], ...overrides.limits });
 }
 
 
@@ -112,8 +115,17 @@ describe('risk chain', () => {
     await expect(core({ limits: { symbolAllowlist: [] } })).resolves.toMatchObject({ decision: 'allow' });
   });
 
+  it('matches the allowlist by venue, market and ticker', async () => {
+    await expect(core({ limits: { symbolAllowlist: [{ venue: 'BINANCE', ticker: 'btc/usdt' }] } }))
+      .resolves.toMatchObject({ decision: 'allow' });
+    await expect(core({ limits: { symbolAllowlist: [{ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }] } }))
+      .resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
+    await expect(core({ limits: { symbolAllowlist: [{ venue: 'coinbase', ticker: 'BTC/USDT' }] } }))
+      .resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
+  });
+
   it('denies symbol, position, loss, drawdown, consecutive loss and slippage', async () => {
-    await expect(core({ limits: { symbolAllowlist: ['ETH/USDT'] } })).resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
+    await expect(core({ limits: { symbolAllowlist: [ETH] } })).resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
     await expect(core({ position: 290 })).resolves.toMatchObject({ decision: 'deny', code: 'max-position-notional' });
     await expect(core({ pnl: -100 })).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-loss' });
     await expect(core({ drawdown: 10 })).resolves.toMatchObject({ decision: 'deny', code: 'max-drawdown' });
@@ -157,7 +169,7 @@ describe('risk chain', () => {
 
   it('lets the human rule resolve ask through approval or its own callback', async () => {
     const rule = createHumanApprovalRule();
-    const config = { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } };
+    const config = { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [BTC] } };
     await expect(rule.resolveAsk?.(input(), config, { approval: 'allowed-once' })).resolves.toMatchObject({ decision: 'allow' });
     await expect(rule.resolveAsk?.(input(), config, { approval: 'rejected' })).resolves.toMatchObject({ decision: 'deny', code: 'approval-rejected' });
     await expect(rule.resolveAsk?.(input(), config, {})).resolves.toMatchObject({ decision: 'deny', code: 'approval-unavailable' });
@@ -174,7 +186,7 @@ describe('risk chain', () => {
       intent: { clientOrderId: 'm1', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: '' },
     };
     const config = {
-      limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+      limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [BTC] },
       approval: { header: 'Review', approveLabel: 'Yes', rejectLabel: 'No' },
     };
     let spec: Record<string, unknown> | undefined;
@@ -186,9 +198,9 @@ describe('risk chain', () => {
 
   it('reads limits from the rule config, not an account', async () => {
     const full = createFullAccessRule();
-    expect(await full.evaluate(input({ notional: 101 }), { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } }))
+    expect(await full.evaluate(input({ notional: 101 }), { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [BTC] } }))
       .toMatchObject({ decision: 'deny', code: 'max-order-notional' });
-    expect(await full.evaluate(input({ notional: 60 }), { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } }))
+    expect(await full.evaluate(input({ notional: 60 }), { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [BTC] } }))
       .toMatchObject({ decision: 'allow' });
   });
 
@@ -216,7 +228,7 @@ describe('risk chain', () => {
         side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
       },
     };
-    const verdict = await checkRiskLimits(market, { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 100 });
+    const verdict = await checkRiskLimits(market, { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [BTC], maxOrderNotional: 100 });
     expect(verdict).toMatchObject({ decision: 'deny', code: 'max-order-notional' });
   });
 

@@ -9,7 +9,7 @@ function limits(overrides: Partial<RiskLimits> = {}): RiskLimits {
     maxDailyNotional: 5000,
     maxDailyOrders: 10,
     maxPositionNotional: 2000,
-    symbolAllowlist: ['BTC/USDT', 'ETH/USDT'],
+    symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }, { venue: 'binance', ticker: 'ETH/USDT' }],
     ...overrides,
   };
 }
@@ -32,10 +32,10 @@ describe('stricterLimits', () => {
 
   it('intersects allowlists and requires reduce-only when either side does', () => {
     const merged = stricterLimits(
-      limits({ symbolAllowlist: ['BTC/USDT', 'ETH/USDT'], reduceOnlyWhenStale: false }),
-      limits({ symbolAllowlist: ['ETH/USDT', 'SOL/USDT'], reduceOnlyWhenStale: true }),
+      limits({ symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }, { venue: 'binance', ticker: 'ETH/USDT' }], reduceOnlyWhenStale: false }),
+      limits({ symbolAllowlist: [{ venue: 'binance', ticker: 'ETH/USDT' }, { venue: 'binance', ticker: 'SOL/USDT' }], reduceOnlyWhenStale: true }),
     );
-    expect(merged.symbolAllowlist).toEqual(['ETH/USDT']);
+    expect(merged.symbolAllowlist).toEqual([{ venue: 'binance', ticker: 'ETH/USDT' }]);
     expect(merged.reduceOnlyWhenStale).toBe(true);
   });
 

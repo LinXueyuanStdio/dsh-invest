@@ -293,7 +293,7 @@ export async function seedPaperSession(
         createdAt: Date.now(),
         updatedAt: Date.now(),
         riskRuleId: 'full-access',
-        riskRuleConfig: { limits: { maxOrderNotional: 1000, symbolAllowlist: ['BTC/USDT'] } },
+        riskRuleConfig: { limits: { maxOrderNotional: 1000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
         baseRevision: state.strategies.revision,
       }),
     });
