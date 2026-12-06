@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
-import { orderChartAnnotations, orderChartDefaultTimeframe, orderChartProviderKey, orderChartRef, orderChartSymbol, orderChartTimeframes } from '../chart/order-chart-model.ts';
+import { orderChartAnnotations, orderChartDefaultTimeframe, orderChartRef, orderChartTimeframes } from '../chart/order-chart-model.ts';
+import { velaSymbolOf } from '../../shared/invest/identity.ts';
 import { mountOrderChart, type OrderChartDescribe, type OrderChartHandle, type OrderChartStatus } from '../chart/order-chart.ts';
 import { readDocumentTheme } from '../chart/theme.ts';
 import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
@@ -21,11 +22,6 @@ export interface ExecutorOrderChartProps {
   readonly locale: 'zh' | 'en';
   readonly view: ExecutorSessionView;
   readonly subject: OrderChartSubject;
-}
-
-/** 去掉 venue / 市场键前缀，只留品种。 */
-function displayInstrument(instrument: string): string {
-  return instrument.replace(/^(?:[A-Za-z0-9_.-]+:)+/, '');
 }
 
 function priceText(price: number): string {
@@ -79,9 +75,9 @@ export function ExecutorOrderChart({ t, locale, view, subject }: ExecutorOrderCh
   const handleRef = useRef<OrderChartHandle | undefined>(undefined);
   const mountedSymbol = useRef('');
   const mountedTimeframe = useRef('');
-  const symbol = orderChartSymbol(subject) ?? '';
-  const venue = orderChartProviderKey(subject) ?? subject.venue;
   const ref = orderChartRef(subject);
+  const symbol = ref === undefined ? '' : velaSymbolOf(ref);
+  const venue = ref?.venue ?? subject.venue;
   const chartInstrument = ref === undefined ? undefined : {
     venue,
     ticker: ref.ticker,
@@ -200,7 +196,7 @@ export function ExecutorOrderChart({ t, locale, view, subject }: ExecutorOrderCh
   }, [locale, handleVersion]);
 
   const chips = supported === undefined ? orderChartTimeframes(undefined) : supported;
-  const instrument = displayInstrument(subject.instrument);
+  const instrument = ref?.ticker ?? subject.instrument;
   const legend = annotations.lines.slice(0, 6).map((line) => ({
     id: line.id,
     kind: line.kind,
