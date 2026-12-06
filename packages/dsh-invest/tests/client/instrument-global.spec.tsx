@@ -110,11 +110,12 @@ describe('createInstrumentDetailFace', () => {
     expect(createInstance).toHaveBeenCalledTimes(1);
   });
 
-  test('缺 instrumentId 的结构化目标被拒绝，不再从 venue/ticker 拼串', async () => {
+  test('只给结构化字段时由详情生成页面键', async () => {
     const { face, instances } = setup();
-    const result = await face.open({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
-    expect(result.ok).toBe(false);
-    expect(instances).toHaveLength(0);
+    await face.open({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
+    expect(instances[0]?.controller.setTarget).toHaveBeenCalledWith({
+      instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
+    }, undefined);
   });
 
   test('instrumentId 与 venue/ticker 同时给时原样保留结构', async () => {
