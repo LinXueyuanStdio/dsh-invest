@@ -9,7 +9,7 @@
  * @module dsh-invest/client/components/chart-tabs-page
  */
 
-import { Copy, PanelLeftClose, PanelRightClose, Settings as SettingsIcon, Trash2, X, XCircle, XSquare } from 'lucide-react';
+import { Copy, PanelLeftClose, PanelRightClose, Pencil, Settings as SettingsIcon, Trash2, X, XCircle, XSquare } from 'lucide-react';
 import { Button, Menu, Modal, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { openedCharts, type ChartsList } from '../../shared/charts.ts';
@@ -88,6 +88,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<TabMenuState | null>(null);
+  const [renaming, setRenaming] = useState<{ slug: string; value: string } | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [allOpen, setAllOpen] = useState(false);
@@ -123,6 +124,30 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   }, []);
 
   useEffect(() => { void reload(); }, [reload]);
+
+  /**
+   * 重取摘要，但保留本地已经切好的 open/active。
+   *
+   * 显示名由 Host 按文档里的标的重算（还会做同名去重）；图表页换标的后必须再取一次，
+   * 否则标签上会一直挂着上一个标的的名字，直到刷新页面。这里不把索引写回去 ——
+   * 切换可能正在写，摘要刷新不该跟它抢 active。
+   */
+  const refreshSummaries = useCallback(async (): Promise<void> => {
+    const shell = getShell();
+    if (shell === undefined) return;
+    try {
+      const next = await shell.charts.list();
+      setList((current) => (current === null
+        ? next
+        : { ...next, open: current.open, active: current.active }));
+    } catch {
+      // 名字刷新失败不该盖掉已经画出来的标签；下一次列表请求会纠正。
+    }
+  }, []);
+
+  const onMarketPersisted = useCallback((): void => {
+    void refreshSummaries();
+  }, [refreshSummaries]);
 
   useEffect(() => {
     listRef.current = list;
@@ -251,20 +276,30 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     if (shell === undefined) return;
     try {
       await shell.charts.rename(slug, name);
+      // 先让标签立刻改名；再按 Host 的结果重算同名去重（用户起的名字要先占位）。
       setList((current) => (current === null ? current : {
         ...current,
         charts: current.charts.map((chart) => (chart.slug === slug ? { ...chart, name } : chart)),
       }));
+      await refreshSummaries();
       setNotice(null);
     } catch (failure) {
       setNotice(describeError(failure));
     }
-  }, []);
+  }, [refreshSummaries]);
 
   const onRename = useCallback(async (name: string): Promise<void> => {
     if (active === null) return;
     await renameChart(active, name);
   }, [active, renameChart]);
+
+  const submitTabRename = useCallback((): void => {
+    const pending = renaming;
+    const next = pending?.value.trim();
+    setRenaming(null);
+    if (pending === null || next === undefined || next === '') return;
+    void renameChart(pending.slug, next);
+  }, [renaming, renameChart]);
 
   /**
    * 删除一张图：**先 flush 再卸载**（否则它的收尾写入会撞一个 404），然后才 DELETE。
@@ -353,6 +388,12 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         icon: <Copy size={14} aria-hidden="true" />,
         ...(chart?.broken === undefined ? {} : { disabled: true }),
       },
+      {
+        id: 'rename',
+        label: t('chartTabs.renameTab'),
+        icon: <Pencil size={14} aria-hidden="true" />,
+        ...(chart?.broken === undefined ? {} : { disabled: true }),
+      },
       { type: 'separator', id: 'tab-menu-separator-1' },
       { id: 'close', label: t('chartTabs.close'), icon: <X size={14} aria-hidden="true" /> },
       {
@@ -387,6 +428,14 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     if (id === 'duplicate') {
       focusTab(state.slug);
       void duplicateChart(state.slug);
+      return;
+    }
+    if (id === 'rename') {
+      // 焦点交给改名弹窗；它关闭后不再抢回 tab。
+      setRenaming({
+        slug: state.slug,
+        value: openCharts.find((chart) => chart.slug === state.slug)?.name ?? '',
+      });
       return;
     }
     if (id === 'close') {
@@ -528,6 +577,45 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         />
       ) : null}
       <Modal
+        open={renaming !== null}
+        title={t('chartTabs.renameTabTitle')}
+        closeLabel={t('chartTabs.renameCancel')}
+        onClose={() => setRenaming(null)}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setRenaming(null)}>
+              {t('chartTabs.renameCancel')}
+            </Button>
+            <Button
+              variant="primary"
+              data-testid="chart-tab-rename-save"
+              disabled={renaming === null || renaming.value.trim() === ''}
+              onClick={submitTabRename}
+            >
+              {t('chartTabs.renameSave')}
+            </Button>
+          </>
+        )}
+      >
+        <input
+          type="text"
+          className="dsh-invest-chart-tabs-rename-input"
+          data-testid="chart-tab-rename-input"
+          data-modal-autofocus
+          aria-label={t('chartTabs.renameTabTitle')}
+          value={renaming?.value ?? ''}
+          onChange={(event) => {
+            const value = event.target.value;
+            setRenaming((current) => (current === null ? current : { ...current, value }));
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            submitTabRename();
+          }}
+        />
+      </Modal>
+      <Modal
         open={deleting !== null}
         title={t('chartTabs.delete')}
         description={t('chartTabs.deleteConfirm')}
@@ -572,6 +660,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           t={t}
           {...(props.locale === undefined ? {} : { locale: props.locale })}
           registerFlush={(fn) => { flushRef.current = fn; }}
+          onMarketPersisted={onMarketPersisted}
         />
       )}
     </div>

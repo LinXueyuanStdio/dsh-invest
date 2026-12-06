@@ -21,6 +21,7 @@ import type { ChartSummary } from '../../../src/shared/charts.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
+import { fake, lastController } from '../chart/fake-vela.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string =>
   interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
@@ -166,7 +167,7 @@ function menuLabels(): string[] {
 
 const servers: Array<ReturnType<typeof fakeServer>> = [];
 
-beforeEach(() => { servers.length = 0; takePendingChartActivation(); });
+beforeEach(() => { servers.length = 0; fake.reset(); takePendingChartActivation(); });
 afterEach(() => { servers.length = 0; });
 
 describe('switchToChart', () => {
@@ -306,6 +307,7 @@ describe('ChartTabsPage', () => {
     await openTabContextMenu(view, 1);
     expect(menuLabels()).toEqual([
       t('chartTabs.duplicateTab'),
+      t('chartTabs.renameTab'),
       t('chartTabs.close'),
       t('chartTabs.closeOthers'),
       t('chartTabs.closeLeft'),
@@ -525,7 +527,11 @@ describe('ChartTabsPage', () => {
     const inner: FetchLike = async (input, init) => {
       if ((init?.method ?? 'GET').toUpperCase() === 'PATCH') {
         patches.push({ url: input, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
-        return response(200, { name: '新名字' });
+        const name = JSON.parse(String(init?.body ?? '{}')).name as string;
+        server.state.charts = server.state.charts.map((chart) => (
+          chart.slug === 'btc' ? { ...chart, name } : chart
+        ));
+        return response(200, { name });
       }
       return original(input, init);
     };
@@ -545,6 +551,90 @@ describe('ChartTabsPage', () => {
     await settle();
     expect(patches).toEqual([{ url: '/dsh-invest/charts/btc', body: JSON.stringify({ name: '新名字' }) }]);
     expect(view.query('[role="tab"][data-slug="btc"]')?.textContent).toContain('新名字');
+    view.unmount();
+  });
+
+  test('右键菜单改名：弹窗预填当前名字，保存后 PATCH 并更新标签', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const original = server.fetchImpl;
+    const patches: Array<{ url: string; body?: string }> = [];
+    const inner: FetchLike = async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'PATCH') {
+        patches.push({ url: input, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        const name = JSON.parse(String(init?.body ?? '{}')).name as string;
+        server.state.charts = server.state.charts.map((chart) => (
+          chart.slug === 'eth' ? { ...chart, name } : chart
+        ));
+        return response(200, { name });
+      }
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    await openTabContextMenu(view, 1);
+    await clickMenuItem(t('chartTabs.renameTab'));
+    const input = document.querySelector('[data-testid="chart-tab-rename-input"]') as HTMLInputElement;
+    expect(input.value).toBe('ETH');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(input, '新名字');
+    await flush(() => { input.dispatchEvent(new Event('input', { bubbles: true })); });
+    const save = [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent === t('chartTabs.renameSave'));
+    await flush(() => { save?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+
+    expect(patches).toEqual([{ url: '/dsh-invest/charts/eth', body: JSON.stringify({ name: '新名字' }) }]);
+    expect(view.query('[role="tab"][data-slug="eth"]')?.textContent).toContain('新名字');
+    view.unmount();
+  });
+
+  test('换标的后，没改过名的 tab 自己跟着标的改名', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const original = server.fetchImpl;
+    const inner: FetchLike = async (input, init) => {
+      if (input === '/dsh-invest/charts/btc' && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+        const patch = JSON.parse(String(init?.body ?? '{}')).patch as {
+          instrument: { ticker: string; name?: string };
+          symbol?: string;
+        };
+        server.state.charts = server.state.charts.map((chart) => (
+          chart.slug === 'btc'
+            ? {
+                ...chart,
+                name: patch.instrument.name ?? patch.instrument.ticker,
+                ...(patch.symbol === undefined ? {} : { symbol: patch.symbol }),
+              }
+            : chart
+        ));
+        return response(200, { revision: 2 });
+      }
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    expect(view.query('[role="tab"][data-slug="btc"]')?.textContent).toContain('BTC');
+
+    await flush(() => {
+      lastController().emitMarketChange('BINANCE:ETH/USDT', '60', {
+        venue: 'binance',
+        ticker: 'ETH/USDT',
+        name: '以太坊',
+      });
+    });
+    await settle();
+
+    expect(view.query('[role="tab"][data-slug="btc"]')?.textContent).toContain('以太坊');
     view.unmount();
   });
 

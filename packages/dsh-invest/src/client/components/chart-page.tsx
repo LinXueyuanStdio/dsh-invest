@@ -94,6 +94,10 @@ export interface ChartPageProps {
    * undefined 收回。标签页宿主用它保证「切 tab 之前先把这一张落盘」。
    */
   readonly registerFlush?: (flush: (() => Promise<void>) | undefined) => void;
+  /**
+   * 文档顶层的标的/周期已经落盘。标签页宿主用它重取摘要，让默认名跟着标的走。
+   */
+  readonly onMarketPersisted?: (instrument: ChartInstrument, timeframe: string) => void;
 }
 
 /** 没有宿主语言面时的缺省:按浏览器主语言猜中/英,Vela 与扩展文案共用同一份。 */
@@ -1179,11 +1183,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             && current.document.timeframe === timeframe
           ) {
             setMarketFailed(false);
+            props.onMarketPersisted?.(instrument, timeframe);
             return;
           }
           const result = await commitQueued({ instrument, symbol: canonical, timeframe });
           if (result.ok) {
             setMarketFailed(false);
+            props.onMarketPersisted?.(instrument, timeframe);
             return;
           }
           if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) {

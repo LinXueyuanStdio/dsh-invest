@@ -17,7 +17,7 @@ import type {
   ChartState,
   ChartStatus,
 } from '../../../src/client/chart/controller.ts';
-import type { Drawing, Study } from '../../../src/shared/document.ts';
+import type { ChartInstrument, Drawing, Study } from '../../../src/shared/document.ts';
 import type { SerializedDrawing } from '@luxalgo/vela';
 import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
 
@@ -63,7 +63,7 @@ export interface FakeVelaController extends ChartController {
   /** 模拟 Vela 的外观配置变化。 */
   emitConfig(config: unknown): void;
   /** 模拟 Vela 的 `market:changed`(顶栏切市场)。 */
-  emitMarketChange(symbol: string, timeframe: string): void;
+  emitMarketChange(symbol: string, timeframe: string, instrument?: ChartInstrument): void;
 }
 
 /** 跨模块账本(mock 工厂与用例看到的是同一份)。 */
@@ -318,11 +318,15 @@ function makeController(
       if (typeof report === 'function') (report as (next: unknown) => void)(info);
     },
 
-    emitMarketChange(symbol, timeframe) {
+    emitMarketChange(symbol, timeframe, instrument) {
       // 真控制器订阅 Vela 的事件再调页面给的 onMarketChange;替身直接从选项里取。
       const report = options['onMarketChange'];
       if (typeof report === 'function') {
-        (report as (nextSymbol: string, nextTimeframe: string) => void)(symbol, timeframe);
+        (report as (nextSymbol: string, nextTimeframe: string, nextInstrument?: ChartInstrument) => void)(
+          symbol,
+          timeframe,
+          instrument,
+        );
       }
     },
   };

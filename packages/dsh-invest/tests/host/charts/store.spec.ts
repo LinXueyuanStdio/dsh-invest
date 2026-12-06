@@ -214,6 +214,46 @@ describe('create', () => {
     expect(nameOf(first.charts[0]!.slug)).toBe('BTC/USDT 2');
   });
 
+  test('默认名跟随标的：没起过名字的图换标的后，名字跟着变', async () => {
+    const store = createChartsStore({ root: dir });
+    const first = (await store.list()).charts[0]!;
+    const document = await (await store.open(first.slug))!.load();
+    if (!document.ok) throw new Error(document.message);
+    await (await store.open(first.slug))!.commit({
+      instrument: { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', name: '以太坊' },
+      symbol: 'binance:ETH/USDT',
+    }, document.doc.revision);
+    const list = await store.list();
+    expect(list.charts.find((chart) => chart.slug === first.slug)?.name).toBe('以太坊');
+  });
+
+  test('用户改过名以后，换标的也不再跟着变', async () => {
+    const store = createChartsStore({ root: dir });
+    const first = (await store.list()).charts[0]!;
+    await store.rename(first.slug, '我的图');
+    const document = await (await store.open(first.slug))!.load();
+    if (!document.ok) throw new Error(document.message);
+    await (await store.open(first.slug))!.commit({
+      instrument: { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', name: '以太坊' },
+      symbol: 'binance:ETH/USDT',
+    }, document.doc.revision);
+    const list = await store.list();
+    expect(list.charts.find((chart) => chart.slug === first.slug)?.name).toBe('我的图');
+  });
+
+  test('创建时给了名字：之后换标的也保持不变', async () => {
+    const store = createChartsStore({ root: dir });
+    const { slug } = await store.create({ name: 'Agent 命名' });
+    const document = await (await store.open(slug))!.load();
+    if (!document.ok) throw new Error(document.message);
+    await (await store.open(slug))!.commit({
+      instrument: { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', name: '以太坊' },
+      symbol: 'binance:ETH/USDT',
+    }, document.doc.revision);
+    const list = await store.list();
+    expect(list.charts.find((chart) => chart.slug === slug)?.name).toBe('Agent 命名');
+  });
+
   test('关掉的图不带序号（它不在标签条上）', async () => {
     const store = createChartsStore({ root: dir });
     const first = await store.list();
