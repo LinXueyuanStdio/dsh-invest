@@ -243,12 +243,17 @@ describe('downloads api', () => {
       .rejects.toThrow('形状不符');
   });
 
-  it('getCoverage 按 seriesId 取单条序列', async () => {
+  it('getCoverage 按五段身份取单条序列', async () => {
     const { api, calls } = apiWith(200, { ...ENVELOPE, series: SERIES });
-    await expect(api.getCoverage('binance:usdm:BTCUSDT:trade:5m')).resolves.toMatchObject({ series: { symbol: 'BTCUSDT' } });
+    await expect(api.getCoverage({ venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' })).resolves.toMatchObject({ series: { symbol: 'BTCUSDT' } });
     const url = new URL(calls[0]?.url ?? '', 'http://localhost');
     expect(url.pathname).toBe('/dsh-invest/lake/coverage');
-    expect(url.searchParams.get('seriesId')).toBe('binance:usdm:BTCUSDT:trade:5m');
+    expect(url.searchParams.get('seriesId')).toBeNull();
+    expect(url.searchParams.get('venue')).toBe('binance');
+    expect(url.searchParams.get('marketType')).toBe('usdm');
+    expect(url.searchParams.get('symbol')).toBe('BTCUSDT');
+    expect(url.searchParams.get('kind')).toBe('trade');
+    expect(url.searchParams.get('tf')).toBe('5m');
     expect(calls[0]?.init?.method).toBeUndefined();
   });
 
