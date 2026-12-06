@@ -24,15 +24,10 @@ function directoryOf(venues: readonly Venue[], market?: string): InvestDirectory
     list: () => [],
     venues: () => venues,
     revision: () => '',
-    resolveHistory: () => ({ kind: 'ok', venue: venues[0]! }),
-    resolveHistoryCandidates: () => venues,
+    resolveHistoryRef: () => ({ kind: 'ok', venue: venues[0]! }),
+    resolveHistoryRefCandidates: () => venues,
     resolveCatalog: () => venues,
-    resolveQuote: () => ({ kind: 'no-venue' }),
-    resolveInstrument: () => ({
-      venue: venues[0]!,
-      ticker: 'X',
-      ...(market === undefined ? {} : { market }),
-    }),
+    resolveQuoteRef: () => ({ kind: 'no-venue' }),
   } as unknown as InvestDirectory;
 }
 
@@ -72,7 +67,7 @@ describe('router bars 场景选择', () => {
       selection,
       workspace: '/ws/a',
     });
-    const result = await router.history({ instrument: 'X', timeframe: '1d' });
+    const result = await router.history({ venue: 'x', ticker: 'X', timeframe: '1d' });
     expect(result).toMatchObject({ ok: true, data: { venue: 'b', bars: [BAR] } });
     expect(record.mock.calls.map((call) => [call[1], (call[2] as { outcome: string }).outcome]))
       .toEqual([['a', 'error'], ['b', 'ok']]);
@@ -91,7 +86,7 @@ describe('router bars 场景选择', () => {
       feed: { bars, symbols: async () => [] } as unknown as HostFeed,
       selection,
     });
-    const result = await router.history({ instrument: 'X', timeframe: '1d' });
+    const result = await router.history({ venue: 'x', ticker: 'X', timeframe: '1d' });
     expect(result).toMatchObject({ ok: true, data: { venue: 'a' } });
     expect(bars).toHaveBeenCalledTimes(1);
     expect(record).not.toHaveBeenCalled();
@@ -107,7 +102,7 @@ describe('router bars 场景选择', () => {
       feed: { bars, symbols: async () => [] } as unknown as HostFeed,
       selection,
     });
-    const result = await router.history({ instrument: 'X', timeframe: '1d' });
+    const result = await router.history({ venue: 'x', ticker: 'X', timeframe: '1d' });
     expect(result).toMatchObject({ ok: true, data: { venue: 'a', bars: [] } });
     expect(bars).toHaveBeenCalledTimes(1);
     expect(record).toHaveBeenCalledTimes(1);
@@ -122,7 +117,7 @@ describe('router bars 场景选择', () => {
       directory: directoryOf([a, b]),
       feed: { bars, symbols: async () => [] } as unknown as HostFeed,
     });
-    const result = await router.history({ instrument: 'X', timeframe: '1d' });
+    const result = await router.history({ venue: 'x', ticker: 'X', timeframe: '1d' });
     expect(result).toMatchObject({ ok: false, code: 'upstream-error' });
     expect(bars).toHaveBeenCalledTimes(1);
   });
@@ -143,14 +138,14 @@ describe('bars 市场拆分', () => {
       setIncumbent: () => {},
     };
     const router = createInvestRouter({
-      directory: directoryOf([a, b], 'stock'),
+      directory: directoryOf([a, b]),
       feed: {
         bars: async () => ({ bars: [BAR], asOf: 1, sources: { lake: 0, cache: 0, upstream: 1 } }),
         symbols: async () => [],
       } as unknown as HostFeed,
       selection,
     });
-    await router.history({ instrument: 'X', timeframe: '1d' });
+    await router.history({ venue: 'x', ticker: 'X', market: 'stock', timeframe: '1d' });
     expect(planes).toEqual(['bars:history:stock']);
     expect(record).toEqual([{ plane: 'bars:history:stock', source: 'a' }]);
   });

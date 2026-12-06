@@ -752,7 +752,7 @@ describe('apply 的接线', () => {
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
     // 交易动作、详情动作、设置动作、图表文档动作、回测动作各一条,再加上 dataset hub/reader、
     // scene 账本、执行会话 API 与最后那条清理链。
-    expect(cleanups).toHaveLength(13);
+    expect(cleanups).toHaveLength(14);
   });
 
   test('把宿主动作注册表提供为 investActions,子插件注册的动作就在清单里', () => {
@@ -776,7 +776,7 @@ describe('apply 的接线', () => {
   test('storageDomain 缺席:不登记存储 effect,但 health 里说得出"服务还没到"', () => {
     const { ctx, routes, cleanups } = makeCtx();
     apply(ctx);
-    expect(cleanups).toHaveLength(13);
+    expect(cleanups).toHaveLength(14);
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toEqual({
       state: 'uninitialized',
@@ -805,7 +805,7 @@ describe('apply 的接线', () => {
     apply(ctx);
     // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + dataset hub/reader + scene 账本 + 执行会话 API + 路由 + 存储;
     // 顺序是 apply 里的注册顺序。
-    expect(cleanups).toHaveLength(14);
+    expect(cleanups).toHaveLength(15);
     // 打开是异步的(inject 回调是同步的,所以不等它 —— 等它会把激活链变成
     // 一个会 pending 的异步边界)。
     await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -826,7 +826,7 @@ describe('apply 的接线', () => {
     const { ctx, routes, cleanups } = makeCtx({ storageDomain: { open: 1 } });
     expect(() => apply(ctx)).not.toThrow();
     // 形状不符也算"服务在场"⇒ 回调跑了 ⇒ 存储 effect 登记了;打开会降级。
-    expect(cleanups).toHaveLength(14);
+    expect(cleanups).toHaveLength(15);
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toMatchObject({ state: 'unavailable' });
@@ -950,7 +950,7 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + dataset hub/reader
     // + 路由清理链(存储那条线断了)。
-    expect(cleanups).toHaveLength(12);
+    expect(cleanups).toHaveLength(13);
   });
 
   test('skills 服务在场时 apply 注册交易 playbook', () => {
@@ -1269,21 +1269,21 @@ describe('/health 的注册面', () => {
 describe('/data 的 unary 门面', () => {
   test('有 investDirectory 时 bars 经 Router 选源，路径与响应形状不变', async () => {
     const bars = vi.fn(async () => ({ bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }], asOf: 9 }));
-    const resolveHistory = vi.fn(() => ({ kind: 'ok' as const, venue: { id: 'binance' } }));
+    const resolveHistoryRefCandidates = vi.fn(() => [{ id: 'binance' }]);
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
       feed: { bars, symbols: vi.fn() } as never,
       investDirectory: {
         list: () => [],
         venues: () => [],
-        resolveHistory,
-        resolveQuote: () => ({ kind: 'no-venue' as const }),
+        resolveHistoryRefCandidates,
+        resolveQuoteRef: () => ({ kind: 'no-venue' as const }),
         resolveCatalog: () => [],
       } as never,
     });
     const { res, done } = start(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
     await done;
     expect(res.statusCode).toBe(200);
-    expect(resolveHistory).toHaveBeenCalledWith('binance:BTCUSDT', '60');
+    expect(resolveHistoryRefCandidates).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTCUSDT' }, '60');
     expect(bars).toHaveBeenCalledTimes(1);
     expect(JSON.parse(res.body)).toMatchObject({ asOf: 9, bars: [{ time: 1 }] });
   });
@@ -1300,15 +1300,16 @@ describe('/router/query 与 /router/coverage', () => {
     investDirectory: {
       list: () => [],
       venues: () => [],
-      resolveHistory: () => ({ kind: 'ok' as const, venue: { id: 'binance' } }),
-      resolveQuote: () => ({ kind: 'no-venue' as const }),
+      resolveHistoryRefCandidates: () => [{ id: 'binance' }],
+      resolveHistoryRef: () => ({ kind: 'ok' as const, venue: { id: 'binance' } }),
+      resolveQuoteRef: () => ({ kind: 'no-venue' as const }),
       resolveCatalog: () => [],
     } as never,
   });
 
   test('query 成功：信封带 source，asOf 与 bars 与 /router/history 同一份', async () => {
     const res = await request(routerHandler(feed()), {
-      url: '/router/query?instrument=binance:BTCUSDT&timeframe=1d',
+      url: '/router/query?venue=binance&ticker=BTCUSDT&timeframe=1d',
     });
     expect(res.statusCode).toBe(200);
     expect(json(res)).toEqual({
@@ -1337,8 +1338,11 @@ describe('/router/query 与 /router/coverage', () => {
 
     const unknown = await request(createInvestHandler(DEFAULT_PREFS, undefined, {
       feed: feed() as never,
-      investDirectory: { resolveHistory: () => ({ kind: 'no-venue' as const }) } as never,
-    }), { url: '/router/query?instrument=nope:X&timeframe=1d' });
+      investDirectory: {
+        resolveHistoryRefCandidates: () => [],
+        resolveHistoryRef: () => ({ kind: 'no-venue' as const }),
+      } as never,
+    }), { url: '/router/query?venue=nope&ticker=X&timeframe=1d' });
     expect(unknown.statusCode).toBe(404);
     expect(json(unknown)).toMatchObject({ ok: false, code: 'not-covered' });
   });
@@ -1347,7 +1351,7 @@ describe('/router/query 与 /router/coverage', () => {
     const coverage = vi.fn(async () => ({ complete: false, bars: 1, gaps: [{ from: 1, to: 2 }] }));
     const withCoverage = { ...feed(), coverage };
     const res = await request(routerHandler(withCoverage), {
-      url: '/router/coverage?instrument=binance:BTCUSDT&timeframe=1d&from=0&to=2',
+      url: '/router/coverage?venue=binance&ticker=BTCUSDT&timeframe=1d&from=0&to=2',
     });
     expect(res.statusCode).toBe(200);
     expect(json(res)).toMatchObject({ ok: true, data: { complete: false, bars: 1 } });
@@ -1356,7 +1360,7 @@ describe('/router/query 与 /router/coverage', () => {
     });
 
     const missing = await request(routerHandler(feed()), {
-      url: '/router/coverage?instrument=binance:BTCUSDT&timeframe=1d',
+      url: '/router/coverage?venue=binance&ticker=BTCUSDT&timeframe=1d',
     });
     expect(missing.statusCode).toBe(400);
     expect(json(missing)).toMatchObject({ ok: false, code: 'bad-args' });
@@ -1369,8 +1373,8 @@ describe('/router/query 与 /router/coverage', () => {
       investDirectory: {
         list: () => [],
         venues: () => [],
-        resolveHistory: () => ({ kind: 'no-venue' as const }),
-        resolveQuote: () => ({ kind: 'no-venue' as const }),
+        resolveHistoryRefCandidates: () => [],
+        resolveHistoryRef: () => ({ kind: 'no-venue' as const }),
         resolveQuoteRef: () => ({ kind: 'ok' as const, venue: { id: 'sse' } }),
         resolveCatalog: () => [],
       } as never,
@@ -1421,8 +1425,8 @@ describe('/data/:venue/bars 走 router.history', () => {
     const dir = {
       list: () => [],
       venues: () => [],
-      resolveHistory: vi.fn(() => ({ kind: 'ok' as const, venue: { id: 'binance' } })),
-      resolveQuote: () => ({ kind: 'no-venue' as const }),
+      resolveHistoryRefCandidates: vi.fn(() => [{ id: 'binance' }]),
+      resolveQuoteRef: () => ({ kind: 'no-venue' as const }),
       resolveCatalog: () => [],
     };
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
@@ -1431,7 +1435,7 @@ describe('/data/:venue/bars 走 router.history', () => {
     });
     const res = await request(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
     expect(res.statusCode).toBe(200);
-    expect(dir.resolveHistory).toHaveBeenCalledWith('binance:BTCUSDT', '60');
+    expect(dir.resolveHistoryRefCandidates).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTCUSDT' }, '60');
     expect(json(res)).toEqual({
       ok: true,
       data: { venue: 'binance', bars: [bar] },
@@ -1444,7 +1448,7 @@ describe('/data/:venue/bars 走 router.history', () => {
     const bars = vi.fn(async () => ({ bars: [bar], asOf: 3 }));
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
       feed: { bars, symbols: vi.fn() } as never,
-      investDirectory: { resolveHistory: vi.fn() } as never,
+      investDirectory: {} as never,
     });
     const res = await request(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=1q' });
     expect(res.statusCode).toBe(200);
@@ -1455,7 +1459,7 @@ describe('/data/:venue/bars 走 router.history', () => {
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
       feed: { bars: vi.fn(async () => ({ bars: [], asOf: 1 })), symbols: vi.fn() } as never,
       investDirectory: {
-        resolveHistory: () => ({ kind: 'ok' as const, venue: { id: 'binance' } }),
+        resolveHistoryRefCandidates: () => [{ id: 'binance' }],
       } as never,
     });
     const res = await request(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
@@ -1467,7 +1471,8 @@ describe('/data/:venue/bars 走 router.history', () => {
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
       feed: { bars: vi.fn(async () => ({ bars: [], asOf: 1 })), symbols: vi.fn() } as never,
       investDirectory: {
-        resolveHistory: () => ({ kind: 'no-venue' as const }),
+        resolveHistoryRefCandidates: () => [],
+        resolveHistoryRef: () => ({ kind: 'no-venue' as const }),
       } as never,
     });
     const res = await request(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
@@ -1479,7 +1484,10 @@ describe('/data/:venue/bars 走 router.history', () => {
     const stats = { hitLake: 0, hitCache: 0, upstream: 0, singleFlight: 0, errors: { 'bad-args': 0, 'not-covered': 0, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 } };
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
       feed: { bars: vi.fn(), symbols: vi.fn() } as never,
-      investDirectory: { resolveHistory: () => ({ kind: 'no-venue' as const }) } as never,
+      investDirectory: {
+        resolveHistoryRefCandidates: () => [],
+        resolveHistoryRef: () => ({ kind: 'no-venue' as const }),
+      } as never,
       routerStats: () => stats,
     });
     const res = await request(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
@@ -1492,7 +1500,7 @@ describe('/data/:venue/bars 走 router.history', () => {
     const stats = { hitLake: 0, hitCache: 0, upstream: 0, singleFlight: 0, errors: { 'bad-args': 0, 'not-covered': 0, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 } };
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
       feed: { bars: vi.fn(), symbols: vi.fn() } as never,
-      investDirectory: { resolveHistory: vi.fn() } as never,
+      investDirectory: {} as never,
       routerStats: () => stats,
     });
     const res = await request(facadeHandler, { url: '/data/binance/bars?timeframe=60' });

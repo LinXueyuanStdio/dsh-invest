@@ -47,15 +47,11 @@ export const PARSER_ALLOW = [
   { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'return (parseInstrumentRef(symbol, declared)?.ticker ?? symbol).trim();', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(text);', reason: 'Vela 只回传字符串' },
-  { file: 'packages/dsh-invest/src/host/invest/http-input.ts', text: "const parsed = parseInstrumentRef((params.get('instrument') ?? '').trim());", reason: 'HTTP 查询参数' },
   { file: 'packages/dsh-invest/src/host/charts/actions.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'agent 动作入参' },
   { file: 'packages/dsh-invest/src/host/trading/session-instrument.ts', text: 'const parsed = parseInstrumentRef(text);', reason: '会话 header 是持久化输入' },
-  { file: 'packages/dsh-invest/src/host/invest/directory.ts', text: 'const parsed = parseInstrument(instrument);', reason: '旧串入口（结构化重载已存在）' },
-  { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'const ticker = identity?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim();', reason: '旧串入口（quote/coverage 已有结构分支）' },
-  { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'const ticker = ref?.ticker ?? identity?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim();', reason: '旧串入口（quote/coverage 已有结构分支）' },
-  { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'const wantedVenue = ref?.venue ?? parseInstrument(instrument)?.venue;', reason: '旧串入口（quote/coverage 已有结构分支）' },
   { file: 'packages/dsh-invest/src/shared/invest/identity.ts', text: 'const parsed = parseInstrument(text);', reason: '唯一语法实现' },
   { file: 'packages/dsh-invest-canvas/src/client/cards/target.ts', text: 'const ref = parseInstrumentRef(text);', reason: '画布卡片的用户手输配置边界' },
+  { file: 'packages/dsh-invest-watchlist/src/client/manual.ts', text: 'const parsed = parseInstrument(text);', reason: '自选手输边界' },
   { file: 'packages/dsh-invest/src/client/chart/prediction.ts', text: "return parseInstrument(symbol)?.venue ?? '';", reason: 'Vela 预测面板' },
 ];
 

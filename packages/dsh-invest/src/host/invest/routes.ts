@@ -8,8 +8,7 @@
  *  - `GET|HEAD /router/coverage?venue=&ticker=&market=&timeframe=&from=&to=`
  *  - `GET|HEAD /router/quote?venue=&ticker=&market=`
  *
- * 序列/报价也接受旧的 `instrument=VENUE[:MARKET]:TICKER`；同时给 `venue`+`ticker`
- * 时结构化字段优先，市场轴不再从串里拆。
+ * 序列/报价只接受 `venue` + `ticker`（+ 可选 `market`）。
  *
  * 业务判断全在 `router.ts`；这一层不 import `HostFeed`，因此可以用一个纯替身
  * 测全部分支。返回 `false` 表示「不是我的路径」，调用方继续走旧分派。
@@ -107,7 +106,7 @@ function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries 
     return { ok: false, message: 'timeframe 必填' };
   }
   if (target === undefined) {
-    return { ok: false, message: 'instrument 或 venue+ticker 必填' };
+    return { ok: false, message: 'venue 与 ticker 必填' };
   }
   const session = stringParam(params, 'session');
   if (session !== undefined && session !== 'regular' && session !== 'extended') {

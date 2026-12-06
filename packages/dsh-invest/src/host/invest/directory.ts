@@ -3,8 +3,8 @@
  *
  * 这一层只做**选源**，不做取数、不碰网络:
  *  - `list()/venues()` 直接读 manifest 投影；
- *  - `resolveHistory(instrument, velaTimeframe)` 按 `VENUE:` 前缀、`accepts`
- *    与 `timeframes` 选出唯一一个 venue；
+ *  - `resolveHistoryRef(ref, vela)` 按结构化 venue、`accepts` 与 `timeframes`
+ *    选出唯一一个 venue；
  *  - `resolveCatalog(venueId?)` 只留能枚举标的的 venue。
  *
  * 它不缓存:注册/替换/撤销会让注册表 revision 变化，下一次读就能看到新投影。
@@ -16,7 +16,7 @@
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import { declaredMarketsOf, type Venue } from '../feed/venues.ts';
 import type { InvestSourcesRegistry } from '../sources/contracts.ts';
-import { parseInstrument, splitTickerMarket, type MarketKey } from '../../shared/invest/identity.ts';
+import { splitTickerMarket, type MarketKey } from '../../shared/invest/identity.ts';
 import type { SymbolMatchContext } from '../../shared/invest/manifest.ts';
 import { supports, type VenueCaps } from '../../shared/invest/projection.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
@@ -42,15 +42,6 @@ export type QuoteResolution =
 
 /** Router 读的合并目录。 */
 export interface InvestDirectory {
-  /**
-   * 把 `VENUE:TICKER` 归一成当前身份（旧 venue id → 当前 venue + 市场后缀）。
-   * @param instrument - 用户/文档里的写法。
-   */
-  resolveInstrument?(instrument: string): {
-    readonly venue: Venue;
-    readonly ticker: string;
-    readonly market?: MarketKey;
-  } | undefined;
   /** 合并后的元数据（直接注册 + `ctx.invest` 投影）。 */
   list(): readonly PluginSourceInfo[];
   /** 合并后的 venue（带函数，host-only）。 */
@@ -59,34 +50,18 @@ export interface InvestDirectory {
   /** 注册表签名；投影/直接注册变化都会让字符串变化。 */
   revision(): string;
   /**
-   * 为一个 `instrument + Vela 周期` 选 venue。
-   * @param instrument - `VENUE:TICKER` 或裸 ticker。
-   * @param vela - Vela 周期（`'D'` / `'W'` / `'M'` / `'60'` …），已由调用方翻译。
-   */
-  resolveHistory(instrument: string, vela: string, context?: SymbolMatchContext): HistoryResolution;
-  /**
-   * 所有覆盖 `instrument + 周期` 的 venue，按注册顺序；场景选择在 Router 里做。
-   * 可选：旧测试替身没有它时 Router 退回 `resolveHistory`。
-   */
-  resolveHistoryCandidates?(instrument: string, vela: string, context?: SymbolMatchContext): readonly Venue[];
-  /**
-   * 结构化选源：venue 已定，ticker 与市场键分开给。
-   *
-   * 可选：旧测试替身没有它时 Router 回落串入口。这条入口**不**解析
-   * `instrument` —— 调用方（HTTP 的结构化字段、文档里的 identity）已经拆好了。
+   * 为一个结构化的标的 + Vela 周期选 venue。
    * @param ref - venue + ticker + 可选市场键/资产类别。
-   * @param vela - Vela 周期。
+   * @param vela - Vela 周期（`'D'` / `'W'` / `'M'` / `'60'` …），已由调用方翻译。
    * @param context - 标的判定上下文。
    */
-  resolveHistoryRef?(ref: StructuredRef, vela: string, context?: SymbolMatchContext): HistoryResolution;
+  resolveHistoryRef(ref: StructuredRef, vela: string, context?: SymbolMatchContext): HistoryResolution;
   /**
-   * 结构化选源：venue 已定，ticker 与市场键分开给。
-   *
-   * 可选：旧测试替身没有它时 Router 回落串入口。
+   * 所有覆盖 `ref + 周期` 的 venue，按注册顺序；场景选择在 Router 里做。
    * @param ref - 身份（venue + ticker + 可选市场键）。
    * @param vela - Vela 周期。
    */
-  resolveHistoryRefCandidates?(ref: { readonly venue: string; readonly ticker: string; readonly market?: string; readonly type?: string }, vela: string): readonly Venue[];
+  resolveHistoryRefCandidates(ref: StructuredRef, vela: string): readonly Venue[];
   /**
    * 能枚举标的的 venue；`venueId` 给了就只留那一个（不存在时返回空）。
    * @param venueId - 可选的 venue id。
@@ -240,42 +215,9 @@ export function createInvestDirectory(
     venues: allVenues,
     revision: () => String(options.revision?.() ?? 0),
 
-    resolveInstrument(instrument) {
-      const parsed = parseInstrument(instrument);
-      if (parsed === undefined) return undefined;
-      const candidates = allVenues().filter((venue) => venue.id === parsed.venue);
-      const venue = candidates.find((one) => one.accepts?.(parsed.symbol) ?? true);
-      return venue === undefined ? undefined : { venue, ticker: parsed.symbol };
-    },
-
-    resolveHistory(instrument, vela, context) {
-      const parsed = parseInstrument(instrument);
-      const ticker = parsed?.symbol ?? instrument.trim();
-      const candidates = parsed === undefined
-        ? allVenues()
-        : allVenues().filter((venue) => venue.id === parsed.venue);
-      return historyOf(candidates, { ticker }, vela, context);
-    },
-
     resolveHistoryRef(ref, vela, context) {
       const candidates = allVenues().filter((venue) => venue.id === ref.venue);
       return historyOf(candidates, ref, vela, context);
-    },
-
-    resolveHistoryCandidates(instrument, vela, context) {
-      const parsed = parseInstrument(instrument);
-      const ticker = parsed?.symbol ?? instrument.trim();
-      const candidates = parsed === undefined
-        ? allVenues()
-        : allVenues().filter((venue) => venue.id === parsed.venue);
-      const covered = coveredHistoryVenues(candidates, ticker, undefined, vela, context);
-      /*
-       * 裸标的的自动选源不能把测试网算成一个候选：它与真实交易所同名同市场，
-       * 冷探测会真的选中它，画出来的是测试网价格。显式 `VENUE:TICKER` 仍读得到。
-       */
-      if (parsed !== undefined) return covered;
-      const real = covered.filter((venue) => venue.caps?.history?.synthetic !== true);
-      return real.length > 0 ? real : covered;
     },
 
     resolveHistoryRefCandidates(ref, vela) {

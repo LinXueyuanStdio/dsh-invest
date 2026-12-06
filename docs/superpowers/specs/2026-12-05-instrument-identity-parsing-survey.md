@@ -854,5 +854,8 @@ membership。
 2. **B3**：`QuoteTarget` / `QuoteRow` 只带 `venue/ticker/market`，`QuoteRow` 去掉
    `instrumentId`，`QuoteBatch.missing` 改成目标数组；host 用 `instrumentRefKey` 对账，
    `QuoteReadOptions.markets` 删除（没有消费者）。8 个 provider 的报价切面改为回显结构字段。
-3. **B2**：`resolveSeriesOf` 只在串入口拼 `venue:market:ticker`；结构化入口直接走
-   `resolveHistoryRef`，旧目录的回退分支保留一次拼接。
+3. **B2**：旧串入口整体删除。`HistoryRequest` / `SeriesQuery` / `CoverageRequest` /
+   `QuoteRequest` 只收 `venue/ticker/market`；`InvestDirectory` 去掉
+   `resolveInstrument` / `resolveHistory` / `resolveHistoryCandidates`，保留
+   `resolveHistoryRef` / `resolveHistoryRefCandidates` / `resolveQuoteRef`；
+   `instrumentQueryOf` 不再读 `instrument` 查询参数。

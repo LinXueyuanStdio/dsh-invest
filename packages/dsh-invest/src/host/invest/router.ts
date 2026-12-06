@@ -39,7 +39,6 @@ import { createFlightLedger } from '../feed/flight.ts';
 import type { InvestDirectory } from './directory.ts';
 import {
   marketOfKey,
-  parseInstrument,
   splitTickerMarket,
   type ContractSpec,
   type MarketFamily,
@@ -77,11 +76,10 @@ export type DataResult<T> =
 
 /** 一次历史读取。 */
 export interface HistoryRequest {
-  /** `VENUE:TICKER` 或裸 ticker（HTTP 串入口）。与 `venue`+`ticker` 二选一。 */
-  readonly instrument?: string;
-  /** 结构化入口：调用方已经知道身份时用它，省掉拼串再拆一次。 */
-  readonly venue?: string;
-  readonly ticker?: string;
+  /** 场所 id。 */
+  readonly venue: string;
+  /** 源侧 ticker（不含 venue / 市场段）。 */
+  readonly ticker: string;
   /** 规范市场键；结构化入口里显式给。 */
   readonly market?: string;
   /** 契约层周期（`'1d'` / `'1w'` / `'1M'` / `'60m'` …）。 */
@@ -129,21 +127,25 @@ export interface HistoryData {
  * @param timeframe - 契约周期。
  * @returns 候选或一个失败信封。
  */
-/** 结构化入口的身份；缺 venue/ticker 时返回 undefined（走串入口）。 */
-function structuredRefOf(target: {
+/** 一次序列读取的身份（缺字段时由 Router 回 `bad-args`）。 */
+interface SeriesTarget {
   readonly venue?: string;
   readonly ticker?: string;
   readonly market?: string;
   readonly type?: string;
-}): {
+}
+
+/** 结构化身份；venue/ticker 有一项为空时 undefined。 */
+function structuredRefOf(target: SeriesTarget): {
   readonly venue: string;
   readonly ticker: string;
   readonly market?: string;
   readonly type?: string;
 } | undefined {
-  if (target.venue === undefined || target.venue === '' || target.ticker === undefined || target.ticker === '') return undefined;
+  if (target.venue === undefined || target.venue.trim() === '' || target.ticker === undefined || target.ticker.trim() === '') {
+    return undefined;
+  }
   return {
-    // venue id 契约定为小写；旧串入口由 `parseInstrument` 小写化，结构化入口要对齐。
     venue: target.venue.trim().toLowerCase(),
     ticker: target.ticker,
     ...(target.market === undefined || target.market === '' ? {} : { market: target.market }),
@@ -151,24 +153,18 @@ function structuredRefOf(target: {
   };
 }
 
-/**
- * 串入口的兼容写法：只给旧目录（没有结构化 resolver）与 feed 兜底用。
- *
- * 结构化字段优先：同时给了 `venue`+`ticker` 时，`instrument` 只是另一份可能过时
- * 的表示，不能盖住显式的市场轴。
- */
-function instrumentOfTarget(target: { readonly instrument?: string; readonly venue?: string; readonly ticker?: string; readonly market?: string }): string {
-  const ref = structuredRefOf(target);
-  if (ref !== undefined) {
-    return ref.market === undefined ? `${ref.venue}:${ref.ticker}` : `${ref.venue}:${ref.market}:${ref.ticker}`;
-  }
-  return target.instrument ?? '';
+/** 诊断/主题用的可读标签。 */
+function labelOf(target: { readonly venue: string; readonly ticker: string; readonly market?: string }): string {
+  const venue = target.venue.trim().toLowerCase();
+  return target.market === undefined || target.market === ''
+    ? `${venue}:${target.ticker}`
+    : `${venue}:${target.market}:${target.ticker}`;
 }
 
 function resolveSeriesCandidates(
   directory: InvestDirectory,
   feed: HostFeed,
-  target: { readonly instrument?: string; readonly venue?: string; readonly ticker?: string; readonly market?: string; readonly type?: string },
+  target: SeriesTarget,
   timeframe: string,
 ): { ok: true; value: readonly ResolvedSeries[] } | { ok: false; result: DataResult<never> } {
   const vela = velaTimeframe(timeframe as Timeframe);
@@ -179,60 +175,35 @@ function resolveSeriesCandidates(
     };
   }
   const ref = structuredRefOf(target);
+  if (ref === undefined) {
+    return { ok: false, result: fail('bad-args', 'venue 与 ticker 必填') };
+  }
   /*
-   * 结构化入口：venue 与 ticker 已经分开，目录不必再拆串。候选为空时仍回落到
-   * 单序列选源，兜住「目录没有、feed 认识」的交易所 Key 派生源。
+   * 候选为空时回落到单序列选源，兜住「目录没有、feed 认识」的交易所 Key 派生源。
    */
-  if (ref !== undefined && directory.resolveHistoryRefCandidates !== undefined) {
-    const venues = directory.resolveHistoryRefCandidates(ref, vela);
-    const resolved: ResolvedSeries[] = venues.map((venue) => ({
+  const venues = directory.resolveHistoryRefCandidates(ref, vela);
+  const resolved: ResolvedSeries[] = venues.map((venue) => {
+    const split = ref.market === undefined
+      ? splitMarketPrefix(venue, ref.ticker)
+      : { ticker: ref.ticker, market: ref.market };
+    return {
       venue,
-      ticker: ref.ticker,
-      ...(ref.market === undefined ? {} : { market: ref.market }),
+      ticker: split.ticker,
+      ...(split.market === undefined ? {} : { market: split.market }),
       timeframe: timeframe as Timeframe,
       vela,
-    }));
-    if (resolved.length > 0) return { ok: true, value: resolved };
-  } else {
-    const instrument = instrumentOfTarget(target);
-    if (instrument === '') {
-      return { ok: false, result: fail('bad-args', 'instrument 不能为空') };
-    }
-    const venues = directory.resolveHistoryCandidates?.(instrument, vela, {
-      ...(target.market === undefined || target.market === '' ? {} : { market: target.market }),
-      ...(target.type === undefined || target.type === '' ? {} : { type: target.type }),
-    }) ?? [];
-    /*
-     * 串入口只解析**一次**：目录按 venue 过滤时已经拆过 instrument 的 venue 段，
-     * 这里取同一份 ticker/市场给每个候选，不再逐个 venue 重拆。
-     */
-    const identity = directory.resolveInstrument?.(instrument);
-    const ticker = identity?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim();
-    const resolved: ResolvedSeries[] = [];
-    if (ticker !== '') {
-      for (const venue of venues) {
-        const split = splitMarketPrefix(venue, ticker);
-        const market = split.market ?? identity?.market;
-        resolved.push({
-          venue,
-          ticker: split.ticker,
-          ...(market === undefined ? {} : { market }),
-          timeframe: timeframe as Timeframe,
-          vela,
-        });
-      }
-    }
-    if (resolved.length > 0) return { ok: true, value: resolved };
-  }
+    };
+  });
+  if (resolved.length > 0) return { ok: true, value: resolved };
   const single = resolveSeriesOf(directory, feed, target, timeframe);
   return single.ok ? { ok: true, value: [single.value] } : single;
 }
 
 export interface SeriesQuery {
-  /** `VENUE:TICKER`（旧串入口）。与 `venue`+`ticker` 二选一；同时给时结构化字段优先。 */
-  readonly instrument?: string;
-  readonly venue?: string;
-  readonly ticker?: string;
+  /** 场所 id。 */
+  readonly venue: string;
+  /** 源侧 ticker（不含 venue / 市场段）。 */
+  readonly ticker: string;
   readonly market?: string;
   /** 目录行的资产类别 / 市场类型；参与候选匹配，不参与上游请求。 */
   readonly type?: string;
@@ -268,10 +239,8 @@ export interface DataFrame {
 
 /** 一次冷段覆盖查询。 */
 export interface CoverageRequest {
-  /** 旧串入口；与 `venue`+`ticker` 二选一。 */
-  readonly instrument?: string;
-  readonly venue?: string;
-  readonly ticker?: string;
+  readonly venue: string;
+  readonly ticker: string;
   readonly market?: string;
   readonly timeframe: string;
   readonly from: number;
@@ -287,8 +256,8 @@ export interface CoverageData {
 
 /** 一次报价读取。 */
 export interface QuoteRequest {
-  readonly venue?: string;
-  readonly ticker?: string;
+  readonly venue: string;
+  readonly ticker: string;
   readonly market?: string;
 }
 
@@ -500,7 +469,7 @@ interface ResolvedSeries {
 function resolveSeriesOf(
   directory: InvestDirectory,
   feed: HostFeed,
-  target: { readonly instrument?: string; readonly venue?: string; readonly ticker?: string; readonly market?: string; readonly type?: string },
+  target: SeriesTarget,
   timeframe: string,
 ): { ok: true; value: ResolvedSeries } | { ok: false; result: DataResult<never> } {
   const vela = velaTimeframe(timeframe as Timeframe);
@@ -511,19 +480,11 @@ function resolveSeriesOf(
     };
   }
   const ref = structuredRefOf(target);
-  /*
-   * 结构化入口只读结构；串入口（旧路由、没有结构化 resolver 的目录）才拼一次。
-   */
-  const instrument = ref === undefined ? instrumentOfTarget(target) : '';
-  const identity = ref === undefined ? directory.resolveInstrument?.(instrument) : undefined;
-  const ticker = ref?.ticker ?? identity?.ticker
-    ?? (ref === undefined ? parseInstrument(instrument)?.symbol ?? instrument.trim() : '');
-  if (ticker === '') {
-    return { ok: false, result: fail('bad-args', 'instrument 不能为空') };
+  if (ref === undefined) {
+    return { ok: false, result: fail('bad-args', 'venue 与 ticker 必填') };
   }
-  const resolution = ref !== undefined && directory.resolveHistoryRef !== undefined
-    ? directory.resolveHistoryRef(ref, vela)
-    : directory.resolveHistory(ref === undefined ? instrument : instrumentOfTarget(target), vela);
+  const ticker = ref.ticker;
+  const resolution = directory.resolveHistoryRef(ref, vela);
   if (resolution.kind === 'no-venue') {
     /*
      * 交易所 Key 派生的源不在 manifest 目录里，但 HostFeed 认识它们（它们的
@@ -531,7 +492,7 @@ function resolveSeriesOf(
      * 否则 `/data/<exchange-source>/bars` 会在 Router 门面变成 404 —— 以前直连
      * HostFeed 的路径能取到数。
      */
-    const wantedVenue = ref?.venue ?? (ref === undefined ? parseInstrument(instrument)?.venue : undefined);
+    const wantedVenue = ref.venue;
     const venue = (feed.venues ?? [])
       .filter((one) => wantedVenue === undefined || one.id === wantedVenue)
       .find((one) => {
@@ -540,7 +501,7 @@ function resolveSeriesOf(
         return (one.accepts?.(split.ticker) ?? true) && one.timeframes.includes(vela);
       });
     if (venue === undefined) {
-      return { ok: false, result: fail('not-covered', `没有覆盖 ${ref === undefined ? instrument : `${ref.venue}:${ref.ticker}`} 的 venue`) };
+      return { ok: false, result: fail('not-covered', `没有覆盖 ${labelOf(ref)} 的 venue`) };
     }
     const split = splitMarketPrefix(venue, ticker);
     return {
@@ -562,7 +523,7 @@ function resolveSeriesOf(
   }
   // 显式市场键优先于 ticker 前缀，也优先于身份别名带出的市场。
   const split = splitMarketPrefix(resolution.venue, ticker);
-  const market = ref?.market ?? identity?.market ?? split.market;
+  const market = ref.market ?? split.market;
   return {
     ok: true,
     value: {
@@ -720,7 +681,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
 
   /** bars 的订阅/粘滞主题：同一标的同一周期共享一个现任，按工作区分开。 */
   const barsTopicOf = (q: SeriesQuery): string =>
-    ['bars:history', instrumentOfTarget(q), q.timeframe, options.workspace ?? ''].join('\u0000');
+    ['bars:history', labelOf(q), q.timeframe, options.workspace ?? ''].join('\u0000');
 
   /** 尝试候选；湖/缓存命中不记账，只有上游尝试才记。失败返回错误给调用方折信封。 */
   const tryBars = async (
@@ -789,7 +750,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   const read = async (candidates: readonly ResolvedSeries[], q: SeriesQuery): Promise<DataResult<DataFrame>> => {
     try {
       const attempt = await tryBars(candidates, q);
-      if (!attempt.ok) return errorOf(attempt.error, instrumentOfTarget(q));
+      if (!attempt.ok) return errorOf(attempt.error, labelOf(q));
       const { resolved, result } = attempt;
       const sources = result.sources;
       if (result.bars.length === 0) {
@@ -820,7 +781,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         ...(stale ? { stale: true as const } : {}),
       };
     } catch (error) {
-      return errorOf(error, instrumentOfTarget(q));
+      return errorOf(error, labelOf(q));
     }
   };
 
@@ -869,7 +830,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   ): Promise<DataResult<HistoryData>> => {
     try {
       const attempt = await tryBars(candidates, q);
-      if (!attempt.ok) return errorOf(attempt.error, instrumentOfTarget(q));
+      if (!attempt.ok) return errorOf(attempt.error, labelOf(q));
       const { resolved, result } = attempt;
       if (q.timeframe === '1m') {
         try {
@@ -896,7 +857,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         ...(result.stale === true ? { stale: true as const } : {}),
       };
     } catch (error) {
-      return errorOf(error, instrumentOfTarget(q));
+      return errorOf(error, labelOf(q));
     }
   };
 
