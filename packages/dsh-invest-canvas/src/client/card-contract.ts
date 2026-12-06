@@ -132,14 +132,26 @@ export interface CanvasCardProps {
 /**
  * 卡片打开标的的结构化目标。
  *
- * 画布卡片配置里是用户手输的 `VENUE[:MARKET]:TICKER` 串；点击时解析一次再交给
- * 核心，核心不再从 `instrumentId` 拆。
+ * 配置里存的就是它；展示、报价与打开详情都直接读这三个字段，不再从串里反解。
+ * 核心的 `InstrumentOpenTarget` 比它多一个可选的 `instrumentId`，所以这份目标
+ * 可以直接交给 `openInstrument`（结构上是它的子类型）。
  */
 export interface CanvasOpenTarget {
-  readonly instrumentId: string;
-  readonly venue?: string;
+  readonly venue: string;
   readonly ticker: string;
   readonly market?: string;
+}
+
+/**
+ * K 线卡的配置。
+ *
+ * `target` 是结构化标的；用户手输的 `VENUE[:MARKET]:TICKER` 只活在编辑框的草稿
+ * 里，按「应用」时由 `cards/target.ts` 的边界函数解析一次。旧文档里的
+ * `instrumentId` 字段不再被读取 —— 缺 `target` 的卡片显示为未设置。
+ */
+export interface CanvasKlineCardConfig {
+  readonly target?: CanvasOpenTarget;
+  readonly timeframe: string;
 }
 
 /** 卡片类型的描述符(挂在组件上)。 */

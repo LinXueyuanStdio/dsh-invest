@@ -17,8 +17,8 @@ import {
 import { Eye, EyeOff, X, createElement as lucideElement } from 'lucide';
 import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
-import { venueOfChartSymbol } from './prediction.ts';
-import { bareTickerOf, tickerWithoutMarket } from './venue-market.ts';
+import { tickerWithoutMarket } from './venue-market.ts';
+import { velaSymbolOf } from '../../shared/invest/identity.ts';
 
 /** 原生指标类型，也是 chart.json 里 `natives[].type`。 */
 export const CANDLE_OVERLAY_TYPE = 'dsh-invest-candle-overlay';
@@ -105,35 +105,30 @@ export function isPriceCandleCandidate(candidate: OverlayCandidate): boolean {
  * @returns 不是预测市场时为 true。
  */
 export function chartIsPriceCandle(symbol: string): boolean {
-  return !hostVenueIsPrediction(venueOfChartSymbol(symbol));
+  return !hostVenueIsPrediction(instrumentOfVelaSymbol(symbol)?.venue ?? '');
+}
+
+/** 叠加标的的结构化身份；`market` 只在确实有市场轴时出现。 */
+export interface OverlayInstrument {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
 }
 
 /**
- * 候选（结构化字段）的规范键，与 {@link overlayInstrumentKey} 同一口径。
+ * 同一只叠加标的的规范键：`venue[:market]:ticker`。
  *
- * 面板拿到的 `OverlayCandidate` 已经带 venue/ticker；不要再把
- * `instrumentId` 传回来拆一遍 —— 那条串的市场段还会被剥掉，两个不同的市场
- * 会撞成同一个键。
- * @param parts - venue 与 ticker。
- * @returns 可比较的键。
+ * venue 小写、ticker 大写并去掉可能挂在 ticker 前的市场段；`market` 参与键，
+ * 所以同一 ticker 的现货与永续是两条叠加。身份由结构字段直接给出，不再从串反解。
+ * @param parts - venue + ticker（+ 可选市场）。
+ * @returns 可比较的键；venue 或 ticker 为空时为空串。
  */
-function overlayKeyOf(parts: { readonly venue: string; readonly ticker: string }): string {
-  return `${parts.venue.trim().toLowerCase()}:${tickerWithoutMarket(parts.ticker.trim()).toUpperCase()}`;
-}
-
-/**
- * 同一只标的的规范键：venue 小写 + ticker 去掉可选的市场段。
- *
- * 图表文档可能存 `tencent:stock:600519`，搜索结果可能是 `tencent:600519`；
- * 两者是同一只。
- * @param symbol - 图表/搜索里的标的。
- * @returns 可比较的键。
- */
-export function overlayInstrumentKey(symbol: string): string {
-  const raw = symbol.trim();
-  const parts = instrumentOfVelaSymbol(raw);
-  if (parts === undefined) return `:${raw.toUpperCase()}`;
-  return `${parts.venue}:${tickerWithoutMarket(parts.ticker).toUpperCase()}`;
+export function overlayInstrumentKey(parts: OverlayInstrument): string {
+  const venue = parts.venue.trim().toLowerCase();
+  const ticker = tickerWithoutMarket(parts.ticker.trim()).toUpperCase();
+  if (venue === '' || ticker === '') return '';
+  const market = (parts.market ?? '').trim().toLowerCase();
+  return market === '' ? `${venue}:${ticker}` : `${venue}:${market}:${ticker}`;
 }
 
 /** 叠加色板：避开主图的涨跌绿/红，靠色相区分不同标的。 */
@@ -159,11 +154,11 @@ function hashOf(text: string): number {
 
 /**
  * 一只叠加标的的主色。
- * @param symbol - 叠加的标的。
+ * @param parts - 叠加标的结构化身份。
  * @returns 十六进制颜色。
  */
-export function overlayColorOf(symbol: string): string {
-  const key = overlayInstrumentKey(symbol);
+export function overlayColorOf(parts: OverlayInstrument): string {
+  const key = overlayInstrumentKey(parts);
   return OVERLAY_PALETTE[hashOf(key) % OVERLAY_PALETTE.length]!;
 }
 
@@ -180,11 +175,11 @@ function withAlpha(hex: string, alpha: number): string {
 
 /**
  * 叠加蜡烛的配色：同一个色相，实体半透明让主图透出来；涨/跌用透明度区分。
- * @param symbol - 叠加的标的。
+ * @param parts - 叠加标的结构化身份。
  * @returns 蜡烛的 up / down 颜色。
  */
-export function overlayCandleColors(symbol: string): { readonly up: string; readonly down: string } {
-  const base = overlayColorOf(symbol);
+export function overlayCandleColors(parts: OverlayInstrument): { readonly up: string; readonly down: string } {
+  const base = overlayColorOf(parts);
   return { up: withAlpha(base, 0.62), down: withAlpha(base, 0.3) };
 }
 
@@ -248,6 +243,8 @@ function mergeFetchedBars(fetched: readonly OHLCV[], existing: readonly OHLCV[])
 /** 叠加指标：按主图的周期取另一只标的的 bar，按时间对齐后 emit 成蜡烛。 */
 function createCandleOverlay(): NativeIndicator {
   let ctx: NativeIndicatorContext | undefined;
+  /** 结构身份是这里的主人；Vela 串只在取数/订阅那道边界上生成。 */
+  let instrument: OverlayInstrument = { venue: '', ticker: '' };
   let symbol = '';
   let suspended = false;
   let overlayBars: OHLCV[] = [];
@@ -270,6 +267,15 @@ function createCandleOverlay(): NativeIndicator {
   const clearRetry = (): void => {
     if (retryTimer !== undefined) clearTimeout(retryTimer);
     retryTimer = undefined;
+  };
+
+  /** 只读 schema 的结构字段；旧 `{ symbol }` 输入不再被认成标的。 */
+  const readInputs = (inputs: Record<string, unknown>): void => {
+    const venue = typeof inputs['venue'] === 'string' ? inputs['venue'].trim() : '';
+    const ticker = typeof inputs['ticker'] === 'string' ? inputs['ticker'].trim() : '';
+    const market = typeof inputs['market'] === 'string' ? inputs['market'].trim() : '';
+    instrument = { venue, ticker, ...(market === '' ? {} : { market }) };
+    symbol = venue === '' || ticker === '' ? '' : velaSymbolOf({ venue, ticker });
   };
 
   /**
@@ -334,15 +340,16 @@ function createCandleOverlay(): NativeIndicator {
         ? emptyBar(bar.time)
         : { time: bar.time, open: source.open, high: source.high, low: source.low, close: source.close };
     });
-    const colors = overlayCandleColors(target);
+    const colors = overlayCandleColors(instrument);
+    const label = tickerWithoutMarket(instrument.ticker);
     current.emit({
-      title: bareTickerOf(target),
+      title: label,
       paneHint: 'price',
       ownScale: true,
       priceAxisLabel: true,
       series: [{
         id: `${CANDLE_OVERLAY_TYPE}:${target}`,
-        title: bareTickerOf(target),
+        title: label,
         paneId: '',
         kind: 'candle',
         bars,
@@ -424,7 +431,7 @@ function createCandleOverlay(): NativeIndicator {
   return {
     start(next, inputs) {
       ctx = next;
-      symbol = typeof inputs['symbol'] === 'string' ? inputs['symbol'].trim() : '';
+      readInputs(inputs);
       suspended = false;
       needsCatchup = false;
       sync();
@@ -437,7 +444,7 @@ function createCandleOverlay(): NativeIndicator {
       // 视口变化不单独取数：`onBars` 已经覆盖「历史往前长」的那条路径。
     },
     setInputs(inputs) {
-      symbol = typeof inputs['symbol'] === 'string' ? inputs['symbol'].trim() : '';
+      readInputs(inputs);
       if (ctx === undefined || suspended) return;
       sync();
     },
@@ -460,6 +467,7 @@ function createCandleOverlay(): NativeIndicator {
       clearRetry();
       reset();
       ctx = undefined;
+      instrument = { venue: '', ticker: '' };
       symbol = '';
     },
   };
@@ -474,24 +482,47 @@ export const candleOverlayDescriptor: NativeIndicatorDescriptor = {
   legend: false,
   multiInstance: true,
   catalog: false,
-  inputsSchema: () => [{
-    key: 'symbol',
-    title: 'Symbol',
-    type: 'string',
-    defval: '',
-    group: 'Settings',
-    // 值永远非空，所以这一行永远不显示；但字段必须在 schema 里，
-    // 否则持久化（inputDeltas）会把 symbol 丢掉。
-    when: { key: 'symbol', equals: '' },
-  }],
-  defaultInputs: () => ({ symbol: '' }),
+  /*
+   * 身份在创建时一次写全，三个字段在运行期都非空，所以这几行在设置对话框里
+   * 不会出现；但字段仍必须声明 —— 没有 schema 的键会被 inputDeltas 丢掉，
+   * 叠加就恢复不回来。
+   */
+  inputsSchema: () => [
+    {
+      key: 'venue',
+      title: 'Venue',
+      type: 'string',
+      defval: '',
+      group: 'Settings',
+      when: { key: 'ticker', equals: '' },
+    },
+    {
+      key: 'ticker',
+      title: 'Ticker',
+      type: 'string',
+      defval: '',
+      group: 'Settings',
+      when: { key: 'venue', equals: '' },
+    },
+    {
+      key: 'market',
+      title: 'Market',
+      type: 'string',
+      defval: '',
+      group: 'Settings',
+      when: [{ key: 'venue', equals: '' }, { key: 'ticker', equals: '' }],
+    },
+  ],
+  defaultInputs: () => ({ venue: '', ticker: '', market: '' }),
   create: createCandleOverlay,
 };
 
 /** 叠加的一行。 */
 interface OverlayRow {
   readonly handle: CandleOverlayIndicatorLike;
-  readonly symbol: string;
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
 }
 
 /** 一个元素。 */
@@ -537,16 +568,26 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     const out: OverlayRow[] = [];
     for (const handle of chart.indicators()) {
       if (handle.nativeType !== CANDLE_OVERLAY_TYPE) continue;
-      const symbol = String(handle.inputValues()['symbol'] ?? '').trim();
-      if (symbol === '') continue;
-      out.push({ handle, symbol });
+      const values = handle.inputValues();
+      const venue = String(values['venue'] ?? '').trim();
+      const ticker = String(values['ticker'] ?? '').trim();
+      if (venue === '' || ticker === '') continue;
+      const market = String(values['market'] ?? '').trim();
+      out.push({ handle, venue, ticker, ...(market === '' ? {} : { market }) });
     }
     return out;
   };
 
   const baseOverlayable = (): boolean => chartIsPriceCandle(context.symbol);
 
-  const venueOf = (symbol: string): string => instrumentOfVelaSymbol(symbol)?.venue ?? '';
+  /** 底图的结构身份；认不出 Vela 串时 undefined。 */
+  const chartInstrument = (): OverlayInstrument | undefined => instrumentOfVelaSymbol(context.symbol);
+
+  /** 候选是不是当前底图（键同口径）。 */
+  const sameAsChart = (parts: OverlayInstrument): boolean => {
+    const base = chartInstrument();
+    return base !== undefined && overlayInstrumentKey(base) === overlayInstrumentKey(parts);
+  };
 
   /**
    * 图只注册「文档里出现过的标的 + 当前标的」的源。恢复出来的叠加要在面板挂上时补登记，
@@ -554,8 +595,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
    */
   const ensureProviders = (): void => {
     for (const row of rows()) {
-      const venue = venueOf(row.symbol);
-      if (venue !== '') options.ensureProvider?.(venue);
+      if (row.venue !== '') options.ensureProvider?.(row.venue);
     }
   };
 
@@ -591,13 +631,13 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       fail(text('当前宿主不支持叠加。', 'This host cannot overlay candles.'));
       return;
     }
-    const wanted = overlayKeyOf(candidate);
-    if (wanted === '' || wanted === overlayInstrumentKey(context.symbol)) {
+    const wanted = overlayInstrumentKey(candidate);
+    if (wanted === '' || sameAsChart(candidate)) {
       fail(text('它就是当前标的。', 'That is the current symbol.'));
       return;
     }
     const existing = rows();
-    if (existing.some((row) => overlayInstrumentKey(row.symbol) === wanted)) {
+    if (existing.some((row) => overlayInstrumentKey(row) === wanted)) {
       fail(text('这条 K 线已经叠加了。', 'That candle is already overlaid.'));
       return;
     }
@@ -606,7 +646,14 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       return;
     }
     if (candidate.venue !== '') options.ensureProvider?.(candidate.venue);
-    context.addNativeIndicator(CANDLE_OVERLAY_TYPE, { inputs: { symbol: candidate.instrumentId } });
+    const market = candidate.market?.trim();
+    context.addNativeIndicator(CANDLE_OVERLAY_TYPE, {
+      inputs: {
+        venue: candidate.venue,
+        ticker: candidate.ticker,
+        ...(market === undefined || market === '' ? {} : { market }),
+      },
+    });
     show(text('已叠加。', 'Overlaid.'));
     render();
   };
@@ -619,9 +666,9 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     const opened = options.openPicker({
       accept(candidate) {
         if (!isPriceCandleCandidate(candidate)) return false;
-        const wanted = overlayKeyOf(candidate);
-        if (wanted === '' || wanted === overlayInstrumentKey(context.symbol)) return false;
-        return !rows().some((row) => overlayInstrumentKey(row.symbol) === wanted);
+        const wanted = overlayInstrumentKey(candidate);
+        if (wanted === '' || sameAsChart(candidate)) return false;
+        return !rows().some((row) => overlayInstrumentKey(row) === wanted);
       },
       onPick(candidate) {
         addOverlay(candidate);
@@ -659,11 +706,11 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     for (const row of current) {
       const line = element('div', 'dsh-invest-ext-list-row dsh-invest-ext-overlay-row');
       line.dataset['testid'] = 'candle-overlay-row';
-      line.dataset['symbol'] = row.symbol;
+      line.dataset['symbol'] = `${row.venue}:${row.ticker}`;
       const swatch = element('span', 'dsh-invest-ext-swatch');
-      swatch.style.background = overlayColorOf(row.symbol);
-      const title = element('span', 'dsh-invest-ext-title', bareTickerOf(row.symbol));
-      const venue = element('span', 'dsh-invest-ext-caption', instrumentOfVelaSymbol(row.symbol)?.venue ?? '');
+      swatch.style.background = overlayColorOf(row);
+      const title = element('span', 'dsh-invest-ext-title', tickerWithoutMarket(row.ticker));
+      const venue = element('span', 'dsh-invest-ext-caption', row.venue);
       const controls = element('span', 'dsh-invest-ext-row-actions');
       const toggle = rowAction(
         row.handle.visible ? Eye : EyeOff,

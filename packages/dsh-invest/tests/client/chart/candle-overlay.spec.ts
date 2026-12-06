@@ -32,12 +32,20 @@ describe('叠加 K 线的兼容判据', () => {
     expect(isPriceCandleCandidate({ instrumentId: 'custom:ABC', venue: 'custom', ticker: 'ABC' })).toBe(true);
   });
 
-  it('同一只标的的市场段不影响身份', () => {
-    expect(overlayInstrumentKey('tencent:stock:600519')).toBe('tencent:600519');
-    expect(overlayInstrumentKey('tencent:600519')).toBe('tencent:600519');
-    expect(overlayInstrumentKey('BINANCE:spot:BTC/USDT')).toBe('binance:BTC/USDT');
-    expect(overlayInstrumentKey('ccxt.binance:BTC/USDT:USDT')).toBe('ccxt.binance:BTC/USDT:USDT');
-    expect(overlayInstrumentKey('BINANCE:linear-usdt:BTC/USDT:USDT')).toBe('binance:BTC/USDT:USDT');
+  it('规范键直接由结构字段生成：venue 小写、ticker 大写', () => {
+    expect(overlayInstrumentKey({ venue: 'Tencent', ticker: '600519' })).toBe('tencent:600519');
+    expect(overlayInstrumentKey({ venue: ' tencent ', ticker: '510300', market: 'stock' })).toBe('tencent:stock:510300');
+    expect(overlayInstrumentKey({ venue: 'BINANCE', ticker: 'BTC/USDT', market: 'spot' })).toBe('binance:spot:BTC/USDT');
+    expect(overlayInstrumentKey({ venue: 'ccxt.binance', ticker: 'BTC/USDT:USDT' })).toBe('ccxt.binance:BTC/USDT:USDT');
+    expect(overlayInstrumentKey({ venue: '', ticker: '600519' })).toBe('');
+    expect(overlayInstrumentKey({ venue: 'tencent', ticker: '   ' })).toBe('');
+  });
+
+  it('同 ticker 不同 market 是不同键', () => {
+    expect(overlayInstrumentKey({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' }))
+      .not.toBe(overlayInstrumentKey({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }));
+    expect(overlayInstrumentKey({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' }))
+      .not.toBe(overlayInstrumentKey({ venue: 'binance', ticker: 'BTCUSDT' }));
   });
 
   it('底图是预测市场时不能叠', () => {
@@ -60,9 +68,11 @@ describe('叠加序列对齐与配色', () => {
   });
 
   it('同一只标的每次拿到同一个颜色', () => {
-    expect(overlayColorOf('tencent:stock:600519')).toBe(overlayColorOf('tencent:600519'));
-    expect(overlayColorOf('tencent:600519')).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(overlayCandleColors('tencent:600519').up).not.toBe(overlayCandleColors('tencent:600519').down);
+    expect(overlayColorOf({ venue: 'tencent', ticker: '600519' }))
+      .toBe(overlayColorOf({ venue: 'TENCENT', ticker: '600519' }));
+    expect(overlayColorOf({ venue: 'tencent', ticker: '600519' })).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(overlayCandleColors({ venue: 'tencent', ticker: '600519' }).up)
+      .not.toBe(overlayCandleColors({ venue: 'tencent', ticker: '600519' }).down);
   });
 });
 
@@ -74,7 +84,8 @@ describe('candleOverlayDescriptor', () => {
     expect(candleOverlayDescriptor.legend).toBe(false);
     expect(candleOverlayDescriptor.multiInstance).toBe(true);
     expect(candleOverlayDescriptor.catalog).toBe(false);
-    expect(candleOverlayDescriptor.inputsSchema().map((input) => input.key)).toEqual(['symbol']);
+    expect(candleOverlayDescriptor.inputsSchema().map((input) => input.key)).toEqual(['venue', 'ticker', 'market']);
+    expect(candleOverlayDescriptor.defaultInputs()).toEqual({ venue: '', ticker: '', market: '' });
   });
 
   it('把另一只标的的 bar 对齐成蜡烛，并用自己的价格轴', async () => {
@@ -94,7 +105,7 @@ describe('candleOverlayDescriptor', () => {
       pushData: vi.fn(),
       fetchSeries: async () => [BAR(10, 3.5), BAR(20, 3.6)],
       subscribeSeries: subscribe,
-    } as never, { symbol: 'eastmoney:510300' });
+    } as never, { venue: 'eastmoney', ticker: '510300' });
     await Promise.resolve();
     await Promise.resolve();
     const output = emit.mock.calls.at(-1)?.[0] as {
@@ -111,6 +122,28 @@ describe('candleOverlayDescriptor', () => {
     instance.stop();
   });
 
+  it('market 留在结构身份里，Vela 边界只拿 venue:ticker', async () => {
+    const subscribe = vi.fn(() => () => {});
+    const instance = candleOverlayDescriptor.create();
+    instance.start({
+      id: 'i1',
+      symbol: 'binance:ETHUSDT',
+      timeframe: '1h',
+      live: true,
+      bars: () => [BAR(10, 100), BAR(20, 101)],
+      data: { canonicalSymbol: (value: string) => value },
+      emit: vi.fn(),
+      setStatus: vi.fn(),
+      pushData: vi.fn(),
+      fetchSeries: async () => [BAR(10, 3.5)],
+      subscribeSeries: subscribe,
+    } as never, { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(subscribe).toHaveBeenCalledWith('binance:BTCUSDT', '1h', expect.any(Function));
+    instance.stop();
+  });
+
   it('叠加当前标的自身时不画第二份', async () => {
     const emit = vi.fn();
     const instance = candleOverlayDescriptor.create();
@@ -124,22 +157,65 @@ describe('candleOverlayDescriptor', () => {
       emit,
       setStatus: vi.fn(),
       pushData: vi.fn(),
-    } as never, { symbol: 'tencent:600519' });
+    } as never, { venue: 'tencent', ticker: '600519', market: 'stock' });
     expect(emit.mock.calls.at(-1)?.[0]).toEqual({ series: [] });
+    instance.stop();
+  });
+
+  it('旧 { symbol } 输入不再被识别成标的', () => {
+    const emit = vi.fn();
+    const setStatus = vi.fn();
+    const fetchSeries = vi.fn(async () => [BAR(10, 3.5)]);
+    const instance = candleOverlayDescriptor.create();
+    instance.start({
+      id: 'i1',
+      symbol: 'tencent:600519',
+      timeframe: '1d',
+      live: true,
+      bars: () => [BAR(10, 100)],
+      data: { canonicalSymbol: (value: string) => value },
+      emit,
+      setStatus,
+      pushData: vi.fn(),
+      fetchSeries,
+    } as never, { symbol: 'eastmoney:510300' });
+    expect(emit).toHaveBeenCalledWith({ series: [] });
+    expect(setStatus).toHaveBeenCalledWith('idle');
+    expect(fetchSeries).not.toHaveBeenCalled();
     instance.stop();
   });
 });
 
 describe('叠加面板', () => {
-  function makePanel(options: { symbol?: string; seeded?: readonly string[] } = {}) {
-    const handles: CandleOverlayIndicatorLike[] = (options.seeded ?? []).map((symbol, index) => ({
-      id: `seed${String(index)}`,
-      nativeType: CANDLE_OVERLAY_TYPE,
-      visible: true,
-      inputValues: () => ({ symbol }),
-      remove: () => {},
-      setVisible: () => {},
-    }));
+  interface OverlaySeed {
+    readonly venue: string;
+    readonly ticker: string;
+    readonly market?: string;
+  }
+
+  function makePanel(options: {
+    symbol?: string;
+    seeded?: readonly OverlaySeed[];
+    legacy?: readonly string[];
+  } = {}) {
+    const handles: CandleOverlayIndicatorLike[] = [
+      ...(options.seeded ?? []).map((seed, index) => ({
+        id: `seed${String(index)}`,
+        nativeType: CANDLE_OVERLAY_TYPE,
+        visible: true,
+        inputValues: () => ({ ...seed }),
+        remove: () => {},
+        setVisible: () => {},
+      })),
+      ...(options.legacy ?? []).map((symbol, index) => ({
+        id: `legacy${String(index)}`,
+        nativeType: CANDLE_OVERLAY_TYPE,
+        visible: true,
+        inputValues: () => ({ symbol }),
+        remove: () => {},
+        setVisible: () => {},
+      })),
+    ];
     const removed = vi.fn();
     const setVisible = vi.fn();
     const ensured: string[] = [];
@@ -148,12 +224,12 @@ describe('叠加面板', () => {
       on: () => () => {},
     };
     const addNativeIndicator = vi.fn((type: string, addOptions?: { inputs?: Record<string, unknown> }) => {
-      const symbol = String(addOptions?.inputs?.['symbol'] ?? '');
+      const inputs = addOptions?.inputs ?? {};
       const handle: CandleOverlayIndicatorLike = {
         id: `h${String(handles.length)}`,
         nativeType: type,
         visible: true,
-        inputValues: () => ({ symbol }),
+        inputValues: () => ({ ...inputs }),
         remove: () => {
           removed();
           handles.splice(handles.indexOf(handle), 1);
@@ -183,7 +259,9 @@ describe('叠加面板', () => {
     (view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement).click();
     expect(view.picker()).toBeDefined();
     view.picker()!.onPick({ instrumentId: 'sse:510500', venue: 'sse', ticker: '510500' });
-    expect(view.addNativeIndicator).toHaveBeenCalledWith(CANDLE_OVERLAY_TYPE, { inputs: { symbol: 'sse:510500' } });
+    expect(view.addNativeIndicator).toHaveBeenCalledWith(CANDLE_OVERLAY_TYPE, {
+      inputs: { venue: 'sse', ticker: '510500' },
+    });
     expect(view.ensured).toContain('sse');
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(1);
     (view.body.querySelector('[data-testid="candle-overlay-remove"]') as HTMLButtonElement).click();
@@ -192,20 +270,44 @@ describe('叠加面板', () => {
     view.panel.destroy();
   });
 
+  it('同 ticker 不同 market 是两条叠加', () => {
+    const view = makePanel();
+    const add = view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement;
+    add.click();
+    view.picker()!.onPick({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
+    add.click();
+    view.picker()!.onPick({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
+    expect(view.addNativeIndicator).toHaveBeenNthCalledWith(1, CANDLE_OVERLAY_TYPE, {
+      inputs: { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+    });
+    expect(view.addNativeIndicator).toHaveBeenNthCalledWith(2, CANDLE_OVERLAY_TYPE, {
+      inputs: { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' },
+    });
+    expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(2);
+    view.panel.destroy();
+  });
+
   it('候选过滤排除预测市场、当前标的与已叠加的标的', () => {
     const view = makePanel();
     (view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement).click();
     const accept = view.picker()!.accept;
     expect(accept({ instrumentId: 'polymarket:1', venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(false);
-    expect(accept({ instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519' })).toBe(false);
+    expect(accept({ instrumentId: 'tencent:stock:600519', venue: 'tencent', ticker: '600519', market: 'stock' })).toBe(false);
     expect(accept({ instrumentId: 'eastmoney:510300', venue: 'eastmoney', sourceAssetClass: 'etf', ticker: '510300' })).toBe(true);
     view.panel.destroy();
   });
 
   it('恢复出来的叠加在挂载时就补登记 provider', () => {
-    const view = makePanel({ seeded: ['sse:510300'] });
+    const view = makePanel({ seeded: [{ venue: 'sse', ticker: '510300', market: 'etf' }] });
     expect(view.ensured).toContain('sse');
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(1);
+    expect(view.body.querySelector('[data-testid="candle-overlay-row"]')?.getAttribute('data-symbol')).toBe('sse:510300');
+    view.panel.destroy();
+  });
+
+  it('旧 { symbol } 的叠加不再出现在面板里', () => {
+    const view = makePanel({ legacy: ['sse:510300'] });
+    expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(0);
     view.panel.destroy();
   });
 

@@ -15,7 +15,6 @@
  * @module dsh-invest/shared/trading/portfolio
  */
 
-import { parseInstrumentRef } from '../invest/identity.ts';
 import type { ExecutionMode, HoldingView } from './types.ts';
 
 /** 切片维度。 */
@@ -100,6 +99,8 @@ export interface PortfolioReconciliationRow {
 /** 组合里用到的一条成交。 */
 export interface PortfolioFill {
   readonly instrumentId: string;
+  /** 结构化身份；有它就不再从 instrumentId 猜。 */
+  readonly instrument?: { readonly venue: string; readonly ticker: string; readonly market?: string };
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
@@ -111,6 +112,8 @@ export interface PortfolioFill {
 export interface BookPosition {
   readonly qty: number;
   readonly avgPrice: number;
+  /** 建仓时带下来的结构化身份。 */
+  readonly instrument?: { readonly venue: string; readonly ticker: string; readonly market?: string };
 }
 
 /** 组合 id。 */
@@ -132,7 +135,11 @@ export function applyFill(book: Map<string, BookPosition>, fill: PortfolioFill):
   const current = book.get(fill.instrumentId);
   const delta = fill.side === 'buy' ? fill.qty : -fill.qty;
   if (current === undefined || current.qty === 0) {
-    book.set(fill.instrumentId, { qty: delta, avgPrice: fill.price });
+    book.set(fill.instrumentId, {
+      qty: delta,
+      avgPrice: fill.price,
+      ...(fill.instrument === undefined ? {} : { instrument: fill.instrument }),
+    });
     return -fee;
   }
   const sameSide = Math.sign(current.qty) === Math.sign(delta);
@@ -150,7 +157,11 @@ export function applyFill(book: Map<string, BookPosition>, fill: PortfolioFill):
   const next = current.qty + delta;
   if (next === 0) book.delete(fill.instrumentId);
   else if (Math.sign(next) !== Math.sign(current.qty)) book.set(fill.instrumentId, { qty: next, avgPrice: fill.price });
-  else book.set(fill.instrumentId, { qty: next, avgPrice: current.avgPrice });
+  else book.set(fill.instrumentId, {
+      qty: next,
+      avgPrice: current.avgPrice,
+      ...(current.instrument === undefined ? {} : { instrument: current.instrument }),
+    });
   return realized;
 }
 
@@ -169,12 +180,16 @@ export function bookFromFills(fills: readonly PortfolioFill[]): { readonly book:
  * @param instrumentId - 账本键。
  * @returns ticker 与（可选的）市场键。
  */
-function identityOfPosition(instrumentId: string): { readonly ticker: string; readonly market?: string } {
-  const parts = parseInstrumentRef(instrumentId);
-  return {
-    ticker: parts?.ticker ?? instrumentId,
-    ...(parts?.market === undefined ? {} : { market: parts.market }),
-  };
+function identityOfPosition(
+  position: BookPosition,
+  instrumentId: string,
+): { readonly ticker: string; readonly market?: string } {
+  return position.instrument === undefined
+    ? { ticker: instrumentId }
+    : {
+      ticker: position.instrument.ticker,
+      ...(position.instrument.market === undefined ? {} : { market: position.instrument.market }),
+    };
 }
 
 /** 把账本按给定的 mark 价格标成组合行。 */
@@ -190,7 +205,7 @@ export function valueBook(
     unrealizedPnl += unrealized;
     positions.push({
       instrumentId,
-      ...identityOfPosition(instrumentId),
+      ...identityOfPosition(position, instrumentId),
       qty: position.qty,
       avgPrice: position.avgPrice,
       markPrice,
@@ -246,7 +261,7 @@ export function buildAccountPortfolio(input: {
       const notional = position.qty < 0 ? -Math.abs(position.notional) : Math.abs(position.notional);
       return {
         instrumentId: position.instrumentId,
-        ...identityOfPosition(position.instrumentId),
+        ...identityOfPosition(position, position.instrumentId),
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: position.markPrice,

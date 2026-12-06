@@ -18,16 +18,15 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ArrowUpRight, Check, ExternalLink, Pencil } from 'lucide-react';
 import type { LocalizedText } from 'dsh-invest';
-import { parseInstrumentRef } from 'dsh-invest/identity';
 import type {
   CanvasAgentRendererComponent,
   CanvasCardProps,
-  CanvasOpenTarget,
   CanvasCardTypeComponent,
   CanvasCardTypeDescriptor,
 } from '../card-contract.ts';
 import type { CanvasCard } from '../../shared/canvas.ts';
 import { useDatasetData, useQuotes } from './hooks.ts';
+import { instrumentRefOf, klineConfigOf, parseOpenTarget } from './target.ts';
 import {
   asRecord,
   formatNumber,
@@ -239,18 +238,32 @@ function Sparkline({ values }: { readonly values: readonly number[] }): ReactEle
 
 export function KlineCard(props: CanvasCardProps): ReactElement {
   const t = props.t;
-  const instrumentId = typeof props.card.config['instrumentId'] === 'string' ? props.card.config['instrumentId'] : '';
-  const timeframe = typeof props.card.config['timeframe'] === 'string' ? props.card.config['timeframe'] : '1d';
+  const config = klineConfigOf(props.card.config);
+  const target = config.target;
+  const timeframe = config.timeframe;
+  // 报价面只收 instrument id 串;它由 target 现拼,不写回配置。
+  const instrumentRef = target === undefined ? '' : instrumentRefOf(target);
   const [editing, setEditing] = useState(false);
-  const [symbolDraft, setSymbolDraft] = useState(instrumentId);
+  const [symbolDraft, setSymbolDraft] = useState(instrumentRef);
   const [timeframeDraft, setTimeframeDraft] = useState(timeframe);
-  const ids = instrumentId === '' ? [] : [instrumentId];
+  const ids = instrumentRef === '' ? [] : [instrumentRef];
   const state = useQuotes(props, ids);
   const quote = state.quotes[0];
 
   const apply = (): void => {
-    props.edit?.setConfig({ instrumentId: symbolDraft.trim(), timeframe: timeframeDraft.trim() === '' ? '1d' : timeframeDraft.trim() });
+    // `target: undefined` 是「清空」:patch 合并后配置里不再有可用的 target。
+    props.edit?.setConfig({
+      target: parseOpenTarget(symbolDraft),
+      timeframe: timeframeDraft.trim() === '' ? '1d' : timeframeDraft.trim(),
+    });
     setEditing(false);
+  };
+
+  // 每次打开都把草稿对齐当前配置:清空后重新打开不该又看到上一次的串。
+  const beginEdit = (): void => {
+    setSymbolDraft(instrumentRef);
+    setTimeframeDraft(timeframe);
+    setEditing(true);
   };
 
   if (editing) {
@@ -282,15 +295,15 @@ export function KlineCard(props: CanvasCardProps): ReactElement {
   return (
     <div className="dsh-invest-canvas-kline">
       <div className="dsh-invest-canvas-kline-head">
-        <span className="dsh-invest-canvas-kline-symbol">{instrumentId === '' ? t('kline.symbol') : instrumentId}</span>
+        <span className="dsh-invest-canvas-kline-symbol">{target === undefined ? t('kline.symbol') : instrumentRef}</span>
         <span className="dsh-invest-canvas-badge">{timeframe}</span>
         {props.edit === undefined ? null : (
-          <button type="button" className="dsh-invest-canvas-icon" onClick={() => setEditing(true)} aria-label={t('card.settings')}>
+          <button type="button" className="dsh-invest-canvas-icon" onClick={beginEdit} aria-label={t('card.settings')}>
             <Pencil size={12} />
           </button>
         )}
       </div>
-      {instrumentId === ''
+      {target === undefined
         ? <Empty text={t('kline.setup')} />
         : (
           <>
@@ -303,7 +316,6 @@ export function KlineCard(props: CanvasCardProps): ReactElement {
         )}
       <button type="button" className="dsh-invest-canvas-link" onClick={() => {
         // 标的详情页自带那张 Vela 图:先复用详情,找不到才退回图表一级页。
-        const target = instrumentTargetOf(instrumentId);
         if (target !== undefined && props.openInstrument(target)) return;
         props.openPage('chart');
       }}>
@@ -311,22 +323,6 @@ export function KlineCard(props: CanvasCardProps): ReactElement {
       </button>
     </div>
   );
-}
-
-
-/** 用户手输的 `VENUE[:MARKET]:TICKER` → 结构化目标（画布配置的唯一解析边界）。 */
-function instrumentTargetOf(raw: string): CanvasOpenTarget | undefined {
-  const text = raw.trim();
-  if (text === '') return undefined;
-  const ref = parseInstrumentRef(text);
-  return ref === undefined
-    ? { instrumentId: text, ticker: text }
-    : {
-      instrumentId: text,
-      venue: ref.venue,
-      ticker: ref.ticker,
-      ...(ref.market === undefined ? {} : { market: ref.market }),
-    };
 }
 
 /* ────────────────────────────── 策略 / 执行会话 ────────────────────────────── */
@@ -491,7 +487,7 @@ export const BUILTIN_CARD_TYPES: readonly BuiltinCardType[] = Object.freeze([
       minHeight: 200,
       defaultWidth: 380,
       defaultHeight: 260,
-      create: () => ({ config: { instrumentId: '', timeframe: '1d' } }),
+      create: () => ({ config: { timeframe: '1d' } }),
     }),
   },
   {

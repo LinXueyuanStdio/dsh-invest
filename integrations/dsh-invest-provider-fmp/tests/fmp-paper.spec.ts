@@ -84,6 +84,23 @@ describe('FMP paper 执行器', () => {
       .rejects.toMatchObject({ message: 'paper-price-unavailable' });
   });
 
+  it('旧 intent 只有 instrumentId：不再反解，直接拒单', async () => {
+    const ex = create({ AAPL: 100 });
+    const legacy = { ...intent(), instrument: undefined } as unknown as OrderIntent;
+    await expect(ex.place(legacy, account()))
+      .rejects.toMatchObject({ code: 'rejected', message: 'instrument-required' });
+  });
+
+  it('标的只读 instrument；不从 instrumentId 反解', async () => {
+    const ex = create({ AAPL: 100, MSFT: 50 });
+    // `instrumentId` 故意指向另一只票：成交价仍取 `instrument.ticker` 的 AAPL。
+    const fill = await ex.place(intent({
+      instrumentId: 'MSFT',
+      instrument: { venue: 'fmp', ticker: 'AAPL' },
+    }), account());
+    expect(fill.price).toBe(100);
+  });
+
   it('卖出收 SEC 费 + TAF，现金账户不能做空', async () => {
     const ex = create({ AAPL: 100 });
     await ex.place(intent(), account());

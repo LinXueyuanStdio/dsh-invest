@@ -45,6 +45,8 @@ const PARSER_CALL = /\b(?:parseInstrumentRef|parseInstrument)\s*\(/;
 /** 允许的规范解析器调用：file + 归一化后的行文本 + 理由。每次新增都必须写理由。 */
 export const PARSER_ALLOW = [
   { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'return (parseInstrumentRef(symbol, declared)?.ticker ?? symbol).trim();', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(text);', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/host/invest/http-input.ts', text: 'const parsed = parseInstrumentRef((params.get(\'instrument\') ?? \'\').trim());', reason: 'HTTP 查询参数' },
   { file: 'packages/dsh-invest/src/host/charts/actions.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'agent 动作入参' },
   { file: 'packages/dsh-invest/src/host/trading/routes.ts', text: ': parseInstrument(raw);', reason: 'HTTP /instrument' },
@@ -65,6 +67,7 @@ export const PARSER_ALLOW = [
   { file: 'packages/dsh-invest/src/client/detail-model.ts', text: 'const parts = parseInstrumentRef(text);', reason: 'Vela 只回传字符串（详情图/图表入口）' },
   { file: 'packages/dsh-invest/src/client/chart/stock-detail-panel.ts', text: 'const ref = parseInstrumentRef(text);', reason: 'Vela 只回传字符串（dock 详情入口）' },
   { file: 'packages/dsh-invest-canvas/src/client/cards/builtin.tsx', text: 'const ref = parseInstrumentRef(text);', reason: '画布卡片的用户手输配置边界' },
+  { file: 'packages/dsh-invest-canvas/src/client/cards/target.ts', text: 'const ref = parseInstrumentRef(text);', reason: '画布卡片的用户手输配置边界' },
   { file: 'packages/dsh-invest/src/client/instrument/book-body.tsx', text: 'const raw = parseInstrumentRef(ticker)?.ticker ?? ticker;', reason: 'base/quote 契约缺口（调研 §D4）' },
   { file: 'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', text: 'const ref = parseInstrumentRef(symbol);', reason: '详情图换标的入口（Vela）' },
   { file: 'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', text: 'const venue = target.venue ?? parseInstrumentRef(target.instrumentId)?.venue ?? \'\';', reason: '详情图换标的入口（Vela）' },

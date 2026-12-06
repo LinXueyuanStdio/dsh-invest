@@ -45,6 +45,15 @@ function props(overrides: Partial<CanvasCardProps> = {}): CanvasCardProps {
   };
 }
 
+/** 受控输入框:走原生 setter 再派发 input,React 才认这次改动。 */
+function typeInto(input: Element | undefined, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  act(() => {
+    setter?.call(input, value);
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -114,19 +123,80 @@ describe('自选卡', () => {
 });
 
 describe('K 线卡', () => {
-  it('有标的时给「打开图表」,点击走一级页面', async () => {
+  it('结构化 target 往返:标题 / 报价 / 打开详情都读它', async () => {
+    const target = { venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT' };
+    const openInstrument = vi.fn(() => true);
     const openPage = vi.fn(() => true);
+    const port = fakeDataPort({
+      quotes: [{ instrumentId: 'BINANCE:spot:BTC/USDT', price: 100, pct: 1.5, chg: 1, spark: [1, 2, 1.5, 3] }],
+    });
     const view = mount(createElement(KlineCard, props({
-      card: card({ type: 'kline', config: { instrumentId: 'BINANCE:spot:BTC/USDT', timeframe: '1h' } }),
-      data: fakeDataPort({ quotes: [{ instrumentId: 'BINANCE:spot:BTC/USDT', price: 100, pct: 1.5, chg: 1, spark: [1, 2, 1.5, 3] }] }),
+      card: card({ type: 'kline', config: { target, timeframe: '1h' } }),
+      data: port,
+      openInstrument,
       openPage,
     })));
     await settle();
     expect(view.text()).toContain('BINANCE:spot:BTC/USDT');
+    expect(port.calls.quoteIds).toEqual([['BINANCE:spot:BTC/USDT']]);
     expect(view.text()).toContain('Open chart');
     const button = view.queryAll('button').find((one) => (one.textContent ?? '').includes('Open chart'));
     expect(button).toBeDefined();
     act(() => { (button as HTMLElement | undefined)?.click(); });
+    expect(openInstrument).toHaveBeenCalledWith(target);
+    expect(openPage).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('编辑框手输一次:保存的是结构化 target,不是串', async () => {
+    const setConfig = vi.fn();
+    const view = mount(createElement(KlineCard, props({
+      card: card({ type: 'kline', config: { timeframe: '1d' } }),
+      edit: { setConfig, setSubscription: vi.fn() },
+    })));
+    const settings = view.query('button[aria-label="Card settings"]');
+    act(() => { (settings as HTMLElement | null)?.click(); });
+    const [symbol, timeframe] = view.queryAll('input');
+    typeInto(symbol, 'BINANCE:spot:BTC/USDT');
+    typeInto(timeframe, '1h');
+    const apply = view.queryAll('button').find((one) => (one.textContent ?? '').includes('Apply'));
+    expect(apply).toBeDefined();
+    act(() => { (apply as HTMLElement | undefined)?.click(); });
+    expect(setConfig).toHaveBeenCalledWith({
+      target: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+      timeframe: '1h',
+    });
+    const saved = setConfig.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(saved).not.toHaveProperty('instrumentId');
+    expect(typeof saved['target']).toBe('object');
+    // 存回去的配置能直接再画出来(结构化往返)。
+    view.rerender(createElement(KlineCard, props({
+      card: card({ type: 'kline', config: saved }),
+      edit: { setConfig, setSubscription: vi.fn() },
+    })));
+    expect(view.text()).toContain('binance:spot:BTC/USDT');
+    view.unmount();
+  });
+
+  it('旧 instrumentId 配置不再被反解:卡片为空,点开只落一级页', async () => {
+    const openInstrument = vi.fn(() => true);
+    const openPage = vi.fn(() => true);
+    const port = fakeDataPort({
+      quotes: [{ instrumentId: 'BINANCE:spot:BTC/USDT', price: 100, pct: 1.5, chg: 1 }],
+    });
+    const view = mount(createElement(KlineCard, props({
+      card: card({ type: 'kline', config: { instrumentId: 'BINANCE:spot:BTC/USDT', timeframe: '1h' } }),
+      data: port,
+      openInstrument,
+      openPage,
+    })));
+    await settle();
+    expect(view.text()).toContain('Set the symbol and timeframe');
+    expect(view.text()).not.toContain('BINANCE:spot:BTC/USDT');
+    expect(port.calls.quotes).toBe(0);
+    const button = view.queryAll('button').find((one) => (one.textContent ?? '').includes('Open chart'));
+    act(() => { (button as HTMLElement | undefined)?.click(); });
+    expect(openInstrument).not.toHaveBeenCalled();
     expect(openPage).toHaveBeenCalledWith('chart');
     view.unmount();
   });

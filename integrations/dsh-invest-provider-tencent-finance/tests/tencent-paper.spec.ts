@@ -125,6 +125,13 @@ describe('Tencent paper 执行器', () => {
     expect(reads).not.toContain('000001');
   });
 
+  it('旧 intent 只有 instrumentId：不再反解，直接拒单', async () => {
+    const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
+    const legacy = { ...intent(), instrument: undefined } as unknown as OrderIntent;
+    await expect(ex.place(legacy, account()))
+      .rejects.toMatchObject({ code: 'not-covered', message: expect.stringContaining('tencent-paper-instrument-invalid') });
+  });
+
   it('A 股一手 100 股，佣金最低 5 元并含过户费', async () => {
     const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
     const fill = await ex.place(intent(), account());
