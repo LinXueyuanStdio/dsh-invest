@@ -243,8 +243,8 @@ test.describe('US-96 Token Plan 登录后余额与模型进宿主选择器', () 
     });
   });
 
-  test('Turnstile: 弹窗不显示密码表单,改为网页登录与注册链接', async ({ page }, testInfo) => {
-    test.setTimeout(120_000);
+  test('Turnstile: 挑战页回调后完成登录，模型进入页面', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
     const base = process.env.DSH_E2E_TOKEN_PLAN_BASE_URL;
     test.skip(base === undefined || base === '', '需要本地 token plan 替身');
     const control = await fetch(`${base}/__mock/turnstile`, {
@@ -265,11 +265,27 @@ test.describe('US-96 Token Plan 登录后余额与模型进宿主选择器', () 
     await stack.getByTestId('token-plan-sign-in').click();
     const dialog = page.getByRole('dialog', { name: /Token Plan/ });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(/human check|人机验证/i);
-    await expect(dialog.locator('#dsh-invest-ai-username')).toHaveCount(0);
-    await expect(dialog.getByTestId('token-plan-dialog-web-sign-in')).toHaveAttribute('href', /\/sign-in$/);
-    await expect(dialog.getByTestId('token-plan-dialog-web-register')).toHaveAttribute('href', /\/sign-up$/);
+    await dialog.getByLabel(/用户名|Username/).fill(TOKEN_PLAN_USERNAME);
+    await dialog.getByLabel(/密码|Password/).fill(TOKEN_PLAN_PASSWORD);
+    await dialog.getByRole('button', { name: /^(登录|Sign in)$/ }).click();
+
+    const pending = dialog.getByTestId('token-plan-turnstile');
+    await expect(pending).toBeVisible();
+    await expect(dialog.getByTestId('token-plan-turnstile-open')).toHaveAttribute('href', /\/turnstile\.html\?redirect=/);
     await page.waitForTimeout(450);
-    await page.screenshot({ path: testInfo.outputPath('token-plan-turnstile.png'), fullPage: true });
+    await dialog.screenshot({ path: testInfo.outputPath('token-plan-turnstile.png') });
+
+    const challengeUrl = await dialog.getByTestId('token-plan-turnstile-open').getAttribute('href');
+    expect(challengeUrl).toBeTruthy();
+    const popup = await page.context().newPage();
+    await popup.goto(challengeUrl ?? '');
+    await popup.waitForURL(/127\.0\.0\.1/, { timeout: 20_000 }).catch(() => undefined);
+    await expect(dialog).toBeHidden({ timeout: 30_000 });
+    await expect(stack).toContainText('$12.40', { timeout: 30_000 });
+    await expect(stack.locator('.dsh-invest-ai-models')).toContainText(TOKEN_PLAN_MODELS[0], { timeout: 30_000 });
+    await expect(stack).toContainText('sk-••••••••••••cdef');
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: testInfo.outputPath('token-plan-turnstile-done.png'), fullPage: true });
+    await popup.close().catch(() => undefined);
   });
 });

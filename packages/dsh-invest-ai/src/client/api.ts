@@ -12,6 +12,8 @@ import type {
   AiModelsPayload,
   AiPlansPayload,
   AiStatus,
+  AiTurnstileChallenge,
+  AiTurnstilePoll,
 } from '../shared/wire.ts';
 
 /** 失败。`code` 是服务端码,或客户端补的 `network` / `bad-response`。 */
@@ -44,7 +46,7 @@ export interface LoginOk {
 }
 
 /** 登录结果。 */
-export type LoginPayload = LoginOk | TwoFactorChallenge;
+export type LoginPayload = LoginOk | TwoFactorChallenge | { readonly turnstile: AiTurnstileChallenge };
 
 /** 充值入口。 */
 export interface RechargeEntry {
@@ -70,6 +72,8 @@ export interface TokenPlanApi {
   status(refresh?: boolean): Promise<ApiResult<AiStatus>>;
   login(username: string, password: string): Promise<ApiResult<LoginPayload>>;
   login2fa(flowToken: string, code: string): Promise<ApiResult<LoginPayload>>;
+  turnstilePoll(state: string): Promise<ApiResult<AiTurnstilePoll>>;
+  turnstileCancel(state: string): Promise<ApiResult<unknown>>;
   logout(): Promise<ApiResult<AiStatus>>;
   refresh(): Promise<ApiResult<AiStatus>>;
   models(refresh?: boolean): Promise<ApiResult<AiModelsPayload>>;
@@ -139,6 +143,12 @@ export function createTokenPlanApi(): TokenPlanApi {
     },
     login2fa(flowToken, code) {
       return request<LoginPayload>('/login/2fa', { method: 'POST', body: { flowToken, code } });
+    },
+    turnstilePoll(state) {
+      return request<AiTurnstilePoll>(`/turnstile/poll?${new URLSearchParams({ state }).toString()}`);
+    },
+    turnstileCancel(state) {
+      return request<unknown>('/turnstile/cancel', { method: 'POST', body: { state } });
     },
     logout() {
       return request<AiStatus>('/logout', { method: 'POST', body: {} });

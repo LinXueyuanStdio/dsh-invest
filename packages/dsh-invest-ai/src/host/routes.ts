@@ -14,6 +14,7 @@
 import { BODY_LIMIT, ROUTE_PREFIX, SSE_HEARTBEAT_MS } from '../shared/descriptor.ts';
 import type { AiErrorPayload, AiStatus } from '../shared/wire.ts';
 import type { AiAccount } from './account.ts';
+import type { AiTurnstileFlow } from './turnstile.ts';
 import type { AiConfig } from '../config.ts';
 
 /** 请求面。 */
@@ -45,6 +46,8 @@ export interface AiRouteDeps {
     poll(state: string): { readonly status: 'pending' | 'done' | 'error' | 'expired'; readonly code?: string };
     cancel(state: string): void;
   };
+  /** Turnstile 站点:挑战页 → 本机回调 → 带 token 登录。 */
+  readonly turnstile?: AiTurnstileFlow;
   readonly warn?: (message: string) => void;
 }
 
@@ -237,7 +240,20 @@ export function createAiRouteHandler(deps: AiRouteDeps): AiRouteHandler {
         const password = typeof body['password'] === 'string' ? body['password'] : '';
         if (username === '' || password === '') { fail(res, 400, 'bad-args'); return true; }
         const result = await deps.account.login(username, password);
+        if (!result.ok && result.code === 'turnstile' && deps.turnstile !== undefined) {
+          const started = await deps.turnstile.start({ username, password, siteUrl: deps.account.snapshot().endpoints.siteUrl });
+          if (!started.ok) { fail(res, 503, started.code); return true; }
+          send(res, 200, { turnstile: { state: started.state, url: started.url } });
+          return true;
+        }
         send(res, result.ok ? 200 : 401, result);
+        return true;
+      }
+      if (path === '/turnstile/cancel') {
+        const state = textOf(body['state']);
+        if (state === '') { fail(res, 400, 'bad-args'); return true; }
+        deps.turnstile?.cancel(state);
+        send(res, 200, { ok: true });
         return true;
       }
       if (path === '/login/2fa') {
@@ -286,6 +302,14 @@ export function createAiRouteHandler(deps: AiRouteDeps): AiRouteHandler {
         return true;
       }
       fail(res, 404, 'not-found');
+      return true;
+    }
+
+    if (path === '/turnstile/poll' && method === 'GET') {
+      if (deps.turnstile === undefined) { fail(res, 503, 'turnstile-unavailable'); return true; }
+      const state = url.searchParams.get('state') ?? '';
+      if (state === '') { fail(res, 400, 'bad-args'); return true; }
+      send(res, 200, deps.turnstile.poll(state));
       return true;
     }
 

@@ -19,7 +19,7 @@ import {
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ArrowLeft, ExternalLink, Eye, EyeOff, LogIn, RefreshCw, TriangleAlert } from 'lucide-react';
-import type { AiPlan, AiStatus } from '../../shared/wire.ts';
+import type { AiPlan, AiStatus, AiTurnstileChallenge } from '../../shared/wire.ts';
 import {
   boundTranslate,
   localeIdOf,
@@ -396,10 +396,15 @@ function applyLoginResult(
   result: LoginResult,
   setError: (code: string | undefined) => void,
   setTwoFactor: (value: { flowToken: string; methods: readonly string[] } | null) => void,
+  setTurnstile: (value: AiTurnstileChallenge | null) => void,
   store: TokenPlanStore,
 ): void {
   if (!result.ok) {
     setError(result.code);
+    return;
+  }
+  if ('turnstile' in result) {
+    setTurnstile(result.turnstile);
     return;
   }
   if ('twoFactor' in result) {
@@ -408,6 +413,7 @@ function applyLoginResult(
   }
   setError(undefined);
   setTwoFactor(null);
+  setTurnstile(null);
   void store.loadModels();
 }
 
@@ -465,6 +471,7 @@ function AuthDialog(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [oauth, setOauth] = useState<{ state: string; url: string } | null>(null);
+  const [turnstile, setTurnstile] = useState<AiTurnstileChallenge | null>(null);
   const startedAt = useRef(0);
 
   // 每次重新打开都清掉上一次的临时状态;用户名保留,密码在关闭时清空。
@@ -481,8 +488,54 @@ function AuthDialog(props: {
     setError(undefined);
     setTwoFactor(null);
     setOauth(null);
+    setTurnstile(null);
     setShowPassword(false);
   }, [open]);
+
+  // 关掉弹窗时取消还在等的挑战;回调服务器随即关闭。
+  useEffect(() => {
+    if (open || turnstile === null) return;
+    void store.turnstileCancel(turnstile.state);
+    setTurnstile(null);
+  }, [open, turnstile, store]);
+
+  // 挑战页回调后轮询结果;拿到 status/2FA/错误就收尾。
+  useEffect(() => {
+    if (turnstile === null) return undefined;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async (): Promise<void> => {
+      if (stopped) return;
+      const poll = await store.turnstilePoll(turnstile.state);
+      if (stopped) return;
+      if (poll === undefined) {
+        setError('network');
+        setTurnstile(null);
+        return;
+      }
+      if (poll.status === 'pending') {
+        timer = setTimeout(() => { void tick(); }, 1_000);
+        return;
+      }
+      if (poll.status === 'expired') {
+        setError('turnstile');
+        setTurnstile(null);
+        return;
+      }
+      if (poll.status === 'error') {
+        setError(poll.code);
+        setTurnstile(null);
+        return;
+      }
+      setTurnstile(null);
+      applyLoginResult(store.applyTurnstile(poll.result), setError, setTwoFactor, setTurnstile, store);
+    };
+    timer = setTimeout(() => { void tick(); }, 800);
+    return () => {
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [turnstile, store]);
 
   useEffect(() => {
     if (oauth === null) return undefined;
@@ -529,12 +582,12 @@ function AuthDialog(props: {
     if (twoFactor !== null) {
       const result = await store.login2fa(twoFactor.flowToken, twoFactorCode);
       setBusy(false);
-      applyLoginResult(result, setError, setTwoFactor, store);
+      applyLoginResult(result, setError, setTwoFactor, setTurnstile, store);
       return;
     }
     const result = await store.login(username, password);
     setBusy(false);
-    applyLoginResult(result, setError, setTwoFactor, store);
+    applyLoginResult(result, setError, setTwoFactor, setTurnstile, store);
   };
 
   const startOauth = async (provider: string): Promise<void> => {
@@ -563,9 +616,7 @@ function AuthDialog(props: {
     : username.trim() !== '' && password !== '';
   const site = status.endpoints.siteUrl;
   const webRegister = site === '' ? undefined : `${site}/sign-up`;
-  const webSignIn = site === '' ? undefined : `${site}/sign-in`;
   const isLogin = twoFactor === null;
-  const turnstile = status.turnstile === true && isLogin;
 
   return (
     <Modal
@@ -577,8 +628,30 @@ function AuthDialog(props: {
       className="dsh-invest-ai-dialog"
     >
       <div className="dsh-invest-ai-dialog-body" data-testid="token-plan-auth">
-        {turnstile
-          ? <Notice text={t('login.turnstile')} />
+        {turnstile !== null
+          ? (
+            <div className="dsh-invest-ai-turnstile" data-testid="token-plan-turnstile">
+              <p className="dsh-invest-ai-note" role="status">{t('login.turnstileWaiting')}</p>
+              <p className="dsh-invest-ai-note">{t('login.turnstileHint')}</p>
+              <a
+                className="dsh-invest-ai-button primary dsh-invest-ai-turnstile-open"
+                href={turnstile.url}
+                target="_blank"
+                rel="noreferrer"
+                data-testid="token-plan-turnstile-open"
+              >
+                {t('login.turnstileOpen')}
+                <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
+              </a>
+              <button
+                type="button"
+                className="dsh-invest-ai-text-button"
+                onClick={() => { void store.turnstileCancel(turnstile.state); setTurnstile(null); }}
+              >
+                {t('login.turnstileCancel')}
+              </button>
+            </div>
+          )
           : twoFactor === null
           ? (
             <form onSubmit={(event) => { void submit(event); }}>
@@ -644,20 +717,10 @@ function AuthDialog(props: {
             </form>
           )}
         {error === undefined ? null : <Notice text={failureText(t, error)} tone="bad" />}
-        {isLogin && !turnstile ? <p className="dsh-invest-ai-note">{t('login.note')}</p> : null}
-        {isLogin && (webRegister !== undefined || (turnstile && webSignIn !== undefined))
+        {isLogin && turnstile === null ? <p className="dsh-invest-ai-note">{t('login.note')}</p> : null}
+        {isLogin && turnstile === null && webRegister !== undefined
           ? (
             <div className="dsh-invest-ai-dialog-register">
-              {turnstile && webSignIn !== undefined
-                ? (
-                  <p>
-                    <a className="dsh-invest-ai-link" data-testid="token-plan-dialog-web-sign-in" href={webSignIn} target="_blank" rel="noreferrer">
-                      {t('login.webSignIn')}
-                      <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
-                    </a>
-                  </p>
-                )
-                : null}
               {webRegister === undefined
                 ? null
                 : (
@@ -672,7 +735,7 @@ function AuthDialog(props: {
             </div>
           )
           : null}
-        {isLogin && status.oauth.length > 0
+        {isLogin && turnstile === null && status.oauth.length > 0
           ? (
             <div className="dsh-invest-ai-dialog-alt">
               <span className="dsh-invest-ai-dialog-or">{t('login.or')}</span>

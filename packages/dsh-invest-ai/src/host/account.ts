@@ -53,7 +53,7 @@ export interface AiAccount {
   refreshModels(): Promise<{ readonly models: readonly string[]; readonly count: number; readonly code?: string }>;
   apiKey(): Promise<string | undefined>;
   invalidateKey(): Promise<void>;
-  login(username: string, password: string): Promise<AccountLoginResult>;
+  login(username: string, password: string, turnstile?: string): Promise<AccountLoginResult>;
   register(input: { username: string; password: string; email?: string; code?: string }): Promise<AccountLoginResult>;
   login2fa(flowToken: string, code: string): Promise<AccountLoginResult>;
   logout(): Promise<AiStatus>;
@@ -391,7 +391,7 @@ export function createAiAccount(options: {
     async invalidateKey() {
       await upstream.invalidateKey();
     },
-    login: (username, password) => upstream.login({ username, password }).then(loginOutcome),
+    login: (username, password, turnstile) => upstream.login({ username, password, ...(turnstile === undefined ? {} : { turnstile }) }).then(loginOutcome),
     register: (input) => upstream.register(input).then(loginOutcome),
     login2fa: (flowToken, code) => upstream.login2fa(flowToken, code).then(loginOutcome),
     async logout() {

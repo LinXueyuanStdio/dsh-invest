@@ -135,6 +135,24 @@ export type AiLoginResult =
   | { readonly ok: true; readonly twoFactor: AiTwoFactorChallenge }
   | { readonly ok: false; readonly error: AiErrorPayload };
 
+/** 站点要求 Turnstile 时,先打开挑战页;token 回到本机再完成登录。 */
+export interface AiTurnstileChallenge {
+  readonly state: string;
+  readonly url: string;
+}
+
+/** 挑战页回调后的轮询结果。 */
+export type AiTurnstilePoll =
+  | { readonly status: 'pending' }
+  | {
+    readonly status: 'done';
+    readonly result:
+      | { readonly ok: true; readonly status: AiStatus }
+      | { readonly ok: true; readonly twoFactor: AiTwoFactorChallenge };
+  }
+  | { readonly status: 'error'; readonly code: string; readonly message?: string }
+  | { readonly status: 'expired' };
+
 /** 模型清单。 */
 export interface AiModelsPayload {
   readonly models: readonly string[];

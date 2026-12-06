@@ -76,7 +76,7 @@ export interface SelfUser extends AiUser {
 /** 上游面。 */
 export interface Upstream {
   site(force?: boolean): Promise<ApiResult<SiteInfo>>;
-  login(input: { username: string; password: string }): Promise<LoginOutcome>;
+  login(input: { username: string; password: string; turnstile?: string }): Promise<LoginOutcome>;
   register(input: {
     username: string;
     password: string;
@@ -394,12 +394,13 @@ export function createUpstream(options: {
   };
 
   /** 登录请求(密码明文或加密)。 */
-  const loginRequest = async (input: { username: string; password: string }): Promise<LoginOutcome> => {
+  const loginRequest = async (input: { username: string; password: string; turnstile?: string }): Promise<LoginOutcome> => {
     const info = await site();
     const flags = info.ok ? info.value : undefined;
     if (flags !== undefined && !flags.passwordLoginEnabled) return { ok: false, code: 'login-disabled' };
-    // 登录接口要 POST /api/user/login?turnstile=<token>;本机没有浏览器 challenge,弹窗会改为网页登录。
-    if (flags?.turnstile === true) return { ok: false, code: 'turnstile' };
+    if (flags?.turnstile === true && (input.turnstile === undefined || input.turnstile === '')) {
+      return { ok: false, code: 'turnstile' };
+    }
     let body: Record<string, unknown> = { username: input.username, password: input.password };
     if (flags?.passwordEncryption === true) {
       const keyResponse = await request('/api/user/login/encryption-key');
@@ -419,7 +420,10 @@ export function createUpstream(options: {
         return { ok: false, code: 'password-encryption' };
       }
     }
-    const response = await request('/api/user/login', { method: 'POST', body: JSON.stringify(body) });
+    const query = input.turnstile === undefined || input.turnstile === ''
+      ? ''
+      : `?${new URLSearchParams({ turnstile: input.turnstile }).toString()}`;
+    const response = await request(`/api/user/login${query}`, { method: 'POST', body: JSON.stringify(body) });
     const result = envelope<unknown>(response);
     if (!result.ok) return { ok: false, code: result.code, ...(result.message === undefined ? {} : { message: result.message }) };
     const data = asRecord(result.value);

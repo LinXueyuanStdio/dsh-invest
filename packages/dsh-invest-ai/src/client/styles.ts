@@ -135,6 +135,28 @@ export const AI_CSS = `
   line-height: 1.55;
 }
 
+.dsh-invest-ai-turnstile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.dsh-invest-ai-turnstile .dsh-invest-ai-note {
+  margin: 0;
+}
+
+.dsh-invest-ai-turnstile-open {
+  width: 100%;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.dsh-invest-ai-turnstile-open:hover {
+  text-decoration: none;
+}
+
 .dsh-invest-ai-dialog-or {
   display: block;
   margin-bottom: 8px;

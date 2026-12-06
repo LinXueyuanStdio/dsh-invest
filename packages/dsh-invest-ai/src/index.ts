@@ -13,6 +13,7 @@ import { createAiAccount, type AiAccount } from './host/account.ts';
 import { createAiActions } from './host/actions.ts';
 import { createAiAdapter } from './host/adapter.ts';
 import { createOAuthFlow } from './host/oauth.ts';
+import { createTurnstileFlow } from './host/turnstile.ts';
 import { openExternal } from './host/open-external.ts';
 import {
   createAiRouteHandler,
@@ -232,6 +233,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
 
   let llm: LlmLike | undefined;
   let oauthFlow: ReturnType<typeof createOAuthFlow> | undefined;
+  let turnstileFlow: ReturnType<typeof createTurnstileFlow> | undefined;
 
   // 凭据域:可能晚到;到了就恢复会话。
   if (typeof ctx.inject === 'function') {
@@ -289,10 +291,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
           : Promise.resolve(false)),
         warn: (message) => { log.warn(message); },
       });
+      turnstileFlow = createTurnstileFlow({
+        account: theAccount,
+        warn: (message) => { log.warn(message); },
+      });
       const currentRoute = createAiRouteHandler({
         account: theAccount,
         config: configOf,
         oauth: oauthFlow,
+        turnstile: turnstileFlow,
         warn: (message) => { log.warn(message); },
       });
       route = currentRoute;
@@ -315,6 +322,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
         route = undefined;
         oauthFlow?.dispose();
         oauthFlow = undefined;
+        turnstileFlow?.dispose();
+        turnstileFlow = undefined;
         if (typeof dispose === 'function') dispose();
       };
     });
@@ -334,6 +343,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
       unsubscribeModels();
       oauthFlow?.dispose();
       oauthFlow = undefined;
+      turnstileFlow?.dispose();
+      turnstileFlow = undefined;
       route?.close();
       route = undefined;
       theAccount.dispose();

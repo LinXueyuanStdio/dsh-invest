@@ -251,6 +251,17 @@ export async function startTokenPlan() {
       return;
     }
 
+    if (method === 'GET' && url.pathname === '/turnstile.html') {
+      const redirect = url.searchParams.get('redirect') ?? '';
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      response.end(`<!doctype html><html><head><meta charset="utf-8"><title>人机验证</title></head><body>
+<script>
+  var target = ${JSON.stringify(redirect)};
+  if (target) location.replace(target + (target.indexOf('?') >= 0 ? '&' : '?') + 'turnstile=mock-token');
+</script></body></html>`);
+      return;
+    }
+
     if (method === 'GET' && url.pathname === '/api/status') {
       json(response, 200, {
         success: true,
@@ -274,6 +285,10 @@ export async function startTokenPlan() {
 
     if (method === 'POST' && (url.pathname === '/api/user/login' || url.pathname === '/api/user/register')) {
       const body = await readBody(request);
+      if (turnstileCheck && url.searchParams.get('turnstile') !== 'mock-token') {
+        json(response, 200, { success: false, message: 'Turnstile verification failed, please refresh and try again!' });
+        return;
+      }
       if (typeof body.username !== 'string' || body.username.trim() === ''
         || typeof body.password !== 'string' || body.password === '') {
         json(response, 200, { success: false, message: 'Invalid parameters' });
