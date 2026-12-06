@@ -215,6 +215,41 @@ describe('落到 Hub', () => {
     expect(calls[0]?.request.workspace).toBeUndefined();
   });
 
+  test('会话解析不到工作区时，用页面自报的工作区兜底', async () => {
+    /*
+     * 侧栏晚于页面启动渲染，`hello` 常常没有会话；缺了工作区，Hub 会去读全局
+     * 代理设置（用户把代理配在工作区），Binance 直连失败、盘口永远空着。
+     */
+    const { hub, calls } = fakeHub();
+    const planners = createMarketPlanners({
+      hub,
+      workspaceOf: async () => undefined,
+    });
+    const plan = await planners.get('orderbook')!({
+      kind: 'orderbook',
+      key: { venue: 'binance', symbol: 'BTC/USDT:USDT', timeframe: '1m', family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, depth: 10 },
+      workspace: ' /ws/page ',
+      sink: recorder().sink,
+      signal: new AbortController().signal,
+    });
+    await plan.open(recorder().sink);
+    expect(calls[0]?.request.workspace).toBe('/ws/page');
+  });
+
+  test('会话解析到工作区时，页面自报的工作区不覆盖它', async () => {
+    const { hub, calls } = fakeHub();
+    const planners = createMarketPlanners({ hub, workspaceOf: async () => 'ws-from-session' });
+    const plan = await planners.get('bars')!({
+      kind: 'bars',
+      key: { venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' },
+      workspace: '/ws/from-page',
+      sink: recorder().sink,
+      signal: new AbortController().signal,
+    });
+    await plan.open(recorder().sink);
+    expect(calls[0]?.request.workspace).toBe('ws-from-session');
+  });
+
   test('Hub 的上游失败原样抛出（server 折成 err）', async () => {
     const hub = {
       subscribe: async () => { throw Object.assign(new Error('没有 venue'), { code: 'not-covered' }); },

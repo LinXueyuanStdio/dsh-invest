@@ -45,6 +45,13 @@ export interface TicketInstrumentsInput {
   readonly settleCurrency?: string | null;
   /** 上次在这个 agent session 里选中的标的；命中就排到第一（默认选中它）。 */
   readonly restore?: TicketInstrumentRef;
+  /**
+   * 执行器建会话时声明的标的（账户出生名单），优先排在清单最前面。
+   *
+   * 目录冷启动时 `rows` 是空的：没有这份名单，票据会默选到别的市场的标的
+   * （盘口订阅首帧永远不来）。出生名单永远属于这个执行器的市场。
+   */
+  readonly preferred?: readonly string[];
 }
 
 /** 停牌/退市的标的下不了单，也没有盘口。 */
@@ -131,6 +138,25 @@ export function ticketInstrumentsOf(input: TicketInstrumentsInput): readonly Tic
       ...(row.market === undefined ? {} : { market: row.market }),
       ticker: symbol,
     });
+  }
+  /*
+   * 出生名单排在最前：它是这个执行器保证可交易的标的，也是目录冷启动时唯一
+   * 可信的「本市场」信号。目录里有这一行就用它的 label 与结构化字段。
+   */
+  for (const raw of [...(input.preferred ?? [])].reverse()) {
+    const symbol = raw.trim();
+    if (symbol === '') continue;
+    const index = out.findIndex((entry) => entry.symbol === symbol);
+    const entry = index >= 0
+      ? out[index]!
+      : {
+        symbol,
+        venue: input.venue,
+        ...(input.marketType === undefined || input.marketType === '' ? {} : { market: input.marketType }),
+        ticker: symbol,
+      };
+    if (index >= 0) out.splice(index, 1);
+    out.unshift(entry);
   }
   const restore = input.restore;
   if (restore === undefined) return out;

@@ -458,6 +458,55 @@ describe('订阅生命周期', () => {
     server.close();
   });
 
+  test('hello 没有会话时，page 自报的 workspace 进入 open 请求', async () => {
+    /*
+     * 真实页面里侧栏晚于 socket 渲染，`hello.sessionId` 常常是空的；市场订阅
+     * 需要工作区来选代理，页面随后的 `page` 帧带着它。漏了这一层，订阅会去读
+     * 全局设置，代理关着时上游直连失败、盘口永远空着。
+     */
+    const requests: Array<{ sessionId?: string; workspace?: string }> = [];
+    const server = createMuxServer({
+      open: async (request) => {
+        requests.push(request);
+        return { stop: () => {} };
+      },
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({
+      ch: 'page', path: '/invest', paths: ['/invest'], actions: [], indicatorEngines: [], epoch: 1, workspace: ' /ws/a ',
+    }));
+    await flush();
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {} }));
+    await flush();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.workspace).toBe('/ws/a');
+    expect(requests[0]?.sessionId).toBeUndefined();
+    server.close();
+  });
+
+  test('page 的空 workspace 不覆盖已知值', async () => {
+    const requests: Array<{ workspace?: string }> = [];
+    const server = createMuxServer({
+      open: async (request) => {
+        requests.push(request);
+        return { stop: () => {} };
+      },
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({
+      ch: 'page', path: '/a', paths: ['/a'], actions: [], indicatorEngines: [], epoch: 1, workspace: '/ws/a',
+    }));
+    await flush();
+    socket.receive(JSON.stringify({
+      ch: 'page', path: '/b', paths: ['/b'], actions: [], indicatorEngines: [], epoch: 2, workspace: '  ',
+    }));
+    await flush();
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {} }));
+    await flush();
+    expect(requests[0]?.workspace).toBe('/ws/a');
+    server.close();
+  });
+
   test('opener 的错误细节进 err.details（版本协商要用）', async () => {
     const server = createMuxServer({
       open: async () => {

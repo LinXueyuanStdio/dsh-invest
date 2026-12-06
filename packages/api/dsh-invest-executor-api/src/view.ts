@@ -40,6 +40,14 @@ export interface AccountView {
   readonly label: string;
   readonly mode: ExecutorMode;
   readonly venue: string;
+  /**
+   * 建会话时声明的标的（header 的出生名单）。
+   *
+   * 票据的默认标的一直取自目录；目录冷启动/未索引时名单为空，票据会默选到一个
+   * 本市场不存在的标的，盘口订阅静默无帧。账户自带的这份名单永远属于本执行器
+   * 的市场，可以给默认值兜底。
+   */
+  readonly instruments?: readonly string[];
   readonly equity: string | null;
   readonly currency: string | null;
   /** 现金账户的现金。 */
@@ -655,6 +663,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       label: input.labels?.[entry.executorId] ?? `${entry.pluginId}/${entry.kind}`,
       mode: entry.mode,
       venue: entry.venue,
+      ...(entry.instruments.length === 0 ? {} : { instruments: [...entry.instruments] }),
       equity: balance?.equity ?? (entry.initialCash === undefined ? null : String(entry.initialCash)),
       currency: balance?.currency ?? input.executorSettleCurrencyOf?.(entry.executorId) ?? null,
       ...(balance?.cash === undefined || balance.cash === null ? {} : { cash: balance.cash }),

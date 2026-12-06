@@ -96,6 +96,13 @@ export interface MuxOpenRequest {
   readonly key: unknown;
   readonly schemaVersion?: number;
   readonly sessionId?: string;
+  /**
+   * 页面自报的工作区（`page` 帧的 `workspace`）。
+   *
+   * 只作为「按会话解析不到工作区」时的兜底：侧栏在拿到会话之前就发出了 `hello`，
+   * 这条连接于是没有会话；市场订阅缺了工作区会去读全局设置（代理/分片都不对）。
+   */
+  readonly workspace?: string;
   readonly sink: MuxSink;
   readonly signal: AbortSignal;
 }
@@ -200,6 +207,8 @@ interface Connection {
   readonly subscriptions: Map<string, Subscription>;
   /** `hello` 带上来的会话；T6 的会话绑定用它。 */
   sessionId?: string;
+  /** 页面最近一次自报的工作区（`page.workspace`）；市场/数据集订阅的兜底提示。 */
+  pageWorkspace?: string;
   /** `hello` 之前到的 `page` 帧：客户端先发 hello，但顺序不该由客户端保证。 */
   pendingPage?: Extract<ClientFrame, { ch: 'page' }>;
   /** 连续多少个心跳周期没有任何活动。 */
@@ -732,6 +741,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
           key: frame.key,
           ...(frame.schemaVersion === undefined ? {} : { schemaVersion: frame.schemaVersion }),
           ...(sessionId === undefined ? {} : { sessionId }),
+          ...(conn.pageWorkspace === undefined ? {} : { workspace: conn.pageWorkspace }),
           sink,
           signal: abort.signal,
         });
@@ -857,6 +867,13 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         return;
       }
       case 'page': {
+        /*
+         * 页面自报的工作区随手记下来：这条连接可能没有会话（`hello` 早于侧栏渲染），
+         * 而市场/数据集订阅需要它来选代理与分片。空串不覆盖已知值。
+         */
+        if (typeof frame.workspace === 'string' && frame.workspace.trim() !== '') {
+          conn.pageWorkspace = frame.workspace.trim();
+        }
         if (!conn.helloed) {
           conn.pendingPage = frame;
           return;

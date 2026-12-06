@@ -21,6 +21,7 @@ import type { KindInfo } from '../../../shared/mux/wire.ts';
 import type { InvestHub } from '../../invest/hub/index.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
+import { resolveWorkspace } from './workspace.ts';
 
 /**
  * 本文件负责的行情 kind。
@@ -182,12 +183,7 @@ export function createMarketPlanners(options: MarketPlannerOptions): ReadonlyMap
   for (const kind of MARKET_KIND_IDS) {
     planners.set(kind, async (request) => {
       const key = normalizeMarketKey(request.key);
-      let workspace: string | undefined;
-      try {
-        workspace = await options.workspaceOf?.(request.sessionId);
-      } catch {
-        workspace = undefined;
-      }
+      const workspace = await resolveWorkspace(request, options.workspaceOf);
       return {
         identity: marketIdentity(kind, key, workspace),
         open: (sink) => openMarket(kind, key, workspace, options.hub, sink),
