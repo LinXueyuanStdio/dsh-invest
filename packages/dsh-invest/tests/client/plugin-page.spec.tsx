@@ -40,6 +40,8 @@ import type { ProviderConfigView } from '../../src/shared/provider-config.ts';
 import type { ClientCtx } from '../../src/client/types.ts';
 import type { WebSocketLike } from '../../src/client/channel/client.ts';
 import { mountShell, type FetchLike } from '../../src/client/shell.ts';
+import { setSessionId } from '../../src/client/session.ts';
+import { PATH_STORAGE_KEY, pathStorageKey, readLastPath, writeLastPath } from '../../src/client/path-storage.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import { TestCtx, TestLocale } from './helpers/harness.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
@@ -53,6 +55,8 @@ const copy = (key: keyof typeof DICT_EN, params?: Record<string, string | number
 
 afterEach(() => {
   document.body.innerHTML = '';
+  setSessionId(undefined);
+  localStorage.clear();
 });
 
 /** 语言面:真 TestLocale,只用来给 `t` 一个来源。 */
@@ -491,7 +495,7 @@ describe('安装', () => {
     expect(calls).toEqual(['dsh-invest']);
   });
 
-  test('pinToSidebar 关着时回对话,并导航到上次那页', () => {
+  test('pinToSidebar 关着时回对话,并导航到当前会话上次那页', () => {
     const shell = withShell();
     const calls: Array<string | null> = [];
     const ctx = new TestCtx();
@@ -499,10 +503,37 @@ describe('安装', () => {
     const seat = createOpenInvest(ctx as unknown as ClientCtx, settings, () => { /* 同上 */ });
     ctx.provide('layout', { selectPanel: (id: string | null) => { calls.push(id); } });
     shell.setPage('home', (() => null) as never);
-    window.localStorage.setItem('dsh-invest:path:v1', 'home');
+    setSessionId('agent-a');
+    writeLastPath('home', 'agent-a');
     seat.open();
     expect(calls).toEqual([null]);
     expect(shell.getSnapshot().path).toBe('home');
+  });
+
+  test('切 agent session 后打开投资,读的是新会话自己的页面', () => {
+    const shell = withShell();
+    const calls: Array<string | null> = [];
+    const ctx = new TestCtx();
+    const settings = settingsWith({ pinToSidebar: false });
+    const seat = createOpenInvest(ctx as unknown as ClientCtx, settings, () => { /* 同上 */ });
+    ctx.provide('layout', { selectPanel: (id: string | null) => { calls.push(id); } });
+    shell.setPage('home', (() => null) as never);
+    shell.setPage('strategy', (() => null) as never);
+    writeLastPath('home', 'agent-a');
+    writeLastPath('strategy', 'agent-b');
+
+    setSessionId('agent-a');
+    seat.open();
+    expect(shell.getSnapshot().path).toBe('home');
+
+    // 宿主切到工作区 B 的会话 b：插件页没有 tab 正文，模块级持有者会被更新。
+    setSessionId('agent-b');
+    seat.open();
+    expect(calls).toEqual([null, null]);
+    expect(shell.getSnapshot().path).toBe('strategy');
+    // a 的记录不受影响，切回去仍然是 a 自己的页面。
+    expect(readLastPath('agent-a')).toBe('home');
+    expect(pathStorageKey('agent-a')).toBe(`${PATH_STORAGE_KEY}:agent-a`);
   });
 });
 

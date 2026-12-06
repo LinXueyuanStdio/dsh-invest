@@ -353,6 +353,53 @@ describe('ChartTabsPage', () => {
     view.unmount();
   });
 
+  test('同一个图库、两个 agent session 的 tablist 各记各的:切回来后恢复自己的', async () => {
+    setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
+    /*
+     * 图库本身是工作区级（两张图两边都在），只有 tablist（open/active）按请求头
+     * 的 agent session 分开 —— 这正是服务端 index.json 的分桶口径。
+     */
+    const fetchImpl: FetchLike = async (input, init) => {
+      const session = init?.headers?.['x-dsh-invest-session'];
+      const charts = session === 'session-b'
+        ? { charts: [summary('btc', 'BTC'), summary('eth', 'ETH')], open: ['btc'], active: 'btc' }
+        : { charts: [summary('btc', 'BTC'), summary('eth', 'ETH')], open: ['btc', 'eth'], active: 'eth' };
+      if (input.startsWith('/dsh-invest/bootstrap')) {
+        return response(200, { charts, chartSlug: charts.active, document: { ...DEFAULT_CHART_DOCUMENT, name: charts.active }, revision: 1, source: 'file' });
+      }
+      if (input === '/dsh-invest/charts') return response(200, charts);
+      if (input === '/dsh-invest/settings') return response(200, { settings: { proxy: { enabled: false, url: '' }, builtins: [], custom: [] } });
+      if (input.includes('/sources')) return response(200, { sources: [] });
+      return response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'file' });
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl,
+    });
+    const view = mount(createElement(ChartTabsPage, { t, sessionId: 'session-a', workspace: '/ws/a' }));
+    await settle();
+    expect(tabSlugs(view)).toEqual(['btc', 'eth']);
+    expect(view.query('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')?.getAttribute('data-slug')).toBe('eth');
+
+    setSessionId('session-b');
+    setRequestWorkspace('/ws/b');
+    view.rerender(createElement(ChartTabsPage, { t, sessionId: 'session-b', workspace: '/ws/b' }));
+    await settle();
+    // b 自己的 tablist：只开着 btc，而不是 a 的 [btc, eth]/active=eth。
+    expect(tabSlugs(view)).toEqual(['btc']);
+    expect(view.query('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')?.getAttribute('data-slug')).toBe('btc');
+
+    // 切回 a：恢复 a 的 tablist。
+    setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
+    view.rerender(createElement(ChartTabsPage, { t, sessionId: 'session-a', workspace: '/ws/a' }));
+    await settle();
+    expect(tabSlugs(view)).toEqual(['btc', 'eth']);
+    expect(view.query('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')?.getAttribute('data-slug')).toBe('eth');
+    view.unmount();
+  });
+
   test('工作区晚到:同一会话换一把键重读,不把回退目录的列表留在屏上', async () => {
     setSessionId('session-a');
     const fetchImpl: FetchLike = async (input, init) => {

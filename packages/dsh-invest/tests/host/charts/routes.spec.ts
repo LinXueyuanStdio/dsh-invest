@@ -459,6 +459,60 @@ describe('PUT /charts/active', () => {
   });
 });
 
+describe('图表 tablist 按 agent session 分桶', () => {
+  const SESSION_HEADER = 'x-dsh-invest-session';
+
+  test('PUT /charts/active 写进请求头会话的桶；另一个会话读到的是自己那份', async () => {
+    const store = await readyStore();
+    const first = await firstSlug(store);
+    const second = (await store.create({ name: 'second' })).slug;
+    const put = async (session: string, active: string, open: string[]) => invoke(handlerFor(store), {
+      method: 'PUT',
+      url: `${ROUTE_PREFIX}/charts/active`,
+      headers: { [SESSION_HEADER]: session },
+      chunks: [JSON.stringify({ active, open })],
+    });
+    const read = async (session: string): Promise<{ open: string[]; active: string | null }> => {
+      const res = await invoke(handlerFor(store), {
+        url: `${ROUTE_PREFIX}/charts`,
+        headers: { [SESSION_HEADER]: session },
+      });
+      return JSON.parse(res.body) as { open: string[]; active: string | null };
+    };
+
+    expect((await put('session-a', first, [first])).statusCode).toBe(200);
+    expect((await put('session-b', second, [second])).statusCode).toBe(200);
+
+    expect(await read('session-a')).toMatchObject({ open: [first], active: first });
+    expect(await read('session-b')).toMatchObject({ open: [second], active: second });
+  });
+
+  test('POST /charts 只把新图的 tab 加进请求头会话', async () => {
+    const store = await readyStore();
+    const first = await firstSlug(store);
+    await store.setActive({ active: first, open: [first] }, 'session-a');
+
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts`,
+      headers: { [SESSION_HEADER]: 'session-b' },
+      chunks: [JSON.stringify({ name: 'from-b' })],
+    });
+    expect(res.statusCode).toBe(201);
+    const created = (JSON.parse(res.body) as { slug: string }).slug;
+
+    const read = async (session: string): Promise<{ open: string[]; active: string | null }> => {
+      const list = await invoke(handlerFor(store), {
+        url: `${ROUTE_PREFIX}/charts`,
+        headers: { [SESSION_HEADER]: session },
+      });
+      return JSON.parse(list.body) as { open: string[]; active: string | null };
+    };
+    expect(await read('session-a')).toMatchObject({ open: [first], active: first });
+    expect(await read('session-b')).toMatchObject({ open: [first, created], active: created });
+  });
+});
+
 describe('PUT /charts/:slug（整份替换）', () => {
   test('200 { revision }，之后 GET 看到新内容', async () => {
     const store = await readyStore();

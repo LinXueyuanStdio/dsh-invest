@@ -281,10 +281,11 @@ pointercancel / lostpointercapture → abort：batcher.cancel()，视觉恢复�
 - 窗口列表、几何、最小化状态在 `service.ts` 的 `ScopeState` 内存里，reload 归零。
 - 页面栈（`ctx.invest.pages`）同样只在内存里，reload 归零。
 - 浏览器里已经落盘的是**查看偏好**：一级导航（`dsh-invest:nav:v1`）、上次路径
-  （`dsh-invest:path:v1`）、dataset 快照（`dsh-invest:dataset:v1:*`，24h TTL / 120 键 /
+  （`dsh-invest:path:v1:<agent session>`）、dataset 快照（`dsh-invest:dataset:v1:*`，24h TTL / 120 键 /
   256KB 单值），以及子插件自己的键。完整列表见 [13](./13-layout-state.md)。
 - 图表页的 tab 与文档由工作区文件承载（`.dsh/invest/charts/index.json`、
-  `chart.json`），不是浏览器布局状态。
+  `chart.json`），不是浏览器布局状态；`index.json` 里的 tablist（开哪些、当前哪个）
+  按 agent session 分桶，图库本身仍按工作区共享。
 - 没有 layout store、没有 `dsh-invest:layout:v1` 键、没有去抖 / 迁移 / 逃生口。
 
 ## 6 · 画布

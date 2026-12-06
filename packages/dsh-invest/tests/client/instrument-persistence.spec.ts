@@ -2,8 +2,11 @@
  * 详情实例的持久化：tab 按模板记忆、最后标的、坏值与不可用存储。
  */
 
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createDetailPersistence } from '../../src/client/instrument/persistence.ts';
+import { setSessionId } from '../../src/client/session.ts';
+
+afterEach(() => { setSessionId(undefined); });
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const map = new Map(Object.entries(initial));
@@ -54,5 +57,38 @@ describe('createDetailPersistence', () => {
     expect(store.readLast()).toBeUndefined();
     expect(() => store.writeTab('global', 'stock', 'core:news')).not.toThrow();
     expect(() => store.writeLast({ instrumentId: 'x:1', venue: 'x', ticker: '1' })).not.toThrow();
+  });
+
+  test('tab 与最后标的按 agent session 分片，不跨会话泄漏', () => {
+    const storage = memoryStorage();
+    const session = { current: 'agent-a' };
+    const a = createDetailPersistence({ storage, sessionId: () => session.current });
+    a.writeTab('global', 'stock', 'core:news');
+    a.writeLast({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+
+    session.current = 'agent-b';
+    expect(a.readTab('global', 'stock')).toBeUndefined();
+    expect(a.readLast()).toBeUndefined();
+
+    session.current = 'agent-a';
+    expect(a.readTab('global', 'stock')).toBe('core:news');
+    expect(a.readLast()?.instrumentId).toBe('binance:BTCUSDT');
+    // 有会话的键不写进无后缀的兜底键。
+    expect(storage.getItem('dsh-invest:detail:tab:global:stock')).toBeNull();
+    expect(storage.getItem('dsh-invest:detail:last')).toBeNull();
+  });
+
+  test('会话 id 在读写时才求值：晚到的 id 也生效', () => {
+    const storage = memoryStorage();
+    let sessionId: string | undefined;
+    const store = createDetailPersistence({ storage, sessionId: () => sessionId });
+    store.writeTab('global', 'stock', 'core:news');
+    expect(storage.getItem('dsh-invest:detail:tab:global:stock')).toBe('core:news');
+    // 会话 id 到了之后读到的是自己的分片，不是刚写进兜底键的那份。
+    sessionId = 'agent-a';
+    expect(store.readTab('global', 'stock')).toBeUndefined();
+    store.writeTab('global', 'stock', 'core:quote');
+    sessionId = undefined;
+    expect(store.readTab('global', 'stock')).toBe('core:news');
   });
 });

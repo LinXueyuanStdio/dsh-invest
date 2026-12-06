@@ -44,7 +44,7 @@ export interface ChartCapabilities {
   publish: boolean;
 }
 
-/** 一次列表的结果。 */
+/** 一次列表的结果。`charts` 是整个工作区的图库；`open`/`active` 是请求方 agent session 的 tablist。 */
 export interface ChartsList {
   charts: ChartSummary[];
   open: string[];
@@ -56,7 +56,7 @@ export interface ChartsList {
   capabilities?: ChartCapabilities;
 }
 
-/** 标签页状态：开着哪些、当前是哪个。 */
+/** 一个 agent session 的标签页状态：开着哪些、当前是哪个（HTTP 响应形状）。 */
 export interface ChartIndex {
   schemaVersion: 1;
   open: string[];

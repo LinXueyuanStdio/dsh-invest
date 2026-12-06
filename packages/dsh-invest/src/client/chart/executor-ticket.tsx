@@ -13,7 +13,7 @@
  * @module dsh-invest/client/chart/executor-ticket
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import type { AccountView, ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionCreateInput } from 'dsh-invest-executor-api';
@@ -32,18 +32,56 @@ import {
 } from 'dsh-invest-executor-session-ui';
 import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
 import type { TradingApi } from '../trading-api.ts';
+import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace } from '../session.ts';
 import { executorMarketOf, matchingExecutors, type ExecutorMatch } from './executor-match.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import { marketOfKey } from '../../shared/invest/identity.ts';
 import { createBookFeed } from '../executor-depth.ts';
 import { sharedMarketStream } from './market-stream.ts';
 
-/** 稳定复用：同一个 executor/账户在同一个浏览器里只建一条手动会话。 */
+/** 稳定复用：同一个 executor/账户在**同一个 agent session、同一个工作区**里只建一条手动会话。 */
 const STORE_PREFIX = 'dsh-invest:chart-executor-session:';
 const memoryStore = new Map<string, string>();
 
-function storeKey(match: ExecutorMatch): string {
-  return `${STORE_PREFIX}${match.executor.id}:${match.account?.id ?? 'paper'}`;
+/**
+ * 存储键：agent session + 工作区根 + executor/账户。
+ *
+ * 执行会话是工作区文件（`.dsh/invest/executor-sessions/...`），工作区 A 里记下的
+ * 会话 id 在 B 的工作区根下不存在。只按 executor/账户做全局键时，切到 B 会拿 A
+ * 的 id 去读，读侧只剩 404。会话 id 定身份、工作区根定文件位置，两者一起才是
+ * 「这条手动会话在哪里」。
+ * @param match - 图表上匹配到的执行器/账户。
+ * @param sessionId - 当前 agent session id。
+ * @param workspace - 当前 agent session 的工作区绝对路径。
+ * @returns localStorage / 内存桶键。
+ */
+function storeKey(
+  match: ExecutorMatch,
+  sessionId: string | undefined,
+  workspace: string | undefined,
+): string {
+  return `${STORE_PREFIX}${sessionId ?? ''}\u0000${workspace ?? ''}\u0000${match.executor.id}:${match.account?.id ?? 'paper'}`;
+}
+
+/**
+ * 票据挂在哪段身份上：agent session + 工作区。
+ *
+ * 订阅它而不是只在挂载 effect 里读一次：图表页在切会话时可能原地复用，不重跑
+ * 「取执行会话」就会把 A 的手动会话留在 B 的屏上。
+ * @returns 可直接当 React 依赖键的字符串。
+ */
+function ticketIdentity(): string {
+  return `${getSessionId() ?? ''}\u0000${getRequestWorkspace() ?? ''}`;
+}
+
+/** 会话 id 与工作区两个持有者合成一个订阅（选择器身份必须稳定）。 */
+function subscribeTicketIdentity(listener: () => void): () => void {
+  const offSession = subscribeSessionId(listener);
+  const offWorkspace = subscribeWorkspace(listener);
+  return () => {
+    offSession();
+    offWorkspace();
+  };
 }
 
 /** 账户条里的选中键：executor 与 account 一起才唯一。 */
@@ -139,7 +177,8 @@ function createInputOf(match: ExecutorMatch, executorSessionId: string): Executo
  * @returns 新会话视图。
  */
 async function ensureSession(match: ExecutorMatch): Promise<ExecutorSessionView> {
-  const key = storeKey(match);
+  // 在**调用时**读身份：会话 id/工作区可能晚于票据挂载到达，切会话后也会变。
+  const key = storeKey(match, getSessionId(), getRequestWorkspace());
   const known = readStored(key);
   if (known !== undefined) {
     try {
@@ -171,6 +210,8 @@ export interface ChartExecutorTicketProps {
 
 export function ChartExecutorTicket({ text, api, locale, instrument, accountsHost, onActive, onError }: ChartExecutorTicketProps): ReactElement {
   const { venue, market, ticker } = instrument;
+  /** 本票据属于哪段 agent session/工作区；变了要重新取那一段自己的执行会话。 */
+  const identity = useSyncExternalStore(subscribeTicketIdentity, ticketIdentity, ticketIdentity);
   const [matches, setMatches] = useState<readonly ExecutorMatch[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
@@ -254,7 +295,7 @@ export function ChartExecutorTicket({ text, api, locale, instrument, accountsHos
         onError?.(message);
       });
     return () => { cancelled = true; };
-  }, [match]);
+  }, [match, identity]);
 
   const viewId = view?.executorSessionId;
   useEffect(() => {

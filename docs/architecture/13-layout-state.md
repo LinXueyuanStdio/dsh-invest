@@ -11,7 +11,7 @@
 | 键 | 作用域 | 内容 | 失败行为 |
 |---|---|---|---|
 | `dsh-invest:nav:v1` | 全局一份 | 一级导航的顺序与显隐 | 读不到按注册顺序显示；写不进去时编辑器显示"不可用" |
-| `dsh-invest:path:v1` | 全局一份 | 上次停在哪个一级页面 | 读不到回到导航第一项；写失败不打断切页 |
+| `dsh-invest:path:v1:<agent session>` | 按 agent session | 该会话上次停在哪个一级页面（无会话时退回无后缀的 `dsh-invest:path:v1`） | 读不到回到导航第一项；写失败不打断切页 |
 | `dsh-invest:dataset:v1:<dataset>` | 按 dataset | 订阅数据的首帧快照；24h TTL、250ms 延迟写、全局最多 120 键 / 单值 256KB / 总量 2M 字符 | 读写静默失败；命中只影响首帧，真实请求随后覆盖 |
 | `dsh-invest:watchlist:doc:v1:workspace:<path>` | 按工作区路径 | 自选文档的首帧缓存（`revision` + `source`） | 读写静默失败 |
 | `dsh-invest:watchlist:fields:v1` | 全局一份 | 自选字段目录缓存 | 同上 |
@@ -20,6 +20,8 @@
 | `dsh-invest-market:modules:v1` | 全局一份 | 行情页模块的显隐 | 同上 |
 | `dsh-invest-market:datasets:v1` | 全局一份 | 行情 dataset 的首帧缓存 | 同上 |
 | `dsh-invest-home:rankings:display:v1` | 全局一份 | 首页榜单的显隐 | 同上 |
+| `dsh-invest:detail:{tab,last}:…:<agent session>` | 按 agent session | 详情浮层停的 tab / 最后一只标的（无会话时退回无后缀键） | 读写静默失败 |
+| `dsh-invest:chart-executor-session:<agent session>␀<workspace>␀<executor>:<account>` | 按 agent session + 工作区 | 图表下单面板复用的手动执行会话 id；执行会话是工作区文件，不能跨工作区复用 | 读写静默失败 |
 
 共同约定：
 
@@ -33,8 +35,8 @@
 | 状态 | 位置 | reload 后 |
 |---|---|---|
 | 浮窗列表、几何、最小化状态、`nextId` / `nextZ`、活动标的 | `invest/service.ts` 的 `scopes: Map<scopeKey, ScopeState>` | 归零；窗口不恢复 |
-| 页面栈（打开的整页、活动席位） | `invest/pages.ts` 的注册表与栈 | 归零；只恢复 `dsh-invest:path:v1` 记的那一个一级页面 |
-| 图表页内部的 tab（开着哪些图、当前是哪个） | 工作区文件 `.dsh/invest/charts/index.json` | 由文件恢复；与浏览器布局无关 |
+| 页面栈（打开的整页、活动席位） | `invest/pages.ts` 的注册表与栈 | 归零；只恢复 `dsh-invest:path:v1:<agent session>` 记的那一个一级页面 |
+| 图表页内部的 tab（开着哪些图、当前是哪个） | 工作区文件 `.dsh/invest/charts/index.json` 的 agent session 桶 | 由文件恢复；图库本身仍按工作区共享，tablist 每个 agent session 各一份 |
 | 图表文档、画线、指标、Pine 源码 | 工作区文件 `.dsh/invest/charts/<slug>/chart.json` | 由文件恢复 |
 | 自选文档、策略文档 | 工作区文件 | 由文件恢复；浏览器缓存只服务首帧 |
 

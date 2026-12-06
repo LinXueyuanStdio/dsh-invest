@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createChartsStore, ChartsError } from '../../../src/host/charts/store.ts';
 import { chartsRoot } from '../../../src/host/charts/paths.ts';
-import { readIndex } from '../../../src/host/charts/index-store.ts';
+import { readIndex, readIndexFile } from '../../../src/host/charts/index-store.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
 
 let dir: string;
@@ -391,6 +391,71 @@ describe('setActive', () => {
     const first = (await store.list()).charts[0]!.slug;
     const index = await store.setActive({ active: first });
     expect(index).toEqual({ schemaVersion: 1, open: [first], active: first });
+  });
+});
+
+describe('tablist 按 agent session 分桶', () => {
+  test('两个会话各记各的，切回来恢复自己的 tablist', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    const first = (await store.list()).charts[0]!.slug;
+    const { slug: second } = await store.create({ name: 'second' });
+
+    await store.setActive({ active: first, open: [first] }, 'session-a');
+    await store.setActive({ active: second, open: [second] }, 'session-b');
+
+    expect(await store.list('session-a')).toMatchObject({ open: [first], active: first });
+    expect(await store.list('session-b')).toMatchObject({ open: [second], active: second });
+    // 切回 a 仍是 a 自己的 tablist，不是 b 刚写的那份。
+    expect(await store.list('session-a')).toMatchObject({ open: [first], active: first });
+
+    const file = await readIndexFile(join(chartsRoot(dir), 'index.json'));
+    expect(file?.sessions['session-a']).toEqual({ open: [first], active: first });
+    expect(file?.sessions['session-b']).toEqual({ open: [second], active: second });
+  });
+
+  test('没有自己桶的会话不继承别的会话的 tablist', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    const first = (await store.list()).charts[0]!.slug;
+    const { slug: second } = await store.create({ name: 'second' });
+    await store.setActive({ active: second, open: [second] }, 'session-a');
+
+    const fresh = await store.list('session-c');
+    // 默认是「全部打开、第一张 active」，而不是 a 的 [second]。
+    expect(fresh.open).toEqual(expect.arrayContaining([first, second]));
+    expect(fresh.active).toBe(fresh.open[0]);
+    expect(fresh.open).not.toEqual([second]);
+    // a 的记录不受新会话读取影响。
+    expect(await store.list('session-a')).toMatchObject({ open: [second], active: second });
+  });
+
+  test('新建图只把 tab 加进创建它的会话', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    const first = (await store.list()).charts[0]!.slug;
+    await store.setActive({ active: first, open: [first] }, 'session-a');
+
+    const { slug } = await store.create({ name: 'only-b' }, 'session-b');
+    const b = await store.list('session-b');
+    expect(b.open).toEqual([first, slug]);
+    expect(b.active).toBe(slug);
+    const a = await store.list('session-a');
+    expect(a.open).toEqual([first]);
+    expect(a.open).not.toContain(slug);
+  });
+
+  test('删图从所有会话的桶里摘掉', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    const first = (await store.list()).charts[0]!.slug;
+    const { slug: second } = await store.create({ name: 'second' });
+    await store.setActive({ active: second, open: [first, second] }, 'session-a');
+    await store.setActive({ active: second, open: [second] }, 'session-b');
+
+    await store.remove(second);
+    expect(await store.list('session-a')).toMatchObject({ open: [first], active: null });
+    expect(await store.list('session-b')).toMatchObject({ open: [], active: null });
   });
 });
 
