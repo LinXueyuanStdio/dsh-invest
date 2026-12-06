@@ -191,35 +191,25 @@ test('synthesizes one stable catalog and only invents cancel when the executor s
   expect(withCancel.actions().map((action) => action.name)).toEqual(['order.place', 'order.cancel']);
 });
 
-test('交给执行器的意图带结构化标的：venue/market/ticker 分开，不靠下游拆串', async () => {
-  const seen: Array<{ instrument: { venue: string; ticker: string; market?: string } }> = [];
-  const place = async (intent: { instrument: { venue: string; ticker: string; market?: string } }) => {
-    seen.push({ instrument: intent.instrument });
-    return { orderId: 'o-1' };
-  };
-  const executor = adapt(legacy({ place: place as never }), { marketType: 'linear-usdt' });
-  const base = { side: 'buy', type: 'limit', qty: '1', price: '1' } as const;
-
-  const withInstrument = (actionId: string, instrument: string) => ({
-    actionId, name: 'order.place', actor: 'human' as const, admission: 'next-step' as const, target: TARGET,
-    args: { instrument, ...base },
-  });
-  await executor.submit(withInstrument('a1', 'BTCUSDT'));
-  await executor.submit(withInstrument('a2', 'BINANCE:BTCUSDT'));
-  await executor.submit(withInstrument('a3', 'linear-usdt:BTCUSDT'));
-
+test('交给执行器的意图直接带结构化标的；字符串写法被拒', async () => {
+  const seen: Array<{ instrument: unknown }> = [];
+  const executor = adapt(legacy({ place: async (intent) => { seen.push({ instrument: intent.instrument }); return { orderId: 'o-1' }; } }));
+  const base = { side: 'buy', type: 'limit', qty: '1', price: '1' };
+  await executor.submit(call('order.place', { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' }, ...base }));
   await executor.pumpOne();
-  await executor.pumpOne();
-  await executor.pumpOne();
+  expect(seen).toEqual([{ instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' } }]);
 
-  const expected = { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' };
-  expect(seen).toEqual([{ instrument: expected }, { instrument: expected }, { instrument: expected }]);
+  await expect(executor.submit({
+    actionId: 'act-2', name: 'order.place', actor: 'human', admission: 'next-step', target: TARGET,
+    args: { instrument: 'BTCUSDT', ...base },
+  })).resolves.toMatchObject({ status: 'queued' });
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'rejected' });
 });
 
 test('queues a submit without placing and executes only on pumpOne', async () => {
   const place = vi.fn(async () => ({ orderId: 'o-1' }));
   const executor = adapt(legacy({ place }));
-  await expect(executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' })))
+  await expect(executor.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68420' })))
     .resolves.toMatchObject({ status: 'queued' });
   expect(place).not.toHaveBeenCalled();
   expect(executor.inbox().map((item) => item.actionId)).toEqual(['act-1']);
@@ -232,7 +222,7 @@ test('queues a submit without placing and executes only on pumpOne', async () =>
 test('writes only current events for an immediately filled limit order (submitted becomes ack)', async () => {
   const sink = collector();
   const executor = adapt(legacy(), { append: sink.append });
-  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }));
+  await executor.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '1' }));
   expect(sink.events).toEqual([]);
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'filled' });
 
@@ -244,7 +234,7 @@ test('writes only current events for an immediately filled limit order (submitte
   expect(sink.events[1]?.data).toEqual({
     executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper',
     clientOrderId: 'es_1-act-1', status: 'intent', source: 'session',
-    qty: 1, price: 1, instrument: 'BTCUSDT', side: 'buy', orderType: 'limit',
+    qty: 1, price: 1, instrument: 'binance:BTCUSDT', side: 'buy', orderType: 'limit',
     instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' },
   });
   // submitted 与 ack 统一叫 ack：没有独立的一档「已提交」。
@@ -254,7 +244,7 @@ test('writes only current events for an immediately filled limit order (submitte
   });
   expect(sink.events[4]?.data).toEqual({
     fillId: 'es_1-act-1:1:1', orderId: 'o-1', clientOrderId: 'es_1-act-1',
-    instrument: 'BTCUSDT', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, executorId: 'paper:binance:usdm',
+    instrument: 'binance:BTCUSDT', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, executorId: 'paper:binance:usdm',
     accountId: 'acc-1', mode: 'paper', qty: 1, price: 1, fee: 0, source: 'session',
   });
   expect(sink.events[5]?.data).toMatchObject({ executorId: 'paper:binance:usdm', method: 'order.place', ok: true });
@@ -270,7 +260,7 @@ test('maps a limit place to OrderIntent and a resting return to a second ack car
     },
   }), { append: sink.append });
   await executor.submit(call('order.place', {
-    instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420', basis: '手动补仓',
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68420', basis: '手动补仓',
   }));
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted' });
 
@@ -296,7 +286,7 @@ test('maps a resting partial fill to order/partial, fill/fill and one book snaps
     snapshot: async () => ({ cash: 100, equity: 120, positions: [{ instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 0.01, avgPrice: 68000, markPrice: 68000, notional: 680 }] }),
     readState: () => ({ cash: 90, positions: { BTCUSDT: 1 } }),
   }), { append: sink.append });
-  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '2', price: '10' }));
+  await executor.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '2', price: '10' }));
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted' });
 
   // 账本状态在挂单受理后与快照后各落一次（与 v1 同一顺序）；投影取最后一条。
@@ -329,7 +319,7 @@ test('collapses account and position snapshots into one book/snapshot', async ()
       ],
     }),
   }), { append: sink.append });
-  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.01', price: '68000' }));
+  await executor.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.01', price: '68000' }));
   await executor.pumpOne();
 
   expect(typesOf(sink.events)).toEqual([
@@ -359,7 +349,7 @@ test('drops the book snapshot when the executor cannot read one, keeping the fil
   const executor = adapt(legacy({
     snapshot: async () => { throw new Error('snapshot unavailable'); },
   }), { append: sink.append });
-  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }));
+  await executor.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '1' }));
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'filled' });
 
   expect(typesOf(sink.events)).toEqual([
@@ -372,10 +362,10 @@ test('never places a bad arg or a price-less limit and rejects a foreign target 
   const place = vi.fn();
   const sink = collector();
   const executor = adapt(legacy({ place }), { append: sink.append });
-  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1' }));
+  await executor.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1' }));
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'rejected', data: { code: 'bad-args' } });
 
-  await expect(executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }, { kind: 'executor', executorId: 'other', accountId: 'acc-1' })))
+  await expect(executor.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '1' }, { kind: 'executor', executorId: 'other', accountId: 'acc-1' })))
     .rejects.toMatchObject({ code: 'foreign-target' });
   expect(place).not.toHaveBeenCalled();
   // 参数没到交易所，日志里就不该出现订单事实，只有 worker 的 venue/call + venue/result。
@@ -387,14 +377,14 @@ test('maps a market price to referencePrice and turns a venue throw into order/u
   const sink = collector();
   let intent: Record<string, unknown> | undefined;
   const ok = adapt(legacy({ place: async (value) => { intent = value as unknown as Record<string, unknown>; return { orderId: 'o-2' }; } }), { append: sink.append });
-  await ok.submit(call('order.place', { instrument: 'BTCUSDT', side: 'sell', type: 'market', qty: '0.05', price: '68420' }));
+  await ok.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'sell', type: 'market', qty: '0.05', price: '68420' }));
   await expect(ok.pumpOne()).resolves.toMatchObject({ status: 'filled' });
   expect(intent).toMatchObject({ type: 'market', referencePrice: 68420 });
   expect(intent).not.toHaveProperty('limitPrice');
 
   const failure = collector();
   const failing = adapt(legacy({ place: async () => { throw new Error('place failed apiKey=SECRET'); } }), { append: failure.append });
-  await failing.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '1' }));
+  await failing.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '1' }));
   const receipt = await failing.pumpOne();
   expect(receipt).toMatchObject({ status: 'unknown', data: { code: 'venue-error' } });
   expect(JSON.stringify(receipt)).not.toContain('SECRET');
@@ -453,7 +443,7 @@ test('normalizes an unprintable clientOrderId so the order facts stay guard-vali
     place: async (intent) => { placed.push({ clientOrderId: intent.clientOrderId }); return { orderId: 'o-1' }; },
   }), { append: sink.append });
   await executor.submit(call('order.place', {
-    instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1', clientOrderId: 'bad\nid',
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '1', clientOrderId: 'bad\nid',
   }));
   await executor.pumpOne();
 
@@ -481,7 +471,7 @@ test('records action/result through compose on the real service', async () => {
     const executor = adapt(legacy(), { append });
     const compose = createSessionCompose({ executors: [executor], append });
 
-    await compose.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }));
+    await compose.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '1' }));
     const receipt = await executor.pumpOne();
     await compose.recordResult('act-1', { ...receipt!, actionId: 'act-1' });
 
@@ -578,7 +568,7 @@ test('writes order/rejected when the venue explicitly rejects the order', async 
   const executor = adapt(legacy({
     place: async () => { throw Object.assign(new Error('min notional'), { status: 'rejected' }); },
   }), { append });
-  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }));
+  await executor.submit(call('order.place', { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '1' }));
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'rejected', data: { code: 'venue-rejected' } });
   const rejected = events.find((event) => event.type === 'order/rejected');
   expect(rejected).toBeDefined();

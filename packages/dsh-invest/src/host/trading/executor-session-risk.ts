@@ -16,7 +16,7 @@ import type {
 import type { InboxItem } from 'dsh-invest-executor';
 import type { RiskGate } from 'dsh-invest-executor-loop';
 import { checkRiskLimits, type RiskInput } from './risk.ts';
-import { orderInstrumentOf } from './executor-adapter.ts';
+import { orderInstrumentRefOf } from './executor-adapter.ts';
 import { normalizeRiskLimits } from '../../shared/trading/schema.ts';
 import type { OrderIntent, RiskLimits } from '../../shared/trading/types.ts';
 
@@ -156,25 +156,22 @@ function intentOf(
   item: Pick<InboxItem, 'actionId' | 'rationale'>,
   executorSessionId: string,
   accountId: string,
-  venue: string,
   lastPriceOf: (instrument: import('../../shared/trading/types.ts').OrderInstrumentRef) => number | undefined,
 ): OrderIntent | undefined {
-  const instrumentId = args['instrument'];
+  const instrument = orderInstrumentRefOf(args['instrument']);
   const side = args['side'] === 'buy' ? 'buy' as const : args['side'] === 'sell' ? 'sell' as const : undefined;
   const type = args['type'] === 'limit' ? 'limit' as const : args['type'] === 'market' ? 'market' as const : undefined;
   const qty = positive(args['qty']);
-  if (typeof instrumentId !== 'string' || instrumentId === '' || qty === undefined) return undefined;
+  if (instrument === undefined || qty === undefined) return undefined;
   if (side === undefined || type === undefined) return undefined;
   const price = positive(args['price']);
   const referencePrice = positive(args['referencePrice']);
   const leverage = positive(args['leverage']);
-  const instrumentRef = orderInstrumentOf(instrumentId, venue);
-  if (instrumentRef === undefined) return undefined;
   const base = {
     clientOrderId: typeof args['clientOrderId'] === 'string' ? args['clientOrderId'] : `${executorSessionId}-${item.actionId}`,
     executorSessionId,
     accountId,
-    instrument: instrumentRef,
+    instrument,
     side,
     qty,
     basis: typeof args['basis'] === 'string' ? args['basis'] : (item.rationale ?? ''),
@@ -188,8 +185,7 @@ function intentOf(
    * 市价单没有价格输入；票据通常带 referencePrice。关闭仓位这类入口可能只带
    * qty/side，用同一标的的最后成交价作名义参考（成交价仍由执行器决定）。
    */
-  const reference = referencePrice ?? price
-    ?? (instrumentRef === undefined ? undefined : lastPriceOf(instrumentRef));
+  const reference = referencePrice ?? price ?? lastPriceOf(instrument);
   return reference === undefined ? undefined : { ...base, type: 'market', referencePrice: reference };
 }
 
@@ -231,11 +227,9 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
     const policy = limitsOf(header);
     if (policy === undefined) return { verdict: 'deny', reason: 'risk-policy-missing' };
     const accountId = item.target.kind === 'executor' ? item.target.accountId : '';
-    /* 结构化身份来自 header 里冻结的账户：执行器的 venue 是已知字段，不靠拆字符串。 */
-    const account = header?.accounts.find((entry) => entry.accountId === accountId);
     const at = now();
     const book = foldBook(await options.eventsOf(executorSessionId), at);
-    const intent = intentOf(args, item, executorSessionId, accountId, account?.pluginId ?? account?.venue ?? '',
+    const intent = intentOf(args, item, executorSessionId, accountId,
       (instrument) => lastPriceOf(book, instrument));
     if (intent === undefined) return { verdict: 'deny', reason: 'bad-args' };
     const cash = header?.accounts.find((account) => account.accountId === accountId)?.initialCash ?? 0;

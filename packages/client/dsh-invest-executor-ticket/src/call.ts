@@ -54,7 +54,7 @@ export function ticketActionCall(model: TicketModel, input: TicketInput, actionI
       admission: 'next-step',
       target: { kind: 'executor', executorId: model.executorId, accountId: model.accountId },
       args: {
-        instrument: input.instrument,
+        instrument: { venue: model.pluginId, ticker: input.instrument },
         side: input.side,
         type: input.type,
         qty: input.qty,

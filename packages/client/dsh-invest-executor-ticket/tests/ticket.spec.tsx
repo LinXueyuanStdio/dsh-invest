@@ -28,7 +28,10 @@ it('submits one executor-targeted call; market orders carry only the reference p
     call: {
       actionId: 'act-1', name: 'order.place', actor: 'human', admission: 'next-step',
       target: { kind: 'executor', executorId: HM, accountId: 'a-perp' },
-      args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420', takeProfit: '68900' },
+      args: {
+        instrument: { venue: 'binance', ticker: 'BTCUSDT' },
+        side: 'buy', type: 'limit', qty: '0.05', price: '68420', takeProfit: '68900',
+      },
     },
   });
   expect(limit.ok).toBe(true);
