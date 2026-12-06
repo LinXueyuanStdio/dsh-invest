@@ -2,15 +2,17 @@
  * `/provider-status` 的客户端读取（一处缓存，两处消费）。
  *
  * 插件详情页的徽章/分区与「设置 → 数据源」的管理板都要这份读数；各读一次是白白的
- * 重复，所以缓存按 **api 实例**分开、3 秒内复用（同一页里两个组件同时挂载只打一次）。
+ * 重复，所以缓存按 **api 实例 + 请求身份**分开、3 秒内复用（同一页里两个组件同时
+ * 挂载只打一次；切会话后 `inUse` 属于新的工作区，不能命中上一份）。
  *
  * @module dsh-invest/client/provider-status-hook
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ProviderStatusApi } from './provider-status-api.ts';
 import type { ProviderStatusEntry, ProviderStatusList } from '../shared/provider-status.ts';
 import { describeError } from '../shared/errors.ts';
+import { requestIdentity, subscribeRequestIdentity } from './session.ts';
 
 /** 三态读数。 */
 export type StatusState =
@@ -20,8 +22,11 @@ export type StatusState =
   | { readonly state: 'failed'; readonly message: string };
 
 const CACHE_TTL_MS = 3_000;
-/** 缓存按 api 实例分开：生产里壳只有一个，测试里每个用例各建一份。 */
-let cached: { at: number; api: ProviderStatusApi; list: ProviderStatusList } | undefined;
+/**
+ * 缓存按 api 实例 + 请求身份分开：`inUse` 统计的是这个会话所在工作区的图库与
+ * 自选，生产里壳只有一个，测试里每个用例各建一份。
+ */
+let cached: { at: number; api: ProviderStatusApi; identity: string; list: ProviderStatusList } | undefined;
 
 /**
  * 一次状态读取（带短缓存）。
@@ -30,11 +35,15 @@ let cached: { at: number; api: ProviderStatusApi; list: ProviderStatusList } | u
  */
 export function readProviderStatus(api: ProviderStatusApi): Promise<ProviderStatusList> {
   const at = Date.now();
-  if (cached !== undefined && cached.api === api && at - cached.at < CACHE_TTL_MS) {
+  const identity = requestIdentity();
+  if (cached !== undefined
+    && cached.api === api
+    && cached.identity === identity
+    && at - cached.at < CACHE_TTL_MS) {
     return Promise.resolve(cached.list);
   }
   return api.list().then((list) => {
-    cached = { at: Date.now(), api, list };
+    cached = { at: Date.now(), api, identity, list };
     return list;
   });
 }
@@ -48,6 +57,8 @@ export function useProviderStatus(api: ProviderStatusApi | undefined): {
   readonly status: StatusState;
   readonly reload: () => void;
 } {
+  // 身份一变就地重读:`inUse` 属于当前会话的工作区,不能等下一次挂载。
+  const identity = useSyncExternalStore(subscribeRequestIdentity, requestIdentity, requestIdentity);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<StatusState>(
     api === undefined ? { state: 'unavailable' } : { state: 'loading' },
@@ -64,7 +75,7 @@ export function useProviderStatus(api: ProviderStatusApi | undefined): {
       (error: unknown) => { if (live) setStatus({ state: 'failed', message: describeError(error) }); },
     );
     return () => { live = false; };
-  }, [api, attempt]);
+  }, [api, identity, attempt]);
   return { status, reload: () => { setAttempt((count) => count + 1); } };
 }
 

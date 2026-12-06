@@ -88,6 +88,12 @@ export function requestIdentity(): string {
   return identityOf(currentSessionId, currentWorkspace);
 }
 
+/** 请求身份变化订阅(会话或工作区任一变化);给按身份重读的 hook 用。 */
+export function subscribeRequestIdentity(listener: () => void): () => void {
+  const offs = [subscribeSessionId(listener), subscribeWorkspace(listener)];
+  return () => { for (const off of offs) off(); };
+}
+
 /** 工作区变化订阅;页面在它晚到时重读,不能一直等下一次 10 秒轮询。 */
 export function subscribeWorkspace(listener: () => void): () => void {
   workspaceListeners.add(listener);
