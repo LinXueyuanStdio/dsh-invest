@@ -32,10 +32,12 @@ import { binanceSymbol } from './binance-rest.ts';
 import {
   paperCanFillWithoutBar,
   paperInstrumentIdOf,
+  paperInstrumentOfFilters,
   paperPriceOf,
   paperRoundPrice,
   paperSizeOrder,
 } from './binance-paper-shared.ts';
+import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   matchPaperOrder,
   paperCloseOrder,
@@ -102,6 +104,8 @@ export interface BinanceSpotPaperOptions {
   readonly now?: () => number;
   /** 覆盖现货费率（基点）；缺省 Binance VIP0 的 10/10。 */
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
+  /** 公开市场数据（exchangeInfo / ticker）；生产装配注入，测试可省。 */
+  readonly publicData?: BinancePaperPublic;
 }
 
 const DEFAULT_FEES = { makerBps: 10, takerBps: 10 } as const;
@@ -211,6 +215,10 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
   }
 
   async function instrumentOf(ticker: string): Promise<PaperInstrument | undefined> {
+    const online = options.publicData === undefined
+      ? undefined
+      : paperInstrumentOfFilters(await options.publicData.filters(ticker));
+    if (online !== undefined) return online;
     if (data === undefined) return undefined;
     try {
       return await data.instrument({ venue: dataVenue, marketType: 'spot', exchange: 'binance', ticker });
@@ -223,6 +231,11 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     const cached = marks.get(symbol);
     const at = now();
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
+    const online = options.publicData === undefined ? undefined : await options.publicData.markPrice(symbol);
+    if (online !== undefined) {
+      marks.set(symbol, { at, price: online });
+      return online;
+    }
     const bar = await lastBar(symbol);
     if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
     marks.set(symbol, { at, price: bar.close });
@@ -317,7 +330,9 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     book.fees += fee;
     book.seq += 1;
     book.touchedAt = at;
-    marks.set(symbol, { at, price });
+    // 成交价不是标记价：配了公开数据面时由 markOf 去取 premiumIndex/ticker；
+    // 没有公开数据面时才沿用旧口径（最后一根 bar 收盘/成交价）。
+    if (options.publicData === undefined) marks.set(symbol, { at, price });
     order.filledQty = qty;
     order.filledNotional = notional;
     order.feeNotional = fee;

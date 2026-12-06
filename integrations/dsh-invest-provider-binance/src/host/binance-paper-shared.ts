@@ -10,6 +10,7 @@
  */
 
 import type { OrderIntent, PaperInstrument } from 'dsh-invest';
+import type { SymbolFilters } from './binance-rest.ts';
 
 /** 内部 `BTCUSDT` → 界面/台账的 `BTC/USDT`；与线上快照同一写法。 */
 export function paperInstrumentIdOf(symbol: string): string {
@@ -19,6 +20,34 @@ export function paperInstrumentIdOf(symbol: string): string {
     }
   }
   return symbol;
+}
+
+/** 把字符串形式的过滤器折成有限数；坏值当没有。 */
+function filterNumber(value: string | number | undefined): number | undefined {
+  const parsed = typeof value === 'number' ? value : value === undefined ? Number.NaN : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/**
+ * `exchangeInfo` 过滤器 → paper 的 `PaperInstrument`。
+ *
+ * 与 live 同一个来源：step/tick/minQty/minNotional/contractSize 不再依赖湖里
+ * 下载过的 `instrument.json`。没有可用字段时返回 undefined，由执行器回退旧路径。
+ * @param filters - `exchangeInfo` 解析结果。
+ * @returns paper 执行器需要的规格；一个字段都没有时 undefined。
+ */
+export function paperInstrumentOfFilters(filters: SymbolFilters): PaperInstrument | undefined {
+  const tickSize = filterNumber(filters.tickSize);
+  const stepSize = filterNumber(filters.stepSize) ?? filterNumber(filters.marketStepSize);
+  const minQty = filters.minQty ?? filters.marketMinQty;
+  const instrument: PaperInstrument = {
+    ...(tickSize === undefined ? {} : { tickSize }),
+    ...(stepSize === undefined ? {} : { stepSize }),
+    ...(minQty === undefined || !(minQty > 0) ? {} : { minQty }),
+    ...(filters.minNotional === undefined || !(filters.minNotional > 0) ? {} : { minNotional: filters.minNotional }),
+    ...(filters.contractSize === undefined || !(filters.contractSize > 0) ? {} : { contractSize: filters.contractSize }),
+  };
+  return Object.keys(instrument).length === 0 ? undefined : instrument;
 }
 
 /** 从 `intent` 取名义成交价；市价用参考价，限价用限价。 */
