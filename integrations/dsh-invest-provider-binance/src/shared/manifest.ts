@@ -26,6 +26,7 @@ import type {
   Resolution,
   QuoteFacet,
   QuoteRow,
+  QuoteTarget,
   SnapshotFacet,
   SnapshotTicker,
   StreamFacet,
@@ -297,14 +298,14 @@ async function snapshotOfVenue(venue: Venue, port: EgressPort): Promise<readonly
 /** 把 venue 级快照显式适配成批量报价面（不做隐式 fallback）。 */
 /**
  * 一行 24h 快照 → QuoteRow；只映射请求到的附加字段。
- * @param id - instrumentId。
+ * @param target - 报价目标（身份三字段）。
  * @param ticker - 快照行。
  * @param requested - 请求字段集合。
  * @param asOf - 快照时刻。
  * @returns 行情行。
  */
 export function snapshotRowOf(
-  id: string,
+  target: QuoteTarget,
   ticker: SnapshotTicker,
   requested: ReadonlySet<string>,
   asOf: number,
@@ -315,7 +316,7 @@ export function snapshotRowOf(
     if (value !== undefined && requested.has(key)) cells[key] = value;
   }
   return {
-    instrumentId: id,
+    ...target,
     price: ticker.price,
     ...(ticker.prevClose === undefined || !requested.has('prev-close') ? {} : { prevClose: ticker.prevClose }),
     ...(ticker.changePct === undefined ? {} : { pct: ticker.changePct }),
@@ -333,15 +334,15 @@ function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
       const requested = new Set(options?.fields ?? []);
       const page = await snapshot.read(port);
       const byTicker = new Map(page.tickers.map((ticker) => [ticker.ticker, ticker]));
-      const rows = [];
-      const missing: string[] = [];
+      const rows: QuoteRow[] = [];
+      const missing: QuoteTarget[] = [];
       for (const target of targets) {
         const quote = byTicker.get(target.ticker);
         if (quote === undefined) {
-          missing.push(target.instrumentId);
+          missing.push(target);
           continue;
         }
-        rows.push(snapshotRowOf(target.instrumentId, quote, requested, page.asOf));
+        rows.push(snapshotRowOf(target, quote, requested, page.asOf));
       }
       return { rows, asOf: page.asOf, ...(missing.length === 0 ? {} : { missing }) };
     },

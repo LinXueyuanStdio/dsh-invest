@@ -12,7 +12,8 @@
  * @module dsh-invest-provider-sina/host/datasets
  */
 
-import type { DatasetProvider, DatasetReadContext, EgressPort, QuoteBatch, QuoteFacet } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext, EgressPort, QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import {
   ADJUST_FACTOR_BASE,
   ADJUST_FACTOR_MIN_INTERVAL_MS,
@@ -1815,17 +1816,17 @@ export function createSinaQuoteFacet(): QuoteFacet {
     caps: { markets: ['stock'], batch: SINA_FUTURES_ASSETS.length, fields: ['open', 'high', 'low'] },
     async quote(targets, port, options): Promise<QuoteBatch> {
       const requested = new Set(options?.fields ?? []);
-      const wanted = new Map<string, typeof SINA_FUTURES_ASSETS[number]>();
-      const missing: string[] = [];
+      const wanted = new Map<string, { readonly target: QuoteTarget; readonly asset: typeof SINA_FUTURES_ASSETS[number] }>();
+      const missing: QuoteTarget[] = [];
       for (const target of targets) {
         const ticker = target.ticker.trim().toLowerCase();
         const asset = SINA_FUTURES_ASSETS.find((one) =>
           one.id.toLowerCase() === ticker || one.symbol.toLowerCase().endsWith(ticker));
-        if (asset === undefined) missing.push(target.instrumentId);
-        else wanted.set(target.instrumentId, asset);
+        if (asset === undefined) missing.push(target);
+        else wanted.set(instrumentRefKey(target), { target, asset });
       }
       if (wanted.size === 0) return { rows: [], asOf: Date.now(), missing };
-      const assets = [...new Set([...wanted.values()])];
+      const assets = [...new Set([...wanted.values()].map((one) => one.asset))];
       const response = await port.fetchJson(sinaQuotesUrl(assets), {
         headers: { referer: SINA_REFERER, 'user-agent': USER_AGENT },
       });
@@ -1834,11 +1835,11 @@ export function createSinaQuoteFacet(): QuoteFacet {
       }
       const parsed = parseQuotesPayload(response.body, assets);
       const byId = new Map(parsed.quotes.map((quote) => [quote.id, quote]));
-      const rows = [];
-      for (const [id, asset] of wanted) {
+      const rows: QuoteRow[] = [];
+      for (const { target, asset } of wanted.values()) {
         const quote = byId.get(asset.id);
         if (quote === undefined) {
-          missing.push(id);
+          missing.push(target);
           continue;
         }
         const timestamp = quote.marketTime === undefined
@@ -1849,7 +1850,7 @@ export function createSinaQuoteFacet(): QuoteFacet {
         if (requested.has('high') && quote.high !== null) cells['high'] = quote.high;
         if (requested.has('low') && quote.low !== null) cells['low'] = quote.low;
         rows.push({
-          instrumentId: id,
+          ...target,
           price: quote.price,
           ...(quote.previousClose === null ? {} : { prevClose: quote.previousClose }),
           pct: quote.changePct,

@@ -58,8 +58,10 @@ import {
   type MaPayload,
 } from '../../src/shared/datasets.ts';
 
+type QuoteRows = Parameters<UseQuoteBatch>[0];
+
 type QuoteCalls = Array<{
-  readonly ids: readonly string[];
+  readonly rows: QuoteRows;
   readonly options: NeedOptions | undefined;
 }>;
 
@@ -67,8 +69,8 @@ function quoteHook(
   state: QuoteBatchState,
   calls: QuoteCalls,
 ): UseQuoteBatch {
-  return ((ids: readonly string[], options?: NeedOptions) => {
-    calls.push({ ids, options });
+  return ((rows: QuoteRows, options?: NeedOptions) => {
+    calls.push({ rows, options });
     return state;
   }) as UseQuoteBatch;
 }
@@ -414,7 +416,7 @@ describe('热门股票卡', () => {
     const first = container.querySelector('[data-stock-ticker]') as HTMLElement;
     expect(first.textContent).toContain('1600.00');
     expect(first.textContent).toContain('+2.50%');
-    expect(calls[0]?.ids).toEqual(expect.arrayContaining(['eastmoney.sh.stock:600519']));
+    expect(calls[0]?.rows).toEqual(expect.arrayContaining([{ venue: 'eastmoney.sh.stock', ticker: '600519' }]));
     expect(calls[0]?.options?.refreshSec).toBe(5);
     expect(calls[0]?.options?.active).toBe(true);
   });
@@ -597,7 +599,7 @@ describe('涨停聚焦卡', () => {
     const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
     expect(first.textContent).toContain('1600.00');
     expect(first.textContent).toContain('+2.50%');
-    expect(calls[0]?.ids).toEqual(expect.arrayContaining(['eastmoney.sh.stock:600519']));
+    expect(calls[0]?.rows).toEqual(expect.arrayContaining([{ venue: 'eastmoney.sh.stock', ticker: '600519' }]));
     expect(calls[0]?.options?.refreshSec).toBe(5);
     expect(calls[0]?.options?.active).toBe(true);
   });

@@ -15,9 +15,10 @@ const TICKER = {
 
 describe('ccxt tickerRowOf', () => {
   it('只映射请求到的字段', () => {
-    expect(tickerRowOf('ccxt.okx:BTC/USDT', TICKER, new Set(['open', 'high', 'low', 'prev-close', 'volume'])))
+    expect(tickerRowOf({ venue: 'ccxt.okx', ticker: 'BTC/USDT' }, TICKER, new Set(['open', 'high', 'low', 'prev-close', 'volume'])))
       .toEqual({
-        instrumentId: 'ccxt.okx:BTC/USDT',
+        venue: 'ccxt.okx',
+        ticker: 'BTC/USDT',
         price: 10,
         prevClose: 9.8,
         pct: 1.5,
@@ -29,8 +30,9 @@ describe('ccxt tickerRowOf', () => {
   });
 
   it('没有请求就不带 cells/prevClose/volume', () => {
-    expect(tickerRowOf('ccxt.okx:BTC/USDT', TICKER, new Set())).toEqual({
-      instrumentId: 'ccxt.okx:BTC/USDT',
+    expect(tickerRowOf({ venue: 'ccxt.okx', ticker: 'BTC/USDT' }, TICKER, new Set())).toEqual({
+      venue: 'ccxt.okx',
+      ticker: 'BTC/USDT',
       price: 10,
       pct: 1.5,
       amount: 100,

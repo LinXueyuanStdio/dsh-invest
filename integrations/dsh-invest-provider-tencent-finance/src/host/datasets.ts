@@ -12,7 +12,8 @@
  * @module dsh-invest-provider-tencent-finance/host/datasets
  */
 
-import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText, QuoteBatch, QuoteFacet } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText, QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
@@ -748,26 +749,27 @@ export function createTencentQuoteFacet(): QuoteFacet {
     async quote(targets, port, options): Promise<QuoteBatch> {
       const requested = new Set(options?.fields ?? []);
       const symbols: string[] = [];
-      const byId = new Map<string, string>();
-      const missing: string[] = [];
+      const byKey = new Map<string, { readonly target: QuoteTarget; readonly symbol: string }>();
+      const missing: QuoteTarget[] = [];
       for (const target of targets) {
         const symbol = tencentSymbolOf(target.ticker);
         if (symbol === undefined) {
-          missing.push(target.instrumentId);
+          missing.push(target);
           continue;
         }
-        if (!byId.has(target.instrumentId)) symbols.push(symbol);
-        byId.set(target.instrumentId, symbol);
+        const key = instrumentRefKey(target);
+        if (!byKey.has(key)) symbols.push(symbol);
+        byKey.set(key, { target, symbol });
       }
       if (symbols.length === 0) return { rows: [], asOf: Date.now(), missing };
       const text = await getText(port, quoteUrl(symbols), '腾讯批量行情');
       const parsed = parseAssignments(text);
-      const rows = [];
-      for (const [id, symbol] of byId) {
+      const rows: QuoteRow[] = [];
+      for (const { target, symbol } of byKey.values()) {
         const fields = parsed.get(symbol);
         const raw = fields === undefined ? undefined : parseQuoteFields(fields);
         if (raw === undefined) {
-          missing.push(id);
+          missing.push(target);
           continue;
         }
         const timestamp = Date.parse(`${raw.marketTime.replace(' ', 'T')}+08:00`);
@@ -778,7 +780,7 @@ export function createTencentQuoteFacet(): QuoteFacet {
           if (value !== undefined) cells[field] = value;
         }
         rows.push({
-          instrumentId: id,
+          ...target,
           price: raw.price,
           prevClose: raw.previousClose,
           pct: raw.changePct,

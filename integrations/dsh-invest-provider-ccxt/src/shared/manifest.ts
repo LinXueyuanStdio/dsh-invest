@@ -26,6 +26,7 @@ import type {
   DetailFacet,
   QuoteFacet,
   QuoteRow,
+  QuoteTarget,
   ExecutionFacet,
   ExecutionMode,
   LakeFacet,
@@ -461,13 +462,13 @@ function lakeOfSource(source: CcxtSource, info?: CcxtExchangeInfo): LakeFacet {
 /** 一个 manifest。`info` 缺席时不投影 execution：宁可不提供，也不拿占位 URL/凭据冒充。 */
 /**
  * 一行 ccxt ticker → QuoteRow；只映射请求到的附加字段。
- * @param id - instrumentId。
+ * @param target - 报价目标（身份三字段）。
  * @param ticker - `fetchTickers` 的一行。
  * @param requested - 请求字段集合。
  * @returns 没有价格时 undefined。
  */
 export function tickerRowOf(
-  id: string,
+  target: QuoteTarget,
   ticker: Record<string, unknown> | undefined,
   requested: ReadonlySet<string>,
 ): QuoteRow | undefined {
@@ -488,7 +489,7 @@ export function tickerRowOf(
     if (value !== undefined) cells[key] = value;
   }
   return {
-    instrumentId: id,
+    ...target,
     price,
     ...(prevClose === undefined ? {} : { prevClose }),
     ...(pct === undefined ? {} : { pct }),
@@ -511,15 +512,15 @@ function quoteOf(exchangeId: string, market: string): QuoteFacet {
         throw Object.assign(new Error(`${exchangeId} 没有 fetchTickers`), { code: 'not-covered' });
       }
       const raw = await exchange.fetchTickers(targets.map((target) => target.ticker));
-      const rows = [];
-      const missing: string[] = [];
+      const rows: QuoteRow[] = [];
+      const missing: QuoteTarget[] = [];
       const record = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
         ? raw as Record<string, unknown>
         : {};
       for (const target of targets) {
-        const row = tickerRowOf(target.instrumentId, record[target.ticker] as Record<string, unknown> | undefined, requested);
+        const row = tickerRowOf(target, record[target.ticker] as Record<string, unknown> | undefined, requested);
         if (row === undefined) {
-          missing.push(target.instrumentId);
+          missing.push(target);
           continue;
         }
         rows.push(row);

@@ -8,17 +8,12 @@
  */
 
 import type { InvestHub } from '../invest/hub/index.ts';
-import type { QuoteBatch, QuoteRow } from '../../shared/invest/quote.ts';
+import type { QuoteBatch, QuoteRow, QuoteTarget } from '../../shared/invest/quote.ts';
 import type { StreamTicker } from '../../shared/invest/stream.ts';
 import { marketOfKey } from '../../shared/invest/identity.ts';
 
 /** 一条 ticker 聚合的目标。 */
-export interface TickerTarget {
-  readonly instrumentId: string;
-  readonly venue: string;
-  readonly ticker: string;
-  /** 规范市场键；给了就不再问 `marketOf`。 */
-  readonly market?: string;
+export interface TickerTarget extends QuoteTarget {
   readonly family?: 'spot' | 'stock' | 'perp' | 'future' | 'option' | 'fx';
 }
 
@@ -26,13 +21,13 @@ export interface TickerTarget {
 export interface TickerReadOptions {
   readonly workspace?: string;
   /**
-   * 这个 id 还允不允许 bars 兜底,缺省允许。
+   * 这个目标还允不允许 bars 兜底,缺省允许。
    *
    * 批量报价切面刚因上游不可用时,调用方会把这里关掉:每只票的兜底是一次日线 +
    * 一次分钟线,一只票就把 1 个请求放大成 2 个。ticker 首帧仍然等 —— 流和 REST
    * 不是同一条链路。
    */
-  readonly barsFallback?: (id: string) => boolean;
+  readonly barsFallback?: (target: QuoteTarget) => boolean;
 }
 
 /** 聚合面。 */
@@ -43,7 +38,7 @@ export interface TickerAggregator {
 /** 构造参数。 */
 export interface TickerAggregatorOptions {
   readonly hub: Pick<InvestHub, 'subscribe'>;
-  /** 没有 ticker 时的 bars 兜底；返回 undefined 表示这个 id 没价。 */
+  /** 没有 ticker 时的 bars 兜底；返回 undefined 表示这个目标没价。 */
   readonly bars?: (target: TickerTarget, workspace?: string) => Promise<QuoteRow | undefined>;
   /** 按 venue/ticker 解析规范 marketKey；ticker 聚合用它选 family/contract。 */
   readonly marketOf?: (venue: string, ticker: string) => string | undefined;
@@ -77,10 +72,10 @@ export function tickerCellsOf(ticker: StreamTicker): Partial<Record<TickerField,
   return cells;
 }
 
-function rowOf(id: string, ticker: StreamTicker, _now: number): QuoteRow {
+function rowOf(target: QuoteTarget, ticker: StreamTicker, _now: number): QuoteRow {
   const cells = tickerCellsOf(ticker);
   const price = cells.price;
-  if (price === undefined) throw new Error(`ticker ${id} 没有价格`);
+  if (price === undefined) throw new Error(`ticker ${target.venue}:${target.ticker} 没有价格`);
   const pct = cells.pct;
   const prevClose = cells.prevClose
     ?? (pct !== undefined && pct !== -100 ? price / (1 + pct / 100) : undefined);
@@ -91,7 +86,7 @@ function rowOf(id: string, ticker: StreamTicker, _now: number): QuoteRow {
     if (value !== undefined) extras[key] = value;
   }
   return {
-    instrumentId: id,
+    ...target,
     price,
     ...(prevClose === undefined ? {} : { prevClose }),
     ...(pct === undefined ? {} : { pct }),
@@ -114,13 +109,12 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
   return {
     async read(targets, readOptions = {}) {
       const rows: QuoteRow[] = [];
-      const missing: string[] = [];
+      const missing: QuoteTarget[] = [];
       const asOf = now();
 
       const one = (target: TickerTarget): Promise<void> => {
-        const id = target.instrumentId;
         if (target.venue === '' || target.ticker === '') {
-          missing.push(id);
+          missing.push(target);
           return Promise.resolve();
         }
         return new Promise<void>((resolve) => {
@@ -135,7 +129,7 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
             settled = true;
             subscription?.stop();
             if (timer !== undefined) clearTimeout(timer);
-            if (row === undefined) missing.push(id);
+            if (row === undefined) missing.push(target);
             else rows.push(row);
             resolve();
           };
@@ -144,14 +138,14 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
             settled = true;
             subscription?.stop();
             if (timer !== undefined) clearTimeout(timer);
-            if (options.bars === undefined || readOptions.barsFallback?.(id) === false) {
-              missing.push(id);
+            if (options.bars === undefined || readOptions.barsFallback?.(target) === false) {
+              missing.push(target);
               resolve();
               return;
             }
             void options.bars(barsTarget, readOptions.workspace).then(
-              (row) => { if (row === undefined) missing.push(id); else rows.push(row); resolve(); },
-              () => { missing.push(id); resolve(); },
+              (row) => { if (row === undefined) missing.push(target); else rows.push(row); resolve(); },
+              () => { missing.push(target); resolve(); },
             );
           };
           timer = setTimeout(fallback, timeoutMs);
@@ -172,7 +166,7 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
               push(payload) {
                 if (settled) return true;
                 try {
-                  finish(rowOf(id, payload as StreamTicker, now()));
+                  finish(rowOf(target, payload as StreamTicker, now()));
                 } catch {
                   /* 坏帧等下一帧；超时再兜底。 */
                 }

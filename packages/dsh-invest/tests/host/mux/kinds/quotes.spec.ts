@@ -243,9 +243,9 @@ describe('quotes kind × QuoteService', () => {
     vi.useFakeTimers();
     const service = createQuoteService({
       facetOf: (venue) => venue === 'a'
-        ? { caps: {}, quote: async () => ({ rows: [{ instrumentId: 'a:1', price: 6, timestamp: 1 }], asOf: 1 }) }
+        ? { caps: {}, quote: async () => ({ rows: [{ venue: 'a', ticker: '1', price: 6, timestamp: 1 }], asOf: 1 }) }
         : undefined,
-      aggregator: { read: async () => ({ rows: [{ instrumentId: 'b:1', price: 7, timestamp: 2 }], asOf: 2 }) },
+      aggregator: { read: async () => ({ rows: [{ venue: 'b', ticker: '1', price: 7, timestamp: 2 }], asOf: 2 }) },
       portFor: async () => ({}) as never,
     });
     const planner = createQuotesPlanner({

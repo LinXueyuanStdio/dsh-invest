@@ -42,6 +42,21 @@ export interface QuoteReadRow {
 }
 
 /**
+ * 报价身份：venue + 源侧 ticker + 可选规范市场键。
+ *
+ * 入参与回包共用这一份。回包不再用 `venue:ticker` 串当身份；对齐需要的键由
+ * `instrumentRefKey` 从这三个字段拼出，provider 只回显字段。
+ */
+export interface QuoteTarget {
+  /** 场所 id。 */
+  readonly venue: string;
+  /** 源侧 ticker（不含 venue / 市场段）。 */
+  readonly ticker: string;
+  /** 规范市场键；同一 venue 多市场时用它。 */
+  readonly market?: MarketKey;
+}
+
+/**
  * 一次报价请求里的**单行输入**(wire 形态)。
  *
  * 只有结构化字段:调用方本来就知道 venue 与 ticker,没有需要拆的 id。
@@ -72,36 +87,14 @@ export function quoteRowOf(input: QuoteRowInput): QuoteReadRow | undefined {
   };
 }
 
-/**
- * 批量报价的一个目标。
- *
- * `ticker` 由调用方给出（目录/自选条目本来就有），provider 直接用它 —— 从
- * `instrumentId` 里剥 venue 对三/四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）
- * 会把市场段留在 ticker 里。
- */
-export interface QuoteTarget {
-  /** `<venue>[:<market>]:<ticker>`；回填到 `QuoteRow.instrumentId`。 */
-  readonly instrumentId: string;
-  /** 这一批所属的 venue（facet 已按它分组）。 */
-  readonly venue: string;
-  /** 源侧 ticker。 */
-  readonly ticker: string;
-  /** 规范市场键；同一 venue 多市场时用它。 */
-  readonly market?: MarketKey;
-}
-
-/** 一次批量读取的字段与市场提示。 */
+/** 一次批量读取的字段。 */
 export interface QuoteReadOptions {
   /** 只返回这些字段；缺省 = 基础字段。 */
   readonly fields?: readonly string[];
-  /** id → 规范市场键；同一 venue 多市场时用它。 */
-  readonly markets?: Readonly<Record<string, string>>;
 }
 
-/** 一条最小行情行。 */
-export interface QuoteRow {
-  /** `<venue>:<ticker>`；与自选 membership 的身份同形。 */
-  readonly instrumentId: string;
+/** 一条最小行情行：身份三字段 + 行情字段。 */
+export interface QuoteRow extends QuoteTarget {
   readonly price: number;
   /** 昨收；源没给时缺省，不补 0。 */
   readonly prevClose?: number;
@@ -123,8 +116,8 @@ export interface QuoteRow {
 export interface QuoteBatch {
   readonly rows: readonly QuoteRow[];
   readonly asOf: number;
-  /** 批量源没覆盖到的 id；调用方据此决定是否回退。 */
-  readonly missing?: readonly string[];
+  /** 批量源没覆盖到的目标；调用方据此决定是否回退。 */
+  readonly missing?: readonly QuoteTarget[];
 }
 
 /** 批量报价能力。 */
