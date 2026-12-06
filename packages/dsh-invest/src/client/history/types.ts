@@ -202,21 +202,6 @@ export function storedOf(
   };
 }
 
-/** 一条记录的身份（从键重建；键格式是本模块的契约）。 */
-export function identityOfKey(key: string): HistoryIdentity | undefined {
-  const parts = key.split('|');
-  if (parts.length < 3) return undefined;
-  const [venue, ticker, timeframe, session] = parts;
-  if (venue === undefined || ticker === undefined || timeframe === undefined) return undefined;
-  return {
-    venue,
-    ticker,
-    timeframe,
-    ...(session === undefined || session === '' ? {} : { session }),
-  };
-}
-
-
 /** 一条「线」序列的点：spark 的分钟收盘、指数 trends 的分时价。 */
 export interface HistoryLinePoint {
   readonly time: number;
