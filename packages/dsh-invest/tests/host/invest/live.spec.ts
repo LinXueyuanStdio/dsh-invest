@@ -116,7 +116,7 @@ describe('manifest 盯盘桥', () => {
     const handle = live.subscribe({ ...query, session: 'extended' }, () => {});
     await Promise.resolve();
     await Promise.resolve();
-    expect(seen()).toMatchObject({ instrument: 'binance:BTCUSDT', session: 'extended' });
+    expect(seen()).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT', session: 'extended' });
     handle.stop();
   });
 

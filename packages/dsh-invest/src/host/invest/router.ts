@@ -375,7 +375,9 @@ export interface InvestRouter {
   /** 走 Hub 订阅 bars；`signal` 取消即停。 */
   open(
     q: {
-      readonly instrument: string;
+      readonly venue: string;
+      readonly ticker: string;
+      readonly market?: string;
       readonly timeframe: string;
       readonly workspace?: string;
       readonly session?: 'regular' | 'extended';
@@ -1026,11 +1028,12 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       // 写成函数而不是直读：`await` 之后 `signal.aborted` 可能被外部改掉，
       // TS 的控制流收窄只认第一个检查点。
       const aborted = (): boolean => signal?.aborted === true;
-      if (aborted()) return fail('cancelled', `订阅 ${q.instrument} 已被取消`);
-      const checked = resolveSeriesOf(directory, feed, { instrument: q.instrument }, q.timeframe);
+      const label = `${q.venue}:${q.ticker}`;
+      if (aborted()) return fail('cancelled', `订阅 ${label} 已被取消`);
+      const checked = resolveSeriesOf(directory, feed, q, q.timeframe);
       if (!checked.ok) return checked.result;
       if (hub === undefined) {
-        return fail('not-covered', `这个部署没有接 Hub，无法订阅 ${q.instrument}`);
+        return fail('not-covered', `这个部署没有接 Hub，无法订阅 ${label}`);
       }
       const resolved = checked.value;
       const series: SeriesKey = {
@@ -1052,7 +1055,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         );
         if (aborted()) {
           subscription.stop();
-          return fail('cancelled', `订阅 ${q.instrument} 已被取消`);
+          return fail('cancelled', `订阅 ${label} 已被取消`);
         }
         let active = true;
         let stop: () => void = () => { /* 先占位，下面的赋值不会晚于任何调用 */ };

@@ -84,7 +84,8 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
         },
       };
       void open({
-        instrument: `${query.venue}:${query.ticker}`,
+        venue: query.venue,
+        ticker: query.ticker,
         timeframe: query.timeframe,
         ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
         ...(query.session === undefined ? {} : { session: query.session }),
