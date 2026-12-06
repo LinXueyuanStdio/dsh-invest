@@ -21,7 +21,6 @@ import {
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
 import { instrumentRefKey, instrumentSymbolOf, velaSymbolOf } from '../../shared/invest/identity.ts';
-import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import {
   CalendarCheck,
   CalendarClock,
