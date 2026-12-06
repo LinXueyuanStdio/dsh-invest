@@ -1,6 +1,9 @@
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import { expect, it } from 'vitest';
 import { ChatView, buildChatRows } from '../src/ChatView.tsx';
+import { buildConversationRowSet } from '../src/conversation-rows.ts';
+import { createConversationController } from '../src/conversation-core/index.ts';
+import { LOCAL_TRANSLATE } from '../src/i18n.ts';
 import { mount, sessionView } from './helpers.ts';
 
 function viewWith(event: { seq: number; time: number; type: string; data: unknown }): ExecutorSessionView {
@@ -42,13 +45,28 @@ it('renders linked-agent and strategy facts without falling back to the unknown 
     activity: [
       { seq: 1, time: 1, type: 'link/agent-opened', data: { agentSessionId: 'agent-1' } },
       { seq: 2, time: 2, type: 'strategy/revision', data: { revision: 3 } },
-      /* 这三个是内部机制：payload 里的定义/参数不上 wire，对话里只剩 id。 */
+      /* 这几个是内部机制：payload 里的定义/参数不上 wire，对话里只剩 id。 */
       { seq: 3, time: 3, type: 'market/observation', data: { watchId: 'binance:BTCUSDT' } },
       { seq: 4, time: 4, type: 'trigger/fired', data: { triggerId: 'tr-1' } },
       { seq: 5, time: 5, type: 'account/config', data: { accountId: 'a1', marginMode: 'isolated' } },
+      { seq: 6, time: 6, type: 'plugin:executor-state', data: { executorId: 'paper:binance:usdm' } },
     ],
   };
   const rows = buildChatRows(view);
   expect(rows.map((row) => row.title)).toEqual(['Agent 已接入', '策略已更新']);
   expect(rows.every((row) => row.unknown === undefined)).toBe(true);
+});
+
+it('skips a plugin record on the node-backed conversation path too', () => {
+  const view: ExecutorSessionView = {
+    ...sessionView(),
+    approvals: [],
+    activity: [
+      { seq: 1, time: 1, type: 'plugin:executor-state', data: { executorId: 'paper:binance:usdm' } },
+      { seq: 2, time: 2, type: 'link/agent-opened', data: { agentSessionId: 'agent-1' } },
+    ],
+  };
+  const conversation = createConversationController(view.activity, []).snapshot();
+  const set = buildConversationRowSet({ view, t: LOCAL_TRANSLATE, selectedAccountIds: [], activity: view.activity, conversation });
+  expect(set.rows.map((row) => row.title)).toEqual(['Agent 已接入']);
 });

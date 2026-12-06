@@ -12,7 +12,7 @@ executor session 的读取面：把 header + 事件日志折成 `ExecutorSession
 ## 不变量
 
 - **view 键集被测试钉死。** `tests/api.spec.ts` 断言 `ExecutorSessionView` 恰好 21 个键（含 `activity` / `turns` / `history` / `subscriptions` / `injects`）。增删任何一个都要同一条断言一起改。
-- **`activity` 是刻意留在 wire 上的原始事件通道。** 它带 `seq/time/type/data`，白名单只放展示字段（标量，或 `stimulus` / `schedule` / `balances` 这类只含展示字段的小对象）；`args` / `args.data` / 本地值等不透明载荷绝不转发（可能与凭据同处一个对象）。不要再开第二条原始事件通道。`plugin:` 记录（信封强制 `ignorable`，是执行器自己的账本）不进 `activity`：投影不消费它，对话也不该把它摊成未知事件。
+- **`activity` 是刻意留在 wire 上的原始事件通道。** 它带 `seq/time/type/data`，白名单只放展示字段（标量，或 `stimulus` / `schedule` / `balances` 这类只含展示字段的小对象）；`args` / `args.data` / 本地值等不透明载荷绝不转发（可能与凭据同处一个对象）。不要再开第二条原始事件通道。`plugin:` 记录（执行器自己的账本）也在通道上、投影忽略它；不画它是对话层的事——不要按事件类型删除事件，`seq` 连续是历史分页的前提。
 - **首帧是尾页 baseline，不是整段回放。** `eventStream` 先 yield 一帧 `view/replace`，`seq` = 日志末条，`activity` = `selectHistoryPage` 的尾页窗口；之后只在 `lastSeq` 变化时再 yield 一帧 `view/replace`。投影永远读全量日志：不能拿 `activity` 窗口当投影输入（会漏掉更早的订单/持仓）。
 - **Turn 由 cycle 折叠。** `turnsOf` 把 `cycle/start..cycle/end` 折成 `ExecutorTurnView`，`scheduler/tick` 是 Turn header；历史分页按 cycle 边界回退。不要再按 `turn/*` / `clock/*` 找边界。
 - **错误 code 到 HTTP 状态的映射写在 `routes.ts` 里。** 现在 `not-found` → 404、其余 `ExecutorApiError` → 400。新增 code 必须同时给出映射，否则会掉进宿主的 500；判断一律用 `instanceof ExecutorApiError`，别用 `error.code` 字符串兜（跨副本时会漏）。
