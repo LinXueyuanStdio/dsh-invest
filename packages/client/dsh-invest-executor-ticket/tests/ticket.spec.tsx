@@ -58,6 +58,12 @@ it('passes reduceOnly only when the option is on', () => {
   expect(reduced.ok).toBe(true);
   if (!reduced.ok) throw new Error('reduce call expected');
   expect((reduced.call.args as Record<string, unknown>)['reduceOnly']).toBe(true);
+
+  const leveraged = ticketActionCall(perp, {
+    instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420', leverage: 20,
+  }, 'act-lev');
+  expect(leveraged.ok).toBe(true);
+  if (leveraged.ok) expect(leveraged.call.args['leverage']).toBe(20);
 });
 
 it('shows the current position in the summary and spells the perp intent on the button', () => {

@@ -70,6 +70,7 @@ export function ticketActionCall(model: TicketModel, input: TicketInput, actionI
         ...(input.takeProfit === undefined || input.takeProfit === '' ? {} : { takeProfit: input.takeProfit }),
         ...(input.stopLoss === undefined || input.stopLoss === '' ? {} : { stopLoss: input.stopLoss }),
         ...(input.reduceOnly === true ? { reduceOnly: true } : {}),
+        ...(input.leverage === undefined ? {} : { leverage: input.leverage }),
       },
     },
   };
