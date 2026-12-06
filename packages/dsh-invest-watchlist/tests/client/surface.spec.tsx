@@ -4401,7 +4401,7 @@ function fakeDetailFace(): InstrumentDetailFace {
         setTab: () => false,
         back: () => { options.onBack?.(); },
         search: () => { options.onSearch?.(); },
-        pager: (delta) => { options.onSelect?.({ instrumentId: delta > 0 ? 'cn:1' : 'cn:0', ticker: delta > 0 ? '1' : '0' }); },
+        pager: (delta) => { options.onSelect?.({ instrumentId: delta > 0 ? 'cn:1' : 'cn:0', venue: 'cn', ticker: delta > 0 ? '1' : '0' }); },
         loadMore: async () => undefined,
         setTemplate: () => undefined,
         setVisible: vi.fn((visible: boolean) => { state = { ...state, visible }; notify(); }),
