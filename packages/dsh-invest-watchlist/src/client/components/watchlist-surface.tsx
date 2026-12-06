@@ -105,12 +105,13 @@ import { WATCHLIST_WINDOW_ID } from '../constants.ts';
  */
 const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 
+import { instrumentRefKey, instrumentSymbolOf } from 'dsh-invest/identity';
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 
 
 import { observePanelVisibility } from '../visibility.ts';
-import { quotesFieldsOf, quotesRowsOf, quotesStreamOf } from '../quotes-window.ts';
-import { createWatchlistStore, type WatchlistQuotesStream } from '../store.ts';
+import { quotesFieldsOf, quotesStreamOf } from '../quotes-window.ts';
+import { createWatchlistStore, type WatchlistQuotesStream, type WatchlistRowKey } from '../store.ts';
 import { createWatchlistChanges } from '../changes.ts';
 import {
   clampSplitPct,
@@ -248,8 +249,8 @@ export interface WatchlistSurfaceProps {
   readonly settings: WatchlistSettingsStore;
   /** 成功动作的通知出口(缺省静默)。 */
   readonly onNotify?: (message: string) => void;
-  /** 选中一行时额外通知宿主(图表页侧栏用它切图表);参数是 instrumentId。 */
-  readonly onSelectInstrument?: (instrumentId: string) => void;
+  /** 选中一行时额外通知宿主(图表页侧栏用它切图表);参数是 `VENUE[:MARKET]:TICKER`。 */
+  readonly onSelectInstrument?: (symbol: string) => void;
   /** 图表页侧栏不显示底部的手动输入行;添加仍走工具栏的 +。 */
   readonly showAddBar?: boolean;
   /** 图表页侧栏不显示「选中一行查看详情」提示。 */
@@ -723,7 +724,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 最近一次导入的原文；重试时不需要用户再选一次文件。 */
   const lastImportText = useRef<string | null>(null);
   /**
-   * 等待确认的移除(条目 scope id,不是 instrumentId)。
+   * 等待确认的移除(条目 scope id,不是标的)。
    *
    * Delete 与右键菜单的「从自选移除」都不直接写:写下去就没有撤销面,而这两条
    * 路径都只要一次误触。确认弹层出现,取消/移除各一个按钮。
@@ -798,7 +799,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * Vela 不会因为拖分隔条而重建。回调走 ref，拿到的永远是最新一帧的 props。
    */
   const detailHandlers = useRef({
-    select: (_instrumentId: string): void => { /* 实例创建后由下面的赋值补上 */ },
+    select: (_symbol: string): void => { /* 实例创建后由下面的赋值补上 */ },
     back: (): void => { /* 同上 */ },
     search: (): void => { /* 同上 */ },
   });
@@ -1214,35 +1215,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     () => positionItemsOf(positionPortfolios),
     [positionPortfolios],
   );
-  /*
-   * 行情订阅的 market/ticker 提示:自选文档里的 membership 与持仓行都要算 ——
-   * 持仓里的标的可能根本不在自选文档里。
-   */
-  const marketById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of [...(document?.items ?? []), ...allPositionItems]) {
-      const id = quoteKeyOf(item);
-      if (!map.has(id) && item.market !== undefined) map.set(id, item.market);
-    }
-    return map;
-  }, [document?.items, allPositionItems]);
-  const tickerById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of [...(document?.items ?? []), ...allPositionItems]) {
-      const id = quoteKeyOf(item);
-      if (!map.has(id) && item.ticker !== undefined) map.set(id, item.ticker);
-    }
-    return map;
-  }, [document?.items, allPositionItems]);
-  /* 场所提示:持仓行的 id 未必带场所,报价靠这一份字段找源。 */
-  const venueById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of [...(document?.items ?? []), ...allPositionItems]) {
-      const id = quoteKeyOf(item);
-      if (!map.has(id) && item.provider !== undefined) map.set(id, item.provider);
-    }
-    return map;
-  }, [document?.items, allPositionItems]);
   const quotesFields = useMemo(() => quotesFieldsOf(visibleColumns).join(','), [visibleColumns]);
   useEffect(() => {
     store.setQuotesFields(quotesFields === '' ? [] : quotesFields.split(','));
@@ -1261,13 +1233,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const items = useMemo(() => {
     if (document === undefined) return [];
     if (positionsMode) {
-      const filtered = filterPositionItems(allPositionItems, q, quotesForView, document.labels)
+      const filtered = filterPositionItems(allPositionItems, q, quotesForView)
         .filter((item) => matchesFilter(item, filter, venueMeta));
-      return sortItems(filtered, quotesForView, document.labels, sortKind, sort.dir);
+      return sortItems(filtered, quotesForView, sortKind, sort.dir);
     }
     const filtered = filterItems(document, { q, groupId: activeGroup }, quotesForView)
       .filter((item) => matchesFilter(item, filter, venueMeta));
-    return sortItems(filtered, quotesForView, document.labels, sortKind, sort.dir);
+    return sortItems(filtered, quotesForView, sortKind, sort.dir);
   }, [document, q, activeGroup, quotesForView, sortKind, sort.dir, filter, venueMeta, positionsMode, allPositionItems]);
 
   /** 当前选中的动态分组定义（普通分组为 undefined）。 */
@@ -1415,23 +1387,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const seen = new Set<string>();
     const list: InstrumentDetailTarget[] = [];
     for (const item of viewItems) {
-      const id = String(item.instrumentId);
-      if (seen.has(id)) continue;
-      // 完全迁移后详情只认结构化目标；旧文档缺 ticker 的行不参与切换序列。
-      if (item.ticker === undefined) continue;
-      seen.add(id);
-      const identity = displayNameOf(item, state.quotes.get(id), document?.labels);
+      const key = quoteKeyOf(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const identity = displayNameOf(item, state.quotes.get(key));
       list.push({
-        instrumentId: id,
+        instrumentId: instrumentSymbolOf(item),
+        venue: item.venue,
         ticker: item.ticker,
-        ...(item.provider === undefined ? {} : { provider: item.provider }),
         ...(item.market === undefined ? {} : { market: item.market }),
+        ...(item.family === undefined ? {} : { family: item.family }),
         name: identity.name,
         code: identity.code,
       });
     }
     return list;
-  }, [viewItems, state.quotes, document?.labels]);
+  }, [viewItems, state.quotes]);
   useEffect(() => {
     if (detailInstance === undefined) return;
     if (detailItem === undefined) {
@@ -1442,21 +1413,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ? undefined
       : { price: detailQuote.price, changePct: detailQuote.pct });
     /*
-     * 详情头自己拆 instrumentId 时会把四段 id 的市场段带进标题（`spot:BTCUSDT`）。
-     * 把已经解析好的身份一起给它:名称/代码/源侧 ticker 都是这里已知的事实。
+     * 身份的三个字段直接交给详情:页面键由它们拼出,详情不必再拆串。
      */
-    if (detailItem.ticker === undefined) {
-      detailInstance.controller.setVisible(false);
-      return;
-    }
-    const identity = displayNameOf(detailItem, detailQuote, document?.labels);
+    const identity = displayNameOf(detailItem, detailQuote);
     detailInstance.controller.setTarget({
-      instrumentId: String(detailItem.instrumentId),
+      instrumentId: instrumentSymbolOf(detailItem),
+      venue: detailItem.venue,
       ticker: detailItem.ticker,
       name: identity.name,
       code: identity.code,
-      ...(detailItem.provider === undefined ? {} : { provider: detailItem.provider }),
       ...(detailItem.market === undefined ? {} : { market: detailItem.market }),
+      ...(detailItem.family === undefined ? {} : { family: detailItem.family }),
     }, detailTargets);
     detailInstance.controller.setVisible(
       detailHosted && detailItem !== undefined && panelVisible && props.visible
@@ -1471,7 +1438,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : createElement(DetailPanel, {
       item: selectedItem,
       ...(selectedQuote === undefined ? {} : { quote: selectedQuote }),
-      ...(document?.labels === undefined ? {} : { labels: document.labels }),
       tabs: registry?.snapshot().detailTabs ?? [],
       t,
       locale,
@@ -1564,7 +1530,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 导入一份 TradingView 自选列表(追加,不替换)。
    *
    * `store.add` 是全有或全无的:只要有一条已经存在,整批都会被拒。所以先按
-   * **目标分组的视图**(它自己 + 直接子分组)滤掉已有的 instrumentId,再整批写;
+   * **目标分组的视图**(它自己 + 直接子分组)滤掉已有的标的,再整批写;
    * 滤掉的、解析跳过的都要报给用户 —— 静默少一行比报错更糟,而「已导入」单独
    * 一句会让人以为每行都进了表。
    *
@@ -1606,17 +1572,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const present = new Set(
       (document?.items ?? [])
         .filter((item) => scoped.has(item.groupId))
-        .map((item) => String(item.instrumentId)),
+        .map((item) => instrumentRefKey(item)),
     );
-    const fresh = parsed.items.filter((item) => !present.has(item.instrumentId));
+    const fresh = parsed.items.filter((item) => !present.has(instrumentRefKey(item)));
     const existing = parsed.items.length - fresh.length;
     if (fresh.length === 0) {
       announceImport(t('notice.importTradingViewExisting', { existing, skipped: parsed.skipped }) + unknownNote);
       return;
     }
     const ok = await store.add(fresh.map((item) => ({
-      instrumentId: item.instrumentId,
-      provider: item.provider,
+      venue: item.venue,
       ticker: item.ticker,
       groupId: targetGroup,
     })));
@@ -1685,12 +1650,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ?? document?.items.find((one) => one.id === itemId);
     if (item !== undefined) {
       try {
-        props.invest?.setActiveInstrument(item.instrumentId, props.scope);
+        props.invest?.setActiveInstrument(instrumentSymbolOf(item), props.scope);
       } catch {
         /* 联动是可选面 */
       }
       try {
-        props.onSelectInstrument?.(item.instrumentId);
+        props.onSelectInstrument?.(instrumentSymbolOf(item));
       } catch {
         /* 侧栏联动是可选面 */
       }
@@ -1714,8 +1679,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     container?.focus();
   };
   detailHandlers.current = {
-    select: (instrumentId) => {
-      const item = viewItems.find((one) => String(one.instrumentId) === instrumentId);
+    select: (symbol) => {
+      const item = viewItems.find((one) => instrumentSymbolOf(one) === symbol);
       if (item === undefined) return;
       selectItem(item.id);
       // 详情自己的左右翻页也换页:否则栈里还记着旧的 membership。
@@ -1801,12 +1766,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const removeCodeOf = (itemId: string): string => {
     const item = document?.items.find((one) => one.id === itemId);
     if (item === undefined) return itemId;
-    const display = displayNameOf(
-      item,
-      state.quotes.get(quoteKeyOf(item)),
-      document?.labels,
-    );
-    return display.code === '' ? String(item.instrumentId) : display.code;
+    const display = displayNameOf(item, state.quotes.get(quoteKeyOf(item)));
+    return display.code === '' ? item.ticker : display.code;
   };
 
   /** 确认移除:唯一真正写 `remove` 的地方(菜单与 Delete 都汇到这里)。 */
@@ -1815,12 +1776,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setPendingRemove(null);
     if (itemId === null) return;
     focusGrid();
-    const instrumentId = document?.items.find((one) => one.id === itemId)?.instrumentId;
+    const removed = document?.items.find((one) => one.id === itemId);
     void store.remove([itemId]).then((ok) => {
       if (!ok) return;
       // 浏览/整理行为:哪只票被移出自选。批量路径(导入)不逐只报,太吵。
-      if (instrumentId !== undefined) {
-        props.invest?.report?.('ui.watchlist.remove', { instrument: String(instrumentId) });
+      if (removed !== undefined) {
+        props.invest?.report?.('ui.watchlist.remove', { instrument: instrumentSymbolOf(removed) });
       }
       notify(t('notice.removed'));
     });
@@ -1879,13 +1840,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         id: action.id,
         label: typeof action.label === 'function' ? action.label() : action.label,
         run: () => action.run(item, {
-          add: async (additions) => { await store.add(additions.map((one) => ({
-            instrumentId: String(one.instrumentId),
-            groupId: one.groupId,
-          }))); },
+          add: async (additions) => { await store.add(additions); },
           remove: async (ids) => { await store.remove(ids); },
           move: async (ids, to) => { await store.move(ids, to); },
-          removeInstrument: async (instrumentId) => { await store.removeInstrument(String(instrumentId)); },
+          removeInstrument: async (instrument) => { await store.removeInstrument(instrument); },
         }),
       }));
     const decorate = (action: RowAction): RowAction => ({
@@ -2419,7 +2377,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const addExisting = new Set(
     (document?.items ?? [])
       .filter((item) => item.groupId === addGroupId)
-      .map((item) => String(item.instrumentId)),
+      .map((item) => instrumentRefKey(item)),
   );
 
   const moreExpanded = moreOpen;
@@ -2795,14 +2753,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ...(sources === undefined ? {} : { sources }),
       sourcesFailed,
       onReloadSources: reloadSources,
-      watchlistIds: new Set((document?.items ?? []).map((item) => String(item.instrumentId))),
+      watchlistIds: new Set((document?.items ?? []).map((item) => instrumentRefKey(item))),
       existingIds: addExisting,
       onAdd: async (list) => {
         const ok = await store.add(list);
         if (ok) {
           // 手动逐只添加才是浏览行为;批量导入不逐只报。
           for (const one of list) {
-            props.invest?.report?.('ui.watchlist.add', { instrument: String(one.instrumentId) });
+            props.invest?.report?.('ui.watchlist.add', { instrument: instrumentSymbolOf(one) });
           }
           notify(t('batch.added', { n: list.length }));
         }
@@ -2920,17 +2878,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       quotes: state.quotes,
       t,
       locale,
-      loadQuotes: async (ids: readonly string[]) => {
-        const byId = new Map((document?.items ?? []).map((item) => [String(item.instrumentId), item]));
-        const targets = ids.map((id) => {
-          const item = byId.get(id);
-          return {
-            instrumentId: id as never,
-            venue: item?.provider ?? '',
-            ticker: item?.ticker ?? '',
-            ...(item?.market === undefined ? {} : { market: item.market }),
-          };
-        }).filter((target) => target.venue !== '' && target.ticker !== '');
+      loadQuotes: async (keys: readonly string[]) => {
+        const byKey = new Map((document?.items ?? []).map((item) => [quoteKeyOf(item), item]));
+        const targets = keys.flatMap((key) => {
+          const item = byKey.get(key);
+          return item === undefined ? [] : [{
+            venue: item.venue,
+            ticker: item.ticker,
+            ...(item.market === undefined ? {} : { market: item.market }),
+          }];
+        });
         if (targets.length === 0) return [];
         const result = await api.quotes(props.scope.kind === 'global' ? 'global' : 'workspace', targets);
         return result.ok ? result.quotes : [];
@@ -3050,7 +3007,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             venueCounts,
             quotes: state.quotes,
             ...(gridEmptyText === undefined ? {} : { emptyText: gridEmptyText }),
-            ...(document?.labels === undefined ? {} : { labels: document.labels }),
             columns: visibleColumns,
             selectedId: state.selected,
             density: prefs.density,
@@ -3068,8 +3024,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
               selectItem(item.id);
               openDetailPage(item.id);
             },
-            onVisibleRange: (ids: readonly string[]) => {
-              store.setQuotesVisible(quotesRowsOf(ids, marketById, tickerById, venueById));
+            onVisibleRange: (rows: readonly WatchlistRowKey[]) => {
+              store.setQuotesVisible(rows);
             },
             /*
              * 右键先选中再开菜单。不选的话「置顶/从自选移除」作用于**上一个**

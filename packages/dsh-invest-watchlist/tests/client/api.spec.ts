@@ -25,7 +25,7 @@ function fakeFetch(handler: (url: string, init?: FetchInitLike) => FetchResponse
 describe('读文档', () => {
   it('工作区 + 会话头;返回 document/revision/source', async () => {
     const fetch = fakeFetch(() => response(200, {
-      document: { schemaVersion: 2, revision: 3, items: [] },
+      document: { schemaVersion: 3, revision: 3, items: [] },
       revision: 3,
       source: 'file',
     }));
@@ -145,11 +145,10 @@ describe('写文档', () => {
 });
 
 describe('行情', () => {
-  const target = (id: string, venue = 'cn', ticker = id.slice(id.indexOf(':') + 1)) => ({
-    instrumentId: id as never,
-    venue,
-    ticker,
-  });
+  const target = (id: string) => {
+    const [venue = '', ...rest] = id.split(':');
+    return { venue, ticker: rest.join(':') };
+  };
 
   it('空 targets 不发请求;否则 POST 结构化 targets', async () => {
     const fetch = fakeFetch(() => response(200, { quotes: [] }));
@@ -161,8 +160,8 @@ describe('行情', () => {
     expect(fetch.calls[0]?.init?.method).toBe('POST');
     const body = JSON.parse(String(fetch.calls[0]?.init?.body));
     expect(body.targets).toEqual([
-      { instrumentId: 'cn:600519', venue: 'cn', ticker: '600519' },
-      { instrumentId: 'cn:1', venue: 'cn', ticker: '1' },
+      { venue: 'cn', ticker: '600519' },
+      { venue: 'cn', ticker: '1' },
     ]);
   });
 
@@ -175,7 +174,7 @@ describe('行情', () => {
 
   it('全局作用域追加 scope=global;成功返回 quotes', async () => {
     const fetch = fakeFetch(() => response(200, {
-      quotes: [{ instrumentId: 'cn:1', price: 1 }],
+      quotes: [{ key: 'k', price: 1 }],
     }));
     const result = await createWatchlistApi({ fetcher: fetch.fetcher }).quotes('global', [target('cn:1')]);
     expect(result).toMatchObject({ ok: true });

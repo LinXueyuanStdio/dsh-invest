@@ -49,7 +49,9 @@ test('切走后行情推帧停止，切回来恢复', async ({ page }, testInfo)
     groups: [{ id: 'g-perf', name: '性能', parentId: null, order: 0 }],
     items: INSTRUMENTS.map((ticker, index) => ({
       id: `i-${ticker.toLowerCase()}`,
-      instrumentId: `binance:${ticker}`,
+      venue: 'binance',
+      ticker,
+      family: 'spot',
       groupId: 'g-perf',
       order: index,
       addedAt: 1,

@@ -8,7 +8,8 @@
  */
 
 import type { AssetInstrumentRef, AssetInstrumentTarget, AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteRowInput } from './types.ts';
-import { instrumentIdOf, instrumentLabelOf } from './format.ts';
+import { instrumentRefKey } from 'dsh-invest/identity';
+import { instrumentLabelOf } from './format.ts';
 
 /** 切片维度。 */
 export type AssetSlice = 'account' | 'strategy';
@@ -317,8 +318,8 @@ export function reconciliationRowsOf(views: readonly AssetPortfolio[]): readonly
 /**
  * 组合里所有持仓标的的报价行。
  *
- * `id` 见 {@link instrumentIdOf}；`venue`、`ticker`、`market` 都直接来自结构化标的，
- * 宿主不必再从 id 拆一次。报价推送按同一个 `id` 命中。
+ * `venue`、`ticker`、`market` 都直接来自结构化标的；去重与回包对齐都用
+ * `instrumentRefKey`，宿主不必再从 id 拆一次。
  * @param views - 当前全部组合切片。
  * @returns 去重后的报价行。
  */
@@ -330,20 +331,16 @@ export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteRow
       const { venue, ticker } = position.instrument;
       if (venue.trim() === '' || position.qty === 0) continue;
       const market = position.instrument.market ?? fallbackMarket;
-      const id = instrumentIdOf(position.instrument, fallbackMarket);
-      if (rows.has(id)) continue;
-      rows.set(id, {
-        id,
-        venue,
-        ticker,
-        ...(market === undefined ? {} : { market }),
-      });
+      const ref = { venue, ticker, ...(market === undefined ? {} : { market }) };
+      const key = instrumentRefKey(ref);
+      if (rows.has(key)) continue;
+      rows.set(key, ref);
     }
   }
   return [...rows.values()];
 }
 
-/** 一条报价推送的标记价：键是 {@link instrumentIdOf}。 */
+/** 一条报价推送的标记价：键是 `instrumentRefKey`。 */
 export type AssetMarks = ReadonlyMap<string, number>;
 
 /** 把一个持仓按新的标记价重估。 */
@@ -383,7 +380,12 @@ export function viewsWithMarks(
     let changed = false;
     const fallbackMarket = view.executor?.marketType;
     const positions = view.positions.map((position) => {
-      const mark = marks.get(instrumentIdOf(position.instrument, fallbackMarket));
+      const market = position.instrument.market ?? fallbackMarket;
+      const mark = marks.get(instrumentRefKey({
+        venue: position.instrument.venue,
+        ticker: position.instrument.ticker,
+        ...(market === undefined ? {} : { market }),
+      }));
       if (mark === undefined) return position;
       const remarked = remarkPosition(position, mark);
       if (remarked === undefined) return position;

@@ -134,7 +134,8 @@ function messageOf(error: unknown, t: Translate): string {
 function quoteOf(value: unknown): CanvasQuote | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const record = value as Record<string, unknown>;
-  const id = record['instrumentId'];
+  // 报价回包的对齐键是 `key`(旧 `ids` 订阅路径回显请求的 id)。
+  const id = record['key'];
   const price = record['price'];
   if (typeof id !== 'string' || typeof price !== 'number') return undefined;
   return {

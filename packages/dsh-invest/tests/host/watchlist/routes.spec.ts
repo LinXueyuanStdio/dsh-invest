@@ -271,10 +271,11 @@ describe('PUT /watchlist', () => {
 
   it('patch 成功 → 200', async () => {
     let seenOps: unknown;
-    await run(request({ method: 'PUT', body: JSON.stringify({ baseRevision: 0, patch: { labels: {} } }) }), {
+    const patch = { view: { sort: { key: 'name', dir: 'asc' as const }, columns: [] } };
+    await run(request({ method: 'PUT', body: JSON.stringify({ baseRevision: 0, patch }) }), {
       service: service({ commit: async (_scope, ops) => { seenOps = ops; return { ok: true, document: doc }; } }),
     });
-    expect(seenOps).toEqual([{ kind: 'patch', patch: { labels: {} } }]);
+    expect(seenOps).toEqual([{ kind: 'patch', patch }]);
   });
 
   it('document 成功 → replace', async () => {
@@ -367,7 +368,7 @@ describe('PUT /watchlist', () => {
 
 /** POST 一条结构化报价请求。 */
 function quoteRequest(
-  targets: ReadonlyArray<{ instrumentId: string; venue?: string; ticker?: string; market?: string }>,
+  targets: ReadonlyArray<{ venue: string; ticker: string; market?: string }>,
   extra: Record<string, unknown> = {},
 ): WatchlistRequestLike {
   return request({
@@ -375,9 +376,8 @@ function quoteRequest(
     method: 'POST',
     body: JSON.stringify({
       targets: targets.map((target) => ({
-        instrumentId: target.instrumentId,
-        venue: target.venue ?? 'cn',
-        ticker: target.ticker ?? target.instrumentId.slice(target.instrumentId.indexOf(':') + 1),
+        venue: target.venue,
+        ticker: target.ticker,
         ...(target.market === undefined ? {} : { market: target.market }),
       })),
       ...extra,
@@ -388,8 +388,8 @@ function quoteRequest(
 describe('POST /watchlist/quotes', () => {
   it('成功 → 200;重复目标去重', async () => {
     let seen: readonly string[] = [];
-    const { res } = await run(quoteRequest([{ instrumentId: 'cn:1' }, { instrumentId: 'cn:1' }, { instrumentId: 'cn:2' }]), {
-      service: service({ getQuotes: async (_scope, targets) => { seen = targets.map((target) => String(target.instrumentId)); return { ok: true, quotes: [] }; } }),
+    const { res } = await run(quoteRequest([{ venue: 'cn', ticker: '1' }, { venue: 'cn', ticker: '1' }, { venue: 'cn', ticker: '2' }]), {
+      service: service({ getQuotes: async (_scope, targets) => { seen = targets.map((target) => `${target.venue}:${target.ticker}`); return { ok: true, quotes: [] }; } }),
       route: '/watchlist/quotes',
     });
     expect(res.status).toBe(200);
@@ -398,39 +398,39 @@ describe('POST /watchlist/quotes', () => {
 
   it('fields 透传；非法字段 / 超限 400', async () => {
     let seen: readonly string[] | undefined;
-    const ok = await run(quoteRequest([{ instrumentId: 'cn:1' }], { fields: ['pe', 'turnover'] }), {
+    const ok = await run(quoteRequest([{ venue: 'cn', ticker: '1' }], { fields: ['pe', 'turnover'] }), {
       service: service({ getQuotes: async (_scope, _targets, fields) => { seen = fields; return { ok: true, quotes: [] }; } }),
       route: '/watchlist/quotes',
     });
     expect(ok.res.status).toBe(200);
     expect(seen).toEqual(['pe', 'turnover']);
 
-    expect((await run(quoteRequest([{ instrumentId: 'cn:1' }], { fields: ['Price'] }), {
+    expect((await run(quoteRequest([{ venue: 'cn', ticker: '1' }], { fields: ['Price'] }), {
       route: '/watchlist/quotes',
     })).res.status).toBe(400);
     const many = Array.from({ length: 65 }, (_, index) => `f${index}`);
-    expect((await run(quoteRequest([{ instrumentId: 'cn:1' }], { fields: many }), {
+    expect((await run(quoteRequest([{ venue: 'cn', ticker: '1' }], { fields: many }), {
       route: '/watchlist/quotes',
     })).res.status).toBe(400);
   });
 
   it('缺少 targets / 非结构化 / 方法不对 → 400 / 405', async () => {
     expect((await run(request({ url: '/watchlist/quotes', method: 'POST', body: '{}' }), { route: '/watchlist/quotes' })).res.status).toBe(400);
-    expect((await run(request({ url: '/watchlist/quotes', method: 'POST', body: JSON.stringify({ targets: [{ instrumentId: 'cn:1' }] }) }), { route: '/watchlist/quotes' })).res.status).toBe(400);
+    expect((await run(request({ url: '/watchlist/quotes', method: 'POST', body: JSON.stringify({ targets: [{ ticker: '1' }] }) }), { route: '/watchlist/quotes' })).res.status).toBe(400);
     expect((await run(request({ method: 'GET', url: '/watchlist/quotes' }), { route: '/watchlist/quotes' })).res.status).toBe(405);
   });
 
   it('作用域解析失败 → 503;无 source → 503;上游失败 → 502', async () => {
     const res = response();
-    await handleWatchlistRoute(quoteRequest([{ instrumentId: 'cn:1' }]), res, '/watchlist/quotes', {
+    await handleWatchlistRoute(quoteRequest([{ venue: 'cn', ticker: '1' }]), res, '/watchlist/quotes', {
       service: service(), resolveScope: async () => { throw new Error('x'); },
     });
     expect(res.status).toBe(503);
-    expect((await run(quoteRequest([{ instrumentId: 'cn:1' }]), {
+    expect((await run(quoteRequest([{ venue: 'cn', ticker: '1' }]), {
       service: service({ getQuotes: async () => ({ ok: false, code: 'quote-source-missing', message: 'x' }) }),
       route: '/watchlist/quotes',
     })).res.status).toBe(503);
-    expect((await run(quoteRequest([{ instrumentId: 'cn:1' }]), {
+    expect((await run(quoteRequest([{ venue: 'cn', ticker: '1' }]), {
       service: service({ getQuotes: async () => ({ ok: false, code: 'quote-failed', message: 'x' }) }),
       route: '/watchlist/quotes',
     })).res.status).toBe(502);

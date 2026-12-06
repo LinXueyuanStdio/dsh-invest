@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWatchlistService, watchlistScopeKey } from '../../../src/host/watchlist/service.ts';
 import { createWatchlistStore } from '../../../src/host/watchlist/store.ts';
 import { createEmptyWatchlist } from '../../../src/host/watchlist/shape.ts';
+import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
 
 let root: string;
 
@@ -116,15 +117,15 @@ describe('分组与 membership', () => {
     const { service } = makeService();
     const base = await seed(service);
     const added = await service.add(global, [
-      { instrumentId: 'cn:600519' as never, groupId: 'g-default', note: '长期', tags: ['白酒'], pinned: true },
-      { instrumentId: 'cn:000001' as never, groupId: 'g-default' },
+      { venue: 'tencent', ticker: '600519', name: '贵州茅台', groupId: 'g-default', note: '长期', tags: ['白酒'], pinned: true },
+      { venue: 'tencent', ticker: '000001', groupId: 'g-default' },
     ], base);
     expect(added.ok).toBe(true);
     if (!added.ok) return;
     expect(added.document.revision).toBe(base + 1);
     expect(added.document.items).toHaveLength(2);
     expect(added.document.items[0]).toMatchObject({
-      id: 'm-1', instrumentId: 'cn:600519', groupId: 'g-default', order: 0,
+      id: 'm-1', venue: 'tencent', ticker: '600519', name: '贵州茅台', groupId: 'g-default', order: 0,
       addedAt: 500, note: '长期', tags: ['白酒'], pinned: true,
     });
     expect(added.document.items[1]).toMatchObject({ id: 'm-2', order: 1 });
@@ -132,88 +133,84 @@ describe('分组与 membership', () => {
     expect(disk.items).toHaveLength(2);
   });
 
-  it('add 带上 provider/market:落盘并在读回时保留', async () => {
+  it('add 带上 market:落盘并在读回时保留', async () => {
     const { service } = makeService();
     const base = await seed(service);
     const added = await service.add(global, [{
-      instrumentId: 'binance:linear-usdt:BTCUSDT' as never,
-      provider: 'binance',
+      venue: 'binance',
+      ticker: 'BTCUSDT',
       market: 'linear-usdt',
       groupId: 'g-default',
     }], base);
     expect(added.ok).toBe(true);
     if (!added.ok) return;
     expect(added.document.items[0]).toMatchObject({
-      instrumentId: 'binance:linear-usdt:BTCUSDT',
-      provider: 'binance',
+      venue: 'binance',
+      ticker: 'BTCUSDT',
       market: 'linear-usdt',
     });
     const disk = JSON.parse(await readFile(join(root, 'global.json'), 'utf8'));
-    expect(disk.items[0]).toMatchObject({ provider: 'binance', market: 'linear-usdt' });
+    expect(disk.items[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
     const reread = await service.get(global);
-    if (reread.ok) expect(reread.document.items[0]).toMatchObject({ provider: 'binance', market: 'linear-usdt' });
+    if (reread.ok) expect(reread.document.items[0]).toMatchObject({ venue: 'binance', market: 'linear-usdt' });
   });
 
-  it('add 带的 name 写进 labels:首屏不必等行情', async () => {
+  it('add 带的 name 写进条目:首屏不必等行情', async () => {
     const { service } = makeService();
     const base = await seed(service);
     const added = await service.add(global, [{
-      instrumentId: 'tencent:600519' as never,
-      provider: 'tencent',
+      venue: 'tencent',
       ticker: '600519',
       name: '贵州茅台',
       groupId: 'g-default',
     }], base);
     expect(added.ok).toBe(true);
     if (!added.ok) return;
-    expect(added.document.labels?.['tencent:600519']).toEqual({
-      code: '600519',
+    expect(added.document.items[0]).toMatchObject({
+      venue: 'tencent',
+      ticker: '600519',
       name: '贵州茅台',
-      market: 'TENCENT',
-      updatedAt: 500,
     });
     const disk = JSON.parse(await readFile(join(root, 'global.json'), 'utf8'));
-    expect(disk.labels['tencent:600519']).toMatchObject({ code: '600519', name: '贵州茅台' });
+    expect(disk.items[0]).toMatchObject({ name: '贵州茅台' });
   });
 
-  it('add 没有 name 时不写 labels,也不覆盖已有名字', async () => {
+  it('add 没有 name 时不写 name,也不覆盖已有名字', async () => {
     const { service } = makeService();
     const base = await seed(service);
     const first = await service.add(global, [{
-      instrumentId: 'tencent:600519' as never,
-      provider: 'tencent',
+      venue: 'tencent',
       ticker: '600519',
       name: '贵州茅台',
       groupId: 'g-default',
     }], base);
     if (!first.ok) throw new Error(first.message);
     const second = await service.add(global, [{
-      instrumentId: 'tencent:300750' as never,
-      provider: 'tencent',
+      venue: 'tencent',
       ticker: '300750',
       groupId: 'g-default',
     }], first.document.revision);
     expect(second.ok).toBe(true);
     if (second.ok) {
-      expect(second.document.labels?.['tencent:600519']?.name).toBe('贵州茅台');
-      expect(second.document.labels?.['tencent:300750']).toBeUndefined();
+      expect(second.document.items[0]?.name).toBe('贵州茅台');
+      expect(second.document.items[1]).not.toHaveProperty('name');
     }
   });
 
-  it('加入时记下 ticker，读回不再拆 instrumentId', async () => {
+  it('加入时记下 venue/ticker,读回不再拆字符串', async () => {
     const { service } = makeService();
     const base = await seed(service);
     const added = await service.add(global, [{
-      instrumentId: 'ccxt.bybit:BTC/USDT:USDT' as never,
-      groupId: 'g-default',
+      venue: 'ccxt.bybit',
       ticker: 'BTC/USDT:USDT',
+      groupId: 'g-default',
     }], base);
     expect(added.ok).toBe(true);
     if (!added.ok) return;
-    expect(added.document.items[0]).toMatchObject({ ticker: 'BTC/USDT:USDT' });
+    expect(added.document.items[0]).toMatchObject({ venue: 'ccxt.bybit', ticker: 'BTC/USDT:USDT' });
   });
 
-  it('同一 (groupId,instrumentId) 重复 add 被拒;不同组允许', async () => {
+  it('同一 (groupId, venue/ticker) 重复 add 被拒;不同组允许', async () => {
     const { service } = makeService();
     const base = await seed(service);
     const withGroup = await service.replace(global, {
@@ -225,21 +222,23 @@ describe('分组与 membership', () => {
     }, base);
     if (!withGroup.ok) throw new Error(withGroup.message);
     const revision = withGroup.document.revision;
-    const first = await service.add(global, [{ instrumentId: 'cn:600519' as never, groupId: 'g-default' }], revision);
+    const first = await service.add(global, [{ venue: 'tencent', ticker: '600519', groupId: 'g-default' }], revision);
     expect(first.ok).toBe(true);
     if (!first.ok) return;
-    expect(await service.add(global, [{ instrumentId: 'cn:600519' as never, groupId: 'g-default' }], first.document.revision))
+    expect(await service.add(global, [{ venue: 'tencent', ticker: '600519', groupId: 'g-default' }], first.document.revision))
       .toMatchObject({ ok: false, code: 'invalid' });
-    const other = await service.add(global, [{ instrumentId: 'cn:600519' as never, groupId: 'g-tech' }], first.document.revision);
+    const other = await service.add(global, [{ venue: 'tencent', ticker: '600519', groupId: 'g-tech' }], first.document.revision);
     expect(other.ok).toBe(true);
   });
 
-  it('add 到不存在的分组 / 空 instrumentId 被拒', async () => {
+  it('add 到不存在的分组 / 空 venue 或 ticker 被拒', async () => {
     const { service } = makeService();
     const base = await seed(service);
-    expect(await service.add(global, [{ instrumentId: 'cn:1' as never, groupId: 'nope' }], base))
+    expect(await service.add(global, [{ venue: 'cn', ticker: '1', groupId: 'nope' }], base))
       .toMatchObject({ ok: false, code: 'invalid' });
-    expect(await service.add(global, [{ instrumentId: '   ' as never, groupId: 'g-default' }], base))
+    expect(await service.add(global, [{ venue: '   ', ticker: '1', groupId: 'g-default' }], base))
+      .toMatchObject({ ok: false, code: 'invalid' });
+    expect(await service.add(global, [{ venue: 'cn', ticker: '  ', groupId: 'g-default' }], base))
       .toMatchObject({ ok: false, code: 'invalid' });
   });
 
@@ -255,9 +254,9 @@ describe('分组与 membership', () => {
     });
     const first = await service.get(global);
     if (!first.ok) return;
-    const a = await service.add(global, [{ instrumentId: 'cn:1' as never, groupId: 'g-default' }], 0);
+    const a = await service.add(global, [{ venue: 'cn', ticker: '1', groupId: 'g-default' }], 0);
     if (!a.ok) return;
-    const b = await service.add(global, [{ instrumentId: 'cn:2' as never, groupId: 'g-default' }], a.document.revision);
+    const b = await service.add(global, [{ venue: 'cn', ticker: '2', groupId: 'g-default' }], a.document.revision);
     expect(b.ok).toBe(true);
     if (b.ok) expect(b.document.items.map((item) => item.id)).toEqual(['dup', 'm-3']);
   });
@@ -270,8 +269,8 @@ describe('分组与 membership', () => {
         { id: 'g-tech', name: '科技', parentId: null, order: 1 },
       ],
       items: [
-        { id: 'a', instrumentId: 'cn:1' as never, groupId: 'g-default', order: 0, addedAt: 1 },
-        { id: 'b', instrumentId: 'cn:1' as never, groupId: 'g-tech', order: 0, addedAt: 1 },
+        { id: 'a', venue: 'cn', ticker: '1', groupId: 'g-default', order: 0, addedAt: 1 },
+        { id: 'b', venue: 'cn', ticker: '1', groupId: 'g-tech', order: 0, addedAt: 1 },
       ],
     });
     const removed = await service.remove(global, ['a'], base);
@@ -298,16 +297,16 @@ describe('分组与 membership', () => {
         { id: 'g-tech', name: '科技', parentId: null, order: 1 },
       ],
       items: [
-        { id: 'a', instrumentId: 'cn:1' as never, groupId: 'g-default', order: 0, addedAt: 1 },
-        { id: 'b', instrumentId: 'cn:1' as never, groupId: 'g-tech', order: 0, addedAt: 1 },
-        { id: 'c', instrumentId: 'cn:2' as never, groupId: 'g-default', order: 1, addedAt: 1 },
+        { id: 'a', venue: 'cn', ticker: '1', groupId: 'g-default', order: 0, addedAt: 1 },
+        { id: 'b', venue: 'cn', ticker: '1', groupId: 'g-tech', order: 0, addedAt: 1 },
+        { id: 'c', venue: 'cn', ticker: '2', groupId: 'g-default', order: 1, addedAt: 1 },
       ],
     });
-    const removed = await service.removeInstrument(global, 'cn:1' as never, base);
+    const removed = await service.removeInstrument(global, { venue: 'cn', ticker: '1' }, base);
     expect(removed.ok).toBe(true);
     if (removed.ok) expect(removed.document.items.map((item) => item.id)).toEqual(['c']);
     // 没有匹配也是成功的空操作。
-    expect(await service.removeInstrument(global, 'cn:9' as never, base + 1)).toMatchObject({ ok: true });
+    expect(await service.removeInstrument(global, { venue: 'cn', ticker: '9' }, base + 1)).toMatchObject({ ok: true });
   });
 
   it('move 改 groupId 与 order;目标分组已有同票时被拒', async () => {
@@ -318,8 +317,8 @@ describe('分组与 membership', () => {
         { id: 'g-tech', name: '科技', parentId: null, order: 1 },
       ],
       items: [
-        { id: 'a', instrumentId: 'cn:1' as never, groupId: 'g-default', order: 0, addedAt: 1 },
-        { id: 'b', instrumentId: 'cn:2' as never, groupId: 'g-default', order: 1, addedAt: 1 },
+        { id: 'a', venue: 'cn', ticker: '1', groupId: 'g-default', order: 0, addedAt: 1 },
+        { id: 'b', venue: 'cn', ticker: '2', groupId: 'g-default', order: 1, addedAt: 1 },
       ],
     });
     const moved = await service.move(global, ['a'], 'g-tech', base);
@@ -328,7 +327,7 @@ describe('分组与 membership', () => {
 
     const revision = moved.ok ? moved.document.revision : base;
     // 再加一只已经在 g-tech 的票,然后试图把另一条同票移进去。
-    const added = await service.add(global, [{ instrumentId: 'cn:1' as never, groupId: 'g-default' }], revision);
+    const added = await service.add(global, [{ venue: 'cn', ticker: '1', groupId: 'g-default' }], revision);
     if (!added.ok) throw new Error(added.message);
     expect(await service.move(global, [added.document.items.at(-1)!.id], 'g-tech', added.document.revision))
       .toMatchObject({ ok: false, code: 'invalid' });
@@ -345,7 +344,7 @@ describe('分组与 membership', () => {
   it('pin 只改指定 membership;不存在被拒;空数组是空操作', async () => {
     const { service } = makeService();
     const base = await seed(service, {
-      items: [{ id: 'a', instrumentId: 'cn:1' as never, groupId: 'g-default', order: 0, addedAt: 1 }],
+      items: [{ id: 'a', venue: 'cn', ticker: '1', groupId: 'g-default', order: 0, addedAt: 1 }],
     });
     const pinned = await service.commit(global, [{ kind: 'pin', itemIds: ['a'], pinned: true }], base);
     expect(pinned.ok).toBe(true);
@@ -368,10 +367,10 @@ describe('分组与 membership', () => {
 
     const patched = await service.commit(global, [{
       kind: 'patch',
-      patch: { labels: { 'cn:1': { code: '1', name: 'x', updatedAt: 1 } } },
+      patch: { view: { sort: { key: 'name', dir: 'desc' }, columns: [] } },
     }], base + 1);
     expect(patched.ok).toBe(true);
-    if (patched.ok) expect(patched.document.labels?.['cn:1']?.name).toBe('x');
+    if (patched.ok) expect(patched.document.view?.sort).toEqual({ key: 'name', dir: 'desc' });
 
     expect(await service.commit(global, [{ kind: 'nope' } as never], base + 2))
       .toMatchObject({ ok: false, code: 'invalid' });
@@ -381,7 +380,8 @@ describe('分组与 membership', () => {
     const { service } = makeService();
     const base = await seed(service);
     const items = Array.from({ length: 10_000 }, (_, index) => ({
-      instrumentId: `cn:${600000 + index}` as never,
+      venue: 'tencent',
+      ticker: `${600000 + index}`,
       groupId: 'g-default',
     }));
     const added = await service.add(global, items, base);
@@ -396,7 +396,7 @@ describe('分组与 membership', () => {
       ...createEmptyWatchlist(500),
       revision: 77,
       groups: [{ id: 'g-x', name: '导入', parentId: null, order: 0 }],
-      items: [{ id: 'x', instrumentId: 'cn:9' as never, groupId: 'g-x', order: 0, addedAt: 1 }],
+      items: [{ id: 'x', venue: 'cn', ticker: '9', groupId: 'g-x', order: 0, addedAt: 1 }],
     };
     const replaced = await service.replace(global, replacement, base);
     expect(replaced.ok).toBe(true);
@@ -410,7 +410,7 @@ describe('分组与 membership', () => {
   it('过期的 baseRevision 映射成 stale-revision', async () => {
     const { service } = makeService();
     await seed(service);
-    expect(await service.add(global, [{ instrumentId: 'cn:1' as never, groupId: 'g-default' }], 99))
+    expect(await service.add(global, [{ venue: 'cn', ticker: '1', groupId: 'g-default' }], 99))
       .toMatchObject({ ok: false, code: 'stale-revision' });
   });
 });
@@ -423,14 +423,14 @@ describe('订阅', () => {
     let workspaceSeen = 0;
     const off = service.subscribe(global, () => { globalSeen += 1; });
     service.subscribe({ kind: 'workspace', workspace: '/tmp/w' }, () => { workspaceSeen += 1; });
-    await service.add(global, [{ instrumentId: 'cn:1' as never, groupId: 'g-default' }], base);
+    await service.add(global, [{ venue: 'cn', ticker: '1', groupId: 'g-default' }], base);
     expect(globalSeen).toBe(1);
     expect(workspaceSeen).toBe(0);
-    await service.add(global, [{ instrumentId: 'cn:1' as never, groupId: 'g-default' }], base);
+    await service.add(global, [{ venue: 'cn', ticker: '1', groupId: 'g-default' }], base);
     expect(globalSeen).toBe(1);
     off();
     off();
-    await service.add(global, [{ instrumentId: 'cn:2' as never, groupId: 'g-default' }], base + 1);
+    await service.add(global, [{ venue: 'cn', ticker: '2', groupId: 'g-default' }], base + 1);
     expect(globalSeen).toBe(1);
   });
 
@@ -455,7 +455,7 @@ describe('订阅', () => {
     const seen: string[] = [];
     service.subscribe(global, () => { seen.push('坏'); throw new Error('boom'); });
     service.subscribe(global, () => { seen.push('好'); });
-    await service.add(global, [{ instrumentId: 'cn:1' as never, groupId: 'g-default' }], read.document.revision);
+    await service.add(global, [{ venue: 'cn', ticker: '1', groupId: 'g-default' }], read.document.revision);
     expect(seen).toEqual(['坏', '好']);
     expect(warnings.join('\n')).toContain('订阅者抛错');
   });
@@ -476,21 +476,21 @@ describe('作用域键与能力', () => {
 });
 
 describe('quote reader', () => {
-  const QUOTE = (id: string, price: number) => ({
-    instrumentId: id, price, prevClose: 1, pct: 0, chg: 0, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
+  const QUOTE = (venue: string, ticker: string, price: number) => ({
+    key: instrumentRefKey({ venue, ticker }), venue, ticker,
+    price, prevClose: 1, pct: 0, chg: 0, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
   } as never);
 
   it('没有 quoteReader → quote-source-missing;空 ids → 空数组', async () => {
     const { service } = makeService();
     expect(await service.getQuotes(global, [])).toEqual({ ok: true, quotes: [] });
-    expect(await service.getQuotes(global, [{ instrumentId: 'cn:1' as never, venue: 'cn', ticker: '1' }]))
+    expect(await service.getQuotes(global, [{ venue: 'cn', ticker: '1' }]))
       .toMatchObject({ ok: false, code: 'quote-source-missing' });
   });
 
   it('一次查太多 → quote-failed', async () => {
     const { service } = makeService(async () => ({ ok: true, quotes: [] }));
     const targets = Array.from({ length: 501 }, (_, index) => ({
-      instrumentId: `cn:${index}` as never,
       venue: 'cn',
       ticker: String(index),
     }));
@@ -498,24 +498,24 @@ describe('quote reader', () => {
   });
 
   it('把 scope/rows 交给 reader，过滤未知、重复与坏价格', async () => {
-    const seen: Array<readonly { instrumentId: string; venue: string; ticker: string }[]> = [];
+    const seen: Array<readonly { venue: string; ticker: string }[]> = [];
     const { service } = makeService(async (scope, targets) => {
       expect(scope).toEqual(global);
       seen.push([...targets]);
       return {
         ok: true,
         quotes: [
-          QUOTE('cn:1', 2), QUOTE('cn:1', 3), QUOTE('cn:9', 9), QUOTE('cn:2', Number.NaN), null as never,
+          QUOTE('cn', '1', 2), QUOTE('cn', '1', 3), QUOTE('cn', '9', 9), QUOTE('cn', '2', Number.NaN), null as never,
         ],
       };
     });
     const result = await service.getQuotes(global, [
-      { instrumentId: 'cn:1' as never, venue: 'cn', ticker: '1' },
-      { instrumentId: 'cn:2' as never, venue: 'cn', ticker: '2' },
+      { venue: 'cn', ticker: '1' },
+      { venue: 'cn', ticker: '2' },
     ]);
     expect(seen).toEqual([[
-      { instrumentId: 'cn:1', venue: 'cn', ticker: '1' },
-      { instrumentId: 'cn:2', venue: 'cn', ticker: '2' },
+      { venue: 'cn', ticker: '1' },
+      { venue: 'cn', ticker: '2' },
     ]]);
     expect(result.ok && result.quotes).toHaveLength(1);
     expect(result.ok && result.quotes[0]?.price).toBe(3);
@@ -525,15 +525,15 @@ describe('quote reader', () => {
     let seen: readonly string[] | undefined;
     const { service } = makeService(async (_scope, _targets, fields) => {
       seen = fields;
-      return { ok: true, quotes: [QUOTE('cn:1', 2)] };
+      return { ok: true, quotes: [QUOTE('cn', '1', 2)] };
     });
-    await service.getQuotes(global, ['cn:1' as never], ['pe', 'turnover']);
+    await service.getQuotes(global, [{ venue: 'cn', ticker: '1' }], ['pe', 'turnover']);
     expect(seen).toEqual(['pe', 'turnover']);
   });
 
   it('reader 失败 → quote-failed', async () => {
     const { service } = makeService(async () => { throw new Error('上游挂了'); });
-    const result = await service.getQuotes(global, ['cn:1' as never]);
+    const result = await service.getQuotes(global, [{ venue: 'cn', ticker: '1' }]);
     expect(result).toMatchObject({ ok: false, code: 'quote-failed' });
     if (!result.ok) expect(result.message).toContain('上游挂了');
   });

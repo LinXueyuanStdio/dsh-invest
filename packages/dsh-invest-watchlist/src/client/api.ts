@@ -203,8 +203,7 @@ export interface WatchlistApi {
     readonly document?: WatchlistDocument;
   }): Promise<WriteResult>;
   /**
-   * 批量报价。`targets` 是结构化标的(venue/ticker/market),服务端不再解析
-   * `instrumentId`。
+   * 批量报价。`targets` 是结构化标的(venue/ticker/market)。
    */
   quotes(scope: WatchlistScopeKind, targets: readonly WatchlistQuoteTarget[], fields?: readonly string[]): Promise<QuotesResult>;
   /** 宿主能提供的自选字段目录；失败时抛错(调用方降级为不显示目录列)。 */
@@ -437,7 +436,6 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
         headers: headersOf({ 'content-type': 'application/json' }),
         body: JSON.stringify({
           targets: targets.map((target) => ({
-            instrumentId: target.instrumentId,
             venue: target.venue,
             ticker: target.ticker,
             ...(target.market === undefined ? {} : { market: target.market }),

@@ -20,8 +20,8 @@ const CACHED_PORTFOLIOS = [
     marketType: 'spot',
     positions: [
       {
-        instrumentId: 'BTCUSDT',
         venue: 'binance',
+        ticker: 'BTCUSDT',
         qty: 0.1,
         avgPrice: 60_000,
         markPrice: 65_000,
@@ -34,7 +34,10 @@ const CACHED_PORTFOLIOS = [
 ];
 
 const CACHED_QUOTE = {
-  instrumentId: 'binance:BTCUSDT',
+  // 与条目 { venue: 'binance', ticker: 'BTCUSDT' } 的 instrumentRefKey 对齐。
+  key: 'binance\u0000\u0000BTCUSDT',
+  venue: 'binance',
+  ticker: 'BTCUSDT',
   name: 'BTC / USDT',
   code: 'BTCUSDT',
   market: 'spot',
@@ -115,7 +118,7 @@ test.describe('US-23 表格增量与单元格缓存', () => {
     await openChart(page);
     await seedWatchlist(page, {
       groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
-      items: [{ id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-core', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 }],
     });
     // 页面已加载、表面尚未挂载:先把上次的持仓与行情单元格写进 localStorage。
     // 宿主把工作区规范化到 realpath（macOS 上 /var → /private/var）；缓存键必须同一条。
@@ -161,8 +164,8 @@ test.describe('US-23 表格增量与单元格缓存', () => {
           positions: [
             ...CACHED_PORTFOLIOS[0]!.positions,
             {
-              instrumentId: 'ETH/USDT',
               venue: 'binance',
+              ticker: 'ETH/USDT',
               qty: 1,
               avgPrice: 3_000,
               markPrice: 3_100,

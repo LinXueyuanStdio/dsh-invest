@@ -4,6 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import { createElement } from 'react';
 import { flush, mount } from './helpers/kit.ts';
 import { resolveColumns } from '../../src/client/columns.ts';
@@ -40,14 +41,19 @@ const { GridTable } = await import('../../src/client/components/grid-table.tsx')
 
 const t = (key: string, params?: { n?: number }): string => (params?.n === undefined ? key : `${key}:${params.n}`);
 
+function keyOf(index: number): string {
+  return instrumentRefKey({ venue: 'cn', ticker: String(index) });
+}
+
 function item(index: number): WatchlistItem {
-  return { id: `i-${index}`, instrumentId: `cn:${index}` as never, groupId: 'g', order: index, addedAt: 1 };
+  return { id: `i-${index}`, venue: 'cn', ticker: String(index), groupId: 'g', order: index, addedAt: 1 };
 }
 
 function quote(index: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuote {
   const now = Date.now();
   return {
-    instrumentId: `cn:${index}` as never,
+    key: keyOf(index),
+    ticker: String(index),
     price: 10 + index,
     prevClose: 10,
     pct: 1,
@@ -68,7 +74,7 @@ const columns = resolveColumns([
 function props(patch: Record<string, unknown> = {}) {
   return {
     rows: [item(0), item(1)] as readonly GridRow[],
-    quotes: new Map([['cn:0', quote(0)], ['cn:1', quote(1)]]),
+    quotes: new Map([[keyOf(0), quote(0)], [keyOf(1), quote(1)]]),
     columns,
     selectedId: null,
     density: 'comfortable' as const,
@@ -163,14 +169,16 @@ describe('GridTable', () => {
     view.unmount();
   });
 
-  it('可见范围变化上报 instrumentId', async () => {
+  it('可见范围变化上报结构化标的', async () => {
     const onVisibleRange = vi.fn();
     const view = mount(createElement(GridTable, props({ onVisibleRange })));
     await flush(async () => { await Promise.resolve(); });
     const visible = fake.props?.onVisibleRegionChanged as (range: { x: number; y: number; width: number; height: number }) => void;
     visible({ x: 0, y: 0, width: 2, height: 2 });
     expect(onVisibleRange).toHaveBeenCalled();
-    expect(onVisibleRange.mock.calls[0]?.[0]).toEqual(['cn:0', 'cn:1']);
+    expect(onVisibleRange.mock.calls[0]?.[0]).toEqual([
+      { venue: 'cn', ticker: '0' }, { venue: 'cn', ticker: '1' },
+    ]);
     view.unmount();
   });
 

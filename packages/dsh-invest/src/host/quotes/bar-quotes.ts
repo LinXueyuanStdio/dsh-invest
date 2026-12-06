@@ -4,8 +4,8 @@
  * 这里不是另造一条取数链路,而是把「自选要的行情」翻译成宿主行情缓存认识的一次
  * 读取:
  *
- *  · venue / ticker 来自 `instrumentId`(`binance:BTCUSDT`)。
- *    没有冒号的裸 ticker 不合法:取数端点是标的自己的属性,读取期拿某个全局值去补
+ *  · venue / ticker 来自请求行自带的两个字段(自选条目上就存着)。
+ *    只有裸 ticker 的目标不合法:取数端点是标的自己的属性,读取期拿某个全局值去补
  *    只会猜错 —— 用户改了别处的设置,`BTCUSDT` 就指向另一个交易所。
  *  · 最新价 = 最近一根 **1 分钟** 收盘价(日线收盘是「昨天的价」,标成最新价就是
  *    在骗人);前收 = **上一交易日**日线收盘价,所以涨跌幅是相对昨收的当日涨跌
@@ -29,6 +29,7 @@
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import { pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
 import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
 import type {
@@ -148,8 +149,8 @@ export interface ParsedInstrument {
   /**
    * 条目在加入自选时记下的规范市场键。
    *
-   * 只有 `instrumentId` 时多市场 venue(Binance 的现货与 USDⓈ-M 永续)可能共用
-   * 同一个 ticker;把存下来的市场键传给取数层,才不会在读取期重新猜一个。
+   * 多市场 venue(Binance 的现货与 USDⓈ-M 永续)可能共用同一个 ticker;把存下来的
+   * 市场键传给取数层,才不会在读取期重新猜一个。
    */
   readonly market?: string;
 }
@@ -288,7 +289,7 @@ async function displayNameOf(
  * 因为那个价格不是「现在」的。
  * @param feed - 宿主行情缓存。
  * @param parsed - venue/ticker。
- * @param requested - 原始 instrumentId(放回 quote,保证 Map 对得上)。
+ * @param key - 请求行的对齐键(回包带上,调用方按它对齐)。
  * @param fetchedAt - 取数时刻。
  * @param warn - 诊断出口。
  * @returns 行情。
@@ -296,7 +297,7 @@ async function displayNameOf(
 async function quoteOf(
   feed: HostFeed,
   parsed: ParsedInstrument,
-  requested: string,
+  key: string,
   fetchedAt: number,
   warn: (message: string) => void,
   catalog?: { get(key: CatalogLookup): CatalogHit | undefined },
@@ -382,7 +383,7 @@ async function quoteOf(
   const quoteVolume = lastDaily.quoteVolume;
 
   return {
-    instrumentId: requested as never,
+    key,
     venue: parsed.venue,
     ticker: parsed.ticker,
     code: parsed.ticker,
@@ -433,30 +434,22 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
        */
       const invalid = query.targets.find((target) => target.venue.trim() === '' || target.ticker.trim() === '');
       if (invalid !== undefined) {
-        throw new Error(`instrumentId 不合法(应写成 venue[:market]:ticker):${String(invalid.instrumentId)}`);
+        throw new Error('报价目标缺少 venue 或 ticker');
       }
       const hints = hintsFor(query.scope);
       const feed = await options.feed(hints);
       const fetchedAt = now();
       /*
        * targets 已经是结构化的:venue/market/ticker 由自选文档给出,这里不再
-       * 从 instrumentId 字符串里解析。`instrumentId` 只用来对齐回包。
+       * 从字符串里解析,只会把三个字段拼成回包的对齐键。
        */
       const settled = await Promise.allSettled(query.targets.map(async (target) => {
-        const id = String(target.instrumentId);
-        const quote = await quoteOf(feed, {
+        const key = instrumentRefKey(target);
+        return quoteOf(feed, {
           venue: target.venue,
           ticker: target.ticker,
           ...(target.market === undefined ? {} : { market: target.market }),
-        }, id, fetchedAt, warn, options.catalog);
-        /*
-         * 上游只认 ticker 的源(腾讯 A 股)会在 `name` 里只回代码。文档里的 labels
-         * 是显示缓存,正好补这一格。
-         */
-        const labelName = query.labels?.[id]?.name?.trim();
-        return labelName === undefined || labelName === ''
-          ? quote
-          : { ...quote, name: labelName };
+        }, key, fetchedAt, warn, options.catalog);
       }));
       const quotes: WatchlistQuote[] = [];
       const errors: string[] = [];

@@ -21,14 +21,16 @@ test.describe('US-6 一万行长列表', () => {
     test.setTimeout(180_000);
     const now = Date.now();
     const document = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: 1,
       createdAt: now,
       updatedAt: now,
-      groups: [{ id: 'g-default', name: '自选', order: 0, createdAt: now }],
+      groups: [{ id: 'g-default', name: '自选', parentId: null, order: 0, createdAt: now }],
       items: Array.from({ length: 10_000 }, (_, index) => ({
         id: `m-tst-${index}`,
-        instrumentId: `binance:TST${String(index).padStart(4, '0')}`,
+        venue: 'binance',
+        ticker: `TST${String(index).padStart(4, '0')}`,
+        family: 'spot',
         groupId: 'g-default',
         order: index,
         addedAt: now,

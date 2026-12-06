@@ -6,6 +6,7 @@
  * @module dsh-invest/host/quotes/service
  */
 
+import { instrumentSymbolOf } from '../../shared/invest/identity.ts';
 import type { EgressPort, QuoteFacet } from '../../shared/invest/manifest.ts';
 import {
   BASE_QUOTE_FIELDS,
@@ -47,7 +48,6 @@ export interface QuoteServiceReadOptions {
 
 /** 报价面。 */
 export interface QuoteService {
-  read(ids: readonly string[], options?: QuoteServiceReadOptions): Promise<WatchlistQuoteResult>;
   readRows(rows: readonly QuoteRowInput[], options?: QuoteServiceReadOptions): Promise<WatchlistQuoteResult>;
 }
 
@@ -59,8 +59,9 @@ interface Cached {
 interface RowGroup {
   readonly venue: string;
   readonly market?: string;
+  /** 给 facet 用的对齐串(结构拼出,只回显,不反解析)。 */
   readonly ids: string[];
-  /** 给 facet 的结构化目标；ticker 优先取行上的显式值。 */
+  /** 给 facet 的结构化目标。 */
   readonly targets: QuoteTarget[];
   /** 只收**显式**的 market 提示；缺省让 provider 自己解析。 */
   markets?: Record<string, string>;
@@ -118,7 +119,12 @@ function numberCell(
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function quoteOf(row: QuoteRow, now: number, venue: string | undefined, known: QuoteReadRow | undefined): WatchlistQuote {
+function quoteOf(
+  row: QuoteRow,
+  now: number,
+  venue: string | undefined,
+  known: QuoteReadRow,
+): WatchlistQuote {
   const prevClose = row.prevClose
     ?? (row.pct !== undefined && row.pct !== -100 ? row.price / (1 + row.pct / 100) : row.price);
   const pct = row.pct ?? (prevClose === 0 ? 0 : ((row.price - prevClose) / prevClose) * 100);
@@ -136,9 +142,9 @@ function quoteOf(row: QuoteRow, now: number, venue: string | undefined, known: Q
   };
   for (const key of Object.keys(row.cells ?? {})) fieldAsOf[key] = row.timestamp;
   return {
-    instrumentId: row.instrumentId as WatchlistQuote['instrumentId'],
+    key: known.key,
     ...(venue === undefined ? {} : { venue }),
-    ...(known === undefined ? {} : { ticker: known.ticker }),
+    ticker: known.ticker,
     price: row.price,
     prevClose,
     pct,
@@ -157,13 +163,13 @@ function quoteOf(row: QuoteRow, now: number, venue: string | undefined, known: Q
   } as WatchlistQuote;
 }
 
-/** 按 id 去重（第一条胜出），与 wire 的身份规则一致。 */
+/** 按对齐键去重(第一条胜出)。 */
 function uniqueRows(rows: readonly QuoteReadRow[]): QuoteReadRow[] {
   const seen = new Set<string>();
   const out: QuoteReadRow[] = [];
   for (const row of rows) {
-    if (row.id === '' || seen.has(row.id)) continue;
-    seen.add(row.id);
+    if (seen.has(row.key)) continue;
+    seen.add(row.key);
     out.push(row);
   }
   return out;
@@ -185,16 +191,17 @@ function groupRows(
       group = { venue, ...(market === undefined ? {} : { market }), ids: [], targets: [] };
       groups.set(key, group);
     }
-    group.ids.push(row.id);
+    const providerId = instrumentSymbolOf(row);
+    group.ids.push(providerId);
     group.targets.push({
-      instrumentId: row.id,
+      instrumentId: providerId,
       venue,
       ticker: row.ticker,
       ...(market === undefined ? {} : { market }),
     });
     if (row.market !== undefined) {
       group.markets ??= {};
-      group.markets[row.id] = row.market;
+      group.markets[providerId] = row.market;
     }
   }
   return [...groups.values()];
@@ -217,8 +224,8 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
   ): Promise<WatchlistQuoteResult> => {
     if (input.length === 0) return { ok: true, quotes: [] };
     /*
-     * 唯一的拆串点：结构化字段优先，缺的从 `id` 拆一次。之后的分组、切面请求与
-     * 回填只读 `venue`/`ticker`。
+     * 行在 wire 入口就是结构化的(见 `quoteRowOf`);这里的对齐键由结构拼出,
+     * 只用于把 provider 的回包映射回请求行。
      */
     const structured = input.flatMap((row) => {
       const next = quoteRowOf(row);
@@ -229,10 +236,12 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const requested = requestedFields(readOptions.fields);
     const rows: QuoteRow[] = [];
     const unique = uniqueRows(structured);
-    const pending = new Set(unique.map((row) => row.id));
-    /** 本轮 facet 已证明上游不可用的 id:后面不再逐只票读 bar。 */
+    /** provider 的回包按 `instrumentId`(结构拼出的对齐串)对齐到请求行。 */
+    const knownByProviderId = new Map(unique.map((row) => [instrumentSymbolOf(row), row]));
+    const pending = new Set(knownByProviderId.keys());
+    /** 本轮 facet 已证明上游不可用的对齐串:后面不再逐只票读 bar。 */
     const noFallback = new Set<string>();
-    /** 显式 venue 的裸 id:回填 `providerId` 时用,不靠 id 前缀。 */
+    /** 对齐串 → venue:回填 `providerId` 时用。 */
     const venueById = new Map<string, string>();
     /*
      * 分组之间没有共享状态，上游也彼此独立。串行等待会把首帧拖成
@@ -305,14 +314,17 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
          * 结构化目标已经在 `unique` 里拆好；兜底只挑还没拿到价的那些，
          * 不再把 id 传下去让聚合器从串里重拆市场段。
          */
-        const targets = unique
-          .filter((row) => pending.has(row.id))
-          .map((row) => ({
-            instrumentId: row.id,
-            venue: row.venue,
-            ticker: row.ticker,
-            ...(row.market === undefined ? {} : { market: row.market }),
-          }));
+        const targets = unique.flatMap((row) => {
+          const providerId = instrumentSymbolOf(row);
+          return pending.has(providerId)
+            ? [{
+              instrumentId: providerId,
+              venue: row.venue,
+              ticker: row.ticker,
+              ...(row.market === undefined ? {} : { market: row.market }),
+            }]
+            : [];
+        });
         const fallback = await options.aggregator.read(targets, {
           ...(workspace === undefined ? {} : { workspace }),
           ...(noFallback.size === 0 ? {} : { barsFallback: (id: string) => !noFallback.has(id) }),
@@ -332,22 +344,23 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       return { ok: false, code: 'quote-failed', message: '所有报价源都没有返回这批标的' };
     }
     const at = now();
-    const byId = new Map(unique.map((row) => [row.id, row]));
     return {
       ok: true,
-      quotes: rows.map((row) => quoteOf(row, at, venueById.get(row.instrumentId), byId.get(row.instrumentId))),
+      quotes: rows.flatMap((row) => {
+        const known = knownByProviderId.get(row.instrumentId);
+        // provider 回了没请求过的行:没有结构可对齐,直接丢掉(不反解析)。
+        if (known === undefined) return [];
+        return [quoteOf(
+          row,
+          at,
+          venueById.get(row.instrumentId),
+          known,
+        )];
+      }),
     };
   };
 
-  return {
-    readRows,
-    read(ids, readOptions = {}) {
-      return readRows(ids.map((id) => ({ id })), {
-        ...readOptions,
-        fields: [...BASE_QUOTE_FIELDS],
-      });
-    },
-  };
+  return { readRows };
 }
 
 /** 按请求顺序挑出这批 id 的行；回包多出来的行不进来。 */

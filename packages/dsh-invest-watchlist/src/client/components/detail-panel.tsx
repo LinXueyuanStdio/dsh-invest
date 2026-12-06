@@ -15,7 +15,6 @@ import { createElement, useState, type ReactElement, type ReactNode } from 'reac
 import type {
   WatchlistDetailTabContribution,
   WatchlistItem,
-  WatchlistLabel,
   WatchlistQuote,
 } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
@@ -26,7 +25,6 @@ import { formatCompact, formatPrice, formatSigned } from '../grid.ts';
 export interface DetailPanelProps {
   readonly item?: WatchlistItem;
   readonly quote?: WatchlistQuote;
-  readonly labels?: Readonly<Record<string, WatchlistLabel>>;
   readonly tabs: readonly WatchlistDetailTabContribution[];
   readonly t: Translate;
   readonly locale: string;
@@ -220,7 +218,7 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
     return createElement('section', { className },
       createElement('div', { className: 'dsh-invest-watchlist-detail-empty' }, t('detail.empty')));
   }
-  const display = displayNameOf(item, quote, props.labels);
+  const display = displayNameOf(item, quote);
   const venue = display.market?.trim().toUpperCase();
   /*
    * 身份写两段:第一行是名称(行情来源的名称就是 ticker),第二行只在它**带来信息**

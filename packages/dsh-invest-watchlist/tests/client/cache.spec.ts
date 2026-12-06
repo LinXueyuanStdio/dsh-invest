@@ -3,15 +3,22 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import { createWatchlistCache } from '../../src/client/cache.ts';
 
 const doc = (revision: number) => ({
-  document: { schemaVersion: 2, revision, createdAt: 1, updatedAt: 1, groups: [], items: [] } as never,
+  document: { schemaVersion: 3, revision, createdAt: 1, updatedAt: 1, groups: [], items: [] } as never,
   revision,
   source: 'file' as const,
 });
+function refOf(id: string): { venue: string; ticker: string } {
+  const [venue, ...rest] = id.split(':');
+  return { venue: venue!, ticker: rest.join(':') };
+}
 const quote = (id: string) => ({
-  instrumentId: id as never,
+  key: instrumentRefKey(refOf(id)),
+  venue: refOf(id).venue,
+  ticker: refOf(id).ticker,
   price: 1,
   prevClose: 1,
   pct: 0,
@@ -56,7 +63,7 @@ describe('watchlistCache', () => {
     const cache = createWatchlistCache({ storage, now: () => now, documentTtlMs: 1_000 });
     expect(cache.document('workspace:/tmp/w')).toBeUndefined();
     expect(storage.data.size).toBe(0);
-    storage.setItem('dsh-invest:watchlist:doc:v1:workspace:/tmp/w', '{oops');
+    storage.setItem('dsh-invest:watchlist:doc:v2:workspace:/tmp/w', '{oops');
     expect(cache.document('workspace:/tmp/w')).toBeUndefined();
     expect(storage.data.size).toBe(0);
   });
@@ -101,12 +108,12 @@ describe('watchlistCache', () => {
     first.rememberQuotes('global', [quote('cn:2')]);
     first.rememberQuotes('workspace', [quote('cn:3')]);
     expect(new Set(storage.data.keys())).toEqual(new Set([
-      'dsh-invest:watchlist:quotes:v1:workspace:/tmp/w',
-      'dsh-invest:watchlist:quotes:v1:global',
+      'dsh-invest:watchlist:quotes:v2:workspace:/tmp/w',
+      'dsh-invest:watchlist:quotes:v2:global',
     ]));
     const second = createWatchlistCache({ storage });
-    expect(second.quotes('workspace:/tmp/w')?.quotes[0]?.instrumentId).toBe('cn:1');
-    expect(second.quotes('global')?.quotes[0]?.instrumentId).toBe('cn:2');
+    expect(second.quotes('workspace:/tmp/w')?.quotes[0]?.key).toBe(quote('cn:1').key);
+    expect(second.quotes('global')?.quotes[0]?.key).toBe(quote('cn:2').key);
     expect(second.quotes('workspace')).toBeUndefined();
   });
 
@@ -119,9 +126,18 @@ describe('watchlistCache', () => {
     const cache = createWatchlistCache({ storage, now: () => now, quotesTtlMs: 100 });
     expect(cache.quotes('workspace:/tmp/w')).toBeUndefined();
     expect(storage.data.size).toBe(0);
-    storage.setItem('dsh-invest:watchlist:quotes:v1:workspace:/tmp/w', '{oops');
+    storage.setItem('dsh-invest:watchlist:quotes:v2:workspace:/tmp/w', '{oops');
     expect(cache.quotes('workspace:/tmp/w')).toBeUndefined();
     expect(storage.data.size).toBe(0);
+  });
+
+  it('落盘的行情缺 key 时整帧丢弃(旧缓存不会被当成新形状)', () => {
+    const storage = memoryStorage();
+    storage.setItem('dsh-invest:watchlist:quotes:v2:workspace:/tmp/w', JSON.stringify({
+      at: 0,
+      quotes: [{ price: 1, prevClose: 1, pct: 0, chg: 0 }],
+    }));
+    expect(createWatchlistCache({ storage, now: () => 0 }).quotes('workspace:/tmp/w')).toBeUndefined();
   });
 
   it('行情落盘有最小间隔：连续帧只写第一次，间隔够了再写', () => {
@@ -131,20 +147,20 @@ describe('watchlistCache', () => {
     cache.rememberQuotes('workspace:/tmp/w', [quote('cn:1')]);
     now = 100;
     cache.rememberQuotes('workspace:/tmp/w', [quote('cn:2')]);
-    expect(cache.quotes('workspace:/tmp/w')?.quotes[0]?.instrumentId).toBe('cn:2');
-    expect(JSON.parse(storage.getItem('dsh-invest:watchlist:quotes:v1:workspace:/tmp/w') ?? '{}')
-      .quotes[0].instrumentId).toBe('cn:1');
+    expect(cache.quotes('workspace:/tmp/w')?.quotes[0]?.key).toBe(quote('cn:2').key);
+    expect(JSON.parse(storage.getItem('dsh-invest:watchlist:quotes:v2:workspace:/tmp/w') ?? '{}')
+      .quotes[0].key).toBe(quote('cn:1').key);
     now = 10_000;
     cache.rememberQuotes('workspace:/tmp/w', [quote('cn:3')]);
-    expect(JSON.parse(storage.getItem('dsh-invest:watchlist:quotes:v1:workspace:/tmp/w') ?? '{}')
-      .quotes[0].instrumentId).toBe('cn:3');
+    expect(JSON.parse(storage.getItem('dsh-invest:watchlist:quotes:v2:workspace:/tmp/w') ?? '{}')
+      .quotes[0].key).toBe(quote('cn:3').key);
   });
 
   it('行情最多落盘 2,000 行', () => {
     const storage = memoryStorage();
     const cache = createWatchlistCache({ storage });
     cache.rememberQuotes('workspace:/tmp/w', Array.from({ length: 2_001 }, (_, index) => quote(`cn:${index}`)));
-    const raw = storage.getItem('dsh-invest:watchlist:quotes:v1:workspace:/tmp/w');
+    const raw = storage.getItem('dsh-invest:watchlist:quotes:v2:workspace:/tmp/w');
     const parsed = JSON.parse(raw ?? '{}') as { quotes?: unknown[] };
     expect(parsed.quotes).toHaveLength(2_000);
   });

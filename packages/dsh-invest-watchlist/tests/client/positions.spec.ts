@@ -1,9 +1,8 @@
 /**
- * 「持仓」页签的数据层:跨组合保留重复、组合内顺序、搜索与身份拆分。
+ * 「持仓」页签的数据层:跨组合保留重复、组合内顺序、搜索与结构化身份。
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { WatchlistItem } from 'dsh-invest/client/service';
 import {
   applyPortfolioDelta,
   filterPositionItems,
@@ -13,7 +12,7 @@ import {
   positionsSourceOf,
 } from '../../src/client/positions.ts';
 
-/** 两个组合:同一只 BTC 各有一份,组合内还有各自的头寸。 */
+/** 两个组合:同一只票在两本账里各有一份,组合内还有各自的头寸。 */
 const PORTFOLIOS = [
   {
     id: 'acct:paper-main',
@@ -21,8 +20,8 @@ const PORTFOLIOS = [
     scope: { kind: 'account', accountId: 'paper-main' } as const,
     asOf: 1,
     positions: [
-      { instrumentId: 'BTC/USDT', ticker: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.6 },
-      { instrumentId: 'ETH/USDT', ticker: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.3 },
+      { venue: 'binance', ticker: 'BTC/USDT', market: 'spot', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.6 },
+      { venue: 'binance', ticker: 'ETH/USDT', market: 'spot', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.3 },
     ],
   },
   {
@@ -31,7 +30,7 @@ const PORTFOLIOS = [
     scope: { kind: 'strategy', strategyId: 'btc-momentum' } as const,
     asOf: 1,
     positions: [
-      { instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
+      { venue: 'binance', ticker: 'BTCUSDT', market: 'spot', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
     ],
   },
 ] as const;
@@ -40,67 +39,23 @@ describe('positionItemsOf', () => {
   it('同一标的跨组合各占一行,id 不撞', () => {
     const items = positionItemsOf(PORTFOLIOS);
     expect(items).toHaveLength(3);
-    const btc = items.filter((item) => item.instrumentId === 'BTC/USDT');
-    expect(btc).toHaveLength(1);
-    expect(items.filter((item) => item.instrumentId === 'binance:spot:BTCUSDT')).toHaveLength(1);
+    expect(items.filter((item) => item.ticker === 'BTC/USDT')).toHaveLength(1);
+    expect(items.filter((item) => item.ticker === 'BTCUSDT')).toHaveLength(1);
     expect(new Set(items.map((item) => item.id)).size).toBe(3);
     expect(items.map((item) => item.groupId)).toEqual(['acct:paper-main', 'acct:paper-main', 'strat:btc-momentum']);
     expect(items.map((item) => item.order)).toEqual([0, 1, 0]);
   });
 
-  it('直接用核心投影的 ticker/market，不再拆 instrumentId', () => {
+  it('直接用核心投影的 venue/ticker/market，不再从 id 反解', () => {
     const items = positionItemsOf(PORTFOLIOS);
     expect(items[2]).toMatchObject({
-      provider: 'binance',
+      venue: 'binance',
       market: 'spot',
       ticker: 'BTCUSDT',
     });
   });
 
-  it('组合帧给了 venue 就用它，不要求 id 里带', () => {
-    const items = positionItemsOf([{
-      id: 'acct:paper-main',
-      label: 'Paper',
-      scope: { kind: 'account', accountId: 'paper-main' },
-      asOf: 1,
-      positions: [{ instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', qty: 1, avgPrice: 1, markPrice: 1, notional: 1, unrealizedPnl: 0, weight: 1 }],
-    }]);
-    expect(items[0]).toMatchObject({
-      provider: 'binance',
-      instrumentId: 'BTC/USDT',
-      ticker: 'BTC/USDT',
-      quoteId: 'binance:BTC/USDT',
-    });
-  });
-
-  it('id 已带同一场所时不重复加行情前缀', () => {
-    const items = positionItemsOf([{
-      id: 'acct:q',
-      label: 'Qualified',
-      scope: { kind: 'account', accountId: 'q' },
-      asOf: 1,
-      positions: [{
-        instrumentId: 'binance:spot:BTCUSDT',
-        venue: 'binance',
-        ticker: 'BTCUSDT',
-        market: 'spot',
-        qty: 1,
-        avgPrice: 1,
-        markPrice: 1,
-        notional: 1,
-        unrealizedPnl: 0,
-        weight: 1,
-      }],
-    }]);
-    expect(items[0]).toMatchObject({
-      provider: 'binance',
-      market: 'spot',
-      ticker: 'BTCUSDT',
-    });
-    expect(items[0]?.quoteId).toBeUndefined();
-  });
-
-  it('永续 id 只带 ticker 时不按 venue:market:ticker 拆', () => {
+  it('持仓没带 market 时用组合的 marketType', () => {
     const items = positionItemsOf([{
       id: 'acct:live',
       label: 'Live · Futures',
@@ -108,7 +63,6 @@ describe('positionItemsOf', () => {
       asOf: 1,
       marketType: 'linear-usdt',
       positions: [{
-        instrumentId: 'ANT/USDT:USDT',
         venue: 'binance',
         ticker: 'ANT/USDT:USDT',
         qty: 0.45,
@@ -120,17 +74,18 @@ describe('positionItemsOf', () => {
       }],
     }]);
     expect(items[0]).toMatchObject({
-      provider: 'binance',
+      venue: 'binance',
       market: 'linear-usdt',
       ticker: 'ANT/USDT:USDT',
-      quoteId: 'binance:ANT/USDT:USDT',
     });
   });
 
-  it('没有 venue 段的持仓 id 不编造 provider（现货账户给的是 BTC/USDT）', () => {
-    const items = positionItemsOf(PORTFOLIOS);
-    expect(items[0]?.provider).toBeUndefined();
-    expect(items[0]?.ticker).toBe('BTC/USDT');
+  it('持仓自带 market 时优先于组合的 marketType', () => {
+    const items = positionItemsOf([{
+      ...PORTFOLIOS[0],
+      marketType: 'linear-usdt',
+    }]);
+    expect(items[0]?.market).toBe('spot');
   });
 
   it('不丢份额为零的持仓:组合里有没有它是账本的事,不是视图的事', () => {
@@ -147,8 +102,8 @@ describe('groupPositionItems', () => {
     const items = positionItemsOf(PORTFOLIOS);
     const sections = groupPositionItems(items, PORTFOLIOS);
     expect(sections.map((section) => section.label)).toEqual(['Paper · Main', 'BTC 动量']);
-    expect(sections[0]?.rows.map((row) => row.item.instrumentId)).toEqual(['BTC/USDT', 'ETH/USDT']);
-    expect(sections[1]?.rows.map((row) => row.item.instrumentId)).toEqual(['binance:spot:BTCUSDT']);
+    expect(sections[0]?.rows.map((row) => row.item.ticker)).toEqual(['BTC/USDT', 'ETH/USDT']);
+    expect(sections[1]?.rows.map((row) => row.item.ticker)).toEqual(['BTCUSDT']);
   });
 
   it('没有持仓的组合不画标题行', () => {
@@ -172,15 +127,16 @@ describe('groupPositionItems', () => {
 describe('filterPositionItems', () => {
   const items = positionItemsOf(PORTFOLIOS);
 
-  it('命中 instrumentId 与 ticker', () => {
-    expect(filterPositionItems(items, 'eth', new Map(), undefined).map((item) => item.instrumentId))
+  it('命中 ticker 与 venue', () => {
+    expect(filterPositionItems(items, 'eth', new Map()).map((item) => item.ticker))
       .toEqual(['ETH/USDT']);
-    expect(filterPositionItems(items, 'btcusdt', new Map(), undefined).map((item) => item.instrumentId))
-      .toEqual(['binance:spot:BTCUSDT']);
+    expect(filterPositionItems(items, 'btcusdt', new Map()).map((item) => item.ticker))
+      .toEqual(['BTCUSDT']);
+    expect(filterPositionItems(items, 'BINANCE', new Map())).toHaveLength(3);
   });
 
   it('空搜索词原样返回', () => {
-    expect(filterPositionItems(items, '  ', new Map(), undefined)).toBe(items);
+    expect(filterPositionItems(items, '  ', new Map())).toBe(items);
   });
 });
 

@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { WatchlistDocument } from '../../shared/watchlist.ts';
-import { WATCHLIST_LIMITS } from '../../shared/watchlist.ts';
+import { WATCHLIST_LIMITS, WATCHLIST_SCHEMA_VERSION } from '../../shared/watchlist.ts';
 import {
   createEmptyWatchlist,
   parseWatchlist,
@@ -399,7 +399,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         const next: WatchlistDocument = {
           ...candidate,
           // 版本、revision、createdAt 只能由 store 决定。
-          schemaVersion: 2,
+          schemaVersion: WATCHLIST_SCHEMA_VERSION,
           revision: loaded.doc.revision + 1,
           createdAt: loaded.doc.createdAt,
           updatedAt: timestamp,

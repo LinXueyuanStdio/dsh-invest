@@ -74,7 +74,7 @@ const WATCHLIST_DELTA_MIN_ROWS = 32;
  * 把完整文档帧投影成增量帧。
  *
  * 每个订阅者一份：首帧与 revision 回退发完整文档；之后只带变化的 items/groups/
- * labels/view。字段目录随首帧下发，变化时再带一次。
+ * view。字段目录随首帧下发，变化时再带一次。
  * @param options - 字段目录 getter。
  * @returns 投影函数；输入不是文档帧时原样返回。
  */
@@ -135,18 +135,10 @@ function diffOf(
     return previous === undefined || !sameJson(previous, group);
   });
   const removeGroups = last.groups.filter((group) => !nextGroupIds.has(group.id)).map((group) => group.id);
-  const lastLabels = last.labels ?? {};
-  const nextLabels = next.labels ?? {};
-  const setLabels: Record<string, (typeof nextLabels)[string]> = {};
-  for (const [key, value] of Object.entries(nextLabels)) {
-    if (!sameJson(lastLabels[key], value)) setLabels[key] = value;
-  }
-  const removeLabels = Object.keys(lastLabels).filter((key) => nextLabels[key] === undefined);
   const viewChanged = !sameJson(last.view, next.view);
   const rowChanges = upsertItems.length + removeItems.length;
   if (rowChanges > Math.max(WATCHLIST_DELTA_MIN_ROWS, next.items.length / 2)) return 'full';
-  const changed = rowChanges > 0 || removeGroups.length > 0 || upsertGroups.length > 0
-    || Object.keys(setLabels).length > 0 || removeLabels.length > 0 || viewChanged;
+  const changed = rowChanges > 0 || removeGroups.length > 0 || upsertGroups.length > 0 || viewChanged;
   if (!changed) return undefined;
   const items = upsertItems.length === 0 && removeItems.length === 0
     ? undefined
@@ -163,14 +155,6 @@ function diffOf(
         groups: {
           ...(upsertGroups.length === 0 ? {} : { upsert: upsertGroups }),
           ...(removeGroups.length === 0 ? {} : { remove: removeGroups }),
-        },
-      }),
-    ...(Object.keys(setLabels).length === 0 && removeLabels.length === 0
-      ? {}
-      : {
-        labels: {
-          ...(Object.keys(setLabels).length === 0 ? {} : { set: setLabels }),
-          ...(removeLabels.length === 0 ? {} : { remove: removeLabels }),
         },
       }),
     ...(viewChanged ? { view: next.view } : {}),

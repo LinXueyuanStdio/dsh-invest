@@ -83,8 +83,8 @@ export interface TablePrefs {
  */
 export const DEFAULT_TABLE_PREFS: TablePrefs = {
   iconStyle: 'show',
-  // 名称优先:上游只认 ticker 的源(腾讯 A 股)没有名字可显示,只有 labels 能补;
-  // 默认关掉等于每一行都只剩代码。
+  // 名称优先:上游只认 ticker 的源(腾讯 A 股)没有名字可显示,只有条目自带的
+  // name 能补;默认关掉等于每一行都只剩代码。
   fullNames: true,
   symbolPanel: true,
   resizable: true,

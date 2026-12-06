@@ -1,5 +1,5 @@
 /**
- * 自选的真实行情来源:instrumentId → venue/ticker → HostFeed → quote。
+ * 自选的真实行情来源:结构化 venue/ticker → HostFeed → quote。
  *
  * 所有上游都是注入的:`read`/`feed` 是替身,所以「1 分钟线定最新价、上一交易日
  * 日线定前收、今日日线定开高低量」「日线窗口显式钉死」「单只失败不拖垮整批」都能
@@ -17,15 +17,14 @@ import {
   QUOTE_LIVE_WINDOW_MS,
   createFeedQuoteSource,
 } from '../../../src/host/quotes/bar-quotes.ts';
-import { parseInstrumentRef } from '../../../src/shared/invest/identity.ts';
+import { instrumentRefKey, parseInstrumentRef } from '../../../src/shared/invest/identity.ts';
 import type { WatchlistQuoteTarget } from '../../../src/shared/watchlist.ts';
 
-/** 测试用:把 instrumentId 转成结构化目标(生产路径由文档提供 venue/ticker)。 */
-function target(instrumentId: string): WatchlistQuoteTarget {
-  const parsed = parseInstrumentRef(instrumentId);
-  if (parsed === undefined) throw new Error(`bad instrumentId ${instrumentId}`);
+/** 测试用:把字符串转成结构化目标(生产路径由文档提供 venue/ticker)。 */
+function target(symbol: string): WatchlistQuoteTarget {
+  const parsed = parseInstrumentRef(symbol);
+  if (parsed === undefined) throw new Error(`bad symbol ${symbol}`);
   return {
-    instrumentId: instrumentId as never,
     venue: parsed.venue,
     ticker: parsed.ticker,
     ...(parsed.market === undefined ? {} : { market: parsed.market }),
@@ -167,7 +166,7 @@ function makeRuntime(options: { readonly feed?: HostFeed } = {}) {
 
 const scope = { kind: 'workspace' as const, workspace: '/tmp/w' };
 
-describe('instrumentId 解析', () => {
+describe('标的串解析', () => {
   it('venue:ticker / 图表写法;裸 ticker 不再猜 venue', () => {
     expect(parseInstrumentRef('binance:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
     expect(parseInstrumentRef('BINANCE:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
@@ -211,7 +210,9 @@ describe('真实行情', () => {
     expect(quotes).toHaveLength(1);
     const quote = quotes[0]!;
     expect(quote).toMatchObject({
-      instrumentId: 'binance:BTCUSDT',
+      key: instrumentRefKey({ venue: 'binance', ticker: 'BTCUSDT' }),
+      venue: 'binance',
+      ticker: 'BTCUSDT',
       code: 'BTCUSDT',
       name: 'BTCUSDT',
       market: 'BINANCE',
@@ -234,14 +235,26 @@ describe('真实行情', () => {
     expect(quote.amount).toBeCloseTo(12.5 * 20_094, 6);
   });
 
-  it('文档里的 labels 给行情补显示名（上游只回 ticker 时）', async () => {
+  it('目录里的规范名优先于 provider 回的 ticker', async () => {
     const { feed } = makeRuntime();
-    const source = createFeedQuoteSource({ feed, now: () => FRESH });
-    const quotes = await source.quote({
-      scope,
-      targets: ['binance:BTCUSDT'].map(target),
-      labels: { 'binance:BTCUSDT': { code: 'BTCUSDT', name: '比特币', updatedAt: 1 } },
+    const source = createFeedQuoteSource({
+      feed,
+      now: () => FRESH,
+      catalog: {
+        get: (lookup) => (lookup.venue === 'binance' && lookup.ticker === 'BTCUSDT'
+          ? {
+            row: {
+              venue: 'binance', market: 'spot', ticker: 'BTCUSDT', name: '比特币',
+              base: 'BTC', quote: 'USDT', assetClass: 'crypto',
+            },
+            asOf: 1,
+            stale: false,
+            generation: 1,
+          }
+          : undefined),
+      },
     });
+    const quotes = await source.quote({ scope, targets: ['binance:BTCUSDT'].map(target) });
     expect(quotes[0]).toMatchObject({ name: '比特币', code: 'BTCUSDT' });
   });
 
@@ -284,7 +297,6 @@ describe('真实行情', () => {
     await source.quote({
       scope,
       targets: [{
-        instrumentId: 'binance:BTCUSDT' as never,
         venue: 'binance',
         ticker: 'BTCUSDT',
         market: 'linear-usdt',
@@ -449,12 +461,12 @@ describe('真实行情', () => {
     expect(quote.amount).toBeUndefined();
   });
 
-  it('裸 ticker 直接给出可读失败,不猜一个全局默认源', async () => {
+  it('缺 venue/ticker 的目标直接给出可读失败,不猜一个全局默认源', async () => {
     const calls: FeedQuery[] = [];
     const { feed } = makeRuntime({ feed: makeFeed({ calls }) });
     const source = createFeedQuoteSource({ feed, now: () => FRESH });
-    await expect(source.quote({ scope, targets: [{ instrumentId: 'BTC-USD' as never, venue: '', ticker: '' }] }))
-      .rejects.toThrow('instrumentId 不合法(应写成 venue[:market]:ticker)');
+    await expect(source.quote({ scope, targets: [{ venue: '', ticker: 'BTC-USD' }] }))
+      .rejects.toThrow('报价目标缺少 venue 或 ticker');
     expect(calls).toHaveLength(0);
   });
 
@@ -466,12 +478,12 @@ describe('真实行情', () => {
       targets: ['binance:BTCUSDT', 'cn:600519'].map(target),
     });
     expect(partial).toHaveLength(1);
-    expect(partial[0]?.instrumentId).toBe('binance:BTCUSDT');
+    expect(partial[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT' });
     await expect(source.quote({ scope, targets: ['cn:600519'].map(target) }))
       .rejects.toThrow('没有这个 venue:cn');
   });
 
-  it('空日线 / 非法 id / 空 ids', async () => {
+  it('空日线 / 非法目标 / 空 targets', async () => {
     const { feed } = makeRuntime({ feed: makeFeed({ emptyDaily: true }) });
     const source = createFeedQuoteSource({ feed });
     expect(await source.quote({ scope, targets: [] })).toEqual([]);
@@ -480,8 +492,8 @@ describe('真实行情', () => {
     const good = makeRuntime();
     await expect(createFeedQuoteSource({ feed: good.feed }).quote({
       scope,
-      targets: [{ instrumentId: 'binance:' as never, venue: 'binance', ticker: '' }],
-    })).rejects.toThrow('instrumentId 不合法(应写成 venue[:market]:ticker)');
+      targets: [{ venue: 'binance', ticker: '' }],
+    })).rejects.toThrow('报价目标缺少 venue 或 ticker');
   });
 
   it('全局作用域用 ~ 下的行情面', async () => {

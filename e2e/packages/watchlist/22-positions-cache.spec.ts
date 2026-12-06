@@ -22,7 +22,7 @@ const CACHED = [
     cash: 1,
     equity: 2,
     positions: [
-      { instrumentId: 'binance:spot:BTCUSDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 1 },
+      { instrument: { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' }, qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 1 },
     ],
     exposure: { net: 6_500, gross: 6_500 },
     realizedPnl: 0,
@@ -41,7 +41,7 @@ const FRESH = {
       cash: 4_000,
       equity: 10_000,
       positions: [
-        { instrumentId: 'binance:spot:ETHUSDT', qty: 1, avgPrice: 3_000, markPrice: 3_100, notional: 3_100, unrealizedPnl: 100, weight: 1 },
+        { instrument: { venue: 'binance', market: 'spot', ticker: 'ETHUSDT' }, qty: 1, avgPrice: 3_000, markPrice: 3_100, notional: 3_100, unrealizedPnl: 100, weight: 1 },
       ],
       exposure: { net: 3_100, gross: 3_100 },
       realizedPnl: 0,
@@ -71,7 +71,7 @@ test.describe('US-22 持仓页签先画缓存', () => {
     await openChart(page);
     await seedWatchlist(page, {
       groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
-      items: [{ id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-core', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 }],
     });
     const panel = await openWatchlist(page);
     const read = watchlistRequests.at(-1);

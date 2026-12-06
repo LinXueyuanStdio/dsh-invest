@@ -9,13 +9,14 @@
  * 1. **未知字段保留**。用户/未来版本写在文档里的字段,我们读不懂也不该丢掉 ——
  *    丢掉之后下一次写入就把它们永久删了。
  * 2. **价格字段一律 `invalid`**。不「清洗后保留」:清洗意味着我们承认文档里
- *    可以出现价格,而它会在下一次有人读 `labels.price` 时变成一个可信的假数字。
- * 3. **版本不猜**。`1` 迁移,`2` 读,`>2` 返回 `not-implemented` 并**不写**。
+ *    可以出现价格,而它会在下一次有人把它当数字读时变成一个可信的假数字。
+ * 3. **版本不猜**。只读当前版本(3);更老的版本返回 `invalid` 并**不写**,
+ *    更新的版本返回 `not-implemented`。
  *
  * @module dsh-invest/host/watchlist/shape
  */
 
-import { MARKET_FAMILIES, marketOfKey } from '../../shared/invest/identity.ts';
+import { MARKET_FAMILIES, instrumentRefKey, marketOfKey } from '../../shared/invest/identity.ts';
 import {
   WATCHLIST_LIMITS,
   WATCHLIST_SCHEMA_VERSION,
@@ -27,7 +28,6 @@ import {
   type WatchlistGroup,
   type WatchlistGroupColor,
   type WatchlistItem,
-  type WatchlistLabel,
   type WatchlistView,
 } from '../../shared/watchlist.ts';
 
@@ -101,42 +101,7 @@ export function createEmptyWatchlist(now: number): WatchlistDocument {
       color: 'accent',
     }],
     items: [],
-    labels: {},
     view: defaultWatchlistView(),
-  };
-}
-
-/**
- * v1 → v2 迁移。
- *
- * v1 没有 membership id / addedAt / tags / labels / view。迁移只补**缺失的结构**,
- * 不改用户意图(`instrumentId`/`groupId`/`order`/`note`/`pinned` 原样保留)。
- * @param raw - v1 原始对象。
- * @returns 未校验的 v2 形状。
- */
-export function migrateWatchlistV1(raw: Record<string, unknown>): Record<string, unknown> {
-  const updatedAt = finite(raw.updatedAt) ?? 0;
-  const groups = Array.isArray(raw.groups) ? raw.groups : [];
-  const items = Array.isArray(raw.items) ? raw.items : [];
-  return {
-    ...raw,
-    schemaVersion: WATCHLIST_SCHEMA_VERSION,
-    revision: nonNegative(raw.revision) ?? 0,
-    // v1 没有 createdAt:用 updatedAt 代替,至少保证「创建不晚于更新」。
-    createdAt: finite(raw.createdAt) ?? updatedAt,
-    updatedAt,
-    groups,
-    items: items.map((item, index) => {
-      const record = isRecord(item) ? item : {};
-      return {
-        ...record,
-        id: `m-${index}`,
-        addedAt: finite(record.addedAt) ?? updatedAt,
-        tags: [],
-      };
-    }),
-    labels: isRecord(raw.labels) ? raw.labels : {},
-    view: isRecord(raw.view) ? raw.view : defaultWatchlistView(),
   };
 }
 
@@ -309,8 +274,10 @@ function parseItems(
     const id = nonEmptyString(entry.id);
     if (id === undefined) return { error: `items[${index}].id 必须是非空字符串` };
     if (membershipIds.has(id)) return { error: `items[${index}].id '${id}' 重复` };
-    const instrumentId = nonEmptyString(entry.instrumentId);
-    if (instrumentId === undefined) return { error: `items[${index}].instrumentId 必须是非空字符串` };
+    const venue = nonEmptyString(entry.venue);
+    if (venue === undefined) return { error: `items[${index}].venue 必须是非空字符串` };
+    const ticker = nonEmptyString(entry.ticker);
+    if (ticker === undefined) return { error: `items[${index}].ticker 必须是非空字符串` };
     const groupId = nonEmptyString(entry.groupId);
     if (groupId === undefined) return { error: `items[${index}].groupId 必须是非空字符串` };
     if (!groupIds.has(groupId)) return { error: `items[${index}].groupId '${groupId}' 不存在` };
@@ -329,17 +296,13 @@ function parseItems(
         return { error: `items[${index}].tags 必须是字符串数组` };
       }
     }
-    const provider = entry.provider === undefined ? undefined : nonEmptyString(entry.provider);
-    if (entry.provider !== undefined && provider === undefined) {
-      return { error: `items[${index}].provider 必须是非空字符串` };
-    }
-    const ticker = entry.ticker === undefined ? undefined : nonEmptyString(entry.ticker);
-    if (entry.ticker !== undefined && ticker === undefined) {
-      return { error: `items[${index}].ticker 必须是非空字符串` };
-    }
     const market = entry.market === undefined ? undefined : nonEmptyString(entry.market);
     if (entry.market !== undefined && market === undefined) {
       return { error: `items[${index}].market 必须是非空字符串` };
+    }
+    const name = entry.name === undefined ? undefined : nonEmptyString(entry.name);
+    if (entry.name !== undefined && name === undefined) {
+      return { error: `items[${index}].name 必须是非空字符串` };
     }
     if (entry.family !== undefined
       && (typeof entry.family !== 'string' || !(MARKET_FAMILIES as readonly string[]).includes(entry.family))) {
@@ -348,9 +311,9 @@ function parseItems(
     if (entry.origin !== undefined && entry.origin !== 'manual' && entry.origin !== 'dynamic') {
       return { error: `items[${index}].origin 必须是 manual 或 dynamic` };
     }
-    const pair = `${groupId}\u0000${instrumentId}`;
+    const pair = `${groupId}\u0000${instrumentRefKey({ venue, ticker, ...(market === undefined ? {} : { market }) })}`;
     if (pairs.has(pair)) {
-      return { error: `items[${index}] 与同组另一条重复('${groupId}' + '${instrumentId}')` };
+      return { error: `items[${index}] 与同组另一条重复('${groupId}' + '${venue}:${ticker}')` };
     }
     pairs.add(pair);
     membershipIds.add(id);
@@ -360,48 +323,21 @@ function parseItems(
     items.push({
       ...(entry as unknown as WatchlistItem),
       id,
-      instrumentId,
+      venue,
+      ticker,
       groupId,
       order,
       ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),
       ...(entry.note === undefined ? {} : { note: entry.note }),
       ...(entry.tags === undefined ? {} : { tags: entry.tags as readonly string[] }),
-      ...(provider === undefined ? {} : { provider }),
-      ...(ticker === undefined ? {} : { ticker }),
       ...(market === undefined ? {} : { market }),
       ...(family === undefined ? {} : { family }),
+      ...(name === undefined ? {} : { name }),
       ...(entry.origin === undefined ? {} : { origin: entry.origin as 'manual' | 'dynamic' }),
       addedAt,
     });
   }
   return { items };
-}
-
-/**
- * 校验 labels(显示缓存)。
- * @param raw - `labels` 对象。
- * @returns 规整后的 labels,或错误字符串。
- */
-function parseLabels(raw: Record<string, unknown>): { labels: Record<string, WatchlistLabel> } | { error: string } {
-  const labels: Record<string, WatchlistLabel> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (!isRecord(value)) return { error: `labels['${key}'] 不是对象` };
-    if (typeof value.code !== 'string') return { error: `labels['${key}'].code 必须是字符串` };
-    if (typeof value.name !== 'string') return { error: `labels['${key}'].name 必须是字符串` };
-    if (value.market !== undefined && typeof value.market !== 'string') {
-      return { error: `labels['${key}'].market 必须是字符串` };
-    }
-    const updatedAt = finite(value.updatedAt);
-    if (updatedAt === undefined) return { error: `labels['${key}'].updatedAt 必须是时间戳` };
-    labels[key] = {
-      ...(value as unknown as WatchlistLabel),
-      code: value.code,
-      name: value.name,
-      ...(value.market === undefined ? {} : { market: value.market }),
-      updatedAt,
-    };
-  }
-  return { labels };
 }
 
 /**
@@ -471,7 +407,7 @@ export function parseWatchlist(raw: unknown): WatchlistParseResult {
     return invalid(`自选文档不允许包含行情字段(${priceHit});价格属于 quote source,不属于文件`);
   }
   const version = raw.schemaVersion;
-  if (version !== 1 && version !== WATCHLIST_SCHEMA_VERSION) {
+  if (version !== WATCHLIST_SCHEMA_VERSION) {
     if (typeof version === 'number' && Number.isFinite(version) && version > WATCHLIST_SCHEMA_VERSION) {
       return {
         ok: false,
@@ -479,9 +415,12 @@ export function parseWatchlist(raw: unknown): WatchlistParseResult {
         message: `watchlist.json 的 schemaVersion=${version} 比本版本新(支持到 ${WATCHLIST_SCHEMA_VERSION});不覆盖、不猜测`,
       };
     }
-    return invalid(`schemaVersion 必须是 ${WATCHLIST_SCHEMA_VERSION}(当前 ${String(version)})`);
+    return invalid(
+      `watchlist.json 的 schemaVersion 已废弃(${String(version)});本版本只读 ${WATCHLIST_SCHEMA_VERSION}。`
+      + '旧文件不自动改写,请按 docs 的 WATCHLIST-SCHEMA.md 手工迁移到结构化标的(venue/ticker/market/name)。',
+    );
   }
-  const normalized = version === 1 ? migrateWatchlistV1(raw) : raw;
+  const normalized = raw;
 
   const revision = nonNegative(normalized.revision);
   if (revision === undefined) return invalid('revision 必须是非负数');
@@ -498,13 +437,6 @@ export function parseWatchlist(raw: unknown): WatchlistParseResult {
   const items = parseItems(normalized.items, groupIds);
   if ('error' in items) return invalid(items.error);
 
-  let labels: Record<string, WatchlistLabel> | undefined;
-  if (normalized.labels !== undefined) {
-    if (!isRecord(normalized.labels)) return invalid('labels 必须是对象');
-    const parsed = parseLabels(normalized.labels);
-    if ('error' in parsed) return invalid(parsed.error);
-    labels = parsed.labels;
-  }
   let view: WatchlistView | undefined;
   if (normalized.view !== undefined) {
     if (!isRecord(normalized.view)) return invalid('view 必须是对象');
@@ -525,7 +457,6 @@ export function parseWatchlist(raw: unknown): WatchlistParseResult {
     updatedAt,
     groups: groups.groups,
     items: items.items,
-    ...(labels === undefined ? {} : { labels }),
     ...(view === undefined ? {} : { view }),
   };
   return { ok: true, doc };

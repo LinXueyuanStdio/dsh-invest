@@ -25,7 +25,6 @@
 import type { ReactNode } from 'react';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import { isQuoteFieldId } from '../../shared/invest/quote.ts';
-import type { SymbolKey } from '../../shared/invest/identity.ts';
 import type { DetailContext, DetailTabContribution, InstrumentDetailSlotRegistry } from '../instrument/types.ts';
 import {
   WATCHLIST_FEATURES,
@@ -72,25 +71,25 @@ export interface WatchlistColumnContribution {
   cell(props: WatchlistCellProps): ReactNode;
 }
 
-/** 加入自选的入参；目录投影字段可省，省了读取期只能拆 instrumentId。 */
+/** 加入自选的入参:目录里的结构化投影。 */
 export interface WatchlistAddInput {
-  readonly instrumentId: string;
-  readonly groupId: string;
-  readonly provider?: string;
-  readonly ticker?: string;
+  readonly venue: string;
+  readonly ticker: string;
   readonly market?: string;
+  readonly name?: string;
+  readonly groupId: string;
 }
 
 /** 主表写操作面(交给行动作)。 */
 export interface WatchlistApi {
-  /** 新增 membership(服务端分配 id/order/addedAt)。目录里选的条目应带上投影字段。 */
+  /** 新增 membership(服务端分配 id/order/addedAt)。 */
   add(items: readonly WatchlistAddInput[]): Promise<void>;
   /** 按 membership id 删除。 */
   remove(itemIds: readonly string[]): Promise<void>;
   /** 改 membership 的 groupId。 */
   move(itemIds: readonly string[], groupId: string): Promise<void>;
   /** 删除一只标的的所有 membership。 */
-  removeInstrument(instrumentId: SymbolKey): Promise<void>;
+  removeInstrument(instrument: { readonly venue: string; readonly market?: string; readonly ticker: string }): Promise<void>;
 }
 
 /** 一个行动作(右键菜单 / 行菜单)。 */
@@ -243,9 +242,9 @@ function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContr
     render: (ctx: DetailContext) => {
       const quote = ctx.quoteHint;
       const item = {
-        id: ctx.target.instrumentId,
-        instrumentId: ctx.target.instrumentId,
-        ...(ctx.target.provider === undefined ? {} : { provider: ctx.target.provider }),
+        id: ctx.target.instrumentId ?? ctx.target.ticker,
+        venue: ctx.target.venue ?? ctx.target.provider ?? '',
+        ticker: ctx.target.ticker,
         ...(ctx.target.market === undefined ? {} : { market: ctx.target.market }),
         groupId: 'default',
         order: 0,
@@ -255,7 +254,7 @@ function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContr
         item,
         ...(quote?.price === undefined ? {} : {
           quote: {
-            instrumentId: ctx.target.instrumentId,
+            key: ctx.target.instrumentId ?? ctx.target.ticker,
             price: quote.price,
             prevClose: quote.price,
             pct: quote.changePct ?? 0,

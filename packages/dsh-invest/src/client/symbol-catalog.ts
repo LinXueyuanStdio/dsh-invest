@@ -8,6 +8,7 @@
  * @module dsh-invest/client/symbol-catalog
  */
 
+import { instrumentRefKey } from '../shared/invest/identity.ts';
 import { withSessionHeader } from './session.ts';
 import { loadSources } from './sources-store.ts';
 import type { WatchlistQuote } from '../shared/watchlist.ts';
@@ -258,8 +259,8 @@ const QUOTE_BATCH_MAX = 200;
  * 一次请求打整批:不再按 venue 扇出 `/tickers` + `/sparks`(前者只有声明了快照切面
  * 的源才有,后者也不带市场规则)。
  *
- * @param targets - 结构化标的;`instrumentId` 只用于对齐回包。
- * @returns 按 `instrumentId` 索引的行情;失败时是空 Map(列表少一格价格,不挡渲染)。
+ * @param targets - 结构化标的。
+ * @returns 按 `instrumentRefKey` 索引的行情;失败时是空 Map(列表少一格价格,不挡渲染)。
  */
 export async function loadSymbolQuotes(
   targets: readonly SymbolQuoteTarget[],
@@ -268,12 +269,11 @@ export async function loadSymbolQuotes(
   if (targets.length === 0) return out;
   const seen = new Set<string>();
   const clean = targets
-    .filter((target) => target.instrumentId.trim() !== ''
-      && target.venue.trim() !== ''
-      && target.ticker.trim() !== '')
+    .filter((target) => target.venue.trim() !== '' && target.ticker.trim() !== '')
     .filter((target) => {
-      if (seen.has(target.instrumentId)) return false;
-      seen.add(target.instrumentId);
+      const key = instrumentRefKey(target);
+      if (seen.has(key)) return false;
+      seen.add(key);
       return true;
     })
     .slice(0, QUOTE_BATCH_MAX);
@@ -285,7 +285,6 @@ export async function loadSymbolQuotes(
       headers: withSessionHeader({ accept: 'application/json', 'content-type': 'application/json' }),
       body: JSON.stringify({
         targets: clean.map((target) => ({
-          instrumentId: target.instrumentId,
           venue: target.venue,
           ticker: target.ticker,
           ...(target.market === undefined || target.market.trim() === ''
@@ -305,9 +304,9 @@ export async function loadSymbolQuotes(
   for (const raw of rows) {
     if (typeof raw !== 'object' || raw === null) continue;
     const row = raw as Record<string, unknown>;
-    const id = typeof row['instrumentId'] === 'string' ? row['instrumentId'] : '';
-    if (id === '' || typeof row['price'] !== 'number' || !Number.isFinite(row['price'])) continue;
-    out.set(id, row as unknown as WatchlistQuote);
+    const key = typeof row['key'] === 'string' ? row['key'] : '';
+    if (key === '' || typeof row['price'] !== 'number' || !Number.isFinite(row['price'])) continue;
+    out.set(key, row as unknown as WatchlistQuote);
   }
   return out;
 }

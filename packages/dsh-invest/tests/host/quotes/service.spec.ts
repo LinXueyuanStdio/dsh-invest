@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { createQuoteService } from '../../../src/host/quotes/service.ts';
 import type { QuoteFacet } from '../../../src/shared/invest/manifest.ts';
 import type { QuoteBatch, QuoteTarget } from '../../../src/shared/invest/quote.ts';
+import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
 import type { TickerAggregator, TickerReadOptions, TickerTarget } from '../../../src/host/quotes/ticker-aggregator.ts';
 import type { EgressPort } from '../../../src/shared/invest/manifest.ts';
 
@@ -16,7 +17,7 @@ function aggregator(rows: QuoteBatch['rows']): TickerAggregator {
 }
 
 describe('QuoteService', () => {
-  test('有 QuoteFacet 的 venue 走批量；缺批量的 id 交给聚合器', async () => {
+  test('有 QuoteFacet 的 venue 走批量；缺批量的行交给聚合器', async () => {
     const batch = vi.fn();
     const facets = new Map<string, QuoteFacet>([
       ['a', { caps: {}, quote: async (targets, port) => { batch(targets, port); return { rows: [{ instrumentId: 'a:1', price: 10, timestamp: 2 }], asOf: 2 }; } }],
@@ -28,15 +29,16 @@ describe('QuoteService', () => {
       portFor: async () => port,
       now: () => 5,
     });
-    const result = await service.read(['a:1', 'b:1']);
+    const result = await service.readRows([{ venue: 'a', ticker: '1' }, { venue: 'b', ticker: '1' }]);
     expect(batch).toHaveBeenCalledWith([{ instrumentId: 'a:1', venue: 'a', ticker: '1' }], port);
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) throw new Error('expected ok');
-    expect(result.quotes.map((quote) => quote.instrumentId)).toEqual(['a:1', 'b:1']);
+    expect(result.quotes.map((quote) => `${quote.venue}:${quote.ticker}`)).toEqual(['a:1', 'b:1']);
+    expect(result.quotes[0]?.key).toBe(instrumentRefKey({ venue: 'a', ticker: '1' }));
     expect(result.quotes[0]).toMatchObject({ price: 10, prevClose: 10, pct: 0, chg: 0, asOf: 2, fetchedAt: 5 });
   });
 
-  test('行里显式给 venue 时不从 id 拆:裸 id 也能落到对应切面', async () => {
+  test('结构化行直接落到对应切面,不拆任何字符串', async () => {
     const batch = vi.fn(async (targets: readonly QuoteTarget[]) => ({
       rows: [{ instrumentId: targets[0]!.instrumentId, price: 42, timestamp: 9 }],
       asOf: 9,
@@ -47,14 +49,23 @@ describe('QuoteService', () => {
       portFor: async () => port,
       now: () => 10,
     });
-    const result = await service.readRows([{ id: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }]);
+    const result = await service.readRows([{ venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }]);
     if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
-    expect(result.quotes[0]).toMatchObject({ instrumentId: 'BTC/USDT', price: 42, providerId: 'binance' });
+    expect(result.quotes[0]).toMatchObject({
+      key: instrumentRefKey({ venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }),
+      price: 42,
+      providerId: 'binance',
+    });
     const [targets] = batch.mock.calls[0]!;
-    expect(targets[0]).toMatchObject({ instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'spot' });
+    expect(targets[0]).toMatchObject({
+      instrumentId: 'binance:spot:BTC/USDT',
+      venue: 'binance',
+      ticker: 'BTC/USDT',
+      market: 'spot',
+    });
   });
 
-  test('裸 id 自带结算段时，显式 ticker 仍被采用', async () => {
+  test('ticker 自带结算段时原样交给切面', async () => {
     const batch = vi.fn(async (targets: readonly QuoteTarget[]) => ({
       rows: [{ instrumentId: targets[0]!.instrumentId, price: 42, timestamp: 9 }],
       asOf: 9,
@@ -66,7 +77,6 @@ describe('QuoteService', () => {
       now: () => 10,
     });
     const result = await service.readRows([{
-      id: 'ANT/USDT:USDT',
       venue: 'binance',
       ticker: 'ANT/USDT:USDT',
       market: 'linear-usdt',
@@ -76,13 +86,13 @@ describe('QuoteService', () => {
     expect(targets[0]).toMatchObject({ ticker: 'ANT/USDT:USDT', market: 'linear-usdt' });
   });
 
-  test('只有 id 没有 venue 的裸行仍然没有源(不猜场所)', async () => {
+  test('缺 venue 的行被忽略(不猜场所),全空时 quote-failed', async () => {
     const service = createQuoteService({
       facetOf: () => ({ caps: {}, quote: async () => ({ rows: [], asOf: 1 }) }),
       aggregator: aggregator([]),
       portFor: async () => port,
     });
-    const result = await service.read(['BTC/USDT']);
+    const result = await service.readRows([{ venue: '   ', ticker: 'BTC/USDT' }]);
     expect(result).toMatchObject({ ok: false, code: 'quote-failed' });
   });
 
@@ -93,7 +103,7 @@ describe('QuoteService', () => {
       aggregator: agg,
       portFor: async () => port,
     });
-    const result = await service.read(['a:1']);
+    const result = await service.readRows([{ venue: 'a', ticker: '1' }]);
     expect(agg.read).toHaveBeenCalledWith([{ instrumentId: 'a:1', venue: 'a', ticker: '1' }], {});
     expect(result.ok && result.quotes[0]?.price).toBe(11);
   });
@@ -115,7 +125,7 @@ describe('QuoteService', () => {
         aggregator: { read: readSpy } as TickerAggregator,
         portFor: async () => port,
       });
-      const result = await service.read(['a:1', 'a:2']);
+      const result = await service.readRows([{ venue: 'a', ticker: '1' }, { venue: 'a', ticker: '2' }]);
       expect(readSpy).toHaveBeenCalledTimes(1);
       const [targets, passed] = readSpy.mock.calls[0]!;
       expect(targets).toEqual([
@@ -135,7 +145,7 @@ describe('QuoteService', () => {
       aggregator: agg,
       portFor: async () => port,
     });
-    const result = await service.read(['a:1', 'a:2']);
+    const result = await service.readRows([{ venue: 'a', ticker: '1' }, { venue: 'a', ticker: '2' }]);
     expect(agg.read).toHaveBeenCalledWith([{ instrumentId: 'a:2', venue: 'a', ticker: '2' }], {});
     expect(result.ok && result.quotes).toHaveLength(1);
   });
@@ -146,17 +156,17 @@ describe('QuoteService', () => {
       aggregator: aggregator([]),
       portFor: async () => port,
     });
-    await expect(service.read(['a:1'])).resolves.toMatchObject({ ok: false, code: 'quote-failed' });
+    await expect(service.readRows([{ venue: 'a', ticker: '1' }])).resolves.toMatchObject({ ok: false, code: 'quote-failed' });
   });
 
   test('readRows 只问 supported 字段，映射 cells 与派生槽', async () => {
     const quote = vi.fn(async (
-      _targets: readonly QuoteTarget[],
+      targets: readonly QuoteTarget[],
       _port: EgressPort,
       _options?: { readonly fields?: readonly string[]; readonly markets?: Readonly<Record<string, string>> },
     ) => ({
       rows: [{
-        instrumentId: 'a:1', price: 10, prevClose: 9, timestamp: 2,
+        instrumentId: targets[0]!.instrumentId, price: 10, prevClose: 9, timestamp: 2,
         cells: { turnover: 1.5, pe: 9, bogus: Number.NaN },
       }],
       asOf: 2,
@@ -167,12 +177,12 @@ describe('QuoteService', () => {
       portFor: async () => port,
       now: () => 5,
     });
-    const result = await service.readRows([{ id: 'a:1', market: 'stock' }], {
+    const result = await service.readRows([{ venue: 'a', ticker: '1', market: 'stock' }], {
       fields: ['price', 'turnover', 'pe', 'vr'],
     });
     expect(quote.mock.calls[0]?.[2]).toEqual({
       fields: ['chg', 'pct', 'pe', 'prev-close', 'price', 'turnover'],
-      markets: { 'a:1': 'stock' },
+      markets: { 'a:stock:1': 'stock' },
     });
     if (!result.ok) throw new Error('expected ok');
     expect(result.quotes[0]).toMatchObject({ price: 10, cells: { turnover: 1.5, pe: 9 }, turnover: 1.5 });
@@ -194,7 +204,7 @@ describe('QuoteService', () => {
       },
       portFor: async () => port,
     });
-    const result = await service.readRows([{ id: 'a:1' }], { fields: ['price'] });
+    const result = await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['price'] });
     if (!result.ok) throw new Error('expected ok');
     expect(result.quotes[0]?.cells).toBeUndefined();
   });
@@ -212,14 +222,14 @@ describe('QuoteService', () => {
       aggregator: aggregator([]),
       portFor,
     });
-    const result = service.readRows([{ id: 'slow:1' }, { id: 'fast:1' }]);
+    const result = service.readRows([{ venue: 'slow', ticker: '1' }, { venue: 'fast', ticker: '1' }]);
     // 两组都已发出，才允许慢的一组返回：串行实现不可能做到这一点。
     await vi.waitFor(() => { expect(quote).toHaveBeenCalledTimes(2); });
     expect(portFor).toHaveBeenCalledTimes(1);
     releaseSlow({ rows: [{ instrumentId: 'slow:1', price: 10, timestamp: 1 }], asOf: 1 });
     const settled = await result;
     if (!settled.ok) throw new Error(`expected ok, got ${settled.code}`);
-    expect(settled.quotes.map((one) => one.instrumentId)).toEqual(['slow:1', 'fast:1']);
+    expect(settled.quotes.map((one) => `${one.venue}:${one.ticker}`)).toEqual(['slow:1', 'fast:1']);
   });
 
   test('缓存有上限：超过后最旧的字段集被淘汰', async () => {
@@ -234,9 +244,9 @@ describe('QuoteService', () => {
       portFor: async () => port,
       cacheMaxEntries: 1,
     });
-    await service.readRows([{ id: 'a:1' }], { fields: ['price'] });
-    await service.readRows([{ id: 'a:1' }], { fields: ['price', 'pe'] });
-    await service.readRows([{ id: 'a:1' }], { fields: ['price'] });
+    await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['price'] });
+    await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['price', 'pe'] });
+    await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['price'] });
     expect(quote).toHaveBeenCalledTimes(3);
   });
 
@@ -250,7 +260,7 @@ describe('QuoteService', () => {
       aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
       portFor: async () => port,
     });
-    const result = await service.readRows([{ id: 'a:1' }], { fields: ['pe'] });
+    const result = await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['pe'] });
     if (!result.ok) throw new Error('expected ok');
     expect(result.quotes[0]?.fieldAsOf).toMatchObject({
       price: 5, 'prev-close': 5, pct: 5, chg: 5, pe: 5,
@@ -271,7 +281,7 @@ describe('QuoteService', () => {
       aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
       portFor: async () => port,
     });
-    const result = await service.readRows([{ id: 'a:1' }], { fields: ['turnover', 'pe'] });
+    const result = await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['turnover', 'pe'] });
     if (!result.ok) throw new Error('expected ok');
     expect(result.quotes[0]?.cells).toEqual({ pe: 9 });
   });
@@ -287,34 +297,24 @@ describe('QuoteService', () => {
       aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
       portFor: async () => port,
     });
-    await service.readRows([{ id: 'a:1' }], { fields: ['price'] });
-    await service.readRows([{ id: 'a:1' }], { fields: ['price'] });
+    await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['price'] });
+    await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['price'] });
     expect(quote).toHaveBeenCalledTimes(1);
-    await service.readRows([{ id: 'a:1' }], { fields: ['price', 'amount'] });
+    await service.readRows([{ venue: 'a', ticker: '1' }], { fields: ['price', 'amount'] });
     expect(quote).toHaveBeenCalledTimes(2);
   });
 });
 
 
-describe('QuoteTarget 的 ticker 只信 id 尾巴', () => {
-  test('显式 ticker 是源侧写法，不拿 id 去纠正它', async () => {
+describe('QuoteTarget 的 ticker 来自请求行', () => {
+  test('显式 ticker 是源侧写法，不按 venue 去纠正它', async () => {
     const seen: string[] = [];
     const facets = new Map<string, QuoteFacet>([
       ['binance', { caps: {}, quote: async (targets) => { seen.push(...targets.map((one) => one.ticker)); return { rows: [], asOf: 1 }; } }],
     ]);
     const service = createQuoteService({ facetOf: (venue) => facets.get(venue), aggregator: aggregator([]), portFor: async () => port });
-    await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT', ticker: 'WRONG' }]);
+    await service.readRows([{ venue: 'binance', ticker: 'WRONG', market: 'linear-usdt' }]);
     expect(seen).toEqual(['WRONG']);
-  });
-
-  test('没有显式 ticker 时从 id 拆一次', async () => {
-    const seen: string[] = [];
-    const facets = new Map<string, QuoteFacet>([
-      ['binance', { caps: {}, quote: async (targets) => { seen.push(...targets.map((one) => one.ticker)); return { rows: [], asOf: 1 }; } }],
-    ]);
-    const service = createQuoteService({ facetOf: (venue) => facets.get(venue), aggregator: aggregator([]), portFor: async () => port });
-    await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT' }]);
-    expect(seen).toEqual(['BTCUSDT']);
   });
 
   test('回包里带上归一后的 venue/ticker，下游不再拆 instrumentId', async () => {
@@ -329,14 +329,14 @@ describe('QuoteTarget 的 ticker 只信 id 尾巴', () => {
       aggregator: aggregator([]),
       portFor: async () => port,
     });
-    const result = await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT' }]);
+    const result = await service.readRows([{ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }]);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.quotes[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT' });
   });
 });
 
-test('兜底用行自己的 ticker，不把 id 的市场段算进去', async () => {
+test('兜底用行自己的结构字段拼对齐串，不重新拆字符串', async () => {
   const read = vi.fn(async () => ({ rows: [], asOf: 1 }));
   const service = createQuoteService({
     facetOf: () => undefined,
@@ -344,7 +344,7 @@ test('兜底用行自己的 ticker，不把 id 的市场段算进去', async () 
     portFor: async () => port,
     now: () => 5,
   });
-  await service.readRows([{ id: 'sse:linear-usdt:BTCUSDT', venue: 'sse', ticker: 'BTCUSDT', market: 'linear-usdt' }]);
+  await service.readRows([{ venue: 'sse', ticker: 'BTCUSDT', market: 'linear-usdt' }]);
   expect(read).toHaveBeenCalledWith(
     [{ instrumentId: 'sse:linear-usdt:BTCUSDT', venue: 'sse', ticker: 'BTCUSDT', market: 'linear-usdt' }],
     expect.any(Object),

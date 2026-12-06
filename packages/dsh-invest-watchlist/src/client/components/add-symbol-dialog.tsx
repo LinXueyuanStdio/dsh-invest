@@ -39,9 +39,8 @@ export interface AddSymbolDialogProps {
   /** 重新读 `/sources`(空态里的重试)。 */
   readonly onReloadSources?: () => Promise<unknown>;
   readonly onAdd: (items: ReadonlyArray<{
-    instrumentId: string;
-    provider?: string;
-    ticker?: string;
+    venue: string;
+    ticker: string;
     market?: string;
     name?: string;
     groupId: string;

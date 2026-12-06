@@ -126,6 +126,11 @@ function integerOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
+/** 非空字符串(trim 后);否则空串。 */
+function nonEmptyText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 /** 字符串数组。 */
 function stringsOf(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.some((one) => typeof one !== 'string')) return undefined;
@@ -135,9 +140,7 @@ function stringsOf(value: unknown): string[] | undefined {
 /**
  * 按 venue 声明的市场键校验条目。返回第一条不合法的说明,全部合法返回 undefined。
  *
- * 只在能查到 venue 且它声明了市场时才判。`provider` 缺失时**不**去拆
- * `instrumentId`（子插件拿不到核心解析器，产物也不该再发明一种拆法）：跳过校
- * 验，由核心在读取文档时按 venue 补齐结构化字段。
+ * 只在能查到 venue 且它声明了市场时才判。
  * @param additions - 待写入的条目。
  * @param marketsOf - venue → 已声明的市场键。
  * @returns 错误说明或 undefined。
@@ -149,12 +152,11 @@ function marketProblemOf(
   for (const addition of additions) {
     const market = addition.market?.trim();
     if (market === undefined || market === '') continue;
-    const venue = addition.provider?.trim().toLowerCase() ?? '';
-    if (venue === '') continue;
+    const venue = addition.venue.trim().toLowerCase();
     const markets = marketsOf(venue);
     if (markets === undefined || markets.length === 0) continue;
     if (!markets.some((key) => key.toLowerCase() === market.toLowerCase())) {
-      return `条目 '${String(addition.instrumentId)}' 的 market '${market}' 不是 ${venue} 的市场键(可用:${markets.join(' / ')})`;
+      return `条目 '${addition.venue}:${addition.ticker}' 的 market '${market}' 不是 ${venue} 的市场键(可用:${markets.join(' / ')})`;
     }
   }
   return undefined;
@@ -199,15 +201,17 @@ export function scopeOfContext(context: ActionRunContext | undefined): Watchlist
 /** 一条 membership 的对外展示(不含价格)。 */
 interface ActionItem {
   readonly id: string;
-  readonly instrumentId: string;
-  readonly provider?: string;
+  readonly venue: string;
+  readonly ticker: string;
   readonly market?: string;
+  /** 市场家族;由核心按 market 投影。 */
+  readonly family?: string;
+  readonly name?: string;
   readonly groupId: string;
   readonly order: number;
   readonly pinned: boolean;
   readonly note?: string;
   readonly tags?: readonly string[];
-  readonly label?: { readonly code: string; readonly name: string; readonly market?: string };
 }
 
 /** 把文档切成模型可读的一页。 */
@@ -230,27 +234,19 @@ function pageOf(
     offset,
     limit,
     groups: document.groups,
-    items: page.map((item: WatchlistItem) => {
-      const label = document.labels?.[String(item.instrumentId)];
-      return {
-        id: item.id,
-        instrumentId: String(item.instrumentId),
-        ...(item.provider === undefined ? {} : { provider: item.provider }),
-        ...(item.market === undefined ? {} : { market: item.market }),
-        groupId: item.groupId,
-        order: item.order,
-        pinned: item.pinned === true,
-        ...(item.note === undefined ? {} : { note: item.note }),
-        ...(item.tags === undefined ? {} : { tags: item.tags }),
-        ...(label === undefined ? {} : {
-          label: {
-            code: label.code,
-            name: label.name,
-            ...(label.market === undefined ? {} : { market: label.market }),
-          },
-        }),
-      };
-    }),
+    items: page.map((item: WatchlistItem) => ({
+      id: item.id,
+      venue: item.venue,
+      ticker: item.ticker,
+      ...(item.market === undefined ? {} : { market: item.market }),
+      ...(item.family === undefined ? {} : { family: item.family }),
+      ...(item.name === undefined ? {} : { name: item.name }),
+      groupId: item.groupId,
+      order: item.order,
+      pinned: item.pinned === true,
+      ...(item.note === undefined ? {} : { note: item.note }),
+      ...(item.tags === undefined ? {} : { tags: item.tags }),
+    })),
   };
 }
 
@@ -274,15 +270,17 @@ function additionsOf(value: unknown): WatchlistAddition[] | undefined {
   for (const entry of value) {
     const record = recordOf(entry);
     if (record === undefined) return undefined;
-    if (typeof record['instrumentId'] !== 'string' || record['instrumentId'] === '') return undefined;
+    if (typeof record['venue'] !== 'string' || record['venue'].trim() === '') return undefined;
+    if (typeof record['ticker'] !== 'string' || record['ticker'].trim() === '') return undefined;
     if (typeof record['groupId'] !== 'string' || record['groupId'] === '') return undefined;
     additions.push({
-      instrumentId: record['instrumentId'] as never,
-      ...(typeof record['provider'] === 'string' && record['provider'].trim() !== ''
-        ? { provider: record['provider'].trim() }
-        : {}),
+      venue: record['venue'].trim(),
+      ticker: record['ticker'].trim(),
       ...(typeof record['market'] === 'string' && record['market'].trim() !== ''
         ? { market: record['market'].trim() }
+        : {}),
+      ...(typeof record['family'] === 'string' && record['family'].trim() !== ''
+        ? { family: record['family'].trim() as never }
         : {}),
       ...(typeof record['name'] === 'string' && record['name'].trim() !== ''
         ? { name: record['name'].trim() }
@@ -355,12 +353,13 @@ export function createWatchlistActions(
           minItems: 1,
           items: {
             type: 'object',
-            required: ['instrumentId', 'groupId'],
+            required: ['venue', 'ticker', 'groupId'],
             properties: {
-              instrumentId: { type: 'string', description: '标的 id,例如 binance:BTCUSDT 或 tencent:600519' },
-              provider: { type: 'string', description: '行情来源 id(目录里选出来时带上,例如 binance)' },
-              market: { type: 'string', description: '规范市场键(目录里选出来时带上,例如 spot / linear-usdt)' },
-              name: { type: 'string', description: '显示名(目录里选出来时带上,写入 labels)' },
+              venue: { type: 'string', description: '行情来源 id,例如 binance / tencent' },
+              ticker: { type: 'string', description: '源侧 ticker,例如 BTC/USDT / 600519' },
+              market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt;单市场 venue 可省' },
+              family: { type: 'string', description: '市场家族,例如 spot / perp / stock;缺省按 market 投影' },
+              name: { type: 'string', description: '显示名,例如 比特币 / 贵州茅台' },
               groupId: { type: 'string', description: '目标分组 id(从 watchlist.list 的分组里选)' },
               note: { type: 'string' },
               tags: { type: 'array', items: { type: 'string' } },
@@ -378,7 +377,7 @@ export function createWatchlistActions(
       if (baseRevision === undefined) throw codedError('bad-args', 'baseRevision 必须是非负整数');
       const additions = additionsOf(input['items']);
       if (additions === undefined || additions.length === 0) {
-        throw codedError('bad-args', 'items 必须是非空数组,每项含 instrumentId 与 groupId');
+        throw codedError('bad-args', 'items 必须是非空数组,每项含 venue、ticker 与 groupId');
       }
       const marketsOf = options.marketsOf;
       if (marketsOf !== undefined) {
@@ -393,14 +392,23 @@ export function createWatchlistActions(
   const remove: InvestAction = {
     name: 'watchlist.remove',
     side: 'host',
-    title: '按 membership id 删;只给 instrumentId 时删它所有 membership',
+    title: '按 membership id 删;给 instrument 时删它所有 membership',
     args: {
       type: 'object',
       required: ['baseRevision'],
       properties: {
         baseRevision: { type: 'integer', minimum: 0 },
         itemIds: { type: 'array', items: { type: 'string' }, description: 'membership id 列表' },
-        instrumentId: { type: 'string', description: '要删掉全部分组记录的标的 id' },
+        instrument: {
+          type: 'object',
+          description: '要删掉全部分组记录的标的',
+          required: ['venue', 'ticker'],
+          properties: {
+            venue: { type: 'string' },
+            ticker: { type: 'string' },
+            market: { type: 'string' },
+          },
+        },
       },
     },
     idempotency: 'mutable',
@@ -411,7 +419,6 @@ export function createWatchlistActions(
       const baseRevision = integerOf(input['baseRevision']);
       if (baseRevision === undefined) throw codedError('bad-args', 'baseRevision 必须是非负整数');
       const itemIds = stringsOf(input['itemIds']);
-      const instrumentId = input['instrumentId'];
       if (itemIds !== undefined && itemIds.length > 0) {
         return commitResult(await service.commit(
           scopeOfContext(context),
@@ -419,14 +426,21 @@ export function createWatchlistActions(
           baseRevision,
         ));
       }
-      if (typeof instrumentId === 'string' && instrumentId !== '') {
+      const instrument = recordOf(input['instrument']);
+      const venue = instrument === undefined ? '' : nonEmptyText(instrument['venue']);
+      const ticker = instrument === undefined ? '' : nonEmptyText(instrument['ticker']);
+      if (venue !== '' && ticker !== '') {
+        const market = instrument === undefined ? '' : nonEmptyText(instrument['market']);
         return commitResult(await service.commit(
           scopeOfContext(context),
-          [{ kind: 'remove-instrument', instrumentId: instrumentId as never }],
+          [{
+            kind: 'remove-instrument',
+            instrument: { venue, ticker, ...(market === '' ? {} : { market }) },
+          }],
           baseRevision,
         ));
       }
-      throw codedError('bad-args', '需要 itemIds(非空)或 instrumentId 之一');
+      throw codedError('bad-args', '需要 itemIds(非空)或 instrument(venue+ticker)之一');
     },
   };
 

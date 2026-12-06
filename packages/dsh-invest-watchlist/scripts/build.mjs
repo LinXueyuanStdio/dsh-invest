@@ -62,10 +62,10 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
   problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包。');
 }
 
-// 核心的浏览器半只 value-import 一个共享面板(dsh-invest/client);其它入口都不该出现。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/(?!client["'])[^"']*)?["']/;
+// 核心只取两处纯入口:共享面板 `dsh-invest/client` 与身份 `dsh-invest/identity`。
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/(?!(?:client|identity)["'])[^"']*)?["']/;
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs], [`lib/${CLIENT_CHUNK_FILE}`, chunkJs]]) {
-  if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许共享面板 \`dsh-invest/client\`。`);
+  if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`dsh-invest/client\` 与 \`dsh-invest/identity\`。`);
 }
 
 // 核心浏览器半被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。

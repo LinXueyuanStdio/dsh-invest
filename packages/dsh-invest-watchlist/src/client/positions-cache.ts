@@ -21,7 +21,7 @@ export interface CachedPositions {
 }
 
 /** 键里带版本:形状变了就换前缀,不让旧值当成新格式读。 */
-const KEY_PREFIX = 'dsh-invest-watchlist:positions:v1:';
+const KEY_PREFIX = 'dsh-invest-watchlist:positions:v2:';
 
 function keyOf(key: string): string {
   return `${KEY_PREFIX}${key}`;
@@ -134,17 +134,18 @@ function scopeOf(value: unknown): InvestAssetPortfolio['scope'] | undefined {
 function positionOf(value: unknown): InvestAssetPortfolio['positions'][number] | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const row = value as Record<string, unknown>;
-  if (typeof row['instrumentId'] !== 'string') return undefined;
+  if (typeof row['venue'] !== 'string' || typeof row['ticker'] !== 'string') return undefined;
   const numeric = ['qty', 'avgPrice', 'markPrice', 'notional', 'unrealizedPnl', 'weight'] as const;
   for (const field of numeric) {
     const fieldValue = row[field];
     if (typeof fieldValue !== 'number' || !Number.isFinite(fieldValue)) return undefined;
   }
-  const venue = row['venue'];
-  if (venue !== undefined && typeof venue !== 'string') return undefined;
+  const market = row['market'];
+  if (market !== undefined && typeof market !== 'string') return undefined;
   return {
-    instrumentId: row['instrumentId'],
-    ...(venue === undefined ? {} : { venue }),
+    venue: row['venue'],
+    ticker: row['ticker'],
+    ...(market === undefined ? {} : { market }),
     qty: row['qty'] as number,
     avgPrice: row['avgPrice'] as number,
     markPrice: row['markPrice'] as number,

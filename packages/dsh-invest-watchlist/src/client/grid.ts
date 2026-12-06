@@ -35,6 +35,7 @@ export interface PayloadColumn {
 }
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { Translate } from './i18n.ts';
+import type { WatchlistRowKey } from './store.ts';
 import {
   displayNameOf,
   quoteKeyOf,
@@ -507,7 +508,7 @@ export function columnMinWidth(id: string): number {
   return isBuiltInColumnId(id) ? (COLUMN_MIN_WIDTHS[columnKind(id)] ?? 0) : 0;
 }
 
-/** 计价货币后缀(展示用;不改变 instrumentId)。 */
+/** 计价货币后缀(展示用;不改变标的身份)。 */
 function quoteCurrencyOf(code: string): string {
   const match = /(USDT|USDC|USD)$/.exec(code.toUpperCase());
   return match?.[1] ?? '';
@@ -621,9 +622,9 @@ function gridColumnOf(
           const full = code !== '' ? code : name;
           const symbol = shortTickerOf(full);
           /*
-           * 有**真名**时名称优先做行标题(A 股的腾讯源只认 ticker,名字只能来自
-           * labels;把 603986 当标题等于每行都没有名字)。没有真名(名字就是代码/
-           * 短代码,例如币圈的 BTCUSDT)时仍是短代码做标题,名称留在 title 里。
+           * 有**真名**时名称优先做行标题(A 股的腾讯源只认 ticker,名字来自条目
+           * 加入时记下的目录名;把 603986 当标题等于每行都没有名字)。没有真名
+           * (名字就是代码/短代码,例如币圈的 BTCUSDT)时仍是短代码做标题。
            *
            * `presentation.fullNames` 是用户开关:关掉就回到「代码做标题」。
            *
@@ -733,7 +734,6 @@ function maxPctMagnitude(rows: readonly GridRow[], quotes: ReadonlyMap<string, W
  * @param quotes - 行情。
  * @param columns - 解析后的列(含显隐)。
  * @param t - 翻译。
- * @param labels - 显示缓存。
  * @param locale - 插件语言(数字区域);缺省按英文区域格式化。
  * @param now - 判断行情新鲜度的时刻;缺省取系统时间。
  * @param venueCounts - 聚合行代表的交易场所数(键是代表行 membership id)。
@@ -746,7 +746,6 @@ export function buildGridPayload(
   quotes: ReadonlyMap<string, WatchlistQuote>,
   columns: readonly ResolvedColumn[],
   t: Translate,
-  labels?: Parameters<typeof displayNameOf>[2],
   locale?: string,
   now: number = Date.now(),
   venueCounts?: ReadonlyMap<string, number>,
@@ -790,7 +789,7 @@ export function buildGridPayload(
     }
     const item = row;
     const quote = quotes.get(quoteKeyOf(item));
-    const display = displayNameOf(item, quote, labels);
+    const display = displayNameOf(item, quote);
     // 一行只判一次新鲜度:名字格的小圆点与 status 列必须是同一个答案。
     const status = quoteStatusOf(quote, now);
     // 聚合行才写场所数(>1 时);平表没有第二个场所可数。
@@ -924,22 +923,29 @@ export function quotesWindowRange(range: VisibleRange, total: number, block = QU
 }
 
 /**
- * 取可见窗口里的 instrumentId(去重)。
+ * 取可见窗口里的结构化报价行(按标的去重)。
  *
- * 分组标题不是标的:跳过它们,否则 store 会为一个不存在的 `undefined` 取行情。
+ * 分组标题不是标的:跳过它们,否则 store 会为一个不存在的行取行情。
  * @param rows - 当前视图的行(可夹分组标题)。
  * @param range - 可见窗口。
- * @returns instrumentId 列表。
+ * @returns 结构化行。
  */
-export function visibleInstrumentIds(
+export function visibleQuoteRows(
   rows: readonly GridRow[],
   range: VisibleRange,
-): readonly string[] {
-  const ids = new Set<string>();
+): readonly WatchlistRowKey[] {
+  const byKey = new Map<string, WatchlistRowKey>();
   for (let index = range.start; index <= range.end && index < rows.length; index += 1) {
     const row = rows[index];
     if (row === undefined || isSectionRow(row)) continue;
-    ids.add(quoteKeyOf(row));
+    const key = quoteKeyOf(row);
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        venue: row.venue,
+        ticker: row.ticker,
+        ...(row.market === undefined ? {} : { market: row.market }),
+      });
+    }
   }
-  return [...ids];
+  return [...byKey.values()];
 }

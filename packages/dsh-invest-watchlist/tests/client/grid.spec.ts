@@ -3,6 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import {
   CANDLE_SPARK_PALETTE,
   COLUMN_MIN_WIDTHS,
@@ -21,7 +22,7 @@ import {
   sparkDataUri,
   sparkPaletteOf,
   strengthBucketOf,
-  visibleInstrumentIds,
+  visibleQuoteRows,
   visibleRange,
   type GridPayload,
   type GridPresentation,
@@ -36,12 +37,16 @@ import type { WatchlistColumnContribution, WatchlistItem, WatchlistQuote } from 
 
 const t = (key: string): string => key;
 
+/** 报价对齐键。 */
+function keyOf(index: number | string): string {
+  return instrumentRefKey({ venue: 'cn', ticker: String(index) });
+}
+
 /** 一行。 */
 function item(index: number, groupId = 'g'): WatchlistItem {
   return {
     id: `i-${index}`,
-    instrumentId: `cn:${index}` as never,
-    provider: 'cn',
+    venue: 'cn',
     ticker: String(index),
     groupId,
     order: index,
@@ -55,7 +60,9 @@ const NOW = 1_700_000_000_000;
 /** 一只行情。 */
 function quote(index: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuote {
   return {
-    instrumentId: `cn:${index}` as never,
+    key: keyOf(index),
+    venue: 'cn',
+    ticker: String(index),
     code: `${index}`,
     name: `股票${index}`,
     price: 10 + index,
@@ -115,13 +122,13 @@ function styleOf(payload: GridPayload, id: string, value: unknown, data: Record<
 
 /** 只用来取 formatter/style 的载荷。 */
 function payloadOf(locale = 'en'): GridPayload {
-  return buildGridPayload([item(0)], new Map(), columns(), t, undefined, locale);
+  return buildGridPayload([item(0)], new Map(), columns(), t, locale);
 }
 
 /** 带一只行情的载荷(价格配色需要真实的 pct)。 */
 function payloadWith(patch: Partial<WatchlistQuote>, locale = 'en'): GridPayload {
   const one = { ...quote(0), ...patch };
-  return buildGridPayload([item(0)], new Map([['cn:0', one]]), columns(), t, undefined, locale);
+  return buildGridPayload([item(0)], new Map([[keyOf(0), one]]), columns(), t, locale);
 }
 
 /** 带呈现选项与一只行情的载荷。 */
@@ -132,10 +139,9 @@ function presented(
 ): GridPayload {
   return buildGridPayload(
     [item(0)],
-    new Map([['cn:0', { ...quote(0), ...patch }]]),
+    new Map([[keyOf(0), { ...quote(0), ...patch }]]),
     columns(),
     t,
-    undefined,
     locale,
     NOW,
     undefined,
@@ -154,7 +160,6 @@ function presentedRows(
     quotes,
     columns(),
     t,
-    undefined,
     'en',
     NOW,
     undefined,
@@ -301,10 +306,9 @@ describe('数值配色', () => {
   it('生产路径:命名空间数据键下价格也上色(不是 `pct`,不是 `__pct`)', () => {
     const payload = buildGridPayload(
       [item(0)],
-      new Map([['cn:0', { ...quote(0), pct: -0.15 }]]),
+      new Map([[keyOf(0), { ...quote(0), pct: -0.15 }]]),
       resolveColumns(builtInColumns(() => t), undefined),
       t,
-      undefined,
       'en',
     );
     const row = rowDataOf(payload);
@@ -361,8 +365,8 @@ describe('呈现选项', () => {
     // 两行 pct 4 / 2:桶 = ceil(4) = 4,第二行正好是一半。
     const rows = [item(0), item(1)];
     const quotes = new Map([
-      ['cn:0', { ...quote(0), pct: 4, chg: 4 }],
-      ['cn:1', { ...quote(1), pct: 2, chg: 2 }],
+      [keyOf(0), { ...quote(0), pct: 4, chg: 4 }],
+      [keyOf(1), { ...quote(1), pct: 2, chg: 2 }],
     ]);
     const payload = presentedRows(rows, quotes, { colorStrength: true });
 
@@ -422,10 +426,9 @@ describe('呈现选项', () => {
     const withoutPct = columns().filter((column) => columnKind(column.contribution.id) !== 'pct');
     const payload = buildGridPayload(
       [item(0)],
-      new Map([['cn:0', { ...quote(0), pct: 4, chg: 2 }]]),
+      new Map([[keyOf(0), { ...quote(0), pct: 4, chg: 2 }]]),
       withoutPct,
       t,
-      undefined,
       'en',
       NOW,
       undefined,
@@ -486,10 +489,9 @@ describe('呈现选项', () => {
     expect(resolved.find((column) => column.contribution.id === id)?.visible).toBe(true);
     const payload = buildGridPayload(
       [item(0)],
-      new Map([['cn:0', { ...quote(0), funding: -0.0123 }]]),
+      new Map([[keyOf(0), { ...quote(0), funding: -0.0123 }]]),
       resolved,
       t,
-      undefined,
       'en',
       NOW,
       undefined,
@@ -633,7 +635,7 @@ describe('注入列与内建列短名撞车', () => {
       sort: { key: 'order', dir: 'asc' },
       columns: injected.map((column, index) => ({ id: column.id, order: index, width: column.width, visible: true })),
     });
-    const payload = buildGridPayload([item(0)], new Map([['cn:0', quote(0)]]), resolved, t);
+    const payload = buildGridPayload([item(0)], new Map([[keyOf(0), quote(0)]]), resolved, t);
     const xPrice = payload.columns.find((column) => column.id === 'x:price');
     expect(xPrice?.width).toBe(50);
     // cell() 的文本,而不是价格格式化后的 "11.00"。
@@ -652,7 +654,7 @@ describe('buildGridPayload', () => {
   it('0/1/1,234/10,000 行列数一致,行数等于输入', () => {
     for (const count of [0, 1, 1234, 10_000]) {
       const items = Array.from({ length: count }, (_, index) => item(index));
-      const quotes = new Map(items.map((one, index) => [String(one.instrumentId), quote(index)]));
+      const quotes = new Map(items.map((one, index) => [keyOf(index), quote(index)]));
       const payload = buildGridPayload(items, quotes, columns(), t);
       expect(payload.columns).toHaveLength(10);
       expect(payload.data['name']).toHaveLength(count);
@@ -662,10 +664,9 @@ describe('buildGridPayload', () => {
   it('数据表里是原始数字(格式化只发生在 formatter)', () => {
     const payload = buildGridPayload(
       [item(0)],
-      new Map([['cn:0', { ...quote(0), amount: 1.5e8 }]]),
+      new Map([[keyOf(0), { ...quote(0), amount: 1.5e8 }]]),
       columns(),
       t,
-      undefined,
       undefined,
       NOW,
     );
@@ -683,10 +684,9 @@ describe('buildGridPayload', () => {
   it('名称单元格带市场与状态(第三、四段)', () => {
     const payload = buildGridPayload(
       [item(0)],
-      new Map([['cn:0', { ...quote(0), market: 'CN' }]]),
+      new Map([[keyOf(0), { ...quote(0), market: 'CN' }]]),
       columns(),
       t,
-      undefined,
       undefined,
       NOW,
     );
@@ -715,10 +715,9 @@ describe('buildGridPayload', () => {
     for (const [patch, expected] of cases) {
       const payload = buildGridPayload(
         [item(0)],
-        new Map([['cn:0', quote(0, patch)]]),
+        new Map([[keyOf(0), quote(0, patch)]]),
         columns(),
         t,
-        undefined,
         undefined,
         NOW,
       );
@@ -759,20 +758,20 @@ describe('buildGridPayload', () => {
   it('聚合行把真实场所数写进名字格的第五段;平表不写', () => {
     const tWithParams = (key: string, params?: Record<string, string | number>): string =>
       (params === undefined ? key : `${key}:${String(params['n'])}`);
-    const quotes = new Map([['cn:0', quote(0)]]);
+    const quotes = new Map([[keyOf(0), quote(0)]]);
     const merged = buildGridPayload(
-      [item(0)], quotes, columns(), tWithParams, undefined, 'en', NOW, new Map([['i-0', 2]]),
+      [item(0)], quotes, columns(), tWithParams, 'en', NOW, new Map([['i-0', 2]]),
     );
     expect(String(merged.data['name']?.[0]).split('\u0000')).toHaveLength(5);
     // 行里不再显示 provider/合并场所数,但数据形状仍保留第五段给其它消费者。
     expect(format(merged, 'name', merged.data['name']?.[0])).not.toContain('rowMode.venues');
-    const flat = buildGridPayload([item(0)], quotes, columns(), tWithParams, undefined, 'en', NOW);
+    const flat = buildGridPayload([item(0)], quotes, columns(), tWithParams, 'en', NOW);
     expect(String(flat.data['name']?.[0]).split('\u0000')).toHaveLength(4);
   });
 
 
   it('spark 用 backgroundImage;非法值退回 none', () => {
-    const payload = buildGridPayload([item(0)], new Map([['cn:0', quote(0)]]), columns(), t);
+    const payload = buildGridPayload([item(0)], new Map([[keyOf(0), quote(0)]]), columns(), t);
     const spark = payload.columns.find((column) => column.id === 'spark');
     expect(spark?.cells?.style?.call({ value: '1,2,3', row: { data: {}, index: 0 }, column: { id: 'spark' } }))
       .toMatchObject({ backgroundRepeat: 'no-repeat' });
@@ -784,8 +783,8 @@ describe('buildGridPayload', () => {
     /** 蜡烛配色的 spark 背景图(data URI 里颜色是 encodeURIComponent 转义过的)。 */
     const sparkImage = (presentation: typeof DEFAULT_GRID_PRESENTATION): string => {
       const payload = buildGridPayload(
-        [item(0)], new Map([['cn:0', quote(0)]]), columns(), t,
-        undefined, 'en', NOW, undefined, presentation,
+        [item(0)], new Map([[keyOf(0), quote(0)]]), columns(), t,
+        'en', NOW, undefined, presentation,
       );
       const spark = payload.columns.find((column) => column.id === 'spark');
       const style = spark?.cells?.style?.call({
@@ -803,8 +802,8 @@ describe('buildGridPayload', () => {
     /** 同上,但按宿主 direction 画。 */
     const sparkImage = (presentation: typeof DEFAULT_GRID_PRESENTATION): string => {
       const payload = buildGridPayload(
-        [item(0)], new Map([['cn:0', quote(0)]]), columns(), t,
-        undefined, 'en', NOW, undefined, presentation,
+        [item(0)], new Map([[keyOf(0), quote(0)]]), columns(), t,
+        'en', NOW, undefined, presentation,
       );
       const spark = payload.columns.find((column) => column.id === 'spark');
       const style = spark?.cells?.style?.call({
@@ -830,16 +829,22 @@ describe('可见窗口', () => {
     expect(DEFAULT_ROW_HEIGHT).toBe(34);
   });
 
-  it('取窗口内的 instrumentId 并去重;越界不抛', () => {
+  it('取窗口内的结构化标的并去重;越界不抛', () => {
     const items = [item(1), item(2), item(2), item(3)];
-    expect(visibleInstrumentIds(items, { start: 0, end: 3 })).toEqual(['cn:1', 'cn:2', 'cn:3']);
-    expect(visibleInstrumentIds(items, { start: 2, end: 99 })).toEqual(['cn:2', 'cn:3']);
-    expect(visibleInstrumentIds([], { start: 0, end: 0 })).toEqual([]);
+    expect(visibleQuoteRows(items, { start: 0, end: 3 })).toEqual([
+      { venue: 'cn', ticker: '1' }, { venue: 'cn', ticker: '2' }, { venue: 'cn', ticker: '3' },
+    ]);
+    expect(visibleQuoteRows(items, { start: 2, end: 99 })).toEqual([
+      { venue: 'cn', ticker: '2' }, { venue: 'cn', ticker: '3' },
+    ]);
+    expect(visibleQuoteRows([], { start: 0, end: 0 })).toEqual([]);
   });
 
   it('可见窗口跳过分组标题行,不为它取行情', () => {
     const rows = [{ section: 'A', count: 1 }, item(1), { section: 'B', count: 1 }, item(2)];
-    expect(visibleInstrumentIds(rows, { start: 0, end: 3 })).toEqual(['cn:1', 'cn:2']);
+    expect(visibleQuoteRows(rows, { start: 0, end: 3 })).toEqual([
+      { venue: 'cn', ticker: '1' }, { venue: 'cn', ticker: '2' },
+    ]);
   });
 
   it('报价窗口按块对齐:块内滚动不换订阅,跨块才扩到相邻块', () => {

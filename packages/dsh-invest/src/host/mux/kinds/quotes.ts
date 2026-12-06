@@ -10,6 +10,7 @@
  * @module dsh-invest/host/mux/kinds/quotes
  */
 
+import { instrumentRefKey, parseInstrumentRef } from '../../../shared/invest/identity.ts';
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../../shared/watchlist.ts';
 import { WATCHLIST_LIMITS } from '../../../shared/watchlist.ts';
 import {
@@ -34,12 +35,7 @@ export const QUOTES_KIND_INFO: KindInfo = {
 
 /** 归一后的 key。 */
 export interface QuotesKey {
-  /**
-   * 可见行（wire 形态）。
-   *
-   * 不在这里拆 `id`：key 是**请求身份**，与上游怎么读无关；`venue`/`ticker`
-   * 的归一由报价服务与订阅各自在入口做一次。
-   */
+  /** 可见行(wire 形态):venue/ticker 必有。 */
   readonly rows: readonly QuoteRowInput[];
   /** 请求字段；新形式含行契约四字段，旧形式是基础六字段。 */
   readonly fields: readonly string[];
@@ -104,61 +100,60 @@ const REFRESH_SEC_MIN = 1;
 const REFRESH_SEC_MAX = 300;
 const DEFAULT_REFRESH_SEC = 5;
 
-/** 旧 `ids` 形式。 */
+/**
+ * 旧 `ids` 形式(画布卡片仍用它)。
+ *
+ * 这是唯一还接受字符串标的的入口:把 `VENUE[:MARKET]:TICKER` 在 wire 边界拆成
+ * 结构字段,后续链路只读结构。自选走 `rows` 形式,不经过这里。
+ */
 function normalizeIds(raw: unknown): QuoteRowInput[] {
   if (!Array.isArray(raw) || raw.length === 0) badArgs('ids 必须是非空数组');
-  const ids: string[] = [];
+  const rows = new Map<string, QuoteRowInput>();
   for (const value of raw) {
     if (typeof value !== 'string' || value.trim() === '') badArgs('ids 只能包含非空字符串');
-    ids.push(value.trim());
+    const parts = parseInstrumentRef(value.trim());
+    if (parts === undefined) badArgs(`ids 里的标的写法不认识:${value.trim()}`);
+    const row: QuoteRowInput = {
+      venue: parts.venue,
+      ticker: parts.ticker,
+      ...(parts.market === undefined ? {} : { market: parts.market }),
+    };
+    rows.set(instrumentRefKey(row), row);
   }
-  const unique = [...new Set(ids)].sort();
-  if (unique.length > WATCHLIST_LIMITS.quoteBatch) {
+  if (rows.size > WATCHLIST_LIMITS.quoteBatch) {
     badArgs(`一次最多查 ${String(WATCHLIST_LIMITS.quoteBatch)} 只标的`);
   }
-  return unique.map((id) => ({ id }));
+  return [...rows.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row);
 }
 
-/** 新 `rows` 形式：按 id 去重，`market` 取首条非空值。 */
+/** 新 `rows` 形式：按结构拼出的对齐键去重。 */
 function normalizeRows(raw: unknown): QuoteRowInput[] {
   if (!Array.isArray(raw) || raw.length === 0) badArgs('rows 必须是非空数组');
-  const byId = new Map<string, QuoteRowInput>();
+  const byKey = new Map<string, QuoteRowInput>();
   for (const value of raw) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) badArgs('rows 只能包含对象');
     const item = value as Record<string, unknown>;
-    const id = item['id'];
-    if (typeof id !== 'string' || id.trim() === '') badArgs('rows[].id 必须是非空字符串');
+    const venue = typeof item['venue'] === 'string' ? item['venue'].trim() : '';
+    const ticker = typeof item['ticker'] === 'string' ? item['ticker'].trim() : '';
+    if (venue === '') badArgs('rows[].venue 必须是非空字符串');
+    if (ticker === '') badArgs('rows[].ticker 必须是非空字符串');
     const rawMarket = item['market'];
     if (rawMarket !== undefined && (typeof rawMarket !== 'string' || rawMarket.trim() === '')) {
       badArgs('rows[].market 必须是非空字符串');
     }
-    const rawTicker = item['ticker'];
-    if (rawTicker !== undefined && (typeof rawTicker !== 'string' || rawTicker.trim() === '')) {
-      badArgs('rows[].ticker 必须是非空字符串');
-    }
-    const rawVenue = item['venue'];
-    if (rawVenue !== undefined && (typeof rawVenue !== 'string' || rawVenue.trim() === '')) {
-      badArgs('rows[].venue 必须是非空字符串');
-    }
-    const key = id.trim();
     const market = rawMarket?.trim();
-    const ticker = rawTicker?.trim();
-    const venue = rawVenue?.trim();
     const row: QuoteRowInput = {
-      id: key,
-      ...(venue === undefined ? {} : { venue }),
-      ...(ticker === undefined ? {} : { ticker }),
+      venue,
+      ticker,
       ...(market === undefined ? {} : { market }),
     };
-    const existing = byId.get(key);
-    if (existing === undefined) byId.set(key, row);
-    else if (existing.market === undefined && market !== undefined) byId.set(key, { ...existing, market });
+    const key = instrumentRefKey(row);
+    if (!byKey.has(key)) byKey.set(key, row);
   }
-  const rows = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
-  if (rows.length > WATCHLIST_LIMITS.quoteBatch) {
+  if (byKey.size > WATCHLIST_LIMITS.quoteBatch) {
     badArgs(`一次最多查 ${String(WATCHLIST_LIMITS.quoteBatch)} 只标的`);
   }
-  return rows;
+  return [...byKey.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row);
 }
 
 /** 请求字段：新形式并上行契约；旧形式固定基础六字段。 */
@@ -224,15 +219,15 @@ export function createQuotesDeltaProjector(): (payload: unknown) => unknown {
     if (!Array.isArray(quotes)) return payload;
     const list = quotes as readonly WatchlistQuote[];
     if (last === undefined) {
-      last = new Map(list.map((quote) => [String(quote.instrumentId), quote]));
+      last = new Map(list.map((quote) => [quote.key, quote]));
       seq = 0;
       return { quotes: list, seq };
     }
     const upsert = list.filter((quote) => {
-      const previous = last?.get(String(quote.instrumentId));
+      const previous = last?.get(quote.key);
       return previous === undefined || !sameQuoteForTable(previous, quote);
     });
-    for (const quote of upsert) last.set(String(quote.instrumentId), quote);
+    for (const quote of upsert) last.set(quote.key, quote);
     const base = seq;
     seq += 1;
     return { delta: { upsert }, base, seq };
@@ -261,7 +256,7 @@ export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
       'quotes',
       workspace ?? '',
       String(intervalMs),
-      key.rows.map((row) => `${row.id}\u0001${row.market ?? ''}`).join(','),
+      key.rows.map((row) => instrumentRefKey(row)).join(','),
       key.fields.join(','),
     ].join('\u0000');
 

@@ -22,6 +22,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Play, RefreshCw } from 'lucide-react';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type { LiveSessionApi, LiveSessionOwner, LiveSessionTakeoverReason } from '../live-session-api.ts';
 import type { AssetInstrumentTarget } from '../types.ts';
 import type { Translate } from '../i18n.ts';
@@ -237,7 +238,7 @@ function usePortfolioMarks(
   visible: boolean,
 ): MarksState {
   const rows = useMemo(() => quoteRowsOf(views), [views]);
-  const signature = useMemo(() => rows.map((row) => row.id).sort().join('\u0000'), [rows]);
+  const signature = useMemo(() => rows.map((row) => instrumentRefKey(row)).sort().join('\u0000'), [rows]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const [state, setState] = useState<MarksState>({ marks: NO_MARKS, asOf: 0, degraded: false });
@@ -247,10 +248,10 @@ function usePortfolioMarks(
     const degrade = (): void => {
       setState((prev) => (prev.degraded ? prev : { ...prev, degraded: true }));
     };
-    const take = (quotes: readonly { readonly instrumentId: string; readonly price: number }[]): void => {
+    const take = (quotes: readonly { readonly key: string; readonly price: number }[]): void => {
       const next = new Map<string, number>();
       for (const quote of quotes) {
-        if (quote.price > 0) next.set(quote.instrumentId, quote.price);
+        if (quote.price > 0) next.set(quote.key, quote.price);
       }
       setState((prev) => {
         const same = sameMarks(prev.marks, next);
@@ -273,19 +274,6 @@ function usePortfolioMarks(
         fields: ['price'],
         refreshSec: MARKS_REFRESH_SEC,
       }, { onQuotes: take, onStatus, onError: degrade });
-    }
-    /*
-     * `subscribeRows` 存在但返回 undefined，是「这次没订上」而不是「不支持」；
-     * 旧核心没有方法时同理。两条都回退到按 id 订阅，别把现价静默丢掉。
-     */
-    if (stop === undefined) {
-      stop = api.subscribe(
-        rowsRef.current.map((row) => row.id),
-        { refreshSec: MARKS_REFRESH_SEC },
-        take,
-        degrade,
-        onStatus,
-      );
     }
     return () => { stop?.(); };
   }, [api, signature, visible]);

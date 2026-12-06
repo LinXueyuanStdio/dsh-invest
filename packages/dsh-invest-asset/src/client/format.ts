@@ -22,22 +22,6 @@ export function instrumentLabelOf(instrument: AssetInstrumentRef): string {
   return `${instrument.venue}:${instrument.ticker}`;
 }
 
-/**
- * 规范标的 id：`venue[:market]:ticker`。
- *
- * 同一 venue 的现货与永续可能共用 ticker，只有标签会把它们合掉；报价行、
- * 下游契约与推送对齐都用这个带市场轴的写法。字段全部来自结构化标的，不反解。
- * @param instrument - 结构化标的。
- * @param fallbackMarket - 账户执行器声明的市场键。
- * @returns 规范 id。
- */
-export function instrumentIdOf(instrument: AssetInstrumentRef, fallbackMarket?: string): string {
-  const market = instrument.market ?? fallbackMarket;
-  return market === undefined || market === ''
-    ? instrumentLabelOf(instrument)
-    : `${instrument.venue}:${market}:${instrument.ticker}`;
-}
-
 /** 缺失指标的占位符(设计稿用破折号,不用 0)。 */
 export const MISSING = '—';
 

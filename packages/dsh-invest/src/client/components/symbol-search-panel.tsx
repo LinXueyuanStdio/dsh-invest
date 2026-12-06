@@ -25,6 +25,7 @@ import {
 } from 'react';
 import { ArrowLeft, ChevronDown, Search, Star } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
 import { MARKET_ORDER, compareSymbolSearchRows, foldSearchText, quoteRankOf, type MarketOrderKey } from '../symbol-search-order.ts';
@@ -78,7 +79,7 @@ const REFRESH_MIN_INTERVAL_MS = 3_000;
  * 报价的前端缓存:面板重开、来回输入、关上再打开都先读它。
  *
  * 一张标的的报价在几十秒内不会变;而 symbol search 的输入每停顿一次就会换一批
- * 可见行,不缓存的话同一个 instrumentId 会被反复打一遍上游。
+ * 可见行,不缓存的话同一只标的会被反复打一遍上游。
  */
 const QUOTE_TTL_MS = 60_000;
 /** 上游没有这条报价时的静默期,免得每次重试都再打一遍。 */
@@ -110,25 +111,25 @@ function searchCacheFor(api: SymbolCatalogPort): Map<string, CachedSearch> {
 const SEARCH_CACHE_MAX = 12;
 
 /**
- * 报价缓存按 instrumentId 存;`WatchlistQuote` 的形状与 `venue:ticker` 身份
- * 与来源无关,所以首页、自选、图表弹窗共用这一份。
+ * 报价缓存按结构拼出的对齐键(`instrumentRefKey`)存;同一个键与来源无关,
+ * 所以首页、自选、图表弹窗共用这一份。
  */
 const QUOTE_CACHE = new Map<string, { readonly at: number; readonly quote: WatchlistQuote }>();
 /** 上游没给这条报价的时点(冷却期内不再请求)。 */
 const QUOTE_MISSED = new Map<string, number>();
 /** 请求失败的时点(冷却比「没有这条」短)。 */
 const QUOTE_FAILED = new Map<string, number>();
-/** 正在请求的 id:并发的面板/行不会把同一条再打一遍。 */
+/** 正在请求的对齐键:并发的面板/行不会把同一条再打一遍。 */
 const QUOTE_INFLIGHT = new Set<string>();
 
 /**
  * 取缓存里还新鲜的报价。
- * @param instrumentId - `venue:ticker`。
+ * @param key - `instrumentRefKey`。
  * @param now - 当前时间(测试可注入)。
  * @returns 过期或没有时 undefined。
  */
-function cachedQuote(instrumentId: string, now = Date.now()): WatchlistQuote | undefined {
-  const hit = QUOTE_CACHE.get(instrumentId);
+function cachedQuote(key: string, now = Date.now()): WatchlistQuote | undefined {
+  const hit = QUOTE_CACHE.get(key);
   if (hit === undefined || now - hit.at > QUOTE_TTL_MS) return undefined;
   return hit.quote;
 }
@@ -147,14 +148,14 @@ function capNames(names: Map<string, number>): void {
 
 /**
  * 记一条报价;顺带把它从「没有 / 失败」名单里放出来,并按写入顺序淘汰最旧的。
- * @param instrumentId - `venue:ticker`。
+ * @param key - `instrumentRefKey`。
  * @param quote - 行情。
  */
-function rememberQuote(instrumentId: string, quote: WatchlistQuote): void {
-  QUOTE_CACHE.delete(instrumentId);
-  QUOTE_CACHE.set(instrumentId, { at: Date.now(), quote });
-  QUOTE_MISSED.delete(instrumentId);
-  QUOTE_FAILED.delete(instrumentId);
+function rememberQuote(key: string, quote: WatchlistQuote): void {
+  QUOTE_CACHE.delete(key);
+  QUOTE_CACHE.set(key, { at: Date.now(), quote });
+  QUOTE_MISSED.delete(key);
+  QUOTE_FAILED.delete(key);
   while (QUOTE_CACHE.size > QUOTE_CACHE_MAX) {
     const oldest = QUOTE_CACHE.keys().next().value;
     if (oldest === undefined) break;
@@ -262,10 +263,9 @@ export interface SymbolSearchGroup {
 export type SymbolManualParse =
   | {
     readonly ok: true;
-    readonly instrumentId: string;
-    /** 解析出的规范源与源侧 ticker;手动输入也能结构化落文档。 */
-    readonly venue?: string;
-    readonly ticker?: string;
+    /** 解析出的规范源与源侧 ticker;手动输入也结构化落文档。 */
+    readonly venue: string;
+    readonly ticker: string;
   }
   | { readonly ok: false; readonly reason: 'sources-unavailable' }
   | { readonly ok: false; readonly reason: 'bad-format' }
@@ -361,11 +361,10 @@ function probabilityOf(entry: SymbolSearchEntry): number | undefined {
   return entry.price > 1 ? entry.price / 100 : entry.price;
 }
 
-/** 添加一条标的(多选模式的提交项)。 */
+/** 添加一条标的(多选模式的提交项):只有结构化字段。 */
 export interface SymbolSearchAddItem {
-  readonly instrumentId: string;
-  readonly provider?: string;
-  readonly ticker?: string;
+  readonly venue: string;
+  readonly ticker: string;
   readonly market?: string;
   /** 目录里的显示名;自选保存它,首屏不必等行情。 */
   readonly name?: string;
@@ -378,9 +377,25 @@ function savedNameOf(entry: SymbolSearchEntry): string | undefined {
   return name === '' || name === entry.ticker ? undefined : name;
 }
 
+/** 目录候选 → 自选写入项。 */
+function addItemOf(entry: SymbolSearchEntry, groupId: string): SymbolSearchAddItem {
+  const name = savedNameOf(entry);
+  return {
+    venue: entry.venue,
+    ticker: entry.ticker,
+    ...(entry.market === undefined || entry.market === '' ? {} : { market: entry.market }),
+    ...(name === undefined ? {} : { name }),
+    groupId,
+  };
+}
+
+/** 目录候选的报价对齐键(与报价回包、自选集合同一份规则)。 */
+function quoteKeyOf(entry: { readonly venue: string; readonly ticker: string; readonly market?: string }): string {
+  return instrumentRefKey(entry);
+}
+
 /** 一条要取报价的标的:宿主按 venue/ticker(+market) 取 K 线与日线。 */
 export interface SymbolQuoteTarget {
-  readonly instrumentId: string;
   readonly venue: string;
   readonly ticker: string;
   readonly market?: string;
@@ -416,11 +431,10 @@ export interface SymbolSearchPanelProps {
   readonly onAdd?: (items: ReadonlyArray<SymbolSearchAddItem>) => Promise<boolean>;
   /** 行内星标可写回的自选分组；缺席时不画分割按钮。 */
   readonly groups?: readonly SymbolSearchGroup[];
-  /** 行内星标/分组下拉的写入入口；`instrumentIds` 可含多选集合。 */
+  /** 行内星标/分组下拉的写入入口；`items` 已带结构化字段。 */
   readonly onAddToGroup?: (
-    instrumentIds: readonly string[],
+    items: readonly SymbolSearchAddItem[],
     groupId: string,
-    entries: readonly SymbolSearchEntry[],
   ) => Promise<boolean>;
   /** 多选模式的添加目标分组;缺席时添加按钮禁用。 */
   readonly groupId?: string;
@@ -736,7 +750,6 @@ function entryFromIndexRow(
  */
 function quoteTargetOf(entry: SymbolSearchEntry): SymbolQuoteTarget {
   return {
-    instrumentId: entry.instrumentId,
     venue: entry.venue,
     ticker: entry.ticker,
     ...(entry.market === undefined || entry.market === '' ? {} : { market: entry.market }),
@@ -1323,7 +1336,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const needle = foldSearchText(query);
     const tabVenueSet = new Set(tabVenues ?? []);
     const list = symbols.filter((symbol) => {
-      if (star && !symbol.entries.some((entry) => watchlistIds.has(entry.instrumentId))) return false;
+      if (star && !symbol.entries.some((entry) => watchlistIds.has(quoteKeyOf(entry)))) return false;
       if (tab !== 'all' && !symbol.entries.some((entry) => tabVenueSet.has(entry.venue))) return false;
       if (needle === '') return true;
       if (foldSearchText(symbol.name ?? '').includes(needle)) return true;
@@ -1504,16 +1517,21 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const primary = primaryOf(symbol);
     if (onAddToGroup === undefined || primary === undefined) return;
     const ids = selected.size > 0 ? [...selected] : [primary.instrumentId];
-    const ok = await onAddToGroup(ids, groupId, entriesOf(ids));
-    if (ok) setSavedIds((current) => new Set([...current, ...ids]));
+    const entries = entriesOf(ids);
+    if (entries.length === 0) return;
+    const ok = await onAddToGroup(entries.map((entry) => addItemOf(entry, groupId)), groupId);
+    if (ok) setSavedIds((current) => new Set([...current, ...entries.map((entry) => entry.instrumentId)]));
     setSaveMenuFor(undefined);
-  }, [primaryOf, props.onAddToGroup, selected]);
+  }, [entriesOf, primaryOf, props.onAddToGroup, selected]);
 
   const rowSaveControl = (symbol: CatalogSymbol, primary: SymbolSearchEntry): ReactElement | null => {
     const groups = props.groups;
     if (groups === undefined || groups.length === 0 || props.onAddToGroup === undefined) return null;
     const ids = selected.size > 0 ? [...selected] : [primary.instrumentId];
-    const saved = ids.every((id) => watchlistIds.has(id) || savedIds.has(id));
+    const saved = ids.every((id) => {
+      const entry = id === primary.instrumentId ? primary : undefined;
+      return savedIds.has(id) || (entry !== undefined && watchlistIds.has(quoteKeyOf(entry)));
+    });
     const menuOpen = saveMenuFor === symbol.base;
     const defaultGroup = groups[0]!;
     return (
@@ -1561,8 +1579,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   };
 
   const quoteOf = useCallback(
-    (instrumentId: string): WatchlistQuote | undefined =>
-      quotes.get(instrumentId) ?? props.quotes?.get(instrumentId) ?? cachedQuote(instrumentId),
+    (key: string): WatchlistQuote | undefined =>
+      quotes.get(key) ?? props.quotes?.get(key) ?? cachedQuote(key),
     [quotes, props.quotes],
   );
 
@@ -1578,18 +1596,18 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const targets = [...pendingQuotes.current.values()];
     pendingQuotes.current.clear();
     if (load === undefined || targets.length === 0) return;
-    for (const target of targets) QUOTE_INFLIGHT.add(target.instrumentId);
+    for (const target of targets) QUOTE_INFLIGHT.add(quoteKeyOf(target));
     void load(targets).then((next) => {
       const now = Date.now();
       for (const target of targets) {
-        const id = target.instrumentId;
-        QUOTE_INFLIGHT.delete(id);
-        const quote = next.get(id);
+        const key = quoteKeyOf(target);
+        QUOTE_INFLIGHT.delete(key);
+        const quote = next.get(key);
         if (quote === undefined) {
-          QUOTE_MISSED.set(id, now);
+          QUOTE_MISSED.set(key, now);
           capNames(QUOTE_MISSED);
         } else {
-          rememberQuote(id, quote);
+          rememberQuote(key, quote);
         }
       }
       if (!alive.current || next.size === 0) return;
@@ -1601,8 +1619,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     }).catch(() => {
       const now = Date.now();
       for (const target of targets) {
-        QUOTE_INFLIGHT.delete(target.instrumentId);
-        QUOTE_FAILED.set(target.instrumentId, now);
+        const key = quoteKeyOf(target);
+        QUOTE_INFLIGHT.delete(key);
+        QUOTE_FAILED.set(key, now);
       }
       capNames(QUOTE_FAILED);
     });
@@ -1619,7 +1638,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (loadQuotesRef.current === undefined) return;
     const now = Date.now();
     for (const target of targets) {
-      const id = target.instrumentId;
+      const id = quoteKeyOf(target);
       if (pendingQuotes.current.has(id) || QUOTE_INFLIGHT.has(id)) continue;
       if (quoteOf(id) !== undefined) continue;
       const missedAt = QUOTE_MISSED.get(id);
@@ -1655,13 +1674,14 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   /** 预测事件行:勾选/取消该 event 的全部 outcome。 */
   const toggleEvent = (symbol: CatalogSymbol): void => {
-    const ids = eventOutcomeRows(symbol.entries).map((entry) => entry.instrumentId);
-    const allSelected = ids.every((id) => selected.has(id) || existingIds.has(id));
+    const entries = eventOutcomeRows(symbol.entries);
+    const allSelected = entries.every((entry) => selected.has(entry.instrumentId)
+      || existingIds.has(quoteKeyOf(entry)));
     setSelected((current) => {
       const next = new Set(current);
-      for (const id of ids) {
-        if (allSelected) next.delete(id);
-        else if (!existingIds.has(id)) next.add(id);
+      for (const entry of entries) {
+        if (allSelected) next.delete(entry.instrumentId);
+        else if (!existingIds.has(quoteKeyOf(entry))) next.add(entry.instrumentId);
       }
       return next;
     });
@@ -1733,17 +1753,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       return;
     }
     if (props.groupId === undefined || onAdd === undefined) return;
-    const ok = await onAdd([...selected].map((instrumentId) => {
+    const items = [...selected].flatMap((instrumentId) => {
       const entry = byId.get(instrumentId);
-      const name = entry === undefined ? undefined : savedNameOf(entry);
-      return {
-        instrumentId,
-        ...(entry === undefined ? {} : { provider: entry.provider, ticker: entry.ticker }),
-        ...(entry?.market === undefined ? {} : { market: entry.market }),
-        ...(name === undefined ? {} : { name }),
-        groupId: props.groupId!,
-      };
-    }));
+      return entry === undefined ? [] : [addItemOf(entry, props.groupId!)];
+    });
+    if (items.length === 0) return;
+    const ok = await onAdd(items);
     if (ok) props.onClose();
   };
 
@@ -1778,8 +1793,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       return;
     }
     const ok = await onAdd([{
-      instrumentId: parsed.instrumentId,
-      provider: parsed.venue,
+      venue: parsed.venue,
       ticker: parsed.ticker,
       groupId: props.groupId,
     }]);
@@ -2023,10 +2037,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 {visible.map((symbol) => {
                   const primary = primaryOf(symbol);
                   if (primary === undefined) return null;
-                  const quote = symbol.eventId === undefined ? quoteOf(primary.instrumentId) : undefined;
+                  const quote = symbol.eventId === undefined ? quoteOf(quoteKeyOf(primary)) : undefined;
                   const checked = symbol.eventId === undefined
                     ? symbol.entries.some((entry) => selected.has(entry.instrumentId))
-                    : eventOutcomeRows(symbol.entries).every((entry) => selected.has(entry.instrumentId) || existingIds.has(entry.instrumentId));
+                    : eventOutcomeRows(symbol.entries).every((entry) => selected.has(entry.instrumentId) || existingIds.has(quoteKeyOf(entry)));
                   const rowCount = symbol.eventId === undefined
                     ? symbol.entries.length
                     : eventOutcomeRows(symbol.entries).length;
@@ -2045,8 +2059,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                       {pick ? null : (
                         <input
                           type="checkbox"
-                          checked={checked || existingIds.has(primary.instrumentId) || selected.has(primary.ticker)}
-                          disabled={existingIds.has(primary.instrumentId)}
+                          checked={checked || existingIds.has(quoteKeyOf(primary)) || selected.has(primary.ticker)}
+                          disabled={existingIds.has(quoteKeyOf(primary))}
                           aria-label={primary.ticker}
                           onClick={(event) => event.stopPropagation()}
                           onChange={() => symbol.eventId === undefined ? toggleSymbol(symbol) : toggleEvent(symbol)}
@@ -2128,7 +2142,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 </div>
                 <div className="dsh-invest-watchlist-add-venues">
                   {venueRows.map((row) => {
-                    const quote = row.eventId === undefined ? quoteOf(row.instrumentId) : undefined;
+                    const quote = row.eventId === undefined ? quoteOf(quoteKeyOf(row)) : undefined;
                     const checked = selected.has(row.instrumentId);
                     const probability = row.eventId === undefined
                       ? undefined
@@ -2154,8 +2168,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         {pick ? null : (
                           <input
                             type="checkbox"
-                            checked={checked || existingIds.has(row.instrumentId)}
-                            disabled={existingIds.has(row.instrumentId)}
+                            checked={checked || existingIds.has(quoteKeyOf(row))}
+                            disabled={existingIds.has(quoteKeyOf(row))}
                             onChange={() => toggle(row.instrumentId)}
                           />
                         )}

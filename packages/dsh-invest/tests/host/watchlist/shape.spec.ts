@@ -1,5 +1,5 @@
 /**
- * `watchlist.json` 解析/迁移/校验。
+ * `watchlist.json` 解析/校验。
  *
  * 这些用例按**失败路径**组织,因为解析器真正的职责不是「读对一份好文件」,而是
  * 「坏文件给出可定位的错误,并且永远不把价格读进来」。
@@ -11,13 +11,12 @@ import {
   clampColumnWidth,
   createEmptyWatchlist,
   defaultWatchlistView,
-  migrateWatchlistV1,
   parseWatchlist,
 } from '../../../src/host/watchlist/shape.ts';
 import { WATCHLIST_LIMITS } from '../../../src/shared/watchlist.ts';
 
-/** 一份最小 v2 文档的原始对象。 */
-function v2(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+/** 一份最小 v3 文档的原始对象。 */
+function docRaw(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   const base = createEmptyWatchlist(1000) as unknown as Record<string, unknown>;
   return { ...base, ...overrides };
 }
@@ -32,15 +31,14 @@ function expectInvalid(raw: unknown, match?: string): void {
 }
 
 describe('空文档', () => {
-  it('默认分组、revision 0、空 labels 与默认 view', () => {
+  it('默认分组、revision 0 与默认 view', () => {
     const doc = createEmptyWatchlist(42);
     expect(doc).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: 0,
       createdAt: 42,
       updatedAt: 42,
       items: [],
-      labels: {},
     });
     expect(doc.groups).toHaveLength(1);
     expect(doc.groups[0]).toMatchObject({ id: DEFAULT_GROUP_ID, parentId: null, color: 'accent' });
@@ -57,17 +55,17 @@ describe('空文档', () => {
   });
 });
 
-describe('v2 正常形状', () => {
+describe('v3 正常形状', () => {
   it('往返并保留未知字段', () => {
-    const parsed = parseWatchlist(v2({ future: { hello: 1 } }));
+    const parsed = parseWatchlist(docRaw({ future: { hello: 1 } }));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect((parsed.doc as unknown as Record<string, unknown>).future).toEqual({ hello: 1 });
-    expect(parsed.doc.schemaVersion).toBe(2);
+    expect(parsed.doc.schemaVersion).toBe(3);
   });
 
   it('分组描述与日浏览计数原样保留(管理页数据)', () => {
-    const parsed = parseWatchlist(v2({
+    const parsed = parseWatchlist(docRaw({
       groups: [{
         id: 'g1', name: '核心', parentId: null, order: 0,
         description: '核心持仓', views: { '2026-11-16': 2, '2026-11-15': 1 },
@@ -83,7 +81,7 @@ describe('v2 正常形状', () => {
   });
 
   it('未知列 id 保留,重复列 id 只保留第一条,宽度夹到 40–600', () => {
-    const parsed = parseWatchlist(v2({
+    const parsed = parseWatchlist(docRaw({
       view: {
         sort: { key: 'pct', dir: 'desc' },
         columns: [
@@ -100,17 +98,14 @@ describe('v2 正常形状', () => {
     expect(parsed.doc.view?.columns[1]?.width).toBe(600);
   });
 
-  it('labels 与 view 都是可选的', () => {
-    const parsed = parseWatchlist(v2({ labels: undefined, view: undefined }));
+  it('view 是可选的', () => {
+    const parsed = parseWatchlist(docRaw({ view: undefined }));
     expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.doc.labels).toBeUndefined();
-      expect(parsed.doc.view).toBeUndefined();
-    }
+    if (parsed.ok) expect(parsed.doc.view).toBeUndefined();
   });
 
   it('动态分组元数据往返并保留 origin', () => {
-    const parsed = parseWatchlist(v2({
+    const parsed = parseWatchlist(docRaw({
       groups: [{
         id: 'g-dyn', name: '成交额前 5', parentId: null, order: 0,
         dynamic: {
@@ -129,7 +124,7 @@ describe('v2 正常形状', () => {
         },
       }],
       items: [{
-        id: 'i1', instrumentId: 'binance:BTCUSDT', groupId: 'g-dyn', order: 0, addedAt: 1, origin: 'dynamic',
+        id: 'i1', venue: 'binance', ticker: 'BTCUSDT', groupId: 'g-dyn', order: 0, addedAt: 1, origin: 'dynamic',
       }],
     }));
     expect(parsed.ok).toBe(true);
@@ -149,7 +144,7 @@ describe('v2 正常形状', () => {
   });
 
   it('动态分组可选字段缺省时不造键', () => {
-    const parsed = parseWatchlist(v2({
+    const parsed = parseWatchlist(docRaw({
       groups: [{
         id: 'g-dyn', name: 'd', parentId: null, order: 0,
         dynamic: { prompt: 'p', provider: 'p', model: 'm', autoRefresh: false, intervalSec: 60 },
@@ -166,7 +161,7 @@ describe('v2 正常形状', () => {
 
   it('动态分组每个坏字段都有定位错误', () => {
     const base = { prompt: 'p', provider: 'p', model: 'm', autoRefresh: false, intervalSec: 3600 };
-    const withDynamic = (dynamic: unknown, parentId: string | null = null): Record<string, unknown> => v2({
+    const withDynamic = (dynamic: unknown, parentId: string | null = null): Record<string, unknown> => docRaw({
       groups: [{ id: 'g', name: 'd', parentId, order: 0, dynamic }],
     });
     expectInvalid(withDynamic('x'), 'dynamic 必须是对象');
@@ -187,7 +182,7 @@ describe('v2 正常形状', () => {
     expectInvalid(withDynamic({ ...base, lastError: 1 }), 'lastError');
     expectInvalid(withDynamic({ ...base, rationale: 1 }), 'rationale');
     expectInvalid(withDynamic(base, 'parent'), '顶层');
-    expectInvalid(v2({
+    expectInvalid(docRaw({
       groups: [
         { id: 'p', name: 'p', parentId: null, order: 0 },
         { id: 'g', name: 'd', parentId: 'p', order: 0, dynamic: base },
@@ -196,20 +191,20 @@ describe('v2 正常形状', () => {
   });
 
   it('origin 只接受 manual/dynamic', () => {
-    expectInvalid(v2({
+    expectInvalid(docRaw({
       groups: [{ id: 'g', name: 'A', parentId: null, order: 0 }],
-      items: [{ id: 'i', instrumentId: 'x:y', groupId: 'g', order: 0, addedAt: 1, origin: 'other' }],
+      items: [{ id: 'i', venue: 'x', ticker: 'y', groupId: 'g', order: 0, addedAt: 1, origin: 'other' }],
     }), 'origin');
   });
 
   it('动态分组必须顶层,且字段非法时拒绝', () => {
-    expectInvalid(v2({
+    expectInvalid(docRaw({
       groups: [{
         id: 'g1', name: 'p', parentId: null, order: 0,
         dynamic: { prompt: '', provider: 'p', model: 'm', autoRefresh: false, intervalSec: 3600 },
       }],
     }), 'prompt 不能为空');
-    expectInvalid(v2({
+    expectInvalid(docRaw({
       groups: [{
         id: 'g1', name: 'p', parentId: null, order: 0,
         dynamic: { prompt: 'x', provider: 'p', model: 'm', autoRefresh: false, intervalSec: 10 },
@@ -218,14 +213,14 @@ describe('v2 正常形状', () => {
   });
 
   it('同一只票可以在两个组(两条 membership)', () => {
-    const parsed = parseWatchlist(v2({
+    const parsed = parseWatchlist(docRaw({
       groups: [
         { id: 'g1', name: 'A', parentId: null, order: 0 },
         { id: 'g2', name: 'B', parentId: null, order: 1 },
       ],
       items: [
-        { id: 'i1', instrumentId: 'cn:600519', groupId: 'g1', order: 0, addedAt: 1, pinned: true, note: 'x', tags: ['a'] },
-        { id: 'i2', instrumentId: 'cn:600519', groupId: 'g2', order: 0, addedAt: 1 },
+        { id: 'i1', venue: 'tencent', ticker: '600519', groupId: 'g1', order: 0, addedAt: 1, pinned: true, note: 'x', tags: ['a'] },
+        { id: 'i2', venue: 'tencent', ticker: '600519', groupId: 'g2', order: 0, addedAt: 1 },
       ],
     }));
     expect(parsed.ok).toBe(true);
@@ -235,12 +230,13 @@ describe('v2 正常形状', () => {
   it('10,000 条能解析', () => {
     const items = Array.from({ length: 10_000 }, (_, index) => ({
       id: `i-${index}`,
-      instrumentId: `cn:${600000 + index}`,
+      venue: 'tencent',
+      ticker: `${600000 + index}`,
       groupId: DEFAULT_GROUP_ID,
       order: index,
       addedAt: 0,
     }));
-    const parsed = parseWatchlist(v2({ items }));
+    const parsed = parseWatchlist(docRaw({ items }));
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.doc.items).toHaveLength(10_000);
   });
@@ -253,62 +249,21 @@ describe('版本', () => {
     if (!parsed.ok) expect(parsed.message).toContain('不覆盖');
   });
 
-  it('不是 1/2 的版本 → invalid', () => {
+  it('旧版本(1/2)与坏版本 → invalid,并说明已废弃', () => {
+    expectInvalid({ schemaVersion: 1 }, '已废弃');
+    expectInvalid({ schemaVersion: 2 }, '已废弃');
     expectInvalid({ schemaVersion: 0 });
     expectInvalid({});
     expectInvalid({ schemaVersion: '2' });
   });
-
-  it('v1 迁移:补 id/addedAt/tags/labels/view', () => {
-    const v1 = {
-      schemaVersion: 1,
-      revision: 3,
-      groups: [{ id: 'g', name: '自选', parentId: null, order: 0 }],
-      items: [
-        { instrumentId: 'cn:600519', groupId: 'g', order: 0, note: '旧备注', pinned: true },
-        { instrumentId: 'cn:000001', groupId: 'g', order: 1 },
-      ],
-      updatedAt: 7,
-    };
-    const parsed = parseWatchlist(v1);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.doc.schemaVersion).toBe(2);
-    expect(parsed.doc.revision).toBe(3);
-    expect(parsed.doc.createdAt).toBe(7);
-    expect(parsed.doc.items[0]).toMatchObject({
-      id: 'm-0',
-      instrumentId: 'cn:600519',
-      groupId: 'g',
-      pinned: true,
-      note: '旧备注',
-      addedAt: 7,
-      tags: [],
-    });
-    expect(parsed.doc.items[1]?.id).toBe('m-1');
-    expect(parsed.doc.labels).toEqual({});
-    expect(parsed.doc.view).toEqual(defaultWatchlistView());
-  });
-
-  it('migrateWatchlistV1 对缺失字段给出可用的默认值', () => {
-    const migrated = migrateWatchlistV1({});
-    expect(migrated).toMatchObject({ schemaVersion: 2, revision: 0, createdAt: 0, updatedAt: 0 });
-    expect(migrated.items).toEqual([]);
-    expect(migrated.labels).toEqual({});
-    // 非对象条目在迁移时折成对象,随后由校验拒绝;这里只证明迁移不抛。
-    expect(() => migrateWatchlistV1({ items: [null] })).not.toThrow();
-  });
 });
 
 describe('价格字段', () => {
-  it('顶层 / item / labels 出现价格都 invalid', () => {
-    expectInvalid(v2({ price: 1 }), '行情字段');
-    expectInvalid(v2({
-      items: [{ id: 'i', instrumentId: 'cn:1', groupId: DEFAULT_GROUP_ID, order: 0, addedAt: 0, pct: 1 }],
+  it('顶层 / item 出现价格都 invalid', () => {
+    expectInvalid(docRaw({ price: 1 }), '行情字段');
+    expectInvalid(docRaw({
+      items: [{ id: 'i', venue: 'cn', ticker: '1', groupId: DEFAULT_GROUP_ID, order: 0, addedAt: 0, pct: 1 }],
     }), 'items[0].pct');
-    expectInvalid(v2({
-      labels: { 'cn:1': { code: '1', name: 'x', price: 1, updatedAt: 0 } },
-    }), 'labels.cn:1.price');
   });
 
   it('顶层不是对象', () => {
@@ -320,29 +275,29 @@ describe('价格字段', () => {
 
 describe('分组校验', () => {
   it('groups/items 必须是数组', () => {
-    expectInvalid(v2({ groups: {} }), 'groups 必须是数组');
-    expectInvalid(v2({ items: null }), 'items 必须是数组');
+    expectInvalid(docRaw({ groups: {} }), 'groups 必须是数组');
+    expectInvalid(docRaw({ items: null }), 'items 必须是数组');
   });
 
   it('结构错误逐条报出', () => {
-    expectInvalid(v2({ groups: [1] }), 'groups[0] 不是对象');
-    expectInvalid(v2({ groups: [{ name: 'x', parentId: null, order: 0 }] }), 'id 必须是非空字符串');
-    expectInvalid(v2({
+    expectInvalid(docRaw({ groups: [1] }), 'groups[0] 不是对象');
+    expectInvalid(docRaw({ groups: [{ name: 'x', parentId: null, order: 0 }] }), 'id 必须是非空字符串');
+    expectInvalid(docRaw({
       groups: [
         { id: 'g', name: 'a', parentId: null, order: 0 },
         { id: 'g', name: 'b', parentId: null, order: 1 },
       ],
     }), "id 'g' 重复");
-    expectInvalid(v2({ groups: [{ id: 'g', order: 0 }] }), 'name 必须是字符串');
-    expectInvalid(v2({ groups: [{ id: 'g', name: 'a', parentId: 1, order: 0 }] }), 'parentId 必须是字符串或 null');
-    expectInvalid(v2({ groups: [{ id: 'g', name: 'a', parentId: null, order: -1 }] }), 'order 必须是非负数');
-    expectInvalid(v2({ groups: [{ id: 'g', name: 'a', parentId: null, order: 0, color: 'pink' }] }), 'color 不在允许集合里');
+    expectInvalid(docRaw({ groups: [{ id: 'g', order: 0 }] }), 'name 必须是字符串');
+    expectInvalid(docRaw({ groups: [{ id: 'g', name: 'a', parentId: 1, order: 0 }] }), 'parentId 必须是字符串或 null');
+    expectInvalid(docRaw({ groups: [{ id: 'g', name: 'a', parentId: null, order: -1 }] }), 'order 必须是非负数');
+    expectInvalid(docRaw({ groups: [{ id: 'g', name: 'a', parentId: null, order: 0, color: 'pink' }] }), 'color 不在允许集合里');
   });
 
   it('父引用必须存在、不能是自己、最多两级', () => {
-    expectInvalid(v2({ groups: [{ id: 'g', name: 'a', parentId: 'nope', order: 0 }] }), '父分组');
-    expectInvalid(v2({ groups: [{ id: 'g', name: 'a', parentId: 'g', order: 0 }] }), '不能以自己为父分组');
-    expectInvalid(v2({
+    expectInvalid(docRaw({ groups: [{ id: 'g', name: 'a', parentId: 'nope', order: 0 }] }), '父分组');
+    expectInvalid(docRaw({ groups: [{ id: 'g', name: 'a', parentId: 'g', order: 0 }] }), '不能以自己为父分组');
+    expectInvalid(docRaw({
       groups: [
         { id: 'a', name: 'a', parentId: null, order: 0 },
         { id: 'b', name: 'b', parentId: 'a', order: 0 },
@@ -355,46 +310,50 @@ describe('分组校验', () => {
     const groups = Array.from({ length: WATCHLIST_LIMITS.groups + 1 }, (_, index) => ({
       id: `g${index}`, name: `g${index}`, parentId: null, order: index,
     }));
-    expectInvalid(v2({ groups }), '安全上限');
+    expectInvalid(docRaw({ groups }), '安全上限');
   });
 });
 
 describe('membership 校验', () => {
-  const base = { id: 'i', instrumentId: 'cn:1', groupId: DEFAULT_GROUP_ID, order: 0, addedAt: 0 };
+  const base = { id: 'i', venue: 'cn', ticker: '1', groupId: DEFAULT_GROUP_ID, order: 0, addedAt: 0 };
 
   it('结构错误逐条报出', () => {
-    expectInvalid(v2({ items: [1] }), 'items[0] 不是对象');
-    expectInvalid(v2({ items: [{ ...base, id: '' }] }), 'id 必须是非空字符串');
-    expectInvalid(v2({ items: [base, { ...base, groupId: DEFAULT_GROUP_ID }] }), "id 'i' 重复");
-    expectInvalid(v2({ items: [{ ...base, instrumentId: ' ' }] }), 'instrumentId 必须是非空字符串');
-    expectInvalid(v2({ items: [{ ...base, groupId: ' ' }] }), 'groupId 必须是非空字符串');
-    expectInvalid(v2({ items: [{ ...base, groupId: 'missing' }] }), 'groupId \'missing\' 不存在');
-    expectInvalid(v2({ items: [{ ...base, order: -1 }] }), 'order 必须是非负数');
-    expectInvalid(v2({ items: [{ ...base, addedAt: 'x' }] }), 'addedAt 必须是时间戳');
-    expectInvalid(v2({ items: [{ ...base, pinned: 'yes' }] }), 'pinned 必须是布尔值');
-    expectInvalid(v2({ items: [{ ...base, note: 1 }] }), 'note 必须是字符串');
-    expectInvalid(v2({ items: [{ ...base, tags: 'x' }] }), 'tags 必须是字符串数组');
-    expectInvalid(v2({ items: [{ ...base, tags: ['ok', 1] }] }), 'tags 必须是字符串数组');
-    expectInvalid(v2({ items: [base, { ...base, id: 'other' }] }), '重复');
-    expectInvalid(v2({ items: [{ ...base, provider: 1 }] }), 'provider 必须是非空字符串');
-    expectInvalid(v2({ items: [{ ...base, market: 1 }] }), 'market 必须是非空字符串');
+    expectInvalid(docRaw({ items: [1] }), 'items[0] 不是对象');
+    expectInvalid(docRaw({ items: [{ ...base, id: '' }] }), 'id 必须是非空字符串');
+    expectInvalid(docRaw({ items: [base, { ...base, groupId: DEFAULT_GROUP_ID }] }), "id 'i' 重复");
+    expectInvalid(docRaw({ items: [{ ...base, venue: ' ' }] }), 'venue 必须是非空字符串');
+    expectInvalid(docRaw({ items: [{ ...base, ticker: ' ' }] }), 'ticker 必须是非空字符串');
+    expectInvalid(docRaw({ items: [{ ...base, groupId: ' ' }] }), 'groupId 必须是非空字符串');
+    expectInvalid(docRaw({ items: [{ ...base, groupId: 'missing' }] }), 'groupId \'missing\' 不存在');
+    expectInvalid(docRaw({ items: [{ ...base, order: -1 }] }), 'order 必须是非负数');
+    expectInvalid(docRaw({ items: [{ ...base, addedAt: 'x' }] }), 'addedAt 必须是时间戳');
+    expectInvalid(docRaw({ items: [{ ...base, pinned: 'yes' }] }), 'pinned 必须是布尔值');
+    expectInvalid(docRaw({ items: [{ ...base, note: 1 }] }), 'note 必须是字符串');
+    expectInvalid(docRaw({ items: [{ ...base, tags: 'x' }] }), 'tags 必须是字符串数组');
+    expectInvalid(docRaw({ items: [{ ...base, tags: ['ok', 1] }] }), 'tags 必须是字符串数组');
+    expectInvalid(docRaw({ items: [base, { ...base, id: 'other' }] }), '重复');
+    expectInvalid(docRaw({ items: [{ ...base, market: 1 }] }), 'market 必须是非空字符串');
+    expectInvalid(docRaw({ items: [{ ...base, name: ' ' }] }), 'name 必须是非空字符串');
+    expectInvalid(docRaw({ items: [{ ...base, family: 'nope' }] }), 'family 必须是已知市场家族');
   });
 
-  it('provider 与 market(加入时记下的来源身份)往返保留', () => {
-    const parsed = parseWatchlist(v2({
+  it('venue/ticker/market/name(加入时记下的结构化身份)往返保留', () => {
+    const parsed = parseWatchlist(docRaw({
       items: [{
         ...base,
-        instrumentId: 'binance:linear-usdt:BTCUSDT',
-        provider: 'binance',
+        venue: 'binance',
+        ticker: 'BTCUSDT',
         market: 'linear-usdt',
+        name: 'BTC/USDT',
       }],
     }));
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(parsed.doc.items[0]).toMatchObject({
-        instrumentId: 'binance:linear-usdt:BTCUSDT',
-        provider: 'binance',
+        venue: 'binance',
+        ticker: 'BTCUSDT',
         market: 'linear-usdt',
+        name: 'BTC/USDT',
       });
     }
   });
@@ -402,12 +361,13 @@ describe('membership 校验', () => {
   it('超过条目上限(50,000)', () => {
     const items = Array.from({ length: WATCHLIST_LIMITS.items + 1 }, (_, index) => ({
       id: `i-${index}`,
-      instrumentId: `cn:${index}`,
+      venue: 'tencent',
+      ticker: `${index}`,
       groupId: DEFAULT_GROUP_ID,
       order: index,
       addedAt: 0,
     }));
-    const parsed = parseWatchlist(v2({ items }));
+    const parsed = parseWatchlist(docRaw({ items }));
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) {
       expect(parsed.code).toBe('invalid');
@@ -416,43 +376,22 @@ describe('membership 校验', () => {
   }, 20_000);
 });
 
-describe('labels 校验', () => {
-  it('结构错误逐条报出', () => {
-    expectInvalid(v2({ labels: [] }), 'labels 必须是对象');
-    expectInvalid(v2({ labels: { 'cn:1': 1 } }), '不是对象');
-    expectInvalid(v2({ labels: { 'cn:1': { name: 'x', updatedAt: 0 } } }), 'code 必须是字符串');
-    expectInvalid(v2({ labels: { 'cn:1': { code: '1', updatedAt: 0 } } }), 'name 必须是字符串');
-    expectInvalid(v2({ labels: { 'cn:1': { code: '1', name: 'x', market: 1, updatedAt: 0 } } }), 'market 必须是字符串');
-    expectInvalid(v2({ labels: { 'cn:1': { code: '1', name: 'x' } } }), 'updatedAt 必须是时间戳');
-  });
-
-  it('有效 labels 规整后保留 market', () => {
-    const parsed = parseWatchlist(v2({
-      labels: { 'cn:1': { code: '000001', name: '平安银行', market: 'SZ', updatedAt: 3 } },
-    }));
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.doc.labels?.['cn:1']).toMatchObject({ code: '000001', market: 'SZ', updatedAt: 3 });
-    }
-  });
-});
-
 describe('view 校验', () => {
   it('结构错误逐条报出', () => {
-    expectInvalid(v2({ view: [] }), 'view 必须是对象');
-    expectInvalid(v2({ view: { sort: 1 } }), 'view.sort 必须是对象');
-    expectInvalid(v2({ view: { sort: { dir: 'asc' } } }), 'view.sort.key 必须是字符串');
-    expectInvalid(v2({ view: { sort: { key: 'x', dir: 'up' } } }), "view.sort.dir 必须是 'asc' 或 'desc'");
-    expectInvalid(v2({ view: { columns: {} } }), 'view.columns 必须是数组');
-    expectInvalid(v2({ view: { columns: [1] } }), '不是对象');
-    expectInvalid(v2({ view: { columns: [{ order: 0, width: 1, visible: true }] } }), 'id 必须是非空字符串');
-    expectInvalid(v2({ view: { columns: [{ id: 'x', order: -1, width: 1, visible: true }] } }), 'order 必须是非负数');
-    expectInvalid(v2({ view: { columns: [{ id: 'x', order: 0, width: '1', visible: true }] } }), 'width 必须是数字');
-    expectInvalid(v2({ view: { columns: [{ id: 'x', order: 0, width: 1, visible: 1 }] } }), 'visible 必须是布尔值');
+    expectInvalid(docRaw({ view: [] }), 'view 必须是对象');
+    expectInvalid(docRaw({ view: { sort: 1 } }), 'view.sort 必须是对象');
+    expectInvalid(docRaw({ view: { sort: { dir: 'asc' } } }), 'view.sort.key 必须是字符串');
+    expectInvalid(docRaw({ view: { sort: { key: 'x', dir: 'up' } } }), "view.sort.dir 必须是 'asc' 或 'desc'");
+    expectInvalid(docRaw({ view: { columns: {} } }), 'view.columns 必须是数组');
+    expectInvalid(docRaw({ view: { columns: [1] } }), '不是对象');
+    expectInvalid(docRaw({ view: { columns: [{ order: 0, width: 1, visible: true }] } }), 'id 必须是非空字符串');
+    expectInvalid(docRaw({ view: { columns: [{ id: 'x', order: -1, width: 1, visible: true }] } }), 'order 必须是非负数');
+    expectInvalid(docRaw({ view: { columns: [{ id: 'x', order: 0, width: '1', visible: true }] } }), 'width 必须是数字');
+    expectInvalid(docRaw({ view: { columns: [{ id: 'x', order: 0, width: 1, visible: 1 }] } }), 'visible 必须是布尔值');
   });
 
   it('没有 sort 时回落默认排序', () => {
-    const parsed = parseWatchlist(v2({ view: { columns: [{ id: 'x', order: 0, width: 100, visible: true }] } }));
+    const parsed = parseWatchlist(docRaw({ view: { columns: [{ id: 'x', order: 0, width: 100, visible: true }] } }));
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.doc.view?.sort).toEqual(defaultWatchlistView().sort);
   });
@@ -460,9 +399,9 @@ describe('view 校验', () => {
 
 describe('顶层标量校验', () => {
   it('revision / createdAt / updatedAt', () => {
-    expectInvalid(v2({ revision: -1 }), 'revision 必须是非负数');
-    expectInvalid(v2({ createdAt: 'x' }), 'createdAt 必须是时间戳');
-    expectInvalid(v2({ updatedAt: null }), 'updatedAt 必须是时间戳');
+    expectInvalid(docRaw({ revision: -1 }), 'revision 必须是非负数');
+    expectInvalid(docRaw({ createdAt: 'x' }), 'createdAt 必须是时间戳');
+    expectInvalid(docRaw({ updatedAt: null }), 'updatedAt 必须是时间戳');
   });
 });
 

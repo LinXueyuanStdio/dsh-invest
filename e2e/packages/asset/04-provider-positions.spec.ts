@@ -31,8 +31,8 @@ const BODY = {
         currency: 'USDT',
       },
       positions: [
-        { instrumentId: 'BTC/USDT:USDT', qty: 0.05, avgPrice: 61_200, markPrice: 65_340, notional: 3_267, unrealizedPnl: 207, weight: 0.2593 },
-        { instrumentId: 'ETH/USDT:USDT', qty: -0.8, avgPrice: 3_100, markPrice: 2_940, notional: -2_352, unrealizedPnl: 128, weight: -0.1867 },
+        { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }, qty: 0.05, avgPrice: 61_200, markPrice: 65_340, notional: 3_267, unrealizedPnl: 207, weight: 0.2593 },
+        { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' }, qty: -0.8, avgPrice: 3_100, markPrice: 2_940, notional: -2_352, unrealizedPnl: 128, weight: -0.1867 },
       ],
       exposure: { net: 915, gross: 5_619 },
       realizedPnl: 96,
@@ -44,7 +44,7 @@ const BODY = {
       label: 'Perp basis',
       asOf: 1_763_800_698_000,
       positions: [
-        { instrumentId: 'SOL/USDT:USDT', qty: 20, avgPrice: 130, markPrice: 138.4, notional: 2_768, unrealizedPnl: 168, weight: 1 },
+        { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'SOL/USDT:USDT' }, qty: 20, avgPrice: 130, markPrice: 138.4, notional: 2_768, unrealizedPnl: 168, weight: 1 },
       ],
       exposure: { net: 2_768, gross: 2_768 },
       realizedPnl: 12,

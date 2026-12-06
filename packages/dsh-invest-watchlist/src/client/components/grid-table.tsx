@@ -27,7 +27,8 @@ import {
   type Rectangle,
   type Theme,
 } from '@glideapps/glide-data-grid';
-import type { WatchlistItem, WatchlistQuote, WatchlistLabel } from 'dsh-invest/client/service';
+import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
+import type { WatchlistRowKey } from '../store.ts';
 import { columnKind, isBuiltInColumnId, isSortableKind, type ResolvedColumn } from '../columns.ts';
 import {
   buildGridPayload,
@@ -37,7 +38,7 @@ import {
   isSectionRow,
   presentationClass,
   quotesWindowRange,
-  visibleInstrumentIds,
+  visibleQuoteRows,
   type GridPresentation,
   type GridRow,
 } from '../grid.ts';
@@ -71,7 +72,6 @@ export interface GridTableProps {
   /** 聚合行代表的交易场所数(键是代表行 membership id)。 */
   readonly venueCounts?: ReadonlyMap<string, number>;
   readonly quotes: ReadonlyMap<string, WatchlistQuote>;
-  readonly labels?: Readonly<Record<string, WatchlistLabel>>;
   readonly columns: readonly ResolvedColumn[];
   readonly selectedId: string | null;
   readonly density: 'compact' | 'comfortable';
@@ -92,7 +92,7 @@ export interface GridTableProps {
    */
   readonly sort?: { readonly key: string; readonly dir: 'asc' | 'desc' };
   onSelect(item: WatchlistItem): void;
-  onVisibleRange(instrumentIds: readonly string[]): void;
+  onVisibleRange(rows: readonly WatchlistRowKey[]): void;
   onContextMenu(item: WatchlistItem, x: number, y: number): void;
   onKeyDown?(event: KeyboardEvent, item: WatchlistItem | undefined): void;
   /** 表头点击排序(参数是列的短名,例如 `pct`)。 */
@@ -290,12 +290,11 @@ export function GridTable(props: GridTableProps): ReactElement {
     props.quotes,
     visible,
     props.t,
-    props.labels,
     props.locale,
     Date.now(),
     props.venueCounts,
     presentation,
-  ), [props.rows, props.quotes, visible, props.t, props.labels, props.locale, props.venueCounts, presentation]);
+  ), [props.rows, props.quotes, visible, props.t, props.locale, props.venueCounts, presentation]);
 
   /**
    * 每行的整行数据:cell 的 formatter/style 要跨列读(price 的涨跌方向读 pct)。
@@ -459,7 +458,7 @@ export function GridTable(props: GridTableProps): ReactElement {
 
   const onVisible = useCallback((range: Rectangle) => {
     setVisibleRange(range);
-    props.onVisibleRange(visibleInstrumentIds(
+    props.onVisibleRange(visibleQuoteRows(
       props.rows,
       quotesWindowRange({ start: range.y, end: range.y + range.height - 1 }, props.rows.length),
     ));

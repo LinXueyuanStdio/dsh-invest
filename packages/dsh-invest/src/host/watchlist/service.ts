@@ -12,17 +12,17 @@
  * @module dsh-invest/host/watchlist/service
  */
 
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import {
   WATCHLIST_HOST_FEATURES,
   WATCHLIST_LIMITS,
   isWatchlistContributionId,
-  watchlistLabelOf,
   type WatchlistAddition,
   type WatchlistCommit,
   type WatchlistDocument,
   type WatchlistHostService,
   type WatchlistItem,
-  type WatchlistLabel,
+  type WatchlistInstrumentRef,
   type WatchlistOp,
   type WatchlistQuote,
   type WatchlistQuoteResult,
@@ -91,9 +91,9 @@ function nextOrder(doc: WatchlistDocument, groupId: string): number {
   return max + 1;
 }
 
-/** `(groupId, instrumentId)` 唯一性探测。 */
-function pairKey(groupId: string, instrumentId: string): string {
-  return `${groupId}\u0000${instrumentId}`;
+/** `(groupId, 标的身份)` 唯一性探测。 */
+function pairKey(groupId: string, instrument: WatchlistInstrumentRef): string {
+  return `${groupId}\u0000${instrumentRefKey(instrument)}`;
 }
 
 /**
@@ -119,32 +119,31 @@ export function applyWatchlistOps(
       }
       case 'add': {
         const groupIds = new Set(next.groups.map((group) => group.id));
-        const pairs = new Set(next.items.map((item) => pairKey(item.groupId, String(item.instrumentId))));
+        const pairs = new Set(next.items.map((item) => pairKey(item.groupId, item)));
         const ids = new Set(next.items.map((item) => item.id));
         const added: WatchlistItem[] = [];
-        const labels: Record<string, WatchlistLabel> = { ...(next.labels ?? {}) };
-        let labelsChanged = false;
         for (const addition of op.items) {
-          const instrumentId = String(addition.instrumentId).trim();
-          if (instrumentId === '') reject('instrumentId 不能为空');
+          const venue = nonEmpty(addition.venue);
+          const ticker = nonEmpty(addition.ticker);
+          if (venue === undefined) reject('venue 不能为空');
+          if (ticker === undefined) reject('ticker 不能为空');
+          const market = nonEmpty(addition.market);
+          const instrument: WatchlistInstrumentRef = { venue, ticker, ...(market === undefined ? {} : { market }) };
           const groupId = addition.groupId;
           if (!groupIds.has(groupId)) reject(`分组 '${groupId}' 不存在`);
-          if (pairs.has(pairKey(groupId, instrumentId))) {
+          if (pairs.has(pairKey(groupId, instrument))) {
             reject(`这只票已经在分组 '${groupId}' 里了`);
           }
-          pairs.add(pairKey(groupId, instrumentId));
+          pairs.add(pairKey(groupId, instrument));
           let id = newId();
           while (ids.has(id)) id = newId();
           ids.add(id);
-          const provider = nonEmpty(addition.provider);
-          const ticker = nonEmpty(addition.ticker);
-          const market = nonEmpty(addition.market);
+          const name = nonEmpty(addition.name);
           const item: WatchlistItem = {
             id,
-            instrumentId,
-            ...(provider === undefined ? {} : { provider }),
-            ...(ticker === undefined ? {} : { ticker }),
-            ...(market === undefined ? {} : { market }),
+            ...instrument,
+            ...(addition.family === undefined ? {} : { family: addition.family }),
+            ...(name === undefined ? {} : { name }),
             groupId,
             order: nextOrder(next, groupId) + added.length,
             addedAt: now,
@@ -153,26 +152,8 @@ export function applyWatchlistOps(
             ...(addition.tags === undefined ? {} : { tags: addition.tags }),
           };
           added.push(item);
-          /*
-           * 名字在写入这一刻就存下来:报价面只给行情字段,行情回来之前首屏能显示的
-           * 只有 labels。名字/代码不全的不写,读取侧照旧按条目兜底。
-           */
-          const label = watchlistLabelOf({
-            ...(ticker === undefined ? {} : { code: ticker }),
-            ...(addition.name === undefined ? {} : { name: addition.name }),
-            ...(provider === undefined ? {} : { provider }),
-            updatedAt: now,
-          });
-          if (label !== undefined) {
-            labels[instrumentId] = label;
-            labelsChanged = true;
-          }
         }
-        next = {
-          ...next,
-          items: [...next.items, ...added],
-          ...(labelsChanged ? { labels } : {}),
-        };
+        next = { ...next, items: [...next.items, ...added] };
         break;
       }
       case 'remove': {
@@ -185,8 +166,8 @@ export function applyWatchlistOps(
         break;
       }
       case 'remove-instrument': {
-        const instrumentId = String(op.instrumentId);
-        next = { ...next, items: next.items.filter((item) => String(item.instrumentId) !== instrumentId) };
+        const key = instrumentRefKey(op.instrument);
+        next = { ...next, items: next.items.filter((item) => instrumentRefKey(item) !== key) };
         break;
       }
       case 'move': {
@@ -202,10 +183,10 @@ export function applyWatchlistOps(
         const occupied = new Set(
           next.items
             .filter((item) => !ids.has(item.id))
-            .map((item) => pairKey(op.groupId, String(item.instrumentId))),
+            .map((item) => pairKey(op.groupId, item)),
         );
         for (const item of moving) {
-          const key = pairKey(op.groupId, String(item.instrumentId));
+          const key = pairKey(op.groupId, item);
           if (occupied.has(key)) reject(`目标分组 '${op.groupId}' 里已经有这只票了`);
           occupied.add(key);
         }
@@ -320,7 +301,6 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
       return commit(scope, [{ kind: 'patch', patch: {
         groups: document.groups,
         items: document.items,
-        ...(document.labels === undefined ? {} : { labels: document.labels }),
         ...(document.view === undefined ? {} : { view: document.view }),
       } }], baseRevision);
     },
@@ -330,8 +310,8 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
     remove(scope, itemIds, baseRevision) {
       return commit(scope, [{ kind: 'remove', itemIds }], baseRevision);
     },
-    removeInstrument(scope, instrumentId, baseRevision) {
-      return commit(scope, [{ kind: 'remove-instrument', instrumentId }], baseRevision);
+    removeInstrument(scope, instrument, baseRevision) {
+      return commit(scope, [{ kind: 'remove-instrument', instrument }], baseRevision);
     },
     move(scope, itemIds, groupId, baseRevision) {
       return commit(scope, [{ kind: 'move', itemIds, groupId }], baseRevision);
@@ -369,13 +349,13 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
       try {
         const result = await options.quoteReader(scope, targets, fields);
         if (!result.ok) return result;
-        const wanted = new Set(targets.map((target) => String(target.instrumentId)));
+        const wanted = new Set(targets.map((target) => instrumentRefKey(target)));
         const byId = new Map<string, WatchlistQuote>();
         for (const quote of result.quotes) {
           if (typeof quote !== 'object' || quote === null) continue;
-          if (typeof quote.instrumentId !== 'string' || !wanted.has(quote.instrumentId)) continue;
+          if (typeof quote.key !== 'string' || !wanted.has(quote.key)) continue;
           if (typeof quote.price !== 'number' || !Number.isFinite(quote.price)) continue;
-          byId.set(quote.instrumentId, quote);
+          byId.set(quote.key, quote);
         }
         return { ok: true, quotes: [...byId.values()] };
       } catch (error) {

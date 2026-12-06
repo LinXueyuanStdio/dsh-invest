@@ -30,27 +30,44 @@ import type {
   WatchlistGroup,
 } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
+import { instrumentRefKey } from 'dsh-invest/identity';
+
+/** 'venue:ticker' / 'venue:market:ticker' → 结构化标的。 */
+function refOf(id: string): { venue: string; market?: string; ticker: string } {
+  const parts = id.split(':');
+  if (parts.length >= 3) return { venue: parts[0]!, market: parts[1]!, ticker: parts.slice(2).join(':') };
+  return { venue: parts[0]!, ticker: parts.slice(1).join(':') };
+}
+
+/** 对齐键。 */
+function keyOf(id: string): string {
+  return instrumentRefKey(refOf(id));
+}
 
 vi.mock('../../src/client/components/grid-table.tsx', async () => {
   const { createElement: h, useEffect } = await import('react');
   return {
     GridTable: (props: {
-      rows: readonly ({ id: string; instrumentId?: string } | { section: string; count: number })[];
+      rows: readonly ({ id: string; venue: string; ticker: string; market?: string } | { section: string; count: number })[];
       venueCounts?: ReadonlyMap<string, number>;
       columns: readonly { contribution: { id: string } }[];
       sort?: { key: string; dir: 'asc' | 'desc' };
       presentation?: Record<string, boolean>;
       emptyText?: string;
       onSelect(item: { id: string }): void;
-      onVisibleRange(ids: readonly string[]): void;
+      onVisibleRange(rows: readonly { venue: string; ticker: string; market?: string }[]): void;
       selectedId: string | null;
       onContextMenu(item: { id: string }, x: number, y: number): void;
       onKeyDown(event: KeyboardEvent, item: { id: string }): void;
       onSort(kind: string): void;
     }) => {
-      const data = props.rows.filter((row): row is { id: string; instrumentId?: string } => 'id' in row);
+      const data = props.rows.filter((row): row is { id: string; venue: string; ticker: string; market?: string } => 'id' in row);
       useEffect(() => {
-        props.onVisibleRange(data.map((one) => String(one.instrumentId ?? one.id)));
+        props.onVisibleRange(data.map((one) => ({
+          venue: one.venue,
+          ticker: one.ticker,
+          ...(one.market === undefined ? {} : { market: one.market }),
+        })));
       }, [props.rows]);
       /** 按下的键交给 surface(和真实 GridTable 一样带一个 item)。 */
       const key = (name: string, patch: KeyboardEventInit = {}) => {
@@ -89,7 +106,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       h('button', {
         type: 'button',
         'data-testid': 'visible',
-        onClick: () => props.onVisibleRange(['cn:0']),
+        onClick: () => props.onVisibleRange([{ venue: 'cn', ticker: '0' }]),
       }, 'visible'),
       h('button', {
         type: 'button',
@@ -168,7 +185,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
 /** 一份两行的文档。 */
 function baseDocument(): WatchlistDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: 1,
     createdAt: 1,
     updatedAt: 1,
@@ -177,8 +194,8 @@ function baseDocument(): WatchlistDocument {
       { id: 'g2', name: '科技', parentId: null, order: 1 },
     ],
     items: [
-      { id: 'i-0', instrumentId: 'cn:0' as never, provider: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 },
-      { id: 'i-1', instrumentId: 'cn:1' as never, provider: 'cn', ticker: '1', groupId: 'g2', order: 0, addedAt: 1 },
+      { id: 'i-0', venue: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'i-1', venue: 'cn', ticker: '1', groupId: 'g2', order: 0, addedAt: 1 },
     ],
   };
 }
@@ -188,12 +205,15 @@ function applyOps(doc: WatchlistDocument, ops: Array<Record<string, unknown>>): 
   let next = doc;
   for (const op of ops) {
     if (op['kind'] === 'add') {
-      const items = op['items'] as Array<{ instrumentId: string; groupId: string }>;
+      const items = op['items'] as Array<{ venue: string; ticker: string; market?: string; name?: string; groupId: string }>;
       next = {
         ...next,
         items: [...next.items, ...items.map((one, index) => ({
           id: `new-${index}`,
-          instrumentId: one.instrumentId as never,
+          venue: one.venue,
+          ticker: one.ticker,
+          ...(one.market === undefined ? {} : { market: one.market }),
+          ...(one.name === undefined ? {} : { name: one.name }),
           groupId: one.groupId,
           order: next.items.length + index,
           addedAt: 1,
@@ -349,8 +369,8 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
       }
       // 报价请求是 POST，标的集合在结构化 targets 里。
       const requestBody = init?.body === undefined ? undefined : JSON.parse(String(init.body));
-      const ids = ((requestBody?.targets ?? []) as Array<{ instrumentId: string }>)
-        .map((target) => target.instrumentId);
+      const ids = ((requestBody?.targets ?? []) as Array<{ venue: string; market?: string; ticker: string }>)
+        .map((target) => [target.venue, target.market, target.ticker].filter((one) => one !== undefined).join(':'));
       // 一批行情默认是「刚刚」的;要观察延迟/过期就按用例把 asOf 往前推。
       const fetchedAt = Date.now();
       return {
@@ -358,8 +378,10 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
         status: 200,
         json: async () => ({
           quotes: ids.map((id) => ({
-            instrumentId: id,
-            code: id.split(':')[1],
+            key: keyOf(id),
+            venue: refOf(id).venue,
+            ticker: refOf(id).ticker,
+            code: refOf(id).ticker,
             name: `名-${id}`,
             price: 10,
             prevClose: 9,
@@ -811,7 +833,7 @@ describe('顶栏', () => {
     makeFetch({
       ...baseDocument(),
       groups: [{ id: 'g1', name: '核心', parentId: null, order: 0 }],
-      items: [{ id: 'i-0', instrumentId: 'cn:0' as never, provider: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-0', venue: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 }],
     });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -1464,7 +1486,7 @@ describe('交互', () => {
     await flush(async () => { await Promise.resolve(); });
     const search = view.query('input[type="search"]');
     expect(search).not.toBeNull();
-    await typeInto(search as Element, 'cn:1');
+    await typeInto(search as Element, '1');
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
     await typeInto(search as Element, '不存在');
     expect(view.text()).toContain(interpolate(DICT_EN['surface.emptySearch'], { q: '不存在' }));
@@ -1501,7 +1523,7 @@ describe('导入 TradingView 列表', () => {
       ...doc,
       items: [...doc.items, {
         id: `i-${instrumentId}`,
-        instrumentId: instrumentId as never,
+        ...refOf(instrumentId),
         groupId,
         order: 9,
         addedAt: 1,
@@ -1570,7 +1592,7 @@ describe('导入 TradingView 列表', () => {
     const puts = fake.calls.filter((call) => call.method === 'PUT' && JSON.stringify(call.body).includes('"kind":"add"'));
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g1' }] }],
+      ops: [{ kind: 'add', items: [{ venue: 'binance', ticker: 'BTCUSDT', groupId: 'g1' }] }],
     });
     expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }));
     view.unmount();
@@ -1588,7 +1610,7 @@ describe('导入 TradingView 列表', () => {
     // 一条 PUT:store.add 是全有或全无,所以已经存在的 id 必须在调用前滤掉。
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:ETH-USD', groupId: 'g1' }] }],
+      ops: [{ kind: 'add', items: [{ venue: 'coinbase', ticker: 'ETH-USD', groupId: 'g1' }] }],
     });
     expect(onNotify).toHaveBeenCalledWith(
       copy('notice.importTradingView', { added: 1, existing: 1, skipped: 2 })
@@ -1624,7 +1646,7 @@ describe('导入 TradingView 列表', () => {
         { id: 'g1a', name: '半导体', parentId: 'g1', order: 0 },
         { id: 'g2', name: '科技', parentId: null, order: 1 },
       ],
-      items: [{ id: 'i-a', instrumentId: 'binance:BTCUSDT' as never, groupId: 'g1a', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-a', venue: 'binance', ticker: 'BTCUSDT', groupId: 'g1a', order: 0, addedAt: 1 }],
     });
     const { view, onNotify } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -1634,7 +1656,7 @@ describe('导入 TradingView 列表', () => {
     // 父分组的表格把子分组的行也画出来,所以子分组里已有的不能再造一条 membership。
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:ETH-USD', groupId: 'g1' }] }],
+      ops: [{ kind: 'add', items: [{ venue: 'coinbase', ticker: 'ETH-USD', groupId: 'g1' }] }],
     });
     expect(onNotify).toHaveBeenCalledWith(
       copy('notice.importTradingView', { added: 1, existing: 1, skipped: 0 }),
@@ -1651,7 +1673,7 @@ describe('导入 TradingView 列表', () => {
     const puts = fake.calls.filter((call) => call.method === 'PUT' && JSON.stringify(call.body).includes('"kind":"add"'));
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g2' }] }],
+      ops: [{ kind: 'add', items: [{ venue: 'binance', ticker: 'BTCUSDT', groupId: 'g2' }] }],
     });
     expect(onNotify).toHaveBeenCalledWith(
       copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }),
@@ -1668,7 +1690,7 @@ describe('导入 TradingView 列表', () => {
     const puts = fake.calls.filter((call) => call.method === 'PUT' && JSON.stringify(call.body).includes('"kind":"add"'));
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g2' }] }],
+      ops: [{ kind: 'add', items: [{ venue: 'binance', ticker: 'BTCUSDT', groupId: 'g2' }] }],
     });
     expect(onNotify).toHaveBeenCalledWith(
       copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }),
@@ -1737,9 +1759,9 @@ describe('导入 TradingView 列表', () => {
       ops: [{
         kind: 'add',
         items: [
-          { instrumentId: 'binance:BTCUSDT', provider: 'binance', groupId: 'g1' },
-          { instrumentId: 'coinbase:ETH-USD', provider: 'coinbase', groupId: 'g1' },
-          { instrumentId: 'fx:EURUSD', provider: 'fx', groupId: 'g1' },
+          { venue: 'binance', ticker: 'BTCUSDT', groupId: 'g1' },
+          { venue: 'coinbase', ticker: 'ETH-USD', groupId: 'g1' },
+          { venue: 'fx', ticker: 'EURUSD', groupId: 'g1' },
         ],
       }],
     });
@@ -1764,14 +1786,14 @@ describe('导入 TradingView 列表', () => {
     await openSettingsTab(view, 'tableSettings.watchlists');
     await click(settingsButton(DICT_EN['tableSettings.importJson']));
     expect(await chooseFile(JSON.stringify({
-      schemaVersion: 2,
+      schemaVersion: 3,
       groups: [{ id: 'g9', name: '导入', parentId: null, order: 0 }],
-      items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g9', order: 0 }],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT', groupId: 'g9', order: 0 }],
     }))).toBe('application/json,.json');
     const puts = fake.calls.filter((call) => call.method === 'PUT');
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
-      document: { items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g9' }] },
+      document: { items: [{ venue: 'binance', ticker: 'BTCUSDT', groupId: 'g9' }] },
     });
     expect(onNotify).toHaveBeenCalledWith(copy('notice.imported', { n: 1 }));
     view.unmount();
@@ -2360,7 +2382,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     const put = fake.calls.find((call) => call.method === 'PUT');
     expect(put?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'tencent:600519', groupId: 'g1' }] }],
+      ops: [{ kind: 'add', items: [{ venue: 'tencent', ticker: '600519', groupId: 'g1' }] }],
     });
     // 弹窗不关:用户可以接着加下一只。
     expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
@@ -2503,7 +2525,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     const put = fake.calls.find((call) => call.method === 'PUT');
     expect(put?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', groupId: 'g1' }] }],
+      ops: [{ kind: 'add', items: [{ venue: 'binance', ticker: 'BTCUSDT', market: 'spot', groupId: 'g1' }] }],
     });
     view.unmount();
   });
@@ -2981,8 +3003,8 @@ describe('批量加入', () => {
       ops: [{
         kind: 'add',
         items: [
-          { instrumentId: 'binance:BTCUSDT', groupId: 'g1' },
-          { instrumentId: 'binance:ETHUSDT', groupId: 'g1' },
+          { venue: 'binance', ticker: 'BTCUSDT', groupId: 'g1' },
+          { venue: 'binance', ticker: 'ETHUSDT', groupId: 'g1' },
         ],
       }],
     });
@@ -3763,7 +3785,7 @@ describe('汇总行', () => {
 /** 跨 venue 的同一代码 + 两个分组:聚合与分组用例的固定文档。 */
 function groupedDocument(): WatchlistDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: 1,
     createdAt: 1,
     updatedAt: 1,
@@ -3772,10 +3794,10 @@ function groupedDocument(): WatchlistDocument {
       { id: 'g2', name: '科技', parentId: null, order: 1 },
     ],
     items: [
-      { id: 'btc-binance', instrumentId: 'binance:BTCUSDT' as never, provider: 'binance', ticker: 'BTCUSDT', groupId: 'g1', order: 0, addedAt: 1 },
-      { id: 'btc-hl', instrumentId: 'hyperliquid:BTC' as never, provider: 'hyperliquid', ticker: 'BTC', groupId: 'g1', order: 1, addedAt: 1 },
-      { id: 'eth', instrumentId: 'binance:ETHUSDT' as never, provider: 'binance', ticker: 'ETHUSDT', groupId: 'g2', order: 0, addedAt: 1 },
-      { id: 'eur', instrumentId: 'fx:EURUSD' as never, provider: 'fx', ticker: 'EURUSD', groupId: 'g2', order: 1, addedAt: 1 },
+      { id: 'btc-binance', venue: 'binance', ticker: 'BTCUSDT', groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'btc-hl', venue: 'hyperliquid', ticker: 'BTC', groupId: 'g1', order: 1, addedAt: 1 },
+      { id: 'eth', venue: 'binance', ticker: 'ETHUSDT', groupId: 'g2', order: 0, addedAt: 1 },
+      { id: 'eur', venue: 'fx', ticker: 'EURUSD', groupId: 'g2', order: 1, addedAt: 1 },
     ],
   };
 }
@@ -4057,7 +4079,7 @@ describe('动态分组', () => {
  */
 function orderingDocument(): WatchlistDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: 7,
     createdAt: 1,
     updatedAt: 1,
@@ -4067,9 +4089,9 @@ function orderingDocument(): WatchlistDocument {
       { id: 'g3', name: '能源', parentId: null, order: 2 },
     ],
     items: [
-      { id: 'i-0', instrumentId: 'cn:0' as never, provider: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 },
-      { id: 'i-1', instrumentId: 'cn:1' as never, provider: 'cn', ticker: '1', groupId: 'g2', order: 0, addedAt: 1 },
-      { id: 'i-2', instrumentId: 'cn:2' as never, provider: 'cn', ticker: '2', groupId: 'g3', order: 0, addedAt: 1 },
+      { id: 'i-0', venue: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'i-1', venue: 'cn', ticker: '1', groupId: 'g2', order: 0, addedAt: 1 },
+      { id: 'i-2', venue: 'cn', ticker: '2', groupId: 'g3', order: 0, addedAt: 1 },
     ],
   };
 }
@@ -4210,7 +4232,7 @@ describe('自选分组:设置面板', () => {
 
     const written = lastPatchBody(fake);
     expect(written).not.toBeUndefined();
-    // 只发 groups:items/labels/view 由服务端保留,另一个窗口同时改的成员关系
+    // 只发 groups:items/view 由服务端保留,另一个窗口同时改的成员关系
     // 不会被这份旧文档盖回去。
     expect(Object.keys(written ?? {})).toEqual(['groups']);
     // 顺序 = 落点顺序,order = 下标。
@@ -4453,8 +4475,8 @@ describe('主从布局:自选 + 标的详情', () => {
     expect(instance.controller.setVisible).not.toHaveBeenCalledWith(true);
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     expect(instance.controller.setTarget).toHaveBeenCalledWith(
-      expect.objectContaining({ instrumentId: 'cn:0' }),
-      expect.arrayContaining([expect.objectContaining({ instrumentId: 'cn:0' })]),
+      expect.objectContaining({ venue: 'cn', ticker: '0' }),
+      expect.arrayContaining([expect.objectContaining({ venue: 'cn', ticker: '0' })]),
     );
     expect(instance.controller.setVisible).toHaveBeenLastCalledWith(true);
     await flush(() => { resize.resize(500); });
@@ -4732,9 +4754,9 @@ describe('自选分组 tablist 与管理', () => {
 
 describe('行情窗口接线', () => {
   it('可见行与可见列交给 subscribeRows', async () => {
-    const calls: Array<{ rows: readonly { id: string }[]; fields: readonly string[] }> = [];
+    const calls: Array<{ rows: readonly { venue: string; ticker: string; market?: string }[]; fields: readonly string[] }> = [];
     const quotes = {
-      subscribeRows: vi.fn((window: { rows: readonly { id: string }[]; fields: readonly string[] }) => {
+      subscribeRows: vi.fn((window: { rows: readonly { venue: string; ticker: string; market?: string }[]; fields: readonly string[] }) => {
         calls.push(window);
         return () => {};
       }),
@@ -4744,7 +4766,7 @@ describe('行情窗口接线', () => {
     await flush(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(calls.length).toBeGreaterThan(0);
     const window = calls.at(-1)!;
-    expect(window.rows.map((row) => row.id)).toEqual(['cn:0', 'cn:1']);
+    expect(window.rows.map((row) => `${row.venue}:${row.ticker}`)).toEqual(['cn:0', 'cn:1']);
     expect(window.fields).toEqual(['amount', 'pct', 'price', 'spark']);
   });
 });
@@ -4787,8 +4809,8 @@ describe('持仓页签', () => {
       scope: { kind: 'account', accountId: 'paper' },
       asOf: 1,
       positions: [
-        { instrumentId: 'binance:spot:BTCUSDT', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
-        { instrumentId: 'eth:spot:ETHUSDT', qty: 2, avgPrice: 3_000, markPrice: 2_800, notional: 5_600, unrealizedPnl: -400, weight: 0.2 },
+        { venue: 'binance', ticker: 'BTCUSDT', market: 'spot', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
+        { venue: 'eth', ticker: 'ETHUSDT', market: 'spot', qty: 2, avgPrice: 3_000, markPrice: 2_800, notional: 5_600, unrealizedPnl: -400, weight: 0.2 },
       ],
     },
     {
@@ -4797,7 +4819,7 @@ describe('持仓页签', () => {
       scope: { kind: 'strategy', strategyId: 'btc' },
       asOf: 1,
       positions: [
-        { instrumentId: 'binance:spot:BTCUSDT', qty: 0.5, avgPrice: 61_000, markPrice: 65_000, notional: 32_500, unrealizedPnl: 2_000, weight: 1 },
+        { venue: 'binance', ticker: 'BTCUSDT', market: 'spot', qty: 0.5, avgPrice: 61_000, markPrice: 65_000, notional: 32_500, unrealizedPnl: 2_000, weight: 1 },
       ],
     },
   ];
@@ -4835,7 +4857,7 @@ describe('持仓页签', () => {
         scope: { kind: 'account', accountId: 'cached' },
         asOf: 1,
         positions: [
-          { instrumentId: 'binance:spot:BTCUSDT', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
+          { venue: 'binance', ticker: 'BTCUSDT', market: 'spot', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
         ],
       },
     ];
@@ -4846,11 +4868,11 @@ describe('持仓页签', () => {
         scope: { kind: 'account', accountId: 'fresh' },
         asOf: 2,
         positions: [
-          { instrumentId: 'binance:spot:ETHUSDT', qty: 2, avgPrice: 3_000, markPrice: 3_100, notional: 6_200, unrealizedPnl: 200, weight: 1 },
+          { venue: 'binance', ticker: 'ETHUSDT', market: 'spot', qty: 2, avgPrice: 3_000, markPrice: 3_100, notional: 6_200, unrealizedPnl: 200, weight: 1 },
         ],
       },
     ];
-    const cacheKey = 'dsh-invest-watchlist:positions:v1:workspace:/work/demo';
+    const cacheKey = 'dsh-invest-watchlist:positions:v2:workspace:/work/demo';
     localStorage.setItem(cacheKey, JSON.stringify({ portfolios: cached, updatedAt: 1_700_000_000_000 }));
     let handlers: { onPortfolios(frame: unknown, meta: unknown): void } | undefined;
     const source = {

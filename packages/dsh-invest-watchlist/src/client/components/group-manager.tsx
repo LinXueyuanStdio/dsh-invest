@@ -158,7 +158,7 @@ function markdownOf(
 ): string {
   const members = groupItemsOf(group.id, groups, items);
   const rows = members.map((item) => {
-    const display = displayNameOf(item, quotes.get(quoteKeyOf(item)), undefined);
+    const display = displayNameOf(item, quotes.get(quoteKeyOf(item)));
     const quote = quotes.get(quoteKeyOf(item));
     return `| ${display.name || display.code} | ${display.code} | ${formatPrice(quote?.price, locale)} | ${formatSigned(quote?.pct, locale, '%')} |`;
   });
@@ -284,7 +284,7 @@ function GroupShareImage(props: GroupShareImageProps): ReactElement {
       ctx.stroke();
       ctx.globalAlpha = 1;
       const quote = quotes.get(quoteKeyOf(item));
-      const display = displayNameOf(item, quote, undefined);
+      const display = displayNameOf(item, quote);
       const name = display.name !== '' ? display.name : display.code;
       ctx.fillStyle = text;
       ctx.font = '600 14px system-ui, sans-serif';
@@ -399,11 +399,11 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
   useEffect(() => {
     const load = loadQuotesRef.current;
     if (load === undefined) return;
-    const ids = [...new Set(items.map((item) => String(item.instrumentId)))];
+    const ids = [...new Set(items.map((item) => quoteKeyOf(item)))];
     if (ids.length === 0) return;
     let alive = true;
     void load(ids).then((list) => {
-      if (alive) setLoaded(new Map(list.map((quote) => [String(quote.instrumentId), quote])));
+      if (alive) setLoaded(new Map(list.map((quote) => [quote.key, quote])));
     }).catch(() => { /* 没有行情就显示 — */ });
     return () => { alive = false; };
   }, [items]);

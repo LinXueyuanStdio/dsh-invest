@@ -3,6 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import {
   compositionOf,
   concentrationOf,
@@ -226,8 +227,8 @@ describe('quoteRowsOf / viewsWithMarks', () => {
     const rows = quoteRowsOf([account, { ...account, id: 'acct:second' }]);
     // 结构化标的的 ticker/venue 直接下发；缺省时不下发空字段。
     expect(rows).toEqual([
-      { id: 'binance:linear-usdt:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
-      { id: 'binance:linear-usdt:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
     ]);
   });
 
@@ -250,8 +251,8 @@ describe('quoteRowsOf / viewsWithMarks', () => {
       }],
     };
     expect(quoteRowsOf([spot, perp])).toEqual([
-      { id: 'binance:spot:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'spot' },
-      { id: 'binance:linear-usdt:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' },
+      { venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
     ]);
   });
 
@@ -267,12 +268,12 @@ describe('quoteRowsOf / viewsWithMarks', () => {
       })),
     };
     expect(quoteRowsOf([withTicker])).toEqual([
-      { id: 'binance:linear-usdt:BTC/USDT:USDT', venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
-      { id: 'binance:linear-usdt:ETH/USDT:USDT', venue: 'binance', ticker: 'ETH/USDT:USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'ETH/USDT:USDT', market: 'linear-usdt' },
     ]);
   });
 
-  it('报价键由 venue + ticker 组成,标记价按同一个键命中', () => {
+  it('报价行不带 id,标记价按 instrumentRefKey 命中', () => {
     const qualified: AssetPortfolio = {
       ...account,
       positions: [{
@@ -286,10 +287,13 @@ describe('quoteRowsOf / viewsWithMarks', () => {
       }],
     };
     expect(quoteRowsOf([qualified])).toEqual([
-      { id: 'binance:linear-usdt:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
     ]);
     // 同一个键必须让标记价命中,否则订阅与重估各用一套键。
-    const marked = viewsWithMarks([qualified], new Map([['binance:linear-usdt:BTC/USDT', 66_000]]));
+    const marked = viewsWithMarks(
+      [qualified],
+      new Map([[instrumentRefKey({ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }), 66_000]]),
+    );
     expect(marked[0]?.positions[0]?.markPrice).toBe(66_000);
   });
 
@@ -307,14 +311,14 @@ describe('quoteRowsOf / viewsWithMarks', () => {
       }],
     };
     expect(quoteRowsOf([perp])).toEqual([
-      { id: 'binance:linear-usdt:BTC/USDT:USDT', venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
     ]);
   });
 
   it('按标记价重估名义价值、盈亏、敞口、权重与权益', () => {
     const views = viewsWithMarks([account], new Map([
-      ['binance:linear-usdt:BTC/USDT', 70_000],
-      ['binance:linear-usdt:ETH/USDT', 3_000],
+      [instrumentRefKey({ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }), 70_000],
+      [instrumentRefKey({ venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT' }), 3_000],
     ]));
     const view = views[0]!;
     // asOf 是核心的重算时刻,不跟着报价走。
@@ -332,7 +336,7 @@ describe('quoteRowsOf / viewsWithMarks', () => {
     const strategy: AssetPortfolio = {
       ...STRATEGY_WIRE,
     };
-    const views = viewsWithMarks([strategy], new Map([['binance:SOL/USDT', 120]]));
+    const views = viewsWithMarks([strategy], new Map([[instrumentRefKey({ venue: 'binance', ticker: 'SOL/USDT' }), 120]]));
     const view = views[0]!;
     expect(view.positions[0]).toMatchObject({ markPrice: 120, notional: 1_200, unrealizedPnl: 200, weight: 1 });
     expect(view.exposure).toEqual({ net: 1_200, gross: 1_200 });
@@ -341,7 +345,7 @@ describe('quoteRowsOf / viewsWithMarks', () => {
 
   it('没有命中的标记价时原样返回同一份视图', () => {
     const input = [account];
-    const views = viewsWithMarks(input, new Map([['binance:linear-usdt:DOGE/USDT', 1]]));
+    const views = viewsWithMarks(input, new Map([[instrumentRefKey({ venue: 'binance', market: 'linear-usdt', ticker: 'DOGE/USDT' }), 1]]));
     expect(views).toBe(input);
     expect(views[0]).toBe(account);
   });

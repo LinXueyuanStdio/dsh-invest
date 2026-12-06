@@ -20,7 +20,7 @@ import {
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
-import { velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentRefKey, instrumentSymbolOf, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import {
   CalendarCheck,
@@ -300,8 +300,10 @@ interface WatchlistSymbol {
   readonly venue: string;
   /** Vela 认的标的键:`VENUE:TICKER`；市场轴不在串里。 */
   readonly symbol: string;
-  /** 带市场轴的 wire id；Vela 的字符串入口需要它把结构带回控制器。 */
+  /** `VENUE[:MARKET]:TICKER`；图表控制器的字符串入口靠它把结构带回去。 */
   readonly id: string;
+  /** 文档条目的对齐键(`instrumentRefKey`),与 `/watchlist/quotes` 回包同规则。 */
+  readonly key: string;
 }
 
 /**
@@ -316,7 +318,7 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const payload = await response.json() as {
     document?: {
-      items?: Array<{ instrumentId?: unknown; provider?: unknown; ticker?: unknown; market?: unknown }>;
+      items?: Array<{ venue?: unknown; ticker?: unknown; market?: unknown }>;
     };
   };
   const items = payload.document?.items;
@@ -324,16 +326,21 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
   const seen = new Set<string>();
   const symbols: WatchlistSymbol[] = [];
   for (const item of items) {
-    const raw = typeof item.instrumentId === 'string' ? item.instrumentId.trim() : '';
-    if (raw === '') continue;
-    // 自选文档必须自带结构字段；缺字段的旧记录直接跳过，不再从 id 拆。
-    const venue = typeof item.provider === 'string' ? item.provider.trim() : '';
+    const venue = typeof item.venue === 'string' ? item.venue.trim() : '';
     const ticker = typeof item.ticker === 'string' ? item.ticker.trim() : '';
     if (venue === '' || ticker === '') continue;
-    const symbol = velaSymbolOf({ venue, ticker });
-    if (seen.has(raw)) continue;
-    seen.add(raw);
-    symbols.push({ ticker, venue, symbol, id: raw });
+    const market = typeof item.market === 'string' && item.market.trim() !== '' ? item.market.trim() : undefined;
+    const ref = { venue, ticker, ...(market === undefined ? {} : { market }) };
+    const key = instrumentRefKey(ref);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    symbols.push({
+      ticker,
+      venue,
+      symbol: velaSymbolOf(ref),
+      id: instrumentSymbolOf(ref),
+      key,
+    });
   }
   return symbols;
 }
@@ -353,46 +360,24 @@ async function readWatchlistGroups(): Promise<readonly { id: string; label: stri
   });
 }
 
-/**
- * 往当前工作区的自选里加一条。读 revision 与第一个分组,用 CAS 的 add op 写入;
- * 失败只回 false,不在这里弹错。
- * @param instrumentId - `venue:ticker`。
- * @returns 是否写入成功。
- */
-/** 自选写入行的结构化投影。 */
+/** 自选写入行:结构化字段 + 可选显示名。 */
 export interface WatchlistTargetInput {
-  readonly instrumentId: string;
-  readonly provider: string;
+  readonly venue: string;
   readonly ticker: string;
   readonly market?: string;
   readonly name?: string;
 }
 
 /**
- * 标的串 → 自选写入行。
- *
- * 外部回调只给字符串（搜索/侧栏），这里是唯一拆一次的地方；写进文档后
- * provider/ticker/market 就是结构字段，读侧不再拆。
- * @param instrumentIds - `VENUE[:MARKET]:TICKER`。
- * @returns 可写入的行；写法不认识时跳过。
+ * 往当前工作区的自选里写一批结构化标的。读 revision 与第一个分组,用 CAS 的
+ * add op 写入;失败只回 false,不在这里弹错。
+ * @param entries - 结构化条目(venue/ticker/market/name)。
+ * @param groupId - 目标分组;缺省取文档里的第一个分组。
+ * @returns 是否写入成功。
  */
-export function watchlistTargetsOf(instrumentIds: readonly string[]): WatchlistTargetInput[] {
-  return instrumentIds.flatMap((instrumentId) => {
-    const parts = instrumentOfVelaSymbol(instrumentId);
-    if (parts === undefined) return [];
-    return [{
-      instrumentId,
-      provider: parts.venue,
-      ticker: parts.ticker,
-      ...(parts.market === undefined ? {} : { market: parts.market }),
-    }];
-  });
-}
-
 async function addWatchlistSymbols(
-  instrumentIds: readonly string[],
+  entries: readonly WatchlistTargetInput[],
   groupId?: string,
-  entries: readonly WatchlistTargetInput[] = [],
 ): Promise<boolean> {
   const headers = withSessionHeader();
   try {
@@ -408,17 +393,14 @@ async function addWatchlistSymbols(
     const fallbackGroupId = payload.document?.groups?.find((group) => typeof group.id === 'string' && group.id !== '')?.id;
     const targetGroupId = groupId ?? fallbackGroupId;
     if (typeof revision !== 'number' || typeof targetGroupId !== 'string') return false;
-    const nameById = new Map(entries.flatMap((entry) =>
-      entry.name === undefined || entry.name === '' ? [] : [[entry.instrumentId, entry.name] as const]));
-    const items = watchlistTargetsOf(instrumentIds).map((target) => {
-      const name = nameById.get(target.instrumentId);
-      return {
-        ...target,
-        ...(name === undefined ? {} : { name }),
-        groupId: targetGroupId,
-      };
-    });
-    if (items.length === 0) return false;
+    if (entries.length === 0) return false;
+    const items = entries.map((entry) => ({
+      venue: entry.venue,
+      ticker: entry.ticker,
+      ...(entry.market === undefined || entry.market === '' ? {} : { market: entry.market }),
+      ...(entry.name === undefined || entry.name.trim() === '' ? {} : { name: entry.name.trim() }),
+      groupId: targetGroupId,
+    }));
     const write = await fetch('/dsh-invest/watchlist', {
       method: 'PUT',
       headers: { ...headers, 'content-type': 'application/json' },
@@ -1360,15 +1342,10 @@ export function installVelaExtensions(): void {
         // 当前场馆的字母序列表,而不是所有源混在一起。
         const venue = api.instrument?.venue ?? '';
         api.openSymbolSearch(venue === '' ? undefined : `${venue}:`, {
-          watchlist: symbols.map((symbol) => symbol.id),
+          watchlist: symbols.map((symbol) => symbol.key),
           groups,
-          onAdd: async (symbol) => {
-            const ok = await addWatchlistSymbols([symbol]);
-            if (ok) await load();
-            return ok;
-          },
-          onAddToGroup: async (symbolsToAdd, groupId, entries) => {
-            const ok = await addWatchlistSymbols(symbolsToAdd, groupId, entries);
+          onAddToGroup: async (items, groupId) => {
+            const ok = await addWatchlistSymbols(items, groupId);
             if (ok) await load();
             return ok;
           },

@@ -1,5 +1,5 @@
 /**
- * 手动输入的一行 → `venue:ticker`。
+ * 手动输入的一行 → venue + ticker。
  *
  * 只认 `/sources` 声明的交易所：`venue:ticker` 里的 venue 段必须先由源的 id 或
  * aliases 认领（大小写不敏感），解析结果是**源的规范 id** 加原样大写的 ticker。
@@ -23,7 +23,6 @@ const TICKER = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 export type ManualParse =
   | {
     readonly ok: true;
-    readonly instrumentId: string;
     /** 规范源 id(解析结果,不是用户输入的原样)。 */
     readonly venue: string;
     /** 源侧 ticker(大写)。 */
@@ -37,7 +36,9 @@ export type ManualParse =
   | { readonly ok: false; readonly reason: 'unknown-venue'; readonly venue: string };
 
 /**
- * 把输入折成 instrumentId。
+ * 把输入折成结构化标的。
+ *
+ * 这是用户输入的边界:只有这里读 `venue:ticker` 的写法,写进文档的是两个字段。
  * @param raw - 用户输入的一行。
  * @param venues - 当前 `/sources` 的 id/aliases；唯一的前缀真源。
  * @returns 解析结论（永不抛错）。
@@ -58,5 +59,5 @@ export function parseManualInstrument(raw: string, venues?: readonly SourceVenue
 
   const resolved = resolveVenue(indexVenues(venues), venue, ticker);
   if (resolved === undefined) return { ok: false, reason: 'unknown-venue', venue };
-  return { ok: true, instrumentId: `${resolved}:${ticker}`, venue: resolved, ticker };
+  return { ok: true, venue: resolved, ticker };
 }

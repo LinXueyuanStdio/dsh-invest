@@ -21,19 +21,19 @@ import type { WatchlistDocument, WatchlistHostService } from 'dsh-invest/client/
 /** 一份文档。 */
 function documentOf(items = 0, revision = 3): WatchlistDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision,
     createdAt: 1,
     updatedAt: 1,
     groups: [{ id: 'g', name: '自选', parentId: null, order: 0 }],
     items: Array.from({ length: items }, (_, index) => ({
       id: `i-${index}`,
-      instrumentId: `cn:${index}` as never,
+      venue: 'cn',
+      ticker: String(index),
       groupId: 'g',
       order: index,
       addedAt: 1,
     })),
-    labels: { 'cn:0': { code: '0', name: '零', updatedAt: 1 } },
   };
 }
 
@@ -88,7 +88,7 @@ describe('watchlist.list', () => {
     expect(page.groups).toHaveLength(1);
   });
 
-  it('limit 上限 500;offset 生效;labels 带上', async () => {
+  it('limit 上限 500;offset 生效', async () => {
     const { service } = fakeService(documentOf(1000));
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
     const page = await action.run({ limit: 9999, offset: 10 }) as {
@@ -99,14 +99,15 @@ describe('watchlist.list', () => {
     expect(page.items[0]?.id).toBe('i-10');
   });
 
-  it('条目带出 provider/market:模型能看见这条记录从哪个源、哪个市场来', async () => {
+  it('条目带出 venue/market/name:模型能看见这条记录从哪个源、哪个市场来', async () => {
     const document: WatchlistDocument = {
       ...documentOf(1),
       items: [{
         id: 'i-btc',
-        instrumentId: 'binance:linear-usdt:BTCUSDT' as never,
-        provider: 'binance',
+        venue: 'binance',
+        ticker: 'BTCUSDT',
         market: 'linear-usdt',
+        name: '比特币',
         groupId: 'g',
         order: 0,
         addedAt: 1,
@@ -115,7 +116,7 @@ describe('watchlist.list', () => {
     const { service } = fakeService(document);
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
     const page = await action.run({}) as { items: Array<Record<string, unknown>> };
-    expect(page.items[0]).toMatchObject({ provider: 'binance', market: 'linear-usdt' });
+    expect(page.items[0]).toMatchObject({ venue: 'binance', market: 'linear-usdt', name: '比特币' });
   });
 
   it('参数不合法抛 bad-args;读取失败是业务拒绝', async () => {
@@ -135,15 +136,15 @@ describe('写动作', () => {
     const { service, commits } = fakeService();
     const action = actionOf(createWatchlistActions(service), 'watchlist.add');
     await expect(action.run({ items: [], baseRevision: 0 })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ items: [{ instrumentId: 'cn:1', groupId: 'g' }] })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(action.run({ items: [{ instrumentId: '', groupId: 'g' }], baseRevision: 0 }))
+    await expect(action.run({ items: [{ ticker: '1', groupId: 'g' }] })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ items: [{ venue: 'cn', ticker: '', groupId: 'g' }], baseRevision: 0 }))
       .rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ items: 'x', baseRevision: 0 })).rejects.toMatchObject({ code: 'bad-args' });
     const result = await action.run({
       baseRevision: 3,
       items: [{
-        instrumentId: 'binance:linear-usdt:BTCUSDT',
-        provider: 'binance',
+        venue: 'binance',
+        ticker: 'BTCUSDT',
         market: 'linear-usdt',
         name: '比特币',
         groupId: 'g',
@@ -156,8 +157,8 @@ describe('写动作', () => {
     expect(commits[0]?.ops[0]).toMatchObject({
       kind: 'add',
       items: [{
-        instrumentId: 'binance:linear-usdt:BTCUSDT',
-        provider: 'binance',
+        venue: 'binance',
+        ticker: 'BTCUSDT',
         market: 'linear-usdt',
         name: '比特币',
         groupId: 'g',
@@ -171,9 +172,9 @@ describe('写动作', () => {
       ok: false, code: 'stale-revision', message: '冲突', revision: 9,
     });
     const action = actionOf(createWatchlistActions(service), 'watchlist.add');
-    await expect(action.run({ baseRevision: 0, items: [{ instrumentId: 'cn:1', groupId: 'g' }] }))
+    await expect(action.run({ baseRevision: 0, items: [{ venue: 'cn', ticker: '1', groupId: 'g' }] }))
       .rejects.toMatchObject({ code: 'stale-revision', revision: 9 });
-    await expect(action.run({ baseRevision: 0, items: [{ instrumentId: 'cn:1', groupId: 'g' }] }))
+    await expect(action.run({ baseRevision: 0, items: [{ venue: 'cn', ticker: '1', groupId: 'g' }] }))
       .rejects.toThrow(/revision 9/);
   });
 
@@ -183,19 +184,19 @@ describe('写动作', () => {
       ok: false, code: 'invalid', message: '同一分组里已有这只标的',
     });
     const action = actionOf(createWatchlistActions(service), 'watchlist.add');
-    await expect(action.run({ baseRevision: 0, items: [{ instrumentId: 'cn:1', groupId: 'g' }] }))
+    await expect(action.run({ baseRevision: 0, items: [{ venue: 'cn', ticker: '1', groupId: 'g' }] }))
       .resolves.toEqual({ ok: false, code: 'invalid', message: '同一分组里已有这只标的' });
   });
 
-  it('remove:itemIds 优先;只有 instrumentId 时删全部;都没有则 bad-args', async () => {
+  it('remove:itemIds 优先;只有 instrument 时删它全部 membership;都没有则 bad-args', async () => {
     const { service, commits } = fakeService();
     const action = actionOf(createWatchlistActions(service), 'watchlist.remove');
     await expect(action.run({ baseRevision: 0 })).rejects.toMatchObject({ code: 'bad-args' });
     await action.run({ baseRevision: 0, itemIds: ['i-0'] });
-    await action.run({ baseRevision: 1, instrumentId: 'cn:1' });
+    await action.run({ baseRevision: 1, instrument: { venue: 'cn', ticker: '1' } });
     expect((commits[0]?.ops[0] as { kind: string }).kind).toBe('remove');
     expect((commits[1]?.ops[0] as { kind: string }).kind).toBe('remove-instrument');
-    await expect(action.run({ baseRevision: 0, itemIds: [], instrumentId: '' }))
+    await expect(action.run({ baseRevision: 0, itemIds: [], instrument: { venue: 'cn', ticker: '' } }))
       .rejects.toMatchObject({ code: 'bad-args' });
   });
 
@@ -307,19 +308,19 @@ describe('watchlist.pin / group.*', () => {
     );
     await expect(action.run({
       baseRevision: 3,
-      items: [{ instrumentId: 'tencent:603986', provider: 'tencent', market: 'TENCENT', groupId: 'g' }],
+      items: [{ venue: 'tencent', ticker: '603986', market: 'TENCENT', groupId: 'g' }],
     })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({
       baseRevision: 3,
-      items: [{ instrumentId: 'tencent:603986', provider: 'tencent', market: 'TENCENT', groupId: 'g' }],
+      items: [{ venue: 'tencent', ticker: '603986', market: 'TENCENT', groupId: 'g' }],
     })).rejects.toThrow(/市场键.*stock/);
     expect(commits).toHaveLength(0);
     // 规范键通过;查不到 venue 的源放行(校验不能变成假失败)。
     await action.run({
       baseRevision: 3,
       items: [
-        { instrumentId: 'tencent:603986', provider: 'tencent', market: 'stock', groupId: 'g' },
-        { instrumentId: 'unknown:1', provider: 'unknown', market: 'whatever', groupId: 'g' },
+        { venue: 'tencent', ticker: '603986', market: 'stock', groupId: 'g' },
+        { venue: 'unknown', ticker: '1', market: 'whatever', groupId: 'g' },
       ],
     });
     expect(commits).toHaveLength(1);

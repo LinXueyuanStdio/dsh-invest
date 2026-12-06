@@ -61,8 +61,8 @@ test.describe('US-20 手机上的自选主表', () => {
     await seedWatchlist(page, {
       groups: [{ id: 'g-touch', name: '触屏', parentId: null, order: 0 }],
       items: [
-        { id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-touch', order: 0, addedAt: 1 },
-        { id: 'i-eth', instrumentId: 'binance:ETHUSDT', groupId: 'g-touch', order: 1, addedAt: 1 },
+        { id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-touch', order: 0, addedAt: 1 },
+        { id: 'i-eth', venue: 'binance', ticker: 'ETHUSDT', family: 'spot', groupId: 'g-touch', order: 1, addedAt: 1 },
       ],
     });
     await openWatchlist(page);
@@ -146,7 +146,7 @@ test.describe('US-20 桌面回归', () => {
     await openChart(page);
     await seedWatchlist(page, {
       groups: [{ id: 'g-touch', name: '触屏', parentId: null, order: 0 }],
-      items: [{ id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-touch', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-touch', order: 0, addedAt: 1 }],
     });
     await openWatchlist(page);
     await expect.poll(() => dataRowCount(page), { timeout: 20_000 }).toBe(1);

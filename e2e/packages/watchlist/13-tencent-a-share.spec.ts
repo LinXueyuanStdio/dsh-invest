@@ -15,17 +15,26 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { clickRowIndex, openWatchlist, resetWatchlist, rowOf, surface, watchlistDocument } from '../../support/watchlist.ts';
+import { clickRowIndex, openWatchlist, quoteKeyOf, resetWatchlist, rowOf, surface, watchlistDocument } from '../../support/watchlist.ts';
 
 test.describe('US-13 腾讯 A 股数据源', () => {
   test.beforeEach(async ({ page }) => {
     // 腾讯的实时报价是网络依赖；这条故事验的是「插件装上了、界面接住了」，
     // 报价这一跳用固定帧，图表仍走真实 provider。
     await page.route('**/watchlist/quotes*', async (route) => {
-      const url = new URL(route.request().url());
-      const ids = (url.searchParams.get('ids') ?? '').split(',').map((id) => decodeURIComponent(id)).filter(Boolean);
-      const quotes = (ids.length === 0 ? ['tencent:600519'] : ids).map((instrumentId) => ({
-        instrumentId,
+      // 新面是 POST { targets: [{ venue, ticker, market? }] };回包按 key 对齐。
+      const body = route.request().postDataJSON() as
+        | { targets?: Array<{ venue?: string; ticker?: string; market?: string }> }
+        | null;
+      const targets = (body?.targets ?? []).flatMap((target) => {
+        const venue = target.venue?.trim() ?? '';
+        const ticker = target.ticker?.trim() ?? '';
+        return venue === '' || ticker === '' ? [] : [{ venue, ticker, market: target.market }];
+      });
+      const quotes = (targets.length === 0 ? [{ venue: 'tencent', ticker: '600519' }] : targets).map(({ venue, ticker, market }) => ({
+        key: quoteKeyOf(venue, ticker, market),
+        venue,
+        ticker,
         code: '600519',
         name: '贵州茅台',
         market: 'TENCENT',
@@ -88,7 +97,8 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     const restoredPanel = surface(page);
     // 刷新后读屏表可能还没建出来；持久化以文档为准，价格由点开详情验证。
     const document = await watchlistDocument(page);
-    expect(JSON.stringify(document['items'])).toContain('tencent:600519');
+    const items = (document['items'] ?? []) as ReadonlyArray<{ venue?: string; ticker?: string }>;
+    expect(items.some((item) => item.venue === 'tencent' && item.ticker === '600519')).toBe(true);
     await expect(restoredPanel).not.toContainText(/No watchlist\.json|empty one was created/);
     await expect(restoredPanel).toContainText('TENCENT');
     await page.waitForTimeout(800);

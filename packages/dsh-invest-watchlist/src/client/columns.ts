@@ -182,7 +182,7 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
       width: 152,
       align: 'left',
       category: 'symbol',
-      cell: ({ item, quote }) => displayNameOf(item, quote, undefined).name,
+      cell: ({ item, quote }) => displayNameOf(item, quote).name,
     },
     // 价格列合并了涨幅:订阅必须同时请求 pct,否则价格格读不到涨跌幅。
     cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92, 'right', ['price', 'pct'], undefined, 'column.quote'),

@@ -1,5 +1,5 @@
 /**
- * CCXT 源进入自选:API 播种 `gate:BTC/USDT` → 自选表 → 点行 → 图表 `GATE`。
+ * CCXT 源进入自选:API 播种 `ccxt.gate:BTC/USDT` → 自选表 → 点行 → 图表 `GATE`。
  *
  * 自选候选器目前只内置 Binance/Coinbase/Hyperliquid,所以用 API 播种来覆盖
  * 「长尾 venue 在自选里也能绑定/打开」这条路径;点击与渲染仍然是真实页面。
@@ -26,7 +26,8 @@ test.describe('CCXT 自选', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           baseRevision: read.document?.revision ?? 0,
-          ops: [{ kind: 'add', items: [{ instrumentId: 'gate:BTC/USDT', groupId }] }],
+          // ccxt 的 venue id 带命名空间：上游 gate 注册成 `ccxt.gate`。
+          ops: [{ kind: 'add', items: [{ venue: 'ccxt.gate', ticker: 'BTC/USDT', family: 'spot', groupId }] }],
         }),
       });
       return { status: response.status, text: await response.text() };

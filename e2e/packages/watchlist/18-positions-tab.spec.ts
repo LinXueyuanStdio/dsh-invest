@@ -22,8 +22,8 @@ const FRAME = {
       cash: 4_000,
       equity: 10_000,
       positions: [
-        { instrumentId: 'binance:spot:BTCUSDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.65 },
-        { instrumentId: 'binance:spot:ETHUSDT', qty: 1, avgPrice: 3_000, markPrice: 3_100, notional: 3_100, unrealizedPnl: 100, weight: 0.31 },
+        { instrument: { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' }, qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.65 },
+        { instrument: { venue: 'binance', market: 'spot', ticker: 'ETHUSDT' }, qty: 1, avgPrice: 3_000, markPrice: 3_100, notional: 3_100, unrealizedPnl: 100, weight: 0.31 },
       ],
       exposure: { net: 9_600, gross: 9_600 },
       realizedPnl: 0,
@@ -35,7 +35,7 @@ const FRAME = {
       label: 'BTC Momentum',
       asOf: 1_763_800_698_000,
       positions: [
-        { instrumentId: 'binance:spot:BTCUSDT', qty: 0.5, avgPrice: 61_000, markPrice: 65_000, notional: 32_500, unrealizedPnl: 2_000, weight: 1 },
+        { instrument: { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' }, qty: 0.5, avgPrice: 61_000, markPrice: 65_000, notional: 32_500, unrealizedPnl: 2_000, weight: 1 },
       ],
       exposure: { net: 32_500, gross: 32_500 },
       realizedPnl: 0,
@@ -61,8 +61,8 @@ test.describe('US-18 自选持仓页签', () => {
         { id: 'g-trend', name: '趋势', parentId: null, order: 1 },
       ],
       items: [
-        { id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-core', order: 0, addedAt: 1 },
-        { id: 'i-eth', instrumentId: 'binance:ETHUSDT', groupId: 'g-trend', order: 0, addedAt: 1 },
+        { id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 },
+        { id: 'i-eth', venue: 'binance', ticker: 'ETHUSDT', family: 'spot', groupId: 'g-trend', order: 0, addedAt: 1 },
       ],
     });
     const panel = await openWatchlist(page);
@@ -97,7 +97,7 @@ test.describe('US-18 自选持仓页签', () => {
           ...FRAME.portfolios[0]!,
           positions: [
             ...FRAME.portfolios[0]!.positions,
-            { instrumentId: 'binance:spot:SOLUSDT', qty: 5, avgPrice: 150, markPrice: 160, notional: 800, unrealizedPnl: 50, weight: 0.08 },
+            { instrument: { venue: 'binance', market: 'spot', ticker: 'SOLUSDT' }, qty: 5, avgPrice: 150, markPrice: 160, notional: 800, unrealizedPnl: 50, weight: 0.08 },
           ],
         },
         FRAME.portfolios[1]!,

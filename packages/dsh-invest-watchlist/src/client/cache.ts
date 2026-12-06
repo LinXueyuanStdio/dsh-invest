@@ -24,13 +24,13 @@ export interface StorageLike {
 }
 
 /** 文档的持久化键前缀;`key` 里带工作区路径。 */
-const DOCUMENT_KEY_PREFIX = 'dsh-invest:watchlist:doc:v1:';
+const DOCUMENT_KEY_PREFIX = 'dsh-invest:watchlist:doc:v2:';
 
 /** 字段目录是全局的(所有工作区同一份)。 */
 const FIELDS_STORAGE_KEY = 'dsh-invest:watchlist:fields:v1';
 
 /** 行情单元格的持久化键前缀；`key` 里带工作区路径。 */
-const QUOTES_KEY_PREFIX = 'dsh-invest:watchlist:quotes:v1:';
+const QUOTES_KEY_PREFIX = 'dsh-invest:watchlist:quotes:v2:';
 
 /** 最多持久化多少行行情，避免 10,000 行撑爆 localStorage。 */
 const QUOTES_PERSIST_LIMIT = 2_000;
@@ -173,8 +173,8 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
       const quotes: WatchlistQuote[] = [];
       for (const entry of parsed.quotes) {
         if (typeof entry !== 'object' || entry === null) return undefined;
-        const id = (entry as Record<string, unknown>)['instrumentId'];
-        if (typeof id !== 'string' || id === '') return undefined;
+        const quoteKey = (entry as Record<string, unknown>)['key'];
+        if (typeof quoteKey !== 'string' || quoteKey === '') return undefined;
         quotes.push(entry as CachedQuotesFrame['quotes'][number]);
       }
       if (now() - parsed.at > quotesTtlMs) {
