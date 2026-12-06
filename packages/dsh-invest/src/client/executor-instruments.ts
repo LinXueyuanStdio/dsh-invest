@@ -9,6 +9,7 @@
  */
 
 import { tickerWithoutMarket } from './chart/venue-market.ts';
+import { majorRankOfBase } from './market-majors.ts';
 
 /** 目录行里本模块用得到的字段（`/catalog/search` 的 wire 形状）。 */
 export interface CatalogInstrumentRow {
@@ -49,16 +50,6 @@ export interface TicketInstrumentsInput {
 /** 停牌/退市的标的下不了单，也没有盘口。 */
 const UNTRADABLE = new Set(['halted', 'delisted']);
 
-/**
- * 票据默认顺序里的主流标的：交易者最先看这几只，而不是字母序最靠前的币。
- * 只在同一计价币内排序用；不在表里的按标的字母序排在后面。
- */
-const MAJOR_BASES: readonly string[] = [
-  'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'LTC',
-  'DOT', 'TRX', 'TON', 'SUI', 'HBAR', 'BCH', 'NEAR', 'UNI', 'APT', 'FIL',
-  'ATOM', 'ARB', 'OP', 'INJ', 'TIA',
-];
-
 /** 标的里的基础资产段（`BTC/USDT` → `BTC`）；只服务排序，不构造身份。 */
 function baseOf(symbol: string): string {
   const slash = symbol.indexOf('/');
@@ -66,8 +57,7 @@ function baseOf(symbol: string): string {
 }
 
 function majorRankOf(row: CatalogInstrumentRow): number {
-  const index = MAJOR_BASES.indexOf(baseOf(tickerWithoutMarket(row.ticker)));
-  return index === -1 ? MAJOR_BASES.length : index;
+  return majorRankOfBase(baseOf(tickerWithoutMarket(row.ticker)));
 }
 
 function quoteKey(value: string | undefined | null): string {
