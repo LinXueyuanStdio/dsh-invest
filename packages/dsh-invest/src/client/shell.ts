@@ -76,7 +76,7 @@ import { createProviderConfigApi, type ProviderConfigApi } from './provider-conf
 import { createProviderStatusApi, type ProviderStatusApi } from './provider-status-api.ts';
 import { createScenesApi, type ScenesApi } from './scenes-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
-import { withSessionHeader } from './session.ts';
+import { requestIdentity, withSessionHeader } from './session.ts';
 import { muxChannelLane, onMuxChannelLane } from './mux/lane.ts';
 import { getOpenSession, setSidebarResourceFace } from './navigation.ts';
 import { isDeclined, requestApproval, resetApproval } from './invest/approval.ts';
@@ -1231,9 +1231,24 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
 
   const epoch = options.epoch ?? channel.epoch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS;
+  /*
+   * 按 slug 的文档客户端与首帧聚合都**按请求身份**缓存:切工作区后同一 slug 是
+   * 另一份文件,图库列表也是另一个。身份一变就把两者作废,下一次读自然落到新
+   * 工作区;在途的旧响应也不能再种子进新身份的缓存(见 {@link bootstrap})。
+   */
+  let cacheIdentity = requestIdentity();
   /** slug → 客户端。缓存住实例，依赖身份才不会每次渲染都变。 */
   const perSlug = new Map<string, DocumentsClient>();
+  let bootstrapFlight: Promise<BootstrapData | undefined> | undefined;
+  const syncCacheIdentity = (): void => {
+    const next = requestIdentity();
+    if (next === cacheIdentity) return;
+    cacheIdentity = next;
+    perSlug.clear();
+    bootstrapFlight = undefined;
+  };
   const documentsFor = (slug: string): DocumentsClient => {
+    syncCacheIdentity();
     let client = perSlug.get(slug);
     if (client === undefined) {
       client = createDocumentsClient({
@@ -1251,9 +1266,10 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 首帧聚合读：单飞一次，文档顺带预热进 `documentsFor` 的 ETag 缓存。
    * 失败/旧宿主返回 404 时返回 undefined，调用方各自回退。
    */
-  let bootstrapFlight: Promise<BootstrapData | undefined> | undefined;
   const bootstrap = (slug?: string): Promise<BootstrapData | undefined> => {
+    syncCacheIdentity();
     if (bootstrapFlight !== undefined) return bootstrapFlight;
+    const identity = requestIdentity();
     const url = slug === undefined || slug.trim() === ''
       ? '/dsh-invest/bootstrap'
       : `/dsh-invest/bootstrap?slug=${encodeURIComponent(slug.trim())}`;
@@ -1267,6 +1283,11 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         });
         if (!response.ok) return undefined;
         const body: unknown = await response.json();
+        /*
+         * 请求途中换了工作区:这份响应属于上一个身份,交给调用方只会把 A 的
+         * 设置/源/文档写进 B 的界面与缓存。让调用方回退到自己的读。
+         */
+        if (requestIdentity() !== identity) return undefined;
         const record = asRecord(body);
         const charts = asRecord(record?.['charts']);
         if (record === null || charts === null || !Array.isArray(charts['charts'])) return undefined;

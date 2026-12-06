@@ -29,6 +29,14 @@ import { AllChartsDialog } from './all-charts-dialog.tsx';
 export interface ChartTabsPageProps {
   readonly t: Translate;
   readonly locale?: LocaleId;
+  /**
+   * 本页所属会话与工作区（`ShellBody` 按宿主给的值传下来）。
+   *
+   * 图库列表属于某个工作区:右栏正文在切工作区时可能原地复用,不跟着这两个值
+   * 重读,屏上就会留着 A 的标签条(见 `shell.bootstrap` 的缓存桶)。
+   */
+  readonly sessionId?: string;
+  readonly workspace?: string;
 }
 
 /** 切 tab 的顺序契约。抽成纯函数是为了让「先 flush」能被一条普通用例钉住。 */
@@ -62,6 +70,23 @@ export async function switchToChart(deps: SwitchDeps, slug: string): Promise<voi
 /** 默认的 flush 等待上限（与页面卸载路径一致）。 */
 const FLUSH_TIMEOUT_MS = 1000;
 
+/**
+ * 一次列表读取,连同它读的是哪个工作区。
+ *
+ * 宿主切工作区时旧状态还在;身份对不上就一律不画,不能把上一个工作区的列表
+ * 当成新工作区「还没读到」之前的内容显示出来。
+ */
+interface LoadedCharts {
+  readonly identity: string;
+  readonly list: ChartsList;
+}
+
+/** 一次失败,连同它发生在哪个工作区。 */
+interface ChartsFailure {
+  readonly identity: string;
+  readonly message: string;
+}
+
 /** 右键菜单的落点与来源。 */
 interface TabMenuState {
   readonly slug: string;
@@ -83,8 +108,10 @@ interface PointMenuOptions {
 /** 标签页宿主。 */
 export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const { t } = props;
-  const [list, setList] = useState<ChartsList | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** 这一屏的列表属于哪个会话/工作区;变了就把列表与首帧聚合重来。 */
+  const identity = `${props.sessionId ?? ''}|${props.workspace ?? ''}`;
+  const [loaded, setLoaded] = useState<LoadedCharts | null>(null);
+  const [failure, setFailure] = useState<ChartsFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<TabMenuState | null>(null);
@@ -101,29 +128,46 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const listRef = useRef<ChartsList | null>(null);
   const selectRef = useRef<(slug: string) => void>(() => { /* 挂载后才有效 */ });
 
+  const list = loaded !== null && loaded.identity === identity ? loaded.list : null;
+  const error = failure !== null && failure.identity === identity ? failure.message : null;
+  /** 丢弃比这一次更早的读取结果:同身份下的乱序响应也不该盖掉新结果。 */
+  const loadSeq = useRef(0);
   const bootstrapped = useRef(false);
   const reload = useCallback(async (): Promise<void> => {
     const shell = getShell();
     /* v8 ignore next -- 没有壳时页面自己也不渲染 */
     if (shell === undefined) return;
+    const owner = identity;
+    const seq = ++loadSeq.current;
     try {
       if (!bootstrapped.current) {
         bootstrapped.current = true;
         const boot = await shell.bootstrap();
+        if (seq !== loadSeq.current) return;
         if (boot?.charts !== undefined) {
-          setList(boot.charts);
-          setError(null);
+          setLoaded({ identity: owner, list: boot.charts });
+          setFailure(null);
           return;
         }
       }
-      setList(await shell.charts.list());
-      setError(null);
-    } catch (failure) {
-      setError(describeError(failure));
+      const next = await shell.charts.list();
+      if (seq !== loadSeq.current) return;
+      setLoaded({ identity: owner, list: next });
+      setFailure(null);
+    } catch (caught) {
+      if (seq !== loadSeq.current) return;
+      setFailure({ identity: owner, message: describeError(caught) });
     }
-  }, []);
+  }, [identity]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  /*
+   * 身份变了就重来:上一个工作区的首帧聚合缓存与列表都不能再用。首次挂载也走
+   * 这一条(与原来「挂载后读一次」相同的时序)。
+   */
+  useEffect(() => {
+    bootstrapped.current = false;
+    void reload();
+  }, [identity, reload]);
 
   /**
    * 重取摘要，但保留本地已经切好的 open/active。
@@ -135,15 +179,16 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const refreshSummaries = useCallback(async (): Promise<void> => {
     const shell = getShell();
     if (shell === undefined) return;
+    const owner = identity;
     try {
       const next = await shell.charts.list();
-      setList((current) => (current === null
-        ? next
-        : { ...next, open: current.open, active: current.active }));
+      setLoaded((current) => (current === null || current.identity !== owner
+        ? { identity: owner, list: next }
+        : { identity: owner, list: { ...next, open: current.list.open, active: current.list.active } }));
     } catch {
       // 名字刷新失败不该盖掉已经画出来的标签；下一次列表请求会纠正。
     }
-  }, []);
+  }, [identity]);
 
   const onMarketPersisted = useCallback((): void => {
     void refreshSummaries();
@@ -171,7 +216,9 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const persist = useCallback(async (nextActive: string | null, nextOpen: string[]): Promise<void> => {
     const shell = getShell();
     if (shell === undefined) return;
-    setList((current) => (current === null ? current : { ...current, active: nextActive, open: nextOpen }));
+    setLoaded((current) => (current === null
+      ? current
+      : { identity: current.identity, list: { ...current.list, active: nextActive, open: nextOpen } }));
     try {
       await shell.charts.setActive({ active: nextActive, open: nextOpen });
     } catch (failure) {
@@ -277,9 +324,12 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     try {
       await shell.charts.rename(slug, name);
       // 先让标签立刻改名；再按 Host 的结果重算同名去重（用户起的名字要先占位）。
-      setList((current) => (current === null ? current : {
-        ...current,
-        charts: current.charts.map((chart) => (chart.slug === slug ? { ...chart, name } : chart)),
+      setLoaded((current) => (current === null ? current : {
+        identity: current.identity,
+        list: {
+          ...current.list,
+          charts: current.list.charts.map((chart) => (chart.slug === slug ? { ...chart, name } : chart)),
+        },
       }));
       await refreshSummaries();
       setNotice(null);
@@ -315,7 +365,9 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
       const nextActive = slug === active
         ? nextOpen[Math.min(Math.max(index, 0), nextOpen.length - 1)] ?? null
         : active;
-      setList((current) => (current === null ? current : { ...current, open: nextOpen, active: nextActive }));
+      setLoaded((current) => (current === null
+        ? current
+        : { identity: current.identity, list: { ...current.list, open: nextOpen, active: nextActive } }));
       await shell.charts.remove(slug);
       await persist(nextActive, nextOpen);
       await reload();
@@ -655,7 +707,8 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         </div>
       ) : (
         <ChartPage
-          key={active}
+          // 换工作区时同一 slug 是另一份文件:身份进 key,文档的整套生命周期跟着重来。
+          key={`${identity}:${active}`}
           slug={active}
           t={t}
           {...(props.locale === undefined ? {} : { locale: props.locale })}

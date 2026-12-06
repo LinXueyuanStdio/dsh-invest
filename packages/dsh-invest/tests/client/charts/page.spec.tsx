@@ -16,6 +16,7 @@ import { ChartTabsPage, switchToChart } from '../../../src/client/components/cha
 import { requestChartActivation, takePendingChartActivation } from '../../../src/client/invest/chart-activation.ts';
 import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
 import { mountShell, type FetchInitLike, type FetchLike, type FetchResponseLike, type Shell } from '../../../src/client/shell.ts';
+import { setRequestWorkspace, setSessionId } from '../../../src/client/session.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
 import type { ChartSummary } from '../../../src/shared/charts.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
@@ -168,7 +169,53 @@ function menuLabels(): string[] {
 const servers: Array<ReturnType<typeof fakeServer>> = [];
 
 beforeEach(() => { servers.length = 0; fake.reset(); takePendingChartActivation(); });
-afterEach(() => { servers.length = 0; });
+afterEach(() => {
+  servers.length = 0;
+  setSessionId(undefined);
+  setRequestWorkspace(undefined);
+});
+
+/**
+ * 两个工作区各自的图库:首帧聚合与列表都按会话头返回,用来观察工作区之间的
+ * 状态是否泄漏。
+ */
+function twoWorkspaceServer(): {
+  readonly fetchImpl: FetchLike;
+  readonly calls: Array<{ readonly url: string; readonly session?: string }>;
+} {
+  const calls: Array<{ url: string; session?: string }> = [];
+  const fetchImpl: FetchLike = async (input, init) => {
+    const session = init?.headers?.['x-dsh-invest-session'];
+    calls.push({ url: input, ...(session === undefined ? {} : { session }) });
+    const owner = session === 'session-b' ? 'b' : 'a';
+    const slug = `${owner}1`;
+    const charts = { charts: [summary(slug, owner.toUpperCase())], open: [slug], active: slug };
+    if (input.startsWith('/dsh-invest/bootstrap')) {
+      return response(200, {
+        charts,
+        chartSlug: slug,
+        document: { ...DEFAULT_CHART_DOCUMENT, name: slug },
+        revision: 1,
+        source: 'file',
+      });
+    }
+    if (input === '/dsh-invest/charts') return response(200, charts);
+    if (input === '/dsh-invest/settings') {
+      return response(200, { settings: { proxy: { enabled: false, url: '' }, builtins: [], custom: [] } });
+    }
+    if (input.includes('/sources')) return response(200, { sources: [] });
+    if (input.startsWith('/dsh-invest/charts/')) {
+      return response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'file' });
+    }
+    return response(404, { code: 'not-found', message: input });
+  };
+  return { fetchImpl, calls };
+}
+
+/** 标签条上的 slug,按显示顺序。 */
+function tabSlugs(view: ReturnType<typeof mount>): string[] {
+  return view.queryAll('.dsh-invest-chart-tabs [role="tab"]').map((tab) => tab.getAttribute('data-slug') ?? '');
+}
 
 describe('switchToChart', () => {
   test('先 flush 再改 active', async () => {
@@ -248,6 +295,61 @@ describe('ChartTabsPage', () => {
     const tabs = view.queryAll('.dsh-invest-chart-tabs [role="tab"]');
     expect(tabs.map((tab) => tab.getAttribute('data-slug'))).toEqual(['btc', 'eth']);
     expect(server.calls.some((call) => call.url === '/dsh-invest/charts/btc')).toBe(true);
+    view.unmount();
+  });
+
+  test('工作区 A 开过之后,工作区 B 的新标签页显示 B 的标签条', async () => {
+    setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
+    const server = twoWorkspaceServer();
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: server.fetchImpl,
+    });
+
+    const first = mount(createElement(ChartTabsPage, {
+      t, sessionId: 'session-a', workspace: '/ws/a',
+    }));
+    await settle();
+    expect(tabSlugs(first)).toEqual(['a1']);
+    first.unmount();
+
+    // 宿主切到工作区 B 的会话:正文重新挂载,首帧聚合不能再命中 A 的那一份。
+    setSessionId('session-b');
+    setRequestWorkspace('/ws/b');
+    const second = mount(createElement(ChartTabsPage, {
+      t, sessionId: 'session-b', workspace: '/ws/b',
+    }));
+    await settle();
+    expect(tabSlugs(second)).toEqual(['b1']);
+    // 列表来自 B 的那一次首帧聚合,不是 A 缓存的回声。
+    expect(server.calls.some((call) => call.session === 'session-b'
+      && call.url.startsWith('/dsh-invest/bootstrap'))).toBe(true);
+    second.unmount();
+  });
+
+  test('原地换工作区:标签条跟着重读,旧工作区的列表不留在屏上', async () => {
+    setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
+    const server = twoWorkspaceServer();
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: server.fetchImpl,
+    });
+    const view = mount(createElement(ChartTabsPage, {
+      t, sessionId: 'session-a', workspace: '/ws/a',
+    }));
+    await settle();
+    expect(tabSlugs(view)).toEqual(['a1']);
+
+    // 与真实宿主同序:正文的会话/工作区先写进模块持有者,再以新 props 重渲染。
+    setSessionId('session-b');
+    setRequestWorkspace('/ws/b');
+    view.rerender(createElement(ChartTabsPage, {
+      t, sessionId: 'session-b', workspace: '/ws/b',
+    }));
+    await settle();
+    expect(tabSlugs(view)).toEqual(['b1']);
     view.unmount();
   });
 
