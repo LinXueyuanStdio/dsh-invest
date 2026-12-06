@@ -15,7 +15,7 @@
  */
 
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
-import type { ActionRegistry, InvestMarketWatch, InvestReadsService, InvestScheduleService } from 'dsh-invest';
+import type { ActionRegistry, InvestAlertStream, InvestMarketWatch, InvestReadsService, InvestScheduleService } from 'dsh-invest';
 import { scheduleDomain, type ScheduleDomain } from './host/domain.ts';
 import { registerScheduleActions } from './host/actions.ts';
 import { registerPriceAlertActions } from './host/price-alert-actions.ts';
@@ -232,6 +232,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let llm: EventLlmLike | undefined;
   let hostSchedule: HostScheduleLike | undefined;
   let investMarketWatch: InvestMarketWatch | undefined;
+  let investAlertStream: InvestAlertStream | undefined;
   let disposeActions: (() => void) | undefined;
   const pendingHandlers = new Map<string, { readonly handler: ScheduleHandler; readonly title?: string }>();
   const changeListeners = new Set<() => void>();
@@ -378,6 +379,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           : () => investMarketWatch,
         hostSchedule: () => hostSchedule,
         hostPage,
+        alertStream: () => investAlertStream,
         warn,
         isWorkspaceAvailable: workspaceAvailable,
       });
@@ -562,6 +564,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     investMarketWatch = injected.get('investMarketWatch') as InvestMarketWatch | undefined;
     priceAlerts?.rearmAll();
     return () => { investMarketWatch = undefined; };
+  });
+
+  // 预警事件流：mux `alerts` kind 的上游。缺席时界面只轮询。
+  ctx.inject(['investAlertStream'], (injected) => {
+    investAlertStream = injected.get('investAlertStream') as InvestAlertStream | undefined;
+    return () => { investAlertStream = undefined; };
   });
 
   // 判定面：宿主 LLM。缺席时事件照常入库，只是判定记 unknown。

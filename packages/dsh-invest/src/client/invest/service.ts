@@ -81,6 +81,8 @@ export const INVEST_FEATURES = [
   'quoteFields',
   /** `ctx.invest.portfolios.subscribe`:组合视图订阅。 */
   'portfolios',
+  /** `ctx.invest.alerts.subscribe`:价格预警命中/状态推送。 */
+  'alerts',
   /** `ctx.invest.watchlistDocument.subscribe`:自选文档变更推送。 */
   'watchlistDocument',
   /** `ctx.invest.history`:spark / trends 的线序列历史库。 */
@@ -181,6 +183,8 @@ export interface InvestWorkbenchOptions {
   readonly quotes?: import('../quotes-api.ts').InvestQuotesApi;
   /** 组合视图订阅面；不传时 `ctx.invest.portfolios` 缺席（资产页显示订阅不可用）。 */
   readonly portfolios?: InvestPortfoliosApi;
+  /** 预警事件订阅面；不传时 `ctx.invest.alerts` 缺席（价格预警回退轮询）。 */
+  readonly alerts?: import('./types.ts').InvestAlertsApi;
   /** 自选文档订阅面；不传时 `ctx.invest.watchlistDocument` 缺席（自选回退轮询）。 */
   readonly watchlistDocument?: InvestWatchlistDocumentApi;
   /**
@@ -415,6 +419,7 @@ export function createInvestWorkbenchService(
     data: options.data,
     ...(options.quotes === undefined ? {} : { quotes: options.quotes }),
     ...(options.portfolios === undefined ? {} : { portfolios: options.portfolios }),
+    ...(options.alerts === undefined ? {} : { alerts: options.alerts }),
     ...(options.watchlistDocument === undefined ? {} : { watchlistDocument: options.watchlistDocument }),
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.update === undefined ? {} : { update: options.update }),

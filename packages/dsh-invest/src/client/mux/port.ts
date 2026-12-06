@@ -56,6 +56,8 @@ import type {
 import type { QuotesDeltaFrame, QuotesRowsNeed } from '../quotes-api.ts';
 import type { WatchlistFieldDecl } from '../../shared/watchlist-fields.ts';
 import type { MuxClient, MuxFrameMeta, MuxNeed, MuxStreamStatus, MuxSubscription } from './client.ts';
+import type { InvestAlertEvent } from '../../shared/invest/alerts.ts';
+import type { InvestAlertsHandlers } from '../invest/types.ts';
 
 /** `MarketStream` 消费方需要的六个成员。 */
 export interface MarketPort {
@@ -882,6 +884,55 @@ export function installMuxQuotesPort(port: QuotesPort | undefined): () => void {
 /** 取页面级报价端口；没有 mux 时 undefined（调用方回退自选插件的 HTTP 轮询）。 */
 export function muxQuotesPort(): QuotesPort | undefined {
   return installedQuotes;
+}
+
+/** 预警事件订阅面（mux `alerts` kind）。 */
+export interface AlertsPort {
+  subscribe(key: { readonly alertId?: string }, handlers: InvestAlertsHandlers): () => void;
+}
+
+/** 用 mux 连接订阅预警事件。 */
+export function createMuxAlertsPort(client: MuxClient): AlertsPort {
+  return {
+    subscribe(key, handlers) {
+      const sub = client.subscribe({
+        kind: 'alerts',
+        key: key.alertId === undefined ? {} : { alertId: key.alertId },
+      }, {
+        onFrame(payload) {
+          const record = recordOf(payload);
+          if (record === undefined) return;
+          const type = record['type'];
+          if (type !== 'hit' && type !== 'changed' && type !== 'status') return;
+          if (typeof record['alertId'] !== 'string') return;
+          handlers.onAlert(record as unknown as InvestAlertEvent);
+        },
+        ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
+        ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
+      });
+      return () => { sub.stop(); };
+    },
+  };
+}
+
+/** 页面级预警端口单例。 */
+let installedAlerts: AlertsPort | undefined;
+
+/**
+ * 装上/卸下页面级预警端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxAlertsPort(port: AlertsPort | undefined): () => void {
+  installedAlerts = port;
+  return () => {
+    if (installedAlerts === port) installedAlerts = undefined;
+  };
+}
+
+/** 取页面级预警端口；没有 mux 时 undefined（价格预警回退轮询）。 */
+export function muxAlertsPort(): AlertsPort | undefined {
+  return installedAlerts;
 }
 
 /** 一条组合帧（与 HTTP `/trading/portfolios` 的响应同形）。 */

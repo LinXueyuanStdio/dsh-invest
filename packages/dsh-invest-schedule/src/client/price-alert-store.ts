@@ -7,6 +7,7 @@
  * @module dsh-invest-schedule/client/price-alert-store
  */
 
+import type { InvestAlertsApi } from 'dsh-invest/client/service';
 import type { PriceAlertView } from '../shared/price-alert.ts';
 import { createPriceAlertApi, type PriceAlertApi } from './price-alert-api.ts';
 
@@ -32,6 +33,8 @@ export class PriceAlertStore {
   private inFlight = false;
   private pending = false;
   private disposed = false;
+  private stopAlerts: (() => void) | undefined;
+  private pushTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly api: PriceAlertApi = createPriceAlertApi()) {}
 
@@ -48,6 +51,38 @@ export class PriceAlertStore {
     void this.refresh();
     this.timer = setInterval(() => { void this.refresh(); }, PRICE_ALERT_POLL_MS);
     (this.timer as { unref?: () => void }).unref?.();
+  }
+
+  /**
+   * 接上 mux `alerts` 推送：事件只负责「叫醒」，真正的内容仍走 HTTP 重读。
+   * 没有端口时返回 no-op；轮询继续作为兜底。
+   * @param alerts - `ctx.invest.alerts`；缺席或没有端口时保持轮询。
+   * @returns 断开器。
+   */
+  connect(alerts: InvestAlertsApi | undefined): () => void {
+    this.stopAlerts?.();
+    this.stopAlerts = undefined;
+    if (alerts === undefined) return () => {};
+    const stop = alerts.subscribe({}, {
+      onAlert: () => { this.scheduleRefresh(); },
+    });
+    if (stop === undefined) return () => {};
+    this.stopAlerts = stop;
+    return () => {
+      if (this.stopAlerts !== stop) return;
+      this.stopAlerts = undefined;
+      stop();
+    };
+  }
+
+  /** 推送可能连发几帧；合并成一次重读。 */
+  private scheduleRefresh(): void {
+    if (this.disposed) return;
+    if (this.pushTimer !== undefined) clearTimeout(this.pushTimer);
+    this.pushTimer = setTimeout(() => {
+      this.pushTimer = undefined;
+      void this.refresh();
+    }, 120);
   }
 
   /** 重读；并发调用合并。 */
@@ -86,6 +121,10 @@ export class PriceAlertStore {
     this.disposed = true;
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
+    if (this.pushTimer !== undefined) clearTimeout(this.pushTimer);
+    this.pushTimer = undefined;
+    this.stopAlerts?.();
+    this.stopAlerts = undefined;
     this.listeners.clear();
   }
 

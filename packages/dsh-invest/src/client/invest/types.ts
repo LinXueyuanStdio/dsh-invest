@@ -21,6 +21,7 @@ import type { InvestQuotesApi } from '../quotes-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
 import type { InvestHistoryApi } from '../history/api.ts';
+import type { InvestAlertEvent } from '../../shared/invest/alerts.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
 import type { InvestPagesApi } from './pages.ts';
@@ -29,6 +30,25 @@ import type { WatchlistRegistry } from './watchlist.ts';
 
 export type { InstrumentDetailFace } from '../instrument/types.ts';
 import type { InstrumentDetailFace as InstrumentDetailFaceType } from '../instrument/types.ts';
+
+/** 一条预警订阅的接收面。 */
+export interface InvestAlertsHandlers {
+  onAlert(event: InvestAlertEvent): void;
+  onStatus?(status: 'live' | 'retrying' | 'down'): void;
+  onError?(code: string, message: string): void;
+}
+
+/**
+ * 浏览器侧预警订阅面（`ctx.invest.alerts`）。
+ *
+ * 没有 mux 端口时 `subscribe` 返回 `undefined`；调用方保留 HTTP 轮询。
+ */
+export interface InvestAlertsApi {
+  subscribe(
+    key: { readonly alertId?: string },
+    handlers: InvestAlertsHandlers,
+  ): (() => void) | undefined;
+}
 
 /** 窗口几何。坐标是**帧坐标**(相对宿主 frame),不是视口坐标。 */
 export interface WindowGeometry {
@@ -301,6 +321,12 @@ export interface InvestWorkbenchServiceLike {
    * 返回 `undefined`，那是「这次没订上」。两种情况都该显示订阅不可用，而不是轮询。
    */
   readonly portfolios?: InvestPortfoliosApi;
+  /**
+   * 预警事件订阅面（`ctx.invest.alerts`）：mux `alerts` kind 的宿主端。
+   *
+   * 缺席（老核心 / 没有 mux 端口）时，价格预警页面继续 10 秒轮询。
+   */
+  readonly alerts?: InvestAlertsApi;
   /**
    * 自选文档订阅面（`ctx.invest.watchlistDocument`）：文件变化推送整份文档。
    *

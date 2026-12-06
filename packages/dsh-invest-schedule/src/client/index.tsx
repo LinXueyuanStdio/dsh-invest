@@ -9,7 +9,7 @@
 
 import { createElement, type ComponentType, type ReactNode } from 'react';
 import { BellRing, CalendarClock } from 'lucide-react';
-import type { PageRenderProps } from 'dsh-invest/client/service';
+import type { InvestAlertsApi, PageRenderProps } from 'dsh-invest/client/service';
 import type { DeclaredScheduleSummary } from '../shared/declared.ts';
 import type { ScheduleTaskView } from '../shared/schedule.ts';
 import { SchedulePage } from './components/schedule-page.tsx';
@@ -284,6 +284,8 @@ export function apply(ctx: ClientCtx): void {
   // 页面栈由 core 提供；页面与「我的」条目一起登记，条目才有去处。
   ctx.inject?.(['invest'], (injected) => {
     const pages: PagesFace | undefined = pagesOf(injected.get('invest'));
+    const alertsFace = (injected.get('invest') as { readonly alerts?: InvestAlertsApi } | undefined)?.alerts;
+    const disconnectAlerts = priceAlertStore.connect(alertsFace);
     if (pages === undefined) return;
 
     const open = (kind: string, params: unknown, title?: string): void => {
@@ -397,6 +399,7 @@ export function apply(ctx: ClientCtx): void {
       try {
         entryDispose?.();
         priceEntryDispose?.();
+        disconnectAlerts();
       } catch {
         /* 已清理 */
       }

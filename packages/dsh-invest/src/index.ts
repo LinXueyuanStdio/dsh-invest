@@ -97,6 +97,7 @@ import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
 import { createInvestReads } from './host/invest/reads.ts';
 import { createInvestMarketWatch } from './host/invest/market-watch.ts';
+import { createInvestAlertStream } from './host/invest/alerts.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
 import { createDatasetSnapshotStore } from './host/invest/datasets/snapshot-store.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
@@ -173,6 +174,7 @@ import { createInjectionDelivery, recoverInjections, type InjectionDeliver } fro
 import { agentDenyOf } from './host/trading/wake-policy.ts';
 import { createKindRegistry } from './host/mux/kinds/index.ts';
 import { createMarketPlanners, MARKET_KIND_INFOS, type MarketKindId } from './host/mux/kinds/market.ts';
+import { ALERTS_KIND_INFO, createAlertsPlanner } from './host/mux/kinds/alerts.ts';
 import { createPrivatePlanners, PRIVATE_KIND_INFOS, type PrivateKindId } from './host/mux/kinds/private.ts';
 import { createDatasetPlanner } from './host/mux/kinds/dataset.ts';
 import { createCatalogPlanner } from './host/mux/kinds/catalog.ts';
@@ -532,6 +534,14 @@ export type {
  * 只读取数面的类型：`ctx.investReads.dataset` 与 `ctx.investReads.detail`。
  * 事件提醒与以后的数据 sdk 消费它；provider 的细节不外泄。
  */
+export { createInvestAlertStream } from './host/invest/alerts.ts';
+export type {
+  InvestAlertEvent,
+  InvestAlertEventType,
+  InvestAlertStream,
+  InvestAlertStreamHandle,
+  InvestAlertStreamKey,
+} from './shared/invest/alerts.ts';
 export type {
   InvestMarketWatch,
   InvestMarketWatchBar,
@@ -5725,6 +5735,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => log.warn(`${message}`),
   });
   /*
+   * 预警事件流：schedule 在命中/定义变化/状态转换时 publish，mux 的 `alerts`
+   * kind 只订阅这一条。core 不认识价格预警字段，payload 由 schedule 决定。
+   */
+  const alertStream = createInvestAlertStream();
+  try {
+    ctx.provide?.('investAlertStream', alertStream);
+  } catch (error) {
+    log.warn(`investAlertStream 未提供(可能已被提供):${describeError(error)}`);
+  }
+  /*
    * 只读取数面：事件提醒与以后的数据 sdk 都走这一条，不再各自拼 dataset id 之外的
    * 东西。它只做归一化，dataset 的缓存与详情的选择仍归各自的服务。
    */
@@ -6393,6 +6413,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             { info: QUOTES_KIND_INFO, plan: quotesPlanner },
             { info: PORTFOLIOS_KIND_INFO, plan: portfoliosPlanner },
             { info: WATCHLIST_KIND_INFO, plan: watchlistPlanner },
+            { info: ALERTS_KIND_INFO, plan: createAlertsPlanner({ stream: () => alertStream }) },
           ]);
           const muxBroker = createMuxBroker({
             plan: kindRegistry.plan,

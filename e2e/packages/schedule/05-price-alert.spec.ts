@@ -46,11 +46,16 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
     const row = surface.locator('[data-testid="price-alert-row"]', { hasText: title }).first();
     await expect(row).toBeVisible({ timeout: 20_000 });
     await expect(row).toContainText(/Active|运行中/, { timeout: 20_000 });
+    /*
+     * 命中在 400ms 后由假源发出。列表行能重新渲染成「最近触发 101」必须是 mux
+     * alerts 推送（或 10 秒轮询）；5 秒内出现就证明确实走了推送。
+     */
+    await expect(row).toContainText(/(Last hit|最近触发)\s*101/, { timeout: 5_000 });
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('price-alert-list.png'), fullPage: true });
 
     const detail = await openPriceAlert(page, title);
-    await expect(detail.getByTestId('price-alert-hit').first()).toContainText('101', { timeout: 20_000 });
+    await expect(detail.getByTestId('price-alert-hit').first()).toContainText('101', { timeout: 5_000 });
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('price-alert-detail.png'), fullPage: true });
 
