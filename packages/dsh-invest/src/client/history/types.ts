@@ -14,6 +14,8 @@ import type { OHLCV } from '@luxalgo/vela';
 export interface HistoryIdentity {
   /** 数据源 id（大小写不敏感，落键时统一小写）。 */
   readonly venue: string;
+  /** 规范市场键；同 venue 下同 ticker 的现货/永续靠它区分。 */
+  readonly market?: string;
   /** 源侧 ticker；大小写与市场段**原样保留**（不同源的大小写语义不同）。 */
   readonly ticker: string;
   /** Vela 周期写法（`1` / `60` / `D` …）。 */
@@ -42,6 +44,7 @@ export type StoredBar = readonly [number, number, number, number, number, number
 export interface StoredSeries {
   readonly key: string;
   readonly venue: string;
+  readonly market?: string;
   readonly ticker: string;
   readonly timeframe: string;
   readonly session?: string;
@@ -68,12 +71,14 @@ export function normalizedSession(session: string | undefined): string | undefin
 /** 规范化一条身份：venue 小写、其余 trim，空段拒绝。 */
 export function normalizeIdentity(identity: HistoryIdentity): HistoryIdentity | undefined {
   const venue = identity.venue.trim().toLowerCase();
+  const market = identity.market?.trim() ?? '';
   const ticker = identity.ticker.trim();
   const timeframe = identity.timeframe.trim();
   if (venue === '' || ticker === '' || timeframe === '') return undefined;
   const session = normalizedSession(identity.session);
   return {
     venue,
+    ...(market === '' ? {} : { market }),
     ticker,
     timeframe,
     ...(session === undefined ? {} : { session }),
@@ -88,7 +93,9 @@ export function normalizeIdentity(identity: HistoryIdentity): HistoryIdentity | 
 export function historyKeyOf(identity: HistoryIdentity): string | undefined {
   const normalized = normalizeIdentity(identity);
   if (normalized === undefined) return undefined;
-  const base = `${normalized.venue}|${normalized.ticker}|${normalized.timeframe}`;
+  const base = normalized.market === undefined
+    ? `${normalized.venue}|${normalized.ticker}|${normalized.timeframe}`
+    : `${normalized.venue}|${normalized.market}|${normalized.ticker}|${normalized.timeframe}`;
   return normalized.session === undefined ? base : `${base}|${normalized.session}`;
 }
 
@@ -174,6 +181,7 @@ export function isStoredSeries(value: unknown): value is StoredSeries {
   const record = value as Record<string, unknown>;
   if (typeof record['key'] !== 'string' || record['key'] === '') return false;
   if (typeof record['venue'] !== 'string' || typeof record['ticker'] !== 'string') return false;
+  if (record['market'] !== undefined && typeof record['market'] !== 'string') return false;
   if (typeof record['timeframe'] !== 'string') return false;
   if (!Array.isArray(record['bars'])) return false;
   if (typeof record['updatedAt'] !== 'number' || !Number.isFinite(record['updatedAt'])) return false;
@@ -192,6 +200,7 @@ export function storedOf(
   return {
     key: record.key,
     venue: identity.venue,
+    ...(identity.market === undefined ? {} : { market: identity.market }),
     ticker: identity.ticker,
     timeframe: identity.timeframe,
     ...(identity.session === undefined ? {} : { session: identity.session }),
@@ -226,6 +235,7 @@ export type StoredLinePoint = readonly [number, number, number?];
 export interface StoredLineSeries {
   readonly key: string;
   readonly venue: string;
+  readonly market?: string;
   readonly ticker: string;
   readonly timeframe: string;
   readonly session?: string;
@@ -267,6 +277,7 @@ export function storedLineOf(record: LineRecord): StoredLineSeries {
   return {
     key: record.key,
     venue: record.identity.venue,
+    ...(record.identity.market === undefined ? {} : { market: record.identity.market }),
     ticker: record.identity.ticker,
     timeframe: record.identity.timeframe,
     ...(record.identity.session === undefined ? {} : { session: record.identity.session }),
@@ -282,6 +293,7 @@ export function isStoredLineSeries(value: unknown): value is StoredLineSeries {
   const record = value as Record<string, unknown>;
   if (typeof record['key'] !== 'string' || record['key'] === '') return false;
   if (typeof record['venue'] !== 'string' || typeof record['ticker'] !== 'string') return false;
+  if (record['market'] !== undefined && typeof record['market'] !== 'string') return false;
   if (typeof record['timeframe'] !== 'string') return false;
   if (!Array.isArray(record['points'])) return false;
   if (typeof record['updatedAt'] !== 'number' || !Number.isFinite(record['updatedAt'])) return false;

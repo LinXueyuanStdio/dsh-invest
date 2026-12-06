@@ -104,6 +104,25 @@ describe('InstrumentDetailChart', () => {
     expect(api.save).toHaveBeenCalled();
   });
 
+  test('结构化 target 的 market 进入建图选项', async () => {
+    const made = fakeChart();
+    const createChart = readyCreate(made.handle);
+    const view = mount(
+      <InstrumentDetailChart
+        symbol="binance:linear-usdt:BTCUSDT"
+        target={{ instrumentId: 'binance:linear-usdt:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }}
+        locale="zh"
+        supportedTimeframes={TIMEFRAMES}
+        stateApi={stateApi()}
+        createChart={createChart}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const options = createChart.mock.calls[0]?.[1] as DetailChartOptions;
+    expect(options.market).toBe('linear-usdt');
+    view.unmount();
+  });
+
   test('数据库有状态时恢复它的周期,并把它作为 initialState 交给建图', async () => {
     const made = fakeChart('60');
     const createChart = readyCreate(made.handle);

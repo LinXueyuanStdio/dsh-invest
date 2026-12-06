@@ -205,6 +205,7 @@ interface PausableDetailProvider {
 
 function chartProviderOf(
   venue: string,
+  market: string | undefined,
   onStatus?: (status: 'loading' | 'ready' | 'empty' | 'error', message?: string) => void,
 ): PausableDetailProvider {
   let paused = false;
@@ -219,15 +220,15 @@ function chartProviderOf(
   const startLive = (): void => {
     if (paused || live !== undefined || liveQuery === undefined) return;
     const { ticker, timeframe, onBar } = liveQuery;
-    const market = marketOfTicker(ticker);
+    const identity = marketOfTicker(ticker, market);
     // Hub 的 stream caps 用契约层周期（1d/60m），Vela 的 D/60 要先换算。
     const resolution = timeframeOfVela(timeframe) ?? timeframe;
     live = sharedMarketStream().subscribe({
       venue,
-      ticker: market.ticker,
+      ticker: identity.ticker,
       timeframe: resolution,
-      ...(market.family === undefined ? {} : { family: market.family }),
-      ...(market.contract === undefined ? {} : { contract: market.contract }),
+      ...(identity.family === undefined ? {} : { family: identity.family }),
+      ...(identity.contract === undefined ? {} : { contract: identity.contract }),
     }, onBar, () => {
       // 实时推送失败时保留已有 bars;下一次重连会重新订阅。
     });
@@ -243,7 +244,7 @@ function chartProviderOf(
       const historyRequest = range.from !== undefined || range.to !== undefined;
       if (!historyRequest) onStatus?.('loading');
       try {
-        const bars = await loadDetailBars({ venue, ticker }, timeframe, range);
+        const bars = await loadDetailBars({ venue, ticker, ...(market === undefined ? {} : { market }) }, timeframe, range);
         if (bars.length === 0) {
           if (!historyRequest) onStatus?.('empty');
           return [];
@@ -341,7 +342,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   };
   const venue = options.venue ?? detailTargetOfVelaSymbol(options.symbol).venue ?? '';
   if (venue === '') throw new Error(`无法解析标的:${options.symbol}`);
-  const pausable = chartProviderOf(venue, (status, message) => { report(status, message); });
+  const pausable = chartProviderOf(venue, options.market, (status, message) => { report(status, message); });
   /*
    * VelaWorkspace 才是图表 tab 的完整壳:多 cell 内核、topbar、画线、回放、
    * 撤销/重做、警报、截图都在它这一侧。详情页只取**单 cell** 内核,把顶部

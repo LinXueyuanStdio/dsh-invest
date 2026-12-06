@@ -71,6 +71,7 @@ export async function loadDetailBars(
   if (venue === '' || rawTicker === '') throw new Error(`无法解析标的:${venue}:${rawTicker}`);
   const identity = {
     venue,
+    ...(query.market === undefined ? {} : { market: query.market }),
     ticker: rawTicker,
     timeframe,
     ...(range.session === undefined ? {} : { session: range.session }),
