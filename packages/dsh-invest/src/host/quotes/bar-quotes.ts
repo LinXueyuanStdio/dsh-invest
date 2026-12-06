@@ -28,7 +28,6 @@
 
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
-import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
 import { pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
 import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
