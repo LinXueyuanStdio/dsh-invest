@@ -207,6 +207,7 @@ export function projectExecutorSession(
   let book: Book | undefined = initial?.book;
   /** 每个账户各自的最后一帧；`book` 只是其中最后写入的一条，读侧要按账户取。 */
   const books = new Map<string, Book>(Object.entries(initial?.books ?? {}));
+  const accountConfigs = new Map<string, import('./types.ts').AccountConfig>(Object.entries(initial?.accountConfigs ?? {}));
 
   const injects: Inject[] = initial === undefined ? [] : [...initial.injects];
   const injectIndex = new Map<string, number>();
@@ -495,6 +496,22 @@ export function projectExecutorSession(
       continue;
     }
 
+    if (event.type === 'account/config') {
+      if (data === undefined) continue;
+      const accountId = text(data['accountId']);
+      if (accountId === undefined) continue;
+      const marginMode = oneOf(data['marginMode'], ['cross', 'isolated'] as const);
+      const positionMode = oneOf(data['positionMode'], ['one-way', 'hedge'] as const);
+      const previous = accountConfigs.get(accountId);
+      accountConfigs.set(accountId, {
+        ...previous,
+        ...(marginMode === undefined ? {} : { marginMode }),
+        ...(positionMode === undefined ? {} : { positionMode }),
+        asOfSeq: event.seq,
+      });
+      continue;
+    }
+
     if (event.type === 'inject/prepared') {
       if (data === undefined) continue;
       const injectionId = text(data['injectionId']);
@@ -592,6 +609,7 @@ export function projectExecutorSession(
     fills: Object.fromEntries(fills),
     ...(book === undefined ? {} : { book }),
     ...(books.size === 0 ? {} : { books: Object.fromEntries(books) }),
+    ...(accountConfigs.size === 0 ? {} : { accountConfigs: Object.fromEntries(accountConfigs) }),
     injects,
     attention,
     connectivity,

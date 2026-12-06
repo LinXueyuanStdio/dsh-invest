@@ -581,3 +581,14 @@ it('keeps a liquidation order kind', () => {
   ]);
   expect(snapshot.orders['liq-1']?.kind).toBe('liquidation');
 });
+
+it('folds account/config into per-account accountConfigs', () => {
+  const snapshot = projectExecutorSession([
+    CREATED, STARTED,
+    ev(3, 'account/config', { executorId: 'paper:binance:linear-usdt', accountId: 'a-perp', marginMode: 'isolated' }),
+    ev(4, 'account/config', { executorId: 'paper:binance:linear-usdt', accountId: 'a-perp', positionMode: 'hedge' }),
+  ]);
+  expect(snapshot.accountConfigs?.['a-perp']).toMatchObject({
+    marginMode: 'isolated', positionMode: 'hedge', asOfSeq: 4,
+  });
+});

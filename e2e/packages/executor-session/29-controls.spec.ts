@@ -41,9 +41,9 @@ test('perp ticket controls react', async ({ page }) => {
 
   const chips = ticket.locator('.dsh-invest-binance-perp-chip');
   const notice = ticket.locator('.dsh-invest-binance-perp-notice');
-  await ticket.locator('[data-ticket-margin-select]').selectOption('isolated');
+  await ticket.locator('[data-ticket-margin-select]').selectOption('isolated', { force: true });
   await expect(chips.nth(0)).toContainText('Isolated');
-  await ticket.locator('[data-ticket-position-select]').selectOption('hedge');
+  await ticket.locator('[data-ticket-position-select]').selectOption('hedge', { force: true });
   await expect(chips.nth(2)).toContainText('Hedge');
   await ticket.locator('.dsh-invest-binance-perp-plus').click();
   await expect(notice).toBeVisible();

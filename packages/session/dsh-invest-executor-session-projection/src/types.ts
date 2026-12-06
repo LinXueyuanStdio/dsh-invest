@@ -177,6 +177,13 @@ export interface Connectivity {
   readonly watch: 'open' | 'closed' | 'unknown';
 }
 
+/** 出生后修改过的账户级设置；header 只记出生那一刻。 */
+export interface AccountConfig {
+  readonly marginMode?: 'cross' | 'isolated';
+  readonly positionMode?: 'one-way' | 'hedge';
+  readonly asOfSeq: number;
+}
+
 export interface ExecutorSessionSnapshot {
   readonly asOfSeq: number;
   readonly state: ExecutorSessionState;
@@ -192,6 +199,8 @@ export interface ExecutorSessionSnapshot {
   readonly book?: Book;
   /** 每个账户各自的最新 book/snapshot；键是 accountId。 */
   readonly books?: Readonly<Record<string, Book>>;
+  /** 每个账户各自最新的保证金/持仓模式；键是 accountId。 */
+  readonly accountConfigs?: Readonly<Record<string, AccountConfig>>;
   readonly injects: readonly Inject[];
   readonly attention: readonly Attention[];
   readonly connectivity: Connectivity;
