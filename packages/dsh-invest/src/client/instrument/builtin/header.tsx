@@ -12,6 +12,7 @@ import { detailIdentityOf } from '../../detail-model.ts';
 import { copy } from '../../detail-model.ts';
 import { marketIdentityOfKey } from '../../chart/venue-market.ts';
 import type { DetailContext, DetailHeaderParts } from '../types.ts';
+import { sameDetailTarget } from '../target.ts';
 import { reportToHost } from '../../diagnostics.ts';
 
 /** 是否是合约类市场（永续/期货/期权）。 */
@@ -32,7 +33,7 @@ export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts:
   const parsed = detailIdentityOf(ctx.target);
   const code = ctx.target.code ?? parsed.ticker;
   const name = ctx.target.name ?? code;
-  const index = ctx.symbols.findIndex((one) => one.instrumentId === ctx.target.instrumentId);
+  const index = ctx.symbols.findIndex((one) => sameDetailTarget(one, ctx.target));
   return createElement('header', {
     className: 'dsh-invest-instrument-header',
     'data-testid': 'instrument-detail-header',

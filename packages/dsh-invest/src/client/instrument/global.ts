@@ -11,7 +11,7 @@ import { TAB_ID } from '../constants.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getSessionId, subscribeSessionId } from '../session.ts';
 import { getShell as currentShell, type Shell } from '../shell.ts';
-import { detailKeyOf, detailTargetOf } from './target.ts';
+import { detailTargetOf } from './target.ts';
 import type {
   InstrumentDetailCreateOptions,
   InstrumentDetailFace,
@@ -44,9 +44,7 @@ function targetOf(input: InstrumentDetailOpenInput): ReturnType<typeof detailTar
    * 旧持久化数据由 persistence 读取时过滤。
    */
   if (ticker === '') return undefined;
-  const instrumentId = givenId === ''
-    ? detailKeyOf({ venue, ticker, ...(input.market === undefined ? {} : { market: input.market }) })
-    : givenId;
+  const instrumentId = givenId === '' ? ticker : givenId;
   return detailTargetOf({
     instrumentId,
     ticker,

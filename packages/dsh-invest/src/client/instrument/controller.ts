@@ -11,7 +11,7 @@ import type { DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '.
 import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import { DetailClientError, type DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
-import { detailTargetOf } from './target.ts';
+import { detailTargetOf, sameDetailTarget } from './target.ts';
 import { initialDetailState, detailIdentityOf, type DetailSectionState } from '../detail-model.ts';
 import {
   contributionMatchesTemplate,
@@ -506,8 +506,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     setTarget(target, symbols) {
       if (disposed) return;
       const next = normalizeTarget(target);
-      const same = next.instrumentId === snapshot.target.instrumentId
-        && next.market === snapshot.target.market;
+      const same = sameDetailTarget(next, snapshot.target);
       if (same) {
         commit({
           target: { ...snapshot.target, ...next },
@@ -556,7 +555,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     },
     pager(delta) {
       if (disposed || snapshot.symbols.length < 2) return;
-      const index = snapshot.symbols.findIndex((one) => one.instrumentId === snapshot.target.instrumentId);
+      const index = snapshot.symbols.findIndex((one) => sameDetailTarget(one, snapshot.target));
       const from = index < 0 ? 0 : index;
       const next = snapshot.symbols[(from + delta + snapshot.symbols.length) % snapshot.symbols.length];
       if (next === undefined) return;
@@ -569,7 +568,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     setTemplate(templateId) {
       if (disposed) return;
       explicitTemplate = templateId;
-      if (snapshot.target.instrumentId !== '') resolveFor(snapshot.target);
+      if (snapshot.target.ticker !== '') resolveFor(snapshot.target);
     },
     setVisible(next) {
       if (disposed) return;
