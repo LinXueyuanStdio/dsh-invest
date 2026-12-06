@@ -774,6 +774,21 @@ describe('createHostFeed:落盘缓存', () => {
     }
   });
 
+  it('online 读在上游失败时不回退落盘缓存', async () => {
+    const root = await cacheRoot();
+    try {
+      const seeded = createBarsDiskCache({ root });
+      await seeded.write({
+        source: 'binance', symbol: 'BTCUSDT', timeframe: '60',
+      }, [{ time: 1_600_000_000_000, open: 1, high: 2, low: 0.5, close: 2.5, volume: 100 }], 1_700_000_000_000);
+      seeded.close?.();
+      const offline = feedWith(root, async () => ({ status: 502, body: undefined }));
+      await expect(offline.bars({ ...query(), online: true })).rejects.toMatchObject({ code: 'upstream-error' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('缓存里没有这个窗口的数据时报上游错误,而不是拿更早的 K 线填窗', async () => {
     const root = await cacheRoot();
     try {

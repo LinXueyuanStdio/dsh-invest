@@ -121,6 +121,17 @@ export interface FeedQuery {
    * 这份带洞的快照。上游没有可用数据时按普通读走。
    */
   partial?: boolean;
+  /**
+   * 只回**线上**价：跳过行情湖（冷段）与落盘缓存回退。
+   *
+   * 湖里那份是「下载好的历史」，它的最后一根可能停在下单前的几分钟甚至几天；
+   * 拿它给 paper 撮合，成交价会被算成历史价。开启后读不到新鲜 bar 就以
+   * `FeedError` 失败，由调用方决定降级（paper 执行器会回落委托参考价）。
+   *
+   * 它进两层缓存键，所以一次线上读不会被一份湖上来的旧窗口顶掉；也不写湖、
+   * 不触发「读即订阅」。
+   */
+  online?: boolean;
 }
 
 /**
@@ -975,6 +986,8 @@ interface NormalizedQuery {
   readonly cacheKey: string;
   readonly windowKey: string;
   readonly ttlMs?: number;
+  /** 只读线上：不读湖、不回退落盘缓存。 */
+  readonly online: boolean;
 }
 
 /** 校验参数;任何不合规都折成 `FeedError`。 */
@@ -1058,7 +1071,8 @@ function normalizeQuery(
     ...(query.credentials === undefined ? {} : { credentials: query.credentials }),
     // 缓存键:**不含窗口**。窗口记在缓存值上(见文件头不变量 3)。
     // 时段必须进键:同一根 bar 的 regular 与 extended 是两份不同的答案。
-    cacheKey: [venue.id, query.market ?? '', ticker, query.timeframe, session].join('\u0000'),
+    // 线上/湖上两份答案也不能互相顶掉:湖那根可能停在前几天。
+    cacheKey: [venue.id, query.market ?? '', ticker, query.timeframe, session, query.online === true ? 'online' : ''].join('\u0000'),
     // 调用方声明的「可以旧多久」;非法值忽略(不因为一个提示字段把读打回 400)。
     ...(typeof query.ttlMs === 'number' && Number.isFinite(query.ttlMs) && query.ttlMs >= 0
       ? { ttlMs: query.ttlMs }
@@ -1066,6 +1080,7 @@ function normalizeQuery(
     // 键用**生效窗口**:缺省窗口已按 bar 取整,显式窗口原样。limit 也进键,
     // 所以「只改 limit」同样会重拉,而不是把宽窗口的答案当窄窗口的。
     windowKey: `${from}:${to}:${limit}`,
+    online: query.online === true,
   };
 }
 
@@ -1663,7 +1678,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
        * 合并进 regular 会让两份数据互相覆盖，而按 session 分键等于改 schema；
        * 扩展时段是少数，先不扩。写者同理只养 regular（见 `market-watch`）。
        */
-      const diskEligible = request.session === 'regular';
+      const diskEligible = request.session === 'regular' && !request.online;
       const key = { source: request.venue.id, symbol: request.ticker, timeframe: request.timeframe };
       const flight = flights.run(`bars\u0000${flightKey}`, () => fetchBars(request, fetchJsonFor(request.venue.id), now)
         .then((result) => {
