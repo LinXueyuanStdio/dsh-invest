@@ -1527,6 +1527,15 @@ test('详情图表状态:GET 404 / PUT 保存 / GET 读回', async () => {
   const got = await request(handler as unknown as Handler, { url: '/detail-chart/binance/BTCUSDT' });
   expect(got.statusCode).toBe(200);
   expect(JSON.parse(got.body)).toMatchObject({ ok: true, state: { charts: [{ timeframe: '60' }] } });
+
+  const perp = await request(handler as unknown as Handler, {
+    method: 'PUT',
+    url: '/detail-chart/binance/BTCUSDT?market=linear-usdt',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ state: { charts: [{ timeframe: 'D' }] } }),
+  });
+  expect(perp.statusCode).toBe(200);
+  expect(store.write).toHaveBeenCalledWith('binance:linear-usdt:BTCUSDT', { charts: [{ timeframe: 'D' }] });
 });
 
 describe('内嵌探测路由', () => {

@@ -2387,8 +2387,9 @@ export function createInvestHandler(
         sendError(res, route, 400, 'bad-args', 'venue/ticker 不能为空。');
         return;
       }
+      const market = (new URL(req.url ?? '/', 'http://localhost').searchParams.get('market') ?? '').trim();
       const store = await extras.detailChart(sessionHintOf(req));
-      const instrument = `${venue}:${ticker}`;
+      const instrument = market === '' ? `${venue}:${ticker}` : `${venue}:${market}:${ticker}`;
       if (method === 'GET' || method === 'HEAD') {
         let found: ReturnType<DetailChartStore['read']>;
         try {

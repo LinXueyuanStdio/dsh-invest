@@ -23,9 +23,9 @@ export type DetailChartFetchLike = (
 /** 详情图表状态面。 */
 export interface DetailChartStateApi {
   /** 读一只标的；没有状态时 undefined。 */
-  load(venue: string, ticker: string): Promise<unknown | undefined>;
+  load(venue: string, ticker: string, market?: string): Promise<unknown | undefined>;
   /** 写一只标的。 */
-  save(venue: string, ticker: string, state: unknown): Promise<void>;
+  save(venue: string, ticker: string, market: string | undefined, state: unknown): Promise<void>;
 }
 
 /** 构造参数。 */
@@ -49,8 +49,9 @@ export function createDetailChartStateApi(options: DetailChartStateOptions = {})
   const fetchImpl: DetailChartFetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? 4_000;
 
-  function urlOf(venue: string, ticker: string): string {
-    return `/dsh-invest/detail-chart/${encodeURIComponent(venue)}/${encodeURIComponent(ticker)}`;
+  function urlOf(venue: string, ticker: string, market?: string): string {
+    const base = `/dsh-invest/detail-chart/${encodeURIComponent(venue)}/${encodeURIComponent(ticker)}`;
+    return market === undefined || market === '' ? base : `${base}?market=${encodeURIComponent(market)}`;
   }
 
   async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -64,9 +65,9 @@ export function createDetailChartStateApi(options: DetailChartStateOptions = {})
   }
 
   return {
-    async load(venue, ticker) {
+    async load(venue, ticker, market) {
       return withTimeout(async (signal) => {
-        const response = await fetchImpl(urlOf(venue, ticker), {
+        const response = await fetchImpl(urlOf(venue, ticker, market), {
           method: 'GET',
           headers: withSessionHeader(),
           signal,
@@ -77,9 +78,9 @@ export function createDetailChartStateApi(options: DetailChartStateOptions = {})
         return stateOf(body);
       });
     },
-    async save(venue, ticker, state) {
+    async save(venue, ticker, market, state) {
       await withTimeout(async (signal) => {
-        const response = await fetchImpl(urlOf(venue, ticker), {
+        const response = await fetchImpl(urlOf(venue, ticker, market), {
           method: 'PUT',
           headers: withSessionHeader({ 'content-type': 'application/json' }),
           body: JSON.stringify({ state }),
