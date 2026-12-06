@@ -78,6 +78,8 @@ interface ExecutorSessionBook {
   readonly marks: Record<string, number>;
   readonly fundingAt: Record<string, number>;
   readonly checkedAt: Record<string, number>;
+  /** 每个标的每张合约的 USD 价值；反向合约必填，现货/线性为 1。 */
+  readonly contractSizes: Record<string, number>;
   seq: number;
   readonly startingEquity: number;
   readonly openedAt: number;
@@ -90,6 +92,7 @@ interface StateBlob {
   realizedPnl: number;
   fees: number;
   funding: number;
+  contractSizes?: Record<string, number>;
   seq: number;
   startingEquity: number;
   openedAt: number;
@@ -130,6 +133,10 @@ function parseState(raw: unknown, derivative: boolean): ExecutorSessionBook | un
   const marks: Record<string, number> = {};
   const fundingAt: Record<string, number> = {};
   const checkedAt: Record<string, number> = {};
+  const contractSizes: Record<string, number> = {};
+  for (const [symbol, size] of Object.entries(typeof value['contractSizes'] === 'object' && value['contractSizes'] !== null ? value['contractSizes'] as Record<string, unknown> : {})) {
+    if (finite(size) && size > 0) contractSizes[symbol] = size;
+  }
   for (const [symbol, at] of Object.entries(typeof value['fundingAt'] === 'object' && value['fundingAt'] !== null ? value['fundingAt'] as Record<string, unknown> : {})) {
     if (finite(at)) fundingAt[symbol] = at;
   }
@@ -157,6 +164,7 @@ function parseState(raw: unknown, derivative: boolean): ExecutorSessionBook | un
     marks,
     fundingAt,
     checkedAt,
+    contractSizes,
     seq: finite(value['seq']) ? value['seq'] : 0,
     startingEquity: finite(value['startingEquity']) ? value['startingEquity'] : cash,
     openedAt: finite(value['openedAt']) ? value['openedAt'] : 0,
@@ -183,6 +191,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   const data: PaperMarketData | undefined = options.scope.paper;
   const books = new Map<string, ExecutorSessionBook>();
   const derivative = options.market !== 'spot';
+  const inverse = options.market.startsWith('inverse');
   const exchangeId = options.venue.includes('.') ? options.venue.split('.').pop() ?? '' : options.venue;
   const feeBps = PAPER_FEE_BPS[exchangeId] ?? DEFAULT_FEE_BPS;
   const MAX_LEVERAGE = 125;
@@ -281,7 +290,9 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       for (const record of [...records].sort((left, right) => left.at - right.at)) {
         if (record.at <= lastSettled || record.at > at || !Number.isFinite(record.rate)) continue;
         const mark = record.markPrice !== undefined && record.markPrice > 0 ? record.markPrice : fallbackMark;
-        const amount = position.qty * mark * record.rate;
+        const amount = inverse
+          ? position.qty * (book.contractSizes[symbol] ?? 1) * record.rate / mark
+          : position.qty * mark * record.rate;
         if (Number.isFinite(amount) && amount !== 0) {
           // 正费率多头付、空头收：qty 的符号已经包含方向。
           book.cash -= amount;
@@ -310,6 +321,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       marks: {},
       fundingAt: {},
       checkedAt: {},
+      contractSizes: {},
       seq: 0,
       startingEquity,
       openedAt: now(),
@@ -318,16 +330,28 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     return created;
   }
 
-  function feeOf(notional: number): number {
-    const fee = notional * (feeBps / 10_000);
+  /** 手续费：线性/现货收计价币，反向收结算币（USD 名义 / 价格）。 */
+  function feeOf(notionalUsd: number, price: number): number {
+    const fee = inverse
+      ? (notionalUsd * (feeBps / 10_000)) / price
+      : notionalUsd * (feeBps / 10_000);
     return Number.isFinite(fee) && fee > 0 ? fee : 0;
   }
 
-  function sizeOf(instrument: PaperInstrument | undefined, qty: number): { qty: number } | { error: string } {
+  function sizeOf(
+    instrument: PaperInstrument | undefined,
+    qty: number,
+    price: number,
+    contractSize: number,
+  ): { qty: number } | { error: string } {
     const step = instrument?.stepSize !== undefined && instrument.stepSize > 0 ? instrument.stepSize : undefined;
     const sized = step === undefined ? qty : Number((Math.floor(qty / step + 1e-9) * step).toFixed(12));
     if (!Number.isFinite(sized) || sized <= 0) return { error: 'order-too-small' };
     if (instrument?.minQty !== undefined && sized < instrument.minQty) return { error: 'order-too-small' };
+    if (instrument?.minNotional !== undefined && instrument.minNotional > 0) {
+      const notional = inverse ? sized * contractSize : sized * price;
+      if (notional < instrument.minNotional) return { error: 'order-too-small' };
+    }
     return { qty: sized };
   }
 
@@ -336,7 +360,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     const current = book.spot[symbol];
     const held = current?.qty ?? 0;
     const notional = intent.qty * price;
-    const fee = feeOf(notional);
+    const fee = feeOf(notional, price);
     if (intent.side === 'sell' && intent.qty > held) throw Object.assign(new Error('insufficient-position'), { code: 'rejected' });
     if (intent.side === 'buy' && notional + fee > book.cash) throw Object.assign(new Error('insufficient-funds'), { code: 'rejected' });
     if (intent.side === 'buy') {
@@ -371,13 +395,19 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     };
   }
 
+  /** 反向合约的未实现/已实现盈亏（结算币）。 */
+  function inversePnl(qty: number, entry: number, mark: number, size: number): number {
+    return qty * size * (1 / entry - 1 / mark);
+  }
+
   function applyPerpFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
     const symbol = unifiedSymbolOf(intent.instrumentId);
+    const size = book.contractSizes[symbol] ?? 1;
     const current = book.perp[symbol];
     const held = current?.qty ?? 0;
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
-    const notional = Math.abs(signed) * price;
-    const fee = feeOf(notional);
+    const notionalUsd = inverse ? Math.abs(signed) * size : Math.abs(signed) * price;
+    const fee = feeOf(notionalUsd, price);
     const leverage = Math.min(MAX_LEVERAGE, Math.max(1, intent.leverage ?? current?.leverage ?? fallbackLeverage ?? 1));
 
     if (intent.reduceOnly === true) {
@@ -388,31 +418,55 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
 
     const sameDirection = held === 0 || Math.sign(held) === Math.sign(signed);
     if (sameDirection) {
-      const unrealized = held === 0 ? 0 : (price - (current?.avgPrice ?? price)) * held;
-      const marginUsed = held === 0 ? 0 : (Math.abs(held) * (current?.avgPrice ?? price)) / (current?.leverage ?? leverage);
-      const newMargin = notional / leverage;
-      if (newMargin + fee > book.cash + unrealized - marginUsed) {
-        throw Object.assign(new Error('insufficient-margin'), { code: 'rejected' });
+      if (inverse) {
+        const unrealized = held === 0 ? 0 : inversePnl(held, current?.avgPrice ?? price, price, size);
+        const marginUsed = held === 0 ? 0 : (Math.abs(held) * size) / (current?.avgPrice ?? price) / (current?.leverage ?? leverage);
+        const newMargin = notionalUsd / price / leverage;
+        if (newMargin + fee > book.cash + unrealized - marginUsed) {
+          throw Object.assign(new Error('insufficient-margin'), { code: 'rejected' });
+        }
+        book.cash -= fee;
+        const qty = held + signed;
+        const avgPrice = held === 0
+          ? price
+          : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(qty);
+        book.perp[symbol] = { qty, avgPrice, leverage };
+      } else {
+        const unrealized = held === 0 ? 0 : (price - (current?.avgPrice ?? price)) * held;
+        const marginUsed = held === 0 ? 0 : (Math.abs(held) * (current?.avgPrice ?? price)) / (current?.leverage ?? leverage);
+        const newMargin = notionalUsd / leverage;
+        if (newMargin + fee > book.cash + unrealized - marginUsed) {
+          throw Object.assign(new Error('insufficient-margin'), { code: 'rejected' });
+        }
+        book.cash -= fee;
+        const qty = held + signed;
+        const avgPrice = held === 0
+          ? price
+          : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(qty);
+        book.perp[symbol] = { qty, avgPrice, leverage };
       }
-      book.cash -= fee;
-      const qty = held + signed;
-      const avgPrice = held === 0
-        ? price
-        : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(qty);
-      book.perp[symbol] = { qty, avgPrice, leverage };
     } else {
       const closeQty = Math.min(Math.abs(signed), Math.abs(held));
-      const realized = (price - (current?.avgPrice ?? price)) * closeQty * Math.sign(held);
+      const realized = inverse
+        ? closeQty * size * (1 / (current?.avgPrice ?? price) - 1 / price) * Math.sign(held)
+        : (price - (current?.avgPrice ?? price)) * closeQty * Math.sign(held);
       const qty = held + signed;
       const flipping = qty !== 0 && Math.sign(qty) !== Math.sign(held);
-      if (flipping && (Math.abs(qty) * price) / leverage + fee > book.cash + realized) {
+      const flipMargin = inverse
+        ? (Math.abs(qty) * size) / price / leverage
+        : (Math.abs(qty) * price) / leverage;
+      if (flipping && flipMargin + fee > book.cash + realized) {
         throw Object.assign(new Error('insufficient-margin'), { code: 'rejected' });
       }
       book.realizedPnl += realized;
       book.cash += realized - fee;
       if (qty === 0) delete book.perp[symbol];
-      else if (flipping) book.perp[symbol] = { qty, avgPrice: price, leverage };
-      else book.perp[symbol] = { qty, avgPrice: current?.avgPrice ?? price, leverage: current?.leverage ?? leverage };
+      else if (flipping) {
+        book.perp[symbol] = { qty, avgPrice: price, leverage };
+        // 反手后的剩下那一半是新仓，资金费游标从这一刻重新起算。
+        book.fundingAt[symbol] = at;
+        book.checkedAt[symbol] = at;
+      } else book.perp[symbol] = { qty, avgPrice: current?.avgPrice ?? price, leverage: current?.leverage ?? leverage };
     }
     // 成交价不是标记价：配了公开数据面时由 priceOf 取 mark；没有时才沿用旧口径。
     if (options.publicData === undefined) book.marks[symbol] = price;
@@ -433,7 +487,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       side: intent.side,
       qty: intent.qty,
       price,
-      notional,
+      notional: notionalUsd,
       ...(fee > 0 ? { feeNotional: fee } : {}),
       at,
     };
@@ -448,13 +502,16 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       for (const [symbol, position] of Object.entries(book.perp)) {
         const mark = await priceOf({ instrumentId: symbol } as OrderIntent, book.marks[symbol] ?? position.avgPrice);
         book.marks[symbol] = mark;
-        unrealized += (mark - position.avgPrice) * position.qty;
+        const size = book.contractSizes[symbol] ?? 1;
+        unrealized += inverse
+          ? inversePnl(position.qty, position.avgPrice, mark, size)
+          : (mark - position.avgPrice) * position.qty;
         positions.push({
           instrumentId: symbol,
           qty: position.qty,
           avgPrice: position.avgPrice,
           markPrice: mark,
-          notional: Math.abs(position.qty) * mark,
+          notional: inverse ? Math.abs(position.qty) * size : Math.abs(position.qty) * mark,
           leverage: position.leverage,
         });
       }
@@ -516,7 +573,14 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('price-required'), { code: 'rejected' });
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       const instrument = await instrumentOf(intent);
-      const sized = sizeOf(instrument, intent.qty);
+      const symbol = unifiedSymbolOf(intent.instrumentId);
+      const contractSize = instrument?.contractSize ?? (inverse ? undefined : 1);
+      if (derivative && inverse && (contractSize === undefined || !(contractSize > 0))) {
+        // 反向合约没有 contractSize 就算不出名义/资金费；宁可拒单，不猜 1。
+        throw Object.assign(new Error('contract-size-unavailable'), { code: 'rejected' });
+      }
+      if (contractSize !== undefined && contractSize > 0) book.contractSizes[symbol] = contractSize;
+      const sized = sizeOf(instrument, intent.qty, price, book.contractSizes[symbol] ?? 1);
       if ('error' in sized) throw Object.assign(new Error(sized.error), { code: 'rejected' });
       const adjusted = { ...intent, qty: sized.qty };
       if (derivative) {
@@ -550,8 +614,18 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       if (derivative) {
         for (const [symbol, position] of Object.entries(book.perp)) {
           const markPrice = book.marks[symbol] ?? position.avgPrice;
-          unrealized += (markPrice - position.avgPrice) * position.qty;
-          positions.push({ instrumentId: symbol, qty: position.qty, avgPrice: position.avgPrice, leverage: position.leverage, markPrice, notional: Math.abs(position.qty) * markPrice });
+          const size = book.contractSizes[symbol] ?? 1;
+          unrealized += inverse
+            ? inversePnl(position.qty, position.avgPrice, markPrice, size)
+            : (markPrice - position.avgPrice) * position.qty;
+          positions.push({
+            instrumentId: symbol,
+            qty: position.qty,
+            avgPrice: position.avgPrice,
+            leverage: position.leverage,
+            markPrice,
+            notional: inverse ? Math.abs(position.qty) * size : Math.abs(position.qty) * markPrice,
+          });
         }
       } else {
         for (const [symbol, position] of Object.entries(book.spot)) {
@@ -567,6 +641,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         realizedPnl: book.realizedPnl,
         fees: book.fees,
         funding: book.funding,
+        contractSizes: { ...book.contractSizes },
         seq: book.seq,
         startingEquity: book.startingEquity,
         openedAt: book.openedAt,

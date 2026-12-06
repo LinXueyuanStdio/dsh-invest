@@ -130,6 +130,50 @@ describe('CCXT paper 执行器', () => {
     expect(snapshot.positions[0]?.markPrice).toBe(50_000);
   });
 
+  it('反向永续：张数 × contractSize 算名义，手续费/资金费按币结算', async () => {
+    const clock = { value: T0 };
+    const settlement = T0 + 8 * 3_600_000;
+    const ex = createCcxtPaperExecutor({
+      scope: scope(),
+      id: 'paper:ccxt.binancecoinm:inverse-btc', venue: 'ccxt.binancecoinm', market: 'inverse-btc',
+      now: () => clock.value,
+      publicData: {
+        market: async () => ({ kind: 'inverse', contractSize: 100 }),
+        instrument: async () => ({ stepSize: 1, minQty: 1, tickSize: 0.1, contractSize: 100 }),
+        markPrice: async () => 50_000,
+        funding: async () => [{ at: settlement, rate: 0.0001, markPrice: 50_000 }],
+      },
+    });
+    const fill = await ex.place(intent({
+      qty: 1, leverage: 10, referencePrice: 50_000, instrumentId: 'BTC/USD:BTC',
+    }), account(1));
+    // 名义 = 1 张 × 100 USD；手续费 10 bps / 50000 = 0.000002 BTC。
+    expect(fill.notional).toBe(100);
+    expect(fill.feeNotional).toBeCloseTo(0.000_002, 12);
+    clock.value = settlement + 3_600_000;
+    const snapshot = await ex.snapshotExecutorSession(account(1), 'es1');
+    // 资金费 = 1 × 100 × 0.0001 / 50000 = 0.0000002 BTC。
+    expect(snapshot.funding).toBeCloseTo(0.000_000_2, 12);
+    expect(snapshot.cash).toBeCloseTo(1 - 0.000_002 - 0.000_000_2, 12);
+    expect(snapshot.positions[0]).toMatchObject({ markPrice: 50_000, notional: 100 });
+  });
+
+  it('反向永续缺少 contractSize 时拒单，不猜 1', async () => {
+    const ex = createCcxtPaperExecutor({
+      scope: scope(),
+      id: 'paper:ccxt.binancecoinm:inverse-btc', venue: 'ccxt.binancecoinm', market: 'inverse-btc',
+      now: () => T0,
+      publicData: {
+        market: async () => ({ kind: 'inverse' }),
+        instrument: async () => ({ stepSize: 1, minQty: 1 }),
+        markPrice: async () => 50_000,
+        funding: async () => undefined,
+      },
+    });
+    await expect(ex.place(intent({ qty: 1, leverage: 10, instrumentId: 'BTC/USD:BTC' }), account(1)))
+      .rejects.toMatchObject({ message: 'contract-size-unavailable' });
+  });
+
   it('永续：保证金 + 手续费从钱包扣，权益含未实现盈亏', async () => {
     const ex = perp({ 'BTC%2FUSDC%3AUSDC': 100 });
     const fill = await ex.place(intent({ instrumentId: 'BTC/USDC:USDC', leverage: 10 }), account(10_000));

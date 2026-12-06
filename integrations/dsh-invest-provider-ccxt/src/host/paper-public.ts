@@ -27,8 +27,18 @@ import {
 /** 单次资金费历史的条数上限；ccxt 各家一般按 1000 封顶。 */
 const FUNDING_LIMIT = 1_000;
 
+/** 一个市场的结算结构。 */
+export interface CcxtPaperMarketSpec {
+  readonly kind: 'spot' | 'linear' | 'inverse';
+  /** 反向/合约市场每张合约的价值；现货/线性一般为 1 或不填。 */
+  readonly contractSize?: number;
+  readonly settle?: string;
+}
+
 /** paper 公开数据面。 */
 export interface CcxtPaperPublic {
+  /** 市场结构（spot/linear/inverse + contractSize）；拿不到时 undefined。 */
+  market(symbol: string): Promise<CcxtPaperMarketSpec | undefined>;
   /** 交易所过滤器；拿不到时 undefined（调用方回退旧路径）。 */
   instrument(symbol: string): Promise<PaperInstrument | undefined>;
   /** 标记价/最新价；拿不到时 undefined。 */
@@ -43,6 +53,8 @@ export interface CcxtPaperPublicOptions {
   readonly egress: () => Promise<EgressFetch>;
   /** ccxt 交易所 id（`coinbase` / `okx` / …）。 */
   readonly exchange: string;
+  /** paper 执行器的市场键（`spot` / `linear-*` / `inverse-*`）；用于兜底判定。 */
+  readonly market: string;
   /** 加载器（测试注入）；缺省动态加载 ccxt。 */
   readonly load?: CcxtLoader;
   /** 诊断出口；每类失败只报一次。 */
@@ -116,6 +128,7 @@ export function createCcxtPaperPublic(options: CcxtPaperPublicOptions): CcxtPape
   const now = options.now ?? (() => Date.now());
   /** mark price 的短缓存：快照会按持仓逐个取，5 秒足够合并一轮 UI 刷新。 */
   const markCache = new Map<string, { readonly at: number; readonly price: number }>();
+  const marketCache = new Map<string, CcxtPaperMarketSpec>();
   let warnedInstrument = false;
   let warnedMark = false;
   let warnedFunding = false;
@@ -140,7 +153,42 @@ export function createCcxtPaperPublic(options: CcxtPaperPublicOptions): CcxtPape
     return exchange.markets ?? {};
   };
 
+  const fallbackKind = (): 'spot' | 'linear' | 'inverse' =>
+    options.market === 'spot' ? 'spot' : options.market.startsWith('inverse') ? 'inverse' : 'linear';
+
   return {
+    async market(symbol) {
+      const cached = marketCache.get(symbol);
+      if (cached !== undefined) return cached;
+      try {
+        const exchange = await exchangeOf();
+        const markets = await marketsOf(exchange);
+        const market = markets[symbol];
+        if (market === undefined) return undefined;
+        const kind = market.spot === true || market.type === 'spot'
+          ? 'spot'
+          : market.inverse === true || market.type === 'inverse'
+            ? 'inverse'
+            : market.linear === true || market.type === 'swap' || market.contract === true
+              ? 'linear'
+              : fallbackKind();
+        const contractSize = market.contractSize;
+        const spec: CcxtPaperMarketSpec = {
+          kind,
+          ...(contractSize === undefined || !(contractSize > 0) ? {} : { contractSize }),
+          ...(market.settle === undefined || market.settle === '' ? {} : { settle: market.settle }),
+        };
+        marketCache.set(symbol, spec);
+        return spec;
+      } catch (error) {
+        if (!warnedInstrument) {
+          warnedInstrument = true;
+          options.warn?.(`[ccxt-paper] 读取市场结构失败，暂用旧口径：${error instanceof Error ? error.message : String(error)}`);
+        }
+        return undefined;
+      }
+    },
+
     async instrument(symbol) {
       try {
         const exchange = await exchangeOf();
