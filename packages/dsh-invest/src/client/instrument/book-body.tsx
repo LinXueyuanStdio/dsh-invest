@@ -39,7 +39,6 @@ import {
   formatVolume,
 } from '../detail-format.ts';
 import { useDataJournal, useDataNeed } from '../use-data-need.ts';
-import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import { marketOfTicker } from './market.ts';
 import type { DetailContext } from './types.ts';
 
@@ -112,7 +111,7 @@ function bookMarketOf(assetClass: string | undefined): BookMarket {
 
 /** 加密交易对的两个币种；认不出时只给能认出的那一段。 */
 function pairUnitsOf(ticker: string): { base?: string; quote?: string } {
-  const raw = parseInstrumentRef(ticker)?.ticker ?? ticker;
+  const raw = ticker;
   if (raw.includes('/')) {
     const [base, rest] = raw.split('/');
     const quote = rest?.split(':')[0];

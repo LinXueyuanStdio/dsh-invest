@@ -289,14 +289,14 @@ describe('DockLayout', () => {
 });
 
 describe('CoreChart', () => {
-  test('换 ticker 时保持目标的 venue/market，交回结构化目标', () => {
+  test('换 ticker 时只沿用目标已有的结构，不再从 instrumentId 拆 venue', () => {
     expect(nextSymbolFor({
       instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
-    }, 'ETHUSDT')).toEqual({ instrumentId: 'binance:spot:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
+    }, 'ETHUSDT')).toEqual({ instrumentId: 'ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
     expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT', ticker: 'BTCUSDT' }, 'BINANCE:spot:ETHUSDT'))
-      .toEqual({ instrumentId: 'BINANCE:spot:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
+      .toEqual({ instrumentId: 'ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot' });
     expect(nextSymbolFor({ instrumentId: 'binance:BTCUSDT', ticker: 'BTCUSDT' }, 'ETHUSDT'))
-      .toEqual({ instrumentId: 'binance:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT' });
+      .toEqual({ instrumentId: 'ETHUSDT', ticker: 'ETHUSDT' });
   });
 
   test('图换标的时把结构交给 openSymbol', () => {
@@ -306,7 +306,7 @@ describe('CoreChart', () => {
     const view = mount(createElement('div', null, CoreChart(ctx)));
     (view.query('[data-testid="fake-change"]') as HTMLElement).click();
     expect(ctx.openSymbol).toHaveBeenCalledWith({
-      instrumentId: 'binance:spot:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot',
+      instrumentId: 'ETHUSDT', venue: 'binance', ticker: 'ETHUSDT', market: 'spot',
     });
   });
 
