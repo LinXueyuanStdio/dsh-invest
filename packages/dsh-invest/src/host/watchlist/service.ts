@@ -16,6 +16,7 @@ import {
   WATCHLIST_HOST_FEATURES,
   WATCHLIST_LIMITS,
   isWatchlistContributionId,
+  watchlistLabelOf,
   type WatchlistAddition,
   type WatchlistCommit,
   type WatchlistDocument,
@@ -121,6 +122,8 @@ export function applyWatchlistOps(
         const pairs = new Set(next.items.map((item) => pairKey(item.groupId, String(item.instrumentId))));
         const ids = new Set(next.items.map((item) => item.id));
         const added: WatchlistItem[] = [];
+        const labels: Record<string, WatchlistLabel> = { ...(next.labels ?? {}) };
+        let labelsChanged = false;
         for (const addition of op.items) {
           const instrumentId = String(addition.instrumentId).trim();
           if (instrumentId === '') reject('instrumentId 不能为空');
@@ -153,8 +156,26 @@ export function applyWatchlistOps(
             ...(addition.tags === undefined ? {} : { tags: addition.tags }),
           };
           added.push(item);
+          /*
+           * 名字在写入这一刻就存下来:报价面只给行情字段,行情回来之前首屏能显示的
+           * 只有 labels。名字/代码不全的不写,读取侧照旧按条目兜底。
+           */
+          const label = watchlistLabelOf({
+            ...(ticker === undefined ? {} : { code: ticker }),
+            ...(addition.name === undefined ? {} : { name: addition.name }),
+            ...(provider === undefined ? {} : { provider }),
+            updatedAt: now,
+          });
+          if (label !== undefined) {
+            labels[instrumentId] = label;
+            labelsChanged = true;
+          }
         }
-        next = { ...next, items: [...next.items, ...added] };
+        next = {
+          ...next,
+          items: [...next.items, ...added],
+          ...(labelsChanged ? { labels } : {}),
+        };
         break;
       }
       case 'remove': {

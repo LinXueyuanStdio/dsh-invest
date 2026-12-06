@@ -154,6 +154,52 @@ describe('分组与 membership', () => {
     if (reread.ok) expect(reread.document.items[0]).toMatchObject({ provider: 'binance', market: 'linear-usdt' });
   });
 
+  it('add 带的 name 写进 labels:首屏不必等行情', async () => {
+    const { service } = makeService();
+    const base = await seed(service);
+    const added = await service.add(global, [{
+      instrumentId: 'tencent:600519' as never,
+      provider: 'tencent',
+      ticker: '600519',
+      name: '贵州茅台',
+      groupId: 'g-default',
+    }], base);
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.document.labels?.['tencent:600519']).toEqual({
+      code: '600519',
+      name: '贵州茅台',
+      market: 'TENCENT',
+      updatedAt: 500,
+    });
+    const disk = JSON.parse(await readFile(join(root, 'global.json'), 'utf8'));
+    expect(disk.labels['tencent:600519']).toMatchObject({ code: '600519', name: '贵州茅台' });
+  });
+
+  it('add 没有 name 时不写 labels,也不覆盖已有名字', async () => {
+    const { service } = makeService();
+    const base = await seed(service);
+    const first = await service.add(global, [{
+      instrumentId: 'tencent:600519' as never,
+      provider: 'tencent',
+      ticker: '600519',
+      name: '贵州茅台',
+      groupId: 'g-default',
+    }], base);
+    if (!first.ok) throw new Error(first.message);
+    const second = await service.add(global, [{
+      instrumentId: 'tencent:300750' as never,
+      provider: 'tencent',
+      ticker: '300750',
+      groupId: 'g-default',
+    }], first.document.revision);
+    expect(second.ok).toBe(true);
+    if (second.ok) {
+      expect(second.document.labels?.['tencent:600519']?.name).toBe('贵州茅台');
+      expect(second.document.labels?.['tencent:300750']).toBeUndefined();
+    }
+  });
+
   it('加入时记下 ticker，读回不再拆 instrumentId', async () => {
     const { service } = makeService();
     const base = await seed(service);

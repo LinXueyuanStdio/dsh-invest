@@ -21,6 +21,7 @@ import type {
   WatchlistGroup,
   WatchlistHostService,
   WatchlistItem,
+  WatchlistLabel,
   WatchlistScope,
 } from 'dsh-invest/client/service';
 
@@ -796,6 +797,10 @@ export async function runDynamic(
       candidate.code === undefined ? [] : [[candidate.instrumentId, candidate.code] as const]));
     const marketById = new Map(candidates.flatMap((candidate) =>
       candidate.market === undefined ? [] : [[candidate.instrumentId, candidate.market] as const]));
+    const nameById = new Map(candidates.flatMap((candidate) => {
+      const name = candidate.name?.trim() ?? '';
+      return name === '' ? [] : [[candidate.instrumentId, name] as const];
+    }));
     let baseDocument = document;
     let baseRevision = document.revision;
     for (let attempt = 0; ; attempt += 1) {
@@ -803,10 +808,31 @@ export async function runDynamic(
       const groups = existing === undefined
         ? [...baseDocument.groups, completed]
         : baseDocument.groups.map((group) => group.id === groupId ? completed : group);
-      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now(), providerById, tickerById, marketById);
+      const now = Date.now();
+      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, now, providerById, tickerById, marketById);
+      /*
+       * 动态分组直接换 items，不走 add 操作；名字同样要在写入选中的那一刻存下来，
+       * 否则首屏只剩代码。
+       */
+      const labels: Record<string, WatchlistLabel> = { ...(baseDocument.labels ?? {}) };
+      let labelsChanged = false;
+      for (const item of items) {
+        if (item.groupId !== groupId) continue;
+        const id = String(item.instrumentId);
+        const name = nameById.get(id);
+        const code = item.ticker?.trim() ?? '';
+        if (name === undefined || code === '' || name === code) continue;
+        labels[id] = {
+          code,
+          name,
+          ...(item.provider === undefined ? {} : { market: item.provider.toUpperCase() }),
+          updatedAt: item.addedAt,
+        };
+        labelsChanged = true;
+      }
       const commit = await deps.service.commit(scope, [{
         kind: 'patch',
-        patch: { groups, items },
+        patch: { groups, items, ...(labelsChanged ? { labels } : {}) },
       }], baseRevision);
       if (commit.ok) return { document: commit.document, groupId };
       if (commit.code !== 'stale-revision' || attempt >= 2) throw new Error(commit.message ?? commit.code);

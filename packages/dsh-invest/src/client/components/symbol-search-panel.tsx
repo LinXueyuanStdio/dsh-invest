@@ -363,7 +363,15 @@ export interface SymbolSearchAddItem {
   readonly provider?: string;
   readonly ticker?: string;
   readonly market?: string;
+  /** 目录里的显示名;自选保存它,首屏不必等行情。 */
+  readonly name?: string;
   readonly groupId: string;
+}
+
+/** 写入自选时随条目保存的显示名:事件标题优先,其次目录名。 */
+function savedNameOf(entry: SymbolSearchEntry): string | undefined {
+  const name = (entry.eventTitle ?? entry.name ?? '').trim();
+  return name === '' || name === entry.ticker ? undefined : name;
 }
 
 /** 一条要取报价的标的:宿主按 venue/ticker(+market) 取 K 线与日线。 */
@@ -1739,10 +1747,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (props.groupId === undefined || onAdd === undefined) return;
     const ok = await onAdd([...selected].map((instrumentId) => {
       const entry = byId.get(instrumentId);
+      const name = entry === undefined ? undefined : savedNameOf(entry);
       return {
         instrumentId,
         ...(entry === undefined ? {} : { provider: entry.provider, ticker: entry.ticker }),
         ...(entry?.market === undefined ? {} : { market: entry.market }),
+        ...(name === undefined ? {} : { name }),
         groupId: props.groupId!,
       };
     }));

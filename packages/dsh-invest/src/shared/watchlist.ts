@@ -218,6 +218,32 @@ export interface WatchlistLabel {
   readonly updatedAt: number;
 }
 
+/**
+ * 写入时知道的显示名 → labels 条目。
+ *
+ * labels 是「行情还没到时先显示什么」的缓存;名字或代码缺一不可,名字等于代码
+ * 等于没给,两者都返回 undefined。
+ * @param input - 这次写入带的代码/名称/来源与时间。
+ * @returns 可写入的 label;不完整时为 undefined。
+ */
+export function watchlistLabelOf(input: {
+  readonly code?: string;
+  readonly name?: string;
+  readonly provider?: string;
+  readonly updatedAt: number;
+}): WatchlistLabel | undefined {
+  const code = input.code?.trim() ?? '';
+  const name = input.name?.trim() ?? '';
+  if (code === '' || name === '' || name === code) return undefined;
+  const provider = input.provider?.trim() ?? '';
+  return {
+    code,
+    name,
+    ...(provider === '' ? {} : { market: provider.toUpperCase() }),
+    updatedAt: input.updatedAt,
+  };
+}
+
 /** 排序方向。 */
 export type WatchlistSortDirection = 'asc' | 'desc';
 
@@ -444,6 +470,8 @@ export interface WatchlistAddition {
   readonly provider?: string;
   /** 源侧 ticker;目录里选出来的条目必须带上。 */
   readonly ticker?: string;
+  /** 目录里的显示名;写入时一并存进 labels,首屏不必等行情。 */
+  readonly name?: string;
   /** 规范市场键;目录里有这一轴时必须带上。 */
   readonly market?: string;
   readonly groupId: string;

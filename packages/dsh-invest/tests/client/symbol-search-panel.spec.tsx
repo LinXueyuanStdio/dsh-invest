@@ -11,6 +11,7 @@ import {
   categoryMarkOf,
   SymbolSearchPanel,
   type SymbolCatalogPort,
+  type SymbolSearchAddItem,
   type SymbolCatalogRow,
   type SymbolQuoteTarget,
   type SymbolSourceInfo,
@@ -307,6 +308,59 @@ describe('SymbolSearchPanel 的跨搜索多选', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
     const entries = onConfirm.mock.calls[0]![1] as readonly { ticker: string }[];
     expect(entries.map((entry) => entry.ticker).sort()).toEqual(['AAA', 'BBB']);
+    view.unmount();
+  });
+
+  it('确认添加时把目录名字一起交给写入方', async () => {
+    const row: SymbolCatalogRow = {
+      venue: 'multi', ticker: 'AAA', market: 'spot', base: 'AAA', quote: 'USDT', name: '阿尔法',
+    };
+    const onAdd = vi.fn(async (_items: readonly SymbolSearchAddItem[]) => true);
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={{
+          async sources() {
+            return [{
+              id: 'multi', label: { zh: '多选源', en: 'Multi' }, assetClass: 'crypto', order: 0,
+              venue: { capabilities: { enumerate: true } },
+            }];
+          },
+          async catalogStatus() { return { ok: true, index: { available: true, rows: 1 } }; },
+          async catalogSearch(q, limit) {
+            return { ok: true, q, rows: [row].slice(0, limit ?? 500), total: 1, limit: limit ?? 500 };
+          },
+          async catalogWarm() {
+            return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
+          },
+        }}
+        mode="dialog"
+        selection="multiple"
+        groupId="g-default"
+        loadQuotes={async () => new Map()}
+        onAdd={onAdd}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+
+    await act(async () => {
+      (view.query('input[aria-label="AAA"]') as HTMLInputElement).click();
+    });
+    await act(async () => {
+      (view.query('[data-testid="batch-submit"]') as HTMLButtonElement).click();
+    });
+
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    const added = onAdd.mock.calls[0]![0];
+    expect(added[0]).toMatchObject({
+      instrumentId: 'multi:AAA',
+      provider: 'multi',
+      ticker: 'AAA',
+      market: 'spot',
+      name: '阿尔法',
+      groupId: 'g-default',
+    });
     view.unmount();
   });
 });

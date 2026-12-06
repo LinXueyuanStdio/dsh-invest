@@ -140,6 +140,7 @@ export interface SymbolSearchContext {
       readonly provider: string;
       readonly ticker: string;
       readonly market?: string;
+      readonly name?: string;
     }[],
   ) => Promise<boolean>;
 }

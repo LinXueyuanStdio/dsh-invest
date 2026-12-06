@@ -284,6 +284,9 @@ function additionsOf(value: unknown): WatchlistAddition[] | undefined {
       ...(typeof record['market'] === 'string' && record['market'].trim() !== ''
         ? { market: record['market'].trim() }
         : {}),
+      ...(typeof record['name'] === 'string' && record['name'].trim() !== ''
+        ? { name: record['name'].trim() }
+        : {}),
       groupId: record['groupId'],
       ...(typeof record['note'] === 'string' ? { note: record['note'] } : {}),
       ...(stringsOf(record['tags']) === undefined ? {} : { tags: stringsOf(record['tags']) as string[] }),
@@ -357,6 +360,7 @@ export function createWatchlistActions(
               instrumentId: { type: 'string', description: '标的 id,例如 binance:BTCUSDT 或 tencent:600519' },
               provider: { type: 'string', description: '行情来源 id(目录里选出来时带上,例如 binance)' },
               market: { type: 'string', description: '规范市场键(目录里选出来时带上,例如 spot / linear-usdt)' },
+              name: { type: 'string', description: '显示名(目录里选出来时带上,写入 labels)' },
               groupId: { type: 'string', description: '目标分组 id(从 watchlist.list 的分组里选)' },
               note: { type: 'string' },
               tags: { type: 'array', items: { type: 'string' } },
