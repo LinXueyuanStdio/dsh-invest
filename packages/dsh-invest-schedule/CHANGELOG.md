@@ -21,8 +21,12 @@
 - Core `ctx.investMarketWatch` (read / supports / subscribe over 1m–60m), `ctx.investAlertStream`,
   mux `alerts` kind, browser `ctx.invest.alerts`, and `hit` / `changed` / `status` events.
   Agent subscriptions reuse the executor session `subscribe` action.
+- Agent actions are named after the two entries: `me.schedule.event-alert.*`
+  (list/create/update/pause/resume/run/lastResult, `create` fixed to the `event-alert`
+  handler) replaces the generic `me.schedule.*`, and price alerts move to
+  `me.schedule.price-alert.*` (was `me.schedule.alert.*`).
 - "Me → Price alerts": list with status and recent close, editor, detail with recent hits,
-  pause/resume/edit/delete, plus `me.schedule.alert.*` actions and `/dsh-invest-schedule/alerts`.
+  pause/resume/edit/delete, plus `me.schedule.price-alert.*` actions and `/dsh-invest-schedule/alerts`.
 - Global alert outbox: price-alert hits show a right-bottom toast on any page, with push refresh
   and 10-second polling as the fallback.
 - E2E: deterministic price-alert market watch (`DSH_E2E_PRICE_ALERT=1`) and the schedule story.

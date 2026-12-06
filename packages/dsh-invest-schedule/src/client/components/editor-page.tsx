@@ -2,7 +2,7 @@
  * 新建/编辑任务页(页面栈里的一页)。
  *
  * 处理器只剩事件提醒一种「有表单」的；其它处理器由下游插件自己定义 payload，
- * 这里只给标题、处理器与时间规则。事件订阅的表单与 `me.schedule.*` 共用
+ * 这里只给标题、处理器与时间规则。事件订阅的表单与 `me.schedule.event-alert.*` 共用
  * `eventAlertPayloadSchema`：坏参数在客户端就被指出字段，服务端再校验一次。
  *
  * @module dsh-invest-schedule/client/components/editor-page

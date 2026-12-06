@@ -10,7 +10,8 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
 - **core 的 `ctx.investSchedule`**：调度服务。`declare` 是只读投影（owner 自己驱动 timer），
   `define` 由服务驱动（timer、单实例、超时、补跑）。三条内置（catalog / lake / executor）
   走 `declare`。
-- **本包**：tasks / runs / hits 三张表、任务 CRUD、处理器注册、HTTP、`me.schedule.*` 动作、
+- **本包**：tasks / runs / hits 三张表、任务 CRUD、处理器注册、HTTP、
+  `me.schedule.event-alert.*` / `me.schedule.price-alert.*` 动作、
   页面。每条任务用 `ctx.investSchedule.define` 注册进 core，时间完全交给 core。
 - **本包提供的 `ctx.investScheduleTasks`**：功能包注册任务处理器、读任务与运行记录。
   它不提供 `declare` / `define`，也不做对话投递；投递归宿主 `ctx.schedule`。
@@ -210,12 +211,12 @@ mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面�
 
 ## 动作
 
-`me.schedule.list`、`me.schedule.create`、`me.schedule.update`、`me.schedule.pause`、
-`me.schedule.resume`、`me.schedule.run`、`me.schedule.lastResult` 注册进核心的
-`investActions`。`create` 的 `workspace` 可选，`sessionId` 取自动作上下文；
-`update` 的 `workspace: null` 清成全局。动作只操作持久任务，不暴露 `declare` / `define`。
+事件提醒一组 `me.schedule.event-alert.{list,create,update,pause,resume,run,lastResult}`：
+`create` 只建 `event-alert` 任务，`payload = { spec }` 且节奏从 `spec.every` 推出；
+`workspace` 可选，`sessionId` 取自动作上下文；`update` 的 `workspace: null` 清成全局；
+`list` 只列事件提醒。动作只操作持久任务，不暴露 `declare` / `define`。
 
-价格预警另有一组 `me.schedule.alert.{list,create,update,pause,resume,remove,lastEvent}`；
+价格预警一组 `me.schedule.price-alert.{list,create,update,pause,resume,remove,lastEvent}`；
 `create` 的 `delivery: 'host'` 在写入前检查 `hostPage` 与 `ctx.schedule`。
 
 ## 路由

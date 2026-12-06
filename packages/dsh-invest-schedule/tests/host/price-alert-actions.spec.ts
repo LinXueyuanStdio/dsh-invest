@@ -1,5 +1,5 @@
 /**
- * 价格预警动作：me.schedule.alert.* 的 CRUD 与错误码。
+ * 价格预警动作：me.schedule.price-alert.* 的 CRUD 与错误码。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -61,10 +61,10 @@ const RULE = {
   venueLabel: { zh: '币安', en: 'Binance' },
 };
 
-describe('me.schedule.alert.*', () => {
+describe('me.schedule.price-alert.*', () => {
   it('创建 / 列表 / 详情 / 暂停 / 恢复 / 删除', async () => {
     const { service, actions, dispose } = setup();
-    const created = await actions.get('me.schedule.alert.create')?.run(
+    const created = await actions.get('me.schedule.price-alert.create')?.run(
       { title: 'BTC 上破', rule: RULE, delivery: 'inbox' },
       { sessionId: 'sess-1' },
     ) as { record: { id: string; enabled: boolean; sessionId?: string; rule: { assetClass?: string; marketType?: string; venueLabel?: { zh: string; en: string } } } };
@@ -72,18 +72,18 @@ describe('me.schedule.alert.*', () => {
     expect(created.record.sessionId).toBe('sess-1');
     expect(created.record.rule).toMatchObject({ assetClass: 'crypto', marketType: 'spot', venueLabel: { zh: '币安', en: 'Binance' } });
 
-    const list = await actions.get('me.schedule.alert.list')?.run({ status: 'active' }) as { alerts: Array<{ record: { id: string } }> };
+    const list = await actions.get('me.schedule.price-alert.list')?.run({ status: 'active' }) as { alerts: Array<{ record: { id: string } }> };
     expect(list.alerts.map((one) => one.record.id)).toContain(created.record.id);
 
-    const detail = await actions.get('me.schedule.alert.lastEvent')?.run({ id: created.record.id }) as { hits: unknown[] };
+    const detail = await actions.get('me.schedule.price-alert.lastEvent')?.run({ id: created.record.id }) as { hits: unknown[] };
     expect(detail.hits).toEqual([]);
 
-    const paused = await actions.get('me.schedule.alert.pause')?.run({ id: created.record.id }) as { record: { enabled: boolean } };
+    const paused = await actions.get('me.schedule.price-alert.pause')?.run({ id: created.record.id }) as { record: { enabled: boolean } };
     expect(paused.record.enabled).toBe(false);
-    const resumed = await actions.get('me.schedule.alert.resume')?.run({ id: created.record.id }) as { record: { enabled: boolean } };
+    const resumed = await actions.get('me.schedule.price-alert.resume')?.run({ id: created.record.id }) as { record: { enabled: boolean } };
     expect(resumed.record.enabled).toBe(true);
 
-    const removed = await actions.get('me.schedule.alert.remove')?.run({ id: created.record.id }) as { deleted: boolean };
+    const removed = await actions.get('me.schedule.price-alert.remove')?.run({ id: created.record.id }) as { deleted: boolean };
     expect(removed.deleted).toBe(true);
     dispose();
     service.dispose();
@@ -91,8 +91,8 @@ describe('me.schedule.alert.*', () => {
 
   it('坏参数 / 未知 id 折成 bad-args', async () => {
     const { service, actions, dispose } = setup();
-    await expect(actions.get('me.schedule.alert.create')?.run({ title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(actions.get('me.schedule.alert.update')?.run({ id: 'nope', title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(actions.get('me.schedule.price-alert.create')?.run({ title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(actions.get('me.schedule.price-alert.update')?.run({ id: 'nope', title: 'x' })).rejects.toMatchObject({ code: 'bad-args' });
     dispose();
     service.dispose();
   });

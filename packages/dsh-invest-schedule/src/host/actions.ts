@@ -1,5 +1,5 @@
 /**
- * 宿主动作 `me.schedule.*` —— 列任务、暂停/恢复、立即触发、看上次结果。
+ * 事件提醒的 `me.schedule.event-alert.*` 动作 —— 列订阅、暂停/恢复、立即触发、看上次结果。
  *
  * 执行体在 invest 的 schedule 服务上,不碰对话、不碰 Session。动作失败用封闭集合里的码
  * 抛给核心,由代理翻成 `ActionResult`;本包不 import 核心的运行期。
@@ -112,7 +112,7 @@ function eventTimingOf(payload: Readonly<Record<string, unknown>>, now = new Dat
 }
 
 /**
- * 注册 `me.schedule.*`。
+ * 注册 `me.schedule.event-alert.*`。
  * @param registry - 核心的 `investActions` 注册表。
  * @param service - 自动化任务服务。
  * @returns 撤销器。
@@ -126,14 +126,14 @@ function describeGroup(registry: ActionRegistry, id: string, text: string): (() 
 
 export function registerScheduleActions(registry: ActionRegistry, service: ScheduleService): () => void {
   const disposers: Array<() => void> = [];
-  const hint = describeGroup(registry, 'me.schedule', '自动化任务:me.schedule.*;事件提醒(event-alert, payload = { spec }) 与下游注册的处理器;run 只跑一次。');
+  const hint = describeGroup(registry, 'me.schedule.event-alert', '事件提醒:me.schedule.event-alert.*;新建只需 title + payload.spec(节奏在 spec.every);run 只跑一次。');
   if (hint !== undefined) disposers.push(hint);
   const add = (action: InvestAction): void => {
     disposers.push(registry.register(action));
   };
 
   add({
-    ...actionMeta('me.schedule.list', 'List scheduled invest handlers', 'pure'),
+    ...actionMeta('me.schedule.event-alert.list', 'List event reminders', 'pure'),
     args: {
       type: 'object',
       properties: {
@@ -151,25 +151,27 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
         ? status
         : 'all';
       const search = typeof source['search'] === 'string' ? source['search'] : '';
-      return { tasks: service.list({ status: filter, search }) };
+      return {
+        tasks: service.list({ status: filter, search })
+          .filter((task) => task.handler === EVENT_ALERT_HANDLER),
+      };
     },
   });
 
   add({
-    ...actionMeta('me.schedule.create', 'Create a scheduled invest handler', 'mutable'),
+    ...actionMeta('me.schedule.event-alert.create', 'Create an event reminder', 'mutable'),
     args: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Task title (1..120 chars)' },
-        handler: { type: 'string', description: 'Registered handler id' },
         workspace: { type: 'string', description: 'Absolute workspace path' },
-        payload: { type: 'object', description: 'Handler-specific JSON; event-alert uses { spec: { title, query, every, lookbackMs, delivery, subjects?, sources?, judge? } }' },
+        payload: { type: 'object', description: 'Event subscription: { spec: { title, query, every, lookbackMs, delivery, subjects?, sources?, judge? } }' },
         timing: {
           type: 'object',
-          description: 'cron | rrule | once | every | daily | weekly',
+          description: 'cron | rrule | once | every | daily | weekly; omitted when payload.spec.every is present',
         },
       },
-      required: ['title', 'handler'],
+      required: ['title'],
     },
     async run(args: unknown, context?: ActionRunContext): Promise<unknown> {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) {
@@ -177,23 +179,20 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
       }
       const source = args as Record<string, unknown>;
       const title = typeof source['title'] === 'string' ? source['title'] : '';
-      const handler = typeof source['handler'] === 'string' ? source['handler'] : '';
       const workspace = typeof source['workspace'] === 'string' && source['workspace'].trim() !== ''
         ? source['workspace']
         : undefined;
       const payload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
         ? source['payload'] as Record<string, unknown>
         : {};
-      // event-alert 的节奏以 spec.every 为准；外部给的 timing 不能与它打架。
-      const timing = handler === EVENT_ALERT_HANDLER
-        ? eventTimingOf(payload) ?? ruleInputOf(source['timing'])
-        : ruleInputOf(source['timing']);
-      if (title.trim() === '' || handler.trim() === '' || timing === undefined) {
-        throw new ScheduleActionError('bad-args', 'title / handler / timing 都必填（event-alert 可由 payload.spec.every 推出 timing）');
+      // 事件提醒的节奏以 spec.every 为准；外部给的 timing 不能与它打架。
+      const timing = eventTimingOf(payload) ?? ruleInputOf(source['timing']);
+      if (title.trim() === '' || timing === undefined) {
+        throw new ScheduleActionError('bad-args', 'title 与 payload.spec 都必填（timing 可由 payload.spec.every 推出）');
       }
       return settled(await service.create({
         title,
-        handler,
+        handler: EVENT_ALERT_HANDLER,
         ...(workspace === undefined ? {} : { workspace }),
         ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
         timing,
@@ -203,15 +202,14 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.update', 'Update a scheduled invest handler', 'mutable'),
+    ...actionMeta('me.schedule.event-alert.update', 'Update an event reminder', 'mutable'),
     args: {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Task id' },
         expectedUpdatedAt: { type: 'string', description: 'Last observed updatedAt for optimistic concurrency' },
         title: { type: 'string' },
-        handler: { type: 'string' },
-        payload: { type: 'object', description: 'New handler payload; event-alert uses { spec } and may omit timing' },
+        payload: { type: 'object', description: 'Event subscription: { spec }' },
         timing: { type: 'object' },
         workspace: { type: ['string', 'null'], description: 'Absolute path; null clears to global' },
       },
@@ -224,19 +222,16 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
       const source = args as Record<string, unknown>;
       const id = idOf(args);
       const current = service.view(id);
-      const handlerChanged = typeof source['handler'] === 'string' && source['handler'] !== current?.handler;
-      const nextHandler = typeof source['handler'] === 'string' ? source['handler'] : current?.handler;
       const rawPayload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
         ? source['payload'] as Record<string, unknown>
         : undefined;
-      const nextPayload = rawPayload ?? (handlerChanged ? undefined : current?.payload);
-      const timing = nextHandler === EVENT_ALERT_HANDLER && nextPayload !== undefined
+      const nextPayload = rawPayload ?? current?.payload;
+      const timing = nextPayload !== undefined
         ? eventTimingOf(nextPayload) ?? ruleInputOf(source['timing'])
         : ruleInputOf(source['timing']);
       const patch: UpdateSchedulePatch = {
         ...(typeof source['title'] === 'string' ? { title: source['title'] } : {}),
-        ...(typeof source['handler'] === 'string' ? { handler: source['handler'] } : {}),
-        ...(rawPayload !== undefined ? { payload: rawPayload } : handlerChanged ? { payload: {} } : {}),
+        ...(rawPayload !== undefined ? { payload: rawPayload } : {}),
         ...(timing === undefined ? {} : { timing }),
         ...(source['workspace'] === null ? { workspace: null } : typeof source['workspace'] === 'string' ? { workspace: source['workspace'] } : {}),
       };
@@ -245,7 +240,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.pause', 'Pause a scheduled invest handler', 'mutable'),
+    ...actionMeta('me.schedule.event-alert.pause', 'Pause an event reminder', 'mutable'),
     args: EDIT_ARGS,
     async run(args: unknown): Promise<unknown> {
       return settled(await service.pause(idOf(args), expectedOf(args)));
@@ -253,7 +248,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.resume', 'Resume a scheduled invest handler', 'mutable'),
+    ...actionMeta('me.schedule.event-alert.resume', 'Resume an event reminder', 'mutable'),
     args: EDIT_ARGS,
     async run(args: unknown): Promise<unknown> {
       return settled(await service.resume(idOf(args), expectedOf(args)));
@@ -261,7 +256,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.run', 'Run a scheduled invest handler now', 'mutable'),
+    ...actionMeta('me.schedule.event-alert.run', 'Run an event reminder now', 'mutable'),
     timeoutMs: 70_000,
     args: ID_ARGS,
     async run(args: unknown): Promise<unknown> {
@@ -270,7 +265,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('me.schedule.lastResult', 'Read the latest run of a scheduled invest handler', 'pure'),
+    ...actionMeta('me.schedule.event-alert.lastResult', 'Read the latest run of an event reminder', 'pure'),
     args: ID_ARGS,
     async run(args: unknown): Promise<unknown> {
       const id = idOf(args);

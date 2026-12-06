@@ -1,12 +1,12 @@
 /**
- * host 半入口:自动化任务的权威存储、调度器、HTTP 面与 `me.schedule.*` 动作。
+ * host 半入口:自动化任务的权威存储、调度器、HTTP 面与 `me.schedule.event-alert.*` / `me.schedule.price-alert.*` 动作。
  *
  * 三件事全部动态注入,缺任何一条都只少一个能力,不让插件 pending:
  *
  *  · `storageDomain` —— 打开 `dsh_invest_schedule`;没有它时路由回 503,
  *    界面说“存储还没就绪”,不假装任务存在;
  *  · `webServer`      —— `/dsh-invest-schedule/*`(任务读写 + SSE 变更);
- *  · `investActions`  —— agent 的 `me.schedule.*`。
+ *  · `investActions`  —— agent 的 `me.schedule.event-alert.*` / `me.schedule.price-alert.*`。
  *
  * 另外把任务面提供为 `ctx.investScheduleTasks`,给功能包注册处理器;调度与内置投影
  * 由 core 的 `ctx.investSchedule` 提供。它**不**提供对话投递:那件事归宿主 `ctx.schedule`。
@@ -290,7 +290,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   };
 
-  /** 注册 `me.schedule.*`;服务晚到时由 openService 再调。 */
+  /** 注册 `me.schedule.event-alert.*` / `me.schedule.price-alert.*`;服务晚到时由 openService 再调。 */
   const registerActions = (): void => {
     const registry = actionsRegistry;
     const live = service;
@@ -300,9 +300,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const disposeSchedule = registerScheduleActions(registry, live);
       const disposeAlerts = registerPriceAlertActions(registry, alerts);
       disposeActions = () => { disposeSchedule(); disposeAlerts(); };
-      log.info('已注册 me.schedule.* 与 me.schedule.alert.* 宿主动作');
+      log.info('已注册 me.schedule.event-alert.* 与 me.schedule.price-alert.* 宿主动作');
     } catch (error) {
-      warn(`me.schedule.* 动作注册失败(可能已被注册): ${describeError(error)}`);
+      warn(`me.schedule 动作注册失败(可能已被注册): ${describeError(error)}`);
     }
   };
 
@@ -638,7 +638,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   ctx.inject(['investActions'], (injected) => {
     const registry = injected.get('investActions') as ActionRegistry | undefined;
     if (registry === undefined || typeof registry.register !== 'function') {
-      warn('investActions 未就绪,me.schedule.* 动作未注册(界面不受影响)。');
+      warn('investActions 未就绪,me.schedule 动作未注册(界面不受影响)。');
       return;
     }
     actionsRegistry = registry;

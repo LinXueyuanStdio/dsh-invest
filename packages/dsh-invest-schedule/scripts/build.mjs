@@ -40,7 +40,7 @@ for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJ
 for (const marker of ['dsh-invest-schedule', 'dsh-invest-me.items', 'dshInvestMeEntry']) {
   if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有稳定 id「${marker}」`);
 }
-for (const marker of ['schedule.list', 'schedule.run', 'dsh_invest_schedule']) {
+for (const marker of ['me.schedule.event-alert.list', 'me.schedule.event-alert.run', 'dsh_invest_schedule']) {
   if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有稳定 id「${marker}」`);
 }
 if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs)) {
