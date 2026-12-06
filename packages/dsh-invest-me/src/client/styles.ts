@@ -61,6 +61,16 @@ export const ME_CSS = `
   line-height: 1.15;
 }
 
+/*
+ * 两个分区(插件功能在上、自带系统在下)各是一个带上下细线的列表;
+ * 间距只靠这一处 gap,组内行距不重复放大。
+ */
+.dsh-invest-me-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
 .dsh-invest-me-list {
   display: flex;
   flex-direction: column;

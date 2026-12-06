@@ -106,6 +106,39 @@ describe('「我的」列表页', () => {
     view.unmount();
   });
 
+  it('插件功能一组在上、自带系统一组在下,中间留空', () => {
+    const tokenPlan = meEntry({
+      title: 'Token Plan',
+      target: { kind: 'page', pageKind: 'me:token-plan' },
+    });
+    const settings = meEntry({
+      title: '设置',
+      section: 'builtin',
+      target: { kind: 'plugin', packageName: 'dsh-invest-workbench' },
+    });
+    const view = mount(render({
+      rows: [row('settings', settings, 0), row('token-plan', tokenPlan, 15)],
+    }));
+    const lists = view.queryAll('.dsh-invest-me-list');
+    expect(lists).toHaveLength(2);
+    expect(lists[0]?.getAttribute('data-section')).toBe('plugin');
+    expect(lists[1]?.getAttribute('data-section')).toBe('builtin');
+    expect(lists[0]?.textContent).toContain('Token Plan');
+    expect(lists[1]?.textContent).toContain('设置');
+    expect(view.query('.dsh-invest-me-groups')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('只有一组时不渲染空列表', () => {
+    const component = meEntry({
+      title: '价格预警',
+      target: { kind: 'page', pageKind: 'invest:price-alerts' },
+    });
+    const view = mount(render({ rows: [row('price-alerts', component, 26)] }));
+    expect(view.queryAll('.dsh-invest-me-list')).toHaveLength(1);
+    view.unmount();
+  });
+
   it('不渲染说明性文案,只留标题、行与状态', () => {
     const component = meEntry({
       title: '报告',
