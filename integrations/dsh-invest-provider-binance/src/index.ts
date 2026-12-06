@@ -29,6 +29,7 @@ import { createBinanceCoinmExecutor } from './host/binance-coinm.ts';
 import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceCoinmPaperExecutor } from './host/binance-coinm-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
+import { createBinanceOnlineFunding } from './host/binance-online-funding.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
 import { binanceCredentials } from './host/binance-credentials.ts';
 import { SPOT_PREFIXES } from './host/binance-spot.ts';
@@ -134,7 +135,17 @@ function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
 /** USDⓈ-M 执行器；id 的市场段是 `linear-usdt`。 */
 function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') {
-    return createBinanceUsdmPaperExecutor({ scope, id: binanceExecutorId('paper', LINEAR_MARKET), venue: 'binance', now: scope.now });
+    return createBinanceUsdmPaperExecutor({
+      scope,
+      id: binanceExecutorId('paper', LINEAR_MARKET),
+      venue: 'binance',
+      now: scope.now,
+      onlineFunding: createBinanceOnlineFunding({
+        egress: () => scope.egress(),
+        kind: 'usdm',
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
+    });
   }
   return {
     ...createBinanceFuturesExecutor({
@@ -156,7 +167,17 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
 /** COIN-M 反向永续执行器（paper 走本地账本，币本位记账；id 段 `inverse-btc`）。 */
 function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') {
-    return createBinanceCoinmPaperExecutor({ scope, id: binanceExecutorId('paper', INVERSE_MARKET), venue: 'binance', now: scope.now });
+    return createBinanceCoinmPaperExecutor({
+      scope,
+      id: binanceExecutorId('paper', INVERSE_MARKET),
+      venue: 'binance',
+      now: scope.now,
+      onlineFunding: createBinanceOnlineFunding({
+        egress: () => scope.egress(),
+        kind: 'coinm',
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
+    });
   }
   return {
     ...createBinanceCoinmExecutor({
@@ -203,8 +224,26 @@ export function binanceDailyExecutionFacet(): ExecutionFacet {
       const id = `${mode}:binance:${one}:1d`;
       const common = { scope, id, venue: 'binance', dataVenue: 'binance', timeframe: '1d', now: scope.now } as const;
       if (one === SPOT_MARKET) return createBinanceSpotPaperExecutor(common);
-      if (one === LINEAR_MARKET) return createBinanceUsdmPaperExecutor(common);
-      if (one === INVERSE_MARKET) return createBinanceCoinmPaperExecutor(common);
+      if (one === LINEAR_MARKET) {
+        return createBinanceUsdmPaperExecutor({
+          ...common,
+          onlineFunding: createBinanceOnlineFunding({
+            egress: () => scope.egress(),
+            kind: 'usdm',
+            ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+          }),
+        });
+      }
+      if (one === INVERSE_MARKET) {
+        return createBinanceCoinmPaperExecutor({
+          ...common,
+          onlineFunding: createBinanceOnlineFunding({
+            egress: () => scope.egress(),
+            kind: 'coinm',
+            ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+          }),
+        });
+      }
       throw new Error(`binance-1d: 不认识的市场 ${one}`);
     },
   };

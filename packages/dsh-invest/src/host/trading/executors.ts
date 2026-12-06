@@ -269,7 +269,7 @@ export interface PaperInstrument {
   readonly contractSize?: number;
 }
 
-/** 一条本地资金费结算记录（湖的 funding 序列）。 */
+/** 一条资金费结算记录（线上 fundingRate 或湖的 funding 序列）。 */
 export interface PaperFundingRecord {
   readonly at: number;
   readonly rate: number;
@@ -325,9 +325,12 @@ export interface PaperFundingQuery extends PaperMarketRef {
  * 就是拿历史价成交。本地价格只属于 replay（冻结窗口的回放），由 replay 自己的
  * 数据面提供。
  *
- * `instrument` / `funding` 不是撮合价：前者是静态的合约规格，后者是**已经发生**
- * 的资金费结算记录。它们仍从本地湖读，读不到就返回 undefined，由执行器降级
- * （不取整 / 跳过资金费结算），不编一个默认值。
+ * `instrument` 不是撮合价：它是静态的合约规格，仍从本地湖读，读不到就返回
+ * undefined，由执行器降级（不取整），不编一个默认值。
+ *
+ * `funding` 是**已经发生**的资金费结算记录。paper 的 binance 永续在 provider 内
+ * 直接读线上 `fundingRate` 端点；宿主注入的这个面是本地历史面，留给 replay 与
+ * 尚未线上化的 provider。读不到时返回 undefined，由执行器保留游标重试。
  *
  * 为什么由宿主提供而不是执行器自己读：行情面/湖的寻址、缓存与降级规则属于
  * 数据平面；执行器只该关心「这个标的最后一根 bar 是什么」「这段时间结算了几笔
@@ -363,9 +366,9 @@ export interface ExecutorScope {
   /**
    * paper 执行器的数据面。缺省市面上没有行情时由执行器逐次降级。
    *
-   * 价格走线上、标的规格与资金费走本地湖（见 {@link PaperMarketData}）。这里是
-   * **数据**不是计算：宿主只回答「最后一根 bar、哪几条资金费」，手续费、保证金、
-   * 资金费怎么入账仍然在 paper 执行器里。
+   * 价格走线上；标的规格走本地湖；资金费由 provider 决定（binance 永续走线上，
+   * 其余回落到这里）。这里是**数据**不是计算：宿主只回答「最后一根 bar、哪几条
+   * 资金费」，手续费、保证金、资金费怎么入账仍然在 paper 执行器里。
    */
   readonly paper?: PaperMarketData;
   /**
