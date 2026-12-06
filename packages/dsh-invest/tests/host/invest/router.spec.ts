@@ -103,7 +103,7 @@ describe('router.history', () => {
       directory: directoryFor(['D'], () => true),
       feed: feed(async () => ({ bars: [BAR], asOf: 42 })),
     });
-    const result = await router.history({ instrument: '510050', timeframe: '1d' });
+    const result = await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d' });
     expect(result).toEqual({ ok: true, data: { venue: 'sse', bars: [BAR] }, asOf: 42 });
   });
 
@@ -125,32 +125,13 @@ describe('router.history', () => {
     expect(bars).toHaveBeenCalledWith(expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }));
   });
 
-  it('同时给了结构化字段与 instrument 时，兜底串按结构化字段重拼', async () => {
-    const venue = {
-      id: 'binance', provider: 'binance', timeframes: ['60m'], maxLimit: 100, notCoveredStatus: [],
-      markets: ['spot', 'linear-usdt'],
-    };
-    const resolveHistory = vi.fn(() => ({ kind: 'ok' as const, venue }));
-    const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
-    const router = createInvestRouter({
-      directory: { resolveHistory, venues: () => [] } as never,
-      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
-    });
-    await router.history({
-      instrument: 'binance:spot:BTCUSDT',
-      venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt', timeframe: '60m',
-    });
-    expect(resolveHistory).toHaveBeenCalledWith('binance:linear-usdt:BTCUSDT', '60');
-    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ market: 'linear-usdt' }));
-  });
-
   it('partial 透传给 feed，并在结果上标出来', async () => {
     const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
     const router = createInvestRouter({
       directory: directoryFor(['D'], () => true),
       feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
     });
-    const result = await router.history({ instrument: '510050', timeframe: '1d', limit: 5, partial: true });
+    const result = await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d', limit: 5, partial: true });
     expect(result).toMatchObject({ ok: true, data: { partial: true } });
     expect(bars).toHaveBeenCalledWith(expect.objectContaining({ partial: true }));
   });
@@ -162,20 +143,20 @@ describe('router.history', () => {
       notCoveredStatus: [], accepts: (ticker: string) => ticker === 'BTCUSDT',
     }];
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });
-    expect(await router.history({ instrument: 'binance-key:BTCUSDT', timeframe: '1d' }))
+    expect(await router.history({ venue: 'binance-key', ticker: 'BTCUSDT', timeframe: '1d' }))
       .toEqual({ ok: true, data: { venue: 'binance-key', bars: [BAR] }, asOf: 1 });
   });
 
   it('未知 venue 前缀 → not-covered', async () => {
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: feed(async () => ({ bars: [], asOf: 1 })) });
-    expect(await router.history({ instrument: 'nope:510050', timeframe: '1d' }))
+    expect(await router.history({ venue: 'nope', ticker: '510050', timeframe: '1d' }))
       .toEqual({ ok: false, code: 'not-covered', message: expect.any(String) });
   });
 
   it('没有 Vela 写法的周期 → bad-args，且不碰 feed', async () => {
     const fake = feed(async () => ({ bars: [], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });
-    expect(await router.history({ instrument: '510050', timeframe: 'tick' }))
+    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: 'tick' }))
       .toEqual({ ok: false, code: 'bad-args', message: expect.any(String) });
     expect(fake.bars).not.toHaveBeenCalled();
   });
@@ -187,7 +168,7 @@ describe('router.history', () => {
         directory: directoryWithMarkets([market]),
         feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
       });
-      const result = await router.history({ instrument: `sse:${market}:510050`, timeframe: '1d' });
+      const result = await router.history({ venue: 'sse', ticker: `${market}:510050`, timeframe: '1d' });
       expect(result).toMatchObject({ ok: true, data: { venue: 'sse' } });
       expect(bars).toHaveBeenCalledWith(expect.objectContaining({ ticker: '510050', market }));
     }
@@ -199,7 +180,7 @@ describe('router.history', () => {
       directory: directoryWithMarkets(['stock'], ['D'], (ticker) => ticker === '603986'),
       feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
     });
-    const result = await router.history({ instrument: 'sse:stock:603986', timeframe: '1d' });
+    const result = await router.history({ venue: 'sse', ticker: 'stock:603986', timeframe: '1d' });
     expect(result).toMatchObject({ ok: true, data: { venue: 'sse' } });
     expect(bars).toHaveBeenCalledWith(expect.objectContaining({ ticker: '603986', market: 'stock' }));
   });
@@ -219,7 +200,7 @@ describe('router.history', () => {
       directory: createInvestDirectory(registry),
       feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
     });
-    const result = await router.history({ instrument: 'sse:etf:510050', timeframe: '1d' });
+    const result = await router.history({ venue: 'sse', ticker: 'etf:510050', timeframe: '1d' });
     expect(result).toMatchObject({ ok: true, data: { venue: 'sse' } });
     expect(bars).toHaveBeenCalledWith(expect.objectContaining({ ticker: '510050', market: 'etf' }));
   });
@@ -230,18 +211,18 @@ describe('router.history', () => {
       directory: directoryWithMarkets(['etf']),
       feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
     });
-    await router.history({ instrument: 'sse:foo:510050', timeframe: '1d' });
+    await router.history({ venue: 'sse', ticker: 'foo:510050', timeframe: '1d' });
     expect(bars).toHaveBeenCalledWith(expect.objectContaining({ ticker: 'foo:510050' }));
   });
 
   it('与 query 同一份参数校验：from>to、limit<1 → bad-args，且不碰 feed', async () => {
     const fake = feed(async () => ({ bars: [BAR], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });
-    expect(await router.history({ instrument: '510050', timeframe: '1d', from: 2, to: 1 }))
+    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 2, to: 1 }))
       .toEqual({ ok: false, code: 'bad-args', message: expect.any(String) });
-    expect(await router.history({ instrument: '510050', timeframe: '1d', limit: 0 }))
+    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d', limit: 0 }))
       .toMatchObject({ ok: false, code: 'bad-args' });
-    expect(await router.history({ instrument: '510050', timeframe: '1d', from: Number.NaN }))
+    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d', from: Number.NaN }))
       .toMatchObject({ ok: false, code: 'bad-args' });
     expect(fake.bars).not.toHaveBeenCalled();
     expect(router.stats().errors['bad-args']).toBe(3);
@@ -250,7 +231,7 @@ describe('router.history', () => {
   it('venue 接受 ticker 但不支持周期 → not-covered，且不碰 feed', async () => {
     const fake = feed(async () => ({ bars: [], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });
-    expect(await router.history({ instrument: '510050', timeframe: '1w' }))
+    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: '1w' }))
       .toEqual({ ok: false, code: 'not-covered', message: expect.any(String) });
     expect(fake.bars).not.toHaveBeenCalled();
   });
@@ -260,7 +241,7 @@ describe('router.history', () => {
       directory: directoryFor(['D'], () => true),
       feed: feed(async () => ({ bars: [BAR], asOf: 7, stale: true })),
     });
-    expect(await router.history({ instrument: '510050', timeframe: '1d' }))
+    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d' }))
       .toEqual({ ok: true, data: { venue: 'sse', bars: [BAR] }, asOf: 7, stale: true });
   });
 
@@ -273,7 +254,7 @@ describe('router.history', () => {
       directory: directoryFor(['D'], () => true),
       feed: feed(async () => ({ bars: [], asOf: 3 })),
     });
-    expect(await router.history({ instrument: '510050', timeframe: '1d' }))
+    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d' }))
       .toEqual({ ok: true, data: { venue: 'sse', bars: [] }, asOf: 3 });
   });
 
@@ -289,7 +270,7 @@ describe('router.history', () => {
         directory: directoryFor(['D'], () => true),
         feed: feed(async () => { throw error; }),
       });
-      expect(await router.history({ instrument: '510050', timeframe: '1d' }))
+      expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d' }))
         .toEqual({ ok: false, code, message: expect.any(String) });
     }
   });
@@ -302,7 +283,7 @@ describe('router.history', () => {
         symbols: vi.fn(async () => []),
       } as unknown as HostFeed,
     });
-    await router.history({ instrument: '510050', timeframe: '1d' });
+    await router.history({ venue: 'sse', ticker: '510050', timeframe: '1d' });
     expect(router.stats()).toMatchObject({ hitLake: 1, hitCache: 1, upstream: 1 });
   });
 });
@@ -541,7 +522,7 @@ describe('router.query', () => {
       bars: [{ ...BAR, time: 0 }], asOf: 9, sources: { lake: 1, cache: 0, upstream: 0 },
     }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    expect(await router.query({ instrument: 'sse:510050', timeframe: '1d' })).toEqual({
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d' })).toEqual({
       ok: true,
       data: {
         venue: 'sse', ticker: '510050', timeframe: '1d', bars: [{ ...BAR, time: 0 }], source: 'cold',
@@ -562,7 +543,7 @@ describe('router.query', () => {
         bars: [{ ...BAR, time: 0 }], asOf: 1, ...(one.sources === undefined ? {} : { sources: one.sources }),
       }));
       const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-      const result = await router.query({ instrument: '510050', timeframe: '1d' });
+      const result = await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d' });
       expect(result).toMatchObject({ ok: true, data: { source: one.source } });
     }
   });
@@ -570,9 +551,9 @@ describe('router.query', () => {
   it('未知 venue / 不支持的周期 / 一根 bar 都没有 → not-covered，且不碰 feed', async () => {
     const { feed, bars } = seriesFeed(async () => ({ bars: [], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    expect(await router.query({ instrument: 'nope:510050', timeframe: '1d' }))
+    expect(await router.query({ venue: 'nope', ticker: '510050', timeframe: '1d' }))
       .toMatchObject({ ok: false, code: 'not-covered' });
-    expect(await router.query({ instrument: '510050', timeframe: '1w' }))
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1w' }))
       .toMatchObject({ ok: false, code: 'not-covered' });
     expect(bars).toHaveBeenCalledTimes(0);
 
@@ -580,20 +561,20 @@ describe('router.query', () => {
       directory: directoryFor(['D'], () => true),
       feed: seriesFeed(async () => ({ bars: [], asOf: 1 })).feed,
     });
-    expect(await empty.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY }))
+    expect(await empty.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: DAY }))
       .toMatchObject({ ok: false, code: 'not-covered' });
   });
 
   it('参数错误 → bad-args，且不碰 feed', async () => {
     const { feed, bars } = seriesFeed(async () => ({ bars: [BAR], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    expect(await router.query({ instrument: '510050', timeframe: 'tick' }))
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: 'tick' }))
       .toMatchObject({ ok: false, code: 'bad-args' });
-    expect(await router.query({ instrument: '510050', timeframe: '1d', from: 2, to: 1 }))
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 2, to: 1 }))
       .toMatchObject({ ok: false, code: 'bad-args' });
-    expect(await router.query({ instrument: '510050', timeframe: '1d', limit: 0 }))
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', limit: 0 }))
       .toMatchObject({ ok: false, code: 'bad-args' });
-    expect(await router.query({ instrument: '510050', timeframe: '1d', from: Number.NaN }))
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: Number.NaN }))
       .toMatchObject({ ok: false, code: 'bad-args' });
     expect(bars).not.toHaveBeenCalled();
   });
@@ -609,8 +590,8 @@ describe('router.query', () => {
       directory: directoryFor(['D'], () => true),
       feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
     });
-    const first = router.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
-    const second = router.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    const first = router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: DAY });
+    const second = router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: DAY });
     release();
     const [left, right] = await Promise.all([first, second]);
     expect(left).toEqual(right);
@@ -635,8 +616,8 @@ describe('router.query', () => {
     const feed = createSharedFeed({ inner, lake: () => undefined, now: () => 10_000 });
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed, now: () => 10_000 });
 
-    const first = router.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
-    const second = router.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    const first = router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: DAY });
+    const second = router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: DAY });
     release();
     const [left, right] = await Promise.all([first, second]);
     expect(left).toEqual(right);
@@ -654,7 +635,7 @@ describe('router.query', () => {
       sources: { lake: 2, cache: 0, upstream: 0 },
     }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    expect(await router.query({ instrument: '510050', timeframe: '1d', from: 0, to: 3 * DAY })).toEqual({
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: 3 * DAY })).toEqual({
       ok: true,
       data: {
         venue: 'sse',
@@ -697,7 +678,7 @@ describe('router.query', () => {
       feed: feedFor([bar(FRIDAY), bar(MONDAY)], [FRIDAY, MONDAY]),
       now: () => at,
     });
-    const bridged = await weekendOnly.query({ instrument: '510050', timeframe: '1d', from: FRIDAY, to: MONDAY + DAY });
+    const bridged = await weekendOnly.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: FRIDAY, to: MONDAY + DAY });
     expect(bridged).toMatchObject({ ok: true });
     if (bridged.ok) {
       expect(bridged.data.gaps).toBeUndefined();
@@ -710,7 +691,7 @@ describe('router.query', () => {
       feed: feedFor([bar(FRIDAY), bar(WEDNESDAY)], [FRIDAY, MONDAY, TUESDAY, WEDNESDAY]),
       now: () => at + 3 * DAY,
     });
-    const holed = await missing.query({ instrument: '510050', timeframe: '1d', from: FRIDAY, to: WEDNESDAY + DAY });
+    const holed = await missing.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: FRIDAY, to: WEDNESDAY + DAY });
     expect(holed).toMatchObject({ ok: true, stale: true });
     if (holed.ok) {
       // 周一、周二各一段单日缺口。
@@ -724,7 +705,7 @@ describe('router.query', () => {
       bars: [{ ...BAR, time: 3 * DAY }], asOf: 1, sources: { lake: 1, cache: 0, upstream: 0 },
     }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    const result = await router.query({ instrument: '510050', timeframe: '1d', from: 0, to: 3 * DAY, limit: 1 });
+    const result = await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: 3 * DAY, limit: 1 });
     expect(result).toMatchObject({ ok: true, data: { source: 'cold' } });
     if (result.ok) {
       expect(result.data.gaps).toBeUndefined();
@@ -745,7 +726,7 @@ describe('router.query', () => {
         directory: directoryFor(['D'], () => true),
         feed: seriesFeed(async () => { throw error; }).feed,
       });
-      expect(await router.query({ instrument: '510050', timeframe: '1d' }))
+      expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d' }))
         .toMatchObject({ ok: false, code });
     }
   });
@@ -755,7 +736,7 @@ describe('router.query', () => {
       bars: [BAR], asOf: 1, sources: { lake: 1, cache: 2, upstream: 3 },
     }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    await router.query({ instrument: '510050', timeframe: '1d' });
+    await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d' });
     const snapshot = router.stats();
     expect(snapshot).toMatchObject({ hitLake: 1, hitCache: 1, upstream: 1, singleFlight: 0 });
     snapshot.hitLake = 99;
@@ -768,7 +749,7 @@ describe('router.query', () => {
       bars: [BAR], asOf: 1, sources: { lake: 0, cache: 0, upstream: 1 },
     }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed, stats: shared });
-    await router.query({ instrument: '510050', timeframe: '1d' });
+    await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d' });
     expect(shared.upstream).toBe(1);
     expect(router.stats()).toEqual(shared);
   });
@@ -779,7 +760,7 @@ describe('router.coverage', () => {
     const coverage = vi.fn(async () => ({ complete: false, bars: 2, gaps: [{ from: DAY, to: 2 * DAY }] }));
     const { feed } = seriesFeed(async () => ({ bars: [BAR], asOf: 1 }), coverage as never);
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    expect(await router.coverage({ instrument: '510050', timeframe: '1d', from: 0, to: 2 * DAY }))
+    expect(await router.coverage({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: 2 * DAY }))
       .toMatchObject({ ok: true, data: { complete: false, bars: 2, gaps: [{ from: DAY, to: 2 * DAY }] } });
     expect(coverage).toHaveBeenCalledWith({
       venue: 'sse', ticker: '510050', timeframe: 'D', from: 0, to: 2 * DAY,
@@ -789,7 +770,7 @@ describe('router.coverage', () => {
   it('没有冷段读面时如实回答「零覆盖」，而不是假装完整', async () => {
     const { feed } = seriesFeed(async () => ({ bars: [BAR], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    expect(await router.coverage({ instrument: '510050', timeframe: '1d', from: 0, to: DAY }))
+    expect(await router.coverage({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: DAY }))
       .toMatchObject({
         ok: true,
         data: { complete: false, bars: 0, gaps: [{ from: 0, to: DAY }] },
@@ -801,11 +782,11 @@ describe('router.coverage', () => {
       directory: directoryFor(['D'], () => true),
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
     });
-    expect(await router.coverage({ instrument: '510050', timeframe: '1d', from: 2, to: 1 }))
+    expect(await router.coverage({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 2, to: 1 }))
       .toMatchObject({ ok: false, code: 'bad-args' });
-    expect(await router.coverage({ instrument: '510050', timeframe: '1d', from: 0, to: Number.NaN }))
+    expect(await router.coverage({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: Number.NaN }))
       .toMatchObject({ ok: false, code: 'bad-args' });
-    expect(await router.coverage({ instrument: 'nope:X', timeframe: '1d', from: 0, to: 1 }))
+    expect(await router.coverage({ venue: 'nope', ticker: 'X', timeframe: '1d', from: 0, to: 1 }))
       .toMatchObject({ ok: false, code: 'not-covered' });
   });
 
@@ -907,7 +888,7 @@ describe('router 的显式标记与计数', () => {
       feed: feed(async () => ({ bars: [{ ...BAR, time: 3 * DAY }], asOf: 1 })),
     });
     const result = await router.history({
-      instrument: '510050',
+      venue: 'sse', ticker: '510050',
       timeframe: '1d',
       from: 0,
       to: 3 * DAY,
@@ -922,7 +903,7 @@ describe('router 的显式标记与计数', () => {
       directory: directoryFor(['D'], () => true),
       feed: seriesFeed(async () => { throw range; }).feed,
     });
-    expect(await router.query({ instrument: '510050', timeframe: '1d' }))
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d' }))
       .toMatchObject({ ok: false, code: 'bad-args', message: expect.stringMatching(/last/) });
     expect(router.stats().errors['bad-args']).toBe(1);
     expect(router.stats().errors['upstream-error']).toBe(0);
@@ -953,8 +934,8 @@ describe('router.history 的单飞', () => {
       directory: directoryFor(['D'], () => true),
       feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
     });
-    const first = router.history({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
-    const second = router.history({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    const first = router.history({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: DAY });
+    const second = router.history({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 0, to: DAY });
     release();
     const [left, right] = await Promise.all([first, second]);
     expect(left).toEqual(right);

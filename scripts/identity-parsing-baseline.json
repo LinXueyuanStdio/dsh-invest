@@ -1,19 +1,13 @@
 [
   {
-    "file": "packages/dsh-invest-watchlist/src/client/manual.ts",
-    "line": 50,
-    "text": "const colon = text.indexOf(':');",
-    "reason": "用户手输的第一道门：这里必须解析，之后全走结构字段"
-  },
-  {
     "file": "packages/dsh-invest-watchlist/src/client/tradingview.ts",
-    "line": 183,
+    "line": 179,
     "text": "const colon = symbol.indexOf(':');",
     "reason": "第三方导出文本的导入边界"
   },
   {
     "file": "packages/dsh-invest/src/shared/invest/catalog.ts",
-    "line": 424,
+    "line": 426,
     "text": "const prefix = code.lastIndexOf(':');",
     "reason": "provider 未给 base/quote 时的目录归一化兜底"
   },

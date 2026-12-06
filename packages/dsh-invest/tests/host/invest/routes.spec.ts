@@ -25,7 +25,7 @@ describe('handleRouterRoute', () => {
     expect(captured.statusCode).toBe(0);
   });
 
-  it('history: 解析 instrument/timeframe/from/to/limit，200 + JSON', async () => {
+  it('history: 解析 venue/ticker/timeframe/from/to/limit，200 + JSON', async () => {
     const { res, captured } = fakeRes();
     const router = {
       history: async (q: unknown) => {
@@ -33,7 +33,7 @@ describe('handleRouterRoute', () => {
         return ok({ venue: 'sse', bars: [] });
       },
     } as unknown as InvestRouter;
-    const handled = await handleRouterRoute({ url: '/router/history?instrument=sse%3A510050&timeframe=1d&from=1&to=2&limit=3' }, res, router);
+    const handled = await handleRouterRoute({ url: '/router/history?venue=sse&ticker=510050&timeframe=1d&from=1&to=2&limit=3' }, res, router);
     expect(handled).toBe(true);
     expect(captured.statusCode).toBe(200);
     expect(JSON.parse(captured.body)).toEqual({ ok: true, data: { venue: 'sse', bars: [] }, asOf: 1 });
@@ -71,12 +71,12 @@ describe('handleRouterRoute', () => {
         return ok({ venue: 'fmp', bars: [] });
       },
     } as unknown as InvestRouter;
-    await handleRouterRoute({ url: '/router/history?instrument=fmp%3AAAPL&timeframe=1m&session=extended' }, res, router);
+    await handleRouterRoute({ url: '/router/history?venue=fmp&ticker=AAPL&timeframe=1m&session=extended' }, res, router);
 
     const bad = fakeRes();
     const called = vi.fn();
     await handleRouterRoute(
-      { url: '/router/history?instrument=fmp%3AAAPL&timeframe=1m&session=overnight' },
+      { url: '/router/history?venue=fmp&ticker=AAPL&timeframe=1m&session=overnight' },
       bad.res,
       { history: called } as unknown as InvestRouter,
     );
@@ -102,11 +102,11 @@ describe('handleRouterRoute', () => {
     } as unknown as InvestRouter;
 
     // 405：方法不对
-    await handleRouterRoute({ method: 'POST', url: '/router/history?instrument=a&timeframe=1d' }, fakeRes().res, router);
+    await handleRouterRoute({ method: 'POST', url: '/router/history?venue=a&ticker=1&timeframe=1d' }, fakeRes().res, router);
     expect(noteError).toHaveBeenLastCalledWith('bad-args');
-    // 400：query 串缺 instrument/timeframe
+    // 400：query 串缺 venue/ticker/timeframe
     await handleRouterRoute({ url: '/router/history?timeframe=1d' }, fakeRes().res, router);
-    // 400：quote 缺 instrument
+    // 400：quote 缺 venue/ticker
     await handleRouterRoute({ url: '/router/quote' }, fakeRes().res, router);
     // 400：coverage 缺 from/to
     await handleRouterRoute({ url: '/router/coverage?venue=sse&ticker=510050&timeframe=1d' }, fakeRes().res, router);

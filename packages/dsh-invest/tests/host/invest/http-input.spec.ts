@@ -9,14 +9,9 @@ describe('instrumentQueryOf', () => {
       .toEqual({ venue: 'Tencent', ticker: '600519' });
   });
 
-  it('只给 instrument 时在边界拆一次', () => {
-    expect(instrumentQueryOf(new URLSearchParams('instrument=tencent%3Astock%3A600519')))
-      .toEqual({ venue: 'tencent', market: 'stock', ticker: '600519' });
-  });
-
   it('缺 venue 或 ticker 时 undefined', () => {
     expect(instrumentQueryOf(new URLSearchParams('ticker=600519'))).toBeUndefined();
     expect(instrumentQueryOf(new URLSearchParams('venue=tencent'))).toBeUndefined();
-    expect(instrumentQueryOf(new URLSearchParams('instrument=600519'))).toBeUndefined();
+    expect(instrumentQueryOf(new URLSearchParams('instrument=tencent%3A600519'))).toBeUndefined();
   });
 });

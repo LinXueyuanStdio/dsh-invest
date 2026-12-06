@@ -27,16 +27,20 @@ describe('InvestDirectory', () => {
     expect(directory.revision()).toBe('7');
   });
 
-  it('无前缀 ticker：按 accepts + timeframe 选第一个 venue', () => {
+  it('按结构化 venue 选源：周期不支持时问下一个候选', () => {
     const registry = createTestSources();
     registry.register(source('a', venue('a', ['D'], () => true)));
     registry.register(source('b', venue('b', ['D', 'W'], (t) => t === '600519')));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveHistory('600519', 'D')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
-    expect(directory.resolveHistory('600519', 'W')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'b' }) });
+    expect(directory.resolveHistoryRef({ venue: 'a', ticker: '600519' }, 'D'))
+      .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
+    expect(directory.resolveHistoryRef({ venue: 'b', ticker: '600519' }, 'W'))
+      .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'b' }) });
+    expect(directory.resolveHistoryRef({ venue: 'a', ticker: '600519' }, 'W'))
+      .toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'a' }) });
   });
 
-  it('多市场且无前缀 ticker：用 defaultMarket 解析，不判 no-timeframe', () => {
+  it('多市场且没给市场键：用 defaultMarket 解析，不判 no-timeframe', () => {
     const registry = createTestSources();
     registry.register(source('binance', {
       ...venue('binance', ['D'], () => true),
@@ -45,21 +49,22 @@ describe('InvestDirectory', () => {
       caps: { history: { markets: ['spot', 'linear-usdt'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
     } as never));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveHistory('binance:BTCUSDT', 'D')).toEqual({
+    expect(directory.resolveHistoryRef({ venue: 'binance', ticker: 'BTCUSDT' }, 'D')).toEqual({
       kind: 'ok',
       venue: expect.objectContaining({ id: 'binance' }),
     });
   });
 
-  it('带前缀 ticker：只认那个 venue；不存在 → no-venue', () => {
+  it('只认给定的 venue；不存在 → no-venue', () => {
     const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], () => true)));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveHistory('nope:510050', 'D')).toEqual({ kind: 'no-venue' });
-    expect(directory.resolveHistory('sse:510050', 'D')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
+    expect(directory.resolveHistoryRef({ venue: 'nope', ticker: '510050' }, 'D')).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveHistoryRef({ venue: 'sse', ticker: '510050' }, 'D'))
+      .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
   });
 
-  it('resolveHistoryRef：venue 与 ticker 分开给，不拆串', () => {
+  it('resolveHistoryRef：venue 与 ticker 分开给', () => {
     const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], (t) => t.startsWith('5'))));
     registry.register(source('szse', {
@@ -68,23 +73,23 @@ describe('InvestDirectory', () => {
       caps: { history: { markets: ['etf'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
     } as never));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveHistoryRef?.({ venue: 'sse', ticker: '510050' }, 'D'))
+    expect(directory.resolveHistoryRef({ venue: 'sse', ticker: '510050' }, 'D'))
       .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
     // ticker 里带市场段但结构化 market 没给时，按该 venue 声明的市场表剥一次。
-    expect(directory.resolveHistoryRef?.({ venue: 'szse', ticker: 'etf:159915' }, 'D'))
+    expect(directory.resolveHistoryRef({ venue: 'szse', ticker: 'etf:159915' }, 'D'))
       .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'szse' }) });
-    expect(directory.resolveHistoryRef?.({ venue: 'nope', ticker: '510050' }, 'D')).toEqual({ kind: 'no-venue' });
-    expect(directory.resolveHistoryRef?.({ venue: 'sse', ticker: '510050' }, 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
+    expect(directory.resolveHistoryRef({ venue: 'nope', ticker: '510050' }, 'D')).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveHistoryRef({ venue: 'sse', ticker: '510050' }, 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
   });
 
   it('venue 接受 ticker 但不支持该周期 → no-timeframe', () => {
     const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], () => true)));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveHistory('sse:510050', 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
+    expect(directory.resolveHistoryRef({ venue: 'sse', ticker: '510050' }, 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
   });
 
-  it('resolveQuote：有前缀只认那个 venue，裸 ticker 取第一个 accepts 的', () => {
+  it('resolveQuote：按给定 venue 选源', () => {
     const registry = createTestSources();
     registry.register(source('a', venue('a', ['D'], () => true)));
     registry.register(source('b', venue('b', ['D'], (t) => t === '600519')));
@@ -122,7 +127,7 @@ describe('InvestDirectory', () => {
     expect(directory.resolveQuoteRef({ venue: 'tencent', ticker: '510050', market: 'etf' })).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'tencent' }) });
   });
 
-  it('resolveHistory：市场键前缀不是 ticker 的一部分（严格 accepts 也要剥）', () => {
+  it('resolveHistoryRef：市场键前缀不是 ticker 的一部分（严格 accepts 也要剥）', () => {
     const registry = createTestSources();
     registry.register(source('tencent', {
       ...venue('tencent', ['D'], (ticker) => ticker === '603986'),
@@ -131,12 +136,13 @@ describe('InvestDirectory', () => {
     } as never));
     const directory = createInvestDirectory(registry);
     // 腾讯这类单市场 venue 的 accepts 只认纯代码；前缀必须由目录层剥掉。
-    expect(directory.resolveHistory('tencent:stock:603986', 'D')).toEqual({
+    expect(directory.resolveHistoryRef({ venue: 'tencent', ticker: 'stock:603986' }, 'D')).toEqual({
       kind: 'ok',
       venue: expect.objectContaining({ id: 'tencent' }),
     });
     // 没声明过的段不剥：`nope` 不是市场键，不能把它当 ticker 前缀吞掉。
-    expect(directory.resolveHistory('tencent:nope:603986', 'D')).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveHistoryRef({ venue: 'tencent', ticker: 'nope:603986' }, 'D'))
+      .toEqual({ kind: 'no-venue' });
   });
 
   it('resolveCatalog 只留能枚举的 venue，可按 id 过滤', () => {
@@ -157,8 +163,8 @@ describe('InvestDirectory 用 supports() 判能力', () => {
       caps: { history: { markets: ['etf'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
     } as never));
     const directory = createInvestDirectory(registry);
-    expect(directory.resolveHistory('sse:510050', 'D')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
-    expect(directory.resolveHistory('sse:510050', 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
+    expect(directory.resolveHistoryRef({ venue: 'sse', ticker: '510050' }, 'D')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
+    expect(directory.resolveHistoryRef({ venue: 'sse', ticker: '510050' }, 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
   });
 
   it('caps.snapshot 缺席 → quote 不选它；caps.catalog 不覆盖市场 → 目录过滤', () => {
@@ -174,39 +180,6 @@ describe('InvestDirectory 用 supports() 判能力', () => {
   });
 });
 
-describe('裸标的的自动选源跳过 synthetic', () => {
-  const history = (extra: Record<string, unknown> = {}) => ({
-    history: { markets: ['spot'], timeframes: ['1d'], pageSize: 100, adjust: ['none'], ...extra },
-  });
-
-  it('测试网不进裸标的候选，但显式前缀仍可读', () => {
-    const registry = createTestSources();
-    registry.register(source('binance', {
-      ...venue('binance', ['D'], () => true),
-      caps: history(),
-    } as never));
-    registry.register(source('binance-testnet', {
-      ...venue('binance-testnet', ['D'], () => true),
-      caps: history({ synthetic: true }),
-    } as never));
-    const directory = createInvestDirectory(registry);
-    expect(directory.resolveHistoryCandidates!('BTCUSDT', 'D').map((one) => one.id)).toEqual(['binance']);
-    expect(directory.resolveHistoryCandidates!('binance-testnet:BTCUSDT', 'D').map((one) => one.id))
-      .toEqual(['binance-testnet']);
-  });
-
-  it('只有 synthetic 能供时仍返回它：宁可读到测试网，也不要说这个标的没人供', () => {
-    const registry = createTestSources();
-    registry.register(source('binance-testnet', {
-      ...venue('binance-testnet', ['D'], () => true),
-      caps: history({ synthetic: true }),
-    } as never));
-    const directory = createInvestDirectory(registry);
-    expect(directory.resolveHistoryCandidates!('BTCUSDT', 'D').map((one) => one.id))
-      .toEqual(['binance-testnet']);
-  });
-});
-
 describe('结构化标的上下文', () => {
   it('请求带的 market / type 原样传给 accepts', () => {
     const seen: Array<{ market?: string; type?: string }> = [];
@@ -216,10 +189,12 @@ describe('结构化标的上下文', () => {
       return ticker === '559652';
     })));
     const directory = createInvestDirectory(registry);
-    const venues = directory.resolveHistoryCandidates!('kalshi:559652', 'D', {
+    const venues = directory.resolveHistoryRefCandidates({
+      venue: 'kalshi',
+      ticker: '559652',
       market: 'prediction',
       type: 'prediction',
-    });
+    }, 'D');
     expect(venues.map((one) => one.id)).toEqual(['kalshi']);
     expect(seen.at(-1)).toEqual({ market: 'prediction', type: 'prediction' });
   });
