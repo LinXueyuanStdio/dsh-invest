@@ -52,7 +52,7 @@ describe('字典', () => {
       subscribe: () => () => undefined,
     };
     const t = boundTranslate(face);
-    expect(t('page.data.copy')).toBe(fallbackTranslate('page.data.copy'));
+    expect(t('page.diagnostics.copy')).toBe(fallbackTranslate('page.diagnostics.copy'));
     expect(t('me.notice.unavailable', { title: '更新与关于' })).toBe('"{title}" has no page yet.'.replace('{title}', '更新与关于'));
   });
 

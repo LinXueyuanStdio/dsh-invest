@@ -9,7 +9,6 @@ import {
   ME_NAV_ID,
   ME_NAV_ORDER,
   ME_PAGE_ABOUT,
-  ME_PAGE_DATA,
   ME_PAGE_DIAGNOSTICS,
   ME_SLOT_OWNER_ID,
   OVERLAY_SLOT,
@@ -212,7 +211,7 @@ describe('浏览器半入口', () => {
     apply(host.ctx);
     const items = host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT);
     expect(items.map((entry) => entry.spec['id'])).toEqual([
-      'settings', 'about', 'data', 'diagnostics',
+      'settings', 'about', 'diagnostics',
     ]);
     for (const item of items) expect(item.spec['priority']).toBe(1000);
     for (const item of items) expect(meEntryOf(item.component)?.section).toBe('builtin');
@@ -220,11 +219,11 @@ describe('浏览器半入口', () => {
     expect(meEntryOf(settings?.component)?.target).toEqual({ kind: 'plugin', packageName: 'dsh-invest-workbench' });
   });
 
-  it('三个自带二级页注册进核心页面栈', () => {
+  it('两个自带二级页注册进核心页面栈', () => {
     const host = makeHost();
     apply(host.ctx);
     expect([...host.pageRegistrations.keys()].sort()).toEqual([
-      ME_PAGE_ABOUT, ME_PAGE_DATA, ME_PAGE_DIAGNOSTICS,
+      ME_PAGE_ABOUT, ME_PAGE_DIAGNOSTICS,
     ].sort());
   });
 
@@ -267,7 +266,7 @@ describe('浏览器半入口', () => {
     const host = makeHost({ omitPluginNavigation: true });
     apply(host.ctx);
     expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT).map((entry) => entry.spec['id'])).toEqual([
-      'about', 'data', 'diagnostics',
+      'about', 'diagnostics',
     ]);
   });
 
@@ -276,7 +275,7 @@ describe('浏览器半入口', () => {
     apply(host.ctx);
     expect(host.pageRegistrations.has(ME_PAGE_ABOUT)).toBe(false);
     expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT).map((entry) => entry.spec['id'])).toEqual([
-      'settings', 'data', 'diagnostics',
+      'settings', 'diagnostics',
     ]);
   });
 

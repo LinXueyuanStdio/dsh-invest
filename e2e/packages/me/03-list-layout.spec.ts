@@ -11,7 +11,7 @@ import { expect, test, type Locator } from '@playwright/test';
 import { meSurface, openMe } from '../../support/me.ts';
 
 const PLUGIN_ORDER = ['token-plan', 'schedule', 'price-alerts'];
-const BUILTIN_ORDER = ['settings', 'about', 'data', 'diagnostics'];
+const BUILTIN_ORDER = ['settings', 'about', 'diagnostics'];
 
 /** 一个分区里各行的 data-entry-id,按 DOM 顺序。 */
 async function entryIds(section: Locator): Promise<(string | null)[]> {

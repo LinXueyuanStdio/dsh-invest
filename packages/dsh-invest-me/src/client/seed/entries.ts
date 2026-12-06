@@ -9,7 +9,7 @@
  */
 
 import { createElement } from 'react';
-import { Activity, FolderOpen, Info, Settings } from 'lucide-react';
+import { Activity, Info, Settings } from 'lucide-react';
 import { meEntry, type MeEntryDescriptor, type MeEntryStatusSource } from '../../entries.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -60,25 +60,8 @@ export function seedEntries(
       },
     },
     {
-      id: 'data',
-      order: 20,
-      descriptor: {
-        title: () => t('entry.data.title'),
-        icon: icon(FolderOpen),
-        section: 'builtin',
-        status: () => ({ text: t('entry.data.status') }),
-        target: {
-          kind: 'page',
-          pageKind: 'me:data',
-          params: (context) => ({
-            ...(context.workspace === undefined ? {} : { workspace: context.workspace }),
-          }),
-        },
-      },
-    },
-    {
       id: 'diagnostics',
-      order: 30,
+      order: 20,
       descriptor: {
         title: () => t('entry.diagnostics.title'),
         icon: icon(Activity),

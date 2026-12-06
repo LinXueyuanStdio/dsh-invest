@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, type ReactElement } from 'react';
 import type { InvestUpdateFace } from 'dsh-invest/client/service';
 import { createAboutPage } from '../../src/client/seed/about-page.tsx';
-import { createDataPage } from '../../src/client/seed/data-page.tsx';
 import { createDiagnosticsPage } from '../../src/client/seed/diagnostics-page.tsx';
 import { createValueStore, type ValueStore } from '../../src/client/store.ts';
 import { fallbackTranslate } from '../../src/client/i18n.ts';
@@ -137,17 +136,43 @@ describe('更新与关于', () => {
 
 });
 
-describe('数据目录', () => {
-  it('按工作区拼出路径;复制按钮写入剪贴板并给出已复制', async () => {
+describe('诊断与日志', () => {
+  it('读到健康信息时显示版本、构建时间与数据目录路径', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, name: 'dsh-invest', version: '0.2.0', build: 'B', storage: { state: 'ready' } }),
+    })));
+    const Page = createDiagnosticsPage(fallbackTranslate);
+    const view = mount(createElement(Page, pageProps({ workspace: '/w/' }) as never));
+    expect(view.text()).toContain('Reading health');
+    await flush();
+    await flush();
+    expect(view.text()).toContain('0.2.0');
+    expect(view.text()).toContain('B');
+    expect(view.text()).toContain('ready');
+    expect(view.text()).toContain('/w/.dsh/invest');
+    expect(view.text()).toContain('/w/.dsh/invest/charts');
+    expect(view.text()).toContain('/w/.dsh/invest/client.log');
+    expect(view.text()).toContain('$DSH_HOME/invest/logs');
+    view.unmount();
+  });
+
+  it('复制路径写入剪贴板并给出已复制', async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(globalThis.navigator, 'clipboard', {
       configurable: true,
       value: { writeText },
     });
-    const Page = createDataPage(fallbackTranslate);
-    const view = mount(createElement(Page, pageProps({ workspace: '/w/' }) as never));
-    expect(view.text()).toContain('/w/.dsh/invest/charts');
-    expect(view.text()).toContain('$DSH_HOME/invest/logs');
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, name: 'dsh-invest', version: '0.2.0', build: 'B' }),
+    })));
+    const Page = createDiagnosticsPage(fallbackTranslate);
+    const view = mount(createElement(Page, pageProps({ workspace: '/w' }) as never));
+    await flush();
+    await flush();
     await flush(() => {
       const button = [...view.queryAll('button')].find((one) => one.textContent === 'Copy');
       (button as HTMLElement | undefined)?.click();
@@ -158,29 +183,15 @@ describe('数据目录', () => {
     view.unmount();
   });
 
-  it('工作区缺席时只说没有工作区信息', () => {
-    const Page = createDataPage(fallbackTranslate);
-    const view = mount(createElement(Page, pageProps({}) as never));
-    expect(view.text()).toContain('no workspace');
-    view.unmount();
-  });
-});
-
-describe('诊断与日志', () => {
-  it('读到健康信息时显示版本与构建时间', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true, name: 'dsh-invest', version: '0.2.0', build: 'B', storage: { state: 'ready' } }),
-    })));
+  it('工作区缺席时只说没有工作区信息,宿主日志照常可复制', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
     const Page = createDiagnosticsPage(fallbackTranslate);
-    const view = mount(createElement(Page, pageProps({ workspace: '/w' }) as never));
-    expect(view.text()).toContain('Reading health');
+    const view = mount(createElement(Page, pageProps({}) as never));
     await flush();
     await flush();
-    expect(view.text()).toContain('0.2.0');
-    expect(view.text()).toContain('B');
-    expect(view.text()).toContain('ready');
+    expect(view.text()).toContain('no workspace');
+    expect(view.text()).toContain('$DSH_HOME/invest/logs');
+    expect([...view.queryAll('button')].some((one) => one.textContent === 'Copy')).toBe(true);
     view.unmount();
   });
 

@@ -32,7 +32,6 @@ export const ME_BUNDLE_PACKAGE = 'dsh-invest-workbench';
 
 /** 首批条目自带的二级页 kind。 */
 export const ME_PAGE_ABOUT = 'me:about';
-export const ME_PAGE_DATA = 'me:data';
 export const ME_PAGE_DIAGNOSTICS = 'me:diagnostics';
 
 /** 首批条目的兜底优先级:所属插件用更低的 priority 注册同 id 即可接管。 */

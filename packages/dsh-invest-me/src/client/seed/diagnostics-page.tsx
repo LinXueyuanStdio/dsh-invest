@@ -1,9 +1,13 @@
 /**
  * 「诊断与日志」二级页。
  *
- * 读一次 `/dsh-invest/health`(只读、loopback),把版本/构建时间/存储状态与日志
- * 位置摆出来,并允许复制成一段可粘贴的诊断文本。健康检查失败是可重试的读失败,
- * 不是空白。
+ * 读一次 `/dsh-invest/health`(只读、loopback),把版本/构建时间/存储状态摆出来;
+ * 同一页再列出本会话的数据目录路径(工作区数据、图表、客户端日志、宿主日志),
+ * 并允许逐条复制 —— 路径与诊断回答的是同一个问题:要去哪里看。整页还能复制成
+ * 一段可粘贴的诊断文本。
+ *
+ * 健康检查失败是可重试的读失败,不是空白;没有工作区信息时只说明这一点,
+ * 宿主日志与诊断复制照常可用。
  *
  * @module dsh-invest-me/client/seed/diagnostics-page
  */
@@ -13,8 +17,13 @@ import { PageHeader } from 'dsh-invest/client';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import { MeField, MePageContent } from '../components/page-frame.tsx';
 import type { Translate } from '../i18n.ts';
-import type { MeWorkspacePageParams } from './data-page.tsx';
-import { useCopy } from './use-copy.ts';
+import { useCopy, type CopyState } from './use-copy.ts';
+
+/** 页面参数。 */
+export interface MeWorkspacePageParams {
+  /** 本会话的工作区绝对路径;宿主没给时缺席。 */
+  readonly workspace?: string;
+}
 
 /** `/health` 里本页用到的字段。 */
 interface HealthBody {
@@ -43,6 +52,30 @@ function storageStateOf(body: HealthBody): string | undefined {
 /** 文本字段。 */
 function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/** 一个能复制的路径字段。 */
+function PathField(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly fieldKey: string;
+  readonly t: Translate;
+  readonly onCopy: (key: string, value: string) => void;
+  readonly state: CopyState;
+}): ReactElement {
+  const copied = props.state.copied && props.state.key === props.fieldKey;
+  return createElement(
+    MeField,
+    {
+      label: props.label,
+      action: createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-me-button dsh-invest-me-copy',
+        onClick: () => { props.onCopy(props.fieldKey, props.value); },
+      }, copied ? props.t('page.diagnostics.copiedPath') : props.t('page.diagnostics.copyPath')),
+    },
+    createElement('code', { className: 'dsh-invest-me-code' }, props.value),
+  );
 }
 
 /**
@@ -93,6 +126,8 @@ export function createDiagnosticsPage(
     const base = workspace === undefined || workspace.trim() === ''
       ? undefined
       : workspace.replace(/[\\/]+$/, '');
+    const workspaceData = base === undefined ? undefined : `${base}/.dsh/invest`;
+    const charts = base === undefined ? undefined : `${base}/.dsh/invest/charts`;
     const clientLog = base === undefined ? undefined : `${base}/.dsh/invest/client.log`;
     const hostLogs = '$DSH_HOME/invest/logs';
     const body = state.kind === 'ready' ? state.body : undefined;
@@ -108,9 +143,35 @@ export function createDiagnosticsPage(
       `build: ${build ?? 'unknown'}`,
       `storage: ${storage ?? 'unknown'}`,
       `locale: ${locale ?? 'unknown'}`,
+      `workspace data: ${workspaceData ?? 'unknown'}`,
+      `charts: ${charts ?? 'unknown'}`,
       `client log: ${clientLog ?? 'unknown'}`,
       `host logs: ${hostLogs}`,
     ].join('\n');
+
+    const pathFields: ReactElement[] = [];
+    if (workspaceData !== undefined && charts !== undefined) {
+      pathFields.push(
+        createElement(PathField, {
+          key: 'workspace',
+          fieldKey: 'workspace',
+          label: t('page.diagnostics.workspace'),
+          value: workspaceData,
+          t,
+          onCopy,
+          state: copy,
+        }),
+        createElement(PathField, {
+          key: 'charts',
+          fieldKey: 'charts',
+          label: t('page.diagnostics.charts'),
+          value: charts,
+          t,
+          onCopy,
+          state: copy,
+        }),
+      );
+    }
 
     return createElement(
       MePageContent,
@@ -143,24 +204,28 @@ export function createDiagnosticsPage(
       body === undefined ? null : createElement(MeField, { label: t('page.diagnostics.build') }, build ?? t('page.about.unknown')),
       storage === undefined ? null : createElement(MeField, { label: t('page.diagnostics.storage') }, storage),
       createElement(MeField, { label: t('page.diagnostics.locale') }, locale ?? t('page.about.unknown')),
-      clientLog === undefined
+      workspaceData === undefined
         ? createElement('p', { className: 'dsh-invest-me-note' }, t('page.diagnostics.noWorkspace'))
-        : createElement(MeField, {
+        : null,
+      ...pathFields,
+      clientLog === undefined
+        ? null
+        : createElement(PathField, {
+            fieldKey: 'client-log',
             label: t('page.diagnostics.clientLog'),
-            action: createElement('button', {
-              type: 'button',
-              className: 'dsh-invest-me-button',
-              onClick: () => { onCopy('client-log', clientLog); },
-            }, copy.copied && copy.key === 'client-log' ? t('page.data.copied') : t('page.data.copy')),
-          }, createElement('code', { className: 'dsh-invest-me-code' }, clientLog)),
-      createElement(MeField, {
+            value: clientLog,
+            t,
+            onCopy,
+            state: copy,
+          }),
+      createElement(PathField, {
+        fieldKey: 'host-logs',
         label: t('page.diagnostics.hostLogs'),
-        action: createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-me-button',
-          onClick: () => { onCopy('host-logs', hostLogs); },
-        }, copy.copied && copy.key === 'host-logs' ? t('page.data.copied') : t('page.data.copy')),
-      }, createElement('code', { className: 'dsh-invest-me-code' }, hostLogs)),
+        value: hostLogs,
+        t,
+        onCopy,
+        state: copy,
+      }),
       createElement('div', { className: 'dsh-invest-me-field' },
         createElement('button', {
           type: 'button',

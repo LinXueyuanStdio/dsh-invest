@@ -1,7 +1,7 @@
 /**
  * 「我的」二级页的页头。
  *
- * 钉住的是**跨页面的一致性**:四个二级页都用核心 `PageHeader`(同一个返回键、
+ * 钉住的是**跨页面的一致性**:三个二级页都用核心 `PageHeader`(同一个返回键、
  * 同一个标题类、同一套 sticky/底色),schedule 不再自己画一套。深色主题下
  * 页头底色必须跟页面栈同源,否则会出现白底浅字。
  *
@@ -11,7 +11,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { meSurface, openMe, openMeEntry } from '../../support/me.ts';
 
-const DETAIL_ENTRIES = ['about', 'data', 'diagnostics', 'schedule'] as const;
+const DETAIL_ENTRIES = ['about', 'diagnostics', 'schedule'] as const;
 
 /** 读一页的页头状态:位置、底色、标题色、返回键图标。 */
 async function headerFacts(page: Page) {
@@ -35,7 +35,7 @@ async function headerFacts(page: Page) {
 }
 
 test.describe('US-91 「我的」二级页共用一套页头', () => {
-  test('四条二级页都是图标返回键 + 同一个标题类', async ({ page }, testInfo) => {
+  test('三条二级页都是图标返回键 + 同一个标题类', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await openMe(page);
     await page.getByText(/Could not save chart appearance|外观设置未能保存/).waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
@@ -53,6 +53,10 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
       await expect(stack.locator('.dsh-invest-schedule-header')).toHaveCount(0);
       if (id === 'schedule') {
         await expect(header.locator('.dsh-invest-page-actions button')).toBeVisible();
+      }
+      if (id === 'diagnostics') {
+        // 数据目录路径已合并进诊断页;宿主日志是其中不依赖 workspace 的一条。
+        await expect(stack.getByText('$DSH_HOME/invest/logs')).toBeVisible();
       }
       const facts = await headerFacts(page);
       expect(facts.position).toBe('sticky');
