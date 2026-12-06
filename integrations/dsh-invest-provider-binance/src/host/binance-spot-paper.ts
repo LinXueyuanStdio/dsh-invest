@@ -20,6 +20,8 @@ import type {
   HoldingView,
   OrderFill,
   OrderIntent,
+  PaperAccountData,
+  PaperAccountFees,
   PaperBar,
   PaperMarketData,
   PaperInstrument,
@@ -106,6 +108,8 @@ export interface BinanceSpotPaperOptions {
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
   /** 公开市场数据（exchangeInfo / ticker）；生产装配注入，测试可省。 */
   readonly publicData?: BinancePaperPublic;
+  /** 账户级只读数据（费率）；没有时用 options 里的 preset。 */
+  readonly accountData?: PaperAccountData;
 }
 
 const DEFAULT_FEES = { makerBps: 10, takerBps: 10 } as const;
@@ -196,6 +200,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     makerBps: options.fees?.makerBps ?? DEFAULT_FEES.makerBps,
     takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
   };
+  const feeRates = new Map<string, PaperAccountFees>();
   const books = new Map<string, SpotExecutorSessionBook>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
 
@@ -279,8 +284,9 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
   }
 
   /** 现货手续费：成交名义 × 基点；挂单成交用 maker 档。 */
-  function feeOf(notional: number, maker: boolean): number {
-    const bps = maker ? fees.makerBps : fees.takerBps;
+  function feeOf(symbol: string, notional: number, maker: boolean): number {
+    const rates = feeRates.get(symbol) ?? fees;
+    const bps = maker ? rates.makerBps : rates.takerBps;
     return Number.isFinite(bps) && bps > 0 ? notional * (bps / 10_000) : 0;
   }
 
@@ -308,8 +314,8 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
   ): OrderFill {
     const qty = order.qty;
     const notional = qty * price;
-    const fee = feeOf(notional, maker);
     const symbol = binanceSymbol(order.instrumentId);
+    const fee = feeOf(symbol, notional, maker);
     const current = book.positions[symbol];
     if (order.side === 'buy' && notional + fee > book.cash) throw paperExecutionError('insufficient-funds');
     if (order.side === 'sell' && (current === undefined || current.qty < qty)) {
@@ -421,6 +427,11 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         throw paperExecutionError('paper-limit-price-required');
       }
       const ticker = binanceSymbol(intentTickerOf(intent));
+      const accountData = options.accountData;
+      if (accountData !== undefined && !feeRates.has(ticker)) {
+        const online = await accountData.fees(ticker);
+        if (online !== undefined) feeRates.set(ticker, online);
+      }
       const bar = await lastBar(ticker);
       if (bar !== undefined && (!Number.isFinite(bar.close) || bar.close <= 0)) {
         throw executionError('not-covered', 'history-not-installed');

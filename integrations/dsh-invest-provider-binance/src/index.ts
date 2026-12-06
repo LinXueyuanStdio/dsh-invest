@@ -31,6 +31,7 @@ import { createBinanceCoinmPaperExecutor } from './host/binance-coinm-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { createBinanceOnlineFunding } from './host/binance-online-funding.ts';
 import { createBinancePaperPublic } from './host/binance-paper-public.ts';
+import { createBinancePaperAccountData } from './host/binance-paper-account.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
 import { binanceCredentials } from './host/binance-credentials.ts';
 import { SPOT_PREFIXES } from './host/binance-spot.ts';
@@ -113,7 +114,14 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Bin
 }
 
 /** 现货执行器（paper 走本地账本，testnet/live 共用一个实现）。 */
-function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
+type PaperDataReader = () => Promise<{ readonly apiKey: string; readonly apiSecret: string } | undefined>;
+
+function spotExecutor(
+  mode: ExecutionMode,
+  scope: ExecutorScope,
+  credentials?: import('dsh-invest').ProviderCredentials,
+  paperData?: PaperDataReader,
+) {
   if (mode === 'paper') {
     return createBinanceSpotPaperExecutor({
       scope,
@@ -123,6 +131,12 @@ function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
       publicData: createBinancePaperPublic({
         egress: () => scope.egress(),
         kind: 'spot',
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
+      accountData: createBinancePaperAccountData({
+        egress: () => scope.egress(),
+        kind: 'spot',
+        ...(paperData === undefined ? {} : { credentials: paperData }),
         ...(scope.warn === undefined ? {} : { warn: scope.warn }),
       }),
     });
@@ -144,7 +158,12 @@ function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
 }
 
 /** USDⓈ-M 执行器；id 的市场段是 `linear-usdt`。 */
-function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
+function usdmExecutor(
+  mode: ExecutionMode,
+  scope: ExecutorScope,
+  credentials?: import('dsh-invest').ProviderCredentials,
+  paperData?: PaperDataReader,
+) {
   if (mode === 'paper') {
     return createBinanceUsdmPaperExecutor({
       scope,
@@ -159,6 +178,12 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
       publicData: createBinancePaperPublic({
         egress: () => scope.egress(),
         kind: 'usdm',
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
+      accountData: createBinancePaperAccountData({
+        egress: () => scope.egress(),
+        kind: 'usdm',
+        ...(paperData === undefined ? {} : { credentials: paperData }),
         ...(scope.warn === undefined ? {} : { warn: scope.warn }),
       }),
     });
@@ -181,7 +206,12 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
 }
 
 /** COIN-M 反向永续执行器（paper 走本地账本，币本位记账；id 段 `inverse-btc`）。 */
-function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
+function coinmExecutor(
+  mode: ExecutionMode,
+  scope: ExecutorScope,
+  credentials?: import('dsh-invest').ProviderCredentials,
+  paperData?: PaperDataReader,
+) {
   if (mode === 'paper') {
     return createBinanceCoinmPaperExecutor({
       scope,
@@ -196,6 +226,12 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: 
       publicData: createBinancePaperPublic({
         egress: () => scope.egress(),
         kind: 'coinm',
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
+      accountData: createBinancePaperAccountData({
+        egress: () => scope.egress(),
+        kind: 'coinm',
+        ...(paperData === undefined ? {} : { credentials: paperData }),
         ...(scope.warn === undefined ? {} : { warn: scope.warn }),
       }),
     });
@@ -291,6 +327,7 @@ export function binanceDailyExecutionFacet(): ExecutionFacet {
 
 export function binanceExecutionFacet(
   credentialStore?: CredentialStoreFactory,
+  paperData?: PaperDataReader,
 ): ExecutionFacet {
   const credentialsFor = (prefixes: typeof SPOT_PREFIXES) =>
     credentialStore === undefined ? undefined : binanceCredentials(credentialStore, prefixes);
@@ -313,9 +350,9 @@ export function binanceExecutionFacet(
     // COIN-M 没有 paper；全局 caps.modes 表达不了，必须按市场收窄。
     modesFor: binanceModesFor,
     createIn(mode, market, scope) {
-      if (market === SPOT_MARKET) return spotExecutor(mode, scope, credentialsFor(SPOT_PREFIXES));
-      if (market === LINEAR_MARKET) return usdmExecutor(mode, scope, credentialsFor(FUTURES_PREFIXES));
-      if (market === INVERSE_MARKET) return coinmExecutor(mode, scope, credentialsFor(COINM_PREFIXES));
+      if (market === SPOT_MARKET) return spotExecutor(mode, scope, credentialsFor(SPOT_PREFIXES), paperData);
+      if (market === LINEAR_MARKET) return usdmExecutor(mode, scope, credentialsFor(FUTURES_PREFIXES), paperData);
+      if (market === INVERSE_MARKET) return coinmExecutor(mode, scope, credentialsFor(COINM_PREFIXES), paperData);
       throw new Error(`binance: 不认识的市场 ${market}`);
     },
   };
@@ -327,12 +364,35 @@ export function binanceExecutionFacet(
  * 与 ccxt 同一条：值写进 DSH 官方凭据域，覆盖启动环境；账户/连接仍可按 id 覆盖。
  * @param ctx - 宿主 context。
  */
+/**
+ * 读 paper 的只读账户凭据（`BINANCE_PAPER_API_KEY` / `BINANCE_PAPER_API_SECRET`）。
+ *
+ * 只用于费率/杠杆/保证金读取，不参与下单；没配就返回 undefined，paper 用 preset。
+ * @param ctx - 宿主 context。
+ * @returns 只读 Key；没有时 undefined。
+ */
+async function readPaperDataCredentials(
+  ctx: InvestHostCtx,
+): Promise<{ readonly apiKey: string; readonly apiSecret: string } | undefined> {
+  const seam = ctx.invest.credentials;
+  if (seam === undefined) return undefined;
+  const [apiKey, apiSecret] = await Promise.all([
+    seam.resolve('BINANCE_PAPER_API_KEY'),
+    seam.resolve('BINANCE_PAPER_API_SECRET'),
+  ]);
+  if (apiKey?.value === undefined || apiKey.value === '' || apiSecret?.value === undefined || apiSecret.value === '') {
+    return undefined;
+  }
+  return { apiKey: apiKey.value, apiSecret: apiSecret.value };
+}
+
 function registerProviderConfigs(ctx: InvestHostCtx, log: ReturnType<typeof logOf>): void {
   if (typeof ctx.invest.provideProviderConfig !== 'function' || ctx.invest.credentials === undefined) return;
   const seam = ctx.invest.credentials;
   const variants = [
     { id: 'binance', label: { zh: 'Binance · 实盘', en: 'Binance · live' }, prefix: SPOT_PREFIXES.live },
     { id: 'binance-testnet', label: { zh: 'Binance · 测试网', en: 'Binance · testnet' }, prefix: SPOT_PREFIXES.testnet },
+    { id: 'binance-paper-data', label: { zh: 'Binance · paper 只读', en: 'Binance · paper read-only' }, prefix: 'BINANCE_PAPER' },
   ] as const;
   for (const variant of variants) {
     const fields: ProviderConfigField[] = [
@@ -394,7 +454,7 @@ export function apply(ctx: InvestHostCtx): void {
           warn: (message) => log.warn(message),
         });
       return ctx.invest.provideVenues(binanceManifests(
-        binanceExecutionFacet(credentialStore),
+        binanceExecutionFacet(credentialStore, () => readPaperDataCredentials(ctx)),
         undefined,
         privateStream,
       ).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })));

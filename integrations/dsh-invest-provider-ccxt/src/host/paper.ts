@@ -22,6 +22,7 @@ import type {
   HoldingView,
   OrderFill,
   OrderIntent,
+  PaperAccountData,
   PaperBar,
   PaperInstrument,
   PaperMarketData,
@@ -55,6 +56,8 @@ export interface CcxtPaperOptions {
   readonly now?: () => number;
   /** 公开市场数据（markets / mark / funding）；生产装配注入，测试可省。 */
   readonly publicData?: CcxtPaperPublic;
+  /** 账户级只读数据（费率/杠杆）；没有时用内置 preset。 */
+  readonly accountData?: PaperAccountData;
 }
 
 interface SpotPosition {
@@ -195,6 +198,8 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   const exchangeId = options.venue.includes('.') ? options.venue.split('.').pop() ?? '' : options.venue;
   const feeBps = PAPER_FEE_BPS[exchangeId] ?? DEFAULT_FEE_BPS;
   const MAX_LEVERAGE = 125;
+  const feeBpsBySymbol = new Map<string, number>();
+  const maxLeverageBySymbol = new Map<string, number>();
 
   /** 线上最后一口价；拿不到时 undefined（调用方决定能不能用参考价兜底）。 */
   async function barPriceOf(intent: OrderIntent): Promise<number | undefined> {
@@ -331,10 +336,11 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   }
 
   /** 手续费：线性/现货收计价币，反向收结算币（USD 名义 / 价格）。 */
-  function feeOf(notionalUsd: number, price: number): number {
+  function feeOf(symbol: string, notionalUsd: number, price: number): number {
+    const bps = feeBpsBySymbol.get(symbol) ?? feeBps;
     const fee = inverse
-      ? (notionalUsd * (feeBps / 10_000)) / price
-      : notionalUsd * (feeBps / 10_000);
+      ? (notionalUsd * (bps / 10_000)) / price
+      : notionalUsd * (bps / 10_000);
     return Number.isFinite(fee) && fee > 0 ? fee : 0;
   }
 
@@ -360,7 +366,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     const current = book.spot[symbol];
     const held = current?.qty ?? 0;
     const notional = intent.qty * price;
-    const fee = feeOf(notional, price);
+    const fee = feeOf(symbol, notional, price);
     if (intent.side === 'sell' && intent.qty > held) throw Object.assign(new Error('insufficient-position'), { code: 'rejected' });
     if (intent.side === 'buy' && notional + fee > book.cash) throw Object.assign(new Error('insufficient-funds'), { code: 'rejected' });
     if (intent.side === 'buy') {
@@ -407,8 +413,9 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     const held = current?.qty ?? 0;
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
     const notionalUsd = inverse ? Math.abs(signed) * size : Math.abs(signed) * price;
-    const fee = feeOf(notionalUsd, price);
-    const leverage = Math.min(MAX_LEVERAGE, Math.max(1, intent.leverage ?? current?.leverage ?? fallbackLeverage ?? 1));
+    const fee = feeOf(symbol, notionalUsd, price);
+    const maxLeverage = maxLeverageBySymbol.get(symbol) ?? MAX_LEVERAGE;
+    const leverage = Math.min(maxLeverage, Math.max(1, intent.leverage ?? current?.leverage ?? fallbackLeverage ?? 1));
 
     if (intent.reduceOnly === true) {
       if (held === 0) throw Object.assign(new Error('reduce-only-no-position'), { code: 'rejected' });
@@ -574,6 +581,17 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       const instrument = await instrumentOf(intent);
       const symbol = unifiedSymbolOf(intent.instrumentId);
+      const accountData = options.accountData;
+      if (accountData !== undefined && !feeBpsBySymbol.has(symbol)) {
+        const online = await accountData.fees(symbol);
+        if (online !== undefined) feeBpsBySymbol.set(symbol, online.takerBps);
+      }
+      if (accountData !== undefined && !maxLeverageBySymbol.has(symbol)) {
+        const bracket = await accountData.leverageBracket(symbol);
+        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) {
+          maxLeverageBySymbol.set(symbol, bracket.maxLeverage);
+        }
+      }
       const contractSize = instrument?.contractSize ?? (inverse ? undefined : 1);
       if (derivative && inverse && (contractSize === undefined || !(contractSize > 0))) {
         // 反向合约没有 contractSize 就算不出名义/资金费；宁可拒单，不猜 1。
