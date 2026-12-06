@@ -39,7 +39,8 @@ import {
   type FetchResponseLike,
   type Shell,
 } from '../../../src/client/shell.ts';
-import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../../src/shared/document.ts';
+import { setRequestWorkspace } from '../../../src/client/session.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Drawing, type Study } from '../../../src/shared/document.ts';
 import { parseInstrumentRef, velaSymbolOf } from '../../../src/shared/invest/identity.ts';
 
 /** 测试里的文档按 `VENUE[:MARKET]:TICKER` 造：`instrument` 与派生 `symbol` 一起给。 */
@@ -164,11 +165,19 @@ function mountTestShell(
   settingsCalls: number;
   /** 提交类请求(POST)带的 JSON body,按发生顺序。 */
   writes: Array<Record<string, unknown>>;
+  /** 每条请求的 URL/方法与请求头,用来断言写回落在哪个工作区。 */
+  requests: Array<{ input: string; method: string; headers?: Record<string, string> }>;
 } {
   let calls = 0;
   let settingsCalls = 0;
   const writes: Array<Record<string, unknown>> = [];
+  const requests: Array<{ input: string; method: string; headers?: Record<string, string> }> = [];
   const fetchImpl: FetchLike = async (input, init) => {
+    requests.push({
+      input,
+      method: (init?.method ?? 'GET').toUpperCase(),
+      ...(init?.headers === undefined ? {} : { headers: init.headers }),
+    });
     // 这组用例只覆盖单端点回退；聚合端点走 shell.spec。
     if (input.includes('/dsh-invest/bootstrap')) {
       return { ok: false, status: 404, json: async () => ({ code: 'not-found' }) };
@@ -202,6 +211,7 @@ function mountTestShell(
   return {
     shell,
     writes,
+    requests,
     get fetchCalls() {
       return calls;
     },
@@ -242,6 +252,8 @@ beforeEach(() => {
 afterEach(() => {
   setPageInvest(undefined);
   getShell()?.dispose();
+  setSessionId(undefined);
+  setRequestWorkspace(undefined);
   vi.unstubAllGlobals();
   toastHost?.unmount();
   toastHost = undefined;
@@ -1923,5 +1935,29 @@ describe('实时连接', () => {
     await flush(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(document.body.textContent).toContain(DICT_ZH['chart.status.liveDown']);
     view.unmount();
+  });
+});
+
+describe('跨工作区写回', () => {
+  it('页面卸载前换了工作区:挂起的画线不写进新工作区', async () => {
+    const mounted = mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
+    const view = mount(createElement(ChartPage, { slug: 'cross', t }));
+    await settle();
+
+    const line: Drawing = { id: 'd1', type: 'trend', points: [{ time: 1_700_000_000_000, price: 1.5 }] };
+    await flush(() => { controller().emitDrawings([line]); });
+
+    // 画线还在防抖窗口里:先换工作区,再卸载 —— 提交阶段才是 flush 真正跑的时刻。
+    setSessionId('session-b');
+    setRequestWorkspace('/ws/b');
+    view.unmount();
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+    const posted = mounted.requests
+      .filter((request) => request.method === 'POST')
+      .map((request) => request.headers?.['x-dsh-invest-session']);
+    expect(posted).not.toContain('session-b');
   });
 });

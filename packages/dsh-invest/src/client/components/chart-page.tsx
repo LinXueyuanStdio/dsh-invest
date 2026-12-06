@@ -77,6 +77,7 @@ import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import { getSessionId, getShell, type CommitResult, type ReadResult } from '../shell.ts';
+import { requestIdentity } from '../session.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
@@ -922,6 +923,24 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const actions = shell.actions;
     const indicatorEngines = shell.indicatorEngines;
     const documents = shell.documentsFor(props.slug);
+    /*
+     * 这一页读写的那份 chart.json 属于**挂载时**的工作区。切换工作区时旧页在
+     * 提交阶段卸载、模块里的身份已经是新的 —— 此时再 flush 就会拿 A 的状态去写
+     * B 的同名文件。身份对不上就只读不写。
+     */
+    const owner = requestIdentity();
+    /**
+     * 画线同步器直接读写文档客户端(不经过 {@link commitQueued});这份门面让它的
+     * 写回也带上同一条身份校验,卸载时的 flush 不会落到新工作区。
+     */
+    const drawingDocuments = {
+      ...documents,
+      commit: (patch: Partial<ChartDocument>, baseRevision: number): Promise<CommitResult> => (
+        requestIdentity() === owner
+          ? documents.commit(patch, baseRevision)
+          : Promise.resolve({ ok: false, code: 'superseded', message: '工作区已切换,画线不写入新工作区。' })
+      ),
+    };
 
     /*
      * 本页对 chart.json 的读写只走这两条口子。
@@ -940,8 +959,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     };
     /** 排一次写；返回宿主结果，stale 由调用方决定是否重读重提。 */
     const commitQueued = (patch: Partial<ChartDocument>): Promise<CommitResult> => {
+      const superseded = (): CommitResult =>
+        ({ ok: false, code: 'superseded', message: '工作区已切换,这份文档的写回已作废。' });
       const run = async (): Promise<CommitResult> => {
+        // 入队时同一身份,排队期间也可能换工作区:发送前再对一次。
+        if (requestIdentity() !== owner) return superseded();
         const current = await readLatest();
+        if (requestIdentity() !== owner) return superseded();
         const result = await documents.commit(patch, current.revision);
         if (result.ok) {
           latestRead = {
@@ -967,6 +991,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       for (let attempt = 0; ; attempt += 1) {
         const result = await commitQueued(patch);
         if (result.ok) return;
+        // 身份已换:这份状态属于旧工作区,不是「保存失败」。
+        if (result.code === 'superseded') return;
         if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) {
           await readLatest(true);
           continue;
@@ -1739,8 +1765,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (!degraded && !hasWorkspace) {
         sync = createDrawingSync({
           controller: created,
-          documents,
+          documents: drawingDocuments,
           onError: (error) => {
+            // 身份已换不是「保存失败」:这份画线属于旧工作区,本来就不该再写。
+            if (error.code === 'superseded') return;
             notifyFailure('save', t('chart.notice.saveFailed', { message: error.message }));
           },
         });
