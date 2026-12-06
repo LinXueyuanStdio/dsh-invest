@@ -2419,6 +2419,41 @@ describe('批量加入', () => {
     view.unmount();
   });
 
+  it('手动输入的行在目录里取名字与市场键,一起写入', async () => {
+    const fake = makeFetch(undefined, {
+      catalog: {
+        search: () => ({
+          ok: true,
+          q: '600519',
+          limit: 8,
+          total: 1,
+          rows: [{ venue: 'tencent', ticker: '600519', market: 'stock', name: '贵州茅台' }],
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'tencent:600519');
+    await click(document.querySelector('[data-testid="batch-manual-add"]'));
+    await flush(async () => { await Promise.resolve(); });
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({
+      ops: [{
+        kind: 'add',
+        items: [{
+          venue: 'tencent',
+          ticker: '600519',
+          market: 'stock',
+          name: '贵州茅台',
+          groupId: 'g1',
+        }],
+      }],
+    });
+    view.unmount();
+  });
+
   it('裸 A 股代码被拒绝:不再猜一个默认交易所', async () => {
     const fake = makeFetch();
     const { view } = render();
