@@ -550,7 +550,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     // apply 刚返回时,工作区里不该有 `.dsh/invest`:目录是第一次请求建的。
     let createdEarly = true;
     try {
-      await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-spot-btc-usdt-60', 'chart.json'), 'utf8');
+      await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-btc-usdt-60', 'chart.json'), 'utf8');
     } catch {
       createdEarly = false;
     }
@@ -560,22 +560,22 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     check(first.statusCode === 200, '经 apply 的 GET /charts → 200', String(first.statusCode));
     const firstBody = json(first);
     check(
-      firstBody?.charts?.length === 1 && firstBody?.active === 'binance-spot-btc-usdt-60',
+      firstBody?.charts?.length === 1 && firstBody?.active === 'binance-btc-usdt-60',
       '第一次 GET /charts 建出默认图并设为当前',
       JSON.stringify({ charts: firstBody?.charts?.length, active: firstBody?.active }),
     );
-    const onDisk = JSON.parse(await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-spot-btc-usdt-60', 'chart.json'), 'utf8'));
+    const onDisk = JSON.parse(await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-btc-usdt-60', 'chart.json'), 'utf8'));
     check(
       onDisk?.schemaVersion === 1
-        && onDisk?.symbol === 'binance:spot:BTC/USDT'
+        && onDisk?.symbol === 'binance:BTC/USDT'
         && onDisk?.instrument?.venue === 'binance'
         && onDisk?.instrument?.market === 'spot'
         && onDisk?.instrument?.ticker === 'BTC/USDT'
         && onDisk?.timeframe === '60',
-      '默认文档落盘(schemaVersion 1 / instrument / spot:BTC/USDT / 60)',
+      '默认文档落盘(schemaVersion 1 / instrument / binance:BTC/USDT / 60)',
       JSON.stringify({ v: onDisk?.schemaVersion, s: onDisk?.symbol, i: onDisk?.instrument, t: onDisk?.timeframe }),
     );
-    const again = await callAsync(registered[0].handler, { url: '/charts/binance-spot-btc-usdt-60' });
+    const again = await callAsync(registered[0].handler, { url: '/charts/binance-btc-usdt-60' });
     check(json(again)?.source === 'file', '按 slug 读到同一份文档（source=file）',
       String(json(again)?.source));
 
