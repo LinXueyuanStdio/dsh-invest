@@ -48,10 +48,7 @@ function queryOf(quote: WatchlistQuote): {
   timeframe: string;
   session: string;
 } | undefined {
-  /*
-   * 报价行自带 venue/ticker（报价源在归一后的行上填的）。`instrumentId` 是对齐键，
-   * 按冒号拆会把四段 id 的市场段算进 ticker。
-   */
+  /* 报价行自带 venue/ticker;身份就是这两个字段,没有需要拆的串。 */
   const venue = quote.venue?.trim() ?? '';
   const ticker = quote.ticker?.trim() ?? '';
   if (venue === '' || ticker === '') return undefined;

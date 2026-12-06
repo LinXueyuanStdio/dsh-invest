@@ -5,9 +5,9 @@
  *
  * 「聚合」把**同一代码在不同交易场所**的 membership 折成一行:
  *
- *  1. 代码 = `instrumentId` 冒号后的 ticker(大写)。只有**数据源投影声明为
- *     crypto** 的 venue 才去掉 `USDT`/`USDC`/`USD` 计价后缀 —— 否则
- *     `binance:BTCUSDT` 与 `hyperliquid:BTC` 永远不会是同一只票。
+ *  1. 代码 = 条目自带的 ticker(大写)。只有**数据源投影声明为 crypto** 的
+ *     venue 才去掉 `USDT`/`USDC`/`USD` 计价后缀 —— 否则 `binance:BTCUSDT` 与
+ *     `hyperliquid:BTC` 永远不会是同一只票。
  *     非 crypto venue 原样保留:外汇 `fx:EURUSD` 的 `USD` 是货币对的一半,不是
  *     计价后缀,去掉会把它折成 `EUR`。客户端不维护交易所名单,资产类别来自
  *     `/sources` 的 `assetClass`。
@@ -43,10 +43,9 @@ export type VenueMetaLookup = ReadonlyMap<string, VenueMeta>;
 /** 资产类别(与表格筛选、分组菜单共用同一套判据)。 */
 export type AssetClass = 'crypto' | 'stocks' | 'fx';
 
-/** 标的的 venue(条目加入时记下的 provider;旧文档回落到身份前缀)。 */
+/** 标的的 venue(条目加入时记下的行情来源)。 */
 export function venueOf(item: WatchlistItem): string {
-  /* 旧文档由核心在 `shape.ts` 读时补齐 provider；这里不再拆 id。 */
-  return item.provider?.trim() ?? String(item.instrumentId);
+  return item.venue;
 }
 
 /** 标的的资产类别:由数据源投影的 `assetClass` 决定,不认识具体交易所。 */
@@ -57,19 +56,14 @@ export function assetOf(item: WatchlistItem, venues?: VenueMetaLookup): AssetCla
   return 'stocks';
 }
 
-/** 标的市场类型:条目记下的市场键优先,其次由数据源投影的 `marketType` 决定。 */
+/** 标的市场类型:条目自带的 family 优先,其次由数据源投影的 `marketType` 决定。 */
 export function marketOf(item: WatchlistItem, venues?: VenueMetaLookup): 'spot' | 'perp' {
   const family = item.family;
   if (family !== undefined) {
     return family === 'perp' || family === 'future' || family === 'option' ? 'perp' : 'spot';
   }
-  /* 旧文档没有 family 时才看 venue 的粗声明；多市场 venue 的逐市场结论不在这里猜。 */
+  /* 条目没带 family 时才看 venue 的粗声明；多市场 venue 的逐市场结论不在这里猜。 */
   return venues?.get(venueOf(item))?.marketType === 'perp' ? 'perp' : 'spot';
-}
-
-/** 旧文档（没有 `ticker`）才用 id 原文；新条目都自带 ticker。 */
-function bareTickerOf(item: WatchlistItem): string {
-  return (item.ticker?.trim() || String(item.instrumentId)).trim();
 }
 
 /**
@@ -82,8 +76,7 @@ function bareTickerOf(item: WatchlistItem): string {
  * @returns 规范化后的代码键。
  */
 export function tickerKeyOf(item: WatchlistItem, venues?: VenueMetaLookup): string {
-  const raw = item.ticker?.trim() ?? '';
-  const ticker = (raw === '' ? bareTickerOf(item) : raw).toUpperCase();
+  const ticker = item.ticker.trim().toUpperCase();
   if (assetOf(item, venues) !== 'crypto') return ticker;
   const match = /(USDT|USDC|USD)$/.exec(ticker);
   if (match === null || ticker.length === (match[1] ?? '').length) return ticker;

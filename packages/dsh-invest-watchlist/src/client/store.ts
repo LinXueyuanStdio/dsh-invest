@@ -9,7 +9,7 @@
  *
  * ## 行情只取可见窗口
  *
- * 表格把当前可见范围的 instrumentId 交给 `setQuotesVisible`，列显隐变化交给
+ * 表格把当前可见范围的结构化标的交给 `setQuotesVisible`,列显隐变化交给
  * `setQuotesFields`；store 去重、比较 `(行, 字段)` 签名、合并成一次订阅。
  * 10,000 行的自选不会因为打开一次页面就发 10,000 条行情请求。
  *
@@ -21,6 +21,7 @@
  * @module dsh-invest-watchlist/client/store
  */
 
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type {
   QuotesDeltaFrame,
   WatchlistDocument,
@@ -54,12 +55,10 @@ export interface WatchlistQuotesStream {
   ): (() => void) | undefined;
 }
 
-/** 可见行：`ticker`/`market` 是给宿主的提示（宿主不再拆 id）。 */
+/** 可见行:结构化的报价目标。 */
 export interface WatchlistRowKey {
-  readonly id: string;
-  /** 场所；持仓行不一定把它拼在 id 里，显式带上。 */
-  readonly venue?: string;
-  readonly ticker?: string;
+  readonly venue: string;
+  readonly ticker: string;
   readonly market?: string;
 }
 
@@ -96,7 +95,7 @@ export interface WatchlistSnapshot {
 }
 
 /** 一次 patch 带哪些字段。 */
-export type PatchBody = Partial<Pick<WatchlistDocument, 'groups' | 'items' | 'labels' | 'view'>>;
+export type PatchBody = Partial<Pick<WatchlistDocument, 'groups' | 'items' | 'view'>>;
 
 /** 一次写的请求体。 */
 interface WriteBody {
@@ -147,12 +146,13 @@ export interface WatchlistStoreOptions {
 
 /** 新增一条 membership 的入参。 */
 export interface WatchlistAdditionInput {
-  readonly instrumentId: string;
-  /** 行情来源 id:从目录里选出来时带上,读取期不再猜。 */
-  readonly provider?: string;
-  /** 规范市场键(`spot` / `linear-usdt` / …):同上。 */
+  /** 行情来源 id。 */
+  readonly venue: string;
+  /** 源侧 ticker。 */
+  readonly ticker: string;
+  /** 规范市场键(`spot` / `linear-usdt` / …)。 */
   readonly market?: string;
-  /** 目录里的显示名;写入时进 labels。 */
+  /** 目录里的显示名;写进条目,首屏不必等行情。 */
   readonly name?: string;
   readonly groupId: string;
   readonly note?: string;
@@ -182,7 +182,7 @@ export interface WatchlistStore {
   applyDocumentFrame(frame?: WatchlistDocumentFrame): void;
   add(items: readonly WatchlistAdditionInput[]): Promise<boolean>;
   remove(itemIds: readonly string[]): Promise<boolean>;
-  removeInstrument(instrumentId: string): Promise<boolean>;
+  removeInstrument(instrument: { readonly venue: string; readonly market?: string; readonly ticker: string }): Promise<boolean>;
   move(itemIds: readonly string[], groupId: string): Promise<boolean>;
   /** 新建一个顶层分组;成功返回 group id。 */
   createGroup(name: string): Promise<string | undefined>;
@@ -193,7 +193,7 @@ export interface WatchlistStore {
    * 浅合并几个文档字段(分组排序等只改一处的写入)。
    *
    * 与 `replace` 的差别只在**发出去多少**:patch 只带改动的字段,服务端保留
-   * items/labels/view,另一个窗口同时改的成员关系不会被这份旧文档盖回去。
+   * items/view,另一个窗口同时改的成员关系不会被这份旧文档盖回去。
    *
    * 入参是**构造函数**而不是现成的 patch:从缓存水合时,首读落地前手上那份文档
    * 可能是旧的,拿它算出来的 groups 会把另一个窗口刚加的组盖掉。
@@ -205,7 +205,7 @@ export interface WatchlistStore {
   /** 选中一条 membership;`null` 取消。 */
   select(itemId: string | null): void;
   /** 表格把可见窗口的标的交给这里;store 只对**变化**的窗口取行情。 */
-  setQuotesVisible(rows: readonly (string | WatchlistRowKey)[]): void;
+  setQuotesVisible(rows: readonly WatchlistRowKey[]): void;
   /** 可见列声明的字段并集；缺省/空 = 只靠宿主补的行契约。 */
   setQuotesFields(fields: readonly string[]): void;
   /** 清定时器与订阅。 */
@@ -228,39 +228,26 @@ const CHANGES_RETRY_MS = 30_000;
  *
  * 轮询每 5 秒都会读到一份新解析的对象:引用永远不同,直接换掉就等于让整张表
  * 每 5 秒重建一次(滚动位置、焦点、展开态都可能跟着跳)。用户能看见的只有
- * 分组/成员/显示缓存/视图,这四样都没变时不换引用、不通知。
+ * 分组/成员/视图,这三样都没变时不换引用、不通知。
  *
  * revision / updatedAt 仍然要单独记住:它们是写冲突(CAS)的依据,内容没变也可能
  * 因为另一个窗口提交而 +1。
  */
 function contentSignatureOf(document: WatchlistDocument): string {
-  return JSON.stringify([document.groups, document.items, document.labels, document.view]);
+  return JSON.stringify([document.groups, document.items, document.view]);
 }
 
-/** 可见行归一：按 id 去重、`ticker`/`market` 各取首条非空、按 id 排序。 */
+/** 可见行归一:按对齐键去重、按对齐键排序。 */
 function normalizeRows(rows: readonly WatchlistRowKey[]): WatchlistRowKey[] {
-  const byId = new Map<string, WatchlistRowKey>();
+  const byKey = new Map<string, WatchlistRowKey>();
   for (const row of rows) {
-    if (row.id === '') continue;
-    const existing = byId.get(row.id);
-    if (existing === undefined) {
-      byId.set(row.id, {
-        id: row.id,
-        ...(row.venue === undefined ? {} : { venue: row.venue }),
-        ...(row.ticker === undefined ? {} : { ticker: row.ticker }),
-        ...(row.market === undefined ? {} : { market: row.market }),
-      });
-      continue;
-    }
-    const ticker = existing.ticker ?? row.ticker;
-    const market = existing.market ?? row.market;
-    byId.set(row.id, {
-      id: row.id,
-      ...(ticker === undefined ? {} : { ticker }),
-      ...(market === undefined ? {} : { market }),
-    });
+    if (row.venue.trim() === '' || row.ticker.trim() === '') continue;
+    const key = instrumentRefKey(row);
+    if (!byKey.has(key)) byKey.set(key, row);
   }
-  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return [...byKey.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, row]) => row);
 }
 
 /** 夹一次刷新间隔。 */
@@ -326,7 +313,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   let hydrated = seededDocument === undefined;
   if (seededQuotes !== undefined) {
     const seeded = new Map<string, WatchlistQuote>();
-    for (const quote of seededQuotes.quotes) seeded.set(quote.instrumentId, quote);
+    for (const quote of seededQuotes.quotes) seeded.set(quote.key, quote);
     quotes = seeded;
   }
 
@@ -558,7 +545,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
 
   const boundQuotes = (next: Map<string, WatchlistQuote>): Map<string, WatchlistQuote> => {
     if (next.size <= QUOTES_MAX_ROWS) return next;
-    const visible = new Set(visibleRows.map((row) => row.id));
+    const visible = new Set(visibleRows.map((row) => instrumentRefKey(row)));
     for (const id of next.keys()) {
       if (next.size <= QUOTES_MAX_ROWS) break;
       if (!visible.has(id)) next.delete(id);
@@ -576,7 +563,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
     lastQuoteAt = at;
     const next = new Map(quotes);
-    for (const quote of incoming) next.set(quote.instrumentId, keepSlowFields(quote, quotes.get(quote.instrumentId)));
+    for (const quote of incoming) next.set(quote.key, keepSlowFields(quote, quotes.get(quote.key)));
     quotes = boundQuotes(next);
     cache.rememberQuotes(quotesKey, [...quotes.values()]);
     commit({
@@ -616,7 +603,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       return;
     }
     const next = new Map(quotes);
-    for (const quote of delta.upsert) next.set(quote.instrumentId, keepSlowFields(quote, quotes.get(quote.instrumentId)));
+    for (const quote of delta.upsert) next.set(quote.key, keepSlowFields(quote, quotes.get(quote.key)));
     quotes = boundQuotes(next);
     cache.rememberQuotes(quotesKey, [...quotes.values()]);
     commit({
@@ -645,7 +632,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const seeded = cache.quotes(quotesKey);
     if (seeded === undefined) return;
     const next = new Map<string, WatchlistQuote>();
-    for (const quote of seeded.quotes) next.set(quote.instrumentId, quote);
+    for (const quote of seeded.quotes) next.set(quote.key, quote);
     quotes = next;
     lastQuoteAt = seeded.at;
     commit({ lastUpdated: seeded.at });
@@ -664,9 +651,9 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       const next = new Map(quotes);
       for (const quote of patched) {
         if (quote.spark === undefined) continue;
-        const current = quotes.get(quote.instrumentId);
+        const current = quotes.get(quote.key);
         if (current === undefined || current.spark !== undefined) continue;
-        next.set(quote.instrumentId, quote);
+        next.set(quote.key, quote);
         changed = true;
       }
       if (!changed) {
@@ -711,7 +698,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const key = [
       String(refreshSec),
       scope,
-      rows.map((row) => `${row.id}\u0001${row.venue ?? ''}\u0001${row.ticker ?? ''}\u0001${row.market ?? ''}`).join(','),
+      rows.map((row) => instrumentRefKey(row)).join(','),
       fields.join(','),
     ].join('\u0000');
     if (key === quotesStreamKey && stopQuotesStream !== undefined) return;
@@ -757,34 +744,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     if (disposed || !visible) return;
     // 推送面在管的时候不发 HTTP；spark 这类慢字段例外（调用方显式 one-shot）。
     if (quotesOnStream() && !evenOnStream) return;
-    const rows = normalizeRows(visibleRows);
-    if (rows.length === 0) return;
-    /*
-     * 报价请求只带结构化字段:venue/ticker/market 来自文档(item),调用方不再
-     * 从 instrumentId 字符串里拆。缺 venue/ticker 的行直接跳过(旧文档由宿主在
-     * 读取时补齐)。
-     */
-    /*
-     * 结构化字段优先来自现场的行(表格从 membership 映射出来的);只有 id 的调用方
-     * 用文档里的 provider/ticker 补齐。两者都没有的行跳过 —— 没有 venue/ticker
-     * 就发请求,等于让服务端再猜一次。
-     */
-    const itemById = new Map((snapshot.document?.items ?? []).map((item) => [String(item.instrumentId), item]));
-    const targets = rows.map((row) => {
-      const item = itemById.get(row.id);
-      return {
-        instrumentId: row.id as never,
-        venue: row.venue ?? item?.provider ?? '',
-        ticker: row.ticker ?? item?.ticker ?? '',
-        ...(row.market !== undefined && row.market !== ''
-          ? { market: row.market }
-          : item?.market === undefined ? {} : { market: item.market }),
-      };
-    }).filter((target) => target.venue !== '' && target.ticker !== '');
+    const targets = normalizeRows(visibleRows);
     if (targets.length === 0) return;
     const fields = [...new Set(visibleFields)].sort();
     const signature = [
-      targets.map((target) => `${String(target.instrumentId)}|${target.venue}|${target.ticker}|${target.market ?? ''}`).join(','),
+      targets.map((target) => instrumentRefKey(target)).join(','),
       fields.join(','),
     ].join('\u0000');
     if (!force && signature === quotesSignature) return;
@@ -957,8 +921,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     remove(itemIds) {
       return write(() => ({ ops: [{ kind: 'remove', itemIds }] }));
     },
-    removeInstrument(instrumentId) {
-      return write(() => ({ ops: [{ kind: 'remove-instrument', instrumentId: instrumentId as never }] }));
+    removeInstrument(instrument) {
+      return write(() => ({ ops: [{ kind: 'remove-instrument', instrument }] }));
     },
     move(itemIds, groupId) {
       return write(() => ({ ops: [{ kind: 'move', itemIds, groupId }] }));
@@ -994,7 +958,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       commit({ selected: itemId });
     },
     setQuotesVisible(rows) {
-      visibleRows = rows.map((row) => (typeof row === 'string' ? { id: row } : row));
+      visibleRows = normalizeRows(rows);
       if (quotes.size > QUOTES_MAX_ROWS) {
         quotes = boundQuotes(new Map(quotes));
         commit({});

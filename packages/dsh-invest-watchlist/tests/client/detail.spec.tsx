@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import { createElement } from 'react';
 import { DetailPanel } from '../../src/client/components/detail-panel.tsx';
 import type { WatchlistDetailTabContribution, WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
@@ -19,11 +20,11 @@ const t = (key: string, params?: Record<string, string | number>): string =>
 /** 用例里的「现在」。 */
 const NOW = 1_700_000_000_000;
 
+const ITEM_REF = { venue: 'binance', ticker: 'BTCUSDT' };
+
 const item: WatchlistItem = {
   id: 'i-1',
-  instrumentId: 'binance:BTCUSDT' as never,
-  provider: 'binance',
-  ticker: 'BTCUSDT',
+  ...ITEM_REF,
   groupId: 'g',
   order: 0,
   addedAt: 1,
@@ -33,7 +34,9 @@ const item: WatchlistItem = {
 /** 一份真实形状的行情:1 分钟价 + 上一根日线前收 + 最后一根日线的开高低量。 */
 function quote(patch: Partial<WatchlistQuote> = {}): WatchlistQuote {
   return {
-    instrumentId: 'binance:BTCUSDT' as never,
+    key: instrumentRefKey(ITEM_REF),
+    venue: 'binance',
+    ticker: 'BTCUSDT',
     code: 'BTCUSDT',
     name: 'BTCUSDT',
     market: 'BINANCE',
@@ -186,10 +189,9 @@ describe('详情', () => {
 
   it('名称与代码不同时,第二行保留代码:场所 · 代码', () => {
     const view = render({
-      item: { ...item, instrumentId: 'binance:BTCUSDT' as never },
+      item,
       quote: {
         ...quote(),
-        instrumentId: 'binance:BTCUSDT' as never,
         name: 'Bitcoin',
         code: 'BTCUSDT',
         market: 'BINANCE',
@@ -203,34 +205,27 @@ describe('详情', () => {
 
   it('名称与代码不同时第二行是场所 · 代码;没有市场时不写第二行', () => {
     const named = render({
-      item: { ...item, instrumentId: 'cn:600519' as never, provider: 'cn', ticker: '600519' },
+      item: { ...item, venue: 'cn', ticker: '600519' },
       quote: {
         ...quote(),
-        instrumentId: 'cn:600519' as never,
+        key: instrumentRefKey({ venue: 'cn', ticker: '600519' }),
+        venue: 'cn',
+        ticker: '600519',
         code: '600519',
         name: '贵州茅台',
         market: undefined,
       },
     });
     expect(named.query('[data-testid="detail-title"]')?.textContent).toBe('贵州茅台');
-    // 行情没给 market 时回落到 instrumentId 的 venue(CN),代码仍必须出现。
+    // 行情没给 market 时回落到条目 venue(CN),代码仍必须出现。
     expect(named.query('[data-testid="detail-identity"]')?.textContent).toBe('CN · 600519');
     named.unmount();
 
-    // instrumentId 自带 venue(BINANCE):行情没给 market 也不能让第二行消失。
+    // 条目自带 venue(BINANCE):行情没给 market 也不能让第二行消失。
     const fallbackVenue = render({ quote: { ...quote(), market: undefined } });
     expect(fallbackVenue.query('[data-testid="detail-title"]')?.textContent).toBe('BTCUSDT');
     expect(fallbackVenue.query('[data-testid="detail-identity"]')?.textContent).toBe('BINANCE');
     fallbackVenue.unmount();
-
-    // 裸 ticker + 无 market:两行会完全相同,干脆不写第二行。
-    const bare = render({
-      item: { ...item, instrumentId: 'BTCUSDT' as never, provider: undefined, ticker: undefined },
-      quote: { ...quote(), instrumentId: 'BTCUSDT' as never, market: undefined },
-    });
-    expect(bare.query('[data-testid="detail-title"]')?.textContent).toBe('BTCUSDT');
-    expect(bare.query('[data-testid="detail-identity"]')).toBeNull();
-    bare.unmount();
   });
 
   it('分时:48 点画一条 polyline;没有 spark 显示提示', async () => {

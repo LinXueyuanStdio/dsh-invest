@@ -4,7 +4,7 @@
  * 全部是纯函数,因为它们是 10,000 行路径上**唯一值得单测**的部分:DOM 虚拟化
  * 只能证明"渲染得少",不能证明"过滤/去重/排序对"。
  *
- * ## 「全部」按 instrumentId 去重,分组视图按 membership
+ * ## 「全部」按标的去重,分组视图按 membership
  *
  * 同一只票可以在多个组(membership 语义)。「全部」显示一行(取第一条 membership
  * 的备注,`pinned` 取任一为真);组视图保留 membership,所以从半导体移除不影响
@@ -13,11 +13,11 @@
  * @module dsh-invest-watchlist/client/query
  */
 
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type {
   WatchlistDocument,
   WatchlistGroup,
   WatchlistItem,
-  WatchlistLabel,
   WatchlistQuote,
 } from 'dsh-invest/client/service';
 
@@ -102,7 +102,7 @@ export function averagePctOf(quote: WatchlistQuote | undefined, now: number): nu
 
 /** 查询条件。 */
 export interface WatchlistQuery {
-  /** 搜索词(代码/名称/备注/标签/instrumentId)。 */
+  /** 搜索词(代码/名称/场所/备注/标签)。 */
   readonly q: string;
   /** 分组 id;`GROUP_ALL` 表示全部。 */
   readonly groupId: string;
@@ -116,65 +116,38 @@ export interface DisplayName {
 }
 
 /**
- * 没有行情也没有 labels 时的身份：用条目自带的 `ticker/provider`。
- *
- * 旧文档没有这两个字段时只把 `instrumentId` 原样当名字；不再拆串 —— 四段 id
- * 的 ticker 会被截断，而且拆出来的 market 与有行情时不是同一个量纲。
- * @param item - 自选行。
- * @returns 名称/代码/市场。
- */
-function fallbackIdentity(item: WatchlistItem): DisplayName {
-  const ticker = item.ticker?.trim() ?? '';
-  const provider = item.provider?.trim() ?? '';
-  if (ticker === '') return { name: String(item.instrumentId), code: String(item.instrumentId) };
-  return { name: ticker, code: ticker, ...(provider === '' ? {} : { market: provider.toUpperCase() }) };
-}
-
-/**
- * 行情缓存键：有 `quoteId` 用它（持仓行带场所前缀），否则用 instrumentId。
+ * 行情缓存键:条目的结构化身份拼出的对齐键。
  * @param item - 自选行。
  * @returns 行情 Map 的键。
  */
 export function quoteKeyOf(item: WatchlistItem): string {
-  return item.quoteId ?? String(item.instrumentId);
+  return instrumentRefKey(item);
 }
 
 /**
- * 显示名:行情优先,labels 兜底,最后解析 instrumentId。
+ * 显示名:条目加入时记下的目录名优先,行情兜底,最后回落到代码。
  *
- * 「行情优先」有一个例外:很多源只认 ticker,会把 `name` 填成代码(腾讯 A 股就是
- * `603986`)。那不是名字,让 labels 的显示名赢 —— labels 正是为这种「上游没有
- * 名字」的源准备的显示缓存。
+ * 条目名来自目录(那份名字是用户加自选时看中的);行情面自带的名字各家口径不一
+ * (腾讯给 300223 的 `君正股份` 就不是 `北京君正`)。很多源只认 ticker,会把
+ * `name` 填成代码,那不是名字,继续往下走。
  * @param item - membership。
  * @param quote - 行情(可缺席)。
- * @param labels - 显示缓存(可缺席)。
- * @returns 名称/代码。
+ * @returns 名称/代码/市场。
  */
 export function displayNameOf(
   item: WatchlistItem,
   quote: WatchlistQuote | undefined,
-  labels: Readonly<Record<string, WatchlistLabel>> | undefined,
 ): DisplayName {
-  const label = labels?.[String(item.instrumentId)];
-  const fallback = fallbackIdentity(item);
-  // 条目记下的 provider 是加入时的来源;旧文档没有它时才解析身份前缀。
-  const provider = item.provider?.trim() ?? '';
-  const market = quote?.market ?? label?.market ?? (provider === '' ? fallback.market : provider.toUpperCase());
   const quoteName = quote?.name?.trim() ?? '';
-  const labelName = label?.name?.trim() ?? '';
-  // 条目自带的 ticker 是权威:四段 id(`venue:market:ticker`)里市场段不该进名字格。
-  const itemTicker = item.ticker?.trim() ?? '';
-  const code = quote?.code?.trim() || label?.code?.trim() || itemTicker || fallback.code;
-  const name = quoteName !== '' && quoteName !== code
-    ? quoteName
-    : labelName !== ''
-      ? labelName
-      : quoteName !== '' ? quoteName : itemTicker !== '' ? itemTicker : fallback.name;
-  return {
-    name,
-    code,
-    ...(market === undefined ? {} : { market }),
-  };
+  const quoteTicker = quote?.ticker?.trim() ?? '';
+  const code = quote?.code?.trim() || quoteTicker || item.ticker;
+  const itemName = item.name?.trim() ?? '';
+  const name = itemName !== '' && itemName !== code
+    ? itemName
+    : quoteName !== '' && quoteName !== code
+      ? quoteName
+      : code;
+  return { name, code, market: quote?.market ?? item.venue.toUpperCase() };
 }
 
 /**
@@ -195,14 +168,14 @@ function itemsOfGroup(
 }
 
 /**
- * 「全部」视图去重:同一 instrumentId 取第一条 membership,`pinned` 取任一为真。
+ * 「全部」视图去重:同一标的(`instrumentRefKey`)取第一条 membership,`pinned` 取任一为真。
  * @param items - 全部 membership。
  * @returns 每个 instrument 一条。
  */
 export function dedupeAll(items: readonly WatchlistItem[]): readonly WatchlistItem[] {
   const byInstrument = new Map<string, WatchlistItem>();
   for (const item of items) {
-    const key = String(item.instrumentId);
+    const key = instrumentRefKey(item);
     const existing = byInstrument.get(key);
     if (existing === undefined) {
       byInstrument.set(key, item);
@@ -217,13 +190,13 @@ export function dedupeAll(items: readonly WatchlistItem[]): readonly WatchlistIt
 
 /**
  * 过滤出当前视图的 membership。
- * @param document - 文档(取 items/groups/labels)。
+ * @param document - 文档(取 items/groups)。
  * @param query - 搜索词与分组。
  * @param quotes - 行情(搜索名称用)。
  * @returns 过滤后的 membership。
  */
 export function filterItems(
-  document: Pick<WatchlistDocument, 'items' | 'groups' | 'labels'>,
+  document: Pick<WatchlistDocument, 'items' | 'groups'>,
   query: WatchlistQuery,
   quotes: ReadonlyMap<string, WatchlistQuote> = new Map(),
 ): readonly WatchlistItem[] {
@@ -234,11 +207,12 @@ export function filterItems(
   if (q === '') return scoped;
   return scoped.filter((item) => {
     const quote = quotes.get(quoteKeyOf(item));
-    const display = displayNameOf(item, quote, document.labels);
+    const display = displayNameOf(item, quote);
     const haystack = [
       display.name,
       display.code,
-      String(item.instrumentId),
+      item.ticker,
+      item.venue,
       item.note ?? '',
       ...(item.tags ?? []),
     ].join('\n').toLowerCase();
@@ -253,7 +227,6 @@ export type WatchlistSortKey = string;
  * 稳定排序。相同值按原顺序(用 index 兜底),所以 10,000 行不会在每次刷新时抖动。
  * @param items - 已过滤的 membership。
  * @param quotes - 行情。
- * @param labels - 显示缓存。
  * @param key - 列 id。
  * @param dir - 方向。
  * @returns 新数组。
@@ -261,7 +234,6 @@ export type WatchlistSortKey = string;
 export function sortItems(
   items: readonly WatchlistItem[],
   quotes: ReadonlyMap<string, WatchlistQuote>,
-  labels: Readonly<Record<string, WatchlistLabel>> | undefined,
   key: WatchlistSortKey,
   dir: 'asc' | 'desc',
 ): readonly WatchlistItem[] {
@@ -271,7 +243,7 @@ export function sortItems(
     const quote = quotes.get(quoteKeyOf(item));
     if (key === 'order') return item.order;
     if (key === 'pinned') return item.pinned === true ? 1 : 0;
-    if (key === 'name') return displayNameOf(item, quote, labels).name;
+    if (key === 'name') return displayNameOf(item, quote).name;
     if (key === 'price') return quote?.price;
     if (key === 'pct') return quote?.pct;
     if (key === 'chg') return quote?.chg;
@@ -305,7 +277,7 @@ export interface GroupStat {
 /**
  * 每个分组(含「全部」)的计数与平均涨跌幅。
  *
- * 「全部」按 instrumentId 去重,与表格「全部」视图一致 —— 否则计数会比表格多。
+ * 「全部」按标的去重,与表格「全部」视图一致 —— 否则计数会比表格多。
  * 均值只算**有限且不过期**的涨跌幅(见 {@link averagePctOf}):一行过期行情不该
  * 拉动旁边那个「均」。
  * @param document - 文档。

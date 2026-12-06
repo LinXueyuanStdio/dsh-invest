@@ -48,18 +48,17 @@ async function readGroups(): Promise<readonly SymbolSearchGroup[]> {
   }
 }
 
-type WatchlistPick = {
-  readonly instrumentId: string;
-  readonly provider: string;
-  readonly ticker: string;
-  readonly market?: string;
-  readonly name?: string;
-};
-
+/**
+ * 把面板的写入项发给宿主。
+ *
+ * 面板已经给出结构化的 venue/ticker/market/name;这里不再从字符串反推身份。
+ * @param items - 要写入的 membership。
+ * @param groupId - 目标分组。
+ * @returns 是否写入成功。
+ */
 async function addToWatchlist(
-  instrumentIds: readonly string[],
+  items: readonly { readonly venue: string; readonly ticker: string; readonly market?: string; readonly name?: string }[],
   groupId: string,
-  entries: readonly WatchlistPick[] = [],
 ): Promise<boolean> {
   try {
     const headers = withSessionHeader();
@@ -70,28 +69,18 @@ async function addToWatchlist(
       ? payload.revision
       : typeof payload.document?.revision === 'number' ? payload.document.revision : undefined;
     if (typeof revision !== 'number') return false;
-    // 候选给了结构化字段就用它；只有拿不到候选的旧调用才拆 id（外部 API 边界）。
-    const byId = new Map(entries.map((entry) => [entry.instrumentId, entry]));
-    const items = instrumentIds.flatMap((instrumentId) => {
-      const entry = byId.get(instrumentId);
-      if (entry !== undefined) {
-        return [{
-          instrumentId,
-          provider: entry.provider,
-          ticker: entry.ticker,
-          ...(entry.market === undefined ? {} : { market: entry.market }),
-          ...(entry.name === undefined || entry.name.trim() === '' ? {} : { name: entry.name.trim() }),
-          groupId,
-        }];
-      }
-      /* 没有候选条目就不写：结构字段只能来自搜索结果，不能从 id 反推。 */
-      return [];
-    });
     if (items.length === 0) return false;
+    const rows = items.map((item) => ({
+      venue: item.venue,
+      ticker: item.ticker,
+      ...(item.market === undefined || item.market.trim() === '' ? {} : { market: item.market.trim() }),
+      ...(item.name === undefined || item.name.trim() === '' ? {} : { name: item.name.trim() }),
+      groupId,
+    }));
     const write = await fetch('/dsh-invest/watchlist', {
       method: 'PUT',
       headers: { ...headers, 'content-type': 'application/json' },
-      body: JSON.stringify({ baseRevision: revision, ops: [{ kind: 'add', items }] }),
+      body: JSON.stringify({ baseRevision: revision, ops: [{ kind: 'add', items: rows }] }),
     });
     if (write.ok) groupsCache = undefined;
     return write.ok;

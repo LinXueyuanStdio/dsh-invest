@@ -35,8 +35,8 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
         },
       ],
       items: [
-        { id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-core', order: 0, addedAt: 1 },
-        { id: 'i-eth', instrumentId: 'binance:ETHUSDT', groupId: 'g-trend', order: 0, addedAt: 1 },
+        { id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 },
+        { id: 'i-eth', venue: 'binance', ticker: 'ETHUSDT', family: 'spot', groupId: 'g-trend', order: 0, addedAt: 1 },
       ],
     });
     await openWatchlist(page);

@@ -286,6 +286,23 @@ export function providerOfSymbol(symbol: string): string {
 }
 
 /**
+ * 结构化标的 → 对齐键(报价回包、客户端 Map 都按它对齐)。
+ *
+ * 只拼不拆:`venue` / `market` 归一成小写,ticker 原样；三段用 NUL 分隔,
+ * `linear-usdt` 这类带连字符的键不会与相邻段拼出第二个键。它不是身份本身 ——
+ * 身份就是三个字段,这个键只在需要 Map 键的地方用。
+ * @param ref - 结构化标的。
+ * @returns 对齐键。
+ */
+export function instrumentRefKey(ref: {
+  readonly venue: string;
+  readonly market?: string;
+  readonly ticker: string;
+}): string {
+  return `${ref.venue.trim().toLowerCase()}\u0000${(ref.market ?? '').trim().toLowerCase()}\u0000${ref.ticker.trim()}`;
+}
+
+/**
  * 结构化标的 → Vela 的原生 `PROVIDER:TICKER` 键。
  *
  * Vela 的 `parseSymbol` 只认一个冒号；市场轴因此**不能**进这个串。结构化身份由
@@ -299,6 +316,23 @@ export function velaSymbolOf(parts: {
   readonly ticker: string;
 }): SymbolKey {
   return `${parts.venue}:${parts.ticker}`;
+}
+
+/**
+ * 结构化标的 → 文档/动作里的 `VENUE[:MARKET]:TICKER` 串。
+ *
+ * 这是 `parseInstrumentRef` 的对称方向:结构 → 串。图表与工作台只收字符串,
+ * 调用方从条目自带的三个字段拼出来,读侧不再从串里反解。
+ * @param ref - venue、可选规范市场键与源侧 ticker。
+ * @returns 标的串。
+ */
+export function instrumentSymbolOf(ref: {
+  readonly venue: string;
+  readonly market?: string;
+  readonly ticker: string;
+}): SymbolKey {
+  const market = ref.market?.trim() ?? '';
+  return market === '' ? `${ref.venue}:${ref.ticker}` : `${ref.venue}:${market}:${ref.ticker}`;
 }
 
 /**

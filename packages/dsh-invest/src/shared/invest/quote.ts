@@ -7,7 +7,7 @@
  * @module dsh-invest/shared/invest/quote
  */
 
-import { parseInstrumentRef, type MarketKey } from './identity.ts';
+import { instrumentRefKey, type MarketKey } from './identity.ts';
 
 /** 行契约：`WatchlistQuote` 的非可选字段，订阅总是带上。 */
 export const ROW_CONTRACT_FIELDS = ['price', 'prev-close', 'pct', 'chg'] as const;
@@ -30,56 +30,46 @@ export function isQuoteFieldId(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 64 && QUOTE_FIELD_ID.test(value);
 }
 
-/** 一条订阅行：`id` 是 instrumentId；其余字段是显式提示，缺省才从 id 拆。 */
+/** 一条订阅行：venue/ticker 必有,market 可选;`key` 由它们拼出。 */
 export interface QuoteReadRow {
-  /** 回包对齐键；**不是**身份来源。 */
-  readonly id: string;
-  /** 场所 id（归一后必有）。 */
+  /** 对齐键(`instrumentRefKey`);**不是**身份来源。 */
+  readonly key: string;
+  /** 场所 id。 */
   readonly venue: string;
-  /** 源侧 ticker（归一后必有；不含 venue 段）。 */
+  /** 源侧 ticker(不含 venue / 市场段)。 */
   readonly ticker: string;
   readonly market?: string;
 }
 
 /**
- * 一次报价请求里的**单行输入**（wire 形态）。
+ * 一次报价请求里的**单行输入**(wire 形态)。
  *
- * 结构化字段可缺省：只有 `id` 的旧调用方仍然能问价，宿主在
- * `normalizeQuotesKey` 里用 `parseInstrumentRef` 拆**一次**，之后全链路只读
- * {@link QuoteReadRow} 的 `venue`/`ticker`。
+ * 只有结构化字段:调用方本来就知道 venue 与 ticker,没有需要拆的 id。
  */
 export interface QuoteRowInput {
-  readonly id: string;
-  readonly venue?: string;
-  readonly ticker?: string;
+  readonly venue: string;
+  readonly ticker: string;
   readonly market?: string;
 }
 
 /**
- * wire 行 → 归一后的行：结构化字段给了就用，缺的从 `id` 拆**一次**。
+ * wire 行 → 归一后的行。
  *
- * 这是全链路唯一的拆串点；报价服务与订阅只读 `venue`/`ticker`。裸 id（没有 venue
- * 段）拆不出场所，返回 undefined —— 它本来也找不到报价源。
+ * 缺 venue 或 ticker 的行不合法(返回 undefined):报价面找不到源,也不该猜。
  * @param input - wire 行。
- * @returns 归一后的行；拆不出场所时 undefined。
+ * @returns 归一后的行;结构不全时 undefined。
  */
 export function quoteRowOf(input: QuoteRowInput): QuoteReadRow | undefined {
-  const id = input.id.trim();
-  if (id === '') return undefined;
-  const givenVenue = input.venue?.trim() ?? '';
-  const givenTicker = input.ticker?.trim() ?? '';
-  const givenMarket = input.market?.trim() ?? '';
-  const parts = parseInstrumentRef(id);
-  // 显式场所优先（持仓/成交派生的裸 id `BTC/USDT` 没有 venue 段）。
-  const venue = givenVenue !== '' ? givenVenue : parts?.venue;
-  if (venue === undefined || venue === '') return undefined;
-  /*
-   * 显式 ticker 就是源侧写法；缺省时取 id 的 ticker 段，裸 id 整串就是 ticker。
-   * 不拿两者互相校验 —— `id` 只是回包对齐键，身份来自结构化字段。
-   */
-  const ticker = givenTicker !== '' ? givenTicker : (parts?.ticker ?? id);
-  const market = givenMarket !== '' ? givenMarket : parts?.market;
-  return { id, venue, ticker, ...(market === undefined || market === '' ? {} : { market }) };
+  const venue = input.venue.trim();
+  const ticker = input.ticker.trim();
+  if (venue === '' || ticker === '') return undefined;
+  const market = input.market?.trim();
+  return {
+    key: instrumentRefKey({ venue, ticker, ...(market === undefined || market === '' ? {} : { market }) }),
+    venue,
+    ticker,
+    ...(market === undefined || market === '' ? {} : { market }),
+  };
 }
 
 /**

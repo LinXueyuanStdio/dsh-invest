@@ -17,6 +17,7 @@ import {
   type SymbolSourceInfo,
 } from '../../src/client/components/symbol-search-panel.tsx';
 import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
+import { instrumentRefKey } from '../../src/shared/invest/identity.ts';
 import { mount, type Mounted } from './helpers/kit.ts';
 
 interface SearchCall {
@@ -95,8 +96,12 @@ function quoteLoader(
     calls.push([...targets]);
     const quotes = new Map<string, WatchlistQuote>();
     for (const target of targets) {
-      quotes.set(target.instrumentId, {
-        instrumentId: target.instrumentId as WatchlistQuote['instrumentId'],
+      const key = instrumentRefKey(target);
+      quotes.set(key, {
+        key,
+        venue: target.venue,
+        ticker: target.ticker,
+        ...(target.market === undefined ? {} : { market: target.market }),
         price: 10,
         prevClose: 9,
         pct: 1,
@@ -354,8 +359,7 @@ describe('SymbolSearchPanel 的跨搜索多选', () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
     const added = onAdd.mock.calls[0]![0];
     expect(added[0]).toMatchObject({
-      instrumentId: 'multi:AAA',
-      provider: 'multi',
+      venue: 'multi',
       ticker: 'AAA',
       market: 'spot',
       name: '阿尔法',

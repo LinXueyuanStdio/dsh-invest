@@ -25,6 +25,7 @@
 
 import { SESSION_HEADER, WORKSPACE_HEADER, decodeWorkspaceHeader } from '../../shared/session.ts';
 import { isQuoteFieldId } from '../../shared/invest/quote.ts';
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import type { WatchlistFieldDecl } from '../../shared/watchlist-fields.ts';
 import {
   WATCHLIST_LIMITS,
@@ -187,8 +188,7 @@ interface CommitBody {
 /**
  * 请求体里的结构化标的。
  *
- * 报价来源只接受结构化参数:venue/ticker 由自选文档给出,不再从 `instrumentId`
- * 字符串里二次解析。这里只做形状校验,不做身份推断。
+ * 报价来源只接受 venue/ticker(/market);没有需要拆的字符串,这里也不做身份推断。
  * @param raw - 请求体里的 `targets`。
  * @returns 合法目标;形状不对时 `undefined`。
  */
@@ -199,19 +199,19 @@ function normalizeQuoteTargets(raw: unknown): WatchlistQuoteTarget[] | undefined
   for (const entry of raw) {
     if (typeof entry !== 'object' || entry === null) return undefined;
     const row = entry as Record<string, unknown>;
-    const instrumentId = typeof row['instrumentId'] === 'string' ? row['instrumentId'].trim() : '';
     const venue = typeof row['venue'] === 'string' ? row['venue'].trim() : '';
     const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
-    if (instrumentId === '' || venue === '' || ticker === '') return undefined;
-    if (seen.has(instrumentId)) continue;
-    seen.add(instrumentId);
+    if (venue === '' || ticker === '') return undefined;
     const market = typeof row['market'] === 'string' ? row['market'].trim() : '';
-    out.push({
-      instrumentId: instrumentId as never,
+    const target: WatchlistQuoteTarget = {
       venue,
       ticker,
       ...(market === '' ? {} : { market }),
-    });
+    };
+    const key = instrumentRefKey(target);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(target);
   }
   return out;
 }
@@ -291,7 +291,7 @@ export async function handleWatchlistRoute(
     const record = payload as { readonly targets?: unknown; readonly fields?: unknown };
     const targets = normalizeQuoteTargets(record.targets);
     if (targets === undefined) {
-      sendJson(res, 400, { code: 'bad-args', message: 'targets 必须是 { instrumentId, venue, ticker, market? } 的数组。' });
+      sendJson(res, 400, { code: 'bad-args', message: 'targets 必须是 { venue, ticker, market? } 的数组。' });
       return true;
     }
     if (targets.length === 0) {

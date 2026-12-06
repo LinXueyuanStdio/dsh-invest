@@ -19,19 +19,19 @@ const SOURCES = [
 
 describe('parseManualInstrument', () => {
   it('venue:ticker 保留交易所,统一大小写', () => {
-    expect(parseManualInstrument('tencent:600519', SOURCES)).toMatchObject({ ok: true, instrumentId: 'tencent:600519' });
-    expect(parseManualInstrument('TENCENT:sh600519', SOURCES)).toMatchObject({ ok: true, instrumentId: 'tencent:SH600519' });
-    expect(parseManualInstrument('binance:btcusdt', SOURCES)).toMatchObject({ ok: true, instrumentId: 'binance:BTCUSDT' });
-    expect(parseManualInstrument('coinbase:eth-usd', SOURCES)).toMatchObject({ ok: true, instrumentId: 'coinbase:ETH-USD' });
+    expect(parseManualInstrument('tencent:600519', SOURCES)).toMatchObject({ ok: true, venue: 'tencent', ticker: '600519' });
+    expect(parseManualInstrument('TENCENT:sh600519', SOURCES)).toMatchObject({ ok: true, venue: 'tencent', ticker: 'SH600519' });
+    expect(parseManualInstrument('binance:btcusdt', SOURCES)).toMatchObject({ ok: true, venue: 'binance', ticker: 'BTCUSDT' });
+    expect(parseManualInstrument('coinbase:eth-usd', SOURCES)).toMatchObject({ ok: true, venue: 'coinbase', ticker: 'ETH-USD' });
   });
 
   it('别名解析到源的规范 id', () => {
-    expect(parseManualInstrument('SSE:600519', SOURCES)).toMatchObject({ ok: true, instrumentId: 'tencent:600519' });
-    expect(parseManualInstrument('BSE:430047', SOURCES)).toMatchObject({ ok: true, instrumentId: 'tencent:430047' });
+    expect(parseManualInstrument('SSE:600519', SOURCES)).toMatchObject({ ok: true, venue: 'tencent', ticker: '600519' });
+    expect(parseManualInstrument('BSE:430047', SOURCES)).toMatchObject({ ok: true, venue: 'tencent', ticker: '430047' });
   });
 
   it('去掉首尾空白', () => {
-    expect(parseManualInstrument('  tencent:600519  ', SOURCES)).toMatchObject({ ok: true, instrumentId: 'tencent:600519' });
+    expect(parseManualInstrument('  tencent:600519  ', SOURCES)).toMatchObject({ ok: true, venue: 'tencent', ticker: '600519' });
   });
 
   it('没有前缀的裸代码被拒绝,不再猜 tencent', () => {
@@ -45,11 +45,11 @@ describe('parseManualInstrument', () => {
       { id: 'szse' },
       { id: 'tencent', aliases: ['SSE', 'SZSE', 'BSE'] },
     ];
-    expect(parseManualInstrument('SSE:510050', workbench)).toMatchObject({ ok: true, instrumentId: 'sse:510050' });
-    expect(parseManualInstrument('SSE:600519', workbench)).toMatchObject({ ok: true, instrumentId: 'tencent:600519' });
-    expect(parseManualInstrument('SZSE:159915', workbench)).toMatchObject({ ok: true, instrumentId: 'szse:159915' });
-    expect(parseManualInstrument('SZSE:000001', workbench)).toMatchObject({ ok: true, instrumentId: 'tencent:000001' });
-    expect(parseManualInstrument('BSE:430047', workbench)).toMatchObject({ ok: true, instrumentId: 'tencent:430047' });
+    expect(parseManualInstrument('SSE:510050', workbench)).toMatchObject({ ok: true, venue: 'sse', ticker: '510050' });
+    expect(parseManualInstrument('SSE:600519', workbench)).toMatchObject({ ok: true, venue: 'tencent', ticker: '600519' });
+    expect(parseManualInstrument('SZSE:159915', workbench)).toMatchObject({ ok: true, venue: 'szse', ticker: '159915' });
+    expect(parseManualInstrument('SZSE:000001', workbench)).toMatchObject({ ok: true, venue: 'tencent', ticker: '000001' });
+    expect(parseManualInstrument('BSE:430047', workbench)).toMatchObject({ ok: true, venue: 'tencent', ticker: '430047' });
   });
 
   it('只有 sse 源时,非 ETF 的 SSE 代码被拒绝而不是塞给 sse', () => {

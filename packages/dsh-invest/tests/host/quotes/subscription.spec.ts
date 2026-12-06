@@ -2,9 +2,12 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createQuotesSubscription } from '../../../src/host/quotes/subscription.ts';
 import { tickerCellsOf } from '../../../src/host/quotes/ticker-aggregator.ts';
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../../src/shared/watchlist.ts';
+import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
 
-const QUOTE = (id: string, price: number): WatchlistQuote => ({
-  instrumentId: id,
+const QUOTE = (venue: string, ticker: string, price: number): WatchlistQuote => ({
+  key: instrumentRefKey({ venue, ticker }),
+  venue,
+  ticker,
   price,
   prevClose: price,
   pct: 0,
@@ -47,7 +50,7 @@ describe('createQuotesSubscription', () => {
     };
   }
 
-  test('裸 id 带显式 venue 时用 venue 建推送，不拆 id', async () => {
+  test('结构化行用 venue 建推送，不拆任何字符串', async () => {
     const calls: Array<{ venue: string; request: { series: { symbol: string } } }> = [];
     const hub = {
       async subscribe(venue: string, request: { series: { symbol: string } }) {
@@ -56,13 +59,13 @@ describe('createQuotesSubscription', () => {
       },
     };
     const sub = createQuotesSubscription({
-      rows: [{ id: 'BTC/USDT', venue: 'binance' }],
+      rows: [{ venue: 'binance', ticker: 'BTC/USDT' }],
       fields: ['price'],
       refreshSec: 5,
       facetOf: () => undefined,
       streamOf: () => ({ caps: { channels: ['ticker'], push: true } } as never),
       hub: hub as never,
-      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('BTC/USDT', 10)] }) },
+      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('binance', 'BTC/USDT', 10)] }) },
       schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
       emit: () => {},
       error: () => {},
@@ -82,7 +85,7 @@ describe('createQuotesSubscription', () => {
       },
     };
     const sub = createQuotesSubscription({
-      rows: [{ id: 'sina.cn:sh600519' }],
+      rows: [{ venue: 'sina.cn', ticker: 'sh600519' }],
       fields: ['price'],
       refreshSec: 5,
       facetOf: () => undefined,
@@ -90,7 +93,7 @@ describe('createQuotesSubscription', () => {
         caps: { channels: ['ticker'], push: false, channelPush: { ticker: true } },
       } as never),
       hub: hub as never,
-      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('sina.cn:sh600519', 10)] }) },
+      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('sina.cn', 'sh600519', 10)] }) },
       schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
       emit: () => {},
       error: () => {},
@@ -105,13 +108,13 @@ describe('createQuotesSubscription', () => {
     const frames: Array<{ quotes: readonly WatchlistQuote[] }> = [];
     const fake = fakeHub();
     const sub = createQuotesSubscription({
-      rows: [{ id: 'a:1' }],
+      rows: [{ venue: 'a', ticker: '1' }],
       fields: ['price', 'pct'],
       refreshSec: 5,
       facetOf: () => undefined,
       streamOf: () => ({ caps: { channels: ['ticker'], push: true } } as never),
       hub: fake.hub as never,
-      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a:1', 10)] }) },
+      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a', '1', 10)] }) },
       schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
       emit: (frame) => frames.push(frame),
       error: () => {},
@@ -122,7 +125,11 @@ describe('createQuotesSubscription', () => {
     fake.sinks[0]?.push({ last: 11 });
     fake.sinks[0]?.push({ changePct: 2 });
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(frames.at(-1)?.quotes[0]).toMatchObject({ instrumentId: 'a:1', price: 11, pct: 2 });
+    expect(frames.at(-1)?.quotes[0]).toMatchObject({
+      key: instrumentRefKey({ venue: 'a', ticker: '1' }),
+      price: 11,
+      pct: 2,
+    });
     expect(frames.at(-1)?.quotes[0]?.fieldAsOf).toMatchObject({
       price: expect.any(Number),
       pct: expect.any(Number),
@@ -140,7 +147,7 @@ describe('createQuotesSubscription', () => {
     const slow = new Promise<WatchlistQuoteResult>((resolve) => { releaseSlow = resolve; });
     const frames: Array<{ quotes: readonly WatchlistQuote[] }> = [];
     createQuotesSubscription({
-      rows: [{ id: 'slow:1' }, { id: 'fast:1' }],
+      rows: [{ venue: 'slow', ticker: '1' }, { venue: 'fast', ticker: '1' }],
       fields: ['price'],
       refreshSec: 5,
       facetOf: () => undefined,
@@ -150,7 +157,7 @@ describe('createQuotesSubscription', () => {
         readRows: async (rows): Promise<WatchlistQuoteResult> => (
           rows[0]?.venue === 'slow'
             ? slow
-            : { ok: true, quotes: [QUOTE('fast:1', 20)] }
+            : { ok: true, quotes: [QUOTE('fast', '1', 20)] }
         ),
       },
       schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
@@ -159,18 +166,18 @@ describe('createQuotesSubscription', () => {
     });
     await vi.advanceTimersByTimeAsync(0);
     expect(frames).toHaveLength(1);
-    expect(frames[0]?.quotes.map((one) => one.instrumentId)).toEqual(['fast:1']);
-    releaseSlow({ ok: true, quotes: [QUOTE('slow:1', 10)] });
+    expect(frames[0]?.quotes.map((one) => `${one.venue}:${one.ticker}`)).toEqual(['fast:1']);
+    releaseSlow({ ok: true, quotes: [QUOTE('slow', '1', 10)] });
     await vi.advanceTimersByTimeAsync(0);
     expect(frames).toHaveLength(2);
-    expect(frames[1]?.quotes.map((one) => one.instrumentId).sort()).toEqual(['fast:1', 'slow:1']);
+    expect(frames[1]?.quotes.map((one) => `${one.venue}:${one.ticker}`).sort()).toEqual(['fast:1', 'slow:1']);
   });
 
   test('首帧向读路径要全字段：切面不支持的字段仍可走兜底', async () => {
     vi.useFakeTimers();
     const seen: string[][] = [];
     createQuotesSubscription({
-      rows: [{ id: 'a:1' }],
+      rows: [{ venue: 'a', ticker: '1' }],
       fields: ['price', 'spark'],
       refreshSec: 5,
       // 没有切面：支持字段只剩基础字段，但首帧读路径仍应拿到 spark。
@@ -180,7 +187,7 @@ describe('createQuotesSubscription', () => {
       quoteService: {
         readRows: async (_rows, readOptions): Promise<WatchlistQuoteResult> => {
           seen.push([...(readOptions?.fields ?? [])]);
-          return { ok: true, quotes: [QUOTE('a:1', 10)] };
+          return { ok: true, quotes: [QUOTE('a', '1', 10)] };
         },
       },
       schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
@@ -193,9 +200,9 @@ describe('createQuotesSubscription', () => {
 
   test('只有日线的场所按日线节奏轮询,不跟 refreshSec', async () => {
     vi.useFakeTimers();
-    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('sse:510300', 10)] }));
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('sse', '510300', 10)] }));
     createQuotesSubscription({
-      rows: [{ id: 'sse:510300' }],
+      rows: [{ venue: 'sse', ticker: '510300' }],
       fields: ['price'],
       refreshSec: 5,
       facetOf: () => undefined,
@@ -218,9 +225,9 @@ describe('createQuotesSubscription', () => {
 
   test('有分时的场所仍按 refreshSec 轮询', async () => {
     vi.useFakeTimers();
-    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a:1', 10)] }));
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a', '1', 10)] }));
     createQuotesSubscription({
-      rows: [{ id: 'a:1' }],
+      rows: [{ venue: 'a', ticker: '1' }],
       fields: ['price'],
       refreshSec: 5,
       facetOf: () => undefined,
@@ -241,10 +248,10 @@ describe('createQuotesSubscription', () => {
   test('没有 push 能力的 ticker 走 facet 轮询，不开 hub 订阅', async () => {
     vi.useFakeTimers();
     const subscribe = vi.fn(async () => ({ key: 'a:1', stop() {} }));
-    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a:1', 10)] }));
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a', '1', 10)] }));
     const errors: string[] = [];
     createQuotesSubscription({
-      rows: [{ id: 'a:1' }],
+      rows: [{ venue: 'a', ticker: '1' }],
       fields: ['price'],
       refreshSec: 30,
       facetOf: () => ({ caps: {}, quote: async () => ({ rows: [], asOf: 1 }) }),
@@ -268,15 +275,15 @@ describe('createQuotesSubscription', () => {
   test('部分分组失败不报错', async () => {
     vi.useFakeTimers();
     const errors: string[] = [];
-    const readRows = vi.fn(async (rows: readonly { id: string }[]): Promise<WatchlistQuoteResult> => {
-      if (rows.length > 1) return { ok: true, quotes: [QUOTE('a:1', 10)] };
-      if (rows.some((row) => row.id.startsWith('b:'))) {
+    const readRows = vi.fn(async (rows: readonly { venue: string; ticker: string }[]): Promise<WatchlistQuoteResult> => {
+      if (rows.length > 1) return { ok: true, quotes: [QUOTE('a', '1', 10)] };
+      if (rows.some((row) => row.venue === 'b')) {
         return { ok: false, code: 'quote-failed', message: 'b down' };
       }
-      return { ok: true, quotes: [QUOTE('a:1', 10)] };
+      return { ok: true, quotes: [QUOTE('a', '1', 10)] };
     });
     createQuotesSubscription({
-      rows: [{ id: 'a:1' }, { id: 'b:1' }],
+      rows: [{ venue: 'a', ticker: '1' }, { venue: 'b', ticker: '1' }],
       fields: ['price'],
       refreshSec: 1,
       facetOf: () => ({ caps: {}, quote: async () => ({ rows: [], asOf: 1 }) }),
@@ -296,13 +303,13 @@ describe('createQuotesSubscription', () => {
   test('全部分组失败只报一次 upstream-error', async () => {
     vi.useFakeTimers();
     const errors: string[] = [];
-    const readRows = vi.fn(async (rows: readonly { id: string }[]): Promise<WatchlistQuoteResult> => (
+    const readRows = vi.fn(async (rows: readonly { venue: string; ticker: string }[]): Promise<WatchlistQuoteResult> => (
       rows.length > 1
         ? { ok: true, quotes: [] }
         : { ok: false, code: 'quote-failed', message: 'down' }
     ));
     createQuotesSubscription({
-      rows: [{ id: 'a:1' }, { id: 'b:1' }],
+      rows: [{ venue: 'a', ticker: '1' }, { venue: 'b', ticker: '1' }],
       fields: ['price'],
       refreshSec: 1,
       facetOf: () => ({ caps: {}, quote: async () => ({ rows: [], asOf: 1 }) }),
@@ -321,10 +328,10 @@ describe('createQuotesSubscription', () => {
 
   test('推送被拒时退回轮询', async () => {
     vi.useFakeTimers();
-    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a:1', 10)] }));
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a', '1', 10)] }));
     const errors: string[] = [];
     createQuotesSubscription({
-      rows: [{ id: 'a:1' }],
+      rows: [{ venue: 'a', ticker: '1' }],
       fields: ['price'],
       refreshSec: 1,
       facetOf: () => ({ caps: {}, quote: async () => ({ rows: [], asOf: 1 }) }),

@@ -121,28 +121,25 @@ export interface MarksApi {
  * 只读快照,不把自选文档塞进图表层;`onAdd` 由调用方实现写路径。
  */
 export interface SymbolSearchContext {
-  /** 当前自选里的标的(`venue:ticker` 原样)。 */
+  /** 当前自选里的标的,按 `instrumentRefKey` 的键。 */
   readonly watchlist?: readonly string[];
-  /** 加入自选;返回是否成功。 */
-  readonly onAdd?: (symbol: string) => Promise<boolean>;
   /** 可写入的自选分组。 */
   readonly groups?: readonly { readonly id: string; readonly label: string }[];
   /**
    * 把一批标的写入指定分组;行内星标与分组下拉使用。
    *
-   * 第三个参数是候选的结构化字段(provider/ticker/market):多市场 venue 的同名
-   * ticker 只有靠它才写得对;实现可以只用前两个参数。
+   * 入参已经是结构化字段(venue/ticker/market/name):多市场 venue 的同名 ticker
+   * 只有靠它们才写得对,写路径不该再从字符串拆身份。
    */
   readonly onAddToGroup?: (
-    symbols: readonly string[],
-    groupId: string,
-    entries?: readonly {
-      readonly instrumentId: string;
-      readonly provider: string;
+    items: readonly {
+      readonly venue: string;
       readonly ticker: string;
       readonly market?: string;
       readonly name?: string;
+      readonly groupId: string;
     }[],
+    groupId: string,
   ) => Promise<boolean>;
 }
 

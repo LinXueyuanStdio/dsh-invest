@@ -66,9 +66,9 @@ test.describe('US-21 弹层锚点', () => {
         { id: 'g-other', name: '观察', parentId: null, order: 1 },
       ],
       items: [
-        { id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-core', order: 0, addedAt: 1 },
-        { id: 'i-eth', instrumentId: 'binance:ETHUSDT', groupId: 'g-core', order: 1, addedAt: 1 },
-        { id: 'i-sol', instrumentId: 'binance:SOLUSDT', groupId: 'g-other', order: 0, addedAt: 1 },
+        { id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 },
+        { id: 'i-eth', venue: 'binance', ticker: 'ETHUSDT', family: 'spot', groupId: 'g-core', order: 1, addedAt: 1 },
+        { id: 'i-sol', venue: 'binance', ticker: 'SOLUSDT', family: 'spot', groupId: 'g-other', order: 0, addedAt: 1 },
       ],
     });
     await openWatchlist(page);

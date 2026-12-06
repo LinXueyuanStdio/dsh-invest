@@ -13,6 +13,7 @@
  * @module dsh-invest-watchlist/host/dynamic
  */
 
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type { DynamicSourceInfo, DynamicSourceLabel } from '../shared/dynamic.ts';
 import { compileFilter, filterCandidates } from './filter.ts';
 import type {
@@ -21,7 +22,6 @@ import type {
   WatchlistGroup,
   WatchlistHostService,
   WatchlistItem,
-  WatchlistLabel,
   WatchlistScope,
 } from 'dsh-invest/client/service';
 
@@ -522,36 +522,33 @@ export function dynamicGroupId(now: number): string {
   return `g-dyn-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+/** 一条被选中的标的:筛选结果里的结构化投影。 */
+export interface DynamicSelection {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+  readonly name?: string;
+}
+
 /** 替换 group 的 items（只动这个 group）。 */
 export function replaceGroupItems(
   document: WatchlistDocument,
   groupId: string,
-  instrumentIds: readonly string[],
+  selections: readonly DynamicSelection[],
   now: number,
-  providerOf?: ReadonlyMap<string, string>,
-  tickerOf?: ReadonlyMap<string, string>,
-  marketOf?: ReadonlyMap<string, string>,
 ): WatchlistItem[] {
   const kept = document.items.filter((item) => item.groupId !== groupId);
-  const added: WatchlistItem[] = instrumentIds.map((instrumentId, index) => {
-    /*
-     * 结构只从筛选结果来。没有命中就不写 provider/ticker/market：核心在读取文档时
-     * 会按 instrumentId 补齐（子插件拿不到核心解析器，也不该自己发明一种拆法）。
-     */
-    const provider = providerOf?.get(instrumentId) ?? '';
-    const market = marketOf?.get(instrumentId);
-    return {
-      id: `m-dyn-${now.toString(36)}-${index}`,
-      instrumentId: instrumentId as never,
-      ...(provider === '' ? {} : { provider }),
-      ...(tickerOf?.get(instrumentId) === undefined ? {} : { ticker: tickerOf.get(instrumentId) }),
-      ...(market === undefined || market === '' ? {} : { market }),
-      groupId,
-      order: index,
-      addedAt: now,
-      origin: 'dynamic',
-    };
-  });
+  const added: WatchlistItem[] = selections.map((selection, index) => ({
+    id: `m-dyn-${now.toString(36)}-${index}`,
+    venue: selection.venue,
+    ticker: selection.ticker,
+    ...(selection.market === undefined || selection.market === '' ? {} : { market: selection.market }),
+    ...(selection.name === undefined || selection.name.trim() === '' ? {} : { name: selection.name.trim() }),
+    groupId,
+    order: index,
+    addedAt: now,
+    origin: 'dynamic',
+  }));
   return [...kept, ...added];
 }
 
@@ -618,7 +615,12 @@ export async function buildCandidates(
     throw new DynamicCandidatesError('catalog-unavailable', '没有选择数据源');
   }
   const reports: CandidateSourceReport[] = [];
-  const rowsById = new Map<string, { readonly source: string; readonly row: CatalogRowLike }>();
+  const rowsById = new Map<string, {
+    readonly source: string;
+    readonly row: CatalogRowLike;
+    /** 报价回包的对齐键(与请求里的 venue/ticker/market 同源)。 */
+    readonly quoteKey: string;
+  }>();
   let missing = 0;
   for (const source of sources) {
     let rows: readonly CatalogRowLike[] | undefined;
@@ -643,7 +645,17 @@ export async function buildCandidates(
       const ticker = row.ticker.trim();
       if (ticker === '') continue;
       const id = `${source}:${ticker}`;
-      if (!rowsById.has(id)) rowsById.set(id, { source, row });
+      if (!rowsById.has(id)) {
+        rowsById.set(id, {
+          source,
+          row,
+          quoteKey: instrumentRefKey({
+            venue: source,
+            ticker,
+            ...(row.market === undefined ? {} : { market: row.market }),
+          }),
+        });
+      }
     }
   }
   if (missing === sources.length) {
@@ -652,14 +664,18 @@ export async function buildCandidates(
   }
   const quotes = new Map<string, { readonly name?: string; readonly price: number; readonly pct: number; readonly amount?: number }>();
   let quoteError: string | undefined;
-  for (const batch of chunks([...rowsById.keys()], QUOTE_BATCH)) {
-    const result = await deps.service.getQuotes(scope, batch as never);
+  for (const batch of chunks([...rowsById.entries()], QUOTE_BATCH)) {
+    const result = await deps.service.getQuotes(scope, batch.map(([, { source, row }]) => ({
+      venue: source,
+      ticker: row.ticker.trim(),
+      ...(row.market === undefined ? {} : { market: row.market }),
+    })));
     if (!result.ok) {
       quoteError = result.message ?? result.code;
       continue;
     }
     for (const quote of result.quotes) {
-      quotes.set(String(quote.instrumentId), {
+      quotes.set(quote.key, {
         ...(quote.name === undefined ? {} : { name: quote.name }),
         price: quote.price,
         pct: quote.pct,
@@ -669,8 +685,8 @@ export async function buildCandidates(
   }
   const quotedBySource = new Map<string, number>();
   const candidates: DynamicCandidate[] = [];
-  for (const [id, { source, row }] of rowsById) {
-    const quote = quotes.get(id);
+  for (const [id, { source, row, quoteKey }] of rowsById) {
+    const quote = quotes.get(quoteKey);
     if (quote === undefined) continue;
     quotedBySource.set(source, (quotedBySource.get(source) ?? 0) + 1);
     const ticker = row.ticker.trim();
@@ -791,16 +807,7 @@ export async function runDynamic(
         ...(selection.rationale === undefined ? {} : { rationale: selection.rationale }),
       },
     };
-    const providerById = new Map(candidates.flatMap((candidate) =>
-      candidate.provider === undefined ? [] : [[candidate.instrumentId, candidate.provider] as const]));
-    const tickerById = new Map(candidates.flatMap((candidate) =>
-      candidate.code === undefined ? [] : [[candidate.instrumentId, candidate.code] as const]));
-    const marketById = new Map(candidates.flatMap((candidate) =>
-      candidate.market === undefined ? [] : [[candidate.instrumentId, candidate.market] as const]));
-    const nameById = new Map(candidates.flatMap((candidate) => {
-      const name = candidate.name?.trim() ?? '';
-      return name === '' ? [] : [[candidate.instrumentId, name] as const];
-    }));
+    const candidateById = new Map(candidates.map((candidate) => [candidate.instrumentId, candidate]));
     let baseDocument = document;
     let baseRevision = document.revision;
     for (let attempt = 0; ; attempt += 1) {
@@ -809,30 +816,21 @@ export async function runDynamic(
         ? [...baseDocument.groups, completed]
         : baseDocument.groups.map((group) => group.id === groupId ? completed : group);
       const now = Date.now();
-      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, now, providerById, tickerById, marketById);
-      /*
-       * 动态分组直接换 items，不走 add 操作；名字同样要在写入选中的那一刻存下来，
-       * 否则首屏只剩代码。
-       */
-      const labels: Record<string, WatchlistLabel> = { ...(baseDocument.labels ?? {}) };
-      let labelsChanged = false;
-      for (const item of items) {
-        if (item.groupId !== groupId) continue;
-        const id = String(item.instrumentId);
-        const name = nameById.get(id);
-        const code = item.ticker?.trim() ?? '';
-        if (name === undefined || code === '' || name === code) continue;
-        labels[id] = {
-          code,
-          name,
-          ...(item.provider === undefined ? {} : { market: item.provider.toUpperCase() }),
-          updatedAt: item.addedAt,
-        };
-        labelsChanged = true;
-      }
+      /* 结构只从筛选结果来:选中的候选本来就带 venue/ticker/market/name。 */
+      const selections = selection.instruments.flatMap((instrumentId): DynamicSelection[] => {
+        const candidate = candidateById.get(instrumentId);
+        if (candidate?.provider === undefined || candidate.code === undefined) return [];
+        return [{
+          venue: candidate.provider,
+          ticker: candidate.code,
+          ...(candidate.market === undefined ? {} : { market: candidate.market }),
+          ...(candidate.name === undefined ? {} : { name: candidate.name }),
+        }];
+      });
+      const items = replaceGroupItems(baseDocument, groupId, selections, now);
       const commit = await deps.service.commit(scope, [{
         kind: 'patch',
-        patch: { groups, items, ...(labelsChanged ? { labels } : {}) },
+        patch: { groups, items },
       }], baseRevision);
       if (commit.ok) return { document: commit.document, groupId };
       if (commit.code !== 'stale-revision' || attempt >= 2) throw new Error(commit.message ?? commit.code);

@@ -8,7 +8,6 @@
  */
 
 import type { InvestPortfoliosApi, PortfolioView } from 'dsh-invest/client/service';
-import { instrumentIdOf } from './format.ts';
 import type {
   InvestAssetDelta,
   InvestAssetHandlers,
@@ -35,7 +34,6 @@ function portfolioOf(portfolio: PortfolioView): InvestAssetPortfolio {
     positions: portfolio.positions.map((position) => {
       const market = position.instrument.market ?? portfolio.executor?.marketType;
       return {
-        instrumentId: instrumentIdOf(position.instrument, portfolio.executor?.marketType),
         venue: position.instrument.venue,
         ticker: position.instrument.ticker,
         ...(market === undefined ? {} : { market }),

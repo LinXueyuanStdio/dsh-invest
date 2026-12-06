@@ -9,7 +9,7 @@ import type { WatchlistQuote, WatchlistQuoteResult } from '../../../../src/share
 import type { QuoteRowInput } from '../../../../src/shared/invest/quote.ts';
 import type { MuxOpenRequest, MuxSink } from '../../../../src/host/mux/server.ts';
 import { createQuoteService } from '../../../../src/host/quotes/service.ts';
-import { instrumentId } from '../../../../src/shared/market/ids.ts';
+import { instrumentRefKey } from '../../../../src/shared/invest/identity.ts';
 
 function recorder(): { sink: MuxSink; frames: unknown[]; errors: string[]; asOf: number[] } {
   const frames: unknown[] = [];
@@ -35,8 +35,8 @@ function request(key: unknown, sink: MuxSink, sessionId = 's1'): MuxOpenRequest 
   return { kind: 'quotes', key, sessionId, sink, signal: new AbortController().signal };
 }
 
-const QUOTE = (id: string, price: number): WatchlistQuote => ({
-  instrumentId: id, price, fetchedAt: 1,
+const QUOTE = (venue: string, ticker: string, price: number): WatchlistQuote => ({
+  key: instrumentRefKey({ venue, ticker }), venue, ticker, price, fetchedAt: 1,
 } as unknown as WatchlistQuote);
 
 const BASE_FIELDS = ['amount', 'chg', 'pct', 'prev-close', 'price', 'volume'];
@@ -45,29 +45,32 @@ const CONTRACT_FIELDS = ['chg', 'pct', 'prev-close', 'price'];
 afterEach(() => { vi.useRealTimers(); });
 
 describe('key 归一', () => {
-  test('旧 ids：行 + 基础六字段，legacy 标记', () => {
-    expect(normalizeQuotesKey({ ids: ['b', 'a', 'b'] })).toEqual({
-      rows: [{ id: 'a' }, { id: 'b' }],
+  test('旧 ids：在 wire 边界拆成结构行 + 基础六字段，legacy 标记', () => {
+    expect(normalizeQuotesKey({ ids: ['b:1', 'a:1', 'b:1'] })).toEqual({
+      rows: [{ venue: 'a', ticker: '1' }, { venue: 'b', ticker: '1' }],
       fields: BASE_FIELDS,
       refreshSec: 5,
       legacy: true,
     });
-    expect(normalizeQuotesKey({ ids: ['b', 'a'] })).toEqual(normalizeQuotesKey({ ids: ['a', 'b'] }));
-    // 行里可以显式给场所:裸 id 的持仓靠它找源。
-    const rows = normalizeQuotesKey({ rows: [{ id: 'BTC/USDT', venue: 'binance' }] });
-    expect(rows.rows[0]).toEqual({ id: 'BTC/USDT', venue: 'binance' });
-    expect(() => normalizeQuotesKey({ rows: [{ id: 'x', venue: '  ' }] })).toThrow(/venue/);
-    expect(normalizeQuotesKey({ ids: ['a'], global: true })).toMatchObject({ rows: [{ id: 'a' }] });
-    expect(normalizeQuotesKey({ ids: ['a'], delta: true })).toMatchObject({ delta: true });
-    expect(() => normalizeQuotesKey({ ids: ['a'], delta: false })).toThrow(/delta/);
+    expect(normalizeQuotesKey({ ids: ['b:1', 'a:1'] })).toEqual(normalizeQuotesKey({ ids: ['a:1', 'b:1'] }));
+    // 画布旧路径的 ids 也保留了市场段。
+    const rows = normalizeQuotesKey({ ids: ['binance:linear-usdt:BTCUSDT'] });
+    expect(rows.rows[0]).toEqual({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
+    expect(normalizeQuotesKey({ ids: ['a:1'], global: true })).toMatchObject({ rows: [{ venue: 'a', ticker: '1' }] });
+    expect(normalizeQuotesKey({ ids: ['a:1'], delta: true })).toMatchObject({ delta: true });
+    expect(() => normalizeQuotesKey({ ids: ['a:1'], delta: false })).toThrow(/delta/);
   });
 
   test('新 rows + fields：并上行契约、去重排序、market 保留', () => {
     expect(normalizeQuotesKey({
-      rows: [{ id: 'b' }, { id: 'a', market: 'stock' }, { id: 'b' }],
+      rows: [
+        { venue: 'b', ticker: '1' },
+        { venue: 'a', ticker: '1', market: 'stock' },
+        { venue: 'b', ticker: '1' },
+      ],
       fields: ['turnover', 'pct', 'turnover'],
     })).toEqual({
-      rows: [{ id: 'a', market: 'stock' }, { id: 'b' }],
+      rows: [{ venue: 'a', ticker: '1', market: 'stock' }, { venue: 'b', ticker: '1' }],
       fields: ['chg', 'pct', 'prev-close', 'price', 'turnover'],
       refreshSec: 5,
       legacy: false,
@@ -75,25 +78,27 @@ describe('key 归一', () => {
   });
 
   test('rows 与 ids 同时出现时 rows 优先', () => {
-    expect(normalizeQuotesKey({ ids: ['a'], rows: [{ id: 'b' }] })).toMatchObject({
-      rows: [{ id: 'b' }],
+    expect(normalizeQuotesKey({ ids: ['a:1'], rows: [{ venue: 'b', ticker: '1' }] })).toMatchObject({
+      rows: [{ venue: 'b', ticker: '1' }],
       legacy: false,
     });
   });
 
   test('refreshSec 夹在 1..300', () => {
-    expect(normalizeQuotesKey({ ids: ['a'], refreshSec: 0 }).refreshSec).toBe(1);
-    expect(normalizeQuotesKey({ ids: ['a'], refreshSec: 10_000 }).refreshSec).toBe(300);
-    expect(normalizeQuotesKey({ ids: ['a'], refreshSec: 7.6 }).refreshSec).toBe(8);
+    expect(normalizeQuotesKey({ ids: ['a:1'], refreshSec: 0 }).refreshSec).toBe(1);
+    expect(normalizeQuotesKey({ ids: ['a:1'], refreshSec: 10_000 }).refreshSec).toBe(300);
+    expect(normalizeQuotesKey({ ids: ['a:1'], refreshSec: 7.6 }).refreshSec).toBe(8);
   });
 
   test('空行、坏元素、坏字段、超批量一律 bad-args', () => {
     for (const bad of [
-      undefined, [], { ids: [] }, { ids: [''] }, { ids: ['a', 1] }, { ids: ['a'], refreshSec: 'x' },
-      { rows: [] }, { rows: [{ id: '' }] }, { rows: [{ id: 'a', market: '' }] },
-      { rows: [{ id: 'a' }], fields: ['Price'] }, { rows: [{ id: 'a' }], fields: 'price' },
-      { rows: Array.from({ length: 501 }, (_, i) => ({ id: `a:${i}` })) },
-      { rows: [{ id: 'a' }], fields: Array.from({ length: 65 }, (_, i) => `f${i}`) },
+      undefined, [], { ids: [] }, { ids: [''] }, { ids: ['a', 1] }, { ids: ['a:1'], refreshSec: 'x' },
+      { rows: [] }, { rows: [{ venue: 'a' }] }, { rows: [{ venue: '  ', ticker: '1' }] },
+      { rows: [{ venue: 'a', ticker: '1', market: '' }] },
+      { rows: [{ venue: 'a', ticker: '1' }], fields: ['Price'] },
+      { rows: [{ venue: 'a', ticker: '1' }], fields: 'price' },
+      { rows: Array.from({ length: 501 }, (_, i) => ({ venue: 'a', ticker: `t${i}` })) },
+      { rows: [{ venue: 'a', ticker: '1' }], fields: Array.from({ length: 65 }, (_, i) => `f${i}`) },
     ]) {
       expect(() => normalizeQuotesKey(bad)).toThrow();
     }
@@ -106,7 +111,9 @@ describe('key 归一', () => {
 
 describe('增量投影', () => {
   const quote = (patch: Partial<WatchlistQuote> = {}): WatchlistQuote => ({
-    instrumentId: 'binance:BTCUSDT',
+    key: instrumentRefKey({ venue: 'binance', ticker: 'BTCUSDT' }),
+    venue: 'binance',
+    ticker: 'BTCUSDT',
     price: 100,
     prevClose: 90,
     pct: 11.1,
@@ -122,15 +129,15 @@ describe('增量投影', () => {
 
   test('首帧完整；价格变化只带该行；fetchedAt 变化不算变化', () => {
     const project = createQuotesDeltaProjector();
-    const first = project({ quotes: [quote(), quote({ instrumentId: instrumentId('binance:ETHUSDT') })] }) as Record<string, unknown>;
+    const first = project({ quotes: [quote(), quote({ key: instrumentRefKey({ venue: 'binance', ticker: 'ETHUSDT' }) })] }) as Record<string, unknown>;
     expect(first).toMatchObject({ seq: 0, quotes: expect.any(Array) });
     const second = project({ quotes: [
       quote({ fetchedAt: 9_999 }),
-      quote({ instrumentId: instrumentId('binance:ETHUSDT'), price: 101 }),
+      quote({ key: instrumentRefKey({ venue: 'binance', ticker: 'ETHUSDT' }), price: 101 }),
     ] }) as Record<string, unknown>;
     expect(second).toMatchObject({ base: 0, seq: 1 });
-    expect((second['delta'] as { upsert: WatchlistQuote[] }).upsert.map((one) => one.instrumentId))
-      .toEqual(['binance:ETHUSDT']);
+    expect((second['delta'] as { upsert: WatchlistQuote[] }).upsert.map((one) => one.key))
+      .toEqual([instrumentRefKey({ venue: 'binance', ticker: 'ETHUSDT' })]);
   });
 
   test('spark / name 单独变化也发出来；无变化时 upsert 为空', () => {
@@ -149,20 +156,28 @@ describe('轮询与合并', () => {
   test('先读一次，之后按 refreshSec；身份含工作区、排序后的行、字段与节奏', async () => {
     vi.useFakeTimers();
     const readRows = vi.fn(async (_rows: readonly QuoteRowInput[], _fields: readonly string[]): Promise<WatchlistQuoteResult> => ({
-      ok: true, quotes: [QUOTE('a', 1)],
+      ok: true, quotes: [QUOTE('a', '1', 1)],
     }));
     const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });
     const rec = recorder();
-    const plan = await planner(request({ rows: [{ id: 'b' }, { id: 'a' }], refreshSec: 2 }, rec.sink));
-    expect(plan.identity).toBe(`quotes\u0000/ws\u00002000\u0000a\u0001,b\u0001\u0000${CONTRACT_FIELDS.join(',')}`);
+    const plan = await planner(request({ rows: [{ venue: 'b', ticker: '1' }, { venue: 'a', ticker: '1' }], refreshSec: 2 }, rec.sink));
+    expect(plan.identity).toBe([
+      'quotes', '/ws', '2000',
+      [instrumentRefKey({ venue: 'a', ticker: '1' }), instrumentRefKey({ venue: 'b', ticker: '1' })].join(','),
+      CONTRACT_FIELDS.join(','),
+    ].join('\u0000'));
 
     const handle = await plan.open(rec.sink);
-    expect(readRows).toHaveBeenCalledWith([{ id: 'a' }, { id: 'b' }], CONTRACT_FIELDS, { workspace: '/ws' });
+    expect(readRows).toHaveBeenCalledWith(
+      [{ venue: 'a', ticker: '1' }, { venue: 'b', ticker: '1' }],
+      CONTRACT_FIELDS,
+      { workspace: '/ws' },
+    );
     expect(handle.mode).toBe('poll');
     expect(handle.intervalMs).toBe(2_000);
     await vi.advanceTimersByTimeAsync(0);
     expect(readRows).toHaveBeenCalledTimes(1);
-    expect(rec.frames).toEqual([{ quotes: [QUOTE('a', 1)] }]);
+    expect(rec.frames).toEqual([{ quotes: [QUOTE('a', '1', 1)] }]);
 
     await vi.advanceTimersByTimeAsync(2_000);
     expect(readRows).toHaveBeenCalledTimes(2);
@@ -177,16 +192,16 @@ describe('轮询与合并', () => {
     const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => new Promise((resolve) => { release = resolve; }));
     const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });
     const rec = recorder();
-    const plan = await planner(request({ ids: ['a'], refreshSec: 1 }, rec.sink));
+    const plan = await planner(request({ ids: ['a:1'], refreshSec: 1 }, rec.sink));
     const handle = await plan.open(rec.sink);
     await vi.advanceTimersByTimeAsync(0);
     expect(readRows).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(readRows).toHaveBeenCalledTimes(1);
 
-    release?.({ ok: true, quotes: [QUOTE('a', 9)] });
+    release?.({ ok: true, quotes: [QUOTE('a', '1', 9)] });
     await vi.advanceTimersByTimeAsync(0);
-    expect(rec.frames).toEqual([{ quotes: [QUOTE('a', 9)] }]);
+    expect(rec.frames).toEqual([{ quotes: [QUOTE('a', '1', 9)] }]);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(readRows).toHaveBeenCalledTimes(2);
     handle.stop();
@@ -197,7 +212,7 @@ describe('轮询与合并', () => {
     const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: false, code: 'quote-failed', message: '没有来源' }));
     const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });
     const rec = recorder();
-    const plan = await planner(request({ ids: ['a'] }, rec.sink));
+    const plan = await planner(request({ ids: ['a:1'] }, rec.sink));
     await plan.open(rec.sink);
     await vi.advanceTimersByTimeAsync(0);
     expect(rec.errors).toEqual(['upstream-error']);
@@ -208,9 +223,10 @@ describe('轮询与合并', () => {
       workspaceOf: async () => '/ws',
       readRows: async () => ({ ok: true, quotes: [] }),
     });
-    const fast = await planner(request({ rows: [{ id: 'a' }], fields: ['price'], refreshSec: 5 }, recorder().sink));
-    const slow = await planner(request({ rows: [{ id: 'a' }], fields: ['price'], refreshSec: 60 }, recorder().sink));
-    const wide = await planner(request({ rows: [{ id: 'a' }], fields: ['price', 'turnover'], refreshSec: 5 }, recorder().sink));
+    const row = { venue: 'a', ticker: '1' };
+    const fast = await planner(request({ rows: [row], fields: ['price'], refreshSec: 5 }, recorder().sink));
+    const slow = await planner(request({ rows: [row], fields: ['price'], refreshSec: 60 }, recorder().sink));
+    const wide = await planner(request({ rows: [row], fields: ['price', 'turnover'], refreshSec: 5 }, recorder().sink));
     expect(fast.identity).not.toBe(slow.identity);
     expect(fast.identity).not.toBe(wide.identity);
   });
@@ -219,20 +235,20 @@ describe('轮询与合并', () => {
     const stop = vi.fn();
     const refresh = vi.fn();
     const openSubscription = vi.fn((input: { emit(frame: unknown, meta: { asOf: number }): void }) => {
-      input.emit({ quotes: [QUOTE('a', 1)] }, { asOf: 1 });
+      input.emit({ quotes: [QUOTE('a', '1', 1)] }, { asOf: 1 });
       return { stop, refresh, mode: 'stream' as const, intervalMs: 5_000 };
     });
     const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', openSubscription } as never);
     const rec = recorder();
-    const plan = await planner(request({ rows: [{ id: 'a', market: 'stock' }], fields: ['price'] }, rec.sink));
+    const plan = await planner(request({ rows: [{ venue: 'a', ticker: '1', market: 'stock' }], fields: ['price'] }, rec.sink));
     const handle = await plan.open(rec.sink);
     expect(openSubscription).toHaveBeenCalledWith(expect.objectContaining({
-      rows: [{ id: 'a', market: 'stock' }],
+      rows: [{ venue: 'a', ticker: '1', market: 'stock' }],
       fields: ['chg', 'pct', 'prev-close', 'price'],
       refreshSec: 5,
       workspace: '/ws',
     }));
-    expect(rec.frames).toEqual([{ quotes: [QUOTE('a', 1)] }]);
+    expect(rec.frames).toEqual([{ quotes: [QUOTE('a', '1', 1)] }]);
     expect(handle.mode).toBe('stream');
     expect(handle.intervalMs).toBe(5_000);
     handle.refresh?.();
@@ -261,7 +277,8 @@ describe('quotes kind × QuoteService', () => {
     const handle = await plan.open(rec.sink);
     await vi.advanceTimersByTimeAsync(0);
     expect(rec.frames).toHaveLength(1);
-    expect((rec.frames[0] as { quotes: Array<{ instrumentId: string }> }).quotes.map((one) => one.instrumentId))
+    expect((rec.frames[0] as { quotes: Array<{ venue?: string; ticker?: string }> }).quotes
+      .map((one) => `${one.venue}:${one.ticker}`))
       .toEqual(['a:1', 'b:1']);
     handle.stop();
   });

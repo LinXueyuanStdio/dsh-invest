@@ -3,6 +3,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import { createElement } from 'react';
 import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { AssetSurface } from '../../src/client/components/asset-surface.tsx';
@@ -11,8 +12,7 @@ import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import { createAssetSettings } from '../../src/client/settings.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import { writePortfolioCache } from '../../src/client/portfolio-cache.ts';
-import type { InstrumentId } from 'dsh-invest/client/service';
-import type { AssetError, AssetPortfolio, InvestPortfoliosApi, InvestQuotesApi } from '../../src/client/types.ts';
+import type { AssetError, AssetPortfolio, InvestPortfoliosApi, InvestQuotesApi, QuoteRowInput } from '../../src/client/types.ts';
 import type { LiveSessionApi } from '../../src/client/live-session-api.ts';
 import { ACCOUNT_WIRE, BODY, STRATEGY_WIRE, type PortfoliosFrameFixture } from './helpers/fixtures.ts';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
@@ -572,14 +572,15 @@ describe('现价订阅', () => {
     emit(prices: Readonly<Record<string, number>>): void;
     readonly subscribes: number;
     readonly stops: number;
-    readonly rows: readonly { readonly id: string; readonly venue?: string }[];
+    readonly rows: readonly QuoteRowInput[];
   } {
     let handlers: Parameters<NonNullable<InvestQuotesApi['subscribeRows']>>[1] | undefined;
     let subscribes = 0;
     let stops = 0;
-    let rows: readonly { readonly id: string; readonly venue?: string }[] = [];
-    const quote = (instrumentId: string, price: number) => ({
-      instrumentId: instrumentId as InstrumentId, price, prevClose: price, pct: 0, chg: 0,
+    let rows: readonly QuoteRowInput[] = [];
+    const markKey = (ticker: string) => instrumentRefKey({ venue: 'binance', market: 'linear-usdt', ticker });
+    const quote = (key: string, price: number) => ({
+      key, price, prevClose: price, pct: 0, chg: 0,
       providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
     });
     const api: InvestQuotesApi = {
@@ -590,8 +591,8 @@ describe('现价订阅', () => {
         handlers = next;
         queueMicrotask(() => {
           next.onQuotes([
-            quote('binance:linear-usdt:BTC/USDT', 70_000),
-            quote('binance:linear-usdt:ETH/USDT', 3_000),
+            quote(markKey('BTC/USDT'), 70_000),
+            quote(markKey('ETH/USDT'), 3_000),
           ]);
         });
         return () => { stops += 1; };
@@ -600,7 +601,7 @@ describe('现价订阅', () => {
     return {
       api,
       emit(prices) {
-        handlers?.onQuotes(Object.entries(prices).map(([instrumentId, price]) => quote(instrumentId, price)));
+        handlers?.onQuotes(Object.entries(prices).map(([key, price]) => quote(key, price)));
       },
       get subscribes() { return subscribes; },
       get stops() { return stops; },
@@ -620,17 +621,22 @@ describe('现价订阅', () => {
     }));
     await settle();
 
-    // 行按场所 + 交易面标的给出，报价的 id 与它一一对应。
+    // 行按场所 + 交易面标的给出，不含 id。
     expect(quotes.rows).toEqual([
-      { id: 'binance:linear-usdt:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
-      { id: 'binance:linear-usdt:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
     ]);
     expect(mounted.text()).toContain('$10,800.00');
     expect(mounted.text()).toContain('Mark 70,000.00');
     expect(mounted.text()).toContain('+$1,000.00');
 
     // 下一帧只改 BTC：权益随未实现盈亏平移。
-    await flush(() => { quotes.emit({ 'binance:linear-usdt:BTC/USDT': 72_000, 'binance:linear-usdt:ETH/USDT': 3_000 }); });
+    await flush(() => {
+      quotes.emit({
+        [instrumentRefKey({ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' })]: 72_000,
+        [instrumentRefKey({ venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT' })]: 3_000,
+      });
+    });
     expect(mounted.text()).toContain('$11,000.00');
     expect(mounted.text()).toContain('Mark 72,000.00');
     expect(mounted.text()).toContain('+$1,200.00');
@@ -657,25 +663,7 @@ describe('现价订阅', () => {
       .toContain(DICT_EN['asset.quotes.stopped']);
   });
 
-  it('subscribeRows 这次没订上时回退到按 id 订阅', async () => {
-    let fallbacks = 0;
-    const api: InvestQuotesApi = {
-      subscribe() { fallbacks += 1; return () => undefined; },
-      subscribeRows() { return undefined; },
-    };
-    mounted = mount(createElement(AssetSurface, {
-      localeSource: createLocaleSource(),
-      settings: readySettings(),
-      visible: true,
-      portfolios: fakeApi({ portfolios: [marked], failures: [] }).api,
-      quotes: api,
-      workspace: '/work/demo',
-    }));
-    await settle();
-    expect(fallbacks).toBe(1);
-  });
-
-  it('页面隐藏时两条订阅都退订', async () => {
+  it('页面隐藏时报价订阅退订', async () => {
     const quotes = quoteApi();
     mounted = mount(createElement(AssetSurface, {
       localeSource: createLocaleSource(),

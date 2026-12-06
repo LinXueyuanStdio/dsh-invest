@@ -18,6 +18,8 @@ export {
 export type { ExecutorIdParts } from './shared/trading/executor-id.ts';
 export {
   MARKET_FAMILIES,
+  instrumentRefKey,
+  instrumentSymbolOf,
   marketKey,
   marketOfKey,
   parseInstrument,

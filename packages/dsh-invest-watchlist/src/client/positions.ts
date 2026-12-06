@@ -22,7 +22,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { WatchlistItem, WatchlistLabel, WatchlistQuote } from 'dsh-invest/client/service';
+import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 import type {
   InvestAssetDelta,
   InvestAssetPortfolio,
@@ -89,11 +89,11 @@ export interface PositionsRead {
 /**
  * 把一个持仓折成自选行。
  *
- * `groupId` 是组合 id，`order` 是组合内的下标；两者让「按组合分段」与排序共用
+ * `groupId` 是组合 id,`order` 是组合内的下标;两者让「按组合分段」与排序共用
  * 自选已有的那套纯函数。
  * @param portfolio - 组合切片。
  * @param position - 一份头寸。
- * @param index - 组合内下标（同一组合里出现重复标的时也保证 id 唯一）。
+ * @param index - 组合内下标(同一组合里出现重复标的时也保证 id 唯一)。
  * @returns 自选行。
  */
 function itemOf(
@@ -102,26 +102,20 @@ function itemOf(
   index: number,
 ): WatchlistItem {
   const venue = position.venue?.trim() ?? '';
-  const qualified = venue !== ''
-    && position.instrumentId.toLowerCase().startsWith(`${venue.toLowerCase()}:`);
+  const ticker = position.ticker?.trim() ?? '';
   /*
-   * 组合帧来自核心，已经带 `ticker`/`market`（`valueBook` 解析一次）。这里不再拆
-   * `instrumentId`：裸 id（Binance 永续 `ANT/USDT:USDT`）按冒号拆会变成
-   * provider `ANT/USDT`、ticker `USDT`。
+   * 组合帧来自核心,已经带 `venue`/`ticker`/`market`。这里不再拼任何 id:
+   * 缺结构的行不参与行情——没有 ticker 就没有可查的标的。
    */
+  const market = position.market ?? portfolio.marketType;
   return {
     id: `positions:${portfolio.id}:${index}`,
-    instrumentId: position.instrumentId,
+    venue,
+    ticker,
     groupId: portfolio.id,
     order: index,
     addedAt: 0,
-    ...(venue === '' ? {} : { provider: venue }),
-    ...(position.ticker === undefined ? {} : { ticker: position.ticker }),
-    ...(position.market ?? portfolio.marketType) === undefined
-      ? {}
-      : { market: position.market ?? portfolio.marketType! },
-    // 行情 id 前缀场所；id 自己已经带同一场所时保持原写法，不重复加前缀。
-    ...(venue === '' || qualified ? {} : { quoteId: `${venue}:${position.instrumentId}` }),
+    ...(market === undefined ? {} : { market }),
   };
 }
 
@@ -148,24 +142,22 @@ export function positionCountOf(portfolios: readonly InvestAssetPortfolio[]): nu
 }
 
 /**
- * 搜索过滤：命中范围与自选的搜索一致（名称/代码/instrumentId）。
+ * 搜索过滤：命中范围与自选的搜索一致（名称/代码/场所）。
  * @param items - 持仓行。
  * @param q - 搜索词。
  * @param quotes - 行情（名称来自行情）。
- * @param labels - 显示缓存。
  * @returns 过滤后的行。
  */
 export function filterPositionItems(
   items: readonly WatchlistItem[],
   q: string,
   quotes: ReadonlyMap<string, WatchlistQuote>,
-  labels: Readonly<Record<string, WatchlistLabel>> | undefined,
 ): readonly WatchlistItem[] {
   const needle = q.trim().toLowerCase();
   if (needle === '') return items;
   return items.filter((item) => {
-    const display = displayNameOf(item, quotes.get(quoteKeyOf(item)), labels);
-    return [display.name, display.code, String(item.instrumentId)].join('\n').toLowerCase().includes(needle);
+    const display = displayNameOf(item, quotes.get(quoteKeyOf(item)));
+    return [display.name, display.code, item.venue].join('\n').toLowerCase().includes(needle);
   });
 }
 

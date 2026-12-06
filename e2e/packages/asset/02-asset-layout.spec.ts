@@ -22,14 +22,14 @@ const BODY = {
       cash: 12_400.2,
       equity: 42_180.55,
       positions: [
-        { instrumentId: 'BTC/USDT', qty: 0.35, avgPrice: 61_200, markPrice: 65_340, notional: 22_869, unrealizedPnl: 1_449, weight: 0.5421 },
-        { instrumentId: 'ETH/USDT', qty: -3, avgPrice: 3_100, markPrice: 2_940, notional: -8_820, unrealizedPnl: 480, weight: -0.2091 },
-        { instrumentId: 'SOL/USDT', qty: 120, avgPrice: 130, markPrice: 138.4, notional: 16_608, unrealizedPnl: 1_008, weight: 0.3937 },
+        { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.35, avgPrice: 61_200, markPrice: 65_340, notional: 22_869, unrealizedPnl: 1_449, weight: 0.5421 },
+        { instrument: { venue: 'binance', ticker: 'ETH/USDT' }, qty: -3, avgPrice: 3_100, markPrice: 2_940, notional: -8_820, unrealizedPnl: 480, weight: -0.2091 },
+        { instrument: { venue: 'binance', ticker: 'SOL/USDT' }, qty: 120, avgPrice: 130, markPrice: 138.4, notional: 16_608, unrealizedPnl: 1_008, weight: 0.3937 },
       ],
       exposure: { net: 30_657, gross: 48_297 },
       reconciliation: [
-        { instrumentId: 'BTC/USDT', oursQty: 0.35, venueQty: 0.35, diffQty: 0 },
-        { instrumentId: 'ETH/USDT', oursQty: 3, venueQty: 2, diffQty: -1 },
+        { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, oursQty: 0.35, venueQty: 0.35, diffQty: 0 },
+        { instrument: { venue: 'binance', ticker: 'ETH/USDT' }, oursQty: 3, venueQty: 2, diffQty: -1 },
       ],
       realizedPnl: 620.4,
       unrealizedPnl: 2_937,
@@ -52,7 +52,7 @@ const BODY = {
       label: 'BTC 动量',
       asOf: 1_763_800_698_000,
       positions: [
-        { instrumentId: 'BTC/USDT', qty: 0.2, avgPrice: 60_800, markPrice: 65_340, notional: 13_068, unrealizedPnl: 908, weight: 0.5712 },
+        { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.2, avgPrice: 60_800, markPrice: 65_340, notional: 13_068, unrealizedPnl: 908, weight: 0.5712 },
       ],
       exposure: { net: 13_068, gross: 13_068 },
       realizedPnl: 180,

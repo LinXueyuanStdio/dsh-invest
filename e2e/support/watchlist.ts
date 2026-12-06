@@ -300,6 +300,11 @@ export async function resetWatchlist(page: Page): Promise<void> {
   await expect(grid(page).locator('table[role="grid"]')).toHaveCount(0);
 }
 
+/** 结构化标的的报价对齐键(与核心 `instrumentRefKey` 同规则)。 */
+export function quoteKeyOf(venue: string, ticker: string, market?: string): string {
+  return `${venue.trim().toLowerCase()}\u0000${(market ?? '').trim().toLowerCase()}\u0000${ticker.trim()}`;
+}
+
 /** 已经装过 `/sources` 替身的页面。 */
 const stubbedSources = new WeakSet<Page>();
 
@@ -454,17 +459,19 @@ export async function seedWatchlist(
     const baseRevision = typeof payload.revision === 'number'
       ? payload.revision
       : (payload.document?.['revision'] as number | undefined) ?? 0;
-    const document = {
-      schemaVersion: 2,
+    const existing = payload.document ?? {};
+    const document: Record<string, unknown> = {
       createdAt: 1,
-      updatedAt: Date.now(),
-      labels: {},
       view: { sort: { key: 'order', dir: 'asc' }, columns: [] },
-      ...payload.document,
+      ...existing,
+      schemaVersion: 3,
       revision: baseRevision,
+      updatedAt: Date.now(),
       groups,
       items,
     };
+    // v3 没有顶层 labels;旧文档里若带过来也必须丢掉,否则整份会被解析器拒绝。
+    delete document['labels'];
     const response = await fetch('/dsh-invest/watchlist', {
       method: 'PUT',
       headers,

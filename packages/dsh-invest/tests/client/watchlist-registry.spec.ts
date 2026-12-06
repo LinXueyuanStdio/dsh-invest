@@ -147,12 +147,12 @@ describe('行动作与详情页', () => {
         },
       },
     });
-    const seen: Array<{ item: { instrumentId: string }; quote?: { price: number; pct: number } }> = [];
+    const seen: Array<{ item: { venue: string; ticker: string }; quote?: { price: number; pct: number } }> = [];
     const dispose = registry.registerDetailTab({
       id: 'alert:notes',
       title: () => '笔记',
       render: (props) => {
-        seen.push(props as unknown as { item: { instrumentId: string }; quote?: { price: number; pct: number } });
+        seen.push(props as unknown as { item: { venue: string; ticker: string }; quote?: { price: number; pct: number } });
         return createElement('span', null, '笔记');
       },
     });
@@ -162,7 +162,7 @@ describe('行动作与详情页', () => {
       target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
       quoteHint: { price: 100, changePct: 2 },
     } as DetailContext);
-    expect(seen[0]?.item.instrumentId).toBe('binance:BTCUSDT');
+    expect(seen[0]?.item).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT' });
     expect(seen[0]?.quote).toMatchObject({ price: 100, pct: 2 });
     dispose();
     expect(coreTabs).toHaveLength(0);

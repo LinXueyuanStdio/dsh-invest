@@ -25,30 +25,23 @@ import type { WatchlistGroup, WatchlistItem } from 'dsh-invest/client/service';
 /** 翻译透传:断言 key 比断言某一版文案稳。 */
 const t = (key: string): string => key;
 
-/** 测试夹具：按新投影形状补齐 provider/ticker/family。 */
-function identityOf(instrumentId: string, patch: Partial<WatchlistItem>): Partial<WatchlistItem> {
-  const [provider = '', ...rest] = instrumentId.split(':');
-  const market = patch.market;
-  const family = patch.family
-    ?? (market === 'linear-usdt' || market === 'inverse-usdt' ? 'perp' : market === 'spot' ? 'spot' : undefined);
-  return {
-    ...(provider === '' ? {} : { provider }),
-    ...(rest.length === 0 ? {} : { ticker: rest.join(':') }),
-    ...(family === undefined ? {} : { family }),
-  };
+/** `venue:ticker` 或 `venue:market:ticker` → 结构化条目。 */
+function refOf(text: string): { venue: string; market?: string; ticker: string } {
+  const parts = text.split(':');
+  if (parts.length >= 3) {
+    return { venue: parts[0]!, market: parts[1]!, ticker: parts.slice(2).join(':') };
+  }
+  return { venue: parts[0]!, ticker: parts[1] ?? '' };
 }
 
-
 /** 一条 membership。 */
-function item(instrumentId: string, patch: Partial<WatchlistItem> = {}): WatchlistItem {
-  const identity = identityOf(instrumentId, patch);
+function item(ref: string, patch: Partial<WatchlistItem> = {}): WatchlistItem {
   return {
-    id: `i-${instrumentId}`,
-    instrumentId: instrumentId as never,
+    id: `i-${ref}`,
+    ...refOf(ref),
     groupId: 'g1',
     order: 0,
     addedAt: 1,
-    ...identity,
     ...patch,
   };
 }
@@ -68,10 +61,9 @@ const GROUPS: readonly WatchlistGroup[] = [
 ];
 
 describe('venue / asset / market', () => {
-  it('身份前缀是 venue;资产按 venue 分类;Hyperliquid 是永续', () => {
+  it('身份来自条目的 venue;资产按 venue 分类;Hyperliquid 是永续', () => {
     expect(venueOf(item('binance:BTCUSDT'))).toBe('binance');
     expect(venueOf(item('cn:600519'))).toBe('cn');
-    expect(venueOf(item('noColon'))).toBe('noColon');
     expect(assetOf(item('binance:BTCUSDT'), VENUES)).toBe('crypto');
     expect(assetOf(item('hyperliquid:BTC'), VENUES)).toBe('crypto');
     expect(assetOf(item('fx:EURUSD'), VENUES)).toBe('fx');
@@ -83,16 +75,13 @@ describe('venue / asset / market', () => {
     expect(marketOf(item('hyperliquid:BTC'))).toBe('spot');
   });
 
-  it('条目自带的 provider/market 优先:身份是加入时记下的,不靠前缀/venue 投影重猜', () => {
-    const aliased = item('old:BTCUSDT', { provider: 'binance' });
-    expect(venueOf(aliased)).toBe('binance');
-    expect(assetOf(aliased, VENUES)).toBe('crypto');
-    // venue 投影说 binance 是 spot;条目记的是永续,分组的市场轴按条目走。
-    const perp = item('binance:BTCUSDT', { provider: 'binance', market: 'linear-usdt' });
+  it('条目自带的 family 优先:身份是加入时记下的,不靠 venue 投影重猜', () => {
+    const perp = item('binance:BTCUSDT', { market: 'linear-usdt', family: 'perp' });
     expect(venueOf(perp)).toBe('binance');
+    expect(assetOf(perp, VENUES)).toBe('crypto');
     expect(marketOf(perp, VENUES)).toBe('perp');
-    // 现货条目仍按投影之外的自身市场键判定。
-    expect(marketOf(item('binance:BTCUSDT', { market: 'spot' }), VENUES)).toBe('spot');
+    // 现货条目仍按自身 family 判定。
+    expect(marketOf(item('binance:BTCUSDT', { market: 'spot', family: 'spot' }), VENUES)).toBe('spot');
   });
 });
 
@@ -105,11 +94,8 @@ describe('聚合规则', () => {
     expect(tickerKeyOf(item('cn:600519'), VENUES)).toBe('600519');
     // 没有源投影就不去后缀:客户端不按前缀猜哪家是 crypto。
     expect(tickerKeyOf(item('binance:BTCUSDT'))).toBe('BTCUSDT');
-    // 条目自带 ticker 时不再拆 instrumentId（四段 id 的 ticker 里还有市场段）。
+    // 条目自带 ticker 时不再拆字符串（ticker 里还可能带市场段）。
     expect(tickerKeyOf(item('BINANCE:linear-usdt:BTC/USDT', { ticker: 'BTC/USDT' }), VENUES)).toBe('BTC/USDT');
-    // 畸形身份保持原样,不编一个空代码。
-    expect(tickerKeyOf(item('binance:'), VENUES)).toBe('BINANCE:');
-    expect(tickerKeyOf(item('noColon'), VENUES)).toBe('NOCOLON');
     // 去后缀后什么都不剩时不清成空串。
     expect(tickerKeyOf(item('binance:USDT'), VENUES)).toBe('USDT');
   });
@@ -128,7 +114,7 @@ describe('聚合规则', () => {
 
   it('平表不聚合,每条 membership 一行', () => {
     const rows = rowsOf([item('binance:BTCUSDT'), item('hyperliquid:BTC')]);
-    expect(rows.map((row) => row.item.instrumentId)).toEqual(['binance:BTCUSDT', 'hyperliquid:BTC']);
+    expect(rows.map((row) => row.item.ticker)).toEqual(['BTCUSDT', 'BTC']);
     expect(rows[0]?.venues).toEqual(['binance']);
   });
 

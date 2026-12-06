@@ -49,7 +49,7 @@ export type TradingViewRejectReason =
   | 'bad-ticker'
   /** 引号没闭合，整行读不出单元格。 */
   | 'unreadable'
-  /** 同一个 instrumentId 已经在结果里。 */
+  /** 同一个标的已经在结果里。 */
   | 'duplicate';
 
 /** 一条被拒绝的内容行。 */
@@ -65,16 +65,13 @@ export interface TradingViewRejection {
 
 /** 一次解析的结果。 */
 export interface TradingViewItem {
-  readonly instrumentId: string;
-  readonly provider: string;
+  readonly venue: string;
   readonly ticker: string;
 }
 
 export interface TradingViewParse {
   /** 去重后的结构化条目,保持文件里的先后顺序。 */
   readonly items: TradingViewItem[];
-  /** 派生串；旧调用/测试仍读它，新代码用 `items`。 */
-  readonly instrumentIds: string[];
   /** 没有变成新标的的行数(不含空行、注释与表头)。 */
   readonly skipped: number;
   /** 没拿到 `/sources` 时置位：没有解析任何行，`items` 恒为空。 */
@@ -142,7 +139,6 @@ function firstCell(line: string): string | undefined {
  */
 export function parseTradingViewList(text: string, venues?: readonly TradingViewVenue[]): TradingViewParse {
   const items: TradingViewItem[] = [];
-  const instrumentIds: string[] = [];
   const rejected: TradingViewRejection[] = [];
   const seen = new Set<string>();
   const sourcesUnavailable = venues === undefined;
@@ -197,19 +193,17 @@ export function parseTradingViewList(text: string, venues?: readonly TradingView
       continue;
     }
 
-    const id = `${venue}:${ticker}`;
-    if (seen.has(id)) {
+    const key = `${venue}\u0000${ticker}`;
+    if (seen.has(key)) {
       reject(index + 1, symbol, 'duplicate');
       continue;
     }
-    seen.add(id);
-    items.push({ instrumentId: id, provider: venue, ticker });
-    instrumentIds.push(id);
+    seen.add(key);
+    items.push({ venue, ticker });
   }
 
   return {
     items,
-    instrumentIds,
     skipped,
     ...(sourcesUnavailable ? { sourcesUnavailable: true as const } : {}),
     ...(rejected.length === 0 ? {} : { rejected }),

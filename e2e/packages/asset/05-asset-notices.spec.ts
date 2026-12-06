@@ -19,7 +19,7 @@ const ACCOUNT = {
   equity: 42_180.55,
   positions: [
     {
-      instrumentId: 'BTC/USDT',
+      instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       qty: 0.35,
       avgPrice: 61_200,
       markPrice: 65_340,
@@ -30,7 +30,7 @@ const ACCOUNT = {
   ],
   exposure: { net: 22_869, gross: 22_869 },
   reconciliation: [
-    { instrumentId: 'ETH/USDT', oursQty: 3, venueQty: 2, diffQty: -1 },
+    { instrument: { venue: 'binance', ticker: 'ETH/USDT' }, oursQty: 3, venueQty: 2, diffQty: -1 },
   ],
   realizedPnl: 620.4,
   unrealizedPnl: 1_449,

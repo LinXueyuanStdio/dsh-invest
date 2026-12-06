@@ -37,8 +37,8 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
   problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包。');
 }
 
-// 核心只允许 import type:两个产物里都不该出现运行期的 dsh-invest。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
+// 核心只允许 import type；身份模型的纯值入口 `dsh-invest/identity` 是唯一例外。
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/(?!identity["'])[^"']*)?["']/;
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
   if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`。`);
 }

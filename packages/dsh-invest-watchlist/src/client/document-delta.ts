@@ -2,7 +2,7 @@
  * 把自选文档增量套到当前文档上。
  *
  * 只做纯数据合并：基准 revision 对不上时返回 undefined，由 store 回整份读取。
- * items/groups 按 id upsert/remove，labels 按 key set/remove，view 整体替换。
+ * items/groups 按 id upsert/remove,view 整体替换。
  *
  * @module dsh-invest-watchlist/client/document-delta
  */
@@ -22,12 +22,10 @@ export function applyWatchlistDelta(
   if (document.revision !== delta.baseRevision) return undefined;
   const items = mergeItems(document.items, delta.items);
   const groups = mergeGroups(document.groups, delta.groups);
-  const labels = mergeLabels(document.labels, delta.labels);
   return {
     ...document,
     items,
     groups,
-    ...(labels === undefined ? {} : { labels }),
     ...(delta.view === undefined ? {} : { view: delta.view }),
   };
 }
@@ -70,13 +68,3 @@ function mergeGroups(
   return next;
 }
 
-function mergeLabels(
-  current: WatchlistDocument['labels'],
-  delta: NonNullable<WatchlistDocumentDelta['labels']> | undefined,
-): WatchlistDocument['labels'] {
-  if (delta === undefined) return current;
-  const next = { ...(current ?? {}) };
-  for (const [key, value] of Object.entries(delta.set ?? {})) next[key] = value;
-  for (const key of delta.remove ?? []) delete next[key];
-  return next;
-}

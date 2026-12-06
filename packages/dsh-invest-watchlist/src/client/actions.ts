@@ -6,7 +6,7 @@
  * 失败不写、不覆盖。导出只有用户意图,不含任何行情字段。
  *
  * 另一条导入路径是 TradingView 的纯文本列表:它在 `tradingview.ts` 里解析成
- * instrumentId 再走 `store.add`(追加,不替换),所以两份文件不会互相覆盖。
+ * 结构化标的再走 `store.add`(追加,不替换),所以两份文件不会互相覆盖。
  * 选文件只有这一处(`pickFile`),两条路径共用它。
  *
  * @module dsh-invest-watchlist/client/actions
@@ -87,7 +87,7 @@ export function createRowActions(options: RowActionOptions): RowAction[] {
       label: t('action.copyCode'),
       icon: 'copy',
       run: async () => {
-        const code = item.ticker?.trim() || String(item.instrumentId);
+        const code = item.ticker.trim();
         await navigator.clipboard?.writeText?.(code);
       },
     },
@@ -134,10 +134,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * 解析一份导入的 JSON。
  *
- * v1 在本层补上 membership id/addedAt/tags(与核心迁移一致);v2 直接使用。
+ * 只收当前版本(3):更老的版本是 instrumentId 时代的形状,不能从这里补成结构化标的。
  * 价格字段、未知版本、结构错误都不写盘。
  * @param text - 文件内容。
- * @param now - 当前时间(v1 的 addedAt 兜底)。
+ * @param now - 当前时间(缺 addedAt 时的兜底)。
  * @returns 解析结论。
  */
 export function parseImportedDocument(text: string, now: number): ImportResult {
@@ -151,7 +151,7 @@ export function parseImportedDocument(text: string, now: number): ImportResult {
   const price = findPrice(raw);
   if (price !== undefined) return { ok: false, message: `price-field:${price}` };
   const version = raw.schemaVersion;
-  if (version !== undefined && version !== 1 && version !== 2) {
+  if (version !== 3) {
     return { ok: false, message: 'unsupported-version' };
   }
   if (!Array.isArray(raw.groups) || !Array.isArray(raw.items)) {
@@ -180,18 +180,16 @@ export function parseImportedDocument(text: string, now: number): ImportResult {
   const view = isRecord(raw.view)
     ? raw.view as unknown as WatchlistView
     : undefined;
-  const labels = isRecord(raw.labels) ? raw.labels : undefined;
   return {
     ok: true,
     document: {
       ...raw,
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: typeof raw.revision === 'number' ? raw.revision : 0,
       createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : nowValue,
       updatedAt: nowValue,
       groups,
       items,
-      ...(labels === undefined ? {} : { labels }),
       ...(view === undefined ? {} : { view }),
     } as unknown as WatchlistDocument,
   };
@@ -205,13 +203,12 @@ export function parseImportedDocument(text: string, now: number): ImportResult {
  */
 export function emptyDocument(now: number, groupName: string): WatchlistDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: 0,
     createdAt: now,
     updatedAt: now,
     groups: [{ id: 'g-default', name: groupName, parentId: null, order: 0, color: 'accent' }],
     items: [],
-    labels: {},
     view: { sort: { key: 'order', dir: 'asc' }, columns: [] },
   };
 }

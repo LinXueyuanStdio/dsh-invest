@@ -530,9 +530,9 @@ export function apply(ctx: ClientCtx): void {
                     ? {}
                     : { onPanelMaximizedChange: api.onPanelMaximizedChange }),
                   onNotify: (message) => notify(message),
-                  onSelectInstrument: (instrumentId) => {
-                    const symbol = chartSymbolOf(instrumentId);
-                    if (symbol !== undefined) api.onSelectSymbol(symbol);
+                  onSelectInstrument: (symbol) => {
+                    const chartSymbol = chartSymbolOf(symbol);
+                    if (chartSymbol !== undefined) api.onSelectSymbol(chartSymbol);
                   },
                 }));
               };

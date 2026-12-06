@@ -8,7 +8,7 @@
  * 这条故事证明两段值真的到达渲染层，并且走势格不是空白。
  */
 import { expect, test } from '@playwright/test';
-import { addSymbol, cellColors, gridLayout, gridRows, openWatchlist, resetWatchlist, rowOf, surface } from '../../support/watchlist.ts';
+import { addSymbol, cellColors, gridLayout, gridRows, openWatchlist, quoteKeyOf, resetWatchlist, rowOf, surface } from '../../support/watchlist.ts';
 
 test.describe('US-23 自选分时列 · 价格 + 均价', () => {
   test.beforeEach(async ({ page }) => {
@@ -27,10 +27,19 @@ test.describe('US-23 自选分时列 · 价格 + 均价', () => {
     let mockHits = 0;
     await page.route('**/watchlist/quotes*', async (route) => {
       mockHits += 1;
-      const url = new URL(route.request().url());
-      const ids = (url.searchParams.get('ids') ?? '').split(',').map((id) => decodeURIComponent(id)).filter((id) => id !== '');
-      const rows = (ids.length === 0 ? ['binance:spot:BTC/USDT'] : ids).map((instrumentId) => ({
-            instrumentId,
+      // 新面是 POST { targets: [{ venue, ticker, market? }] };回包按 key 对齐。
+      const body = route.request().postDataJSON() as
+        | { targets?: Array<{ venue?: string; ticker?: string; market?: string }> }
+        | null;
+      const targets = (body?.targets ?? []).flatMap((target) => {
+        const venue = target.venue?.trim() ?? '';
+        const ticker = target.ticker?.trim() ?? '';
+        return venue === '' || ticker === '' ? [] : [{ venue, ticker, market: target.market }];
+      });
+      const rows = (targets.length === 0 ? [{ venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }] : targets).map(({ venue, ticker, market }) => ({
+            key: quoteKeyOf(venue, ticker, market),
+            venue,
+            ticker,
             code: 'BTCUSDT',
             name: 'BTCUSDT',
             market: 'BINANCE',

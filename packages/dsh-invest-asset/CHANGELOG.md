@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **报价推送按结构化对齐键取值**：核心的 `WatchlistQuote` 用 `key`(由 venue/market/ticker
+  拼出)对齐,资产页的标记价也按同一个键命中;`InvestAssetPosition` 不再带 `instrumentId`。
+
 - 资产页改为订阅核心的 `portfolios`：首帧由宿主一次读取，之后按成交与账户/策略变更推送；
   页面侧不再有 `setTimeout` 轮询链。`refreshSec` 语义从「刷新间隔」改为「推送节流下限」，
   手动刷新走订阅的 `refresh`。

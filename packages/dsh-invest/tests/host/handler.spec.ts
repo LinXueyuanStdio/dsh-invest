@@ -1110,12 +1110,15 @@ describe('自选接线', () => {
       expect(read.statusCode).toBe(200);
       expect(json(read)['revision']).toBe(0);
       const workspaceFile = join(root, '.dsh', 'invest', 'watchlist.json');
-      expect(JSON.parse(await readFile(workspaceFile, 'utf8'))).toMatchObject({ schemaVersion: 2 });
+      expect(JSON.parse(await readFile(workspaceFile, 'utf8'))).toMatchObject({ schemaVersion: 3 });
 
       // 工作区 PUT:加一条,走真 store。
       const body = JSON.stringify({
         baseRevision: 0,
-        ops: [{ kind: 'add', items: [{ instrumentId: 'cn:600519', groupId: 'g-default' }] }],
+        ops: [{
+          kind: 'add',
+          items: [{ venue: 'tencent', ticker: '600519', name: '贵州茅台', groupId: 'g-default' }],
+        }],
       });
       const written = await callAsync(handler, { method: 'PUT', url: '/watchlist', body });
       expect(written.statusCode).toBe(200);
@@ -1133,7 +1136,7 @@ describe('自选接线', () => {
       const quotes = await callAsync(handler, {
         url: '/watchlist/quotes',
         method: 'POST',
-        body: JSON.stringify({ targets: [{ instrumentId: 'cn:600519', venue: 'cn', ticker: '600519' }] }),
+        body: JSON.stringify({ targets: [{ venue: 'cn', ticker: '600519' }] }),
       });
       expect(quotes.statusCode).toBe(502);
       expect(json(quotes)['code']).toBe('quote-failed');

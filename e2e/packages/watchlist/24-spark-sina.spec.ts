@@ -13,7 +13,7 @@ test.describe('US-30 自选分时列 · A 股真实联网（新浪）', () => {
     await openChart(page);
     await seedWatchlist(page, {
       groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
-      items: [{ id: 'i-600519', instrumentId: 'sina.cn:sh600519', groupId: 'g-core', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-600519', venue: 'sina.cn', ticker: 'sh600519', family: 'stock', groupId: 'g-core', order: 0, addedAt: 1 }],
     });
     await openWatchlist(page);
   });
@@ -23,7 +23,8 @@ test.describe('US-30 自选分时列 · A 股真实联网（新浪）', () => {
     const panel = surface(page);
     // 读屏表不保证首帧就有；持久化以文档为准，价格线由下面的像素断言回答。
     const document = await watchlistDocument(page);
-    expect(JSON.stringify(document['items'])).toContain('sina.cn:sh600519');
+    const items = (document['items'] ?? []) as ReadonlyArray<{ venue?: string; ticker?: string }>;
+    expect(items.some((item) => item.venue === 'sina.cn' && item.ticker === 'sh600519')).toBe(true);
     await clickRowIndex(page, 0);
     await expect.poll(async () => cellColors(page, 'dsh-invest-watchlist:spark', 0), {
       timeout: 90_000,

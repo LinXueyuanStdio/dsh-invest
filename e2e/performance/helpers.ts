@@ -10,7 +10,9 @@ import type { Page } from '@playwright/test';
 export function watchlistRows(count: number, prefix = 'TST'): unknown[] {
   return Array.from({ length: count }, (_, index) => ({
     id: `i-${prefix.toLowerCase()}-${index}`,
-    instrumentId: `binance:${prefix}${String(index).padStart(4, '0')}`,
+    venue: 'binance',
+    ticker: `${prefix}${String(index).padStart(4, '0')}`,
+    family: 'spot',
     groupId: 'g-perf',
     order: index,
     addedAt: 1,
@@ -25,11 +27,15 @@ export function watchlistSeed(count: number, prefix = 'TST'): { groups: unknown[
   };
 }
 
-/** 一条报价。 */
-export function quoteOf(instrumentId: string, price: number): Record<string, unknown> {
-  const ticker = instrumentId.slice(instrumentId.indexOf(':') + 1);
+/** 一条报价。`symbol` 是 `venue:ticker`；条目的市场段为空，键也按它拼。 */
+export function quoteOf(symbol: string, price: number): Record<string, unknown> {
+  const separator = symbol.indexOf(':');
+  const venue = separator === -1 ? 'binance' : symbol.slice(0, separator);
+  const ticker = separator === -1 ? symbol : symbol.slice(separator + 1);
   return {
-    instrumentId,
+    key: `${venue.toLowerCase()}\u0000\u0000${ticker}`,
+    venue,
+    ticker,
     name: ticker,
     code: ticker,
     market: 'spot',

@@ -198,8 +198,8 @@ async function prepareWatchlist(page: Page): Promise<void> {
   await seedWatchlist(page, {
     groups: [{ id: 'g-doc', name: '核心', parentId: null, order: 0, color: 'accent' }],
     items: [
-      { id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-doc', order: 0, addedAt: 1 },
-      { id: 'i-eth', instrumentId: 'binance:ETHUSDT', groupId: 'g-doc', order: 1, addedAt: 1 },
+      { id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-doc', order: 0, addedAt: 1 },
+      { id: 'i-eth', venue: 'binance', ticker: 'ETHUSDT', family: 'spot', groupId: 'g-doc', order: 1, addedAt: 1 },
     ],
   });
   const panel = await openWatchlist(page);

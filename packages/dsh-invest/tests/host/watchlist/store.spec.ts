@@ -39,7 +39,8 @@ function addOne(doc: WatchlistDocument, index = 0): WatchlistDocument {
     ...doc,
     items: [...doc.items, {
       id: `i-${index}`,
-      instrumentId: `cn:${600000 + index}` as WatchlistDocument['items'][number]['instrumentId'],
+      venue: 'tencent',
+      ticker: `${600000 + index}`,
       groupId: doc.groups[0]!.id,
       order: index,
       addedAt: 1,
@@ -55,7 +56,7 @@ describe('首次读取', () => {
     expect(read.source).toBe('default');
     expect(read.doc.items).toEqual([]);
     const text = await readFile(file, 'utf8');
-    expect(JSON.parse(text)).toMatchObject({ schemaVersion: 2, revision: 0 });
+    expect(JSON.parse(text)).toMatchObject({ schemaVersion: 3, revision: 0 });
   });
 
   it('已有的好文件直接读出来', async () => {
@@ -238,7 +239,8 @@ describe('提交', () => {
     if (first.status !== 'ok') return;
     const items = Array.from({ length: 10_000 }, (_, index) => ({
       id: `i-${index}`,
-      instrumentId: `cn:${600000 + index}` as never,
+      venue: 'tencent',
+      ticker: `${600000 + index}`,
       groupId: first.doc.groups[0]!.id,
       order: index,
       addedAt: 1,
@@ -316,7 +318,7 @@ describe('提交', () => {
     expect(await s.commit(() => { throw new Error('坏 mutator'); }, 0)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await s.commit((doc) => ({
       ...doc,
-      items: [{ id: 'x', instrumentId: 'cn:1' as never, groupId: 'missing', order: 0, addedAt: 0 }],
+      items: [{ id: 'x', venue: 'cn', ticker: '1', groupId: 'missing', order: 0, addedAt: 0 }],
     }), 0)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await readFile(file, 'utf8')).toBe(before);
   });

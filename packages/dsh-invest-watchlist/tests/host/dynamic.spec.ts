@@ -2,6 +2,7 @@
  * 动态分组 host 半：模型只从真实候选池选、写入/失败状态、模型目录。
  */
 import { describe, expect, it, vi } from 'vitest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import {
   buildCandidates,
   DynamicCandidatesError,
@@ -19,13 +20,12 @@ import * as dynamicRoute from '../../src/host/dynamic.ts';
 import type { WatchlistDocument, WatchlistHostService } from 'dsh-invest/client/service';
 
 const DOC: WatchlistDocument = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   revision: 3,
   createdAt: 1,
   updatedAt: 1,
   groups: [{ id: 'g-default', name: '自选', parentId: null, order: 0 }],
   items: [],
-  labels: {},
 };
 
 const input: DynamicRunInput = {
@@ -37,8 +37,8 @@ const input: DynamicRunInput = {
   autoRefresh: false,
   intervalSec: 3600,
   candidates: [
-    { instrumentId: 'binance:BTCUSDT', market: 'spot', code: 'BTCUSDT', price: 100, pct: 1, amount: 500 },
-    { instrumentId: 'binance:ETHUSDT', market: 'spot', code: 'ETHUSDT', price: 10, pct: 2, amount: 300 },
+    { instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', code: 'BTCUSDT', price: 100, pct: 1, amount: 500 },
+    { instrumentId: 'binance:ETHUSDT', provider: 'binance', market: 'spot', code: 'ETHUSDT', price: 10, pct: 2, amount: 300 },
   ],
 };
 
@@ -66,10 +66,12 @@ function fakeService(document: WatchlistDocument = DOC) {
   let current = document;
   const service = {
     get: vi.fn(async () => ({ ok: true as const, document: current, source: 'file' as const })),
-    getQuotes: vi.fn(async (_scope, ids: readonly string[]) => ({
+    getQuotes: vi.fn(async (_scope, targets: readonly { venue: string; market?: string; ticker: string }[]) => ({
       ok: true as const,
-      quotes: ids.map((id, index) => ({
-        instrumentId: id,
+      quotes: targets.map((target, index) => ({
+        key: instrumentRefKey(target),
+        venue: target.venue,
+        ticker: target.ticker,
         prevClose: 1,
         chg: 0,
         price: 10 + index,
@@ -194,10 +196,10 @@ describe('动态写入', () => {
     expect(ops[0]?.patch.groups.at(-1)?.dynamic).toMatchObject({
       lastStatus: 'ok', sources: ['binance'],
     });
-    // provider 不在候选里就不写：核心读取文档时按 instrumentId 补齐结构。
+    // 结构只从选中的候选投影来:venue/ticker/market 都写进条目。
     expect(ops[0]?.patch.items).toEqual([
       expect.objectContaining({
-        instrumentId: 'binance:BTCUSDT', market: 'spot', ticker: 'BTCUSDT', origin: 'dynamic', groupId: result.groupId,
+        venue: 'binance', ticker: 'BTCUSDT', market: 'spot', origin: 'dynamic', groupId: result.groupId,
       }),
     ]);
   });
@@ -214,7 +216,7 @@ describe('动态写入', () => {
     expect(result.groupId).toMatch(/^g-dyn-/);
     const ops = commits[0] as Array<{ patch: { items: any[] } }>;
     expect(ops[0]?.patch.items[0]).toMatchObject({
-      instrumentId: 'binance:BTCUSDT', market: 'spot', ticker: 'BTCUSDT', origin: 'dynamic',
+      venue: 'binance', market: 'spot', ticker: 'BTCUSDT', origin: 'dynamic',
     });
   });
 
@@ -227,7 +229,7 @@ describe('动态写入', () => {
     const group = ops[0]?.patch.groups.at(-1);
     expect(group?.name).toBe('高涨幅');
     expect(group?.dynamic).toMatchObject({ mode: 'rules', filter: 'pct >= 2' });
-    expect(ops[0]?.patch.items.map((item) => item.instrumentId)).toEqual(['binance:ETHUSDT']);
+    expect(ops[0]?.patch.items.map((item) => item.ticker)).toEqual(['ETHUSDT']);
     expect(result.groupId).toMatch(/^g-dyn-/);
   });
 
@@ -243,7 +245,7 @@ describe('动态写入', () => {
     expect(ops[0]?.patch.groups.at(-1)?.dynamic).toMatchObject({
       mode: 'model', screenPrompt: '选出最强的 L1 资产',
     });
-    expect(ops[0]?.patch.items.map((item) => item.instrumentId)).toEqual(['binance:BTCUSDT']);
+    expect(ops[0]?.patch.items.map((item) => item.ticker)).toEqual(['BTCUSDT']);
   });
 
   it('没有填名称时用模型生成的 name', async () => {
@@ -285,19 +287,20 @@ describe('动态写入', () => {
     expect(ops[0]?.patch.groups.at(-1)?.dynamic.sources).toEqual(['binance', 'coinbase']);
   });
 
-  it('选中的候选把目录名字写进 labels', async () => {
+  it('选中的候选把目录名字写进条目', async () => {
     const { service, commits } = fakeService();
     const llm = fakeLlm('{"symbols":["binance:BTCUSDT"]}');
     const named = {
       ...input,
-      candidates: [{ ...input.candidates[0]!, provider: 'binance', name: '比特币' }],
+      candidates: [{ ...input.candidates[0]!, name: '比特币' }],
     };
     await runDynamic({ service, llm, sources: SOURCES }, { kind: 'workspace', workspace: '/w' }, named);
-    const ops = commits[0] as Array<{ patch: { labels?: Record<string, { code?: string; name?: string; market?: string }> } }>;
-    expect(ops[0]?.patch.labels?.['binance:BTCUSDT']).toMatchObject({
-      code: 'BTCUSDT',
+    const ops = commits[0] as Array<{ patch: { items: Array<Record<string, unknown>> } }>;
+    expect(ops[0]?.patch.items[0]).toMatchObject({
+      venue: 'binance',
+      ticker: 'BTCUSDT',
+      market: 'spot',
       name: '比特币',
-      market: 'BINANCE',
     });
   });
 
@@ -305,7 +308,7 @@ describe('动态写入', () => {
     const existing = {
       ...DOC,
       groups: [dynamicGroup('g-dyn', 'd', 0, input)],
-      items: [{ id: 'old', instrumentId: 'binance:ETHUSDT' as never, groupId: 'g-dyn', order: 0, addedAt: 1 }],
+      items: [{ id: 'old', venue: 'binance', ticker: 'ETHUSDT', groupId: 'g-dyn', order: 0, addedAt: 1 }],
     };
     const { service, commits } = fakeService(existing);
     const llm: LlmLike = { ...fakeLlm(''), stream: () => (async function* () { throw new Error('upstream down'); })() };
@@ -323,20 +326,20 @@ describe('辅助', () => {
       ...DOC,
       groups: [...DOC.groups, { id: 'g2', name: 'B', parentId: null, order: 1 }],
       items: [
-        { id: 'a', instrumentId: 'binance:BTCUSDT' as never, groupId: 'g-default', order: 0, addedAt: 1 },
-        { id: 'b', instrumentId: 'binance:ETHUSDT' as never, groupId: 'g2', order: 0, addedAt: 1 },
+        { id: 'a', venue: 'binance', ticker: 'BTCUSDT', groupId: 'g-default', order: 0, addedAt: 1 },
+        { id: 'b', venue: 'binance', ticker: 'ETHUSDT', groupId: 'g2', order: 0, addedAt: 1 },
       ],
     };
-    const next = replaceGroupItems(doc, 'g2', ['binance:SOLUSDT'], 10);
+    const next = replaceGroupItems(doc, 'g2', [{ venue: 'binance', ticker: 'SOLUSDT' }], 10);
     expect(next.find((item) => item.id === 'a')).toBeDefined();
-    // 没有候选结构时不拆 instrumentId：provider 留给核心读取时补齐。
     expect(next.find((item) => item.groupId === 'g2')).toMatchObject({
-      instrumentId: 'binance:SOLUSDT',
+      venue: 'binance',
+      ticker: 'SOLUSDT',
+      origin: 'dynamic',
     });
-    expect(next.find((item) => item.groupId === 'g2')?.provider).toBeUndefined();
   });
 
-  it('replaceGroupItems 用候选带的 provider 与 market，不拆 instrumentId 前缀', () => {
+  it('replaceGroupItems 用候选带的 market 与 name', () => {
     const doc = {
       ...DOC,
       groups: [...DOC.groups, { id: 'g2', name: 'B', parentId: null, order: 1 }],
@@ -345,15 +348,14 @@ describe('辅助', () => {
     const next = replaceGroupItems(
       doc,
       'g2',
-      ['legacy:600519'],
+      [{ venue: 'eastmoney', ticker: '600519', market: 'spot', name: '贵州茅台' }],
       10,
-      new Map([['legacy:600519', 'eastmoney.sh.stock']]),
-      undefined,
-      new Map([['legacy:600519', 'spot']]),
     );
     expect(next.find((item) => item.groupId === 'g2')).toMatchObject({
-      provider: 'eastmoney.sh.stock',
+      venue: 'eastmoney',
+      ticker: '600519',
       market: 'spot',
+      name: '贵州茅台',
     });
   });
 

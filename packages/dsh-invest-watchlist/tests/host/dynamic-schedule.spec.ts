@@ -7,7 +7,7 @@ const NOW = Date.parse('2026-11-30T12:00:00Z');
 
 function documentOf(overrides: Partial<WatchlistDocument> = {}): WatchlistDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: 1,
     createdAt: NOW,
     updatedAt: NOW,
@@ -27,7 +27,6 @@ function documentOf(overrides: Partial<WatchlistDocument> = {}): WatchlistDocume
       },
     }],
     items: [],
-    labels: {},
     ...overrides,
   };
 }

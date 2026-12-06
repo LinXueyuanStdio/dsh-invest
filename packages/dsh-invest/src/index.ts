@@ -5369,7 +5369,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           quote = (await barQuotes.quote({
             scope,
             targets: [{
-              instrumentId: target.instrumentId as never,
               venue: target.venue,
               ticker: target.ticker.toUpperCase(),
               ...(market === undefined ? {} : { market }),
@@ -5486,7 +5485,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         wantsGlobal: false,
       }));
       if (read.ok) {
-        for (const item of read.document.items) countVenue(counts.watchlist, String(item.instrumentId));
+        for (const item of read.document.items) countVenue(counts.watchlist, item.venue);
       }
     } catch (error) {
       log.debug(`provider 用量:自选读不出来(${describeError(error)})`);
@@ -6029,7 +6028,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           lake: async () => lakeRuntime?.deps(),
           quotes: async (target, workspace) => {
             const result = await quoteService.readRows([{
-              id: target.instrumentId,
               venue: target.venue,
               ticker: target.ticker,
               ...(target.market === undefined ? {} : { market: target.market }),

@@ -26,7 +26,7 @@ interface Doc {
       sources?: string[];
     };
   }>;
-  items: Array<{ groupId: string; instrumentId: string }>;
+  items: Array<{ groupId: string; venue: string; ticker: string }>;
 }
 
 function workspaceFile(): string {

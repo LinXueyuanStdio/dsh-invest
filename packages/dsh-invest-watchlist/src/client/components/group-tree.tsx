@@ -2,7 +2,7 @@
  * 分组树(最多两级)。
  *
  * 计数与均值来自纯函数 `groupStats`;选中父分组时表格包含它的直接子分组,
- * 所以这里的计数与表格行数能对上(「全部」按 instrumentId 去重)。
+ * 所以这里的计数与表格行数能对上(「全部」按标的去重)。
  *
  * @module dsh-invest-watchlist/client/components/group-tree
  */

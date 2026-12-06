@@ -17,19 +17,24 @@
  * 稳定 id。同一只票可以在「核心自选」与「半导体」各有一条 membership:
  * 从半导体删掉它不该把它从核心自选里一起删掉。详情见 `WATCHLIST-SCHEMA.md`。
  *
+ * ## 标的身份是三个字段,不是一串 id
+ *
+ * 条目自带 `venue` / `ticker`(/ `market`)。读取、报价、图表与动作都从这里读身份;
+ * 需要字符串的地方(图表符号、`VENUE[:MARKET]:TICKER`)由
+ * `instrumentSymbolOf` 从结构拼出来,任何地方都不再从串里反解。
+ *
  * @module dsh-invest/shared/watchlist
  */
 
 import type { MarketFamily } from './invest/identity.ts';
-import type { SymbolKey } from './invest/identity.ts';
 
 /**
  * `watchlist.json` 的当前 schema 版本。
  *
- * `1` 是早期形状(没有 membership id / labels / view),由 host 的 `shape.ts` 迁移;
- * `>2` 一律 `not-implemented`,**不猜**向前兼容。
+ * `3` 是第一条只存结构化标的的版本(条目带 venue/ticker/name,不再有 instrumentId
+ * 与 labels)。更老的版本整份 `invalid`,更新的版本 `not-implemented`,都不猜。
  */
-export const WATCHLIST_SCHEMA_VERSION = 2;
+export const WATCHLIST_SCHEMA_VERSION = 3;
 
 /**
  * 客户端扩展面(`ctx.invest.watchlist`)的能力清单。
@@ -147,46 +152,33 @@ export interface WatchlistGroup {
   readonly dynamic?: WatchlistDynamicGroup;
 }
 
-/** membership id。React key / remove / move 都用它,而不是 `instrumentId`。 */
+/** membership id。React key / remove / move 都用它。 */
 export type WatchlistMembershipId = string;
 
+/**
+ * 一条 membership 的标的身份。
+ *
+ * 三个字段就是全部:读取、报价、图表与动作都从这里拿身份,不从字符串反解。
+ */
+export interface WatchlistInstrumentRef {
+  /** 行情来源 id(venue)。 */
+  readonly venue: string;
+  /** 规范市场键(`spot` / `linear-usdt` / …);单市场 venue 可缺省。 */
+  readonly market?: string;
+  /** 源侧 ticker(不含 venue / 市场段)。 */
+  readonly ticker: string;
+}
+
 /** 一条自选记录(某只票在某个分组里的一次 membership)。 */
-export interface WatchlistItem {
+export interface WatchlistItem extends WatchlistInstrumentRef {
   /** membership id。 */
   readonly id: WatchlistMembershipId;
-  /** 标的身份(不可读的稳定 id,不是代码)。 */
-  readonly instrumentId: SymbolKey;
-  /**
-   * 行情来源 id(venue)。加入时从目录投影记下。
-   *
-   * 它是**用户意图的一部分**:同一个 ticker 可能同时挂在多个源下(`BTCUSDT`
-   * 在 Binance 与 Coinbase 都有),而读取期不应再按 `/sources` 的当前顺序或
-   * 某个全局默认值去猜。旧文档没有这一项时由 `instrumentId` 的前缀兜底。
-   */
-  readonly provider?: string;
-  /**
-   * 源侧 ticker（不含 venue / 市场段）；加入时从目录投影记下。
-   *
-   * 四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）的 ticker 里还有段，
-   * 消费方按第一个冒号拆会把它们算进代码。
-   */
-  readonly ticker?: string;
-  /**
-   * 规范市场键(`spot` / `linear-usdt` / …),加入时从目录投影记下。
-   *
-   * `instrumentId` 只带 venue 与 ticker,表达不了「同一 venue 的现货与永续」;
-   * 多市场 venue 的 ticker 可能完全相同。它是**身份**,不是行情字段。
-   */
-  readonly market?: string;
-  /** 市场家族；由核心按 `market` 投影，子插件不再自己解析市场键。 */
+  /** 市场家族;由核心按 `market` 投影,子插件不再自己解析市场键。 */
   readonly family?: MarketFamily;
+  /** 加入时从目录记下的显示名;行情还没到时首屏用它。 */
+  readonly name?: string;
   /** 所属分组;必须存在。 */
   readonly groupId: string;
-  /**
-   * 行情订阅 id。持仓行的 instrumentId 可能只是 `ANT/USDT:USDT`，行情面需要
-   * `venue:` 前缀来消歧；图表/详情仍用 instrumentId。缺省 = instrumentId。
-   */
-  readonly quoteId?: string;
   /** 组内排序。 */
   readonly order: number;
   /** 组内置顶。缺省 false。 */
@@ -199,49 +191,6 @@ export interface WatchlistItem {
   readonly addedAt: number;
   /** 来源:用户手动加入,还是动态分组刷新写入。 */
   readonly origin?: 'manual' | 'dynamic';
-}
-
-/**
- * 显示名缓存。
- *
- * 行情还没到时界面先显示名字/代码;行情到了以行情为准。它**不是**权威,
- * 可以丢、可以重建,而且**不允许**出现任何价格字段。
- */
-export interface WatchlistLabel {
-  /** 代码,例如 `600519`。 */
-  readonly code: string;
-  /** 名称,例如 `贵州茅台`。 */
-  readonly name: string;
-  /** 市场,例如 `SH`。 */
-  readonly market?: string;
-  /** 缓存时间(epoch ms)。 */
-  readonly updatedAt: number;
-}
-
-/**
- * 写入时知道的显示名 → labels 条目。
- *
- * labels 是「行情还没到时先显示什么」的缓存;名字或代码缺一不可,名字等于代码
- * 等于没给,两者都返回 undefined。
- * @param input - 这次写入带的代码/名称/来源与时间。
- * @returns 可写入的 label;不完整时为 undefined。
- */
-export function watchlistLabelOf(input: {
-  readonly code?: string;
-  readonly name?: string;
-  readonly provider?: string;
-  readonly updatedAt: number;
-}): WatchlistLabel | undefined {
-  const code = input.code?.trim() ?? '';
-  const name = input.name?.trim() ?? '';
-  if (code === '' || name === '' || name === code) return undefined;
-  const provider = input.provider?.trim() ?? '';
-  return {
-    code,
-    name,
-    ...(provider === '' ? {} : { market: provider.toUpperCase() }),
-    updatedAt: input.updatedAt,
-  };
 }
 
 /** 排序方向。 */
@@ -274,7 +223,7 @@ export interface WatchlistView {
 
 /** `watchlist.json` 的完整形状。 */
 export interface WatchlistDocument {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: 3;
   /** 每次写 +1;CAS 用它。 */
   readonly revision: number;
   /** 创建时间(epoch ms)。 */
@@ -284,8 +233,6 @@ export interface WatchlistDocument {
   readonly groups: readonly WatchlistGroup[];
   /** membership 列表,不是「股票主数据」。 */
   readonly items: readonly WatchlistItem[];
-  /** 显示名缓存;可选。 */
-  readonly labels?: Readonly<Record<string, WatchlistLabel>>;
   /** 本自选的列/排序;可选。 */
   readonly view?: WatchlistView;
 }
@@ -306,10 +253,6 @@ export interface WatchlistDocumentDelta {
     readonly upsert?: readonly WatchlistGroup[];
     readonly remove?: readonly string[];
   };
-  readonly labels?: {
-    readonly set?: Readonly<Record<string, WatchlistLabel>>;
-    readonly remove?: readonly string[];
-  };
   readonly view?: WatchlistView;
 }
 
@@ -320,14 +263,18 @@ export interface WatchlistDocumentDelta {
  * 界面据它们显示「刷新于 / 已过期」,但它们永远不落盘。
  */
 export interface WatchlistQuote {
-  readonly instrumentId: SymbolKey;
+  /**
+   * 对齐键:结构化请求由报价面从 `venue`/`market`/`ticker` 拼出
+   * (`instrumentRefKey`),旧 `ids` 订阅路径回显请求的 id。**不反解析**。
+   */
+  readonly key: string;
   /** 场所 id；由报价源在归一后的行上给出。 */
   readonly venue?: string;
   /** 源侧 ticker（不含 venue / 市场段）。 */
   readonly ticker?: string;
-  /** 代码(行情优先于 labels)。 */
+  /** 代码(行情优先于条目名)。 */
   readonly code?: string;
-  /** 名称(行情优先于 labels)。 */
+  /** 名称(行情里的目录名优先于条目名)。 */
   readonly name?: string;
   /** 市场。 */
   readonly market?: string;
@@ -387,27 +334,17 @@ export type WatchlistScope =
   | { readonly kind: 'workspace'; readonly workspace: string }
   | { readonly kind: 'global' };
 
-/** 一次行情查询。 */
 /**
- * 一次报价请求里的单个标的。
+ * 一次报价请求里的单个标的:只有结构化字段。
  *
- * 全部是**结构化字段**:调用方已经拆好 venue/market/ticker,报价来源不再从
- * `instrumentId` 字符串里二次解析。`instrumentId` 只作为回包的对齐键。
+ * 回包的 `WatchlistQuote.key` 由报价面从这三个字段拼出,调用方按同一个
+ * `instrumentRefKey` 对齐;没有需要拆的字符串。
  */
-export interface WatchlistQuoteTarget {
-  readonly instrumentId: SymbolKey;
-  /** 行情来源 id(venue)。 */
-  readonly venue: string;
-  /** 源侧 ticker(不含 venue / 市场段)。 */
-  readonly ticker: string;
-  /** 规范市场键(`spot` / `linear-usdt` / …)。 */
-  readonly market?: string;
-}
+export type WatchlistQuoteTarget = WatchlistInstrumentRef;
 
 export interface WatchlistQuoteQuery {
   readonly scope: WatchlistScope;
   readonly targets: readonly WatchlistQuoteTarget[];
-  readonly labels?: Readonly<Record<string, WatchlistLabel>>;
 }
 
 /**
@@ -464,16 +401,11 @@ export type WatchlistQuoteResult =
     };
 
 /** 新增一条 membership 的入参(服务端分配 id/order/addedAt)。 */
-export interface WatchlistAddition {
-  readonly instrumentId: SymbolKey;
-  /** 行情来源 id;目录里选出来的条目必须带上。 */
-  readonly provider?: string;
-  /** 源侧 ticker;目录里选出来的条目必须带上。 */
-  readonly ticker?: string;
-  /** 目录里的显示名;写入时一并存进 labels,首屏不必等行情。 */
+export interface WatchlistAddition extends WatchlistInstrumentRef {
+  /** 目录里的显示名;写入条目,首屏不必等行情。 */
   readonly name?: string;
-  /** 规范市场键;目录里有这一轴时必须带上。 */
-  readonly market?: string;
+  /** 市场家族;由调用方从目录投影带上,缺省按 market 投影。 */
+  readonly family?: MarketFamily;
   readonly groupId: string;
   readonly note?: string;
   readonly tags?: readonly string[];
@@ -484,14 +416,14 @@ export interface WatchlistAddition {
 export type WatchlistOp =
   | { readonly kind: 'add'; readonly items: readonly WatchlistAddition[] }
   | { readonly kind: 'remove'; readonly itemIds: readonly string[] }
-  | { readonly kind: 'remove-instrument'; readonly instrumentId: SymbolKey }
+  | { readonly kind: 'remove-instrument'; readonly instrument: WatchlistInstrumentRef }
   | { readonly kind: 'move'; readonly itemIds: readonly string[]; readonly groupId: string }
   | { readonly kind: 'pin'; readonly itemIds: readonly string[]; readonly pinned: boolean }
   | { readonly kind: 'view'; readonly view: WatchlistView }
   | {
       /** 浅合并(导入/整表编辑/一次改多项)。数组字段整块替换。 */
       readonly kind: 'patch';
-      readonly patch: Partial<Pick<WatchlistDocument, 'groups' | 'items' | 'labels' | 'view'>>;
+      readonly patch: Partial<Pick<WatchlistDocument, 'groups' | 'items' | 'view'>>;
     };
 
 /**
@@ -511,7 +443,7 @@ export interface WatchlistHostService {
     document: WatchlistDocument,
     baseRevision: number,
   ): Promise<WatchlistCommit>;
-  /** 新增 membership;`(groupId,instrumentId)` 重复会被拒。 */
+  /** 新增 membership;同一分组里的同一标的(venue+market+ticker)重复会被拒。 */
   add(
     scope: WatchlistScope,
     items: readonly WatchlistAddition[],
@@ -526,7 +458,7 @@ export interface WatchlistHostService {
   /** 删除一只标的的**所有** membership。 */
   removeInstrument(
     scope: WatchlistScope,
-    instrumentId: SymbolKey,
+    instrument: WatchlistInstrumentRef,
     baseRevision: number,
   ): Promise<WatchlistCommit>;
   /** 改 membership 的 groupId(不是复制)。 */
@@ -555,7 +487,7 @@ export interface WatchlistHostService {
 /**
  * 价格类字段名。
  *
- * 文档里出现其中任何一个就是 `invalid` —— 包括 `labels` 里。故意把 `volume`
+ * 文档里出现其中任何一个就是 `invalid`。故意把 `volume`
  * 也列进来:成交量同样不是用户意图。`funding` 同理:资金费率是行情,不是用户
  * 写进自选文档的东西。
  */

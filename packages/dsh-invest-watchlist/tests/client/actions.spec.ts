@@ -17,32 +17,16 @@ import type { WatchlistStore } from '../../src/client/store.ts';
 
 const t = (key: string): string => key;
 
-/** 测试夹具：按新投影形状补齐 provider/ticker/family。 */
-function identityOf(instrumentId: string, patch: Partial<WatchlistItem>): Partial<WatchlistItem> {
-  const [provider = '', ...rest] = instrumentId.split(':');
-  const market = patch.market;
-  const family = patch.family
-    ?? (market === 'linear-usdt' || market === 'inverse-usdt' ? 'perp' : market === 'spot' ? 'spot' : undefined);
-  return {
-    ...(provider === '' ? {} : { provider }),
-    ...(rest.length === 0 ? {} : { ticker: rest.join(':') }),
-    ...(family === undefined ? {} : { family }),
-  };
-}
-
-
 /** 一条 membership。 */
 function item(patch: Partial<WatchlistItem> = {}): WatchlistItem {
-  const instrumentId = patch.instrumentId ?? 'cn:600519';
-  const identity = identityOf(instrumentId, patch);
   return {
     id: 'i-1',
-    instrumentId: instrumentId as never,
+    venue: 'cn',
+    ticker: '600519',
     groupId: 'g1',
     order: 0,
     addedAt: 1,
     pinned: false,
-    ...identity,
     ...patch,
   };
 }
@@ -123,7 +107,7 @@ describe('行级动作', () => {
     expect(actions[2]?.children).toBeUndefined();
   });
 
-  it('复制代码走 clipboard(没有 clipboard 也不抛)', async () => {
+  it('复制代码走 item.ticker 的 clipboard(没有 clipboard 也不抛)', async () => {
     const { store } = fakeStore();
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
@@ -139,7 +123,7 @@ describe('导出', () => {
   it('序列化只有用户意图,不含价格字段', () => {
     const doc = emptyDocument(1, '自选');
     const text = serializeDocument(doc);
-    expect(text).toContain('"schemaVersion": 2');
+    expect(text).toContain('"schemaVersion": 3');
     expect(text).not.toMatch(/price|pct|chg|amount|turnover|prevClose/);
   });
 
@@ -163,50 +147,41 @@ describe('导出', () => {
 });
 
 describe('导入', () => {
-  it('v2 直接可用;未知字段保留', () => {
+  it('schema 3 直接可用;未知字段保留', () => {
     const doc: WatchlistDocument = {
       ...emptyDocument(1, '自选'),
-      items: [{ id: 'i', instrumentId: 'cn:1' as never, groupId: 'g-default', order: 0, addedAt: 1 }],
+      items: [{ id: 'i', venue: 'cn', ticker: '1', groupId: 'g-default', order: 0, addedAt: 1 }],
       future: 1,
     } as WatchlistDocument;
     const parsed = parseImportedDocument(JSON.stringify(doc), 99);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
+      expect(parsed.document.schemaVersion).toBe(3);
       expect(parsed.document.items).toHaveLength(1);
       expect((parsed.document as unknown as Record<string, unknown>)['future']).toBe(1);
     }
   });
 
-  it('v1 补 id/addedAt/tags', () => {
-    const parsed = parseImportedDocument(JSON.stringify({
-      schemaVersion: 1,
-      revision: 2,
-      groups: [{ id: 'g', name: 'G', parentId: null, order: 0 }],
-      items: [{ instrumentId: 'cn:1', groupId: 'g', order: 0 }],
-      updatedAt: 5,
-    }), 99);
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.document.schemaVersion).toBe(2);
-      expect(parsed.document.items[0]).toMatchObject({ id: 'm-0', addedAt: 5, tags: [] });
-    }
-  });
-
-  it('拒绝:非 JSON / 非对象 / 非自选 / 未知版本 / 价格字段', () => {
+  it('拒绝:非 JSON / 非对象 / 非自选 / 未知或旧版本 / 价格字段', () => {
     expect(parseImportedDocument('{', 1)).toEqual({ ok: false, message: 'not-json' });
     expect(parseImportedDocument('[]', 1)).toEqual({ ok: false, message: 'not-object' });
-    expect(parseImportedDocument('{}', 1)).toEqual({ ok: false, message: 'not-watchlist' });
-    expect(parseImportedDocument(JSON.stringify({ schemaVersion: 9, groups: [], items: [] }), 1))
-      .toEqual({ ok: false, message: 'unsupported-version' });
+    expect(parseImportedDocument('{}', 1)).toEqual({ ok: false, message: 'unsupported-version' });
+    for (const schemaVersion of [1, 2, 9]) {
+      expect(parseImportedDocument(JSON.stringify({ schemaVersion, groups: [], items: [] }), 1))
+        .toEqual({ ok: false, message: 'unsupported-version' });
+    }
     expect(parseImportedDocument(JSON.stringify({
-      schemaVersion: 2, groups: [], items: [{ id: 'i', instrumentId: 'cn:1', groupId: 'g', order: 0, addedAt: 1, price: 1 }],
+      schemaVersion: 3, groups: [], items: [{ id: 'i', venue: 'cn', ticker: '1', groupId: 'g', order: 0, addedAt: 1, price: 1 }],
     }), 1)).toEqual({ ok: false, message: 'price-field:$.items[0].price' });
+    expect(parseImportedDocument(JSON.stringify({ schemaVersion: 3, items: [] }), 1))
+      .toEqual({ ok: false, message: 'not-watchlist' });
   });
 
   it('缺 id/order/name 时给出稳定兜底', () => {
     const parsed = parseImportedDocument(JSON.stringify({
+      schemaVersion: 3,
       groups: [{}, null],
-      items: [{}, null],
+      items: [{ venue: 'cn', ticker: '1', groupId: 'g' }, null],
     }), 7);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
@@ -262,6 +237,7 @@ describe('文件选择器', () => {
 describe('重置', () => {
   it('空文档带一个默认分组、没有价格字段', () => {
     const doc = emptyDocument(3, '自选');
+    expect(doc.schemaVersion).toBe(3);
     expect(doc.revision).toBe(0);
     expect(doc.groups).toHaveLength(1);
     expect(doc.groups[0]?.id).toBe('g-default');

@@ -50,14 +50,15 @@ vi.mock('../../src/client/chunk.ts', async () => {
 /** 一份文档。 */
 function documentOf(items = 0) {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: 1,
     createdAt: 1,
     updatedAt: 1,
     groups: [{ id: 'g-default', name: '自选', parentId: null, order: 0 }],
     items: Array.from({ length: items }, (_, index) => ({
       id: `i-${index}`,
-      instrumentId: `cn:${index}`,
+      venue: 'cn',
+      ticker: String(index),
       groupId: 'g-default',
       order: index,
       addedAt: 1,

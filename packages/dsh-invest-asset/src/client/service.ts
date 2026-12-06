@@ -12,13 +12,11 @@ export type InvestAssetScope =
   | { readonly kind: 'account'; readonly accountId: string }
   | { readonly kind: 'strategy'; readonly strategyId: string };
 
-/** 一行持仓（字段与资产页持有的组合行同形，标的身份已折成字符串）。 */
+/** 一行持仓（字段与资产页持有的组合行同形，标的身份是结构化字段）。 */
 export interface InvestAssetPosition {
-  /** 规范/对齐键：`venue[:market]:ticker`（由结构化标的生成，不再从串反解）。 */
-  readonly instrumentId: string;
   /** 场所 id。 */
   readonly venue?: string;
-  /** 源侧 ticker（消费方不必再拆 instrumentId）。 */
+  /** 源侧 ticker。 */
   readonly ticker?: string;
   /** 规范市场键（结构化标的自带时由资产页透传）。 */
   readonly market?: string;

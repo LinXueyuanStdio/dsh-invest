@@ -12,6 +12,7 @@ import {
 import { createInvestQuotesApi } from '../../../src/client/quotes-api.ts';
 import type { MuxClient, MuxHandlers, MuxNeed, MuxStreamStatus, MuxSubscription } from '../../../src/client/mux/client.ts';
 import type { WatchlistQuote } from '../../../src/shared/watchlist.ts';
+import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
 
 class FakeClient implements MuxClient {
   pushVisibility(): void {}
@@ -39,7 +40,12 @@ class FakeClient implements MuxClient {
   }
 }
 
-const QUOTE = { instrumentId: 'cn:0', price: 9 } as unknown as WatchlistQuote;
+const QUOTE = {
+  key: instrumentRefKey({ venue: 'cn', ticker: '0' }),
+  venue: 'cn',
+  ticker: '0',
+  price: 9,
+} as unknown as WatchlistQuote;
 
 describe('端口', () => {
   test('key 带 ids/refreshSec，kind 是 quotes', () => {
@@ -59,12 +65,12 @@ describe('端口', () => {
     const client = new FakeClient();
     const seen: Array<readonly WatchlistQuote[]> = [];
     createMuxQuotesPort(client).subscribeRows!(
-      { rows: [{ id: 'a:1', market: 'stock' }], fields: ['turnover'], refreshSec: 5 },
+      { rows: [{ venue: 'a', ticker: '1', market: 'stock' }], fields: ['turnover'], refreshSec: 5 },
       { onQuotes: (quotes) => seen.push(quotes) },
     );
     expect(client.last().need).toEqual({
       kind: 'quotes',
-      key: { rows: [{ id: 'a:1', market: 'stock' }], fields: ['turnover'], refreshSec: 5 },
+      key: { rows: [{ venue: 'a', ticker: '1', market: 'stock' }], fields: ['turnover'], refreshSec: 5 },
     });
     client.last().handlers.onFrame({ quotes: [QUOTE] }, {});
     expect(seen).toEqual([[QUOTE]]);

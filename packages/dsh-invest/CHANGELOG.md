@@ -12,6 +12,13 @@
 
 ### Changed
 
+- **自选存储去掉 `instrumentId`，改成结构化标的**：`watchlist.json` 升到 schema 3,
+  条目带 `venue` / `ticker` / `market?` / `family?` / `name?`；顶层 `labels` 显示缓存删除
+  (名字随条目存)。自选报价面只收 `{ venue, ticker, market? }`,回包以
+  `instrumentRefKey` 对齐；`watchlist.add/remove` 动作、`ctx.invest.watchlist` 的
+  add/removeInstrument 与 `dsh-invest/identity` 的新 `instrumentRefKey` /
+  `instrumentSymbolOf` 一起迁移。旧 schema 文件不再自动迁移。
+
 - **报价订阅首帧按 venue 分组渐进下发**：首屏不再等全部报价一起回来，也不再把
   「最慢的一家 × 组数」串行相加；每个分组读完就发一帧、并立即接上自己的轮询/推送。
   慢的源（例如从本机访问 Binance）只影响它自己那几行。

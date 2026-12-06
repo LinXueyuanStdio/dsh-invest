@@ -3,16 +3,18 @@
  * @module tests/client/history
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type { InvestHistoryApi, WatchlistQuote } from 'dsh-invest/client/service';
 import { hydrateSparks, rememberSparks, setWatchlistHistory, stripSpark } from '../../src/client/history.ts';
 import { createWatchlistCache } from '../../src/client/cache.ts';
 
 const AS_OF = Date.UTC(2026, 11, 5, 7, 0);
+const KEY = instrumentRefKey({ venue: 'tencent', ticker: '600519' });
 
 function quote(overrides: Partial<WatchlistQuote> = {}): WatchlistQuote {
   return {
-    instrumentId: 'tencent:600519',
-    // 报价源在归一后的行上给出这两个字段；历史的键用的是它们，不是 instrumentId。
+    key: KEY,
+    // 报价源在归一后的行上给出这两个字段；历史的键用的是它们，不是旧串 id。
     venue: 'tencent',
     ticker: '600519',
     price: 10,
@@ -67,7 +69,7 @@ describe('spark 历史接缝', () => {
     const stripped = stripSpark(quote({ spark: [1, 2], sparkAverage: [1, 1.5] }));
     expect(stripped.spark).toBeUndefined();
     expect(stripped.sparkAverage).toBeUndefined();
-    expect(stripped.instrumentId).toBe('tencent:600519');
+    expect(stripped.key).toBe(KEY);
     expect(stripped.price).toBe(10);
   });
 
@@ -103,6 +105,7 @@ describe('行情缓存落盘', () => {
     cache.rememberQuotes('workspace:/w', [quote({ spark: [1, 2, 3], sparkAverage: [1, 1.5, 2] })]);
     const raw = [...values.values()].join('\n');
     expect(raw).not.toContain('spark');
-    expect(raw).toContain('tencent:600519');
+    expect(raw).toContain('"key"');
+    expect(raw).toContain('tencent');
   });
 });

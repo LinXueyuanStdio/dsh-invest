@@ -33,7 +33,7 @@ beforeEach(() => {
       ok: true,
       status: 200,
       json: async () => ({
-        document: { schemaVersion: 2, revision: 0, createdAt: 1, updatedAt: 1, groups: [], items: [] },
+        document: { schemaVersion: 3, revision: 0, createdAt: 1, updatedAt: 1, groups: [], items: [] },
         revision: 0,
         source: 'file',
       }),

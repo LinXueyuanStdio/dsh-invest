@@ -19,8 +19,8 @@ import {
 } from '../../src/shared/watchlist.ts';
 
 describe('版本与能力', () => {
-  test('schema 版本是 2(membership / labels / view)', () => {
-    expect(WATCHLIST_SCHEMA_VERSION).toBe(2);
+  test('schema 版本是 3(结构化 venue/ticker 的 membership)', () => {
+    expect(WATCHLIST_SCHEMA_VERSION).toBe(3);
   });
 
   test('客户端四个扩展能力都在,顺序是契约', () => {
@@ -65,13 +65,14 @@ describe('贡献 id 命名空间', () => {
 
 describe('不允许行情字段', () => {
   const clean = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: 0,
     createdAt: 0,
     updatedAt: 0,
     groups: [{ id: 'g', name: '自选', parentId: null, order: 0 }],
-    items: [{ id: 'i-1', instrumentId: 'cn:600519', groupId: 'g', order: 0, addedAt: 0 }],
-    labels: { 'cn:600519': { code: '600519', name: '贵州茅台', updatedAt: 0 } },
+    items: [{
+      id: 'i-1', venue: 'tencent', ticker: '600519', name: '贵州茅台', groupId: 'g', order: 0, addedAt: 0,
+    }],
   };
 
   test('干净文档的原样序列化不含价格词', () => {
@@ -81,10 +82,10 @@ describe('不允许行情字段', () => {
     expect(() => { assertNoPriceFields(clean); }).not.toThrow();
   });
 
-  test('顶层 / 条目 / labels 里的价格字段都能定位', () => {
+  test('顶层 / 条目 / 嵌套对象里的价格字段都能定位', () => {
     expect(findPriceField({ price: 1 })).toBe('$.price');
     expect(findPriceField({ items: [{ pct: 1 }] })).toBe('$.items[0].pct');
-    expect(findPriceField({ labels: { 'cn:1': { amount: 1 } } })).toBe('$.labels.cn:1.amount');
+    expect(findPriceField({ groups: { 'cn:1': { amount: 1 } } })).toBe('$.groups.cn:1.amount');
     expect(findPriceField({ nested: [{ deep: { volume: 1 } }] })).toBe('$.nested[0].deep.volume');
   });
 

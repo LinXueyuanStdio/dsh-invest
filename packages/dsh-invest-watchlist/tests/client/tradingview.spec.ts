@@ -25,7 +25,7 @@ const SOURCES: readonly TradingViewVenue[] = [
 ];
 
 describe('parseTradingViewList', () => {
-  it('按 /sources 的 id/aliases 映射成宿主能报价的 instrumentId', () => {
+  it('按 /sources 的 id/aliases 映射成宿主能报价的结构化标的', () => {
     const text = [
       'BINANCE:BTCUSDT',
       'COINBASE:ETH-USD',
@@ -33,35 +33,35 @@ describe('parseTradingViewList', () => {
       'FX:EURUSD',
     ].join('\n');
     expect(parseTradingViewList(text, SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD', 'hyperliquid:BTC', 'fx:EURUSD'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'coinbase', ticker: 'ETH-USD' }, { venue: 'hyperliquid', ticker: 'BTC' }, { venue: 'fx', ticker: 'EURUSD' }],
       skipped: 0,
     });
   });
 
   it('交易所大小写不敏感,ticker 统一大写', () => {
     expect(parseTradingViewList('binance:btcusdt\nCoinbase:eth-usd\nFx:eurusd', SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD', 'fx:EURUSD'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'coinbase', ticker: 'ETH-USD' }, { venue: 'fx', ticker: 'EURUSD' }],
       skipped: 0,
     });
   });
 
   it('兼容 UTF-8 BOM 与 CRLF', () => {
     expect(parseTradingViewList('\uFEFFBINANCE:BTCUSDT\r\nCOINBASE:ETH-USD\r\n', SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'coinbase', ticker: 'ETH-USD' }],
       skipped: 0,
     });
   });
 
   it('兼容单独 CR 的旧换行', () => {
     expect(parseTradingViewList('BINANCE:BTCUSDT\rHYPERLIQUID:BTC', SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT', 'hyperliquid:BTC'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'hyperliquid', ticker: 'BTC' }],
       skipped: 0,
     });
   });
 
   it('空输入与纯空白不抛错', () => {
-    expect(parseTradingViewList('', SOURCES)).toMatchObject({ instrumentIds: [], skipped: 0 });
-    expect(parseTradingViewList('\n\r\n \t \n', SOURCES)).toMatchObject({ instrumentIds: [], skipped: 0 });
+    expect(parseTradingViewList('', SOURCES)).toMatchObject({ items: [], skipped: 0 });
+    expect(parseTradingViewList('\n\r\n \t \n', SOURCES)).toMatchObject({ items: [], skipped: 0 });
   });
 
   it('空行、# 注释与表头都不算跳过', () => {
@@ -77,7 +77,7 @@ describe('parseTradingViewList', () => {
       '',
     ].join('\n');
     expect(parseTradingViewList(text, SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'coinbase', ticker: 'ETH-USD' }],
       skipped: 0,
     });
   });
@@ -90,28 +90,28 @@ describe('parseTradingViewList', () => {
       'FX:EURUSD,Euro',
     ].join('\n');
     expect(parseTradingViewList(text, SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD', 'hyperliquid:BTC', 'fx:EURUSD'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'coinbase', ticker: 'ETH-USD' }, { venue: 'hyperliquid', ticker: 'BTC' }, { venue: 'fx', ticker: 'EURUSD' }],
       skipped: 0,
     });
   });
 
   it('CSV 表头(首列 Symbol)被忽略,不计入跳过', () => {
     expect(parseTradingViewList('Symbol,Name\n"BINANCE:BTCUSDT",Bitcoin', SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }],
       skipped: 0,
     });
   });
 
   it('保留文件里的顺序', () => {
     expect(parseTradingViewList('FX:EURUSD\nBINANCE:BTCUSDT\nCOINBASE:ETH-USD', SOURCES)).toMatchObject({
-      instrumentIds: ['fx:EURUSD', 'binance:BTCUSDT', 'coinbase:ETH-USD'],
+      items: [{ venue: 'fx', ticker: 'EURUSD' }, { venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'coinbase', ticker: 'ETH-USD' }],
       skipped: 0,
     });
   });
 
   it('重复行只留第一条,多出来的每次计一次跳过', () => {
     expect(parseTradingViewList('BINANCE:BTCUSDT\nbinance:btcusdt\nBINANCE:BTCUSDT', SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }],
       skipped: 2,
       rejected: [
         { line: 2, cell: 'binance:btcusdt', reason: 'duplicate' },
@@ -126,14 +126,14 @@ describe('parseTradingViewList', () => {
       { id: 'nasdaq' },
       { id: 'fmp', aliases: ['FMP'] },
     ])).toMatchObject({
-      instrumentIds: ['nasdaq:AAPL', 'fmp:MSFT'],
+      items: [{ venue: 'nasdaq', ticker: 'AAPL' }, { venue: 'fmp', ticker: 'MSFT' }],
       skipped: 0,
     });
   });
 
   it('alias 与 id 一样能把前缀解析到规范 venue', () => {
     expect(parseTradingViewList('SSE:600519\nSZSE:000001\nBSE:430047', SOURCES)).toMatchObject({
-      instrumentIds: ['tencent:600519', 'tencent:000001', 'tencent:430047'],
+      items: [{ venue: 'tencent', ticker: '600519' }, { venue: 'tencent', ticker: '000001' }, { venue: 'tencent', ticker: '430047' }],
       skipped: 0,
     });
   });
@@ -150,14 +150,14 @@ describe('parseTradingViewList', () => {
         { id: 'tencent', aliases: ['SSE', 'SZSE', 'BSE'] },
       ],
     )).toMatchObject({
-      instrumentIds: ['sse:510050', 'tencent:600519', 'szse:159915', 'tencent:000001', 'tencent:430047'],
+      items: [{ venue: 'sse', ticker: '510050' }, { venue: 'tencent', ticker: '600519' }, { venue: 'szse', ticker: '159915' }, { venue: 'tencent', ticker: '000001' }, { venue: 'tencent', ticker: '430047' }],
       skipped: 0,
     });
   });
 
   it('未知前缀被拒绝,原因与前缀都可读', () => {
     expect(parseTradingViewList('UNKNOWN:AAPL', [{ id: 'nasdaq' }])).toMatchObject({
-      instrumentIds: [],
+      items: [],
       skipped: 1,
       rejected: [{ line: 1, cell: 'UNKNOWN:AAPL', reason: 'unknown-venue', prefix: 'UNKNOWN' }],
     });
@@ -165,7 +165,7 @@ describe('parseTradingViewList', () => {
 
   it('没有 /sources 时不猜:返回 sourcesUnavailable,一行都不解析', () => {
     expect(parseTradingViewList('BINANCE:BTCUSDT\nNASDAQ:AAPL')).toMatchObject({
-      instrumentIds: [],
+      items: [],
       skipped: 2,
       sourcesUnavailable: true,
     });
@@ -183,7 +183,7 @@ describe('parseTradingViewList', () => {
       '  BINANCE : BTCUSDT  ', // 空格只是格式,不是坏行
     ].join('\n');
     const parsed = parseTradingViewList(text, SOURCES);
-    expect(parsed.instrumentIds).toMatchObject(['binance:BTCUSDT']);
+    expect(parsed.items).toMatchObject([{ venue: 'binance', ticker: 'BTCUSDT' }]);
     expect(parsed.skipped).toBe(7);
     expect(parsed.rejected?.map((one) => one.reason)).toMatchObject([
       'missing-venue',
@@ -198,14 +198,14 @@ describe('parseTradingViewList', () => {
 
   it('单元格里的首尾空白被吃掉', () => {
     expect(parseTradingViewList('  BINANCE : BTCUSDT  \n\tCOINBASE:ETH-USD\t', SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'coinbase', ticker: 'ETH-USD' }],
       skipped: 0,
     });
   });
 
   it('TSV 的第二列不参与解析', () => {
     expect(parseTradingViewList('BINANCE:BTCUSDT\tBitcoin\nFX:EURUSD\tEuro', SOURCES)).toMatchObject({
-      instrumentIds: ['binance:BTCUSDT', 'fx:EURUSD'],
+      items: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'fx', ticker: 'EURUSD' }],
       skipped: 0,
     });
   });

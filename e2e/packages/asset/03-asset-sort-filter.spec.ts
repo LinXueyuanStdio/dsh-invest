@@ -20,9 +20,9 @@ const BODY = {
     cash: 4_000,
     equity: 10_000,
     positions: [
-      { instrumentId: 'AAA/USDT', qty: 1, avgPrice: 3_000, markPrice: 3_000, notional: 3_000, unrealizedPnl: -100, weight: 0.3 },
-      { instrumentId: 'BBB/USDT', qty: -1, avgPrice: 2_000, markPrice: 2_000, notional: -2_000, unrealizedPnl: 900, weight: -0.2 },
-      { instrumentId: 'CCC/USDT', qty: 1, avgPrice: 1_000, markPrice: 1_000, notional: 1_000, unrealizedPnl: 50, weight: 0.1 },
+      { instrument: { venue: 'binance', ticker: 'AAA/USDT' }, qty: 1, avgPrice: 3_000, markPrice: 3_000, notional: 3_000, unrealizedPnl: -100, weight: 0.3 },
+      { instrument: { venue: 'binance', ticker: 'BBB/USDT' }, qty: -1, avgPrice: 2_000, markPrice: 2_000, notional: -2_000, unrealizedPnl: 900, weight: -0.2 },
+      { instrument: { venue: 'binance', ticker: 'CCC/USDT' }, qty: 1, avgPrice: 1_000, markPrice: 1_000, notional: 1_000, unrealizedPnl: 50, weight: 0.1 },
     ],
     exposure: { net: 2_000, gross: 6_000 },
     realizedPnl: 0,

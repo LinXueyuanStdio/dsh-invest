@@ -20,9 +20,7 @@ import { tickerCellsOf, type TickerField } from './ticker-aggregator.ts';
 
 /** 订阅的构造参数。 */
 export interface QuotesSubscriptionOptions {
-  /**
-   * 可见行。wire 形态也行：`venue`/`ticker` 缺省时在这里拆一次，之后只读结构。
-   */
+  /** 可见行(wire 形态):venue/ticker 必有。 */
   readonly rows: readonly QuoteRowInput[];
   readonly fields: readonly string[];
   readonly refreshSec: number;
@@ -70,7 +68,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 按 venue + market 分组；行按 id 去重。 */
+/** 按 venue + market 分组；行按对齐键去重。 */
 function groupRows(
   rows: readonly QuoteReadRow[],
   marketOf?: (venue: string, ticker: string) => string | undefined,
@@ -78,9 +76,8 @@ function groupRows(
   const seen = new Set<string>();
   const groups = new Map<string, { venue: string; market?: string; rows: QuoteReadRow[] }>();
   for (const row of rows) {
-    if (seen.has(row.id)) continue;
-    seen.add(row.id);
-    // 行在 wire 入口就已经结构化（见 `normalizeQuotesKey`），这里不再拆 id。
+    if (seen.has(row.key)) continue;
+    seen.add(row.key);
     const venue = row.venue.trim();
     if (venue === '') continue;
     const market = row.market ?? marketOf?.(venue, row.ticker);
@@ -118,7 +115,7 @@ function payloadOf(frame: unknown): unknown {
  * @returns 表格可见字段一致时为 true。
  */
 export function sameQuoteForTable(a: WatchlistQuote, b: WatchlistQuote): boolean {
-  return a.instrumentId === b.instrumentId
+  return a.key === b.key
     && a.code === b.code
     && a.name === b.name
     && a.market === b.market
@@ -195,7 +192,7 @@ function updatedFieldAsOf(
 
 /** 从一帧 ticker 建首条 quote；没有价格时 undefined。 */
 function quoteOfTicker(
-  id: string,
+  row: QuoteReadRow,
   ticker: string,
   venue: string,
   cells: Partial<Record<TickerField, number>>,
@@ -216,7 +213,7 @@ function quoteOfTicker(
     if (value !== undefined && wanted.has(key)) extras[key] = value;
   }
   return {
-    instrumentId: id as WatchlistQuote['instrumentId'],
+    key: row.key,
     venue,
     ticker,
     price,
@@ -346,7 +343,7 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   const merge = (quotes: readonly WatchlistQuote[]): boolean => {
     let changed = false;
     for (const quote of quotes) {
-      const id = String(quote.instrumentId);
+      const id = quote.key;
       const prev = states.get(id);
       if (prev === undefined || !sameQuoteForTable(prev, quote)) {
         states.set(id, quote);
@@ -424,12 +421,12 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
           const at = typeof frame.timestamp === 'number' && Number.isFinite(frame.timestamp)
             ? frame.timestamp
             : now();
-          const prev = states.get(row.id);
+          const prev = states.get(row.key);
           const next = prev === undefined
-            ? quoteOfTicker(row.id, ticker, group.venue, cells, supported, at, now())
+            ? quoteOfTicker(row, ticker, group.venue, cells, supported, at, now())
             : mergeTicker(prev, cells, supported, at, now());
           if (next !== undefined && (prev === undefined || !sameQuoteForTable(prev, next))) {
-            states.set(row.id, next);
+            states.set(row.key, next);
             markChanged();
           }
           return true;

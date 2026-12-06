@@ -25,7 +25,7 @@ test.describe('US-19 自选文档变更推送', () => {
     await openChart(page);
     await seedWatchlist(page, {
       groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
-      items: [{ id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-core', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 }],
     });
     const panel = await openWatchlist(page);
     await expect(panel.getByTestId('group-tab-g-core')).toContainText('核心');
