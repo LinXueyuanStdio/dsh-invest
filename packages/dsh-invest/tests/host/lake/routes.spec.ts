@@ -1142,7 +1142,7 @@ describe('lake 事实读接口', () => {
     expect(emptyRow.blockedBy).toBeUndefined();
   });
 
-  it('coverage 返回单序列 segments；坏 seriesId 400；也接受结构化五段', async () => {
+  it('coverage 返回单序列 segments；只接受结构化五段', async () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const bars: Bar[] = [];
@@ -1152,7 +1152,7 @@ describe('lake 事实读接口', () => {
     const seriesId = 'binance:usdm:AAA:trade:5m';
 
     const ok = fakeRes();
-    await handleLakeRoute(req('GET', `/lake/coverage?seriesId=${encodeURIComponent(seriesId)}`), ok, '/lake/coverage', deps);
+    await handleLakeRoute(req('GET', '/lake/coverage?venue=binance&marketType=usdm&symbol=AAA&kind=trade&tf=5m'), ok, '/lake/coverage', deps);
     expect(ok.status).toBe(200);
     const body = JSON.parse(ok.body);
     expect(body.series.seriesId).toBe(seriesId);
@@ -1165,9 +1165,9 @@ describe('lake 事实读接口', () => {
     expect(JSON.parse(structured.body).series.seriesId).toBe(seriesId);
 
     const bad = fakeRes();
-    await handleLakeRoute(req('GET', '/lake/coverage?seriesId=nope'), bad, '/lake/coverage', deps);
+    await handleLakeRoute(req('GET', '/lake/coverage?seriesId=binance:usdm:AAA:trade:5m'), bad, '/lake/coverage', deps);
     expect(bad.status).toBe(400);
-    expect(JSON.parse(bad.body).code).toBe('bad-series-id');
+    expect(JSON.parse(bad.body).code).toBe('bad-request');
 
     const partial = fakeRes();
     await handleLakeRoute(req('GET', '/lake/coverage?venue=binance&marketType=usdm'), partial, '/lake/coverage', deps);
