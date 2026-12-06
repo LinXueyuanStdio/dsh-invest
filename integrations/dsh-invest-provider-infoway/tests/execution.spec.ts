@@ -219,10 +219,13 @@ describe('paper executor', () => {
     expect(snapshot.positions).toEqual([]);
   });
 
-  it('取不到行情时用委托价降级成交;委托价也没有才拒绝', async () => {
+  it('取不到行情时：市价单按参考价降级，限价单拒绝；委托价也没有才拒绝', async () => {
     const executor = usPaper(brokenHistory());
     const fill = await executor.place(marketIntent({ referencePrice: 123.5 }), accountOf());
     expect(fill.price).toBe(123.5);
+
+    await expect(executor.place(limitIntent(99), accountOf()))
+      .rejects.toMatchObject({ code: 'rejected', message: 'paper-price-unavailable' });
 
     await expect(executor.place(marketIntent({ clientOrderId: 'c-bad', referencePrice: 0 }), accountOf()))
       .rejects.toMatchObject({ code: 'rejected', message: 'price-required' });

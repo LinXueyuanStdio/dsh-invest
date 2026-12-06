@@ -72,6 +72,14 @@ describe('Polymarket paper 执行器', () => {
     expect(snapshot.cash).toBeCloseTo(960 + 22, 8);
   });
 
+  it('没有线上 bar 时：市价单按参考价，限价单拒绝', async () => {
+    const ex = paper();
+    const fill = await ex.place(intent(), account());
+    expect(fill.price).toBe(0.4);
+    await expect(ex.place(intent({ clientOrderId: 'l-no-bar', type: 'limit', limitPrice: 0.35 }), account()))
+      .rejects.toMatchObject({ message: 'paper-price-unavailable' });
+  });
+
   it('湖查询剥掉 polymarket venue 段', async () => {
     const ex = paper({ '0xabc.0': 0.4 });
     const fill = await ex.place(intent({ instrumentId: 'polymarket:0xabc.0' }), account());

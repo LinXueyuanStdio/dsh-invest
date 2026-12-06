@@ -3858,6 +3858,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         root,
         egress: (connectionId) => egressForRoot(root, connectionId),
         now: () => Date.now(),
+        warn: (message) => log.warn(`${message}`),
         credentialStore: credentialStoreFor,
         paper: {
           bar: (query) => paperBarOf(root, query),

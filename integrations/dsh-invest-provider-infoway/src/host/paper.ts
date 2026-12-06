@@ -426,11 +426,14 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
         price = matched.price;
       } else {
         /*
-         * 数据面暂时不可用(缺 Key / 限速 / 网络 / 这段没有 bar):用委托里的
-         * 参考价或限价成交。这是**降级**,不是默认路径 —— README 写明了。
+         * 数据面暂时不可用(缺 Key / 限速 / 网络 / 这段没有 bar):市价单用委托里
+         * 的参考价兜底；限价单不能拿自己的限价当成交价，直接拒；平仓单放行。
          */
         const fallback = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
         if (!Number.isFinite(fallback) || fallback <= 0) throw paperExecutionError('price-required');
+        if (intent.type === 'limit' && intent.reduceOnly !== true) {
+          throw paperExecutionError('paper-price-unavailable');
+        }
         price = fallback;
       }
       const adjusted: OrderIntent = qty === intent.qty ? intent : { ...intent, qty };

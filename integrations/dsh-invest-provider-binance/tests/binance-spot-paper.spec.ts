@@ -365,9 +365,33 @@ describe('Binance 现货 paper 执行器', () => {
     );
   });
 
-  it('没有已安装 bar 时按订单参考价成交', async () => {
-    const fill = await executor().place(intent(), account()) as { price: number };
+  it('没有线上 bar 时：市价单按参考价成交，限价单拒绝（不拿委托价当成交价）', async () => {
+    const ex = executor();
+    const fill = await ex.place(intent(), account()) as { price: number };
     expect(fill.price).toBe(60_000);
+
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'l-no-bar', type: 'limit', limitPrice: 59_000 }), account()),
+      'rejected',
+      'paper-price-unavailable',
+    );
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'fok-no-bar', type: 'limit', limitPrice: 59_000, timeInForce: 'FOK' }), account()),
+      'rejected',
+      'paper-price-unavailable',
+    );
+  });
+
+  it('没有线上 bar 时平仓单仍放行（限价平仓按限价成交）', async () => {
+    const opened = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    await opened.place(intent(), account());
+    const closing = executor();
+    closing.restoreState('r1', opened.readState('r1'));
+    const fill = await closing.place(
+      intent({ clientOrderId: 'close', type: 'limit', limitPrice: 61_000, side: 'sell', reduceOnly: true }),
+      account(),
+    ) as { price: number };
+    expect(fill.price).toBe(61_000);
   });
 
   it('账本交给核心:readState/restoreState 往返', async () => {
@@ -403,7 +427,7 @@ describe('Binance 现货 paper 执行器', () => {
     await expect(ex.snapshot(account())).resolves.toMatchObject({ cash: 10_000, positions: [], equity: 10_000, fees: 0 });
   });
 
-  it('没有湖数据面时退回 intent 价格(明确降级,不出网)', async () => {
+  it('没有数据面时市价单退回 intent 参考价(限价单由 paper-price-unavailable 拒单)', async () => {
     const ex = createBinanceSpotPaperExecutor({
       scope: {
         root: '/tmp/paper-test', now: () => T0,

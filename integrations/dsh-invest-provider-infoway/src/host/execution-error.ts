@@ -49,6 +49,7 @@ const PAPER_ERROR_CODES: Readonly<Record<string, ExecutionErrorCode>> = {
   'order-too-small': 'rejected',
   'qty-invalid': 'rejected',
   'price-required': 'rejected',
+  'paper-price-unavailable': 'rejected',
   'history-not-installed': 'not-covered',
   'history-venue-mismatch': 'not-covered',
   // 账户数学的拒绝:钱/持仓不够是「这张单不能下」,不是执行面坏了。

@@ -30,6 +30,7 @@ import type {
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
 import {
+  paperCanFillWithoutBar,
   paperInstrumentIdOf,
   paperPriceOf,
   paperRoundPrice,
@@ -460,9 +461,12 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         book.touchedAt = at;
         return paperRestingOrder(order);
       }
-      if (intent.timeInForce === 'IOC' || intent.timeInForce === 'FOK') {
-        // 没有行情时以意图价格作为唯一可成交价，按 taker 计费。
-      }
+      /*
+       * 走到这里只剩「会立即成交」的路径（条件单/postOnly 已经在上面转挂单）。
+       * 没有线上 bar 时，限价单不能拿自己的限价当成交价；市价单的 referencePrice
+       * 与平仓单仍可兜底。
+       */
+      if (!paperCanFillWithoutBar(intent)) throw paperExecutionError('paper-price-unavailable');
       return applyFill(book, order, orderPrice, at, false);
     },
 

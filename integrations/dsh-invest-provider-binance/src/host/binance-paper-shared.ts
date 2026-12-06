@@ -41,6 +41,27 @@ export function paperFloorQty(qty: number, instrument: PaperInstrument | undefin
 }
 
 /**
+ * 没有线上 bar 时，这张单还能不能按意图价成交。
+ *
+ * 有 bar 时成交价来自市场（`matchPaperOrder`）；没有 bar 时任何「成交」都只能
+ * 拿委托里的价格，那就不是市场价了：
+ *
+ * - **平仓单**（`reduceOnly`）永远放行：止损/强平链路不能因为上游抖动被卡死。
+ * - **市价单**用 `referencePrice` 兜底：它是下单时的市场观测值，不是用户填的
+ *   限价；只要 > 0，调用方已经校验过。
+ * - **限价单**（含 IOC/FOK）拒绝：限价是 agent 自己填的价，按它成交等于把
+ *   委托价当成市场价，账面直接失真。
+ *
+ * 只用于「会立即成交」的分支。条件单与只做 maker 的限价单会先转挂单，没有
+ * bar 也不产生成交，不需要这条判据。
+ * @param intent - 订单意图。
+ * @returns 允许按意图价兜底成交时为 true。
+ */
+export function paperCanFillWithoutBar(intent: OrderIntent): boolean {
+  return intent.reduceOnly === true || intent.type === 'market';
+}
+
+/**
  * 把数量/价格收敛到 instrument 的约束；太低时返回 `order-too-small`。
  *
  * 这一步对 spot 与 perp 是同一套（交易所过滤器本来就同形），但费用与保证金

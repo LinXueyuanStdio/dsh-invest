@@ -82,6 +82,14 @@ describe('CCXT paper 执行器', () => {
       .rejects.toMatchObject({ message: 'insufficient-position' });
   });
 
+  it('没有线上 bar 时：市价单按参考价，限价单拒绝（不拿委托价当成交价）', async () => {
+    const ex = spot();
+    const fill = await ex.place(intent(), account());
+    expect(fill.price).toBe(50_000);
+    await expect(ex.place(intent({ clientOrderId: 'l-no-bar', type: 'limit', limitPrice: 49_000 }), account()))
+      .rejects.toMatchObject({ message: 'paper-price-unavailable' });
+  });
+
   it('永续：保证金 + 手续费从钱包扣，权益含未实现盈亏', async () => {
     const ex = perp({ 'BTC%2FUSDC%3AUSDC': 100 });
     const fill = await ex.place(intent({ instrumentId: 'BTC/USDC:USDC', leverage: 10 }), account(10_000));

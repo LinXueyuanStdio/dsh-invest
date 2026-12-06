@@ -29,7 +29,7 @@ import type {
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
 import { canonicalSymbolOf, LINEAR_MARKET } from '../shared/market.ts';
-import { paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
+import { paperCanFillWithoutBar, paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
 import {
   matchPaperOrder,
   paperCloseOrder,
@@ -126,6 +126,8 @@ export interface BinanceUsdmPaperOptions {
 const DEFAULT_FEES = { makerBps: 2, takerBps: 5 } as const;
 const MARK_TTL_MS = 5_000;
 const MAX_LEVERAGE = 125;
+/** Binance 资金费结算点：00/08/16 UTC，按 8 小时对齐。 */
+const FUNDING_INTERVAL_MS = 8 * 3_600_000;
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -249,6 +251,14 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   };
   const books = new Map<string, PerpExecutorSessionBook>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
+  /** 每个标的只提醒一次：有持仓、跨过结算点，却拿不到任何资金费记录。 */
+  const fundingWarned = new Set<string>();
+  function warnFundingOnce(symbol: string, cursor: number, at: number, reason: string): void {
+    if (Math.floor(cursor / FUNDING_INTERVAL_MS) >= Math.floor(at / FUNDING_INTERVAL_MS)) return;
+    if (fundingWarned.has(symbol)) return;
+    fundingWarned.add(symbol);
+    options.scope.warn?.(`[binance-paper] ${symbol} 有持仓但${reason}，跳过这次资金费结算（检查资金费下载或线上数据源）`);
+  }
 
   async function lastBar(ticker: string): Promise<PaperBar | undefined> {
     if (data === undefined) return undefined;
@@ -352,9 +362,29 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       try {
         records = await data.funding({ venue: dataVenue, marketType: LINEAR_MARKET, exchange: 'binance', ticker: symbol, from: cursor, to: at });
       } catch {
+        warnFundingOnce(symbol, cursor, at, '资金费读取失败');
+        book.checkedAt[symbol] = at;
         continue;
       }
-      if (records === undefined) continue;
+      if (records === undefined) {
+        warnFundingOnce(symbol, cursor, at, '资金费数据面不可用');
+        book.checkedAt[symbol] = at;
+        continue;
+      }
+      if (records.length === 0) {
+        /*
+         * 跨过结算点却没有任何记录：不要把游标推过去，否则这笔资金费就永久丢了。
+         * 先提醒一次，下一次检查（60s 后）仍会带着同一个区间重试。
+         */
+        if (Math.floor(cursor / FUNDING_INTERVAL_MS) < Math.floor(at / FUNDING_INTERVAL_MS)) {
+          warnFundingOnce(symbol, cursor, at, '资金费记录为空');
+          book.checkedAt[symbol] = at;
+          continue;
+        }
+        book.fundingAt[symbol] = at;
+        book.checkedAt[symbol] = at;
+        continue;
+      }
       const fallbackMark = await markOf(symbol, position.avgPrice);
       let lastSettled = cursor;
       // 湖按 eventTime 排序；这里再排一次，坏驱动/坏文件也不会让游标倒退。
@@ -630,6 +660,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         book.touchedAt = at;
         return paperRestingOrder(order);
       }
+      // 没有线上 bar：限价单不能拿自己的限价当成交价；市价单/平仓单仍可兜底。
+      if (!paperCanFillWithoutBar(intent)) throw paperExecutionError('paper-price-unavailable');
       await settleFunding(book, at);
       return applyFill(book, order, orderPrice, at, false, account.leverage);
     },

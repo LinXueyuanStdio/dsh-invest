@@ -134,8 +134,9 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
 
   const books = new Map<string, ExecutorSessionBook>();
 
-  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
-    if (data === undefined) return fallback;
+  /** 线上最后一口价；拿不到时 undefined（调用方决定能不能用参考价兜底）。 */
+  async function barPriceOf(intent: OrderIntent): Promise<number | undefined> {
+    if (data === undefined) return undefined;
     try {
       const bar: PaperBar | undefined = await data.bar({
         venue: options.venue,
@@ -145,9 +146,14 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
       });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
-      // 湖没起来/没安装：回落参考价。
+      // 行情面暂时不可用：由调用方决定降级方式。
     }
-    return fallback;
+    return undefined;
+  }
+
+  /** 估值用的价格：线上价优先，拿不到才用给定 fallback。 */
+  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
+    return (await barPriceOf(intent)) ?? fallback;
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
@@ -240,7 +246,12 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
       const book = bookOf(account, sessionIdOf(intent));
       const at = now();
       const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      const price = await priceOf(intent, reference);
+      const barPrice = await barPriceOf(intent);
+      if (barPrice === undefined && intent.type === 'limit' && intent.reduceOnly !== true) {
+        // 没有线上价时不能拿限价单自己的价格当成交价（市价单/平仓单仍可兜底）。
+        throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
+      }
+      const price = barPrice ?? reference;
       if (!Number.isFinite(price) || price <= 0 || price > MAX_PRICE) {
         throw Object.assign(new Error('price-required'), { code: 'rejected' });
       }

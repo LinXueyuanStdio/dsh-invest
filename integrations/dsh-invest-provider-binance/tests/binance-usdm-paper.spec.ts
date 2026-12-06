@@ -131,14 +131,31 @@ describe('Binance paper 执行器', () => {
     }]);
   });
 
-  it('市价按最后一根已安装 bar 的收盘价成交;没有数据按参考价成交', async () => {
+  it('市价按线上 bar 收盘价成交；没有 bar 时市价按参考价、限价拒绝', async () => {
     const noBar = executor();
     const fallback = await noBar.place(intent(), account()) as { price: number };
     expect(fallback.price).toBe(60_000);
 
+    await expectExecutionFailure(
+      noBar.place(intent({ clientOrderId: 'l-no-bar', type: 'limit', limitPrice: 59_000 }), account()),
+      'rejected',
+      'paper-price-unavailable',
+    );
+
     const ex = executor({ data: { bars: { BTCUSDT: bar(61_234) } } });
     const fill = await ex.place(intent(), account()) as { price: number };
     expect(fill.price).toBe(61_234);
+  });
+
+  it('没有线上 bar 时平仓单仍放行', async () => {
+    const noBar = executor();
+    // 没有 bar 的市价单允许按参考价开仓；随后平仓单不再受缺价影响。
+    await noBar.place(intent({ clientOrderId: 'open' }), account({ balance: 10_000 }));
+    const fill = await noBar.place(
+      intent({ clientOrderId: 'close', type: 'limit', limitPrice: 59_000, side: 'sell', reduceOnly: true }),
+      account({ balance: 10_000 }),
+    ) as { price: number };
+    expect(fill.price).toBe(59_000);
   });
 
   it('可立即成交的限价单按现价成交，taker 费 5bps', async () => {
@@ -360,6 +377,37 @@ describe('Binance paper 执行器', () => {
     expect(funded.cash).toBeCloseTo(999.64, 10);
   });
 
+  it('有持仓但资金费为空时，跨过结算点只告警一次且不推进游标', async () => {
+    const clock = { value: T0 };
+    const settlement = T0 + 8 * HOUR;
+    const warnings: string[] = [];
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: {
+        ...scope({ bars: { BTCUSDT: bar(60_000) }, funding: () => [] }),
+        warn: (message) => warnings.push(message),
+      },
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => clock.value, fundingCheckMs: 0,
+    });
+    await ex.place(intent(), account());
+    clock.value = settlement + HOUR;
+    await ex.snapshotExecutorSession(account(), 'r1');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('资金费记录为空');
+
+    // 同一段再查不会重复告警；游标没被推过去。
+    await ex.snapshotExecutorSession(account(), 'r1');
+    expect(warnings).toHaveLength(1);
+    // 记录到了以后仍然能补上这笔结算。
+    const data = scope({ bars: { BTCUSDT: bar(60_000) }, funding: () => [{ at: settlement, rate: 0.0001, markPrice: 60_000 }] });
+    const funded = createBinanceUsdmPaperExecutor({
+      scope: { ...data, warn: (message) => warnings.push(message) },
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => clock.value, fundingCheckMs: 0,
+    });
+    funded.restoreState('r1', ex.readState('r1'));
+    const snapshot = await funded.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.cash).toBeCloseTo(999.64, 10);
+  });
+
   it('reduce-only 只允许减仓,数量不能超过持仓', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
     await expectExecutionFailure(
@@ -542,7 +590,7 @@ describe('Binance paper 执行器', () => {
     await expect(ex.snapshot(account({ balance: undefined }))).resolves.toMatchObject({ cash: 10_000, positions: [], equity: 10_000 });
   });
 
-  it('没有湖数据面时退回 intent 价格(明确降级,不出网)', async () => {
+  it('没有数据面时市价单退回 intent 参考价(限价单由 paper-price-unavailable 拒单)', async () => {
     const ex = createBinanceUsdmPaperExecutor({
       scope: {
         root: '/tmp/paper-test', now: () => T0,
