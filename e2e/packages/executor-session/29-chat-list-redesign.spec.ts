@@ -9,6 +9,12 @@ test.describe.configure({ retries: 0 });
 test.describe('US-41 Chat 列表两行轮次头', () => {
   test('真实会话显示触发行与状态/时间行，不显示第几轮', async ({ page }, testInfo) => {
     test.setTimeout(90_000);
+    // 票据只认目录里的标的；固定成一只，故事不依赖交易所此刻的币种清单。
+    await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTC/USDT', description: 'BTC / USDT' }] }),
+    }));
     await openTrading(page);
     const seeded = await seedJsonlSession(page, unique('e2e-chat-list'), 'e2e-chat-list');
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -32,21 +38,11 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
     const picker = page.locator('[data-ticket-instrument-picker]');
     if (await picker.count() > 0) {
       await picker.click();
-      /*
-       * 这里拿到的是宿主的 symbol picker（自选/标的目录共用），不是 invest 自带的
-       * `.dsh-invest-symbol-search-card`；按可见输入框驱动它。
-       */
-      const search = page.getByPlaceholder(/Search by pair or name|按代码或名称搜索/);
-      await expect(search).toBeVisible({ timeout: 10_000 });
-      await search.fill('BTC');
-      const row = page.getByText(/BTC\s*\/\s*USDT/).first();
-      await expect(row).toBeVisible({ timeout: 10_000 });
-      await row.click();
-      /* 列表行只负责选中标的；右侧还要点一次交易场所才会写回票面。 */
-      const venue = page.getByText('spot:BTC/USDT', { exact: true }).last();
-      await expect(venue).toBeVisible({ timeout: 10_000 });
-      await venue.click();
-      await expect(picker).toContainText(/BTC/);
+      const dialog = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
+      await expect(dialog).toBeVisible({ timeout: 10_000 });
+      await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
+      await expect(dialog).toBeHidden({ timeout: 10_000 });
+      await expect(picker).toContainText('BTC/USDT');
     }
     await page.locator('[data-ticket-qty]').fill('0.001');
     await page.locator('[data-ticket-price]').fill('200000');
@@ -58,6 +54,8 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
     await expect(header).toBeVisible({ timeout: 90_000 });
     await expect(header).toContainText(/Trigger|触发/);
     await expect(header).toContainText(/Completed|已完成/);
+    // 触发原因来自 cycle/start.stimulus；真实日志曾经丢了这个对象，头里只剩「—」。
+    await expect(header).not.toContainText(/触发\s*—|Trigger\s*—/);
     const all = await shell.locator('[data-chat-turn]').allInnerTexts();
     expect(all.join('\n')).not.toMatch(/第\s*1\s*轮|Turn\s*1/i);
 

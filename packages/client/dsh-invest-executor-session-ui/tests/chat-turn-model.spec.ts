@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildChatRows } from '../src/chat-row-model.ts';
+import { buildChatRows, turnCauseOf } from '../src/chat-row-model.ts';
 import { translatorFor } from '../src/i18n.ts';
 import { sessionView } from './helpers.ts';
 
@@ -17,6 +17,15 @@ it('keeps the trigger on the turn row and stamps the end time', () => {
   expect(turn!.turnBars).toBe(12);
   expect(turn!.turnEndTime).toBe(68_000);
   expect(turn!.turnClosed).toBe(true);
+});
+
+it('derives the cause from cycle/start matched by turnSeq when the event has no turn', () => {
+  const view = {
+    ...sessionView(),
+    turns: [{ turn: 1, anchorSeq: 5, turnSeq: 5, tickSeq: null, time: 1_000, status: 'closed' as const }],
+    activity: [{ seq: 5, time: 1_000, type: 'cycle/start', data: { cycleId: 'cy_1', stimulus: { cause: 'push' } } }],
+  };
+  expect(turnCauseOf(view, 1)).toBe('push');
 });
 
 it('leaves the end time off while the turn is open', () => {

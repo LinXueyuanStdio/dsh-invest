@@ -596,6 +596,16 @@ const EDGE_CASES: readonly UiCase[] = [
     }), expectText: ['行情推送'],
   },
   {
+    id: 'edge-real-cycle-start', label: '真实 cycle/start（无 turn 字段）', group: '轮次',
+    view: view({
+      turns: [{ turn: 1, anchorSeq: 2, turnSeq: 2, tickSeq: 1, time: at(2), status: 'open' }],
+      activity: [
+        ev(1, 'scheduler/tick', { evaluated: 3, coalescedCount: 0 }),
+        ev(2, 'cycle/start', { cycleId: 'cy-real', stimulus: { kind: 'clock', cause: 'push', tickSeq: 1 } }),
+      ],
+    }), expectText: ['行情推送'],
+  },
+  {
     id: 'edge-tick-boundary', label: 'tick 与轮次同头', group: '轮次',
     view: view({
       turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: at(1), endSeq: 3, status: 'closed', reason: 'completed' }],

@@ -23,19 +23,32 @@ export interface ChatFill {
 
 export type ChatPriority = 'high' | 'normal' | 'low';
 
-/** Turn cause from the cycle/start event that opened the turn. */
+/**
+ * Turn cause from the `cycle/start` that opened the turn.
+ *
+ * 真实日志的 cycle/start 不带 `turn`（轮次是投影按 seq 派生的），所以先按
+ * `turns[].turnSeq` 精确找那一条，再回退到事件自带的 turn 字段。
+ */
 export function turnCauseOf(view: ExecutorSessionView, turn: number | undefined): string | undefined {
   if (turn === undefined) return undefined;
+  const causeOf = (event: ActivityEventView): string | undefined => {
+    const data = event.data as Record<string, unknown>;
+    const stimulus = data['stimulus'];
+    if (stimulus === null || typeof stimulus !== 'object') return undefined;
+    const cause = (stimulus as Record<string, unknown>)['cause'];
+    return typeof cause === 'string' ? cause : undefined;
+  };
+  const record = view.turns?.find((entry) => entry.turn === turn);
+  if (record !== undefined) {
+    const exact = (view.activity ?? []).find((event) => event.type === 'cycle/start' && event.seq === record.turnSeq);
+    if (exact !== undefined) return causeOf(exact);
+  }
   for (const event of view.activity ?? []) {
     if (event.type !== 'cycle/start') continue;
     const data = event.data as Record<string, unknown>;
     const raw = data['turn'];
     const eventTurn = typeof raw === 'number' ? raw : Number(raw);
-    if (eventTurn !== turn) continue;
-    const stimulus = data['stimulus'];
-    if (stimulus === null || typeof stimulus !== 'object') return undefined;
-    const cause = (stimulus as Record<string, unknown>)['cause'];
-    return typeof cause === 'string' ? cause : undefined;
+    if (eventTurn === turn) return causeOf(event);
   }
   return undefined;
 }

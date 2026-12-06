@@ -1,7 +1,7 @@
 # executor session chat 状态图册
 
 覆盖 `dsh-invest-executor-session-ui` 的 Chat 列表在**各种会话/事件状态**下的渲染。
-设计稿的 10 个用例 + 59 个边缘状态，共 69 个页面；每个页面都跑真实 `ChatView`，
+设计稿的 10 个用例 + 60 个边缘状态，共 70 个页面；每个页面都跑真实 `ChatView`，
 断言关键文案/行类型，并输出一张 760px 宽的截图。
 
 ## 文件
@@ -29,7 +29,7 @@ node e2e/packages/executor-session/ui/render.mjs
 |---|---:|---|
 | 设计稿 10 例 | 10 | main / risk / rejected / approval / reconcile / stop / external / agent / agentOffline / failed |
 | 会话 | 4 | 只有启动卡、宿主恢复（recovered）、session/failed、停止与撤单（详细） |
-| 轮次 | 6 | error / aborted / interrupted / 多轮折叠 / 行情推送触发 / tick 与轮次同头 |
+| 轮次 | 7 | error / aborted / interrupted / 多轮折叠 / 行情推送触发 / 真实 cycle/start（无 turn 字段）/ tick 与轮次同头 |
 | 动作 | 4 | pending（无 result）/ risk denied / result unknown / action/rejected（未接纳） |
 | 订单 | 6 | intent / partial / canceled / rejected / unknown / adopted（对账补记） |
 | 成交 | 2 | external / reconciled |
