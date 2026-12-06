@@ -389,35 +389,6 @@ function addItemOf(entry: SymbolSearchEntry, groupId: string): SymbolSearchAddIt
   };
 }
 
-/**
- * 手动输入的行在目录里对一次,拿写入时要记下的名字与市场键。
- *
- * 手动输入只知道 venue + ticker;名字与市场轴来自目录(结构化查询,不从串猜)。
- * 目录没预热或查不到时返回 undefined:加入自选照常,只是首屏先显示代码。
- */
-async function catalogRowOf(
-  api: SymbolCatalogPort,
-  venue: string,
-  ticker: string,
-): Promise<SymbolCatalogRow | undefined> {
-  try {
-    const result = await api.catalogSearch(ticker, 8, 0, [venue]);
-    if (!result.ok) return undefined;
-    const wanted = ticker.trim().toUpperCase();
-    return result.rows.find((row) => row.venue === venue && row.ticker.trim().toUpperCase() === wanted);
-  } catch {
-    return undefined;
-  }
-}
-
-/** 目录行的显示名:目录名优先,描述不像交易对时用描述(与候选列表同一套判据)。 */
-function rowNameOf(row: SymbolCatalogRow): string {
-  const name = row.name?.trim() ?? '';
-  if (name !== '') return name;
-  const description = row.description?.trim() ?? '';
-  return description.includes('/') ? '' : description;
-}
-
 /** 目录候选的报价对齐键(与报价回包、自选集合同一份规则)。 */
 function quoteKeyOf(entry: { readonly venue: string; readonly ticker: string; readonly market?: string }): string {
   return instrumentRefKey(entry);
@@ -1036,6 +1007,27 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       return next;
     });
   }, [props.acceptEntry, rememberEntries]);
+
+  /**
+   * 手动输入的一行 → 已聚合的候选。
+   *
+   * 名字/市场键的归一只有 `rowsToEntries` 一条路径:搜索里已经见过的候选直接复用
+   * (不重复请求),没见过才按结构化 (venue, ticker) 查一次索引。
+   */
+  const manualEntryOf = useCallback(async (venue: string, ticker: string): Promise<SymbolSearchEntry | undefined> => {
+    const wanted = ticker.trim().toUpperCase();
+    const known = [...seenEntries.current.values()].find((entry) =>
+      entry.venue === venue && entry.ticker.trim().toUpperCase() === wanted);
+    if (known !== undefined) return known;
+    try {
+      const result = await props.api.catalogSearch(ticker, 8, 0, [venue]);
+      if (!result.ok) return undefined;
+      return rowsToEntries(result.rows).find((entry) =>
+        entry.venue === venue && entry.ticker.trim().toUpperCase() === wanted);
+    } catch {
+      return undefined;
+    }
+  }, [props.api, rowsToEntries]);
 
   /** 预热进度存两份:轮询要比较上一刻的 running,不能等下一次渲染。 */
   const applyWarming = useCallback((info: SymbolWarmInfo | undefined): void => {
@@ -1821,15 +1813,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setManualError(t('add.manualNoGroup'));
       return;
     }
-    const row = await catalogRowOf(props.api, parsed.venue, parsed.ticker);
-    const name = row === undefined ? '' : rowNameOf(row);
-    const ok = await onAdd([{
-      venue: parsed.venue,
-      ticker: parsed.ticker,
-      ...(row?.market === undefined ? {} : { market: row.market }),
-      ...(name === '' || name === parsed.ticker ? {} : { name }),
-      groupId: props.groupId,
-    }]);
+    // 目录里认识它就把聚合后的候选一起写进去(名字/市场键);不认识照常加入。
+    const entry = await manualEntryOf(parsed.venue, parsed.ticker);
+    const ok = await onAdd([entry === undefined
+      ? { venue: parsed.venue, ticker: parsed.ticker, groupId: props.groupId }
+      : addItemOf(entry, props.groupId)]);
     if (!ok) {
       setManualError(t('add.manualFailed'));
       return;
