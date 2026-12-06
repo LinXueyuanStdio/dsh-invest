@@ -1,6 +1,6 @@
 # 价格预警接入 mux + agent 订阅设计
 
-Status: accepted
+Status: implemented (2026-12-06)
 Date: 2026-12-06
 Related: [price-alert design](./2026-12-06-price-alert-design.md)、[mux 协议](../../architecture/05-data.md)
 

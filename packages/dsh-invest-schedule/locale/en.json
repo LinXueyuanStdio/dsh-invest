@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Scheduled tasks",
-    "description": "Invest-side scheduled tasks: event alerts on a shared subscription plane; requires dsh-invest; optional."
+    "description": "Invest-side scheduled tasks: event alerts and closed-bar price alerts; requires dsh-invest; optional."
   }
 }

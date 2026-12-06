@@ -48,8 +48,7 @@
 `ready / registerHandler / handlers / list / view / create / update / runNow`。四类宿主
 依赖全部动态注入，缺谁只少一个能力（`:275-350`）。
 
-**内置处理器只是事件桥**：`executor.tick` / `market.alert` / `review.judge` /
-`event.remind` 分别 emit `invest-schedule/tick|alert|review|remind`
+**内置处理器只是事件桥**：四个旧兼容处理器分别 emit `invest-schedule/tick|alert|review|remind`
 （`service.ts:191-196`、`:727-733`）。全仓库没有监听这四个事件的代码。
 
 ## 2 · 为什么现在列表里只有手动建的任务

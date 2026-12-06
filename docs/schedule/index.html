@@ -887,8 +887,7 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           <li>宿主将来给 ui-schedule 加行级 slot 或投影服务时，再单独做投影；本卡只让
             <code>delivery: 'host'</code> 去建真实宿主任务。</li>
           <li>处理器清单由宿主侧注册表决定；内置只剩 <code>event-alert</code>，其余由插件注册。
-            旧任务的 <code>executor.tick</code> / <code>market.alert</code> / <code>review.judge</code> /
-            <code>event.remind</code> 没有等价实现，完全迁移时在启动阶段连同 runs/hits 删除。</li>
+            旧任务的已退役处理器没有等价实现，启动时连同 runs/hits 一起清理。</li>
           <li>要不要支持一次性 <code>at</code>？当前只做 cron/rrule；事件提醒用 rrule <code>COUNT=1</code>
             表达，语义相同且不增加第三种时间类型。</li>
           <li>运行记录裁剪策略（每任务 50 条）是本地常量；若宿主提供统一的保留配置，再提升为配置项。</li>

@@ -211,7 +211,7 @@ git commit -m "refactor(schedule): let the core runtime drive plugin tasks"
 
 **Interfaces:**
 - `apply` 在 core `investSchedule` 到达时 `service.attachScheduler(scheduler)`；storage 先到时在 `openService` 里补。
-- 四个兼容处理器在 service 创建时注册（`executor.tick` / `market.alert` / `review.judge` / `event.remind`），执行体 emit 现有事件；标注废弃。
+- 四个旧兼容处理器在 service 创建时注册（已退役），执行体 emit 现有事件。
 - 5 分钟 sweep timer 在 `start()` 启动，`workspace-missing` 停用；`isWorkspaceAvailable` 只在有 workspace 时用（本计划先保持必填，P3 改可选）。
 
 - [ ] **Step 1: Write the failing test**

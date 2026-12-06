@@ -1,7 +1,8 @@
 # dsh-invest-schedule
 
-DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器；内置只剩
-**事件提醒（event-alert）**，下游功能包用同一份订阅接口接入，不新建对话、不各自造轮询。
+DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器；内置处理器只有
+**事件提醒（event-alert）**，另有**价格预警（price-alert）**这条独立长驻运行时。
+下游功能包用同一份订阅接口接入，不新建对话、不各自造轮询。
 
 ## 分层
 
@@ -108,9 +109,8 @@ export function apply(ctx: Ctx): void {
 }
 ```
 
-创建任务前服务会校验 handler 已注册。任务处理器内置只剩 `event-alert`（价格预警是独立运行时，见下）；旧任务的
-`executor.tick` / `market.alert` / `review.judge` / `event.remind` 没有等价实现，
-完全迁移时在启动阶段连同 runs/hits 一起删除。
+创建任务前服务会校验 handler 已注册。任务处理器内置只剩 `event-alert`（价格预警是独立运行时，见下）；
+已退役的旧处理器任务没有等价实现，启动时连同 runs/hits 一起清理。
 
 ## 事件提醒
 

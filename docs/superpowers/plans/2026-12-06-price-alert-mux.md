@@ -10,11 +10,13 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-06-price-alert-mux-design.md`
 
+**Status:** implemented (2026-12-06).
+
 ## Tasks
 
-1. **Core alert stream**：shared types + host pub/sub + provide/export；测试过滤/停止。
-2. **Mux alerts kind**：`KIND_IDS`、planner、KindInfo、registry；planner 测试。
-3. **Agent subscription test**：`MuxSessionSubscriptions` + fake broker，kind=alerts 投递/关闭。
-4. **Schedule publish**：service 增加 `alertStream`，hit/changed/status publish；fake stream 测试。
-5. **Client push**：`InvestAlertsApi`、mux port、`ctx.invest.alerts`、store.connect；测试 push→refresh。
-6. **E2E/docs**：价格预警故事 5s 内出现首帧；README/action 描述；`check:all` + e2e。
+- [x] **Core alert stream**：shared types + host pub/sub + provide/export；测试过滤/停止。
+- [x] **Mux alerts kind**：`KIND_IDS`、planner、KindInfo、registry；planner 测试。
+- [x] **Agent subscription test**：`MuxSessionSubscriptions` + fake broker，kind=alerts 投递/关闭。
+- [x] **Schedule publish**：service 增加 `alertStream`，hit/changed/status publish；fake stream 测试。
+- [x] **Client push**：`InvestAlertsApi`、mux port、`ctx.invest.alerts`、store.connect；测试 push→refresh。
+- [x] **E2E/docs**：价格预警故事 5s 内出现首帧；README/action 描述；`check:all` + e2e。

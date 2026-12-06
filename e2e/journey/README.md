@@ -16,7 +16,7 @@
 | `06-paper.spec.ts` | 策略行 → Executor Session → 选 paper 执行器/资金 → 开始 | 执行会话页出现 Stop、五个视图都在、状态是 running；没有 1970 这种坏日期 | `journey-paper.png` |
 | `07-review.spec.ts` | 从策略列表打开 paper 会话 → 交易详情 / 订单历史 / 成交历史 | 权益与「至少需要两个样本」的曲线说明；订单/成交空态都有下一步；不是空白表 | `journey-review-trade.png`、`journey-review-orders.png`、`journey-review-fills.png` |
 | `08-hot-list.spec.ts` | 首页「热榜」→ 快速连切到最远的类目再切回 | 只预取相邻类目时，快速切换的落点仍有行 / 可见加载标签 / 可重试失败说明之一；不是空卡，也没有「数据面未就绪」这种内部词 | `journey-ranking.png` |
-| `09-template-watch.spec.ts` **（fixme）** | 首跑 → 选 cn/watch → 模板卡「盯住一只票」→ 600519 日线 + MA → 我的 → 自动化任务 | 价格触发器「等待中」；`onboarding.json` 的 `templates` 记住已跑过的卡 | `journey-template-watch.png` |
+| `09-template-watch.spec.ts` | 首跑 → 选 cn/watch → 模板卡「盯住一只票」→ 发送 → 600519 日线 + MA → 我的 → 价格预警 | 图里是 600519 的 `D` 周期且至少一条指标；价格预警列表里有 600519、状态 active/starting；`onboarding.json` 的 `templates` 记住已跑过的卡（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-watch.png` |
 | `10-template-paper.spec.ts` | 首跑 → 选 crypto/paper-trade → 模板卡「先纸面盘跑一周」→ 发送 → paper 会话 | 会话运行中、交易页有权益；`sessions.sqlite` 里那条会话是 paper、绑着 agent 建的策略（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-paper.png` |
 | `11-template-chart.spec.ts` | 首跑 → 选 crypto/research → 模板卡「一句话出图」→ 发送 → BB + MACD + 画线 | `chart.json` 里有两条指标与一条画线（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-chart.png` |
 | `12-paper-trading.spec.ts` | 新建策略 → 策略行的「执行会话」→ 选 Binance 现货模拟盘、起始资金 10000、完全权限 → 启动 → 票据里按市价买入 0.001 BTC/USDT → 看持仓/权益/敞口 → 用持仓的「平仓」市价卖出 → 复盘订单与成交 → 停会话 | 买入后持仓是 0.001 BTC/USDT、权益仍是 10000 附近、敞口不是 0；卖出后持仓空态、敞口 0.00%、订单与成交各两条；会话库里的头是 paper、两笔 `fill/fill` 已落盘 | `us52-holding.png`、`us52-equity.png`、`us52-orders.png`、`us52-fills.png`、`us52-stopped.png` |
@@ -62,15 +62,11 @@ DSH_E2E_GREP='US-44' pnpm run e2e:run
 需要公网（Binance / 腾讯 / 新浪的行情），Viben 的 tab 走 `e2e/fixtures/mock-viben.mjs`。
 `07` 用 host 路由种一条 paper 执行会话（创建轨迹由 05/06 覆盖），不需要真实模型凭据。
 
-`10`/`11` 的模板卡只把 prompt 预填进输入框，发送之后的 agent 回合走脚本化模型：
-跑这两条（或整条套件）时带 `DSH_E2E_SCRIPTED_MODEL=1`，CI 的 journey 套件已带；
+`09`/`10`/`11` 的模板卡只把 prompt 预填进输入框，发送之后的 agent 回合走脚本化模型：
+跑这三条（或整条套件）时带 `DSH_E2E_SCRIPTED_MODEL=1`，CI 的 journey 套件已带；
 没有这个变量时它们自己 skip。
 
 ## 已知边界
-
-- `09` 还是 `fixme`：第三屏模板卡、`templates` 状态与预填都已落地，缺的是单标的
-  「跌穿现价 3%」价格触发器（schedule 的内置处理器只剩事件订阅）。触发器落地后去掉
-  `fixme`，它就是可跑的验收故事。
 
 - 「装包」本身由 `scripts/e2e.mjs` 的 `dsh plugin add` 完成；`01` 钉的是装完后的
   可观察结果（入口、七个页面、health），不是再点一遍安装。

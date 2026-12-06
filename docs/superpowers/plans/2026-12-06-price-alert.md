@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-06-price-alert-design.md`
 
+**Status:** implemented (2026-12-06).
+
 ## Global Constraints
 
 - 只用已收盘 K 线 close 穿线：`above = previous < level && current >= level`，`below = previous > level && current <= level`。
@@ -63,11 +65,11 @@
   - `subscribe: (subject, onEvent, root) => liveSourceFor(root).subscribe(...)`
 - `supports` checks `velaTimeframe`, venue in `venues()`, and `caps.stream?.timeframes` or `caps.history?.timeframes` includes tf.
 
-- [ ] Step 1: Write failing tests for: timeframe translation (`1m`→`'1'`, `60m`→`'60'`), unsupported timeframe, unknown venue, read maps `feed.bars`, subscribe forwards `closed/transport` and stop.
-- [ ] Step 2: Run `pnpm --filter dsh-invest exec vitest run tests/host/market-watch.spec.ts`; expect fail.
-- [ ] Step 3: Implement types + factory; provide in `apply` after `liveSourceFor`; export types from `src/index.ts`.
-- [ ] Step 4: Run test + `pnpm --filter dsh-invest run typecheck`; expect pass.
-- [ ] Step 5: Commit.
+- [x] Step 1: Write failing tests for: timeframe translation (`1m`→`'1'`, `60m`→`'60'`), unsupported timeframe, unknown venue, read maps `feed.bars`, subscribe forwards `closed/transport` and stop.
+- [x] Step 2: Run `pnpm --filter dsh-invest exec vitest run tests/host/market-watch.spec.ts`; expect fail.
+- [x] Step 3: Implement types + factory; provide in `apply` after `liveSourceFor`; export types from `src/index.ts`.
+- [x] Step 4: Run test + `pnpm --filter dsh-invest run typecheck`; expect pass.
+- [x] Step 5: Commit.
 
 ### Task 2: Shared price-alert schema + domain tables
 
@@ -85,11 +87,11 @@
 - `PriceAlertRecord`, `PriceHit`, `PriceAlertStatusView`, `PriceAlertView` types.
 - `scheduleDomain.tables` adds `alerts`, `price_hits`; version stays 1.
 
-- [ ] Step 1: Failing test for schema reject/accept and domain table names.
-- [ ] Step 2: Run test; fail.
-- [ ] Step 3: Implement schema and tables.
-- [ ] Step 4: Run test + typecheck.
-- [ ] Step 5: Commit.
+- [x] Step 1: Failing test for schema reject/accept and domain table names.
+- [x] Step 2: Run test; fail.
+- [x] Step 3: Implement schema and tables.
+- [x] Step 4: Run test + typecheck.
+- [x] Step 5: Commit.
 
 ### Task 3: Shared host delivery
 
@@ -103,11 +105,11 @@
 - `deps = { hostSchedule: () => HostScheduleLike; hostPage: () => boolean; now: () => number }`.
 - Behavior identical to current `EventWatchRuntime.deliver` host branch.
 
-- [ ] Step 1: Failing tests: host task created with target/session and at; hostPage false and no schedule → failed.
-- [ ] Step 2: Run test; fail.
-- [ ] Step 3: Implement; refactor event runtime to call it.
-- [ ] Step 4: Run event tests + new test.
-- [ ] Step 5: Commit.
+- [x] Step 1: Failing tests: host task created with target/session and at; hostPage false and no schedule → failed.
+- [x] Step 2: Run test; fail.
+- [x] Step 3: Implement; refactor event runtime to call it.
+- [x] Step 4: Run event tests + new test.
+- [x] Step 5: Commit.
 
 ### Task 4: `PriceAlertService`
 
@@ -125,17 +127,17 @@
 - `view` adds `hits`.
 - Runtime state map as in spec §5.2/6.
 
-- [ ] Step 1: Failing tests:
+- [x] Step 1: Failing tests:
   - `read` seed 99 then subscription emits 101 closed above 100 → 1 hit, delivery inbox;
   - first history batch frame `time <= seed` ignored;
   - timer fires last bar close without next bar;
   - no seed → error + retry, no subscribe;
   - pause/resume; edit paused stays paused; delete removes hits;
   - host delivery via fake ctx.schedule; hostPage false rejected at create.
-- [ ] Step 2: Run; fail.
-- [ ] Step 3: Implement service with timers/maps; reuse `deliverHostAlert`.
-- [ ] Step 4: Run tests.
-- [ ] Step 5: Commit.
+- [x] Step 2: Run; fail.
+- [x] Step 3: Implement service with timers/maps; reuse `deliverHostAlert`.
+- [x] Step 4: Run tests.
+- [x] Step 5: Commit.
 
 ### Task 5: Wire service, routes, actions
 
@@ -151,11 +153,11 @@
 - `openService` constructs `PriceAlertService` with same domain; `ctx.inject(['investMarketWatch'])` rearm.
 - `ctx.inject(['schedule'])` host delivery.
 
-- [ ] Step 1: Failing route/action tests (CRUD, CAS, filter, bad args).
-- [ ] Step 2: Run; fail.
-- [ ] Step 3: Implement routes/actions/wiring.
-- [ ] Step 4: Run schedule tests + typecheck.
-- [ ] Step 5: Commit.
+- [x] Step 1: Failing route/action tests (CRUD, CAS, filter, bad args).
+- [x] Step 2: Run; fail.
+- [x] Step 3: Implement routes/actions/wiring.
+- [x] Step 4: Run schedule tests + typecheck.
+- [x] Step 5: Commit.
 
 ### Task 6: Client API/store/pages
 
@@ -176,11 +178,11 @@
 - New me entry: title「价格预警」/`Price alerts`, order 26, target page kind list.
 - List rows status + actions; editor fields; detail hits.
 
-- [ ] Step 1: Failing client tests for list status/filters, editor validation/save, detail hits.
-- [ ] Step 2: Run; fail.
-- [ ] Step 3: Implement API/store/pages/entry/i18n/styles.
-- [ ] Step 4: Run client tests + build.
-- [ ] Step 5: Commit.
+- [x] Step 1: Failing client tests for list status/filters, editor validation/save, detail hits.
+- [x] Step 2: Run; fail.
+- [x] Step 3: Implement API/store/pages/entry/i18n/styles.
+- [x] Step 4: Run client tests + build.
+- [x] Step 5: Commit.
 
 ### Task 7: Docs + e2e
 
@@ -191,11 +193,11 @@
 - Create: `e2e/packages/schedule/05-price-alert.spec.ts`
 - Create: `packages/dsh-invest-schedule/src/host/price-alerts/e2e.ts` (env-gated fake watch; only `DSH_E2E_PRICE_ALERT=1`)
 
-- [ ] Step 1: Add e2e fake `investMarketWatch` with `read/supports/subscribe`; set env in `scripts/e2e.mjs`.
-- [ ] Step 2: Write e2e story: open price alerts, create above 100, wait for 101, list/detail status + hit + host delivery, screenshots.
-- [ ] Step 3: Run `DSH_E2E_PATH=e2e/packages/schedule node scripts/e2e.mjs`; 5 tests pass.
-- [ ] Step 4: Update docs sections.
-- [ ] Step 5: Run `pnpm --filter dsh-invest-schedule run check:all` + core typecheck/tests; commit.
+- [x] Step 1: Add e2e fake `investMarketWatch` with `read/supports/subscribe`; set env in `scripts/e2e.mjs`.
+- [x] Step 2: Write e2e story: open price alerts, create above 100, wait for 101, list/detail status + hit + host delivery, screenshots.
+- [x] Step 3: Run the price-alert story `e2e/packages/schedule/05-price-alert.spec.ts` (with 02 dark/phone) and the watch template `e2e/journey/09-template-watch.spec.ts`; pass.
+- [x] Step 4: Update docs sections.
+- [x] Step 5: Run `pnpm --filter dsh-invest-schedule run check:all` + core typecheck/tests; commit.
 
 ## Self-Review
 

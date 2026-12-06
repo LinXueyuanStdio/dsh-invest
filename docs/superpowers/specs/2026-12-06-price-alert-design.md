@@ -1,13 +1,13 @@
 # 价格预警（price-alert）设计
 
-Status: draft-for-approval
+Status: implemented (2026-12-06)
 Date: 2026-12-06
 Owners: dsh-invest schedule
 Related: [schedule 设计](../../schedule/index.html)、[05 数据面](../../architecture/05-data.md)、`market.watch price-cross`（`packages/dsh-invest/src/host/trading/executor-session-triggers.ts`）
 
 ## 1. 为什么做
 
-上一张卡把 `market.alert` 推迟了：行情预警要走订阅，而当时核心没有给插件一条
+上一张卡把行情预警推迟了：行情预警要走订阅，而当时核心没有给插件一条
 行情订阅面。事件提醒已经把「订阅 spec → 命中 → hits → 投递」这条链跑通；价格预警
 应该复用它的投递、hits 展示和「我的」入口模式，但**不要**把价格判定塞进
 `event-alert` 的 keywords/prompt/cursor 语义。

@@ -104,6 +104,7 @@ function lastToolResult(messages) {
 /** 从历史里找模板卡的痕迹：模板卡的 prompt 是用户原话，直接认标题即可。 */
 function templateOf(messages) {
   const text = JSON.stringify(messages ?? '');
+  if (text.includes('盯住一只票') || text.includes('Watch one name')) return 'watch';
   if (text.includes('先纸面盘跑一周') || text.includes('Paper-trade for a week')) return 'paper';
   if (text.includes('BB + MACD + 我画的线') || text.includes('BB + MACD + a line I drew')) return 'chart';
   return undefined;
@@ -121,6 +122,35 @@ function lastBar(messages) {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 模板一：盯住一只票。顺序固定：开面板 → 600519 日线 → MA → 读 bar → 建 3% 价格预警。
+ *
+ * 报警周期用 60 分钟：价格预警只支持 1m–60m，日线图与预警周期刻意分开。
+ */
+function watchTemplateCall(messages) {
+  const count = issuedCalls(messages).length;
+  const ma = '//@version=6\nindicator("MA 20")\nplot(ta.sma(close, 20), "MA20", color.orange)';
+  if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'chart' } };
+  if (count === 1) return { action: 'chart.set_symbol', args: { symbol: 'tencent:600519' } };
+  if (count === 2) return { action: 'chart.set_timeframe', args: { timeframe: 'D' } };
+  if (count === 3) return { action: 'chart.apply_script', args: { source: ma, title: 'MA 20' } };
+  if (count === 4) return { action: 'chart.bars', args: { limit: 2 } };
+  if (count === 5) {
+    const bar = lastBar(messages);
+    const close = bar?.close ?? 1400;
+    const level = Math.round(close * 0.97 * 100) / 100;
+    return {
+      action: 'me.schedule.alert.create',
+      args: {
+        title: '600519 跌破 3%',
+        rule: { venue: 'tencent', ticker: '600519', timeframe: '60m', direction: 'below', level },
+        delivery: 'inbox',
+      },
+    };
+  }
+  return undefined;
 }
 
 /** 模板二：paper 会话。顺序固定：开面板 → 建策略 → 起 paper 执行会话。 */
@@ -202,6 +232,7 @@ function chartTemplateCall(messages) {
 function callFor(messages) {
   // 模板卡的故事走各自固定的回合，不参与下面的账户/策略/下单脚本。
   const template = templateOf(messages);
+  if (template === 'watch') return watchTemplateCall(messages);
   if (template === 'paper') return paperTemplateCall(messages);
   if (template === 'chart') return chartTemplateCall(messages);
   const calls = issuedCalls(messages);
@@ -279,13 +310,22 @@ function sse(event) {
   return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
+/** 收尾文本：模板卡各说各的产出，非模板故事仍用 paper 那条。 */
+function finalTextOf(messages) {
+  const template = templateOf(messages);
+  if (template === 'watch') return '已把 600519 的日线画出来，加了一条 MA，并建好一条跌破 3% 的价格预警。';
+  if (template === 'chart') return '已在图上加好 BB、MACD 和一条画线。';
+  return '已按要求建好 paper 账户、策略与 Executor Session，并成交 0.001 BTC/USDT。';
+}
+
 /**
  * 把「下一步」写成 Messages 流。
  * @param {{action: string, args: Record<string, unknown>} | undefined} call - 工具调用或总结。
  * @param {{toolUseId: string}} ids - 本次调用要用的 id。
+ * @param {string} finalText - 收尾文本（模板卡各说各的产出）。
  * @returns {string} 完整的 SSE 响应体。
  */
-function streamFor(call, ids) {
+function streamFor(call, ids, finalText) {
   const start = {
     type: 'message_start',
     message: { id: `msg_${ids.toolUseId}`, model: 'deepseek-flash', usage: { input_tokens: 1, output_tokens: 0 } },
@@ -298,7 +338,7 @@ function streamFor(call, ids) {
     return [
       start,
       { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '已按要求建好 paper 账户、策略与 Executor Session，并成交 0.001 BTC/USDT。' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: finalText } },
       { type: 'content_block_stop', index: 0 },
       ...finish,
     ].map(sse).join('');
@@ -348,7 +388,7 @@ export async function startScriptedModel(options = {}) {
         'cache-control': 'no-cache',
         connection: 'keep-alive',
       });
-      response.end(streamFor(call, { toolUseId: `call_${String(calls.length + 1)}` }));
+      response.end(streamFor(call, { toolUseId: `call_${String(calls.length + 1)}` }, finalTextOf(body.messages)));
     });
   });
   await new Promise((resolve, reject) => {

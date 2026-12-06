@@ -227,7 +227,7 @@ export interface ScheduleSettledInput {
   - `pause/resume/runNow` 走 core 的 `pause/resume/runNow`；`define` 的 `pause/resume` 负责写任务记录。
   - 任务增删改时 `define` / 撤销 / `touch()`。
 - `registerHandler(id, fn, { title })`：功能包注册任务处理器；创建任务时校验 handler 已注册。`ScheduleHandlerInput` 增加 `sessionId?: string`，与任务记录一致。
-- 插件自注册四个兼容处理器（`executor.tick` / `market.alert` / `review.judge` / `event.remind`），执行体仍是 emit 现有事件。它们没有监听者，标注废弃；功能包注册真实处理器后覆盖同名。
+- 插件自注册四个旧兼容处理器（已退役），执行体仍是 emit 现有事件。它们没有监听者；功能包注册真实处理器后覆盖同名。
 - 插件保留一个**低频 storage 维护 timer**（默认 5 分钟）做工作区 sweep；它不是任务调度 timer，任务时间完全交给 core。
 - `list()` 仍读 domain；页面任务列表不依赖 core 的视图。
 - 页面内置分节读 `ctx.investSchedule.list()`，过滤 `origin !== 'task'`；详情走 `ctx.investSchedule.detail(id)`，`/declared` 与 `/declared/:id` 保留。

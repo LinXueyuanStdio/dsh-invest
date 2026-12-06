@@ -13,12 +13,22 @@ function bar(time: number, close: number): InvestMarketWatchBar {
   return { time, open: close, high: close, low: close, close };
 }
 
+/** 让播种 bar 与订阅周期对齐：60m 预警也能拿到两根已收盘。 */
+function timeframeMs(timeframe: InvestMarketWatchSubject['timeframe']): number {
+  if (timeframe === '60m') return 60 * 60_000;
+  if (timeframe === '30m') return 30 * 60_000;
+  if (timeframe === '15m') return 15 * 60_000;
+  if (timeframe === '5m') return 5 * 60_000;
+  return 60_000;
+}
+
 /** 造一个 e2e 假行情面。 */
 export function createE2eMarketWatch(): InvestMarketWatch {
   return {
-    async read() {
+    async read(subject) {
       const now = Date.now();
-      return { bars: [bar(now - 120_000, 98), bar(now - 60_000, 99)], asOf: now };
+      const step = timeframeMs(subject.timeframe);
+      return { bars: [bar(now - 3 * step, 98), bar(now - 2 * step, 99)], asOf: now };
     },
     supports(_subject: InvestMarketWatchSubject) {
       return { ok: true };

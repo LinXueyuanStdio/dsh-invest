@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.0
+
+- Event reminders are the only built-in schedule handler; the retired emit-only handlers
+  are cleaned up with their runs/hits on startup.
+- `ctx.investEventWatch` / `ctx.investEventSources`: subscribe by structured subjects and
+  query, register event sources, persist the cursor and the 200 most recent occurrence keys.
+  Built-in sources: instrument filings/news, CNINFO full-text search, Eastmoney forecasts and
+  the financial calendar. Keyword prefilter plus optional LLM judgement; `inbox` hits and
+  `host` one-shot tasks share one delivery module.
+- "Me → Scheduled tasks": clock-first board, detail page with live countdown and run history,
+  editor for event reminders with the core symbol picker and source selection.
+- Price alerts as a separate long-running runtime: closed-bar close crossing, `alerts` +
+  `price_hits` tables, transactional arm/seed, bar-close timer for the last bar of a session,
+  retry with backoff, and in-memory runtime status.
+- Core `ctx.investMarketWatch` (read / supports / subscribe over 1m–60m), `ctx.investAlertStream`,
+  mux `alerts` kind, browser `ctx.invest.alerts`, and `hit` / `changed` / `status` events.
+  Agent subscriptions reuse the executor session `subscribe` action.
+- "Me → Price alerts": list with status and recent close, editor, detail with recent hits,
+  pause/resume/edit/delete, plus `me.schedule.alert.*` actions and `/dsh-invest-schedule/alerts`.
+- Global alert outbox: price-alert hits show a right-bottom toast on any page, with push refresh
+  and 10-second polling as the fallback.
+- E2E: deterministic price-alert market watch (`DSH_E2E_PRICE_ALERT=1`) and the schedule story.
+
 ## 0.1.0
 
 - Host storage domain `dsh_invest_schedule` with `tasks` and `runs` tables.
