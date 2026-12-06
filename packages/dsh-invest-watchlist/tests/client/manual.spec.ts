@@ -25,6 +25,23 @@ describe('parseManualInstrument', () => {
     expect(parseManualInstrument('coinbase:eth-usd', SOURCES)).toMatchObject({ ok: true, venue: 'coinbase', ticker: 'ETH-USD' });
   });
 
+  it('带点的 venue id 按核心规则接受', () => {
+    const venues = [{ id: 'ccxt.okx' }, { id: 'eastmoney.sh.stock' }];
+    expect(parseManualInstrument('ccxt.okx:BTC/USDT', venues))
+      .toMatchObject({ ok: true, venue: 'ccxt.okx', ticker: 'BTC/USDT' });
+    expect(parseManualInstrument('eastmoney.sh.stock:600519', venues))
+      .toMatchObject({ ok: true, venue: 'eastmoney.sh.stock', ticker: '600519' });
+  });
+
+  it('源声明过市场键时,第二段按市场轴剥掉', () => {
+    const venues = [{ id: 'binance', venue: { markets: ['spot', 'linear-usdt'] } }];
+    expect(parseManualInstrument('binance:linear-usdt:BTCUSDT', venues))
+      .toMatchObject({ ok: true, venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
+    // 不在声明表里的段属于 ticker 自己(ccxt 的结算币)。
+    expect(parseManualInstrument('binance:BTC/USDT:USDT', venues))
+      .toMatchObject({ ok: true, venue: 'binance', ticker: 'BTC/USDT:USDT' });
+  });
+
   it('别名解析到源的规范 id', () => {
     expect(parseManualInstrument('SSE:600519', SOURCES)).toMatchObject({ ok: true, venue: 'tencent', ticker: '600519' });
     expect(parseManualInstrument('BSE:430047', SOURCES)).toMatchObject({ ok: true, venue: 'tencent', ticker: '430047' });

@@ -33,7 +33,11 @@ export interface InvestSourceInfo {
   readonly marketType?: string;
   readonly order?: number;
   readonly aliases?: readonly string[];
-  readonly venue?: { readonly capabilities: { readonly enumerate: boolean } };
+  readonly venue?: {
+    readonly capabilities: { readonly enumerate: boolean };
+    /** manifest 声明的规范市场键；手动输入靠它剥市场段。 */
+    readonly markets?: readonly string[];
+  };
 }
 
 /** 一次读取的结果。 */
@@ -123,6 +127,9 @@ export function projectSourceInfo(value: unknown): InvestSourceInfo | undefined 
   const capabilities = typeof venue?.['capabilities'] === 'object' && venue['capabilities'] !== null
     ? venue['capabilities'] as Record<string, unknown>
     : undefined;
+  const markets = Array.isArray(venue?.['markets'])
+    ? venue['markets'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+    : [];
   return {
     id,
     label: { zh, en },
@@ -130,7 +137,12 @@ export function projectSourceInfo(value: unknown): InvestSourceInfo | undefined 
     ...(typeof row['marketType'] === 'string' ? { marketType: row['marketType'] } : {}),
     ...(typeof row['order'] === 'number' && Number.isFinite(row['order']) ? { order: row['order'] } : {}),
     ...(aliases.length === 0 ? {} : { aliases }),
-    ...(venue === undefined ? {} : { venue: { capabilities: { enumerate: capabilities?.['enumerate'] === true } } }),
+    ...(venue === undefined ? {} : {
+      venue: {
+        capabilities: { enumerate: capabilities?.['enumerate'] === true },
+        ...(markets.length === 0 ? {} : { markets }),
+      },
+    }),
   };
 }
 

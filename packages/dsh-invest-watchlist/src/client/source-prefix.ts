@@ -25,6 +25,8 @@ export interface SourceVenue {
   readonly id: string;
   /** 旧 provider 段或交易所前缀；与 `id` 一起参与前缀匹配。 */
   readonly aliases?: readonly string[];
+  /** 宿主 venue 的 manifest 投影；手动输入靠 `markets` 剥市场段。 */
+  readonly venue?: { readonly markets?: readonly string[] };
 }
 
 /** `/sources` 折成两张查找表；构造一次，逐行解析复用。 */

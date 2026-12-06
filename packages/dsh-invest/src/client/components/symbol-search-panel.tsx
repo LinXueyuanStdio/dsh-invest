@@ -174,7 +174,11 @@ export interface SymbolSourceInfo {
   readonly marketType?: string;
   readonly order?: number;
   readonly aliases?: readonly string[];
-  readonly venue?: { readonly capabilities?: { readonly enumerate: boolean } };
+  readonly venue?: {
+    readonly capabilities?: { readonly enumerate: boolean };
+    /** manifest 声明的规范市场键；手动输入靠它剥市场段。 */
+    readonly markets?: readonly string[];
+  };
 }
 
 /** 目录索引里的一行。 */
@@ -266,6 +270,8 @@ export type SymbolManualParse =
     /** 解析出的规范源与源侧 ticker;手动输入也结构化落文档。 */
     readonly venue: string;
     readonly ticker: string;
+    /** 源声明过的市场键;输入里带了才在这里出现。 */
+    readonly market?: string;
   }
   | { readonly ok: false; readonly reason: 'sources-unavailable' }
   | { readonly ok: false; readonly reason: 'bad-format' }
@@ -1014,16 +1020,17 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 名字/市场键的归一只有 `rowsToEntries` 一条路径:搜索里已经见过的候选直接复用
    * (不重复请求),没见过才按结构化 (venue, ticker) 查一次索引。
    */
-  const manualEntryOf = useCallback(async (venue: string, ticker: string): Promise<SymbolSearchEntry | undefined> => {
+  const manualEntryOf = useCallback(async (venue: string, ticker: string, market?: string): Promise<SymbolSearchEntry | undefined> => {
     const wanted = ticker.trim().toUpperCase();
-    const known = [...seenEntries.current.values()].find((entry) =>
-      entry.venue === venue && entry.ticker.trim().toUpperCase() === wanted);
+    const matches = (entry: SymbolSearchEntry): boolean => entry.venue === venue
+      && entry.ticker.trim().toUpperCase() === wanted
+      && (market === undefined || (entry.market ?? '') === market);
+    const known = [...seenEntries.current.values()].find(matches);
     if (known !== undefined) return known;
     try {
       const result = await props.api.catalogSearch(ticker, 8, 0, [venue]);
       if (!result.ok) return undefined;
-      return rowsToEntries(result.rows).find((entry) =>
-        entry.venue === venue && entry.ticker.trim().toUpperCase() === wanted);
+      return rowsToEntries(result.rows).find(matches);
     } catch {
       return undefined;
     }
@@ -1814,9 +1821,14 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       return;
     }
     // 目录里认识它就把聚合后的候选一起写进去(名字/市场键);不认识照常加入。
-    const entry = await manualEntryOf(parsed.venue, parsed.ticker);
+    const entry = await manualEntryOf(parsed.venue, parsed.ticker, parsed.market);
     const ok = await onAdd([entry === undefined
-      ? { venue: parsed.venue, ticker: parsed.ticker, groupId: props.groupId }
+      ? {
+        venue: parsed.venue,
+        ticker: parsed.ticker,
+        ...(parsed.market === undefined ? {} : { market: parsed.market }),
+        groupId: props.groupId,
+      }
       : addItemOf(entry, props.groupId)]);
     if (!ok) {
       setManualError(t('add.manualFailed'));

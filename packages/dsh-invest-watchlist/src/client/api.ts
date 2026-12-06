@@ -46,6 +46,7 @@ export interface WatchlistSourceInfo {
    */
   readonly venue?: {
     readonly capabilities?: { readonly enumerate: boolean };
+    readonly markets?: readonly string[];
   };
 }
 
