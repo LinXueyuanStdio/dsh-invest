@@ -389,6 +389,35 @@ function addItemOf(entry: SymbolSearchEntry, groupId: string): SymbolSearchAddIt
   };
 }
 
+/**
+ * 手动输入的行在目录里对一次,拿写入时要记下的名字与市场键。
+ *
+ * 手动输入只知道 venue + ticker;名字与市场轴来自目录(结构化查询,不从串猜)。
+ * 目录没预热或查不到时返回 undefined:加入自选照常,只是首屏先显示代码。
+ */
+async function catalogRowOf(
+  api: SymbolCatalogPort,
+  venue: string,
+  ticker: string,
+): Promise<SymbolCatalogRow | undefined> {
+  try {
+    const result = await api.catalogSearch(ticker, 8, 0, [venue]);
+    if (!result.ok) return undefined;
+    const wanted = ticker.trim().toUpperCase();
+    return result.rows.find((row) => row.venue === venue && row.ticker.trim().toUpperCase() === wanted);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 目录行的显示名:目录名优先,描述不像交易对时用描述(与候选列表同一套判据)。 */
+function rowNameOf(row: SymbolCatalogRow): string {
+  const name = row.name?.trim() ?? '';
+  if (name !== '') return name;
+  const description = row.description?.trim() ?? '';
+  return description.includes('/') ? '' : description;
+}
+
 /** 目录候选的报价对齐键(与报价回包、自选集合同一份规则)。 */
 function quoteKeyOf(entry: { readonly venue: string; readonly ticker: string; readonly market?: string }): string {
   return instrumentRefKey(entry);
@@ -1792,9 +1821,13 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setManualError(t('add.manualNoGroup'));
       return;
     }
+    const row = await catalogRowOf(props.api, parsed.venue, parsed.ticker);
+    const name = row === undefined ? '' : rowNameOf(row);
     const ok = await onAdd([{
       venue: parsed.venue,
       ticker: parsed.ticker,
+      ...(row?.market === undefined ? {} : { market: row.market }),
+      ...(name === '' || name === parsed.ticker ? {} : { name }),
       groupId: props.groupId,
     }]);
     if (!ok) {
