@@ -143,6 +143,14 @@ describe('sources-store', () => {
     expect(projectSourceInfo({ id: '' })).toBeUndefined();
     expect(projectSourceInfo({ id: 'x', label: { zh: '', en: '' } })?.label).toEqual({ zh: 'x', en: 'x' });
   });
+
+  it('venue 的市场声明随清单一起留给手动输入', () => {
+    const info = projectSourceInfo({
+      id: 'binance',
+      venue: { capabilities: { enumerate: true }, markets: ['spot', 'linear-usdt'] },
+    });
+    expect(info?.venue?.markets).toEqual(['spot', 'linear-usdt']);
+  });
 });
 
 describe('loadSourceInfo（单条）', () => {

@@ -11,13 +11,11 @@
  * @module dsh-invest-watchlist/client/manual
  */
 
+import { parseInstrument, splitTickerMarket } from 'dsh-invest/identity';
 import { indexVenues, resolveVenue, type SourceVenue } from './source-prefix.ts';
 
-/** venue 段的形状；与核心 `CUSTOM_ID` 同一套规则(这里不 import 核心的运行期代码)。 */
-const VENUE = /^[a-z][a-z0-9_-]{0,23}$/;
-
-/** ticker 的合法字符:与 TradingView 导入保持一致,排除空格与第二个冒号。 */
-const TICKER = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+/** ticker 的合法字符:与 TradingView 导入一致,排除空格。 */
+const TICKER = /^[A-Za-z0-9][A-Za-z0-9._/:-]*$/;
 
 /** 手动输入的解析结论。 */
 export type ManualParse =
@@ -27,6 +25,8 @@ export type ManualParse =
     readonly venue: string;
     /** 源侧 ticker(大写)。 */
     readonly ticker: string;
+    /** 源声明过的市场键;输入里带了才出现。 */
+    readonly market?: string;
   }
   /** 拿不到 `/sources`，无法确认交易所。 */
   | { readonly ok: false; readonly reason: 'sources-unavailable' }
@@ -48,16 +48,20 @@ export function parseManualInstrument(raw: string, venues?: readonly SourceVenue
   if (text === '') return { ok: false, reason: 'bad-format' };
   if (venues === undefined) return { ok: false, reason: 'sources-unavailable' };
 
-  const colon = text.indexOf(':');
-  if (colon < 0) return { ok: false, reason: 'bad-format' };
+  const parsed = parseInstrument(text);
+  if (parsed === undefined) return { ok: false, reason: 'bad-format' };
+  const resolved = resolveVenue(indexVenues(venues), parsed.venue, parsed.symbol);
+  if (resolved === undefined) return { ok: false, reason: 'unknown-venue', venue: parsed.venue };
 
-  const venue = text.slice(0, colon).trim().toLowerCase();
-  const ticker = text.slice(colon + 1).trim().toUpperCase();
-  // 第二个冒号会让 `venue:ticker` 的身份再次分叉,直接拒绝。
-  if (ticker.includes(':')) return { ok: false, reason: 'bad-format' };
-  if (!VENUE.test(venue) || !TICKER.test(ticker)) return { ok: false, reason: 'bad-format' };
-
-  const resolved = resolveVenue(indexVenues(venues), venue, ticker);
-  if (resolved === undefined) return { ok: false, reason: 'unknown-venue', venue };
-  return { ok: true, venue: resolved, ticker };
+  const declared = venues.find((one) => one.id === resolved)?.venue?.markets;
+  const split = declared === undefined || declared.length === 0
+    ? { ticker: parsed.symbol }
+    : splitTickerMarket(parsed.symbol, declared);
+  // 场所没有市场表时，第二个冒号就是身份分隔符，不能当 ticker 收下。
+  if (split.ticker.includes(':') && (declared === undefined || declared.length === 0)) {
+    return { ok: false, reason: 'bad-format' };
+  }
+  const ticker = split.ticker.trim().toUpperCase();
+  if (!TICKER.test(ticker)) return { ok: false, reason: 'bad-format' };
+  return { ok: true, venue: resolved, ticker, ...(split.market === undefined ? {} : { market: split.market }) };
 }
