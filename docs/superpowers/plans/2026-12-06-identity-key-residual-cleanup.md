@@ -352,7 +352,7 @@ git commit -m "fix(trading): 下单 instrumentId 带市场"
 
 ### Task 8: 客户端 target 去掉冗余 instrumentId
 
-**Status:** 暂缓。这里的 `instrumentId` 只作页面键与展示名，不参与身份判定；删它是 UI 契约变更，留到界面统一收口时做。
+**Status:** 市场页的 `OpenInstrumentTarget` 已删掉 `instrumentId`；首页 `HomeOpenTarget` 与核心 `InstrumentOpenTarget` 的同类改动在共享工作区的在途迁移里，未重复修改。
 
 **Files:**
 - Modify: `packages/dsh-invest-home/src/client/instrument-link.ts`
