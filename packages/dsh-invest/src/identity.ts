@@ -23,7 +23,8 @@ export {
   parseInstrument,
   parseInstrumentRef,
   splitTickerMarket,
-  symbolOfInstrument,
+  instrumentIdOf,
+  velaSymbolOf,
   venueId,
 } from './shared/invest/identity.ts';
 export type {

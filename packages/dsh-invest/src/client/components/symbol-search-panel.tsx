@@ -11,6 +11,7 @@
  * @module dsh-invest-watchlist/client/components/add-symbol-dialog
  */
 
+import { markOfInstrument } from '../../shared/invest/mark.ts';
 import {
   useCallback,
   useEffect,
@@ -285,6 +286,8 @@ export interface SymbolSearchEntry {
   readonly type?: string;
   readonly sourceAssetClass?: string;
   readonly sourceMarketType?: string;
+  /** 目录边界算出的市场区域；图标只读它，不在下游重新猜。 */
+  readonly region?: string;
   readonly ticker: string;
   readonly base: string;
   readonly quote: string;
@@ -458,34 +461,15 @@ export interface CategoryMark {
  * 直接拿它拼标记会得到「ST」（那是 A 股的特别处理标识，不是地区）。
  */
 export function categoryMarkOf(entry: SymbolSearchEntry, source?: SymbolSourceInfo): CategoryMark {
-  const asset = (entry.sourceAssetClass ?? entry.type ?? '').toLowerCase();
-  const market = (entry.market ?? '').toLowerCase();
-  if (asset === 'etf' || asset === 'fund') return { key: 'etf', label: 'ETF' };
-  if (asset === 'crypto' || market === 'crypto') return { key: 'crypto', label: 'C' };
-  if (asset === 'future' || asset === 'futures' || asset === 'option') return { key: 'future', label: 'F' };
-  if (asset === 'fx' || asset === 'forex') return { key: 'fx', label: 'FX' };
-  if (asset === 'prediction') return { key: 'prediction', label: 'P' };
-  if (asset === 'index') return { key: 'index', label: 'I' };
-  if (asset === 'bond' || asset === 'convertible') return { key: 'bond', label: 'B' };
-  const region = regionOfEntry(entry, source);
-  if (region === 'cn') return { key: 'a-share', label: 'A' };
-  if (region === 'hk') return { key: 'hk', label: 'HK' };
-  if (region === 'us') return { key: 'us', label: 'US' };
-  if (region === 'hkUs') return { key: 'hk-us', label: 'HK/US' };
-  if (region === 'jp') return { key: 'jp', label: 'JP' };
-  if (region === 'kr') return { key: 'kr', label: 'KR' };
-  if (region === 'tw') return { key: 'tw', label: 'TW' };
-  if (region === 'in') return { key: 'in', label: 'IN' };
-  if (region === 'sg') return { key: 'sg', label: 'SG' };
-  if (region === 'etf' || region === 'fund') return { key: 'etf', label: 'ETF' };
-  if (region === 'crypto') return { key: 'crypto', label: 'C' };
-  if (region === 'futures') return { key: 'future', label: 'F' };
-  if (region === 'fx') return { key: 'fx', label: 'FX' };
-  if (region === 'prediction') return { key: 'prediction', label: 'P' };
-  if (region === 'index') return { key: 'index', label: 'I' };
-  if (region === 'bond') return { key: 'bond', label: 'B' };
-  if (asset === 'equity' || asset === 'stock') return { key: 'equity', label: 'STK' };
-  return { key: 'other', label: '?' };
+  const region = entry.region ?? regionOfEntry(entry, source);
+  const mark = markOfInstrument({
+    venue: entry.venue,
+    ...(entry.market === undefined ? {} : { market: entry.market }),
+    ...(entry.type === undefined ? {} : { type: entry.type }),
+    ...(entry.sourceAssetClass === undefined ? {} : { assetClass: entry.sourceAssetClass }),
+    region,
+  });
+  return { key: mark.key, label: mark.label };
 }
 
 /** 标记字号:两三个字母要缩一档,否则圆形里放不下。 */
@@ -715,7 +699,7 @@ function entryOf(
   const name = row.name?.trim();
   const rowAssetClass = row.assetClass?.trim();
   const assetClass = rowAssetClass !== undefined && rowAssetClass !== '' ? rowAssetClass : source.assetClass;
-  return {
+  const entry: SymbolSearchEntry = {
     instrumentId: `${source.id}:${row.ticker}`,
     venue: source.id,
     provider: source.id,
@@ -736,6 +720,7 @@ function entryOf(
     ...(row.price === undefined ? {} : { price: row.price }),
     ...(source.order === undefined ? {} : { sourceOrder: source.order }),
   };
+  return { ...entry, region: regionOfEntry(entry, source) };
 }
 
 /** 把服务端目录索引的一行折成候选;源不在当前 `/sources` 里时跳过。 */

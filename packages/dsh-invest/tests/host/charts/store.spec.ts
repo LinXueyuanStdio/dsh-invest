@@ -46,10 +46,10 @@ describe('ensure', () => {
   test('什么都没有 → 建一张默认图，open 与 active 都指向它', async () => {
     const list = await createChartsStore({ root: dir }).list();
     expect(list.charts).toHaveLength(1);
-    expect(list.charts[0]?.slug).toBe('binance-spot-btc-usdt-60');
+    expect(list.charts[0]?.slug).toBe('binance-btc-usdt-60');
     expect(list.charts[0]?.name).toBe('BTC/USDT');
-    expect(list.active).toBe('binance-spot-btc-usdt-60');
-    expect(list.open).toEqual(['binance-spot-btc-usdt-60']);
+    expect(list.active).toBe('binance-btc-usdt-60');
+    expect(list.open).toEqual(['binance-btc-usdt-60']);
   });
 });
 
@@ -115,7 +115,7 @@ describe('list', () => {
     expect(list.charts.map((chart) => chart.slug).slice(0, 1)).toEqual([a.slug]);
     const rest = list.charts.slice(1).map((chart) => chart.slug);
     expect(rest).toContain(b.slug);
-    expect(rest).toContain('binance-spot-btc-usdt-60');
+    expect(rest).toContain('binance-btc-usdt-60');
   });
 
   test('索引里的未知 slug 不出现；active 不在 open 里 → null', async () => {
@@ -139,7 +139,7 @@ describe('create', () => {
     expect(first.slug).toBe('btc');
     expect(second.slug).toBe('btc-2');
     const list = await store.list();
-    expect(list.open).toEqual(['binance-spot-btc-usdt-60', 'btc', 'btc-2']);
+    expect(list.open).toEqual(['binance-btc-usdt-60', 'btc', 'btc-2']);
     expect(list.active).toBe('btc-2');
   });
 

@@ -54,10 +54,9 @@ function parseInstrumentRef(symbol) {
   return { venue, market: head, ticker };
 }
 
-/** 结构化身份 → 派生串。 */
-function symbolOfInstrument(parts) {
-  const market = parts.market?.trim() ?? '';
-  return market === '' ? `${parts.venue}:${parts.ticker}` : `${parts.venue}:${market}:${parts.ticker}`;
+/** 结构化身份 → Vela 串（市场轴不进串）。 */
+function velaSymbolOf(parts) {
+  return `${parts.venue}:${parts.ticker}`;
 }
 
 /** 一个文件是否是普通对象。 */
@@ -113,7 +112,31 @@ async function migrateFile(file) {
     ...(parts.market === undefined ? {} : { market: parts.market }),
     ticker: parts.ticker,
   };
-  const next = { ...doc, instrument, symbol: symbolOfInstrument(instrument) };
+  const workspaceInstruments = {};
+  const workspace = isRecord(doc.workspace) && Array.isArray(doc.workspace.charts)
+    ? {
+      ...doc.workspace,
+      charts: doc.workspace.charts.map((cell) => {
+        if (!isRecord(cell) || typeof cell.id !== 'string' || typeof cell.symbol !== 'string') return cell;
+        const cellParts = parseInstrumentRef(cell.symbol);
+        if (cellParts === undefined) return cell;
+        const cellInstrument = {
+          venue: cellParts.venue,
+          ...(cellParts.market === undefined ? {} : { market: cellParts.market }),
+          ticker: cellParts.ticker,
+        };
+        workspaceInstruments[cell.id] = cellInstrument;
+        return { ...cell, symbol: velaSymbolOf(cellInstrument) };
+      }),
+    }
+    : doc.workspace;
+  const next = {
+    ...doc,
+    instrument,
+    symbol: velaSymbolOf(instrument),
+    ...(workspace === undefined ? {} : { workspace }),
+    ...(Object.keys(workspaceInstruments).length === 0 ? {} : { workspaceInstruments }),
+  };
   try {
     await stat(`${file}.pre-instrument.bak`);
   } catch {

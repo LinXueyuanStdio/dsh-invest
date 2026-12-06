@@ -757,7 +757,7 @@ describe('顶栏换市场要落盘', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    await flush(() => { controller().emitMarketChange(DEFAULT_CHART_DOCUMENT.symbol, DEFAULT_CHART_DOCUMENT.timeframe); });
+    await flush(() => { controller().emitMarketChange(DEFAULT_CHART_DOCUMENT.symbol, DEFAULT_CHART_DOCUMENT.timeframe, DEFAULT_CHART_DOCUMENT.instrument); });
     await microtasks();
 
     expect(server.commits).toHaveLength(0);
@@ -774,7 +774,7 @@ describe('顶栏换市场要落盘', () => {
 
     // 重试会触发 `setMarket({data: []})` 的合成事件;页面当前市场就是默认文档,
     // 所以它必须被忽略,而不是提交成新版本。
-    await flush(() => { controller().emitMarketChange(DEFAULT_CHART_DOCUMENT.symbol, DEFAULT_CHART_DOCUMENT.timeframe); });
+    await flush(() => { controller().emitMarketChange(DEFAULT_CHART_DOCUMENT.symbol, DEFAULT_CHART_DOCUMENT.timeframe, DEFAULT_CHART_DOCUMENT.instrument); });
     await microtasks();
 
     expect(server.commits).toHaveLength(0);

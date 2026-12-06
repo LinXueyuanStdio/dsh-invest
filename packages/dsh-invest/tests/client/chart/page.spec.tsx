@@ -40,7 +40,7 @@ import {
   type Shell,
 } from '../../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../../src/shared/document.ts';
-import { parseInstrumentRef, symbolOfInstrument } from '../../../src/shared/invest/identity.ts';
+import { parseInstrumentRef, velaSymbolOf } from '../../../src/shared/invest/identity.ts';
 
 /** 测试里的文档按 `VENUE[:MARKET]:TICKER` 造：`instrument` 与派生 `symbol` 一起给。 */
 function documentWith(symbol: string, overrides: Partial<ChartDocument> = {}): ChartDocument {
@@ -54,7 +54,7 @@ function documentWith(symbol: string, overrides: Partial<ChartDocument> = {}): C
   return {
     ...DEFAULT_CHART_DOCUMENT,
     instrument,
-    symbol: symbolOfInstrument(instrument),
+    symbol: velaSymbolOf(instrument),
     ...overrides,
   };
 }
@@ -285,7 +285,7 @@ describe('自选联动', () => {
     active = '';
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('binance:spot:BTC/USDT');
+    expect(lastController().getState().symbol).toBe('binance:BTC/USDT');
     view.unmount();
   });
 });
@@ -817,7 +817,7 @@ describe('第一行的状态与引导', () => {
     const view = mount(createElement(ChartPage, { slug: 'legacy', t }));
     await settle();
     expect(fake.created).toHaveLength(1);
-    expect(controller().options['symbol']).toBe('binance:spot:BTC/USDT');
+    expect(controller().options['symbol']).toBe('binance:BTC/USDT');
     view.unmount();
   });
 
@@ -852,8 +852,8 @@ describe('恢复 workspace:文档里的市场优先', () => {
         version: 1,
         activeCellId: 'c2',
         charts: [
-          { id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
-          { id: 'c2', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+          { id: 'c1', symbol: 'binance:BTCUSDT', timeframe: '60' },
+          { id: 'c2', symbol: 'binance:BTCUSDT', timeframe: '60' },
         ],
       },
     });
@@ -867,7 +867,30 @@ describe('恢复 workspace:文档里的市场优先', () => {
     };
     expect(restored.activeCellId).toBe('c2');
     expect(restored.charts[1]).toMatchObject({ symbol: 'coinbase:BTC-USD', timeframe: 'D' });
-    expect(restored.charts[0]).toMatchObject({ symbol: 'BINANCE:BTCUSDT', timeframe: '60' });
+    expect(restored.charts[0]).toMatchObject({ symbol: 'binance:BTCUSDT', timeframe: '60' });
+    view.unmount();
+  });
+
+  it('旧 workspace cell 的市场段被读成结构，Vela 串只留 venue:ticker', async () => {
+    const document = documentWith('TENCENT:stock:000002', {
+      timeframe: 'D',
+      workspace: {
+        version: 1,
+        activeCellId: 'c1',
+        charts: [{ id: 'c1', symbol: 'TENCENT:stock:000002', timeframe: 'D' }],
+      },
+    });
+    mountTestShell([okDocument(document)]);
+    const view = mount(createElement(ChartPage, { slug: 'old-cell', t }));
+    await settle();
+
+    const restored = JSON.parse((await workspaceStorageOf().get()) ?? 'null') as {
+      charts: Array<{ id: string; symbol: string }>;
+    };
+    expect(restored.charts[0]?.symbol).toBe('tencent:000002');
+    expect(controller().options['workspaceInstruments']).toEqual({
+      c1: { venue: 'tencent', market: 'stock', ticker: '000002' },
+    });
     view.unmount();
   });
 
@@ -878,7 +901,7 @@ describe('恢复 workspace:文档里的市场优先', () => {
         activeCellId: 'c1',
         charts: [{
           id: 'c1',
-          symbol: 'BINANCE:BTCUSDT',
+          symbol: 'binance:BTCUSDT',
           timeframe: '60',
           drawings: {
             version: 1,
@@ -903,7 +926,7 @@ describe('恢复 workspace:文档里的市场优先', () => {
     const document = documentWith('COINBASE:BTC-USD', {
       workspace: {
         version: 1,
-        charts: [{ id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' }],
+        charts: [{ id: 'c1', symbol: 'binance:BTCUSDT', timeframe: '60' }],
       },
     });
     mountTestShell([okDocument(document)]);
@@ -1060,7 +1083,7 @@ describe('display 动作:后台做完,前端跟上', () => {
 describe('workspace 模式也铺根文档里的脚本指标', () => {
   const WORKSPACE_DOCUMENT: ChartDocument = {
     ...DEFAULT_CHART_DOCUMENT,
-    workspace: { version: 1, activeCellId: 'c1', charts: [{ id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' }] },
+    workspace: { version: 1, activeCellId: 'c1', charts: [{ id: 'c1', symbol: 'binance:BTCUSDT', timeframe: '60' }] },
     studies: [
       { id: 's_root', language: 'pine', visible: true, title: '宿主写的', source: 'plot(close)' },
       // 原生指标由 workspace 的 native ledger 恢复:补一遍会多出一个。
@@ -1085,7 +1108,7 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
         version: 1,
         activeCellId: 'c2',
         charts: [
-          { id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+          { id: 'c1', symbol: 'binance:BTCUSDT', timeframe: '60' },
           { id: 'c2', symbol: 'BINANCE:ETHUSDT', timeframe: '60' },
         ],
       },
@@ -1110,7 +1133,7 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
         version: 1,
         activeCellId: 'c2',
         charts: [
-          { id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+          { id: 'c1', symbol: 'binance:BTCUSDT', timeframe: '60' },
           { id: 'c2', symbol: 'BINANCE:ETHUSDT', timeframe: '60' },
         ],
       },
@@ -1353,6 +1376,23 @@ describe('workspace 状态存储', () => {
     const bareStorage = controller().options['workspaceStorage'] as { get(): Promise<string | null> };
     await expect(bareStorage.get()).resolves.toBeNull();
     bare.unmount();
+  });
+
+  it('workspace 写入带上每个 cell 的结构化标的', async () => {
+    const shell = mountTestShell([
+      okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1', activeCellId: 'c1', charts: [] } }),
+      okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1', activeCellId: 'c1', charts: [] } }),
+    ]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    fake.instruments = {
+      c1: { venue: 'tencent', market: 'stock', ticker: '600519', region: 'cn', type: 'equity' },
+    };
+    const storage = controller().options['workspaceStorage'] as { set(key: string, value: string): Promise<void> };
+    await flush(() => storage.set('dsh-invest-workspace', JSON.stringify({ layout: '1', charts: [] })));
+    const patch = (shell.writes.at(-1) as { patch?: Record<string, unknown> } | undefined)?.patch;
+    expect(patch?.['workspaceInstruments']).toEqual(fake.instruments);
+    view.unmount();
   });
 });
 
@@ -1608,7 +1648,7 @@ describe('插件 venue', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
-    expect(controller().getState().symbol).toBe('binance:spot:BTC/USDT');
+    expect(controller().getState().symbol).toBe('binance:BTC/USDT');
     view.unmount();
   });
 

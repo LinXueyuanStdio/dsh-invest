@@ -27,7 +27,7 @@
  * @module dsh-invest/host/charts/actions
  */
 
-import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
+import { parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
 import {
   codedError,
   type ActionRunContext,
@@ -530,9 +530,9 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const target = await targetOf(store, optionalText(args, 'chart'));
         const revision = await commitChart(target.store, {
           instrument,
-          symbol: symbolOfInstrument(instrument),
+          symbol: velaSymbolOf(instrument),
         });
-        return { chart: target.slug, revision, instrument, symbol: symbolOfInstrument(instrument) };
+        return { chart: target.slug, revision, instrument, symbol: velaSymbolOf(instrument) };
       },
     },
     {

@@ -87,6 +87,10 @@ export interface ChartInstrument {
   readonly ticker: string;
   /** 目录行的资产类别（equity / crypto / …）。 */
   readonly type?: string;
+  /** 目录投影的资产类别；`type` 缺省或写成 `stock` 时用它判类别。 */
+  readonly assetClass?: string;
+  /** 目录投影的市场区域（cn / hk / us / …）；图标只读它，不从 ticker 猜。 */
+  readonly region?: string;
   /** 目录里的显示名；用户给图表起的名字在 `ChartDocument.name`，两者互不覆盖。 */
   readonly name?: string;
 }
@@ -98,8 +102,8 @@ export interface ChartDocument {
   /** 标的的结构化身份（权威）。 */
   instrument: ChartInstrument;
   /**
-   * 派生的 Vela 串 `VENUE[:MARKET]:TICKER`。写文档时与 `instrument` 一起生成，
-   * 读文档时只信 `instrument` 并把它重算回来（两份不会漂移）。
+   * 派生的 Vela 串 `VENUE:TICKER`。它只给 Vela 的 `provider:ticker` 用；市场轴
+   * 不在串里，结构以 {@link ChartDocument.instrument} / `workspaceInstruments` 为准。
    */
   symbol: string;
   timeframe: string;
@@ -113,6 +117,11 @@ export interface ChartDocument {
   config?: unknown;
   /** Vela workspace 的完整状态(多 cell / 布局 / 同步 / 每格指标与画线)。 */
   workspace?: unknown;
+  /**
+   * 多 cell 图的结构化标的，按 Vela cell id 索引。`workspace.charts[]` 只存
+   * Vela 的 `symbol`；市场轴等身份放在这里，恢复时不再从串里拆。
+   */
+  workspaceInstruments?: Readonly<Record<string, ChartInstrument>>;
   /**
    * 显示名(用户起过的名字)。缺省时界面用标的的 ticker(`BINANCE:BTCUSDT` → `BTCUSDT`),
    * 同名时列表层再加序号(`BTCUSDT 2`);序号与目录名都不写进这份文件 —— 没起过名字的图
@@ -203,7 +212,7 @@ export const DEFAULT_CHART_DOCUMENT: ChartDocument = {
   schemaVersion: 1,
   revision: 0,
   instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
-  symbol: 'binance:spot:BTC/USDT',
+  symbol: 'binance:BTC/USDT',
   timeframe: '60',
   view: { from: 0, to: 0 },
   studies: [],

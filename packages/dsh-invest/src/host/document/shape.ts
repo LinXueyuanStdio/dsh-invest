@@ -16,7 +16,7 @@
  * @module dsh-invest/host/document/shape
  */
 
-import { symbolOfInstrument } from '../../shared/invest/identity.ts';
+import { velaSymbolOf } from '../../shared/invest/identity.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
 import type {
   ChartDocument,
@@ -317,7 +317,7 @@ function parseChartInstrument(raw: unknown): Checked<ChartInstrument> {
   const ticker = requiredText(record.value.ticker, 'instrument.ticker');
   if (!ticker.ok) return ticker;
   const out: Record<string, unknown> = { ...record.value, venue: venue.value, ticker: ticker.value };
-  for (const key of ['market', 'type', 'name'] as const) {
+  for (const key of ['market', 'type', 'assetClass', 'region', 'name'] as const) {
     if (out[key] === undefined) continue;
     const text = optionalText(out[key], `instrument.${key}`);
     if (!text.ok) return text;
@@ -325,6 +325,26 @@ function parseChartInstrument(raw: unknown): Checked<ChartInstrument> {
     else out[key] = text.value;
   }
   return { ok: true, value: out as unknown as ChartInstrument };
+}
+
+/**
+ * 读多 cell 的结构化标的表。
+ *
+ * 键是 Vela cell id。单个条目坏掉时跳过它，不拖垮整份文档：那一格退回按串迁移，
+ * 其余格仍然有结构可用。
+ * @param raw - `workspaceInstruments` 字段。
+ * @returns cell id → 标的；没有该字段时 undefined。
+ */
+function parseWorkspaceInstruments(raw: unknown): Record<string, ChartInstrument> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: Record<string, ChartInstrument> = {};
+  for (const [cellId, value] of Object.entries(raw)) {
+    const key = cellId.trim();
+    if (key === '') continue;
+    const parsed = parseChartInstrument(value);
+    if (parsed.ok) out[key] = parsed.value;
+  }
+  return out;
 }
 
 /**
@@ -357,6 +377,7 @@ export function parseDocument(raw: unknown): DocumentParseResult {
   if (!drawings.ok) return { ok: false, code: 'malformed-source', message: drawings.message };
   const reports = parseArray<Report>(raw.reports, 'reports', parseReport);
   if (!reports.ok) return { ok: false, code: 'malformed-source', message: reports.message };
+  const workspaceInstruments = parseWorkspaceInstruments(raw.workspaceInstruments);
   let name: string | undefined;
   if (raw.name !== undefined) {
     const parsed = optionalText(raw.name, 'name');
@@ -378,7 +399,8 @@ export function parseDocument(raw: unknown): DocumentParseResult {
       revision: revision.value,
       instrument: instrument.value,
       // `symbol` 是派生串：文件里写不对也不影响身份，一律按 instrument 重算。
-      symbol: symbolOfInstrument(instrument.value),
+      symbol: velaSymbolOf(instrument.value),
+      ...(workspaceInstruments === undefined ? {} : { workspaceInstruments }),
       timeframe: timeframe.value,
       view: view.value,
       studies: studies.value,

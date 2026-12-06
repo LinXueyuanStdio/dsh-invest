@@ -86,6 +86,7 @@ export const fake = {
   failSetSymbol: false,
   failReplayStart: false,
   workspaceState: undefined as unknown,
+  instruments: {} as Record<string, ChartInstrument>,
   replayBounds: null as { oldest: number; newest: number } | null,
   /** 清空(`beforeEach` 用)。 */
   reset(): void {
@@ -100,6 +101,7 @@ export const fake = {
     fake.failSetSymbol = false;
     fake.failReplayStart = false;
     fake.workspaceState = undefined;
+    fake.instruments = {};
     fake.replayBounds = null;
   },
 };
@@ -273,6 +275,7 @@ function makeController(
 
     setReplayWatermark() { /* 假实现 */ },
     getWorkspaceState() { return fake.workspaceState; },
+    workspaceInstruments() { return fake.instruments; },
     workspaceInfo() { return { id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {} }; },
     setLayout(id) { calls.layouts.push(String(id)); },
     applyWorkspaceState(state) { calls.applied.push(state); },

@@ -57,7 +57,7 @@ import {
   type Drawing,
   type Study,
 } from '../../shared/document.ts';
-import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
+import { parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import { reportBatched, reportToHost } from '../diagnostics.ts';
@@ -166,42 +166,54 @@ const INITIAL_DOCUMENT: PageDocument = {
  * 快照。不盖回去会有两个后果:用户下次打开看到的还是旧标的;页面随后把旧标的
  * 当成「用户切了市场」写回文档,把后台那次改动顶掉。
  *
- * 只动**活动 cell** 的市场(文档的 symbol 对应的就是它),其余 cell 各用各的。
+ * 每个 cell 的旧串都在这里迁成结构；活动 cell 再跟随顶层 `instrument/timeframe`。
  * 形状不认识时原样返回 —— 这是展示层,不该成为恢复失败的原因。
- * @param workspace - 持久化的 workspace 状态(`chart.json.workspace`)。
- * @param symbol - 文档里的标的。
- * @param timeframe - 文档里的周期。
- * @returns 盖上文档市场的状态。
+ * @param document - `chart.json`（顶层标的是活动 cell 的权威）。
+ * @returns 可直接交给 Vela 的 workspace 与按 cell id 索引的结构化标的。
  */
-function withDocumentMarket(workspace: unknown, instrument: ChartInstrument, timeframe: string): unknown {
-  if (typeof workspace !== 'object' || workspace === null || Array.isArray(workspace)) {
-    return workspace;
+function prepareWorkspace(document: ChartDocument): {
+  readonly workspace: unknown;
+  readonly instruments: Record<string, ChartInstrument>;
+} {
+  const raw = document.workspace;
+  const instruments: Record<string, ChartInstrument> = { ...(document.workspaceInstruments ?? {}) };
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { workspace: raw, instruments };
   }
-  const record = workspace as { charts?: unknown; activeCellId?: unknown };
-  if (!Array.isArray(record.charts)) return workspace;
+  const record = raw as { charts?: unknown; activeCellId?: unknown };
+  if (!Array.isArray(record.charts)) return { workspace: raw, instruments };
   const charts = record.charts.map((cell) => (
     typeof cell === 'object' && cell !== null ? { ...(cell as Record<string, unknown>) } : cell
   ));
+  for (const cell of charts) {
+    if (typeof cell !== 'object' || cell === null) continue;
+    const row = cell as Record<string, unknown>;
+    const id = typeof row['id'] === 'string' ? row['id'] : '';
+    if (id === '') continue;
+    let instrument = instruments[id];
+    if (instrument === undefined && typeof row['symbol'] === 'string') {
+      // 旧文档边界：只有串、没有结构时拆一次；新文档不再走这里。
+      instrument = instrumentOfSymbolText(row['symbol']);
+    }
+    if (instrument === undefined) continue;
+    instruments[id] = instrument;
+    row['symbol'] = velaSymbolOf(instrument);
+  }
   const activeId = typeof record.activeCellId === 'string' ? record.activeCellId : undefined;
   const found = activeId === undefined
     ? -1
     : charts.findIndex((cell) => (cell as { id?: unknown } | null)?.id === activeId);
   const index = found >= 0 ? found : 0;
-  const cell = charts[index];
-  if (typeof cell !== 'object' || cell === null) return workspace;
-  charts[index] = { ...(cell as Record<string, unknown>), symbol: symbolOfInstrument(instrument), timeframe };
-  return { ...record, charts };
+  const active = charts[index];
+  if (typeof active === 'object' && active !== null) {
+    const row = active as Record<string, unknown>;
+    row['symbol'] = velaSymbolOf(document.instrument);
+    row['timeframe'] = document.timeframe;
+    const id = typeof row['id'] === 'string' ? row['id'] : '';
+    if (id !== '') instruments[id] = document.instrument;
+  }
+  return { workspace: { ...record, charts }, instruments };
 }
-
-/**
- * 根文档画线并到画布现有画线上:同 id 以根文档为准,画布上多出来的保留。
- *
- * 挂载时 Vela 的 workspace 状态不恢复 `drawings`(它只在保存时被快照),所以根文档
- * 是画线唯一的恢复来源;这里做合并而不是整体替换,避免把只在画布上存在的画线抹掉。
- * @param current - 画布现有画线。
- * @param rootDrawings - 根文档画线。
- * @returns 合并结果。
- */
 /** 老文档的 studies 没有 cellId:归到当前活动 cell。 */
 function normalizeStudies(studies: readonly Study[], cellId: string | null): Study[] {
   if (cellId === null) return [...studies];
@@ -214,6 +226,15 @@ function studiesOfCell(studies: readonly Study[], cellId: string | null | undefi
   return studies.filter((study) => (study.cellId ?? cellId) === cellId);
 }
 
+/**
+ * 根文档画线并到画布现有画线上:同 id 以根文档为准,画布上多出来的保留。
+ *
+ * 挂载时 Vela 的 workspace 状态不恢复 `drawings`(它只在保存时被快照),所以根文档
+ * 是画线唯一的恢复来源;这里做合并而不是整体替换,避免把只在画布上存在的画线抹掉。
+ * @param current - 画布现有画线。
+ * @param rootDrawings - 根文档画线。
+ * @returns 合并结果。
+ */
 function mergeDrawings(current: readonly Drawing[], rootDrawings: readonly Drawing[]): Drawing[] {
   const byId = new Map(current.map((drawing) => [drawing.id, drawing]));
   for (const drawing of rootDrawings) byId.set(drawing.id, drawing);
@@ -323,27 +344,6 @@ function venueOfSymbol(symbol: string): string {
   return instrumentOfSymbolText(symbol)?.venue ?? '';
 }
 
-/**
- * 从文档的 `workspace` 块里收集所有 cell 的标的。
- *
- * 那块是 Vela 的整块状态(多 cell / 布局),我们只认**名为 `symbol` 的字符串**,
- * 不对结构做假设。
- * @param document - 图表文档。
- * @returns 去重后的标的。
- */
-function workspaceSymbols(document: ChartDocument): string[] {
-  const found: string[] = [];
-  const walk = (value: unknown): void => {
-    if (Array.isArray(value)) { for (const item of value) walk(item); return; }
-    if (typeof value !== 'object' || value === null) return;
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (key === 'symbol' && typeof item === 'string' && item !== '') found.push(item);
-      else walk(item);
-    }
-  };
-  walk(document.workspace);
-  return [...new Set(found)];
-}
 
 /**
  * 这张图**真正用到**的 venue。
@@ -743,7 +743,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     let cancelled = false;
     void fetchSourceAlternatives(documentState.instrument, documentState.timeframe).then((found) => {
       if (cancelled) return;
-      setAlternatives(found.candidates.filter((one) => one.instrument !== instrument).slice(0, 4));
+      setAlternatives(found.candidates.filter((one) => (
+        one.venue !== documentState.instrument.venue
+        || one.market !== documentState.instrument.market
+        || one.ticker !== documentState.instrument.ticker
+      )).slice(0, 4));
     });
     return () => { cancelled = true; };
   }, [status.kind, documentState.symbol, documentState.timeframe]);
@@ -961,8 +965,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
     /** Vela 的 workspace 状态写入 chart.json.workspace;CAS 与 root 摘要共用文档客户端。 */
     async function writeWorkspace(state: unknown): Promise<void> {
+      const workspaceInstruments = controller?.workspaceInstruments();
+      const patch: Partial<ChartDocument> = {
+        workspace: state,
+        ...(workspaceInstruments === undefined ? {} : { workspaceInstruments }),
+      };
       for (let attempt = 0; ; attempt += 1) {
-        const result = await commitQueued({ workspace: state });
+        const result = await commitQueued(patch);
         if (result.ok) return;
         if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) {
           await readLatest(true);
@@ -992,11 +1001,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           const current = await readLatest();
           const value = current.document.workspace === undefined
             ? null
-            : JSON.stringify(withDocumentMarket(
-              current.document.workspace,
-              current.document.instrument,
-              current.document.timeframe,
-            ));
+            : JSON.stringify(prepareWorkspace(current.document).workspace);
           // Vela 读到的就是当前落盘值；它紧接着 set 同一份时不该再写一版。
           lastWorkspace = value ?? undefined;
           return value;
@@ -1169,7 +1174,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      */
     async function persistMarket(timeframe: string, instrument: ChartInstrument): Promise<void> {
       // 文档里的 `symbol` 是派生串：按 instrument 重算，别把调用方的原始写法写进去。
-      const canonical = symbolOfInstrument(instrument);
+      const canonical = velaSymbolOf(instrument);
       /** 最终失败:开发日志 + 一条用户看得见的说明。 */
       const failed = (reason: string): void => {
         reportToHost('chart.market-save-failed', { reason });
@@ -1179,7 +1184,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         for (let attempt = 0; ; attempt += 1) {
           const current = await readLatest(attempt > 0);
           if (
-            current.document.symbol === canonical
+            sameInstrument(current.document.instrument, instrument)
             && current.document.timeframe === timeframe
           ) {
             setMarketFailed(false);
@@ -1427,7 +1432,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         setVenueMissing(false);
       }
       if (marketRepaired) await persistMarket(document.timeframe, instrument);
-      const symbol = symbolOfInstrument(instrument);
+      const symbol = velaSymbolOf(instrument);
+      const prepared = prepareWorkspace({ ...document, instrument, symbol });
+      const workspaceSymbolList = Object.values(prepared.instruments).map(velaSymbolOf);
       const hasWorkspace = document.workspace !== undefined;
       const savedCustomLayout = dshExtensionsOf(document).customLayout;
       workspaceReadyRef.current = hasWorkspace;
@@ -1435,7 +1442,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       try {
         const vela = await import('../chart/vela-controller.ts');
         if (disposed) return;
-        symbolsRef.current = [...new Set([symbol, ...workspaceSymbols(document), ...symbolsRef.current])];
+        symbolsRef.current = [...new Set([symbol, ...workspaceSymbolList, ...symbolsRef.current])];
         documentStateRef.current = {
           symbol,
           instrument,
@@ -1466,7 +1473,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           providers: vela.createVelaProviders(providerIdsOf(
             settingsRef.current,
             pluginVenueIdsRef.current,
-            [symbol, ...workspaceSymbols(document)],
+            [symbol, ...workspaceSymbolList],
           )),
           // 仅服务搜索的源:挂载时不登记，等这次 load 的 bar 落地后再进场。
           engines: engineFactories(indicatorEngines),
@@ -1475,6 +1482,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           workspaceStorage,
           symbol,
           instrument,
+          workspaceInstruments: prepared.instruments,
           timeframe: document.timeframe,
           ...(hasWorkspace
             ? {}
@@ -1577,9 +1585,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             /*
              * 有 workspace 时也要写顶层 `symbol/timeframe`。
              *
-             * workspace 里存的是**每个 cell** 的标的,而恢复时 `withDocumentMarket`
-             * 用文档顶层的 `symbol/timeframe` 覆盖活动 cell —— 也就是说顶层才是
-             * 恢复的权威。只写 workspace 的话,搜索框里换一只票(或者手输一个
+             * workspace 里存的是**每个 cell** 的标的,而恢复时 `prepareWorkspace`
+             * 用文档顶层的 `instrument/timeframe` 覆盖活动 cell —— 顶层仍是权威。只写 workspace 的话,搜索框里换一只票(或者手输一个
              * `TENCENT:600519`),画布会换、刷新一次却回到旧标的。
              */
             void persistMarket(timeframe, identity);
@@ -1879,10 +1886,15 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 换到用户点的那个源。写文档走 Vela 的 `market:changed`(与工具栏换标的是同一条
    * 路),这里不直接提交,免得多出一版。
    */
-  const switchSource = (instrument: string): void => {
+  const switchSource = (alternative: SourceAlternative): void => {
     alternativesAskedRef.current = undefined;
     setAlternatives([]);
-    void controllerRef.current?.setSymbol(instrument).catch(() => {});
+    const instrument: ChartInstrument = {
+      venue: alternative.venue,
+      ticker: alternative.ticker,
+      ...(alternative.market === undefined ? {} : { market: alternative.market }),
+    };
+    void controllerRef.current?.setSymbol(velaSymbolOf(instrument), instrument).catch(() => {});
   };
   const labelOf = (venue: string): string => sourceLabelsRef.current.get(venue) ?? venue;
 
@@ -1995,7 +2007,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       key: one.instrument,
       label: t('chart.alt.source', { source: labelOf(one.venue), ticker: one.ticker }),
       title: one.instrument,
-      onClick: () => { switchSource(one.instrument); },
+      onClick: () => { switchSource(one); },
     }))
     : undefined;
 
