@@ -70,6 +70,24 @@ export function getRequestWorkspace(): string | undefined {
   return currentWorkspace;
 }
 
+/**
+ * 一次请求的身份键:agent session id + 工作区路径。
+ *
+ * 会话是数据分片的主维度;工作区是请求头里实际带的补充路径,会话目录晚到时
+ * 让缓存换一把键重读。两者都可能缺席,缺席时留空。
+ * @param sessionId - agent session id。
+ * @param workspace - 工作区绝对路径。
+ * @returns 可直接当缓存桶键的字符串。
+ */
+export function identityOf(sessionId: string | undefined, workspace: string | undefined): string {
+  return `${sessionId ?? ''}|${workspace ?? ''}`;
+}
+
+/** 当前请求身份;与 {@link identityOf} 同一把键,供 HTTP 客户端与缓存使用。 */
+export function requestIdentity(): string {
+  return identityOf(currentSessionId, currentWorkspace);
+}
+
 /** 工作区变化订阅;页面在它晚到时重读,不能一直等下一次 10 秒轮询。 */
 export function subscribeWorkspace(listener: () => void): () => void {
   workspaceListeners.add(listener);

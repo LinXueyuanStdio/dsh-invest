@@ -17,6 +17,7 @@ import { describeError } from '../../shared/errors.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
+import { identityOf } from '../session.ts';
 import { subscribeChartActivation, takePendingChartActivation } from '../invest/chart-activation.ts';
 import { OPEN_CHART_SETTINGS_EVENT } from '../chart/extensions.ts';
 import { ChartPage } from './chart-page.tsx';
@@ -30,12 +31,13 @@ export interface ChartTabsPageProps {
   readonly t: Translate;
   readonly locale?: LocaleId;
   /**
-   * 本页所属的 agent session（`ShellBody` 按宿主给的值传下来）。
+   * 本页所属的 agent session 与工作区（`ShellBody` 按宿主给的值传下来）。
    *
-   * 图库列表与图表文档都按会话分桶（见 `shell.bootstrap`）:右栏正文在切会话时
-   * 可能原地复用,不跟着它重读,屏上就会留着上一个会话的标签条。
+   * 图库列表与图表文档都按这两个值分桶（见 `shell.bootstrap`）:右栏正文在切
+   * 会话时可能原地复用,不跟着它重读,屏上就会留着上一个会话的标签条。
    */
   readonly sessionId?: string;
+  readonly workspace?: string;
 }
 
 /** 切 tab 的顺序契约。抽成纯函数是为了让「先 flush」能被一条普通用例钉住。 */
@@ -107,8 +109,8 @@ interface PointMenuOptions {
 /** 标签页宿主。 */
 export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const { t } = props;
-  /** 这一屏的列表属于哪个 agent session;变了就把列表与首帧聚合重来。 */
-  const identity = props.sessionId ?? '';
+  /** 这一屏的列表属于哪个请求身份(会话 + 工作区);变了就重读。 */
+  const identity = identityOf(props.sessionId, props.workspace);
   const [loaded, setLoaded] = useState<LoadedCharts | null>(null);
   const [failure, setFailure] = useState<ChartsFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

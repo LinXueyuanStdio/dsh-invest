@@ -9,6 +9,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   getSessionId,
+  identityOf,
+  requestIdentity,
   setRequestLocale,
   rememberSessionWorkspace,
   setRequestWorkspace,
@@ -41,6 +43,25 @@ describe('setSessionId / getSessionId', () => {
     }
     setSessionId('   ');
     expect(getSessionId()).toBeUndefined();
+  });
+});
+
+describe('identityOf / requestIdentity', () => {
+  test('会话是主维度,工作区是同一会话内的补充', () => {
+    expect(identityOf('session-a', '/ws/a')).toBe('session-a|/ws/a');
+    // 同一会话、工作区晚到:键不同,缓存必须重读。
+    expect(identityOf('session-a', '/ws/a2')).not.toBe(identityOf('session-a', '/ws/a'));
+    expect(identityOf(undefined, undefined)).toBe('|');
+  });
+
+  test('requestIdentity 读的是当前持有者', () => {
+    setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
+    expect(requestIdentity()).toBe('session-a|/ws/a');
+    setSessionId(undefined);
+    expect(requestIdentity()).toBe('|/ws/a');
+    setRequestWorkspace(undefined);
+    expect(requestIdentity()).toBe('|');
   });
 });
 
