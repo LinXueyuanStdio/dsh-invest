@@ -8,6 +8,8 @@
  * @module dsh-invest/client/symbol-search-order
  */
 
+import { majorRankOfBase } from './market-majors.ts';
+
 /** 市场 tab 的展示顺序；同时用作搜索结果的同档排序。 */
 export const MARKET_ORDER = [
   'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
@@ -16,13 +18,6 @@ export const MARKET_ORDER = [
 ] as const;
 
 export type MarketOrderKey = (typeof MARKET_ORDER)[number];
-
-/** 主流标的：加密里交易者最先看这几只。 */
-const MAJOR_BASES: readonly string[] = [
-  'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'LTC',
-  'DOT', 'TRX', 'TON', 'SUI', 'HBAR', 'BCH', 'NEAR', 'UNI', 'APT', 'FIL',
-  'ATOM', 'ARB', 'OP', 'INJ', 'TIA',
-];
 
 /** 常见计价币：同一代码有多个交易对时，代表条目优先选它。 */
 const QUOTE_PRIORITY: readonly string[] = ['USDT', 'USDC', 'USD', 'FDUSD', 'BUSD', 'TUSD', 'CNY', 'HKD', 'EUR', 'JPY'];
@@ -57,11 +52,6 @@ export interface SymbolOrderRow {
 export function quoteRankOf(quote: string | undefined): number {
   const index = QUOTE_PRIORITY.indexOf((quote ?? '').trim().toUpperCase());
   return index === -1 ? QUOTE_PRIORITY.length : index;
-}
-
-function majorRankOfBase(base: string): number {
-  const index = MAJOR_BASES.indexOf(base.trim().toUpperCase());
-  return index === -1 ? MAJOR_BASES.length : index;
 }
 
 function primaryOf(row: SymbolOrderRow): SymbolOrderEntry | undefined {
