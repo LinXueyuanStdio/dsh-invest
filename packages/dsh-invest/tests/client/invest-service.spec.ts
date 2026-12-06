@@ -137,7 +137,7 @@ describe('开窗', () => {
     const { service } = makeService();
     service.registerWindowType(windowType());
     const scope = sessionScope('s1');
-    service.setActiveInstrument(instrumentId('inst-1'), scope);
+    service.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, scope);
     const id = service.openWindow({ typeId: 'test:chart' }, scope);
     expect(id).toBe('win:1');
     const snapshot = service.getSnapshot(scope);
@@ -149,7 +149,7 @@ describe('开窗', () => {
       state: 'normal',
       home: 'float',
       link: true,
-      instrumentId: 'inst-1',
+      instrumentId: 'test:inst-1',
       visible: true,
       z: 1,
     });
@@ -272,13 +272,13 @@ describe('窗口状态', () => {
     const { service } = makeService();
     const scope = globalScope();
     const before = service.getSnapshot(scope);
-    service.setActiveInstrument(instrumentId('inst-1'), scope);
+    service.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, scope);
     expect(service.getSnapshot(scope).version).toBe(before.version + 1);
     const version = service.getSnapshot(scope).version;
-    service.setActiveInstrument(instrumentId('inst-1'), scope);
+    service.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, scope);
     expect(service.getSnapshot(scope).version).toBe(version);
     service.setActiveInstrument(null, scope);
-    expect(service.getSnapshot(scope).activeInstrumentId).toBeNull();
+    expect(service.getSnapshot(scope).activeInstrument).toBeNull();
   });
 });
 
@@ -294,15 +294,15 @@ describe('联动位(窗口管理器最容易做错的一处)', () => {
   }
 
   it('联动开 ⇒ 只看活动标的(不看自己那个)', () => {
-    expect(displayedInstrument(win({ link: true, instrumentId: instrumentId('own') }), instrumentId('active')))
-      .toBe('active');
+    expect(displayedInstrument(win({ link: true, instrumentId: instrumentId('own') }), { venue: 'test', ticker: 'active' }))
+      .toBe('test:active');
   });
 
   it('联动关 ⇒ 有自己绑定的就用它,否则退回活动标的', () => {
-    expect(displayedInstrument(win({ link: false, instrumentId: instrumentId('own') }), instrumentId('active')))
+    expect(displayedInstrument(win({ link: false, instrumentId: instrumentId('own') }), { venue: 'test', ticker: 'active' }))
       .toBe('own');
-    expect(displayedInstrument(win({ link: false, instrumentId: null }), instrumentId('active')))
-      .toBe('active');
+    expect(displayedInstrument(win({ link: false, instrumentId: null }), { venue: 'test', ticker: 'active' }))
+      .toBe('test:active');
   });
 
   it('两边都没有 ⇒ null(而不是抛错)', () => {
@@ -335,7 +335,7 @@ describe('快照与订阅', () => {
     let seen = 0;
     const off = service.subscribe(() => { seen += 1; });
     const scope = globalScope();
-    service.setActiveInstrument(instrumentId('inst-1'), scope);
+    service.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, scope);
     expect(seen).toBe(1);
     off();
     service.setActiveInstrument(instrumentId('inst-2'), scope);

@@ -84,7 +84,7 @@ function makeHost(options: { omit?: readonly string[]; investPatch?: Record<stri
     focusWindow: vi.fn(() => true),
     updateWindow: vi.fn(() => true),
     setActiveInstrument: vi.fn(),
-    getSnapshot: () => ({ scope: null, windows: [], activeInstrumentId: null, version: 0 }),
+    getSnapshot: () => ({ scope: null, windows: [], activeInstrument: null, version: 0 }),
     subscribe: () => () => undefined,
   };
 

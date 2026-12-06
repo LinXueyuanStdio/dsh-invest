@@ -1653,7 +1653,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ?? document?.items.find((one) => one.id === itemId);
     if (item !== undefined) {
       try {
-        props.invest?.setActiveInstrument(instrumentSymbolOf(item), props.scope);
+        props.invest?.setActiveInstrument({
+          venue: item.venue,
+          ticker: item.ticker,
+          ...(item.market === undefined ? {} : { market: item.market }),
+        }, props.scope);
       } catch {
         /* 联动是可选面 */
       }
