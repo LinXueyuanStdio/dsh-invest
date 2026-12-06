@@ -15,7 +15,7 @@
  * @module dsh-invest/host/watchlist/shape
  */
 
-import { MARKET_FAMILIES, marketOfKey, parseInstrumentRef } from '../../shared/invest/identity.ts';
+import { MARKET_FAMILIES, marketOfKey } from '../../shared/invest/identity.ts';
 import {
   WATCHLIST_LIMITS,
   WATCHLIST_SCHEMA_VERSION,
@@ -329,19 +329,17 @@ function parseItems(
         return { error: `items[${index}].tags 必须是字符串数组` };
       }
     }
-    if (entry.provider !== undefined && nonEmptyString(entry.provider) === undefined) {
-      return { error: `items[${index}].provider 必须是字符串` };
+    const provider = entry.provider === undefined ? undefined : nonEmptyString(entry.provider);
+    if (entry.provider !== undefined && provider === undefined) {
+      return { error: `items[${index}].provider 必须是非空字符串` };
     }
-    if (entry.ticker !== undefined && nonEmptyString(entry.ticker) === undefined) {
-      return { error: `items[${index}].ticker 必须是字符串` };
+    const ticker = entry.ticker === undefined ? undefined : nonEmptyString(entry.ticker);
+    if (entry.ticker !== undefined && ticker === undefined) {
+      return { error: `items[${index}].ticker 必须是非空字符串` };
     }
-    // ticker 是身份的投影，不是第二个身份：它是 instrumentId 本身（裸 id）或它的尾巴。
-    const entryTicker = entry.ticker === undefined ? undefined : String(entry.ticker).trim();
-    if (entryTicker !== undefined && instrumentId !== entryTicker && !instrumentId.endsWith(`:${entryTicker}`)) {
-      return { error: `items[${index}].ticker 与 instrumentId 不一致` };
-    }
-    if (entry.market !== undefined && nonEmptyString(entry.market) === undefined) {
-      return { error: `items[${index}].market 必须是字符串` };
+    const market = entry.market === undefined ? undefined : nonEmptyString(entry.market);
+    if (entry.market !== undefined && market === undefined) {
+      return { error: `items[${index}].market 必须是非空字符串` };
     }
     if (entry.family !== undefined
       && (typeof entry.family !== 'string' || !(MARKET_FAMILIES as readonly string[]).includes(entry.family))) {
@@ -356,17 +354,8 @@ function parseItems(
     }
     pairs.add(pair);
     membershipIds.add(id);
-    /*
-     * 旧文档没有 provider/ticker/market(设计之初只存了 instrumentId)。这里从
-     * instrumentId 拆一次补齐,读出来的文档就带结构化了;下一次写回时落盘,
-     * 之后报价与名字都直接用这三个字段,不再碰字符串。
-     */
-    const parts = parseInstrumentRef(instrumentId);
-    const provider = entry.provider === undefined ? parts?.venue : String(entry.provider).trim();
-    const ticker = entry.ticker === undefined ? parts?.ticker : String(entry.ticker).trim();
-    const market = entry.market === undefined ? parts?.market : String(entry.market).trim();
     const family = entry.family === undefined
-      ? (market === undefined || market === '' ? undefined : marketOfKey(market)?.family)
+      ? (market === undefined ? undefined : marketOfKey(market)?.family)
       : entry.family as WatchlistItem['family'];
     items.push({
       ...(entry as unknown as WatchlistItem),

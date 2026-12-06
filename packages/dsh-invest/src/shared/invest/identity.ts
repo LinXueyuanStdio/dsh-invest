@@ -280,23 +280,6 @@ export function providerOfSymbol(symbol: string): string {
 }
 
 /**
- * 结构化标的 → 不透明 id `VENUE[:MARKET]:TICKER`。
- *
- * 只用于 wire 上的 id（自选、详情、报价、订阅）。**不要**把它当展示串或 Vela 串：
- * 下游一旦靠它恢复市场轴，就等于把结构摊平再解析。图表拿 {@link velaSymbolOf}。
- * @param parts - venue、可选市场键与 ticker。
- * @returns HTTP/持久化 id。
- */
-export function instrumentIdOf(parts: {
-  readonly venue: string;
-  readonly market?: string;
-  readonly ticker: string;
-}): SymbolKey {
-  const market = parts.market?.trim() ?? '';
-  return market === '' ? `${parts.venue}:${parts.ticker}` : `${parts.venue}:${market}:${parts.ticker}`;
-}
-
-/**
  * 结构化标的 → Vela 的原生 `PROVIDER:TICKER` 键。
  *
  * Vela 的 `parseSymbol` 只认一个冒号；市场轴因此**不能**进这个串。结构化身份由

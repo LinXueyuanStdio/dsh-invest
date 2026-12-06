@@ -20,7 +20,7 @@ import {
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
-import { instrumentIdOf, parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
 import {
   CalendarCheck,
   CalendarClock,
@@ -325,28 +325,14 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
   for (const item of items) {
     const raw = typeof item.instrumentId === 'string' ? item.instrumentId.trim() : '';
     if (raw === '') continue;
-    /*
-     * 文档现在自带 `provider`/`ticker`/`market`（加入时从目录投影记下）。旧文档没有
-     * 它们时，才用规范解析器从 `instrumentId` 拆一次 —— 这是读时迁移，不是每个
-     * 调用点各拆一遍。
-     */
-    const given = {
-      venue: typeof item.provider === 'string' ? item.provider.trim() : '',
-      ticker: typeof item.ticker === 'string' ? item.ticker.trim() : '',
-      market: typeof item.market === 'string' ? item.market.trim() : '',
-    };
-    const parts = given.venue !== '' && given.ticker !== '' ? undefined : parseInstrumentRef(raw);
-    const venue = given.venue !== '' ? given.venue : parts?.venue ?? '';
-    // 原样:venue 是 provider 的注册名,ticker 是上游写法;这里改大小写就会和
-    // 设置里的 id 对不上(而且界面上会显示第三种写法)。
-    const ticker = given.ticker !== '' ? given.ticker : parts?.ticker ?? '';
-    if (ticker === '') continue;
-    const market = given.market !== '' ? given.market : parts?.market;
-    const id = instrumentIdOf({ venue, ...(market === undefined || market === '' ? {} : { market }), ticker });
+    // 自选文档必须自带结构字段；缺字段的旧记录直接跳过，不再从 id 拆。
+    const venue = typeof item.provider === 'string' ? item.provider.trim() : '';
+    const ticker = typeof item.ticker === 'string' ? item.ticker.trim() : '';
+    if (venue === '' || ticker === '') continue;
     const symbol = velaSymbolOf({ venue, ticker });
-    if (seen.has(id)) continue;
-    seen.add(id);
-    symbols.push({ ticker, venue, symbol, id });
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    symbols.push({ ticker, venue, symbol, id: raw });
   }
   return symbols;
 }

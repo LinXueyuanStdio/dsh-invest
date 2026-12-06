@@ -41,7 +41,6 @@ import {
   marketOfKey,
   parseInstrument,
   splitTickerMarket,
-  instrumentIdOf,
   type ContractSpec,
   type MarketFamily,
   type MarketKey,
@@ -1081,7 +1080,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       const label = ref === undefined ? instrument : `${ref.venue}:${ref.ticker}`;
       const resolution = ref === undefined
         ? directory.resolveQuote(instrument)
-        : directory.resolveQuoteRef?.(ref) ?? directory.resolveQuote(instrumentIdOf(ref));
+        : directory.resolveQuoteRef?.(ref) ?? directory.resolveQuote(instrument);
       if (resolution.kind === 'no-venue') {
         return fail('not-covered', `没有覆盖 ${label} 的 venue`);
       }
@@ -1092,11 +1091,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       );
       const symbol = split.ticker;
       const market = ref?.market ?? split.market;
-      const instrumentId = q.instrument ?? instrumentIdOf({
-        venue: resolution.venue.id,
-        ticker: symbol,
-        ...(market === undefined ? {} : { market }),
-      });
+      const instrumentId = q.instrument ?? '';
       /*
        * 先问 `quote` 切面：声明它的源远多于声明 `snapshot` 的源（腾讯、东财、新浪、
        * ccxt、finnhub…都只有 quote）。返回 undefined/抛错才回落到旧快照。
