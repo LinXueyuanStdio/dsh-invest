@@ -40,7 +40,7 @@ function json(body: unknown, init: ResponseInit = {}): Response {
 const now = Math.floor(Date.now() / 1000);
 
 /** 站点状态响应。 */
-function site(): Response {
+function site(overrides: Record<string, unknown> = {}): Response {
   return json({
     success: true,
     data: {
@@ -56,6 +56,7 @@ function site(): Response {
       email_verification: false,
       github_oauth: false,
       version: 'v1.0.0-rc.52',
+      ...overrides,
     },
   });
 }
@@ -110,6 +111,16 @@ describe('上游客户端', () => {
     expect(session.get().apiKey).toBe('sk-abcdef');
     const reveal = fake.calls.find((one) => one.url.endsWith('/api/token/7/key'));
     expect(new Headers(reveal?.init?.headers).get('authorization')).toBe('Bearer jwt-1');
+  });
+
+  it('站点要求 Turnstile 时登录直接返回 turnstile,不发登录请求', async () => {
+    const fake = router({
+      'GET /api/status': () => site({ turnstile_check: true }),
+    });
+    const session = createSessionStore();
+    const upstream = createUpstream({ baseUrl: () => 'https://ai.dsh-invest.com', session, fetcher: fake.fetch });
+    expect(await upstream.login({ username: 'lin', password: 'secret' })).toEqual({ ok: false, code: 'turnstile' });
+    expect(fake.calls.some((one) => one.url.endsWith('/api/user/login'))).toBe(false);
   });
 
   it('续期轮换 refresh token,并更新 access token', async () => {

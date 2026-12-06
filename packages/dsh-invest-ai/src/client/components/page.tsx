@@ -563,7 +563,9 @@ function AuthDialog(props: {
     : username.trim() !== '' && password !== '';
   const site = status.endpoints.siteUrl;
   const webRegister = site === '' ? undefined : `${site}/sign-up`;
+  const webSignIn = site === '' ? undefined : `${site}/sign-in`;
   const isLogin = twoFactor === null;
+  const turnstile = status.turnstile === true && isLogin;
 
   return (
     <Modal
@@ -575,7 +577,9 @@ function AuthDialog(props: {
       className="dsh-invest-ai-dialog"
     >
       <div className="dsh-invest-ai-dialog-body" data-testid="token-plan-auth">
-        {twoFactor === null
+        {turnstile
+          ? <Notice text={t('login.turnstile')} />
+          : twoFactor === null
           ? (
             <form onSubmit={(event) => { void submit(event); }}>
               <div className="dsh-invest-ai-field">
@@ -640,17 +644,31 @@ function AuthDialog(props: {
             </form>
           )}
         {error === undefined ? null : <Notice text={failureText(t, error)} tone="bad" />}
-        {isLogin ? <p className="dsh-invest-ai-note">{t('login.note')}</p> : null}
-        {isLogin && webRegister !== undefined
+        {isLogin && !turnstile ? <p className="dsh-invest-ai-note">{t('login.note')}</p> : null}
+        {isLogin && (webRegister !== undefined || (turnstile && webSignIn !== undefined))
           ? (
             <div className="dsh-invest-ai-dialog-register">
-              <p>
-                {t('login.noAccount')}{' '}
-                <a className="dsh-invest-ai-link" data-testid="token-plan-dialog-web-register" href={webRegister} target="_blank" rel="noreferrer">
-                  {t('login.webRegister')}
-                  <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
-                </a>
-              </p>
+              {turnstile && webSignIn !== undefined
+                ? (
+                  <p>
+                    <a className="dsh-invest-ai-link" data-testid="token-plan-dialog-web-sign-in" href={webSignIn} target="_blank" rel="noreferrer">
+                      {t('login.webSignIn')}
+                      <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
+                    </a>
+                  </p>
+                )
+                : null}
+              {webRegister === undefined
+                ? null
+                : (
+                  <p>
+                    {t('login.noAccount')}{' '}
+                    <a className="dsh-invest-ai-link" data-testid="token-plan-dialog-web-register" href={webRegister} target="_blank" rel="noreferrer">
+                      {t('login.webRegister')}
+                      <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
+                    </a>
+                  </p>
+                )}
             </div>
           )
           : null}

@@ -11,6 +11,7 @@
 | 同上 | 深色主题下再走一遍 | 页头底色 = 页面栈底色，且不是白色；标题色不等于底色 | `me-dark-about.png`、`me-dark-schedule.png` |
 | 同上 | 390px 窄屏打开自动化任务 | 页头不横向溢出；返回键与「新建」都在视口内 | `me-phone-schedule.png` |
 | `02-token-plan.spec.ts` | 桌面与 390px 各走一遍：未登录进 Token Plan → 登录弹窗（网页注册链接、密码可见性）→ 登录 → 余额/模型数 → 打开宿主模型选择器 | 条目先显示「登录后可用模型」，登录后显示余额与 3 个模型；宿主选择器里出现 `dsh-invest Token Plan` 组与 `deepseek-v4-pro`；插件里没有注册表单，网页注册链接指向 `/sign-up`；390px 下条目状态 `nowrap + ellipsis` 且单行、详情页无横向溢出、登录弹窗在视口内、输入框 16px | `token-plan-login-dialog.png`、`token-plan-desktop.png`、`token-plan-models.png`、`token-plan-mobile-list.png`、`token-plan-mobile-list-signed-in.png`、`token-plan-mobile-dialog.png`、`token-plan-mobile-detail.png` |
+| 同上 | 用 mock 控制端点把站点切成需要 Turnstile，刷新后打开登录弹窗 | 弹窗显示人机验证说明，没有用户名/密码输入；「在网页登录」指向 `/sign-in`，「在网页注册」仍在 | `token-plan-turnstile.png` |
 | `03-list-layout.spec.ts` | 打开「我的」；再在 390px 深色下打开一次 | 列表分成两段：插件条目（Token Plan / 自动化任务 / 价格预警）在上、自带条目（设置 / 更新与关于 / 数据目录 / 诊断与日志）在下；两段之间的可见空白 ≥20px；窄屏仍分开且不横向溢出 | `me-groups.png`、`me-groups-phone.png` |
 
 ## 跑

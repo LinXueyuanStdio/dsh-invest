@@ -88,6 +88,8 @@ export interface AiStatus {
   };
   /** 站点启用的 OAuth 提供商;没有时为空。 */
   readonly oauth: readonly string[];
+  /** 站点登录要求 Cloudflare Turnstile;密码登录在插件里不可用。 */
+  readonly turnstile?: boolean;
   readonly endpoints: {
     readonly baseUrl: string;
     readonly siteUrl: string;

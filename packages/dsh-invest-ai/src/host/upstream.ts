@@ -75,7 +75,7 @@ export interface SelfUser extends AiUser {
 
 /** 上游面。 */
 export interface Upstream {
-  site(): Promise<ApiResult<SiteInfo>>;
+  site(force?: boolean): Promise<ApiResult<SiteInfo>>;
   login(input: { username: string; password: string }): Promise<LoginOutcome>;
   register(input: {
     username: string;
@@ -338,9 +338,9 @@ export function createUpstream(options: {
     return { ok: true, value: response.body as T };
   };
 
-  /** 站点公开状态(缓存 5 分钟;失败时给默认值)。 */
-  const site = async (): Promise<ApiResult<SiteInfo>> => {
-    if (siteCache !== undefined && Date.now() - siteCache.at < 5 * 60_000) {
+  /** 站点公开状态(缓存 5 分钟;`force` 给手动刷新用)。 */
+  const site = async (force = false): Promise<ApiResult<SiteInfo>> => {
+    if (!force && siteCache !== undefined && Date.now() - siteCache.at < 5 * 60_000) {
       return { ok: true, value: siteCache.value };
     }
     const response = await request('/api/status');
@@ -398,6 +398,8 @@ export function createUpstream(options: {
     const info = await site();
     const flags = info.ok ? info.value : undefined;
     if (flags !== undefined && !flags.passwordLoginEnabled) return { ok: false, code: 'login-disabled' };
+    // 登录接口要 POST /api/user/login?turnstile=<token>;本机没有浏览器 challenge,弹窗会改为网页登录。
+    if (flags?.turnstile === true) return { ok: false, code: 'turnstile' };
     let body: Record<string, unknown> = { username: input.username, password: input.password };
     if (flags?.passwordEncryption === true) {
       const keyResponse = await request('/api/user/login/encryption-key');
