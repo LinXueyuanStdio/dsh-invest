@@ -263,7 +263,7 @@ test('会话视图：not-found 停止重试，而不是每秒刷日志', async (
     warn,
   });
   const provider = datasets.find((one) => one.id === SESSION_VIEW_DATASET_ID)!;
-  const subscription = provider.subscribe(context({ sessionId: 'es1' }, '/ws'), () => undefined);
+  const subscription = provider.subscribe!({ ...context({ sessionId: 'es1' }, '/ws'), minIntervalMs: 5_000 }, () => undefined);
   await vi.advanceTimersByTimeAsync(0);
   expect(warn).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(10_000);

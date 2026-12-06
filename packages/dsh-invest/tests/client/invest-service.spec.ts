@@ -338,7 +338,7 @@ describe('快照与订阅', () => {
     service.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, scope);
     expect(seen).toBe(1);
     off();
-    service.setActiveInstrument(instrumentId('inst-2'), scope);
+    service.setActiveInstrument({ venue: 'test', ticker: 'inst-2' }, scope);
     expect(seen).toBe(1);
   });
 
@@ -347,7 +347,7 @@ describe('快照与订阅', () => {
     const seen: string[] = [];
     service.subscribe(() => { seen.push('坏'); throw new Error('读错字段'); });
     service.subscribe(() => { seen.push('好'); });
-    service.setActiveInstrument(instrumentId('inst-1'), globalScope());
+    service.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, globalScope());
     expect(seen).toEqual(['坏', '好']);
     expect(warnings[0]).toContain('工作空间: 订阅者抛错,已隔离(读错字段)');
   });
