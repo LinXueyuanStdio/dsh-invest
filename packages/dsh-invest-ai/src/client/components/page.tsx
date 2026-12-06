@@ -628,6 +628,9 @@ function AuthDialog(props: {
       className="dsh-invest-ai-dialog"
     >
       <div className="dsh-invest-ai-dialog-body" data-testid="token-plan-auth">
+        {isLogin && status.turnstile === true && turnstile === null
+          ? <p className="dsh-invest-ai-note" data-testid="token-plan-turnstile-hint">{t('login.turnstileBefore')}</p>
+          : null}
         {turnstile !== null
           ? (
             <div className="dsh-invest-ai-turnstile" data-testid="token-plan-turnstile">

@@ -34,6 +34,7 @@ export const DICT_EN = {
   'login.lead': 'Sign in and your models appear in the composer’s model picker.',
   'login.close': 'Close',
   'login.dialog.login': 'Sign in to Token Plan',
+  'login.turnstileBefore': 'This site requires a human check; verification opens after you submit.',
   'login.turnstileWaiting': 'Waiting for the human check…',
   'login.turnstileHint': 'Sign-in continues after the check.',
   'login.turnstileOpen': 'Open verification page',

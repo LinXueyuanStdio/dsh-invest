@@ -184,6 +184,7 @@ describe('Token Plan 页面', () => {
     await flush(() => { (view.query('[data-testid="token-plan-sign-in"]') as HTMLButtonElement).click(); });
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
+    expect(dialog?.querySelector('[data-testid="token-plan-turnstile-hint"]')).not.toBeNull();
     expect(dialog?.querySelector('#dsh-invest-ai-username')).not.toBeNull();
     await flush(() => {
       setInput(dialog?.querySelector('#dsh-invest-ai-username') as HTMLInputElement, 'lin');
