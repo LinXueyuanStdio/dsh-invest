@@ -34,3 +34,21 @@ it('does not mark a known event as unknown', () => {
   const rows = buildChatRows(viewWith({ seq: 1, time: 1, type: 'scheduler/tick', data: { evaluated: 1 } }));
   expect(rows[0]!.unknown).toBeUndefined();
 });
+
+it('renders linked-agent and strategy facts without falling back to the unknown card', () => {
+  const view: ExecutorSessionView = {
+    ...sessionView(),
+    approvals: [],
+    activity: [
+      { seq: 1, time: 1, type: 'link/agent-opened', data: { agentSessionId: 'agent-1' } },
+      { seq: 2, time: 2, type: 'strategy/revision', data: { revision: 3 } },
+      /* 这三个是内部机制：payload 里的定义/参数不上 wire，对话里只剩 id。 */
+      { seq: 3, time: 3, type: 'market/observation', data: { watchId: 'binance:BTCUSDT' } },
+      { seq: 4, time: 4, type: 'trigger/fired', data: { triggerId: 'tr-1' } },
+      { seq: 5, time: 5, type: 'account/config', data: { accountId: 'a1', marginMode: 'isolated' } },
+    ],
+  };
+  const rows = buildChatRows(view);
+  expect(rows.map((row) => row.title)).toEqual(['Agent 已接入', '策略已更新']);
+  expect(rows.every((row) => row.unknown === undefined)).toBe(true);
+});

@@ -447,6 +447,9 @@ export const DICT_EN = {
   'executor.chat.inject.failed': 'Delivery failed',
   'executor.chat.inject.turn': 'Turn of {agent}',
   'executor.chat.policy.title': 'Policy {policy} updated',
+  'executor.chat.strategy.revised': 'Strategy updated',
+  'executor.chat.link.opened': 'Agent connected',
+  'executor.chat.link.closed': 'Agent disconnected',
   'executor.chat.market.title': 'Market watch {watch}',
   'executor.chat.session.updated': 'Session status updated',
 
