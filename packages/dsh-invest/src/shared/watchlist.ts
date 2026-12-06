@@ -287,7 +287,7 @@ export interface WatchlistQuote {
   readonly ticker?: string;
   /** 代码(行情优先于条目名)。 */
   readonly code?: string;
-  /** 名称(行情里的目录名优先于条目名)。 */
+  /** 名称(行情面的显示名;与条目名冲突时条目名优先,见 displayNameOf)。 */
   readonly name?: string;
   /** 市场。 */
   readonly market?: string;
