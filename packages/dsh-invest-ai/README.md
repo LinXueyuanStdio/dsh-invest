@@ -14,7 +14,7 @@
 ## 登录
 
 - **密码登录**：`POST /api/user/login` 由本机 host 调站点，登录后自动续期 15 分钟的 access token，并用 refresh token 轮换。
-- **注册**：只在站点网页完成。未登录页与登录弹窗都只给「在网页注册」，本包不收集注册信息，也没有注册动作。
+- **注册**：只在站点网页完成。未登录页与登录弹窗都只给「在网页注册」；agent 的 `me.token_plan.register` 也只打开站点注册页，不创建账号。
 - **两步验证**：登录返回挑战后，页面会要求验证码；agent 用 `me.token_plan.login_2fa` 完成。
 - **OAuth**：站点 `/api/status` 打开 `github / discord / oidc / linuxdo` 时，页面出现「在浏览器登录」。本机起一个临时 loopback 回调，把 `code + state` 交给站点自己的 `/api/oauth/:provider` 完成交换。前提是 OAuth 提供方允许 `http://127.0.0.1:<port>/oauth` 作为 redirect_uri；不允许时流程会超时并给可读错误。当前部署没有开启 OAuth 提供商，所以这个入口默认不出现。
 - 站点开启 `password_login_encryption_enabled` 时，Node 无法生成带 `password-v2` OAEP label 的信封；首版会明确报错，不支持这种部署。
@@ -47,6 +47,7 @@
 
 | 动作 | 用途 |
 |---|---|
+| `me.token_plan.register` | 打开网页端注册页（不创建账号） |
 | `me.token_plan.login` | 密码登录 |
 | `me.token_plan.login_2fa` | 完成两步验证 |
 | `me.token_plan.logout` | 退出并清理凭据 |

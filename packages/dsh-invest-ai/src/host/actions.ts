@@ -117,6 +117,17 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
+      name: 'me.token_plan.register',
+      side: 'host',
+      class: 'headless',
+      title: '打开 Token Plan 网页注册',
+      args: statusArgs,
+      idempotency: 'mutable',
+      async run() {
+        return account.openRegister();
+      },
+    },
+    {
       name: 'me.token_plan.login_2fa',
       side: 'host',
       class: 'headless',

@@ -26,6 +26,7 @@ function account(overrides: Partial<AiAccount> = {}): AiAccount {
     logout: vi.fn(async () => ({ ...STATUS, loggedIn: false })),
     rechargeBalance: vi.fn(async () => ({ ok: true as const })),
     openRecharge: vi.fn(async () => ({ url: 'https://ai.dsh-invest.com/wallet', opened: true })),
+    openRegister: vi.fn(async () => ({ url: 'https://ai.dsh-invest.com/sign-up', opened: true })),
     snapshot: () => STATUS,
     recordFailure: () => undefined,
     clearFailure: () => undefined,
@@ -58,6 +59,7 @@ describe('Token Plan 动作', () => {
     expect(names.every((name) => name.startsWith('me.token_plan.'))).toBe(true);
     expect(names).toEqual(expect.arrayContaining([
       'me.token_plan.login',
+      'me.token_plan.register',
       'me.token_plan.models',
       'me.token_plan.balance',
       'me.token_plan.open_recharge',
@@ -70,6 +72,14 @@ describe('Token Plan 动作', () => {
     const actions = createAiActions(fake);
     await actionOf(actions, 'me.token_plan.login').run({ username: 'lin', password: 'secret' });
     expect(fake.login).toHaveBeenCalledWith('lin', 'secret');
+  });
+
+  it('注册动作只打开网页注册页,不调用账号注册', async () => {
+    const fake = account();
+    const result = await actionOf(createAiActions(fake), 'me.token_plan.register').run({});
+    expect(result).toEqual({ url: 'https://ai.dsh-invest.com/sign-up', opened: true });
+    expect(fake.openRegister).toHaveBeenCalledTimes(1);
+    expect(fake.register).not.toHaveBeenCalled();
   });
 
   it('两步验证挑战作为结果返回,不是失败', async () => {

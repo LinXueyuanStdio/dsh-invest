@@ -35,6 +35,7 @@ function account(): AiAccount {
     refresh: async () => STATUS,
     rechargeBalance: async () => ({ ok: true }),
     openRecharge: async () => ({ url: 'https://ai.dsh-invest.com/wallet', opened: true }),
+    openRegister: async () => ({ url: 'https://ai.dsh-invest.com/sign-up', opened: true }),
     snapshot: () => STATUS,
     recordFailure: () => undefined,
     subscribe: () => () => undefined,

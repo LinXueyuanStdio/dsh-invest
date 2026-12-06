@@ -807,7 +807,7 @@
       <p>首版只做四件事，且都在同一处收口：</p>
       <ul>
         <li><strong>登录</strong>：未登录页只留一句说明、登录按钮与「在网页注册」；登录表单放进宿主 <code>Modal</code>，用户名/密码走本机 host 代理，登录态与 API key 只落宿主凭据域。</li>
-        <li><strong>注册</strong>：插件不收集注册信息；「在网页注册」打开 <code>ai.dsh-invest.com/sign-up</code>，账号在站点上创建。</li>
+        <li><strong>注册</strong>：插件不收集注册信息；「在网页注册」打开 <code>ai.dsh-invest.com/sign-up</code>，账号在站点上创建。agent 的 <code>me.token_plan.register</code> 也只打开这个页面。</li>
         <li><strong>选模型</strong>：登录后从后端取模型清单，注册成宿主 LLM provider，模型出现在对话框的模型选择器里。不另画下拉。</li>
         <li><strong>看余额</strong>：剩余额度、本期已用、最近一次失败，一行状态；详情页展开。</li>
         <li><strong>去充值</strong>：只给入口和跳转；余额支付走 new-api 的订阅余额接口，支付页面留在 ai.dsh-invest.com。</li>
@@ -1276,6 +1276,7 @@
         <table>
           <thead><tr><th>动作</th><th>做什么</th><th>返回</th></tr></thead>
           <tbody>
+            <tr><td><code>me.token_plan.register</code></td><td>打开站点注册页；不创建账号</td><td><code>{ url, opened }</code></td></tr>
             <tr><td><code>me.token_plan.login</code></td><td>密码登录，建立会话与 API key</td><td>同上</td></tr>
             <tr><td><code>me.token_plan.logout</code></td><td>清会话与凭据，撤销 provider</td><td><code>{ loggedIn: false }</code></td></tr>
             <tr><td><code>me.token_plan.models</code></td><td>重新拉模型清单</td><td><code>{ models, count }</code></td></tr>

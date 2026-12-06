@@ -25,6 +25,7 @@ import { createSessionStore, type CredentialsLike, type SessionState } from './s
 import {
   createUpstream,
   rechargeUrlOf,
+  registerUrlOf,
   type ApiResult,
   type FetchLike,
   type LoginOutcome,
@@ -60,6 +61,8 @@ export interface AiAccount {
   plans(): Promise<readonly AiPlan[]>;
   rechargeBalance(planId: number): Promise<{ readonly ok: boolean; readonly code?: string }>;
   openRecharge(): Promise<{ readonly url: string; readonly opened: boolean }>;
+  /** 打开站点注册页;本包不创建账号。 */
+  openRegister(): Promise<{ readonly url: string; readonly opened: boolean }>;
   recordFailure(code: string): void;
   clearFailure(): void;
   site(): Promise<SiteInfo | undefined>;
@@ -413,6 +416,11 @@ export function createAiAccount(options: {
     },
     async openRecharge() {
       const url = rechargeUrlOf(options.config().baseUrl);
+      const opened = await (options.openBrowser ?? openExternal)(url);
+      return { url, opened };
+    },
+    async openRegister() {
+      const url = registerUrlOf(options.config().baseUrl);
       const opened = await (options.openBrowser ?? openExternal)(url);
       return { url, opened };
     },
