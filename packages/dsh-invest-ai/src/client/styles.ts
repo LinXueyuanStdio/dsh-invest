@@ -536,6 +536,7 @@ export const AI_CSS = `
 }
 
 .dsh-invest-ai-button {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -721,6 +722,7 @@ export const AI_CSS = `
 }
 
 .dsh-invest-ai-input {
+  box-sizing: border-box;
   width: 100%;
   min-height: 34px;
   padding: 6px 9px;
