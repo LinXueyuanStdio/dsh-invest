@@ -670,3 +670,176 @@ raw|text` 上的 `indexOf/split(':')`，`parseInstrument*` 走另一条按行白
    B1-B9 消掉后应把 baseline 清零。
 6. **B5-B8**：provider 内部的号段表属于上游协议知识，可留；但
    `venueDeclOf(...).market` / `marketOfVenue` 就在旁边时不该再猜。
+
+---
+
+## 第十一轮复扫（2026-12-07，HEAD `b2144b6a0`）：`parseInstrumentRef` / `instrumentSymbolOf`
+
+**口径**沿用第十轮；**范围**这两个函数的全部调用点，再顺着它们的产物找下游。
+**方法**：逐个看调用点的上游是否已有结构字段，以及产物被谁当身份用。
+
+### 0. 结论
+
+1. **解析侧已经收口**。`parseInstrumentRef` 7 处外部调用、`parseInstrument` 7 处，全部落在
+   第十轮裁定过的边界（HTTP / agent 动作 / Vela / 手输 / 会话 header / 旧串入口）。
+   `node scripts/identity-parsing.mjs` 绿；冒号基线 6 条、形状基线 13 条。
+2. **瓶颈换到了序列化侧**。`instrumentSymbolOf` 的 10 个调用点里，3 处给报价面、2 处给
+   窗口/联动位、2 处给详情 target、3 处给 report payload。产物一旦落进字段，下游只剩串
+   可用。
+3. **同一份语法的手写副本没有减少**。至少 13 个文件在拼 `venue[:market]:ticker`；键有
+   4 套规范化规则；2 处在解析之后用正则把原始大小写找回来。
+
+### A. 调用点
+
+**`parseInstrumentRef`（7 处外部调用）**
+
+| 位置 | 输入来源 | 判定 |
+|---|---|---|
+| `packages/dsh-invest/src/shared/invest/identity.ts:251` | 自身实现 | 唯一语法 |
+| `packages/dsh-invest/src/host/invest/http-input.ts:28` | URL 查询参数 `instrument` | 边界；`venue/ticker/market` 优先，串只作旧参数兜底 |
+| `packages/dsh-invest/src/host/charts/actions.ts:367` | agent 动作 `symbol` | 边界 |
+| `packages/dsh-invest/src/host/trading/session-instrument.ts:29` | 会话 header 字符串 | **内部往返**，见 B1 |
+| `packages/dsh-invest/src/client/chart/vela-symbol.ts:16`、`:33`、`:48` | Vela 回传的串 | 边界；三个导出函数都是「图里没有结构时」的兜底 |
+| `packages/dsh-invest-canvas/src/client/cards/target.ts:27` | 编辑框草稿 | 边界；配置里只存结构 |
+
+**`parseInstrument`（7）**
+
+| 位置 | 判定 |
+|---|---|
+| `packages/dsh-invest/src/host/invest/directory.ts:244`、`:252`、`:266` | 旧串入口：`resolveInstrument` / `resolveHistory` / `resolveHistoryCandidates` 仍只收串 |
+| `packages/dsh-invest/src/host/invest/router.ts:210`、`:516`、`:530` | 旧串入口的最小兜底；`instrumentOfTarget` 会先把结构拼回串（B2） |
+| `packages/dsh-invest/src/client/chart/prediction.ts:32` | Vela 串取 venue，只读 |
+
+**`instrumentSymbolOf`（10）**
+
+| 位置 | 产物去向 | 判定 |
+|---|---|---|
+| `packages/dsh-invest/src/host/quotes/service.ts:194`、`:240`、`:318` | `QuoteTarget.instrumentId`、请求集合、回包对账 | **契约缺字段**，见 B3 |
+| `packages/dsh-invest/src/client/invest/service.ts:239`、`:414` | `displayedInstrument` 的返回值、`InvestWindow.instrumentId` | 见 B5 |
+| `packages/dsh-invest-watchlist/src/client/components/watchlist-surface.tsx:1398`、`:1423` | `InstrumentDetailTarget.instrumentId` | 见 B4 |
+| `packages/dsh-invest-watchlist/src/client/components/watchlist-surface.tsx:1800`、`:2779`；`packages/dsh-invest/src/client/chart/extensions.ts:1395` | report 的 `instrument` 字段 | wire；本仓没有消费方（事件名只在发送侧出现） |
+
+### B. 发现
+
+**B1 会话 header 的写-读对（P1）**
+`packages/dsh-invest/src/host/trading/executor-session-create.ts:65` 用
+`sessionInstrumentTextOf` 写成 `TICKER` / `MARKET:TICKER`；
+`executor-session-market.ts:107` 用 `sessionInstrumentOf` 读回来。三个问题：
+
+- 串里不存 venue，读时一律用账户 venue。跨 venue 的清单被静默归到账户的 venue。
+- `session-instrument.ts:36` 用 `marketOfKey(parsed.venue)` 判断第一段是市场还是 venue，
+  按词表猜身份；venue id 恰好叫 `spot` / `fund` / `margin` 时会被当成市场。
+- 订阅键另写一套：`executor-session-market.ts:78` 是 `venue|market|ticker|timeframe`，
+  与 `instrumentRefKey` 的 NUL 不同。
+
+**B2 Router 自己拼串再交给目录拆（P1）**
+`packages/dsh-invest/src/host/invest/router.ts:156-164` 的 `instrumentOfTarget` 在结构化
+字段齐全时仍会拼出 `venue:market:ticker`；`resolveSeriesOf`（`:515`）再交给
+`directory.resolveInstrument` / `resolveHistory`，`directory.ts:244/252/266` 用
+`parseInstrument` 拆回来。`SeriesQuery` 同时保留 `instrument?: string` 与
+`venue/ticker/market`（`router.ts:232-239`）。结构化分支已经存在，但拼串在函数入口
+无条件执行。
+
+**B3 报价行只带串（P1）**
+`packages/dsh-invest/src/shared/invest/quote.ts:104` 的 `QuoteRow` 只有 `instrumentId`；
+请求侧的 `QuoteTarget` 同时有 `venue/ticker/market`（`:82-91`）。于是 host 先拼
+（`quotes/service.ts:194`），provider 原样回填
+（`integrations/dsh-invest-provider-binance/src/shared/manifest.ts:318/344`、
+`integrations/dsh-invest-provider-ccxt/src/shared/manifest.ts:491/520`），host 再按字符串
+对账（`quotes/service.ts:350`）。报价行的身份本来就可以直传结构。
+
+**B4 详情页面键由调用方各拼各的（P2）**
+`packages/dsh-invest/src/client/instrument/types.ts:22-42` 让 `instrumentId` 可选、
+`DetailTarget` 里必有；`target.ts:24` 兜底 `?? ticker`。生产者写法不一致：
+`invest/service.ts:459` 用 `ticker`；`instrument/builtin/chart.tsx:29` 用 `ref.ticker`；
+`watchlist-surface.tsx:1398` 用 `venue:market:ticker`；
+`client/components/chart-avatar.ts:60` 用 `venue:ticker`。同一个
+`binance:spot:BTCUSDT` 可能得到 `BTCUSDT` / `binance:BTCUSDT` /
+`binance:spot:BTCUSDT` 三个页面键。页面栈的 entry id 与它无关（`invest/pages.ts:142`），
+用到它的是持久化、telemetry 与 `data-symbol`。
+
+**B5 窗口模型同时存结构和串（P2）**
+`packages/dsh-invest/src/client/invest/types.ts:126` 的 `InvestWindow.instrumentId` 由
+`openWindow` 用 `instrumentSymbolOf` 写入（`invest/service.ts:414`）；同一快照里
+`activeInstrument` 已经是结构（`invest/types.ts:156`）。`displayedInstrument`
+（`invest/service.ts:235-241`）又把两者折成一个串返回。
+
+**B6 序列化副本（P2）**
+同一语法在这些地方各写一遍：
+`packages/dsh-invest-canvas/src/client/cards/target.ts:65`、
+`packages/dsh-invest/src/host/invest/router.ts:163`、
+`packages/dsh-invest/src/index.ts:2405`、
+`packages/dsh-invest/src/client/chart/candle-overlay.ts:131`、
+`packages/dsh-invest/src/client/chart/vela-controller.ts:778`、
+`packages/dsh-invest/src/host/trading/session-instrument.ts:51`、
+`packages/dsh-invest/src/client/components/chart-avatar.ts:60`、
+`packages/dsh-invest/src/client/components/chart-page.tsx:2028`、
+`packages/dsh-invest-home/src/client/discover/search.ts:222`、
+`packages/dsh-invest-market/src/client/detail-tabs/related-etfs.tsx:56`、
+`integrations/dsh-invest-provider-viben/src/client/cards/today.tsx:55`、
+`integrations/dsh-invest-provider-sina/src/client/rankings.ts:72`、
+`integrations/dsh-invest-provider-eastmoney/src/client/rankings.ts:72`。
+规范化也不一致：`instrumentSymbolOf` 原样保留大小写；`velaSymbolOf` 按 Vela 的约束丢
+market；`sessionInstrumentTextOf` 丢 venue；`vela-controller.ts:778` 用
+`providerOfSymbol` 的原始大小写重建；`index.ts:2405` 在路由层再拼一次。
+
+**B7 对齐键 4 套（P2）**
+
+| 键 | 位置 | 规范化 |
+|---|---|---|
+| `instrumentRefKey` | `identity.ts:297` | NUL 分隔，venue/market 小写，ticker 原样 |
+| `overlayInstrumentKey` | `client/chart/candle-overlay.ts:126` | 冒号分隔，ticker 大写并剥市场段 |
+| `instrumentKeyOf` | `shared/trading/types.ts:519` | NUL 分隔，ticker 去非字母数字并大写 |
+| 会话订阅键 | `host/trading/executor-session-market.ts:78` | 竖线分隔 |
+
+同一只标的在四个子系统里四个键，跨子系统对账前必须先统一。
+
+**B8 解析完再用正则补回（P2）**
+`packages/dsh-invest/src/client/chart/order-chart-model.ts:94/110`：
+`parseInstrumentRef` 把 venue 小写，`VENUE_PREFIX` 再从原串取一次大小写。
+`packages/dsh-invest/src/client/chart/vela-controller.ts:330-341`：`barKeysFor` 用
+`providerOfSymbol` + `slice` 手工重建历史缓存键，并把 venue 小写。
+
+**B9 全局词表猜市场（P2）**
+`splitTickerMarketGlobal` 在 `client/chart/venue-market.ts:96/110`、
+`client/history/provider.ts:47` 使用（客户端拿不到 manifest）。`identity.ts:44-52` 的注释
+同一页里写着任何自写切分都是重写语法。
+
+**B10 形状推断 13 条（P2，沿用第十轮）**
+基线没有下降；`packages/dsh-invest-market/src/client/instrument-link.ts` 占 7 条。
+第十轮的 B1-B9 仍是存量。
+
+**B11 门禁的盲区（P2）**
+`scripts/identity-parsing.mjs` 只扫 `indexOf/lastIndexOf/split(':')`（`:103-106`）与
+`parseInstrument*` 调用（`:43`）；模板拼接一条都不扫（B6 全部通过），`.test/.exec` 里的
+身份正则也不扫（`packages/dsh-invest-market/src/client/instrument-link.ts:231/334`、
+`integrations/dsh-invest-provider-ccxt/src/shared/symbols.ts:20`）。
+`PARSER_ALLOW` 的理由有过期项：`router.ts` 的「quote/coverage 已有结构分支」
+（`scripts/identity-parsing.mjs:54-56`）描述的是本轮之前的状态。
+
+**B12 venue id 规则抄错了一份（P1，可复现）**
+`packages/dsh-invest-watchlist/src/client/manual.ts:17` 的
+`VENUE = /^[a-z][a-z0-9_-]{0,23}$/` 与核心的 `CUSTOM_ID`
+（`packages/dsh-invest/src/shared/settings.ts:43`）逐字相同，注释也写着「与核心 CUSTOM_ID
+同一套规则」；核心的 venue id 规则在 `identity.ts:30`（允许 `.`，长度 32）。后果：
+`ccxt.okx`、`eastmoney.sh.stock` 这类带点的 venue 手输时被 `bad-format` 拒绝。
+`TICKER`（`manual.ts:20`）的字符集不含冒号，`:56` 又显式拒绝第二个冒号，ccxt 永续
+`BTC/USDT:USDT` 同样进不来。
+手输还会把 ticker 大写（`:55`），目录行是源侧小写；`instrumentRefKey` 保留大小写，
+`host/watchlist/shape.ts:315` 只按这个键去重，`SH600519` 与 `sh600519` 可以同时成为两条
+membership。
+
+### C. 建议顺序
+
+1. **B12**：`manual.ts` 改用 `dsh-invest/identity` 的 `venueId`（纯入口，`watchlist-surface`
+   已有先例）；ticker 允许已声明市场键与一个冒号；ticker 保持源侧写法。改动独立，可先用
+   单测钉住。
+2. **B3**：`QuoteRow` 补 `venue/ticker/market`，报价对账改 `instrumentRefKey`；
+   `instrumentId` 降为可选展示字段。wire 变动需要跟着 provider 包一起改。
+3. **B2**：`resolveSeriesOf` 只在 `ref === undefined` 时调 `instrumentOfTarget`；
+   `SeriesQuery.instrument` 标成旧串入口。
+4. **B1**：session format 的 `instruments` 改成 `{ venue, market?, ticker }[]`；两个字符串
+   函数只留给旧文件读入。
+5. **B4/B5**：页面键与窗口标的改由详情/核心派生，调用方只给 `venue/ticker/market`。
+6. **B6-B8**：合并到 `instrumentSymbolOf` / `instrumentRefKey`，删副本与 `VENUE_PREFIX`。
+7. **B11**：门禁加「模板拼身份串」判据，B6 的 13 处先进 baseline 再逐条消。
