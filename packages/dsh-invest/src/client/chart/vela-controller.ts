@@ -34,6 +34,7 @@
  * @module dsh-invest/client/chart/vela-controller
  */
 
+import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import { DARK_THEME, LIGHT_THEME, sharedBarStore, type VelaTheme } from '@luxalgo/vela';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type {
@@ -48,7 +49,7 @@ import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import { INTRADAY_PRICE_STYLE } from './intraday-vela.ts';
 import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
-import { parseInstrumentRef, providerOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { providerOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import { reportToHost } from '../diagnostics.ts';
@@ -410,8 +411,8 @@ function depthBars(
  * @returns 属于活动标的时为 true。
  */
 function isActiveSymbolFailure(failed: string, active: string): boolean {
-  const a = parseInstrumentRef(failed);
-  const b = parseInstrumentRef(active);
+  const a = instrumentOfVelaSymbol(failed);
+  const b = instrumentOfVelaSymbol(active);
   if (a === undefined || b === undefined) return true;
   return a.venue.trim().toLowerCase() === b.venue.trim().toLowerCase()
     && a.ticker.trim().toUpperCase() === b.ticker.trim().toUpperCase();
@@ -716,16 +717,7 @@ export function createVelaController(
    * @param symbol - `VENUE[:MARKET]:TICKER`。
    * @returns 结构化身份；写法不认识时 undefined。
    */
-  const instrumentOfText = (symbol: string): ChartInstrument | undefined => {
-    const parts = parseInstrumentRef(symbol);
-    return parts === undefined
-      ? undefined
-      : {
-        venue: parts.venue,
-        ...(parts.market === undefined ? {} : { market: parts.market }),
-        ticker: parts.ticker,
-      };
-  };
+  const instrumentOfText = (symbol: string): ChartInstrument | undefined => instrumentOfVelaSymbol(symbol);
 
   /** 把结构化标的登记给 provider（事实按 ticker 存，图标按完整 Vela 串存）。 */
   const seedInstrument = (

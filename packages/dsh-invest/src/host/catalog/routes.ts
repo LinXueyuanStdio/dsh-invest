@@ -10,8 +10,8 @@
 
 import { ASSET_CLASSES, type AssetClass } from '../../shared/market/ids.ts';
 import type { CatalogRefreshAccepted, CatalogRow, CatalogSlotDecl } from '../../shared/invest/catalog.ts';
-import { parseInstrumentRef } from '../../shared/invest/identity.ts';
 import { readBody, type HttpRequestLike as BodyRequestLike } from '../lake/http.ts';
+import { instrumentQueryOf } from '../invest/http-input.ts';
 import type { CatalogService } from './service.ts';
 
 /** 请求面。 */
@@ -485,12 +485,7 @@ export async function handleCatalogRoute(
      * 只给外部调用者留的串入口，拆出来的市场段也进查询，不再把 `etf:000021`
      * 整段当 ticker 去目录里比。
      */
-    const venue = (url.searchParams.get('venue') ?? '').trim();
-    const ticker = (url.searchParams.get('ticker') ?? '').trim();
-    const market = (url.searchParams.get('market') ?? '').trim();
-    const parsed = venue !== '' && ticker !== ''
-      ? { venue, ticker, ...(market === '' ? {} : { market }) }
-      : parseInstrumentRef((url.searchParams.get('instrument') ?? '').trim());
+    const parsed = instrumentQueryOf(url.searchParams);
     if (parsed === undefined) {
       sendJson(res, 400, { code: 'bad-args', message: 'instrument 或 venue+ticker 必填。' });
       return true;

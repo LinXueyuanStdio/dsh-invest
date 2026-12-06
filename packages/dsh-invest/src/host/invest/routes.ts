@@ -17,6 +17,7 @@
  * @module dsh-invest/host/invest/routes
  */
 
+import { instrumentQueryOf } from './http-input.ts';
 import type { DataErrorCode, DataResult, InvestRouter, SeriesQuery } from './router.ts';
 
 /** 请求的最小面（与宿主 handler 的入参兼容）。 */
@@ -79,9 +80,8 @@ function stringParam(params: URLSearchParams, name: string): string | undefined 
 }
 
 interface ParsedSeries {
-  readonly instrument?: string;
-  readonly venue?: string;
-  readonly ticker?: string;
+  readonly venue: string;
+  readonly ticker: string;
   readonly market?: string;
   readonly type?: string;
   readonly timeframe: string;
@@ -100,16 +100,13 @@ interface ParsedSeries {
  * 不同的 400，而调用方只能靠猜。
  */
 function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries } | { ok: false; message: string } {
-  const instrument = stringParam(params, 'instrument');
-  const venue = stringParam(params, 'venue');
-  const ticker = stringParam(params, 'ticker');
-  const market = stringParam(params, 'market');
+  const target = instrumentQueryOf(params);
   const type = stringParam(params, 'type');
   const timeframe = stringParam(params, 'timeframe');
   if (timeframe === undefined) {
     return { ok: false, message: 'timeframe 必填' };
   }
-  if (instrument === undefined && (venue === undefined || ticker === undefined)) {
+  if (target === undefined) {
     return { ok: false, message: 'instrument 或 venue+ticker 必填' };
   }
   const session = stringParam(params, 'session');
@@ -128,10 +125,9 @@ function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries 
   return {
     ok: true,
     value: {
-      ...(instrument === undefined ? {} : { instrument }),
-      ...(venue === undefined ? {} : { venue }),
-      ...(ticker === undefined ? {} : { ticker }),
-      ...(market === undefined ? {} : { market }),
+      venue: target.venue,
+      ticker: target.ticker,
+      ...(target.market === undefined ? {} : { market: target.market }),
       ...(type === undefined ? {} : { type }),
       timeframe,
       ...(from === undefined ? {} : { from }),
@@ -237,15 +233,9 @@ export async function handleRouterRoute(
       write(res, req, 400, { ok: false, code: 'bad-args', message: 'from 与 to 必填' });
       return true;
     }
-    if (series.instrument === undefined && (series.venue === undefined || series.ticker === undefined)) {
-      router.noteError?.('bad-args');
-      write(res, req, 400, { ok: false, code: 'bad-args', message: 'instrument 或 venue+ticker 必填' });
-      return true;
-    }
     writeResult(req, res, await router.coverage({
-      ...(series.instrument === undefined ? {} : { instrument: series.instrument }),
-      ...(series.venue === undefined ? {} : { venue: series.venue }),
-      ...(series.ticker === undefined ? {} : { ticker: series.ticker }),
+      venue: series.venue,
+      ticker: series.ticker,
       ...(series.market === undefined ? {} : { market: series.market }),
       timeframe: series.timeframe,
       from: series.from,

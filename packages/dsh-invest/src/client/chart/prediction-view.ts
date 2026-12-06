@@ -7,7 +7,7 @@
  * @module dsh-invest/client/chart/prediction-view
  */
 
-import { parseInstrumentRef } from '../../shared/invest/identity.ts';
+import { tickerOfVelaSymbol } from './vela-symbol.ts';
 
 /** 目录里一条标的的最小形状。 */
 export interface PredictionSymbolRow {
@@ -44,8 +44,7 @@ export interface PredictionGroup {
  * 预测历史/目录只认最后一段。
  */
 export function tickerOfChartSymbol(symbol: string, declared: readonly string[] = ['prediction']): string {
-  const parts = parseInstrumentRef(symbol, declared);
-  return (parts?.ticker ?? symbol).trim();
+  return tickerOfVelaSymbol(symbol, declared);
 }
 
 /** 事件里 market 的身份:`<marketId>.<outcomeIndex>` 的前半段。 */

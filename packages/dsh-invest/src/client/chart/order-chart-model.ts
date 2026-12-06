@@ -8,7 +8,8 @@
 
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
-import { marketOfKey, parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { marketOfKey, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 
 /** 迷你图提供的周期档位（Vela 写法）。 */
 export const ORDER_CHART_TIMEFRAMES = ['15', '60', '240', 'D'] as const;
@@ -104,7 +105,7 @@ const VENUE_PREFIX = /^([A-Za-z][A-Za-z0-9_.-]*):/;
 export function orderChartRef(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): OrderChartRef | undefined {
   const instrument = subject.instrument.trim();
   if (instrument === '') return undefined;
-  const parsed = parseInstrumentRef(instrument);
+  const parsed = instrumentOfVelaSymbol(instrument);
   if (parsed !== undefined) {
     const rawVenue = VENUE_PREFIX.exec(instrument)?.[1] ?? parsed.venue;
     return {

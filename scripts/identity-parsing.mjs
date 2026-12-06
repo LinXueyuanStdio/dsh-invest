@@ -44,7 +44,8 @@ const PARSER_CALL = /\b(?:parseInstrumentRef|parseInstrument)\s*\(/;
 
 /** 允许的规范解析器调用：file + 归一化后的行文本 + 理由。每次新增都必须写理由。 */
 export const PARSER_ALLOW = [
-  { file: 'packages/dsh-invest/src/host/catalog/routes.ts', text: ': parseInstrumentRef((url.searchParams.get(\'instrument\') ?? \'\').trim());', reason: 'HTTP 查询参数' },
+  { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/host/invest/http-input.ts', text: 'const parsed = parseInstrumentRef((params.get(\'instrument\') ?? \'\').trim());', reason: 'HTTP 查询参数' },
   { file: 'packages/dsh-invest/src/host/charts/actions.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'agent 动作入参' },
   { file: 'packages/dsh-invest/src/host/trading/routes.ts', text: ': parseInstrument(raw);', reason: 'HTTP /instrument' },
   { file: 'packages/dsh-invest/src/host/trading/executor-adapter.ts', text: 'const parsed = parseInstrumentRef(text);', reason: '下单意图归一' },
@@ -67,12 +68,8 @@ export const PARSER_ALLOW = [
   { file: 'packages/dsh-invest/src/client/instrument/book-body.tsx', text: 'const raw = parseInstrumentRef(ticker)?.ticker ?? ticker;', reason: 'base/quote 契约缺口（调研 §D4）' },
   { file: 'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', text: 'const ref = parseInstrumentRef(symbol);', reason: '详情图换标的入口（Vela）' },
   { file: 'packages/dsh-invest/src/client/instrument/builtin/chart.tsx', text: 'const venue = target.venue ?? parseInstrumentRef(target.instrumentId)?.venue ?? \'\';', reason: '详情图换标的入口（Vela）' },
-  { file: 'packages/dsh-invest/src/client/chart/vela-controller.ts', text: 'const a = parseInstrumentRef(failed);', reason: 'Vela 只回传字符串' },
-  { file: 'packages/dsh-invest/src/client/chart/vela-controller.ts', text: 'const b = parseInstrumentRef(active);', reason: 'Vela 只回传字符串' },
-  { file: 'packages/dsh-invest/src/client/chart/vela-controller.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/client/chart/extensions.ts', text: 'const parts = given.venue !== \'\' && given.ticker !== \'\' ? undefined : parseInstrumentRef(raw);', reason: '自选读时迁移 + Vela 回调' },
   { file: 'packages/dsh-invest/src/client/chart/extensions.ts', text: 'const parts = parseInstrumentRef(instrumentId);', reason: '自选读时迁移 + Vela 回调' },
-  { file: 'packages/dsh-invest/src/client/chart/extensions.ts', text: 'const venue = parseInstrumentRef(api.symbol)?.venue ?? \'\';', reason: '自选读时迁移 + Vela 回调' },
   { file: 'packages/dsh-invest/src/client/chart/prediction.ts', text: 'return parseInstrument(symbol)?.venue ?? \'\';', reason: 'Vela 预测面板' },
   { file: 'packages/dsh-invest/src/client/chart/prediction-view.ts', text: 'const parts = parseInstrumentRef(symbol, declared);', reason: 'Vela 预测面板' },
   { file: 'packages/dsh-invest/src/client/chart/candle-overlay.ts', text: 'const parts = parseInstrumentRef(raw);', reason: 'Vela 叠加' },
