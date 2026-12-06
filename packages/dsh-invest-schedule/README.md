@@ -165,6 +165,14 @@ agent 用 `executor.subscribe`（`{ kind:'alerts', key:{alertId?} }`）或 execu
 过滤（有 executor session 的 agent 可按 alertId 或空 key 订阅）。页面收到事件后
 合并 `refresh()`，10 秒轮询保留为断线兜底。
 
+### 全局 outbox 与右下角提醒
+
+schedule 浏览器插件 `apply` 时就启动 `startAlertOutbox`，不等用户打开「我的 →
+价格预警」：它订阅 `ctx.invest.alerts` 的 `{}`，命中 `hit` 时调用 core 的
+`showToast`，在宿主 `shell.overlay` 的右下角弹 8 秒行情预警；按 `hit.id` 去重。
+mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面内**提醒，不是系统
+通知；DSH App/页面没运行时不会弹，命中仍留在 `price_hits` 里。
+
 ## 存储
 
 `defineDomain({ name: 'dsh_invest_schedule', version: 1, layout: 'per-record' })`，五张表：

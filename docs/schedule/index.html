@@ -720,6 +720,15 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           <code>price_hits</code> 并发布 mux 事件，订阅是独立通道。
         </p>
 
+        <h3>全局 outbox</h3>
+        <p>
+          schedule 浏览器插件一挂载就启动 outbox，不等用户打开价格预警页：订阅
+          <code>ctx.invest.alerts</code> 的 <code>{}</code>，命中后调用 core 的
+          <code>showToast</code>，在 <code>shell.overlay</code> 的右下角弹 8 秒提醒，
+          按 <code>hit.id</code> 去重；mux 端口晚到会短暂重试。它是页面内 toast，
+          不是系统通知；App/页面没运行时不会弹。
+        </p>
+
         <h3>界面与动作</h3>
         <p>
           「我的 → 价格预警」独立二级页：列表/状态、编辑器、详情（最近命中）。

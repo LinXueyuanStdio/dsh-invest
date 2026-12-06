@@ -1276,6 +1276,12 @@ export type {
   SymbolWarmResult,
 } from './components/symbol-search-panel.tsx';
 
+/*
+ * 插件级通知：宿主没有通知服务，核心的 toast host 是 shell.overlay 上的全局
+ * toaster。子插件（例如价格预警 outbox）只发请求，渲染与右下角位置归核心。
+ */
+export { dismissToast, showDetailToast, showToast, subscribeToasts, currentToasts } from './notifications.ts';
+export type { ToastItem, ToastKind, ToastRequest } from './notifications.ts';
 export { subscribeCatalogEvents } from './catalog-events.ts';
 export type { CatalogEvent } from '../shared/invest/catalog.ts';
 
