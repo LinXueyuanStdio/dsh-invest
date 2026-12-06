@@ -19,9 +19,9 @@ const SEEDED_OVERLAY = 'sse:510300';
 
 /**
  * 种一张已经带叠加的图：root 文档 + workspace 里 cell 的 native 账本。
- * @param overlay - 预先叠加的标的。
+ * 叠加身份是结构字段（venue/ticker），不再是单个 symbol 串。
  */
-async function seedOverlayChart(overlay: string): Promise<void> {
+async function seedOverlayChart(): Promise<void> {
   const root = process.env.DSH_E2E_WORKSPACE;
   if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
   const charts = join(root, '.dsh', 'invest', 'charts');
@@ -55,7 +55,10 @@ async function seedOverlayChart(overlay: string): Promise<void> {
         drawings: { version: 1, drawings: [] },
         indicators: {
           manifest: [],
-          natives: [{ type: 'dsh-invest-candle-overlay', inputs: { symbol: overlay } }],
+          natives: [{
+            type: 'dsh-invest-candle-overlay',
+            inputs: { venue: 'sse', ticker: '510300' },
+          }],
         },
       }],
       activeCellId: 'c1',
@@ -80,7 +83,7 @@ function overlayRows(page: import('@playwright/test').Page) {
 test.describe('US-15 叠加 K 线', () => {
   test('面板列出现有叠加、添加/移除，并在刷新后恢复', async ({ page }, testInfo) => {
     test.setTimeout(600_000);
-    await seedOverlayChart(SEEDED_OVERLAY);
+    await seedOverlayChart();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(String(error)));
 

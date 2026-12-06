@@ -17,7 +17,6 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
-import { parseInstrumentRef } from 'dsh-invest/identity';
 
 /** 一个市场的交易规则与费用。 */
 export interface SzseMarketRules {
@@ -65,20 +64,22 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
   const data = options.scope.paper;
   const exchange = 'sz';
 
-  function codeOf(instrumentId: string): string | undefined {
-    const parts = parseInstrumentRef(instrumentId);
-    if (parts !== undefined && parts.venue !== 'szse') return undefined;
-    const code = parts?.ticker ?? instrumentId.trim();
+  /** 订单里的裸代码；venue 已由 `intent.instrument.venue` 校验，不再从字符串反解。 */
+  function codeOf(ticker: string): string | undefined {
+    const code = ticker.trim();
     return /^1[5-8]\d{4}$/.test(code) ? code : undefined;
   }
 
+  /** 意图里的源侧 ticker；缺失即调用方漏填，不能回退去拆 `instrumentId`。 */
   function tickerOfIntent(intent: OrderIntent): string {
-    return intent.instrument.ticker;
+    const instrument: OrderIntent['instrument'] | undefined = intent.instrument;
+    if (instrument === undefined) throw Object.assign(new Error('instrument-required'), { code: 'rejected' });
+    return instrument.ticker;
   }
 
   function refOfIntent(intent: OrderIntent): CashPaperInstrumentRef | undefined {
-    if (intent.instrument.venue !== options.venue.toLowerCase()) return undefined;
     const code = codeOf(tickerOfIntent(intent));
+    if (intent.instrument.venue !== options.venue.toLowerCase()) return undefined;
     return code === undefined ? undefined : { key: code, code, exchange };
   }
 

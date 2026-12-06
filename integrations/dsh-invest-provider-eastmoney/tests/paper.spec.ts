@@ -115,14 +115,11 @@ async function afterBuy(bars: Record<string, PaperBar | undefined> = { '510050':
 }
 
 describe('paperCodeOf', () => {
-  it('三种标的写法都折成裸代码；别的东财 venue 拒绝', () => {
+  it('只认裸 6 位代码；别的东财 venue 拒绝', () => {
     expect(paperCodeOf(VENUE, '510050')).toBe('510050');
-    expect(paperCodeOf(VENUE, `${VENUE}:510050`)).toBe('510050');
-    expect(paperCodeOf(VENUE, `${VENUE}:etf:510050`)).toBe('510050');
-    expect(paperCodeOf(VENUE, 'EASTMONEY:510050')).toBe('510050');
-    expect(paperCodeOf('eastmoney.bj.stock', 'eastmoney.bj.stock:430047')).toBe('430047');
+    expect(paperCodeOf(VENUE, ' 510050 ')).toBe('510050');
+    expect(paperCodeOf('eastmoney.bj.stock', '430047')).toBe('430047');
     expect(paperCodeOf(VENUE, '510050.SH')).toBeUndefined();
-    expect(paperCodeOf(VENUE, 'eastmoney.sz.etf:510050')).toBeUndefined();
     // 代码段属于另一个交易所/板块也不放行。
     expect(paperCodeOf(VENUE, '159915')).toBeUndefined();
     expect(paperCodeOf('eastmoney.sz.etf', '510050')).toBeUndefined();
@@ -262,9 +259,31 @@ describe('撮合：只认湖里的那根 bar', () => {
       .rejects.toMatchObject({ code: 'not-covered', message: expect.stringContaining('eastmoney-paper-instrument-invalid') });
   });
 
+  it('旧 intent 只有 instrumentId：不再反解，直接拒单', async () => {
+    const { executor } = executorOf({ '510050': BAR }, { at: NOW });
+    const legacy = { ...marketIntent('buy', 100), instrument: undefined } as unknown as OrderIntent;
+    await expect(executor.place(legacy, ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: 'instrument-required' });
+  });
+
+  it('标的只读 instrument；不从 instrumentId 反解', async () => {
+    const { executor, calls } = executorOf({ '510050': BAR }, { at: NOW });
+    // `instrumentId` 故意写成深市代码：读湖仍按 `instrument.ticker` 的 510050。
+    const fill = await executor.place({
+      ...marketIntent('buy', 100, `${VENUE}:510050`),
+      instrumentId: `${VENUE}:159915`,
+      instrument: { venue: VENUE, ticker: '510050' },
+    }, ACCOUNT);
+    expect(calls[0]).toEqual([VENUE, MARKET, '510050']);
+    expect(fill.price).toBe(BAR.close);
+  });
+
   it('成交回显订单写法，持仓用 <venue>:<code> 的规范 id', async () => {
     const { executor } = executorOf({ '510050': BAR }, { at: NOW });
-    const fill = await executor.place(marketIntent('buy', 100, `${VENUE}:etf:510050`), ACCOUNT);
+    const fill = await executor.place({
+      ...marketIntent('buy', 100, `${VENUE}:etf:510050`),
+      instrument: { venue: VENUE, ticker: '510050' },
+    }, ACCOUNT);
     expect(fill.instrumentId).toBe(`${VENUE}:etf:510050`);
     const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
     expect(snapshot.positions[0]!.instrumentId).toBe(`${VENUE}:510050`);

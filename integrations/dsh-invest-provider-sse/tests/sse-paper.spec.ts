@@ -165,6 +165,23 @@ describe('SSE ETF paper 执行器', () => {
       .rejects.toMatchObject({ code: 'not-covered' });
   });
 
+  it('旧 intent 只有 instrumentId：不再反解，直接拒单', async () => {
+    const ex = paperOf({ '510050': 10 });
+    const legacy = { ...intent(), instrument: undefined } as unknown as OrderIntent;
+    await expect(ex.place(legacy, account()))
+      .rejects.toMatchObject({ code: 'rejected', message: 'instrument-required' });
+  });
+
+  it('标的只读 instrument；不从 instrumentId 反解', async () => {
+    const ex = paperOf({ '510050': 10 });
+    // `instrumentId` 故意指向另一只（且属于别的交易所）的代码：成交仍按 `instrument.ticker`。
+    const fill = await ex.place(intent({
+      instrumentId: '159915',
+      instrument: { venue: 'sse', ticker: '510050' },
+    }), account());
+    expect(fill.price).toBe(10);
+  });
+
   it('带 venue / 市场段的标的仍按裸代码读湖', async () => {
     /*
      * `PaperMarketRef.ticker` 不含 venue 段。把整条 id 传下去时湖会按

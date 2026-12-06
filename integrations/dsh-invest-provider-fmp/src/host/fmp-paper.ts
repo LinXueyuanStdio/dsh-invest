@@ -26,7 +26,6 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { parseInstrumentRef } from 'dsh-invest/identity';
 import { fmpSymbolOf } from './symbol.ts';
 
 /** SEC Section 31 费率：$27.80 / $1,000,000 名义（卖出）。 */
@@ -138,15 +137,11 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
 
-  /** `AAPL` / `fmp:stock:AAPL` → 湖里的 `AAPL`。 */
-  function tickerOf(instrumentId: string): string {
-    const text = instrumentId.trim();
-    const bare = parseInstrumentRef(text)?.ticker ?? text;
-    return fmpSymbolOf(bare) ?? bare;
-  }
-  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  /** 意图里的源侧 ticker；缺失即调用方漏填，不能回退去拆 `instrumentId`。 */
   function tickerOfIntent(intent: OrderIntent): string {
-    return fmpSymbolOf(intent.instrument.ticker) ?? intent.instrument.ticker;
+    const instrument: OrderIntent['instrument'] | undefined = intent.instrument;
+    if (instrument === undefined) throw Object.assign(new Error('instrument-required'), { code: 'rejected' });
+    return fmpSymbolOf(instrument.ticker) ?? instrument.ticker;
   }
 
   const books = new Map<string, ExecutorSessionBook>();
@@ -290,7 +285,7 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
       const book = bookOf(account, sessionIdOf(intent));
       const at = now();
       const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      const barPrice = await barPriceOf(intent.instrument.ticker);
+      const barPrice = await barPriceOf(tickerOfIntent(intent));
       if (barPrice === undefined && intent.type === 'limit' && intent.reduceOnly !== true) {
         throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
       }

@@ -18,7 +18,6 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
-import { parseInstrumentRef } from 'dsh-invest/identity';
 import { venueDeclOf, venueOfCode } from '../shared/descriptor.ts';
 
 /**
@@ -70,31 +69,24 @@ export interface EastmoneyPaperExecutor extends TradingExecutor {
   restoreState(executorSessionId: string, state: unknown): void;
 }
 
-/** 标的写法里的裸代码；venue/市场段由规范解析器剥掉。 */
-function bareCodeOf(instrumentId: string): string | undefined {
-  const text = instrumentId.trim();
-  const code = parseInstrumentRef(text)?.ticker ?? text;
+/** 标的 ticker 里的裸代码；venue 由 `intent.instrument.venue` 提供，不再反解字符串。 */
+function bareCodeOf(ticker: string): string | undefined {
+  const code = ticker.trim();
   return /^\d{6}$/.test(code) ? code : undefined;
 }
 
 /**
- * 从标的写法里拆出 venue 与裸代码。
+ * 把标的 ticker 收成裸代码，并确认它属于本执行器的 venue。
  *
- * 只认最后一段是 6 位数字的写法（`510050` / `eastmoney.sh.etf:510050` /
- * `eastmoney.sh.etf:etf:510050`）。带 `eastmoney.*` 前缀但不是本执行器 venue
- * 的委托直接判 `not-covered` —— 把沪深两市混进一本账比拒单更难查。
+ * ticker 已经是源侧写法（`510050`），venue 由 `intent.instrument.venue` 单独给出；
+ * 这里只按代码段反查板块，防止 `sh.etf` 买深市 ETF。
  * @param venue - 本执行器的 venue。
- * @param instrumentId - 订单里的标的。
- * @returns 裸代码；写法不认识时 undefined。
+ * @param ticker - 订单里的源侧 ticker。
+ * @returns 裸代码；代码形状不认识或属于别的交易所时 undefined。
  */
-export function paperCodeOf(venue: string, instrumentId: string): string | undefined {
-  const code = bareCodeOf(instrumentId);
+export function paperCodeOf(venue: string, ticker: string): string | undefined {
+  const code = bareCodeOf(ticker);
   if (code === undefined) return undefined;
-  const declaredVenue = parseInstrumentRef(instrumentId.trim())?.venue;
-  if (declaredVenue !== undefined) {
-    const decl = venueDeclOf(declaredVenue);
-    if (decl !== undefined && decl.id !== venue) return undefined;
-  }
   // 代码段本身就属于另一个交易所/板块时不要放行：否则 `sh.etf` 能买深市 ETF，
   // 湖里查不到就会退到委托价成交。
   if (venueOfCode(code) !== venue) return undefined;
@@ -120,9 +112,11 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
   const exchange = venueDeclOf(options.venue)?.exchange ?? '';
   const etf = options.market === 'etf';
 
-  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  /** 意图里的源侧 ticker；缺失即调用方漏填，不能回退去拆 `instrumentId`。 */
   function tickerOfIntent(intent: OrderIntent): string {
-    return intent.instrument.ticker;
+    const instrument: OrderIntent['instrument'] | undefined = intent.instrument;
+    if (instrument === undefined) throw Object.assign(new Error('instrument-required'), { code: 'rejected' });
+    return instrument.ticker;
   }
 
   function keyOf(code: string): string {
@@ -130,8 +124,9 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
   }
 
   function refOfIntent(intent: OrderIntent): CashPaperInstrumentRef | undefined {
+    const ticker = tickerOfIntent(intent);
     if (intent.instrument.venue !== options.venue.toLowerCase()) return undefined;
-    const code = paperCodeOf(options.venue, tickerOfIntent(intent));
+    const code = paperCodeOf(options.venue, ticker);
     return code === undefined ? undefined : { key: keyOf(code), code, exchange };
   }
 

@@ -78,9 +78,14 @@ export function fakeDataPort(input: {
   readonly quotes?: readonly CanvasQuote[];
   readonly fail?: { readonly code: string; readonly message: string };
 }): CanvasCardDataPort & {
-  readonly calls: { readonly subscribes: number; readonly quotes: number; readonly vias: Array<string | undefined> };
+  readonly calls: {
+    readonly subscribes: number;
+    readonly quotes: number;
+    readonly vias: Array<string | undefined>;
+    readonly quoteIds: string[][];
+  };
 } {
-  const calls = { subscribes: 0, quotes: 0, vias: [] as Array<string | undefined> };
+  const calls = { subscribes: 0, quotes: 0, vias: [] as Array<string | undefined>, quoteIds: [] as string[][] };
   return {
     calls,
     subscribe(_id, _params, onData, onError, _onStatus, via) {
@@ -93,8 +98,9 @@ export function fakeDataPort(input: {
       return () => undefined;
     },
     refresh() { /* 测试里不重读 */ },
-    quotes(_ids, handlers) {
+    quotes(ids, handlers) {
       calls.quotes += 1;
+      calls.quoteIds.push([...ids]);
       void Promise.resolve().then(() => handlers.onQuotes(input.quotes ?? []));
       return () => undefined;
     },

@@ -19,7 +19,6 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
-import { parseInstrumentRef } from 'dsh-invest/identity';
 import { tencentAshareSymbolOf, tencentHkSymbolOf } from './symbol.ts';
 
 /** 币种：A 股/ETF 用人民币，港股用港币。 */
@@ -106,15 +105,11 @@ function refOfSymbol(symbol: string): CashPaperInstrumentRef {
 export function createTencentPaperExecutor(options: TencentPaperOptions): TencentPaperExecutor {
   const data = options.scope.paper;
 
-  /** 订单里的 ticker：去掉可选的 venue/市场段（`tencent:stock:600519` → `600519`）。 */
-  function tickerOf(instrumentId: string): string {
-    const text = instrumentId.trim();
-    return parseInstrumentRef(text)?.ticker ?? text;
-  }
-
-  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
+  /** 意图里的源侧 ticker；缺失即调用方漏填，不能回退去拆 `instrumentId`。 */
   function tickerOfIntent(intent: OrderIntent): string {
-    return intent.instrument.ticker;
+    const instrument: OrderIntent['instrument'] | undefined = intent.instrument;
+    if (instrument === undefined) throw Object.assign(new Error('instrument-required'), { code: 'rejected' });
+    return instrument.ticker;
   }
 
   /** 子 venue 只接本交易所的票；主 venue 接全部 A 股/ETF，港股另有 venue。 */

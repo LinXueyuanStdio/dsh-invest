@@ -8,7 +8,8 @@
  */
 
 import { createElement, type ReactNode } from 'react';
-import { parseInstrumentRef, velaSymbolOf } from '../../../shared/invest/identity.ts';
+import { velaSymbolOf } from '../../../shared/invest/identity.ts';
+import { instrumentOfVelaSymbol } from '../../chart/vela-symbol.ts';
 import { InstrumentDetailChart } from '../../components/instrument-detail-chart.tsx';
 import type { DetailChartPort, DetailContext, DetailTarget, InstrumentDetailTarget } from '../types.ts';
 
@@ -22,7 +23,7 @@ import type { DetailChartPort, DetailContext, DetailTarget, InstrumentDetailTarg
  * @returns 下一个结构化目标。
  */
 export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): DetailTarget {
-  const ref = parseInstrumentRef(symbol);
+  const ref = instrumentOfVelaSymbol(symbol);
   if (ref !== undefined) {
     return {
       instrumentId: ref.ticker,
