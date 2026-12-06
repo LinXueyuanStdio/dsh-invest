@@ -63,6 +63,8 @@ function adapt(
     mode?: ExecutorMode;
     append?: (event: PendingExecutorEvent) => Promise<void>;
     onClose?: () => void;
+    marketType?: string;
+    instrumentIdOf?: (instrument: { venue: string; ticker: string; market?: string }) => string;
   } = {},
 ) {
   return adaptTradingExecutor({
@@ -70,6 +72,8 @@ function adapt(
     mode: options.mode ?? 'paper', account: executorAccount, tradingAccount: account, trading,
     ...(options.append === undefined ? {} : { append: options.append }),
     ...(options.onClose === undefined ? {} : { onClose: options.onClose }),
+    ...(options.marketType === undefined ? {} : { marketType: options.marketType }),
+    ...(options.instrumentIdOf === undefined ? {} : { instrumentIdOf: options.instrumentIdOf }),
     now: () => NOW,
   });
 }
@@ -189,24 +193,25 @@ test('synthesizes one stable catalog and only invents cancel when the executor s
   expect(withCancel.actions().map((action) => action.name)).toEqual(['order.place', 'order.cancel']);
 });
 
-test('交给执行器的意图带结构化标的：venue/ticker 分开，不靠下游拆串', async () => {
+test('交给执行器的意图带结构化标的：venue/market/ticker 分开，不靠下游拆串', async () => {
   const seen: Array<{ instrumentId: string; instrument?: { venue: string; ticker: string; market?: string } }> = [];
+  const ids: Array<{ venue: string; ticker: string; market?: string }> = [];
   const place = async (intent: { instrumentId: string; instrument?: { venue: string; ticker: string; market?: string } }) => {
     seen.push({ instrumentId: intent.instrumentId, ...(intent.instrument === undefined ? {} : { instrument: intent.instrument }) });
     return { orderId: 'o-1' };
   };
-  const executor = adapt(legacy({ place: place as never }));
+  const executor = adapt(legacy({ place: place as never }), {
+    marketType: 'linear-usdt',
+    instrumentIdOf: (instrument) => { ids.push(instrument); return `${instrument.venue}:${instrument.ticker}`; },
+  });
   const base = { side: 'buy', type: 'limit', qty: '1', price: '1' } as const;
 
-  // 裸 ticker：venue 取执行器自己的。
   const withId = (actionId: string, instrument: string) => ({
     actionId, name: 'order.place', actor: 'human' as const, admission: 'next-step' as const, target: TARGET,
     args: { instrument, ...base },
   });
   await executor.submit(withId('a1', 'BTCUSDT'));
-  // 显式写完 identity：拆出来的 venue/ticker 与裸 ticker 一致。
   await executor.submit(withId('a2', 'BINANCE:BTCUSDT'));
-  // 行情面的市场键前缀：还原成 market 轴，不当作 venue。
   await executor.submit(withId('a3', 'linear-usdt:BTCUSDT'));
 
   await executor.pumpOne();
@@ -214,9 +219,14 @@ test('交给执行器的意图带结构化标的：venue/ticker 分开，不靠�
   await executor.pumpOne();
 
   expect(seen).toEqual([
-    { instrumentId: 'BTCUSDT', instrument: { venue: 'binance', ticker: 'BTCUSDT' } },
-    { instrumentId: 'BINANCE:BTCUSDT', instrument: { venue: 'binance', ticker: 'BTCUSDT' } },
-    { instrumentId: 'linear-usdt:BTCUSDT', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' } },
+    { instrumentId: 'binance:BTCUSDT', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' } },
+    { instrumentId: 'binance:BTCUSDT', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' } },
+    { instrumentId: 'binance:BTCUSDT', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' } },
+  ]);
+  expect(ids).toEqual([
+    { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' },
+    { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' },
+    { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' },
   ]);
 });
 

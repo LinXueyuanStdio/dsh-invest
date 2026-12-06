@@ -33,7 +33,9 @@ export interface AdaptTradingExecutorInput {
   readonly trading: TradingExecutor;
   readonly append?: (event: PendingExecutorEvent) => Promise<void>;
   readonly restore?: readonly RestoredInboxItem[];
-  readonly instrumentIdOf?: (symbol: string) => string;
+  readonly instrumentIdOf?: (instrument: OrderInstrumentRef) => string;
+  /** 执行器的规范市场键；动作里只给裸 ticker 时用它补市场轴。 */
+  readonly marketType?: string;
   readonly now?: () => number;
   readonly onClose?: () => void;
 }
@@ -48,14 +50,20 @@ const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\
  * 执行器的 venue，会落到「裸 ticker」分支交给适配器自己的语法处理。
  * @param raw - 动作里的 `instrument`。
  * @param venue - 这个执行器的 venue（pluginId）。
+ * @param marketType - 执行器的规范市场键；动作只给裸 ticker 时用它补市场轴。
  * @returns 结构化的标的；空串时 undefined。
  */
-export function orderInstrumentOf(raw: string, venue: string): OrderInstrumentRef | undefined {
+export function orderInstrumentOf(raw: string, venue: string, marketType?: string): OrderInstrumentRef | undefined {
   const text = raw.trim();
   if (text === '') return undefined;
   const local = venue.trim().toLowerCase();
+  const fallbackMarket = marketType?.trim() ?? '';
   const parsed = parseInstrumentRef(text);
-  if (parsed === undefined) return local === '' ? undefined : { venue: local, ticker: text };
+  if (parsed === undefined) {
+    return local === ''
+      ? undefined
+      : { venue: local, ...(fallbackMarket === '' ? {} : { market: fallbackMarket }), ticker: text };
+  }
   /*
    * `linear-usdt:BTCUSDT` 的首段是**市场键**，不是 venue —— 行情面把市场写在 ticker
    * 最前面，交易面这里要把它还原成 market 轴。
@@ -65,10 +73,11 @@ export function orderInstrumentOf(raw: string, venue: string): OrderInstrumentRe
       ? undefined
       : { venue: local, market: parsed.venue, ticker: parsed.ticker };
   }
+  const market = parsed.market ?? (fallbackMarket === '' ? undefined : fallbackMarket);
   return {
     venue: parsed.venue,
     ticker: parsed.ticker,
-    ...(parsed.market === undefined ? {} : { market: parsed.market }),
+    ...(market === undefined ? {} : { market }),
   };
 }
 
@@ -250,7 +259,7 @@ type OrderStatus = 'intent' | 'ack' | 'partial' | 'filled' | 'canceled' | 'rejec
 export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor {
   if (input.mode !== 'paper' && input.mode !== 'live' && input.mode !== 'testnet') throw new Error('unsupported-mode');
   const now = input.now ?? (() => Date.now());
-  const instrumentIdOf = input.instrumentIdOf ?? ((symbol: string) => symbol);
+  const instrumentIdOf = input.instrumentIdOf ?? ((instrument: OrderInstrumentRef) => instrument.ticker);
   const mode = input.account.mode;
   /* 账户级设置改完后，下一笔单/快照必须看到新事实；这里持一份可更新的账户，不原地改存储。 */
   let tradingAccount: TradingAccount = input.tradingAccount;
@@ -544,13 +553,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ?? payloadText(`${input.executorSessionId}-${call.actionId}`)
       ?? call.actionId;
     const stopKind = type === 'take-profit-limit' || type === 'take-profit-market' ? 'take-profit' as const : 'stop' as const;
-    const instrumentRef = orderInstrumentOf(instrument, input.pluginId);
+    const instrumentRef = orderInstrumentOf(instrument, input.pluginId, input.marketType);
     if (instrumentRef === undefined) return badArgs('instrument is required', call.actionId);
     const base = {
       clientOrderId,
       executorSessionId: input.executorSessionId,
       accountId: tradingAccount.id,
-      instrumentId: instrumentIdOf(instrument),
+      instrumentId: instrumentIdOf(instrumentRef),
       instrument: instrumentRef,
       side: side as 'buy' | 'sell',
       qty,
