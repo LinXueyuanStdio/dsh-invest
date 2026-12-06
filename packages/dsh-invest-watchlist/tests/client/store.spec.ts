@@ -488,6 +488,36 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     expect(fake.last().stopped).toBe(true);
   });
 
+  it('慢字段的 HTTP 快照不重置增量序号：不会把下一帧 delta 误判成漏帧', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const target = fakeApi();
+    let releaseHttp: () => void = () => { /* 由下面的 Promise 赋值 */ };
+    const httpGate = new Promise<void>((resolve) => { releaseHttp = resolve; });
+    const quotes = target.api.quotes.bind(target.api);
+    target.api.quotes = async (...args) => {
+      await httpGate;
+      return quotes(...args);
+    };
+    target.state.quoteResult = { ok: true, quotes: [{ ...quoteOf('cn:0', 99) }] };
+    const { store } = makeStore({ api: target, quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesFields(['price', 'spark']);
+    store.setQuotesVisible(['cn:0']);
+    await Promise.resolve();
+    expect(fake.calls).toHaveLength(1);
+
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 7) }]);
+    fake.last().onDelta!({ upsert: [{ ...quoteOf('cn:0', 8) }], base: 0, seq: 1 });
+    releaseHttp();
+    await vi.advanceTimersByTimeAsync(300);
+
+    fake.last().onDelta!({ upsert: [{ ...quoteOf('cn:0', 9) }], base: 1, seq: 2 });
+    expect(fake.calls).toHaveLength(1);
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(9);
+    store.dispose();
+  });
+
   it('同一批标的重复 setQuotesVisible 不重订；换一批才重订，且旧的被退掉', async () => {
     vi.useFakeTimers();
     const fake = fakeStream();

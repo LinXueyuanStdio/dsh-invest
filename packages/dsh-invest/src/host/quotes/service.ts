@@ -234,21 +234,32 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const noFallback = new Set<string>();
     /** 显式 venue 的裸 id:回填 `providerId` 时用,不靠 id 前缀。 */
     const venueById = new Map<string, string>();
+    /*
+     * 分组之间没有共享状态，上游也彼此独立。串行等待会把首帧拖成
+     * 「最慢一家 × 组数」；并发之后首帧只由最慢的一家决定。
+     */
+    let portPromise: Promise<EgressPort> | undefined;
+    const portOf = (): Promise<EgressPort> => (portPromise ??= options.portFor(workspace));
 
-    for (const group of groupRows(unique, options.marketOf)) {
+    interface GroupRead {
+      readonly group: RowGroup;
+      readonly rows: readonly QuoteRow[];
+      readonly missing: readonly string[];
+      readonly transient: boolean;
+    }
+
+    const outcomes = await Promise.all(groupRows(unique, options.marketOf).map(async (group): Promise<GroupRead> => {
       const { venue, market, ids: venueIds, targets } = group;
-      for (const id of venueIds) venueById.set(id, venue);
       const facet = options.facetOf(venue);
-      if (facet === undefined) continue;
+      if (facet === undefined) return { group, rows: [], missing: [], transient: false };
       const supported = supportedFields(requested, facet.caps.fields);
       const cacheKey = [workspace ?? '', venue, market ?? '', supported.join(',')].join('\u0000');
       const cached = cache.get(cacheKey);
       if (cached !== undefined && now() - cached.at <= ttl) {
-        apply(cached.rows, venueIds, rows, pending);
-        continue;
+        return { group, rows: pickRows(cached.rows, venueIds), missing: [], transient: false };
       }
       try {
-        const port = await options.portFor(workspace);
+        const port = await portOf();
         const batch = await facet.quote(targets, port, {
           fields: supported,
           ...(group.markets === undefined ? {} : { markets: group.markets }),
@@ -258,13 +269,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
           return cells === undefined ? row : { ...row, cells };
         });
         cache.set(cacheKey, { rows: clean, at: now() });
-        while (cache.size > cacheMaxEntries) {
-          const oldest = cache.keys().next().value;
-          if (oldest === undefined) break;
-          cache.delete(oldest);
-        }
-        apply(clean, venueIds, rows, pending);
-        for (const id of batch.missing ?? []) pending.add(id);
+        return { group, rows: pickRows(clean, venueIds), missing: batch.missing ?? [], transient: false };
       } catch (error) {
         /*
          * 上游不可用时**不再逐只票兜底**:兜底是 N 次 bar 读(日线 + 分钟线),
@@ -272,10 +277,26 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
          * `missing`(结构上没覆盖)仍然兜底 —— 那是「这个源本来就没有」,
          * 与「这个源现在连不上」不是一回事。
          */
-        if (isTransientFailure(error)) {
-          for (const id of venueIds) noFallback.add(id);
-        }
+        return { group, rows: [], missing: [], transient: isTransientFailure(error) };
       }
+    }));
+
+    for (const outcome of outcomes) {
+      const { venue, ids: venueIds } = outcome.group;
+      for (const id of venueIds) venueById.set(id, venue);
+      for (const row of outcome.rows) {
+        rows.push(row);
+        pending.delete(row.instrumentId);
+      }
+      for (const id of outcome.missing) pending.add(id);
+      if (outcome.transient) {
+        for (const id of venueIds) noFallback.add(id);
+      }
+    }
+    while (cache.size > cacheMaxEntries) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
     }
 
     if (pending.size > 0) {
@@ -329,14 +350,15 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
   };
 }
 
-function apply(rows: readonly QuoteRow[], wanted: readonly string[], out: QuoteRow[], pending: Set<string>): void {
+/** 按请求顺序挑出这批 id 的行；回包多出来的行不进来。 */
+function pickRows(rows: readonly QuoteRow[], wanted: readonly string[]): QuoteRow[] {
   const byId = new Map(rows.map((row) => [row.instrumentId, row]));
+  const out: QuoteRow[] = [];
   for (const id of wanted) {
     const row = byId.get(id);
-    if (row === undefined) continue;
-    out.push(row);
-    pending.delete(id);
+    if (row !== undefined) out.push(row);
   }
+  return out;
 }
 
 export type { QuoteBatch, QuoteFacet, QuoteRow, TickerAggregator, TickerTarget };

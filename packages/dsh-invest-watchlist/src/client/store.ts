@@ -568,7 +568,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
 
   const applyQuotes = (incoming: readonly WatchlistQuote[]): void => {
     const at = now();
-    lastQuoteSeq = 0;
+    /*
+     * 只在还没有增量序号时初始化。HTTP 慢字段快照（spark）会在增量流中途到达，
+     * 把序号重置成 0 会让下一帧 delta 被误判为漏帧，整条订阅白重订一次。
+     */
+    if (lastQuoteSeq === undefined) lastQuoteSeq = 0;
     const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
     lastQuoteAt = at;
     const next = new Map(quotes);

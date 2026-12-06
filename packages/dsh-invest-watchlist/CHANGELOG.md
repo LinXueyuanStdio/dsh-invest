@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **「全部」首帧按数据到达渐进刷新**：报价订阅每读到一个 venue 就推一帧，表格
+  先画已经拿到的行；慢源不再把整张表压住。顺带修掉慢字段 HTTP 快照把增量序号
+  重置成 0、导致下一帧 delta 被误判成漏帧并重订一次的问题。
+
 - **动态分组的自动更新改由 core 调度**：每个动态分组注册成一条 driven schedule（`ctx.investSchedule.define`），到点由宿主执行，面板关掉也照常刷新；不再由客户端在面板可见时用 `setTimeout` 排期。这些任务以 owner `dsh-invest-watchlist` 出现在「我的 → 自动化任务」的内置分节，带下次时点与上次结果。
 - **自选主表改成按需 chunk**：启动只加载导航、窗口、命令、列与设置这层薄壳
   （`lib/client.js` 从 888KB 降到 214KB）；主表、分组、详情、弹层与 Glide Data Grid

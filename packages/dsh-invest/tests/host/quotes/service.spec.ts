@@ -199,6 +199,29 @@ describe('QuoteService', () => {
     expect(result.quotes[0]?.cells).toBeUndefined();
   });
 
+  test('不同 venue 的分组并发读取，慢的一组不挡住快的一组', async () => {
+    let releaseSlow: (batch: QuoteBatch) => void = () => { /* 由下面的 Promise 赋值 */ };
+    const slow = new Promise<QuoteBatch>((resolve) => { releaseSlow = resolve; });
+    const quote = vi.fn(async (targets: readonly QuoteTarget[]): Promise<QuoteBatch> => {
+      if (targets[0]?.venue === 'slow') return slow;
+      return { rows: [{ instrumentId: 'fast:1', price: 20, timestamp: 1 }], asOf: 1 };
+    });
+    const portFor = vi.fn(async () => port);
+    const service = createQuoteService({
+      facetOf: () => ({ caps: {}, quote }),
+      aggregator: aggregator([]),
+      portFor,
+    });
+    const result = service.readRows([{ id: 'slow:1' }, { id: 'fast:1' }]);
+    // 两组都已发出，才允许慢的一组返回：串行实现不可能做到这一点。
+    await vi.waitFor(() => { expect(quote).toHaveBeenCalledTimes(2); });
+    expect(portFor).toHaveBeenCalledTimes(1);
+    releaseSlow({ rows: [{ instrumentId: 'slow:1', price: 10, timestamp: 1 }], asOf: 1 });
+    const settled = await result;
+    if (!settled.ok) throw new Error(`expected ok, got ${settled.code}`);
+    expect(settled.quotes.map((one) => one.instrumentId)).toEqual(['slow:1', 'fast:1']);
+  });
+
   test('缓存有上限：超过后最旧的字段集被淘汰', async () => {
     const quote = vi.fn(async (
       _targets: readonly QuoteTarget[],

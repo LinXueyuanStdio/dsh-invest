@@ -327,6 +327,22 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
     scheduleEmit();
   };
 
+  /**
+   * 首帧按分组到达就发。
+   *
+   * `scheduleEmit` 的 `refreshSec` 节流是给稳定之后的推送用的；首屏等不起
+   * 「最慢的一家」，所以这里不套那一拍。同一轮微任务里完成的组仍合并成一帧。
+   */
+  let seedEmitQueued = false;
+  const emitSeed = (): void => {
+    if (stopped || seedEmitQueued) return;
+    seedEmitQueued = true;
+    queueMicrotask(() => {
+      seedEmitQueued = false;
+      if (!stopped) emitNow();
+    });
+  };
+
   const merge = (quotes: readonly WatchlistQuote[]): boolean => {
     let changed = false;
     for (const quote of quotes) {
@@ -343,16 +359,17 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   const readGroup = async (
     group: Group,
     supported: readonly string[],
-  ): Promise<{ readonly ok: boolean; readonly changed: boolean }> => {
+  ): Promise<{ readonly ok: boolean; readonly changed: boolean; readonly message?: string }> => {
     try {
       const result = await options.quoteService.readRows(group.rows, {
         fields: supported,
         ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
       });
-      if (stopped || !result.ok) return { ok: false, changed: false };
+      if (stopped) return { ok: false, changed: false };
+      if (!result.ok) return { ok: false, changed: false, message: result.message };
       return { ok: true, changed: merge(result.quotes) };
-    } catch {
-      return { ok: false, changed: false };
+    } catch (error) {
+      return { ok: false, changed: false, message: messageOf(error) };
     }
   };
 
@@ -457,29 +474,35 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
     startPollOnce(group, supported);
   };
 
+  /**
+   * 首屏：每个分组各自读种、各自发帧、各自接上后续节奏。
+   *
+   * 三件事必须互不等待：慢的一家不挡快的一家；快的一家也不必等到全部就位
+   * 才开始自己的轮询/推送。
+   */
   const run = async (): Promise<void> => {
-    try {
-      const seed = await options.quoteService.readRows(options.rows, {
-        fields,
-        ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
-      });
-      if (stopped) return;
-      if (seed.ok) {
-        merge(seed.quotes);
-        emitNow();
-      } else {
+    if (groups.length === 0) {
+      if (!reportedError) {
         reportedError = true;
-        options.error('upstream-error', seed.message);
+        options.error('upstream-error', '没有可读取的报价源');
       }
-    } catch (error) {
-      if (!stopped) {
-        reportedError = true;
-        options.error('upstream-error', messageOf(error));
-      }
+      return;
     }
-    for (const group of groups) {
-      if (stopped) return;
+    const outcomes = await Promise.all(groups.map(async (group) => {
+      /*
+       * 首帧要**全字段**：切面不支持的字段（spark/均价）还可能由兜底路径给。
+       * 后续 poll 才按切面能力收窄（见 `start`）。
+       */
+      const outcome = await readGroup(group, fields);
+      if (stopped) return outcome;
+      if (outcome.changed) emitSeed();
       start(group);
+      return outcome;
+    }));
+    if (stopped) return;
+    if (outcomes.every((outcome) => !outcome.ok) && states.size === 0 && !reportedError) {
+      reportedError = true;
+      options.error('upstream-error', outcomes.at(-1)?.message ?? '所有报价源都没有返回这批标的');
     }
   };
   void run();

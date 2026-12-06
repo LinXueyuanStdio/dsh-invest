@@ -134,6 +134,63 @@ describe('createQuotesSubscription', () => {
     expect(frames).toHaveLength(2);
   });
 
+  test('首帧按分组到达就发:慢的一组不挡住快的一组', async () => {
+    vi.useFakeTimers();
+    let releaseSlow: (result: WatchlistQuoteResult) => void = () => { /* 由下面的 Promise 赋值 */ };
+    const slow = new Promise<WatchlistQuoteResult>((resolve) => { releaseSlow = resolve; });
+    const frames: Array<{ quotes: readonly WatchlistQuote[] }> = [];
+    createQuotesSubscription({
+      rows: [{ id: 'slow:1' }, { id: 'fast:1' }],
+      fields: ['price'],
+      refreshSec: 5,
+      facetOf: () => undefined,
+      streamOf: () => undefined,
+      hub: {} as never,
+      quoteService: {
+        readRows: async (rows): Promise<WatchlistQuoteResult> => (
+          rows[0]?.venue === 'slow'
+            ? slow
+            : { ok: true, quotes: [QUOTE('fast:1', 20)] }
+        ),
+      },
+      schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      emit: (frame) => frames.push(frame),
+      error: () => {},
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.quotes.map((one) => one.instrumentId)).toEqual(['fast:1']);
+    releaseSlow({ ok: true, quotes: [QUOTE('slow:1', 10)] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toHaveLength(2);
+    expect(frames[1]?.quotes.map((one) => one.instrumentId).sort()).toEqual(['fast:1', 'slow:1']);
+  });
+
+  test('首帧向读路径要全字段：切面不支持的字段仍可走兜底', async () => {
+    vi.useFakeTimers();
+    const seen: string[][] = [];
+    createQuotesSubscription({
+      rows: [{ id: 'a:1' }],
+      fields: ['price', 'spark'],
+      refreshSec: 5,
+      // 没有切面：支持字段只剩基础字段，但首帧读路径仍应拿到 spark。
+      facetOf: () => undefined,
+      streamOf: () => undefined,
+      hub: {} as never,
+      quoteService: {
+        readRows: async (_rows, readOptions): Promise<WatchlistQuoteResult> => {
+          seen.push([...(readOptions?.fields ?? [])]);
+          return { ok: true, quotes: [QUOTE('a:1', 10)] };
+        },
+      },
+      schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      emit: () => {},
+      error: () => {},
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen[0]).toEqual(['price', 'spark']);
+  });
+
   test('只有日线的场所按日线节奏轮询,不跟 refreshSec', async () => {
     vi.useFakeTimers();
     const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('sse:510300', 10)] }));

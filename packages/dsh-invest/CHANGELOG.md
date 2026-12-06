@@ -12,6 +12,10 @@
 
 ### Changed
 
+- **报价订阅首帧按 venue 分组渐进下发**：首屏不再等全部报价一起回来，也不再把
+  「最慢的一家 × 组数」串行相加；每个分组读完就发一帧、并立即接上自己的轮询/推送。
+  慢的源（例如从本机访问 Binance）只影响它自己那几行。
+
 - **标的详情只认结构化目标（完全迁移）**：`InstrumentDetailTarget.ticker` 与
   `InstrumentOpenTarget.ticker` 都必填，`openInstrument` 的字符串重载删除；首页卡片 /
   榜单 / 行情页 / 资产页 / 自选 / 画布 / 执行会话全部把 `venue/ticker/market` 一起传下来。
