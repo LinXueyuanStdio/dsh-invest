@@ -37,6 +37,9 @@ import { PREMIUM_DATASET, premiumData, premiumFactsOf, premiumTickerOf, subscrib
 
 type Side = 'buy' | 'sell';
 
+/** 币安 USDT 永续的杠杆档位；1–125，与 order.place 的 leverage 校验一致。 */
+const LEVERAGES = [1, 2, 3, 5, 10, 20, 25, 50, 75, 100, 125] as const;
+
 interface Copy {
   readonly open: string;
   readonly close: string;
@@ -71,6 +74,10 @@ interface Copy {
   readonly change24h: string;
   readonly transfer: string;
   readonly orderTypeInfo: string;
+  readonly marginNotice: string;
+  readonly positionNotice: string;
+  readonly transferNotice: string;
+  readonly typeHelp: Readonly<Record<OrderType, string>>;
   readonly emptyPosition: string;
   readonly waitingBook: string;
   readonly exceedsPosition: string;
@@ -111,6 +118,18 @@ const ZH: Copy = {
   change24h: '24h',
   transfer: '转入保证金',
   orderTypeInfo: '订单类型说明',
+  marginNotice: '保证金模式（全仓/逐仓）是账户级设置，票据内不能切换。',
+  positionNotice: '持仓模式（单向/双向）是账户级设置，票据内不能切换。',
+  transferNotice: '可用资金在会话创建时设定；模拟盘请新建会话调整初始资金。',
+  typeHelp: {
+    limit: '限价单：指定价格挂单，成交前不占用对手价。',
+    market: '市价单：立即按对手价成交。',
+    'stop-limit': '止损限价：价格触及触发价后，按限价挂单。',
+    'stop-market': '止损市价：价格触及触发价后，按市价成交。',
+    'take-profit-limit': '止盈限价：价格触及触发价后，按限价挂单。',
+    'take-profit-market': '止盈市价：价格触及触发价后，按市价成交。',
+    'trailing-stop': '追踪止损：从最高/最低价回撤指定比例后触发。',
+  },
   emptyPosition: '当前没有可平的仓位',
   waitingBook: '正在读取盘口',
   exceedsPosition: '数量超过当前仓位',
@@ -159,6 +178,18 @@ const EN: Copy = {
   change24h: '24h',
   transfer: 'Transfer margin',
   orderTypeInfo: 'Order type help',
+  marginNotice: 'Margin mode (cross/isolated) is an account-level setting; it cannot be changed from this ticket.',
+  positionNotice: 'Position mode (one-way/hedge) is an account-level setting; it cannot be changed from this ticket.',
+  transferNotice: 'Available funds are set when the session is created. For paper, create a new session to change the initial cash.',
+  typeHelp: {
+    limit: 'Limit: rest at your price; it does not take liquidity until filled.',
+    market: 'Market: fill immediately at the best available price.',
+    'stop-limit': 'Stop-limit: once the trigger is hit, rest a limit order at your price.',
+    'stop-market': 'Stop-market: once the trigger is hit, fill at market.',
+    'take-profit-limit': 'TP limit: once the trigger is hit, rest a limit order at your price.',
+    'take-profit-market': 'TP market: once the trigger is hit, fill at market.',
+    'trailing-stop': 'Trailing stop: trigger after the price retraces the given percentage.',
+  },
   emptyPosition: 'No position to close',
   waitingBook: 'Waiting for the order book',
   exceedsPosition: 'Quantity exceeds the position',
@@ -449,7 +480,11 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const orderValue = coinQty !== undefined && referencePrice !== undefined ? coinQty * referencePrice : undefined;
 
   const equity = numeric(props.account.equity);
-  const leverage = props.account.leverage ?? (props.account.mode === 'paper' ? 1 : undefined);
+  const accountLeverage = props.account.leverage ?? (props.account.mode === 'paper' ? 1 : undefined);
+  const [leverage, setLeverage] = useState<number | undefined>(accountLeverage);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [typeHelp, setTypeHelp] = useState(false);
+  useEffect(() => { setLeverage(accountLeverage); }, [accountLeverage]);
   const marginMode = props.account.marginMode ?? 'cross';
   const positionMode = props.account.positionMode ?? 'one-way';
   const positionQty = positiveQty(props, draft.instrument);
@@ -492,6 +527,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     ...(draft.tpSlOpen && draft.takeProfit !== '' ? { takeProfit: draft.takeProfit } : {}),
     ...(draft.tpSlOpen && draft.stopLoss !== '' ? { stopLoss: draft.stopLoss } : {}),
     ...(closeMode ? { reduceOnly: true } : {}),
+    ...(leverage === undefined ? {} : { leverage }),
   };
   const validation = validateTicket(model, input);
   const localError = (() => {
@@ -690,16 +726,43 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           </div>
 
           <div className="dsh-invest-binance-perp-chips" role="group">
-            <div className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.marginMode') ?? '保证金模式'}>
+            <button
+              type="button"
+              className="dsh-invest-binance-perp-chip"
+              title={t?.('executor.ticket.marginMode') ?? '保证金模式'}
+              onClick={() => setNotice(copy.marginNotice)}
+            >
               {marginMode === 'isolated' ? copy.isolated : copy.cross}
-            </div>
+            </button>
             <div className="dsh-invest-binance-perp-chip dsh-invest-binance-perp-chip-leverage" title={t?.('executor.ticket.leverage') ?? '杠杆'}>
-              {leverage === undefined ? '—' : `${leverage}x`}
+              <span>{leverage === undefined ? '—' : `${leverage}x`}</span>
+              <select
+                className="dsh-invest-binance-perp-leverage-select"
+                data-ticket-leverage-select
+                aria-label={t?.('executor.ticket.leverage') ?? '杠杆'}
+                value={leverage === undefined ? '' : String(leverage)}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  if (Number.isFinite(next) && next > 0) {
+                    setLeverage(next);
+                    setTouched(true);
+                  }
+                }}
+              >
+                {leverage === undefined ? <option value="">—</option> : null}
+                {LEVERAGES.map((value) => <option key={value} value={value}>{value}x</option>)}
+              </select>
             </div>
-            <div className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.positionMode') ?? '持仓模式'}>
+            <button
+              type="button"
+              className="dsh-invest-binance-perp-chip"
+              title={t?.('executor.ticket.positionMode') ?? '持仓模式'}
+              onClick={() => setNotice(copy.positionNotice)}
+            >
               {positionMode === 'hedge' ? copy.hedge : copy.oneWay}
-            </div>
+            </button>
           </div>
+          {notice === undefined ? null : <p className="dsh-invest-binance-perp-notice" role="status">{notice}</p>}
 
           <div className="dsh-invest-binance-perp-select" data-ticket-type={draft.type}>
             <span className="dsh-invest-binance-perp-type-value" aria-hidden="true">{copy.types[draft.type] ?? draft.type}</span>
@@ -714,12 +777,19 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                 <option key={type} value={type} data-ticket-type-option={type}>{copy.types[type] ?? type}</option>
               ))}
             </select>
-            <span className="dsh-invest-binance-perp-type-info" title={copy.orderTypeInfo} aria-label={copy.orderTypeInfo}>
+            <button
+              type="button"
+              className="dsh-invest-binance-perp-type-info"
+              aria-label={copy.orderTypeInfo}
+              aria-expanded={typeHelp}
+              onClick={() => setTypeHelp((value) => !value)}
+            >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
                 <path d="M12 11v5M12 8h.01" strokeLinecap="round" />
               </svg>
-            </span>
+            </button>
+            {typeHelp ? <div className="dsh-invest-binance-perp-type-help" role="tooltip">{copy.typeHelp[draft.type] ?? copy.orderTypeInfo}</div> : null}
             <i className="dsh-invest-binance-perp-type-divider" aria-hidden="true" />
             <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </div>
@@ -823,7 +893,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             <b data-empty={props.account.equity === null ? '' : undefined}>
               {props.account.equity === null ? copy.unread : `${props.account.equity} ${props.account.currency ?? quoteUnit}`}
             </b>
-            <span className="dsh-invest-binance-perp-plus" title={copy.transfer} aria-label={copy.transfer} role="img">+</span>
+            <button type="button" className="dsh-invest-binance-perp-plus" title={copy.transfer} aria-label={copy.transfer} onClick={() => setNotice(copy.transferNotice)}>+</button>
           </div>
 
           {model.supportsTpSl ? (

@@ -14,6 +14,8 @@ export interface TicketInput {
   readonly takeProfit?: string;
   readonly stopLoss?: string;
   readonly reduceOnly?: boolean;
+  /** 这一笔使用的杠杆；provider 的 order.place 会转到 OrderIntent.leverage。 */
+  readonly leverage?: number;
 }
 
 export type TicketErrorCode =
