@@ -890,7 +890,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (panel) return undefined;
     inputRef.current?.focus();
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') props.onClose();
+      if (event.key !== 'Escape') return;
+      // 弹窗自己吃掉 Esc，页面栈看到 defaultPrevented 就不会把整页也退了。
+      event.preventDefault();
+      props.onClose();
     };
     document.addEventListener('keydown', onKey, true);
     return () => { document.removeEventListener('keydown', onKey, true); };

@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { PageHeader, loadSources, openSymbolPicker } from 'dsh-invest/client';
+import { NAMESPACE as CORE_NAMESPACE, PageHeader, loadSources, openSymbolPicker } from 'dsh-invest/client';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import {
   PRICE_ALERT_TIMEFRAMES,
@@ -82,6 +82,8 @@ function draftOf(record: PriceAlertRecord): Draft {
 export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactElement {
   const localeFace = useSyncExternalStore(props.localeSource.subscribe, props.localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
+  // 核心 symbol picker 的字典在 `dsh-invest` 命名空间，不能用本插件的 t。
+  const coreT = boundTranslate(localeFace, CORE_NAMESPACE);
   const locale = localeIdOf(localeFace);
   const { params, api, store, back, workspace: currentWorkspace, sessionId } = props;
   const [draft, setDraft] = useState<Draft | undefined>();
@@ -164,11 +166,11 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
     void openSymbolPicker({
       venue: draft.venue,
       ...(draft.ticker === '' ? {} : { current: draft.ticker }),
-      t,
+      t: coreT,
     }).then((ticker) => {
       if (ticker !== undefined) patch({ ticker });
     });
-  }, [draft, patch, t]);
+  }, [draft, patch, coreT]);
 
   const save = useCallback((): void => {
     if (draft === undefined) return;

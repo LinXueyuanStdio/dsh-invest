@@ -33,7 +33,13 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
     await page.screenshot({ path: testInfo.outputPath('price-alert-empty.png'), fullPage: true });
 
     const title = unique('Price alert');
-    await openPriceAlertEditor(page);
+    const editor = await openPriceAlertEditor(page);
+    // symbol picker 用核心 `dsh-invest` 命名空间，不能把 schedule 的 t 传进去。
+    await editor.getByRole('button', { name: /^(Pick|选择)$/ }).click();
+    await expect(page.getByPlaceholder(/Search by pair or name|按交易对或名称搜索/)).toBeVisible({ timeout: 5_000 });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: testInfo.outputPath('price-alert-picker.png'), fullPage: true });
     await savePriceAlert(page, {
       title,
       ticker: 'BTCUSDT',
