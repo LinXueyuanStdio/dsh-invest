@@ -335,9 +335,9 @@ function barKeysFor(
   const resolved = resolve(symbol);
   if (resolved === null) return [];
   const keys: string[] = [];
-  const colon = symbol.indexOf(':');
-  if (colon > 0) {
-    keys.push(seriesKey(symbol.slice(0, colon).toLowerCase(), symbol.slice(colon + 1), timeframe));
+  const venue = providerOfSymbol(symbol);
+  if (venue !== symbol) {
+    keys.push(seriesKey(venue.toLowerCase(), symbol.slice(venue.length + 1), timeframe));
   }
   keys.push(seriesKey(resolved.provider, resolved.ticker, timeframe));
   return [...new Set(keys)];
@@ -360,9 +360,15 @@ function historyKeysFor(
 ): string[] {
   const resolved = resolve(symbol);
   if (resolved === null) return [];
-  const venues: Array<{ venue: string; ticker: string }> = [];
-  const colon = symbol.indexOf(':');
-  if (colon > 0) venues.push({ venue: symbol.slice(0, colon), ticker: symbol.slice(colon + 1) });
+  const venues: Array<{ venue: string; ticker: string; market?: string }> = [];
+  const instrument = instrumentOfVelaSymbol(symbol);
+  if (instrument !== undefined) {
+    venues.push({
+      venue: instrument.venue,
+      ticker: instrument.ticker,
+      ...(instrument.market === undefined ? {} : { market: instrument.market }),
+    });
+  }
   venues.push({ venue: resolved.provider, ticker: resolved.ticker });
   const keys: string[] = [];
   for (const one of venues) {
