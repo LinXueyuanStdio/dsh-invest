@@ -36,6 +36,28 @@ describe('QuoteService', () => {
     expect(result.quotes[0]).toMatchObject({ price: 10, prevClose: 10, pct: 0, chg: 0, asOf: 2, fetchedAt: 5 });
   });
 
+  test('identityOf 把目录里的名字/代码/市场补进报价行', async () => {
+    const service = createQuoteService({
+      facetOf: () => facet([{ instrumentId: 'tencent:600519', price: 1500, timestamp: 9 }]),
+      aggregator: aggregator([]),
+      portFor: async () => port,
+      now: () => 10,
+      identityOf: (row) => {
+        expect(row).toEqual({ id: 'tencent:600519', venue: 'tencent', ticker: '600519' });
+        return { name: '贵州茅台', code: '600519', market: 'TENCENT' };
+      },
+    });
+    const result = await service.read(['tencent:600519']);
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+    expect(result.quotes[0]).toMatchObject({
+      instrumentId: 'tencent:600519',
+      ticker: '600519',
+      name: '贵州茅台',
+      code: '600519',
+      market: 'TENCENT',
+    });
+  });
+
   test('行里显式给 venue 时不从 id 拆:裸 id 也能落到对应切面', async () => {
     const batch = vi.fn(async (targets: readonly QuoteTarget[]) => ({
       rows: [{ instrumentId: targets[0]!.instrumentId, price: 42, timestamp: 9 }],
