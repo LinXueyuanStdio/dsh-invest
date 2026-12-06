@@ -758,7 +758,7 @@
     页面本身不认识任何具体条目 —— 这既是它不变成第二个首页的前提,也是新增功能不需要改它的原因。
   </p>
   <div class="summary">
-    <div class="summary-card"><span class="n">4</span><span class="k2">首批条目</span></div>
+    <div class="summary-card"><span class="n">3</span><span class="k2">首批条目</span></div>
     <div class="summary-card"><span class="n">0</span><span class="k2">invest_action</span></div>
     <div class="summary-card"><span class="n">1</span><span class="k2">去处:核心页面栈</span></div>
     <div class="summary-card"><span class="n">0</span><span class="k2">常驻工作面</span></div>
@@ -812,7 +812,7 @@
           <span class="tag">进来</span>
           <h3>支持性 / 低频 / 边缘</h3>
           <ul>
-            <li>设置、更新与关于、数据目录、诊断与日志</li>
+            <li>设置、更新与关于、诊断与日志（含数据目录）</li>
             <li>以后出现的导入、导出、备份、迁移、快捷键说明</li>
           </ul>
         </div>
@@ -842,8 +842,7 @@
             <div class="sm-lede">设置、工具与低频入口</div>
             <div class="sm-row"><span class="ic">⚙</span><span>设置</span><span class="st"></span></div>
             <div class="sm-row sel"><span class="ic">◎</span><span>更新与关于</span><span class="st">有新版本 v0.2.1</span></div>
-            <div class="sm-row"><span class="ic">▤</span><span>数据目录</span><span class="st">工作区与缓存</span></div>
-            <div class="sm-row"><span class="ic">≋</span><span>诊断与日志</span><span class="st">客户端日志</span></div>
+            <div class="sm-row"><span class="ic">≋</span><span>诊断与日志</span><span class="st">路径、客户端日志与运行诊断</span></div>
           </div>
           <div class="sketch-chart">
             <div class="cap"><span><b>图表</b> · 常驻工作面</span><span>留在「图表」导航项</span></div>
@@ -865,8 +864,8 @@
     <section id="prototype">
       <h2><span class="no">02</span>可点的设计稿</h2>
       <p class="lede-sm">
-        下面是一个真实可点的 mock:插件注入的三条(Token Plan、自动化任务、价格预警)在上,自带的四条在下,
-        两组之间留空;设置跳到插件详情页,自带其余三条压入核心页面栈的整页层。
+        下面是一个真实可点的 mock:插件注入的三条(Token Plan、自动化任务、价格预警)在上,自带的三条在下,
+        两组之间留空;设置跳到插件详情页,自带其余两条压入核心页面栈的整页层。
         这里的整页层模拟核心的 <code>PageStackView</code>;dsh-invest-me 只调
         <code>ctx.invest.pages.open</code>,没有自己的栈。切换 390px 与「粗指针」可以看单列与 16px 字号。
       </p>
@@ -973,20 +972,19 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
         <li><strong>首批条目用 priority 1000 兜底。</strong> 所属插件用同一个 id、priority 0 注册即可整条接管,不需要「我的」配合。</li>
       </ul>
 
-      <h3>3.4 首批四条</h3>
+      <h3>3.4 首批三条</h3>
       <div class="table-wrap">
 <table>
         <thead><tr><th>id</th><th>标题</th><th>一句话状态</th><th>去处</th><th>当前归属</th></tr></thead>
         <tbody>
           <tr><td><code>settings</code></td><td>设置</td><td>—</td><td><code>plugin:dsh-invest-workbench</code></td><td>本包自带</td></tr>
           <tr><td><code>about</code></td><td>更新与关于</td><td>有新版本 v{version} / 已是最新</td><td><code>me:about</code></td><td>本包自带</td></tr>
-          <tr><td><code>data</code></td><td>数据目录</td><td>工作区与缓存位置</td><td><code>me:data</code></td><td>本包自带</td></tr>
-          <tr><td><code>diagnostics</code></td><td>诊断与日志</td><td>客户端日志与运行诊断</td><td><code>me:diagnostics</code></td><td>本包自带</td></tr>
+          <tr><td><code>diagnostics</code></td><td>诊断与日志</td><td>路径、客户端日志与运行诊断</td><td><code>me:diagnostics</code></td><td>本包自带</td></tr>
         </tbody>
 </table>
 </div>
       <p class="small muted">
-        三条页面条目在页面 kind 注册成功后才注册;设置条目在 <code>pluginNavigation</code> 到位后才注册。
+        两条页面条目在页面 kind 注册成功后才注册;设置条目在 <code>pluginNavigation</code> 到位后才注册。
         列表里不会出现没有实现的条目,也不会出现指向未注册去处的条目。
       </p>
 
@@ -1118,14 +1116,13 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <li><strong>常驻工作面不进栈。</strong> 图表、自选、画布是一级页面,不是「我的」的二级页。</li>
       </ul>
 
-      <h3>5.4 本包自带的三个页面</h3>
+      <h3>5.4 本包自带的两个页面</h3>
       <div class="table-wrap">
 <table>
         <thead><tr><th>kind</th><th>内容</th><th>数据来源</th><th>失败态</th></tr></thead>
         <tbody>
           <tr><td><code>me:about</code></td><td>版本 / 构建 / 工作台 / 许可证 / 链接 + 自动检查、通道与更新</td><td><code>ctx.invest.update</code></td><td>说明这个部署没有更新能力</td></tr>
-          <tr><td><code>me:data</code></td><td>工作区数据、图表、客户端日志、宿主日志路径</td><td>页面 params 里的 workspace</td><td>没有工作区信息时只显示宿主日志</td></tr>
-          <tr><td><code>me:diagnostics</code></td><td>健康检查、版本、构建时间、存储状态、日志路径、复制诊断信息</td><td><code>GET /dsh-invest/health</code></td><td>可重试的读失败</td></tr>
+          <tr><td><code>me:diagnostics</code></td><td>健康检查、版本、构建时间、存储状态;工作区数据、图表、客户端日志与宿主日志路径(可逐条复制);复制诊断信息</td><td><code>GET /dsh-invest/health</code> + 页面 params 里的 workspace</td><td>健康检查是可重试的读失败;没有工作区信息时只显示宿主日志路径</td></tr>
         </tbody>
 </table>
 </div>
@@ -1251,7 +1248,6 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
     'price-alerts': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.2 3h-4.4l-.3 2.7a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.3 2.7h4.4l.3-2.7a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>',
     about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.4"/></svg>',
-    data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 7.5h6l2 2h9v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></svg>',
     diagnostics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>',
   };
 
@@ -1261,8 +1257,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
     { id: 'price-alerts', title: '价格预警', status: '2 条预警', target: 'page', section: 'plugin', external: true },
     { id: 'settings', title: '设置', status: '', target: 'plugin', section: 'builtin' },
     { id: 'about', title: '更新与关于', status: '有新版本 v0.2.1', tone: 'alert', target: 'page', section: 'builtin' },
-    { id: 'data', title: '数据目录', status: '工作区与缓存位置', target: 'page', section: 'builtin' },
-    { id: 'diagnostics', title: '诊断与日志', status: '客户端日志与运行诊断', target: 'page', section: 'builtin' },
+    { id: 'diagnostics', title: '诊断与日志', status: '路径、客户端日志与运行诊断', target: 'page', section: 'builtin' },
   ];
 
   const list = document.getElementById('me-list');
@@ -1352,18 +1347,16 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         </div>
         <div class="me-field"><span class="fl">可用更新</span><span class="fv">v0.2.1</span><button type="button" class="me-mini" data-proto-action="check">更新到 v0.2.1</button></div>
       </div>`,
-    data: () => `
-      <div class="me-field"><span class="fl">工作区数据</span><span class="fv mono">/Users/you/project/.dsh/invest</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest">复制</button></div>
-      <div class="me-field"><span class="fl">图表</span><span class="fv mono">/Users/you/project/.dsh/invest/charts</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/charts">复制</button></div>
-      <div class="me-field"><span class="fl">客户端日志</span><span class="fv mono">/Users/you/project/.dsh/invest/client.log</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/client.log">复制</button></div>
-      <div class="me-field"><span class="fl">宿主日志</span><span class="fv mono">$DSH_HOME/invest/logs</span><button type="button" class="me-mini" data-copy="$DSH_HOME/invest/logs">复制</button></div>`,
     diagnostics: () => `
       <div class="me-status-line" data-state="ok"><span class="dot"></span><span>健康检查:正常</span></div>
       <div class="me-field"><span class="fl">插件版本</span><span class="fv">0.2.0</span></div>
       <div class="me-field"><span class="fl">构建时间</span><span class="fv">2026-11-28T13:20:00Z</span></div>
       <div class="me-field"><span class="fl">存储</span><span class="fv">ready</span></div>
       <div class="me-field"><span class="fl">界面语言</span><span class="fv">zh</span></div>
+      <div class="me-field"><span class="fl">工作区数据</span><span class="fv mono">/Users/you/project/.dsh/invest</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest">复制</button></div>
+      <div class="me-field"><span class="fl">图表</span><span class="fv mono">/Users/you/project/.dsh/invest/charts</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/charts">复制</button></div>
       <div class="me-field"><span class="fl">客户端日志</span><span class="fv mono">/Users/you/project/.dsh/invest/client.log</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/client.log">复制</button></div>
+      <div class="me-field"><span class="fl">宿主日志</span><span class="fv mono">$DSH_HOME/invest/logs</span><button type="button" class="me-mini" data-copy="$DSH_HOME/invest/logs">复制</button></div>
       <div class="me-field"><button type="button" class="me-mini" data-proto-action="diagnostics">复制诊断信息</button></div>`,
   };
 
