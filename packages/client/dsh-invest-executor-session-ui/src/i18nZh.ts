@@ -459,6 +459,9 @@ export const DICT_ZH = {
   'executor.chat.inject.failed': '投递失败',
   'executor.chat.inject.turn': '{agent} 的回合',
   'executor.chat.policy.title': '策略 {policy} 已更新',
+  'executor.chat.strategy.revised': '策略已更新',
+  'executor.chat.link.opened': 'Agent 已接入',
+  'executor.chat.link.closed': 'Agent 已断开',
   'executor.chat.market.title': '行情订阅 {watch}',
   'executor.chat.session.updated': '会话状态更新',
 

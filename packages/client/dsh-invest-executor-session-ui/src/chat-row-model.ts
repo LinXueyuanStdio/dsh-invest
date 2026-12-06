@@ -350,8 +350,31 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
   if (event.type.startsWith('session/')) return sessionRow(t, event, view, data);
   if (event.type.startsWith('order/')) return orderRow(t, event, view, data);
   if (event.type === 'fill/fill') return fillRow(t, event, view, data);
+  /*
+   * 这几个是内部机制，payload 里的定义/参数本来就不上 wire，对话里只剩 id；
+   * 它们属于轨迹，不该在对话里摊成「未知事件」。
+   */
+  if (event.type.startsWith('trigger/') || event.type === 'market/observation' || event.type === 'account/config') return undefined;
 
   switch (event.type) {
+    case 'link/agent-opened':
+    case 'link/agent-closed': {
+      const agent = text(data['agentSessionId']);
+      return {
+        ...base, priority: 'low', kind: 'system',
+        title: event.type === 'link/agent-opened' ? t('executor.chat.link.opened') : t('executor.chat.link.closed'),
+        event: t('executor.chat.event.status'), tone: event.type === 'link/agent-opened' ? 'ok' : 'muted',
+        ...(agent === '' ? {} : { meta: [agent] }),
+      };
+    }
+    case 'strategy/revision': {
+      const revision = scalar(data['revision']);
+      return {
+        ...base, priority: 'low', kind: 'system',
+        title: t('executor.chat.strategy.revised'), event: t('executor.chat.event.change'), tone: 'info',
+        ...(revision === '' ? {} : { meta: [`v${revision}`] }),
+      };
+    }
     case 'scheduler/armed': return {
       ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.started'), event: t('executor.chat.event.schedule'), tone: 'ok',
       ...(text(objectOf(data['schedule'])?.['kind']) === '' ? {} : { body: t('executor.chat.clock.schedule', { kind: text(objectOf(data['schedule'])?.['kind']) }) }),
