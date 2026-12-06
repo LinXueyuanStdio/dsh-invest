@@ -51,6 +51,47 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((item) => item.trim()) : [];
 }
 
+/** 白名单的一项：形状不对时 undefined。 */
+function allowlistEntry(value: unknown): OrderInstrumentRef | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  const venue = text(row.venue);
+  const ticker = text(row.ticker);
+  if (venue === undefined || ticker === undefined) return undefined;
+  const market = text(row.market);
+  return { venue, ticker, ...(market === undefined ? {} : { market }) };
+}
+
+/** 规整白名单：非法项丢弃。用于读已冻结的会话策略，那里的坏数据不该把整条会话压死。 */
+function symbolAllowlistOf(value: unknown): OrderInstrumentRef[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const instrument = allowlistEntry(entry);
+    return instrument === undefined ? [] : [instrument];
+  });
+}
+
+/**
+ * 解析白名单：非法项拒绝。
+ *
+ * 空表是「不限制」，悄悄丢掉一项就等于放宽限制。
+ * @param value - `limits.symbolAllowlist` 原文。
+ * @returns 结构化标的白名单，或第一个非法项的错误。
+ */
+function parseSymbolAllowlist(value: unknown): Parsed<readonly OrderInstrumentRef[]> {
+  if (value === undefined) return { ok: true, value: [] };
+  if (!Array.isArray(value)) return { ok: false, message: 'limits.symbolAllowlist must be an array' };
+  const instruments: OrderInstrumentRef[] = [];
+  for (const [index, entry] of value.entries()) {
+    const instrument = allowlistEntry(entry);
+    if (instrument === undefined) {
+      return { ok: false, message: `limits.symbolAllowlist[${index}] must be { venue, ticker, market? }` };
+    }
+    instruments.push(instrument);
+  }
+  return { ok: true, value: instruments };
+}
+
 /** 规整硬上限。 */
 export function normalizeRiskLimits(raw: unknown): RiskLimits {
   const value = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
@@ -59,7 +100,7 @@ export function normalizeRiskLimits(raw: unknown): RiskLimits {
     maxDailyNotional: amount(value.maxDailyNotional) ?? DEFAULT_RISK_LIMITS.maxDailyNotional,
     maxDailyOrders: amount(value.maxDailyOrders) ?? DEFAULT_RISK_LIMITS.maxDailyOrders,
     maxPositionNotional: amount(value.maxPositionNotional) ?? DEFAULT_RISK_LIMITS.maxPositionNotional,
-    symbolAllowlist: strings(value.symbolAllowlist),
+    symbolAllowlist: symbolAllowlistOf(value.symbolAllowlist),
     ...(amount(value.maxLeverage) === undefined ? {} : { maxLeverage: amount(value.maxLeverage) }),
     reduceOnlyWhenStale: value.reduceOnlyWhenStale !== false,
     maxDailyLoss: amount(value.maxDailyLoss) ?? DEFAULT_RISK_LIMITS.maxDailyLoss,
@@ -74,6 +115,27 @@ function normalizeRiskRuleConfig(value: unknown): import('./types.ts').RiskRuleC
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const raw = value as Record<string, unknown>;
   return { ...raw, limits: normalizeRiskLimits(raw.limits) };
+}
+
+/**
+ * 解析策略的规则配置：白名单逐项校验，不接受拼好的标的名。
+ * @param value - `strategy.riskRuleConfig` 原文。
+ * @returns 规则配置；非对象按未写处理。
+ */
+function parseRiskRuleConfig(value: unknown): Parsed<import('./types.ts').RiskRuleConfig | undefined> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { ok: true, value: undefined };
+  }
+  const raw = value as Record<string, unknown>;
+  const limits = typeof raw.limits === 'object' && raw.limits !== null && !Array.isArray(raw.limits)
+    ? raw.limits as Record<string, unknown>
+    : {};
+  const allowlist = parseSymbolAllowlist(limits.symbolAllowlist);
+  if (!allowlist.ok) return { ok: false, message: allowlist.message };
+  return {
+    ok: true,
+    value: { ...raw, limits: { ...normalizeRiskLimits(limits), symbolAllowlist: allowlist.value } },
+  };
 }
 
 /**
@@ -198,7 +260,8 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
   const sourceIds = strings(value.sourceIds);
   const riskRuleId = text(value.riskRuleId);
   // 只有真的写了对象才规整:缺省不该被默认配置「补全」成一份用户没填过的配置。
-  const riskRuleConfig = normalizeRiskRuleConfig(value.riskRuleConfig);
+  const riskRuleConfig = parseRiskRuleConfig(value.riskRuleConfig);
+  if (!riskRuleConfig.ok) return { ok: false, message: `strategy.riskRuleConfig.${riskRuleConfig.message}` };
   const reconcilePolicyId = text(value.reconcilePolicyId);
   const reconcilePolicyConfig = normalizeReconcilePolicyConfig(value.reconcilePolicyConfig);
   const symbolLeverage = parseSymbolLeverage(value.symbolLeverage);
@@ -217,7 +280,7 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
       ...(tags.length === 0 ? {} : { tags }),
       ...(sourceIds.length === 0 ? {} : { sourceIds }),
       ...(riskRuleId === undefined ? {} : { riskRuleId }),
-      ...(riskRuleConfig === undefined ? {} : { riskRuleConfig }),
+      ...(riskRuleConfig.value === undefined ? {} : { riskRuleConfig: riskRuleConfig.value }),
       ...(reconcilePolicyId === undefined ? {} : { reconcilePolicyId }),
       ...(reconcilePolicyConfig === undefined ? {} : { reconcilePolicyConfig }),
       ...(Object.keys(symbolLeverage.value).length === 0 ? {} : { symbolLeverage: symbolLeverage.value }),

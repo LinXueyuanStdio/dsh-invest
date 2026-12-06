@@ -41,3 +41,13 @@ export function sessionInstrumentOf(raw: string, venue: string): SessionInstrume
     ...(parsed.market === undefined ? {} : { market: parsed.market }),
   };
 }
+
+/**
+ * 结构化标的 → header 里的标的串。header 的 venue 在账户上，串里只保存市场轴与
+ * 源侧 ticker；这是 {@link sessionInstrumentOf} 的逆操作，别在别处另拼一套。
+ * @param instrument - 结构化标的。
+ * @returns `TICKER` 或 `MARKET:TICKER`。
+ */
+export function sessionInstrumentTextOf(instrument: SessionInstrument): string {
+  return instrument.market === undefined ? instrument.ticker : `${instrument.market}:${instrument.ticker}`;
+}

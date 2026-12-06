@@ -23,7 +23,7 @@ let gate: ReturnType<typeof createOrderGate>;
 function account(): TradingAccount {
   const parsed = parseAccount({
     id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000,
-    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
+    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] },
   });
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.value;
@@ -48,7 +48,7 @@ function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}
 
 const ask: RiskRule = { id: 'test:ask', evaluate: () => ({ decision: 'ask', code: 'need-human', detail: 'ask' }) };
 
-const CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
+const CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } };
 
 function makeGate(rule: RiskRule = createFullAccessRule()) {
   return createOrderGate({
@@ -215,7 +215,7 @@ describe('order gate', () => {
 
   it('evaluates risk against the supplied executorSession limits, not only the account limits', async () => {
     // 账户允许 100000,但这一单的 Executor Session 上限是 100 → 拒绝。
-    const capped = { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100, symbolAllowlist: ['BTC/USDT'] };
+    const capped = { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] };
     await expect(gate.place({ config: { limits: capped }, account: account(), executorSession: executorSession(), intent: intent(), approval: 'allowed-once' }))
       .resolves.toMatchObject({ ok: false, code: 'max-order-notional' });
     // 同一笔、用默认 config 时能过:拒绝来自 limits,不是账户。

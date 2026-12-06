@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Copy, FileText, Plus, Sparkles, X } from 'lucide-react';
-import { DEFAULT_RISK_LIMITS, slugOf } from '../../shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, instrumentLabelOf, slugOf, type OrderInstrumentRef } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { ReconcilePolicyInfo, RiskRuleInfo, TradingApi } from '../trading-api.ts';
 import type { StrategyView } from '../trading-workspace.ts';
@@ -26,6 +26,7 @@ import { messageOf } from '../trading-errors.ts';
 import { formatMoney } from '../trading-format.ts';
 import { SourcePicker, type SourceMeta } from './strategy-wizard-source-picker.tsx';
 import { TemplatePicker } from './strategy-wizard-template-picker.tsx';
+import { SymbolAllowlistEditor } from './symbol-allowlist-editor.tsx';
 
 /** 入参。 */
 export interface StrategyWizardProps {
@@ -170,7 +171,7 @@ export function StrategyWizard({
   const [reconcileTarget, setReconcileTarget] = useState<'current' | 'new'>('current');
   const [maxOrder, setMaxOrder] = useState('1000');
   const [maxDaily, setMaxDaily] = useState('10000');
-  const [allowlist, setAllowlist] = useState('');
+  const [allowlist, setAllowlist] = useState<readonly OrderInstrumentRef[]>([]);
   const [busy, setBusy] = useState(false);
   /** 有内容时关闭要先问一次「放弃创建?」;确认之后才真的关。 */
   const [discard, setDiscard] = useState(false);
@@ -361,7 +362,7 @@ export function StrategyWizard({
     setReconcileTarget('current');
     setMaxOrder('1000');
     setMaxDaily('10000');
-    setAllowlist('');
+    setAllowlist([]);
     const wanted = item.strategy.riskRuleId;
     if (wanted !== undefined) {
       const available = rules.kind === 'ready' ? rules.items.some((rule) => rule.id === wanted) : true;
@@ -382,7 +383,7 @@ export function StrategyWizard({
     if (limits !== undefined) {
       setMaxOrder(String(limits.maxOrderNotional));
       setMaxDaily(String(limits.maxDailyNotional));
-      setAllowlist((limits.symbolAllowlist ?? []).join(', '));
+      setAllowlist(limits.symbolAllowlist ?? []);
     }
     setSlugOverride(copySlugOf(item.slug, takenSlugs));
     setName(`${item.name} ${t('trading.wizard.template.copySuffix')}`.trim());
@@ -410,7 +411,7 @@ export function StrategyWizard({
       setRuleDropped(undefined);
       setMaxOrder('1000');
       setMaxDaily('10000');
-      setAllowlist('');
+      setAllowlist([]);
       setSlugOverride(undefined);
       if (nameAuto) setName('');
       if (descriptionAuto) setDescription('');
@@ -531,7 +532,7 @@ export function StrategyWizard({
             ...baseLimits,
             maxOrderNotional: orderLimit,
             maxDailyNotional: dailyLimit,
-            symbolAllowlist: allowlist.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+            symbolAllowlist: allowlist,
           },
         },
         baseRevision,
@@ -784,10 +785,10 @@ export function StrategyWizard({
                   <input data-testid="wizard-max-daily" inputMode="decimal" value={maxDaily} onChange={(event) => { setMaxDaily(event.target.value); }} />
                 </label>
               </div>
-              <label className="dsh-invest-wizard-field">
+              <div className="dsh-invest-wizard-field">
                 {t('trading.wizard.risk.allowlist')}
-                <input data-testid="wizard-allowlist" autoComplete="off" placeholder={t('trading.wizard.risk.allowlistHint')} value={allowlist} onChange={(event) => { setAllowlist(event.target.value); }} />
-              </label>
+                <SymbolAllowlistEditor t={t} value={allowlist} onChange={setAllowlist} testId="wizard-allowlist" disabled={busy} />
+              </div>
               {/* 本步只收三项;其余上限跟着账户走,不解释清楚会让用户以为它们也归自己填。 */}
               <p className="dsh-invest-wizard-lead">{t('trading.wizard.risk.inherited')}</p>
               {limitsOk ? null : <p className="dsh-invest-trade-error" role="status">{t('trading.wizard.risk.invalidLimits')}</p>}
@@ -805,7 +806,7 @@ export function StrategyWizard({
                 <div><dt>{t('trading.wizard.path')}</dt><dd data-testid="wizard-confirm-path">{path}</dd></div>
                 <div><dt>{t('trading.wizard.sources')}</dt><dd>{sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.rule')}</dt><dd>{`${labelOfRule(riskRuleId)} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
-                <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.trim() === '' ? '—' : allowlist}</dd></div>
+                <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.length === 0 ? '—' : allowlist.map(instrumentLabelOf).join(', ')}</dd></div>
               </dl>
             </section>
           ) : null}

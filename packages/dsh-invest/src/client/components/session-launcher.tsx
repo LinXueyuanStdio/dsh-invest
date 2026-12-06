@@ -38,7 +38,7 @@ import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAcco
 import { useExecutorPager } from '../executor-pager.ts';
 import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
 import { createExecutorSession } from '../executor-session-api.ts';
-import { riskLimitsOf, type TradingAccount } from '../../shared/trading/index.ts';
+import { instrumentKeyOf, instrumentLabelOf, riskLimitsOf, type OrderInstrumentRef, type TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import type { InstallationView } from '../downloads-api.ts';
@@ -203,8 +203,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const [createdExecutorSessionId, setCreatedExecutorSessionId] = useState<string | undefined>(undefined);
   /* 标的与风控都是这条会话的安全边界:标的进会话风控白名单,风控规则决定要不要人确认。 */
   const strategyLimits = riskLimitsOf(strategy.strategy.riskRuleConfig);
-  const [symbols, setSymbols] = useState<readonly string[]>(strategyLimits.symbolAllowlist);
-  const [backtestSymbol, setBacktestSymbol] = useState<string | undefined>(strategyLimits.symbolAllowlist[0]);
+  const [symbols, setSymbols] = useState<readonly OrderInstrumentRef[]>(strategyLimits.symbolAllowlist);
+  const [backtestSymbol, setBacktestSymbol] = useState<string | undefined>(strategyLimits.symbolAllowlist[0]?.ticker);
   const [riskRules, setRiskRules] = useState<readonly RiskRuleInfo[]>([]);
   const [riskRulesError, setRiskRulesError] = useState<string | undefined>(undefined);
   const [riskRulesNonce, setRiskRulesNonce] = useState(0);
@@ -423,8 +423,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
 
   /** live 收据里的标的一行:最多列 3 个,其余折成 +N。 */
   const symbolSummary = symbols.length > 3
-    ? `${symbols.slice(0, 3).join('、')} +${symbols.length - 3}`
-    : symbols.join('、');
+    ? `${symbols.slice(0, 3).map(instrumentLabelOf).join('、')} +${symbols.length - 3}`
+    : symbols.map(instrumentLabelOf).join('、');
 
   /** 标的搜索:宿主没有目录路由时给出可读失败,而不是打开一个空弹窗。 */
   const apiSearchSymbols = api.searchSymbols;
@@ -647,13 +647,13 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
               ) : (
                 <div className="dsh-invest-session-chips" data-testid="session-symbol-chips">
                   {symbols.map((symbol) => (
-                    <span key={symbol} className="dsh-invest-session-chip">
-                      {symbol}
+                    <span key={instrumentKeyOf(symbol)} className="dsh-invest-session-chip">
+                      {instrumentLabelOf(symbol)}
                       <button
                         type="button"
-                        aria-label={t('trading.session.removeSymbol').replace('{symbol}', symbol)}
+                        aria-label={t('trading.session.removeSymbol').replace('{symbol}', instrumentLabelOf(symbol))}
                         disabled={busy}
-                        onClick={() => { setSymbols((current) => current.filter((entry) => entry !== symbol)); }}
+                        onClick={() => { setSymbols((current) => current.filter((entry) => instrumentKeyOf(entry) !== instrumentKeyOf(symbol))); }}
                       >
                         ×
                       </button>
@@ -854,7 +854,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
             t={t}
             venues={pickerOpen === 'live' ? targetVenues : backtestVenues}
             {...(sourceLabels === undefined ? {} : { venueLabels: sourceLabels })}
-            selected={pickerOpen === 'live' ? symbols : (backtestSymbol === undefined ? [] : [backtestSymbol])}
+            selected={pickerOpen === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestSymbol === undefined ? [] : [backtestSymbol])}
             multiple={pickerOpen === 'live'}
             confirmLabel={t('trading.session.symbolSearch.confirm')}
             search={async ({ q, venues, limit, offset }) => {
@@ -868,7 +868,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
             onCancel={() => { setPickerOpen(undefined); }}
             onConfirm={(next) => {
               if (pickerOpen === 'live') setSymbols(next);
-              else setBacktestSymbol(next[0]);
+              else setBacktestSymbol(next[0]?.ticker);
               setPickerOpen(undefined);
             }}
           />

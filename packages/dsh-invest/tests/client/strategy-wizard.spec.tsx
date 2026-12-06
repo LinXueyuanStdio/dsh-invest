@@ -35,7 +35,7 @@ function account(id = 'a1', label = 'Paper'): TradingAccount {
 
 const DEFAULT_LIMITS = {
   maxOrderNotional: 1000, maxDailyNotional: 10000, maxDailyOrders: 20, maxPositionNotional: 300,
-  symbolAllowlist: [] as string[], reduceOnlyWhenStale: true, maxDailyLoss: 100, maxDrawdownPct: 10,
+  symbolAllowlist: [], reduceOnlyWhenStale: true, maxDailyLoss: 100, maxDrawdownPct: 10,
   pauseAfterConsecutiveLosses: 3, maxSlippageBps: 50,
 };
 
@@ -263,7 +263,7 @@ describe('StrategyWizard', () => {
       strategy: {
         id: 'base', slug: 'base', name: 'Base Strategy', createdAt: 1, updatedAt: 1,
         riskRuleId: 'full-access',
-        riskRuleConfig: { limits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] } },
+        riskRuleConfig: { limits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: [{ venue: 'binance', ticker: 'ETH/USDT' }] } },
       },
       accounts: [account('a1', 'Paper')], executorSessions: [], dataProviderIds: ['binance'],
       status: 'created', lastActivityAt: 1,
@@ -302,7 +302,7 @@ describe('StrategyWizard', () => {
     expect((bodyQuery('[data-testid="wizard-rule-full-access"]') as HTMLButtonElement).getAttribute('aria-checked')).toBe('true');
     expect((bodyQuery('[data-testid="wizard-max-order"]') as HTMLInputElement).value).toBe('250');
     expect((bodyQuery('[data-testid="wizard-max-daily"]') as HTMLInputElement).value).toBe('500');
-    expect((bodyQuery('[data-testid="wizard-allowlist"]') as HTMLInputElement).value).toBe('ETH/USDT');
+    expect(bodyQuery('[data-testid="wizard-allowlist-items"]')?.textContent).toContain('ETH/USDT');
     await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
@@ -312,7 +312,7 @@ describe('StrategyWizard', () => {
       id: 'fade-the-move', name: 'Fade The Move', slug: 'fade-the-move',
       sourceIds: ['binance'], baseRevision: 4,
       riskRuleId: 'full-access',
-      riskRuleConfig: { limits: expect.objectContaining({ maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] }) },
+      riskRuleConfig: { limits: expect.objectContaining({ maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: [{ venue: 'binance', ticker: 'ETH/USDT' }] }) },
     }));
     // 模板正文被复制到新策略的 strategy.md,但旧标题不会跟着复制(否则两个 H1)。
     const markdown = client.writeStrategyDocument.mock.calls[0]?.[1] as string;
@@ -589,7 +589,7 @@ describe('StrategyWizard', () => {
       strategy: {
         id: 'base', slug: 'base', name: 'Base Strategy', createdAt: 1, updatedAt: 1,
         riskRuleId: 'full-access',
-        riskRuleConfig: { limits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] } },
+        riskRuleConfig: { limits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: [{ venue: 'binance', ticker: 'ETH/USDT' }] } },
       },
       accounts: [account('a1', 'Paper')], executorSessions: [], dataProviderIds: ['binance'],
       status: 'created', lastActivityAt: 1,
@@ -621,7 +621,7 @@ describe('StrategyWizard', () => {
     // 风控也回到默认,而不是上一个模板的 autonomous / 250 / ETH-USDT。
     expect((bodyQuery('[data-testid="wizard-rule-human-approval"]') as HTMLButtonElement).getAttribute('aria-checked')).toBe('true');
     expect((bodyQuery('[data-testid="wizard-max-order"]') as HTMLInputElement).value).toBe('1000');
-    expect((bodyQuery('[data-testid="wizard-allowlist"]') as HTMLInputElement).value).toBe('');
+    expect(bodyQuery('[data-testid="wizard-allowlist-items"]')).toBeNull();
     view.unmount();
   });
 

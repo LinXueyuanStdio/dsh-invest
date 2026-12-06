@@ -86,7 +86,7 @@ function account(overrides: Record<string, unknown> = {}): Record<string, unknow
 
 function strategyOf(overrides: Record<string, unknown> = {}): StrategyView {
   return {
-    id: 'p1', slug: 'main', name: 'Main', strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } },
+    id: 'p1', slug: 'main', name: 'Main', strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }], maxOrderNotional: 1000 } } },
     accounts: [account(), account({ id: 'a2', label: 'Binance live', mode: 'live', defaultRiskRuleId: 'human-approval' })],
     executorSessions: [], dataProviderIds: ['binance'],
     ...overrides,
@@ -134,7 +134,7 @@ function setInput(element: HTMLInputElement | HTMLSelectElement, value: string):
 
 describe('ExecutorSessionLauncher', () => {
   test('falls back to an injected account when the strategy has none', async () => {
-    const strategy = strategyOf({ accounts: [], strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } } });
+    const strategy = strategyOf({ accounts: [], strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } } } });
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategy} accounts={[account() as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(false);
@@ -142,12 +142,12 @@ describe('ExecutorSessionLauncher', () => {
   });
 
   test('accepts an injected account list and falls back to the account default rule', async () => {
-    const strategy = strategyOf({ strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } } });
+    const strategy = strategyOf({ strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } } } });
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategy} accounts={[account() as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     expect(lastBody().riskMode).toBe('full-access');
-    expect(lastBody().policies.risk.value).toMatchObject({ mode: 'full-access', limits: { symbolAllowlist: ['BTC/USDT'] } });
+    expect(lastBody().policies.risk.value).toMatchObject({ mode: 'full-access', limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } });
     expect(lastBody().accounts[0]).toMatchObject({ executorId: 'testnet:binance:spot', mode: 'testnet', accountId: 'a1' });
     view.unmount();
   });
@@ -243,7 +243,7 @@ describe('ExecutorSessionLauncher', () => {
   test('falls back to human-approval when neither strategy nor account names a rule', async () => {
     const strategy = strategyOf({
       accounts: [account({ defaultRiskRuleId: undefined as never })],
-      strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } },
+      strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } } },
     });
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
@@ -644,7 +644,7 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
   test('picks one risk rule from the host list and sends its id', async () => {
     const listRiskRules = vi.fn(async () => RULES);
     const strategy = strategyOf({
-      strategy: { id: 'p1', riskRuleId: 'human-approval', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } },
+      strategy: { id: 'p1', riskRuleId: 'human-approval', riskRuleConfig: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } } },
       accounts: [account({ mode: 'testnet' })],
     });
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listRiskRules })} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
@@ -665,7 +665,7 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
   test('asks for a live confirmation when the chosen rule allows autonomous orders', async () => {
     const listRiskRules = vi.fn(async () => RULES);
     const live = strategyOf({
-      strategy: { id: 'p1', riskRuleId: 'human-approval', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } },
+      strategy: { id: 'p1', riskRuleId: 'human-approval', riskRuleConfig: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } } },
       accounts: [account({ id: 'lv', label: 'Live', mode: 'live', defaultRiskRuleId: 'human-approval' })],
     });
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listRiskRules })} strategy={live} onClose={vi.fn()} onStarted={vi.fn()} />);
@@ -718,7 +718,10 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
     expect(view.query('[data-testid="session-symbol-chips"]')?.textContent).toContain('ETH/USDT');
 
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(lastBody().policies.risk.value.limits.symbolAllowlist).toEqual(['BTC/USDT', 'ETH/USDT']);
+    expect(lastBody().policies.risk.value.limits.symbolAllowlist).toEqual([
+      { venue: 'binance', ticker: 'BTC/USDT' },
+      { venue: 'binance', ticker: 'ETH/USDT' },
+    ]);
     view.unmount();
   });
 });

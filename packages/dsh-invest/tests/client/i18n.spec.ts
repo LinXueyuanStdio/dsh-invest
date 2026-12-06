@@ -49,7 +49,7 @@ function tradingApi(): TradingApi {
   return {
     async readState() {
       return {
-        accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] }, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
         strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: Date.UTC(2026, 9, 19) }] },
         executorSessions: [executorSession],
       } as never;

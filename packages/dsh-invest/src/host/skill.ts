@@ -135,7 +135,7 @@ ask_user_question { "questions": [{
 \`\`\`
 ask_user_question { "questions": [{
   "id": "symbols", "header": "标的",
-  "question": "这条策略允许交易哪些标的？（白名单为空时任何订单都会被拒）",
+  "question": "这条策略允许交易哪些标的？（留空 = 不限制标的）",
   "options": [{ "label": "BTC/USDT" }, { "label": "ETH/USDT" }]
 }] }
 \`\`\`
@@ -144,6 +144,8 @@ ask_user_question { "questions": [{
 
 ⚠️ 账户不再携带硬上限。上限与白名单是**策略选中的 risk rule 的配置**
 （\`riskRuleConfig.limits\`）；\`symbolAllowlist\` 为空 = 不限制标的（其余上限照常生效）。
+每一项是结构化标的 \`{ "venue": "binance", "ticker": "BTC/USDT", "market": "spot" }\`
+（\`market\` 可选，单市场场馆可省略）；**不要拼** \`VENUE:TICKER\` 这类串。
 \`full-access\` 只表示「不额外问人」，不是「没有上限」——它的规则实现仍然执行
 \`riskRuleConfig.limits\`。
 
@@ -183,7 +185,8 @@ invest_action { "name": "strategy.create",
     "slug": "btc-breakout",
     "document": "# 规则\\n- 只做 BTC/USDT\\n- 跌破 5 日线平仓\\n",
     "riskRuleId": "full-access",
-    "riskRuleConfig": { "limits": { "maxOrderNotional": 1000, "symbolAllowlist": ["BTC/USDT"] } }
+    "riskRuleConfig": { "limits": { "maxOrderNotional": 1000,
+      "symbolAllowlist": [{ "venue": "binance", "ticker": "BTC/USDT" }] } }
   } }
 \`\`\`
 

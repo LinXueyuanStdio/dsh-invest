@@ -19,7 +19,7 @@ import {
   ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
   Folder, FolderCog, RefreshCw, Search, SlidersHorizontal,
 } from 'lucide-react';
-import { accountIdOfExecutorSession, executionModeOf, riskLimitsOf, type ExecutorSessionStatus, type ExecutorSessionSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
+import { accountIdOfExecutorSession, executionModeOf, instrumentLabelOf, riskLimitsOf, type ExecutorSessionStatus, type ExecutorSessionSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { listExecutorSessions } from '../executor-session-api.ts';
 import { getOpenSession } from '../navigation.ts';
@@ -757,7 +757,7 @@ export function StrategyDetail({
                       {limits === undefined ? null : (
                         <span className="dsh-invest-strategy-limit-line">
                           {t('trading.strategy.hardLimits')} · {t('trading.strategy.hardLimitOrder', { value: formatMoney(limits.maxOrderNotional) })} · {t('trading.strategy.hardLimitDaily', { value: formatMoney(limits.maxDailyNotional) })}
-                          {allowlist.length === 0 ? null : <> · {t('trading.strategy.allowlist', { list: allowlist.join(', ') })}</>}
+                          {allowlist.length === 0 ? null : <> · {t('trading.strategy.allowlist', { list: allowlist.map(instrumentLabelOf).join(', ') })}</>}
                         </span>
                       )}
                     </span>

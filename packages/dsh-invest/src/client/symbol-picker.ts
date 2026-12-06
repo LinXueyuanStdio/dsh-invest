@@ -118,7 +118,7 @@ export function openSymbolPicker(options: SymbolPickerOptions): Promise<string |
       };
     },
     onCancel: () => { finish(undefined); },
-    onConfirm: (tickers) => { finish(tickers[0]); },
+    onConfirm: (picks) => { finish(picks[0]?.ticker); },
   }));
   return picked;
 }

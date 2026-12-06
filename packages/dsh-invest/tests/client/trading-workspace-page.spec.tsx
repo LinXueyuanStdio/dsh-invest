@@ -15,7 +15,7 @@ const t = (key: string, params?: Record<string, string | number>): string => par
 // 弹窗拿策略的标的白名单当默认值；空清单会让「开始」按设计停用（要先选标的）。
 const strategy = {
   id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10,
-  riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } },
+  riskRuleConfig: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
 };
 const executorSession = (overrides: Partial<ExecutorSession> = {}): ExecutorSession => ({
   id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 'main',

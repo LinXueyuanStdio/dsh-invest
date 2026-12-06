@@ -117,8 +117,18 @@ function foldBook(events: readonly ExecutorEvent[], at: number): SessionBook {
 function limitsOf(header: ExecutorSessionHeader | undefined): { limits: RiskLimits; mode: string } | undefined {
   const value = record(header?.policies['risk']?.value);
   if (value === undefined) return undefined;
+  const rawLimits = record(value['limits']);
+  const limits = normalizeRiskLimits(rawLimits);
+  /*
+   * 旧的字符串白名单会被规整掉。少一项就等于放宽限制，所以这里按「策略缺失」
+   * 处理（gate 会 deny），不带着空表把会话当成不限制标的。
+   */
+  const rawAllowlist = rawLimits?.['symbolAllowlist'];
+  if (rawAllowlist !== undefined && (!Array.isArray(rawAllowlist) || rawAllowlist.length !== limits.symbolAllowlist.length)) {
+    return undefined;
+  }
   return {
-    limits: normalizeRiskLimits(value['limits']),
+    limits,
     mode: typeof value['mode'] === 'string' ? value['mode'] : 'full-access',
   };
 }

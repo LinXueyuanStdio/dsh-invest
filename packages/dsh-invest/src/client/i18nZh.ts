@@ -819,6 +819,12 @@ export const DICT_ZH = {
 
   'trading.account.maxOrder': '单笔上限',
   'trading.account.symbols': '标的白名单',
+  'trading.allowlist.empty': '不限制标的',
+  'trading.allowlist.venue': '场馆',
+  'trading.allowlist.ticker': '代码',
+  'trading.allowlist.market': '市场（可选）',
+  'trading.allowlist.add': '添加',
+  'trading.allowlist.remove': '移除 {label}',
 
   'trading.liqPrice': '强平价',
   'trading.account.leverage': '杠杆倍数',
@@ -1482,7 +1488,6 @@ export const DICT_ZH = {
   'trading.wizard.risk.policiesDropped': '已移除不可用的风控策略:{ids}',
   'trading.wizard.confirm.policies': '风控策略',
   'trading.wizard.risk.allowlist': '标的白名单',
-  'trading.wizard.risk.allowlistHint': '逗号分隔,留空表示不额外限制。',
   'trading.wizard.bindings.sourcesSummary': '这个策略观察 {sources} 市场。',
   'trading.wizard.sources.search': '搜索数据源、交易所或市场',
   'trading.wizard.sources.groupBy': '分组：{group}',

@@ -25,7 +25,7 @@ afterEach(async () => {
 async function seedStrategy(): Promise<void> {
   const account = parseAccount({
     id: 'a1', label: 'a1', executorId: 'paper', mode: 'paper', balance: 1000,
-    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
+    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] },
   });
   if (!account.ok) throw new Error(account.message);
   await runtime.accounts.create(account.value, 0);

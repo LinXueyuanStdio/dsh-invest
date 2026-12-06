@@ -15,7 +15,7 @@ const limits = {
   maxDailyNotional: 10000,
   maxDailyOrders: 20,
   maxPositionNotional: 300,
-  symbolAllowlist: ['BTC/USDT'],
+  symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }],
   reduceOnlyWhenStale: true,
   maxDailyLoss: 100,
   maxDrawdownPct: 10,
@@ -432,7 +432,7 @@ describe('StrategyDetail / 文件区', () => {
   test('strategy-level risk mode and hard limits override account fallbacks', () => {
     const custom = {
       ...strategy,
-      strategy: { ...strategy, riskRuleId: 'human-approval', riskRuleConfig: { limits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } } },
+      strategy: { ...strategy, riskRuleId: 'human-approval', riskRuleConfig: { limits: { ...limits, maxOrderNotional: 777, symbolAllowlist: [{ venue: 'binance', ticker: 'ETH/USDT' }] } } },
       executorSessions: [],
     } as unknown as StrategyView;
     const view = detail({ strategy: custom });

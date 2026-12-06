@@ -22,7 +22,7 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
   return {
     async readState() {
       return {
-        accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskRuleId: 'full-access' }] },
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] }, defaultRiskRuleId: 'full-access' }] },
         strategies: { revision: 1, items: [strategy] },
         executorSessions: [],
       } as never;

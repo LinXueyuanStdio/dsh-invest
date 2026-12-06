@@ -916,6 +916,12 @@ export const DICT_EN = {
 
   'trading.account.maxOrder': 'Max order',
   'trading.account.symbols': 'Symbol allowlist',
+  'trading.allowlist.empty': 'No symbol restriction',
+  'trading.allowlist.venue': 'Venue',
+  'trading.allowlist.ticker': 'Ticker',
+  'trading.allowlist.market': 'Market (optional)',
+  'trading.allowlist.add': 'Add',
+  'trading.allowlist.remove': 'Remove {label}',
 
   'trading.liqPrice': 'Liq. price',
   'trading.account.leverage': 'Leverage',
@@ -1486,7 +1492,6 @@ export const DICT_EN = {
   'trading.wizard.risk.policiesDropped': 'Removed unavailable risk policies: {ids}',
   'trading.wizard.confirm.policies': 'Risk policies',
   'trading.wizard.risk.allowlist': 'Symbol allowlist',
-  'trading.wizard.risk.allowlistHint': 'Comma separated; leave blank for no extra restriction.',
   'trading.wizard.bindings.sourcesSummary': 'This strategy watches {sources}.',
   'trading.wizard.sources.search': 'Search sources, exchanges or markets',
   'trading.wizard.sources.groupBy': 'Group: {group}',

@@ -50,6 +50,48 @@ function secretValuesOf(raw: unknown): CredentialValues | undefined {
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{2,48}$/;
 
 /**
+ * 白名单一项的结构化字段。
+ *
+ * 不收 `VENUE:TICKER` / `MARKET:TICKER` 这类拼好的串：比较与落盘都按 venue、
+ * market、ticker 三个字段走。
+ */
+const INSTRUMENT_ARGS = {
+  type: 'object', required: ['venue', 'ticker'],
+  properties: {
+    venue: { type: 'string', description: '交易场馆（数据源 / 交易所 id），如 binance' },
+    ticker: { type: 'string', description: '源侧代码，不含场馆或市场前缀' },
+    market: { type: 'string', description: '规范市场键（spot / linear-usdt / …）；单市场场馆可省略' },
+  },
+} as const;
+
+/** 策略的 `riskRuleConfig.limits` 入参；白名单必须给结构化的标的。 */
+const RISK_RULE_CONFIG_ARGS = {
+  type: 'object',
+  properties: {
+    limits: {
+      type: 'object',
+      properties: {
+        maxOrderNotional: { type: 'number' },
+        maxDailyNotional: { type: 'number' },
+        maxDailyOrders: { type: 'number' },
+        maxPositionNotional: { type: 'number' },
+        maxLeverage: { type: 'number' },
+        reduceOnlyWhenStale: { type: 'boolean' },
+        maxDailyLoss: { type: 'number' },
+        maxDrawdownPct: { type: 'number' },
+        pauseAfterConsecutiveLosses: { type: 'number' },
+        maxSlippageBps: { type: 'number' },
+        symbolAllowlist: {
+          type: 'array',
+          description: '允许交易的标的；空表 = 不限制。每项用结构化字段，不要拼 venue:ticker。',
+          items: INSTRUMENT_ARGS,
+        },
+      },
+    },
+  },
+} as const;
+
+/**
  * 从名字生成 slug；生成不出来返回 undefined（不抛）。
  *
  * `slugOf` 对「全是中文/emoji」的名字会抛 `slug is empty` —— 在动作层那会变成一条
@@ -262,7 +304,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         id: { type: 'string' }, slug: { type: 'string' },
         description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
         /** 单选的风控规则 id（内置或插件注册）。 */
-        riskRuleId: { type: 'string' }, riskRuleConfig: { type: 'object' },
+        riskRuleId: { type: 'string' }, riskRuleConfig: RISK_RULE_CONFIG_ARGS,
         /** 单选的对账策略 id（`record` / `auto-review` / `halt`）。 */
         reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: { type: 'object' },
         /** 逐标的杠杆：`{ "BTC/USDT": { "leverage": 20, "maxLeverage": 50 } }`。 */
@@ -398,7 +440,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         strategyId: { type: 'string' }, baseRevision: { type: 'number' },
         name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array' },
         sourceIds: { type: 'array' }, riskRuleId: { type: 'string' },
-        riskRuleConfig: { type: 'object' },
+        riskRuleConfig: RISK_RULE_CONFIG_ARGS,
         reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: { type: 'object' },
         /** 整份替换，不做深合并：删掉某个标的就把它从这份表里去掉。 */
         symbolLeverage: { type: 'object' },

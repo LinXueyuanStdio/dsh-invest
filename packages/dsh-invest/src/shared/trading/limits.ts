@@ -7,7 +7,7 @@
  * @module dsh-invest/shared/trading/limits
  */
 
-import type { RiskLimits } from './types.ts';
+import { instrumentKeyOf, type RiskLimits } from './types.ts';
 
 /** 两个可选上限取更严的一个;只有一个时就是它。 */
 function stricterOptional(left: number | undefined, right: number | undefined): number | undefined {
@@ -26,12 +26,13 @@ function stricterOptional(left: number | undefined, right: number | undefined): 
  */
 export function stricterLimits(left: RiskLimits, right: RiskLimits): RiskLimits {
   const maxLeverage = stricterOptional(left.maxLeverage, right.maxLeverage);
+  const rightKeys = new Set(right.symbolAllowlist.map(instrumentKeyOf));
   return {
     maxOrderNotional: Math.min(left.maxOrderNotional, right.maxOrderNotional),
     maxDailyNotional: Math.min(left.maxDailyNotional, right.maxDailyNotional),
     maxDailyOrders: Math.min(left.maxDailyOrders, right.maxDailyOrders),
     maxPositionNotional: Math.min(left.maxPositionNotional, right.maxPositionNotional),
-    symbolAllowlist: left.symbolAllowlist.filter((symbol) => right.symbolAllowlist.includes(symbol)),
+    symbolAllowlist: left.symbolAllowlist.filter((instrument) => rightKeys.has(instrumentKeyOf(instrument))),
     ...(maxLeverage === undefined ? {} : { maxLeverage }),
     reduceOnlyWhenStale: left.reduceOnlyWhenStale || right.reduceOnlyWhenStale,
     maxDailyLoss: Math.min(left.maxDailyLoss, right.maxDailyLoss),
