@@ -59,13 +59,13 @@ export interface PositionLedger {
 }
 
 /** 品种分类:当前交易面只覆盖加密货币。 */
-function assetClassOf(_instrumentId: string): string {
+function assetClassOf(_ticker: string): string {
   return '加密货币';
 }
 
 /** 内部 `BTC/USDT` → 台账 `BTCUSDT`。 */
-export function compactInstrument(instrumentId: string): string {
-  return instrumentId.replace('/', '');
+export function compactInstrument(ticker: string): string {
+  return ticker.replace('/', '');
 }
 
 /** 台账 `BTCUSDT` → 内部 `BTC/USDT`;没有可识别报价后缀时原样返回。 */
