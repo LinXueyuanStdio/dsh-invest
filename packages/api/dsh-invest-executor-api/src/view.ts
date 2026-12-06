@@ -644,7 +644,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     });
   }
   const accounts: AccountView[] = header.accounts.map((entry) => {
-    const config = accountConfig.get(entry.accountId);
+    const projected = snapshot.accountConfigs?.[entry.accountId];
+    const config = projected ?? accountConfig.get(entry.accountId);
     const marginMode = config?.marginMode ?? entry.marginMode;
     const positionMode = config?.positionMode ?? entry.positionMode;
     const balance = book.balances[entry.accountId];

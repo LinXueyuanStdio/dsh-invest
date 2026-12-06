@@ -168,8 +168,14 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     ...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument }),
     onSubmitTicket: (call) => {
       props.onSubmitTicket?.(call);
-      onUi({ type: 'order-submitted' });
-      setTicketSeed(undefined);
+      /*
+       * 只有真正下单才收起票据；账户级设置（保证金/持仓模式）改完还要继续看票据，
+       * 收起会让票据和那两个下拉一起消失，用户以为没生效。
+       */
+      if (call.name === 'order.place') {
+        onUi({ type: 'order-submitted' });
+        setTicketSeed(undefined);
+      }
     },
   });
   /*
