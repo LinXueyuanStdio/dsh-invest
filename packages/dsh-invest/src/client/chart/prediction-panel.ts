@@ -9,7 +9,6 @@
 
 import type { ChartPanelContribution, PanelApi } from '../../shared/chart-contributions/types.ts';
 import { domIdOf } from '../../shared/chart-contributions/ids.ts';
-import { parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { loadPredictionRows } from './prediction-data.ts';
 import {
   loadPredictionProfile,
@@ -386,11 +385,8 @@ export const predictionPanelContribution: ChartPanelContribution = {
         row.append(dot, name, probabilityEl, change);
         row.addEventListener('click', () => {
           if (itemTicker === selectedTicker) return;
-          const parts = parseInstrumentRef(api.symbol);
-          api.setSymbol(parts === undefined ? itemTicker : velaSymbolOf({
-            venue: parts.venue,
-            ticker: itemTicker,
-          }));
+          if (api.instrument === undefined) return;
+          api.setSymbolWithInstrument({ ...api.instrument, ticker: itemTicker });
         });
         list.append(row);
       }

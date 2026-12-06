@@ -10,6 +10,7 @@ const rows = [
 
 function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {
   const setSymbol = vi.fn();
+  const setSymbolWithInstrument = vi.fn();
   const bars = vi.fn(async ({ ticker }: { ticker: string }) => [
     { time: 1, open: 0, high: 0, low: 0, close: ticker === '561974.1' ? 0.62 : 0.38 },
   ]);
@@ -17,12 +18,14 @@ function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {
     id: 'dsh-invest:prediction',
     locale: 'en',
     symbol: 'POLYMARKET:561974.1',
+    instrument: { venue: 'polymarket', market: 'prediction', ticker: '561974.1', type: 'prediction' },
     timeframe: '60',
     priceStyle: 'line',
     live: false,
     market: { bars },
     marks: { add() {}, set() {}, remove() {}, clear() {}, defineGroup() {} },
     setSymbol,
+    setSymbolWithInstrument,
     setTimeframe() {},
     setPriceStyle() {},
     openSymbolSearch() {},
@@ -77,16 +80,17 @@ describe('predictionPanelContribution', () => {
     expect(host.querySelector('.dsh-invest-prediction-root')).toBeNull();
   });
 
-  it('点击 sibling 用同一 provider 前缀切标的', async () => {
+  it('点击 sibling 用结构化标的切 outcome', async () => {
     stubEventRows(rows);
-    const api = apiOf();
+    const setSymbolWithInstrument = vi.fn();
+    const api = apiOf({ setSymbolWithInstrument });
     const host = document.createElement('div');
     document.body.append(host);
     const destroy = predictionPanelContribution.mount?.(host, api) as (() => void) | undefined;
     await flush();
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('.dsh-invest-prediction-row')];
     buttons.find((button) => button.textContent?.includes('Yes'))?.click();
-    expect(api.setSymbol).toHaveBeenCalledWith('polymarket:561974.0');
+    expect(setSymbolWithInstrument).toHaveBeenCalledWith({ venue: 'polymarket', market: 'prediction', ticker: '561974.0', type: 'prediction' });
     destroy?.();
   });
 

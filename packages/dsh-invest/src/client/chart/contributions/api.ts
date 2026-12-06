@@ -10,6 +10,7 @@
  * @module dsh-invest/client/chart/contributions/api
  */
 
+import type { ChartInstrument } from '../../../shared/document.ts';
 import type {
   ActionApi,
   ChartApi,
@@ -47,6 +48,10 @@ export interface ApiDeps {
   readonly marks: MarksApi;
   /** 换标的/周期的订阅（由总控提供）。 */
   readonly marketChanges: { subscribe(listener: () => void): () => void };
+  /** 当前活动 cell 的结构化标的。 */
+  readonly instrument: () => ChartInstrument | undefined;
+  /** 结构化换标的。 */
+  readonly setInstrument: (instrument: ChartInstrument) => void;
 }
 
 /** 面板多出来的那几项。 */
@@ -79,9 +84,11 @@ function defineBase(target: object, id: string, view: ChartViewLike, deps: ApiDe
     session: { get: () => sessionOf(view), enumerable: true },
     market: { get: () => deps.market, enumerable: true },
     marks: { get: () => deps.marks, enumerable: true },
+    instrument: { get: () => deps.instrument(), enumerable: true },
   });
   Object.assign(target, {
     setSymbol: (symbol: string) => { view.setSymbol(symbol); },
+    setSymbolWithInstrument: (instrument: ChartInstrument) => { deps.setInstrument(instrument); },
     setTimeframe: (timeframe: string) => { view.setTimeframe(timeframe); },
     setPriceStyle: (style: string) => { view.setPriceStyle(style); },
     openSymbolSearch: (query?: string, context?: SymbolSearchContext) => { view.openSymbolSearch(query, context); },
