@@ -373,6 +373,26 @@ function useDismiss(
   }, [open, panel, trigger, close]);
 }
 
+/** 列弹层离视口边缘的最小距离。 */
+const POPOVER_EDGE = 8;
+/** 触发器与弹层之间的缝。 */
+const POPOVER_GAP = 4;
+/** 列弹层的高度上限(与 styles.ts 的 max-height 一致)。 */
+const COLUMNS_POPOVER_MAX_HEIGHT = 340;
+/** 可用高度低于这个数就翻到触发器上面;也是翻转后保证的最小可用高度。 */
+const POPOVER_MIN_HEIGHT = 120;
+/** 贴右缘放不下整卡时改贴左缘 —— 这是「放得下」的判据,不是卡片宽度。 */
+const POPOVER_MIN_WIDTH = 180;
+
+/** 列弹层相对视口的落点,由触发器量出来。 */
+interface PopoverPlacement {
+  readonly top?: number;
+  readonly bottom?: number;
+  readonly left?: number;
+  readonly right?: number;
+  readonly maxHeight: number;
+}
+
 /**
  * 状态行用的字典 key。
  *
@@ -653,6 +673,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [groupId, setGroupId] = useState<string>(GROUP_ALL);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [columnsPlacement, setColumnsPlacement] = useState<PopoverPlacement | undefined>(undefined);
   const [moreOpen, setMoreOpen] = useState(false);
   const [managerOpen, setManagerOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -829,6 +850,69 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     if (returnFocus) focusBack(columnsButtonRef.current);
   }, [focusBack]);
   useDismiss(columnsOpen, columnsPanelRef, columnsButtonRef, closeColumns);
+  /*
+   * 列弹层 portal 到 body:它在工具栏里,而工具栏是 `overflow: hidden`(窄屏要靠它
+   * 裁掉放不下的图标),留在原地的绝对定位弹层会被裁成一条缝。面板根有
+   * `container-type`,fixed 会以它为包含块,所以也只能挂到 body 上。
+   * 位置按触发器量:贴右缘,右边放不下整卡就改贴左缘,下边放不下就翻到上方。
+   */
+  useLayoutEffect(() => {
+    if (!columnsOpen) {
+      setColumnsPlacement(undefined);
+      return undefined;
+    }
+    const update = (): void => {
+      const rect = columnsButtonRef.current?.getBoundingClientRect();
+      if (rect === undefined) return;
+      const viewportWidth = globalThis.innerWidth;
+      const viewportHeight = globalThis.innerHeight;
+      const below = viewportHeight - rect.bottom - POPOVER_EDGE - POPOVER_GAP;
+      const above = rect.top - POPOVER_EDGE - POPOVER_GAP;
+      const flipUp = below < POPOVER_MIN_HEIGHT && above > below;
+      const rightInset = viewportWidth - rect.right;
+      /*
+       * 贴触发器右缘时卡片向左长,所以要判的是触发器右边之外还够不够放整卡;
+       * 不够(触发器快贴到视口左边)就改成贴它的左缘向右长。
+       */
+      const rightAligned = rect.right >= POPOVER_MIN_WIDTH + POPOVER_EDGE;
+      const next: PopoverPlacement = {
+        ...(flipUp
+          ? { bottom: viewportHeight - rect.top + POPOVER_GAP }
+          : { top: rect.bottom + POPOVER_GAP }),
+        ...(rightAligned
+          ? { right: Math.max(POPOVER_EDGE, rightInset) }
+          : {
+            left: Math.max(
+              POPOVER_EDGE,
+              Math.min(rect.left, viewportWidth - POPOVER_MIN_WIDTH - POPOVER_EDGE),
+            ),
+          }),
+        maxHeight: Math.min(
+          COLUMNS_POPOVER_MAX_HEIGHT,
+          Math.max(POPOVER_MIN_HEIGHT, flipUp ? above : below),
+        ),
+      };
+      /*
+       * scroll 监听是捕获整页的:表格自己滚动时触发器没动,落点也没变。
+       * 值一样的帧返回原对象,别让每次滚动都重画这个表面。
+       */
+      setColumnsPlacement((current) => current !== undefined
+        && current.top === next.top
+        && current.bottom === next.bottom
+        && current.left === next.left
+        && current.right === next.right
+        && current.maxHeight === next.maxHeight
+        ? current
+        : next);
+    };
+    update();
+    globalThis.addEventListener('resize', update);
+    globalThis.addEventListener('scroll', update, true);
+    return () => {
+      globalThis.removeEventListener('resize', update);
+      globalThis.removeEventListener('scroll', update, true);
+    };
+  }, [columnsOpen]);
   const api = useMemo(() => createWatchlistApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
@@ -2084,8 +2168,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   };
 
   /*
-   * 弹层挂在触发器旁边(不是根上):定位跟着图标走,面板变宽变窄都不用算坐标。
-   * 排序已由表头接管,这里只剩列显隐/宽度/顺序 —— 一个弹层一件事。
+   * 列弹层只剩显隐/宽度/顺序 —— 一个弹层一件事(排序已由表头接管)。它挂到 body 上,
+   * 落点由上面的 effect 量触发器给出。
    */
   const columnsPopover = createElement('div', {
     ref: columnsPanelRef,
@@ -2093,6 +2177,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     role: 'group',
     'aria-label': t('surface.columns'),
     'data-testid': 'columns-popover',
+    style: columnsPlacement === undefined ? undefined : {
+      ...(columnsPlacement.top === undefined ? {} : { top: `${columnsPlacement.top}px` }),
+      ...(columnsPlacement.bottom === undefined ? {} : { bottom: `${columnsPlacement.bottom}px` }),
+      ...(columnsPlacement.left === undefined ? {} : { left: `${columnsPlacement.left}px` }),
+      ...(columnsPlacement.right === undefined ? {} : { right: `${columnsPlacement.right}px` }),
+      maxHeight: `${columnsPlacement.maxHeight}px`,
+    },
   },
   ...columns.map((column: ResolvedColumn) => createElement('div', {
     key: column.contribution.id,
@@ -2465,7 +2556,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         'aria-expanded': columnsOpen,
         onClick: toggleColumns,
       }, createElement(ColumnsGlyph, null)),
-      columnsOpen ? columnsPopover : null),
+      columnsOpen && columnsPlacement !== undefined
+        ? createPortal(columnsPopover, globalThis.document.body)
+        : null),
     more: createElement('div', {
       key: 'more',
       className: 'dsh-invest-watchlist-toolbar-anchor is-more-anchor',

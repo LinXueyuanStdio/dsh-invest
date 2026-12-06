@@ -361,8 +361,10 @@ export async function addSymbol(page: Page, symbol: string): Promise<void> {
 export async function setColumn(page: Page, title: string | RegExp, checked: boolean): Promise<void> {
   const panel = surface(page);
   const columns = panel.getByRole('button', { name: /^列$|^Columns$/ });
-  if (await panel.locator('.dsh-invest-watchlist-columns').count() === 0) await columns.click();
-  const entry = panel.locator('.dsh-invest-watchlist-check').filter({ hasText: title }).first();
+  // 列弹层 portal 到 body:它不在面板里,别按面板取。
+  const popover = page.locator('.dsh-invest-watchlist-columns');
+  if (await popover.count() === 0) await columns.click();
+  const entry = popover.locator('.dsh-invest-watchlist-check').filter({ hasText: title }).first();
   const box = entry.locator('input[type="checkbox"]');
   // 受控 checkbox 在服务端写回前不会立即翻转；点击后等状态/视图落定，不要用 check()。
   await box.click();

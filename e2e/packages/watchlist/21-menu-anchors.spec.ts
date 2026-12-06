@@ -1,8 +1,8 @@
 /**
  * 用户故事 21：弹层不越出面板/视口。
  *
- * 行为轨迹：桌面上逐个打开「更多 / 筛选 / 行模式 / 分组新建 / 分享」→ 量卡片的
- * 位置 → 长按行菜单；再缩到 390 重复一遍。
+ * 行为轨迹：桌面上逐个打开「更多 / 筛选 / 列 / 行模式 / 分组新建 / 分享」→ 量卡片
+ * 的位置 → 长按行菜单；再缩到 390 重复一遍。
  *
  * 断言看的是卡片的 rect：右缘贴右、左缘不进负坐标、整卡在视口内。
  */
@@ -86,6 +86,20 @@ test.describe('US-21 弹层锚点', () => {
     // 筛选
     const filter = await placement(page, 'filter-button', '.dsh-invest-watchlist-filtermenu');
     expectInside(filter, '筛选');
+    await page.keyboard.press('Escape');
+
+    // 列:portal 到 body,不能被工具栏的 overflow 裁掉 —— 勾选框要真的点得到。
+    const columns = await placement(page, 'columns-button', '.dsh-invest-watchlist-columns');
+    expect(columns.card.right, '列 右缘贴触发器').toBeGreaterThanOrEqual(columns.trigger.right - 4);
+    expectInside(columns, '列');
+    const columnsHit = await page.evaluate(() => {
+      const box = document.querySelector('.dsh-invest-watchlist-check input[type="checkbox"]');
+      if (box === null) return null;
+      const rect = box.getBoundingClientRect();
+      return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === box;
+    });
+    expect(columnsHit, '列弹层在工具栏之外,勾选框能接到点击').toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('menu-columns.png') });
     await page.keyboard.press('Escape');
 
     // 行模式

@@ -493,6 +493,8 @@ const MENU_LIST_CLASS: Readonly<Record<string, string>> = {
   'filter-menu': 'filtermenu',
   'rowmode-menu': 'rowmodemenu',
   'group-create-menu': 'grouptabsmenu',
+  // 列弹层 portal 到 body,和宿主的菜单一样不在挂载容器里。
+  'columns-popover': 'columns',
 };
 
 /** 按属性或菜单的开类找节点。 */
@@ -1257,16 +1259,36 @@ describe('Vela 面板布局', () => {
 });
 
 describe('视图弹层(列)', () => {
+  it('弹层挂到 body 上并按触发器量落点:工具栏的 overflow 裁不到它', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const trigger = part(view, 'columns-button') as HTMLElement;
+    trigger.getBoundingClientRect = () => ({
+      x: 900, y: 60, left: 900, top: 60, right: 928, bottom: 88, width: 28, height: 28,
+      toJSON: () => ({}),
+    }) as DOMRect;
+    await click(trigger);
+
+    const popover = part(view, 'columns-popover');
+    expect(popover?.parentElement).toBe(document.body);
+    expect(popover?.closest('.dsh-invest-watchlist-toolbar')).toBeNull();
+    // 贴触发器右缘、落在它下沿之外(jsdom 视口 1024×768:右 96、上 92)。
+    expect(popover?.style.right).toBe('96px');
+    expect(popover?.style.top).toBe('92px');
+    view.unmount();
+  });
+
   it('字段目录提供未覆盖字段的列', async () => {
     makeFetch(baseDocument(), { fields: [{ id: 'high', kind: 'price' }, { id: 'pe', kind: 'ratio' }] });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'columns-button'));
-    const popover = part(view, 'columns-popover')?.textContent ?? '';
-    expect(popover).toContain(DICT_EN['field.high']);
-    expect(popover).toContain(DICT_EN['field.pe']);
-    expect(view.queryAll('.dsh-invest-watchlist-check')).toHaveLength(12);
+    const popover = part(view, 'columns-popover');
+    expect(popover?.textContent ?? '').toContain(DICT_EN['field.high']);
+    expect(popover?.textContent ?? '').toContain(DICT_EN['field.pe']);
+    expect(popover?.querySelectorAll('.dsh-invest-watchlist-check')).toHaveLength(12);
     view.unmount();
   });
 
@@ -1278,7 +1300,7 @@ describe('视图弹层(列)', () => {
     expect(part(view, 'columns-popover')).not.toBeUndefined();
     expect(part(view, 'sort-select')).toBeUndefined();
     expect(part(view, 'sort-dir')).toBeUndefined();
-    const rows = view.queryAll('.dsh-invest-watchlist-check');
+    const rows = [...(part(view, 'columns-popover')?.querySelectorAll('.dsh-invest-watchlist-check') ?? [])];
     expect(rows).toHaveLength(10);
     for (const row of rows) {
       expect(row.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
@@ -1303,7 +1325,8 @@ describe('视图弹层(列)', () => {
     await click(part(view, 'columns-button'));
     const afterOpen = fake.calls.filter((call) => call.method === 'PUT').length;
 
-    const width = (): HTMLInputElement => view.queryAll('input[type="number"]')[0] as HTMLInputElement;
+    const width = (): HTMLInputElement => part(view, 'columns-popover')
+      ?.querySelector('input[type="number"]') as HTMLInputElement;
     await typeInto(width(), '200');
     expect(width().value).toBe('200');
     // 打字不写:每按一键一次 PUT 会把「2」夹成 40。
@@ -1343,7 +1366,8 @@ describe('视图弹层(列)', () => {
     await flush(async () => { await Promise.resolve(); });
     const trigger = part(view, 'columns-button') as HTMLElement;
     await click(trigger);
-    const width = view.queryAll('input[type="number"]')[0] as HTMLInputElement;
+    const width = part(view, 'columns-popover')
+      ?.querySelector('input[type="number"]') as HTMLInputElement;
     await typeInto(width, '300');
     expect(width.value).toBe('300');
     await flush(() => {
@@ -2060,7 +2084,7 @@ describe('窄表面的列与横向滚动', () => {
     await flush(() => { resize.resize(400); });
     expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
     await click(part(view, 'columns-button'));
-    expect(view.queryAll('input[type="checkbox"]')).toHaveLength(10);
+    expect(part(view, 'columns-popover')?.querySelectorAll('input[type="checkbox"]')).toHaveLength(10);
     view.unmount();
   });
 
@@ -2088,7 +2112,8 @@ describe('窄表面的列与横向滚动', () => {
     await click(part(view, 'columns-button'));
 
     /** 按列名找显隐复选框。 */
-    const amountBox = (): HTMLInputElement => view.queryAll('input[type="checkbox"]')
+    const amountBox = (): HTMLInputElement => [...(part(view, 'columns-popover')
+      ?.querySelectorAll('input[type="checkbox"]') ?? [])]
       .find((one) => one.getAttribute('aria-label') === DICT_EN['column.chg']) as HTMLInputElement;
     expect(amountBox().checked).toBe(false);
 

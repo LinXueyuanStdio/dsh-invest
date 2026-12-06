@@ -891,11 +891,25 @@ const CSS = `
   margin-top: 4px;
 }
 
+/*
+ * 列弹层。portal 到 body(见 surface 的定位 effect),所以是 fixed,位置由 JS 给;
+ * 留在工具栏里会被工具栏的 overflow: hidden 裁掉 —— 那条规则是窄屏收起图标的
+ * 手段,不能为弹层去掉。卡片 portal 出去后继承不到面板根的 --wl-* 令牌,自己挂一份。
+ */
 .dsh-invest-watchlist-columns {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 55;
+  --wl-up: #f6465d;
+  --wl-down: #0ecb81;
+  --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
+  --wl-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  --wl-bg: var(--dsw-alias-bg-base, transparent);
+  --wl-bg-soft: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
+  --wl-bg-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  --wl-text: var(--dsw-alias-label-primary, #e6e8eb);
+  --wl-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
+  --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);
+  --wl-accent: #4d8dff;
+  position: fixed;
+  z-index: 1100;
   /*
    * 一行一列:勾选框 + 名称 + 宽度 + 上/下。220px 是这五件东西加得下的宽度 ——
    * 再宽会在 360px 的面板里溢出,再窄名称就被裁成省略号,而名称是这一行的主键。

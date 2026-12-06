@@ -36,7 +36,7 @@
 | **US-7 投资 tab 里的富自选表** | 建 BTC/ETH → 切「投资」→ 打开图表侧栏「自选」→ 加 SOL → 点 ETH | 富表在图表侧栏出现；三行/走势；**header 只有标题与面板按钮(与订单/详情面板同为 32px)，分组栏和工具栏在 header 下方**；点 ETH 后图表标题变 `ETHUSDT 1h` 且源为 `BINANCE`，**标的详情画在自选面板内部**(`watchlist-detail-pane`，不再有 dock strip)；侧栏面板截图 `us7-invest-watchlist-panel.png`、`us7-invest-rich-table.png` |
 | **US-19 自选文档变更推送** | 打开自选 → 跨两个 `refreshSec` 观察网络 → 直接改工作区的 `watchlist.json` | 初次读取后没有周期性的 `GET /watchlist`；mux 的 `watchlist` 订阅已连上；外部改文件后新分组「推送组」出现在 tablist，且只触发一次重读；`us19-document-push.png` |
 | **US-20 手机上的自选主表** | seed 两只 → 390 触屏量工具栏/搜索/行高 → 长按一行 → 缩到 320 | 工具栏折行、每个按钮 ≥40px、搜索 16px/40px、分组页签与行高 ≥40px、长按开行菜单且不压进详情页、320 无横向溢出；1440 鼠标下工具栏仍是一行、控件 <36px；`us20-mobile-table.png`/`us20-mobile-row-menu.png`/`us20-mobile-320.png` |
-| **US-21 弹层锚点** | 桌面逐个打开更多/筛选/行模式/分组新建/分享 → 量卡片 rect；390 与 320 再各来一遍 | 右侧触发器的卡片贴右缘、左缘不进负坐标、整卡在视口内；`menu-more.png`/`menu-group-create.png`/`menu-share.png`/`menu-more-390.png`/`menu-group-create-320.png`/`menu-rowmode-320.png` |
+| **US-21 弹层锚点** | 桌面逐个打开更多/筛选/列/行模式/分组新建/分享 → 量卡片 rect；390 与 320 再各来一遍 | 右侧触发器的卡片贴右缘、左缘不进负坐标、整卡在视口内；列弹层 portal 到 body，勾选框能接到点击(不被工具栏的 overflow 裁掉)；`menu-more.png`/`menu-columns.png`/`menu-group-create.png`/`menu-share.png`/`menu-more-390.png`/`menu-group-create-320.png`/`menu-rowmode-320.png` |
 | **US-18 自选持仓页签** | 分组页签第二个固定项「持仓」→ 看两个组合的持仓分段 → 宿主推一帧新持仓 | 「全部」「持仓」在用户分组之前；按组合分段、同一 BTC 在两个组合各一行；持仓行有真实行情；push 后多出 SOL 行且不刷新页面；全程没有 `/dsh-invest/trading/portfolios` 的 HTTP 请求；`us18-positions.png`/`us18-positions-pushed.png` |
 
 每个故事的 `beforeEach` 都会通过「重置自选 → 确认」回到空态，所以故事之间
