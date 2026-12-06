@@ -21,7 +21,6 @@ import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import type { InvestHistoryApi } from '../history/api.ts';
 import { reportToHost } from '../diagnostics.ts';
-import { detailKeyOf } from '../instrument/target.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
@@ -448,9 +447,7 @@ export function createInvestWorkbenchService(
         return false;
       }
       const givenId = target.instrumentId?.trim() ?? '';
-      const instrumentId = givenId === ''
-        ? detailKeyOf({ venue, ticker, ...(target.market === undefined ? {} : { market: target.market }) })
-        : givenId;
+      const instrumentId = givenId === '' ? ticker : givenId;
       const displayName = target.name ?? name;
       try {
         options.pages!.open({

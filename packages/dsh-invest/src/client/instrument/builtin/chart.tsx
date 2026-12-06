@@ -8,7 +8,7 @@
  */
 
 import { createElement, type ReactNode } from 'react';
-import { parseInstrumentRef } from '../../../shared/invest/identity.ts';
+import { parseInstrumentRef, velaSymbolOf } from '../../../shared/invest/identity.ts';
 import { InstrumentDetailChart } from '../../components/instrument-detail-chart.tsx';
 import type { DetailChartPort, DetailContext, DetailTarget, InstrumentDetailTarget } from '../types.ts';
 
@@ -25,7 +25,7 @@ export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): D
   const ref = parseInstrumentRef(symbol);
   if (ref !== undefined) {
     return {
-      instrumentId: symbol,
+      instrumentId: ref.ticker,
       venue: ref.venue,
       ticker: ref.ticker,
       ...(ref.market === undefined ? {} : { market: ref.market }),
@@ -48,7 +48,7 @@ export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): D
  */
 export function CoreChart(ctx: DetailContext): ReactNode {
   return createElement(InstrumentDetailChart, {
-    symbol: ctx.target.instrumentId,
+    symbol: ctx.target.venue === undefined ? ctx.target.ticker : velaSymbolOf({ venue: ctx.target.venue, ticker: ctx.target.ticker }),
     target: ctx.target,
     locale: ctx.locale,
     mobile: ctx.variant === 'page',

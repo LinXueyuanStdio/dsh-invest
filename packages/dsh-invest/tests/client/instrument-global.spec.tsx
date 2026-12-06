@@ -114,7 +114,7 @@ describe('createInstrumentDetailFace', () => {
     const { face, instances } = setup();
     await face.open({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
     expect(instances[0]?.controller.setTarget).toHaveBeenCalledWith({
-      instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
+      instrumentId: 'BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
     }, undefined);
   });
 
