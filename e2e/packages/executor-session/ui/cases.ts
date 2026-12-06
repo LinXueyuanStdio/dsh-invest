@@ -480,8 +480,8 @@ const EDGE_CASES: readonly UiCase[] = [
   {
     id: 'edge-unknown-event', label: '未知事件', group: '系统',
     view: view({
-      activity: [ev(1, 'cycle/start', { cycleId: 'cy1' }), ev(2, 'plugin:executor-state', { executorId: 'paper:binance:spot' })],
-    }), expectText: ['plugin:executor-state'],
+      activity: [ev(1, 'cycle/start', { cycleId: 'cy1' }), ev(2, 'weird/thing', { payload: { a: 1 } })],
+    }), expectText: ['weird/thing'],
   },
   {
     id: 'edge-long-rationale', label: '超长决策理由（详细模式）', group: '密度', mode: 'detailed',
