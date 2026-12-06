@@ -245,8 +245,11 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 [`release.yml`](../.github/workflows/release.yml) 是 `workflow_dispatch`
 （注释里写明「需要自动发布时把 `on:` 换成 `push: tags` 即可」），`contents: write` + `id-token: write`，
 `pnpm publish --provenance`。第一版说这个理由**优于** dsh-context 的 tag 触发，仍然成立。
-它说「只缺一个 release notes 模板」—— 复核发现 workflow 已经取了 `fetch-depth: 0`，
-自动 release notes 因此基本可用，这条**不再是缺口**。
+它说「只缺一个 release notes 模板」—— 模板与渲染脚本现在都有了：
+[`.github/release-notes/TEMPLATE.md`](../.github/release-notes/TEMPLATE.md) 供人写五节正文，
+`scripts/release/notes.mjs` 追加安装命令、包清单与 compare 链接；workflow 在打包前校验，
+建 Release 时用渲染结果。自动 notes 在本仓库不可用：提交直接进 main、不靠 PR，
+`--generate-notes` 只会生成一行 Full Changelog（2026-12-04 的 `v0.5.0` 就是这样）。
 
 ---
 
@@ -449,7 +452,7 @@ dsh-context 那边对应的资产是它的**兼容矩阵**与**运行时版本�
 | 无 `AGENTS.md`、无 `docs/compatibility.md` | 都在（`COMPATIBILITY.md` / `CONTRIBUTING.md`）；`docs/architecture/` 13 篇 + 索引 |
 | `peerDependencies` 只有 react/react-dom，**没有任何** `@deepseek-ai/*` 范围 | 多了 `@deepseek-ai/schemastery`（不在 `dsh-*` 两族 ⇒ 仍然通过预检）。**但 C1 的结论在 2026-10 被翻转了**：[U-11](../COMPATIBILITY.md#u-11) 已定要声明两个 `dsh-*` peer（见 C1） |
 | C5：「有了 A2 的设置面板后，更新提示的落点才存在」 | A2 已落地 ⇒ **落点存在了**；仍刻意不做，所以这条从「基建缺口」变成「产品决定」 |
-| C6：「只缺一个 release notes 模板」 | workflow 已取 `fetch-depth: 0`，自动 release notes 基本可用 —— **不再是缺口** |
+| C6：「只缺一个 release notes 模板」 | 第一版复核成「自动 notes 基本可用」不成立：v0.5.0 只有一行 Full Changelog。模板与 `scripts/release/notes.mjs` 已落地 |
 | 旧文说 dsh-context 的 `slots.register` 带 `locale: NS`「见 `services.ts:26-27`」 | 那两行只是**接口字段声明**；真正的实参在 8 个注册点（9 个注册里 1 个刻意不带） |
 | 旧文说 dsh-context 有「18 个 per-component sheet」 | 是 **18 个 CSS 文件**（`tailwind.css` + `base.css` + **16** 个 per-component sheet） |
 | 旧文把 `entrySeated` 的机理注释记在 `services.ts` | 机理注释在 `index.ts:55-61`，且它**只匹配 `options.id`**、只有**一个**调用点 |

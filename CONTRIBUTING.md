@@ -135,6 +135,11 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
   `latest` 在 CI 里同样要求 tag 与 `package.json` 一致、且 tag 在 `main` 上；`next` 跳过 tag
   校验，也不建 GitHub Release。打包与装一遍都按所选通道走各自的目录。
   **第一次跑把 `dry_run` 打开**，先看它打算发什么。
+- **GitHub Release 的正文是手写的**：`latest` 发布前先把
+  `.github/release-notes/TEMPLATE.md` 复制成 `.github/release-notes/v<核心版本>.md`，
+  写满这次发布 / 亮点 / 破坏性变更 / 升级 / 修复五节（没有内容写「无」）。workflow 在
+  `check:all` 之前用 `node scripts/release/notes.mjs check --tag v<版本>` 校验，安装命令、
+  包清单与完整变更链接由同目录的脚本渲染，不要手抄版本号。
 - **profile 里装的插件不会自动更新**：升级要先卸载再装。
 
 ## 🕳️ 会咬人的坑
