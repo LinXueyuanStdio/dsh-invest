@@ -1452,7 +1452,6 @@ export async function handleLakeRoute(
       const raw = query.get(name)?.trim() ?? '';
       return raw === '' ? undefined : raw;
     };
-    const seriesId = textOf('seriesId');
     const venue = textOf('venue');
     const marketType = textOf('marketType');
     const symbol = textOf('symbol');
@@ -1471,8 +1470,6 @@ export async function handleLakeRoute(
           kind: kind as DataKind,
           tf: tf as Timeframe,
         });
-      } else if (seriesId !== undefined) {
-        key = parseSeriesId(seriesId);
       }
     } catch (error) {
       failure = error;
@@ -1481,7 +1478,7 @@ export async function handleLakeRoute(
       if (failure !== undefined) {
         sendError(res, 400, 'bad-series-id', messageOf(failure));
       } else {
-        sendError(res, 400, 'bad-request', '需要 seriesId，或 venue/marketType/symbol/kind/tf 全套。');
+        sendError(res, 400, 'bad-request', '需要 venue/marketType/symbol/kind/tf 全套。');
       }
       return true;
     }
