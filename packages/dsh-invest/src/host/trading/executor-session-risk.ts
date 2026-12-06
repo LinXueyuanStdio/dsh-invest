@@ -221,6 +221,8 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
     if (executorSessionId === undefined) return { verdict: 'deny', reason: 'session-unresolved' };
     const args = record(item.args);
     if (args === undefined) return { verdict: 'deny', reason: 'bad-args' };
+    // 预演不产生订单：闸门放行，限额判定由调用方按 snapshot 的 policy 自查。
+    if (args['dryRun'] === true) return { verdict: 'allow' };
     // 减仓单必须始终能走，否则满仓亏损时平不掉。
     if (args['reduceOnly'] === true) return { verdict: 'allow' };
     const header = options.headerOf(executorSessionId);

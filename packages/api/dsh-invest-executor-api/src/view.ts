@@ -388,6 +388,14 @@ export interface ConnectivityView {
   readonly watch: 'open' | 'closed' | 'unknown';
 }
 
+/** 冻结的风控策略：出生时写进 header，之后改策略不影响这条会话。 */
+export interface ExecutorSessionPolicyView {
+  /** 选中的风控规则（`full-access` / `human-approval` / 插件规则）。 */
+  readonly mode: string;
+  /** 硬上限原文；`symbolAllowlist` 是结构化标的。 */
+  readonly limits: Readonly<Record<string, unknown>>;
+}
+
 export interface ExecutorSessionView {
   readonly executorSessionId: string;
   readonly asOfSeq: number;
@@ -409,6 +417,8 @@ export interface ExecutorSessionView {
   readonly attention: readonly AttentionView[];
   readonly connectivity: ConnectivityView;
   readonly link: ExecutorSessionLinkView;
+  /** 这条会话冻结的风控策略；下单前按它自查限额与白名单。 */
+  readonly policy?: ExecutorSessionPolicyView;
   /** 日志里的展示事件序列；对话/轨迹的事实源。 */
   readonly activity: readonly ActivityEventView[];
   /** 完整日志里的 Turn 轮廓；TurnNavigator 需要在未加载页时仍知道目标 seq。 */
@@ -636,6 +646,14 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   const modeOf = (target: ActionTarget): ExecutorMode => target.kind === 'executor'
     ? header.accounts.find((entry) => entry.executorId === target.executorId && entry.accountId === target.accountId)?.mode ?? 'paper'
     : 'paper';
+
+  const riskPolicy = plain(header.policies['risk']?.value);
+  const policy: ExecutorSessionPolicyView | undefined = riskPolicy === undefined
+    ? undefined
+    : {
+      mode: typeof riskPolicy['mode'] === 'string' ? riskPolicy['mode'] : 'full-access',
+      limits: plain(riskPolicy['limits']) ?? {},
+    };
 
   const executors = header.accounts.map((entry) => accountOf(entry, input.executorMarketTypeOf));
   /* 账户级设置（保证金/持仓模式）是出生后的事实：header 只记出生那一刻，之后由 account/config 事件覆盖。 */
@@ -925,6 +943,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     })),
     connectivity: snapshot.connectivity,
     link,
+    ...(policy === undefined ? {} : { policy }),
     activity: input.activity ?? [],
     turns: input.turns ?? [],
     history: input.history ?? { firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0 },

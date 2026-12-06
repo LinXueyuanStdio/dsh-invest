@@ -141,6 +141,13 @@ export interface TradingExecutor {
    */
   readonly selectable?: boolean;
   /**
+   * 只算不下的预演。
+   *
+   * 用执行器自己的步长/最小名义/取整规则算一遍，回答「这单会变成什么样」；
+   * 不占额度、不写日志、不碰交易所。
+   */
+  previewOrder?(intent: OrderIntent, account: TradingAccount): Promise<OrderPreview | undefined>;
+  /**
    * 提交订单。
    *
    * 返回 {@link RestingOrder} 表示「已受理但没完全成交」，其余返回值按成交处理
@@ -296,6 +303,26 @@ export interface PaperFundingRecord {
  * `instrumentId` 语法不同（`tencent:sh600519`、`BINANCE:BTCUSDT`、`polymarket:0x…`），
  * 拆法属于 provider 自己的协议知识。
  */
+/** 预演结果：这笔单被规整成什么样。 */
+export interface OrderPreview {
+  /** 规整后的数量。 */
+  readonly qty: number;
+  /** 规整后的价格（限价单是限价，市价单是参考价）。 */
+  readonly price: number;
+  /** 名义价值 = qty × price。 */
+  readonly notional: number;
+  /** 预估手续费（计价币）。 */
+  readonly fee?: number;
+  /** 交易所的最小名义；低于它会拒单。 */
+  readonly minNotional?: number;
+  /** 最小下单量。 */
+  readonly minQty?: number;
+  /** 数量步长。 */
+  readonly stepSize?: number;
+  /** 预演发现的问题（会被拒的理由）。 */
+  readonly issues?: readonly string[];
+}
+
 export interface PaperMarketRef {
   /** 行情 venue（线上 feed 的 venue，也是湖的一级身份）。 */
   readonly venue: string;

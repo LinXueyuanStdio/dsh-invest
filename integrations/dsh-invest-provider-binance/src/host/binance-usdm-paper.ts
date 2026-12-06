@@ -631,6 +631,36 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     /* paper 不向交易所写保证金/持仓模式；由 account/config 事件记录，票据和视图立即生效。 */
     async configureAccount(): Promise<void> {},
 
+    /**
+     * 只算不下：按交易所步长/最小名义把这单规整一遍，回答「会不会被拒」。
+     */
+    async previewOrder(intent) {
+      const ticker = upstreamTickerOf({ ticker: intentTickerOf(intent), market: LINEAR_MARKET });
+      const instrument = await instrumentOf(ticker);
+      const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      const sized = paperSizeOrder(instrument, intent.qty, reference);
+      const price = paperRoundPrice(reference, instrument);
+      const qty = 'error' in sized ? intent.qty : sized.qty;
+      const notional = qty * price;
+      const issues: string[] = [];
+      if ('error' in sized) issues.push(sized.error);
+      if (instrument?.minNotional !== undefined && notional < instrument.minNotional) issues.push('order-too-small');
+      if (instrument?.minQty !== undefined && qty < instrument.minQty) issues.push('order-too-small');
+      if (instrument?.stepSize !== undefined && Math.abs(qty / instrument.stepSize - Math.round(qty / instrument.stepSize)) > 1e-9) {
+        issues.push('qty-not-on-step');
+      }
+      return {
+        qty,
+        price,
+        notional,
+        fee: notional * Math.max(0, fees.takerBps) / 10_000,
+        ...(instrument?.minNotional === undefined ? {} : { minNotional: instrument.minNotional }),
+        ...(instrument?.minQty === undefined ? {} : { minQty: instrument.minQty }),
+        ...(instrument?.stepSize === undefined ? {} : { stepSize: instrument.stepSize }),
+        ...(issues.length === 0 ? {} : { issues }),
+      };
+    },
+
     async place(intent, account) {
       const prefix = intentVenueOf(intent);
       if (prefix !== undefined && prefix !== dataVenue) {
