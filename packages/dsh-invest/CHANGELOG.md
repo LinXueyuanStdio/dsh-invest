@@ -36,6 +36,11 @@
 
 ### Fixed
 
+- **执行会话的前端路径按工作区记忆**：记忆键里同时带 workspace 与 agent session，
+  切到另一个 agent session / 工作区不再把别处记住的执行会话恢复过来（读侧 404）；
+  换工作区时上一份会话列表也一起收起，刚恢复的整页不会被旧列表判成「不存在」而
+  一开一关。会话真的被删掉时，弹窗与页内都换成「返回」——这条会话重试读不回来，
+  而整页盖着工作台，退不出去就连导航都点不到。
 - **执行会话创建继承策略风控**：`executor.create` 只给 `strategyId` 时回读策略的
   `riskRuleId` / `riskRuleConfig.limits` 与 `symbolAllowlist`；显式
   `riskMode` / `policies` / `instruments` 仍优先。空白名单现在表示「不限制标的」，

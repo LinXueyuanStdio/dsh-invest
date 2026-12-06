@@ -50,7 +50,8 @@ Owner: 待认领
 - **正文**先 GET `/executor-sessions/:id` 拿快照（读时限 30 s），之后从 `asOfSeq`
   接 mux 的 view / journal / equity 推送；创建与提交同为 30 s
   （`executor-session-api.ts`）。
-- **恢复路径**是 `localStorage['dsh-invest:workspace-view:<agentSessionId>']`；自动打开
+- **恢复路径**是 `localStorage['dsh-invest:workspace-view:<workspace>\u0000<agentSessionId>']`
+  （键里同时带工作区：执行会话只属于一个工作区，跨工作区恢复只会 404）；自动打开
   只有两个来源：回放这条路径、宿主的 `ViewRequest`。
 
 30 s 只是读兜底，不是首屏目标。首屏仍是 §3 的 200 ms / 1 s。
@@ -92,7 +93,8 @@ Owner: 待认领
 
 ### C. 自动恢复 JSONL Executor Session — 已实现
 
-- Given `localStorage['dsh-invest:workspace-view:<agentSessionId>']` 是
+- Given `localStorage['dsh-invest:workspace-view:<workspace>\u0000<agentSessionId>']`
+  （`workspace` 是当前工作区）是
   `{kind:'session', strategyId:'strat_…', executorSessionId:'es_…'}`，
   且 `es_…` 只存在于 JSONL 会话列表、不在 legacy `state.executorSessions`
 - When 点「策略」

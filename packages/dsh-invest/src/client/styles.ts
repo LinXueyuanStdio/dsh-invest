@@ -18452,6 +18452,7 @@ const CSS = `
 /*
  * 执行会话整页的失败兜底（读不到会话、渲染抛错）：弹窗给出原因与重试，
  * 页内留一个同义入口 —— 关掉弹窗之后不能落到一块没有出路的空白上。
+ * 会话不存在时页内与弹窗都换成「返回」：这一页盖着工作台，退不出去就连导航都点不到。
  */
 .dsh-invest-executor-session-error {
   display: flex;
@@ -18474,6 +18475,20 @@ const CSS = `
   text-align: center;
 }
 .dsh-invest-executor-session-error-title { margin: 0; font-size: 13px; font-weight: 500; }
+.dsh-invest-executor-session-error-message {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dsh-invest-executor-session-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
 .dsh-invest-executor-session-error-dialog { width: min(440px, calc(100vw - 48px)); }
 .dsh-invest-executor-session-error-dialog-body { display: flex; flex-direction: column; gap: 10px; }
 .dsh-invest-executor-session-error-dialog-message {

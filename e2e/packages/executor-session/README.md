@@ -42,6 +42,8 @@
 | **US-42 Chat 列表 10 个用例** | 用真实 ChatView 把 main / risk / rejected / approval / reconcile / stop / external / agent / agentOffline / failed 渲染成 fixture HTML → 浏览器逐 case 截图 | 每 case 有 Session 卡、日期线、对应 kind 与关键文案；`case-<id>.png` |
 | **US-EXEC-CONTROLS 下单票据控件都有反应** | 建 paper 执行会话（合约）→ 点保证金/持仓/可用+ → 点类型 info → 切市价/限价、开仓/平仓、杠杆 50x、最优价、50% 比例、TP/SL → 提交 | 保证金/持仓/可用+显示账户级说明；类型 info 显示对应帮助；杠杆 50x 后可开 500,000、保证金 5,000；提交的 `order.place` args 带 `leverage=50`；`29-controls.spec.ts` |
 | **US-EXEC-DOCK 下单与持仓面板** | 建 paper 执行会话（快照替身为合约）→ 展开「下单」→ 看到价格/数量/仓位比例/开仓平仓/止盈止损/盘口 → 切「持仓」→ 账户条与持仓卡（持仓数量/保证金/持仓占比 + 开仓/标记/强平价格） → 点「平仓」把只减仓市价单带回下单面板 | 价格字段在数量上方；仓位比例是五档菱形；盘口七行买卖（按 USDT 名义量）；持仓卡有开仓价格/标记价格/强平价格/市值/盈亏/持仓占比、平仓与保护单；平仓后自动切回下单并预填 `0.05`、`reduceOnly`、`卖出 / 做空 BTC/USDT`；`us-dock-order.png`、`us-dock-positions.png`、`us-dock-close-seeded.png` |
+| **US-EXEC-MISSING 被删掉的执行会话给出退路** | 种一条 Strategy/Executor Session → 让会话读取回 404 → 从策略列表点开 → 弹窗与页内都说「不存在」→ 关掉弹窗 → 点「返回」 | 会话缺失时弹窗与页内都给「返回」、不给「重试」；返回后整页退栈、策略列表仍在；`exec-missing-dialog.png`、`exec-missing-page.png`、`exec-missing-back-to-list.png` |
+| **US-EXEC-SCOPE 前端路径按工作区记忆** | 种一条执行会话 → 同一工作区的路径恢复整页（正控）→ 换成没有工作区的旧键与另一个工作区的键 → 重开页面 | 只有同一工作区记下的路径会恢复；旧键/别的工作区键既不开整页、也不弹「这条执行会话不存在」；`exec-scoped-path.png` |
 
 **US-14 需要「一个 agent」**（[`08-agent-led-trading.spec.ts`](./08-agent-led-trading.spec.ts)），
 默认跳过。两种跑法：

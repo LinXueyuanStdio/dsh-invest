@@ -10,7 +10,7 @@
  * orders / fills 两个字段，executor / account / action 目录都还是真的。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { openTrading, seedJsonlSession, unique } from '../../support/trading.ts';
+import { openTrading, persistWorkspaceView, seedJsonlSession, unique } from '../../support/trading.ts';
 
 interface ExecutorRef {
   readonly executorId: string;
@@ -109,9 +109,7 @@ test.describe('US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载�
     await openTrading(page);
     const seeded = await seedJsonlSession(page, unique('e2e-records'), 'e2e-records');
     expect(seeded.executorSessionId).not.toBe('');
-    await page.evaluate(({ agentSessionId, strategyId, executorSessionId }) => {
-      localStorage.setItem(`dsh-invest:workspace-view:${agentSessionId}`, JSON.stringify({ kind: 'session', strategyId, executorSessionId }));
-    }, seeded);
+    await persistWorkspaceView(page, seeded);
 
     // 先触发一次迁移，避免 mock 在 session 还没能打开时抓到 404 并缓存。
     await page.evaluate(async () => { await fetch('/dsh-invest/executor-sessions'); });
