@@ -32,7 +32,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'executor',
-    '执行会话:executor.*;create/link 后先用 snapshot 读状态,submit 提交的是执行会话里的 action,不是直接下单。',
+    '执行会话:executor.*;create/link 后先用 snapshot 读状态,submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
