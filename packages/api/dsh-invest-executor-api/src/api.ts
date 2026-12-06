@@ -85,7 +85,7 @@ const DEFAULT_POLL_MS = 500;
 const ACTIVITY_KEYS = [
   'actionId', 'name', 'actor', 'admission', 'status', 'verdict', 'reason', 'rationale',
   'policyId', 'policyVersion', 'dueAt', 'deadline',
-  'executorId', 'accountId', 'mode', 'instrument', 'qty', 'price', 'fee', 'avg',
+  'executorId', 'accountId', 'mode', 'instrument', 'qty', 'price', 'fee', 'avg', 'filledQty',
   'clientOrderId', 'orderId', 'venueOrderId', 'fillId', 'source', 'requestId', 'latencyMs',
   'code', 'retryable', 'text', 'message', 'title', 'cause', 'decision',
   'agentSessionId', 'agentSeq', 'cycleId', 'triggerId', 'fireId', 'watchId', 'driftId',
@@ -93,7 +93,9 @@ const ACTIVITY_KEYS = [
   'kind', 'severity', 'scope', 'outcome', 'by', 'latched', 'ok', 'side', 'orderType', 'reduceOnly',
   'version', 'revision', 'round', 'method', 'error', 'digest', 'previousOwner',
   'from', 'to', 'gapMs', 'lateMs', 'scheduledAt', 'expectedAt', 'lastTickAt', 'nextAt',
-  'coalescedCount', 'pendingCount', 'barCount', 'currency', 'equity', 'cash',
+  'coalescedCount', 'pendingCount', 'barCount', 'evaluated', 'fired',
+  'driftCount', 'resolvedBy', 'outstanding', 'truncatedToSeq', 'coversThroughSeq',
+  'currency', 'equity', 'cash',
 ] as const;
 
 /** 动作参数里允许进 activity 的标量；刻意不整包透传 args（可能带 provider 私有字段）。 */
@@ -101,6 +103,18 @@ const ACTIVITY_ARG_KEYS = [
   'instrument', 'side', 'type', 'qty', 'price', 'referencePrice', 'stopPrice',
   'clientOrderId', 'timeInForce',
 ] as const;
+
+/** 只保留列出的标量键；一个都没命中就不上 wire。 */
+function nestedScalars(value: unknown, keys: readonly string[]): Record<string, string | number | boolean> | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const source = value as Record<string, unknown>;
+  const out: Record<string, string | number | boolean> = {};
+  for (const key of keys) {
+    const entry = source[key];
+    if (typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean') out[key] = entry;
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
+}
 
 function activityData(data: unknown): unknown {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return {};
@@ -124,6 +138,28 @@ function activityData(data: unknown): unknown {
     }
     if (row['reduceOnly'] === true) out['reduceOnly'] = true;
   }
+  /*
+   * cycle/start 的触发信息在 `stimulus` 里；聊天轮次头靠它显示「定时 tick / 行情推送」。
+   * 只放行展示需要的字段，不透传整个对象。
+   */
+  const stimulus = source['stimulus'];
+  if (stimulus !== null && typeof stimulus === 'object' && !Array.isArray(stimulus)) {
+    const row = stimulus as Record<string, unknown>;
+    out['stimulus'] = {
+      ...(typeof row['kind'] === 'string' ? { kind: row['kind'] } : {}),
+      ...(typeof row['cause'] === 'string' ? { cause: row['cause'] } : {}),
+      ...(typeof row['tickSeq'] === 'number' ? { tickSeq: row['tickSeq'] } : {}),
+      ...(typeof row['scheduledAt'] === 'number' ? { scheduledAt: row['scheduledAt'] } : {}),
+    };
+  }
+  /*
+   * 调度定义与账本余额同样是展示事实：时钟行要说清 every / cron，
+   * 账户快照行要说清币种与权益。只放行展示字段，不透传整个对象。
+   */
+  const schedule = nestedScalars(source['schedule'], ['kind', 'everyMs', 'expression', 'timeZone', 'rrule']);
+  if (schedule !== undefined) out['schedule'] = schedule;
+  const balances = nestedScalars(source['balances'], ['currency', 'cash', 'equity', 'availableCash']);
+  if (balances !== undefined) out['balances'] = balances;
   /* 订单意图的结构化标的（venue/ticker/market）原样保留；字符串形态仍走上面的标量分支。 */
   const instrument = source['instrument'];
   if (instrument !== null && typeof instrument === 'object' && !Array.isArray(instrument)) {
@@ -152,6 +188,18 @@ function activityData(data: unknown): unknown {
 
 function activityOf(event: ExecutorEvent): ActivityEventView {
   return { seq: event.seq, time: event.at, type: event.type, data: activityData(event.data) };
+}
+
+/**
+ * `plugin:` 记录是执行器/宿主自己的账本（信封强制 `ignorable`），投影也不消费它；
+ * 把它当未知事件摊进对话，只会让每次状态落盘都多一张「未知事件」卡。
+ */
+function isVisibleActivity(event: ExecutorEvent): boolean {
+  return !event.type.startsWith('plugin:');
+}
+
+function activitiesOf(events: readonly ExecutorEvent[]): readonly ActivityEventView[] {
+  return events.filter(isVisibleActivity).map(activityOf);
 }
 
 function historyWindow(page: SelectedHistoryPage): ExecutorHistoryWindow {
@@ -355,7 +403,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
     page: SelectedHistoryPage,
   ): ExecutorSessionView => ({
     ...structuredClone(refreshTimedFields(baseViewOf(record, replay), now())),
-    activity: page.events.map(activityOf),
+    activity: activitiesOf(page.events),
     history: historyWindow(page),
   });
 
@@ -420,7 +468,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       return {
         ...historyWindow(page),
         asOfSeq: page.asOfSeq,
-        activity: page.events.map(activityOf),
+        activity: activitiesOf(page.events),
         chatBaseline: await baselineAt(record, replay, page.asOfSeq),
       };
     },
@@ -440,7 +488,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       yield {
         type: 'opened',
         cursor,
-        entries: tail.events.map(activityOf),
+        entries: activitiesOf(tail.events),
         hasMore: tail.hasMore,
         projections: projectionsOf(view),
         chatBaseline: chatBaselineOf(baselineStateOf(replay.state), replay.lastSeq),
@@ -458,6 +506,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         for (const event of next.events) {
           if (event.seq <= cursor) continue;
           cursor = event.seq;
+          if (!isVisibleActivity(event)) continue;
           yield { type: 'entry', entry: activityOf(event) };
         }
       }
