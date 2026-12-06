@@ -129,7 +129,7 @@ async function settle(): Promise<void> {
 describe('InstrumentDetailController: data + visibility', () => {
   test('setTarget + setVisible 只订当前 tab；盘口 tab 不产生 section 请求', async () => {
     const { controller, api, stream } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     controller.setVisible(true);
     await settle();
     expect(api.news).not.toHaveBeenCalled();
@@ -161,7 +161,7 @@ describe('InstrumentDetailController: data + visibility', () => {
     api.news.mockImplementation((async (query: DetailClientQuery) => (
       ok('news', query.cursor === 'p2' ? page2 : page1)
     )) as DetailApi['news']);
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     controller.setVisible(true);
     await settle();
     controller.setTab('core:news');
@@ -181,7 +181,7 @@ describe('InstrumentDetailController: data + visibility', () => {
 
   test('切到 news 才订阅 news；切回盘口退订 news', async () => {
     const { controller, api, stream } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     controller.setVisible(true);
     await settle();
     controller.setTab('core:news');
@@ -200,7 +200,7 @@ describe('InstrumentDetailController: data + visibility', () => {
       signal = query.signal;
       return new Promise<DetailResponse<NewsFeed>>(() => { /* 永不 resolve */ });
     }) as DetailApi['news']);
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     controller.setVisible(true);
     await settle();
     controller.setTab('core:news');
@@ -215,7 +215,7 @@ describe('InstrumentDetailController: data + visibility', () => {
   test('恢复：按 TTL 重取当前 section、resize、setPaused(false)', async () => {
     let nowMs = 1_000;
     const { controller, api, chart } = setup({ now: () => nowMs });
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     controller.setVisible(true);
     await settle();
     controller.setTab('core:news');
@@ -237,12 +237,12 @@ describe('InstrumentDetailController: data + visibility', () => {
       firstSignal = query.signal;
       return new Promise<DetailResponse<NewsFeed>>(() => { /* 永不 resolve */ });
     }) as DetailApi['news']);
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     controller.setVisible(true);
     await settle();
     controller.setTab('core:news');
     await settle();
-    controller.setTarget({ instrumentId: 'binance:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'ETHUSDT' });
     await settle();
     expect(firstSignal?.aborted).toBe(true);
     expect(api.news).toHaveBeenCalledTimes(2);
@@ -252,7 +252,7 @@ describe('InstrumentDetailController: data + visibility', () => {
 
   test('dispose 幂等：退订、暂停、再调不抛', async () => {
     const { controller, stream, chart } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     controller.setVisible(true);
     await settle();
     controller.dispose();
@@ -265,7 +265,7 @@ describe('InstrumentDetailController: data + visibility', () => {
     const { controller } = setup();
     const first = controller.getSnapshot();
     expect(controller.getSnapshot()).toBe(first);
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     expect(controller.getSnapshot()).not.toBe(first);
   });
 });
@@ -274,14 +274,14 @@ describe('InstrumentDetailController: data + visibility', () => {
 describe('InstrumentDetailController: templates + tabs', () => {
   test('default 模板的 core tab 按 order 排列', async () => {
     const { controller } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     await settle();
     expect(controller.getSnapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:profile']);
   });
 
   test('index 模板默认没有盘口；切模板后回退到第一个 tab', async () => {
     const { controller } = setup({ indexTemplate: true });
-    controller.setTarget({ instrumentId: 'tencent:000001', venue: 'tencent', ticker: '000001' });
+    controller.setTarget({ venue: 'tencent', ticker: '000001' });
     await settle();
     expect(controller.getSnapshot().tab).toBe('core:depth');
     controller.setTemplate('index');
@@ -292,7 +292,7 @@ describe('InstrumentDetailController: templates + tabs', () => {
 
   test('插件 tab 按 templates 过滤，order 生效，注册后立即重算', async () => {
     const { controller, slots } = setup({ indexTemplate: true });
-    controller.setTarget({ instrumentId: 'tencent:000001', venue: 'tencent', ticker: '000001' });
+    controller.setTarget({ venue: 'tencent', ticker: '000001' });
     await settle();
     slots.registerTab({ id: 'demo:extra', title: 'Extra', order: 25, templates: ['index'], render: () => null });
     await settle();
@@ -304,7 +304,7 @@ describe('InstrumentDetailController: templates + tabs', () => {
 
   test('tab filter 可以隐藏核心 tab', async () => {
     const { controller, slots } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     await settle();
     slots.registerTabFilter({ id: 'demo:hide-depth', hide: (tab) => tab.id === 'core:depth' });
     await settle();
@@ -314,7 +314,7 @@ describe('InstrumentDetailController: templates + tabs', () => {
 
   test('when=false 的 tab 不出现', async () => {
     const { controller, slots } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     await settle();
     slots.registerTab({ id: 'demo:cond', title: 'Cond', order: 5, when: () => false, render: () => null });
     await settle();
@@ -323,7 +323,7 @@ describe('InstrumentDetailController: templates + tabs', () => {
 
   test('setTab 未知 id 返回 false 且不改变状态', async () => {
     const { controller } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     await settle();
     const before = controller.getSnapshot().tab;
     expect(controller.setTab('nope')).toBe(false);
@@ -333,11 +333,11 @@ describe('InstrumentDetailController: templates + tabs', () => {
   test('tab 按 persistKey + template 记忆', async () => {
     const persistence = createDetailPersistence({ storage: memoryStorage() });
     const first = setup({ persistence, persistKey: 'test' });
-    first.controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    first.controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     await settle();
     expect(first.controller.setTab('core:news')).toBe(true);
     const second = setup({ persistence, persistKey: 'test' });
-    second.controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    second.controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     await settle();
     expect(second.controller.getSnapshot().tab).toBe('core:news');
   });
@@ -348,8 +348,8 @@ describe('InstrumentDetailController: header 与 loadMore', () => {
   test('pager 在 symbols 里回绕并通知 onSelect', async () => {
     const onSelect = vi.fn();
     const { controller } = setup({ onSelect });
-    const symbols = [{ instrumentId: 'cn:1', venue: 'cn', ticker: '1' }, { instrumentId: 'cn:2', venue: 'cn', ticker: '2' }, { instrumentId: 'cn:3', venue: 'cn', ticker: '3' }];
-    controller.setTarget({ instrumentId: 'cn:1', venue: 'cn', ticker: '1' }, symbols);
+    const symbols = [{ venue: 'cn', ticker: '1' }, { venue: 'cn', ticker: '2' }, { venue: 'cn', ticker: '3' }];
+    controller.setTarget({ venue: 'cn', ticker: '1' }, symbols);
     await settle();
     controller.pager(-1);
     expect(controller.getSnapshot().target.instrumentId).toBe('cn:3');
@@ -385,7 +385,7 @@ describe('InstrumentDetailController: header 与 loadMore', () => {
 
   test('loadMore 用 nextCursor 拉下一页，不重复发', async () => {
     const { controller, api } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
     controller.setVisible(true);
     await settle();
     api.news.mockResolvedValueOnce(ok('news', { items: [], nextCursor: 'c1' } satisfies NewsFeed));

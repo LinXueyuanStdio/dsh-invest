@@ -149,7 +149,7 @@ describe('开窗', () => {
       state: 'normal',
       home: 'float',
       link: true,
-      instrumentId: 'test:inst-1',
+      instrument: { venue: 'test', ticker: 'inst-1' },
       visible: true,
       z: 1,
     });
@@ -260,9 +260,9 @@ describe('窗口状态', () => {
     expect(service.updateWindow(id, { geometry: { x: 5 } }, scope)).toBe(true);
     const moved = service.getSnapshot(scope).windows[0] as InvestWindow;
     expect(moved.geometry).toMatchObject({ x: 5, y: 48, w: 560, h: 380 });
-    expect(service.updateWindow(id, { title: '改名', state: 'minimized', link: false, instrumentId: null, meta: { a: 1 } }, scope)).toBe(true);
+    expect(service.updateWindow(id, { title: '改名', state: 'minimized', link: false, instrument: null, meta: { a: 1 } }, scope)).toBe(true);
     const patched = service.getSnapshot(scope).windows[0] as InvestWindow;
-    expect(patched).toMatchObject({ title: '改名', state: 'minimized', link: false, instrumentId: null, meta: { a: 1 }, visible: false });
+    expect(patched).toMatchObject({ title: '改名', state: 'minimized', link: false, instrument: null, meta: { a: 1 }, visible: false });
     expect(service.updateWindow(id, { state: 'maximized' }, scope)).toBe(true);
     expect(service.getSnapshot(scope).windows[0]?.visible).toBe(true);
     expect(service.updateWindow('win:999', { title: 'x' }, scope)).toBe(false);
@@ -288,21 +288,21 @@ describe('联动位(窗口管理器最容易做错的一处)', () => {
     return {
       id: 'win:1', typeId: 'test:chart', title: 't',
       geometry: { x: 0, y: 0, w: 1, h: 1 }, state: 'normal', home: 'float',
-      z: 1, link: true, instrumentId: null, meta: null, visible: true,
+      z: 1, link: true, instrument: null, meta: null, visible: true,
       ...patch,
     };
   }
 
   it('联动开 ⇒ 只看活动标的(不看自己那个)', () => {
-    expect(displayedInstrument(win({ link: true, instrumentId: instrumentId('own') }), { venue: 'test', ticker: 'active' }))
-      .toBe('test:active');
+    expect(displayedInstrument(win({ link: true, instrument: { venue: 'test', ticker: 'own' } }), { venue: 'test', ticker: 'active' }))
+      .toEqual({ venue: 'test', ticker: 'active' });
   });
 
   it('联动关 ⇒ 有自己绑定的就用它,否则退回活动标的', () => {
-    expect(displayedInstrument(win({ link: false, instrumentId: instrumentId('own') }), { venue: 'test', ticker: 'active' }))
-      .toBe('own');
-    expect(displayedInstrument(win({ link: false, instrumentId: null }), { venue: 'test', ticker: 'active' }))
-      .toBe('test:active');
+    expect(displayedInstrument(win({ link: false, instrument: { venue: 'test', ticker: 'own' } }), { venue: 'test', ticker: 'active' }))
+      .toEqual({ venue: 'test', ticker: 'own' });
+    expect(displayedInstrument(win({ link: false, instrument: null }), { venue: 'test', ticker: 'active' }))
+      .toEqual({ venue: 'test', ticker: 'active' });
   });
 
   it('两边都没有 ⇒ null(而不是抛错)', () => {

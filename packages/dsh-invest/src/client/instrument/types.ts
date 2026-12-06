@@ -19,11 +19,9 @@ import type { Translate } from '../i18n.ts';
 import type { DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
 
-/** 一个标的的身份；页面键由详情层归一化时补上。 */
+/** 一个标的的身份；页面键由详情层归一化时派生。 */
 export interface InstrumentDetailTarget {
-  /** 页面/持久化键；详情层缺省用 ticker 补。 */
-  readonly instrumentId?: string;
-  /** 行情 venue；已知就填，详情不再从 `instrumentId` 拆。 */
+  /** 行情 venue；已知就填。 */
   readonly venue?: string;
   /** 源侧 ticker（不含 venue / 市场段）；必填。 */
   readonly ticker: string;
@@ -33,7 +31,7 @@ export interface InstrumentDetailTarget {
   readonly market?: string;
   /** 市场家族；与 `market` 同源，详情 provider 只读它。 */
   readonly family?: MarketFamily;
-  /** 行情来源 id；与 instrumentId 的 venue 段可能不同。 */
+  /** 行情来源 id；与 venue 可能不同。 */
   readonly provider?: string;
   readonly name?: string;
   readonly code?: string;
@@ -278,8 +276,8 @@ export interface DetailContext {
   /** dock 变体可把 tab 条 portal 到这个宿主。 */
   readonly headerSlot?: HTMLElement;
   setTab(id: string): void;
-  /** 换标的：只收结构化目标；旧 `instrumentId` 由入口（`detail.open`）补齐。 */
-  openSymbol(target: DetailTarget): void;
+  /** 换标的：只收结构化目标。 */
+  openSymbol(target: InstrumentDetailTarget): void;
   refresh(): void;
   back(): void;
   search(): void;

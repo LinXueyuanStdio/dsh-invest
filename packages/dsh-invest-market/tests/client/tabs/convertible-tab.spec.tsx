@@ -76,7 +76,8 @@ describe('ConvertibleTab', () => {
     const row = mounted.query('[data-module="cb-amount"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.sh.stock:111012',
+      venue: 'eastmoney.sh.stock',
+      ticker: '111012',
       template: 'market:bond',
       name: '福新转债',
     }));

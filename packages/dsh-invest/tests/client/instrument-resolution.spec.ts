@@ -16,7 +16,7 @@ function template(id: string, patch: Partial<InstrumentDetailTemplate> = {}): In
   return { id, title: id, defaults: { tabs: [] }, render: () => null, ...patch };
 }
 
-const TARGET: InstrumentDetailTarget = { instrumentId: 'tencent:000001', venue: 'tencent', ticker: '000001' };
+const TARGET: InstrumentDetailTarget = { venue: 'tencent', ticker: '000001' };
 
 function base(patch: Partial<Parameters<typeof resolveTemplate>[0]> = {}) {
   return {

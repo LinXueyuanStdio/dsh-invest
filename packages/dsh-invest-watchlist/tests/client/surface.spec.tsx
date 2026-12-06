@@ -4471,7 +4471,7 @@ function fakeDetailFace(): InstrumentDetailFace {
         const current = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
         return createElement('div', {
           'data-testid': 'fake-instrument-detail',
-          'data-active': current.target.instrumentId,
+          'data-active': current.target.ticker,
           'data-variant': options.variant ?? 'page',
           'data-count': String(current.symbols.length),
         },
@@ -4535,12 +4535,12 @@ describe('主从布局:自选 + 标的详情', () => {
     expect(part(view, 'watchlist-splitter')?.getAttribute('role')).toBe('separator');
     const detail = part(view, 'fake-instrument-detail');
     expect(detail?.getAttribute('data-variant')).toBe('pane');
-    expect(detail?.getAttribute('data-active')).toBe('cn:1');
+    expect(detail?.getAttribute('data-active')).toBe('1');
     // 主表把自己拿到的名字/代码交下去,详情页首屏不必等接口。
     expect(detail?.getAttribute('data-count')).toBe('2');
 
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
-    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:0');
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('0');
     // 宽屏点行不切整页。
     expect(part(view, 'watchlist-surface')?.classList.contains('is-detail-full')).toBe(false);
     view.unmount();
@@ -4616,7 +4616,7 @@ describe('主从布局:自选 + 标的详情', () => {
     expect(root?.classList.contains('is-detail-full')).toBe(true);
     expect(root?.getAttribute('data-layout')).toBe('detail');
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
-    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:0');
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('0');
     // 列表还在（同一棵主树），只是被窄屏类隐藏；详情 pane 吃满。
     expect(view.query('[data-testid="watchlist-grid"]')).not.toBeNull();
 
@@ -4718,13 +4718,13 @@ describe('主从布局:自选 + 标的详情', () => {
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     const root = part(view, 'watchlist-surface');
     expect(root?.classList.contains('is-detail-full')).toBe(true);
-    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:0');
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('0');
     expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: true });
 
     // 详情里的左右翻页也换栈里的那一页,不会还记着旧 membership。
     await click(view.query('[data-testid="fake-detail-next"]') as HTMLElement);
     await flush(async () => { await Promise.resolve(); });
-    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:1');
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('1');
 
     await click(view.query('[data-testid="fake-detail-back"]') as HTMLElement);
     expect(root?.classList.contains('is-detail-full')).toBe(false);

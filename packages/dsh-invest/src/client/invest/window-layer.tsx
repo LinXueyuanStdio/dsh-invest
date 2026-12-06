@@ -49,6 +49,7 @@ import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { createFrameBatcher, type FrameScheduler } from '../frame-batch.ts';
 import { clampToFrame, resizeWindow, type FrameSize, type ResizeHandle } from './geometry.ts';
 import { displayedInstrument, type InvestWorkbenchService } from './service.ts';
+import { instrumentSymbolOf } from '../../shared/invest/identity.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
 import type { InvestWindow, WindowGeometry } from './types.ts';
@@ -256,7 +257,7 @@ function WindowFrame(props: WindowFrameProps): ReactNode {
     'data-dsh-invest-window': win.id,
     'data-dsh-invest-window-z': String(win.z),
     'data-dsh-invest-window-visible': String(win.visible),
-    'data-dsh-invest-window-instrument': instrument ?? '',
+    'data-dsh-invest-window-instrument': instrument === null ? '' : instrumentSymbolOf(instrument),
     // 焦点:点窗口任何地方都提到最上(标题栏上再额外开始拖动)。
     onPointerDown: () => { invest.focusWindow(win.id, scope); },
   }, [

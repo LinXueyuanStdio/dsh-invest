@@ -43,7 +43,7 @@ describe('MarketInstrumentPage', () => {
       }));
     });
     expect(created[0]).toMatchObject({
-      target: { instrumentId: 'BTCUSDT' },
+      target: { ticker: 'BTCUSDT' },
       variant: 'page',
       visible: true,
       quoteHint: { price: 60000, changePct: 1.5 },
@@ -67,7 +67,6 @@ describe('MarketInstrumentPage', () => {
     });
     expect(created[0]).toMatchObject({
       target: {
-        instrumentId: 'BTC/USDT:USDT',
         venue: 'BINANCE', ticker: 'BTC/USDT:USDT', market: 'linear-usdt',
       },
     });

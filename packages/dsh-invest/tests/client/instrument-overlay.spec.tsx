@@ -123,8 +123,8 @@ describe('registerInstrumentDetailActions', () => {
     const actions = createActionRegistry();
     registerInstrumentDetailActions(actions, face);
     const open = actions.get('detail.open');
-    await expect(open?.run({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' })).resolves.toMatchObject({ ok: true });
-    expect(face.open).toHaveBeenCalledWith({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    await expect(open?.run({ venue: 'binance', ticker: 'BTCUSDT' })).resolves.toMatchObject({ ok: true });
+    expect(face.open).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTCUSDT' });
     const state = actions.get('detail.state');
     await expect(state?.run({})).rejects.toMatchObject({ code: 'ui-not-ready' });
   });

@@ -110,7 +110,7 @@ describe('InstrumentDetailChart', () => {
     const view = mount(
       <InstrumentDetailChart
         symbol="binance:linear-usdt:BTCUSDT"
-        target={{ instrumentId: 'binance:linear-usdt:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }}
+        target={{ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }}
         locale="zh"
         supportedTimeframes={TIMEFRAMES}
         stateApi={stateApi()}

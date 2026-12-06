@@ -37,9 +37,9 @@ describe('createDetailPersistence', () => {
 
   test('最后标的往返，只保留已知字段', () => {
     const store = createDetailPersistence({ storage: memoryStorage() });
-    store.writeLast({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', assetClass: 'crypto', market: 'spot', name: 'BTC', code: 'BTCUSDT' });
+    store.writeLast({ venue: 'binance', ticker: 'BTCUSDT', assetClass: 'crypto', market: 'spot', name: 'BTC', code: 'BTCUSDT' });
     expect(store.readLast()).toEqual({
-      instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT',
+      venue: 'binance', ticker: 'BTCUSDT',
       assetClass: 'crypto',
       market: 'spot',
       name: 'BTC',
@@ -56,7 +56,7 @@ describe('createDetailPersistence', () => {
     expect(store.readTab('global', 'stock')).toBeUndefined();
     expect(store.readLast()).toBeUndefined();
     expect(() => store.writeTab('global', 'stock', 'core:news')).not.toThrow();
-    expect(() => store.writeLast({ instrumentId: 'x:1', venue: 'x', ticker: '1' })).not.toThrow();
+    expect(() => store.writeLast({ venue: 'x', ticker: '1' })).not.toThrow();
   });
 
   test('tab 与最后标的按 agent session 分片，不跨会话泄漏', () => {
@@ -64,7 +64,7 @@ describe('createDetailPersistence', () => {
     const session = { current: 'agent-a' };
     const a = createDetailPersistence({ storage, sessionId: () => session.current });
     a.writeTab('global', 'stock', 'core:news');
-    a.writeLast({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    a.writeLast({ venue: 'binance', ticker: 'BTCUSDT' });
 
     session.current = 'agent-b';
     expect(a.readTab('global', 'stock')).toBeUndefined();
@@ -72,7 +72,7 @@ describe('createDetailPersistence', () => {
 
     session.current = 'agent-a';
     expect(a.readTab('global', 'stock')).toBe('core:news');
-    expect(a.readLast()?.instrumentId).toBe('binance:BTCUSDT');
+    expect(a.readLast()).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
     // 有会话的键不写进无后缀的兜底键。
     expect(storage.getItem('dsh-invest:detail:tab:global:stock')).toBeNull();
     expect(storage.getItem('dsh-invest:detail:last')).toBeNull();

@@ -9,23 +9,23 @@
 
 import { createElement, type ReactNode } from 'react';
 import { velaSymbolOf } from '../../../shared/invest/identity.ts';
-import { instrumentOfVelaSymbol } from '../../chart/vela-symbol.ts';
+import { isAssetClass } from '../../../shared/market/ids.ts';
 import { InstrumentDetailChart } from '../../components/instrument-detail-chart.tsx';
 import type { ChartInstrument } from '../../../shared/document.ts';
-import type { DetailChartPort, DetailContext, DetailTarget } from '../types.ts';
+import type { DetailChartPort, DetailContext, InstrumentDetailTarget } from '../types.ts';
 
 /**
  * 图里换了标的后，详情该打开的标的。
  * @param instrument - 图交回的结构化身份。
  * @returns 下一个结构化目标。
  */
-export function nextSymbolFor(instrument: ChartInstrument): DetailTarget {
+export function nextSymbolFor(instrument: ChartInstrument): InstrumentDetailTarget {
+  const assetClass = instrument.assetClass ?? instrument.type;
   return {
-    instrumentId: instrument.ticker,
     venue: instrument.venue,
     ticker: instrument.ticker,
     ...(instrument.market === undefined ? {} : { market: instrument.market }),
-    ...(instrument.type === undefined ? {} : { type: instrument.type }),
+    ...(isAssetClass(assetClass) ? { assetClass } : {}),
   };
 }
 

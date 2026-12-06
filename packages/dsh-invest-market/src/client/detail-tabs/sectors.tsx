@@ -47,7 +47,7 @@ function SectorsBody(props: {
                 type="button"
                 className="dsh-invest-market-board-row"
                 aria-label={t('sectors.open', { name: sector.name })}
-                onClick={() => { props.ctx.openSymbol({ instrumentId: `eastmoney.board:${sector.code}`, venue: 'eastmoney.board', ticker: sector.code }); }}
+                onClick={() => { props.ctx.openSymbol({ venue: 'eastmoney.board', ticker: sector.code }); }}
               >
                 <span className="dsh-invest-market-board-name">{sector.name}</span>
                 <span className="dsh-invest-market-board-code">{sector.code}</span>

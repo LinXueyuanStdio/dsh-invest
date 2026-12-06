@@ -14,11 +14,10 @@ import type { PageRenderProps } from '../invest/pages.ts';
 
 /** `instrument` 页的入口参数。 */
 export interface InstrumentPageParams {
-  readonly instrumentId: string;
   readonly template?: string;
-  /** 源侧 ticker；打开入口必填，下游不再拆 `instrumentId`。 */
+  /** 源侧 ticker；打开入口必填。 */
   readonly ticker: string;
-  /** 调用方已知的身份段；给了下游就不必拆 `instrumentId`。 */
+  /** 调用方已知的场所；给了详情就不必再找。 */
   readonly venue?: string;
   readonly market?: string;
   /** 调用方已知的显示名（板块/海外指数没有目录可查）。 */
@@ -37,7 +36,6 @@ export function createInstrumentPage(detail: InstrumentDetailFace): (props: Page
     useEffect(() => {
       const created = detail.create({
         target: {
-          instrumentId: params.instrumentId,
           ticker: params.ticker,
           ...(params.venue === undefined ? {} : { venue: params.venue }),
           ...(params.market === undefined ? {} : { market: params.market }),
@@ -54,7 +52,7 @@ export function createInstrumentPage(detail: InstrumentDetailFace): (props: Page
       });
       setInstance(created);
       return () => { created.dispose(); };
-    }, [detail, params.instrumentId, params.template, params.name, params.venue, params.ticker, params.market]);
+    }, [detail, params.template, params.name, params.venue, params.ticker, params.market]);
     return instance === undefined
       ? null
       : createElement('div', { className: 'dsh-invest-instrument-page', ref: host }, createElement(instance.View));

@@ -36,17 +36,14 @@ export interface InstrumentDetailFaceDeps {
 }
 
 function targetOf(input: InstrumentDetailOpenInput): ReturnType<typeof detailTargetOf> | undefined {
-  const givenId = input.instrumentId?.trim() ?? '';
   const venue = input.venue?.trim() ?? '';
   const ticker = input.ticker?.trim() ?? '';
   /*
-   * 只收结构字段。缺少 ticker 的入口直接拒绝，不再从 `instrumentId` 解析——
-   * 旧持久化数据由 persistence 读取时过滤。
+   * 只收结构字段。缺少 ticker 的入口直接拒绝——旧持久化数据由 persistence
+   * 读取时过滤。
    */
   if (ticker === '') return undefined;
-  const instrumentId = givenId === '' ? ticker : givenId;
   return detailTargetOf({
-    instrumentId,
     ticker,
     ...(venue === '' ? {} : { venue }),
     ...(input.assetClass === undefined ? {} : { assetClass: input.assetClass }),

@@ -243,7 +243,7 @@ function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContr
     render: (ctx: DetailContext) => {
       const quote = ctx.quoteHint;
       const item = {
-        id: ctx.target.instrumentId ?? ctx.target.ticker,
+        id: ctx.target.instrumentId,
         venue: ctx.target.venue ?? ctx.target.provider ?? '',
         ticker: ctx.target.ticker,
         ...(ctx.target.market === undefined ? {} : { market: ctx.target.market }),
@@ -255,7 +255,7 @@ function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContr
         item,
         ...(quote?.price === undefined ? {} : {
           quote: {
-            key: ctx.target.instrumentId ?? ctx.target.ticker,
+            key: ctx.target.instrumentId,
             price: quote.price,
             prevClose: quote.price,
             pct: quote.changePct ?? 0,

@@ -83,7 +83,7 @@ describe('下游详情插件夹具', () => {
       warn: vi.fn(),
     };
     const instance = createInstrumentDetailInstance(deps, {
-      target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
+      target: { venue: 'binance', ticker: 'BTCUSDT' },
       visible: true,
     });
     const view = mount(createElement(instance.View));

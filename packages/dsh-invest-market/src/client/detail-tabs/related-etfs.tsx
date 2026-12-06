@@ -53,7 +53,7 @@ function RelatedBody(props: {
                   className="dsh-invest-market-board-row"
                   aria-label={t('relatedEtfs.open', { name: row.shortName ?? row.name })}
                   onClick={() => {
-                    props.ctx.openSymbol({ instrumentId: `${venue}:${row.code}`, venue, ticker: row.code });
+                    props.ctx.openSymbol({ venue, ticker: row.code });
                   }}
                 >
                   <span className="dsh-invest-market-board-name">{row.shortName ?? row.name}</span>

@@ -15,9 +15,9 @@ describe('Vela 标的适配器', () => {
     expect(tickerOfVelaSymbol('BTC/USDT:USDT')).toBe('BTC/USDT:USDT');
   });
 
-  it('详情目标保留原串作为展示键', () => {
+  it('详情目标只给结构字段，页面键由详情层派生', () => {
     expect(detailTargetOfVelaSymbol('tencent:stock:600519')).toEqual({
-      instrumentId: 'tencent:stock:600519', venue: 'tencent', market: 'stock', ticker: '600519',
+      venue: 'tencent', market: 'stock', ticker: '600519',
     });
   });
 });

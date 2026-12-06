@@ -39,7 +39,6 @@ export function tickerOfVelaSymbol(symbol: string, declared?: readonly string[])
  * @returns 结构化目标；认不出 venue 时只保留 ticker。
  */
 export function detailTargetOfVelaSymbol(symbol: string): {
-  readonly instrumentId: string;
   readonly ticker: string;
   readonly venue?: string;
   readonly market?: string;
@@ -47,9 +46,8 @@ export function detailTargetOfVelaSymbol(symbol: string): {
   const text = symbol.trim();
   const parts = parseInstrumentRef(text);
   return parts === undefined
-    ? { instrumentId: text, ticker: text }
+    ? { ticker: text }
     : {
-      instrumentId: text,
       venue: parts.venue,
       ticker: parts.ticker,
       ...(parts.market === undefined ? {} : { market: parts.market }),

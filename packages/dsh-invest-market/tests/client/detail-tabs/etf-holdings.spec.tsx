@@ -87,7 +87,7 @@ describe('market:etf-holdings', () => {
     await flush(() => {
       (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
     });
-    expect(open).toHaveBeenCalledWith({ instrumentId: 'tencent:sh600519', venue: 'tencent', ticker: 'sh600519' });
+    expect(open).toHaveBeenCalledWith({ venue: 'tencent', ticker: 'sh600519' });
   });
 
   it('FMP ETF 用 ticker 参数，点美股行走 FMP 详情', async () => {
@@ -102,7 +102,7 @@ describe('market:etf-holdings', () => {
     await flush(() => {
       (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
     });
-    expect(open).toHaveBeenCalledWith({ instrumentId: 'fmp:AAPL', venue: 'fmp', ticker: 'AAPL' });
+    expect(open).toHaveBeenCalledWith({ venue: 'fmp', ticker: 'AAPL' });
   });
 
   it('空持仓显示空态', async () => {

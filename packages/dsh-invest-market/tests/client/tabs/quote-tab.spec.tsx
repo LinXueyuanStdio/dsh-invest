@@ -90,7 +90,8 @@ describe('QuoteTab', () => {
       .find((one) => one.textContent?.includes('Tencent')) as HTMLElement;
     await flush(() => { cell.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.hk.stock:00700',
+      venue: 'eastmoney.hk.stock',
+      ticker: '00700',
       template: 'market:index',
       name: 'Tencent',
       price: 344,
@@ -105,7 +106,8 @@ describe('QuoteTab', () => {
       .find((one) => one.textContent?.includes('Hang Seng')) as HTMLElement;
     await flush(() => { cell.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent.index.world:hkHSI',
+      venue: 'tencent.index.world',
+      ticker: 'hkHSI',
       template: 'market:index',
     }));
   });

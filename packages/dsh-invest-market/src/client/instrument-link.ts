@@ -67,33 +67,22 @@ const GLOBAL_INDEX_OF_EASTMONEY: Readonly<Record<string, string>> = Object.fromE
  * 前两者带上 `venue/ticker`：详情页拿到的就是结构，不必再拆 id。兜底那支只有
  * 新浪报价，ticker 就用资产 id（它只用于 header 展示，不拿去请求）。
  * @param id - `sina:world-indices` 的资产 id。
- * @returns `{ instrumentId, venue?, ticker, template }`；六+四之外走 quote-only。
+ * @returns `{ venue?, ticker, template }`；六+四之外走 quote-only。
  */
 export function worldIndexTargetOf(id: string): {
-  readonly instrumentId: string;
   readonly venue?: string;
   readonly ticker: string;
   readonly template: string;
 } {
   const tencent = TENCENT_GLOBAL_INDEX[id];
   if (tencent !== undefined) {
-    return {
-      instrumentId: `tencent.index.world:${tencent}`,
-      venue: 'tencent.index.world',
-      ticker: tencent,
-      template: 'market:index',
-    };
+    return { venue: 'tencent.index.world', ticker: tencent, template: 'market:index' };
   }
   const eastmoney = EASTMONEY_WORLD_INDEX[id];
   if (eastmoney !== undefined) {
-    return {
-      instrumentId: `eastmoney.world:${eastmoney}`,
-      venue: 'eastmoney.world',
-      ticker: eastmoney,
-      template: 'market:index',
-    };
+    return { venue: 'eastmoney.world', ticker: eastmoney, template: 'market:index' };
   }
-  return { instrumentId: `sina:world-indices:${id}`, ticker: id, template: 'market:quote' };
+  return { ticker: id, template: 'market:quote' };
 }
 
 /**
@@ -126,9 +115,8 @@ export function worldIndexIdOf(target: string | InstrumentTargetLike): string | 
 }
 
 
-/** 构造函数产出的结构化目标：id 与它的结构字段是同一份。 */
+/** 构造函数产出的结构化目标。 */
 export interface InstrumentTargetRef {
-  readonly instrumentId: string;
   readonly venue: string;
   readonly ticker: string;
 }
@@ -141,12 +129,12 @@ export interface InstrumentTargetRef {
  * 腾讯的 fqkline 对场内基金稳定可用。ETF 持仓/期权/资金流 tab 仍按代码走
  * 东财/理杏仁的 dataset，不依赖这个 venue。
  * @param code - 6 位场内代码。
- * @returns `{ instrumentId: 'tencent:sh510300', venue: 'tencent', ticker: 'sh510300' }`；不是 6 位代码时 undefined。
+ * @returns `{ venue: 'tencent', ticker: 'sh510300' }`；不是 6 位代码时 undefined。
  */
 export function etfInstrumentOf(code: string): InstrumentTargetRef | undefined {
   if (!/^\d{6}$/.test(code)) return undefined;
   const ticker = code.startsWith('5') ? `sh${code}` : `sz${code}`;
-  return { instrumentId: `tencent:${ticker}`, venue: 'tencent', ticker };
+  return { venue: 'tencent', ticker };
 }
 
 /** 详情 target 里与身份有关的最小形状。 */
@@ -367,7 +355,7 @@ export function optionUnderlyingOf(target: Pick<InstrumentTargetLike, 'ticker'>)
 
 /** 期货 / 贵金属 → `sina.futures` 的标的。 */
 export function futuresInstrumentOf(id: string): InstrumentTargetRef {
-  return { instrumentId: `sina.futures:${id}`, venue: 'sina.futures', ticker: id };
+  return { venue: 'sina.futures', ticker: id };
 }
 
 /**
@@ -378,15 +366,15 @@ export function futuresInstrumentOf(id: string): InstrumentTargetRef {
  * 代码（`segmentsOf('eastmoney.sh.stock')` 含 `11`、深市含 `12`），K 线的 secid
  * 也正是 `1.<code>` / `0.<code>`。
  * @param code - 6 位转债代码。
- * @returns `{ instrumentId: 'eastmoney.sh.stock:113050', venue, ticker }`；不是转债代码时 undefined。
+ * @returns `{ venue, ticker }`；不是转债代码时 undefined。
  */
 export function convertibleInstrumentOf(code: string): InstrumentTargetRef | undefined {
   if (!/^\d{6}$/.test(code)) return undefined;
   if (code.startsWith('11')) {
-    return { instrumentId: `eastmoney.sh.stock:${code}`, venue: 'eastmoney.sh.stock', ticker: code };
+    return { venue: 'eastmoney.sh.stock', ticker: code };
   }
   if (code.startsWith('12')) {
-    return { instrumentId: `eastmoney.sz.stock:${code}`, venue: 'eastmoney.sz.stock', ticker: code };
+    return { venue: 'eastmoney.sz.stock', ticker: code };
   }
   return undefined;
 }
@@ -396,7 +384,7 @@ export function convertibleInstrumentOf(code: string): InstrumentTargetRef | und
 export function hkStockInstrumentOf(id: string): InstrumentTargetRef | undefined {
   const text = id.trim();
   return /^\d{5}$/.test(text)
-    ? { instrumentId: `eastmoney.hk.stock:${text}`, venue: 'eastmoney.hk.stock', ticker: text }
+    ? { venue: 'eastmoney.hk.stock', ticker: text }
     : undefined;
 }
 
@@ -404,6 +392,6 @@ export function hkStockInstrumentOf(id: string): InstrumentTargetRef | undefined
 export function usStockInstrumentOf(id: string): InstrumentTargetRef | undefined {
   const text = id.trim().toUpperCase();
   return /^[A-Z][A-Z0-9.-]{0,9}$/.test(text)
-    ? { instrumentId: `eastmoney.us.stock:${text}`, venue: 'eastmoney.us.stock', ticker: text }
+    ? { venue: 'eastmoney.us.stock', ticker: text }
     : undefined;
 }

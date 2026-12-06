@@ -20,7 +20,7 @@ import {
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
-import { instrumentRefKey, instrumentSymbolOf, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentRefKey, velaSymbolOf } from '../../shared/invest/identity.ts';
 import {
   CalendarCheck,
   CalendarClock,
@@ -1392,7 +1392,6 @@ export function installVelaExtensions(): void {
               ticker: symbol.ticker,
               ...(symbol.market === undefined ? {} : { market: symbol.market }),
             };
-            if (!active) reportToHost('ui.chart.symbol', { instrument: instrumentSymbolOf(target) });
             api.setSymbolWithInstrument(target);
           });
           list.append(row);

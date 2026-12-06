@@ -158,14 +158,16 @@ describe('GlobalTab', () => {
     const hsi = mounted.query('[data-quote-id="hsi"]') as HTMLElement;
     await flush(() => { hsi.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
-      instrumentId: 'tencent.index.world:hkHSI',
+      venue: 'tencent.index.world',
+      ticker: 'hkHSI',
       template: 'market:index',
       name: 'Hang Seng',
     }));
     const nikkei = mounted.query('[data-quote-id="nikkei"]') as HTMLElement;
     await flush(() => { nikkei.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.world:N225',
+      venue: 'eastmoney.world',
+      ticker: 'N225',
       template: 'market:index',
       name: 'Nikkei 225',
     }));
@@ -173,7 +175,8 @@ describe('GlobalTab', () => {
     const futures = mounted.query('[data-quote-id="if"]') as HTMLElement;
     await flush(() => { futures.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
-      instrumentId: 'sina.futures:if',
+      venue: 'sina.futures',
+      ticker: 'if',
       template: 'market:index',
     }));
   });
