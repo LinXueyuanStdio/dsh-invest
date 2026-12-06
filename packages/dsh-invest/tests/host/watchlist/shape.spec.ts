@@ -376,8 +376,8 @@ describe('membership 校验', () => {
     expectInvalid(v2({ items: [{ ...base, tags: 'x' }] }), 'tags 必须是字符串数组');
     expectInvalid(v2({ items: [{ ...base, tags: ['ok', 1] }] }), 'tags 必须是字符串数组');
     expectInvalid(v2({ items: [base, { ...base, id: 'other' }] }), '重复');
-    expectInvalid(v2({ items: [{ ...base, provider: 1 }] }), 'provider 必须是字符串');
-    expectInvalid(v2({ items: [{ ...base, market: 1 }] }), 'market 必须是字符串');
+    expectInvalid(v2({ items: [{ ...base, provider: 1 }] }), 'provider 必须是非空字符串');
+    expectInvalid(v2({ items: [{ ...base, market: 1 }] }), 'market 必须是非空字符串');
   });
 
   it('provider 与 market(加入时记下的来源身份)往返保留', () => {

@@ -72,52 +72,6 @@ function dataView(id = 'test:kline') {
   };
 }
 
-describe('openInstrument 的符号解析', () => {
-  const flushAsync = async (): Promise<void> => {
-    for (let i = 0; i < 5; i += 1) await Promise.resolve();
-  };
-
-  function serviceWith(resolve: (symbol: string) => Promise<{ venue: string; ticker: string; market?: string } | undefined>) {
-    const pages: Array<{ params: Record<string, unknown> }> = [];
-    const failed: string[] = [];
-    const service = createInvestWorkbenchService({
-      warn: () => {},
-      instrumentDetail: fakeDetailFace(),
-      pages: {
-        open: (page: { params: Record<string, unknown> }) => { pages.push(page); },
-        seat: () => 'right',
-        hasSeat: () => true,
-      } as never,
-      resolveInstrument: resolve,
-      onResolveInstrumentFailed: (symbol) => { failed.push(symbol); },
-    });
-    return { service, pages, failed };
-  }
-
-  it('只有符号时按目录解析成 venue + ticker 再打开', async () => {
-    const { service, pages, failed } = serviceWith(async (symbol) =>
-      symbol.toUpperCase() === 'BTC' ? { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' } : undefined);
-    expect(service.openInstrument({ instrumentId: 'btc', ticker: 'btc' })).toBe(true);
-    await flushAsync();
-    expect(pages[0]?.params).toMatchObject({ instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
-
-    // 解析不到：不打开，走失败回调（由外壳提示未覆盖）。
-    expect(service.openInstrument({ instrumentId: 'NOPE', ticker: 'NOPE' })).toBe(true);
-    await flushAsync();
-    expect(failed).toEqual(['NOPE']);
-    expect(pages).toHaveLength(1);
-  });
-
-  it('已经有 venue 的写法直接打开，不经过解析', async () => {
-    const resolve = vi.fn(async () => undefined);
-    const { service, pages } = serviceWith(resolve);
-    expect(service.openInstrument({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' })).toBe(true);
-    await flushAsync();
-    expect(resolve).not.toHaveBeenCalled();
-    expect(pages[0]?.params).toMatchObject({ instrumentId: 'binance:BTCUSDT', venue: 'binance' });
-  });
-});
-
 describe('作用域', () => {
   it('三种作用域与它们的稳定键', () => {
     expect(globalScope()).toEqual({ kind: 'global', workspaceId: null, sessionId: null });

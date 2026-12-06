@@ -11,7 +11,6 @@ import { TAB_ID } from '../constants.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getSessionId, subscribeSessionId } from '../session.ts';
 import { getShell as currentShell, type Shell } from '../shell.ts';
-import { instrumentIdOf } from '../../shared/invest/identity.ts';
 import { detailTargetOf } from './target.ts';
 import type {
   InstrumentDetailCreateOptions,
@@ -44,17 +43,8 @@ function targetOf(input: InstrumentDetailOpenInput): ReturnType<typeof detailTar
    * 只收结构字段。缺少 ticker 的入口直接拒绝，不再从 `instrumentId` 解析——
    * 旧持久化数据由 persistence 读取时过滤。
    */
-  if (ticker === '') return undefined;
-  const instrumentId = givenId !== ''
-    ? givenId
-    : venue === ''
-      ? ''
-      : instrumentIdOf({
-        venue,
-        ticker,
-        ...(input.market === undefined ? {} : { market: input.market }),
-      });
-  if (instrumentId === '') return undefined;
+  if (ticker === '' || givenId === '') return undefined;
+  const instrumentId = givenId;
   return detailTargetOf({
     instrumentId,
     ticker,

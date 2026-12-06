@@ -5,7 +5,6 @@ import {
   parseInstrument,
   parseInstrumentRef,
   splitTickerMarket,
-  instrumentIdOf,
   velaSymbolOf,
   venueId,
 } from '../../../src/shared/invest/identity.ts';
@@ -101,7 +100,7 @@ describe('marketOfKey', () => {
   });
 });
 
-describe('parseInstrumentRef / instrumentIdOf', () => {
+describe('parseInstrumentRef / velaSymbolOf', () => {
   it('字符串 ⇄ 结构化标的：venue 小写、市场段只在认得时占一段', () => {
     expect(parseInstrumentRef('TENCENT:stock:000002'))
       .toEqual({ venue: 'tencent', market: 'stock', ticker: '000002' });
@@ -115,17 +114,6 @@ describe('parseInstrumentRef / instrumentIdOf', () => {
     expect(parseInstrumentRef('tencent:etf:510050', ['stock']))
       .toEqual({ venue: 'tencent', ticker: 'etf:510050' });
     expect(parseInstrumentRef('btcusdt')).toBeUndefined();
-  });
-
-  it('结构化标的 → 串 与 parse 互逆', () => {
-    expect(instrumentIdOf({ venue: 'tencent', market: 'stock', ticker: '000002' }))
-      .toBe('tencent:stock:000002');
-    expect(instrumentIdOf({ venue: 'binance', ticker: 'BTCUSDT' })).toBe('binance:BTCUSDT');
-    // 空市场段等于没有。
-    expect(instrumentIdOf({ venue: 'binance', market: ' ', ticker: 'BTCUSDT' }))
-      .toBe('binance:BTCUSDT');
-    const parts = parseInstrumentRef('tencent:stock:000002');
-    expect(parts === undefined ? undefined : instrumentIdOf(parts)).toBe('tencent:stock:000002');
   });
 
   it('Vela 串只留 provider:ticker，市场轴由结构另行携带', () => {
