@@ -682,7 +682,10 @@ describe('subscribe', () => {
       const bars: OHLCV[] = [];
       const off = provider.subscribe!('BTCUSDT', '1', (bar) => { bars.push(bar); });
       await flush();
-      // 断开状态:立刻轮询一次(limit 2),拿到一根。
+      // 断开状态:先等 WS 的连接宽限，再轮询一次(limit 2)。
+      expect(calls).toHaveLength(0);
+      vi.advanceTimersByTime(800);
+      await flush();
       expect(calls).toHaveLength(1);
       expect(new URL(calls[0]?.url ?? '', 'http://localhost').searchParams.get('limit')).toBe('2');
       expect(bars).toHaveLength(1);
