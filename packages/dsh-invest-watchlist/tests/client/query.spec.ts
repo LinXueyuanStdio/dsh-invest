@@ -78,7 +78,7 @@ function document(items: WatchlistItem[]): Pick<WatchlistDocument, 'items' | 'gr
 }
 
 describe('显示名', () => {
-  it('行情优先,labels 兜底,最后 instrumentId', () => {
+  it('labels 优先,行情兜底,最后是代码', () => {
     const withQuote = displayNameOf(item('i', 'cn:600519', 'g1'), quote('cn:600519', 1, '茅台', '600519'), undefined);
     // 行情没给 market 时仍从 instrumentId 补出 venue,不再让 identity 只有代码。
     expect(withQuote).toEqual({ name: '茅台', code: '600519', market: 'CN' });
@@ -87,27 +87,29 @@ describe('显示名', () => {
     });
     expect(withLabel).toEqual({ name: '贵州茅台', code: '600519', market: 'SH' });
     const raw = displayNameOf(item('i', 'cn:000001', 'g1'), undefined, undefined);
-    // 解析 venue:ticker,而不是把整串当名字(那样名字格里会同时出现两遍)。
+    // 用条目自带的 ticker,而不是把整串当名字(那样名字格里会同时出现两遍)。
     expect(raw.name).toBe('000001');
     expect(raw.code).toBe('000001');
     expect(raw.market).toBe('CN');
   });
 
-  it('行情 name 只是代码时,labels 的名字赢(腾讯 A 股只回代码)', () => {
-    const labels = { 'tencent:603986': { code: '603986', name: '兆易创新', market: 'TENCENT', updatedAt: 1 } };
+  it('有 labels 时以 labels 为准:行情自带的目录名不覆盖加入时的名字', () => {
+    // 腾讯目录里 300223 叫「君正股份」,加入时选中的是「北京君正」;两条报价路径
+    // (HTTP 的 bar-quotes 与 mux 的 quoteService)谁后到都不该把这一行改名。
+    const labels = { 'tencent:300223': { code: '300223', name: '北京君正', market: 'TENCENT', updatedAt: 1 } };
+    const fromCatalog = displayNameOf(
+      item('i', 'tencent:300223', 'g1', { provider: 'tencent' }),
+      quote('tencent:300223', 1, '君正股份', '300223'),
+      labels,
+    );
+    expect(fromCatalog.name).toBe('北京君正');
+    // 行情 name 只是代码时同理(腾讯 A 股只回代码)。
     const codeOnly = displayNameOf(
       item('i', 'tencent:603986', 'g1', { provider: 'tencent' }),
       quote('tencent:603986', 1, '603986', '603986'),
-      labels,
+      { 'tencent:603986': { code: '603986', name: '兆易创新', market: 'TENCENT', updatedAt: 1 } },
     );
     expect(codeOnly.name).toBe('兆易创新');
-    // 行情给了真名时仍以行情为准(它是更新的上游事实)。
-    const realName = displayNameOf(
-      item('i', 'tencent:603986', 'g1', { provider: 'tencent' }),
-      quote('tencent:603986', 1, '兆易创新科技', '603986'),
-      labels,
-    );
-    expect(realName.name).toBe('兆易创新科技');
   });
 
   it('条目自带 ticker 时,四段 id 的市场段不进名字/代码', () => {
@@ -138,6 +140,36 @@ describe('显示名', () => {
     expect(labelled).toEqual({ name: 'Test', code: 'TST', market: 'BINANCE' });
     // 畸形 id 不编身份。
     expect(displayNameOf(item('i', ':TST', 'g1'), undefined, undefined)).toEqual({ name: 'TST', code: 'TST' });
+  });
+
+  it('旧条目没有 ticker 时用报价行的 ticker,名字格里不出现整串 id', () => {
+    // 手动输入/agent 写入的条目可能只有 instrumentId + provider;报价链路解析出的
+    // ticker 是这里唯一的代码来源。
+    const old: WatchlistItem = {
+      id: 'i',
+      instrumentId: 'tencent:600519' as never,
+      provider: 'tencent',
+      groupId: 'g1',
+      order: 0,
+      addedAt: 1,
+    };
+    const quoteWithoutName: WatchlistQuote = {
+      instrumentId: 'tencent:600519' as never,
+      ticker: '600519',
+      price: 1500,
+      prevClose: 1490,
+      pct: 1,
+      chg: 10,
+      providerId: 'test:x',
+      asOf: NOW,
+      fetchedAt: NOW,
+      stale: false,
+    };
+    expect(displayNameOf(old, quoteWithoutName, undefined))
+      .toEqual({ name: '600519', code: '600519', market: 'TENCENT' });
+    // 目录补回了名字时用名字(与 bar-quotes 那条路径同一个结果)。
+    expect(displayNameOf(old, { ...quoteWithoutName, name: '贵州茅台' }, undefined))
+      .toEqual({ name: '贵州茅台', code: '600519', market: 'TENCENT' });
   });
 });
 
