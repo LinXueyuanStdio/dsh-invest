@@ -105,6 +105,7 @@ import { installCatalogEventPort } from './catalog-events.ts';
 import { createMuxNeedTransport, installNeedTransport } from './mux/needs.ts';
 import { createMuxChannelLane, installMuxChannelLane } from './mux/lane.ts';
 import {
+  createMuxAlertsPort,
   createMuxDatasetPort,
   createMuxDetailPort,
   createMuxExecutorPort,
@@ -112,6 +113,7 @@ import {
   createMuxPortfoliosPort,
   createMuxQuotesPort,
   createMuxWatchlistPort,
+  installMuxAlertsPort,
   installMuxDatasetPort,
   installMuxDetailPort,
   installMuxExecutorPort,
@@ -119,6 +121,7 @@ import {
   installMuxPortfoliosPort,
   installMuxQuotesPort,
   installMuxWatchlistPort,
+  muxAlertsPort,
   muxDatasetPort,
   muxPortfoliosPort,
   muxQuotesPort,
@@ -150,6 +153,7 @@ import type { VenueInfoPort } from './instrument/types.ts';
 import { createDatasetStore } from './dataset-store.ts';
 import { createInvestDataApi, installDatasetStore } from './data-api.ts';
 import { createInvestQuotesApi } from './quotes-api.ts';
+import { createInvestAlertsApi } from './alerts-api.ts';
 import { createInvestPortfoliosApi } from './portfolios-api.ts';
 import { createInvestWatchlistDocumentApi } from './watchlist-document-api.ts';
 import { createInvestUpdateStore } from './update/store.ts';
@@ -523,6 +527,7 @@ export function apply(ctx: ClientCtx): void {
     /* 组合视图：资产页订阅账户/策略切片；没有端口时门面缺席。 */
     portfolios: createInvestPortfoliosApi({ port: () => muxPortfoliosPort() }),
     watchlistDocument: createInvestWatchlistDocumentApi({ port: () => muxWatchlistPort() }),
+    alerts: createInvestAlertsApi({ port: () => muxAlertsPort() }),
     history: createInvestHistoryApi(),
     pages,
     update,
@@ -646,6 +651,10 @@ export function apply(ctx: ClientCtx): void {
       const removeWatchlistPort = mux === undefined
         ? undefined
         : installMuxWatchlistPort(createMuxWatchlistPort(mux));
+      // 价格预警命中/状态：mux `alerts` kind；没有端口时页面回退 10 秒轮询。
+      const removeAlertsPort = mux === undefined
+        ? undefined
+        : installMuxAlertsPort(createMuxAlertsPort(mux));
       /*
        * 页面可见性只在这一处判定（§18 / D-65）：隐藏时告诉宿主停止投递，
        * 恢复时让它补一帧 `replay`。由每个消费方自己实现的话，漏一处就漏一条上游。
@@ -660,6 +669,7 @@ export function apply(ctx: ClientCtx): void {
         removeQuotesPort?.();
         removePortfoliosPort?.();
         removeWatchlistPort?.();
+        removeAlertsPort?.();
         removeExecutorPort?.();
         removeDetailPort?.();
         removeDatasetPort?.();

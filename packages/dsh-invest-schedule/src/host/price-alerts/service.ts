@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain';
-import type { InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject } from 'dsh-invest';
+import type { InvestAlertEventType, InvestAlertStream, InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject } from 'dsh-invest';
 import type { ScheduleDomain } from '../domain.ts';
 import { deliverHostAlert, type HostScheduleLike } from '../alert-delivery.ts';
 import type { ScheduleTimers } from '../service.ts';
@@ -64,6 +64,8 @@ export interface PriceAlertServiceOptions {
   readonly randomId?: () => string;
   readonly warn?: (message: string) => void;
   readonly isWorkspaceAvailable?: (workspace: string) => boolean | undefined;
+  /** 预警事件流；缺席时只保留界面轮询。 */
+  readonly alertStream?: () => InvestAlertStream | undefined;
 }
 
 /** 运行时状态。 */
@@ -231,6 +233,7 @@ export class PriceAlertService {
       return { ok: false, code: 'storage-unavailable', message: errorOf(error) };
     }
     this.runtime.set(id, { state: 'starting', attempts: 0 });
+    this.publish('changed', id, { reason: 'created', enabled });
     if (enabled) await this.arm(id);
     return { ok: true, value: this.viewOf(record, id) };
   }
@@ -271,6 +274,7 @@ export class PriceAlertService {
       }
       return { ok: false, code: 'storage-unavailable', message: errorOf(error) };
     }
+    this.publish('changed', id, { reason: 'updated', enabled: next.enabled });
     if (next.enabled) await this.arm(id);
     else this.disarm(id);
     return { ok: true, value: this.viewOf(next, id) };
@@ -299,6 +303,7 @@ export class PriceAlertService {
       return { ok: false, code: 'storage-unavailable', message: errorOf(error) };
     }
     this.runtime.delete(id);
+    this.publish('changed', id, { reason: 'removed', enabled: false });
     return { ok: true, value: { deleted: true } };
   }
 
@@ -352,6 +357,7 @@ export class PriceAlertService {
       }
       return { ok: false, code: 'storage-unavailable', message: errorOf(error) };
     }
+    this.publish('changed', id, { reason: enabled ? 'resumed' : 'paused', enabled });
     if (enabled) await this.arm(id);
     else this.disarm(id);
     return { ok: true, value: this.viewOf(next, id) };
@@ -497,6 +503,7 @@ export class PriceAlertService {
       this.live.set(id, { handle, controller });
       rt.state = 'active';
       rt.transport = handle.transport();
+      this.publish('status', id, { state: 'active', lastBarAt: rt.lastBarAt, lastClose: rt.lastClose });
     } catch (error) {
       if (this.tokens.get(id) !== token) return;
       this.fail(id, record, errorOf(error), true);
@@ -543,9 +550,11 @@ export class PriceAlertService {
     if (!retry) {
       rt.state = 'disabled';
       this.clearRetry(id);
+      this.publish('status', id, { state: 'disabled', lastError: message });
       return;
     }
     rt.state = 'error';
+    this.publish('status', id, { state: 'error', lastError: message });
     rt.attempts += 1;
     const delay = Math.min(RETRY_BASE_MS * 2 ** Math.max(0, rt.attempts - 1), MAX_RETRY_MS);
     this.clearRetry(id);
@@ -662,6 +671,18 @@ export class PriceAlertService {
       this.warn(`price alert ${id} hit was not saved: ${errorOf(error)}`);
     }
     rt.lastEvent = hit;
+    this.publish('hit', id, { title: record.title, rule: record.rule, hit });
+  }
+
+  /** 发一条预警事件；没有事件流时静默。 */
+  private publish(type: InvestAlertEventType, alertId: string, payload: unknown): void {
+    const stream = this.options.alertStream?.();
+    if (stream === undefined) return;
+    try {
+      stream.publish({ type, alertId, at: isoOf(this.now()), payload });
+    } catch (error) {
+      this.warn(`price alert ${alertId} event publish failed: ${errorOf(error)}`);
+    }
   }
 
   private async pruneHits(id: string): Promise<void> {
