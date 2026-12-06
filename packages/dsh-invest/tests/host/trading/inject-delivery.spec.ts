@@ -54,62 +54,6 @@ it('fails when followup throws and never writes delivered', async () => {
   expect((events[1]!.data as { reason: string }).reason).toContain('throws:boom');
 });
 
-it('does not inject the journal frames that record a delivery', async () => {
-  const calls: unknown[] = [];
-  const { events, deliver } = rig({ get: () => ({ followup: (input: unknown) => { calls.push(input); } }) });
-  const result = await deliver({
-    ...frame({
-      type: 'entry',
-      entry: { seq: 9, time: 1_000, type: 'inject/prepared', data: { injectionId: 'inj_prev', text: 'nested' } },
-    }),
-    kind: 'exec-journal',
-    key: { sessionId: 'es_1', fromSeq: 1 },
-  });
-  expect(result).toEqual({});
-  expect(events).toEqual([]);
-  expect(calls).toEqual([]);
-});
-
-it('does not inject the work traces that a delivery would echo back', async () => {
-  const calls: unknown[] = [];
-  const { events, deliver } = rig({ get: () => ({ followup: (input: unknown) => { calls.push(input); } }) });
-  for (const [index, type] of ['action/call', 'action/result', 'agent/turn', 'venue/call'].entries()) {
-    const result = await deliver({
-      ...frame({ type: 'entry', entry: { seq: 10 + index, time: 1_000, type, data: {} } }),
-      kind: 'exec-journal',
-      key: { sessionId: 'es_1', fromSeq: 1 },
-    });
-    expect(result).toEqual({});
-  }
-  expect(events).toEqual([]);
-  expect(calls).toEqual([]);
-});
-
-it('drops delivery bookkeeping from the opening journal page', async () => {
-  const calls: Array<{ content: readonly { text: string }[] }> = [];
-  const { events, deliver } = rig({ get: () => ({ followup: (input: { content: readonly { text: string }[] }) => { calls.push(input); } }) });
-  await deliver({
-    ...frame({
-      type: 'opened',
-      cursor: 9,
-      entries: [
-        { seq: 8, time: 1_000, type: 'inject/prepared', data: { injectionId: 'inj_prev', text: 'nested' } },
-        { seq: 9, time: 1_000, type: 'fill/fill', data: { fillId: 'fl_1' } },
-      ],
-      hasMore: false,
-      projections: {},
-      chatBaseline: {},
-    }),
-    kind: 'exec-journal',
-    key: { sessionId: 'es_1', fromSeq: 1 },
-  });
-  expect(events.map((event) => event.type)).toEqual(['inject/prepared', 'inject/sent', 'inject/delivered']);
-  const text = calls[0]?.content[0]?.text ?? '';
-  expect(text).toContain('fill/fill');
-  expect(text).not.toContain('inject/prepared');
-  expect(text).not.toContain('nested');
-});
-
 it('truncates the body to 16 KiB of UTF-8 without breaking the digest rule', () => {
   const body = injectionBodyOf(frame({ blob: 'x'.repeat(40_000) }));
   expect(Buffer.byteLength(body, 'utf8')).toBeLessThanOrEqual(16_384);

@@ -1,15 +1,18 @@
 /**
  * trigger/fired 之后把信号交给订阅者。
  *
- * 定义里没有 `subscriptionKind` / `subscriptionKey` = 这条触发不面向 agent（held）；
- * 有目标但一个 agent 都没连 = no-agent，仍要留痕。两种情况都不猜订阅者。
+ * 定义里点名了 `subscriptionKind` / `subscriptionKey` 就投到那里；没点名就是这条
+ * 会话的信号通道（dataset `session-signals`）—— agent 订了才收得到，不订 = 不推。
+ * 一个 agent 都没连 = no-agent，仍要留痕。
  */
 
-import { isKindId } from '../../shared/mux/wire.ts';
+import { SESSION_SIGNALS_DATASET_ID } from '../../shared/invest/session.ts';
+import { isKindId, type KindId } from '../../shared/mux/wire.ts';
 import type { PublishFrame } from '../mux/session-subscriptions.ts';
 import type { TriggerDefinition, TriggerFire, TriggerOutcome } from './executor-session-triggers.ts';
 
 export interface TriggerDeliveryInput {
+  readonly sessionId: string;
   readonly definition: TriggerDefinition;
   readonly fire: TriggerFire;
   /** 该执行会话当前连着的 agent。 */
@@ -17,14 +20,24 @@ export interface TriggerDeliveryInput {
   readonly publish: (frame: PublishFrame) => Promise<number>;
 }
 
-export async function deliverTriggerFire(input: TriggerDeliveryInput): Promise<TriggerOutcome> {
+/** 投递目标：定义点名的 kind+key，或这条会话的信号通道；点名了却写坏 = 不投。 */
+function targetOf(input: TriggerDeliveryInput): { kind: KindId; key: unknown } | undefined {
   const kind = input.definition.params['subscriptionKind'];
   const key = input.definition.params['subscriptionKey'];
-  if (typeof kind !== 'string' || !isKindId(kind) || key === undefined) return 'held';
+  if (kind === undefined && key === undefined) {
+    return { kind: 'dataset', key: { dataset: SESSION_SIGNALS_DATASET_ID, sessionId: input.sessionId } };
+  }
+  if (typeof kind !== 'string' || !isKindId(kind) || key === undefined) return undefined;
+  return { kind, key };
+}
+
+export async function deliverTriggerFire(input: TriggerDeliveryInput): Promise<TriggerOutcome> {
+  const target = targetOf(input);
+  if (target === undefined) return 'held';
   if (input.agents.length === 0) return 'no-agent';
   const delivered = await input.publish({
-    kind,
-    key,
+    kind: target.kind,
+    key: target.key,
     payload: {
       triggerId: input.fire.triggerId,
       fireId: input.fire.fireId,

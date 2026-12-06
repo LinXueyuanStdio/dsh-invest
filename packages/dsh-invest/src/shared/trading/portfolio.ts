@@ -15,7 +15,7 @@
  * @module dsh-invest/shared/trading/portfolio
  */
 
-import type { ExecutionMode, HoldingView } from './types.ts';
+import { instrumentKeyOf, type ExecutionMode, type HoldingView, type OrderInstrumentRef } from './types.ts';
 
 /** 切片维度。 */
 export type PortfolioScope =
@@ -24,17 +24,7 @@ export type PortfolioScope =
 
 /** 组合里的一行持仓。 */
 export interface PortfolioPosition {
-  readonly instrumentId: string;
-  /** 场所 id（执行器给的）；持仓的报价/图表靠它，不要求 id 里带。 */
-  readonly venue?: string;
-  /**
-   * 源侧 ticker（不含 venue/市场段）。核心投影时总会填；旧帧/测试夹具可缺省。
-   *
-   * 子插件（自选、资产页）不能 value-import 核心的解析器，结构只能由这里带出去。
-   */
-  readonly ticker?: string;
-  /** 规范市场键；`instrumentId` 里带了市场段时由核心填。 */
-  readonly market?: string;
+  readonly instrument: OrderInstrumentRef;
   /** 有符号：负数是空头。 */
   readonly qty: number;
   /** 有符号成本；空头为负。 */
@@ -87,7 +77,7 @@ export interface PortfolioView {
 
 /** 一行对账残差。 */
 export interface PortfolioReconciliationRow {
-  readonly instrumentId: string;
+  readonly instrument: OrderInstrumentRef;
   /** 本地账本的数量（成交，加上对账采纳的 venue 快照）。 */
   readonly oursQty: number;
   /** 场所快照的数量。 */
@@ -98,9 +88,7 @@ export interface PortfolioReconciliationRow {
 
 /** 组合里用到的一条成交。 */
 export interface PortfolioFill {
-  readonly instrumentId: string;
-  /** 结构化身份；有它就不再从 instrumentId 猜。 */
-  readonly instrument?: { readonly venue: string; readonly ticker: string; readonly market?: string };
+  readonly instrument: OrderInstrumentRef;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
@@ -112,8 +100,7 @@ export interface PortfolioFill {
 export interface BookPosition {
   readonly qty: number;
   readonly avgPrice: number;
-  /** 建仓时带下来的结构化身份。 */
-  readonly instrument?: { readonly venue: string; readonly ticker: string; readonly market?: string };
+  readonly instrument: OrderInstrumentRef;
 }
 
 /** 组合 id。 */
@@ -126,42 +113,36 @@ export function portfolioViewId(scope: PortfolioScope): string {
  *
  * 同向加仓按数量加权更新成本；反向先平后开，平掉的部分结算已实现盈亏，
  * 剩余部分以成交价重设成本。手续费从已实现盈亏里扣。
- * @param book - instrumentId → 有符号头寸。
+ * @param book - 标的键 → 有符号头寸。
  * @param fill - 成交。
  * @returns 这条成交的已实现盈亏（含手续费）。
  */
 export function applyFill(book: Map<string, BookPosition>, fill: PortfolioFill): number {
   const fee = typeof fill.fee === 'number' && Number.isFinite(fill.fee) ? fill.fee : 0;
-  const current = book.get(fill.instrumentId);
+  const key = instrumentKeyOf(fill.instrument);
+  const current = book.get(key);
   const delta = fill.side === 'buy' ? fill.qty : -fill.qty;
   if (current === undefined || current.qty === 0) {
-    book.set(fill.instrumentId, {
-      qty: delta,
-      avgPrice: fill.price,
-      ...(fill.instrument === undefined ? {} : { instrument: fill.instrument }),
-    });
+    book.set(key, { qty: delta, avgPrice: fill.price, instrument: fill.instrument });
     return -fee;
   }
   const sameSide = Math.sign(current.qty) === Math.sign(delta);
   if (sameSide) {
     const held = Math.abs(current.qty);
     const added = Math.abs(delta);
-    book.set(fill.instrumentId, {
+    book.set(key, {
       qty: current.qty + delta,
       avgPrice: (current.avgPrice * held + fill.price * added) / (held + added),
+      instrument: current.instrument,
     });
     return -fee;
   }
   const closed = Math.min(Math.abs(current.qty), Math.abs(delta));
   const realized = (fill.price - current.avgPrice) * closed * Math.sign(current.qty) - fee;
   const next = current.qty + delta;
-  if (next === 0) book.delete(fill.instrumentId);
-  else if (Math.sign(next) !== Math.sign(current.qty)) book.set(fill.instrumentId, { qty: next, avgPrice: fill.price });
-  else book.set(fill.instrumentId, {
-      qty: next,
-      avgPrice: current.avgPrice,
-      ...(current.instrument === undefined ? {} : { instrument: current.instrument }),
-    });
+  if (next === 0) book.delete(key);
+  else if (Math.sign(next) !== Math.sign(current.qty)) book.set(key, { qty: next, avgPrice: fill.price, instrument: current.instrument });
+  else book.set(key, { qty: next, avgPrice: current.avgPrice, instrument: current.instrument });
   return realized;
 }
 
@@ -173,25 +154,6 @@ export function bookFromFills(fills: readonly PortfolioFill[]): { readonly book:
   return { book, realizedPnl };
 }
 
-/**
- * 标的一行 → 组合行里要带出去的 identity 字段。
- *
- * 解析只在这里发生一次（核心拥有语法）；下游拿到 ticker/market 就不再拆串。
- * @param instrumentId - 账本键。
- * @returns ticker 与（可选的）市场键。
- */
-function identityOfPosition(
-  position: BookPosition,
-  instrumentId: string,
-): { readonly ticker: string; readonly market?: string } {
-  return position.instrument === undefined
-    ? { ticker: instrumentId }
-    : {
-      ticker: position.instrument.ticker,
-      ...(position.instrument.market === undefined ? {} : { market: position.instrument.market }),
-    };
-}
-
 /** 把账本按给定的 mark 价格标成组合行。 */
 export function valueBook(
   book: ReadonlyMap<string, BookPosition>,
@@ -199,13 +161,12 @@ export function valueBook(
 ): { readonly positions: readonly PortfolioPosition[]; readonly unrealizedPnl: number } {
   const positions: PortfolioPosition[] = [];
   let unrealizedPnl = 0;
-  for (const [instrumentId, position] of book) {
-    const markPrice = marks.get(instrumentId) ?? position.avgPrice;
+  for (const [key, position] of book) {
+    const markPrice = marks.get(key) ?? position.avgPrice;
     const unrealized = (markPrice - position.avgPrice) * position.qty;
     unrealizedPnl += unrealized;
     positions.push({
-      instrumentId,
-      ...identityOfPosition(position, instrumentId),
+      instrument: position.instrument,
       qty: position.qty,
       avgPrice: position.avgPrice,
       markPrice,
@@ -215,7 +176,7 @@ export function valueBook(
       weight: 0,
     });
   }
-  positions.sort((left, right) => (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0));
+  positions.sort((left, right) => instrumentKeyOf(left.instrument).localeCompare(instrumentKeyOf(right.instrument)));
   return { positions, unrealizedPnl };
 }
 
@@ -260,8 +221,7 @@ export function buildAccountPortfolio(input: {
        */
       const notional = position.qty < 0 ? -Math.abs(position.notional) : Math.abs(position.notional);
       return {
-        instrumentId: position.instrumentId,
-        ...identityOfPosition(position, position.instrumentId),
+        instrument: position.instrument,
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: position.markPrice,
@@ -269,10 +229,9 @@ export function buildAccountPortfolio(input: {
         unrealizedPnl: (position.markPrice - position.avgPrice) * position.qty,
       };
     })
-    .sort((left, right) => (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0));
+    .sort((left, right) => instrumentKeyOf(left.instrument).localeCompare(instrumentKeyOf(right.instrument)));
   const positions: PortfolioPosition[] = rows.map((position) => ({
     ...position,
-    ...(input.venue === undefined ? {} : { venue: input.venue }),
     weight: equity === undefined || equity === 0 ? 0 : position.notional / equity,
   }));
   const unrealizedPnl = positions.reduce((sum, position) => sum + position.unrealizedPnl, 0);
@@ -299,13 +258,16 @@ function reconciliationOf(
   venue: readonly HoldingView[],
 ): readonly PortfolioReconciliationRow[] {
   const venueQty = new Map<string, number>();
-  for (const position of venue) venueQty.set(position.instrumentId, position.qty);
+  for (const position of venue) venueQty.set(instrumentKeyOf(position.instrument), position.qty);
   const ids = new Set<string>([...ours.keys(), ...venueQty.keys()]);
   const rows: PortfolioReconciliationRow[] = [];
-  for (const instrumentId of [...ids].sort()) {
-    const oursQty = ours.get(instrumentId)?.qty ?? 0;
-    const held = venueQty.get(instrumentId) ?? 0;
-    rows.push({ instrumentId, oursQty, venueQty: held, diffQty: held - oursQty });
+  for (const key of [...ids].sort()) {
+    const position = ours.get(key);
+    const instrument = position?.instrument ?? venue.find((one) => instrumentKeyOf(one.instrument) === key)?.instrument;
+    if (instrument === undefined) continue;
+    const oursQty = position?.qty ?? 0;
+    const held = venueQty.get(key) ?? 0;
+    rows.push({ instrument, oursQty, venueQty: held, diffQty: held - oursQty });
   }
   return rows;
 }
@@ -328,10 +290,9 @@ export function buildStrategyPortfolio(input: {
   const { positions, unrealizedPnl } = valueBook(book, input.marks);
   const exposure = exposureOf(positions);
   const weighted = positions.map((position) => {
-    const venue = input.venues?.get(position.instrumentId);
+    const venue = input.venues?.get(instrumentKeyOf(position.instrument));
     return {
       ...position,
-      ...(venue === undefined ? {} : { venue }),
       weight: exposure.gross === 0 ? 0 : position.notional / exposure.gross,
     };
   });
@@ -356,7 +317,7 @@ export interface NavFill extends PortfolioFill {
 /** 一次 mark 观测。 */
 export interface NavMark {
   readonly at: number;
-  readonly instrumentId: string;
+  readonly instrument: OrderInstrumentRef;
   readonly price: number;
 }
 
@@ -422,7 +383,7 @@ export function navSeries(
       fillIndex += 1;
     }
     while (markIndex < orderedMarks.length && orderedMarks[markIndex]!.at <= at) {
-      markMap.set(orderedMarks[markIndex]!.instrumentId, orderedMarks[markIndex]!.price);
+      markMap.set(instrumentKeyOf(orderedMarks[markIndex]!.instrument), orderedMarks[markIndex]!.price);
       markIndex += 1;
     }
     const { positions, unrealizedPnl } = valueBook(book, markMap);

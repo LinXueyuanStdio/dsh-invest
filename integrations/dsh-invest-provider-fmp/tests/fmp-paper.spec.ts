@@ -40,7 +40,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'c1',
     executorSessionId: 'es1',
     accountId: 'a1',
-    instrumentId: 'AAPL', instrument: { venue: 'fmp', ticker: 'AAPL' },
+    instrument: { venue: 'fmp', ticker: 'AAPL' },
     side: 'buy',
     type: 'market',
     qty: 10,
@@ -73,7 +73,7 @@ describe('FMP paper 执行器', () => {
     expect(fill.feeNotional).toBeUndefined();
     const snapshot = await ex.snapshotExecutorSession(account(), 'es1');
     expect(snapshot.cash).toBeCloseTo(9_000, 8);
-    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'AAPL', qty: 10, avgPrice: 100 });
+    expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'fmp', ticker: 'AAPL' }, qty: 10, avgPrice: 100 });
   });
 
   it('没有线上 bar 时：市价单按参考价，限价单拒绝', async () => {
@@ -93,11 +93,12 @@ describe('FMP paper 执行器', () => {
 
   it('标的只读 instrument；不从 instrumentId 反解', async () => {
     const ex = create({ AAPL: 100, MSFT: 50 });
-    // `instrumentId` 故意指向另一只票：成交价仍取 `instrument.ticker` 的 AAPL。
-    const fill = await ex.place(intent({
+    // 旧字段故意指向另一只票：成交价仍取 `instrument.ticker` 的 AAPL。
+    const stray = {
+      ...intent({ instrument: { venue: 'fmp', ticker: 'AAPL' } }),
       instrumentId: 'MSFT',
-      instrument: { venue: 'fmp', ticker: 'AAPL' },
-    }), account());
+    } as unknown as OrderIntent;
+    const fill = await ex.place(stray, account());
     expect(fill.price).toBe(100);
   });
 

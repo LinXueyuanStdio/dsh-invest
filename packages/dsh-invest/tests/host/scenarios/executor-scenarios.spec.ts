@@ -30,6 +30,7 @@ import { adaptTradingExecutor } from '../../../src/host/trading/executor-adapter
 import { createExecutorSessionHost, type ExecutorSessionHost } from '../../../src/host/trading/executor-session-host.ts';
 import { reconcileSession } from '../../../src/host/trading/executor-session-reconcile.ts';
 import { createExecutorDatasets } from '../../../src/host/trading/executor-datasets.ts';
+import { agentDenyOf } from '../../../src/host/trading/wake-policy.ts';
 import { SESSION_EXECUTION_EVENTS_DATASET_ID } from '../../../src/shared/invest/session.ts';
 import type { SessionExecutionEventHint } from '../../../src/shared/invest/execution-events.ts';
 import { deliverTriggerFire } from '../../../src/host/trading/executor-session-trigger-delivery.ts';
@@ -106,7 +107,7 @@ function fillOf(intent: OrderIntent, fee = 0): OrderFill {
     fillId: `fl_${intent.clientOrderId}`,
     venueOrderId: `v_${intent.clientOrderId}`,
     accountId: intent.accountId,
-    instrumentId: intent.instrumentId,
+    instrument: intent.instrument,
     side: intent.side,
     qty: intent.qty,
     price,
@@ -217,6 +218,7 @@ async function harness(options: HarnessOptions = {}): Promise<Harness> {
       },
     },
     workspaceOf: () => 'ws',
+    agentDeny: agentDenyOf,
     deliver: createInjectionDelivery({
       append: (delivery, event) => {
         const session = owner.get(delivery.subscriptionId);
@@ -265,6 +267,7 @@ async function harness(options: HarnessOptions = {}): Promise<Harness> {
       },
     }),
     onTriggerFired: async (handle, fire, definition) => deliverTriggerFire({
+      sessionId: handle.id,
       definition,
       fire,
       agents: await host.listAgents(handle.id),
@@ -413,6 +416,31 @@ test('C1 / F3 没订阅：信号留痕为 no-agent，不创建 inject', async ()
   expect(compose).toBeDefined();
 });
 
+test('C1b 定义没点名投递目标：信号走 session-signals，订阅了才收得到', async () => {
+  const h = await harness();
+  await subscribe(h, AGENT1, 'dataset', {
+    dataset: 'dsh-invest:session-signals', sessionId: h.sessionId,
+  });
+  const define = call('trigger.define', { kind: 'market.pine', params: {} }, COMPOSE);
+  await h.submit(define);
+  await h.tick();
+  const defined = await h.waitFor((events) => events.some((event) =>
+    event.type === 'action/result' && (event.data as { actionId?: string }).actionId === define.actionId));
+  const triggerId = ((defined.find((event) => event.type === 'action/result'
+    && (event.data as { actionId?: string }).actionId === define.actionId)?.data as { data?: { triggerId?: string } })
+    .data?.triggerId) ?? '';
+  await h.submit(call('trigger.arm', { triggerId }, COMPOSE));
+  await h.tick();
+  await h.waitFor((events) => events.some((event) => event.type === 'trigger/armed'));
+  await h.host.fireTrigger(h.sessionId, { triggerId, occurrenceKey: 'k1' });
+  const events = await h.waitFor((list) => list.some((event) => event.type === 'trigger/closed'));
+  expect(events.find((event) => event.type === 'trigger/closed')?.data).toMatchObject({ outcome: 'injected' });
+  const prepared = events.filter((event) => event.type === 'inject/prepared');
+  expect(prepared).toHaveLength(1);
+  expect(prepared[0]!.data).toMatchObject({ source: { kind: 'dataset' } });
+  expect(h.followups.at(-1)?.text).toContain(triggerId);
+});
+
 test('C2 订阅 bars：一帧只生成一条 inject，四态齐全并交到 agent', async () => {
   const h = await harness();
   await subscribe(h, AGENT1);
@@ -473,7 +501,7 @@ test('C5 stopped 后不再接 action，也不写日志', async () => {
 test('C6 / F1 / F11 stop：撤挂单、终局对账、session/stopped 最后一条', async () => {
   const resting = (intent: OrderIntent) => ({
     resting: true as const, clientOrderId: intent.clientOrderId,
-    accountId: intent.accountId, instrumentId: intent.instrumentId, side: intent.side,
+    accountId: intent.accountId, instrument: intent.instrument, side: intent.side,
     type: 'limit' as const, qty: intent.qty,
     price: intent.type === 'limit' ? intent.limitPrice : 0,
     filledQty: 0, createdAt: START,
@@ -665,7 +693,7 @@ test('L2 / F11 stop 时挂单先撤，终态在最后', async () => {
     venue: {
       place: (intent: OrderIntent) => ({
         resting: true as const, clientOrderId: intent.clientOrderId,
-        accountId: intent.accountId, instrumentId: intent.instrumentId, side: intent.side,
+        accountId: intent.accountId, instrument: intent.instrument, side: intent.side,
         type: 'limit' as const, qty: intent.qty,
         price: intent.type === 'limit' ? intent.limitPrice : 0,
         filledQty: 0, createdAt: START,
@@ -721,7 +749,8 @@ test('X2 order/intent 崩溃：按 clientOrderId 回查，补状态不重发', a
       v: 2, seq: 3, at: START, type: 'order/intent',
       data: {
         clientOrderId: 'co_x2', status: 'intent', qty: 1, price: 100,
-        instrument: 'BTC/USDT', executorId: EXEC, accountId: ACCOUNT_ID, source: 'session',
+        instrument: 'BTC/USDT', instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' },
+        executorId: EXEC, accountId: ACCOUNT_ID, source: 'session',
       },
     },
   ]);
@@ -769,7 +798,7 @@ test('X4 stopped 重启：不写事件，不对账、不 arm', async () => {
 function restingPlace(intent: OrderIntent): unknown {
   return {
     resting: true, clientOrderId: intent.clientOrderId, accountId: intent.accountId,
-    instrumentId: intent.instrumentId, side: intent.side, type: 'limit',
+    instrument: intent.instrument, side: intent.side, type: 'limit',
     qty: intent.qty, price: intent.type === 'limit' ? intent.limitPrice : 0,
     filledQty: 0, createdAt: START,
   };
@@ -848,41 +877,20 @@ test('R5 对账接口失败：reconcile/failed{retryable:true}，不 halt', asyn
   expect(events.some((event) => event.type === 'reconcile/finished')).toBe(true);
 });
 
-test('F6 agent 订阅 exec-journal：对账差异经订阅到达，而不是自动推送', async () => {
+test('F6 agent 订整本日志被拒：会话事件不能借订阅日志推给 agent', async () => {
   const h = await harness();
-  await subscribe(h, AGENT1, 'exec-journal', { sessionId: 'exs_scenario', fromSeq: 1 });
-  await h.frame({ type: 'reconcile/drift', data: { driftId: 'dr_1', decision: 'escalate' } });
-  const events = await h.waitFor((list) => list.some((event) => event.type === 'inject/delivered'));
-  expect(events.find((event) => event.type === 'inject/prepared')?.data)
-    .toMatchObject({ agentSessionId: AGENT1, source: { kind: 'exec-journal' } });
+  const request = call('subscribe', { kind: 'exec-journal', key: { sessionId: 'exs_scenario', fromSeq: 1 } }, COMPOSE);
+  await h.submit(request);
+  await h.tick();
+  const events = await h.waitFor((list) => list.some((event) =>
+    event.type === 'action/result' && (event.data as { actionId?: string }).actionId === request.actionId));
+  const result = events.find((event) => event.type === 'action/result'
+    && (event.data as { actionId?: string }).actionId === request.actionId);
+  expect(result?.data).toMatchObject({ status: 'rejected' });
+  expect(String((result?.data as { data?: { error?: string } }).data?.error)).toContain('executor.snapshot');
+  expect(h.requests).toHaveLength(0);
+  expect(h.followups).toEqual([]);
 });
-
-test('F6b agent 订阅 exec-journal：投递记账与工作痕迹不再投回 agent', async () => {
-  const h = await harness();
-  await subscribe(h, AGENT1, 'exec-journal', { sessionId: 'exs_scenario', fromSeq: 1 });
-  await h.frame({ type: 'reconcile/drift', data: { driftId: 'dr_1', decision: 'escalate' } });
-  await h.waitFor((list) => list.some((event) => event.type === 'inject/delivered'));
-  const before = h.followups.length;
-
-  // 复刻真会话：投递自己写下的 inject/*、agent 自己的 action/venue 轨迹又作为新帧回到订阅。
-  for (const request of h.requests) {
-    request.sink.push({
-      type: 'entry',
-      entry: { seq: 999, time: 1, type: 'inject/prepared', data: { injectionId: 'inj_prev', text: 'nested' } },
-    });
-    request.sink.push({
-      type: 'entry',
-      entry: { seq: 1_000, time: 1, type: 'action/call', data: { actionId: 'a_1', agentSessionId: AGENT1 } },
-    });
-    request.sink.push({
-      type: 'entry',
-      entry: { seq: 1_001, time: 1, type: 'venue/call', data: { executorId: EXEC, method: 'place' } },
-    });
-  }
-  await new Promise<void>((resolve) => setTimeout(resolve, 25));
-  expect(h.followups).toHaveLength(before);
-});
-
 function executionProvider(h: Harness): ReturnType<typeof createExecutorDatasets>[number] {
   const provider = createExecutorDatasets({
     sessionsFor: async () => { throw new Error('execution-events 不使用 API 读面'); },

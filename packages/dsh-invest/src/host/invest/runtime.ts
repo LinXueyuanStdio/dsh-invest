@@ -108,16 +108,6 @@ export interface InvestRuntime {
   /** `execution.adapter` 的旧适配器投影；合并进 `execution 切面`。 */
   exchangeAdapters(): readonly ExchangeAdapter[];
   /**
-   * 行情面 ticker → 交易面 instrumentId（读 `execution.instrumentIdOf`）。
-   *
-   * 没有这个 venue、或它没声明这个钩子、或钩子自己返回 undefined 时都是
-   * undefined —— 三种情况对调用方是同一件事：**本部署不给映射**，界面回退。
-   * @param venue - venue id（大小写敏感，与 `/sources` 一致）。
-   * @param ticker - 行情面 ticker。
-   * @returns 交易面 instrumentId 或 undefined。
-   */
-  instrumentIdOf(venue: string, ticker: string, market?: string): string | undefined;
-  /**
    * 造一份 provider 自己的凭据存储（官方凭据域 + 启动环境兜底）。
    *
    * provider 通过 `ctx.invest` 拿到它，核心只把账户/连接的读写委托回去 ——
@@ -828,18 +818,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         .map((entry) => entry.manifest.id);
     },
 
-    instrumentIdOf(venue, ticker, market) {
-      const hook = entries.get(venue)?.manifest.facets.execution?.instrumentIdOf;
-      if (hook === undefined) return undefined;
-      try {
-        const mapped = hook(ticker, market);
-        return typeof mapped === 'string' && mapped.trim() === '' ? undefined : mapped;
-      } catch {
-        // provider 的钩子是纯函数，但它是别人写的：抛错只能让界面回退，不能把
-        // 「图表换标的」变成一次未捕获异常。
-        return undefined;
-      }
-    },
+
 
     detailProviders() {
       return [...entries.values()].flatMap((entry) => entry.details);

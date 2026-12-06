@@ -89,12 +89,7 @@ function marketIntent(over: Partial<Extract<OrderIntent, { type: 'market' }>> = 
     clientOrderId: 'c-market',
     executorSessionId: 'es-1',
     accountId: 'acct-1',
-    instrumentId: over.instrumentId ?? 'infoway.us:AAPL.US',
-    instrument: (() => {
-      const id = over.instrumentId ?? 'infoway.us:AAPL.US';
-      const at = id.indexOf(':');
-      return { venue: at < 0 ? 'infoway.us' : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
-    })(),
+    instrument: { venue: 'infoway.us', ticker: 'AAPL.US' },
     side: 'buy',
     qty: 10,
     basis: 'test',
@@ -110,12 +105,7 @@ function limitIntent(price: number, over: Partial<Extract<OrderIntent, { type: '
     clientOrderId: 'c-limit',
     executorSessionId: 'es-1',
     accountId: 'acct-1',
-    instrumentId: over.instrumentId ?? 'infoway.us:AAPL.US',
-    instrument: (() => {
-      const id = over.instrumentId ?? 'infoway.us:AAPL.US';
-      const at = id.indexOf(':');
-      return { venue: at < 0 ? 'infoway.us' : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
-    })(),
+    instrument: { venue: 'infoway.us', ticker: 'AAPL.US' },
     side: 'buy',
     qty: 10,
     basis: 'test',
@@ -188,7 +178,7 @@ describe('paper executor', () => {
     const snapshot = await executor.snapshotExecutorSession(accountOf(), 'es-1');
     expect(snapshot.cash).toBe(98_500);
     expect(snapshot.positions).toEqual([
-      { instrumentId: 'infoway.us:AAPL.US', qty: 10, avgPrice: 150, markPrice: 150, notional: 1500 },
+      { instrument: { venue: 'infoway.us', ticker: 'AAPL.US' }, qty: 10, avgPrice: 150, markPrice: 150, notional: 1500 },
     ]);
     expect(snapshot.equity).toBe(100_000);
   });
@@ -241,16 +231,16 @@ describe('paper executor', () => {
       .rejects.toMatchObject({ code: 'rejected', message: 'price-required' });
   });
 
-  it('交易面 instrumentId 的 venue 前缀只剥自己那一层;别的 venue 是 not-covered', async () => {
+  it('成交回显结构化标的;别的 venue 是 not-covered', async () => {
     const calls: HistoryQuery[] = [];
     const executor = usPaper(historyOf([bar(150)], calls));
     const fill = await executor.place(marketIntent(), accountOf());
-    expect(fill.instrumentId).toBe('infoway.us:AAPL.US');
+    expect(fill.instrument).toEqual({ venue: 'infoway.us', ticker: 'AAPL.US' });
     expect(calls[0]!.series.symbol).toBe('AAPL.US');
 
     await expect(executor.place(marketIntent({
       clientOrderId: 'c-other',
-      instrumentId: 'fmp:AAPL',
+      instrument: { venue: 'fmp', ticker: 'AAPL' },
     }), accountOf())).rejects.toMatchObject({ code: 'not-covered', message: 'history-venue-mismatch' });
   });
 
@@ -273,7 +263,7 @@ describe('paper executor', () => {
     });
     const cryptoFill = await crypto.place(marketIntent({
       clientOrderId: 'c-btc',
-      instrumentId: 'infoway.crypto:BTCUSDT',
+      instrument: { venue: 'infoway.crypto', ticker: 'BTCUSDT' },
       qty: 0.1234567,
     }), accountOf());
     expect(cryptoFill.qty).toBe(0.123456);
@@ -290,7 +280,7 @@ describe('paper executor', () => {
     expect(executor.settlementDays).toBe(1);
 
     const fill = await executor.place(marketIntent({
-      instrumentId: 'infoway.cn:600519.SH',
+      instrument: { venue: 'infoway.cn', ticker: '600519.SH' },
       qty: 10,
       referencePrice: 1500,
     }), accountOf(100_000));
@@ -298,13 +288,13 @@ describe('paper executor', () => {
     expect(fill.qty).toBe(10);
     const snapshot = await executor.snapshotExecutorSession(accountOf(100_000), 'es-1');
     expect(snapshot.cash).toBe(85_000);
-    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'infoway.cn:600519.SH', qty: 10, avgPrice: 1500 });
+    expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'infoway.cn', ticker: '600519.SH' }, qty: 10, avgPrice: 1500 });
   });
 
   it('infoway.cn 拒绝非沪深后缀的标的', async () => {
     const executor = cnPaper(historyOf([bar(1500)]));
     await expect(executor.place(marketIntent({
-      instrumentId: 'infoway.cn:AAPL.US',
+      instrument: { venue: 'infoway.cn', ticker: 'AAPL.US' },
       qty: 10,
       referencePrice: 1500,
     }), accountOf(100_000))).rejects.toMatchObject({ code: 'not-covered', message: 'history-venue-mismatch' });
@@ -313,14 +303,14 @@ describe('paper executor', () => {
   it('infoway.cn 的限价单按沪深日线的振幅撮合', async () => {
     const executor = cnPaper(historyOf([bar(1500, { high: 1520, low: 1480 })]));
     const fill = await executor.place(limitIntent(1490, {
-      instrumentId: 'infoway.cn:600519.SH',
+      instrument: { venue: 'infoway.cn', ticker: '600519.SH' },
       qty: 10,
     }), accountOf());
     expect(fill.price).toBe(1490);
 
     await expect(executor.place(limitIntent(1470, {
       clientOrderId: 'c-below',
-      instrumentId: 'infoway.cn:600519.SH',
+      instrument: { venue: 'infoway.cn', ticker: '600519.SH' },
       qty: 10,
     }), accountOf())).rejects.toMatchObject({ code: 'rejected', message: 'paper-limit-not-crossed' });
   });
@@ -339,7 +329,7 @@ describe('paper executor', () => {
 
     expect(() => restored.restoreState('es-2', { kind: 'spot', cash: 'nope', positions: [] }))
       .toThrow(/infoway-paper-state-corrupt/);
-    expect(() => restored.restoreState('es-2', { kind: 'spot', cash: 1, positions: [{ instrumentId: 'x', qty: -1, avgPrice: 1 }] }))
+    expect(() => restored.restoreState('es-2', { kind: 'spot', cash: 1, positions: [{ instrument: { venue: 'infoway.us', ticker: 'AAPL.US' }, qty: -1, avgPrice: 1 }] }))
       .toThrow(/infoway-paper-state-corrupt/);
   });
 
@@ -409,7 +399,7 @@ describe('infoway.cn 的 A 股规则', () => {
     const executor = infowayExecutionFacet(spec, history).createIn!('paper', 'stock', scope);
     const intent: OrderIntent = {
       clientOrderId: 'cn-1', executorSessionId: 's1', accountId: 'a1',
-      instrumentId: 'infoway.cn:600519.SH', instrument: { venue: 'infoway.cn', ticker: '600519.SH' }, side: 'buy', type: 'market', qty: 150, referencePrice: 10, basis: 'test',
+      instrument: { venue: 'infoway.cn', ticker: '600519.SH' }, side: 'buy', type: 'market', qty: 150, referencePrice: 10, basis: 'test',
     };
     await expect(executor.place(intent, accountOf())).rejects.toMatchObject({ message: 'order-lot-size' });
 
@@ -417,6 +407,6 @@ describe('infoway.cn 的 A 股规则', () => {
     expect(fill).toMatchObject({ qty: 100, price: 10 });
     const snapshot = await (executor as unknown as { snapshotExecutorSession: (a: TradingAccount, s: string) => Promise<{ positions: readonly unknown[] }> })
       .snapshotExecutorSession(accountOf(), 's1');
-    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'infoway.cn:600519.SH', qty: 100, sellableQty: 0 });
+    expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'infoway.cn', ticker: '600519.SH' }, qty: 100, sellableQty: 0 });
   });
 });

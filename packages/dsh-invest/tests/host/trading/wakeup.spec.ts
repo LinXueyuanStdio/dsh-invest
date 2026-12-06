@@ -3,7 +3,7 @@ import { createAgentWakeup } from '../../../src/host/trading/wakeup.ts';
 import type { Signal } from '../../../src/shared/trading/index.ts';
 
 const signal: Signal = {
-  id: 's1', instrumentId: 'BTC/USDT', kind: 'bar.close', at: 1000,
+  id: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, kind: 'bar.close', at: 1000,
   pointer: { fromSeq: 1, toSeq: 2 }, digest: 'close crossed\nup', dedupeKey: 'k',
   cooldownMs: 0, severity: 'attention',
 };

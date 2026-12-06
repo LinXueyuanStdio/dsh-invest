@@ -16,6 +16,7 @@ import type {
   OrderEntryType,
   OrderFill,
   OrderIntent,
+  OrderInstrumentRef,
   OrderTerminal,
   RestingOrder,
   TimeInForce,
@@ -40,7 +41,7 @@ export interface OrderRecord {
   readonly clientOrderId: string;
   readonly executorSessionId?: string;
   readonly accountId?: string;
-  readonly instrumentId?: string;
+  readonly instrument?: OrderInstrumentRef;
   readonly side?: 'buy' | 'sell';
   readonly qty: number;
   readonly intent?: OrderIntent;
@@ -59,7 +60,7 @@ interface MutableRecord {
   clientOrderId: string;
   executorSessionId?: string;
   accountId?: string;
-  instrumentId?: string;
+  instrument?: OrderInstrumentRef;
   side?: 'buy' | 'sell';
   qty: number;
   intent?: OrderIntent;
@@ -85,6 +86,18 @@ function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+
+/** 读结构化标的；缺 venue/ticker 或形状不对时 undefined。 */
+export function instrumentOfRaw(value: unknown): OrderInstrumentRef | undefined {
+  const row = objectOf(value);
+  const venue = textOf(row?.['venue']);
+  const ticker = textOf(row?.['ticker']);
+  const market = textOf(row?.['market']);
+  return venue === undefined || ticker === undefined
+    ? undefined
+    : { venue, ticker, ...(market === undefined ? {} : { market }) };
+}
+
 function numberOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
@@ -95,12 +108,12 @@ export function orderFillOf(raw: unknown): OrderFill | undefined {
   if (fill === undefined) return undefined;
   const clientOrderId = textOf(fill['clientOrderId']);
   const accountId = textOf(fill['accountId']);
-  const instrumentId = textOf(fill['instrumentId']);
+  const instrument = instrumentOfRaw(fill['instrument']);
   const side = fill['side'];
   const qty = numberOf(fill['qty']);
   const price = numberOf(fill['price']);
   const at = numberOf(fill['at']);
-  if (clientOrderId === undefined || accountId === undefined || instrumentId === undefined) return undefined;
+  if (clientOrderId === undefined || accountId === undefined || instrument === undefined) return undefined;
   if (side !== 'buy' && side !== 'sell') return undefined;
   if (qty === undefined || qty <= 0 || price === undefined || price <= 0 || at === undefined) return undefined;
   const notional = numberOf(fill['notional']) ?? qty * price;
@@ -110,7 +123,7 @@ export function orderFillOf(raw: unknown): OrderFill | undefined {
     ...(textOf(fill['fillId']) === undefined ? {} : { fillId: textOf(fill['fillId']) as string }),
     ...(textOf(fill['venueOrderId']) === undefined ? {} : { venueOrderId: textOf(fill['venueOrderId']) as string }),
     accountId,
-    instrumentId,
+    instrument,
     side,
     qty,
     price,
@@ -146,7 +159,7 @@ export function restingOrderOf(raw: unknown): RestingOrder | undefined {
   if (order === undefined || order['resting'] !== true) return undefined;
   const clientOrderId = textOf(order['clientOrderId']);
   const accountId = textOf(order['accountId']);
-  const instrumentId = textOf(order['instrumentId']);
+  const instrument = instrumentOfRaw(order['instrument']);
   const side = order['side'];
   const qty = numberOf(order['qty']);
   const price = numberOf(order['price']);
@@ -154,7 +167,7 @@ export function restingOrderOf(raw: unknown): RestingOrder | undefined {
   const filledNotional = numberOf(order['filledNotional']);
   const feeNotional = numberOf(order['feeNotional']);
   const createdAt = numberOf(order['createdAt']);
-  if (clientOrderId === undefined || accountId === undefined || instrumentId === undefined) return undefined;
+  if (clientOrderId === undefined || accountId === undefined || instrument === undefined) return undefined;
   if (side !== 'buy' && side !== 'sell') return undefined;
   if (qty === undefined || qty <= 0 || createdAt === undefined) return undefined;
   const triggerPrice = numberOf(order['triggerPrice']);
@@ -169,7 +182,7 @@ export function restingOrderOf(raw: unknown): RestingOrder | undefined {
     resting: true,
     clientOrderId,
     accountId,
-    instrumentId,
+    instrument,
     side,
     type,
     ...(entryType === undefined ? {} : { entryType }),
@@ -236,7 +249,7 @@ export function reduceOrderState(records: readonly Record<string, unknown>[]): M
         current.intent = intent as unknown as OrderIntent;
         current.executorSessionId = textOf(intent['executorSessionId']) ?? current.executorSessionId;
         current.accountId = textOf(intent['accountId']) ?? current.accountId;
-        current.instrumentId = textOf(intent['instrumentId']) ?? current.instrumentId;
+        current.instrument = instrumentOfRaw(intent['instrument']) ?? current.instrument;
         current.side = intent['side'] === 'buy' || intent['side'] === 'sell' ? intent['side'] : current.side;
         current.qty = numberOf(intent['qty']) ?? current.qty;
       }
@@ -257,7 +270,7 @@ export function reduceOrderState(records: readonly Record<string, unknown>[]): M
         current.feeNotional += fill.feeNotional ?? 0;
         current.venueOrderId = fill.venueOrderId ?? current.venueOrderId;
         current.accountId = current.accountId ?? fill.accountId;
-        current.instrumentId = current.instrumentId ?? fill.instrumentId;
+        current.instrument = current.instrument ?? fill.instrument;
         current.side = current.side ?? fill.side;
         current.qty = current.qty === 0 ? fill.qty : current.qty;
         current.status = current.qty > 0 && current.filledQty >= current.qty ? 'filled' : 'partial';
@@ -287,14 +300,14 @@ export function reduceOrderState(records: readonly Record<string, unknown>[]): M
  */
 export function aggregateFill(record: OrderRecord): OrderFill | undefined {
   if (record.filledQty <= 0 || record.filledNotional <= 0 || record.accountId === undefined
-    || record.instrumentId === undefined || record.side === undefined) return undefined;
+    || record.instrument === undefined || record.side === undefined) return undefined;
   const last = record.fills[record.fills.length - 1];
   if (last === undefined) return undefined;
   return {
     clientOrderId: record.clientOrderId,
     ...(record.venueOrderId === undefined ? {} : { venueOrderId: record.venueOrderId }),
     accountId: record.accountId,
-    instrumentId: record.instrumentId,
+    instrument: record.instrument,
     side: record.side,
     qty: record.filledQty,
     price: record.filledNotional / record.filledQty,

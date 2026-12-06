@@ -10,7 +10,7 @@
 import { createTradingRuntime as createRealTradingRuntime, type TradingRuntime, type TradingRuntimeOptions } from '../../../src/host/trading/runtime.ts';
 import { createExecutorRegistry, type ExecutorRegistry, type TradingExecutor } from '../../../src/host/trading/executors.ts';
 import { createPaperExecutor } from './paper-ledger.ts';
-import { orderPrice, type OrderIntent, type TradingAccount } from '../../../src/shared/trading/index.ts';
+import { orderPrice, type OrderInstrumentRef, type OrderIntent, type TradingAccount } from '../../../src/shared/trading/index.ts';
 
 interface PaperMarketLike {
   readonly venue: string;
@@ -30,13 +30,23 @@ interface PaperHistoryBarLike {
 /** 测试运行时选项：比生产多出「描述纸面市场」与「撮合 bar」两项。 */
 type TestRuntimeOptions = TradingRuntimeOptions & {
   readonly paperMarkets?: () => readonly PaperMarketLike[];
-  readonly paperBar?: (venue: string, marketType: string, instrumentId: string) => Promise<PaperHistoryBarLike | undefined>;
+  readonly paperBar?: (venue: string, marketType: string, ticker: string) => Promise<PaperHistoryBarLike | undefined>;
 };
 
 function paperIdOf(market: PaperMarketLike): string {
   return market.implementation === undefined
     ? `paper:${market.venue}:${market.marketType}`
     : `paper:${market.implementation}:${market.venue}:${market.marketType}`;
+}
+
+function instrumentOfRaw(value: unknown): OrderInstrumentRef | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const row = value as Record<string, unknown>;
+  const venue = row['venue'];
+  const ticker = row['ticker'];
+  const market = row['market'];
+  if (typeof venue !== 'string' || venue.trim() === '' || typeof ticker !== 'string' || ticker.trim() === '') return undefined;
+  return { venue, ticker, ...(typeof market === 'string' && market !== '' ? { market } : {}) };
 }
 
 /**
@@ -56,7 +66,7 @@ function testPaperExecutor(
   const stateOf = (executorSessionId: string, initial = 0) => {
     const cash = book.cash(executorSessionId, initial);
     const positions = book.positions(executorSessionId).map((position) => ({
-      instrumentId: position.instrumentId,
+      instrument: position.instrument,
       qty: position.qty,
       avgPrice: position.avgPrice,
       markPrice: position.avgPrice,
@@ -77,7 +87,7 @@ function testPaperExecutor(
     async place(intent) {
       const bar = options.paperBar === undefined
         ? undefined
-        : await options.paperBar(market.venue, market.marketType, intent.instrumentId);
+        : await options.paperBar(market.venue, market.marketType, intent.instrument.ticker);
       if (options.paperBar !== undefined && bar === undefined) throw new Error('history-not-installed');
       let price: number;
       if (bar === undefined) {
@@ -109,11 +119,12 @@ function testPaperExecutor(
         ? value.positions.flatMap((position) => {
           if (typeof position !== 'object' || position === null) throw new Error('paper state invalid');
           const row = position as Record<string, unknown>;
-          if (typeof row['instrumentId'] !== 'string' || typeof row['qty'] !== 'number'
+          const instrument = instrumentOfRaw(row['instrument']);
+          if (instrument === undefined || typeof row['qty'] !== 'number'
             || !Number.isFinite(row['qty']) || typeof row['avgPrice'] !== 'number') {
             throw new Error('paper state invalid');
           }
-          return [{ instrumentId: row['instrumentId'], qty: row['qty'], avgPrice: row['avgPrice'] }];
+          return [{ instrument, qty: row['qty'], avgPrice: row['avgPrice'] }];
         })
         : [];
       book.restore(executorSessionId, { cash: value.cash, positions });

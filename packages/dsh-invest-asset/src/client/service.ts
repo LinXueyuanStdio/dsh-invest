@@ -12,14 +12,15 @@ export type InvestAssetScope =
   | { readonly kind: 'account'; readonly accountId: string }
   | { readonly kind: 'strategy'; readonly strategyId: string };
 
-/** 一行持仓（字段与核心组合视图 `PortfolioView` 同形）。 */
+/** 一行持仓（字段与资产页持有的组合行同形，标的身份已折成字符串）。 */
 export interface InvestAssetPosition {
+  /** 规范/对齐键：`venue[:market]:ticker`（由结构化标的生成，不再从串反解）。 */
   readonly instrumentId: string;
   /** 场所 id。 */
   readonly venue?: string;
-  /** 源侧 ticker（核心投影时给出；消费方不必再拆 instrumentId）。 */
+  /** 源侧 ticker（消费方不必再拆 instrumentId）。 */
   readonly ticker?: string;
-  /** 规范市场键（`instrumentId` 带市场段时由核心给出）。 */
+  /** 规范市场键（结构化标的自带时由资产页透传）。 */
   readonly market?: string;
   /** 有符号：负数是空头。 */
   readonly qty: number;

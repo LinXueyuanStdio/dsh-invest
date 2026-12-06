@@ -105,7 +105,7 @@ export interface InstrumentDetailCreateOptions {
   readonly chrome?: Partial<InstrumentDetailChrome>;
   readonly onBack?: () => void;
   readonly onSearch?: () => void;
-  readonly onSelect?: (target: InstrumentDetailTarget) => void;
+  readonly onSelect?: (target: DetailTarget) => void;
   /** 用户在这个实例里交互时通知宿主（face 用来维护聚焦实例）。 */
   readonly onFocus?: () => void;
   /** 涨跌色；Vela 在 canvas 里读不到 CSS 变量，所以传具体色值。 */

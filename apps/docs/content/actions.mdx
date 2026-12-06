@@ -55,6 +55,7 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `download.list` | host | headless | pure | 列出下载 Intent 与轻量状态（按创建时间倒序，游标分页；不展开序列覆盖） |
 | `download.markets` | host | headless | pure | 列出可下载的市场、能力、标的数与健康 |
 | `download.pause` | host | display | mutable | pause 一条下载 Intent |
+| `download.progress` | host | headless | pure | 单条下载的进度估算（按序列水位，不解析覆盖段） |
 | `download.reindex` | host | display | mutable | 补覆盖索引（有界批次） |
 | `download.resume` | host | display | mutable | resume 一条下载 Intent |
 | `download.retry` | host | display | mutable | retry 一条下载 Intent |
@@ -75,6 +76,7 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `executor.submit` | host | display | mutable | 提交一个执行会话 action |
 | `executor.unlink` | host | display | mutable | 解除执行会话的 agent link |
 | `finnhub.download_filing` | host | headless | pure | 下载 Finnhub 全球公告原文到工作区 |
+| `live.detach` | host | headless | mutable | 释放实盘执行会话的写锁（让另一个 DSH 实例接管） |
 | `network.egress_ip` | host | headless | pure | 探测宿主出口 IP（填交易所白名单用） |
 | `portfolio.list` | host | display | pure | 列出组合切片（账户 + 策略） |
 | `portfolio.status` | host | display | pure | 读一个组合切片 |

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createHostApproval } from '../../../src/host/trading/approval.ts';
 import { resetApprovalLocaleForTests, setApprovalLocale } from '../../../src/host/trading/approval-locale.ts';
 
-const request = { kind: 'order' as const, executorSessionId: 'r1', executorSessionName: 'Executor Session 1', accountLabel: 'Paper', riskRuleId: 'human-approval', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 };
+const request = { kind: 'order' as const, executorSessionId: 'r1', executorSessionName: 'Executor Session 1', accountLabel: 'Paper', riskRuleId: 'human-approval', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 1, limitPrice: 2 };
 const APPROVE = '批准本次';
 const REJECT = '拒绝';
 
@@ -24,7 +24,7 @@ describe('host approval bridge', () => {
   it('describes a market request without a limit price', async () => {
     const calls: Array<Record<string, unknown>> = [];
     const bridge = createHostApproval({ async request(req: Record<string, unknown>) { calls.push(req); return 'allowed-once'; } }, { get: () => ({}) });
-    await expect(bridge({ kind: 'order' as const, executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, type: 'market', referencePrice: 60000 }, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    await expect(bridge({ kind: 'order' as const, executorSessionId: 'r1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 1, type: 'market', referencePrice: 60000 }, { sessionId: 's1' })).resolves.toBe('allowed-once');
     expect(String(calls[0]?.['reason'])).toContain('market ~60000');
   });
 
@@ -62,13 +62,13 @@ describe('host approval bridge', () => {
     const question = (calls[0]?.['questions'] as Array<Record<string, unknown>>)[0]!;
     const detail = String(question['detail']);
     expect(detail).toContain('BTC/USDT');
-    expect(detail).toContain('**买入 · BTC/USDT**');
+    expect(detail).toContain('**买入 · binance:BTC/USDT**');
     expect(detail).toContain('**数量** 1');
     expect(detail).toContain('$2.00');
     expect(detail).toContain('Executor Session 1');
     expect(detail).toContain('Paper');
     // 明细是给人读的字段列表,不是内部 id 日志;批准范围写在块引用里。
-    expect(detail).toContain('**买入 · BTC/USDT**');
+    expect(detail).toContain('**买入 · binance:BTC/USDT**');
     expect(detail).toContain('**数量** 1');
     expect(detail).toContain('**执行会话**');
     expect(detail).toContain('只对这一次操作生效');

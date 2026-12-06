@@ -29,7 +29,6 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { unifiedSymbolOf } from '../shared/symbols.ts';
 import type { CcxtPaperPublic } from './paper-public.ts';
 
 /** 公开 taker 费率（基点）的快照；长尾缺省 10 bps。 */
@@ -71,6 +70,9 @@ interface PerpPosition {
   leverage: number;
 }
 
+/** checkpoint 与快照里的结构化标的；交易面对它的唯一身份来源。 */
+type InstrumentRef = OrderIntent['instrument'];
+
 interface ExecutorSessionBook {
   cash: number;
   realizedPnl: number;
@@ -90,7 +92,7 @@ interface ExecutorSessionBook {
 
 interface StateBlob {
   cash: number;
-  positions: readonly { instrumentId: string; qty: number; avgPrice: number; leverage?: number; markPrice: number; notional: number }[];
+  positions: readonly { instrument: InstrumentRef; qty: number; avgPrice: number; leverage?: number; markPrice: number; notional: number }[];
   equity: number;
   realizedPnl: number;
   fees: number;
@@ -149,13 +151,20 @@ function parseState(raw: unknown, derivative: boolean): ExecutorSessionBook | un
   for (const row of value['positions']) {
     if (typeof row !== 'object' || row === null) continue;
     const position = row as Record<string, unknown>;
-    const instrumentId = position['instrumentId'];
+    // 旧记录只有 instrumentId：没有结构化身份就丢弃，不再回退拆字符串。
+    const rawInstrument = position['instrument'];
+    if (typeof rawInstrument !== 'object' || rawInstrument === null) continue;
+    const instrumentRow = rawInstrument as Record<string, unknown>;
+    const venue = instrumentRow['venue'];
+    const ticker = instrumentRow['ticker'];
+    const market = instrumentRow['market'];
+    if (typeof venue !== 'string' || typeof ticker !== 'string' || venue === '' || ticker === '') continue;
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];
-    if (typeof instrumentId !== 'string' || !finite(qty) || qty === 0 || !finite(avgPrice)) return undefined;
-    if (derivative) perp[instrumentId] = { qty, avgPrice, leverage: finite(position['leverage']) ? position['leverage'] : 1 };
-    else spot[instrumentId] = { qty, avgPrice };
-    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[instrumentId] = position['markPrice'];
+    if (!finite(qty) || qty === 0 || !finite(avgPrice)) return undefined;
+    if (derivative) perp[ticker] = { qty, avgPrice, leverage: finite(position['leverage']) ? position['leverage'] : 1 };
+    else spot[ticker] = { qty, avgPrice };
+    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[ticker] = position['markPrice'];
   }
   return {
     cash,
@@ -200,6 +209,11 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   const MAX_LEVERAGE = 125;
   const feeBpsBySymbol = new Map<string, number>();
   const maxLeverageBySymbol = new Map<string, number>();
+
+  /** 账本按 unified symbol 存仓位；结构化身份由执行器的 venue + 市场键还原。 */
+  function instrumentOfSymbol(symbol: string): InstrumentRef {
+    return { venue: options.venue, ticker: symbol, market: options.market };
+  }
 
   /** 线上最后一口价；拿不到时 undefined（调用方决定能不能用参考价兜底）。 */
   async function barPriceOf(symbol: string): Promise<number | undefined> {
@@ -390,7 +404,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       clientOrderId: intent.clientOrderId,
       fillId: `${intent.clientOrderId}:${book.seq}`,
       accountId: intent.accountId,
-      instrumentId: intent.instrumentId,
+      instrument: intent.instrument,
       side: intent.side,
       qty: intent.qty,
       price,
@@ -489,7 +503,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       clientOrderId: intent.clientOrderId,
       fillId: `${intent.clientOrderId}:${book.seq}`,
       accountId: intent.accountId,
-      instrumentId: intent.instrumentId,
+      instrument: intent.instrument,
       side: intent.side,
       qty: intent.qty,
       price,
@@ -513,7 +527,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
           ? inversePnl(position.qty, position.avgPrice, mark, size)
           : (mark - position.avgPrice) * position.qty;
         positions.push({
-          instrumentId: symbol,
+          instrument: instrumentOfSymbol(symbol),
           qty: position.qty,
           avgPrice: position.avgPrice,
           markPrice: mark,
@@ -527,7 +541,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         book.marks[symbol] = mark;
         unrealized += (mark - position.avgPrice) * position.qty;
         positions.push({
-          instrumentId: symbol,
+          instrument: instrumentOfSymbol(symbol),
           qty: position.qty,
           avgPrice: position.avgPrice,
           markPrice: mark,
@@ -627,7 +641,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       let unrealized = 0;
-      const positions: { instrumentId: string; qty: number; avgPrice: number; leverage?: number; markPrice: number; notional: number }[] = [];
+      const positions: { instrument: InstrumentRef; qty: number; avgPrice: number; leverage?: number; markPrice: number; notional: number }[] = [];
       if (derivative) {
         for (const [symbol, position] of Object.entries(book.perp)) {
           const markPrice = book.marks[symbol] ?? position.avgPrice;
@@ -636,7 +650,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
             ? inversePnl(position.qty, position.avgPrice, markPrice, size)
             : (markPrice - position.avgPrice) * position.qty;
           positions.push({
-            instrumentId: symbol,
+            instrument: instrumentOfSymbol(symbol),
             qty: position.qty,
             avgPrice: position.avgPrice,
             leverage: position.leverage,
@@ -648,7 +662,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         for (const [symbol, position] of Object.entries(book.spot)) {
           const markPrice = book.marks[symbol] ?? position.avgPrice;
           unrealized += (markPrice - position.avgPrice) * position.qty;
-          positions.push({ instrumentId: symbol, qty: position.qty, avgPrice: position.avgPrice, markPrice, notional: Math.abs(position.qty) * markPrice });
+          positions.push({ instrument: instrumentOfSymbol(symbol), qty: position.qty, avgPrice: position.avgPrice, markPrice, notional: Math.abs(position.qty) * markPrice });
         }
       }
       return {

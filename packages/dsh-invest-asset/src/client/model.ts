@@ -7,7 +7,8 @@
  * @module dsh-invest-asset/client/model
  */
 
-import type { AssetInstrumentTarget, AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteRowInput } from './types.ts';
+import type { AssetInstrumentRef, AssetInstrumentTarget, AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteRowInput } from './types.ts';
+import { instrumentIdOf, instrumentLabelOf } from './format.ts';
 
 /** 切片维度。 */
 export type AssetSlice = 'account' | 'strategy';
@@ -100,11 +101,13 @@ export function positionRowsOf(view: AssetPortfolio): readonly AssetPositionRow[
   return [...view.positions]
     .sort((left, right) => {
       const byNotional = Math.abs(right.notional) - Math.abs(left.notional);
-      return byNotional !== 0 ? byNotional : (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0);
+      return byNotional !== 0
+        ? byNotional
+        : instrumentLabelOf(left.instrument).localeCompare(instrumentLabelOf(right.instrument));
     })
     .map((position) => {
       const basis = Math.abs(position.avgPrice * position.qty);
-      const ticker = position.ticker?.trim() ?? '';
+      const ticker = position.instrument.ticker.trim();
       return {
         ...position,
         side: position.qty > 0 ? 'long' : position.qty < 0 ? 'short' : 'flat',
@@ -113,10 +116,9 @@ export function positionRowsOf(view: AssetPortfolio): readonly AssetPositionRow[
           ? {}
           : {
             target: {
-              instrumentId: position.instrumentId,
+              venue: position.instrument.venue,
               ticker,
-              ...(position.venue === undefined ? {} : { venue: position.venue }),
-              ...(position.market === undefined ? {} : { market: position.market }),
+              ...(position.instrument.market === undefined ? {} : { market: position.instrument.market }),
             },
           }),
       } satisfies AssetPositionRow;
@@ -169,7 +171,7 @@ export function visibleRowsOf(
     const byNotional = Math.abs(right.notional) - Math.abs(left.notional);
     return byNotional !== 0
       ? byNotional
-      : (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0);
+      : instrumentLabelOf(left.instrument).localeCompare(instrumentLabelOf(right.instrument));
   });
 }
 
@@ -183,7 +185,9 @@ export function reconciliationIssuesOf(view: AssetPortfolio): readonly AssetReco
     .filter((row) => Math.abs(row.diffQty) > 1e-9)
     .sort((left, right) => {
       const byDiff = Math.abs(right.diffQty) - Math.abs(left.diffQty);
-      return byDiff !== 0 ? byDiff : (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0);
+      return byDiff !== 0
+        ? byDiff
+        : instrumentLabelOf(left.instrument).localeCompare(instrumentLabelOf(right.instrument));
     });
 }
 
@@ -221,8 +225,13 @@ export function compositionOf(views: readonly AssetPortfolio[]): AssetCompositio
 
 /** 集中度:一个标的占分母的份额。 */
 export interface AssetConcentration {
-  readonly instrumentId: string;
+  readonly instrument: AssetInstrumentRef;
   readonly share: number;
+}
+
+/** 同一标的的分组键：场所、市场与源侧 ticker 一起区分。 */
+function instrumentGroupKey(instrument: AssetInstrumentRef): string {
+  return `${instrument.venue.toLowerCase()}\u0000${(instrument.market ?? '').toLowerCase()}\u0000${instrument.ticker}`;
 }
 
 /**
@@ -239,22 +248,25 @@ export function concentrationOf(
   denominator: number | undefined,
 ): AssetConcentration | undefined {
   if (denominator === undefined || !(denominator > 0)) return undefined;
-  const byInstrument = new Map<string, number>();
+  const byInstrument = new Map<string, { readonly instrument: AssetInstrumentRef; notional: number }>();
   for (const view of views) {
     for (const position of view.positions) {
-      byInstrument.set(
-        position.instrumentId,
-        (byInstrument.get(position.instrumentId) ?? 0) + position.notional,
-      );
+      const key = instrumentGroupKey(position.instrument);
+      const current = byInstrument.get(key);
+      if (current === undefined) {
+        byInstrument.set(key, { instrument: position.instrument, notional: position.notional });
+      } else {
+        current.notional += position.notional;
+      }
     }
   }
-  let best: { readonly instrumentId: string; readonly absolute: number } | undefined;
-  for (const [instrumentId, notional] of byInstrument) {
-    const absolute = Math.abs(notional);
-    if (best === undefined || absolute > best.absolute) best = { instrumentId, absolute };
+  let best: { readonly instrument: AssetInstrumentRef; readonly absolute: number } | undefined;
+  for (const entry of byInstrument.values()) {
+    const absolute = Math.abs(entry.notional);
+    if (best === undefined || absolute > best.absolute) best = { instrument: entry.instrument, absolute };
   }
   if (best === undefined || best.absolute === 0) return undefined;
-  return { instrumentId: best.instrumentId, share: best.absolute / denominator };
+  return { instrument: best.instrument, share: best.absolute / denominator };
 }
 
 /**
@@ -295,58 +307,35 @@ export function reconciliationRowsOf(views: readonly AssetPortfolio[]): readonly
   return rows.sort((left, right) => {
     const byDiff = Math.abs(right.diffQty) - Math.abs(left.diffQty);
     if (byDiff !== 0) return byDiff;
-    return left.portfolioLabel < right.portfolioLabel
-      ? -1
-      : left.portfolioLabel > right.portfolioLabel
-        ? 1
-        : left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0;
+    const byPortfolio = left.portfolioLabel.localeCompare(right.portfolioLabel);
+    return byPortfolio !== 0
+      ? byPortfolio
+      : instrumentLabelOf(left.instrument).localeCompare(instrumentLabelOf(right.instrument));
   });
-}
-
-/**
- * 报价行的身份：场所 + 交易面标的。
- *
- * 组合视图的 `instrumentId` **可能已经带场所**（核心的 `qualifyInstrument` 会给
- * 不带冒号的 id 补上），这时不能再拼一次，否则键会变成
- * `binance:binance:BTC/USDT`，报价永远对不上。
- * @param venue - 场所 id。
- * @param instrumentId - 交易面标的。
- * @returns 报价键。
- */
-export function quoteRowId(venue: string, instrumentId: string): string {
-  return instrumentId.toLowerCase().startsWith(`${venue.toLowerCase()}:`)
-    ? instrumentId
-    : `${venue}:${instrumentId}`;
 }
 
 /**
  * 组合里所有持仓标的的报价行。
  *
- * 键见 {@link quoteRowId}：核心已经补过场所的 id 原样用，只有裸 id 才拼前缀。
- * 源侧 ticker 取「键去掉场所前缀」，provider 直接用它；`market` 只在账户执行器
- * 声明了市场键时给。
+ * `id` 见 {@link instrumentIdOf}；`venue`、`ticker`、`market` 都直接来自结构化标的，
+ * 宿主不必再从 id 拆一次。报价推送按同一个 `id` 命中。
  * @param views - 当前全部组合切片。
  * @returns 去重后的报价行。
  */
 export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteRowInput[] {
   const rows = new Map<string, QuoteRowInput>();
   for (const view of views) {
-    const market = view.executor?.marketType;
+    const fallbackMarket = view.executor?.marketType;
     for (const position of view.positions) {
-      const venue = position.venue?.trim() ?? '';
-      if (venue === '' || position.qty === 0) continue;
-      const id = quoteRowId(venue, position.instrumentId);
+      const { venue, ticker } = position.instrument;
+      if (venue.trim() === '' || position.qty === 0) continue;
+      const market = position.instrument.market ?? fallbackMarket;
+      const id = instrumentIdOf(position.instrument, fallbackMarket);
       if (rows.has(id)) continue;
-      /*
-       * `ticker` 是组合帧自带的源侧写法；和 `id` 一起发，宿主就不必再从 `id`
-       * 拆一次（`BTC/USDT:USDT` 的结算段才不会丢）。
-       */
       rows.set(id, {
         id,
         venue,
-        ...(position.ticker === undefined || position.ticker.trim() === ''
-          ? {}
-          : { ticker: position.ticker.trim() }),
+        ticker,
         ...(market === undefined ? {} : { market }),
       });
     }
@@ -354,7 +343,7 @@ export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteRow
   return [...rows.values()];
 }
 
-/** 一条报价推送的标记价：键是 {@link quoteRowId}。 */
+/** 一条报价推送的标记价：键是 {@link instrumentIdOf}。 */
 export type AssetMarks = ReadonlyMap<string, number>;
 
 /** 把一个持仓按新的标记价重估。 */
@@ -381,7 +370,7 @@ function remarkPosition(position: AssetPosition, markPrice: number): AssetPositi
  * **不改 `asOf`**：那是核心给的「重算时刻」，报价只是观测，混进同一个字段会让
  * 账页写出一句假的「计算于」。报价时刻由调用方自己拿着（页头的「更新于」）。
  * @param views - 宿主给的组合切片。
- * @param marks - 标记价（键见 {@link quoteRowId}）。
+ * @param marks - 标记价（键见 {@link quoteRowsOf} 的 `id`）。
  * @returns 合过价的切片；没有命中任何标记价时原样返回。
  */
 export function viewsWithMarks(
@@ -392,10 +381,9 @@ export function viewsWithMarks(
   let any = false;
   const next = views.map((view) => {
     let changed = false;
+    const fallbackMarket = view.executor?.marketType;
     const positions = view.positions.map((position) => {
-      const venue = position.venue?.trim() ?? '';
-      if (venue === '') return position;
-      const mark = marks.get(quoteRowId(venue, position.instrumentId));
+      const mark = marks.get(instrumentIdOf(position.instrument, fallbackMarket));
       if (mark === undefined) return position;
       const remarked = remarkPosition(position, mark);
       if (remarked === undefined) return position;

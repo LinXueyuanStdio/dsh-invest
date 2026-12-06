@@ -44,7 +44,7 @@ import {
   type SymbolFilters,
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
-import { binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
+import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -80,8 +80,8 @@ export function binanceCoinmCredentialPrefix(account: TradingAccount): string {
 export { binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
 
 /** 从一个标的拆出基础币/计价币/结算币,给手续费折算用。 */
-function coinmAssetsOf(instrumentId: string): { base: string; quote: string; settle: string } {
-  const canonical = binanceCoinmInstrument(binanceCoinmSymbol(instrumentId));
+function coinmAssetsOf(ticker: string): { base: string; quote: string; settle: string } {
+  const canonical = binanceCoinmInstrument(binanceCoinmSymbol(ticker));
   const [pair = '', rawSettle = ''] = canonical.split(':');
   const [base = '', quote = ''] = pair.split('/');
   const settle = rawSettle.split('-')[0] ?? base;
@@ -324,7 +324,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intentTickerOf(intent),
+          instrument: intent.instrument,
           side: intent.side,
           type: 'limit',
           qty: intent.qty,
@@ -340,7 +340,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
-        instrumentId: intentTickerOf(intent),
+        instrument: intent.instrument,
         side: intent.side,
         qty,
         price: fillPrice,
@@ -445,7 +445,11 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         const marginType = risk?.['marginType'] ?? position['marginType'];
         const filters = await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo').catch(() => undefined as SymbolFilters | undefined);
         positions.push({
-          instrumentId: binanceCoinmInstrument(symbol),
+          instrument: {
+            venue: 'binance',
+            ticker: binanceCoinmInstrument(symbol),
+            market: INVERSE_MARKET,
+          },
           qty,
           avgPrice,
           markPrice,

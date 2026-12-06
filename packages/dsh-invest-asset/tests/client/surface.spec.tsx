@@ -279,7 +279,7 @@ describe('挂载时的缓存', () => {
 });
 
 describe('持仓账目', () => {
-  it('点持仓标的把 instrumentId 交给核心详情入口', async () => {
+  it('点持仓标的把结构化目标交给核心详情入口', async () => {
     const onOpenInstrument = vi.fn();
     mounted = mount(createElement(AssetSurface, {
       localeSource: createLocaleSource(),
@@ -293,7 +293,7 @@ describe('持仓账目', () => {
     const button = mounted.query('.dsh-invest-asset-symbol-button') as HTMLElement | null;
     expect(button).not.toBeNull();
     await flush(() => { button?.click(); });
-    expect(onOpenInstrument).toHaveBeenCalledWith({ instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT' });
+    expect(onOpenInstrument).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTC/USDT' });
   });
 
   it('四列 + 副行保住数量、均价与现价,权重带百分数与条', async () => {
@@ -563,7 +563,7 @@ describe('现价订阅', () => {
       mode: 'live',
       marketType: 'linear-usdt',
     },
-    positions: ACCOUNT_WIRE.positions.map((position) => ({ ...position, venue: 'binance' })),
+    positions: ACCOUNT_WIRE.positions,
   };
 
   /** 一条可控的报价订阅。 */
@@ -590,8 +590,8 @@ describe('现价订阅', () => {
         handlers = next;
         queueMicrotask(() => {
           next.onQuotes([
-            quote('binance:BTC/USDT', 70_000),
-            quote('binance:ETH/USDT', 3_000),
+            quote('binance:linear-usdt:BTC/USDT', 70_000),
+            quote('binance:linear-usdt:ETH/USDT', 3_000),
           ]);
         });
         return () => { stops += 1; };
@@ -622,15 +622,15 @@ describe('现价订阅', () => {
 
     // 行按场所 + 交易面标的给出，报价的 id 与它一一对应。
     expect(quotes.rows).toEqual([
-      { id: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
-      { id: 'binance:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
+      { id: 'binance:linear-usdt:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+      { id: 'binance:linear-usdt:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
     ]);
     expect(mounted.text()).toContain('$10,800.00');
     expect(mounted.text()).toContain('Mark 70,000.00');
     expect(mounted.text()).toContain('+$1,000.00');
 
     // 下一帧只改 BTC：权益随未实现盈亏平移。
-    await flush(() => { quotes.emit({ 'binance:BTC/USDT': 72_000, 'binance:ETH/USDT': 3_000 }); });
+    await flush(() => { quotes.emit({ 'binance:linear-usdt:BTC/USDT': 72_000, 'binance:linear-usdt:ETH/USDT': 3_000 }); });
     expect(mounted.text()).toContain('$11,000.00');
     expect(mounted.text()).toContain('Mark 72,000.00');
     expect(mounted.text()).toContain('+$1,200.00');
@@ -861,9 +861,9 @@ describe('排序与筛选', () => {
     portfolios: [{
       ...ACCOUNT_WIRE,
       positions: [
-        { instrumentId: 'AAA', qty: 1, avgPrice: 3_000, markPrice: 3_000, notional: 3_000, unrealizedPnl: -100, weight: 0.3 },
-        { instrumentId: 'BBB', qty: -1, avgPrice: 2_000, markPrice: 2_000, notional: -2_000, unrealizedPnl: 900, weight: -0.2 },
-        { instrumentId: 'CCC', qty: 1, avgPrice: 1_000, markPrice: 1_000, notional: 1_000, unrealizedPnl: 50, weight: 0.1 },
+        { instrument: { venue: 'test', ticker: 'AAA' }, qty: 1, avgPrice: 3_000, markPrice: 3_000, notional: 3_000, unrealizedPnl: -100, weight: 0.3 },
+        { instrument: { venue: 'test', ticker: 'BBB' }, qty: -1, avgPrice: 2_000, markPrice: 2_000, notional: -2_000, unrealizedPnl: 900, weight: -0.2 },
+        { instrument: { venue: 'test', ticker: 'CCC' }, qty: 1, avgPrice: 1_000, markPrice: 1_000, notional: 1_000, unrealizedPnl: 50, weight: 0.1 },
       ],
       exposure: { net: 2_000, gross: 6_000 },
       reconciliation: [],

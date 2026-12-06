@@ -41,8 +41,8 @@ describe('createInvestAssetService', () => {
           scope: { kind: 'account', accountId: 'paper-main' },
           asOf: 1_760_000_000_000,
           positions: [
-            { instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.619047619 },
-            { instrumentId: 'ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.266666667 },
+            { instrumentId: 'binance:BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.619047619 },
+            { instrumentId: 'binance:ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.266666667 },
           ],
         },
         {
@@ -51,7 +51,7 @@ describe('createInvestAssetService', () => {
           scope: { kind: 'strategy', strategyId: 'btc-momentum' },
           asOf: 1_760_000_000_000,
           positions: [
-            { instrumentId: 'SOL/USDT', qty: 10, avgPrice: 100, markPrice: 110, notional: 1_100, unrealizedPnl: 100, weight: 1 },
+            { instrumentId: 'binance:SOL/USDT', venue: 'binance', ticker: 'SOL/USDT', qty: 10, avgPrice: 100, markPrice: 110, notional: 1_100, unrealizedPnl: 100, weight: 1 },
           ],
         },
       ],
@@ -82,7 +82,7 @@ describe('createInvestAssetService', () => {
         label: 'Paper · Main',
         scope: { kind: 'account', accountId: 'paper-main' },
         asOf: 1,
-        positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 1, markPrice: 1, notional: 1, unrealizedPnl: 0, weight: 1 }],
+        positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avgPrice: 1, markPrice: 1, notional: 1, unrealizedPnl: 0, weight: 1 }],
       }],
       remove: ['acct:old'],
       failures: [],

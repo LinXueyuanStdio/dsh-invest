@@ -54,7 +54,7 @@ describe('逐标的杠杆', () => {
 
   it('订单意图可以自带杠杆，越界被拒', () => {
     const base = {
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000,
     };
     expect(parseOrderIntent({ ...base, leverage: 20 })).toMatchObject({ ok: true, value: { leverage: 20 } });

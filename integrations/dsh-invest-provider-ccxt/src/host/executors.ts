@@ -258,7 +258,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const common = {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
-        instrumentId: intent.instrumentId,
+        instrument: intent.instrument,
         side: intent.side,
       } as const;
 
@@ -386,7 +386,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
             const symbol = stringOf(position, 'symbol') ?? '';
             if (symbol === '') continue;
             positions.push({
-              instrumentId: symbol,
+              instrument: { venue: venueIdOfExchange(info.id), ticker: symbol, market },
               qty,
               avgPrice: numberOf(position, 'entryPrice') ?? markPrice,
               markPrice,
@@ -422,7 +422,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         }
         if (markPrice <= 0) continue;
         positions.push({
-          instrumentId: `${asset}/USDT`,
+          instrument: { venue: venueIdOfExchange(info.id), ticker: `${asset}/USDT`, market: 'spot' },
           qty,
           avgPrice: markPrice,
           markPrice,

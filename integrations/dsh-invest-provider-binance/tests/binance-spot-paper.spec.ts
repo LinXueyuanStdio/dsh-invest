@@ -58,7 +58,7 @@ function executor(options: { now?: () => number; data?: DataOptions } = {}) {
 
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
+    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
     side: 'buy', type: 'market', qty: 0.1, referencePrice: 60_000, basis: 'sig',
     ...overrides,
   } as OrderIntent;
@@ -135,9 +135,9 @@ describe('Binance 现货 paper 执行器', () => {
   it('标的属于另一个 venue → not-covered(不是裸 Error)', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
     await expectExecutionFailure(
-      ex.place(intent({ instrumentId: 'OTHER:BTCUSDT', instrument: { venue: 'other', ticker: 'BTCUSDT' } }), account()),
+      ex.place(intent({ instrument: { venue: 'other', ticker: 'BTCUSDT' } }), account()),
       'not-covered',
-      'history-venue-mismatch: OTHER:BTCUSDT 不属于 binance',
+      'history-venue-mismatch: other:BTCUSDT 不属于 binance',
     );
   });
 
@@ -169,7 +169,13 @@ describe('Binance 现货 paper 执行器', () => {
       resting: true, clientOrderId: 'c1', qty: 0.1, price: 59_000, filledQty: 0,
     });
     expect(await ex.openOrders(account())).toMatchObject([
-      { id: 'c1', clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.1, price: 59_000, filledQty: 0 },
+      {
+        id: 'c1', clientOrderId: 'c1',
+        instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+        // adapter 的挂单同步按 `instrumentRef` 取结构化身份。
+        instrumentRef: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+        side: 'buy', qty: 0.1, price: 59_000, filledQty: 0,
+      },
     ]);
     // 同一根 bar 不重复撮合。
     expect(await ex.orderStatus(account(), resting as never)).toMatchObject({ status: 'open', filledQty: 0 });
@@ -418,7 +424,10 @@ describe('Binance 现货 paper 执行器', () => {
     expect(state).toMatchObject({
       kind: 'spot',
       cash: 3_994,
-      positions: [{ instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 60_000 }],
+      positions: [{
+        instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+        qty: 0.1, avgPrice: 60_000,
+      }],
     });
     const next = executor({ data });
     expect(next.readState('r1')).toBeUndefined();
@@ -432,7 +441,36 @@ describe('Binance 现货 paper 执行器', () => {
     const ex = executor();
     expectSyncExecutionFailure(() => ex.restoreState('r1', { cash: 'bad' }), 'venue-error', 'binance-paper-state-corrupt');
     expectSyncExecutionFailure(
-      () => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT', qty: -1, avgPrice: 1 }] }),
+      () => ex.restoreState('r1', { cash: 1, positions: [{ instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }, qty: -1, avgPrice: 1 }] }),
+      'venue-error',
+      'binance-paper-state-corrupt',
+    );
+  });
+
+  it('旧 checkpoint 只有 instrumentId → 丢弃，不从串反解', () => {
+    const ex = executor();
+    expectSyncExecutionFailure(
+      () => ex.restoreState('r1', {
+        cash: 1,
+        positions: [{ symbol: 'BTCUSDT', instrumentId: 'BTC/USDT', qty: 1, avgPrice: 1 }],
+      }),
+      'venue-error',
+      'binance-paper-state-corrupt',
+    );
+    expectSyncExecutionFailure(
+      () => ex.restoreState('r1', {
+        cash: 1,
+        positions: [],
+        kind: 'spot',
+        orders: [{
+          clientOrderId: 'old', executorSessionId: 'r1', accountId: 'a1',
+          instrumentId: 'BTC/USDT', symbol: 'BTCUSDT',
+          side: 'buy', type: 'limit', entryType: 'limit', qty: 0.1, price: 59_000,
+          timeInForce: 'GTC', postOnly: false, reduceOnly: false, createdAt: 1,
+          status: 'open', barAt: 0, activated: true,
+          filledQty: 0, filledNotional: 0, feeNotional: 0,
+        }],
+      }),
       'venue-error',
       'binance-paper-state-corrupt',
     );

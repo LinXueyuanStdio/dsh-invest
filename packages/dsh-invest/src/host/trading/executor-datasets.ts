@@ -1,5 +1,6 @@
 /**
- * 执行会话的 core-owned dataset：`session-view` / `session-journal`。
+ * 执行会话的 core-owned dataset：`session-view` / `session-journal` /
+ * `session-execution-events` / `session-signals` / `executor-sessions`。
  *
  * `ExecutorSessionApi` 仍是上游；这里把它的两个异步迭代器包成 dataset，
  * 用 journal 投递语义保证 patch/事件不丢。旧 `exec-view`/`exec-journal` kind
@@ -24,6 +25,7 @@ import {
   SESSION_EXECUTION_EVENTS_DATASET_ID,
   SESSION_JOURNAL_DATASET_ID,
   SESSION_LIST_DATASET_ID,
+  SESSION_SIGNALS_DATASET_ID,
   SESSION_VIEW_DATASET_ID,
 } from '../../shared/invest/session.ts';
 import {
@@ -234,6 +236,26 @@ export function createExecutorDatasets(options: ExecutorDatasetOptions): readonl
     },
   };
   /*
+   * 信号通道：只装宿主主动推的东西（trigger/fired），没有上游也没有回放。agent
+   * 订阅它就是「这条会话的信号推给我」，投递走 `MuxSessionSubscriptions.publish`。
+   */
+  const signals: DatasetProvider = {
+    id: SESSION_SIGNALS_DATASET_ID,
+    plugin: 'dsh-invest',
+    title: { zh: '执行会话信号', en: 'Executor signals' },
+    description: {
+      zh: '宿主主动推给 agent 的信号（trigger/fired），只走投递、不回放',
+      en: 'Signals the host pushes to agents (trigger/fired); delivery only, no replay',
+    },
+    delivery: 'journal',
+    async read() {
+      throw Object.assign(new Error('session-signals 只支持订阅'), { code: 'not-implemented' });
+    },
+    subscribe() {
+      return { stop: () => {} };
+    },
+  };
+  /*
    * 列表：推送面替代页面的 5s 轮询。会话 append（created/started/stopped/标题…）
    * 会改行，所以每次 append 都 debounce 后重读一次；内容相同也照发，由 hub 的
    * 数据地板合并（≤5s 一帧），页面不必自己判断。
@@ -283,5 +305,5 @@ export function createExecutorDatasets(options: ExecutorDatasetOptions): readonl
       };
     },
   };
-  return [view, journal, executionEvents, sessions];
+  return [view, journal, executionEvents, signals, sessions];
 }

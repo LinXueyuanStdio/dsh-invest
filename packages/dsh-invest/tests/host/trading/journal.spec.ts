@@ -22,13 +22,14 @@ describe('ExecutorSessionJournal', () => {
     await expect(journal.append('transactions', {
       type: 'intent',
       intent: {
-        clientOrderId: 'c1', executorSessionId: 'session_1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c1', executorSessionId: 'session_1', accountId: 'a1',
+        instrument: { venue: 'binance', ticker: 'BTC/USDT' },
         side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: 'breakout', exitPlan: 'stop 95',
       },
     })).resolves.toBe(2);
     await expect(journal.append('transactions', {
       type: 'fill',
-      fill: { clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, price: 100, notional: 100, feeNotional: 0.1, at: 1000 },
+      fill: { clientOrderId: 'c1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 1, price: 100, notional: 100, feeNotional: 0.1, at: 1000 },
     })).resolves.toBe(2);
     const read = await journal.read('transactions');
     expect(read.records.map((record) => record.seq)).toEqual([1, 2]);

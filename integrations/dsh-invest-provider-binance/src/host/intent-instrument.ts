@@ -1,9 +1,10 @@
 /**
  * 订单意图里的标的身份。
  *
- * 两个读法：结构化 `intent.instrument`（venue/ticker/market 分开）优先，旧事件
- * 才回退到拆 `intent.instrumentId`。paper 与 live 适配器共用这一份 —— 币安的交易面
- * 写法（ccxt 的 `BTC/USD:BTC`、DAPI 的 `BTCUSD_PERP`）带冒号，各写一份切法迟早漂移。
+ * 只读结构化 `intent.instrument`（venue/ticker/market 分开）；旧 `instrumentId`
+ * 不再参与推导 —— 缺结构化身份就是坏参数。paper 与 live 适配器共用这一份 —— 币安
+ * 的交易面写法（ccxt 的 `BTC/USD:BTC`、DAPI 的 `BTCUSD_PERP`）带冒号，各写一份
+ * 切法迟早漂移。
  *
  * @module dsh-invest-provider-binance/host/intent-instrument
  */

@@ -128,6 +128,7 @@ export interface CashPaperExecutor extends TradingExecutor {
 
 /** 一个持仓；`sellable` 已扣掉 T+1 锁定，`frozenQty` 是挂着的卖单。 */
 interface PositionState {
+  instrument: { venue: string; ticker: string; market?: string };
   qty: number;
   avgPrice: number;
   sellable: number;
@@ -141,7 +142,7 @@ interface OrderState {
   readonly clientOrderId: string;
   readonly accountId: string;
   readonly instrumentKey: string;
-  readonly instrumentId: string;
+  readonly instrument: { venue: string; ticker: string; market?: string };
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
@@ -184,7 +185,7 @@ interface StateBlob {
   cash: number;
   reservedCash: number;
   positions: readonly (PositionState & {
-    instrumentId: string;
+    instrumentKey: string;
     markPrice: number;
     notional: number;
   })[];
@@ -406,7 +407,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       readonly clientOrderId: string;
       readonly accountId: string;
       readonly instrumentKey: string;
-      readonly instrumentId: string;
+      readonly instrument: { venue: string; ticker: string; market?: string };
       readonly side: 'buy' | 'sell';
       readonly qty: number;
       readonly price: number;
@@ -426,6 +427,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       book.cash -= notional + fee;
       if (position === undefined) {
         book.positions[input.instrumentKey] = {
+          instrument: input.instrument,
           qty: input.qty,
           avgPrice: input.price,
           sellable: rules.t1 ? 0 : input.qty,
@@ -460,7 +462,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       clientOrderId: input.clientOrderId,
       fillId: `${input.clientOrderId}:${book.seq}`,
       accountId: input.accountId,
-      instrumentId: input.instrumentId,
+      instrument: input.instrument,
       side: input.side,
       qty: input.qty,
       price: input.price,
@@ -510,7 +512,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
           clientOrderId: order.clientOrderId,
           accountId: order.accountId,
           instrumentKey: order.instrumentKey,
-          instrumentId: order.instrumentId,
+          instrument: order.instrument,
           side: order.side,
           qty: order.qty,
           price: order.price,
@@ -544,7 +546,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       clientOrderId: intent.clientOrderId,
       accountId: intent.accountId,
       instrumentKey: ref.key,
-      instrumentId: intent.instrumentId,
+      instrument: intent.instrument,
       side: intent.side,
       qty,
       price,
@@ -565,7 +567,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       resting: true,
       clientOrderId: order.clientOrderId,
       accountId: order.accountId,
-      instrumentId: order.instrumentId,
+      instrument: order.instrument,
       side: order.side,
       type: 'limit',
       qty: order.qty,
@@ -593,7 +595,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     return {
       id: order.clientOrderId,
       clientOrderId: order.clientOrderId,
-      instrumentId: order.instrumentId,
+      instrument: order.instrument,
       side: order.side,
       type: 'limit',
       qty: order.qty,
@@ -636,7 +638,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       const notional = position.qty * mark;
       positionsValue += notional;
       positions.push({
-        instrumentId: key,
+        instrument: position.instrument,
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: mark,
@@ -697,7 +699,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       await refresh(book, at);
 
       const ref = options.instrumentOf(intent);
-      if (ref === undefined) throw errorWith('not-covered', `${options.rules.instrumentErrorLabel ?? 'cash-paper-instrument-invalid'}: ${intent.instrumentId}`);
+      if (ref === undefined) throw errorWith('not-covered', `${options.rules.instrumentErrorLabel ?? 'cash-paper-instrument-invalid'}: ${intent.instrument === undefined ? 'unknown' : `${intent.instrument.venue}:${intent.instrument.ticker}`}`);
       let instrument: PaperInstrument | undefined;
       try {
         instrument = await options.metaOf?.(ref);
@@ -734,7 +736,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
           clientOrderId: intent.clientOrderId,
           accountId: intent.accountId,
           instrumentKey: ref.key,
-          instrumentId: intent.instrumentId,
+          instrument: intent.instrument,
           side: intent.side,
           qty: sized.qty,
           price,
@@ -753,7 +755,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         clientOrderId: intent.clientOrderId,
         accountId: intent.accountId,
         instrumentKey: ref.key,
-        instrumentId: intent.instrumentId,
+        instrument: intent.instrument,
         side: intent.side,
         qty: sized.qty,
         price,
@@ -813,7 +815,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
           const notional = position.qty * markPrice;
           positionsValue += notional;
           return {
-            instrumentId: key,
+            instrument: position.instrument,
+            instrumentKey: key,
             qty: position.qty,
             avgPrice: position.avgPrice,
             sellable: position.sellable,
@@ -867,11 +870,18 @@ function parseState(raw: unknown): Book | undefined {
   for (const row of value['positions']) {
     if (typeof row !== 'object' || row === null) return undefined;
     const position = row as Record<string, unknown>;
-    const instrumentId = position['instrumentId'];
+    const instrumentKey = position['instrumentKey'];
+    if (typeof instrumentKey !== 'string' || instrumentKey === '') return undefined;
+    const rawInstrument = position['instrument'];
+    const instrument = typeof rawInstrument === 'object' && rawInstrument !== null
+      ? rawInstrument as { venue?: unknown; ticker?: unknown; market?: unknown }
+      : undefined;
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];
-    if (typeof instrumentId !== 'string' || !finite(qty) || qty <= 0 || !finite(avgPrice)) return undefined;
-    positions[instrumentId] = {
+    if (instrument === undefined || typeof instrument.venue !== 'string' || typeof instrument.ticker !== 'string' || !finite(qty) || qty <= 0 || !finite(avgPrice)) return undefined;
+    const key = instrumentKey;
+    positions[key] = {
+      instrument: { venue: instrument.venue, ticker: instrument.ticker, ...(typeof instrument.market === 'string' ? { market: instrument.market } : {}) },
       qty,
       avgPrice,
       sellable: finite(position['sellable']) ? Math.min(qty, Math.max(0, position['sellable'])) : qty,
@@ -882,7 +892,7 @@ function parseState(raw: unknown): Book | undefined {
         : typeof position['boughtDay'] === 'string' ? position['boughtDay'] : '',
       frozenQty: finite(position['frozenQty']) ? Math.max(0, position['frozenQty']) : 0,
     };
-    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[instrumentId] = position['markPrice'];
+    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[key] = position['markPrice'];
   }
 
   const orders: Record<string, OrderState> = {};
@@ -891,14 +901,17 @@ function parseState(raw: unknown): Book | undefined {
     if (typeof row !== 'object' || row === null) return undefined;
     const order = row as Record<string, unknown>;
     if (typeof order['clientOrderId'] !== 'string' || typeof order['instrumentKey'] !== 'string') return undefined;
-    if (typeof order['instrumentId'] !== 'string') return undefined;
+    const rawInstrument = order['instrument'];
+    if (typeof rawInstrument !== 'object' || rawInstrument === null) return undefined;
+    const instrument = rawInstrument as { venue?: unknown; ticker?: unknown; market?: unknown };
+    if (typeof instrument.venue !== 'string' || typeof instrument.ticker !== 'string') return undefined;
     if (order['side'] !== 'buy' && order['side'] !== 'sell') return undefined;
     if (!finite(order['qty']) || !finite(order['price']) || !finite(order['createdAt'])) return undefined;
     return {
       clientOrderId: order['clientOrderId'],
       accountId: typeof order['accountId'] === 'string' ? order['accountId'] : '',
       instrumentKey: order['instrumentKey'],
-      instrumentId: order['instrumentId'],
+      instrument: { venue: instrument.venue, ticker: instrument.ticker, ...(typeof instrument.market === 'string' ? { market: instrument.market } : {}) },
       side: order['side'],
       qty: order['qty'],
       price: order['price'],

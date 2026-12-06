@@ -26,13 +26,24 @@ export type {
 } from 'dsh-invest/client/service';
 
 /**
+ * 组合行上的结构化标的身份。
+ *
+ * 与核心 `OrderInstrumentRef` 同形。子插件不能 value-import 核心，所以这里
+ * 只重述形状；行本身带着它就是完整身份，不再有可拆的 `instrumentId`。
+ */
+export interface AssetInstrumentRef {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+}
+
+/**
  * 打开标的详情所需的结构化身份。
  *
- * 核心的 `PortfolioPosition` 投影总会填 `ticker`；没有它的旧帧不做成可点行，
- * 而不是让详情页再拆 `instrumentId`。
+ * 详情入口只认 `venue`/`ticker`/`market`；页面键由详情层生成，这里不再带
+ * `instrumentId`。
  */
 export interface AssetInstrumentTarget {
-  readonly instrumentId: string;
   readonly venue?: string;
   readonly ticker: string;
   readonly market?: string;

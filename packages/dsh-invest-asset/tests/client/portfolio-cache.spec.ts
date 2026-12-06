@@ -50,7 +50,7 @@ describe('组合缓存', () => {
   });
 
   it('持仓里坏一行 → 整份当作没有缓存,不画半份组合', () => {
-    const key = 'dsh-invest-asset:portfolios:v1:/work/demo';
+    const key = 'dsh-invest-asset:portfolios:v2:/work/demo';
     const frame = (positions: unknown) => JSON.stringify({
       portfolios: [{ ...ACCOUNT_WIRE, positions }],
       failures: [],
@@ -61,12 +61,12 @@ describe('组合缓存', () => {
     expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
 
     // 缺一个数值字段:画出来就是 NaN 或失去稳定排序。
-    window.localStorage.setItem(key, frame([{ instrumentId: 'BTC/USDT', qty: 1 }]));
+    window.localStorage.setItem(key, frame([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1 }]));
     expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
 
     // 数量不是有限数。
     window.localStorage.setItem(key, frame([{
-      instrumentId: 'BTC/USDT',
+      instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       qty: '1',
       avgPrice: 1,
       markPrice: 1,

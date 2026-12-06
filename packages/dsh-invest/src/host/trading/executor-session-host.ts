@@ -516,6 +516,7 @@ export function createExecutorSessionHost(
         ...(order.price === undefined ? {} : { price: order.price }),
         ...(order.filledQty === undefined ? {} : { filledQty: order.filledQty }),
         ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+        ...(order.instrumentRef === undefined ? {} : { instrumentRef: order.instrumentRef }),
         ...(order.side === undefined ? {} : { side: order.side }),
         ...(totals.has(order.clientOrderId) ? { filledNotional: totals.get(order.clientOrderId)!.notional } : {}),
         ...(totals.has(order.clientOrderId) ? { feeNotional: totals.get(order.clientOrderId)!.fee } : {}),

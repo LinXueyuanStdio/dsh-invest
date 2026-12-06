@@ -53,13 +53,17 @@ describe('组合视图', () => {
         createdAt: 900,
         accounts: [{ accountId: 'paper:es-2:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
         positions: [],
-        fills: [{ accountId: 'paper:es-2:1', instrument: 'ccxt.okx:ETH/USDT', side: 'buy' as const, qty: '1', price: '100', fee: '0', time: 950 }],
+        fills: [{
+          accountId: 'paper:es-2:1', instrument: 'ccxt.okx:ETH/USDT',
+          instrumentRef: { venue: 'ccxt.okx', ticker: 'ETH/USDT' },
+          side: 'buy' as const, qty: '1', price: '100', fee: '0', time: 950,
+        }],
       }],
     });
     await seed();
     const { portfolios } = await runtime.portfolioViews();
     const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
-    expect(strategy.positions.map((position) => position.instrumentId)).toEqual(['ccxt.okx:ETH/USDT']);
+    expect(strategy.positions.map((position) => position.instrument)).toEqual([{ venue: 'ccxt.okx', ticker: 'ETH/USDT' }]);
   });
 
   it('没有成交时两个切片都在，且都是空的', async () => {
@@ -85,18 +89,26 @@ describe('组合视图', () => {
         strategyId: 'pf1',
         createdAt: 900,
         accounts: [{ accountId: 'paper:es-1:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
-        positions: [{ accountId: 'paper:es-1:1', instrument: 'BTC/USDT', qty: '1', avg: '100', mark: '110', notional: '110' }],
-        fills: [{ accountId: 'paper:es-1:1', instrument: 'BTC/USDT', side: 'buy' as const, qty: '1', price: '100', fee: '1', time: 950 }],
+        positions: [{
+          accountId: 'paper:es-1:1', instrument: 'BTC/USDT',
+          instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' },
+          qty: '1', avg: '100', mark: '110', notional: '110',
+        }],
+        fills: [{
+          accountId: 'paper:es-1:1', instrument: 'BTC/USDT',
+          instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' },
+          side: 'buy' as const, qty: '1', price: '100', fee: '1', time: 950,
+        }],
       }],
     });
     await seed();
     const { portfolios } = await runtime.portfolioViews();
     const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
     // 组合视图给的是**带场所**的标的 id:报价/图表/详情都要它才能落地。
-    expect(strategy.positions).toMatchObject([{ instrumentId: 'binance:BTC/USDT', venue: 'binance', qty: 1, avgPrice: 100 }]);
+    expect(strategy.positions).toMatchObject([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avgPrice: 100 }]);
     expect(strategy.realizedPnl).toBe(-1);
     const positions = await runtime.accountPositions('paper:es-1:1');
-    expect(positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]);
+    expect(positions).toMatchObject([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]);
     await expect(runtime.accountSummary('paper:es-1:1', 'es-1')).resolves.toMatchObject({ equity: 110, positionsValue: 110, cash: 0, pnl: 10, startingEquity: 100 });
     const nav = await runtime.strategyNav('pf1');
     expect(nav.points.length).toBeGreaterThan(0);
@@ -162,7 +174,7 @@ describe('组合视图', () => {
       snapshot: async () => ({
         cash: 10,
         equity: 10,
-        positions: [{ instrumentId: 'ANT/USDT:USDT', qty: 0.45, avgPrice: 89.96, markPrice: 109, notional: 49.05 }],
+        positions: [{ instrument: { venue: 'binance', ticker: 'ANT/USDT:USDT' }, qty: 0.45, avgPrice: 89.96, markPrice: 109, notional: 49.05 }],
       }),
     });
     runtime = createTestRuntime({
@@ -173,7 +185,11 @@ describe('组合视图', () => {
         executorSessionId: 'live',
         createdAt: 900,
         accounts: [{ accountId: 'l1', executorId: 'live:test:spot', mode: 'live', venue: 'test' }],
-        positions: [{ accountId: 'l1', instrument: 'ANT/USDT:USDT', qty: '0.45', avg: '89.96' }],
+        positions: [{
+          accountId: 'l1', instrument: 'ANT/USDT:USDT',
+          instrumentRef: { venue: 'binance', ticker: 'ANT/USDT:USDT' },
+          qty: '0.45', avg: '89.96',
+        }],
         fills: [],
       }],
     });
@@ -183,7 +199,7 @@ describe('组合视图', () => {
     const { portfolios } = await runtime.portfolioViews();
     const view = portfolios.find((entry) => entry.id === 'acct:l1')!;
     expect(view.reconciliation).toEqual([
-      { instrumentId: 'ANT/USDT:USDT', oursQty: 0.45, venueQty: 0.45, diffQty: 0 },
+      { instrument: { venue: 'binance', ticker: 'ANT/USDT:USDT' }, oursQty: 0.45, venueQty: 0.45, diffQty: 0 },
     ]);
   });
 

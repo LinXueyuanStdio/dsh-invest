@@ -9,7 +9,7 @@
  */
 
 import type { LocalizedText } from '../../shared/locale.ts';
-import type { AccountState, CredentialField, ExecutionMode, OrderEntryType, OrderIntent, OrderSide, OrderStatusView, OrderType, HoldingView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, OrderEntryType, OrderIntent, OrderSide, OrderInstrumentRef, OrderStatusView, OrderType, HoldingView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { LiveSocket } from '../feed/live.ts';
 import type { CredentialStoreOptions, ProviderCredentials } from './credentials.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -29,7 +29,7 @@ export interface TradingEffectLiquidation {
   /** 稳定 id，也是合成订单的 `clientOrderId`；同一笔持仓重放时不变。 */
   readonly effectId: string;
   readonly accountId: string;
-  readonly instrumentId: string;
+  readonly instrument: OrderInstrumentRef;
   readonly side: OrderSide;
   readonly qty: number;
   readonly price: number;

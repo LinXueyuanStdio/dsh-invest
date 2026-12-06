@@ -13,9 +13,11 @@ import {
 } from '../../src/shared/trading/index.ts';
 
 const catalog = { accountIds: ['a1', 'a2'], strategyIds: ['s1', 's2'] };
+const BTC = { venue: 'binance', ticker: 'BTC/USDT' };
+const ETH = { venue: 'binance', ticker: 'ETH/USDT' };
 
 function allocation(overrides: Partial<Allocation> = {}): Allocation {
-  return { strategyId: 's1', accountId: 'a1', instrumentId: 'BTC/USDT', share: 0.5, ...overrides };
+  return { strategyId: 's1', accountId: 'a1', instrument: BTC, share: 0.5, ...overrides };
 }
 
 describe('checkAllocations', () => {
@@ -23,7 +25,7 @@ describe('checkAllocations', () => {
     const checked = checkAllocations([allocation(), allocation({ strategyId: 's2', share: 0.5 })], catalog);
     expect(checked.ok).toBe(true);
     // 不同标的是各自的分母。
-    const separate = checkAllocations([allocation({ share: 1 }), allocation({ instrumentId: 'ETH/USDT', share: 1 })], catalog);
+    const separate = checkAllocations([allocation({ share: 1 }), allocation({ instrument: ETH, share: 1 })], catalog);
     expect(separate.ok).toBe(true);
   });
 
@@ -34,7 +36,7 @@ describe('checkAllocations', () => {
     }
     expect(checkAllocations([allocation({ accountId: 'missing' })], catalog).ok).toBe(false);
     expect(checkAllocations([allocation({ strategyId: 'missing' })], catalog).ok).toBe(false);
-    expect(checkAllocations([allocation({ instrumentId: '  ' })], catalog).ok).toBe(false);
+    expect(checkAllocations([allocation({ instrument: { venue: 'binance', ticker: '  ' } })], catalog).ok).toBe(false);
     expect(checkAllocations([allocation(), allocation()], catalog).ok).toBe(false);
   });
 
@@ -46,19 +48,19 @@ describe('checkAllocations', () => {
 
   it('keys allocations by account, instrument and strategy', () => {
     expect(allocationKey(allocation())).not.toBe(allocationKey(allocation({ strategyId: 's2' })));
-    expect(allocationKey(allocation())).not.toBe(allocationKey(allocation({ instrumentId: 'ETH/USDT' })));
+    expect(allocationKey(allocation())).not.toBe(allocationKey(allocation({ instrument: ETH })));
   });
 });
 
 describe('parseAllocation', () => {
   it('trims ids and rejects malformed shapes', () => {
-    expect(parseAllocation({ strategyId: ' s1 ', accountId: ' a1 ', instrumentId: ' BTC/USDT ', share: 0.5 }))
+    expect(parseAllocation({ strategyId: ' s1 ', accountId: ' a1 ', instrument: BTC, share: 0.5 }))
       .toEqual({ ok: true, value: allocation() });
     for (const raw of [
       null, [], {},
-      { strategyId: 's1', accountId: 'a1', instrumentId: 'BTC', share: 'half' },
-      { strategyId: 's1', accountId: '', instrumentId: 'BTC', share: 0.5 },
-      { strategyId: 's1', accountId: 'a1', instrumentId: '', share: 0.5 },
+      { strategyId: 's1', accountId: 'a1', instrument: BTC, share: 'half' },
+      { strategyId: 's1', accountId: '', instrument: BTC, share: 0.5 },
+      { strategyId: 's1', accountId: 'a1', instrument: { venue: 'binance', ticker: '' }, share: 0.5 },
     ]) {
       expect(parseAllocation(raw).ok).toBe(false);
     }
@@ -73,7 +75,7 @@ describe('buildAllocatedPortfolio', () => {
       asOf: 10,
       holdings: [{
         accountId: 'a1',
-        holding: { instrumentId: 'BTC/USDT', qty: 10, avgPrice: 100, markPrice: 110, notional: 1100 },
+        holding: { instrument: BTC, qty: 10, avgPrice: 100, markPrice: 110, notional: 1100 },
       }],
       allocations: [allocation({ share: 0.6 }), allocation({ strategyId: 's2', share: 0.4 })],
     });
@@ -81,8 +83,7 @@ describe('buildAllocatedPortfolio', () => {
     expect(view.scope).toEqual({ kind: 'strategy', strategyId: 's1' });
     // 只拿自己那 60%：数量 6，未实现 (110-100)*6 = 60。
     expect(view.positions).toEqual([{
-      instrumentId: 'BTC/USDT',
-      ticker: 'BTC/USDT', qty: 6, avgPrice: 100, markPrice: 110, notional: 660, unrealizedPnl: 60, weight: 1,
+      instrument: BTC, qty: 6, avgPrice: 100, markPrice: 110, notional: 660, unrealizedPnl: 60, weight: 1,
     }]);
     expect(view.exposure).toEqual({ net: 660, gross: 660 });
     expect(view.unrealizedPnl).toBe(60);
@@ -103,7 +104,7 @@ describe('buildAllocatedPortfolio', () => {
     // 份额乘出来是 0 的持仓不进组合行。
     const zero = buildAllocatedPortfolio({
       strategyId: 's1', label: 'X', asOf: 1,
-      holdings: [{ accountId: 'a1', holding: { instrumentId: 'BTC/USDT', qty: 0, avgPrice: 100, markPrice: 110, notional: 0 } }],
+      holdings: [{ accountId: 'a1', holding: { instrument: BTC, qty: 0, avgPrice: 100, markPrice: 110, notional: 0 } }],
       allocations: [allocation()],
     });
     expect(zero.positions).toEqual([]);

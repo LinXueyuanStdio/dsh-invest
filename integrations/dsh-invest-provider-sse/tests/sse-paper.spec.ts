@@ -41,12 +41,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'c1',
     executorSessionId: 'es1',
     accountId: 'a1',
-    instrumentId: overrides.instrumentId ?? '510050',
-    instrument: (() => {
-      const id = overrides.instrumentId ?? '510050';
-      const at = id.indexOf(':');
-      return { venue: at < 0 ? 'sse' : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
-    })(),
+    instrument: { venue: 'sse', ticker: '510050' },
     side: 'buy',
     type: 'market',
     qty: 100,
@@ -61,12 +56,7 @@ function limitIntent(limitPrice: number, overrides: Partial<Extract<OrderIntent,
     clientOrderId: 'c1',
     executorSessionId: 'es1',
     accountId: 'a1',
-    instrumentId: overrides.instrumentId ?? '510050',
-    instrument: (() => {
-      const id = overrides.instrumentId ?? '510050';
-      const at = id.indexOf(':');
-      return { venue: at < 0 ? 'sse' : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
-    })(),
+    instrument: { venue: 'sse', ticker: '510050' },
     side: 'buy',
     type: 'limit',
     qty: 100,
@@ -157,11 +147,11 @@ describe('SSE ETF paper 执行器', () => {
 
   it('标的必须是本 venue 的 6 位代码', async () => {
     const ex = paperOf({ '510050': 10 });
-    await expect(ex.place(intent({ instrumentId: 'AAPL' }), account()))
+    await expect(ex.place(intent({ instrument: { venue: 'sse', ticker: 'AAPL' } }), account()))
       .rejects.toMatchObject({ code: 'not-covered', message: expect.stringContaining('sse-paper-instrument-invalid') });
-    await expect(ex.place(intent({ instrumentId: 'szse:510050' }), account()))
+    await expect(ex.place(intent({ instrument: { venue: 'szse', ticker: '510050' } }), account()))
       .rejects.toMatchObject({ code: 'not-covered' });
-    await expect(ex.place(intent({ instrumentId: '159915' }), account()))
+    await expect(ex.place(intent({ instrument: { venue: 'sse', ticker: '159915' } }), account()))
       .rejects.toMatchObject({ code: 'not-covered' });
   });
 
@@ -172,25 +162,21 @@ describe('SSE ETF paper 执行器', () => {
       .rejects.toMatchObject({ code: 'rejected', message: 'instrument-required' });
   });
 
-  it('标的只读 instrument；不从 instrumentId 反解', async () => {
+  it('标的只读 instrument；旧 instrumentId 字段不再参与', async () => {
     const ex = paperOf({ '510050': 10 });
-    // `instrumentId` 故意指向另一只（且属于别的交易所）的代码：成交仍按 `instrument.ticker`。
-    const fill = await ex.place(intent({
+    // 旧字段故意指向另一只（且属于别的交易所）的代码：成交仍按 `instrument.ticker`。
+    const stray = {
+      ...intent({ instrument: { venue: 'sse', ticker: '510050' } }),
       instrumentId: '159915',
-      instrument: { venue: 'sse', ticker: '510050' },
-    }), account());
+    } as unknown as OrderIntent;
+    const fill = await ex.place(stray, account());
     expect(fill.price).toBe(10);
   });
 
-  it('带 venue / 市场段的标的仍按裸代码读湖', async () => {
-    /*
-     * `PaperMarketRef.ticker` 不含 venue 段。把整条 id 传下去时湖会按
-     * `sh` + 整串拼候选（`sh` + `sse:510050`），读不到已安装的日线，撮合与
-     * 持仓 mark 都会静默回落参考价。
-     */
+  it('快照按结构化 ticker 读湖，mark 随湖价格刷新', async () => {
     const prices: Record<string, number> = { '510050': 10 };
     const ex = executorOf(scope(prices));
-    const fill = await ex.place(intent({ instrumentId: 'sse:510050' }), account());
+    const fill = await ex.place(intent({ instrument: { venue: 'sse', ticker: '510050' } }), account());
     expect(fill.price).toBe(10);
 
     prices['510050'] = 12;

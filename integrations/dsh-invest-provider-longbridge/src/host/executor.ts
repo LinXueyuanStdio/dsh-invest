@@ -27,7 +27,9 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import {
+  ACCOUNT_MARKET,
   CREDENTIAL_FIELDS,
+  EXCHANGE_ID,
   EXECUTOR_ID,
   REMARK_PREFIX,
 } from '../shared/descriptor.ts';
@@ -179,7 +181,7 @@ function holdingOf(row: Record<string, unknown>, marks: ReadonlyMap<string, numb
   const cost = numberOf(row['cost_price']) ?? 0;
   const mark = marks.get(symbol) ?? cost;
   return {
-    instrumentId: symbol,
+    instrument: { venue: EXCHANGE_ID, ticker: symbol, market: ACCOUNT_MARKET },
     qty,
     avgPrice: cost,
     markPrice: mark,
@@ -200,7 +202,7 @@ function openOrderRowOf(row: Record<string, unknown>): Record<string, unknown> |
     // 优先用我们写进 remark 的本地 id;不是本插件下的单就退回交易所 id。
     clientOrderId: clientOrderIdOfRemark(row['remark']) ?? orderId,
     id: orderId,
-    ...(symbol === undefined ? {} : { instrumentId: symbol }),
+    ...(symbol === undefined ? {} : { instrument: { venue: EXCHANGE_ID, ticker: symbol, market: ACCOUNT_MARKET } }),
     ...(side === 'buy' || side === 'sell' ? { side } : {}),
     ...(numberOf(row['quantity']) === undefined ? {} : { qty: numberOf(row['quantity']) }),
     ...(numberOf(row['price']) === undefined ? {} : { price: numberOf(row['price']) }),
@@ -433,7 +435,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
           clientOrderId: intent.clientOrderId,
           venueOrderId: orderId,
           accountId: account.id,
-          instrumentId: intent.instrumentId,
+          instrument: intent.instrument,
           side: intent.side,
           qty: filledQty,
           price: executedPrice,
@@ -454,7 +456,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intent.instrumentId,
+          instrument: intent.instrument,
           side: intent.side,
           type: intent.type,
           entryType: intent.trailingStop !== undefined
@@ -488,7 +490,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
           clientOrderId: intent.clientOrderId,
           venueOrderId: orderId,
           accountId: account.id,
-          instrumentId: intent.instrumentId,
+          instrument: intent.instrument,
           side: intent.side,
           qty: filledQty,
           price: fillPrice,

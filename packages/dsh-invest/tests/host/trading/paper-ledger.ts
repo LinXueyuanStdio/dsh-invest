@@ -13,15 +13,15 @@
  * @module tests/host/trading/paper-ledger
  */
 
-import { orderPrice } from '../../../src/shared/trading/index.ts';
-import type { OrderIntent, TradingAccount } from '../../../src/shared/trading/index.ts';
+import { instrumentKeyOf, orderPrice } from '../../../src/shared/trading/index.ts';
+import type { OrderInstrumentRef, OrderIntent, TradingAccount } from '../../../src/shared/trading/index.ts';
 
 /** 一笔成交。 */
 export interface PaperFill {
   readonly clientOrderId: string;
   readonly executorSessionId: string;
   readonly accountId: string;
-  readonly instrumentId: string;
+  readonly instrument: OrderInstrumentRef;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
@@ -31,7 +31,7 @@ export interface PaperFill {
 
 /** 持仓。 */
 export interface PaperPosition {
-  readonly instrumentId: string;
+  readonly instrument: OrderInstrumentRef;
   readonly qty: number;
   readonly avgPrice: number;
 }
@@ -71,14 +71,25 @@ interface RunState {
   readonly fills: Map<string, PaperFill>;
 }
 
+function instrumentOfRaw(value: unknown): OrderInstrumentRef | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const row = value as Record<string, unknown>;
+  const venue = row['venue'];
+  const ticker = row['ticker'];
+  const market = row['market'];
+  if (typeof venue !== 'string' || venue.trim() === '' || typeof ticker !== 'string' || ticker.trim() === '') return undefined;
+  return { venue, ticker, ...(typeof market === 'string' && market !== '' ? { market } : {}) };
+}
+
 function assertState(executorSessionId: string, state: PaperExecutorSessionState): PaperExecutorSessionState {
   if (executorSessionId.trim() === '') throw new Error('paper state invalid');
   if (!Number.isFinite(state.cash)) throw new Error('paper state invalid');
   const positions: PaperPosition[] = [];
   for (const position of state.positions) {
-    if (typeof position.instrumentId !== 'string' || !Number.isFinite(position.qty) || position.qty < 0
+    const instrument = instrumentOfRaw(position.instrument);
+    if (instrument === undefined || !Number.isFinite(position.qty) || position.qty < 0
       || !Number.isFinite(position.avgPrice)) throw new Error('paper state invalid');
-    positions.push({ instrumentId: position.instrumentId, qty: position.qty, avgPrice: position.avgPrice });
+    positions.push({ instrument, qty: position.qty, avgPrice: position.avgPrice });
   }
   return { cash: state.cash, positions };
 }
@@ -118,7 +129,8 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       const price = fillPrice ?? orderPrice(intent);
       const notional = intent.qty * price;
       if (intent.side === 'buy' && notional > state.cash) throw new Error('insufficient-funds');
-      const current = state.positions.get(intent.instrumentId);
+      const bookKey = instrumentKeyOf(intent.instrument);
+      const current = state.positions.get(bookKey);
       if (intent.reduceOnly === true && intent.side === 'buy') throw new Error('reduce-only-no-short');
       if (intent.side === 'sell' && (current === undefined || current.qty < intent.qty)) {
         throw new Error('insufficient-position');
@@ -127,7 +139,7 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
         clientOrderId: intent.clientOrderId,
         executorSessionId: intent.executorSessionId,
         accountId: account.id,
-        instrumentId: intent.instrumentId,
+        instrument: intent.instrument,
         side: intent.side,
         qty: intent.qty,
         price,
@@ -142,11 +154,11 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
         const avgPrice = current === undefined
           ? price
           : (current.qty * current.avgPrice + notional) / qty;
-        state.positions.set(intent.instrumentId, { instrumentId: intent.instrumentId, qty, avgPrice });
+        state.positions.set(bookKey, { instrument: intent.instrument, qty, avgPrice });
       } else {
         const qty = (current?.qty ?? 0) - intent.qty;
-        if (qty === 0) state.positions.delete(intent.instrumentId);
-        else if (current !== undefined) state.positions.set(intent.instrumentId, { ...current, qty });
+        if (qty === 0) state.positions.delete(bookKey);
+        else if (current !== undefined) state.positions.set(bookKey, { ...current, qty });
       }
       return fill;
     },
@@ -189,7 +201,7 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       }
       executorSessions.set(executorSessionId, {
         cash: next.cash,
-        positions: new Map(next.positions.map((position) => [position.instrumentId, position])),
+        positions: new Map(next.positions.map((position) => [instrumentKeyOf(position.instrument), position])),
         fills: new Map(),
       });
     },

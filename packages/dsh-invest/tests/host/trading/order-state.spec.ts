@@ -11,7 +11,7 @@ const INTENT = {
   clientOrderId: 'coid_1',
   executorSessionId: 'session_1',
   accountId: 'acct_1',
-  instrumentId: 'BTC/USDT',
+  instrument: { venue: 'binance', ticker: 'BTC/USDT' },
   side: 'buy',
   qty: 1,
   type: 'limit',
@@ -22,7 +22,7 @@ const INTENT = {
 const FILL = {
   clientOrderId: 'coid_1',
   accountId: 'acct_1',
-  instrumentId: 'BTC/USDT',
+  instrument: { venue: 'binance', ticker: 'BTC/USDT' },
   side: 'buy',
   qty: 0.4,
   price: 100,
@@ -35,7 +35,7 @@ const RESTING = {
   resting: true,
   clientOrderId: 'coid_1',
   accountId: 'acct_1',
-  instrumentId: 'BTC/USDT',
+  instrument: { venue: 'binance', ticker: 'BTC/USDT' },
   side: 'buy',
   type: 'limit',
   qty: 1,
@@ -161,7 +161,7 @@ describe('reduceOrderState', () => {
     ]).get('coid_1')!;
     expect(record.executorSessionId).toBe('session_1');
     expect(record.accountId).toBe('acct_1');
-    expect(record.instrumentId).toBe('BTC/USDT');
+    expect(record.instrument).toEqual({ venue: 'binance', ticker: 'BTC/USDT' });
     expect(record.qty).toBe(2);
   });
 
@@ -193,7 +193,7 @@ describe('aggregateFill', () => {
 
   it('returns undefined when the totals and the fill list disagree', () => {
     expect(aggregateFill({
-      clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1,
+      clientOrderId: 'c1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 1,
       status: 'partial', filledQty: 1, filledNotional: 100, feeNotional: 0, fills: [], lastSeq: 1,
     })).toBeUndefined();
   });
@@ -209,7 +209,7 @@ describe('orderFillOf', () => {
     expect(orderFillOf({ ...FILL, price: 0 })).toBeUndefined();
     expect(orderFillOf({ ...FILL, at: undefined })).toBeUndefined();
     expect(orderFillOf({ ...FILL, accountId: undefined })).toBeUndefined();
-    expect(orderFillOf({ ...FILL, instrumentId: undefined })).toBeUndefined();
+    expect(orderFillOf({ ...FILL, instrument: undefined })).toBeUndefined();
   });
 
   it('derives the notional and keeps optional identifiers', () => {
@@ -237,7 +237,7 @@ describe('restingOrderOf', () => {
     expect(restingOrderOf({ ...RESTING, price: 0 })).toBeUndefined();
     expect(restingOrderOf({ ...RESTING, createdAt: undefined })).toBeUndefined();
     expect(restingOrderOf({ ...RESTING, accountId: undefined })).toBeUndefined();
-    expect(restingOrderOf({ ...RESTING, instrumentId: undefined })).toBeUndefined();
+    expect(restingOrderOf({ ...RESTING, instrument: undefined })).toBeUndefined();
   });
 
   it('defaults a missing filled quantity to zero', () => {

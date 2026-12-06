@@ -20,7 +20,7 @@ export type AdmissionRoute = 'steer' | 'followup' | 'inject';
 export interface Signal {
   readonly id: string;
   readonly executorSessionId?: string;
-  readonly instrumentId: string;
+  readonly instrument: import('./types.ts').OrderInstrumentRef;
   readonly kind: SignalKind;
   readonly at: number;
   /** 依据的 journal 区间；agent 可以按它回查。 */

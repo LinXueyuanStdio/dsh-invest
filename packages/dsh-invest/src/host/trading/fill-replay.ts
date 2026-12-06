@@ -18,9 +18,11 @@
  * @module dsh-invest/host/trading/fill-replay
  */
 
+import { instrumentKeyOf } from '../../shared/trading/types.ts';
+
 /** 重放需要的一条成交。 */
 export interface ReplayFill {
-  readonly instrumentId: string;
+  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
@@ -54,7 +56,7 @@ export function replayFills(
   since: number,
   marks: ReadonlyMap<string, number>,
 ): ReplayResult {
-  const open = new Map<string, { qty: number; avgPrice: number }>();
+  const open = new Map<string, { qty: number; avgPrice: number; instrument: import('../../shared/trading/types.ts').OrderInstrumentRef }>();
   const last = new Map<string, number>();
   let realizedTotal = 0;
   let peak = initialCash;
@@ -76,7 +78,8 @@ export function replayFills(
   };
 
   for (const fill of fills) {
-    const position = open.get(fill.instrumentId);
+    const key = instrumentKeyOf(fill.instrument);
+    const position = open.get(key);
     const held = position?.qty ?? 0;
     const signed = fill.side === 'buy' ? fill.qty : -fill.qty;
     // 同向加仓与反向减仓对均价、已实现盈亏的处理不同，不能合并。
@@ -86,7 +89,7 @@ export function replayFills(
       const avgPrice = qty === 0
         ? 0
         : (held * (position?.avgPrice ?? 0) + signed * fill.price) / qty;
-      open.set(fill.instrumentId, { qty, avgPrice });
+      open.set(key, { qty, avgPrice, instrument: fill.instrument });
     } else {
       const closeQty = Math.min(Math.abs(signed), Math.abs(held));
       // 多头以 (卖出价 − 均价) 计盈，空头以 (均价 − 买入价) 计盈：一个式子覆盖两边。
@@ -111,15 +114,15 @@ export function replayFills(
         if (realized < 0) losses += 1;
       }
       const qty = held + signed;
-      if (qty === 0) open.delete(fill.instrumentId);
+      if (qty === 0) open.delete(key);
       else if (Math.sign(qty) !== Math.sign(held)) {
         // 反手：剩下的那部分是新仓，均价就是成交价。
-        open.set(fill.instrumentId, { qty, avgPrice: fill.price });
+        open.set(key, { qty, avgPrice: fill.price, instrument: fill.instrument });
       } else {
-        open.set(fill.instrumentId, { qty, avgPrice: position?.avgPrice ?? fill.price });
+        open.set(key, { qty, avgPrice: position?.avgPrice ?? fill.price, instrument: fill.instrument });
       }
     }
-    last.set(fill.instrumentId, fill.price);
+    last.set(key, fill.price);
     const equity = initialCash + realizedTotal + floatingFrom(false);
     if (fill.at < since) dayStartEquity = equity;
     peak = Math.max(peak, equity);

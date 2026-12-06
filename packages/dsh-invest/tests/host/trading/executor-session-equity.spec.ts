@@ -9,6 +9,14 @@ function ev(seq: number, at: number, type: string, data: Record<string, unknown>
 const PERP = 'acct-perp';
 const SPOT = 'acct-spot';
 
+function instrumentOf(label: string) {
+  return { venue: 'binance', ticker: label };
+}
+
+function positionOf(label: string, qty: number, avg: number, mark?: number) {
+  return { instrument: label, instrumentRef: instrumentOf(label), qty, avg, ...(mark === undefined ? {} : { mark }) };
+}
+
 function snapshot(seq: number, at: number, accountId: string, cash: number, equity: number, positions: readonly unknown[]): ExecutorEvent {
   return ev(seq, at, 'book/snapshot', {
     executorId: 'e1', accountId, source: 'venue',
@@ -20,7 +28,7 @@ function fill(seq: number, at: number, accountId: string, instrument: string, si
   return ev(seq, at, 'fill/fill', {
     fillId: `f${seq}`, orderId: `o${seq}`, clientOrderId: `o${seq}`,
     executorId: 'e1', accountId, mode: 'paper',
-    instrument, side, qty, price, fee, source: 'session',
+    instrument, instrumentRef: instrumentOf(instrument), side, qty, price, fee, source: 'session',
   });
 }
 
@@ -30,7 +38,7 @@ const SPOT_ACCOUNT: EquityAccount = { accountId: SPOT, market: 'spot' };
 describe('权益历史', () => {
   it('永续：快照为锚，成交后按浮盈累加，平仓实现计入权益', async () => {
     const events = [
-      snapshot(1, 2_000, PERP, 100, 110, [{ instrument: 'BTC/USDT:USDT', qty: 1, avg: 100, mark: 110 }]),
+      snapshot(1, 2_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
       fill(2, 3_000, PERP, 'BTC/USDT:USDT', 'buy', 1, 120),
       fill(3, 4_000, PERP, 'BTC/USDT:USDT', 'sell', 2, 130, 1),
     ];
@@ -50,7 +58,7 @@ describe('权益历史', () => {
 
   it('现货：现金随成交变化，权益 = 现金 + 持仓市值', async () => {
     const events = [
-      snapshot(1, 2_000, SPOT, 1_000, 1_500, [{ instrument: 'BTC/USDT', qty: 1, avg: 500, mark: 500 }]),
+      snapshot(1, 2_000, SPOT, 1_000, 1_500, [positionOf('BTC/USDT', 1, 500, 500)]),
       fill(2, 3_000, SPOT, 'BTC/USDT', 'buy', 1, 600),
     ];
     const points = await buildEquityHistory({
@@ -70,7 +78,7 @@ describe('权益历史', () => {
     const points = await buildEquityHistory({
       events: [
         ev(1, 1_000, 'session/created', { by: 'test' }),
-        snapshot(2, 5_000, SPOT, 100, 150, [{ instrument: 'BTC/USDT', qty: 1, avg: 50, mark: 50 }]),
+        snapshot(2, 5_000, SPOT, 100, 150, [positionOf('BTC/USDT', 1, 50, 50)]),
       ],
       accounts: [SPOT_ACCOUNT],
       marksOf: async () => [],
@@ -95,8 +103,8 @@ describe('权益历史', () => {
 
   it('多账户按时刻汇总，可按账户过滤', async () => {
     const events = [
-      snapshot(1, 2_000, PERP, 100, 110, [{ instrument: 'BTC/USDT:USDT', qty: 1, avg: 100, mark: 110 }]),
-      snapshot(2, 2_000, SPOT, 1_000, 1_500, [{ instrument: 'BTC/USDT', qty: 1, avg: 500, mark: 500 }]),
+      snapshot(1, 2_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
+      snapshot(2, 2_000, SPOT, 1_000, 1_500, [positionOf('BTC/USDT', 1, 500, 500)]),
     ];
     const points = await buildEquityHistory({
       events,

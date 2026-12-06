@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { instrumentKeyOf, instrumentLabelOf } from '../../shared/trading/index.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorPlot } from '../../shared/indicator/engine.ts';
 import type { Signal, Strategy } from '../../shared/trading/index.ts';
 import type { FileStore } from './file-store.ts';
@@ -266,7 +267,7 @@ function labelOf(state: -1 | 0 | 1): string {
 function signalOf(input: {
   readonly executorSessionId?: string;
   readonly strategyId: string;
-  readonly instrumentId: string;
+  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
   readonly timeframe: string;
   readonly plot: string;
   readonly bar: IndicatorBar;
@@ -278,13 +279,13 @@ function signalOf(input: {
   return {
     id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
     ...(input.executorSessionId === undefined ? {} : { executorSessionId: input.executorSessionId }),
-    instrumentId: input.instrumentId,
+    instrument: input.instrument,
     kind: 'bar.close',
     at,
     pointer: { fromSeq: 0, toSeq: 0 },
-    digest: `Pine 信号(${input.plot})在 ${input.instrumentId} ${input.timeframe} 上转为 ${labelOf(input.state)}`
+    digest: `Pine 信号(${input.plot})在 ${instrumentLabelOf(input.instrument)} ${input.timeframe} 上转为 ${labelOf(input.state)}`
       + `,值 ${input.value},收盘 ${input.bar.close},bar ${iso}。`,
-    dedupeKey: `pine:${input.strategyId}:${input.instrumentId}:${at}`,
+    dedupeKey: `pine:${input.strategyId}:${instrumentKeyOf(input.instrument)}:${at}`,
     cooldownMs: 0,
     severity: 'attention',
   };
@@ -294,7 +295,7 @@ function signalOf(input: {
 export interface SignalTransitionInput {
   readonly executorSessionId?: string;
   readonly strategyId: string;
-  readonly instrumentId: string;
+  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
   readonly timeframe: string;
   readonly plot: string;
   readonly bars: readonly IndicatorBar[];
@@ -330,7 +331,7 @@ export function signalTransitions(input: SignalTransitionInput): Signal[] {
     signals.push(signalOf({
       ...(input.executorSessionId === undefined ? {} : { executorSessionId: input.executorSessionId }),
       strategyId: input.strategyId,
-      instrumentId: input.instrumentId,
+      instrument: input.instrument,
       timeframe: input.timeframe,
       plot: input.plot,
       bar,

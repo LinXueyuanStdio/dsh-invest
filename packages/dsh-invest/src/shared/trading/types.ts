@@ -349,7 +349,7 @@ export interface RiskApprovalRequest {
   readonly accountLabel?: string;
   /** 冻结在这条 Executor Session 上的风控规则 id;审批卡片翻成人话。 */
   readonly riskRuleId?: string;
-  readonly instrumentId?: string;
+  readonly instrument?: OrderInstrumentRef;
   readonly side?: string;
   readonly qty?: number;
   readonly type?: 'limit' | 'market';
@@ -429,12 +429,11 @@ export interface OrderIntentBase {
   readonly clientOrderId: string;
   readonly executorSessionId: string;
   readonly accountId: string;
-  readonly instrumentId: string;
   /**
-   * 标的的结构化身份（与 `instrumentId` 同一份）。
+   * 标的的结构化身份。
    *
    * 下单链路的上游（图表、票据、执行器适配层）本来就知道 venue 与源侧 ticker；
-   * 一路带下来，provider 的 paper/live 适配器不再从 `instrumentId` 拆。
+   * 一路带下来，provider 的 paper/live 适配器只读这里。
    */
   readonly instrument: OrderInstrumentRef;
   readonly side: OrderSide;
@@ -514,16 +513,18 @@ export function orderEntryTypeOf(intent: OrderIntent): OrderEntryType {
 }
 
 /**
- * 比较用的标的键：只取 ticker，去掉分隔符并统一大写。
- *
- * 用规范解析器取 ticker，不按第一个冒号切 —— 四段 id（`BINANCE:linear-usdt:
- * BTC/USDT:USDT`）按冒号切会把市场段并进键里，同一只票就再也对不上持仓。
- * @param instrumentId - 交易面标的串。
+ * 比较用的标的键：venue、市场键与归一后的 ticker 一起进键。
+ * @param instrument - 结构化标的。
  * @returns 归一后的比较键。
  */
-export function instrumentKeyOf(instrumentId: string): string {
-  const ticker = parseInstrumentRef(instrumentId)?.ticker ?? instrumentId;
-  return ticker.replace(/[^a-z0-9]/gi, '').toUpperCase();
+export function instrumentKeyOf(instrument: OrderInstrumentRef): string {
+  const ticker = instrument.ticker.replace(/[^a-z0-9]/gi, '').toUpperCase();
+  return `${instrument.venue.toLowerCase()}\u0000${(instrument.market ?? '').toLowerCase()}\u0000${ticker}`;
+}
+
+/** 人读的标的标签，只用于展示与诊断。 */
+export function instrumentLabelOf(instrument: OrderInstrumentRef): string {
+  return `${instrument.venue}:${instrument.ticker}`;
 }
 
 /** 执行/风控使用的价格：限价取限价，市价取参考价。 */
@@ -564,7 +565,7 @@ export interface OrderFill {
   readonly fillId?: string;
   readonly venueOrderId?: string;
   readonly accountId: string;
-  readonly instrumentId: string;
+  readonly instrument: OrderInstrumentRef;
   readonly side: OrderSide;
   readonly qty: number;
   readonly price: number;
@@ -584,9 +585,8 @@ export interface RestingOrder {
   readonly resting: true;
   readonly clientOrderId: string;
   readonly accountId: string;
-  readonly instrumentId: string;
-  /** 结构化标的身份；执行器据它定位上游标的，不再拆 `instrumentId`。 */
-  readonly instrument?: OrderInstrumentRef;
+  /** 结构化标的身份；执行器据它定位上游标的。 */
+  readonly instrument: OrderInstrumentRef;
   readonly side: OrderSide;
   readonly type: OrderType;
   /** 人读类型；旧记录可能没有。 */
@@ -630,7 +630,7 @@ export type OrderTerminal = 'filled' | 'canceled' | 'expired' | 'rejected';
  */
 export interface OpenOrderView {
   readonly clientOrderId: string;
-  readonly instrumentId?: string;
+  readonly instrument?: OrderInstrumentRef;
   readonly side?: OrderSide;
   readonly qty?: number;
   readonly price?: number;
@@ -656,7 +656,7 @@ export interface OpenOrderView {
  * 组合的唯一形状只有一份。
  */
 export interface HoldingView {
-  readonly instrumentId: string;
+  readonly instrument: OrderInstrumentRef;
   readonly qty: number;
   readonly avgPrice: number;
   /** 最近观察价；没有行情时等于 avgPrice。 */

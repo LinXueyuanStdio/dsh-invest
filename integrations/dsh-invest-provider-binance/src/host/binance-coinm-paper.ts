@@ -40,6 +40,7 @@ import {
   matchPaperOrder,
   paperCloseOrder,
   paperConditional,
+  paperInstrumentRefOf,
   paperOpenOrderRow,
   paperOpenOrders,
   paperOrderOf,
@@ -47,6 +48,7 @@ import {
   paperOrdersBlob,
   paperRestingOrder,
   parsePaperOrders,
+  type PaperInstrumentRef,
   type PaperOrderBook,
   type PaperOrderState,
 } from './binance-paper-orders.ts';
@@ -98,7 +100,7 @@ interface CoinmExecutorSessionBook extends PaperOrderBook {
 /** checkpoint 里的形状；核心不解释，只负责原样存回。 */
 interface CoinmStateBlob {
   cash: number;
-  positions: readonly (ContractPositionState & { instrumentId: string; markPrice: number; notional: number })[];
+  positions: readonly (ContractPositionState & { instrument: PaperInstrumentRef; markPrice: number; notional: number })[];
   positionsValue: number;
   equity: number;
   kind: 'coinm';
@@ -170,11 +172,12 @@ function parseState(raw: unknown): { book: CoinmExecutorSessionBook; marks: Map<
   for (const row of value['positions']) {
     if (typeof row !== 'object' || row === null) return fail();
     const position = row as Record<string, unknown>;
-    const instrumentId = position['instrumentId'];
+    const instrument = paperInstrumentRefOf(position['instrument']);
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];
-    if (typeof instrumentId !== 'string' || !finite(qty) || qty === 0 || !finite(avgPrice)) return fail();
-    const symbol = binanceCoinmSymbol(instrumentId);
+    // 旧 checkpoint 只有 `instrumentId`：没有结构化身份就当坏账丢弃。
+    if (instrument === undefined || !finite(qty) || qty === 0 || !finite(avgPrice)) return fail();
+    const symbol = binanceCoinmSymbol(instrument.ticker);
     positions[symbol] = {
       qty,
       avgPrice,
@@ -464,7 +467,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       clientOrderId: order.clientOrderId,
       fillId: `${order.clientOrderId}:${book.seq}`,
       accountId: order.accountId,
-      instrumentId: order.instrumentId,
+      instrument: order.instrument,
       side: order.side,
       qty: order.filledQty,
       price: order.fillPrice ?? order.price,
@@ -572,7 +575,11 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const mark = await markOf(symbol, position.avgPrice);
       unrealized += pnlOf(position.qty, position.avgPrice, mark, book.contractSize);
       positions.push({
-        instrumentId: binanceCoinmInstrument(symbol),
+        instrument: {
+          venue: options.venue,
+          ticker: binanceCoinmInstrument(symbol),
+          market: INVERSE_MARKET,
+        },
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: mark,
@@ -647,7 +654,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     async place(intent, account) {
       const prefix = intentVenueOf(intent);
       if (prefix !== undefined && prefix !== dataVenue) {
-        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
+        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrument.venue}:${intent.instrument.ticker} 不属于 ${dataVenue}`);
       }
       const book = bookOf(account, intent.executorSessionId);
       if (book.liquidated) throw paperExecutionError('liquidated');
@@ -705,6 +712,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         ...(triggerPrice === undefined ? {} : { triggerPrice }),
         at,
         barAt: bar?.at ?? 0,
+        market: INVERSE_MARKET,
       });
 
       if (bar !== undefined) {
@@ -820,16 +828,20 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       let realized = 0;
       const effects: TradingEffect[] = entries.map((entry, index) => {
         const { position, mark, symbol } = entry;
-        const instrumentId = binanceCoinmInstrument(symbol);
+        const instrument: PaperInstrumentRef = {
+          venue: options.venue,
+          ticker: binanceCoinmInstrument(symbol),
+          market: INVERSE_MARKET,
+        };
         const qty = Math.abs(position.qty);
         const notional = qty * book.contractSize;
         realized += position.qty * book.contractSize * (1 / position.avgPrice - 1 / mark);
         const liquidationPrice = liquidationPriceOf(position);
         return {
           kind: 'liquidation',
-          effectId: `liq:${options.id}:${executorSessionId}:${instrumentId}:${position.openedSeq}`,
+          effectId: `liq:${options.id}:${executorSessionId}:${instrument.ticker}:${position.openedSeq}`,
           accountId: account.id,
-          instrumentId,
+          instrument,
           side: position.qty > 0 ? 'sell' : 'buy',
           qty,
           price: mark,
@@ -890,7 +902,11 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const positions: CoinmStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
         const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
         return {
-          instrumentId: binanceCoinmInstrument(symbol),
+          instrument: {
+            venue: options.venue,
+            ticker: binanceCoinmInstrument(symbol),
+            market: INVERSE_MARKET,
+          },
           qty: position.qty,
           avgPrice: position.avgPrice,
           leverage: position.leverage,

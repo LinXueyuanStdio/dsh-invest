@@ -212,8 +212,7 @@ function makeDiscoverOpeners(invest: unknown): DiscoverOpeners {
   const nav = navFaceOf(invest)?.nav;
   return {
     openInstrument(target, template, name) {
-      const targetId = target.instrumentId.trim();
-      if (targetId === '' || target.ticker.trim() === '') return false;
+      if (target.ticker.trim() === '') return false;
       if (typeof coreOpen === 'function') {
         try {
           return (coreOpen as (value: HomeOpenTarget, tpl?: string, display?: string) => boolean)(target, template, name) === true;

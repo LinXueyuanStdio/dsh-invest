@@ -27,7 +27,7 @@ function account(mode: TradingAccount['mode'] = 'testnet'): TradingAccount {
 }
 
 const intent = {
-  clientOrderId: 'cm-limit', executorSessionId: 'r1', accountId: 'cm1', instrumentId: 'BTC/USD:BTC', instrument: { venue: 'binance', ticker: 'BTC/USD:BTC' },
+  clientOrderId: 'cm-limit', executorSessionId: 'r1', accountId: 'cm1', instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
   side: 'buy' as const, type: 'limit' as const, qty: 2, limitPrice: 60_000, basis: 'sig',
 };
 
@@ -105,7 +105,7 @@ describe('Binance COIN-M 永续执行器', () => {
     });
     const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch, now: () => 1000 });
     await expect(executor.place({ ...intent, qty: 2.9, limitPrice: 60_000.05 }, account('testnet'))).resolves.toMatchObject({
-      clientOrderId: 'cm-limit', accountId: 'cm1', instrumentId: 'BTC/USD:BTC', side: 'buy',
+      clientOrderId: 'cm-limit', accountId: 'cm1', instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' }, side: 'buy',
       qty: 2, price: 60000, notional: 198, at: 1000, venueOrderId: '31',
     });
     const post = calls.find((call) => call.init?.method === 'POST')!;
@@ -133,7 +133,7 @@ describe('Binance COIN-M 永续执行器', () => {
     });
     const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch, now: () => 1 });
     await expect(executor.place({
-      clientOrderId: 'cm-market', executorSessionId: 'r1', accountId: 'cm1', instrumentId: 'BTC/USD:BTC', instrument: { venue: 'binance', ticker: 'BTC/USD:BTC' },
+      clientOrderId: 'cm-market', executorSessionId: 'r1', accountId: 'cm1', instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
       side: 'sell', type: 'market', qty: 3, referencePrice: 60_000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 3, price: 60000, notional: 300 });
 
@@ -184,11 +184,13 @@ describe('Binance COIN-M 永续执行器', () => {
       equity: 0.51,
       positions: [
         {
-          instrumentId: 'BTC/USD:BTC', qty: 2, avgPrice: 60000, markPrice: 61000, notional: 200,
+          instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
+          qty: 2, avgPrice: 60000, markPrice: 61000, notional: 200,
           liquidationPrice: 55000, leverage: 5, marginMode: 'isolated',
         },
         {
-          instrumentId: 'ETH/USD:ETH', qty: -3, avgPrice: 3000, markPrice: 2900, notional: 300,
+          instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'ETH/USD:ETH' },
+          qty: -3, avgPrice: 3000, markPrice: 2900, notional: 300,
           leverage: 3, marginMode: 'cross',
         },
       ],
@@ -299,7 +301,7 @@ describe('执行面封闭码', () => {
   it('空 symbol 映射到 not-covered（私有串留在 message）', async () => {
     const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch: async () => reply({}) });
     await expectExecutionFailure(
-      executor.place({ ...intent, instrumentId: '', instrument: { venue: 'binance', ticker: '' } }, account('testnet')),
+      executor.place({ ...intent, instrument: { venue: 'binance', market: 'inverse-btc', ticker: '' } }, account('testnet')),
       'not-covered',
       'binance-coinm-symbol-missing',
     );

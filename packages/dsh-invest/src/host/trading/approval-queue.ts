@@ -17,7 +17,7 @@ export type ApprovalDecision = 'allowed-once' | 'rejected';
 /** 审批队列保存的原始订单公共字段。 */
 export interface ApprovalOrderBase {
   readonly executorSessionId: string;
-  readonly instrumentId: string;
+  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly clientOrderId?: string;

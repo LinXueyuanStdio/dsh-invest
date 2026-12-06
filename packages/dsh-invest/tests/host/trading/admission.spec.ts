@@ -4,7 +4,7 @@ import type { AdmissionRoute, Signal } from '../../../src/shared/trading/index.t
 
 function signal(overrides: Partial<Signal> = {}): Signal {
   return {
-    id: 's1', instrumentId: 'BTC/USDT', kind: 'bar.close', at: 1000,
+    id: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, kind: 'bar.close', at: 1000,
     pointer: { fromSeq: 1, toSeq: 2 }, digest: 'close', dedupeKey: 'k',
     cooldownMs: 1000, severity: 'info', ...overrides,
   };

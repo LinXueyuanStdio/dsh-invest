@@ -19,6 +19,7 @@ import type {
   InjectSource,
   Connectivity,
   Inject,
+  InstrumentRef,
   Order,
   Reconcile,
   Subscription,
@@ -74,6 +75,16 @@ function counts(value: unknown): readonly number[] | undefined {
   return values;
 }
 
+/** 事件里的结构化身份；缺 ticker 就当没带。 */
+function instrumentRefOf(value: unknown): InstrumentRef | undefined {
+  const row = record(value);
+  const ticker = row === undefined ? undefined : text(row['ticker']);
+  if (row === undefined || ticker === undefined) return undefined;
+  const venue = text(row['venue']) ?? '';
+  const market = text(row['market']);
+  return { venue, ticker, ...(market === undefined ? {} : { market }) };
+}
+
 function orderFields(data: Record<string, unknown>): Mutable<OrderFields> {
   const patch: Mutable<OrderFields> = {};
   const executorId = text(data['executorId']);
@@ -86,6 +97,8 @@ function orderFields(data: Record<string, unknown>): Mutable<OrderFields> {
   if (venueOrderId !== undefined) patch.venueOrderId = venueOrderId;
   const instrument = text(data['instrument']);
   if (instrument !== undefined) patch.instrument = instrument;
+  const instrumentRef = instrumentRefOf(data['instrumentRef']);
+  if (instrumentRef !== undefined) patch.instrumentRef = instrumentRef;
   const mode = oneOf(data['mode'], MODES);
   if (mode !== undefined) patch.mode = mode;
   const kind = oneOf(data['kind'], ORDER_KINDS);

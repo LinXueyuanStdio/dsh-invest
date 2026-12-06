@@ -17,19 +17,24 @@ afterEach(async () => {
 });
 
 describe('transaction.csv', () => {
-  it('keeps 反向永续的 instrumentId 逐字不变', async () => {
+  it('keeps 反向永续的结构化标的逐字不变', async () => {
     const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({
       type: 'intent',
       intent: {
-        clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USD:BTC',
+        clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1',
+        instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
         side: 'buy', type: 'limit', qty: 1, limitPrice: 60000,
       },
     }, 1000);
     const transactions = await ledger.readTransactions();
-    expect(transactions.records[0]?.intent).toMatchObject({ instrumentId: 'BTC/USD:BTC' });
+    expect(transactions.records[0]?.intent).toMatchObject({
+      instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
+    });
     const table = parseCsv(await readFile(join(root, 'transaction.csv'), 'utf8'));
     expect(table[1]?.[3]).toBe('BTC/USD:BTC');
+    expect(table[1]?.[4]).toBe('binance');
+    expect(table[1]?.[5]).toBe('inverse-btc');
   });
 
   it('keeps one row per order, updates fills, and folds back into intent/fill', async () => {
@@ -37,19 +42,19 @@ describe('transaction.csv', () => {
     await ledger.apply({
       type: 'intent',
       intent: {
-        clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
         side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000,
         basis: '突破前高', exitPlan: '跌破 59000 退出', reduceOnly: true,
       },
     }, 1000);
     await ledger.apply({
       type: 'fill',
-      fill: { clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.004, price: 60000, notional: 240, feeNotional: 0.1, at: 1100 },
+      fill: { clientOrderId: 'c1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 0.004, price: 60000, notional: 240, feeNotional: 0.1, at: 1100 },
     }, 1100);
     await ledger.apply({ type: 'order-accepted', intent: { clientOrderId: 'c1' }, order: { clientOrderId: 'c1', venueOrderId: 'v1' } }, 1200);
     await ledger.apply({
       type: 'fill',
-      fill: { clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.006, price: 60000, notional: 360, feeNotional: 0.15, at: 1300 },
+      fill: { clientOrderId: 'c1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 0.006, price: 60000, notional: 360, feeNotional: 0.15, at: 1300 },
     }, 1300);
 
     const table = parseCsv(await readFile(join(root, 'transaction.csv'), 'utf8'));
@@ -80,7 +85,7 @@ describe('transaction.csv', () => {
     const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({
       type: 'intent',
-      intent: { clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
+      intent: { clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
     }, 1000);
     await ledger.apply({ type: 'order-accepted', intent: { clientOrderId: 'c1' }, order: { clientOrderId: 'c1', venueOrderId: 'v1' } }, 1100);
     await ledger.apply({ type: 'order-closed', clientOrderId: 'c1', resolution: 'canceled' }, 1200);
@@ -96,19 +101,19 @@ describe('transaction.csv', () => {
     const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({
       type: 'intent',
-      intent: { clientOrderId: 'open', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
+      intent: { clientOrderId: 'open', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
     }, 1000);
     await ledger.apply({
       type: 'fill',
-      fill: { clientOrderId: 'open', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, price: 100, notional: 100, at: 1100 },
+      fill: { clientOrderId: 'open', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 1, price: 100, notional: 100, at: 1100 },
     }, 1100);
     await ledger.apply({
       type: 'intent',
-      intent: { clientOrderId: 'close', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 1, limitPrice: 110, basis: 'signal_exit' },
+      intent: { clientOrderId: 'close', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'sell', type: 'limit', qty: 1, limitPrice: 110, basis: 'signal_exit' },
     }, 1200);
     await ledger.apply({
       type: 'fill',
-      fill: { clientOrderId: 'close', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, price: 110, notional: 55, at: 1300 },
+      fill: { clientOrderId: 'close', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'sell', qty: 0.5, price: 110, notional: 55, at: 1300 },
     }, 1300);
 
     const table = parseCsv(await readFile(join(root, 'transaction.csv'), 'utf8'));
@@ -135,7 +140,7 @@ describe('transaction.csv 读缓存', () => {
     const ledger = createOrderLedger({ store, path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({
       type: 'intent',
-      intent: { clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
+      intent: { clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
     }, 1_000);
 
     reads = 0;
@@ -148,7 +153,7 @@ describe('transaction.csv 读缓存', () => {
     // 写后身份失效：下一次读必须重新读。
     await ledger.apply({
       type: 'intent',
-      intent: { clientOrderId: 'c2', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'ETH/USDT', side: 'sell', type: 'limit', qty: 1, limitPrice: 200 },
+      intent: { clientOrderId: 'c2', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'ETH/USDT' }, side: 'sell', type: 'limit', qty: 1, limitPrice: 200 },
     }, 2_000);
     reads = 0;
     expect((await ledger.readTransactions()).records.length).toBeGreaterThan(1);
@@ -161,14 +166,14 @@ describe('transaction.csv 读缓存', () => {
     await ledger.apply({
       type: 'intent',
       intent: {
-        clientOrderId: 'c-stop', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c-stop', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
         side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, stopPrice: 61000, stopKind: 'stop',
       },
     }, 1000);
     await ledger.apply({
       type: 'order-accepted',
       order: {
-        resting: true, clientOrderId: 'c-stop', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy',
+        resting: true, clientOrderId: 'c-stop', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy',
         type: 'market', entryType: 'stop-market', qty: 0.01, price: 61000, triggerPrice: 61000, filledQty: 0, createdAt: 1000,
       },
     }, 1100);

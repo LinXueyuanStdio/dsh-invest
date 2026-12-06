@@ -95,14 +95,14 @@ function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLi
 
 function limitIntent(): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 'session-1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
+    clientOrderId: 'c1', executorSessionId: 'session-1', accountId: 'acc-1', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
     side: 'buy', qty: 1, basis: 'test', type: 'limit', limitPrice: 100,
   } as OrderIntent;
 }
 
 function marketIntent(): OrderIntent {
   return {
-    clientOrderId: 'c2', executorSessionId: 'session-1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
+    clientOrderId: 'c2', executorSessionId: 'session-1', accountId: 'acc-1', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
     side: 'buy', qty: 1, basis: 'test', type: 'market', referencePrice: 100,
   } as OrderIntent;
 }
@@ -173,7 +173,7 @@ describe('place', () => {
     const result = await executor.place(limitIntent(), ACCOUNT) as RestingOrder;
     expect(result).toMatchObject({
       resting: true, type: 'limit', clientOrderId: 'c1', accountId: 'acc-1',
-      instrumentId: 'gate:BTC/USDT', side: 'buy', qty: 1, price: 100, filledQty: 0, venueOrderId: 'v1',
+      instrument: { venue: 'gate', ticker: 'BTC/USDT' }, side: 'buy', qty: 1, price: 100, filledQty: 0, venueOrderId: 'v1',
     });
     expect(createOrder).toHaveBeenCalledWith('BTC/USDT', 'limit', 'buy', 1, 100, { clientOrderId: 'c1' });
   });
@@ -185,7 +185,7 @@ describe('place', () => {
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ createOrder }) });
     const result = await executor.place(limitIntent(), ACCOUNT);
     expect(result).toMatchObject({
-      clientOrderId: 'c1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT', side: 'buy',
+      clientOrderId: 'c1', accountId: 'acc-1', instrument: { venue: 'gate', ticker: 'BTC/USDT' }, side: 'buy',
       qty: 1, price: 100, notional: 100, feeNotional: 0.1, venueOrderId: 'v9', at: NOW,
     });
   });
@@ -307,7 +307,7 @@ describe('订单同步', () => {
   it('orderStatus 映射成交状态', async () => {
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     const order: RestingOrder = {
-      resting: true, clientOrderId: 'c1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
+      resting: true, clientOrderId: 'c1', accountId: 'acc-1', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
       side: 'buy', type: 'limit', qty: 1, price: 100, filledQty: 0, createdAt: NOW, venueOrderId: 'v1',
     };
     await expect(executor.orderStatus!(ACCOUNT, order)).resolves.toEqual({
@@ -336,7 +336,7 @@ describe('snapshot / funding / probe / reconcile', () => {
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.snapshot!(ACCOUNT)).resolves.toEqual({
       cash: 100,
-      positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 20_000, markPrice: 20_000, notional: 10_000 }],
+      positions: [{ instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT', market: 'spot' }, qty: 0.5, avgPrice: 20_000, markPrice: 20_000, notional: 10_000 }],
     });
   });
 
@@ -346,7 +346,7 @@ describe('snapshot / funding / probe / reconcile', () => {
       cash: 100,
       equity: 100,
       positions: [{
-        instrumentId: 'BTC/USDT:USDT', qty: -2, avgPrice: 100, markPrice: 110, notional: 220,
+        instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' }, qty: -2, avgPrice: 100, markPrice: 110, notional: 220,
         liquidationPrice: 150, leverage: 5, marginMode: 'cross',
       }],
     });

@@ -14,13 +14,19 @@ import {
   navSeries,
   portfolioViewId,
   valueBook,
+  instrumentKeyOf,
   type BookPosition,
   type PortfolioFill,
 } from '../../src/shared/trading/index.ts';
 
+const BTC = { venue: 'binance', ticker: 'BTC/USDT' };
+const ETH = { venue: 'binance', ticker: 'ETH/USDT' };
+const ETH_PERP = { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' };
+const SOL = { venue: 'binance', ticker: 'SOL/USDT' };
+
 /** 一条成交。 */
 function fill(overrides: Partial<PortfolioFill> & Pick<PortfolioFill, 'side' | 'qty' | 'price'>): PortfolioFill {
-  return { instrumentId: 'BTC/USDT', ...overrides };
+  return { instrument: BTC, ...overrides };
 }
 
 describe('组合：有符号成本', () => {
@@ -28,30 +34,30 @@ describe('组合：有符号成本', () => {
     const book = new Map<string, BookPosition>();
     expect(applyFill(book, fill({ side: 'buy', qty: 1, price: 100, fee: 1 }))).toBe(-1);
     expect(applyFill(book, fill({ side: 'buy', qty: 3, price: 200, fee: 2 }))).toBe(-2);
-    expect(book.get('BTC/USDT')).toEqual({ qty: 4, avgPrice: 175 });
+    expect(book.get(instrumentKeyOf(BTC))).toEqual({ instrument: BTC, qty: 4, avgPrice: 175 });
   });
 
   it('平仓结算已实现盈亏，部分平仓保留成本', () => {
     const book = new Map<string, BookPosition>();
     applyFill(book, fill({ side: 'buy', qty: 2, price: 100 }));
     expect(applyFill(book, fill({ side: 'sell', qty: 1, price: 130, fee: 1 }))).toBe(29);
-    expect(book.get('BTC/USDT')).toEqual({ qty: 1, avgPrice: 100 });
+    expect(book.get(instrumentKeyOf(BTC))).toEqual({ instrument: BTC, qty: 1, avgPrice: 100 });
   });
 
   it('反手时先平后开，剩余部分以成交价重设成本', () => {
     const book = new Map<string, BookPosition>();
     applyFill(book, fill({ side: 'buy', qty: 1, price: 100 }));
     expect(applyFill(book, fill({ side: 'sell', qty: 3, price: 120 }))).toBe(20);
-    expect(book.get('BTC/USDT')).toEqual({ qty: -2, avgPrice: 120 });
+    expect(book.get(instrumentKeyOf(BTC))).toEqual({ instrument: BTC, qty: -2, avgPrice: 120 });
   });
 
   it('空头用负成本：价格上涨时未实现为负', () => {
     const book = new Map<string, BookPosition>();
     applyFill(book, fill({ side: 'sell', qty: 2, price: 100 }));
-    expect(book.get('BTC/USDT')).toEqual({ qty: -2, avgPrice: 100 });
-    const { positions } = valueBook(book, new Map([['BTC/USDT', 90]]));
+    expect(book.get(instrumentKeyOf(BTC))).toEqual({ instrument: BTC, qty: -2, avgPrice: 100 });
+    const { positions } = valueBook(book, new Map([[instrumentKeyOf(BTC), 90]]));
     expect(positions[0]?.unrealizedPnl).toBe(20);
-    const { positions: worse } = valueBook(book, new Map([['BTC/USDT', 110]]));
+    const { positions: worse } = valueBook(book, new Map([[instrumentKeyOf(BTC), 110]]));
     expect(worse[0]?.unrealizedPnl).toBe(-20);
   });
 
@@ -59,13 +65,13 @@ describe('组合：有符号成本', () => {
     const book = new Map<string, BookPosition>();
     applyFill(book, fill({ side: 'buy', qty: 1, price: 100, fee: Number.NaN }));
     expect(applyFill(book, fill({ side: 'sell', qty: 1, price: 110 }))).toBe(10);
-    expect(book.has('BTC/USDT')).toBe(false);
+    expect(book.has(instrumentKeyOf(BTC))).toBe(false);
   });
 
   it('空账本上第一笔卖出直接开空', () => {
     const book = new Map<string, BookPosition>();
     expect(applyFill(book, fill({ side: 'sell', qty: 1, price: 50 }))).toBe(-0);
-    expect(book.get('BTC/USDT')).toEqual({ qty: -1, avgPrice: 50 });
+    expect(book.get(instrumentKeyOf(BTC))).toEqual({ instrument: BTC, qty: -1, avgPrice: 50 });
   });
 
   it('已实现盈亏把多笔成交的结算加起来', () => {
@@ -82,11 +88,11 @@ describe('组合：有符号成本', () => {
 describe('组合：估值与权重', () => {
   it('没有 mark 时退回成本价；行按标的排序', () => {
     const book = new Map<string, BookPosition>([
-      ['ETH/USDT', { qty: 1, avgPrice: 10 }],
-      ['BTC/USDT', { qty: 1, avgPrice: 20 }],
+      [instrumentKeyOf(ETH), { qty: 1, avgPrice: 10, instrument: ETH }],
+      [instrumentKeyOf(BTC), { qty: 1, avgPrice: 20, instrument: BTC }],
     ]);
     const { positions, unrealizedPnl } = valueBook(book, new Map());
-    expect(positions.map((position) => position.instrumentId)).toEqual(['BTC/USDT', 'ETH/USDT']);
+    expect(positions.map((position) => position.instrument)).toEqual([BTC, ETH]);
     expect(positions.every((position) => position.markPrice === position.avgPrice)).toBe(true);
     expect(unrealizedPnl).toBe(0);
   });
@@ -99,8 +105,8 @@ describe('组合：估值与权重', () => {
 
 describe('组合：account 切片', () => {
   const positions = [
-    { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 120, notional: 120 },
-    { instrumentId: 'ETH/USDT', qty: 2, avgPrice: 50, markPrice: 40, notional: 80 },
+    { instrument: BTC, qty: 1, avgPrice: 100, markPrice: 120, notional: 120 },
+    { instrument: ETH, qty: 2, avgPrice: 50, markPrice: 40, notional: 80 },
   ];
 
   it('权益、敞口、权重与未实现盈亏', () => {
@@ -121,7 +127,7 @@ describe('组合：account 切片', () => {
       asOf: 1,
       cash: 0,
       equity: 100,
-      positions: [{ instrumentId: 'ETH/USDT:USDT', qty: -2, avgPrice: 50, markPrice: 40, notional: 80 }],
+      positions: [{ instrument: ETH_PERP, qty: -2, avgPrice: 50, markPrice: 40, notional: 80 }],
       realizedPnl: 0,
     });
     expect(view.positions[0]?.notional).toBe(-80);
@@ -143,16 +149,16 @@ describe('组合：account 切片', () => {
 
   it('对账残差覆盖双方并集，差额是 venue - ours', () => {
     const ours = new Map<string, BookPosition>([
-      ['BTC/USDT', { qty: 1, avgPrice: 100 }],
-      ['SOL/USDT', { qty: 3, avgPrice: 10 }],
+      [instrumentKeyOf(BTC), { qty: 1, avgPrice: 100, instrument: BTC }],
+      [instrumentKeyOf(SOL), { qty: 3, avgPrice: 10, instrument: SOL }],
     ]);
     const view = buildAccountPortfolio({
       accountId: 'a1', label: 'Paper', asOf: 1, cash: 0, equity: 100, positions, realizedPnl: 0, ours,
     });
     expect(view.reconciliation).toEqual([
-      { instrumentId: 'BTC/USDT', oursQty: 1, venueQty: 1, diffQty: 0 },
-      { instrumentId: 'ETH/USDT', oursQty: 0, venueQty: 2, diffQty: 2 },
-      { instrumentId: 'SOL/USDT', oursQty: 3, venueQty: 0, diffQty: -3 },
+      { instrument: BTC, oursQty: 1, venueQty: 1, diffQty: 0 },
+      { instrument: ETH, oursQty: 0, venueQty: 2, diffQty: 2 },
+      { instrument: SOL, oursQty: 3, venueQty: 0, diffQty: -3 },
     ]);
   });
 });
@@ -165,9 +171,9 @@ describe('组合：strategy 切片', () => {
       asOf: 1,
       fills: [
         fill({ side: 'buy', qty: 1, price: 100 }),
-        fill({ instrumentId: 'ETH/USDT', side: 'sell', qty: 2, price: 50 }),
+        fill({ instrument: ETH, side: 'sell', qty: 2, price: 50 }),
       ],
-      marks: new Map([['BTC/USDT', 200], ['ETH/USDT', 25]]),
+      marks: new Map([[instrumentKeyOf(BTC), 200], [instrumentKeyOf(ETH), 25]]),
     });
     expect(view.id).toBe('strat:s1');
     expect(view.cash).toBeUndefined();
@@ -183,7 +189,7 @@ describe('组合：strategy 切片', () => {
     const view = buildStrategyPortfolio({
       strategyId: 's1', label: 'Zero', asOf: 1,
       fills: [fill({ side: 'buy', qty: 1, price: 0 })],
-      marks: new Map([['BTC/USDT', 0]]),
+      marks: new Map([[instrumentKeyOf(BTC), 0]]),
     });
     expect(view.exposure).toEqual({ net: 0, gross: 0 });
     expect(view.positions.map((position) => position.weight)).toEqual([0]);
@@ -200,12 +206,12 @@ describe('navSeries', () => {
   it('samples the union of fill and mark times and keeps the book marked', () => {
     const points = navSeries(
       [
-        { at: 10, instrumentId: 'BTC', side: 'buy', qty: 1, price: 100 },
-        { at: 30, instrumentId: 'BTC', side: 'sell', qty: 1, price: 120 },
+        { at: 10, instrument: BTC, side: 'buy', qty: 1, price: 100 },
+        { at: 30, instrument: BTC, side: 'sell', qty: 1, price: 120 },
       ],
       [
-        { at: 20, instrumentId: 'BTC', price: 110 },
-        { at: 40, instrumentId: 'BTC', price: 130 },
+        { at: 20, instrument: BTC, price: 110 },
+        { at: 40, instrument: BTC, price: 130 },
       ],
     );
     expect(points.map((point) => point.at)).toEqual([10, 20, 30, 40]);
@@ -220,7 +226,7 @@ describe('navSeries', () => {
   });
 
   it('falls back to cost when an instrument has no mark and honours the range', () => {
-    const fills = [{ at: 10, instrumentId: 'ETH', side: 'buy' as const, qty: 2, price: 50 }];
+    const fills = [{ at: 10, instrument: ETH, side: 'buy' as const, qty: 2, price: 50 }];
     const points = navSeries(fills, []);
     expect(points).toEqual([{ at: 10, net: 100, gross: 100, realizedPnl: 0, unrealizedPnl: 0 }]);
     expect(navSeries(fills, [], { from: 11 })).toEqual([]);
@@ -230,12 +236,12 @@ describe('navSeries', () => {
   it('sorts unsorted events and keeps the final point when sampling', () => {
     const points = navSeries(
       [
-        { at: 30, instrumentId: 'BTC', side: 'buy' as const, qty: 1, price: 100 },
-        { at: 10, instrumentId: 'BTC', side: 'buy' as const, qty: 1, price: 90 },
+        { at: 30, instrument: BTC, side: 'buy' as const, qty: 1, price: 100 },
+        { at: 10, instrument: BTC, side: 'buy' as const, qty: 1, price: 90 },
       ],
       [
-        { at: 20, instrumentId: 'BTC', price: 95 },
-        { at: 5, instrumentId: 'BTC', price: 80 },
+        { at: 20, instrument: BTC, price: 95 },
+        { at: 5, instrument: BTC, price: 80 },
       ],
       { maxPoints: 2 },
     );
@@ -247,7 +253,7 @@ describe('navSeries', () => {
   it('returns no points without events and downsamples while keeping the last one', () => {
     expect(navSeries([], [])).toEqual([]);
     const fills = Array.from({ length: 20 }, (_, index) => ({
-      at: index + 1, instrumentId: 'BTC', side: 'buy' as const, qty: 1, price: 100 + index,
+      at: index + 1, instrument: BTC, side: 'buy' as const, qty: 1, price: 100 + index,
     }));
     const sampled = navSeries(fills, [], { maxPoints: 5 });
     expect(sampled.length).toBeLessThanOrEqual(6);

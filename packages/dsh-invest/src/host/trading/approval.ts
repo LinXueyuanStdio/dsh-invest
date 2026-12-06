@@ -14,7 +14,7 @@
  */
 
 import type { ActionRunContext } from '../../shared/actions.ts';
-import type { RiskApprovalRequest } from '../../shared/trading/index.ts';
+import { instrumentLabelOf, type RiskApprovalRequest } from '../../shared/trading/index.ts';
 import { approvalLocale } from './approval-locale.ts';
 import type { ApprovalBroker } from './actions.ts';
 
@@ -166,7 +166,7 @@ function detailOf(request: RiskApprovalRequest, zh: boolean): string {
     : request.limitPrice === undefined ? '—' : `${pick(zh, '限价', 'Limit')} ${moneyOf(request.limitPrice)}`;
   const reference = request.type === 'market' ? request.referencePrice : request.limitPrice;
   const notional = request.qty === undefined || reference === undefined ? undefined : request.qty * reference;
-  items.push(`**${sideLabel(request.side, zh)} · ${textOf(request.instrumentId ?? '—')}**`);
+  items.push(`**${sideLabel(request.side, zh)} · ${request.instrument === undefined ? '—' : instrumentLabelOf(request.instrument)}**`);
   items.push(`**${pick(zh, '数量', 'Qty')}** ${numberText(request.qty)}`);
   items.push(`**${pick(zh, '价格', 'Price')}** ${price}`);
   if (notional !== undefined) items.push(`**${pick(zh, '名义', 'Notional')}** ${moneyOf(notional)}`);
@@ -217,7 +217,7 @@ export function createHostApproval(
         const priceText = request.type === 'market'
           ? `market ~${request.referencePrice ?? '?'}`
           : `@ ${request.limitPrice ?? '?'}`;
-        return `place ${request.side ?? ''} ${request.qty ?? ''} ${request.instrumentId ?? ''} ${priceText} on executorSession ${request.executorSessionId}`;
+        return `place ${request.side ?? ''} ${request.qty ?? ''} ${request.instrument === undefined ? '' : instrumentLabelOf(request.instrument)} ${priceText} on executorSession ${request.executorSessionId}`;
       })());
     const detail = request.detail ?? detailOf(request, zh);
     const header = request.header ?? (request.kind === 'session-start'

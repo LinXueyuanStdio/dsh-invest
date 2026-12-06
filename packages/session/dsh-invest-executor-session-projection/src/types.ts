@@ -78,6 +78,7 @@ export interface Reconcile {
   readonly local?: unknown;
   readonly venue?: unknown;
   readonly instrument?: string;
+  readonly instrumentRef?: InstrumentRef;
   readonly severity?: string;
   readonly resolvedBy?: string;
   readonly resultingSeqs?: readonly number[];
@@ -88,6 +89,13 @@ export interface Reconcile {
 }
 
 /** order/* 八个状态共用一个形状：后到的事件只覆盖它自己带的字段。 */
+/** 结构化标的身份（与交易面的 `OrderInstrumentRef` 同形）。 */
+export interface InstrumentRef {
+  readonly venue: string;
+  readonly market?: string;
+  readonly ticker: string;
+}
+
 export interface Order {
   readonly clientOrderId: string;
   readonly status: OrderStatus;
@@ -100,6 +108,7 @@ export interface Order {
   readonly price?: number;
   readonly kind?: OrderKind;
   readonly instrument?: string;
+  readonly instrumentRef?: InstrumentRef;
   readonly side?: OrderSide;
   readonly orderType?: OrderType;
   readonly reduceOnly?: boolean;
@@ -122,6 +131,7 @@ export interface Fill {
   readonly mode?: Mode;
   /** 执行器写在成交上的标的；组合视图要用它，不能靠订单反查。 */
   readonly instrument?: string;
+  readonly instrumentRef?: InstrumentRef;
   /** 下单方 id；订单行按它对齐，比 venue 单号稳。 */
   readonly clientOrderId?: string;
   /** 成交方向；没有对应订单行时（外部采纳）只能写在成交上。 */

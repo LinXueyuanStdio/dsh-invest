@@ -44,6 +44,7 @@ import {
   matchPaperOrder,
   paperCloseOrder,
   paperConditional,
+  paperInstrumentRefOf,
   paperOpenOrderRow,
   paperOrderOf,
   paperOrderStatus,
@@ -51,6 +52,7 @@ import {
   paperOpenOrders,
   paperRestingOrder,
   parsePaperOrders,
+  type PaperInstrumentRef,
   type PaperOrderBook,
   type PaperOrderState,
 } from './binance-paper-orders.ts';
@@ -80,7 +82,7 @@ interface SpotExecutorSessionBook extends PaperOrderBook {
 /** checkpoint 里的形状；核心不解释，只负责原样存回。 */
 interface SpotStateBlob {
   cash: number;
-  positions: readonly (SpotPositionState & { instrumentId: string; markPrice: number; notional: number })[];
+  positions: readonly (SpotPositionState & { instrument: PaperInstrumentRef; markPrice: number; notional: number })[];
   positionsValue: number;
   equity: number;
   kind: 'spot';
@@ -131,11 +133,12 @@ function parseState(raw: unknown): { book: SpotExecutorSessionBook; marks: Map<s
   for (const row of value['positions']) {
     if (typeof row !== 'object' || row === null) return fail();
     const position = row as Record<string, unknown>;
-    const instrumentId = position['instrumentId'];
+    const instrument = paperInstrumentRefOf(position['instrument']);
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];
-    // 现货不可能有负持仓：出现就是坏文件。
-    if (typeof instrumentId !== 'string' || !finite(qty) || qty <= 0 || !finite(avgPrice)) return fail();
+    // 旧 checkpoint 只有 `instrumentId`：没有结构化身份就当坏账丢弃。
+    // 现货不可能有负持仓：负数量同样当坏文件。
+    if (instrument === undefined || !finite(qty) || qty <= 0 || !finite(avgPrice)) return fail();
     const symbol = position['symbol'];
     if (typeof symbol !== 'string' || symbol === '') return fail();
     positions[symbol] = { qty, avgPrice };
@@ -296,7 +299,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       clientOrderId: order.clientOrderId,
       fillId: `${order.clientOrderId}:${book.seq}`,
       accountId: order.accountId,
-      instrumentId: order.instrumentId,
+      instrument: order.instrument,
       side: order.side,
       qty: order.filledQty,
       price: order.fillPrice ?? (order.filledQty > 0 ? order.filledNotional / order.filledQty : order.price),
@@ -358,7 +361,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       const notional = position.qty * mark;
       positionsValue += notional;
       positions.push({
-        instrumentId: paperInstrumentIdOf(symbol),
+        instrument: { venue: options.venue, ticker: paperInstrumentIdOf(symbol), market: 'spot' },
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: mark,
@@ -411,7 +414,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     async place(intent, account) {
       const prefix = intentVenueOf(intent);
       if (prefix !== undefined && prefix !== dataVenue) {
-        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
+        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrument.venue}:${intent.instrument.ticker} 不属于 ${dataVenue}`);
       }
       const sessionId = intent.executorSessionId;
       const book = bookOf(account, sessionId);
@@ -464,6 +467,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         ...(triggerPrice === undefined ? {} : { triggerPrice }),
         at,
         barAt: bar?.at ?? 0,
+        market: 'spot',
       });
 
       if (bar !== undefined) {
@@ -559,7 +563,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
         return {
           symbol,
-          instrumentId: paperInstrumentIdOf(symbol),
+          instrument: { venue: options.venue, ticker: paperInstrumentIdOf(symbol), market: 'spot' },
           qty: position.qty,
           avgPrice: position.avgPrice,
           markPrice,

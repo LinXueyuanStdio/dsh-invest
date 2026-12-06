@@ -268,9 +268,11 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
           if (query.market !== undefined && explicit === undefined) {
             throw new FeedError('not-covered', `${manifest.id} 没有市场 ${query.market}`);
           }
-          if (explicit !== undefined && !explicit.matcher(query.ticker, { ...context, market: explicit.id })) {
-            throw new FeedError('not-covered', `${query.ticker} 不在 ${manifest.id} 的市场 ${explicit.id} 里`);
-          }
+          /*
+           * 显式声明了市场就按它走：`matcher` 的职责是从裸 ticker **推断**市场，
+           * 调用方已经把结构化市场给出来时再拿 ticker 形状去否它是多余的 ——
+           * `linear-usdt` 的 `NVDAUSDT`、`stock` 的 `600519` 都是这种写法。
+           */
           const defaulted = matches.length > 1 && manifest.defaultMarket !== undefined
             ? entries.find((entry) => entry.id === manifest.defaultMarket)
             : undefined;

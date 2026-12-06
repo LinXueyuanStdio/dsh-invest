@@ -37,7 +37,7 @@ import { binanceCredentials } from './host/binance-credentials.ts';
 import { SPOT_PREFIXES } from './host/binance-spot.ts';
 import { FUTURES_PREFIXES } from './host/binance-futures.ts';
 import { COINM_PREFIXES } from './host/binance-coinm.ts';
-import { INVERSE_MARKET, LINEAR_MARKET, SPOT_MARKET, tradingInstrumentOf } from './shared/market.ts';
+import { INVERSE_MARKET, LINEAR_MARKET, SPOT_MARKET } from './shared/market.ts';
 import {
   EXECUTION_MARKETS,
   EXECUTION_MODES,
@@ -346,7 +346,6 @@ export function binanceExecutionFacet(
      * `BTC/USD:BTC` / `BTC/USDT`。执行器的 `binanceSymbol()` / `binanceCoinmSymbol()`
      * 都认这个形式，持仓与风控白名单也从这里对齐 —— 不要在客户端再拼一遍。
      */
-    instrumentIdOf: tradingInstrumentOf,
     // COIN-M 没有 paper；全局 caps.modes 表达不了，必须按市场收窄。
     modesFor: binanceModesFor,
     createIn(mode, market, scope) {

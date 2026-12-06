@@ -76,14 +76,16 @@ function executorFor(venue: string, market: string, bars: Record<string, PaperBa
   return { executor, calls };
 }
 
-function marketIntent(side: 'buy' | 'sell', qty: number, instrumentId = `${VENUE}:510050`): OrderIntent {
-  const at = instrumentId.indexOf(':');
+function marketIntent(
+  side: 'buy' | 'sell',
+  qty: number,
+  instrument: OrderIntent['instrument'] = { venue: VENUE, ticker: '510050' },
+): OrderIntent {
   return {
     clientOrderId: `${side}-${qty}`,
     executorSessionId: RUN,
     accountId: ACCOUNT.id,
-    instrumentId,
-    instrument: { venue: at < 0 ? VENUE : instrumentId.slice(0, at), ticker: at < 0 ? instrumentId : instrumentId.slice(at + 1) },
+    instrument,
     side,
     qty,
     basis: '测试',
@@ -97,7 +99,7 @@ function limitIntent(side: 'buy' | 'sell', qty: number, limitPrice: number): Ord
     clientOrderId: `limit-${side}-${qty}-${limitPrice}`,
     executorSessionId: RUN,
     accountId: ACCOUNT.id,
-    instrumentId: `${VENUE}:510050`, instrument: { venue: VENUE, ticker: '510050' },
+    instrument: { venue: VENUE, ticker: '510050' },
     side,
     qty,
     basis: '测试',
@@ -135,7 +137,7 @@ describe('买入与费用', () => {
     expect(fill).toMatchObject({
       clientOrderId: 'buy-100',
       accountId: ACCOUNT.id,
-      instrumentId: `${VENUE}:510050`,
+      instrument: { venue: VENUE, ticker: '510050' },
       side: 'buy',
       qty: 100,
       price: BAR.close,
@@ -151,7 +153,7 @@ describe('买入与费用', () => {
     expect(snapshot.cash).toBeCloseTo(10_000 - 1000 - commission, 10);
     expect(snapshot.fees).toBeCloseTo(commission, 10);
     expect(snapshot.positions).toEqual([{
-      instrumentId: `${VENUE}:510050`,
+      instrument: { venue: VENUE, ticker: '510050' },
       qty: 100,
       avgPrice: BAR.close,
       markPrice: BAR.close,
@@ -255,7 +257,7 @@ describe('撮合：只认湖里的那根 bar', () => {
 
   it('标的必须属于本执行器的 venue', async () => {
     const { executor } = executorOf({ '510050': BAR }, { at: NOW });
-    await expect(executor.place(marketIntent('sell', 100, 'eastmoney.sz.etf:510050'), ACCOUNT))
+    await expect(executor.place(marketIntent('sell', 100, { venue: 'eastmoney.sz.etf', ticker: '510050' }), ACCOUNT))
       .rejects.toMatchObject({ code: 'not-covered', message: expect.stringContaining('eastmoney-paper-instrument-invalid') });
   });
 
@@ -266,27 +268,24 @@ describe('撮合：只认湖里的那根 bar', () => {
       .rejects.toMatchObject({ code: 'rejected', message: 'instrument-required' });
   });
 
-  it('标的只读 instrument；不从 instrumentId 反解', async () => {
+  it('标的只读 instrument；旧 instrumentId 字段不再参与', async () => {
     const { executor, calls } = executorOf({ '510050': BAR }, { at: NOW });
-    // `instrumentId` 故意写成深市代码：读湖仍按 `instrument.ticker` 的 510050。
-    const fill = await executor.place({
-      ...marketIntent('buy', 100, `${VENUE}:510050`),
+    // 旧字段故意写成深市代码：读湖仍按 `instrument.ticker` 的 510050。
+    const stray = {
+      ...marketIntent('buy', 100),
       instrumentId: `${VENUE}:159915`,
-      instrument: { venue: VENUE, ticker: '510050' },
-    }, ACCOUNT);
+    } as unknown as OrderIntent;
+    const fill = await executor.place(stray, ACCOUNT);
     expect(calls[0]).toEqual([VENUE, MARKET, '510050']);
     expect(fill.price).toBe(BAR.close);
   });
 
-  it('成交回显订单写法，持仓用 <venue>:<code> 的规范 id', async () => {
+  it('成交与持仓都回显结构化标的', async () => {
     const { executor } = executorOf({ '510050': BAR }, { at: NOW });
-    const fill = await executor.place({
-      ...marketIntent('buy', 100, `${VENUE}:etf:510050`),
-      instrument: { venue: VENUE, ticker: '510050' },
-    }, ACCOUNT);
-    expect(fill.instrumentId).toBe(`${VENUE}:etf:510050`);
+    const fill = await executor.place(marketIntent('buy', 100, { venue: VENUE, ticker: '510050' }), ACCOUNT);
+    expect(fill.instrument).toEqual({ venue: VENUE, ticker: '510050' });
     const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
-    expect(snapshot.positions[0]!.instrumentId).toBe(`${VENUE}:510050`);
+    expect(snapshot.positions[0]!.instrument).toEqual({ venue: VENUE, ticker: '510050' });
   });
 });
 
@@ -295,21 +294,21 @@ describe('其他 A 股 venue 与整手卖出', () => {
     const clock = { at: NOW };
     const { executor } = executorFor('eastmoney.bj.stock', 'stock', { '430047': BAR }, clock);
     const account: TradingAccount = { ...ACCOUNT, executorId: 'paper:eastmoney.bj.stock:stock' };
-    const fill = await executor.place(marketIntent('buy', 100, 'eastmoney.bj.stock:430047'), account);
-    expect(fill.instrumentId).toBe('eastmoney.bj.stock:430047');
+    const fill = await executor.place(marketIntent('buy', 100, { venue: 'eastmoney.bj.stock', ticker: '430047' }), account);
+    expect(fill.instrument).toEqual({ venue: 'eastmoney.bj.stock', ticker: '430047' });
     const snapshot = await executor.snapshotExecutorSession(account, RUN);
-    expect(snapshot.positions[0]!.instrumentId).toBe('eastmoney.bj.stock:430047');
+    expect(snapshot.positions[0]!.instrument).toEqual({ venue: 'eastmoney.bj.stock', ticker: '430047' });
   });
 
   it('股票收过户费与卖出印花税，ETF 不收', async () => {
     const clock = { at: NOW };
     const { executor } = executorFor('eastmoney.sh.stock', 'stock', { '600519': BAR }, clock);
     const account: TradingAccount = { ...ACCOUNT, executorId: 'paper:eastmoney.sh.stock:stock' };
-    const buy = await executor.place(marketIntent('buy', 100, 'eastmoney.sh.stock:600519'), account);
+    const buy = await executor.place(marketIntent('buy', 100, { venue: 'eastmoney.sh.stock', ticker: '600519' }), account);
     // 佣金 5 + 过户费 1000 × 0.1bp = 0.01。
     expect(buy.feeNotional).toBeCloseTo(5.01, 10);
     clock.at = Date.parse('2026-11-19T10:00:00+08:00');
-    const sell = await executor.place(marketIntent('sell', 100, 'eastmoney.sh.stock:600519'), account);
+    const sell = await executor.place(marketIntent('sell', 100, { venue: 'eastmoney.sh.stock', ticker: '600519' }), account);
     // 佣金 5 + 过户费 0.01 + 印花税 1000 × 5bp = 0.5。
     expect(sell.feeNotional).toBeCloseTo(5.51, 10);
   });
@@ -334,22 +333,22 @@ describe('涨跌停', () => {
   it('创业板 20%、北交所 30%', async () => {
     const clock = { at: NOW };
     const chinext = executorFor('eastmoney.sz.stock', 'stock', { '300750': { ...BAR, close: 12, high: 12, low: 12 } }, clock).executor;
-    await expect(chinext.place({ ...marketIntent('buy', 100, 'eastmoney.sz.stock:300750'), referencePrice: 10 } as OrderIntent, ACCOUNT)).resolves.toBeDefined();
+    await expect(chinext.place({ ...marketIntent('buy', 100, { venue: 'eastmoney.sz.stock', ticker: '300750' }), referencePrice: 10 } as OrderIntent, ACCOUNT)).resolves.toBeDefined();
     const chinextBad = executorFor('eastmoney.sz.stock', 'stock', { '300750': { ...BAR, close: 12.5, high: 12.5, low: 12.5 } }, clock).executor;
-    await expect(chinextBad.place({ ...marketIntent('buy', 100, 'eastmoney.sz.stock:300750'), referencePrice: 10 } as OrderIntent, ACCOUNT))
+    await expect(chinextBad.place({ ...marketIntent('buy', 100, { venue: 'eastmoney.sz.stock', ticker: '300750' }), referencePrice: 10 } as OrderIntent, ACCOUNT))
       .rejects.toMatchObject({ code: 'rejected', message: 'price-limit-exceeded' });
 
     const bj = executorFor('eastmoney.bj.stock', 'stock', { '430047': { ...BAR, close: 13, high: 13, low: 13 } }, clock).executor;
-    await expect(bj.place({ ...marketIntent('buy', 100, 'eastmoney.bj.stock:430047'), referencePrice: 10 } as OrderIntent, ACCOUNT)).resolves.toBeDefined();
+    await expect(bj.place({ ...marketIntent('buy', 100, { venue: 'eastmoney.bj.stock', ticker: '430047' }), referencePrice: 10 } as OrderIntent, ACCOUNT)).resolves.toBeDefined();
     const bjBad = executorFor('eastmoney.bj.stock', 'stock', { '430047': { ...BAR, close: 13.1, high: 13.1, low: 13.1 } }, clock).executor;
-    await expect(bjBad.place({ ...marketIntent('buy', 100, 'eastmoney.bj.stock:430047'), referencePrice: 10 } as OrderIntent, ACCOUNT))
+    await expect(bjBad.place({ ...marketIntent('buy', 100, { venue: 'eastmoney.bj.stock', ticker: '430047' }), referencePrice: 10 } as OrderIntent, ACCOUNT))
       .rejects.toMatchObject({ code: 'rejected', message: 'price-limit-exceeded' });
   });
 
   it('创业板 ST 仍走 20% 板块幅度', async () => {
     const clock = { at: NOW };
     const st = executorFor('eastmoney.sz.stock', 'stock', { '300001': { ...BAR, close: 12, high: 12, low: 12 } }, clock, { name: 'ST某某' }).executor;
-    await expect(st.place({ ...marketIntent('buy', 100, 'eastmoney.sz.stock:300001'), referencePrice: 10 } as OrderIntent, ACCOUNT))
+    await expect(st.place({ ...marketIntent('buy', 100, { venue: 'eastmoney.sz.stock', ticker: '300001' }), referencePrice: 10 } as OrderIntent, ACCOUNT))
       .resolves.toBeDefined();
   });
 
@@ -371,7 +370,7 @@ describe('checkpoint 状态', () => {
     const snapshot = await restored.executor.snapshotExecutorSession(ACCOUNT, RUN);
     // 1000 元：佣金 5（最低）；ETF 免过户费。
     expect(snapshot.cash).toBeCloseTo(8995, 6);
-    expect(snapshot.positions[0]).toMatchObject({ instrumentId: `${VENUE}:510050`, qty: 100, avgPrice: 10 });
+    expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: VENUE, ticker: '510050' }, qty: 100, avgPrice: 10 });
     // 同一天恢复，当天买入的 100 股仍被 T+1 锁着。
     await expect(restored.executor.place(marketIntent('sell', 100), ACCOUNT))
       .rejects.toMatchObject({ message: 't1-not-sellable' });

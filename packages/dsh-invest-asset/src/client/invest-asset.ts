@@ -8,6 +8,7 @@
  */
 
 import type { InvestPortfoliosApi, PortfolioView } from 'dsh-invest/client/service';
+import { instrumentIdOf } from './format.ts';
 import type {
   InvestAssetDelta,
   InvestAssetHandlers,
@@ -31,18 +32,21 @@ function portfolioOf(portfolio: PortfolioView): InvestAssetPortfolio {
     scope: portfolio.scope,
     asOf: portfolio.asOf,
     ...(portfolio.executor?.marketType === undefined ? {} : { marketType: portfolio.executor.marketType }),
-    positions: portfolio.positions.map((position) => ({
-      instrumentId: position.instrumentId,
-      ...(position.venue === undefined ? {} : { venue: position.venue }),
-      ...(position.ticker === undefined ? {} : { ticker: position.ticker }),
-      ...(position.market === undefined ? {} : { market: position.market }),
-      qty: position.qty,
-      avgPrice: position.avgPrice,
-      markPrice: position.markPrice,
-      notional: position.notional,
-      unrealizedPnl: position.unrealizedPnl,
-      weight: position.weight,
-    })),
+    positions: portfolio.positions.map((position) => {
+      const market = position.instrument.market ?? portfolio.executor?.marketType;
+      return {
+        instrumentId: instrumentIdOf(position.instrument, portfolio.executor?.marketType),
+        venue: position.instrument.venue,
+        ticker: position.instrument.ticker,
+        ...(market === undefined ? {} : { market }),
+        qty: position.qty,
+        avgPrice: position.avgPrice,
+        markPrice: position.markPrice,
+        notional: position.notional,
+        unrealizedPnl: position.unrealizedPnl,
+        weight: position.weight,
+      };
+    }),
   };
 }
 

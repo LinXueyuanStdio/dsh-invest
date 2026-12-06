@@ -76,7 +76,8 @@ describe('ccxtManifests', () => {
     expect(lake.caps.weightPerMinute).toBe(600);
     // 湖实际注册的是 create() 造出来的 BarSource，权重必须也跟上。
     const created = lake.create({ fetchJson: async () => { throw new Error('unused'); } } as never);
-    expect(created.bars.limits.weightPerMinute).toBe(600);
+    const driver = Array.isArray(created) ? created[0]! : created;
+    expect(driver.bars.limits.weightPerMinute).toBe(600);
   });
 
   it('Polymarket 永续在命名空间里,与预测市场的 venue `polymarket` 井水不犯河水', () => {

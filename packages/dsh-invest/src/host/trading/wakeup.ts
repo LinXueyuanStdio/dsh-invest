@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { AdmissionRoute, Signal } from '../../shared/trading/index.ts';
+import { instrumentLabelOf, type AdmissionRoute, type Signal } from '../../shared/trading/index.ts';
 import type { WakeupSink } from './admission.ts';
 
 /** agent 的最小面。 */
@@ -34,7 +34,7 @@ interface AgentsLike {
 function digestOf(signal: Signal): string {
   const text = signal.digest.replace(/\s+/g, ' ').trim().slice(0, 600);
   const executorSession = signal.executorSessionId === undefined ? '' : ` executorSession=${signal.executorSessionId}`;
-  return `[dsh-invest signal] ${signal.kind} ${signal.instrumentId} @ ${new Date(signal.at).toISOString()}`
+  return `[dsh-invest signal] ${signal.kind} ${instrumentLabelOf(signal.instrument)} @ ${new Date(signal.at).toISOString()}`
     + ` seq ${signal.pointer.fromSeq}..${signal.pointer.toSeq}${executorSession}: ${text}`
     + '\n下一步：invest_action list_actions → session.status / session.journal 看事实 → 需要时 trade.place。';
 }

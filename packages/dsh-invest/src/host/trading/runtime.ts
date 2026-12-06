@@ -42,11 +42,13 @@ import {
   navSeries,
   type RestingOrder,
   instrumentKeyOf,
+  instrumentLabelOf,
   orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
 import { parseExecutorId } from '../../shared/trading/executor-id.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
+import type { OrderInstrumentRef } from '../../shared/trading/types.ts';
 import { probeEgressIp, type EgressProbe } from './egress.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue } from './approval-queue.ts';
@@ -124,7 +126,7 @@ export interface TradingRuntime {
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   attachStrategy(strategyId: string, sessionId: string): Promise<{ value: Strategy; revision: number }>;
   detachStrategy(strategyId: string): Promise<{ value: Strategy; revision: number }>;
-  positions(accountId: string): readonly { readonly instrumentId: string; readonly qty: number; readonly avgPrice: number }[];
+  positions(accountId: string): readonly import('../../shared/trading/types.ts').HoldingView[];
   accountPositions(accountId: string): Promise<readonly HoldingView[]>;
   /** 投资组合（派生视图）：account 切片 + strategy 切片。 */
   portfolioViews(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
@@ -153,7 +155,7 @@ interface PaperConditional {
   readonly executorSessionId: string;
   readonly clientOrderId: string;
   readonly accountId: string;
-  readonly instrumentId: string;
+  readonly instrument: OrderInstrumentRef;
   readonly intent: OrderIntent;
   extreme?: number;
   activated?: boolean;
@@ -175,6 +177,7 @@ export interface ExecutorProjection {
   readonly positions: readonly {
     readonly accountId: string;
     readonly instrument: string;
+    readonly instrumentRef?: OrderInstrumentRef;
     readonly qty: string;
     readonly avg: string;
     readonly mark?: string;
@@ -186,6 +189,7 @@ export interface ExecutorProjection {
   readonly fills: readonly {
     readonly accountId: string;
     readonly instrument?: string;
+    readonly instrumentRef?: OrderInstrumentRef;
     readonly side?: 'buy' | 'sell';
     readonly qty: string;
     readonly price: string;
@@ -287,13 +291,13 @@ function projectionFillOf(
   fill: ExecutorProjection['fills'][number],
   venue: string | undefined,
 ): PortfolioFill | undefined {
-  if (fill.instrument === undefined || fill.side === undefined) return undefined;
+  if (fill.instrumentRef === undefined || fill.side === undefined) return undefined;
   const qty = Number(fill.qty);
   const price = Number(fill.price);
   if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return undefined;
   const fee = fill.fee === undefined ? 0 : Number(fill.fee);
   return {
-    instrumentId: qualifyInstrument(fill.instrument, venue),
+    instrument: fill.instrumentRef,
     side: fill.side,
     qty,
     price,
@@ -301,17 +305,11 @@ function projectionFillOf(
   };
 }
 
-/**
- * 执行器报的标的常常不带场所(`BTC/USDT`):报价、图表、详情都按 `venue:ticker`
- * 找源,裸 id 只会得到「所有报价源都没有返回这批标的」。组合视图是读模型,
- * 在这里补上场所,下游不必各自猜。
- * @param instrument - 执行器给的标的。
- * @param venue - 该成交所属账户的执行器场所。
- * @returns 带场所的 id;已经有场所或没有场所信息时原样返回。
- */
-function qualifyInstrument(instrument: string, venue: string | undefined): string {
-  if (instrument.includes(':') || venue === undefined || venue.trim() === '') return instrument;
-  return `${venue.trim()}:${instrument}`;
+/** 执行器报的结构化标的缺场所时补上账户场所。 */
+function withVenue<T extends OrderInstrumentRef>(instrument: T, venue: string | undefined): T {
+  return instrument.venue.trim() === '' && venue !== undefined && venue.trim() !== ''
+    ? { ...instrument, venue: venue.trim() }
+    : instrument;
 }
 
 /**
@@ -443,9 +441,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
 
-  /** 标的 id 的 venue 前缀：`tencent:000001` → `tencent`。 */
-  /** `BINANCE:BTCUSDT` 与 `BTC/USDT` 视为同一标的。 */
-  function sameInstrument(left: string, right: string): boolean {
+  function sameInstrument(left: OrderInstrumentRef, right: OrderInstrumentRef): boolean {
     return instrumentKeyOf(left) === instrumentKeyOf(right);
   }
 
@@ -520,22 +516,22 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   async function cancelProtectivesWhenFlat(
     executorSession: ExecutorSession,
     account: TradingAccount,
-    instrumentId: string,
+    instrument: OrderInstrumentRef,
   ): Promise<void> {
     let held: number;
     try {
       const positions = await positionsOfAccount(account);
       held = positions
-        .filter((position) => sameInstrument(position.instrumentId, instrumentId))
+        .filter((position) => sameInstrument(position.instrument, instrument))
         .reduce((sum, position) => sum + Math.abs(position.qty), 0);
     } catch (error) {
-      warn(`检查保护单时读持仓失败(${instrumentId}):${String(error)}`);
+      warn(`检查保护单时读持仓失败(${instrumentLabelOf(instrument)}):${String(error)}`);
       return;
     }
     if (held > 0) return;
     const stale = protective.list().filter((order) => order.executorSessionId === executorSession.id
       && order.status === 'armed'
-      && sameInstrument(order.instrumentId, instrumentId));
+      && sameInstrument(order.instrument, instrument));
     if (stale.length === 0) return;
     for (const order of stale) {
       if (!protective.cancel(order.id)) continue;
@@ -617,18 +613,19 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const cost = snapshots.reduce((sum, snapshot) => sum + snapshot.positions.reduce((inner, position) => inner + Math.abs(position.notional), 0), 0);
     // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
     const equity = snapshots.reduce((sum, snapshot) => sum + (snapshot.equity ?? snapshot.cash + snapshot.positions.reduce((inner, position) => inner + position.notional, 0)), 0);
-    const positions = new Map<string, { instrumentId: string; qty: number; avgPrice: number; markPrice: number; notional: number; leverage?: number }>();
+    const positions = new Map<string, HoldingView>();
     for (const snapshot of snapshots) {
       for (const position of snapshot.positions) {
-        const existing = positions.get(position.instrumentId);
+        const key = instrumentKeyOf(position.instrument);
+        const existing = positions.get(key);
         if (existing === undefined) {
-          positions.set(position.instrumentId, { ...position });
+          positions.set(key, { ...position });
           continue;
         }
         const qty = existing.qty + position.qty;
         const notional = existing.notional + position.notional;
-        positions.set(position.instrumentId, {
-          instrumentId: position.instrumentId,
+        positions.set(key, {
+          instrument: position.instrument,
           qty,
           avgPrice: qty === 0 ? existing.avgPrice : (Math.abs(existing.qty) * existing.avgPrice + Math.abs(position.qty) * position.avgPrice) / (Math.abs(existing.qty) + Math.abs(position.qty)),
           markPrice: position.markPrice,
@@ -676,7 +673,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   interface FillRow {
-    readonly instrumentId: string;
+    readonly instrument: OrderInstrumentRef;
     readonly side: 'buy' | 'sell';
     readonly qty: number;
     readonly price: number;
@@ -782,10 +779,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const fill = record['fill'] as Record<string, unknown> | undefined;
         if (fill === undefined || (fill['side'] !== 'buy' && fill['side'] !== 'sell')) continue;
         if (fill['accountId'] !== account.id) continue;
-        if (typeof fill['instrumentId'] !== 'string' || typeof fill['qty'] !== 'number'
-          || typeof fill['price'] !== 'number' || typeof fill['notional'] !== 'number') continue;
+        if (typeof fill['instrument'] !== 'object' || fill['instrument'] === null
+          || typeof fill['qty'] !== 'number' || typeof fill['price'] !== 'number' || typeof fill['notional'] !== 'number') continue;
+        const instrument = fill['instrument'] as { venue?: unknown; ticker?: unknown; market?: unknown };
+        if (typeof instrument.venue !== 'string' || typeof instrument.ticker !== 'string') continue;
         const row: FillRow = {
-          instrumentId: fill['instrumentId'],
+          instrument: { venue: instrument.venue, ticker: instrument.ticker, ...(typeof instrument.market === 'string' ? { market: instrument.market } : {}) },
           side: fill['side'],
           qty: fill['qty'],
           price: fill['price'],
@@ -832,10 +831,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return executorSession.riskRuleConfigSnapshot ?? DEFAULT_RISK_RULE_CONFIG;
   }
 
-  async function riskSnapshot(executorSession: ExecutorSession, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number; equity: number }; day: { filledNotional: number; openNotional: number; acceptedOrders: number; pnl: number } }> {
+  async function riskSnapshot(executorSession: ExecutorSession, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrument: OrderInstrumentRef; notional: number }>; drawdownPct: number; consecutiveLosses: number; equity: number }; day: { filledNotional: number; openNotional: number; acceptedOrders: number; pnl: number } }> {
     // 风控必须读**这条 Executor Session** 的账本；账户当前 Executor Session 可能已经是下一条了。
     const accountSnapshot = await snapshotOf(account, executorSession);
-    const positions = accountSnapshot.positions.map((position) => ({ instrumentId: position.instrumentId, notional: position.notional }));
+    const positions = accountSnapshot.positions.map((position) => ({ instrument: position.instrument, notional: position.notional }));
     const positionsValue = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
     // 与 accountSummary 同一个口径：衍生品用执行器给的权益，现货用现金 + 持仓。
     const equity = accountSnapshot.equity ?? accountSnapshot.cash + positionsValue;
@@ -867,7 +866,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const order = record.resting;
     return {
       clientOrderId: record.clientOrderId,
-      ...(record.instrumentId === undefined ? {} : { instrumentId: record.instrumentId }),
+      ...(record.instrument === undefined ? {} : { instrument: record.instrument }),
       ...(record.side === undefined ? {} : { side: record.side }),
       ...(record.qty === 0 ? {} : { qty: record.qty }),
       ...(order === undefined ? {} : { price: order.price }),
@@ -900,9 +899,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const price = numeric('price');
     const filledQty = numeric('executedQty') ?? numeric('filledQty') ?? 0;
     const venueOrderId = row['orderId'];
+    const instrument = row['instrument'];
+    const instrumentRef = typeof instrument === 'object' && instrument !== null
+      ? instrument as { venue?: unknown; ticker?: unknown; market?: unknown }
+      : undefined;
     return {
       clientOrderId,
       ...(side === undefined ? {} : { side }),
+      ...(instrumentRef === undefined || typeof instrumentRef.venue !== 'string' || typeof instrumentRef.ticker !== 'string'
+        ? {}
+        : { instrument: { venue: instrumentRef.venue, ticker: instrumentRef.ticker, ...(typeof instrumentRef.market === 'string' ? { market: instrumentRef.market } : {}) } }),
       ...(qty === undefined ? {} : { qty }),
       ...(price === undefined ? {} : { price }),
       filledQty,
@@ -934,7 +940,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           clientOrderId: record.clientOrderId,
           ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
           accountId: account.id,
-          instrumentId: order.instrumentId,
+          instrument: order.instrument,
           side: order.side,
           qty: deltaQty,
           price: deltaNotional / deltaQty,
@@ -975,7 +981,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       queried: true,
       view: {
         clientOrderId: record.clientOrderId,
-        instrumentId: order.instrumentId,
+        instrument: order.instrument,
         side: order.side,
         qty: record.qty,
         price: order.price,
@@ -1177,7 +1183,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       resting: true,
       clientOrderId: intent.clientOrderId,
       accountId: intent.accountId,
-      instrumentId: intent.instrumentId,
+      instrument: intent.instrument,
       side: intent.side,
       type: intent.type,
       entryType: entryType as RestingOrder['entryType'],
@@ -1194,7 +1200,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       executorSessionId: intent.executorSessionId,
       clientOrderId: intent.clientOrderId,
       accountId: intent.accountId,
-      instrumentId: intent.instrumentId,
+      instrument: intent.instrument,
       intent,
       ...(intent.trailingStop === undefined ? {} : {
         extreme: intent.trailingStop.activationPrice ?? (intent.type === 'market' ? intent.referencePrice : undefined),
@@ -1224,7 +1230,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         executorSessionId: executorSession.id,
         clientOrderId: record.clientOrderId,
         accountId: record.accountId ?? intent.accountId,
-        instrumentId: record.instrumentId ?? intent.instrumentId,
+        instrument: record.instrument ?? intent.instrument,
         intent,
         extreme: intent.trailingStop === undefined
           ? undefined
@@ -1240,7 +1246,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const executorSession = executorSessions.get(executorSessionId);
       if (executorSession === undefined || executorSession.status !== 'running') continue;
       for (const state of [...map.values()]) {
-        if (!sameInstrument(state.instrumentId, input.instrumentId)) continue;
+        if (!sameInstrument(state.instrument, input.instrument)) continue;
         if (!paperConditionalTriggered(state, input.price)) continue;
         map.delete(state.clientOrderId);
         const account = await accountById(state.accountId);
@@ -1257,7 +1263,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const plain: OrderIntent = intent.type === 'limit'
           ? {
             clientOrderId: intent.clientOrderId, executorSessionId: intent.executorSessionId, accountId: intent.accountId,
-            instrumentId: intent.instrumentId, instrument: intent.instrument,
+            instrument: intent.instrument,
             side: intent.side, qty: intent.qty, basis: intent.basis,
             type: 'limit', limitPrice: intent.limitPrice,
             ...(intent.reduceOnly === true ? { reduceOnly: true } : {}),
@@ -1265,7 +1271,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           }
           : {
             clientOrderId: intent.clientOrderId, executorSessionId: intent.executorSessionId, accountId: intent.accountId,
-            instrumentId: intent.instrumentId, instrument: intent.instrument,
+            instrument: intent.instrument,
             side: intent.side, qty: intent.qty, basis: intent.basis,
             type: 'market', referencePrice: input.price,
             ...(intent.reduceOnly === true ? { reduceOnly: true } : {}),
@@ -1285,7 +1291,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             fill: {
               clientOrderId: state.clientOrderId,
               accountId: account.id,
-              instrumentId: intent.instrumentId,
+              instrument: intent.instrument,
               side: intent.side,
               qty,
               price,
@@ -1308,7 +1314,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               qty,
               price,
               filledQty: qty,
-              instrument: intent.instrumentId,
+              instrument: instrumentLabelOf(intent.instrument),
+              instrumentRef: intent.instrument,
               side: intent.side,
               orderType: orderEntryTypeOf(intent),
             },
@@ -1638,11 +1645,17 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const positions = typeof state === 'object' && state !== null && Array.isArray((state as { positions?: unknown }).positions)
           ? (state as { positions: Array<Record<string, unknown>> }).positions
           : [];
-        return positions.flatMap((position) => (
-          typeof position['instrumentId'] === 'string' && typeof position['qty'] === 'number' && typeof position['avgPrice'] === 'number'
-            ? [{ instrumentId: position['instrumentId'], qty: position['qty'], avgPrice: position['avgPrice'] }]
-            : []
-        ));
+        return positions.flatMap((position) => {
+          const instrument = position['instrument'];
+          const qty = position['qty'];
+          const avgPrice = position['avgPrice'];
+          if (typeof instrument !== 'object' || instrument === null || typeof qty !== 'number' || typeof avgPrice !== 'number') return [];
+          const row = instrument as { venue?: unknown; ticker?: unknown; market?: unknown };
+          if (typeof row.venue !== 'string' || typeof row.ticker !== 'string') return [];
+          const markPrice = typeof position['markPrice'] === 'number' ? position['markPrice'] : avgPrice;
+          const notional = typeof position['notional'] === 'number' ? position['notional'] : qty * markPrice;
+          return [{ instrument: { venue: row.venue, ticker: row.ticker, ...(typeof row.market === 'string' ? { market: row.market } : {}) }, qty, avgPrice, markPrice, notional }];
+        });
       }
       return [];
     },
@@ -1665,7 +1678,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const venue = venueByAccount.get(raw.accountId);
           const fill = projectionFillOf(raw, venue);
           if (fill === undefined) continue;
-          if (venue !== undefined && venue.trim() !== '') venueByInstrument.set(fill.instrumentId, venue.trim());
+          if (venue !== undefined && venue.trim() !== '') venueByInstrument.set(instrumentKeyOf(fill.instrument), venue.trim());
           const accountFills = byAccount.get(raw.accountId) ?? [];
           accountFills.push(fill);
           byAccount.set(raw.accountId, accountFills);
@@ -1679,9 +1692,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const qty = Number(raw.qty);
           if (!Number.isFinite(qty) || qty === 0) continue;
           const avg = Number(raw.avg);
-          const instrumentId = qualifyInstrument(raw.instrument, venueByAccount.get(raw.accountId));
+          if (raw.instrumentRef === undefined) continue;
+          const instrument = withVenue(raw.instrumentRef, venueByAccount.get(raw.accountId));
           const book = sessionBooks.get(raw.accountId) ?? new Map<string, BookPosition>();
-          book.set(instrumentId, { qty, avgPrice: Number.isFinite(avg) ? avg : 0 });
+          book.set(instrumentKeyOf(instrument), { qty, avgPrice: Number.isFinite(avg) ? avg : 0, instrument });
           sessionBooks.set(raw.accountId, book);
         }
       }
@@ -1715,9 +1729,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         // 场所快照的持仓同样可能不带场所;补上它,组合视图的 id 才可被行情/图表直接用。
         const qualifiedPositions = snapshot.positions.map((position) => ({
           ...position,
-          instrumentId: qualifyInstrument(position.instrumentId, identity?.venue),
+          instrument: withVenue(position.instrument, identity?.venue),
         }));
-        for (const position of qualifiedPositions) priceMap.set(position.instrumentId, position.markPrice);
+        for (const position of qualifiedPositions) priceMap.set(instrumentKeyOf(position.instrument), position.markPrice);
         const { book, realizedPnl } = bookFromFills(byAccount.get(account.id) ?? []);
         // 现货口径的权益 = 现金 + Σ 名义；衍生品由执行器给 equity，不能相加。
         const positionsValue = qualifiedPositions.reduce((sum, position) => sum + position.notional, 0);
@@ -1799,18 +1813,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const marks: NavMark[] = [];
       const source = marksSource;
       if (source !== undefined) {
-        const instrumentIds = new Set(fills.map((fill) => fill.instrumentId));
-        for (const instrumentId of instrumentIds) {
+        const instruments = new Map(fills.map((fill) => [instrumentKeyOf(fill.instrument), fill.instrument]));
+        for (const [key, instrument] of instruments) {
           let points: readonly { at: number; price: number }[] = [];
           try {
-            points = await source(instrumentId);
+            points = await source(key);
           } catch (error) {
-            warn(`读 ${instrumentId} 的 mark 失败:${String(error)}`);
+            warn(`读 ${key} 的 mark 失败:${String(error)}`);
             continue;
           }
           for (const point of points) {
             if (!Number.isFinite(point.at) || !Number.isFinite(point.price) || point.price <= 0) continue;
-            marks.push({ at: point.at, instrumentId, price: point.price });
+            marks.push({ at: point.at, instrument, price: point.price });
           }
         }
       }
@@ -1907,7 +1921,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         .sort((left, right) => right.createdAt - left.createdAt)[0];
       if (latest !== undefined) {
         return latest.positions
-          .filter((position) => position.accountId === accountId)
+          .filter((position) => position.accountId === accountId && position.instrumentRef !== undefined)
           .map((position) => {
             const qty = Number(position.qty);
             const avgPrice = Number(position.avg);
@@ -1915,7 +1929,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             const notional = position.notional === undefined ? qty * markPrice : Number(position.notional);
             const liquidationPrice = position.liquidationPrice === undefined ? undefined : Number(position.liquidationPrice);
             return {
-              instrumentId: position.instrument,
+              instrument: position.instrumentRef as OrderInstrumentRef,
               qty,
               avgPrice,
               markPrice: Number.isFinite(markPrice) ? markPrice : avgPrice,

@@ -22,10 +22,29 @@ import type {
   RestingOrder,
 } from 'dsh-invest';
 
-/*
- * 真正属于交易域的这几个并集没有从 `dsh-invest` 的公开类型面导出；这里结构重述，
- * 不引入隐形的值依赖 —— 属性顺序与核心 `shared/trading/types.ts` 一致。
+import { upstreamTickerOf } from '../shared/market.ts';
+
+/** 结构化标的身份；核心没有从公开面导出 `OrderInstrumentRef`，借挂单记录取同形。 */
+export type PaperInstrumentRef = RestingOrder['instrument'];
+
+/**
+ * checkpoint 里的结构化标的身份。
+ *
+ * 只认 `venue` + `ticker`；缺任一段就是旧记录，返回 undefined 由调用方丢弃。
+ * 不读 `instrumentId` —— 身份不能从串反解。
+ * @param raw - 任意 JSON 值。
+ * @returns 结构化身份；形状不对时 undefined。
  */
+export function paperInstrumentRefOf(raw: unknown): PaperInstrumentRef | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const row = raw as Record<string, unknown>;
+  const venue = typeof row['venue'] === 'string' && row['venue'] !== '' ? row['venue'] : undefined;
+  const ticker = typeof row['ticker'] === 'string' && row['ticker'] !== '' ? row['ticker'] : undefined;
+  if (venue === undefined || ticker === undefined) return undefined;
+  const market = typeof row['market'] === 'string' && row['market'] !== '' ? row['market'] : undefined;
+  return { venue, ticker, ...(market === undefined ? {} : { market }) };
+}
+
 type OrderSide = 'buy' | 'sell';
 type OrderEntryType = 'limit' | 'market' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop';
 type TimeInForce = 'GTC' | 'IOC' | 'FOK';
@@ -40,7 +59,10 @@ export interface PaperOrderState {
   readonly clientOrderId: string;
   readonly executorSessionId: string;
   readonly accountId: string;
-  readonly instrumentId: string;
+  /** 结构化身份；成交/挂单记录与 risk 的键都读它。 */
+  readonly instrument: PaperInstrumentRef;
+  /** 上游连写 symbol；撮合与标记价只用它。 */
+  readonly symbol: string;
   readonly side: OrderSide;
   readonly type: OrderType;
   readonly entryType: OrderEntryType;
@@ -124,14 +146,25 @@ export function paperOrderOf(
     readonly triggerPrice?: number;
     readonly at: number;
     readonly barAt: number;
+    /**
+     * 这个执行器交易的市场键。
+     *
+     * core 的执行器适配层通常已经把 market 填进 intent；直接构造 intent 的调用方
+     * （测试、旧会话）可能没填，这里按执行器自己的市场补齐，不能退化成「按 ticker 猜市场」。
+     */
+    readonly market?: string;
   },
 ): PaperOrderState {
   const stopPrice = input.triggerPrice;
+  const instrument = intent.instrument.market === undefined && input.market !== undefined
+    ? { ...intent.instrument, market: input.market }
+    : intent.instrument;
   return {
     clientOrderId: intent.clientOrderId,
     executorSessionId: intent.executorSessionId,
     accountId: intent.accountId,
-    instrumentId: intent.instrumentId,
+    instrument,
+    symbol: upstreamTickerOf(instrument),
     side: intent.side,
     type: intent.type,
     entryType: paperEntryTypeOf(intent),
@@ -161,7 +194,7 @@ export function paperRestingOrder(order: PaperOrderState): RestingOrder {
     resting: true,
     clientOrderId: order.clientOrderId,
     accountId: order.accountId,
-    instrumentId: order.instrumentId,
+    instrument: order.instrument,
     side: order.side,
     type: order.type,
     entryType: order.entryType,
@@ -194,7 +227,10 @@ export function paperOpenOrderRow(order: PaperOrderState): Record<string, unknow
   return {
     id: order.clientOrderId,
     clientOrderId: order.clientOrderId,
-    instrumentId: order.instrumentId,
+    instrument: order.instrument,
+    // adapter 的挂单同步读 `instrumentRef`，OpenOrderView 的消费方读 `instrument`；
+    // 两条都是结构化身份，给同一份对象，不额外拼串。
+    instrumentRef: order.instrument,
     side: order.side,
     type: order.type,
     entryType: order.entryType,
@@ -425,11 +461,15 @@ function parseOrder(raw: unknown): PaperOrderState | undefined {
   // 条件单没有触发条件就不是条件单 —— 宁可让整本账报错，也不要把止损伤单当市价打出去。
   const needsTrigger = resolvedEntry !== 'limit' && resolvedEntry !== 'market';
   if (needsTrigger && stopPrice === undefined && trailingPercent === undefined) return undefined;
+  const symbol = textField(row, 'symbol');
+  const instrument = paperInstrumentRefOf(row['instrument']);
+  if (symbol === undefined || instrument === undefined) return undefined;
   return {
     clientOrderId,
     executorSessionId: textField(row, 'executorSessionId') ?? '',
     accountId: textField(row, 'accountId') ?? '',
-    instrumentId: textField(row, 'instrumentId') ?? '',
+    instrument,
+    symbol,
     side,
     type,
     entryType: resolvedEntry,

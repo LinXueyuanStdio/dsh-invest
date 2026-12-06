@@ -64,6 +64,7 @@ describe('ccxt paper account data', () => {
       load: async () => ({
         fetchTradingFee: async () => { throw new Error('fee down'); },
         fetchLeverageTiers: async () => { throw new Error('tier down'); },
+        fetchOHLCV: async () => [],
       } as CcxtExchangeLike),
       warn,
     });

@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { instrumentKeyOf } from '../../shared/trading/index.ts';
+import { instrumentKeyOf, instrumentLabelOf } from '../../shared/trading/index.ts';
 import type {
   PriceObservation,
   Signal,
@@ -35,7 +35,7 @@ export interface TriggerEngineOptions {
 function validate(spec: TriggerSpec): void {
   if (spec.id.trim() === '') throw new Error('trigger id is required');
   if (spec.executorSessionId.trim() === '') throw new Error('trigger executorSessionId is required');
-  if (spec.instrumentId.trim() === '') throw new Error('trigger instrumentId is required');
+  if (spec.instrument.ticker.trim() === '') throw new Error('trigger instrument is required');
   if (!Number.isFinite(spec.threshold) || spec.threshold <= 0) throw new Error('trigger threshold must be positive');
   if (spec.kind === 'price.cross' && spec.direction !== 'above' && spec.direction !== 'below') {
     throw new Error('price.cross requires direction above/below');
@@ -111,7 +111,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
       if (!Number.isFinite(input.price) || input.price <= 0) return [];
       const signals: Signal[] = [];
       for (const spec of specs.values()) {
-        if (spec.enabled === false || instrumentKeyOf(spec.instrumentId) !== instrumentKeyOf(input.instrumentId)) continue;
+        if (spec.enabled === false || instrumentKeyOf(spec.instrument) !== instrumentKeyOf(input.instrument)) continue;
         const key = spec.id;
         const before = previous.get(key);
         previous.set(key, input.price);
@@ -135,12 +135,12 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
         const recent = [...(recentFires.get(key) ?? []), input.at].slice(-50);
         recentFires.set(key, recent);
         const digest = spec.kind === 'price.cross'
-          ? `${spec.instrumentId} crossed ${spec.direction} ${spec.threshold} at ${input.price}`
-          : `${spec.instrumentId} moved ${spec.threshold}% from ${reference.get(key) ?? input.price} to ${input.price}`;
+          ? `${instrumentLabelOf(spec.instrument)} crossed ${spec.direction} ${spec.threshold} at ${input.price}`
+          : `${instrumentLabelOf(spec.instrument)} moved ${spec.threshold}% from ${reference.get(key) ?? input.price} to ${input.price}`;
         signals.push({
           id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
           executorSessionId: spec.executorSessionId,
-          instrumentId: spec.instrumentId,
+          instrument: spec.instrument,
           kind: spec.kind === 'price.cross' ? 'price.cross' : 'pct.change',
           at: input.at,
           pointer: { fromSeq: 0, toSeq: 0 },
