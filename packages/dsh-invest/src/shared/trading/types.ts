@@ -3,8 +3,6 @@
  * @module dsh-invest/shared/trading/types
  */
 
-import { parseInstrumentRef } from '../invest/identity.ts';
-
 /** 执行模式。 */
 export type ExecutionMode = 'paper' | 'testnet' | 'live';
 
