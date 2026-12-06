@@ -92,7 +92,14 @@ function follow<T>(
         }
       } catch (error) {
         if (stopped || ctx.signal.aborted) return;
-        warn(`executor dataset '${sessionId}' 断流:${error instanceof Error ? error.message : String(error)}`);
+        const message = error instanceof Error ? error.message : String(error);
+        warn(`executor dataset '${sessionId}' 断流:${message}`);
+        /*
+         * 会话不存在 / 参数非法重连也不会变好：每秒重试只会把日志刷满，
+         * 界面还一直等一个永远不会来的首帧。停止订阅，让读侧按失败收口。
+         */
+        const code = (error as { code?: unknown }).code;
+        if (code === 'not-found' || code === 'bad-args' || message.startsWith('not-found')) return;
       }
       if (stopped || ctx.signal.aborted) return;
       attempt += 1;
