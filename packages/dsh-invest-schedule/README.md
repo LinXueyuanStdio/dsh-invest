@@ -159,7 +159,10 @@ core 提供 mux kind `alerts`（journal，key `{ alertId? }`）与
 `ctx.investAlertStream`。schedule 在 `hit` / `changed` / `status` 时 publish；
 agent 用 `executor.subscribe`（`{ kind:'alerts', key:{alertId?} }`）或 executor session 的
 `subscribe` action 收命中，用 `executor.unsubscribe` / `unsubscribe` 退订；浏览器用
-`ctx.invest.alerts`。页面收到事件后
+`ctx.invest.alerts`。`delivery` 的 `inbox`/`host` **只决定是否额外建宿主任务**：
+两者都会写 `price_hits` 并发布 mux 事件；agent 订阅是独立通道，不会因为
+`inbox` 就自动收到，也不会因为 `host` 就只走宿主任务。订阅目前不按 owner
+过滤（有 executor session 的 agent 可按 alertId 或空 key 订阅）。页面收到事件后
 合并 `refresh()`，10 秒轮询保留为断线兜底。
 
 ## 存储

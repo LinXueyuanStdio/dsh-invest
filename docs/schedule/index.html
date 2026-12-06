@@ -715,7 +715,9 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           或 executor session 的 <code>subscribe</code> action 收命中，用
           <code>executor.unsubscribe</code> / <code>unsubscribe</code> 退订；
           浏览器用 <code>ctx.invest.alerts</code>。价格预警页面收到事件后合并
-          <code>refresh()</code>，10 秒轮询保留为兜底。
+          <code>refresh()</code>，10 秒轮询保留为兜底。<code>delivery</code> 的
+          <code>inbox</code>/<code>host</code> 只决定是否额外建宿主任务；两者都会写
+          <code>price_hits</code> 并发布 mux 事件，订阅是独立通道。
         </p>
 
         <h3>界面与动作</h3>
