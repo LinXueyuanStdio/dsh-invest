@@ -47,6 +47,20 @@ describe('createRouterQueryFacade', () => {
     await expect(facade.tickers?.('sse')).rejects.toMatchObject({ code: 'rate-limited' });
   });
 
+  it('online 读绕过 Router，直接落到内层行情面（否则又会命中湖）', async () => {
+    const { feed, bars } = feedOf();
+    const history = vi.fn(async () => ({ ok: true as const, data: { venue: 'sse', bars: [bar] }, asOf: 5 }));
+    const facade = createRouterQueryFacade(routerOf(history), feed);
+    const result = await facade.bars({
+      venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', market: 'spot', limit: 2, online: true,
+    });
+    expect(history).not.toHaveBeenCalled();
+    expect(bars).toHaveBeenCalledWith({
+      venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', market: 'spot', limit: 2, online: true,
+    });
+    expect(result.bars).toEqual([bar]);
+  });
+
   it('bars 走 Router.history：Vela 周期翻成契约层，信封/顶层带 stale 与 truncated', async () => {
     const { feed } = feedOf();
     const history = vi.fn(async () => ({

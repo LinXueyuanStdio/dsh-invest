@@ -141,6 +141,33 @@ describe('shared feed', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('online 读跳过湖，也不复用湖上那份窗口缓存', async () => {
+    const { calls, inner } = fakeInner([{ time: 60_000, open: 1, high: 1, low: 1, close: 9 }]);
+    let reads = 0;
+    let touches = 0;
+    const lake = {
+      readSeries: async () => {
+        reads += 1;
+        return [{ eventTime: 60_000, open: 1, high: 1, low: 1, close: 1 }];
+      },
+      touch: async () => { touches += 1; },
+      ensure: async () => ({ complete: true, missing: [] }),
+      coverage: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 120_000 });
+    // 同一窗口先走湖（完全已收盘，一根上游都不用打）。
+    const local = await feed.bars({ ...QUERY, from: 60_000, to: 120_000, limit: 2 });
+    expect(local.bars[0]?.close).toBe(1);
+    expect(calls).toHaveLength(0);
+    // 线上读要的是交易所此刻的价：不能命中湖上那份，也不能去读湖。
+    const online = await feed.bars({ ...QUERY, from: 60_000, to: 120_000, limit: 2, online: true });
+    expect(online.bars[0]?.close).toBe(9);
+    expect(calls).toHaveLength(1);
+    expect(reads).toBe(1);
+    // 线上读不读湖、也不排「读即订阅」。
+    expect(touches).toBe(0);
+  });
+
   it('读路径只 touch 冷段，不写湖：已收盘的 bar 也不 record', async () => {
     const { inner } = fakeInner([
       { time: 60_000, open: 1, high: 1, low: 1, close: 1 },

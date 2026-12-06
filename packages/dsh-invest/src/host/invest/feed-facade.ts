@@ -77,6 +77,12 @@ export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): H
       return unwrap(await router.calendar({ venue, ticker, ...range }));
     },
     async bars(query) {
+      /*
+       * 线上读绕过 Router：Router 的 `barsOf` 不带 `online`，交给它就又可能命中湖。
+       * 这条门面仍声明自己是 `HostFeed`，所以语义务必与内层一致 —— 否则调用方
+       * 以为自己要的是线上价，拿回来的却是湖上那份。
+       */
+      if (query.online === true) return feed.bars(query);
       const timeframe = timeframeOfVela(query.timeframe);
       if (timeframe === undefined) return feed.bars(query);
       const result = await router.history({

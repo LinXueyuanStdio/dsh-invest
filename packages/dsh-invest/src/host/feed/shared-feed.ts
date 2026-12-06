@@ -115,6 +115,14 @@ const DEFAULT_MAX_FAILURES = 256;
  * 更大的窗口要的是历史,不能拿一根 bar 交差。
  */
 const LIVE_TAIL_MAX_LIMIT = 3;
+/**
+ * 线上读的窗口复用上限（毫秒）。
+ *
+ * paper 撮合要的是「现在」的价格；共享层默认 5 秒的窗口缓存对图表足够，对成交
+ * 价就是一份旧价。线上读只复用 1 秒——同一次下单里的多次取价仍能合并，而
+ * 下一轮 tick 不会拿着上一轮的价去撮合。
+ */
+const ONLINE_TTL_MS = 1_000;
 
 interface CachedWindow {
   readonly bars: FeedBar[];
@@ -191,6 +199,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       to,
       limit,
       query.session ?? 'regular',
+      // 线上窗口与湖窗口是两份答案；共用一个键会让线上读命中湖上那份。
+      query.online === true ? 'online' : '',
     ].join('\u0000');
     return { from, to, limit, key };
   }
@@ -385,7 +395,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
        * 1m，但湖只归档 1d）。这种周期不该白读一次湖，更不该被「读即订阅」排进
        * 注定 blocked 的回填队列。
        */
-      const useLake = (query.session ?? 'regular') === 'regular'
+      const useLake = query.online !== true
+        && (query.session ?? 'regular') === 'regular'
         && (key === undefined || reader?.supportsSeries?.(key) !== false);
 
       /**
@@ -440,7 +451,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       }
 
       const cached = windows.get(window.key);
-      if (cached !== undefined && at - cached.at < Math.max(ttlMs, query.ttlMs ?? 0)) {
+      const reuseMs = query.online === true ? Math.min(ttlMs, ONLINE_TTL_MS) : Math.max(ttlMs, query.ttlMs ?? 0);
+      if (cached !== undefined && at - cached.at < reuseMs) {
         // 命中即刷新 LRU 位置：热窗口不该比一次性的冷窗口先被淘汰。
         remember(windows, window.key, cached, maxWindows);
         count('memory');
@@ -465,8 +477,12 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       /*
        * 「只取最后一根」的读(轮询回退、自选报价、盯盘喂价)直接用推送里的那一根:
        * 它比一次 REST 新,而且不花流量。
+       *
+       * 线上读**不**走这条:推送那一根本身可能是由湖/落盘缓存拼出来的(轮询源
+       * 的 read 不走 `online`)。paper 的成交价必须能追溯到交易所,所以它宁可
+       * 打一次上游。
        */
-      if (liveFresh && window.limit <= LIVE_TAIL_MAX_LIMIT) {
+      if (query.online !== true && liveFresh && window.limit <= LIVE_TAIL_MAX_LIMIT) {
         count('live');
         const bars = [liveBar.bar];
         remember(windows, window.key, { bars, asOf: at, at }, maxWindows);
@@ -634,7 +650,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         }
         // 推送比这次 REST 更新时,把那一根并进来(否则图表最后一根会落后一拍)。
         // 归属沿用内层结果:那一根来自活层,不属于 cold/hot/upstream 任何一档。
-        if (liveFresh) {
+        // 线上读不并:它只认这次上游返回的那几根。
+        if (liveFresh && query.online !== true) {
           return {
             ...result,
             bars: mergeBars(result.bars, [liveBar.bar], window.limit),

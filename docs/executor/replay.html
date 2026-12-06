@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>replay 执行器 · 本地行情回放 — dsh-invest 设计文档</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: #0e1626;
+    --panel-2: #111c2e;
+    --line: #1e293b;
+    --line-2: #2a3a52;
+    --text: #e6edf7;
+    --muted: #9aabc2;
+    --dim: #6b7f9c;
+    --accent: #22d3ee;
+    --accent-soft: rgba(34, 211, 238, 0.12);
+    --green: #34d399;
+    --green-soft: rgba(52, 211, 153, 0.12);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.12);
+    --rose: #fb7185;
+    --rose-soft: rgba(251, 113, 133, 0.12);
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, 0.12);
+    --code-bg: #0a1220;
+    --code-line: #1b2940;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 560px at 82% -10%, var(--accent-soft), transparent 60%),
+      radial-gradient(900px 520px at -8% 18%, var(--violet-soft), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font: 15px/1.78 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  code, pre, kbd {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  code {
+    font-size: 0.88em;
+    background: var(--code-bg);
+    border: 1px solid var(--code-line);
+    border-radius: 5px;
+    padding: 1px 6px;
+    color: #cfe8ff;
+  }
+  pre {
+    margin: 16px 0;
+    padding: 16px 18px;
+    overflow: auto;
+    background: var(--code-bg);
+    border: 1px solid var(--code-line);
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: #cfe8ff;
+  }
+  pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 56px 28px 96px; }
+  header.hero { padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--accent); background: var(--accent-soft);
+    border: 1px solid rgba(34, 211, 238, 0.3); border-radius: 999px; padding: 4px 12px;
+  }
+  h1 { margin: 18px 0 10px; font-size: clamp(28px, 4vw, 44px); line-height: 1.18; letter-spacing: -0.02em; }
+  .subtitle { margin: 0; max-width: 780px; color: var(--muted); font-size: 16px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 18px; color: var(--dim); font-size: 13px; }
+  .meta b { color: var(--text); font-weight: 600; }
+  nav.toc {
+    margin: 30px 0 8px; padding: 18px 22px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  }
+  nav.toc h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+  nav.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 40px; }
+  nav.toc li { margin: 4px 0; color: var(--muted); }
+  section { margin-top: 52px; }
+  h2 { margin: 0 0 16px; font-size: 26px; letter-spacing: -0.01em; scroll-margin-top: 24px; }
+  h2 .no { color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 10px; }
+  h3 { margin: 28px 0 12px; font-size: 18px; color: #d7e6ff; }
+  p { margin: 12px 0; }
+  ul, ol { margin: 10px 0; padding-left: 22px; }
+  li { margin: 6px 0; }
+  strong { color: #fff; }
+  .lead { font-size: 16.5px; color: #cfdcf0; }
+  .panel {
+    margin: 18px 0; padding: 18px 20px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  }
+  .panel h3 { margin-top: 0; }
+  .grid { display: grid; gap: 14px; }
+  .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 760px) { .grid.two, .grid.three { grid-template-columns: 1fr; } nav.toc ol { columns: 1; } }
+  .callout {
+    display: flex; gap: 12px; margin: 18px 0; padding: 14px 16px;
+    border-radius: 10px; border: 1px solid var(--line-2); background: var(--panel-2);
+  }
+  .callout .tag { flex: 0 0 auto; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding-top: 2px; }
+  .callout.info { border-color: rgba(34, 211, 238, 0.35); background: var(--accent-soft); }
+  .callout.info .tag { color: var(--accent); }
+  .callout.ok { border-color: rgba(52, 211, 153, 0.35); background: var(--green-soft); }
+  .callout.ok .tag { color: var(--green); }
+  .callout.warn { border-color: rgba(251, 191, 36, 0.35); background: var(--amber-soft); }
+  .callout.warn .tag { color: var(--amber); }
+  .callout.bad { border-color: rgba(251, 113, 133, 0.35); background: var(--rose-soft); }
+  .callout.bad .tag { color: var(--rose); }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 600; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+  tbody tr:hover { background: rgba(34, 211, 238, 0.04); }
+  td code { white-space: nowrap; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; }
+  .pill.paper { color: var(--accent); background: var(--accent-soft); border: 1px solid rgba(34,211,238,.3); }
+  .pill.testnet { color: var(--amber); background: var(--amber-soft); border: 1px solid rgba(251,191,36,.3); }
+  .pill.live { color: var(--rose); background: var(--rose-soft); border: 1px solid rgba(251,113,133,.3); }
+  .pill.replay { color: var(--violet); background: var(--violet-soft); border: 1px solid rgba(167,139,250,.3); }
+  .pill.backtest { color: var(--green); background: var(--green-soft); border: 1px solid rgba(52,211,153,.3); }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin: 18px 0; }
+  .flow .step {
+    flex: 1 1 160px; min-width: 150px; padding: 14px 16px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; position: relative;
+  }
+  .flow .step .n { display: block; font-size: 24px; font-weight: 700; color: var(--accent); line-height: 1; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+  .flow .step b { display: block; margin-bottom: 4px; }
+  .flow .step span { color: var(--muted); font-size: 12.5px; }
+  .kbd { display: inline-block; padding: 0 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px; font-size: 12px; background: var(--panel-2); }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 42px 0; }
+  .footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12.5px; }
+  .kv { display: grid; grid-template-columns: 132px 1fr; gap: 8px 18px; font-size: 14px; }
+  .kv dt { color: var(--dim); }
+  .kv dd { margin: 0; }
+  .code-note { color: var(--dim); font-size: 12.5px; margin-top: -6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <span class="eyebrow">dsh-invest · executor</span>
+  <h1>replay 执行器：冻结窗口里的本地回放</h1>
+  <p class="subtitle">
+    paper 从此只读线上真实价格；本地行情湖只服务 replay。replay 与 paper / testnet / live
+    并列成为第四种执行器类型，创建时与其他三类互斥，并且必须先完成一次数据下载。
+  </p>
+  <div class="meta">
+    <span><b>状态</b> 设计（尚未实现）</span>
+    <span><b>日期</b> 2026-12-06</span>
+    <span><b>落点</b> packages/dsh-invest · packages/core · integrations</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <h2>目录</h2>
+  <ol>
+    <li><a href="#decision">一句话与三条裁定</a></li>
+    <li><a href="#why">为什么 paper 不能再吃湖</a></li>
+    <li><a href="#model">四种执行器与两个家族</a></li>
+    <li><a href="#exclusive">创建策略时的互斥规则</a></li>
+    <li><a href="#download">先下载，再建 replay</a></li>
+    <li><a href="#runtime">回放运行时：共享时钟与游标</a></li>
+    <li><a href="#data">数据面：ReplayMarketData</a></li>
+    <li><a href="#matching">撮合、资金费与强平</a></li>
+    <li><a href="#session">会话模型与持久化</a></li>
+    <li><a href="#actions">动作面与 agent 流程</a></li>
+    <li><a href="#code">代码落点清单</a></li>
+    <li><a href="#tests">测试与验收</a></li>
+    <li><a href="#non-goals">非目标与开放问题</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ -->
+<section id="decision">
+  <h2><span class="no">01</span>一句话与三条裁定</h2>
+  <p class="lead">
+    replay 是「在冻结的历史窗口里，按一根一根 bar 手动推进的 paper」：账本、规则、费用与
+    paper 完全同一套，区别只在<strong>价格从哪来</strong>和<strong>时间由谁推进</strong>。
+  </p>
+
+  <div class="grid three">
+    <div class="panel">
+      <h3>裁定 A · paper 线上价</h3>
+      <p>paper 撮合只读交易所此刻的真实报价，不再读行情湖。湖里最后一根可能停在下单前几分钟甚至几天；拿它成交就是把历史价当现价。</p>
+    </div>
+    <div class="panel">
+      <h3>裁定 B · replay 本地价</h3>
+      <p>只有 replay 读本地行情湖。它必须是一个<strong>冻结窗口</strong>：起止时间、周期、标的一次定死，回放过程不出网。</p>
+    </div>
+    <div class="panel">
+      <h3>裁定 C · 先下载再建</h3>
+      <p>创建 replay 策略前，agent 必须走 <code>download.create</code> 与 <code>download.wait</code> 把窗口下载完整；数据缺口在建会话时直接拒绝，不做静默回退。</p>
+    </div>
+  </div>
+
+  <div class="callout info">
+    <span class="tag">边界</span>
+    <div>
+      <strong>paper、testnet、live 是相容的</strong>：它们可以同属一个策略（不同的执行会话 / 不同的目标），因为都面向「现在」。
+      <strong>replay 与这三类互斥</strong>：同一策略不能同时拥有回放会话和面向现在的会话，否则同一份成交记录会混进两个时间轴。
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="why">
+  <h2><span class="no">02</span>为什么 paper 不能再吃湖</h2>
+  <p>
+    旧实现里 paper 执行器的数据面 <code>PaperMarketData</code> 由宿主用湖读取器实现：
+    <code>bar()</code> 从 <code>lake.sqlite</code> 里挑最新一条已安装序列，<code>instrument()</code>
+    与 <code>funding()</code> 也读湖。问题不在「湖不准」，而在<strong>湖是下载出来的历史</strong>：
+  </p>
+  <ul>
+    <li>没有下载过就没有 bar，paper 会回落参考价，甚至把「没数据」当成「没有行情」；</li>
+    <li>下载停在昨天，paper 却用昨天的收盘价成交今天的单；</li>
+    <li>同一个部署里，装没装下载任务会改变 paper 的撮合粒度（1m 还是 1d），结果不可复现。</li>
+  </ul>
+  <div class="callout ok">
+    <span class="tag">本次已改</span>
+    <div>
+      <code>PaperMarketData.bar()</code> 现在走 <code>HostFeed</code> 的 <code>online: true</code>
+      查询：跳过湖、跳过落盘缓存回退、不读实时订阅里可能由湖拼出来的那一根，读不到新鲜 bar 就当没有数据。
+      <code>instrument()</code> / <code>funding()</code> 保留湖作为静态规格与已发生结算的来源——它们不是撮合价。
+      实现见 <code>packages/dsh-invest/src/host/trading/paper-online.ts</code>。
+    </div>
+  </div>
+
+  <h3>paper 的线上读做了什么</h3>
+  <table>
+    <thead><tr><th>维度</th><th>旧行为</th><th>新行为</th></tr></thead>
+    <tbody>
+      <tr><td>周期</td><td>湖里「最新的一条序列」——取决于下载过什么</td><td>执行器钉了周期就用它；否则取 venue 声明里最细的一档</td></tr>
+      <tr><td>来源</td><td>湖的已收盘 bar</td><td>上游 REST 的当前窗口（<code>limit: 2</code>，含形成中那一根）</td></tr>
+      <tr><td>新鲜度</td><td>没有上限，可能几天前</td><td>共享层 1 秒复用上限；<code>stale</code> 直接丢弃</td></tr>
+      <tr><td>失败</td><td>没有已安装数据 → 参考价</td><td>上游失败 → 参考价；<strong>绝不</strong>回退湖</td></tr>
+      <tr><td>缓存</td><td>湖按序列存</td><td>线上窗口键与湖窗口键分离，互不命中</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="model">
+  <h2><span class="no">03</span>四种执行器与两个家族</h2>
+  <p>
+    执行模式 <code>ExecutionMode</code> 从三种扩成四种。<code>backtest</code> 仍是一种
+    <strong>执行会话</strong>，不是执行器类型；它没有账户，也不参与这里的相容/互斥规则。
+  </p>
+
+  <table>
+    <thead><tr><th>类型</th><th>价格来源</th><th>时间</th><th>账户</th><th>典型用途</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><span class="pill paper">paper</span></td>
+        <td>交易所线上现价</td><td>墙钟</td><td>会话自带的本地纸面账户</td>
+        <td>策略排练、验证下单链路</td>
+      </tr>
+      <tr>
+        <td><span class="pill testnet">testnet</span></td>
+        <td>测试网行情</td><td>墙钟</td><td>测试网账户</td>
+        <td>交易所侧规则/签名的预演</td>
+      </tr>
+      <tr>
+        <td><span class="pill live">live</span></td>
+        <td>线上真实行情</td><td>墙钟</td><td>线上真实账户</td>
+        <td>实盘</td>
+      </tr>
+      <tr>
+        <td><span class="pill replay">replay</span></td>
+        <td><strong>本地行情湖</strong></td><td><strong>虚拟时钟</strong>（手动推进）</td><td>会话自带的本地纸面账户</td>
+        <td>复盘交易逻辑、逐帧决策</td>
+      </tr>
+      <tr>
+        <td><span class="pill backtest">backtest</span></td>
+        <td>回测引擎</td><td>引擎内部</td><td>无账户</td>
+        <td>批量挖掘因子与信号</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>两个家族</h3>
+  <pre><code>live-like 家族 = { paper, testnet, live }      // 面向「现在」，共享同一条真实时间轴
+replay 家族   = { replay }                      // 面向「过去」，共享一个冻结的历史窗口
+
+同一策略：live-like 内部任意组合都合法；replay 只能和 replay 组合；
+两个家族不能出现在同一策略里。</code></pre>
+
+  <h3>类型扩展点</h3>
+  <p>下面这些位置都有一份「模式枚举」，扩 <code>replay</code> 时必须逐项改到，漏一处就是静默失效：</p>
+  <ul>
+    <li><code>packages/dsh-invest/src/shared/trading/types.ts</code> 的 <code>ExecutionMode</code></li>
+    <li><code>packages/dsh-invest/src/shared/trading/executor-id.ts</code> 的 <code>EXECUTION_MODES</code></li>
+    <li><code>packages/dsh-invest/src/shared/trading/schema.ts</code> 的账户/执行目标校验</li>
+    <li><code>packages/core/dsh-invest-executor/src/contract.ts</code> 的 <code>ExecutorMode</code></li>
+    <li>会话 format / header / projection 里对 <code>mode</code> 的窄化</li>
+    <li>客户端 <code>trading.mode.*</code> 文案与启动器的模式选择</li>
+    <li>provider 的 <code>ExecutionFacet.modes</code>（只有声明了 replay 的 provider 才支持回放）</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="exclusive">
+  <h2><span class="no">04</span>创建策略时的互斥规则</h2>
+  <p>
+    「创建策略」在现有模型里分两步：<code>strategy.create</code> 建策略，随后用
+    <code>/executor-sessions</code>（或启动器）给这条策略建执行会话。互斥规则必须落在
+    <strong>host 的创建路径</strong>，不能只画在界面上：agent 可以绕过 UI 直接调路由/动作。
+  </p>
+  <p class="code-note">
+    现状：<code>strategy.create</code> 不接收执行器目标，第一次绑定发生在建执行会话时。
+    因此本设计把门禁放在 <code>/executor-sessions</code> 的创建路径；如果以后
+    <code>strategy.create</code> 也接收目标，同一判据要在那里再调一次，不能只靠前端向导。
+  </p>
+
+  <h3>判据</h3>
+  <pre><code>strategy 的执行器集合 = 本次创建请求里的目标 ∪ 该策略已有的所有执行会话的 mode
+
+合法：
+  { paper } / { testnet } / { live }
+  { paper, testnet, live }          // 三类彼此相容
+  { replay }                         // 可以有多条 replay 会话，但窗口必须相同
+
+非法：
+  { replay, paper } / { replay, testnet } / { replay, live }
+  { replay, replay } 且窗口不同      // 同一策略的两个时间轴</code></pre>
+
+  <div class="grid two">
+    <div class="panel">
+      <h3>拒绝码</h3>
+      <ul>
+        <li><code>replay-exclusive</code> — replay 与 live-like 混用</li>
+        <li><code>replay-window-mismatch</code> — 同一策略的 replay 窗口不一致</li>
+        <li><code>replay-data-incomplete</code> — 湖覆盖不足（见下一节）</li>
+        <li><code>replay-unsupported</code> — 该 provider/执行器尚未声明 replay</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3>校验点</h3>
+      <ul>
+        <li><code>parseExecutionInput</code>：<code>kind === 'replay'</code> 的形状与账户族校验</li>
+        <li><code>createExecutorSessionService.create</code>：先算已有会话的 mode 集合，再校验互斥</li>
+        <li>启动器 / 策略详情页：只做同一判据的前置提示，不替代 host 校验</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <span class="tag">注意</span>
+    <div>
+      现有启动器一次只允许选「一组 paper 执行器」或「一个 live/testnet 账户」，所以
+      <strong>paper + testnet + live 的相容性目前体现为同一策略下的不同会话</strong>，而不是一条会话里
+      混合多种账户。设计不改变这个限制；只把「策略级」的家族判据钉死。
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="download">
+  <h2><span class="no">05</span>先下载，再建 replay</h2>
+  <p>
+    replay 的价格只能来自本地湖。建会话之前，agent 必须把窗口内所有
+    <code>(venue, marketType, symbol, timeframe)</code> 的 <code>trade</code> 序列补齐。
+    「过一道下载」不是提示，而是创建时的硬门。
+  </p>
+
+  <div class="flow">
+    <div class="step"><span class="n">1</span><b>查市场</b><span><code>download.markets</code> 选 venue / marketType / 能力</span></div>
+    <div class="step"><span class="n">2</span><b>建下载</b><span><code>download.create</code>：symbols、tfs、from/to、mode=static</span></div>
+    <div class="step"><span class="n">3</span><b>等完成</b><span><code>download.wait</code> until=done，超时继续等，不要建会话</span></div>
+    <div class="step"><span class="n">4</span><b>建策略</b><span><code>strategy.create</code> + 执行会话 <code>kind=replay</code></span></div>
+    <div class="step"><span class="n">5</span><b>推进</b><span><code>replay.advance</code> 一根一根走，agent 逐帧决策</span></div>
+  </div>
+
+  <h3>创建时的完整性检查</h3>
+  <pre><code>for each account in replay.accounts:
+  series = { venue: account.venue, marketType: account.marketType,
+             symbol: encode(account.ticker), kind: 'trade', tf: window.timeframe }
+
+  coverage = lake.coverage(series, window.from, window.to)
+  if !coverage.complete:
+      reject replay-data-incomplete { missing: [...], hint: '先 download.create / download.wait' }</code></pre>
+  <ul>
+    <li>只检查 <code>trade</code>；资金费序列在窗口内缺失时按 <code>replay-funding-gap</code> 拒绝或显式降级，由策略配置决定，不默认静默跳过。</li>
+    <li><strong>不自动补下载</strong>：创建路径不做分钟级的回填，避免一个 HTTP 请求挂住。补数据是 agent 的显式动作。</li>
+    <li>下载完成后湖的覆盖是事实；创建时把 <code>coverage</code> 快照写进 header，之后湖被删/被压实也能解释「为什么这条会话读不到数据」。</li>
+  </ul>
+
+  <div class="callout bad">
+    <span class="tag">禁止</span>
+    <div>
+      replay <strong>绝不</strong>出网取价：数据缺失就报错，不回落线上，也不回落到「最后已知价」。
+      否则同一份回放会因为网络状态不同而成交价不同，失去可复现性。
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="runtime">
+  <h2><span class="no">06</span>回放运行时：共享时钟与游标</h2>
+  <p>
+    replay 复用 paper 的撮合引擎，但把两个注入点换掉：<strong>价格</strong>来自湖的冻结窗口，
+    <strong>时间</strong>来自一个由 agent 手动推进的虚拟时钟。核心不启动墙钟定时器。
+  </p>
+
+  <pre><code>ReplaySession（一条执行会话）
+  window   = { from, to, timeframe }          // 冻结；创建后不可改
+  cursor   = bars[0..n] 的当前下标              // 持久化在 checkpoint
+  clock    = manual                           // 只有 replay.advance 会打开 tick
+  accounts = 每个市场一本纸面账（与 paper 同形）
+
+replay.advance(executorSessionId, n=1)
+  ├─ cursor += n（不越过窗口末端）
+  ├─ 注入当前 bar 到 loop 的 MarketObservationPort
+  ├─ 触发一次 manual tick：place/orderStatus/advance/风控都在这一帧上跑
+  └─ 返回 { cursor, barAt, atEnd }</code></pre>
+
+  <h3>为什么复用 paper 执行器</h3>
+  <p>
+    paper 执行器已经把账本、手续费、T+1、涨跌停、条件单、资金费、强平写成 provider 自己的实现。
+    再写一套 replay 撮合会立刻产生两份成交语义。做法是：
+  </p>
+  <ul>
+    <li>provider 的 paper 执行器加一个 <code>replay</code> 模式入口，仍然调同一个构造函数；</li>
+    <li>宿主给 replay 一个<strong>会话级作用域</strong>：<code>scope.now</code> 是虚拟时钟，<code>scope.paper</code> 是湖回放面；</li>
+    <li>因此 <code>now()</code>、<code>markOf()</code>、<code>settleFunding()</code>、<code>advance()</code> 全部自动走虚拟时间，provider 不需要知道「现在是回放」。</li>
+  </ul>
+
+  <div class="callout info">
+    <span class="tag">实现要点</span>
+    <div>
+      执行器注册表目前按 root 复用同一个工厂实例；replay 必须按<strong>执行会话</strong>实例化
+      （每个会话有自己的窗口与游标）。设计新增 <code>ExecutorRegistry.getForSession(id, executorSessionId)</code>
+      或等价的 <code>createReplay(scope, window)</code> 接缝；paper/testnet/live 仍按 root 复用。
+    </div>
+  </div>
+
+  <h3>一帧是什么</h3>
+  <ul>
+    <li>一帧 = 窗口里的一根 bar（不是 tick、不是 L2）。</li>
+    <li>同一会话内的多个市场共享同一个游标：<code>replay.advance</code> 让所有市场同时前进，和旧设计的「共享时钟」一致。</li>
+    <li>创建时从第一根 bar 之前开始；第一次 <code>advance</code> 才进入第一根。</li>
+    <li>到窗口末端后 <code>advance</code> 返回 <code>atEnd: true</code>，不再改变状态；要换窗口只能新建会话。</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="data">
+  <h2><span class="no">07</span>数据面：ReplayMarketData</h2>
+  <p>
+    新增一个与 <code>PaperMarketData</code> 同形的会话级数据面。唯一的实现是湖读取器，
+    而且只接受构造时注入的冻结窗口；调用方不能传 <code>from/to</code> 来扩张窗口。
+  </p>
+
+  <pre><code>interface ReplayMarketData {
+  /** 当前游标那根 bar；cursor 越过末端后 undefined。 */
+  bar(query: PaperBarQuery): Promise&lt;PaperBar | undefined&gt;;
+  /** 湖里的 instrument.json；没有就 undefined（不取整）。 */
+  instrument(query: PaperInstrumentQuery): Promise&lt;PaperInstrument | undefined&gt;;
+  /** [cursor, now) 之间已经发生的资金费结算。 */
+  funding(query: PaperFundingQuery): Promise&lt;readonly PaperFundingRecord[] | undefined&gt;;
+  /** 会话创建时算好的覆盖快照（只读）。 */
+  readonly coverage: ReplayCoverage;
+}</code></pre>
+
+  <table>
+    <thead><tr><th>字段</th><th>来源</th><th>缺失时</th></tr></thead>
+    <tbody>
+      <tr><td><code>bar</code></td><td>湖 <code>trade</code> 序列，第 cursor 根</td><td>创建时已拒绝；运行期读到空洞 → <code>replay-data-hole</code> 并暂停会话</td></tr>
+      <tr><td><code>instrument</code></td><td>湖 <code>instrument.json</code></td><td>undefined，执行器不取整</td></tr>
+      <tr><td><code>funding</code></td><td>湖 <code>funding</code> 序列</td><td>窗口内无记录 → 不结算；配置要求严格时 <code>replay-funding-gap</code></td></tr>
+      <tr><td><code>coverage</code></td><td>创建时的 <code>lake.coverage</code></td><td>创建直接拒绝</td></tr>
+    </tbody>
+  </table>
+
+  <p>
+    <code>prevClose</code> 由前一根 bar 的 <code>close</code> 给出（与 paper 线上读同一形状），
+    所以涨跌停、条件单的「昨收」口径不需要第二套。
+  </p>
+</section>
+
+<!-- ============================================================ -->
+<section id="matching">
+  <h2><span class="no">08</span>撮合、资金费与强平</h2>
+  <p>全部沿用 paper 执行器的语义；回放只改变输入：</p>
+
+  <table>
+    <thead><tr><th>环节</th><th>paper（线上）</th><th>replay（湖）</th></tr></thead>
+    <tbody>
+      <tr><td>市价单</td><td>当前形成中 bar 的 close</td><td>cursor 那根 bar 的 close</td></tr>
+      <tr><td>限价单立即成交</td><td>同一根 bar 的 close 穿越判断</td><td>同一根 bar 的 close 穿越判断</td></tr>
+      <tr><td>挂单成交</td><td>下一根 bar 的 high/low 穿越；<code>barAt</code> 防止同一根重复撮合</td><td>完全相同，只是「下一根」由 <code>advance</code> 决定</td></tr>
+      <tr><td>条件单/追踪单</td><td>用 bar 的 high/low/close 触发</td><td>相同</td></tr>
+      <tr><td>资金费</td><td>按墙钟与已结算记录入账</td><td>按虚拟时钟与 <code>[cursor, now)</code> 的记录入账</td></tr>
+      <tr><td>强平</td><td><code>advance()</code> 每 tick 检查 mark</td><td>每个 replay 帧检查一次，mark = 当前 bar close</td></tr>
+      <tr><td>T+1 / 涨跌停</td><td>用 bar 的 <code>prevClose</code> 与交易日历</td><td>相同；交易日历同样从湖的 clock 读</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <span class="tag">不做</span>
+    <div>
+      v1 不做部分成交、不做订单簿队列位置、不做逐笔。一帧就是一根 bar，订单在 bar 的
+      high/low 上判断穿越；同一根 bar 内先触发哪张单不建模。
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="session">
+  <h2><span class="no">09</span>会话模型与持久化</h2>
+
+  <h3>执行目标</h3>
+  <pre><code>// packages/dsh-invest/src/shared/trading/types.ts
+type ExecutorSessionExecution =
+  | { kind: 'backtest'; initialCash: number; engineId?: string }
+  | { kind: 'paper'; accounts: readonly PaperAccountSpec[] }
+  | { kind: 'testnet' | 'live'; accountId: string }
+  | {
+      kind: 'replay';
+      /** 冻结窗口；同一会话内所有市场共用。 */
+      window: { from: number; to: number; timeframe: Timeframe };
+      /** 与 paper 同形的市场列表；accountId 仍由会话 id 派生。 */
+      accounts: readonly PaperAccountSpec[];
+      /** 创建时算出的覆盖快照，用于解释与审计。 */
+      coverage?: ReplayCoverage;
+    };</code></pre>
+
+  <h3>时钟</h3>
+  <p>
+    会话 format 的 <code>ClockSchedule</code> 增加 <code>{ kind: 'manual' }</code>。
+    replay 会话只创建 manual clock，宿主不启动 <code>setInterval</code>；tick 只由
+    <code>replay.advance</code> 调 <code>loop.requestTick('manual')</code> 打开。
+  </p>
+
+  <h3>持久化与恢复</h3>
+  <ul>
+    <li><code>cursor</code> 写进 checkpoint（与 paper 的现金/持仓/资金费游标同一份 state）。</li>
+    <li>恢复时先读 header 的 window，再校验湖还在；湖被删掉时会话进入 <code>failed</code>，给出 <code>replay-lake-missing</code>，不静默重下。</li>
+    <li>窗口是出生事实，<strong>不可扩</strong>；要更长历史就新建会话。</li>
+    <li>同一策略的多条 replay 会话必须同 window；不同市场/不同执行器可以不同，但窗口与周期一致。</li>
+  </ul>
+
+  <h3>账户与权益</h3>
+  <ul>
+    <li>账户与 paper 完全同形：会话自带的 <code>paper:&lt;executorSessionId&gt;</code>，起始资金、杠杆、保证金模式与 paper 一致。</li>
+    <li>持仓市值 = cursor bar 的 close；NAV 曲线只由回放帧上的成交与 mark 合成，不读实时行情。</li>
+    <li>不新增「历史账户」概念，也不把 replay 账户写进 <code>accounts.json</code>。</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="actions">
+  <h2><span class="no">10</span>动作面与 agent 流程</h2>
+  <p>
+    agent 通过 <code>invest_action</code> 完成整个流程；下面是一条完整链路（括号里是现有动作）：
+  </p>
+
+  <pre><code>// 1. 选市场与标的
+download.markets
+download.symbols { venue, marketType, query }
+
+// 2. 下载回放窗口（static 模式要 from + to；同一 requestId 幂等）
+download.create {
+  venue, marketType, mode: 'static',
+  symbols: ['BTCUSDT'], tfs: ['1m'],
+  from: '2026-11-01T00:00:00+08:00',
+  to:   '2026-11-08T00:00:00+08:00',
+  requestId: 'replay-btc-2026w45'
+}
+download.wait { intentId, until: 'done', timeoutMs: 30000 }
+
+// 3. 建策略与回放会话
+strategy.create { name, document, riskRuleId }
+executor-sessions POST {
+  strategyId,
+  execution: {
+    kind: 'replay',
+    window: { from, to, timeframe: '1m' },
+    accounts: [{ executorId: 'replay:binance:spot', initialCash: 10000 }]
+  }
+}
+
+// 4. 逐帧推进；每一帧 agent 读状态、下判断
+replay.advance { executorSessionId, n: 1 }
+replay.state   { executorSessionId }       // cursor / barAt / 账户快照
+replay.advance { executorSessionId, n: 60 } // 需要跳过一段时也可以批量</code></pre>
+
+  <div class="callout info">
+    <span class="tag">与 paper 动作的关系</span>
+    <div>
+      <code>paper</code> 的账户与下单仍走现有 <code>order.*</code> / <code>account.*</code>；
+      replay 复用同一套订单动作，只是执行会话里多一个 <code>replay.advance</code>。
+      不新建一套 <code>replay.order</code>——同一份订单账本，两个时间源。
+    </div>
+  </div>
+
+  <h3>自动化任务</h3>
+  <p>
+    回放不靠墙钟，所以 schedule 的 executor tick 处理器不适用于 replay。要自动推进时由
+    agent/用户显式调用 <code>replay.advance</code>；批量推进可以在一次调用里给 <code>n</code>，
+    宿主逐帧跑完再返回最后一帧的状态。
+  </p>
+</section>
+
+<!-- ============================================================ -->
+<section id="code">
+  <h2><span class="no">11</span>代码落点清单</h2>
+  <table>
+    <thead><tr><th>层</th><th>文件</th><th>改动</th></tr></thead>
+    <tbody>
+      <tr><td>共享契约</td><td><code>packages/dsh-invest/src/shared/trading/types.ts</code></td><td><code>ExecutionMode + 'replay'</code>；<code>ExecutorSessionExecution</code> 加 replay 分支</td></tr>
+      <tr><td>共享契约</td><td><code>packages/dsh-invest/src/shared/trading/executor-id.ts</code></td><td><code>EXECUTION_MODES</code> 加 replay；id 仍是 <code>replay:&lt;venue&gt;:&lt;market&gt;</code></td></tr>
+      <tr><td>校验</td><td><code>packages/dsh-invest/src/shared/trading/schema.ts</code></td><td><code>parseExecution</code> / <code>parseExecutionInput</code> 收窄 replay 形状</td></tr>
+      <tr><td>核心引擎</td><td><code>packages/core/dsh-invest-executor/src/contract.ts</code></td><td><code>ExecutorMode + 'replay'</code></td></tr>
+      <tr><td>会话 format</td><td><code>packages/session/dsh-invest-executor-session-format/src/clock.ts</code></td><td><code>ClockSchedule</code> 加 <code>manual</code></td></tr>
+      <tr><td>运行时</td><td><code>packages/dsh-invest/src/host/trading/executor-session-service.ts</code></td><td>replay 会话创建：数据完整性检查、家族互斥、不启动定时器</td></tr>
+      <tr><td>运行时</td><td><code>packages/dsh-invest/src/host/trading/executor-session-host.ts</code></td><td>replay 的 market observation 改为读 cursor bar；tick 由 advance 打开</td></tr>
+      <tr><td>数据面</td><td>新文件 <code>packages/dsh-invest/src/host/trading/replay-market.ts</code></td><td>实现 <code>ReplayMarketData</code>；只读湖、冻结窗口、覆盖快照</td></tr>
+      <tr><td>注册表</td><td><code>packages/dsh-invest/src/host/trading/executors.ts</code></td><td><code>getForSession</code> / <code>createReplay</code> 接缝；<code>ExecutorScope</code> 加 <code>replay?</code></td></tr>
+      <tr><td>动作</td><td><code>packages/dsh-invest/src/host/trading/executor-actions.ts</code> 或新文件</td><td><code>replay.advance</code> / <code>replay.state</code></td></tr>
+      <tr><td>Provider</td><td><code>integrations/dsh-invest-provider-*/src/shared/manifest.ts</code></td><td>声明 <code>modes: ['paper', 'replay']</code>；replay 复用 paper 构造函数</td></tr>
+      <tr><td>客户端</td><td><code>packages/dsh-invest/src/client/components/session-launcher.tsx</code></td><td>replay 目标选择、窗口与下载状态；混用前置提示</td></tr>
+      <tr><td>客户端</td><td><code>packages/dsh-invest/src/client/i18nZh.ts</code> / <code>i18nEn.ts</code></td><td><code>trading.mode.replay</code> 与窗口语义</td></tr>
+      <tr><td>文档</td><td><code>docs/trading/README.md</code></td><td>paper 线上、replay 本地</td></tr>
+    </tbody>
+  </table>
+
+  <h3>建议的实现顺序</h3>
+  <ol>
+    <li><strong>类型与校验</strong>：先把 <code>replay</code> 加进四份枚举，跑类型与现有测试，确保没有漏掉的 switch。</li>
+    <li><strong>ReplayMarketData</strong>：只读湖、冻结窗口、覆盖检查；先用 binance spot 一个 provider 打通。</li>
+    <li><strong>会话与时钟</strong>：manual clock、cursor、<code>replay.advance</code>；复用 paper 执行器。</li>
+    <li><strong>互斥</strong>：在创建路径上加家族判据与拒绝码，补 host 测试（不是只补 UI 测试）。</li>
+    <li><strong>Provider 铺开</strong>：按需给 ccxt / tencent 等声明 replay；没有声明的 provider 明确回 <code>replay-unsupported</code>。</li>
+    <li><strong>UI</strong>：启动器与策略页，最后接 e2e。</li>
+  </ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="tests">
+  <h2><span class="no">12</span>测试与验收</h2>
+  <table>
+    <thead><tr><th>层</th><th>用例</th><th>断言</th></tr></thead>
+    <tbody>
+      <tr><td>schema</td><td><code>parseExecution({kind:'replay', ...})</code></td><td>窗口必填且 from &lt; to；accounts 非空；缺字段拒绝</td></tr>
+      <tr><td>executor-id</td><td><code>parseExecutorId('replay:binance:spot')</code></td><td>mode = replay；venue/marketType 正确</td></tr>
+      <tr><td>host 创建</td><td>策略已有 paper 会话，再建 replay</td><td>拒绝 <code>replay-exclusive</code>；反向同理</td></tr>
+      <tr><td>host 创建</td><td>策略已有 replay 会话，再建同窗口 replay</td><td>允许；不同窗口拒绝 <code>replay-window-mismatch</code></td></tr>
+      <tr><td>host 创建</td><td>湖覆盖不足</td><td>拒绝 <code>replay-data-incomplete</code>，带 missing 列表</td></tr>
+      <tr><td>数据面</td><td>cursor 前进 n 帧</td><td>bar 依次是湖里的第 1..n 根；越界返回 undefined</td></tr>
+      <tr><td>撮合</td><td>挂单在下一根 bar 穿越</td><td>成交价 = 穿越 bar 的 open/limit；同一根不重复撮合</td></tr>
+      <tr><td>时钟</td><td>replay 会话创建</td><td>没有 setInterval；只有 advance 打开 tick</td></tr>
+      <tr><td>恢复</td><td>重启后继续 advance</td><td>cursor 从 checkpoint 续上；不重放已成交帧</td></tr>
+      <tr><td>provider</td><td>未声明 replay 的 provider</td><td>创建时 <code>replay-unsupported</code>，不静默降级纸面价</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout ok">
+    <span class="tag">验收口径</span>
+    <div>
+      同一份湖 + 同一个窗口 + 同一串 <code>replay.advance</code> + 同一串订单动作，
+      两次运行的成交、费用、权益曲线必须逐字段一致（除墙钟日志字段）。这是 replay 与
+      paper 最本质的区别：<strong>可复现</strong>。
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="non-goals">
+  <h2><span class="no">13</span>非目标与开放问题</h2>
+  <h3>非目标</h3>
+  <ul>
+    <li>不做 tick / L2 / 订单簿队列；一帧一根 bar。</li>
+    <li>不做部分成交、不做 ADL/资金费之外的交易所事件重放。</li>
+    <li>不做「实时跟随湖」的 paper（<code>follow</code>）：replay 只做冻结窗口。</li>
+    <li>不改 paper 的账本与费用模型；replay 复用同一套。</li>
+    <li>不把 replay 账户写进全局账户列表。</li>
+  </ul>
+
+  <h3>开放问题</h3>
+  <ol>
+    <li><strong>多条 replay 会话的窗口共享</strong>：同一策略允许两条不同窗口的 replay 吗？本文按「不允许」设计（一个策略一个时间轴）；如果用户要并行对比两段行情，应建两个策略。</li>
+    <li><strong>资金费缺失的默认策略</strong>：股票/ETF 没有资金费，crypto 永续才有；窗口内缺 funding 记录时，严格拒绝还是只告警？本文建议按 provider 能力声明，默认告警、严格模式可开。</li>
+    <li><strong>replay 的 UI 入口</strong>：启动器里是一级模式，还是放在「模拟盘」下的子选项？类型上它是并列的第四种，UI 上可以折叠，避免主流程多一个选择。</li>
+    <li><strong>窗口末端的收尾</strong>：最后一根 bar 上仍挂着的条件单/保护单怎么处理？本文建议 <code>atEnd</code> 时只停止推进，不强制平仓；平仓是 agent 的动作。</li>
+  </ol>
+</section>
+
+<footer class="footer">
+  <p>
+    关联文档：<a href="../trading/README.md">docs/trading/README.md</a> ·
+    <a href="../architecture/11-layering.md">docs/architecture/11-layering.md</a> ·
+    <a href="../superpowers/specs/2026-11-02-local-paper-exchange-design.md">本地回放市场设计（v3）</a>
+  </p>
+  <p>本文只描述 replay；paper 的线上改造已落在 <code>host/trading/paper-online.ts</code> 与 <code>host/feed</code> 的 <code>online</code> 查询上。</p>
+</footer>
+
+</div>
+</body>
+</html>

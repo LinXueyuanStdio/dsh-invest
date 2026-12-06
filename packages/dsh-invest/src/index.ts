@@ -126,7 +126,6 @@ import type { ConnectionSocket } from './shared/invest/stream.ts';
 import type { EgressPort } from './shared/invest/manifest.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
-import type { SeriesKey, Timeframe } from './host/lake/types.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
 import { tickerOf } from './host/feed/live.ts';
 import {
@@ -193,6 +192,7 @@ import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
+import { onlinePaperBarOf, onlinePaperInstrumentOf } from './host/trading/paper-online.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery } from './host/trading/executors.ts';
@@ -3754,60 +3754,30 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return createEgressFetch(proxy, { warn: (message) => log.warn(message) });
   };
   /**
-   * paper 执行器的本地数据面：只读湖，不出网。
+   * paper 执行器的数据面。
    *
-   * 湖读面是晚绑定的（`lakeReader` 在 webServer 注入后才建好），所以这里是闭包，
-   * 每次取数时现读；湖还没起来/标的不存在时返回 undefined，由 paper 执行器决定
-   * 是 `history-not-installed` 还是跳过资金费结算。
+   * **价格只读线上**：撮合必须用交易所此刻的真实价，湖里那份下载好的历史可能
+   * 停在下单前的几分钟甚至几天（旧实现拿它当成交价，账面盈亏是假的）。标的
+   * 静态规格与已经发生的资金费结算记录不是撮合价，仍从本地湖读；读不到时
+   * 返回 undefined，由执行器降级（不取整 / 跳过资金费结算）。
+   *
+   * 湖读面与行情面都是晚绑定的，所以这里每次取数时现读。
    */
-
-  async function paperBarOf(query: PaperBarQuery): Promise<PaperBar | undefined> {
-    const reader = lakeReader;
-    if (reader === undefined) return undefined;
-    const { venue, marketType, timeframe } = query;
+  async function paperBarOf(root: string, query: PaperBarQuery): Promise<PaperBar | undefined> {
+    const settings = settingsRuntime;
+    if (settings === undefined) return undefined;
     try {
-      const candidates: Array<{ key: SeriesKey; lastTs: number }> = [];
-      for (const symbol of paperLakeSymbolsOf(query)) {
-        const listed = await reader.listSeries({ venue, symbol });
-        for (const item of listed) {
-          // 摘要自带五段身份；身份列还没回填的行（空串）跳过，与以前解析失败同样处理。
-          if (item.venue === '' || item.marketType === '' || item.symbol === '' || item.kind === '' || item.tf === '') continue;
-          if (item.marketType !== marketType || item.kind !== 'trade') continue;
-          if (timeframe !== undefined && item.tf !== timeframe) continue;
-          candidates.push({
-            key: { venue: item.venue, marketType: item.marketType, symbol: item.symbol, kind: 'trade', tf: item.tf as Timeframe },
-            lastTs: item.lastTs,
-          });
-        }
-        if (candidates.length > 0) break;
-      }
-      /*
-       * 没指定周期时取**最新**的那条序列,而不是目录里的第一条:目录顺序与
-       * 「哪条还在更新」无关,按第一条读会把 15m 的历史 bar 当成现价 ——
-       * 实测成交价因此比现价高 7%,账面盈亏全是假的。
-       */
-      const picked = timeframe === undefined
-        ? candidates.reduce<(typeof candidates)[number] | undefined>(
-          (best, item) => (best === undefined || item.lastTs > best.lastTs ? item : best),
-          undefined,
-        )
-        : candidates[0];
-      if (picked === undefined) return undefined;
-      const bars = await reader.readSeries(picked.key, { last: 2 });
-      const bar = bars.at(-1);
-      if (bar === undefined) return undefined;
-      const previous = bars.at(-2);
-      return {
-        at: bar.eventTime, open: bar.open, high: bar.high, low: bar.low, close: bar.close,
-        ...(previous === undefined || !(previous.close > 0) ? {} : { prevClose: previous.close }),
-      };
+      const feed = await settings.feed({ cwd: root });
+      return await onlinePaperBarOf(feed, query);
     } catch {
-      // 湖还没起来/读失败：对 paper 就是“没有已安装数据”，不要回退实时行情。
+      // 线上读失败（上游挂了/代理不对/venue 还没注册）：对 paper 就是「这次没有
+      // 新鲜价」，执行器会回落委托参考价；不要拿湖里的旧 bar 顶上。
       return undefined;
     }
   }
 
-  async function paperInstrumentOf(query: PaperInstrumentQuery): Promise<PaperInstrument | undefined> {
+  /** 湖里的标的规格；线上行情面拿不到 step/minNotional，所以它仍是主来源。 */
+  async function paperLakeInstrumentOf(query: PaperInstrumentQuery): Promise<PaperInstrument | undefined> {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
     const { venue, marketType } = query;
@@ -3832,6 +3802,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   }
 
+  async function paperInstrumentOf(root: string, query: PaperInstrumentQuery): Promise<PaperInstrument | undefined> {
+    const local = await paperLakeInstrumentOf(query);
+    if (local !== undefined) return local;
+    const settings = settingsRuntime;
+    if (settings === undefined) return undefined;
+    try {
+      const feed = await settings.feed({ cwd: root });
+      return await onlinePaperInstrumentOf(feed, query);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * 资金费结算记录。
+   *
+   * 它是**已发生的历史事实**（交易所按结算周期写下的费率与结算价），不是撮合
+   * 现价，所以仍读湖。读不到时 undefined：执行器不推进游标，下次还会补。
+   */
   async function paperFundingOf(query: PaperFundingQuery): Promise<readonly PaperFundingRecord[] | undefined> {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
@@ -3870,7 +3859,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         egress: (connectionId) => egressForRoot(root, connectionId),
         now: () => Date.now(),
         credentialStore: credentialStoreFor,
-        paper: { bar: paperBarOf, instrument: paperInstrumentOf, funding: paperFundingOf },
+        paper: {
+          bar: (query) => paperBarOf(root, query),
+          instrument: (query) => paperInstrumentOf(root, query),
+          funding: paperFundingOf,
+        },
         /*
          * 执行器跑用户数据流时要自己开 WS，而「代理怎么走」是宿主的设置 ——
          * 所以在这里注入，和行情推送用同一套规则（含 per-provider 代理）。
