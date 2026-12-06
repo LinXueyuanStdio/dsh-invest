@@ -1,17 +1,21 @@
 /**
  * executor session 的 SQLite 后端。
  *
- * 一个事件一行，`(session_id, seq)` 是主键；header、生命周期状态与 last_seq 在
- * `session` 表，投影检查点在 `checkpoint` 表。列表与打开会话都只读标量，不重放日志。
+ * 一个会话一个库：`<root>/<encoded id>/session.sqlite`，与 JSONL 的 `session.jsonl` /
+ * `session.lock` 在同一个会话目录里。表形状保持原样（`session_id` 仍是主键），但每个库
+ * 只装一条会话，读写和检查点不再跨会话共用一个文件。
  *
  * 单写者沿用 JSONL 后端的同一把目录锁（`<root>/<encoded id>/session.lock`）：
  * 两种后端指向同一批会话目录，锁文件必须同名，迁移期间才不会出现两个写者。
  *
+ * 迁移：旧版共享库 `<root>/sessions.sqlite` 在首次访问时按会话拆进各自的目录，完成后
+ * 写 `<root>/sessions.sqlite.migrated` 作为一次性标记，旧库原样留在原处（不删用户数据）。
+ *
  * @module dsh-invest-executor-session-persistence-sqlite
  */
 
-import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
   executorSessionStateOf,
@@ -40,14 +44,21 @@ import {
 /** 表结构版本；比本代码新时拒绝打开。 */
 export const EXECUTOR_SESSION_SCHEMA_VERSION = 2;
 
+/** 每个会话目录里的库文件名。 */
+const SESSION_DATABASE_FILE = 'session.sqlite';
+/** 旧版共享库：`<root>/sessions.sqlite`。 */
+const LEGACY_DATABASE_FILE = 'sessions.sqlite';
+/** 旧库迁移完成标记；旧库本身不动。 */
+const LEGACY_MIGRATION_MARKER = 'sessions.sqlite.migrated';
+/** 同时打开的库上限；会话很多时按 LRU 关闭，正在写的会话不关。 */
+const MAX_OPEN_DATABASES = 16;
+
 export interface SqliteExecutorSessionPersistenceOptions {
   /** 会话根目录（与 JSONL 后端同一个根）。 */
   readonly root: string;
-  /** 库文件；缺省 `<root>/sessions.sqlite`。 */
-  readonly file?: string;
-  /** 诊断出口；导入坏文件时用它，不阻断其余会话。 */
+  /** 诊断出口；迁移或列表时遇到坏库/坏日志用它，不阻断其余会话。 */
   readonly onWarning?: (message: string) => void;
-  /** 第一次打开时把同目录的 JSONL 会话导入；缺省 true。 */
+  /** 第一次为一个会话建库时，把同目录的 JSONL 日志导入；缺省 true。 */
   readonly importJsonl?: boolean;
 }
 
@@ -66,9 +77,11 @@ interface SessionRow {
 
 interface Statements {
   readonly insertSession: StatementSync;
+  readonly insertSessionIfAbsent: StatementSync;
   readonly selectSession: StatementSync;
   readonly updateSession: StatementSync;
   readonly insertEvent: StatementSync;
+  readonly insertEventIfAbsent: StatementSync;
   readonly selectRange: StatementSync;
   readonly selectSummaries: StatementSync;
   readonly upsertCheckpoint: StatementSync;
@@ -77,6 +90,11 @@ interface Statements {
   readonly pruneAnchors: StatementSync;
   readonly meta: StatementSync;
   readonly setMeta: StatementSync;
+}
+
+interface Store {
+  readonly db: DatabaseSync;
+  readonly statements: Statements;
 }
 
 const SCHEMA = `
@@ -125,10 +143,8 @@ function asPersistence(error: unknown): PersistenceError {
   return io(message, error);
 }
 
-function stateOf(events: readonly ExecutorEvent[], initial: ExecutorSessionState = 'created'): ExecutorSessionState {
-  let state = initial;
-  for (const event of events) state = executorSessionStateOf(event.type) ?? state;
-  return state;
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 interface Meta {
@@ -179,18 +195,45 @@ function rangeOptions(options: ExecutorSessionReadOptions): { from: number; to: 
   };
 }
 
-/** 造一个 SQLite 后端；库文件惰性打开。 */
+function textOf(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (value === null || value === undefined) return null;
+  return String(value);
+}
+
+function numberOf(value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'bigint') return Number(value);
+  return fallback;
+}
+
+/** 造一个 SQLite 后端；每个会话的库文件惰性打开。 */
 export function createSqliteExecutorSessionPersistence(
   options: SqliteExecutorSessionPersistenceOptions,
 ): ExecutorSessionPersistence {
   const root = options.root;
-  const file = options.file ?? join(root, 'sessions.sqlite');
   const warn = options.onWarning ?? ((): void => undefined);
   const importJsonl = options.importJsonl ?? true;
 
-  let db: DatabaseSync | undefined;
-  let ready: Promise<{ db: DatabaseSync; statements: Statements }> | undefined;
-  let cached: { db: DatabaseSync; statements: Statements } | undefined;
+  /** 按库文件路径缓存连接；插入顺序即 LRU 顺序。 */
+  const stores = new Map<string, Store>();
+  /** 正在写的会话；它们的连接不能被 LRU 关掉。 */
+  const busy = new Set<string>();
+
+  function remember(file: string, store: Store): void {
+    stores.delete(file);
+    stores.set(file, store);
+    for (const [key, value] of stores) {
+      if (stores.size <= MAX_OPEN_DATABASES) break;
+      if (busy.has(key)) continue;
+      try {
+        value.db.close();
+      } catch {
+        // 关不掉的旧连接不影响新的；下一次淘汰再试。
+      }
+      stores.delete(key);
+    }
+  }
 
   function prepare(database: DatabaseSync): Statements {
     const version = Number(
@@ -209,9 +252,13 @@ export function createSqliteExecutorSessionPersistence(
       insertSession: database.prepare(
         'INSERT INTO session(session_id, header, purpose, strategy_id, created_at, last_seq, state, title, agents, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       ),
+      insertSessionIfAbsent: database.prepare(
+        'INSERT OR IGNORE INTO session(session_id, header, purpose, strategy_id, created_at, last_seq, state, title, agents, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ),
       selectSession: database.prepare('SELECT * FROM session WHERE session_id = ?'),
       updateSession: database.prepare('UPDATE session SET last_seq = ?, state = ?, title = ?, agents = ?, updated_at = ? WHERE session_id = ?'),
       insertEvent: database.prepare('INSERT INTO event(session_id, seq, at, type, body) VALUES (?, ?, ?, ?, ?)'),
+      insertEventIfAbsent: database.prepare('INSERT OR IGNORE INTO event(session_id, seq, at, type, body) VALUES (?, ?, ?, ?, ?)'),
       selectRange: database.prepare(
         'SELECT body FROM event WHERE session_id = ? AND seq >= ? AND seq <= ? ORDER BY seq LIMIT ?',
       ),
@@ -243,11 +290,95 @@ export function createSqliteExecutorSessionPersistence(
     };
   }
 
-  function insertLegacy(statements: Statements, database: DatabaseSync, header: ExecutorSessionHeader, events: readonly ExecutorEvent[]): void {
-    const meta = metaOf(events, 'created', header.agents);
-    database.exec('BEGIN IMMEDIATE');
+  /** 打开已有库；`create` 为真时允许建库。 */
+  function storeAt(file: string, create: boolean): Store | undefined {
+    const cached = stores.get(file);
+    if (cached !== undefined) {
+      stores.delete(file);
+      stores.set(file, cached);
+      return cached;
+    }
+    if (!create && !existsSync(file)) return undefined;
+    const database = new DatabaseSync(file);
     try {
-      statements.insertSession.run(
+      database.exec('PRAGMA journal_mode = WAL');
+      database.exec('PRAGMA synchronous = FULL');
+      database.exec('PRAGMA busy_timeout = 5000');
+      const opened: Store = { db: database, statements: prepare(database) };
+      remember(file, opened);
+      return opened;
+    } catch (error) {
+      database.close();
+      throw asPersistence(error);
+    }
+  }
+
+  function directoryOf(sessionId: string): string {
+    try {
+      return sessionDirectory(root, sessionId);
+    } catch (error) {
+      throw asPersistence(error);
+    }
+  }
+
+  function databaseFileOf(directory: string): string {
+    return join(directory, SESSION_DATABASE_FILE);
+  }
+
+  function insertSessionRow(
+    statements: Statements,
+    header: ExecutorSessionHeader,
+    lastSeq: number,
+    state: ExecutorSessionState,
+  ): void {
+    statements.insertSession.run(
+      header.sessionId,
+      JSON.stringify(header),
+      header.purpose ?? null,
+      header.strategy?.strategyId ?? null,
+      header.createdAt,
+      lastSeq,
+      state,
+      null,
+      JSON.stringify(header.agents),
+      null,
+    );
+  }
+
+  /**
+   * 把同一会话目录里的 JSONL 日志导进它的库；库已存在时什么都不做。
+   *
+   * 返回「这个目录里现在有没有可读的库」：坏日志只告警，不建库也不阻断其余会话。
+   */
+  function importJsonlSession(directory: string): boolean {
+    if (!importJsonl) return false;
+    const file = databaseFileOf(directory);
+    if (existsSync(file)) return true;
+    let text: string;
+    try {
+      text = readFileSync(sessionFile(directory), 'utf8');
+    } catch {
+      return false;
+    }
+    const lines = text.split('\n').filter((line) => line !== '');
+    const headerLine = lines[0];
+    if (headerLine === undefined) return false;
+    let header: ExecutorSessionHeader;
+    let events: ExecutorEvent[];
+    try {
+      header = parseExecutorSessionHeader(JSON.parse(headerLine) as unknown);
+      events = lines.slice(1).map((line) => parseExecutorEvent(JSON.parse(line) as unknown));
+    } catch (error) {
+      warn(`skip unreadable JSONL session ${basename(directory)}: ${describe(error)}`);
+      return false;
+    }
+    const store = storeAt(file, true);
+    if (store === undefined) return false;
+    if (store.statements.selectSession.get(header.sessionId) !== undefined) return true;
+    const meta = metaOf(events, 'created', header.agents);
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      store.statements.insertSession.run(
         header.sessionId,
         JSON.stringify(header),
         header.purpose ?? null,
@@ -260,75 +391,173 @@ export function createSqliteExecutorSessionPersistence(
         meta.updatedAt ?? null,
       );
       for (const event of events) {
-        statements.insertEvent.run(header.sessionId, event.seq, event.at, event.type, JSON.stringify(event));
+        store.statements.insertEvent.run(header.sessionId, event.seq, event.at, event.type, JSON.stringify(event));
       }
-      database.exec('COMMIT');
+      store.statements.setMeta.run('legacy_jsonl_imported', String(Date.now()));
+      store.db.exec('COMMIT');
     } catch (error) {
-      database.exec('ROLLBACK');
-      throw asPersistence(error);
+      store.db.exec('ROLLBACK');
+      warn(`skip conflicting JSONL session ${basename(directory)}: ${describe(error)}`);
+    }
+    return true;
+  }
+
+  /** 旧共享库的一行会话拆进自己的库；重复执行安全（INSERT OR IGNORE / UPSERT）。 */
+  function migrateSessionRow(legacy: DatabaseSync, row: Record<string, unknown>): void {
+    const sessionId = textOf(row['session_id']);
+    if (sessionId === null || sessionId === '') throw new Error('session row has no id');
+    const directory = sessionDirectory(root, sessionId);
+    mkdirSync(directory, { recursive: true });
+    const store = storeAt(databaseFileOf(directory), true);
+    if (store === undefined) throw new Error('cannot open session database');
+    const header = textOf(row['header']);
+    if (header === null) throw new Error(`session ${sessionId} has no header`);
+    const events = legacy
+      .prepare('SELECT seq, at, type, body FROM event WHERE session_id = ? ORDER BY seq')
+      .all(sessionId) as Array<Record<string, unknown>>;
+    let checkpoints: Array<Record<string, unknown>>;
+    try {
+      checkpoints = legacy
+        .prepare('SELECT * FROM checkpoint WHERE session_id = ? ORDER BY as_of_seq')
+        .all(sessionId) as Array<Record<string, unknown>>;
+    } catch {
+      // 更老的库只有单条检查点、甚至没有 kind 列；没有就算了，检查组可以重建。
+      checkpoints = [];
+    }
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      store.statements.insertSessionIfAbsent.run(
+        sessionId,
+        header,
+        textOf(row['purpose']),
+        textOf(row['strategy_id']),
+        numberOf(row['created_at'], 0),
+        numberOf(row['last_seq'], events.at(-1) === undefined ? 0 : numberOf(events.at(-1)!['seq'], 0)),
+        textOf(row['state']) ?? 'created',
+        textOf(row['title']),
+        textOf(row['agents']) ?? '[]',
+        row['updated_at'] === null || row['updated_at'] === undefined ? null : numberOf(row['updated_at'], 0),
+      );
+      for (const event of events) {
+        store.statements.insertEventIfAbsent.run(
+          sessionId,
+          numberOf(event['seq'], 0),
+          numberOf(event['at'], 0),
+          textOf(event['type']) ?? 'unknown',
+          textOf(event['body']) ?? '{}',
+        );
+      }
+      for (const checkpoint of checkpoints) {
+        store.statements.upsertCheckpoint.run(
+          sessionId,
+          numberOf(checkpoint['as_of_seq'], 0),
+          textOf(checkpoint['kind']) === 'anchor' ? 'anchor' : 'full',
+          numberOf(checkpoint['state_version'], 1),
+          textOf(checkpoint['header_digest']) ?? '',
+          textOf(checkpoint['snapshot']) ?? 'null',
+          textOf(checkpoint['chat_baseline']),
+        );
+      }
+      store.db.exec('COMMIT');
+    } catch (error) {
+      store.db.exec('ROLLBACK');
+      throw error;
     }
   }
 
-  function importLegacy(statements: Statements, database: DatabaseSync): void {
-    if (!importJsonl) return;
-    if (statements.meta.get('legacy_jsonl_imported') !== undefined) return;
-    let entries;
+  function openLegacyDatabase(file: string): DatabaseSync {
     try {
-      entries = readdirSync(root, { withFileTypes: true });
+      return new DatabaseSync(file, { readOnly: true });
     } catch {
+      // 旧库可能是 WAL 模式且 -shm 缺失，只读打不开；退回普通打开（仍只做 SELECT）。
+      return new DatabaseSync(file);
+    }
+  }
+
+  /** 一次性把 `<root>/sessions.sqlite` 拆进各会话目录；旧库留在原处。 */
+  function migrateLegacyDatabase(): void {
+    const marker = join(root, LEGACY_MIGRATION_MARKER);
+    if (existsSync(marker)) return;
+    const legacyFile = join(root, LEGACY_DATABASE_FILE);
+    if (!existsSync(legacyFile)) return;
+    let legacy: DatabaseSync;
+    try {
+      legacy = openLegacyDatabase(legacyFile);
+    } catch (error) {
+      warn(`cannot open legacy session database ${legacyFile}: ${describe(error)}`);
       return;
     }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const file = sessionFile(join(root, entry.name));
-      let text: string;
-      try {
-        text = readFileSync(file, 'utf8');
-      } catch {
-        continue;
+    let sessions = 0;
+    let failed = false;
+    try {
+      const tables = new Set(
+        (legacy.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name?: unknown }>)
+          .map((row) => textOf(row.name)),
+      );
+      if (!tables.has('session') || !tables.has('event')) {
+        warn(`legacy session database ${legacyFile} has no session table; leaving it in place`);
+        return;
       }
-      const lines = text.split('\n').filter((line) => line !== '');
-      const headerLine = lines[0];
-      if (headerLine === undefined) continue;
-      let header: ExecutorSessionHeader;
-      let events: ExecutorEvent[];
-      try {
-        header = parseExecutorSessionHeader(JSON.parse(headerLine) as unknown);
-        events = lines.slice(1).map((line) => parseExecutorEvent(JSON.parse(line) as unknown));
-      } catch (error) {
-        warn(`skip unreadable JSONL session ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
-        continue;
+      const rows = legacy
+        .prepare('SELECT * FROM session ORDER BY created_at, session_id')
+        .all() as Array<Record<string, unknown>>;
+      for (const row of rows) {
+        try {
+          migrateSessionRow(legacy, row);
+          sessions += 1;
+        } catch (error) {
+          failed = true;
+          warn(`skip migrating session ${String(row['session_id'])}: ${describe(error)}`);
+        }
       }
-      if (statements.selectSession.get(header.sessionId) !== undefined) continue;
-      try {
-        insertLegacy(statements, database, header, events);
-      } catch (error) {
-        warn(`skip conflicting JSONL session ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
-      }
+    } catch (error) {
+      warn(`cannot migrate legacy session database ${legacyFile}: ${describe(error)}`);
+      return;
+    } finally {
+      legacy.close();
     }
-    statements.setMeta.run('legacy_jsonl_imported', String(Date.now()));
+    if (failed) return;
+    try {
+      const temporary = `${marker}.${String(process.pid)}.tmp`;
+      writeFileSync(temporary, `${JSON.stringify({ migratedAt: Date.now(), source: legacyFile, sessions })}\n`);
+      renameSync(temporary, marker);
+    } catch (error) {
+      warn(`cannot mark legacy session database migration: ${describe(error)}`);
+    }
   }
 
-  async function openDatabase(): Promise<{ db: DatabaseSync; statements: Statements }> {
-    if (cached !== undefined) return cached;
-    ready ??= (async () => {
-      mkdirSync(root, { recursive: true });
-      const opened = new DatabaseSync(file);
+  let migration: Promise<void> | undefined;
+  function ensureMigration(): Promise<void> {
+    migration ??= Promise.resolve().then(() => {
       try {
-        opened.exec('PRAGMA journal_mode = WAL');
-        opened.exec('PRAGMA synchronous = FULL');
-        opened.exec('PRAGMA busy_timeout = 5000');
-        const statements = prepare(opened);
-        importLegacy(statements, opened);
-        cached = { db: opened, statements };
-        db = opened;
-        return cached;
+        migrateLegacyDatabase();
       } catch (error) {
-        opened.close();
-        throw asPersistence(error);
+        warn(`legacy session database migration failed: ${describe(error)}`);
       }
-    })();
-    return ready;
+    });
+    return migration;
+  }
+
+  /**
+   * 找到（必要时建立）一个会话的库。
+   *
+   * 库不存在时先把同目录的 JSONL 导进来（那是旧后端的日志）；`create` 为真时再建空库。
+   * `create` 为假且两边都没有时返回 undefined，读路径不留下空目录或空库。
+   */
+  async function storeForSession(sessionId: string, create: boolean): Promise<Store | undefined> {
+    await ensureMigration();
+    const directory = directoryOf(sessionId);
+    const file = databaseFileOf(directory);
+    let store = storeAt(file, false);
+    if (store === undefined) {
+      importJsonlSession(directory);
+      store = storeAt(file, false);
+    }
+    if (store === undefined && create) {
+      mkdirSync(directory, { recursive: true });
+      store = storeAt(file, true);
+    }
+    return store;
   }
 
   function checkpointOf(value: unknown): ExecutorSessionCheckpoint | undefined {
@@ -356,6 +585,7 @@ export function createSqliteExecutorSessionPersistence(
   function makeWriter(
     statements: Statements,
     database: DatabaseSync,
+    file: string,
     header: ExecutorSessionHeader,
     lock: SessionLock,
     lastSeq: number,
@@ -409,6 +639,7 @@ export function createSqliteExecutorSessionPersistence(
       async close() {
         if (closed) return;
         closed = true;
+        busy.delete(file);
         await lock.release().catch((error: unknown) => {
           throw io('cannot release session lock', error);
         });
@@ -418,56 +649,118 @@ export function createSqliteExecutorSessionPersistence(
 
   return {
     async create(header) {
-      const { db: database, statements } = await openDatabase();
-      if (statements.selectSession.get(header.sessionId) !== undefined) {
-        throw new PersistenceError('duplicate', header.sessionId);
-      }
-      const directory = sessionDirectory(root, header.sessionId);
-      const lock = await acquireSessionLock(directory);
+      await ensureMigration();
+      const directory = directoryOf(header.sessionId);
+      let lock: SessionLock;
       try {
-        statements.insertSession.run(
-          header.sessionId,
-          JSON.stringify(header),
-          header.purpose ?? null,
-          header.strategy?.strategyId ?? null,
-          header.createdAt,
-          0,
-          'created',
-          null,
-          JSON.stringify(header.agents),
-          null,
-        );
+        lock = await acquireSessionLock(directory);
+      } catch (error) {
+        throw asPersistence(error);
+      }
+      const file = databaseFileOf(directory);
+      try {
+        let store = storeAt(file, false);
+        if (store === undefined) {
+          importJsonlSession(directory);
+          store = storeAt(file, false);
+        }
+        store ??= storeAt(file, true);
+        if (store === undefined) throw io('cannot open session database');
+        if (store.statements.selectSession.get(header.sessionId) !== undefined) {
+          throw new PersistenceError('duplicate', header.sessionId);
+        }
+        store.db.exec('BEGIN IMMEDIATE');
+        try {
+          insertSessionRow(store.statements, header, 0, 'created');
+          store.db.exec('COMMIT');
+        } catch (error) {
+          store.db.exec('ROLLBACK');
+          throw asPersistence(error);
+        }
+        busy.add(file);
+        return makeWriter(store.statements, store.db, file, header, lock, 0, 'created');
       } catch (error) {
         await lock.release().catch(() => undefined);
         throw asPersistence(error);
       }
-      return makeWriter(statements, database, header, lock, 0, 'created');
     },
     async open(sessionId) {
-      const { db: database, statements } = await openDatabase();
-      const row = rowOf(statements, sessionId);
-      const header = parseExecutorSessionHeader(JSON.parse(row.header) as unknown);
-      const lock = await acquireSessionLock(sessionDirectory(root, sessionId));
-      return makeWriter(statements, database, header, lock, row.last_seq, row.state as ExecutorSessionState);
+      await ensureMigration();
+      const directory = directoryOf(sessionId);
+      const file = databaseFileOf(directory);
+      // 读路径不建目录：两边都不存在就先判 not found，避免给缺失的会话留一个空目录。
+      if (!existsSync(file) && !existsSync(sessionFile(directory))) {
+        throw new PersistenceError('not-found', sessionId);
+      }
+      let lock: SessionLock;
+      try {
+        lock = await acquireSessionLock(directory);
+      } catch (error) {
+        throw asPersistence(error);
+      }
+      try {
+        let store = storeAt(file, false);
+        if (store === undefined) {
+          importJsonlSession(directory);
+          store = storeAt(file, false);
+        }
+        if (store === undefined) throw new PersistenceError('not-found', sessionId);
+        const row = rowOf(store.statements, sessionId);
+        const header = parseExecutorSessionHeader(JSON.parse(row.header) as unknown);
+        busy.add(file);
+        return makeWriter(store.statements, store.db, file, header, lock, row.last_seq, row.state as ExecutorSessionState);
+      } catch (error) {
+        await lock.release().catch(() => undefined);
+        throw asPersistence(error);
+      }
     },
     async list(): Promise<readonly ExecutorSessionSummary[]> {
-      const { statements } = await openDatabase();
-      const rows = statements.selectSummaries.all() as Array<{
-        session_id: string; created_at: number; last_seq: number; state: string;
-        title: string | null; agents: string; updated_at: number | null;
-      }>;
-      return rows.map((row) => ({
-        sessionId: row.session_id,
-        createdAt: row.created_at,
-        lastSeq: row.last_seq,
-        state: row.state as ExecutorSessionState,
-        agents: JSON.parse(row.agents) as string[],
-        ...(row.updated_at === null ? {} : { updatedAt: row.updated_at }),
-        ...(row.title === null ? {} : { title: row.title }),
-      }));
+      await ensureMigration();
+      let entries;
+      try {
+        entries = readdirSync(root, { withFileTypes: true });
+      } catch {
+        return [];
+      }
+      // 根目录自己也可能是会话目录（全局实盘会话就是 `<root>/session.sqlite`）。
+      const directories = [root];
+      for (const entry of entries) {
+        if (entry.isDirectory()) directories.push(join(root, entry.name));
+      }
+      const summaries: ExecutorSessionSummary[] = [];
+      for (const directory of directories) {
+        try {
+          let store = storeAt(databaseFileOf(directory), false);
+          if (store === undefined) {
+            if (!importJsonlSession(directory)) continue;
+            store = storeAt(databaseFileOf(directory), false);
+          }
+          if (store === undefined) continue;
+          const rows = store.statements.selectSummaries.all() as Array<{
+            session_id: string; created_at: number; last_seq: number; state: string;
+            title: string | null; agents: string; updated_at: number | null;
+          }>;
+          for (const row of rows) {
+            summaries.push({
+              sessionId: row.session_id,
+              createdAt: row.created_at,
+              lastSeq: row.last_seq,
+              state: row.state as ExecutorSessionState,
+              agents: JSON.parse(row.agents) as string[],
+              ...(row.updated_at === null ? {} : { updatedAt: row.updated_at }),
+              ...(row.title === null ? {} : { title: row.title }),
+            });
+          }
+        } catch (error) {
+          warn(`skip unreadable SQLite session ${basename(directory)}: ${describe(error)}`);
+        }
+      }
+      return summaries.sort((left, right) => left.createdAt - right.createdAt || left.sessionId.localeCompare(right.sessionId));
     },
     async read(sessionId, readOptions = {}) {
-      const { statements } = await openDatabase();
+      const store = await storeForSession(sessionId, false);
+      if (store === undefined) throw new PersistenceError('not-found', sessionId);
+      const { statements } = store;
       rowOf(statements, sessionId);
       const { from, to, limit } = rangeOptions(readOptions);
       if (limit === 0) return [];
@@ -475,13 +768,15 @@ export function createSqliteExecutorSessionPersistence(
       return rows.map((row) => structuredClone(parseExecutorEvent(JSON.parse(row.body) as unknown)));
     },
     async readHeader(sessionId) {
-      const { statements } = await openDatabase();
-      const row = statements.selectSession.get(sessionId) as SessionRow | undefined;
+      const store = await storeForSession(sessionId, false);
+      if (store === undefined) return undefined;
+      const row = store.statements.selectSession.get(sessionId) as SessionRow | undefined;
       return row === undefined ? undefined : parseExecutorSessionHeader(JSON.parse(row.header) as unknown);
     },
     async stat(sessionId): Promise<ExecutorSessionStat> {
-      const { statements } = await openDatabase();
-      const row = rowOf(statements, sessionId);
+      const store = await storeForSession(sessionId, false);
+      if (store === undefined) throw new PersistenceError('not-found', sessionId);
+      const row = rowOf(store.statements, sessionId);
       return {
         lastSeq: row.last_seq,
         state: row.state as ExecutorSessionState,
@@ -491,16 +786,19 @@ export function createSqliteExecutorSessionPersistence(
       };
     },
     async readCheckpoint(sessionId) {
-      const { statements } = await openDatabase();
-      return checkpointOf(statements.selectCheckpoint.get(sessionId));
+      const store = await storeForSession(sessionId, false);
+      if (store === undefined) return undefined;
+      return checkpointOf(store.statements.selectCheckpoint.get(sessionId));
     },
     async readCheckpointAt(sessionId, asOfSeq) {
-      const { statements } = await openDatabase();
-      return checkpointOf(statements.selectCheckpointAt.get(sessionId, asOfSeq));
+      const store = await storeForSession(sessionId, false);
+      if (store === undefined) return undefined;
+      return checkpointOf(store.statements.selectCheckpointAt.get(sessionId, asOfSeq));
     },
     async writeCheckpoint(checkpoint) {
-      const { statements } = await openDatabase();
-      statements.upsertCheckpoint.run(
+      const store = await storeForSession(checkpoint.sessionId, true);
+      if (store === undefined) throw io('cannot open session database');
+      store.statements.upsertCheckpoint.run(
         checkpoint.sessionId,
         checkpoint.asOfSeq,
         checkpoint.kind,
@@ -509,7 +807,7 @@ export function createSqliteExecutorSessionPersistence(
         JSON.stringify(checkpoint.snapshot),
         checkpoint.chatBaseline === undefined ? null : JSON.stringify(checkpoint.chatBaseline),
       );
-      statements.pruneAnchors.run(checkpoint.sessionId, checkpoint.sessionId);
+      store.statements.pruneAnchors.run(checkpoint.sessionId, checkpoint.sessionId);
     },
   };
 }

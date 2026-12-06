@@ -50,7 +50,7 @@ test.describe('US-9 全局实盘会话', () => {
     // 实盘没有 Stop。
     await expect(page.getByRole('button', { name: /Stop|停止/ })).toHaveCount(0);
     await expect(errors, errors.join('\n')).toEqual([]);
-    expect((await stat(join(home, 'invest', 'live', 'sessions.sqlite'))).isFile()).toBe(true);
+    expect((await stat(join(home, 'invest', 'live', 'session.sqlite'))).isFile()).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('us9-live-global.png'), fullPage: true });
   });
 

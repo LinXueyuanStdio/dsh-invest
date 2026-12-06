@@ -7,8 +7,9 @@
  * paper 执行会话。需要 `DSH_E2E_SCRIPTED_MODEL=1`（CI 的 journey 套件已带）。
  *
  * 验收：crypto 画像 → 模板卡 → BTC/USDT 策略 → paper 会话运行中，且
- * `.dsh/invest/executor-sessions/sessions.sqlite` 里那条会话是 paper、绑着这条策略。
+ * `.dsh/invest/executor-sessions/<session-id>/session.sqlite` 里那条会话是 paper、绑着这条策略。
  */
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
@@ -43,13 +44,23 @@ test(
     await expect(page.locator('[data-kpi="equity"]')).toBeVisible();
 
     // 判定：会话日志里有一条 paper 会话，绑的是 agent 按模板建的策略。
-    const database = join(workspaceDir(), '.dsh', 'invest', 'executor-sessions', 'sessions.sqlite');
-    const db = new DatabaseSync(database, { readOnly: true });
-    const rows = db.prepare('SELECT header FROM session').all() as readonly { readonly header?: string }[];
-    const headers = rows.map((row) => JSON.parse(row.header ?? '{}') as {
-      readonly purpose?: string;
-      readonly strategy?: { readonly strategyId?: string };
-      readonly accounts?: readonly Record<string, unknown>[];
+    const sessionsRoot = join(workspaceDir(), '.dsh', 'invest', 'executor-sessions');
+    const databases = readdirSync(sessionsRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(sessionsRoot, entry.name, 'session.sqlite'))
+      .filter((file) => existsSync(file));
+    const headers = databases.flatMap((database) => {
+      const db = new DatabaseSync(database, { readOnly: true });
+      try {
+        const rows = db.prepare('SELECT header FROM session').all() as readonly { readonly header?: string }[];
+        return rows.map((row) => JSON.parse(row.header ?? '{}') as {
+          readonly purpose?: string;
+          readonly strategy?: { readonly strategyId?: string };
+          readonly accounts?: readonly Record<string, unknown>[];
+        });
+      } finally {
+        db.close();
+      }
     });
     const created = headers.find((header) => header.strategy?.strategyId === 'strat_template_paper');
     expect(created, 'agent 建的策略有一条执行会话').toBeDefined();
@@ -57,7 +68,6 @@ test(
     expect(created?.accounts?.[0]?.['mode']).toBe('paper');
     expect(created?.accounts?.[0]?.['executorId']).toBe('paper:binance:linear-usdt');
     expect(created?.accounts?.[0]?.['instruments']).toContain('BTC/USDT');
-    db.close();
 
     await page.screenshot({ path: testInfo.outputPath('journey-template-paper.png'), fullPage: true });
   },
