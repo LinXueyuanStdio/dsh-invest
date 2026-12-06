@@ -12,42 +12,6 @@
     "reason": "第三方导出文本的导入边界"
   },
   {
-    "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
-    "line": 337,
-    "text": "const colon = symbol.indexOf(':');",
-    "reason": "Vela 只回传字符串；缓存候选键在 Vela 边界"
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
-    "line": 363,
-    "text": "const colon = symbol.indexOf(':');",
-    "reason": "Vela 只回传字符串；缓存候选键在 Vela 边界"
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/vela-controller.ts",
-    "line": 730,
-    "text": "const colon = symbol.indexOf(':');",
-    "reason": "Vela 只回传字符串；缓存候选键在 Vela 边界"
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
-    "line": 95,
-    "text": "const colon = ticker.indexOf(':');",
-    "reason": "市场前缀的唯一收口（splitTickerMarket 的客户端门面）"
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
-    "line": 110,
-    "text": "const colon = ticker.indexOf(':');",
-    "reason": "市场前缀的唯一收口（splitTickerMarket 的客户端门面）"
-  },
-  {
-    "file": "packages/dsh-invest/src/client/chart/venue-market.ts",
-    "line": 125,
-    "text": "const at = symbol.indexOf(':');",
-    "reason": "市场前缀的唯一收口（splitTickerMarket 的客户端门面）"
-  },
-  {
     "file": "packages/dsh-invest/src/shared/invest/catalog.ts",
     "line": 424,
     "text": "const prefix = code.lastIndexOf(':');",
@@ -67,7 +31,7 @@
   },
   {
     "file": "packages/dsh-invest/src/shared/invest/identity.ts",
-    "line": 265,
+    "line": 271,
     "text": "return { ticker: ticker.slice(ticker.indexOf(':') + 1).trim(), market };",
     "reason": "唯一语法实现"
   }

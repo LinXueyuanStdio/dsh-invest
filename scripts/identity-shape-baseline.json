@@ -82,5 +82,12 @@
     "text": "if (code.startsWith('12')) {",
     "rule": "code-segment",
     "reason": "客户端榜单拼东财 venue id；需目录 listings"
+  },
+  {
+    "file": "packages/client/dsh-invest-executor-ticket/src/Ticket.tsx",
+    "line": 152,
+    "text": "const code = displayInstrument(instrument).replace(/^(?:sh|sz|bj)/i, '');",
+    "rule": "segment-regex",
+    "reason": "A 股板块涨跌停按代码号段；ticket 只做展示/校验，不拥有身份"
   }
 ]
