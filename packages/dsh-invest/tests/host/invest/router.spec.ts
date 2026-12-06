@@ -409,7 +409,7 @@ describe('router.quote', () => {
       directory: directoryFor(['D'], () => true),
       feed: quoteFeed(async () => ({ tickers: [ticker], asOf: 5 })),
     });
-    expect(await router.quote({ instrument: 'sse:BTCUSDT' })).toEqual({
+    expect(await router.quote({ venue: 'sse', ticker: 'BTCUSDT' })).toEqual({
       ok: true, data: { venue: 'sse', ticker }, asOf: 5,
     });
   });
@@ -419,20 +419,20 @@ describe('router.quote', () => {
       directory: directoryFor(['D'], () => true, ['spot', 'linear-usdt']),
       feed: quoteFeed(async () => ({ tickers: [ticker], asOf: 5 })),
     });
-    expect(await router.quote({ instrument: 'sse:linear-usdt:BTCUSDT' })).toEqual({
+    expect(await router.quote({ venue: 'sse', ticker: 'BTCUSDT', market: 'linear-usdt' })).toEqual({
       ok: true, data: { venue: 'sse', ticker }, asOf: 5,
     });
   });
 
   it('无 venue / 源没有快照能力 / 快照里没有这个 ticker → not-covered', async () => {
     const noVenue = createInvestRouter({ directory: directoryFor(['D'], () => false), feed: quoteFeed(async () => ({ tickers: [], asOf: 1 })) });
-    expect(await noVenue.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
+    expect(await noVenue.quote({ venue: 'sse', ticker: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
 
     const noTickers = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: { bars: vi.fn(), symbols: vi.fn() } as unknown as HostFeed });
-    expect(await noTickers.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
+    expect(await noTickers.quote({ venue: 'sse', ticker: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
 
     const missing = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: quoteFeed(async () => ({ tickers: [], asOf: 1 })) });
-    expect(await missing.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
+    expect(await missing.quote({ venue: 'sse', ticker: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
   });
 
   it('FeedError 码透出；未知异常 → upstream-error；中止 → cancelled', async () => {
@@ -446,7 +446,7 @@ describe('router.quote', () => {
         directory: directoryFor(['D'], () => true),
         feed: quoteFeed(async () => { throw error; }),
       });
-      expect(await router.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code });
+      expect(await router.quote({ venue: 'sse', ticker: 'BTCUSDT' })).toMatchObject({ ok: false, code });
     }
   });
 
@@ -462,7 +462,7 @@ describe('router.quote', () => {
       data: { venue: 'sse', ticker: { ticker: 'BTCUSDT', price: 100, changePct: 1.5, quoteVolume: 9 } },
     });
     expect(quotes).toHaveBeenCalledWith(
-      { instrumentId: '', venue: 'sse', ticker: 'BTCUSDT', market: 'spot' },
+      { instrumentId: 'BTCUSDT', venue: 'sse', ticker: 'BTCUSDT', market: 'spot' },
       undefined,
     );
   });

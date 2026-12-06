@@ -176,19 +176,17 @@ export async function handleRouterRoute(
 
   if (url.pathname === '/router/quote') {
     const params = url.searchParams;
-    const instrument = stringParam(params, 'instrument');
     const venue = stringParam(params, 'venue');
     const ticker = stringParam(params, 'ticker');
     const market = stringParam(params, 'market');
-    if (instrument === undefined && (venue === undefined || ticker === undefined)) {
+    if (venue === undefined || ticker === undefined) {
       router.noteError?.('bad-args');
-      write(res, req, 400, { ok: false, code: 'bad-args', message: 'instrument 或 venue+ticker 必填' });
+      write(res, req, 400, { ok: false, code: 'bad-args', message: 'venue+ticker 必填' });
       return true;
     }
     writeResult(req, res, await router.quote({
-      ...(instrument === undefined ? {} : { instrument }),
-      ...(venue === undefined ? {} : { venue }),
-      ...(ticker === undefined ? {} : { ticker }),
+      venue,
+      ticker,
       ...(market === undefined ? {} : { market }),
     }));
     return true;
