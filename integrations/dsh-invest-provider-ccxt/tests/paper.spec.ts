@@ -41,7 +41,7 @@ function account(balance = 100_000): TradingAccount {
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 'es1', accountId: 'a1',
-    instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 50_000,
+    instrumentId: 'BTC/USDT', instrument: { venue: 'gate', ticker: 'BTC/USDT' }, side: 'buy', type: 'market', qty: 1, referencePrice: 50_000,
     basis: 'sig', ...overrides,
   } as OrderIntent;
 }
@@ -194,7 +194,7 @@ describe('CCXT paper 执行器', () => {
 
   it('永续：保证金 + 手续费从钱包扣，权益含未实现盈亏', async () => {
     const ex = perp({ 'BTC%2FUSDC%3AUSDC': 100 });
-    const fill = await ex.place(intent({ instrumentId: 'BTC/USDC:USDC', leverage: 10 }), account(10_000));
+    const fill = await ex.place(intent({ instrumentId: 'BTC/USDC:USDC', instrument: { venue: 'gate', ticker: 'BTC/USDC:USDC' }, leverage: 10 }), account(10_000));
     // hyperliquid 4.5 bps：100 × 0.00045 = 0.045。
     expect(fill.feeNotional).toBeCloseTo(0.045, 10);
     const snapshot = await ex.snapshotExecutorSession(account(10_000), 'es1');

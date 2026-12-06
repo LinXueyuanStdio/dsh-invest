@@ -13,7 +13,7 @@ function account(id = 'a1', balance: number | null = 1000): TradingAccount {
 
 function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
     side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig',
     ...overrides,
   };
@@ -31,7 +31,7 @@ describe('paper executor', () => {
   it('fills a market order at the reference price', async () => {
     const paper = createPaperExecutor({ now: () => 1000 });
     const market: OrderIntent = {
-      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     };
     const fill = await paper.place(market, account());

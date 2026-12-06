@@ -30,7 +30,7 @@ import type {
   TradingEffect,
   TradingExecutor,
 } from 'dsh-invest';
-import { binanceSymbol } from './binance-rest.ts';
+import { upstreamTickerOf } from '../shared/market.ts';
 import { canonicalSymbolOf, LINEAR_MARKET } from '../shared/market.ts';
 import { paperCanFillWithoutBar, paperInstrumentOfFilters, paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
@@ -164,7 +164,8 @@ function parseState(raw: unknown): { book: PerpExecutorSessionBook; marks: Map<s
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];
     if (typeof instrumentId !== 'string' || !finite(qty) || qty === 0 || !finite(avgPrice)) return fail();
-    const symbol = binanceSymbol(instrumentId);
+    const symbol = position['symbol'];
+    if (typeof symbol !== 'string' || symbol === '') return fail();
     positions[symbol] = {
       qty,
       avgPrice,
@@ -468,7 +469,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   ): OrderFill {
     const qty = order.qty;
     const notional = qty * price;
-    const symbol = binanceSymbol(order.instrumentId);
+    const symbol = order.symbol;
     const current = book.positions[symbol];
     const held = current?.qty ?? 0;
     const signed = order.side === 'buy' ? qty : -qty;
@@ -641,7 +642,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       if (intent.type === 'limit' && (!Number.isFinite(intent.limitPrice) || intent.limitPrice <= 0)) {
         throw paperExecutionError('paper-limit-price-required');
       }
-      const ticker = binanceSymbol(intentTickerOf(intent));
+      const ticker = upstreamTickerOf({ ticker: intentTickerOf(intent), market: 'linear-usdt' });
       const accountData = options.accountData;
       if (accountData !== undefined && !feeRates.has(ticker)) {
         const online = await accountData.fees(ticker);
@@ -719,7 +720,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       if (found === undefined) return { status: 'unknown', filledQty: 0, filledNotional: 0 };
       const { book, order } = found;
       if (order.status !== 'open') return paperOrderStatus(order);
-      const bar = await lastBar(binanceSymbol(order.instrumentId));
+      const bar = await lastBar(order.symbol);
       if (bar === undefined) return paperOrderStatus(order);
       const match = matchPaperOrder(order, bar, false);
       if (match.kind === 'reject') {
@@ -866,6 +867,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       const positions: PerpStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
         const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
         return {
+          symbol,
           instrumentId: canonicalSymbolOf(LINEAR_MARKET, symbol) ?? symbol,
           qty: position.qty,
           avgPrice: position.avgPrice,

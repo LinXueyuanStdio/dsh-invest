@@ -40,7 +40,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'c1',
     executorSessionId: 'es1',
     accountId: 'a1',
-    instrumentId: 'AAPL',
+    instrumentId: 'AAPL', instrument: { venue: 'fmp', ticker: 'AAPL' },
     side: 'buy',
     type: 'market',
     qty: 10,

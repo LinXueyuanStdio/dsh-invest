@@ -40,7 +40,7 @@ function executorSession(status: ExecutorSession['status'] = 'running', riskRule
 
 function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
     side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig',
     ...overrides,
   };
@@ -123,7 +123,7 @@ describe('order gate', () => {
     const human = makeGate(createHumanApprovalRule());
     const denied = await human.place({
       config: CONFIG, account: account(), executorSession: executorSession('running', 'human-approval'),
-      intent: intent({ instrumentId: 'DOGE/USDT' }),
+      intent: intent({ instrumentId: 'DOGE/USDT', instrument: { venue: 'binance', ticker: 'DOGE/USDT' } }),
       requestApproval: async () => { asked += 1; return 'allowed-once'; },
     });
     expect(denied).toMatchObject({ ok: false, code: 'symbol-not-allowed' });
@@ -277,7 +277,7 @@ describe('order gate', () => {
 
   function marketIntent(): OrderIntent {
     return {
-      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     };
   }
@@ -328,7 +328,7 @@ describe('order gate', () => {
 
   it('records a resting order and returns it instead of a fill', async () => {
     const resting = {
-      resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1000,
     };
     const placed: OrderIntent[] = [];
@@ -355,7 +355,7 @@ describe('order gate', () => {
       executor: {
         async place() {
           return {
-            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
             side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000,
             filledQty: 0.004, filledNotional: 240, feeNotional: 0.1, createdAt: 1000,
           };
@@ -376,7 +376,7 @@ describe('order gate', () => {
       executor: {
         async place() {
           return {
-            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
             side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000,
             filledQty: 0.004, createdAt: 1000,
           };
@@ -390,9 +390,9 @@ describe('order gate', () => {
 
   it('answers a duplicate from the restored journal state', async () => {
     const filled = new Map([['c1', {
-      clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 0.01,
+      clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy' as const, qty: 0.01,
       status: 'filled' as const, filledQty: 0.01, filledNotional: 600, feeNotional: 0,
-      fills: [{ clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 0.01, price: 60000, notional: 600, at: 1000 }],
+      fills: [{ clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy' as const, qty: 0.01, price: 60000, notional: 600, at: 1000 }],
       lastSeq: 2,
     }]]);
     const gate2 = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders: filled });
@@ -400,7 +400,7 @@ describe('order gate', () => {
 
     const resting = new Map([['c1', {
       clientOrderId: 'c1', qty: 0.01, status: 'resting' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [],
-      resting: { resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1 },
+      resting: { resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1 },
       lastSeq: 2,
     }]]);
     const gate3 = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders: resting });
@@ -416,7 +416,7 @@ describe('order gate', () => {
     const placed: OrderIntent[] = [];
     const gate2 = createOrderGate({
       rule: createFullAccessRule(),
-      executor: { async place(value) { placed.push(value); return { clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, price: 60000, notional: 600, at: 1000 }; } },
+      executor: { async place(value) { placed.push(value); return { clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 0.01, price: 60000, notional: 600, at: 1000 }; } },
       journal, now: () => 1000, orders,
     });
     await expect(gate2.place({ config: CONFIG, account: account(), executorSession: executorSession(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
@@ -451,7 +451,7 @@ describe('order gate', () => {
       executor: {
         async place() {
           return {
-            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
             side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000,
             filledQty: 0.004, filledNotional: 240, createdAt: 1000,
           };

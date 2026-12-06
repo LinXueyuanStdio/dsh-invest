@@ -146,23 +146,20 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
   }
   /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
   function tickerOfIntent(intent: OrderIntent): string {
-    const ref = intent.instrument;
-    return ref !== undefined && ref.venue === options.venue.toLowerCase()
-      ? fmpSymbolOf(ref.ticker) ?? ref.ticker
-      : tickerOf(intent.instrumentId);
+    return fmpSymbolOf(intent.instrument.ticker) ?? intent.instrument.ticker;
   }
 
   const books = new Map<string, ExecutorSessionBook>();
 
   /** 线上最后一口价；拿不到时 undefined（调用方决定能不能用参考价兜底）。 */
-  async function barPriceOf(intent: OrderIntent): Promise<number | undefined> {
+  async function barPriceOf(ticker: string): Promise<number | undefined> {
     if (data === undefined) return undefined;
     try {
       const bar: PaperBar | undefined = await data.bar({
         venue: options.venue,
         marketType: options.marketType,
         exchange: 'us',
-        ticker: tickerOfIntent(intent),
+        ticker,
         ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
       });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
@@ -173,8 +170,8 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
   }
 
   /** 估值用的价格：线上价优先，拿不到才用给定 fallback。 */
-  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
-    return (await barPriceOf(intent)) ?? fallback;
+  async function priceOf(ticker: string, fallback: number): Promise<number> {
+    return (await barPriceOf(ticker)) ?? fallback;
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
@@ -253,7 +250,7 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     let unrealized = 0;
     const positions: HoldingView[] = [];
     for (const [instrumentId, position] of Object.entries(book.positions)) {
-      const mark = await priceOf({ instrumentId } as OrderIntent, book.marks[instrumentId] ?? position.avgPrice);
+      const mark = await priceOf(instrumentId, book.marks[instrumentId] ?? position.avgPrice);
       book.marks[instrumentId] = mark;
       unrealized += (mark - position.avgPrice) * position.qty;
       positions.push({
@@ -293,7 +290,7 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
       const book = bookOf(account, sessionIdOf(intent));
       const at = now();
       const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      const barPrice = await barPriceOf(intent);
+      const barPrice = await barPriceOf(intent.instrument.ticker);
       if (barPrice === undefined && intent.type === 'limit' && intent.reduceOnly !== true) {
         throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
       }

@@ -37,7 +37,7 @@ function account(balance = 100_000): TradingAccount {
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 's1', accountId: 'a1',
-    instrumentId: 'sh600519', side: 'buy', type: 'market', qty: 100, referencePrice: 10,
+    instrumentId: 'sh600519', instrument: { venue: 'test', ticker: 'sh600519' }, side: 'buy', type: 'market', qty: 100, referencePrice: 10,
     basis: 'test', ...overrides,
   } as OrderIntent;
 }
@@ -48,9 +48,7 @@ function limit(limitPrice: number, overrides: Partial<OrderIntent> = {}): OrderI
 
 /** 只认 `sh` / `sz` 前缀的 6 位代码；规范化成裸 `sh600519`。 */
 function refOf(intent: OrderIntent): CashPaperInstrumentRef | undefined {
-  const fromRef = intent.instrument?.ticker;
-  const raw = fromRef ?? intent.instrumentId;
-  const text = raw.replace(/^tencent:/i, '');
+  const text = intent.instrument.ticker.replace(/^tencent:/i, '');
   const match = /^(sh|sz|bj)(\d{6})$/.exec(text) ?? /^(\d{6})$/.exec(text);
   if (match === null) return undefined;
   const exchange = match.length === 3 ? match[1]! : text.startsWith('6') ? 'sh' : 'sz';
@@ -74,6 +72,7 @@ function paper(bars: Record<string, PaperBar | number> = {}, instrument?: PaperI
       fee: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
     },
     instrumentOf: refOf,
+    refOfKey: (key) => refOf(intent({ instrumentId: key, instrument: { venue: 'test', ticker: key } })),
     barOf: async (ref) => {
       const value = bars[`${ref.exchange}${ref.code}`] ?? bars[ref.code];
       if (value === undefined) return undefined;
@@ -129,13 +128,13 @@ describe('cash paper 执行器', () => {
 
   it('买入必须整手；卖出允许整笔零股清仓', async () => {
     const ex = paper({ sz300750: 10 });
-    await expect(ex.place(intent({ instrumentId: 'sz300750', qty: 150 }), account()))
+    await expect(ex.place(intent({ instrumentId: 'sz300750', instrument: { venue: 'test', ticker: 'sz300750' }, qty: 150 }), account()))
       .rejects.toMatchObject({ message: 'order-lot-size' });
 
-    await ex.place(intent({ instrumentId: 'sz300750' }), account());
+    await ex.place(intent({ instrumentId: 'sz300750', instrument: { venue: 'test', ticker: 'sz300750' } }), account());
     const next = paper({ sz300750: 10 }, undefined, () => T0 + DAY);
     next.restoreState('s1', ex.readState('s1'));
-    const fill = await next.place(intent({ clientOrderId: 'c2', instrumentId: 'sz300750', side: 'sell', qty: 100, referencePrice: 10 }), account());
+    const fill = await next.place(intent({ clientOrderId: 'c2', instrumentId: 'sz300750', instrument: { venue: 'test', ticker: 'sz300750' }, side: 'sell', qty: 100, referencePrice: 10 }), account());
     expect('fillId' in fill).toBe(true);
   });
 
@@ -143,7 +142,7 @@ describe('cash paper 执行器', () => {
     const ex = paper({ sh600519: 11.1 });
     await expect(ex.place(intent(), account())).rejects.toMatchObject({ message: 'price-limit-exceeded' });
     const growth = paper({ sz300750: 11.5 });
-    await expect(growth.place(intent({ instrumentId: 'sz300750' }), account())).resolves.toBeDefined();
+    await expect(growth.place(intent({ instrumentId: 'sz300750', instrument: { venue: 'test', ticker: 'sz300750' } }), account())).resolves.toBeDefined();
   });
 
   it('限价不穿过时挂单，撤单释放冻结', async () => {

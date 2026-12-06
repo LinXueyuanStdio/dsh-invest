@@ -30,7 +30,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { binanceSymbol } from './binance-rest.ts';
+import { upstreamTickerOf } from '../shared/market.ts';
 import {
   paperCanFillWithoutBar,
   paperInstrumentIdOf,
@@ -136,7 +136,8 @@ function parseState(raw: unknown): { book: SpotExecutorSessionBook; marks: Map<s
     const avgPrice = position['avgPrice'];
     // 现货不可能有负持仓：出现就是坏文件。
     if (typeof instrumentId !== 'string' || !finite(qty) || qty <= 0 || !finite(avgPrice)) return fail();
-    const symbol = binanceSymbol(instrumentId);
+    const symbol = position['symbol'];
+    if (typeof symbol !== 'string' || symbol === '') return fail();
     positions[symbol] = { qty, avgPrice };
     if (finite(position['markPrice']) && position['markPrice'] > 0) marks.set(symbol, position['markPrice']);
   }
@@ -314,7 +315,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
   ): OrderFill {
     const qty = order.qty;
     const notional = qty * price;
-    const symbol = binanceSymbol(order.instrumentId);
+    const symbol = order.symbol;
     const fee = feeOf(symbol, notional, maker);
     const current = book.positions[symbol];
     if (order.side === 'buy' && notional + fee > book.cash) throw paperExecutionError('insufficient-funds');
@@ -426,7 +427,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       if (intent.type === 'limit' && (!Number.isFinite(intent.limitPrice) || intent.limitPrice <= 0)) {
         throw paperExecutionError('paper-limit-price-required');
       }
-      const ticker = binanceSymbol(intentTickerOf(intent));
+      const ticker = upstreamTickerOf({ ticker: intentTickerOf(intent), market: 'spot' });
       const accountData = options.accountData;
       if (accountData !== undefined && !feeRates.has(ticker)) {
         const online = await accountData.fees(ticker);
@@ -501,7 +502,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       if (found === undefined) return { status: 'unknown', filledQty: 0, filledNotional: 0 };
       const { book, order } = found;
       if (order.status !== 'open') return paperOrderStatus(order);
-      const ticker = binanceSymbol(order.instrumentId);
+      const ticker = order.symbol;
       const bar = await lastBar(ticker);
       if (bar === undefined) return paperOrderStatus(order);
       const match = matchPaperOrder(order, bar, false);
@@ -557,6 +558,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       const positions: SpotStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
         const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
         return {
+          symbol,
           instrumentId: paperInstrumentIdOf(symbol),
           qty: position.qty,
           avgPrice: position.avgPrice,

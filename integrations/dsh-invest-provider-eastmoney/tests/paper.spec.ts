@@ -77,11 +77,13 @@ function executorFor(venue: string, market: string, bars: Record<string, PaperBa
 }
 
 function marketIntent(side: 'buy' | 'sell', qty: number, instrumentId = `${VENUE}:510050`): OrderIntent {
+  const at = instrumentId.indexOf(':');
   return {
     clientOrderId: `${side}-${qty}`,
     executorSessionId: RUN,
     accountId: ACCOUNT.id,
     instrumentId,
+    instrument: { venue: at < 0 ? VENUE : instrumentId.slice(0, at), ticker: at < 0 ? instrumentId : instrumentId.slice(at + 1) },
     side,
     qty,
     basis: '测试',
@@ -95,7 +97,7 @@ function limitIntent(side: 'buy' | 'sell', qty: number, limitPrice: number): Ord
     clientOrderId: `limit-${side}-${qty}-${limitPrice}`,
     executorSessionId: RUN,
     accountId: ACCOUNT.id,
-    instrumentId: `${VENUE}:510050`,
+    instrumentId: `${VENUE}:510050`, instrument: { venue: VENUE, ticker: '510050' },
     side,
     qty,
     basis: '测试',

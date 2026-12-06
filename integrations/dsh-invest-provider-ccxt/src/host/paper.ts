@@ -202,14 +202,14 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   const maxLeverageBySymbol = new Map<string, number>();
 
   /** 线上最后一口价；拿不到时 undefined（调用方决定能不能用参考价兜底）。 */
-  async function barPriceOf(intent: OrderIntent): Promise<number | undefined> {
+  async function barPriceOf(symbol: string): Promise<number | undefined> {
     if (data === undefined) return undefined;
     try {
       const bar: PaperBar | undefined = await data.bar({
         venue: options.venue,
         marketType: options.market,
         exchange: exchangeId,
-        ticker: lakeSymbolOf(unifiedSymbolOf(intent.instrumentId)),
+        ticker: lakeSymbolOf(symbol),
       });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
@@ -219,15 +219,14 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   }
 
   /** 估值用的价格：公开 mark price 优先，拿不到才用最后一根 bar / fallback。 */
-  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
-    const symbol = unifiedSymbolOf(intent.instrumentId);
+  async function priceOf(symbol: string, fallback: number): Promise<number> {
     const mark = options.publicData === undefined ? undefined : await options.publicData.markPrice(symbol);
-    return mark ?? (await barPriceOf(intent)) ?? fallback;
+    return mark ?? (await barPriceOf(symbol)) ?? fallback;
   }
 
   /** 合约规格：公开 markets 优先，拿不到才回落到宿主的 instrument 面。 */
   async function instrumentOf(intent: OrderIntent): Promise<PaperInstrument | undefined> {
-    const symbol = unifiedSymbolOf(intent.instrumentId);
+    const symbol = intent.instrument.ticker;
     const online = options.publicData === undefined ? undefined : await options.publicData.instrument(symbol);
     if (online !== undefined) return online;
     try {
@@ -290,7 +289,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         book.checkedAt[symbol] = at;
         continue;
       }
-      const fallbackMark = await priceOf({ instrumentId: symbol } as OrderIntent, position.avgPrice);
+      const fallbackMark = await priceOf(symbol, position.avgPrice);
       let lastSettled = cursor;
       for (const record of [...records].sort((left, right) => left.at - right.at)) {
         if (record.at <= lastSettled || record.at > at || !Number.isFinite(record.rate)) continue;
@@ -362,7 +361,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   }
 
   function applySpotFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
-    const symbol = unifiedSymbolOf(intent.instrumentId);
+    const symbol = intent.instrument.ticker;
     const current = book.spot[symbol];
     const held = current?.qty ?? 0;
     const notional = intent.qty * price;
@@ -407,7 +406,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   }
 
   function applyPerpFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
-    const symbol = unifiedSymbolOf(intent.instrumentId);
+    const symbol = intent.instrument.ticker;
     const size = book.contractSizes[symbol] ?? 1;
     const current = book.perp[symbol];
     const held = current?.qty ?? 0;
@@ -507,7 +506,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     const positions: HoldingView[] = [];
     if (derivative) {
       for (const [symbol, position] of Object.entries(book.perp)) {
-        const mark = await priceOf({ instrumentId: symbol } as OrderIntent, book.marks[symbol] ?? position.avgPrice);
+        const mark = await priceOf(symbol, book.marks[symbol] ?? position.avgPrice);
         book.marks[symbol] = mark;
         const size = book.contractSizes[symbol] ?? 1;
         unrealized += inverse
@@ -524,7 +523,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       }
     } else {
       for (const [symbol, position] of Object.entries(book.spot)) {
-        const mark = await priceOf({ instrumentId: symbol } as OrderIntent, book.marks[symbol] ?? position.avgPrice);
+        const mark = await priceOf(symbol, book.marks[symbol] ?? position.avgPrice);
         book.marks[symbol] = mark;
         unrealized += (mark - position.avgPrice) * position.qty;
         positions.push({
@@ -571,7 +570,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       const book = bookOf(account, sessionIdOf(intent));
       const at = now();
       const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      const barPrice = await barPriceOf(intent);
+      const barPrice = await barPriceOf(intent.instrument.ticker);
       if (barPrice === undefined && intent.type === 'limit' && intent.reduceOnly !== true) {
         // 没有线上价时不能拿限价单自己的价格当成交价（市价单/平仓单仍可兜底）。
         throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
@@ -580,7 +579,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('price-required'), { code: 'rejected' });
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       const instrument = await instrumentOf(intent);
-      const symbol = unifiedSymbolOf(intent.instrumentId);
+      const symbol = intent.instrument.ticker;
       const accountData = options.accountData;
       if (accountData !== undefined && !feeBpsBySymbol.has(symbol)) {
         const online = await accountData.fees(symbol);

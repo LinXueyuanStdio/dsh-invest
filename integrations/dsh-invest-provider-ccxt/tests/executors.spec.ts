@@ -95,14 +95,14 @@ function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLi
 
 function limitIntent(): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 'session-1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT',
+    clientOrderId: 'c1', executorSessionId: 'session-1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
     side: 'buy', qty: 1, basis: 'test', type: 'limit', limitPrice: 100,
   } as OrderIntent;
 }
 
 function marketIntent(): OrderIntent {
   return {
-    clientOrderId: 'c2', executorSessionId: 'session-1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT',
+    clientOrderId: 'c2', executorSessionId: 'session-1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
     side: 'buy', qty: 1, basis: 'test', type: 'market', referencePrice: 100,
   } as OrderIntent;
 }

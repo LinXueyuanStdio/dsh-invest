@@ -200,15 +200,22 @@ export async function handleTradingRoute(
       const parsed = venue !== '' && ticker !== ''
         ? { venue: venue.toLowerCase(), symbol: ticker }
         : parseInstrument(raw);
-      const instrumentId = parsed === undefined
-        ? undefined
-        : options.instrumentIdOf(parsed.venue, parsed.symbol, market);
+      if (parsed === undefined) {
+        const label = venue !== '' && ticker !== '' ? `${venue}:${ticker}` : (raw || '(空)');
+        send(res, 404, { code: 'unknown-instrument', message: `${label} 没有交易面的标的身份。` });
+        return true;
+      }
+      const instrumentId = options.instrumentIdOf(parsed.venue, parsed.symbol, market);
       if (instrumentId === undefined) {
         const label = venue !== '' && ticker !== '' ? `${venue}:${ticker}` : (raw || '(空)');
         send(res, 404, { code: 'unknown-instrument', message: `${label} 没有交易面的标的身份。` });
         return true;
       }
-      send(res, 200, { ok: true, instrumentId });
+      send(res, 200, {
+        ok: true,
+        instrumentId,
+        instrument: { venue: parsed.venue, ticker: parsed.symbol, ...(market === undefined ? {} : { market }) },
+      });
       return true;
     }
 

@@ -220,7 +220,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const supported = (this as unknown as { orderEntryTypes?: readonly string[] }).orderEntryTypes ?? ['limit', 'market'];
       if (!supported.includes(entryType)) throw executionError('not-covered', `ccxt: ${info.id} 不支持 ${entryType}`);
       if (intent.postOnly === true && !info.has.createPostOnlyOrder) throw executionError('not-covered', `ccxt: ${info.id} 不支持 post-only`);
-      const symbol = unifiedSymbolOf(intent.instrumentId);
+      const symbol = intent.instrument.ticker;
       if (derivative && intent.leverage !== undefined && typeof exchange.setLeverage === 'function') {
         // 杠杆设置失败不该挡住下单:交易所可能沿用账户当前档位。
         await exchange.setLeverage(intent.leverage, symbol).catch(() => undefined);

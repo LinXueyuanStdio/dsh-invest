@@ -39,7 +39,7 @@ function input(overrides: {
     account: { id: 'a1', state: overrides.state ?? 'connected' },
     executorSession: { id: 'r1', status: overrides.status ?? 'running' },
     intent: {
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy',
       type: 'limit', qty, limitPrice: 60000, basis: 'sig',
       ...(overrides.reduceOnly === true ? { reduceOnly: true } : {}),
     },
@@ -171,7 +171,7 @@ describe('risk chain', () => {
   it('builds a market approval spec and honors custom labels', async () => {
     const market: RiskInput = {
       ...input(),
-      intent: { clientOrderId: 'm1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: '' },
+      intent: { clientOrderId: 'm1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: '' },
     };
     const config = {
       limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
@@ -212,7 +212,7 @@ describe('risk chain', () => {
     const market: RiskInput = {
       ...base,
       intent: {
-        clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
         side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
       },
     };

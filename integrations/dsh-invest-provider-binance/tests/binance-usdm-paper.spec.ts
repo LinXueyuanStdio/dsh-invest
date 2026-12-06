@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, PaperBar, PaperFundingRecord, TradingAccount } from 'dsh-invest';
 import type { PaperBarQuery } from 'dsh-invest';
 import { createBinanceUsdmPaperExecutor } from '../src/host/binance-usdm-paper.ts';
-import { binanceSymbol } from '../src/host/binance-rest.ts';
+import { upstreamTickerOf } from '../src/shared/market.ts';
 import { expectExecutionFailure, expectSyncExecutionFailure } from './helpers.ts';
 
 const T0 = 1_700_000_000_000;
@@ -85,7 +85,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'c1',
     executorSessionId: 'r1',
     accountId: 'a1',
-    instrumentId: 'BTC/USDT:USDT',
+    instrumentId: 'BTC/USDT:USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
     side: 'buy',
     type: 'market',
     qty: 0.01,
@@ -110,7 +110,7 @@ describe('Binance paper 执行器', () => {
   it('行情面 ticker 的市场键前缀在 paper 账本里也摘掉', async () => {
     const data = { bars: { BTCUSDT: bar(60_000) } };
     const ex = executor({ data });
-    const fill = await ex.place(intent({ instrumentId: 'BINANCE:linear-usdt:BTCUSDT' }), account()) as { price: number };
+    const fill = await ex.place(intent({ instrumentId: 'BINANCE:linear-usdt:BTCUSDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' } }), account()) as { price: number };
     expect(fill.price).toBe(60_000);
     const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.positions[0]?.instrumentId).toBe('BTC/USDT:USDT');
@@ -489,7 +489,7 @@ describe('Binance paper 执行器', () => {
   it('标的属于另一个 venue → not-covered(不是裸 Error)', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
     await expectExecutionFailure(
-      ex.place(intent({ instrumentId: 'OTHER:linear-usdt:BTCUSDT' }), account()),
+      ex.place(intent({ instrumentId: 'OTHER:linear-usdt:BTCUSDT', instrument: { venue: 'other', ticker: 'BTCUSDT' } }), account()),
       'not-covered',
       'history-venue-mismatch: OTHER:linear-usdt:BTCUSDT 不属于 binance',
     );
@@ -613,7 +613,7 @@ describe('Binance paper 执行器', () => {
     // 另起一本账放两个仓位：多持仓时不给单仓强平价。
     const twoEx = createBinanceUsdmPaperExecutor(options);
     await twoEx.place(intent({ qty: 1, leverage: 10 }), account({ balance: 20_000 }));
-    await twoEx.place(intent({ clientOrderId: 'c2', instrumentId: 'ETH/USDT:USDT', qty: 1, leverage: 10 }), account({ balance: 20_000 }));
+    await twoEx.place(intent({ clientOrderId: 'c2', instrumentId: 'ETH/USDT:USDT', instrument: { venue: 'binance', ticker: 'ETH/USDT:USDT' }, qty: 1, leverage: 10 }), account({ balance: 20_000 }));
     const two = await twoEx.snapshotExecutorSession(account({ balance: 20_000 }), 'r1');
     expect(two.positions).toHaveLength(2);
     expect(two.positions.every((position) => position.liquidationPrice === undefined)).toBe(true);

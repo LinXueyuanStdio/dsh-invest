@@ -75,11 +75,11 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
   }
 
   function tickerOfIntent(intent: OrderIntent): string {
-    const ref = intent.instrument;
-    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : intent.instrumentId;
+    return intent.instrument.ticker;
   }
 
   function refOfIntent(intent: OrderIntent): CashPaperInstrumentRef | undefined {
+    if (intent.instrument.venue !== options.venue.toLowerCase()) return undefined;
     const code = codeOf(tickerOfIntent(intent));
     return code === undefined ? undefined : { key: code, code, exchange };
   }

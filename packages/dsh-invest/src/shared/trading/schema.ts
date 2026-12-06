@@ -391,6 +391,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (executorSessionId === undefined) return { ok: false, message: 'intent.executorSessionId is required' };
   if (accountId === undefined) return { ok: false, message: 'intent.accountId is required' };
   if (instrumentId === undefined) return { ok: false, message: 'intent.instrumentId is required' };
+  if (instrument === undefined) return { ok: false, message: 'intent.instrument is required' };
   if (side === undefined) return { ok: false, message: 'intent.side is invalid' };
   if (entryType === undefined) return { ok: false, message: 'intent.type is invalid' };
   if (qty === undefined || qty <= 0) return { ok: false, message: 'intent.qty must be positive' };
@@ -448,7 +449,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     executorSessionId,
     accountId,
     instrumentId,
-    ...(instrument === undefined ? {} : { instrument }),
+    instrument,
     side,
     qty,
     basis: text(value.basis) ?? '',
