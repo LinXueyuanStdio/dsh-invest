@@ -307,7 +307,7 @@ describe('订单同步', () => {
   it('orderStatus 映射成交状态', async () => {
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     const order: RestingOrder = {
-      resting: true, clientOrderId: 'c1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT',
+      resting: true, clientOrderId: 'c1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT', instrument: { venue: 'gate', ticker: 'BTC/USDT' },
       side: 'buy', type: 'limit', qty: 1, price: 100, filledQty: 0, createdAt: NOW, venueOrderId: 'v1',
     };
     await expect(executor.orderStatus!(ACCOUNT, order)).resolves.toEqual({

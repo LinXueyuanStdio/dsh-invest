@@ -249,7 +249,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       const filledQty = rest.numberField(record, 'executedQty') ?? 0;
       const filledNotional = rest.numberField(record, 'cummulativeQuoteQty') ?? filledQty * order.price;
       const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
-      const assets = baseQuoteOf(order.instrumentId);
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      const assets = baseQuoteOf(order.instrument.ticker);
           const baseAsset = assets?.base ?? '';
           const quoteAsset = assets?.quote ?? '';
       let feeNotional: number | undefined;

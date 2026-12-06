@@ -354,7 +354,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = binanceCoinmSymbol(order.instrumentId);
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      const symbol = binanceCoinmSymbol(order.instrument.ticker);
       const body = await rest.request(account, 'GET', '/dapi/v1/order', {
         symbol,
         origClientOrderId: order.clientOrderId,
@@ -376,7 +377,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       if (filledQty > 0 && venueOrderId !== undefined) {
         try {
           const trades = await rest.request(account, 'GET', '/dapi/v1/userTrades', { symbol, orderId: venueOrderId }, credentials);
-          const { base, quote } = coinmAssetsOf(order.instrumentId);
+          const { base, quote } = coinmAssetsOf(order.instrument.ticker);
           feeNotional = feesFromTrades(rest.arrayOf(trades), base, quote);
         } catch {
           // 手续费只是附加信息:读不到就留空,不影响成交与终态。

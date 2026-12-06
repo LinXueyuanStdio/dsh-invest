@@ -563,7 +563,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (filledQty > 0 && venueOrderId !== undefined) {
         try {
           const trades = await rest.request(account, 'GET', '/fapi/v1/userTrades', { symbol, orderId: venueOrderId }, credentials);
-          const assets = baseQuoteOf(order.instrumentId);
+          if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+          const assets = baseQuoteOf(order.instrument.ticker);
           const baseAsset = assets?.base ?? '';
           const quoteAsset = assets?.quote ?? '';
           feeNotional = feesFromTrades(rest.arrayOf(trades), baseAsset, quoteAsset);
