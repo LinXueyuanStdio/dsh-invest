@@ -51,8 +51,12 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
      * alerts 推送（或 10 秒轮询）；5 秒内出现就证明确实走了推送。
      */
     await expect(row).toContainText(/(Last hit|最近触发)\s*101/, { timeout: 5_000 });
+    // 全局 outbox：命中后 core 的 toast host 在右下角弹「行情预警」。
+    const toast = page.locator('.dsh-invest-toast').filter({ hasText: /Price alert|行情预警/ }).first();
+    await expect(toast).toBeVisible({ timeout: 5_000 });
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('price-alert-list.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('price-alert-toast.png'), fullPage: true });
 
     const detail = await openPriceAlert(page, title);
     await expect(detail.getByTestId('price-alert-hit').first()).toContainText('101', { timeout: 5_000 });
