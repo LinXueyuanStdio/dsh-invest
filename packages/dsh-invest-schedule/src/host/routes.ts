@@ -305,12 +305,18 @@ function priceRuleOf(value: unknown): PriceAlertRule | undefined {
   const venue = stringField(record['venue']);
   const ticker = stringField(record['ticker']);
   if (timeframe === undefined || direction === undefined || venue === undefined || ticker === undefined) return undefined;
+  const venueLabel = recordField(record['venueLabel']);
   return {
     venue,
     ticker,
     timeframe: timeframe as PriceAlertRule['timeframe'],
     direction: direction as PriceAlertRule['direction'],
     level,
+    ...(typeof record['assetClass'] === 'string' ? { assetClass: record['assetClass'] } : {}),
+    ...(typeof record['marketType'] === 'string' ? { marketType: record['marketType'] } : {}),
+    ...(venueLabel !== undefined && typeof venueLabel['zh'] === 'string' && typeof venueLabel['en'] === 'string'
+      ? { venueLabel: { zh: venueLabel['zh'], en: venueLabel['en'] } }
+      : {}),
   };
 }
 

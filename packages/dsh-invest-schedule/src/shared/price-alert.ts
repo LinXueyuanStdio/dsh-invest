@@ -22,6 +22,12 @@ function text(max: number): z.ZodString {
   return z.string().min(1).max(max);
 }
 
+/** 来源的双语显示名（创建时快照，不靠 showToast 时再查 sources）。 */
+const venueLabelSchema = z.object({
+  zh: text(80),
+  en: text(80),
+}).strict();
+
 /** 一条规则。 */
 export const priceAlertRuleSchema = z.object({
   venue: text(64),
@@ -29,6 +35,10 @@ export const priceAlertRuleSchema = z.object({
   timeframe: z.enum(PRICE_ALERT_TIMEFRAMES),
   direction: z.enum(['above', 'below']),
   level: z.number().finite().positive(),
+  /** 创建时从标的/来源带上的结构化元数据；老记录可缺席。 */
+  assetClass: text(32).optional(),
+  marketType: text(32).optional(),
+  venueLabel: venueLabelSchema.optional(),
 }).strict();
 
 /** 规则。 */

@@ -50,7 +50,16 @@ function setup() {
   return { service, actions, dispose };
 }
 
-const RULE = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m', direction: 'above', level: 100 };
+const RULE = {
+  venue: 'binance',
+  ticker: 'BTCUSDT',
+  timeframe: '1m',
+  direction: 'above',
+  level: 100,
+  assetClass: 'crypto',
+  marketType: 'spot',
+  venueLabel: { zh: '币安', en: 'Binance' },
+};
 
 describe('me.schedule.alert.*', () => {
   it('创建 / 列表 / 详情 / 暂停 / 恢复 / 删除', async () => {
@@ -58,9 +67,10 @@ describe('me.schedule.alert.*', () => {
     const created = await actions.get('me.schedule.alert.create')?.run(
       { title: 'BTC 上破', rule: RULE, delivery: 'inbox' },
       { sessionId: 'sess-1' },
-    ) as { record: { id: string; enabled: boolean; sessionId?: string } };
+    ) as { record: { id: string; enabled: boolean; sessionId?: string; rule: { assetClass?: string; marketType?: string; venueLabel?: { zh: string; en: string } } } };
     expect(created.record.enabled).toBe(true);
     expect(created.record.sessionId).toBe('sess-1');
+    expect(created.record.rule).toMatchObject({ assetClass: 'crypto', marketType: 'spot', venueLabel: { zh: '币安', en: 'Binance' } });
 
     const list = await actions.get('me.schedule.alert.list')?.run({ status: 'active' }) as { alerts: Array<{ record: { id: string } }> };
     expect(list.alerts.map((one) => one.record.id)).toContain(created.record.id);

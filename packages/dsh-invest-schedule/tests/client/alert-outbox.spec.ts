@@ -26,7 +26,16 @@ const HIT = {
   at: '2026-12-06T10:00:00.000Z',
   payload: {
     title: 'BTC 上破',
-    rule: { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m', direction: 'above', level: 100 },
+    rule: {
+      venue: 'binance',
+      ticker: 'BTCUSDT',
+      timeframe: '1m',
+      direction: 'above',
+      level: 100,
+      assetClass: 'crypto',
+      marketType: 'spot',
+      venueLabel: { zh: '币安', en: 'Binance' },
+    },
     hit: { id: 'hit-1', alertId: 'alert-1', occurrenceKey: 'alert-1:1', barAt: '2026-12-06T10:00:00.000Z', price: 101, level: 100, direction: 'above', timeframe: '1m', delivery: 'inbox', createdAt: '2026-12-06T10:00:00.000Z' },
   },
 };
@@ -37,7 +46,6 @@ describe('startAlertOutbox', () => {
     const stop = startAlertOutbox(alerts, {
       localeSource,
       notify,
-      sourceOf: () => ({ label: 'Binance', assetClass: 'crypto', marketType: 'spot' }),
     });
     fire(HIT);
     expect(notify).toHaveBeenCalledTimes(1);
@@ -66,7 +74,6 @@ describe('startAlertOutbox', () => {
     const stop = startAlertOutbox(alerts, {
       localeSource,
       notify,
-      sourceOf: () => ({ label: 'Binance', assetClass: 'crypto', marketType: 'spot' }),
     });
     fire(HIT);
     expect(notify).toHaveBeenCalledTimes(1);

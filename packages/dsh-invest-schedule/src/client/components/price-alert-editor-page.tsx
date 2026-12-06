@@ -18,7 +18,7 @@ import {
 } from '../../shared/price-alert.ts';
 import type { PriceAlertApi } from '../price-alert-api.ts';
 import type { PriceAlertStore } from '../price-alert-store.ts';
-import { boundTranslate, type LocaleSource } from '../i18n.ts';
+import { boundTranslate, localeIdOf, type LocaleSource } from '../i18n.ts';
 
 /** 入口参数。 */
 export interface PriceAlertEditorPageParams {
@@ -49,6 +49,10 @@ interface Draft {
   workspace: string;
   sessionId?: string;
   enabled: boolean;
+  /** 创建时带上的结构化来源快照；toast 不再查 loadSources。 */
+  assetClass?: string;
+  marketType?: string;
+  venueLabel?: { zh: string; en: string };
 }
 
 function draftOf(record: PriceAlertRecord): Draft {
@@ -66,6 +70,9 @@ function draftOf(record: PriceAlertRecord): Draft {
     workspace: record.workspace ?? '',
     ...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
     enabled: record.enabled,
+    ...(record.rule.assetClass === undefined ? {} : { assetClass: record.rule.assetClass }),
+    ...(record.rule.marketType === undefined ? {} : { marketType: record.rule.marketType }),
+    ...(record.rule.venueLabel === undefined ? {} : { venueLabel: record.rule.venueLabel }),
   };
 }
 
@@ -75,15 +82,26 @@ function draftOf(record: PriceAlertRecord): Draft {
 export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactElement {
   const localeFace = useSyncExternalStore(props.localeSource.subscribe, props.localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
+  const locale = localeIdOf(localeFace);
   const { params, api, store, back, workspace: currentWorkspace, sessionId } = props;
   const [draft, setDraft] = useState<Draft | undefined>();
-  const [venues, setVenues] = useState<readonly { id: string; label: string }[]>([]);
+  const [venues, setVenues] = useState<readonly {
+    id: string;
+    label: { zh: string; en: string };
+    assetClass?: string;
+    marketType?: string;
+  }[]>([]);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     void loadSources().then((loaded) => {
-      setVenues((loaded?.sources ?? []).map((one) => ({ id: one.id, label: one.id })));
+      setVenues((loaded?.sources ?? []).map((one) => ({
+        id: one.id,
+        label: one.label,
+        ...(one.assetClass === undefined ? {} : { assetClass: one.assetClass }),
+        ...(one.marketType === undefined ? {} : { marketType: one.marketType }),
+      })));
     }).catch(() => { setVenues([]); });
   }, []);
 
@@ -125,6 +143,22 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
     if (!venues.some((one) => one.id === draft.venue)) patch({ venue: venues[0]?.id ?? draft.venue });
   }, [draft, patch, venues]);
 
+  // 源信息到达/切换源时把结构化元数据带进 draft；保存时再兜底查一次。
+  useEffect(() => {
+    if (draft === undefined) return;
+    const source = venues.find((one) => one.id === draft.venue);
+    if (source === undefined) return;
+    if (draft.venueLabel?.zh === source.label.zh
+      && draft.venueLabel.en === source.label.en
+      && draft.assetClass === source.assetClass
+      && draft.marketType === source.marketType) return;
+    patch({
+      venueLabel: source.label,
+      ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+      ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
+    });
+  }, [draft, patch, venues]);
+
   const pickTicker = useCallback(() => {
     if (draft === undefined) return;
     void openSymbolPicker({
@@ -139,29 +173,44 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
   const save = useCallback((): void => {
     if (draft === undefined) return;
     const level = Number(draft.level);
-    const spec = {
-      title: draft.title.trim(),
-      rule: {
-        venue: draft.venue.trim(),
-        ticker: draft.ticker.trim(),
-        timeframe: draft.timeframe,
-        direction: draft.direction,
-        level,
-      },
-      delivery: draft.delivery,
-      ...(draft.workspace.trim() === '' ? {} : { workspace: draft.workspace.trim() }),
-      ...(draft.sessionId === undefined ? {} : { sessionId: draft.sessionId }),
-    };
-    const parsed = priceAlertSpecSchema.safeParse(spec);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      setError(`${issue?.path.map(String).join('.') ?? 'payload'}: ${issue?.message ?? t('form.invalid')}`);
-      return;
-    }
-    setError(undefined);
-    setBusy(true);
-    if (draft.mode === 'new') {
-      void api.create(parsed.data).then((result) => {
+    const run = async (): Promise<void> => {
+      // 源信息可能在打开编辑器后晚到；保存时兜底，保证创建出的 alert 自带元数据。
+      let assetClass = draft.assetClass;
+      let marketType = draft.marketType;
+      let venueLabel = draft.venueLabel;
+      if (assetClass === undefined || marketType === undefined || venueLabel === undefined) {
+        const loaded = await loadSources().catch(() => undefined);
+        const source = loaded?.sources.find((one) => one.id === draft.venue);
+        assetClass ??= source?.assetClass;
+        marketType ??= source?.marketType;
+        venueLabel ??= source?.label;
+      }
+      const spec = {
+        title: draft.title.trim(),
+        rule: {
+          venue: draft.venue.trim(),
+          ticker: draft.ticker.trim(),
+          timeframe: draft.timeframe,
+          direction: draft.direction,
+          level,
+          ...(assetClass === undefined ? {} : { assetClass }),
+          ...(marketType === undefined ? {} : { marketType }),
+          ...(venueLabel === undefined ? {} : { venueLabel }),
+        },
+        delivery: draft.delivery,
+        ...(draft.workspace.trim() === '' ? {} : { workspace: draft.workspace.trim() }),
+        ...(draft.sessionId === undefined ? {} : { sessionId: draft.sessionId }),
+      };
+      const parsed = priceAlertSpecSchema.safeParse(spec);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        setError(`${issue?.path.map(String).join('.') ?? 'payload'}: ${issue?.message ?? t('form.invalid')}`);
+        return;
+      }
+      setError(undefined);
+      setBusy(true);
+      if (draft.mode === 'new') {
+        const result = await api.create(parsed.data);
         setBusy(false);
         if (!result.ok) {
           setError(t('priceAlert.notice.error', { message: result.message }));
@@ -169,20 +218,19 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
         }
         void store.refresh();
         back();
-      });
-      return;
-    }
-    if (draft.id === undefined) {
-      setBusy(false);
-      setError(t('form.invalid'));
-      return;
-    }
-    void api.update(draft.id, {
-      title: parsed.data.title,
-      rule: parsed.data.rule,
-      delivery: parsed.data.delivery,
-      workspace: draft.workspace.trim() === '' ? null : draft.workspace.trim(),
-    }, draft.expectedUpdatedAt).then((result) => {
+        return;
+      }
+      if (draft.id === undefined) {
+        setBusy(false);
+        setError(t('form.invalid'));
+        return;
+      }
+      const result = await api.update(draft.id, {
+        title: parsed.data.title,
+        rule: parsed.data.rule,
+        delivery: parsed.data.delivery,
+        workspace: draft.workspace.trim() === '' ? null : draft.workspace.trim(),
+      }, draft.expectedUpdatedAt);
       setBusy(false);
       if (!result.ok) {
         setError(result.code === 'schedule_conflict'
@@ -193,8 +241,10 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
       }
       void store.refresh();
       back();
-    });
+    };
+    void run();
   }, [api, back, draft, store, t]);
+
 
   if (draft === undefined) {
     return (
@@ -233,12 +283,20 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
                 className="dsh-invest-schedule-input"
                 aria-label={t('priceAlert.form.venue')}
                 value={draft.venue}
-                onChange={(event) => { patch({ venue: event.target.value, ticker: '' }); }}
+                onChange={(event) => {
+                  patch({
+                    venue: event.target.value,
+                    ticker: '',
+                    assetClass: undefined,
+                    marketType: undefined,
+                    venueLabel: undefined,
+                  });
+                }}
               >
                 {venues.every((one) => one.id !== draft.venue) && draft.venue !== '' && (
                   <option value={draft.venue}>{draft.venue}</option>
                 )}
-                {venues.map((one) => <option key={one.id} value={one.id}>{one.label}</option>)}
+                {venues.map((one) => <option key={one.id} value={one.id}>{locale.toLowerCase().startsWith('zh') ? one.label.zh : one.label.en}</option>)}
               </select>
               <input
                 className="dsh-invest-schedule-input"

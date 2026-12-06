@@ -86,7 +86,16 @@ const deps = (service: PriceAlertService) => ({
 
 const CREATE = {
   title: 'BTC 上破',
-  rule: { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m', direction: 'above', level: 100 },
+  rule: {
+    venue: 'binance',
+    ticker: 'BTCUSDT',
+    timeframe: '1m',
+    direction: 'above',
+    level: 100,
+    assetClass: 'crypto',
+    marketType: 'spot',
+    venueLabel: { zh: '币安', en: 'Binance' },
+  },
   delivery: 'inbox',
 };
 
