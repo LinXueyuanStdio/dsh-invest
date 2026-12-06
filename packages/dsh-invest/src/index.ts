@@ -5352,24 +5352,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const quoteService: QuoteService = createQuoteService({
     facetOf: (venue) => investRuntime.quoteOf(venue),
-    /*
-     * 报价面只给行情字段；名字在目录里。自选表格走 mux 订阅，这条链上没有
-     * bar-quotes 的补名，没写进 labels 的标的(手动输入、agent 写入的旧条目)就只剩代码。
-     * 这里只读已解析好的 venue/ticker，不再从 instrumentId 拆身份。
-     */
-    identityOf: (row) => {
-      const hit = catalogService?.get({
-        venue: row.venue,
-        ticker: row.ticker,
-        ...(row.market === undefined ? {} : { market: row.market }),
-      });
-      const name = hit?.row.name?.trim();
-      return {
-        code: row.ticker,
-        ...(name === undefined || name === '' || name === row.ticker ? {} : { name }),
-        market: row.venue.toUpperCase(),
-      };
-    },
     aggregator: createTickerAggregator({
       hub: investHub,
       now: Date.now,
