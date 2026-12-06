@@ -213,8 +213,7 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
   const minQty = crypto ? 0.000001 : 1;
   /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
   function tickerOfIntent(intent: OrderIntent): string {
-    const ref = intent.instrument;
-    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : intent.instrumentId;
+    return intent.instrument.ticker;
   }
 
   const books = new Map<string, PaperBook>();
@@ -514,8 +513,7 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
 
   /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
   function tickerOfIntent(intent: OrderIntent): string {
-    const ref = intent.instrument;
-    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : intent.instrumentId;
+    return intent.instrument.ticker;
   }
 
   function located(intent: OrderIntent): { symbol: string } | undefined {

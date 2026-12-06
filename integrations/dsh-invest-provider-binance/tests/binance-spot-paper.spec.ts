@@ -58,7 +58,7 @@ function executor(options: { now?: () => number; data?: DataOptions } = {}) {
 
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
     side: 'buy', type: 'market', qty: 0.1, referencePrice: 60_000, basis: 'sig',
     ...overrides,
   } as OrderIntent;
@@ -135,7 +135,7 @@ describe('Binance 现货 paper 执行器', () => {
   it('标的属于另一个 venue → not-covered(不是裸 Error)', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
     await expectExecutionFailure(
-      ex.place(intent({ instrumentId: 'OTHER:BTCUSDT' }), account()),
+      ex.place(intent({ instrumentId: 'OTHER:BTCUSDT', instrument: { venue: 'other', ticker: 'BTCUSDT' } }), account()),
       'not-covered',
       'history-venue-mismatch: OTHER:BTCUSDT 不属于 binance',
     );

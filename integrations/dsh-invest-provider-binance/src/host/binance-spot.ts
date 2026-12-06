@@ -25,8 +25,8 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { intentTickerOf } from './intent-instrument.ts';
+import { upstreamTickerOf } from '../shared/market.ts';
 import {
-  binanceSymbol,
   createBinanceRest,
   credentialPrefixOf,
   feesFromTrades,
@@ -55,7 +55,7 @@ function entryTypeOf(intent: OrderIntent): string {
   return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
 }
 
-export { binanceSymbol, type BinanceFetch, type BinanceFetchResponse } from './binance-rest.ts';
+export { type BinanceFetch, type BinanceFetchResponse } from './binance-rest.ts';
 
 /** 构造参数。 */
 export interface BinanceExecutorOptions {
@@ -140,7 +140,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = binanceSymbol(intentTickerOf(intent));
+      const symbol = upstreamTickerOf(intent.instrument ?? { ticker: intentTickerOf(intent), market: 'spot' });
       const filters = await rest.filtersFor(account, symbol, '/api/v3/exchangeInfo');
       const quantity = formatStep(intent.qty, filters.stepSize);
       const referencePrice = orderPrice(intent);
@@ -205,7 +205,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intent.instrumentId,
+          instrumentId: intentTickerOf(intent),
           side: intent.side,
           type: intent.type,
           entryType: entryTypeOf(intent),
@@ -225,7 +225,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
-        instrumentId: intent.instrumentId,
+        instrumentId: intentTickerOf(intent),
         side: intent.side,
         qty,
         price: fillPrice,
@@ -239,7 +239,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = binanceSymbol(order.instrumentId);
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      const symbol = upstreamTickerOf(order.instrument);
       const body = await rest.request(account, 'GET', '/api/v3/order', {
         symbol,
         origClientOrderId: order.clientOrderId,

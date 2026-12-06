@@ -137,12 +137,13 @@ function intentOf(
   const referencePrice = positive(args['referencePrice']);
   const leverage = positive(args['leverage']);
   const instrumentRef = orderInstrumentOf(instrumentId, venue);
+  if (instrumentRef === undefined) return undefined;
   const base = {
     clientOrderId: typeof args['clientOrderId'] === 'string' ? args['clientOrderId'] : `${executorSessionId}-${item.actionId}`,
     executorSessionId,
     accountId,
     instrumentId,
-    ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
+    instrument: instrumentRef,
     side,
     qty,
     basis: typeof args['basis'] === 'string' ? args['basis'] : (item.rationale ?? ''),

@@ -434,10 +434,9 @@ export interface OrderIntentBase {
    * 标的的结构化身份（与 `instrumentId` 同一份）。
    *
    * 下单链路的上游（图表、票据、执行器适配层）本来就知道 venue 与源侧 ticker；
-   * 把它带下来，provider 的 paper/live 适配器就不必再从 `instrumentId` 里拆。
-   * 旧事件没有这个字段时，各适配器才回退到解析。
+   * 一路带下来，provider 的 paper/live 适配器不再从 `instrumentId` 拆。
    */
-  readonly instrument?: OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   readonly side: OrderSide;
   readonly qty: number;
   readonly basis: string;
@@ -586,6 +585,8 @@ export interface RestingOrder {
   readonly clientOrderId: string;
   readonly accountId: string;
   readonly instrumentId: string;
+  /** 结构化标的身份；执行器据它定位上游标的，不再拆 `instrumentId`。 */
+  readonly instrument?: OrderInstrumentRef;
   readonly side: OrderSide;
   readonly type: OrderType;
   /** 人读类型；旧记录可能没有。 */

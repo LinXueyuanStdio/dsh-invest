@@ -386,7 +386,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       account: TradingAccount,
     ): Promise<unknown> {
       const client = await clientFor(account, await readCredentials(account));
-      const symbol = normalizeLongbridgeSymbol(intent.instrumentId);
+      const symbol = normalizeLongbridgeSymbol(intent.instrument.ticker);
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'longbridge-order-qty-invalid');
       const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'longbridge-order-price-invalid');

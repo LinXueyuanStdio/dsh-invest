@@ -89,7 +89,12 @@ function marketIntent(over: Partial<Extract<OrderIntent, { type: 'market' }>> = 
     clientOrderId: 'c-market',
     executorSessionId: 'es-1',
     accountId: 'acct-1',
-    instrumentId: 'infoway.us:AAPL.US',
+    instrumentId: over.instrumentId ?? 'infoway.us:AAPL.US',
+    instrument: (() => {
+      const id = over.instrumentId ?? 'infoway.us:AAPL.US';
+      const at = id.indexOf(':');
+      return { venue: at < 0 ? 'infoway.us' : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
+    })(),
     side: 'buy',
     qty: 10,
     basis: 'test',
@@ -105,7 +110,12 @@ function limitIntent(price: number, over: Partial<Extract<OrderIntent, { type: '
     clientOrderId: 'c-limit',
     executorSessionId: 'es-1',
     accountId: 'acct-1',
-    instrumentId: 'infoway.us:AAPL.US',
+    instrumentId: over.instrumentId ?? 'infoway.us:AAPL.US',
+    instrument: (() => {
+      const id = over.instrumentId ?? 'infoway.us:AAPL.US';
+      const at = id.indexOf(':');
+      return { venue: at < 0 ? 'infoway.us' : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
+    })(),
     side: 'buy',
     qty: 10,
     basis: 'test',
@@ -399,7 +409,7 @@ describe('infoway.cn 的 A 股规则', () => {
     const executor = infowayExecutionFacet(spec, history).createIn!('paper', 'stock', scope);
     const intent: OrderIntent = {
       clientOrderId: 'cn-1', executorSessionId: 's1', accountId: 'a1',
-      instrumentId: 'infoway.cn:600519.SH', side: 'buy', type: 'market', qty: 150, referencePrice: 10, basis: 'test',
+      instrumentId: 'infoway.cn:600519.SH', instrument: { venue: 'infoway.cn', ticker: '600519.SH' }, side: 'buy', type: 'market', qty: 150, referencePrice: 10, basis: 'test',
     };
     await expect(executor.place(intent, accountOf())).rejects.toMatchObject({ message: 'order-lot-size' });
 

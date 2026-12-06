@@ -41,7 +41,12 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'c1',
     executorSessionId: 'es1',
     accountId: 'a1',
-    instrumentId: '159915',
+    instrumentId: overrides.instrumentId ?? '159915',
+    instrument: (() => {
+      const id = overrides.instrumentId ?? '159915';
+      const at = id.indexOf(':');
+      return { venue: at < 0 ? 'szse' : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
+    })(),
     side: 'buy',
     type: 'market',
     qty: 100,
@@ -56,7 +61,12 @@ function limitIntent(limitPrice: number, overrides: Partial<Extract<OrderIntent,
     clientOrderId: 'c1',
     executorSessionId: 'es1',
     accountId: 'a1',
-    instrumentId: '159915',
+    instrumentId: overrides.instrumentId ?? '159915',
+    instrument: (() => {
+      const id = overrides.instrumentId ?? '159915';
+      const at = id.indexOf(':');
+      return { venue: at < 0 ? 'szse' : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
+    })(),
     side: 'buy',
     type: 'limit',
     qty: 100,

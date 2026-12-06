@@ -122,8 +122,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
 
   /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
   function tickerOfIntent(intent: OrderIntent): string {
-    const ref = intent.instrument;
-    return ref !== undefined && ref.venue === options.venue.toLowerCase() ? ref.ticker : intent.instrumentId;
+    return intent.instrument.ticker;
   }
 
   function keyOf(code: string): string {
@@ -131,6 +130,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
   }
 
   function refOfIntent(intent: OrderIntent): CashPaperInstrumentRef | undefined {
+    if (intent.instrument.venue !== options.venue.toLowerCase()) return undefined;
     const code = paperCodeOf(options.venue, tickerOfIntent(intent));
     return code === undefined ? undefined : { key: keyOf(code), code, exchange };
   }

@@ -98,7 +98,7 @@ export interface CashPaperOptions {
   /** 读标的精度/最小下单量；缺省表示不做取整。 */
   readonly metaOf?: (ref: CashPaperInstrumentRef) => Promise<PaperInstrument | undefined>;
   /** 规范 key → 行情身份；给快照/挂单刷新用。缺省时用 `instrumentOf` 反推。 */
-  readonly refOfKey?: (key: string) => CashPaperInstrumentRef | undefined;
+  readonly refOfKey: (key: string) => CashPaperInstrumentRef | undefined;
   /** 展示名；进执行器说明。 */
   readonly label?: LocalizedText;
   readonly now?: () => number;
@@ -212,20 +212,6 @@ function sessionIdOf(intent: OrderIntent): string {
   return typeof raw === 'string' && raw !== '' ? raw : 'default';
 }
 
-/** 规范 key → 行情身份；给没有原始 intent 的路径（快照、挂单刷新）用。 */
-function syntheticIntentOf(key: string): OrderIntent {
-  return {
-    clientOrderId: 'ref',
-    executorSessionId: '',
-    accountId: '',
-    instrumentId: key,
-    side: 'buy',
-    type: 'limit',
-    limitPrice: 1,
-    qty: 1,
-    basis: 'reference',
-  };
-}
 
 function errorWith(code: 'not-covered' | 'rejected' | 'venue-error', message: string): Error {
   return Object.assign(new Error(message), { code });
@@ -282,7 +268,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
   }
 
   function refOf(key: string): CashPaperInstrumentRef | undefined {
-    return options.refOfKey?.(key) ?? options.instrumentOf(syntheticIntentOf(key));
+    return options.refOfKey(key);
   }
 
   /** 跨日结算 T+1：昨天及更早买入的股数今天可以卖。 */

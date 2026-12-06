@@ -31,8 +31,8 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { intentTickerOf } from './intent-instrument.ts';
+import { upstreamTickerOf } from '../shared/market.ts';
 import {
-  binanceSymbol,
   createBinanceRest,
   credentialPrefixOf,
   feesFromTrades,
@@ -342,7 +342,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     }): Promise<void> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = binanceSymbol(settings.instrument ?? 'BTCUSDT');
+      const symbol = upstreamTickerOf({ ticker: settings.instrument ?? 'BTCUSDT', market: 'linear-usdt' });
       await alignAccount(account, credentials, symbol, account.leverage, {
         ...(settings.marginMode === undefined ? {} : { marginMode: settings.marginMode }),
         ...(settings.positionMode === undefined ? {} : { positionMode: settings.positionMode }),
@@ -352,7 +352,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = binanceSymbol(intentTickerOf(intent));
+      const symbol = upstreamTickerOf(intent.instrument ?? { ticker: intentTickerOf(intent), market: 'linear-usdt' });
       const filters = await rest.filtersFor(account, symbol, '/fapi/v1/exchangeInfo');
       const stepSize = intent.type === 'market' ? filters.marketStepSize ?? filters.stepSize : filters.stepSize;
       const minQty = intent.type === 'market' ? filters.marketMinQty ?? filters.minQty : filters.minQty;
@@ -365,7 +365,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       // 杠杆：这张单自己带的（策略逐标的设置）优先，账户上的是建议值。
       await alignAccount(account, credentials, symbol, intent.leverage ?? account.leverage);
       if (intent.type === 'market') {
-        const quoteAsset = baseQuoteOf(intent.instrumentId)?.quote ?? '';
+        const quoteAsset = baseQuoteOf(intentTickerOf(intent))?.quote ?? '';
         if (quoteAsset === 'USDT') {
           const ticker = await tickerPrice(account, symbol);
         }
@@ -447,7 +447,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intent.instrumentId,
+          instrumentId: intentTickerOf(intent),
+          ...(intent.instrument === undefined ? {} : { instrument: intent.instrument }),
           side: intent.side,
           type: intent.type,
           entryType: entryTypeOf(intent),
@@ -475,7 +476,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         ?? (averagePrice === undefined ? undefined : averagePrice * qty)
         ?? qty * orderPrice(intent);
       const fillPrice = qty > 0 ? quote / qty : orderPrice(intent);
-      const assets = baseQuoteOf(intent.instrumentId);
+      const assets = baseQuoteOf(intentTickerOf(intent));
       const baseAsset = assets?.base ?? '';
       const quoteAsset = assets?.quote ?? '';
       const fills = Array.isArray(record['fills']) ? record['fills'] : [];
@@ -491,7 +492,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intent.instrumentId,
+          instrumentId: intentTickerOf(intent),
+          ...(intent.instrument === undefined ? {} : { instrument: intent.instrument }),
           side: intent.side,
           type: 'limit',
           qty: intent.qty,
@@ -507,7 +509,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
-        instrumentId: intent.instrumentId,
+        instrumentId: intentTickerOf(intent),
+        ...(intent.instrument === undefined ? {} : { instrument: intent.instrument }),
         side: intent.side,
         qty,
         price: fillPrice,
@@ -521,7 +524,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = binanceSymbol(order.instrumentId);
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      const symbol = upstreamTickerOf(order.instrument);
       let record: Record<string, unknown>;
       try {
         const body = await rest.request(account, 'GET', '/fapi/v1/order', {

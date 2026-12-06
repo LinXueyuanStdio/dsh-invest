@@ -38,7 +38,7 @@ function account(balance = 1_000): TradingAccount {
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 'es1', accountId: 'a1',
-    instrumentId: '0xabc.0', side: 'buy', type: 'market', qty: 100, referencePrice: 0.4,
+    instrumentId: '0xabc.0', instrument: { venue: 'polymarket', ticker: '0xabc.0' }, side: 'buy', type: 'market', qty: 100, referencePrice: 0.4,
     basis: 'sig', ...overrides,
   } as OrderIntent;
 }

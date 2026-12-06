@@ -45,7 +45,7 @@ function account(balance = 100_000): TradingAccount {
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1',
-    instrumentId: 'sh600519', side: 'buy', type: 'market', qty: 100, referencePrice: 10,
+    instrumentId: overrides.instrumentId ?? 'sh600519', instrument: { venue: 'tencent', ticker: (overrides.instrumentId ?? 'sh600519').replace(/^[^:]+:/, '') }, side: 'buy', type: 'market', qty: 100, referencePrice: 10,
     basis: 'sig', ...overrides,
   } as OrderIntent;
 }
@@ -53,7 +53,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
 function limitIntent(limitPrice: number, overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1',
-    instrumentId: 'sh600519', side: 'buy', type: 'limit', qty: 100, limitPrice,
+    instrumentId: overrides.instrumentId ?? 'sh600519', instrument: { venue: 'tencent', ticker: (overrides.instrumentId ?? 'sh600519').replace(/^[^:]+:/, '') }, side: 'buy', type: 'limit', qty: 100, limitPrice,
     basis: 'sig', ...overrides,
   } as OrderIntent;
 }

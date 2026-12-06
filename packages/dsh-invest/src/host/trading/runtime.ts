@@ -1257,14 +1257,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const plain: OrderIntent = intent.type === 'limit'
           ? {
             clientOrderId: intent.clientOrderId, executorSessionId: intent.executorSessionId, accountId: intent.accountId,
-            instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, basis: intent.basis,
+            instrumentId: intent.instrumentId, instrument: intent.instrument,
+            side: intent.side, qty: intent.qty, basis: intent.basis,
             type: 'limit', limitPrice: intent.limitPrice,
             ...(intent.reduceOnly === true ? { reduceOnly: true } : {}),
             ...(intent.leverage === undefined ? {} : { leverage: intent.leverage }),
           }
           : {
             clientOrderId: intent.clientOrderId, executorSessionId: intent.executorSessionId, accountId: intent.accountId,
-            instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, basis: intent.basis,
+            instrumentId: intent.instrumentId, instrument: intent.instrument,
+            side: intent.side, qty: intent.qty, basis: intent.basis,
             type: 'market', referencePrice: input.price,
             ...(intent.reduceOnly === true ? { reduceOnly: true } : {}),
             ...(intent.leverage === undefined ? {} : { leverage: intent.leverage }),

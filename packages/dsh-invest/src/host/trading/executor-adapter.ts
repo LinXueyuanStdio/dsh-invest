@@ -198,6 +198,16 @@ export function bookSnapshotOf(
   };
 }
 
+/** 事件里的结构化身份。 */
+function refOf(value: unknown): OrderInstrumentRef | undefined {
+  const row = typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
+  const ticker = row === undefined ? undefined : payloadText(row['ticker']);
+  if (row === undefined || ticker === undefined) return undefined;
+  const venue = payloadText(row['venue']) ?? '';
+  const market = payloadText(row['market']);
+  return { venue, ticker, ...(market === undefined ? {} : { market }) };
+}
+
 function payloadText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
@@ -292,6 +302,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     status: OrderStatus,
     extra: {
       orderId?: string; venueOrderId?: string; qty?: number; price?: number; instrument?: string;
+      instrumentRef?: OrderInstrumentRef;
       side?: 'buy' | 'sell'; orderType?: string; reduceOnly?: boolean;
       leverage?: number; filledQty?: number;
       source?: 'session' | 'external' | 'reconciled';
@@ -311,6 +322,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(extra.qty === undefined ? {} : { qty: extra.qty }),
         ...(extra.price === undefined ? {} : { price: extra.price }),
         ...(extra.instrument === undefined ? {} : { instrument: extra.instrument }),
+        ...(extra.instrumentRef === undefined ? {} : { instrumentRef: extra.instrumentRef }),
         ...(extra.side === undefined ? {} : { side: extra.side }),
         ...(extra.orderType === undefined ? {} : { orderType: extra.orderType }),
         ...(extra.reduceOnly === undefined ? {} : { reduceOnly: extra.reduceOnly }),
@@ -429,11 +441,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         const price = positive(row['price']) ?? 0;
         const baseline = nonNegative(row['filledQty']) ?? nonNegative(row['executedQty']) ?? 0;
         const instrument = payloadText(row['instrumentId']);
+        const instrumentRef = refOf(row['instrumentRef']);
         const status = await input.trading.orderStatus!(tradingAccount, {
           resting: true,
           clientOrderId,
           accountId: input.account.accountId,
           instrumentId: instrument ?? '',
+          ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
           side,
           type: 'limit',
           qty,
@@ -531,12 +545,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ?? call.actionId;
     const stopKind = type === 'take-profit-limit' || type === 'take-profit-market' ? 'take-profit' as const : 'stop' as const;
     const instrumentRef = orderInstrumentOf(instrument, input.pluginId);
+    if (instrumentRef === undefined) return badArgs('instrument is required', call.actionId);
     const base = {
       clientOrderId,
       executorSessionId: input.executorSessionId,
       accountId: tradingAccount.id,
       instrumentId: instrumentIdOf(instrument),
-      ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
+      instrument: instrumentRef,
       side: side as 'buy' | 'sell',
       qty,
       basis: typeof args['basis'] === 'string' ? args['basis'] : (call.rationale ?? 'executor session action'),
@@ -554,6 +569,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const orderPrice = price ?? (type === 'market' ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
     const orderMeta = {
       instrument,
+      ...(instrumentRef === undefined ? {} : { instrumentRef }),
       side: side as 'buy' | 'sell',
       orderType: type,
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
@@ -679,6 +695,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             clientOrderId: id,
             accountId: tradingAccount.id,
             instrumentId: order.instrument ?? '',
+            ...(order.instrumentRef === undefined ? {} : { instrument: order.instrumentRef }),
             side: order.side ?? 'buy',
             type: 'limit',
             qty: order.qty ?? 0,
@@ -768,6 +785,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           clientOrderId: id,
           accountId: tradingAccount.id,
           instrumentId: order.instrument ?? '',
+          ...(order.instrumentRef === undefined ? {} : { instrument: order.instrumentRef }),
           side: order.side ?? 'buy',
           type: 'limit',
           qty: order.qty ?? 0,

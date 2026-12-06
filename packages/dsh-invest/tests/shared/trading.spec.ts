@@ -112,9 +112,9 @@ describe('trading contracts', () => {
     expect(parseExecutorSession({ ...base, execution: 'paper' }).ok).toBe(false);
   });
 
-  it('keeps the structured instrument on an intent (and drops a malformed one)', () => {
+  it('keeps the structured instrument on an intent (and rejects a malformed one)', () => {
     const base = {
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy' as const, qty: 0.01, basis: 'sig',
     };
     const parsed = parseOrderIntent({
@@ -125,14 +125,13 @@ describe('trading contracts', () => {
     });
     expect(parsed.ok && parsed.value.instrument).toEqual({ venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' });
 
-    // 形状不对就当旧事件：不带 instrument，而不是把半份身份传下去。
     const bad = parseOrderIntent({ ...base, type: 'market', referencePrice: 60_000, instrument: { venue: 'binance' } });
-    expect(bad.ok && bad.value.instrument).toBeUndefined();
+    expect(bad.ok).toBe(false);
   });
 
   it('parses a market intent with a reference price', () => {
     const base = {
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy' as const, qty: 0.01, basis: 'sig',
     };
     const parsed = parseOrderIntent({ ...base, type: 'market', referencePrice: 60000 });
@@ -169,7 +168,7 @@ describe('trading contracts', () => {
 
   it('rejects a market intent without a positive reference price', () => {
     const base = {
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy' as const, qty: 0.01, basis: 'sig',
     };
     for (const referencePrice of [undefined, 0, -1]) {
@@ -181,7 +180,7 @@ describe('trading contracts', () => {
 
   it('keeps the agent-written reason and exit plan on the intent', () => {
     const base = {
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000,
       basis: '4h 突破前高后追多', exitPlan: '跌破 4h EMA20 离场',
     };
@@ -198,7 +197,7 @@ describe('trading contracts', () => {
 
   it('treats an omitted type as a limit order', () => {
     const base = {
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy' as const, qty: 0.01, basis: 'sig',
     };
     const parsed = parseOrderIntent({ ...base, limitPrice: 60000 });
@@ -208,12 +207,12 @@ describe('trading contracts', () => {
 
   it('parses a limit order intent', () => {
     const ok = parseOrderIntent({
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy', type: 'limit', qty: 0.1, limitPrice: 60000, basis: 'sig-1',
     });
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.value.reduceOnly).toBeUndefined();
-    expect(parseOrderIntent({ clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'x', side: 'buy', type: 'limit', qty: 0, limitPrice: 1 }).ok).toBe(false);
+    expect(parseOrderIntent({ clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'x', instrument: { venue: 'binance', ticker: 'x' }, side: 'buy', type: 'limit', qty: 0, limitPrice: 1 }).ok).toBe(false);
   });
 });
 
@@ -338,7 +337,7 @@ describe('trading schema branches', () => {
 
   it('parses reduceOnly and rejects invalid intents', () => {
     const parsed = parseOrderIntent({
-      clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'BTC', side: 'sell',
+      clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'BTC', instrument: { venue: 'binance', ticker: 'BTC' }, side: 'sell',
       type: 'limit', qty: 1, limitPrice: 2, reduceOnly: true,
     });
     expect(parsed.ok).toBe(true);
@@ -348,8 +347,8 @@ describe('trading schema branches', () => {
     }
     expect(parseOrderIntent(null).ok).toBe(false);
     expect(parseOrderIntent({}).ok).toBe(false);
-    expect(parseOrderIntent({ clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', side: 'x', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(false);
-    expect(parseOrderIntent({ clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(true);
+    expect(parseOrderIntent({ clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', instrument: { venue: 'binance', ticker: 'i' }, side: 'x', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(false);
+    expect(parseOrderIntent({ clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', instrument: { venue: 'binance', ticker: 'i' }, side: 'buy', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(true);
   });
 });
 
@@ -377,7 +376,7 @@ describe('trading schema required-field branches', () => {
     expect(parseExecutorSession({ ...baseExecutorSession, execution: undefined }).ok).toBe(false);
     expect(parseExecutorSession({ ...baseExecutorSession, execution: { kind: 'x', accountId: 'a' } }).ok).toBe(false);
     expect(parseExecutorSession({ ...baseExecutorSession, riskRuleId: '' }).ok).toBe(false);
-    const baseIntent = { clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 };
+    const baseIntent = { clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', instrument: { venue: 'binance', ticker: 'i' }, side: 'buy', type: 'limit', qty: 1, limitPrice: 1 };
     expect(parseOrderIntent({ ...baseIntent, clientOrderId: '' }).ok).toBe(false);
     expect(parseOrderIntent({ ...baseIntent, executorSessionId: '' }).ok).toBe(false);
     expect(parseOrderIntent({ ...baseIntent, accountId: '' }).ok).toBe(false);
@@ -392,7 +391,7 @@ describe('trading schema required-field branches', () => {
 
 it('maps a stop-limit entry to the execution intent modifiers', () => {
   const parsed = parseOrderIntent({
-    clientOrderId: 'c-stop', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    clientOrderId: 'c-stop', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
     side: 'buy', type: 'stop-limit', qty: 0.01, limitPrice: 59000, stopPrice: 60000, timeInForce: 'IOC',
   });
   expect(parsed.ok).toBe(true);
@@ -402,7 +401,7 @@ it('maps a stop-limit entry to the execution intent modifiers', () => {
     });
   }
   const trailing = parseOrderIntent({
-    clientOrderId: 'c-trail', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    clientOrderId: 'c-trail', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
     side: 'sell', type: 'trailing-stop', qty: 1, referencePrice: 60000, trailingStop: { percent: 1.5 },
   });
   expect(trailing.ok).toBe(true);

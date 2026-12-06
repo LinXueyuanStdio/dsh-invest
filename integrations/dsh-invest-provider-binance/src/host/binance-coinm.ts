@@ -310,7 +310,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         ?? (filters.contractSize === undefined ? undefined : qty * filters.contractSize)
         ?? qty * referencePrice;
       const fillPrice = averagePrice ?? referencePrice;
-      const { base, quote: quoteAsset } = coinmAssetsOf(intent.instrumentId);
+      const { base, quote: quoteAsset } = coinmAssetsOf(intentTickerOf(intent));
       const fills = Array.isArray(record['fills']) ? record['fills'] : [];
       const feeNotional = feesFromTrades(
         fills.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null),
@@ -324,7 +324,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intent.instrumentId,
+          instrumentId: intentTickerOf(intent),
           side: intent.side,
           type: 'limit',
           qty: intent.qty,
@@ -340,7 +340,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
-        instrumentId: intent.instrumentId,
+        instrumentId: intentTickerOf(intent),
         side: intent.side,
         qty,
         price: fillPrice,

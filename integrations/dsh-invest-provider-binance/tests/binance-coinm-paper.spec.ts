@@ -80,7 +80,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'c1',
     executorSessionId: 'r1',
     accountId: 'a1',
-    instrumentId: 'BTC/USD:BTC',
+    instrumentId: 'BTC/USD:BTC', instrument: { venue: 'binance', ticker: 'BTC/USD:BTC' },
     side: 'buy',
     type: 'market',
     qty: 1,
