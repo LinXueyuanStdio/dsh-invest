@@ -130,7 +130,7 @@ describe('market:constituents', () => {
     await flush(() => {
       (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
     });
-    expect(open).toHaveBeenCalledWith({ instrumentId: 'tencent:sh600519', venue: 'tencent', ticker: 'sh600519' });
+    expect(open).toHaveBeenCalledWith({ venue: 'tencent', ticker: 'sh600519' });
   });
 
   it('场景回空帧就是空态，客户端不再换成另一家', async () => {
@@ -312,8 +312,8 @@ describe('market:constituents', () => {
     const rows = mounted.queryAll('[data-testid="market-constituent"]');
     await flush(() => { (rows[0] as HTMLElement | undefined)?.click(); });
     await flush(() => { (rows[1] as HTMLElement | undefined)?.click(); });
-    expect(open).toHaveBeenNthCalledWith(1, { instrumentId: 'tencent:bj832000', venue: 'tencent', ticker: 'bj832000' });
-    expect(open).toHaveBeenNthCalledWith(2, { instrumentId: 'tencent:bj430047', venue: 'tencent', ticker: 'bj430047' });
+    expect(open).toHaveBeenNthCalledWith(1, { venue: 'tencent', ticker: 'bj832000' });
+    expect(open).toHaveBeenNthCalledWith(2, { venue: 'tencent', ticker: 'bj430047' });
     expect(mounted.text()).toContain(DICT_EN['constituents.bj']);
   });
 
@@ -394,7 +394,7 @@ describe('market:constituents', () => {
     await flush(() => {
       (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
     });
-    expect(open).toHaveBeenCalledWith({ instrumentId: 'tencent:sh600519', venue: 'tencent', ticker: 'sh600519' });
+    expect(open).toHaveBeenCalledWith({ venue: 'tencent', ticker: 'sh600519' });
     expect(openInstrument).not.toHaveBeenCalled();
   });
 

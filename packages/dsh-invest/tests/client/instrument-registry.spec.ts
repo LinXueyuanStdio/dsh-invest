@@ -117,7 +117,7 @@ describe('createSlotRegistry', () => {
 });
 
 describe('createTemplateRegistry', () => {
-  const target: InstrumentDetailTarget = { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' };
+  const target: InstrumentDetailTarget = { venue: 'binance', ticker: 'BTCUSDT' };
 
   test('显式模板优先；未注册时落到 default', async () => {
     const templates = createTemplateRegistry({ warn: () => { /* 静音 */ }, features: FEATURES });

@@ -8,6 +8,7 @@
  */
 
 import type { ChartSummary } from '../../shared/charts.ts';
+import { instrumentSymbolOf } from '../../shared/invest/identity.ts';
 import { peekSources } from '../sources-store.ts';
 import {
   categoryMarkOf,
@@ -57,7 +58,7 @@ export function markOfChart(chart: ChartSummary): CategoryMark | undefined {
   const type = instrument.type ?? instrument.assetClass;
   const source = venueSourceOf(instrument.venue);
   const entry: SymbolSearchEntry = {
-    instrumentId: `${instrument.venue}:${instrument.ticker}`,
+    instrumentId: instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker, ...(instrument.market === undefined ? {} : { market: instrument.market }) }),
     venue: instrument.venue,
     provider: instrument.venue,
     venueLabel: instrument.venue,

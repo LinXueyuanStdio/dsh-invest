@@ -17,6 +17,7 @@
  * @module dsh-invest-home/client/discover/search
  */
 
+import { instrumentSymbolOf } from 'dsh-invest/identity';
 import type { HomeOpenTarget } from '../../shared/cards.ts';
 import type { ReactNode } from 'react';
 
@@ -219,13 +220,13 @@ function resultOf(
   if (venue === '' || ticker === '') return undefined;
   const market = textOf(row['market']);
   const name = textOf(row['name']) || textOf(row['description']) || textOf(row['base']) || ticker;
-  const instrumentId = `${venue}:${ticker}`;
+  const instrumentId = instrumentSymbolOf({ venue, ticker, ...(market === '' ? {} : { market }) });
   const subtitle = [ticker === name ? '' : ticker, venue, market]
     .filter((part) => part !== '')
     .join(' · ');
   const disabled = openInstrument === undefined;
   return {
-    id: market === '' ? instrumentId : `${instrumentId}@${market}`,
+    id: instrumentId,
     title: name,
     ...(subtitle === '' ? {} : { subtitle }),
     ...(disabled ? { disabled: true } : {}),

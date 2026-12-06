@@ -55,7 +55,7 @@ function fakeController(): InstrumentDetailController {
   };
 }
 
-function setup(options: { readonly last?: { readonly instrumentId: string; readonly venue?: string; readonly ticker: string }; readonly ensure?: boolean } = {}) {
+function setup(options: { readonly last?: { readonly venue?: string; readonly ticker: string }; readonly ensure?: boolean } = {}) {
   const persistence = createDetailPersistence({
     storage: (() => {
       const map = new Map<string, string>();
@@ -98,7 +98,7 @@ function setup(options: { readonly last?: { readonly instrumentId: string; reado
 describe('createInstrumentDetailFace', () => {
   test('第一次 open 创建实例并显示；第二次复用', async () => {
     const { face, createInstance, instances } = setup();
-    const result = await face.open({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    const result = await face.open({ venue: 'binance', ticker: 'BTCUSDT' });
     expect(result).toMatchObject({ ok: true, instanceId: 'detail:1' });
     expect(createInstance).toHaveBeenCalledTimes(1);
     expect(instances[0]?.controller.setTarget).toHaveBeenCalled();
@@ -106,50 +106,43 @@ describe('createInstrumentDetailFace', () => {
     expect(face.isOpen()).toBe(true);
     expect(face.focused()).toBe(instances[0]);
     expect(face.global()).toBe(instances[0]);
-    await face.open({ instrumentId: 'binance:ETHUSDT' });
+    await face.open({ venue: 'binance', ticker: 'ETHUSDT' });
+    expect(instances[0]?.controller.setTarget).toHaveBeenLastCalledWith({ instrumentId: 'binance:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT' }, undefined);
     expect(createInstance).toHaveBeenCalledTimes(1);
   });
 
-  test('只给结构化字段时由详情生成页面键', async () => {
+  test('页面键由 venue/ticker/market 派生', async () => {
     const { face, instances } = setup();
     await face.open({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
     expect(instances[0]?.controller.setTarget).toHaveBeenCalledWith({
-      instrumentId: 'BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
+      instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
     }, undefined);
-  });
-
-  test('instrumentId 与 venue/ticker 同时给时原样保留结构', async () => {
-    const { face, instances } = setup();
-    await face.open({ instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT', venue: 'BINANCE', ticker: 'BTC/USDT:USDT' });
-    expect(instances[0]?.controller.setTarget).toHaveBeenCalledWith(expect.objectContaining({
-      venue: 'BINANCE', ticker: 'BTC/USDT:USDT',
-    }), undefined);
   });
 
   test('open({ tab }) 在 tab 已就绪时立即切换', async () => {
     const { face, instances } = setup();
-    await face.open({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', tab: 'core:profile' });
+    await face.open({ venue: 'binance', ticker: 'BTCUSDT', tab: 'core:profile' });
     expect(instances[0]?.controller.setTab).toHaveBeenCalledWith('core:profile');
   });
 
   test('open({}) 没有 last → bad-args；有 last → 恢复', async () => {
     const empty = setup();
     await expect(empty.face.open({})).resolves.toMatchObject({ ok: false, code: 'bad-args' });
-    const withLast = setup({ last: { instrumentId: 'binance:SOLUSDT', venue: 'binance', ticker: 'SOLUSDT' } });
+    const withLast = setup({ last: { venue: 'binance', ticker: 'SOLUSDT' } });
     await expect(withLast.face.open({})).resolves.toMatchObject({ ok: true });
     expect(withLast.instances[0]?.controller.setTarget).toHaveBeenCalledWith({ instrumentId: 'binance:SOLUSDT', venue: 'binance', ticker: 'SOLUSDT' }, undefined);
   });
 
   test('ensureSession 失败 → ui-not-ready，不创建实例', async () => {
     const { face, createInstance } = setup({ ensure: false });
-    await expect(face.open({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }))
+    await expect(face.open({ venue: 'binance', ticker: 'BTCUSDT' }))
       .resolves.toMatchObject({ ok: false, code: 'ui-not-ready' });
     expect(createInstance).not.toHaveBeenCalled();
   });
 
   test('close 只隐藏，实例还在', async () => {
     const { face, instances } = setup();
-    await face.open({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' });
+    await face.open({ venue: 'binance', ticker: 'BTCUSDT' });
     face.close();
     expect(instances[0]?.controller.setVisible).toHaveBeenLastCalledWith(false);
     expect(face.global()).toBe(instances[0]);
@@ -157,7 +150,7 @@ describe('createInstrumentDetailFace', () => {
 
   test('factory 的 create 不抢焦点；用户交互才聚焦', () => {
     const { face, createdOptions } = setup();
-    const instance = face.create({ target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' } });
+    const instance = face.create({ target: { venue: 'binance', ticker: 'BTCUSDT' } });
     expect(face.focused()).toBeUndefined();
     createdOptions[0]?.onFocus?.();
     expect(face.focused()).toBe(instance);

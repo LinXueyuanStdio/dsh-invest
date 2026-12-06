@@ -59,7 +59,6 @@ export function createMarketInstrumentPage(
     useEffect(() => {
       const created = detail.create({
         target: {
-          instrumentId: params.ticker,
           ...(params.venue === undefined ? {} : { venue: params.venue }),
           ticker: params.ticker,
           ...(params.market === undefined ? {} : { market: params.market }),

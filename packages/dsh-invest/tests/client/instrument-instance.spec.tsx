@@ -86,7 +86,7 @@ describe('createInstrumentDetailInstance', () => {
   test('模板渲染 header / tabs / 当前 tab body', async () => {
     const { deps: d } = deps();
     const instance = createInstrumentDetailInstance(d, {
-      target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
+      target: { venue: 'binance', ticker: 'BTCUSDT' },
       visible: true,
     });
     const view = render(instance);
@@ -101,7 +101,7 @@ describe('createInstrumentDetailInstance', () => {
 
   test('点 tab 后切到对应 body', async () => {
     const { deps: d } = deps();
-    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
+    const instance = createInstrumentDetailInstance(d, { target: { venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
     const view = render(instance);
     await settle();
     await flush(() => { (view.query('[data-testid="to-news"]') as HTMLButtonElement).click(); });
@@ -113,7 +113,7 @@ describe('createInstrumentDetailInstance', () => {
 
   test('tab 条键盘导航：End 到最后一个，ArrowLeft 回上一个', async () => {
     const { deps: d } = deps();
-    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
+    const instance = createInstrumentDetailInstance(d, { target: { venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
     const view = render(instance);
     await settle();
     expect(view.query('[data-testid="instrument-detail-tab-core:depth"]')?.getAttribute('aria-selected')).toBe('true');
@@ -145,7 +145,7 @@ describe('createInstrumentDetailInstance', () => {
       render: () => createElement('div', { 'data-testid': 'body-research' }, 'research'),
     });
     const instance = createInstrumentDetailInstance(d, {
-      target: { instrumentId: 'tencent:600519', venue: 'tencent', ticker: '600519', assetClass: 'equity' },
+      target: { venue: 'tencent', ticker: '600519', assetClass: 'equity' },
       variant: 'dock',
       visible: true,
     });
@@ -162,12 +162,12 @@ describe('createInstrumentDetailInstance', () => {
   test('两个实例互不影响', async () => {
     const first = deps('detail:1');
     const second = deps('detail:2');
-    const a = createInstrumentDetailInstance(first.deps, { target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
-    const b = createInstrumentDetailInstance(second.deps, { target: { instrumentId: 'binance:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT' }, visible: true });
+    const a = createInstrumentDetailInstance(first.deps, { target: { venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
+    const b = createInstrumentDetailInstance(second.deps, { target: { venue: 'binance', ticker: 'ETHUSDT' }, visible: true });
     await settle();
     expect(a.controller.getSnapshot().target.instrumentId).toBe('binance:BTCUSDT');
     expect(b.controller.getSnapshot().target.instrumentId).toBe('binance:ETHUSDT');
-    await flush(() => { a.controller.setTarget({ instrumentId: 'binance:SOLUSDT', venue: 'binance', ticker: 'SOLUSDT' }); });
+    await flush(() => { a.controller.setTarget({ venue: 'binance', ticker: 'SOLUSDT' }); });
     expect(b.controller.getSnapshot().target.instrumentId).toBe('binance:ETHUSDT');
     a.dispose();
     b.dispose();
@@ -175,7 +175,7 @@ describe('createInstrumentDetailInstance', () => {
 
   test('mount 到容器并在 dispose 后清空', async () => {
     const { deps: d } = deps();
-    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
+    const instance = createInstrumentDetailInstance(d, { target: { venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
     const container = document.createElement('div');
     document.body.appendChild(container);
     let unmount = (): void => undefined;
@@ -191,7 +191,7 @@ describe('createInstrumentDetailInstance', () => {
   test('chain 贡献返回 false 是否决，不是弃权', async () => {
     const { deps: d } = deps();
     d.slots.registerHeader({ id: 'demo:veto', priority: 0, render: () => false });
-    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
+    const instance = createInstrumentDetailInstance(d, { target: { venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
     const view = render(instance);
     await settle();
     expect(view.query('[data-testid="hdr"]')).toBeNull();
@@ -203,7 +203,7 @@ describe('createInstrumentDetailInstance', () => {
   test('贡献抛错只坏自己，整页仍在', async () => {
     const { deps: d } = deps();
     d.slots.registerTab({ id: 'demo:boom', title: 'Boom', order: 5, render: () => { throw new Error('boom'); } });
-    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
+    const instance = createInstrumentDetailInstance(d, { target: { venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
     const view = render(instance);
     await settle();
     expect(view.query('[data-testid="hdr"]')).not.toBeNull();
@@ -218,7 +218,7 @@ describe('createInstrumentDetailInstance', () => {
     const { deps: d } = deps();
     const onFocus = vi.fn();
     const instance = createInstrumentDetailInstance(d, {
-      target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
+      target: { venue: 'binance', ticker: 'BTCUSDT' },
       visible: true,
       onFocus,
     });
@@ -237,7 +237,7 @@ describe('createInstrumentDetailInstance', () => {
     const { deps: d } = deps();
     const onBack = vi.fn();
     const instance = createInstrumentDetailInstance(d, {
-      target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
+      target: { venue: 'binance', ticker: 'BTCUSDT' },
       visible: true,
       modal: true,
       onBack,
@@ -259,7 +259,7 @@ describe('createInstrumentDetailInstance', () => {
       render: (_ctx, parts) => createElement('div', { 'data-testid': 'demo-price' }, parts.price()),
     });
     const instance = createInstrumentDetailInstance(d, {
-      target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
+      target: { venue: 'binance', ticker: 'BTCUSDT' },
       quoteHint: { price: 1, changePct: 0.5 },
       visible: true,
     });
@@ -294,7 +294,7 @@ describe('createInstrumentDetailInstance', () => {
       },
     });
     const instance = createInstrumentDetailInstance(d, {
-      target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
+      target: { venue: 'binance', ticker: 'BTCUSDT' },
       quoteHint: { price: 1, changePct: 0.5 },
       visible: true,
     });

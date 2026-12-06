@@ -99,7 +99,7 @@ export interface WindowSeed {
   /** 覆盖几何(部分字段)。 */
   readonly geometry?: Partial<WindowGeometry>;
   /** 初始标的。缺省时取当前作用域的活动标的。 */
-  readonly instrumentId?: SymbolKey;
+  readonly instrument?: ChartInstrument;
   /** 实例私有状态,原样交给类型插件。 */
   readonly meta?: unknown;
 }
@@ -123,7 +123,7 @@ export interface InvestWindow {
   /** 是否跟随作用域的活动标的。 */
   readonly link: boolean;
   /** 本窗口的标的;`null` 表示未绑定(此时跟随活动标的)。 */
-  readonly instrumentId: SymbolKey | null;
+  readonly instrument: ChartInstrument | null;
   /** 实例私有状态。 */
   readonly meta: unknown;
   /**
@@ -142,7 +142,7 @@ export interface WindowPatch {
   readonly state?: WindowState;
   readonly link?: boolean;
   /** 显式传 `null` 表示解绑(此后跟随活动标的)。 */
-  readonly instrumentId?: SymbolKey | null;
+  readonly instrument?: ChartInstrument | null;
   readonly meta?: unknown;
 }
 

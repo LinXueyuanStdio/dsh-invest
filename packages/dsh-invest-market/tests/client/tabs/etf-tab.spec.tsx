@@ -84,7 +84,8 @@ describe('EtfTab', () => {
     const row = view.query('[data-module="etf-amount"] .dsh-invest-market-etf-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent:sh510300',
+      venue: 'tencent',
+      ticker: 'sh510300',
       template: 'market:etf',
       name: '沪深300ETF华泰柏瑞',
       price: 4.018,

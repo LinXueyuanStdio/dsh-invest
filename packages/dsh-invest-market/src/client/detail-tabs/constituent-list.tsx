@@ -142,7 +142,6 @@ export function openConstituent(
     return;
   }
   ctx.openSymbol({
-    instrumentId: row.instrumentId,
     ticker: row.ticker ?? row.code,
     ...(row.venue === undefined ? {} : { venue: row.venue }),
   });

@@ -53,7 +53,7 @@ describe('applyViewRequest', () => {
 
   test('不是执行会话、或没有会话 id 时什么都不做', () => {
     const pages = stack();
-    expect(applyViewRequest({ kind: 'instrument', params: { instrumentId: 'BTCUSDT' } }, pages))
+    expect(applyViewRequest({ kind: 'instrument', params: { ticker: 'BTCUSDT' } }, pages))
       .toEqual({ opened: false });
     expect(applyViewRequest({ kind: EXECUTOR_SESSION_PAGE, params: {} }, pages))
       .toEqual({ opened: false });

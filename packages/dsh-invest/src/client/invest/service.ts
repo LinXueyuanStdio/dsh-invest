@@ -26,7 +26,6 @@ import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
-import { instrumentSymbolOf, type SymbolKey } from '../../shared/invest/identity.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
@@ -235,9 +234,8 @@ function titleOf(title: string | (() => string)): string {
 export function displayedInstrument(
   win: InvestWindow,
   activeInstrument: ChartInstrument | null,
-): SymbolKey | null {
-  const active = activeInstrument === null ? null : instrumentSymbolOf(activeInstrument);
-  return win.link ? active : win.instrumentId ?? active;
+): ChartInstrument | null {
+  return win.link ? activeInstrument : win.instrument ?? activeInstrument;
 }
 
 /** 两个活动标的是不是同一只(venue + market + ticker)。 */
@@ -359,7 +357,7 @@ export function createInvestWorkbenchService(
       geometry: patch.geometry === undefined ? win.geometry : { ...win.geometry, ...patch.geometry },
       state,
       link: patch.link ?? win.link,
-      instrumentId: patch.instrumentId === undefined ? win.instrumentId : patch.instrumentId,
+      instrument: patch.instrument === undefined ? win.instrument : patch.instrument,
       meta: patch.meta === undefined ? win.meta : patch.meta,
       // 可见性目前只由呈现状态决定。刻意**不建模遮挡**:遮挡判定需要完整布局几何与
       // 层序求交,那是窗口管理器的实现细节,不该进入契约语义(见 types.ts 的 visible)。
@@ -411,7 +409,7 @@ export function createInvestWorkbenchService(
       z: state.nextZ,
       // 默认联动:盯盘是主场景,"点哪只票所有图跟着走"是用户第一次打开时的预期。
       link: true,
-      instrumentId: seed.instrumentId ?? (state.activeInstrument === null ? null : instrumentSymbolOf(state.activeInstrument)),
+      instrument: seed.instrument ?? state.activeInstrument,
       meta: seed.meta ?? null,
       visible: true,
     };
@@ -456,20 +454,18 @@ export function createInvestWorkbenchService(
         warn('打开标的失败：目标缺少 ticker');
         return false;
       }
-      const instrumentId = ticker;
       const displayName = target.name ?? name;
       try {
         options.pages!.open({
           kind: 'instrument',
           params: {
-            instrumentId,
             ...(venue === '' ? {} : { venue }),
             ticker,
             ...(target.market === undefined ? {} : { market: target.market }),
             ...(template === undefined ? {} : { template }),
             ...(displayName === undefined ? {} : { name: displayName }),
           },
-          title: displayName ?? instrumentId,
+          title: displayName ?? ticker,
         });
         return true;
       } catch {

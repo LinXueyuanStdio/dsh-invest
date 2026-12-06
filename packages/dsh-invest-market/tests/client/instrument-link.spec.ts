@@ -47,25 +47,22 @@ describe('worldIndexIdOf', () => {
 
   it('世界指数 target：腾讯六个 + 东财四个都走有图模板，并带结构', () => {
     expect(worldIndexTargetOf('hsi')).toEqual({
-      instrumentId: 'tencent.index.world:hkHSI',
       venue: 'tencent.index.world',
       ticker: 'hkHSI',
       template: 'market:index',
     });
     expect(worldIndexTargetOf('nikkei')).toEqual({
-      instrumentId: 'eastmoney.world:N225',
       venue: 'eastmoney.world',
       ticker: 'N225',
       template: 'market:index',
     });
     expect(worldIndexTargetOf('dax')).toEqual({
-      instrumentId: 'eastmoney.world:GDAXI',
       venue: 'eastmoney.world',
       ticker: 'GDAXI',
       template: 'market:index',
     });
     // 兜底那支只有新浪报价，ticker 用资产 id（只用于展示）。
-    expect(worldIndexTargetOf('unknown')).toEqual({ instrumentId: 'sina:world-indices:unknown', ticker: 'unknown', template: 'market:quote' });
+    expect(worldIndexTargetOf('unknown')).toEqual({ ticker: 'unknown', template: 'market:quote' });
   });
 
   it('结构化的 target 不再拆 id', () => {
@@ -111,10 +108,10 @@ describe('结构化 target 的详情 helper', () => {
 
 describe('etfInstrumentOf', () => {
   it('沪市 ETF 走 tencent:sh，深市走 tencent:sz（图表用腾讯）', () => {
-    expect(etfInstrumentOf('510300')).toEqual({ instrumentId: 'tencent:sh510300', venue: 'tencent', ticker: 'sh510300' });
-    expect(etfInstrumentOf('588000')).toEqual({ instrumentId: 'tencent:sh588000', venue: 'tencent', ticker: 'sh588000' });
-    expect(etfInstrumentOf('159915')).toEqual({ instrumentId: 'tencent:sz159915', venue: 'tencent', ticker: 'sz159915' });
-    expect(etfInstrumentOf('161226')).toEqual({ instrumentId: 'tencent:sz161226', venue: 'tencent', ticker: 'sz161226' });
+    expect(etfInstrumentOf('510300')).toEqual({ venue: 'tencent', ticker: 'sh510300' });
+    expect(etfInstrumentOf('588000')).toEqual({ venue: 'tencent', ticker: 'sh588000' });
+    expect(etfInstrumentOf('159915')).toEqual({ venue: 'tencent', ticker: 'sz159915' });
+    expect(etfInstrumentOf('161226')).toEqual({ venue: 'tencent', ticker: 'sz161226' });
   });
 
   it('不是 6 位代码时 undefined', () => {
@@ -125,17 +122,17 @@ describe('etfInstrumentOf', () => {
 
 describe('期货与可转债的 venue', () => {
   it('期货/贵金属统一走 sina.futures', () => {
-    expect(futuresInstrumentOf('if')).toEqual({ instrumentId: 'sina.futures:if', venue: 'sina.futures', ticker: 'if' });
-    expect(futuresInstrumentOf('gc')).toEqual({ instrumentId: 'sina.futures:gc', venue: 'sina.futures', ticker: 'gc' });
+    expect(futuresInstrumentOf('if')).toEqual({ venue: 'sina.futures', ticker: 'if' });
+    expect(futuresInstrumentOf('gc')).toEqual({ venue: 'sina.futures', ticker: 'gc' });
   });
 
   it('转债按沪深分段进东财股票 venue', () => {
     expect(convertibleInstrumentOf('111012'))
-      .toEqual({ instrumentId: 'eastmoney.sh.stock:111012', venue: 'eastmoney.sh.stock', ticker: '111012' });
+      .toEqual({ venue: 'eastmoney.sh.stock', ticker: '111012' });
     expect(convertibleInstrumentOf('118075'))
-      .toEqual({ instrumentId: 'eastmoney.sh.stock:118075', venue: 'eastmoney.sh.stock', ticker: '118075' });
+      .toEqual({ venue: 'eastmoney.sh.stock', ticker: '118075' });
     expect(convertibleInstrumentOf('123275'))
-      .toEqual({ instrumentId: 'eastmoney.sz.stock:123275', venue: 'eastmoney.sz.stock', ticker: '123275' });
+      .toEqual({ venue: 'eastmoney.sz.stock', ticker: '123275' });
     expect(convertibleInstrumentOf('600519')).toBeUndefined();
     expect(convertibleInstrumentOf('510300')).toBeUndefined();
   });

@@ -106,7 +106,7 @@ import { WATCHLIST_WINDOW_ID } from '../constants.ts';
  */
 const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 
-import { instrumentRefKey, instrumentSymbolOf } from 'dsh-invest/identity';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 
 
@@ -1395,7 +1395,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       seen.add(key);
       const identity = displayNameOf(item, state.quotes.get(key));
       list.push({
-        instrumentId: instrumentSymbolOf(item),
         venue: item.venue,
         ticker: item.ticker,
         ...(item.market === undefined ? {} : { market: item.market }),
@@ -1420,7 +1419,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
      */
     const identity = displayNameOf(detailItem, detailQuote);
     detailInstance.controller.setTarget({
-      instrumentId: instrumentSymbolOf(detailItem),
       venue: detailItem.venue,
       ticker: detailItem.ticker,
       name: identity.name,
@@ -1792,13 +1790,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setPendingRemove(null);
     if (itemId === null) return;
     focusGrid();
-    const removed = document?.items.find((one) => one.id === itemId);
     void store.remove([itemId]).then((ok) => {
       if (!ok) return;
-      // 浏览/整理行为:哪只票被移出自选。批量路径(导入)不逐只报,太吵。
-      if (removed !== undefined) {
-        props.invest?.report?.('ui.watchlist.remove', { instrument: instrumentSymbolOf(removed) });
-      }
       notify(t('notice.removed'));
     });
   };
@@ -2773,13 +2766,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       existingIds: addExisting,
       onAdd: async (list) => {
         const ok = await store.add(list);
-        if (ok) {
-          // 手动逐只添加才是浏览行为;批量导入不逐只报。
-          for (const one of list) {
-            props.invest?.report?.('ui.watchlist.add', { instrument: instrumentSymbolOf(one) });
-          }
-          notify(t('batch.added', { n: list.length }));
-        }
+        if (ok) notify(t('batch.added', { n: list.length }));
         return ok;
       },
       onClose: () => setAddOpen(false),

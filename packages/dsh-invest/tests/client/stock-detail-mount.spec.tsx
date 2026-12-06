@@ -59,7 +59,7 @@ describe('mountStockDetailPanel', () => {
       act(() => { handle.onOpen(); });
       expect(controller.refresh).toHaveBeenCalled();
       act(() => { handle.onChart(fakeChart('TENCENT:000001')); });
-      expect(controller.setTarget).toHaveBeenLastCalledWith({ instrumentId: 'TENCENT:000001', venue: 'tencent', ticker: '000001' });
+      expect(controller.setTarget).toHaveBeenLastCalledWith({ instrumentId: 'tencent:000001', venue: 'tencent', ticker: '000001' });
       act(() => { handle.destroy(); });
       expect(instance.dispose).toHaveBeenCalled();
       expect(panel.classList.contains('dsh-invest-stock-detail-panel')).toBe(false);

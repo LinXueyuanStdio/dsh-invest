@@ -14,11 +14,11 @@ function faceOf(): { face: InstrumentDetailFace; created: Array<Record<string, u
   const face = {
     create: (options: Record<string, unknown>) => {
       created.push(options);
-      const target = options.target as { instrumentId: string };
+      const target = options.target as { ticker: string };
       return {
         id: 'detail:1',
         controller: {},
-        View: () => createElement('div', null, `detail:${target.instrumentId}`),
+        View: () => createElement('div', null, `detail:${target.ticker}`),
         mount: () => () => undefined,
         dispose: () => { disposed += 1; },
       };
@@ -39,15 +39,15 @@ describe('InstrumentPage', () => {
     root = createRoot(container);
     const page = createInstrumentPage(face);
     act(() => {
-      root.render(createElement(page, { params: { instrumentId: 'eastmoney.sh.etf:510300', venue: 'eastmoney.sh.etf', ticker: '510300', template: 'core:news' }, back: () => undefined, t }));
+      root.render(createElement(page, { params: { venue: 'eastmoney.sh.etf', ticker: '510300', template: 'core:news' }, back: () => undefined, t }));
     });
-    expect(container.textContent).toContain('detail:eastmoney.sh.etf:510300');
-    expect(created[0]).toMatchObject({ target: { instrumentId: 'eastmoney.sh.etf:510300', venue: 'eastmoney.sh.etf', ticker: '510300' }, variant: 'page', template: 'core:news', visible: true });
+    expect(container.textContent).toContain('detail:510300');
+    expect(created[0]).toMatchObject({ target: { venue: 'eastmoney.sh.etf', ticker: '510300' }, variant: 'page', template: 'core:news', visible: true });
     expect(typeof created[0]?.visibilityRoot).toBe('function');
     act(() => { root.unmount(); });
   });
 
-  it('把入口的 venue/ticker 带进 target，四段 id 不再被拆坏', () => {
+  it('把入口的 venue/ticker 带进 target，四段 ticker 不会被拆坏', () => {
     const { face, created } = faceOf();
     container = document.createElement('div');
     document.body.append(container);
@@ -56,7 +56,6 @@ describe('InstrumentPage', () => {
     act(() => {
       root.render(createElement(page, {
         params: {
-          instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT',
           venue: 'binance',
           ticker: 'BTC/USDT:USDT',
           market: 'linear-usdt',
@@ -67,7 +66,6 @@ describe('InstrumentPage', () => {
     });
     expect(created[0]).toMatchObject({
       target: {
-        instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT',
         venue: 'binance',
         ticker: 'BTC/USDT:USDT',
         market: 'linear-usdt',
@@ -84,13 +82,13 @@ describe('InstrumentPage', () => {
     const page = createInstrumentPage(face);
     act(() => {
       root.render(createElement(page, {
-        params: { instrumentId: 'eastmoney.board:BK1325', venue: 'eastmoney.board', ticker: 'BK1325', name: '半导体设备' },
+        params: { venue: 'eastmoney.board', ticker: 'BK1325', name: '半导体设备' },
         back: () => undefined,
         t,
       }));
     });
     expect(created[0]).toMatchObject({
-      target: { instrumentId: 'eastmoney.board:BK1325', venue: 'eastmoney.board', name: '半导体设备' },
+      target: { venue: 'eastmoney.board', ticker: 'BK1325', name: '半导体设备' },
       variant: 'page',
     });
   });

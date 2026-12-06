@@ -34,7 +34,6 @@ function openInput(args: unknown): InstrumentDetailOpenInput {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return {};
   const record = args as Record<string, unknown>;
   const input: InstrumentDetailOpenInput = {
-    ...(stringArg(args, 'instrumentId') === undefined ? {} : { instrumentId: stringArg(args, 'instrumentId')! }),
     ...(stringArg(args, 'template') === undefined ? {} : { template: stringArg(args, 'template')! }),
     ...(stringArg(args, 'tab') === undefined ? {} : { tab: stringArg(args, 'tab')! }),
     ...(stringArg(args, 'venue') === undefined ? {} : { venue: stringArg(args, 'venue')! }),
@@ -58,7 +57,6 @@ function definitions(face: InstrumentDetailFace): InvestAction[] {
       args: {
         type: 'object',
         properties: {
-          instrumentId: { type: 'string', description: '页面键（可选；缺省由 venue+ticker+market 生成）' },
           venue: { type: 'string', description: '行情 venue（结构化身份；有 ticker 时必填）' },
           ticker: { type: 'string', description: '源侧 ticker（结构化身份，必填）' },
           market: { type: 'string', description: '规范市场键（结构化身份，可选）' },

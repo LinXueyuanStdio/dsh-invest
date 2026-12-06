@@ -1,5 +1,5 @@
 /**
- * 标的详情的纯模型：section 状态、符号解析与三个读取器。
+ * 标的详情的纯模型：section 状态与三个读取器。
  *
  * 这里不 import React、不 import 组件。`instrument/*` 从这一份读，避免
  * controller 反向依赖一个组件文件。
@@ -13,7 +13,6 @@ import type {
   NewsFeed,
   ProfileDocument,
 } from '../shared/detail.ts';
-import { detailTargetOfVelaSymbol } from './chart/vela-symbol.ts';
 import type { InstrumentDetailTarget } from './instrument/types.ts';
 
 /** 把双语常量取成当前语言。 */
@@ -33,18 +32,6 @@ export interface DetailSectionState {
   readonly code?: string;
   readonly retryable?: boolean;
   readonly nextCursor?: string;
-}
-
-/**
- * 从 Vela 标的串解析 venue/ticker。
- *
- * Vela 只回传字符串，这是少数保留的字符串边界；详情目标本身必须是结构化的。
- * 四段 id 由规范解析器处理，`lastIndexOf` 那套会把 `BTC/USDT:USDT` 截成 `USDT`。
- */
-export function parseDetailSymbol(symbol: string | undefined): { venue: string; ticker: string } {
-  const text = typeof symbol === 'string' ? symbol : '';
-  const target = detailTargetOfVelaSymbol(text);
-  return { venue: target.venue ?? '', ticker: target.ticker };
 }
 
 /**
