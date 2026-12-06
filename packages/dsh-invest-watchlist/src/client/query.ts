@@ -140,11 +140,14 @@ export function quoteKeyOf(item: WatchlistItem): string {
 }
 
 /**
- * 显示名:行情优先,labels 兜底,最后解析 instrumentId。
+ * 显示名:labels 优先,行情兜底,最后回落到代码而不是整串 instrumentId。
  *
- * 「行情优先」有一个例外:很多源只认 ticker,会把 `name` 填成代码(腾讯 A 股就是
- * `603986`)。那不是名字,让 labels 的显示名赢 —— labels 正是为这种「上游没有
- * 名字」的源准备的显示缓存。
+ * labels 是加入时从目录选中的名字,也是 HTTP 报价路径(`bar-quotes`)已经在用的
+ * 名字;行情面自带的目录名各家口径不一(腾讯给 300223 的 `君正股份` 就不是
+ * `北京君正`)。两条报价路径谁后到都不该把同一行改名,所以有 labels 就用它。
+ *
+ * 没有 labels 时才看行情:很多源只认 ticker,会把 `name` 填成代码(腾讯 A 股就是
+ * `603986`),那不是名字,继续往下走到代码。
  * @param item - membership。
  * @param quote - 行情(可缺席)。
  * @param labels - 显示缓存(可缺席)。
@@ -164,12 +167,18 @@ export function displayNameOf(
   const labelName = label?.name?.trim() ?? '';
   // 条目自带的 ticker 是权威:四段 id(`venue:market:ticker`)里市场段不该进名字格。
   const itemTicker = item.ticker?.trim() ?? '';
-  const code = quote?.code?.trim() || label?.code?.trim() || itemTicker || fallback.code;
-  const name = quoteName !== '' && quoteName !== code
-    ? quoteName
-    : labelName !== ''
-      ? labelName
-      : quoteName !== '' ? quoteName : itemTicker !== '' ? itemTicker : fallback.name;
+  // 报价行带的 ticker 由报价链路解析(那里是标的串唯一的拆段点),显示层直接读。
+  const quoteTicker = quote?.ticker?.trim() ?? '';
+  const code = quote?.code?.trim() || label?.code?.trim() || quoteTicker || itemTicker || fallback.code;
+  /*
+   * 名字都拿不到时显示代码:整串 `venue:ticker` 放进名字格既不是名称,副行还会
+   * 把同一个串再印一遍。
+   */
+  const name = labelName !== '' && labelName !== code
+    ? labelName
+    : quoteName !== '' && quoteName !== code
+      ? quoteName
+      : code;
   return {
     name,
     code,
