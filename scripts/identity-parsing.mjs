@@ -52,6 +52,7 @@ export const PARSER_ALLOW = [
   { file: 'packages/dsh-invest/src/host/trading/routes.ts', text: ': parseInstrument(raw);', reason: 'HTTP /instrument' },
   { file: 'packages/dsh-invest/src/host/trading/executor-adapter.ts', text: 'const parsed = parseInstrumentRef(text);', reason: '下单意图归一' },
   { file: 'packages/dsh-invest/src/host/watchlist/shape.ts', text: 'const parts = parseInstrumentRef(instrumentId);', reason: '旧自选文档读时迁移' },
+  { file: 'packages/dsh-invest/src/host/trading/session-instrument.ts', text: 'const parsed = parseInstrumentRef(text);', reason: '会话 header 是持久化输入' },
   { file: 'packages/dsh-invest/src/host/invest/directory.ts', text: 'const parsed = parseInstrument(instrument);', reason: '旧串入口（结构化重载已存在）' },
   { file: 'packages/dsh-invest/src/host/invest/directory.ts', text: 'const parsed = parseInstrument(instrument);', reason: '旧串入口（结构化重载已存在）' },
   { file: 'packages/dsh-invest/src/host/invest/directory.ts', text: 'const parsed = parseInstrument(instrument);', reason: '旧串入口（结构化重载已存在）' },
