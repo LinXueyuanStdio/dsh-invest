@@ -1,5 +1,5 @@
 /**
- * 自动化任务:事件订阅的结构化输入与编辑回填。
+ * 事件提醒:事件订阅的结构化输入与编辑回填。
  *
  * @module e2e/packages/schedule/04-event-fields
  */
@@ -8,21 +8,21 @@ import { expect, test } from '@playwright/test';
 import {
   editorSurface,
   formOf,
-  openEditor,
-  openSchedule,
+  openEventAlerts,
+  openEventEditor,
   openTask,
   resetOwnTasks,
   unique,
 } from './helpers.ts';
 
-test.describe('US-95 自动化任务:事件订阅字段', () => {
+test.describe('US-95 事件提醒:事件订阅字段', () => {
   test('节奏 / 回看 / 来源 / 判定 / 投递 → 保存 → 编辑回填', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
-    await openSchedule(page);
+    await openEventAlerts(page);
     await resetOwnTasks(page);
 
     const title = unique('Macro watch');
-    await openEditor(page);
+    await openEventEditor(page);
     const form = formOf(page);
     await form.locator('[data-field="title"]').fill(title);
     await form.locator('[data-field="query"]').fill('美国 CPI');

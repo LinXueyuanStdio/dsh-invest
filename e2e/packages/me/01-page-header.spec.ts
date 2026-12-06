@@ -1,7 +1,7 @@
 /**
  * 「我的」二级页的页头。
  *
- * 钉住的是**跨页面的一致性**:三个二级页都用核心 `PageHeader`(同一个返回键、
+ * 钉住的是**跨页面的一致性**:四个二级页都用核心 `PageHeader`(同一个返回键、
  * 同一个标题类、同一套 sticky/底色),schedule 不再自己画一套。深色主题下
  * 页头底色必须跟页面栈同源,否则会出现白底浅字。
  *
@@ -11,7 +11,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { meSurface, openMe, openMeEntry } from '../../support/me.ts';
 
-const DETAIL_ENTRIES = ['about', 'diagnostics', 'schedule'] as const;
+const DETAIL_ENTRIES = ['about', 'diagnostics', 'schedule', 'event-alerts'] as const;
 
 /** 读一页的页头状态:位置、底色、标题色、返回键图标。 */
 async function headerFacts(page: Page) {
@@ -35,7 +35,7 @@ async function headerFacts(page: Page) {
 }
 
 test.describe('US-91 「我的」二级页共用一套页头', () => {
-  test('三条二级页都是图标返回键 + 同一个标题类', async ({ page }, testInfo) => {
+  test('四条二级页都是图标返回键 + 同一个标题类', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await openMe(page);
     await page.getByText(/Could not save chart appearance|外观设置未能保存/).waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
@@ -51,7 +51,7 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
       await expect(header.locator('.dsh-invest-page-back svg')).toBeVisible();
       // schedule 不再画自己的页头。
       await expect(stack.locator('.dsh-invest-schedule-header')).toHaveCount(0);
-      if (id === 'schedule') {
+      if (id === 'event-alerts') {
         await expect(header.locator('.dsh-invest-page-actions button')).toBeVisible();
       }
       if (id === 'diagnostics') {
@@ -61,7 +61,7 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
       const facts = await headerFacts(page);
       expect(facts.position).toBe('sticky');
       expect(facts.hasBackIcon).toBe(true);
-      if (id === 'schedule') {
+      if (id === 'schedule' || id === 'event-alerts') {
         // 页头不跟内容滚:滚到底之后 y 不动。
         const before = await header.boundingBox();
         const body = stack.locator('.dsh-invest-schedule-body');
@@ -115,7 +115,7 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
       expect(facts.background).toBe(facts.sheetBackground);
       expect(facts.background).not.toBe('rgb(255, 255, 255)');
       expect(facts.titleColor).not.toBe(facts.background);
-      if (id === 'about' || id === 'schedule') {
+      if (id === 'about' || id === 'schedule' || id === 'event-alerts') {
         await page.waitForTimeout(450);
         await page.screenshot({ path: testInfo.outputPath(`me-dark-${id}.png`), fullPage: true });
       }
@@ -124,11 +124,11 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
     }
   });
 
-  test('390px:页头不横向溢出,返回键与「新建」都在视口内', async ({ page }, testInfo) => {
+  test('390px:页头不横向溢出,返回键与「新建事件提醒」都在视口内', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 390, height: 900 });
     await openMe(page);
-    const stack = await openMeEntry(page, 'schedule');
+    const stack = await openMeEntry(page, 'event-alerts');
     const header = stack.locator('.dsh-invest-page-header');
     await expect(header.locator('.dsh-invest-page-title')).toBeVisible();
     await expect(header.locator('.dsh-invest-page-actions button')).toBeVisible();
@@ -137,6 +137,6 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
     const overflow = await body.evaluate((node) => node.scrollWidth <= node.clientWidth);
     expect(overflow).toBe(true);
     await page.waitForTimeout(450);
-    await page.screenshot({ path: testInfo.outputPath('me-phone-schedule.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('me-phone-event-alerts.png'), fullPage: true });
   });
 });

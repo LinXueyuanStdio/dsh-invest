@@ -8,10 +8,11 @@
  */
 
 import { createElement, type ComponentType, type ReactNode } from 'react';
-import { BellRing, CalendarClock } from 'lucide-react';
+import { Bell, BellRing, CalendarClock } from 'lucide-react';
 import type { InvestAlertsApi, PageRenderProps } from 'dsh-invest/client/service';
 import type { DeclaredScheduleSummary } from '../shared/declared.ts';
 import type { ScheduleTaskView } from '../shared/schedule.ts';
+import { EVENT_ALERT_HANDLER } from '../shared/event-alert.ts';
 import { SchedulePage } from './components/schedule-page.tsx';
 import { ScheduleTaskPage, type ScheduleTaskPageParams } from './components/task-page.tsx';
 import { ScheduleEditorPage, type ScheduleEditorPageParams } from './components/editor-page.tsx';
@@ -48,6 +49,7 @@ export const inject = ['slots'];
 export const SCHEDULE_PAGE_KIND = 'invest:schedule';
 export const SCHEDULE_TASK_PAGE_KIND = 'invest:schedule-task';
 export const SCHEDULE_EDITOR_PAGE_KIND = 'invest:schedule-editor';
+export const EVENT_ALERTS_PAGE_KIND = 'invest:event-alerts';
 export const PRICE_ALERT_PAGE_KIND = 'invest:price-alerts';
 export const PRICE_ALERT_EDITOR_PAGE_KIND = 'invest:price-alert-editor';
 export const PRICE_ALERT_DETAIL_PAGE_KIND = 'invest:price-alert-detail';
@@ -104,20 +106,35 @@ function entrySeated(slots: SlotsLike, id: string): boolean {
 }
 
 /** 目录 → 条目状态文本。 */
-function entryStatus(snapshot: ScheduleSnapshot, t: (key: string, params?: Record<string, string | number>) => string, locale: string): { text: string; tone: 'default' | 'warn' } {
+function entryStatus(
+  snapshot: ScheduleSnapshot,
+  t: (key: string, params?: Record<string, string | number>) => string,
+  locale: string,
+  scope: 'schedule' | 'event-alert' = 'schedule',
+): { text: string; tone: 'default' | 'warn' } {
   if (snapshot.status === 'loading') return { text: t('entry.loading'), tone: 'default' };
   if (snapshot.status === 'error') return { text: t('entry.error'), tone: 'warn' };
-  if (snapshot.tasks.length === 0) return { text: t('entry.empty'), tone: 'default' };
-  const active = snapshot.tasks.filter((task) => task.status === 'active');
-  const disabled = snapshot.tasks.filter((task) => task.status === 'disabled').length;
-  if (disabled > 0) return { text: t('entry.failed', { count: snapshot.tasks.length, failed: disabled }), tone: 'warn' };
+  const tasks = snapshot.tasks.filter((task) => (scope === 'event-alert'
+    ? task.handler === EVENT_ALERT_HANDLER
+    : task.handler !== EVENT_ALERT_HANDLER));
+  if (tasks.length === 0) {
+    if (scope === 'schedule' && snapshot.declared.length > 0) {
+      return { text: t('entry.declared', { count: snapshot.declared.length }), tone: 'default' };
+    }
+    return { text: t(scope === 'event-alert' ? 'entry.eventAlert.empty' : 'entry.empty'), tone: 'default' };
+  }
+  const active = tasks.filter((task) => task.status === 'active');
+  const disabled = tasks.filter((task) => task.status === 'disabled').length;
+  if (disabled > 0) {
+    return { text: t('entry.failed', { count: tasks.length, failed: disabled }), tone: 'warn' };
+  }
   const next = active
     .map((task) => task.nextAt)
     .filter((value): value is string => value !== undefined)
     .sort()[0];
   return {
-    text: t('entry.summary', {
-      count: snapshot.tasks.length,
+    text: t(scope === 'event-alert' ? 'entry.eventAlert.summary' : 'entry.summary', {
+      count: tasks.length,
       next: next === undefined ? '—' : formatDateTime(next, locale),
     }),
     tone: 'default',
@@ -217,6 +234,7 @@ export function apply(ctx: ClientCtx): void {
             store.getSnapshot(),
             (key, params) => boundTranslate(localeSource.getSnapshot())(key, params),
             localeIdOf(localeSource.getSnapshot()),
+            'schedule',
           ),
           subscribe: store.subscribe,
         };
@@ -232,6 +250,47 @@ export function apply(ctx: ClientCtx): void {
             id: 'schedule',
             order: 25,
             label: () => translateWith(localeSource, 'entry.title'),
+          }, component);
+        } catch {
+          return undefined;
+        }
+      });
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** 「我的 → 事件提醒」条目。 */
+  const registerEventEntry = (): (() => void) | undefined => {
+    try {
+      return slots.inject(ME_ITEMS_SLOT, () => {
+        if (entrySeated(slots, 'event-alerts')) return undefined;
+        const status = {
+          read: () => entryStatus(
+            store.getSnapshot(),
+            (key, params) => boundTranslate(localeSource.getSnapshot())(key, params),
+            localeIdOf(localeSource.getSnapshot()),
+            'event-alert',
+          ),
+          subscribe: store.subscribe,
+        };
+        const component = entryComponent({
+          title: () => translateWith(localeSource, 'entry.eventAlert.title'),
+          icon: (size: number) => createElement(Bell, { size, strokeWidth: 1.75, 'aria-hidden': 'true' }),
+          status,
+          target: {
+            kind: 'page',
+            pageKind: EVENT_ALERTS_PAGE_KIND,
+            params: {},
+            title: () => translateWith(localeSource, 'entry.eventAlert.title'),
+          },
+        });
+        try {
+          return slots.register({
+            name: ME_ITEMS_SLOT,
+            id: 'event-alerts',
+            order: 26,
+            label: () => translateWith(localeSource, 'entry.eventAlert.title'),
           }, component);
         } catch {
           return undefined;
@@ -270,7 +329,7 @@ export function apply(ctx: ClientCtx): void {
           return slots.register({
             name: ME_ITEMS_SLOT,
             id: 'price-alerts',
-            order: 26,
+            order: 27,
             label: () => translateWith(localeSource, 'entry.priceAlert.title'),
           }, component);
         } catch {
@@ -309,7 +368,7 @@ export function apply(ctx: ClientCtx): void {
       const title = localized(one.title, localeIdOf(localeSource.getSnapshot()));
       open(SCHEDULE_TASK_PAGE_KIND, { declaredId: one.id, title }, title);
     };
-    const openEditor = (params: { taskId?: string }): void => {
+    const openEditor = (params: ScheduleEditorPageParams): void => {
       open(SCHEDULE_EDITOR_PAGE_KIND, params);
     };
     const openPriceAlert = (view: import('../shared/price-alert.ts').PriceAlertView): void => {
@@ -346,7 +405,7 @@ export function apply(ctx: ClientCtx): void {
         localeSource,
         onOpenTask: openTask,
         onOpenDeclared: openDeclared,
-        onNewTask: () => { openEditor({}); },
+        onNewTask: (handler) => { openEditor({ handler, scope: 'schedule' }); },
       }),
       () => translateWith(localeSource, 'entry.title'),
     );
@@ -368,6 +427,21 @@ export function apply(ctx: ClientCtx): void {
         api,
         localeSource,
       }),
+    );
+
+    register<unknown>(
+      EVENT_ALERTS_PAGE_KIND,
+      (props) => createElement(SchedulePage, {
+        ...props,
+        scope: 'event-alert',
+        store,
+        settings,
+        localeSource,
+        onOpenTask: openTask,
+        onOpenDeclared: openDeclared,
+        onNewTask: () => { openEditor({ handler: EVENT_ALERT_HANDLER, scope: 'event-alert' }); },
+      }),
+      () => translateWith(localeSource, 'entry.eventAlert.title'),
     );
 
     register<unknown>(
@@ -401,10 +475,12 @@ export function apply(ctx: ClientCtx): void {
     );
 
     const entryDispose = registerEntry();
+    const eventEntryDispose = registerEventEntry();
     const priceEntryDispose = registerPriceEntry();
     return () => {
       try {
         entryDispose?.();
+        eventEntryDispose?.();
         priceEntryDispose?.();
         disconnectAlerts();
         stopAlertOutbox();

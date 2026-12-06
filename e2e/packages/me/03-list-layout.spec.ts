@@ -10,7 +10,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { meSurface, openMe } from '../../support/me.ts';
 
-const PLUGIN_ORDER = ['token-plan', 'schedule', 'price-alerts'];
+const PLUGIN_ORDER = ['token-plan', 'schedule', 'event-alerts', 'price-alerts'];
 const BUILTIN_ORDER = ['settings', 'about', 'diagnostics'];
 
 /** 一个分区里各行的 data-entry-id,按 DOM 顺序。 */

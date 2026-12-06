@@ -6,15 +6,15 @@ import { createLocaleSource, DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
 import { createHostPageSettings } from '../../src/client/settings.ts';
 import type { ScheduleTaskView } from '../../src/shared/schedule.ts';
-import { ACTIVE, DECLARED, PAUSED, fakeApi } from './fixtures.ts';
+import { ACTIVE, DECLARED, PAUSED_TIMING, TIMING, fakeApi, setInput } from './fixtures.ts';
 import { flush, mount, settle } from './kit.ts';
 
-function page(api: ScheduleApi) {
+function page(api: ScheduleApi, scope: 'schedule' | 'event-alert' = 'schedule') {
   const store = new ScheduleStore(api);
   const localeSource = createLocaleSource();
   const opened: string[] = [];
   const settings = createHostPageSettings();
-  const news: number[] = [];
+  const news: string[] = [];
   return {
     store,
     opened,
@@ -22,6 +22,7 @@ function page(api: ScheduleApi) {
     news,
     element: createElement(SchedulePage, {
       params: {},
+      scope,
       back: () => undefined,
       t: (key: string) => key,
       store,
@@ -29,14 +30,14 @@ function page(api: ScheduleApi) {
       localeSource,
       onOpenTask: (task) => { opened.push(`task:${task.id}`); },
       onOpenDeclared: (one) => { opened.push(`declared:${one.id}`); },
-      onNewTask: () => { news.push(1); },
+      onNewTask: (handler) => { news.push(handler ?? ''); },
     }),
   };
 }
 
 describe('自动化任务列表页', () => {
   it('全局任务也在列表里', async () => {
-    const { api } = fakeApi([{ ...ACTIVE, id: 'task-global', workspace: undefined }]);
+    const { api } = fakeApi([{ ...TIMING, id: 'task-global', workspace: undefined }]);
     const { store, element } = page(api);
     await store.refresh();
     const mounted = mount(element);
@@ -47,7 +48,7 @@ describe('自动化任务列表页', () => {
   });
 
   it('绑定会话的任务在行内显示标记', async () => {
-    const { api } = fakeApi([{ ...ACTIVE, sessionId: 'sess-1' }]);
+    const { api } = fakeApi([{ ...TIMING, sessionId: 'sess-1' }]);
     const { store, element } = page(api);
     await store.refresh();
     const mounted = mount(element);
@@ -96,12 +97,12 @@ describe('自动化任务列表页', () => {
   });
 
   it('列表显示状态、下次触发与宿主页实验开关', async () => {
-    const { api } = fakeApi([ACTIVE, PAUSED]);
+    const { api } = fakeApi([TIMING, PAUSED_TIMING]);
     const { store, element } = page(api);
     await store.refresh();
     const mounted = mount(element);
     const text = mounted.text();
-    expect(text).toContain('Open check');
+    expect(text).toContain('Daily sync');
     expect(text).toContain('Active');
     expect(text).toContain('09:20');
     expect(text).toContain('Allow host delivery');
@@ -113,14 +114,14 @@ describe('自动化任务列表页', () => {
   });
 
   it('切换到全部后显示暂停任务', async () => {
-    const { api } = fakeApi([ACTIVE, PAUSED]);
+    const { api } = fakeApi([TIMING, PAUSED_TIMING]);
     const { store, element } = page(api);
     await store.refresh();
     const mounted = mount(element);
     const all = mounted.queryAll('.dsh-invest-schedule-filter').find((one) => one.textContent?.startsWith('All'));
     await flush(() => { all?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
-    expect(mounted.text()).toContain('Close review');
+    expect(mounted.text()).toContain('Weekly sync');
     mounted.unmount();
     store.dispose();
   });
@@ -142,14 +143,14 @@ describe('自动化任务列表页', () => {
   });
 
   it('点任务行打开详情页', async () => {
-    const { api } = fakeApi([ACTIVE]);
+    const { api } = fakeApi([TIMING]);
     const { store, element, opened } = page(api);
     await store.refresh();
     const mounted = mount(element);
-    const row = mounted.query('[data-testid="schedule-row-task-1"]') as HTMLElement | null;
+    const row = mounted.query('[data-testid="schedule-row-task-timing"]') as HTMLElement | null;
     await flush(() => { row?.click(); });
     await settle();
-    expect(opened).toEqual(['task:task-1']);
+    expect(opened).toEqual(['task:task-timing']);
     mounted.unmount();
     store.dispose();
   });
@@ -159,18 +160,18 @@ describe('自动化任务列表页', () => {
     const { store, element, news } = page(api);
     await store.refresh();
     const mounted = mount(element);
-    expect(mounted.text()).toContain('Create an event subscription');
+    expect(mounted.text()).toContain('Built-in tasks are declared by plugins');
     const create = mounted.query('[data-testid="schedule-new"]') as HTMLElement | null;
     await flush(() => { create?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
-    expect(news).toHaveLength(1);
+    expect(news).toEqual(['test.timing']);
     mounted.unmount();
     store.dispose();
   });
 
   it('列表按下次触发排,只有最近的一行用强调色标记', async () => {
-    const later: ScheduleTaskView = { ...ACTIVE, id: 'task-3', title: 'Weekly sync', nextAt: new Date(2026, 11, 5, 10, 0).toISOString() };
-    const { api } = fakeApi([later, PAUSED, ACTIVE]);
+    const later: ScheduleTaskView = { ...TIMING, id: 'task-3', title: 'Later sync', nextAt: new Date(2026, 11, 5, 10, 0).toISOString() };
+    const { api } = fakeApi([later, PAUSED_TIMING, TIMING]);
     const { store, element } = page(api);
     await store.refresh();
     const mounted = mount(element);
@@ -179,13 +180,70 @@ describe('自动化任务列表页', () => {
     await settle();
     const rows = mounted.queryAll('.dsh-invest-schedule-row');
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
-      'schedule-row-task-1',
+      'schedule-row-task-timing',
       'schedule-row-task-3',
-      'schedule-row-task-2',
+      'schedule-row-task-timing-paused',
     ]);
     expect(rows[0]?.getAttribute('data-state')).toBe('next');
     expect(rows[1]?.getAttribute('data-state')).toBe('active');
     expect(rows[2]?.getAttribute('data-state')).toBe('paused');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('事件提醒页只列 event-alert，新建交给事件处理器', async () => {
+    const { api } = fakeApi([TIMING, ACTIVE]);
+    const { store, element, opened, news } = page(api, 'event-alert');
+    await store.refresh();
+    const mounted = mount(element);
+    expect(mounted.query('[data-testid="event-alert-page"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="schedule-row-task-timing"]')).toBeNull();
+    const row = mounted.query('[data-testid="schedule-row-task-1"]') as HTMLElement | null;
+    await flush(() => { row?.click(); });
+    await settle();
+    expect(opened).toEqual(['task:task-1']);
+    const create = mounted.query('[data-testid="event-alert-new"]') as HTMLElement | null;
+    await flush(() => { create?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(news).toEqual(['event-alert']);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('事件提醒页没有内置任务节与宿主页开关', async () => {
+    const { api } = fakeApi([ACTIVE], { declared: [DECLARED] });
+    const { store, element } = page(api, 'event-alert');
+    await store.refresh();
+    const mounted = mount(element);
+    expect(mounted.text()).not.toContain('Built in');
+    expect(mounted.query('[data-testid="schedule-settings"]')).toBeNull();
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('自动化任务页不列事件提醒任务', async () => {
+    const { api } = fakeApi([ACTIVE, TIMING]);
+    const { store, element } = page(api);
+    await store.refresh();
+    const mounted = mount(element);
+    expect(mounted.query('[data-testid="schedule-row-task-1"]')).toBeNull();
+    expect(mounted.query('[data-testid="schedule-row-task-timing"]')).not.toBeNull();
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('事件提醒页按标题或查询搜索', async () => {
+    const { api } = fakeApi([ACTIVE]);
+    const { store, element } = page(api, 'event-alert');
+    await store.refresh();
+    const mounted = mount(element);
+    const search = mounted.query('[data-testid="event-alert-page"] input[type="search"]');
+    await flush(() => { setInput(search, '业绩预增'); });
+    await settle();
+    expect(mounted.query('[data-testid="schedule-row-task-1"]')).not.toBeNull();
+    await flush(() => { setInput(search, '不存在的查询'); });
+    await settle();
+    expect(mounted.query('[data-testid="schedule-row-task-1"]')).toBeNull();
     mounted.unmount();
     store.dispose();
   });
