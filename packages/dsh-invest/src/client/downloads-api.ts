@@ -95,6 +95,15 @@ export interface SeriesWantView {
   readonly target: DownloadTarget['kind'];
 }
 
+/** 一条序列的五段身份；发请求只带它，不带拼接后的 seriesId。 */
+export interface SeriesKeyQuery {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbol: string;
+  readonly kind: DataKind;
+  readonly tf: Timeframe;
+}
+
 /**
  * 一条序列的 wire 视图：每个 `(symbol, kind, tf)` 一行。
  *
@@ -577,7 +586,7 @@ export interface DownloadsApi {
   indexMarketCoverage(venue: string, marketType: string): Promise<MarketCoverageView>;
   listMarkets(): Promise<MarketList>;
   listSymbols(query: SymbolsQuery): Promise<SymbolsPage>;
-  getCoverage(key: SeriesKeyQuery): Promise<CoverageResult>;
+  getCoverage(key: SeriesQuery): Promise<CoverageResult>;
   getStorage(): Promise<StorageResult>;
   getChecks(query?: MissingChecksQuery): Promise<MissingChecksResult>;
   upsertCheck(row: MissingCheckView): Promise<MissingCheckResult>;
