@@ -692,15 +692,14 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       ? { kind: 'workspace' as const, workspaceId: null, sessionId: null }
       : { kind: 'session' as const, workspaceId: null, sessionId };
     const sync = (): void => {
-      const active = invest.getSnapshot(scope).activeInstrumentId;
+      const active = invest.getSnapshot(scope).activeInstrument;
       if (active === null) return;
-      const symbol = String(active).trim();
-      if (symbol === '') return;
+      const symbol = velaSymbolOf(active);
       if (!symbolsRef.current.includes(symbol)) symbolsRef.current = [...symbolsRef.current, symbol];
       const controller = controllerRef.current;
       if (controller === undefined || controller.getState().symbol === symbol) return;
       /* v8 ignore next -- 图表尚未 ready 的防御分支;下一条 ready 会重新同步。 */
-      void controller.setSymbol(symbol).catch(() => {});
+      void controller.setSymbol(symbol, active).catch(() => {});
     };
     const off = invest.subscribe(sync);
     sync();

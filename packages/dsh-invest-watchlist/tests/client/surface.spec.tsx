@@ -1473,7 +1473,7 @@ describe('交互', () => {
     await flush(() => {
       view.query('[data-testid="select-first"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(invest.setActiveInstrument).toHaveBeenCalledWith('cn:0', expect.anything());
+    expect(invest.setActiveInstrument).toHaveBeenCalledWith({ venue: 'cn', ticker: '0' }, expect.anything());
     // 身份是解析后的 ticker + venue(不再是整串 instrumentId)。
     expect(view.query('[data-testid="detail-title"]')?.textContent).toBe('0');
     expect(view.query('[data-testid="detail-identity"]')?.textContent).toBe('CN');

@@ -49,6 +49,7 @@ import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { createFrameBatcher, type FrameScheduler } from '../frame-batch.ts';
 import { clampToFrame, resizeWindow, type FrameSize, type ResizeHandle } from './geometry.ts';
 import { displayedInstrument, type InvestWorkbenchService } from './service.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
 import type { InvestWindow, WindowGeometry } from './types.ts';
 
@@ -139,7 +140,7 @@ export function WindowLayer(props: WindowLayerProps): ReactNode {
     scheduler,
     frame,
     win,
-    activeInstrumentId: snapshot.activeInstrumentId,
+    activeInstrument: snapshot.activeInstrument,
   })));
 }
 
@@ -152,7 +153,7 @@ interface WindowFrameProps {
   readonly scheduler: FrameScheduler;
   readonly frame: FrameSize | null;
   readonly win: InvestWindow;
-  readonly activeInstrumentId: string | null;
+  readonly activeInstrument: ChartInstrument | null;
 }
 
 /**
@@ -164,7 +165,7 @@ interface WindowFrameProps {
  * @returns 窗口节点。
  */
 function WindowFrame(props: WindowFrameProps): ReactNode {
-  const { ctx, invest, scope, t, scheduler, frame, win, activeInstrumentId } = props;
+  const { ctx, invest, scope, t, scheduler, frame, win, activeInstrument } = props;
   const ref = useRef<HTMLDivElement>(null);
 
   /** 提交后的几何;拖动期间它是**起点**,不随指针变。 */
@@ -245,7 +246,7 @@ function WindowFrame(props: WindowFrameProps): ReactNode {
 
   const geometry = committed;
   const descriptor = invest.registrations().windowTypes.find((item) => item.id === win.typeId);
-  const instrument = displayedInstrument(win, activeInstrumentId as never);
+  const instrument = displayedInstrument(win, activeInstrument);
 
   return createElement('div', {
     ref,

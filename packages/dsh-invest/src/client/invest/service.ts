@@ -26,7 +26,8 @@ import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
-import type { SymbolKey } from '../../shared/invest/identity.ts';
+import { instrumentSymbolOf, type SymbolKey } from '../../shared/invest/identity.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
@@ -148,7 +149,7 @@ const DEFAULT_GEOMETRY: WindowGeometry = { x: 48, y: 48, w: 560, h: 380 };
 
 /** 一个作用域的运行时状态。 */
 interface ScopeState {
-  activeInstrumentId: SymbolKey | null;
+  activeInstrument: ChartInstrument | null;
   /** 数组序 = 层叠序(末位最上)。 */
   windows: readonly InvestWindow[];
   snapshot: WorkbenchSnapshot;
@@ -228,14 +229,23 @@ function titleOf(title: string | (() => string)): string {
  * 两种错法都值得记住:**把标的复制进每个窗口**会让"我点哪只票所有图跟着走"失效;
  * **没有 `link` 开关**会让"这一格钉死在 600519"做不到。
  * @param win - 窗口。
- * @param activeInstrumentId - 作用域的活动标的。
+ * @param activeInstrument - 作用域的活动标的。
  * @returns 该窗口此刻显示的标的;两者都没有时为 `null`。
  */
 export function displayedInstrument(
   win: InvestWindow,
-  activeInstrumentId: SymbolKey | null,
+  activeInstrument: ChartInstrument | null,
 ): SymbolKey | null {
-  return win.link ? activeInstrumentId : win.instrumentId ?? activeInstrumentId;
+  const active = activeInstrument === null ? null : instrumentSymbolOf(activeInstrument);
+  return win.link ? active : win.instrumentId ?? active;
+}
+
+/** 两个活动标的是不是同一只(venue + market + ticker)。 */
+function sameInstrument(left: ChartInstrument | null, right: ChartInstrument | null): boolean {
+  if (left === null || right === null) return left === right;
+  return left.venue === right.venue
+    && left.ticker === right.ticker
+    && (left.market ?? '') === (right.market ?? '');
 }
 
 /**
@@ -283,9 +293,9 @@ export function createInvestWorkbenchService(
     const existing = scopes.get(key);
     if (existing !== undefined) return existing;
     const created: ScopeState = {
-      activeInstrumentId: null,
+      activeInstrument: null,
       windows: [],
-      snapshot: { scope, windows: [], activeInstrumentId: null, version: 0 },
+      snapshot: { scope, windows: [], activeInstrument: null, version: 0 },
       nextId: 1,
       nextZ: 1,
     };
@@ -299,7 +309,7 @@ export function createInvestWorkbenchService(
     state.snapshot = {
       scope,
       windows: [...state.windows],
-      activeInstrumentId: state.activeInstrumentId,
+      activeInstrument: state.activeInstrument,
       version: state.snapshot.version + 1,
     };
     notify();
@@ -401,7 +411,7 @@ export function createInvestWorkbenchService(
       z: state.nextZ,
       // 默认联动:盯盘是主场景,"点哪只票所有图跟着走"是用户第一次打开时的预期。
       link: true,
-      instrumentId: seed.instrumentId ?? state.activeInstrumentId,
+      instrumentId: seed.instrumentId ?? (state.activeInstrument === null ? null : instrumentSymbolOf(state.activeInstrument)),
       meta: seed.meta ?? null,
       visible: true,
     };
@@ -491,10 +501,10 @@ export function createInvestWorkbenchService(
       commit(state);
       return true;
     },
-    setActiveInstrument: (instrumentId, scope) => {
+    setActiveInstrument: (instrument, scope) => {
       const state = stateOf(scope);
-      if (state.activeInstrumentId === instrumentId) return;
-      state.activeInstrumentId = instrumentId;
+      if (sameInstrument(state.activeInstrument, instrument)) return;
+      state.activeInstrument = instrument;
       commit(state);
     },
     getSnapshot: (scope) => stateOf(scope).snapshot,

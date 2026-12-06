@@ -264,10 +264,10 @@ describe('自选联动', () => {
   it('工作台活动标的切换时,图表用裸 provider 写法切图', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     setSessionId('s-link');
-    let active: string | null = 'binance:ETHUSDT';
+    let active: { venue: string; ticker: string } | null = { venue: 'binance', ticker: 'ETHUSDT' };
     const listeners: Array<() => void> = [];
     setPageInvest({
-      getSnapshot: () => ({ activeInstrumentId: active }),
+      getSnapshot: () => ({ activeInstrument: active }),
       subscribe: (fn: () => void) => {
         listeners.push(fn);
         return () => {
@@ -278,7 +278,7 @@ describe('自选联动', () => {
     } as never);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    active = 'binance:SOLUSDT';
+    active = { venue: 'binance', ticker: 'SOLUSDT' };
     for (const listener of [...listeners]) listener();
     await settle();
     expect(lastController().getState().symbol).toBe('binance:SOLUSDT');
@@ -289,7 +289,7 @@ describe('自选联动', () => {
     for (const listener of [...listeners]) listener();
     await settle();
     fake.failSetSymbol = true;
-    active = 'binance:XRPUSDT';
+    active = { venue: 'binance', ticker: 'XRPUSDT' };
     for (const listener of [...listeners]) listener();
     await settle();
     expect(lastController().getState().symbol).toBe('binance:SOLUSDT');
@@ -302,10 +302,10 @@ describe('自选联动', () => {
   it('没有会话时用工作区 scope,空 ticker 不切图', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     setSessionId(undefined);
-    let active: string | null = 'binance:ETHUSDT';
+    let active: { venue: string; ticker: string } | null = { venue: 'binance', ticker: 'ETHUSDT' };
     const listeners: Array<() => void> = [];
     setPageInvest({
-      getSnapshot: () => ({ activeInstrumentId: active }),
+      getSnapshot: () => ({ activeInstrument: active }),
       subscribe: (fn: () => void) => {
         listeners.push(fn);
         return () => { listeners.splice(listeners.indexOf(fn), 1); };
@@ -313,7 +313,7 @@ describe('自选联动', () => {
     } as never);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    active = '';
+    active = null;
     for (const listener of [...listeners]) listener();
     await settle();
     expect(lastController().getState().symbol).toBe('binance:BTC/USDT');

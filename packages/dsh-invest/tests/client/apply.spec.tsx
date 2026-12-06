@@ -1043,13 +1043,13 @@ describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
     apply(ctx);
     const invest = provided.get('invest') as {
       subscribe(listener: () => void): () => void;
-      setActiveInstrument(id: null, scope: { kind: 'global'; sessionId: null }): void;
+      setActiveInstrument(instrument: { venue: string; ticker: string } | null, scope: { kind: 'global'; sessionId: null }): void;
     };
     let healthyCalls = 0;
     invest.subscribe(() => { throw new Error('子插件读错字段'); });
     invest.subscribe(() => { healthyCalls += 1; });
     // 必须传一个**变化**的值:设成同一个值是无操作,也就不会通知(见 service.ts)。
-    invest.setActiveInstrument('inst-1' as never, { kind: 'global', sessionId: null });
+    invest.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, { kind: 'global', sessionId: null });
     expect(healthyCalls).toBe(1);
   });
 

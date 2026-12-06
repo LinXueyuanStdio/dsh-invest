@@ -128,7 +128,7 @@ export function makeHost(options: {
     focusWindow: vi.fn(() => true),
     updateWindow: vi.fn(() => true),
     setActiveInstrument: vi.fn(),
-    getSnapshot: () => ({ scope: null, windows: [], activeInstrumentId: null, version: 0 }),
+    getSnapshot: () => ({ scope: null, windows: [], activeInstrument: null, version: 0 }),
     subscribe: () => () => undefined,
     watchlist: {
       features: ['watchlist:columns'],

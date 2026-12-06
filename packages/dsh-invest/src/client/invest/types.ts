@@ -14,6 +14,7 @@ import type { ReactNode } from 'react';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
 import type { SymbolKey } from '../../shared/invest/identity.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
 import type { AsOf, Resolution } from '../../shared/market/time.ts';
 import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
 import type { InvestDataApi } from '../data-api.ts';
@@ -151,8 +152,8 @@ export interface WorkbenchSnapshot {
   readonly scope: InvestScope;
   /** 窗口,按层序(数组序 = 层叠序,末位最上)。 */
   readonly windows: readonly InvestWindow[];
-  /** 当前活动标的。 */
-  readonly activeInstrumentId: SymbolKey | null;
+  /** 当前活动标的(结构);窗口联动按它对齐。 */
+  readonly activeInstrument: ChartInstrument | null;
   /** 每次变更自增。供 memo 比较器与"内容换了没有"的判断用。 */
   readonly version: number;
 }
@@ -180,7 +181,7 @@ export interface WidgetComponentProps {
   /** 所在作用域。 */
   readonly scope: InvestScope;
   /** 当前活动标的(联动位:widget 自己决定要不要跟随)。 */
-  readonly activeInstrumentId: SymbolKey | null;
+  readonly activeInstrument: ChartInstrument | null;
   /** 是否可见。 */
   readonly visible: boolean;
 }
@@ -189,8 +190,8 @@ export interface WidgetComponentProps {
 export interface DataViewState {
   /** 本视图绑定的标的(`null` 时用活动标的)。 */
   readonly instrumentId: SymbolKey | null;
-  /** 当前活动标的。 */
-  readonly activeInstrumentId: SymbolKey | null;
+  /** 当前活动标的(结构);窗口联动按它对齐。 */
+  readonly activeInstrument: ChartInstrument | null;
   /** 频率。 */
   readonly resolution: Resolution;
 }
@@ -410,7 +411,7 @@ export interface InvestWorkbenchServiceLike {
   /** 改一个窗口的若干字段,返回是否找到。 */
   updateWindow(windowId: string, patch: WindowPatch, scope: InvestScope): boolean;
   /** 设置作用域的活动标的。 */
-  setActiveInstrument(instrumentId: SymbolKey | null, scope: InvestScope): void;
+  setActiveInstrument(instrument: ChartInstrument | null, scope: InvestScope): void;
   /** 取快照。**同一作用域在两次变更之间返回同一个对象**(喂 `useSyncExternalStore`)。 */
   getSnapshot(scope: InvestScope): WorkbenchSnapshot;
   /** 订阅任何作用域的变化。 */

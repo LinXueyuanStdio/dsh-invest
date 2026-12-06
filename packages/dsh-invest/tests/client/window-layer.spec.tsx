@@ -379,9 +379,9 @@ describe('窗口层', () => {
   it('活动标的会跟随到窗口的 data 属性上(联动位的可见证据)', () => {
     const { invest, view, open } = show();
     expect(view.queryAll('[data-dsh-invest-window]')).toHaveLength(0);
-    act(() => { invest.setActiveInstrument(instrumentId('inst-1'), globalScope()); });
+    act(() => { invest.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, globalScope()); });
     open('test:chart');
     expect(view.query('[data-dsh-invest-window]')?.getAttribute('data-dsh-invest-window-instrument'))
-      .toBe('inst-1');
+      .toBe('test:inst-1');
   });
 });
