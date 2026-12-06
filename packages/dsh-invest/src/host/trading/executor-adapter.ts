@@ -7,7 +7,6 @@ import {
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { instrumentLabelOf, ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
 import type { OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
-import { marketOfKey, parseInstrumentRef } from '../../shared/invest/identity.ts';
 import type { TradingExecutor } from './executors.ts';
 
 /**
@@ -52,32 +51,23 @@ const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\
  * @param marketType - 执行器的规范市场键；动作只给裸 ticker 时用它补市场轴。
  * @returns 结构化的标的；空串时 undefined。
  */
-export function orderInstrumentOf(raw: string, venue: string, marketType?: string): OrderInstrumentRef | undefined {
-  const text = raw.trim();
-  if (text === '') return undefined;
-  const local = venue.trim().toLowerCase();
-  const fallbackMarket = marketType?.trim() ?? '';
-  const parsed = parseInstrumentRef(text);
-  if (parsed === undefined) {
-    return local === ''
-      ? undefined
-      : { venue: local, ...(fallbackMarket === '' ? {} : { market: fallbackMarket }), ticker: text };
-  }
-  /*
-   * `linear-usdt:BTCUSDT` 的首段是**市场键**，不是 venue —— 行情面把市场写在 ticker
-   * 最前面，交易面这里要把它还原成 market 轴。
-   */
-  if (marketOfKey(parsed.venue) !== undefined) {
-    return local === ''
-      ? undefined
-      : { venue: local, market: parsed.venue, ticker: parsed.ticker };
-  }
-  const market = parsed.market ?? (fallbackMarket === '' ? undefined : fallbackMarket);
-  return {
-    venue: parsed.venue,
-    ticker: parsed.ticker,
-    ...(market === undefined ? {} : { market }),
-  };
+/**
+ * 下单参数里的结构化标的。
+ *
+ * `instrument` 只接受 `{ venue, ticker, market? }`：身份由调用方一路带下来，
+ * 不从字符串里拆。`market` 缺省时补这个执行器自己的市场。
+ */
+export function orderInstrumentRefOf(value: unknown, marketType?: string): OrderInstrumentRef | undefined {
+  const row = typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+  if (row === undefined) return undefined;
+  const venue = typeof row['venue'] === 'string' ? row['venue'].trim().toLowerCase() : '';
+  const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
+  const market = typeof row['market'] === 'string' ? row['market'].trim() : '';
+  if (venue === '' || ticker === '') return undefined;
+  const resolved = market !== '' ? market : (marketType?.trim() ?? '');
+  return { venue, ticker, ...(resolved === '' ? {} : { market: resolved }) };
 }
 
 const CONTROL = /[\u0000-\u001f\u007f]+/g;
@@ -281,7 +271,40 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     ...(input.trading.feeSchedule === undefined ? {} : { feeSchedule: input.trading.feeSchedule }),
   };
   const actions: readonly ActionDescriptor[] = Object.freeze([
-    { name: 'order.place', owner: 'executor', inputSchema: {}, riskClass: 'write', capabilities },
+    {
+      name: 'order.place', owner: 'executor', riskClass: 'write', capabilities,
+      inputSchema: {
+        type: 'object',
+        required: ['instrument', 'side', 'type', 'qty'],
+        properties: {
+          instrument: {
+            type: 'object',
+            description: '结构化标的；`market` 缺省时按这个执行器的市场补。',
+            required: ['venue', 'ticker'],
+            properties: {
+              venue: { type: 'string', description: '行情 venue id，例如 `binance`。' },
+              ticker: { type: 'string', description: '交易面 ticker，例如 `NVDAUSDT`。' },
+              market: { type: 'string', description: '规范市场键，例如 `linear-usdt`。' },
+            },
+          },
+          side: { type: 'string', enum: ['buy', 'sell'] },
+          type: {
+            type: 'string',
+            enum: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+          },
+          qty: { type: ['string', 'number'] },
+          price: { type: ['string', 'number'], description: '限价；条件单的触发价另用 stopPrice。' },
+          referencePrice: { type: ['string', 'number'], description: '市价单的参考价。' },
+          stopPrice: { type: ['string', 'number'] },
+          reduceOnly: { type: 'boolean' },
+          timeInForce: { type: 'string', enum: ['GTC', 'IOC', 'FOK'] },
+          postOnly: { type: 'boolean' },
+          leverage: { type: 'number' },
+          clientOrderId: { type: 'string' },
+          basis: { type: 'string' },
+        },
+      },
+    },
     ...(typeof input.trading.cancel === 'function'
       ? [{ name: 'order.cancel', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const }]
       : []),
@@ -508,13 +531,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   async function place(call: ActionCall): Promise<ExecutorReceipt> {
     const args = record(call.args);
     if (args === undefined) return badArgs('args must be an object', call.actionId);
-    const instrument = args['instrument'];
+    const instrument = orderInstrumentRefOf(args['instrument'], input.marketType);
     const side = args['side'];
     const type = typeof args['type'] === 'string' && (ORDER_ENTRY_TYPES as readonly string[]).includes(args['type'])
       ? args['type'] as (typeof ORDER_ENTRY_TYPES)[number]
       : undefined;
     const qty = positive(args['qty']);
-    if (typeof instrument !== 'string' || instrument === '') return badArgs('instrument is required', call.actionId);
+    if (instrument === undefined) return badArgs('instrument must be { venue, ticker, market? }', call.actionId);
     if (side !== 'buy' && side !== 'sell') return badArgs('side must be buy or sell', call.actionId);
     if (type === undefined) return badArgs('type must be a supported order type', call.actionId);
     if (qty === undefined) return badArgs('qty must be a positive decimal', call.actionId);
@@ -556,8 +579,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ?? payloadText(`${input.executorSessionId}-${call.actionId}`)
       ?? call.actionId;
     const stopKind = type === 'take-profit-limit' || type === 'take-profit-market' ? 'take-profit' as const : 'stop' as const;
-    const instrumentRef = orderInstrumentOf(instrument, input.pluginId, input.marketType);
-    if (instrumentRef === undefined) return badArgs('instrument is required', call.actionId);
+    const instrumentRef = instrument;
     const base = {
       clientOrderId,
       executorSessionId: input.executorSessionId,
@@ -579,14 +601,33 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       : { ...base, type: 'market', referencePrice: positive(args['referencePrice']) ?? price ?? 0 };
     const orderPrice = price ?? (type === 'market' ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
     const orderMeta = {
-      instrument,
+      instrument: instrumentLabelOf(instrumentRef),
       ...(instrumentRef === undefined ? {} : { instrumentRef }),
       side: side as 'buy' | 'sell',
       orderType: type,
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
       ...(leverage === undefined ? {} : { leverage }),
     };
-    // 先写 intent/ack，再碰交易所：日志 append 自己 fsync，失败就不发单。
+    /*
+     * 只算不下：预演走执行器自己的规整规则（步长/最小名义/取整），
+     * 不写日志、不占日额度、不碰交易所。
+     */
+    if (args['dryRun'] === true) {
+      const preview = await input.trading.previewOrder?.(intent, tradingAccount);
+      return {
+        requestId: call.actionId,
+        status: 'accepted',
+        data: {
+          dryRun: true,
+          instrument: instrumentRef,
+          qty,
+          ...(preview === undefined
+            ? { notional: qty * (price ?? positive(args['referencePrice']) ?? 0) }
+            : preview),
+        },
+      };
+    }
+    // 先写 intent/ack，再碰交易所：日志 append 自己 fsync，失败就不发单。    // 先写 intent/ack，再碰交易所：日志 append 自己 fsync，失败就不发单。
     await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     await writeOrder(clientOrderId, 'ack', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     try {
@@ -624,7 +665,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           const fee = nonNegative(row['feeNotional']) ?? 0;
           await writeFill(clientOrderId, {
             qty: filledQty, price: filledNotional / filledQty, fee,
-            instrument,
+            instrument: instrumentLabelOf(instrumentRef),
             instrumentRef,
             ...(orderId === undefined ? {} : { orderId }),
           });
@@ -645,7 +686,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         filledQty: fill?.qty ?? qty,
       });
       if (fill !== undefined) {
-        await writeFill(clientOrderId, { ...fill, instrument, instrumentRef });
+        await writeFill(clientOrderId, { ...fill, instrument: instrumentLabelOf(instrumentRef), instrumentRef });
         await writeSnapshot();
       }
       return { requestId: call.actionId, status: 'filled' };
