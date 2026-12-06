@@ -199,25 +199,25 @@ git commit -m "refactor(lake): 序列键用构造函数，市场键收口"
 - `reindex` 的 `seriesId` 查询参数删除，改收五段结构化参数。
 - `SeriesView.seriesId` 保留为展示/日志的不透明值，客户端不再拿它发请求。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `downloads-api.spec.ts` 断言 `getCoverage` 请求的 query 含五段、不含 `seriesId`；`routes.spec.ts` 断言只给 `seriesId` 时 400，给五段时 200。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/client/downloads-api.spec.ts tests/host/lake/routes.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 host 与 client 同时改；`parseSeriesId` 只保留给旧磁盘行/日志。
 
-- [ ] **Step 4: 跑测试**
+- [x] **Step 4: 跑测试**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/client/downloads-api.spec.ts tests/host/lake/routes.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/dsh-invest/src/host/lake/routes.ts packages/dsh-invest/src/client/downloads-api.ts packages/dsh-invest/tests/host/lake/routes.spec.ts packages/dsh-invest/tests/client/downloads-api.spec.ts
@@ -241,25 +241,25 @@ git commit -m "refactor(lake): 序列 API 收结构化键"
 - 路由：`/detail-chart/:venue/:ticker?market=`，`market` 进 key。
 - client：`load(venue, ticker, market?)` / `save(venue, ticker, market?, state)`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 同一 `venue + ticker`、不同 `market` 的 `save` 后分别 `load` 得到各自 state；只给两段时仍按两段键。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/client/detail-chart-state.spec.ts tests/host/detail-chart-store.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 store 增加 `market?: string` 入参；HTTP 路由读 query；client 三个调用点传 `target.market`。
 
-- [ ] **Step 4: 跑测试**
+- [x] **Step 4: 跑测试**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/client/detail-chart-state.spec.ts tests/host/detail-chart-store.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/dsh-invest/src/index.ts packages/dsh-invest/src/host/detail-chart-store.ts packages/dsh-invest/src/client/detail-chart-state.ts packages/dsh-invest/src/client/components/instrument-detail-chart.tsx packages/dsh-invest/tests/client/detail-chart-state.spec.ts packages/dsh-invest/tests/host/detail-chart-store.spec.ts
@@ -323,25 +323,25 @@ git commit -m "fix(detail): 详情图带市场轴"
 - `index.ts` 的闭包把执行器的 `marketType` 一并传给 provider 的 `instrumentIdOf(venue, ticker, market)`。
 - `intent.instrumentId` 由 `instrumentRef` 计算；`intent.instrument` 缺失仍是 bad-args。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `placeOrder` 的 `instrument` 是 `BTCUSDT`、市场为 `linear-usdt` 时，写入的 `instrumentId` 是 `BTC/USDT:USDT`，不是现货 `BTC/USDT`。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/host/trading/executor-adapter.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 adapter 的 `instrumentIdOf` 接 `{ venue, ticker, market }`；`index.ts` 的闭包从 `opened.trading.marketType` 取市场。
 
-- [ ] **Step 4: 跑测试**
+- [x] **Step 4: 跑测试**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/host/trading/executor-adapter.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/dsh-invest/src/host/trading/executor-adapter.ts packages/dsh-invest/src/index.ts packages/dsh-invest/tests/host/trading/executor-adapter.spec.ts
@@ -351,6 +351,8 @@ git commit -m "fix(trading): 下单 instrumentId 带市场"
 ---
 
 ### Task 8: 客户端 target 去掉冗余 instrumentId
+
+**Status:** 暂缓。这里的 `instrumentId` 只作页面键与展示名，不参与身份判定；删它是 UI 契约变更，留到界面统一收口时做。
 
 **Files:**
 - Modify: `packages/dsh-invest-home/src/client/instrument-link.ts`
@@ -406,25 +408,25 @@ git commit -m "refactor(client): 目标不再自带 instrumentId"
 - `vela-controller` 的 `barKeysFor` / `historyKeysFor` 用 `cellInstruments` / `knownInstruments` 或 `providerOfSymbol`，不再 `symbol.indexOf(':')` + slice。
 - `venue-market` 的 `marketIdentityOfTicker` / `tickerWithoutMarket` / `bareTickerOf` 委托 `splitTickerMarket`（新增一个接受全局词表的公开版本）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `BINANCE:linear-usdt:BTC/USDT:USDT` 的缓存键与结构化身份一致；`bareTickerOf` 不把 `linear-usdt` 当成 ticker。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/client/chart/vela-controller.spec.ts tests/client/chart/venue-market.spec.ts`
 Expected: FAIL。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 把 `splitGlobalMarket` 公开为 `splitTickerMarketGlobal(ticker)`，两处调用；控制器优先读 `cellInstruments`。
 
-- [ ] **Step 4: 跑测试**
+- [x] **Step 4: 跑测试**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/client/chart/vela-controller.spec.ts tests/client/chart/venue-market.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/dsh-invest/src/client/chart/vela-controller.ts packages/dsh-invest/src/client/chart/venue-market.ts packages/dsh-invest/src/shared/invest/identity.ts packages/dsh-invest/tests/client/chart/vela-controller.spec.ts packages/dsh-invest/tests/client/chart/venue-market.spec.ts
@@ -440,26 +442,26 @@ git commit -m "refactor(chart): 复用规范解析，不再手切冒号"
 - Modify: `scripts/identity-shape-baseline.json`
 - Modify: `packages/dsh-invest/tests/build/instrument-identity.spec.ts`
 
-- [ ] **Step 1: 跑扫描**
+- [x] **Step 1: 跑扫描**
 
 Run: `node scripts/identity-parsing.mjs --json`
 Expected: 只剩允许的边界。
 
-- [ ] **Step 2: 重写基线**
+- [x] **Step 2: 重写基线**
 
 Run: `node scripts/identity-parsing.mjs --write`
 
-- [ ] **Step 3: 跑门禁**
+- [x] **Step 3: 跑门禁**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/build/instrument-identity.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 4: 跑相关测试**
+- [x] **Step 4: 跑相关测试**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/client/chart tests/client/instrument tests/host/invest tests/host/trading tests/shared tests/host/lake`
 Expected: PASS（存量红项单独记录）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/identity-parsing-baseline.json scripts/identity-shape-baseline.json packages/dsh-invest/tests/build/instrument-identity.spec.ts
