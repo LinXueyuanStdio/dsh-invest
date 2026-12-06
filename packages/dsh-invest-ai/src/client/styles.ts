@@ -659,22 +659,6 @@ export const AI_CSS = `
   background: var(--ai-ok);
 }
 
-.dsh-invest-ai-models-hint {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 9px 0 0;
-  color: var(--ai-muted);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
-.dsh-invest-ai-models-hint svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--ai-accent);
-}
-
 .dsh-invest-ai-empty {
   margin: 8px 0 0;
   padding: 12px 0;
@@ -722,14 +706,6 @@ export const AI_CSS = `
 
 .dsh-invest-ai-auth {
   padding: 2px 0;
-}
-
-.dsh-invest-ai-auth-lead {
-  max-width: 42ch;
-  margin: 0 0 14px;
-  color: var(--ai-ink-2);
-  font-size: 13px;
-  line-height: 1.65;
 }
 
 .dsh-invest-ai-field {
