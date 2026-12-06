@@ -577,7 +577,7 @@ export interface DownloadsApi {
   indexMarketCoverage(venue: string, marketType: string): Promise<MarketCoverageView>;
   listMarkets(): Promise<MarketList>;
   listSymbols(query: SymbolsQuery): Promise<SymbolsPage>;
-  getCoverage(seriesId: string): Promise<CoverageResult>;
+  getCoverage(key: SeriesKeyQuery): Promise<CoverageResult>;
   getStorage(): Promise<StorageResult>;
   getChecks(query?: MissingChecksQuery): Promise<MissingChecksResult>;
   upsertCheck(row: MissingCheckView): Promise<MissingCheckResult>;
@@ -1112,8 +1112,14 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
       return { ...envelope, symbols, nextCursor, total: body['total'], order: body['order'] };
     },
 
-    async getCoverage(seriesId) {
-      const body = await request(withQuery('/coverage', { seriesId }));
+    async getCoverage(key) {
+      const body = await request(withQuery('/coverage', {
+        venue: key.venue,
+        marketType: key.marketType,
+        symbol: key.symbol,
+        kind: key.kind,
+        tf: key.tf,
+      }));
       const envelope = envelopeOf(body, '覆盖');
       return { ...envelope, series: seriesViewOf(body['series']) };
     },
