@@ -843,3 +843,16 @@ membership。
 5. **B4/B5**：页面键与窗口标的改由详情/核心派生，调用方只给 `venue/ticker/market`。
 6. **B6-B8**：合并到 `instrumentSymbolOf` / `instrumentRefKey`，删副本与 `VENUE_PREFIX`。
 7. **B11**：门禁加「模板拼身份串」判据，B6 的 13 处先进 baseline 再逐条消。
+
+### 第十一轮落地（2026-12-07）
+
+1. **B12**：`packages/dsh-invest-watchlist/src/client/manual.ts` 改用核心
+   `parseInstrument`（venue 段按 `identity.ts` 的规则，带点的 `ccxt.okx` 可以通过），并按
+   `/sources` 的 `venue.markets` 用 `splitTickerMarket` 剥声明过的市场段。自选与核心面板的
+   `ManualParse` 多了可选 `market`，`sources-store` 的投影保留 `markets`。新增用例覆盖
+   带点 venue、市场段与 ccxt 结算段。
+2. **B3**：`QuoteTarget` / `QuoteRow` 只带 `venue/ticker/market`，`QuoteRow` 去掉
+   `instrumentId`，`QuoteBatch.missing` 改成目标数组；host 用 `instrumentRefKey` 对账，
+   `QuoteReadOptions.markets` 删除（没有消费者）。8 个 provider 的报价切面改为回显结构字段。
+3. **B2**：`resolveSeriesOf` 只在串入口拼 `venue:market:ticker`；结构化入口直接走
+   `resolveHistoryRef`，旧目录的回退分支保留一次拼接。
