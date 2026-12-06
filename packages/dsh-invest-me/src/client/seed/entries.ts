@@ -44,6 +44,7 @@ export function seedEntries(
       descriptor: {
         title: () => t('entry.settings.title'),
         icon: icon(Settings),
+        section: 'builtin',
         target: { kind: 'plugin', packageName: bundlePackage },
       },
     },
@@ -53,6 +54,7 @@ export function seedEntries(
       descriptor: {
         title: () => t('entry.about.title'),
         icon: icon(Info),
+        section: 'builtin',
         status: aboutStatus,
         target: { kind: 'page', pageKind: 'me:about' },
       },
@@ -63,6 +65,7 @@ export function seedEntries(
       descriptor: {
         title: () => t('entry.data.title'),
         icon: icon(FolderOpen),
+        section: 'builtin',
         status: () => ({ text: t('entry.data.status') }),
         target: {
           kind: 'page',
@@ -79,6 +82,7 @@ export function seedEntries(
       descriptor: {
         title: () => t('entry.diagnostics.title'),
         icon: icon(Activity),
+        section: 'builtin',
         status: () => ({ text: t('entry.diagnostics.status') }),
         target: {
           kind: 'page',

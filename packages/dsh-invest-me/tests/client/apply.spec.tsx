@@ -215,6 +215,7 @@ describe('浏览器半入口', () => {
       'settings', 'about', 'data', 'diagnostics',
     ]);
     for (const item of items) expect(item.spec['priority']).toBe(1000);
+    for (const item of items) expect(meEntryOf(item.component)?.section).toBe('builtin');
     const settings = items.find((item) => item.spec['id'] === 'settings');
     expect(meEntryOf(settings?.component)?.target).toEqual({ kind: 'plugin', packageName: 'dsh-invest-workbench' });
   });

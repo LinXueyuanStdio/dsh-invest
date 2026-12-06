@@ -73,6 +73,25 @@ describe('条目契约', () => {
     ]).map((entry) => entry.id)).toEqual(['ok']);
   });
 
+  it('插件条目在上、自带条目在下;组内仍按 order', () => {
+    const builtin = meEntry({
+      title: '设置',
+      section: 'builtin',
+      target: { kind: 'plugin', packageName: 'dsh-invest-workbench' },
+    });
+    const tokenPlan = meEntry({ title: 'Token Plan', target: { kind: 'page', pageKind: 'me:token-plan' } });
+    const schedule = meEntry({ title: '自动化任务', target: { kind: 'page', pageKind: 'invest:schedule' } });
+    const priceAlert = meEntry({ title: '价格预警', target: { kind: 'page', pageKind: 'invest:price-alerts' } });
+    const entries = readMeEntries([
+      row('settings', { order: 0 }, builtin),
+      row('token-plan', { order: 15 }, tokenPlan),
+      row('schedule', { order: 25 }, schedule),
+      row('price-alerts', { order: 26 }, priceAlert),
+    ]);
+    expect(entries.map((entry) => entry.id)).toEqual(['token-plan', 'schedule', 'price-alerts', 'settings']);
+    expect(entries.map((entry) => entry.section)).toEqual(['plugin', 'plugin', 'plugin', 'builtin']);
+  });
+
   it('标题回落 options.label;label 可以是 thunk', () => {
     const noTitle = meEntry({ title: '', target: { kind: 'nav', navId: 'assets' } });
     const entries = readMeEntries([row('x', { label: () => '来自 label' }, noTitle)]);

@@ -134,6 +134,15 @@ export function MePage(props: MePageProps): ReactElement {
   const ledger = useSlotEntries(props.slots, ME_ITEMS_SLOT);
   // 语言变化要让标题/状态重新求值:条目的 title/status 是 thunk,不是冻住的字符串。
   const entries = useMemo(() => readMeEntries(ledger), [ledger, face, localeRevision]);
+  // 分区已经由 readMeEntries 排好;这里只把两组切成各自一个列表,空的组不出现。
+  const sections = useMemo(() => {
+    const plugin = entries.filter((entry) => entry.section === 'plugin');
+    const builtin = entries.filter((entry) => entry.section === 'builtin');
+    return [
+      ...(plugin.length === 0 ? [] : [{ key: 'plugin' as const, entries: plugin }]),
+      ...(builtin.length === 0 ? [] : [{ key: 'builtin' as const, entries: builtin }]),
+    ];
+  }, [entries]);
   const nav = useValue(props.navStore);
   const pages = useValue(props.pagesStore);
   const pluginNav = useValue(props.pluginStore);
@@ -238,14 +247,22 @@ export function MePage(props: MePageProps): ReactElement {
       entries.length === 0
         ? createElement('p', { className: 'dsh-invest-me-empty' }, t('me.empty.title'))
         : createElement(
-            'ul',
-            { className: 'dsh-invest-me-list' },
-            ...entries.map((entry) => createElement(EntryRow, {
-              key: entry.id,
-              entry,
-              t,
-              onOpen: open,
-            })),
+            'div',
+            { className: 'dsh-invest-me-groups' },
+            ...sections.map((section) => createElement(
+              'ul',
+              {
+                key: section.key,
+                className: 'dsh-invest-me-list',
+                'data-section': section.key,
+              },
+              ...section.entries.map((entry) => createElement(EntryRow, {
+                key: entry.id,
+                entry,
+                t,
+                onOpen: open,
+              })),
+            )),
           ),
       notice === undefined
         ? null

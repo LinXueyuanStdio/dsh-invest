@@ -6,7 +6,8 @@
 页面只有两件事：
 
 1. **条目列表**：条目由插件注入（`dsh-invest-me.items` 席位），「我的」不认识
-   具体条目。每行是标题、图标、一句话状态与去处，**整行可点**。
+   具体条目。每行是标题、图标、一句话状态与去处，**整行可点**。列表分两组：
+   插件注入的功能条目在上，「我的」自带的系统条目在下，两组之间留空。
 2. **二级页**：去处为「二级页」时，经核心页面栈（`ctx.invest.pages`）压栈，
    返回回到列表；去处为「宿主已有页面」时，切到那个一级页面。
 
@@ -48,6 +49,9 @@ ctx.invest.pages.register({
 ```
 
 `target.kind === 'nav'` 时不压栈，直接 `ctx.invest.nav.show(navId)`；`target.kind === 'plugin'` 时调 `pluginNavigation.openBundle(packageName)`，打开 DSH 插件详情页。
+
+条目不写 `section` 时落在顶部功能组（`section: 'plugin'`）。`section: 'builtin'`
+只给「我的」自带的系统条目用：它们固定排在下方，不会因为其它插件卸载而消失。
 
 首批条目只在对应页面 kind 注册成功后才注册,列表里不会出现指向未注册页面的行。
 

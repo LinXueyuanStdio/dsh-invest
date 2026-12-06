@@ -21,6 +21,14 @@ export const ME_ENTRY_TAG = 'dshInvestMeEntry';
 /** 标题/说明可以是字符串,也可以是跟随语言的 thunk。 */
 export type MeText = string | (() => string);
 
+/**
+ * 条目分区。
+ *
+ * `plugin` 是插件注入的功能条目,排在上方;`builtin` 是「我的」自带的系统条目,
+ * 排在下方 —— 它们不随其它插件卸载消失,列表里也不与功能条目混排。
+ */
+export type MeEntrySection = 'plugin' | 'builtin';
+
 /** 状态的语气。只影响颜色,不影响排序或可点性。 */
 export type MeStatusTone = 'default' | 'accent' | 'warn' | 'alert';
 
@@ -101,6 +109,8 @@ export interface MeEntryDescriptor {
   readonly target: MeEntryTarget;
   /** 排序的兜底;注册 options 里的 `order` 优先。 */
   readonly order?: number;
+  /** 分区;缺省 `plugin`(顶部)。`builtin` 只给「我的」自带的系统条目。 */
+  readonly section?: MeEntrySection;
 }
 
 /** 注册进席位的组件形状:它不画东西,只携带描述符。 */
@@ -202,6 +212,7 @@ interface EntryCandidate {
   readonly id: string;
   readonly priority: number;
   readonly order: number;
+  readonly section: MeEntrySection;
   readonly options: Record<string, unknown>;
   readonly descriptor: MeEntryDescriptor;
 }
@@ -211,6 +222,8 @@ export interface MeEntryView {
   readonly id: string;
   /** 排序值(升序;平手保持注册顺序)。 */
   readonly order: number;
+  /** 分区:顶部是插件功能,底部是「我的」自带。 */
+  readonly section: MeEntrySection;
   readonly priority: number;
   readonly descriptor: MeEntryDescriptor;
   /** 注册时的原始 options(诊断/动作用)。 */
@@ -219,10 +232,14 @@ export interface MeEntryView {
   readonly title: string;
 }
 
+/** 分区在列表里的先后。 */
+const SECTION_RANK: Record<MeEntrySection, number> = { plugin: 0, builtin: 1 };
+
 /**
  * 把账本投影成条目。
  *
- * 同 id 取 `priority` 最小的一条(平手取先注册的),再按 `order` 稳定排序。
+ * 同 id 取 `priority` 最小的一条(平手取先注册的);再按分区(`plugin` 在前、
+ * `builtin` 在后)与 `order` 稳定排序。
  * 缺描述符/缺 id/去处读不出来的条目在入口丢掉,否则一条坏条目会挡住整页。
  * @param entries - `slots.entries(ME_ITEMS_SLOT)` 的原始值。
  * @returns 条目列表。
@@ -240,6 +257,7 @@ export function readMeEntries(entries: readonly unknown[]): readonly MeEntryView
       id,
       priority: numberOf(options['priority'], 0),
       order: numberOf(options['order'], numberOf(descriptor.order, 0)),
+      section: descriptor.section === 'builtin' ? 'builtin' : 'plugin',
       options,
       descriptor,
     });
@@ -259,14 +277,15 @@ export function readMeEntries(entries: readonly unknown[]): readonly MeEntryView
     views.push({
       id: candidate.id,
       order: candidate.order,
+      section: candidate.section,
       priority: candidate.priority,
       descriptor: candidate.descriptor,
       options: candidate.options,
       title,
     });
   }
-  // JS 的 sort 稳定:order 相同的两项保留账本里的先后。
-  return views.sort((a, b) => a.order - b.order);
+  // JS 的 sort 稳定:分区与 order 都相同的两项保留账本里的先后。
+  return views.sort((a, b) => SECTION_RANK[a.section] - SECTION_RANK[b.section] || a.order - b.order);
 }
 
 /**

@@ -435,6 +435,7 @@
   }
   .me-view[data-hidden="true"] { opacity: 0; transform: translateX(-8px); pointer-events: none; }
   .me-view-inner { width: 100%; max-width: 640px; margin: 0 auto; }
+  .me-groups { display: flex; flex-direction: column; gap: 22px; }
   .me-head { display: flex; align-items: baseline; padding: 4px 4px 16px; }
   .me-head h3 { margin: 0; color: var(--text); font: 600 26px/1.15 var(--sans); letter-spacing: -0.015em; }
   .me-list {
@@ -864,7 +865,8 @@
     <section id="prototype">
       <h2><span class="no">02</span>可点的设计稿</h2>
       <p class="lede-sm">
-        下面是一个真实可点的 mock:设置跳到插件详情页,其余三条压入核心页面栈的整页层。
+        下面是一个真实可点的 mock:插件注入的三条(Token Plan、自动化任务、价格预警)在上,自带的四条在下,
+        两组之间留空;设置跳到插件详情页,自带其余三条压入核心页面栈的整页层。
         这里的整页层模拟核心的 <code>PageStackView</code>;dsh-invest-me 只调
         <code>ctx.invest.pages.open</code>,没有自己的栈。切换 390px 与「粗指针」可以看单列与 16px 字号。
       </p>
@@ -895,7 +897,7 @@
                 <div class="me-head">
                   <h3>我的</h3>
                 </div>
-                <ul class="me-list" id="me-list"></ul>
+                <div class="me-groups" id="me-list"></div>
               </div>
             </div>
           </div>
@@ -950,6 +952,8 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
   <span class="k">readonly</span> target: MeEntryTarget;
   <span class="c">/** options.order 缺席时的排序兜底。 */</span>
   <span class="k">readonly</span> order?: number;
+  <span class="c">/** 分区:plugin(缺省,顶部)/ builtin(底部,只给本包自带)。 */</span>
+  <span class="k">readonly</span> section?: MeEntrySection;
 }</code></pre>
 
       <div class="callout">
@@ -964,6 +968,8 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
         <li><strong>同 id、priority 最小者生效。</strong> 平手取先注册的;这与首页的 slot 读取完全一致。</li>
         <li><strong>同 id、不同 priority 可以共存。</strong> 宿主只拒绝同一 priority 的重复注册,所以「用更低 priority 遮蔽」是合法的接管方式。</li>
         <li><strong>order 只决定显示顺序。</strong> options.order 优先,描述符的 order 是兜底;平手保持账本顺序。</li>
+        <li><strong>分区先于 order。</strong> 插件注入的条目(缺省 <code>section: 'plugin'</code>)先排,「我的」自带的
+          <code>section: 'builtin'</code> 条目排在下方;两组各按 order 升序,组间留空。</li>
         <li><strong>首批条目用 priority 1000 兜底。</strong> 所属插件用同一个 id、priority 0 注册即可整条接管,不需要「我的」配合。</li>
       </ul>
 
@@ -1171,7 +1177,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
       <ul class="checklist">
         <li>导航组出现「我的」,排在策略之后;点击进入列表,<code>aria-current</code> 正确。</li>
         <li>下游插件注册一个新条目后,无需改「我的」即出现;同 id 更低 priority 能接管。</li>
-        <li>条目按 order 升序;order 平手保持注册顺序;priority 平手先注册者生效。</li>
+        <li>条目按分区排版:插件条目在上、自带条目在下,两组之间留空;组内按 order 升序,order 平手保持注册顺序;priority 平手先注册者生效。</li>
         <li>页内行是整行按钮;键盘 Tab 一次到行,Enter/Space 打开;焦点可见。</li>
         <li>page 去处压核心页面栈,返回/Esc/浏览器返回都回列表;nav 去处切到宿主页面;plugin 去处打开插件详情页。</li>
         <li>page/nav/plugin 服务缺席时对应条目不出现;已出现的条目点击不抛错、不空白。</li>
@@ -1240,6 +1246,9 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
    ============================================================ */
 (function prototype() {
   const icons = {
+    'token-plan': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12h9M17 12v3M20.5 12v2"/></svg>',
+    schedule: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16M12 13v3.5l2 1.2"/></svg>',
+    'price-alerts': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.2 3h-4.4l-.3 2.7a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.3 2.7h4.4l.3-2.7a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>',
     about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.4"/></svg>',
     data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 7.5h6l2 2h9v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></svg>',
@@ -1247,10 +1256,13 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
   };
 
   const entries = [
-    { id: 'settings', title: '设置', status: '', target: 'plugin' },
-    { id: 'about', title: '更新与关于', status: '有新版本 v0.2.1', tone: 'alert', target: 'page' },
-    { id: 'data', title: '数据目录', status: '工作区与缓存位置', target: 'page' },
-    { id: 'diagnostics', title: '诊断与日志', status: '客户端日志与运行诊断', target: 'page' },
+    { id: 'token-plan', title: 'Token Plan', status: '登录后可用模型', target: 'page', section: 'plugin', external: true },
+    { id: 'schedule', title: '自动化任务', status: '3 个任务 · 下次 09:30', target: 'page', section: 'plugin', external: true },
+    { id: 'price-alerts', title: '价格预警', status: '2 条预警', target: 'page', section: 'plugin', external: true },
+    { id: 'settings', title: '设置', status: '', target: 'plugin', section: 'builtin' },
+    { id: 'about', title: '更新与关于', status: '有新版本 v0.2.1', tone: 'alert', target: 'page', section: 'builtin' },
+    { id: 'data', title: '数据目录', status: '工作区与缓存位置', target: 'page', section: 'builtin' },
+    { id: 'diagnostics', title: '诊断与日志', status: '客户端日志与运行诊断', target: 'page', section: 'builtin' },
   ];
 
   const list = document.getElementById('me-list');
@@ -1274,19 +1286,26 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 
   function renderList() {
     if (!list) return;
-    list.innerHTML = entries.map((entry) => `
-      <li>
-        <button type="button" class="me-row" data-id="${entry.id}">
-          <span class="mi" aria-hidden="true">${icons[entry.id] ?? ''}</span>
-          <span class="mt">${entry.title}</span>
-          <span class="ms"${entry.tone ? ` data-tone="${entry.tone}"` : ''}>${entry.tone === 'alert' ? '<span class="ms-dot" aria-hidden="true"></span>' : ''}<span class="ms-text">${entry.status}</span></span>
-          <span class="mch" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </span>
-        </button>
-      </li>`).join('');
+    const rowHtml = (entry) => `
+        <li>
+          <button type="button" class="me-row" data-id="${entry.id}">
+            <span class="mi" aria-hidden="true">${icons[entry.id] ?? ''}</span>
+            <span class="mt">${entry.title}</span>
+            <span class="ms"${entry.tone ? ` data-tone="${entry.tone}"` : ''}>${entry.tone === 'alert' ? '<span class="ms-dot" aria-hidden="true"></span>' : ''}<span class="ms-text">${entry.status}</span></span>
+            <span class="mch" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+        </li>`;
+    const groups = [
+      entries.filter((entry) => entry.section !== 'builtin'),
+      entries.filter((entry) => entry.section === 'builtin'),
+    ].filter((group) => group.length > 0);
+    list.innerHTML = groups
+      .map((group) => `<ul class="me-list">${group.map(rowHtml).join('')}</ul>`)
+      .join('');
   }
 
   function aboutStatus() {
@@ -1377,6 +1396,10 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
     if (!entry) return;
     if (entry.target === 'plugin') {
       showToast('打开插件详情页');
+      return;
+    }
+    if (entry.external) {
+      showToast(`${entry.title} 的二级页由所属插件提供`);
       return;
     }
     openPage(id);
