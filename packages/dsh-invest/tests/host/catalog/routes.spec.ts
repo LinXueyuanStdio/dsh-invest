@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handleCatalogRoute, type CatalogResponseLike } from '../../../src/host/catalog/routes.ts';
 import type { CatalogService } from '../../../src/host/catalog/service.ts';
-import type { CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
+import type { CatalogSearchQuery, CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
 
 function slotDecl(patch: Partial<CatalogSlotDecl> = {}): CatalogSlotDecl {
   return {
@@ -35,15 +35,20 @@ function response(): CatalogResponseLike & { status: number; body: unknown } {
   return out;
 }
 
+const searchCalls: CatalogSearchQuery[] = [];
+
 function service(): CatalogService {
   return {
     available: () => true,
     start: () => {},
     close: () => {},
-    search: (query) => ({
-      q: query.q, rows: [{ venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf' }],
-      total: 1, limit: 500, revision: 7, staleSlots: [],
-    }),
+    search: (query) => {
+      searchCalls.push(query);
+      return {
+        q: query.q, rows: [{ venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf' }],
+        total: 1, limit: 500, revision: 7, staleSlots: [],
+      };
+    },
     get: (key) => key.ticker === '510050'
       ? { row: { venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf' }, asOf: 1, stale: false, generation: 1 }
       : undefined,
@@ -86,6 +91,13 @@ describe('catalog routes', () => {
     expect(status).toBe(200);
     expect(body.revision).toBe(7);
     expect(body.rows[0].ticker).toBe('510050');
+  });
+
+  it('search 把 market 交给服务；坏 market 400', async () => {
+    searchCalls.length = 0;
+    expect((await call('/catalog/search?venues=binance&market=linear-usdt')).status).toBe(200);
+    expect(searchCalls.at(-1)?.market).toBe('linear-usdt');
+    expect((await call('/catalog/search?venues=binance&market=BAD!')).status).toBe(400);
   });
 
   it('event 命中同组 outcome；未知标的 404；坏参数 400', async () => {

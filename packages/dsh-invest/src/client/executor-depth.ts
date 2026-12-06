@@ -10,6 +10,7 @@ import { marketOfKey } from '../shared/invest/identity.ts';
 import type { BookQuery, PushQuery } from './stream-types.ts';
 import type { MarketStream } from './chart/market-stream.ts';
 import { marketIdentityOfTicker } from './chart/venue-market.ts';
+import { withSessionHeader } from './session.ts';
 
 /** 盘口首帧的等待上限：页面 socket 握手 + 宿主建上游都要时间。 */
 const BOOK_FIRST_TIMEOUT_MS = 10_000;
@@ -97,29 +98,117 @@ export interface MarketFactsFeed {
   readonly subscribeFundingRate: (venue: string, instrument: string, market: string, onRate: (rate: MarketFactFundingRate) => void) => () => void;
 }
 
+/** 推送报价连不上时改读 REST 快照；返回 undefined 表示这次没读到。 */
+export type QuoteFallback = (query: {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market: string;
+}) => Promise<MarketFactTicker | undefined>;
+
+export interface MarketFactsOptions {
+  /** 报价兜底；缺省打宿主的 `/router/quote`。 */
+  readonly quote?: QuoteFallback;
+  /** 首帧宽限：这段时间内推送没来就开始兜底轮询。 */
+  readonly firstFrameTimeoutMs?: number;
+  /** 兜底轮询间隔。 */
+  readonly pollMs?: number;
+}
+
+const QUOTE_FIRST_TIMEOUT_MS = 3_000;
+const QUOTE_POLL_MS = 5_000;
+
+/**
+ * 默认的报价兜底：宿主的 REST 报价（`/router/quote` 走 venue 的快照切面）。
+ *
+ * 推送流（尤其境外交易所的 WS）在某些网络里连不上，票据的价格就会永远空着；
+ * REST 通常仍可达，至少让价格显示出来。
+ */
+async function readRouterQuote(query: { readonly venue: string; readonly ticker: string; readonly market: string }): Promise<MarketFactTicker | undefined> {
+  try {
+    const params = new URLSearchParams({ venue: query.venue, ticker: query.ticker });
+    if (query.market.trim() !== '') params.set('market', query.market.trim());
+    const response = await fetch(`/dsh-invest/router/quote?${params.toString()}`, { headers: withSessionHeader({ accept: 'application/json' }) });
+    if (!response.ok) return undefined;
+    const payload = await response.json() as { data?: { ticker?: { price?: unknown; changePct?: unknown } } };
+    const row = payload?.data?.ticker;
+    const last = typeof row?.price === 'number' && Number.isFinite(row.price) ? row.price : undefined;
+    const changePct = typeof row?.changePct === 'number' && Number.isFinite(row.changePct) ? row.changePct : undefined;
+    if (last === undefined && changePct === undefined) return undefined;
+    return {
+      ...(last === undefined ? {} : { last }),
+      ...(changePct === undefined ? {} : { changePct }),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * 票据需要的最新价 / 标记价 / 资金费率。
  *
- * 三条都走页面唯一的 mux 连接；空实现（没有 mux）让回调永远不来，票据画 `—`，
- * 不轮询，也不自己开 socket。
+ * 推送走页面唯一的 mux 连接。最新价多一条 REST 兜底：宽限期内没帧、或订阅被
+ * 判失败时改读 `/router/quote`，推送恢复后立刻停掉 —— 网络连不上境外交易所的
+ * 推送时，价格不该永远停在 `—`。
  * @param stream - 页面行情面。
+ * @param options - 兜底报价与节奏；测试可注入。
  * @returns 三个订阅函数。
  */
 export function createMarketFactsFeed(
   stream: Pick<MarketStream, 'subscribeTicker' | 'subscribeMarkPrice' | 'subscribeFundingRate'>,
+  options: MarketFactsOptions = {},
 ): MarketFactsFeed {
+  const quote = options.quote ?? readRouterQuote;
+  const firstFrameTimeoutMs = options.firstFrameTimeoutMs ?? QUOTE_FIRST_TIMEOUT_MS;
+  const pollMs = options.pollMs ?? QUOTE_POLL_MS;
   return {
-    subscribeTicker: (venue, instrument, market, onTick) =>
-      stream.subscribeTicker(
+    subscribeTicker: (venue, instrument, market, onTick) => {
+      let stopped = false;
+      let live = false;
+      let timer: ReturnType<typeof setInterval> | undefined;
+      let grace: ReturnType<typeof setTimeout> | undefined;
+      const stopPolling = (): void => {
+        if (grace !== undefined) {
+          clearTimeout(grace);
+          grace = undefined;
+        }
+        if (timer === undefined) return;
+        clearInterval(timer);
+        timer = undefined;
+      };
+      const poll = async (): Promise<void> => {
+        const tick = await quote({ venue, ticker: instrument, market });
+        if (!stopped && tick !== undefined) onTick(tick);
+      };
+      const startPolling = (): void => {
+        if (stopped || live || timer !== undefined) return;
+        if (grace !== undefined) {
+          clearTimeout(grace);
+          grace = undefined;
+        }
+        void poll();
+        timer = setInterval(() => { void poll(); }, pollMs);
+      };
+      grace = setTimeout(startPolling, firstFrameTimeoutMs);
+      const off = stream.subscribeTicker(
         pushQueryOf(venue, instrument, market),
-        (tick) => onTick({
-          ...(tick.last === undefined ? {} : { last: tick.last }),
-          ...(tick.bid === undefined ? {} : { bid: tick.bid }),
-          ...(tick.ask === undefined ? {} : { ask: tick.ask }),
-          ...(tick.changePct === undefined ? {} : { changePct: tick.changePct }),
-        }),
-        () => { /* 保留上一帧；Hub 会在同一 topic 上重连 */ },
-      ),
+        (tick) => {
+          live = true;
+          stopPolling();
+          onTick({
+            ...(tick.last === undefined ? {} : { last: tick.last }),
+            ...(tick.bid === undefined ? {} : { bid: tick.bid }),
+            ...(tick.ask === undefined ? {} : { ask: tick.ask }),
+            ...(tick.changePct === undefined ? {} : { changePct: tick.changePct }),
+          });
+        },
+        () => { startPolling(); },
+      );
+      return () => {
+        stopped = true;
+        stopPolling();
+        off();
+      };
+    },
     subscribeMarkPrice: (venue, instrument, market, onPrice) =>
       stream.subscribeMarkPrice(
         pushQueryOf(venue, instrument, market),

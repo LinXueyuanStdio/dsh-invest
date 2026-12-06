@@ -244,6 +244,52 @@ it('keeps the session page and shows an inline error when a decision fails', asy
   vi.unstubAllGlobals();
 });
 
+it('票据标的按执行器市场取目录，停牌对不进默认选择', async () => {
+  const perpView = {
+    ...view,
+    executors: [{ ...view.executors[0], marketType: 'linear-usdt' }],
+    actions: [{
+      actionId: 'act-order',
+      name: 'order.place',
+      owner: 'executor',
+      inputSchema: {},
+      riskClass: 'write',
+      target: { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: 'a1' },
+      executorId: 'paper:binance:usdm',
+      accountId: 'a1',
+      available: true,
+      kind: 'perp',
+      pluginId: 'binance',
+      mode: 'paper' as const,
+      capabilities: {},
+    }],
+  };
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.includes('/catalog/search')) {
+      return new Response(JSON.stringify({
+        rows: [
+          { ticker: '0G/BNB', market: 'spot', quote: 'BNB', status: 'halted' },
+          { ticker: 'BTC/USDT:USDT', market: 'linear-usdt', status: 'trading' },
+        ],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(perpView), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  expect(urls.find((url) => url.includes('/catalog/search'))).toContain('market=linear-usdt');
+  await flush(async () => { await Promise.resolve(); });
+  await flush(() => { (page.query('[data-dock-fold]') as HTMLButtonElement).click(); });
+  const dockText = page.query('[data-dock]')?.textContent ?? '';
+  expect(dockText).toContain('BTC/USDT:USDT');
+  expect(dockText).not.toContain('0G/BNB');
+  page.unmount();
+  vi.unstubAllGlobals();
+});
+
 it('keeps the dock collapsed state and tab across top-tab switches', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } })));
   const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);

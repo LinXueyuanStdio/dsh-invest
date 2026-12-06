@@ -92,6 +92,18 @@ describe('catalog search', () => {
     expect(hit.total).toBe(1);
   });
 
+  it('market 过滤只回本市场的行，分页与计数用同一组过滤', async () => {
+    const store = makeStore();
+    await put(store, slot('binance:spot', 'binance', 'spot'), [row('BTC/USDT', { market: 'spot', base: 'BTC' })]);
+    await put(store, slot('binance:linear-usdt', 'binance', 'linear-usdt'), [row('BTC/USDT:USDT', { market: 'linear-usdt', base: 'BTC' })]);
+    const perp = store.search({ q: '', venues: ['binance'], market: 'linear-usdt' });
+    expect(perp.rows.map((one) => one.ticker)).toEqual(['BTC/USDT:USDT']);
+    expect(perp.total).toBe(1);
+    const fts = store.search({ q: 'BTC', venues: ['binance'], market: 'linear-usdt', limit: 10 });
+    expect(fts.rows.map((one) => one.ticker)).toEqual(['BTC/USDT:USDT']);
+    expect(fts.total).toBe(1);
+  });
+
   it('stale slot 出现在 staleSlots', async () => {
     const store = makeStore();
     await put(store, slot(), [row('A')]);

@@ -242,6 +242,8 @@ export interface CatalogSearchQuery {
   readonly offset?: number;
   readonly venues?: readonly string[];
   readonly classes?: readonly AssetClass[];
+  /** 市场键（`spot` / `linear-usdt`）；执行会话的票据只该拿到执行器本市场的标的。 */
+  readonly market?: string;
 }
 
 /** 搜索结果里的一行。 */

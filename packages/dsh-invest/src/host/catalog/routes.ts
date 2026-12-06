@@ -338,6 +338,11 @@ export async function handleCatalogRoute(
       sendJson(res, 400, { code: 'bad-args', message: 'venues/classes 不合法。' });
       return true;
     }
+    const market = (url.searchParams.get('market') ?? '').trim();
+    if (market !== '' && !MARKET_KEY.test(market)) {
+      sendJson(res, 400, { code: 'bad-args', message: 'market 不合法。' });
+      return true;
+    }
     const limit = intOf(url, 'limit');
     const offset = intOf(url, 'offset');
     const page = service.search({
@@ -347,6 +352,7 @@ export async function handleCatalogRoute(
       ...(offset === undefined ? {} : { offset: Math.max(0, Math.trunc(offset)) }),
       ...(venues === undefined ? {} : { venues }),
       ...(classes.length === 0 ? {} : { classes }),
+      ...(market === '' ? {} : { market }),
     });
     sendJson(res, 200, { ok: true, ...page });
     return true;

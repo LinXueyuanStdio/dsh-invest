@@ -109,15 +109,49 @@ it('maps ticker/mark/funding frames to the minimal ticket shapes', () => {
     onRate({ fundingRate: 0.0001, nextFundingTime: 2_000, timestamp: 1 } as never);
     return () => {};
   });
-  const feed = createMarketFactsFeed({ subscribeTicker, subscribeMarkPrice, subscribeFundingRate } as never);
+  const feed = createMarketFactsFeed(
+    { subscribeTicker, subscribeMarkPrice, subscribeFundingRate } as never,
+    { quote: async () => undefined },
+  );
   const ticks: unknown[] = [];
   const marks: unknown[] = [];
   const rates: unknown[] = [];
-  feed.subscribeTicker('binance', 'BTCUSDT', 'linear-usdt', (tick) => ticks.push(tick));
-  feed.subscribeMarkPrice('binance', 'BTCUSDT', 'linear-usdt', (price) => marks.push(price));
-  feed.subscribeFundingRate('binance', 'BTCUSDT', 'linear-usdt', (rate) => rates.push(rate));
+  const offTick = feed.subscribeTicker('binance', 'BTCUSDT', 'linear-usdt', (tick) => ticks.push(tick));
+  const offMark = feed.subscribeMarkPrice('binance', 'BTCUSDT', 'linear-usdt', (price) => marks.push(price));
+  const offRate = feed.subscribeFundingRate('binance', 'BTCUSDT', 'linear-usdt', (rate) => rates.push(rate));
   expect(ticks).toEqual([{ last: 100, bid: 99, ask: 101, changePct: 2.5 }]);
   expect(marks).toEqual([{ markPrice: 100.5, indexPrice: 100.4 }]);
   expect(rates).toEqual([{ fundingRate: 0.0001, nextFundingTime: 2_000 }]);
   expect(subscribeTicker.mock.calls[0]?.[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT', family: 'perp' });
+  offTick();
+  offMark();
+  offRate();
+});
+
+it('推送报价不来时用 REST 快照兜底，推送一到就停', async () => {
+  vi.useFakeTimers();
+  try {
+    let push: ((tick: { readonly last: number; readonly bid: number; readonly ask: number }) => void) | undefined;
+    const quote = vi.fn(async () => ({ last: 100, changePct: 1 }));
+    const stream = {
+      subscribeTicker: (_query: unknown, onTick: typeof push) => { push = onTick; return () => {}; },
+      subscribeMarkPrice: () => () => {},
+      subscribeFundingRate: () => () => {},
+    };
+    const feed = createMarketFactsFeed(stream as never, { quote, firstFrameTimeoutMs: 1_000, pollMs: 2_000 });
+    const ticks: unknown[] = [];
+    const off = feed.subscribeTicker('binance', 'BTC/USDT:USDT', 'linear-usdt', (tick) => ticks.push(tick));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(quote).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' });
+    expect(ticks).toEqual([{ last: 100, changePct: 1 }]);
+
+    push?.({ last: 101, bid: 100, ask: 102 });
+    expect(ticks.at(-1)).toEqual({ last: 101, bid: 100, ask: 102 });
+    await vi.advanceTimersByTimeAsync(4_000);
+    /* 推送恢复后轮询必须停掉，否则同一份报价会一直多打一条 REST。 */
+    expect(quote).toHaveBeenCalledTimes(1);
+    off();
+  } finally {
+    vi.useRealTimers();
+  }
 });
