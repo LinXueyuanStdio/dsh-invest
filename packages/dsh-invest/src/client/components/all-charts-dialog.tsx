@@ -47,10 +47,19 @@ export type LayoutSort = 'name' | 'updated' | 'created';
 /** 排序选项（顺序即下拉顺序，照参考图：名称 / 最近修改 / 创建日期）。 */
 const SORTS: readonly LayoutSort[] = ['name', 'updated', 'created'];
 
+/**
+ * 收藏的存储键：slug 是工作区里的文件，两个工作区可能有同名布局。
+ * 不知道工作区时退回旧键(旧宿主/测试)。
+ */
+function favoritesKeyOf(workspace: string | undefined): string {
+  const path = workspace?.trim() ?? '';
+  return path === '' ? FAVORITES_KEY : `${FAVORITES_KEY}:${path}`;
+}
+
 /** 读本机收藏；存储被禁用时按空集处理，不让一个偏好挡住整个弹窗。 */
-function readFavorites(): string[] {
+function readFavorites(key: string): string[] {
   try {
-    const raw = window.localStorage.getItem(FAVORITES_KEY);
+    const raw = window.localStorage.getItem(key);
     const parsed: unknown = raw === null ? [] : JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
   } catch {
@@ -59,9 +68,9 @@ function readFavorites(): string[] {
 }
 
 /** 写本机收藏；写不进去只是下次打开少几个星标。 */
-function writeFavorites(slugs: readonly string[]): void {
+function writeFavorites(key: string, slugs: readonly string[]): void {
   try {
-    window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(slugs));
+    window.localStorage.setItem(key, JSON.stringify(slugs));
   } catch {
     /* 浏览器可能禁用存储：界面仍要能关 */
   }
@@ -122,6 +131,8 @@ export interface AllChartsDialogProps {
   readonly charts: readonly ChartSummary[];
   readonly active: string | null;
   readonly locale?: LocaleId;
+  /** 本页所属工作区;收藏按它分片(同名 slug 在两个工作区是两份布局)。 */
+  readonly workspace?: string;
   /** 云端能力。缺席 = 全关：「已发布」页签不渲染。 */
   readonly capabilities?: ChartCapabilities;
   readonly onOpen: (slug: string) => void;
@@ -151,7 +162,8 @@ export function AllChartsDialog(props: AllChartsDialogProps): ReactElement {
   const [menuSlug, setMenuSlug] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ slug: string; value: string } | null>(null);
-  const [favorites, setFavorites] = useState<readonly string[]>(readFavorites);
+  const favoritesKey = favoritesKeyOf(props.workspace);
+  const [favorites, setFavorites] = useState<readonly string[]>(() => readFavorites(favoritesKey));
   const [actionError, setActionError] = useState<string | null>(null);
   const shownError = actionError ?? props.error ?? null;
   const [detail, setDetail] = useState<Detail>({ status: 'loading' });
@@ -159,6 +171,9 @@ export function AllChartsDialog(props: AllChartsDialogProps): ReactElement {
 
   const detailSlug = view.kind === 'detail' ? view.slug : null;
   const current = detailSlug === null ? undefined : charts.find((chart) => chart.slug === detailSlug);
+
+  // 工作区在弹窗打开期间变了(全局面板原地换会话):收藏跟着换到那一份。
+  useEffect(() => { setFavorites(readFavorites(favoritesKey)); }, [favoritesKey]);
 
   useEffect(() => {
     if (detailSlug === null) return;
@@ -191,10 +206,10 @@ export function AllChartsDialog(props: AllChartsDialogProps): ReactElement {
       const next = currentList.includes(slug)
         ? currentList.filter((one) => one !== slug)
         : [...currentList, slug];
-      writeFavorites(next);
+      writeFavorites(favoritesKey, next);
       return next;
     });
-  }, []);
+  }, [favoritesKey]);
 
   const submitRename = (): void => {
     const next = renaming?.value.trim();

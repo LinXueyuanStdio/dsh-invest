@@ -281,6 +281,22 @@ describe('AllChartsDialog', () => {
     view.unmount();
   });
 
+  it('收藏按工作区分片：同名布局在两个工作区各记各的', async () => {
+    mountDocumentsShell();
+    const first = mount(createElement(AllChartsDialog, props({ workspace: '/ws/a' })));
+    await click(q('.dsh-invest-all-charts-row[data-slug="btc"] .dsh-invest-layouts-row-main'));
+    await flush(() => {});
+    await click(q('.dsh-invest-layouts-detail-actions .dsh-invest-layouts-icon-button'));
+    expect(window.localStorage.getItem('dsh-invest.chart-favorites:/ws/a')).toContain('btc');
+    first.unmount();
+
+    const second = mount(createElement(AllChartsDialog, props({ workspace: '/ws/b' })));
+    await click(q('.dsh-invest-all-charts-row[data-slug="btc"] .dsh-invest-layouts-row-main'));
+    await flush(() => {});
+    expect(q('.dsh-invest-layouts-detail-actions .dsh-invest-layouts-icon-button')?.getAttribute('aria-pressed')).toBe('false');
+    second.unmount();
+  });
+
   it('详情读不到文档时给出可重试的说明', async () => {
     mountDocumentsShell({ status: 500 });
     const view = mount(createElement(AllChartsDialog, props()));

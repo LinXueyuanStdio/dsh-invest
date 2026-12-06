@@ -611,6 +611,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           charts={list.charts}
           active={active}
           {...(props.locale === undefined ? {} : { locale: props.locale })}
+          {...(props.workspace === undefined ? {} : { workspace: props.workspace })}
           {...(list.capabilities === undefined ? {} : { capabilities: list.capabilities })}
           onOpen={(slug) => { setAllOpen(false); onSelect(slug); }}
           onCreate={() => { setAllOpen(false); void onCreate(); }}
