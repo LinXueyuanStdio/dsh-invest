@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { AlertTriangle, CircleAlert, Info, X } from 'lucide-react';
 import type { AssetError, AssetFailure } from '../types.ts';
+import { instrumentLabelOf } from '../format.ts';
 import { formatQty } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 import type { AssetReconRow } from '../model.ts';
@@ -217,9 +218,9 @@ export function Reconciliation(props: ReconciliationProps): ReactElement | null 
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={`${row.portfolioId}/${row.instrumentId}`}>
+            <tr key={`${row.portfolioId}/${instrumentLabelOf(row.instrument)}`}>
               {showPortfolio ? <td>{row.portfolioLabel}</td> : null}
-              <td className="dsh-invest-asset-notice-symbol">{row.instrumentId}</td>
+              <td className="dsh-invest-asset-notice-symbol">{instrumentLabelOf(row.instrument)}</td>
               <td className="dsh-invest-asset-num">{formatQty(row.oursQty)}</td>
               <td className="dsh-invest-asset-num">{formatQty(row.venueQty)}</td>
               <td className="dsh-invest-asset-num dsh-invest-asset-notice-diff">{diffText(row.diffQty)}</td>

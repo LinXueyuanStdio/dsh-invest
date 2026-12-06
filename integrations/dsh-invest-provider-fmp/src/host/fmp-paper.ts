@@ -15,6 +15,7 @@
  * @module dsh-invest-provider-fmp/host/fmp-paper
  */
 
+import { instrumentKeyOf } from 'dsh-invest';
 import type {
   ExecutorScope,
   HoldingView,
@@ -34,12 +35,15 @@ const SEC_FEE_RATE = 0.0000278;
 const TAF_PER_SHARE = 0.000166;
 const TAF_MAX = 8.3;
 
+/** 订单标的的结构化身份；随账本持久化，持仓重建与展示都用它。 */
+type InstrumentRef = OrderIntent['instrument'];
+
 /** 一条 Executor Session 的模拟账。 */
 interface ExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
-  readonly positions: Record<string, { qty: number; avgPrice: number }>;
+  readonly positions: Record<string, { instrument: InstrumentRef; qty: number; avgPrice: number }>;
   /** 每个标的最新 mark；checkpoint 的 equity 用它。 */
   readonly marks: Record<string, number>;
   seq: number;
@@ -50,7 +54,7 @@ interface ExecutorSessionBook {
 /** checkpoint 形状；核心只原样存回。 */
 interface StateBlob {
   cash: number;
-  positions: readonly { instrumentId: string; qty: number; avgPrice: number; markPrice: number; notional: number }[];
+  positions: readonly { instrument: InstrumentRef; qty: number; avgPrice: number; markPrice: number; notional: number }[];
   equity: number;
   realizedPnl: number;
   fees: number;
@@ -95,17 +99,30 @@ function parseState(raw: unknown): ExecutorSessionBook | undefined {
   const value = raw as Record<string, unknown>;
   const cash = value['cash'];
   if (!finite(cash) || !Array.isArray(value['positions'])) return undefined;
-  const positions: Record<string, { qty: number; avgPrice: number }> = {};
+  const positions: Record<string, { instrument: InstrumentRef; qty: number; avgPrice: number }> = {};
   const marks: Record<string, number> = {};
   for (const row of value['positions']) {
     if (typeof row !== 'object' || row === null) continue;
     const position = row as Record<string, unknown>;
-    const instrumentId = position['instrumentId'];
+    // 旧记录只有 instrumentId：没有结构化身份就丢弃，不再回退拆字符串。
+    const rawInstrument = position['instrument'];
+    if (typeof rawInstrument !== 'object' || rawInstrument === null) continue;
+    const instrumentRow = rawInstrument as Record<string, unknown>;
+    const venue = instrumentRow['venue'];
+    const ticker = instrumentRow['ticker'];
+    const market = instrumentRow['market'];
+    if (typeof venue !== 'string' || typeof ticker !== 'string' || venue === '' || ticker === '') continue;
+    const instrument: InstrumentRef = {
+      venue,
+      ticker,
+      ...(typeof market === 'string' ? { market } : {}),
+    };
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];
-    if (typeof instrumentId !== 'string' || !finite(qty) || qty === 0 || !finite(avgPrice)) return undefined;
-    positions[instrumentId] = { qty, avgPrice };
-    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[instrumentId] = position['markPrice'];
+    if (!finite(qty) || qty === 0 || !finite(avgPrice)) return undefined;
+    const key = instrumentKeyOf(instrument);
+    positions[key] = { instrument, qty, avgPrice };
+    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[key] = position['markPrice'];
   }
   return {
     cash,
@@ -199,7 +216,9 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
   }
 
   function applyFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
-    const current = book.positions[intent.instrumentId];
+    const instrument = intent.instrument;
+    const key = instrumentKeyOf(instrument);
+    const current = book.positions[key];
     const held = current?.qty ?? 0;
     const notional = intent.qty * price;
     const fee = feeOf(notional, intent.qty, intent.side);
@@ -211,7 +230,8 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     }
     if (intent.side === 'buy') {
       const qty = held + intent.qty;
-      book.positions[intent.instrumentId] = {
+      book.positions[key] = {
+        instrument,
         qty,
         avgPrice: held === 0 ? price : (held * (current?.avgPrice ?? price) + intent.qty * price) / qty,
       };
@@ -220,17 +240,17 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
       const qty = held - intent.qty;
       book.realizedPnl += (price - (current?.avgPrice ?? price)) * intent.qty;
       book.cash += notional - fee;
-      if (qty === 0) delete book.positions[intent.instrumentId];
-      else book.positions[intent.instrumentId] = { qty, avgPrice: current?.avgPrice ?? price };
+      if (qty === 0) delete book.positions[key];
+      else book.positions[key] = { instrument, qty, avgPrice: current?.avgPrice ?? price };
     }
-    book.marks[intent.instrumentId] = price;
+    book.marks[key] = price;
     book.fees += fee;
     book.seq += 1;
     return {
       clientOrderId: intent.clientOrderId,
       fillId: `${intent.clientOrderId}:${book.seq}`,
       accountId: intent.accountId,
-      instrumentId: intent.instrumentId,
+      instrument,
       side: intent.side,
       qty: intent.qty,
       price,
@@ -244,12 +264,12 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     const book = bookOf(account, executorSessionId);
     let unrealized = 0;
     const positions: HoldingView[] = [];
-    for (const [instrumentId, position] of Object.entries(book.positions)) {
-      const mark = await priceOf(instrumentId, book.marks[instrumentId] ?? position.avgPrice);
-      book.marks[instrumentId] = mark;
+    for (const [key, position] of Object.entries(book.positions)) {
+      const mark = await priceOf(position.instrument.ticker, book.marks[key] ?? position.avgPrice);
+      book.marks[key] = mark;
       unrealized += (mark - position.avgPrice) * position.qty;
       positions.push({
-        instrumentId,
+        instrument: position.instrument,
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: mark,
@@ -324,11 +344,11 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
       const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       let unrealized = 0;
-      const positions = Object.entries(book.positions).map(([instrumentId, position]) => {
-        const markPrice = book.marks[instrumentId] ?? position.avgPrice;
+      const positions = Object.entries(book.positions).map(([key, position]) => {
+        const markPrice = book.marks[key] ?? position.avgPrice;
         unrealized += (markPrice - position.avgPrice) * position.qty;
         return {
-          instrumentId,
+          instrument: position.instrument,
           qty: position.qty,
           avgPrice: position.avgPrice,
           markPrice,

@@ -80,7 +80,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'c1',
     executorSessionId: 'r1',
     accountId: 'a1',
-    instrumentId: 'BTC/USD:BTC', instrument: { venue: 'binance', ticker: 'BTC/USD:BTC' },
+    instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
     side: 'buy',
     type: 'market',
     qty: 1,
@@ -111,7 +111,7 @@ describe('Binance COIN-M paper 执行器', () => {
     const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
         expect(snapshot.cash).toBeCloseTo(1 - 0.000_001, 12);
     expect(snapshot.positions).toEqual([{
-      instrumentId: 'BTC/USD:BTC',
+      instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
       qty: 1,
       avgPrice: 50_000,
       markPrice: 50_000,

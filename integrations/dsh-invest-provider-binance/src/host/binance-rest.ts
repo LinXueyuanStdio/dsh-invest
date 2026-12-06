@@ -14,7 +14,7 @@
 import { createHmac } from 'node:crypto';
 import type { OrderStatusView, TradingAccount } from 'dsh-invest';
 import { parseExecutorId } from 'dsh-invest/identity';
-import { INVERSE_MARKET, LINEAR_MARKET, LINEAR_PREFIX } from '../shared/market.ts';
+import { INVERSE_MARKET, LINEAR_MARKET } from '../shared/market.ts';
 import { executionError, type ExecutionErrorCode } from './execution-error.ts';
 
 /** 最小 fetch 面,便于测试注入。 */
@@ -66,23 +66,6 @@ export function credentialPrefixOf(account: TradingAccount, defaults: Credential
   const ref = account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet']?.trim();
   const fallback = account.mode === 'testnet' ? defaults.testnet : defaults.live;
   return ref === undefined || ref === '' ? fallback : ref;
-}
-
-/**
- * 把 `BTC/USDT` / `BINANCE:BTCUSDT` / `BINANCE:linear-usdt:BTCUSDT` 折成
- * Binance 的 `BTCUSDT`。
- *
- * USDⓈ-M 的市场键前缀（见 `shared/market.ts`）上游不认；发单、查单、读湖都必须
- * 用剥掉后的 symbol，否则 USDⓈ-M 图上的每张单都会带着它出站。
- */
-export function binanceSymbol(instrumentId: string): string {
-  // 只剥第一段 venue；剩下如果以市场键开头，再剥市场键（前缀里的 `-` 不能被当成
-  // 符号分隔符删掉，否则 `linear-usdt:BTCUSDT` 会变成 `linearusdtBTCUSDT`）。
-  let text = instrumentId.trim().replace(/^[A-Za-z0-9_.-]+:/, '');
-  if (text.toUpperCase().startsWith(LINEAR_PREFIX.toUpperCase())) text = text.slice(LINEAR_PREFIX.length);
-  // 规范标的的 `:SETTLE` 段不属上游 symbol（`BTC/USDT:USDT` → `BTCUSDT`）。
-  text = text.split(':')[0] ?? '';
-  return text.replace(/[/-]/g, '').toUpperCase();
 }
 
 /** 数字转成 Binance 接受的字符串,避免科学计数法。 */

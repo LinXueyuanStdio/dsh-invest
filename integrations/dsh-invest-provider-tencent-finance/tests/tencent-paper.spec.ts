@@ -45,7 +45,7 @@ function account(balance = 100_000): TradingAccount {
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1',
-    instrumentId: overrides.instrumentId ?? 'sh600519', instrument: { venue: 'tencent', ticker: (overrides.instrumentId ?? 'sh600519').replace(/^[^:]+:/, '') }, side: 'buy', type: 'market', qty: 100, referencePrice: 10,
+    instrument: { venue: 'tencent', ticker: 'sh600519' }, side: 'buy', type: 'market', qty: 100, referencePrice: 10,
     basis: 'sig', ...overrides,
   } as OrderIntent;
 }
@@ -53,7 +53,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
 function limitIntent(limitPrice: number, overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1',
-    instrumentId: overrides.instrumentId ?? 'sh600519', instrument: { venue: 'tencent', ticker: (overrides.instrumentId ?? 'sh600519').replace(/^[^:]+:/, '') }, side: 'buy', type: 'limit', qty: 100, limitPrice,
+    instrument: { venue: 'tencent', ticker: 'sh600519' }, side: 'buy', type: 'limit', qty: 100, limitPrice,
     basis: 'sig', ...overrides,
   } as OrderIntent;
 }
@@ -114,11 +114,12 @@ describe('Tencent paper 执行器', () => {
       },
     };
     const ex = paperOf('tencent', 'stock', sc);
-    // `instrumentId` 故意写成另一只票：用哪个由结构化身份决定。
-    const fill = await ex.place(intent({
+    // 旧字段故意写成另一只票：用哪个由结构化身份决定。
+    const stray = {
+      ...intent({ instrument: { venue: 'tencent', ticker: 'sh600519' } }),
       instrumentId: '000001',
-      instrument: { venue: 'tencent', ticker: 'sh600519' },
-    }), account());
+    } as unknown as OrderIntent;
+    const fill = await ex.place(stray, account());
     expect(fill.price).toBe(10.5);
     // `symbolOf` 把 `sh600519` 折成裸代码 + exchange，湖读用的是它。
     expect(reads).toContain('600519');
@@ -139,7 +140,7 @@ describe('Tencent paper 执行器', () => {
     expect(fill.feeNotional).toBeCloseTo(5.01, 8);
     const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(100_000 - 1_000 - 5.01, 8);
-    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'sh600519', qty: 100, avgPrice: 10 });
+    expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'tencent', ticker: 'sh600519' }, qty: 100, avgPrice: 10 });
   });
 
   it('A 股 T+1：当天买入当天不能卖', async () => {
@@ -161,25 +162,25 @@ describe('Tencent paper 执行器', () => {
 
   it('涨跌停按板块：创业板 20% 放行、25% 拒单', async () => {
     const ok = paperOf('tencent', 'stock', scope({ 'stock:sz300750': 12 }));
-    await expect(ok.place(intent({ instrumentId: 'sz300750', referencePrice: 10 }), account())).resolves.toBeDefined();
+    await expect(ok.place(intent({ instrument: { venue: 'tencent', ticker: 'sz300750' }, referencePrice: 10 }), account())).resolves.toBeDefined();
 
     const bad = paperOf('tencent', 'stock', scope({ 'stock:sz300750': 12.5 }));
-    await expect(bad.place(intent({ instrumentId: 'sz300750', referencePrice: 10 }), account()))
+    await expect(bad.place(intent({ instrument: { venue: 'tencent', ticker: 'sz300750' }, referencePrice: 10 }), account()))
       .rejects.toMatchObject({ message: 'price-limit-exceeded' });
   });
 
   it('涨跌停按板块：北交所 30%、ST 5%', async () => {
     const bj = paperOf('tencent', 'stock', scope({ 'stock:bj430047': 13 }));
-    await expect(bj.place(intent({ instrumentId: 'bj430047', referencePrice: 10 }), account())).resolves.toBeDefined();
+    await expect(bj.place(intent({ instrument: { venue: 'tencent', ticker: 'bj430047' }, referencePrice: 10 }), account())).resolves.toBeDefined();
 
     const st = paperOf('tencent', 'stock', scope({ 'stock:sh600001': 10.6 }, { name: 'ST某某' }));
-    await expect(st.place(intent({ instrumentId: 'sh600001', referencePrice: 10 }), account()))
+    await expect(st.place(intent({ instrument: { venue: 'tencent', ticker: 'sh600001' }, referencePrice: 10 }), account()))
       .rejects.toMatchObject({ message: 'price-limit-exceeded' });
   });
 
   it('创业板 ST 仍走 20% 板块幅度', async () => {
     const ex = paperOf('tencent', 'stock', scope({ 'stock:sz300001': 12 }, { name: 'ST某某' }));
-    await expect(ex.place(intent({ instrumentId: 'sz300001', referencePrice: 10 }), account())).resolves.toBeDefined();
+    await expect(ex.place(intent({ instrument: { venue: 'tencent', ticker: 'sz300001' }, referencePrice: 10 }), account())).resolves.toBeDefined();
   });
 
   it('checkpoint 的 equity 用最新 mark 的持仓市值，不是现金加浮盈', async () => {
@@ -214,7 +215,7 @@ describe('Tencent paper 执行器', () => {
 
   it('ETF 与 A 股共用股票行情，但有独立执行器', async () => {
     const ex = paperOf('tencent', 'etf', scope({ 'stock:sh510050': 3 }));
-    const fill = await ex.place(intent({ instrumentId: 'sh510050', referencePrice: 3 }), account());
+    const fill = await ex.place(intent({ instrument: { venue: 'tencent', ticker: 'sh510050' }, referencePrice: 3 }), account());
     // 立即成交返回 `OrderFill`（`fillId`），不是挂单 `RestingOrder`。
     expect(fill.fillId).toBeDefined();
     expect('id' in fill).toBe(false);
@@ -273,33 +274,33 @@ describe('Tencent paper 执行器', () => {
 
   it('子 venue 只接本交易所的票，主 venue 不接港股', async () => {
     const sh = paperOf('tencent.sh', 'stock', scope({ 'stock:sh600519': 10 }));
-    await expect(sh.place(intent(), account())).resolves.toBeDefined();
+    await expect(sh.place(intent({ instrument: { venue: 'tencent.sh', ticker: 'sh600519' } }), account())).resolves.toBeDefined();
     const shWrong = paperOf('tencent.sh', 'stock', scope());
-    await expect(shWrong.place(intent({ instrumentId: 'sz000001' }), account()))
+    await expect(shWrong.place(intent({ instrument: { venue: 'tencent.sh', ticker: 'sz000001' } }), account()))
       .rejects.toMatchObject({ code: 'not-covered' });
 
     const bj = paperOf('tencent.bj', 'stock', scope({ 'stock:bj430047': 10 }));
-    await expect(bj.place(intent({ instrumentId: 'bj430047' }), account())).resolves.toBeDefined();
+    await expect(bj.place(intent({ instrument: { venue: 'tencent.bj', ticker: 'bj430047' } }), account())).resolves.toBeDefined();
     const bjWrong = paperOf('tencent.bj', 'stock', scope());
-    await expect(bjWrong.place(intent({ instrumentId: 'sh600519' }), account()))
+    await expect(bjWrong.place(intent({ instrument: { venue: 'tencent.bj', ticker: 'sh600519' } }), account()))
       .rejects.toMatchObject({ code: 'not-covered' });
 
     const main = paperOf('tencent', 'stock', scope());
-    await expect(main.place(intent({ instrumentId: 'hk00700' }), account()))
+    await expect(main.place(intent({ instrument: { venue: 'tencent.hk', ticker: 'hk00700' } }), account()))
       .rejects.toMatchObject({ code: 'not-covered' });
 
     const hk = paperOf('tencent.hk', 'stock', scope());
-    await expect(hk.place(intent({ instrumentId: 'hk00700', referencePrice: 300 }), account())).resolves.toBeDefined();
+    await expect(hk.place(intent({ instrument: { venue: 'tencent.hk', ticker: 'hk00700' }, referencePrice: 300 }), account())).resolves.toBeDefined();
     const hkWrong = paperOf('tencent.hk', 'stock', scope());
-    await expect(hkWrong.place(intent({ instrumentId: 'sh600519' }), account()))
+    await expect(hkWrong.place(intent({ instrument: { venue: 'tencent.hk', ticker: 'sh600519' } }), account()))
       .rejects.toMatchObject({ code: 'not-covered' });
   });
 
-  it('带 venue 前缀的标的仍按板块判涨跌停', async () => {
+  it('ticker 大小写不敏感，仍按板块判涨跌停', async () => {
     const ok = paperOf('tencent', 'stock', scope({ 'stock:sz300750': 12 }));
-    await expect(ok.place(intent({ instrumentId: 'tencent:sz300750' }), account())).resolves.toBeDefined();
+    await expect(ok.place(intent({ instrument: { venue: 'tencent', ticker: 'SZ300750' } }), account())).resolves.toBeDefined();
     const bad = paperOf('tencent', 'stock', scope({ 'stock:sz300750': 12.5 }));
-    await expect(bad.place(intent({ instrumentId: 'TENCENT:sz300750' }), account()))
+    await expect(bad.place(intent({ instrument: { venue: 'tencent', ticker: 'SZ300750' } }), account()))
       .rejects.toMatchObject({ message: 'price-limit-exceeded' });
   });
 
@@ -309,9 +310,9 @@ describe('Tencent paper 执行器', () => {
     expect(fill.price).toBe(10.5);
   });
 
-  it('带 venue 前缀的持仓也能读裸 symbol 的最新 mark', async () => {
+  it('持仓 mark 按结构化 ticker 读裸 symbol', async () => {
     const buy = paperOf('tencent', 'stock', scope({ 'stock:600519': 10 }));
-    await buy.place(intent({ instrumentId: 'tencent:sh600519', referencePrice: 10 }), account());
+    await buy.place(intent({ instrument: { venue: 'tencent', ticker: 'sh600519' }, referencePrice: 10 }), account());
     const later = paperOf('tencent', 'stock', scope({ 'stock:600519': 11 }));
     later.restoreState('r1', buy.readState('r1'));
     await later.snapshotExecutorSession(account(), 'r1');
@@ -321,7 +322,7 @@ describe('Tencent paper 执行器', () => {
 
   it('港股湖 symbol 也是裸 5 位', async () => {
     const ex = paperOf('tencent.hk', 'stock', scope({ 'stock:00700': 301 }));
-    const fill = await ex.place(intent({ instrumentId: 'hk00700', referencePrice: 300 }), account());
+    const fill = await ex.place(intent({ instrument: { venue: 'tencent.hk', ticker: 'hk00700' }, referencePrice: 300 }), account());
     expect(fill.price).toBe(301);
   });
 
@@ -349,14 +350,14 @@ describe('Tencent paper 执行器', () => {
 
   it('ETF 卖出免印花税与过户费', async () => {
     const buy = paperOf('tencent', 'etf', scope({ 'stock:sh510050': 3 }));
-    await buy.place(intent({ instrumentId: 'sh510050', referencePrice: 3 }), account());
+    await buy.place(intent({ instrument: { venue: 'tencent', ticker: 'sh510050' }, referencePrice: 3 }), account());
     const day2 = { ...scope({ 'stock:sh510050': 3 }), now: () => T0 + DAY } as ExecutorScope;
     const sellEx = paperOf('tencent', 'etf', day2);
     sellEx.restoreState('r1', buy.readState('r1'));
     const sell = await sellEx.place(intent({
       clientOrderId: 'c2',
       side: 'sell',
-      instrumentId: 'sh510050',
+      instrument: { venue: 'tencent', ticker: 'sh510050' },
       referencePrice: 3,
     }), account());
     expect(sell.feeNotional).toBeCloseTo(5, 8);
@@ -366,8 +367,8 @@ describe('Tencent paper 执行器', () => {
     const hk = scope();
     const ex = paperOf('tencent.hk', 'stock', hk);
     expect(ex.id).toBe('paper:tencent.hk:stock');
-    await ex.place(intent({ instrumentId: 'hk00700', qty: 100, referencePrice: 300 }), account());
-    const sell = await ex.place(intent({ clientOrderId: 'c2', side: 'sell', instrumentId: 'hk00700', qty: 100, referencePrice: 300 }), account());
+    await ex.place(intent({ instrument: { venue: 'tencent.hk', ticker: 'hk00700' }, qty: 100, referencePrice: 300 }), account());
+    const sell = await ex.place(intent({ clientOrderId: 'c2', side: 'sell', instrument: { venue: 'tencent.hk', ticker: 'hk00700' }, qty: 100, referencePrice: 300 }), account());
     // 30000 × 0.03% = 9；印花税 30；过户费 0。
     expect(sell.feeNotional).toBeCloseTo(9 + 30, 8);
   });

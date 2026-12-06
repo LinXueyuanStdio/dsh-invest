@@ -4,7 +4,7 @@ import { intentTickerOf, intentVenueOf } from '../src/host/intent-instrument.ts'
 
 function intent(overrides: Partial<OrderIntent>): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 'es1', accountId: 'a1', instrumentId: 'BTCUSDT', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
+    clientOrderId: 'c1', executorSessionId: 'es1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     side: 'buy', type: 'market', qty: 1, referencePrice: 1, basis: 'sig',
     ...overrides,
   } as OrderIntent;

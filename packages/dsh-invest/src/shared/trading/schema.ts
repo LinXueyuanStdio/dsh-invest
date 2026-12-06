@@ -378,7 +378,6 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   const clientOrderId = text(value.clientOrderId);
   const executorSessionId = text(value.executorSessionId);
   const accountId = text(value.accountId);
-  const instrumentId = text(value.instrumentId);
   const instrument = orderInstrumentOf(value.instrument);
   const side: 'buy' | 'sell' | undefined = value.side === 'buy' || value.side === 'sell' ? value.side : undefined;
   const entryType = value.type === undefined
@@ -390,7 +389,6 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (clientOrderId === undefined) return { ok: false, message: 'intent.clientOrderId is required' };
   if (executorSessionId === undefined) return { ok: false, message: 'intent.executorSessionId is required' };
   if (accountId === undefined) return { ok: false, message: 'intent.accountId is required' };
-  if (instrumentId === undefined) return { ok: false, message: 'intent.instrumentId is required' };
   if (instrument === undefined) return { ok: false, message: 'intent.instrument is required' };
   if (side === undefined) return { ok: false, message: 'intent.side is invalid' };
   if (entryType === undefined) return { ok: false, message: 'intent.type is invalid' };
@@ -448,7 +446,6 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     clientOrderId,
     executorSessionId,
     accountId,
-    instrumentId,
     instrument,
     side,
     qty,

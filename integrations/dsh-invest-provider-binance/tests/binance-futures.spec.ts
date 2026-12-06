@@ -30,7 +30,7 @@ function account(
 }
 
 const intent = {
-  clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
+  clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'fut1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
   side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60_000, basis: 'sig',
 };
 
@@ -100,8 +100,8 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1000 });
     await expect(executor.place({ ...intent, qty: 0.0123, limitPrice: 60000.05 }, account('testnet'))).resolves.toMatchObject({
-      clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT',
-      instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' }, side: 'buy',
+      clientOrderId: 'c1', accountId: 'fut1',
+      instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }, side: 'buy',
       qty: 0.012, notional: 720.001, feeNotional: 0, at: 1000, venueOrderId: '11',
     });
 
@@ -122,19 +122,19 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(query.get('signature')).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('行情面 ticker 的市场键前缀在发单前摘掉（合并身份后的 USDⓈ-M 写法）', async () => {
+  it('结构化标的在发单前折成上游连写 symbol（USDⓈ-M 写法）', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
       '/fapi/v1/order': () => reply({ orderId: 14, status: 'FILLED', executedQty: '0.01', avgPrice: '60000', cumQuote: '600' }),
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 3 });
-    await executor.place({ ...intent, instrumentId: 'BINANCE:linear-usdt:BTCUSDT', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' } }, account('testnet'));
+    await executor.place({ ...intent, instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' } }, account('testnet'));
 
     const post = calls.find((call) => call.init?.method === 'POST')!;
     expect(new URL(post.url).searchParams.get('symbol')).toBe('BTCUSDT');
   });
 
-  it('结构化 intent 优先：发单符号取自 intent.instrument.ticker', async () => {
+  it('发单符号取自 intent.instrument.ticker', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
       '/fapi/v1/order': () => reply({ orderId: 15, status: 'FILLED', executedQty: '0.01', avgPrice: '60000', cumQuote: '600' }),
@@ -142,8 +142,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 4 });
     await executor.place({
       ...intent,
-      instrumentId: 'BINANCE:WRONGUSDT', instrument: { venue: 'binance', ticker: 'WRONGUSDT' },
-      instrument: { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' },
+      instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTCUSDT' },
     }, account('testnet'));
     const post = calls.find((call) => call.init?.method === 'POST')!;
     expect(new URL(post.url).searchParams.get('symbol')).toBe('BTCUSDT');
@@ -157,7 +156,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
     await expect(executor.place({
-      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
       side: 'sell', type: 'market', qty: 1.9, referencePrice: 60000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 1, notional: 60000 });
 
@@ -198,7 +197,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 2 });
     await executor.place(
-      { ...intent, instrumentId: 'DOGE/USDT', instrument: { venue: 'binance', ticker: 'DOGE/USDT' }, qty: 300.9, limitPrice: 0.078349 },
+      { ...intent, instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'DOGE/USDT' }, qty: 300.9, limitPrice: 0.078349 },
       account('testnet'),
     );
 
@@ -221,7 +220,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       },
     });
     await expect(executor.place({
-      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
       side: 'buy', type: 'market', qty: 1, referencePrice: 60000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 1, notional: 60000 });
   });
@@ -339,7 +338,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       },
     });
     await expect(executor.place({
-      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDC', instrument: { venue: 'binance', ticker: 'BTC/USDC' },
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDC' },
       side: 'buy', type: 'market', qty: 1.239, referencePrice: 60000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 1.23 });
     const post = urls.find((url) => url.includes('/fapi/v1/order?'))!;
@@ -374,8 +373,14 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       cash: 1000,
       equity: 1015,
       positions: [
-        { instrumentId: 'BTC/USDT:USDT', qty: 0.5, avgPrice: 60000, markPrice: 61000, notional: 30500 },
-        { instrumentId: 'ETH/USDT:USDT', qty: -2, avgPrice: 3000, markPrice: 2900, notional: 5800 },
+        {
+          instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+          qty: 0.5, avgPrice: 60000, markPrice: 61000, notional: 30500,
+        },
+        {
+          instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' },
+          qty: -2, avgPrice: 3000, markPrice: 2900, notional: 5800,
+        },
       ],
     });
   });
@@ -395,7 +400,10 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
       cash: 100,
       equity: 95,
-      positions: [{ instrumentId: 'BTC/USDT:USDT', qty: 0.001, avgPrice: 60000, markPrice: 60000, notional: 60 }],
+      positions: [{
+        instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+        qty: 0.001, avgPrice: 60000, markPrice: 60000, notional: 60,
+      }],
     });
   });
 
@@ -415,8 +423,14 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       cash: 10,
       equity: 50,
       positions: [
-        { instrumentId: 'BTC/USDT:USDT', qty: 2, avgPrice: 100, markPrice: 120, notional: 240 },
-        { instrumentId: 'ETH/USDT:USDT', qty: -2, avgPrice: 100, markPrice: 120, notional: 240 },
+        {
+          instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+          qty: 2, avgPrice: 100, markPrice: 120, notional: 240,
+        },
+        {
+          instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' },
+          qty: -2, avgPrice: 100, markPrice: 120, notional: 240,
+        },
       ],
     });
   });
@@ -436,12 +450,12 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       fetch: async () => reply(responses),
     });
     await expect(make(1).snapshot?.(account('testnet'))).resolves.toMatchObject({
-      positions: [{ instrumentId: 'BTC/USDT:USDT' }],
+      positions: [{ instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' } }],
     });
     await expect(make().snapshot?.(account('testnet'))).resolves.toMatchObject({
       positions: [
-        { instrumentId: 'BTC/USDT:USDT' },
-        { instrumentId: 'WEIRD', qty: 2, notional: 12 },
+        { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' } },
+        { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'WEIRD' }, qty: 2, notional: 12 },
       ],
     });
   });
@@ -513,7 +527,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   it('查条件单状态:普通订单报 -2013 时回落到条件单账', async () => {
     const order = {
-      resting: true as const, clientOrderId: 'stop1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
+      resting: true as const, clientOrderId: 'stop1', accountId: 'fut1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
       side: 'sell' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
     };
     const armed = createBinanceFuturesExecutor({
@@ -648,7 +662,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   it('查询挂单:状态映射、手续费与失败降级', async () => {
     const order = {
-      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
+      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
       side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
     };
     const partial = createBinanceFuturesExecutor({
@@ -689,7 +703,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   it('查询挂单需要凭据,并把交易所错误原样抛出', async () => {
     const order = {
-      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
+      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
       side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
     };
     const missing = createBinanceFuturesExecutor({ env: {}, fetch: async () => reply({}) });
@@ -833,8 +847,14 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
     await expect(executor.snapshot?.(account('testnet'))).resolves.toMatchObject({
       positions: [
-        { instrumentId: 'BTC/USDT:USDT', liquidationPrice: 55000, leverage: 5, marginMode: 'isolated' },
-        { instrumentId: 'ETH/USDT:USDT', leverage: 3, marginMode: 'cross' },
+        {
+          instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+          liquidationPrice: 55000, leverage: 5, marginMode: 'isolated',
+        },
+        {
+          instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' },
+          leverage: 3, marginMode: 'cross',
+        },
       ],
     });
     const snapshot = await executor.snapshot?.(account('testnet')) as unknown as { positions: Array<Record<string, unknown>> };

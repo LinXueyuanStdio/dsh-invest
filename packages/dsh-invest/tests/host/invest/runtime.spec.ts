@@ -751,52 +751,6 @@ describe('dataset 注册面', () => {
   });
 });
 
-describe('execution.instrumentIdOf', () => {
-  /** 一份只带 execution 的 manifest；钩子按测试需要给。 */
-  function manifestWith(hook: ((ticker: string) => string | undefined) | undefined) {
-    return sampleManifest({
-      facets: {
-        execution: {
-          caps: { modes: ['paper'], markets: ['etf'], methods: ['createOrder'] },
-          credential: [],
-          create: () => ({
-            id: 'paper:sse:etf', venue: 'sse', mode: 'paper', modes: ['paper'],
-            async place() { throw new Error('not used'); },
-            async cancel() { return false; },
-            async snapshot() { return { cash: 0, positions: [] }; },
-          }) as never,
-          ...(hook === undefined ? {} : { instrumentIdOf: hook }),
-        },
-      },
-    });
-  }
-
-  it('把行情面 ticker 交给 provider 的钩子', () => {
-    const runtime = harness();
-    runtime.provideVenue(manifestWith((ticker) => (ticker === 'BTCUSD_PERP' ? 'BTC/USD:BTC' : undefined)));
-    expect(runtime.instrumentIdOf('sse', 'BTCUSD_PERP')).toBe('BTC/USD:BTC');
-    // provider 自己说「不认识」与「没有这个能力」对调用方是同一件事。
-    expect(runtime.instrumentIdOf('sse', 'NOPE')).toBeUndefined();
-  });
-
-  it('没有 execution 切面、没有钩子、钩子抛错时都是 undefined', () => {
-    const bare = harness();
-    bare.provideVenue(sampleManifest());
-    expect(bare.instrumentIdOf('sse', '510050')).toBeUndefined();
-    expect(bare.instrumentIdOf('missing', '510050')).toBeUndefined();
-
-    const throwing = harness();
-    throwing.provideVenue(manifestWith(() => { throw new Error('boom'); }));
-    expect(throwing.instrumentIdOf('sse', '510050')).toBeUndefined();
-  });
-
-  it('钩子返回空白串按「没有映射」处理', () => {
-    const runtime = harness();
-    runtime.provideVenue(manifestWith(() => '   '));
-    expect(runtime.instrumentIdOf('sse', '510050')).toBeUndefined();
-  });
-});
-
 describe('fetchBytes', () => {
   it('转发出站字节面（provider 动作用的文件下载）', async () => {
     const calls: string[] = [];

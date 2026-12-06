@@ -20,7 +20,7 @@ export interface CachedPortfolios {
 }
 
 /** 键里带版本:形状变了就换前缀,不让旧值当成新格式读。 */
-const KEY_PREFIX = 'dsh-invest-asset:portfolios:v1:';
+const KEY_PREFIX = 'dsh-invest-asset:portfolios:v2:';
 
 function keyOf(workspace: string | undefined): string {
   return `${KEY_PREFIX}${workspace ?? ''}`;
@@ -91,6 +91,22 @@ function cachedOf(value: unknown): CachedPortfolios | undefined {
 const POSITION_NUMBERS = ['qty', 'avgPrice', 'markPrice', 'notional', 'unrealizedPnl', 'weight'] as const;
 
 /**
+ * 结构化标的：venue 与 ticker 必填，market 可缺省。
+ *
+ * 旧缓存里的 `instrumentId` 不再被认；版本前缀同时换掉，旧值直接读不到。
+ * @param value - 缓存里的 `instrument`。
+ * @returns 形状是否完整。
+ */
+function instrumentOf(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const row = value as Record<string, unknown>;
+  if (typeof row['venue'] !== 'string' || row['venue'] === '') return false;
+  if (typeof row['ticker'] !== 'string' || row['ticker'] === '') return false;
+  if (row['market'] !== undefined && typeof row['market'] !== 'string') return false;
+  return true;
+}
+
+/**
  * 一个缓存里的持仓。
  *
  * 校验要下到字段：只查 `Array.isArray(positions)` 会放过 `[null]` 或缺 `notional`
@@ -103,9 +119,7 @@ function positionsOf(value: unknown): AssetPortfolio['positions'] | undefined {
   for (const entry of value) {
     if (typeof entry !== 'object' || entry === null) return undefined;
     const row = entry as Record<string, unknown>;
-    const instrumentId = row['instrumentId'];
-    if (typeof instrumentId !== 'string' || instrumentId === '') return undefined;
-    if (row['venue'] !== undefined && typeof row['venue'] !== 'string') return undefined;
+    if (!instrumentOf(row['instrument'])) return undefined;
     for (const field of POSITION_NUMBERS) {
       const number = row[field];
       if (typeof number !== 'number' || !Number.isFinite(number)) return undefined;
@@ -133,7 +147,7 @@ function reconciliationOf(value: unknown): boolean {
   for (const entry of value) {
     if (typeof entry !== 'object' || entry === null) return false;
     const row = entry as Record<string, unknown>;
-    if (typeof row['instrumentId'] !== 'string') return false;
+    if (!instrumentOf(row['instrument'])) return false;
     for (const field of ['oursQty', 'venueQty', 'diffQty'] as const) {
       if (typeof row[field] !== 'number' || !Number.isFinite(row[field])) return false;
     }

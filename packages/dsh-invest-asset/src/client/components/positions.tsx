@@ -16,6 +16,7 @@ import type { AccountView, ExecutorView, PositionView } from 'dsh-invest-executo
 import type { PositionCardUiProps } from 'dsh-invest-executor-ui';
 import { resolveExecutorUi } from 'dsh-invest-executor-ui/registry';
 import type { AssetPortfolio } from '../types.ts';
+import { instrumentLabelOf } from '../format.ts';
 import {
   formatMoney,
   formatPct,
@@ -214,7 +215,7 @@ function positionViewOf(row: AssetPositionRow, context: CardContext): PositionVi
   return {
     executorId: context.executor.executorId,
     accountId: context.account.accountId,
-    instrument: row.instrumentId,
+    instrument: row.instrument.ticker,
     mode: context.executor.mode,
     qty: String(row.qty),
     avg: String(row.avgPrice),
@@ -244,11 +245,11 @@ function PositionTable(props: {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr className="dsh-invest-asset-position" key={row.instrumentId}>
+            <tr className="dsh-invest-asset-position" key={instrumentLabelOf(row.instrument)}>
               <td className="dsh-invest-asset-cell-symbol">
                 <span className="dsh-invest-asset-symbol-line">
                   {onOpenInstrument === undefined ? (
-                    <span className="dsh-invest-asset-symbol">{row.instrumentId}</span>
+                    <span className="dsh-invest-asset-symbol">{row.instrument.ticker}</span>
                   ) : (
                     <button
                       type="button"
@@ -256,7 +257,7 @@ function PositionTable(props: {
                       title={t('asset.col.instrument')}
                       onClick={() => { if (row.target !== undefined) onOpenInstrument(row.target); }}
                     >
-                      {row.instrumentId}
+                      {row.instrument.ticker}
                     </button>
                   )}
                   <span className={`dsh-invest-asset-side is-${row.side}`}>{sideOf(row, t)}</span>
@@ -329,7 +330,7 @@ export function PositionsTable(props: PositionsTableProps): ReactElement {
       <div className="dsh-invest-asset-position-cards">
         {rows.map((row) => (
           <PositionCard
-            key={row.instrumentId}
+            key={instrumentLabelOf(row.instrument)}
             t={context.t}
             executor={context.executor}
             account={context.account}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApprovalQueue } from '../../../src/host/trading/approval-queue.ts';
 
-const order = { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
+const order = { executorSessionId: 'r1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy' as const, qty: 1, limitPrice: 2 };
 
 describe('approval queue', () => {
   it('uses defaults when no options are given', () => {

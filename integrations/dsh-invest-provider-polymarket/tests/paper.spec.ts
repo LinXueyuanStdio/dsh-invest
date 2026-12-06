@@ -38,7 +38,7 @@ function account(balance = 1_000): TradingAccount {
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 'es1', accountId: 'a1',
-    instrumentId: '0xabc.0', instrument: { venue: 'polymarket', ticker: '0xabc.0' }, side: 'buy', type: 'market', qty: 100, referencePrice: 0.4,
+    instrument: { venue: 'polymarket', ticker: '0xabc.0' }, side: 'buy', type: 'market', qty: 100, referencePrice: 0.4,
     basis: 'sig', ...overrides,
   } as OrderIntent;
 }
@@ -63,6 +63,7 @@ describe('Polymarket paper 执行器', () => {
     expect(fill.feeNotional).toBeUndefined();
     let snapshot = await ex.snapshotExecutorSession(account(), 'es1');
     expect(snapshot.cash).toBeCloseTo(960, 8);
+    expect(snapshot.positions[0]?.instrument).toEqual({ venue: 'polymarket', ticker: '0xabc.0' });
 
     const later = paper({ '0xabc.0': 0.55 });
     later.restoreState('es1', ex.readState('es1'));
@@ -80,9 +81,9 @@ describe('Polymarket paper 执行器', () => {
       .rejects.toMatchObject({ message: 'paper-price-unavailable' });
   });
 
-  it('湖查询剥掉 polymarket venue 段', async () => {
-    const ex = paper({ '0xabc.0': 0.4 });
-    const fill = await ex.place(intent({ instrumentId: 'polymarket:0xabc.0' }), account());
+  it('湖查询只用结构化标的的 ticker', async () => {
+    const ex = paper({ '0xdef.0': 0.4 });
+    const fill = await ex.place(intent({ instrument: { venue: 'polymarket', ticker: '0xdef.0' } }), account());
     expect(fill.price).toBe(0.4);
   });
 

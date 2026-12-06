@@ -26,9 +26,10 @@ export interface ProtectiveOrderStore {
 const STATUSES: readonly ProtectiveStatus[] = ['armed', 'triggered', 'cancelled', 'failed'];
 
 function validate(order: ProtectiveOrder): void {
-  for (const field of ['id', 'executorSessionId', 'accountId', 'instrumentId', 'clientOrderId'] as const) {
+  for (const field of ['id', 'executorSessionId', 'accountId', 'clientOrderId'] as const) {
     if (order[field].trim() === '') throw new Error('protective order is invalid');
   }
+  if (order.instrument.ticker.trim() === '') throw new Error('protective order is invalid');
   if (!Number.isFinite(order.qty) || order.qty <= 0) throw new Error('protective order is invalid');
   if (!Number.isFinite(order.triggerPrice) || order.triggerPrice <= 0) throw new Error('protective order is invalid');
   if (order.direction !== 'above' && order.direction !== 'below') throw new Error('protective order is invalid');

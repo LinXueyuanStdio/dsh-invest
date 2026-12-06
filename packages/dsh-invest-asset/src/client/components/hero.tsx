@@ -130,7 +130,7 @@ function AssetHeroView(props: AssetHeroProps): ReactElement {
     key: 'concentration',
     label: t('asset.stat.concentration'),
     value: formatShare(concentrationShare),
-    ...(concentration === undefined ? {} : { sub: concentration.instrumentId }),
+    ...(concentration === undefined ? {} : { sub: concentration.instrument.ticker }),
   });
 
   return (

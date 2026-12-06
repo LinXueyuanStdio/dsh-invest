@@ -145,10 +145,9 @@ export async function handleTradingRoute(
     /** 行情湖；`/executors` 用它补 kinds/timeframes/symbols/coverage。 */
     readonly lake?: LakeRouteDeps;
     /**
-     * 行情面 ticker → 交易面 instrumentId（`GET /trading/instrument`）。
+     * 标的身份查询（`GET /trading/instrument`）。
      * 缺席时这条路由回 404，界面回退，而不是假装解析成功。
      */
-    readonly instrumentIdOf?: (venue: string, ticker: string, market?: string) => string | undefined;
     /** 工作区实盘会话：账户由已连接的 live 交易所派生。 */
     readonly liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<
       | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
@@ -188,10 +187,6 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      if (options.instrumentIdOf === undefined) {
-        send(res, 404, { code: 'unknown-instrument', message: '这个部署没有提供标的身份映射。' });
-        return true;
-      }
       const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
       const venue = (params.get('venue') ?? '').trim();
       const ticker = (params.get('ticker') ?? '').trim();
@@ -205,16 +200,9 @@ export async function handleTradingRoute(
         send(res, 404, { code: 'unknown-instrument', message: `${label} 没有交易面的标的身份。` });
         return true;
       }
-      const instrumentId = options.instrumentIdOf(parsed.venue, parsed.symbol, market);
-      if (instrumentId === undefined) {
-        const label = venue !== '' && ticker !== '' ? `${venue}:${ticker}` : (raw || '(空)');
-        send(res, 404, { code: 'unknown-instrument', message: `${label} 没有交易面的标的身份。` });
-        return true;
-      }
       send(res, 200, {
         ok: true,
-        instrumentId,
-        instrument: { venue: parsed.venue, ticker: parsed.symbol, ...(market === undefined ? {} : { market }) },
+        instrument: { venue: parsed.venue, ticker: parsed.symbol, ...(market === undefined ? {} : { market }) } as const,
       });
       return true;
     }

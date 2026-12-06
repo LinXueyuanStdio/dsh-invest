@@ -125,7 +125,7 @@ describe('binance 批量下载', () => {
     });
     const driver = createBinanceUsdmDriver(http, () => Date.UTC(2024, 1, 15));
     const page = await driver.fetchBulk!({
-      kind: 'trade', symbol: 'BTCUSDT', tf: '1d',
+      kind: 'trade', venue: 'binance', marketType: 'linear-usdt', symbol: 'BTCUSDT', tf: '1d',
       from: Date.UTC(2024, 0, 1), to: Date.UTC(2024, 1, 15), limit: 10,
     });
     expect(page?.records.map((bar) => bar.eventTime)).toEqual([
@@ -150,7 +150,7 @@ describe('binance 批量下载', () => {
     });
     const driver = createBinanceSpotLakeDriver(http, () => Date.UTC(2024, 1, 15));
     const page = await driver.bars.fetchBulk!({
-      kind: 'trade', symbol: 'BTCUSDT', tf: '1d',
+      kind: 'trade', venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT', tf: '1d',
       from: Date.UTC(2024, 0, 1), to: Date.UTC(2024, 1, 15), limit: 10,
     });
     expect(page?.records.map((bar) => bar.eventTime)).toEqual([

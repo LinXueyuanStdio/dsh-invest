@@ -177,15 +177,13 @@ describe('binanceManifests', () => {
     });
     const spot = await main.facets.catalog!.list('spot', egress);
     expect(spot.map((row) => row.ticker)).toEqual(['BTC/USDT']);
-    expect(spot[0]!.market).toBe(SPOT_MARKET);
+    expect(spot[0]!.description).toBe('BTC / USDT');
     const linear = await main.facets.catalog!.list('linear-usdt', egress);
     expect(linear.map((row) => row.ticker)).toEqual(['BTC/USDT:USDT']);
-    expect(linear[0]!.market).toBe(LINEAR_MARKET);
     expect(linear[0]!.description).toBe('BTC / USDT Perpetual');
     expect(urls.some((url) => url.includes('/fapi/v1/exchangeInfo'))).toBe(true);
     const inverse = await main.facets.catalog!.list('inverse-btc', egress);
     expect(inverse.map((row) => row.ticker)).toEqual(['BTC/USD:BTC']);
-    expect(inverse[0]!.market).toBe(INVERSE_MARKET);
     expect(inverse[0]!.description).toBe('BTC / USD Perpetual');
   });
 
@@ -384,24 +382,6 @@ describe('binanceManifests', () => {
   });
 });
 
-
-describe('图表下单的标的身份（execution.instrumentIdOf）', () => {
-  const execution = binanceManifests(binanceExecutionFacet())[0]!.facets.execution!;
-
-  it('三个市场都折成交易面形式；认不出的返回 undefined', () => {
-    expect(execution.instrumentIdOf).toBeTypeOf('function');
-    expect(execution.instrumentIdOf!('BTCUSDT')).toBe('BTC/USDT');
-    expect(execution.instrumentIdOf!('BTCUSDT', LINEAR_MARKET)).toBe('BTC/USDT:USDT');
-    // 反向永续的结算币与计价币不同：形式必须自证。
-    expect(execution.instrumentIdOf!('BTCUSD_PERP')).toBe('BTC/USD:BTC');
-    expect(execution.instrumentIdOf!('NOPE')).toBeUndefined();
-  });
-
-  it('测试网也带同一个钩子（同一个身份，不按 manifest 分叉）', () => {
-    const testnet = binanceManifests(binanceExecutionFacet())[1]!;
-    expect(testnet.facets.execution).toBeUndefined();
-  });
-});
 
 describe('日线变体（binance-1d）', () => {
   it('三个市场都是 paper；执行器 id 带 :1d 后缀', () => {

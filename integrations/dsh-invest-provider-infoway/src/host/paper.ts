@@ -18,6 +18,7 @@
  * @module dsh-invest-provider-infoway/host/paper
  */
 
+import { instrumentKeyOf } from 'dsh-invest';
 import type {
   EgressPort,
   ExecutorScope,
@@ -32,9 +33,11 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { parseInstrument } from 'dsh-invest/identity';
 import { createCashPaperExecutor } from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
+
+/** 订单标的的结构化身份；随账本持久化，持仓重建与展示都用它。 */
+type InstrumentRef = OrderIntent['instrument'];
 
 /** 撮合只吃这个周期(与 `TradingExecutor.timeframe` 一致)。 */
 const TIMEFRAME = '1d';
@@ -49,6 +52,7 @@ const CRYPTO_FEE_BPS = 10;
 
 /** 一个现货持仓(只做多)。 */
 interface PaperPosition {
+  readonly instrument: InstrumentRef;
   qty: number;
   avgPrice: number;
 }
@@ -70,7 +74,7 @@ interface PaperBook {
 interface PaperStateBlob {
   kind: 'spot';
   cash: number;
-  positions: readonly (PaperPosition & { instrumentId: string; markPrice: number; notional: number })[];
+  positions: readonly (PaperPosition & { markPrice: number; notional: number })[];
   equity: number;
   realizedPnl: number;
   fees: number;
@@ -125,10 +129,10 @@ function validBar(bar: PaperBar | undefined): bar is PaperBar {
 }
 
 /**
- * 交易面 instrumentId → 本 venue 的行情 ticker。
+ * 结构化标的 → 本 venue 的行情 ticker。
  *
- * 交易面可能是 `infoway.us:AAPL.US`,也可能已经是裸 ticker。只剥自己的前缀;
- * 别的 venue 的标的是 `not-covered`,不拿它去问本包的 history。
+ * 只看 `instrument.venue` 与源侧 ticker；别的 venue 的标的是 `not-covered`，
+ * 不拿它去问本包的 history。
  */
 const VENUE_SUFFIX: Readonly<Record<string, RegExp>> = {
   'infoway.us': /\.US$/i,
@@ -140,11 +144,9 @@ const VENUE_SUFFIX: Readonly<Record<string, RegExp>> = {
   'infoway.tw': /\.TW$/i,
 };
 
-function symbolOf(venue: string, instrumentId: string): { readonly symbol: string } | { readonly error: string } {
-  const text = instrumentId.trim();
-  const parts = parseInstrument(text);
-  if (parts !== undefined && parts.venue !== venue.toLowerCase()) return { error: 'history-venue-mismatch' };
-  const symbol = parts === undefined ? text : parts.symbol;
+function symbolOf(venue: string, instrument: InstrumentRef): { readonly symbol: string } | { readonly error: string } {
+  if (instrument.venue.toLowerCase() !== venue.toLowerCase()) return { error: 'history-venue-mismatch' };
+  const symbol = instrument.ticker.trim();
   const suffix = VENUE_SUFFIX[venue];
   if (symbol === '' || (suffix !== undefined && !suffix.test(symbol))) return { error: 'history-venue-mismatch' };
   return { symbol };
@@ -179,13 +181,26 @@ function parseState(raw: unknown): PaperBook {
   for (const row of value['positions']) {
     if (typeof row !== 'object' || row === null) return fail();
     const position = row as Record<string, unknown>;
-    const instrumentId = position['instrumentId'];
+    // 旧记录只有 instrumentId：没有结构化身份就丢弃，不再回退拆字符串。
+    const rawInstrument = position['instrument'];
+    if (typeof rawInstrument !== 'object' || rawInstrument === null) continue;
+    const instrumentRow = rawInstrument as Record<string, unknown>;
+    const venue = instrumentRow['venue'];
+    const ticker = instrumentRow['ticker'];
+    const market = instrumentRow['market'];
+    if (typeof venue !== 'string' || typeof ticker !== 'string' || venue === '' || ticker === '') continue;
+    const instrument: InstrumentRef = {
+      venue,
+      ticker,
+      ...(typeof market === 'string' ? { market } : {}),
+    };
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];
     // 现货不可能有负持仓:出现就是坏文件。
-    if (typeof instrumentId !== 'string' || !finite(qty) || qty <= 0 || !finite(avgPrice)) return fail();
-    positions[instrumentId] = { qty, avgPrice };
-    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[instrumentId] = position['markPrice'];
+    if (!finite(qty) || qty <= 0 || !finite(avgPrice)) return fail();
+    const key = instrumentKeyOf(instrument);
+    positions[key] = { instrument, qty, avgPrice };
+    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[key] = position['markPrice'];
   }
   return {
     cash,
@@ -211,10 +226,6 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
   const feeBps = crypto ? CRYPTO_FEE_BPS : 0;
   const quantityStep = crypto ? 0.000001 : 1;
   const minQty = crypto ? 0.000001 : 1;
-  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
-  function tickerOfIntent(intent: OrderIntent): string {
-    return intent.instrument.ticker;
-  }
 
   const books = new Map<string, PaperBook>();
   /** 按行情 ticker 缓存的最近日线。 */
@@ -278,8 +289,8 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     }
   }
 
-  async function markOf(instrumentId: string, fallback: number): Promise<number> {
-    const located = symbolOf(options.venue, instrumentId);
+  async function markOf(instrument: InstrumentRef, fallback: number): Promise<number> {
+    const located = symbolOf(options.venue, instrument);
     if ('error' in located) return fallback;
     const bar = await barOf(located.symbol);
     return bar !== undefined && bar.close > 0 ? bar.close : fallback;
@@ -322,7 +333,9 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
   }
 
   function applyFill(book: PaperBook, intent: OrderIntent, price: number, at: number): OrderFill {
-    const current = book.positions[intent.instrumentId];
+    const instrument = intent.instrument;
+    const key = instrumentKeyOf(instrument);
+    const current = book.positions[key];
     const held = current?.qty ?? 0;
     const notional = intent.qty * price;
     const fee = feeOf(notional);
@@ -334,25 +347,25 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
       const avgPrice = held === 0 || current === undefined
         ? price
         : (held * current.avgPrice + notional) / qty;
-      book.positions[intent.instrumentId] = { qty, avgPrice };
+      book.positions[key] = { instrument, qty, avgPrice };
       book.cash -= notional + fee;
     } else {
       if (current === undefined || held < intent.qty) throw paperExecutionError('insufficient-position');
       book.realizedPnl += (price - current.avgPrice) * intent.qty;
       book.cash += notional - fee;
       const qty = held - intent.qty;
-      if (qty <= 0) delete book.positions[intent.instrumentId];
-      else book.positions[intent.instrumentId] = { qty, avgPrice: current.avgPrice };
+      if (qty <= 0) delete book.positions[key];
+      else book.positions[key] = { instrument: current.instrument, qty, avgPrice: current.avgPrice };
     }
 
-    book.marks[intent.instrumentId] = price;
+    book.marks[key] = price;
     book.fees += fee;
     book.seq += 1;
     return {
       clientOrderId: intent.clientOrderId,
       fillId: `${intent.clientOrderId}:${book.seq}`,
       accountId: intent.accountId,
-      instrumentId: intent.instrumentId,
+      instrument,
       side: intent.side,
       qty: intent.qty,
       price,
@@ -366,13 +379,13 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     const book = bookOf(account, executorSessionId);
     let positionsValue = 0;
     const positions: HoldingView[] = [];
-    for (const [instrumentId, position] of Object.entries(book.positions)) {
-      const mark = await markOf(instrumentId, book.marks[instrumentId] ?? position.avgPrice);
-      book.marks[instrumentId] = mark;
+    for (const [key, position] of Object.entries(book.positions)) {
+      const mark = await markOf(position.instrument, book.marks[key] ?? position.avgPrice);
+      book.marks[key] = mark;
       const notional = position.qty * mark;
       positionsValue += notional;
       positions.push({
-        instrumentId,
+        instrument: position.instrument,
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: mark,
@@ -413,7 +426,7 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
       const sessionId = intent.executorSessionId === '' ? 'default' : intent.executorSessionId;
       const book = bookOf(account, sessionId);
       const at = now();
-      const located = symbolOf(options.venue, tickerOfIntent(intent));
+      const located = symbolOf(options.venue, intent.instrument);
       if ('error' in located) throw paperExecutionError(located.error);
 
       const qty = sizeOf(intent.qty);
@@ -462,11 +475,11 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
       const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       let positionsValue = 0;
-      const positions: PaperStateBlob['positions'] = Object.entries(book.positions).map(([instrumentId, position]) => {
-        const markPrice = book.marks[instrumentId] ?? position.avgPrice;
+      const positions: PaperStateBlob['positions'] = Object.entries(book.positions).map(([key, position]) => {
+        const markPrice = book.marks[key] ?? position.avgPrice;
         const notional = position.qty * markPrice;
         positionsValue += notional;
-        return { instrumentId, qty: position.qty, avgPrice: position.avgPrice, markPrice, notional };
+        return { instrument: position.instrument, qty: position.qty, avgPrice: position.avgPrice, markPrice, notional };
       });
       const state: PaperStateBlob = {
         kind: 'spot',
@@ -511,13 +524,8 @@ export interface InfowayCnPaperOptions {
 export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): TradingExecutor {
   const quantityStep = 100;
 
-  /** 意图里的源侧 ticker：结构化身份优先（旧事件才回退到拆 instrumentId）。 */
-  function tickerOfIntent(intent: OrderIntent): string {
-    return intent.instrument.ticker;
-  }
-
   function located(intent: OrderIntent): { symbol: string } | undefined {
-    const found = symbolOf(options.venue, tickerOfIntent(intent));
+    const found = symbolOf(options.venue, intent.instrument);
     return 'error' in found ? undefined : found;
   }
 

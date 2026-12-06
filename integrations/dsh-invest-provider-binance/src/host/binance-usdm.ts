@@ -57,7 +57,10 @@ export function fromExchangeInfo(item: unknown, marketType: DerivativeMarket = L
   if (typeof item !== 'object' || item === null) return undefined;
   const record = item as Record<string, unknown>;
   const expectedQuote = marketType === INVERSE_MARKET ? 'USD' : 'USDT';
-  if (record['contractType'] !== 'PERPETUAL' || record['quoteAsset'] !== expectedQuote) return undefined;
+  // 股票/ETF/商品永续是 `TRADIFI_PERPETUAL`，与加密永续共用同一个 fapi K 线端点。
+  const contractType = record['contractType'];
+  const perpetual = contractType === 'PERPETUAL' || contractType === 'TRADIFI_PERPETUAL';
+  if (!perpetual || record['quoteAsset'] !== expectedQuote) return undefined;
   const number = (name: string): number | undefined => {
     const value = Number(record[name]);
     return Number.isFinite(value) ? value : undefined;

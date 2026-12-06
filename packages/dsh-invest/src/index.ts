@@ -438,6 +438,7 @@ export type {
   ExecutionMode,
   HoldingView,
   OrderFill,
+  OrderInstrumentRef,
   OrderIntent,
   OrderStatusView,
   OrderType,
@@ -445,6 +446,7 @@ export type {
   TradingAccount,
   ExecutorSession,
 } from './shared/trading/index.ts';
+export { instrumentKeyOf, instrumentLabelOf } from './shared/trading/index.ts';
 export type { InvestSourcesRegistry } from './host/sources/contracts.ts';
 export type {
   ProviderConfigBackend,
@@ -993,13 +995,6 @@ export interface InvestHandlerExtras {
   lake?: (hints: WorkspaceHints) => LakeRouteDeps | undefined | Promise<LakeRouteDeps | undefined>;
   /** 回测引擎注册表;缺席时回测路由回 503。 */
   backtestEngines?: import('./host/backtest/engines.ts').BacktestEngineRegistry;
-  /**
-   * 行情面 ticker → 交易面 instrumentId（读 provider 的 `execution.instrumentIdOf`）。
-   *
-   * 缺席时 `/trading/instrument` 回 404，图表下单回退到「按 ticker 猜」的旧行为 ——
-   * 这就是没接这条能力的部署该有的样子，而不是假装解析成功。
-   */
-  instrumentIdOf?: (venue: string, ticker: string, market?: string) => string | undefined;
   /**
    * 执行器工厂实例化失败（按工作区）。`/health` 用它回答「为什么 executor-missing」——
    * 否则只有一行 console.warn，而部署里没人看得到。
@@ -2525,7 +2520,6 @@ export function createInvestHandler(
       const lakeDeps = extras.lake === undefined ? undefined : await extras.lake(sessionHintOf(req));
       await handleTradingRoute(req, res, route, runtime, {
         backtestEngines: extras?.backtestEngines,
-        ...(extras?.instrumentIdOf === undefined ? {} : { instrumentIdOf: extras.instrumentIdOf }),
         ...(exchanges === undefined ? {} : { exchanges }),
         ...(pluginSources === undefined ? {} : { sources: pluginSources }),
         ...(lakeDeps === undefined ? {} : { lake: lakeDeps }),
@@ -4375,7 +4369,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           trading: opened.trading,
           append,
           marketType: opened.trading.marketType,
-          instrumentIdOf: (instrument) => investRuntime.instrumentIdOf(instrument.venue, instrument.ticker, instrument.market) ?? instrument.ticker,
           now: () => Date.now(),
         }));
       }
@@ -4477,6 +4470,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         }),
       }),
       onTriggerFired: async (handle, fire, definition) => deliverTriggerFire({
+        sessionId: handle.id,
         definition,
         fire,
         agents: await host.listAgents(handle.id),
@@ -6067,7 +6061,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             return (isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root)).host.fireWebhook(id, triggerId, input);
           },
           exchanges: exchangesFor,
-          instrumentIdOf: (venue, ticker, market) => investRuntime.instrumentIdOf(venue, ticker, market),
           updateCheck: (hints, force) => runtime.updateCheck(hints, { force }),
           pluginSources: () => sourceRegistry.list(),
           pluginSource: (id) => sourceRegistry.source(id),

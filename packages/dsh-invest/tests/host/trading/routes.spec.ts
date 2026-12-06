@@ -19,7 +19,7 @@ interface CallResult {
 
 const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]; liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<{ readonly ok: true; readonly executorSessionId: string; readonly reused: boolean } | { readonly ok: false; readonly code: string; readonly message: string }>; liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }> } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]; liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<{ readonly ok: true; readonly executorSessionId: string; readonly reused: boolean } | { readonly ok: false; readonly code: string; readonly message: string }>; liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }> } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -41,7 +41,6 @@ async function call(route: string, options: { method?: string; body?: unknown; r
   const promise = handleTradingRoute(req as never, res as never, route, options.runtime ?? runtime, {
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.backtestEngines === undefined ? {} : { backtestEngines: options.backtestEngines }),
-    ...(options.instrumentIdOf === undefined ? {} : { instrumentIdOf: options.instrumentIdOf }),
     ...(options.lake === undefined ? {} : { lake: options.lake }),
     ...(options.sources === undefined ? {} : { sources: options.sources }),
     ...(options.liveSession === undefined ? {} : { liveSession: options.liveSession }),
@@ -317,7 +316,9 @@ describe('trading routes', () => {
     expect(listed.status).toBe(200);
     expect(listed.body).toMatchObject({ allocations: [], revision: 3 });
 
-    const item = { strategyId: 's1', accountId: 'a1', instrumentId: 'BTC/USDT', share: 0.5 };
+    const item = {
+      strategyId: 's1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, share: 0.5,
+    };
     const written = await call('/trading/allocations', { method: 'PUT', body: { allocations: [item], baseRevision: 3 }, runtime: stub });
     expect(written.status).toBe(200);
     expect(written.body).toMatchObject({ revision: 4 });
@@ -859,31 +860,26 @@ describe('trading routes', () => {
 
 
 describe('/trading/instrument', () => {
-  const resolver = (venue: string, ticker: string): string | undefined =>
-    venue === 'binance' && ticker === 'BTCUSD_PERP' ? 'BTC/USD:BTC' : undefined;
-
-  it('把行情面 ticker 折成交易面 instrumentId（venue 段大小写不敏感）', async () => {
-    const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP', { instrumentIdOf: resolver });
+  it('把行情面 ticker 折成结构化标的（venue 段大小写不敏感）', async () => {
+    const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP');
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ ok: true, instrumentId: 'BTC/USD:BTC', instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' } });
+    expect(result.body).toEqual({ ok: true, instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' } });
   });
 
   it('也接受结构化 venue/ticker，不再要求拼 instrument 串', async () => {
-    const result = await call('/trading/instrument?venue=BINANCE&ticker=BTCUSD_PERP', { instrumentIdOf: resolver });
+    const result = await call('/trading/instrument?venue=BINANCE&ticker=BTCUSD_PERP');
     expect(result.status).toBe(200);
-    expect(result.body).toEqual({ ok: true, instrumentId: 'BTC/USD:BTC', instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' } });
+    expect(result.body).toEqual({ ok: true, instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' } });
   });
 
-  it('认不出的标的 / 缺参数 / 没接能力都是 404，不编一个 id', async () => {
-    expect((await call('/trading/instrument?instrument=BINANCE:NOPE', { instrumentIdOf: resolver })).status).toBe(404);
-    expect((await call('/trading/instrument', { instrumentIdOf: resolver })).status).toBe(404);
-    const unsupported = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP');
-    expect(unsupported.status).toBe(404);
-    expect(unsupported.body.code).toBe('unknown-instrument');
+  it('认不出的标的 / 缺参数都是 404，不编一个身份', async () => {
+    expect((await call('/trading/instrument?instrument=NOPE')).status).toBe(404);
+    expect((await call('/trading/instrument?instrument=BINANCE:')).status).toBe(404);
+    expect((await call('/trading/instrument')).status).toBe(404);
   });
 
   it('只接受 GET/HEAD', async () => {
-    const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP', { method: 'POST', instrumentIdOf: resolver });
+    const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP', { method: 'POST' });
     expect(result.status).toBe(405);
   });
 });

@@ -134,6 +134,19 @@ export function upstreamSymbolOf(series: {
 }
 
 /**
+ * 结构化身份 → 上游 symbol。
+ * @param ref - `{ ticker, market }`；market 决定合约形态。
+ * @returns 上游连写 symbol。
+ */
+export function upstreamTickerOf(ref: { readonly ticker: string; readonly market?: string }): string {
+  const market = ref.market === undefined ? undefined : marketOfKey(ref.market);
+  return upstreamSymbolOf({
+    symbol: ref.ticker,
+    ...(market?.contract === undefined ? {} : { contract: market.contract }),
+  });
+}
+
+/**
  * 一次读的市场：只读结构化 `family`/`contract`。
  * @param series - 订阅/历史查询的结构化身份。
  * @returns 规范市场键。
@@ -187,26 +200,6 @@ export function binanceCoinmInstrument(symbol: string): string {
   return `${base}/USD:${base}${expiry === undefined || expiry === 'PERP' ? '' : `-${expiry}`}`;
 }
 
-/**
- * 行情面 ticker → **交易面**的 instrumentId。
- *
- * 迁到「市场键 + 规范标的」之后，两者是同一个字符串去掉市场键：行情面
- * `inverse-btc:BTC/USD:BTC` → 交易面 `BTC/USD:BTC`。旧写法（`BTCUSD_PERP`、
- * `linear-usdt:BTCUSDT`）也能折，供迁移期与手写输入使用。
- * @param ticker - 行情面 ticker（可带 venue 段）。
- * @returns 交易面 instrumentId；认不出时 undefined。
- */
-export function tradingInstrumentOf(ticker: string, market?: string): string | undefined {
-  const text = ticker.trim();
-  if (text === '') return undefined;
-  if (market !== undefined) {
-    const identity = marketOfKey(market);
-    if (identity === undefined) return undefined;
-    return canonicalSymbolOf(market, text);
-  }
-  // 没有市场声明时只认 DAPI 原生反向写法；其余按现货折。
-  return canonicalSymbolOf(isInverseTicker(text) ? INVERSE_MARKET : SPOT_MARKET, text);
-}
 
 
 /**

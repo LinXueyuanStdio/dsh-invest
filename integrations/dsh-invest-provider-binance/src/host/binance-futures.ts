@@ -31,7 +31,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { intentTickerOf } from './intent-instrument.ts';
-import { upstreamTickerOf } from '../shared/market.ts';
+import { baseQuoteOf, LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import {
   createBinanceRest,
   credentialPrefixOf,
@@ -42,7 +42,6 @@ import {
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
-import { baseQuoteOf } from '../shared/market.ts';
 import { executionError } from './execution-error.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
@@ -352,7 +351,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = upstreamTickerOf(intent.instrument ?? { ticker: intentTickerOf(intent), market: 'linear-usdt' });
+      const symbol = upstreamTickerOf(intent.instrument);
       const filters = await rest.filtersFor(account, symbol, '/fapi/v1/exchangeInfo');
       const stepSize = intent.type === 'market' ? filters.marketStepSize ?? filters.stepSize : filters.stepSize;
       const minQty = intent.type === 'market' ? filters.marketMinQty ?? filters.minQty : filters.minQty;
@@ -447,8 +446,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intentTickerOf(intent),
-          ...(intent.instrument === undefined ? {} : { instrument: intent.instrument }),
+          instrument: intent.instrument,
           side: intent.side,
           type: intent.type,
           entryType: entryTypeOf(intent),
@@ -492,8 +490,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intentTickerOf(intent),
-          ...(intent.instrument === undefined ? {} : { instrument: intent.instrument }),
+          instrument: intent.instrument,
           side: intent.side,
           type: 'limit',
           qty: intent.qty,
@@ -509,8 +506,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
-        instrumentId: intentTickerOf(intent),
-        ...(intent.instrument === undefined ? {} : { instrument: intent.instrument }),
+        instrument: intent.instrument,
         side: intent.side,
         qty,
         price: fillPrice,
@@ -621,7 +617,11 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         const leverage = rest.numberField(position, 'leverage');
         const marginType = position['marginType'];
         positions.push({
-          instrumentId: binanceFuturesInstrument(symbol),
+          instrument: {
+            venue: 'binance',
+            ticker: binanceFuturesInstrument(symbol),
+            market: LINEAR_MARKET,
+          },
           qty,
           avgPrice,
           markPrice,

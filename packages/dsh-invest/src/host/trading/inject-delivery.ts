@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { MuxSubscriptionDelivery } from '../mux/session-subscriptions.ts';
-import { injectionPayloadOf } from './wake-policy.ts';
 
 /** 订阅帧交给 agent 的正文上限（UTF-8 字节）；与 format 的 inject 校验一致。 */
 const MAX_BODY_BYTES = 16_384;
@@ -214,11 +213,9 @@ export function createInjectionDelivery(options: InjectionDeliveryOptions): Inje
   }
 
   return async (delivery) => {
-    const payload = injectionPayloadOf(delivery.payload);
-    if (payload === undefined) return {};
     const injectionId = `inj_${newId()}`;
     const messageId = `msg_${injectionId}`;
-    const text = injectionBodyOf(payload === delivery.payload ? delivery : { ...delivery, payload });
+    const text = injectionBodyOf(delivery);
     await options.append(delivery, {
       v: 2,
       type: 'inject/prepared',

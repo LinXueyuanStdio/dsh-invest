@@ -50,7 +50,7 @@ export interface InstrumentDetailControllerDeps {
   readonly downColor?: string;
   readonly now?: () => number;
   readonly onFocus?: () => void;
-  readonly onSelect?: (target: InstrumentDetailTarget) => void;
+  readonly onSelect?: (target: DetailTarget) => void;
   readonly onBack?: () => void;
   readonly onSearch?: () => void;
   readonly onToast?: (message: string, kind?: 'info' | 'success' | 'error') => void;

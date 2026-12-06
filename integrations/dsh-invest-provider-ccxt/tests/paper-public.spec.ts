@@ -19,6 +19,7 @@ const EXCHANGE: CcxtExchangeLike = {
     },
   },
   has: { fetchMarkPrice: true, fetchFundingRateHistory: true },
+  fetchOHLCV: async () => [],
   fetchMarkPrice: async () => ({ markPrice: '61234.5' }),
   fetchTicker: async () => ({ last: '60000' }),
   fetchFundingRateHistory: async () => [
@@ -67,6 +68,7 @@ describe('ccxt paper public data', () => {
         'BTC/USD:BTC': { symbol: 'BTC/USD:BTC', inverse: true, type: 'swap', contractSize: 100, settle: 'BTC' },
       },
       fetchTicker: async () => ({ last: '50000' }),
+      fetchOHLCV: async () => [],
     } as CcxtExchangeLike);
     await expect(inverse.data.market('BTC/USD:BTC')).resolves.toEqual({ kind: 'inverse', contractSize: 100, settle: 'BTC' });
   });
@@ -90,6 +92,7 @@ describe('ccxt paper public data', () => {
       precisionMode: 4,
       markets: EXCHANGE.markets,
       fetchTicker: async () => ({ last: '60000' }),
+      fetchOHLCV: async () => [],
     } as CcxtExchangeLike);
     await expect(tickerOnly.data.markPrice('BTC/USDT')).resolves.toBe(60_000);
   });
@@ -106,6 +109,7 @@ describe('ccxt paper public data', () => {
       precisionMode: 4,
       markets: EXCHANGE.markets,
       fetchTicker: async () => ({ last: '60000' }),
+      fetchOHLCV: async () => [],
     } as CcxtExchangeLike);
     await expect(data.funding('BTC/USDT', 1, 2)).resolves.toBeUndefined();
   });
@@ -122,6 +126,7 @@ describe('ccxt paper public data', () => {
         loadMarkets: async () => { throw new Error('markets down'); },
         fetchTicker: async () => { throw new Error('ticker down'); },
         fetchFundingRateHistory: async () => { throw new Error('funding down'); },
+        fetchOHLCV: async () => [],
       } as CcxtExchangeLike),
       warn,
     });

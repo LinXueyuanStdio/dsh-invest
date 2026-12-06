@@ -14,13 +14,14 @@
  * @module dsh-invest/host/trading/order-ledger
  */
 
-import { orderEntryTypeOf, type OrderIntent } from '../../shared/trading/index.ts';
+import { instrumentKeyOf, orderEntryTypeOf, type OrderIntent, type OrderInstrumentRef } from '../../shared/trading/index.ts';
+import { instrumentOfRaw } from './order-state.ts';
 import type { FileStore } from './file-store.ts';
 import { csvDate, csvClock, csvNumber, csvTime, encodeCsv, parseCsv, parseCsvTime, type CsvRow } from './csv.ts';
 
-/** 表头:你给的 16 列 + 委托编号与机器侧必须落盘的字段。 */
+/** 表头:你给的 16 列 + 标的身份与机器侧必须落盘的字段。 */
 export const TRANSACTION_HEADERS = [
-  '日期', '委托时间', '品种', '标的', '交易类型', '下单类型', '成交数量', '成交价', '成交额',
+  '日期', '委托时间', '品种', '标的', 'venue', '市场', '交易类型', '下单类型', '成交数量', '成交价', '成交额',
   '委托数量', '委托价格', '平仓盈亏', '手续费', '退出原因', '状态', '最后更新时间', '委托编号',
   '账户编号', '交易所订单号', '只减仓', '退出计划', '成交时间',
   '条件类型', '触发价', '生效时间', '只做Maker', '追踪比例', '追踪激活价',
@@ -31,7 +32,7 @@ interface OrderRow {
   clientOrderId: string;
   placedAt: number;
   updatedAt: number;
-  instrumentId: string;
+  instrument: OrderInstrumentRef;
   side: 'buy' | 'sell';
   type: 'limit' | 'market';
   qty: number;
@@ -126,15 +127,22 @@ function numberOf(value: string | undefined): number | undefined {
 }
 
 /**
- * 旧文件里被压过的代码（`BTCUSDT`）才展开；带 `/` 或 `:` 的一律原样返回。
- *
- * 压缩是有损的（`BTC/USD:BTC` 与 `BTCUSD:BTC` 压成同一个串），所以新行不再压：
- * 读回的身份必须与写侧的 `instrumentId` 逐字相同。
+ * 从 CSV 的两列读结构化标的；venue 或 ticker 缺一不可。
+ * @param venue - `venue` 格。
+ * @param ticker - `标的` 格。
+ * @param market - `市场` 格；`-` 与空表示单市场 venue。
+ * @returns 结构化标的；缺必要列时 undefined。
  */
-function expand(symbol: string): string {
-  if (symbol.includes('/') || symbol.includes(':')) return symbol;
-  const match = /^(.*?)(USDT|USDC|BUSD|USD)$/.exec(symbol);
-  return match === null || match[1] === '' ? symbol : `${match[1]}/${match[2]}`;
+function instrumentOfCells(venue: string | undefined, ticker: string | undefined, market: string | undefined): OrderInstrumentRef | undefined {
+  const venueText = (venue ?? '').trim();
+  const tickerText = (ticker ?? '').trim();
+  const marketText = (market ?? '').trim();
+  if (venueText === '' || tickerText === '') return undefined;
+  return {
+    venue: venueText,
+    ticker: tickerText,
+    ...(marketText === '' || marketText === '-' ? {} : { market: marketText }),
+  };
 }
 
 /** 从「退出原因」拆回 reason / exitPlan。 */
@@ -157,7 +165,8 @@ function recomputeRealized(rows: readonly OrderRow[]): void {
     if (row.filledQty === 0) continue;
     const price = row.filledAvgPrice ?? Math.abs(row.filledNotional / row.filledQty);
     let remaining = Math.abs(row.filledQty);
-    const book = books.get(row.instrumentId) ?? [];
+    const key = instrumentKeyOf(row.instrument);
+    const book = books.get(key) ?? [];
     if (book.length > 0 && book[0]!.side !== row.side) {
       while (remaining > 0 && book.length > 0 && book[0]!.side !== row.side) {
         const lot = book[0]!;
@@ -169,7 +178,7 @@ function recomputeRealized(rows: readonly OrderRow[]): void {
       }
     }
     if (remaining > 0) book.push({ side: row.side, qty: remaining, price });
-    books.set(row.instrumentId, book);
+    books.set(key, book);
   }
 }
 
@@ -254,7 +263,18 @@ export function createOrderLedger(options: {
     if (idIndex < 0) throw new Error('journal corrupt: transaction.csv missing 委托编号');
     const placedIndex = index('日期');
     const clockIndex = index('委托时间');
-    const instrumentIndex = index('标的');
+    const tickerIndex = index('标的');
+    const venueColumnIndex = index('venue');
+    const marketIndex = index('市场');
+    /*
+     * 旧表只有压过的 `标的`（`BTCUSDT`），没有 venue/市场 列。展开那个串是有损的，
+     * 所以旧行整体丢弃，不从串里反解身份。
+     */
+    if (tickerIndex < 0 || venueColumnIndex < 0 || marketIndex < 0) {
+      rows = [];
+      rowsIdentity = identity;
+      return rows;
+    }
     const sideIndex = index('交易类型');
     const typeIndex = index('下单类型');
     const qtyIndex = index('委托数量');
@@ -267,7 +287,7 @@ export function createOrderLedger(options: {
     const statusIndex = index('状态');
     const updatedIndex = index('最后更新时间');
     const accountIndex = index('账户编号');
-    const venueIndex = index('交易所订单号');
+    const venueOrderIdIndex = index('交易所订单号');
     const reduceIndex = index('只减仓');
     const planIndex = index('退出计划');
     const filledAtIndex = index('成交时间');
@@ -280,10 +300,11 @@ export function createOrderLedger(options: {
     const values: OrderRow[] = [];
     for (const row of table.slice(1)) {
       const clientOrderId = row[idIndex]?.trim() ?? '';
-      const symbol = (row[instrumentIndex] ?? '').trim();
       const sideText = (row[sideIndex] ?? '').trim();
       // 形状不对的行跳过:不把非法方向/零数量/无价格的成交猜成真实订单。
       if (clientOrderId === '' || (sideText !== '买' && sideText !== '卖')) continue;
+      const instrument = instrumentOfCells(row[venueColumnIndex], row[tickerIndex], row[marketIndex]);
+      if (instrument === undefined) continue;
       const qty = numberOf(row[qtyIndex]);
       const filledQty = numberOf(row[filledIndex]) ?? 0;
       const avg = numberOf(row[avgIndex]);
@@ -301,7 +322,7 @@ export function createOrderLedger(options: {
         clientOrderId,
         placedAt,
         updatedAt,
-        instrumentId: expand(symbol),
+        instrument,
         side: sideText === '卖' ? 'sell' : 'buy',
         type: (row[typeIndex] ?? '') === '市价单' ? 'market' : 'limit',
         qty,
@@ -316,7 +337,7 @@ export function createOrderLedger(options: {
         ...(exitPlan === undefined ? {} : { exitPlan }),
         status: row[statusIndex] ?? STATUS.pending,
         ...(textOf(row[accountIndex]) === undefined ? {} : { accountId: textOf(row[accountIndex]) }),
-        ...(textOf(row[venueIndex]) === undefined ? {} : { venueOrderId: textOf(row[venueIndex]) }),
+        ...(textOf(row[venueOrderIdIndex]) === undefined ? {} : { venueOrderId: textOf(row[venueOrderIdIndex]) }),
         ...(reduceText === '是' || reduceText === 'true' || reduceText === '1' ? { reduceOnly: true } : {}),
         ...(textOf(row[entryIndex]) === undefined ? {} : { entryType: textOf(row[entryIndex]) }),
         ...(numberOf(row[triggerIndex]) === undefined ? {} : { triggerPrice: numberOf(row[triggerIndex]) }),
@@ -339,7 +360,9 @@ export function createOrderLedger(options: {
         csvDate(row.placedAt),
         csvClock(row.placedAt),
         '加密货币',
-        row.instrumentId,
+        row.instrument.ticker,
+        row.instrument.venue,
+        row.instrument.market ?? '-',
         row.side === 'buy' ? '买' : '卖',
         row.type === 'market' ? '市价单' : '限价单',
         csvNumber(row.filledQty),
@@ -380,7 +403,7 @@ export function createOrderLedger(options: {
     let row = values.find((entry) => entry.clientOrderId === id);
     if (row === undefined) {
       row = {
-        clientOrderId: id, placedAt: 0, updatedAt: 0, instrumentId: '', side: 'buy', type: 'limit',
+        clientOrderId: id, placedAt: 0, updatedAt: 0, instrument: { venue: '', ticker: '' }, side: 'buy', type: 'limit',
         qty: 0, filledQty: 0, filledNotional: 0, realizedPnl: 0, reason: '', status: STATUS.pending,
       };
       values.push(row);
@@ -407,7 +430,7 @@ export function createOrderLedger(options: {
             const row = rowOf(values, id);
             row.placedAt = row.placedAt === 0 ? at : row.placedAt;
             row.updatedAt = at;
-            row.instrumentId = textOf(intent['instrumentId']) ?? row.instrumentId;
+            row.instrument = instrumentOfRaw(intent['instrument']) ?? row.instrument;
             row.side = sideOf(intent['side']) ?? row.side;
             row.type = intent['type'] === 'market' ? 'market' : 'limit';
             row.qty = (sideOf(intent['side']) === 'sell' ? -1 : 1) * Math.abs(finiteOf(intent['qty']) ?? 0);
@@ -434,8 +457,8 @@ export function createOrderLedger(options: {
           if (id !== undefined && fill !== undefined && signedQty !== undefined && price !== undefined) {
             const row = rowOf(values, id);
             const side = sideOf(fill['side']) ?? row.side;
-            const instrument = textOf(fill['instrumentId']);
-            if (instrument !== undefined) row.instrumentId = instrument;
+            const fillInstrument = instrumentOfRaw(fill['instrument']);
+            if (fillInstrument !== undefined) row.instrument = fillInstrument;
             row.side = side;
             if (row.placedAt === 0) row.placedAt = finiteOf(fill['at']) ?? at;
             row.filledQty += (side === 'sell' ? -1 : 1) * Math.abs(signedQty);
@@ -511,7 +534,7 @@ export function createOrderLedger(options: {
             clientOrderId: row.clientOrderId,
             executorSessionId,
             ...(rowAccountId === undefined ? {} : { accountId: rowAccountId }),
-            ...(row.instrumentId === '' ? {} : { instrumentId: row.instrumentId }),
+            ...(row.instrument.ticker === '' ? {} : { instrument: row.instrument }),
             side: row.side,
             type: row.type,
             qty: Math.abs(row.qty),
@@ -537,7 +560,7 @@ export function createOrderLedger(options: {
                 clientOrderId: row.clientOrderId,
                 ...(rowAccountId === undefined ? {} : { accountId: rowAccountId }),
                 ...(row.venueOrderId === undefined ? {} : { venueOrderId: row.venueOrderId }),
-                ...(row.instrumentId === '' ? {} : { instrumentId: row.instrumentId }),
+                ...(row.instrument.ticker === '' ? {} : { instrument: row.instrument }),
                 side: row.side,
                 qty: Math.abs(row.filledQty),
                 price: row.filledAvgPrice ?? Math.abs(row.filledNotional / row.filledQty),
@@ -559,7 +582,7 @@ export function createOrderLedger(options: {
                 clientOrderId: row.clientOrderId,
                 ...(rowAccountId === undefined ? {} : { accountId: rowAccountId }),
                 ...(row.venueOrderId === undefined ? {} : { venueOrderId: row.venueOrderId }),
-                ...(row.instrumentId === '' ? {} : { instrumentId: row.instrumentId }),
+                ...(row.instrument.ticker === '' ? {} : { instrument: row.instrument }),
                 side: row.side,
                 type: row.type,
                 entryType,

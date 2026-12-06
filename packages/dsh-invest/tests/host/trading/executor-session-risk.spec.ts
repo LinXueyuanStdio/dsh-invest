@@ -84,7 +84,7 @@ const ORDER = { instrument: 'BINANCE:linear-usdt:QQQUSDT', side: 'buy', type: 'm
 
 describe('createExecutorRiskGate', () => {
   it('允许白名单内、名义在上限内的单', async () => {
-    await expect(gate(header('full-access', ['BINANCE:linear-usdt:QQQUSDT']))(item(ORDER)))
+    await expect(gate(header('full-access', ['binance:QQQUSDT']))(item(ORDER)))
       .resolves.toEqual({ verdict: 'allow' });
   });
 
@@ -102,7 +102,7 @@ describe('createExecutorRiskGate', () => {
   });
 
   it('超过单笔名义上限拒单', async () => {
-    const decision = await gate(header('full-access', ['BINANCE:linear-usdt:QQQUSDT'], { maxOrderNotional: 100 }))(item(ORDER));
+    const decision = await gate(header('full-access', ['binance:QQQUSDT'], { maxOrderNotional: 100 }))(item(ORDER));
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('max-order-notional');
   });
 
@@ -114,7 +114,7 @@ describe('createExecutorRiskGate', () => {
   });
 
   it('human-approval 只回 ask', async () => {
-    const decision = await gate(header('human-approval', ['BINANCE:linear-usdt:QQQUSDT']))(item(ORDER));
+    const decision = await gate(header('human-approval', ['binance:QQQUSDT']))(item(ORDER));
     expect(decision.verdict).toBe('ask');
   });
 
@@ -126,7 +126,7 @@ describe('createExecutorRiskGate', () => {
 
   it('总闸拉下后拒单', async () => {
     const events = [{ v: 2, seq: 1, at: 500, type: 'risk/kill-switch', data: { latched: true } }] as readonly ExecutorEvent[];
-    const decision = await gate(header('full-access', ['BINANCE:linear-usdt:QQQUSDT']), events)(item(ORDER));
+    const decision = await gate(header('full-access', ['binance:QQQUSDT']), events)(item(ORDER));
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('kill-switch');
   });
 
@@ -134,13 +134,15 @@ describe('createExecutorRiskGate', () => {
     const events = [{
       v: 2, seq: 1, at: 500, type: 'order/filled',
       data: {
-        instrument: 'BINANCE:linear-usdt:QQQUSDT', side: 'buy', qty: 1, filledQty: 1, price: 600,
+        instrument: 'BINANCE:linear-usdt:QQQUSDT',
+        instrumentRef: { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' },
+        side: 'buy', qty: 1, filledQty: 1, price: 600,
         status: 'filled', executorId: TARGET.kind === 'executor' ? TARGET.executorId : '',
         accountId: TARGET.kind === 'executor' ? TARGET.accountId : '', mode: 'paper', clientOrderId: 'c1',
       },
     }] as readonly ExecutorEvent[];
     const decision = await gate(
-      header('full-access', ['BINANCE:linear-usdt:QQQUSDT'], { maxPositionNotional: 900 }),
+      header('full-access', ['binance:QQQUSDT'], { maxPositionNotional: 900 }),
       events,
     )(item(ORDER));
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('max-position-notional');

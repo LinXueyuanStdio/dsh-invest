@@ -14,7 +14,7 @@ export type CrossDirection = 'above' | 'below';
 export interface TriggerSpec {
   readonly id: string;
   readonly executorSessionId: string;
-  readonly instrumentId: string;
+  readonly instrument: import('./types.ts').OrderInstrumentRef;
   readonly kind: TriggerKind;
   /** 价格穿越的阈值；pct.change 时是百分比。 */
   readonly threshold: number;
@@ -28,7 +28,7 @@ export interface TriggerSpec {
 
 /** 一次观察。 */
 export interface PriceObservation {
-  readonly instrumentId: string;
+  readonly instrument: import('./types.ts').OrderInstrumentRef;
   readonly price: number;
   readonly at: number;
 }

@@ -23,8 +23,8 @@ describe('position.csv', () => {
       at: 1000,
       cash: 900,
       positions: [
-        { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110, leverage: 10 },
-        { instrumentId: 'ETH/USDT', qty: -2, avgPrice: 50, markPrice: 40, notional: -80 },
+        { instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }, qty: 1, avgPrice: 100, markPrice: 110, notional: 110, leverage: 10 },
+        { instrument: { venue: 'binance', ticker: 'ETH/USDT' }, qty: -2, avgPrice: 50, markPrice: 40, notional: -80 },
       ],
     });
 
@@ -33,23 +33,29 @@ describe('position.csv', () => {
     // 两个持仓 + Cash。
     expect(table).toHaveLength(4);
     const cash = table.find((row) => row[2] === 'Cash')!;
-    expect(cash[7]).toBe('889');
-    expect(cash[15]).toBe('830');
+    expect(cash[9]).toBe('889');
+    expect(cash[17]).toBe('830');
     const btc = table.find((row) => row[2] === 'BTCUSDT')!;
-    expect(btc[3]).toBe('多');
-    expect(btc[6]).toBe('110');
-    expect(btc[7]).toBe('110');
-    expect(btc[11]).toBe('11');
-    expect(btc[15]).toBe('830');
+    expect(btc[3]).toBe('binance');
+    expect(btc[4]).toBe('spot');
+    expect(btc[5]).toBe('多');
+    expect(btc[8]).toBe('110');
+    expect(btc[9]).toBe('110');
+    expect(btc[13]).toBe('11');
+    expect(btc[17]).toBe('830');
     const eth = table.find((row) => row[2] === 'ETHUSDT')!;
-    expect(eth[3]).toBe('空');
-    expect(eth[7]).toBe('-80');
+    expect(eth[3]).toBe('binance');
+    expect(eth[4]).toBe('-');
+    expect(eth[5]).toBe('空');
+    expect(eth[9]).toBe('-80');
 
     const snapshots = await ledger.readSnapshots();
     expect(snapshots).toHaveLength(1);
     expect(snapshots[0]).toMatchObject({ at: 1000, cash: 889 });
     expect(snapshots[0]!.positions).toHaveLength(2);
-    expect(snapshots[0]!.positions.find((position) => position.instrumentId === 'BTC/USDT')).toMatchObject({ qty: 1, avgPrice: 100, markPrice: 110 });
+    expect(snapshots[0]!.positions.find((position) => position.instrument.ticker === 'BTC/USDT')).toMatchObject({
+      instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }, qty: 1, avgPrice: 100, markPrice: 110,
+    });
 
     // 读侧不是直接抄 `总资产`:现货按市值、带杠杆按保证金 + 浮盈。
     await expect(ledger.readEquity()).resolves.toEqual([{ at: 1000, cash: 889, positionsValue: -59, equity: 830 }]);
@@ -62,7 +68,7 @@ describe('position.csv', () => {
       cash: 9.89516775,
       equity: 9.89516775,
       positions: [{
-        instrumentId: 'ETH/USDT',
+        instrument: { venue: 'binance', ticker: 'ETH/USDT', market: 'linear-usdt' },
         qty: -0.023,
         avgPrice: 2313,
         markPrice: 2313,
@@ -73,11 +79,13 @@ describe('position.csv', () => {
     const table = parseCsv(await readFile(join(root, 'position.csv'), 'utf8'));
     const cash = table.find((row) => row[2] === 'Cash')!;
     const eth = table.find((row) => row[2] === 'ETHUSDT')!;
-    expect(cash[7]).toBe('9.46957575');
-    expect(cash[15]).toBe('9.89516775');
-    expect(Number(eth[11])).toBeCloseTo(0.425592, 12);
-    expect(eth[15]).toBe('9.89516775');
-    expect(eth[17]).toBe('可用');
+    expect(cash[9]).toBe('9.46957575');
+    expect(cash[17]).toBe('9.89516775');
+    expect(eth[3]).toBe('binance');
+    expect(eth[4]).toBe('linear-usdt');
+    expect(Number(eth[13])).toBeCloseTo(0.425592, 12);
+    expect(eth[17]).toBe('9.89516775');
+    expect(eth[19]).toBe('可用');
     const [equityPoint] = await ledger.readEquity();
     expect(equityPoint).toMatchObject({ at: 1000, cash: 9.46957575, equity: 9.89516775 });
     expect(equityPoint!.positionsValue).toBeCloseTo(0.425592, 12);
@@ -99,7 +107,7 @@ describe('position.csv', () => {
 
   it('keeps a leveraged snapshot deduped after reading margin back from CSV', async () => {
     const ledger = createPositionLedger({ store: createFileStore({ root }), path: 'position.csv' });
-    const position = { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110, leverage: 10 };
+    const position = { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avgPrice: 100, markPrice: 110, notional: 110, leverage: 10 };
     await ledger.append({ at: 1000, cash: 900, positions: [position] });
     await ledger.append({ at: 2000, cash: 900, positions: [position] });
     await ledger.append({ at: 3000, cash: 900, positions: [position] });
@@ -110,7 +118,7 @@ describe('position.csv', () => {
 
   it('updates the last cash instead of appending when positions are unchanged', async () => {
     const ledger = createPositionLedger({ store: createFileStore({ root }), path: 'position.csv' });
-    const position = { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110, leverage: 10 };
+    const position = { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avgPrice: 100, markPrice: 110, notional: 110, leverage: 10 };
     await ledger.append({ at: 1000, cash: 900, positions: [position] });
     await ledger.append({ at: 2000, cash: 901, positions: [position] });
     await ledger.append({ at: 3000, cash: 902, positions: [position] });
@@ -120,8 +128,8 @@ describe('position.csv', () => {
     const table = parseCsv(await readFile(join(root, 'position.csv'), 'utf8'));
     const cashRows = table.filter((row) => row[2] === 'Cash');
     expect(cashRows).toHaveLength(2);
-    expect(cashRows[1]![7]).toBe('891');
-    expect(cashRows[1]![15]).toBe('912');
+    expect(cashRows[1]![9]).toBe('891');
+    expect(cashRows[1]![17]).toBe('912');
   });
 
   it('appends pages in time order and reports snapshot count as lastSeq', async () => {

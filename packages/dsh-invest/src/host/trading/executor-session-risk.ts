@@ -25,7 +25,7 @@ const APPROVAL_TIMEOUT_MS = 120_000;
 
 /** 一条会话的日志折叠结果；只保留判风控要用的那部分。 */
 interface SessionBook {
-  readonly positions: Map<string, { qty: number; cost: number }>;
+  readonly positions: Map<string, { qty: number; cost: number; instrument: import('../../shared/trading/types.ts').OrderInstrumentRef }>;
   realized: number;
   filledNotional: number;
   acceptedOrders: number;
@@ -61,8 +61,9 @@ function dayOf(at: number): number {
   return Math.floor(at / DAY_MS);
 }
 
-function applyFill(book: SessionBook, instrumentId: string, side: string, qty: number, price: number): void {
-  const entry = book.positions.get(instrumentId) ?? { qty: 0, cost: 0 };
+function applyFill(book: SessionBook, instrument: import('../../shared/trading/types.ts').OrderInstrumentRef, side: string, qty: number, price: number): void {
+  const key = `${instrument.venue}\u0000${instrument.market ?? ''}\u0000${instrument.ticker}`;
+  const entry = book.positions.get(key) ?? { qty: 0, cost: 0, instrument };
   let remaining = qty;
   const sign = side === 'buy' ? 1 : -1;
   if (entry.qty !== 0 && Math.sign(entry.qty) !== sign) {
@@ -80,7 +81,7 @@ function applyFill(book: SessionBook, instrumentId: string, side: string, qty: n
     entry.qty += sign * remaining;
     entry.cost += sign * remaining * price;
   }
-  book.positions.set(instrumentId, entry);
+  book.positions.set(key, entry);
 }
 
 function foldBook(events: readonly ExecutorEvent[], at: number): SessionBook {
@@ -98,11 +99,13 @@ function foldBook(events: readonly ExecutorEvent[], at: number): SessionBook {
     if (event.type !== 'order/filled') continue;
     const price = positive(data['price']);
     const filled = positive(data['filledQty']) ?? positive(data['qty']);
-    const instrumentId = data['instrument'];
+    const instrument = data['instrumentRef'];
     const side = data['side'];
-    if (price === undefined || filled === undefined || instrumentId === undefined) continue;
-    if (typeof instrumentId !== 'string' || (side !== 'buy' && side !== 'sell')) continue;
-    applyFill(book, instrumentId, side, filled, price);
+    if (price === undefined || filled === undefined || instrument === undefined) continue;
+    if (typeof instrument !== 'object' || instrument === null || (side !== 'buy' && side !== 'sell')) continue;
+    const ref = instrument as { venue?: unknown; ticker?: unknown; market?: unknown };
+    if (typeof ref.venue !== 'string' || typeof ref.ticker !== 'string') continue;
+    applyFill(book, { venue: ref.venue, ticker: ref.ticker, ...(typeof ref.market === 'string' ? { market: ref.market } : {}) }, side, filled, price);
     if (dayOf(event.at) === today) {
       book.filledNotional += filled * price;
       book.acceptedOrders += 1;
@@ -142,7 +145,6 @@ function intentOf(
     clientOrderId: typeof args['clientOrderId'] === 'string' ? args['clientOrderId'] : `${executorSessionId}-${item.actionId}`,
     executorSessionId,
     accountId,
-    instrumentId,
     instrument: instrumentRef,
     side,
     qty,
@@ -203,10 +205,10 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
     const book = foldBook(await options.eventsOf(executorSessionId), at);
     const cash = header?.accounts.find((account) => account.accountId === accountId)?.initialCash ?? 0;
     const equity = cash > 0 ? cash + book.realized : undefined;
-    const positions = [...book.positions].flatMap(([instrumentId, entry]) => {
+    const positions = [...book.positions.values()].flatMap((entry) => {
       const average = entry.qty === 0 ? 0 : Math.abs(entry.cost / entry.qty);
       const notional = Math.abs(entry.qty) * average;
-      return notional > 0 ? [{ instrumentId, notional }] : [];
+      return notional > 0 ? [{ instrument: entry.instrument, notional }] : [];
     });
     const input: RiskInput = {
       at,

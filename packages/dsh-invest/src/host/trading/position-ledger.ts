@@ -9,12 +9,13 @@
  */
 
 import type { HoldingView } from '../../shared/trading/index.ts';
+import { instrumentKeyOf } from '../../shared/trading/types.ts';
 import type { FileStore } from './file-store.ts';
 import { csvNumber, csvPercent, csvTime, encodeCsv, parseCsv, parseCsvTime, type CsvRow } from './csv.ts';
 
 /** CSV 表头，顺序就是字段顺序。 */
 export const POSITION_HEADERS = [
-  '日期', '品种', '标的', '多空', '数量', '可用数量', '收盘价/结算价', '市值/价值',
+  '日期', '品种', '标的', 'venue', '市场', '多空', '数量', '可用数量', '收盘价/结算价', '市值/价值',
   '盈亏/逐笔浮盈', '开仓均价', '持仓均价（期货）', '保证金', '当日盈亏', '今手数',
   '盈亏占比', '总资产', '仓位占比', '现金口径',
 ] as const;
@@ -152,7 +153,7 @@ export function createPositionLedger(options: { readonly store: FileStore; reado
   function samePositions(left: PositionSnapshot, right: PositionSnapshot): boolean {
     if (left.positions.length !== right.positions.length) return false;
     const key = (position: LedgerPosition): string => [
-      position.instrumentId,
+      instrumentKeyOf(position.instrument),
       String(position.qty),
       String(position.avgPrice),
     ].join('|');
@@ -172,8 +173,10 @@ export function createPositionLedger(options: { readonly store: FileStore; reado
       const exposure = margin ?? Math.abs(value);
       return [
         time,
-        assetClassOf(position.instrumentId),
-        compactInstrument(position.instrumentId),
+        assetClassOf(position.instrument.ticker),
+        compactInstrument(position.instrument.ticker),
+        position.instrument.venue,
+        position.instrument.market ?? '-',
         position.qty > 0 ? '多' : position.qty < 0 ? '空' : '-',
         csvNumber(position.qty),
         csvNumber(Math.abs(position.qty)),
@@ -193,8 +196,7 @@ export function createPositionLedger(options: { readonly store: FileStore; reado
     });
     // Cash 行让「总资产」在每一行都可复核,也让人能直接从文件里看出账本结构。
     rows.push([
-      time, '', 'Cash', '', '', '', '', csvNumber(freeCash), '', '', '', '', '', '', '',
-      csvNumber(total), '0%', '可用',
+      time, '', 'Cash', '', '', '', '', '', '', csvNumber(freeCash), '', '', '', '', '', '', '', csvNumber(total), '0%', '可用',
     ]);
     return rows;
   }
@@ -213,12 +215,14 @@ export function createPositionLedger(options: { readonly store: FileStore; reado
           return cached;
         }
         const header = rows[0]!;
-        if (header.length < 17 || header[2] !== '标的' || header[15] !== '总资产') {
+        if (header.length < 19 || header[2] !== '标的' || !header.includes('总资产')) {
           throw new Error('journal corrupt: position.csv header');
         }
         const index = (name: string): number => header.indexOf(name);
         const atIndex = index('日期');
         const symbolIndex = index('标的');
+        const venueIndex = index('venue');
+        const marketIndex = index('市场');
         const qtyIndex = index('数量');
         const priceIndex = index('收盘价/结算价');
         const avgIndex = index('开仓均价');
@@ -226,7 +230,7 @@ export function createPositionLedger(options: { readonly store: FileStore; reado
         const marginIndex = index('保证金');
         const totalIndex = index('总资产');
         const basisIndex = index('现金口径');
-        if ([atIndex, symbolIndex, qtyIndex, priceIndex, avgIndex, cashIndex, totalIndex].some((value) => value < 0)) {
+        if ([atIndex, symbolIndex, venueIndex, marketIndex, qtyIndex, priceIndex, avgIndex, cashIndex, totalIndex].some((value) => value < 0)) {
           throw new Error('journal corrupt: position.csv column');
         }
         for (const row of rows.slice(1)) {
@@ -249,7 +253,7 @@ export function createPositionLedger(options: { readonly store: FileStore; reado
             at,
             cash: current.cash,
             positions: [...current.positions, {
-              instrumentId: expandInstrument(symbol),
+              instrument: { venue: row[venueIndex] ?? '', ticker: expandInstrument(symbol), ...((row[marketIndex] ?? '') === '-' || (row[marketIndex] ?? '') === '' ? {} : { market: row[marketIndex] }) },
               qty,
               avgPrice,
               markPrice: price,

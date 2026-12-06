@@ -253,9 +253,9 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   'risk/kill-switch': shape(['latched', 'reason'], [], { latched: 'boolean', reason: 'text' }),
   'risk/liquidation': shape(
     ['executorId', 'accountId', 'instrument', 'currency', 'side', 'qty', 'price', 'reason', 'clientOrderId'],
-    ['fee', 'markPrice', 'equity', 'maintenanceMargin', 'liquidationPrice', 'badDebt', 'at'],
+    ['fee', 'markPrice', 'equity', 'maintenanceMargin', 'liquidationPrice', 'badDebt', 'at', 'instrumentRef'],
     {
-      executorId: 'text', accountId: 'text', instrument: 'text', currency: 'text',
+      executorId: 'text', accountId: 'text', instrument: 'text', instrumentRef: 'lossless', currency: 'text',
       side: 'side', qty: 'positive', price: 'positive', reason: 'liquidation-reason',
       clientOrderId: 'text', fee: 'nonnegative', markPrice: 'positive', equity: 'amount',
       maintenanceMargin: 'nonnegative', liquidationPrice: 'positive', badDebt: 'nonnegative', at: 'time',

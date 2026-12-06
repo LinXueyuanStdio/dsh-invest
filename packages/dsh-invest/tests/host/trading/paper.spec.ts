@@ -13,7 +13,7 @@ function account(id = 'a1', balance: number | null = 1000): TradingAccount {
 
 function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
+    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
     side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig',
     ...overrides,
   };
@@ -25,13 +25,13 @@ describe('paper executor', () => {
     const fill = await paper.place(intent(), account());
     expect(fill).toMatchObject({ clientOrderId: 'c1', executorSessionId: 'r1', qty: 0.01, price: 60000, notional: 600 });
     expect(paper.cash('r1')).toBe(400);
-    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
+    expect(paper.positions('r1')).toEqual([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.01, avgPrice: 60000 }]);
   });
 
   it('fills a market order at the reference price', async () => {
     const paper = createPaperExecutor({ now: () => 1000 });
     const market: OrderIntent = {
-      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     };
     const fill = await paper.place(market, account());
@@ -42,7 +42,7 @@ describe('paper executor', () => {
     const paper = createPaperExecutor();
     await paper.place(intent(), account());
     await paper.place(intent({ clientOrderId: 'c2', qty: 0.01, limitPrice: 30000 }), account());
-    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.02, avgPrice: 45000 }]);
+    expect(paper.positions('r1')).toEqual([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.02, avgPrice: 45000 }]);
     expect(paper.cash('missing')).toBe(10000);
   });
 
@@ -52,7 +52,7 @@ describe('paper executor', () => {
     await paper.place(intent({ clientOrderId: 'c2', executorSessionId: 'r2' }), account());
     expect(paper.cash('r1')).toBe(400);
     expect(paper.cash('r2')).toBe(400);
-    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
+    expect(paper.positions('r1')).toEqual([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.01, avgPrice: 60000 }]);
     // 同一个 clientOrderId 在另一条 Executor Session 里是另一笔成交，不能被去重掉。
     await paper.place(intent({ clientOrderId: 'c1', executorSessionId: 'r3' }), account());
     expect(paper.positions('r3')).toHaveLength(1);
@@ -89,7 +89,7 @@ describe('paper executor', () => {
     await paper.place(intent(), account());
     const sell = await paper.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 0.004 }), account());
     expect(sell.notional).toBe(240);
-    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.006, avgPrice: 60000 }]);
+    expect(paper.positions('r1')).toEqual([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.006, avgPrice: 60000 }]);
     await expect(paper.place(intent({ clientOrderId: 'c3', side: 'sell', qty: 1 }), account())).rejects.toThrow('insufficient-position');
     await expect(paper.place(intent({ clientOrderId: 'c4', side: 'sell', qty: 0.01 }), account('a2', null))).rejects.toThrow('insufficient-position');
   });
@@ -107,10 +107,10 @@ describe('paper executor', () => {
   it('restores one executorSession state without touching another executorSession', () => {
     const paper = createPaperExecutor({ now: () => 1 });
     expect(paper.has('r1')).toBe(false);
-    paper.restore('r1', { cash: 400, positions: [{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }] });
+    paper.restore('r1', { cash: 400, positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.01, avgPrice: 60000 }] });
     expect(paper.has('r1')).toBe(true);
     expect(paper.cash('r1')).toBe(400);
-    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
+    expect(paper.positions('r1')).toEqual([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.01, avgPrice: 60000 }]);
     expect(paper.positions('r2')).toEqual([]);
   });
 
@@ -118,8 +118,8 @@ describe('paper executor', () => {
     const paper = createPaperExecutor();
     expect(() => paper.restore(' ', { cash: 1, positions: [] })).toThrow('paper state invalid');
     expect(() => paper.restore('r1', { cash: Number.NaN, positions: [] })).toThrow('paper state invalid');
-    expect(() => paper.restore('r1', { cash: 1, positions: [{ instrumentId: 'x', qty: -1, avgPrice: 1 }] })).toThrow('paper state invalid');
-    expect(() => paper.restore('r1', { cash: 1, positions: [{ instrumentId: 'x', qty: Number.NaN, avgPrice: 1 }] })).toThrow('paper state invalid');
+    expect(() => paper.restore('r1', { cash: 1, positions: [{ instrument: { venue: 'binance', ticker: 'X' }, qty: -1, avgPrice: 1 }] })).toThrow('paper state invalid');
+    expect(() => paper.restore('r1', { cash: 1, positions: [{ instrument: { venue: 'binance', ticker: 'X' }, qty: Number.NaN, avgPrice: 1 }] })).toThrow('paper state invalid');
   });
 
   it('forgets a executorSession and can restore it again', () => {

@@ -33,13 +33,13 @@ function account() {
 
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
-    clientOrderId: 'r1', executorSessionId: 's1', accountId: 'a1', instrumentId: '600519',
+    clientOrderId: 'r1', executorSessionId: 's1', accountId: 'a1', instrument: { venue: 'tencent', ticker: '600519' },
     side: 'buy', type: 'market', qty: 100, referencePrice: 0, basis: 'real', ...overrides,
   } as OrderIntent;
 }
 
 describe.skipIf(!REAL)('tencent-paper 真实日线', () => {
-  it('600519 一手成交，持仓归一成 sh600519，T+1 跨日可卖', async () => {
+  it('600519 一手成交，持仓保留结构化标的，T+1 跨日可卖', async () => {
     const bars = await realBars();
     expect(bars.length).toBeGreaterThan(5);
     const latest = bars.at(-1)!;
@@ -62,12 +62,12 @@ describe.skipIf(!REAL)('tencent-paper 真实日线', () => {
     const manifest = tencentManifests().find((one) => one.id === 'tencent')!;
     const paper = manifest.facets.execution!.createIn!('paper', 'stock', scope);
     const fill = await paper.place(intent({ referencePrice: latest.close }), account());
-    expect(fill).toMatchObject({ qty: 100, price: latest.close, instrumentId: '600519' });
+    expect(fill).toMatchObject({ qty: 100, price: latest.close, instrument: { venue: 'tencent', ticker: '600519' } });
 
     const snapshot = await (paper as unknown as {
       snapshotExecutorSession: (a: ReturnType<typeof account>, s: string) => Promise<{ cash: number; equity: number; positions: readonly Record<string, unknown>[] }>;
     }).snapshotExecutorSession(account(), 's1');
-    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'sh600519', qty: 100, sellableQty: 0 });
+    expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'tencent', ticker: '600519' }, qty: 100, sellableQty: 0 });
     expect(snapshot.equity).toBeCloseTo(snapshot.cash + 100 * latest.close, 6);
 
     now = latest.at + DAY + 15 * 3_600_000;

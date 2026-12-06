@@ -25,7 +25,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { intentTickerOf } from './intent-instrument.ts';
-import { upstreamTickerOf } from '../shared/market.ts';
+import { baseQuoteOf, SPOT_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import {
   createBinanceRest,
   credentialPrefixOf,
@@ -35,7 +35,6 @@ import {
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
-import { baseQuoteOf } from '../shared/market.ts';
 import { executionError } from './execution-error.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
@@ -140,7 +139,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      const symbol = upstreamTickerOf(intent.instrument ?? { ticker: intentTickerOf(intent), market: 'spot' });
+      const symbol = upstreamTickerOf(intent.instrument);
       const filters = await rest.filtersFor(account, symbol, '/api/v3/exchangeInfo');
       const quantity = formatStep(intent.qty, filters.stepSize);
       const referencePrice = orderPrice(intent);
@@ -205,7 +204,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
-          instrumentId: intentTickerOf(intent),
+          instrument: intent.instrument,
           side: intent.side,
           type: intent.type,
           entryType: entryTypeOf(intent),
@@ -225,7 +224,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
-        instrumentId: intentTickerOf(intent),
+        instrument: intent.instrument,
         side: intent.side,
         qty,
         price: fillPrice,
@@ -297,7 +296,13 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         if (markPrice === undefined) continue;
         const entry = balances.find((balance) => balance['asset'] === asset);
         const qty = entry === undefined ? 0 : (rest.numberField(entry, 'free') ?? 0) + (rest.numberField(entry, 'locked') ?? 0);
-        positions.push({ instrumentId: `${asset}/USDT`, qty, avgPrice: markPrice, markPrice, notional: qty * markPrice });
+        positions.push({
+          instrument: { venue: 'binance', ticker: `${asset}/USDT`, market: SPOT_MARKET },
+          qty,
+          avgPrice: markPrice,
+          markPrice,
+          notional: qty * markPrice,
+        });
       }
       return { cash, positions };
     },

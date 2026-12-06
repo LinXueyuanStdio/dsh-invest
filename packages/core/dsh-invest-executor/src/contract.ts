@@ -151,6 +151,8 @@ export interface RecoveryOrder {
   readonly price?: number;
   readonly filledQty?: number;
   readonly instrument?: string;
+  /** 结构化标的身份（venue/market/ticker）；执行器用它定位上游标的。 */
+  readonly instrumentRef?: { readonly venue: string; readonly market?: string; readonly ticker: string };
   readonly side?: 'buy' | 'sell';
   /** 本地账本里已经记过的累计成交额；同步只写差额。 */
   readonly filledNotional?: number;

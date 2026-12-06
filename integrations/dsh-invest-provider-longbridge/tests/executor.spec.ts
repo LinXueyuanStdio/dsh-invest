@@ -121,8 +121,7 @@ function limitIntent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'co-1',
     executorSessionId: 'session-1',
     accountId: ACCOUNT.id,
-    instrumentId: overrides.instrumentId ?? '700.HK',
-    instrument: overrides.instrument ?? { venue: 'longbridge', ticker: overrides.instrumentId ?? '700.HK' },
+    instrument: { venue: 'longbridge', ticker: '700.HK', market: 'stock' },
     side: 'buy',
     qty: 100,
     limitPrice: 300,
@@ -175,7 +174,7 @@ describe('下单', () => {
     expect(result).toMatchObject({
       clientOrderId: 'co-1',
       venueOrderId: BIG_ORDER_ID,
-      instrumentId: '700.HK',
+      instrument: { venue: 'longbridge', ticker: '700.HK', market: 'stock' },
       side: 'buy',
       qty: 100,
       price: 300,
@@ -304,7 +303,7 @@ describe('下单', () => {
 
   it('标的写法不合法时在发请求前拒绝', async () => {
     const { executor, calls, account } = makeExecutor();
-    await expect(executor.place(limitIntent({ instrumentId: '700' }), account))
+    await expect(executor.place(limitIntent({ instrument: { venue: 'longbridge', ticker: '700', market: 'stock' } }), account))
       .rejects.toThrow(/代码\.市场/);
     expect(calls).toHaveLength(0);
   });
@@ -325,7 +324,7 @@ describe('查单', () => {
       resting: true,
       clientOrderId: 'co-1',
       accountId: account.id,
-      instrumentId: '700.HK',
+      instrument: { venue: 'longbridge', ticker: '700.HK', market: 'stock' },
       side: 'buy',
       type: 'limit',
       qty: 100,
@@ -363,7 +362,7 @@ describe('账户快照', () => {
     expect(snapshot.cash).toBe(1000.5);
     expect(snapshot.equity).toBe(2000);
     expect(snapshot.positions).toEqual([{
-      instrumentId: '700.HK',
+      instrument: { venue: 'longbridge', ticker: '700.HK', market: 'stock' },
       qty: 100,
       avgPrice: 300,
       markPrice: 350,
@@ -419,7 +418,7 @@ describe('挂单与撤单', () => {
     expect(rows[0]).toMatchObject({
       clientOrderId: 'co-1',
       id: '1',
-      instrumentId: '700.HK',
+      instrument: { venue: 'longbridge', ticker: '700.HK', market: 'stock' },
       side: 'buy',
       qty: 100,
       price: 300,

@@ -570,7 +570,7 @@ describe('DiscoverContainer:打开动作', () => {
         createElement('button', {
           type: 'button',
           'data-open-instrument': 'true',
-          onClick: () => { props.openInstrument({ instrumentId: 'probe:instrument', ticker: 'probe' }, 'stock'); },
+          onClick: () => { props.openInstrument({ venue: 'probe', ticker: 'probe' }, 'stock'); },
         }, 'open instrument'),
         createElement('button', {
           type: 'button',
@@ -615,7 +615,7 @@ describe('DiscoverContainer:打开动作', () => {
     await flush(() => {
       (hot?.querySelector('button[data-open-instrument]') as HTMLButtonElement | null)?.click();
     });
-    expect(openInstrument).toHaveBeenCalledWith({ instrumentId: 'probe:instrument', ticker: 'probe' }, 'stock', undefined);
+    expect(openInstrument).toHaveBeenCalledWith({ venue: 'probe', ticker: 'probe' }, 'stock', undefined);
 
     await flush(() => {
       (hot?.querySelector('button[data-open-page]') as HTMLButtonElement | null)?.click();

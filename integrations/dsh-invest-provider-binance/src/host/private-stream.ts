@@ -21,9 +21,9 @@ import type {
   StreamSpec,
   TradingAccount,
 } from 'dsh-invest';
-import { binanceSymbol, createBinanceRest, type BinanceFetch } from './binance-rest.ts';
+import { createBinanceRest, type BinanceFetch } from './binance-rest.ts';
 import { FUTURES_PREFIXES } from './binance-futures.ts';
-import { INVERSE_MARKET, LINEAR_MARKET, marketOfSeries } from '../shared/market.ts';
+import { INVERSE_MARKET, LINEAR_MARKET, marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
 
 const PRIVATE_CHANNELS = ['balance', 'orders', 'positions', 'myTrades'] as const;
 type PrivateChannel = (typeof PRIVATE_CHANNELS)[number];
@@ -261,7 +261,7 @@ export function createBinancePrivateStream(options: BinancePrivateStreamOptions)
       const emit = (channel: PrivateChannel, payload: unknown, symbol?: string): void => {
         for (const spec of byChannel.get(channel) ?? []) {
           // 一条私有连接可以同时挂多个标的；成交/订单只能投给对得上的 spec。
-          if (symbol !== undefined && binanceSymbol(spec.series.symbol) !== symbol) continue;
+          if (symbol !== undefined && upstreamSymbolOf(spec.series) !== symbol) continue;
           enqueue({ kind: 'frame', key: spec.key, payload });
         }
       };

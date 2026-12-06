@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { replayFills, type ReplayFill } from '../../../src/host/trading/fill-replay.ts';
+import { instrumentKeyOf } from '../../../src/shared/trading/index.ts';
+
+function instrumentOf(ticker: string) {
+  return { venue: 'binance', ticker };
+}
+
+function marksOf(ticker: string, price: number): Map<string, number> {
+  return new Map([[instrumentKeyOf(instrumentOf(ticker)), price]]);
+}
 
 /** 一条成交。 */
 function fill(
-  instrumentId: string,
+  ticker: string,
   side: 'buy' | 'sell',
   qty: number,
   price: number,
   at: number,
 ): ReplayFill {
-  return { instrumentId, side, qty, price, at };
+  return { instrument: instrumentOf(ticker), side, qty, price, at };
 }
 
 const MARKS = new Map<string, number>();
@@ -78,7 +87,7 @@ describe('成交重放', () => {
     const result = replayFills([
       fill('BTC/USDT', 'buy', 0.02, 60000, 1),
       fill('BTC/USDT', 'sell', 0.01, 66000, 2),
-    ], 1000, 0, new Map([['BTC/USDT', 66000]]));
+    ], 1000, 0, marksOf('BTC/USDT', 66000));
     // 平掉的一半已实现 +60; 剩下的一半仍是 60000 的成本、按 66000 计价 = 浮盈 +60。
     expect(result.equity).toBeCloseTo(1120, 6);
     expect(result.wins).toBe(1);
@@ -100,7 +109,7 @@ describe('成交重放', () => {
       [fill('BTC/USDT', 'buy', 0.01, 60000, 1)],
       1000,
       0,
-      new Map([['BTC/USDT', 70000]]),
+      marksOf('BTC/USDT', 70000),
     );
     expect(result.equity).toBeCloseTo(1100, 6);
   });

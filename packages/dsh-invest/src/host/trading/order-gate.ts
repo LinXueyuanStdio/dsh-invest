@@ -108,7 +108,7 @@ export function createOrderGate(deps: OrderGateDeps) {
       clientOrderId: order.clientOrderId,
       ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
       accountId: order.accountId,
-      instrumentId: order.instrumentId,
+      instrument: order.instrument,
       side: order.side,
       qty: order.filledQty,
       price: order.filledNotional! / order.filledQty,

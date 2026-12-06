@@ -70,8 +70,8 @@ function fakeInvest(): FakeInvest {
       open: (page: unknown) => { pages.push(page); return 'page:1'; },
     },
     instrumentDetail: {
-      open: (target: { readonly instrumentId: string }) => {
-        instruments.push(target.instrumentId);
+      open: (target: { readonly ticker: string }) => {
+        instruments.push(target.ticker);
         return true;
       },
     },

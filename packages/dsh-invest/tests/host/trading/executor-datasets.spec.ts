@@ -5,6 +5,7 @@ import {
   SESSION_EXECUTION_EVENTS_DATASET_ID,
   SESSION_JOURNAL_DATASET_ID,
   SESSION_LIST_DATASET_ID,
+  SESSION_SIGNALS_DATASET_ID,
   SESSION_VIEW_DATASET_ID,
 } from '../../../src/shared/invest/session.ts';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
@@ -31,11 +32,13 @@ function api(patch: Partial<ExecutorSessionApi> = {}): ExecutorSessionApi {
 }
 
 describe('executor datasets', () => {
-  test('注册 session-view/journal/execution-events 与会话列表', () => {
+  test('注册 session-view/journal/execution-events/signals 与会话列表', () => {
     const datasets = createExecutorDatasets({ sessionsFor: async () => api() });
-    expect(datasets.map((one) => one.id))
-      .toEqual([SESSION_VIEW_DATASET_ID, SESSION_JOURNAL_DATASET_ID, SESSION_EXECUTION_EVENTS_DATASET_ID, SESSION_LIST_DATASET_ID]);
-    expect(datasets.map((one) => one.delivery)).toEqual(['journal', 'journal', 'journal', 'latest']);
+    expect(datasets.map((one) => one.id)).toEqual([
+      SESSION_VIEW_DATASET_ID, SESSION_JOURNAL_DATASET_ID, SESSION_EXECUTION_EVENTS_DATASET_ID,
+      SESSION_SIGNALS_DATASET_ID, SESSION_LIST_DATASET_ID,
+    ]);
+    expect(datasets.map((one) => one.delivery)).toEqual(['journal', 'journal', 'journal', 'journal', 'latest']);
   });
 
   test('会话列表的归属优先用 params.workspace（连线 hello 可能是上一个会话）', async () => {

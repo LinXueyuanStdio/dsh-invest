@@ -1,5 +1,5 @@
 /**
- * 资产页的数值格式化。
+ * 资产页的数值与标的身格式化。
  *
  * 为什么金额固定两位小数:同一笔权益会出现在汇总卡、组合卡与持仓表里,而 `Intl`
  * 的默认写法是「有多少写多少」——`$200.00` 变成 `$200`、`$0.00` 变成 `$0`。
@@ -7,6 +7,36 @@
  *
  * @module dsh-invest-asset/client/format
  */
+
+import type { AssetInstrumentRef } from './types.ts';
+
+/**
+ * 人读的标的标签。
+ *
+ * 镜像核心的 `instrumentLabelOf`：子插件的构建门禁禁止 value-import 核心，
+ * 所以本包只保留这一个纯格式化函数，不做任何逆向拆串。
+ * @param instrument - 结构化标的。
+ * @returns `venue:ticker`。
+ */
+export function instrumentLabelOf(instrument: AssetInstrumentRef): string {
+  return `${instrument.venue}:${instrument.ticker}`;
+}
+
+/**
+ * 规范标的 id：`venue[:market]:ticker`。
+ *
+ * 同一 venue 的现货与永续可能共用 ticker，只有标签会把它们合掉；报价行、
+ * 下游契约与推送对齐都用这个带市场轴的写法。字段全部来自结构化标的，不反解。
+ * @param instrument - 结构化标的。
+ * @param fallbackMarket - 账户执行器声明的市场键。
+ * @returns 规范 id。
+ */
+export function instrumentIdOf(instrument: AssetInstrumentRef, fallbackMarket?: string): string {
+  const market = instrument.market ?? fallbackMarket;
+  return market === undefined || market === ''
+    ? instrumentLabelOf(instrument)
+    : `${instrument.venue}:${market}:${instrument.ticker}`;
+}
 
 /** 缺失指标的占位符(设计稿用破折号,不用 0)。 */
 export const MISSING = '—';

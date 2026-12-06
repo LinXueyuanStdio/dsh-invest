@@ -9,7 +9,7 @@
  * @module dsh-invest/host/trading/risk
  */
 
-import { orderPrice } from '../../shared/trading/index.ts';
+import { instrumentKeyOf, instrumentLabelOf, orderPrice } from '../../shared/trading/index.ts';
 import type {
   ApprovalOutcome,
   OrderIntent,
@@ -49,7 +49,7 @@ export interface RiskInput {
   };
   readonly intent: OrderIntent;
   readonly exposure: {
-    readonly positions: ReadonlyArray<{ readonly instrumentId: string; readonly notional: number }>;
+    readonly positions: ReadonlyArray<{ readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef; readonly notional: number }>;
     readonly drawdownPct: number;
     readonly consecutiveLosses: number;
     /** 账户权益；衍生品才有意义。缺省时杠杆上限这条不生效。 */
@@ -158,11 +158,12 @@ async function evaluateWithTimeout(rule: RiskRule, input: RiskInput, config: Ris
  */
 export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdict {
   const { intent } = input;
+  const key = instrumentKeyOf(intent.instrument);
   // 只减仓单必须始终能走：否则达到回撤/亏损上限后无法平仓。
   // 但它只能作用于已有仓位，不能成为绕过所有上限开新仓的后门。
   if (intent.reduceOnly === true) {
-    const held = input.exposure.positions.find((position) => position.instrumentId === intent.instrumentId);
-    if (held === undefined || held.notional <= 0) return deny('reduce-only-no-position', `no position in ${intent.instrumentId}`);
+    const held = input.exposure.positions.find((position) => instrumentKeyOf(position.instrument) === key);
+    if (held === undefined || held.notional <= 0) return deny('reduce-only-no-position', `no position in ${instrumentLabelOf(intent.instrument)}`);
     return ALLOW;
   }
   const notional = intent.qty * orderPrice(intent);
@@ -170,20 +171,19 @@ export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdi
    * 白名单是用户按标的写的；订单意图带结构化身份时按 venue/market + ticker 组合
    * 比较，不从 instrumentId 里反解。旧意图没有 `instrument` 时仍只认完整 id。
    */
-  const instrument = intent.instrument;
   /*
    * 空白名单不是「什么都不许」：它是「不限制标的」，与执行会话创建时
    * `instruments` 的缺省一致；其余上限照常生效。旧行为把空表当成全拒，
    * 结果是从策略继承到空 allowlist 的会话一张单都下不了。
    */
   const allowed = limits.symbolAllowlist.length === 0
-    || limits.symbolAllowlist.includes(intent.instrumentId)
-    || (instrument !== undefined && limits.symbolAllowlist.some((entry) =>
-      entry === instrument.ticker
-      || entry === `${instrument.venue}:${instrument.ticker}`
-      || (instrument.market !== undefined && entry === `${instrument.market}:${instrument.ticker}`)));
+    || limits.symbolAllowlist.some((entry) =>
+      entry === key
+      || entry === intent.instrument.ticker
+      || entry === `${intent.instrument.venue}:${intent.instrument.ticker}`
+      || (intent.instrument.market !== undefined && entry === `${intent.instrument.market}:${intent.instrument.ticker}`));
   if (!allowed) {
-    return deny('symbol-not-allowed', `${intent.instrumentId} is not in the allowlist`);
+    return deny('symbol-not-allowed', `${instrumentLabelOf(intent.instrument)} is not in the allowlist`);
   }
   if (notional > limits.maxOrderNotional) {
     return deny('max-order-notional', `${notional} > ${limits.maxOrderNotional}`);
@@ -200,7 +200,7 @@ export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdi
     return deny('max-daily-orders', `${input.day.acceptedOrders} >= ${limits.maxDailyOrders}`);
   }
   const current = input.exposure.positions
-    .filter((position) => position.instrumentId === intent.instrumentId)
+    .filter((position) => instrumentKeyOf(position.instrument) === key)
     .reduce((sum, position) => sum + position.notional, 0);
   if (current + notional > limits.maxPositionNotional) {
     return deny('max-position-notional', `${current + notional} > ${limits.maxPositionNotional}`);
@@ -268,7 +268,7 @@ export function createHumanApprovalRule(): RiskRule {
         ...(input.account.label === undefined ? {} : { accountLabel: input.account.label }),
         ...(input.executorSession.riskRuleId === undefined ? {} : { riskRuleId: input.executorSession.riskRuleId }),
         ...(input.executorSession.execution === undefined ? {} : { execution: input.executorSession.execution }),
-        instrumentId: input.intent.instrumentId,
+        instrument: input.intent.instrument,
         side: input.intent.side,
         qty: input.intent.qty,
         type: input.intent.type,

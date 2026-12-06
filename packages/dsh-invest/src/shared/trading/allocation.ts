@@ -21,7 +21,7 @@ import { valueBook, type BookPosition } from './portfolio.ts';
 export interface Allocation {
   readonly strategyId: string;
   readonly accountId: string;
-  readonly instrumentId: string;
+  readonly instrument: import('./types.ts').OrderInstrumentRef;
   /** (0, 1]；同一 `(account, instrument)` 上所有策略的 share 之和不得超过 1。 */
   readonly share: number;
 }
@@ -41,8 +41,8 @@ export type AllocationCheck =
 const SHARE_EPSILON = 1e-9;
 
 /** 归因的键；用于查重与按 `(account, instrument)` 汇总。 */
-export function allocationKey(allocation: Pick<Allocation, 'strategyId' | 'accountId' | 'instrumentId'>): string {
-  return `${allocation.accountId}\u0000${allocation.instrumentId}\u0000${allocation.strategyId}`;
+export function allocationKey(allocation: Pick<Allocation, 'strategyId' | 'accountId' | 'instrument'>): string {
+  return `${allocation.accountId}\u0000${allocation.instrument.venue}:${allocation.instrument.market ?? ''}:${allocation.instrument.ticker}\u0000${allocation.strategyId}`;
 }
 
 /**
@@ -66,14 +66,14 @@ export function checkAllocations(items: readonly Allocation[], catalog: Allocati
     }
     if (!accounts.has(item.accountId)) return { ok: false, message: `allocation.accountId 不存在: ${item.accountId}` };
     if (!strategies.has(item.strategyId)) return { ok: false, message: `allocation.strategyId 不存在: ${item.strategyId}` };
-    if (item.instrumentId.trim() === '') return { ok: false, message: 'allocation.instrumentId 不能为空' };
+    if (item.instrument === undefined || item.instrument.ticker.trim() === '') return { ok: false, message: 'allocation.instrument 不能为空' };
     const key = allocationKey(item);
     if (seen.has(key)) return { ok: false, message: `allocation 重复: ${key}` };
     seen.add(key);
-    const bucket = `${item.accountId}\u0000${item.instrumentId}`;
+    const bucket = `${item.accountId}\u0000${item.instrument.venue}:${item.instrument.market ?? ''}:${item.instrument.ticker}`;
     const next = (used.get(bucket) ?? 0) + item.share;
     if (next > 1 + SHARE_EPSILON) {
-      return { ok: false, message: `同一 (account, instrument) 的份额之和超过 1: ${item.accountId}/${item.instrumentId}` };
+      return { ok: false, message: `同一 (account, instrument) 的份额之和超过 1: ${item.accountId}/${item.instrument.ticker}` };
     }
     used.set(bucket, next);
   }
@@ -83,7 +83,7 @@ export function checkAllocations(items: readonly Allocation[], catalog: Allocati
 /** 一个账户在某时刻的场所持仓（归因输入）。 */
 export interface AllocationHolding {
   readonly accountId: string;
-  readonly holding: BookPosition & { readonly instrumentId: string; readonly markPrice: number; readonly notional: number };
+  readonly holding: BookPosition & { readonly markPrice: number; readonly notional: number };
 }
 
 /**
@@ -102,18 +102,18 @@ export function buildAllocatedPortfolio(input: {
   readonly allocations: readonly Allocation[];
 }): PortfolioView {
   const byInstrument = new Map<string, AllocationHolding>();
-  for (const entry of input.holdings) byInstrument.set(`${entry.accountId}\u0000${entry.holding.instrumentId}`, entry);
+  for (const entry of input.holdings) byInstrument.set(`${entry.accountId}\u0000${entry.holding.instrument.venue}:${entry.holding.instrument.market ?? ''}:${entry.holding.instrument.ticker}`, entry);
   const book = new Map<string, BookPosition>();
   const marks = new Map<string, number>();
   const positions: PortfolioPosition[] = [];
   for (const allocation of input.allocations) {
     if (allocation.strategyId !== input.strategyId) continue;
-    const entry = byInstrument.get(`${allocation.accountId}\u0000${allocation.instrumentId}`);
+    const entry = byInstrument.get(`${allocation.accountId}\u0000${allocation.instrument.venue}:${allocation.instrument.market ?? ''}:${allocation.instrument.ticker}`);
     if (entry === undefined) continue;
     const qty = entry.holding.qty * allocation.share;
     if (qty === 0) continue;
-    book.set(allocation.instrumentId, { qty, avgPrice: entry.holding.avgPrice });
-    marks.set(allocation.instrumentId, entry.holding.markPrice);
+    book.set(`${allocation.instrument.venue}:${allocation.instrument.market ?? ''}:${allocation.instrument.ticker}`, { qty, avgPrice: entry.holding.avgPrice, instrument: allocation.instrument });
+    marks.set(`${allocation.instrument.venue}:${allocation.instrument.market ?? ''}:${allocation.instrument.ticker}`, entry.holding.markPrice);
   }
   const valued = valueBook(book, marks);
   for (const position of valued.positions) {
@@ -152,11 +152,14 @@ export function parseAllocation(raw: unknown): ParsedAllocation {
   const value = raw as Record<string, unknown>;
   const strategyId = typeof value.strategyId === 'string' ? value.strategyId.trim() : '';
   const accountId = typeof value.accountId === 'string' ? value.accountId.trim() : '';
-  const instrumentId = typeof value.instrumentId === 'string' ? value.instrumentId.trim() : '';
+  const rawInstrument = typeof value.instrument === 'object' && value.instrument !== null ? value.instrument as Record<string, unknown> : undefined;
+  const instrument = rawInstrument !== undefined && typeof rawInstrument.venue === 'string' && typeof rawInstrument.ticker === 'string'
+    ? { venue: rawInstrument.venue, ticker: rawInstrument.ticker, ...(typeof rawInstrument.market === 'string' ? { market: rawInstrument.market } : {}) }
+    : undefined;
   const share = value.share;
   if (strategyId === '') return { ok: false, message: 'allocation.strategyId is required' };
   if (accountId === '') return { ok: false, message: 'allocation.accountId is required' };
-  if (instrumentId === '') return { ok: false, message: 'allocation.instrumentId is required' };
+  if (instrument === undefined || instrument.ticker.trim() === '') return { ok: false, message: 'allocation.instrument is required' };
   if (typeof share !== 'number' || !Number.isFinite(share)) return { ok: false, message: 'allocation.share must be a finite number' };
-  return { ok: true, value: { strategyId, accountId, instrumentId, share } };
+  return { ok: true, value: { strategyId, accountId, instrument, share } };
 }

@@ -18,13 +18,13 @@ export const ACCOUNT_WIRE = {
   cash: 500,
   equity: 10_500,
   positions: [
-    { instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.619047619 },
-    { instrumentId: 'ETH/USDT', venue: 'binance', ticker: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.266666667 },
+    { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.619047619 },
+    { instrument: { venue: 'binance', ticker: 'ETH/USDT' }, qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.266666667 },
   ],
   exposure: { net: 3_700, gross: 9_300 },
   reconciliation: [
-    { instrumentId: 'BTC/USDT', oursQty: 0.1, venueQty: 0.1, diffQty: 0 },
-    { instrumentId: 'ETH/USDT', oursQty: 1, venueQty: 2, diffQty: 1 },
+    { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, oursQty: 0.1, venueQty: 0.1, diffQty: 0 },
+    { instrument: { venue: 'binance', ticker: 'ETH/USDT' }, oursQty: 1, venueQty: 2, diffQty: 1 },
   ],
   realizedPnl: 120,
   unrealizedPnl: 700,
@@ -37,7 +37,7 @@ export const STRATEGY_WIRE = {
   label: 'BTC 动量',
   asOf: 1_760_000_000_000,
   positions: [
-    { instrumentId: 'SOL/USDT', qty: 10, avgPrice: 100, markPrice: 110, notional: 1_100, unrealizedPnl: 100, weight: 1 },
+    { instrument: { venue: 'binance', ticker: 'SOL/USDT' }, qty: 10, avgPrice: 100, markPrice: 110, notional: 1_100, unrealizedPnl: 100, weight: 1 },
   ],
   exposure: { net: 1_100, gross: 1_100 },
   realizedPnl: 30,

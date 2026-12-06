@@ -85,7 +85,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
     clientOrderId: 'c1',
     executorSessionId: 'r1',
     accountId: 'a1',
-    instrumentId: 'BTC/USDT:USDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
+    instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
     side: 'buy',
     type: 'market',
     qty: 0.01,
@@ -107,13 +107,13 @@ describe('Binance paper 执行器', () => {
     expect(ex.credentialFields).toBeUndefined();
   });
 
-  it('行情面 ticker 的市场键前缀在 paper 账本里也摘掉', async () => {
+  it('结构化标的在 paper 账本里折成上游连写 symbol', async () => {
     const data = { bars: { BTCUSDT: bar(60_000) } };
     const ex = executor({ data });
-    const fill = await ex.place(intent({ instrumentId: 'BINANCE:linear-usdt:BTCUSDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' } }), account()) as { price: number };
+    const fill = await ex.place(intent({ instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' } }), account()) as { price: number };
     expect(fill.price).toBe(60_000);
     const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
-    expect(snapshot.positions[0]?.instrumentId).toBe('BTC/USDT:USDT');
+    expect(snapshot.positions[0]?.instrument).toEqual({ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' });
   });
 
   it('永续开仓只付手续费与保证金,名义本金不进现金', async () => {
@@ -127,7 +127,8 @@ describe('Binance paper 执行器', () => {
     expect(snapshot.cash).toBeCloseTo(999.7, 10);
     expect(snapshot.equity).toBeCloseTo(999.7, 10);
     expect(snapshot.positions).toEqual([{
-      instrumentId: 'BTC/USDT:USDT', qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5,
+      instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+      qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5,
     }]);
   });
 
@@ -183,7 +184,11 @@ describe('Binance paper 执行器', () => {
     const resting = await ex.place(intent({ clientOrderId: 'l1', type: 'limit', limitPrice: 59_000 }), account());
     expect(resting).toMatchObject({ resting: true, clientOrderId: 'l1', qty: 0.01, price: 59_000 });
     expect(await ex.openOrders(account())).toMatchObject([
-      { id: 'l1', clientOrderId: 'l1', instrumentId: 'BTC/USDT:USDT', qty: 0.01, price: 59_000, filledQty: 0 },
+      {
+        id: 'l1', clientOrderId: 'l1',
+        instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+        qty: 0.01, price: 59_000, filledQty: 0,
+      },
     ]);
 
     clock.value += HOUR;
@@ -369,10 +374,10 @@ describe('Binance paper 执行器', () => {
         leverageBracket: async () => ({ maxLeverage: 20, maintenanceMarginBps: 100 }),
       },
     });
-    const fill = await ex.place(intent({ leverage: 25 }), account(10_000)) as { feeNotional?: number };
+    const fill = await ex.place(intent({ leverage: 25 }), account({ balance: 10_000 })) as { feeNotional?: number };
     // 2 bps：600 × 0.0002 = 0.12（不是 preset 的 5 bps 0.3）。
     expect(fill.feeNotional).toBeCloseTo(0.12, 10);
-    const snapshot = await ex.snapshotExecutorSession(account(10_000), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account({ balance: 10_000 }), 'r1');
     expect(snapshot.positions[0]?.leverage).toBe(20);
   });
 
@@ -489,9 +494,9 @@ describe('Binance paper 执行器', () => {
   it('标的属于另一个 venue → not-covered(不是裸 Error)', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
     await expectExecutionFailure(
-      ex.place(intent({ instrumentId: 'OTHER:linear-usdt:BTCUSDT', instrument: { venue: 'other', ticker: 'BTCUSDT' } }), account()),
+      ex.place(intent({ instrument: { venue: 'other', ticker: 'BTCUSDT' } }), account()),
       'not-covered',
-      'history-venue-mismatch: OTHER:linear-usdt:BTCUSDT 不属于 binance',
+      'history-venue-mismatch: other:BTCUSDT 不属于 binance',
     );
   });
 
@@ -502,7 +507,10 @@ describe('Binance paper 执行器', () => {
     const state = first.readState('r1');
     expect(state).toMatchObject({
       cash: 999.7,
-      positions: [{ instrumentId: 'BTC/USDT:USDT', qty: 0.01, avgPrice: 60_000 }],
+      positions: [{
+        instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+        qty: 0.01, avgPrice: 60_000,
+      }],
       funding: 0,
       kind: 'usdm',
     });
@@ -558,7 +566,9 @@ describe('Binance paper 执行器', () => {
     const effects = await ex.advance(opened, 'r1', { acknowledged: [] });
     expect(effects).toHaveLength(1);
     expect(effects[0]).toMatchObject({
-      kind: 'liquidation', instrumentId: 'BTC/USDT:USDT', side: 'sell', qty: 1, price: 50_000,
+      kind: 'liquidation',
+      instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
+      side: 'sell', qty: 1, price: 50_000,
       currency: 'USDT', reason: 'maintenance-margin', canceledOrderIds: ['rest'],
     });
     expect(await ex.openOrders(opened)).toEqual([]);
@@ -613,7 +623,7 @@ describe('Binance paper 执行器', () => {
     // 另起一本账放两个仓位：多持仓时不给单仓强平价。
     const twoEx = createBinanceUsdmPaperExecutor(options);
     await twoEx.place(intent({ qty: 1, leverage: 10 }), account({ balance: 20_000 }));
-    await twoEx.place(intent({ clientOrderId: 'c2', instrumentId: 'ETH/USDT:USDT', instrument: { venue: 'binance', ticker: 'ETH/USDT:USDT' }, qty: 1, leverage: 10 }), account({ balance: 20_000 }));
+    await twoEx.place(intent({ clientOrderId: 'c2', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' }, qty: 1, leverage: 10 }), account({ balance: 20_000 }));
     const two = await twoEx.snapshotExecutorSession(account({ balance: 20_000 }), 'r1');
     expect(two.positions).toHaveLength(2);
     expect(two.positions.every((position) => position.liquidationPrice === undefined)).toBe(true);
@@ -634,7 +644,7 @@ describe('Binance paper 执行器', () => {
     const ex = executor();
     expectSyncExecutionFailure(() => ex.restoreState('r1', { cash: 'bad' }), 'venue-error', 'binance-paper-state-corrupt');
     expectSyncExecutionFailure(
-      () => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT:USDT', qty: 'bad', avgPrice: 1 }] }),
+      () => ex.restoreState('r1', { cash: 1, positions: [{ instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }, qty: 'bad', avgPrice: 1 }] }),
       'venue-error',
       'binance-paper-state-corrupt',
     );

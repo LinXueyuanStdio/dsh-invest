@@ -17,6 +17,7 @@
 
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { applyFill } from '../../shared/trading/portfolio.ts';
+import { instrumentKeyOf } from '../../shared/trading/types.ts';
 
 /** 一个账户在某时刻的权益。 */
 export interface AccountEquityPoint {
@@ -86,7 +87,7 @@ interface FillFact {
   readonly at: number;
   readonly seq: number;
   readonly accountId: string;
-  readonly instrument: string;
+  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
@@ -94,7 +95,7 @@ interface FillFact {
 }
 
 interface SnapshotPosition {
-  readonly instrument: string;
+  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
   readonly qty: number;
   readonly avg: number;
   readonly mark?: number;
@@ -117,6 +118,16 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+
+/** 读结构化标的。 */
+function instrumentRefOf(value: unknown): import('../../shared/trading/types.ts').OrderInstrumentRef | undefined {
+  const row = typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
+  const venue = text(row?.['venue']);
+  const ticker = text(row?.['ticker']);
+  const market = text(row?.['market']);
+  return venue === undefined || ticker === undefined ? undefined : { venue, ticker, ...(market === undefined ? {} : { market }) };
+}
+
 function sideOf(value: unknown): 'buy' | 'sell' | undefined {
   return value === 'buy' || value === 'sell' ? value : undefined;
 }
@@ -135,7 +146,7 @@ function positionsOf(raw: unknown): readonly SnapshotPosition[] {
   for (const row of raw) {
     if (typeof row !== 'object' || row === null) continue;
     const record = row as Record<string, unknown>;
-    const instrument = text(record['instrument']);
+    const instrument = instrumentRefOf(record['instrumentRef']);
     const qty = finite(record['qty']);
     const avg = finite(record['avg']);
     if (instrument === undefined || qty === undefined || avg === undefined) continue;
@@ -153,7 +164,7 @@ interface ParsedLog {
 
 /** 把日志收成两类事实；订单行只用来补成交的标的/方向。 */
 function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
-  const orders = new Map<string, { readonly instrument?: string; readonly side?: 'buy' | 'sell' }>();
+  const orders = new Map<string, { readonly instrumentRef?: import('../../shared/trading/types.ts').OrderInstrumentRef; readonly side?: 'buy' | 'sell' }>();
   const fills: FillFact[] = [];
   const snapshots: SnapshotFact[] = [];
   let sessionStart: number | undefined;
@@ -164,10 +175,10 @@ function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
     if (event.type.startsWith('order/')) {
       const clientOrderId = text(data['clientOrderId']);
       if (clientOrderId !== undefined) {
-        const instrument = text(data['instrument']);
+        const instrumentRef = instrumentRefOf(data['instrumentRef']);
         const side = sideOf(data['side']);
         orders.set(clientOrderId, {
-          ...(instrument === undefined ? {} : { instrument }),
+          ...(instrumentRef === undefined ? {} : { instrumentRef }),
           ...(side === undefined ? {} : { side }),
         });
       }
@@ -177,7 +188,7 @@ function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
       const accountId = text(data['accountId']);
       const clientOrderId = text(data['clientOrderId']);
       const order = clientOrderId === undefined ? undefined : orders.get(clientOrderId);
-      const instrument = text(data['instrument']) ?? order?.instrument;
+      const instrument = instrumentRefOf(data['instrumentRef']) ?? order?.instrumentRef;
       const side = sideOf(data['side']) ?? order?.side;
       const qty = finite(data['qty']);
       const price = finite(data['price']);
@@ -267,7 +278,7 @@ interface AccountSeriesInput {
 }
 
 interface AccountState {
-  readonly positions: Map<string, { qty: number; avgPrice: number }>;
+  readonly positions: Map<string, import('../../shared/trading/portfolio.ts').BookPosition>;
   cash: number;
   anchorEquity?: number;
   floatingAnchor: number;
@@ -275,13 +286,13 @@ interface AccountState {
 }
 
 function floatingOf(
-  positions: ReadonlyMap<string, { qty: number; avgPrice: number }>,
+  positions: ReadonlyMap<string, import('../../shared/trading/portfolio.ts').BookPosition>,
   marks: ReadonlyMap<string, MarkSeries>,
   at: number,
 ): number {
   let total = 0;
-  for (const [instrument, position] of positions) {
-    const mark = priceAt(marks.get(instrument) ?? { times: [], prices: [] }, at) ?? position.avgPrice;
+  for (const [key, position] of positions) {
+    const mark = priceAt(marks.get(key) ?? { times: [], prices: [] }, at) ?? position.avgPrice;
     total += position.qty * (mark - position.avgPrice);
   }
   return total;
@@ -307,12 +318,12 @@ function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
     state.positions.clear();
     for (const position of snapshot.positions) {
       if (position.qty === 0) continue;
-      state.positions.set(position.instrument, { qty: position.qty, avgPrice: position.avg });
+      state.positions.set(instrumentKeyOf(position.instrument), { qty: position.qty, avgPrice: position.avg, instrument: position.instrument });
     }
     const cash = snapshot.cash ?? state.cash;
     state.cash = cash;
     const value = snapshot.positions.reduce((sum, position) => {
-      const mark = position.mark ?? priceAt(input.marks.get(position.instrument) ?? { times: [], prices: [] }, snapshot.at) ?? position.avg;
+      const mark = position.mark ?? priceAt(input.marks.get(instrumentKeyOf(position.instrument)) ?? { times: [], prices: [] }, snapshot.at) ?? position.avg;
       return sum + position.qty * mark;
     }, 0);
     state.anchorEquity = snapshot.equity ?? cash + value;
@@ -323,7 +334,7 @@ function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
   const applyFillFact = (fill: FillFact): void => {
     const signed = fill.side === 'buy' ? fill.qty : -fill.qty;
     const realized = applyFill(state.positions, {
-      instrumentId: fill.instrument,
+      instrument: fill.instrument,
       side: fill.side,
       qty: fill.qty,
       price: fill.price,
@@ -378,12 +389,12 @@ export async function buildEquityHistory(input: EquityHistoryInput): Promise<rea
   const instrumentsByAccount = new Map<string, Set<string>>();
   for (const fill of fills) {
     const set = instrumentsByAccount.get(fill.accountId) ?? new Set<string>();
-    set.add(fill.instrument);
+    set.add(instrumentKeyOf(fill.instrument));
     instrumentsByAccount.set(fill.accountId, set);
   }
   for (const snapshot of snapshots) {
     const set = instrumentsByAccount.get(snapshot.accountId) ?? new Set<string>();
-    for (const position of snapshot.positions) set.add(position.instrument);
+    for (const position of snapshot.positions) set.add(instrumentKeyOf(position.instrument));
     instrumentsByAccount.set(snapshot.accountId, set);
   }
 
@@ -396,11 +407,11 @@ export async function buildEquityHistory(input: EquityHistoryInput): Promise<rea
       const marks: EquityMark[] = [...bars];
       for (const snapshot of snapshots) {
         if (snapshot.accountId !== account.accountId) continue;
-        const position = snapshot.positions.find((row) => row.instrument === instrument);
+        const position = snapshot.positions.find((row) => instrumentKeyOf(row.instrument) === instrument);
         if (position?.mark !== undefined) marks.push({ at: snapshot.at, price: position.mark });
       }
       for (const fill of fills) {
-        if (fill.accountId === account.accountId && fill.instrument === instrument) {
+        if (fill.accountId === account.accountId && instrumentKeyOf(fill.instrument) === instrument) {
           marks.push({ at: fill.at, price: fill.price });
         }
       }
