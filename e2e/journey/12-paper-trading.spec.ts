@@ -129,7 +129,6 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       await expect(closeTicket.locator('[data-ticket-submit]')).toContainText(/Sell|卖出/);
       await expect(closeTicket).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
       await submitTicket(page);
-
       await openDockTab(page, 'positions');
       await expect(page.locator('[data-pos-empty]')).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('[data-pos-row]').filter({ hasText: 'BTC/USDT' })).toHaveCount(0);
@@ -173,7 +172,7 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
     });
 
     await test.step('核对会话落盘', async () => {
-      const database = join(workspaceDir(), '.dsh', 'invest', 'executor-sessions', 'sessions.sqlite');
+      const database = join(workspaceDir(), '.dsh', 'invest', 'executor-sessions', executorSessionId!, 'session.sqlite');
       const db = new DatabaseSync(database, { readOnly: true });
       const sessionRow = db.prepare('SELECT header, state FROM session WHERE session_id = ?')
         .get(executorSessionId!) as { readonly header?: string; readonly state?: string } | undefined;

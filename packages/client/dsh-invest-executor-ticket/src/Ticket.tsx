@@ -322,7 +322,12 @@ export function Ticket(props: TicketProps): ReactElement {
   const generator = props.newActionId ?? (typeof globalThis.crypto?.randomUUID === 'function'
     ? () => globalThis.crypto.randomUUID()
     : undefined);
-  const submitDisabled = disabled === true || !validation.ok || generator === undefined;
+  /*
+   * 市价单没有价格输入，但 order.place 与风控都要一个 referencePrice。盘口还没到
+   * 时若允许提交，风控会以 bad-args 拒单（用户只看到「被拒绝」）；宁可不给提交。
+   */
+  const submitDisabled = disabled === true || !validation.ok || generator === undefined
+    || (draft.type === 'market' && marketReference === undefined);
   const unit = unitOf(t, model, draft.instrument);
   const orderValue = limitLike(draft.type)
     ? (numeric(draft.qty) !== undefined && numeric(draft.price) !== undefined ? (numeric(draft.qty)! * numeric(draft.price)!) : undefined)

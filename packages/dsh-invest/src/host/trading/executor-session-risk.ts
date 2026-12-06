@@ -31,6 +31,8 @@ interface SessionBook {
   acceptedOrders: number;
   pnl: number;
   killSwitch: boolean;
+  /** 每个结构化标的最后一条成交价；市价单缺 referencePrice 时只用于名义判定。 */
+  lastPrice: Map<string, number>;
 }
 
 export interface ExecutorRiskGateOptions {
@@ -61,8 +63,24 @@ function dayOf(at: number): number {
   return Math.floor(at / DAY_MS);
 }
 
+function instrumentKey(instrument: import('../../shared/trading/types.ts').OrderInstrumentRef): string {
+  return `${instrument.venue}\u0000${instrument.market ?? ''}\u0000${instrument.ticker}`;
+}
+
+function lastPriceOf(book: SessionBook, instrument: import('../../shared/trading/types.ts').OrderInstrumentRef): number | undefined {
+  const exact = book.lastPrice.get(instrumentKey(instrument));
+  if (exact !== undefined) return exact;
+  /* 同一标的的市场段可能一边缺省（票据只给 ticker）：按 venue + ticker 兜一次，仍不拆字符串。 */
+  for (const [key, price] of book.lastPrice) {
+    const [venue, , ticker] = key.split('\u0000');
+    if (venue === instrument.venue && ticker === instrument.ticker) return price;
+  }
+  return undefined;
+}
+
 function applyFill(book: SessionBook, instrument: import('../../shared/trading/types.ts').OrderInstrumentRef, side: string, qty: number, price: number): void {
-  const key = `${instrument.venue}\u0000${instrument.market ?? ''}\u0000${instrument.ticker}`;
+  const key = instrumentKey(instrument);
+  book.lastPrice.set(key, price);
   const entry = book.positions.get(key) ?? { qty: 0, cost: 0, instrument };
   let remaining = qty;
   const sign = side === 'buy' ? 1 : -1;
@@ -86,7 +104,7 @@ function applyFill(book: SessionBook, instrument: import('../../shared/trading/t
 
 function foldBook(events: readonly ExecutorEvent[], at: number): SessionBook {
   const book: SessionBook = {
-    positions: new Map(), realized: 0, filledNotional: 0, acceptedOrders: 0, pnl: 0, killSwitch: false,
+    positions: new Map(), realized: 0, filledNotional: 0, acceptedOrders: 0, pnl: 0, killSwitch: false, lastPrice: new Map(),
   };
   const today = dayOf(at);
   for (const event of events) {
@@ -139,6 +157,7 @@ function intentOf(
   executorSessionId: string,
   accountId: string,
   venue: string,
+  lastPriceOf: (instrument: import('../../shared/trading/types.ts').OrderInstrumentRef) => number | undefined,
 ): OrderIntent | undefined {
   const instrumentId = args['instrument'];
   const side = args['side'] === 'buy' ? 'buy' as const : args['side'] === 'sell' ? 'sell' as const : undefined;
@@ -165,7 +184,12 @@ function intentOf(
   if (type === 'limit') {
     return price === undefined ? undefined : { ...base, type: 'limit', limitPrice: price };
   }
-  const reference = referencePrice ?? price;
+  /*
+   * 市价单没有价格输入；票据通常带 referencePrice。关闭仓位这类入口可能只带
+   * qty/side，用同一标的的最后成交价作名义参考（成交价仍由执行器决定）。
+   */
+  const reference = referencePrice ?? price
+    ?? (instrumentRef === undefined ? undefined : lastPriceOf(instrumentRef));
   return reference === undefined ? undefined : { ...base, type: 'market', referencePrice: reference };
 }
 
@@ -209,10 +233,11 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
     const accountId = item.target.kind === 'executor' ? item.target.accountId : '';
     /* 结构化身份来自 header 里冻结的账户：执行器的 venue 是已知字段，不靠拆字符串。 */
     const account = header?.accounts.find((entry) => entry.accountId === accountId);
-    const intent = intentOf(args, item, executorSessionId, accountId, account?.pluginId ?? account?.venue ?? '');
-    if (intent === undefined) return { verdict: 'deny', reason: 'bad-args' };
     const at = now();
     const book = foldBook(await options.eventsOf(executorSessionId), at);
+    const intent = intentOf(args, item, executorSessionId, accountId, account?.pluginId ?? account?.venue ?? '',
+      (instrument) => lastPriceOf(book, instrument));
+    if (intent === undefined) return { verdict: 'deny', reason: 'bad-args' };
     const cash = header?.accounts.find((account) => account.accountId === accountId)?.initialCash ?? 0;
     const equity = cash > 0 ? cash + book.realized : undefined;
     const positions = [...book.positions.values()].flatMap((entry) => {

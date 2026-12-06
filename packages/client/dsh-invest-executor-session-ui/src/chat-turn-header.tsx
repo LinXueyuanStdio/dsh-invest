@@ -24,6 +24,8 @@ const TRIGGER_PATH: Readonly<Record<string, ReactElement>> = {
   bar: <><path d="M3 17l6-6 4 4 8-8" /><path d="M17 7h4v4" /></>,
   manual: <><path d="M8 13V5a2 2 0 1 1 4 0v6" /><path d="M12 11V4a2 2 0 1 1 4 0v7" /><path d="M16 12V6a2 2 0 1 1 4 0v9a6 6 0 0 1-6 6h-2a6 6 0 0 1-4.5-2L4 14a2 2 0 0 1 3-3l2 2" /></>,
   error: <><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.8 3h15.4a2 2 0 0 0 1.8-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></>,
+  push: <><path d="M3 17l6-6 4 4 8-8" /><path d="M17 7h4v4" /></>,
+  restore: <><path d="M20 12a8 8 0 1 1-2.3-5.7" /><path d="M20 4v4h-4" /></>,
 };
 
 const SHIELD_PATH = <><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6Z" /><path d="m9 12 2 2 4-4" /></>;
