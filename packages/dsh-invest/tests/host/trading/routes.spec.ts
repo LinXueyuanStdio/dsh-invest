@@ -859,33 +859,6 @@ describe('trading routes', () => {
 });
 
 
-describe('/trading/instrument', () => {
-  it('把行情面 ticker 折成结构化标的（venue 段大小写不敏感）', async () => {
-    const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP');
-    expect(result.status).toBe(200);
-    expect(result.body).toEqual({ ok: true, instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' } });
-  });
-
-  it('也接受结构化 venue/ticker，不再要求拼 instrument 串', async () => {
-    const result = await call('/trading/instrument?venue=BINANCE&ticker=BTCUSD_PERP');
-    expect(result.status).toBe(200);
-    expect(result.body).toEqual({ ok: true, instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' } });
-  });
-
-  it('认不出的标的 / 缺参数都是 404，不编一个身份', async () => {
-    expect((await call('/trading/instrument?instrument=NOPE')).status).toBe(404);
-    expect((await call('/trading/instrument?instrument=BINANCE:')).status).toBe(404);
-    expect((await call('/trading/instrument')).status).toBe(404);
-  });
-
-  it('只接受 GET/HEAD', async () => {
-    const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP', { method: 'POST' });
-    expect(result.status).toBe(405);
-  });
-});
-
-
-
 describe('实盘会话路由', () => {
   it('没有接线时回 503', async () => {
     expect((await call('/trading/live-session')).status).toBe(503);
