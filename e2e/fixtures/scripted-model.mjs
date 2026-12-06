@@ -166,7 +166,7 @@ function paperTemplateCall(messages) {
         name: '纸面盘 · BTC/USDT 永续 1 小时',
         document: '# 纸面盘 · BTC/USDT 永续 1 小时\n\n先把执行会话跑起来；策略细节留到会话里。\n',
         riskRuleId: 'full-access',
-        riskRuleConfig: { limits: { maxOrderNotional: 1000, symbolAllowlist: ['BTC/USDT'] } },
+        riskRuleConfig: { limits: { maxOrderNotional: 1000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
         sourceIds: ['binance'],
       },
     };
@@ -267,7 +267,7 @@ function callFor(messages) {
         slug: SCRIPTED_TOKEN,
         document: `# ${STRATEGY_NAME}\n\n只做 BTC/USDT：突破时买入 0.001，风控用 full-access。\n`,
         riskRuleId: 'full-access',
-        riskRuleConfig: { limits: { maxOrderNotional: 100, symbolAllowlist: ['BTC/USDT'] } },
+        riskRuleConfig: { limits: { maxOrderNotional: 100, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } },
         sourceIds: ['binance'],
       },
     };

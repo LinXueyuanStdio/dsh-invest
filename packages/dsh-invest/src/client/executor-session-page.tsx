@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorSessionView, ExecutorView } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
 import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type OrderChartSubject, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
@@ -13,7 +13,8 @@ import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, 
 import { Button, IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ExecutorSessionErrorDialog } from './components/executor-session-error-dialog.tsx';
 import { createBookFeed, createMarketFactsFeed } from './executor-depth.ts';
-import { ticketInstrumentsOf, type CatalogInstrumentRow, type TicketInstrument } from './executor-instruments.ts';
+import { ticketInstrumentsOf, type CatalogInstrumentRow, type TicketInstrument, type TicketInstrumentRef } from './executor-instruments.ts';
+import { readTicketInstrument, rememberTicketInstrument } from './executor-ticket-prefs.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { isLiveExecutorSession } from '../shared/session.ts';
@@ -35,11 +36,14 @@ import { openSymbolPicker } from './symbol-picker.ts';
 import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
 
 /**
- * 票据标的清单的键：同一插件不同市场（现货 / U 本位 / 币本位）的目录不一样，
- * 不能共用一份；记账币不同的顺序也不同。
+ * 票据标的清单的键：请求身份（agent session + 工作区）+ 插件 + 市场。
+ *
+ * 宿主解析工作区时 session 优先、workspace 头兜底：会话刚切过来时工作区头可能
+ * 还停在上一个值，那一帧的目录要算在自己的身份上，不能复用别的工作区的结果。
+ * 同一插件不同市场（现货 / U 本位 / 币本位）的目录也不一样，一并进键。
  */
-function instrumentsKeyOf(pluginId: string, marketType: string | undefined, settleCurrency: string | null | undefined): string {
-  return [pluginId, marketType ?? '', settleCurrency ?? ''].join('\u0000');
+function instrumentsKeyOf(sessionId: string | undefined, workspace: string | undefined, pluginId: string, marketType: string | undefined): string {
+  return [sessionId ?? '', workspace ?? '', pluginId, marketType ?? ''].join('\u0000');
 }
 
 export interface ExecutorSessionPageProps {
@@ -510,14 +514,15 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     for (const executor of view.executors) {
       const account = view.accounts.find((entry) => entry.executorId === executor.executorId);
       const settle = account?.currency ?? executorInfos[executor.executorId]?.settleCurrency ?? undefined;
-      const key = instrumentsKeyOf(executor.pluginId, executor.marketType, settle);
+      const key = instrumentsKeyOf(currentSessionId, workspace, executor.pluginId, executor.marketType);
       if (instruments[key] !== undefined) continue;
+      const restore = readTicketInstrument(currentSessionId, workspace, executorSessionId, executor.executorId);
       void (async () => {
         const headers = withSessionHeader();
         const search = async (market: string | undefined): Promise<readonly CatalogInstrumentRow[]> => {
           const params = new URLSearchParams({ venues: executor.pluginId, limit: '200' });
           if (market !== undefined) params.set('market', market);
-          return fetch(`/dsh-invest/catalog/search?${params.toString()}`, { headers })
+          return fetch(`/dsh-invest/catalog/search?${params.toString()}`, { headers, signal: AbortSignal.timeout(10_000) })
             .then(async (response) => response.ok ? await response.json() as { rows?: readonly CatalogInstrumentRow[] } : { rows: [] })
             .catch(() => ({ rows: [] as readonly CatalogInstrumentRow[] }))
             .then((body) => body.rows ?? []);
@@ -537,14 +542,16 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
         setInstruments((current) => current[key] !== undefined ? current : {
           ...current,
           [key]: ticketInstrumentsOf({
+            venue: executor.pluginId,
             rows,
             ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
             ...(settle === undefined ? {} : { settleCurrency: settle }),
+            ...(restore === undefined ? {} : { restore }),
           }),
         });
       })();
     }
-  }, [view, instruments, executorInfos]);
+  }, [view, instruments, executorInfos, currentSessionId, workspace, executorSessionId]);
 
   if (readFailure !== undefined) {
     const retryRead = (): void => { setNonce((value) => value + 1); };
@@ -608,18 +615,40 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       })
       .finally(() => setBusy(false));
   };
+  const instrumentListOf = (executor: ExecutorView | undefined): readonly TicketInstrument[] | undefined =>
+    executor === undefined ? undefined : instruments[instrumentsKeyOf(currentSessionId, workspace, executor.pluginId, executor.marketType)];
+  /*
+   * 票据报回的是串；清单里能对上就记它的结构化身份，对不上（图表种子/手输）
+   * 就用执行器自己的 venue 与市场补一份，不从串里反解。
+   */
+  const rememberInstrument = (next: { readonly executorId: string; readonly instrument: string }): void => {
+    const executor = view.executors.find((entry) => entry.executorId === next.executorId);
+    if (executor === undefined || next.instrument.trim() === '') return;
+    const entry = instrumentListOf(executor)?.find((instrument) => instrument.symbol === next.instrument);
+    const instrument: TicketInstrumentRef = entry === undefined
+      ? {
+        venue: executor.pluginId,
+        ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
+        ticker: next.instrument,
+      }
+      : {
+        venue: entry.venue,
+        ...(entry.market === undefined ? {} : { market: entry.market }),
+        ticker: entry.ticker,
+      };
+    rememberTicketInstrument(currentSessionId, workspace, executorSessionId, executor.executorId, instrument);
+  };
+  const selectedExecutor = ui.selectedExecutorIds.length === 1
+    ? view.executors.find((entry) => entry.executorId === ui.selectedExecutorIds[0])
+    : undefined;
+  const instrumentsLoading = selectedExecutor !== undefined && instrumentListOf(selectedExecutor) === undefined;
   const surfaceView = {
     ...view,
     actions: view.actions.map((action) => {
       if (action.target.kind !== 'executor') return action;
       const targetId = action.target.executorId;
       const executor = view.executors.find((entry) => entry.executorId === targetId);
-      const account = view.accounts.find((entry) => entry.executorId === targetId);
-      const settle = account?.currency ?? executorInfos[targetId]?.settleCurrency ?? undefined;
-      const list = executor === undefined
-        ? undefined
-        : instruments[instrumentsKeyOf(executor.pluginId, executor.marketType, settle)]
-          ?? instruments[instrumentsKeyOf(executor.pluginId, executor.marketType, undefined)];
+      const list = instrumentListOf(executor);
       const info = executorInfos[targetId];
       const capabilities = {
         ...action.capabilities,
@@ -717,7 +746,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       onLoadOlder={loadOlderEquity}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} subscribeTicker={factsFeed.subscribeTicker} subscribeMarkPrice={factsFeed.subscribeMarkPrice} subscribeFundingRate={factsFeed.subscribeFundingRate} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} instrumentsLoading={instrumentsLoading} onOrderInstrumentChange={rememberInstrument} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} subscribeTicker={factsFeed.subscribeTicker} subscribeMarkPrice={factsFeed.subscribeMarkPrice} subscribeFundingRate={factsFeed.subscribeFundingRate} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
       {actionError === undefined ? null : (
         <ExecutorSessionErrorDialog
           t={translate}

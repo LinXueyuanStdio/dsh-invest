@@ -238,6 +238,8 @@ export const DICT_EN = {
   'executor.prompt.multiExecutor.sub': 'Select a single executor in the corner to show the form and book here.',
   'executor.prompt.noTicket.title': 'This executor cannot place orders yet',
   'executor.prompt.noTicket.sub': 'The form and book appear once the executor advertises order placement.',
+  'executor.prompt.loadingInstruments.title': 'Loading tradable instruments',
+  'executor.prompt.loadingInstruments.sub': 'The form and book appear once the list arrives.',
 
   'executor.trade.equity': 'Portfolio equity',
   'executor.trade.equitySub': 'Starting equity {value}',

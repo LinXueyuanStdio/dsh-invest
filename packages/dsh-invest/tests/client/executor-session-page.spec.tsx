@@ -8,6 +8,7 @@ import type { WebSocketLike } from '../../src/client/channel/client.ts';
 import { mountShell } from '../../src/client/shell.ts';
 import { setUiWorkspace } from '../../src/client/navigation.ts';
 import { setSessionId } from '../../src/client/session.ts';
+import { readTicketInstrument, rememberTicketInstrument } from '../../src/client/executor-ticket-prefs.ts';
 import { installSessionDirectory } from '../../src/client/session-directory.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -244,7 +245,7 @@ it('keeps the session page and shows an inline error when a decision fails', asy
   vi.unstubAllGlobals();
 });
 
-it('票据标的按执行器市场取目录，停牌对不进默认选择', async () => {
+it('票据标的按执行器市场取目录，清单到达前不挂空标的的票', async () => {
   const perpView = {
     ...view,
     executors: [{ ...view.executors[0], marketType: 'linear-usdt' }],
@@ -264,11 +265,14 @@ it('票据标的按执行器市场取目录，停牌对不进默认选择', asyn
       capabilities: {},
     }],
   };
+  let releaseCatalog: (() => void) | undefined;
+  const catalogGate = new Promise<void>((resolve) => { releaseCatalog = resolve; });
   const urls: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     urls.push(url);
     if (url.includes('/catalog/search')) {
+      await catalogGate;
       return new Response(JSON.stringify({
         rows: [
           { ticker: '0G/BNB', market: 'spot', quote: 'BNB', status: 'halted' },
@@ -278,15 +282,78 @@ it('票据标的按执行器市场取目录，停牌对不进默认选择', asyn
     }
     return new Response(JSON.stringify(perpView), { status: 200, headers: { 'content-type': 'application/json' } });
   }));
+  globalThis.localStorage?.clear();
+  await flush(() => { setSessionId('session-market'); });
   const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
   await flush(async () => { await Promise.resolve(); });
-  expect(urls.find((url) => url.includes('/catalog/search'))).toContain('market=linear-usdt');
-  await flush(async () => { await Promise.resolve(); });
+  expect(urls.some((url) => url.includes('/catalog/search') && url.includes('market=linear-usdt'))).toBe(true);
   await flush(() => { (page.query('[data-dock-fold]') as HTMLButtonElement).click(); });
+  expect(page.text()).toContain('正在读取可交易标的');
+
+  await flush(async () => { releaseCatalog?.(); await Promise.resolve(); });
   const dockText = page.query('[data-dock]')?.textContent ?? '';
   expect(dockText).toContain('BTC/USDT:USDT');
   expect(dockText).not.toContain('0G/BNB');
   page.unmount();
+  await flush(() => { setSessionId(undefined); });
+  vi.unstubAllGlobals();
+});
+
+it('按 agent session 记住标的：切回另一个会话时恢复它自己的选择', async () => {
+  const perpView = {
+    ...view,
+    executors: [{ ...view.executors[0], marketType: 'linear-usdt' }],
+    actions: [{
+      actionId: 'act-order',
+      name: 'order.place',
+      owner: 'executor',
+      inputSchema: {},
+      riskClass: 'write',
+      target: { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: 'a1' },
+      executorId: 'paper:binance:usdm',
+      accountId: 'a1',
+      available: true,
+      kind: 'perp',
+      pluginId: 'binance',
+      mode: 'paper' as const,
+      capabilities: {},
+    }],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/catalog/search')) {
+      return new Response(JSON.stringify({
+        rows: [
+          { ticker: 'BTC/USDT:USDT', market: 'linear-usdt', status: 'trading' },
+          { ticker: 'ETH/USDT:USDT', market: 'linear-usdt', status: 'trading' },
+        ],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(perpView), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  globalThis.localStorage?.clear();
+  rememberTicketInstrument('session-b', undefined, 'es_1', 'paper:binance:usdm', {
+    venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT',
+  });
+  await flush(() => { setSessionId('session-a'); });
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  await flush(async () => { await Promise.resolve(); });
+  await flush(() => { (page.query('[data-dock-fold]') as HTMLButtonElement).click(); });
+  expect(readTicketInstrument('session-a', undefined, 'es_1', 'paper:binance:usdm')).toEqual({
+    venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT',
+  });
+
+  await flush(() => { setSessionId('session-b'); });
+  await flush(async () => { await Promise.resolve(); });
+  await flush(async () => { await Promise.resolve(); });
+  const dockText = page.query('[data-dock]')?.textContent ?? '';
+  expect(dockText).toContain('ETH/USDT:USDT');
+  expect(readTicketInstrument('session-b', undefined, 'es_1', 'paper:binance:usdm')).toEqual({
+    venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT',
+  });
+  page.unmount();
+  await flush(() => { setSessionId(undefined); });
   vi.unstubAllGlobals();
 });
 

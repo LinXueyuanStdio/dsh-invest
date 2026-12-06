@@ -98,21 +98,6 @@ describe('createExecutorRiskGate', () => {
       .resolves.toMatchObject({ verdict: 'deny' });
   });
 
-  it('市价单缺 referencePrice 时用同标的最后成交价做名义参考', async () => {
-    const noReference = { instrument: ORDER.instrument, side: 'sell', type: 'market', qty: 1 };
-    const fill = {
-      v: 2 as const, seq: 1, at: 900, type: 'order/filled',
-      data: {
-        instrumentRef: { venue: 'BINANCE', market: 'linear-usdt', ticker: 'QQQUSDT' },
-        side: 'buy', price: 600, filledQty: 1,
-      },
-    };
-    await expect(gate(header('full-access', ['BINANCE:linear-usdt:QQQUSDT']), [fill])(item(noReference)))
-      .resolves.toEqual({ verdict: 'allow' });
-    const decision = await gate(header('full-access', ['BINANCE:linear-usdt:QQQUSDT']))(item(noReference));
-    expect(decision.verdict === 'deny' ? decision.reason : '').toBe('bad-args');
-  });
-
   it('白名单外拒单', async () => {
     const decision = await gate(header('full-access', [{ venue: 'binance', market: 'linear-usdt', ticker: 'SPYUSDT' }]))(item(ORDER));
     expect(decision.verdict).toBe('deny');

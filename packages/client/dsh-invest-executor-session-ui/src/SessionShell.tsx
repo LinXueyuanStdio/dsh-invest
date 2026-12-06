@@ -77,6 +77,10 @@ export interface SessionShellProps {
   renderOrderChart?(subject: OrderChartSubject): ReactNode;
   /** 打开标的详情（宿主页面栈）。 */
   onOpenInstrument?(subject: OrderChartSubject): void;
+  /** 选中执行器的标的清单还在读取；dock 先给一句「正在读取」，不挂空标的的票。 */
+  readonly instrumentsLoading?: boolean;
+  /** 票据当前标的变了；核心据此按 agent session 记住选择。 */
+  onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string }): void;
 }
 
 export function SessionShell(props: SessionShellProps): ReactElement {
@@ -164,8 +168,11 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     },
     onOrderInstrumentChange: (next) => {
       setOrderInstrument((current) => current?.executorId === next.executorId && current.instrument === next.instrument ? current : next);
+      props.onOrderInstrumentChange?.(next);
     },
     ...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument }),
+    ...(props.currentSessionId === undefined ? {} : { sessionId: props.currentSessionId }),
+    ...(props.instrumentsLoading === undefined ? {} : { instrumentsLoading: props.instrumentsLoading }),
     onSubmitTicket: (call) => {
       props.onSubmitTicket?.(call);
       /*
