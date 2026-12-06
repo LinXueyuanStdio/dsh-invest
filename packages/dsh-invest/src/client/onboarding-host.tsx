@@ -27,7 +27,8 @@ import type { InvestPagesApi } from './invest/pages.ts';
 import { ONBOARDING_PAGE } from '../shared/pages.ts';
 import { buildOnboardingPrompt, buildOnboardingTemplatePrompt } from './onboarding-prompt.ts';
 import { prefillOnboardingSession, type OnboardingServices } from './onboarding-flow.ts';
-import { createOnboardingApi, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
+import { createOnboardingApi, snapshotOf, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
+import { getShell } from './shell.ts';
 import { coachSeen, markCoachSeen, touchCoachActive } from './coach-storage.ts';
 import {
   clearOnboardingFlow,
@@ -384,19 +385,28 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     const attached = runtime;
     if (attached === undefined) return undefined;
     let live = true;
-    void attached.api.read().then((next) => {
-      if (!live) return;
-      setSnapshot(next);
-      if (next.answers !== undefined) {
-        answersRef.current = { markets: next.answers.markets, goal: next.answers.goal };
+    void (async () => {
+      try {
+        /*
+         * 首帧聚合已经带回引导状态时不再单打一条 `/onboarding`；旧宿主/失败
+         * 时回退到独立读。
+         */
+        const boot = await getShell()?.bootstrap();
+        const seeded = boot?.onboarding === undefined ? undefined : snapshotOf(boot.onboarding);
+        const next = seeded ?? await attached.api.read();
+        if (!live) return;
+        setSnapshot(next);
+        if (next.answers !== undefined) {
+          answersRef.current = { markets: next.answers.markets, goal: next.answers.goal };
+        }
+      } catch {
+        /*
+         * 读不到按 `new`：弹窗仍可点重开，不能因为一次读取失败就把整个入口吞掉。
+         */
+        if (!live) return;
+        setSnapshot({ status: 'new', skill: 'unavailable' });
       }
-    }).catch(() => {
-      /*
-       * 读不到按 `new`：弹窗仍可点重开，不能因为一次读取失败就把整个入口吞掉。
-       */
-      if (!live) return;
-      setSnapshot({ status: 'new', skill: 'unavailable' });
-    });
+    })();
     return () => { live = false; };
   }, [ready]);
 

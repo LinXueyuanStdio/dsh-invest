@@ -457,6 +457,20 @@ async function readSourceRows(id: string, fetchImpl: SourcesFetch): Promise<read
   return rows;
 }
 
+/** `/bootstrap` 带回的完整清单：直接命中，不再为首帧另打 `/sources`。 */
+let seededInfos: readonly PluginSourceInfo[] | undefined;
+
+/**
+ * 用 `/bootstrap` 的 sources 预热本 store。
+ *
+ * 只影响读取面（`loadSourceInfos` / `loadSourceInfo`）；注册 revision 变化后
+ * 由下一次真实读替换。
+ * @param infos - 完整源投影。
+ */
+export function seedSourceInfos(infos: readonly PluginSourceInfo[]): void {
+  seededInfos = infos;
+}
+
 /** 传输层对应的缓存桶；同一个 fetch 实现共用一份。 */
 function stateOf(fetchImpl: SourcesFetch | undefined): TransportState {
   const key = (fetchImpl ?? globalThis.fetch ?? GLOBAL_FETCH) as object;
@@ -543,6 +557,7 @@ function infosOfRows(rows: readonly unknown[]): readonly PluginSourceInfo[] {
  * @returns 完整投影；请求失败且无快照时抛 {@link SourcesReadError}。
  */
 export async function loadSourceInfos(fetchImpl?: SourcesFetch): Promise<readonly PluginSourceInfo[]> {
+  if (seededInfos !== undefined) return seededInfos;
   const loaded = await loadSourceRows(fetchImpl);
   return infosOfRows(loaded.rows);
 }
@@ -579,6 +594,7 @@ export async function loadSourceInfo(
   const state = stateOf(fetchImpl);
   const find = (rows: readonly unknown[]): PluginSourceInfo | undefined =>
     infosOfRows(rows).find((one) => matchesSourceId(one, key));
+  if (seededInfos !== undefined) return seededInfos.find((one) => matchesSourceId(one, key));
 
   const snapshot = state.snapshot;
   if (snapshot !== undefined && Date.now() - snapshot.at < SOURCES_FRESH_MS) {
@@ -663,6 +679,7 @@ export function createSourcesClient(fetchImpl?: SourcesFetch): SourcesClient {
 export function resetSourcesStore(): void {
   cached = undefined;
   projected = undefined;
+  seededInfos = undefined;
   transports = new WeakMap();
   try {
     storageOrNull()?.removeItem(SOURCES_STORAGE_KEY);

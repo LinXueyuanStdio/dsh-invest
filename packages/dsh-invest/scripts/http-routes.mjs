@@ -15,6 +15,7 @@ export const HTTP_ROUTES = [
   // ── 基础 / 诊断 ────────────────────────────────────────────────────────
   { methods: ['GET'], path: '/', group: 'base' },
   { methods: ['GET'], path: '/health', group: 'base' },
+  { methods: ['GET'], path: '/bootstrap', group: 'base' },
   { methods: ['GET'], path: '/stages', group: 'base' },
   { methods: ['GET'], path: '/telemetry', group: 'base' },
   { methods: ['POST'], path: '/client-log', group: 'base' },

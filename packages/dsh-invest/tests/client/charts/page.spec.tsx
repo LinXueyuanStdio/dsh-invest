@@ -71,6 +71,9 @@ function fakeServer(
       return response(200, { settings: { proxy: { enabled: false, url: '' }, builtins: [], custom: [] } });
     }
     if (input.includes('/sources')) return response(200, { sources: [] });
+    if (input.startsWith('/dsh-invest/bootstrap')) {
+      return { ok: false, status: 404, json: async () => ({ code: 'not-found' }) };
+    }
     if (input === '/dsh-invest/charts') {
       if (method === 'GET') {
         if (failList) return response(500, { code: 'not-implemented', message: '列表坏了' });

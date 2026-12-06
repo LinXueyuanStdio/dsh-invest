@@ -797,16 +797,24 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     let cancelled = false;
     void (async () => {
       /*
-       * 两条读并联、各自失败:插件源读不到只该让插件 venue 缺席,不该把设置也拖成
-       * 失败;反过来也一样。`Promise.all` 会让任意一条的失败吞掉另一条的成功。
+       * 先用首帧聚合（/bootstrap）一次拿回设置与源清单；旧宿主/失败再回退两条
+       * 独立读。两条回退也各自失败：插件源读不到只该让插件 venue 缺席。
        */
-      const [settingsResult, sourcesResult] = await Promise.allSettled([
-        shell.settings.read(),
-        shell.sources.list(),
-      ]);
+      const boot = await shell.bootstrap(props.slug);
       if (cancelled) return;
-
-      const sources = sourcesResult.status === 'fulfilled' ? sourcesResult.value : [];
+      let loaded: InvestSettings | undefined;
+      let settingsError: unknown;
+      if (boot?.settings !== undefined) {
+        loaded = boot.settings;
+      } else {
+        try {
+          loaded = await shell.settings.read();
+        } catch (error) {
+          settingsError = error;
+        }
+      }
+      if (cancelled) return;
+      const sources = boot?.sources ?? await shell.sources.list().catch(() => []);
       const pluginIds = pluginVenueIdsOf(sources);
       pluginVenueIdsRef.current = pluginIds;
       const labelLocale = resolvedLocaleOf(pageLocale) === 'en' ? 'en' : 'zh';
@@ -823,12 +831,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           );
         }
       }
-      if (settingsResult.status === 'rejected') {
+      if (loaded === undefined) {
         // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
-        setSettingsError(describeError(settingsResult.reason));
+        setSettingsError(describeError(settingsError ?? new Error('设置不可用')));
         return;
       }
-      const loaded = settingsResult.value;
       settingsRef.current = loaded;
       setSettings(loaded);
       setSettingsError(undefined);
@@ -1341,6 +1348,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     }
 
     void (async () => {
+      // 首帧聚合若带回本 slug 的文档，会在 shell 里预热 documentsFor 的缓存。
+      const boot = await shell.bootstrap(props.slug);
       let read: ReadResult;
       let degraded = false;
       try {
@@ -1371,11 +1380,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        * 只在宿主真的有 binance 源时才画得出来 —— 没有就改选第一个能画图的源声明的
        * `defaultInstrument`；一个都没有时保持原样（空态），不猜、不编 venue。
        */
-      let sources: readonly PluginSourceInfo[] = [];
-      try {
-        sources = await shell.sources.list();
-      } catch {
-        // 读不到源 = 无法校验标的身份；不据此判「源没了」，也不另外炸一页。
+      let sources: readonly PluginSourceInfo[] = boot?.sources ?? [];
+      if (boot?.sources === undefined) {
+        try {
+          sources = await shell.sources.list();
+        } catch {
+          // 读不到源 = 无法校验标的身份；不据此判「源没了」，也不另外炸一页。
+        }
       }
       if (disposed) return;
       let instrument = document.instrument;

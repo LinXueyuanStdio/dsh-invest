@@ -71,7 +71,7 @@ import { asRecord } from './services.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
 import { createChartsApi, type ChartsClient } from './charts-api.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
-import { createSourcesClient, type SourcesClient } from './sources-store.ts';
+import { createSourcesClient, seedSourceInfos, type SourcesClient } from './sources-store.ts';
 import { createProviderConfigApi, type ProviderConfigApi } from './provider-config-api.ts';
 import { createProviderStatusApi, type ProviderStatusApi } from './provider-status-api.ts';
 import { createScenesApi, type ScenesApi } from './scenes-api.ts';
@@ -81,6 +81,9 @@ import { muxChannelLane, onMuxChannelLane } from './mux/lane.ts';
 import { getOpenSession, setSidebarResourceFace } from './navigation.ts';
 import { isDeclined, requestApproval, resetApproval } from './invest/approval.ts';
 import type { PanelSwitch } from '../shared/prefs.ts';
+import type { ChartsList } from '../shared/charts.ts';
+import type { InvestSettings } from '../shared/settings.ts';
+import type { PluginSourceInfo } from '../shared/sources.ts';
 import type { ClientCtx } from './types.ts';
 
 /*
@@ -96,6 +99,21 @@ export interface ReadResult {
   source: 'file' | 'backup' | 'default';
 }
 
+/** `GET /bootstrap` 的客户端投影：打开投资 tab 首帧要的只读数据。 */
+export interface BootstrapData {
+  /** 图库列表（含 capabilities）。 */
+  readonly charts: ChartsList;
+  /** 这份文档属于哪个 slug；缺省/不匹配时调用方回退自己的读。 */
+  readonly chartSlug?: string;
+  readonly document?: ChartDocument;
+  readonly revision?: number;
+  readonly source?: ReadResult['source'];
+  readonly settings?: InvestSettings;
+  readonly sources?: readonly PluginSourceInfo[];
+  /** `/onboarding` 的原始响应体；由 onboarding 面解析。 */
+  readonly onboarding?: unknown;
+}
+
 /** `documents.commit()` 的结果。失败是返回值,不是异常。 */
 export type CommitResult =
   | { ok: true; revision: number }
@@ -106,6 +124,8 @@ export type CommitResult =
 export interface DocumentsClient {
   /** 读当前文档(文件/备份/默认)。 */
   read(): Promise<ReadResult>;
+  /** 用 `/bootstrap` 带回的文档预热缓存（下一次 read 不再发请求）。 */
+  seed(read: ReadResult): void;
   /** 带 revision 的提交;409 时带回当前 revision。 */
   commit(patch: Partial<ChartDocument>, baseRevision: number): Promise<CommitResult>;
 }
@@ -175,6 +195,13 @@ export interface Shell {
   readonly indicatorEngines: IndicatorEngineRegistry;
   /** 某张图的文档客户端（同一 slug 只有一个实例）。 */
   documentsFor(slug: string): DocumentsClient;
+  /**
+   * 首帧聚合读：图库 / 文档 / 设置 / 数据源 / 引导状态一次拿回。
+   *
+   * 单飞：tab、图表页与引导面同时挂载时共用同一次请求。失败返回 undefined，
+   * 调用方回退各自的端点。
+   */
+  bootstrap(slug?: string): Promise<BootstrapData | undefined>;
   /** 图库客户端（列表/建图/改名/删除/当前 tab）。 */
   readonly charts: ChartsClient;
   /** 数据源设置与更新检查的 HTTP 客户端。 */
@@ -487,8 +514,14 @@ function createDocumentsClient(options: {
    * 会回 200，缓存随之更新。
    */
   let cached: ReadResult | undefined;
+  /** 刚被 `/bootstrap` 预热：第一次 read 直接用，不必再发一条条件请求。 */
+  let seeded = false;
   return {
     async read() {
+      if (seeded && cached !== undefined) {
+        seeded = false;
+        return cached;
+      }
       const response = await doFetch(url, {
         method: 'GET',
         // 会话 id 在**这里**读(不是在 mountShell 时捕获):正文可能比壳晚挂载,
@@ -519,6 +552,11 @@ function createDocumentsClient(options: {
         source: body.source === 'file' || body.source === 'backup' ? body.source : 'default',
       };
       return cached;
+    },
+
+    seed(next) {
+      cached = next;
+      seeded = true;
     },
 
     async commit(patch, baseRevision) {
@@ -1210,6 +1248,46 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     return client;
   };
   /*
+   * 首帧聚合读：单飞一次，文档顺带预热进 `documentsFor` 的 ETag 缓存。
+   * 失败/旧宿主返回 404 时返回 undefined，调用方各自回退。
+   */
+  let bootstrapFlight: Promise<BootstrapData | undefined> | undefined;
+  const bootstrap = (slug?: string): Promise<BootstrapData | undefined> => {
+    if (bootstrapFlight !== undefined) return bootstrapFlight;
+    const url = slug === undefined || slug.trim() === ''
+      ? '/dsh-invest/bootstrap'
+      : `/dsh-invest/bootstrap?slug=${encodeURIComponent(slug.trim())}`;
+    const doFetch: FetchLike = options.fetchImpl
+      ?? ((input, init) => globalThis.fetch(input, init));
+    bootstrapFlight = (async (): Promise<BootstrapData | undefined> => {
+      try {
+        const response = await doFetch(url, {
+          headers: withSessionHeader(),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!response.ok) return undefined;
+        const body: unknown = await response.json();
+        const record = asRecord(body);
+        const charts = asRecord(record?.['charts']);
+        if (record === null || charts === null || !Array.isArray(charts['charts'])) return undefined;
+        const data = record as unknown as BootstrapData;
+        if (Array.isArray(data.sources)) seedSourceInfos(data.sources);
+        const chartSlug = data.chartSlug;
+        if (typeof chartSlug === 'string'
+          && data.document !== undefined
+          && typeof data.revision === 'number') {
+          const source = data.source === 'backup' ? 'backup' : data.source === 'file' ? 'file' : 'default';
+          documentsFor(chartSlug).seed({ document: data.document, revision: data.revision, source });
+        }
+        return data;
+      } catch {
+        return undefined;
+      }
+    })();
+    return bootstrapFlight;
+  };
+
+  /*
    * 设置与文档共用同一条注入的 fetch:测试(与宿主)只要给一个传输层,两条路都通。
    * 这同时保证会话头、时限与只读语义只有一份实现。
    */
@@ -1239,6 +1317,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     actions,
     indicatorEngines,
     documentsFor,
+    bootstrap,
     providerConfigs,
     providerStatus,
     scenes,

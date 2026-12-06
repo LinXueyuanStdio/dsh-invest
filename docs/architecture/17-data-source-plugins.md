@@ -253,7 +253,9 @@ wire 投影在 `/sources`（清单）与 `/sources/:id`（单条，信封同形�
 `ProviderVenueInfo.displayName / requiresApiKey / clock / symbolIcon / capabilities`；
 `displayName` 是双语的，客户端按当前 locale 选一个交给 Vela。浏览器侧由核心的
 `Shell.sources` 读面（`dsh-invest/client` 也导出 `loadSourceInfos` / `loadSourceInfo`）
-提供，设置面不再兼管数据源目录。详情模板判定与详情 K 线
+提供，设置面不再兼管数据源目录。打开投资 tab 的首帧由 `GET /bootstrap` 一次带回
+charts / document / settings / sources / onboarding；单个资源仍保留各自路由，
+bootstrap 缺席时客户端回退到它们。详情模板判定与详情 K 线
 只要一个 venue 的事实，走 `/sources/:id`，不为一条源拉整份清单。按标的解析的时钟与能力走
 `GET /data/:venue/symbol`（无目录也返回 `{ticker, clock}`），开市窗口走
 `GET /data/:venue/calendar?ticker=&from=&to=&session=`。`bars` 与浏览器推送都接受可选
