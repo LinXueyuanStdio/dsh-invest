@@ -7,7 +7,7 @@ import { executorLabel, executorName, kindLabel, modeLabel, orderStatusLabel } f
 import type { SessionUiState } from './state.ts';
 
 export type DockOrderKind = 'ticket' | 'prompt' | 'hidden';
-export type DockPromptReason = 'multi-executor' | 'no-executor' | 'no-ticket';
+export type DockPromptReason = 'multi-executor' | 'no-executor' | 'no-ticket' | 'loading-instruments';
 
 export interface DockViews {
   readonly orderKind: DockOrderKind;
@@ -354,7 +354,9 @@ function promptOf(t: Translate, reason: DockPromptReason): ReactNode {
     ? { title: t('executor.prompt.noExecutor.title'), sub: t('executor.prompt.noExecutor.sub') }
     : reason === 'multi-executor'
       ? { title: t('executor.prompt.multiExecutor.title'), sub: t('executor.prompt.multiExecutor.sub') }
-      : { title: t('executor.prompt.noTicket.title'), sub: t('executor.prompt.noTicket.sub') };
+      : reason === 'loading-instruments'
+        ? { title: t('executor.prompt.loadingInstruments.title'), sub: t('executor.prompt.loadingInstruments.sub') }
+        : { title: t('executor.prompt.noTicket.title'), sub: t('executor.prompt.noTicket.sub') };
   return (
     <div className="dsh-invest-executor-session-order-prompt" data-dock-prompt>
       <b>{copy.title}</b>
@@ -368,6 +370,10 @@ export function buildDockViews(input: {
   view: ExecutorSessionView;
   ui: SessionUiState;
   onSubmitTicket(call: ActionCall): void;
+  /** 当前 agent session；票据重挂的身份之一，切会话时回到各自的选择。 */
+  readonly sessionId?: string;
+  /** 选中执行器的标的清单还在读取：先给一句「正在读取」，别挂一张空标的的票。 */
+  readonly instrumentsLoading?: boolean;
   readonly ticketSeed?: TicketSeed;
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
   onAmendOrder?(order: import('dsh-invest-executor-api').OrderView): void;
@@ -401,6 +407,9 @@ export function buildDockViews(input: {
     if (action === undefined) {
       orderKind = 'prompt'; orderPrompt = 'no-ticket';
       order = promptOf(t, 'no-ticket');
+    } else if (input.instrumentsLoading === true) {
+      orderKind = 'prompt'; orderPrompt = 'loading-instruments';
+      order = promptOf(t, 'loading-instruments');
     } else {
       const known = new Set<string>();
       for (const existing of view.orders) if (existing.executorId === executorId && existing.instrument !== undefined) known.add(existing.instrument);
@@ -458,7 +467,7 @@ export function buildDockViews(input: {
        * 选好的标的丢回目录第一行。执行器/品种/种子变化才需要重置，标的列表更新
        * 交给 Ticket 的 model prop 就地更新。
        */
-      const ticketKey = `${executorId}:${enriched.pluginId}:${action.kind}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
+      const ticketKey = `${input.sessionId ?? ''}:${executorId}:${enriched.pluginId}:${action.kind}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
       if (PluginTicket !== undefined && executor !== undefined && account !== undefined) {
         orderKind = 'ticket';
         order = (

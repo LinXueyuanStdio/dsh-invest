@@ -56,6 +56,10 @@ export interface ExecutorSessionSurfaceProps {
   renderOrderChart?(subject: OrderChartSubject): ReactNode;
   /** 打开标的详情（宿主页面栈）。 */
   onOpenInstrument?(subject: OrderChartSubject): void;
+  /** 选中执行器的标的清单还在读取。 */
+  readonly instrumentsLoading?: boolean;
+  /** 票据当前标的变了；页面按 agent session 记住它。 */
+  onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string }): void;
 }
 
 let stylesReady = false;

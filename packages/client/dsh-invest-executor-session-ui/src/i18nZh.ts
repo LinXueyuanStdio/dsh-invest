@@ -246,6 +246,8 @@ export const DICT_ZH = {
   'executor.prompt.multiExecutor.sub': '在右下角只勾选一个执行器，表单和盘口会显示在这里。',
   'executor.prompt.noTicket.title': '这个执行器还没有开放下单',
   'executor.prompt.noTicket.sub': '等执行器公布下单能力后，这里会出现表单和盘口。',
+  'executor.prompt.loadingInstruments.title': '正在读取可交易标的',
+  'executor.prompt.loadingInstruments.sub': '清单到达后，表单和盘口会显示在这里。',
 
   /* ── 交易详情（TradeView） ──────────────────────────────────────── */
   'executor.trade.equity': '组合权益',
