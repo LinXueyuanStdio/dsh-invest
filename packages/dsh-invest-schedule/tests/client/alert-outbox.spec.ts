@@ -52,12 +52,12 @@ describe('startAlertOutbox', () => {
     expect(notify.mock.calls[0]?.[0]).toMatchObject({
       id: 'price-alert:hit-1',
       kind: 'info',
-      title: 'BTC 上破',
+      title: 'BTCUSDT crossed above 100',
       duration: 8_000,
     });
-    expect(notify.mock.calls[0]?.[0].description).toContain('BTCUSDT · Binance · Crypto · Spot');
-    expect(notify.mock.calls[0]?.[0].description).toContain('Cross above 100');
-    expect(notify.mock.calls[0]?.[0].description).toContain('close 101');
+    expect(notify.mock.calls[0]?.[0].description).toContain('Binance Spot');
+    expect(notify.mock.calls[0]?.[0].description).toContain('1-minute candle');
+    expect(notify.mock.calls[0]?.[0].description).toContain('closed at 101');
 
     fire(HIT);
     expect(notify).toHaveBeenCalledTimes(1);

@@ -86,34 +86,40 @@ export function startAlertOutbox(alerts: InvestAlertsApi | undefined, options: A
     const face = options.localeSource.getSnapshot();
     const t = boundTranslate(face);
     const locale = localeIdOf(face);
-    const title = typeof payload?.title === 'string' && payload.title !== ''
-      ? payload.title
-      : t('priceAlert.title');
-    const source = rule?.venueLabel === undefined
-      ? undefined
-      : locale.toLowerCase().startsWith('zh') ? rule.venueLabel.zh : rule.venueLabel.en;
     const translatedOrRaw = (key: string, raw: string): string => {
       const value = t(key);
       return value === key ? raw : value;
     };
-    const meta = rule === undefined
+    const source = rule?.venueLabel === undefined
       ? undefined
-      : [
-        rule.ticker,
-        source,
-        rule.assetClass === undefined ? undefined : translatedOrRaw(`priceAlert.assetClass.${rule.assetClass}`, rule.assetClass),
-        rule.marketType === undefined ? undefined : translatedOrRaw(`priceAlert.marketType.${rule.marketType}`, rule.marketType),
-        t(`priceAlert.timeframe.${rule.timeframe}`),
-      ].filter((value): value is string => typeof value === 'string' && value !== '').join(' · ');
-    const description = rule === undefined || meta === undefined
-      ? t('priceAlert.toast.priceOnly', { price: String(hit.price), time: formatDateTime(hit.barAt, locale) })
-      : t('priceAlert.toast.body', {
-        meta,
-        direction: t(`priceAlert.direction.${rule.direction}`),
+      : locale.toLowerCase().startsWith('zh') ? rule.venueLabel.zh : rule.venueLabel.en;
+    const market = rule?.marketType !== undefined
+      ? translatedOrRaw(`priceAlert.marketType.${rule.marketType}`, rule.marketType)
+      : rule?.assetClass === undefined
+        ? undefined
+        : translatedOrRaw(`priceAlert.assetClass.${rule.assetClass}`, rule.assetClass);
+    const sourcePhrase = [source, market].filter((value): value is string => value !== undefined && value !== '').join(' ');
+    const time = formatDateTime(hit.barAt, locale);
+    const title = rule === undefined
+      ? t('priceAlert.title')
+      : t(`priceAlert.toast.headline.${rule.direction}`, {
+        ticker: rule.ticker,
         level: String(rule.level),
-        price: String(hit.price),
-        time: formatDateTime(hit.barAt, locale),
       });
+    const description = rule === undefined
+      ? t('priceAlert.toast.priceOnly', { price: String(hit.price), time })
+      : sourcePhrase === ''
+        ? t('priceAlert.toast.body', {
+          timeframe: t(`priceAlert.timeframeAdjective.${rule.timeframe}`),
+          price: String(hit.price),
+          time,
+        })
+        : t('priceAlert.toast.bodyWithSource', {
+          source: sourcePhrase,
+          timeframe: t(`priceAlert.timeframeAdjective.${rule.timeframe}`),
+          price: String(hit.price),
+          time,
+        });
     notify({
       id: `price-alert:${hit.id}`,
       kind: 'info',
