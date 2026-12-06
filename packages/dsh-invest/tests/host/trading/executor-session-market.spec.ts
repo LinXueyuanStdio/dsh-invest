@@ -36,7 +36,7 @@ function rawHandleOf(id: string, accounts: readonly ComposedAccount[]): Executor
 }
 
 interface FakeSubscription {
-  readonly query: { readonly venue: string; readonly ticker: string; readonly timeframe: string };
+  readonly query: { readonly venue: string; readonly ticker: string; readonly market?: string; readonly timeframe: string };
   readonly emit: (event: LiveBarEvent) => void;
   stopped: boolean;
 }
@@ -106,6 +106,26 @@ it('subscribes every declared instrument once and lists them through seriesOf', 
     { venue: 'binance', instrument: 'ETH/USDT', timeframe: '1' },
   ]);
   expect(market.seriesOf('exs_other')).toEqual([]);
+  market.dispose();
+});
+
+it('parses venue/market prefixes in header instruments once', () => {
+  const { subscriptions, live } = fakeLive();
+  const { host } = fakeHost();
+  const market = createExecutorSessionMarket({ live: () => live, host });
+  market.attach(handleOf('exs_prefix', [{
+    ...ACCOUNT,
+    instruments: ['binance:BTCUSDT', 'linear-usdt:ETHUSDT'],
+  }]));
+
+  expect(subscriptions.map((entry) => entry.query)).toEqual([
+    { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' },
+    { venue: 'binance', ticker: 'ETHUSDT', market: 'linear-usdt', timeframe: '1' },
+  ]);
+  expect(market.seriesOf('exs_prefix')).toEqual([
+    { venue: 'binance', instrument: 'BTCUSDT', timeframe: '1' },
+    { venue: 'binance', instrument: 'ETHUSDT', timeframe: '1', market: 'linear-usdt' },
+  ]);
   market.dispose();
 });
 

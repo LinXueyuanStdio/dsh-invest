@@ -4,6 +4,8 @@ export interface MarketSeries {
   readonly venue: string;
   readonly instrument: string;
   readonly timeframe: string;
+  /** 规范市场键；同 venue 下同 ticker 的现货/永续靠它区分。 */
+  readonly market?: string;
 }
 
 export interface MarketQuote extends MarketSeries {

@@ -18,6 +18,7 @@ import type { ComposedAccount } from 'dsh-invest-executor-session-format';
 import type { FeedBar } from '../feed/index.ts';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { tickerOf } from '../feed/live.ts';
+import { sessionInstrumentOf } from './session-instrument.ts';
 
 export interface ExecutorSessionMarketOptions {
   /** 共享的实时源（与浏览器推送、盯盘共用一条上游）。 */
@@ -29,7 +30,7 @@ export interface ExecutorSessionMarketOptions {
   /** 订阅的周期；缺省 1 分钟（与 clock 默认的 60s 对齐）。 */
   readonly timeframe?: string;
   /** 把收盘 K 线写进行情缓存；与盯盘共用同一条节流写路径。 */
-  readonly persistBars?: (query: { readonly venue: string; readonly ticker: string; readonly timeframe: string }, bars: readonly FeedBar[]) => void;
+  readonly persistBars?: (query: { readonly venue: string; readonly ticker: string; readonly timeframe: string; readonly market?: string }, bars: readonly FeedBar[]) => void;
   readonly warn?: (message: string) => void;
 }
 
@@ -59,6 +60,7 @@ interface Subscription {
   readonly key: string;
   readonly venue: string;
   readonly ticker: string;
+  readonly market?: string;
   readonly timeframe: string;
   readonly live: LiveSubscription;
   readonly listeners: Map<string, Listener>;
@@ -71,8 +73,10 @@ interface Attached {
   readonly series: readonly MarketSeries[];
 }
 
-function keyOf(venue: string, ticker: string, timeframe: string): string {
-  return `${venue}|${ticker}|${timeframe}`;
+function keyOf(venue: string, ticker: string, timeframe: string, market?: string): string {
+  return market === undefined || market === ''
+    ? `${venue}|${ticker}|${timeframe}`
+    : `${venue}|${market}|${ticker}|${timeframe}`;
 }
 
 /** live 的周期是文本；gap 判定只需要一个够用的毫秒数。 */
@@ -100,12 +104,19 @@ function seriesOfAccounts(
     if (account.venue === '') continue;
     for (const instrument of account.instruments) {
       if (instrument === '') continue;
-      const ticker = tickerOf(instrument);
+      const parsed = sessionInstrumentOf(instrument, account.venue);
+      if (parsed === undefined) continue;
+      const ticker = tickerOf(parsed.ticker);
       if (ticker === '') continue;
-      const key = keyOf(account.venue, ticker, timeframe);
+      const key = keyOf(account.venue, ticker, timeframe, parsed.market);
       if (seen.has(key)) continue;
       seen.add(key);
-      series.push({ venue: account.venue, instrument, timeframe });
+      series.push({
+        venue: account.venue,
+        instrument: parsed.ticker,
+        timeframe,
+        ...(parsed.market === undefined ? {} : { market: parsed.market }),
+      });
     }
   }
   return series;
@@ -209,7 +220,12 @@ export function createExecutorSessionMarket(
     if (!closed && !newer) return;
     subscription.latestRecorded = Math.max(subscription.latestRecorded, event.time);
     options.persistBars(
-      { venue: subscription.venue, ticker: subscription.ticker, timeframe: subscription.timeframe },
+      {
+        venue: subscription.venue,
+        ticker: subscription.ticker,
+        timeframe: subscription.timeframe,
+        ...(subscription.market === undefined ? {} : { market: subscription.market }),
+      },
       [{ time: event.time, open: event.open, high: event.high, low: event.low, close: event.close, ...(event.volume === undefined ? {} : { volume: event.volume }) }],
     );
   }
@@ -222,7 +238,12 @@ export function createExecutorSessionMarket(
       let live: LiveSubscription;
       try {
         live = options.live().subscribe(
-          { venue: series.venue, ticker, timeframe: series.timeframe },
+          {
+            venue: series.venue,
+            ticker,
+            timeframe: series.timeframe,
+            ...(series.market === undefined ? {} : { market: series.market }),
+          },
           (event) => {
             const current = subscriptions.get(key);
             if (current === undefined) return;
@@ -251,6 +272,7 @@ export function createExecutorSessionMarket(
         key,
         venue: series.venue,
         ticker,
+        ...(series.market === undefined ? {} : { market: series.market }),
         timeframe: series.timeframe,
         live,
         listeners: new Map(),
@@ -277,7 +299,7 @@ export function createExecutorSessionMarket(
       const series = Object.freeze(seriesOfAccounts(handle.header.accounts, timeframe));
       sessions.set(handle.id, { series });
       for (const entry of series) {
-        const key = keyOf(entry.venue, tickerOf(entry.instrument), entry.timeframe);
+        const key = keyOf(entry.venue, tickerOf(entry.instrument), entry.timeframe, entry.market);
         if (!subscribe(key, entry, handle.id)) continue;
         journal(handle.id, { v: 2, type: 'market/watch-opened', data: { watchId: key, mode: 'push' } });
       }
@@ -289,7 +311,7 @@ export function createExecutorSessionMarket(
         for (const entry of attached.series) {
           journal(executorSessionId, {
             v: 2, type: 'market/watch-closed',
-            data: { watchId: keyOf(entry.venue, tickerOf(entry.instrument), entry.timeframe), reason: 'detached' },
+            data: { watchId: keyOf(entry.venue, tickerOf(entry.instrument), entry.timeframe, entry.market), reason: 'detached' },
           });
         }
       }
