@@ -4,9 +4,9 @@
  * 宿主的面板边界只显示 “This panel failed to render”，不保留组件栈；这里先接住，
  * 把 error + componentStack 打到 console 并给出可读错误态，避免整块投资面板白屏。
  *
- * 兜底界面与页面其它失败同一套形状：宿主 `Modal` 报原因，页内留「重试」。
- * 关掉弹窗后不能只剩一块空白 —— 渲染失败往往重试一次就好（服务晚到、某一帧
- * 契约不全），重试必须是页面上一直点得到的东西。
+ * 兜底界面与页面其它失败同一套形状：宿主 `Modal` 报原因，页内留「重试」。整页
+ * 盖在工作台上，所以退出口必须一直点得到 —— 重试三次都失败的渲染错误、或者标题行
+ * 之外的区域坏掉时，用户还能退回策略页，而不是被困在一张覆盖整块工作台的错误页上。
  */
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
@@ -18,6 +18,8 @@ interface Props {
   readonly children?: ReactNode;
   /** 当前语言的翻译函数；缺省用英文回退（与页面其它位置一致）。 */
   readonly t?: Translate;
+  /** 退栈；缺省不画退出口（单测里直接挂载边界时没有页面栈）。 */
+  readonly onLeave?: (() => void) | undefined;
 }
 interface State {
   readonly error: Error | null;
@@ -45,12 +47,19 @@ export class ExecutorSessionBoundary extends Component<Props, State> {
     const { error } = this.state;
     if (error === null) return this.props.children ?? null;
     const t = this.props.t ?? fallbackTranslate;
+    const onLeave = this.props.onLeave;
     const title = t('executor.page.renderFailedTitle');
     return (
       <div className="dsh-invest-executor-session-error" data-session-render-error>
         <div className="dsh-invest-executor-session-error-card">
           <h2 className="dsh-invest-executor-session-error-title">{title}</h2>
-          <Button variant="primary" onClick={this.retry}>{t('retry')}</Button>
+          <p className="dsh-invest-executor-session-error-message">{error.message}</p>
+          <div className="dsh-invest-executor-session-error-actions">
+            <Button variant="primary" onClick={this.retry}>{t('retry')}</Button>
+            {onLeave === undefined ? null : (
+              <Button variant="ghost" data-executor-session-error-back onClick={onLeave}>{t('back')}</Button>
+            )}
+          </div>
         </div>
         {this.state.dismissed ? null : (
           <ExecutorSessionErrorDialog
@@ -59,6 +68,7 @@ export class ExecutorSessionBoundary extends Component<Props, State> {
             message={error.message}
             onClose={() => { this.setState({ dismissed: true }); }}
             onRetry={this.retry}
+            {...(onLeave === undefined ? {} : { onLeave })}
           />
         )}
       </div>

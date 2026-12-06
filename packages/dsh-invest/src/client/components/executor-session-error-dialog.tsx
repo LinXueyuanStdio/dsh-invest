@@ -6,7 +6,7 @@
  *  · **动作没做成** —— 会话、持仓、票据都还在屏幕上，只是刚才那一步失败了。
  *
  * 两类都用宿主 `Modal`：遮罩、焦点陷阱、Esc 与「只关最上层」由宿主管，这里只
- * 负责文案与「重试 / 关闭」。动作失败**不能**走页面级错误态 —— 那会把用户正在
+ * 负责文案与「重试 / 返回 / 关闭」。动作失败**不能**走页面级错误态 —— 那会把用户正在
  * 看的会话整页换成一句红字，看起来像会话没了。
  * @module dsh-invest/client/components/executor-session-error-dialog
  */
@@ -25,8 +25,15 @@ export interface ExecutorSessionErrorDialogProps {
   readonly message: string;
   /** 关闭：X、Esc 与点遮罩都走它。 */
   readonly onClose: () => void;
-  /** 重试；缺省 = 只给「关闭」。 */
+  /** 重试；缺省 = 不画重试。 */
   readonly onRetry?: (() => void) | undefined;
+  /**
+   * 离开这一页（退栈）。
+   *
+   * 会话已不存在时它是唯一的出路：重试永远读不回一条被删掉的会话，而整页覆盖着
+   * 工作台，不推出这一页就连底下的导航都点不到。
+   */
+  readonly onLeave?: (() => void) | undefined;
 }
 
 /**
@@ -34,7 +41,7 @@ export interface ExecutorSessionErrorDialogProps {
  * @param props - 见 {@link ExecutorSessionErrorDialogProps}。
  * @returns 已打开的对话框（调用方按条件渲染，关掉即卸载）。
  */
-export function ExecutorSessionErrorDialog({ t, title, message, onClose, onRetry }: ExecutorSessionErrorDialogProps): ReactElement {
+export function ExecutorSessionErrorDialog({ t, title, message, onClose, onRetry, onLeave }: ExecutorSessionErrorDialogProps): ReactElement {
   return (
     <Modal
       open
@@ -46,7 +53,18 @@ export function ExecutorSessionErrorDialog({ t, title, message, onClose, onRetry
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>{t('close')}</Button>
-          {onRetry === undefined ? null : <Button variant="primary" onClick={onRetry}>{t('retry')}</Button>}
+          {onLeave === undefined ? null : (
+            <Button
+              variant={onRetry === undefined ? 'primary' : 'ghost'}
+              data-executor-session-error-leave
+              onClick={onLeave}
+            >
+              {t('back')}
+            </Button>
+          )}
+          {onRetry === undefined ? null : (
+            <Button variant="primary" data-executor-session-error-retry onClick={onRetry}>{t('retry')}</Button>
+          )}
         </>
       )}
     >

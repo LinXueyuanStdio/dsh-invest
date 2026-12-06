@@ -62,11 +62,25 @@ function jsonlKeyOf(rows: readonly ExecutorSessionSummaryView[]): string {
   return rows.map((row) => `${row.executorSessionId}\u0000${row.status}\u0000${row.createdAt}\u0000${row.title ?? ''}`).join('\u0001');
 }
 
-/** 读回上次停的页面;非法/形状不对一律当没有。 */
-function restoreView(sessionId: string | undefined): TradingWorkspaceView | undefined {
-  if (sessionId === undefined) return undefined;
+/**
+ * 本页路径的存储键：**工作区 + agent session**。
+ *
+ * 策略与执行会话都落在工作区的 `.dsh/invest` 下，把 A 工作区记住的会话页恢复
+ * 进 B 工作区只会读到 404（切换 agent session 时右侧栏会复用同一份客户端状态）。
+ * 所以键必须同时带上 workspace；只有 session 的旧键不再读。
+ * @param sessionId - agent session id。
+ * @param workspace - 绝对路径。
+ * @returns localStorage 键。
+ */
+function viewKeyOf(sessionId: string, workspace: string): string {
+  return `${VIEW_KEY_PREFIX}${workspace}\u0000${sessionId}`;
+}
+
+/** 读回上次停的页面;工作区未知或形状不对一律当没有。 */
+function restoreView(sessionId: string | undefined, workspace: string | undefined): TradingWorkspaceView | undefined {
+  if (sessionId === undefined || workspace === undefined) return undefined;
   try {
-    const key = `${VIEW_KEY_PREFIX}${sessionId}`;
+    const key = viewKeyOf(sessionId, workspace);
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
     if (raw === null) return undefined;
     const value = JSON.parse(raw) as Partial<TradingWorkspaceView>;
@@ -81,11 +95,11 @@ function restoreView(sessionId: string | undefined): TradingWorkspaceView | unde
   }
 }
 
-/** 记住本页停在哪个策略/Executor Session;按 agent session 隔离。 */
-function persistView(sessionId: string | undefined, view: TradingWorkspaceView): void {
-  if (sessionId === undefined) return;
+/** 记住本页停在哪个策略/Executor Session;按工作区与 agent session 隔离。 */
+function persistView(sessionId: string | undefined, workspace: string | undefined, view: TradingWorkspaceView): void {
+  if (sessionId === undefined || workspace === undefined) return;
   try {
-    const key = `${VIEW_KEY_PREFIX}${sessionId}`;
+    const key = viewKeyOf(sessionId, workspace);
     const store = typeof localStorage === 'undefined' ? sessionStorage : localStorage;
     store.setItem(key, JSON.stringify(view));
   } catch {
@@ -185,7 +199,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [jsonlLoaded, setJsonlLoaded] = useState(false);
   /** 卸载后不再 setState（轮询与页内加载共用一个回调）。 */
   const jsonlAlive = useRef(true);
-  const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
+  const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId, workspace) ?? { kind: 'list' });
   /*
    * 本页是不是真的在屏幕上。`shouldPollNow` 只看文档；侧栏收起或页签切走时文档仍然
    * 可见，身份检查与 focus 重读却都该停。三块视图各有自己的根元素，ref 换节点时
@@ -216,11 +230,12 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       const rows = await listExecutorSessions();
       if (!jsonlAlive.current) return;
       setJsonlSessions((previous) => (jsonlKeyOf(previous) === jsonlKeyOf(rows) ? previous : rows));
+      setJsonlLoaded(true);
     } catch {
-      if (!jsonlAlive.current) return;
-      setJsonlSessions((previous) => (previous.length === 0 ? previous : []));
-    } finally {
-      if (jsonlAlive.current) setJsonlLoaded(true);
+      /*
+       * 读失败不是「没有会话」：保留上一份，也不切到「已读到」。切过去会让恢复出来
+       * 的整页被当成不存在的会话退掉，并把列表写回路径记忆。
+       */
     }
   }, []);
   useEffect(() => {
@@ -316,11 +331,12 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const resolvedOnce = useRef(false);
 
   /*
-   * 会话 id 晚到时恢复该会话的路径;换会话则退回列表,不能把上一个会话的
-   * Executor Session 详情带过来。恢复这一帧的 setView 不应再写回存储。
+   * 会话 id / 工作区晚到时恢复该身份的路径;换会话或换工作区则退回列表,不能把
+   * 上一个身份的 Executor Session 详情带过来 —— 执行会话只属于一个工作区，跨过去
+   * 读侧只剩 404。恢复这一帧的 setView 不应再写回存储。
    */
   useEffect(() => {
-    const saved = restoreView(sessionId);
+    const saved = restoreView(sessionId, workspace);
     const next = saved ?? { kind: 'list' as const };
     /*
      * 整页退栈要回到哪一层：恢复的是 Executor Session 时退回它所属的策略详情
@@ -329,7 +345,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     baseView.current = next.kind === 'session' ? { kind: 'strategy', strategyId: next.strategyId } : next;
     skipPersist.current = true;
     setView(next);
-  }, [sessionId]);
+  }, [sessionId, workspace]);
 
   // 底页变化时记下来给整页的返回用；session 视图不覆盖它（否则退栈会回到自己）。
   useEffect(() => {
@@ -342,8 +358,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       skipPersist.current = false;
       return;
     }
-    persistView(sessionId, view);
-  }, [sessionId, view]);
+    persistView(sessionId, workspace, view);
+  }, [sessionId, workspace, view]);
 
   /** 「新建策略」:先过会话级免责门,再打开向导。 */
   const openWizard = useCallback((): void => {
@@ -423,7 +439,15 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         pendingView.current = undefined;
         setState(next);
         if (resolvedOnce.current) {
-          setView((current) => resolveView(next, saved ?? current, jsonlSessionIdsRef.current));
+          setView((current) => {
+            const target = saved ?? current;
+            /*
+             * 会话视图由压栈 effect 判：它和 `jsonlLoaded`/会话 id 集合在同一次渲染里，
+             * 不会读到刚被替换掉的旧列表。这里只纠正列表/策略这两种底页。
+             */
+            if (target.kind === 'session') return target;
+            return resolveView(next, target, jsonlSessionIdsRef.current);
+          });
         } else {
           resolvedOnce.current = true;
           // 首次：只把「因空投影而暂存的路径」放回来，不因为没找到 Executor Session 就降级。
@@ -488,6 +512,17 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [loadKey]);
 
   useEffect(() => { void load(); }, [load]);
+
+  /*
+   * 工作区换了：上一份会话列表属于另一个工作区，先收起。工作区晚到的那些帧里，
+   * 旧列表还在手上，而恢复路径刚把整页打开 —— 拿旧列表判「这条会话不存在」会
+   * 立刻把它退掉（一开一关）。新订阅的第一帧回来之前，列表就是「还没读到」。
+   */
+  useEffect(() => {
+    jsonlFrameKey.current = undefined;
+    setJsonlSessions((previous) => (previous.length === 0 ? previous : []));
+    setJsonlLoaded(false);
+  }, [workspace]);
 
   /*
    * 会话列表由宿主推送(dataset),页面不再自己 5 秒轮询;每来一帧就按当前可见性
@@ -751,9 +786,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       openPage.current = undefined;
       if (opened !== undefined && stackPages.top()?.id === opened) stackPages.back();
     };
-    // 不是 JSONL 会话：没有可显示的主体，等 resolveView 把视图退回列表。
+    // 不是当前工作区的 JSONL 会话：没有可显示的主体，退回列表。
     if (!targetIsJsonl && jsonlLoaded) {
       closeOpened();
+      setView({ kind: 'list' });
       return;
     }
     if (existing !== undefined) {

@@ -8,7 +8,7 @@
  * 仍然来自真实会话；盘口和目录也换成确定性的返回，避免依赖交易所此刻的深度。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { openTrading, seedJsonlSession, unique } from '../../support/trading.ts';
+import { openTrading, persistWorkspaceView, seedJsonlSession, unique } from '../../support/trading.ts';
 
 interface ExecutorRef {
   readonly executorId: string;
@@ -93,9 +93,7 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     await openTrading(page);
     const seeded = await seedJsonlSession(page, unique('e2e-dock'), 'e2e-dock');
     expect(seeded.executorSessionId).not.toBe('');
-    await page.evaluate(({ agentSessionId, strategyId, executorSessionId }) => {
-      localStorage.setItem(`dsh-invest:workspace-view:${agentSessionId}`, JSON.stringify({ kind: 'session', strategyId, executorSessionId }));
-    }, seeded);
+    await persistWorkspaceView(page, seeded);
 
     await mockDock(page);
     await page.reload();

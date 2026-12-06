@@ -701,6 +701,29 @@ export async function openStrategyList(page: Page): Promise<void> {
   }
   await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
 }
+
+/**
+ * 把「上次停在哪个策略/执行会话」写进浏览器存储。
+ *
+ * 键是工作区 + agent session（与核心的路径记忆一致）：执行会话只属于一个工作区，
+ * 只按 session 记的旧键会在切工作区时把整页恢复成一条 404 会话。
+ * @param page - Playwright 页面。
+ * @param seeded - `seedJsonlSession` 的返回值。
+ */
+export async function persistWorkspaceView(
+  page: Page,
+  seeded: { readonly agentSessionId: string; readonly strategyId: string; readonly executorSessionId: string },
+): Promise<void> {
+  await page.evaluate(({ agentSessionId, strategyId, executorSessionId }) => {
+    const workspace = localStorage.getItem(`dsh-invest:session-workspace:${agentSessionId}`) ?? '';
+    if (workspace === '') throw new Error('这个 agent session 还没记住工作区');
+    localStorage.setItem(
+      `dsh-invest:workspace-view:${workspace}\u0000${agentSessionId}`,
+      JSON.stringify({ kind: 'session', strategyId, executorSessionId }),
+    );
+  }, seeded);
+}
+
 /**
  * 打开 seed 出来的 JSONL executor session。seed 后列表刷新偶尔晚一拍，点击
  * `session-open-*` 会一直等不到元素；这里按「刷新 → 展开 strategy → 打开 session」

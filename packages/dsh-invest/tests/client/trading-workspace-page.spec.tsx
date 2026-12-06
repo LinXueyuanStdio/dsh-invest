@@ -56,6 +56,8 @@ const JSONL_SESSIONS = [
   { executorSessionId: 'r2', status: 'running', createdAt: 3, strategyId: 'main', title: 'Executor Session 2' },
 ];
 const jsonResponse = (body: unknown): Response => ({ ok: true, json: async () => body } as unknown as Response);
+/** 「上次停在哪」的存储键：与核心一致 —— 工作区 + agent session。 */
+const viewKey = (workspace: string, sessionId: string): string => `dsh-invest:workspace-view:${workspace}\u0000${sessionId}`;
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/dsh-invest/executor-sessions')
     ? jsonResponse(JSONL_SESSIONS)
@@ -207,6 +209,7 @@ describe('TradingWorkspacePage', () => {
 
   test('restores the strategy/executorSession path when the tab remounts', async () => {
     setSessionId('session-a');
+    setRequestWorkspace('/Users/lxy/project');
     const firstPages = pagesWithSession();
     const first = mount(<TradingWorkspacePage t={t} api={api()} pages={firstPages} />);
     await flush(() => {});
@@ -232,7 +235,8 @@ describe('TradingWorkspacePage', () => {
      * 在 JSONL 列表到达后仍然打开，而不是静默退回策略详情。
      */
     setSessionId('session-a');
-    localStorage.setItem('dsh-invest:workspace-view:session-a', JSON.stringify({ kind: 'session', strategyId: 'main', executorSessionId: 'j1' }));
+    setRequestWorkspace('/Users/lxy/project');
+    localStorage.setItem(viewKey('/Users/lxy/project', 'session-a'), JSON.stringify({ kind: 'session', strategyId: 'main', executorSessionId: 'j1' }));
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/dsh-invest/executor-sessions')) {
@@ -312,6 +316,7 @@ describe('TradingWorkspacePage', () => {
 
   test('does not leak one agent session path into another', async () => {
     setSessionId('session-a');
+    setRequestWorkspace('/Users/lxy/project');
     const first = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
@@ -323,6 +328,73 @@ describe('TradingWorkspacePage', () => {
     expect(second.query('.dsh-invest-strategy-detail')).toBeNull();
     expect(second.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     second.unmount();
+  });
+
+  test('does not restore a path remembered in another workspace', async () => {
+    /*
+     * 执行会话只属于一个工作区。切到另一个工作区（agent session 也跟着换）时，
+     * 旧工作区记下的会话页必须失效 —— 恢复它只会读到一条 404 会话。
+     */
+    setSessionId('session-a');
+    setRequestWorkspace('/Users/lxy/one');
+    localStorage.setItem(viewKey('/Users/lxy/one', 'session-a'), JSON.stringify({
+      kind: 'session', strategyId: 'main', executorSessionId: 'r1',
+    }));
+    const pages = pagesWithSessionPage();
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
+    await flush(() => {});
+    await flush(() => {});
+    expect(pages.top()?.kind).toBe(EXECUTOR_SESSION_PAGE);
+
+    // 就在页面上换工作区：整页跟着失效。
+    await flush(() => { setRequestWorkspace('/Users/lxy/two'); });
+    await flush(() => {});
+    await flush(() => {});
+    expect(pages.stack().some((entry) => entry.kind === EXECUTOR_SESSION_PAGE)).toBe(false);
+    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+    view.unmount();
+
+    // 在另一个工作区重新挂载 tab：同一个 agent session 也不恢复旧工作区的路径。
+    const freshPages = pagesWithSessionPage();
+    const fresh = mount(<TradingWorkspacePage t={t} api={api()} pages={freshPages} />);
+    await flush(() => {});
+    await flush(() => {});
+    expect(freshPages.stack()).toHaveLength(0);
+    expect(fresh.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+    fresh.unmount();
+    setSessionId(undefined);
+  });
+
+  test('keeps a restored session page when the workspace arrives after the first list read', async () => {
+    /*
+     * 切工作区时工作区可能晚到：先按「没有工作区」读到的列表里没有这条会话，
+     * 随后保存的路径把整页恢复出来。不能拿前一份列表判它不存在，否则整页一开一关。
+     */
+    setSessionId('session-a');
+    localStorage.setItem(viewKey('/Users/lxy/one', 'session-a'), JSON.stringify({
+      kind: 'session', strategyId: 'main', executorSessionId: 'r1',
+    }));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.includes('/dsh-invest/executor-sessions')) {
+        return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+      }
+      const headers = new Headers(init?.headers as HeadersInit | undefined);
+      return jsonResponse(headers.get('x-dsh-invest-workspace') === '/Users/lxy/one' ? JSONL_SESSIONS : []);
+    }));
+    const pages = pagesWithSessionPage();
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
+    // 第一次读列表时工作区还没到：空列表落进 jsonlLoaded。
+    await flush(() => {});
+    await flush(() => {});
+
+    await flush(() => { setRequestWorkspace('/Users/lxy/one'); });
+    await flush(() => {});
+    await flush(() => {});
+    await flush(() => {});
+    expect(pages.top()?.kind).toBe(EXECUTOR_SESSION_PAGE);
+    view.unmount();
+    setSessionId(undefined);
   });
 
   test('starts on the strategy list and opens detail, then the executorSession page', async () => {
@@ -694,7 +766,8 @@ describe('TradingWorkspacePage / Executor Session 整页', () => {
 
   test('记住的 Executor Session 路径在重启后仍然打开整页', async () => {
     setSessionId('session-a');
-    localStorage.setItem('dsh-invest:workspace-view:session-a', JSON.stringify({
+    setRequestWorkspace('/Users/lxy/project');
+    localStorage.setItem(viewKey('/Users/lxy/project', 'session-a'), JSON.stringify({
       kind: 'session', strategyId: 'main', executorSessionId: 'r1',
     }));
     const pages = pagesWithSessionPage();

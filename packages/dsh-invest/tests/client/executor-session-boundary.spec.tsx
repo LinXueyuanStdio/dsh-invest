@@ -58,6 +58,32 @@ it('reports a render failure in a host dialog and keeps a retry entry on the pag
   page.unmount();
 });
 
+it('keeps a way out of the page when the render failure sticks', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+  vi.spyOn(console, 'error').mockImplementation(() => { /* 静音 */ });
+  armed = true;
+  const leave = vi.fn();
+  const page = mount(<ExecutorSessionBoundary t={t} onLeave={leave}><Boom /></ExecutorSessionBoundary>);
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.querySelector('[data-executor-session-error-leave]')).not.toBeNull();
+
+  await flush(() => {
+    (dialog?.querySelector('[data-executor-session-error-leave]') as HTMLButtonElement | null)?.click();
+  });
+  expect(leave).toHaveBeenCalledTimes(1);
+
+  // 关掉弹窗后，页内也留着同一条出路：整页盖着工作台，退不出去就点不到导航。
+  await flush(() => {
+    (dialog?.querySelector('button[aria-label="关闭"]') as HTMLButtonElement | null)?.click();
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  await flush(() => {
+    (page.query('[data-session-render-error] [data-executor-session-error-back]') as HTMLButtonElement).click();
+  });
+  expect(leave).toHaveBeenCalledTimes(2);
+  page.unmount();
+});
+
 it('falls back to English when no translator is injected', () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
   vi.spyOn(console, 'error').mockImplementation(() => { /* 静音 */ });

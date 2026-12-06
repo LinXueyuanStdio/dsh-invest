@@ -113,13 +113,53 @@ it('reports a failed read in a host dialog and keeps a retry entry on the page',
   vi.unstubAllGlobals();
 });
 
-it('turns a 404 read into a readable sentence instead of the HTTP code', async () => {
+it('turns a 404 read into a readable sentence and offers a way back instead of a useless retry', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));
-  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={fallbackTranslate} />);
+  const back = vi.fn();
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={fallbackTranslate} onBack={back} />);
   await flush(async () => { await Promise.resolve(); });
   const dialog = document.body.querySelector('[role="dialog"]');
   expect(dialog?.textContent).toContain('This executor session does not exist; it may have been deleted.');
   expect(dialog?.textContent).not.toContain('executor-session-http-404');
+  // 会话已经没了：重试读不回来，弹窗主按钮是返回。
+  expect(dialog?.querySelector('[data-executor-session-error-leave]')?.textContent).toContain('Back');
+  expect(dialog?.textContent).not.toContain('Retry');
+
+  await flush(() => {
+    (dialog?.querySelector('[data-executor-session-error-leave]') as HTMLButtonElement | null)?.click();
+  });
+  expect(back).toHaveBeenCalledTimes(1);
+
+  // 关掉弹窗后页内也留着同一条出路，并把原因写在卡片里。
+  await flush(() => {
+    (dialog?.querySelector('button[aria-label="Close"]') as HTMLButtonElement | null)?.click();
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  expect(page.query('[data-executor-session-read-error]')?.textContent).toContain('does not exist');
+  const card = page.query('[data-executor-session-error]') as HTMLElement;
+  expect(card.textContent).not.toContain('Retry');
+  await flush(() => { (page.query('[data-executor-session-error-back]') as HTMLButtonElement).click(); });
+  expect(back).toHaveBeenCalledTimes(2);
+  page.unmount();
+  vi.unstubAllGlobals();
+});
+
+it('keeps retry as the primary entry for a read failure that can still succeed', async () => {
+  const fetchMock = vi.fn(async () => { throw new Error('offline'); });
+  vi.stubGlobal('fetch', fetchMock);
+  const back = vi.fn();
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={fallbackTranslate} onBack={back} />);
+  await flush(async () => { await Promise.resolve(); });
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain('offline');
+  expect(dialog?.querySelector('[data-executor-session-error-leave]')).not.toBeNull();
+  const calls = fetchMock.mock.calls.length;
+  await flush(() => {
+    (dialog?.querySelector('[data-executor-session-error-retry]') as HTMLButtonElement | null)?.click();
+  });
+  await flush(async () => { await Promise.resolve(); });
+  expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
+  expect(back).not.toHaveBeenCalled();
   page.unmount();
   vi.unstubAllGlobals();
 });

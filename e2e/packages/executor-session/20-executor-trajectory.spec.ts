@@ -8,7 +8,7 @@
  * 事件形状按当前日志的 first-class payload 造，避免依赖交易所此刻的状态。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { openTrading, seedJsonlSession, unique } from '../../support/trading.ts';
+import { openTrading, persistWorkspaceView, seedJsonlSession, unique } from '../../support/trading.ts';
 
 const EXECUTOR_ID = 'paper:binance:spot';
 const ACCOUNT_ID = 'paper-e2e-trajectory';
@@ -108,9 +108,7 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
     await openTrading(page);
     const seeded = await seedJsonlSession(page, unique('e2e-trajectory'), 'e2e-trajectory');
     expect(seeded.executorSessionId).not.toBe('');
-    await page.evaluate(({ agentSessionId, strategyId, executorSessionId }) => {
-      localStorage.setItem(`dsh-invest:workspace-view:${agentSessionId}`, JSON.stringify({ kind: 'session', strategyId, executorSessionId }));
-    }, seeded);
+    await persistWorkspaceView(page, seeded);
 
     await mockTrajectory(page);
     await page.reload();
