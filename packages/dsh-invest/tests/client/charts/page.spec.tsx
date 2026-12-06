@@ -176,10 +176,10 @@ afterEach(() => {
 });
 
 /**
- * 两个工作区各自的图库:首帧聚合与列表都按会话头返回,用来观察工作区之间的
- * 状态是否泄漏。
+ * 两个 agent session 各自的图库:首帧聚合与列表都按会话头返回,用来观察
+ * 会话之间的缓存是否泄漏。
  */
-function twoWorkspaceServer(): {
+function twoSessionServer(): {
   readonly fetchImpl: FetchLike;
   readonly calls: Array<{ readonly url: string; readonly session?: string }>;
 } {
@@ -301,14 +301,14 @@ describe('ChartTabsPage', () => {
   test('工作区 A 开过之后,工作区 B 的新标签页显示 B 的标签条', async () => {
     setSessionId('session-a');
     setRequestWorkspace('/ws/a');
-    const server = twoWorkspaceServer();
+    const server = twoSessionServer();
     mountShell(new TestCtx(), {
       WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
       fetchImpl: server.fetchImpl,
     });
 
     const first = mount(createElement(ChartTabsPage, {
-      t, sessionId: 'session-a', workspace: '/ws/a',
+      t, sessionId: 'session-a',
     }));
     await settle();
     expect(tabSlugs(first)).toEqual(['a1']);
@@ -318,7 +318,7 @@ describe('ChartTabsPage', () => {
     setSessionId('session-b');
     setRequestWorkspace('/ws/b');
     const second = mount(createElement(ChartTabsPage, {
-      t, sessionId: 'session-b', workspace: '/ws/b',
+      t, sessionId: 'session-b',
     }));
     await settle();
     expect(tabSlugs(second)).toEqual(['b1']);
@@ -331,13 +331,13 @@ describe('ChartTabsPage', () => {
   test('原地换会话:标签条跟着重读,上一个会话的列表不留在屏上', async () => {
     setSessionId('session-a');
     setRequestWorkspace('/ws/a');
-    const server = twoWorkspaceServer();
+    const server = twoSessionServer();
     mountShell(new TestCtx(), {
       WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
       fetchImpl: server.fetchImpl,
     });
     const view = mount(createElement(ChartTabsPage, {
-      t, sessionId: 'session-a', workspace: '/ws/a',
+      t, sessionId: 'session-a',
     }));
     await settle();
     expect(tabSlugs(view)).toEqual(['a1']);
@@ -346,7 +346,7 @@ describe('ChartTabsPage', () => {
     setSessionId('session-b');
     setRequestWorkspace('/ws/b');
     view.rerender(createElement(ChartTabsPage, {
-      t, sessionId: 'session-b', workspace: '/ws/b',
+      t, sessionId: 'session-b',
     }));
     await settle();
     expect(tabSlugs(view)).toEqual(['b1']);
