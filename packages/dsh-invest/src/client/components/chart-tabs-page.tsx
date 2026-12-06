@@ -100,11 +100,21 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const listRef = useRef<ChartsList | null>(null);
   const selectRef = useRef<(slug: string) => void>(() => { /* 挂载后才有效 */ });
 
+  const bootstrapped = useRef(false);
   const reload = useCallback(async (): Promise<void> => {
     const shell = getShell();
     /* v8 ignore next -- 没有壳时页面自己也不渲染 */
     if (shell === undefined) return;
     try {
+      if (!bootstrapped.current) {
+        bootstrapped.current = true;
+        const boot = await shell.bootstrap();
+        if (boot?.charts !== undefined) {
+          setList(boot.charts);
+          setError(null);
+          return;
+        }
+      }
       setList(await shell.charts.list());
       setError(null);
     } catch (failure) {

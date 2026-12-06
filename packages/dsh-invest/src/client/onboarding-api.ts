@@ -51,7 +51,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** 把响应体收窄成快照；认不出时当 `new`，宁可多弹一次。 */
-function snapshotOf(body: unknown): OnboardingSnapshot {
+export function snapshotOf(body: unknown): OnboardingSnapshot {
   if (!isRecord(body)) return { status: 'new', skill: 'unavailable' };
   const status = body['status'];
   const answersRaw = body['answers'];

@@ -150,6 +150,10 @@ function mountTestShell(
   let settingsCalls = 0;
   const writes: Array<Record<string, unknown>> = [];
   const fetchImpl: FetchLike = async (input, init) => {
+    // 这组用例只覆盖单端点回退；聚合端点走 shell.spec。
+    if (input.includes('/dsh-invest/bootstrap')) {
+      return { ok: false, status: 404, json: async () => ({ code: 'not-found' }) };
+    }
     if (input.includes('/settings')) {
       settingsCalls += 1;
       if (settingsImpl !== undefined) return settingsImpl(init);

@@ -1624,6 +1624,28 @@ describe('documents 客户端', () => {
     expect(calls[1]?.['if-none-match']).toBe('"chart-3-file"');
   });
 
+  test('bootstrap 聚合读一次，并预热该 slug 的文档缓存', async () => {
+    const tracker = trackedFetch(async (input) => (input.startsWith('/dsh-invest/bootstrap')
+      ? response(200, {
+        charts: {
+          charts: [{ slug: 'main', name: 'Main', symbol: DEFAULT_CHART_DOCUMENT.symbol }],
+          open: ['main'],
+          active: 'main',
+        },
+        chartSlug: 'main',
+        document: DEFAULT_CHART_DOCUMENT,
+        revision: 3,
+        source: 'file',
+      })
+      : response(500, { message: '不应再发请求' })));
+    const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
+    const boot = await shell.bootstrap('main');
+    expect(boot?.chartSlug).toBe('main');
+    const read = await shell.documentsFor('main').read();
+    expect(read).toEqual({ document: DEFAULT_CHART_DOCUMENT, revision: 3, source: 'file' });
+    expect(tracker.calls).toHaveLength(1);
+  });
+
   test('read 在请求头里带当前会话 id(供 Host 选工作区)', async () => {
     setSessionId('session-a');
     const tracker = trackedFetch(async () => response(200, {

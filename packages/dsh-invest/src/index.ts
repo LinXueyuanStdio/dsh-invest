@@ -1428,6 +1428,99 @@ async function commitDocument(
 /** 图库不可用时统一的 503 文案。 */
 const CHARTS_UNAVAILABLE = '图表库不可用:本部署没有接上 charts。';
 
+/**
+ * GET|HEAD /bootstrap?slug=。
+ *
+ * 把打开投资 tab 时最靠前的几条读合成一个请求：图库列表 / 图表文档 /
+ * 设置 / 数据源清单 / 引导状态。它们来自不同 store，但都是**同一屏首帧**
+ * 需要的只读数据；分开打就是五条 round trip。
+ *
+ * 某一块不可用（精简部署、存储损坏）只让那块缺席，整体仍是 200；客户端对
+ * 缺席的块回退到各自的端点。
+ * @param req - 请求（`slug` 可选，缺省用 active）。
+ * @param res - 响应。
+ * @param extras - 处理器依赖面。
+ * @param log - 诊断出口。
+ */
+async function serveBootstrap(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras: InvestHandlerExtras | undefined,
+  log: InvestLogger,
+): Promise<void> {
+  if (extras?.charts === undefined) {
+    sendJson(res, 503, { code: 'not-implemented', message: CHARTS_UNAVAILABLE });
+    return;
+  }
+  const hints = sessionHintOf(req);
+  let charts: ChartsStore;
+  let list: Awaited<ReturnType<ChartsStore['list']>>;
+  try {
+    const store = await extras.charts(hints);
+    if (store === undefined) {
+      sendJson(res, 503, { code: 'not-implemented', message: CHARTS_UNAVAILABLE });
+      return;
+    }
+    charts = store;
+    list = await charts.list();
+  } catch (error) {
+    log.warn(`bootstrap 读图表列表失败:${describeError(error)}`);
+    sendJson(res, 500, { code: 'not-implemented', message: `图表列表读取失败:${describeError(error)}` });
+    return;
+  }
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const requested = (url.searchParams.get('slug') ?? '').trim();
+  const slug = requested !== '' ? requested : list.active ?? '';
+  let document: unknown;
+  let revision: number | undefined;
+  let source: unknown;
+  if (slug !== '') {
+    try {
+      const store = await charts.open(slug);
+      const loaded = store === undefined ? undefined : await store.load();
+      if (loaded?.ok === true) {
+        document = loaded.doc;
+        revision = loaded.doc.revision;
+        source = loaded.source;
+      }
+    } catch (error) {
+      log.warn(`bootstrap 读图表文档失败:${describeError(error)}`);
+    }
+  }
+  let settings: unknown;
+  if (extras.settings !== undefined) {
+    try {
+      const store = await extras.settings(hints);
+      settings = store === undefined ? undefined : await store.read();
+    } catch (error) {
+      log.warn(`bootstrap 读设置失败:${describeError(error)}`);
+    }
+  }
+  let sources: unknown;
+  try {
+    sources = extras.pluginSources?.();
+  } catch (error) {
+    log.warn(`bootstrap 读数据源失败:${describeError(error)}`);
+  }
+  let onboarding: unknown;
+  const onboardingStore = extras.onboarding?.();
+  if (onboardingStore !== undefined) {
+    try {
+      onboarding = await onboardingBody(await onboardingStore.readOnboarding(), extras);
+    } catch (error) {
+      log.warn(`bootstrap 读引导状态失败:${describeError(error)}`);
+    }
+  }
+  sendJson(res, 200, {
+    charts: { ...list, capabilities: CLOUD_CAPABILITIES },
+    chartSlug: slug,
+    ...(document === undefined ? {} : { document, revision, source }),
+    ...(settings === undefined ? {} : { settings }),
+    ...(sources === undefined ? {} : { sources }),
+    ...(onboarding === undefined ? {} : { onboarding }),
+  });
+}
+
 /** GET|HEAD /charts。 */
 async function serveCharts(res: HttpResponseLike, charts: ChartsStore, log: InvestLogger): Promise<void> {
   let list: Awaited<ReturnType<ChartsStore['list']>>;
@@ -2431,6 +2524,14 @@ export function createInvestHandler(
           ? {}
           : { liveSessionStatus: () => extras.liveSessionStatus!(sessionHintOf(req)) }),
       });
+      return;
+    }
+    if (route === '/bootstrap') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      await serveBootstrap(req, res, extras, log);
       return;
     }
     /*

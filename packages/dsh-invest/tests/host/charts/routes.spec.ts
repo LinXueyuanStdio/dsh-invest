@@ -15,6 +15,7 @@ import { ROUTE_PREFIX, createInvestHandler } from '../../../src/index.ts';
 import { createChartsStore, chartsRoot, type ChartsStore } from '../../../src/host/charts/index.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
+import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts';
 import { invoke, type Handler } from '../helpers/http.ts';
 
 let dir: string;
@@ -120,6 +121,51 @@ describe('GET /charts/:slug', () => {
     const res = await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/bad` });
     expect(res.statusCode).toBe(500);
     expect(JSON.parse(res.body)).toMatchObject({ code: 'not-implemented' });
+  });
+});
+
+describe('GET /bootstrap', () => {
+  test('一次返回 charts/document/settings/sources/onboarding', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const h = createInvestHandler(DEFAULT_PREFS, undefined, {
+      charts: () => store,
+      settings: () => ({
+        read: async () => DEFAULT_SETTINGS,
+        write: async () => DEFAULT_SETTINGS,
+      }) as never,
+      pluginSources: () => [{ id: 'demo', label: { zh: '演示', en: 'Demo' } }],
+      onboarding: () => ({
+        readOnboarding: async () => ({ status: 'new' as const }),
+        readProfile: async () => undefined,
+      }) as never,
+      skillAvailable: () => true,
+    }) as Handler;
+    const res = await invoke(h, { url: `${ROUTE_PREFIX}/bootstrap?slug=${encodeURIComponent(slug)}` });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body) as Record<string, unknown>;
+    expect(body['chartSlug']).toBe(slug);
+    expect((body['charts'] as { charts?: unknown }).charts).toBeInstanceOf(Array);
+    expect((body['charts'] as { open?: unknown }).open).toBeInstanceOf(Array);
+    expect(body['document']).toMatchObject({ symbol: DEFAULT_CHART_DOCUMENT.symbol });
+    expect(body['revision']).toBe(1);
+    expect(body['settings']).toMatchObject({ schemaVersion: DEFAULT_SETTINGS.schemaVersion });
+    expect(body['sources']).toEqual([{ id: 'demo', label: { zh: '演示', en: 'Demo' } }]);
+    expect(body['onboarding']).toMatchObject({ status: 'new', skill: 'registered' });
+  });
+
+  test('缺省的块就不返回；没有 charts 时 503', async () => {
+    const store = await readyStore();
+    const h = createInvestHandler(DEFAULT_PREFS, undefined, { charts: () => store }) as Handler;
+    const res = await invoke(h, { url: `${ROUTE_PREFIX}/bootstrap` });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body) as Record<string, unknown>;
+    expect(body['settings']).toBeUndefined();
+    expect(body['sources']).toBeUndefined();
+    expect(body['onboarding']).toBeUndefined();
+
+    const missing = await invoke(createInvestHandler(DEFAULT_PREFS) as Handler, { url: `${ROUTE_PREFIX}/bootstrap` });
+    expect(missing.statusCode).toBe(503);
   });
 });
 
