@@ -12,8 +12,6 @@ import { withSessionHeader } from '../session.ts';
 
 /** 一个可切换的目标源。 */
 export interface SourceAlternative {
-  /** 直接写进图表的 `VENUE:TICKER`（多市场源带市场键）。 */
-  readonly instrument: string;
   readonly venue: string;
   readonly ticker: string;
   readonly market?: string;
@@ -98,13 +96,11 @@ export async function fetchSourceAlternatives(
   for (const item of raw) {
     const row = recordOf(item);
     if (row === undefined) continue;
-    const target = textOf(row['instrument']);
     const venue = textOf(row['venue']);
     const ticker = textOf(row['ticker']);
-    if (target === undefined || venue === undefined || ticker === undefined) continue;
+    if (venue === undefined || ticker === undefined) continue;
     const market = textOf(row['market']);
     candidates.push({
-      instrument: target,
       venue,
       ticker,
       ...(market === undefined ? {} : { market }),

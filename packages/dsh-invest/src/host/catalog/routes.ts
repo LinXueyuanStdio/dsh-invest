@@ -509,9 +509,6 @@ export async function handleCatalogRoute(
       if (!picked.has(candidate.venue)) picked.set(candidate.venue, candidate);
     }
     const candidates = [...picked.values()].slice(0, ALTERNATIVES_RESULT).map((candidate) => ({
-      instrument: candidate.market === undefined || candidate.market === ''
-        ? `${candidate.venue}:${candidate.ticker}`
-        : `${candidate.venue}:${candidate.market}:${candidate.ticker}`,
       venue: candidate.venue,
       ticker: candidate.ticker,
       ...(candidate.market === undefined || candidate.market === '' ? {} : { market: candidate.market }),

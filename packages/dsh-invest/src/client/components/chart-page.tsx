@@ -2005,9 +2005,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       : [{ label: t('chart.action.retry'), onClick: initFailed ? remount : retry }];
   const cardAlternatives = blocking && status.kind !== 'loading' && !initFailed
     ? alternatives.map((one) => ({
-      key: one.instrument,
+      key: `${one.venue}:${one.ticker}`,
       label: t('chart.alt.source', { source: labelOf(one.venue), ticker: one.ticker }),
-      title: one.instrument,
+      title: `${one.venue}:${one.ticker}`,
       onClick: () => { switchSource(one); },
     }))
     : undefined;
