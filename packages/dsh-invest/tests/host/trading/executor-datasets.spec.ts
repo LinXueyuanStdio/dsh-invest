@@ -250,3 +250,24 @@ describe('session-execution-events', () => {
       .toThrow('workspace');
   });
 });
+
+test('会话视图：not-found 停止重试，而不是每秒刷日志', async () => {
+  vi.useFakeTimers();
+  const warn = vi.fn();
+  const datasets = createExecutorDatasets({
+    sessionsFor: async () => api({
+      eventStream: vi.fn(async function* () {
+        throw Object.assign(new Error('not-found: es1'), { code: 'not-found' });
+      }),
+    }),
+    warn,
+  });
+  const provider = datasets.find((one) => one.id === SESSION_VIEW_DATASET_ID)!;
+  const subscription = provider.subscribe(context({ sessionId: 'es1' }, '/ws'), () => undefined);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(warn).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(warn).toHaveBeenCalledTimes(1);
+  subscription.stop();
+  vi.useRealTimers();
+});
