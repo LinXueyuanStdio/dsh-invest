@@ -79,11 +79,37 @@ function assertSegment(value: string): string {
   return value;
 }
 
+/** 市场映射的键：`venue:marketType`，与 `seriesIdOf` / 注册表同一口径。 */
+export function marketKeyOf(venue: string, marketType: string): string {
+  return `${venue}:${marketType}`;
+}
+
+/**
+ * 五段序列键的构造器：逐段校验，不经过字符串。
+ *
+ * `seriesIdOf` 与 HTTP 的结构化入口都走这里；任何一段不可移植或 kind/tf 不在
+ * 白名单时立刻抛错，不会先拼出一个读不回来的 id。
+ */
+export function seriesKeyOfParts(parts: SeriesKey): SeriesKey {
+  if (!(DATA_KINDS as readonly string[]).includes(parts.kind)) {
+    throw new TypeError(`lake: 未知 kind "${parts.kind}"`);
+  }
+  if (!(TIMEFRAMES as readonly string[]).includes(parts.tf)) {
+    throw new TypeError(`lake: 未知 tf "${parts.tf}"`);
+  }
+  return {
+    venue: assertSegment(parts.venue),
+    marketType: assertSegment(parts.marketType),
+    symbol: assertSegment(parts.symbol),
+    kind: parts.kind,
+    tf: parts.tf,
+  };
+}
+
 /** 5 段的序列 id。 */
 export function seriesIdOf(key: SeriesKey): string {
-  return [key.venue, key.marketType, key.symbol, key.kind, key.tf]
-    .map((part) => assertSegment(part))
-    .join(':');
+  const valid = seriesKeyOfParts(key);
+  return [valid.venue, valid.marketType, valid.symbol, valid.kind, valid.tf].join(':');
 }
 
 /** 序列 id 的逆运算：恒 5 段，kind/tf 必须在白名单里。 */
@@ -91,15 +117,13 @@ export function parseSeriesId(id: string): SeriesKey {
   const parts = id.split(':');
   if (parts.length !== 5) throw new TypeError(`lake: 非法 seriesId "${id}"`);
   const [venue, marketType, symbol, kind, tf] = parts as [string, string, string, string, string];
-  if (!(DATA_KINDS as readonly string[]).includes(kind)) throw new TypeError(`lake: 未知 kind "${kind}"`);
-  if (!(TIMEFRAMES as readonly string[]).includes(tf)) throw new TypeError(`lake: 未知 tf "${tf}"`);
-  return {
-    venue: assertSegment(venue),
-    marketType: assertSegment(marketType),
-    symbol: assertSegment(symbol),
+  return seriesKeyOfParts({
+    venue,
+    marketType,
+    symbol,
     kind: kind as DataKind,
     tf: tf as Timeframe,
-  };
+  });
 }
 
 /**

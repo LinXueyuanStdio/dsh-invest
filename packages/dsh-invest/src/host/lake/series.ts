@@ -24,7 +24,7 @@ import { readCalendar } from './calendar.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
 import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageDeps, type CoverageSegment } from './coverage.ts';
 import type { Intent, Selector } from './intents.ts';
-import { listSeriesDirs, seriesIdOf, seriesKeyOf } from './paths.ts';
+import { listSeriesDirs, marketKeyOf, seriesIdOf, seriesKeyOf } from './paths.ts';
 import type { SeriesView, SeriesWant } from './projections.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
 import { targetEnd, targetStart } from './work.ts';
@@ -432,7 +432,7 @@ function coverageDepsReader(deps: SeriesResolverDeps): (key: SeriesKey) => Promi
   return async (key) => {
     const market = deps.market(key.venue, key.marketType);
     if (market === undefined) return base;
-    const id = `${key.venue}:${key.marketType}`;
+    const id = marketKeyOf(key.venue, key.marketType);
     let pending = extras.get(id);
     if (pending === undefined) {
       pending = coverageExtrasOf(deps, market);

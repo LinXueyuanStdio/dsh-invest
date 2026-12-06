@@ -11,7 +11,7 @@
  */
 
 import { impossibleForMarket } from './health.ts';
-import { seriesKeyOf } from './paths.ts';
+import { marketKeyOf, seriesKeyOf } from './paths.ts';
 import type { IntentsFile } from './intents.ts';
 
 import type { LakeRouteDeps } from './routes.ts';
@@ -71,13 +71,13 @@ export function listInstallations(
   paperExecutorOf?: (venue: string, marketType: string) => string | undefined,
 ): InstallationView[] {
   const catalog = new Map<string, number>();
-  for (const row of deps.cache.instrumentMarkets()) catalog.set(`${row.venue}:${row.marketType}`, row.count);
+  for (const row of deps.cache.instrumentMarkets()) catalog.set(marketKeyOf(row.venue, row.marketType), row.count);
   const markets = new Map<string, MarketAgg>();
   const recentFloor = now - 2 * 24 * 60 * 60 * 1_000;
   for (const state of deps.cache.allSeries()) {
     const key = seriesKeyOf(state);
     if (key === undefined) continue;
-    const id = `${key.venue}:${key.marketType}`;
+    const id = marketKeyOf(key.venue, key.marketType);
     let agg = markets.get(id);
     if (agg === undefined) {
       agg = { venue: key.venue, marketType: key.marketType, symbols: new Set(), doneSymbols: new Set(), series: new Set(), doneSeries: new Set(), bytes: 0, latestAt: undefined };
@@ -95,7 +95,7 @@ export function listInstallations(
 
   const grouped = new Map<string, { readonly venue: string; readonly marketType: string; count: number; settled: boolean }>();
   for (const intent of intents.intents) {
-    const id = `${intent.venue}:${intent.marketType}`;
+    const id = marketKeyOf(intent.venue, intent.marketType);
     let entry = grouped.get(id);
     if (entry === undefined) {
       entry = { venue: intent.venue, marketType: intent.marketType, count: 0, settled: false };
@@ -154,5 +154,5 @@ export function listInstallations(
       updatedAt: now,
     });
   }
-  return result.sort((left, right) => `${left.venue}:${left.marketType}`.localeCompare(`${right.venue}:${right.marketType}`));
+  return result.sort((left, right) => marketKeyOf(left.venue, left.marketType).localeCompare(marketKeyOf(right.venue, right.marketType)));
 }

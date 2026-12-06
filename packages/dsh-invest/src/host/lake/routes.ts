@@ -43,7 +43,7 @@ import { type Intent, type IntentsFile, type Selector, type Target } from './int
 import type { Market } from './market.ts';
 import { marketTypeMatches } from './market-type.ts';
 import { projectIntent, type AttemptSummary, type BlockedReason, type IntentState, type IntentView, type SeriesView } from './projections.ts';
-import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
+import { isPortableSegment, listParts, marketKeyOf, parseSeriesId, seriesDir, seriesIdOf, seriesKeyOfParts, listSeriesDirs, tailPath } from './paths.ts';
 import { lakeSymbolOf, wireSymbolOf } from './symbol-wire.ts';
 import { seriesKeyOf } from './paths.ts';
 import { resolveCoverageWithSummary } from './coverage.ts';
@@ -1464,7 +1464,13 @@ export async function handleLakeRoute(
       if (venue !== undefined && marketType !== undefined && symbol !== undefined
         && kind !== undefined && tf !== undefined) {
         // 结构化优先：五段身份已经分开，不再让调用方拼 seriesId。
-        key = parseSeriesId([venue, marketType, lakeSymbolOf(symbol), kind, tf].join(':'));
+        key = seriesKeyOfParts({
+          venue,
+          marketType,
+          symbol: lakeSymbolOf(symbol),
+          kind: kind as DataKind,
+          tf: tf as Timeframe,
+        });
       } else if (seriesId !== undefined) {
         key = parseSeriesId(seriesId);
       }
@@ -1531,7 +1537,7 @@ export async function handleLakeRoute(
     let maxLastTs = 0;
     for (const state of allSeries) if (state.lastTs > maxLastTs) maxLastTs = state.lastTs;
     const watermark = `${allSeries.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}`;
-    const cacheKey = `coverage:${venue}:${marketType}`;
+    const cacheKey = `coverage:${marketKeyOf(venue, marketType)}`;
     const cached = deps.cache.meta(cacheKey);
     if (cached !== undefined) {
       try {
@@ -1648,7 +1654,7 @@ export async function handleLakeRoute(
     let maxLastTs = 0;
     for (const state of deps.cache.allSeries()) if (state.lastTs > maxLastTs) maxLastTs = state.lastTs;
     const watermark = `${keys.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}`;
-    deps.cache.setMeta(`coverage:${venue}:${marketType}`, JSON.stringify({ watermark, payload }));
+    deps.cache.setMeta(`coverage:${marketKeyOf(venue, marketType)}`, JSON.stringify({ watermark, payload }));
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...payload });
     return true;
   }
@@ -1657,7 +1663,7 @@ export async function handleLakeRoute(
     const file = await deps.intents.read();
     const counts = new Map<string, number>();
     for (const row of deps.cache.instrumentMarkets()) {
-      counts.set(`${row.venue}:${row.marketType}`, row.count);
+      counts.set(marketKeyOf(row.venue, row.marketType), row.count);
     }
     const markets: MarketView[] = [];
     for (const driver of deps.registry.list()) {
@@ -1891,7 +1897,7 @@ export async function handleLakeRoute(
     // 一行自带 venue/marketType，所以一次 PUT 可以整表替换多个市场；按市场各写一份文件。
     const groups = new Map<string, { market: MarketRef; rows: CalendarRow[] }>();
     for (const row of rows) {
-      const key = `${row.venue}:${row.marketType}`;
+      const key = marketKeyOf(row.venue, row.marketType);
       const group = groups.get(key) ?? { market: { venue: row.venue, marketType: row.marketType }, rows: [] };
       group.rows.push(row);
       groups.set(key, group);
@@ -1998,7 +2004,7 @@ export async function handleLakeRoute(
         sendError(res, 400, 'bad-series-id', messageOf(error));
         return true;
       }
-      const groupId = `${key.venue}:${key.marketType}`;
+      const groupId = marketKeyOf(key.venue, key.marketType);
       const group = groups.get(groupId) ?? {
         venue: key.venue,
         marketType: key.marketType,
