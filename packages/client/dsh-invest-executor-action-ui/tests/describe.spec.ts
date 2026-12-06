@@ -20,6 +20,8 @@ it('有显式 pluginId/kindLabel 时不再拆 executorId', () => {
   expect(executorTargetLabel(t, target({ pluginId: 'longbridge', kindLabel: 'hk', mode: 'live' }))).toContain('Longbridge');
 });
 
-it('旧事件没有字段时按 id 兜底', () => {
-  expect(executorTargetLabel(t, { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a' })).toContain('实盘');
+it('缺结构字段时不从 executorId 反解', () => {
+  const label = executorTargetLabel(t, { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a' });
+  expect(label).not.toContain('实盘');
+  expect(label).not.toContain('Longbridge');
 });
