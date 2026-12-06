@@ -83,7 +83,10 @@ function gate(headers: ExecutorSessionHeader, events: readonly ExecutorEvent[] =
   });
 }
 
-const ORDER = { instrument: 'BINANCE:linear-usdt:QQQUSDT', side: 'buy', type: 'market', qty: 1, referencePrice: 600 };
+const ORDER = {
+  instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' },
+  side: 'buy', type: 'market', qty: 1, referencePrice: 600,
+};
 
 describe('createExecutorRiskGate', () => {
   it('允许白名单内、名义在上限内的单', async () => {
@@ -151,7 +154,7 @@ describe('createExecutorRiskGate', () => {
     const events = [{
       v: 2, seq: 1, at: 500, type: 'order/filled',
       data: {
-        instrument: 'BINANCE:linear-usdt:QQQUSDT',
+        instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' },
         instrumentRef: { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' },
         side: 'buy', qty: 1, filledQty: 1, price: 600,
         status: 'filled', executorId: TARGET.kind === 'executor' ? TARGET.executorId : '',

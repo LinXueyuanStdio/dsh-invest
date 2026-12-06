@@ -134,6 +134,8 @@ function fillFields(data: Record<string, unknown>): Mutable<FillFields> {
   // 执行器写在成交上的身份：组合视图要按标的归集，靠订单反查会漏掉没有订单行的成交。
   const instrument = text(data['instrument']);
   if (instrument !== undefined) patch.instrument = instrument;
+  const fillRef = instrumentRefOf(data['instrumentRef']);
+  if (fillRef !== undefined) patch.instrumentRef = fillRef;
   const clientOrderId = text(data['clientOrderId']);
   if (clientOrderId !== undefined) patch.clientOrderId = clientOrderId;
   const side = oneOf(data['side'], ORDER_SIDES);
