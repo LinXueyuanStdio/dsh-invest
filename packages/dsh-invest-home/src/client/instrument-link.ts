@@ -22,9 +22,9 @@ export function aShareInstrumentOf(code: string, market?: string): HomeOpenTarge
   const text = code.trim();
   if (!/^\d{6}$/.test(text)) return undefined;
   const exchange = market === 'sh' || market === 'sz' || market === 'bj' ? market : undefined;
-  if (exchange === undefined) return { instrumentId: text, ticker: text };
+  if (exchange === undefined) return { ticker: text };
   const ticker = `${exchange}${text}`;
-  return { instrumentId: `tencent:${ticker}`, venue: 'tencent', ticker };
+  return { venue: 'tencent', ticker };
 }
 
 /**
@@ -49,5 +49,5 @@ const STABLE_SYMBOLS: ReadonlySet<string> = new Set([
 export function cryptoInstrumentOf(symbol: string): HomeOpenTarget | undefined {
   const text = symbol.trim().toUpperCase();
   if (!/^[A-Z0-9]{2,15}$/.test(text) || STABLE_SYMBOLS.has(text)) return undefined;
-  return { instrumentId: text, ticker: text };
+  return { ticker: text };
 }

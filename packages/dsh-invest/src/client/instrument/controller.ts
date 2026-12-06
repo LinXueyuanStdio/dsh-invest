@@ -510,7 +510,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       if (same) {
         commit({
           target: { ...snapshot.target, ...next },
-          ...(symbols === undefined ? {} : { symbols }),
+          ...(symbols === undefined ? {} : { symbols: symbols.map(normalizeTarget) }),
         });
         return;
       }
@@ -520,7 +520,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       const previousTab = snapshot.tab;
       commit({
         target: next,
-        symbols: symbols ?? [],
+        symbols: (symbols ?? []).map(normalizeTarget),
         tab: previousTab.startsWith(CORE_TAB_PREFIX) ? previousTab : DEFAULT_TAB,
         quoteHint: undefined,
         sections: initialDetailState(),

@@ -55,7 +55,7 @@ const THS_HOT: RankingEntry = {
     const target = ticker === undefined ? undefined : aShareInstrumentOf(ticker, textAt(row, 'market'));
     if (target === undefined) return undefined;
     const name = textAt(row, 'name');
-    return { id: target.instrumentId, target, ...(name === undefined ? {} : { name }) };
+    return { id: target.ticker, target, ...(name === undefined ? {} : { name }) };
   },
 };
 
@@ -120,7 +120,7 @@ const CRYPTO_MARKET_CAP: RankingEntry = {
     const target = symbol === undefined ? undefined : cryptoInstrumentOf(symbol);
     if (target === undefined) return undefined;
     const name = textAt(row, 'name');
-    return { id: target.instrumentId, target, ...(name === undefined ? {} : { name }) };
+    return { id: target.ticker, target, ...(name === undefined ? {} : { name }) };
   },
 };
 

@@ -234,7 +234,6 @@ function resultOf(
       try {
         // 命中行自带名字:详情 header 不必等目录/简况就能显示它。
         openInstrument({
-          instrumentId,
           venue,
           ticker,
           ...(market === '' ? {} : { market }),

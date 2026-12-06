@@ -18,10 +18,10 @@ import type { Translate } from '../i18n.ts';
 import type { DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
 
-/** 一个标的的身份。`instrumentId` 是 `venue:ticker`（可能带市场段）。 */
+/** 一个标的的身份；页面键由详情层归一化时补上。 */
 export interface InstrumentDetailTarget {
-  /** `venue[:market]:ticker`；持久化与展示用。 */
-  readonly instrumentId: string;
+  /** 页面/持久化键；详情层缺省用 ticker 补。 */
+  readonly instrumentId?: string;
   /** 行情 venue；已知就填，详情不再从 `instrumentId` 拆。 */
   readonly venue?: string;
   /** 源侧 ticker（不含 venue / 市场段）；必填。 */
@@ -38,8 +38,8 @@ export interface InstrumentDetailTarget {
   readonly code?: string;
 }
 
-/** 详情上下文里的目标；`ticker` 必填，和 {@link InstrumentDetailTarget} 同一份。 */
-export type DetailTarget = InstrumentDetailTarget;
+/** 详情上下文里的目标；归一化后 `instrumentId` 一定在场。 */
+export type DetailTarget = InstrumentDetailTarget & { readonly instrumentId: string };
 
 /** 主表已经拿到的价格：首屏不必等 ticker。不是身份，ticker 到了就让位。 */
 export interface QuoteHint {
@@ -139,8 +139,8 @@ export interface TemplateResolution {
 /** 实例快照。同一实例在两次变更之间返回同一引用（喂 useSyncExternalStore）。 */
 export interface InstrumentDetailSnapshot {
   readonly id: string;
-  readonly target: InstrumentDetailTarget;
-  readonly symbols: readonly InstrumentDetailTarget[];
+  readonly target: DetailTarget;
+  readonly symbols: readonly DetailTarget[];
   readonly quoteHint?: QuoteHint;
   readonly template: {
     readonly id: string;

@@ -55,9 +55,8 @@ export function HomeSymbolSearch(props: HomeSymbolSearchProps): ReactElement {
     selection: 'single',
     loadQuotes: loadSymbolQuotes,
     sparkFor: (quote) => quoteSparkUri(quote),
-    onPick: (instrumentId: string, entry: SymbolSearchEntry) => {
+    onPick: (_instrumentId: string, entry: SymbolSearchEntry) => {
       props.openInstrument({
-        instrumentId,
         venue: entry.venue,
         ticker: entry.ticker,
         ...(entry.market === undefined ? {} : { market: entry.market }),
