@@ -12,8 +12,9 @@
  * @module dsh-invest/client/chart/venue-market
  */
 
-import { marketOfKey, type ContractSpec, type MarketFamily } from '../../shared/invest/identity.ts';
+import { marketOfKey, splitTickerMarketGlobal, type ContractSpec, type MarketFamily } from '../../shared/invest/identity.ts';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
+import { tickerOfVelaSymbol } from './vela-symbol.ts';
 
 /** 市场身份：Hub 订阅与身份解析共用。 */
 export interface VenueMarketIdentity {
@@ -92,9 +93,8 @@ export function venueMarketOf(
  * @returns 市场身份；没有市场键或认不出时 undefined。
  */
 export function marketIdentityOfTicker(ticker: string): VenueMarketIdentity | undefined {
-  const colon = ticker.indexOf(':');
-  if (colon <= 0) return undefined;
-  return marketIdentityOfKey(ticker.slice(0, colon).trim().toLowerCase());
+  const market = splitTickerMarketGlobal(ticker).market;
+  return market === undefined ? undefined : marketIdentityOfKey(market);
 }
 
 /**
@@ -107,9 +107,7 @@ export function marketIdentityOfTicker(ticker: string): VenueMarketIdentity | un
  * @returns 不带市场段的 ticker。
  */
 export function tickerWithoutMarket(ticker: string): string {
-  const colon = ticker.indexOf(':');
-  if (colon <= 0) return ticker;
-  return marketIdentityOfTicker(ticker) === undefined ? ticker : ticker.slice(colon + 1);
+  return splitTickerMarketGlobal(ticker).ticker;
 }
 
 /**
@@ -122,6 +120,5 @@ export function tickerWithoutMarket(ticker: string): string {
  * @returns 去掉 venue 与市场段的 ticker。
  */
 export function bareTickerOf(symbol: string): string {
-  const at = symbol.indexOf(':');
-  return at < 0 ? symbol : tickerWithoutMarket(symbol.slice(at + 1));
+  return tickerOfVelaSymbol(symbol);
 }

@@ -250,7 +250,7 @@ function marketPrefixOf(ticker: string): MarketKey | undefined {
 export function parseInstrumentRef(text: string, declared?: readonly string[]): InstrumentParts | undefined {
   const parsed = parseInstrument(text);
   if (parsed === undefined) return undefined;
-  const split = declared === undefined ? splitGlobalMarket(parsed.symbol) : splitTickerMarket(parsed.symbol, declared);
+  const split = declared === undefined ? splitTickerMarketGlobal(parsed.symbol) : splitTickerMarket(parsed.symbol, declared);
   return {
     venue: parsed.venue,
     ...(split.market === undefined ? {} : { market: split.market }),
@@ -258,8 +258,14 @@ export function parseInstrumentRef(text: string, declared?: readonly string[]): 
   };
 }
 
-/** 没有 venue 声明表时的拆法：只认全局市场键词表。 */
-function splitGlobalMarket(ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
+/**
+ * 没有 venue 声明表时的拆法：只认全局市场键词表。
+ *
+ * 客户端拿不到 manifest 时用它；有声明表时用 {@link splitTickerMarket}。
+ * @param ticker - 可能带市场键前缀的 ticker。
+ * @returns 裸 ticker 与识别出的市场键。
+ */
+export function splitTickerMarketGlobal(ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
   const market = marketPrefixOf(ticker);
   if (market === undefined) return { ticker };
   return { ticker: ticker.slice(ticker.indexOf(':') + 1).trim(), market };

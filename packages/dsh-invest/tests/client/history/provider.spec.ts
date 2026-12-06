@@ -84,6 +84,16 @@ describe('withHistory', () => {
     expect(store.get('fake|ABC|60')?.map((one) => one.time)).toEqual([...stale, ...fresh].map((one) => one.time));
   });
 
+  it('market 前缀写成结构化市场键，不再留在 ticker 里', async () => {
+    const store = createBarsHistory({ persistence: null, now: () => NOW });
+    const bars = [bar(NOW - HOUR)];
+    const { provider } = providerOf(bars);
+    const wrapped = withHistory('binance', provider, { store, now: () => NOW });
+    await wrapped.getBars('linear-usdt:BTC/USDT:USDT', '60', { limit: 5 });
+    expect(store.get('binance|linear-usdt|BTC/USDT:USDT|60')).toHaveLength(1);
+    expect(store.get('binance|linear-usdt:BTC/USDT:USDT|60')).toBeUndefined();
+  });
+
   it('limit<=2 的实时轮询永远打上游', async () => {
     const store = createBarsHistory({ persistence: null, now: () => NOW });
     const bars = [bar(NOW - 2 * HOUR), bar(NOW - HOUR)];

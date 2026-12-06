@@ -13,6 +13,7 @@
 import type { DataProvider, OHLCV } from '@luxalgo/vela';
 import { barsHistory, isClosedBar, type BarsHistory } from './bars-store.ts';
 import { cachedBarsFor } from './query.ts';
+import { splitTickerMarketGlobal } from '../../shared/invest/identity.ts';
 import { isCacheableTimeframe, type HistoryIdentity } from './types.ts';
 
 /** 包装参数。 */
@@ -42,12 +43,16 @@ export function withHistory(
 ): DataProvider {
   const store = (): BarsHistory => options.store ?? barsHistory();
   const now = options.now ?? Date.now;
-  const identityOf = (ticker: string, timeframe: string, session?: string): HistoryIdentity => ({
-    venue,
-    ticker,
-    timeframe,
-    ...(session === undefined || session === '' ? {} : { session }),
-  });
+  const identityOf = (ticker: string, timeframe: string, session?: string): HistoryIdentity => {
+    const split = splitTickerMarketGlobal(ticker);
+    return {
+      venue,
+      ...(split.market === undefined ? {} : { market: split.market }),
+      ticker: split.ticker,
+      timeframe,
+      ...(session === undefined || session === '' ? {} : { session }),
+    };
+  };
 
   const remember = async (
     identity: HistoryIdentity,
