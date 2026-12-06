@@ -34,16 +34,20 @@ const HIT = {
 describe('startAlertOutbox', () => {
   it('把 hit 折成右下角 toast，并按 hit id 去重', () => {
     const { alerts, notify, localeSource, fire } = harness();
-    const stop = startAlertOutbox(alerts, { localeSource, notify });
+    const stop = startAlertOutbox(alerts, {
+      localeSource,
+      notify,
+      sourceOf: () => ({ label: 'Binance', assetClass: 'crypto', marketType: 'spot' }),
+    });
     fire(HIT);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0]?.[0]).toMatchObject({
       id: 'price-alert:hit-1',
       kind: 'info',
-      title: 'Price alert · BTC 上破',
+      title: 'BTC 上破',
       duration: 8_000,
     });
-    expect(notify.mock.calls[0]?.[0].description).toContain('binance:BTCUSDT');
+    expect(notify.mock.calls[0]?.[0].description).toContain('BTCUSDT · Binance · Crypto · Spot');
     expect(notify.mock.calls[0]?.[0].description).toContain('Cross above 100');
     expect(notify.mock.calls[0]?.[0].description).toContain('close 101');
 
@@ -59,7 +63,11 @@ describe('startAlertOutbox', () => {
   it('没有 alerts 端口时是 no-op；断开后不再通知', () => {
     const { alerts, notify, localeSource, fire } = harness();
     expect(startAlertOutbox(undefined, { localeSource, notify })).toBeTypeOf('function');
-    const stop = startAlertOutbox(alerts, { localeSource, notify });
+    const stop = startAlertOutbox(alerts, {
+      localeSource,
+      notify,
+      sourceOf: () => ({ label: 'Binance', assetClass: 'crypto', marketType: 'spot' }),
+    });
     fire(HIT);
     expect(notify).toHaveBeenCalledTimes(1);
     stop();
