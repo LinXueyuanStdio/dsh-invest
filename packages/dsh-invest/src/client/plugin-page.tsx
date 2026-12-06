@@ -45,6 +45,7 @@ import type { InvestUpdateFace } from './update/types.ts';
 import { entrySeated, slotsOf } from './services.ts';
 import { createRowToggleSeat, type RowToggleSeat } from './row-toggle.ts';
 import { getShell } from './shell.ts';
+import { getSessionId } from './session.ts';
 import { readLastPath } from './path-storage.ts';
 import type { ClientCtx } from './types.ts';
 import { useInvestKit } from './viewkit.ts';
@@ -180,7 +181,14 @@ export function createOpenInvest(
         warn(`离开插件页失败,无法打开投资:${describeError(error)}`);
         return;
       }
-      const last = readLastPath();
+      /*
+       * 读**当前 agent session** 的路径，不是一份全局路径：工作区 A 的会话 a
+       * 记住的页面（典型：策略页里某条执行会话）不能恢复进工作区 B 的会话 b，
+       * 那边的执行会话文件根本不存在。宿主的在屏会话优先（插件页没有 tab 正文，
+       * 模块级持有者可能是上次打开投资 tab 时留下的）。
+       */
+      const sessionId = shell.lastScreenSession() ?? getSessionId();
+      const last = readLastPath(sessionId);
       shell.navigate(last !== undefined && shell.paths().includes(last) ? last : 'chart');
     },
   };

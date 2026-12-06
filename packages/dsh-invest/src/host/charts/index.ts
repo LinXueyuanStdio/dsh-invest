@@ -15,5 +15,16 @@ export {
 } from './store.ts';
 export type { ChartIndex, ChartsList, ChartSummary } from '../../shared/charts.ts';
 export { chartDir, isValidSlug, slugify, uniqueSlug } from './slug.ts';
-export { parseIndex, readIndex, writeIndex } from './index-store.ts';
+export {
+  EMPTY_INDEX,
+  EMPTY_INDEX_FILE,
+  indexSessionKey,
+  parseIndex,
+  parseIndexFile,
+  readIndex,
+  readIndexFile,
+  updateIndexFile,
+  writeIndex,
+} from './index-store.ts';
+export type { ChartIndexFile, ChartSessionBucket } from './index-store.ts';
 export { chartsRoot } from './paths.ts';

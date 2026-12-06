@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instrumentOfActionSymbol, registerChartDocumentActions } from '../../../src/host/charts/actions.ts';
 import { createDocumentStore, type DocumentStore } from '../../../src/host/document/index.ts';
+import { createChartsStore } from '../../../src/host/charts/store.ts';
 import { FeedError, type FeedQuery, type HostFeed } from '../../../src/host/feed/index.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { createBroker } from '../../../src/host/actions/broker.ts';
@@ -585,5 +586,41 @@ describe('instrumentOfActionSymbol', () => {
     expect(instrumentOfActionSymbol('BTCUSDT')).toBeUndefined();
     expect(instrumentOfActionSymbol(':BTCUSDT')).toBeUndefined();
     expect(instrumentOfActionSymbol('BINANCE:')).toBeUndefined();
+  });
+});
+
+
+describe('图表动作按调用方 agent session 解析当前图', () => {
+  it('chart.list / chart.get_state 省略 chart 时用本会话的 active', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-invest-chart-actions-sessions-'));
+    try {
+      const charts = createChartsStore({ root });
+      await charts.list();
+      const first = (await charts.list()).charts[0]!.slug;
+      const second = (await charts.create({ name: 'second' })).slug;
+      await charts.setActive({ active: first, open: [first] }, 'session-a');
+      await charts.setActive({ active: second, open: [second] }, 'session-b');
+
+      const registry = createActionRegistry();
+      registerChartDocumentActions({
+        registry,
+        charts: async () => charts,
+        feed: async () => fakeFeed() as HostFeed,
+        indicatorEngines: createIndicatorEngineRegistry(),
+      });
+      const run = (name: string, sessionId: string): Promise<unknown> => {
+        const action = registry.get(name);
+        if (action === undefined) throw new Error(`没有动作 ${name}`);
+        return action.run({}, { sessionId });
+      };
+
+      await expect(run('chart.list', 'session-a')).resolves.toMatchObject({ open: [first], active: first });
+      await expect(run('chart.list', 'session-b')).resolves.toMatchObject({ open: [second], active: second });
+      // 省略 chart 的文档动作也必须落在本会话自己的当前图上，不能落到别的会话。
+      await expect(run('chart.get_state', 'session-b')).resolves.toMatchObject({ chart: second });
+      await expect(run('chart.get_state', 'session-a')).resolves.toMatchObject({ chart: first });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

@@ -3,10 +3,16 @@
  *
  * 键全部走 localStorage；隐私模式/配额满时读写静默失败，界面退回默认值。
  *
+ * 键**按当前 agent session 分片**：详情浮层挂在投资 tab 上，「上次开在哪个
+ * tab / 哪只标的」属于这一屏会话，切会话后不该把上一个会话的详情页带过来。
+ * 没有会话 id 时退回无后缀的键（旧宿主/测试）。
+ *
  * @module dsh-invest/client/instrument/persistence
  */
 
 import { isAssetClass } from '../../shared/market/ids.ts';
+import { getSessionId } from '../session.ts';
+import { sessionScopedKey } from '../session-key.ts';
 import type { InstrumentDetailPersistence, InstrumentDetailTarget } from './types.ts';
 
 /** 最小存储面（测试注入内存实现）。 */
@@ -21,6 +27,8 @@ export interface DetailPersistenceOptions {
   readonly storage?: DetailStorage | null;
   /** 键前缀；缺省 `dsh-invest:detail`。 */
   readonly prefix?: string;
+  /** 当前 agent session id；缺省读模块级持有者（测试注入）。 */
+  readonly sessionId?: () => string | undefined;
 }
 
 const LAST_KEY = 'last';
@@ -46,6 +54,9 @@ function stringField(record: Record<string, unknown>, key: string): string | und
 export function createDetailPersistence(options: DetailPersistenceOptions = {}): InstrumentDetailPersistence {
   const storage = options.storage === undefined ? defaultStorage() : options.storage;
   const prefix = options.prefix ?? 'dsh-invest:detail';
+  const sessionId = options.sessionId ?? getSessionId;
+  /** 每次读写时求会话 id：晚到的 id 也要生效，不能在构造时冻死。 */
+  const keyOf = (base: string): string => sessionScopedKey(base, sessionId());
 
   const read = (key: string): string | undefined => {
     if (storage === null) return undefined;
@@ -68,14 +79,14 @@ export function createDetailPersistence(options: DetailPersistenceOptions = {}):
 
   return {
     readTab(persistKey, templateId) {
-      return read(`${prefix}:tab:${persistKey}:${templateId}`);
+      return read(keyOf(`${prefix}:tab:${persistKey}:${templateId}`));
     },
     writeTab(persistKey, templateId, tabId) {
       if (tabId.trim() === '') return;
-      write(`${prefix}:tab:${persistKey}:${templateId}`, tabId);
+      write(keyOf(`${prefix}:tab:${persistKey}:${templateId}`), tabId);
     },
     readLast() {
-      const raw = read(`${prefix}:${LAST_KEY}`);
+      const raw = read(keyOf(`${prefix}:${LAST_KEY}`));
       if (raw === undefined) return undefined;
       let parsed: unknown;
       try {
@@ -107,7 +118,7 @@ export function createDetailPersistence(options: DetailPersistenceOptions = {}):
       };
     },
     writeLast(target: InstrumentDetailTarget) {
-      write(`${prefix}:${LAST_KEY}`, JSON.stringify(target));
+      write(keyOf(`${prefix}:${LAST_KEY}`), JSON.stringify(target));
     },
   };
 }

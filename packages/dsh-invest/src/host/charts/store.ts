@@ -1,5 +1,9 @@
 /**
- * 图库门面：一个工作区里的多张图与它们共用的索引。
+ * 图库门面：一个工作区里的多张图与按 agent session 分桶的 tablist。
+ *
+ * 图库本身是**工作区级**：`charts/<slug>/chart.json` 在同一工作区的所有会话之间
+ * 共享。`open`/`active` 是**页面状态**，按调用方 agent session 分开（见
+ * `index-store.ts`）：切会话要恢复那个会话自己的 tab 集合，而图库仍是同一批图。
  *
  * 所有公开方法都先 `ensure()`：首次取用时建一张默认图，`ensure()` 记一次结果，
  * 后续调用等同一个 promise。
@@ -23,7 +27,14 @@ import { DEFAULT_CHART_DOCUMENT } from '../../shared/document.ts';
 import { createDocumentStore, type DocumentStore } from '../document/index.ts';
 import type { CommitResult } from '../document/store.ts';
 import { parseDocument } from '../document/shape.ts';
-import { readIndex, writeIndex, type ChartIndex } from './index-store.ts';
+import {
+  indexSessionKey,
+  readIndex,
+  updateIndexFile,
+  type ChartIndex,
+  type ChartIndexFile,
+  type ChartSessionBucket,
+} from './index-store.ts';
 import type { ChartsList, ChartSummary } from '../../shared/charts.ts';
 import { chartsRoot } from './paths.ts';
 
@@ -52,8 +63,9 @@ export class ChartsError extends Error {
 export interface ChartsStore {
   /** 首次取用时建一张默认图；幂等。 */
   ensure(): Promise<void>;
-  list(): Promise<ChartsList>;
-  create(input?: CreateChartInput): Promise<{ slug: string }>;
+  /** `open`/`active` 是**调用方 agent session** 的 tablist；`charts` 仍是整个工作区的图库。 */
+  list(sessionId?: string): Promise<ChartsList>;
+  create(input?: CreateChartInput, sessionId?: string): Promise<{ slug: string }>;
   /** 取一张图的文档存储；slug 非法或目录不存在时 undefined（路由据此 404）。 */
   open(slug: string): Promise<DocumentStore | undefined>;
   rename(slug: string, name: string): Promise<{ name: string } | undefined>;
@@ -66,7 +78,7 @@ export interface ChartsStore {
    * —— 「覆盖前那一刻长什么样」是用户唯一还能找回来的东西。
    */
   replace(slug: string, document: ChartDocument, baseRevision: number): Promise<CommitResult | undefined>;
-  setActive(input: { active: string | null; open?: readonly string[] }): Promise<ChartIndex>;
+  setActive(input: { active: string | null; open?: readonly string[] }, sessionId?: string): Promise<ChartIndex>;
 }
 
 /**
@@ -219,12 +231,21 @@ export function createChartsStore(options: {
     return store;
   };
 
-  /** 当前索引；没有就按「全部打开、第一张 active」派生（**不写盘**）。 */
-  const currentIndex = async (existing: readonly string[]): Promise<ChartIndex> => {
-    const index = await readIndex(indexFile);
-    if (index === undefined) {
-      return { schemaVersion: 1, open: [...existing], active: existing[0] ?? null };
-    }
+  /** 没有记录时的默认 tablist：全部打开、第一张 active（与旧行为一致，**不写盘**）。 */
+  const defaultBucket = (existing: readonly string[]): ChartSessionBucket => ({
+    open: [...existing],
+    active: existing[0] ?? null,
+  });
+
+  /**
+   * 某个 agent session 的索引；没有就按「全部打开、第一张 active」派生（**不写盘**）。
+   *
+   * 已知会话**不**回落到兜底桶：兜底桶里是升级前那份全局/无会话 tablist，读它
+   * 就会把另一个工作区/会话的标签带过来。
+   */
+  const currentIndex = async (existing: readonly string[], sessionId?: string): Promise<ChartIndex> => {
+    const index = await readIndex(indexFile, sessionId);
+    if (index === undefined) return { schemaVersion: 1, ...defaultBucket(existing) };
     const open = index.open.filter((slug) => existing.includes(slug));
     return {
       schemaVersion: 1,
@@ -232,6 +253,33 @@ export function createChartsStore(options: {
       active: index.active !== null && open.includes(index.active) ? index.active : null,
     };
   };
+
+  /** 文件里某个会话的桶；没有/坏掉时按当前图库派生默认值。 */
+  const bucketOf = (
+    file: ChartIndexFile,
+    existing: readonly string[],
+    sessionId?: string,
+  ): ChartSessionBucket => {
+    const key = indexSessionKey(sessionId);
+    // 会话键是外部字符串：`__proto__` 之类不能从原型上读到「桶」。
+    if (!Object.hasOwn(file.sessions, key)) return defaultBucket(existing);
+    const bucket = file.sessions[key]!;
+    const open = bucket.open.filter((slug) => existing.includes(slug));
+    return {
+      open,
+      active: bucket.active !== null && open.includes(bucket.active) ? bucket.active : null,
+    };
+  };
+
+  /** 只替换调用方会话的桶，别的会话的桶原样保留。 */
+  const withBucket = (
+    file: ChartIndexFile,
+    sessionId: string | undefined,
+    bucket: ChartSessionBucket,
+  ): ChartIndexFile => ({
+    schemaVersion: 2,
+    sessions: { ...file.sessions, [indexSessionKey(sessionId)]: bucket },
+  });
 
   /** 真正读一遍盘算出的摘要：读不出来也要给出一行（`broken`），不能让图从界面上消失。 */
   const readListed = async (
@@ -358,7 +406,7 @@ export function createChartsStore(options: {
     return listed;
   };
 
-  const createInternal = async (input?: CreateChartInput): Promise<{ slug: string }> => {
+  const createInternal = async (input?: CreateChartInput, sessionId?: string): Promise<{ slug: string }> => {
     const source = input?.document;
     /*
      * **不**先单独校验传入的文档：朋友发来的那份文件可能自带一个 `origin`（别人的
@@ -396,11 +444,15 @@ export function createChartsStore(options: {
     }
     /* v8 ignore stop */
     forgetSummary(slug);
-    const index = await currentIndex(await slugs());
-    await writeIndex(indexFile, {
-      schemaVersion: 1,
-      open: index.open.includes(slug) ? index.open : [...index.open, slug],
-      active: slug,
+    /*
+     * 新图只进**创建它的那个 agent session** 的 tablist。别的会话下次打开图表页
+     * 会在图库列表里看见它（图库是工作区级的），但不会凭空多出一个 tab。
+     */
+    const existingAfter = await slugs();
+    await updateIndexFile(indexFile, (file) => {
+      const bucket = bucketOf(file, existingAfter, sessionId);
+      const open = bucket.open.includes(slug) ? bucket.open : [...bucket.open, slug];
+      return withBucket(file, sessionId, { open, active: slug });
     });
     return { slug };
   };
@@ -429,10 +481,10 @@ export function createChartsStore(options: {
   return {
     ensure,
 
-    async list() {
+    async list(sessionId) {
       await ensure();
       const existing = await slugs();
-      const index = await currentIndex(existing);
+      const index = await currentIndex(existing, sessionId);
       const listed = await Promise.all(existing.map(async (slug) => summarize(slug)));
       const byListed = new Map(listed.map((one) => [one.summary.slug, one]));
       /*
@@ -461,9 +513,9 @@ export function createChartsStore(options: {
       return { charts: ordered, open, active: index.active };
     },
 
-    async create(input) {
+    async create(input, sessionId) {
       await ensure();
-      return createInternal(input);
+      return createInternal(input, sessionId);
     },
 
     open: openOf,
@@ -497,13 +549,17 @@ export function createChartsStore(options: {
       await mkdir(join(root, '.trash'), { recursive: true });
       await rename(dir, trash);
       forgetSummary(slug);
-      const existing = await slugs();
-      const index = await currentIndex(existing);
-      await writeIndex(indexFile, {
-        schemaVersion: 1,
-        open: index.open.filter((one) => one !== slug),
-        active: index.active === slug ? null : index.active,
-      });
+      /*
+       * 图没了是**整个工作区**的事实：从所有会话的桶里都摘掉，不能只摘调用方的。
+       * 读取时也会按目录过滤，但留着旧 slug 会在同名图重建时让它重新冒出来。
+       */
+      await updateIndexFile(indexFile, (file) => ({
+        schemaVersion: 2,
+        sessions: Object.fromEntries(Object.entries(file.sessions).map(([id, bucket]) => [id, {
+          open: bucket.open.filter((one) => one !== slug),
+          active: bucket.active === slug ? null : bucket.active,
+        }])),
+      }));
       return true;
     },
 
@@ -525,19 +581,26 @@ export function createChartsStore(options: {
       return result;
     },
 
-    async setActive(input) {
+    async setActive(input, sessionId) {
       await ensure();
       const existing = await slugs();
-      const index = await currentIndex(existing);
-      const requested = input.open ?? index.open;
-      const open: string[] = [];
-      for (const slug of requested) {
-        if (!existing.includes(slug) || open.includes(slug)) continue;
-        open.push(slug);
-      }
-      const active = input.active !== null && open.includes(input.active) ? input.active : null;
-      const next: ChartIndex = { schemaVersion: 1, open, active };
-      await writeIndex(indexFile, next);
+      let next: ChartIndex = { schemaVersion: 1, open: [], active: null };
+      /*
+       * 在写队列里基于**最新**文件求值：另一个会话可能刚写了自己的桶，
+       * 基于外面读到的旧内容重写会把它盖掉。
+       */
+      await updateIndexFile(indexFile, (file) => {
+        const bucket = bucketOf(file, existing, sessionId);
+        const requested = input.open ?? bucket.open;
+        const open: string[] = [];
+        for (const slug of requested) {
+          if (!existing.includes(slug) || open.includes(slug)) continue;
+          open.push(slug);
+        }
+        const active = input.active !== null && open.includes(input.active) ? input.active : null;
+        next = { schemaVersion: 1, open, active };
+        return withBucket(file, sessionId, { open, active });
+      });
       return next;
     },
   };

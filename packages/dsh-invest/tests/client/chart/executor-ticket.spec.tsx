@@ -2,9 +2,15 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ChartExecutorTicket } from '../../../src/client/chart/executor-ticket.tsx';
 import type { TradingApi } from '../../../src/client/trading-api.ts';
+import { setRequestWorkspace, setSessionId } from '../../../src/client/session.ts';
 import { flush, mount } from '../helpers/kit.ts';
 
-afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.innerHTML = '';
+  setSessionId(undefined);
+  setRequestWorkspace(undefined);
+});
 
 const view = {
   executorSessionId: 'es_chart', asOfSeq: 1, status: 'running', title: '图表手动单',
@@ -202,4 +208,52 @@ test('lists every matching account in a horizontal strip and switches the sessio
   expect(posts.map((entry) => entry.accounts[0]?.mode)).toEqual(['live', 'paper']);
   expect(mounted.query('[data-dock-account="paper:binance:spot#paper"]')?.getAttribute('aria-checked')).toBe('true');
   mounted.unmount();
+});
+
+test('切换 agent session / 工作区时取自己那条手动会话，不复用别的会话记下的 id', async () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, String(value)); },
+  });
+  const posts: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/executor-sessions') && init?.method === 'POST') {
+      posts.push(String(init.body));
+      return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const api = {
+    async listExecutors() {
+      return [{ id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' }];
+    },
+    async readState() {
+      return {
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance', executorId: 'live:binance:spot', mode: 'live', defaultRiskRuleId: 'human-approval', createdAt: 1, updatedAt: 1 }] },
+        strategies: { revision: 1, items: [] },
+        executorSessions: [],
+      };
+    },
+  } as unknown as TradingApi;
+
+  setSessionId('agent-a');
+  setRequestWorkspace('/ws/a');
+  const first = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} />);
+  for (let i = 0; i < 8; i += 1) await flush(() => {});
+  expect(posts).toHaveLength(1);
+  first.unmount();
+
+  // 工作区 B 的会话 b：A 记下的执行会话 id 在 B 的工作区根下不存在，必须新建一条。
+  setSessionId('agent-b');
+  setRequestWorkspace('/ws/b');
+  const second = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} />);
+  for (let i = 0; i < 8; i += 1) await flush(() => {});
+  expect(posts).toHaveLength(2);
+  second.unmount();
+
+  // 每个会话/工作区各有一条键；互不覆盖。
+  const keys = [...store.keys()];
+  expect(keys.some((key) => key.includes('agent-a') && key.includes('/ws/a'))).toBe(true);
+  expect(keys.some((key) => key.includes('agent-b') && key.includes('/ws/b'))).toBe(true);
 });

@@ -209,9 +209,14 @@ function newDrawingId(revision: number, drawings: readonly Drawing[]): string {
  * @param store - 图库。
  * @returns 列表。
  */
-async function listCharts(store: ChartsStore): Promise<Awaited<ReturnType<ChartsStore['list']>>> {
+async function listCharts(
+  store: ChartsStore,
+  sessionId?: string,
+): Promise<Awaited<ReturnType<ChartsStore['list']>>> {
   try {
-    return await store.list();
+    // `open`/`active` 按调用方 agent session 取，后台会话才不会把别的会话的
+    // 当前图当成自己的默认目标。
+    return await store.list(sessionId);
   } catch (error) {
     throw codedError('not-implemented', `读取图表列表失败:${describeError(error)}`);
   }
@@ -223,8 +228,12 @@ async function listCharts(store: ChartsStore): Promise<Awaited<ReturnType<Charts
  * @param slug - 显式 slug;省略时取当前图。
  * @returns 目标图;一张图都没有时 `bad-args`。
  */
-async function targetOf(store: ChartsStore, slug: string | undefined): Promise<TargetChart> {
-  const list = await listCharts(store);
+async function targetOf(
+  store: ChartsStore,
+  slug: string | undefined,
+  sessionId?: string,
+): Promise<TargetChart> {
+  const list = await listCharts(store, sessionId);
   const target = slug ?? list.active ?? list.charts[0]?.slug;
   if (target === undefined) {
     throw codedError('bad-args', '这个工作区还没有任何一张图;先在界面上新建一张,或给出 chart 参数');
@@ -468,7 +477,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       idempotency: 'pure',
       async run(_args, context) {
         const store = await deps.charts(context ?? {});
-        const list = await listCharts(store);
+        const list = await listCharts(store, context?.sessionId);
         return {
           charts: list.charts.map((chart) => ({
             slug: chart.slug,
@@ -493,7 +502,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       idempotency: 'pure',
       async run(args, context) {
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const loaded = await loadChart(target.store);
         return {
           chart: target.slug,
@@ -527,7 +536,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           throw codedError('bad-args', `标的写法不认识:${symbol}(应为 VENUE[:MARKET]:TICKER)`);
         }
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const revision = await commitChart(target.store, {
           instrument,
           symbol: velaSymbolOf(instrument),
@@ -553,7 +562,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       async run(args, context) {
         const timeframe = requiredText(args, 'timeframe');
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const revision = await commitChart(target.store, { timeframe });
         return { chart: target.slug, revision, timeframe };
       },
@@ -579,7 +588,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       async run(args, context) {
         const limit = optionalInteger(args, 'limit', 1, BARS_MAX) ?? BARS_DEFAULT;
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const loaded = await loadChart(target.store);
         const { bars } = await loadBars(deps, context ?? {}, loaded.doc, limit);
         return {
@@ -619,7 +628,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const label = optionalLabel(args, 'label');
         const color = optionalText(args, 'color');
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const { revision, value: drawing } = await commitDrawings(target.store, (doc) => {
           const drawing: Drawing = {
             id: newDrawingId(doc.revision, doc.drawings),
@@ -660,7 +669,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           throw codedError('bad-args', '至少给出 points / label / color 之一');
         }
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const { revision, value: drawing } = await commitDrawings(target.store, (doc) => {
           const index = doc.drawings.findIndex((one) => one.id === id);
           if (index < 0) {
@@ -699,7 +708,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       async run(args, context) {
         const id = requiredText(args, 'id');
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const { revision } = await commitDrawings(target.store, (doc) => {
           if (!doc.drawings.some((one) => one.id === id)) {
             const available = doc.drawings.map((one) => one.id);
@@ -733,7 +742,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const source = requiredText(args, 'source');
         const last = optionalInteger(args, 'last', 1, 500);
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const loaded = await loadChart(target.store);
         const { bars, venue, ticker } = await loadBars(deps, context ?? {}, loaded.doc);
         if (bars.length === 0) {
@@ -774,7 +783,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const source = requiredText(args, 'source');
         const title = optionalText(args, 'title');
         const store = await deps.charts(context ?? {});
-        const target = await targetOf(store, optionalText(args, 'chart'));
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const loaded = await loadChart(target.store);
         const { bars, venue, ticker } = await loadBars(deps, context ?? {}, loaded.doc);
         if (bars.length === 0) {

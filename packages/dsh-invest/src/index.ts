@@ -798,6 +798,17 @@ function sessionHintOf(req: HttpRequestLike): WorkspaceHints {
 }
 
 /**
+ * 请求头里声明的 agent session id。
+ *
+ * `WorkspaceHints.sessionId` 在解析后仍是 `unknown`（工作区解析器也接受别的形状），
+ * 图库的 `open`/`active` 分桶只认字符串；这里收窄一次，类型与语义只写一处。
+ */
+function agentSessionOf(req: HttpRequestLike): string | undefined {
+  const value = sessionHintOf(req).sessionId;
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
  * 读请求体,带硬上限。
  *
  * 超限时立刻结算并**不再读**:继续读一个我们不会接受的 body,等于把内存交给请求方
@@ -1468,7 +1479,7 @@ async function serveBootstrap(
       return;
     }
     charts = store;
-    list = await charts.list();
+    list = await charts.list(agentSessionOf(req));
   } catch (error) {
     log.warn(`bootstrap 读图表列表失败:${describeError(error)}`);
     sendJson(res, 500, { code: 'not-implemented', message: `图表列表读取失败:${describeError(error)}` });
@@ -1528,10 +1539,16 @@ async function serveBootstrap(
 }
 
 /** GET|HEAD /charts。 */
-async function serveCharts(res: HttpResponseLike, charts: ChartsStore, log: InvestLogger): Promise<void> {
+async function serveCharts(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  charts: ChartsStore,
+  log: InvestLogger,
+): Promise<void> {
   let list: Awaited<ReturnType<ChartsStore['list']>>;
   try {
-    list = await charts.list();
+    // `open`/`active` 是本次请求声明的 agent session 自己的 tablist。
+    list = await charts.list(agentSessionOf(req));
   } catch (error) {
     log.warn(`读取图表列表失败:${describeError(error)}`);
     sendJson(res, 500, {
@@ -1594,7 +1611,7 @@ async function createChart(
     return;
   }
   try {
-    const created = await charts.create(args.args);
+    const created = await charts.create(args.args, agentSessionOf(req));
     sendJson(res, 201, { slug: created.slug });
   } catch (error) {
     if (error instanceof ChartsError) {
@@ -1791,7 +1808,8 @@ async function setActiveChart(
    * 未知 slug 是另一回事：它只被丢掉，不算参数错 —— 索引是可重建的投影，
    * 一个已经删掉的 tab 不该让整个切换失败。
    */
-  const known = open ?? (await charts.list()).open;
+  const sessionId = agentSessionOf(req);
+  const known = open ?? (await charts.list(sessionId)).open;
   if (typeof record.active === 'string' && !known.includes(record.active)) {
     sendJson(res, 400, { code: 'bad-args', message: 'active 必须在 open 里' });
     return;
@@ -1799,7 +1817,7 @@ async function setActiveChart(
   const index = await charts.setActive({
     active: record.active as string | null,
     ...(open === undefined ? {} : { open }),
-  });
+  }, sessionId);
   sendJson(res, 200, index);
 }
 
@@ -2556,7 +2574,7 @@ export function createInvestHandler(
         return;
       }
       if (route === '/charts') {
-        if (method === 'GET' || method === 'HEAD') return serveCharts(res, charts, log);
+        if (method === 'GET' || method === 'HEAD') return serveCharts(req, res, charts, log);
         if (method === 'POST' && bodyPromise !== undefined) return createChart(req, res, charts, bodyPromise, log);
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
         return;
