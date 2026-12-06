@@ -77,6 +77,7 @@ import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import { getSessionId, getShell, type CommitResult, type ReadResult } from '../shell.ts';
+import { requestIdentity } from '../session.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
@@ -923,19 +924,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const indicatorEngines = shell.indicatorEngines;
     const documents = shell.documentsFor(props.slug);
     /*
-     * 这一页读写的那份 chart.json 属于**挂载时**的 agent session。切会话时旧页
-     * 在提交阶段卸载、持有者里已经是新会话 —— 此时再 flush 就会拿上一个会话的
-     * 状态去写新会话的同名文件。会话对不上就只读不写。
+     * 这一页读写的那份 chart.json 属于**挂载时**的请求身份(会话 + 工作区)。
+     * 切会话时旧页在提交阶段卸载、持有者里已经是新身份 —— 此时再 flush 就会拿
+     * 上一个会话的状态去写新会话的同名文件。身份对不上就只读不写。
      */
-    const owner = getSessionId() ?? '';
+    const owner = requestIdentity();
     /**
      * 画线同步器直接读写文档客户端(不经过 {@link commitQueued});这份门面让它的
-     * 写回也带上同一条会话校验,卸载时的 flush 不会落到新会话。
+     * 写回也带上同一条身份校验,卸载时的 flush 不会落到新会话。
      */
     const drawingDocuments = {
       ...documents,
       commit: (patch: Partial<ChartDocument>, baseRevision: number): Promise<CommitResult> => (
-        (getSessionId() ?? '') === owner
+        requestIdentity() === owner
           ? documents.commit(patch, baseRevision)
           : Promise.resolve({ ok: false, code: 'superseded', message: '会话已切换,画线不写入新会话。' })
       ),
@@ -961,10 +962,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       const superseded = (): CommitResult =>
         ({ ok: false, code: 'superseded', message: '会话已切换,这份文档的写回已作废。' });
       const run = async (): Promise<CommitResult> => {
-        // 入队时同一会话,排队期间也可能切会话:发送前再对一次。
-        if ((getSessionId() ?? '') !== owner) return superseded();
+        // 入队时同一身份,排队期间也可能切会话/工作区:发送前再对一次。
+        if (requestIdentity() !== owner) return superseded();
         const current = await readLatest();
-        if ((getSessionId() ?? '') !== owner) return superseded();
+        if (requestIdentity() !== owner) return superseded();
         const result = await documents.commit(patch, current.revision);
         if (result.ok) {
           latestRead = {

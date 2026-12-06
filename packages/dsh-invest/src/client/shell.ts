@@ -76,7 +76,7 @@ import { createProviderConfigApi, type ProviderConfigApi } from './provider-conf
 import { createProviderStatusApi, type ProviderStatusApi } from './provider-status-api.ts';
 import { createScenesApi, type ScenesApi } from './scenes-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
-import { getSessionId, withSessionHeader } from './session.ts';
+import { requestIdentity, withSessionHeader } from './session.ts';
 import { muxChannelLane, onMuxChannelLane } from './mux/lane.ts';
 import { getOpenSession, setSidebarResourceFace } from './navigation.ts';
 import { isDeclined, requestApproval, resetApproval } from './invest/approval.ts';
@@ -1232,24 +1232,23 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   const epoch = options.epoch ?? channel.epoch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS;
   /*
-   * 前端缓存的桶键是 **agent session id**,不是工作区路径。
+   * 前端缓存按**请求身份**分桶:agent session id + 工作区路径。
    *
-   * 请求头里的 session id 就是宿主解析工作区的第一条线索(见 host/workspace.ts):
-   * 同一会话的工作区是固定的,不同会话各有各的图库与文档。按会话分桶,切会话
-   * 时不会读到上一个会话的数据,切回来也不必重读。拿不到会话(全局面板/旧宿主)
-   * 时归到空键,与请求不带会话头的那条降级路径一致。
+   * 会话是宿主解析工作区的第一条线索(见 host/workspace.ts),工作区是同一会话
+   * 内的补充路径 —— 会话目录晚到时,缓存必须换一把键重读,不能把按上次回退
+   * 目录读到的结果继续交给界面。切会话更不会命中别的桶。
    */
-  const cacheBucket = (): string => getSessionId() ?? '';
-  /** session → slug → 客户端。会话之间不共享文档与 ETag。 */
-  const perSlugBySession = new Map<string, Map<string, DocumentsClient>>();
-  /** session → 首帧聚合。同一会话内单飞,跨会话互不命中。 */
-  const bootstrapBySession = new Map<string, Promise<BootstrapData | undefined>>();
+  const cacheBucket = (): string => requestIdentity();
+  /** identity → slug → 客户端。不同会话/工作区不共享文档与 ETag。 */
+  const perSlugByIdentity = new Map<string, Map<string, DocumentsClient>>();
+  /** identity → 首帧聚合。同一身份内单飞,跨身份互不命中。 */
+  const bootstrapByIdentity = new Map<string, Promise<BootstrapData | undefined>>();
   const documentsFor = (slug: string): DocumentsClient => {
-    const session = cacheBucket();
-    let perSlug = perSlugBySession.get(session);
+    const identity = cacheBucket();
+    let perSlug = perSlugByIdentity.get(identity);
     if (perSlug === undefined) {
       perSlug = new Map();
-      perSlugBySession.set(session, perSlug);
+      perSlugByIdentity.set(identity, perSlug);
     }
     let client = perSlug.get(slug);
     if (client === undefined) {
@@ -1265,12 +1264,12 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     return client;
   };
   /*
-   * 首帧聚合读：同一会话内单飞一次，文档顺带预热进该会话的 `documentsFor` 缓存。
+   * 首帧聚合读：同一身份内单飞一次，文档顺带预热进该身份的 `documentsFor` 缓存。
    * 失败/旧宿主返回 404 时返回 undefined，调用方各自回退。
    */
   const bootstrap = (slug?: string): Promise<BootstrapData | undefined> => {
-    const session = cacheBucket();
-    const flying = bootstrapBySession.get(session);
+    const identity = cacheBucket();
+    const flying = bootstrapByIdentity.get(identity);
     if (flying !== undefined) return flying;
     const url = slug === undefined || slug.trim() === ''
       ? '/dsh-invest/bootstrap'
@@ -1286,10 +1285,10 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         if (!response.ok) return undefined;
         const body: unknown = await response.json();
         /*
-         * 请求途中换了会话:这份响应属于上一个会话,交给调用方只会把它写进
-         * 当前会话的界面与缓存。让调用方回退到自己的读。
+         * 请求途中换了会话/工作区:这份响应属于上一个身份,交给调用方只会把
+         * 它写进当前身份的界面与缓存。让调用方回退到自己的读。
          */
-        if (cacheBucket() !== session) return undefined;
+        if (cacheBucket() !== identity) return undefined;
         const record = asRecord(body);
         const charts = asRecord(record?.['charts']);
         if (record === null || charts === null || !Array.isArray(charts['charts'])) return undefined;
@@ -1307,7 +1306,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         return undefined;
       }
     })();
-    bootstrapBySession.set(session, flight);
+    bootstrapByIdentity.set(identity, flight);
     return flight;
   };
 

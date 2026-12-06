@@ -308,7 +308,7 @@ describe('ChartTabsPage', () => {
     });
 
     const first = mount(createElement(ChartTabsPage, {
-      t, sessionId: 'session-a',
+      t, sessionId: 'session-a', workspace: '/ws/a',
     }));
     await settle();
     expect(tabSlugs(first)).toEqual(['a1']);
@@ -318,7 +318,7 @@ describe('ChartTabsPage', () => {
     setSessionId('session-b');
     setRequestWorkspace('/ws/b');
     const second = mount(createElement(ChartTabsPage, {
-      t, sessionId: 'session-b',
+      t, sessionId: 'session-b', workspace: '/ws/b',
     }));
     await settle();
     expect(tabSlugs(second)).toEqual(['b1']);
@@ -337,7 +337,7 @@ describe('ChartTabsPage', () => {
       fetchImpl: server.fetchImpl,
     });
     const view = mount(createElement(ChartTabsPage, {
-      t, sessionId: 'session-a',
+      t, sessionId: 'session-a', workspace: '/ws/a',
     }));
     await settle();
     expect(tabSlugs(view)).toEqual(['a1']);
@@ -346,10 +346,55 @@ describe('ChartTabsPage', () => {
     setSessionId('session-b');
     setRequestWorkspace('/ws/b');
     view.rerender(createElement(ChartTabsPage, {
-      t, sessionId: 'session-b',
+      t, sessionId: 'session-b', workspace: '/ws/b',
     }));
     await settle();
     expect(tabSlugs(view)).toEqual(['b1']);
+    view.unmount();
+  });
+
+  test('工作区晚到:同一会话换一把键重读,不把回退目录的列表留在屏上', async () => {
+    setSessionId('session-a');
+    const fetchImpl: FetchLike = async (input, init) => {
+      // 没有工作区头时 Host 只能回退 cwd/home;带上之后才是项目的图库。
+      const workspace = init?.headers?.['x-dsh-invest-workspace'];
+      const owner = workspace === undefined ? 'home' : 'project';
+      const slug = `${owner}1`;
+      const charts = { charts: [summary(slug, owner)], open: [slug], active: slug };
+      if (input.startsWith('/dsh-invest/bootstrap')) {
+        return response(200, {
+          charts,
+          chartSlug: slug,
+          document: { ...DEFAULT_CHART_DOCUMENT, name: slug },
+          revision: 1,
+          source: 'file',
+        });
+      }
+      if (input === '/dsh-invest/charts') return response(200, charts);
+      if (input === '/dsh-invest/settings') {
+        return response(200, { settings: { proxy: { enabled: false, url: '' }, builtins: [], custom: [] } });
+      }
+      if (input.includes('/sources')) return response(200, { sources: [] });
+      if (input.startsWith('/dsh-invest/charts/')) {
+        return response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'file' });
+      }
+      return response(404, { code: 'not-found', message: input });
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl,
+    });
+    const view = mount(createElement(ChartTabsPage, { t, sessionId: 'session-a' }));
+    await settle();
+    expect(tabSlugs(view)).toEqual(['home1']);
+
+    // 宿主补上工作区:同一会话也要换身份重读。
+    setRequestWorkspace('/ws/a');
+    view.rerender(createElement(ChartTabsPage, {
+      t, sessionId: 'session-a', workspace: '/ws/a',
+    }));
+    await settle();
+    expect(tabSlugs(view)).toEqual(['project1']);
     view.unmount();
   });
 

@@ -27,7 +27,7 @@ import {
   setSessionId,
   type Shell,
 } from '../../src/client/shell.ts';
-import { getRequestWorkspace } from '../../src/client/session.ts';
+import { getRequestWorkspace, setRequestWorkspace } from '../../src/client/session.ts';
 import { apply } from '../../src/client/index.ts';
 import type { FetchResponseLike, FetchLike } from '../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
@@ -189,6 +189,7 @@ afterEach(() => {
   getShell()?.dispose();
   // 会话 id 是模块级持有者:不重置会让下一条用例带着上一条的会话发请求。
   setSessionId(undefined);
+  setRequestWorkspace(undefined);
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -1646,30 +1647,41 @@ describe('documents 客户端', () => {
     expect(tracker.calls).toHaveLength(1);
   });
 
-  test('bootstrap 按 agent session 分桶:同一会话单飞,换会话重新请求', async () => {
+  test('bootstrap 按请求身份分桶:同一身份单飞,换会话或工作区都重新请求', async () => {
     const tracker = trackedFetch(async (_input, init) => response(200, {
       charts: { charts: [], open: [], active: null },
       _session: init?.headers?.['x-dsh-invest-session'],
     }));
     setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
     const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
     await shell.bootstrap();
-    // 同一个会话仍单飞:第二次不再请求。
+    // 同一个会话 + 工作区仍单飞:第二次不再请求。
     await shell.bootstrap();
     expect(tracker.calls).toHaveLength(1);
 
-    setSessionId('session-b');
+    // 同一会话、工作区晚到:换一把键重读,不拿回退目录的那份结果。
+    setRequestWorkspace('/ws/a2');
     await shell.bootstrap();
     expect(tracker.calls).toHaveLength(2);
-    expect(tracker.calls[1]?.init?.headers).toMatchObject({ 'x-dsh-invest-session': 'session-b' });
+    expect(tracker.calls[1]?.init?.headers).toMatchObject({
+      'x-dsh-invest-session': 'session-a',
+      'x-dsh-invest-workspace': '/ws/a2',
+    });
 
-    // 切回来直接命中 A 的桶,不再请求 —— 分桶不是「换会话就清空」。
-    setSessionId('session-a');
+    setSessionId('session-b');
+    setRequestWorkspace('/ws/b');
     await shell.bootstrap();
-    expect(tracker.calls).toHaveLength(2);
+    expect(tracker.calls).toHaveLength(3);
+
+    // 切回 A 命中 A 自己的桶,不再请求。
+    setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
+    await shell.bootstrap();
+    expect(tracker.calls).toHaveLength(3);
   });
 
-  test('请求途中换了会话:旧响应返回 undefined,不种子进新会话的缓存', async () => {
+  test('请求途中换了身份:旧响应返回 undefined,不种子进新身份的缓存', async () => {
     let release: ((value: FetchResponseLike) => void) | undefined;
     const fetchImpl: FetchLike = (_input, init) => {
       const session = init?.headers?.['x-dsh-invest-session'];
@@ -1699,12 +1711,12 @@ describe('documents 客户端', () => {
       source: 'file',
     }));
     expect(await stale).toBeUndefined();
-    // 旧响应没有预热 a 的文档缓存:新会话下读 a 仍要发请求。
+    // 旧响应没有预热 a 的文档缓存:新身份下读 a 仍要发请求。
     const read = await shell.documentsFor('a').read();
     expect(read.revision).toBe(1);
   });
 
-  test('同一 slug 的文档缓存按会话分桶:不拿上一个会话的 ETag 换 304', async () => {
+  test('同一 slug 的文档缓存按身份分桶:不拿上一个会话的 ETag 换 304', async () => {
     const tracker = trackedFetch(async (_input, init) => {
       if (init?.headers?.['if-none-match'] !== undefined) return response(304, {});
       return response(200, {
@@ -1715,15 +1727,18 @@ describe('documents 客户端', () => {
     });
     const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
     setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
     expect((await shell.documentsFor('main').read()).revision).toBe(3);
 
     setSessionId('session-b');
+    setRequestWorkspace('/ws/b');
     const next = await shell.documentsFor('main').read();
     expect(next.revision).toBe(5);
     expect(tracker.calls[1]?.init?.headers?.['if-none-match']).toBeUndefined();
 
-    // 切回 A:命中 A 自己的缓存,不发无条件的重读。
+    // 切回 A:命中 A 自己的缓存,只发条件请求。
     setSessionId('session-a');
+    setRequestWorkspace('/ws/a');
     expect((await shell.documentsFor('main').read()).revision).toBe(3);
     expect(tracker.calls[2]?.init?.headers?.['if-none-match']).toBe('"chart-3-file"');
   });
