@@ -259,8 +259,9 @@
     ccxt paper 从 <code>markets</code> 取同一组过滤器，从 <code>fetchMarkPrice</code> /
     <code>fetchTicker</code> 取标记价，永续的资金费走 <code>fetchFundingRateHistory</code>。
     cash-paper 的 bar 本来就是线上；instrument 的 tick/name 现在线上优先，湖只补
-    step/minQty/contractSize。手续费档位、杠杆档位、维持保证金档位仍是账户级数据，
-    尚未对齐（需要只读凭据或用户配置的 preset）。
+    step/minQty/contractSize。手续费档位、杠杆档位、维持保证金档位是账户级数据：
+    paper 默认用显式 preset；配了只读 Key（binance `BINANCE_PAPER_API_KEY`、ccxt 的
+    provider key）时读交易所的 commissionRate/leverageBracket 覆盖 preset。
   </p>
 
   <h3>paper 的线上读做了什么</h3>

@@ -1,7 +1,7 @@
 # paper 数据对齐：剩余四项
 
 - 日期：2026-12-06
-- 状态：P0 完成；P1 待产品决策（只读连接 vs preset）
+- 状态：P0 完成；P1 主体完成（preset + 只读连接），UI 标注与 ccxt 独立卡片待补
 - 关联：[`docs/executor/replay.html`](../../executor/replay.html)、[`docs/trading/README.md`](../../trading/README.md)
 
 ## 背景
@@ -69,6 +69,16 @@ paper 的公式一致；在没有 `contractSize` 时拒绝下单，不猜 1。
 不引入 per-session `dataConnectionId`。理由：paper 账户是会话内部的，不需要让每个 paper 账户
 再引用一条交易所连接；venue 级 key 只服务数据读取，不参与下单。后续如果用户想复用已有
 live 连接，再加 `dataConnectionId`，两者并存。
+
+### P1 落地记录
+
+- 核心新增 `PaperAccountData`（`source: 'preset' | 'live'`）与 `paperPresetAccountData`。
+- binance paper 三个执行器接 `accountData`：费率、最大杠杆、维持保证金按标的覆盖 preset；
+  facet 注入 `createBinancePaperAccountData`，provider config 新增 `binance-paper-data` 卡片
+  （`BINANCE_PAPER_API_KEY` / `BINANCE_PAPER_API_SECRET`）。
+- ccxt paper 接 `accountData`：费率/最大杠杆按标的覆盖 preset；`executionOf` 用已有的
+  provider key（`COINBASE_API_KEY` 等）做只读 `fetchTradingFee` / `fetchLeverageTiers`。
+- 没有只读 Key 时全部回落到执行器内置 preset（VIP0 / 125x / 50 bps），行为不变。
 
 ### 方案
 

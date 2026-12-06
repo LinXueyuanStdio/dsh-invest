@@ -357,6 +357,57 @@ export interface PaperMarketData {
   funding(query: PaperFundingQuery): Promise<readonly PaperFundingRecord[] | undefined>;
 }
 
+/** 一个标的的实际费率（基点）。 */
+export interface PaperAccountFees {
+  readonly makerBps: number;
+  readonly takerBps: number;
+}
+
+/** 一个标的的杠杆/维持保证金档位。 */
+export interface PaperLeverageBracket {
+  readonly maxLeverage?: number;
+  /** 维持保证金率（基点，100 = 1%）。 */
+  readonly maintenanceMarginBps?: number;
+}
+
+/**
+ * paper 的**账户级**数据面：费率档位、杠杆档位、维持保证金档位。
+ *
+ * 这些不是公开行情：交易所通常要签名接口。`source: 'preset'` 是显式近似，
+ * `source: 'live'` 表示读的是只读凭据/连接。执行器只读它，绝不下单。
+ */
+export interface PaperAccountData {
+  readonly source: 'preset' | 'live';
+  fees(symbol: string): Promise<PaperAccountFees | undefined>;
+  leverageBracket(symbol: string): Promise<PaperLeverageBracket | undefined>;
+}
+
+/**
+ * 一个显式的 preset 账户数据面。
+ *
+ * 没有只读凭据时的默认：所有标的使用同一组费率/杠杆/维持保证金，界面上必须
+ * 标成「按 preset 估算」，不能假装是用户账户的真实档位。
+ * @param input - 费率与可选的杠杆/保证金档位。
+ * @returns 只读的 `PaperAccountData`。
+ */
+export function paperPresetAccountData(input: {
+  readonly makerBps: number;
+  readonly takerBps: number;
+  readonly maxLeverage?: number;
+  readonly maintenanceMarginBps?: number;
+}): PaperAccountData {
+  const fees: PaperAccountFees = { makerBps: input.makerBps, takerBps: input.takerBps };
+  const bracket: PaperLeverageBracket = {
+    ...(input.maxLeverage === undefined ? {} : { maxLeverage: input.maxLeverage }),
+    ...(input.maintenanceMarginBps === undefined ? {} : { maintenanceMarginBps: input.maintenanceMarginBps }),
+  };
+  return {
+    source: 'preset',
+    async fees() { return fees; },
+    async leverageBracket() { return bracket; },
+  };
+}
+
 /**
  * 一个工作区的执行器作用域。
  *

@@ -130,6 +130,24 @@ describe('CCXT paper 执行器', () => {
     expect(snapshot.positions[0]?.markPrice).toBe(50_000);
   });
 
+  it('账户级只读数据：费率覆盖 preset，杠杆收敛到该标的档位', async () => {
+    const ex = createCcxtPaperExecutor({
+      scope: scope({ 'BTC%2FUSDT': 50_000 }),
+      id: 'paper:ccxt.hyperliquid:linear-pusdc', venue: 'ccxt.hyperliquid', market: 'linear-pusdc',
+      now: () => T0,
+      accountData: {
+        source: 'live',
+        fees: async () => ({ makerBps: 0, takerBps: 30 }),
+        leverageBracket: async () => ({ maxLeverage: 10 }),
+      },
+    });
+    const fill = await ex.place(intent({ qty: 1, leverage: 20 }), account(10_000)) as { feeNotional?: number };
+    // 30 bps：50_000 × 0.003 = 150。
+    expect(fill.feeNotional).toBeCloseTo(150, 8);
+    const snapshot = await ex.snapshotExecutorSession(account(10_000), 'es1');
+    expect(snapshot.positions[0]?.leverage).toBe(10);
+  });
+
   it('反向永续：张数 × contractSize 算名义，手续费/资金费按币结算', async () => {
     const clock = { value: T0 };
     const settlement = T0 + 8 * 3_600_000;

@@ -359,6 +359,23 @@ describe('Binance paper 执行器', () => {
     expect(short.funding).toBeCloseTo(-0.06, 10);
   });
 
+  it('账户级只读数据：费率覆盖 preset，杠杆收敛到该标的档位', async () => {
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: scope({ bars: { BTCUSDT: bar(60_000) } }),
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+      accountData: {
+        source: 'live',
+        fees: async () => ({ makerBps: 1, takerBps: 2 }),
+        leverageBracket: async () => ({ maxLeverage: 20, maintenanceMarginBps: 100 }),
+      },
+    });
+    const fill = await ex.place(intent({ leverage: 25 }), account(10_000)) as { feeNotional?: number };
+    // 2 bps：600 × 0.0002 = 0.12（不是 preset 的 5 bps 0.3）。
+    expect(fill.feeNotional).toBeCloseTo(0.12, 10);
+    const snapshot = await ex.snapshotExecutorSession(account(10_000), 'r1');
+    expect(snapshot.positions[0]?.leverage).toBe(20);
+  });
+
   it('公开数据面优先：filters 约束数量，markPrice 用于快照估值', async () => {
     const ex = createBinanceUsdmPaperExecutor({
       scope: scope({ bars: { BTCUSDT: bar(60_000) } }),

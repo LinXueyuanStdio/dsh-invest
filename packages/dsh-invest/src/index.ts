@@ -408,7 +408,8 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
-export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperMarketData, PaperMarketRef, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
+export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperMarketRef, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
+export { paperPresetAccountData } from './host/trading/executors.ts';
 /*
  * 凭据接缝的值与类型一起导出：provider 需要 `createCredentialSeam` /
  * `createSeamCredentialStore` 才能「自己读写」，只给类型等于逼每个 provider 重写一遍

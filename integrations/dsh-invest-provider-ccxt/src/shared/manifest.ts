@@ -48,6 +48,7 @@ import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf, execu
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { createCcxtPaperExecutor } from '../host/paper.ts';
 import { createCcxtPaperPublic } from '../host/paper-public.ts';
+import { createCcxtPaperAccountData } from '../host/paper-account.ts';
 import { hyperliquidStream } from '../host/channels.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import {
@@ -704,6 +705,22 @@ function executionOf(
           exchange: exchangeIdOfVenue(venueIdOfExchange(info.id)) ?? info.id,
           market,
           ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+        }),
+        ...(credentialStore === undefined ? {} : {
+          accountData: createCcxtPaperAccountData({
+            egress: () => scope.egress(),
+            exchange: exchangeIdOfVenue(venueIdOfExchange(info.id)) ?? info.id,
+            credentials: async () => {
+              const values = await ccxtCredentials(info, credentialStore)
+                .read({ id: 'paper-data', mode: 'live' })
+                .catch(() => undefined);
+              return values?.apiKey !== undefined && values.apiKey !== ''
+                && values?.apiSecret !== undefined && values.apiSecret !== ''
+                ? { apiKey: values.apiKey, apiSecret: values.apiSecret }
+                : undefined;
+            },
+            ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+          }),
         }),
       })
       : createCcxtExecutorFactory(

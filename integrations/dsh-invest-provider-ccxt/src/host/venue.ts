@@ -240,6 +240,10 @@ export interface CcxtExchangeLike {
   fetchFundingRate?(symbol: string): Promise<unknown>;
   /** 资金费历史（公开）；paper 的结算记录从这里来。 */
   fetchFundingRateHistory?(symbol: string, since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
+  /** 账户级费率（签名）；paper 只读。 */
+  fetchTradingFee?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** 杠杆档位（签名或公开，视交易所）；paper 只读。 */
+  fetchLeverageTiers?(symbols?: readonly string[], params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
   /** 标记价（公开；不是每家有）。 */
   fetchMarkPrice?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
   fetchTicker?(symbol: string): Promise<unknown>;
