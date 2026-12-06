@@ -175,7 +175,12 @@ export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdi
   const allowed = limits.symbolAllowlist.length === 0
     || limits.symbolAllowlist.some((entry) => instrumentKeyOf(entry) === key);
   if (!allowed) {
-    return deny('symbol-not-allowed', `${instrumentLabelOf(intent.instrument)} is not in the allowlist`);
+    const allowedTickers = limits.symbolAllowlist.slice(0, 8).map((entry) => entry.ticker).join(', ');
+    const rest = limits.symbolAllowlist.length > 8 ? ` (+${limits.symbolAllowlist.length - 8} more)` : '';
+    return deny(
+      'symbol-not-allowed',
+      `${instrumentLabelOf(intent.instrument)} is not in the allowlist; allowed: ${allowedTickers}${rest}`,
+    );
   }
   if (notional > limits.maxOrderNotional) {
     return deny('max-order-notional', `${notional} > ${limits.maxOrderNotional}`);
