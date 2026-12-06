@@ -166,9 +166,17 @@ const INTENT_ID = { type: 'string', description: 'Intent id（download.create/li
 const VENUE = { type: 'string', description: '交易所/数据源 venue，例如 binance' } as const;
 const MARKET_TYPE = { type: 'string', description: '市场类型，例如 linear-usdt / stock / etf' } as const;
 
+/**
+ * 轻量视图 → 动作回执的窄化。
+ *
+ * **缺字段就不写这个键**：宿主要求动作结果能无损序列化，显式 `undefined` 会让整次
+ * 调用被判成「非法输出」—— 动作其实已经执行了（Intent 建好了），agent 却只收到一个
+ * 错误，接着很可能重试一遍。轻量视图本来就不带 `requestId` / 进度 / 结算字段，
+ * 这里不能为它们编一个 `null`（那是在说「有这个字段，值是空」）。
+ */
 function intentSummary(intent: Record<string, unknown>): Record<string, unknown> {
   const select = (key: string): unknown => intent[key];
-  return {
+  const summary: Record<string, unknown> = {
     intentId: select('id'),
     requestId: select('requestId'),
     state: select('state'),
@@ -189,6 +197,7 @@ function intentSummary(intent: Record<string, unknown>): Record<string, unknown>
     degraded: select('degraded'),
     revision: select('revision'),
   };
+  return withoutUndefined(summary);
 }
 
 function intentViews(reply: Reply): Record<string, unknown>[] {
@@ -206,11 +215,25 @@ function oneIntent(reply: Reply): Record<string, unknown> {
   return intent as Record<string, unknown>;
 }
 
+/**
+ * 动作回执只能是无损 JSON：去掉显式 `undefined` 的键。
+ *
+ * 这层窄化是从宿主工具桥的要求倒推出来的 —— 回执里留一个 `undefined`，整次调用会
+ * 被判成非法输出，而动作其实已经执行了。缺字段就省略；不要改写成 `null`，那是在说
+ * 「有这个字段、值是空」，两件事不一样。
+ */
+function withoutUndefined(record: Record<string, unknown>): Record<string, unknown> {
+  for (const key of Object.keys(record)) {
+    if (record[key] === undefined) delete record[key];
+  }
+  return record;
+}
+
 /** 一页序列：只保留 agent 需要的行。 */
 function seriesPage(reply: Reply): Record<string, unknown> {
   const body = ok(reply);
   const rows = Array.isArray(body['series']) ? body['series'] as Record<string, unknown>[] : [];
-  const items = rows.map((row) => ({
+  const items = rows.map((row) => withoutUndefined({
     symbol: row['symbol'], kind: row['kind'], tf: row['tf'],
     firstTs: row['firstTs'], lastTs: row['lastTs'],
     parts: row['parts'], tailRows: row['tailRows'], bytes: row['bytes'],

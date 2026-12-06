@@ -1559,6 +1559,15 @@ describe('download.* 动作', () => {
 
     const paused = await registry.get('download.pause')!.run({ intentId: created.intent.intentId }) as { intent: { state: string } };
     expect(paused.intent.state).toBe('paused');
+
+    /*
+     * 回执要能无损 JSON 往返：宿主的工具桥不接受显式 undefined（会判成非法输出，
+     * 而动作其实已经执行了）。轻量视图缺 progress/requestId 这些字段时只能省略。
+     */
+    for (const receipt of [created, replay, listed, status, settledStatus, paused]) {
+      expect(JSON.parse(JSON.stringify(receipt))).toStrictEqual(receipt);
+    }
+
     const removed = await registry.get('download.delete')!.run({ intentId: created.intent.intentId }) as { deleted: boolean };
     expect(removed.deleted).toBe(true);
     const removedAgain = await registry.get('download.delete')!.run({ intentId: created.intent.intentId }) as { deleted: boolean };
