@@ -245,10 +245,11 @@
   </div>
 
   <p class="code-note">
-    资金费是<strong>已发生的历史事实</strong>，paper 仍从湖读。binance 永续在有持仓、跨过
-    00/08/16 UTC 结算点却拿不到任何记录时，执行器会通过 <code>scope.warn</code>
-    只告警一次，并<strong>保留 funding 游标</strong>等下一次重试；不会静默把游标推过去、让这笔
-    资金费永久丢失。要彻底线上化，后续可接 <code>/fapi/v1/fundingRate</code>。
+    资金费同样按「paper 线上、replay 本地」处理：binance 永续在 paper 模式直接读
+    <code>/fapi/v1/fundingRate</code> 与 <code>/dapi/v1/fundingRate</code>，不再依赖湖。
+    湖里的 funding 序列留给 replay 与尚未线上化的 provider。线上读取失败或跨过
+    00/08/16 UTC 结算点仍拿不到记录时，执行器通过 <code>scope.warn</code> 只告警一次，
+    并<strong>保留 funding 游标</strong>等下一次重试；不会静默把游标推过去、让这笔资金费永久丢失。
   </p>
 
   <h3>paper 的线上读做了什么</h3>

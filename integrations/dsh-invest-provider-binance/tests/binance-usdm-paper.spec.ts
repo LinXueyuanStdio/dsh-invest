@@ -359,6 +359,28 @@ describe('Binance paper 执行器', () => {
     expect(short.funding).toBeCloseTo(-0.06, 10);
   });
 
+  it('配了线上资金费时优先走线上，不再读湖', async () => {
+    const clock = { value: T0 };
+    const settlement = T0 + 8 * HOUR;
+    const requested: Array<[string, number, number]> = [];
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: scope({ bars: { BTCUSDT: bar(60_000) }, funding: () => [{ at: settlement, rate: 0.9, markPrice: 60_000 }] }),
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => clock.value, fundingCheckMs: 0,
+      onlineFunding: async (symbol, from, to) => {
+        requested.push([symbol, from, to]);
+        return [{ at: settlement, rate: 0.0001, markPrice: 60_000 }];
+      },
+    });
+    await ex.place(intent(), account());
+    clock.value = settlement + HOUR;
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    // 0.01 * 60000 * 0.0001 = 0.06；如果读了湖的 0.9 会差两个数量级。
+    expect(snapshot.cash).toBeCloseTo(999.64, 10);
+    expect(snapshot.funding).toBeCloseTo(0.06, 10);
+    expect(requested).toHaveLength(1);
+    expect(requested[0]![0]).toBe('BTCUSDT');
+  });
+
   it('拉不到资金费时不推进游标,下一次仍会补上', async () => {
     const clock = { value: T0 };
     const settlement = T0 + 8 * HOUR;

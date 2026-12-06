@@ -130,6 +130,13 @@ export interface BinanceCoinmPaperOptions {
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
   /** 资金费重查节流；缺省 60s。 */
   readonly fundingCheckMs?: number;
+  /**
+   * 线上资金费历史；缺省回落到宿主注入的 `scope.paper.funding`（湖）。
+   *
+   * 生产装配（`binanceExecutionFacet`）总是传线上读取器；只有直接构造的
+   * 测试替身才走湖，避免测试依赖真实网络。
+   */
+  readonly onlineFunding?: (symbol: string, from: number, to: number) => Promise<readonly PaperFundingRecord[] | undefined>;
   /** 维持保证金率（基点）；缺省 50 = 0.5%。模拟盘近似值，不是交易所档位表。 */
   readonly maintenanceMarginBps?: number;
   /** 强平费（基点）；缺省 125 = 1.25%。模拟盘近似值，不是交易所档位表。 */
@@ -354,7 +361,8 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
    * 资金费按「USD 名义 × 费率 / 标记价」折成币；必须在改仓之前结算。
    */
   async function settleFunding(book: CoinmExecutorSessionBook, at: number): Promise<void> {
-    if (data === undefined) return;
+    const onlineFunding = options.onlineFunding;
+    if (data === undefined && onlineFunding === undefined) return;
     for (const [symbol, position] of Object.entries(book.positions)) {
       if (position.qty === 0) continue;
       const checkedAt = book.checkedAt[symbol] ?? 0;
@@ -371,14 +379,18 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       }
       let records: readonly PaperFundingRecord[] | undefined;
       try {
-        records = await data.funding({ venue: dataVenue, marketType: INVERSE_MARKET, exchange: 'binance', ticker: symbol, from: cursor, to: at });
+        records = onlineFunding !== undefined
+          ? await onlineFunding(symbol, cursor, at)
+          : await data!.funding({ venue: dataVenue, marketType: INVERSE_MARKET, exchange: 'binance', ticker: symbol, from: cursor, to: at });
       } catch {
         warnFundingOnce(symbol, cursor, at, '资金费读取失败');
         book.checkedAt[symbol] = at;
         continue;
       }
       if (records === undefined) {
-        warnFundingOnce(symbol, cursor, at, '资金费数据面不可用');
+        // 线上读取器自己已经告警过一次（带 HTTP/解析细节）；只有走湖的
+        // 回落路径才需要这里补一句，避免同一次失败报两遍。
+        if (onlineFunding === undefined) warnFundingOnce(symbol, cursor, at, '资金费数据面不可用');
         book.checkedAt[symbol] = at;
         continue;
       }

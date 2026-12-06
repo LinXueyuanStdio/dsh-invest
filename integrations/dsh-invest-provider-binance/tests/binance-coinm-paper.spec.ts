@@ -181,6 +181,28 @@ describe('Binance COIN-M paper 执行器', () => {
     expect(snapshot.cash).toBeCloseTo(1 - 0.000_001 - 0.000_000_2, 12);
   });
 
+  it('配了线上资金费时优先走线上，不再读湖', async () => {
+    let at = T0;
+    const requested: Array<[string, number, number]> = [];
+    const ex = createBinanceCoinmPaperExecutor({
+      scope: scope({
+        bars: { 'BTCUSD_PERP': bar(50_000) },
+        funding: () => [{ at: T0 + 1, rate: 0.9, markPrice: 50_000 }],
+      }),
+      id: 'paper:binance:inverse-btc', venue: 'binance', now: () => at, fundingCheckMs: 0,
+      onlineFunding: async (symbol, from, to) => {
+        requested.push([symbol, from, to]);
+        return [{ at: T0 + 1, rate: 0.0001, markPrice: 50_000 }];
+      },
+    });
+    await ex.place(intent(), account());
+    at = T0 + HOUR;
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.funding).toBeCloseTo(0.000_000_2, 12);
+    expect(requested).toHaveLength(1);
+    expect(requested[0]![0]).toBe('BTCUSD_PERP');
+  });
+
   it('限价单挂着等后一根 bar；maker 费按币计', async () => {
     let at = T0;
     let current: PaperBar = bar(50_000, 49_500, 50_500);
