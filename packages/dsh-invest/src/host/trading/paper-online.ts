@@ -81,6 +81,30 @@ function toPaperBar(bars: readonly FeedBar[]): PaperBar | undefined {
 }
 
 /**
+ * 合并两个来源的标的规格。
+ *
+ * 线上 `symbolInfo` 只给得出 `tickSize` / `name`；湖的 `instrument.json` 还能给
+ * `stepSize` / `minQty` / `minNotional` / `contractSize`。两边都保留、线上覆盖
+ * 同名静态字段：能线上拿到的就以线上为准，拿不到的仍用湖，不因为一个来源缺字段
+ * 就整份丢掉。
+ * @param local - 湖里的规格。
+ * @param online - 线上目录能给的规格。
+ * @returns 合并后的规格；两边都没有时 undefined。
+ */
+export function mergePaperInstrument(
+  local: PaperInstrument | undefined,
+  online: PaperInstrument | undefined,
+): PaperInstrument | undefined {
+  if (local === undefined) return online;
+  if (online === undefined) return local;
+  return {
+    ...local,
+    ...(online.tickSize === undefined ? {} : { tickSize: online.tickSize }),
+    ...(online.name === undefined ? {} : { name: online.name }),
+  };
+}
+
+/**
  * 读 paper 撮合要用的最后一根线上 bar。
  *
  * `limit: 2` 是为了拿到「昨收」；成交判定只需要最后一根。失败由调用方折成

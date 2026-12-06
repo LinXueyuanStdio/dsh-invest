@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  mergePaperInstrument,
   onlinePaperBarOf,
   onlinePaperInstrumentOf,
   onlinePaperTickerOf,
@@ -134,6 +135,15 @@ describe('paper online market', () => {
       await onlinePaperBarOf(feed, entry.ref);
       expect(seen[0]).toMatchObject({ venue: entry.ref.venue, ticker: entry.ticker, market: entry.market, online: true });
     }
+  });
+
+  it('线上只覆盖 tickSize/name，湖的 step/min/contractSize 保留', () => {
+    expect(mergePaperInstrument(
+      { stepSize: 0.001, minQty: 0.001, minNotional: 5, contractSize: 100, tickSize: 0.1 },
+      { tickSize: 0.01, name: 'BTC / USDT' },
+    )).toEqual({ stepSize: 0.001, minQty: 0.001, minNotional: 5, contractSize: 100, tickSize: 0.01, name: 'BTC / USDT' });
+    expect(mergePaperInstrument(undefined, { tickSize: 0.01 })).toEqual({ tickSize: 0.01 });
+    expect(mergePaperInstrument({ stepSize: 1 }, undefined)).toEqual({ stepSize: 1 });
   });
 
   it('instrument 从线上目录补 mintick 与名字；没有目录时 undefined', async () => {

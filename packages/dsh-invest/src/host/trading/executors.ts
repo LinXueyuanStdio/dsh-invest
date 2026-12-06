@@ -336,8 +336,9 @@ export interface PaperFundingQuery extends PaperMarketRef {
  * 就是拿历史价成交。本地价格只属于 replay（冻结窗口的回放），由 replay 自己的
  * 数据面提供。
  *
- * `instrument` 不是撮合价：它是静态的合约规格，仍从本地湖读，读不到就返回
- * undefined，由执行器降级（不取整），不编一个默认值。
+ * `instrument` 不是撮合价：它是静态的合约规格。宿主优先用线上目录能给的
+ * `tickSize` / `name` 覆盖湖，湖再补 `stepSize` / `minQty` / `minNotional` /
+ * `contractSize`；两边都没有时返回 undefined，由执行器降级（不取整）。
  *
  * `funding` 是**已经发生**的资金费结算记录。paper 的 binance 永续在 provider 内
  * 直接读线上 `fundingRate` 端点；宿主注入的这个面是本地历史面，留给 replay 与

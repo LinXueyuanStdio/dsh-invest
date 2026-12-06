@@ -253,11 +253,14 @@
   </p>
 
   <p class="code-note">
-    paper 的<strong>公开市场数据</strong>也和 live 同源：binance paper 现在从
+    paper 的<strong>公开市场数据</strong>和 live 同源：binance paper 从
     <code>exchangeInfo</code> 取 tick/step/minQty/minNotional/contractSize，从
-    <code>premiumIndex</code>（永续）或 <code>ticker/price</code>（现货）取 mark price。
-    湖里的 <code>instrument.json</code> 只在线上读失败时兜底。手续费档位、杠杆档位、
-    维持保证金档位仍是账户级数据，尚未对齐（需要只读凭据或用户配置的 preset）。
+    <code>premiumIndex</code>（永续）或 <code>ticker/price</code>（现货）取 mark price；
+    ccxt paper 从 <code>markets</code> 取同一组过滤器，从 <code>fetchMarkPrice</code> /
+    <code>fetchTicker</code> 取标记价，永续的资金费走 <code>fetchFundingRateHistory</code>。
+    cash-paper 的 bar 本来就是线上；instrument 的 tick/name 现在线上优先，湖只补
+    step/minQty/contractSize。手续费档位、杠杆档位、维持保证金档位仍是账户级数据，
+    尚未对齐（需要只读凭据或用户配置的 preset）。
   </p>
 
   <h3>paper 的线上读做了什么</h3>

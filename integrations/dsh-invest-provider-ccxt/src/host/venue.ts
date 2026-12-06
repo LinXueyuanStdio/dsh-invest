@@ -48,12 +48,18 @@ export interface CcxtMarket {
    * ccxt 的精度表。`price` 的含义由交易所的 `precisionMode` 决定 —— 是「小数位数」
    * 还是「tick 本身」;ccxt 里两种写法都存在(number 或数字字符串)。
    */
-  readonly precision?: { readonly price?: number | string };
+  readonly precision?: {
+    readonly price?: number | string;
+    readonly amount?: number | string;
+  };
   /** ccxt 的数量/名义下限;只读最小值,用来填 `InstrumentFile`。 */
   readonly limits?: {
     readonly amount?: { readonly min?: number };
+    readonly price?: { readonly min?: number };
     readonly cost?: { readonly min?: number };
   };
+  /** 反向/合约市场每张合约的价值（USD 或 base）；ccxt 的 `contractSize`。 */
+  readonly contractSize?: number;
 }
 
 /** 结算币未知时的后缀。 */
@@ -232,6 +238,10 @@ export interface CcxtExchangeLike {
   cancelOrder?(id: string, symbol?: string): Promise<unknown>;
   fetchPositions?(symbols?: readonly string[]): Promise<readonly unknown[]>;
   fetchFundingRate?(symbol: string): Promise<unknown>;
+  /** 资金费历史（公开）；paper 的结算记录从这里来。 */
+  fetchFundingRateHistory?(symbol: string, since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
+  /** 标记价（公开；不是每家有）。 */
+  fetchMarkPrice?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
   fetchTicker?(symbol: string): Promise<unknown>;
   fetchTickers?(symbols?: readonly string[]): Promise<unknown>;
   /** 盘口(公开数据);标的详情面板的 depth 用它。 */
@@ -583,7 +593,7 @@ function precisionNumberOf(value: unknown): number | undefined {
  * @param precisionMode - 交易所级的 `precisionMode`。
  * @returns 最小价格变动;取不到合法值时 `undefined`(调用方不写这个字段)。
  */
-function mintickOf(market: CcxtMarket, precisionMode: number | undefined): number | undefined {
+export function mintickOf(market: CcxtMarket, precisionMode: number | undefined): number | undefined {
   const price = precisionNumberOf(market.precision?.price);
   if (price === undefined) return undefined;
   if (precisionMode === TICK_SIZE) return price > 0 ? price : undefined;
@@ -591,6 +601,26 @@ function mintickOf(market: CcxtMarket, precisionMode: number | undefined): numbe
     // 小数位数只能是非负整数;18 位已到价格精度可表示的边界,再大就没有意义。
     if (!Number.isInteger(price) || price < 0 || price > 18) return undefined;
     return 10 ** -price;
+  }
+  return undefined;
+}
+
+/**
+ * 数量的最小步长（stepSize）。
+ *
+ * 解释方式与 {@link mintickOf} 同一套：`TICK_SIZE` 下 `precision.amount` 就是步长，
+ * `DECIMAL_PLACES` 下是小数位数。认不出时 undefined，由 paper 不做取整。
+ * @param market - ccxt 市场。
+ * @param precisionMode - 交易所级 `precisionMode`。
+ * @returns 数量步长。
+ */
+export function amountStepOf(market: CcxtMarket, precisionMode: number | undefined): number | undefined {
+  const amount = precisionNumberOf(market.precision?.amount);
+  if (amount === undefined) return undefined;
+  if (precisionMode === TICK_SIZE) return amount > 0 ? amount : undefined;
+  if (precisionMode === DECIMAL_PLACES) {
+    if (!Number.isInteger(amount) || amount < 0 || amount > 18) return undefined;
+    return 10 ** -amount;
   }
   return undefined;
 }
