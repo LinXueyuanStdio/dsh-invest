@@ -169,6 +169,19 @@ export interface WatchlistInstrumentRef {
   readonly ticker: string;
 }
 
+/**
+ * 自选行交给图表的结构化标的。
+ *
+ * 图表不再从 `venue:ticker` 串反解市场轴与名字:自选把写入时记下的名字、源投影的
+ * 资产类别一起带过去,Vela 的顶栏/provider 直接读这些字段。
+ */
+export interface WatchlistChartTarget extends WatchlistInstrumentRef {
+  /** 加入时从目录记下的显示名。 */
+  readonly name?: string;
+  /** 源投影的资产类别(crypto / equity / etf / …)。 */
+  readonly assetClass?: string;
+}
+
 /** 一条自选记录(某只票在某个分组里的一次 membership)。 */
 export interface WatchlistItem extends WatchlistInstrumentRef {
   /** membership id。 */

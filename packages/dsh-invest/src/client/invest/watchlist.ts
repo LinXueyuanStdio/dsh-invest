@@ -29,6 +29,7 @@ import type { DetailContext, DetailTabContribution, InstrumentDetailSlotRegistry
 import {
   WATCHLIST_FEATURES,
   isWatchlistContributionId,
+  type WatchlistChartTarget,
   type WatchlistGroup,
   type WatchlistItem,
   type WatchlistQuote,
@@ -124,8 +125,8 @@ export interface WatchlistPanelApi {
   readonly sessionId?: string;
   /** 当前会话工作区;缺席时会话头仍能定位工作区,只有连会话都没有才按全局自选。 */
   readonly workspace?: string;
-  /** 点击一行时切换图表标的(完整 Vela 写法,如 `BINANCE:BTCUSDT`)。 */
-  onSelectSymbol(symbol: string): void;
+  /** 点击一行时切换图表标的:结构化身份(名字/资产类别)一路带过去,不拼串。 */
+  onSelectChart(target: WatchlistChartTarget): void;
   /**
    * Vela 面板标题栏的插槽。标题与面板操作按钮之外不要再往这里挂控件 ——
    * 自选自己的分组栏与工具栏画在 body 顶部,header 保持一行。
