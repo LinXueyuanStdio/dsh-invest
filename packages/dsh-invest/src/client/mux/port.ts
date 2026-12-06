@@ -787,13 +787,6 @@ export function muxExecutorPort(): ExecutorPort | undefined {
   return installedExecutor;
 }
 
-/** 一批报价的订阅键（与宿主 kind 的 key 同形）。 */
-export interface QuotesNeed {
-  readonly ids: readonly string[];
-  /** 客户端要的最小推送间隔（秒）；宿主不会比它更快。 */
-  readonly refreshSec?: number;
-}
-
 /** 报价帧的处理面。 */
 type QuotesHandlers = {
   onQuotes(quotes: readonly WatchlistQuote[]): void;
@@ -802,11 +795,10 @@ type QuotesHandlers = {
   onError?(code: string, message: string): void;
 };
 
-/** 报价订阅面：自选与资产共用。 */
+/** 报价订阅面：自选、资产与画布共用。 */
 export interface QuotesPort {
-  subscribe(need: QuotesNeed, handlers: QuotesHandlers): () => void;
-  /** 可见行 × 可见列字段；旧核心没有。 */
-  subscribeRows?(need: QuotesRowsNeed, handlers: QuotesHandlers): () => void;
+  /** 可见行 × 可见列字段。 */
+  subscribeRows(need: QuotesRowsNeed, handlers: QuotesHandlers): () => void;
 }
 
 /** 把一条 quotes 订阅的帧/状态/错误接到调用方。 */
@@ -849,12 +841,6 @@ function subscribeQuotes(
  */
 export function createMuxQuotesPort(client: MuxClient): QuotesPort {
   return {
-    subscribe(need, handlers) {
-      return subscribeQuotes(client, {
-        ids: [...need.ids],
-        ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
-      }, handlers);
-    },
     subscribeRows(need, handlers) {
       return subscribeQuotes(client, {
         rows: need.rows.map((row) => ({ ...row })),

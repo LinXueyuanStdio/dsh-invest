@@ -58,7 +58,6 @@ export const PARSER_ALLOW = [
   { file: 'packages/dsh-invest/src/shared/invest/identity.ts', text: 'const parsed = parseInstrument(text);', reason: '唯一语法实现' },
   { file: 'packages/dsh-invest-canvas/src/client/cards/target.ts', text: 'const ref = parseInstrumentRef(text);', reason: '画布卡片的用户手输配置边界' },
   { file: 'packages/dsh-invest/src/client/chart/prediction.ts', text: "return parseInstrument(symbol)?.venue ?? '';", reason: 'Vela 预测面板' },
-  { file: 'packages/dsh-invest/src/host/mux/kinds/quotes.ts', text: 'const parts = parseInstrumentRef(value.trim());', reason: '旧 ids wire（画布仍用它）' },
 ];
 
 /** 行文本归一化：重排空白/缩进不算新增调用。 */

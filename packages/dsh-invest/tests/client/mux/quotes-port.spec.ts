@@ -48,23 +48,10 @@ const QUOTE = {
 } as unknown as WatchlistQuote;
 
 describe('端口', () => {
-  test('key 带 ids/refreshSec，kind 是 quotes', () => {
-    const client = new FakeClient();
-    createMuxQuotesPort(client).subscribe(
-      { ids: ['cn:1', 'cn:0'], refreshSec: 30 },
-      { onQuotes: () => {} },
-    );
-    expect(client.last().need).toEqual({
-      kind: 'quotes',
-      key: { ids: ['cn:1', 'cn:0'], refreshSec: 30 },
-    });
-  });
-
-
-  test('subscribeRows 发 rows + fields + refreshSec，帧仍是 quotes', () => {
+  test('key 带 rows/fields/refreshSec，kind 是 quotes', () => {
     const client = new FakeClient();
     const seen: Array<readonly WatchlistQuote[]> = [];
-    createMuxQuotesPort(client).subscribeRows!(
+    createMuxQuotesPort(client).subscribeRows(
       { rows: [{ venue: 'a', ticker: '1', market: 'stock' }], fields: ['turnover'], refreshSec: 5 },
       { onQuotes: (quotes) => seen.push(quotes) },
     );
@@ -79,7 +66,7 @@ describe('端口', () => {
   test('{quotes} 帧交给回调；不是数组就丢掉', () => {
     const client = new FakeClient();
     const seen: Array<readonly WatchlistQuote[]> = [];
-    createMuxQuotesPort(client).subscribe({ ids: ['cn:0'] }, { onQuotes: (quotes) => seen.push(quotes) });
+    createMuxQuotesPort(client).subscribeRows({ rows: [{ venue: 'cn', ticker: '0' }] }, { onQuotes: (quotes) => seen.push(quotes) });
     const handlers = client.last().handlers;
     handlers.onFrame({ quotes: [QUOTE] }, {});
     handlers.onFrame({ quotes: 'nope' }, {});
@@ -91,7 +78,7 @@ describe('端口', () => {
     const client = new FakeClient();
     const errors: string[] = [];
     const states: string[] = [];
-    createMuxQuotesPort(client).subscribe({ ids: ['cn:0'] }, {
+    createMuxQuotesPort(client).subscribeRows({ rows: [{ venue: 'cn', ticker: '0' }] }, {
       onQuotes: () => {},
       onError: (code) => errors.push(code),
       onStatus: (status) => states.push(status),
@@ -105,24 +92,24 @@ describe('端口', () => {
 });
 
 describe('ctx.invest.quotes 门面', () => {
-  test('没有端口时 subscribe 返回 undefined（调用方继续自己轮询）', () => {
+  test('没有端口时 subscribeRows 返回 undefined（调用方继续自己轮询）', () => {
     const api = createInvestQuotesApi({ port: () => undefined });
-    expect(api.subscribe(['cn:0'], {}, () => {})).toBeUndefined();
+    expect(api.subscribeRows({ rows: [{ venue: 'cn', ticker: '0' }] }, { onQuotes: () => {} })).toBeUndefined();
   });
 
   test('端口晚到也能用：每次调用时再解析', () => {
     const client = new FakeClient();
     let port = muxQuotesPort();
     const api = createInvestQuotesApi({ port: () => port });
-    expect(api.subscribe(['cn:0'], {}, () => {})).toBeUndefined();
+    expect(api.subscribeRows({ rows: [{ venue: 'cn', ticker: '0' }] }, { onQuotes: () => {} })).toBeUndefined();
 
     port = createMuxQuotesPort(client);
     const quotes: Array<readonly WatchlistQuote[]> = [];
-    const stop = api.subscribe(['cn:0'], { refreshSec: 10 }, (list) => quotes.push(list));
+    const stop = api.subscribeRows({ rows: [{ venue: 'cn', ticker: '0' }], refreshSec: 10 }, { onQuotes: (list) => quotes.push(list) });
     expect(stop).toBeTypeOf('function');
     expect(client.last().need).toEqual({
       kind: 'quotes',
-      key: { ids: ['cn:0'], refreshSec: 10 },
+      key: { rows: [{ venue: 'cn', ticker: '0' }], refreshSec: 10 },
     });
     client.last().handlers.onFrame({ quotes: [QUOTE] }, {});
     expect(quotes).toEqual([[QUOTE]]);

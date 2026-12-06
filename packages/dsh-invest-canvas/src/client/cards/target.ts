@@ -54,12 +54,11 @@ export function openTargetOf(value: unknown): CanvasOpenTarget | undefined {
 }
 
 /**
- * 结构化目标 → 报价面要的 instrument id。
+ * 结构化目标 → 编辑框回显的 `VENUE[:MARKET]:TICKER`。
  *
- * 只用于订阅报价,不写回配置。拼法与 `VENUE[:MARKET]:TICKER` 同一份语法;market
- * 非空时占一段 —— 这样解析回来的 target 与原件一致。
+ * 只用于表单草稿;配置、报价与打开详情都读结构字段,不经过这个串。
  * @param target - 结构化目标。
- * @returns `instrumentId` 串。
+ * @returns 编辑框里的写法。
  */
 export function instrumentRefOf(target: CanvasOpenTarget): string {
   return target.market === undefined || target.market === ''

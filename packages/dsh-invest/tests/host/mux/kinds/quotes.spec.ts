@@ -39,29 +39,12 @@ const QUOTE = (venue: string, ticker: string, price: number): WatchlistQuote => 
   key: instrumentRefKey({ venue, ticker }), venue, ticker, price, fetchedAt: 1,
 } as unknown as WatchlistQuote);
 
-const BASE_FIELDS = ['amount', 'chg', 'pct', 'prev-close', 'price', 'volume'];
 const CONTRACT_FIELDS = ['chg', 'pct', 'prev-close', 'price'];
 
 afterEach(() => { vi.useRealTimers(); });
 
 describe('key 归一', () => {
-  test('旧 ids：在 wire 边界拆成结构行 + 基础六字段，legacy 标记', () => {
-    expect(normalizeQuotesKey({ ids: ['b:1', 'a:1', 'b:1'] })).toEqual({
-      rows: [{ venue: 'a', ticker: '1' }, { venue: 'b', ticker: '1' }],
-      fields: BASE_FIELDS,
-      refreshSec: 5,
-      legacy: true,
-    });
-    expect(normalizeQuotesKey({ ids: ['b:1', 'a:1'] })).toEqual(normalizeQuotesKey({ ids: ['a:1', 'b:1'] }));
-    // 画布旧路径的 ids 也保留了市场段。
-    const rows = normalizeQuotesKey({ ids: ['binance:linear-usdt:BTCUSDT'] });
-    expect(rows.rows[0]).toEqual({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
-    expect(normalizeQuotesKey({ ids: ['a:1'], global: true })).toMatchObject({ rows: [{ venue: 'a', ticker: '1' }] });
-    expect(normalizeQuotesKey({ ids: ['a:1'], delta: true })).toMatchObject({ delta: true });
-    expect(() => normalizeQuotesKey({ ids: ['a:1'], delta: false })).toThrow(/delta/);
-  });
-
-  test('新 rows + fields：并上行契约、去重排序、market 保留', () => {
+  test('rows + fields：并上行契约、去重排序、market 保留', () => {
     expect(normalizeQuotesKey({
       rows: [
         { venue: 'b', ticker: '1' },
@@ -73,26 +56,23 @@ describe('key 归一', () => {
       rows: [{ venue: 'a', ticker: '1', market: 'stock' }, { venue: 'b', ticker: '1' }],
       fields: ['chg', 'pct', 'prev-close', 'price', 'turnover'],
       refreshSec: 5,
-      legacy: false,
     });
   });
 
-  test('rows 与 ids 同时出现时 rows 优先', () => {
-    expect(normalizeQuotesKey({ ids: ['a:1'], rows: [{ venue: 'b', ticker: '1' }] })).toMatchObject({
-      rows: [{ venue: 'b', ticker: '1' }],
-      legacy: false,
-    });
+  test('ids 不再是 wire 形式', () => {
+    expect(() => normalizeQuotesKey({ ids: ['a:1'] })).toThrow(/rows/);
   });
 
   test('refreshSec 夹在 1..300', () => {
-    expect(normalizeQuotesKey({ ids: ['a:1'], refreshSec: 0 }).refreshSec).toBe(1);
-    expect(normalizeQuotesKey({ ids: ['a:1'], refreshSec: 10_000 }).refreshSec).toBe(300);
-    expect(normalizeQuotesKey({ ids: ['a:1'], refreshSec: 7.6 }).refreshSec).toBe(8);
+    const rows = [{ venue: 'a', ticker: '1' }];
+    expect(normalizeQuotesKey({ rows, refreshSec: 0 }).refreshSec).toBe(1);
+    expect(normalizeQuotesKey({ rows, refreshSec: 10_000 }).refreshSec).toBe(300);
+    expect(normalizeQuotesKey({ rows, refreshSec: 7.6 }).refreshSec).toBe(8);
   });
 
   test('空行、坏元素、坏字段、超批量一律 bad-args', () => {
     for (const bad of [
-      undefined, [], { ids: [] }, { ids: [''] }, { ids: ['a', 1] }, { ids: ['a:1'], refreshSec: 'x' },
+      undefined, {}, { ids: ['a:1'] }, { rows: [], refreshSec: 'x' },
       { rows: [] }, { rows: [{ venue: 'a' }] }, { rows: [{ venue: '  ', ticker: '1' }] },
       { rows: [{ venue: 'a', ticker: '1', market: '' }] },
       { rows: [{ venue: 'a', ticker: '1' }], fields: ['Price'] },
@@ -192,7 +172,7 @@ describe('轮询与合并', () => {
     const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => new Promise((resolve) => { release = resolve; }));
     const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });
     const rec = recorder();
-    const plan = await planner(request({ ids: ['a:1'], refreshSec: 1 }, rec.sink));
+    const plan = await planner(request({ rows: [{ venue: 'a', ticker: '1' }], refreshSec: 1 }, rec.sink));
     const handle = await plan.open(rec.sink);
     await vi.advanceTimersByTimeAsync(0);
     expect(readRows).toHaveBeenCalledTimes(1);
@@ -212,7 +192,7 @@ describe('轮询与合并', () => {
     const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: false, code: 'quote-failed', message: '没有来源' }));
     const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });
     const rec = recorder();
-    const plan = await planner(request({ ids: ['a:1'] }, rec.sink));
+    const plan = await planner(request({ rows: [{ venue: 'a', ticker: '1' }] }, rec.sink));
     await plan.open(rec.sink);
     await vi.advanceTimersByTimeAsync(0);
     expect(rec.errors).toEqual(['upstream-error']);
@@ -273,7 +253,9 @@ describe('quotes kind × QuoteService', () => {
       readRows: (rows, fields, options) => service.readRows(rows, { ...options, fields }),
     });
     const rec = recorder();
-    const plan = await planner(request({ ids: ['a:1', 'b:1', 'c:1'] }, rec.sink));
+    const plan = await planner(request({
+      rows: [{ venue: 'a', ticker: '1' }, { venue: 'b', ticker: '1' }, { venue: 'c', ticker: '1' }],
+    }, rec.sink));
     const handle = await plan.open(rec.sink);
     await vi.advanceTimersByTimeAsync(0);
     expect(rec.frames).toHaveLength(1);

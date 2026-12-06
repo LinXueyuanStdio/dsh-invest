@@ -82,10 +82,15 @@ export function fakeDataPort(input: {
     readonly subscribes: number;
     readonly quotes: number;
     readonly vias: Array<string | undefined>;
-    readonly quoteIds: string[][];
+    readonly quoteTargets: Array<readonly { readonly venue: string; readonly ticker: string; readonly market?: string }[]>;
   };
 } {
-  const calls = { subscribes: 0, quotes: 0, vias: [] as Array<string | undefined>, quoteIds: [] as string[][] };
+  const calls = {
+    subscribes: 0,
+    quotes: 0,
+    vias: [] as Array<string | undefined>,
+    quoteTargets: [] as Array<readonly { readonly venue: string; readonly ticker: string; readonly market?: string }[]>,
+  };
   return {
     calls,
     subscribe(_id, _params, onData, onError, _onStatus, via) {
@@ -98,9 +103,9 @@ export function fakeDataPort(input: {
       return () => undefined;
     },
     refresh() { /* 测试里不重读 */ },
-    quotes(ids, handlers) {
+    quotes(targets, handlers) {
       calls.quotes += 1;
-      calls.quoteIds.push([...ids]);
+      calls.quoteTargets.push([...targets]);
       void Promise.resolve().then(() => handlers.onQuotes(input.quotes ?? []));
       return () => undefined;
     },

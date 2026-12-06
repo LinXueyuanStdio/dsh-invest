@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, type ReactElement } from 'react';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type { CanvasCard } from '../../src/shared/canvas.ts';
 import type { CanvasCardProps } from '../../src/client/card-contract.ts';
 import { fallbackTranslate } from '../../src/client/i18n.ts';
@@ -111,8 +112,8 @@ describe('行情卡', () => {
 describe('自选卡', () => {
   it('用报价面画行;没有报价面时说明不可用', async () => {
     const view = mount(createElement(WatchlistCard, props({
-      card: card({ type: 'watchlist', config: { ids: ['a'] } }),
-      data: fakeDataPort({ quotes: [{ instrumentId: 'a', name: 'A', price: 1.23, pct: -1.2, chg: -0.02 }] }),
+      card: card({ type: 'watchlist', config: { ids: ['a:1'] } }),
+      data: fakeDataPort({ quotes: [{ key: instrumentRefKey({ venue: 'a', ticker: '1' }), ticker: '1', name: 'A', price: 1.23, pct: -1.2, chg: -0.02 }] }),
     })));
     await settle();
     expect(view.text()).toContain('A');
@@ -128,7 +129,7 @@ describe('K 线卡', () => {
     const openInstrument = vi.fn(() => true);
     const openPage = vi.fn(() => true);
     const port = fakeDataPort({
-      quotes: [{ instrumentId: 'BINANCE:spot:BTC/USDT', price: 100, pct: 1.5, chg: 1, spark: [1, 2, 1.5, 3] }],
+      quotes: [{ key: instrumentRefKey({ venue: 'BINANCE', ticker: 'BTC/USDT', market: 'spot' }), ticker: 'BTC/USDT', price: 100, pct: 1.5, chg: 1, spark: [1, 2, 1.5, 3] }],
     });
     const view = mount(createElement(KlineCard, props({
       card: card({ type: 'kline', config: { target, timeframe: '1h' } }),
@@ -138,7 +139,7 @@ describe('K 线卡', () => {
     })));
     await settle();
     expect(view.text()).toContain('BINANCE:spot:BTC/USDT');
-    expect(port.calls.quoteIds).toEqual([['BINANCE:spot:BTC/USDT']]);
+    expect(port.calls.quoteTargets).toEqual([[{ venue: 'BINANCE', ticker: 'BTC/USDT', market: 'spot' }]]);
     expect(view.text()).toContain('Open chart');
     const button = view.queryAll('button').find((one) => (one.textContent ?? '').includes('Open chart'));
     expect(button).toBeDefined();
@@ -182,7 +183,7 @@ describe('K 线卡', () => {
     const openInstrument = vi.fn(() => true);
     const openPage = vi.fn(() => true);
     const port = fakeDataPort({
-      quotes: [{ instrumentId: 'BINANCE:spot:BTC/USDT', price: 100, pct: 1.5, chg: 1 }],
+      quotes: [{ key: instrumentRefKey({ venue: 'BINANCE', ticker: 'BTC/USDT', market: 'spot' }), ticker: 'BTC/USDT', price: 100, pct: 1.5, chg: 1 }],
     });
     const view = mount(createElement(KlineCard, props({
       card: card({ type: 'kline', config: { instrumentId: 'BINANCE:spot:BTC/USDT', timeframe: '1h' } }),

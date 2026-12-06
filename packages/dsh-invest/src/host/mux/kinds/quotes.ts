@@ -10,11 +10,10 @@
  * @module dsh-invest/host/mux/kinds/quotes
  */
 
-import { instrumentRefKey, parseInstrumentRef } from '../../../shared/invest/identity.ts';
+import { instrumentRefKey } from '../../../shared/invest/identity.ts';
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../../shared/watchlist.ts';
 import { WATCHLIST_LIMITS } from '../../../shared/watchlist.ts';
 import {
-  BASE_QUOTE_FIELDS,
   ROW_CONTRACT_FIELDS,
   isQuoteFieldId,
   type QuoteRowInput,
@@ -37,12 +36,10 @@ export const QUOTES_KIND_INFO: KindInfo = {
 export interface QuotesKey {
   /** 可见行(wire 形态):venue/ticker 必有。 */
   readonly rows: readonly QuoteRowInput[];
-  /** 请求字段；新形式含行契约四字段，旧形式是基础六字段。 */
+  /** 请求字段；含行契约四字段。 */
   readonly fields: readonly string[];
   /** 客户端要的最小推送间隔（秒）；宿主不会比它更快。 */
   readonly refreshSec: number;
-  /** 来自旧 `ids` 形式：字段固定为基础六字段。 */
-  readonly legacy: boolean;
   /** 只要增量帧；不参与身份。 */
   readonly delta?: true;
 }
@@ -71,7 +68,7 @@ export type QuotesSubscriptionFactory = (input: QuotesSubscriptionInput) => Quot
 
 /** 构造参数。 */
 export interface QuotesPlannerOptions {
-  /** 按浏览器会话解析工作区；报价 egress/cache 需要，不参与 id 语义。 */
+  /** 按浏览器会话解析工作区；报价 egress/cache 需要，不参与身份语义。 */
   readonly workspaceOf?: (sessionId: string | undefined) => Promise<string | undefined>;
   /** 读一批报价；没有 `openSubscription` 时的轮询回退。 */
   readonly readRows?: (
@@ -100,33 +97,7 @@ const REFRESH_SEC_MIN = 1;
 const REFRESH_SEC_MAX = 300;
 const DEFAULT_REFRESH_SEC = 5;
 
-/**
- * 旧 `ids` 形式(画布卡片仍用它)。
- *
- * 这是唯一还接受字符串标的的入口:把 `VENUE[:MARKET]:TICKER` 在 wire 边界拆成
- * 结构字段,后续链路只读结构。自选走 `rows` 形式,不经过这里。
- */
-function normalizeIds(raw: unknown): QuoteRowInput[] {
-  if (!Array.isArray(raw) || raw.length === 0) badArgs('ids 必须是非空数组');
-  const rows = new Map<string, QuoteRowInput>();
-  for (const value of raw) {
-    if (typeof value !== 'string' || value.trim() === '') badArgs('ids 只能包含非空字符串');
-    const parts = parseInstrumentRef(value.trim());
-    if (parts === undefined) badArgs(`ids 里的标的写法不认识:${value.trim()}`);
-    const row: QuoteRowInput = {
-      venue: parts.venue,
-      ticker: parts.ticker,
-      ...(parts.market === undefined ? {} : { market: parts.market }),
-    };
-    rows.set(instrumentRefKey(row), row);
-  }
-  if (rows.size > WATCHLIST_LIMITS.quoteBatch) {
-    badArgs(`一次最多查 ${String(WATCHLIST_LIMITS.quoteBatch)} 只标的`);
-  }
-  return [...rows.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row);
-}
-
-/** 新 `rows` 形式：按结构拼出的对齐键去重。 */
+/** `rows` 形式：按结构拼出的对齐键去重。 */
 function normalizeRows(raw: unknown): QuoteRowInput[] {
   if (!Array.isArray(raw) || raw.length === 0) badArgs('rows 必须是非空数组');
   const byKey = new Map<string, QuoteRowInput>();
@@ -156,9 +127,8 @@ function normalizeRows(raw: unknown): QuoteRowInput[] {
   return [...byKey.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row);
 }
 
-/** 请求字段：新形式并上行契约；旧形式固定基础六字段。 */
-function normalizeFields(raw: unknown, legacy: boolean): string[] {
-  if (legacy) return [...BASE_QUOTE_FIELDS].sort();
+/** 请求字段：并上行契约。 */
+function normalizeFields(raw: unknown): string[] {
   let requested: string[] = [];
   if (raw !== undefined) {
     if (!Array.isArray(raw)) badArgs('fields 必须是数组');
@@ -180,7 +150,7 @@ function normalizeFields(raw: unknown, legacy: boolean): string[] {
 /**
  * 归一 quotes 的 key。
  *
- * `rows` 按 id 去重并排序，`fields` 去重排序：顺序进身份会让同一批标的换序就变成
+ * `rows` 按对齐键去重并排序，`fields` 去重排序：顺序进身份会让同一批标的换序就变成
  * 另一条上游。
  * @param raw - 客户端给的原始值。
  * @returns 规整后的 key；非法时抛 `bad-args`。
@@ -188,9 +158,8 @@ function normalizeFields(raw: unknown, legacy: boolean): string[] {
 export function normalizeQuotesKey(raw: unknown): QuotesKey {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
   const row = raw as Record<string, unknown>;
-  const legacy = row['rows'] === undefined;
-  const rows = legacy ? normalizeIds(row['ids']) : normalizeRows(row['rows']);
-  const fields = normalizeFields(row['fields'], legacy);
+  const rows = normalizeRows(row['rows']);
+  const fields = normalizeFields(row['fields']);
   const rawRefresh = row['refreshSec'];
   if (rawRefresh !== undefined && (typeof rawRefresh !== 'number' || !Number.isFinite(rawRefresh))) {
     badArgs('refreshSec 必须是数字');
@@ -200,7 +169,7 @@ export function normalizeQuotesKey(raw: unknown): QuotesKey {
     : Math.min(REFRESH_SEC_MAX, Math.max(REFRESH_SEC_MIN, Math.round(rawRefresh)));
   const delta = row['delta'];
   if (delta !== undefined && delta !== true) badArgs('delta 只能是 true');
-  return { rows, fields, refreshSec, legacy, ...(delta === true ? { delta: true as const } : {}) };
+  return { rows, fields, refreshSec, ...(delta === true ? { delta: true as const } : {}) };
 }
 
 /**

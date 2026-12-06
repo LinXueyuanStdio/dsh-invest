@@ -10,6 +10,7 @@ import {
 } from '../../../src/client/mux/needs.ts';
 import { useDataJournal, useDataNeed, usePrice, useQuoteBatch } from '../../../src/client/use-data-need.ts';
 import type { WatchlistQuote } from '../../../src/shared/watchlist.ts';
+import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
 import type { MuxStreamStatus } from '../../../src/client/mux/client.ts';
 
 interface Call {
@@ -36,13 +37,30 @@ function fakeTransport(): { transport: NeedTransport; calls: Call[] } {
   };
 }
 
-function quote(id: string, price: number): WatchlistQuote {
-  return { instrumentId: id, price, prevClose: price, pct: 0, chg: 0, providerId: 'test', asOf: 1, fetchedAt: 1 } as unknown as WatchlistQuote;
+interface Target { readonly venue: string; readonly ticker: string }
+
+function target(venue: string, ticker: string): Target {
+  return { venue, ticker };
 }
 
-function Price({ instrument }: { readonly instrument: string }): ReturnType<typeof createElement> {
-  const state = usePrice(instrument);
-  return createElement('span', { 'data-testid': instrument }, state.status === 'ready' ? String(state.value.price) : state.status);
+function quote(venue: string, ticker: string, price: number): WatchlistQuote {
+  return {
+    key: instrumentRefKey({ venue, ticker }),
+    venue,
+    ticker,
+    price,
+    prevClose: price,
+    pct: 0,
+    chg: 0,
+    providerId: 'test',
+    asOf: 1,
+    fetchedAt: 1,
+  } as unknown as WatchlistQuote;
+}
+
+function Price({ target }: { readonly target: Target }): ReturnType<typeof createElement> {
+  const state = usePrice(target);
+  return createElement('span', { 'data-testid': instrumentRefKey(target) }, state.status === 'ready' ? String(state.value.price) : state.status);
 }
 
 function Journal({ sessionId }: { readonly sessionId: string }): ReturnType<typeof createElement> {
@@ -54,10 +72,10 @@ function Journal({ sessionId }: { readonly sessionId: string }): ReturnType<type
   return createElement('span', null, `${state.status}:${events.current.join(',')}`);
 }
 
-function Quotes({ ids }: { readonly ids: readonly string[] }): ReturnType<typeof createElement> {
-  const state = useQuoteBatch(ids);
-  const first = ids[0] === undefined ? undefined : state.byId.get(ids[0]);
-  return createElement('span', { 'data-testid': ids.join(',') }, `${state.status}:${first?.price ?? '-'}`);
+function Quotes({ targets }: { readonly targets: readonly Target[] }): ReturnType<typeof createElement> {
+  const state = useQuoteBatch(targets);
+  const first = targets[0] === undefined ? undefined : state.byId.get(instrumentRefKey(targets[0]));
+  return createElement('span', { 'data-testid': targets.map((one) => instrumentRefKey(one)).join(',') }, `${state.status}:${first?.price ?? '-'}`);
 }
 
 describe('useDataNeed', () => {
@@ -84,15 +102,15 @@ describe('useDataNeed', () => {
     installNeedBus(bus);
     act(() => {
       root.render(createElement('div', null,
-        createElement(Price, { instrument: 'eastmoney:600519' }),
-        createElement(Price, { instrument: 'eastmoney:600519' }),
+        createElement(Price, { target: target('eastmoney', '600519') }),
+        createElement(Price, { target: target('eastmoney', '600519') }),
       ));
     });
     act(() => { vi.advanceTimersByTime(5); });
 
     expect(calls).toHaveLength(1);
     act(() => {
-      calls[0]!.handlers.onFrame({ quotes: [quote('eastmoney:600519', 88.5)] });
+      calls[0]!.handlers.onFrame({ quotes: [quote('eastmoney', '600519', 88.5)] });
     });
     expect(container.textContent).toBe('88.588.5');
     bus.dispose();
@@ -104,16 +122,19 @@ describe('useDataNeed', () => {
     installNeedBus(bus);
     act(() => {
       root.render(createElement('div', null,
-        createElement(Quotes, { ids: ['a:1'] }),
-        createElement(Quotes, { ids: ['a:2'] }),
+        createElement(Quotes, { targets: [target('a', '1')] }),
+        createElement(Quotes, { targets: [target('a', '2')] }),
       ));
     });
     act(() => { vi.advanceTimersByTime(5); });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.need).toMatchObject({ kind: 'quotes', key: { ids: ['a:1', 'a:2'] } });
+    expect(calls[0]!.need).toMatchObject({
+      kind: 'quotes',
+      key: { rows: [{ venue: 'a', ticker: '1' }, { venue: 'a', ticker: '2' }] },
+    });
     act(() => {
-      calls[0]!.handlers.onFrame({ quotes: [quote('a:1', 1), quote('a:2', 2)] });
+      calls[0]!.handlers.onFrame({ quotes: [quote('a', '1', 1), quote('a', '2', 2)] });
     });
     expect(container.textContent).toBe('ready:1ready:2');
     bus.dispose();
@@ -125,13 +146,16 @@ describe('useDataNeed', () => {
     installNeedBus(bus);
     act(() => {
       root.render(createElement('div', null,
-        createElement(Quotes, { ids: ['a:1', 'a:2'] }),
-        createElement(Quotes, { ids: ['a:2', 'a:3'] }),
+        createElement(Quotes, { targets: [target('a', '1'), target('a', '2')] }),
+        createElement(Quotes, { targets: [target('a', '2'), target('a', '3')] }),
       ));
     });
     act(() => { vi.advanceTimersByTime(5); });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.need).toMatchObject({ kind: 'quotes', key: { ids: ['a:1', 'a:2', 'a:3'] } });
+    expect(calls[0]!.need).toMatchObject({
+      kind: 'quotes',
+      key: { rows: [{ venue: 'a', ticker: '1' }, { venue: 'a', ticker: '2' }, { venue: 'a', ticker: '3' }] },
+    });
     bus.dispose();
   });
 
@@ -141,14 +165,14 @@ describe('useDataNeed', () => {
     installNeedBus(bus);
     act(() => {
       root.render(createElement('div', null,
-        createElement(Price, { instrument: 'a:1' }),
-        createElement(Price, { instrument: 'a:1' }),
+        createElement(Price, { target: target('a', '1') }),
+        createElement(Price, { target: target('a', '1') }),
       ));
     });
     act(() => { vi.advanceTimersByTime(5); });
 
     act(() => {
-      root.render(createElement('div', null, createElement(Price, { instrument: 'a:1' })));
+      root.render(createElement('div', null, createElement(Price, { target: target('a', '1') })));
     });
     act(() => { vi.advanceTimersByTime(20); });
     expect(calls[0]!.stopped).toBe(false);
