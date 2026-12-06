@@ -188,6 +188,17 @@ describe('账户面', () => {
     account.dispose();
   });
 
+  it('打开注册页返回 URL 与 opened', async () => {
+    const opened = vi.fn(async () => true);
+    const account = createAiAccount({ config: () => CONFIG, fetcher: routes(), openBrowser: opened });
+    expect(await account.openRegister()).toEqual({
+      url: 'https://ai.dsh-invest.com/sign-up',
+      opened: true,
+    });
+    expect(opened).toHaveBeenCalledWith('https://ai.dsh-invest.com/sign-up');
+    account.dispose();
+  });
+
   it('退出后回到匿名', async () => {
     const account = createAiAccount({ config: () => CONFIG, fetcher: routes(), openBrowser: async () => true });
     await account.login('lin', 'secret');

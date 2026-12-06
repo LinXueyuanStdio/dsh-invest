@@ -703,3 +703,8 @@ function oauthProvidersOf(data: Record<string, unknown>): readonly string[] {
 export function rechargeUrlOf(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${SITE_PATHS.wallet}`;
 }
+
+/** 站点注册页(注册只在网页完成)。 */
+export function registerUrlOf(baseUrl: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}${SITE_PATHS.signUp}`;
+}
