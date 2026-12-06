@@ -300,7 +300,8 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.fetchOrder !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchOrder`);
-      const symbol = unifiedSymbolOf(order.instrumentId);
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      const symbol = order.instrument.ticker;
       const id = order.venueOrderId ?? order.clientOrderId;
       const raw = await exchange.fetchOrder(id, symbol, { clientOrderId: order.clientOrderId });
       const record = recordOf(raw);

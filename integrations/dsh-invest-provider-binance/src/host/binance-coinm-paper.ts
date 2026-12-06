@@ -483,7 +483,8 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     fallbackLeverage?: number,
   ): OrderFill {
     const size = book.contractSize;
-    const symbol = binanceCoinmSymbol(order.instrumentId);
+    if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+    const symbol = binanceCoinmSymbol(order.instrument.ticker);
     const current = book.positions[symbol];
     const held = current?.qty ?? 0;
     const signed = order.side === 'buy' ? order.qty : -order.qty;
@@ -741,7 +742,8 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       if (found === undefined) return { status: 'unknown', filledQty: 0, filledNotional: 0 };
       const { book, order } = found;
       if (order.status !== 'open') return paperOrderStatus(order);
-      const bar = await lastBar(binanceCoinmSymbol(order.instrumentId));
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      const bar = await lastBar(binanceCoinmSymbol(order.instrument.ticker));
       if (bar === undefined) return paperOrderStatus(order);
       const match = matchPaperOrder(order, bar, false);
       if (match.kind === 'reject') {
