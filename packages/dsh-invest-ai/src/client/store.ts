@@ -8,7 +8,12 @@
  */
 
 import { ROUTE_PREFIX } from '../shared/descriptor.ts';
-import type { AiPlan, AiStatus } from '../shared/wire.ts';
+import type {
+  AiPlan,
+  AiStatus,
+  AiTurnstileChallenge,
+  AiTurnstilePoll,
+} from '../shared/wire.ts';
 import {
   createTokenPlanApi,
   type LoginPayload,
@@ -34,6 +39,7 @@ export interface TokenPlanSnapshot {
 /** 登录/注册的结果。 */
 export type LoginResult =
   | { readonly ok: true; readonly twoFactor: { readonly flowToken: string; readonly methods: readonly string[] } }
+  | { readonly ok: true; readonly turnstile: AiTurnstileChallenge }
   | { readonly ok: true; readonly status: AiStatus }
   | { readonly ok: false; readonly code: string; readonly message?: string };
 
@@ -53,6 +59,7 @@ function emptyStatus(): AiStatus {
 function loginResultOf(result: { ok: true; value: LoginPayload } | { ok: false; code: string; message?: string }): LoginResult {
   if (!result.ok) return { ok: false, code: result.code, ...(result.message === undefined ? {} : { message: result.message }) };
   if ('twoFactor' in result.value) return { ok: true, twoFactor: result.value.twoFactor };
+  if ('turnstile' in result.value) return { ok: true, turnstile: result.value.turnstile };
   return { ok: true, status: result.value.status };
 }
 
@@ -154,6 +161,25 @@ export class TokenPlanStore {
   /** 两步验证。 */
   async login2fa(flowToken: string, code: string): Promise<LoginResult> {
     return this.applyLogin(await this.api.login2fa(flowToken, code));
+  }
+
+  /** 轮询挑战页回调后的登录结果。 */
+  async turnstilePoll(state: string): Promise<AiTurnstilePoll | undefined> {
+    const result = await this.api.turnstilePoll(state);
+    return result.ok ? result.value : undefined;
+  }
+
+  /** 挑战页回调已经完成登录:把结果落到快照。 */
+  applyTurnstile(result: Extract<AiTurnstilePoll, { status: 'done' }>['result']): LoginResult {
+    if ('twoFactor' in result) return { ok: true, twoFactor: result.twoFactor };
+    this.resetLazy();
+    this.publish({ status: 'ready', value: result.status, plans: [], plansLoading: false, models: [], modelsLoading: false });
+    return { ok: true, status: result.status };
+  }
+
+  /** 取消挑战页等待。 */
+  async turnstileCancel(state: string): Promise<void> {
+    await this.api.turnstileCancel(state);
   }
 
   /** 退出。 */

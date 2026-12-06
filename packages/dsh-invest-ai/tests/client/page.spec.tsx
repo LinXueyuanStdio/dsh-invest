@@ -85,6 +85,8 @@ function fakeApi(status: AiStatus, options: {
     openRecharge: async () => ({ ok: true, value: { url: 'https://ai.dsh-invest.com/wallet', opened: true } }),
     login: async () => ({ ok: true, value: { status } }),
     login2fa: async () => ({ ok: true, value: { status } }),
+    turnstilePoll: async () => ({ ok: true, value: { status: 'pending' } }),
+    turnstileCancel: async () => ({ ok: true, value: undefined }),
     logout: async () => ({ ok: true, value: anonymous() }),
     oauthStart: async () => ({ ok: true, value: { state: 's', url: 'https://example.com', opened: true } }),
     oauthPoll: async () => ({ ok: true, value: { status: 'pending' } }),
@@ -163,20 +165,39 @@ describe('Token Plan 页面', () => {
     store.dispose();
   });
 
-  it('站点要求人机验证:弹窗不显示密码表单,给网页登录与 OAuth', async () => {
-    const status = { ...anonymous(), turnstile: true, oauth: ['github'] };
-    const store = await storeOf(status);
+  it('Turnstile:提交后显示挑战页,回调结果落到登录态', async () => {
+    const status = loggedIn();
+    const api = fakeApi({ ...anonymous(), turnstile: true });
+    const login = vi.fn(async () => ({
+      ok: true as const,
+      value: { turnstile: { state: 'flow-1', url: 'https://ai.dsh-invest.com/turnstile.html?redirect=callback' } },
+    }));
+    api.login = login;
+    api.turnstilePoll = vi.fn(async () => ({
+      ok: true as const,
+      value: { status: 'done' as const, result: { ok: true as const, status } },
+    }));
+    const store = new TokenPlanStore(api);
+    await store.refresh();
     const view = renderPage(store);
     await flush();
     await flush(() => { (view.query('[data-testid="token-plan-sign-in"]') as HTMLButtonElement).click(); });
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain('human check');
-    expect(dialog?.querySelector('#dsh-invest-ai-username')).toBeNull();
-    expect(dialog?.querySelector('#dsh-invest-ai-password')).toBeNull();
-    const webSignIn = dialog?.querySelector('[data-testid="token-plan-dialog-web-sign-in"]') as HTMLAnchorElement | null;
-    expect(webSignIn?.getAttribute('href')).toBe('https://ai.dsh-invest.com/sign-in');
-    expect(dialog?.textContent).toContain('github');
+    expect(dialog?.querySelector('#dsh-invest-ai-username')).not.toBeNull();
+    await flush(() => {
+      setInput(dialog?.querySelector('#dsh-invest-ai-username') as HTMLInputElement, 'lin');
+      setInput(dialog?.querySelector('#dsh-invest-ai-password') as HTMLInputElement, 'secret');
+    });
+    await flush(() => { (dialog?.querySelector('button[type="submit"]') as HTMLButtonElement).click(); });
+    const pending = dialog?.querySelector('[data-testid="token-plan-turnstile"]');
+    expect(pending).not.toBeNull();
+    const open = dialog?.querySelector('[data-testid="token-plan-turnstile-open"]') as HTMLAnchorElement | null;
+    expect(open?.getAttribute('href')).toBe('https://ai.dsh-invest.com/turnstile.html?redirect=callback');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 900)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(view.text()).toContain('$12.40');
+    expect(login).toHaveBeenCalledWith('lin', 'secret');
     view.unmount();
     store.dispose();
   });

@@ -123,6 +123,18 @@ describe('上游客户端', () => {
     expect(fake.calls.some((one) => one.url.endsWith('/api/user/login'))).toBe(false);
   });
 
+  it('带 Turnstile token 时登录 URL 带 query', async () => {
+    const fake = router({
+      'GET /api/status': () => site({ turnstile_check: true }),
+      'POST /api/user/login?turnstile=t': () => login(),
+    });
+    const session = createSessionStore();
+    const upstream = createUpstream({ baseUrl: () => 'https://ai.dsh-invest.com', session, fetcher: fake.fetch });
+    expect(await upstream.login({ username: 'lin', password: 'secret', turnstile: 't' })).toEqual({ ok: true, kind: 'done' });
+    expect(fake.calls.some((one) => one.url.endsWith('/api/user/login?turnstile=t'))).toBe(true);
+    expect(session.get().accessToken).toBe('jwt-1');
+  });
+
   it('续期轮换 refresh token,并更新 access token', async () => {
     const fake = router({
       'POST /api/user/auth/refresh': () => json({

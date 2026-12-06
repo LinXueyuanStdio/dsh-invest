@@ -646,7 +646,13 @@
   .tp-input:focus { outline: 2px solid color-mix(in srgb, var(--t-brass) 65%, transparent); outline-offset: 1px; border-color: var(--t-brass); }
   .tp-submit { width: 100%; min-height: 36px; margin-top: 2px; }
   .tp-dialog-note { margin: 9px 0 0; color: var(--t-muted); font-size: 11px; line-height: 1.55; }
-  .tp-dialog-register { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--t-line); }
+  .tp-pending-open {
+  width: 100%;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.tp-dialog-register { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--t-line); }
   .tp-dialog-register p { margin: 0; color: var(--t-muted); font-size: 11.5px; line-height: 1.55; }
   .tp-dialog-alt { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--t-line); }
   .tp-dialog-alt > span { display: block; margin-bottom: 8px; color: var(--t-muted); font-size: 11.5px; }
@@ -1004,16 +1010,18 @@
                     <p class="tp-dialog-note">密码只用于这一次登录，不会保存。</p>
                     </div>
                     <div id="tp-turnstile-block" hidden>
-                      <p class="tp-dialog-note">站点启用了人机验证，插件无法完成密码登录。</p>
+                      <p class="tp-dialog-note" role="status">等待浏览器完成人机验证…</p>
+                      <p class="tp-dialog-note">完成验证后会自动登录。</p>
                       <div class="tp-dialog-register">
-                        <p><a class="tp-link" href="https://ai.dsh-invest.com/sign-in" target="_blank" rel="noreferrer">在网页登录 <span aria-hidden="true">↗</span></a></p>
+                        <p><a class="tp-button primary tp-pending-open" href="https://ai.dsh-invest.com/turnstile.html" target="_blank" rel="noreferrer">打开验证页 <span aria-hidden="true">↗</span></a></p>
+                        <p><button class="tp-link" type="button" data-close-dialog>取消</button></p>
                       </div>
                     </div>
                     <p class="tp-dialog-error" role="status" hidden id="tp-error"></p>
-                    <div class="tp-dialog-register">
+                    <div class="tp-dialog-register" id="tp-register-block">
                       <p>还没有账号？<a class="tp-link" href="https://ai.dsh-invest.com/sign-up" target="_blank" rel="noreferrer">在网页注册 <span aria-hidden="true">↗</span></a></p>
                     </div>
-                    <div class="tp-dialog-alt">
+                    <div class="tp-dialog-alt" id="tp-oauth-block">
                       <span>或</span>
                       <button class="tp-button" type="button">在浏览器登录 · github</button>
                     </div>
@@ -1037,7 +1045,7 @@
             <p class="control-label">弹窗</p>
             <div class="seg" role="group" aria-label="弹窗">
               <button type="button" data-dialog="login">登录</button>
-              <button type="button" data-dialog="turnstile">人机验证</button>
+              <button type="button" data-dialog="turnstile">等待验证</button>
               <button type="button" data-dialog="close">关闭</button>
             </div>
           </div>
@@ -1057,7 +1065,7 @@
           </div>
           <p class="demo-note">
             登录是宿主 <code>Modal</code> 替身：380px 卡片、24px 边距、Esc/遮罩关闭。
-            「人机验证」演示站点 <code>turnstile_check</code> 时密码表单的降级。
+            「等待验证」演示提交后等浏览器挑战页的状态；完成后 host 用 token 登录。
           </p>
         </div>
       </div>
@@ -1081,8 +1089,8 @@
             <tr>
               <td>需要人机验证</td>
               <td>不变（弹窗不改变行）</td>
-              <td>一句「站点启用了人机验证」；在网页登录；有 OAuth 时给浏览器登录；网页注册链接</td>
-              <td>在插件里加载 Cloudflare challenge；发注定失败的密码请求</td>
+              <td>密码表单照常；提交后换成「等待浏览器完成人机验证」+「打开验证页」；回调后自动登录，模型进选择器</td>
+              <td>在本地 origin 渲染 Cloudflare challenge；把挑战页的脚本塞进插件</td>
             </tr>
             <tr>
               <td>加载中</td>
@@ -1116,7 +1124,7 @@
       <ol>
         <li>页面 → 点「登录」，弹窗打开；弹窗里没有注册表单。</li>
         <li>弹窗只收用户名/密码；密码可以切换可见性，提交后主按钮进入忙碌态。</li>
-        <li>提交后：成功则弹窗关闭、页面读到登录态；需要两步验证时同一弹窗换成验证码段；失败在弹窗内给可读原因。</li>
+        <li>提交后：成功则弹窗关闭、页面读到登录态；需要两步验证时同一弹窗换成验证码段；站点要 Turnstile 时换成「等待浏览器完成人机验证」+「打开验证页」；失败在弹窗内给可读原因。</li>
         <li>关闭：右上角、Esc、点遮罩。宿主 Modal 负责焦点归还与「只关最上层」。</li>
         <li>浏览器 OAuth（站点启用时）放在弹窗下半段，不新开页面。</li>
         <li>注册只在站点：未登录页与弹窗底部都给「在网页注册」，打开站点 sign-up。</li>
@@ -1128,13 +1136,18 @@
         <code>turnstile_check: true</code>；密码登录接口是
         <code>POST /api/user/login?turnstile=&lt;token&gt;</code>。Turnstile 的 site key
         绑定站点域名，本地 DSH origin 不在允许域名里（本地验证返回 110200），所以插件
-        不加载第三方 challenge，也不发注定失败的密码请求：弹窗改成一句状态 + 在网页登录 +
-        OAuth（站点启用时）。手动刷新会重新读 <code>/api/status</code>，站点开关在线改
-        不需要重启宿主。
+        不在弹窗里渲染 challenge，改为借用站点自己的挑战页：
       </p>
+      <ol>
+        <li>密码提交后，host 在 <code>127.0.0.1</code> 起一个临时回调，弹窗显示「等待浏览器完成人机验证」与「打开验证页」。</li>
+        <li>浏览器打开 <code>https://ai.dsh-invest.com/turnstile.html?redirect=http://127.0.0.1:&lt;port&gt;/turnstile?state=…</code>；Turnstile 在站点域名上正常出票。</li>
+        <li>挑战页带 <code>?turnstile=&lt;token&gt;</code> 回跳本机；host 立刻 <code>POST /api/user/login?turnstile=&lt;token&gt;</code>，存 <code>access_token</code> 与 <code>new_api_refresh</code> cookie。</li>
+        <li>弹窗轮询拿到登录态，页面读到余额与模型；宿主 provider 同步，模型进入选择器。</li>
+      </ol>
       <p>
-        要让插件里也能完成密码登录，站点侧需要把 DSH origin 加进 Turnstile site key
-        的允许域名，或给插件一个可回调的 OAuth redirect。两种都改完前，密码登录留在网页。
+        token 一次性、约 5 分钟；<code>access_token</code> 约 15 分钟，
+        <code>new_api_refresh</code> 30 天，刷新带 <code>Origin: https://ai.dsh-invest.com</code>。
+        注册仍在网页 <code>/register</code> 完成，弹窗只给登录。
       </p>
     </section>
 
@@ -1318,7 +1331,7 @@
       </div>
       <p>
         <code>me.token_plan.login</code> 在 Turnstile 站点直接返回 <code>turnstile</code>；
-        agent 应引导用户用网页登录或浏览器 OAuth。
+        挑战页只在界面里走，agent 应引导用户打开 Token Plan 页面完成登录。
       </p>
       <div class="callout warn">
         <b>支付不在 DSH 里完成。</b>「去充值」只打开 <code>ai.dsh-invest.com/wallet</code>；「用余额续期」调用站点已有的订阅余额接口，失败时保留原余额并返回可读原因。
@@ -1339,8 +1352,10 @@
             <tr><td><code>entry.failed</code></td><td>余额读取失败</td><td>Balance unavailable</td></tr>
             <tr><td><code>login.lead</code></td><td>登录后，可用模型会直接出现在对话框的模型选择器里。</td><td>Sign in and your models appear in the composer’s model picker.</td></tr>
             <tr><td><code>login.dialog.login</code></td><td>登录 Token Plan</td><td>Sign in to Token Plan</td></tr>
-            <tr><td><code>login.turnstile</code></td><td>站点启用了人机验证，插件无法完成密码登录。</td><td>This site requires a human check; password sign-in is unavailable here.</td></tr>
-            <tr><td><code>login.webSignIn</code></td><td>在网页登录</td><td>Sign in on the website</td></tr>
+            <tr><td><code>login.turnstileWaiting</code></td><td>等待浏览器完成人机验证…</td><td>Waiting for the human check…</td></tr>
+            <tr><td><code>login.turnstileHint</code></td><td>完成验证后会自动登录。</td><td>Sign-in continues after the check.</td></tr>
+            <tr><td><code>login.turnstileOpen</code></td><td>打开验证页</td><td>Open verification page</td></tr>
+            <tr><td><code>login.turnstileCancel</code></td><td>取消</td><td>Cancel</td></tr>
             <tr><td><code>login.noAccount</code></td><td>还没有账号？</td><td>No account yet?</td></tr>
             <tr><td><code>login.webRegister</code></td><td>在网页注册</td><td>Register on the website</td></tr>
             <tr><td><code>login.showPassword</code></td><td>显示密码</td><td>Show password</td></tr>
@@ -1370,7 +1385,7 @@
         <li>点击行压入 <code>me:token-plan</code>；返回、Esc、边缘滑动、浏览器返回都能退回「我的」。</li>
         <li>未登录：只显示说明、登录按钮与「在网页注册」；插件里没有注册表单。</li>
         <li>登录在宿主 <code>Modal</code> 里完成；Esc、遮罩、关闭键都能退回，焦点回到触发按钮。</li>
-        <li>站点 <code>turnstile_check</code> 为 true：弹窗隐藏密码表单，给网页登录与 OAuth；host 登录直接返回 <code>turnstile</code>，不发请求。</li>
+        <li>站点 <code>turnstile_check</code> 为 true：密码提交后弹窗给「打开验证页」，回调后自动登录，模型进入页面与宿主选择器。</li>
         <li>未登录页与登录弹窗都有「在网页注册」，href 指向站点 <code>/sign-up</code>；不向插件提交注册信息。</li>
         <li>登录成功：弹窗关闭，余额、本期用量、模型数出现；密码可见性切换不丢输入；模型选择器出现 <code>dsh-invest Token Plan</code> 组，模型名与后端清单一致。</li>
         <li>390px：条目状态单行；详情页无横向溢出；弹窗 342px、输入 16px、主操作在视口内。</li>
@@ -1378,7 +1393,7 @@
         <li>充值：<code>去充值</code> 打开站点钱包页；<code>用余额续期</code> 只调用站点订阅余额接口，不接支付。</li>
         <li>凭据：token 不出现在 workspace 配置、页面文本、日志或错误消息里；退出后凭据被清理。</li>
         <li>数据态：加载、失败、空模型、低额度都有可断言文本与重试入口，不出现永恒的转圈。</li>
-        <li>e2e：<code>e2e/packages/me/02-token-plan.spec.ts</code> 在桌面与 390px 各跑一遍，上游走本地替身。</li>
+        <li>e2e：<code>e2e/packages/me/02-token-plan.spec.ts</code> 在桌面、390px 与 Turnstile 挑战各跑一遍，上游走本地替身。</li>
       </ul>
     </section>
 
@@ -1400,6 +1415,8 @@
   const passwordToggle = document.querySelector('[data-toggle-password]');
   const passwordBlock = document.getElementById('tp-password-block');
   const turnstileBlock = document.getElementById('tp-turnstile-block');
+  const registerBlock = document.getElementById('tp-register-block');
+  const oauthBlock = document.getElementById('tp-oauth-block');
   const stateButtons = Array.from(document.querySelectorAll('[data-set-state]'));
   const widthButtons = Array.from(document.querySelectorAll('[data-set-width]'));
   const themeButtons = Array.from(document.querySelectorAll('[data-set-theme]'));
@@ -1424,6 +1441,8 @@
     error.hidden = true;
     passwordBlock.hidden = turnstile;
     turnstileBlock.hidden = !turnstile;
+    registerBlock.hidden = turnstile;
+    oauthBlock.hidden = turnstile;
     layer.hidden = false;
     if (turnstile) turnstileBlock.querySelector('a').focus();
     else document.getElementById('tp-user').focus();
@@ -1462,6 +1481,9 @@
 
   document.querySelectorAll('[data-open-auth]').forEach((button) => {
     button.addEventListener('click', () => { openDialog(false); });
+  });
+  document.querySelectorAll('[data-close-dialog]').forEach((button) => {
+    button.addEventListener('click', closeDialog);
   });
 
   document.querySelectorAll('[data-dialog]').forEach((button) => {
