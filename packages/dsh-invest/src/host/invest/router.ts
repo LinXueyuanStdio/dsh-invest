@@ -511,15 +511,19 @@ function resolveSeriesOf(
     };
   }
   const ref = structuredRefOf(target);
-  const instrument = instrumentOfTarget(target);
+  /*
+   * 结构化入口只读结构；串入口（旧路由、没有结构化 resolver 的目录）才拼一次。
+   */
+  const instrument = ref === undefined ? instrumentOfTarget(target) : '';
   const identity = ref === undefined ? directory.resolveInstrument?.(instrument) : undefined;
-  const ticker = ref?.ticker ?? identity?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim();
+  const ticker = ref?.ticker ?? identity?.ticker
+    ?? (ref === undefined ? parseInstrument(instrument)?.symbol ?? instrument.trim() : '');
   if (ticker === '') {
     return { ok: false, result: fail('bad-args', 'instrument 不能为空') };
   }
   const resolution = ref !== undefined && directory.resolveHistoryRef !== undefined
     ? directory.resolveHistoryRef(ref, vela)
-    : directory.resolveHistory(instrument, vela);
+    : directory.resolveHistory(ref === undefined ? instrument : instrumentOfTarget(target), vela);
   if (resolution.kind === 'no-venue') {
     /*
      * 交易所 Key 派生的源不在 manifest 目录里，但 HostFeed 认识它们（它们的
@@ -527,7 +531,7 @@ function resolveSeriesOf(
      * 否则 `/data/<exchange-source>/bars` 会在 Router 门面变成 404 —— 以前直连
      * HostFeed 的路径能取到数。
      */
-    const wantedVenue = ref?.venue ?? parseInstrument(instrument)?.venue;
+    const wantedVenue = ref?.venue ?? (ref === undefined ? parseInstrument(instrument)?.venue : undefined);
     const venue = (feed.venues ?? [])
       .filter((one) => wantedVenue === undefined || one.id === wantedVenue)
       .find((one) => {
@@ -536,7 +540,7 @@ function resolveSeriesOf(
         return (one.accepts?.(split.ticker) ?? true) && one.timeframes.includes(vela);
       });
     if (venue === undefined) {
-      return { ok: false, result: fail('not-covered', `没有覆盖 ${instrument === '' ? ticker : instrument} 的 venue`) };
+      return { ok: false, result: fail('not-covered', `没有覆盖 ${ref === undefined ? instrument : `${ref.venue}:${ref.ticker}`} 的 venue`) };
     }
     const split = splitMarketPrefix(venue, ticker);
     return {
