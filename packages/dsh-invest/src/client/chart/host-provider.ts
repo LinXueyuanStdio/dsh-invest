@@ -132,6 +132,8 @@ const PROGRESSIVE_PAGE_BARS = 1_000;
 const PARTIAL_FIRST_BARS = 300;
 /** 推送连不上时的轮询间隔;与 Vela 自己对无 `subscribe` 的 provider 用的节奏一致。 */
 const FALLBACK_POLL_MS = 3_000;
+/** 刚订阅时的连接宽限：WS 还在握手就先别打 REST，避免一次注定被停掉的轮询。 */
+const FALLBACK_POLL_GRACE_MS = 800;
 
 /**
  * 插件 venue 的元数据(由 `/sources` 的 venue 投影填)。
@@ -976,6 +978,7 @@ export function createHostProvider(
         : stream ?? (meta?.capabilities?.stream === true ? hubStreamFor(venueId) : undefined);
       const session = opts?.session === 'regular' || opts?.session === 'extended' ? opts.session : undefined;
       let pollTimer: ReturnType<typeof setInterval> | undefined;
+      let pollGrace: ReturnType<typeof setTimeout> | undefined;
       let stopped = false;
       const poll = async (): Promise<void> => {
         if (stopped) return;
@@ -994,23 +997,45 @@ export function createHostProvider(
       };
       const startPolling = (): void => {
         if (stopped || pollTimer !== undefined) return;
+        if (pollGrace !== undefined) {
+          clearTimeout(pollGrace);
+          pollGrace = undefined;
+        }
         void poll();
         pollTimer = setInterval(() => { void poll(); }, FALLBACK_POLL_MS);
       };
       const stopPolling = (): void => {
+        if (pollGrace !== undefined) {
+          clearTimeout(pollGrace);
+          pollGrace = undefined;
+        }
         if (pollTimer === undefined) return;
         clearInterval(pollTimer);
         pollTimer = undefined;
+      };
+      /**
+       * 连接状态还没确定时先等一个宽限。
+       *
+       * mux 的 WS 建连要几十到几百毫秒；立刻 `startPolling` 会发一条
+       * `limit:2` 的 REST，随后 WS 连上又把它停掉——用户看到的就是「打开图
+       * 先多一个请求」。
+       */
+      const schedulePolling = (): void => {
+        if (stopped || pollTimer !== undefined || pollGrace !== undefined) return;
+        pollGrace = setTimeout(() => {
+          pollGrace = undefined;
+          startPolling();
+        }, FALLBACK_POLL_GRACE_MS);
       };
       // 没有 stream 切面（或周期不在契约表里）：只轮询，不再回退旧的 /market。
       if (live === undefined || resolution === undefined) {
         startPolling();
         return () => { stopped = true; stopPolling(); };
       }
-      // 连接状态会立刻回调一次:初始就是断开的话,轮询从这里开始。
+      // 连接状态会立刻回调一次:初始就是断开的话,宽限后才开始轮询。
       const offStatus = live.onStatus((connected) => {
         if (connected) stopPolling();
-        else startPolling();
+        else schedulePolling();
       });
       /*
        * family 先看 ticker 自带的市场键（迁移后的 `inverse-btc:BTC/USD:BTC`），

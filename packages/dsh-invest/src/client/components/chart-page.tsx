@@ -979,13 +979,16 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         try {
           // 初始读已经发生过；切 tab/重挂时 `documentsFor` 还会用 ETag 校验。
           const current = await readLatest();
-          return current.document.workspace === undefined
+          const value = current.document.workspace === undefined
             ? null
             : JSON.stringify(withDocumentMarket(
               current.document.workspace,
               current.document.instrument,
               current.document.timeframe,
             ));
+          // Vela 读到的就是当前落盘值；它紧接着 set 同一份时不该再写一版。
+          lastWorkspace = value ?? undefined;
+          return value;
         } catch {
           return null;
         }
@@ -1118,7 +1121,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (restoreSettleTimer !== undefined) clearTimeout(restoreSettleTimer);
       restoreSettleTimer = setTimeout(() => {
         restoreSettleTimer = undefined;
-        studiesRef.current = (target.getState().studies ?? []) as readonly Study[];
+        const final = (target.getState().studies ?? []) as readonly Study[];
+        studiesRef.current = final;
+        restoredStudyIds.clear();
+        for (const study of final) restoredStudyIds.add(study.id);
         restoringStudiesRef.current = false;
       }, 200);
     }
@@ -1192,6 +1198,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     let pendingStudies: Study[] | undefined;
     /** 恢复期静默计时器：Vela 的回调会在 apply 之后才排队，不能只等一次 await。 */
     let restoreSettleTimer: ReturnType<typeof setTimeout> | undefined;
+    /** 恢复出来的指标 id：它们不是用户新增，别逐条上报。 */
+    const restoredStudyIds = new Set<string>();
 
     /**
      * 写回指标清单;与画线同一条纪律:失败只告警,不推翻已经画出来的图。
@@ -1485,7 +1493,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             if (previous !== undefined) {
               const seen = new Set(previous.map((study) => study.id));
               for (const study of studies) {
-                if (seen.has(study.id) || study.title === '') continue;
+                if (seen.has(study.id) || study.title === '' || restoredStudyIds.has(study.id)) continue;
                 reportBatched('ui.indicator.add', {
                   indicator: study.title.slice(0, 120),
                   kind: study.nativeType === undefined || study.nativeType === '' ? 'script' : 'native',
