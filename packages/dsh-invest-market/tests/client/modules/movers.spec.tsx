@@ -92,7 +92,6 @@ describe('MoversGrid', () => {
     expect(row).not.toBeNull();
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent:600519',
       template: 'stock',
       name: '贵州茅台',
       price: 1500,

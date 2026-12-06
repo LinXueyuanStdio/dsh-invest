@@ -366,7 +366,6 @@ describe('market:constituents', () => {
       (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
     });
     expect(openInstrument).toHaveBeenCalledWith({
-      instrumentId: 'tencent:sh600519',
       venue: 'tencent',
       ticker: 'sh600519',
       name: '贵州茅台',

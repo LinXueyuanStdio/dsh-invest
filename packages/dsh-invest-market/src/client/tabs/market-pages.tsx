@@ -39,7 +39,7 @@ interface MoversPageConfig {
   readonly titleKey: DictKey;
   readonly kind: string;
   readonly emptyHintKey: DictKey;
-  readonly targetOf: (row: OverseasMoverRow) => { readonly instrumentId: string; readonly venue?: string; readonly ticker: string };
+  readonly targetOf: (row: OverseasMoverRow) => { readonly venue?: string; readonly ticker: string };
 }
 
 /** 报价 + 涨跌榜 + 估值的页面骨架。 */
@@ -108,7 +108,7 @@ export function HkTab(props: MarketTabProps): ReactNode {
         titleKey: 'section.hkMovers',
         kind: 'hk-movers',
         emptyHintKey: 'movers.hkEmpty',
-        targetOf: (row) => ({ instrumentId: `eastmoney.hk.stock:${row.code}`, venue: 'eastmoney.hk.stock', ticker: row.code }),
+        targetOf: (row) => ({ venue: 'eastmoney.hk.stock', ticker: row.code }),
       }}
     />
   );
@@ -132,7 +132,7 @@ export function UsTab(props: MarketTabProps): ReactNode {
         titleKey: 'section.usMovers',
         kind: 'us-movers',
         emptyHintKey: 'movers.usEmpty',
-        targetOf: (row) => ({ instrumentId: `eastmoney.us.stock:${row.code.toUpperCase()}`, venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() }),
+        targetOf: (row) => ({ venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() }),
       }}
     />
   );

@@ -78,7 +78,6 @@ describe('HotspotsGrid', () => {
     expect(rows.length).toBeGreaterThan(0);
     await flush(() => { rows[0]?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.board:BK1295',
       template: 'market:board',
       assetClass: 'index',
     }));

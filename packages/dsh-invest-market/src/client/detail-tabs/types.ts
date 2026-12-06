@@ -21,8 +21,7 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
  * 含报价 hint；详情 tab 手里没有报价，只有身份。结构相同，但少几个字段。
  */
 export interface DetailOpenTarget {
-  readonly instrumentId: string;
-  /** 源侧 ticker；必填，详情不再拆 `instrumentId`。 */
+  /** 源侧 ticker；必填。 */
   readonly ticker: string;
   readonly venue?: string;
   readonly market?: string;

@@ -116,7 +116,6 @@ describe('港股 / 美股页的估值', () => {
     expect(row).not.toBeNull();
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.hk.stock:02800',
       template: 'market:index',
     }));
   });

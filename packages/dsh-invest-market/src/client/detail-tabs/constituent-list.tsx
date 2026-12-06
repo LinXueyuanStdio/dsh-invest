@@ -132,7 +132,6 @@ export function openConstituent(
 ): void {
   if (ctx.variant === 'page' && deps.openInstrument !== undefined) {
     deps.openInstrument({
-      instrumentId: row.instrumentId,
       ticker: row.ticker ?? row.code,
       ...(row.venue === undefined ? {} : { venue: row.venue }),
       name: row.name,
