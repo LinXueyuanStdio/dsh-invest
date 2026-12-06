@@ -106,3 +106,30 @@ it('去重并保留目录给的展示名', () => {
     ticker: 'BTC/USDT',
   }]);
 });
+
+it('出生名单排在最前：目录冷启动时票据仍默认本市场的标的', () => {
+  /*
+   * 目录没索引时 rows 是空的（真实页面会退化成整份 venue 代码表，混着别的市场）。
+   * 账户出生名单是唯一保证属于本执行器市场的名单，默认标的必须从它来 ——
+   * 否则合约票据会默选一只本市场没有盘口的标的。
+   */
+  const list = ticketInstrumentsOf({
+    venue: 'binance',
+    rows: [],
+    marketType: 'linear-usdt',
+    preferred: ['BTC/USDT'],
+  });
+  expect(list.map((entry) => entry.symbol)).toEqual(['BTC/USDT']);
+  expect(list[0]).toMatchObject({ venue: 'binance', market: 'linear-usdt' });
+});
+
+it('出生名单已在目录里时复用它那一行，不重复', () => {
+  const list = ticketInstrumentsOf({
+    venue: 'binance',
+    rows: ROWS,
+    marketType: 'linear-usdt',
+    preferred: ['BTC/USDT:USDT'],
+  });
+  expect(list[0]).toMatchObject({ symbol: 'BTC/USDT:USDT', market: 'linear-usdt' });
+  expect(list.filter((entry) => entry.symbol === 'BTC/USDT:USDT')).toHaveLength(1);
+});

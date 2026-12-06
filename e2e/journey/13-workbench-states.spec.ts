@@ -176,6 +176,9 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     const ticket = await openDockTicket(page);
     await pickTicketSymbol(page, 'BTC/USDT');
     await expect(ticket).toHaveAttribute('data-ticket-kind', 'perp');
+    // 合约票据的盘口必须真的订上：spot 的故事由 J12 覆盖，perp 走的是
+    // `family=perp` + `contract` 这条身份，缺了它宿主只会在能力检查处回 not-covered。
+    await expect(ticket).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
     await expect(ticket.locator('[data-ticket-reduce-only]')).toBeVisible();
     await expect(ticket.locator('[data-ticket-tpsl-toggle]')).toBeVisible();
     // 合约票据默认按 USDT 报数量；这条故事要下 0.001 BTC 的纸面单，先切到币种。

@@ -27,6 +27,7 @@ import type { SceneReadPort } from '../../invest/scenes/port.ts';
 import type { TopicSink } from '../../invest/hub/topics.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
+import { resolveWorkspace } from './workspace.ts';
 
 /** 构造参数。 */
 export interface DatasetPlannerOptions {
@@ -96,12 +97,7 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
     const isScene = key.scene === true;
     const provider = isScene ? undefined : options.providerOf(key.dataset);
 
-    let workspace: string | undefined;
-    try {
-      workspace = await options.workspaceOf?.(request.sessionId);
-    } catch {
-      workspace = undefined;
-    }
+    const workspace = await resolveWorkspace(request, options.workspaceOf);
     const identity = datasetTopicKey(workspace, key.dataset, key.params);
 
     /*

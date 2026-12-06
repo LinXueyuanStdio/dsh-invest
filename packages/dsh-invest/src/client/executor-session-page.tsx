@@ -533,7 +533,14 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
          */
         let rows = await search(executor.marketType);
         if (rows.length === 0 && executor.marketType !== undefined) rows = await search(undefined);
-        if (rows.length === 0) {
+        /*
+         * `/data/:venue/symbols` 是**整份 venue 代码表**：没有市场轴，混着现货与
+         * 各合约市场。只给没有市场身份的执行器（老会话）兜底 —— 合约票据拿到它
+         * 会默选到本市场不存在的标的（实测选中了只有现货的 BTC/ARS），盘口按
+         * `family=perp` 拼出一个上游没有的频道，首帧永远不来，而同一张票的报价
+         * 还活着。宁可在目录冷启动时显示手输框，也不订阅一个假标的。
+         */
+        if (rows.length === 0 && executor.marketType === undefined) {
           rows = await fetch(`/dsh-invest/data/${encodeURIComponent(executor.pluginId)}/symbols`, { headers })
             .then(async (response) => response.ok ? await response.json() as { symbols?: readonly CatalogInstrumentRow[] } : { symbols: [] })
             .catch(() => ({ symbols: [] as readonly CatalogInstrumentRow[] }))
@@ -546,6 +553,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
             rows,
             ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
             ...(settle === undefined ? {} : { settleCurrency: settle }),
+            ...(account?.instruments === undefined ? {} : { preferred: account.instruments }),
             ...(restore === undefined ? {} : { restore }),
           }),
         });
