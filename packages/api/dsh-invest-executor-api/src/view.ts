@@ -630,7 +630,23 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     : 'paper';
 
   const executors = header.accounts.map((entry) => accountOf(entry, input.executorMarketTypeOf));
+  /* 账户级设置（保证金/持仓模式）是出生后的事实：header 只记出生那一刻，之后由 account/config 事件覆盖。 */
+  const accountConfig = new Map<string, { marginMode?: 'cross' | 'isolated'; positionMode?: 'one-way' | 'hedge' }>();
+  for (const event of input.events ?? []) {
+    if (event.type !== 'account/config') continue;
+    const data = event.data as { accountId?: unknown; marginMode?: unknown; positionMode?: unknown };
+    if (typeof data.accountId !== 'string') continue;
+    const previous = accountConfig.get(data.accountId);
+    accountConfig.set(data.accountId, {
+      ...previous,
+      ...(data.marginMode === 'cross' || data.marginMode === 'isolated' ? { marginMode: data.marginMode } : {}),
+      ...(data.positionMode === 'one-way' || data.positionMode === 'hedge' ? { positionMode: data.positionMode } : {}),
+    });
+  }
   const accounts: AccountView[] = header.accounts.map((entry) => {
+    const config = accountConfig.get(entry.accountId);
+    const marginMode = config?.marginMode ?? entry.marginMode;
+    const positionMode = config?.positionMode ?? entry.positionMode;
     const balance = book.balances[entry.accountId];
     return {
       accountId: entry.accountId,
@@ -644,8 +660,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(balance?.availableCash === undefined || balance.availableCash === null ? {} : { availableCash: balance.availableCash }),
       ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
       ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
-      ...(entry.marginMode === undefined ? {} : { marginMode: entry.marginMode }),
-      ...(entry.positionMode === undefined ? {} : { positionMode: entry.positionMode }),
+      ...(marginMode === undefined ? {} : { marginMode }),
+      ...(positionMode === undefined ? {} : { positionMode }),
     };
   });
 

@@ -242,6 +242,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   const now = input.now ?? (() => Date.now());
   const instrumentIdOf = input.instrumentIdOf ?? ((symbol: string) => symbol);
   const mode = input.account.mode;
+  /* 账户级设置改完后，下一笔单/快照必须看到新事实；这里持一份可更新的账户，不原地改存储。 */
+  let tradingAccount: TradingAccount = input.tradingAccount;
   const capabilities = {
     ...(input.trading.orderTypes === undefined ? {} : { orderTypes: input.trading.orderTypes }),
     ...(input.trading.timeInForces === undefined ? {} : { timeInForces: input.trading.timeInForces }),
@@ -265,6 +267,12 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       : []),
     ...(typeof input.trading.openOrders === 'function' && typeof input.trading.orderStatus === 'function'
       ? [{ name: 'order.sync', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const }]
+      : []),
+    ...(typeof input.trading.configureAccount === 'function'
+      ? [
+        { name: 'account.setMarginMode', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const },
+        { name: 'account.setPositionMode', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const },
+      ]
       : []),
   ]);
   const fillCounts = new Map<string, number>();
@@ -351,9 +359,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
      * 在成交后仍显示「没有持仓」。只要执行器给了会话级快照，这里就必须优先。
      */
     const read = typeof input.trading.snapshotExecutorSession === 'function'
-      ? () => input.trading.snapshotExecutorSession!(input.tradingAccount, input.executorSessionId)
+      ? () => input.trading.snapshotExecutorSession!(tradingAccount, input.executorSessionId)
       : typeof input.trading.snapshot === 'function'
-        ? () => input.trading.snapshot!(input.tradingAccount)
+        ? () => input.trading.snapshot!(tradingAccount)
         : undefined;
     if (read === undefined) return;
     let snapshot;
@@ -408,7 +416,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
    */
   async function sync(call: ActionCall): Promise<ExecutorReceipt> {
     try {
-      const rows = await input.trading.openOrders!(input.tradingAccount);
+      const rows = await input.trading.openOrders!(tradingAccount);
       let synced = 0;
       let filled = 0;
       for (const raw of rows) {
@@ -421,7 +429,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         const price = positive(row['price']) ?? 0;
         const baseline = nonNegative(row['filledQty']) ?? nonNegative(row['executedQty']) ?? 0;
         const instrument = payloadText(row['instrumentId']);
-        const status = await input.trading.orderStatus!(input.tradingAccount, {
+        const status = await input.trading.orderStatus!(tradingAccount, {
           resting: true,
           clientOrderId,
           accountId: input.account.accountId,
@@ -526,7 +534,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const base = {
       clientOrderId,
       executorSessionId: input.executorSessionId,
-      accountId: input.tradingAccount.id,
+      accountId: tradingAccount.id,
       instrumentId: instrumentIdOf(instrument),
       ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
       side: side as 'buy' | 'sell',
@@ -555,7 +563,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     await writeOrder(clientOrderId, 'ack', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     try {
-      const result = await input.trading.place(intent, input.tradingAccount);
+      const result = await input.trading.place(intent, tradingAccount);
       if (result === null || result === undefined) {
         await writeOrder(clientOrderId, 'unknown', orderMeta);
         return { requestId: call.actionId, status: 'unknown' };
@@ -636,7 +644,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       return badArgs('clientOrderId is required', call.actionId);
     }
     try {
-      const cancelled = await input.trading.cancel!(input.tradingAccount, clientOrderId);
+      const cancelled = await input.trading.cancel!(tradingAccount, clientOrderId);
       if (cancelled) {
         await writeOrder(clientOrderId, 'canceled');
         await writeState();
@@ -669,7 +677,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           const resting: RestingOrder = {
             resting: true,
             clientOrderId: id,
-            accountId: input.tradingAccount.id,
+            accountId: tradingAccount.id,
             instrumentId: order.instrument ?? '',
             side: order.side ?? 'buy',
             type: 'limit',
@@ -678,7 +686,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             filledQty: order.filledQty ?? 0,
             createdAt: 0,
           };
-          view = await input.trading.orderStatus(input.tradingAccount, resting);
+          view = await input.trading.orderStatus(tradingAccount, resting);
         } catch {
           view = undefined;
         }
@@ -687,7 +695,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         let open: readonly unknown[] | undefined;
         if (typeof input.trading.openOrders === 'function') {
           if (!memo.has('open')) {
-            try { memo.set('open', await input.trading.openOrders(input.tradingAccount)); } catch { memo.set('open', undefined); }
+            try { memo.set('open', await input.trading.openOrders(tradingAccount)); } catch { memo.set('open', undefined); }
           }
           open = memo.get('open');
         }
@@ -758,7 +766,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         const resting: RestingOrder = {
           resting: true,
           clientOrderId: id,
-          accountId: input.tradingAccount.id,
+          accountId: tradingAccount.id,
           instrumentId: order.instrument ?? '',
           side: order.side ?? 'buy',
           type: 'limit',
@@ -767,7 +775,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           filledQty: order.filledQty ?? 0,
           createdAt: 0,
         };
-        view = await orderStatus(input.tradingAccount, resting);
+        view = await orderStatus(tradingAccount, resting);
       } catch {
         continue;
       }
@@ -820,7 +828,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const acknowledged = [...new Set([...writtenEffectIds, ...journaled])];
     let effects;
     try {
-      effects = await input.trading.advance(input.tradingAccount, input.executorSessionId, { acknowledged });
+      effects = await input.trading.advance(tradingAccount, input.executorSessionId, { acknowledged });
     } catch (error) {
       await writeError('paper-advance-failed', true, error instanceof Error ? error.message : String(error));
       return;
@@ -892,7 +900,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (typeof openOrders !== 'function' || typeof input.trading.cancel !== 'function') return;
     let rows: readonly unknown[];
     try {
-      rows = await openOrders(input.tradingAccount);
+      rows = await openOrders(tradingAccount);
     } catch {
       return;
     }
@@ -900,7 +908,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       const clientOrderId = record(row)?.['clientOrderId'];
       if (typeof clientOrderId !== 'string' || clientOrderId === '') continue;
       try {
-        const cancelled = await input.trading.cancel(input.tradingAccount, clientOrderId);
+        const cancelled = await input.trading.cancel(tradingAccount, clientOrderId);
         if (cancelled) await writeOrder(clientOrderId, 'canceled');
       } catch (error) {
         await writeError(
@@ -909,6 +917,38 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         );
       }
     }
+  }
+
+  async function configureAccount(call: ActionCall, field: 'marginMode' | 'positionMode'): Promise<ExecutorReceipt> {
+    const configure = input.trading.configureAccount;
+    if (typeof configure !== 'function') return badArgs(`${call.name} is not supported`, call.actionId);
+    const args = record(call.args);
+    if (args === undefined) return badArgs('args must be an object', call.actionId);
+    const instrument = typeof args['instrument'] === 'string' && args['instrument'] !== '' ? args['instrument'] : undefined;
+    if (field === 'marginMode') {
+      const marginMode = args['marginMode'];
+      if (marginMode !== 'cross' && marginMode !== 'isolated') return badArgs('marginMode must be cross or isolated', call.actionId);
+      try {
+        await configure(tradingAccount, { ...(instrument === undefined ? {} : { instrument }), marginMode });
+      } catch (error) {
+        await writeError('account-configure-failed', true, error instanceof Error ? error.message : String(error));
+        return { requestId: call.actionId, status: 'rejected', data: { code: 'account-configure-failed' } };
+      }
+      tradingAccount = { ...tradingAccount, marginMode };
+      await write({ v: 2, type: 'account/config', data: { executorId: input.executorId, accountId: tradingAccount.id, marginMode } });
+      return { requestId: call.actionId, status: 'accepted', data: { marginMode } };
+    }
+    const positionMode = args['positionMode'];
+    if (positionMode !== 'one-way' && positionMode !== 'hedge') return badArgs('positionMode must be one-way or hedge', call.actionId);
+    try {
+      await configure(tradingAccount, { ...(instrument === undefined ? {} : { instrument }), positionMode });
+    } catch (error) {
+      await writeError('account-configure-failed', true, error instanceof Error ? error.message : String(error));
+      return { requestId: call.actionId, status: 'rejected', data: { code: 'account-configure-failed' } };
+    }
+    tradingAccount = { ...tradingAccount, positionMode };
+    await write({ v: 2, type: 'account/config', data: { executorId: input.executorId, accountId: tradingAccount.id, positionMode } });
+    return { requestId: call.actionId, status: 'accepted', data: { positionMode } };
   }
 
   const worker = createExecutorWorker({
@@ -925,7 +965,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     ...(input.append === undefined ? {} : { append: input.append }),
     execute: (call) => call.name === 'order.cancel' ? cancel(call)
       : call.name === 'order.sync' ? sync(call)
-        : place(call),
+        : call.name === 'account.setMarginMode' ? configureAccount(call, 'marginMode')
+          : call.name === 'account.setPositionMode' ? configureAccount(call, 'positionMode')
+            : place(call),
   });
   let closePromise: Promise<void> | undefined;
   return {

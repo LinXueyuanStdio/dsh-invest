@@ -3,7 +3,7 @@ import { assertLosslessJson } from './json.ts';
 
 /** 归本文件校验的九组；其余组各有自己的 payload guard。 */
 const ACCOUNT_GROUPS: ReadonlySet<string> = new Set([
-  'order', 'fill', 'book', 'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy',
+  'order', 'fill', 'book', 'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy', 'account',
 ]);
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -17,6 +17,8 @@ const ORDER_STATUSES = ['intent', 'ack', 'partial', 'filled', 'canceled', 'rejec
 const EXECUTOR_OWNED_GROUPS: ReadonlySet<string> = new Set(['order', 'fill']);
 const DECISIONS = ['adopt', 'ignore', 'halt', 'escalate'] as const;
 const DRIFT_CAUSES = ['periodic', 'reconnect', 'restore', 'manual', 'unknown'] as const;
+const MARGIN_MODES = ['cross', 'isolated'] as const;
+const POSITION_MODES = ['one-way', 'hedge'] as const;
 
 type FieldKind =
   | 'text'
@@ -32,7 +34,9 @@ type FieldKind =
   | 'order-status'
   | 'decision'
   | 'resolved-by'
-  | 'drift-cause';
+  | 'drift-cause'
+  | 'margin-mode'
+  | 'position-mode';
 
 interface Shape {
   readonly required: readonly string[];
@@ -154,6 +158,12 @@ const SHAPES: Readonly<Record<string, Shape>> = {
     },
   ),
 
+  'account/config': shape(
+    ['executorId', 'accountId'],
+    ['marginMode', 'positionMode'],
+    { executorId: 'text', accountId: 'text', marginMode: 'margin-mode', positionMode: 'position-mode' },
+  ),
+
   'book/snapshot': shape(
     ['executorId', 'accountId', 'source'],
     ['positions', 'balances', 'at'],
@@ -251,6 +261,10 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
       return oneOf(value, ['policy'], group, `${label}.${name}`);
     case 'drift-cause':
       return oneOf(value, DRIFT_CAUSES, group, `${label}.${name}`);
+    case 'margin-mode':
+      return oneOf(value, MARGIN_MODES, group, `${label}.${name}`);
+    case 'position-mode':
+      return oneOf(value, POSITION_MODES, group, `${label}.${name}`);
     default:
       return invalid(group, `${label}.${name} has no validator`);
   }
