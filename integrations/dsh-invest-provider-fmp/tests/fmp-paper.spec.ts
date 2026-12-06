@@ -76,6 +76,14 @@ describe('FMP paper 执行器', () => {
     expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'AAPL', qty: 10, avgPrice: 100 });
   });
 
+  it('没有线上 bar 时：市价单按参考价，限价单拒绝', async () => {
+    const ex = create();
+    const fill = await ex.place(intent(), account());
+    expect(fill.price).toBe(100);
+    await expect(ex.place(intent({ clientOrderId: 'l-no-bar', type: 'limit', limitPrice: 99 }), account()))
+      .rejects.toMatchObject({ message: 'paper-price-unavailable' });
+  });
+
   it('卖出收 SEC 费 + TAF，现金账户不能做空', async () => {
     const ex = create({ AAPL: 100 });
     await ex.place(intent(), account());

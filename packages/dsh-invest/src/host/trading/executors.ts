@@ -354,6 +354,13 @@ export interface ExecutorScope {
   egress(connectionId?: string): Promise<EgressFetch>;
   readonly now: () => number;
   /**
+   * 执行器的诊断出口；缺省静默。
+   *
+   * provider 自己知道「有持仓但资金费记录读不到」这类业务事实，核心不该替它
+   * 猜；宿主把 `log.warn` 挂在这里，警告就只报一次、带进程级命名空间。
+   */
+  readonly warn?: (message: string) => void;
+  /**
    * paper 执行器的数据面。缺省市面上没有行情时由执行器逐次降级。
    *
    * 价格走线上、标的规格与资金费走本地湖（见 {@link PaperMarketData}）。这里是

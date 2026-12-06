@@ -66,6 +66,8 @@ const PAPER_ERROR_CODES: Readonly<Record<string, ExecutionErrorCode>> = {
   'paper-fok-not-filled': 'rejected',
   'paper-conditional-not-filled': 'rejected',
   'paper-order-closed': 'rejected',
+  // 没有线上 bar 时不能按委托价成交；这是「现在拿不到价」，不是订单本身非法。
+  'paper-price-unavailable': 'rejected',
   'order-too-small': 'rejected',
   'history-not-installed': 'not-covered',
   // 账户数学的拒绝:钱/持仓不够是「这张单不能下」,不是执行面坏了。

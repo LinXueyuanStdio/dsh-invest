@@ -234,6 +234,23 @@
     </div>
   </div>
 
+  <div class="callout bad">
+    <span class="tag">没有 bar 时</span>
+    <div>
+      <strong>限价单不能按自己的限价成交</strong>。没有线上 bar 就没有市场价；限价是 agent 自己填的，
+      拿它成交等于把委托价当成市场价。规则是：<code>reduceOnly</code> 平仓单永远放行；市价单可用
+      <code>referencePrice</code> 兜底；其余（含 IOC/FOK 限价）一律 <code>paper-price-unavailable</code>。
+      条件单与只做 maker 的挂单会转挂单，不产生立即成交，不受这条影响。
+    </div>
+  </div>
+
+  <p class="code-note">
+    资金费是<strong>已发生的历史事实</strong>，paper 仍从湖读。binance 永续在有持仓、跨过
+    00/08/16 UTC 结算点却拿不到任何记录时，执行器会通过 <code>scope.warn</code>
+    只告警一次，并<strong>保留 funding 游标</strong>等下一次重试；不会静默把游标推过去、让这笔
+    资金费永久丢失。要彻底线上化，后续可接 <code>/fapi/v1/fundingRate</code>。
+  </p>
+
   <h3>paper 的线上读做了什么</h3>
   <table>
     <thead><tr><th>维度</th><th>旧行为</th><th>新行为</th></tr></thead>
@@ -241,7 +258,7 @@
       <tr><td>周期</td><td>湖里「最新的一条序列」——取决于下载过什么</td><td>执行器钉了周期就用它；否则取 venue 声明里最细的一档</td></tr>
       <tr><td>来源</td><td>湖的已收盘 bar</td><td>上游 REST 的当前窗口（<code>limit: 2</code>，含形成中那一根）</td></tr>
       <tr><td>新鲜度</td><td>没有上限，可能几天前</td><td>共享层 1 秒复用上限；<code>stale</code> 直接丢弃</td></tr>
-      <tr><td>失败</td><td>没有已安装数据 → 参考价</td><td>上游失败 → 参考价；<strong>绝不</strong>回退湖</td></tr>
+      <tr><td>失败</td><td>没有已安装数据 → 参考价成交</td><td>上游失败时：市价单按参考价、平仓单照常；<strong>限价单拒 <code>paper-price-unavailable</code></strong>，绝不回退湖、也绝不拿委托价当成交价</td></tr>
       <tr><td>缓存</td><td>湖按序列存</td><td>线上窗口键与湖窗口键分离，互不命中</td></tr>
     </tbody>
   </table>
@@ -300,7 +317,8 @@ replay 家族   = { replay }                      // 面向「过去」，共享
     <li><code>packages/dsh-invest/src/shared/trading/executor-id.ts</code> 的 <code>EXECUTION_MODES</code></li>
     <li><code>packages/dsh-invest/src/shared/trading/schema.ts</code> 的账户/执行目标校验</li>
     <li><code>packages/core/dsh-invest-executor/src/contract.ts</code> 的 <code>ExecutorMode</code></li>
-    <li>会话 format / header / projection 里对 <code>mode</code> 的窄化</li>
+    <li><code>packages/api/dsh-invest-executor-api/src/view.ts</code> 的 <code>ExecutorSessionAccountInput.mode</code></li>
+    <li><code>packages/session/dsh-invest-executor-session-format</code> 的 <code>ComposedAccountMode</code> 与会话 header/projection 的 mode 窄化</li>
     <li>客户端 <code>trading.mode.*</code> 文案与启动器的模式选择</li>
     <li>provider 的 <code>ExecutionFacet.modes</code>（只有声明了 replay 的 provider 才支持回放）</li>
   </ul>
@@ -321,7 +339,12 @@ replay 家族   = { replay }                      // 面向「过去」，共享
   </p>
 
   <h3>判据</h3>
-  <pre><code>strategy 的执行器集合 = 本次创建请求里的目标 ∪ 该策略已有的所有执行会话的 mode
+  <pre><code>strategy 的执行器集合 =
+    本次创建请求里的目标
+  ∪ 该策略未结束（created / running）的执行会话的 mode
+
+  已结束（stopped / failed）的会话不参与判据：
+  一条历史 paper 会话不该永久挡住 replay。
 
 合法：
   { paper } / { testnet } / { live }
@@ -380,17 +403,28 @@ replay 家族   = { replay }                      // 面向「过去」，共享
   </div>
 
   <h3>创建时的完整性检查</h3>
+  <p>
+    判据是<strong>数据覆盖</strong>，不是「下载任务跑完了」。<code>download.wait</code> 超时返回
+    <code>reached:false</code>、任务 <code>failed</code>/<code>paused</code>、或者窗口内仍有 missing 段，
+    都算不完整。
+  </p>
   <pre><code>for each account in replay.accounts:
-  series = { venue: account.venue, marketType: account.marketType,
-             symbol: encode(account.ticker), kind: 'trade', tf: window.timeframe }
+  for each symbol × window.timeframe:
+    series = { venue: account.venue, marketType: account.marketType,
+               symbol: encode(account.ticker), kind: 'trade', tf: window.timeframe }
 
-  coverage = lake.coverage(series, window.from, window.to)
-  if !coverage.complete:
-      reject replay-data-incomplete { missing: [...], hint: '先 download.create / download.wait' }</code></pre>
+    coverage = lake.coverage(series, window.from, window.to)
+    // 判据：窗口内没有 missing 段；不是「intent.state == done」
+    if !coverage.complete:
+        reject replay-data-incomplete {
+          missing: [{ symbol, timeframe, gaps }],
+          hint: '先 download.create / download.wait；reached:false 也算不完整'
+        }</code></pre>
   <ul>
     <li>只检查 <code>trade</code>；资金费序列在窗口内缺失时按 <code>replay-funding-gap</code> 拒绝或显式降级，由策略配置决定，不默认静默跳过。</li>
     <li><strong>不自动补下载</strong>：创建路径不做分钟级的回填，避免一个 HTTP 请求挂住。补数据是 agent 的显式动作。</li>
     <li>下载完成后湖的覆盖是事实；创建时把 <code>coverage</code> 快照写进 header，之后湖被删/被压实也能解释「为什么这条会话读不到数据」。</li>
+    <li>运行期如果仍读到空洞（湖被并发删除/压实），会话进入 <code>paused</code> 并报 <code>replay-data-hole</code>，不跳过、不伪造 bar。</li>
   </ul>
 
   <div class="callout bad">
@@ -416,11 +450,18 @@ replay 家族   = { replay }                      // 面向「过去」，共享
   clock    = manual                           // 只有 replay.advance 会打开 tick
   accounts = 每个市场一本纸面账（与 paper 同形）
 
-replay.advance(executorSessionId, n=1)
+replay.advance(executorSessionId, n=1)          // 写操作
   ├─ cursor += n（不越过窗口末端）
   ├─ 注入当前 bar 到 loop 的 MarketObservationPort
   ├─ 触发一次 manual tick：place/orderStatus/advance/风控都在这一帧上跑
+  ├─ 同步等到这一帧跑完（tick 收口、事件落盘）才返回
   └─ 返回 { cursor, barAt, atEnd }</code></pre>
+  <p>
+    <code>replay.advance</code> 不是「排一个后台任务」。调用返回时，这一帧的成交、订单状态、
+    账户快照都已经落盘；agent 拿到返回值后立刻读 <code>replay.state</code> 也不会读到半帧。
+    默认 admission 是 <code>next-step</code>：agent 必须在下一回合才能再推进，避免并发推进
+    同一会话。批量 <code>n</code> 是逐帧跑完再返回，不是跳帧。
+  </p>
 
   <h3>为什么复用 paper 执行器</h3>
   <p>
@@ -459,21 +500,35 @@ replay.advance(executorSessionId, n=1)
     而且只接受构造时注入的冻结窗口；调用方不能传 <code>from/to</code> 来扩张窗口。
   </p>
 
-  <pre><code>interface ReplayMarketData {
+  <pre><code>// 与 PaperMarketData 刻意不同名、不同语义：
+// PaperMarketData.bar = 「线上最后一根」，由时间自己往前走；
+// ReplayMarketData.barAtCursor = 「冻结窗口里第 cursor 根」，由 advance 往前走。
+interface ReplayMarketData {
+  readonly mode: 'replay';
   /** 当前游标那根 bar；cursor 越过末端后 undefined。 */
-  bar(query: PaperBarQuery): Promise&lt;PaperBar | undefined&gt;;
+  barAtCursor(query: ReplayBarQuery): Promise&lt;ReplayCursorBar | undefined&gt;;
   /** 湖里的 instrument.json；没有就 undefined（不取整）。 */
   instrument(query: PaperInstrumentQuery): Promise&lt;PaperInstrument | undefined&gt;;
   /** [cursor, now) 之间已经发生的资金费结算。 */
   funding(query: PaperFundingQuery): Promise&lt;readonly PaperFundingRecord[] | undefined&gt;;
   /** 会话创建时算好的覆盖快照（只读）。 */
   readonly coverage: ReplayCoverage;
+}
+
+interface ReplayCursorBar extends PaperBar {
+  /** 这根在窗口里的下标；同一个 cursor 多次读必须返回同一根。 */
+  readonly cursor: number;
 }</code></pre>
+  <p>
+    <code>ReplayMarketData</code> 只在 replay 会话的 <code>scope.paper</code> 位置出现
+    （provider 代码不需要分支），但类型上必须能区分：两个面混用时，编译期就该报错，
+    而不是靠「读回来的是哪一根」去猜。
+  </p>
 
   <table>
     <thead><tr><th>字段</th><th>来源</th><th>缺失时</th></tr></thead>
     <tbody>
-      <tr><td><code>bar</code></td><td>湖 <code>trade</code> 序列，第 cursor 根</td><td>创建时已拒绝；运行期读到空洞 → <code>replay-data-hole</code> 并暂停会话</td></tr>
+      <tr><td><code>barAtCursor</code></td><td>湖 <code>trade</code> 序列，第 cursor 根</td><td>创建时已拒绝；运行期读到空洞 → <code>replay-data-hole</code> 并暂停会话</td></tr>
       <tr><td><code>instrument</code></td><td>湖 <code>instrument.json</code></td><td>undefined，执行器不取整</td></tr>
       <tr><td><code>funding</code></td><td>湖 <code>funding</code> 序列</td><td>窗口内无记录 → 不结算；配置要求严格时 <code>replay-funding-gap</code></td></tr>
       <tr><td><code>coverage</code></td><td>创建时的 <code>lake.coverage</code></td><td>创建直接拒绝</td></tr>
@@ -658,7 +713,9 @@ replay.advance { executorSessionId, n: 60 } // 需要跳过一段时也可以批
       <tr><td>数据面</td><td>cursor 前进 n 帧</td><td>bar 依次是湖里的第 1..n 根；越界返回 undefined</td></tr>
       <tr><td>撮合</td><td>挂单在下一根 bar 穿越</td><td>成交价 = 穿越 bar 的 open/limit；同一根不重复撮合</td></tr>
       <tr><td>时钟</td><td>replay 会话创建</td><td>没有 setInterval；只有 advance 打开 tick</td></tr>
-      <tr><td>恢复</td><td>重启后继续 advance</td><td>cursor 从 checkpoint 续上；不重放已成交帧</td></tr>
+      <tr><td>恢复</td><td>重启后继续 advance</td><td>cursor 从 checkpoint 续上；不重放已成交帧；<strong>同一窗口跑两遍逐笔一致</strong></td></tr>
+      <tr><td>恢复</td><td>checkpoint 里 cursor = 中间帧，重启后 advance</td><td>从该帧的下一根继续；成交、费用、权益与不重启跑完的尾部逐字段一致</td></tr>
+      <tr><td>确定性</td><td>同一份湖、同一窗口、同一串 advance/订单</td><td>两次运行的成交、费用、权益曲线逐字段一致（除墙钟日志）</td></tr>
       <tr><td>provider</td><td>未声明 replay 的 provider</td><td>创建时 <code>replay-unsupported</code>，不静默降级纸面价</td></tr>
     </tbody>
   </table>

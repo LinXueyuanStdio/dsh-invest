@@ -168,8 +168,9 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   const feeBps = PAPER_FEE_BPS[exchangeId] ?? DEFAULT_FEE_BPS;
   const MAX_LEVERAGE = 125;
 
-  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
-    if (data === undefined) return fallback;
+  /** 线上最后一口价；拿不到时 undefined（调用方决定能不能用参考价兜底）。 */
+  async function barPriceOf(intent: OrderIntent): Promise<number | undefined> {
+    if (data === undefined) return undefined;
     try {
       const bar: PaperBar | undefined = await data.bar({
         venue: options.venue,
@@ -179,9 +180,14 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       });
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
-      // 湖没起来/没安装：回落参考价。
+      // 行情面暂时不可用：由调用方决定降级方式。
     }
-    return fallback;
+    return undefined;
+  }
+
+  /** 估值用的价格：线上价优先，拿不到才用给定 fallback。 */
+  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
+    return (await barPriceOf(intent)) ?? fallback;
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
@@ -377,7 +383,12 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       const book = bookOf(account, sessionIdOf(intent));
       const at = now();
       const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      const price = await priceOf(intent, reference);
+      const barPrice = await barPriceOf(intent);
+      if (barPrice === undefined && intent.type === 'limit' && intent.reduceOnly !== true) {
+        // 没有线上价时不能拿限价单自己的价格当成交价（市价单/平仓单仍可兜底）。
+        throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
+      }
+      const price = barPrice ?? reference;
       if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('price-required'), { code: 'rejected' });
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       let instrument: PaperInstrument | undefined;

@@ -259,6 +259,22 @@ describe('Binance COIN-M paper 执行器', () => {
     await expectExecutionFailure(ex.place(intent({ clientOrderId: 'after', qty: 1 }), opened), 'rejected', 'liquidated');
   });
 
+  it('没有线上 bar 时限价单拒绝，市价单按参考价、平仓单放行', async () => {
+    const ex = executor();
+    const open = await ex.place(intent(), account()) as { price: number };
+    expect(open.price).toBe(50_000);
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'l-no-bar', type: 'limit', limitPrice: 49_000 }), account()),
+      'rejected',
+      'paper-price-unavailable',
+    );
+    const close = await ex.place(
+      intent({ clientOrderId: 'close', type: 'limit', limitPrice: 51_000, side: 'sell', reduceOnly: true }),
+      account(),
+    ) as { price: number };
+    expect(close.price).toBe(51_000);
+  });
+
   it('checkpoint 原样保存 contractSize 与币本位账，restore 后可继续快照', async () => {
     const ex = executor({ data: { bars: { 'BTCUSD_PERP': bar(50_000) } } });
     await ex.place(intent(), account());

@@ -13,6 +13,8 @@ import {
   type PaperOnlineFeed,
 } from '../../../src/host/trading/paper-online.ts';
 import type { FeedQuery, HostFeed, Venue } from '../../../src/host/feed/index.ts';
+import { createRouterQueryFacade } from '../../../src/host/invest/feed-facade.ts';
+import type { InvestRouter } from '../../../src/host/invest/router.ts';
 
 const VENUE = {
   id: 'binance',
@@ -100,6 +102,38 @@ describe('paper online market', () => {
     expect(onlinePaperTickerOf('BTCUSDT')).toBe('BTCUSDT');
     expect(onlinePaperTickerOf('100%')).toBe('100%');
     expect(paperOnlineTimeframeOf({ venues: [VENUE] }, { venue: 'binance' })).toBe('1');
+  });
+
+  it('router 门面透传 venues，周期选择不靠「摊开 feed 顺手带出来」', () => {
+    const feed = feedOf({});
+    const facade = createRouterQueryFacade({} as InvestRouter, feed as unknown as HostFeed);
+    // 门面用 `{...feed}` 摊开 inner；哪天改成白名单，这条会失败而不是静默退回
+    // 「没有周期 → 没有 bar → 参考价成交」。
+    expect(facade.venues).toEqual([VENUE]);
+    expect(paperOnlineTimeframeOf(facade, { venue: 'binance' })).toBe('1');
+  });
+
+  it('各 provider 的 paper ticker 写法都映射到同一份线上查询', async () => {
+    const cases: ReadonlyArray<{ readonly ref: typeof BASE; readonly ticker: string; readonly market: string }> = [
+      { ref: { ...BASE, ticker: 'BTCUSDT' }, ticker: 'BTCUSDT', market: 'spot' },
+      { ref: { ...BASE, venue: 'ccxt.binance', marketType: 'spot', ticker: 'BTC%2FUSDT' }, ticker: 'BTC/USDT', market: 'spot' },
+      { ref: { ...BASE, venue: 'tencent', marketType: 'stock', exchange: 'sh', ticker: '600519' }, ticker: '600519', market: 'stock' },
+      { ref: { ...BASE, venue: 'sse', marketType: 'etf', exchange: 'sh', ticker: '510300' }, ticker: '510300', market: 'etf' },
+      { ref: { ...BASE, venue: 'fmp', marketType: 'stock', exchange: 'us', ticker: 'AAPL' }, ticker: 'AAPL', market: 'stock' },
+      { ref: { ...BASE, venue: 'polymarket', marketType: 'prediction', exchange: 'polymarket', ticker: '0xabc.0' }, ticker: '0xabc.0', market: 'prediction' },
+    ];
+    for (const entry of cases) {
+      const seen: FeedQuery[] = [];
+      const feed = feedOf({
+        venues: [{ ...VENUE, id: entry.ref.venue }],
+        bars: async (query) => {
+          seen.push(query);
+          return { bars: [{ time: 0, open: 1, high: 1, low: 1, close: 1 }], asOf: 1 };
+        },
+      });
+      await onlinePaperBarOf(feed, entry.ref);
+      expect(seen[0]).toMatchObject({ venue: entry.ref.venue, ticker: entry.ticker, market: entry.market, online: true });
+    }
   });
 
   it('instrument 从线上目录补 mintick 与名字；没有目录时 undefined', async () => {
