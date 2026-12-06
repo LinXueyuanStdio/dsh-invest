@@ -298,10 +298,10 @@ function replayOf(ctx: WidgetContext): ReplayContext {
 interface WatchlistSymbol {
   readonly ticker: string;
   readonly venue: string;
+  /** 规范市场键；图表换标的要带下去。 */
+  readonly market?: string;
   /** Vela 认的标的键:`VENUE:TICKER`；市场轴不在串里。 */
   readonly symbol: string;
-  /** `VENUE[:MARKET]:TICKER`；图表控制器的字符串入口靠它把结构带回去。 */
-  readonly id: string;
   /** 文档条目的对齐键(`instrumentRefKey`),与 `/watchlist/quotes` 回包同规则。 */
   readonly key: string;
 }
@@ -337,8 +337,8 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
     symbols.push({
       ticker,
       venue,
+      ...(market === undefined ? {} : { market }),
       symbol: velaSymbolOf(ref),
-      id: instrumentSymbolOf(ref),
       key,
     });
   }
@@ -1375,7 +1375,12 @@ export function installVelaExtensions(): void {
         for (const symbol of matches.slice(0, 100)) {
           const row = el('button', 'dsh-invest-ext-list-row');
           row.type = 'button';
-          const active = api.symbol === symbol.symbol || api.symbol === symbol.id || api.symbol === symbol.ticker;
+          const current = api.instrument;
+          const active = current === undefined
+            ? api.symbol === symbol.symbol
+            : current.venue === symbol.venue
+              && current.ticker === symbol.ticker
+              && (current.market ?? '') === (symbol.market ?? '');
           row.dataset['active'] = String(active);
           row.append(el('span', 'dsh-invest-ext-title', symbol.ticker));
           if (symbol.venue !== '') {
@@ -1383,8 +1388,13 @@ export function installVelaExtensions(): void {
           }
           if (active) row.append(el('span', 'dsh-invest-ext-badge', '●'));
           row.addEventListener('click', () => {
-            if (!active) reportToHost('ui.chart.symbol', { instrument: symbol.id });
-            api.setSymbol(symbol.id);
+            const target = {
+              venue: symbol.venue,
+              ticker: symbol.ticker,
+              ...(symbol.market === undefined ? {} : { market: symbol.market }),
+            };
+            if (!active) reportToHost('ui.chart.symbol', { instrument: instrumentSymbolOf(target) });
+            api.setSymbolWithInstrument(target);
           });
           list.append(row);
         }

@@ -800,7 +800,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * Vela 不会因为拖分隔条而重建。回调走 ref，拿到的永远是最新一帧的 props。
    */
   const detailHandlers = useRef({
-    select: (_symbol: string): void => { /* 实例创建后由下面的赋值补上 */ },
+    select: (_target: { readonly venue?: string; readonly ticker: string; readonly market?: string }): void => {
+      /* 实例创建后由下面的赋值补上 */
+    },
     back: (): void => { /* 同上 */ },
     search: (): void => { /* 同上 */ },
   });
@@ -816,7 +818,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       chrome: { back: true, search: true, pager: true },
       upColor: detailUpColor,
       downColor: detailDownColor,
-      onSelect: (target) => { detailHandlers.current.select(target.instrumentId); },
+      onSelect: (target) => { detailHandlers.current.select(target); },
       onSearch: () => { detailHandlers.current.search(); },
       onBack: () => { detailHandlers.current.back(); },
     });
@@ -1687,8 +1689,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     container?.focus();
   };
   detailHandlers.current = {
-    select: (symbol) => {
-      const item = viewItems.find((one) => instrumentSymbolOf(one) === symbol);
+    select: (target) => {
+      if (target.venue === undefined || target.venue === '') return;
+      const key = instrumentRefKey({ venue: target.venue, ticker: target.ticker, ...(target.market === undefined ? {} : { market: target.market }) });
+      const item = viewItems.find((one) => instrumentRefKey(one) === key);
       if (item === undefined) return;
       selectItem(item.id);
       // 详情自己的左右翻页也换页:否则栈里还记着旧的 membership。
