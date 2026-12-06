@@ -183,37 +183,30 @@ function prepareWorkspace(document: ChartDocument): {
   }
   const record = raw as { charts?: unknown; activeCellId?: unknown };
   if (!Array.isArray(record.charts)) return { workspace: raw, instruments };
-  const charts = record.charts.map((cell) => (
+  const cells = record.charts.map((cell) => (
     typeof cell === 'object' && cell !== null ? { ...(cell as Record<string, unknown>) } : cell
   ));
-  for (const cell of charts) {
+  const activeId = typeof record.activeCellId === 'string'
+    ? record.activeCellId
+    : typeof (cells[0] as { id?: unknown } | undefined)?.id === 'string'
+      ? (cells[0] as { id: string }).id
+      : undefined;
+  const charts: unknown[] = [];
+  for (const cell of cells) {
     if (typeof cell !== 'object' || cell === null) continue;
     const row = cell as Record<string, unknown>;
     const id = typeof row['id'] === 'string' ? row['id'] : '';
     if (id === '') continue;
-    let instrument = instruments[id];
-    if (instrument === undefined && typeof row['symbol'] === 'string') {
-      // 旧文档边界：只有串、没有结构时拆一次；新文档不再走这里。
-      instrument = instrumentOfSymbolText(row['symbol']);
-    }
+    // 活动 cell 以根文档为准；其余 cell 必须有 workspaceInstruments 的结构，
+    // 没有就丢弃 —— 运行期不再从旧 symbol 串反解。
+    const instrument = id === activeId ? document.instrument : instruments[id];
     if (instrument === undefined) continue;
     instruments[id] = instrument;
     row['symbol'] = velaSymbolOf(instrument);
+    if (id === activeId) row['timeframe'] = document.timeframe;
+    charts.push(cell);
   }
-  const activeId = typeof record.activeCellId === 'string' ? record.activeCellId : undefined;
-  const found = activeId === undefined
-    ? -1
-    : charts.findIndex((cell) => (cell as { id?: unknown } | null)?.id === activeId);
-  const index = found >= 0 ? found : 0;
-  const active = charts[index];
-  if (typeof active === 'object' && active !== null) {
-    const row = active as Record<string, unknown>;
-    row['symbol'] = velaSymbolOf(document.instrument);
-    row['timeframe'] = document.timeframe;
-    const id = typeof row['id'] === 'string' ? row['id'] : '';
-    if (id !== '') instruments[id] = document.instrument;
-  }
-  return { workspace: { ...record, charts }, instruments };
+  return { workspace: { ...record, charts, ...(activeId === undefined ? {} : { activeCellId: activeId }) }, instruments };
 }
 /** 老文档的 studies 没有 cellId:归到当前活动 cell。 */
 function normalizeStudies(studies: readonly Study[], cellId: string | null): Study[] {

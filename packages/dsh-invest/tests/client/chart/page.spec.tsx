@@ -51,12 +51,31 @@ function documentWith(symbol: string, overrides: Partial<ChartDocument> = {}): C
     ...(parts.market === undefined ? {} : { market: parts.market }),
     ticker: parts.ticker,
   };
-  return {
+  const doc: ChartDocument = {
     ...DEFAULT_CHART_DOCUMENT,
     instrument,
     symbol: velaSymbolOf(instrument),
     ...overrides,
   };
+  // 测试文档模拟已迁移的 chart.json：每个 workspace cell 都带结构化 map。
+  const workspace = doc.workspace as { charts?: unknown } | undefined;
+  if (Array.isArray(workspace?.charts)) {
+    const map: Record<string, typeof instrument> = {};
+    for (const cell of workspace.charts) {
+      if (typeof cell !== 'object' || cell === null) continue;
+      const row = cell as { id?: unknown; symbol?: unknown };
+      if (typeof row.id !== 'string' || typeof row.symbol !== 'string') continue;
+      const parts = parseInstrumentRef(row.symbol);
+      if (parts === undefined) continue;
+      map[row.id] = {
+        venue: parts.venue,
+        ticker: parts.ticker,
+        ...(parts.market === undefined ? {} : { market: parts.market }),
+      };
+    }
+    doc.workspaceInstruments = map;
+  }
+  return doc;
 }
 import { DEFAULT_SETTINGS, normalizeSettings, type InvestSettings } from '../../../src/shared/settings.ts';
 import { TestCtx } from '../helpers/harness.ts';
