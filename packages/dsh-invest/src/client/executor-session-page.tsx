@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { currentInvestService } from './invest/current.ts';
 import { orderChartRef } from './chart/order-chart-model.ts';
-import { tickerWithoutMarket } from './chart/venue-market.ts';
 import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
@@ -14,6 +13,7 @@ import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, 
 import { Button, IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ExecutorSessionErrorDialog } from './components/executor-session-error-dialog.tsx';
 import { createBookFeed, createMarketFactsFeed } from './executor-depth.ts';
+import { ticketInstrumentsOf, type CatalogInstrumentRow, type TicketInstrument } from './executor-instruments.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { isLiveExecutorSession } from '../shared/session.ts';
@@ -33,6 +33,14 @@ import type { ExecutorInfo } from './trading-api.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
 import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
+
+/**
+ * 票据标的清单的键：同一插件不同市场（现货 / U 本位 / 币本位）的目录不一样，
+ * 不能共用一份；记账币不同的顺序也不同。
+ */
+function instrumentsKeyOf(pluginId: string, marketType: string | undefined, settleCurrency: string | null | undefined): string {
+  return [pluginId, marketType ?? '', settleCurrency ?? ''].join('\u0000');
+}
 
 export interface ExecutorSessionPageProps {
   readonly executorSessionId: string;
@@ -288,7 +296,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const equityHasOlder = equityOlderLoaded ? equityOlderHasOlder : equityLiveHasOlder;
   /* 账户事实由视图派生：与权益曲线同一条订阅，不再为每个账户多发一次 HTTP。 */
   const tradeStats = useMemo(() => accountStatsOf(view), [view]);
-  const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
+  const [instruments, setInstruments] = useState<Readonly<Record<string, readonly TicketInstrument[]>>>({});
   const [executorInfos, setExecutorInfos] = useState<Readonly<Record<string, ExecutorInfo>>>({});
   /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
   const bookFeed = useMemo(() => createBookFeed(sharedMarketStream()), []);
@@ -500,28 +508,43 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   useEffect(() => {
     if (view === undefined) return;
     for (const executor of view.executors) {
-      if (instruments[executor.pluginId] !== undefined) continue;
+      const account = view.accounts.find((entry) => entry.executorId === executor.executorId);
+      const settle = account?.currency ?? executorInfos[executor.executorId]?.settleCurrency ?? undefined;
+      const key = instrumentsKeyOf(executor.pluginId, executor.marketType, settle);
+      if (instruments[key] !== undefined) continue;
       void (async () => {
         const headers = withSessionHeader();
-        const catalog = await fetch(`/dsh-invest/catalog/search?venues=${encodeURIComponent(executor.pluginId)}&limit=80`, { headers })
-          .then(async (response) => response.ok ? await response.json() as { rows?: readonly { ticker: string; description?: string; name?: string }[] } : { rows: [] })
-          .catch(() => ({ rows: [] as readonly { ticker: string; description?: string; name?: string }[] }));
-        let rows = catalog.rows ?? [];
+        const search = async (market: string | undefined): Promise<readonly CatalogInstrumentRow[]> => {
+          const params = new URLSearchParams({ venues: executor.pluginId, limit: '200' });
+          if (market !== undefined) params.set('market', market);
+          return fetch(`/dsh-invest/catalog/search?${params.toString()}`, { headers })
+            .then(async (response) => response.ok ? await response.json() as { rows?: readonly CatalogInstrumentRow[] } : { rows: [] })
+            .catch(() => ({ rows: [] as readonly CatalogInstrumentRow[] }))
+            .then((body) => body.rows ?? []);
+        };
+        /*
+         * 目录是 venue 级的一份，混着现货与各合约市场；执行器只能交易自己市场的标的。
+         * 收窄后为空说明这个市场的目录还没索引，退回不按市场收窄，别让票据没有选择。
+         */
+        let rows = await search(executor.marketType);
+        if (rows.length === 0 && executor.marketType !== undefined) rows = await search(undefined);
         if (rows.length === 0) {
-          const data = await fetch(`/dsh-invest/data/${encodeURIComponent(executor.pluginId)}/symbols`, { headers })
-            .then(async (response) => response.ok ? await response.json() as { symbols?: readonly { ticker: string; description?: string }[] } : { symbols: [] })
-            .catch(() => ({ symbols: [] as readonly { ticker: string; description?: string }[] }));
-          rows = data.symbols ?? [];
+          rows = await fetch(`/dsh-invest/data/${encodeURIComponent(executor.pluginId)}/symbols`, { headers })
+            .then(async (response) => response.ok ? await response.json() as { symbols?: readonly CatalogInstrumentRow[] } : { symbols: [] })
+            .catch(() => ({ symbols: [] as readonly CatalogInstrumentRow[] }))
+            .then((body) => body.symbols ?? []);
         }
-        setInstruments((current) => current[executor.pluginId] !== undefined ? current : {
+        setInstruments((current) => current[key] !== undefined ? current : {
           ...current,
-          // 目录行带市场键（`spot:BTC/USDT`）；票据交给执行器的必须是 venue 自己的裸 ticker，
-          // 否则风控白名单（人填的 `BTC/USDT`）和 paper 的场馆校验都对不上。
-          [executor.pluginId]: rows.map((row) => ({ symbol: tickerWithoutMarket(row.ticker), ...(row.description ?? row.name ? { label: row.description ?? row.name } : {}) })),
+          [key]: ticketInstrumentsOf({
+            rows,
+            ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
+            ...(settle === undefined ? {} : { settleCurrency: settle }),
+          }),
         });
       })();
     }
-  }, [view, instruments]);
+  }, [view, instruments, executorInfos]);
 
   if (readFailure !== undefined) {
     const retryRead = (): void => { setNonce((value) => value + 1); };
@@ -591,7 +614,12 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       if (action.target.kind !== 'executor') return action;
       const targetId = action.target.executorId;
       const executor = view.executors.find((entry) => entry.executorId === targetId);
-      const list = executor === undefined ? undefined : instruments[executor.pluginId];
+      const account = view.accounts.find((entry) => entry.executorId === targetId);
+      const settle = account?.currency ?? executorInfos[targetId]?.settleCurrency ?? undefined;
+      const list = executor === undefined
+        ? undefined
+        : instruments[instrumentsKeyOf(executor.pluginId, executor.marketType, settle)]
+          ?? instruments[instrumentsKeyOf(executor.pluginId, executor.marketType, undefined)];
       const info = executorInfos[targetId];
       const capabilities = {
         ...action.capabilities,

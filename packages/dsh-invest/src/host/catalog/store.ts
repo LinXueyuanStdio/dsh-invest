@@ -1021,21 +1021,21 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const revision = Number((database.prepare("SELECT value FROM meta WHERE key='revision'").get() as Row | undefined)?.['value'] ?? 0);
       const venues = query.venues;
       const classes = query.classes !== undefined && query.classes.length > 0 ? query.classes : undefined;
-      /** 页面查询里的过滤(表已别名成 a)。 */
+      const market = query.market?.trim();
+      /** 页面与计数共用同一组过滤；两张来源表都别名成 `a`。 */
       const pageFilters: string[] = [];
-      /** 计数查询里的过滤(表不别名)。 */
-      const countFilters: string[] = [];
       if (venues !== undefined) {
-        const holes = venues.map(() => '?').join(',');
-        pageFilters.push(`a.venue IN (${holes})`);
-        countFilters.push(`venue IN (${holes})`);
+        pageFilters.push(`a.venue IN (${venues.map(() => '?').join(',')})`);
       }
       if (classes !== undefined) {
-        const holes = classes.map(() => '?').join(',');
-        pageFilters.push(`a.asset_class IN (${holes})`);
-        countFilters.push(`asset_class IN (${holes})`);
+        pageFilters.push(`a.asset_class IN (${classes.map(() => '?').join(',')})`);
       }
-      const filterArgs: string[] = [...(venues ?? []), ...(classes ?? [])];
+      if (market !== undefined && market !== '') pageFilters.push('a.market = ?');
+      const filterArgs: string[] = [
+        ...(venues ?? []),
+        ...(classes ?? []),
+        ...(market === undefined || market === '' ? [] : [market]),
+      ];
       const needle = q.toUpperCase();
       const contains = likePattern(needle, false);
       const prefix = likePattern(needle, true);
@@ -1097,11 +1097,19 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       if (cursor === undefined && query.offset !== undefined) args.push(clamp(query.offset, 0, 0, 1_000_000));
       const rawRows = database.prepare(sql).all(...args) as Row[];
       const useFtsCount = useFts && q !== '';
+      /*
+       * 计数与分页必须走同一组过滤。FTS 表本身没有 market 列，所以带过滤时
+       * 回连 `active_instrument`，别让 total 与 rows 各说一套。
+       */
+      const countFrom = useFtsCount
+        ? `instrument_fts JOIN active_instrument a
+           ON a.slot = instrument_fts.slot AND a.ticker = instrument_fts.ticker`
+        : 'active_instrument a';
       const countWhere = useFtsCount
-        ? `instrument_fts MATCH ?${countFilters.length === 0 ? '' : ` AND ${countFilters.join(' AND ')}`}`
-        : whereBody.replace(/\ba\./g, '');
+        ? [`instrument_fts MATCH ?`, ...pageFilters].join(' AND ')
+        : whereBody;
       const total = Number((database.prepare(
-        `SELECT COUNT(*) AS n FROM ${useFtsCount ? 'instrument_fts' : 'active_instrument'}`
+        `SELECT COUNT(*) AS n FROM ${countFrom}`
         + `${countWhere === '' ? '' : ` WHERE ${countWhere}`}`,
       ).get(...matchArgs, ...filterArgs) as Row | undefined)?.['n'] ?? 0);
       const staleSlots = (database.prepare(
