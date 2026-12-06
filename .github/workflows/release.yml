@@ -41,7 +41,7 @@ jobs:
     # publish;20 分钟会把整条发布链腰斩成 cancelled。
     timeout-minutes: 45
     steps:
-      # fetch-depth: 0 —— GitHub Release 的自动 release notes 要与上一个 tag 比对。
+      # fetch-depth: 0 —— GitHub Release 的「完整变更」要指向上一个 tag,得先有那些 tag。
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -93,6 +93,19 @@ jobs:
           fi
           echo "tag v${want} 与 package.json 一致，继续。"
 
+      # 发布说明是**手写**的:`.github/release-notes/v<版本>.md`。校验放在
+      # check:all 之前,缺小节就在 20 分钟的构建之前失败,而不是等 npm 都发完了
+      # 才发现建不了 Release。安装命令、包清单与完整变更链接由 render 追加。
+      # 演练也跑这一步:第一次 dry_run 就该暴露「说明还没写」。
+      - name: 校验发布说明
+        if: ${{ inputs.channel == 'latest' }}
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+          node scripts/release/notes.mjs check --tag "$tag"
+          node scripts/release/notes.mjs render --tag "$tag" --out .tmp/release-notes.md
+
       # 一次发布 = workspace 全部可发布的包(核心 + 命令行 + 首页 + 引擎 + 自选 + 资产 + 各个 provider + 开箱装组合包)。
       # 顺序不是人记的:`pnpm run release:order`(已经跑在 check:all 里)按**安装边**
       # 做拓扑排序,组合包必然排在它的全部组件之后 —— 反过来发,用户装它时直接失败。
@@ -140,9 +153,12 @@ jobs:
 
       # 演练不建 Release：dry_run 第一次跑就建出来，会留下一个指向旧提交、
       # notes 还重复的 release（v0.4.0 真发前就踩过）。
+      #
+      # 正文只认「校验发布说明」那一步渲染出的文件。本仓库直接往 main 提交、
+      # 不靠 PR,GitHub 的自动 notes 在这里只会生成一行 Full Changelog。
       - name: 建 GitHub Release
         if: ${{ inputs.channel == 'latest' && !inputs.dry_run }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
-          generate_release_notes: true
+          body_path: .tmp/release-notes.md
