@@ -30,12 +30,12 @@ function setup() {
   return { service, actions, dispose };
 }
 
-describe('me.schedule.* 动作', () => {
+describe('me.schedule.event-alert.* 动作', () => {
   it('注册七个动作', () => {
     const { service, actions, dispose } = setup();
     expect([...actions.keys()]).toEqual(expect.arrayContaining([
-      'me.schedule.list', 'me.schedule.create', 'me.schedule.update',
-      'me.schedule.pause', 'me.schedule.resume', 'me.schedule.run', 'me.schedule.lastResult',
+      'me.schedule.event-alert.list', 'me.schedule.event-alert.create', 'me.schedule.event-alert.update',
+      'me.schedule.event-alert.pause', 'me.schedule.event-alert.resume', 'me.schedule.event-alert.run', 'me.schedule.event-alert.lastResult',
     ]));
     dispose();
     void service.dispose();
@@ -43,13 +43,13 @@ describe('me.schedule.* 动作', () => {
 
   it('create 记录动作上下文的 sessionId，workspace 可省', async () => {
     const { service, actions, dispose } = setup();
-    const created = await actions.get('me.schedule.create')?.run(
-      { title: '全局', handler: 'event-alert', payload: { spec: { title: '全局', query: '测试', every: 60_000, lookbackMs: 3_600_000, delivery: 'inbox' } } },
+    const created = await actions.get('me.schedule.event-alert.create')?.run(
+      { title: '全局', payload: { spec: { title: '全局', query: '测试', every: 60_000, lookbackMs: 3_600_000, delivery: 'inbox' } } },
       { sessionId: 'sess-1' },
     ) as { id: string; sessionId?: string; workspace?: string };
     expect(created.sessionId).toBe('sess-1');
     expect(created.workspace).toBeUndefined();
-    const updated = await actions.get('me.schedule.update')?.run({ id: created.id, workspace: null }) as { workspace?: string };
+    const updated = await actions.get('me.schedule.event-alert.update')?.run({ id: created.id, workspace: null }) as { workspace?: string };
     expect(updated.workspace).toBeUndefined();
     dispose();
     await service.dispose();
@@ -60,12 +60,13 @@ describe('me.schedule.* 动作', () => {
     const spec = (every: number) => ({
       title: '事件', query: '业绩预增', every, lookbackMs: 86_400_000, delivery: 'inbox',
     });
-    const created = await actions.get('me.schedule.create')?.run({
-      title: '事件', handler: 'event-alert', payload: { spec: spec(120_000) },
-    }) as { id: string; rule?: unknown };
+    const created = await actions.get('me.schedule.event-alert.create')?.run({
+      title: '事件', payload: { spec: spec(120_000) },
+    }) as { id: string; rule?: unknown; handler: string };
+    expect(created.handler).toBe('event-alert');
     expect(created.rule).toMatchObject({ kind: 'every', everyMs: 120_000 });
 
-    const updated = await actions.get('me.schedule.update')?.run({
+    const updated = await actions.get('me.schedule.event-alert.update')?.run({
       id: created.id, payload: { spec: spec(300_000) },
     }) as { rule?: unknown };
     expect(updated.rule).toMatchObject({ kind: 'every', everyMs: 300_000 });
@@ -73,12 +74,16 @@ describe('me.schedule.* 动作', () => {
     await service.dispose();
   });
 
-  it('未注册 handler 被拒，错误码是 bad-args', async () => {
+  it('list 只列事件提醒，create 固定 event-alert', async () => {
     const { service, actions, dispose } = setup();
-    await expect(actions.get('me.schedule.create')?.run(
-      { title: 'x', handler: 'nope', timing: CRON },
-      {},
-    )).rejects.toMatchObject({ code: 'bad-args' });
+    service.registerHandler('test.timing', () => {});
+    const other = await service.create({ title: '其它任务', handler: 'test.timing', timing: CRON, payload: {} });
+    expect(other.ok).toBe(true);
+    await actions.get('me.schedule.event-alert.create')?.run({
+      title: '事件', payload: { spec: { title: '事件', query: '业绩预增', every: 60_000, lookbackMs: 86_400_000, delivery: 'inbox' } },
+    }, {});
+    const list = await actions.get('me.schedule.event-alert.list')?.run({}) as { tasks: Array<{ handler: string }> };
+    expect(list.tasks.map((task) => task.handler)).toEqual(['event-alert']);
     dispose();
     await service.dispose();
   });

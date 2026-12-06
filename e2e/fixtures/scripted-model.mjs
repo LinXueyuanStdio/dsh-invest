@@ -142,7 +142,7 @@ function watchTemplateCall(messages) {
     const close = bar?.close ?? 1400;
     const level = Math.round(close * 0.97 * 100) / 100;
     return {
-      action: 'me.schedule.alert.create',
+      action: 'me.schedule.price-alert.create',
       args: {
         title: '600519 跌破 3%',
         rule: { venue: 'tencent', ticker: '600519', timeframe: '60m', direction: 'below', level },

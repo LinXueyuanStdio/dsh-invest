@@ -1,5 +1,5 @@
 /**
- * 价格预警的 `me.schedule.alert.*` 动作。
+ * 价格预警的 `me.schedule.price-alert.*` 动作。
  *
  * 与界面共用同一份 `priceAlertSpecSchema`（由服务校验）与同一套结果码；动作失败
  * 折成核心认识的 `bad-args` / `stale-revision` / `data-unavailable`。
@@ -130,7 +130,7 @@ function actionMeta(name: string, title: string, idempotency: 'pure' | 'mutable'
 }
 
 /**
- * 注册 `me.schedule.alert.*`。
+ * 注册 `me.schedule.price-alert.*`。
  * @param registry - 核心动作注册表。
  * @param service - 价格预警服务。
  * @returns 撤销器。
@@ -139,12 +139,12 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   const disposers: Array<() => void> = [];
   const face = registry as { describe?: (id: string, text: string) => () => void };
   if (typeof face.describe === 'function') {
-    disposers.push(face.describe('me.schedule.alert', '价格预警:me.schedule.alert.*;规则是已收盘 K 线 close 穿线;host 投递只额外建真实宿主任务;inbox/host 都会写 hits 并发布 mux 事件。收命中用 executor.subscribe {kind:"alerts", key:{alertId?}}(或 executor session 的 subscribe action),不是轮询。'));
+    disposers.push(face.describe('me.schedule.price-alert', '价格预警:me.schedule.price-alert.*;规则是已收盘 K 线 close 穿线;host 投递只额外建真实宿主任务;inbox/host 都会写 hits 并发布 mux 事件。收命中用 executor.subscribe {kind:"alerts", key:{alertId?}}(或 executor session 的 subscribe action),不是轮询。'));
   }
   const add = (action: InvestAction): void => { disposers.push(registry.register(action)); };
 
   add({
-    ...actionMeta('me.schedule.alert.list', 'List price alerts', 'pure'),
+    ...actionMeta('me.schedule.price-alert.list', 'List price alerts', 'pure'),
     args: {
       type: 'object',
       properties: {
@@ -162,7 +162,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   });
 
   add({
-    ...actionMeta('me.schedule.alert.create', 'Create a price alert', 'mutable'),
+    ...actionMeta('me.schedule.price-alert.create', 'Create a price alert', 'mutable'),
     args: {
       type: 'object',
       properties: {
@@ -184,7 +184,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   });
 
   add({
-    ...actionMeta('me.schedule.alert.update', 'Update a price alert', 'mutable'),
+    ...actionMeta('me.schedule.price-alert.update', 'Update a price alert', 'mutable'),
     args: {
       type: 'object',
       properties: {
@@ -206,7 +206,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   });
 
   add({
-    ...actionMeta('me.schedule.alert.pause', 'Pause a price alert', 'mutable'),
+    ...actionMeta('me.schedule.price-alert.pause', 'Pause a price alert', 'mutable'),
     args: { type: 'object', properties: { id: { type: 'string' }, expectedUpdatedAt: { type: 'string' } }, required: ['id'] },
     async run(args: unknown): Promise<unknown> {
       return settled(await service.pause(idOf(args), expectedOf(args)));
@@ -214,7 +214,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   });
 
   add({
-    ...actionMeta('me.schedule.alert.resume', 'Resume a price alert', 'mutable'),
+    ...actionMeta('me.schedule.price-alert.resume', 'Resume a price alert', 'mutable'),
     args: { type: 'object', properties: { id: { type: 'string' }, expectedUpdatedAt: { type: 'string' } }, required: ['id'] },
     async run(args: unknown): Promise<unknown> {
       return settled(await service.resume(idOf(args), expectedOf(args)));
@@ -222,7 +222,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   });
 
   add({
-    ...actionMeta('me.schedule.alert.remove', 'Delete a price alert', 'mutable'),
+    ...actionMeta('me.schedule.price-alert.remove', 'Delete a price alert', 'mutable'),
     args: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     async run(args: unknown): Promise<unknown> {
       return settled(await service.remove(idOf(args)));
@@ -230,7 +230,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   });
 
   add({
-    ...actionMeta('me.schedule.alert.lastEvent', 'Read a price alert and its latest hits', 'pure'),
+    ...actionMeta('me.schedule.price-alert.lastEvent', 'Read a price alert and its latest hits', 'pure'),
     args: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     async run(args: unknown): Promise<unknown> {
       const id = idOf(args);

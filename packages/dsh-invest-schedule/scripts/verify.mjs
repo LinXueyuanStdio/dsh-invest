@@ -33,7 +33,7 @@ check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(clientJs), '�
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(indexJs), 'host 产物没有运行期 import 核心');
 check(clientJs.includes('dsh-invest-me.items'), '产物里带「我的」条目席位名');
 check(clientJs.includes('dsh-invest-schedule'), '产物里带命名空间');
-check(indexJs.includes('schedule.list'), 'host 产物里带 schedule.* 动作名');
+check(indexJs.includes('me.schedule.event-alert.list'), 'host 产物里带事件提醒动作名');
 check(indexJs.includes('dsh_invest_schedule'), 'host 产物里带 domain 名');
 check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs), '运行时零 CDN');
 
