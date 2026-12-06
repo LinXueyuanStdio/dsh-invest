@@ -216,7 +216,7 @@ describe('InstrumentDetailChart', () => {
       <InstrumentDetailChart symbol="binance:BTCUSDT" locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} createChart={createChart} />,
     );
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(api.save).toHaveBeenCalledWith('binance', 'BTCUSDT', { charts: [{ timeframe: 'D', priceStyle: 'line' }] });
+    expect(api.save).toHaveBeenCalledWith('binance', 'BTCUSDT', undefined, { charts: [{ timeframe: 'D', priceStyle: 'line' }] });
     view.unmount();
   });
 });
