@@ -365,10 +365,6 @@ function ModelsSection(props: {
               {snapshot.models.map((model) => <span key={model} className="dsh-invest-ai-chip" title={model}>{model}</span>)}
             </div>
           )}
-      <p className="dsh-invest-ai-models-hint">
-        <ExternalLink size={14} strokeWidth={1.7} aria-hidden="true" />
-        <span>{t('models.hint')}</span>
-      </p>
     </section>
   );
 }
@@ -381,7 +377,6 @@ function CredentialFoot(props: { readonly t: Translate; readonly status: AiStatu
     : t('credentials.missing');
   return (
     <div className="dsh-invest-ai-foot">
-      <span>{t('credentials.note')}</span>
       <span><code>{key}</code></span>
       <span><code>{status.endpoints.baseUrl}</code></span>
       {status.credentials === 'memory'
@@ -428,7 +423,6 @@ function SignedOut(props: {
   const webRegister = site === '' ? undefined : `${site}/sign-up`;
   return (
     <div className="dsh-invest-ai-auth">
-      <p className="dsh-invest-ai-auth-lead">{t('login.lead')}</p>
       <div className="dsh-invest-ai-auth-actions">
         <button type="button" className="dsh-invest-ai-button primary" data-testid="token-plan-sign-in" onClick={onOpen}>
           {t('login.submit')}
@@ -580,9 +574,19 @@ function AuthDialog(props: {
     setBusy(true);
     setError(undefined);
     if (twoFactor !== null) {
+      if (twoFactorCode.trim() === '') {
+        setBusy(false);
+        setError('bad-args');
+        return;
+      }
       const result = await store.login2fa(twoFactor.flowToken, twoFactorCode);
       setBusy(false);
       applyLoginResult(result, setError, setTwoFactor, setTurnstile, store);
+      return;
+    }
+    if (username.trim() === '' || password === '') {
+      setBusy(false);
+      setError('bad-args');
       return;
     }
     const result = await store.login(username, password);
@@ -611,9 +615,6 @@ function AuthDialog(props: {
   };
 
   const title = twoFactor !== null ? t('login.twoFactor') : t('login.dialog.login');
-  const canSubmit = twoFactor !== null
-    ? twoFactorCode.trim() !== ''
-    : username.trim() !== '' && password !== '';
   const site = status.endpoints.siteUrl;
   const webRegister = site === '' ? undefined : `${site}/sign-up`;
   const isLogin = twoFactor === null;
@@ -623,19 +624,14 @@ function AuthDialog(props: {
       open={open}
       title={title}
       closeLabel={t('login.close')}
-      description={twoFactor === null ? t('login.lead') : t('login.twoFactorLead')}
       onClose={onClose}
       className="dsh-invest-ai-dialog"
     >
       <div className="dsh-invest-ai-dialog-body" data-testid="token-plan-auth">
-        {isLogin && status.turnstile === true && turnstile === null
-          ? <p className="dsh-invest-ai-note" data-testid="token-plan-turnstile-hint">{t('login.turnstileBefore')}</p>
-          : null}
         {turnstile !== null
           ? (
             <div className="dsh-invest-ai-turnstile" data-testid="token-plan-turnstile">
               <p className="dsh-invest-ai-note" role="status">{t('login.turnstileWaiting')}</p>
-              <p className="dsh-invest-ai-note">{t('login.turnstileHint')}</p>
               <a
                 className="dsh-invest-ai-button primary dsh-invest-ai-turnstile-open"
                 href={turnstile.url}
@@ -694,7 +690,7 @@ function AuthDialog(props: {
                   </button>
                 </div>
               </div>
-              <button type="submit" className="dsh-invest-ai-button primary dsh-invest-ai-dialog-submit" disabled={busy || !canSubmit} aria-busy={busy}>
+              <button type="submit" className="dsh-invest-ai-button primary dsh-invest-ai-dialog-submit" disabled={busy} aria-busy={busy}>
                 {busy ? t('login.busy') : t('login.submit')}
               </button>
             </form>
@@ -714,13 +710,12 @@ function AuthDialog(props: {
                   onChange={(event) => { setTwoFactorCode(event.target.value); }}
                 />
               </div>
-              <button type="submit" className="dsh-invest-ai-button primary dsh-invest-ai-dialog-submit" disabled={busy || !canSubmit} aria-busy={busy}>
+              <button type="submit" className="dsh-invest-ai-button primary dsh-invest-ai-dialog-submit" disabled={busy} aria-busy={busy}>
                 {busy ? t('login.busy') : t('login.twoFactorSubmit')}
               </button>
             </form>
           )}
         {error === undefined ? null : <Notice text={failureText(t, error)} tone="bad" />}
-        {isLogin && turnstile === null ? <p className="dsh-invest-ai-note">{t('login.note')}</p> : null}
         {isLogin && turnstile === null && webRegister !== undefined
           ? (
             <div className="dsh-invest-ai-dialog-register">
@@ -826,9 +821,6 @@ export function createTokenPlanPage(
           <PlanSection t={t} status={status} snapshot={snapshot} store={store} locale={locale} />
           <ModelsSection t={t} snapshot={snapshot} />
           <CredentialFoot t={t} status={status} />
-          {status.credentials === 'memory'
-            ? <p className="dsh-invest-ai-note">{t('page.memory')}</p>
-            : null}
         </>
       );
     };

@@ -120,7 +120,6 @@ describe('Token Plan 页面', () => {
     const store = await storeOf(anonymous());
     const view = renderPage(store);
     await flush();
-    expect(view.text()).toContain('Sign in and your models appear');
     expect(view.text()).toContain('Sign in');
     expect(view.text()).toContain('No account yet?');
     expect(view.text()).toContain('Register on the website');
@@ -184,7 +183,6 @@ describe('Token Plan 页面', () => {
     await flush(() => { (view.query('[data-testid="token-plan-sign-in"]') as HTMLButtonElement).click(); });
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
-    expect(dialog?.querySelector('[data-testid="token-plan-turnstile-hint"]')).not.toBeNull();
     expect(dialog?.querySelector('#dsh-invest-ai-username')).not.toBeNull();
     await flush(() => {
       setInput(dialog?.querySelector('#dsh-invest-ai-username') as HTMLInputElement, 'lin');
