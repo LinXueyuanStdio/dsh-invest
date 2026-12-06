@@ -57,7 +57,7 @@ import {
   type Drawing,
   type Study,
 } from '../../shared/document.ts';
-import { velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentRefKey, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { instrumentOfVelaSymbol } from '../chart/vela-symbol.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
@@ -131,7 +131,6 @@ function sameInstrument(left: ChartInstrument, right: ChartInstrument): boolean 
 
 /** 页面自己记住的文档摘要(只留渲染需要的字段,不把整份文档塞进 state)。 */
 interface PageDocument {
-  readonly symbol: string;
   readonly instrument: ChartInstrument;
   readonly timeframe: string;
   /** Vela priceStyle(candles/line/...);旧文档没有时用默认。 */
@@ -151,7 +150,6 @@ const STUDIES_WRITE_DEBOUNCE_MS = 150;
 
 /** 文档还没回来时的替身:框架已经画出去了,徽标先用默认市场。 */
 const INITIAL_DOCUMENT: PageDocument = {
-  symbol: DEFAULT_CHART_DOCUMENT.symbol,
   instrument: DEFAULT_CHART_DOCUMENT.instrument,
   timeframe: DEFAULT_CHART_DOCUMENT.timeframe,
   source: 'file',
@@ -164,7 +162,7 @@ const INITIAL_DOCUMENT: PageDocument = {
  *
  * 为什么需要它:Vela 恢复持久化状态时,**它自己那份市场信息优先于构造参数** ——
  * 恢复出来的 cell 会覆盖 `symbol/timeframe` 种子。而 chart.json 顶层的
- * `symbol/timeframe` 才是权威:宿主侧动作(后台会话)只改这一层,不改 workspace
+ * `instrument/timeframe` 才是权威:宿主侧动作(后台会话)只改这一层,不改 workspace
  * 快照。不盖回去会有两个后果:用户下次打开看到的还是旧标的;页面随后把旧标的
  * 当成「用户切了市场」写回文档,把后台那次改动顶掉。
  *
@@ -448,7 +446,7 @@ export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): strin
 /**
  * 默认文档的标的选择：当前 venue 有源就保留，没有就换第一个可画的默认标的。
  *
- * `DEFAULT_CHART_DOCUMENT.symbol` 是刻意的 fail-open（见 `shared/document.ts`），
+ * `DEFAULT_CHART_DOCUMENT.instrument` 是刻意的 fail-open（见 `shared/document.ts`），
  * 不能删；但它只在 binance 源在场时画得出来。一个源都没有时保留原标的（空态），
  * 不编一个不存在的 venue。
  *
@@ -550,6 +548,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    */
   const [painted, setPainted] = useState(false);
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
+  const instrumentKey = instrumentRefKey(documentState.instrument);
   /** 分时的 venue 元数据；模式本身是 priceStyle + 1m，不是这个状态。 */
   const [intradayMeta, setIntradayMeta] = useState<{
     readonly clock?: VenueClock;
@@ -699,7 +698,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       const controller = controllerRef.current;
       if (controller === undefined || controller.getState().symbol === symbol) return;
       /* v8 ignore next -- 图表尚未 ready 的防御分支;下一条 ready 会重新同步。 */
-      void controller.setSymbol(symbol, active).catch(() => {});
+      void controller.setSymbol(active).catch(() => {});
     };
     const off = invest.subscribe(sync);
     sync();
@@ -731,9 +730,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       setAlternatives((current) => (current.length === 0 ? current : []));
       return undefined;
     }
-    const instrument = documentState.symbol;
-    if (alternativesAskedRef.current === instrument) return undefined;
-    alternativesAskedRef.current = instrument;
+    if (alternativesAskedRef.current === instrumentKey) return undefined;
+    alternativesAskedRef.current = instrumentKey;
     let cancelled = false;
     void fetchSourceAlternatives(documentState.instrument, documentState.timeframe).then((found) => {
       if (cancelled) return;
@@ -744,7 +742,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       )).slice(0, 4));
     });
     return () => { cancelled = true; };
-  }, [status.kind, documentState.symbol, documentState.timeframe]);
+  }, [status.kind, instrumentKey, documentState.timeframe]);
 
   /*
    * 数据没来由页面自己退避重试:一次上游抖动不该变成「请用户去查代理/刷新」。
@@ -752,7 +750,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    */
   useEffect(() => {
     retryAttemptsRef.current = 0;
-  }, [documentState.symbol]);
+  }, [instrumentKey]);
   useEffect(() => {
     if (status.kind === 'ready') {
       retryAttemptsRef.current = 0;
@@ -773,7 +771,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       controllerRef.current?.retry();
     }, RETRY_DELAYS_MS[attempt]!);
     return () => { window.clearTimeout(timer); };
-  }, [status.kind, documentState.symbol, venueMissing]);
+  }, [status.kind, instrumentKey, venueMissing]);
 
   /** 把右侧原生价格轴换成涨跌幅；退出分时清掉。 */
   const applyIntradayTicks = useCallback((): void => {
@@ -1102,11 +1100,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
       const pushed = read.document;
       const current = documentStateRef.current;
-      if (pushed.symbol !== current.symbol) await target.setSymbol(pushed.symbol, pushed.instrument);
+      if (!sameInstrument(pushed.instrument, current.instrument)) await target.setSymbol(pushed.instrument);
       if (pushed.timeframe !== current.timeframe) await target.setTimeframe(pushed.timeframe);
       documentStateRef.current = {
         ...documentStateRef.current,
-        symbol: pushed.symbol,
         instrument: pushed.instrument,
         timeframe: pushed.timeframe,
       };
@@ -1192,8 +1189,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      * 在状态行说明 —— 否则这次工具栏操作会静默消失。
      */
     async function persistMarket(timeframe: string, instrument: ChartInstrument): Promise<void> {
-      // 文档里的 `symbol` 是派生串：按 instrument 重算，别把调用方的原始写法写进去。
-      const canonical = velaSymbolOf(instrument);
       /** 最终失败:开发日志 + 一条用户看得见的说明。 */
       const failed = (reason: string): void => {
         reportToHost('chart.market-save-failed', { reason });
@@ -1210,7 +1205,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             props.onMarketPersisted?.(instrument, timeframe);
             return;
           }
-          const result = await commitQueued({ instrument, symbol: canonical, timeframe });
+          const result = await commitQueued({ instrument, timeframe });
           if (result.ok) {
             setMarketFailed(false);
             props.onMarketPersisted?.(instrument, timeframe);
@@ -1390,20 +1385,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         read = { document: DEFAULT_CHART_DOCUMENT, revision: 0, source: 'default' };
       }
 
-      /*
-       * 结构化标的之前写下的文件没有 `instrument`。能从派生的 `symbol` 还原就还原
-       * —— 内容本身是好的，没有理由让用户丢掉这张图；还原不了就按一次读失败降级。
-       * 两条路都不能把页面留在"加载中"：`instrument` 缺了的话下面取标的会在
-       * 初始化之外抛，异步块没有 catch。
-       */
-      if (read.document.instrument === undefined) {
-        const derived = instrumentOfSymbolText(read.document.symbol);
-        read = derived === undefined
-          ? { document: DEFAULT_CHART_DOCUMENT, revision: 0, source: 'default' }
-          : { ...read, document: { ...read.document, instrument: derived } };
-        if (derived === undefined) degraded = true;
-      }
-
       const document = read.document;
       /*
        * 默认文档是刻意的 fail-open：文档不存在时先画 `BINANCE:BTCUSDT`。但那个标的
@@ -1463,7 +1444,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         if (disposed) return;
         symbolsRef.current = [...new Set([symbol, ...workspaceSymbolList, ...symbolsRef.current])];
         documentStateRef.current = {
-          symbol,
           instrument,
           timeframe: document.timeframe,
           ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
@@ -1565,7 +1545,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
           onActiveCellChange: (symbol, timeframe, activeInstrument, cellId) => {
             const identity = activeInstrument ?? instrumentOfSymbolText(symbol) ?? documentStateRef.current.instrument;
-            documentStateRef.current = { ...documentStateRef.current, symbol, instrument: identity, timeframe };
+            documentStateRef.current = { ...documentStateRef.current, instrument: identity, timeframe };
             setDocumentState(documentStateRef.current);
             const target = controllerRef.current;
             if (target !== undefined && cellId !== undefined) {
@@ -1592,7 +1572,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             setVenueMissing(false);
             const previous = documentStateRef.current;
             const identity = nextInstrument ?? instrumentOfSymbolText(symbol) ?? previous.instrument;
-            documentStateRef.current = { ...previous, symbol, instrument: identity, timeframe };
+            documentStateRef.current = { ...previous, instrument: identity, timeframe };
             setDocumentState(documentStateRef.current);
             /*
              * 页面自己的 `retry()` 走 `setMarket({data: []})`,Vela 会补发一个
@@ -1602,7 +1582,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              */
             if (sameInstrument(previous.instrument, identity) && previous.timeframe === timeframe) return;
             /*
-             * 有 workspace 时也要写顶层 `symbol/timeframe`。
+             * 有 workspace 时也要写顶层 `instrument/timeframe`。
              *
              * workspace 里存的是**每个 cell** 的标的,而恢复时 `prepareWorkspace`
              * 用文档顶层的 `instrument/timeframe` 覆盖活动 cell —— 顶层仍是权威。只写 workspace 的话,搜索框里换一只票(或者手输一个
@@ -1915,7 +1895,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       ticker: alternative.ticker,
       ...(alternative.market === undefined ? {} : { market: alternative.market }),
     };
-    void controllerRef.current?.setSymbol(velaSymbolOf(instrument), instrument).catch(() => {});
+    void controllerRef.current?.setSymbol(instrument).catch(() => {});
   };
   const labelOf = (venue: string): string => sourceLabelsRef.current.get(venue) ?? venue;
 
@@ -2005,7 +1985,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     : status.kind === 'loading'
       ? t('chart.status.loading')
       : venueGone
-        ? t('chart.status.unresolved', { symbol: documentState.symbol })
+        ? t('chart.status.unresolved', { symbol: velaSymbolOf(documentState.instrument) })
         : initFailed
           ? t('chart.status.initFailed')
           : timeframeUnsupported
@@ -2014,7 +1994,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const cardBody = initFailed
     ? (detail ?? status.message)
     : undefined;
-  const missingSymbol = status.kind === 'unresolved' ? status.symbol : documentState.symbol;
+  const missingSymbol = status.kind === 'unresolved' ? status.symbol : velaSymbolOf(documentState.instrument);
   const cardActions = status.kind === 'loading'
     ? []
     : status.kind === 'unresolved' || venueGone

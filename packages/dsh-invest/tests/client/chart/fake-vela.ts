@@ -12,6 +12,8 @@
  * @module tests/client/chart/fake-vela
  */
 
+import { velaSymbolOf } from '../../../src/shared/invest/identity.ts';
+
 import type {
   ChartController,
   ChartState,
@@ -167,9 +169,9 @@ function makeController(
 
     getState: () => ({ ...state, bars: fake.bars }),
 
-    async setSymbol(symbol) {
+    async setSymbol(instrument) {
       if (fake.failSetSymbol) throw new Error('交易所拒绝了这个标的');
-      state.symbol = symbol;
+      state.symbol = velaSymbolOf(instrument);
     },
 
     async setTimeframe(timeframe) {

@@ -291,7 +291,6 @@ export function createChartsStore(options: {
     const base: ChartSummary = {
       slug,
       name: slug,
-      symbol: '',
       timeframe: '',
       revision: 0,
       updatedAt,
@@ -348,7 +347,6 @@ export function createChartsStore(options: {
           slug,
           name: explicit ?? defaultNameOf(loaded.doc.instrument),
           instrument: loaded.doc.instrument,
-          symbol: loaded.doc.symbol,
           timeframe: loaded.doc.timeframe,
           revision: loaded.doc.revision,
           updatedAt,
@@ -416,7 +414,6 @@ export function createChartsStore(options: {
      */
     const base = (source ?? DEFAULT_CHART_DOCUMENT) as ChartDocument;
     const name = input?.name ?? base.name;
-    const baseSlug = slugify(name ?? '') || slugify(`${base.symbol} ${base.timeframe}`);
     const origin = input?.origin ?? base.origin;
     const final = parseDocument({
       ...base,
@@ -429,6 +426,8 @@ export function createChartsStore(options: {
         final.message,
       );
     }
+    const baseSlug = slugify(name ?? '')
+      || slugify(`${final.doc.instrument.venue} ${final.doc.instrument.ticker} ${final.doc.timeframe}`);
     const existing = await slugs();
     const slug = uniqueSlug(baseSlug, existing);
     const store = storeFor(slug);

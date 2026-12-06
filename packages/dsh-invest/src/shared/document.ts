@@ -97,15 +97,10 @@ export interface ChartInstrument {
 
 /** 一份图表文档 —— 也就是 `chart.json` 的内容。 */
 export interface ChartDocument {
-  schemaVersion: 1;
+  schemaVersion: 2;
   revision: number;
-  /** 标的的结构化身份（权威）。 */
+  /** 标的的结构化身份（唯一来源）。 */
   instrument: ChartInstrument;
-  /**
-   * 派生的 Vela 串 `VENUE:TICKER`。它只给 Vela 的 `provider:ticker` 用；市场轴
-   * 不在串里，结构以 {@link ChartDocument.instrument} / `workspaceInstruments` 为准。
-   */
-  symbol: string;
   timeframe: string;
   view: ChartView;
   studies: Study[];
@@ -118,8 +113,8 @@ export interface ChartDocument {
   /** Vela workspace 的完整状态(多 cell / 布局 / 同步 / 每格指标与画线)。 */
   workspace?: unknown;
   /**
-   * 多 cell 图的结构化标的，按 Vela cell id 索引。`workspace.charts[]` 只存
-   * Vela 的 `symbol`；市场轴等身份放在这里，恢复时不再从串里拆。
+   * 多 cell 图的结构化标的，按 Vela cell id 索引。`workspace.charts[]` 是 Vela
+   * 自己的状态（含它的 `symbol` 串）；我们的身份以这里为准。
    */
   workspaceInstruments?: Readonly<Record<string, ChartInstrument>>;
   /**
@@ -205,14 +200,13 @@ export const DEFAULT_TIMEFRAME_FAVORITES: readonly string[] = ['1', '15', '60', 
 /**
  * 新工作区的默认文档。
  *
- * symbol 选 `BINANCE:BTCUSDT` / `60` 是刻意的:它是设计里的默认视图,也是
+ * 标的选 `BINANCE:BTC/USDT` / `60` 是刻意的:它是设计里的默认视图,也是
  * "第一次打开就有东西可看"的最小前提。revision 0 让第一个提交必然是 1。
  */
 export const DEFAULT_CHART_DOCUMENT: ChartDocument = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   revision: 0,
   instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
-  symbol: 'binance:BTC/USDT',
   timeframe: '60',
   view: { from: 0, to: 0 },
   studies: [],

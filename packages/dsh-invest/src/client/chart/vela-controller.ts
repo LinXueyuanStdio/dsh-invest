@@ -761,29 +761,16 @@ export function createVelaController(
    * 图表挂载时只登记文档里用到的源(见 `chart-page` 的 `providerIdsOf`);从搜索
    * 里选一个还没登记的源时,直接 `cell.setSymbol` 会被 `resolve` 判成 null,
    * 图停在加载中。搜索的选中与控制器自己的换标的必须走同一条路。
-   * @param symbol - `PROVIDER:TICKER` 形式的标的。
+   * @param instrument - 结构化身份；串只在交给 Vela 的那一步生成。
    */
-  const applySymbol = (symbol: string, instrument?: ChartInstrument): void => {
-    /*
-     * Vela 只认 `venue:ticker`；有结构时按它生成串，并把结构登记到当前 cell。
-     * 没有结构的外部串才拆一次，拆出来的市场轴写进已知表，串本身仍归一成两段。
-     */
-    const identity = instrument ?? instrumentOfText(symbol);
-    const provider = providerOfSymbol(symbol);
-    // 外部串保留 provider 段原大小写（Vela 的 venue 大小写敏感）；市场段不再进串。
-    const target = instrument !== undefined
-      ? velaSymbolOf(instrument)
-      : identity === undefined
-        ? symbol
-        : `${provider}:${identity.ticker}`;
-    if (identity !== undefined) {
-      knownInstruments.set(target, identity);
-      seedInstrument(identity, target, provider);
-    }
+  const applySymbol = (instrument: ChartInstrument): void => {
+    const target = velaSymbolOf(instrument);
+    knownInstruments.set(target, instrument);
+    seedInstrument(instrument, target, instrument.venue);
     const active = currentCell();
-    if (identity !== undefined && active?.id !== undefined) cellInstruments.set(active.id, identity);
-    registerAll([identity?.venue ?? providerOfSymbol(target)]);
-    const enteringPrediction = hostVenueIsPrediction(venueOfChartSymbol(target))
+    if (active?.id !== undefined) cellInstruments.set(active.id, instrument);
+    registerAll([instrument.venue]);
+    const enteringPrediction = hostVenueIsPrediction(instrument.venue)
       && !hostVenueIsPrediction(venueOfChartSymbol(active.symbol));
     if (enteringPrediction) {
       /*
@@ -1338,7 +1325,7 @@ export function createVelaController(
           onPick: (entry) => {
             // 候选自带 provider 与结构化身份;字符串只用来喂 Vela。
             registerAll([entry.provider]);
-            applySymbol(entry.instrumentId, {
+            applySymbol({
               venue: entry.venue,
               ...(entry.market === undefined ? {} : { market: entry.market }),
               ticker: entry.ticker,
@@ -1417,7 +1404,7 @@ export function createVelaController(
             ?? cellInstruments.get(cell?.id ?? '')
             ?? instrumentOfText(view.symbol),
           setInstrument: (instrument: ChartInstrument) => {
-            applySymbol(velaSymbolOf(instrument), instrument);
+            applySymbol(instrument);
           },
         };
         if (header === undefined) return actionApiOf(id, view, deps, pointer);
@@ -2033,8 +2020,8 @@ export function createVelaController(
       };
     },
 
-    async setSymbol(symbol, instrument) {
-      applySymbol(symbol, instrument);
+    async setSymbol(instrument) {
+      applySymbol(instrument);
     },
 
     /**

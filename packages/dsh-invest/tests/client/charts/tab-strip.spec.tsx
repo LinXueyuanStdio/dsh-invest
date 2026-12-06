@@ -20,7 +20,6 @@ function chart(slug: string, symbol = 'BINANCE:BTCUSDT', extra: Partial<ChartSum
   return {
     slug,
     name: symbol.replace('BINANCE:', ''),
-    symbol,
     instrument: { venue: 'BINANCE', ticker: symbol.replace('BINANCE:', ''), type: 'crypto' },
     timeframe: '60',
     revision: 1,
@@ -255,7 +254,7 @@ describe('ChartsTabStrip', () => {
 describe('头像的边角', () => {
   test('没有标的（坏图）：头像退回名字首字母', () => {
     const view = mount(<ChartsTabStrip {...props([{
-      slug: 'broken', name: 'Broken', symbol: '', timeframe: '', revision: 0, updatedAt: 0, source: 'default', broken: 'io-error',
+      slug: 'broken', name: 'Broken', timeframe: '', revision: 0, updatedAt: 0, source: 'default', broken: 'io-error',
     }])} />);
     expect(view.query('.dsh-invest-chart-tab-avatar')?.textContent).toBe('B');
     expect(view.query('.dsh-invest-chart-tab-label')?.textContent).toBe('Broken');

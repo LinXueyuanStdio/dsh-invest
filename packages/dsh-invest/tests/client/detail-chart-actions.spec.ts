@@ -61,7 +61,7 @@ describe('detail.chart actions', () => {
     await expect(byName.get('detail.chart.get_state')!.run({})).resolves.toEqual({ state: { charts: [{ timeframe: 'D' }] } });
     await byName.get('detail.chart.set_timeframe')!.run({ timeframe: '60' });
     expect(port.setTimeframe).toHaveBeenCalledWith('60');
-    await byName.get('detail.chart.set_symbol')!.run({ symbol: 'BTCUSDT' });
-    expect(port.setSymbol).toHaveBeenCalledWith('BTCUSDT');
+    await byName.get('detail.chart.set_symbol')!.run({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(port.setSymbol).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTCUSDT' });
   });
 });

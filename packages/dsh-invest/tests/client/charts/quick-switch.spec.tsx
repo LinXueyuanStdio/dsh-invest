@@ -40,7 +40,7 @@ function response(status: number, body: unknown): FetchResponseLike {
 
 function summary(slug: string, name: string): ChartSummary {
   return {
-    slug, name, symbol: `BINANCE:${slug.toUpperCase()}`, timeframe: '60',
+    slug, name, instrument: { venue: 'BINANCE', ticker: slug.toUpperCase() }, timeframe: '60',
     revision: 1, updatedAt: 1, source: 'file',
   };
 }

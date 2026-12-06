@@ -52,6 +52,8 @@ import { detailTargetOfVelaSymbol } from '../chart/vela-symbol.ts';
 import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
 import { preloadDepthFor, visibleBarsBetween } from '../detail-preload.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
+import type { ChartInstrument } from '../../shared/document.ts';
+import { velaSymbolOf } from '../../shared/invest/identity.ts';
 import type { DetailChartPort } from '../instrument/types.ts';
 
 /** 向左拖到已加载历史边缘时，一次补多少根。 */
@@ -143,7 +145,7 @@ export interface DetailChartOptions {
 /** 详情图组件的 props。 */
 export interface InstrumentDetailChartProps {
   /** 换标的时同步页面选择器；图表本身也会 setMarket。 */
-  readonly onSymbolChange?: (symbol: string) => Promise<void>;
+  readonly onSymbolChange?: (instrument: ChartInstrument) => Promise<void>;
   /** 把图句柄交给实例；卸载时收到 undefined。 */
   readonly onPort?: (port: DetailChartPort | undefined) => void;
   /** 实例可见性；隐藏时暂停 forming bar。 */
@@ -981,10 +983,10 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       async setTimeframe(timeframe) {
         await chartRef.current?.setTimeframe?.(timeframe);
       },
-      async setSymbol(symbol) {
+      async setSymbol(instrument) {
         const timeframe = chartRef.current?.getTimeframe?.();
-        if (timeframe !== undefined) await chartRef.current?.setMarket?.(symbol, timeframe);
-        await onSymbolChangeRef.current?.(symbol);
+        if (timeframe !== undefined) await chartRef.current?.setMarket?.(velaSymbolOf(instrument), timeframe);
+        await onSymbolChangeRef.current?.(instrument);
       },
       resize: () => { chartRef.current?.resize?.(); },
       setPaused: (paused) => { chartRef.current?.setPaused?.(paused); },

@@ -130,7 +130,7 @@ describe('ChartController 假实现', () => {
 
   it('setSymbol / setTimeframe 记录并更新状态', () => {
     const controller = createFakeController();
-    void controller.setSymbol('BINANCE:SOLUSDT');
+    void controller.setSymbol({ venue: 'BINANCE', ticker: 'SOLUSDT' });
     void controller.setTimeframe('15');
     expect(controller.calls.setSymbol).toEqual(['BINANCE:SOLUSDT']);
     expect(controller.calls.setTimeframe).toEqual(['15']);

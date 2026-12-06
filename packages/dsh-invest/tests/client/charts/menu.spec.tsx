@@ -18,7 +18,7 @@ const t = (key: string, params?: Record<string, string | number>): string =>
 /** 一张摘要。 */
 function chart(slug: string, name: string, symbol = 'BINANCE:BTCUSDT'): ChartSummary {
   return {
-    slug, name, symbol, timeframe: '60', revision: 1, updatedAt: 1, source: 'file',
+    slug, name, timeframe: '60', revision: 1, updatedAt: 1, source: 'file',
     instrument: { venue: 'BINANCE', ticker: symbol.replace('BINANCE:', ''), type: 'crypto' },
   };
 }

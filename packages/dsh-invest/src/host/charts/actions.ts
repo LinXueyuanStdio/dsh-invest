@@ -27,7 +27,6 @@
  * @module dsh-invest/host/charts/actions
  */
 
-import { parseInstrumentRef, velaSymbolOf } from '../../shared/invest/identity.ts';
 import {
   codedError,
   type ActionRunContext,
@@ -357,18 +356,6 @@ async function commitDrawings<T>(
 }
 
 /**
- * 动作入参里的 `VENUE[:MARKET]:TICKER` → 结构化标的。
- *
- * 动作参数是**外部输入**（agent 手写），所以在这里拆一次；之后全走结构化字段。
- * @param symbol - 动作里的标的串。
- * @returns 结构化标的；写法不认识时 undefined。
- */
-export function instrumentOfActionSymbol(symbol: string): ChartInstrument | undefined {
-  const parts = parseInstrumentRef(symbol);
-  return parts === undefined ? undefined : { venue: parts.venue, ...(parts.market === undefined ? {} : { market: parts.market }), ticker: parts.ticker };
-}
-
-/**
  * 为脚本动作取 bars。
  *
  * 失败码刻意分开:`not-covered`(这个源没有这只票)是 `bad-args`,重试无益;
@@ -483,7 +470,6 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
             slug: chart.slug,
             name: chart.name,
             ...(chart.instrument === undefined ? {} : { instrument: chart.instrument }),
-            symbol: chart.symbol,
             timeframe: chart.timeframe,
             revision: chart.revision,
             ...(chart.broken === undefined ? {} : { broken: chart.broken }),
@@ -522,26 +508,26 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       title: '切换标的并保存(后台可执行;用户打开图表页即可看到)',
       args: {
         type: 'object',
-        required: ['symbol'],
+        required: ['venue', 'ticker'],
         properties: {
           chart: CHART_ARG,
-          symbol: { type: 'string', description: 'VENUE[:MARKET]:TICKER,例如 BINANCE:BTCUSDT 或 TENCENT:stock:000002' },
+          venue: { type: 'string', description: '场所 id,例如 binance / tencent' },
+          ticker: { type: 'string', description: '源侧 ticker,例如 BTCUSDT / 000002' },
+          market: { type: 'string', description: '规范市场键,例如 spot / linear-usdt / stock' },
         },
       },
       idempotency: 'mutable',
       async run(args, context) {
-        const symbol = requiredText(args, 'symbol');
-        const instrument = instrumentOfActionSymbol(symbol);
-        if (instrument === undefined) {
-          throw codedError('bad-args', `标的写法不认识:${symbol}(应为 VENUE[:MARKET]:TICKER)`);
-        }
+        const market = optionalText(args, 'market');
+        const instrument: ChartInstrument = {
+          venue: requiredText(args, 'venue'),
+          ticker: requiredText(args, 'ticker'),
+          ...(market === undefined ? {} : { market }),
+        };
         const store = await deps.charts(context ?? {});
         const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
-        const revision = await commitChart(target.store, {
-          instrument,
-          symbol: velaSymbolOf(instrument),
-        });
-        return { chart: target.slug, revision, instrument, symbol: velaSymbolOf(instrument) };
+        const revision = await commitChart(target.store, { instrument });
+        return { chart: target.slug, revision, instrument };
       },
     },
     {
@@ -594,7 +580,6 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         return {
           chart: target.slug,
           instrument: loaded.doc.instrument,
-          symbol: loaded.doc.symbol,
           timeframe: loaded.doc.timeframe,
           count: bars.length,
           bars,
@@ -755,7 +740,6 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         return {
           chart: target.slug,
           instrument: loaded.doc.instrument,
-          symbol: loaded.doc.symbol,
           timeframe: loaded.doc.timeframe,
           bars: bars.length,
           ...projection,

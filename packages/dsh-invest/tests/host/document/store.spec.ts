@@ -56,7 +56,6 @@ function custom(): ChartDocument {
     ...DEFAULT_CHART_DOCUMENT,
     revision: 3,
     instrument: { venue: 'binance', ticker: 'ETHUSDT' },
-    symbol: 'binance:ETHUSDT',
     timeframe: '1D',
     view: { from: 10, to: 10 + 30 * 86_400_000 },
   };
@@ -214,7 +213,7 @@ describe('commit:原子写与备份', () => {
     expect(result).toEqual({ ok: true, revision: 1 });
 
     const after = await readJson(chartFile()) as ChartDocument;
-    expect(after.symbol).toBe('binance:ETHUSDT');
+    expect(after.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
     expect(after.revision).toBe(1);
     // 备份是**上一版**的字节,不是"再序列化一次"的结果。
     expect(await readFile(backupFile(), 'utf8')).toBe(before);
@@ -337,7 +336,7 @@ describe('整份替换（replace）', () => {
     }, loaded.doc.revision);
     expect(result).toMatchObject({ ok: true, revision: loaded.doc.revision + 1 });
     const again = await store.load();
-    expect(again.ok && again.doc.symbol).toBe('binance:ETHUSDT');
+    expect(again.ok && again.doc.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
     expect(again.ok && again.doc.revision).toBe(loaded.doc.revision + 1);
   });
 

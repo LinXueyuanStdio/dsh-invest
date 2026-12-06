@@ -87,7 +87,9 @@ function mountDocumentsShell(overrides: { status?: number; document?: unknown } 
 
 /** 一条摘要。 */
 function chart(slug: string, name: string, extra: Partial<ChartSummary> = {}): ChartSummary {
-  return { slug, name, symbol: 'BINANCE:BTCUSDT', timeframe: '60', revision: 1, updatedAt: 1, source: 'file', ...extra };
+  return {
+    slug, name, instrument: { venue: 'BINANCE', ticker: 'BTCUSDT' }, timeframe: '60', revision: 1, updatedAt: 1, source: 'file', ...extra,
+  };
 }
 
 /** 默认 props。 */

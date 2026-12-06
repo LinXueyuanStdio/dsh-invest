@@ -11,34 +11,21 @@ import { createElement, type ReactNode } from 'react';
 import { velaSymbolOf } from '../../../shared/invest/identity.ts';
 import { instrumentOfVelaSymbol } from '../../chart/vela-symbol.ts';
 import { InstrumentDetailChart } from '../../components/instrument-detail-chart.tsx';
-import type { DetailChartPort, DetailContext, DetailTarget, InstrumentDetailTarget } from '../types.ts';
+import type { ChartInstrument } from '../../../shared/document.ts';
+import type { DetailChartPort, DetailContext, DetailTarget } from '../types.ts';
 
 /**
- * 图里换了 ticker 后，详情该打开的标的。
- *
- * 图给的 ticker 可能不带 venue；保持当前 venue/市场，避免又按第一个冒号拆一次
- * `instrumentId`。交回的是结构化目标：`openSymbol` 与详情实例都不必再拆串。
- * @param target - 当前详情目标。
- * @param symbol - 图交回的 ticker 或完整标的串。
+ * 图里换了标的后，详情该打开的标的。
+ * @param instrument - 图交回的结构化身份。
  * @returns 下一个结构化目标。
  */
-export function nextSymbolFor(target: InstrumentDetailTarget, symbol: string): DetailTarget {
-  const ref = instrumentOfVelaSymbol(symbol);
-  if (ref !== undefined) {
-    return {
-      instrumentId: ref.ticker,
-      venue: ref.venue,
-      ticker: ref.ticker,
-      ...(ref.market === undefined ? {} : { market: ref.market }),
-    };
-  }
-  const venue = target.venue ?? '';
-  if (venue === '') return { instrumentId: symbol, ticker: symbol };
+export function nextSymbolFor(instrument: ChartInstrument): DetailTarget {
   return {
-    instrumentId: symbol,
-    venue,
-    ticker: symbol,
-    ...(target.market === undefined ? {} : { market: target.market }),
+    instrumentId: instrument.ticker,
+    venue: instrument.venue,
+    ticker: instrument.ticker,
+    ...(instrument.market === undefined ? {} : { market: instrument.market }),
+    ...(instrument.type === undefined ? {} : { type: instrument.type }),
   };
 }
 
@@ -57,8 +44,8 @@ export function CoreChart(ctx: DetailContext): ReactNode {
     ...(ctx.colors.up === undefined ? {} : { upColor: ctx.colors.up }),
     ...(ctx.colors.down === undefined ? {} : { downColor: ctx.colors.down }),
     onPort: (port: DetailChartPort | undefined) => { ctx.attachChart(port); },
-    onSymbolChange: async (symbol: string) => {
-      ctx.openSymbol(nextSymbolFor(ctx.target, symbol));
+    onSymbolChange: async (instrument: ChartInstrument) => {
+      ctx.openSymbol(nextSymbolFor(instrument));
     },
   });
 }

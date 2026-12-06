@@ -133,7 +133,7 @@ describe('合并语义', () => {
     expect(result).toEqual({ ok: true, revision: 1 });
     const doc = await readJson(chartFile()) as ChartDocument;
     expect(doc.revision).toBe(1);
-    expect(doc.schemaVersion).toBe(1);
+    expect(doc.schemaVersion).toBe(2);
   });
 
   test('数组字段整块替换,而不是按 id 合并', async () => {
@@ -209,7 +209,7 @@ describe('基线', () => {
     expect(loaded).toMatchObject({ ok: true, source: 'file' });
     if (!loaded.ok) return;
     expect(loaded.doc.revision).toBe(1);
-    expect(loaded.doc.symbol).toBe('binance:ETHUSDT');
+    expect(loaded.doc.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
   });
 
   test('写盘失败时内存不前进:重试同一个 baseRevision 仍然成立', async () => {
@@ -235,7 +235,7 @@ describe('外部写入的防护', () => {
   test('load 之后文件被换成不认识的版本:提交被拒,且一个字节都不写', async () => {
     const store = createDocumentStore({ file: chartFile() });
     await store.load(); // rev 0 的 v1 文档
-    const newer = `${JSON.stringify({ ...DEFAULT_CHART_DOCUMENT, schemaVersion: 2, revision: 7 }, null, 2)}\n`;
+    const newer = `${JSON.stringify({ ...DEFAULT_CHART_DOCUMENT, schemaVersion: 3, revision: 7 }, null, 2)}\n`;
     await writeFile(chartFile(), newer, 'utf8');
 
     expect(await store.commit({ instrument: { venue: 'binance', ticker: 'ETHUSDT' } }, 0))

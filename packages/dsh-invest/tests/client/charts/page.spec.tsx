@@ -48,7 +48,7 @@ function response(status: number, body: unknown): FetchResponseLike {
 /** 一张摘要。 */
 function summary(slug: string, name: string): ChartSummary {
   return {
-    slug, name, symbol: `BINANCE:${slug.toUpperCase()}`, timeframe: '60',
+    slug, name, instrument: { venue: 'BINANCE', ticker: slug.toUpperCase() }, timeframe: '60',
     revision: 1, updatedAt: 1, source: 'file',
   };
 }
@@ -709,7 +709,7 @@ describe('ChartTabsPage', () => {
 
     const post = server.calls.find((call) => call.method === 'POST' && call.url === '/dsh-invest/charts');
     expect(post?.body).toBeDefined();
-    expect(JSON.parse(post!.body!)).toMatchObject({ document: { schemaVersion: 1 } });
+    expect(JSON.parse(post!.body!)).toMatchObject({ document: { schemaVersion: 2 } });
     view.unmount();
   });
 
@@ -796,14 +796,12 @@ describe('ChartTabsPage', () => {
       if (input === '/dsh-invest/charts/btc' && (init?.method ?? 'GET').toUpperCase() === 'POST') {
         const patch = JSON.parse(String(init?.body ?? '{}')).patch as {
           instrument: { ticker: string; name?: string };
-          symbol?: string;
         };
         server.state.charts = server.state.charts.map((chart) => (
           chart.slug === 'btc'
             ? {
                 ...chart,
                 name: patch.instrument.name ?? patch.instrument.ticker,
-                ...(patch.symbol === undefined ? {} : { symbol: patch.symbol }),
               }
             : chart
         ));

@@ -8,6 +8,7 @@
  */
 
 import type { ChartInstrument } from './document.ts';
+import { velaSymbolOf } from './invest/identity.ts';
 
 /** 列表里一张图的摘要。`broken` 的图也必须在列表里（否则用户看不见也删不掉）。 */
 export interface ChartSummary {
@@ -20,8 +21,6 @@ export interface ChartSummary {
   name: string;
   /** 结构化标的；坏图读不出文档时缺席。 */
   instrument?: ChartInstrument;
-  /** 派生的 Vela 串 `VENUE:TICKER`；身份用 `instrument`。 */
-  symbol: string;
   timeframe: string;
   revision: number;
   /** `chart.json` 的 mtime（epoch ms）；读不到时 0。 */
@@ -61,6 +60,15 @@ export interface ChartIndex {
   schemaVersion: 1;
   open: string[];
   active: string | null;
+}
+
+/**
+ * 摘要的展示标签：有结构时按 `venue:ticker` 显示，坏图退回 slug。
+ * @param chart - 列表摘要。
+ * @returns 展示标签。
+ */
+export function chartLabelOf(chart: Pick<ChartSummary, 'slug' | 'instrument'>): string {
+  return chart.instrument === undefined ? chart.slug : velaSymbolOf(chart.instrument);
 }
 
 /**

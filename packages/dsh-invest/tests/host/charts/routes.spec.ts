@@ -86,7 +86,7 @@ describe('GET /charts/:slug', () => {
     const store = await readyStore();
     const res = await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${await firstSlug(store)}` });
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toMatchObject({ document: { symbol: DEFAULT_CHART_DOCUMENT.symbol }, revision: 1 });
+    expect(JSON.parse(res.body)).toMatchObject({ document: { instrument: DEFAULT_CHART_DOCUMENT.instrument }, revision: 1 });
   });
 
   test('ETag 按 revision 走;If-None-Match 命中回 304', async () => {
@@ -117,7 +117,7 @@ describe('GET /charts/:slug', () => {
   test('版本不认识 → 500 not-implemented', async () => {
     const store = await readyStore();
     await mkdir(join(chartsRoot(dir), 'bad'), { recursive: true });
-    await writeFile(join(chartsRoot(dir), 'bad', 'chart.json'), JSON.stringify({ schemaVersion: 2 }), 'utf8');
+    await writeFile(join(chartsRoot(dir), 'bad', 'chart.json'), JSON.stringify({ schemaVersion: 3 }), 'utf8');
     const res = await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/bad` });
     expect(res.statusCode).toBe(500);
     expect(JSON.parse(res.body)).toMatchObject({ code: 'not-implemented' });
@@ -147,7 +147,7 @@ describe('GET /bootstrap', () => {
     expect(body['chartSlug']).toBe(slug);
     expect((body['charts'] as { charts?: unknown }).charts).toBeInstanceOf(Array);
     expect((body['charts'] as { open?: unknown }).open).toBeInstanceOf(Array);
-    expect(body['document']).toMatchObject({ symbol: DEFAULT_CHART_DOCUMENT.symbol });
+    expect(body['document']).toMatchObject({ instrument: DEFAULT_CHART_DOCUMENT.instrument });
     expect(body['revision']).toBe(1);
     expect(body['settings']).toMatchObject({ schemaVersion: DEFAULT_SETTINGS.schemaVersion });
     expect(body['sources']).toEqual([{ id: 'demo', label: { zh: '演示', en: 'Demo' } }]);
@@ -219,7 +219,7 @@ describe('POST /charts', () => {
     const res = await invoke(handlerFor(store), {
       method: 'POST',
       url: `${ROUTE_PREFIX}/charts`,
-      chunks: [JSON.stringify({ document: { schemaVersion: 2 } })],
+      chunks: [JSON.stringify({ document: { schemaVersion: 3 } })],
     });
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body)).toMatchObject({ code: 'not-implemented' });
@@ -285,8 +285,8 @@ describe('POST /charts/:slug', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ revision: read.revision + 1 });
-    const after = JSON.parse((await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${slug}` })).body) as { document: { symbol: string } };
-    expect(after.document.symbol).toBe('binance:ETHUSDT');
+    const after = JSON.parse((await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${slug}` })).body) as { document: { instrument: unknown } };
+    expect(after.document.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
   });
 
   test('过期 revision → 409 stale-revision，带当前 revision', async () => {
