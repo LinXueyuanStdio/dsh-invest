@@ -831,7 +831,7 @@ describe('router.open', () => {
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
       hub: { subscribe } as never,
     });
-    const result = await router.open({ instrument: '510050', timeframe: '1d' }, sink);
+    const result = await router.open({ venue: 'sse', ticker: '510050', timeframe: '1d' }, sink);
     expect(result).toMatchObject({ ok: true });
     expect(subscribe).toHaveBeenCalledWith(
       'sse',
@@ -862,7 +862,7 @@ describe('router.open', () => {
       hub: { subscribe: vi.fn(async () => ({ key: 'topic', stop })) } as never,
     });
     const controller = new AbortController();
-    const result = await router.open({ instrument: '510050', timeframe: '1d' }, sink, controller.signal);
+    const result = await router.open({ venue: 'sse', ticker: '510050', timeframe: '1d' }, sink, controller.signal);
     expect(result.ok).toBe(true);
     controller.abort();
     expect(stop).toHaveBeenCalledTimes(1);
@@ -874,7 +874,7 @@ describe('router.open', () => {
       directory: directoryFor(['D'], () => true),
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
     });
-    expect(await bare.open({ instrument: '510050', timeframe: '1d' }, sink))
+    expect(await bare.open({ venue: 'sse', ticker: '510050', timeframe: '1d' }, sink))
       .toMatchObject({ ok: false, code: 'not-covered' });
 
     const withHub = createInvestRouter({
@@ -884,7 +884,7 @@ describe('router.open', () => {
     });
     const controller = new AbortController();
     controller.abort();
-    expect(await withHub.open({ instrument: '510050', timeframe: '1d' }, sink, controller.signal))
+    expect(await withHub.open({ venue: 'sse', ticker: '510050', timeframe: '1d' }, sink, controller.signal))
       .toMatchObject({ ok: false, code: 'cancelled' });
     expect(subscribe).not.toHaveBeenCalled();
   });
@@ -895,7 +895,7 @@ describe('router.open', () => {
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
       hub: { subscribe: vi.fn(async () => { throw new FeedError('not-covered', '没有 stream 切面'); }) } as never,
     });
-    expect(await router.open({ instrument: '510050', timeframe: '1d' }, sink))
+    expect(await router.open({ venue: 'sse', ticker: '510050', timeframe: '1d' }, sink))
       .toMatchObject({ ok: false, code: 'not-covered' });
   });
 });
@@ -972,7 +972,7 @@ describe('router.open 的 session', () => {
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
       hub: { subscribe } as never,
     });
-    await router.open({ instrument: '510050', timeframe: '1d', session: 'extended' }, sink);
+    await router.open({ venue: 'sse', ticker: '510050', timeframe: '1d', session: 'extended' }, sink);
     expect(subscribe).toHaveBeenCalledWith(
       'sse',
       expect.objectContaining({ session: 'extended', channel: 'bars' }),
