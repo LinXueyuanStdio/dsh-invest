@@ -1298,10 +1298,12 @@ export function installVelaExtensions(): void {
         const dispose = rich.mount(host, {
           ...(binding?.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
           ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
-          onSelectSymbol: (symbol) => {
+          onSelectChart: (target) => {
             // 用户在这一层选标的才算浏览行为;程序化 setSymbol 不经过这里。
+            const symbol = velaSymbolOf(target);
             if (symbol !== api.symbol) reportToHost('ui.chart.symbol', { instrument: symbol });
-            api.setSymbol(symbol);
+            // 结构化换标的:市场轴/名字/资产类别直接交给图表,不再经过字符串反解。
+            api.setSymbolWithInstrument(target);
           },
           ...(api.headerSlot === undefined ? {} : { headerSlot: api.headerSlot }),
           dockStrip: (element) => api.dockStrip(element),

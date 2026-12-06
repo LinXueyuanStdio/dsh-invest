@@ -1480,6 +1480,36 @@ describe('交互', () => {
     view.unmount();
   });
 
+  it('选中行 → 图表拿到结构化标的(名字/市场/资产类别),不再拼串', async () => {
+    const doc = baseDocument();
+    makeFetch({
+      ...doc,
+      items: [{
+        id: 'i-0',
+        venue: 'tencent',
+        ticker: '600519',
+        name: '贵州茅台',
+        groupId: 'g1',
+        order: 0,
+        addedAt: 1,
+      }],
+    });
+    const onSelectInstrument = vi.fn();
+    const { view } = render({ velaPanel: true, onSelectInstrument });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => {
+      view.query('[data-testid="select-first"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    // assetClass 来自源投影(`/sources`),不在下游从 ticker 猜。
+    expect(onSelectInstrument).toHaveBeenCalledWith({
+      venue: 'tencent',
+      ticker: '600519',
+      name: '贵州茅台',
+      assetClass: 'equity',
+    });
+    view.unmount();
+  });
+
   it('搜索过滤;清空恢复', async () => {
     makeFetch();
     const { view } = render();

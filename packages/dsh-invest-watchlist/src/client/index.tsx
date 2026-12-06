@@ -35,7 +35,6 @@ import {
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { LazyWatchlistSurface } from './lazy-watchlist-surface.tsx';
 import { makeWatchlistWindow } from './window.tsx';
-import { chartSymbolOf } from './symbol.ts';
 import { setWatchlistHistory } from './history.ts';
 import { builtInColumns } from './columns.ts';
 import { positionsSourceOf, type PositionsSource } from './positions.ts';
@@ -530,10 +529,7 @@ export function apply(ctx: ClientCtx): void {
                     ? {}
                     : { onPanelMaximizedChange: api.onPanelMaximizedChange }),
                   onNotify: (message) => notify(message),
-                  onSelectInstrument: (symbol) => {
-                    const chartSymbol = chartSymbolOf(symbol);
-                    if (chartSymbol !== undefined) api.onSelectSymbol(chartSymbol);
-                  },
+                  onSelectInstrument: (target) => api.onSelectChart(target),
                 }));
               };
               if (typeof ResizeObserver === 'undefined') {

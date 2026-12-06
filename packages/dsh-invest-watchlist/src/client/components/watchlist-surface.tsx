@@ -90,6 +90,7 @@ import type {
   InstrumentDetailTarget,
   InvestScope,
   InvestWorkbenchServiceLike,
+  WatchlistChartTarget,
   WatchlistFieldDecl,
   WatchlistGroup,
   WatchlistItem,
@@ -249,8 +250,8 @@ export interface WatchlistSurfaceProps {
   readonly settings: WatchlistSettingsStore;
   /** 成功动作的通知出口(缺省静默)。 */
   readonly onNotify?: (message: string) => void;
-  /** 选中一行时额外通知宿主(图表页侧栏用它切图表);参数是 `VENUE[:MARKET]:TICKER`。 */
-  readonly onSelectInstrument?: (symbol: string) => void;
+  /** 选中一行时额外通知宿主(图表页侧栏用它切图表);带结构化身份,不拼串。 */
+  readonly onSelectInstrument?: (target: WatchlistChartTarget) => void;
   /** 图表页侧栏不显示底部的手动输入行;添加仍走工具栏的 +。 */
   readonly showAddBar?: boolean;
   /** 图表页侧栏不显示「选中一行查看详情」提示。 */
@@ -1655,7 +1656,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         /* 联动是可选面 */
       }
       try {
-        props.onSelectInstrument?.(instrumentSymbolOf(item));
+        const assetClass = venueMeta.get(item.venue)?.assetClass;
+        props.onSelectInstrument?.({
+          venue: item.venue,
+          ticker: item.ticker,
+          ...(item.market === undefined ? {} : { market: item.market }),
+          ...(item.name === undefined ? {} : { name: item.name }),
+          ...(assetClass === undefined ? {} : { assetClass }),
+        });
       } catch {
         /* 侧栏联动是可选面 */
       }
