@@ -640,6 +640,7 @@ function paperExecutionOf(markets: readonly MarketDecl[], venueId: string): Exec
       publicData: createCcxtPaperPublic({
         egress: () => scope.egress(),
         exchange: exchangeIdOfVenue(venueId) ?? venueId,
+        market: one,
         ...(scope.warn === undefined ? {} : { warn: scope.warn }),
       }),
     }),
@@ -701,6 +702,7 @@ function executionOf(
         publicData: createCcxtPaperPublic({
           egress: () => scope.egress(),
           exchange: exchangeIdOfVenue(venueIdOfExchange(info.id)) ?? info.id,
+          market,
           ...(scope.warn === undefined ? {} : { warn: scope.warn }),
         }),
       })

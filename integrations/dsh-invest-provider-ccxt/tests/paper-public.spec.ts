@@ -50,12 +50,27 @@ function publicOf(exchange: CcxtExchangeLike = EXCHANGE) {
     data: createCcxtPaperPublic({
       egress: calls.egress,
       exchange: 'coinbase',
+      market: 'linear-usdt',
       load: async () => exchange,
     }),
   };
 }
 
 describe('ccxt paper public data', () => {
+  it('market：spot/linear/inverse 与 contractSize', async () => {
+    const linear = publicOf();
+    await expect(linear.data.market('BTC/USDT')).resolves.toEqual({ kind: 'linear', contractSize: 1 });
+
+    const inverse = publicOf({
+      precisionMode: 4,
+      markets: {
+        'BTC/USD:BTC': { symbol: 'BTC/USD:BTC', inverse: true, type: 'swap', contractSize: 100, settle: 'BTC' },
+      },
+      fetchTicker: async () => ({ last: '50000' }),
+    } as CcxtExchangeLike);
+    await expect(inverse.data.market('BTC/USD:BTC')).resolves.toEqual({ kind: 'inverse', contractSize: 100, settle: 'BTC' });
+  });
+
   it('markets 的 precision/limits/contractSize → PaperInstrument', async () => {
     const { data } = publicOf();
     await expect(data.instrument('BTC/USDT')).resolves.toEqual({
@@ -100,6 +115,7 @@ describe('ccxt paper public data', () => {
     const data = createCcxtPaperPublic({
       egress: async () => { throw new Error('network down'); },
       exchange: 'coinbase',
+      market: 'linear-usdt',
       load: async () => ({
         precisionMode: 4,
         markets: undefined,
