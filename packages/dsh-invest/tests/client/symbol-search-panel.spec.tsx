@@ -365,3 +365,66 @@ describe('SymbolSearchPanel 的跨搜索多选', () => {
   });
 });
 
+
+describe('SymbolSearchPanel 的结果顺序', () => {
+  it('先按相关度，再按市场与主流币', async () => {
+    const rows: SymbolCatalogRow[] = [
+      { venue: 'binance', market: 'spot', ticker: 'ADA/USDT', base: 'ADA', quote: 'USDT', name: 'Cardano' },
+      { venue: 'binance', market: 'spot', ticker: 'ETHFI/USDT', base: 'ETHFI', quote: 'USDT', name: 'ether.fi' },
+      { venue: 'binance', market: 'spot', ticker: 'BTC/USDT', base: 'BTC', quote: 'USDT', name: 'Bitcoin' },
+      { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', base: 'ETH', quote: 'USDT', name: 'Ethereum' },
+    ];
+    const api: SymbolCatalogPort = {
+      async sources() {
+        return [{
+          id: 'binance',
+          label: { zh: '币安', en: 'Binance' },
+          assetClass: 'crypto',
+          order: 0,
+          venue: { capabilities: { enumerate: true } },
+        }];
+      },
+      async catalogStatus() {
+        return { ok: true, index: { available: true, rows: rows.length } };
+      },
+      async catalogSearch(q, limit, offset) {
+        const take = limit ?? 500;
+        return {
+          ok: true,
+          q,
+          rows: rows.slice(offset ?? 0, (offset ?? 0) + take),
+          total: rows.length,
+          limit: take,
+        };
+      },
+      async catalogWarm() {
+        return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
+      },
+    };
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={api}
+        mode="dialog"
+        selection="single"
+        loadQuotes={async () => new Map()}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+    const names = (): readonly (string | null)[] =>
+      view.queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong').map((node) => node.textContent);
+    expect(names()).toEqual(['Bitcoin', 'Ethereum', 'Cardano', 'ether.fi']);
+
+    const input = view.query('[data-testid="batch-input"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setter?.call(input, 'ETH');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await settle(500);
+    expect(names().slice(0, 2)).toEqual(['Ethereum', 'ether.fi']);
+    view.unmount();
+  });
+});
