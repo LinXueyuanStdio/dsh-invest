@@ -347,6 +347,8 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
   const data = objectOf(event.data) ?? {};
   const base = { seq: event.seq, id: `event:${String(event.seq)}`, priority: 'normal' as const, time: event.time };
   if (event.type === 'title/title') return undefined;
+  /* plugin: 是执行器自己的账本（信封 ignorable），不是对话事实。 */
+  if (event.type.startsWith('plugin:')) return undefined;
   if (event.type.startsWith('session/')) return sessionRow(t, event, view, data);
   if (event.type.startsWith('order/')) return orderRow(t, event, view, data);
   if (event.type === 'fill/fill') return fillRow(t, event, view, data);

@@ -99,7 +99,7 @@ it('reads through an async lastSeq and picks up appended events', async () => {
   expect(next.activity.map((entry) => entry.seq)).toContain(11);
 });
 
-it('keeps the clock and book fields the chat renders, and hides plugin records', async () => {
+it('keeps the clock and book fields the chat renders', async () => {
   const api = apiOf([
     ...BASE,
     event(11, 'scheduler/tick', {
@@ -116,7 +116,8 @@ it('keeps the clock and book fields the chat renders, and hides plugin records',
     event(15, 'order/partial', { clientOrderId: 'c1', filledQty: 2 }),
   ]);
   const view = await api.snapshot('exs_1');
-  expect(view.activity.map((entry) => entry.type)).not.toContain('plugin:executor-state');
+  /* 原始通道保留 plugin: 记录（投影忽略它）；是否画由对话层决定。 */
+  expect(view.activity.map((entry) => entry.type)).toContain('plugin:executor-state');
   expect(view.activity.find((entry) => entry.type === 'scheduler/tick')?.data)
     .toMatchObject({ evaluated: 3, fired: 2 });
   expect(view.activity.find((entry) => entry.type === 'cycle/start')?.data)
@@ -125,11 +126,6 @@ it('keeps the clock and book fields the chat renders, and hides plugin records',
     .toMatchObject({ balances: { currency: 'USDT', equity: 10_050 } });
   expect(view.activity.find((entry) => entry.type === 'order/partial')?.data)
     .toMatchObject({ filledQty: 2 });
-
-  const frames: unknown[] = [];
-  for await (const frame of api.journal('exs_1')) frames.push(frame);
-  const opened = frames[0] as { entries: readonly { type: string }[] };
-  expect(opened.entries.map((entry) => entry.type)).not.toContain('plugin:executor-state');
 });
 
 it('pages history on cycle boundaries and journals open turns', async () => {

@@ -190,18 +190,6 @@ function activityOf(event: ExecutorEvent): ActivityEventView {
   return { seq: event.seq, time: event.at, type: event.type, data: activityData(event.data) };
 }
 
-/**
- * `plugin:` 记录是执行器/宿主自己的账本（信封强制 `ignorable`），投影也不消费它；
- * 把它当未知事件摊进对话，只会让每次状态落盘都多一张「未知事件」卡。
- */
-function isVisibleActivity(event: ExecutorEvent): boolean {
-  return !event.type.startsWith('plugin:');
-}
-
-function activitiesOf(events: readonly ExecutorEvent[]): readonly ActivityEventView[] {
-  return events.filter(isVisibleActivity).map(activityOf);
-}
-
 function historyWindow(page: SelectedHistoryPage): ExecutorHistoryWindow {
   return {
     firstSeq: page.firstSeq,
@@ -403,7 +391,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
     page: SelectedHistoryPage,
   ): ExecutorSessionView => ({
     ...structuredClone(refreshTimedFields(baseViewOf(record, replay), now())),
-    activity: activitiesOf(page.events),
+    activity: page.events.map(activityOf),
     history: historyWindow(page),
   });
 
@@ -468,7 +456,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       return {
         ...historyWindow(page),
         asOfSeq: page.asOfSeq,
-        activity: activitiesOf(page.events),
+        activity: page.events.map(activityOf),
         chatBaseline: await baselineAt(record, replay, page.asOfSeq),
       };
     },
@@ -488,7 +476,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       yield {
         type: 'opened',
         cursor,
-        entries: activitiesOf(tail.events),
+        entries: tail.events.map(activityOf),
         hasMore: tail.hasMore,
         projections: projectionsOf(view),
         chatBaseline: chatBaselineOf(baselineStateOf(replay.state), replay.lastSeq),
@@ -506,7 +494,6 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         for (const event of next.events) {
           if (event.seq <= cursor) continue;
           cursor = event.seq;
-          if (!isVisibleActivity(event)) continue;
           yield { type: 'entry', entry: activityOf(event) };
         }
       }
