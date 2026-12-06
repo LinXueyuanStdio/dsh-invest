@@ -63,12 +63,18 @@ function expectedOf(args: unknown): string | undefined {
 function ruleOf(value: unknown): PriceAlertRule | undefined {
   const record = recordOf(value);
   if (record === undefined) return undefined;
+  const venueLabel = recordOf(record['venueLabel']);
   return {
     venue: String(record['venue'] ?? ''),
     ticker: String(record['ticker'] ?? ''),
     timeframe: String(record['timeframe'] ?? '1m') as PriceAlertRule['timeframe'],
     direction: (record['direction'] === 'below' ? 'below' : 'above'),
     level: typeof record['level'] === 'number' ? record['level'] : Number.NaN,
+    ...(typeof record['assetClass'] === 'string' ? { assetClass: record['assetClass'] } : {}),
+    ...(typeof record['marketType'] === 'string' ? { marketType: record['marketType'] } : {}),
+    ...(venueLabel !== undefined && typeof venueLabel['zh'] === 'string' && typeof venueLabel['en'] === 'string'
+      ? { venueLabel: { zh: venueLabel['zh'], en: venueLabel['en'] } }
+      : {}),
   };
 }
 
