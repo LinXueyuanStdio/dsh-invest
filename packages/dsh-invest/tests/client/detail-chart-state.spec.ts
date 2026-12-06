@@ -13,17 +13,20 @@ describe('detail chart state api', () => {
   it('GET 404 返回 undefined，200 返回 state', async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(response(404, { ok: false }))
-      .mockResolvedValueOnce(response(200, { ok: true, state: { charts: [{ timeframe: '60' }] } }));
+      .mockResolvedValueOnce(response(200, { ok: true, state: { charts: [{ timeframe: '60' }] } }))
+      .mockResolvedValueOnce(response(200, { ok: true, state: { charts: [{ timeframe: 'D' }] } }));
     const api = createDetailChartStateApi({ fetchImpl });
     expect(await api.load('binance', 'BTCUSDT')).toBeUndefined();
     expect(await api.load('binance', 'BTCUSDT')).toEqual({ charts: [{ timeframe: '60' }] });
     expect(fetchImpl.mock.calls[0]?.[0]).toBe('/dsh-invest/detail-chart/binance/BTCUSDT');
+    await api.load('binance', 'BTCUSDT', 'linear-usdt');
+    expect(fetchImpl.mock.calls[2]?.[0]).toBe('/dsh-invest/detail-chart/binance/BTCUSDT?market=linear-usdt');
   });
 
   it('PUT 把 state 包进 JSON body', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(response(200, { ok: true }));
     const api = createDetailChartStateApi({ fetchImpl });
-    await api.save('binance', 'BTCUSDT', { charts: [{ timeframe: 'D' }] });
+    await api.save('binance', 'BTCUSDT', undefined, { charts: [{ timeframe: 'D' }] });
     const init = fetchImpl.mock.calls[0]?.[1] as { method: string; body: string };
     expect(init.method).toBe('PUT');
     expect(JSON.parse(init.body)).toEqual({ state: { charts: [{ timeframe: 'D' }] } });

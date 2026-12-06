@@ -812,7 +812,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     let cancelled = false;
     setStateReady(false);
     setSavedState(undefined);
-    void stateApi.load(venue, ticker).then((state) => {
+    void stateApi.load(venue, ticker, target?.market).then((state) => {
       if (!cancelled) setSavedState(state);
     }).catch(() => {
       if (!cancelled) setSavedState(undefined);
@@ -820,7 +820,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       if (!cancelled) setStateReady(true);
     });
     return () => { cancelled = true; };
-  }, [venue, ticker, stateApi]);
+  }, [venue, ticker, target?.market, stateApi]);
 
   // 周期列表:注入优先;否则按 venue 的 `/sources` 投影读一次。**读不到就放全部**,
   // 但只有真正读完了才建图 —— 否则 topbar 会先用 5 档占位、随后换一份支持列表。
@@ -931,7 +931,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           },
           onStateChange: (state) => {
             if (disposed) return;
-            void stateApi.save(venue, ticker, state).catch(() => { /* 持久化失败不挡图 */ });
+            void stateApi.save(venue, ticker, target?.market, state).catch(() => { /* 持久化失败不挡图 */ });
           },
         });
         if (disposed || !mountedRef.current) {
@@ -953,7 +953,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       const current = chartRef.current;
       const state = current?.getState?.();
       if (state !== undefined) {
-        void stateApi.save(venue, ticker, state).catch(() => { /* 持久化失败不挡图 */ });
+        void stateApi.save(venue, ticker, target?.market, state).catch(() => { /* 持久化失败不挡图 */ });
       }
       current?.destroy();
       chartRef.current = undefined;
@@ -961,7 +961,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
     // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, stateApi]);
+  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target?.market, stateApi]);
 
   /*
    * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读
