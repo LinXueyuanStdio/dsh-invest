@@ -99,6 +99,39 @@ it('reads through an async lastSeq and picks up appended events', async () => {
   expect(next.activity.map((entry) => entry.seq)).toContain(11);
 });
 
+it('keeps the clock and book fields the chat renders, and hides plugin records', async () => {
+  const api = apiOf([
+    ...BASE,
+    event(11, 'scheduler/tick', {
+      at: 61_000, scheduledAt: 61_000, cause: 'bar', evaluated: 3, fired: 2, nextAt: 121_000,
+    }),
+    event(12, 'cycle/start', {
+      cycleId: 'cy_1', stimulus: { kind: 'clock', cause: 'bar', at: 61_000, scheduledAt: 61_000, tickSeq: 1 },
+    }),
+    event(13, 'book/snapshot', {
+      executorId: PERP, accountId: 'a-perp', source: 'venue',
+      balances: { currency: 'USDT', cash: 10_000, equity: 10_050 }, positions: [{ instrument: 'BTCUSDT' }],
+    }),
+    { ...event(14, 'plugin:executor-state', { executorId: PERP, state: { cash: 10_000 } }), ignorable: true as const },
+    event(15, 'order/partial', { clientOrderId: 'c1', filledQty: 2 }),
+  ]);
+  const view = await api.snapshot('exs_1');
+  expect(view.activity.map((entry) => entry.type)).not.toContain('plugin:executor-state');
+  expect(view.activity.find((entry) => entry.type === 'scheduler/tick')?.data)
+    .toMatchObject({ evaluated: 3, fired: 2 });
+  expect(view.activity.find((entry) => entry.type === 'cycle/start')?.data)
+    .toMatchObject({ stimulus: { cause: 'bar', tickSeq: 1 } });
+  expect(view.activity.find((entry) => entry.type === 'book/snapshot')?.data)
+    .toMatchObject({ balances: { currency: 'USDT', equity: 10_050 } });
+  expect(view.activity.find((entry) => entry.type === 'order/partial')?.data)
+    .toMatchObject({ filledQty: 2 });
+
+  const frames: unknown[] = [];
+  for await (const frame of api.journal('exs_1')) frames.push(frame);
+  const opened = frames[0] as { entries: readonly { type: string }[] };
+  expect(opened.entries.map((entry) => entry.type)).not.toContain('plugin:executor-state');
+});
+
 it('pages history on cycle boundaries and journals open turns', async () => {
   const events = [
     ...BASE,
