@@ -58,6 +58,18 @@ paper 的公式一致；在没有 `contractSize` 时拒绝下单，不猜 1。
 
 ## P1 · 账户级数据
 
+### 决策（2026-12-06）
+
+采用「**默认 preset + 可选只读连接**」：
+
+- 没有只读 Key：用显式 preset（VIP0、默认杠杆/保证金档位），界面标注「按 preset 估算」。
+- 有只读 Key：精确读取 fee / leverage bracket / maintenance margin，界面标注「live parity」。
+
+**只读 Key 的落点 v1 选 venue 级 provider config**（`binance-paper-data` / `ccxt-<exchange>-paper-data`），
+不引入 per-session `dataConnectionId`。理由：paper 账户是会话内部的，不需要让每个 paper 账户
+再引用一条交易所连接；venue 级 key 只服务数据读取，不参与下单。后续如果用户想复用已有
+live 连接，再加 `dataConnectionId`，两者并存。
+
 ### 方案
 
 1. `CreatePaperAccountSpec` 增加 `dataConnectionId?: string`；header 记住。
