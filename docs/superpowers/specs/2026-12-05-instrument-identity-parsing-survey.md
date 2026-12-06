@@ -872,3 +872,20 @@ membership。
    状态里出现。
 3. **展示标签集中到一处**：列表/标签条用 `chartLabelOf` 从 `instrument` 生成
    `venue:ticker`，不再读摘要里的 `symbol`。
+
+### 详情页键、窗口模型与门禁（2026-12-07）
+
+1. **详情页键只派生一次**：`InstrumentDetailTarget` 删除 `instrumentId`（输入不再接受
+   页面键），`detailTargetOf` 从 `venue`/`market`/`ticker` 用 `instrumentSymbolOf` 派生；
+   `detail.open` 的动作参数与最后标的的落盘都不再带这个键。自选、行情页、
+   首页与图表换标的只交结构。
+2. **窗口模型改结构化**：`WindowSeed.instrument` / `InvestWindow.instrument` /
+   `WindowPatch.instrument` 改为 `ChartInstrument`，`displayedInstrument` 返回结构；
+   `data-dsh-invest-window-instrument` 仍在渲染时序列化一次（DOM 属性只能是串）。
+3. **日志不再拼页面键**：删掉自选侧栏 `ui.chart.symbol` 与 `ui.watchlist.add/remove`
+   里的 `instrument` 串；三处都没有消费方。
+4. **门禁补洞**：`scripts/identity-parsing.mjs` 新增 `--templates`（模板拼
+   `instrumentId`，只扫应用层）与 `--stale-allows`（白名单里文件/行文本已消失的条目），
+   模板基线 5 条全部是 provider 榜单行的展示 id；顺带删掉 `charts/actions` 的过期白名单。
+   `tests/build` 里拿 `directory.ts` 当白名单正例的旧夹具改为仍在白名单里的
+   canvas 调用点。

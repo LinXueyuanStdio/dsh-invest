@@ -74,6 +74,22 @@ function scanParsersAt(root: string): Entry[] {
   })) as Entry[];
 }
 
+/** 跑一次模板拼页面键扫描。 */
+function scanTemplatesAt(root: string): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--root', root, '--templates'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
+/** 指定扫描根的解析器白名单失效项。 */
+function staleAllowsAt(root: string): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--root', root, '--stale-allows'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
 describe('标的身份解析', () => {
   test('没有 baseline 之外的新增解析', { timeout: 30_000 }, () => {
     const known = new Set(baseline.map(keyOf));
@@ -90,15 +106,15 @@ describe('标的身份解析', () => {
   test('规范解析器白名单按行：同一文件里的新调用也会失败', () => {
     const root = mkdtempSync(join(tmpdir(), 'identity-gate-'));
     try {
-      const file = join(root, 'packages/dsh-invest/src/host/invest/directory.ts');
+      const file = join(root, 'packages/dsh-invest-canvas/src/client/cards/target.ts');
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, 'const parsed = parseInstrument(instrument);\n');
+      writeFileSync(file, 'const ref = parseInstrumentRef(text);\n');
       expect(scanParsersAt(root)).toEqual([]);
 
-      writeFileSync(file, 'const parsed = parseInstrument(instrument);\nconst extra = parseInstrument(unknown);\n');
+      writeFileSync(file, 'const ref = parseInstrumentRef(text);\nconst extra = parseInstrumentRef(unknown);\n');
       expect(scanParsersAt(root)).toHaveLength(1);
 
-      writeFileSync(file, 'export function parseInstrument(text: string) { return text; }\nconst extra = parseInstrumentRef(value);\n');
+      writeFileSync(file, 'export function parseInstrumentRef(text: string) { return text; }\nconst extra = parseInstrumentRef(value);\n');
       expect(scanParsersAt(root)).toHaveLength(1);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -120,6 +136,45 @@ describe('标的身份解析', () => {
     const current = new Set(scanShapes().map(keyOf));
     const stale = shapeBaseline.filter((entry) => !current.has(keyOf(entry)));
     expect(stale, stale.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+
+  test('模板拼 instrumentId 只在规范函数里', () => {
+    const root = mkdtempSync(join(tmpdir(), 'identity-template-'));
+    try {
+      const file = join(root, 'packages/dsh-invest/src/client/a.ts');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'const instrumentId = `${venue}:${ticker}`;\n');
+      expect(scanTemplatesAt(root)).toHaveLength(1);
+
+      // 错误消息里的同一个串不是身份字段。
+      writeFileSync(file, 'throw new Error(`${venue}:${ticker} 没有价格`);\n');
+      expect(scanTemplatesAt(root)).toHaveLength(0);
+
+      const host = join(root, 'integrations/dsh-invest-provider-x/src/host/b.ts');
+      mkdirSync(dirname(host), { recursive: true });
+      writeFileSync(host, 'const instrumentId = `${venue}:${ticker}`;\n');
+      expect(scanTemplatesAt(root)).toHaveLength(0);
+
+      const client = join(root, 'integrations/dsh-invest-provider-x/src/client/c.ts');
+      mkdirSync(dirname(client), { recursive: true });
+      writeFileSync(client, 'const instrumentId = `${venue}:${ticker}`;\n');
+      expect(scanTemplatesAt(root)).toHaveLength(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('解析器白名单没有失效条目', { timeout: 30_000 }, () => {
+    expect(staleAllowsAt(ROOT)).toEqual([]);
+    // 空根下一个条目都命中不了，说明检查真的在比「文件 + 行文本」。
+    const empty = mkdtempSync(join(tmpdir(), 'identity-allow-'));
+    try {
+      const stale = staleAllowsAt(empty);
+      expect(stale.length).toBeGreaterThan(0);
+      expect(stale.map((entry) => entry.file)).toContain('packages/dsh-invest/src/client/chart/vela-symbol.ts');
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
   });
 
   test('形状判据只扫应用层，不扫 provider 的 host 侧', () => {

@@ -1,0 +1,37 @@
+[
+  {
+    "file": "integrations/dsh-invest-provider-eastmoney/src/client/rankings.ts",
+    "line": 72,
+    "text": "return { instrumentId: `${venue}:${ticker}`, venue, ticker };",
+    "rule": "template-instrument-id",
+    "reason": "provider 榜单行的展示 id；打开详情已走结构化 target，等榜单行统一用 instrumentRefKey 后再删"
+  },
+  {
+    "file": "integrations/dsh-invest-provider-sina/src/client/rankings.ts",
+    "line": 72,
+    "text": "return { instrumentId: `${venue}:${code}`, venue, ticker: code };",
+    "rule": "template-instrument-id",
+    "reason": "provider 榜单行的展示 id；打开详情已走结构化 target，等榜单行统一用 instrumentRefKey 后再删"
+  },
+  {
+    "file": "integrations/dsh-invest-provider-sina/src/client/rankings.ts",
+    "line": 76,
+    "text": "return { instrumentId: `${venue}:${code}`, venue, ticker: code };",
+    "rule": "template-instrument-id",
+    "reason": "provider 榜单行的展示 id；打开详情已走结构化 target，等榜单行统一用 instrumentRefKey 后再删"
+  },
+  {
+    "file": "integrations/dsh-invest-provider-viben/src/client/cards/today.tsx",
+    "line": 55,
+    "text": "return { instrumentId: `${venue}:${code}`, venue, ticker: code };",
+    "rule": "template-instrument-id",
+    "reason": "provider 榜单行的展示 id；打开详情已走结构化 target，等榜单行统一用 instrumentRefKey 后再删"
+  },
+  {
+    "file": "integrations/dsh-invest-provider-viben/src/client/cards/today.tsx",
+    "line": 62,
+    "text": "return { instrumentId: `${venue}:${code}`, venue, ticker: code };",
+    "rule": "template-instrument-id",
+    "reason": "provider 榜单行的展示 id；打开详情已走结构化 target，等榜单行统一用 instrumentRefKey 后再删"
+  }
+]
