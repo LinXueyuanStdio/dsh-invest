@@ -90,6 +90,46 @@ describe('CCXT paper 执行器', () => {
       .rejects.toMatchObject({ message: 'paper-price-unavailable' });
   });
 
+  it('公开数据面优先：filters 约束数量，markPrice 用于快照估值', async () => {
+    const ex = createCcxtPaperExecutor({
+      scope: scope({ 'BTC%2FUSDT': 50_000 }),
+      id: 'paper:ccxt.coinbase:spot', venue: 'ccxt.coinbase', market: 'spot', now: () => T0,
+      publicData: {
+        instrument: async () => ({ stepSize: 0.001, minQty: 0.001 }),
+        markPrice: async () => 61_000,
+        funding: async () => undefined,
+      },
+    });
+    const fill = await ex.place(intent({ qty: 0.0109 }), account(10_000));
+    expect(fill.qty).toBe(0.01);
+    const snapshot = await ex.snapshotExecutorSession(account(10_000), 'es1');
+    expect(snapshot.positions[0]?.markPrice).toBe(61_000);
+  });
+
+  it('永续：公开资金费历史结算进现金，mark 用线上标记价', async () => {
+    const clock = { value: T0 };
+    const settlement = T0 + 8 * 3_600_000;
+    const ex = createCcxtPaperExecutor({
+      scope: scope({ 'BTC%2FUSDT': 50_000 }),
+      id: 'paper:ccxt.hyperliquid:linear-pusdc', venue: 'ccxt.hyperliquid', market: 'linear-pusdc',
+      now: () => clock.value,
+      publicData: {
+        instrument: async () => ({ stepSize: 0.001, minQty: 0.001 }),
+        markPrice: async () => 50_000,
+        funding: async () => [{ at: settlement, rate: 0.0001, markPrice: 50_000 }],
+      },
+    });
+    const fill = await ex.place(intent({ qty: 1.0009, leverage: 10 }), account(10_000));
+    expect(fill.qty).toBe(1);
+    clock.value = settlement + 3_600_000;
+    const snapshot = await ex.snapshotExecutorSession(account(10_000), 'es1');
+    // hyperliquid 4.5 bps：50_000 × 0.00045 = 22.5；资金费 1 × 50_000 × 0.0001 = 5。
+    expect(snapshot.fees).toBeCloseTo(22.5, 8);
+    expect(snapshot.funding).toBeCloseTo(5, 8);
+    expect(snapshot.cash).toBeCloseTo(10_000 - 22.5 - 5, 8);
+    expect(snapshot.positions[0]?.markPrice).toBe(50_000);
+  });
+
   it('永续：保证金 + 手续费从钱包扣，权益含未实现盈亏', async () => {
     const ex = perp({ 'BTC%2FUSDC%3AUSDC': 100 });
     const fill = await ex.place(intent({ instrumentId: 'BTC/USDC:USDC', leverage: 10 }), account(10_000));

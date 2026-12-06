@@ -47,6 +47,7 @@ import { ccxtCredentials, type CredentialStoreFactory } from '../host/exchange.t
 import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf, executorIdFor } from '../host/exchange.ts';
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { createCcxtPaperExecutor } from '../host/paper.ts';
+import { createCcxtPaperPublic } from '../host/paper-public.ts';
 import { hyperliquidStream } from '../host/channels.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import {
@@ -636,6 +637,11 @@ function paperExecutionOf(markets: readonly MarketDecl[], venueId: string): Exec
       venue: venueId,
       market: one,
       now: scope.now,
+      publicData: createCcxtPaperPublic({
+        egress: () => scope.egress(),
+        exchange: exchangeIdOfVenue(venueId) ?? venueId,
+        ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+      }),
     }),
   };
 }
@@ -692,6 +698,11 @@ function executionOf(
         venue: venueIdOfExchange(info.id),
         market,
         now: scope.now,
+        publicData: createCcxtPaperPublic({
+          egress: () => scope.egress(),
+          exchange: exchangeIdOfVenue(venueIdOfExchange(info.id)) ?? info.id,
+          ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+        }),
       })
       : createCcxtExecutorFactory(
         info,

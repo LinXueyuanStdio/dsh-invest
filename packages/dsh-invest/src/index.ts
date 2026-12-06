@@ -192,7 +192,7 @@ import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
-import { onlinePaperBarOf, onlinePaperInstrumentOf } from './host/trading/paper-online.ts';
+import { mergePaperInstrument, onlinePaperBarOf, onlinePaperInstrumentOf } from './host/trading/paper-online.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery } from './host/trading/executors.ts';
@@ -3804,14 +3804,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
 
   async function paperInstrumentOf(root: string, query: PaperInstrumentQuery): Promise<PaperInstrument | undefined> {
     const local = await paperLakeInstrumentOf(query);
-    if (local !== undefined) return local;
     const settings = settingsRuntime;
-    if (settings === undefined) return undefined;
+    if (settings === undefined) return local;
     try {
       const feed = await settings.feed({ cwd: root });
-      return await onlinePaperInstrumentOf(feed, query);
+      // 线上目录能给的 tickSize/name 覆盖湖；stepSize/minQty 等仍由湖补。
+      return mergePaperInstrument(local, await onlinePaperInstrumentOf(feed, query));
     } catch {
-      return undefined;
+      return local;
     }
   }
 

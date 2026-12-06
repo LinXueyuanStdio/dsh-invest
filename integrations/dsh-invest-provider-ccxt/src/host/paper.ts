@@ -29,6 +29,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { unifiedSymbolOf } from '../shared/symbols.ts';
+import type { CcxtPaperPublic } from './paper-public.ts';
 
 /** 公开 taker 费率（基点）的快照；长尾缺省 10 bps。 */
 export const PAPER_FEE_BPS: Readonly<Record<string, number>> = {
@@ -52,6 +53,8 @@ export interface CcxtPaperOptions {
   /** 市场键（`spot` / `linear-usdt` / …）。 */
   readonly market: string;
   readonly now?: () => number;
+  /** 公开市场数据（markets / mark / funding）；生产装配注入，测试可省。 */
+  readonly publicData?: CcxtPaperPublic;
 }
 
 interface SpotPosition {
@@ -69,9 +72,12 @@ interface ExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
+  funding: number;
   readonly spot: Record<string, SpotPosition>;
   readonly perp: Record<string, PerpPosition>;
   readonly marks: Record<string, number>;
+  readonly fundingAt: Record<string, number>;
+  readonly checkedAt: Record<string, number>;
   seq: number;
   readonly startingEquity: number;
   readonly openedAt: number;
@@ -83,6 +89,7 @@ interface StateBlob {
   equity: number;
   realizedPnl: number;
   fees: number;
+  funding: number;
   seq: number;
   startingEquity: number;
   openedAt: number;
@@ -95,6 +102,7 @@ export interface CcxtSnapshot {
   readonly equity: number;
   readonly realizedPnl: number;
   readonly fees: number;
+  readonly funding?: number;
 }
 
 function finite(value: unknown): value is number {
@@ -120,6 +128,14 @@ function parseState(raw: unknown, derivative: boolean): ExecutorSessionBook | un
   const spot: Record<string, SpotPosition> = {};
   const perp: Record<string, PerpPosition> = {};
   const marks: Record<string, number> = {};
+  const fundingAt: Record<string, number> = {};
+  const checkedAt: Record<string, number> = {};
+  for (const [symbol, at] of Object.entries(typeof value['fundingAt'] === 'object' && value['fundingAt'] !== null ? value['fundingAt'] as Record<string, unknown> : {})) {
+    if (finite(at)) fundingAt[symbol] = at;
+  }
+  for (const [symbol, at] of Object.entries(typeof value['checkedAt'] === 'object' && value['checkedAt'] !== null ? value['checkedAt'] as Record<string, unknown> : {})) {
+    if (finite(at)) checkedAt[symbol] = at;
+  }
   for (const row of value['positions']) {
     if (typeof row !== 'object' || row === null) continue;
     const position = row as Record<string, unknown>;
@@ -135,9 +151,12 @@ function parseState(raw: unknown, derivative: boolean): ExecutorSessionBook | un
     cash,
     realizedPnl: finite(value['realizedPnl']) ? value['realizedPnl'] : 0,
     fees: finite(value['fees']) ? value['fees'] : 0,
+    funding: finite(value['funding']) ? value['funding'] : 0,
     spot,
     perp,
     marks,
+    fundingAt,
+    checkedAt,
     seq: finite(value['seq']) ? value['seq'] : 0,
     startingEquity: finite(value['startingEquity']) ? value['startingEquity'] : cash,
     openedAt: finite(value['openedAt']) ? value['openedAt'] : 0,
@@ -185,9 +204,94 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     return undefined;
   }
 
-  /** 估值用的价格：线上价优先，拿不到才用给定 fallback。 */
+  /** 估值用的价格：公开 mark price 优先，拿不到才用最后一根 bar / fallback。 */
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
-    return (await barPriceOf(intent)) ?? fallback;
+    const symbol = unifiedSymbolOf(intent.instrumentId);
+    const mark = options.publicData === undefined ? undefined : await options.publicData.markPrice(symbol);
+    return mark ?? (await barPriceOf(intent)) ?? fallback;
+  }
+
+  /** 合约规格：公开 markets 优先，拿不到才回落到宿主的 instrument 面。 */
+  async function instrumentOf(intent: OrderIntent): Promise<PaperInstrument | undefined> {
+    const symbol = unifiedSymbolOf(intent.instrumentId);
+    const online = options.publicData === undefined ? undefined : await options.publicData.instrument(symbol);
+    if (online !== undefined) return online;
+    try {
+      return await data?.instrument({
+        venue: options.venue,
+        marketType: options.market,
+        exchange: exchangeId,
+        ticker: lakeSymbolOf(symbol),
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 每个标的只提醒一次：线上资金费不可用，保留游标等下轮。 */
+  const fundingWarned = new Set<string>();
+  function warnFundingOnce(symbol: string, reason: string): void {
+    if (fundingWarned.has(symbol)) return;
+    fundingWarned.add(symbol);
+    options.scope.warn?.(`[ccxt-paper] ${symbol} 有持仓但${reason}，跳过这次资金费结算（检查线上资金费能力）`);
+  }
+
+  /**
+   * 把游标之后、`at` 之前的资金费入账。
+   *
+   * 只在永续上调用；结算金额沿用本执行器的线性名义口径（`qty × mark × rate`），
+   * 与它自己的保证金/盈亏算法一致。读不到记录时保留游标，下轮重试。
+   */
+  async function settleFunding(book: ExecutorSessionBook, at: number): Promise<void> {
+    if (!derivative || options.publicData === undefined) return;
+    for (const [symbol, position] of Object.entries(book.perp)) {
+      if (position.qty === 0) continue;
+      const checkedAt = book.checkedAt[symbol] ?? 0;
+      if (at - checkedAt < 60_000) continue;
+      const cursor = book.fundingAt[symbol];
+      if (cursor === undefined) {
+        book.fundingAt[symbol] = at;
+        book.checkedAt[symbol] = at;
+        continue;
+      }
+      if (at <= cursor) {
+        book.checkedAt[symbol] = at;
+        continue;
+      }
+      let records: readonly { readonly at: number; readonly rate: number; readonly markPrice?: number }[] | undefined;
+      try {
+        records = await options.publicData.funding(symbol, cursor, at);
+      } catch {
+        warnFundingOnce(symbol, '资金费读取失败');
+        book.checkedAt[symbol] = at;
+        continue;
+      }
+      if (records === undefined) {
+        warnFundingOnce(symbol, '资金费数据不可用');
+        book.checkedAt[symbol] = at;
+        continue;
+      }
+      if (records.length === 0) {
+        book.fundingAt[symbol] = at;
+        book.checkedAt[symbol] = at;
+        continue;
+      }
+      const fallbackMark = await priceOf({ instrumentId: symbol } as OrderIntent, position.avgPrice);
+      let lastSettled = cursor;
+      for (const record of [...records].sort((left, right) => left.at - right.at)) {
+        if (record.at <= lastSettled || record.at > at || !Number.isFinite(record.rate)) continue;
+        const mark = record.markPrice !== undefined && record.markPrice > 0 ? record.markPrice : fallbackMark;
+        const amount = position.qty * mark * record.rate;
+        if (Number.isFinite(amount) && amount !== 0) {
+          // 正费率多头付、空头收：qty 的符号已经包含方向。
+          book.cash -= amount;
+          book.funding += amount;
+        }
+        lastSettled = record.at;
+      }
+      book.fundingAt[symbol] = lastSettled;
+      book.checkedAt[symbol] = at;
+    }
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
@@ -200,9 +304,12 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       cash: startingEquity,
       realizedPnl: 0,
       fees: 0,
+      funding: 0,
       spot: {},
       perp: {},
       marks: {},
+      fundingAt: {},
+      checkedAt: {},
       seq: 0,
       startingEquity,
       openedAt: now(),
@@ -246,7 +353,8 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       if (qty === 0) delete book.spot[symbol];
       else book.spot[symbol] = { qty, avgPrice: current?.avgPrice ?? price };
     }
-    book.marks[symbol] = price;
+    // 成交价不是标记价：配了公开数据面时由 priceOf 取 mark；没有时才沿用旧口径。
+    if (options.publicData === undefined) book.marks[symbol] = price;
     book.fees += fee;
     book.seq += 1;
     return {
@@ -306,7 +414,15 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       else if (flipping) book.perp[symbol] = { qty, avgPrice: price, leverage };
       else book.perp[symbol] = { qty, avgPrice: current?.avgPrice ?? price, leverage: current?.leverage ?? leverage };
     }
-    book.marks[symbol] = price;
+    // 成交价不是标记价：配了公开数据面时由 priceOf 取 mark；没有时才沿用旧口径。
+    if (options.publicData === undefined) book.marks[symbol] = price;
+    // 开仓/加仓时把资金费游标对齐到成交时刻；平掉后清掉游标。
+    if (book.perp[symbol] === undefined) {
+      delete book.fundingAt[symbol];
+      delete book.checkedAt[symbol];
+    } else {
+      book.fundingAt[symbol] ??= at;
+    }
     book.fees += fee;
     book.seq += 1;
     return {
@@ -325,6 +441,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
 
   async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<CcxtSnapshot> {
     const book = bookOf(account, executorSessionId);
+    await settleFunding(book, now());
     let unrealized = 0;
     const positions: HoldingView[] = [];
     if (derivative) {
@@ -356,7 +473,14 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         });
       }
     }
-    return { cash: book.cash, positions, equity: book.cash + unrealized, realizedPnl: book.realizedPnl, fees: book.fees };
+    return {
+      cash: book.cash,
+      positions,
+      equity: book.cash + unrealized,
+      realizedPnl: book.realizedPnl,
+      fees: book.fees,
+      funding: book.funding,
+    };
   }
 
   return {
@@ -391,21 +515,15 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       const price = barPrice ?? reference;
       if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('price-required'), { code: 'rejected' });
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
-      let instrument: PaperInstrument | undefined;
-      try {
-        instrument = await data?.instrument({
-          venue: options.venue,
-          marketType: options.market,
-          exchange: exchangeId,
-          ticker: lakeSymbolOf(unifiedSymbolOf(intent.instrumentId)),
-        });
-      } catch {
-        instrument = undefined;
-      }
+      const instrument = await instrumentOf(intent);
       const sized = sizeOf(instrument, intent.qty);
       if ('error' in sized) throw Object.assign(new Error(sized.error), { code: 'rejected' });
       const adjusted = { ...intent, qty: sized.qty };
-      return derivative ? applyPerpFill(book, adjusted, price, at, account.leverage) : applySpotFill(book, adjusted, price, at);
+      if (derivative) {
+        await settleFunding(book, at);
+        return applyPerpFill(book, adjusted, price, at, account.leverage);
+      }
+      return applySpotFill(book, adjusted, price, at);
     },
 
     async cancel() {
@@ -448,6 +566,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         equity: book.cash + unrealized,
         realizedPnl: book.realizedPnl,
         fees: book.fees,
+        funding: book.funding,
         seq: book.seq,
         startingEquity: book.startingEquity,
         openedAt: book.openedAt,
