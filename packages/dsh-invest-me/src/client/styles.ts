@@ -535,7 +535,31 @@ export const ME_CSS = `
     text-overflow: clip;
   }
 
-  /* Token Plan 的状态行比其它条目长:窄档只占一行,超出省略;完整账单在它的详情页。 */
+  /*
+   * Token Plan 在窄档也保持单行:图标 + 标题 + 状态 + 箭头。
+   * 状态文字比其它条目长,超出省略;完整账单在它的详情页。
+   */
+  .dsh-invest-me-row[data-entry-id='token-plan'] {
+    grid-template-columns: 24px auto minmax(0, 1fr) 16px;
+    grid-template-areas: "icon title status chevron";
+    align-items: center;
+  }
+
+  .dsh-invest-me-row[data-entry-id='token-plan'] .dsh-invest-me-row-icon {
+    margin-top: 0;
+  }
+
+  .dsh-invest-me-row[data-entry-id='token-plan'] .dsh-invest-me-row-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dsh-invest-me-row[data-entry-id='token-plan'] .dsh-invest-me-row-status {
+    justify-content: flex-end;
+    font-size: 12px;
+  }
+
   .dsh-invest-me-row[data-entry-id='token-plan'] .dsh-invest-me-row-status-text {
     white-space: nowrap;
     overflow: hidden;

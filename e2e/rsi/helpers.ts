@@ -68,8 +68,6 @@ export async function signInTokenPlan(page: Page, stack: Locator): Promise<void>
   await stack.getByTestId('token-plan-sign-in').click();
   const dialog = page.getByRole('dialog', { name: /Token Plan/ });
   await expect(dialog).toBeVisible({ timeout: 20_000 });
-  // 弹窗默认停在注册段；密码登录段才有用户名/密码。
-  await dialog.getByRole('tab', { name: /密码登录|Password/ }).click();
   await dialog.getByLabel(/用户名|Username/).fill(TOKEN_PLAN_USERNAME);
   await dialog.getByLabel(/密码|Password/).fill(TOKEN_PLAN_PASSWORD);
   await dialog.getByRole('button', { name: /^(登录|Sign in)$/ }).click();

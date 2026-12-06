@@ -201,7 +201,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
       try {
         disposers.push(registry.describe(
           'me.token_plan',
-          'me.token_plan.*:Token Plan 账户(登录/注册/模型清单/余额/套餐/充值);登录后模型已同步到宿主模型选择器。',
+          'me.token_plan.*:Token Plan 账户(登录/模型清单/余额/套餐/充值);注册只在站点完成;登录后模型已同步到宿主模型选择器。',
         ));
       } catch (error) {
         log.warn(`Token Plan 动作说明注册失败(工具描述不回填):${describeError(error)}`);

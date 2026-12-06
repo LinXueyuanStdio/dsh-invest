@@ -68,40 +68,6 @@ export const AI_CSS = `
   flex-direction: column;
 }
 
-.dsh-invest-ai-dialog-switch {
-  display: flex;
-  gap: 3px;
-  margin: 0 0 14px;
-  padding: 3px;
-  border: 1px solid var(--ai-line);
-  border-radius: 9px;
-  background: var(--ai-surface);
-}
-
-.dsh-invest-ai-dialog-tab {
-  flex: 1 1 auto;
-  min-height: 30px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  color: var(--ai-muted);
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dsh-invest-ai-dialog-tab[aria-selected='true'] {
-  color: var(--ai-ink);
-  background: var(--ai-surface-2);
-  box-shadow: inset 0 0 0 1px var(--ai-line-2);
-}
-
-.dsh-invest-ai-dialog-tab:focus-visible {
-  outline: 2px solid var(--ai-accent);
-  outline-offset: 1px;
-}
-
 .dsh-invest-ai-dialog-submit {
   width: 100%;
   min-height: 36px;
@@ -112,6 +78,61 @@ export const AI_CSS = `
   margin-top: 16px;
   padding-top: 14px;
   border-top: 1px solid var(--ai-line);
+}
+
+.dsh-invest-ai-dialog-register {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ai-line);
+}
+
+.dsh-invest-ai-dialog-register p {
+  margin: 0;
+  color: var(--ai-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.dsh-invest-ai-password {
+  position: relative;
+}
+
+.dsh-invest-ai-password .dsh-invest-ai-input {
+  padding-right: 38px;
+}
+
+.dsh-invest-ai-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ai-muted);
+  background: transparent;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.dsh-invest-ai-password-toggle:focus-visible {
+  outline: 2px solid var(--ai-accent);
+  outline-offset: 1px;
+}
+
+.dsh-invest-ai-register-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+  margin: 14px 0 0;
+  color: var(--ai-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
 }
 
 .dsh-invest-ai-dialog-or {
@@ -743,18 +764,6 @@ export const AI_CSS = `
   opacity: 0.55;
 }
 
-.dsh-invest-ai-auth-alt {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--ai-line);
-}
-
-.dsh-invest-ai-auth-alt p {
-  margin: 0 0 7px;
-  color: var(--ai-muted);
-  font-size: 11.5px;
-}
-
 .dsh-invest-ai-oauth {
   display: flex;
   flex-wrap: wrap;
@@ -798,6 +807,10 @@ export const AI_CSS = `
     text-underline-offset: 3px;
   }
 
+  .dsh-invest-ai-password-toggle:hover {
+    color: var(--ai-ink);
+  }
+
   .dsh-invest-ai-text-button:hover {
     color: var(--ai-ink);
   }
@@ -826,6 +839,10 @@ export const AI_CSS = `
 
   .dsh-invest-ai-plan-actions .dsh-invest-ai-button {
     flex: 1 1 auto;
+  }
+
+  .dsh-invest-ai-auth-actions {
+    align-items: stretch;
   }
 
   .dsh-invest-ai-auth-actions .dsh-invest-ai-button {
@@ -862,8 +879,14 @@ export const AI_CSS = `
     height: 40px;
   }
 
-  .dsh-invest-ai-dialog-tab {
-    min-height: 40px;
+  .dsh-invest-ai-password .dsh-invest-ai-input {
+    padding-right: 44px;
+  }
+
+  .dsh-invest-ai-password-toggle {
+    right: 0;
+    width: 40px;
+    height: 40px;
   }
 
   .dsh-invest-ai-dialog-submit {

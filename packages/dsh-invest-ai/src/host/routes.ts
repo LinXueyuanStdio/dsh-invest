@@ -240,19 +240,6 @@ export function createAiRouteHandler(deps: AiRouteDeps): AiRouteHandler {
         send(res, result.ok ? 200 : 401, result);
         return true;
       }
-      if (path === '/register') {
-        const username = textOf(body['username']);
-        const password = typeof body['password'] === 'string' ? body['password'] : '';
-        if (username === '' || password === '') { fail(res, 400, 'bad-args'); return true; }
-        const result = await deps.account.register({
-          username,
-          password,
-          ...(textOf(body['email']) === '' ? {} : { email: textOf(body['email']) }),
-          ...(textOf(body['code']) === '' ? {} : { code: textOf(body['code']) }),
-        });
-        send(res, result.ok ? 200 : 400, result);
-        return true;
-      }
       if (path === '/login/2fa') {
         const flowToken = textOf(body['flowToken']);
         const code = textOf(body['code']);

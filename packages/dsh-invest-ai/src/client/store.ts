@@ -151,16 +151,6 @@ export class TokenPlanStore {
     return this.applyLogin(await this.api.login(username, password));
   }
 
-  /** 注册并登录。 */
-  async register(input: {
-    username: string;
-    password: string;
-    email?: string;
-    code?: string;
-  }): Promise<LoginResult> {
-    return this.applyLogin(await this.api.register(input));
-  }
-
   /** 两步验证。 */
   async login2fa(flowToken: string, code: string): Promise<LoginResult> {
     return this.applyLogin(await this.api.login2fa(flowToken, code));

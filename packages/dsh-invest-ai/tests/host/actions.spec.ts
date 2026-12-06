@@ -52,12 +52,11 @@ function actionOf(actions: ReturnType<typeof createAiActions>, name: string) {
 }
 
 describe('Token Plan 动作', () => {
-  it('动作名都有域前缀,且登录/注册/模型/余额/充值齐全', () => {
+  it('动作名都有域前缀,且登录/模型/余额/充值齐全', () => {
     const actions = createAiActions(account());
     const names = actions.map((one) => one.name);
     expect(names.every((name) => name.startsWith('me.token_plan.'))).toBe(true);
     expect(names).toEqual(expect.arrayContaining([
-      'me.token_plan.register',
       'me.token_plan.login',
       'me.token_plan.models',
       'me.token_plan.balance',
@@ -66,11 +65,9 @@ describe('Token Plan 动作', () => {
     ]));
   });
 
-  it('注册与登录把用户名密码传给账户面', async () => {
+  it('登录把用户名密码传给账户面', async () => {
     const fake = account();
     const actions = createAiActions(fake);
-    await actionOf(actions, 'me.token_plan.register').run({ username: 'lin', password: 'secret', email: 'a@b.c' });
-    expect(fake.register).toHaveBeenCalledWith({ username: 'lin', password: 'secret', email: 'a@b.c' });
     await actionOf(actions, 'me.token_plan.login').run({ username: 'lin', password: 'secret' });
     expect(fake.login).toHaveBeenCalledWith('lin', 'secret');
   });

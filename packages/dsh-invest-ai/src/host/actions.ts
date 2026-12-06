@@ -117,33 +117,6 @@ export function createAiActions(account: AiAccount): readonly AiAction[] {
       },
     },
     {
-      name: 'me.token_plan.register',
-      side: 'host',
-      class: 'headless',
-      title: '注册并登录 Token Plan',
-      args: {
-        type: 'object',
-        properties: {
-          username: { type: 'string', description: '新用户名' },
-          password: { type: 'string', description: '新密码' },
-          email: { type: 'string', description: '邮箱;站点要求邮箱验证时必填' },
-          code: { type: 'string', description: '邮箱验证码' },
-        },
-        required: ['username', 'password'],
-      },
-      idempotency: 'mutable',
-      timeoutMs: 30_000,
-      async run(raw) {
-        const args = recordOf(raw);
-        return loginResult(await account.register({
-          username: requiredText(args, 'username'),
-          password: requiredText(args, 'password'),
-          ...(optionalText(args, 'email') === undefined ? {} : { email: optionalText(args, 'email') }),
-          ...(optionalText(args, 'code') === undefined ? {} : { code: optionalText(args, 'code') }),
-        }));
-      },
-    },
-    {
       name: 'me.token_plan.login_2fa',
       side: 'host',
       class: 'headless',
