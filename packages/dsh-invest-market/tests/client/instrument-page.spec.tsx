@@ -37,13 +37,13 @@ describe('MarketInstrumentPage', () => {
     const page = createMarketInstrumentPage(face);
     act(() => {
       root.render(createElement(page, {
-        params: { instrumentId: 'BINANCE:BTCUSDT', ticker: 'BTCUSDT', price: 60000, changePct: 1.5 },
+        params: { ticker: 'BTCUSDT', price: 60000, changePct: 1.5 },
         back: () => undefined,
         t: (key: string) => key,
       }));
     });
     expect(created[0]).toMatchObject({
-      target: { instrumentId: 'BINANCE:BTCUSDT' },
+      target: { instrumentId: 'BTCUSDT' },
       variant: 'page',
       visible: true,
       quoteHint: { price: 60000, changePct: 1.5 },
@@ -60,14 +60,14 @@ describe('MarketInstrumentPage', () => {
     const page = createMarketInstrumentPage(face);
     act(() => {
       root.render(createElement(page, {
-        params: { instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT', venue: 'BINANCE', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+        params: { venue: 'BINANCE', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
         back: () => undefined,
         t: (key: string) => key,
       }));
     });
     expect(created[0]).toMatchObject({
       target: {
-        instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT',
+        instrumentId: 'BTC/USDT:USDT',
         venue: 'BINANCE', ticker: 'BTC/USDT:USDT', market: 'linear-usdt',
       },
     });

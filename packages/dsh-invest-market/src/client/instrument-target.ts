@@ -33,7 +33,6 @@ export interface BoardTargetRow {
 export function aShareStockTargetOf(row: AShareTargetRow): OpenInstrumentTarget | undefined {
   if (!/^\d{6}$/.test(row.ticker)) return undefined;
   return {
-    instrumentId: `tencent:${row.ticker}`,
     venue: 'tencent',
     ticker: row.ticker,
     template: 'stock',
@@ -51,7 +50,6 @@ export function aShareStockTargetOf(row: AShareTargetRow): OpenInstrumentTarget 
 export function boardTargetOf(row: BoardTargetRow): OpenInstrumentTarget | undefined {
   if (!/^BK\d{4}$/i.test(row.code)) return undefined;
   return {
-    instrumentId: `eastmoney.board:${row.code.toUpperCase()}`,
     venue: 'eastmoney.board',
     ticker: row.code.toUpperCase(),
     template: 'market:board',
@@ -70,7 +68,6 @@ export function boardTargetOf(row: BoardTargetRow): OpenInstrumentTarget | undef
  */
 export function indexTargetOf(ticker: string, name: string): OpenInstrumentTarget {
   return {
-    instrumentId: `tencent.index:${ticker}`,
     venue: 'tencent.index',
     ticker,
     template: 'index',

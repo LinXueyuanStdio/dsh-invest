@@ -165,7 +165,6 @@ export function apply(ctx: ClientCtx): void {
             pages.open({
               kind: MARKET_INSTRUMENT_PAGE,
               params: {
-                instrumentId: target.instrumentId,
                 ...(target.venue === undefined ? {} : { venue: target.venue }),
                 ...(target.ticker === undefined ? {} : { ticker: target.ticker }),
                 ...(target.market === undefined ? {} : { market: target.market }),
@@ -175,7 +174,7 @@ export function apply(ctx: ClientCtx): void {
                 ...(target.price === undefined ? {} : { price: target.price }),
                 ...(target.changePct === undefined ? {} : { changePct: target.changePct }),
               },
-              title: target.name ?? target.instrumentId,
+              title: target.name ?? target.ticker,
             });
             return;
           } catch {
@@ -185,7 +184,6 @@ export function apply(ctx: ClientCtx): void {
         if (detail === undefined) return;
         try {
           void detail.open({
-            instrumentId: target.instrumentId,
             ...(target.venue === undefined ? {} : { venue: target.venue }),
             ...(target.ticker === undefined ? {} : { ticker: target.ticker }),
             ...(target.market === undefined ? {} : { market: target.market }),

@@ -65,7 +65,6 @@ describe('CapitalFlowList', () => {
     expect(row).not.toBeNull();
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent:300502',
       template: 'stock',
       name: '新易盛',
     }));

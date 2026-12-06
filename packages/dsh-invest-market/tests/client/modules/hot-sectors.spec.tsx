@@ -62,7 +62,6 @@ describe('HotSectorList', () => {
     const row = mounted.query('.dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.board:BK0475',
       template: 'market:board',
     }));
   });

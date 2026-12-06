@@ -81,7 +81,6 @@ describe('LimitUpBoard', () => {
     const row = mounted.query('.dsh-invest-market-limit-up-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent:002242',
       template: 'stock',
     }));
   });

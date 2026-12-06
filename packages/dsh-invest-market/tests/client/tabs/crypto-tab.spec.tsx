@@ -99,7 +99,6 @@ describe('CryptoTab', () => {
     const row = view.query('[data-module="coin-cap"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'BTC',
       template: 'stock',
       name: 'Bitcoin',
       price: 59404,

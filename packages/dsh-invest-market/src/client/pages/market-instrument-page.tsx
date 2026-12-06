@@ -28,8 +28,6 @@ export const MARKET_INSTRUMENT_PAGE = 'market:instrument';
 
 /** `market:instrument` 页的入口参数。 */
 export interface MarketInstrumentPageParams {
-  /** `venue[:market]:ticker`。 */
-  readonly instrumentId: string;
   /** 行情 venue；核心压页时带下来，详情不再拆 id。 */
   readonly venue?: string;
   /** 源侧 ticker（不含 venue / 市场段）；必填，详情不再拆 id。 */
@@ -61,7 +59,7 @@ export function createMarketInstrumentPage(
     useEffect(() => {
       const created = detail.create({
         target: {
-          instrumentId: params.instrumentId,
+          instrumentId: params.ticker,
           ...(params.venue === undefined ? {} : { venue: params.venue }),
           ticker: params.ticker,
           ...(params.market === undefined ? {} : { market: params.market }),
@@ -83,7 +81,7 @@ export function createMarketInstrumentPage(
       });
       setInstance(created);
       return () => { created.dispose(); };
-    }, [detail, params.instrumentId, params.template, params.name, params.assetClass, params.price, params.changePct, back]);
+    }, [detail, params.template, params.name, params.assetClass, params.price, params.changePct, back]);
     return instance === undefined
       ? null
       : createElement('div', { className: 'dsh-invest-market-detail-page', ref: host }, createElement(instance.View));

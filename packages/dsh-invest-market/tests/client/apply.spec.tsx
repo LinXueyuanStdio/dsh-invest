@@ -346,7 +346,8 @@ describe('apply', () => {
       kind: 'market:instrument',
       title: 'Hang Seng',
       params: expect.objectContaining({
-        instrumentId: 'tencent.index.world:hkHSI',
+        venue: 'tencent.index.world',
+        ticker: 'hkHSI',
         template: 'market:index',
         price: 22410.8,
       }),
@@ -383,7 +384,7 @@ describe('apply', () => {
     await flush(() => { card?.click(); });
 
     expect(host.pagesOpen).not.toHaveBeenCalled();
-    expect(host.detailOpen).toHaveBeenCalledWith(expect.objectContaining({ instrumentId: 'tencent.index.world:hkHSI' }));
+    expect(host.detailOpen).toHaveBeenCalledWith(expect.objectContaining({ venue: 'tencent.index.world', ticker: 'hkHSI' }));
     view.unmount();
   });
 

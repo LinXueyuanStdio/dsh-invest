@@ -269,7 +269,6 @@ describe('AShareTab', () => {
     const card = mounted.query('.dsh-invest-market-index.is-clickable') as HTMLElement | null;
     await flush(() => { card?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent.index:sh000001',
       template: 'index',
       assetClass: 'index',
     }));

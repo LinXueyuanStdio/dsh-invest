@@ -52,7 +52,6 @@ function CoinRows(props: {
       ...row,
       symbol,
       target: {
-        instrumentId: symbol,
         ticker: symbol,
         template: 'stock',
         name: row.name,

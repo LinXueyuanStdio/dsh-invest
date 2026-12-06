@@ -80,7 +80,7 @@ export function OverseasMoversBoard(props: {
   readonly nonce: number;
   readonly localeSource: LocaleSource;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-  readonly targetOf: (row: OverseasMoverRow) => { readonly instrumentId: string; readonly venue?: string; readonly ticker: string };
+  readonly targetOf: (row: OverseasMoverRow) => { readonly venue?: string; readonly ticker: string };
   /** 打开用的详情模板；默认 quote-only，接了 K 线的页面传 `market:index`。 */
   readonly template?: string;
 }): ReactNode {
