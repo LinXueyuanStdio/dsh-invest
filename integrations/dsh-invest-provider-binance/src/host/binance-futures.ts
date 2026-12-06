@@ -229,22 +229,25 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     credentials: { readonly key: string; readonly secret: string },
     symbol: string,
     requestedLeverage?: number,
+    overrides?: { readonly marginMode?: 'cross' | 'isolated'; readonly positionMode?: 'one-way' | 'hedge' },
   ): Promise<void> {
-    if (requestedLeverage === undefined && account.marginMode === undefined && account.positionMode === undefined) return;
+    const marginMode = overrides?.marginMode ?? account.marginMode;
+    const positionMode = overrides?.positionMode ?? account.positionMode;
+    if (requestedLeverage === undefined && marginMode === undefined && positionMode === undefined) return;
     const requested = requestedLeverage;
     const cap = requested === undefined ? undefined : await leverageCapOf(account, credentials, symbol);
     const leverage = requested === undefined ? undefined : Math.min(requested, cap ?? requested);
-    const signature = `${leverage ?? ''}:${account.marginMode ?? ''}:${account.positionMode ?? ''}`;
+    const signature = `${leverage ?? ''}:${marginMode ?? ''}:${positionMode ?? ''}`;
     const key = `${account.id}:${symbol}`;
     if (applied.get(key) === signature) return;
     /*
      * 持仓模式先对齐：它要求「没有持仓也没有挂单」，而切保证金模式/杠杆的失败原因
      * 与它重叠，先做约束最强的那一步，报错才指向真正的问题。
      */
-    if (account.positionMode !== undefined) {
+    if (positionMode !== undefined) {
       try {
         await rest.request(account, 'POST', '/fapi/v1/positionSide/dual', {
-          dualSidePosition: account.positionMode === 'hedge' ? 'true' : 'false',
+          dualSidePosition: positionMode === 'hedge' ? 'true' : 'false',
         }, credentials);
       } catch (error) {
         // -4059 = No need to change position side；-4046 = 已对齐同类设置。
@@ -252,11 +255,11 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         if (!message.includes('binance-error--4059') && !message.includes('binance-error--4046')) throw error;
       }
     }
-    if (account.marginMode !== undefined) {
+    if (marginMode !== undefined) {
       try {
         await rest.request(account, 'POST', '/fapi/v1/marginType', {
           symbol,
-          marginType: account.marginMode === 'isolated' ? 'ISOLATED' : 'CROSSED',
+          marginType: marginMode === 'isolated' ? 'ISOLATED' : 'CROSSED',
         }, credentials);
       } catch (error) {
         // -4046 = No need to change margin type；其余错误必须让下单失败，不能假装对齐了。
@@ -331,6 +334,20 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ],
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+
+    async configureAccount(account: TradingAccount, settings: {
+      readonly instrument?: string;
+      readonly marginMode?: 'cross' | 'isolated';
+      readonly positionMode?: 'one-way' | 'hedge';
+    }): Promise<void> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
+      const symbol = binanceSymbol(settings.instrument ?? 'BTCUSDT');
+      await alignAccount(account, credentials, symbol, account.leverage, {
+        ...(settings.marginMode === undefined ? {} : { marginMode: settings.marginMode }),
+        ...(settings.positionMode === undefined ? {} : { positionMode: settings.positionMode }),
+      });
+    },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));

@@ -6,9 +6,9 @@ import {
   isEventType,
 } from '../src/events.ts';
 
-test('has 22 groups and 70 exact types', () => {
-  expect(EXECUTOR_EVENT_GROUPS).toHaveLength(22);
-  expect(EXECUTOR_EVENT_TYPES).toHaveLength(70);
+test('has 23 groups and 71 exact types', () => {
+  expect(EXECUTOR_EVENT_GROUPS).toHaveLength(23);
+  expect(EXECUTOR_EVENT_TYPES).toHaveLength(71);
   expect(EXECUTOR_EVENT_TYPES).toContain('session/started');
   expect(EXECUTOR_EVENT_TYPES).not.toContain('session/paused');
   expect(EXECUTOR_EVENT_TYPES).not.toContain('reconcile/assigned');
@@ -17,7 +17,7 @@ test('has 22 groups and 70 exact types', () => {
 
 test('type prefixes cover exactly the declared groups', () => {
   expect(new Set(EXECUTOR_EVENT_TYPES.map(groupOf))).toEqual(new Set(EXECUTOR_EVENT_GROUPS));
-  expect(new Set(EXECUTOR_EVENT_TYPES).size).toBe(70);
+  expect(new Set(EXECUTOR_EVENT_TYPES).size).toBe(71);
 });
 
 test('guards only accept types', () => {

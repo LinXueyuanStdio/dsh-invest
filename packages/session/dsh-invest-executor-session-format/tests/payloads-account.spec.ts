@@ -351,12 +351,20 @@ test('checkpoint, log, title and strategy revision are single-field facts', () =
   bad('strategy/revision', { revision: 7, digest: '' }, 'digest');
 });
 
-test('covers exactly the catalog types of the nine account groups', () => {
+test('account config carries margin and position mode', () => {
+  ok('account/config', { executorId: 'e', accountId: 'a', marginMode: 'isolated', positionMode: 'hedge' });
+  ok('account/config', { executorId: 'e', accountId: 'a', marginMode: 'cross' });
+  bad('account/config', { executorId: 'e' }, 'accountId');
+  bad('account/config', { executorId: 'e', accountId: 'a', marginMode: 'bad' }, 'marginMode');
+  bad('account/config', { executorId: 'e', accountId: 'a', positionMode: 'bad' }, 'positionMode');
+});
+
+test('covers exactly the catalog types of the ten account groups', () => {
   const groups: ReadonlySet<string> = new Set([
-    'order', 'fill', 'book', 'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy',
+    'order', 'fill', 'book', 'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy', 'account',
   ]);
   const catalog = EXECUTOR_EVENT_TYPES.filter((type) => groups.has(groupOf(type)));
-  expect(catalog).toHaveLength(22);
+  expect(catalog).toHaveLength(23);
   expect([...ACCOUNT_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
   for (const type of ACCOUNT_PAYLOAD_TYPES) {
     expect(groups.has(type.slice(0, type.indexOf('/')))).toBe(true);
@@ -384,6 +392,7 @@ test('covers exactly the catalog types of the nine account groups', () => {
     'log/repaired': {},
     'title/title': {},
     'strategy/revision': {},
+    'account/config': {},
   };
   for (const type of catalog) {
     const sample = invalidSamples[type];

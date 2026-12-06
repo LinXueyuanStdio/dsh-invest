@@ -225,6 +225,17 @@ it('没有 book 快照时用执行器的记账币兜底，并把浮盈/敞口落
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
 });
 
+it('account/config 事件覆盖出生事实里的保证金/持仓模式', () => {
+  const logs = [
+    ...BASE,
+    event(9, 'account/config', {
+      executorId: PERP, accountId: 'a-perp', marginMode: 'isolated', positionMode: 'hedge',
+    }),
+  ];
+  const view = viewOf(logs);
+  expect(view.accounts[0]).toMatchObject({ marginMode: 'isolated', positionMode: 'hedge' });
+});
+
 it('只把 header 里真实写过的杠杆投影到账户；没有就不编', () => {
   const born = header();
   const withLeverage = {

@@ -148,6 +148,17 @@ export interface TradingExecutor {
    */
   place(intent: OrderIntent, account: TradingAccount): Promise<unknown>;
   /**
+   * 可选：改账户级的保证金/持仓模式（衍生品）。
+   *
+   * 票据的 account.setMarginMode / account.setPositionMode 走这里；paper 可以不实现。
+   * 实现方要保证下一笔 place 用同一份账户事实（适配层会把更新后的 TradingAccount 传回来）。
+   */
+  configureAccount?(account: TradingAccount, settings: {
+    readonly instrument?: string;
+    readonly marginMode?: 'cross' | 'isolated';
+    readonly positionMode?: 'one-way' | 'hedge';
+  }): Promise<void>;
+  /**
    * 可选：查一张挂单现在怎么样了。
    *
    * 没有这个方法的执行器只会产生「立即成交或失败」，与加挂单之前完全一样。

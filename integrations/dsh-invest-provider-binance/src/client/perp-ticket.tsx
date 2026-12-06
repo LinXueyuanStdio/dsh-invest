@@ -74,8 +74,6 @@ interface Copy {
   readonly change24h: string;
   readonly transfer: string;
   readonly orderTypeInfo: string;
-  readonly marginNotice: string;
-  readonly positionNotice: string;
   readonly transferNotice: string;
   readonly typeHelp: Readonly<Record<OrderType, string>>;
   readonly emptyPosition: string;
@@ -118,8 +116,6 @@ const ZH: Copy = {
   change24h: '24h',
   transfer: '转入保证金',
   orderTypeInfo: '订单类型说明',
-  marginNotice: '保证金模式（全仓/逐仓）是账户级设置，票据内不能切换。',
-  positionNotice: '持仓模式（单向/双向）是账户级设置，票据内不能切换。',
   transferNotice: '可用资金在会话创建时设定；模拟盘请新建会话调整初始资金。',
   typeHelp: {
     limit: '限价单：指定价格挂单，成交前不占用对手价。',
@@ -178,8 +174,6 @@ const EN: Copy = {
   change24h: '24h',
   transfer: 'Transfer margin',
   orderTypeInfo: 'Order type help',
-  marginNotice: 'Margin mode (cross/isolated) is an account-level setting; it cannot be changed from this ticket.',
-  positionNotice: 'Position mode (one-way/hedge) is an account-level setting; it cannot be changed from this ticket.',
   transferNotice: 'Available funds are set when the session is created. For paper, create a new session to change the initial cash.',
   typeHelp: {
     limit: 'Limit: rest at your price; it does not take liquidity until filled.',
@@ -726,14 +720,22 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           </div>
 
           <div className="dsh-invest-binance-perp-chips" role="group">
-            <button
-              type="button"
-              className="dsh-invest-binance-perp-chip"
-              title={t?.('executor.ticket.marginMode') ?? '保证金模式'}
-              onClick={() => setNotice(copy.marginNotice)}
-            >
-              {marginMode === 'isolated' ? copy.isolated : copy.cross}
-            </button>
+            <div className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.marginMode') ?? '保证金模式'}>
+              <span>{marginMode === 'isolated' ? copy.isolated : copy.cross}</span>
+              <select
+                className="dsh-invest-binance-perp-leverage-select"
+                data-ticket-margin-select
+                aria-label={t?.('executor.ticket.marginMode') ?? '保证金模式'}
+                value={marginMode ?? 'cross'}
+                onChange={(event) => {
+                  const next = event.target.value === 'isolated' ? 'isolated' as const : 'cross' as const;
+                  props.submit({ actionName: 'account.setMarginMode', args: { marginMode: next, instrument: draft.instrument } });
+                }}
+              >
+                <option value="cross">{copy.cross}</option>
+                <option value="isolated">{copy.isolated}</option>
+              </select>
+            </div>
             <div className="dsh-invest-binance-perp-chip dsh-invest-binance-perp-chip-leverage" title={t?.('executor.ticket.leverage') ?? '杠杆'}>
               <span>{leverage === undefined ? '—' : `${leverage}x`}</span>
               <select
@@ -753,14 +755,22 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                 {LEVERAGES.map((value) => <option key={value} value={value}>{value}x</option>)}
               </select>
             </div>
-            <button
-              type="button"
-              className="dsh-invest-binance-perp-chip"
-              title={t?.('executor.ticket.positionMode') ?? '持仓模式'}
-              onClick={() => setNotice(copy.positionNotice)}
-            >
-              {positionMode === 'hedge' ? copy.hedge : copy.oneWay}
-            </button>
+            <div className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.positionMode') ?? '持仓模式'}>
+              <span>{positionMode === 'hedge' ? copy.hedge : copy.oneWay}</span>
+              <select
+                className="dsh-invest-binance-perp-leverage-select"
+                data-ticket-position-select
+                aria-label={t?.('executor.ticket.positionMode') ?? '持仓模式'}
+                value={positionMode ?? 'one-way'}
+                onChange={(event) => {
+                  const next = event.target.value === 'hedge' ? 'hedge' as const : 'one-way' as const;
+                  props.submit({ actionName: 'account.setPositionMode', args: { positionMode: next, instrument: draft.instrument } });
+                }}
+              >
+                <option value="one-way">{copy.oneWay}</option>
+                <option value="hedge">{copy.hedge}</option>
+              </select>
+            </div>
           </div>
           {notice === undefined ? null : <p className="dsh-invest-binance-perp-notice" role="status">{notice}</p>}
 

@@ -9,12 +9,12 @@ import { assertExecutionPayload } from './payloads-execution.ts';
 
 type PayloadGuard = (type: string, data: unknown) => void;
 
-/** 三份 payload guard 各管自己的组；并集正好是目录的 22 组。 */
+/** 三份 payload guard 各管自己的组；并集正好是目录的 23 组。 */
 const GUARD_GROUPS: ReadonlyArray<readonly [PayloadGuard, readonly ExecutorEventGroup[]]> = [
   [assertControlPayload, ['session', 'link', 'scheduler', 'trigger', 'cycle', 'market']],
   [assertExecutionPayload, ['inject', 'agent', 'action', 'policy', 'risk', 'approval', 'venue']],
   [assertAccountPayload, [
-    'order', 'fill', 'book', 'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy',
+    'order', 'fill', 'book', 'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy', 'account',
   ]],
 ];
 

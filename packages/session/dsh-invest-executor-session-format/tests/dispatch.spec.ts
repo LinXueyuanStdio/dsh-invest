@@ -111,6 +111,11 @@ const SAMPLES: ReadonlyArray<{
   { group: 'log', type: 'log/repaired', data: { truncatedToSeq: 2 }, bad: {} },
   { group: 'title', type: 'title/title', data: { title: '执行会话' }, bad: {} },
   { group: 'strategy', type: 'strategy/revision', data: { revision: 1, digest: 'd1' }, bad: {} },
+  {
+    group: 'account', type: 'account/config',
+    data: { executorId: 'e1', accountId: 'acc', marginMode: 'isolated', positionMode: 'hedge' },
+    bad: { executorId: 'e1', accountId: 'acc', marginMode: 'bad' },
+  },
 ];
 
 test('dispatches every group to its own payload guard', () => {
