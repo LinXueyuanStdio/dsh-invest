@@ -1,17 +1,19 @@
 /**
- * 「动作」页签：一张能力台账，而不是一叠卡片。
+ * 「动作」页签：一张卡片仪表盘，而不是一叠互不相干的卡片。
  *
  * 三块数据来自两个来源：Compose 卡直接读 `view.actions`（spec 的 compose.actions
  * 的 UI action list，不建第二套注册表）；目录与痕迹读宿主的两条只读路由。页签
  * 只在激活时挂载，痕迹每 5s 轮询；页面在后台时暂停，切回前台先补一拍。卸下即停。
  *
- * 视觉上刻意保持「台账」：双线分节、左侧索引、状态印章；唯一的高光是执行器
- * readiness 信号灯。卡片式圆角容器在这里一律不用。
+ * 视觉上是卡片仪表盘：Compose / 目录 / 统计 / 耗时 / 趋势 / 事件六张卡落在同一张
+ * masonry 网格里，统计与耗时是 1 列窄卡，其余 2 列、事件整行；台账式的双线分节与
+ * 状态印章留在卡片内部。
  *
  * @module dsh-invest-executor-context/client/components/actions-tab
  */
 import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
+import { useMasonrySpan } from 'dsh-invest-ui-primitives';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import {
   fetchActionCatalog,
@@ -100,6 +102,30 @@ function CardHead({
         </div>
       )}
     </header>
+  );
+}
+
+/** 卡片在 masonry 网格里的跨列宽度：1 = 窄卡，2 = 宽卡，all = 整行。 */
+type CardSpan = 1 | 2 | 'all';
+
+/**
+ * masonry 卡槽：行跨度按实测高度写进 `grid-row-end`，列跨度由 `data-span` 交给
+ * 容器查询。卡槽自己承担底部留白，卡片本身不设固定高度。
+ * @param props - 跨列宽度与卡片。
+ * @returns 网格里的一个卡槽。
+ */
+function MasonrySlot({ span, children }: { readonly span: CardSpan; readonly children: ReactElement }): ReactElement {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const rowSpan = useMasonrySpan(ref);
+  return (
+    <div
+      ref={ref}
+      className="dsh-invest-executor-context-act-masonry-item"
+      data-span={span}
+      style={{ gridRowEnd: `span ${rowSpan}` }}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -1466,9 +1492,11 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
           onRetry={retry}
           onPick={(filter) => { setTraceFilter(filter); setActionFilter(null); }}
         />
-        <div className="dsh-invest-executor-context-act-columns">
-          <div className="dsh-invest-executor-context-act-column-main">
+        <div className="dsh-invest-executor-context-act-masonry">
+          <MasonrySlot span={2}>
             <ComposeCard groups={compose} highlight={hoveredAction} t={t} />
+          </MasonrySlot>
+          <MasonrySlot span={2}>
             <CatalogBook
               actions={actions}
               loading={catalog.status === 'loading'}
@@ -1492,8 +1520,8 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
                 setTraceFilter('all');
               }}
             />
-          </div>
-          <div className="dsh-invest-executor-context-act-column-side">
+          </MasonrySlot>
+          <MasonrySlot span={1}>
             <StatsCard
               groups={compose}
               actions={actions}
@@ -1503,6 +1531,8 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
               t={t}
               onRetry={retry}
             />
+          </MasonrySlot>
+          <MasonrySlot span={1}>
             <LatencyCard
               traces={visibleTraces}
               sort={latencySort}
@@ -1519,28 +1549,32 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
               }}
               onRetry={retry}
             />
-          </div>
+          </MasonrySlot>
+          <MasonrySlot span={2}>
+            <TrendCard traces={visibleTraces} locale={locale} t={t} />
+          </MasonrySlot>
+          <MasonrySlot span="all">
+            <ActionEventsCard
+              link={view.link}
+              traces={visibleTraces}
+              since={traces.data?.since}
+              loading={traces.status === 'loading'}
+              filter={traceFilter}
+              actionFilter={actionFilter}
+              range={range}
+              highlight={hoveredAction}
+              query={traceQuery}
+              locale={locale}
+              error={traceError}
+              t={t}
+              onFilter={setTraceFilter}
+              onQuery={setTraceQuery}
+              onClearAction={() => setActionFilter(null)}
+              onRetry={retry}
+              onHoverAction={setHoveredAction}
+            />
+          </MasonrySlot>
         </div>
-        <TrendCard traces={visibleTraces} locale={locale} t={t} />
-        <ActionEventsCard
-          link={view.link}
-          traces={visibleTraces}
-          since={traces.data?.since}
-          loading={traces.status === 'loading'}
-          filter={traceFilter}
-          actionFilter={actionFilter}
-          range={range}
-          highlight={hoveredAction}
-          query={traceQuery}
-          locale={locale}
-          error={traceError}
-          t={t}
-          onFilter={setTraceFilter}
-          onQuery={setTraceQuery}
-          onClearAction={() => setActionFilter(null)}
-          onRetry={retry}
-          onHoverAction={setHoveredAction}
-        />
       </div>
     </section>
   );

@@ -13,6 +13,7 @@ dsh-invest 插件族共用的**高阶 UI 组件**。只放跨插件、标准化�
 | `OrderBook` | 自研盘口阶梯 | 表头 + 档位 + 买一/卖一/价差 + 累计深度条；股票/加密由调用方给格式与列 |
 | `TradeTape` | 自研逐笔表 | 表头 + 最新在上的逐笔行；行复用 |
 | `CodeEditor` | CodeMirror 6 | 受控 Markdown 编辑器：行号、查找、撤销、`Mod-s`；查找面板文案由调用方传入 |
+| `useMasonrySpan` | 自研 hook | 8px 自动行 + `ResizeObserver` 实测行跨度；列数与跨列规则仍由页面样式表决定 |
 
 ## 为什么是 Ark UI
 
@@ -39,6 +40,11 @@ import { DatePicker, TabList, Tabs, TimeField, ViewPager } from 'dsh-invest-ui-p
 日期/时间选择器的可读标签全部由调用方传入（`label`、`previousMonthLabel`、`nextMonthLabel`、`clearLabel`），本包不内置文案。
 
 `CodeEditor` 同样是纯受控件：`value` / `onChange` / `label` / `phrases` 都由调用方给；`onSave` 只接 `Mod-s`，真正落盘仍由调用方决定。Markdown 高亮用轻量词法（标题、强调、链接、列表、围栏），不引完整的 Markdown 解析器。
+
+`useMasonrySpan` 只负责「把卡槽实测高度折算成 8px 网格行数」：消费页自己写
+`display: grid; grid-auto-rows: 8px; align-items: start`，把 hook 的返回值写进
+`grid-row-end`，再用容器查询决定列数和 `data-span` 的跨列规则。首页发现页与执行
+会话的卡片仪表盘都用这套框架。
 
 ## 响应式与移动端
 

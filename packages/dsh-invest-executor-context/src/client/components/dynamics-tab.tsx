@@ -11,7 +11,8 @@
  */
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import { resolveExecutorUi, type ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
-import { useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { useMasonrySpan } from 'dsh-invest-ui-primitives';
+import { useMemo, useRef, useSyncExternalStore, type ReactElement } from 'react';
 import {
   formatClock,
   formatMoney,
@@ -66,6 +67,25 @@ function Empty({ title, hint, compact }: { readonly title: string; readonly hint
     <div className="dsh-invest-executor-context-empty" data-empty {...(compact === true ? { 'data-compact': true } : {})}>
       <span className="dsh-invest-executor-context-empty-title">{title}</span>
       {hint === undefined ? null : <span className="dsh-invest-executor-context-empty-hint">{hint}</span>}
+    </div>
+  );
+}
+
+/**
+ * 动态页的 masonry 卡槽：与动作页共用 8px 自动行与实测行跨度。
+ * @param props - 卡片。
+ * @returns 网格里的一个卡槽。
+ */
+function GridSlot({ children }: { readonly children: ReactElement }): ReactElement {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const rowSpan = useMasonrySpan(ref);
+  return (
+    <div
+      ref={ref}
+      className="dsh-invest-executor-context-grid-item"
+      style={{ gridRowEnd: `span ${rowSpan}` }}
+    >
+      {children}
     </div>
   );
 }
@@ -235,71 +255,75 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
         </div>
       ) : null}
       <div className="dsh-invest-executor-context-grid">
-        <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.composition.title')}>
-          <header className="dsh-invest-executor-context-card-head">
-            <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.composition.title')}</span>
-            <span className="dsh-invest-executor-context-card-sub">{composition.mixed ? '' : metricLabel}</span>
-          </header>
-          {composition.mixed ? (
-            <div className="dsh-invest-executor-context-mixed" data-composition-mixed>
-              <p className="dsh-invest-executor-context-mixed-note">{t('executor.dynamics.composition.mixed')}</p>
-              <div className="dsh-invest-executor-context-currency">
-                {model.totals.perCurrency.map((entry) => (
-                  <div key={entry.currency} className="dsh-invest-executor-context-currency-row" data-currency={entry.currency}>
-                    <span className="dsh-invest-executor-context-currency-code">{entry.currency === '' ? t('executor.dynamics.account.unknown') : entry.currency}</span>
-                    <span className="dsh-invest-executor-context-currency-value">
-                      {t('executor.dynamics.composition.equity', { value: formatMoney(entry.equity, entry.currency, locale) })}
-                    </span>
-                    <span className="dsh-invest-executor-context-currency-pnl" data-tone={pnlTone(entry.pnl)}>
-                      {entry.pnl === null ? '' : t('executor.dynamics.composition.pnl', { value: formatSigned(entry.pnl, entry.currency, locale) })}
-                    </span>
-                  </div>
-                ))}
+        <GridSlot>
+          <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.composition.title')}>
+            <header className="dsh-invest-executor-context-card-head">
+              <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.composition.title')}</span>
+              <span className="dsh-invest-executor-context-card-sub">{composition.mixed ? '' : metricLabel}</span>
+            </header>
+            {composition.mixed ? (
+              <div className="dsh-invest-executor-context-mixed" data-composition-mixed>
+                <p className="dsh-invest-executor-context-mixed-note">{t('executor.dynamics.composition.mixed')}</p>
+                <div className="dsh-invest-executor-context-currency">
+                  {model.totals.perCurrency.map((entry) => (
+                    <div key={entry.currency} className="dsh-invest-executor-context-currency-row" data-currency={entry.currency}>
+                      <span className="dsh-invest-executor-context-currency-code">{entry.currency === '' ? t('executor.dynamics.account.unknown') : entry.currency}</span>
+                      <span className="dsh-invest-executor-context-currency-value">
+                        {t('executor.dynamics.composition.equity', { value: formatMoney(entry.equity, entry.currency, locale) })}
+                      </span>
+                      <span className="dsh-invest-executor-context-currency-pnl" data-tone={pnlTone(entry.pnl)}>
+                        {entry.pnl === null ? '' : t('executor.dynamics.composition.pnl', { value: formatSigned(entry.pnl, entry.currency, locale) })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : composition.segments.length === 0 ? (
-            <Empty title={t('executor.dynamics.kpi.none')} />
-          ) : (
-            <div className="dsh-invest-executor-context-composition">
-              <div className="dsh-invest-executor-context-bar" role="img" aria-label={t('executor.dynamics.composition.title')}>
-                {composition.segments.map((segment, index) => (
-                  <span
-                    key={segment.accountId}
-                    className="dsh-invest-executor-context-seg"
-                    data-index={index}
-                    data-segment
-                    style={{ width: `${Math.max(0, segment.share * 100)}%` }}
-                    title={`${segment.label} · ${formatMoney(segment.value, segment.currency, locale)}`}
-                  />
-                ))}
+            ) : composition.segments.length === 0 ? (
+              <Empty title={t('executor.dynamics.kpi.none')} />
+            ) : (
+              <div className="dsh-invest-executor-context-composition">
+                <div className="dsh-invest-executor-context-bar" role="img" aria-label={t('executor.dynamics.composition.title')}>
+                  {composition.segments.map((segment, index) => (
+                    <span
+                      key={segment.accountId}
+                      className="dsh-invest-executor-context-seg"
+                      data-index={index}
+                      data-segment
+                      style={{ width: `${Math.max(0, segment.share * 100)}%` }}
+                      title={`${segment.label} · ${formatMoney(segment.value, segment.currency, locale)}`}
+                    />
+                  ))}
+                </div>
+                <div className="dsh-invest-executor-context-legend">
+                  {composition.segments.map((segment, index) => (
+                    <div key={segment.accountId} className="dsh-invest-executor-context-legend-row" data-index={index}>
+                      <span className="dsh-invest-executor-context-legend-dot" aria-hidden="true" />
+                      <span className="dsh-invest-executor-context-legend-label">{segment.label}</span>
+                      <span className="dsh-invest-executor-context-legend-value">{formatMoney(segment.value, segment.currency, locale)}</span>
+                      <span className="dsh-invest-executor-context-legend-share">{formatPct(segment.share, locale)}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="dsh-invest-executor-context-legend">
-                {composition.segments.map((segment, index) => (
-                  <div key={segment.accountId} className="dsh-invest-executor-context-legend-row" data-index={index}>
-                    <span className="dsh-invest-executor-context-legend-dot" aria-hidden="true" />
-                    <span className="dsh-invest-executor-context-legend-label">{segment.label}</span>
-                    <span className="dsh-invest-executor-context-legend-value">{formatMoney(segment.value, segment.currency, locale)}</span>
-                    <span className="dsh-invest-executor-context-legend-share">{formatPct(segment.share, locale)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        </GridSlot>
 
-        <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.positions.title')}>
-          <header className="dsh-invest-executor-context-card-head">
-            <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.positions.title')}</span>
-            <span className="dsh-invest-executor-context-card-sub">{t('executor.dynamics.positions.count', { count: model.positions.length })}</span>
-          </header>
-          {model.positions.length === 0 ? (
-            <Empty title={t('executor.dynamics.positions.empty')} hint={t('executor.dynamics.positions.emptyHint')} compact />
-          ) : (
-            <div className="dsh-invest-executor-context-positions">
-              {model.positions.map((position) => <PositionEntry key={position.id} row={position} view={view} t={t} locale={locale} />)}
-            </div>
-          )}
-        </section>
+        <GridSlot>
+          <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.positions.title')}>
+            <header className="dsh-invest-executor-context-card-head">
+              <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.positions.title')}</span>
+              <span className="dsh-invest-executor-context-card-sub">{t('executor.dynamics.positions.count', { count: model.positions.length })}</span>
+            </header>
+            {model.positions.length === 0 ? (
+              <Empty title={t('executor.dynamics.positions.empty')} hint={t('executor.dynamics.positions.emptyHint')} compact />
+            ) : (
+              <div className="dsh-invest-executor-context-positions">
+                {model.positions.map((position) => <PositionEntry key={position.id} row={position} view={view} t={t} locale={locale} />)}
+              </div>
+            )}
+          </section>
+        </GridSlot>
 
       </div>
     </section>

@@ -1,5 +1,5 @@
 /**
- * 「交易动态」的作用域样式。
+ * 「交易动态 + 动作」的作用域样式。
  *
  * 全部顶层选择器以 `.dsh-invest-executor-context` 开头:插件与宿主共享同一个
  * document,裸选择器会污染整个 DSH。响应式一律用容器查询——右侧栏会折叠、会拖拽,
@@ -197,10 +197,20 @@ export const DYNAMICS_CSS = `
   font-weight: 500;
 }
 .dsh-invest-executor-context-grid {
+  --ctx-grid-gap: 12px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  grid-auto-rows: 8px;
+  column-gap: var(--ctx-grid-gap);
   align-items: start;
+}
+.dsh-invest-executor-context-grid-item {
+  min-width: 0;
+  padding-bottom: var(--ctx-grid-gap);
+  grid-column: span 1;
+}
+@container dsh-invest-act-root (min-width: 680px) {
+  .dsh-invest-executor-context-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .dsh-invest-executor-context-card {
   display: flex;
@@ -410,18 +420,39 @@ export const DYNAMICS_CSS = `
   flex-direction: column;
   gap: 12px;
 }
-.dsh-invest-executor-context-act-columns {
+/*
+ * 卡片网格与首页发现页同一套 masonry：8px 自动行 + 实测行跨度；列数按容器宽度
+ * 逐档加，卡片用 data-span 声明 1 列（窄卡）或 2 列（宽卡）。列间距与卡槽底
+ * 留白共用 --act-masonry-gap，否则纵向节奏与列宽会在断点上错开。
+ */
+.dsh-invest-executor-context-act-masonry {
+  --act-masonry-gap: 12px;
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 8px;
+  column-gap: var(--act-masonry-gap);
   align-items: start;
 }
-.dsh-invest-executor-context-act-column-main,
-.dsh-invest-executor-context-act-column-side {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.dsh-invest-executor-context-act-masonry-item {
   min-width: 0;
+  padding-bottom: var(--act-masonry-gap);
+  grid-column: span 1;
+}
+.dsh-invest-executor-context-act-masonry-item[data-span="all"] { grid-column: 1 / -1; }
+@container dsh-invest-act-root (min-width: 680px) {
+  .dsh-invest-executor-context-act-masonry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dsh-invest-executor-context-act-masonry-item[data-span="2"] { grid-column: span 2; }
+}
+/* 4 列起单列约 300px；dense 让小卡填进大卡留下的洞。2 列不加 dense：严格 DOM 顺序。 */
+@container dsh-invest-act-root (min-width: 1200px) {
+  .dsh-invest-executor-context-act-masonry {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    --act-masonry-gap: 14px;
+  }
+}
+@container dsh-invest-act-root (min-width: 1900px) {
+  .dsh-invest-executor-context-act-masonry { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 .dsh-invest-executor-context-act-mast {
   grid-column: 1 / -1;
@@ -698,7 +729,8 @@ export const DYNAMICS_CSS = `
   padding-top: 0;
 }
 @container dsh-invest-act-root (max-width: 1000px) {
-  .dsh-invest-executor-context-act-columns { grid-template-columns: minmax(0, 1fr); }
+  .dsh-invest-executor-context-act-mast { grid-template-columns: minmax(0, 1fr) auto; }
+  .dsh-invest-executor-context-act-detail { grid-template-columns: minmax(0, 1fr); }
 }
 @container dsh-invest-act-root (max-width: 720px) {
   .dsh-invest-executor-context-act-entry-action { flex-wrap: wrap; }

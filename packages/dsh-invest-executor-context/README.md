@@ -3,7 +3,9 @@
 **上下文**：执行会话（executor session）里的一个页签。内容是一组**能力卡片**：
 调用概览 / Compose / invest_action 目录 / 数据统计 / 耗时统计 / 动作事件；
 卡片头带 Lucide 线性图标，卡片内是紧凑列表；卡片 `max-height: 560px`，卡体内部滚动。
-它回答「这台机器现在能做什么、刚刚做了什么」。
+卡片落在与首页发现页同一套 masonry 网格里（8px 自动行 + 实测行跨度）：数据统计与
+耗时统计是 1 列窄卡，Compose / 目录 / 趋势 2 列，动作事件整行。它回答「这台机器现在
+能做什么、刚刚做了什么」。
 
 交易动态（权益/盈亏/持仓/委托/成交/待审批）不再单独占页签，而是通过
 [`dsh-invest-executor-ui`](../dsh-invest-executor-ui/) 的 `registerExecutorTradeSection`
