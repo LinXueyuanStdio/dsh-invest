@@ -23,7 +23,7 @@ function loggerOf(ctx: InvestHostCtx): (message: string) => void {
   const warn = logger?.warn;
   return (message) => {
     if (typeof warn === 'function') warn.call(logger, message);
-    else console.warn(message);
+    else (globalThis as { console?: { warn(line: string): void } }).console?.warn(message);
   };
 }
 

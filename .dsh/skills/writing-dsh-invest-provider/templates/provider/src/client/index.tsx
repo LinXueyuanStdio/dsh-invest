@@ -6,7 +6,7 @@
  * 的四步接线；不用的样例删掉。
  *
  * 两条纪律：静态 `inject` 只有 `['slots']`；其它服务一律动态注入 + 形状再证。
- * 规则见 `references/provide-ui/README.md` §5。
+ * 规则见 https://docs.dsh-invest.com/page-tabs 。
  */
 import { createElement } from 'react';
 import type { InvestHomeTabProps } from 'dsh-invest-home/client/service';

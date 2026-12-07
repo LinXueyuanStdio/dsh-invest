@@ -3,28 +3,43 @@
  *
  * 接线：在 `src/shared/manifest.ts` 的 `facets` 里加 `quote: quoteOf()`，或在下单/自选
  * 这类场景里只对需要的 venue 挂它。规则见
- * `references/provide-data/detail-quote-stream.md` §2。
+ * https://docs.dsh-invest.com/provider-snapshot-detail 与 /provider-streams。
  *
  * 三条容易写错的：未覆盖的 id 放 `missing`（不要抛整批）；`caps.batch` 是上游单次真实
  * 上限（核心**不按它分片**）；核心靠抛错对象上的 `code` 判断「上游暂时不可用」。
+ *
+ * `quote()` 的入参是报价目标：`ticker` 已由调用方给出，直接用它，
+ * 不要从 `instrumentId` 里剥 venue 前缀。
  */
-import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow } from 'dsh-invest';
+import type { EgressPort, MarketKey, QuoteBatch, QuoteFacet, QuoteRow } from 'dsh-invest';
+
+/*
+ * 目标形状的本地重述：0.5.0 的入口还没有导出 `QuoteTarget`，而 `QuoteFacet`
+ * 的参数已经有这些字段。等下一版导出后可以换成 `import type`。
+ */
+interface QuoteTargetLike {
+  /** `<venue>[:<market>]:<ticker>`；回填到 `QuoteRow.instrumentId`。 */
+  readonly instrumentId: string;
+  /** 这一批所属的 venue（facet 已按它分组）。 */
+  readonly venue: string;
+  /** 源侧 ticker。 */
+  readonly ticker: string;
+  /** 规范市场键；同一 venue 多市场时用它。 */
+  readonly market?: MarketKey;
+}
 
 /** TODO: 换成本源的真实单次上限。 */
 const BATCH_LIMIT = 50;
 
-/** 上游一行 → 契约行。`instrumentId` 必须原样回填 `<venue>:<ticker>`。 */
-function toRow(raw: unknown): QuoteRow | undefined {
+/** 上游一行 → 契约行。`instrumentId` 原样回填调用方给的那一个。 */
+function toRow(raw: unknown, target: QuoteTargetLike): QuoteRow | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const row = raw as Record<string, unknown>;
-  const instrumentId = row['instrument_id'];
   const price = row['price'];
-  if (typeof instrumentId !== 'string' || typeof price !== 'number' || !Number.isFinite(price)) {
-    return undefined;
-  }
+  if (typeof price !== 'number' || !Number.isFinite(price)) return undefined;
   const timestamp = typeof row['time'] === 'number' ? row['time'] : Date.now();
   return {
-    instrumentId,
+    instrumentId: target.instrumentId,
     price,
     timestamp,
     ...(typeof row['prev_close'] === 'number' ? { prevClose: row['prev_close'] } : {}),
@@ -37,9 +52,9 @@ function toRow(raw: unknown): QuoteRow | undefined {
 }
 
 /** 按上游上限切批；核心不会替你切。 */
-function batchesOf(ids: readonly string[]): readonly (readonly string[])[] {
-  const out: string[][] = [];
-  for (let at = 0; at < ids.length; at += BATCH_LIMIT) out.push(ids.slice(at, at + BATCH_LIMIT));
+function batchesOf(targets: readonly QuoteTargetLike[]): readonly (readonly QuoteTargetLike[])[] {
+  const out: QuoteTargetLike[][] = [];
+  for (let at = 0; at < targets.length; at += BATCH_LIMIT) out.push(targets.slice(at, at + BATCH_LIMIT));
   return out;
 }
 
@@ -51,12 +66,13 @@ export function quoteOf(): QuoteFacet {
       batch: BATCH_LIMIT,
       fields: ['turnover', 'pe'],
     },
-    async quote(ids: readonly string[], port: EgressPort): Promise<QuoteBatch> {
+    async quote(targets: readonly QuoteTargetLike[], port: EgressPort): Promise<QuoteBatch> {
       const rows: QuoteRow[] = [];
       const missing: string[] = [];
-      for (const batch of batchesOf(ids)) {
+      for (const batch of batchesOf(targets)) {
+        const tickers = batch.map((target) => target.ticker);
         // TODO: 换成真实端点与参数名。
-        const url = `https://api.example.com/quotes?ids=${batch.map(encodeURIComponent).join(',')}`;
+        const url = `https://api.example.com/quotes?ids=${tickers.map(encodeURIComponent).join(',')}`;
         const { status, body } = await port.fetchJson(url);
         if (status === 429) {
           // 暂时性失败要带 code，核心据此跳过 bars 兜底；字符串错误会被当成永久失败。
@@ -64,15 +80,20 @@ export function quoteOf(): QuoteFacet {
         }
         if (status !== 200) throw Object.assign(new Error(`HTTP ${status}`), { code: 'upstream-error' });
 
-        const seen = new Set<string>();
+        const byTicker = new Map<string, unknown>();
         const list = Array.isArray((body as { data?: unknown }).data) ? (body as { data: unknown[] }).data : [];
         for (const raw of list) {
-          const row = toRow(raw);
-          if (row === undefined) continue;
-          rows.push(row);
-          seen.add(row.instrumentId);
+          if (typeof raw === 'object' && raw !== null) {
+            const ticker = (raw as Record<string, unknown>)['symbol'];
+            if (typeof ticker === 'string') byTicker.set(ticker, raw);
+          }
         }
-        for (const id of batch) if (!seen.has(id)) missing.push(id);
+        for (const target of batch) {
+          const raw = byTicker.get(target.ticker);
+          const row = raw === undefined ? undefined : toRow(raw, target);
+          if (row === undefined) missing.push(target.instrumentId);
+          else rows.push(row);
+        }
       }
       return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
     },

@@ -5,7 +5,7 @@
  * （`ctx.inject(['invest'])` 后取 `invest.data`）。没有 `ctx.market`。
  *
  * 四条纪律（与首页卡片、行情页共用）：只订阅一次；首帧超时要说出来；旧数据不抹掉；
- * `active` 为假立刻退订。规则见 `references/provide-ui/data-in-ui.md`。
+ * `active` 为假立刻退订。取数纪律见技能的 data-in-ui 分册。
  */
 import { createElement, useEffect, useState, type ReactElement } from 'react';
 import type { InvestHomeTabProps } from 'dsh-invest-home/client/service';

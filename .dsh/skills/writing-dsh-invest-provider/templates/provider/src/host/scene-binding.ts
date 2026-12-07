@@ -2,7 +2,7 @@
  * 场景自荐的样例：给**应用插件声明的槽位**当候选。
  *
  * 接线：`ctx.inject(['invest'], (injected) => { … bindGlobalScene(seam, …) … })`，
- * 返回值交给 `ctx.effect`。规则见 `references/provide-data/scenes.md`。
+ * 返回值交给 `ctx.effect`。
  *
  * 三个要点：`sceneVersion` 从 `ctx.invest.scenes()` 读回，不抄常量；`source` 必须是
  * 已注册的 dataset id；「这组参数不归我 / Key 没配」用中性码，不要用 `upstream-error`。

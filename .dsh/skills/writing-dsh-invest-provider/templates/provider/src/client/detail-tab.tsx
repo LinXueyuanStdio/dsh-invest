@@ -5,7 +5,7 @@
  * **不能用 `entrySeated` 去重**，同 id 重复注册会抛错。所以这里 try/catch + 返回
  * undefined，让宿主少一个 tab 而不是让整个 apply 失败。
  *
- * 规则见 `references/provide-ui/instrument-detail.md`。要点：id 必须 `<plugin>:<local>`；
+ * 规则见 https://docs.dsh-invest.com/page-tabs 。要点：id 必须 `<plugin>:<local>`；
  * `title` 写成 thunk；`when` 在两处求值（解析期没有 `quote`）；`ctx.visible` 为假要停订阅。
  */
 import { createElement, type ReactElement } from 'react';

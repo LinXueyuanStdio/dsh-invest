@@ -3,7 +3,7 @@
  *
  * 这里只演示**最小可用的 history 切面**（图表能画、能翻页）。其余切面按需加：
  * catalog / snapshot / detail / stream / lake / execution，
- * 契约与逐条规则见 references/03-venue.md。
+ * 契约与逐条规则见 https://docs.dsh-invest.com/provider-manifest-fields 与 https://docs.dsh-invest.com/provider-catalog-history。
  */
 import type { Bar, HistoryQuery, HistoryFacet, VenueManifest } from 'dsh-invest';
 import { marketKey } from 'dsh-invest/identity';
@@ -43,7 +43,7 @@ const historyOf = (): HistoryFacet => ({
 
     const rows = parseRows(body);
     /*
-     * 一页的契约（references/04-bars.md §3）：
+     * 一页的契约（https://docs.dsh-invest.com/provider-catalog-history §3）：
      *   升序 → 按 eventTime 去重（留最后）→ 裁到 [from, to] → 取尾部 limit 根。
      * 取头部会让图表翻不动页；忽略 to 会让第二页什么都没加。
      */
@@ -58,7 +58,7 @@ const historyOf = (): HistoryFacet => ({
       : inWindow;
     /*
      * 空数组是**合法的一页**（上市前 / 假期），不要抛、不要 not-covered。
-     * 见 references/04-bars.md §4。
+     * 见 https://docs.dsh-invest.com/provider-catalog-history §4。
      */
     return { bars: capped };
   },
@@ -72,8 +72,7 @@ const historyOf = (): HistoryFacet => ({
 
 /**
  * `Bar.eventTime` 是品牌类型 `EpochMs`，而核心没有把构造器 `epochMs()` 从入口导出，
- * 所以本地转换一次。真实 provider 都是这么做的（见
- * `integrations/dsh-invest-provider-tencent-finance/src/host/lake-types.ts:31-33`）。
+ * 所以本地转换一次。
  *
  * 拒绝 NaN / Infinity：它们会静默污染后面所有区间比较。
  */
@@ -82,7 +81,7 @@ function barTime(value: number): Bar['eventTime'] {
   return Math.floor(value) as unknown as Bar['eventTime'];
 }
 
-/** TODO: 换成真实解析。列序、单位、缺失字段各按 04-bars.md §5 处理。 */
+/** TODO: 换成真实解析。列序、单位、缺失字段各按 https://docs.dsh-invest.com/provider-catalog-history §5 处理。 */
 function parseRows(body: unknown): Bar[] {
   const rows = (body as { data?: unknown }).data;
   if (!Array.isArray(rows)) return [];
@@ -98,7 +97,7 @@ function parseRows(body: unknown): Bar[] {
 
 /*
  * catalog 只在需要「选择器里能搜到」时加：一个 `list(market, port)` 返回 SymbolRow[]。
- * 契约见 references/03-venue.md §4 与 references/04-bars.md §10。
+ * 契约见 https://docs.dsh-invest.com/provider-manifest-fields 与 https://docs.dsh-invest.com/provider-catalog-history。
  */
 
 export function slugManifests(): VenueManifest[] {

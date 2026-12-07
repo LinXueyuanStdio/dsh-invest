@@ -5,7 +5,7 @@
  * 首页卡片要用它时，卡片元数据里写 `dataset: { id: '__slug__:hot-list' }`；
  * 行情页的固定槽位不要用 dataset，用 scene（见 `scene-binding.ts`）。
  *
- * 规则见 `references/provide-data/datasets.md`。三条最容易写错的：
+ * 三条最容易写错的：
  * 参数是身份的一部分（换参数 = 另一次上游读取）；载荷要可序列化且 ≤ 512 KiB；
  * 参数名用用户会写的词（`ticker` / `date` / `limit`），不要用上游字段名。
  */
