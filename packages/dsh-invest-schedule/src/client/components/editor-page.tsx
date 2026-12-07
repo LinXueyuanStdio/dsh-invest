@@ -349,7 +349,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     if (draft === undefined) return;
     const title = draft.title.trim();
     if (title === '') {
-      setError(t('form.invalid'));
+      setError(draft.handler === EVENT_ALERT_HANDLER ? t('form.invalid.event') : t('form.invalid'));
       return;
     }
     const workspacePath = draft.workspace.trim();
@@ -416,13 +416,18 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
   const allowedHandlers = eventScope
     ? [EVENT_ALERT_HANDLER]
     : snapshot.handlers.map((one) => one.id).filter((id) => id !== EVENT_ALERT_HANDLER);
+  const handlerId = task?.handler ?? draft?.handler;
+  const eventEditor = params.scope === 'event-alert' || handlerId === EVENT_ALERT_HANDLER;
+  const headerTitle = params.taskId === undefined
+    ? (eventEditor ? t('eventAlert.new') : t('form.new'))
+    : (eventEditor ? t('eventAlert.edit') : t('form.edit'));
 
   const missing = params.taskId !== undefined && snapshot.status !== 'loading' && task === undefined;
 
   return (
     <div className="dsh-invest-schedule-root dsh-invest-schedule-editor" data-testid="schedule-editor-page">
       <PageHeader
-        title={params.taskId === undefined ? t('form.new') : t('form.edit')}
+        title={headerTitle}
         back={back}
         t={props.t}
       />
@@ -438,16 +443,31 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
             handlers={allowedHandlers}
             sources={snapshot.sources}
             locale={locale}
-            busy={busy}
-            error={error}
             t={t}
             onPatch={patch}
             onPickSubject={pickSubject}
-            onSave={save}
-            onCancel={back}
           />
         )}
       </div>
+      {!missing && draft !== undefined && (
+        <div className="dsh-invest-schedule-editor-footer" data-testid="schedule-editor-footer">
+          <div className="dsh-invest-schedule-editor-footer-inner">
+            {error !== undefined && <p className="dsh-invest-schedule-form-error" role="alert">{error}</p>}
+            <div className="dsh-invest-schedule-editor-footer-actions">
+              <button type="button" className="dsh-invest-schedule-button" onClick={back}>
+                {t('action.cancel')}
+              </button>
+              <button
+                type="button"
+                className="dsh-invest-schedule-button"
+                data-variant="primary"
+                disabled={busy}
+                onClick={save}
+              >{busy ? t('action.saving') : t('action.save')}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -459,15 +479,11 @@ function DraftForm(props: {
   readonly handlers: readonly string[];
   readonly sources: readonly EventSourceInfo[];
   readonly locale: 'zh' | 'en';
-  readonly busy: boolean;
-  readonly error?: string;
   readonly t: Translate;
   onPatch(patch: Partial<Draft>): void;
   onPickSubject(index: number, venue: string): void;
-  onSave(): void;
-  onCancel(): void;
 }): ReactElement {
-  const { draft, currentWorkspace, handlers, sources, locale, busy, error, t, onPatch, onPickSubject, onSave, onCancel } = props;
+  const { draft, currentWorkspace, handlers, sources, locale, t, onPatch, onPickSubject } = props;
   const choices = [...new Set([draft.handler, ...handlers])].filter((id) => id !== '');
   const isEvent = draft.handler === EVENT_ALERT_HANDLER;
   return (
@@ -482,21 +498,23 @@ function DraftForm(props: {
           onChange={(event) => { onPatch({ title: event.target.value }); }}
         />
       </label>
-      <div className="dsh-invest-schedule-form-row">
-        <span className="dsh-invest-schedule-form-label">{t('form.handler')}</span>
-        <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.handler')}>
-          {choices.map((id) => (
-            <button
-              key={id}
-              type="button"
-              className="dsh-invest-schedule-chip"
-              data-handler={id}
-              aria-pressed={draft.handler === id}
-              onClick={() => { onPatch({ handler: id }); }}
-            >{handlerLabel(t, id)}</button>
-          ))}
+      {choices.length > 1 && (
+        <div className="dsh-invest-schedule-form-row">
+          <span className="dsh-invest-schedule-form-label">{t('form.handler')}</span>
+          <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.handler')}>
+            {choices.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="dsh-invest-schedule-chip"
+                data-handler={id}
+                aria-pressed={draft.handler === id}
+                onClick={() => { onPatch({ handler: id }); }}
+              >{handlerLabel(t, id)}</button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       {isEvent && (
         <EventFields draft={draft} sources={sources} locale={locale} t={t} onPatch={onPatch} onPickSubject={onPickSubject} />
       )}
@@ -522,19 +540,6 @@ function DraftForm(props: {
           onChange={(event) => { onPatch({ workspace: event.target.value }); }}
         />
       </label>
-      {error !== undefined && <p className="dsh-invest-schedule-form-error" role="alert">{error}</p>}
-      <div className="dsh-invest-schedule-actions">
-        <button
-          type="button"
-          className="dsh-invest-schedule-button"
-          data-variant="primary"
-          disabled={busy}
-          onClick={onSave}
-        >{busy ? t('action.saving') : t('action.save')}</button>
-        <button type="button" className="dsh-invest-schedule-button" onClick={onCancel}>
-          {t('action.cancel')}
-        </button>
-      </div>
     </div>
   );
 }
@@ -566,6 +571,9 @@ function EventFields(props: {
   const venueChoices = venues.length > 0 ? venues : [{ id: 'tencent', label: 'tencent' }];
   const setSubject = (index: number, part: Partial<SubjectDraft>): void => {
     onPatch({ subjects: draft.subjects.map((one, at) => (at === index ? { ...one, ...part } : one)) });
+  };
+  const addSubject = (): void => {
+    onPatch({ subjects: [...draft.subjects, { venue: venueChoices[0]?.id ?? 'tencent', ticker: '' }] });
   };
   return (
     <>
@@ -657,7 +665,6 @@ function EventFields(props: {
       <div className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label">{t('form.event.subjects')}</span>
         <div className="dsh-invest-schedule-subjects">
-          {draft.subjects.length === 0 && <span className="dsh-invest-schedule-muted">{t('form.event.subject.empty')}</span>}
           {draft.subjects.map((subject, index) => (
             <div key={`${index}-${subject.venue}`} className="dsh-invest-schedule-subject" data-subject={index}>
               <select
@@ -704,14 +711,22 @@ function EventFields(props: {
               >{t('form.event.subject.remove')}</button>
             </div>
           ))}
-          <button
-            type="button"
-            className="dsh-invest-schedule-link"
-            onClick={() => {
-              onPatch({ subjects: [...draft.subjects, { venue: venueChoices[0]?.id ?? 'tencent', ticker: '' }] });
-            }}
-          >{t('form.event.subject.add')}</button>
+          {draft.subjects.length === 0 ? (
+            <div className="dsh-invest-schedule-subjects-empty">
+              <span className="dsh-invest-schedule-subjects-hint">{t('form.event.subject.empty')}</span>
+              <button type="button" className="dsh-invest-schedule-button" onClick={addSubject}>
+                {t('form.event.subject.add')}
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="dsh-invest-schedule-subject-add" onClick={addSubject}>
+              {t('form.event.subject.add')}
+            </button>
+          )}
         </div>
+      </div>
+      <div className="dsh-invest-schedule-form-section">
+        <span className="dsh-invest-schedule-form-section-title">{t('form.event.judge.section')}</span>
       </div>
       <label className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label">{t('form.event.keywords')}</span>
@@ -733,8 +748,10 @@ function EventFields(props: {
           onChange={(event) => { onPatch({ judgePrompt: event.target.value }); }}
         />
       </label>
+      <div className="dsh-invest-schedule-form-section">
+        <span className="dsh-invest-schedule-form-section-title">{t('form.event.delivery.section')}</span>
+      </div>
       <div className="dsh-invest-schedule-form-row">
-        <span className="dsh-invest-schedule-form-label">{t('form.event.delivery')}</span>
         <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.event.delivery')}>
           {(['inbox', 'host'] as const).map((value) => (
             <button

@@ -34,7 +34,7 @@ test.describe('US-95 事件提醒:事件订阅字段', () => {
     await form.locator('[data-delivery="inbox"]').click();
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('schedule-form-event.png'), fullPage: true });
-    await form.getByRole('button', { name: /^Save$|^保存$/ }).click();
+    await editorSurface(page).getByRole('button', { name: /^Save$|^保存$/ }).click();
     await expect(editorSurface(page)).toHaveCount(0, { timeout: 20_000 });
 
     const detail = await openTask(page, title);
@@ -50,7 +50,7 @@ test.describe('US-95 事件提醒:事件订阅字段', () => {
     await expect(edit.locator('[data-field="keywords"]')).toHaveValue('CPI，通胀');
     await expect(edit.locator('[data-field="judge-prompt"]')).toHaveValue('这是不是一条美国 CPI 数据');
     await expect(edit.locator('[data-delivery="inbox"]')).toHaveAttribute('aria-pressed', 'true');
-    await edit.getByRole('button', { name: /^Cancel$|^取消$/ }).click();
+    await editorSurface(page).getByRole('button', { name: /^Cancel$|^取消$/ }).click();
     await expect(page.locator('[data-testid="schedule-detail"]').last()).toBeVisible();
   });
 });

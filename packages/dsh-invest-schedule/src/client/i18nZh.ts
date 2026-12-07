@@ -32,6 +32,7 @@ export const DICT_ZH = {
 
   'eventAlert.search': '搜索标题或查询',
   'eventAlert.new': '新建事件提醒',
+  'eventAlert.edit': '编辑事件提醒',
   'eventAlert.empty.title': '还没有事件提醒',
   'eventAlert.empty.body': '订阅一条事件源：到点自动查，命中才提醒。',
 
@@ -125,6 +126,7 @@ export const DICT_ZH = {
   'weekday.5': '五',
   'weekday.6': '六',
   'form.invalid': '标题、处理器与时间规则都必填',
+  'form.invalid.event': '标题与查询必填',
 
   'notice.ran': '已执行',
   'notice.conflict': '任务已被其他修改更新，草稿保留，请复核后重试',
@@ -137,6 +139,8 @@ export const DICT_ZH = {
   'settings.unavailable': '宿主没有提供这个插件的设置（不能读也不能改）。',
 
   'form.event.section': '事件订阅',
+  'form.event.judge.section': '判定',
+  'form.event.delivery.section': '投递',
   'form.event.query': '查询',
   'form.event.query.placeholder': '例如：业绩预增、问询函、回购、评级下调、美国 CPI',
   'form.event.every': '节奏',

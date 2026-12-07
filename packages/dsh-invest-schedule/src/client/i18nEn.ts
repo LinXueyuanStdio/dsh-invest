@@ -35,6 +35,7 @@ export const DICT_EN = {
 
   'eventAlert.search': 'Search title or query',
   'eventAlert.new': 'New event alert',
+  'eventAlert.edit': 'Edit event alert',
   'eventAlert.empty.title': 'No event alerts yet',
   'eventAlert.empty.body': 'Subscribe to an event source; it checks on schedule and alerts only on a hit.',
 
@@ -128,6 +129,7 @@ export const DICT_EN = {
   'weekday.5': 'Fri',
   'weekday.6': 'Sat',
   'form.invalid': 'Title, handler and timing are required.',
+  'form.invalid.event': 'Title and query are required.',
 
   'notice.ran': 'Run finished',
   'notice.conflict': 'The task changed elsewhere. Your draft is kept; review and retry.',
@@ -140,6 +142,8 @@ export const DICT_EN = {
   'settings.unavailable': 'The Host exposes no settings namespace for this plugin (read/write unavailable).',
 
   'form.event.section': 'Event subscription',
+  'form.event.judge.section': 'Judgment',
+  'form.event.delivery.section': 'Delivery',
   'form.event.query': 'Query',
   'form.event.query.placeholder': 'e.g. earnings surprise, inquiry letter, buyback, rating downgrade, US CPI',
   'form.event.every': 'Cadence',
