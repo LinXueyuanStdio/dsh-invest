@@ -17,7 +17,11 @@ import type { AssetInstrumentRef } from './types.ts';
  * @returns `venue:ticker`。
  */
 export function instrumentLabelOf(instrument: AssetInstrumentRef): string {
-  return instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker });
+  return instrumentSymbolOf({
+    venue: instrument.venue,
+    ticker: instrument.ticker,
+    ...(instrument.market === undefined || instrument.market === '' ? {} : { market: instrument.market }),
+  });
 }
 
 /** 缺失指标的占位符(设计稿用破折号,不用 0)。 */

@@ -436,10 +436,10 @@ function fail<T>(code: DataErrorCode, message: string): DataResult<T> {
 /**
  * 剥掉 ticker 上的市场前缀：`linear-usdt:BTCUSDT` → `{ ticker: 'BTCUSDT', market: 'linear-usdt' }`。
  *
- * `/data/:venue/bars?market=` 用这条路把市场轴送进 Router（门面拼成
- * `venue:market:ticker`），而 `HostFeed`/provider 只认不带前缀的 ticker。只认
- * venue 自己声明的市场键：别的 `a:b` 写法原样留给 provider（币种对 `BTC/USDT`
- * 之类不能被误剥）。
+ * `/data/:venue/bars` 的 `market` 参数是正路；这里留的是旧调用方与旧文档把市场
+ * 写进 ticker 的兼容读法。`HostFeed`/provider 只认不带前缀的 ticker，而只认
+ * venue 自己声明的市场键 —— 别的 `a:b` 写法原样留给 provider（币种对
+ * `BTC/USDT` 之类不能被误剥）。
  */
 function splitMarketPrefix(venue: Venue, ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
   return splitTickerMarket(ticker, declaredMarketsOf(venue));

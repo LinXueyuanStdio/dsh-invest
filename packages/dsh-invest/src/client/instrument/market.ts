@@ -13,7 +13,8 @@ import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { muxMarketPort } from '../mux/port.ts';
-import { marketIdentityOfKey, marketIdentityOfTicker, tickerWithoutMarket } from '../chart/venue-market.ts';
+import { marketIdentityIn, marketIdentityOfTicker, tickerWithoutMarket } from '../chart/venue-market.ts';
+import { hostVenueInfo } from '../chart/host-provider.ts';
 import { detailProviderOf, loadDetailBars } from '../detail-bars.ts';
 
 /**
@@ -28,9 +29,10 @@ import { detailProviderOf, loadDetailBars } from '../detail-bars.ts';
 export function marketOfTicker(
   ticker: string,
   market?: string,
+  venue?: string,
 ): { ticker: string; family?: MarketFamily; contract?: ContractSpec } {
-  const explicit = market === undefined ? undefined : marketIdentityOfKey(market);
-  const identity = explicit ?? marketIdentityOfTicker(ticker);
+  const info = venue === undefined ? undefined : hostVenueInfo(venue);
+  const identity = marketIdentityIn(info, market) ?? marketIdentityOfTicker(ticker, info);
   const bare = tickerWithoutMarket(ticker);
   return {
     ticker: bare,
@@ -69,7 +71,7 @@ export function createDetailMarketApi(): MarketApi {
     },
     book(query, onBook, onError) {
       if (muxMarketPort() === undefined) return undefined;
-      const market = marketOfTicker(query.ticker);
+      const market = marketOfTicker(query.ticker, undefined, query.venue);
       return sharedMarketStream().subscribeBook({
         venue: query.venue,
         ticker: market.ticker,
@@ -79,7 +81,7 @@ export function createDetailMarketApi(): MarketApi {
       }, onBook, onError);
     },
     subscribe({ venue, ticker, market, timeframe }, onBar) {
-      const scoped = marketOfTicker(ticker, market);
+      const scoped = marketOfTicker(ticker, market, venue);
       const resolution = timeframeOfVela(timeframe) ?? timeframe;
       return sharedMarketStream().subscribe({
         venue,

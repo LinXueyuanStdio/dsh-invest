@@ -98,8 +98,9 @@ const SYMBOL_CALL = /\binstrumentSymbolOf\s*\(/;
 export const SYMBOL_ALLOW = [
   { file: 'packages/dsh-invest-canvas/src/client/cards/target.ts', text: 'return instrumentSymbolOf({', reason: '编辑框回显' },
   { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'return instrumentSymbolOf({ ...target, venue: target.venue.trim().toLowerCase() });', reason: '诊断标签' },
-  { file: 'packages/dsh-invest/src/shared/trading/types.ts', text: 'return instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker });', reason: '人读标签' },
-  { file: 'packages/dsh-invest-asset/src/client/format.ts', text: 'return instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker });', reason: '人读标签' },
+  { file: 'packages/dsh-invest/src/shared/trading/types.ts', text: 'return instrumentSymbolOf({', reason: '人读标签' },
+  { file: 'packages/dsh-invest-asset/src/client/format.ts', text: 'return instrumentSymbolOf({', reason: '人读标签' },
+  { file: 'packages/dsh-invest-watchlist/src/host/dynamic.ts', text: 'instrumentId: instrumentSymbolOf({', reason: '动态分组候选 id（市场轴进 id）' },
   { file: 'packages/dsh-invest/src/client/instrument/target.ts', text: 'return instrumentSymbolOf({', reason: '展示与遥测' },
   { file: 'packages/dsh-invest/src/client/chart/candle-overlay.ts', text: "line.dataset['symbol'] = instrumentSymbolOf(row);", reason: '测试钩子' },
 ];
@@ -140,11 +141,24 @@ export async function scanSymbolCalls(root = ROOT) {
     for (const file of await sourcesOf(join(root, area))) {
       const relativePath = relative(root, file).split('\\').join('/');
       const source = await readFile(file, 'utf8');
+      const seen = new Set();
       for (const [index, line] of source.split('\n').entries()) {
         if (!SYMBOL_CALL.test(line)) continue;
         if (/^\s*(?:export\s+)?function\s+instrumentSymbolOf\b/.test(line)) continue;
         const text = line.trim();
-        if (SYMBOL_KEYS.has(parserKey(relativePath, text))) continue;
+        const key = parserKey(relativePath, text);
+        /*
+         * 白名单按「文件 + 行文本」记账，同文件再写一行一模一样的调用会借到同一条
+         * 记录。同一文件同一文本出现第二次就算新增 —— 否则复制粘贴能绕过门禁。
+         */
+        if (SYMBOL_KEYS.has(key)) {
+          if (seen.has(key)) {
+            offenders.push({ file: relativePath, line: index + 1, text: `${text}  [重复调用]` });
+            continue;
+          }
+          seen.add(key);
+          continue;
+        }
         offenders.push({ file: relativePath, line: index + 1, text });
       }
     }
@@ -202,11 +216,20 @@ export async function scanParsers(root = ROOT) {
     for (const file of await sourcesOf(join(root, area))) {
       const relativePath = relative(root, file).split('\\').join('/');
       const source = await readFile(file, 'utf8');
+      const seen = new Set();
       for (const [index, line] of source.split('\n').entries()) {
         if (!PARSER_CALL.test(line)) continue;
         if (/^\s*(?:export\s+)?function\s+parseInstrument(?:Ref)?\b/.test(line)) continue;
         const text = line.trim();
-        if (PARSER_KEYS.has(parserKey(relativePath, text))) continue;
+        const key = parserKey(relativePath, text);
+        if (PARSER_KEYS.has(key)) {
+          if (seen.has(key)) {
+            offenders.push({ file: relativePath, line: index + 1, text: `${text}  [重复调用]` });
+            continue;
+          }
+          seen.add(key);
+          continue;
+        }
         offenders.push({ file: relativePath, line: index + 1, text });
       }
     }

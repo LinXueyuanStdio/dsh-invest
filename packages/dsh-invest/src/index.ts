@@ -4097,9 +4097,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            * 的 Binance 市场段改名就因此看起来像插件没装。同 venue 的现存 id 直接列出来。
            */
           const venue = parseExecutorId(executorId).venue;
+          /* 工厂声明了 venue 就用它；旧工厂没有这个字段才从 id 读。 */
           const alternatives = factories
-            .map((factory) => factory.id)
-            .filter((id) => parseExecutorId(id).venue === venue);
+            .filter((factory) => (factory.venue ?? parseExecutorId(factory.id).venue) === venue)
+            .map((factory) => factory.id);
           if (alternatives.length === 0) {
             return `没有注册执行器工厂 ${executorId}（该交易所的执行器未加载，插件可能未安装或已卸载）`;
           }

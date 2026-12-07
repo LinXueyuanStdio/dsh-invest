@@ -70,6 +70,25 @@ describe('tick 投影（价格步长）', () => {
     });
   });
 
+  it('/sources 带上市场键的结构身份，客户端不必再解键', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      markets: [
+        { ...base.markets[0]!, family: 'spot' },
+        {
+          ...base.markets[0]!,
+          family: 'perp',
+          contract: { margin: 'linear', settle: 'USDT' },
+        },
+      ],
+    });
+    const info = sourceInfoOf(manifest, projectVenue(manifest), false);
+    expect(info.venue!.marketIdentities).toEqual({
+      spot: { family: 'spot' },
+      'linear-usdt': { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+    });
+  });
+
   it('/sources 不再携带 ticks（wire 无消费者；价格步长走 mintick）', () => {
     const manifest = manifestWithTick();
     const info = sourceInfoOf(manifest, projectVenue(manifest), false);

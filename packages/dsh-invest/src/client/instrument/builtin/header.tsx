@@ -10,7 +10,8 @@
 import { createElement, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { detailIdentityOf } from '../../detail-model.ts';
 import { copy } from '../../detail-model.ts';
-import { marketIdentityOfKey } from '../../chart/venue-market.ts';
+import { marketIdentityIn } from '../../chart/venue-market.ts';
+import { hostVenueInfo } from '../../chart/host-provider.ts';
 import type { DetailContext, DetailHeaderParts } from '../types.ts';
 import { sameDetailTarget } from '../target.ts';
 import { reportToHost } from '../../diagnostics.ts';
@@ -19,7 +20,7 @@ import { detailSymbolOf } from '../target.ts';
 /** 是否是合约类市场（永续/期货/期权）。 */
 function isContract(ctx: DetailContext): boolean {
   if (ctx.target.market === undefined) return false;
-  const family = marketIdentityOfKey(ctx.target.market)?.family;
+  const family = marketIdentityIn(hostVenueInfo(ctx.target.venue ?? ''), ctx.target.market)?.family;
   return family === 'perp' || family === 'future' || family === 'option';
 }
 

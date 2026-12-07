@@ -148,7 +148,7 @@ export function createInstrumentDetailInstance(
     }, []);
 
     const parsed = detailIdentityOf(state.target);
-    const tickerMarket = marketOfTicker(parsed.ticker, state.target.market);
+    const tickerMarket = marketOfTicker(parsed.ticker, state.target.market, parsed.venue);
     const tickerNeed = useMemo<Need | undefined>(
       () => parsed.venue === '' || tickerMarket.ticker === ''
         ? undefined

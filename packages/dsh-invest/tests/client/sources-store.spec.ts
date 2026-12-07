@@ -335,6 +335,12 @@ describe('loadSourceInfos 的 venue 投影', () => {
             maxLimit: 500,
             markets: ['spot', '', 7, 'linear-usdt'],
             defaultMarket: 'linear-usdt',
+            marketIdentities: {
+              spot: { family: 'spot' },
+              'linear-usdt': { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+              broken: { family: 'perp', contract: { margin: 'linear' } },
+              unknown: { family: 'nope' },
+            },
             ticks: { spot: { price: 0.01, amount: 0.001 }, bad: { price: 0, amount: 1 } },
           },
         },
@@ -352,6 +358,10 @@ describe('loadSourceInfos 的 venue 投影', () => {
       maxLimit: 500,
       markets: ['spot', 'linear-usdt'],
       defaultMarket: 'linear-usdt',
+      marketIdentities: {
+        spot: { family: 'spot' },
+        'linear-usdt': { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+      },
       ticks: { spot: { price: 0.01, amount: 0.001 } },
     });
     // 形状不对的字段只是缺席,不连累整条 venue。

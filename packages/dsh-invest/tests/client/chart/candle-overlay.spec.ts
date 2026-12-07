@@ -55,9 +55,10 @@ describe('叠加 K 线的兼容判据', () => {
 
   it('底图是预测市场时不能叠', () => {
     registerHostVenue({ id: 'polymarket', timeframes: [], maxLimit: 0, markets: ['prediction'] });
-    expect(chartIsPriceCandle('polymarket:561974')).toBe(false);
-    expect(chartIsPriceCandle('tencent:600519')).toBe(true);
-    expect(chartIsPriceCandle('custom:ABC')).toBe(true);
+    expect(chartIsPriceCandle({ venue: 'polymarket' })).toBe(false);
+    expect(chartIsPriceCandle({ venue: 'tencent' })).toBe(true);
+    expect(chartIsPriceCandle({ venue: 'custom' })).toBe(true);
+    expect(chartIsPriceCandle(undefined)).toBe(true);
   });
 });
 

@@ -116,8 +116,25 @@ describe('宿主候选池', () => {
       { sources: ['binance'] },
     );
     expect(result.warming).toBe(false);
-    expect(result.candidates.map((one) => one.instrumentId)).toEqual(['binance:BTCUSDT', 'binance:ETHUSDT']);
+    expect(result.candidates.map((one) => one.instrumentId)).toEqual(['binance:spot:BTCUSDT', 'binance:spot:ETHUSDT']);
     expect(result.sources).toEqual([{ id: 'binance', rows: 3, quoted: 2, truncated: false }]);
+  });
+
+  it('同一 ticker 的不同市场各留一行,不按 venue:ticker 合并', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog({
+      binance: [
+        { ticker: 'BTCUSDT', market: 'spot', status: 'trading', assetClass: 'crypto' },
+        { ticker: 'BTCUSDT', market: 'linear-usdt', status: 'trading', assetClass: 'crypto' },
+      ],
+    });
+    const result = await buildCandidates(
+      { service, sources: SOURCES, catalog: () => catalog, quoteBatch: () => true },
+      { kind: 'workspace', workspace: '/w' },
+      { sources: ['binance'] },
+    );
+    expect(result.candidates.map((one) => one.instrumentId))
+      .toEqual(['binance:spot:BTCUSDT', 'binance:linear-usdt:BTCUSDT']);
   });
 
   it('没有批量报价切面的源只报价 600 行并标 truncated', async () => {
@@ -207,7 +224,7 @@ describe('动态写入', () => {
   it('请求没带候选时在 host 构建候选池', async () => {
     const { service, commits } = fakeService();
     const catalog = fakeCatalog({ binance: [{ ticker: 'BTCUSDT', market: 'spot' }] });
-    const llm = fakeLlm('{"symbols":["binance:BTCUSDT"]}');
+    const llm = fakeLlm('{"symbols":["binance:spot:BTCUSDT"]}');
     const result = await runDynamic(
       { service, llm, sources: SOURCES, catalog: () => catalog, quoteBatch: () => true },
       { kind: 'workspace', workspace: '/w' },
