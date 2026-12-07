@@ -537,11 +537,14 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       const asOfSeq = (await record.lastSeq?.()) ?? (await lastSeqOf(record));
       const limit = eventLimit(request.limit);
+      const filtered = request.types !== undefined && request.types.length > 0;
+      // 有 type 过滤时先取一个更宽的窗口再筛，否则尾页可能一条都没命中。
+      const window = filtered ? Math.max(limit * 20, 200) : limit;
       const toSeq = request.toSeq === undefined ? asOfSeq || undefined : request.toSeq;
       if (toSeq !== undefined && (!Number.isSafeInteger(toSeq) || toSeq < 0)) {
         throw new ExecutorApiError('bad-to-seq', String(toSeq));
       }
-      const fromSeq = request.fromSeq ?? (toSeq === undefined ? undefined : Math.max(1, toSeq - limit + 1));
+      const fromSeq = request.fromSeq ?? (toSeq === undefined ? undefined : Math.max(1, toSeq - window + 1));
       if (fromSeq !== undefined && (!Number.isSafeInteger(fromSeq) || fromSeq < 0)) {
         throw new ExecutorApiError('bad-from-seq', String(fromSeq));
       }
@@ -549,7 +552,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       for await (const event of record.events({
         ...(fromSeq === undefined ? {} : { fromSeq }),
         ...(toSeq === undefined ? {} : { toSeq }),
-        limit,
+        limit: window,
       })) {
         if (fromSeq !== undefined && event.seq < fromSeq) continue;
         if (toSeq !== undefined && event.seq > toSeq) continue;
