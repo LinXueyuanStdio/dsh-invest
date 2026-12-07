@@ -4,7 +4,7 @@ import { apiOf, bridgeOf, event, listing, recordOf, sourceWith } from './fixture
 import { createExecutorSessionApi } from '../src/api.ts';
 import type { ActionCall } from 'dsh-invest-executor';
 
-const PERP = 'paper:binance:usdm';
+const PERP = 'paper:binance:linear-usdt';
 
 it('rejects a body without a target before touching the bridge', async () => {
   const bridge = bridgeOf([listing()]);

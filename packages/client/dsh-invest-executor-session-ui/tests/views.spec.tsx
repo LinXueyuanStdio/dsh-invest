@@ -62,12 +62,12 @@ it('keeps terminal orders out of the open-orders list', () => {
   const view = {
     ...sessionView(),
     orders: [
-      { clientOrderId: 'open-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper' as const, status: 'partial', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 1 },
-      { clientOrderId: 'filled-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper' as const, status: 'filled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 2 },
-      { clientOrderId: 'canceled-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper' as const, status: 'canceled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 3 },
+      { clientOrderId: 'open-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'partial', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 1 },
+      { clientOrderId: 'filled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'filled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 2 },
+      { clientOrderId: 'canceled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'canceled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 3 },
     ],
   };
-  const ui = createSessionUiState({ executorIds: ['paper:binance:usdm'] });
+  const ui = createSessionUiState({ executorIds: ['paper:binance:linear-usdt'] });
   const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onSubmitTicket: () => {} }).orders}</>);
   expect(html).toContain('open-1');
   expect(html).not.toContain('filled-1');
@@ -78,10 +78,10 @@ it('shows the open-orders empty state when only filled orders remain', () => {
   const view = {
     ...sessionView(),
     orders: [
-      { clientOrderId: 'filled-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper' as const, status: 'filled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 1 },
+      { clientOrderId: 'filled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'filled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 1 },
     ],
   };
-  const ui = createSessionUiState({ executorIds: ['paper:binance:usdm'] });
+  const ui = createSessionUiState({ executorIds: ['paper:binance:linear-usdt'] });
   const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onSubmitTicket: () => {} }).orders}</>);
   expect(html).toContain('data-orders-empty');
   expect(html).not.toContain('filled-1');

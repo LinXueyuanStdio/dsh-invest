@@ -5,11 +5,11 @@ import { PositionCardFrame, type PositionCardFrameProps } from '../src/position-
 import { POSITION_CARD_CSS } from '../src/position-card-frame-styles.ts';
 
 const executor: ExecutorView = {
-  executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',
+  executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
   accountId: 'a1', venue: 'binance', health: 'ok',
 };
 const account: AccountView = {
-  accountId: 'a1', executorId: 'paper:binance:usdm', label: 'Binance', mode: 'paper', venue: 'binance', equity: '10842.20', currency: 'USDT',
+  accountId: 'a1', executorId: 'paper:binance:linear-usdt', label: 'Binance', mode: 'paper', venue: 'binance', equity: '10842.20', currency: 'USDT',
 };
 const position: PositionView = {
   executorId: executor.executorId, accountId: account.accountId, instrument: 'BTCUSDT', mode: 'paper',

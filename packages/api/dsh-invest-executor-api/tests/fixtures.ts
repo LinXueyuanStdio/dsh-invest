@@ -7,7 +7,7 @@ import { createExecutorSessionView } from '../src/view.ts';
 import { createExecutorSessionApi } from '../src/api.ts';
 import type { ExecutorSessionRecord, ExecutorSessionSource } from '../src/source.ts';
 
-export const PERP = 'paper:binance:usdm';
+export const PERP = 'paper:binance:linear-usdt';
 
 export function header(sessionId = 'exs_1'): ExecutorSessionHeader {
   return {
@@ -106,7 +106,7 @@ export function liveHeader(sessionId = 'exs_live'): ExecutorSessionHeader {
     purpose: 'live',
     agents: [],
     accounts: [{
-      executorId: 'live:binance:usdm',
+      executorId: 'live:binance:linear-usdt',
       pluginId: 'binance',
       kind: 'perp',
       mode: 'live',

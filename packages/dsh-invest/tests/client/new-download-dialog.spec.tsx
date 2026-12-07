@@ -39,7 +39,7 @@ const MARKET: MarketView = {
 };
 
 const EXECUTOR: ExecutorInfo = {
-  id: 'paper:binance:usdm',
+  id: 'paper:binance:linear-usdt',
   modes: ['paper'],
   venue: 'binance',
   marketType: 'usdm',

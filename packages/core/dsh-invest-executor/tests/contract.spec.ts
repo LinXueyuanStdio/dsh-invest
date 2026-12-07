@@ -2,8 +2,8 @@ import { expect, it } from 'vitest';
 import { ComposeError, executorActionKey, type ActionCall, type PendingExecutorEvent } from '../src/contract.ts';
 
 it('keys a variant with the key rule', () => {
-  expect(executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } }))
-    .toBe('executor:order.place:paper:binance:usdm:a1');
+  expect(executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' } }))
+    .toBe('executor:order.place:paper:binance:linear-usdt:a1');
 });
 
 it('carries a stable compose error code', () => {

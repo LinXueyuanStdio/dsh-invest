@@ -3,7 +3,7 @@ import { actionCallOf, createComposeExecutor, type OwnAction } from '../src/comp
 import type { ExecutorReceipt, PendingExecutorEvent } from '../src/contract.ts';
 import { account, call, expectValid, fakeExecutor, ownDesc } from './helpers/fixtures.ts';
 
-const EXEC = 'paper:binance:usdm';
+const EXEC = 'paper:binance:linear-usdt';
 const E1 = { kind: 'executor', executorId: EXEC, accountId: 'a1' } as const;
 const APPROVAL = { outcome: 'approved', decidedBy: 'u', decidedAt: 2, decisionSource: 'human', policy: 'human-approval', deadline: 1000 } as const;
 

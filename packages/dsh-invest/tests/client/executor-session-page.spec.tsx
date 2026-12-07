@@ -43,8 +43,8 @@ afterEach(() => {
 const view = {
   executorSessionId: 'es_1', asOfSeq: 0, status: 'running', title: '迁移后的会话',
   clock: { status: 'idle', scheduleKind: null, nextAt: null, lastTickAt: null, lastCause: null, coalescedCount: 0, barCount: 0 },
-  executors: [{ executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }],
-  accounts: [{ accountId: 'a1', executorId: 'paper:binance:usdm', label: 'Binance Perp', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }],
+  executors: [{ executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }],
+  accounts: [{ accountId: 'a1', executorId: 'paper:binance:linear-usdt', label: 'Binance Perp', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }],
   actions: [], inbox: [], orders: [], fills: [], positions: [],
   portfolio: { asOfSeq: 0, currency: 'USDT', equity: '1000', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
   approvals: [], reconcile: [], subscriptions: [], injects: [], link: { status: 'none' }, activity: [],
@@ -67,7 +67,7 @@ it('derives account facts from the view instead of reading each account summary'
     asOfSeq: 1,
     accounts: [{ ...view.accounts[0], equity: '1010', initialCash: 1000 }],
     positions: [{
-      executorId: 'paper:binance:usdm', accountId: 'a1', instrument: 'BTC/USDT', mode: 'paper',
+      executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: 'BTC/USDT', mode: 'paper',
       qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
     }],
   };
@@ -228,7 +228,7 @@ it('keeps the session page and reports a failed stop in a dialog', async () => {
 });
 
 it('keeps the session page and shows an inline error when a decision fails', async () => {
-  const pendingView = { ...view, approvals: [{ actionId: 'act-2', target: { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: 'a1' }, remainingMs: 60_000, policy: 'auto-reject' }] };
+  const pendingView = { ...view, approvals: [{ actionId: 'act-2', target: { kind: 'executor' as const, executorId: 'paper:binance:linear-usdt', accountId: 'a1' }, remainingMs: 60_000, policy: 'auto-reject' }] };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (String(input).includes('/approvals/act-2') && init?.method === 'POST') {
       return new Response(JSON.stringify({ ok: false, message: 'decide failed' }), { status: 500, headers: { 'content-type': 'application/json' } });
@@ -255,8 +255,8 @@ it('票据标的按执行器市场取目录，清单到达前不挂空标的的�
       owner: 'executor',
       inputSchema: {},
       riskClass: 'write',
-      target: { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: 'a1' },
-      executorId: 'paper:binance:usdm',
+      target: { kind: 'executor' as const, executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
+      executorId: 'paper:binance:linear-usdt',
       accountId: 'a1',
       available: true,
       kind: 'perp',
@@ -309,8 +309,8 @@ it('按 agent session 记住标的：切回另一个会话时恢复它自己的�
       owner: 'executor',
       inputSchema: {},
       riskClass: 'write',
-      target: { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: 'a1' },
-      executorId: 'paper:binance:usdm',
+      target: { kind: 'executor' as const, executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
+      executorId: 'paper:binance:linear-usdt',
       accountId: 'a1',
       available: true,
       kind: 'perp',
@@ -332,7 +332,7 @@ it('按 agent session 记住标的：切回另一个会话时恢复它自己的�
     return new Response(JSON.stringify(perpView), { status: 200, headers: { 'content-type': 'application/json' } });
   }));
   globalThis.localStorage?.clear();
-  rememberTicketInstrument('session-b', undefined, 'es_1', 'paper:binance:usdm', {
+  rememberTicketInstrument('session-b', undefined, 'es_1', 'paper:binance:linear-usdt', {
     venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT',
   });
   await flush(() => { setSessionId('session-a'); });
@@ -340,7 +340,7 @@ it('按 agent session 记住标的：切回另一个会话时恢复它自己的�
   await flush(async () => { await Promise.resolve(); });
   await flush(async () => { await Promise.resolve(); });
   await flush(() => { (page.query('[data-dock-fold]') as HTMLButtonElement).click(); });
-  expect(readTicketInstrument('session-a', undefined, 'es_1', 'paper:binance:usdm')).toEqual({
+  expect(readTicketInstrument('session-a', undefined, 'es_1', 'paper:binance:linear-usdt')).toEqual({
     venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT',
   });
 
@@ -349,7 +349,7 @@ it('按 agent session 记住标的：切回另一个会话时恢复它自己的�
   await flush(async () => { await Promise.resolve(); });
   const dockText = page.query('[data-dock]')?.textContent ?? '';
   expect(dockText).toContain('ETH/USDT:USDT');
-  expect(readTicketInstrument('session-b', undefined, 'es_1', 'paper:binance:usdm')).toEqual({
+  expect(readTicketInstrument('session-b', undefined, 'es_1', 'paper:binance:linear-usdt')).toEqual({
     venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT',
   });
   page.unmount();

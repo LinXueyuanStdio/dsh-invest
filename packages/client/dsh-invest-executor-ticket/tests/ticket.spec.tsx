@@ -6,7 +6,7 @@ import { Ticket } from '../src/Ticket.tsx';
 import { TICKET_CSS } from '../src/styles.ts';
 import { actionView, mount } from './helpers.ts';
 
-const HM = 'paper:binance:usdm';
+const HM = 'paper:binance:linear-usdt';
 const perp = createTicketModel(actionView({ kind: 'perp' }));
 const ashare = createTicketModel(actionView({ kind: 'ashare', capabilities: { instruments: [{ symbol: '600519.SH' }] } }));
 

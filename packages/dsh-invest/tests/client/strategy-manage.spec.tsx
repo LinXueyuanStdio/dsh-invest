@@ -100,7 +100,7 @@ describe('StrategyManage', () => {
       <StrategyManage
         t={t}
         api={api({
-          async listExecutors() { return [{ id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp' }]; },
+          async listExecutors() { return [{ id: 'paper:binance:linear-usdt', modes: ['paper'], mode: 'paper', market: 'perp' }]; },
         })}
         createSession={createSession}
         listSessions={async () => []}
@@ -108,7 +108,7 @@ describe('StrategyManage', () => {
       />,
     );
     await flush(() => {});
-    await flush(() => { setSelect(view, 'session-paper-executor', 'paper:binance:usdm'); });
+    await flush(() => { setSelect(view, 'session-paper-executor', 'paper:binance:linear-usdt'); });
     expect(view.query('[data-testid="session-paper-cash"]')).not.toBeNull();
     await flush(() => { setInput(view, 'session-paper-cash', '2500'); setInput(view, 'session-paper-leverage', '3'); });
     await flush(() => { (view.query('[data-testid="session-create"]') as HTMLButtonElement).click(); });
@@ -116,7 +116,7 @@ describe('StrategyManage', () => {
       strategyId: 'p1',
       sessionId: expect.stringMatching(/^es_/),
       accounts: [expect.objectContaining({
-        executorId: 'paper:binance:usdm',
+        executorId: 'paper:binance:linear-usdt',
         kind: 'perp',
         mode: 'paper',
         initialCash: 2500,

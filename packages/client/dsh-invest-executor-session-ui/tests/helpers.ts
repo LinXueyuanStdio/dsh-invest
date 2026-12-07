@@ -4,7 +4,7 @@ import type {
   AccountView, ActionView, ApprovalView, ExecutorSessionView, ExecutorView, FillView, InboxView, OrderView,
 } from 'dsh-invest-executor-api';
 
-export const HM = 'paper:binance:usdm';
+export const HM = 'paper:binance:linear-usdt';
 export const SPOT = 'live:binance:spot';
 export const HK = 'live:longbridge:stock';
 

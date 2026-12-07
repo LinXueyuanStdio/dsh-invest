@@ -46,10 +46,10 @@ it('renders executor-provided ticket, position, and order cards', () => {
     expect(records).toContain('data-record-custom="true"');
 
     const approval = {
-      actionId: 'act-chat', target: { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: view.accounts[0]!.accountId },
+      actionId: 'act-chat', target: { kind: 'executor' as const, executorId: 'paper:binance:linear-usdt', accountId: view.accounts[0]!.accountId },
       order: 'BUY 0.05 BTCUSDT', remainingMs: 60_000, policy: 'human-approval',
       orderView: {
-        clientOrderId: 'act-chat', executorId: 'paper:binance:usdm', accountId: view.accounts[0]!.accountId,
+        clientOrderId: 'act-chat', executorId: 'paper:binance:linear-usdt', accountId: view.accounts[0]!.accountId,
         mode: 'paper' as const, status: 'intent', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, orderType: 'limit' as const,
       },
     };

@@ -103,7 +103,7 @@ export function loopCompose(
 ): LoopCompose {
   const appended: PendingExecutorEvent[] = [];
   const append = async (event: PendingExecutorEvent): Promise<void> => { appended.push(event); };
-  const specs = options.executors ?? [{ executorId: 'paper:binance:usdm', accountId: 'a1' }];
+  const specs = options.executors ?? [{ executorId: 'paper:binance:linear-usdt', accountId: 'a1' }];
   const executors: Record<string, LoopExecutor> = {};
   const list: Executor[] = specs.map((spec) => {
     const state: { calls: ActionCall[]; respond?: (call: ActionCall) => Promise<ExecutorReceipt> } = { calls: [] };

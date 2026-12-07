@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { ExecutorTicketError, createTicketModel } from '../src/model.ts';
 import { actionView } from './helpers.ts';
 
-const HM = 'paper:binance:usdm';
+const HM = 'paper:binance:linear-usdt';
 const HK = 'live:longbridge:stock';
 
 it('derives one variant per kind and keeps the chosen executor/mode', () => {

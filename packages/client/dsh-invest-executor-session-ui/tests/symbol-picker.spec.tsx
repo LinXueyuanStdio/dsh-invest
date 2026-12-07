@@ -9,7 +9,7 @@ function Shell({ view, pickSymbol }: {
   readonly view: ExecutorSessionView;
   pickSymbol(venue: string, current: string, kind: string): Promise<string | undefined>;
 }) {
-  const [ui, setUi] = useState<SessionUiState>(() => createSessionUiState({ executorIds: ['paper:binance:usdm'] }));
+  const [ui, setUi] = useState<SessionUiState>(() => createSessionUiState({ executorIds: ['paper:binance:linear-usdt'] }));
   return (
     <SessionShell
       view={view}

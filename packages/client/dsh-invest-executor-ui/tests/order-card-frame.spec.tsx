@@ -6,11 +6,11 @@ import { ORDER_CARD_CSS } from '../src/order-card-frame-styles.ts';
 import type { Translate } from 'dsh-invest-executor-ticket';
 
 const executor: ExecutorView = {
-  executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',
+  executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
   accountId: 'a1', venue: 'binance', health: 'ok',
 };
 const account: AccountView = {
-  accountId: 'a1', executorId: 'paper:binance:usdm', label: 'Binance', mode: 'paper', venue: 'binance', equity: '10000', currency: 'USDT',
+  accountId: 'a1', executorId: 'paper:binance:linear-usdt', label: 'Binance', mode: 'paper', venue: 'binance', equity: '10000', currency: 'USDT',
 };
 const order: OrderView = {
   clientOrderId: 'c1', executorId: executor.executorId, accountId: account.accountId, mode: 'paper',

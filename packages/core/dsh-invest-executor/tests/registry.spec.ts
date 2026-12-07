@@ -4,7 +4,7 @@ import { ExecutorRegistry } from '../src/registry.ts';
 import type { ExecutorFactory } from '../src/contract.ts';
 import { account, fakeExecutor, item } from './helpers/fixtures.ts';
 
-const EXEC = 'paper:binance:usdm';
+const EXEC = 'paper:binance:linear-usdt';
 const SPOT = 'paper:binance:spot';
 const HK = 'live:longbridge:stock';
 const E1 = { kind: 'executor', executorId: EXEC, accountId: 'a1' } as const;

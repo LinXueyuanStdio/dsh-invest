@@ -49,7 +49,7 @@ it('renders linked-agent and strategy facts without falling back to the unknown 
       { seq: 3, time: 3, type: 'market/observation', data: { watchId: 'binance:BTCUSDT' } },
       { seq: 4, time: 4, type: 'trigger/fired', data: { triggerId: 'tr-1' } },
       { seq: 5, time: 5, type: 'account/config', data: { accountId: 'a1', marginMode: 'isolated' } },
-      { seq: 6, time: 6, type: 'plugin:executor-state', data: { executorId: 'paper:binance:usdm' } },
+      { seq: 6, time: 6, type: 'plugin:executor-state', data: { executorId: 'paper:binance:linear-usdt' } },
     ],
   };
   const rows = buildChatRows(view);
@@ -62,7 +62,7 @@ it('skips a plugin record on the node-backed conversation path too', () => {
     ...sessionView(),
     approvals: [],
     activity: [
-      { seq: 1, time: 1, type: 'plugin:executor-state', data: { executorId: 'paper:binance:usdm' } },
+      { seq: 1, time: 1, type: 'plugin:executor-state', data: { executorId: 'paper:binance:linear-usdt' } },
       { seq: 2, time: 2, type: 'link/agent-opened', data: { agentSessionId: 'agent-1' } },
     ],
   };
