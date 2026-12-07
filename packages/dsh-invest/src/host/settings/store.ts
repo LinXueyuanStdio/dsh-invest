@@ -19,9 +19,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { normalizeSettings, type InvestSettings } from '../../shared/settings.ts';
 import { describeError } from '../../shared/errors.ts';
 
@@ -34,6 +34,13 @@ export interface SettingsStore {
    * @param raw - 任意形状(HTTP 请求体/表单);非法值由 normalize 退回默认。
    */
   write(raw: unknown): Promise<InvestSettings>;
+  /**
+   * 丢掉内存缓存,下一次读回到磁盘。
+   *
+   * 只有「同一个文件被两个不同投影的 store 写过」时才需要:不丢缓存就会一直
+   * 拿旧值覆盖回来(见 `createSplitSettingsStore` 的同文件分支)。
+   */
+  invalidate?(): void;
 }
 
 /** 构造参数。 */
@@ -121,6 +128,10 @@ export function createSettingsStore(options: SettingsStoreOptions): SettingsStor
         return settings;
       });
     },
+
+    invalidate() {
+      memory = undefined;
+    },
   };
 }
 
@@ -135,15 +146,57 @@ export interface SplitSettingsStoreOptions {
   readonly warn?: (message: string) => void;
 }
 
+/** 把路径解析成真实文件(不存在时解析父目录,再把文件名拼回去)。 */
+function realPathOf(file: string): string | undefined {
+  try {
+    return realpathSync.native(file);
+  } catch {
+    try {
+      return join(realpathSync.native(dirname(file)), basename(file));
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** 两个路径是不是同一个文件(路径规范化 + 符号链接)。 */
+function samePath(left: string, right: string): boolean {
+  if (resolve(left) === resolve(right)) return true;
+  const real = realPathOf(left);
+  return real !== undefined && real === realPathOf(right);
+}
+
 /**
  * 全局设置 + 工作区 proxy 的组合存储。
  *
  * 第一次读时把旧的整份工作区 `settings.json` 劈开：非 proxy 字段进全局文件
  * （仅当全局文件还不存在），proxy 写回工作区；旧文件改名 `.bak`。其它工作区
  * 只会把自己的 proxy 留下，不会覆盖已经存在的全局连接/数据源。
+ *
+ * 工作区根就是 `$DSH_HOME` 的父目录时（`~` 当工作区、`DSH_HOME=~/.dsh`），
+ * 两个路径是**同一个文件**。这时两次投影写会互相残杀：先写完整设置、再写只有
+ * proxy 的一份。所以这里退回单文件读写，proxy 与连接都留在同一个文件里。
  */
 export function createSplitSettingsStore(options: SplitSettingsStoreOptions): SettingsStore {
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
+  if (samePath(options.globalFile, options.workspaceFile)) {
+    warn(`[dsh-invest] 全局设置与工作区设置是同一个文件(${options.workspaceFile}),不做拆分。`);
+    const single = createSettingsStore({ file: options.workspaceFile, warn });
+    return {
+      read: () => single.read(),
+      async write(raw) {
+        const current = await single.read();
+        const patch = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+          ? raw as Record<string, unknown>
+          : {};
+        const next = normalizeSettings({ ...current, ...patch });
+        await single.write(next);
+        // 全局 store 的内存缓存被这次写越过了:作废它,别的根下一次读磁盘。
+        options.globalStore.invalidate?.();
+        return next;
+      },
+    };
+  }
   const proxyStore = createSettingsStore({
     file: options.workspaceFile,
     warn,
