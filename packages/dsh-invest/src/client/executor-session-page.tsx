@@ -50,6 +50,8 @@ export interface ExecutorSessionPageProps {
   readonly executorSessionId: string;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
+  /** 渲染失败时回首页（清页面栈 + 切导航首页）；局部视图不传。 */
+  onHome?(): void;
   /** 标的搜索弹窗的文案；缺省用字典回退（英文）。 */
   readonly t?: Translate;
   /** 页面栈会传入的语言；盘口走 Hub，宿主深度读固定中文，这里只保留调用面。 */
@@ -216,7 +218,7 @@ function mergeEquity(older: readonly EquityPoint[], recent: readonly EquityPoint
   return [...byAt.values()].sort((left, right) => left.at - right.at);
 }
 
-export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: ExecutorSessionPageProps): ReactElement {
+export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, locale }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
@@ -567,7 +569,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
      * 会话不存在时重试永远读不回来，主按钮改成「返回」；其它读失败（断网、超时、
      * 5xx）仍然以重试为主。两条路都给：整页盖着工作台，关掉弹窗后也必须退得出去。
      */
-    const canRetry = !readFailure.missing || onBack === undefined;
+    const canRetry = !readFailure.missing || (onBack === undefined && onHome === undefined);
     return (
       <div className="dsh-invest-executor-session-error" data-executor-session-error>
         {/* 弹窗之外留同义的入口：关掉弹窗也不会落到一块没有出路的空白上。 */}
@@ -576,13 +578,21 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
           <p className="dsh-invest-executor-session-error-message" data-executor-session-read-error>{readFailure.text}</p>
           <div className="dsh-invest-executor-session-error-actions">
             {canRetry ? <Button variant="primary" onClick={retryRead}>{translate('retry')}</Button> : null}
-            {onBack === undefined ? null : (
+            {onHome === undefined ? (onBack === undefined ? null : (
               <Button
                 variant={canRetry ? 'ghost' : 'primary'}
                 data-executor-session-error-back
                 onClick={onBack}
               >
                 {translate('back')}
+              </Button>
+            )) : (
+              <Button
+                variant={canRetry ? 'ghost' : 'primary'}
+                data-executor-session-error-home
+                onClick={onHome}
+              >
+                {translate('executor.page.backHome')}
               </Button>
             )}
           </div>
@@ -594,7 +604,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
             message={readFailure.text}
             onClose={() => { setReadErrorDismissed(true); }}
             {...(canRetry ? { onRetry: retryRead } : {})}
-            {...(onBack === undefined ? {} : { onLeave: onBack })}
+            {...(onHome === undefined ? (onBack === undefined ? {} : { onLeave: onBack }) : { onHome })}
           />
         )}
       </div>
@@ -748,7 +758,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const equityAccounts = view.accounts.map((account) => ({ accountId: account.accountId, label: account.label }));
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page data-executor-session-id={executorSessionId}>
-      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { const ref = orderChartRef(subject); if (ref === undefined) return; currentInvestService()?.openInstrument({ venue: ref.venue, ticker: ref.ticker, ...(ref.market === undefined ? {} : { market: ref.market }) }); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { const ref = orderChartRef(subject); if (ref === undefined) return; currentInvestService()?.openInstrument({ venue: ref.venue, ticker: ref.ticker, ...(ref.market === undefined ? {} : { market: ref.market }) }); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} {...(onHome === undefined ? {} : { onHome })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       accounts={equityAccounts}
       {...(equityAccount === undefined ? {} : { account: equityAccount })}

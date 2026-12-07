@@ -34,6 +34,8 @@ export interface ExecutorSessionErrorDialogProps {
    * 工作台，不推出这一页就连底下的导航都点不到。
    */
   readonly onLeave?: (() => void) | undefined;
+  /** 回首页；与 `onLeave` 同时给出时优先，文案换成「返回首页」。 */
+  readonly onHome?: (() => void) | undefined;
 }
 
 /**
@@ -41,7 +43,9 @@ export interface ExecutorSessionErrorDialogProps {
  * @param props - 见 {@link ExecutorSessionErrorDialogProps}。
  * @returns 已打开的对话框（调用方按条件渲染，关掉即卸载）。
  */
-export function ExecutorSessionErrorDialog({ t, title, message, onClose, onRetry, onLeave }: ExecutorSessionErrorDialogProps): ReactElement {
+export function ExecutorSessionErrorDialog({ t, title, message, onClose, onRetry, onLeave, onHome }: ExecutorSessionErrorDialogProps): ReactElement {
+  const exit = onHome ?? onLeave;
+  const exitLabel = onHome === undefined ? t('back') : t('executor.page.backHome');
   return (
     <Modal
       open
@@ -53,13 +57,13 @@ export function ExecutorSessionErrorDialog({ t, title, message, onClose, onRetry
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>{t('close')}</Button>
-          {onLeave === undefined ? null : (
+          {exit === undefined ? null : (
             <Button
               variant={onRetry === undefined ? 'primary' : 'ghost'}
-              data-executor-session-error-leave
-              onClick={onLeave}
+              {...(onHome === undefined ? { 'data-executor-session-error-leave': '' } : { 'data-executor-session-error-home': '' })}
+              onClick={exit}
             >
-              {t('back')}
+              {exitLabel}
             </Button>
           )}
           {onRetry === undefined ? null : (

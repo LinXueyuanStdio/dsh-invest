@@ -21,6 +21,14 @@ export type PageSeat = 'tab' | 'main';
 export const EXECUTOR_SESSION_PAGE = 'executor-session';
 
 /**
+ * 首页的导航页 id。
+ *
+ * 与 `dsh-invest-home` 注册的 `HOME_NAV_ID` 同值。核心只在「渲染失败要退回一个
+ * 可用页面」时用一次：清掉页面栈再切到它；首页插件缺席时回退到导航第一项。
+ */
+export const HOME_NAV_PAGE = 'home';
+
+/**
  * 应用内浏览器页的 kind。
  *
  * 偏好 `externalLinkOpening = in-app` 时，左栏全局页面里的外部链接压进页面栈；

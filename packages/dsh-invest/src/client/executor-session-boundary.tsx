@@ -20,6 +20,11 @@ interface Props {
   readonly t?: Translate;
   /** 退栈；缺省不画退出口（单测里直接挂载边界时没有页面栈）。 */
   readonly onLeave?: (() => void) | undefined;
+  /**
+   * 回首页。整页盖着工作台，重试也救不回来时它是比退栈更确定的落点：
+   * 清空页面栈再切回导航的第一页，不依赖上一页还能不能画。
+   */
+  readonly onHome?: (() => void) | undefined;
 }
 interface State {
   readonly error: Error | null;
@@ -47,7 +52,10 @@ export class ExecutorSessionBoundary extends Component<Props, State> {
     const { error } = this.state;
     if (error === null) return this.props.children ?? null;
     const t = this.props.t ?? fallbackTranslate;
-    const onLeave = this.props.onLeave;
+    const onHome = this.props.onHome;
+    const onLeave = onHome === undefined ? this.props.onLeave : undefined;
+    const exit = onHome ?? onLeave;
+    const exitLabel = onHome === undefined ? t('back') : t('executor.page.backHome');
     const title = t('executor.page.renderFailedTitle');
     return (
       <div className="dsh-invest-executor-session-error" data-session-render-error>
@@ -56,8 +64,14 @@ export class ExecutorSessionBoundary extends Component<Props, State> {
           <p className="dsh-invest-executor-session-error-message">{error.message}</p>
           <div className="dsh-invest-executor-session-error-actions">
             <Button variant="primary" onClick={this.retry}>{t('retry')}</Button>
-            {onLeave === undefined ? null : (
-              <Button variant="ghost" data-executor-session-error-back onClick={onLeave}>{t('back')}</Button>
+            {exit === undefined ? null : (
+              <Button
+                variant="ghost"
+                {...(onHome === undefined ? { 'data-executor-session-error-back': '' } : { 'data-executor-session-error-home': '' })}
+                onClick={exit}
+              >
+                {exitLabel}
+              </Button>
             )}
           </div>
         </div>
@@ -68,7 +82,7 @@ export class ExecutorSessionBoundary extends Component<Props, State> {
             message={error.message}
             onClose={() => { this.setState({ dismissed: true }); }}
             onRetry={this.retry}
-            {...(onLeave === undefined ? {} : { onLeave })}
+            {...(exit === undefined ? {} : onHome === undefined ? { onLeave: exit } : { onHome: exit })}
           />
         )}
       </div>
