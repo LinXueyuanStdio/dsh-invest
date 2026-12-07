@@ -34,7 +34,7 @@ export interface TicketProps {
   onSubmit(call: ActionCall): void;
   readonly newActionId?: () => string;
   /**
-   * 执行器的规范市场身份（`ExecutorView.marketType`：`spot` / `usdm` / `linear-usdt`…）。
+   * 执行器的规范市场身份（`ExecutorView.marketType`：`spot` / `linear-usdt` / `inverse-btc`…）。
    * 盘口的市场身份不完全由 ticker 决定（长桥只认 `stock`、Polymarket 只认
    * `prediction`），缺了它订阅会在宿主侧被判 `not-covered`。老会话没有这个字段，
    * 退回 `model.kind`。

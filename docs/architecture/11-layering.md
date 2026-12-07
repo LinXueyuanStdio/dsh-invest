@@ -251,7 +251,7 @@ provider 可注册自己的 `paper` / `testnet` / `live`，如 Binance 的 venue
 2. **`paper` 与 `live` 执行器由谁实现** —— ✅ **已落地，取 (b) 的变体**：
    **核心内置通用的 `paper` 执行器**与 `backtest` 会话（`host/trading`、`host/backtest`）；
    provider 通过 `execution` 切面注册自己的执行器 —— 既包括 `testnet` / `live`
-   （长桥、Binance），也包括 **venue 专属的 `paper`**（Binance 的 spot / usdm / coinm）。
+   （长桥、Binance），也包括 **venue 专属的 `paper`**（Binance 的 spot / linear-usdt / inverse-btc）。
    与选项 (b) 的差别只有一处：承载通用 `backtest` + `paper` 的不是"回测引擎插件"，而是核心 host。
    证据：[`host/trading/executors.ts`](../../packages/dsh-invest/src/host/trading/executors.ts)
    的模块注释（"核心只内置 paper；testnet/live 由插件注册"）。

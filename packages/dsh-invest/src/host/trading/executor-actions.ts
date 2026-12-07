@@ -126,7 +126,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
           properties: {
             kind: { type: 'string', enum: ['executor', 'compose'], description: 'executor=账户动作，compose=会话动作（订阅/触发器）' },
             executorId: { type: 'string', description: 'kind=executor 时必填，例如 paper:binance:linear-usdt。' },
-            accountId: { type: 'string', description: 'kind=executor 时必填，例如 paper:paper-binance-usdm-20261207f。' },
+            accountId: { type: 'string', description: 'kind=executor 时必填，例如 paper:paper-binance-linear-usdt-20261207f。' },
             pluginId: { type: 'string' },
             mode: { type: 'string' },
             kindLabel: { type: 'string' },
@@ -144,7 +144,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
       name: 'order.place',
       target: {
         kind: 'executor', executorId: 'paper:binance:linear-usdt',
-        accountId: 'paper:paper-binance-usdm-20261207f', pluginId: 'binance', mode: 'paper', kindLabel: 'perp',
+        accountId: 'paper:paper-binance-linear-usdt-20261207f', pluginId: 'binance', mode: 'paper', kindLabel: 'perp',
       },
       args: {
         instrument: { venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt' },

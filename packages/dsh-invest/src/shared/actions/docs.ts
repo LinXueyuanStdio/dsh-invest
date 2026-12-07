@@ -45,7 +45,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'account.create': {
     examples: [{
       venue: 'binance', mode: 'paper', kind: 'perp',
-      accountId: 'paper:paper-binance-usdm-20261208a', initialCash: 10000, leverage: 3,
+      accountId: 'paper:paper-binance-linear-usdt-20261208a', initialCash: 10000, leverage: 3,
     }],
     returns: { type: 'object', description: '新建账户；随后用 account.test 验证连通' },
     links: ['account.test', 'executor.create'],
@@ -124,8 +124,8 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'executor.create': {
     examples: [{
       accounts: [{
-        executorId: EXEC, accountId: 'paper:paper-binance-usdm-20261208a',
-        accountRef: 'paper:paper-binance-usdm-20261208a', pluginId: 'binance',
+        executorId: EXEC, accountId: 'paper:paper-binance-linear-usdt-20261208a',
+        accountRef: 'paper:paper-binance-linear-usdt-20261208a', pluginId: 'binance',
         venue: 'binance', kind: 'perp', mode: 'paper', leverage: 3,
         marginMode: 'cross', positionMode: 'one-way', initialCash: 10000,
       }],

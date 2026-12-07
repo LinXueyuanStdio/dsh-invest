@@ -507,7 +507,7 @@
    ├─ Router（按 executorId + accountId 路由；默认不 fan-out）
    ├─ Aggregate risk / portfolio / approvals / reconcile view
    └─ Executors（N 个；来自不同插件，各自持一个 paper 或 live 账户和一份 inbox）
-      ├─ paper:binance:usdm   plugin=binance     kind=perp   mode=paper   account=acc-paper-01   actions=[order.place, order.cancel, …]
+      ├─ paper:binance:linear-usdt   plugin=binance     kind=perp   mode=paper   account=acc-paper-01   actions=[order.place, order.cancel, …]
       ├─ live:binance:spot   plugin=binance     kind=spot   mode=live    account=acc-live-02   actions=[order.place, order.cancel, …]
       ├─ live:longbridge:stock     plugin=longbridge  kind=hk     mode=live    account=HK-01          actions=[order.place, order.cancel, …]
       └─ paper:huatai:stock         plugin=huatai      kind=ashare mode=paper   account=A-paper-01     actions=[order.place, order.cancel, …]
@@ -577,7 +577,7 @@ class BinancePerpExecutor {
 
 // session header（创建时固定；不含 secret）
 "compose": { "executors": [
-  { "executorId":"paper:binance:usdm", "pluginId":"binance", "kind":"perp",
+  { "executorId":"paper:binance:linear-usdt", "pluginId":"binance", "kind":"perp",
     "mode":"paper", "accountId":"acc-paper-01", "venue":"binance", "accountRef":"vault:binance-paper-01" },
   { "executorId":"live:binance:spot", "pluginId":"binance", "kind":"spot",
     "mode":"live", "accountId":"acc-live-02", "venue":"binance", "accountRef":"vault:binance-live-02" }
@@ -608,7 +608,7 @@ class BinancePerpExecutor {
       <p><strong>Executor 和 Compose 都持有 actions</strong>：每个 provider executor 自己实现 <code>actions()</code>（类比 ReActLoopAgent 的 tools；Agent 只是接口）；ComposeExecutor 也有自己的 <code>ownActions()</code>（类比 ReActLoopAgent 的 tools），并额外聚合子 executor 的 actions。Bridge 只看到聚合后的 <code>compose.actions()</code>，用它生成 <strong>一份</strong> 带 <code>target</code> 的 agent schema；compose-level action 的 target 是 compose，executor-level action 的 target 是 executor/account，<code>args</code> 按对应 variant 校验。UI 的 ticket 用同一个 descriptor 渲染，不手写第二套字段。</p>
       <pre class="code-block">// agent tool call（示意）：executor-level action
 { "action": "order.place",
-  "target": { "executorId": "paper:binance:usdm", "accountId": "acc-paper-01" },
+  "target": { "executorId": "paper:binance:linear-usdt", "accountId": "acc-paper-01" },
   "args": { "symbol": "BTCUSDT", "side": "buy", "type": "limit", "qty": "0.02", "price": "68420" } }
 
 // compose-level action（示意）：target 是 compose
@@ -617,7 +617,7 @@ class BinancePerpExecutor {
   "args": { "reason": "risk review" } }
 
 // compose actions() 里的两个 executor variant（同一个 action name，不同 target/capability）
-{ "actionId": "order.place", "owner": "executor", "executorId": "paper:binance:usdm", "kind": "perp",
+{ "actionId": "order.place", "owner": "executor", "executorId": "paper:binance:linear-usdt", "kind": "perp",
   "mode": "paper", "inputSchema": { "...": "qty 币, leverage, reduceOnly" } }
 { "actionId": "order.place", "owner": "executor", "executorId": "paper:huatai:stock", "kind": "ashare",
   "mode": "paper", "inputSchema": { "...": "qty 手, price CNY, T+1" } }
@@ -1441,7 +1441,7 @@ collapsed
  "origin":"agent",
  "clock":{"schedule":{"kind":"every","everyMs":300000}},
  "compose":{"executors":[
-   {"executorId":"paper:binance:usdm","pluginId":"binance","kind":"perp","mode":"paper",
+   {"executorId":"paper:binance:linear-usdt","pluginId":"binance","kind":"perp","mode":"paper",
     "accountId":"acc-paper-01","venue":"binance","accountRef":"vault:binance-paper-01"},
    {"executorId":"live:binance:spot","pluginId":"binance","kind":"spot","mode":"live",
     "accountId":"acc-live-02","venue":"binance","accountRef":"vault:binance-live-02"},
@@ -1455,7 +1455,7 @@ collapsed
 // 之后每一行：append-only 事件；写 action 必须有 target
 {"seq":42,"time":1762596180123,"type":"action/call","data":{
   "actionId":"a-7f3a","name":"order.place","actor":"human","admission":"next-step",
-  "target":{"executorId":"paper:binance:usdm","accountId":"acc-paper-01"},
+  "target":{"executorId":"paper:binance:linear-usdt","accountId":"acc-paper-01"},
   "args":{"symbol":"BTCUSDT","side":"buy","qty":"0.05","type":"limit","price":"68420"},
   "rationale":"手动补仓","agentCallId":null}}
 </pre>
