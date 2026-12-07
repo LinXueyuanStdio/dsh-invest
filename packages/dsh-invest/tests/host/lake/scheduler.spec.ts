@@ -481,6 +481,38 @@ describe('lake scheduler', () => {
     expect(count('OLD0USDT')).toBeLessThanOrEqual(5);
   });
 
+  it('reader 自建的 Intent 遇到致命错误后被删掉', async () => {
+    /*
+     * 读派生出来的回填 Intent 一旦撞上致命错误（例如被记成 spot 的永续 400），
+     * 留着只会每拍重发一次注定失败的请求。下一读若还需要会自己重建。
+     */
+    const fetchBars = vi.fn(async () => { throw new Error('binance: HTTP 400'); });
+    const dropped: string[] = [];
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, classifyError: () => ({ kind: 'fatal' }) }),
+      fileOf(intent({
+        id: 'in_reader',
+        requestId: 'lake-reader:binance:spot:NVDAUSDT:trade:1d',
+        createdAt: T0 + 9 * DAY,
+      })),
+      { dropReaderIntent: (one) => { dropped.push(one.id); } },
+    );
+    await scheduler.tick();
+    expect(dropped).toEqual(['in_reader']);
+  });
+
+  it('非 reader 的 Intent 致命错误后保留（用户数据不能被清理）', async () => {
+    const fetchBars = vi.fn(async () => { throw new Error('binance: HTTP 400'); });
+    const dropped: string[] = [];
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, classifyError: () => ({ kind: 'fatal' }) }),
+      fileOf(intent({ id: 'in_user', requestId: 'dl-1', createdAt: T0 + 9 * DAY })),
+      { dropReaderIntent: (one) => { dropped.push(one.id); } },
+    );
+    await scheduler.tick();
+    expect(dropped).toEqual([]);
+  });
+
   it('宽历史非 reader 优先批量源，reader 只用 fetchBars', async () => {
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
     const fetchBulk = vi.fn(async (request: BarRequest) => barsBetween(request));
