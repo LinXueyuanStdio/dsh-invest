@@ -14,6 +14,8 @@ import type { FeedBar } from './index.ts';
 export interface StreamQuery {
   readonly ticker: string;
   readonly timeframe: string;
+  /** 多市场 venue 的市场键；缺省由取数层按 ticker 推断。 */
+  readonly market?: string;
   readonly limit?: number;
   readonly session?: 'regular' | 'extended';
 }
@@ -73,6 +75,7 @@ export interface LiveBarsOptions {
     readonly venue: string;
     readonly ticker: string;
     readonly timeframe: string;
+    readonly market?: string;
     readonly limit: number;
     readonly session?: 'regular' | 'extended';
   }) => Promise<readonly FeedBar[]>;

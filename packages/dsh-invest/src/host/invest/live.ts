@@ -57,12 +57,12 @@ function frameOf(payload: unknown): { bar?: FeedBar; closed?: boolean } | undefi
  */
 export function createManifestLive(options: ManifestLiveOptions): LiveBars {
   const { open, warn } = options;
-  const subs = new Map<string, { query: { venue: string; ticker: string; timeframe: string }; transport: () => LiveTransport; stop: () => void }>();
+  const subs = new Map<string, { query: { venue: string; ticker: string; timeframe: string; market?: string }; transport: () => LiveTransport; stop: () => void }>();
 
   return {
     subscribe(query, onBar) {
       // 时段也是订阅身份的一部分：同一标的的 regular 与 extended 是两条不同的流。
-      const key = `${query.venue}|${query.ticker}|${query.timeframe}|${query.session ?? 'regular'}`;
+      const key = `${query.venue}|${query.market ?? ''}|${query.ticker}|${query.timeframe}|${query.session ?? 'regular'}`;
       let transport: LiveTransport = 'connecting';
       let stopped = false;
       let subscription: OpenData | undefined;
@@ -93,6 +93,7 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
          * Router 的周期校验上折成 bad-args，然后静默退回轮询。
          */
         timeframe: timeframeOfVela(query.timeframe) ?? query.timeframe,
+        ...(query.market === undefined ? {} : { market: query.market }),
         ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
         ...(query.session === undefined ? {} : { session: query.session }),
       }, sink, controller.signal).then((result: DataResult<OpenData>) => {
@@ -129,7 +130,7 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
           fallbackSub?.stop();
         },
       };
-      subs.set(key, { query: { venue: query.venue, ticker: query.ticker, timeframe: query.timeframe }, transport: () => transport, stop: handle.stop });
+      subs.set(key, { query: { venue: query.venue, ticker: query.ticker, timeframe: query.timeframe, ...(query.market === undefined ? {} : { market: query.market }) }, transport: () => transport, stop: handle.stop });
       return handle;
     },
     transports() {

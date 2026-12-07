@@ -205,6 +205,23 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     return { from, to, limit, key };
   }
 
+  /**
+   * 一次读该落哪条湖序列。
+   *
+   * 优先用查询自带的市场键（多市场 venue 的唯一可靠判据）；没有时先按**规范**
+   * ticker 判，再按上游写法兜底 —— 上游写法可能已经丢掉永续的 `:USDT` 段。
+   */
+  function lakeTargetOf(
+    map: NonNullable<Venue['lake']>,
+    query: FeedQuery,
+    symbol: string,
+  ): { readonly venue: string; readonly marketType: string } | undefined {
+    const byMarket = query.market === undefined ? undefined : map.markets?.[query.market];
+    if (byMarket !== undefined) return byMarket;
+    if (map.marketOf === undefined) return { venue: map.venue, marketType: map.marketType };
+    return map.marketOf(query.ticker) ?? map.marketOf(symbol);
+  }
+
   /** venue 在湖里的序列键;没声明映射或不支持这个周期就 undefined。 */
   function lakeKeyOf(venue: Venue | undefined, query: FeedQuery): SeriesKey | undefined {
     const map = venue?.lake;
@@ -212,14 +229,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     const tf = map.timeframe(query.timeframe);
     if (tf === undefined) return undefined;
     const symbol = map.ticker(query.ticker);
-    /*
-     * `marketOf` 存在时它是唯一判据：返回 undefined 表示「这个标的没有湖键」，
-     * 不能回退到 map 的占位 venue/marketType（多市场切面里那往往是第一个市场，
-     * 会把 COIN-M 的 symbol 查成 spot）。
-     */
-    const target = map.marketOf === undefined
-      ? { venue: map.venue, marketType: map.marketType }
-      : map.marketOf(symbol);
+    const target = lakeTargetOf(map, query, symbol);
     if (target === undefined) return undefined;
     return {
       venue: target.venue,
@@ -251,12 +261,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     const map = venue?.lake;
     if (map === undefined) return undefined;
     const symbol = map.ticker(query.ticker);
-    /*
-     * `marketOf` 存在时它是唯一判据：返回 undefined 表示「这个标的没有湖键」。
-     */
-    const target = map.marketOf === undefined
-      ? { venue: map.venue, marketType: map.marketType }
-      : map.marketOf(symbol);
+    const target = lakeTargetOf(map, query, symbol);
     if (target === undefined) return undefined;
     const keyOf = (tf: string): SeriesKey =>
       ({ venue: target.venue, marketType: target.marketType, symbol, kind: 'trade', tf } as SeriesKey);

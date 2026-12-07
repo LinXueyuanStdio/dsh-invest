@@ -120,6 +120,16 @@ describe('manifest 盯盘桥', () => {
     handle.stop();
   });
 
+  it('query.market 原样透传给 Router.open（多市场 venue 不丢市场轴）', async () => {
+    const { open, query: seen } = fakeOpen();
+    const live = createManifestLive({ open });
+    const handle = live.subscribe({ ...query, ticker: 'NVDA/USDT:USDT', market: 'linear-usdt' }, () => {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen()).toMatchObject({ ticker: 'NVDA/USDT:USDT', market: 'linear-usdt' });
+    handle.stop();
+  });
+
   it('LiveBars 的 Vela 周期在进 Router 前翻成契约写法', async () => {
     const { open, query: seen } = fakeOpen();
     const live = createManifestLive({ open });

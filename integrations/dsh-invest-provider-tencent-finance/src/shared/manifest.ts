@@ -226,9 +226,9 @@ export function tencentManifests(): readonly VenueManifest[] {
         quote: createTencentQuoteFacet(),
       },
     },
-    subVenue('tencent.sh', { zh: '沪市 A 股', en: 'Shanghai A-shares' }, ['SSE'], (ticker) => /^sh\d{6}$/i.test(ticker.trim())),
-    subVenue('tencent.sz', { zh: '深市 A 股', en: 'Shenzhen A-shares' }, ['SZSE'], (ticker) => /^sz\d{6}$/i.test(ticker.trim())),
-    subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], (ticker) => /^bj\d{6}$/i.test(ticker.trim())),
+    subVenue('tencent.sh', { zh: '沪市 A 股', en: 'Shanghai A-shares' }, ['SSE'], tencentAshareAccepts),
+    subVenue('tencent.sz', { zh: '深市 A 股', en: 'Shenzhen A-shares' }, ['SZSE'], tencentAshareAccepts),
+    subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], tencentAshareAccepts),
     subVenue(
       'tencent.hk',
       { zh: '港股', en: 'Hong Kong stocks' },

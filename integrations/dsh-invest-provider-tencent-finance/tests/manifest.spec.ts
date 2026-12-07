@@ -56,6 +56,20 @@ describe('分钟周期按市场声明', () => {
     }
   });
 
+  it('沪深北子 venue 接受目录里的裸代码与带前缀写法', () => {
+    /*
+     * 子 venue 的目录与历史都用主 venue 的 A 股切面，行是裸代码（`600519`）。
+     * 匹配器只认 `sh600519` 时，符号选择器给每一行读报价都会 not-covered。
+     */
+    for (const id of ['tencent.sh', 'tencent.sz', 'tencent.bj']) {
+      const manifest = byId(id)!;
+      const matches = (manifest.markets[0]!.symbols as { matches: (symbol: string) => boolean }).matches;
+      expect(matches('600519'), id).toBe(true);
+      expect(matches('sh600519'), id).toBe(true);
+      expect(matches('hk00700'), id).toBe(false);
+    }
+  });
+
   it('指数按 A 股 / 港美拆成两个只读 venue', () => {
     const cn = byId('tencent.index')!;
     const world = byId('tencent.index.world')!;

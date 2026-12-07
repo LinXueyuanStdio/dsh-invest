@@ -25,6 +25,8 @@ export interface LiveKey {
   readonly venue: string;
   readonly ticker: string;
   readonly timeframe: string;
+  /** 多市场 venue 的市场键；同一 ticker 的现货与永续是两条上游。 */
+  readonly market?: string;
   /** 交易时段；缺省 = `regular`。regular 与 extended 各自一条上游。 */
   readonly session?: 'regular' | 'extended';
 }
@@ -34,6 +36,7 @@ export interface LiveQuery {
   readonly venue: string;
   readonly ticker: string;
   readonly timeframe: string;
+  readonly market?: string;
   readonly session?: 'regular' | 'extended';
 }
 
@@ -71,9 +74,9 @@ export interface LiveRegistryOptions {
 
 const DEFAULT_IDLE_GRACE_MS = 30_000;
 
-/** 键的拼接:与 `market-stream` 同一套(`\u0000` 分隔,四段都不可能含它)。 */
+/** 键的拼接:与 `market-stream` 同一套(`\u0000` 分隔,各段都不可能含它)。 */
 function keyOf(key: LiveKey): string {
-  return [key.root, key.venue, key.ticker, key.timeframe, key.session ?? 'regular'].join('\u0000');
+  return [key.root, key.venue, key.market ?? '', key.ticker, key.timeframe, key.session ?? 'regular'].join('\u0000');
 }
 
 interface Entry {
@@ -136,6 +139,7 @@ export function createLiveRegistry(options: LiveRegistryOptions): LiveRegistry {
               venue: key.venue,
               ticker: key.ticker,
               timeframe: key.timeframe,
+              ...(key.market === undefined ? {} : { market: key.market }),
               ...(key.session === undefined ? {} : { session: key.session }),
             },
             (event) => {
