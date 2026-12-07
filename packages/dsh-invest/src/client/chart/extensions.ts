@@ -1453,6 +1453,7 @@ export function installVelaExtensions(): void {
       const panel = mountCandleOverlayPanel({
         context: {
           get symbol() { return ctx.symbol; },
+          get instrument() { return bridge?.instrumentOf?.(ctx.symbol); },
           get chart() {
             try {
               return ctx.chart as unknown as CandleOverlayChart;
@@ -1923,6 +1924,7 @@ export function installVelaExtensions(): void {
        */
       const makeChartView = (): StockDetailChart => ({
         get symbol() { return ctx.symbol; },
+        get instrument() { return bridge?.instrumentOf?.(ctx.symbol); },
         on(event: 'market:changed' | 'theme:changed', handler: () => void): () => void {
           try {
             return chartOf().on(event, handler);

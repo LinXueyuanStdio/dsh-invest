@@ -1161,7 +1161,7 @@ describe('市场变更', () => {
       timeframe: 'D',
       prev: { symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
     });
-    expect(report).toHaveBeenCalledWith('COINBASE:BTC-USD', 'D', { venue: 'coinbase', ticker: 'BTC-USD' });
+    expect(report).toHaveBeenCalledWith('COINBASE:BTC-USD', 'D', { venue: 'COINBASE', ticker: 'BTC-USD' });
 
     // 退订之后不再上报(页面卸载后没人订阅了)。
     controller.destroy();
@@ -1171,6 +1171,32 @@ describe('市场变更', () => {
       prev: { symbol: 'COINBASE:BTC-USD', timeframe: 'D' },
     });
     expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('market:changed 优先读已登记结构，不解析字符串', () => {
+    const report = vi.fn();
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      onMarketChange: report,
+    });
+    controller.mount(el);
+    hostProviderFor('COINBASE').noteInstrument?.('COINBASE:BTC-USD', {
+      venue: 'COINBASE', market: 'spot', ticker: 'BTC-USD', type: 'crypto',
+    });
+    workspace().cellObject.chart.emit('market:changed', {
+      symbol: 'COINBASE:BTC-USD',
+      timeframe: 'D',
+      prev: { symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+    });
+    expect(report).toHaveBeenCalledWith('COINBASE:BTC-USD', 'D', {
+      venue: 'COINBASE', market: 'spot', ticker: 'BTC-USD', type: 'crypto',
+    });
+    controller.destroy();
   });
 
   it('setSymbol 收到结构化身份时按它写规范串(市场段来自身份,不靠字符串)', async () => {

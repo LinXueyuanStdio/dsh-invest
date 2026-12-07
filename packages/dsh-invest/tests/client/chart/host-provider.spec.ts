@@ -290,6 +290,26 @@ describe('readSymbols', () => {
     expect(calls[1]).toContain('offset=1');
   });
 
+  it('目录行登记结构，Vela 串不用再拆', async () => {
+    const fetchImpl: FetchLike = async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          symbols: [{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto', market: 'spot' }],
+          nextOffset: null,
+          asOf: 1,
+        };
+      },
+    });
+    const provider = createHostProvider('binance', fetchImpl);
+    await provider.readSymbols();
+    expect(provider.instrumentOfSymbol?.('binance:BTCUSDT')).toMatchObject({
+      venue: 'binance', market: 'spot', ticker: 'BTCUSDT', type: 'crypto', name: 'BTC / USDT',
+    });
+    expect(provider.instrumentOfSymbol?.('binance:NOPE')).toBeUndefined();
+  });
+
   it('同一实例只读一次,失败不记', async () => {
     let attempt = 0;
     const fetchImpl: FetchLike = async () => {

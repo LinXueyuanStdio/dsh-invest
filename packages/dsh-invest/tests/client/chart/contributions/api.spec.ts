@@ -14,7 +14,6 @@ function makeView() {
     priceStyle: 'candles',
     live: true,
     session: undefined as string | undefined,
-    setSymbol: vi.fn(),
     setTimeframe: vi.fn(),
     setPriceStyle: vi.fn(),
     openSymbolSearch: vi.fn(),
@@ -48,18 +47,20 @@ describe('贡献 api', () => {
     expect(api.timeframe).toBe('D');
     expect(api.id).toBe('p:x');
     expect(api.locale).toBe('zh');
+    expect('setSymbol' in api).toBe(false);
   });
 
   it('setter 与命令透传给 view', () => {
     const view = makeView();
-    const api = chartApiOf('p:x', view, { locale: () => 'en', market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument: () => undefined });
-    api.setSymbol('X');
+    const setInstrument = vi.fn();
+    const api = chartApiOf('p:x', view, { locale: () => 'en', market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument });
+    api.setSymbolWithInstrument({ venue: 'p', ticker: 'X' });
     api.setTimeframe('5');
     api.setPriceStyle('area');
     api.openSymbolSearch('btc');
     api.togglePanel('dsh-invest-watchlist', true);
     api.toast('hi', 'error');
-    expect(view.setSymbol).toHaveBeenCalledWith('X');
+    expect(setInstrument).toHaveBeenCalledWith({ venue: 'p', ticker: 'X' });
     expect(view.setTimeframe).toHaveBeenCalledWith('5');
     expect(view.setPriceStyle).toHaveBeenCalledWith('area');
     expect(view.openSymbolSearch).toHaveBeenCalledWith('btc', undefined);

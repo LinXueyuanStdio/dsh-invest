@@ -102,6 +102,15 @@ export interface HostProvider extends DataProvider {
    */
   noteInstrument?(symbol: string, instrument: ChartInstrument): void;
   /**
+   * 已登记的 Vela 串 → 结构化身份；只读登记表，不从串里解析。
+   *
+   * 目录行在 {@link readSymbols} 里登记过一次，Vela 自己的选择器、图例和
+   * 状态栏随后拿到的都是同一个串。
+   * @param symbol - 完整 Vela 串 `venue:ticker`。
+   * @returns 结构化身份；没登记过时 undefined。
+   */
+  instrumentOfSymbol?(symbol: string): ChartInstrument | undefined;
+  /**
    * Vela ticker → 这次读取的结构化身份。历史缓存包装层用同一份解析建键，
    * 不再按全局市场词表另猜一次。
    */
@@ -847,6 +856,18 @@ export function createHostProvider(
             const market = typeof raw['market'] === 'string' && raw['market'] !== '' ? raw['market'] : undefined;
             const type = typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined;
             if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
+            const name = typeof raw['name'] === 'string' && raw['name'].trim() !== ''
+              ? raw['name'].trim()
+              : typeof raw['description'] === 'string' && raw['description'].trim() !== ''
+                ? raw['description'].trim()
+                : undefined;
+            symbolInstruments.set(`${venueId}:${ticker}`, {
+              venue: venueId,
+              ticker,
+              ...(market === undefined ? {} : { market }),
+              ...(type === undefined ? {} : { type }),
+              ...(name === undefined ? {} : { name }),
+            });
           }
           mapped.push(descriptor);
         }
@@ -951,6 +972,28 @@ export function createHostProvider(
 
     noteInstrument(symbol, instrument) {
       symbolInstruments.set(symbol, instrument);
+    },
+
+    instrumentOfSymbol(symbol: string): ChartInstrument | undefined {
+      const direct = symbolInstruments.get(symbol);
+      if (direct !== undefined) return direct;
+      const prefix = `${venueId}:`;
+      if (!symbol.startsWith(prefix)) return undefined;
+      const ticker = symbol.slice(prefix.length);
+      const facts = symbolFacts.get(ticker);
+      const meta = symbolMeta.get(ticker);
+      if (facts === undefined && meta === undefined) return undefined;
+      const market = facts?.market ?? meta?.market;
+      const type = facts?.type ?? meta?.type;
+      const instrument: ChartInstrument = {
+        venue: venueId,
+        ticker: facts?.ticker ?? ticker,
+        ...(market === undefined ? {} : { market }),
+        ...(type === undefined ? {} : { type }),
+        ...(facts?.name === undefined ? {} : { name: facts.name }),
+      };
+      symbolInstruments.set(symbol, instrument);
+      return instrument;
     },
 
     resolveIdentity,

@@ -31,7 +31,6 @@ export interface ChartViewLike {
   readonly priceStyle: string;
   readonly live: boolean;
   readonly session?: string;
-  setSymbol(symbol: string): void;
   setTimeframe(timeframe: string): void;
   setPriceStyle(style: string): void;
   openSymbolSearch(query?: string, context?: SymbolSearchContext): void;
@@ -87,7 +86,6 @@ function defineBase(target: object, id: string, view: ChartViewLike, deps: ApiDe
     instrument: { get: () => deps.instrument(), enumerable: true },
   });
   Object.assign(target, {
-    setSymbol: (symbol: string) => { view.setSymbol(symbol); },
     setSymbolWithInstrument: (instrument: ChartInstrument) => { deps.setInstrument(instrument); },
     setTimeframe: (timeframe: string) => { view.setTimeframe(timeframe); },
     setPriceStyle: (style: string) => { view.setPriceStyle(style); },

@@ -122,7 +122,7 @@ function instance(): NativeIndicatorInstance {
   const draw = (): void => {
     if (api === undefined) return;
     const data = predictionOverlayData(api.symbol, api.timeframe) ?? [];
-    const selected = tickerOfChartSymbol(api.symbol);
+    const selected = api.instrument?.ticker ?? tickerOfChartSymbol(api.symbol);
     const base = api.bars();
     const series = data
       .filter((item) => item.ticker !== selected)

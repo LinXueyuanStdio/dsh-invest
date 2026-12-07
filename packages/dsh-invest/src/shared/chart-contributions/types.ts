@@ -155,8 +155,11 @@ export interface ChartApi {
   readonly session?: 'regular' | 'extended';
   /** 当前活动的结构化标的；已知时面板不再从 `symbol` 拆。 */
   readonly instrument?: ChartInstrument;
-  setSymbol(symbol: string): void;
-  /** 结构化换标的：市场轴/类型直接带下去，不拼 `VENUE:MARKET:TICKER`。 */
+  /**
+   * 结构化换标的：市场轴/类型直接带下去。
+   *
+   * 扩展面只给结构，不再提供字符串版 `setSymbol` —— 那条路会让核心回头拆串。
+   */
   setSymbolWithInstrument(instrument: ChartInstrument): void;
   setTimeframe(timeframe: string): void;
   setPriceStyle(style: string): void;
@@ -189,9 +192,11 @@ export interface ActionApi extends ChartApi {
   readonly pointer?: ContributionPointer;
 }
 
-/** 图表类型的数据引擎与原生指标共用的 api（不含 `setSymbol` —— 它们不该驱动图）。 */
+/** 图表类型的数据引擎与原生指标共用的 api（不含换标的接口 —— 它们不该驱动图）。 */
 export interface EngineApi {
   readonly symbol: string;
+  /** 当前活动标的的结构；有它时引擎不必从 `symbol` 拆。 */
+  readonly instrument?: ChartInstrument;
   readonly timeframe: string;
   readonly live: boolean;
   readonly session?: 'regular' | 'extended';

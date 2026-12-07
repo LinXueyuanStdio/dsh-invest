@@ -59,6 +59,8 @@ export interface CandleOverlayChart {
 /** 面板的上下文（WidgetContext 的窄切片；测试可以给替身）。 */
 export interface CandleOverlayPanelContext {
   readonly symbol: string;
+  /** 已登记的当前标的结构；有它时不再从 `symbol` 拆。 */
+  readonly instrument?: OverlayInstrument;
   readonly chart?: CandleOverlayChart;
   addNativeIndicator?(type: string, options?: { inputs?: Record<string, unknown> }): void;
   toast?(message: string, kind?: 'info' | 'success' | 'error'): void;
@@ -578,8 +580,8 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
 
   const baseOverlayable = (): boolean => chartIsPriceCandle(context.symbol);
 
-  /** 底图的结构身份；认不出 Vela 串时 undefined。 */
-  const chartInstrument = (): OverlayInstrument | undefined => instrumentOfVelaSymbol(context.symbol);
+  /** 底图的结构身份；优先用登记表，旧串才走解析。 */
+  const chartInstrument = (): OverlayInstrument | undefined => context.instrument ?? instrumentOfVelaSymbol(context.symbol);
 
   /** 候选是不是当前底图（键同口径）。 */
   const sameAsChart = (parts: OverlayInstrument): boolean => {

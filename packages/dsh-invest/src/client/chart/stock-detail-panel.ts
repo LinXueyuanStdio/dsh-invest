@@ -18,6 +18,8 @@ import { currentInvestService } from '../invest/current.ts';
 /** 面板只依赖的图面（结构类型，不 import Vela）。 */
 export interface StockDetailChart extends DetailColorChart {
   readonly symbol: string;
+  /** 已登记的当前标的结构；有它时不再从 `symbol` 拆。 */
+  readonly instrument?: { readonly venue: string; readonly ticker: string; readonly market?: string };
   on(event: 'market:changed' | 'theme:changed', handler: () => void): () => void;
 }
 
@@ -42,12 +44,20 @@ const NOOP_HANDLE: StockDetailPanelHandle = {
 };
 
 /**
- * Vela 只给字符串：在详情入口解析一次，构造结构化 target。
- * @param symbol - Vela 的标的串。
+ * Vela 串 → 详情目标。登记表优先，旧串才在入口解析一次。
+ * @param chart - Vela 的图面切片。
  * @returns 带 ticker 的详情目标。
  */
-function targetOfSymbol(symbol: string): InstrumentDetailTarget {
-  return detailTargetOf(detailTargetOfVelaSymbol(symbol));
+function targetOfChart(chart: StockDetailChart): InstrumentDetailTarget {
+  const instrument = chart.instrument;
+  if (instrument !== undefined) {
+    return detailTargetOf({
+      venue: instrument.venue,
+      ticker: instrument.ticker,
+      ...(instrument.market === undefined ? {} : { market: instrument.market }),
+    });
+  }
+  return detailTargetOf(detailTargetOfVelaSymbol(chart.symbol));
 }
 
 /**
@@ -100,14 +110,14 @@ function mountInstancePanel(
     visible: true,
     chrome: { back: false, search: false, pager: false },
     headerSlot: options.header.slot,
-    ...(chart?.symbol === undefined ? {} : { target: targetOfSymbol(chart.symbol) }),
+    ...(chart === undefined || chart.symbol.trim() === '' ? {} : { target: targetOfChart(chart) }),
     upColor: initialColors.up,
     downColor: initialColors.down,
   });
 
   const sync = (): void => {
-    if (chart?.symbol !== undefined && chart.symbol.trim() !== '') {
-      instance.controller.setTarget(targetOfSymbol(chart.symbol));
+    if (chart !== undefined && chart.symbol.trim() !== '') {
+      instance.controller.setTarget(targetOfChart(chart));
     }
     const colors = resolveDetailColors(chart);
     instance.controller.setColors(colors.up, colors.down);
