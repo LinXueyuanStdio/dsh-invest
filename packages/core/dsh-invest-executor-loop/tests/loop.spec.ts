@@ -67,17 +67,17 @@ it('writes scheduler/tick before the cycle it opens', async () => {
 
   loop.start(SCHEDULE);
   loop.onBar(BAR);
-  await clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'bar' });
+  await clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'schedule' });
 
   expect(typesOf(appended)).toEqual([
     'scheduler/armed', 'scheduler/tick', 'cycle/start', 'cycle/end',
   ]);
   expect(appended[1]?.data).toEqual({
-    at: 1_000, scheduledAt: 1_000, cause: 'push', evaluated: 1, fired: 0,
+    at: 1_000, scheduledAt: 1_000, cause: 'schedule', evaluated: 1, fired: 0,
   });
   expect(appended[2]?.data).toEqual({
     cycleId: 'cy_1',
-    stimulus: { kind: 'clock', cause: 'push', at: 1_000, scheduledAt: 1_000, tickSeq: 1 },
+    stimulus: { kind: 'clock', cause: 'schedule', at: 1_000, scheduledAt: 1_000, tickSeq: 1 },
   });
   expect(appended[3]?.data).toEqual({
     cycleId: 'cy_1', reason: 'heartbeat', counts: { steps: 1, evaluated: 1, fired: 0 },
@@ -129,10 +129,10 @@ it('records coalescing as causes and still opens one cycle', async () => {
   ]);
 
   loop.onBar(BAR);
-  await clock.emit({ at: 1_200, scheduledAt: 1_000, cause: 'bar' });
+  await clock.emit({ at: 1_200, scheduledAt: 1_000, cause: 'schedule' });
   expect(dataOf(appended, 'cycle/start')).toHaveLength(1);
   expect(dataOf(appended, 'scheduler/tick')).toEqual([
-    { at: 1_200, scheduledAt: 1_000, cause: 'push', evaluated: 1, fired: 0 },
+    { at: 1_200, scheduledAt: 1_000, cause: 'schedule', evaluated: 1, fired: 0 },
   ]);
   expectValid(appended);
 });
@@ -156,11 +156,11 @@ it('counts evaluated bars and observations in scheduler/tick', async () => {
   loop.start(SCHEDULE);
   loop.onBar({ venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m', time: 60_000, open: 100, high: 103, low: 99, close: 102 });
   loop.onBar({ venue: 'binance', instrument: 'ETHUSDT', timeframe: '1m', time: 60_000, open: 3_000, high: 3_010, low: 2_990, close: 3_005 });
-  await clock.emit({ at: 60_000, scheduledAt: 60_000, cause: 'bar', barCount: 2 });
+  await clock.emit({ at: 60_000, scheduledAt: 60_000, cause: 'schedule', barCount: 2 });
 
   expect(calls).toEqual([[series]]);
   expect(dataOf(appended, 'scheduler/tick')).toEqual([
-    { at: 60_000, scheduledAt: 60_000, cause: 'push', evaluated: 3, fired: 0 },
+    { at: 60_000, scheduledAt: 60_000, cause: 'schedule', evaluated: 3, fired: 0 },
   ]);
   expect(dataOf(appended, 'cycle/end')).toEqual([
     { cycleId: 'cy_1', reason: 'heartbeat', counts: { steps: 1, evaluated: 3, fired: 0 } },
@@ -741,6 +741,28 @@ it('writes scheduler/stalled before a tick later than two periods', async () => 
   expectValid(appended);
 });
 
+it('行情推送本身不开 cycle，但有可执行项时照常开', async () => {
+  const { compose, appended } = loopCompose();
+  const clock = fakeClock();
+  const loop = createExecutorLoop({ compose, clock, now: () => 1_000 });
+  loop.start(SCHEDULE);
+
+  // 只有 bar：scheduler/tick 照写，cycle 不开。
+  loop.onBar(BAR);
+  await clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'bar' });
+  expect(dataOf(appended, 'cycle/start')).toEqual([]);
+
+  // 有 claimable 的 action：bar tick 开 cycle，并把它跑掉。
+  await compose.submit(call('order.place', E1, { actionId: 'a', admission: 'immediate' }));
+  loop.onBar(BAR);
+  await clock.emit({ at: 2_000, scheduledAt: 2_000, cause: 'bar' });
+  expect(dataOf(appended, 'cycle/start')).toHaveLength(1);
+  expect(dataOf(appended, 'action/result')).toEqual([
+    expect.objectContaining({ actionId: 'a' }),
+  ]);
+  expectValid(appended);
+});
+
 it('evaluates triggers after scheduler/tick without opening a cycle for a trigger alone', async () => {
   const { compose, appended } = loopCompose();
   const clock = fakeClock();
@@ -757,5 +779,7 @@ it('evaluates triggers after scheduler/tick without opening a cycle for a trigge
   expect(calls).toHaveLength(1);
   expect(calls[0]!.bars).toEqual([102]);
   expect(calls[0]!.typesAtCall.at(-1)).toBe('scheduler/tick');
+  // 只有触发器、没有可执行项：不开 cycle，chat 不会多一个空轮次。
+  expect(dataOf(appended, 'cycle/start')).toEqual([]);
   expectValid(appended);
 });

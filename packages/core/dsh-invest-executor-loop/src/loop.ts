@@ -336,6 +336,12 @@ class ExecutorLoopImpl implements ExecutorLoop {
         await this.raise('trigger-evaluate-error', 'trigger', true, messageOf(error));
       }
     }
+    /*
+     * 纯行情推送且没有可执行项：行情与触发器已经求值完了，开 cycle 只会留下
+     * 一条「行情推送 / 空 tick」的对话轮次。多标的会话每根 1m bar 都会进来，
+     * 不拦就会把 chat 刷成行情流。定时/手动 tick 仍会开 cycle（估值/对账/撮合）。
+     */
+    if (tick.cause === 'bar' && prepared.claimable === 0) return;
     if (prepared.evaluated === 0 && prepared.claimable === 0) return;
     await this.openCycle(tick, tickSeq, prepared);
   }
