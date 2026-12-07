@@ -61,9 +61,15 @@ function compactViewOf(
     if (HEAVY_VIEW_KEYS.has(key) && !include.has(key)) continue;
     out[key] = view[key];
   }
-  for (const key of ['orders', 'fills', 'inbox'] as const) {
+  for (const key of ['orders', 'fills', 'inbox', 'subscriptions', 'injects', 'reconcile', 'approvals'] as const) {
     const rows = out[key];
-    if (Array.isArray(rows)) out[key] = rows.slice(-limit);
+    if (!Array.isArray(rows)) continue;
+    // inbox 默认只看待处理：settled 是动作历史，属于 executor.inbox 的职责。
+    out[key] = key === 'inbox'
+      ? rows.filter((item): item is { status?: unknown } => {
+        return item !== null && typeof item === 'object' && (item as { status?: unknown }).status === 'pending';
+      }).slice(-limit)
+      : rows.slice(-limit);
   }
   const countOf = (rows: unknown): number => Array.isArray(rows) ? rows.length : 0;
   out['counts'] = {
