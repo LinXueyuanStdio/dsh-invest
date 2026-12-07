@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-polymarket",
   "description": "Polymarket 事件合约的目录、概率 K 线、快照与简况，以及模拟盘；无需 API Key，不接实盘；可选。 | The Polymarket event-contract catalog, probability candles, snapshots and profiles, plus paper trading; no API key needed, live trading not supported; optional.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
