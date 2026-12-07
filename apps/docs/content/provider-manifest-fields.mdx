@@ -15,7 +15,7 @@ description: 一份 venue manifest 的全部字段、类型与必填性。
 | --- | --- | --- | --- |
 | `aliases` | `readonly string[]` | 否 | — |
 | `assetClass` | `'crypto' \| 'equity' \| 'etf' \| 'fund' \| 'index' \| 'bond' \| 'convertible' \| 'future' \| 'option' \| 'fx' \| 'macro' \| 'prediction'` | 否 | 展示/筛股用；与 `markets[].family` 不是同一个轴。 |
-| `defaultInstrument` | `string` | 否 | — |
+| `defaultInstrument` | `DefaultInstrument` | 否 | — |
 | `defaultMarket` | `MarketKey` | 否 | 未限定市场时用哪个市场解析 `VENUE:TICKER`；缺省 = 唯一匹配（多匹配则 bad-args）。 |
 | `description` | `LocalizedText` | 否 | — |
 | `display` | `LocalizedText` | 是 | — |
