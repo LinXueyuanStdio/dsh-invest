@@ -84,6 +84,11 @@ export const DICT_ZH = {
   'executor.reconcile.local': '本地',
   'executor.reconcile.external': '交易所',
   'executor.reconcile.noDiff': '无差异',
+  'executor.reconcile.kind.missingOrder': '本地挂单缺失',
+  'executor.reconcile.kind.externalOrder': '交易所多出挂单',
+  'executor.reconcile.kind.externalPosition': '持仓不一致',
+  'executor.reconcile.kind.venueMismatch': '交易所对账未通过',
+  'executor.reconcile.instrument': '标的 {instrument}',
 } as const;
 
 /** 本包的字典 key。 */

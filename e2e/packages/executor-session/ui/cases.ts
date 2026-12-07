@@ -4,7 +4,7 @@
  * 这里只放「状态 → View/activity」的数据与渲染入口，Playwright 故事在
  * `chat-states.spec.ts`：逐页打开、断言关键事实、截图。
  *
- * 设计稿的 10 个用例从包的 `tests/chat-cases.ts` 复用；边缘状态在本文件补，
+ * 设计稿的 11 个用例从包的 `tests/chat-cases.ts` 复用；边缘状态在本文件补，
  * 每个 case 都从真实的 ExecutorSessionView + activity 事件形状出发。
  */
 import type { ApprovalView, ExecutorSessionView, ExecutorTurnView } from 'dsh-invest-executor-api';
@@ -88,8 +88,11 @@ const reconcile = (overrides: Partial<ExecutorSessionView['reconcile'][number]> 
   policyId: 'reconcile-halt',
   executorId: HK,
   accountId: 'a3',
+  driftClass: 'external-position',
+  instrument: 'ETHUSDT',
   diff: [{ field: 'qty', local: '1.20', external: '0.80' }],
   outstanding: true,
+  detectedAt: at(2),
   seq: 6,
   ...overrides,
 });
@@ -368,22 +371,32 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'reconcile/drift', { driftId: 'd-open', executorId: HK, accountId: 'a3', field: 'qty', local: '1.20', venue: '0.80', decision: 'escalate', policyId: 'p', outstanding: true }),
-        ev(3, 'reconcile/resolved', { driftId: 'd-open', decision: 'escalate', policyId: 'p', by: 'policy', outstanding: true }),
+        ev(2, 'reconcile/drift', {
+          driftId: 'd-open', executorId: HK, accountId: 'a3', class: 'missing-order',
+          field: 'open-order', local: 'aos_XuXQzyETz2KJQYtBjspT', venue: 'missing',
+          decision: 'escalate', policyId: 'record', severity: 'warn',
+        }),
+        ev(3, 'reconcile/resolved', { driftId: 'd-open', decision: 'escalate', policyId: 'record', by: 'policy', outstanding: true }),
       ],
-      reconcile: [reconcile({ driftId: 'd-open', decision: 'escalate', outstanding: true, status: 'resolved' })],
-    }), expectKind: 'reconcile', expectText: ['仍有未决', '拉闸'],
+      reconcile: [reconcile({
+        driftId: 'd-open', decision: 'escalate', policyId: 'record', status: 'resolved', outstanding: true,
+        driftClass: 'missing-order', instrument: 'BTCUSDT', resolvedBy: 'policy',
+        diff: [{ field: 'open-order', local: 'aos_XuXQzyETz2KJQYtBjspT', external: 'missing' }],
+      })],
+    }),
+    expectKind: 'reconcile',
+    expectText: ['需要你处理', '挂单在交易所查不到', 'BTCUSDT', '本地挂单', '交易所挂单', '没有', '决策', '升级待处理', '策略', '仅记录', '未决', '拉闸', '平仓'],
+    expectNotText: ['系统重试中'],
   },
   {
     id: 'edge-reconcile-failed-retryable', label: '对账失败可重试', group: '对账',
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'reconcile/drift', { driftId: 'd-retry', executorId: HK, accountId: 'a3', field: 'qty', local: '1.20', venue: '', decision: 'halt', policyId: 'p', outstanding: true }),
-        ev(3, 'reconcile/failed', { driftId: 'd-retry', executorId: HK, accountId: 'a3', reason: 'venue timeout', retryable: true }),
+        ev(2, 'reconcile/failed', { executorId: HK, accountId: 'a3', reason: 'venue timeout', retryable: true }),
       ],
-      reconcile: [reconcile({ driftId: 'd-retry', decision: 'halt', diff: [{ field: 'qty', local: '1.20', external: '—' }] })],
-    }), expectKind: 'reconcile', expectText: ['对账失败', 'venue timeout', '重试'],
+      reconcile: [],
+    }), expectKind: 'reconcile', expectText: ['对账失败', 'venue timeout', '系统重试中', '拉闸'],
   },
   {
     id: 'edge-reconcile-agent', label: 'Agent 处理对账', group: '对账',
@@ -529,7 +542,7 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(4, 'reconcile/drift', { driftId: 'd-reopen', executorId: HK, accountId: 'a3', field: 'qty', local: '0.90', venue: '0.80', decision: 'halt', policyId: 'p', outstanding: true }),
       ],
       reconcile: [reconcile({ driftId: 'd-reopen', decision: 'halt', diff: [{ field: 'qty', local: '0.90', external: '0.80' }] })],
-    }), expectKind: 'reconcile', expectText: ['发现对账差异', '拉闸'],
+    }), expectKind: 'reconcile', expectText: ['外部卖出 0.1', '拉闸'],
   },
   {
     id: 'edge-approval-order-view', label: '审批带拟下单预览', group: '审批',
@@ -664,7 +677,7 @@ const EDGE_CASES: readonly UiCase[] = [
 const DESIGN_CASES: readonly UiCase[] = CHAT_CASES.map((testCase) => ({
   id: `design-${testCase.id}`,
   label: testCase.label,
-  group: '设计稿 10 例',
+  group: '设计稿 11 例',
   mode: 'balanced',
   view: testCase.view,
   ...(testCase.expectKind === undefined ? {} : { expectKind: testCase.expectKind }),

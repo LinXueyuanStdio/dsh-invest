@@ -1,12 +1,12 @@
 # executor session chat 状态图册
 
 覆盖 `dsh-invest-executor-session-ui` 的 Chat 列表在**各种会话/事件状态**下的渲染。
-设计稿的 10 个用例 + 60 个边缘状态，共 70 个页面；每个页面都跑真实 `ChatView`，
+设计稿的 11 个用例 + 60 个边缘状态，共 71 个页面；每个页面都跑真实 `ChatView`，
 断言关键文案/行类型，并输出一张 760px 宽的截图。
 
 ## 文件
 
-- `cases.ts`：状态 → `ExecutorSessionView` + activity 的数据。设计稿 10 例复用
+- `cases.ts`：状态 → `ExecutorSessionView` + activity 的数据。设计稿 11 例复用
   `packages/client/dsh-invest-executor-session-ui/tests/chat-cases.ts`，边缘状态在本文件。
 - `render.mjs`：用 esbuild 打包真实 `ChatView`，把每个状态写成静态 HTML。
 - `chat-states.spec.ts`：Playwright 逐页打开、断言、截图。
@@ -27,7 +27,7 @@ node e2e/packages/executor-session/ui/render.mjs
 
 | 分组 | 数量 | 状态 |
 |---|---:|---|
-| 设计稿 10 例 | 10 | main / risk / rejected / approval / reconcile / stop / external / agent / agentOffline / failed |
+| 设计稿 11 例 | 11 | main / risk / rejected / approval / reconcile / reconcileOrder / stop / external / agent / agentOffline / failed |
 | 会话 | 4 | 只有启动卡、宿主恢复（recovered）、session/failed、停止与撤单（详细） |
 | 轮次 | 7 | error / aborted / interrupted / 多轮折叠 / 行情推送触发 / 真实 cycle/start（无 turn 字段）/ tick 与轮次同头 |
 | 动作 | 4 | pending（无 result）/ risk denied / result unknown / action/rejected（未接纳） |

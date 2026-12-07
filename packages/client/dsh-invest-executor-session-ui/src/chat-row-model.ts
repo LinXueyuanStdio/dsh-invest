@@ -3,6 +3,7 @@ import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-i
 import { executorOrderCard } from './executor-order-card.tsx';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorLabel, fillSourceLabel, orderStatusLabel } from './labels.ts';
+import { reconcileCopy } from './reconcile-facts.ts';
 import type { ChatMode } from './state.ts';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
@@ -676,17 +677,22 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       if (event.type.startsWith('approval/')) return undefined;
       if (event.type.startsWith('reconcile/')) {
         const status = event.type.slice('reconcile/'.length);
-        const first = text(data['field']) === '' ? undefined : data;
         /*
          * `reconcile/started` 是每 5 分钟一次的例行对账，不是差异：画成
          * 「发现对账差异」会让一次没有差异的对账看起来像坏了。只有 drift
          * 才是差异，started 只是「对账进行中」。
+         *
+         * 差异的种类/标的只在 `reconcile/drift` 上；drift 与 resolved 会并进同一个
+         * 节点，行取最后一条事件后这些字段就丢了，所以从投影里按 driftId 补回来。
+         * 账户归属同理：resolved 事件不带 executorId/accountId。
          */
-        const executorId = text(data['executorId']);
         const driftId = text(data['driftId']);
+        const reconcileView = driftId === '' ? undefined : view.reconcile.find((entry) => entry.driftId === driftId);
+        const executorId = text(data['executorId']) || reconcileView?.executorId || '';
+        const accountId = text(data['accountId']) || reconcileView?.accountId || '';
         const reason = text(data['reason']);
-        const outstanding = data['outstanding'] === true;
-        const resolvedBy = text(data['resolvedBy']) || text(data['by']);
+        const outstanding = data['outstanding'] === true || reconcileView?.outstanding === true;
+        const resolvedBy = text(data['resolvedBy']) || text(data['by']) || reconcileView?.resolvedBy || '';
         const driftCount = scalar(data['driftCount']);
         const terminal = status === 'failed' || status === 'finished' || status === 'resolved';
         /* 终局失败是服务日志；运行中的对账失败仍是异常卡（要给出重试/拉闸）。 */
@@ -696,8 +702,14 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
         const needsAttention = (status === 'failed' && !failedSession)
           || (status === 'drift' && decision !== 'adopt' && decision !== 'ignore')
           || (status === 'resolved' && outstanding);
+        const card = !failedSession && needsAttention;
+        const copy = card && reconcileView !== undefined
+          ? reconcileCopy(t, view, reconcileView, { detailed: false })
+          : undefined;
+        /* 差异的具体标题只属于 drift / resolved；对账失败这一行讲的是失败本身。 */
+        const subject = status === 'drift' || status === 'resolved' ? copy?.subject : undefined;
         const statusLabel = status === 'failed' ? { label: t('executor.chat.venue.failed'), tone: 'bad' as const }
-          : status === 'resolved' ? { label: outstanding ? t('executor.reconcile.outstanding') : t('executor.chat.reconcile.resolved'), tone: outstanding ? 'bad' as const : 'ok' as const }
+          : status === 'resolved' ? { label: outstanding ? t('executor.chat.reconcile.outstanding') : t('executor.chat.reconcile.resolved'), tone: outstanding ? 'bad' as const : 'ok' as const }
             : status === 'finished' ? { label: driftCount === '' || driftCount === '0' ? t('executor.chat.reconcile.noDiff') : t('executor.chat.reconcile.count', { count: driftCount }), tone: 'ok' as const }
               : undefined;
         return {
@@ -711,32 +723,28 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
           ...(failedSession || (status === 'finished' && (view.status === 'stopped' || view.status === 'failed')) || (status === 'resolved' && !outstanding) || (status === 'drift' && !needsAttention)
             ? { service: true as const }
             : {}),
-          title: status === 'resolved' ? (outstanding ? t('executor.chat.reconcile.outstandingTitle') : t('executor.chat.reconcile.resolved'))
+          title: subject ?? (status === 'resolved' ? (outstanding ? t('executor.chat.reconcile.outstandingTitle') : t('executor.chat.reconcile.resolved'))
             : status === 'failed' ? (failedSession ? t('executor.chat.reconcile.finalFailed') : t('executor.chat.reconcile.failed'))
               : status === 'started' || status === 'snapshot' ? t('executor.chat.reconcile.progress')
                 : status === 'finished' ? t('executor.chat.reconcile.finished')
-                  : t('executor.chat.reconcile.drift'),
+                  : t('executor.chat.reconcile.drift')),
           event: status === 'drift' ? t('executor.chat.event.diff') : t('executor.chat.event.reconcile'),
           tone: status === 'failed' ? 'bad' : status === 'resolved' || status === 'finished' ? (outstanding ? 'bad' : 'ok') : status === 'started' || status === 'snapshot' ? 'info' : 'warn',
           ...(statusLabel === undefined ? {} : { status: statusLabel }),
-          ...(text(data['decision']) === '' ? {} : { reconcileDecision: text(data['decision']) }),
+          ...(decision === '' ? {} : { reconcileDecision: decision }),
           ...(driftId === '' ? {} : { driftId }),
           reconcileState: status,
           turnEndTime: terminal ? event.time : undefined,
           ...(status === 'failed' && reason !== '' ? { body: reason }
-            : status === 'finished' ? { body: driftCount === '' ? undefined : t('executor.chat.reconcile.driftCount', { count: driftCount }) }
-              : status === 'resolved' ? { body: resolvedBy === '' ? undefined : t('executor.chat.reconcile.resolvedBy', { by: resolvedBy }) }
-                : first === undefined ? {} : { body: t('executor.chat.reconcile.body', { local: text(first['local']), external: text(first['venue']) }) }),
+            : copy !== undefined ? { body: copy.body }
+              : status === 'finished' ? { body: driftCount === '' ? undefined : t('executor.chat.reconcile.driftCount', { count: driftCount }) }
+                : status === 'resolved' ? { body: resolvedBy === '' ? undefined : t('executor.chat.reconcile.resolvedBy', { by: resolvedBy }) }
+                  : {}),
           meta: metaOf([
             ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
-            ...(text(data['accountId']) === '' ? [] : [text(data['accountId'])]),
+            ...(accountId === '' ? [] : [accountId]),
           ]),
-          fields: compact([
-            text(data['decision']) === '' ? undefined : field(t('executor.reconcile.decision.adopt'), text(data['decision'])),
-            text(data['policyId']) === '' ? undefined : field(t('executor.approval.policyLine', { time: '', policy: '' }), text(data['policyId'])),
-            data['outstanding'] === true ? field(t('executor.reconcile.outstanding'), t('executor.chat.reconcile.progress')) : undefined,
-            field(t('executor.chat.field.handler'), data['resolvedBy']),
-          ]),
+          ...(copy === undefined ? {} : { fields: copy.fields }),
         };
       }
       if (event.type.startsWith('stream/')) return {
@@ -940,11 +948,21 @@ export function buildChatRows(
   }
   rows.push(...approvals.values());
   for (const row of view.reconcile) {
+    const copy = reconcileCopy(t, view, row, { detailed: false });
+    const pending = row.status === 'drift' || row.outstanding === true;
     rows.push({
       id: `reconcile:${row.driftId}`, priority: 'high', kind: 'reconcile', time: row.seq,
-      title: row.status === 'resolved' ? t('executor.chat.reconcile.resolved') : t('executor.chat.reconcile.progress'),
+      driftId: row.driftId,
+      reconcileState: row.status,
+      reconcileDecision: row.decision,
+      title: pending ? (copy.subject ?? (row.status === 'resolved' ? t('executor.chat.reconcile.outstandingTitle') : t('executor.chat.reconcile.drift'))) : t('executor.chat.reconcile.resolved'),
       event: t('executor.chat.event.diff'), tone: row.outstanding === true ? 'bad' : row.status === 'resolved' ? 'ok' : 'warn',
-      ...(row.diff.length === 0 ? {} : { body: t('executor.chat.reconcile.bodyCount', { count: row.diff.length }) }),
+      body: copy.body,
+      meta: metaOf([
+        ...(row.executorId === undefined ? [] : [executorOf(t, view, row.executorId)]),
+        ...(row.accountId === undefined ? [] : [row.accountId]),
+      ]),
+      fields: copy.fields,
     });
   }
   return mergeTurnRows(mergeOrderRows(rows));

@@ -11,6 +11,7 @@ import { useChatDockActions, type ChatDockActions } from './chat-dock-actions.ts
 import { useChatAgentActions } from './chat-agent-actions.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
 import { ChatUnknownPayload } from './chat-unknown-payload.tsx';
+import { reconcileCopy } from './reconcile-facts.ts';
 import { type Translate } from './i18n.ts';
 import type { ChatMode } from './state.ts';
 
@@ -282,24 +283,30 @@ const FOLLOWUP_LABEL: Readonly<Record<string, string>> = {
   flatten: 'executor.chat.followup.flatten',
 };
 
-/** 对账异常卡：异常标签 + headline + 差异 + 当前处理者 + 互斥的处理方式。 */
+/** 对账异常卡：具体差异做标题、两侧事实、处理方式与处理链。 */
 function ChatReconcile({ row, view, t, mode }: ChatRowViewProps): ReactElement {
   const actions = useChatAgentActions();
-  const reconcile = view.reconcile.find((entry) => entry.driftId === row.driftId)
-    ?? view.reconcile.find((entry) => entry.status === 'drift');
-  const injects = view.injects.filter((entry) => entry.source.kind === 'reconcile'
-    && (reconcile === undefined || entry.source.key === reconcile.driftId || entry.source.key.startsWith(reconcile.driftId)));
+  const reconcile = row.driftId === undefined ? undefined : view.reconcile.find((entry) => entry.driftId === row.driftId);
+  const copy = reconcile === undefined ? undefined : reconcileCopy(t, view, reconcile, { detailed: mode === 'detailed' });
+  /* 差异之外的 Agent 交接只属于某条 driftId；对账失败没有它，不能借别的差异的行。 */
+  const injects = reconcile === undefined ? [] : view.injects.filter((entry) => entry.source.kind === 'reconcile'
+    && (entry.source.key === reconcile.driftId || entry.source.key.startsWith(reconcile.driftId)));
   const inject = injects.at(-1);
   const assigned = inject !== undefined && inject.status !== 'failed';
   const offline = inject !== undefined && inject.status === 'failed';
-  const retrying = row.reconcileState === 'failed' || (row.reconcileDecision === 'escalate' && !assigned);
+  /* 系统重试只属于 failed；escalate 还没人接就是「需要你处理」，不是机器在重试。 */
+  const retrying = row.reconcileState === 'failed';
   const resolved = (row.reconcileState === 'resolved' || row.reconcileState === 'finished') && reconcile?.outstanding !== true;
   const diff = reconcile?.diff ?? [];
   const options: readonly string[] = assigned || resolved ? []
     : offline ? ['adopt', 'ignore', 'retry', 'halt', 'flatten']
       : retrying || row.reconcileDecision === 'halt' ? ['halt', 'flatten']
-        : ['adopt', 'ignore', 'halt'];
+        : ['adopt', 'ignore', 'retry', 'halt', 'flatten'];
   const state = assigned ? t('executor.chat.reconcile.agentState') : offline ? t('executor.chat.reconcile.offlineState') : retrying ? t('executor.chat.reconcile.retryState') : t('executor.chat.reconcile.manualState');
+  const localLabel = copy?.localLabel ?? t('executor.chat.field.local');
+  const venueLabel = copy?.venueLabel ?? t('executor.chat.field.venue');
+  /* 对账把「这一侧没有」写成 missing；这是哨兵值，不是用户要读的字面量。 */
+  const valueText = (value: string): string => value === 'missing' ? t('executor.chat.reconcile.missing') : value;
   return (
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="reconcile" data-align="start" data-density={mode}>
       <ChatAvatar role="reconcile" />
@@ -309,6 +316,7 @@ function ChatReconcile({ row, view, t, mode }: ChatRowViewProps): ReactElement {
         </div>
         <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
           <time className="dsh-invest-executor-session-chat-card-time" data-chat-time>{formatChatClock(row.time, t)}</time>
+          {row.meta === undefined || row.meta.length === 0 ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{row.meta.join(' · ')}</div>}
           <div className="dsh-invest-executor-session-chat-exception-label" data-chat-exception-label>{t('executor.chat.reconcile.exceptionLabel')}</div>
           <div className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</div>
           {row.body === undefined ? null : <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>}
@@ -316,20 +324,21 @@ function ChatReconcile({ row, view, t, mode }: ChatRowViewProps): ReactElement {
             <div className="dsh-invest-executor-session-chat-diff" data-chat-diff>
               {diff.length === 1 ? (
                 <>
-                  <div className="dsh-invest-executor-session-chat-diff-item"><b>{t('executor.chat.field.local')}</b><span>{diff[0]!.local}</span></div>
-                  <div className="dsh-invest-executor-session-chat-diff-item"><b>{t('executor.chat.field.venue')}</b><span>{diff[0]!.external}</span></div>
+                  <div className="dsh-invest-executor-session-chat-diff-item"><b>{localLabel}</b><span>{valueText(diff[0]!.local)}</span></div>
+                  <div className="dsh-invest-executor-session-chat-diff-item"><b>{venueLabel}</b><span>{valueText(diff[0]!.external)}</span></div>
                 </>
               ) : diff.map((entry) => (
                 <div key={entry.field} className="dsh-invest-executor-session-chat-diff-item">
                   <b>{entry.field === '' ? t('executor.chat.field.diff') : entry.field}</b>
-                  <span>{entry.local}</span>
+                  <span>{valueText(entry.local)}</span>
                   <span className="dsh-invest-executor-session-chat-diff-arrow" aria-hidden="true">→</span>
-                  <span>{entry.external}</span>
+                  <span>{valueText(entry.external)}</span>
                 </div>
               ))}
             </div>
           )}
-          <AgentFollowup row={row} view={view} t={t} mode={mode} />
+          {copy === undefined || copy.fields.length === 0 ? null : <ChatFields fields={copy.fields} />}
+          {reconcile === undefined ? null : <AgentFollowup row={row} view={view} t={t} mode={mode} />}
           {options.length === 0 ? null : (
             <div className="dsh-invest-executor-session-chat-followup" data-chat-followup>
               {options.map((key) => (

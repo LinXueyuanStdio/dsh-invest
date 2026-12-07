@@ -84,4 +84,9 @@ export const DICT_EN = {
   'executor.reconcile.local': 'Local',
   'executor.reconcile.external': 'Venue',
   'executor.reconcile.noDiff': 'No differences',
+  'executor.reconcile.kind.missingOrder': 'Local order missing',
+  'executor.reconcile.kind.externalOrder': 'Venue extra order',
+  'executor.reconcile.kind.externalPosition': 'Position mismatch',
+  'executor.reconcile.kind.venueMismatch': 'Venue reconciliation failed',
+  'executor.reconcile.instrument': 'Instrument {instrument}',
 } satisfies Record<DictKey, string>;

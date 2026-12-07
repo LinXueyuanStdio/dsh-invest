@@ -19,11 +19,26 @@ const DECISION_KEY: Readonly<Record<ReconcileView['decision'], string>> = {
   escalate: 'executor.reconcile.decision.escalate',
 };
 
+/** 差异种类；未知种类原样显示，旧日志没有这个字段。 */
+const KIND_KEY: Readonly<Record<string, string>> = {
+  'missing-order': 'executor.reconcile.kind.missingOrder',
+  'external-order': 'executor.reconcile.kind.externalOrder',
+  'external-position': 'executor.reconcile.kind.externalPosition',
+  'venue-mismatch': 'executor.reconcile.kind.venueMismatch',
+};
+
 export function ReconcileThread({ t = LOCAL_TRANSLATE, view }: ReconcileThreadProps): ReactElement {
+  const kindKey = view.driftClass === undefined ? undefined : KIND_KEY[view.driftClass];
   return (
     <section className="dsh-invest-executor-action-reconcile-thread" data-reconcile-thread data-status={view.status}>
       <div className="dsh-invest-executor-action-reconcile-head">
         <span className="dsh-invest-executor-action-pill" data-reconcile-status>{t(STATUS_KEY[view.status])}</span>
+        {view.driftClass === undefined ? null : (
+          <span className="dsh-invest-executor-action-meta" data-reconcile-kind>{kindKey === undefined ? view.driftClass : t(kindKey)}</span>
+        )}
+        {view.instrument === undefined ? null : (
+          <span className="dsh-invest-executor-action-meta" data-reconcile-instrument>{t('executor.reconcile.instrument', { instrument: view.instrument })}</span>
+        )}
         <span className="dsh-invest-executor-action-meta" data-reconcile-decision>{t(DECISION_KEY[view.decision])}</span>
         {view.outstanding === true ? <span className="dsh-invest-executor-action-warn" data-reconcile-outstanding>{t('executor.reconcile.outstanding')}</span> : null}
         {view.resolvedBy === undefined ? null : <span className="dsh-invest-executor-action-meta" data-reconcile-by>{t('executor.reconcile.resolvedBy', { by: view.resolvedBy })}</span>}
