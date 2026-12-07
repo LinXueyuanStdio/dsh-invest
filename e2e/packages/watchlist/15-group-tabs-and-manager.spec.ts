@@ -98,6 +98,23 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await expect(menu.getByRole('menuitem', { name: /动态|dynamic/i })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us15-create-menu.png'), fullPage: true });
   });
+
+  test('新建分组走宿主弹窗,创建后切到新分组', async ({ page }, testInfo) => {
+    const panel = surface(page);
+    await panel.getByTestId('group-create').click();
+    await page.getByRole('menuitem', { name: /新建分组|New group/ }).click();
+
+    const dialog = page.getByRole('dialog', { name: /新建分组|New group/ });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveCSS('opacity', '1');
+    const input = dialog.getByTestId('group-dialog-input');
+    await expect(input).toBeFocused();
+    await input.fill('弹窗分组');
+    await page.screenshot({ path: testInfo.outputPath('us15-group-dialog.png') });
+    await dialog.getByTestId('group-dialog-create').click();
+    await expect(dialog).toBeHidden();
+    await expect(panel.getByTestId('group-tabs')).toContainText('弹窗分组');
+  });
   test('390px 窄屏列自适应:成交额让位,表不被裁', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const panel = surface(page);

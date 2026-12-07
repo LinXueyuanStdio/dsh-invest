@@ -23,9 +23,8 @@ test.describe('US-11 动态分组入口', () => {
     await expect(entry).toContainText(/动态|dynamic/i);
     await entry.click();
 
-    const dialog = page.getByTestId('dynamic-dialog');
+    const dialog = page.getByRole('dialog', { name: /新建动态分组|New dynamic group/ });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(/新建动态分组|New dynamic group/);
     await expect(dialog.getByTestId('dynamic-prompt')).toBeVisible();
     // 数据源是多选：三个公开源都在，Binance 可被选成唯一来源。
     const binance = dialog.getByTestId('dynamic-source-binance');
