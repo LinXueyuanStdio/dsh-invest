@@ -183,6 +183,8 @@ describe('ccxtManifests', () => {
     for (const mode of ['live', 'testnet'] as const) {
       const executor = execution.createIn!(mode, 'spot', scope);
       expect(executor.venue).toBe(venue('okx'));
+      expect(executor.mode).toBe(mode);
+      expect(executor.modes).toEqual([mode]);
       expect(executor.accountKind).toBe('cash');
       expect(executor.supportsLeverage).toBe(false);
     }

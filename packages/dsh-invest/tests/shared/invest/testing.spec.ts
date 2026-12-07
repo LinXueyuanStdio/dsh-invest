@@ -5,7 +5,7 @@ import { sampleManifest } from './helpers.ts';
 describe('describeVenue', () => {
   it('示例 manifest 全部通过', () => {
     const checks = describeVenue(sampleManifest());
-    expect(checks).toHaveLength(12);
+    expect(checks).toHaveLength(13);
     for (const check of checks) expect(() => check.run(), check.name).not.toThrow();
   });
 
@@ -49,6 +49,28 @@ describe('describeVenue', () => {
     const names = describeVenue(manifest).map((check) => check.name);
     expect(names).toContain('execution caps 非空，且执行器都有 adapter 声明');
     expect(() => assertVenue(manifest)).toThrow(/live:sse:etf/);
+  });
+
+  it('execution 执行器缺 venue/accountKind 会被抓住', () => {
+    const base = sampleManifest();
+    const executionOf = (executor: Record<string, unknown>) => ({
+      caps: { modes: ['live' as const], markets: ['etf'], methods: ['createOrder' as const] },
+      credential: [],
+      adapter: { executorIds: ['live:sse:etf'] } as never,
+      create: () => executor as never,
+    });
+    const messageOf = (executor: Record<string, unknown>): string => {
+      const manifest = sampleManifest({ facets: { ...base.facets, execution: executionOf(executor) as never } });
+      try { assertVenue(manifest); return ''; } catch (error) { return error instanceof Error ? error.message : String(error); }
+    };
+    expect(messageOf({
+      id: 'live:sse:etf', mode: 'live', modes: ['live'], venue: '', marketType: 'etf',
+      market: 'spot', supportsLeverage: false, supportsShort: false,
+    })).toContain("executor 'live:sse:etf'.venue 必须是非空字符串");
+    expect(messageOf({
+      id: 'live:sse:etf', mode: 'live', modes: ['live'], venue: 'sse', marketType: 'etf',
+      market: 'spot', supportsLeverage: false, supportsShort: false,
+    })).toContain("executor 'live:sse:etf' 缺 accountKind");
   });
 
   it('execution 没有 adapter → 第 9 条不再空转，直接失败', () => {
