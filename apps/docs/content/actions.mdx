@@ -74,7 +74,9 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `executor.snapshot` | host | headless | pure | 读执行会话的完整视图 |
 | `executor.stop` | host | display | mutable | 停止一个执行会话 |
 | `executor.submit` | host | display | mutable | 提交一个执行会话 action |
+| `executor.subscribe` | host | headless | mutable | 订阅执行会话数据 |
 | `executor.unlink` | host | display | mutable | 解除执行会话的 agent link |
+| `executor.unsubscribe` | host | headless | mutable | 退订执行会话数据 |
 | `finnhub.download_filing` | host | headless | pure | 下载 Finnhub 全球公告原文到工作区 |
 | `live.detach` | host | headless | mutable | 释放实盘执行会话的写锁（让另一个 DSH 实例接管） |
 | `network.egress_ip` | host | headless | pure | 探测宿主出口 IP（填交易所白名单用） |
