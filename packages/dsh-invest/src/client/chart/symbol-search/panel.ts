@@ -141,7 +141,7 @@ export function createChartSymbolSearchPanel(
       sparkFor: (quote) => quoteSparkUri(quote),
       onAddToGroup: writeGroup,
       ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
-      onPick: (_instrument: string, entry: SymbolSearchEntry) => {
+      onPick: (entry: SymbolSearchEntry) => {
         (pick?.onPick ?? options.onPick)(entry);
         close();
       },
@@ -164,7 +164,7 @@ export function createChartSymbolSearchPanel(
           sparkFor: (quote) => quoteSparkUri(quote),
           onAddToGroup: writeGroup,
           ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
-          onPick: (_instrument: string, entry: SymbolSearchEntry) => {
+          onPick: (entry: SymbolSearchEntry) => {
             (pick?.onPick ?? options.onPick)(entry);
             close();
           },

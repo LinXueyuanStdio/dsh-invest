@@ -311,7 +311,7 @@ describe('SymbolSearchPanel 的跨搜索多选', () => {
     });
 
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    const entries = onConfirm.mock.calls[0]![1] as readonly { ticker: string }[];
+    const entries = onConfirm.mock.calls[0]![0] as readonly { ticker: string }[];
     expect(entries.map((entry) => entry.ticker).sort()).toEqual(['AAA', 'BBB']);
     view.unmount();
   });
