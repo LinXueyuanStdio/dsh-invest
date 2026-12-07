@@ -159,7 +159,10 @@ describe('sources-store', () => {
   it('venue 的市场声明随清单一起留给手动输入', () => {
     const info = projectSourceInfo({
       id: 'binance',
-      venue: { capabilities: { enumerate: true }, markets: ['spot', 'linear-usdt'] },
+      venue: {
+        capabilities: { enumerate: true },
+        markets: [{ family: 'spot' }, { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } }],
+      },
     });
     expect(info?.venue?.markets).toEqual(['spot', 'linear-usdt']);
   });
@@ -333,14 +336,14 @@ describe('loadSourceInfos 的 venue 投影', () => {
             id: 'merged',
             timeframes: ['60'],
             maxLimit: 500,
-            markets: ['spot', '', 7, 'linear-usdt'],
+            markets: [
+              { family: 'spot' },
+              { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+              { family: 'perp', contract: { margin: 'linear' } },
+              { family: 'nope' },
+              'spot',
+            ],
             defaultMarket: 'linear-usdt',
-            marketIdentities: {
-              spot: { family: 'spot' },
-              'linear-usdt': { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
-              broken: { family: 'perp', contract: { margin: 'linear' } },
-              unknown: { family: 'nope' },
-            },
             ticks: { spot: { price: 0.01, amount: 0.001 }, bad: { price: 0, amount: 1 } },
           },
         },
@@ -356,12 +359,8 @@ describe('loadSourceInfos 的 venue 投影', () => {
       id: 'merged',
       timeframes: ['60'],
       maxLimit: 500,
-      markets: ['spot', 'linear-usdt'],
+      markets: [{ family: 'spot' }, { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } }],
       defaultMarket: 'linear-usdt',
-      marketIdentities: {
-        spot: { family: 'spot' },
-        'linear-usdt': { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
-      },
       ticks: { spot: { price: 0.01, amount: 0.001 } },
     });
     // 形状不对的字段只是缺席,不连累整条 venue。

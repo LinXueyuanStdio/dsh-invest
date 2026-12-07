@@ -503,7 +503,7 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
       id: 'tencent-qualified-test',
       timeframes: ['D', 'W', 'M'],
       maxLimit: 0,
-      markets: ['stock', 'etf'],
+      markets: [{ family: 'stock' }, { family: 'etf' }],
     });
     const { fetchImpl, calls } = stubFetch({
       body: { ticker: '000002', description: '万  科Ａ', type: 'stock', mintick: 0.01 },
@@ -550,7 +550,7 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
       id: 'ccxt-test',
       timeframes: ['60'],
       maxLimit: 0,
-      markets: ['spot'],
+      markets: [{ family: 'spot' }],
     });
     const { fetchImpl, calls } = stubFetch({ body: { ticker: 'BTC/USDT:USDT', type: 'crypto' } });
     await createHostProvider('ccxt-test', fetchImpl).getSymbolInfo!('BTC/USDT:USDT');
@@ -564,7 +564,7 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
       id: 'prediction-test',
       timeframes: ['240', '60', 'D', 'W', 'M'],
       maxLimit: 0,
-      markets: ['prediction'],
+      markets: [{ family: 'prediction' }],
     });
     const { fetchImpl } = stubFetch({
       body: { ticker: '559652', description: 'Will X happen? · Yes', type: 'prediction', mintick: 0.001 },
@@ -749,7 +749,7 @@ describe('subscribe', () => {
       timeframes: ['60'],
       maxLimit: 0,
       // 多个市场:粗声明 marketType 只能给一个,键才能区分。
-      markets: ['spot', 'linear-usdt'],
+      markets: [{ family: 'spot' }, { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } }],
       defaultMarket: 'linear-usdt',
       marketType: 'spot',
     });
@@ -769,7 +769,7 @@ describe('subscribe', () => {
       id: 'facts-venue',
       timeframes: ['60'],
       maxLimit: 0,
-      markets: ['spot', 'linear-usdt'],
+      markets: [{ family: 'spot' }, { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } }],
       defaultMarket: 'spot',
     });
     const stream = new FakeStream();

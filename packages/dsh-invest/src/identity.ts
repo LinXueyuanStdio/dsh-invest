@@ -35,6 +35,7 @@ export type {
   InstrumentParts,
   InstrumentRef,
   MarketFamily,
+  MarketIdentity,
   MarketKey,
   SeriesKey,
   SeriesKind,

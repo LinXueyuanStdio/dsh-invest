@@ -71,7 +71,7 @@ import { useChangeToast } from './use-change-toast.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fetchSourceAlternatives, type SourceAlternative } from '../chart/alternatives.ts';
 import { hostVenueIsPrediction, registerHostVenue } from '../chart/host-provider.ts';
-import { bareTickerOf } from '../chart/venue-market.ts';
+import { bareTickerOf, marketKeysOf } from '../chart/venue-market.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
@@ -1428,7 +1428,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (read.source !== 'default' && sources.length > 0) {
         const known = sources.find((source) => sourceMatchesVenue(source, instrument.venue));
         setVenueMissing(known === undefined);
-        const markets = known?.venue?.markets ?? [];
+        const markets = known?.venue === undefined ? [] : marketKeysOf(known.venue);
         if (
           known !== undefined
           && instrument.market !== undefined

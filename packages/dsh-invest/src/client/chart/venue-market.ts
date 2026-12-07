@@ -3,7 +3,7 @@
  *
  * 为什么单独一层：Hub 的 subscribe 帧与身份解析要 `family`（合约家族还带
  * contract），而身份的结构由声明方（manifest）知道。`/sources` 投影直接带
- * `marketIdentities`，消费方读 {@link marketIdentityIn}；旧宿主没有这张表时才退回
+ * `markets`（声明数组），消费方读 {@link marketIdentityIn}；投影没带声明时才退回
  * {@link marketIdentityOfKey} 解键。
  *
  * 语法与 `shared/invest/identity.ts` 的 `marketKey()` 对称；`marketType` **不**参与
@@ -12,7 +12,7 @@
  * @module dsh-invest/client/chart/venue-market
  */
 
-import { marketOfKey, splitTickerMarketGlobal, type MarketIdentity } from '../../shared/invest/identity.ts';
+import { marketKey, marketOfKey, splitTickerMarketGlobal, type MarketIdentity } from '../../shared/invest/identity.ts';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
 import { tickerOfVelaSymbol } from './vela-symbol.ts';
 
@@ -31,23 +31,33 @@ export function marketIdentityOfKey(key: string): VenueMarketIdentity | undefine
   return marketOfKey(key);
 }
 
+/** 一个市场声明的规范键；声明不完整时 undefined。 */
+function marketKeyOf(market: MarketIdentity): string | undefined {
+  try {
+    return marketKey(market.family, market.contract);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * 市场键 → 结构身份；优先读 `/sources` 投影里声明方给的 {@link MarketIdentity}。
+ * 市场键 → 结构身份；优先在 `/sources` 投影的市场声明里按键匹配。
  *
- * 旧宿主/旧注册项的投影没有 `marketIdentities`，才退回 `marketOfKey` 解键。
+ * 投影没带 `markets` 的旧注册项才退回 `marketOfKey` 解键。
  * @param info - `/sources` 的 venue 投影。
  * @param key - 规范市场键。
  * @returns 市场身份；没有声明或键不认识时 undefined。
  */
 export function marketIdentityIn(
-  info: { readonly marketIdentities?: Readonly<Record<string, MarketIdentity>> } | undefined,
+  info: { readonly markets?: readonly MarketIdentity[] } | undefined,
   key: string | undefined,
 ): VenueMarketIdentity | undefined {
   const trimmed = key?.trim() ?? '';
   if (trimmed === '') return undefined;
-  /* 有声明表就只认表：表里没有的键不属于这个 venue，按全局语法解会读出一个它没声明的家族。 */
-  const declared = info?.marketIdentities;
-  return declared === undefined ? marketOfKey(trimmed) : declared[trimmed];
+  const declared = info?.markets;
+  return declared === undefined
+    ? marketOfKey(trimmed)
+    : declared.find((market) => marketKeyOf(market) === trimmed);
 }
 
 /**
@@ -57,9 +67,9 @@ export function marketIdentityIn(
  */
 export function marketKeysOf(info: Pick<ProviderVenueInfo, 'markets'>): readonly string[] {
   const seen = new Set<string>();
-  for (const raw of info.markets ?? []) {
-    const key = raw.trim();
-    if (key !== '') seen.add(key);
+  for (const market of info.markets ?? []) {
+    const key = marketKeyOf(market);
+    if (key !== undefined && key !== '') seen.add(key);
   }
   return [...seen];
 }
@@ -92,7 +102,7 @@ export function selectedMarketOf(
  * @returns 市场身份；没有可用市场声明时 undefined（由协议用缺省）。
  */
 export function venueMarketOf(
-  info: Pick<ProviderVenueInfo, 'markets' | 'defaultMarket' | 'marketIdentities'>,
+  info: Pick<ProviderVenueInfo, 'markets' | 'defaultMarket'>,
   market?: string,
 ): VenueMarketIdentity | undefined {
   const key = selectedMarketOf(info, market);
@@ -110,7 +120,7 @@ export function venueMarketOf(
  */
 export function marketIdentityOfTicker(
   ticker: string,
-  info?: { readonly marketIdentities?: Readonly<Record<string, MarketIdentity>> },
+  info?: { readonly markets?: readonly MarketIdentity[] },
 ): VenueMarketIdentity | undefined {
   const market = splitTickerMarketGlobal(ticker).market;
   return marketIdentityIn(info, market);

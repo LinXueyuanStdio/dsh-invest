@@ -35,8 +35,8 @@ function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {
 }
 
 beforeEach(() => {
-  registerHostVenue({ id: 'polymarket', timeframes: ['60'], maxLimit: 1000, markets: ['prediction'] });
-  registerHostVenue({ id: 'binance', timeframes: ['60'], maxLimit: 1000, markets: ['spot'] });
+  registerHostVenue({ id: 'polymarket', timeframes: ['60'], maxLimit: 1000, markets: [{ family: 'prediction' }] });
+  registerHostVenue({ id: 'binance', timeframes: ['60'], maxLimit: 1000, markets: [{ family: 'spot' }] });
 });
 
 function flush(): Promise<void> {
