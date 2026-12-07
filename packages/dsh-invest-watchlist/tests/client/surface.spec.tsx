@@ -4667,8 +4667,8 @@ describe('主从布局:自选 + 标的详情', () => {
     expect(part(view, 'watchlist-splitter')).not.toBeUndefined();
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
     const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
-    // 分栏里列表一直在:不显示返回;旁边就是主图:详情不再挂自己的 Vela 图。
-    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: false });
+    // 分栏里列表一直在:出口是关闭详情;旁边就是主图:详情不再挂自己的 Vela 图。
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, backStyle: 'close', chart: false });
     view.unmount();
   });
 
@@ -4682,11 +4682,11 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(400); });
     const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
-    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: false });
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, backStyle: 'back', chart: false });
 
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     expect(part(view, 'watchlist-surface')?.classList.contains('is-detail-full')).toBe(true);
-    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: false });
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, backStyle: 'back', chart: false });
     view.unmount();
   });
 
@@ -4700,7 +4700,7 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(() => { resize.resize(1000); });
     const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
     // tab/窗口里详情是唯一一张图,不能跟着图表页侧栏一起省掉。
-    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: true });
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, backStyle: 'close', chart: true });
     view.unmount();
   });
 
@@ -4715,13 +4715,13 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(() => { resize.resize(400); });
     expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
     const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
-    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: true });
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, backStyle: 'back', chart: true });
 
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     const root = part(view, 'watchlist-surface');
     expect(root?.classList.contains('is-detail-full')).toBe(true);
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('0');
-    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: true });
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, backStyle: 'back', chart: true });
 
     // 详情里的左右翻页也换栈里的那一页,不会还记着旧 membership。
     await click(view.query('[data-testid="fake-detail-next"]') as HTMLElement);
@@ -4731,7 +4731,7 @@ describe('主从布局:自选 + 标的详情', () => {
     await click(view.query('[data-testid="fake-detail-back"]') as HTMLElement);
     expect(root?.classList.contains('is-detail-full')).toBe(false);
     expect(part(view, 'watchlist-grid')).not.toBeUndefined();
-    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: true });
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, backStyle: 'back', chart: true });
     view.unmount();
   });
 

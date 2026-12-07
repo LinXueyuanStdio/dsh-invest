@@ -2351,15 +2351,6 @@ const CSS = `
   flex: 1 1 auto;
 }
 
-/* 宽屏分栏没有「返回」的语义；只有窄屏详情才画它。 */
-.dsh-invest-watchlist-detail-pane [data-testid="instrument-detail-back"] {
-  display: none;
-}
-
-.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-detail-pane [data-testid="instrument-detail-back"] {
-  display: inline-flex;
-}
-
 .dsh-invest-watchlist-detail-empty {
   display: flex;
   flex: 1 1 auto;

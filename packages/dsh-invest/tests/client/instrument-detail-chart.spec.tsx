@@ -205,6 +205,24 @@ describe('InstrumentDetailChart', () => {
     view.unmount();
   });
 
+  test('隐藏容器里建出的图在首次可见时补一次历史请求', async () => {
+    const made = fakeChart();
+    const createChart = vi.fn(() => made.handle);
+    const api = stateApi();
+    const view = mount(
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} createChart={createChart} visible={false} />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(createChart).toHaveBeenCalledTimes(1);
+    expect(made.retry).not.toHaveBeenCalled();
+    view.rerender(
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} createChart={createChart} visible />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(made.retry).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
   test('workspace 状态变化写回数据库', async () => {
     const made = fakeChart();
     const createChart = vi.fn((_container: HTMLElement, options: DetailChartOptions) => {

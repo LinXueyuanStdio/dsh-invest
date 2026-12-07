@@ -852,6 +852,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     detailInstance?.controller.setChrome({
       // 始终给一个出口:宽屏分栏时它是"关掉详情栏"的唯一入口(窄屏是全屏详情的返回)。
       back: true,
+      backStyle: detailNarrow ? 'back' : 'close',
       chart: !mainChartVisible,
     });
   }, [detailInstance, detailNarrow, detailPageActive, mainChartVisible]);

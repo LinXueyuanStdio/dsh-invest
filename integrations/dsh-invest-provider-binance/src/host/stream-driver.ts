@@ -225,17 +225,27 @@ export function connectBinanceStream(
   };
 }
 
+/** 一个市场可以有两条上游：USDⓈ-M 的 `/public` 与 `/market` 必须分开建连。 */
+export type BinanceMarketStream =
+  | BinanceStream
+  | { readonly public: BinanceStream; readonly market: BinanceStream };
+
+/** USDⓈ-M 走 `/public` 的高频频道；其余都是 `/market`。 */
+function isPublicChannel(channel: StreamSpec['channel']): boolean {
+  return channel === 'orderbook' || channel === 'bidsAsks';
+}
+
 /**
- * 合并身份的驱动：一条连接只装一个市场的 spec，建连前按市场挑现货 / USDⓈ-M 上游。
+ * 合并身份的驱动：一条连接只装一个市场（以及 USDⓈ-M 的一个 tier）的 spec。
  *
- * `connKey` 已经按市场分组，所以这里拿到混合市场就是接线错误 —— 明确抛错，
- * 而不是把 USDⓈ-M 的频道拼到现货 origin 上（那会静默订到不存在的流）。
- * @param streams - 市场 → 上游推送描述。
+ * `connKey` 已经按市场与 tier 分组，所以这里拿到混合市场或混合 tier 都是接线错误
+ * —— 明确抛错，而不是把 `/market` 的频道拼到 `/public` 连接上（那会静默无帧）。
+ * @param streams - 市场 → 上游推送描述（USDⓈ-M 是 public/market 两条）。
  * @param velaOf - 契约周期 → Vela 周期。
  * @returns `connect(init)`。
  */
 export function connectBinanceMarkets(
-  streams: Readonly<Record<MarketKey, BinanceStream>>,
+  streams: Readonly<Record<MarketKey, BinanceMarketStream>>,
   velaOf: VelaTimeframeOf,
   options: BinanceStreamOptions = {},
 ): (init: ConnectionInit) => Promise<ConnectionDriver> {
@@ -245,9 +255,22 @@ export function connectBinanceMarkets(
       throw new Error(`binance: 一条连接只能装一个市场的频道（收到 ${[...markets].join(' / ') || '空'}）`);
     }
     const market = [...markets][0]!;
-    const stream = streams[market];
-    if (stream === undefined) {
+    const entry = streams[market];
+    if (entry === undefined) {
       throw new Error(`binance: 市场 ${market} 没有推送上游`);
+    }
+    let stream: BinanceStream;
+    if ('origin' in entry) {
+      stream = entry;
+    } else {
+      const tiers = new Set(init.specs.map((spec) => (isPublicChannel(spec.channel) ? 'public' : 'market')));
+      if (tiers.size !== 1) {
+        throw Object.assign(
+          new Error(`binance: 一条连接不能混用 /public 与 /market 频道（收到 ${[...tiers].join(' / ') || '空'}）`),
+          { code: 'bad-args' },
+        );
+      }
+      stream = tiers.has('public') ? entry.public : entry.market;
     }
     /*
      * 币本位的档位数量是「张」：读不到面值就让这条订阅可重试地失败，不要拿张当币画。

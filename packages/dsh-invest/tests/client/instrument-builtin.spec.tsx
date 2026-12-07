@@ -147,6 +147,13 @@ describe('registerBuiltinTemplates', () => {
   });
 });
 
+/** jsdom 的 MouseEvent 没有 pointerType；React 读 nativeEvent.pointerType。 */
+function pointer(type: string, init: MouseEventInit, pointerType: string): MouseEvent {
+  const event = new MouseEvent(type, { bubbles: true, ...init });
+  Object.defineProperty(event, 'pointerType', { value: pointerType });
+  return event;
+}
+
 describe('CoreHeader', () => {
   test('渲染身份、合约徽标、pager 与动作', () => {
     const ctx = context();
@@ -194,10 +201,18 @@ describe('StandardLayout', () => {
     }
     const body = view.query('[data-testid="instrument-detail-body"]') as HTMLElement;
     await flush(() => {
-      body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 320, clientY: 420 }));
-      body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 422 }));
+      body.dispatchEvent(pointer('pointerdown', { clientX: 320, clientY: 420 }, 'touch'));
+      body.dispatchEvent(pointer('pointerup', { clientX: 160, clientY: 422 }, 'touch'));
     });
     expect(ctx.setTab).toHaveBeenCalledWith('core:news');
+
+    // 鼠标划词不是切 tab 手势：按住拖过阈值也不能切页。
+    (ctx.setTab as ReturnType<typeof vi.fn>).mockClear();
+    await flush(() => {
+      body.dispatchEvent(pointer('pointerdown', { clientX: 320, clientY: 420 }, 'mouse'));
+      body.dispatchEvent(pointer('pointerup', { clientX: 160, clientY: 422 }, 'mouse'));
+    });
+    expect(ctx.setTab).not.toHaveBeenCalled();
     view.unmount();
   });
 

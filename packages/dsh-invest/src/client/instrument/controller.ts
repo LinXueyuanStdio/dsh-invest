@@ -121,6 +121,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   const market = deps.market ?? EMPTY_MARKET;
   const chrome: InstrumentDetailChrome = {
     back: deps.chrome?.back ?? deps.onBack !== undefined,
+    ...(deps.chrome?.backStyle === undefined ? {} : { backStyle: deps.chrome.backStyle }),
     search: deps.chrome?.search ?? deps.onSearch !== undefined,
     pager: deps.chrome?.pager ?? true,
     chart: deps.chrome?.chart ?? true,
@@ -611,12 +612,13 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       if (disposed) return;
       const next: InstrumentDetailChrome = {
         back: patch.back ?? chrome.back,
+        backStyle: patch.backStyle ?? chrome.backStyle,
         search: patch.search ?? chrome.search,
         pager: patch.pager ?? chrome.pager,
         chart: patch.chart ?? chrome.chart,
       };
-      if (next.back === chrome.back && next.search === chrome.search
-        && next.pager === chrome.pager && next.chart === chrome.chart) return;
+      if (next.back === chrome.back && next.backStyle === chrome.backStyle
+        && next.search === chrome.search && next.pager === chrome.pager && next.chart === chrome.chart) return;
       Object.assign(chrome, next);
       commit({ chrome: { ...chrome } });
     },

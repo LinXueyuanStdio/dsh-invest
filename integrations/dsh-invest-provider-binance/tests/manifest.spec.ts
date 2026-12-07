@@ -293,12 +293,14 @@ describe('binanceManifests', () => {
 
   it('stream 的 connKey 按 ticker 分市场；同一市场共享一条连接', () => {
     const connKey = main.facets.stream!.caps.connKey;
-    expect(connKey(spec('BTCUSDT', 'spot'))).toBe('binance:spot#public');
+    expect(connKey(spec('BTCUSDT', 'spot'))).toBe('binance:spot#all');
     expect(connKey(spec('linear-usdt:BTCUSDT', 'perp', { margin: 'linear', settle: 'USDT' })))
+      .toBe('binance:linear-usdt#market');
+    expect(connKey({ ...spec('linear-usdt:BTCUSDT', 'perp', { margin: 'linear', settle: 'USDT' }), channel: 'orderbook' }))
       .toBe('binance:linear-usdt#public');
     // COIN-M 的 ticker 不带市场键前缀，`_PERP` 是唯一信号。
     expect(connKey(spec('BTCUSD_PERP', 'perp', { margin: 'inverse', settle: 'BTC' })))
-      .toBe('binance:inverse-btc#public');
+      .toBe('binance:inverse-btc#all');
     expect(testnet.facets.stream!.caps.connKey(spec('BTCUSDT', 'spot'))).toBe('binance-testnet#public');
   });
 
@@ -312,7 +314,7 @@ describe('binanceManifests', () => {
 
     urls.length = 0;
     await main.facets.stream!.connect(connection(openSocket, [spec('BTCUSDT', 'perp', { margin: 'linear', settle: 'USDT' })]));
-    expect(urls[0]).toBe('wss://fstream.binance.com/stream?streams=btcusdt@kline_1m');
+    expect(urls[0]).toBe('wss://fstream.binance.com/market/stream?streams=btcusdt@kline_1m');
 
     // 一条连接装了两个市场：明确失败，不把 USDⓈ-M 的频道拼到现货 origin。
     await expect(main.facets.stream!.connect(connection(openSocket, [

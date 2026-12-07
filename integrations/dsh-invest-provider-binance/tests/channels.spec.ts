@@ -26,7 +26,9 @@ describe('Binance 推送', () => {
     expect(streams.testnet.url({ ticker: 'BTCUSDT', timeframe: '60' }))
       .toBe('wss://stream.testnet.binance.vision/ws/btcusdt@kline_1h');
     expect(streams.futures.url({ ticker: 'ETHUSDT', timeframe: 'D' }))
-      .toBe('wss://fstream.binance.com/ws/ethusdt@kline_1d');
+      .toBe('wss://fstream.binance.com/market/ws/ethusdt@kline_1d');
+    expect(streams.futuresPublic.url({ ticker: 'ETHUSDT', timeframe: 'D' }))
+      .toBe('wss://fstream.binance.com/public/ws/ethusdt@kline_1d');
   });
 
   it('COIN-M 走 dstream，频道名保留下划线', () => {

@@ -16,8 +16,8 @@ const AS_OF = Date.UTC(2026, 10, 6, 0, 0, 0);
 async function seedBinanceSymbol(page: Page): Promise<void> {
   await openChartTabs(page);
   await page.waitForTimeout(3_000);
-  const current = await page.locator('.vela-widget-symbol').first().textContent().catch(() => '');
-  if (current !== null && current.includes('BTCUSDT')) return;
+  const current = (await page.locator('.vela-widget-symbol').first().textContent().catch(() => '') ?? '').replace(/\s+/g, '');
+  if (current.includes('BTC/USDT') || current.includes('BTCUSDT')) return;
 
   const seeded = await page.evaluate(async (target: string) => {
     try {
@@ -46,25 +46,25 @@ async function seedBinanceSymbol(page: Page): Promise<void> {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await dismissStartupGates(page);
   await openChartTabs(page);
-  await expect(page.locator('.vela-widget-symbol')).toContainText('BTCUSDT', { timeout: 20_000 });
+  await expect(page.locator('.vela-widget-symbol')).toContainText(/BTC\s*\/?\s*USDT/, { timeout: 20_000 });
 }
 
 test.describe('US 标的详情 · Binance 加密盘口', () => {
   test('BTCUSDT 盘口 ready；provider 不可用时简况是空态', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await mockDetail(page, 'news', envelope('news', { items: [] }), 200, 'BTCUSDT');
+    await mockDetail(page, 'news', envelope('news', { items: [] }), 200);
     await mockDetail(page, 'profile', {
       ok: false,
       code: 'not-covered',
       message: '加密没有公司简况。',
       retryable: false,
-    }, 404, 'BTCUSDT');
+    }, 404);
     // 盘口不注入固定信封：这一条走真实 provider（WS 或 3s REST 回退），
     // 否则宿主推送会覆盖 page.route 的 mock。
     await seedBinanceSymbol(page);
     const panel = await openDetail(page);
     await expect(panel).toHaveAttribute('data-venue', 'binance');
-    await expect(panel).toHaveAttribute('data-ticker', 'BTCUSDT');
+    await expect(panel).toHaveAttribute('data-ticker', 'BTC/USDT');
 
     await clickTab(page, 'depth');
     await expect(page.locator('[data-testid="stock-detail-depth"]')).toBeVisible({ timeout: 30_000 });
@@ -97,7 +97,7 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
         publishedAt: AS_OF,
         url: 'https://www.binance.com/en/support/announcement/detail/btc-1',
       }],
-    }, { source: { id: 'binance:market', label: { zh: 'Binance', en: 'Binance' } } }), 200, 'BTCUSDT');
+    }, { source: { id: 'binance:market', label: { zh: 'Binance', en: 'Binance' } } }), 200);
     await mockDetail(page, 'profile', envelope('profile', {
       title: 'Bitcoin',
       subtitle: 'BTCUSDT · Binance',
@@ -112,11 +112,11 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
           { label: '24h涨跌', value: '0.48%' },
         ] },
       ],
-    }, { source: { id: 'binance:market', label: { zh: 'Binance', en: 'Binance' } } }), 200, 'BTCUSDT');
+    }, { source: { id: 'binance:market', label: { zh: 'Binance', en: 'Binance' } } }), 200);
 
     await seedBinanceSymbol(page);
     const panel = await openDetail(page);
-    await expect(panel).toHaveAttribute('data-ticker', 'BTCUSDT');
+    await expect(panel).toHaveAttribute('data-ticker', 'BTC/USDT');
 
     await clickTab(page, 'news');
     await expect(page.locator('[data-testid="stock-detail-news-item"]')).toContainText('Bitcoin', { timeout: 20_000 });

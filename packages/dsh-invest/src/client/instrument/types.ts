@@ -82,6 +82,11 @@ export type InstrumentDetailVariant = 'page' | 'pane' | 'dock';
  */
 export interface InstrumentDetailChrome {
   readonly back: boolean;
+  /**
+   * back 的语义：`back` 是返回上一页（箭头），`close` 是关闭分栏（X）。
+   * 窄屏整页是返回；宽屏分栏里同一按钮是退出详情栏。
+   */
+  readonly backStyle?: 'back' | 'close';
   readonly search: boolean;
   readonly pager: boolean;
   readonly chart: boolean;

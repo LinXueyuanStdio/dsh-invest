@@ -2,7 +2,8 @@
  * Binance 永续的私有行情：balance / orders / positions / myTrades。
  *
  * 上游是 USDⓈ-M / COIN-M 的 user data stream：
- *   POST /fapi/v1/listenKey（或 /dapi/v1/listenKey）→ wss://<origin>/ws/<key>
+ *   POST /fapi/v1/listenKey（或 /dapi/v1/listenKey）→ wss://<origin>/private/ws/<key>（USDⓈ-M）
+ *   或 wss://<origin>/ws/<key>（COIN-M / 测试网）。
  *   每 25 分钟 PUT 续期；重连由 Hub 负责，这里只在断流时结束 frames。
  *
  * 只接永续（linear / inverse）。现货 user data stream 的字段与私有通道语义不同，
@@ -235,7 +236,12 @@ export function createBinancePrivateStream(options: BinancePrivateStreamOptions)
       const wsOrigin = testnet
         ? 'wss://stream.binancefuture.com'
         : market === INVERSE_MARKET ? 'wss://dstream.binance.com' : 'wss://fstream.binance.com';
-      const socket = await init.openSocket(`${wsOrigin}/ws/${encodeURIComponent(listenKey)}`);
+      /*
+       * USDⓈ-M 的 2026-04 分流迁移：未指定 /private 的连接只收 Public 类数据，
+       * 用户数据流会静默无帧。COIN-M 与测试网仍是旧的 `/ws`。
+       */
+      const wsPath = market === INVERSE_MARKET || testnet ? '/ws' : '/private/ws';
+      const socket = await init.openSocket(`${wsOrigin}${wsPath}/${encodeURIComponent(listenKey)}`);
 
       const balances = new Map<string, number>();
       const byChannel = new Map<PrivateChannel, StreamSpec[]>();

@@ -473,8 +473,13 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     historyDepth = next;
     void chart.setMarket({ bars: next }).catch(() => { historyDepth = previous; depthPending = false; });
   };
-  const onPointerDown = (): void => { userTouched = true; };
-  container.addEventListener('pointerdown', onPointerDown, true);
+  /*
+   * 用户真的动过这张图，才允许向左补更深的历史。触控板双指平移不会发
+   * pointerdown，只发 wheel；漏掉它时往左拖到最早一根也不会再取历史。
+   */
+  const markTouched = (): void => { userTouched = true; };
+  const touchedEvents = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
+  for (const type of touchedEvents) container.addEventListener(type, markTouched, { capture: true, passive: true });
   const offHistory = chart.on('history:complete', ({ reason, oldestTime: loadedOldest, barsLoaded }) => {
     oldestTime = loadedOldest;
     historyDepth = Math.max(historyDepth, barsLoaded);
@@ -551,7 +556,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       offMarket?.();
       offHistory?.();
       offViewport?.();
-      container.removeEventListener('pointerdown', onPointerDown, true);
+      for (const type of touchedEvents) container.removeEventListener(type, markTouched, true);
       disposeSettings();
       disposeDrawTools();
       dialogHost.remove();
@@ -988,9 +993,19 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     return () => { onPort(undefined); };
   }, []);
 
-  // 实例隐藏/显示时暂停或恢复 forming bar；建图完成后也按当前可见性对齐一次。
+  /*
+   * 实例隐藏/显示时暂停或恢复 forming bar；建图完成后也按当前可见性对齐一次。
+   * 图可能在 `display:none` 的容器里建出来（全局详情浮层、Vela 侧栏），Vela 不会
+   * 为 0 尺寸的容器发首屏 getBars；第一次真正可见时补一次历史请求。
+   */
+  const wasVisible = useRef(props.visible !== false);
   useEffect(() => {
-    chartRef.current?.setPaused?.(props.visible === false);
+    const visible = props.visible !== false;
+    const becameVisible = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    const chart = chartRef.current;
+    chart?.setPaused?.(!visible);
+    if (becameVisible && status === 'loading') void chart?.retry?.().catch(() => { /* 失败仍由状态行说明 */ });
   }, [props.visible, status]);
 
   // 颜色变化只改渲染配置,不重建图。
