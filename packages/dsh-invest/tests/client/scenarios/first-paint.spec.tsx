@@ -496,7 +496,7 @@ describe('workspace 文档', () => {
     await expect(storage.get()).resolves.toContain('layout');
     server.failCommits = true;
     await flush(async () => {
-      await storage.set('dsh-invest-workspace', JSON.stringify({ layout: '1' }));
+      await storage.set('dsh-invest-workspace', JSON.stringify({ layout: '2' }));
       for (let index = 0; index < 10; index += 1) await Promise.resolve();
     });
     expect(document.body.textContent).toContain(DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''));
@@ -557,8 +557,8 @@ describe('指标与图表类型也写回文档', () => {
     await microtasks();
   });
 
-  it('指标写回时读失败:第一行给出可读告警,图不消失', async () => {
-    mountServer({ failReadsAfter: 1 });
+  it('指标写回用挂载快照:读失败不挡写回,图不消失', async () => {
+    const server = mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     await new Promise((resolve) => { setTimeout(resolve, 250); });
@@ -568,8 +568,10 @@ describe('指标与图表类型也写回文档', () => {
         { id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)' },
       ]);
       for (let index = 0; index < 20; index += 1) await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 200));
     });
-    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.studiesFailed'].replace('{message}', ''));
+    expect(server.commits.at(-1)?.patch['studies']).toHaveLength(1);
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.notice.studiesFailed'].replace('{message}', ''));
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     view.unmount();
     await microtasks();
@@ -589,8 +591,8 @@ describe('指标与图表类型也写回文档', () => {
     await microtasks();
   });
 
-  it('视窗写回时读失败:第一行给出可读告警', async () => {
-    mountServer({ failReadsAfter: 1 });
+  it('视窗写回用挂载快照:读失败不挡写回', async () => {
+    const server = mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     await new Promise((resolve) => { setTimeout(resolve, 250); });
@@ -599,7 +601,8 @@ describe('指标与图表类型也写回文档', () => {
       controller().emitViewport(1_700_000_000_000, 1_700_000_000_000 + 20 * 3_600_000);
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
-    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
+    expect(server.commits.at(-1)?.patch['view']).toEqual({ from: 1_700_000_000_000, to: 1_700_000_000_000 + 20 * 3_600_000 });
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
@@ -673,8 +676,8 @@ describe('指标与图表类型也写回文档', () => {
     await microtasks();
   });
 
-  it('外观配置写回时读失败:第一行给出可读告警', async () => {
-    mountServer({ failReadsAfter: 1 });
+  it('外观配置写回用挂载快照:读失败不挡写回', async () => {
+    const server = mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     await new Promise((resolve) => { setTimeout(resolve, 250); });
@@ -683,13 +686,14 @@ describe('指标与图表类型也写回文档', () => {
       controller().emitConfig({ grid: false });
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
-    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.configFailed'].replace('{message}', ''));
+    expect(server.commits.at(-1)?.patch['config']).toEqual({ grid: false });
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.notice.configFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
 
-  it('图表类型写回时读失败:第一行给出可读告警', async () => {
-    mountServer({ failReadsAfter: 1 });
+  it('图表类型写回用挂载快照:读失败不挡写回', async () => {
+    const server = mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     await new Promise((resolve) => { setTimeout(resolve, 250); });
@@ -698,7 +702,8 @@ describe('指标与图表类型也写回文档', () => {
       controller().emitPriceStyle('line');
       for (let index = 0; index < 20; index += 1) await Promise.resolve();
     });
-    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.chartTypeFailed'].replace('{message}', ''));
+    expect(server.commits.at(-1)?.patch['priceStyle']).toBe('line');
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.notice.chartTypeFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });

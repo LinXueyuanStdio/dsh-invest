@@ -1015,8 +1015,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const workspaceStorage = {
       async get() {
         try {
-          // 初始读已经发生过；切 tab/重挂时 `documentsFor` 还会用 ETag 校验。
-          const current = await readLatest();
+          // Vela 的 workspace 读取只发生在挂载/切 tab，强制读一次才能反映别处的写入与读失败。
+          const current = await readLatest(true);
           const value = current.document.workspace === undefined
             ? null
             : JSON.stringify(prepareWorkspace(current.document).workspace);
@@ -1197,7 +1197,21 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       };
       try {
         for (let attempt = 0; ; attempt += 1) {
-          const current = await readLatest(attempt > 0);
+          /*
+           * 先看本地快照：市场/周期没变时不发读请求（页面自己 retry 补发的合成事件
+           * 走这条）。真正要写之前强制重读一次，别处的提交与本地的读失败都在这里
+           * 决定「不提交」还是「提示失败」。
+           */
+          const cached = await readLatest();
+          if (
+            sameInstrument(cached.document.instrument, instrument)
+            && cached.document.timeframe === timeframe
+          ) {
+            setMarketFailed(false);
+            props.onMarketPersisted?.(instrument, timeframe);
+            return;
+          }
+          const current = await readLatest(true);
           if (
             sameInstrument(current.document.instrument, instrument)
             && current.document.timeframe === timeframe
