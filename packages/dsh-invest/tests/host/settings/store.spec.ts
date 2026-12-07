@@ -6,7 +6,7 @@
  * @module tests/host/settings/store
  */
 
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -199,5 +199,40 @@ describe('全局 + 工作区拆分', () => {
     expect((await second.read()).general.compact).toBe(true);
     expect((await second.read()).proxy.url).toBe('http://127.0.0.1:8888');
     expect((await first.read()).proxy.url).toBe('http://127.0.0.1:7890');
+  });
+
+  it('全局文件与工作区文件是同一个文件时:一次写不会把连接冲成只剩 proxy', async () => {
+    const invest = join(root, '.dsh', 'invest');
+    await mkdir(invest, { recursive: true });
+    const file = join(invest, 'settings.json');
+    const globalStore = createSettingsStore({ file, projectWrite: globalOnly });
+    // 工作区根来自客户端头,可能是符号链接路径;判据必须落在真实文件上。
+    const alias = join(root, 'invest-alias');
+    await symlink(invest, alias);
+    const split = createSplitSettingsStore({
+      globalFile: file,
+      globalStore,
+      workspaceFile: join(alias, 'settings.json'),
+      warn: () => {},
+    });
+
+    await split.write({
+      proxy: { enabled: true, url: 'http://127.0.0.1:4780' },
+      exchanges: [{
+        id: 'binance-live-12345678',
+        exchangeId: 'binance',
+        mode: 'live',
+        label: 'Binance live',
+        accountIds: ['binance-live-12345678-spot'],
+        sourceIds: [],
+      }],
+    });
+
+    const raw = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    expect(raw['proxy']).toEqual({ enabled: true, url: 'http://127.0.0.1:4780' });
+    expect(Array.isArray(raw['exchanges'])).toBe(true);
+    expect((raw['exchanges'] as unknown[])).toHaveLength(1);
+    expect((await split.read()).exchanges).toHaveLength(1);
+    expect((await split.read()).proxy.url).toBe('http://127.0.0.1:4780');
   });
 });
