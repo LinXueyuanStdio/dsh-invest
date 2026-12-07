@@ -48,7 +48,7 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" }
 
 \`list_actions\` 会**自己把面板打开**：先展开右侧栏，再打开/切到目标 tab
 （\`strategy\` = 「投资策略」tab；不传 \`auto_open_path\` 就打开投资 tab），
-然后才返回 \`actions\` / \`client.paths\` / \`indicatorEngines\`。**每次开始新的交易任务都先调它**：
+然后才返回 \`groups\` / \`client.paths\` / \`indicatorEngines\`。**每次开始新的交易任务都先调它**：
 清单是运行期事实，用户可能刚装/禁了子插件。
 
 - 返回里**带 \`reminder\`** = 这一次没开成（页面还在加载、用户关了那一页、或部署里
@@ -59,9 +59,11 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" }
   必须在页面里渲染的动作需要一张画着本会话的页面，否则回 \`client-unavailable\`。
   **不要**因此停下、更不要说「这台机器不能交易」，也**不要**为了能调动作让用户切窗口。
 - 没有 \`reminder\` 就是开好了，不必再查 \`client.path\`。
-- 清单很长（上百条）。只想看某一组时给 \`"args": { "query": "detail" }\` 过滤，
-  匹配动作名与标题；参数 schema 就在清单里，**不要凭记忆猜参数**。
-- 清单被压缩时用 \`view_action\`（元操作）读单条完整定义与调用示例：
+- 裸调用只回**索引**：动作名按前缀分组，不带参数 schema。
+- 要看某一组时给 \`"args": { "query": "detail" }\`：query 是**不区分大小写的正则**，
+  匹配动作名与标题（中文标题也能搜，如 \`"下单|订单"\`），命中项才带完整参数 schema。
+  **不要凭记忆猜参数**。
+- 单条完整定义用 \`view_action\`（元操作）：
   \`{"name": "view_action", "args": { "name": "<动作名>" }}\`。
 
 ## 1. 摸清现状（一次读完；能读的别问，偏好留到下一步）
