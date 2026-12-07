@@ -124,6 +124,31 @@ function orderText(t: Translate, order: OrderView): string {
 }
 
 /**
+ * 一条已收口差异「怎么处理的」：处理人 + 裁决 + 策略。
+ *
+ * 自动采纳/忽略不占差异卡，这行是用户能看到的唯一结论；只写「处理人 policy」
+ * 等于什么都没说。策略 id 未知时退回 id 本身，与卡片字段一致。
+ */
+export function reconcileHandling(
+  t: Translate,
+  input: { readonly decision: string; readonly policyId: string; readonly by: string },
+): string {
+  const handler = HANDLER_KEY[input.by] === undefined ? input.by : t(HANDLER_KEY[input.by]!);
+  const decision = DECISION_KEY[input.decision] === undefined ? input.decision : t(DECISION_KEY[input.decision]!);
+  /* 旧日志只带 by、不带裁决：保留原样的「处理人 X」，不编造处理方式。 */
+  if (decision === '') return handler === '' ? '' : t('executor.chat.reconcile.resolvedBy', { by: handler });
+  const policy = POLICY_KEY[input.policyId] === undefined ? input.policyId : t(POLICY_KEY[input.policyId]!);
+  if (input.by === 'policy') {
+    return policy === ''
+      ? t('executor.chat.reconcile.handledByPolicyPlain', { decision })
+      : t('executor.chat.reconcile.handledByPolicy', { decision, policy });
+  }
+  if (input.by === 'human') return t('executor.chat.reconcile.handledByHuman', { decision });
+  if (input.by === 'agent') return t('executor.chat.reconcile.handledByAgent', { decision });
+  return t('executor.chat.reconcile.handled', { decision });
+}
+
+/**
  * 一张对账卡的完整可读事实。
  * @param t - 语言面。
  * @param view - 会话视图；本地挂单的标的/方向/数量要从订单账本里找。

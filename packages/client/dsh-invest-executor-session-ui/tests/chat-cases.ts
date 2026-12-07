@@ -326,7 +326,7 @@ export const CHAT_CASES: readonly ChatCase[] = [
       ],
       injects: [{ ...deliveredInject, source: { kind: 'reconcile', key: 'd-3' } }],
     }),
-    expectKind: 'approval', expectText: ['执行会话已启动', '待审批', '全部成交', 'Agent 处理中'],
+    expectKind: 'approval', expectText: ['执行会话已启动', '待审批', '全部成交', 'Agent 处理中', '已由策略采纳'],
   },
   {
     id: 'risk', label: '风控拒绝',
