@@ -12,7 +12,7 @@ test('journal reconnect', async ({ page, context }) => {
     { type: 'cycle/start', at: base + 1_000, data: { cycleId: 'cy_1', stimulus: { cause: 'schedule' } } },
     {
       type: 'action/call', at: base + 2_000,
-      data: { actionId: 'e2e-reconnect-act', name: 'order.place', actor: 'human', admission: 'next-step', args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.01', price: '100' } },
+      data: { actionId: 'e2e-reconnect-act', name: 'order.place', actor: 'human', admission: 'next-step', args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.01', price: '100' } },
     },
     { type: 'cycle/end', at: base + 3_000, data: { cycleId: 'cy_1', reason: 'completed' } },
   ]);

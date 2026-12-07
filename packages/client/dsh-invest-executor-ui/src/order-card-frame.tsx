@@ -1,4 +1,5 @@
 import { memo, type CSSProperties, type ReactElement } from 'react';
+import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
 import type { OrderCardUiProps } from './types.ts';
 import { ensureOrderCardStyles } from './order-card-frame-styles.ts';
 import { formatDateText } from './date-format.ts';
@@ -178,7 +179,7 @@ function compactCard(input: CompactCardInput): ReactElement {
     >
       <header className="dsh-invest-executor-order-head dsh-invest-executor-order-compact-head">
         <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
-        <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
+        <b className="dsh-invest-executor-order-ticker" title={instrumentTickerOf(order.instrument) ?? copy.fallback}>{instrumentTickerOf(order.instrument) ?? copy.fallback}</b>
         <span className="dsh-invest-executor-order-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
         {order.mode === 'live' || order.mode === 'testnet' ? <ModeTag order={order} copy={copy} /> : null}
         <SourceTag order={order} copy={copy} />
@@ -251,7 +252,7 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
     >
       <header className="dsh-invest-executor-order-head">
         <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
-        <b className="dsh-invest-executor-order-ticker" title={order.instrument ?? copy.fallback}>{order.instrument ?? copy.fallback}</b>
+        <b className="dsh-invest-executor-order-ticker" title={instrumentTickerOf(order.instrument) ?? copy.fallback}>{instrumentTickerOf(order.instrument) ?? copy.fallback}</b>
         <ModeTag order={order} copy={copy} />
         <span className="dsh-invest-executor-order-status" data-order-status={order.status} data-tone={toneOf(order.status)}>
           {copy.status[order.status] ?? order.status}
@@ -317,7 +318,7 @@ function sameOrder(left: OrderCardUiProps['order'], right: OrderCardUiProps['ord
     && left.price === right.price
     && left.filledQty === right.filledQty
     && left.venueOrderId === right.venueOrderId
-    && left.instrument === right.instrument
+    && sameInstrument(left.instrument, right.instrument)
     && left.side === right.side
     && left.orderType === right.orderType
     && left.reduceOnly === right.reduceOnly

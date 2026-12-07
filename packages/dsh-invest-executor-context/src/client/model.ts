@@ -78,7 +78,7 @@ export interface Composition {
 export interface PositionRow {
   readonly id: string;
   readonly accountId: string;
-  readonly instrument: string;
+  readonly instrument: import('dsh-invest-executor-api').InstrumentRef;
   readonly side: 'long' | 'short' | null;
   readonly qty: string;
   readonly avg: string;
@@ -284,7 +284,7 @@ export function positionRows(view: ExecutorSessionView, selected: readonly strin
         ?? (qty !== null && numberOf(position.mark) !== null ? Math.abs(qty * (numberOf(position.mark) as number)) : null)
         ?? (qty !== null && numberOf(position.avg) !== null ? Math.abs(qty * (numberOf(position.avg) as number)) : null);
       return {
-        id: `${position.accountId}:${position.instrument}`,
+        id: `${position.accountId}:${position.instrument.venue}:${position.instrument.market ?? ''}:${position.instrument.ticker}`,
         accountId: position.accountId,
         instrument: position.instrument,
         side,
@@ -294,7 +294,7 @@ export function positionRows(view: ExecutorSessionView, selected: readonly strin
         value,
       };
     })
-    .sort((one, other) => (other.value ?? 0) - (one.value ?? 0) || one.instrument.localeCompare(other.instrument));
+    .sort((one, other) => (other.value ?? 0) - (one.value ?? 0) || one.instrument.ticker.localeCompare(other.instrument.ticker));
 }
 
 function approvalRow(approval: ApprovalView): PendingApprovalRow {
@@ -312,7 +312,7 @@ function pendingOrderRow(order: OrderView): PendingOrderRow {
   return {
     clientOrderId: order.clientOrderId,
     accountId: order.accountId,
-    ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+    ...(order.instrument === undefined ? {} : { instrument: order.instrument.ticker }),
     ...(order.side === undefined ? {} : { side: order.side }),
     qty: order.qty,
     price: order.price,

@@ -31,7 +31,7 @@ it('uses the executor kind for the side badge and the account equity for the rat
     ...base,
     accounts: base.accounts.map((account) => account.accountId === 'a1' ? { ...account, equity: '10842.20' } : account),
     positions: [{
-      executorId: HM, accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const,
+      executorId: HM, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper' as const,
       qty: '0.05', avg: '68418', mark: '68420.5', unrealizedPnl: '0.13', notional: '3421.03',
     }],
   };
@@ -51,7 +51,7 @@ it('keeps missing position fields as em dashes instead of inventing numbers', ()
   const view = {
     ...sessionView(),
     positions: [{
-      executorId: HM, accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const,
+      executorId: HM, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper' as const,
       qty: '0.05', avg: '68418',
     }],
   };
@@ -67,7 +67,7 @@ it('turns a position action into a seeded order ticket', async () => {
     ...base,
     accounts: base.accounts.map((account) => account.accountId === 'a1' ? { ...account, equity: '10842.20' } : account),
     positions: [{
-      executorId: HM, accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const,
+      executorId: HM, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper' as const,
       qty: '0.05', avg: '68418', mark: '68420.5', unrealizedPnl: '0.13', notional: '3421.03',
     }],
   };
@@ -77,7 +77,7 @@ it('turns a position action into a seeded order ticket', async () => {
     view,
     ui,
     onSubmitTicket: () => {},
-    onPositionAction: (position, action) => actions.push(`${position.instrument}:${action}`),
+    onPositionAction: (position, action) => actions.push(`${position.instrument.ticker}:${action}`),
   });
   const shell = mount(<>{views.positions}</>);
   await flush(() => { (shell.query('[data-pos-action="close"]') as HTMLButtonElement).click(); });
@@ -103,7 +103,7 @@ it('盈亏方向挂在涨跌类上,为 0 或缺席时不上色', () => {
   const rowOf = (unrealizedPnl?: string) => ({
     ...base,
     positions: [{
-      executorId: HM, accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const,
+      executorId: HM, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper' as const,
       qty: '0.05', avg: '68418', mark: '68420.5', notional: '3421.03',
       ...(unrealizedPnl === undefined ? {} : { unrealizedPnl }),
     }],
@@ -125,7 +125,7 @@ it('does not divide an inverse position USD notional by BTC equity', () => {
     executors: base.executors.map((entry) => entry.executorId === HM ? { ...entry, marketType: 'inverse-btc' } : entry),
     accounts: base.accounts.map((entry) => entry.accountId === 'a1' ? { ...entry, currency: 'BTC', equity: '1.5' } : entry),
     positions: [{
-      executorId: HM, accountId: 'a1', instrument: 'BTCUSD_PERP', mode: 'paper' as const,
+      executorId: HM, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' }, mode: 'paper' as const,
       qty: '10', avg: '90000', mark: '95000', unrealizedPnl: '0.0005', notional: '1000',
       leverage: 20, liquidationPrice: '80000',
     }],

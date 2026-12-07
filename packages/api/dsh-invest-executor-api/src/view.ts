@@ -109,9 +109,8 @@ export interface OrderView {
   readonly price: string;
   readonly filledQty?: string;
   readonly venueOrderId?: string;
-  readonly instrument?: string;
-  /** 结构化标的；`instrument` 只是人读标签，组合与跳转以它为准。 */
-  readonly instrumentRef?: InstrumentRef;
+  /** 结构化标的；标识、组合与跳转都读它。 */
+  readonly instrument?: InstrumentRef;
   readonly side?: 'buy' | 'sell';
   readonly orderType?: string;
   readonly kind?: OrderKind;
@@ -130,9 +129,8 @@ export interface FillView {
   readonly qty: string;
   readonly price: string;
   readonly fee?: string;
-  readonly instrument?: string;
-  /** 结构化标的；`instrument` 只是人读标签。 */
-  readonly instrumentRef?: InstrumentRef;
+  /** 结构化标的；组合与跳转都读它。 */
+  readonly instrument?: InstrumentRef;
   readonly side?: 'buy' | 'sell';
   readonly source: 'session' | 'external' | 'reconciled';
   readonly time?: number;
@@ -142,9 +140,7 @@ export interface FillView {
 export interface PositionView {
   readonly executorId: string;
   readonly accountId: string;
-  readonly instrument: string;
-  /** 结构化标的；`instrument` 只是人读标签。 */
-  readonly instrumentRef?: InstrumentRef;
+  readonly instrument: InstrumentRef;
   readonly mode: ExecutorMode;
   readonly qty: string;
   readonly avg: string;
@@ -221,9 +217,7 @@ export interface ReconcileView {
    */
   readonly driftClass?: string;
   /** 持仓差异的标的；挂单差异由消费方拿本地单号去订单里找。 */
-  readonly instrument?: string;
-  /** 结构化标的；`instrument` 只是人读标签。 */
-  readonly instrumentRef?: InstrumentRef;
+  readonly instrument?: InstrumentRef;
   /** 差异第一次被发现的时刻；卡片正文的时间是最近一次事件，不是它。 */
   readonly detectedAt?: number;
   readonly outstanding?: boolean;
@@ -511,7 +505,7 @@ function textOf(value: unknown): string | undefined {
 }
 
 /** 线上/日志里的结构字段；缺 venue 或 ticker 时当作没有。 */
-function instrumentRefOf(value: unknown): InstrumentRef | undefined {
+function instrumentOf(value: unknown): InstrumentRef | undefined {
   const row = plain(value);
   if (row === undefined) return undefined;
   const venue = textOf(row['venue']);
@@ -631,9 +625,8 @@ function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: st
     for (const row of Array.isArray(book.positions) ? book.positions : []) {
       const position = plain(row);
       if (position === undefined) continue;
-      const instrument = textOf(position['instrument']);
+      const instrument = instrumentOf(position['instrument']);
       if (instrument === undefined) continue;
-      const instrumentRef = instrumentRefOf(position['instrumentRef']);
       const qty = numberField(position['qty']);
       const avg = numberField(position['avg']);
       const mark = numberField(position['mark']) ?? numberField(position['markPrice']);
@@ -651,7 +644,6 @@ function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: st
         executorId: book.executorId,
         accountId: book.accountId,
         instrument,
-        ...(instrumentRef === undefined ? {} : { instrumentRef }),
         // 仓位模式来自账户的出生事实，不是 book 自己：live 的仓位也曾被写成 paper。
         mode: modeOfAccount(book.accountId) ?? 'paper',
         qty: decimalOf(position['qty']),
@@ -688,7 +680,7 @@ function approvalOrderView(
 ): OrderView | undefined {
   if (action.target.kind !== 'executor') return undefined;
   const args = plain(action.args);
-  const instrument = textOf(args?.['instrument']);
+  const instrument = instrumentOf(args?.['instrument']);
   const side = args?.['side'];
   if (instrument === undefined || (side !== 'buy' && side !== 'sell')) return undefined;
   const type = args?.['type'] ?? args?.['orderType'];
@@ -849,7 +841,6 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
         ? {}
         : { venueOrderId: order.venueOrderId ?? order.orderId }),
       ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
-      ...(order.instrumentRef === undefined ? {} : { instrumentRef: order.instrumentRef }),
       ...(order.side === undefined ? {} : { side: order.side }),
       ...(order.orderType === undefined ? {} : { orderType: order.orderType }),
       ...(order.kind === undefined ? {} : { kind: order.kind }),
@@ -880,7 +871,6 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       price: decimalOf(fill.price),
       ...(fill.fee === undefined ? {} : { fee: decimalOf(fill.fee) }),
       ...(instrument === undefined ? {} : { instrument }),
-      ...((fill.instrumentRef ?? order?.instrumentRef) === undefined ? {} : { instrumentRef: fill.instrumentRef ?? order?.instrumentRef }),
       ...((fill.side ?? order?.side) === undefined ? {} : { side: fill.side ?? order?.side }),
       source: fill.source,
       seq: fill.asOfSeq,
@@ -925,7 +915,6 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       diff: field === '' && local === '' && external === '' ? [] : [{ field, local, external }],
       ...(row.class === undefined ? {} : { driftClass: row.class }),
       ...(row.instrument === undefined ? {} : { instrument: row.instrument }),
-      ...(row.instrumentRef === undefined ? {} : { instrumentRef: row.instrumentRef }),
       ...(row.at === undefined ? {} : { detectedAt: row.at }),
       ...(row.outstanding === undefined ? {} : { outstanding: row.outstanding }),
       ...(row.resolvedBy === undefined ? {} : { resolvedBy: row.resolvedBy }),

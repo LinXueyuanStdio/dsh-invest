@@ -175,8 +175,7 @@ export interface ExecutorProjection {
   }[];
   readonly positions: readonly {
     readonly accountId: string;
-    readonly instrument: string;
-    readonly instrumentRef?: OrderInstrumentRef;
+    readonly instrument: OrderInstrumentRef;
     readonly qty: string;
     readonly avg: string;
     readonly mark?: string;
@@ -187,8 +186,7 @@ export interface ExecutorProjection {
   }[];
   readonly fills: readonly {
     readonly accountId: string;
-    readonly instrument?: string;
-    readonly instrumentRef?: OrderInstrumentRef;
+    readonly instrument?: OrderInstrumentRef;
     readonly side?: 'buy' | 'sell';
     readonly qty: string;
     readonly price: string;
@@ -289,13 +287,13 @@ function checkpointOf(executorSession: ExecutorSession, lastSeq: Record<string, 
 function projectionFillOf(
   fill: ExecutorProjection['fills'][number],
 ): PortfolioFill | undefined {
-  if (fill.instrumentRef === undefined || fill.side === undefined) return undefined;
+  if (fill.instrument === undefined || fill.side === undefined) return undefined;
   const qty = Number(fill.qty);
   const price = Number(fill.price);
   if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return undefined;
   const fee = fill.fee === undefined ? 0 : Number(fill.fee);
   return {
-    instrument: fill.instrumentRef,
+    instrument: fill.instrument,
     side: fill.side,
     qty,
     price,
@@ -1282,8 +1280,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               qty,
               price,
               filledQty: qty,
-              instrument: instrumentLabelOf(intent.instrument),
-              instrumentRef: intent.instrument,
+              instrument: intent.instrument,
               side: intent.side,
               orderType: orderEntryTypeOf(intent),
             },
@@ -1660,8 +1657,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const qty = Number(raw.qty);
           if (!Number.isFinite(qty) || qty === 0) continue;
           const avg = Number(raw.avg);
-          if (raw.instrumentRef === undefined) continue;
-          const instrument = withVenue(raw.instrumentRef, venueByAccount.get(raw.accountId));
+          const instrument = withVenue(raw.instrument, venueByAccount.get(raw.accountId));
           const book = sessionBooks.get(raw.accountId) ?? new Map<string, BookPosition>();
           book.set(instrumentKeyOf(instrument), { qty, avgPrice: Number.isFinite(avg) ? avg : 0, instrument });
           sessionBooks.set(raw.accountId, book);
@@ -1888,7 +1884,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         .sort((left, right) => right.createdAt - left.createdAt)[0];
       if (latest !== undefined) {
         return latest.positions
-          .filter((position) => position.accountId === accountId && position.instrumentRef !== undefined)
+          .filter((position) => position.accountId === accountId)
           .map((position) => {
             const qty = Number(position.qty);
             const avgPrice = Number(position.avg);
@@ -1896,7 +1892,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             const notional = position.notional === undefined ? qty * markPrice : Number(position.notional);
             const liquidationPrice = position.liquidationPrice === undefined ? undefined : Number(position.liquidationPrice);
             return {
-              instrument: position.instrumentRef as OrderInstrumentRef,
+              instrument: position.instrument,
               qty,
               avgPrice,
               markPrice: Number.isFinite(markPrice) ? markPrice : avgPrice,

@@ -53,7 +53,7 @@ const approvalOf = (overrides: Partial<ApprovalView>): ApprovalView => ({
   order: 'BUY 100 0700.HK · limit 380.20',
   orderView: {
     clientOrderId: 'c-approval', executorId: HK, accountId: 'a3', mode: 'live', status: 'intent',
-    qty: '100', price: '380.20', instrument: '0700.HK', side: 'buy', orderType: 'limit',
+    qty: '100', price: '380.20', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', orderType: 'limit',
   },
   notional: 'HK$38,020',
   reason: '超过本会话单笔上限 HK$30,000',
@@ -71,7 +71,7 @@ const driftOf = (overrides: Partial<ExecutorSessionView['reconcile'][number]>): 
   executorId: HK,
   accountId: 'a3',
   driftClass: 'external-position',
-  instrument: 'ETHUSDT',
+  instrument: { venue: 'binance', ticker: 'ETHUSDT' },
   diff: [{ field: 'qty', local: '1.20', external: '0.80' }],
   outstanding: true,
   detectedAt: at(25),
@@ -98,22 +98,22 @@ const mainActivity = [
   event(3, 8, 'action/call', {
     actionId: 'a-1', name: 'order.place', actor: 'loop', admission: 'next-step', turn: 1,
     target: { kind: 'executor', executorId: HM, accountId: 'a1' },
-    args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68,420.0' },
+    args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68,420.0' },
     rationale: '价格回到 68,420，按策略补回 0.05 BTC。',
   }),
   event(4, 9, 'risk/assess', { verdict: 'allow', scope: 'order', policyVersion: 1, actionId: 'a-1', turn: 1 }),
   event(5, 10, 'action/result', { actionId: 'a-1', status: 'accepted', turn: 1 }),
   event(6, 11, 'order/ack', {
-    clientOrderId: '842-7f3a', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT',
+    clientOrderId: '842-7f3a', executorId: HM, accountId: 'a1', mode: 'paper', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     side: 'buy', orderType: 'limit', qty: '0.05', price: '68,420.0', status: 'ack', turn: 1,
   }),
   event(7, 12, 'order/filled', {
-    clientOrderId: '842-7f3a', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT',
+    clientOrderId: '842-7f3a', executorId: HM, accountId: 'a1', mode: 'paper', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     side: 'buy', qty: '0.05', filledQty: '0.05', price: '68,418.0', status: 'filled', turn: 1,
   }),
   event(8, 12, 'fill/fill', {
     fillId: 'f-1', orderId: '842-7f3a', executorId: HM, accountId: 'a1', mode: 'paper',
-    instrument: 'BTCUSDT', side: 'buy', qty: '0.05', price: '68,418.0', fee: '1.71', source: 'session', turn: 1,
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: '0.05', price: '68,418.0', fee: '1.71', source: 'session', turn: 1,
   }),
   event(9, 13, 'reconcile/started', { executorId: HM, accountId: 'a1', turn: 1 }),
   event(10, 14, 'reconcile/finished', { driftCount: 0, unresolvedCount: 0, turn: 1 }),
@@ -122,13 +122,13 @@ const mainActivity = [
   event(13, 63, 'action/call', {
     actionId: 'a-2', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', turn: 2,
     target: { kind: 'executor', executorId: HK, accountId: 'a3' },
-    args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' },
+    args: { instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', type: 'limit', qty: '100', price: '380.20' },
     rationale: '价格回到 380 附近，买入一手。',
   }),
   event(14, 64, 'approval/request', { approvalId: 'ap-2', actionId: 'a-2', policyId: 'human-approval', dueAt: Date.now() + 200_000, turn: 2 }),
   event(15, 66, 'approval/decided', { approvalId: 'ap-2', outcome: 'approved', by: 'human', policyVersion: 1, turn: 2 }),
   event(16, 67, 'order/ack', {
-    clientOrderId: '842-lb-07', executorId: HK, accountId: 'a3', mode: 'live', instrument: '0700.HK',
+    clientOrderId: '842-lb-07', executorId: HK, accountId: 'a3', mode: 'live', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' },
     side: 'buy', orderType: 'limit', qty: '100', price: '380.20', status: 'ack', turn: 2,
   }),
   event(17, 68, 'reconcile/drift', {
@@ -137,23 +137,23 @@ const mainActivity = [
   }),
   event(18, 69, 'reconcile/resolved', { driftId: 'd-main', decision: 'adopt', policyId: 'reconcile-adopt', by: 'policy', outstanding: false, turn: 2 }),
   event(19, 70, 'order/filled', {
-    clientOrderId: '842-lb-07', executorId: HK, accountId: 'a3', mode: 'live', instrument: '0700.HK',
+    clientOrderId: '842-lb-07', executorId: HK, accountId: 'a3', mode: 'live', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' },
     side: 'buy', qty: '100', filledQty: '100', price: '380.20', status: 'filled', turn: 2,
   }),
   event(20, 70, 'fill/fill', {
     fillId: 'f-2', orderId: '842-lb-07', executorId: HK, accountId: 'a3', mode: 'live',
-    instrument: '0700.HK', side: 'buy', qty: '100', price: '380.20', fee: '5.09', source: 'reconciled', turn: 2,
+    instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', qty: '100', price: '380.20', fee: '5.09', source: 'reconciled', turn: 2,
   }),
   event(21, 71, 'cycle/end', { cycleId: 'cy2', turn: 2, reason: 'completed' }),
   event(22, 240, 'cycle/start', { cycleId: 'cy3', turn: 3, stimulus: { cause: 'manual' } }),
   event(23, 241, 'action/call', {
     actionId: 'a-3', name: 'order.cancel', actor: 'human', admission: 'immediate', turn: 3,
     target: { kind: 'executor', executorId: HM, accountId: 'a1' },
-    args: { instrument: 'BTCUSDT', qty: '0.02' },
+    args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: '0.02' },
     rationale: '把剩余 0.02 的挂单撤掉。',
   }),
   event(24, 242, 'order/canceled', {
-    clientOrderId: '842-7f3b', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT',
+    clientOrderId: '842-7f3b', executorId: HM, accountId: 'a1', mode: 'paper', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     side: 'buy', qty: '0.05', price: '68,420.0', status: 'canceled', turn: 3,
   }),
   event(25, 243, 'reconcile/started', { executorId: HK, accountId: 'a3', turn: 3 }),
@@ -172,7 +172,7 @@ const riskActivity = [
   event(3, 52, 'action/call', {
     actionId: 'a-risk', name: 'order.place', actor: 'loop', admission: 'next-step', turn: 1,
     target: { kind: 'executor', executorId: HM, accountId: 'a1' },
-    args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.03', price: '68,500.0' },
+    args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.03', price: '68,500.0' },
     rationale: '这笔会把单笔名义推到 $7,120，超过 $5,000 上限。',
   }),
   event(4, 52, 'risk/assess', { verdict: 'deny', scope: 'order', policyVersion: 1, actionId: 'a-risk', reason: '单笔名义上限 $5,000；本笔 $7,120', turn: 1 }),
@@ -189,10 +189,10 @@ const rejectedActivity = [
   event(3, 91, 'action/call', {
     actionId: 'a-sell', name: 'order.place', actor: 'human', admission: 'immediate', turn: 1,
     target: { kind: 'executor', executorId: HM, accountId: 'a1' },
-    args: { instrument: 'BTCUSDT', side: 'sell', type: 'limit', qty: '0.05', price: '68,430.0' },
+    args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'sell', type: 'limit', qty: '0.05', price: '68,430.0' },
   }),
   event(4, 92, 'order/rejected', {
-    clientOrderId: 'co-9c21', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT',
+    clientOrderId: 'co-9c21', executorId: HM, accountId: 'a1', mode: 'paper', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     side: 'sell', qty: '0.05', price: '68,430.0', status: 'rejected', reason: 'POST_ONLY_WOULD_TAKE', turn: 1,
   }),
   event(5, 93, 'action/result', { actionId: 'a-sell', status: 'rejected', turn: 1 }),
@@ -206,7 +206,7 @@ const approvalActivity = [
   event(3, 122, 'action/call', {
     actionId: 'a-lb', name: 'order.place', actor: 'loop', admission: 'next-step', turn: 1,
     target: { kind: 'executor', executorId: HK, accountId: 'a3' },
-    args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' },
+    args: { instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', type: 'limit', qty: '100', price: '380.20' },
     rationale: '限价 380.20；名义 HK$38,020，触达单笔上限后转人工审批。',
   }),
   event(4, 123, 'risk/assess', { verdict: 'warn', scope: 'order', policyVersion: 1, actionId: 'a-lb', reason: '触达单笔名义上限，转人工审批', turn: 1 }),
@@ -234,13 +234,13 @@ const stopActivity = [
   event(2, 420, 'cycle/start', { cycleId: 'cy1', turn: 1, stimulus: { cause: 'manual' } }),
   event(3, 421, 'session/stopped', { reason: 'user' }),
   event(4, 422, 'order/canceled', {
-    clientOrderId: 'co-8a11', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT',
+    clientOrderId: 'co-8a11', executorId: HM, accountId: 'a1', mode: 'paper', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     side: 'buy', qty: '0.02', price: '68,420.0', status: 'canceled', turn: 1,
   }),
   event(5, 423, 'reconcile/finished', { driftCount: 0, unresolvedCount: 0, turn: 1 }),
   event(6, 424, 'fill/fill', {
     fillId: 'f-late', orderId: 'co-8a11', executorId: HM, accountId: 'a1', mode: 'paper',
-    instrument: 'BTCUSDT', side: 'buy', qty: '0.01', price: '68,420.0', fee: '0.34', source: 'external', turn: 1,
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: '0.01', price: '68,420.0', fee: '0.34', source: 'external', turn: 1,
   }),
 ];
 
@@ -255,7 +255,7 @@ const externalActivity = [
   event(4, 602, 'reconcile/resolved', { driftId: 'ext-1', decision: 'adopt', policyId: 'reconcile-adopt', by: 'policy', outstanding: false, turn: 1 }),
   event(5, 603, 'fill/fill', {
     fillId: 'f-ext', orderId: '842-ext-3', executorId: HK, accountId: 'a3', mode: 'live',
-    instrument: 'ETHUSDT', side: 'sell', qty: '0.4', price: '3180.0', fee: '0', source: 'external', turn: 1,
+    instrument: { venue: 'binance', ticker: 'ETHUSDT' }, side: 'sell', qty: '0.4', price: '3180.0', fee: '0', source: 'external', turn: 1,
   }),
   event(6, 610, 'cycle/end', { cycleId: 'cy1', turn: 1, reason: 'completed' }),
 ];
@@ -371,7 +371,7 @@ export const CHAT_CASES: readonly ChatCase[] = [
       ],
       reconcile: [driftOf({
         driftId: 'drift-miss', status: 'resolved', decision: 'escalate', policyId: 'record',
-        driftClass: 'missing-order', instrument: 'BTCUSDT',
+        driftClass: 'missing-order', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
         diff: [{ field: 'open-order', local: 'aos_XuXQzyETz2KJQYtBjspT', external: 'missing' }],
         outstanding: true, resolvedBy: 'policy', detectedAt: at(335), seq: at(336),
       })],

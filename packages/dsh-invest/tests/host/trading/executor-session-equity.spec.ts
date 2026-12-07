@@ -14,7 +14,7 @@ function instrumentOf(label: string) {
 }
 
 function positionOf(label: string, qty: number, avg: number, mark?: number) {
-  return { instrument: label, instrumentRef: instrumentOf(label), qty, avg, ...(mark === undefined ? {} : { mark }) };
+  return { instrument: instrumentOf(label), qty, avg, ...(mark === undefined ? {} : { mark }) };
 }
 
 function snapshot(seq: number, at: number, accountId: string, cash: number, equity: number, positions: readonly unknown[]): ExecutorEvent {
@@ -28,7 +28,7 @@ function fill(seq: number, at: number, accountId: string, instrument: string, si
   return ev(seq, at, 'fill/fill', {
     fillId: `f${seq}`, orderId: `o${seq}`, clientOrderId: `o${seq}`,
     executorId: 'e1', accountId, mode: 'paper',
-    instrument, instrumentRef: instrumentOf(instrument), side, qty, price, fee, source: 'session',
+    instrument: instrumentOf(instrument), side, qty, price, fee, source: 'session',
   });
 }
 

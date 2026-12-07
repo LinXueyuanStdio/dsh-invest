@@ -7,7 +7,7 @@
  * @module dsh-invest/client/session-exports
  */
 
-import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ExecutorSessionView, InstrumentRef } from 'dsh-invest-executor-api';
 
 const TRANSACTION_HEADERS = [
   '日期', '委托时间', '品种', '标的', '交易类型', '下单类型', '成交数量', '成交价', '成交额',
@@ -20,6 +20,13 @@ const POSITION_HEADERS = [
   '盈亏/逐笔浮盈', '开仓均价', '持仓均价（期货）', '保证金', '当日盈亏', '今手数',
   '盈亏占比', '总资产', '仓位占比', '现金口径',
 ] as const;
+
+function instrumentTextOf(instrument: InstrumentRef | undefined): string {
+  if (instrument === undefined) return '';
+  return instrument.market === undefined
+    ? `${instrument.venue}:${instrument.ticker}`
+    : `${instrument.venue}:${instrument.market}:${instrument.ticker}`;
+}
 
 function cell(value: string | number | undefined | null): string {
   if (value === undefined || value === null) return '';
@@ -70,7 +77,7 @@ export function transactionCsv(view: ExecutorSessionView): string {
       dayOf(order.time),
       dateOf(order.time),
       kindOf(view, order.executorId),
-      order.instrument ?? fill?.instrument,
+      instrumentTextOf(order.instrument ?? fill?.instrument),
       order.side === 'buy' ? '买入' : order.side === 'sell' ? '卖出' : '',
       order.orderType === 'market' ? '市价' : order.orderType === 'limit' ? '限价' : '',
       filledQty,
@@ -94,7 +101,7 @@ export function transactionCsv(view: ExecutorSessionView): string {
   for (const fill of view.fills) {
     if (usedFills.has(fill.fillId)) continue;
     lines.push(row([
-      dayOf(fill.time), dateOf(fill.time), kindOf(view, fill.executorId), fill.instrument,
+      dayOf(fill.time), dateOf(fill.time), kindOf(view, fill.executorId), instrumentTextOf(fill.instrument),
       fill.side === 'buy' ? '买入' : fill.side === 'sell' ? '卖出' : '',
       '', fill.qty, fill.price,
       numberText(fill.qty) !== undefined && numberText(fill.price) !== undefined ? (numberText(fill.qty) as number) * (numberText(fill.price) as number) : '',
@@ -115,7 +122,7 @@ export function positionCsv(view: ExecutorSessionView): string {
     const slice = view.portfolio.byAccount.find((entry) => entry.accountId === position.accountId);
     const equity = numberText(slice?.equity ?? undefined);
     lines.push(row([
-      dayOf(at), kindOf(view, position.executorId), position.instrument,
+      dayOf(at), kindOf(view, position.executorId), instrumentTextOf(position.instrument),
       qty < 0 ? '空' : qty > 0 ? '多' : '平', position.qty, position.qty,
       position.mark, notional, pnl, position.avg, position.avg, '', '', '',
       pnl !== undefined && notional !== undefined && notional !== 0 ? `${((pnl / Math.abs(notional)) * 100).toFixed(2)}%` : '',

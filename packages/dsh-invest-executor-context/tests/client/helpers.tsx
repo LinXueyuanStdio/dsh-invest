@@ -76,17 +76,17 @@ export function sessionView(): ExecutorSessionView {
       },
     ],
     orders: [
-      { clientOrderId: 'c1', executorId: HM, accountId: 'a1', mode: 'paper', status: 'filled', qty: '0.05', price: '68000', filledQty: '0.05', instrument: 'BTCUSDT', side: 'buy', orderType: 'limit', time: T0 + 3_000 },
-      { clientOrderId: 'c2', executorId: HK, accountId: 'a2', mode: 'live', status: 'ack', qty: '100', price: '380.20', instrument: '0700.HK', side: 'sell', orderType: 'limit', time: T0 + 6_500 },
-      { clientOrderId: 'c3', executorId: HM, accountId: 'a1', mode: 'paper', status: 'canceled', qty: '0.02', price: '69000', instrument: 'BTCUSDT', side: 'sell', time: T0 + 5_000 },
+      { clientOrderId: 'c1', executorId: HM, accountId: 'a1', mode: 'paper', status: 'filled', qty: '0.05', price: '68000', filledQty: '0.05', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', orderType: 'limit', time: T0 + 3_000 },
+      { clientOrderId: 'c2', executorId: HK, accountId: 'a2', mode: 'live', status: 'ack', qty: '100', price: '380.20', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'sell', orderType: 'limit', time: T0 + 6_500 },
+      { clientOrderId: 'c3', executorId: HM, accountId: 'a1', mode: 'paper', status: 'canceled', qty: '0.02', price: '69000', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'sell', time: T0 + 5_000 },
     ],
     fills: [
-      { fillId: 'f1', orderId: 'c1', executorId: HM, accountId: 'a1', mode: 'paper', qty: '0.05', price: '68000', fee: '1.2', instrument: 'BTCUSDT', side: 'buy', source: 'session', seq: 5, time: T0 + 4_000 },
-      { fillId: 'f2', orderId: 'c2', executorId: HK, accountId: 'a2', mode: 'live', qty: '100', price: '380.20', fee: '5', instrument: '0700.HK', side: 'sell', source: 'external', seq: 9, time: T0 + 8_000 },
+      { fillId: 'f1', orderId: 'c1', executorId: HM, accountId: 'a1', mode: 'paper', qty: '0.05', price: '68000', fee: '1.2', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', source: 'session', seq: 5, time: T0 + 4_000 },
+      { fillId: 'f2', orderId: 'c2', executorId: HK, accountId: 'a2', mode: 'live', qty: '100', price: '380.20', fee: '5', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'sell', source: 'external', seq: 9, time: T0 + 8_000 },
     ],
     positions: [
-      { executorId: HM, accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper', qty: '0.1', avg: '68000', mark: '68400', unrealizedPnl: '40', notional: '6840' },
-      { executorId: HK, accountId: 'a2', instrument: '0700.HK', mode: 'live', qty: '-100', avg: '380', mark: '379', unrealizedPnl: '100', notional: '37900' },
+      { executorId: HM, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper', qty: '0.1', avg: '68000', mark: '68400', unrealizedPnl: '40', notional: '6840' },
+      { executorId: HK, accountId: 'a2', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, mode: 'live', qty: '-100', avg: '380', mark: '379', unrealizedPnl: '100', notional: '37900' },
     ],
     portfolio: {
       asOfSeq: 10,
@@ -123,15 +123,15 @@ export function sessionView(): ExecutorSessionView {
     connectivity: { scheduler: 'running', venue: 'ok', watch: 'open' },
     activity: [
       event(1, 0, 'session/created', {}),
-      event(2, 1_000, 'action/call', { actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step', instrument: 'BTCUSDT', qty: '0.05', price: '68000', executorId: HM, accountId: 'a1', mode: 'paper', target: { kind: 'executor', executorId: HM, accountId: 'a1' } }),
+      event(2, 1_000, 'action/call', { actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: '0.05', price: '68000', executorId: HM, accountId: 'a1', mode: 'paper', target: { kind: 'executor', executorId: HM, accountId: 'a1' } }),
       event(3, 2_000, 'action/result', { actionId: 'act-1', name: 'order.place', actor: 'agent', status: 'accepted', latencyMs: 42, accountId: 'a1' }),
-      event(4, 3_000, 'order/ack', { clientOrderId: 'c1', instrument: 'BTCUSDT', qty: '0.05', price: '68000', accountId: 'a1', mode: 'paper', status: 'ack' }),
-      event(5, 4_000, 'fill/fill', { fillId: 'f1', clientOrderId: 'c1', instrument: 'BTCUSDT', qty: '0.05', price: '68000', fee: '1.2', accountId: 'a1', mode: 'paper', source: 'session' }),
-      event(6, 5_000, 'order/filled', { clientOrderId: 'c1', instrument: 'BTCUSDT', accountId: 'a1', status: 'filled' }),
+      event(4, 3_000, 'order/ack', { clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: '0.05', price: '68000', accountId: 'a1', mode: 'paper', status: 'ack' }),
+      event(5, 4_000, 'fill/fill', { fillId: 'f1', clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: '0.05', price: '68000', fee: '1.2', accountId: 'a1', mode: 'paper', source: 'session' }),
+      event(6, 5_000, 'order/filled', { clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, accountId: 'a1', status: 'filled' }),
       event(7, 6_000, 'risk/assess', { verdict: 'allow', reason: 'within limits', accountId: 'a1' }),
       event(8, 7_000, 'error/raised', { code: 'E_TIMEOUT', text: 'venue timeout', accountId: 'a2' }),
       event(9, 8_000, 'reconcile/drift', { accountId: 'a2', status: 'drift' }),
-      event(10, 9_000, 'market/bar', { instrument: 'BTCUSDT' }),
+      event(10, 9_000, 'market/bar', { instrument: { venue: 'binance', ticker: 'BTCUSDT' } }),
     ],
   };
 }

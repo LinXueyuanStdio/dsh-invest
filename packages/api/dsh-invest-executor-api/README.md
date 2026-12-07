@@ -139,7 +139,7 @@ const submitted = await routes({
   body: {
     name: 'order.place',
     target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a-perp' },
-    args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+    args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
     rationale: '手动补仓',
   },
 });
@@ -200,7 +200,7 @@ POST 的 body 契约：`target` 必填（缺键或 body 不是对象 → `missin
 
 ## 已知限制与后续
 
-- **订单/成交的 `instrument` / `side` 来自投影的 intent。** 权威 `order/*` / `fill/fill` 事件本身不带这两个字段；没有对应 intent 的旧日志在记录页只会少两个过滤选项，不会编造方向或标的。记录页的时间由 `toProjectedSession` 的 `eventTimes` 从事件日志补，缺席时 `time` 保持未定义。
+- **订单/成交的 `instrument` 是结构化字段；`side` 来自投影的 intent。** `order/*` 事件自己带结构化标的，`fill/fill` 没写时按订单补；没有对应 intent 的旧日志在记录页只会少一个方向过滤选项，不会编造方向。记录页的时间由 `toProjectedSession` 的 `eventTimes` 从事件日志补，缺席时 `time` 保持未定义。
 - **`eventStream` 先发尾页 baseline，再跟随。** 首帧不按 `fromSeq` 回放历史（客户端永远拿到尾页窗口）；
   `live` 打开时按 `pollMs` 轮询日志尾部并只发新事件的 patch，客户端断开时生成器被取消。
   `fromSeq` 现在只做输入校验，不再决定首帧内容。

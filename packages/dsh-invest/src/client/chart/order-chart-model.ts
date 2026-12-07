@@ -180,8 +180,15 @@ function byTimeDesc(left: { time?: number }, right: { time?: number }): number {
  */
 export function orderChartAnnotations(view: ExecutorSessionView, subject: OrderChartSubject): OrderChartAnnotations {
   if (subject.instrument === '') return emptyOrderChartAnnotations();
-  const matches = (entry: { readonly executorId: string; readonly instrument?: string }): boolean =>
-    entry.executorId === subject.executorId && entry.instrument === subject.instrument;
+  const subjectRef = subject.instrumentRef;
+  const matches = (entry: { readonly executorId: string; readonly instrument?: { readonly venue: string; readonly market?: string; readonly ticker: string } }): boolean => {
+    if (entry.executorId !== subject.executorId || entry.instrument === undefined) return false;
+    return subjectRef === undefined
+      ? entry.instrument.ticker === subject.instrument
+      : entry.instrument.venue === subjectRef.venue
+        && entry.instrument.market === subjectRef.market
+        && entry.instrument.ticker === subjectRef.ticker;
+  };
 
   const orders = view.orders
     .filter((order) => matches(order) && isOpenOrderStatus(order.status))
@@ -214,7 +221,7 @@ export function orderChartAnnotations(view: ExecutorSessionView, subject: OrderC
   const qty = position === undefined ? undefined : finite(position.qty);
   if (position !== undefined && avg !== undefined && qty !== undefined && qty !== 0) {
     const side: 'buy' | 'sell' = qty > 0 ? 'buy' : 'sell';
-    lines.push({ id: `entry:${position.executorId}:${position.instrument}`, kind: 'entry', price: avg, side });
+    lines.push({ id: `entry:${position.executorId}:${position.instrument.venue}:${position.instrument.market ?? ''}:${position.instrument.ticker}`, kind: 'entry', price: avg, side });
     const feeTotal = view.fills
       .filter((fill) => matches(fill))
       .reduce((sum, fill) => sum + (finite(fill.fee) ?? 0), 0);
@@ -222,7 +229,7 @@ export function orderChartAnnotations(view: ExecutorSessionView, subject: OrderC
       const perUnit = feeTotal / Math.abs(qty);
       const breakeven = qty > 0 ? avg + perUnit : avg - perUnit;
       if (Number.isFinite(breakeven) && Math.abs(breakeven - avg) > 1e-9) {
-        lines.push({ id: `breakeven:${position.executorId}:${position.instrument}`, kind: 'breakeven', price: breakeven, side });
+        lines.push({ id: `breakeven:${position.executorId}:${position.instrument.venue}:${position.instrument.market ?? ''}:${position.instrument.ticker}`, kind: 'breakeven', price: breakeven, side });
       }
     }
   }

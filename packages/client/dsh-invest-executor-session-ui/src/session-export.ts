@@ -8,6 +8,7 @@
  */
 
 import type { ExecutorSessionView, FillView, OrderView, PositionView } from 'dsh-invest-executor-api';
+import { instrumentTextOf } from './instrument-text.ts';
 
 const TRANSACTION_HEADERS = [
   '日期', '委托时间', '品种', '标的', '交易类型', '下单类型', '成交数量', '成交价', '成交额',
@@ -66,7 +67,7 @@ function clockOf(at: number): string {
 }
 
 function instrumentOf(order: OrderView | FillView | PositionView): string {
-  return order.instrument ?? '';
+  return instrumentTextOf(order.instrument);
 }
 
 function fillsOfOrder(view: ExecutorSessionView, order: OrderView): readonly FillView[] {
@@ -133,7 +134,7 @@ export function sessionPositionsCsv(view: ExecutorSessionView): string {
     const qty = number(position.qty);
     const notional = number(position.notional ?? (number(position.mark) * qty));
     rows.push([
-      date, '执行会话', position.instrument, qty < 0 ? '空' : '多', String(Math.abs(qty)), String(Math.abs(qty)),
+      date, '执行会话', instrumentOf(position), qty < 0 ? '空' : '多', String(Math.abs(qty)), String(Math.abs(qty)),
       position.mark ?? position.avg, String(Math.abs(notional)), position.unrealizedPnl ?? '', position.avg,
       position.avg, '', '', '', totalEquity === 0 ? '' : String((notional / totalEquity) * 100),
       String(totalEquity), totalEquity === 0 ? '' : String((Math.abs(notional) / totalEquity) * 100), '',

@@ -71,13 +71,13 @@ function trajectoryActivity(executorId: string, accountId: string) {
       data: {
         actionId: 'e2e-traj-act', name: 'order.place', actor: 'agent', agentSessionId: 'agent-e2e', admission: 'next-step',
         target: { kind: 'executor', executorId, accountId },
-        args: { instrument: 'BTC/USDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+        args: { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
         rationale: '突破后补仓',
       },
     },
     { seq: 8, time: at(480), type: 'risk/assess', data: { actionId: 'e2e-traj-act', verdict: 'ask', scope: 'single-order', policyVersion: 1, reason: '超过单笔上限' } },
-    { seq: 9, time: at(540), type: 'order/ack', data: { executorId, accountId, mode: 'paper', clientOrderId: 'e2e-traj-c1', status: 'ack', instrument: 'BTC/USDT', qty: 0.05, price: 68420 } },
-    { seq: 10, time: at(600), type: 'fill/fill', data: { fillId: 'e2e-traj-f1', orderId: 'e2e-traj-c1', executorId, accountId, mode: 'paper', instrument: 'BTC/USDT', qty: 0.05, price: 68420, fee: 0.1, source: 'session' } },
+    { seq: 9, time: at(540), type: 'order/ack', data: { executorId, accountId, mode: 'paper', clientOrderId: 'e2e-traj-c1', status: 'ack', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.05, price: 68420 } },
+    { seq: 10, time: at(600), type: 'fill/fill', data: { fillId: 'e2e-traj-f1', orderId: 'e2e-traj-c1', executorId, accountId, mode: 'paper', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.05, price: 68420, fee: 0.1, source: 'session' } },
     { seq: 11, time: at(720), type: 'cycle/end', data: { cycleId: 'cy_1', reason: 'completed' } },
     { seq: 12, time: at(780), type: 'error/raised', data: { code: 'venue_timeout', scope: 'venue', retryable: true } },
   ];

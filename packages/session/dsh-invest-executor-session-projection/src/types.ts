@@ -77,8 +77,7 @@ export interface Reconcile {
   readonly field?: string;
   readonly local?: unknown;
   readonly venue?: unknown;
-  readonly instrument?: string;
-  readonly instrumentRef?: InstrumentRef;
+  readonly instrument?: InstrumentRef;
   readonly severity?: string;
   readonly resolvedBy?: string;
   readonly resultingSeqs?: readonly number[];
@@ -107,8 +106,7 @@ export interface Order {
   readonly qty?: number;
   readonly price?: number;
   readonly kind?: OrderKind;
-  readonly instrument?: string;
-  readonly instrumentRef?: InstrumentRef;
+  readonly instrument?: InstrumentRef;
   readonly side?: OrderSide;
   readonly orderType?: OrderType;
   readonly reduceOnly?: boolean;
@@ -130,8 +128,7 @@ export interface Fill {
   readonly accountId?: string;
   readonly mode?: Mode;
   /** 执行器写在成交上的标的；组合视图要用它，不能靠订单反查。 */
-  readonly instrument?: string;
-  readonly instrumentRef?: InstrumentRef;
+  readonly instrument?: InstrumentRef;
   /** 下单方 id；订单行按它对齐，比 venue 单号稳。 */
   readonly clientOrderId?: string;
   /** 成交方向；没有对应订单行时（外部采纳）只能写在成交上。 */

@@ -50,7 +50,7 @@ paper 是默认；live 只有用户明确要求时才碰。
   \`accountRef\` 必须是 1–200 字符的非空串（不会替你生成）；paper 再给 \`initialCash\`。
 - **标的三种写法别混**：下单 \`instrument = { venue, ticker, market }\`（binance 永续
   ticker 是 \`BTC/USDT\`，market 是 \`linear-usdt\`）；账户的 \`instruments\` 也是这个形状；
-  持仓/订单行把它们拼成 \`binance:linear-usdt:BTC/USDT:USDT\`，那只是展示串。
+  持仓/订单/成交行里的 \`instrument\` 也是这个结构，不是拼好的串；要显示就自己取 \`ticker\`。
 - **venue 有最小名义与步长**：binance 永续当前 BTC/USDT 50 USDT、ETH/USDT 20、
   SOL/USDT 5，步长 0.001 / 0.001 / 0.01。低于最小名义回 \`order-too-small\`（不是数量
   或价格写错）。paper 的市价/条件单还需要 \`referencePrice\`（或已收盘 K 线），否则会回

@@ -178,7 +178,7 @@ function activityData(data: unknown): unknown {
   if (schedule !== undefined) out['schedule'] = schedule;
   const balances = nestedScalars(source['balances'], ['currency', 'cash', 'equity', 'availableCash']);
   if (balances !== undefined) out['balances'] = balances;
-  /* 订单意图的结构化标的（venue/ticker/market）原样保留；字符串形态仍走上面的标量分支。 */
+  /* 订单意图的结构化标的（venue/ticker/market）原样保留；字符串形态不再被认。 */
   const instrument = source['instrument'];
   if (instrument !== null && typeof instrument === 'object' && !Array.isArray(instrument)) {
     const row = instrument as Record<string, unknown>;

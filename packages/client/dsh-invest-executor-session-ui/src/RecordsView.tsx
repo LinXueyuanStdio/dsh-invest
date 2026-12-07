@@ -1,6 +1,6 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { ExecutorSessionView, FillView, OrderView } from 'dsh-invest-executor-api';
-import { FillCardFrame, formatDateText, formatNumberText } from 'dsh-invest-executor-ui';
+import type { ExecutorSessionView, FillView, InstrumentRef, OrderView } from 'dsh-invest-executor-api';
+import { FillCardFrame, formatDateText, formatNumberText, instrumentTickerOf } from 'dsh-invest-executor-ui';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
 import { dateLocale, LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorLabel, executorName, fillSourceLabel, modeLabel, orderStatusLabel } from './labels.ts';
@@ -117,7 +117,7 @@ function orderTypeLabel(t: Translate, orderType: string | undefined): string | u
 }
 
 interface RecordCommon {
-  readonly instrument?: string;
+  readonly instrument?: InstrumentRef;
   readonly side?: string;
   readonly accountId: string;
   readonly executorId: string;
@@ -129,7 +129,7 @@ function matchesCommon(value: RecordCommon, filters: RecordFilters, accounts?: r
   if (accounts !== undefined && !accounts.includes(value.accountId)) return false;
   if (filters.executor !== undefined && filters.executor !== '' && value.executorId !== filters.executor) return false;
   if (filters.side !== undefined && filters.side !== '' && value.side !== filters.side) return false;
-  if (filters.symbol !== undefined && filters.symbol !== '' && value.instrument !== filters.symbol) return false;
+  if (filters.symbol !== undefined && filters.symbol !== '' && instrumentTickerOf(value.instrument) !== filters.symbol) return false;
   // 选了日期就不放没有时间的行进来：把「不知道哪天」混进某一天，比少一行更误导。
   if (filters.date !== undefined && filters.date !== ''
     && (value.time === undefined || recordDateKey(value.time) !== filters.date)) return false;
@@ -139,9 +139,10 @@ function matchesCommon(value: RecordCommon, filters: RecordFilters, accounts?: r
 function matchesQuery(row: OrderView | FillView, query: string | undefined): boolean {
   const needle = query?.trim().toLowerCase() ?? '';
   if (needle === '') return true;
+  const instrument = instrumentTickerOf(row.instrument);
   const values = 'clientOrderId' in row
-    ? [row.clientOrderId, row.venueOrderId, row.instrument]
-    : [row.fillId, row.orderId, row.instrument];
+    ? [row.clientOrderId, row.venueOrderId, instrument]
+    : [row.fillId, row.orderId, instrument];
   return values.some((value) => value !== undefined && value.toLowerCase().includes(needle));
 }
 
@@ -188,7 +189,7 @@ function optionValueOf(key: string, row: OrderView | FillView): string | undefin
   if (key === 'status') return 'clientOrderId' in row ? row.status : undefined;
   if (key === 'liquidity') return 'fillId' in row ? row.source : undefined;
   if (key === 'side') return row.side;
-  if (key === 'symbol') return row.instrument;
+  if (key === 'symbol') return instrumentTickerOf(row.instrument);
   if (key === 'date') return row.time === undefined ? undefined : recordDateKey(row.time);
   if (key === 'executor') return row.executorId;
   return undefined;
@@ -253,7 +254,7 @@ function accountLabelOf(view: ExecutorSessionView, accountId: string): string {
 }
 
 function compactTitleOf(t: Translate, row: OrderView | FillView): string {
-  const instrument = row.instrument ?? ('clientOrderId' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId);
+  const instrument = instrumentTickerOf(row.instrument) || ('clientOrderId' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId);
   const side = sideLabel(t, row.side);
   return side === '' ? instrument : `${instrument} · ${side}`;
 }
@@ -291,7 +292,7 @@ function detailEntriesOf(t: Translate, view: ExecutorSessionView, row: OrderView
   const executor = view.executors.find((entry) => entry.executorId === row.executorId);
   const side = sideLabel(t, row.side);
   const entries: RecordDetailEntry[] = [
-    { key: 'symbol', label: t('executor.records.detail.symbol'), value: row.instrument ?? t('executor.dash') },
+    { key: 'symbol', label: t('executor.records.detail.symbol'), value: instrumentTickerOf(row.instrument) || t('executor.dash') },
     { key: 'side', label: t('executor.records.detail.side'), value: side === '' ? t('executor.dash') : side },
     { key: 'account', label: t('executor.records.detail.account'), value: accountValue === '' ? t('executor.dash') : accountValue },
     { key: 'executor', label: t('executor.records.detail.executor'), value: executor === undefined ? row.executorId : executorLabel(t, executor) },

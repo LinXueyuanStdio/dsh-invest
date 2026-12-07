@@ -29,7 +29,7 @@ it('an auto-resolved reconcile reports the subject and how the policy handled it
       seq: 1, time: 1, type: 'reconcile/drift',
       data: {
         driftId: 'd-auto', class: 'missing-order', policyId: 'auto-review', decision: 'ignore',
-        field: 'open-order', local: 'c-auto', venue: 'missing', instrument: 'BTCUSDT', executorId, accountId,
+        field: 'open-order', local: 'c-auto', venue: 'missing', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, executorId, accountId,
       },
     },
     { seq: 2, time: 2, type: 'reconcile/resolved', data: { driftId: 'd-auto', decision: 'ignore', policyId: 'auto-review', by: 'policy', outstanding: false } },
@@ -41,7 +41,7 @@ it('an auto-resolved reconcile reports the subject and how the policy handled it
     activity,
     reconcile: [{
       status: 'resolved', driftId: 'd-auto', decision: 'ignore', policyId: 'auto-review',
-      driftClass: 'missing-order', instrument: 'BTCUSDT',
+      driftClass: 'missing-order', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
       diff: [{ field: 'open-order', local: 'c-auto', external: 'missing' }],
       outstanding: false, resolvedBy: 'policy', seq: 2,
     }],
@@ -63,18 +63,18 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
       data: {
         actionId: 'act-call', name: 'order.place', actor: 'human', admission: 'next-step',
         target: { kind: 'executor', executorId, accountId: 'a1' },
-        args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+        args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
         rationale: '突破后补仓',
       },
     },
     { seq: 8, time: 8, type: 'action/result', data: { actionId: 'act-call', status: 'accepted' } },
     {
       seq: 3, time: 3, type: 'order/ack',
-      data: { clientOrderId: 'c1', executorId, accountId: 'a1', status: 'partial', qty: '0.05', price: '68420', filledQty: '0.02', instrument: 'BTCUSDT', side: 'buy' },
+      data: { clientOrderId: 'c1', executorId, accountId: 'a1', status: 'partial', qty: '0.05', price: '68420', filledQty: '0.02', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' },
     },
     {
       seq: 4, time: 4, type: 'fill/fill',
-      data: { fillId: 'f1', executorId, accountId: 'a1', qty: '0.02', price: '68420', fee: '0.1', instrument: 'BTCUSDT', side: 'buy', source: 'session' },
+      data: { fillId: 'f1', executorId, accountId: 'a1', qty: '0.02', price: '68420', fee: '0.1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', source: 'session' },
     },
     { seq: 5, time: 5, type: 'cycle/start', data: { turn: 2, barCount: 3 } },
     { seq: 6, time: 6, type: 'scheduler/tick', data: { barCount: 3, coalescedCount: 0 } },
@@ -160,7 +160,7 @@ it('collapses one order lifecycle into one card and keeps the stage trail in det
   const order = (seq: number, type: string): { seq: number; time: number; type: string; data: Record<string, unknown> } => ({
     seq, time: seq, type,
     data: {
-      clientOrderId: 'c-merge', executorId, accountId: 'a1', instrument: 'BTCUSDT', side: 'buy',
+      clientOrderId: 'c-merge', executorId, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy',
       qty: '0.05', price: '68420', filledQty: type === 'order/filled' ? '0.05' : type === 'order/partial' ? '0.02' : '0',
     },
   });
@@ -169,7 +169,7 @@ it('collapses one order lifecycle into one card and keeps the stage trail in det
     approvals: [],
     activity: [
       order(1, 'order/ack'), order(2, 'order/partial'), order(3, 'order/filled'),
-      { seq: 4, time: 4, type: 'fill/fill', data: { fillId: 'f-merge', clientOrderId: 'c-merge', executorId, accountId: 'a1', instrument: 'BTCUSDT', side: 'buy', qty: '0.05', price: '68420', fee: '0.2', source: 'session' } },
+      { seq: 4, time: 4, type: 'fill/fill', data: { fillId: 'f-merge', clientOrderId: 'c-merge', executorId, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: '0.05', price: '68420', fee: '0.2', source: 'session' } },
     ],
   };
   const rows = buildChatRows(view);
@@ -356,7 +356,7 @@ it('keeps one approval thread and drops the duplicate action bubble for the same
       data: {
         actionId: 'act-2', name: 'order.place', actor: 'agent', admission: 'next-step',
         target: { kind: 'executor', executorId, accountId: 'a1' },
-        args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+        args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
       },
     }],
   };

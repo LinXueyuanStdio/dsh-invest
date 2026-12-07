@@ -9,6 +9,7 @@
  */
 
 import type { ExecutorSessionView, OrderView, ReconcileView } from 'dsh-invest-executor-api';
+import { instrumentTickerOf } from 'dsh-invest-executor-ui';
 import { formatChatClock } from './chat-clock.ts';
 import type { Translate } from './i18n.ts';
 import { orderStatusLabel } from './labels.ts';
@@ -170,7 +171,7 @@ export function reconcileCopy(
   const order = drift.driftClass === 'missing-order'
     ? view.orders.find((entry) => entry.clientOrderId === local)
     : undefined;
-  const instrument = drift.instrument ?? order?.instrument ?? '';
+  const instrument = instrumentTickerOf(drift.instrument ?? order?.instrument) ?? '';
   const subject = subjectOf(t, drift, instrument, local, venue);
   const decisionKey = DECISION_KEY[drift.decision];
   const policyKey = POLICY_KEY[drift.policyId];

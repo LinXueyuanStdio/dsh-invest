@@ -2,6 +2,7 @@ import type { AccountView, FillView } from 'dsh-invest-executor-api';
 import type { Translate } from 'dsh-invest-executor-ticket';
 import { memo, type CSSProperties, type ReactElement } from 'react';
 import { formatDateText } from './date-format.ts';
+import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
 import { ensureFillCardStyles } from './fill-card-frame-styles.ts';
 import { formatNumberText } from './number-format.ts';
 
@@ -114,7 +115,7 @@ function FillCardFrameComponent({ t, account, fill, provider, venue }: FillCardF
     >
       <header className="dsh-invest-executor-fill-head">
         <span className="dsh-invest-executor-fill-mark" title={venue.name} aria-hidden="true">{venue.mark}</span>
-        <b className="dsh-invest-executor-fill-ticker" title={fill.instrument ?? copy.fallback}>{fill.instrument ?? copy.fallback}</b>
+        <b className="dsh-invest-executor-fill-ticker" title={instrumentTickerOf(fill.instrument) ?? copy.fallback}>{instrumentTickerOf(fill.instrument) ?? copy.fallback}</b>
         <span className="dsh-invest-executor-fill-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{sideText}</span>
         {fill.mode === 'live' || fill.mode === 'testnet' ? <ModeTag fill={fill} copy={copy} /> : null}
         <SourceTag fill={fill} copy={copy} />
@@ -151,7 +152,7 @@ function sameFill(left: FillCardFrameProps['fill'], right: FillCardFrameProps['f
     && left.qty === right.qty
     && left.price === right.price
     && left.fee === right.fee
-    && left.instrument === right.instrument
+    && sameInstrument(left.instrument, right.instrument)
     && left.side === right.side
     && left.source === right.source
     && left.time === right.time;

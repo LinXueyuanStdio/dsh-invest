@@ -228,9 +228,6 @@ export function paperOpenOrderRow(order: PaperOrderState): Record<string, unknow
     id: order.clientOrderId,
     clientOrderId: order.clientOrderId,
     instrument: order.instrument,
-    // adapter 的挂单同步读 `instrumentRef`，OpenOrderView 的消费方读 `instrument`；
-    // 两条都是结构化身份，给同一份对象，不额外拼串。
-    instrumentRef: order.instrument,
     side: order.side,
     type: order.type,
     entryType: order.entryType,

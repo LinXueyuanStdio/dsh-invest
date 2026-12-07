@@ -252,7 +252,7 @@ test('risk liquidation carries the forced close and its margin numbers', () => {
   const liquidation = {
     executorId: 'paper:binance:linear-usdt',
     accountId: 'acc-1',
-    instrument: 'BTC/USDT:USDT',
+    instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
     currency: 'USDT',
     side: 'sell',
     qty: 1,

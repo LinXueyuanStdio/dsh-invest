@@ -314,8 +314,8 @@ describe('持仓账目', () => {
       pluginId: 'test',
       kind: 'perp',
       PositionCard: (props) => {
-        seen.push(`${props.position.instrument}:${props.readOnly === true ? 'readonly' : 'actions'}:${props.t?.locale ?? ''}`);
-        return createElement('div', { 'data-provider-position': props.position.instrument }, props.position.qty);
+        seen.push(`${props.position.instrument.ticker}:${props.readOnly === true ? 'readonly' : 'actions'}:${props.t?.locale ?? ''}`);
+        return createElement('div', { 'data-provider-position': props.position.instrument.ticker }, props.position.qty);
       },
     });
     try {

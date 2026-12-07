@@ -1,4 +1,5 @@
 import { SessionFormatError } from './errors.ts';
+import { assertInstrumentField } from './instrument.ts';
 import { assertLosslessJson } from './json.ts';
 
 /** 归本文件校验的七组；其余组各有自己的 payload guard。 */
@@ -29,6 +30,7 @@ type FieldKind =
   | 'boolean'
   | 'json-object'
   | 'lossless'
+  | 'instrument'
   | 'strings'
   | 'source'
   | 'target'
@@ -253,9 +255,9 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   'risk/kill-switch': shape(['latched', 'reason'], [], { latched: 'boolean', reason: 'text' }),
   'risk/liquidation': shape(
     ['executorId', 'accountId', 'instrument', 'currency', 'side', 'qty', 'price', 'reason', 'clientOrderId'],
-    ['fee', 'markPrice', 'equity', 'maintenanceMargin', 'liquidationPrice', 'badDebt', 'at', 'instrumentRef'],
+    ['fee', 'markPrice', 'equity', 'maintenanceMargin', 'liquidationPrice', 'badDebt', 'at'],
     {
-      executorId: 'text', accountId: 'text', instrument: 'text', instrumentRef: 'lossless', currency: 'text',
+      executorId: 'text', accountId: 'text', instrument: 'instrument', currency: 'text',
       side: 'side', qty: 'positive', price: 'positive', reason: 'liquidation-reason',
       clientOrderId: 'text', fee: 'nonnegative', markPrice: 'positive', equity: 'amount',
       maintenanceMargin: 'nonnegative', liquidationPrice: 'positive', badDebt: 'nonnegative', at: 'time',
@@ -305,6 +307,8 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
       return jsonObject(value, group, `${label}.${name}`);
     case 'lossless':
       return lossless(value, group, `${label}.${name}`);
+    case 'instrument':
+      return assertInstrumentField(value, group, `${label}.${name}`);
     case 'strings':
       return textList(value, group, `${label}.${name}`);
     case 'source':

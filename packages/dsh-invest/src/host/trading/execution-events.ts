@@ -21,7 +21,7 @@ export const SESSION_EXECUTION_EVENT_SCHEMA = z.object({
   at: z.number().int().nonnegative(),
   executorId: z.string().min(1).optional(),
   accountId: z.string().min(1).optional(),
-  instrument: z.string().min(1).optional(),
+  instrument: z.object({ venue: z.string().min(1), market: z.string().min(1).optional(), ticker: z.string().min(1) }).strict().optional(),
   clientOrderId: z.string().min(1).optional(),
   orderId: z.string().min(1).optional(),
   fillId: z.string().min(1).optional(),
@@ -50,6 +50,16 @@ export function sessionExecutionParams(raw: Readonly<Record<string, unknown>>): 
   const accountId = raw['accountId'] === undefined ? undefined : text(raw['accountId']);
   if (raw['accountId'] !== undefined && accountId === undefined) badArgs('accountId 必须是非空字符串');
   return { sessionId, ...(accountId === undefined ? {} : { accountId }) };
+}
+
+function instrumentRefOf(value: unknown): { venue: string; market?: string; ticker: string } | undefined {
+  const row = plain(value);
+  if (row === undefined) return undefined;
+  const venue = text(row['venue']);
+  const ticker = text(row['ticker']);
+  if (venue === undefined || ticker === undefined) return undefined;
+  const market = text(row['market']);
+  return { venue, ticker, ...(market === undefined ? {} : { market }) };
 }
 
 function text(value: unknown): string | undefined {
@@ -81,7 +91,7 @@ export function hintOf(event: ExecutorEvent, accountId?: string): SessionExecuti
     at: event.at,
     ...(text(data['executorId']) === undefined ? {} : { executorId: text(data['executorId'])! }),
     ...(eventAccount === undefined ? {} : { accountId: eventAccount }),
-    ...(text(data['instrument']) === undefined ? {} : { instrument: text(data['instrument'])! }),
+    ...(instrumentRefOf(data['instrument']) === undefined ? {} : { instrument: instrumentRefOf(data['instrument'])! }),
     ...(text(data['source']) === undefined ? {} : { source: text(data['source'])! }),
   };
 

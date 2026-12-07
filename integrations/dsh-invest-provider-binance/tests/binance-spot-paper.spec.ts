@@ -172,8 +172,6 @@ describe('Binance 现货 paper 执行器', () => {
       {
         id: 'c1', clientOrderId: 'c1',
         instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
-        // adapter 的挂单同步按 `instrumentRef` 取结构化身份。
-        instrumentRef: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
         side: 'buy', qty: 0.1, price: 59_000, filledQty: 0,
       },
     ]);

@@ -117,7 +117,7 @@ function foldBook(events: readonly ExecutorEvent[], at: number): SessionBook {
     if (event.type !== 'order/filled') continue;
     const price = positive(data['price']);
     const filled = positive(data['filledQty']) ?? positive(data['qty']);
-    const instrument = data['instrumentRef'];
+    const instrument = data['instrument'];
     const side = data['side'];
     if (price === undefined || filled === undefined || instrument === undefined) continue;
     if (typeof instrument !== 'object' || instrument === null || (side !== 'buy' && side !== 'sell')) continue;

@@ -155,7 +155,6 @@ describe('createExecutorRiskGate', () => {
       v: 2, seq: 1, at: 500, type: 'order/filled',
       data: {
         instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' },
-        instrumentRef: { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' },
         side: 'buy', qty: 1, filledQty: 1, price: 600,
         status: 'filled', executorId: TARGET.kind === 'executor' ? TARGET.executorId : '',
         accountId: TARGET.kind === 'executor' ? TARGET.accountId : '', mode: 'paper', clientOrderId: 'c1',

@@ -244,7 +244,7 @@ it('读诊断事件、落盘路径与市场规格', async () => {
   const registry = createActionRegistry();
   registerExecutorBridgeActions(registry, async () => ({
     ...api,
-    async events(id: string, request: unknown) { seen.push({ id, request }); return { executorSessionId: id, events: [] }; },
+    async events(id: string, request: unknown) { seen.push({ id, request }); return { executorSessionId: id, asOfSeq: 0, firstSeq: 0, lastSeq: 0, events: [] }; },
     async paths(id: string) { return { executorSessionId: id, sqlite: `/tmp/${id}/session.sqlite` }; },
     async inspectMarket(id: string, input: unknown) { return { executorSessionId: id, price: { last: 47_000 }, spec: { minNotional: 50 }, input }; },
   }));

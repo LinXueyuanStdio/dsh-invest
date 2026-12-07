@@ -150,8 +150,8 @@ function chatTurnOf(messages) {
           name: 'order.place',
           target,
           args: close
-            ? { instrument: 'BTC/USDT', side: 'sell', type: 'market', qty: closeQty, referencePrice: 66_000 }
-            : { instrument: 'BTC/USDT', side: 'buy', type: 'market', qty: RSI_QTY, referencePrice: 60_000 },
+            ? { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }, side: 'sell', type: 'market', qty: closeQty, referencePrice: 66_000 }
+            : { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }, side: 'buy', type: 'market', qty: RSI_QTY, referencePrice: 60_000 },
           admission: 'immediate',
           rationale: close ? 'rsi e2e: 平掉 BTC/USDT 仓位' : 'rsi e2e: 买入 BTC/USDT',
         },

@@ -12,7 +12,7 @@ const account: AccountView = {
   accountId: 'a1', executorId: 'paper:binance:linear-usdt', label: 'Binance', mode: 'paper', venue: 'binance', equity: '10842.20', currency: 'USDT',
 };
 const position: PositionView = {
-  executorId: executor.executorId, accountId: account.accountId, instrument: 'BTCUSDT', mode: 'paper',
+  executorId: executor.executorId, accountId: account.accountId, instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper',
   qty: '0.05', avg: '68418', mark: '68420.5', unrealizedPnl: '0.13', notional: '3421.03',
 };
 const venue = { mark: 'B', accent: '#f0b90b', name: 'Binance' };
@@ -81,7 +81,7 @@ it('only draws actions when the caller can submit them', () => {
 
 it('keeps missing fields as em dashes instead of inventing numbers', () => {
   const html = render({
-    position: { executorId: executor.executorId, accountId: account.accountId, instrument: 'BTCUSDT', mode: 'paper', qty: '0.05', avg: '68418' },
+    position: { executorId: executor.executorId, accountId: account.accountId, instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper', qty: '0.05', avg: '68418' },
     account: { ...account, equity: null },
   });
   expect(html).toContain('—');
@@ -127,7 +127,7 @@ it('uses the inverse market units instead of the settle currency for prices', ()
     executor: { ...executor, marketType: 'inverse-btc' },
     account: { ...account, currency: 'BTC', equity: '1.5' },
     position: {
-      executorId: executor.executorId, accountId: account.accountId, instrument: 'BTCUSD_PERP', mode: 'paper',
+      executorId: executor.executorId, accountId: account.accountId, instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' }, mode: 'paper',
       qty: '10', avg: '90000', mark: '95000', notional: '1000', unrealizedPnl: '0.0005',
       liquidationPrice: '80000', leverage: 20,
     },
@@ -149,7 +149,7 @@ it('A 股现金账户按三列对齐，可卖/今日买入带股，动作为卖�
     executor: { ...executor, executorId: 'paper:tencent:stock', pluginId: 'tencent', kind: 'stock', venue: 'tencent' },
     account: { ...account, executorId: 'paper:tencent:stock', venue: 'tencent', currency: 'CNY', equity: '99995' },
     position: {
-      ...position, instrument: 'sh600022', qty: '100', avg: '1.16', mark: '1.16',
+      ...position, instrument: { venue: 'tencent', market: 'stock', ticker: 'sh600022' }, qty: '100', avg: '1.16', mark: '1.16',
       unrealizedPnl: '0', notional: '116', sellable: '0', todayQty: '100',
     },
     quantityUnit: 'shares',

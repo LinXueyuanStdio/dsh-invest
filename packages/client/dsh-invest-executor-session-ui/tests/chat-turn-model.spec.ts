@@ -42,7 +42,7 @@ it('以强平标题呈现合成强平成交与 risk/liquidation 事件', () => {
     {
       seq: 1, time: 1_000, type: 'order/filled',
       data: {
-        clientOrderId: 'liq-1', status: 'filled', instrument: 'BTC/USDT:USDT', side: 'sell',
+        clientOrderId: 'liq-1', status: 'filled', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }, side: 'sell',
         qty: 1, price: 50_000, filledQty: 1, kind: 'liquidation', source: 'external',
         executorId: 'paper:binance:linear-usdt', accountId: 'a1',
       },
@@ -50,7 +50,7 @@ it('以强平标题呈现合成强平成交与 risk/liquidation 事件', () => {
     {
       seq: 2, time: 1_001, type: 'risk/liquidation',
       data: {
-        executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: 'BTC/USDT:USDT',
+        executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
         currency: 'USDT', side: 'sell', qty: 1, price: 50_000,
         reason: 'maintenance-margin', clientOrderId: 'liq-1',
       },

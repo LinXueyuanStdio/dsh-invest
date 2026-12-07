@@ -150,7 +150,7 @@ const submitted = await routes({
   body: {
     name: 'order.place',
     target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a-perp' },
-    args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+    args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
     rationale: 'top up manually',
   },
 });

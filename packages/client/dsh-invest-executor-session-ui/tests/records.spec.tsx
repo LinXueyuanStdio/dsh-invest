@@ -306,7 +306,7 @@ it('菜单开合不重渲染未变化的行，展开只重渲染那一行', asyn
       status: 'ack',
       qty: '1',
       price: String(100 + index),
-      instrument: 'BTCUSDT',
+      instrument: { venue: 'binance', ticker: 'BTCUSDT' },
       side: (index % 2 === 0 ? 'buy' : 'sell') as 'buy' | 'sell',
       time: Date.now() - index * 60_000,
     })),

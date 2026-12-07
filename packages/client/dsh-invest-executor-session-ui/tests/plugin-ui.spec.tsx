@@ -50,7 +50,7 @@ it('renders executor-provided ticket, position, and order cards', () => {
       order: 'BUY 0.05 BTCUSDT', remainingMs: 60_000, policy: 'human-approval',
       orderView: {
         clientOrderId: 'act-chat', executorId: 'paper:binance:linear-usdt', accountId: view.accounts[0]!.accountId,
-        mode: 'paper' as const, status: 'intent', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, orderType: 'limit' as const,
+        mode: 'paper' as const, status: 'intent', qty: '0.05', price: '68420', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' as const, orderType: 'limit' as const,
       },
     };
     const chat = renderToStaticMarkup(<ChatView t={(key: string) => key} view={{ ...view, approvals: [approval] }} mode="balanced" onMode={() => {}} selectedAccountIds={[]} />);
@@ -75,7 +75,7 @@ it('routes a plugin ticket intent through the session-ui ActionCall wrapper', as
   const dispose = registerExecutorUi({
     pluginId: 'binance', kind: 'perp',
     Ticket: (props) => (
-      <button type="button" data-plugin-submit onClick={() => { props.submit({ actionName: 'order.place', args: { instrument: 'BTCUSDT', side: 'buy' } }); }}>submit</button>
+      <button type="button" data-plugin-submit onClick={() => { props.submit({ actionName: 'order.place', args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' } }); }}>submit</button>
     ),
   });
   const onSubmitTicket = vi.fn();
@@ -87,7 +87,7 @@ it('routes a plugin ticket intent through the session-ui ActionCall wrapper', as
       name: 'order.place',
       actor: 'human',
       target: { kind: 'executor', executorId: view.executors[0]!.executorId, accountId: view.accounts[0]!.accountId },
-      args: { instrument: 'BTCUSDT', side: 'buy' },
+      args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' },
     }));
     tree.unmount();
   } finally {
@@ -110,7 +110,7 @@ it('passes position close intent back to session-ui instead of submitting inside
     const dock = buildDockViews({ t: (key: string) => key, view, ui, onSubmitTicket: () => {}, onPositionAction });
     const tree = mount(<>{dock.positions}</>);
     await flush(() => { (tree.query('[data-plugin-close]') as HTMLButtonElement).click(); });
-    expect(onPositionAction).toHaveBeenCalledWith(expect.objectContaining({ instrument: '0700.HK' }), 'close');
+    expect(onPositionAction).toHaveBeenCalledWith(expect.objectContaining({ instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' } }), 'close');
     tree.unmount();
   } finally {
     dispose();

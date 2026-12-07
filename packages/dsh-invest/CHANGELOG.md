@@ -16,6 +16,10 @@
 
 ### Changed
 
+- **执行会话的持仓/订单/成交完全结构化**：`ExecutorSessionView` 与 `session.log` 上的
+  `instrument` 都是 `{ venue, ticker, market? }`，不再保存 `venue:market:ticker` 展示串，
+  也不再另带一个 `instrumentRef`；持仓/挂单/成交卡、记录页、对账、导出与 agent 的
+  执行事件提示全部读结构。旧日志里只有字符串的行按完全迁移约定丢掉标的身份。
 - **自选存储去掉 `instrumentId`，改成结构化标的**：`watchlist.json` 升到 schema 3,
   条目带 `venue` / `ticker` / `market?` / `family?` / `name?`；顶层 `labels` 显示缓存删除
   (名字随条目存)。自选报价面只收 `{ venue, ticker, market? }`,回包以

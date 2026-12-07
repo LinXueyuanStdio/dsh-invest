@@ -67,7 +67,7 @@ it('derives account facts from the view instead of reading each account summary'
     asOfSeq: 1,
     accounts: [{ ...view.accounts[0], equity: '1010', initialCash: 1000 }],
     positions: [{
-      executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: 'BTC/USDT', mode: 'paper',
+      executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, mode: 'paper',
       qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
     }],
   };

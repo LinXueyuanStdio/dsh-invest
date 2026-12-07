@@ -215,7 +215,11 @@ function positionViewOf(row: AssetPositionRow, context: CardContext): PositionVi
   return {
     executorId: context.executor.executorId,
     accountId: context.account.accountId,
-    instrument: row.instrument.ticker,
+    instrument: {
+      venue: row.instrument.venue,
+      ticker: row.instrument.ticker,
+      ...(row.instrument.market === undefined ? {} : { market: row.instrument.market }),
+    },
     mode: context.executor.mode,
     qty: String(row.qty),
     avg: String(row.avgPrice),

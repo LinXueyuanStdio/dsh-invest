@@ -1,6 +1,7 @@
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { ComposedAccount, ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
+import { instrumentKeyOf, type OrderInstrumentRef } from '../../shared/trading/index.ts';
 import { bookSnapshotOf } from './executor-adapter.ts';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { OpenedExecution } from './executor-host.ts';
@@ -27,9 +28,14 @@ function driftKeyOf(
   driftClass: string | undefined,
   local: unknown,
   venue: unknown,
-  instrument: string | undefined,
+  instrument: OrderInstrumentRef | undefined,
 ): string {
-  return [driftClass ?? '', String(local ?? ''), String(venue ?? ''), instrument ?? ''].join('|');
+  return [driftClass ?? '', String(local ?? ''), String(venue ?? ''), instrument === undefined ? '' : instrumentKeyOf(instrument)].join('|');
+}
+
+/** 外部账本行要的单号：不是身份，只要在同一条会话里稳定且无控制字符。 */
+function externalIdOf(instrument: OrderInstrumentRef): string {
+  return `${instrument.venue}:${instrument.market ?? ''}:${instrument.ticker}`;
 }
 
 /** 日志里某条会话最后一次落盘的执行器账本。 */
@@ -70,10 +76,10 @@ interface Drift {
   readonly local: string;
   readonly venue: string;
   /** 持仓差异的标的；挂单差异没有。 */
-  readonly instrument?: string;
+  readonly instrument?: OrderInstrumentRef;
   /** 持仓差异的本地/场所数量与均价；采纳时要落一条外部成交。 */
   readonly position?: {
-    readonly instrument: string;
+    readonly instrument: OrderInstrumentRef;
     readonly localQty: number;
     readonly localAvg: number;
     readonly venueQty: number;
@@ -84,18 +90,21 @@ interface Drift {
 /** 本地账本里某个账户的持仓（最后一条 `book/snapshot`）。 */
 function localPositionsOf(
   book: { readonly positions?: unknown } | undefined,
-): Map<string, { readonly qty: number; readonly avg: number }> {
-  const positions = new Map<string, { readonly qty: number; readonly avg: number }>();
+): Map<string, { readonly qty: number; readonly avg: number; readonly instrument: OrderInstrumentRef }> {
+  const positions = new Map<string, { readonly qty: number; readonly avg: number; readonly instrument: OrderInstrumentRef }>();
   if (book === undefined || !Array.isArray(book.positions)) return positions;
   for (const row of book.positions) {
     if (row === null || typeof row !== 'object') continue;
     const record = row as Record<string, unknown>;
-    const instrument = record['instrument'];
+    const raw = typeof record['instrument'] === 'object' && record['instrument'] !== null
+      ? record['instrument'] as Record<string, unknown>
+      : undefined;
     const qty = record['qty'];
     const avg = record['avg'];
-    if (typeof instrument !== 'string' || instrument === '') continue;
+    if (raw === undefined || typeof raw['venue'] !== 'string' || typeof raw['ticker'] !== 'string') continue;
     if (typeof qty !== 'number' || !Number.isFinite(qty)) continue;
-    positions.set(instrument, { qty, avg: typeof avg === 'number' && Number.isFinite(avg) ? avg : 0 });
+    const instrument = { venue: raw['venue'], ticker: raw['ticker'], ...(typeof raw['market'] === 'string' ? { market: raw['market'] } : {}) };
+    positions.set(instrumentKeyOf(instrument), { qty, avg: typeof avg === 'number' && Number.isFinite(avg) ? avg : 0, instrument });
   }
   return positions;
 }
@@ -243,12 +252,16 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
      */
     if (venueBook !== undefined) {
       const local = localPositionsOf(snapshot.books?.[account.accountId]);
-      const venue = new Map(venueBook.positions.map((position) => [position.instrument, position]));
-      for (const instrument of [...new Set([...local.keys(), ...venue.keys()])].sort()) {
-        const localQty = local.get(instrument)?.qty ?? 0;
-        const localAvg = local.get(instrument)?.avg ?? 0;
-        const venueQty = venue.get(instrument)?.qty ?? 0;
-        const venueAvg = venue.get(instrument)?.avg ?? 0;
+      const venue = new Map(venueBook.positions.map((position) => [instrumentKeyOf(position.instrument), position]));
+      for (const key of [...new Set([...local.keys(), ...venue.keys()])].sort()) {
+        const localRow = local.get(key);
+        const venueRow = venue.get(key);
+        const instrument = venueRow?.instrument ?? localRow?.instrument;
+        if (instrument === undefined) continue;
+        const localQty = localRow?.qty ?? 0;
+        const localAvg = localRow?.avg ?? 0;
+        const venueQty = venueRow?.qty ?? 0;
+        const venueAvg = venueRow?.avg ?? 0;
         if (Math.abs(venueQty - localQty) <= 1e-9) continue;
         diffs.push({
           driftClass: 'external-position',
@@ -321,8 +334,8 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
               type: 'fill/fill',
               data: {
                 fillId: `ext_${driftId}`,
-                orderId: `ext_${diff.position.instrument}`,
-                clientOrderId: `ext_${diff.position.instrument}`,
+                orderId: `ext_${externalIdOf(diff.position.instrument)}`,
+                clientOrderId: `ext_${externalIdOf(diff.position.instrument)}`,
                 instrument: diff.position.instrument,
                 side: delta > 0 ? 'buy' : 'sell',
                 executorId: account.executorId,

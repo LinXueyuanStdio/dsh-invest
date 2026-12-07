@@ -1,4 +1,5 @@
 import { SessionFormatError } from './errors.ts';
+import { assertInstrumentField } from './instrument.ts';
 import { assertLosslessJson } from './json.ts';
 
 /** 归本文件校验的九组；其余组各有自己的 payload guard。 */
@@ -29,6 +30,7 @@ type FieldKind =
   | 'boolean'
   | 'lossless'
   | 'mode'
+  | 'instrument'
   | 'source'
   | 'snapshot-source'
   | 'order-status'
@@ -126,7 +128,7 @@ function orderShape(): Shape {
     ['executorId', 'accountId', 'mode', 'instrument', 'source'],
     {
       clientOrderId: 'text', status: 'order-status', executorId: 'text', accountId: 'text',
-      mode: 'mode', instrument: 'text', source: 'source',
+      mode: 'mode', instrument: 'instrument', source: 'source',
     },
   );
 }
@@ -151,10 +153,10 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   // 资金费、返佣这类字段由执行器定义。
   'fill/fill': shape(
     ['fillId', 'orderId', 'qty', 'price', 'source'],
-    ['executorId', 'accountId', 'mode'],
+    ['executorId', 'accountId', 'mode', 'instrument'],
     {
       fillId: 'text', orderId: 'text', qty: 'positive', price: 'positive', source: 'source',
-      executorId: 'text', accountId: 'text', mode: 'mode',
+      executorId: 'text', accountId: 'text', mode: 'mode', instrument: 'instrument',
     },
   ),
 
@@ -194,7 +196,7 @@ const SHAPES: Readonly<Record<string, Shape>> = {
     ['field', 'local', 'venue', 'instrument', 'severity', 'executorId', 'accountId'],
     {
       driftId: 'text', class: 'text', policyId: 'text', decision: 'decision',
-      field: 'text', local: 'lossless', venue: 'lossless', instrument: 'text', severity: 'text',
+      field: 'text', local: 'lossless', venue: 'lossless', instrument: 'instrument', severity: 'text',
       executorId: 'text', accountId: 'text',
     },
   ),
@@ -247,6 +249,8 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
       return boolean(value, group, `${label}.${name}`);
     case 'lossless':
       return lossless(value, group, `${label}.${name}`);
+    case 'instrument':
+      return assertInstrumentField(value, group, `${label}.${name}`);
     case 'mode':
       return oneOf(value, MODES, group, `${label}.${name}`);
     case 'source':

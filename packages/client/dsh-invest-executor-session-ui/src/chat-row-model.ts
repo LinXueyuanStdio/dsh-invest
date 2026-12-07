@@ -1,4 +1,5 @@
 import { actionLabel, humanizeOrder } from 'dsh-invest-executor-action-ui';
+import { instrumentRefOf, instrumentTickerOf } from 'dsh-invest-executor-ui';
 import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { executorOrderCard } from './executor-order-card.tsx';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
@@ -207,7 +208,8 @@ function sideTone(side: unknown): ChatTone | undefined {
   return undefined;
 }
 function field(label: string, value: unknown, tone?: ChatTone): ChatField | undefined {
-  const rendered = scalar(value);
+  const structured = instrumentRefOf(value);
+  const rendered = structured === undefined ? scalar(value) : instrumentTickerOf(structured) ?? '';
   return rendered === '' ? undefined : { label, value: rendered, ...(tone === undefined ? {} : { tone }) };
 }
 function compact(fields: readonly (ChatField | undefined)[]): readonly ChatField[] {
@@ -287,7 +289,7 @@ function orderRow(t: Translate, event: ActivityEventView, view: ExecutorSessionV
   const base = { seq: event.seq, id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
   const status = event.type.slice('order/'.length);
   const executorId = text(data['executorId']);
-  const instrument = text(data['instrument']);
+  const instrument = instrumentTickerOf(instrumentRefOf(data['instrument'])) ?? '';
   const qty = scalar(data['qty']);
   const price = scalar(data['price']);
   const filled = scalar(data['filledQty']);
@@ -329,7 +331,7 @@ function fillRow(t: Translate, event: ActivityEventView, view: ExecutorSessionVi
   const qty = scalar(data['qty']);
   const price = scalar(data['price']);
   const fee = scalar(data['fee']);
-  const instrument = text(data['instrument']);
+  const instrument = instrumentTickerOf(instrumentRefOf(data['instrument'])) ?? '';
   const executorId = text(data['executorId']);
   const orderKey = text(data['clientOrderId']) || text(data['orderId']);
   const source = text(data['source']) || 'session';
@@ -481,7 +483,7 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       meta: metaOf([text(data['by']) === '' ? '' : text(data['by']), scalar(data['version']) === '' ? '' : `v${scalar(data['version'])}`]),
     };
     case 'risk/liquidation': {
-      const target = text(data['instrument']) || t('executor.chat.order.fallback');
+      const target = instrumentTickerOf(instrumentRefOf(data['instrument'])) ?? t('executor.chat.order.fallback');
       return {
         ...base, priority: 'high', kind: 'system', service: true,
         title: t('executor.chat.risk.liquidation', { target }),
@@ -949,7 +951,7 @@ export function buildChatRows(
       priority: 'high',
       kind: 'venue',
       time: fill.time ?? 0,
-      title: fill.instrument === undefined ? t('executor.chat.fill.title') : t('executor.chat.fill.titled', { instrument: fill.instrument }),
+      title: fill.instrument === undefined ? t('executor.chat.fill.title') : t('executor.chat.fill.titled', { instrument: instrumentTickerOf(fill.instrument) ?? '' }),
       event: t('executor.chat.event.fill'),
       status: { label: t('executor.order.filled'), tone: 'ok' },
       meta: [executorOf(t, view, fill.executorId), fillSourceLabel(t, fill.source)],

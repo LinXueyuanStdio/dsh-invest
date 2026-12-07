@@ -95,7 +95,7 @@ it('持仓卡的盈亏色读宿主的涨跌配色', () => {
     const props = {
       executor: { executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper' as const, accountId: 'a1', venue: 'binance', health: 'ok' as const },
       account: { accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper' as const, venue: 'binance', equity: '1000', currency: 'USDT' },
-      position: { executorId: 'e1', accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const, qty: '1', avg: '100', mark: '110', unrealizedPnl: '10', notional: '110' },
+      position: { executorId: 'e1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper' as const, qty: '1', avg: '100', mark: '110', unrealizedPnl: '10', notional: '110' },
     };
     expect(renderToStaticMarkup(<PositionCard {...props} />)).toContain('var(--dsh-invest-up');
     const losing = { ...props, position: { ...props.position, unrealizedPnl: '-10' } };
@@ -113,7 +113,7 @@ it('read-only position cards omit the close/protect actions', () => {
     const props = {
       executor: { executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper' as const, accountId: 'a1', venue: 'binance', health: 'ok' as const },
       account: { accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper' as const, venue: 'binance', equity: '1000', currency: 'USDT' },
-      position: { executorId: 'e1', accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const, qty: '1', avg: '100', mark: '110', unrealizedPnl: '10', notional: '110' },
+      position: { executorId: 'e1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper' as const, qty: '1', avg: '100', mark: '110', unrealizedPnl: '10', notional: '110' },
     };
     const readOnlyHtml = renderToStaticMarkup(<PositionCard {...props} readOnly />);
     expect(readOnlyHtml).not.toContain('data-pos-action');
@@ -137,7 +137,7 @@ it('订单 kind=liquidation 时画强平徽标', () => {
         order={{
           clientOrderId: 'liq-1', executorId: 'e1', accountId: 'a1', mode: 'paper',
           status: 'filled', qty: '1', price: '50000', kind: 'liquidation',
-          instrument: 'BTC/USDT:USDT', side: 'sell', source: 'external',
+          instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }, side: 'sell', source: 'external',
         }}
       />,
     );

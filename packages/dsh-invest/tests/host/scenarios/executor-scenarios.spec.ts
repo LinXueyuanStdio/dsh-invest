@@ -749,7 +749,7 @@ test('X2 order/intent 崩溃：按 clientOrderId 回查，补状态不重发', a
       v: 2, seq: 3, at: START, type: 'order/intent',
       data: {
         clientOrderId: 'co_x2', status: 'intent', qty: 1, price: 100,
-        instrument: 'binance:BTC/USDT', instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' },
+        instrument: { venue: 'binance', ticker: 'BTC/USDT' },
         executorId: EXEC, accountId: ACCOUNT_ID, source: 'session',
       },
     },
@@ -949,7 +949,7 @@ test('M1 执行事件：成交合并成一条 fill 提示，intent/ack 不产生
     clientOrderId: 'co_m1',
     accountId: ACCOUNT_ID,
     executorId: EXEC,
-    instrument: 'binance:BTC/USDT',
+    instrument: { venue: 'binance', ticker: 'BTC/USDT' },
   });
   expect(listening.hints[0]?.fillId).toEqual(expect.any(String));
   // 日志里 intent/ack 都在，但没有变成提示。
