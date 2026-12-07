@@ -297,7 +297,7 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(4, 'approval/decided', { approvalId: 'ap-1', actionId: 'a-appr', outcome: 'approved', by: 'human', policyVersion: 1 }),
       ],
       approvals: [approval({ actionId: 'a-appr', outcome: 'approved', decidedBy: 'human', decisionSource: 'human', remainingMs: 0, deadline: at(4) })],
-    }), expectKind: 'user', expectText: ['批准', '0700.HK'],
+    }), expectKind: 'user', expectText: ['批准', '已批准', '0700.HK'],
   },
   {
     id: 'edge-approval-rejected', label: '审批被拒绝', group: '审批',
@@ -307,14 +307,14 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(2, 'action/call', { actionId: 'a-rej', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' } }),
       ],
       approvals: [approval({ actionId: 'a-rej', outcome: 'rejected', decidedBy: 'human', decisionSource: 'human', remainingMs: 0, deadline: at(4) })],
-    }), expectKind: 'user', expectText: ['拒绝'],
+    }), expectKind: 'user', expectText: ['拒绝', '已拒绝'],
   },
   {
     id: 'edge-approval-timeout', label: '审批超时', group: '审批',
     view: view({
       activity: [ev(1, 'cycle/start', { cycleId: 'cy1' }), ev(2, 'action/call', { actionId: 'a-timeout', name: 'order.place', actor: 'loop', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' } })],
       approvals: [approval({ actionId: 'a-timeout', outcome: 'timeout', decidedBy: 'timeout', decisionSource: 'timeout', remainingMs: 0, deadline: at(4) })],
-    }), expectKind: 'executor', expectText: ['审批超时', '自动拒绝'],
+    }), expectKind: 'executor', expectText: ['审批超时', '自动拒绝', '已超时'],
   },
   {
     id: 'edge-approval-withdrawn', label: '审批撤回', group: '审批',
@@ -564,11 +564,30 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'reconcile/drift', { driftId: 'd-human', executorId: HK, accountId: 'a3', field: 'qty', local: '1.20', venue: '0.80', decision: 'adopt', policyId: 'p', outstanding: false }),
+        ev(2, 'reconcile/drift', { driftId: 'd-human', executorId: HK, accountId: 'a3', field: 'qty', local: '1.20', venue: '0.80', decision: 'escalate', policyId: 'p', outstanding: true }),
         ev(3, 'reconcile/resolved', { driftId: 'd-human', decision: 'adopt', policyId: 'p', by: 'human', outstanding: false }),
       ],
       reconcile: [reconcile({ driftId: 'd-human', decision: 'adopt', outstanding: false, status: 'resolved', resolvedBy: 'human', diff: [{ field: 'qty', local: '1.20', external: '0.80' }] })],
-    }), expectText: ['对账已解决', '处理人 human'],
+    }),
+    expectKind: 'reconcile',
+    expectText: ['已处理', '决策', '采纳', '处理人'],
+    expectCount: { selector: '[data-chat-followup-action]', count: 0 },
+  },
+  {
+    id: 'edge-reconcile-agent-resolved', label: 'Agent 处理后已解决', group: '对账',
+    view: view({
+      activity: [
+        ev(1, 'cycle/start', { cycleId: 'cy1' }),
+        ev(2, 'reconcile/drift', { driftId: 'd-agent-done', executorId: HK, accountId: 'a3', field: 'qty', local: '1.20', venue: '0.80', decision: 'escalate', policyId: 'p', outstanding: true }),
+        ev(3, 'inject/delivered', { injectionId: 'inj-1', subscriptionId: 's', agentSessionId: 'agent-1', source: { kind: 'reconcile', key: 'd-agent-done' }, messageId: 'm', status: 'delivered', agentSeq: 4, preparedAt: at(3) }),
+        ev(4, 'reconcile/resolved', { driftId: 'd-agent-done', decision: 'adopt', policyId: 'p', by: 'agent', outstanding: false }),
+      ],
+      reconcile: [reconcile({ driftId: 'd-agent-done', decision: 'adopt', outstanding: false, status: 'resolved', resolvedBy: 'agent' })],
+      injects: [{ ...inject('delivered'), source: { kind: 'reconcile', key: 'd-agent-done' } }],
+    }),
+    expectKind: 'reconcile',
+    expectText: ['已处理', '决策', '采纳', '处理人', 'Agent'],
+    expectCount: { selector: '[data-chat-agent-open]', count: 0 },
   },
   {
     id: 'edge-error-cleared', label: '错误恢复', group: '系统',

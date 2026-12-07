@@ -591,6 +591,7 @@ export const DICT_ZH = {
   'executor.chat.reconcile.offlineState': '需要你处理',
   'executor.chat.reconcile.retryState': '系统重试中',
   'executor.chat.reconcile.manualState': '需要你处理',
+  'executor.chat.reconcile.doneState': '已处理',
 
   'executor.chat.status.running': '执行会话运行中',
   'executor.chat.status.stopped': '执行会话已停止',

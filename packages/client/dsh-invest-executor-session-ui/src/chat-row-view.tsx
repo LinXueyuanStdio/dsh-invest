@@ -280,6 +280,19 @@ const FOLLOWUP_LABEL: Readonly<Record<string, string>> = {
   flatten: 'executor.chat.followup.flatten',
 };
 
+/*
+ * 动作卡的状态来自 action/result；被审批拦下的动作不会再有结果，
+ * 审批结算后必须改用审批结论，否则卡片会一直停在「等待处理」。
+ */
+function approvalStatus(t: Translate, approval: ApprovalView): { readonly label: string; readonly tone: ChatTone } | undefined {
+  if (approval.outcome === undefined) return undefined;
+  if (approval.decisionSource === 'timeout') return { label: t('executor.chat.approval.timeout'), tone: 'warn' };
+  if (approval.decisionSource === 'withdrawn') return { label: t('executor.chat.approval.withdrawn'), tone: 'muted' };
+  return approval.outcome === 'approved'
+    ? { label: t('executor.chat.approval.approved'), tone: 'ok' }
+    : { label: t('executor.chat.approval.rejected'), tone: 'bad' };
+}
+
 /** 对账异常卡：具体差异做标题、两侧事实、处理方式与处理链。 */
 function ChatReconcile({ row, view, t, mode }: ChatRowViewProps): ReactElement {
   const actions = useChatAgentActions();
@@ -289,17 +302,25 @@ function ChatReconcile({ row, view, t, mode }: ChatRowViewProps): ReactElement {
   const injects = reconcile === undefined ? [] : view.injects.filter((entry) => entry.source.kind === 'reconcile'
     && (entry.source.key === reconcile.driftId || entry.source.key.startsWith(reconcile.driftId)));
   const inject = injects.at(-1);
-  const assigned = inject !== undefined && inject.status !== 'failed';
-  const offline = inject !== undefined && inject.status === 'failed';
+  /*
+   * 已处理以投影为准：policy/用户结算后事件可能晚一步到，卡片不能还停在
+   * 「需要你处理」并留着已经点不动的按钮。outstanding 仍为真表示差异还在，
+   * 那不是已处理。
+   */
+  const stillOutstanding = reconcile?.outstanding === true || row.status?.label === t('executor.chat.reconcile.outstanding');
+  const handled = stillOutstanding ? false : (reconcile?.status === 'resolved' || row.reconcileState === 'resolved');
+  const assigned = !handled && inject !== undefined && inject.status !== 'failed';
+  const offline = !handled && inject !== undefined && inject.status === 'failed';
   /* 系统重试只属于 failed；escalate 还没人接就是「需要你处理」，不是机器在重试。 */
-  const retrying = row.reconcileState === 'failed';
-  const resolved = (row.reconcileState === 'resolved' || row.reconcileState === 'finished') && reconcile?.outstanding !== true;
+  const retrying = !handled && row.reconcileState === 'failed';
   const diff = reconcile?.diff ?? [];
-  const options: readonly string[] = assigned || resolved ? []
+  const options: readonly string[] = handled || assigned ? []
     : offline ? ['adopt', 'ignore', 'retry', 'halt', 'flatten']
       : retrying || row.reconcileDecision === 'halt' ? ['halt', 'flatten']
         : ['adopt', 'ignore', 'retry', 'halt', 'flatten'];
-  const state = assigned ? t('executor.chat.reconcile.agentState') : offline ? t('executor.chat.reconcile.offlineState') : retrying ? t('executor.chat.reconcile.retryState') : t('executor.chat.reconcile.manualState');
+  const state = handled ? t('executor.chat.reconcile.doneState') : assigned ? t('executor.chat.reconcile.agentState') : offline ? t('executor.chat.reconcile.offlineState') : retrying ? t('executor.chat.reconcile.retryState') : t('executor.chat.reconcile.manualState');
+  const title = copy?.subject ?? row.title;
+  const body = copy?.body ?? row.body;
   const localLabel = copy?.localLabel ?? t('executor.chat.field.local');
   const venueLabel = copy?.venueLabel ?? t('executor.chat.field.venue');
   /* 对账把「这一侧没有」写成 missing；这是哨兵值，不是用户要读的字面量。 */
@@ -315,8 +336,11 @@ function ChatReconcile({ row, view, t, mode }: ChatRowViewProps): ReactElement {
           <time className="dsh-invest-executor-session-chat-card-time" data-chat-time>{formatChatClock(row.time, t)}</time>
           {row.meta === undefined || row.meta.length === 0 ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{row.meta.join(' · ')}</div>}
           <div className="dsh-invest-executor-session-chat-exception-label" data-chat-exception-label>{t('executor.chat.reconcile.exceptionLabel')}</div>
-          <div className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</div>
-          {row.body === undefined ? null : <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>}
+          <div className="dsh-invest-executor-session-chat-head">
+            <div className="dsh-invest-executor-session-chat-title" data-chat-title>{title}</div>
+            {handled ? <span className="dsh-invest-executor-session-chat-status" data-chat-reconcile-status data-tone="ok">{t('executor.chat.reconcile.doneState')}</span> : null}
+          </div>
+          {body === undefined ? null : <div className="dsh-invest-executor-session-chat-body" data-chat-body>{body}</div>}
           {diff.length === 0 ? null : (
             <div className="dsh-invest-executor-session-chat-diff" data-chat-diff>
               {diff.length === 1 ? (
@@ -335,7 +359,7 @@ function ChatReconcile({ row, view, t, mode }: ChatRowViewProps): ReactElement {
             </div>
           )}
           {copy === undefined || copy.fields.length === 0 ? null : <ChatFields fields={copy.fields} />}
-          {reconcile === undefined ? null : <AgentFollowup row={row} view={view} t={t} mode={mode} />}
+          {reconcile === undefined || handled ? null : <AgentFollowup row={row} view={view} t={t} mode={mode} />}
           {options.length === 0 ? null : (
             <div className="dsh-invest-executor-session-chat-followup" data-chat-followup>
               {options.map((key) => (
@@ -415,6 +439,10 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
   /* 已裁决的审批不再显示「等待审批/去底部审批」：超时/撤回由回执行承担。 */
   const waiting = relatedApproval?.outcome === undefined;
   const pendingApproval = waiting ? relatedApproval : undefined;
+  /* 审批结算后动作卡改用审批结论；已有动作结果时以动作结果为准。 */
+  const settled = relatedApproval === undefined ? undefined : approvalStatus(t, relatedApproval);
+  const stillPending = row.status === undefined || row.status.label === t('executor.chat.result.pending');
+  const status = stillPending ? settled ?? row.status : row.status;
   const title = pendingApproval === undefined ? row.title : t('executor.chat.approval.waitingHeadline');
   const minutes = pendingApproval === undefined ? 0 : Math.max(1, Math.ceil(pendingApproval.remainingMs / 60_000));
   const pendingHint = minutes > 0 && pendingApproval !== undefined && pendingApproval.remainingMs > 0
@@ -431,10 +459,10 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
           {meta === undefined ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{meta}</div>}
           <div className="dsh-invest-executor-session-chat-head">
             <span className="dsh-invest-executor-session-chat-title" data-chat-title>{title}</span>
-            {row.status === undefined ? null : mode === 'compact' ? (
-              <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
+            {status === undefined ? null : mode === 'compact' ? (
+              <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={status.tone} title={status.label} aria-label={status.label} />
             ) : (
-              <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
+              <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={status.tone}>{status.label}</span>
             )}
             <time className="dsh-invest-executor-session-chat-card-time" data-chat-time>{formatChatClock(row.time, t)}</time>
           </div>
