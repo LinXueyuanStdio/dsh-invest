@@ -20,6 +20,8 @@ export type MarketWatchTransport = 'websocket' | 'polling' | 'connecting';
 /** 一条 bar 订阅的结构化身份。 */
 export interface InvestMarketWatchSubject {
   readonly venue: string;
+  /** 规范市场键（`spot` / `linear-usdt` / …）；多市场 venue 必须给，否则按 ticker 形状推断。 */
+  readonly market?: string;
   readonly ticker: string;
   readonly timeframe: MarketWatchTimeframe;
   readonly session?: 'regular' | 'extended';
