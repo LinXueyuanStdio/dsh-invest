@@ -199,14 +199,15 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
       const payload = recordOf(result.data);
       const rows = payload === undefined ? [] : arrayOf(payload['rows']);
       const sinceDay = shanghaiDay(since);
-      const wantedTickers = new Set((spec.subjects ?? []).map((subject) => subject.ticker));
+      const subjectsByTicker = new Map((spec.subjects ?? []).map((subject) => [subject.ticker, subject] as const));
       const out: EventCandidate[] = [];
       for (const raw of rows) {
         const row = recordOf(raw);
         if (row === undefined) continue;
         const id = textOf(row['id']);
         const ticker = textOf(row['ticker']);
-        if (wantedTickers.size > 0 && (ticker === undefined || !wantedTickers.has(ticker))) continue;
+        const subject = ticker === undefined ? undefined : subjectsByTicker.get(ticker);
+        if (subjectsByTicker.size > 0 && subject === undefined) continue;
         const name = textOf(row['name']);
         const title = textOf(row['title']);
         const publishedAt = textOf(row['publishedAt']);
@@ -220,6 +221,7 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
           at,
           title: ticker === undefined || name === undefined ? title : `${name}(${ticker}) ${title}`,
           summary: ['巨潮公告', name, ticker].filter((one): one is string => one !== undefined).join(' · '),
+          ...(subject === undefined ? {} : { subjects: [subject] }),
           ...(url === undefined ? {} : { url }),
         });
       }
@@ -241,7 +243,7 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
       const sinceDay = shanghaiDay(since);
       const sinceMs = Date.parse(since);
       const nowMs = Date.now();
-      const wantedTickers = new Set((spec.subjects ?? []).map((subject) => subject.ticker));
+      const subjectsByTicker = new Map((spec.subjects ?? []).map((subject) => [subject.ticker, subject] as const));
       const out: EventCandidate[] = [];
 
       if (service.hasDataset('eastmoney:earnings-forecast')) {
@@ -254,7 +256,8 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
             const row = recordOf(raw);
             if (row === undefined) continue;
             const ticker = textOf(row['ticker']);
-            if (wantedTickers.size > 0 && (ticker === undefined || !wantedTickers.has(ticker))) continue;
+            const subject = ticker === undefined ? undefined : subjectsByTicker.get(ticker);
+            if (subjectsByTicker.size > 0 && subject === undefined) continue;
             const name = textOf(row['name']);
             const noticeDate = textOf(row['noticeDate']);
             const forecastType = textOf(row['forecastType']);
@@ -276,7 +279,7 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
               at,
               title,
               ...(details.length === 0 ? {} : { summary: details.join(' · ') }),
-              subjects: [{ venue: 'eastmoney', ticker }],
+              ...(subject === undefined ? {} : { subjects: [subject] }),
             });
           }
         }
