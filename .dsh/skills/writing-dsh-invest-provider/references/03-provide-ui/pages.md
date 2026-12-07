@@ -32,7 +32,7 @@ ctx.inject(['invest'], (injected) => {
 - `id` **没有命名空间校验**（核心自己就用裸 id），但它是路径，换 id 等于换入口。
 - `nav.show(id)` 在没接线或没这一项时返回 `false`。
 - 页面组件收到 `InvestNavPageProps`（`locale` / `sessionId` / `workspace` / `renderSlot`），
-  与首页 tab 一样**不带数据端口**：取数见 [`data-in-ui.md`](./data-in-ui.md)。
+  与首页 tab 一样**不带数据端口**：取数见 `<skill_dir>/references/03-provide-ui/data-in-ui.md`。
 - 注册时如果工作台的壳已经挂好，会立刻 `setPage`，所以注册完就能切过去。
 
 ## 2 · 页面栈（`pages`）
@@ -97,7 +97,7 @@ export function apply(ctx: ClientCtx): void {
 - 只是想打开某只标的 → 用 `openInstrument`，别自己注册 `instrument` 页。
 - 要打开**自己的**整页 → 自己注册 kind，再用 `pages.open`。
 - 卡片上的「整页」目标用 `target.kind: 'stack'`，`pageKind` 就是这里注册的 kind
-  （[`home.md`](./home.md) §3.4）。
+  （`<skill_dir>/references/03-provide-ui/home.md` §3.4）。
 
 `sharedId` 是入口卡片标题 ↔ 页面标题的 Motion `layoutId`；不做共享元素就留空。
 
@@ -119,4 +119,4 @@ invest.nav.register({ id: 'acme', order: 40, title: () => 'Acme', component: …
 ```
 
 真实页面：点开入口 → 断言整页文本 → 按 Esc/返回 → 断言回到原处
-（步骤见 [`../08-testing.md`](../08-testing.md) §4）。
+（步骤见 `<skill_dir>/references/08-testing.md` §4）。

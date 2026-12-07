@@ -1,7 +1,7 @@
 # K 线：history / catalog / lake
 
 这是「图表只有一根 K 线」「往左拖没历史」「日期差一天」这一族问题的**唯一**参考。
-检查清单是 [`../10-checklists/01-data-source.md`](../10-checklists/01-data-source.md)，字段与
+检查清单是 `<skill_dir>/references/10-checklists/01-data-source.md`，字段与
 路由见 [目录与 K 线](https://docs.dsh-invest.com/provider-catalog-history)。
 
 ## 1 · 一次读经过谁
@@ -151,7 +151,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
   上游把盘前盘后混在一起时，用与 `clock` 相同的边界自己过滤。
   湖整条跳过 extended（只存常规时段）。
 - 只有真的存在盘前/盘后 bar 才声明 `clock.extended` —— 没验证过的阴影比没有更糟。
-- 假期两套口径见 [`venue-manifest.md`](./venue-manifest.md) §3 末。
+- 假期两套口径见 `<skill_dir>/references/02-provide-data/venue-manifest.md` §3 末。
 - `clock` 还驱动日历、时段底纹、开市状态。时钟错了，实时图会显得「卡住」。
 
 ## 8 · 没有 stream 时

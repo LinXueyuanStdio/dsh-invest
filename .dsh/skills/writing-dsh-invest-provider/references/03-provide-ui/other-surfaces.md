@@ -40,7 +40,7 @@
 
 `watchlist.features` 是**另一张**能力表（`WATCHLIST_FEATURES`），
 与 `invest.features` 不通用。列的数据来自报价行的 `cells`（见
-[`../02-provide-data/detail-quote-stream.md`](../02-provide-data/detail-quote-stream.md) §2）：
+`<skill_dir>/references/02-provide-data/detail-quote-stream.md` §2）：
 **`quote.caps.fields` 没声明的字段，核心会丢掉**，列永远是空的。
 
 ## 3 · 图表 14 个接缝
@@ -79,7 +79,7 @@
 `run`/`mount` 抛错只 warn）；`api.marks` 不是注册方法，换标的/周期会被清空。
 
 先例：pine 的 `defaultEngine`；ccxt / longbridge 的周期表（见
-[`../02-provide-data/bars.md`](../02-provide-data/bars.md)）。其余 13 项没有生产先例。
+`<skill_dir>/references/02-provide-data/bars.md`）。其余 13 项没有生产先例。
 
 ### 3.1 `charts`（周期表 / 浏览器直连）
 

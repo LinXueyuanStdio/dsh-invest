@@ -46,7 +46,7 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 | 单只报价投影 | `GET /router/quote?instrument=` | snapshot（只有测试在用） |
 | 详情 | `GET /dsh-invest/detail/:venue/:ticker/:section` | DetailService → 你的 `detail` |
 | 自选报价 | `GET /dsh-invest/watchlist/quotes?ids=` | QuoteService → quote 切面 / ticker / bars |
-| 推送 | `WS /dsh-invest/mux` | 17 个 kind 的闭集，见 [`detail-quote-stream.md`](./detail-quote-stream.md) §5 |
+| 推送 | `WS /dsh-invest/mux` | 17 个 kind 的闭集，见 `<skill_dir>/references/02-provide-data/detail-quote-stream.md` §5 |
 | dataset | `GET /dsh-invest/datasets`、`GET /datasets/:id?params=` | DatasetReader（**诊断口**，界面不读） |
 | dataset / scene 推送 | 同一个 mux 的 `dataset` kind | DatasetHub：**先判 scene，再回落 provider** |
 | 场景账本 | `GET /dsh-invest/scenes`、`PUT /scenes/:scene/{exclude,pin}` | 场景仲裁器 |
@@ -71,7 +71,7 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 | 场景打分 | `reliability × speed × freshness`，熔断与粘滞 |
 
 **例外只有凭据**：token 可以自己缓存，行情别缓存。自己缓存 bar 会丢 `asOf`、`stale`
-与 `from/to/limit` 语义，界面就会把旧数据当新数据（[`bars.md`](./bars.md) §9）。
+与 `from/to/limit` 语义，界面就会把旧数据当新数据（`<skill_dir>/references/02-provide-data/bars.md` §9）。
 
 ## 4 · 四条主要链路
 
@@ -88,7 +88,7 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 ```
 
 选源只决定**先问谁**；第二个候选成功会接管并记 `scene.failover`。`declared` 模式下
-没有仲裁、没有回退（部署方开关）。细节与分页契约见 [`bars.md`](./bars.md)。
+没有仲裁、没有回退（部署方开关）。细节与分页契约见 `<skill_dir>/references/02-provide-data/bars.md`。
 
 ### 4.2 批量报价
 
@@ -141,7 +141,7 @@ DatasetReader。所以：
 
 插件页的分类行与行页走核心的**静态目录**，与 `plugin` 是两件事：前者管「分组、chips、
 coverage、配置齿轮」，后者管「这一刻注册了什么」。外部包不在静态目录里时没有分组行，
-数据照常工作；想有分组行，见 [`../03-provide-ui/other-surfaces.md`](../03-provide-ui/other-surfaces.md) §5。
+数据照常工作；想有分组行，见 `<skill_dir>/references/03-provide-ui/other-surfaces.md` §5。
 
 ## 6 · 链路断点清单
 
@@ -173,4 +173,4 @@ GET /dsh-invest/datasets         # 目录（不含 scene）
 
 数据没到时，从最后一层往回查：界面订阅 → mux 帧 → `/data` 路由 → 选源日志
 （`scene.failover`）→ 你的 facet 日志。日志与遥测的口径见
-[`../09-triage.md`](../09-triage.md) §0。
+`<skill_dir>/references/09-triage.md` §0。

@@ -5,8 +5,8 @@ venue / symbol / timeframe 轴，所以**不要**拿 venue 硬套。
 
 **场景（scene）不是第二个 dataset**：应用插件声明「语义槽位」，provider 用
 `provideSceneBinding` 自荐「我能以这个版本供它」。**行情页卡片走 scene**（见
-[`scenes.md`](./scenes.md)）；**首页卡片走 dataset + 首页卡片注册表**（见
-[`../03-provide-ui/home.md`](../03-provide-ui/home.md) §3），不要把每张卡片造成一个 scene。
+`<skill_dir>/references/02-provide-data/scenes.md`）；**首页卡片走 dataset + 首页卡片注册表**（见
+`<skill_dir>/references/03-provide-ui/home.md` §3），不要把每张卡片造成一个 scene。
 
 先例：热榜/北向/涨停揭秘（ths）、全球行情快照（sina）、热股/板块/涨跌家数等横截面
 （eastmoney）。
@@ -163,7 +163,7 @@ const provider: DatasetProvider = {
 场景不是第二个 dataset：它是**应用插件**声明的语义槽位，你只是候选。行情页的固定卡片
 （`market:global` / `market:breadth` / …）走这条面，首页卡片不走。
 
-契约、现有场景、自荐写法、选择与失败码全部在 [`scenes.md`](./scenes.md)。这里只留三条
+契约、现有场景、自荐写法、选择与失败码全部在 `<skill_dir>/references/02-provide-data/scenes.md`。这里只留三条
 与本篇有关的结论：
 
 - 订阅侧两者同形：`ctx.invest.data.subscribe('market:global', …)` 与订阅 dataset 是同一个
@@ -207,13 +207,13 @@ const off = invest.data?.subscribe('acme:hot-list', { market: 'cn' }, onData, on
 
 | 你有 | 该用 | 为什么 |
 |---|---|---|
-| symbol + K 线 | venue `history`（[`venue-manifest.md`](./venue-manifest.md) / [`bars.md`](./bars.md)） | OHLCV/周期/缺口语义会被摊平成字段表 |
+| symbol + K 线 | venue `history`（`<skill_dir>/references/02-provide-data/venue-manifest.md` / `<skill_dir>/references/02-provide-data/bars.md`） | OHLCV/周期/缺口语义会被摊平成字段表 |
 | 要出现在图表标的选择器 | venue `catalog` | 目录有市场/代码规则 |
-| 「一只标的的详情」 | venue `detail` 切面（[`detail-quote-stream.md`](./detail-quote-stream.md)） | 核心已把三个 section 包成 core-owned dataset（`dsh-invest:detail-*`）；**别自己注册这三个 id** |
+| 「一只标的的详情」 | venue `detail` 切面（`<skill_dir>/references/02-provide-data/detail-quote-stream.md`） | 核心已把三个 section 包成 core-owned dataset（`dsh-invest:detail-*`）；**别自己注册这三个 id** |
 | 「自选这几行的报价」 | venue `quote` 切面 | 批量报价有 `caps.batch`、未覆盖的 id 放 `missing`；页面消费走 `ctx.invest.quotes`。**为每只标的开一份 dataset 就是返工** |
 | 「全市场 24h 涨跌/成交额」 | venue `snapshot` 切面 | 一次全量；不是一次命名读取 |
-| 应用页面的卡片槽位（涨跌家数/指数估值/全球快照…） | scene（[`scenes.md`](./scenes.md)） | 换源、熔断、`degraded` 由核心记账；造成 dataset 就得自己实现一遍 |
-| 给 agent 一个「读某份数据」的动作 | 动作（[`06-actions.md`](../06-actions.md)） | dataset 没有动作族 |
+| 应用页面的卡片槽位（涨跌家数/指数估值/全球快照…） | scene（`<skill_dir>/references/02-provide-data/scenes.md`） | 换源、熔断、`degraded` 由核心记账；造成 dataset 就得自己实现一遍 |
+| 给 agent 一个「读某份数据」的动作 | 动作（`<skill_dir>/references/06-actions.md`） | dataset 没有动作族 |
 
 一句话：**没有标的轴的横截面 JSON** → dataset；**有标的轴** → venue 的对应切面；
 **别人（应用）定义的语义槽位** → scene。

@@ -5,6 +5,8 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin packag
 
 # 写一个 dsh-invest 插件
 
+文中 `<skill_dir>` 指本技能所在目录（安装后通常是 `.agents/skills/writing-dsh-invest-provider/`）。
+
 核心是**微内核**：只认识契约与空表。你的包把外部世界翻译成它认识的形状，并/或在它
 画好的界面里加东西。你的包是一个普通 npm 包：依赖已安装的 `dsh-invest`，不读核心源码。
 
@@ -14,12 +16,12 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin packag
 
 | 场景 | 一句话 | 从这里进 |
 |---|---|---|
-| **提供数据** | 把上游的 K 线 / 报价 / 资讯 / 榜单 / 账户翻译成核心认识的切面、dataset 或场景自荐 | [`references/02-provide-data/README.md`](./references/02-provide-data/README.md) |
-| **提供界面** | 往首页 tab / 卡片、详情页 tab、一级页面、页面栈、自选列、图表、执行会话里加东西 | [`references/03-provide-ui/README.md`](./references/03-provide-ui/README.md) |
+| **提供数据** | 把上游的 K 线 / 报价 / 资讯 / 榜单 / 账户翻译成核心认识的切面、dataset 或场景自荐 | `<skill_dir>/references/02-provide-data/README.md` |
+| **提供界面** | 往首页 tab / 卡片、详情页 tab、一级页面、页面栈、自选列、图表、执行会话里加东西 | `<skill_dir>/references/03-provide-ui/README.md` |
 
 两者可以同时做（东财 = venue + dataset + 首页卡片 + 详情 tab），但**每个面各走各的注册表**。
 
-`references/` 的编号就是阅读顺序：`00` 契约地图 → `01` 选面 → `02` 提供数据 / `03` 提供界面
+`<skill_dir>/references/` 的编号就是阅读顺序：`00` 契约地图 → `01` 选面 → `02` 提供数据 / `03` 提供界面
 → `04`–`09` 支撑主题 → `10` 检查清单。
 
 公开文档站按主题拆得更细：<https://docs.dsh-invest.com/>。本技能讲**怎么做与哪里会错**，
@@ -27,39 +29,39 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin packag
 
 ## 先读（两页，十分钟）
 
-1. [`references/00-map.md`](./references/00-map.md) —— 有哪些面、每个面的公开契约是哪个
+1. `<skill_dir>/references/00-map.md` —— 有哪些面、每个面的公开契约是哪个
    入口、「代码就是这样但没人写下来」的非对称。
-2. [`references/01-decide.md`](./references/01-decide.md) —— 需求该落到哪个面、
+2. `<skill_dir>/references/01-decide.md` —— 需求该落到哪个面、
    **不该用哪个面**（大多数返工是选错）。
 
-**从零建包**：复制 [`templates/provider/`](./templates/provider/)（一个能通过
-`pnpm run check:all` 的最小包），按 [`templates/README.md`](./templates/README.md) 改
+**从零建包**：复制 `<skill_dir>/templates/provider`（一个能通过
+`pnpm run check:all` 的最小包），按 `<skill_dir>/templates/README.md` 改
 6 处。`src/host/` 与 `src/client/` 是两种交付的样例，按需取用。
 
 ## 路由表
 
 | 我要做的事 | 读 |
 |---|---|
-| 包骨架、tsconfig、构建自检、装进 DSH | [`04-package.md`](./references/04-package.md) |
-| **数据整体架构**：注册、路由、缓存、谁消费 | [`02-provide-data/architecture.md`](./references/02-provide-data/architecture.md) |
-| manifest：字段、8 个切面、caps、校验全集 | [`02-provide-data/venue-manifest.md`](./references/02-provide-data/venue-manifest.md) |
-| K 线：分页、时间戳、空页、catalog、lake | [`02-provide-data/bars.md`](./references/02-provide-data/bars.md) |
-| 详情、批量报价、快照、推送（含盘口与私有流） | [`02-provide-data/detail-quote-stream.md`](./references/02-provide-data/detail-quote-stream.md) |
-| 榜单/资金流/任意 JSON；给首页卡片供数 | [`02-provide-data/datasets.md`](./references/02-provide-data/datasets.md) |
-| 应用声明的语义槽位（行情页卡片） | [`02-provide-data/scenes.md`](./references/02-provide-data/scenes.md) |
-| 执行面：账户、下单、adapter、模拟/实盘 | [`02-provide-data/execution.md`](./references/02-provide-data/execution.md) |
-| 让用户填 API Key；自己读写凭据 | [`05-config-credentials.md`](./references/05-config-credentials.md) |
-| 给 agent / CLI 一个动作 | [`06-actions.md`](./references/06-actions.md) |
-| **界面插入点位总表**、选点判据、取数入口 | [`03-provide-ui/README.md`](./references/03-provide-ui/README.md) |
-| 首页 tab / 卡片 / 热榜 / 整页替换 | [`03-provide-ui/home.md`](./references/03-provide-ui/home.md) |
-| 标的详情页 8 个插槽与模板 | [`03-provide-ui/instrument-detail.md`](./references/03-provide-ui/instrument-detail.md) |
-| 一级页面、页面栈、打开详情 | [`03-provide-ui/pages.md`](./references/03-provide-ui/pages.md) |
-| 工作台、自选、图表 14 接缝、执行会话页签、插件页 | [`03-provide-ui/other-surfaces.md`](./references/03-provide-ui/other-surfaces.md) |
-| 界面里怎么取数（bars / quotes / dataset / 自己的路由） | [`03-provide-ui/data-in-ui.md`](./references/03-provide-ui/data-in-ui.md) |
-| 指标引擎、回测引擎、风控规则 | [`07-engines.md`](./references/07-engines.md) |
-| 测试、一致性套件、真实页面验收 | [`08-testing.md`](./references/08-testing.md) |
-| 「装了没反应 / 只有一根 K 线 / 搜不到 / 盘口空 / 卡片不出现」 | [`09-triage.md`](./references/09-triage.md) |
-| 提交前逐条过 | [`10-checklists/README.md`](./references/10-checklists/README.md) |
+| 包骨架、tsconfig、构建自检、装进 DSH | `<skill_dir>/references/04-package.md` |
+| **数据整体架构**：注册、路由、缓存、谁消费 | `<skill_dir>/references/02-provide-data/architecture.md` |
+| manifest：字段、8 个切面、caps、校验全集 | `<skill_dir>/references/02-provide-data/venue-manifest.md` |
+| K 线：分页、时间戳、空页、catalog、lake | `<skill_dir>/references/02-provide-data/bars.md` |
+| 详情、批量报价、快照、推送（含盘口与私有流） | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` |
+| 榜单/资金流/任意 JSON；给首页卡片供数 | `<skill_dir>/references/02-provide-data/datasets.md` |
+| 应用声明的语义槽位（行情页卡片） | `<skill_dir>/references/02-provide-data/scenes.md` |
+| 执行面：账户、下单、adapter、模拟/实盘 | `<skill_dir>/references/02-provide-data/execution.md` |
+| 让用户填 API Key；自己读写凭据 | `<skill_dir>/references/05-config-credentials.md` |
+| 给 agent / CLI 一个动作 | `<skill_dir>/references/06-actions.md` |
+| **界面插入点位总表**、选点判据、取数入口 | `<skill_dir>/references/03-provide-ui/README.md` |
+| 首页 tab / 卡片 / 热榜 / 整页替换 | `<skill_dir>/references/03-provide-ui/home.md` |
+| 标的详情页 8 个插槽与模板 | `<skill_dir>/references/03-provide-ui/instrument-detail.md` |
+| 一级页面、页面栈、打开详情 | `<skill_dir>/references/03-provide-ui/pages.md` |
+| 工作台、自选、图表 14 接缝、执行会话页签、插件页 | `<skill_dir>/references/03-provide-ui/other-surfaces.md` |
+| 界面里怎么取数（bars / quotes / dataset / 自己的路由） | `<skill_dir>/references/03-provide-ui/data-in-ui.md` |
+| 指标引擎、回测引擎、风控规则 | `<skill_dir>/references/07-engines.md` |
+| 测试、一致性套件、真实页面验收 | `<skill_dir>/references/08-testing.md` |
+| 「装了没反应 / 只有一根 K 线 / 搜不到 / 盘口空 / 卡片不出现」 | `<skill_dir>/references/09-triage.md` |
+| 提交前逐条过 | `<skill_dir>/references/10-checklists/README.md` |
 
 ## 十三条硬约束
 
@@ -93,13 +95,13 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin packag
     不是整页起不来。
 11. **数据 ≠ 界面**：注册了数据不等于界面上出现。首页卡片要**两半**（host 元数据 + client
     组件）；行情页卡片要 **scene binding** 且版本相等；详情只消费 `detail` 切面。
-    各自的断点见 [`02-provide-data/README.md`](./references/02-provide-data/README.md) §3。
+    各自的断点见 `<skill_dir>/references/02-provide-data/README.md` §3。
 12. **验证到「看得见图」**：`describeVenue` → 包内 `check:all` → 装进 profile 的真实页面，
     且验收必须断言真实数据（`bars.length > 1`、盘口有档、`quote.rows.length > 0`、卡片里有数）。
     只断言 200 会放过「1 根 K 线」「空盘口」「自选一行价格都没有」。
 13. **新增 provider 只接官方公开接口**：发布方自己的、有文档的 API，或官网数据栏目直链、
     无鉴权、按期发布的静态文件。不做网页抓取，也不用从网页/App 里反推的无文档接口。
-    判据只作用于新增包；既有包原地保留。见 [`01-decide.md`](./references/01-decide.md) §6。
+    判据只作用于新增包；既有包原地保留。见 `<skill_dir>/references/01-decide.md` §6。
 
 ## 两条经验
 
@@ -125,5 +127,5 @@ dsh plugin --profile web add .
 ```
 
 第 3 步之后打开真实页面，断言真实数据并截图；截图的读法见
-[`08-testing.md`](./references/08-testing.md) §4。发布到 npm 用 `npm publish`，
+`<skill_dir>/references/08-testing.md` §4。发布到 npm 用 `npm publish`，
 通道与安装细节见 <https://docs.dsh-invest.com/publishing>。

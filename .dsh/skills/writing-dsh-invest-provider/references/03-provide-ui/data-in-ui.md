@@ -54,7 +54,7 @@ status(): StreamStatus
 - 帧字段：`data` / `asOf` / `stale?`（上游这次没刷新成功，这是 last-good）/
   `source?` / `degraded?`（后两者只有 scene 路径有）。
 - **scene id 与 dataset id 用同一个方法**：Hub 先判场景，再回落 dataset
-  （[`../02-provide-data/scenes.md`](../02-provide-data/scenes.md) §5）。
+  （`<skill_dir>/references/02-provide-data/scenes.md` §5）。
 - 账本缺席（宿主重载）时：`onStatus('down')` + 一条**可重试**的 `onError`，退订是空函数 ——
   不要把这当成「源坏了」。
 
@@ -120,11 +120,11 @@ type DatasetState<T> =
    或在 host 半自己取数。
 2. **不要为「一次读取」再造一层**：`invest.data` 刻意没有 `read`。
 3. **不要自己缓存行情**：`stale` / `asOf` / `cached` 的语义比缓存本身重要；自己缓存 bar
-   会丢窗口与新鲜度（[`../02-provide-data/bars.md`](../02-provide-data/bars.md) §9）。
+   会丢窗口与新鲜度（`<skill_dir>/references/02-provide-data/bars.md` §9）。
 
 ## 8 · 验证
 
 - 单测里注入**替身 data / quotes**，断言：首帧到达前是 `loading`、超时后是 `error` 且有
   `retry`、断线时旧值仍在且标 `stale`、`active=false` 后订阅被释放。
 - 真实页面：断言**真实数字**（不是骨架）、断开上游后旧值仍在且标注更新于何时
-  （步骤见 [`../08-testing.md`](../08-testing.md) §4）。
+  （步骤见 `<skill_dir>/references/08-testing.md` §4）。

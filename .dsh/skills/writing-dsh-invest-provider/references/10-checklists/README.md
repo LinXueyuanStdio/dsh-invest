@@ -5,23 +5,23 @@
 
 | 文件 | 适用 | 什么时候用 |
 |---|---|---|
-| [`01-data-source.md`](./01-data-source.md) | history / catalog / lake | 任何 K 线源；「只有一根 K 线」「往左拖没历史」「价格不对」这一族 |
-| [`02-manifest-lifecycle.md`](./02-manifest-lifecycle.md) | manifest、caps、注册、生命周期 | 新建 venue 或改声明能力 |
-| [`03-chart-client.md`](./03-chart-client.md) | 图表发现、标的、周期、图表贡献 | 源不出现在图表里，或你要往图表里加东西 |
-| [`04-detail-quote-stream.md`](./04-detail-quote-stream.md) | 资讯/公告/简况、批量报价、24h 快照、推送（含盘口与私有流） | catalog/history 之外的读面与推送面 |
-| [`05-execution.md`](./05-execution.md) | 账户、下单、持仓、模拟盘 | 任何带 `execution` 切面的包 |
-| [`06-dataset-and-config.md`](./06-dataset-and-config.md) | dataset、providerConfig、凭据 | 榜单/资金流、要用户填 Key |
-| [`07-client-plugin.md`](./07-client-plugin.md) | 浏览器半：窗口/面板/自选/导航/详情页 | 你要在界面里加东西 |
-| [`08-packaging-and-verification.md`](./08-packaging-and-verification.md) | 包、装进 DSH、测试、真实页面、发布 | 每一个包，提交前 |
+| `<skill_dir>/references/10-checklists/01-data-source.md` | history / catalog / lake | 任何 K 线源；「只有一根 K 线」「往左拖没历史」「价格不对」这一族 |
+| `<skill_dir>/references/10-checklists/02-manifest-lifecycle.md` | manifest、caps、注册、生命周期 | 新建 venue 或改声明能力 |
+| `<skill_dir>/references/10-checklists/03-chart-client.md` | 图表发现、标的、周期、图表贡献 | 源不出现在图表里，或你要往图表里加东西 |
+| `<skill_dir>/references/10-checklists/04-detail-quote-stream.md` | 资讯/公告/简况、批量报价、24h 快照、推送（含盘口与私有流） | catalog/history 之外的读面与推送面 |
+| `<skill_dir>/references/10-checklists/05-execution.md` | 账户、下单、持仓、模拟盘 | 任何带 `execution` 切面的包 |
+| `<skill_dir>/references/10-checklists/06-dataset-and-config.md` | dataset、providerConfig、凭据 | 榜单/资金流、要用户填 Key |
+| `<skill_dir>/references/10-checklists/07-client-plugin.md` | 浏览器半：窗口/面板/自选/导航/详情页 | 你要在界面里加东西 |
+| `<skill_dir>/references/10-checklists/08-packaging-and-verification.md` | 包、装进 DSH、测试、真实页面、发布 | 每一个包，提交前 |
 
 ## 怎么用
 
-1. 先读 [`../00-map.md`](../00-map.md)（有哪些面）与 [`../01-decide.md`](../01-decide.md)（选哪个面）；
-   两个大场景直接进 [`../02-provide-data/README.md`](../02-provide-data/README.md) /
-   [`../03-provide-ui/README.md`](../03-provide-ui/README.md)。
+1. 先读 `<skill_dir>/references/00-map.md`（有哪些面）与 `<skill_dir>/references/01-decide.md`（选哪个面）；
+   两个大场景直接进 `<skill_dir>/references/02-provide-data/README.md` /
+   `<skill_dir>/references/03-provide-ui/README.md`。
 2. 挑对应分类的文件。
 3. 从上往下走。**P0 项先写测试**（配方通常就在条目里）——没有测试的清单项只是意见。
-4. 跑 [`08-packaging-and-verification.md`](./08-packaging-and-verification.md) 里的命令。
+4. 跑 `<skill_dir>/references/10-checklists/08-packaging-and-verification.md` 里的命令。
 5. code review 时用同一份清单，每条标注证据（测试名或真实页面截图）。
 
 ## 严重度

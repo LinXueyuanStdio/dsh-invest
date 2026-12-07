@@ -10,21 +10,21 @@ dsh-invest 的界面是**拼出来的**：核心提供工作台外壳与服务�
 
 | # | 想加什么 | 出现在哪 | 注册 | 契约 | 先例 | 分册 |
 |---|---|---|---|---|---|---|
-| 1 | 首页一个 tab | 首页 tablist | `ctx.slots.inject('dsh-invest-home.tabs')` → `register({name,id,order,label}, C)` | `HomeTabsSlotName` / `InvestHomeTabProps` | viben（关注/推荐） | [`home.md`](./home.md) §2 |
-| 2 | 发现页一张卡片 | 发现 tab 的瀑布流 | host `ctx.investHomeCards.register({id,dataset,target,…})` **+** client `slots.register('dsh-invest-home.cards')` | `HomeCardRegistration` / `HomeCardProps` | 东财 15 张、腾讯 2 张 | [`home.md`](./home.md) §3 |
-| 3 | 卡片详情页 | 点卡片标题后 | client `slots.register('dsh-invest-home.card-details')`（同 id） | `HomeCardDetailProps` | 东财 | [`home.md`](./home.md) §3.3 |
-| 4 | 热榜卡片 | 热榜 tab | host 注册加 `board:'hotboard'` + client `slots.register('dsh-invest-home.hotboard.cards')` | 同上 | 首页自己的两张热榜卡 | [`home.md`](./home.md) §4 |
-| 5 | 整页替换发现面/热榜面 | 整个 tab 内容区 | `slots.register({name:'dsh-invest-home.discover', priority:<1000})` | `DiscoverSurfaceProps` | 无第三方先例 | [`home.md`](./home.md) §5 |
-| 6 | 详情页一个 tab | 标的详情 tab 条 | `invest.instrumentDetail.slots.registerTab` | `DetailTabContribution` / `DetailContext` | market 的 constituent/fund-flow、东财「分时」 | [`instrument-detail.md`](./instrument-detail.md) §2 |
-| 7 | 详情页 facts / header 动作 / 图表覆盖 / 工具条 / tab 过滤 | 详情页对应槽 | 同上的其余 7 个方法 | 同上 | market（facts/filter） | [`instrument-detail.md`](./instrument-detail.md) §1 |
-| 8 | 详情页版式模板 | 换标的时解析 | `instrumentDetail.templates.register` | `InstrumentDetailTemplate` | market 的 `market:etf` / `market:quote` | [`instrument-detail.md`](./instrument-detail.md) §3 |
-| 9 | 投资面板一个一级页面 | 左侧导航组 | `invest.nav.register` | `InvestNavEntry` | home / market / watchlist / asset | [`pages.md`](./pages.md) §1 |
-| 10 | 面板里的一整页（带返回） | 右栏 tab 的页面栈 | `invest.pages.register` + `pages.open` | `InvestPagesApi` | 首页 `home-card`、market `market:instrument` | [`pages.md`](./pages.md) §2 |
-| 11 | 工作台窗口 / 磁贴 / 数据视图 | 工作台 | `invest.registerWindowType` / `registerWidget` / `registerDataView` | `DataViewProps` / 窗口描述符 | asset（窗口）、watchlist（窗口） | [`other-surfaces.md`](./other-surfaces.md) §1 |
-| 12 | 自选一列 / 行动作 / 详情 tab / 富面板 | 自选表与侧栏 | `invest.watchlist.register*` | `WatchlistRegistry` | watchlist 自己的列与面板 | [`other-surfaces.md`](./other-surfaces.md) §2 |
-| 13 | 图表面板 / 按钮 / 指标 / 图例 / 画法 | Vela 图内 | `invest.chart.*`（14 个接缝） | `ContributionKind` | pine（默认引擎）、ccxt（周期表） | [`other-surfaces.md`](./other-surfaces.md) §3 |
-| 14 | 宿主插件页的徽章 / 分区 / 配置区 | 设置 → 插件 → 某包 | `ctx.slots.inject` + `register({ name: 'plugins.*', … })` | 宿主 slot contract | 核心自己 | [`other-surfaces.md`](./other-surfaces.md) §5 |
-| 15 | 插件页的分类行 / chips / coverage | 设置 → 插件 → 数据源 | 核心的静态目录（外部包通常没有行） | `ProviderCatalogEntry` | 内置 provider | [`other-surfaces.md`](./other-surfaces.md) §5.2 |
+| 1 | 首页一个 tab | 首页 tablist | `ctx.slots.inject('dsh-invest-home.tabs')` → `register({name,id,order,label}, C)` | `HomeTabsSlotName` / `InvestHomeTabProps` | viben（关注/推荐） | `<skill_dir>/references/03-provide-ui/home.md` §2 |
+| 2 | 发现页一张卡片 | 发现 tab 的瀑布流 | host `ctx.investHomeCards.register({id,dataset,target,…})` **+** client `slots.register('dsh-invest-home.cards')` | `HomeCardRegistration` / `HomeCardProps` | 东财 15 张、腾讯 2 张 | `<skill_dir>/references/03-provide-ui/home.md` §3 |
+| 3 | 卡片详情页 | 点卡片标题后 | client `slots.register('dsh-invest-home.card-details')`（同 id） | `HomeCardDetailProps` | 东财 | `<skill_dir>/references/03-provide-ui/home.md` §3.3 |
+| 4 | 热榜卡片 | 热榜 tab | host 注册加 `board:'hotboard'` + client `slots.register('dsh-invest-home.hotboard.cards')` | 同上 | 首页自己的两张热榜卡 | `<skill_dir>/references/03-provide-ui/home.md` §4 |
+| 5 | 整页替换发现面/热榜面 | 整个 tab 内容区 | `slots.register({name:'dsh-invest-home.discover', priority:<1000})` | `DiscoverSurfaceProps` | 无第三方先例 | `<skill_dir>/references/03-provide-ui/home.md` §5 |
+| 6 | 详情页一个 tab | 标的详情 tab 条 | `invest.instrumentDetail.slots.registerTab` | `DetailTabContribution` / `DetailContext` | market 的 constituent/fund-flow、东财「分时」 | `<skill_dir>/references/03-provide-ui/instrument-detail.md` §2 |
+| 7 | 详情页 facts / header 动作 / 图表覆盖 / 工具条 / tab 过滤 | 详情页对应槽 | 同上的其余 7 个方法 | 同上 | market（facts/filter） | `<skill_dir>/references/03-provide-ui/instrument-detail.md` §1 |
+| 8 | 详情页版式模板 | 换标的时解析 | `instrumentDetail.templates.register` | `InstrumentDetailTemplate` | market 的 `market:etf` / `market:quote` | `<skill_dir>/references/03-provide-ui/instrument-detail.md` §3 |
+| 9 | 投资面板一个一级页面 | 左侧导航组 | `invest.nav.register` | `InvestNavEntry` | home / market / watchlist / asset | `<skill_dir>/references/03-provide-ui/pages.md` §1 |
+| 10 | 面板里的一整页（带返回） | 右栏 tab 的页面栈 | `invest.pages.register` + `pages.open` | `InvestPagesApi` | 首页 `home-card`、market `market:instrument` | `<skill_dir>/references/03-provide-ui/pages.md` §2 |
+| 11 | 工作台窗口 / 磁贴 / 数据视图 | 工作台 | `invest.registerWindowType` / `registerWidget` / `registerDataView` | `DataViewProps` / 窗口描述符 | asset（窗口）、watchlist（窗口） | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §1 |
+| 12 | 自选一列 / 行动作 / 详情 tab / 富面板 | 自选表与侧栏 | `invest.watchlist.register*` | `WatchlistRegistry` | watchlist 自己的列与面板 | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §2 |
+| 13 | 图表面板 / 按钮 / 指标 / 图例 / 画法 | Vela 图内 | `invest.chart.*`（14 个接缝） | `ContributionKind` | pine（默认引擎）、ccxt（周期表） | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §3 |
+| 14 | 宿主插件页的徽章 / 分区 / 配置区 | 设置 → 插件 → 某包 | `ctx.slots.inject` + `register({ name: 'plugins.*', … })` | 宿主 slot contract | 核心自己 | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §5 |
+| 15 | 插件页的分类行 / chips / coverage | 设置 → 插件 → 数据源 | 核心的静态目录（外部包通常没有行） | `ProviderCatalogEntry` | 内置 provider | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §5.2 |
 | 16 | 行情页 / 资产页里加一块 | —— | **没有插入点位** | —— | —— | 本页 §3 |
 
 **核心私有面**：执行会话页签的注册包没有发布到 npm，外部插件装不上；需要时只能向上游
@@ -97,7 +97,7 @@ book?(query, onBook, onError?): (() => void) | undefined   // 只有详情端有
 没有订阅能力；`subscribeRows?` 按「可见行 × 可见列字段」订阅，能力名是 `quoteFields`。
 
 取数的状态纪律（首帧超时、先吃快照、旧数据不抹掉、重试重订阅）在
-[`data-in-ui.md`](./data-in-ui.md)。
+`<skill_dir>/references/03-provide-ui/data-in-ui.md`。
 
 ## 5 · 三件必做的事
 
@@ -146,10 +146,10 @@ export function apply(ctx: ClientCtx): void {
 
 | 你想做 | 读 |
 |---|---|
-| 首页 tab / 卡片 / 热榜 / 整页替换 | [`home.md`](./home.md) |
-| 标的详情页 tab、facts、模板、8 个插槽 | [`instrument-detail.md`](./instrument-detail.md) |
-| 一级页面、页面栈、打开详情 | [`pages.md`](./pages.md) |
-| 工作台、自选、图表 14 接缝、执行会话页签、插件页 | [`other-surfaces.md`](./other-surfaces.md) |
-| 界面里怎么拿数据、五态与重试 | [`data-in-ui.md`](./data-in-ui.md) |
-| 客户端半的构建与打包（双入口、banner、verify-pack） | [`../../templates/provider/src/client/README.md`](../../templates/provider/src/client/README.md) |
-| 真实浏览器验收 | [`../08-testing.md`](../08-testing.md) §4 |
+| 首页 tab / 卡片 / 热榜 / 整页替换 | `<skill_dir>/references/03-provide-ui/home.md` |
+| 标的详情页 tab、facts、模板、8 个插槽 | `<skill_dir>/references/03-provide-ui/instrument-detail.md` |
+| 一级页面、页面栈、打开详情 | `<skill_dir>/references/03-provide-ui/pages.md` |
+| 工作台、自选、图表 14 接缝、执行会话页签、插件页 | `<skill_dir>/references/03-provide-ui/other-surfaces.md` |
+| 界面里怎么拿数据、五态与重试 | `<skill_dir>/references/03-provide-ui/data-in-ui.md` |
+| 客户端半的构建与打包（双入口、banner、verify-pack） | `<skill_dir>/templates/provider/src/client/README.md` |
+| 真实浏览器验收 | `<skill_dir>/references/08-testing.md` §4 |

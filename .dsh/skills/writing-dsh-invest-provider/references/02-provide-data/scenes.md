@@ -7,7 +7,7 @@
   你只是候选人；换源、熔断、降级、打分由核心记账。
 
 所以：**给行情页的固定卡片供数用 scene；给首页卡片供数用 dataset + 首页卡片注册表。**
-首页卡片那一套在 [`../03-provide-ui/home.md`](../03-provide-ui/home.md) §3。
+首页卡片那一套在 `<skill_dir>/references/03-provide-ui/home.md` §3。
 
 ## 1 · 两张表，两个方向
 

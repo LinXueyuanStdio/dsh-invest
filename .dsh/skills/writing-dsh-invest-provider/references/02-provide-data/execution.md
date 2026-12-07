@@ -172,7 +172,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
 `paper` 是**数据不是计算**：手续费、保证金、资金费入账仍在你这边。
 
 凭据怎么读、怎么掩码、env 怎么兜底见
-[`05-config-credentials.md`](../05-config-credentials.md)（「凭据：读三层，写一处」与「五条禁令」）；
+`<skill_dir>/references/05-config-credentials.md`（「凭据：读三层，写一处」与「五条禁令」）；
 这里只强调执行面特有的两条：
 
 - **核心把用户填的值递过来只有三个口子**：`adapter.credentials.write(...)`（建连接）、
@@ -214,7 +214,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
 5. **别在 `place` 里判断「是不是触发来的」，也别在 `place` 里做仓位/频率上限** ——
    那是另一条链（§10）。
 6. **测试里永远不下真单**：假 adapter / 假执行器；真实凭据只在 opt-in 的只读验收里用
-   （[`10-checklists/05-execution.md`](../10-checklists/05-execution.md) §6）。
+   （`<skill_dir>/references/10-checklists/05-execution.md` §6）。
 
 ## 7 · 私有流：同一个凭据，另一个面
 
@@ -226,7 +226,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
 - `ConnectionInit` **不带凭据**—— 你的 driver 自己按 `spec.credentialRef` 读 store，
   与执行器同一份存储。
 - 这四个通道**目前没有浏览器消费者**：能用 ≠ 用户看得见。通道细节与 `connKey` 见
-  [`detail-quote-stream.md`](./detail-quote-stream.md)。
+  `<skill_dir>/references/02-provide-data/detail-quote-stream.md`。
 
 ## 8 · 注册顺序
 
@@ -257,7 +257,7 @@ export function apply(ctx: InvestHostCtx): void {
 
 下单前的硬规则（仓位上限、频率、黑名单）不是执行面的一部分：注册在
 `ctx.investRiskRules`，由订单门在调用 `place` 之前跑。见
-[`07-engines.md`](../07-engines.md) §3。
+`<skill_dir>/references/07-engines.md` §3。
 
 一句边界：**agent 动作路径上的 gate 只判 `human-approval`**，硬上限只在 HTTP 下单门那条
 路上生效 —— 别把「核心会拦」当成你的安全边界。

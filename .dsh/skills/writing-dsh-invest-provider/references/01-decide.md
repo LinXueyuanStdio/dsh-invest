@@ -1,9 +1,9 @@
 # 01 · 选面
 
 先决定「用哪个面」，再动手。**大多数返工不是写错，是选错。**
-契约总表在 [`00-map.md`](./00-map.md)；两个大场景有各自的入口：
-[`02-provide-data/README.md`](./02-provide-data/README.md) 与
-[`03-provide-ui/README.md`](./03-provide-ui/README.md)。
+契约总表在 `<skill_dir>/references/00-map.md`；两个大场景有各自的入口：
+`<skill_dir>/references/02-provide-data/README.md` 与
+`<skill_dir>/references/03-provide-ui/README.md`。
 
 ## 1 · 先问两句
 
@@ -16,37 +16,37 @@
 
 | 你想让用户/agent 得到 | 面 | 读 | 现实里的先例 |
 |---|---|---|---|
-| 能画 K 线、能被自选报价 | manifest `history` + `catalog` | [`02-provide-data/bars.md`](./02-provide-data/bars.md) | tencent / fmp / sse / szse |
-| 在图表标的选择器里能搜到 | `catalog`（或只给 `symbols` 语法） | [`02-provide-data/venue-manifest.md`](./02-provide-data/venue-manifest.md) | 同上 |
-| 历史回填 / 盘后补数据 | manifest `lake`（+ `history` 热读） | [`02-provide-data/bars.md`](./02-provide-data/bars.md) §11 | binance / ccxt |
-| 详情页的资讯 / 公告 / 简况 | manifest `detail` | [`02-provide-data/detail-quote-stream.md`](./02-provide-data/detail-quote-stream.md) §1 | cninfo / coindesk / coingecko |
-| 详情页的盘口 | manifest `stream` 的 `orderbook` 通道 | [`02-provide-data/detail-quote-stream.md`](./02-provide-data/detail-quote-stream.md) §4 | binance / eastmoney |
-| 自选表的现价（一批） | manifest `quote` | [`02-provide-data/detail-quote-stream.md`](./02-provide-data/detail-quote-stream.md) §2 | binance / tencent / eastmoney |
-| 自选「添加标的」的候选 | manifest `snapshot` | [`02-provide-data/detail-quote-stream.md`](./02-provide-data/detail-quote-stream.md) §3 | binance / polymarket |
-| 实时推送 | manifest `stream` | [`02-provide-data/detail-quote-stream.md`](./02-provide-data/detail-quote-stream.md) §4 | binance / ccxt |
-| 账户、下单、持仓、模拟盘 | manifest `execution` + `adapter` | [`02-provide-data/execution.md`](./02-provide-data/execution.md) | binance / longbridge |
-| 榜单、资金流、任意 JSON | **dataset** | [`02-provide-data/datasets.md`](./02-provide-data/datasets.md) | ths / sina / eastmoney |
-| 给行情页的固定卡片供数 | **dataset + scene binding** | [`02-provide-data/scenes.md`](./02-provide-data/scenes.md) | sina / tencent / eastmoney |
-| 用户要填 API Key 或开关 | **providerConfig** | [`05-config-credentials.md`](./05-config-credentials.md) | binance / fmp |
-| 你的源要取密钥 | `credentialStore` / `credentials` | [`05-config-credentials.md`](./05-config-credentials.md) §3 | fmp / longbridge |
-| 给 agent / CLI 一个可执行动作 | **`investActions`** | [`06-actions.md`](./06-actions.md) | 核心自己的 `detail.*` / `chart.*` |
-| 一种脚本语言的指标引擎 | `investIndicatorEngines` | [`07-engines.md`](./07-engines.md) | pine |
-| 一种回测执行方式 / 下单前硬规则 | `investBacktestEngines` / `investRiskRules` | [`07-engines.md`](./07-engines.md) | 核心内置 |
+| 能画 K 线、能被自选报价 | manifest `history` + `catalog` | `<skill_dir>/references/02-provide-data/bars.md` | tencent / fmp / sse / szse |
+| 在图表标的选择器里能搜到 | `catalog`（或只给 `symbols` 语法） | `<skill_dir>/references/02-provide-data/venue-manifest.md` | 同上 |
+| 历史回填 / 盘后补数据 | manifest `lake`（+ `history` 热读） | `<skill_dir>/references/02-provide-data/bars.md` §11 | binance / ccxt |
+| 详情页的资讯 / 公告 / 简况 | manifest `detail` | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` §1 | cninfo / coindesk / coingecko |
+| 详情页的盘口 | manifest `stream` 的 `orderbook` 通道 | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` §4 | binance / eastmoney |
+| 自选表的现价（一批） | manifest `quote` | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` §2 | binance / tencent / eastmoney |
+| 自选「添加标的」的候选 | manifest `snapshot` | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` §3 | binance / polymarket |
+| 实时推送 | manifest `stream` | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` §4 | binance / ccxt |
+| 账户、下单、持仓、模拟盘 | manifest `execution` + `adapter` | `<skill_dir>/references/02-provide-data/execution.md` | binance / longbridge |
+| 榜单、资金流、任意 JSON | **dataset** | `<skill_dir>/references/02-provide-data/datasets.md` | ths / sina / eastmoney |
+| 给行情页的固定卡片供数 | **dataset + scene binding** | `<skill_dir>/references/02-provide-data/scenes.md` | sina / tencent / eastmoney |
+| 用户要填 API Key 或开关 | **providerConfig** | `<skill_dir>/references/05-config-credentials.md` | binance / fmp |
+| 你的源要取密钥 | `credentialStore` / `credentials` | `<skill_dir>/references/05-config-credentials.md` §3 | fmp / longbridge |
+| 给 agent / CLI 一个可执行动作 | **`investActions`** | `<skill_dir>/references/06-actions.md` | 核心自己的 `detail.*` / `chart.*` |
+| 一种脚本语言的指标引擎 | `investIndicatorEngines` | `<skill_dir>/references/07-engines.md` | pine |
+| 一种回测执行方式 / 下单前硬规则 | `investBacktestEngines` / `investRiskRules` | `<skill_dir>/references/07-engines.md` | 核心内置 |
 
 ## 3 · 界面面
 
 | 你想加什么 | 面 | 读 | 先例 |
 |---|---|---|---|
-| 首页一个 tab | `dsh-invest-home.tabs` 席位 | [`03-provide-ui/home.md`](./03-provide-ui/home.md) §2 | viben |
-| 首页一张发现页卡片 | `investHomeCards` + `.cards` 席位（两半） | [`03-provide-ui/home.md`](./03-provide-ui/home.md) §3 | 东财 / 腾讯 |
-| 首页热榜卡片 | 同上 + `board: 'hotboard'` | [`03-provide-ui/home.md`](./03-provide-ui/home.md) §4 | 首页自己 |
-| 标的详情页的一块 | `instrumentDetail.slots`（8 个插槽） | [`03-provide-ui/instrument-detail.md`](./03-provide-ui/instrument-detail.md) | market / 东财 |
-| 投资面板里的一整页（带返回） | `invest.pages` 页面栈 | [`03-provide-ui/pages.md`](./03-provide-ui/pages.md) §2 | 首页 `home-card` / market |
-| 一级页面（换整个工作区） | `invest.nav.register` | [`03-provide-ui/pages.md`](./03-provide-ui/pages.md) §1 | home / market / asset |
-| 工作台窗口 / 磁贴 / 数据视图 | `registerWindowType` / `registerWidget` / `registerDataView` | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §1 | asset / watchlist |
-| 自选一列 / 行操作 / 富面板 | `invest.watchlist.register*` | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §2 | watchlist |
-| 图表面板 / 按钮 / 指标 / 图例 | `invest.chart.*`（14 接缝） | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §3 | pine / ccxt |
-| 宿主插件页里的一行/一段 | 由核心的插件目录维护 | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §5 | 核心自己 |
+| 首页一个 tab | `dsh-invest-home.tabs` 席位 | `<skill_dir>/references/03-provide-ui/home.md` §2 | viben |
+| 首页一张发现页卡片 | `investHomeCards` + `.cards` 席位（两半） | `<skill_dir>/references/03-provide-ui/home.md` §3 | 东财 / 腾讯 |
+| 首页热榜卡片 | 同上 + `board: 'hotboard'` | `<skill_dir>/references/03-provide-ui/home.md` §4 | 首页自己 |
+| 标的详情页的一块 | `instrumentDetail.slots`（8 个插槽） | `<skill_dir>/references/03-provide-ui/instrument-detail.md` | market / 东财 |
+| 投资面板里的一整页（带返回） | `invest.pages` 页面栈 | `<skill_dir>/references/03-provide-ui/pages.md` §2 | 首页 `home-card` / market |
+| 一级页面（换整个工作区） | `invest.nav.register` | `<skill_dir>/references/03-provide-ui/pages.md` §1 | home / market / asset |
+| 工作台窗口 / 磁贴 / 数据视图 | `registerWindowType` / `registerWidget` / `registerDataView` | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §1 | asset / watchlist |
+| 自选一列 / 行操作 / 富面板 | `invest.watchlist.register*` | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §2 | watchlist |
+| 图表面板 / 按钮 / 指标 / 图例 | `invest.chart.*`（14 接缝） | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §3 | pine / ccxt |
+| 宿主插件页里的一行/一段 | 由核心的插件目录维护 | `<skill_dir>/references/03-provide-ui/other-surfaces.md` §5 | 核心自己 |
 
 **核心私有面不在外部插件的能力范围**：执行会话页签的注册包没有发布到 npm，外部包装不上；
 需要时只能向上游提交贡献，或用一级页面/工作台窗口展示自己的视图。
@@ -85,9 +85,9 @@ viben = 没有 venue（宿主路由 + 首页 tab + 客户端半）。
 | 聚合器 | 用点命名空间（`ccxt.coinbase`）—— 冒号已被 `VENUE:TICKER` 用掉 | 同上 |
 | dataset id / scene 候选 | `<plugin>:<local>`，两段都小写 | 注册期校验 |
 | 贡献 id（图表/列/页面/详情 tab） | `<plugin>:<local>` | 各注册表校验 |
-| 首页 tab id | **没有命名空间校验**；建议 `<plugin>:<local>` 防撞名 | [`03-provide-ui/home.md`](./03-provide-ui/home.md) §2 |
-| 页面 kind | 核心用裸名（`instrument` / `executor-session`）；插件用 `<plugin>:<local>` | [`03-provide-ui/pages.md`](./03-provide-ui/pages.md) §2 |
-| catalog `ticker` | **用户会敲的那个字符串**：股票裸 6 位（`600519`），美股裸代码（`AAPL`） | [`02-provide-data/venue-manifest.md`](./02-provide-data/venue-manifest.md) §10 |
+| 首页 tab id | **没有命名空间校验**；建议 `<plugin>:<local>` 防撞名 | `<skill_dir>/references/03-provide-ui/home.md` §2 |
+| 页面 kind | 核心用裸名（`instrument` / `executor-session`）；插件用 `<plugin>:<local>` | `<skill_dir>/references/03-provide-ui/pages.md` §2 |
+| catalog `ticker` | **用户会敲的那个字符串**：股票裸 6 位（`600519`），美股裸代码（`AAPL`） | `<skill_dir>/references/02-provide-data/venue-manifest.md` §10 |
 | patch 行 | `id` === `name` === 包名 | 插件的 `cordis.patch.yml` |
 
 ## 6 · 新增 provider 的准入

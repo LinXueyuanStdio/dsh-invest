@@ -4,16 +4,16 @@
 形状。这一册回答四个问题：**能在哪些环节注册什么数据**、**它最终出现在哪个界面**、
 **为什么注册了却不出现**、**怎样才算接通**。
 
-契约总表在 [`../00-map.md`](../00-map.md)；这一册只讲数据面。链路细节（选源、缓存、
-路由、mux、归属）在 [`architecture.md`](./architecture.md)。
+契约总表在 `<skill_dir>/references/00-map.md`；这一册只讲数据面。链路细节（选源、缓存、
+路由、mux、归属）在 `<skill_dir>/references/02-provide-data/architecture.md`。
 
 ## 1 · 三种注册面，一次选对
 
 | 注册面 | API | 什么时候用 | 分册 |
 |---|---|---|---|
-| **venue manifest** | `ctx.invest.provideVenue(s)` | 有 symbol 与时间轴：K 线、报价、快照、盘口、详情、湖、执行 | [`venue-manifest.md`](./venue-manifest.md) |
-| **dataset** | `ctx.invest.provideDataset(s)` | 没有标的轴，命名 + 参数的一次 JSON 读取：榜单、资金流、横截面 | [`datasets.md`](./datasets.md) |
-| **scene 自荐** | `ctx.invest.provideSceneBinding(b)` | 应用插件已经声明了语义槽位，你要去当它的候选 | [`scenes.md`](./scenes.md) |
+| **venue manifest** | `ctx.invest.provideVenue(s)` | 有 symbol 与时间轴：K 线、报价、快照、盘口、详情、湖、执行 | `<skill_dir>/references/02-provide-data/venue-manifest.md` |
+| **dataset** | `ctx.invest.provideDataset(s)` | 没有标的轴，命名 + 参数的一次 JSON 读取：榜单、资金流、横截面 | `<skill_dir>/references/02-provide-data/datasets.md` |
+| **scene 自荐** | `ctx.invest.provideSceneBinding(b)` | 应用插件已经声明了语义槽位，你要去当它的候选 | `<skill_dir>/references/02-provide-data/scenes.md` |
 
 ```mermaid
 flowchart LR
@@ -64,17 +64,17 @@ flowchart LR
   声明元数据，浏览器半按同一个 id 注册组件；它**没有** scene 字段。
 - **行情页卡片 = scene**。应用声明槽位（`market:global` 等），provider 用
   `provideSceneBinding` 自荐；界面按 scene id 订阅 `ctx.invest.data`。行情页**没有**
-  给插件的卡片注册面（见 [`../03-provide-ui/README.md`](../03-provide-ui/README.md) §3）。
+  给插件的卡片注册面（见 `<skill_dir>/references/03-provide-ui/README.md` §3）。
 
 ## 3 · 注册了，界面却不出现
 
-按出现频率排序，每一条都能在链路里定位（细节见 [`architecture.md`](./architecture.md) §6）：
+按出现频率排序，每一条都能在链路里定位（细节见 `<skill_dir>/references/02-provide-data/architecture.md` §6）：
 
 | 症状 | 原因 | 怎么办 |
 |---|---|---|
 | 插件页说「未注册」，数据却在跑 | manifest / dataset 漏了 `plugin` 归属 | 填包名（`/provider-status` 按它建表） |
-| 首页卡片位置永远「待安装数据源」 | 只注册了 dataset，没有 `investHomeCards.register` + 客户端组件（两半缺一） | 见 [`../03-provide-ui/home.md`](../03-provide-ui/home.md) §3 |
-| 行情页卡片不出现 | 没有 scene binding，或 `sceneVersion` 与声明的 `version` 不等 | [`scenes.md`](./scenes.md) |
+| 首页卡片位置永远「待安装数据源」 | 只注册了 dataset，没有 `investHomeCards.register` + 客户端组件（两半缺一） | 见 `<skill_dir>/references/03-provide-ui/home.md` §3 |
+| 行情页卡片不出现 | 没有 scene binding，或 `sceneVersion` 与声明的 `version` 不等 | `<skill_dir>/references/02-provide-data/scenes.md` |
 | 图表搜不到标的 | 没有 `catalog`，且 ticker 靠手敲 | 加 catalog，或把 `symbols.matches` 写准 |
 | 目录里有、点开 `not-covered` | catalog 给出的 ticker 不被 `symbols.matches` 接受 | 两处使用同一套 ticker 规则 |
 | 请求在到达 facet 之前就被拒 | `caps.markets` / `caps.timeframes` 不覆盖请求 | caps 是**声明**，不是愿望 |
@@ -104,18 +104,18 @@ pnpm exec vitest run tests/conformance.spec.ts
 | scene | 行情页卡片 | `GET /dsh-invest/scenes` 里你的 dataset 是候选，卡片有数 |
 
 **只断言 200 不算验收**：`1 根 K 线`、`空盘口`、`自选一行价格都没有` 都会返回 200。
-真实页面的验收写法见 [`../08-testing.md`](../08-testing.md) §4。
+真实页面的验收写法见 `<skill_dir>/references/08-testing.md` §4。
 
 ## 5 · 分册
 
 | 你想做 | 读 |
 |---|---|
-| 先看数据从注册到界面经过谁、缓存在哪、谁负责重试 | [`architecture.md`](./architecture.md) |
-| 写一份 manifest：字段、8 个切面、caps、校验 | [`venue-manifest.md`](./venue-manifest.md) |
-| K 线：分页、时间戳、空页、catalog、lake | [`bars.md`](./bars.md) |
-| 详情（资讯/公告/简况）、批量报价、快照、推送（含盘口与私有流） | [`detail-quote-stream.md`](./detail-quote-stream.md) |
-| 榜单 / 资金流 / 任意 JSON；给首页卡片供数 | [`datasets.md`](./datasets.md) |
-| 应用声明的语义槽位（行情页卡片） | [`scenes.md`](./scenes.md) |
-| 账户、下单、持仓、模拟盘 | [`execution.md`](./execution.md) |
-| 让用户填 Key、自己读写凭据 | [`../05-config-credentials.md`](../05-config-credentials.md) |
-| 给 agent / CLI 一个动作 | [`../06-actions.md`](../06-actions.md) |
+| 先看数据从注册到界面经过谁、缓存在哪、谁负责重试 | `<skill_dir>/references/02-provide-data/architecture.md` |
+| 写一份 manifest：字段、8 个切面、caps、校验 | `<skill_dir>/references/02-provide-data/venue-manifest.md` |
+| K 线：分页、时间戳、空页、catalog、lake | `<skill_dir>/references/02-provide-data/bars.md` |
+| 详情（资讯/公告/简况）、批量报价、快照、推送（含盘口与私有流） | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` |
+| 榜单 / 资金流 / 任意 JSON；给首页卡片供数 | `<skill_dir>/references/02-provide-data/datasets.md` |
+| 应用声明的语义槽位（行情页卡片） | `<skill_dir>/references/02-provide-data/scenes.md` |
+| 账户、下单、持仓、模拟盘 | `<skill_dir>/references/02-provide-data/execution.md` |
+| 让用户填 Key、自己读写凭据 | `<skill_dir>/references/05-config-credentials.md` |
+| 给 agent / CLI 一个动作 | `<skill_dir>/references/06-actions.md` |

@@ -6,7 +6,7 @@
 
 ```bash
 mkdir -p ~/code/dsh-invest-provider-acme
-cp -R <这个技能目录>/templates/provider/. ~/code/dsh-invest-provider-acme/
+cp -R <skill_dir>/templates/provider/. ~/code/dsh-invest-provider-acme/
 cd ~/code/dsh-invest-provider-acme
 pnpm install
 pnpm approve-builds   # pnpm 默认不跑依赖的安装脚本；允许 esbuild
@@ -98,7 +98,7 @@ dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
 分组行与配置齿轮。`manifest.plugin` 仍然要写，`/provider-status` 按它归属。
 
 要 e2e 或真实页面验收：打开投资面板 → 图表/自选/详情页 → 断言真实数据并截图。
-写法见 [`../references/08-testing.md`](../references/08-testing.md) §4。
+写法见 `<skill_dir>/references/08-testing.md` §4。
 
 ## 5 · 验证顺序
 
@@ -118,6 +118,6 @@ dsh plugin --profile web add .                   # 3) 装进 profile 后重启 D
 
 模板里的 `src/shared/manifest.ts`、`src/host/*` 与 `src/client/*` 都是**占位实现**。
 它存在的意义是让包先跑通，不是让你只改字符串就发布。发布前把
-[`../references/02-provide-data/venue-manifest.md`](../references/02-provide-data/venue-manifest.md) §5 的校验清单和
-[`../references/10-checklists/01-data-source.md`](../references/10-checklists/01-data-source.md)
+`<skill_dir>/references/02-provide-data/venue-manifest.md` §5 的校验清单和
+`<skill_dir>/references/10-checklists/01-data-source.md`
 逐条过一遍。

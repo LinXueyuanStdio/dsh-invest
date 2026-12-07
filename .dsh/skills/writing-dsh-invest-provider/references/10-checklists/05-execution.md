@@ -2,7 +2,7 @@
 
 适用：任何带 `facets.execution` 的包。这个清单的 P0 项**每一条都可能亏钱**。
 
-先读 [`../02-provide-data/execution.md`](../02-provide-data/execution.md)。
+先读 `<skill_dir>/references/02-provide-data/execution.md`。
 
 ## 1 · 注册期（不通过就装不上）
 

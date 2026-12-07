@@ -3,8 +3,8 @@
 首页是 dsh-invest 里**唯一**给下游开内容口子的应用插件。它自己画页面，不用宿主的渲染席位；
 下游注册的是**席位条目**，首页读**席位账本**自行渲染。
 
-分册：[`../03-provide-ui/README.md`](../03-provide-ui/README.md)（总表）、
-[`data-in-ui.md`](./data-in-ui.md)（取数）、[`instrument-detail.md`](./instrument-detail.md)（详情页）。
+分册：`<skill_dir>/references/03-provide-ui/README.md`（总表）、
+`<skill_dir>/references/03-provide-ui/data-in-ui.md`（取数）、`<skill_dir>/references/03-provide-ui/instrument-detail.md`（详情页）。
 
 ## 1 · 首页怎么工作
 
@@ -204,7 +204,7 @@ type HomeCardTarget =
 ```
 
 `stack` 压进核心的**页面栈**：`pageKind` 必须是你自己 `pages.register` 过的 kind，否则
-`open` 抛错。详见 [`pages.md`](./pages.md) §2。
+`open` 抛错。详见 `<skill_dir>/references/03-provide-ui/pages.md` §2。
 
 ### 3.5 真实先例与一个反例
 
@@ -335,4 +335,4 @@ slots.register({ name: 'dsh-invest-home.tabs', id: 'acme:feed', order: 10, label
 ```
 
 真实页面：打开投资面板 → 首页 → 切到你的 tab / 找到你的卡片 → 断言真实文本与数字 →
-截图自己看过（步骤见 [`../08-testing.md`](../08-testing.md) §4）。
+截图自己看过（步骤见 `<skill_dir>/references/08-testing.md` §4）。

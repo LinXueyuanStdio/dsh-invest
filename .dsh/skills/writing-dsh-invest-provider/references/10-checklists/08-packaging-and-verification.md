@@ -2,8 +2,8 @@
 
 适用：每个包，交付前。这里回答「用户装得上吗、我怎么证明」。
 
-背景与模板见 [`../04-package.md`](../04-package.md) 与
-[`../../templates/README.md`](../../templates/README.md)。
+背景与模板见 `<skill_dir>/references/04-package.md` 与
+`<skill_dir>/templates/README.md`。
 
 ## 1 · 包清单
 
@@ -15,7 +15,7 @@
 - [ ] **P0** `files` 含 `lib/index.js`、`cordis.patch.yml`、`locale/*.json`、
   README/CHANGELOG/LICENSE/THIRD-PARTY-NOTICES；不含 `*.map`/`src`/`tests`/`scripts`。
 - [ ] **P0** 默认**没有运行期 `dependencies`**（真有上游 SDK / `xlsx` 才写，并改
-  `verify-pack` 的断言，见 [`../04-package.md`](../04-package.md) §2/§6）；核心只在
+  `verify-pack` 的断言，见 `<skill_dir>/references/04-package.md` §2/§6）；核心只在
   `peerDependencies` 里用 semver 范围。
 - [ ] **P0** **有 `scripts/verify-pack.mjs`，并且 `check:all` 里有一环 `verify:pack`**。
   没有它等于放弃「用户装到的内容对不对」这道闸。

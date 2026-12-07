@@ -3,8 +3,8 @@
 适用：新增或修改 `HistoryFacet`、`CatalogFacet`、`LakeFacet`，以及「图表只有 1 根 K 线 /
 拉不到历史 / 价格不对 / 时间轴不对 / 搜不到标的」这类故障。
 
-先读 [`../02-provide-data/venue-manifest.md`](../02-provide-data/venue-manifest.md)（manifest/caps）
-与 [`../02-provide-data/bars.md`](../02-provide-data/bars.md)（数据路径）。这里只列**能被测试
+先读 `<skill_dir>/references/02-provide-data/venue-manifest.md`（manifest/caps）
+与 `<skill_dir>/references/02-provide-data/bars.md`（数据路径）。这里只列**能被测试
 钉住**的判据。
 
 ## 0 · 三条 P0 语义

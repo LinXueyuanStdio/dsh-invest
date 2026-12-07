@@ -1,9 +1,9 @@
 # 04 · 详情 / 批量报价 / 快照 / 推送
 
 适用：任何 catalog/history 之外的**读**面与推送面。执行面见
-[`05-execution.md`](./05-execution.md)。
+`<skill_dir>/references/10-checklists/05-execution.md`。
 
-先读 [`../02-provide-data/detail-quote-stream.md`](../02-provide-data/detail-quote-stream.md)。
+先读 `<skill_dir>/references/02-provide-data/detail-quote-stream.md`。
 
 ## 1 · detail（资讯 / 公告 / 简况）
 
@@ -18,7 +18,7 @@
 - [ ] **P0** 没有数据给 `not-covered`，不要把「没有简况」做成 error；空 `items` 是合法结果。
 - [ ] **P0** 出站只走 `ports.fetchJson`；`ports.credentials` 与 `q.credentials` 同值**但默认
   不填**（要 Key 自己 `credentials.resolve`，见
-  [`../05-config-credentials.md`](../05-config-credentials.md) §3.5）；自己建 WS 才读
+  `<skill_dir>/references/05-config-credentials.md` §3.5）；自己建 WS 才读
   `ports.proxyUrl`。
 - [ ] **P1** 同一 section 多个 provider 时按 `priority` 升序**回退**（首个成功胜出）；
   **只有 `profile` 会合并**。想在一条流里聚合就在 provider 内部自己聚合。
@@ -60,7 +60,7 @@
 - [ ] **P0** `price` 是数字；**`changePct` 是 24 小时百分数**（`1.5` = +1.5%）；
   `quoteVolume` 是**计价**货币成交额。
 - [ ] **P0** `asOf` 是拿到这份快照的时刻（epoch ms），不是数据点时间。
-- [ ] **P1** 失败分类同 [`01-data-source.md`](./01-data-source.md) §4；宿主缓存 60 s、
+- [ ] **P1** 失败分类同 `<skill_dir>/references/10-checklists/01-data-source.md` §4；宿主缓存 60 s、
   **进程内**、单飞、不落盘，失败不缓存。
 - [ ] **P1** 快照失败只该让那一列/那个筛选失去数据，不能拖垮 K 线。
 - [ ] **P1** **不要拿 snapshot 做自选批量报价**：自选走 `quote`；快照只服务加标的候选表与
@@ -106,7 +106,7 @@
 | 自选表的现价与涨跌幅 | `quote` |
 | 图表最后一根实时跳动 / 详情头报价 / 五档盘口 | `stream`（`bars` / `ticker` / `orderbook`；没有就轮询） |
 | 加标的候选表里一列 24h 涨跌 | `snapshot` |
-| 全市场热度榜 | **dataset**（[`06`](./06-dataset-and-config.md)） |
+| 全市场热度榜 | **dataset**（`<skill_dir>/references/10-checklists/06-dataset-and-config.md`） |
 
 浏览器侧只连一条 `/dsh-invest/mux`，17 个 kind 是闭集；provider 不能加 kind，扩展点是
 dataset。

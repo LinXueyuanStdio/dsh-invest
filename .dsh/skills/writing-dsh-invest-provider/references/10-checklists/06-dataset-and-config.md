@@ -3,8 +3,8 @@
 适用：榜单、资金流、任意 JSON 数据面；给行情页/首页卡片供数（场景自荐）；
 要用户填 API Key；要出配置卡片。
 
-先读 [`../02-provide-data/datasets.md`](../02-provide-data/datasets.md) 与
-[`../05-config-credentials.md`](../05-config-credentials.md)。
+先读 `<skill_dir>/references/02-provide-data/datasets.md` 与
+`<skill_dir>/references/05-config-credentials.md`。
 
 ## 1 · dataset
 
@@ -77,7 +77,7 @@
 
 - [ ] **P0** 选对路：自己管账户/连接 → `credentialStore`；只读写官方引用 →
   `ctx.invest.credentials`。**别依赖 `q.credentials`**：默认装配不填（`@deprecated`），
-  要 Key 自己 `credentials.resolve`（[`../05-config-credentials.md`](../05-config-credentials.md) §3.5）。
+  要 Key 自己 `credentials.resolve`（`<skill_dir>/references/05-config-credentials.md` §3.5）。
 - [ ] **P0** 三层读取顺序（工作区 `.env` > 启动环境 > 全局凭据域）写成**一个**
   `resolveKey(q)` 纯函数，不要散在三个切面里；facet 里没有 `workspaceRoot`，要根就自己从
   调用方拿。
@@ -101,5 +101,5 @@
 | 有第二个源但从不换 | 场景只有一个候选；或部署是 `sceneSelection: declared` |
 | 新装的 dataset 不在页面上 | `ready` 只在握手时发一次，刷新页面 |
 | 配置卡片不出来 | 没注册表时 `provideProviderConfig` 抛错（要 try/catch） |
-| 填了 Key 还是 401 | 三层来源的优先级与 `workspaceRoot` 有没有传对（[`../05-config-credentials.md`](../05-config-credentials.md) §3.2） |
+| 填了 Key 还是 401 | 三层来源的优先级与 `workspaceRoot` 有没有传对（`<skill_dir>/references/05-config-credentials.md` §3.2） |
 | 保存后值没了 | 空字符串 = 保留原值；清空要用 `remove` |

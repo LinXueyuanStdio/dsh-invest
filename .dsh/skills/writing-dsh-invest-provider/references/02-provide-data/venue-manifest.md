@@ -1,10 +1,10 @@
 # venue manifest：一个身份 + 零到八个切面
 
-切面的数据路径各自成篇：行情 [`bars.md`](./bars.md)、详情/报价/快照/流
-[`detail-quote-stream.md`](./detail-quote-stream.md)、执行 [`execution.md`](./execution.md)、
-湖在 [`bars.md`](./bars.md) 末节。**scene 与 dataset 不是切面**：它们是另两张注册表
-（[`datasets.md`](./datasets.md) / [`scenes.md`](./scenes.md)，注册面在
-[`00-map.md`](../00-map.md) §2）。
+切面的数据路径各自成篇：行情 `<skill_dir>/references/02-provide-data/bars.md`、详情/报价/快照/流
+`<skill_dir>/references/02-provide-data/detail-quote-stream.md`、执行 `<skill_dir>/references/02-provide-data/execution.md`、
+湖在 `<skill_dir>/references/02-provide-data/bars.md` 末节。**scene 与 dataset 不是切面**：它们是另两张注册表
+（`<skill_dir>/references/02-provide-data/datasets.md` / `<skill_dir>/references/02-provide-data/scenes.md`，注册面在
+`<skill_dir>/references/00-map.md` §2）。
 
 字段的公开清单与必填性以 [VenueManifest 字段](https://docs.dsh-invest.com/provider-manifest-fields)
 为准；这页讲**怎么填才不撒谎**。
@@ -52,7 +52,7 @@ export const acme: VenueManifest = {
 | `defaultMarket` | | 多市场时 `VENUE:TICKER` 落到哪个市场；缺省 = 「唯一匹配，多个则报错」 |
 | `markets` | ✅ | 允许为空（**仅** detail-only 源） |
 | `facets` | ✅ | 至少一个 |
-| `requiresApiKey` | | 只影响两件事：Vela 的「需要 Key」提示、同 ticker 换源时把要 Key 的源排最后。**它不是凭据注入承诺** —— `q.credentials` 默认不填（`@deprecated`），要 Key 在 facet 里自己 `credentials.resolve`（见 [`05-config-credentials.md`](../05-config-credentials.md) §3.5） |
+| `requiresApiKey` | | 只影响两件事：Vela 的「需要 Key」提示、同 ticker 换源时把要 Key 的源排最后。**它不是凭据注入承诺** —— `q.credentials` 默认不填（`@deprecated`），要 Key 在 facet 里自己 `credentials.resolve`（见 `<skill_dir>/references/05-config-credentials.md` §3.5） |
 | `plugin` | | 提供它的 npm 包名（`dsh-invest-provider-acme`），非空才算；插件页的行页与 `/provider-status` 按它把 venue/dataset/config 归到包；**不带就没有归属**（不报错，但状态表与「被几张图使用」看不到这个源） |
 
 ## 3 · markets[]
@@ -86,7 +86,7 @@ export const acme: VenueManifest = {
 | `stream` | 推送代替 3 s 轮询 | `channels`、`unwatch`、`connKey()`、`markets?`、`timeframes?`、`channelMarkets?` | `connKey` 会被**抽样调用**，抛错/空串当场拒注册；`channelMarkets` 把「这个通道不支持这个市场」提前成 `not-covered` |
 | `detail` | 详情页三个 section（`news`/`announcements`/`profile`） | `sections` | `sections` 与实现方法**一一对应**，双向都查；`priority` 在**切面上**，不在 caps。盘口不走这里 —— 那个 tab 读 `orderbook` |
 | `lake` | 历史回填、读通 | `markets`、`kinds`、`weightPerMinute`、`calendars?`、`backfillOnly?`、`backfillOnlyMarkets?` | V7：能回填的市场必须能读，除非显式 `backfillOnly` / `backfillOnlyMarkets` |
-| `execution` | 账户、下单、持仓 | `modes`、`markets`、`methods`（+ 切面上的 `credential`/`adapter`/`perMarket`/`modesFor`/`instrumentIdOf`） | `adapter` **必填**，唯一豁免是投影出的执行器**全是 paper**，见 [`execution.md`](./execution.md) |
+| `execution` | 账户、下单、持仓 | `modes`、`markets`、`methods`（+ 切面上的 `credential`/`adapter`/`perMarket`/`modesFor`/`instrumentIdOf`） | `adapter` **必填**，唯一豁免是投影出的执行器**全是 paper**，见 `<skill_dir>/references/02-provide-data/execution.md` |
 
 caps 的通用规则：
 
@@ -120,7 +120,7 @@ caps 的通用规则：
 | execution | `caps.markets` 空、市场 > 1 却 `perMarket !== true`、`modes`/`methods` 空、V6 → `capability-conflict`；缺 `adapter`（paper-only 除外）、`credential` 非数组、`perMarket` 缺 `createIn` 否则缺 `create`、`executorId` 非函数 → `invalid-manifest` |
 
 **它不检查你 `fetch` 的语义**，也不检查 `catalog.list` / `history.fetch` / `snapshot.read` /
-`stream.connect` 是不是函数 —— 那靠 [`08-testing.md`](../08-testing.md) 的一致性套件与单测。
+`stream.connect` 是不是函数 —— 那靠 `<skill_dir>/references/08-testing.md` 的一致性套件与单测。
 `describeVenue()` 把上面这些纯数据规则包成了 **12 条**可跑的检查
 （第一条就叫「注册期校验（V1–V7）」），新包先接它。
 

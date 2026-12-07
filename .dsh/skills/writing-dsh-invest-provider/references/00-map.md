@@ -1,10 +1,10 @@
 # 00 · 契约地图
 
 这页只回答一个问题：**dsh-invest 开放给 provider 的面有哪些、每个面的公开契约在哪个入口。**
-路线图在 [`01-decide.md`](./01-decide.md)，manifest 怎么写在
-[`02-provide-data/venue-manifest.md`](./02-provide-data/venue-manifest.md)。
+路线图在 `<skill_dir>/references/01-decide.md`，manifest 怎么写在
+`<skill_dir>/references/02-provide-data/venue-manifest.md`。
 
-> 本技能只引用两类东西：**自带的 [`templates/provider/`](../templates/provider/)** 与
+> 本技能只引用两类东西：**自带的 `<skill_dir>/templates/provider`** 与
 > **公开文档站 <https://docs.dsh-invest.com/>**。不引用核心源码路径或行号：版本升级后
 > 它们会漂移，而第三方作者手上也没有那份 checkout。
 >
@@ -51,7 +51,7 @@
 | `provideProviderConfig(backend)` | 注册配置卡片的后端 | 字段声明 + 读写；**没装配注册表时会抛** |
 | `providerConfigs()` | 读**所有** provider 的配置后端 | 不是脱敏视图；别读别人的 secret |
 | `credentials` | 官方凭据域的接缝 | `resolve` / `describe` / 记录读写 |
-| `provideDataset(p)` / `provideDatasets(ps)` | 注册命名、参数化的 JSON 数据面 | 见 [`02-provide-data/datasets.md`](./02-provide-data/datasets.md) |
+| `provideDataset(p)` / `provideDatasets(ps)` | 注册命名、参数化的 JSON 数据面 | 见 `<skill_dir>/references/02-provide-data/datasets.md` |
 | `datasets()` | 读回 dataset 目录 | 地板已取过 |
 | `provideScene(declaration)` | 声明一个语义槽位（`market:global` 这类） | 通常由应用插件调用 |
 | `provideSceneBinding(binding)` | 自荐「我能供这个场景的这一版」 | `source` 必须是已注册 dataset |
@@ -79,7 +79,7 @@
 落到 ticker 聚合（stream 首帧）→ 再兜底走 bars。
 
 消费方式统一是动态注入 + 形状再证（静态 `inject` 只有 `['invest']`，见
-[`03-provide-ui/README.md`](./03-provide-ui/README.md) §5）：
+`<skill_dir>/references/03-provide-ui/README.md` §5）：
 
 ```ts
 ctx.inject(['investActions'], (injected) => {
@@ -107,7 +107,7 @@ ctx.inject(['investActions'], (injected) => {
 | `update?` | 插件更新检查/安装面 | [publishing](https://docs.dsh-invest.com/publishing) |
 | `report(event, fields)` | 浏览器侧行为事件（只收标量） | — |
 | `charts` | 图表 provider 发现面 + 周期表 | [chart-provider](https://docs.dsh-invest.com/chart-provider) |
-| `chart` | 图表接缝（见 [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §3） | [chart-provider](https://docs.dsh-invest.com/chart-provider) |
+| `chart` | 图表接缝（见 `<skill_dir>/references/03-provide-ui/other-surfaces.md` §3） | [chart-provider](https://docs.dsh-invest.com/chart-provider) |
 
 ## 5 · 两张 feature 表（探测用，不比较版本号）
 
@@ -193,8 +193,8 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
 
 ⚠️ 四类**没有**公开导出的东西，需要时只能结构重述或本地转换：
 
-- `VenueDriver` —— `LakeFacet.create` 的返回。模板的 [`lake` 段](../templates/provider/src/shared/manifest.ts) 没演示它；按类型形状本地声明。
-- `BacktestEngine` —— 见 [`07-engines.md`](./07-engines.md)。
+- `VenueDriver` —— `LakeFacet.create` 的返回。模板的 `<skill_dir>/templates/provider/src/shared/manifest.ts` 没演示它；按类型形状本地声明。
+- `BacktestEngine` —— 见 `<skill_dir>/references/07-engines.md`。
 - `EpochMs` 与它的构造器 `epochMs()` —— 所以 `Bar.eventTime` 在 provider 里只能本地转换：
   `Math.floor(t) as unknown as Bar['eventTime']`（模板的 `barTime()` 就是这么写的）。
 - **mux wire** —— 浏览器与宿主之间的订阅协议。provider 不实现传输，连类型都用不上：

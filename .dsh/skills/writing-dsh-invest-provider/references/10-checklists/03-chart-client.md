@@ -3,13 +3,13 @@
 适用：源不出现在图表里、标的搜不到、周期不对、K 线画不出，以及**你要往图表里加东西**
 （14 个接缝、图表 provider）。
 
-先读 [`../02-provide-data/bars.md`](../02-provide-data/bars.md)（数据路径）与
-[`../03-provide-ui/README.md`](../03-provide-ui/README.md) §3（接缝）。
+先读 `<skill_dir>/references/02-provide-data/bars.md`（数据路径）与
+`<skill_dir>/references/03-provide-ui/README.md` §3（接缝）。
 
 ## 1 · 源为什么没出现在图表里
 
 - [ ] **P0** `/dsh-invest/sources` 里有这条源，且 **venue 行**的 `id` 存在（source 行与
-  venue 行是两个东西，见 [`../00-map.md`](../00-map.md) §6）。
+  venue 行是两个东西，见 `<skill_dir>/references/00-map.md` §6）。
 - [ ] **P0** `assetClass` 非 crypto（或 `dynamicScreen: true`）—— 否则选择器不列它。
 - [ ] **P0** venue id 只含 `[a-z0-9_.]`：Vela 的 provider 段是 `[A-Za-z0-9_.]+`，
   **`-` 会解析错**，`_` 与 `.` 没问题。
@@ -37,7 +37,7 @@
 ## 3 · 时间与时段
 
 - [ ] **P0** 日线 `00:00 UTC`；分钟是交易所本地 bar 开盘（含 DST）。见
-  [`01-data-source.md`](./01-data-source.md) §0.3。
+  `<skill_dir>/references/10-checklists/01-data-source.md` §0.3。
 - [ ] **P0** `clock.timezone`/`sessions`/`holidays` 真实；A 股午休两段；美股 09:30–16:00。
 - [ ] **P1** `clock.extended` 只在真的存在盘前/盘后 bar 时声明。
 - [ ] **P1** 非交易时段的 `limit=2` 可以返回 `[]`；不要为了「看起来有数据」编造最后一根。
@@ -83,12 +83,12 @@
 | 症状 | 先查 |
 |---|---|
 | 源不在选择器里 | §1 的 `assetClass` / id 含 `-` / `/sources` 里没有 venue 行 |
-| 搜不到标的 | catalog 没注册或只拉了一页（[`01`](./01-data-source.md) §6） |
+| 搜不到标的 | catalog 没注册或只拉了一页（`<skill_dir>/references/10-checklists/01-data-source.md` §6） |
 | 点了画不出 | 目录 ticker 与 `accepts` 不一致；或 `history` 的周期不匹配 |
-| 只有一根 K 线 | [`01-data-source.md`](./01-data-source.md) §0.1 空页被当错误 |
-| 左拖没历史 | [`01-data-source.md`](./01-data-source.md) §0.2 没取尾 |
-| 日期差一天 | [`01-data-source.md`](./01-data-source.md) §0.3 日线用了本地零点 |
-| 最后一根冻住 | 没有 `stream` 时要返回形成中的 bar（[`../02-provide-data/bars.md`](../02-provide-data/bars.md) §8） |
-| 面板画了两遍 | 缺 `entrySeated`（[`07-client-plugin.md`](./07-client-plugin.md) §1） |
+| 只有一根 K 线 | `<skill_dir>/references/10-checklists/01-data-source.md` §0.1 空页被当错误 |
+| 左拖没历史 | `<skill_dir>/references/10-checklists/01-data-source.md` §0.2 没取尾 |
+| 日期差一天 | `<skill_dir>/references/10-checklists/01-data-source.md` §0.3 日线用了本地零点 |
+| 最后一根冻住 | 没有 `stream` 时要返回形成中的 bar（`<skill_dir>/references/02-provide-data/bars.md` §8） |
+| 面板画了两遍 | 缺 `entrySeated`（`<skill_dir>/references/10-checklists/07-client-plugin.md` §1） |
 | 面板/按钮的图标空白 | `panel.icon` / `action.icon` 要是 Vela 的图标 id（先 `chart.icon` 注册） |
 | 浏览器面板自己打起了交易所 | 注册了 `create`；只该登记 `timeframes`（§5） |

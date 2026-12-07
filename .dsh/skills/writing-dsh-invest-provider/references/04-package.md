@@ -1,6 +1,6 @@
 # 04 · 包骨架与装进 DSH
 
-可复制的骨架在 [`../templates/provider/`](../templates/provider/)。
+可复制的骨架在 `<skill_dir>/templates/provider`。
 这页讲**为什么要那些文件**，以及模板装完之后还差哪几步接线（漏一步的症状都是「装上了，
 但像没装」）。
 
@@ -24,7 +24,7 @@ dsh-invest-provider-<slug>/
 
 有浏览器半时再加 `src/client/index.ts`、`lib/client.js` 产物、`exports["./client"]`、
 `dsh.client.platform = "web"`，构建脚本改成双入口。接线步骤与可复制的客户端构建配置在
-[`../templates/provider/src/client/README.md`](../templates/provider/src/client/README.md)。
+`<skill_dir>/templates/provider/src/client/README.md`。
 
 **目录不是教条**：单入口包可以把 `src/config.ts` 放在 `src/` 根，有浏览器半的包才有
 `src/client`；但 `src/{shared,host}` 这条线是有用的：`shared/` 里不许出现 `ctx`、
@@ -147,7 +147,7 @@ dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
 
 ```bash
 mkdir -p ~/code/dsh-invest-provider-acme
-cp -R <这个技能目录>/templates/provider/. ~/code/dsh-invest-provider-acme/
+cp -R <skill_dir>/templates/provider/. ~/code/dsh-invest-provider-acme/
 cd ~/code/dsh-invest-provider-acme
 pnpm install
 pnpm approve-builds
@@ -155,7 +155,7 @@ grep -rln '__slug__\|__display_\|__MARKER_' . | xargs sed -i '' -e 's/__slug__/a
 ```
 
 模板里的占位符与「复制后必须改的 6 处」写在
-[`../templates/README.md`](../templates/README.md)。`src/host/` 与 `src/client/` 是两种交付的
+`<skill_dir>/templates/README.md`。`src/host/` 与 `src/client/` 是两种交付的
 **样例**（默认不参与构建），按需接通或删掉 —— 见各自目录的 README。模板的
 `src/shared/manifest.ts` 已带 `plugin: 'dsh-invest-provider-__slug__'`（改 slug 时与包名一起
 替换）；漏了它插件页会显示「已关闭」（§7）。

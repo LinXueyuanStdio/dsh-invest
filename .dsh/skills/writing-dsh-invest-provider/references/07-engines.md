@@ -27,7 +27,7 @@ ctx.inject(['investIndicatorEngines'], (injected) => {
 
 `list()` 返回的是**投影**：只留 `language` / `side` / `incremental`，`run` 与 `velaEngine`
 不下发。`defaultEngine` 图表接缝用来给某语言指定默认引擎
-（[`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §3）。
+（`<skill_dir>/references/03-provide-ui/other-surfaces.md` §3）。
 
 ⚠️ **`IndicatorEngineRegistry` 没有从 `dsh-invest` 导出**：入口只导出引擎侧的
 `IndicatorEngine` / `IndicatorEngineInfo` / bar·plot·marker 等类型。注册表那一面只能结构
@@ -106,7 +106,7 @@ ctx.inject(['investRiskRules'], (injected) => {
 | 一种新语言的脚本指标（Pine、Lua…） | 指标引擎 |
 | 一段策略在历史数据上跑一遍 | 回测引擎 |
 | 下单前挡一刀（仓位/频率/黑名单/人批） | 风控规则 |
-| 真的把单发到交易所 | **执行面**（[`execution.md`](./02-provide-data/execution.md)） |
+| 真的把单发到交易所 | **执行面**（`<skill_dir>/references/02-provide-data/execution.md`） |
 | 只是想读一段脚本的结果 | 指标引擎的 `run`，不要造动作 |
 
 ## 5 · 探测与降级
@@ -126,4 +126,4 @@ ctx.inject(['investBacktestEngines'], (injected) => {
 ```
 
 `features.includes(...)` 在 host 侧**不覆盖**这三个服务（清单里没有引擎/风控项，见
-[`00-map.md`](./00-map.md) §5），所以这里只能用「注入到了没有」判断。
+`<skill_dir>/references/00-map.md` §5），所以这里只能用「注入到了没有」判断。

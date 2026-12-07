@@ -108,7 +108,7 @@ export function apply(ctx: ClientCtx): void {
 3. **`ctx.sections`**：只读核心已经取好的资讯/公告/简况，不要再请求一遍。
 
 **没有「tab 专属取数面」**。要展示一份 JSON 卡片，正路是先注册 dataset，再在 tab 里订阅它
-（[`../02-provide-data/datasets.md`](../02-provide-data/datasets.md)）；要 K 线就用 `ctx.market`。
+（`<skill_dir>/references/02-provide-data/datasets.md`）；要 K 线就用 `ctx.market`。
 
 ## 4 · 模板（什么时候需要自己注册）
 
@@ -151,7 +151,7 @@ export function apply(ctx: ClientCtx): void {
 ## 6 · 详情页上还有什么来自 provider
 
 - **三个 section**：`news` / `announcements` / `profile`，来自 manifest 的 `detail` 切面。
-  「没有数据」答 `not-covered`，不要编（[`../02-provide-data/detail-quote-stream.md`](../02-provide-data/detail-quote-stream.md) §1）。
+  「没有数据」答 `not-covered`，不要编（`<skill_dir>/references/02-provide-data/detail-quote-stream.md` §1）。
 - **盘口**：**不是 detail section**。核心 depth tab 走 mux 的 `orderbook` kind；
   插件用 `ctx.market.book?`（只有详情端有，且要 mux 端口存在）。
 - **报价**：header 的价格是 ticker 投影；tab 解析期**拿不到** `quote`。
@@ -180,4 +180,4 @@ const dispose = detail.slots.registerTab({ id: 'acme:fund-flow', title: () => '�
 ```
 
 真实页面：打开一只真实标的的详情 → 切到你的 tab → 断言真实文本/数字 → 截图自己看过。
-至少覆盖一个「有数据」与一个「空态」（步骤见 [`../08-testing.md`](../08-testing.md) §4）。
+至少覆盖一个「有数据」与一个「空态」（步骤见 `<skill_dir>/references/08-testing.md` §4）。

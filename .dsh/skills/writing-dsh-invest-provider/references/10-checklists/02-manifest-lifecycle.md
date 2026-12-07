@@ -3,8 +3,8 @@
 适用：新建 venue、改 caps/markets/facets、给已有 provider 加一个切面，或排查
 「插件装了但源没出现 / 注册一半失败 / HMR 后重复注册 / 卸载后还活着」。
 
-先读 [`../00-map.md`](../00-map.md) §2 与
-[`../02-provide-data/venue-manifest.md`](../02-provide-data/venue-manifest.md)。
+先读 `<skill_dir>/references/00-map.md` §2 与
+`<skill_dir>/references/02-provide-data/venue-manifest.md`。
 
 ## 1 · 身份
 
@@ -82,7 +82,7 @@
   不包会让 HMR/卸载后重复注册或泄漏。
 - [ ] **P0** 用 `provideVenues` 批量注册：整批校验/投影/挂 sink/提交，坏一个不留半批。
 - [ ] **P0** 不 import 核心的**值**；只 `import type`。唯二的例外是 `dsh-invest/identity` 与
-  `dsh-invest/testing`（[`../00-map.md`](../00-map.md) §1）。运行期 `import 'dsh-invest'` 会被
+  `dsh-invest/testing`（`<skill_dir>/references/00-map.md` §1）。运行期 `import 'dsh-invest'` 会被
   build 自检拦下。
 - [ ] **P0** 无 venue 的资讯源用 **`markets: []` + 只放 `detail` 的 manifest**，不要造一个
   假 venue。
@@ -121,12 +121,12 @@
 - [ ] **P1** `visible === false` 时暂停轮询/动画/定时器。
 - [ ] **P1** 数据态只用 `loading | ready | unavailable`；失败自带 `retry()`；陈旧要说
   `stale/asOf`，不要永远转圈。
-- [ ] **P1** 贡献 id 必须 `<plugin>:<local>`。细则见 [`07-client-plugin.md`](./07-client-plugin.md)。
+- [ ] **P1** 贡献 id 必须 `<plugin>:<local>`。细则见 `<skill_dir>/references/10-checklists/07-client-plugin.md`。
 
 ## 7 · 版本与能力探测
 
 - [ ] **P0** 用 `invest.features.includes(...)` 探测能力，不比较版本号。完整名字表在
-  [`../00-map.md`](../00-map.md) §5。
+  `<skill_dir>/references/00-map.md` §5。
 - [ ] **P0** `quote` 切面**没有 feature token**，写 `features.includes('quote')` 永远 false ——
   它只是 manifest 的切面，不需要探测。
 - [ ] **P0** `credentialStore` / `provideProviderConfig` / `credentials` / `homeDir`
@@ -142,4 +142,4 @@
 - [ ] **P0** **包内** `tests/index.spec.ts`：`apply()` 在假 ctx 上注册/撤销各一次，不抛。
 - [ ] **P0** 如果用了 `provideVenue`/`replace`，测「replace 后 caps 生效、disposer 只撤自己
   的」。
-- [ ] **P1** 断言行为而不是日志文本（见 [`../08-testing.md`](../08-testing.md) §3）。
+- [ ] **P1** 断言行为而不是日志文本（见 `<skill_dir>/references/08-testing.md` §3）。

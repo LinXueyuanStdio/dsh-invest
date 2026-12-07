@@ -1,7 +1,7 @@
 # 详情 / 批量报价 / 快照 / 推送
 
 > 四个切面共用一份 manifest，契约互不相同；详情源常常**没有 venue 轴**
-> （见 [`venue-manifest.md`](./venue-manifest.md) §6）。
+> （见 `<skill_dir>/references/02-provide-data/venue-manifest.md` §6）。
 >
 > **盘口不在这里**：它是 `stream` 的 `orderbook` 通道。`detail` 只有三个内容 section。
 > 公开说明见 [快照与详情](https://docs.dsh-invest.com/provider-snapshot-detail) 与
@@ -65,7 +65,7 @@ provider 抛错或返回 `undefined` 就试下一个，全都不成时面板回�
 
 端口 `DetailPorts`：`fetchJson`（唯一出站面，代理/并发/退避/计量都在宿主）、`now()`、
 `warn()`、`connect?`（只有 `live` 用，别自己 import `ws`）、`credentials?`（与
-`q.credentials` 同值 —— 但**默认装配不填**，见 [`05-config-credentials.md`](../05-config-credentials.md) §3.5；
+`q.credentials` 同值 —— 但**默认装配不填**，见 `<skill_dir>/references/05-config-credentials.md` §3.5；
 要 Key 自己 `credentials.resolve`）、`proxyUrl?`（给自己建 WS 的驱动，REST 不需要）。
 
 **认领别人的 venue 是正常做法**：资讯源没有自己的行情，`accepts` 里比对的是「哪些
@@ -279,7 +279,7 @@ topic 键。
 | 自选表的现价与涨跌幅（一批） | `quote` |
 | 图表要实时跳动的最后一根 / 详情头的报价 / 五档盘口 | `stream`（`bars` / `ticker` / `orderbook`；没有推送就轮询） |
 | 加标的候选表里一列「24h 涨跌」 | `snapshot` |
-| 一股「全市场热度榜」 | **dataset**，不是 snapshot（[`datasets.md`](./datasets.md)） |
+| 一股「全市场热度榜」 | **dataset**，不是 snapshot（`<skill_dir>/references/02-provide-data/datasets.md`） |
 | 一条只在某只标的上出现的资讯 | `detail`（`accepts` 到那个 venue/symbol） |
 
 ## 7 · 自检
@@ -287,6 +287,6 @@ topic 键。
 - `describeVenue()` 会查 `sections` 与实现的一一对应、`connKey` 抽样、`caps.markets`
   子集。**它没有 quote 专属条目**，也没有校验 `channelMarkets`。
 - 单测里**不要打网**：给 `DetailPorts` / `EgressPort` 传固定响应的 `fetchJson`
-  （配方见 [`08-testing.md`](../08-testing.md) §3）。
+  （配方见 `<skill_dir>/references/08-testing.md` §3）。
 - `live` 的清理：写一个「`close()` 后不再回调」的用例 —— 这是唯一会静默泄漏的地方。
 - `quote` 的回归：一次批量只有**一次** `fetchJson`；`missing` 里的 id 能吃到 ticker 兜底。

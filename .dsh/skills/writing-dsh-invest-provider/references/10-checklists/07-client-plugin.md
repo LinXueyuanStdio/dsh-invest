@@ -3,8 +3,8 @@
 适用：你要在界面里加东西 —— 窗口、磁贴、表格、图表面板/动作、自选列、一级页面、详情页
 tab/模板、报价订阅。
 
-先读 [`../03-provide-ui/README.md`](../03-provide-ui/README.md)（插入点位总表）与
-[`../03-provide-ui/data-in-ui.md`](../03-provide-ui/data-in-ui.md)（取数入口）。
+先读 `<skill_dir>/references/03-provide-ui/README.md`（插入点位总表）与
+`<skill_dir>/references/03-provide-ui/data-in-ui.md`（取数入口）。
 
 ## 1 · 挂载与生命周期（先看这一节，它挡住整类 bug）
 
@@ -24,7 +24,7 @@ tab/模板、报价订阅。
 - [ ] **P1** 服务缺席时**少一个功能**，不抛、不空白整页。
 - [ ] **P0** 卸载时把 `quotes.subscribe` 返回的停订函数、`pages`/`detail` 的 disposer、
   定时器与 `ChartApi` 订阅全部放掉（`undefined` = 这个部署不支持订阅，见
-  [`../03-provide-ui/data-in-ui.md`](../03-provide-ui/data-in-ui.md) §4）。
+  `<skill_dir>/references/03-provide-ui/data-in-ui.md` §4）。
 
 ## 2 · 注册项
 
@@ -37,7 +37,7 @@ tab/模板、报价订阅。
 - [ ] **P1** 同类窗口只该有一个时用 `singleton`。
 - [ ] **P1** `instrumentAware: false` 给日历/任务栏这类不跟标的的窗口。
 - [ ] **P0** 要「在投资面板里打开一整页」就用 `ctx.invest.pages`（
-  [`../03-provide-ui/pages.md`](../03-provide-ui/pages.md) §2）：`register` 在 `ctx.effect`
+  `<skill_dir>/references/03-provide-ui/pages.md` §2）：`register` 在 `ctx.effect`
   里，`open` 的 kind 必须先注册；页面自己画 `PageHeader`，Esc / 焦点 / 滚动交给栈。
   **不要**自己造全屏覆盖层。
 - [ ] **P0** 不要从左栏全局面板压栈：栈只画在右栏 tab 席位，压进去就是「点了没反应」。
@@ -48,7 +48,7 @@ tab/模板、报价订阅。
 **详情页（`instrumentDetail`）—— 要加 tab / 模板 / header 动作时：**
 
 - [ ] **P0** 只用 `invest.instrumentDetail.slots` / `.templates`（
-  [`../03-provide-ui/instrument-detail.md`](../03-provide-ui/instrument-detail.md) §1）；
+  `<skill_dir>/references/03-provide-ui/instrument-detail.md` §1）；
   不要自己造详情面板。先按 `features` 探 `instrumentDetailSlots` /
   `instrumentDetailTemplate`。
 - [ ] **P0** 插槽方法就是 8 个：`registerTab` / `registerTabFilter` / `registerHeader` /
@@ -115,7 +115,7 @@ tab/模板、报价订阅。
 - [ ] **P1** `keybinding` 的 `keys` 没人查重 —— 自己避开核心的键位。
 - [ ] **P1** `state` 的 payload 自带版本号。
 - [ ] **P1** `charts.register` 只登记 `timeframes`，不用 `create`
-  （[`03-chart-client.md`](./03-chart-client.md) §5）。
+  （`<skill_dir>/references/10-checklists/03-chart-client.md` §5）。
 
 ## 5 · 样式（与核心同一套）
 
@@ -129,7 +129,7 @@ tab/模板、报价订阅。
 
 - [ ] **P0** `pnpm run check:all`（含 build/typecheck/verify-pack/test）。
 - [ ] **P0** 有界面的改动必须打开真实页面点一遍，并**自己看截图**
-  （见 [`../08-testing.md`](../08-testing.md) §4）。
+  （见 `<skill_dir>/references/08-testing.md` §4）。
 - [ ] **P1** 窄屏（390px）下测一次：不用缩，要重排。
 
 ## 7 · 症状速查
