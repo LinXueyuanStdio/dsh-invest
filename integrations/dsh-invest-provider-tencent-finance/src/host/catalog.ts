@@ -47,6 +47,18 @@ export interface TencentInstrument {
   readonly type: string;
   /** 上游的 `stock_type`(诊断/分类用;可能缺席)。 */
   readonly stockType?: string;
+  /** 总市值（元）；上游 `zsz` 的单位是亿元，这里乘回 1e8。 */
+  readonly marketCap?: number;
+  /** 流通市值（元）；上游 `ltsz` 同为亿元。 */
+  readonly floatMarketCap?: number;
+  /** 成交额（元）；上游 `turnover` 的单位是万元。 */
+  readonly turnover?: number;
+  /** 成交量（手）。 */
+  readonly volume?: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct?: number;
+  /** 最新价（元）。 */
+  readonly price?: number;
 }
 
 /** 一页目录的解析结果。 */
@@ -119,6 +131,13 @@ function tickerOf(symbol: string, stockType: string): string {
   return symbol;
 }
 
+/** 上游把数值都给成字符串；非有限数按缺省处理。 */
+function numberOf(row: Record<string, unknown>, key: string): number | undefined {
+  const raw = row[key];
+  const value = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number.parseFloat(raw) : NaN;
+  return Number.isFinite(value) ? value : undefined;
+}
+
 /**
  * 解析一页排行榜。
  *
@@ -155,12 +174,24 @@ export function parseCatalogPage(payload: unknown, defaultStockType = 'GP-A'): C
     const name = typeof item['name'] === 'string' && item['name'].trim() !== ''
       ? item['name'].trim()
       : ticker;
+    const marketCap = numberOf(item, 'zsz');
+    const floatMarketCap = numberOf(item, 'ltsz');
+    const turnover = numberOf(item, 'turnover');
+    const volume = numberOf(item, 'volume');
+    const changePct = numberOf(item, 'zdf');
+    const price = numberOf(item, 'zxj');
     instruments.push({
       symbol,
       ticker,
       name,
       type: assetClassOf(stockType),
       stockType,
+      ...(marketCap === undefined ? {} : { marketCap: marketCap * 1e8 }),
+      ...(floatMarketCap === undefined ? {} : { floatMarketCap: floatMarketCap * 1e8 }),
+      ...(turnover === undefined ? {} : { turnover: turnover * 1e4 }),
+      ...(volume === undefined ? {} : { volume }),
+      ...(changePct === undefined ? {} : { changePct }),
+      ...(price === undefined ? {} : { price }),
     });
   }
   return { instruments, rows: rankList.length, ...(total === undefined ? {} : { total }) };
@@ -386,6 +417,12 @@ export function venueSymbolOf(instrument: TencentInstrument): VenueSymbol {
     type: instrument.type,
     // A 股最小价格变动是 0.01 元。目录只装 A 股,指数走手动输入,不在这里猜。
     ...(instrument.type === 'equity' ? { mintick: 0.01 } : {}),
+    ...(instrument.marketCap === undefined ? {} : { marketCap: instrument.marketCap }),
+    ...(instrument.floatMarketCap === undefined ? {} : { floatMarketCap: instrument.floatMarketCap }),
+    ...(instrument.turnover === undefined ? {} : { turnover: instrument.turnover }),
+    ...(instrument.volume === undefined ? {} : { volume: instrument.volume }),
+    ...(instrument.changePct === undefined ? {} : { changePct: instrument.changePct }),
+    ...(instrument.price === undefined ? {} : { price: instrument.price }),
   };
 }
 

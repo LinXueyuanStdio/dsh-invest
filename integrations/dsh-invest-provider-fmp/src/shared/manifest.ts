@@ -158,6 +158,9 @@ function catalogOf(venue: Venue): CatalogFacet {
         ...(row.description === undefined ? {} : { description: row.description }),
         ...(row.type === undefined ? {} : { type: row.type }),
         ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+        ...(row.price === undefined ? {} : { price: row.price }),
+        ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
+        ...(row.marketCap === undefined ? {} : { marketCap: row.marketCap }),
       }));
     },
   };

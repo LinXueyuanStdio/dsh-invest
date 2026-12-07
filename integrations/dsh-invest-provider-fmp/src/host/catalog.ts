@@ -34,6 +34,12 @@ export interface CatalogEntry {
   readonly name?: string;
   /** `stock` 或 `etf`(按来源端点定,不猜)。 */
   readonly type: 'stock' | 'etf';
+  /** 活跃榜带最新价；全量名录没有。 */
+  readonly price?: number;
+  /** 活跃榜带涨跌幅（百分数）；全量名录没有。 */
+  readonly changePct?: number;
+  /** 少量端点带市值；没有就留给下一档排序。 */
+  readonly marketCap?: number;
 }
 
 /** 读取目录的入参。 */
@@ -50,6 +56,12 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
     : undefined;
+}
+
+/** 上游可能把数值给成字符串；非有限数按缺省处理。 */
+function numberOf(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : NaN;
+  return Number.isFinite(number) ? number : undefined;
 }
 
 /** 读一个可选的名字字段。 */
@@ -78,7 +90,17 @@ export function parseCatalog(payload: unknown, type: 'stock' | 'etf'): CatalogEn
     const symbol = typeof row['symbol'] === 'string' ? fmpSymbolOf(row['symbol']) : undefined;
     if (symbol === undefined) continue;
     const name = nameOf(row, ['companyName', 'name']);
-    out.push({ ticker: symbol, type, ...(name === undefined ? {} : { name }) });
+    const price = numberOf(row['price']);
+    const changePct = numberOf(row['changesPercentage']);
+    const marketCap = numberOf(row['marketCap']) ?? numberOf(row['mktCap']);
+    out.push({
+      ticker: symbol,
+      type,
+      ...(name === undefined ? {} : { name }),
+      ...(price === undefined ? {} : { price }),
+      ...(changePct === undefined ? {} : { changePct }),
+      ...(marketCap === undefined ? {} : { marketCap }),
+    });
   }
   return out;
 }
@@ -212,5 +234,8 @@ export function venueSymbolOf(entry: CatalogEntry): VenueSymbol {
     ...(entry.name === undefined ? {} : { description: entry.name }),
     type: entry.type,
     mintick: 0.01,
+    ...(entry.price === undefined ? {} : { price: entry.price }),
+    ...(entry.changePct === undefined ? {} : { changePct: entry.changePct }),
+    ...(entry.marketCap === undefined ? {} : { marketCap: entry.marketCap }),
   };
 }

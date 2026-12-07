@@ -34,6 +34,18 @@ const CODE: Readonly<Record<EastmoneyOverseasMarket, RegExp>> = {
 interface OverseasInstrument {
   readonly code: string;
   readonly name: string;
+  readonly price?: number;
+  readonly marketCap?: number;
+  readonly floatMarketCap?: number;
+  readonly turnover?: number;
+  readonly volume?: number;
+  readonly changePct?: number;
+}
+
+/** `clist` 的数值字段可能是数字或字符串；非有限数按缺省处理。 */
+function numberOf(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : NaN;
+  return Number.isFinite(number) ? number : undefined;
 }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -73,7 +85,22 @@ function parsePage(
     const name = row['f14'];
     if (typeof code !== 'string' || !CODE[market].test(code)) continue;
     if (typeof marketId !== 'number' || !MARKET_IDS[market].has(marketId)) continue;
-    out.push({ code, name: typeof name === 'string' && name.trim() !== '' ? name.trim() : code });
+    const price = numberOf(row['f2']);
+    const marketCap = numberOf(row['f20']);
+    const floatMarketCap = numberOf(row['f21']);
+    const turnover = numberOf(row['f6']);
+    const volume = numberOf(row['f5']);
+    const changePct = numberOf(row['f3']);
+    out.push({
+      code,
+      name: typeof name === 'string' && name.trim() !== '' ? name.trim() : code,
+      ...(price === undefined ? {} : { price }),
+      ...(marketCap === undefined ? {} : { marketCap }),
+      ...(floatMarketCap === undefined ? {} : { floatMarketCap }),
+      ...(turnover === undefined ? {} : { turnover }),
+      ...(volume === undefined ? {} : { volume }),
+      ...(changePct === undefined ? {} : { changePct }),
+    });
   }
   return { rows: out, rawRows: raw.length };
 }
@@ -147,7 +174,17 @@ export function eastmoneyOverseasCatalogFacet(market: EastmoneyOverseasMarket): 
         market,
         (url) => pacedFetchJson(port, url, { headers: { 'user-agent': UA, referer: EASTMONEY_REFERER } }),
       );
-      return rows.map((row) => ({ ticker: row.code, description: row.name, type: 'stock' }));
+      return rows.map((row) => ({
+        ticker: row.code,
+        description: row.name,
+        type: 'stock',
+        ...(row.price === undefined ? {} : { price: row.price }),
+        ...(row.marketCap === undefined ? {} : { marketCap: row.marketCap }),
+        ...(row.floatMarketCap === undefined ? {} : { floatMarketCap: row.floatMarketCap }),
+        ...(row.turnover === undefined ? {} : { turnover: row.turnover }),
+        ...(row.volume === undefined ? {} : { volume: row.volume }),
+        ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
+      }));
     },
   };
 }

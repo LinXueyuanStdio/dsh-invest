@@ -97,6 +97,11 @@ function rowOf(value: unknown): SymbolCatalogRow | undefined {
     ...(typeof row['eventTitle'] === 'string' ? { eventTitle: row['eventTitle'] } : {}),
     ...(typeof row['outcomeIndex'] === 'number' ? { outcomeIndex: row['outcomeIndex'] } : {}),
     ...(typeof row['price'] === 'number' ? { price: row['price'] } : {}),
+    ...(typeof row['marketCap'] === 'number' ? { marketCap: row['marketCap'] } : {}),
+    ...(typeof row['floatMarketCap'] === 'number' ? { floatMarketCap: row['floatMarketCap'] } : {}),
+    ...(typeof row['turnover'] === 'number' ? { turnover: row['turnover'] } : {}),
+    ...(typeof row['volume'] === 'number' ? { volume: row['volume'] } : {}),
+    ...(typeof row['changePct'] === 'number' ? { changePct: row['changePct'] } : {}),
   };
 }
 

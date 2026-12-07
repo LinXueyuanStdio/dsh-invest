@@ -39,6 +39,18 @@ export interface EastmoneyInstrument {
   readonly market: EastmoneyMarket;
   /** 展示名(上游缺省时退回代码)。 */
   readonly name: string;
+  /** 最新价（元）。 */
+  readonly price?: number;
+  /** 总市值（元）。 */
+  readonly marketCap?: number;
+  /** 流通市值（元）。 */
+  readonly floatMarketCap?: number;
+  /** 成交额（元）。 */
+  readonly turnover?: number;
+  /** 成交量（手）。 */
+  readonly volume?: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct?: number;
 }
 
 /** 一页目录的解析结果。 */
@@ -110,9 +122,31 @@ export function parseCatalogPage(venue: string, payload: unknown): CatalogPage {
     if (eastmoneySymbolOf(venue, code) === undefined) continue;
     const rawName = item['f14'];
     const name = typeof rawName === 'string' && rawName.trim() !== '' ? rawName.trim() : code;
-    instruments.push({ code, market, name });
+    const price = numberOf(item['f2']);
+    const marketCap = numberOf(item['f20']);
+    const floatMarketCap = numberOf(item['f21']);
+    const turnover = numberOf(item['f6']);
+    const volume = numberOf(item['f5']);
+    const changePct = numberOf(item['f3']);
+    instruments.push({
+      code,
+      market,
+      name,
+      ...(price === undefined ? {} : { price }),
+      ...(marketCap === undefined ? {} : { marketCap }),
+      ...(floatMarketCap === undefined ? {} : { floatMarketCap }),
+      ...(turnover === undefined ? {} : { turnover }),
+      ...(volume === undefined ? {} : { volume }),
+      ...(changePct === undefined ? {} : { changePct }),
+    });
   }
   return { instruments, rows: rawRows.length, ...(total === undefined ? {} : { total }) };
+}
+
+/** `clist` 的数值字段可能是数字或字符串；非有限数按缺省处理。 */
+function numberOf(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : NaN;
+  return Number.isFinite(number) ? number : undefined;
 }
 
 /**
@@ -134,7 +168,9 @@ export function catalogUrl(page: number, pageSize = CATALOG_PAGE_SIZE, base = CA
     invt: '2',
     fid: 'f12',
     fs: fs ?? '',
-    fields: 'f12,f13,f14',
+    // 代码/市场/名称 + 行情标量（价格、总市值、流通市值、成交额、成交量、涨跌幅）。
+    // 这些字段全部可空：ETF 与部分市场未必给，排序时逐档降级。
+    fields: 'f12,f13,f14,f2,f20,f21,f6,f5,f3',
   });
   return `${base}/api/qt/clist/get?${params.toString()}`;
 }
@@ -238,5 +274,11 @@ export function venueSymbolOf(instrument: EastmoneyInstrument, venue: EastmoneyV
     ticker: instrument.code,
     description: instrument.name,
     type: venueDeclOf(venue)?.marketType === 'stock' ? 'stock' : 'etf',
+    ...(instrument.price === undefined ? {} : { price: instrument.price }),
+    ...(instrument.marketCap === undefined ? {} : { marketCap: instrument.marketCap }),
+    ...(instrument.floatMarketCap === undefined ? {} : { floatMarketCap: instrument.floatMarketCap }),
+    ...(instrument.turnover === undefined ? {} : { turnover: instrument.turnover }),
+    ...(instrument.volume === undefined ? {} : { volume: instrument.volume }),
+    ...(instrument.changePct === undefined ? {} : { changePct: instrument.changePct }),
   };
 }

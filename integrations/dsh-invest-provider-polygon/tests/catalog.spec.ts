@@ -17,6 +17,15 @@ describe('Polygon 全量目录', () => {
     expect(fetchJson).toHaveBeenCalledTimes(2);
   });
 
+  it('参考数据里的 market_cap 落成目录排序字段', async () => {
+    const fetchJson = vi.fn(async () => ({
+      status: 200,
+      body: { results: [{ ticker: 'AAPL', name: 'Apple', type: 'CS', market_cap: 3.5e12 }] },
+    }));
+    const rows = await fetchReferenceTickers(fetchJson, auth, { base: 'https://example.test' });
+    expect(rows).toEqual([{ ticker: 'AAPL', name: 'Apple', marketCap: 3.5e12 }]);
+  });
+
   it('URL 带 market/active/limit/apiKey', () => {
     const url = new URL(referenceUrl({ apiKey: 'k', base: 'https://example.test' }));
     expect(url.pathname).toBe('/v3/reference/tickers');

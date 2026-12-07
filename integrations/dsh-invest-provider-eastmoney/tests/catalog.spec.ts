@@ -10,7 +10,17 @@ import {
 } from '../src/host/catalog.ts';
 
 /** 造一页 clist 响应。 */
-function page(rows: Array<{ f12: string; f13: number; f14: string }>, total?: number): unknown {
+function page(rows: Array<{
+  f12: string;
+  f13: number;
+  f14: string;
+  f2?: number;
+  f20?: number;
+  f21?: number;
+  f6?: number;
+  f5?: number;
+  f3?: number;
+}>, total?: number): unknown {
   return {
     rc: 0,
     data: {
@@ -73,7 +83,24 @@ describe('catalog', () => {
     expect(url.searchParams.get('pn')).toBe('3');
     expect(url.searchParams.get('pz')).toBe(String(CATALOG_PAGE_SIZE));
     expect(url.searchParams.get('fs')).toContain('MK0021');
-    expect(url.searchParams.get('fields')).toBe('f12,f13,f14');
+    expect(url.searchParams.get('fields')).toBe('f12,f13,f14,f2,f20,f21,f6,f5,f3');
+  });
+
+  it('行情标量随目录行带出来，缺字段不影响解析', () => {
+    const parsed = parseCatalogPage('eastmoney.sh.stock', page([
+      { f12: '600519', f13: 1, f14: '贵州茅台', f2: 1513, f20: 1.9e12, f21: 1.9e12, f6: 8.6e9, f5: 57515, f3: 1.89 },
+      { f12: '600000', f13: 1, f14: '浦发银行' },
+    ]));
+    expect(parsed.instruments[0]).toMatchObject({
+      code: '600519',
+      price: 1513,
+      marketCap: 1.9e12,
+      floatMarketCap: 1.9e12,
+      turnover: 8.6e9,
+      volume: 57515,
+      changePct: 1.89,
+    });
+    expect(parsed.instruments[1]).toEqual({ code: '600000', market: 1, name: '浦发银行' });
   });
 
   it('逐页读完:重复代码按市场去重,这一页没有新标的就停', async () => {

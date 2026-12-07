@@ -322,6 +322,12 @@ export function eastmoneyCatalogFacet(venue: string, catalogBase: string = CATAL
           ticker: row.ticker,
           ...(row.description === undefined ? {} : { description: row.description }),
           ...(row.type === undefined ? {} : { type: row.type }),
+          ...(row.price === undefined ? {} : { price: row.price }),
+          ...(row.marketCap === undefined ? {} : { marketCap: row.marketCap }),
+          ...(row.floatMarketCap === undefined ? {} : { floatMarketCap: row.floatMarketCap }),
+          ...(row.turnover === undefined ? {} : { turnover: row.turnover }),
+          ...(row.volume === undefined ? {} : { volume: row.volume }),
+          ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
         };
       });
     },

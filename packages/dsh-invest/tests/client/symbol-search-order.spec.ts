@@ -51,7 +51,7 @@ it('归一后 exact：BTCUSDT 命中 BTC/USDT', () => {
   expect(order('BTCUSDT', [ADA, BTC, ETH])).toEqual(['BTC', 'ETH', 'ADA']);
 });
 
-it('同档先按市场顺序：A 股在美股前，股票在加密前', () => {
+it('没有行情标量时按代码兜底：股票在加密前', () => {
   expect(order('', [BTC, US_STOCK, A_SHARE])).toEqual(['600519', 'AAPL', 'BTC']);
 });
 
@@ -63,6 +63,34 @@ it('股票默认按代码浏览：A 股 000001 在 600519 前，港股蓝筹 1.H
   expect(order('', [A_SHARE, A_SHARE_EARLY])).toEqual(['000001', '600519']);
   const HK_LATE = row('9999.HK', [entry({ ticker: '9999.HK', base: '9999.HK', region: 'hk', type: 'stock', sourceAssetClass: 'equity' })], '网易');
   expect(order('', [HK_LATE, HK_BLUE_CHIP])).toEqual(['1.HK', '9999.HK']);
+});
+
+it('浏览按市值降级：有市值先、缺市值落到成交额、再落到最新价、最后按代码', () => {
+  const withCap = (base: string, marketCap: number): SymbolOrderRow => row(base, [
+    entry({ ticker: base, base, region: 'cn', type: 'stock', sourceAssetClass: 'equity', marketCap }),
+  ]);
+  const withTurnover = row('000004', [
+    entry({ ticker: '000004', base: '000004', region: 'cn', type: 'stock', sourceAssetClass: 'equity', turnover: 5e8 }),
+  ], '世纪星源');
+  const withPrice = row('000005', [
+    entry({ ticker: '000005', base: '000005', region: 'cn', type: 'stock', sourceAssetClass: 'equity', price: 100 }),
+  ], '深振业A');
+  const bare = row('000006', [
+    entry({ ticker: '000006', base: '000006', region: 'cn', type: 'stock', sourceAssetClass: 'equity' }),
+  ], '神州高铁');
+  expect(order('', [bare, withPrice, withTurnover, withCap('000003', 1e12), withCap('000002', 9e12)]))
+    .toEqual(['000002', '000003', '000004', '000005', '000006']);
+});
+
+it('同一代码在多个源里出现时取最大的市值', () => {
+  const merged = row('600519', [
+    entry({ ticker: '600519', base: '600519', region: 'cn', type: 'stock', sourceAssetClass: 'equity', marketCap: 1e12 }),
+    entry({ ticker: 'sh600519', base: 'sh600519', region: 'cn', type: 'stock', sourceAssetClass: 'equity', marketCap: 2e12 }),
+  ], '贵州茅台');
+  const other = row('000001', [
+    entry({ ticker: '000001', base: '000001', region: 'cn', type: 'stock', sourceAssetClass: 'equity', marketCap: 1.5e12 }),
+  ], '平安银行');
+  expect(order('', [other, merged])).toEqual(['600519', '000001']);
 });
 
 it('A 股的 *ST / ST / PT / 退市名垫底，不占默认列表的开头', () => {

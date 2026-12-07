@@ -63,6 +63,38 @@ describe('catalog search', () => {
     expect(third.rows).toHaveLength(0);
   });
 
+  it('空查询按市值降级链排序：市值 → 成交额 → 价格 → 代码', async () => {
+    const store = makeStore();
+    await put(store, slot(), [
+      row('000006'),
+      row('000005', { price: 100 }),
+      row('000004', { turnover: 5e8 }),
+      row('000003', { marketCap: 1e12 }),
+      row('000002', { marketCap: 9e12 }),
+    ]);
+    expect(store.search({ q: '' }).rows.map((one) => one.ticker))
+      .toEqual(['000002', '000003', '000004', '000005', '000006']);
+    expect(store.get({ venue: 'sse', ticker: '000002' })?.row.marketCap).toBe(9e12);
+  });
+
+  it('空查询的复合游标不重不漏', async () => {
+    const store = makeStore();
+    await put(store, slot(), [
+      row('000005'),
+      row('000004', { price: 100 }),
+      row('000003', { turnover: 5e8 }),
+      row('000002', { marketCap: 9e12 }),
+      row('000001', { marketCap: 1e12 }),
+    ]);
+    const first = store.search({ q: '', limit: 2 });
+    expect(first.rows.map((one) => one.ticker)).toEqual(['000002', '000001']);
+    const second = store.search({ q: '', limit: 2, cursor: first.nextCursor });
+    expect(second.rows.map((one) => one.ticker)).toEqual(['000003', '000004']);
+    const third = store.search({ q: '', limit: 2, cursor: second.nextCursor });
+    expect(third.rows.map((one) => one.ticker)).toEqual(['000005']);
+    expect(third.nextCursor).toBeUndefined();
+  });
+
   it('get 按 venue/ticker 精确命中', async () => {
     const store = makeStore();
     await put(store, slot(), [row('510050', { name: '50ETF' })]);

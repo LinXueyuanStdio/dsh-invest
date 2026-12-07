@@ -65,6 +65,16 @@ export interface SymbolRow {
   readonly status?: string;
   /** 目录里的最新价（预测市场用概率）。 */
   readonly price?: number;
+  /** 总市值（上游的计价币种，基本单位）；排序用，展示层不必画。 */
+  readonly marketCap?: number;
+  /** 流通市值；单位同 {@link marketCap}。 */
+  readonly floatMarketCap?: number;
+  /** 成交额（基本单位）。 */
+  readonly turnover?: number;
+  /** 成交量（上游口径）。 */
+  readonly volume?: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct?: number;
   /** 多 outcome 事件 id（预测市场）。 */
   readonly eventId?: string;
   /** 事件标题（多 outcome 分组标题）。 */

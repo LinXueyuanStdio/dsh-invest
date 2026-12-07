@@ -23,6 +23,11 @@ export const CATALOG_FIELDS = [
   'status',
   'mintick',
   'price',
+  'marketCap',
+  'floatMarketCap',
+  'turnover',
+  'volume',
+  'changePct',
   'event',
 ] as const;
 
@@ -83,8 +88,23 @@ export interface CatalogRow {
   readonly type?: string;
   readonly status?: CatalogInstrumentStatus;
   readonly mintick?: number;
-  /** 预测市场的概率。 */
+  /** 预测市场的概率；股票/ETF 是上游的最新价。 */
   readonly price?: number;
+  /**
+   * 总市值（上游的计价币种，基本单位：元/美元/港元…）。
+   *
+   * 只用于同一市场内的展示排序，不跨币种换算；不同源的数值单位由 provider
+   * 归一后再写进来（腾讯的「亿元」要乘 1e8）。
+   */
+  readonly marketCap?: number;
+  /** 流通市值；单位同 {@link marketCap}。 */
+  readonly floatMarketCap?: number;
+  /** 成交额（基本单位）。 */
+  readonly turnover?: number;
+  /** 成交量（上游口径：A 股为手，其余为股）。 */
+  readonly volume?: number;
+  /** 涨跌幅（百分数，`1.89` 表示 +1.89%）。 */
+  readonly changePct?: number;
   readonly eventId?: string;
   readonly eventTitle?: string;
   readonly outcomeIndex?: number;

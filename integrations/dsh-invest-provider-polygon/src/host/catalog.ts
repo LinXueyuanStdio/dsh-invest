@@ -29,6 +29,8 @@ export function referenceUrl(input: { readonly apiKey: string; readonly base?: s
 interface PolygonTicker {
   readonly ticker: string;
   readonly name: string;
+  /** 总市值（USD）；参考数据里可能缺席。 */
+  readonly marketCap?: number;
 }
 
 function tickersOf(body: unknown): readonly PolygonTicker[] {
@@ -44,7 +46,10 @@ function tickersOf(body: unknown): readonly PolygonTicker[] {
     const type = typeof row['type'] === 'string' ? row['type'] : '';
     if (type !== '' && !STOCK_TYPES.has(type)) continue;
     const name = typeof row['name'] === 'string' && row['name'].trim() !== '' ? row['name'].trim() : ticker;
-    out.push({ ticker, name });
+    const marketCap = typeof row['market_cap'] === 'number' && Number.isFinite(row['market_cap'])
+      ? row['market_cap']
+      : undefined;
+    out.push({ ticker, name, ...(marketCap === undefined ? {} : { marketCap }) });
   }
   return out;
 }
@@ -103,7 +108,12 @@ export function polygonCatalogFacet(options: {
         ...(options.gate === undefined ? {} : { gate: options.gate }),
         ...(options.base === undefined ? {} : { base: options.base }),
       });
-      return rows.map((row) => ({ ticker: row.ticker, description: row.name, type: 'stock' }));
+      return rows.map((row) => ({
+        ticker: row.ticker,
+        description: row.name,
+        type: 'stock',
+        ...(row.marketCap === undefined ? {} : { marketCap: row.marketCap }),
+      }));
     },
   };
 }

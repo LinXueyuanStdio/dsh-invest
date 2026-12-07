@@ -62,6 +62,24 @@ describe('etfCatalogUrl', () => {
 });
 
 describe('parseCatalogPage', () => {
+  it('把市值/成交额/涨跌幅按统一单位带出来', () => {
+    const parsed = parseCatalogPage(page([
+      {
+        code: 'sh600519', name: '贵州茅台', stock_type: 'GP-A',
+        zsz: '18913.73', ltsz: '18913.73', turnover: '865815', volume: '57515.00',
+        zdf: '1.89', zxj: '1513.00',
+      },
+    ]));
+    expect(parsed.instruments[0]).toMatchObject({
+      marketCap: 18913.73 * 1e8,
+      floatMarketCap: 18913.73 * 1e8,
+      turnover: 865815 * 1e4,
+      volume: 57515,
+      changePct: 1.89,
+      price: 1513,
+    });
+  });
+
   it('股票去交易所前缀,指数保留前缀', () => {
     const parsed = parseCatalogPage(page([
       row('sh600519', '贵州茅台'),

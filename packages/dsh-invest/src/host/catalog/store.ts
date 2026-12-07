@@ -43,7 +43,7 @@ import type { SceneSample } from '../../shared/invest/scene.ts';
 import { scoreOf } from '../invest/scenes/score.ts';
 
 /** 热库 schema 版本。 */
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const SEARCH_LIMIT_MAX = 2_000;
 const SEARCH_LIMIT_DEFAULT = 500;
 const SEARCH_ESCAPE = '\\';
@@ -197,7 +197,8 @@ CREATE TABLE IF NOT EXISTS active_instrument (
   ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
   base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
   asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
-  status TEXT, mintick REAL, price REAL, event_id TEXT, event_title TEXT,
+  status TEXT, mintick REAL, price REAL, market_cap REAL, float_market_cap REAL,
+  turnover REAL, volume REAL, change_pct REAL, event_id TEXT, event_title TEXT,
   outcome_index INTEGER, source TEXT NOT NULL, generation INTEGER NOT NULL,
   as_of INTEGER NOT NULL, seq INTEGER NOT NULL,
   PRIMARY KEY (slot, ticker)
@@ -215,7 +216,8 @@ CREATE TABLE IF NOT EXISTS previous_instrument (
   ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
   base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
   asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
-  status TEXT, mintick REAL, price REAL, event_id TEXT, event_title TEXT,
+  status TEXT, mintick REAL, price REAL, market_cap REAL, float_market_cap REAL,
+  turnover REAL, volume REAL, change_pct REAL, event_id TEXT, event_title TEXT,
   outcome_index INTEGER, source TEXT NOT NULL, generation INTEGER NOT NULL,
   as_of INTEGER NOT NULL,
   PRIMARY KEY (slot, ticker)
@@ -226,7 +228,8 @@ CREATE TABLE IF NOT EXISTS staging_instrument (
   market TEXT NOT NULL, ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
   base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
   asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
-  status TEXT, mintick REAL, price REAL, event_id TEXT, event_title TEXT,
+  status TEXT, mintick REAL, price REAL, market_cap REAL, float_market_cap REAL,
+  turnover REAL, volume REAL, change_pct REAL, event_id TEXT, event_title TEXT,
   outcome_index INTEGER, source TEXT NOT NULL, as_of INTEGER NOT NULL, seq INTEGER NOT NULL,
   PRIMARY KEY (slot, generation, ticker)
 ) WITHOUT ROWID;
@@ -315,6 +318,28 @@ function likePattern(value: string, prefix: boolean): string {
   return prefix ? `${escaped}%` : `%${escaped}%`;
 }
 
+/**
+ * 复合游标：按 `(k1, k2, …, kn)` 的字典序取「严格大于上一行」的那一段。
+ *
+ * 空查询的排序是 市值/成交额/价格/代码 的降级链，单靠偏移量在并发写入后
+ * 会重复或漏行；游标必须把整条链的末值都带上。
+ * @param keys - 排序键（外层的列别名，按排序顺序）。
+ * @param values - 上一行在这些键上的值。
+ * @returns WHERE 片段与参数。
+ */
+function cursorClause(
+  keys: readonly string[],
+  values: readonly unknown[],
+): { readonly sql: string; readonly args: (string | number)[] } {
+  let sql = `${keys[keys.length - 1]!} > ?`;
+  let args: (string | number)[] = [values[values.length - 1] as string | number];
+  for (let index = keys.length - 2; index >= 0; index -= 1) {
+    sql = `(${keys[index]!} > ? OR (${keys[index]!} = ? AND ${sql}))`;
+    args = [values[index] as string | number, values[index] as string | number, ...args];
+  }
+  return { sql, args };
+}
+
 /** `question · outcome` 的 question 前缀匹配。 */
 function likeQuestion(value: string): string {
   const escaped = value.replace(/[\\%_]/g, (match) => `${SEARCH_ESCAPE}${match}`);
@@ -351,8 +376,17 @@ function normalizeRows(input: readonly CatalogRow[]): CatalogRow[] {
     if (row.mintick !== undefined && (!Number.isFinite(row.mintick) || row.mintick <= 0)) {
       throw new CatalogStoreError('bad-row', `非法 mintick: ${String(row.mintick)}`);
     }
-    if (row.price !== undefined && (!Number.isFinite(row.price) || row.price < 0 || row.price > 1)) {
+    if (row.price !== undefined && (!Number.isFinite(row.price) || row.price < 0)) {
       throw new CatalogStoreError('bad-row', `非法 price: ${String(row.price)}`);
+    }
+    for (const field of ['marketCap', 'floatMarketCap', 'turnover', 'volume'] as const) {
+      const value = row[field];
+      if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+        throw new CatalogStoreError('bad-row', `非法 ${field}: ${String(value)}`);
+      }
+    }
+    if (row.changePct !== undefined && !Number.isFinite(row.changePct)) {
+      throw new CatalogStoreError('bad-row', `非法 changePct: ${String(row.changePct)}`);
     }
     seen.add(ticker);
     out.push({ ...row, ticker });
@@ -401,6 +435,11 @@ function rowOf(raw: Row, stale: boolean): CatalogHitRow {
     ...(typeof raw['status'] === 'string' ? { status: raw['status'] as CatalogRow['status'] } : {}),
     ...(typeof raw['mintick'] === 'number' ? { mintick: raw['mintick'] } : {}),
     ...(typeof raw['price'] === 'number' ? { price: raw['price'] } : {}),
+    ...(typeof raw['market_cap'] === 'number' ? { marketCap: raw['market_cap'] } : {}),
+    ...(typeof raw['float_market_cap'] === 'number' ? { floatMarketCap: raw['float_market_cap'] } : {}),
+    ...(typeof raw['turnover'] === 'number' ? { turnover: raw['turnover'] } : {}),
+    ...(typeof raw['volume'] === 'number' ? { volume: raw['volume'] } : {}),
+    ...(typeof raw['change_pct'] === 'number' ? { changePct: raw['change_pct'] } : {}),
     ...(typeof raw['event_id'] === 'string' ? { eventId: raw['event_id'] } : {}),
     ...(typeof raw['event_title'] === 'string' ? { eventTitle: raw['event_title'] } : {}),
     ...(typeof raw['outcome_index'] === 'number' ? { outcomeIndex: raw['outcome_index'] } : {}),
@@ -526,6 +565,21 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       }
       ensureColumn(database, 'slot', 'unchanged_streak', 'INTEGER NOT NULL DEFAULT 0');
       ensureColumn(database, 'slot', 'blocked', 'INTEGER NOT NULL DEFAULT 0');
+      /*
+       * v6 起目录行带上游的行情标量（市值/成交额/涨跌幅…）。老库原地加列：
+       * 重建一次全量目录要几十分钟，而这些列全是可空的展示/排序字段。
+       */
+      for (const table of ['active_instrument', 'previous_instrument', 'staging_instrument']) {
+        const exists = database.prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        ).get(table) !== undefined;
+        if (!exists) continue;
+        ensureColumn(database, table, 'market_cap', 'REAL');
+        ensureColumn(database, table, 'float_market_cap', 'REAL');
+        ensureColumn(database, table, 'turnover', 'REAL');
+        ensureColumn(database, table, 'volume', 'REAL');
+        ensureColumn(database, table, 'change_pct', 'REAL');
+      }
       /*
        * v4 以前把配置类错误当成 30 分钟重试。迁移时直接暂停这些 slot：
        * 缺 token / 无权限不会自己好，等用户改配置或手动刷新。
@@ -836,9 +890,10 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const insert = database.prepare(
         `INSERT INTO staging_instrument
           (slot, generation, venue, market, ticker, ticker_upper, base, base_upper, quote,
-           asset_class, type, name, description, status, mintick, price, event_id, event_title,
-           outcome_index, source, as_of, seq)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           asset_class, type, name, description, status, mintick, price,
+           market_cap, float_market_cap, turnover, volume, change_pct,
+           event_id, event_title, outcome_index, source, as_of, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (let start = 0; start < rows.length; start += STAGING_CHUNK) {
         const end = Math.min(rows.length, start + STAGING_CHUNK);
@@ -850,8 +905,11 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
               input.slot.id, generation, input.slot.venue, row.market, row.ticker, row.ticker.toUpperCase(),
               row.base ?? row.ticker, (row.base ?? row.ticker).toUpperCase(), row.quote ?? '',
               row.assetClass, row.type ?? null, row.name ?? null, row.description ?? null,
-              row.status ?? null, row.mintick ?? null, row.price ?? null, row.eventId ?? null,
-              row.eventTitle ?? null, row.outcomeIndex ?? null, input.source, input.asOf, seq,
+              row.status ?? null, row.mintick ?? null, row.price ?? null,
+              row.marketCap ?? null, row.floatMarketCap ?? null, row.turnover ?? null,
+              row.volume ?? null, row.changePct ?? null,
+              row.eventId ?? null, row.eventTitle ?? null, row.outcomeIndex ?? null,
+              input.source, input.asOf, seq,
             );
             seq += 1;
           }
@@ -891,22 +949,26 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         database.prepare(
           `INSERT INTO previous_instrument
             (slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-             type, name, description, status, mintick, price, event_id, event_title,
-             outcome_index, source, generation, as_of)
+             type, name, description, status, mintick, price,
+             market_cap, float_market_cap, turnover, volume, change_pct,
+             event_id, event_title, outcome_index, source, generation, as_of)
            SELECT slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-                  type, name, description, status, mintick, price, event_id, event_title,
-                  outcome_index, source, generation, as_of
+                  type, name, description, status, mintick, price,
+                  market_cap, float_market_cap, turnover, volume, change_pct,
+                  event_id, event_title, outcome_index, source, generation, as_of
            FROM active_instrument WHERE slot = ?`,
         ).run(input.slot.id);
         database.prepare('DELETE FROM active_instrument WHERE slot = ?').run(input.slot.id);
         database.prepare(
           `INSERT INTO active_instrument
             (slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-             type, name, description, status, mintick, price, event_id, event_title,
-             outcome_index, source, generation, as_of, seq)
+             type, name, description, status, mintick, price,
+             market_cap, float_market_cap, turnover, volume, change_pct,
+             event_id, event_title, outcome_index, source, generation, as_of, seq)
            SELECT slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-                  type, name, description, status, mintick, price, event_id, event_title,
-                  outcome_index, source, generation, as_of, seq
+                  type, name, description, status, mintick, price,
+                  market_cap, float_market_cap, turnover, volume, change_pct,
+                  event_id, event_title, outcome_index, source, generation, as_of, seq
            FROM staging_instrument WHERE slot = ? AND generation = ?`,
         ).run(input.slot.id, generation);
         // 搜索索引跟着这一代走:先清掉这个 slot 的旧行,再从刚落地的 active 行重建。
@@ -1072,26 +1134,46 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
              WHEN a.base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 3
              ELSE 4 END`;
       const rankArgs = q === '' ? [] : [needle, needle, prefix, prefix];
-      const cursor = query.cursor === undefined ? undefined : parseJson<{
-        revision?: number; rank?: number; baseUpper?: string; seq?: number;
-      }>(Buffer.from(query.cursor, 'base64url').toString('utf8'), {});
-      const cursorWhere = cursor === undefined
-        ? ''
-        : `(rank > ? OR (rank = ? AND (base_upper > ? OR (base_upper = ? AND seq > ?))))`;
+      /*
+       * 浏览（空查询）与服务端搜索共用同一条降级链：
+       * 总市值 → 流通市值 → 成交额 → 成交量 → 最新价 → 代码。
+       * 空值不参与比较，直接落到下一档；这样只带成交额或价格的源也能排，
+       * 一列都没有的源最后按代码。
+       */
+      const sortKeys = [
+        ...(q === '' ? [] : ['rank']),
+        'cap_null', 'cap_key',
+        'fc_null', 'fc_key',
+        'turn_null', 'turn_key',
+        'vol_null', 'vol_key',
+        'price_null', 'price_key',
+        'base_upper', 'seq',
+      ] as const;
       const sub = `SELECT a.venue, a.market, a.ticker, a.ticker_upper, a.base, a.base_upper, a.quote,
                           a.asset_class, a.type, a.name, a.description, a.status, a.mintick, a.price,
-                          a.event_id, a.event_title, a.outcome_index, a.seq, ${rank} AS rank
+                          a.market_cap, a.float_market_cap, a.turnover, a.volume, a.change_pct,
+                          a.event_id, a.event_title, a.outcome_index, a.seq, ${rank} AS rank,
+                          (a.market_cap IS NULL) AS cap_null, -COALESCE(a.market_cap, 0) AS cap_key,
+                          (a.float_market_cap IS NULL) AS fc_null, -COALESCE(a.float_market_cap, 0) AS fc_key,
+                          (a.turnover IS NULL) AS turn_null, -COALESCE(a.turnover, 0) AS turn_key,
+                          (a.volume IS NULL) AS vol_null, -COALESCE(a.volume, 0) AS vol_key,
+                          (a.price IS NULL) AS price_null, -COALESCE(a.price, 0) AS price_key
                    FROM ${from}
                    ${where}`;
+      const cursor = query.cursor === undefined ? undefined : parseJson<{
+        revision?: number; sort?: readonly unknown[];
+      }>(Buffer.from(query.cursor, 'base64url').toString('utf8'), {});
+      const cursorSort = cursor?.sort !== undefined && cursor.sort.length === sortKeys.length
+        ? cursor.sort
+        : undefined;
+      const cursorWhere = cursorSort === undefined ? undefined : cursorClause(sortKeys, cursorSort);
       const sql = `SELECT * FROM (${sub})
-                   ${cursorWhere === '' ? '' : `WHERE ${cursorWhere}`}
-                   ORDER BY rank, base_upper, seq
+                   ${cursorWhere === undefined ? '' : `WHERE ${cursorWhere.sql}`}
+                   ORDER BY ${sortKeys.join(', ')}
                    LIMIT ?${cursor === undefined && query.offset !== undefined ? ' OFFSET ?' : ''}`;
       const args: (string | number)[] = [
         ...rankArgs, ...matchArgs, ...filterArgs,
-        ...(cursor === undefined
-          ? []
-          : [cursor.rank ?? 0, cursor.rank ?? 0, cursor.baseUpper ?? '', cursor.baseUpper ?? '', cursor.seq ?? 0]),
+        ...(cursorWhere?.args ?? []),
         limit,
       ];
       if (cursor === undefined && query.offset !== undefined) args.push(clamp(query.offset, 0, 0, 1_000_000));
@@ -1121,9 +1203,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         ? undefined
         : Buffer.from(jsonOf({
           revision,
-          rank: Number(last['rank']),
-          baseUpper: String(last['base_upper']),
-          seq: Number(last['seq']),
+          sort: sortKeys.map((key) => last[key]),
         })).toString('base64url');
       return {
         q,
