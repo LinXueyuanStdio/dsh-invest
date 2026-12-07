@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-hkex",
   "description": "港交所每日市场统计里的北向（沪股通 / 深股通）日度数据：成交额、成交笔数、ETF 成交额与十大成交活跃股；无需 API Key，免费；可选。 | HKEX Stock Connect northbound daily statistics: turnover, trade count, ETF turnover and the top-10 most actively traded stocks; no API key needed, free; optional.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

@@ -2,7 +2,7 @@
   "name": "dsh-invest-me",
   "description": "DSH 插件:「我的」收口页 —— 条目列表 + 二级页,边缘性/支持性/低频功能由插件注入条目 | DSH plugin: a \"Me\" hub with an injectable entry list and second-level pages for edge, support and low-frequency features.",
   "icon": "icon.svg",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",

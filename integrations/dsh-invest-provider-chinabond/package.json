@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-chinabond",
   "description": "中央结算公司（中债）国债 / 商业银行 AAA / 中短期票据 AAA 收益率曲线；无需 API Key，免费；可选。 | ChinaBond treasury, bank-AAA and MTN-AAA yield curves; no API key needed, free; optional.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
