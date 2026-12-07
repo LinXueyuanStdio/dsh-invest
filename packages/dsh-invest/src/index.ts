@@ -4713,6 +4713,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         },
       },
       executorMarketTypeOf: (executorId) => executorsForRoot(stack.workspaceRoot).get(executorId)?.marketType,
+      executorVenueOf: (executorId) => executorsForRoot(stack.workspaceRoot).get(executorId)?.venue,
       executorSettleCurrencyOf: (executorId) => executorsForRoot(stack.workspaceRoot).get(executorId)?.settleCurrency,
     });
     executorApis.set(`${stack.key}\u0000${id}`, api);

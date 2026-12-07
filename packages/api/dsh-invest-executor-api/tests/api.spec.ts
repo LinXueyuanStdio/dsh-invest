@@ -255,6 +255,27 @@ it('没有 book 快照时用执行器的记账币兜底，并把浮盈/敞口落
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
 });
 
+it('header 里缺 venue/pluginId 的旧会话从执行器注册表补身份', () => {
+  const born = header();
+  const legacy = {
+    ...born,
+    accounts: born.accounts.map((account) => ({ ...account, pluginId: '', venue: '' })),
+  };
+  const events = [...BASE];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: legacy,
+    snapshot: projectExecutorSession(events, { agents: legacy.agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+    executorVenueOf: () => 'ccxt.okx',
+  });
+  expect(view.executors[0]).toMatchObject({ pluginId: 'ccxt.okx', venue: 'ccxt.okx' });
+  expect(view.accounts[0]).toMatchObject({ venue: 'ccxt.okx' });
+  expect(view.actions[0]).toMatchObject({ pluginId: 'ccxt.okx' });
+});
+
 it('account/config 事件覆盖出生事实里的保证金/持仓模式', () => {
   const logs = [
     ...BASE,

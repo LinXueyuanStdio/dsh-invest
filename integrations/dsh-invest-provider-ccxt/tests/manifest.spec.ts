@@ -170,6 +170,24 @@ describe('ccxtManifests', () => {
     expect(cards.sources.map((one) => one.market)).toEqual(['spot']);
   });
 
+  it('live/testnet 执行器与 paper 一样带 venue（账户/票据据此找行情）', () => {
+    const okxInfo = {
+      id: 'okx', timeframes: ['1m'], hasFetchOHLCV: true, sandbox: false,
+      marketTypes: ['spot'], spot: true, perp: false,
+      has: { createOrder: true, cancelOrder: true, fetchBalance: true, fetchPositions: false },
+      requiredCredentials: ['apiKey', 'secret'], rateLimitMs: 0, apiUrl: 'https://okx.test/api',
+    };
+    const source = SOURCES.find((one) => one.id === venue('okx'))!;
+    const execution = ccxtManifests([source], new Map([['okx', okxInfo as never]]))[0]!.facets.execution!;
+    const scope = { root: '/tmp', now: () => 0, egress: async () => async () => ({ ok: true }) } as never;
+    for (const mode of ['live', 'testnet'] as const) {
+      const executor = execution.createIn!(mode, 'spot', scope);
+      expect(executor.venue).toBe(venue('okx'));
+      expect(executor.accountKind).toBe('cash');
+      expect(executor.supportsLeverage).toBe(false);
+    }
+  });
+
   it('只有 Hyperliquid 有 stream；connKey 按 symbol + timeframe 分开', () => {
     const manifests = ccxtManifests();
     const hyper = manifests.find((one) => one.id === venue('hyperliquid'))!;

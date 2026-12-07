@@ -125,8 +125,12 @@ describe('执行器工厂', () => {
     expect(factory.venue).toBe('ccxt.gate');
     const executor = factory.create(scope());
     expect(executor.id).toBe('live:ccxt.gate:linear-usdt');
+    expect(executor.venue).toBe('ccxt.gate');
     expect(executor.market).toBe('perp');
     expect(executor.modes).toEqual(['live']);
+    expect(executor).toMatchObject({
+      accountKind: 'derivative', supportsLeverage: true, supportsShort: true, settleCurrency: 'USDT',
+    });
   });
 
   it('同一实现的 live 与 testnet 是两个 id;testnet 出厂即沙箱', async () => {
@@ -143,6 +147,7 @@ describe('执行器工厂', () => {
     expect(testnet.create(scope()).modes).toEqual(['testnet']);
 
     const executor = testnet.create(scope());
+    expect(executor.venue).toBe('ccxt.gate');
     await executor.place(limitIntent(), { ...ACCOUNT, mode: 'testnet' } as TradingAccount);
     expect(load.mock.calls[0]?.[2]).toMatchObject({ sandbox: true });
   });

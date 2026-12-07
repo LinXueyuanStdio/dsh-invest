@@ -501,12 +501,32 @@ function displayText(value: unknown): string {
   }
 }
 
+/**
+ * 给 header 里缺 `venue` / `pluginId` 的账户补上注册表里的行情身份。
+ *
+ * 旧 provider 的执行器没有声明 `venue`，那时建下的会话把空串写进了 header；
+ * header 是出生事实、不改写，所以读侧用执行器注册表补。补回来的身份同时供
+ * 票据选型（`pluginId`）与目录/盘口订阅（`venue`）使用。
+ * @param entry - header 里的账户。
+ * @param venueOf - 执行器 id → 它自带的 venue。
+ * @returns 可能补全过的账户；字段本来就齐时原样返回。
+ */
+function hydrateAccount(
+  entry: ComposedAccount,
+  venueOf: ((executorId: string) => string | undefined) | undefined,
+): ComposedAccount {
+  const fallback = entry.venue.trim() === '' ? (venueOf?.(entry.executorId)?.trim() ?? '') : '';
+  const venue = fallback === '' ? entry.venue : fallback;
+  const pluginId = entry.pluginId.trim() === '' ? venue : entry.pluginId;
+  return venue === entry.venue && pluginId === entry.pluginId ? entry : { ...entry, venue, pluginId };
+}
+
 function accountRefOf(
-  header: ExecutorSessionHeader,
+  accounts: readonly ComposedAccount[],
   target: ActionTarget,
 ): ComposedAccount | undefined {
   if (target.kind !== 'executor') return undefined;
-  return header.accounts.find((entry) =>
+  return accounts.find((entry) =>
     entry.executorId === target.executorId && entry.accountId === target.accountId);
 }
 
@@ -662,6 +682,12 @@ export interface ExecutorSessionViewInput {
   readonly executorHealth?: Readonly<Record<string, 'ok' | 'degraded'>>;
   /** 执行器 id → 它自带的市场身份；视图不落盘，每次投影现取。 */
   readonly executorMarketTypeOf?: (executorId: string) => string | undefined;
+  /**
+   * 执行器 id → 它的行情 venue。只在 header 的 `venue` 为空时使用（旧 provider
+   * 没有声明 venue，那时的会话把空串写进了出生事实），补上后票据才能选对 provider
+   * UI、目录与盘口订阅才有 venue。
+   */
+  readonly executorVenueOf?: (executorId: string) => string | undefined;
   /** 执行器 id → 记账币；账户还没有 book 快照时用它给 currency 兜底。 */
   readonly executorSettleCurrencyOf?: (executorId: string) => string | undefined;
   readonly activity?: readonly ActivityEventView[];
@@ -688,7 +714,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       limits: plain(riskPolicy['limits']) ?? {},
     };
 
-  const executors = header.accounts.map((entry) => accountOf(entry, input.executorMarketTypeOf));
+  const accountEntries = header.accounts.map((entry) => hydrateAccount(entry, input.executorVenueOf));
+  const executors = accountEntries.map((entry) => accountOf(entry, input.executorMarketTypeOf));
   /* 账户级设置（保证金/持仓模式）是出生后的事实：header 只记出生那一刻，之后由 account/config 事件覆盖。 */
   const accountConfig = new Map<string, { marginMode?: 'cross' | 'isolated'; positionMode?: 'one-way' | 'hedge' }>();
   for (const event of input.events ?? []) {
@@ -702,7 +729,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(data.positionMode === 'one-way' || data.positionMode === 'hedge' ? { positionMode: data.positionMode } : {}),
     });
   }
-  const accounts: AccountView[] = header.accounts.map((entry) => {
+  const accounts: AccountView[] = accountEntries.map((entry) => {
     const projected = snapshot.accountConfigs?.[entry.accountId];
     const config = projected ?? accountConfig.get(entry.accountId);
     const marginMode = config?.marginMode ?? entry.marginMode;
@@ -727,7 +754,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   });
 
   const actions: ActionView[] = input.actions.map((listing) => {
-    const ref = accountRefOf(header, listing.target);
+    const ref = accountRefOf(accountEntries, listing.target);
     if (listing.target.kind === 'executor' && ref === undefined) {
       throw new ExecutorApiError('foreign-action-target', listing.actionId);
     }
@@ -743,7 +770,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   const inbox: InboxView[] = [];
   for (const [actionId, action] of actionsFacts) {
     const mode = modeOf(action.target);
-    const ref = accountRefOf(header, action.target);
+    const ref = accountRefOf(accountEntries, action.target);
     inbox.push({
       actionId,
       name: action.name,
