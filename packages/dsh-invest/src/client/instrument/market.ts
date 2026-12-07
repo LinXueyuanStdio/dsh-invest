@@ -33,6 +33,10 @@ export function marketOfTicker(
 ): { ticker: string; family?: MarketFamily; contract?: ContractSpec } {
   const info = venue === undefined ? undefined : hostVenueInfo(venue);
   const identity = marketIdentityIn(info, market) ?? marketIdentityOfTicker(ticker, info);
+  /*
+   * ticker 前缀是旧写法：只剥**认得的**市场键，交易对自带的冒号原样保留。
+   * 身份（family/contract）走上面的结构字段，不依赖这次剥离。
+   */
   const bare = tickerWithoutMarket(ticker);
   return {
     ticker: bare,
