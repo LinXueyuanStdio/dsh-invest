@@ -537,34 +537,58 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       const asOfSeq = (await record.lastSeq?.()) ?? (await lastSeqOf(record));
       const limit = eventLimit(request.limit);
-      const filtered = request.types !== undefined && request.types.length > 0;
-      // 有 type 过滤时先取一个更宽的窗口再筛，否则尾页可能一条都没命中。
-      const window = filtered ? Math.max(limit * 20, 200) : limit;
-      const toSeq = request.toSeq === undefined ? asOfSeq || undefined : request.toSeq;
+      const hasTypes = request.types !== undefined && request.types.length > 0;
+      const toSeq = request.toSeq === undefined ? asOfSeq : request.toSeq;
       if (toSeq !== undefined && (!Number.isSafeInteger(toSeq) || toSeq < 0)) {
         throw new ExecutorApiError('bad-to-seq', String(toSeq));
       }
-      const fromSeq = request.fromSeq ?? (toSeq === undefined ? undefined : Math.max(1, toSeq - window + 1));
-      if (fromSeq !== undefined && (!Number.isSafeInteger(fromSeq) || fromSeq < 0)) {
-        throw new ExecutorApiError('bad-from-seq', String(fromSeq));
+      if (request.fromSeq !== undefined && (!Number.isSafeInteger(request.fromSeq) || request.fromSeq < 0)) {
+        throw new ExecutorApiError('bad-from-seq', String(request.fromSeq));
       }
-      const events: ExecutorEventView[] = [];
-      for await (const event of record.events({
-        ...(fromSeq === undefined ? {} : { fromSeq }),
-        ...(toSeq === undefined ? {} : { toSeq }),
-        limit: window,
-      })) {
-        if (fromSeq !== undefined && event.seq < fromSeq) continue;
-        if (toSeq !== undefined && event.seq > toSeq) continue;
-        if (!eventTypeMatches(event.type, request.types)) continue;
-        events.push({
-          seq: event.seq,
-          type: event.type,
-          time: event.at,
-          ...(request.includeData === false ? {} : { data: eventDataViewOf(event) }),
-        });
+      const viewOf = (event: ExecutorEvent): ExecutorEventView => ({
+        seq: event.seq,
+        type: event.type,
+        time: event.at,
+        ...(request.includeData === false ? {} : { data: eventDataViewOf(event) }),
+      });
+      const matches = (event: ExecutorEvent): boolean => eventTypeMatches(event.type, request.types);
+      const collected: ExecutorEventView[] = [];
+      /*
+       * 显式给 fromSeq = 只读这一段。否则从尾往前扫：无 type 过滤只读尾页；
+       * 有 type 过滤时向后翻页直到凑够 limit（上限 2000 条），
+       * 这样 “error/*” 能找到几小时前的错误，而不是只看尾部 200 条。
+       */
+      if (request.fromSeq !== undefined) {
+        const fromSeq = request.fromSeq;
+        for await (const event of record.events({
+          fromSeq,
+          ...(toSeq === undefined ? {} : { toSeq }),
+          limit: Math.max(limit, toSeq === undefined ? limit : toSeq - fromSeq + 1),
+        })) {
+          if (event.seq < fromSeq) continue;
+          if (toSeq !== undefined && event.seq > toSeq) continue;
+          if (!matches(event)) continue;
+          collected.push(viewOf(event));
+        }
+      } else {
+        let cursor = toSeq;
+        let remaining = 2000;
+        while (cursor !== undefined && cursor >= 1 && remaining > 0 && collected.length < limit) {
+          const page = Math.min(hasTypes ? 500 : limit, remaining);
+          const from = Math.max(1, cursor - page + 1);
+          const rows: ExecutorEventView[] = [];
+          for await (const event of record.events({ fromSeq: from, toSeq: cursor, limit: page })) {
+            if (event.seq < from || event.seq > cursor) continue;
+            if (!matches(event)) continue;
+            rows.push(viewOf(event));
+          }
+          collected.unshift(...rows);
+          remaining -= (cursor - from + 1);
+          if (from <= 1) break;
+          cursor = from - 1;
+        }
       }
-      const tail = events.slice(-limit);
+      const tail = collected.slice(-limit);
       return {
         executorSessionId,
         asOfSeq: asOfSeq ?? tail.at(-1)?.seq ?? 0,

@@ -62,3 +62,15 @@ describe('executor 会话诊断事件', () => {
     await expect(api.events!('missing')).rejects.toMatchObject({ code: 'not-found' });
   });
 });
+
+describe('executor 会话诊断事件的回溯', () => {
+  it('带 type 过滤时从尾部向前翻页，能找到很久以前的错误', async () => {
+    const events = Array.from({ length: 600 }, (_, i) => event(i + 1, 'inject/sent', { injectionId: `inj_${i}` }));
+    events[2] = event(3, 'error/raised', { code: 'venue-rejected', message: 'order-too-small' });
+    const api = apiOf(events);
+
+    const page = await api.events!('exs_1', { types: ['error/*'], limit: 1 });
+    expect(page.events).toHaveLength(1);
+    expect(page.events[0]).toMatchObject({ seq: 3, type: 'error/raised' });
+  });
+});
