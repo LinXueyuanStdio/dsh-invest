@@ -154,7 +154,7 @@ function dispatchRevision(): void {
 
 describe('categoryMarkOf', () => {
   const entry = (patch: Record<string, unknown>) => ({
-    instrumentId: 'x:1', venue: 'x', provider: 'x', venueLabel: 'X', ticker: '1', base: '1', quote: '', ...patch,
+    key: 'x:1', venue: 'x', provider: 'x', venueLabel: 'X', ticker: '1', base: '1', quote: '', ...patch,
   }) as never;
   const source = (id: string, label: string, assetClass = 'equity'): SymbolSourceInfo => ({
     id,
