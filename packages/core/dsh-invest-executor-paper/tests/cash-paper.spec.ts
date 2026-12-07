@@ -72,7 +72,7 @@ function paper(bars: Record<string, PaperBar | number> = {}, instrument?: PaperI
       fee: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
     },
     instrumentOf: refOf,
-    refOfKey: (key) => refOf(intent({ instrumentId: key, instrument: { venue: 'test', ticker: key } })),
+    refOfKey: (key) => refOf(intent({ instrument: { venue: 'test', ticker: key } })),
     barOf: async (ref) => {
       const value = bars[`${ref.exchange}${ref.code}`] ?? bars[ref.code];
       if (value === undefined) return undefined;
@@ -107,7 +107,7 @@ describe('cash paper 执行器', () => {
     sell.restoreState('s1', buy.readState('s1'));
     await expect(sell.place(intent({
       clientOrderId: 'c2', side: 'sell', type: 'limit', limitPrice: 10, qty: 100, referencePrice: 10,
-      instrumentId: 'tencent:sh600519', instrument: { venue: 'tencent', ticker: 'sh600519' },
+      instrument: { venue: 'tencent', ticker: 'sh600519' },
     }), account())).resolves.toBeDefined();
     const after = await sell.snapshotExecutorSession(account(), 's1');
     expect(after.positions).toHaveLength(0);
@@ -128,13 +128,13 @@ describe('cash paper 执行器', () => {
 
   it('买入必须整手；卖出允许整笔零股清仓', async () => {
     const ex = paper({ sz300750: 10 });
-    await expect(ex.place(intent({ instrumentId: 'sz300750', instrument: { venue: 'test', ticker: 'sz300750' }, qty: 150 }), account()))
+    await expect(ex.place(intent({ instrument: { venue: 'test', ticker: 'sz300750' }, qty: 150 }), account()))
       .rejects.toMatchObject({ message: 'order-lot-size' });
 
-    await ex.place(intent({ instrumentId: 'sz300750', instrument: { venue: 'test', ticker: 'sz300750' } }), account());
+    await ex.place(intent({ instrument: { venue: 'test', ticker: 'sz300750' } }), account());
     const next = paper({ sz300750: 10 }, undefined, () => T0 + DAY);
     next.restoreState('s1', ex.readState('s1'));
-    const fill = await next.place(intent({ clientOrderId: 'c2', instrumentId: 'sz300750', instrument: { venue: 'test', ticker: 'sz300750' }, side: 'sell', qty: 100, referencePrice: 10 }), account());
+    const fill = await next.place(intent({ clientOrderId: 'c2', instrument: { venue: 'test', ticker: 'sz300750' }, side: 'sell', qty: 100, referencePrice: 10 }), account());
     expect('fillId' in fill).toBe(true);
   });
 
@@ -142,7 +142,7 @@ describe('cash paper 执行器', () => {
     const ex = paper({ sh600519: 11.1 });
     await expect(ex.place(intent(), account())).rejects.toMatchObject({ message: 'price-limit-exceeded' });
     const growth = paper({ sz300750: 11.5 });
-    await expect(growth.place(intent({ instrumentId: 'sz300750', instrument: { venue: 'test', ticker: 'sz300750' } }), account())).resolves.toBeDefined();
+    await expect(growth.place(intent({ instrument: { venue: 'test', ticker: 'sz300750' } }), account())).resolves.toBeDefined();
   });
 
   it('限价不穿过时挂单，撤单释放冻结', async () => {
@@ -164,12 +164,12 @@ describe('cash paper 执行器', () => {
     const ex = paper(bars, undefined, () => at);
     await ex.place(limit(9.7), account());
     // 同一根 bar：不能成交。
-    expect(await ex.orderStatus(account(), { resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'sh600519', side: 'buy', type: 'limit', qty: 100, price: 9.7, filledQty: 0, createdAt: T0 }))
+    expect(await ex.orderStatus(account(), { resting: true, clientOrderId: 'c1', accountId: 'a1', instrument: { venue: 'test', ticker: 'sh600519' }, side: 'buy', type: 'limit', qty: 100, price: 9.7, filledQty: 0, createdAt: T0 }))
       .toMatchObject({ status: 'open', filledQty: 0 });
 
     at = T0 + DAY;
     bars['sh600519'] = { at, open: 9.9, high: 10, low: 9.6, close: 9.8 };
-    const status = await ex.orderStatus(account(), { resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'sh600519', side: 'buy', type: 'limit', qty: 100, price: 9.7, filledQty: 0, createdAt: T0 });
+    const status = await ex.orderStatus(account(), { resting: true, clientOrderId: 'c1', accountId: 'a1', instrument: { venue: 'test', ticker: 'sh600519' }, side: 'buy', type: 'limit', qty: 100, price: 9.7, filledQty: 0, createdAt: T0 });
     expect(status).toMatchObject({ status: 'filled', filledQty: 100 });
     expect(status.filledNotional).toBeCloseTo(970, 8);
   });

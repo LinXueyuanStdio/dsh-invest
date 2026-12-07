@@ -30,7 +30,7 @@ function account(balance = 1_000_000): TradingAccount {
 
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', executorSessionId: 's1', accountId: 'a1', instrumentId: 'sh600519',
+    clientOrderId: 'c1', executorSessionId: 's1', accountId: 'a1', instrument: { venue: 'tencent', ticker: 'sh600519' },
     side: 'buy', type: 'market', qty: 100, referencePrice: 0, basis: 'real-data', ...overrides,
   } as OrderIntent;
 }
@@ -64,7 +64,7 @@ describe.skipIf(!REAL)('真实腾讯日线', () => {
         fee: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
       },
       instrumentOf: (value) => {
-        const code = (value.instrument?.ticker ?? value.instrumentId).replace(/^sh/i, '');
+        const code = value.instrument.ticker.replace(/^sh/i, '');
         return /^\d{6}$/.test(code) ? { key: `sh${code}`, code, exchange: 'sh' } : undefined;
       },
       barOf: async (ref) => {
@@ -85,7 +85,7 @@ describe.skipIf(!REAL)('真实腾讯日线', () => {
     expect(fill.price).toBe(latest.close);
     expect(fill.qty).toBe(100);
     const snapshot = await paper.snapshotExecutorSession(account(), 's1');
-    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'sh600519', qty: 100, sellableQty: 0, todayQty: 100 });
+    expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'tencent', ticker: 'sh600519' }, qty: 100, sellableQty: 0, todayQty: 100 });
     expect(snapshot.equity).toBeCloseTo(snapshot.cash + 100 * latest.close, 6);
     // 真实收盘价高于昨收时，涨跌停校验应放行；这里顺便钉住昨收传下来了。
     expect(latest.prevClose).toBe(previous.close);
