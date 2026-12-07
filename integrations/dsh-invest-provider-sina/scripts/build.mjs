@@ -30,7 +30,8 @@ await build({
   target: 'node20',
   sourcemap: true,
   // 核心只能是类型依赖:运行时由宿主提供,不能打进来(会变成第二份注册表)。
-  external: ['dsh-invest'],
+  // `dsh-invest/identity` 是契约允许的纯值入口,同样留在外部。
+  external: ['dsh-invest', 'dsh-invest/identity'],
   charset: 'utf8',
 });
 
@@ -65,8 +66,9 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 
 // 核心只能是类型依赖:产物里不该出现运行期的 dsh-invest(含副作用 import)。
 const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
-if (CORE_IMPORT.test(indexJs) || CORE_IMPORT.test(clientJs)) {
-  problems.push('lib/ 运行期 import 了核心 —— 只允许 `import type`。');
+if (CORE_IMPORT.test(indexJs.replaceAll('dsh-invest/identity', ''))
+  || CORE_IMPORT.test(clientJs.replaceAll('dsh-invest/identity', ''))) {
+  problems.push('lib/ 运行期 import 了核心 —— 只允许 `import type`（身份子路径除外）。');
 }
 
 // 核心被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。
