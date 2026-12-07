@@ -1,16 +1,16 @@
 /**
  * 价格预警详情/状态页：规则、运行时状态、最近命中与操作。
  *
- * 运行时状态只在宿主内存；页面随目录轮询重取。
+ * 运行时状态只在宿主内存；目录快照由 mux 推送更新，命中历史在事件变化时重取。
  *
  * @module dsh-invest-schedule/client/components/price-alert-detail-page
  */
 
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { PageHeader } from 'dsh-invest/client';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
-import type { PriceAlertDetail, PriceAlertRecord, PriceHit } from '../../shared/price-alert.ts';
+import type { PriceAlertDetail, PriceAlertRecord, PriceAlertView, PriceHit } from '../../shared/price-alert.ts';
 import type { PriceAlertApi } from '../price-alert-api.ts';
 import type { PriceAlertStore } from '../price-alert-store.ts';
 import { boundTranslate, localeIdOf, type LocaleSource } from '../i18n.ts';
@@ -32,9 +32,9 @@ export interface PriceAlertDetailPageInjected {
 /** props。 */
 export type PriceAlertDetailPageProps = PageRenderProps<PriceAlertDetailPageParams> & PriceAlertDetailPageInjected;
 
-function statusOf(detail: PriceAlertDetail): string {
-  if (!detail.view.record.enabled) return 'paused';
-  return detail.view.status.state;
+function statusOf(view: PriceAlertView): string {
+  if (!view.record.enabled) return 'paused';
+  return view.status.state;
 }
 
 function hitDelivery(hit: PriceHit, t: (key: string, params?: Record<string, string | number>) => string): string {
@@ -55,12 +55,16 @@ export function PriceAlertDetailPage(props: PriceAlertDetailPageProps): ReactEle
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const loadedEvent = useRef<string | undefined>(undefined);
   const id = props.params.alertId;
+  const view = snapshot.alerts.find((one) => one.record.id === id) ?? detail?.view;
+  const lastEventId = view?.lastEvent?.id;
 
   const reload = useCallback((): void => {
     void props.api.view(id).then((result) => {
       if (result.ok) {
         setDetail(result.value);
+        loadedEvent.current = result.value.view.lastEvent?.id;
         setError(undefined);
       } else {
         setError(result.message);
@@ -68,10 +72,13 @@ export function PriceAlertDetailPage(props: PriceAlertDetailPageProps): ReactEle
     });
   }, [id, props.api]);
 
-  useEffect(() => { reload(); }, [reload, snapshot.revision]);
+  useEffect(() => {
+    if (lastEventId !== undefined && lastEventId === loadedEvent.current) return;
+    reload();
+  }, [lastEventId, reload]);
 
-  const record = detail?.view.record;
-  const status = detail === undefined ? undefined : statusOf(detail);
+  const record = view?.record;
+  const status = view === undefined ? undefined : statusOf(view);
 
   const toggle = useCallback((): void => {
     if (record === undefined || busy) return;
@@ -135,7 +142,7 @@ export function PriceAlertDetailPage(props: PriceAlertDetailPageProps): ReactEle
             </button>
           </p>
         )}
-        {detail === undefined || record === undefined || status === undefined ? (
+        {detail === undefined || view === undefined || record === undefined || status === undefined ? (
           <p className="dsh-invest-schedule-muted">{t('priceAlert.loading')}</p>
         ) : (
           <div className="dsh-invest-schedule-detail">
@@ -152,12 +159,12 @@ export function PriceAlertDetailPage(props: PriceAlertDetailPageProps): ReactEle
                 {t(`priceAlert.direction.${record.rule.direction}`)} {String(record.rule.level)} · {record.rule.timeframe}
               </div>
               <div className="dsh-invest-schedule-hero-label">
-                {t('priceAlert.detail.lastBar')}: {detail.view.status.lastClose === undefined ? '—' : String(detail.view.status.lastClose)}
+                {t('priceAlert.detail.lastBar')}: {view.status.lastClose === undefined ? '—' : String(view.status.lastClose)}
                 {' · '}
-                {detail.view.status.lastBarAt === undefined ? t('priceAlert.never') : formatRelative(detail.view.status.lastBarAt, Date.now(), t)}
+                {view.status.lastBarAt === undefined ? t('priceAlert.never') : formatRelative(view.status.lastBarAt, Date.now(), t)}
               </div>
-              {detail.view.status.lastError !== undefined && (
-                <p className="dsh-invest-schedule-notice" data-tone="warn">{detail.view.status.lastError}</p>
+              {view.status.lastError !== undefined && (
+                <p className="dsh-invest-schedule-notice" data-tone="warn">{view.status.lastError}</p>
               )}
             </section>
 
@@ -173,9 +180,9 @@ export function PriceAlertDetailPage(props: PriceAlertDetailPageProps): ReactEle
               <div className="dsh-invest-schedule-field">
                 <span className="dsh-invest-schedule-field-label">{t('priceAlert.detail.lastEvent')}</span>
                 <span className="dsh-invest-schedule-field-value">
-                  {detail.view.lastEvent === undefined
+                  {view.lastEvent === undefined
                     ? t('priceAlert.never')
-                    : `${String(detail.view.lastEvent.price)} · ${formatDateTime(detail.view.lastEvent.barAt, locale)}`}
+                    : `${String(view.lastEvent.price)} · ${formatDateTime(view.lastEvent.barAt, locale)}`}
                 </span>
               </div>
               <div className="dsh-invest-schedule-field">

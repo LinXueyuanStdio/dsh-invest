@@ -1,8 +1,7 @@
 /**
  * 「我的 → 价格预警」列表/状态页。
  *
- * 运行时状态只在宿主内存，所以这一页靠 `PriceAlertStore` 的 10 秒轮询；定义与命中
- * 的写仍由 `domain/changed` 触发 store 重读。行点击进详情，新建走编辑器。
+ * 运行时状态只在宿主内存；宿主把变化推到 mux，`PriceAlertStore` 合并进目录。行点击进详情，新建走编辑器。
  *
  * @module dsh-invest-schedule/client/components/price-alert-page
  */

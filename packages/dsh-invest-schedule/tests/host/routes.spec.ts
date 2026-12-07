@@ -266,7 +266,9 @@ describe('HTTP 路由', () => {
     expect(handled).toBe(true);
     expect(writes[0]).toContain('retry:');
     for (const listener of listeners) listener();
-    expect(writes.some((chunk) => chunk.includes('event: changed'))).toBe(true);
+    const changed = writes.find((chunk) => chunk.includes('event: changed'));
+    expect(changed).toContain('"tasks"');
+    expect(changed).toContain('"declared"');
     await service.dispose();
   });
 

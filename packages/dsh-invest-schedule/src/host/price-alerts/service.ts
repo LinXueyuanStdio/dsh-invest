@@ -3,7 +3,7 @@
  *
  * 与 `ScheduleService` 并列，不占用 tasks/runs：定义与 `enabled` 落 `alerts`，
  * 命中落 `price_hits`，`lastBarAt/lastClose/lastError/attempts/retryAt/transport`
- * 只在内存（状态页可见时轮询）。`arm` 是事务性的：先读一根已收盘 bar 播种，
+ * 只在内存（变化时推到 mux）。`arm` 是事务性的：先读一根已收盘 bar 播种，
  * 没有就不订阅。
  *
  * @module dsh-invest-schedule/host/price-alerts/service
@@ -64,7 +64,7 @@ export interface PriceAlertServiceOptions {
   readonly randomId?: () => string;
   readonly warn?: (message: string) => void;
   readonly isWorkspaceAvailable?: (workspace: string) => boolean | undefined;
-  /** 预警事件流；缺席时只保留界面轮询。 */
+  /** 预警事件流；缺席时界面只有首读。 */
   readonly alertStream?: () => InvestAlertStream | undefined;
 }
 
@@ -243,7 +243,7 @@ export class PriceAlertService {
       return { ok: false, code: 'storage-unavailable', message: errorOf(error) };
     }
     this.runtime.set(id, { state: 'starting', attempts: 0 });
-    this.publish('changed', id, { reason: 'created', enabled });
+    this.publish('changed', id, { reason: 'created', enabled, view: this.viewOf(record, id) });
     if (enabled) await this.arm(id);
     return { ok: true, value: this.viewOf(record, id) };
   }
@@ -284,7 +284,7 @@ export class PriceAlertService {
       }
       return { ok: false, code: 'storage-unavailable', message: errorOf(error) };
     }
-    this.publish('changed', id, { reason: 'updated', enabled: next.enabled });
+    this.publish('changed', id, { reason: 'updated', enabled: next.enabled, view: this.viewOf(next, id) });
     if (next.enabled) await this.arm(id);
     else this.disarm(id);
     return { ok: true, value: this.viewOf(next, id) };
@@ -313,7 +313,7 @@ export class PriceAlertService {
       return { ok: false, code: 'storage-unavailable', message: errorOf(error) };
     }
     this.runtime.delete(id);
-    this.publish('changed', id, { reason: 'removed', enabled: false });
+    this.publish('changed', id, { reason: 'removed', enabled: false, deleted: true });
     return { ok: true, value: { deleted: true } };
   }
 
@@ -367,7 +367,7 @@ export class PriceAlertService {
       }
       return { ok: false, code: 'storage-unavailable', message: errorOf(error) };
     }
-    this.publish('changed', id, { reason: enabled ? 'resumed' : 'paused', enabled });
+    this.publish('changed', id, { reason: enabled ? 'resumed' : 'paused', enabled, view: this.viewOf(next, id) });
     if (enabled) await this.arm(id);
     else this.disarm(id);
     return { ok: true, value: this.viewOf(next, id) };
@@ -513,7 +513,7 @@ export class PriceAlertService {
       this.live.set(id, { handle, controller });
       rt.state = 'active';
       rt.transport = handle.transport();
-      this.publish('status', id, { state: 'active', lastBarAt: rt.lastBarAt, lastClose: rt.lastClose });
+      this.publish('status', id, this.statusView(record, rt));
     } catch (error) {
       if (this.tokens.get(id) !== token) return;
       this.fail(id, record, errorOf(error), true);
@@ -560,15 +560,15 @@ export class PriceAlertService {
     if (!retry) {
       rt.state = 'disabled';
       this.clearRetry(id);
-      this.publish('status', id, { state: 'disabled', lastError: message });
+      this.publish('status', id, this.statusView(record, rt));
       return;
     }
     rt.state = 'error';
-    this.publish('status', id, { state: 'error', lastError: message });
     rt.attempts += 1;
     const delay = Math.min(RETRY_BASE_MS * 2 ** Math.max(0, rt.attempts - 1), MAX_RETRY_MS);
     this.clearRetry(id);
     rt.retryAt = isoOf(this.now() + delay);
+    this.publish('status', id, this.statusView(record, rt));
     const timer = this.timers.set(() => {
       const current = this.runtime.get(id);
       if (current !== undefined) current.retryTimer = undefined;
@@ -638,6 +638,7 @@ export class PriceAlertService {
     rt.lastEvaluatedBarTime = bar.time;
     rt.lastBarAt = isoOf(bar.time);
     rt.lastClose = bar.close;
+    this.publish('status', id, this.statusView(record, rt));
     const previous = rt.previousClose;
     rt.previousClose = bar.close;
     if (previous === undefined) return;

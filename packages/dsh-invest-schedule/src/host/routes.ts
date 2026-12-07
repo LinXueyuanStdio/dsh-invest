@@ -74,6 +74,25 @@ function declaredDetailOf(detail: ScheduleDetail): DeclaredScheduleDetail {
   };
 }
 
+/** 与 GET /tasks 同一份投影；SSE 的 changed 直接带它，客户端不再重读。 */
+function tasksValueOf(deps: ScheduleRouteDeps, filter: ScheduleFilter = 'all', search = ''): {
+  tasks: ReturnType<ScheduleService['list']>;
+  handlers: ReturnType<ScheduleService['handlersList']>;
+  sources: readonly EventSourceInfo[];
+  declared: readonly DeclaredScheduleSummary[];
+  storage: boolean;
+} {
+  const service = deps.service();
+  const declared = deps.declared?.() ?? [];
+  return {
+    tasks: service?.list({ status: filter, search }) ?? [],
+    handlers: service?.handlersList() ?? [],
+    sources: deps.sources?.() ?? [],
+    declared: declared.filter((one) => one.origin !== 'task').map(declaredSummaryOf),
+    storage: service !== undefined,
+  };
+}
+
 /** 路由依赖。 */
 export interface ScheduleRouteDeps {
   /** 服务可能晚于路由就绪;每次请求现取,未就绪时回 503。 */
@@ -398,7 +417,7 @@ export async function handleScheduleRoute(
       if (res.writableEnded !== true) res.end();
     };
     const unsubscribe = deps.subscribeChanged(() => {
-      if (!closed) res.write?.('event: changed\ndata: {}\n\n');
+      if (!closed) res.write?.(`event: changed\ndata: ${JSON.stringify({ ok: true, value: tasksValueOf(deps) })}\n\n`);
     });
     // 心跳让代理/浏览器知道连接还活着;30 秒一次,足够便宜。
     const heartbeat = setInterval(() => {
@@ -496,20 +515,13 @@ export async function handleScheduleRoute(
   }
 
   const service = deps.service();
-  const declared = deps.declared?.() ?? [];
 
   // GET /tasks —— 存储未就绪时仍返回内置投影。
   if (method === 'GET' && parts.length === 1 && parts[0] === 'tasks') {
     const query = queryOf(req.url);
     write(req, res, 200, {
       ok: true,
-      value: {
-        tasks: service?.list({ status: filterOf(query.get('status')), search: query.get('search') ?? '' }) ?? [],
-        handlers: service?.handlersList() ?? [],
-        sources: deps.sources?.() ?? [],
-        declared: declared.filter((one) => one.origin !== 'task').map(declaredSummaryOf),
-        storage: service !== undefined,
-      },
+      value: tasksValueOf(deps, filterOf(query.get('status')), query.get('search') ?? ''),
     });
     return true;
   }

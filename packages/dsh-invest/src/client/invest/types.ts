@@ -42,7 +42,7 @@ export interface InvestAlertsHandlers {
 /**
  * 浏览器侧预警订阅面（`ctx.invest.alerts`）。
  *
- * 没有 mux 端口时 `subscribe` 返回 `undefined`；调用方保留 HTTP 轮询。
+ * 没有 mux 端口时 `subscribe` 返回 `undefined`；调用方只做一次首读，不轮询。
  */
 export interface InvestAlertsApi {
   subscribe(
