@@ -170,11 +170,11 @@ const DAPI_SYMBOL = /^[A-Z0-9]+_(?:PERP|\d{6})$/;
  * ccxt 的 binancecoinm 用 `BTC/USD:BTC`（永续）与 `BTC/USD:BTC-250328`（交割）；
  * DAPI 用 `BTCUSD_PERP` / `BTCUSD_250328`。已经写好的 DAPI 符号原样返回，
  * 调用方不必判断当前是哪一种。
- * @param instrumentId - 交易面标的（ccxt 形式）或 DAPI 符号；可带 venue/市场键前缀。
+ * @param ticker - 交易面 ticker（ccxt 形式）或 DAPI 符号。
  * @returns 上游 `dapi` 认的符号；认不出时尽力拼一个（可能是空串）。
  */
-export function binanceCoinmSymbol(instrumentId: string): string {
-  const stripped = instrumentId.trim().toUpperCase();
+export function binanceCoinmSymbol(ticker: string): string {
+  const stripped = ticker.trim().toUpperCase();
   if (stripped === '') return '';
   if (DAPI_SYMBOL.test(stripped)) return stripped;
   const [pair = '', settle = ''] = stripped.split(':');
@@ -208,11 +208,11 @@ export function binanceCoinmInstrument(symbol: string): string {
  * 三种写法都认：`BTC/USDT`、`BTC/USDT:USDT`（结算段不参与）、`BTCUSDT`（连写）、
  * `BTC/USD:BTC`（反向）。手续费折算只要 base/quote，不该各自 `split('/')` ——
  * 带结算段时那样会得到 `quote='USDT:USDT'`。
- * @param instrumentId - 交易面标的（可带 venue/市场键）。
+ * @param ticker - 交易面 ticker。
  * @returns base/quote；认不出时 undefined。
  */
-export function baseQuoteOf(instrumentId: string): { readonly base: string; readonly quote: string } | undefined {
-  const canonical = canonicalSymbolOf(SPOT_MARKET, instrumentId);
+export function baseQuoteOf(ticker: string): { readonly base: string; readonly quote: string } | undefined {
+  const canonical = canonicalSymbolOf(SPOT_MARKET, ticker);
   if (canonical === undefined) return undefined;
   const [base = '', quote = ''] = canonical.split('/');
   if (base === '' || quote === '') return undefined;

@@ -2,18 +2,9 @@
  * executor 的显式 marketType/venue → 执行会话的 `kind`。
  *
  * provider 的 market 段是规范市场键或它自己的品种名：`spot`、`linear-usdt`、
- * `inverse-btc`、`linear-usdc`、`stock`、`etf`、`prediction`、`fx`、`us-stock`、
- * `stock:1d` 等。这里只做**显示/分组**归类，不改变 provider 的 id；无法识别的
- * market 保留原名，绝不丢注册。
+ * `inverse-btc`、`linear-usdc`、`stock`、`etf`、`prediction`、`fx`、`us-stock` 等。
+ * 这里只做**显示/分组**归类，不改变 provider 的字段；无法识别的 market 保留原名。
  */
-
-const TIMEFRAME = /^\d+[mhdw]$/i;
-
-/** 市场键里的周期段（`stock:1d`）不是市场，取第一个非周期段。 */
-function marketOfMarketType(marketType: string): string | undefined {
-  const parts = marketType.split(':');
-  return parts.find((part) => part !== '' && !TIMEFRAME.test(part)) ?? parts.at(-1);
-}
 
 /** market 段 → 新执行会话 kind。 */
 export function kindOfMarket(market: string | undefined, pluginId: string): string {
@@ -53,6 +44,5 @@ export function kindOfMarket(market: string | undefined, pluginId: string): stri
  * @returns 执行会话 kind。
  */
 export function kindOfExecutor(executor: { readonly marketType?: string; readonly venue?: string }): string {
-  const market = executor.marketType === undefined ? undefined : marketOfMarketType(executor.marketType);
-  return kindOfMarket(market, executor.venue ?? '');
+  return kindOfMarket(executor.marketType, executor.venue ?? '');
 }

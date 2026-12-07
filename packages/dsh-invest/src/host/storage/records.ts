@@ -52,7 +52,7 @@ import {
  * 走共享的 `instrumentId()` 而不是自己判一次非空:存储边界与业务边界用**同一个
  * 定义**,这样"什么算合法 id"只有一个答案。
  */
-const instrumentIdOf: Check<InstrumentId> = (raw) => instrumentId(nonEmptyStr(raw));
+const instrumentIdCheck: Check<InstrumentId> = (raw) => instrumentId(nonEmptyStr(raw));
 
 /** 一条自选。 */
 export interface WatchlistEntry {
@@ -72,7 +72,7 @@ export interface WatchlistEntry {
 
 /** {@link WatchlistEntry} 的校验器。 */
 export const watchlistEntry: Check<WatchlistEntry> = record<WatchlistEntry>({
-  instrumentId: instrumentIdOf,
+  instrumentId: instrumentIdCheck,
   venue: nonEmptyStr,
   group: str,
   order: int,
@@ -107,7 +107,7 @@ export interface Fill {
 /** {@link Fill} 的校验器。 */
 export const fill: Check<Fill> = record<Fill>({
   id: nonEmptyStr,
-  instrumentId: instrumentIdOf,
+  instrumentId: instrumentIdCheck,
   venue: nonEmptyStr,
   side: oneOf(['buy', 'sell']),
   quantity: num,
@@ -143,7 +143,7 @@ export interface HoldingSnapshot {
 
 /** {@link HoldingSnapshot} 的校验器。 */
 export const holdingSnapshot: Check<HoldingSnapshot> = record<HoldingSnapshot>({
-  instrumentId: instrumentIdOf,
+  instrumentId: instrumentIdCheck,
   venue: nonEmptyStr,
   quantity: num,
   costBasis: num,

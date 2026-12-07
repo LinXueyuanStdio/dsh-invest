@@ -463,7 +463,7 @@ export interface BarSource {
 | GET | `/lake/series?venue&symbol` | `{series:[{seriesId,firstTs,lastTs,parts,tailRows,bytes}]}` |
 | GET | `/lake/subscriptions` | ScopeFile |
 | PUT | `/lake/subscriptions` | 带 `revision`；冲突 409 |
-| POST | `/lake/backfill` | `{seriesIds[], from, to}`（`from<to`、1–100 条）→ `202 {queued,id}`；队列落盘、重启续跑 |
+| POST | `/lake/backfill` | `{series: SeriesKey[], from}`（1–100 条）→ `202 {intentId}`；折成 latest Intent |
 | POST | `/lake/backfill/cancel` | `{id}` → `200 {cancelled}` |
 | POST | `/lake/pause` / `/lake/resume` | `{venue?}` |
 | POST | `/lake/rebuild-cache` | `202` |

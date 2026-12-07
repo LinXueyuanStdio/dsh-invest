@@ -43,7 +43,7 @@ import { type Intent, type IntentsFile, type Selector, type Target } from './int
 import type { Market } from './market.ts';
 import { marketTypeMatches } from './market-type.ts';
 import { projectIntent, type AttemptSummary, type BlockedReason, type IntentState, type IntentView, type SeriesView } from './projections.ts';
-import { isPortableSegment, listParts, marketKeyOf, parseSeriesId, seriesDir, seriesIdOf, seriesKeyOfParts, listSeriesDirs, tailPath } from './paths.ts';
+import { isPortableSegment, listParts, marketKeyOf, seriesDir, seriesIdOf, seriesKeyOfParts, listSeriesDirs, tailPath } from './paths.ts';
 import { lakeSymbolOf, wireSymbolOf } from './symbol-wire.ts';
 import { seriesKeyOf } from './paths.ts';
 import { resolveCoverageWithSummary } from './coverage.ts';
@@ -1972,10 +1972,10 @@ export async function handleLakeRoute(
     const raw = await readBody(req, BODY_LIMIT);
     if (raw === undefined) { sendError(res, 413, 'payload-too-large', '请求体超过 256 KB。'); return true; }
     const body = jsonOf(raw);
-    const seriesIds = body?.['seriesIds'];
+    const requested = body?.['series'];
     const from = integerOf(body?.['from']);
-    if (!Array.isArray(seriesIds) || seriesIds.length === 0 || seriesIds.length > 100) {
-      sendError(res, 400, 'bad-request', '需要 {seriesIds(1-100), from}。');
+    if (!Array.isArray(requested) || requested.length === 0 || requested.length > 100) {
+      sendError(res, 400, 'bad-request', '需要 {series(1-100), from}。');
       return true;
     }
     if (from === undefined) {
@@ -1989,16 +1989,24 @@ export async function handleLakeRoute(
     }
     // 旧 body 的 to 是「补到哪儿」；latest 的终点由调度器按市场日历算，所以只留 from。
     const groups = new Map<string, { venue: string; marketType: string; symbols: Set<string>; kinds: Set<DataKind>; tfs: Set<Timeframe> }>();
-    for (const value of seriesIds) {
-      if (typeof value !== 'string') {
-        sendError(res, 400, 'bad-request', 'seriesIds 必须是非空字符串数组。');
+    for (const value of requested) {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        sendError(res, 400, 'bad-request', 'series 必须是结构化标的数组。');
         return true;
       }
+      const row = value as Record<string, unknown>;
+      const textOf = (name: string): string => typeof row[name] === 'string' ? row[name].trim() : '';
       let key: SeriesKey;
       try {
-        key = parseSeriesId(value);
+        key = seriesKeyOfParts({
+          venue: textOf('venue'),
+          marketType: textOf('marketType'),
+          symbol: textOf('symbol'),
+          kind: textOf('kind') as DataKind,
+          tf: textOf('tf') as Timeframe,
+        });
       } catch (error) {
-        sendError(res, 400, 'bad-series-id', messageOf(error));
+        sendError(res, 400, 'bad-series', messageOf(error));
         return true;
       }
       const groupId = marketKeyOf(key.venue, key.marketType);
