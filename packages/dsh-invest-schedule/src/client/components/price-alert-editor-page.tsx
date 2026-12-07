@@ -167,8 +167,8 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
       venue: draft.venue,
       ...(draft.ticker === '' ? {} : { current: draft.ticker }),
       t: coreT,
-    }).then((ticker) => {
-      if (ticker !== undefined) patch({ ticker });
+    }).then((pick) => {
+      if (pick !== undefined) patch({ ticker: pick.ticker });
     });
   }, [draft, patch, coreT]);
 

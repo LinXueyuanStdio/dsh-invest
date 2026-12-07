@@ -1316,4 +1316,4 @@ export type { CatalogEvent } from '../shared/invest/catalog.ts';
  */
 export { openSymbolPicker } from './symbol-picker.ts';
 export { instrumentRefKey } from '../shared/invest/identity.ts';
-export type { SymbolPickerOptions } from './symbol-picker.ts';
+export type { SymbolPickerOptions, SymbolSearchPick } from './symbol-picker.ts';

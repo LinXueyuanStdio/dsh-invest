@@ -32,11 +32,12 @@ export interface SymbolSearchPickerRow {
   readonly marketType?: string;
 }
 
-/** 选中项的结构化身份：venue 与源侧 ticker 分开，市场可选。 */
+/** 选中项的结构化身份：venue 与源侧 ticker 分开，市场/品种可选。 */
 export interface SymbolSearchPick {
   readonly venue: string;
   readonly ticker: string;
   readonly market?: string;
+  readonly assetClass?: string;
 }
 
 export interface SymbolSearchPickerQuery {
@@ -70,6 +71,7 @@ function pickOf(entry: SymbolSearchPickerRow): SymbolSearchPick {
     venue: entry.venue,
     ticker: entry.ticker,
     ...(entry.market === undefined ? {} : { market: entry.market }),
+    ...(entry.assetClass === undefined ? {} : { assetClass: entry.assetClass }),
   };
 }
 

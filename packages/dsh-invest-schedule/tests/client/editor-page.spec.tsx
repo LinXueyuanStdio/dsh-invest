@@ -195,6 +195,34 @@ describe('任务编辑器', () => {
     store.dispose();
   });
 
+  it('编辑事件订阅保留标的上的 assetClass / family', async () => {
+    const withMeta = {
+      ...ACTIVE,
+      payload: {
+        spec: {
+          title: 'Open check',
+          query: '业绩预增',
+          every: 3_600_000,
+          lookbackMs: 86_400_000,
+          delivery: 'inbox' as const,
+          subjects: [{ venue: 'longbridge', ticker: 'BTCUSDT', assetClass: 'crypto', family: 'spot' }],
+        },
+      },
+    };
+    const { api, updated } = fakeApi([withMeta]);
+    const { store, element } = editorPage(api, { taskId: withMeta.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(updated[0]?.payload).toMatchObject({
+      spec: { subjects: [{ venue: 'longbridge', ticker: 'BTCUSDT', assetClass: 'crypto', family: 'spot' }] },
+    });
+    mounted.unmount();
+    store.dispose();
+  });
+
   it('编辑事件订阅保留 cursor / 去重窗口', async () => {
     const withState = {
       ...ACTIVE,
