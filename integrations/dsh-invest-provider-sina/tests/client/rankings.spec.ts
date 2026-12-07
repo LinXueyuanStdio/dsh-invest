@@ -60,14 +60,14 @@ describe('新浪可转债榜单', () => {
       .find((one) => one.spec['id'] === 'sina:convertible-gainers')
       ?.component.ranking;
     expect(entry?.instrumentOf?.({ code: '113050', name: '南银转债' })).toEqual({
-      id: 'eastmoney.sh.stock:113050',
-      target: { instrumentId: 'eastmoney.sh.stock:113050', venue: 'eastmoney.sh.stock', ticker: '113050' },
+      id: '113050',
+      target: { venue: 'eastmoney.sh.stock', ticker: '113050' },
       template: 'market:bond',
       name: '南银转债',
     });
     expect(entry?.instrumentOf?.({ code: '123001', name: '蓝盾转债' })).toEqual({
-      id: 'eastmoney.sz.stock:123001',
-      target: { instrumentId: 'eastmoney.sz.stock:123001', venue: 'eastmoney.sz.stock', ticker: '123001' },
+      id: '123001',
+      target: { venue: 'eastmoney.sz.stock', ticker: '123001' },
       template: 'market:bond',
       name: '蓝盾转债',
     });
