@@ -6461,8 +6461,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             lane: (socket) => channel.attach(socket),
             open: (request) => muxBroker.subscribe(request),
             kinds: () => kindRegistry.kinds(),
-            // 目录与 HTTP `/datasets` 是同一份投影（`DatasetInfo` 已带 current/versions/schemas）。
-            datasets: () => investRuntime.datasets(),
             warn: (message) => log.warn(`${message}`),
           });
           /*

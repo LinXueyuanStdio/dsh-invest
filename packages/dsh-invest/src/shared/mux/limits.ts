@@ -15,7 +15,7 @@
  */
 
 /** 信封版本。整条 socket 一个；与单条 dataset 的 `schemaVersion` 是两件事。 */
-export const MUX_PROTOCOL = 1;
+export const MUX_PROTOCOL = 2;
 
 /** 宿主发 Ping 的间隔。 */
 export const MUX_HEARTBEAT_INTERVAL_MS = 15_000;

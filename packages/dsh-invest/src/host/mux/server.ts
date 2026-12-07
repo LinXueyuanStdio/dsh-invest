@@ -29,7 +29,6 @@ import {
   kindOfSubId,
   serializeHostFrame,
   parseClientFrame,
-  type DatasetInfo,
   type HostEvent,
   type HostFrame,
   type KindId,
@@ -132,8 +131,6 @@ export interface MuxServerOptions {
   readonly open?: MuxOpener;
   /** 目录：本宿主支持哪些 kind。 */
   readonly kinds?: () => readonly KindInfo[];
-  /** 目录：本宿主有哪些 dataset。 */
-  readonly datasets?: () => readonly DatasetInfo[];
   /** 覆盖默认上限（测试压缩水位用）。 */
   readonly limits?: Partial<MuxLimits>;
   /** 心跳间隔；`0` 表示不关心跳（测试用）。 */
@@ -350,7 +347,6 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
       epoch,
       // `hello.wants` 收窄目录（§12）：页面没声明的 kind 不必回给它。
       kinds: (options.kinds?.() ?? []).filter((info) => conn.wants === undefined || conn.wants.includes(info.id)),
-      datasets: options.datasets?.() ?? [],
       limits,
     };
   }

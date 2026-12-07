@@ -100,23 +100,6 @@ export interface DataColumn {
   readonly unit?: string;
 }
 
-/** 一个 dataset 的目录项。 */
-export interface DatasetInfo {
-  readonly id: string;
-  /** provider 现在读到的最新版本。 */
-  readonly current: number;
-  /** 承诺长期服务的全部版本（只增不减）。 */
-  readonly versions: readonly number[];
-  /** 每版本的 JSON Schema（`z.toJSONSchema` 产物）；`opaque` = 未声明形状。 */
-  readonly schemas: 'opaque' | Readonly<Record<string, unknown>>;
-  /** 每版本的展示列（标签/单位）；与 `schemas` 一起下发。 */
-  readonly columns?: Readonly<Record<string, readonly DataColumn[]>>;
-  readonly control: boolean;
-  /** 缺省 latest；journal 由 provider 声明。 */
-  readonly delivery?: 'latest' | 'journal';
-  readonly hasSubscribe: boolean;
-}
-
 /** 客户端自己造的 mux 错误码（业务错误码由上层域给，原样透传）。 */
 export type MuxErrorCode =
   | 'unsupported'
@@ -236,7 +219,6 @@ export type HostFrame =
       readonly protocol: number;
       readonly epoch: number;
       readonly kinds: readonly KindInfo[];
-      readonly datasets: readonly DatasetInfo[];
       readonly limits: MuxLimits;
     }
   | {
@@ -433,29 +415,6 @@ function parseKindInfo(value: unknown): KindInfo | undefined {
   };
 }
 
-/** 解析目录里的 dataset 项。 */
-function parseDatasetInfo(value: unknown): DatasetInfo | undefined {
-  if (!isRecord(value)) return undefined;
-  if (!isText(value.id)) return undefined;
-  if (typeof value.current !== 'number' || !Number.isFinite(value.current)) return undefined;
-  const versions = value.versions;
-  if (!Array.isArray(versions) || !versions.every((v) => typeof v === 'number' && Number.isFinite(v))) {
-    return undefined;
-  }
-  if (value.schemas !== 'opaque' && !isRecord(value.schemas)) return undefined;
-  const columns = value.columns;
-  if (columns !== undefined && !isRecord(columns)) return undefined;
-  return {
-    id: value.id,
-    current: value.current,
-    versions: versions as number[],
-    schemas: value.schemas as DatasetInfo['schemas'],
-    ...(columns === undefined ? {} : { columns: columns as DatasetInfo['columns'] }),
-    control: value.control === true,
-    hasSubscribe: value.hasSubscribe === true,
-  };
-}
-
 /** 双语文本。 */
 function isLocalizedText(value: unknown): value is LocalizedText {
   return isRecord(value) && isText(value.zh) && isText(value.en);
@@ -465,7 +424,7 @@ function isLocalizedText(value: unknown): value is LocalizedText {
 function parseReady(value: Record<string, unknown>): HostFrame | undefined {
   if (typeof value.protocol !== 'number' || !Number.isFinite(value.protocol)) return undefined;
   if (typeof value.epoch !== 'number' || !Number.isFinite(value.epoch)) return undefined;
-  if (!Array.isArray(value.kinds) || !Array.isArray(value.datasets)) return undefined;
+  if (!Array.isArray(value.kinds)) return undefined;
   if (!isRecord(value.limits)) return undefined;
   const kinds: KindInfo[] = [];
   for (const item of value.kinds) {
@@ -473,18 +432,11 @@ function parseReady(value: Record<string, unknown>): HostFrame | undefined {
     if (kind === undefined) return undefined;
     kinds.push(kind);
   }
-  const datasets: DatasetInfo[] = [];
-  for (const item of value.datasets) {
-    const dataset = parseDatasetInfo(item);
-    if (dataset === undefined) return undefined;
-    datasets.push(dataset);
-  }
   return {
     ch: 'ready',
     protocol: value.protocol,
     epoch: value.epoch,
     kinds,
-    datasets,
     limits: value.limits as unknown as MuxLimits,
   };
 }

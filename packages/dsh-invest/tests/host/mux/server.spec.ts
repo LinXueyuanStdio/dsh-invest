@@ -16,7 +16,7 @@ import {
   type MuxSocket,
 } from '../../../src/host/mux/server.ts';
 import { parseHostFrame, type HostFrame } from '../../../src/shared/mux/wire.ts';
-import { MUX_HEARTBEAT_INTERVAL_MS } from '../../../src/shared/mux/limits.ts';
+import { MUX_HEARTBEAT_INTERVAL_MS, MUX_PROTOCOL } from '../../../src/shared/mux/limits.ts';
 
 /** mux 眼里的 socket 替身：记录写序、可模拟 pong 与死连接。 */
 class FakeSocket implements MuxSocket {
@@ -129,10 +129,9 @@ describe('握手', () => {
     const ready = socket.frames()[0];
     expect(ready?.ch).toBe('ready');
     if (ready?.ch !== 'ready') throw new Error('unreachable');
-    expect(ready.protocol).toBe(1);
+    expect(ready.protocol).toBe(MUX_PROTOCOL);
     expect(ready.epoch).toBeGreaterThan(0);
     expect(ready.kinds).toEqual([]);
-    expect(ready.datasets).toEqual([]);
     expect(ready.limits.maxSubscriptions).toBeGreaterThan(0);
     server.close();
   });

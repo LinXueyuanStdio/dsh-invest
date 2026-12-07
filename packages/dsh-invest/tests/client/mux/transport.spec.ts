@@ -136,7 +136,6 @@ function ready(protocol = MUX_PROTOCOL): string {
     protocol,
     epoch: 1,
     kinds: [],
-    datasets: [],
     limits: {
       maxSubscriptions: 256,
       maxFrameBytes: 1024,
