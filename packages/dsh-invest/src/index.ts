@@ -92,6 +92,7 @@ import { catalogScheduleDeclaration } from './host/catalog/schedule.ts';
 import { venueSymbolsOf } from './host/catalog/sources.ts';
 import { handleCatalogRoute, type CatalogRouteDeps } from './host/catalog/routes.ts';
 import { trafficTotal } from './host/feed/meter.ts';
+import { marketOfKey, type MarketFamily } from './shared/invest/identity.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
@@ -5361,6 +5362,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const declared = found.markets ?? [];
     return declared.length === 1 ? declared[0] : found.defaultMarket;
   };
+  /** venue 声明的缺省市场家族：缺省市场优先，其次唯一市场；多市场且没缺省时 undefined。 */
+  const venueFamilyOf = (venue: string): MarketFamily | undefined => {
+    const found = investRuntime.venueObjects().find((one) => one.id === venue);
+    if (found === undefined) return undefined;
+    const declared = found.markets ?? [];
+    const key = found.defaultMarket ?? (declared.length === 1 ? declared[0] : undefined);
+    return key === undefined ? undefined : marketOfKey(key)?.family;
+  };
   const quoteService: QuoteService = createQuoteService({
     facetOf: (venue) => investRuntime.quoteOf(venue),
     aggregator: createTickerAggregator({
@@ -6281,7 +6290,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       if (typeof webServer.registerUpgrade === 'function') {
         const registerUpgrade = webServer.registerUpgrade;
         const buildMux = (): MuxBundle => {
-          const marketPlanners = createMarketPlanners({ hub: investHub, workspaceOf: workspaceOfSession });
+          const marketPlanners = createMarketPlanners({
+            hub: investHub,
+            workspaceOf: workspaceOfSession,
+            familyOf: venueFamilyOf,
+          });
           const privatePlanners = createPrivatePlanners({
             hub: investHub,
             workspaceOf: workspaceOfSession,

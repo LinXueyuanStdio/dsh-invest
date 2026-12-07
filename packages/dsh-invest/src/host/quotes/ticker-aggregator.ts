@@ -149,16 +149,22 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
             );
           };
           timer = setTimeout(fallback, timeoutMs);
-          const parsed = market === undefined ? undefined : marketOfKey(market);
+          const identity = market === undefined ? undefined : marketOfKey(market);
+          const family = identity?.family ?? target.family;
+          if (family === undefined) {
+            /* 市场身份未知：不走 ticker 流，直接走日线/分钟线兜底。 */
+            fallback();
+            return;
+          }
           void options.hub.subscribe(
             target.venue,
             {
               series: {
                 venue: target.venue,
-                family: parsed?.family ?? target.family ?? 'spot',
+                family,
                 symbol: target.ticker,
                 timeframe: '1m',
-                ...(parsed?.contract === undefined ? {} : { contract: parsed.contract }),
+                ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
               },
               channel: 'ticker',
             },

@@ -16,7 +16,7 @@ describe('TickerAggregator', () => {
     const hub = hubOf((sink) => {
       sink.push({ last: 10, changePct: 25, quoteVolume: 100, baseVolume: 5, timestamp: 7 });
     });
-    const aggregator = createTickerAggregator({ hub, now: () => 9 });
+    const aggregator = createTickerAggregator({ hub, now: () => 9, marketOf: () => 'spot' });
     const batch = await aggregator.read([{ venue: 'binance', ticker: 'BTCUSDT' }]);
     expect(batch.rows).toEqual([{
       venue: 'binance', ticker: 'BTCUSDT', price: 10, prevClose: 8, pct: 25, chg: 2,
@@ -28,7 +28,7 @@ describe('TickerAggregator', () => {
     const hub = hubOf((sink) => {
       sink.push({ last: 10, open: 9, high: 12, low: 8, timestamp: 7 });
     });
-    const aggregator = createTickerAggregator({ hub });
+    const aggregator = createTickerAggregator({ hub, marketOf: () => 'spot' });
     const batch = await aggregator.read([{ venue: 'a', ticker: '1' }]);
     expect(batch.rows[0]).toMatchObject({ price: 10, cells: { open: 9, high: 12, low: 8 } });
   });
@@ -94,7 +94,7 @@ describe('TickerAggregator', () => {
         return { key: 'k', stop: () => {} };
       },
     } as unknown as Pick<InvestHub, 'subscribe'>;
-    const aggregator = createTickerAggregator({ hub });
+    const aggregator = createTickerAggregator({ hub, marketOf: () => 'spot' });
     await aggregator.read([{
       venue: 'BINANCE',
       ticker: 'BTC/USDT:USDT',

@@ -160,7 +160,8 @@ export function createMuxMarketPort(client: MuxClient): MarketPort {
         // 与旧数据面同一处转换：Vela 的周期键 → 契约层的 resolution。
         ? (timeframeOfVela((query.timeframe ?? '1m') as never) ?? query.timeframe ?? '1m')
         : '1m',
-      family: query.family ?? 'spot',
+      /* 缺 family 时不猜：宿主按 venue 声明的市场补，补不出来就拒。 */
+      ...(query.family === undefined ? {} : { family: query.family }),
       ...(query.contract === undefined ? {} : { contract: query.contract }),
       ...(query.session === undefined ? {} : { session: query.session }),
       ...(kind === 'orderbook' && query.depth !== undefined ? { depth: query.depth } : {}),

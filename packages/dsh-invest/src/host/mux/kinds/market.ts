@@ -68,6 +68,13 @@ export interface MarketPlannerOptions {
   readonly hub: InvestHub;
   /** 把浏览器会话翻成工作区；拿不到时按「无工作区」处理。 */
   readonly workspaceOf?: (sessionId?: string) => Promise<string | undefined> | string | undefined;
+  /**
+   * 客户端没给 `family` 时按 venue 声明的缺省市场补。
+   *
+   * 没声明市场的 venue 由这里返回 undefined，归一时按 `bad-args` 拒掉，
+   * 不拿 `spot` 冒充。
+   */
+  readonly familyOf?: (venue: string) => MarketFamily | undefined;
 }
 
 /** 造一个 `bad-args` 错误：server 会把它折成一条 `err(bad-args)`。 */
@@ -95,18 +102,26 @@ function positiveInt(value: unknown, name: string): number | undefined {
  * @param raw - 客户端给的原始值。
  * @returns 规整后的 key；非法时抛 `bad-args`。
  */
-export function normalizeMarketKey(raw: unknown): MarketKey {
+export function normalizeMarketKey(
+  raw: unknown,
+  familyOf?: (venue: string) => MarketFamily | undefined,
+): MarketKey {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
   const row = raw as Record<string, unknown>;
   const venue = text(row['venue'], 'venue');
   const symbol = text(row['symbol'], 'symbol');
   const timeframe = text(row['timeframe'], 'timeframe');
   const familyValue = row['family'];
-  const family: MarketFamily = familyValue === undefined
-    ? 'spot'
-    : (MARKET_FAMILIES as readonly unknown[]).includes(familyValue)
-      ? familyValue as MarketFamily
-      : badArgs(`family 只能是 ${MARKET_FAMILIES.join(' / ')}`);
+  let family: MarketFamily;
+  if (familyValue === undefined) {
+    const declared = familyOf?.(venue);
+    if (declared === undefined) badArgs(`venue ${venue} 没有声明市场，family 必填`);
+    family = declared;
+  } else if ((MARKET_FAMILIES as readonly unknown[]).includes(familyValue)) {
+    family = familyValue as MarketFamily;
+  } else {
+    badArgs(`family 只能是 ${MARKET_FAMILIES.join(' / ')}`);
+  }
   const contract = contractOf(row['contract'], family);
   if (contract === null) badArgs('contract 需要 margin/settle，可选 expiry/strike/right');
   /*
@@ -182,7 +197,7 @@ export function createMarketPlanners(options: MarketPlannerOptions): ReadonlyMap
   const planners = new Map<MarketKindId, MuxPlanner>();
   for (const kind of MARKET_KIND_IDS) {
     planners.set(kind, async (request) => {
-      const key = normalizeMarketKey(request.key);
+      const key = normalizeMarketKey(request.key, options.familyOf);
       const workspace = await resolveWorkspace(request, options.workspaceOf);
       return {
         identity: marketIdentity(kind, key, workspace),
