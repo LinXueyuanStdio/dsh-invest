@@ -1,4 +1,5 @@
 import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionCreateInput, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import { encodeWorkspaceHeader, SESSION_HEADER, WORKSPACE_HEADER } from '../shared/session.ts';
 import { muxExecutorPort, type ExecutorPort } from './mux/port.ts';
 import { withSessionHeader } from './session.ts';
 
@@ -24,8 +25,37 @@ async function call<T>(path: string, init: RequestInit = {}, timeoutMs = WRITE_T
   return await response.json() as T;
 }
 
-export function listExecutorSessions(): Promise<readonly ExecutorSessionSummaryView[]> {
-  return call('');
+/** 列表读取的身份；缺省用页面当前的会话/工作区。 */
+export interface ExecutorSessionListQuery {
+  /** 当前 agent session；工作区里的会话按它解析目录（没有工作区时也靠它）。 */
+  readonly sessionId?: string;
+  /** 工作区绝对路径；会话服务晚到/不可用时仍能选对目录。 */
+  readonly workspace?: string;
+}
+
+/**
+ * 列表的身份头。
+ *
+ * 头部入口（聊天页 header）不在投资 tab 里，模块级会话持有者这时可能还是空的，
+ * 所以要把席位给的会话/工作区显式带过去；显式值会盖过 `withSessionHeader` 的
+ * 模块级值。
+ * @param query - 显式身份。
+ * @returns 额外的请求头（可能为空）。
+ */
+function listHeadersOf(query: ExecutorSessionListQuery): Record<string, string> {
+  return {
+    ...(query.sessionId === undefined ? {} : { [SESSION_HEADER]: query.sessionId }),
+    ...(query.workspace === undefined ? {} : { [WORKSPACE_HEADER]: encodeWorkspaceHeader(query.workspace) }),
+  };
+}
+
+/**
+ * 读执行会话列表。
+ * @param query - 显式会话/工作区；省略时按页面当前绑定解析。
+ * @returns 会话摘要。
+ */
+export function listExecutorSessions(query: ExecutorSessionListQuery = {}): Promise<readonly ExecutorSessionSummaryView[]> {
+  return call('', { headers: listHeadersOf(query) });
 }
 
 export function createExecutorSession(input: ExecutorSessionCreateInput): Promise<ExecutorSessionView> {

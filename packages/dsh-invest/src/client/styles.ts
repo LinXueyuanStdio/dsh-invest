@@ -19693,7 +19693,42 @@ const CSS = `
 }
 
 
+/* 聊天页 header 的执行会话入口：与宿主的 icon utility 同尺寸（28×28、sm 圆角）。
+   它不在投资面板里，所以样式也落在全局样式表上；标题走 Tooltip，不占 header 宽度。 */
+.dsh-invest-session-binding {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
 
+@media (hover: hover) {
+  .dsh-invest-session-binding:hover {
+    color: var(--dsw-alias-label-secondary, inherit);
+    background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+  }
+}
+
+.dsh-invest-session-binding:active {
+  background: var(--dsw-alias-interactive-bg-active, rgba(127, 127, 127, 0.2));
+}
+
+.dsh-invest-session-binding:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: 1px;
+}
+
+.dsh-invest-session-binding svg {
+  flex: none;
+}
 
 `;
 

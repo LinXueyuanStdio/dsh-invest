@@ -2001,6 +2001,8 @@ export const DICT_ZH = {
   'add.reset': '全部重置',
   'add.cancel': '取消',
   'add.add': '添加 {n}',
+  'sessionBinding.open': '打开执行会话：{title}',
+  'sessionBinding.fallback': '执行会话',
 
 } satisfies Record<string, string>;
 

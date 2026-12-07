@@ -190,7 +190,8 @@ function paperTemplateCall(messages) {
           leverage: 5,
           marginMode: 'cross',
           positionMode: 'one-way',
-          instruments: ['BTC/USDT'],
+          // header 的标的必须是结构字段（venue/ticker/market），不能再传旧的三段字符串。
+          instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
         }],
       },
     };

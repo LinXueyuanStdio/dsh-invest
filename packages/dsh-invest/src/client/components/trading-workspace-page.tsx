@@ -14,6 +14,7 @@ import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import type { InvestDataApi } from '../data-api.ts';
 import { SESSION_LIST_DATASET_ID } from '../../shared/invest/session.ts';
 import { listExecutorSessions } from '../executor-session-api.ts';
+import { executorSessionRowsOf } from '../executor-session-binding.ts';
 import { DEFAULT_LOCALE, resolveText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -43,19 +44,6 @@ import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
 
 /** 本页路径的 localStorage 前缀;关掉侧栏 tab 再回来不该退回策略列表。 */
 const VIEW_KEY_PREFIX = 'dsh-invest:workspace-view:';
-
-/* dataset 帧 → 会话摘要数组;形状不认时 undefined(保留上一份列表)。 */
-function sessionRowsOf(value: unknown): readonly ExecutorSessionSummaryView[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const rows: ExecutorSessionSummaryView[] = [];
-  for (const row of value) {
-    if (typeof row !== 'object' || row === null) continue;
-    const id = (row as { executorSessionId?: unknown }).executorSessionId;
-    if (typeof id !== 'string' || id === '') continue;
-    rows.push(row as ExecutorSessionSummaryView);
-  }
-  return rows;
-}
 
 /* 会话投影的廉价签名:内容没变就不换引用,列表的 memo 才能真的省下工作。 */
 function jsonlKeyOf(rows: readonly ExecutorSessionSummaryView[]): string {
@@ -550,7 +538,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       (frame) => {
         if (!alive) return;
         fellBack = false;
-        const rows = sessionRowsOf(frame.data);
+        const rows = executorSessionRowsOf(frame.data);
         if (rows === undefined) return;
         const nextKey = jsonlKeyOf(rows);
         const firstFrame = jsonlFrameKey.current === undefined;
