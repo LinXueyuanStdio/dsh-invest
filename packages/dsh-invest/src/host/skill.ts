@@ -469,7 +469,8 @@ invest_action { "name": "executor.submit", "args": {
 - 条件单落地后是 \`status:"ack"\` 的挂单，出现在 snapshot.orders 与 \`openOrders\` 计数里；
   触发/成交后再变 filled。别把 ack 当已成交。
 - \`human-approval\` 的订单会停在 \`executor.inbox\`（\`status:"pending"\`）里等人；
-  你没有批准动作，也不能把 approval 塞进 args。等人批准后订单才会继续走。
+  你没有批准动作，也不能把 approval 塞进 args。审批卡在执行会话页的 Chat / 审批行，
+  \`deadline\` 约为 2 分钟；过期后下一次 tick 会重开一张。人批准后订单才会继续走。
 - \`account.setMarginMode\` / \`account.setPositionMode\` 的 args 是
   \`{ marginMode: "cross"|"isolated" }\` / \`{ positionMode: "one-way"|"hedge" }\`，
   可带 \`instrument\` 只改一个标的。
