@@ -8,7 +8,7 @@
  * @module dsh-invest/client/executor-instruments
  */
 
-import { tickerWithoutMarket } from './chart/venue-market.ts';
+import { splitTickerMarket } from '../shared/invest/identity.ts';
 import { majorRankOfBase } from './market-majors.ts';
 
 /** 目录行里本模块用得到的字段（`/catalog/search` 的 wire 形状）。 */
@@ -54,6 +54,17 @@ export interface TicketInstrumentsInput {
   readonly preferred?: readonly TicketInstrumentRef[];
 }
 
+/**
+ * 目录行 → 源侧裸 ticker。
+ *
+ * 只剥这一行自己声明的市场键，不回退全局市场词表：别的 `a:b` 写法是 ticker 本身。
+ * @param row - 目录行。
+ * @returns 裸 ticker。
+ */
+function bareTickerOf(row: Pick<CatalogInstrumentRow, 'ticker' | 'market'>): string {
+  return splitTickerMarket(row.ticker, row.market === undefined ? undefined : [row.market]).ticker;
+}
+
 /** 停牌/退市的标的下不了单，也没有盘口。 */
 const UNTRADABLE = new Set(['halted', 'delisted']);
 
@@ -64,7 +75,7 @@ function baseOf(symbol: string): string {
 }
 
 function majorRankOf(row: CatalogInstrumentRow): number {
-  return majorRankOfBase(baseOf(tickerWithoutMarket(row.ticker)));
+  return majorRankOfBase(baseOf(bareTickerOf(row)));
 }
 
 function quoteKey(value: string | undefined | null): string {
@@ -94,8 +105,8 @@ function sortTradable(rows: readonly CatalogInstrumentRow[]): CatalogInstrumentR
   return [...rows].sort((left, right) => {
     const rank = majorRankOf(left) - majorRankOf(right);
     if (rank !== 0) return rank;
-    const a = tickerWithoutMarket(left.ticker);
-    const b = tickerWithoutMarket(right.ticker);
+    const a = bareTickerOf(left);
+    const b = bareTickerOf(right);
     return a < b ? -1 : a > b ? 1 : 0;
   });
 }
@@ -127,7 +138,7 @@ export function ticketInstrumentsOf(input: TicketInstrumentsInput): readonly Tic
   const seen = new Set<string>();
   const out: TicketInstrument[] = [];
   for (const row of ordered) {
-    const symbol = tickerWithoutMarket(row.ticker);
+    const symbol = bareTickerOf(row);
     if (symbol === '' || seen.has(symbol)) continue;
     seen.add(symbol);
     const label = row.description ?? row.name;
