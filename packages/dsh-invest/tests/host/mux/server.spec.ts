@@ -506,6 +506,62 @@ describe('订阅生命周期', () => {
     server.close();
   });
 
+  test('sub 自报的 workspace 优先于 page 的兜底', async () => {
+    const requests: Array<{ workspace?: string }> = [];
+    const server = createMuxServer({
+      open: async (request) => {
+        requests.push(request);
+        return { stop: () => {} };
+      },
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({
+      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], indicatorEngines: [], epoch: 1, workspace: '/ws/page',
+    }));
+    await flush();
+    socket.receive(JSON.stringify({
+      ch: 'sub', id: 'bars:x', kind: 'bars', key: {}, workspace: '/ws/sub',
+    }));
+    await flush();
+    expect(requests[0]?.workspace).toBe('/ws/sub');
+    server.close();
+  });
+
+  test('page 晚到的 workspace 会按新值重建此前的订阅', async () => {
+    /*
+     * 首条图表订阅常赶在 page 帧之前；代理在 open 时定格，所以只更新
+     * `conn.pageWorkspace` 不会让那条订阅改走代理。必须用同一个 sub id 重建。
+     */
+    const requests: Array<{ sessionId?: string; workspace?: string }> = [];
+    const stopped: Array<string | undefined> = [];
+    const server = createMuxServer({
+      open: async (request) => {
+        requests.push(request);
+        return { stop: () => { stopped.push(request.workspace); } };
+      },
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {} }));
+    await flush();
+    expect(requests[0]?.workspace).toBeUndefined();
+
+    socket.receive(JSON.stringify({
+      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], indicatorEngines: [], epoch: 1, sessionId: 's1', workspace: '/ws/a',
+    }));
+    await flush();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ sessionId: 's1', workspace: '/ws/a' });
+    expect(stopped).toEqual([undefined]);
+
+    // 同一工作区再报一次：不重建。
+    socket.receive(JSON.stringify({
+      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], indicatorEngines: [], epoch: 2, sessionId: 's1', workspace: '/ws/a',
+    }));
+    await flush();
+    expect(requests).toHaveLength(2);
+    server.close();
+  });
+
   test('opener 的错误细节进 err.details（版本协商要用）', async () => {
     const server = createMuxServer({
       open: async () => {

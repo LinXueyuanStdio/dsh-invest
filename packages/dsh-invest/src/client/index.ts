@@ -129,7 +129,7 @@ import {
   type DatasetPort,
 } from './mux/port.ts';
 import { KIND_IDS, MUX_PATH } from '../shared/mux/wire.ts';
-import { getSessionId } from './session.ts';
+import { getRequestWorkspace, getSessionId } from './session.ts';
 import { wsUrlOf } from './ws-url.ts';
 import { setPluginNavigation, setUiWorkspace, type PluginNavigationFace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
@@ -617,7 +617,7 @@ export function apply(ctx: ClientCtx): void {
       const removeLane = transport === undefined
         ? undefined
         : installMuxChannelLane(createMuxChannelLane(transport));
-      const mux = transport === undefined ? undefined : createMuxClient({ transport });
+      const mux = transport === undefined ? undefined : createMuxClient({ transport, workspace: getRequestWorkspace });
       const removeCatalogPort = mux === undefined
         ? undefined
         : installCatalogEventPort(createMuxCatalogPort(mux));
