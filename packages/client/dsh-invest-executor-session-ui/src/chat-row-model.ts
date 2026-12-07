@@ -3,7 +3,7 @@ import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-i
 import { executorOrderCard } from './executor-order-card.tsx';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorLabel, fillSourceLabel, orderStatusLabel } from './labels.ts';
-import { reconcileCopy } from './reconcile-facts.ts';
+import { reconcileCopy, reconcileHandling } from './reconcile-facts.ts';
 import type { ChatMode } from './state.ts';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
@@ -702,17 +702,31 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
         const terminal = status === 'failed' || status === 'finished' || status === 'resolved';
         /* 终局失败是服务日志；运行中的对账失败仍是异常卡（要给出重试/拉闸）。 */
         const failedSession = status === 'failed' && view.status === 'failed';
-        const decision = text(data['decision']);
+        const decision = text(data['decision']) || reconcileView?.decision || '';
+        const policyId = text(data['policyId']) || reconcileView?.policyId || '';
         /* 只有需要人/Agent 决定的对账差异才占一张异常卡；自动采纳与例行对账进系统过程。 */
         const needsAttention = (status === 'failed' && !failedSession)
           || (status === 'drift' && decision !== 'adopt' && decision !== 'ignore')
           || (status === 'resolved' && outstanding);
         const card = !failedSession && needsAttention;
-        const copy = card && reconcileView !== undefined
+        const copy = (card || status === 'resolved') && reconcileView !== undefined
           ? reconcileCopy(t, view, reconcileView, { detailed: false })
           : undefined;
-        /* 差异的具体标题只属于 drift / resolved；对账失败这一行讲的是失败本身。 */
-        const subject = status === 'drift' || status === 'resolved' ? copy?.subject : undefined;
+        /* 差异的具体内容只属于 drift / resolved；对账失败这一行讲的是失败本身。 */
+        const subject = status === 'resolved' ? copy?.subject : undefined;
+        /* 自动收口没有卡片，这一行必须说清策略怎么处理的，而不是只报处理人。 */
+        const handling = status === 'resolved' && !outstanding
+          ? reconcileHandling(t, { decision, policyId, by: resolvedBy })
+          : '';
+        const body = status === 'failed'
+          ? (reason === '' ? undefined : reason)
+          : status === 'resolved'
+            ? (outstanding
+              ? copy?.body
+              : ([subject, handling].filter((part): part is string => part !== undefined && part !== '').join(' · ') || undefined))
+            : status === 'finished'
+              ? (driftCount === '' ? undefined : driftCount === '0' ? t('executor.chat.reconcile.noDiff') : t('executor.chat.reconcile.driftCount', { count: driftCount }))
+              : card ? copy?.body : undefined;
         const statusLabel = status === 'failed' ? { label: t('executor.chat.venue.failed'), tone: 'bad' as const }
           : status === 'resolved' ? { label: outstanding ? t('executor.chat.reconcile.outstanding') : t('executor.chat.reconcile.resolved'), tone: outstanding ? 'bad' as const : 'ok' as const }
             : status === 'finished' ? { label: driftCount === '' || driftCount === '0' ? t('executor.chat.reconcile.noDiff') : t('executor.chat.reconcile.count', { count: driftCount }), tone: 'ok' as const }
@@ -728,11 +742,11 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
           ...(failedSession || (status === 'finished' && (view.status === 'stopped' || view.status === 'failed')) || (status === 'resolved' && !outstanding) || (status === 'drift' && !needsAttention)
             ? { service: true as const }
             : {}),
-          title: subject ?? (status === 'resolved' ? (outstanding ? t('executor.chat.reconcile.outstandingTitle') : t('executor.chat.reconcile.resolved'))
+          title: status === 'resolved' ? (outstanding ? t('executor.chat.reconcile.outstandingTitle') : t('executor.chat.reconcile.resolved'))
             : status === 'failed' ? (failedSession ? t('executor.chat.reconcile.finalFailed') : t('executor.chat.reconcile.failed'))
               : status === 'started' || status === 'snapshot' ? t('executor.chat.reconcile.progress')
                 : status === 'finished' ? t('executor.chat.reconcile.finished')
-                  : t('executor.chat.reconcile.drift')),
+                  : t('executor.chat.reconcile.drift'),
           event: status === 'drift' ? t('executor.chat.event.diff') : t('executor.chat.event.reconcile'),
           tone: status === 'failed' ? 'bad' : status === 'resolved' || status === 'finished' ? (outstanding ? 'bad' : 'ok') : status === 'started' || status === 'snapshot' ? 'info' : 'warn',
           ...(statusLabel === undefined ? {} : { status: statusLabel }),
@@ -740,16 +754,12 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
           ...(driftId === '' ? {} : { driftId }),
           reconcileState: status,
           turnEndTime: terminal ? event.time : undefined,
-          ...(status === 'failed' && reason !== '' ? { body: reason }
-            : copy !== undefined ? { body: copy.body }
-              : status === 'finished' ? { body: driftCount === '' ? undefined : t('executor.chat.reconcile.driftCount', { count: driftCount }) }
-                : status === 'resolved' ? { body: resolvedBy === '' ? undefined : t('executor.chat.reconcile.resolvedBy', { by: resolvedBy }) }
-                  : {}),
+          ...(body === undefined ? {} : { body }),
           meta: metaOf([
             ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
             ...(accountId === '' ? [] : [accountId]),
           ]),
-          ...(copy === undefined ? {} : { fields: copy.fields }),
+          ...(card && copy !== undefined ? { fields: copy.fields } : {}),
         };
       }
       if (event.type.startsWith('stream/')) return {

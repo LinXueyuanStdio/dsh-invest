@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ReconcileView } from 'dsh-invest-executor-api';
-import { reconcileCopy } from '../src/reconcile-facts.ts';
+import { reconcileCopy, reconcileHandling } from '../src/reconcile-facts.ts';
 import { translatorFor } from '../src/i18n.ts';
 import { sessionView } from './helpers.ts';
 
@@ -69,4 +69,14 @@ it('未知种类保留原始两侧值，详细模式才摊开差异编号', () =
   expect(copy.subject).toBeUndefined();
   expect(copy.body).toBe('本地 c1 / 交易所 missing');
   expect(values(copy)).toContain('差异编号=d-unknown');
+});
+
+it('已收口差异说清谁按什么策略做了什么', () => {
+  expect(reconcileHandling(t, { decision: 'adopt', policyId: 'auto-review', by: 'policy' })).toBe('已由策略采纳（自动复核）');
+  expect(reconcileHandling(t, { decision: 'ignore', policyId: 'auto-review', by: 'policy' })).toBe('已由策略忽略（自动复核）');
+  expect(reconcileHandling(t, { decision: 'halt', policyId: 'halt', by: 'policy' })).toBe('已由策略拉闸（差异即拉闸）');
+  expect(reconcileHandling(t, { decision: 'adopt', policyId: 'custom-policy', by: 'policy' })).toBe('已由策略采纳（custom-policy）');
+  expect(reconcileHandling(t, { decision: 'adopt', policyId: 'record', by: 'human' })).toBe('已由你采纳');
+  expect(reconcileHandling(t, { decision: 'adopt', policyId: 'record', by: 'agent' })).toBe('已由 Agent 采纳');
+  expect(reconcileHandling(t, { decision: '', policyId: '', by: 'policy' })).toBe('处理人 策略');
 });

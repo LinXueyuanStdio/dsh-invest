@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActivityEventView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { expect, it } from 'vitest';
 import { ChatView, buildChatRows } from '../src/ChatView.tsx';
 import { TradeView } from '../src/TradeView.tsx';
@@ -18,6 +18,39 @@ it('keeps every stream row left-aligned, draws human actions as operator cards, 
   expect(html).not.toContain('order.place');
   expect(html).not.toContain('stream/disconnected');
   expect(rows.filter((r) => r.kind === 'approval')).toHaveLength(1);
+});
+
+it('an auto-resolved reconcile reports the subject and how the policy handled it, and a clean run reports no difference', () => {
+  const base = sessionView();
+  const executorId = base.executors[0]!.executorId;
+  const accountId = base.accounts[0]!.accountId;
+  const activity: ActivityEventView[] = [
+    {
+      seq: 1, time: 1, type: 'reconcile/drift',
+      data: {
+        driftId: 'd-auto', class: 'missing-order', policyId: 'auto-review', decision: 'ignore',
+        field: 'open-order', local: 'c-auto', venue: 'missing', instrument: 'BTCUSDT', executorId, accountId,
+      },
+    },
+    { seq: 2, time: 2, type: 'reconcile/resolved', data: { driftId: 'd-auto', decision: 'ignore', policyId: 'auto-review', by: 'policy', outstanding: false } },
+    { seq: 3, time: 3, type: 'reconcile/finished', data: { driftCount: 0, unresolvedCount: 0, executorId, accountId } },
+  ];
+  const view: ExecutorSessionView = {
+    ...base,
+    approvals: [],
+    activity,
+    reconcile: [{
+      status: 'resolved', driftId: 'd-auto', decision: 'ignore', policyId: 'auto-review',
+      driftClass: 'missing-order', instrument: 'BTCUSDT',
+      diff: [{ field: 'open-order', local: 'c-auto', external: 'missing' }],
+      outstanding: false, resolvedBy: 'policy', seq: 2,
+    }],
+  };
+  const rows = buildChatRows(view, undefined, [], activity);
+  const resolved = rows.find((row) => row.reconcileState === 'resolved');
+  expect(resolved?.title).toBe('对账已解决');
+  expect(resolved?.body).toBe('BTCUSDT 挂单在交易所查不到 · 已由策略忽略（自动复核）');
+  expect(rows.find((row) => row.reconcileState === 'finished')?.body).toBe('无差异');
 });
 
 it('renders action, order, fill, and turn facts as cards instead of raw event names', () => {
