@@ -566,14 +566,13 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     );
     const onDisk = JSON.parse(await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-btc-usdt-60', 'chart.json'), 'utf8'));
     check(
-      onDisk?.schemaVersion === 1
-        && onDisk?.symbol === 'binance:BTC/USDT'
+      onDisk?.schemaVersion === 2
         && onDisk?.instrument?.venue === 'binance'
         && onDisk?.instrument?.market === 'spot'
         && onDisk?.instrument?.ticker === 'BTC/USDT'
         && onDisk?.timeframe === '60',
-      '默认文档落盘(schemaVersion 1 / instrument / binance:BTC/USDT / 60)',
-      JSON.stringify({ v: onDisk?.schemaVersion, s: onDisk?.symbol, i: onDisk?.instrument, t: onDisk?.timeframe }),
+      '默认文档落盘(schemaVersion 2 / instrument / BTC/USDT / 60)',
+      JSON.stringify({ v: onDisk?.schemaVersion, i: onDisk?.instrument, t: onDisk?.timeframe }),
     );
     const again = await callAsync(registered[0].handler, { url: '/charts/binance-btc-usdt-60' });
     check(json(again)?.source === 'file', '按 slug 读到同一份文档（source=file）',
