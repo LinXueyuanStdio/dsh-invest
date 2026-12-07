@@ -15,7 +15,7 @@ import type { ExecutorTurnView } from './view.ts';
 import { turnsOf } from './turn-outline.ts';
 
 /** 检查点里的状态版本；投影/裁剪口径变了就 +1。 */
-export const PROJECTION_STATE_VERSION = 1;
+export const PROJECTION_STATE_VERSION = 2;
 
 const LIVE_ORDER_KEEP = 500;
 const LIVE_FILL_KEEP = 500;
@@ -27,7 +27,7 @@ const LIVE_RECONCILE_KEEP = 300;
 const OPEN_ORDER = new Set(['intent', 'ack', 'partial', 'unknown']);
 
 export interface ProjectionCheckpointState {
-  readonly version: 1;
+  readonly version: 2;
   readonly snapshot: ExecutorSessionSnapshot;
   readonly turns: readonly ExecutorTurnView[];
   readonly cycleIndex: Readonly<Record<string, number>>;
@@ -133,11 +133,17 @@ function foldTurns(
       const status = reason === 'error' || reason === 'failed'
         ? 'error'
         : reason === 'interrupted' || reason === 'aborted' ? 'interrupted' : 'closed';
+      const counts = objectOf(data?.['counts']);
+      const steps = typeof counts?.['steps'] === 'number' && Number.isFinite(counts['steps'])
+        ? counts['steps']
+        : undefined;
       turns.set(turnNo, {
         ...previous,
         endSeq: event.seq,
+        endTime: event.at,
         status,
         ...(reason === undefined ? {} : { reason }),
+        ...(steps === undefined ? {} : { steps }),
       });
       delete cycleIndex[cycleId!];
     }

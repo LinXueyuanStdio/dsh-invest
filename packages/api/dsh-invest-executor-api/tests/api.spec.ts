@@ -152,6 +152,19 @@ it('pages history on cycle boundaries and journals open turns', async () => {
   expect((frames[0] as { chatBaseline: { openTurn: unknown } }).chatBaseline.openTurn).not.toBeNull();
 });
 
+it('carries the cycle closer step count and end time into the turn list', async () => {
+  const events = [
+    ...BASE,
+    event(20, 'scheduler/tick', { at: 1_020, scheduledAt: 1_020, cause: 'schedule', evaluated: 1, fired: 1 }),
+    event(21, 'cycle/start', { cycleId: 'c1', stimulus: { kind: 'schedule' } }),
+    event(22, 'cycle/end', { cycleId: 'c1', reason: 'completed', counts: { steps: 2, evaluated: 1, fired: 1 } }),
+  ];
+  const snapshot = await apiOf(events).snapshot('exs_1');
+  expect(snapshot.turns).toEqual([expect.objectContaining({
+    turn: 1, status: 'closed', steps: 2, endTime: 1_022,
+  })]);
+});
+
 it('streams a replace frame and reports bad fromSeq', async () => {
   const api = apiOf(BASE);
   const frames: unknown[] = [];

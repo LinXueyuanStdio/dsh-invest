@@ -53,11 +53,17 @@ export function turnsOf(events: readonly ExecutorEvent[]): ExecutorTurnView[] {
       if (index === undefined) continue;
       const previous = turns[index]!;
       const reason = text(data?.['reason']);
+      const counts = objectOf(data?.['counts']);
+      const steps = typeof counts?.['steps'] === 'number' && Number.isFinite(counts['steps'])
+        ? counts['steps']
+        : undefined;
       turns[index] = {
         ...previous,
         endSeq: event.seq,
+        endTime: event.at,
         status: statusOf(reason),
         ...(reason === undefined ? {} : { reason }),
+        ...(steps === undefined ? {} : { steps }),
       };
     }
   }

@@ -30,13 +30,6 @@ export interface SessionStatusLineProps {
 type FootDetail = 'counts' | 'clock' | 'pnl' | 'exposure';
 type Tone = 'flat' | 'up' | 'down';
 
-interface TurnStat {
-  readonly turn: string;
-  steps: number;
-  start: number;
-  end?: number;
-}
-
 interface AccountRow {
   readonly accountId: string;
   readonly label: string;
@@ -45,14 +38,6 @@ interface AccountRow {
   readonly rate?: number;
   readonly positions?: number;
   readonly ratio?: number;
-}
-
-function scalar(value: unknown): string {
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
-}
-
-function objectOf(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 }
 
 function number(value: string | number | null | undefined): number | undefined {
@@ -64,33 +49,6 @@ function number(value: string | number | null | undefined): number | undefined {
 function sumOf(values: readonly (number | undefined)[]): number | undefined {
   const finite = values.filter((value): value is number => value !== undefined);
   return finite.length === 0 ? undefined : finite.reduce((sum, value) => sum + value, 0);
-}
-
-function turnsOf(view: ExecutorSessionView): readonly TurnStat[] {
-  const turns = new Map<string, TurnStat>();
-  const ensure = (key: string, time: number): TurnStat => {
-    const existing = turns.get(key);
-    if (existing !== undefined) {
-      existing.start = Math.min(existing.start, time);
-      return existing;
-    }
-    const created: TurnStat = { turn: key, steps: 0, start: time };
-    turns.set(key, created);
-    return created;
-  };
-  for (const event of view.activity ?? []) {
-    const data = objectOf(event.data);
-    const turn = scalar(data['turn']);
-    if (event.type === 'turn/start') ensure(turn === '' ? String(turns.size + 1) : turn, event.time);
-    else if (event.type === 'step/start') {
-      const stat = ensure(turn === '' ? '0' : turn, event.time);
-      stat.steps += 1;
-    } else if (event.type === 'turn/end' && turn !== '') {
-      const stat = turns.get(turn);
-      if (stat !== undefined) stat.end = event.time;
-    }
-  }
-  return [...turns.values()];
 }
 
 function totalsOf(view: ExecutorSessionView, tradeStats: SessionStatusLineProps['tradeStats']): {
@@ -355,10 +313,11 @@ function FootStat({ t, kind, className, label, children, panel }: FootStatProps)
 
 export function SessionStatusLine({ t = LOCAL_TRANSLATE, view, tradeStats, now, icons }: SessionStatusLineProps): ReactElement {
   const clockNow = useNow(now);
-  const turns = turnsOf(view);
-  const steps = turns.reduce((sum, turn) => sum + turn.steps, 0);
-  const completedTurns = turns.filter((turn) => turn.end !== undefined);
-  const completedDuration = completedTurns.reduce((sum, turn) => sum + Math.max(0, (turn.end ?? turn.start) - turn.start), 0);
+  /* 轮次与步数来自日志折出的 Turn（一次 cycle 一轮），不是 activity 窗口。 */
+  const turns = view.turns ?? [];
+  const steps = turns.reduce((sum, turn) => sum + (turn.steps ?? 0), 0);
+  const completedTurns = turns.filter((turn) => turn.status !== 'open');
+  const completedDuration = completedTurns.reduce((sum, turn) => sum + Math.max(0, (turn.endTime ?? turn.time) - turn.time), 0);
   const averageSteps = turns.length === 0 ? undefined : steps / turns.length;
   const averageDuration = completedTurns.length === 0 ? undefined : completedDuration / completedTurns.length;
   const totals = totalsOf(view, tradeStats);
