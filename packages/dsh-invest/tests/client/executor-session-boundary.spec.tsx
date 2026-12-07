@@ -84,6 +84,32 @@ it('keeps a way out of the page when the render failure sticks', async () => {
   page.unmount();
 });
 
+it('sends the user home when a render failure cannot be retried', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+  vi.spyOn(console, 'error').mockImplementation(() => { /* 静音 */ });
+  armed = true;
+  const home = vi.fn();
+  const page = mount(<ExecutorSessionBoundary t={t} onHome={home}><Boom /></ExecutorSessionBoundary>);
+
+  const dialog = document.body.querySelector('[role="dialog"]');
+  const homeButton = dialog?.querySelector('[data-executor-session-error-home]') as HTMLButtonElement | null;
+  expect(homeButton?.textContent).toBe('返回首页');
+  expect(dialog?.querySelector('[data-executor-session-error-leave]')).toBeNull();
+
+  await flush(() => { homeButton?.click(); });
+  expect(home).toHaveBeenCalledTimes(1);
+
+  await flush(() => {
+    (dialog?.querySelector('button[aria-label="关闭"]') as HTMLButtonElement | null)?.click();
+  });
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  await flush(() => {
+    (page.query('[data-session-render-error] [data-executor-session-error-home]') as HTMLButtonElement).click();
+  });
+  expect(home).toHaveBeenCalledTimes(2);
+  page.unmount();
+});
+
 it('falls back to English when no translator is injected', () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
   vi.spyOn(console, 'error').mockImplementation(() => { /* 静音 */ });

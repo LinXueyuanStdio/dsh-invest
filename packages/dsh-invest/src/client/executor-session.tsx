@@ -20,6 +20,8 @@ export interface ExecutorSessionSurfaceProps {
   onApprovalPolicy?(actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void | Promise<void>;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
+  /** 渲染失败时回首页（清页面栈 + 切导航首页）；局部视图不传。 */
+  onHome?(): void;
   onSubmitTicket?(call: ActionCall): void;
   readonly busy?: boolean;
   readonly now?: () => number;
@@ -71,5 +73,13 @@ export function ExecutorSessionSurface(props: ExecutorSessionSurfaceProps): Reac
     ensureTicketStyles();
     ensureActionUiStyles();
   }
-  return <ExecutorSessionBoundary t={props.t}><SessionShell {...props} /></ExecutorSessionBoundary>;
+  return (
+    <ExecutorSessionBoundary
+      t={props.t}
+      {...(props.onBack === undefined ? {} : { onLeave: props.onBack })}
+      {...(props.onHome === undefined ? {} : { onHome: props.onHome })}
+    >
+      <SessionShell {...props} />
+    </ExecutorSessionBoundary>
+  );
 }
