@@ -62,9 +62,9 @@ it('keeps terminal orders out of the open-orders list', () => {
   const view = {
     ...sessionView(),
     orders: [
-      { clientOrderId: 'open-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'partial', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 1 },
-      { clientOrderId: 'filled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'filled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 2 },
-      { clientOrderId: 'canceled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'canceled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 3 },
+      { clientOrderId: 'open-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'partial', qty: '0.05', price: '68420', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' as const, time: 1 },
+      { clientOrderId: 'filled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'filled', qty: '0.05', price: '68420', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' as const, time: 2 },
+      { clientOrderId: 'canceled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'canceled', qty: '0.05', price: '68420', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' as const, time: 3 },
     ],
   };
   const ui = createSessionUiState({ executorIds: ['paper:binance:linear-usdt'] });
@@ -78,7 +78,7 @@ it('shows the open-orders empty state when only filled orders remain', () => {
   const view = {
     ...sessionView(),
     orders: [
-      { clientOrderId: 'filled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'filled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, time: 1 },
+      { clientOrderId: 'filled-1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper' as const, status: 'filled', qty: '0.05', price: '68420', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' as const, time: 1 },
     ],
   };
   const ui = createSessionUiState({ executorIds: ['paper:binance:linear-usdt'] });

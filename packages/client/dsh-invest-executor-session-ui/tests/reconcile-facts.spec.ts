@@ -21,7 +21,7 @@ const drift = (overrides: Partial<ReconcileView> = {}): ReconcileView => ({
 const values = (copy: ReturnType<typeof reconcileCopy>): readonly string[] => copy.fields.map((entry) => `${entry.label}=${entry.value}`);
 
 it('把本地挂单缺失翻成人话，并从订单账本补出委托事实', () => {
-  const copy = reconcileCopy(t, view, drift({ driftClass: 'missing-order', instrument: 'BTCUSDT', resolvedBy: 'policy' }), { detailed: false });
+  const copy = reconcileCopy(t, view, drift({ driftClass: 'missing-order', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, resolvedBy: 'policy' }), { detailed: false });
   expect(copy.subject).toBe('BTCUSDT 挂单在交易所查不到');
   expect(copy.body).toBe('本地账本有这笔挂单，交易所侧没有返回它。');
   expect(copy.localLabel).toBe('本地挂单');
@@ -37,7 +37,7 @@ it('把本地挂单缺失翻成人话，并从订单账本补出委托事实', (
 });
 
 it('交易所多出的挂单与本地多出的挂单是两种事实', () => {
-  const copy = reconcileCopy(t, view, drift({ driftClass: 'external-order', instrument: 'BTCUSDT' }), { detailed: false });
+  const copy = reconcileCopy(t, view, drift({ driftClass: 'external-order', instrument: { venue: 'binance', ticker: 'BTCUSDT' } }), { detailed: false });
   expect(copy.subject).toBe('交易所多出一笔挂单');
   expect(copy.localLabel).toBe('本地');
   expect(copy.venueLabel).toBe('交易所挂单');
@@ -45,7 +45,7 @@ it('交易所多出的挂单与本地多出的挂单是两种事实', () => {
 
 it('持仓差异按两边数量算方向，标题带标的', () => {
   const copy = reconcileCopy(t, view, drift({
-    driftClass: 'external-position', instrument: 'ETHUSDT',
+    driftClass: 'external-position', instrument: { venue: 'binance', ticker: 'ETHUSDT' },
     diff: [{ field: 'position', local: '1.20', external: '0.80' }],
   }), { detailed: false });
   expect(copy.subject).toBe('外部卖出 0.4 ETHUSDT');

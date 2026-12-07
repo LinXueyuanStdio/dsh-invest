@@ -72,7 +72,7 @@ const approval = (overrides: Partial<ApprovalView> = {}): ApprovalView => ({
   /* 审批卡的订单信息由执行器自己的 OrderCard 渲染，不在这里手写一套字段。 */
   orderView: {
     clientOrderId: 'c-appr', executorId: HK, accountId: 'a3', mode: 'live', status: 'intent',
-    qty: '100', price: '380.20', instrument: '0700.HK', side: 'buy', orderType: 'limit',
+    qty: '100', price: '380.20', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', orderType: 'limit',
   },
   notional: 'HK$38,020',
   reason: '超过本会话单笔上限 HK$30,000',
@@ -89,7 +89,7 @@ const reconcile = (overrides: Partial<ExecutorSessionView['reconcile'][number]> 
   executorId: HK,
   accountId: 'a3',
   driftClass: 'external-position',
-  instrument: 'ETHUSDT',
+  instrument: { venue: 'binance', ticker: 'ETHUSDT' },
   diff: [{ field: 'qty', local: '1.20', external: '0.80' }],
   outstanding: true,
   detectedAt: at(2),
@@ -108,7 +108,7 @@ const inject = (status: 'prepared' | 'sent' | 'delivered' | 'failed') => ({
   ...(status === 'failed' ? { reason: 'agent offline' } : {}),
 });
 const order = (seq: number, status: string, extra: Record<string, unknown> = {}) => ev(seq, `order/${status}`, {
-  clientOrderId: 'co-ui-1', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT',
+  clientOrderId: 'co-ui-1', executorId: HM, accountId: 'a1', mode: 'paper', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
   side: 'buy', orderType: 'limit', qty: '0.05', price: '68,420.0', ...extra,
 });
 
@@ -198,7 +198,7 @@ const EDGE_CASES: readonly UiCase[] = [
       activity: [ev(1, 'cycle/start', { cycleId: 'cy1' }), ev(2, 'action/call', {
         actionId: 'a-pending', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step',
         target: { kind: 'executor', executorId: HM, accountId: 'a1' },
-        args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68,420.0' },
+        args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68,420.0' },
       })],
     }), expectKind: 'agent', expectText: ['等待处理', '提交订单'],
   },
@@ -210,7 +210,7 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(2, 'action/call', {
           actionId: 'a-deny', name: 'order.place', actor: 'loop', admission: 'next-step',
           target: { kind: 'executor', executorId: HM, accountId: 'a1' },
-          args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68,420.0' },
+          args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68,420.0' },
         }),
         ev(3, 'risk/assess', { actionId: 'a-deny', verdict: 'deny', scope: 'action', policyVersion: 1, reason: 'symbol-not-allowed: BTCUSDT' }),
         ev(4, 'action/result', { actionId: 'a-deny', status: 'rejected' }),
@@ -225,7 +225,7 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(2, 'action/call', {
           actionId: 'a-unknown', name: 'order.place', actor: 'automation', admission: 'next-step',
           target: { kind: 'executor', executorId: HM, accountId: 'a1' },
-          args: { instrument: 'BTCUSDT', side: 'sell', type: 'market', qty: '0.01' },
+          args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'sell', type: 'market', qty: '0.01' },
         }),
         ev(3, 'action/result', { actionId: 'a-unknown', status: 'unknown' }),
       ],
@@ -271,7 +271,7 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
         ev(2, 'reconcile/drift', { driftId: 'd-ext', executorId: HK, accountId: 'a3', field: 'qty', local: '1.20', venue: '0.80', decision: 'adopt', policyId: 'p', outstanding: false }),
         ev(3, 'reconcile/resolved', { driftId: 'd-ext', decision: 'adopt', policyId: 'p', by: 'policy', outstanding: false }),
-        ev(4, 'fill/fill', { fillId: 'f-ext', orderId: 'o-ext', executorId: HK, accountId: 'a3', mode: 'live', instrument: 'ETHUSDT', side: 'sell', qty: '0.4', price: '3180', fee: '0', source: 'external' }),
+        ev(4, 'fill/fill', { fillId: 'f-ext', orderId: 'o-ext', executorId: HK, accountId: 'a3', mode: 'live', instrument: { venue: 'binance', ticker: 'ETHUSDT' }, side: 'sell', qty: '0.4', price: '3180', fee: '0', source: 'external' }),
       ],
       reconcile: [reconcile({ driftId: 'd-ext', decision: 'adopt', outstanding: false, status: 'resolved', diff: [{ field: 'qty', local: '1.20', external: '0.80' }] })],
     }), expectText: ['外部成交', '0.4'],
@@ -281,7 +281,7 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'fill/fill', { fillId: 'f-rec', orderId: 'o-rec', executorId: HK, accountId: 'a3', mode: 'live', instrument: '0700.HK', side: 'buy', qty: '100', price: '380.20', fee: '5.09', source: 'reconciled' }),
+        ev(2, 'fill/fill', { fillId: 'f-rec', orderId: 'o-rec', executorId: HK, accountId: 'a3', mode: 'live', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', qty: '100', price: '380.20', fee: '5.09', source: 'reconciled' }),
       ],
     }), expectKind: 'venue', expectText: ['对账补记', '0700.HK'],
   },
@@ -292,7 +292,7 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'action/call', { actionId: 'a-appr', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' } }),
+        ev(2, 'action/call', { actionId: 'a-appr', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', type: 'limit', qty: '100', price: '380.20' } }),
         ev(3, 'approval/request', { approvalId: 'ap-1', actionId: 'a-appr', policyId: 'human-approval', dueAt: at(30) }),
         ev(4, 'approval/decided', { approvalId: 'ap-1', actionId: 'a-appr', outcome: 'approved', by: 'human', policyVersion: 1 }),
       ],
@@ -304,7 +304,7 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'action/call', { actionId: 'a-rej', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' } }),
+        ev(2, 'action/call', { actionId: 'a-rej', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', type: 'limit', qty: '100', price: '380.20' } }),
       ],
       approvals: [approval({ actionId: 'a-rej', outcome: 'rejected', decidedBy: 'human', decisionSource: 'human', remainingMs: 0, deadline: at(4) })],
     }), expectKind: 'user', expectText: ['拒绝', '已拒绝'],
@@ -312,7 +312,7 @@ const EDGE_CASES: readonly UiCase[] = [
   {
     id: 'edge-approval-timeout', label: '审批超时', group: '审批',
     view: view({
-      activity: [ev(1, 'cycle/start', { cycleId: 'cy1' }), ev(2, 'action/call', { actionId: 'a-timeout', name: 'order.place', actor: 'loop', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' } })],
+      activity: [ev(1, 'cycle/start', { cycleId: 'cy1' }), ev(2, 'action/call', { actionId: 'a-timeout', name: 'order.place', actor: 'loop', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', type: 'limit', qty: '100', price: '380.20' } })],
       approvals: [approval({ actionId: 'a-timeout', outcome: 'timeout', decidedBy: 'timeout', decisionSource: 'timeout', remainingMs: 0, deadline: at(4) })],
     }), expectKind: 'executor', expectText: ['审批超时', '自动拒绝', '已超时'],
   },
@@ -380,7 +380,7 @@ const EDGE_CASES: readonly UiCase[] = [
       ],
       reconcile: [reconcile({
         driftId: 'd-open', decision: 'escalate', policyId: 'record', status: 'resolved', outstanding: true,
-        driftClass: 'missing-order', instrument: 'BTCUSDT', resolvedBy: 'policy',
+        driftClass: 'missing-order', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, resolvedBy: 'policy',
         diff: [{ field: 'open-order', local: 'aos_XuXQzyETz2KJQYtBjspT', external: 'missing' }],
       })],
     }),
@@ -443,7 +443,7 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'action/call', { actionId: 'a-warn', name: 'order.place', actor: 'loop', admission: 'next-step', target: { kind: 'executor', executorId: HM, accountId: 'a1' }, args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.03', price: '68,500' } }),
+        ev(2, 'action/call', { actionId: 'a-warn', name: 'order.place', actor: 'loop', admission: 'next-step', target: { kind: 'executor', executorId: HM, accountId: 'a1' }, args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.03', price: '68,500' } }),
         ev(3, 'risk/assess', { actionId: 'a-warn', verdict: 'warn', scope: 'action', policyVersion: 1, reason: '触达单笔上限，转人工审批' }),
       ],
     }), expectKind: 'executor', expectText: ['风控提醒', '触达单笔上限'],
@@ -504,7 +504,7 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(2, 'action/call', {
           actionId: 'a-long', name: 'order.place', actor: 'loop', admission: 'next-step',
           target: { kind: 'executor', executorId: HM, accountId: 'a1' },
-          args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68,420' },
+          args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68,420' },
           rationale: '价格回到 68,420，按策略补回 0.05 BTC。'.repeat(12),
         }),
       ],
@@ -517,7 +517,7 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'action/call', { actionId: 'a-dup', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HM, accountId: 'a1' }, args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.01', price: '68,000' } }),
+        ev(2, 'action/call', { actionId: 'a-dup', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HM, accountId: 'a1' }, args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.01', price: '68,000' } }),
         ev(3, 'action/rejected', { actionId: 'a-dup', reason: 'agent-unbound' }),
       ],
     }), expectKind: 'agent', expectText: ['被拒绝', 'agent-unbound'],
@@ -549,13 +549,13 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'action/call', { actionId: 'a-ov', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HM, accountId: 'a1' }, args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68,420' } }),
+        ev(2, 'action/call', { actionId: 'a-ov', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HM, accountId: 'a1' }, args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68,420' } }),
       ],
       approvals: [approval({
         actionId: 'a-ov',
         target: { kind: 'executor', executorId: HM, accountId: 'a1' },
         order: 'BUY 0.05 BTCUSDT · limit 68,420',
-        orderView: { clientOrderId: 'c-ov', executorId: HM, accountId: 'a1', mode: 'paper', status: 'intent', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy', orderType: 'limit' },
+        orderView: { clientOrderId: 'c-ov', executorId: HM, accountId: 'a1', mode: 'paper', status: 'intent', qty: '0.05', price: '68420', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', orderType: 'limit' },
       })],
     }), expectKind: 'approval', expectText: ['待审批', 'BTCUSDT'],
   },
@@ -614,7 +614,7 @@ const EDGE_CASES: readonly UiCase[] = [
     view: view({
       activity: [
         ev(1, 'cycle/start', { cycleId: 'cy1' }),
-        ev(2, 'action/call', { actionId: 'a-ask', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' } }),
+        ev(2, 'action/call', { actionId: 'a-ask', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', type: 'limit', qty: '100', price: '380.20' } }),
         ev(3, 'risk/assess', { actionId: 'a-ask', verdict: 'ask', scope: 'action', policyVersion: 1, reason: '触达单笔上限，转人工审批' }),
       ],
       approvals: [approval({ actionId: 'a-ask' })],
@@ -657,9 +657,9 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(1, 'session/created', { by: 'agent' }),
         ev(2, 'cycle/start', { cycleId: 'cy1', stimulus: { cause: 'manual' } }),
         ev(3, 'session/stopped', { reason: 'user' }),
-        ev(4, 'order/canceled', { clientOrderId: 'co-stop', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', side: 'buy', qty: '0.02', price: '68,420', status: 'canceled' }),
+        ev(4, 'order/canceled', { clientOrderId: 'co-stop', executorId: HM, accountId: 'a1', mode: 'paper', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: '0.02', price: '68,420', status: 'canceled' }),
         ev(5, 'reconcile/finished', { driftCount: 0, unresolvedCount: 0 }),
-        ev(6, 'fill/fill', { fillId: 'f-late', orderId: 'co-stop', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', side: 'buy', qty: '0.01', price: '68,420', fee: '0.34', source: 'external' }),
+        ev(6, 'fill/fill', { fillId: 'f-late', orderId: 'co-stop', executorId: HM, accountId: 'a1', mode: 'paper', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: '0.01', price: '68,420', fee: '0.34', source: 'external' }),
       ],
       approvals: [approval({ outcome: 'rejected', decidedBy: 'session', decisionSource: 'withdrawn', remainingMs: 0, deadline: at(3) })],
     }), expectText: ['审批撤回', '执行会话已停止', '已撤销', '对账完成 · 无差异'],
@@ -667,7 +667,7 @@ const EDGE_CASES: readonly UiCase[] = [
   {
     id: 'edge-compact-approval', label: '精简模式待审批', group: '密度', mode: 'compact',
     view: view({
-      activity: [ev(1, 'cycle/start', { cycleId: 'cy1' }), ev(2, 'action/call', { actionId: 'a-compact', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: '0700.HK', side: 'buy', type: 'limit', qty: '100', price: '380.20' } })],
+      activity: [ev(1, 'cycle/start', { cycleId: 'cy1' }), ev(2, 'action/call', { actionId: 'a-compact', name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, args: { instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' }, side: 'buy', type: 'limit', qty: '100', price: '380.20' } })],
       approvals: [approval({ actionId: 'a-compact' })],
     }), expectText: ['待审批'],
   },

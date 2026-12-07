@@ -35,7 +35,7 @@ const order = {
   qty: 0.05,
   price: 68_420,
   kind: 'standard',
-  instrument: 'BTCUSDT',
+  instrument: { venue: 'binance', ticker: 'BTCUSDT' },
   side: 'buy',
   orderType: 'limit',
   reduceOnly: false,
@@ -53,6 +53,7 @@ const fill = {
   executorId: 'live:binance:spot',
   accountId: 'acc-live-02',
   mode: 'live',
+  instrument: { venue: 'binance', ticker: 'BTCUSDT' },
   fee: 0.12,
 };
 
@@ -64,7 +65,7 @@ const drift = {
   field: 'qty',
   local: '0.08',
   venue: '0.05',
-  instrument: 'BTCUSDT',
+  instrument: { venue: 'binance', ticker: 'BTCUSDT' },
   severity: 'high',
 };
 
@@ -96,13 +97,16 @@ test('order core fields are typed; the order entity itself stays executor-owned'
   }
   ok('order/intent', {
     clientOrderId: 'c', status: 'intent',
-    executorId: 'live:binance:perp', accountId: 'acc-1', instrument: 'BTCUSDT',
+    executorId: 'live:binance:perp', accountId: 'acc-1', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
   });
 
   bad('order/intent', { clientOrderId: 'c', status: 'intent', executorId: '' }, 'executorId');
   bad('order/intent', { clientOrderId: 'c', status: 'intent', accountId: 7 }, 'accountId');
   bad('order/intent', { clientOrderId: 'c', status: 'intent', mode: 'sim' }, 'mode');
   bad('order/intent', { clientOrderId: 'c', status: 'intent', instrument: 7 }, 'instrument');
+  bad('order/intent', { clientOrderId: 'c', status: 'intent', instrument: 'BTCUSDT' }, 'instrument');
+  bad('order/intent', { clientOrderId: 'c', status: 'intent', instrument: { venue: 'binance' } }, 'instrument.ticker');
+  bad('order/intent', { clientOrderId: 'c', status: 'intent', instrument: { venue: 'binance', ticker: 'BTCUSDT', extra: 1 } }, 'instrument.extra');
   bad('order/intent', { clientOrderId: 'c', status: 'intent', source: 'manual' }, 'source');
 
   // 现货/合约与各所字段不同：执行器自定义的键原样透传，不做语义校验。
@@ -134,6 +138,7 @@ test('fill keeps identity/accounting core; fee and venue fields are executor-own
   bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 0, price: 1, source: 'session' }, 'qty');
   bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 1, price: 0, source: 'session' }, 'price');
   bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session', mode: 'sim' }, 'mode');
+  bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session', instrument: 'BTCUSDT' }, 'instrument');
   bad('fill/fill', {
     fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session', executorId: 7,
   }, 'executorId');
@@ -149,7 +154,7 @@ test('book snapshot requires the venue source and opaque book payloads', () => {
     executorId: 'live:binance:spot',
     accountId: 'acc-live-02',
     source: 'venue',
-    positions: [{ instrument: 'BTCUSDT', qty: 0.05 }],
+    positions: [{ instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 0.05 }],
     balances: { USDT: '1200', BTC: '0.05' },
     at: 1_762_596_180_000,
   });
@@ -206,7 +211,7 @@ test('reconcile snapshot pins the venue source', () => {
     accountId: 'a',
     source: 'venue',
     orders: [{ venueOrderId: '842-ext-1', status: 'filled' }],
-    positions: [{ instrument: 'BTCUSDT', qty: 0.05 }],
+    positions: [{ instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 0.05 }],
     balances: { USDT: '1200' },
   });
 

@@ -6,9 +6,9 @@ const view = {
   executorSessionId: 'es_1',
   executors: [{ executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', venue: 'binance' }],
   portfolio: { byAccount: [{ executorId: 'paper:binance:spot', accountId: 'a1', currency: 'USDT', equity: '10000', unrealizedPnl: '12', exposure: '1000' }] },
-  orders: [{ clientOrderId: 'c1', executorId: 'paper:binance:spot', accountId: 'a1', status: 'filled', qty: '2', price: '100', filledQty: '2', instrument: 'BTC/USDT', side: 'buy', orderType: 'limit', time: 1_700_000_000_000 }],
-  fills: [{ fillId: 'f1', orderId: 'c1', executorId: 'paper:binance:spot', accountId: 'a1', qty: '2', price: '100', fee: '0.1', instrument: 'BTC/USDT', side: 'buy', source: 'session', time: 1_700_000_001_000 }],
-  positions: [{ executorId: 'paper:binance:spot', accountId: 'a1', instrument: 'BTC/USDT', qty: '2', avg: '100', mark: '101', unrealizedPnl: '2', notional: '202' }],
+  orders: [{ clientOrderId: 'c1', executorId: 'paper:binance:spot', accountId: 'a1', status: 'filled', qty: '2', price: '100', filledQty: '2', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', orderType: 'limit', time: 1_700_000_000_000 }],
+  fills: [{ fillId: 'f1', orderId: 'c1', executorId: 'paper:binance:spot', accountId: 'a1', qty: '2', price: '100', fee: '0.1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', source: 'session', time: 1_700_000_001_000 }],
+  positions: [{ executorId: 'paper:binance:spot', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: '2', avg: '100', mark: '101', unrealizedPnl: '2', notional: '202' }],
 } as unknown as ExecutorSessionView;
 
 it('writes transaction.csv from orders plus fills', () => {

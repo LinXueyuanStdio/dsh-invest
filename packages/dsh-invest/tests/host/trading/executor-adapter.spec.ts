@@ -106,7 +106,7 @@ test('周期同步只写增量成交与终态，未变化/查不到不写成 unk
   }), { append });
 
   // 本地已记 1 手、0.05 手续费；交易所累计 2 手、0.1 → 只补 1 手 / 0.05。
-  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c1', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 2, price: 10, filledQty: 1, filledNotional: 10, feeNotional: 0.05 }] });
+  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 2, price: 10, filledQty: 1, filledNotional: 10, feeNotional: 0.05 }] });
   const fill = events.find((event) => event.type === 'fill/fill');
   expect(fill?.data).toMatchObject({ clientOrderId: 'c1', qty: 1, price: 10, fee: 0.05 });
   expect(events.map((event) => event.type)).toContain('order/filled');
@@ -114,12 +114,12 @@ test('周期同步只写增量成交与终态，未变化/查不到不写成 unk
   // 已经是这个状态：不再重复写事件。
   const seen = events.length;
   status = 'open';
-  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c1', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 2, price: 10, filledQty: 2, filledNotional: 20, feeNotional: 0.1 }] });
+  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 2, price: 10, filledQty: 2, filledNotional: 20, feeNotional: 0.1 }] });
   expect(events).toHaveLength(seen);
 
   // 查不到（unknown）不写 unknown —— 周期同步不能把正常挂单变成待人工确认。
   status = 'unknown';
-  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c2', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 1, price: 10, filledQty: 0 }] });
+  await executor.syncOrders?.({ orders: [{ clientOrderId: 'c2', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 1, price: 10, filledQty: 0 }] });
   expect(events).toHaveLength(seen);
 });
 
@@ -234,8 +234,7 @@ test('writes only current events for an immediately filled limit order (submitte
   expect(sink.events[1]?.data).toEqual({
     executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', mode: 'paper',
     clientOrderId: 'es_1-act-1', status: 'intent', source: 'session',
-    qty: 1, price: 1, instrument: 'binance:BTCUSDT', side: 'buy', orderType: 'limit',
-    instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' },
+    qty: 1, price: 1, instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', orderType: 'limit',
   });
   // submitted 与 ack 统一叫 ack：没有独立的一档「已提交」。
   expect(sink.events[2]?.data).toMatchObject({ clientOrderId: 'es_1-act-1', status: 'ack' });
@@ -244,7 +243,7 @@ test('writes only current events for an immediately filled limit order (submitte
   });
   expect(sink.events[4]?.data).toEqual({
     fillId: 'es_1-act-1:1:1', orderId: 'o-1', clientOrderId: 'es_1-act-1',
-    instrument: 'binance:BTCUSDT', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, executorId: 'paper:binance:linear-usdt',
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, executorId: 'paper:binance:linear-usdt',
     accountId: 'acc-1', mode: 'paper', qty: 1, price: 1, fee: 0, source: 'session',
   });
   expect(sink.events[5]?.data).toMatchObject({ executorId: 'paper:binance:linear-usdt', method: 'order.place', ok: true });
@@ -332,11 +331,11 @@ test('collapses account and position snapshots into one book/snapshot', async ()
     source: 'venue',
     positions: [
       {
-        instrument: 'binance:BTCUSDT', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' },
+        instrument: { venue: 'binance', ticker: 'BTCUSDT' },
         qty: 0.01, avg: 68000, mark: 68000, notional: 680,
         liquidationPrice: 61_200, leverage: 20, marginMode: 'isolated',
       },
-      { instrument: 'binance:ETHUSDT', instrumentRef: { venue: 'binance', ticker: 'ETHUSDT' }, qty: 2, avg: 3000, mark: 3000, notional: 6000 },
+      { instrument: { venue: 'binance', ticker: 'ETHUSDT' }, qty: 2, avg: 3000, mark: 3000, notional: 6000 },
     ],
     balances: { currency: 'USDT', cash: 100, equity: 120 },
   });
@@ -548,7 +547,7 @@ test('recovers a partial order from venue status without resending it', async ()
     }),
   }), { append });
 
-  await executor.recover?.({ orders: [{ clientOrderId: 'c1', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 1, price: 100, filledQty: 0 }] });
+  await executor.recover?.({ orders: [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 1, price: 100, filledQty: 0 }] });
 
   expect(placed).toEqual([]);
   expect(events.filter((event) => event.type === 'fill/fill')).toHaveLength(1);
@@ -559,7 +558,7 @@ test('recovers a partial order from venue status without resending it', async ()
 test('marks an order unknown when neither status nor openOrders can be read', async () => {
   const { append, events } = collector();
   const executor = adapt(legacy({}), { append });
-  await executor.recover?.({ orders: [{ clientOrderId: 'c1', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' } }] });
+  await executor.recover?.({ orders: [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' } }] });
   expect(events.map((event) => event.type)).toEqual(['order/unknown']);
 });
 

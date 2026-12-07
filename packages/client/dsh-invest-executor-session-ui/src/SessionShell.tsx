@@ -116,7 +116,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     onUi({ type: 'select-tab', tab: 'order' });
     setTicketSeed({
       executorId: position.executorId,
-      instrument: position.instrumentRef?.ticker ?? position.instrument,
+      instrument: position.instrument.ticker,
       side: Number(position.qty) > 0 ? 'sell' : 'buy',
       type: action === 'close' ? 'market' : 'limit',
       qty: String(qty),
@@ -158,7 +158,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       onUi({ type: 'select-tab', tab: 'order' });
       setTicketSeed({
         executorId: order.executorId,
-        instrument: order.instrumentRef?.ticker ?? order.instrument ?? '',
+        instrument: order.instrument?.ticker ?? '',
         side,
         type: 'limit',
         qty: order.qty,

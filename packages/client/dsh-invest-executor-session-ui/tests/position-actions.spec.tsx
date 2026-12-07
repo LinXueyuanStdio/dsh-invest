@@ -26,7 +26,7 @@ function viewWithPosition(): ExecutorSessionView {
     ...base,
     approvals: [],
     positions: [{
-      executorId: HM, accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper',
+      executorId: HM, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper',
       qty: '0.05', avg: '68418', mark: '68420.5', unrealizedPnl: '0.13', notional: '3421.03',
     }],
   };
@@ -55,15 +55,14 @@ it('opens a reduce-only market ticket from 平仓 and a TP/SL ticket from 保护
   expect(shell.query('[data-ticket-sl]')).not.toBeNull();
 });
 
-it('持仓带 instrumentRef 时，票据用裸 ticker 而不是人读标签', async () => {
+it('持仓带结构化标的时，票据用裸 ticker 而不是人读标签', async () => {
   const base = sessionView();
   const view: ExecutorSessionView = {
     ...base,
     approvals: [],
     orders: [],
     positions: [{
-      executorId: HM, accountId: 'a1', instrument: 'binance:BTC/USDT',
-      instrumentRef: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' },
+      executorId: HM, accountId: 'a1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' },
       mode: 'paper', qty: '0.001', avg: '43819.51', mark: '43819.51', unrealizedPnl: '0', notional: '43.82',
     }],
     actions: base.actions.map((action) => action.target.kind === 'executor' && action.target.executorId === HM
@@ -89,7 +88,7 @@ it('平仓 seed 的标的即使不在能力清单那一页，也保留为持仓�
     approvals: [],
     orders: [],
     positions: [{
-      executorId: HM, accountId: 'a1', instrument: 'BTC/USDT', mode: 'paper',
+      executorId: HM, accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, mode: 'paper',
       qty: '0.001', avg: '43819.51', mark: '43819.51', unrealizedPnl: '0', notional: '43.82',
     }],
     actions: base.actions.map((action) => action.target.kind === 'executor' && action.target.executorId === HM

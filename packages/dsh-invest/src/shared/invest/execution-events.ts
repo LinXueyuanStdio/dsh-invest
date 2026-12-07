@@ -27,7 +27,7 @@ export interface SessionExecutionEventHint {
   readonly at: number;
   readonly executorId?: string;
   readonly accountId?: string;
-  readonly instrument?: string;
+  readonly instrument?: { readonly venue: string; readonly market?: string; readonly ticker: string };
   readonly clientOrderId?: string;
   readonly orderId?: string;
   readonly fillId?: string;

@@ -71,7 +71,7 @@ describe('账户投影与汇总', () => {
 describe('持仓与待处理', () => {
   it('持仓按市值降序,带多空方向', () => {
     const rows = positionRows(sessionView(), []);
-    expect(rows.map((row) => row.instrument)).toEqual(['0700.HK', 'BTCUSDT']);
+    expect(rows.map((row) => row.instrument.ticker)).toEqual(['0700.HK', 'BTCUSDT']);
     expect(rows[0]?.side).toBe('short');
     expect(rows[1]?.side).toBe('long');
     expect(rows[0]?.pnl).toBe(100);

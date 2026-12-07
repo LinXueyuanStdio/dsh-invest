@@ -8,6 +8,9 @@ export const HM = 'paper:binance:linear-usdt';
 export const SPOT = 'live:binance:spot';
 export const HK = 'live:longbridge:stock';
 
+const BTC_REF = { venue: 'binance', ticker: 'BTCUSDT' } as const;
+const HK_REF = { venue: 'longbridge', market: 'stock', ticker: '0700.HK' } as const;
+
 export function executor(id: string, pluginId: string, kind: string, accountId: string, mode: 'paper' | 'live' = 'paper'): ExecutorView {
   return { executorId: id, pluginId, kind, mode, accountId, venue: pluginId, health: 'ok' };
 }
@@ -56,15 +59,15 @@ export function sessionView(): ExecutorSessionView {
     ],
     inbox,
     orders: [
-      { clientOrderId: 'c1', executorId: HM, accountId: 'a1', mode: 'paper', status: 'ack', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy', time: 1 },
-      { clientOrderId: 'c2', executorId: SPOT, accountId: 'a2', mode: 'live', status: 'partial', qty: '0.08', price: '67900', instrument: 'BTCUSDT', side: 'buy', time: 2 },
-      { clientOrderId: 'c3', executorId: HK, accountId: 'a3', mode: 'live', status: 'filled', qty: '100', price: '380.20', instrument: '0700.HK', side: 'buy', time: 2 },
+      { clientOrderId: 'c1', executorId: HM, accountId: 'a1', mode: 'paper', status: 'ack', qty: '0.05', price: '68420', instrument: BTC_REF, side: 'buy', time: 1 },
+      { clientOrderId: 'c2', executorId: SPOT, accountId: 'a2', mode: 'live', status: 'partial', qty: '0.08', price: '67900', instrument: BTC_REF, side: 'buy', time: 2 },
+      { clientOrderId: 'c3', executorId: HK, accountId: 'a3', mode: 'live', status: 'filled', qty: '100', price: '380.20', instrument: HK_REF, side: 'buy', time: 2 },
     ],
     fills: [
-      { fillId: 'f1', orderId: 'c3', executorId: HK, accountId: 'a3', mode: 'live', qty: '100', price: '380.20', fee: '5', instrument: '0700.HK', side: 'buy', source: 'session', time: 2 },
+      { fillId: 'f1', orderId: 'c3', executorId: HK, accountId: 'a3', mode: 'live', qty: '100', price: '380.20', fee: '5', instrument: HK_REF, side: 'buy', source: 'session', time: 2 },
     ],
     positions: [
-      { executorId: HK, accountId: 'a3', instrument: '0700.HK', mode: 'live', qty: '100', avg: '380.20', mark: '381', unrealizedPnl: '80', notional: '38100' },
+      { executorId: HK, accountId: 'a3', instrument: HK_REF, mode: 'live', qty: '100', avg: '380.20', mark: '381', unrealizedPnl: '80', notional: '38100' },
     ],
     portfolio: {
       asOfSeq: 2, currency: 'mixed', equity: '233292', unrealizedPnl: '104.56', exposure: '3421',
@@ -121,7 +124,7 @@ export function withManyOrders(count: number, view: ExecutorSessionView): Execut
       side: buy ? 'buy' : 'sell',
       qty: '1',
       price: String(100 + index),
-      instrument: buy ? 'BTCUSDT' : '0700.HK',
+      instrument: buy ? BTC_REF : HK_REF,
       time: recordTime(index),
     };
   });
@@ -138,7 +141,7 @@ export function withManyFills(count: number, view: ExecutorSessionView): Executo
     qty: '1',
     price: String(100 + index),
     fee: '0.1',
-    instrument: index % 3 === 0 ? 'BTCUSDT' : '0700.HK',
+    instrument: index % 3 === 0 ? BTC_REF : HK_REF,
     side: index % 2 === 0 ? 'buy' : 'sell',
     source: index % 4 === 0 ? 'external' : 'session',
     time: recordTime(index),

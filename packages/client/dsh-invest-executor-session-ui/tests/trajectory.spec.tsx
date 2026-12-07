@@ -33,7 +33,7 @@ function activityView() {
       event(500, 6, 'action/call', {
         actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step',
         target: { kind: 'executor', executorId, accountId: 'a1' },
-        args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+        args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
         rationale: '突破后补仓',
       }),
       event(600, 7, 'risk/assess', {

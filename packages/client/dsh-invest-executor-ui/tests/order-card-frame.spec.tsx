@@ -14,7 +14,7 @@ const account: AccountView = {
 };
 const order: OrderView = {
   clientOrderId: 'c1', executorId: executor.executorId, accountId: account.accountId, mode: 'paper',
-  status: 'partial', qty: '0.05', price: '68420', filledQty: '0.02', instrument: 'BTCUSDT', side: 'buy', orderType: 'limit', time: 1_790_000_000_000,
+  status: 'partial', qty: '0.05', price: '68420', filledQty: '0.02', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', orderType: 'limit', time: 1_790_000_000_000,
 };
 const venue = { mark: 'B', accent: '#f0b90b', name: 'Binance' };
 
@@ -147,7 +147,7 @@ it('股票类订单把数量标成「股」、价格标成账户币种', () => {
       t={undefined}
       executor={{ ...executor, executorId: 'paper:tencent:stock', pluginId: 'tencent', kind: 'stock', venue: 'tencent' }}
       account={{ ...account, executorId: 'paper:tencent:stock', venue: 'tencent', currency: 'CNY' }}
-      order={{ ...order, instrument: 'sh600022', qty: '100', price: '1.16' }}
+      order={{ ...order, instrument: { venue: 'tencent', market: 'stock', ticker: 'sh600022' }, qty: '100', price: '1.16' }}
       venue={{ mark: 'T', accent: '#5b9dff', name: 'Tencent' }}
       provider="tencent"
       quantityUnit="shares"

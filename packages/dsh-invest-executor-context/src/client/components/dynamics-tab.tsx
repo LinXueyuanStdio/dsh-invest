@@ -76,7 +76,7 @@ function PositionLine({ position, t, locale }: { readonly position: PositionRow;
     <div className="dsh-invest-executor-context-position" data-position>
       <div className="dsh-invest-executor-context-pos-main">
         <div className="dsh-invest-executor-context-pos-instrument">
-          {position.instrument}
+          {position.instrument.ticker}
           {position.side === null ? null : (
             <span className="dsh-invest-executor-context-pos-side" data-side={position.side}>
               {t(`executor.dynamics.positions.${position.side}`)}
@@ -109,7 +109,10 @@ function PositionEntry({ row, view, t, locale }: {
   readonly t: LocaleHub['t'];
   readonly locale: LocaleId;
 }): ReactElement {
-  const position = view.positions.find((one) => one.accountId === row.accountId && one.instrument === row.instrument);
+  const position = view.positions.find((one) => one.accountId === row.accountId
+    && one.instrument.venue === row.instrument.venue
+    && one.instrument.market === row.instrument.market
+    && one.instrument.ticker === row.instrument.ticker);
   const executor = position === undefined ? undefined : view.executors.find((one) => one.executorId === position.executorId);
   const account = position === undefined ? undefined : view.accounts.find((one) => one.accountId === position.accountId);
   const PositionCard = executor === undefined ? undefined : resolveExecutorUi(executor.pluginId, executor.kind).PositionCard;

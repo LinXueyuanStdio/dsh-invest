@@ -54,8 +54,7 @@ describe('组合视图', () => {
         accounts: [{ accountId: 'paper:es-2:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
         positions: [],
         fills: [{
-          accountId: 'paper:es-2:1', instrument: 'ccxt.okx:ETH/USDT',
-          instrumentRef: { venue: 'ccxt.okx', ticker: 'ETH/USDT' },
+          accountId: 'paper:es-2:1', instrument: { venue: 'ccxt.okx', ticker: 'ETH/USDT' },
           side: 'buy' as const, qty: '1', price: '100', fee: '0', time: 950,
         }],
       }],
@@ -90,13 +89,11 @@ describe('组合视图', () => {
         createdAt: 900,
         accounts: [{ accountId: 'paper:es-1:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
         positions: [{
-          accountId: 'paper:es-1:1', instrument: 'BTC/USDT',
-          instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' },
+          accountId: 'paper:es-1:1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
           qty: '1', avg: '100', mark: '110', notional: '110',
         }],
         fills: [{
-          accountId: 'paper:es-1:1', instrument: 'BTC/USDT',
-          instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' },
+          accountId: 'paper:es-1:1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
           side: 'buy' as const, qty: '1', price: '100', fee: '1', time: 950,
         }],
       }],
@@ -186,8 +183,7 @@ describe('组合视图', () => {
         createdAt: 900,
         accounts: [{ accountId: 'l1', executorId: 'live:test:spot', mode: 'live', venue: 'test' }],
         positions: [{
-          accountId: 'l1', instrument: 'ANT/USDT:USDT',
-          instrumentRef: { venue: 'binance', ticker: 'ANT/USDT:USDT' },
+          accountId: 'l1', instrument: { venue: 'binance', ticker: 'ANT/USDT:USDT' },
           qty: '0.45', avg: '89.96',
         }],
         fills: [],

@@ -24,7 +24,7 @@ it('derives approval targets and inbox rows from action calls', () => {
     event(10, 'action/call', {
       actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step',
       target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' },
-      args: { instrument: 'BTCUSDT', side: 'buy', qty: 1, price: 50 },
+      args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: 1, price: 50 },
       agentSessionId: 'agent-1',
     }),
     event(11, 'approval/request', { approvalId: 'act-1', actionId: 'act-1', policyId: 'human-approval', dueAt: 5_000 }),
@@ -34,7 +34,7 @@ it('derives approval targets and inbox rows from action calls', () => {
     actionId: 'act-1',
     policy: 'human-approval',
     target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' },
-    orderView: { clientOrderId: 'act-1', instrument: 'BTCUSDT', side: 'buy', qty: '1' },
+    orderView: { clientOrderId: 'act-1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: '1' },
   });
 });
 
@@ -111,7 +111,7 @@ it('keeps the clock and book fields the chat renders', async () => {
     }),
     event(13, 'book/snapshot', {
       executorId: PERP, accountId: 'a-perp', source: 'venue',
-      balances: { currency: 'USDT', cash: 10_000, equity: 10_050 }, positions: [{ instrument: 'BTCUSDT' }],
+      balances: { currency: 'USDT', cash: 10_000, equity: 10_050 }, positions: [{ instrument: { venue: 'binance', ticker: 'BTCUSDT' } }],
     }),
     { ...event(14, 'plugin:executor-state', { executorId: PERP, state: { cash: 10_000 } }), ignorable: true as const },
     event(15, 'order/partial', { clientOrderId: 'c1', filledQty: 2 }),
@@ -333,7 +333,7 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
     event(20, 'book/snapshot', {
       executorId: PERP, accountId: 'a-perp', source: 'venue',
       positions: [
-        { instrument: 'binance:BTC/USDT', instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.01, avg: 68_000, mark: 69_000, notional: 690 },
+        { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.01, avg: 68_000, mark: 69_000, notional: 690 },
       ],
       balances: { currency: 'USDT', cash: 100, equity: 790 },
     }),
@@ -347,7 +347,7 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
     now: 2_000,
   });
   expect(view.positions[0]).toMatchObject({
-    instrument: 'binance:BTC/USDT', instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' },
+    instrument: { venue: 'binance', ticker: 'BTC/USDT' },
     qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
   });
   expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
@@ -361,7 +361,7 @@ it('book 快照的杠杆/强平/保证金模式不会被读侧丢掉，模式取
     event(20, 'book/snapshot', {
       executorId: 'live:binance:linear-usdt', accountId: 'a-live', source: 'venue',
       positions: [{
-        instrument: 'BTCUSDT', qty: 0.01, avg: 68_000, mark: 69_000, notional: 690,
+        instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 0.01, avg: 68_000, mark: 69_000, notional: 690,
         liquidationPrice: 61_200, leverage: 20, marginMode: 'isolated',
       }],
       balances: { currency: 'USDT', cash: 100, equity: 790 },
@@ -376,7 +376,7 @@ it('book 快照的杠杆/强平/保证金模式不会被读侧丢掉，模式取
     now: 2_000,
   });
   expect(view.positions[0]).toMatchObject({
-    instrument: 'BTCUSDT', mode: 'live', leverage: 20, marginMode: 'isolated', liquidationPrice: '61200',
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'live', leverage: 20, marginMode: 'isolated', liquidationPrice: '61200',
   });
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'live' });
 });
@@ -385,7 +385,7 @@ it('成交带上标的与方向：成交自己没写标的时按订单补', () =
   const view = viewOf([
     ...BASE,
     event(10, 'order/intent', {
-      clientOrderId: 'c1', status: 'intent', instrument: 'BTC/USDT', side: 'buy',
+      clientOrderId: 'c1', status: 'intent', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy',
       executorId: PERP, accountId: 'a-perp',
     }),
     event(11, 'fill/fill', {
@@ -393,15 +393,15 @@ it('成交带上标的与方向：成交自己没写标的时按订单补', () =
       executorId: PERP, accountId: 'a-perp',
     }),
   ]);
-  expect(view.fills[0]).toMatchObject({ fillId: 'f1', instrument: 'BTC/USDT', side: 'buy', qty: '1' });
+  expect(view.fills[0]).toMatchObject({ fillId: 'f1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: '1' });
 });
 
-it('订单与成交把 instrumentRef 一起带进视图', () => {
+it('订单与成交把结构化标的带进视图', () => {
   const ref = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' };
   const view = viewOf([
     ...BASE,
     event(10, 'order/intent', {
-      clientOrderId: 'c1', status: 'intent', instrument: 'binance:BTC/USDT', instrumentRef: ref,
+      clientOrderId: 'c1', status: 'intent', instrument: ref,
       side: 'buy', executorId: PERP, accountId: 'a-perp',
     }),
     event(11, 'fill/fill', {
@@ -409,8 +409,8 @@ it('订单与成交把 instrumentRef 一起带进视图', () => {
       executorId: PERP, accountId: 'a-perp',
     }),
   ]);
-  expect(view.orders[0]?.instrumentRef).toEqual(ref);
-  expect(view.fills[0]?.instrumentRef).toEqual(ref);
+  expect(view.orders[0]?.instrument).toEqual(ref);
+  expect(view.fills[0]?.instrument).toEqual(ref);
 });
 
 it('订单 kind 透传 liquidation', () => {
@@ -418,7 +418,7 @@ it('订单 kind 透传 liquidation', () => {
     ...BASE,
     event(10, 'order/filled', {
       clientOrderId: 'liq-1', status: 'filled', qty: 1, price: 50_000,
-      instrument: 'BTC/USDT:USDT', side: 'sell', source: 'external', kind: 'liquidation',
+      instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }, side: 'sell', source: 'external', kind: 'liquidation',
       executorId: PERP, accountId: 'a-perp',
     }),
   ]);
@@ -438,12 +438,12 @@ it('多账户会话按账户读 book：一个账户的持仓不会被另一个�
     ...BASE,
     event(20, 'book/snapshot', {
       executorId: PERP, accountId: 'a-perp', source: 'venue',
-      positions: [{ instrument: 'BTCUSDT', qty: 0.01, avg: 68_000, mark: 69_000 }],
+      positions: [{ instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 0.01, avg: 68_000, mark: 69_000 }],
       balances: { currency: 'USDT', cash: 100, equity: 790 },
     }),
     event(21, 'book/snapshot', {
       executorId: 'paper:binance:spot', accountId: 'a-spot', source: 'venue',
-      positions: [{ instrument: 'ETHUSDT', qty: 1, avg: 3_000, mark: 3_100 }],
+      positions: [{ instrument: { venue: 'binance', ticker: 'ETHUSDT' }, qty: 1, avg: 3_000, mark: 3_100 }],
       balances: { currency: 'USDT', cash: 500, equity: 3_600 },
     }),
   ];
@@ -455,7 +455,7 @@ it('多账户会话按账户读 book：一个账户的持仓不会被另一个�
     actions: [listing()],
     now: 2_000,
   });
-  expect(view.positions.map((position) => `${position.accountId}:${position.instrument}`).sort())
+  expect(view.positions.map((position) => `${position.accountId}:${position.instrument.ticker}`).sort())
     .toEqual(['a-perp:BTCUSDT', 'a-spot:ETHUSDT']);
   expect(view.accounts.map((account) => `${account.accountId}:${account.equity}`).sort())
     .toEqual(['a-perp:790', 'a-spot:3600']);

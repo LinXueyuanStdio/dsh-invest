@@ -22,7 +22,7 @@ it('names the action being submitted', () => {
 
 it('names the order being worked on', () => {
   const nodes = nodesOf([
-    { seq: 1, time: 1, type: 'order/intent', data: { clientOrderId: 'c1', instrument: 'BTCUSDT', status: 'submitted', turn: 1 } },
+    { seq: 1, time: 1, type: 'order/intent', data: { clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, status: 'submitted', turn: 1 } },
   ]);
   expect(liveProcessOf(nodes, t)).toBe(t('executor.chat.live.order', { instrument: 'BTCUSDT' }));
 });

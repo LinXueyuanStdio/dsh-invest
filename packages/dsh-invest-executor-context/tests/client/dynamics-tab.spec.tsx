@@ -46,7 +46,7 @@ describe('交易动态页签', () => {
     const dispose = registerExecutorUi({
       pluginId: 'binance',
       kind: 'perp',
-      PositionCard: ({ position }) => <div data-provider-position>{position.instrument}</div>,
+      PositionCard: ({ position }) => <div data-provider-position>{position.instrument.ticker}</div>,
     });
     try {
       const tree = mount(<DynamicsTab view={singleCurrencyView()} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} />);

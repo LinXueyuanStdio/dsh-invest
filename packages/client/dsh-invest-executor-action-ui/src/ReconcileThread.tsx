@@ -37,7 +37,7 @@ export function ReconcileThread({ t = LOCAL_TRANSLATE, view }: ReconcileThreadPr
           <span className="dsh-invest-executor-action-meta" data-reconcile-kind>{kindKey === undefined ? view.driftClass : t(kindKey)}</span>
         )}
         {view.instrument === undefined ? null : (
-          <span className="dsh-invest-executor-action-meta" data-reconcile-instrument>{t('executor.reconcile.instrument', { instrument: view.instrument })}</span>
+          <span className="dsh-invest-executor-action-meta" data-reconcile-instrument>{t('executor.reconcile.instrument', { instrument: view.instrument.ticker })}</span>
         )}
         <span className="dsh-invest-executor-action-meta" data-reconcile-decision>{t(DECISION_KEY[view.decision])}</span>
         {view.outstanding === true ? <span className="dsh-invest-executor-action-warn" data-reconcile-outstanding>{t('executor.reconcile.outstanding')}</span> : null}

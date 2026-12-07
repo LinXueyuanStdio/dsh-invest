@@ -53,7 +53,7 @@ const FULL_LOG: readonly ExecutorEvent[] = [
     name: 'order.place',
     actor: 'human',
     admission: 'next-step',
-    args: { instrument: 'BTCUSDT', side: 'buy', qty: 1 },
+    args: { instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: 1 },
   }),
   ev(11, 'approval/request', { approvalId: 'apr_1', actionId: 'a_ord', policyId: 'human-approval', dueAt: BASE + 60_000 }),
   ev(12, 'approval/decided', { approvalId: 'apr_1', outcome: 'approved', by: 'human', policyVersion: 1 }),
@@ -63,7 +63,7 @@ const FULL_LOG: readonly ExecutorEvent[] = [
     executorId: 'paper:binance:linear-usdt',
     accountId: 'a1',
     mode: 'paper',
-    instrument: 'BTCUSDT',
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     side: 'buy',
     orderType: 'limit',
     qty: 1,
@@ -90,7 +90,7 @@ const FULL_LOG: readonly ExecutorEvent[] = [
     field: 'position.BTCUSDT',
     local: { qty: 1 },
     venue: { qty: 0 },
-    instrument: 'BTCUSDT',
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' },
     severity: 'high',
   }),
   ev(21, 'reconcile/resolved', {
@@ -321,7 +321,7 @@ describe('projectExecutorSession', () => {
       executorId: 'paper:binance:linear-usdt',
       accountId: 'a1',
       mode: 'paper',
-      instrument: 'BTCUSDT',
+      instrument: { venue: 'binance', ticker: 'BTCUSDT' },
       side: 'buy',
       orderType: 'limit',
       qty: 1,
@@ -334,11 +334,26 @@ describe('projectExecutorSession', () => {
     expect(Object.keys(snapshot.orders)).toEqual(['c1']);
   });
 
-  it('locks an unknown order until order/adopted closes it', () => {
+  /** 旧日志读侧只校验信封，payload 可能仍是展示串；这里绕过写侧 guard 构造一条。 */
+function legacy(seq: number, type: string, data: unknown): ExecutorEvent {
+  return { v: 2, seq, at: BASE + seq, type: type as ExecutorEvent['type'], data };
+}
+
+it('ignores old display-string instruments instead of parsing them', () => {
+  const snapshot = projectExecutorSession([
+    CREATED, STARTED,
+    legacy(3, 'order/intent', { clientOrderId: 'c1', status: 'intent', instrument: 'binance:BTC/USDT', qty: 1, price: 100 }),
+    legacy(4, 'fill/fill', { fillId: 'f1', orderId: 'c1', qty: 1, price: 100, source: 'session', instrument: 'binance:BTC/USDT' }),
+  ]);
+  expect(snapshot.orders.c1?.instrument).toBeUndefined();
+  expect(snapshot.fills.f1?.instrument).toBeUndefined();
+});
+
+it('locks an unknown order until order/adopted closes it', () => {
     const events = [
       CREATED, STARTED,
       ev(3, 'order/intent', {
-        clientOrderId: 'c1', status: 'intent', instrument: 'BTCUSDT', qty: 1, price: 100,
+        clientOrderId: 'c1', status: 'intent', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 1, price: 100,
       }),
       ev(4, 'order/unknown', { clientOrderId: 'c1', status: 'unknown' }),
       ev(5, 'order/filled', { clientOrderId: 'c1', status: 'filled', filledQty: 1 }),
@@ -346,7 +361,7 @@ describe('projectExecutorSession', () => {
     const locked = projectExecutorSession(events);
     expect(locked.orders.c1).toMatchObject({
       status: 'unknown',
-      instrument: 'BTCUSDT',
+      instrument: { venue: 'binance', ticker: 'BTCUSDT' },
       qty: 1,
       price: 100,
       asOfSeq: 4,
@@ -379,7 +394,7 @@ describe('projectExecutorSession', () => {
       CREATED, STARTED,
       ev(3, 'fill/fill', {
         fillId: 'f1', orderId: 'c1', qty: 1, price: 100, source: 'session',
-        instrument: 'BTC/USDT', clientOrderId: 'c1', side: 'buy',
+        instrument: { venue: 'binance', ticker: 'BTC/USDT' }, clientOrderId: 'c1', side: 'buy',
       }),
       ev(4, 'fill/fill', { fillId: 'f2', orderId: 'c1', qty: 2, price: 101, source: 'external', fee: 0.2 }),
       ev(5, 'book/snapshot', {
@@ -390,7 +405,7 @@ describe('projectExecutorSession', () => {
       }),
     ]);
     expect(Object.keys(snapshot.fills)).toEqual(['f1', 'f2']);
-    expect(snapshot.fills.f1).toMatchObject({ instrument: 'BTC/USDT', clientOrderId: 'c1', side: 'buy' });
+    expect(snapshot.fills.f1).toMatchObject({ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, clientOrderId: 'c1', side: 'buy' });
     expect(snapshot.fills.f2).toMatchObject({ fillId: 'f2', orderId: 'c1', qty: 2, price: 101, source: 'external', fee: 0.2 });
     expect(snapshot.book).toEqual({
       executorId: 'e1',
@@ -576,7 +591,7 @@ it('keeps a liquidation order kind', () => {
     STARTED,
     ev(3, 'order/filled', {
       clientOrderId: 'liq-1', status: 'filled', qty: 1, price: 50_000,
-      instrument: 'BTC/USDT:USDT', side: 'sell', source: 'external', kind: 'liquidation',
+      instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }, side: 'sell', source: 'external', kind: 'liquidation',
     }),
   ]);
   expect(snapshot.orders['liq-1']?.kind).toBe('liquidation');

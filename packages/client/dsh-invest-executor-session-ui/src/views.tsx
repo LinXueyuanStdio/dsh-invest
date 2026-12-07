@@ -202,7 +202,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                 const PositionCard = plugin;
                 return (
                   <PositionCard
-                    key={`${position.executorId}-${position.instrument}`}
+                    key={`${position.executorId}-${position.instrument.venue}-${position.instrument.market ?? ''}-${position.instrument.ticker}`}
                     t={t}
                     executor={executor}
                     account={account}
@@ -221,7 +221,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                 && orderAction?.capabilities?.priceUnit === 'CNY';
               return (
                 <PositionCardFrame
-                  key={`${position.executorId}-${position.instrument}`}
+                  key={`${position.executorId}-${position.instrument.venue}-${position.instrument.market ?? ''}-${position.instrument.ticker}`}
                   t={t}
                   executor={executor}
                   account={account ?? {
@@ -347,7 +347,7 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
           <div key={order.clientOrderId} className="dsh-invest-executor-session-order-row" data-dock-order-row>
             <span className="dsh-invest-executor-session-venue" aria-hidden="true">{venueGlyph(executor?.pluginId ?? order.executorId)}</span>
             <span className="dsh-invest-executor-session-order-main">
-              <b>{order.instrument ?? t('executor.orders.fallback')} · {order.qty} @ {order.price}</b>
+              <b>{order.instrument?.ticker ?? t('executor.orders.fallback')} · {order.qty} @ {order.price}</b>
               <span>{order.clientOrderId} · {executor === undefined ? order.executorId : executorLabel(t, executor)} · {modeLabel(t, order.mode)}</span>
             </span>
             <span className="dsh-invest-executor-session-order-status" data-order-status={order.status}>{orderStatusLabel(t, order.status)}</span>
@@ -423,15 +423,15 @@ export function buildDockViews(input: {
       const known: TicketInstrumentRow[] = [];
       for (const existing of view.orders) {
         if (existing.executorId !== executorId) continue;
-        const symbol = existing.instrumentRef?.ticker ?? existing.instrument;
+        const symbol = existing.instrument?.ticker;
         if (symbol === undefined || symbol === '') continue;
-        known.push({ symbol, ...(existing.instrumentRef === undefined ? {} : { instrumentRef: existing.instrumentRef }) });
+        known.push({ symbol, ...(existing.instrument === undefined ? {} : { instrumentRef: existing.instrument }) });
       }
       for (const position of view.positions) {
         if (position.executorId !== executorId) continue;
-        const symbol = position.instrumentRef?.ticker ?? position.instrument;
+        const symbol = position.instrument.ticker;
         if (symbol === '') continue;
-        known.push({ symbol, ...(position.instrumentRef === undefined ? {} : { instrumentRef: position.instrumentRef }) });
+        known.push({ symbol, instrumentRef: position.instrument });
       }
       const capabilityInstruments = action.capabilities?.instruments ?? [];
       /*
@@ -589,7 +589,7 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
 }): ReactElement {
   const instrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
   const position = positions.find((entry) => entry.executorId === executor.executorId
-    && (entry.instrumentRef?.ticker ?? entry.instrument) === instrument);
+    && entry.instrument?.ticker === instrument);
   const submitIntent = (intent: TicketIntent): void => {
     onSubmitTicket({
       actionId: nextActionId(),
@@ -609,7 +609,7 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
       action={action}
       instruments={instruments}
       {...(seed === undefined ? {} : { seed })}
-      {...(position === undefined ? {} : { position: { instrument: position.instrumentRef?.ticker ?? position.instrument, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
+      {...(position === undefined ? {} : { position: { instrument: position.instrument.ticker, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
       {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(action.pluginId, current, action.kind) })}
       submit={submitIntent}
       {...(loadBook === undefined ? {} : { loadBook })}
@@ -671,7 +671,7 @@ function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbo
     });
   }, [draft.instrument, model]);
   const position = positions.find((entry) => entry.executorId === model.executorId
-    && (entry.instrumentRef?.ticker ?? entry.instrument) === draft.instrument);
+    && entry.instrument?.ticker === draft.instrument);
   const Renderer = resolveTicketVariant(model.pluginId, model.kind) ?? Ticket;
   return (
     <Renderer
@@ -680,7 +680,7 @@ function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbo
       draft={draft}
       {...(market === undefined ? {} : { market })}
       book={[]}
-      {...(position === undefined ? {} : { position: { instrument: position.instrumentRef?.ticker ?? position.instrument, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
+      {...(position === undefined ? {} : { position: { instrument: position.instrument.ticker, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
       {...(availableCash === undefined ? {} : { availableCash })}
       {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(model.pluginId, current, model.kind) })}
       onChange={setDraft}

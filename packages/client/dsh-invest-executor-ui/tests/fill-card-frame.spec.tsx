@@ -10,7 +10,7 @@ const account: AccountView = {
 };
 const fill: FillView = {
   fillId: 'f1', orderId: 'c1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper',
-  qty: '0.05', price: '68418', fee: '1.71', instrument: 'BTCUSDT', side: 'buy', source: 'session', time: 1_790_000_000_000,
+  qty: '0.05', price: '68418', fee: '1.71', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', source: 'session', time: 1_790_000_000_000,
 };
 const venue = { mark: 'B', accent: '#f0b90b', name: 'Binance' };
 

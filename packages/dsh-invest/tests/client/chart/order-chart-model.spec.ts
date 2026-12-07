@@ -12,6 +12,9 @@ import {
   orderChartAnnotations, orderChartDefaultTimeframe, orderChartProviderKey, orderChartRef, orderChartSymbol, orderChartTimeframes,
 } from '../../../src/client/chart/order-chart-model.ts';
 
+const REF = { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' } as const;
+const ETH_REF = { venue: 'binance', market: 'spot', ticker: 'ETH/USDT' } as const;
+
 const subject: OrderChartSubject = {
   executorId: 'paper:binance:spot', accountId: 'a1', instrument: 'BTC/USDT',
   pluginId: 'binance', venue: 'binance', marketType: 'spot',
@@ -81,16 +84,16 @@ describe('周期档位', () => {
 describe('orderChartAnnotations', () => {
   const openOrder = {
     clientOrderId: 'c1', executorId: subject.executorId, accountId: 'a1', mode: 'paper' as const,
-    status: 'ack', qty: '0.5', price: '68000', instrument: subject.instrument, side: 'buy' as const, time: 2,
+    status: 'ack', qty: '0.5', price: '68000', instrument: REF, side: 'buy' as const, time: 2,
   };
   const filledOrder = { ...openOrder, clientOrderId: 'c2', status: 'filled', price: '67000', time: 1 };
 
   it('只保留当前执行器 + 当前标的的挂单/成交', () => {
     const annotations = orderChartAnnotations(viewOf({
-      orders: [openOrder, filledOrder, { ...openOrder, clientOrderId: 'other', instrument: 'ETH/USDT' }],
+      orders: [openOrder, filledOrder, { ...openOrder, clientOrderId: 'other', instrument: ETH_REF }],
       fills: [
-        { fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '0.5', price: '68000', instrument: subject.instrument, side: 'buy', source: 'session', time: 3, fee: '1' },
-        { fillId: 'f2', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '1', price: '1', instrument: 'ETH/USDT', side: 'buy', source: 'session', time: 4 },
+        { fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '0.5', price: '68000', instrument: REF, side: 'buy', source: 'session', time: 3, fee: '1' },
+        { fillId: 'f2', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '1', price: '1', instrument: ETH_REF, side: 'buy', source: 'session', time: 4 },
       ],
     }), subject);
     expect(annotations.lines.map((line) => line.id)).toEqual(['order:c1']);
@@ -99,15 +102,15 @@ describe('orderChartAnnotations', () => {
 
   it('多头回本线加手续费，空头减手续费', () => {
     const long = orderChartAnnotations(viewOf({
-      positions: [{ executorId: subject.executorId, accountId: 'a1', instrument: subject.instrument, mode: 'paper', qty: '2', avg: '100' }],
-      fills: [{ fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '2', price: '100', instrument: subject.instrument, side: 'buy', source: 'session', time: 1, fee: '4' }],
+      positions: [{ executorId: subject.executorId, accountId: 'a1', instrument: REF, mode: 'paper', qty: '2', avg: '100' }],
+      fills: [{ fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '2', price: '100', instrument: REF, side: 'buy', source: 'session', time: 1, fee: '4' }],
     }), subject);
     expect(long.lines.find((line) => line.kind === 'entry')?.price).toBe(100);
     expect(long.lines.find((line) => line.kind === 'breakeven')?.price).toBe(102);
 
     const short = orderChartAnnotations(viewOf({
-      positions: [{ executorId: subject.executorId, accountId: 'a1', instrument: subject.instrument, mode: 'paper', qty: '-2', avg: '100' }],
-      fills: [{ fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '2', price: '100', instrument: subject.instrument, side: 'sell', source: 'session', time: 1, fee: '4' }],
+      positions: [{ executorId: subject.executorId, accountId: 'a1', instrument: REF, mode: 'paper', qty: '-2', avg: '100' }],
+      fills: [{ fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '2', price: '100', instrument: REF, side: 'sell', source: 'session', time: 1, fee: '4' }],
     }), subject);
     expect(short.lines.find((line) => line.kind === 'breakeven')?.price).toBe(98);
   });
@@ -120,7 +123,7 @@ describe('orderChartAnnotations', () => {
     const noPrice = orderChartAnnotations(viewOf({ orders: [{ ...openOrder, price: '0' }] }), subject);
     expect(noPrice.lines).toEqual([]);
     const noTimeFill = orderChartAnnotations(viewOf({
-      fills: [{ fillId: 'f', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '1', price: '100', instrument: subject.instrument, side: 'buy', source: 'session' }],
+      fills: [{ fillId: 'f', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '1', price: '100', instrument: REF, side: 'buy', source: 'session' }],
     }), subject);
     expect(noTimeFill.fills).toEqual([]);
   });
@@ -129,7 +132,7 @@ describe('orderChartAnnotations', () => {
     const orders = Array.from({ length: 60 }, (_, index) => ({ ...openOrder, clientOrderId: `c${index}`, time: index }));
     const fills = Array.from({ length: 120 }, (_, index) => ({
       fillId: `f${index}`, executorId: subject.executorId, accountId: 'a1', mode: 'paper' as const,
-      qty: '1', price: '100', instrument: subject.instrument, side: 'buy' as const, source: 'session' as const, time: index,
+      qty: '1', price: '100', instrument: REF, side: 'buy' as const, source: 'session' as const, time: index,
     }));
     const annotations = orderChartAnnotations(viewOf({ orders, fills }), subject);
     expect(annotations.lines).toHaveLength(50);

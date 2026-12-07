@@ -1,5 +1,6 @@
 /** Merge one activity window into stable conversation nodes. */
 import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-api';
+import { instrumentRefOf } from 'dsh-invest-executor-ui';
 import type { ExecutorChatNode, ExecutorNodeBuildInput, ExecutorNodeData, ExecutorNodePresentation, ExecutorProjectionInput } from './types.ts';
 import { identityOf, tickSeqByAnchor, turnBySeq } from './node-key.ts';
 
@@ -199,14 +200,16 @@ function dataOf(kind: ExecutorChatNode['kind'], events: readonly ActivityEventVi
         ...(typeof data['admission'] === 'string' ? { admission: data['admission'] } : {}),
         ...(typeof data['status'] === 'string' ? { status: data['status'] } : {}),
       };
-    case 'order':
+    case 'order': {
+      const instrument = instrumentRefOf(data['instrument']);
       return {
         kind,
         ...(typeof data['clientOrderId'] === 'string' ? { clientOrderId: data['clientOrderId'] } : {}),
         ...(typeof data['status'] === 'string' ? { status: data['status'] } : {}),
-        ...(typeof data['instrument'] === 'string' ? { instrument: data['instrument'] } : {}),
+        ...(instrument === undefined ? {} : { instrument: instrument.ticker }),
         ...(typeof data['side'] === 'string' ? { side: data['side'] } : {}),
       };
+    }
     case 'fill':
       return {
         kind,

@@ -158,7 +158,7 @@ test('submits an agent order through the executor and keeps agentSessionId on ac
   const { compose, worker, calls, persistence, seen } = await rig({ subscriptions: fakePort().port });
   const request = agentCall({
     actionId: 'o1', name: 'order.place', target: TARGET,
-    args: { instrument: 'BTC/USDT', side: 'buy', type: 'limit', qty: '0.02', price: '68420' },
+    args: { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', type: 'limit', qty: '0.02', price: '68420' },
   });
 
   await expect(compose.submit(request)).resolves.toEqual({ actionId: 'o1', status: 'queued' });

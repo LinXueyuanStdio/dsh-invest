@@ -23,6 +23,7 @@ export * from './fill-card-frame.tsx';
 export * from './fill-card-frame-styles.ts';
 export * from './position-card-frame.tsx';
 export * from './position-card-frame-styles.ts';
+export * from './instrument-text.ts';
 export * from './number-format.ts';
 export * from './date-format.ts';
 export * from './order-book.ts';

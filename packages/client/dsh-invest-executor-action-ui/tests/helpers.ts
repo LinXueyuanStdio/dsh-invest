@@ -28,7 +28,7 @@ export function reconcile(overrides: Partial<ReconcileView> = {}): ReconcileView
   return {
     status: 'drift', driftId: 'd1', decision: 'adopt', policyId: 'auto-review',
     executorId: HK, accountId: 'a-hk',
-    driftClass: 'external-position', instrument: '0700.HK',
+    driftClass: 'external-position', instrument: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' },
     diff: [{ field: 'position.0700.HK', local: '0', external: '100' }],
     seq: 1,
     ...overrides,

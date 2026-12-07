@@ -117,14 +117,14 @@ it('adopts an external position: venue 快照写回账本，不再只是挂一�
   expect(drift?.data).toMatchObject({
     class: 'external-position',
     field: 'position',
-    instrument: 'binance:ETH/USDT',
+    instrument: { venue: 'binance', ticker: 'ETH/USDT' },
     local: '0',
     venue: '1',
     decision: 'adopt',
   });
   const fill = appended.find((event) => event.type === 'fill/fill');
   expect(fill?.data).toMatchObject({
-    instrument: 'binance:ETH/USDT',
+    instrument: { venue: 'binance', ticker: 'ETH/USDT' },
     side: 'buy',
     qty: 1,
     price: 3_000,
@@ -139,7 +139,7 @@ it('adopts an external position: venue 快照写回账本，不再只是挂一�
     executorId: ACCOUNT.executorId,
     accountId: ACCOUNT.accountId,
     source: 'venue',
-    positions: [{ instrument: 'binance:ETH/USDT', qty: 1 }],
+    positions: [{ instrument: { venue: 'binance', ticker: 'ETH/USDT' }, qty: 1 }],
   });
   // 外部持仓不是一张可挂的单：不写 order/adopted。
   expect(appended.some((event) => event.type === 'order/adopted')).toBe(false);
@@ -155,7 +155,7 @@ it('部分差异按隐含价格落外部成交，成本基础不被整仓均价�
       executorId: ACCOUNT.executorId,
       accountId: ACCOUNT.accountId,
       source: 'venue',
-      positions: [{ instrument: 'binance:ETH/USDT', qty: 1, avg: 2_000 }],
+      positions: [{ instrument: { venue: 'binance', ticker: 'ETH/USDT' }, qty: 1, avg: 2_000 }],
       balances: { currency: 'USDT', cash: 10, equity: 2_010 },
     },
   };
@@ -196,7 +196,7 @@ it('本地账本与交易所一致时不再产生持仓差异', async () => {
       executorId: ACCOUNT.executorId,
       accountId: ACCOUNT.accountId,
       source: 'venue',
-      positions: [{ instrument: 'binance:ETH/USDT', qty: 1, avg: 3_000 }],
+      positions: [{ instrument: { venue: 'binance', ticker: 'ETH/USDT' }, qty: 1, avg: 3_000 }],
       balances: { currency: 'USDT', cash: 10, equity: 3_110 },
     },
   };
@@ -260,7 +260,7 @@ it('writes venue positions and balances with the snapshot', async () => {
   await run();
   const snapshot = appended.find((event) => event.type === 'reconcile/snapshot');
   expect(snapshot?.data).toMatchObject({
-    positions: [{ instrument: 'binance:BTC/USDT', qty: 1, avg: 100 }],
+    positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avg: 100 }],
     balances: { cash: 1000, equity: 1100 },
   });
 });
@@ -274,6 +274,6 @@ it('adopts an external order into the book once per account', async () => {
   expect(appended.filter((event) => event.type === 'order/adopted')).toHaveLength(2);
   expect(appended.filter((event) => event.type === 'book/snapshot')).toHaveLength(1);
   expect(appended.find((event) => event.type === 'book/snapshot')?.data).toMatchObject({
-    source: 'venue', positions: [{ instrument: 'binance:BTC/USDT', qty: 1, avg: 100 }],
+    source: 'venue', positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avg: 100 }],
   });
 });

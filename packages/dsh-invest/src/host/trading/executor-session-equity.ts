@@ -120,7 +120,7 @@ function text(value: unknown): string | undefined {
 
 
 /** 读结构化标的。 */
-function instrumentRefOf(value: unknown): import('../../shared/trading/types.ts').OrderInstrumentRef | undefined {
+function instrumentOf(value: unknown): import('../../shared/trading/types.ts').OrderInstrumentRef | undefined {
   const row = typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
   const venue = text(row?.['venue']);
   const ticker = text(row?.['ticker']);
@@ -146,7 +146,7 @@ function positionsOf(raw: unknown): readonly SnapshotPosition[] {
   for (const row of raw) {
     if (typeof row !== 'object' || row === null) continue;
     const record = row as Record<string, unknown>;
-    const instrument = instrumentRefOf(record['instrumentRef']);
+    const instrument = instrumentOf(record['instrument']);
     const qty = finite(record['qty']);
     const avg = finite(record['avg']);
     if (instrument === undefined || qty === undefined || avg === undefined) continue;
@@ -164,7 +164,7 @@ interface ParsedLog {
 
 /** 把日志收成两类事实；订单行只用来补成交的标的/方向。 */
 function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
-  const orders = new Map<string, { readonly instrumentRef?: import('../../shared/trading/types.ts').OrderInstrumentRef; readonly side?: 'buy' | 'sell' }>();
+  const orders = new Map<string, { readonly instrument?: import('../../shared/trading/types.ts').OrderInstrumentRef; readonly side?: 'buy' | 'sell' }>();
   const fills: FillFact[] = [];
   const snapshots: SnapshotFact[] = [];
   let sessionStart: number | undefined;
@@ -175,10 +175,10 @@ function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
     if (event.type.startsWith('order/')) {
       const clientOrderId = text(data['clientOrderId']);
       if (clientOrderId !== undefined) {
-        const instrumentRef = instrumentRefOf(data['instrumentRef']);
+        const instrument = instrumentOf(data['instrument']);
         const side = sideOf(data['side']);
         orders.set(clientOrderId, {
-          ...(instrumentRef === undefined ? {} : { instrumentRef }),
+          ...(instrument === undefined ? {} : { instrument }),
           ...(side === undefined ? {} : { side }),
         });
       }
@@ -188,7 +188,7 @@ function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
       const accountId = text(data['accountId']);
       const clientOrderId = text(data['clientOrderId']);
       const order = clientOrderId === undefined ? undefined : orders.get(clientOrderId);
-      const instrument = instrumentRefOf(data['instrumentRef']) ?? order?.instrumentRef;
+      const instrument = instrumentOf(data['instrument']) ?? order?.instrument;
       const side = sideOf(data['side']) ?? order?.side;
       const qty = finite(data['qty']);
       const price = finite(data['price']);

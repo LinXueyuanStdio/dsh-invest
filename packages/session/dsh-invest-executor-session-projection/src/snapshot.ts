@@ -75,8 +75,8 @@ function counts(value: unknown): readonly number[] | undefined {
   return values;
 }
 
-/** 事件里的结构化身份；缺 ticker 就当没带。 */
-function instrumentRefOf(value: unknown): InstrumentRef | undefined {
+/** 事件里的结构化身份；不是对象或缺 ticker 就当没带（旧展示串不解析）。 */
+function instrumentOf(value: unknown): InstrumentRef | undefined {
   const row = record(value);
   const ticker = row === undefined ? undefined : text(row['ticker']);
   if (row === undefined || ticker === undefined) return undefined;
@@ -95,10 +95,8 @@ function orderFields(data: Record<string, unknown>): Mutable<OrderFields> {
   if (orderId !== undefined) patch.orderId = orderId;
   const venueOrderId = text(data['venueOrderId']);
   if (venueOrderId !== undefined) patch.venueOrderId = venueOrderId;
-  const instrument = text(data['instrument']);
+  const instrument = instrumentOf(data['instrument']);
   if (instrument !== undefined) patch.instrument = instrument;
-  const instrumentRef = instrumentRefOf(data['instrumentRef']);
-  if (instrumentRef !== undefined) patch.instrumentRef = instrumentRef;
   const mode = oneOf(data['mode'], MODES);
   if (mode !== undefined) patch.mode = mode;
   const kind = oneOf(data['kind'], ORDER_KINDS);
@@ -132,10 +130,8 @@ function fillFields(data: Record<string, unknown>): Mutable<FillFields> {
   const mode = oneOf(data['mode'], MODES);
   if (mode !== undefined) patch.mode = mode;
   // 执行器写在成交上的身份：组合视图要按标的归集，靠订单反查会漏掉没有订单行的成交。
-  const instrument = text(data['instrument']);
+  const instrument = instrumentOf(data['instrument']);
   if (instrument !== undefined) patch.instrument = instrument;
-  const fillRef = instrumentRefOf(data['instrumentRef']);
-  if (fillRef !== undefined) patch.instrumentRef = fillRef;
   const clientOrderId = text(data['clientOrderId']);
   if (clientOrderId !== undefined) patch.clientOrderId = clientOrderId;
   const side = oneOf(data['side'], ORDER_SIDES);
@@ -155,7 +151,7 @@ function reconcileFields(data: Record<string, unknown>): Mutable<ReconcileFields
   if (field !== undefined) patch.field = field;
   if (data['local'] !== undefined) patch.local = data['local'];
   if (data['venue'] !== undefined) patch.venue = data['venue'];
-  const instrument = text(data['instrument']);
+  const instrument = instrumentOf(data['instrument']);
   if (instrument !== undefined) patch.instrument = instrument;
   const severity = text(data['severity']);
   if (severity !== undefined) patch.severity = severity;

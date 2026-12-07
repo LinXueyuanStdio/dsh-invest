@@ -5,7 +5,7 @@ import {
   type RecoveryOrder,
 } from 'dsh-invest-executor';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
-import { instrumentLabelOf, ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
+import { ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
 import type { OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
 
@@ -118,8 +118,7 @@ export function bookSnapshotOf(
   settleCurrency?: string,
 ): {
   readonly positions: ReadonlyArray<{
-    instrument: string;
-    instrumentRef: OrderInstrumentRef;
+    instrument: OrderInstrumentRef;
     qty: number;
     avg: number;
     mark?: number;
@@ -131,8 +130,7 @@ export function bookSnapshotOf(
   readonly balances: { currency?: string; cash?: number; equity?: number };
 } {
   const positions: Array<{
-    instrument: string;
-    instrumentRef: OrderInstrumentRef;
+    instrument: OrderInstrumentRef;
     qty: number;
     avg: number;
     mark?: number;
@@ -145,8 +143,7 @@ export function bookSnapshotOf(
     const instrument = position.instrument;
     const qty = finiteOf(position.qty);
     const avg = finiteOf(position.avgPrice);
-    const instrumentLabel = instrument === undefined ? undefined : instrumentLabelOf(instrument);
-    if (instrument === undefined || instrumentLabel === undefined || qty === undefined || avg === undefined) continue;
+    if (instrument === undefined || qty === undefined || avg === undefined) continue;
     /*
      * 平仓前的「敞口/浮盈」只能从这一帧算。丢掉 mark 就等于把账户行的
      * Exposure/Unrealized PnL 永久留成空字符串。
@@ -162,7 +159,7 @@ export function bookSnapshotOf(
       ? 'isolated' as const
       : position.marginMode === 'cross' ? 'cross' as const : undefined;
     positions.push({
-      instrument: instrumentLabel, instrumentRef: instrument, qty, avg,
+      instrument, qty, avg,
       ...(mark === undefined ? {} : { mark }),
       ...(notional === undefined ? {} : { notional }),
       // 交易所已经给出了这三项，投影层是不透明 JSON；这里丢掉就等于永远补不回来。
@@ -370,8 +367,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     clientOrderId: string,
     status: OrderStatus,
     extra: {
-      orderId?: string; venueOrderId?: string; qty?: number; price?: number; instrument?: string;
-      instrumentRef?: OrderInstrumentRef;
+      orderId?: string; venueOrderId?: string; qty?: number; price?: number; instrument?: OrderInstrumentRef;
       side?: 'buy' | 'sell'; orderType?: string; reduceOnly?: boolean;
       leverage?: number; filledQty?: number;
       source?: 'session' | 'external' | 'reconciled';
@@ -391,7 +387,6 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(extra.qty === undefined ? {} : { qty: extra.qty }),
         ...(extra.price === undefined ? {} : { price: extra.price }),
         ...(extra.instrument === undefined ? {} : { instrument: extra.instrument }),
-        ...(extra.instrumentRef === undefined ? {} : { instrumentRef: extra.instrumentRef }),
         ...(extra.side === undefined ? {} : { side: extra.side }),
         ...(extra.orderType === undefined ? {} : { orderType: extra.orderType }),
         ...(extra.reduceOnly === undefined ? {} : { reduceOnly: extra.reduceOnly }),
@@ -465,7 +460,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
 
   function writeFill(clientOrderId: string, fill: {
     qty: number; price: number; fee: number;
-    orderId?: string; fillId?: string; instrument?: string; instrumentRef?: OrderInstrumentRef;
+    orderId?: string; fillId?: string; instrument?: OrderInstrumentRef;
     source?: 'session' | 'external' | 'reconciled';
   }): Promise<void> | undefined {
     const next = (fillCounts.get(clientOrderId) ?? 0) + 1;
@@ -477,8 +472,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         fillId: payloadText(fill.fillId) ?? payloadText(`${clientOrderId}:${String(now())}:${String(next)}`) ?? 'fill',
         orderId: payloadText(fill.orderId) ?? clientOrderId,
         clientOrderId,
-        ...(payloadText(fill.instrument) === undefined ? {} : { instrument: payloadText(fill.instrument)! }),
-        ...(fill.instrumentRef === undefined ? {} : { instrumentRef: fill.instrumentRef }),
+        ...(fill.instrument === undefined ? {} : { instrument: fill.instrument }),
         executorId: input.executorId,
         accountId: input.account.accountId,
         mode,
@@ -510,7 +504,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         const qty = positive(row['qty']) ?? positive(row['origQty']) ?? 0;
         const price = positive(row['price']) ?? 0;
         const baseline = nonNegative(row['filledQty']) ?? nonNegative(row['executedQty']) ?? 0;
-        const instrumentRef = refOf(row['instrumentRef']) ?? refOf(row['instrument']);
+        const instrumentRef = refOf(row['instrument']);
         if (instrumentRef === undefined) continue;
         const status = await input.trading.orderStatus!(tradingAccount, {
           resting: true,
@@ -532,8 +526,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             price: status.filledNotional / status.filledQty,
             fee: status.feeNotional ?? 0,
             ...(status.venueOrderId === undefined ? {} : { orderId: status.venueOrderId }),
-            instrument: instrumentLabelOf(instrumentRef),
-            instrumentRef,
+            ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
           });
           filled += 1;
         }
@@ -545,8 +538,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
             ...(qty > 0 ? { qty } : {}),
             ...(price > 0 ? { price } : {}),
-            instrument: instrumentLabelOf(instrumentRef),
-            instrumentRef,
+            instrument: instrumentRef,
             ...(status.filledQty > 0 ? { filledQty: status.filledQty } : {}),
           });
         }
@@ -637,8 +629,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       : { ...base, type: 'market', referencePrice: positive(args['referencePrice']) ?? price ?? 0 };
     const orderPrice = price ?? (type === 'market' ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
     const orderMeta = {
-      instrument: instrumentLabelOf(instrumentRef),
-      ...(instrumentRef === undefined ? {} : { instrumentRef }),
+      ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
       side: side as 'buy' | 'sell',
       orderType: type,
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
@@ -701,8 +692,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           const fee = nonNegative(row['feeNotional']) ?? 0;
           await writeFill(clientOrderId, {
             qty: filledQty, price: filledNotional / filledQty, fee,
-            instrument: instrumentLabelOf(instrumentRef),
-            instrumentRef,
+            ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
             ...(orderId === undefined ? {} : { orderId }),
           });
           await writeSnapshot();
@@ -722,7 +712,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         filledQty: fill?.qty ?? qty,
       });
       if (fill !== undefined) {
-        await writeFill(clientOrderId, { ...fill, instrument: instrumentLabelOf(instrumentRef), instrumentRef });
+        await writeFill(clientOrderId, { ...fill, ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }) });
         await writeSnapshot();
       }
       return { requestId: call.actionId, status: 'filled' };
@@ -777,14 +767,14 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     for (const order of recovery.orders) {
       const id = order.clientOrderId;
       let view: OrderStatusView | undefined;
-      if (order.instrumentRef === undefined) continue;
+      if (order.instrument === undefined) continue;
       if (typeof input.trading.orderStatus === 'function') {
         try {
           const resting: RestingOrder = {
             resting: true,
             clientOrderId: id,
             accountId: tradingAccount.id,
-            instrument: order.instrumentRef,
+            instrument: order.instrument,
             side: order.side ?? 'buy',
             type: 'limit',
             qty: order.qty ?? 0,
@@ -869,14 +859,14 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     for (const order of sync.orders) {
       if (orderStatus === undefined) break;
       const id = order.clientOrderId;
-      if (order.instrumentRef === undefined) continue;
+      if (order.instrument === undefined) continue;
       let view: OrderStatusView | undefined;
       try {
         const resting: RestingOrder = {
           resting: true,
           clientOrderId: id,
           accountId: tradingAccount.id,
-          instrument: order.instrumentRef,
+          instrument: order.instrument,
           side: order.side ?? 'buy',
           type: 'limit',
           qty: order.qty ?? 0,
@@ -948,8 +938,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           orderId: effect.effectId,
           qty: effect.qty,
           price: effect.price,
-          instrument: instrumentLabelOf(effect.instrument),
-          instrumentRef: effect.instrument,
+          instrument: effect.instrument,
           side: effect.side,
           filledQty: effect.qty,
         };
@@ -966,8 +955,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           fee: effect.feeNotional ?? 0,
           fillId: `${effect.effectId}:fill`,
           orderId: effect.effectId,
-          instrument: instrumentLabelOf(effect.instrument),
-          instrumentRef: effect.instrument,
+          instrument: effect.instrument,
           source: 'external',
         });
         await write({
@@ -976,8 +964,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           data: {
             executorId: input.executorId,
             accountId: input.account.accountId,
-            instrument: instrumentLabelOf(effect.instrument),
-          instrumentRef: effect.instrument,
+            instrument: effect.instrument,
             currency: effect.currency,
             side: effect.side,
             qty: effect.qty,

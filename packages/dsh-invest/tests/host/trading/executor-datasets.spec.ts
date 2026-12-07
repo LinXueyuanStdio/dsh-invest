@@ -126,7 +126,7 @@ test('强平提示压过合成成交', () => {
     fillId: 'f1', orderId: 'liq-1', clientOrderId: 'liq-1', qty: 1, price: 50_000, source: 'external',
   }));
   const liquidation = hintOf(event(2, 'risk/liquidation', {
-    executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', instrument: 'BTC/USDT:USDT',
+    executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
     currency: 'USDT', side: 'sell', qty: 1, price: 50_000,
     reason: 'maintenance-margin', clientOrderId: 'liq-1',
   }));
@@ -158,7 +158,7 @@ describe('session-execution-events', () => {
     captured!(event(2, 'order/partial', { clientOrderId: 'co1', status: 'partial', executorId: 'e', accountId: 'a1' }));
     captured!(event(3, 'order/filled', { clientOrderId: 'co1', status: 'filled', executorId: 'e', accountId: 'a1' }));
     captured!(event(4, 'fill/fill', {
-      clientOrderId: 'co1', fillId: 'f1', orderId: 'v1', instrument: 'BTC/USDT',
+      clientOrderId: 'co1', fillId: 'f1', orderId: 'v1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       executorId: 'e', accountId: 'a1',
     }));
     captured!(event(5, 'order/ack', { clientOrderId: 'co2', status: 'ack', accountId: 'a2' }));
@@ -166,7 +166,7 @@ describe('session-execution-events', () => {
 
     expect(emitted).toEqual([{
       seq: 4, eventType: 'fill/fill', at: 1_004,
-      executorId: 'e', accountId: 'a1', instrument: 'BTC/USDT',
+      executorId: 'e', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' },
       clientOrderId: 'co1', orderId: 'v1', fillId: 'f1',
     }]);
     subscription.stop();

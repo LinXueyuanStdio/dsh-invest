@@ -68,7 +68,7 @@ it('renders the executor order card for the active approval', async () => {
     target: { kind: 'executor' as const, executorId: executor.executorId, accountId: account.accountId },
     orderView: {
       clientOrderId: 'act-order-card', executorId: executor.executorId, accountId: account.accountId,
-      mode: account.mode, status: 'intent', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, orderType: 'limit' as const,
+      mode: account.mode, status: 'intent', qty: '0.05', price: '68420', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy' as const, orderType: 'limit' as const,
     },
   };
   const view = {

@@ -1,4 +1,5 @@
 import { memo, type CSSProperties, type ReactElement } from 'react';
+import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
 import type { PositionCardUiProps } from './types.ts';
 import { ensurePositionCardStyles } from './position-card-frame-styles.ts';
 import { pnlColorOf } from './price-tone.ts';
@@ -231,7 +232,7 @@ function PositionCardFrameComponent({
     >
       <header className="dsh-invest-executor-pos-head">
         <span className="dsh-invest-executor-pos-mark" aria-hidden="true">{venue.mark}</span>
-        <b className="dsh-invest-executor-pos-ticker" title={position.instrument}>{position.instrument}</b>
+        <b className="dsh-invest-executor-pos-ticker" title={instrumentTickerOf(position.instrument)}>{instrumentTickerOf(position.instrument) ?? ''}</b>
         <span className="dsh-invest-executor-pos-side" data-pos-side={side}>{sideLabel(copy, side)}</span>
         <MarginTag copy={copy} leverage={isPerp ? leverage : undefined} marginMode={isPerp ? marginMode : undefined} />
         <ModeTag mode={position.mode} copy={copy} />
@@ -327,7 +328,7 @@ function PositionCardFrameComponent({
 function samePosition(left: PositionCardUiProps['position'], right: PositionCardUiProps['position']): boolean {
   return left.executorId === right.executorId
     && left.accountId === right.accountId
-    && left.instrument === right.instrument
+    && sameInstrument(left.instrument, right.instrument)
     && left.mode === right.mode
     && left.qty === right.qty
     && left.avg === right.avg
