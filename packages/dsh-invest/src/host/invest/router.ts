@@ -626,14 +626,19 @@ async function gapsOf(
 }
 
 /**
- * Hub 的 `StreamSpec` 需要 `family/contract`，而旧的 `VENUE:TICKER` 身份没有
- * 市场轴。取投影里声明的**第一个**市场键读回身份；没有 caps 的旧注册项只能按
- * `spot` 兜底（与 `createManifestLive` 同一条退路），绝不按 venue id 猜交易所。
+ * Hub 的 `StreamSpec` 需要 `family/contract`。取显式市场或投影里声明的**第一个**
+ * 市场键读回身份；一个市场都没声明的注册项返回 undefined，由调用方拒绝，
+ * 不按 venue id 猜交易所、也不把未知写成 `spot`。
  */
-function seriesIdentityOf(venue: Venue, market?: MarketKey): { family: MarketFamily; contract?: ContractSpec } {
-  const key = market ?? venue.caps?.stream?.markets?.[0] ?? venue.caps?.history?.markets?.[0];
-  const parsed = key === undefined ? undefined : marketOfKey(key);
-  return parsed ?? { family: 'spot' };
+function seriesIdentityOf(
+  venue: Venue,
+  market?: MarketKey,
+): { family: MarketFamily; contract?: ContractSpec } | undefined {
+  const key = market
+    ?? venue.caps?.stream?.markets?.[0]
+    ?? venue.caps?.history?.markets?.[0]
+    ?? venue.markets?.[0];
+  return key === undefined ? undefined : marketOfKey(key);
 }
 
 /** 把一次读的错误折成数据面码表。 */
@@ -996,9 +1001,13 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         return fail('not-covered', `这个部署没有接 Hub，无法订阅 ${label}`);
       }
       const resolved = checked.value;
+      const identity = seriesIdentityOf(resolved.venue, resolved.market);
+      if (identity === undefined) {
+        return fail('bad-args', `venue ${resolved.venue.id} 没有声明市场，无法订阅 ${label}`);
+      }
       const series: SeriesKey = {
         venue: resolved.venue.id,
-        ...seriesIdentityOf(resolved.venue, resolved.market),
+        ...identity,
         symbol: resolved.ticker,
         timeframe: resolved.timeframe,
       };

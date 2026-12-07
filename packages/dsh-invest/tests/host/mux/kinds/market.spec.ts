@@ -70,17 +70,21 @@ function recorder(): { sink: MuxSink; frames: unknown[]; states: string[]; error
 }
 
 describe('key 归一', () => {
-  test('必填三项 + family 缺省 spot', () => {
-    expect(normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' })).toEqual({
+  test('family 缺省时按 venue 声明补；没声明就拒', () => {
+    expect(normalizeMarketKey(
+      { venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' },
+      (venue) => (venue === 'binance' ? 'spot' : undefined),
+    )).toEqual({
       venue: 'binance',
       symbol: 'BTCUSDT',
       timeframe: '1m',
       family: 'spot',
     });
+    expect(() => normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' })).toThrow();
   });
 
   test('非法输入都折成 bad-args', async () => {
-    const planners = createMarketPlanners({ hub: fakeHub().hub });
+    const planners = createMarketPlanners({ hub: fakeHub().hub, familyOf: () => 'spot' });
     const plan = planners.get('bars');
     if (plan === undefined) throw new Error('unreachable');
     const cases: unknown[] = [
@@ -112,11 +116,11 @@ describe('key 归一', () => {
 });
 
 describe('身份', () => {
-  const base = normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' });
+  const base = normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m', family: 'spot' });
 
   test('字段顺序不影响身份', () => {
-    const a = normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' });
-    const b = normalizeMarketKey({ timeframe: '1m', symbol: 'BTCUSDT', venue: 'binance' });
+    const a = normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m', family: 'spot' });
+    const b = normalizeMarketKey({ timeframe: '1m', symbol: 'BTCUSDT', venue: 'binance', family: 'spot' });
     expect(marketIdentity('bars', a, 'ws')).toBe(marketIdentity('bars', b, 'ws'));
   });
 
@@ -142,7 +146,7 @@ describe('身份', () => {
 describe('落到 Hub', () => {
   test('bars：StreamRequest 的每个字段都对', async () => {
     const { hub, calls, stop } = fakeHub();
-    const planners = createMarketPlanners({ hub, workspaceOf: async () => 'ws1' });
+    const planners = createMarketPlanners({ hub, workspaceOf: async () => 'ws1', familyOf: () => 'spot' });
     const plan = await planners.get('bars')!(request('bars', {
       venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m', session: 'extended', limit: 500,
     }));
@@ -173,7 +177,7 @@ describe('落到 Hub', () => {
 
   test('Hub 的 {payload} 信封在 mux 前解开，客户端拿到裸载荷', async () => {
     const { hub, calls } = fakeHub();
-    const planners = createMarketPlanners({ hub });
+    const planners = createMarketPlanners({ hub, familyOf: () => 'spot' });
     const plan = await planners.get('orderbook')!(request('orderbook', {
       venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m',
     }));
@@ -186,7 +190,7 @@ describe('落到 Hub', () => {
 
   test('orderbook 带 depth，ticker/trades 用各自的 channel', async () => {
     const { hub, calls } = fakeHub();
-    const planners = createMarketPlanners({ hub });
+    const planners = createMarketPlanners({ hub, familyOf: () => 'spot' });
     const bookPlan = await planners.get('orderbook')!(request('orderbook', {
       venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m', depth: 5,
     }));
@@ -207,6 +211,7 @@ describe('落到 Hub', () => {
     const planners = createMarketPlanners({
       hub,
       workspaceOf: () => { throw new Error('boom'); },
+      familyOf: () => 'spot',
     });
     const plan = await planners.get('bars')!(request('bars', {
       venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m',
@@ -244,7 +249,7 @@ describe('落到 Hub', () => {
      */
     const { hub, calls } = fakeHub();
     const workspaceOf = vi.fn(async () => '/host/profile-cwd');
-    const planners = createMarketPlanners({ hub, workspaceOf });
+    const planners = createMarketPlanners({ hub, workspaceOf, familyOf: () => 'spot' });
     const plan = await planners.get('orderbook')!({
       kind: 'orderbook',
       key: { venue: 'binance', symbol: 'BTC/USDT:USDT', timeframe: '1m', family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, depth: 10 },
@@ -259,7 +264,7 @@ describe('落到 Hub', () => {
 
   test('会话解析到工作区时，页面自报的工作区不覆盖它', async () => {
     const { hub, calls } = fakeHub();
-    const planners = createMarketPlanners({ hub, workspaceOf: async () => 'ws-from-session' });
+    const planners = createMarketPlanners({ hub, workspaceOf: async () => 'ws-from-session', familyOf: () => 'spot' });
     const plan = await planners.get('bars')!({
       kind: 'bars',
       key: { venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' },
@@ -276,7 +281,7 @@ describe('落到 Hub', () => {
     const hub = {
       subscribe: async () => { throw Object.assign(new Error('没有 venue'), { code: 'not-covered' }); },
     } as unknown as InvestHub;
-    const planners = createMarketPlanners({ hub });
+    const planners = createMarketPlanners({ hub, familyOf: () => 'spot' });
     const plan = await planners.get('bars')!(request('bars', {
       venue: 'nope', symbol: 'X', timeframe: '1m',
     }));

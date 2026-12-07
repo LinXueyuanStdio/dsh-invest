@@ -838,7 +838,7 @@ describe('router.open', () => {
   it('signal 取消时 stop 订阅', async () => {
     const stop = vi.fn();
     const router = createInvestRouter({
-      directory: directoryFor(['D'], () => true),
+      directory: directoryFor(['D'], () => true, ['stock']),
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
       hub: { subscribe: vi.fn(async () => ({ key: 'topic', stop })) } as never,
     });
@@ -852,14 +852,14 @@ describe('router.open', () => {
   it('缺席 Hub / 已取消的 signal → not-covered / cancelled，且不订阅', async () => {
     const subscribe = vi.fn();
     const bare = createInvestRouter({
-      directory: directoryFor(['D'], () => true),
+      directory: directoryFor(['D'], () => true, ['stock']),
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
     });
     expect(await bare.open({ venue: 'sse', ticker: '510050', timeframe: '1d' }, sink))
       .toMatchObject({ ok: false, code: 'not-covered' });
 
     const withHub = createInvestRouter({
-      directory: directoryFor(['D'], () => true),
+      directory: directoryFor(['D'], () => true, ['stock']),
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
       hub: { subscribe } as never,
     });
@@ -872,7 +872,7 @@ describe('router.open', () => {
 
   it('Hub 的 FeedError 码透出（没有 stream 切面 → not-covered）', async () => {
     const router = createInvestRouter({
-      directory: directoryFor(['D'], () => true),
+      directory: directoryFor(['D'], () => true, ['stock']),
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
       hub: { subscribe: vi.fn(async () => { throw new FeedError('not-covered', '没有 stream 切面'); }) } as never,
     });
@@ -949,7 +949,7 @@ describe('router.open 的 session', () => {
     const sink = { push: vi.fn() };
     const subscribe = vi.fn(async () => ({ key: 'topic', stop: () => {} }));
     const router = createInvestRouter({
-      directory: directoryFor(['D'], () => true),
+      directory: directoryFor(['D'], () => true, ['stock']),
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
       hub: { subscribe } as never,
     });

@@ -62,6 +62,7 @@ describe('createQuotesSubscription', () => {
       rows: [{ venue: 'binance', ticker: 'BTC/USDT' }],
       fields: ['price'],
       refreshSec: 5,
+      marketOf: () => 'spot',
       facetOf: () => undefined,
       streamOf: () => ({ caps: { channels: ['ticker'], push: true } } as never),
       hub: hub as never,
@@ -88,6 +89,7 @@ describe('createQuotesSubscription', () => {
       rows: [{ venue: 'sina.cn', ticker: 'sh600519' }],
       fields: ['price'],
       refreshSec: 5,
+      marketOf: () => 'spot',
       facetOf: () => undefined,
       streamOf: () => ({
         caps: { channels: ['ticker'], push: false, channelPush: { ticker: true } },
@@ -111,6 +113,7 @@ describe('createQuotesSubscription', () => {
       rows: [{ venue: 'a', ticker: '1' }],
       fields: ['price', 'pct'],
       refreshSec: 5,
+      marketOf: () => 'spot',
       facetOf: () => undefined,
       streamOf: () => ({ caps: { channels: ['ticker'], push: true } } as never),
       hub: fake.hub as never,

@@ -103,7 +103,7 @@ describe('bars', () => {
      */
     expect(client.last().need).toEqual({
       kind: 'bars',
-      key: { venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m', family: 'spot' },
+      key: { venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' },
     });
     // 订阅建立时先回调一次 live，随后 bars 的 retrying 让它变成 false（图表据此回退轮询）。
     expect(values).toEqual([true, false]);

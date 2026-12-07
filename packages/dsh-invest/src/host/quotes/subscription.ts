@@ -399,15 +399,20 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   const startTicker = async (group: Group, row: QuoteReadRow, supported: readonly string[]): Promise<void> => {
     const ticker = row.ticker.trim();
     const market = row.market ?? options.marketOf?.(group.venue, ticker);
-    const parsed = market === undefined ? undefined : marketOfKey(market);
+    const identity = market === undefined ? undefined : marketOfKey(market);
+    if (identity === undefined) {
+      /* 市场身份未知就不发订阅：这组退回轮询，不拿 `spot` 冒充它的家族。 */
+      if (!stopped) startPollOnce(group, supported);
+      return;
+    }
     const request: StreamRequest = {
       ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
       series: {
         venue: group.venue,
-        family: parsed?.family ?? 'spot',
+        family: identity.family,
         symbol: ticker,
         timeframe: '1m',
-        ...(parsed?.contract === undefined ? {} : { contract: parsed.contract }),
+        ...(identity.contract === undefined ? {} : { contract: identity.contract }),
       },
       channel: 'ticker',
     };
