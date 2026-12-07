@@ -13,6 +13,8 @@ import { ExecutorSessionLauncher } from '../../src/client/components/session-lau
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import type { InstallationView } from '../../src/client/downloads-api.ts';
+import type { InvestPagesApi } from '../../src/client/invest/pages.ts';
+import { SYMBOL_SEARCH_PAGE_KIND } from '../../src/client/symbol-search/surface.tsx';
 import { flush, mount } from './helpers/kit.ts';
 
 /**
@@ -566,6 +568,52 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => {});
     expect(view.text()).toContain('offline');
     view.unmount();
+  });
+
+  test('窄屏把标的搜索压进页面栈,并先收起启动器弹窗', async () => {
+    const listExecutors = vi.fn(async () => [
+      { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance' },
+    ]);
+    const searchSymbols = vi.fn(async () => ({ rows: [{ ticker: 'BTC/USDT', venue: 'binance', name: 'Bitcoin' }], total: 1 }));
+    const open = vi.fn(() => 'page:1');
+    const pages = {
+      open,
+      hasSeat: () => true,
+      seat: () => 'tab',
+      subscribe: () => () => undefined,
+      stack: () => [],
+      top: () => undefined,
+      back: () => false,
+      closeAll: () => undefined,
+      register: () => () => undefined,
+      registration: () => undefined,
+      retainSeat: () => () => undefined,
+      setSeat: () => undefined,
+    } as unknown as InvestPagesApi;
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      const view = mountDialog(
+        <ExecutorSessionLauncher
+          t={t}
+          api={api({ listExecutors, searchSymbols })}
+          strategy={strategyOf({ accounts: [] })}
+          onClose={vi.fn()}
+          onStarted={vi.fn()}
+          pages={pages}
+        />,
+      );
+      await flush(() => {});
+      await togglePaper(view, 'paper:binance:spot');
+      await flush(() => { (view.query('[data-testid="session-symbol-pick"]') as HTMLButtonElement).click(); });
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ kind: SYMBOL_SEARCH_PAGE_KIND }));
+      // 宿主 Modal 的遮罩在页面栈之上:选标期间先收起启动器。
+      expect(view.query('.dsh-invest-session-dialog')).toBeNull();
+      view.unmount();
+    } finally {
+      if (descriptor === undefined) delete (window as { innerWidth?: number }).innerWidth;
+      else Object.defineProperty(window, 'innerWidth', descriptor);
+    }
   });
 });
 

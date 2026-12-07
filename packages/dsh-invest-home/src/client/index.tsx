@@ -33,7 +33,6 @@ import type { HomeOpenTarget } from '../shared/cards.ts';
 import { createElement, type ReactElement } from 'react';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
 import { createHomeCardPage } from './pages/card-page.tsx';
-import { createSymbolSearchPage } from './pages/symbol-search-page.tsx';
 import { House } from 'lucide-react';
 import type { InstrumentDetailFace, InvestDataApi, InvestNavPageProps } from 'dsh-invest/client/service';
 import { createInvestHomeRegistry } from './account.ts';
@@ -43,7 +42,6 @@ import {
   HOME_DISCOVER_SLOT,
   HOME_NAV_ID,
   HOME_RANKINGS_SLOT,
-  HOME_SEARCH_PAGE_KIND,
   HOME_SLOT_OWNER_ID,
   HOME_TABS_SLOT,
   NAMESPACE,
@@ -686,18 +684,6 @@ export function apply(ctx: ClientCtx): void {
         warn(`home-card 页面注册被拒(详情退回 target 回退):${messageOf(error)}`);
       }
     }
-    let disposeSearchPage = (): void => { /* 没有页面栈时无事可撤 */ };
-    if (pages !== undefined) {
-      try {
-        disposeSearchPage = pages.register({
-          kind: HOME_SEARCH_PAGE_KIND,
-          title: (_params, env) => env.t('pick.title'),
-          component: createSymbolSearchPage({ openInstrument: openers.openInstrument }),
-        });
-      } catch (error) {
-        warn(`home-search 页面注册被拒(窄屏退回弹窗):${messageOf(error)}`);
-      }
-    }
     const disposeDiscoverTab = registerDiscoverTab(
       ctx,
       registry,
@@ -736,7 +722,6 @@ export function apply(ctx: ClientCtx): void {
 
     return () => {
       disposeSearch();
-      disposeSearchPage();
       disposeHomeCardPage();
       disposeRankingTab();
       disposeDiscoverTab();

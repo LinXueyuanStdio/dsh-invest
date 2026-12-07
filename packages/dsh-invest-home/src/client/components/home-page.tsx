@@ -41,8 +41,8 @@ import {
   type InvestHomeRegistry,
 } from '../account.ts';
 import type { InvestPagesApi, RenderSlot } from 'dsh-invest/client/service';
-import { HOME_SEARCH_PAGE_KIND, HOME_TABS_SLOT } from '../constants.ts';
-import { preferSearchPage } from '../discover/search.ts';
+import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from 'dsh-invest/client';
+import { HOME_TABS_SLOT } from '../constants.ts';
 import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 import { translateWith, type LocaleSource, type Translate } from '../i18n.ts';
 import { applyHeaderScroll, applySticky, scrollTopOf } from '../scroll.ts';
@@ -154,11 +154,10 @@ export function HomePage(props: HomePageProps): ReactElement {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [disclosure, setDisclosure] = useState<Disclosure>(null);
   const update = props.update;
-  const [searchOpen, setSearchOpen] = useState(false);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
-  /** 关掉弹窗后把焦点还给触发按钮(不是 body)。 */
-  const closeSearch = useCallback((): void => {
-    setSearchOpen(false);
+  const searchSurfaceRef = useRef<SymbolSearchSurfaceHandle | null>(null);
+  /** 弹窗关掉后把焦点还给触发按钮;整页的焦点由页面栈自己还。 */
+  const focusSearchTrigger = useCallback((): void => {
     const focus = (): void => { searchTriggerRef.current?.focus(); };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focus);
     else focus();
@@ -254,20 +253,35 @@ export function HomePage(props: HomePageProps): ReactElement {
   /**
    * 打开搜索:窄屏压页面栈,宽屏开 symbol search 弹窗。
    *
-   * 判定在点击时做一次,resize 不会把已经打开的面换掉;页面没注册时退回弹窗。
+   * 判定在点击时做一次,resize 不会把已经打开的面换掉;页面栈不可用时退回弹窗。
    */
   const openSearch = useCallback((): void => {
-    const pages = props.pages;
-    if (pages !== undefined && preferSearchPage()) {
-      try {
-        pages.open({ kind: HOME_SEARCH_PAGE_KIND, params: {} });
-        return;
-      } catch {
-        /* 页面未注册:退回弹窗 */
-      }
-    }
-    setSearchOpen(true);
-  }, [props.pages]);
+    searchSurfaceRef.current?.close();
+    let surface: SymbolSearchSurfaceHandle | undefined;
+    surface = openSymbolSearchSurface({
+      title: (props.symbolT ?? t)('pick.title'),
+      ...(props.pages === undefined ? {} : { pages: props.pages }),
+      onClose: (info) => {
+        if (searchSurfaceRef.current === surface) searchSurfaceRef.current = null;
+        // 整页被详情页替换时焦点应落在新页上,不能再抢回触发按钮。
+        if (info.mode === 'dialog') focusSearchTrigger();
+      },
+      render: ({ mode, close, pick }) => createElement(HomeSymbolSearch, {
+        mode,
+        t: props.symbolT ?? t,
+        ...(props.locale === undefined ? {} : { locale: props.locale }),
+        openInstrument: props.openInstrument ?? (() => false),
+        onClose: close,
+        pick,
+      }),
+    });
+    searchSurfaceRef.current = surface;
+  }, [focusSearchTrigger, props.locale, props.openInstrument, props.pages, props.symbolT, t]);
+
+  useEffect(() => () => {
+    searchSurfaceRef.current?.close();
+    searchSurfaceRef.current = null;
+  }, []);
 
   // 首帧同步一次:浏览器恢复滚动位置时不会先发一次 scroll。
   useEffect(() => {
@@ -337,20 +351,6 @@ export function HomePage(props: HomePageProps): ReactElement {
       }, createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })))),
 
   update === undefined ? null : createElement(UpdateBanner, { update, t }),
-
-  /*
-   * 宽屏的 symbol search 弹窗:与自选页「添加标的」同一份面板,单选模式。
-   * 面板自己画遮罩/卡片,选中一个标的即打开详情并关窗。
-   */
-  searchOpen
-    ? createElement(HomeSymbolSearch, {
-      mode: 'dialog',
-      t: props.symbolT ?? t,
-      ...(props.locale === undefined ? {} : { locale: props.locale }),
-      openInstrument: props.openInstrument ?? (() => false),
-      onClose: closeSearch,
-    })
-    : null,
 
   disclosure === 'account'
     ? createElement(AccountDialog, {

@@ -59,6 +59,10 @@ import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i1
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { createInvestHistoryApi } from './history/api.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
+import {
+  SYMBOL_SEARCH_PAGE_KIND,
+  SymbolSearchSurfacePage,
+} from './symbol-search/surface.tsx';
 import { attachPageHistory } from './pages/back-history.ts';
 import { BROWSER_PAGE } from '../shared/pages.ts';
 import { browserPageTitle, createBrowserPage } from './pages/browser-page.tsx';
@@ -540,6 +544,15 @@ export function apply(ctx: ClientCtx): void {
     kind: 'instrument',
     component: createInstrumentPage(instrumentDetail),
   }), 'dsh-invest: instrument page');
+  /*
+   * 标的搜索在窄屏是整页。过渡页：选中后打开详情时替换它，而不是把详情压在
+   * 一个停在下面的搜索页上；替换不改变栈深度，浏览器返回键仍退一格。
+   */
+  ctx.effect(() => pages.register({
+    kind: SYMBOL_SEARCH_PAGE_KIND,
+    transient: true,
+    component: SymbolSearchSurfacePage,
+  }), 'dsh-invest: symbol search page');
   /*
    * 策略 tab 的第三层（Executor Session）也走页面栈：和行情卡打开标的详情同一条
    * 路，整页覆盖工作台、Esc/返回键退栈，底页保留列表/策略详情与滚动位置。
@@ -1320,3 +1333,24 @@ export type { CatalogEvent } from '../shared/invest/catalog.ts';
 export { openSymbolPicker } from './symbol-picker.ts';
 export { instrumentRefKey } from '../shared/invest/identity.ts';
 export type { SymbolPickerOptions, SymbolSearchPick } from './symbol-picker.ts';
+
+/*
+ * 打开 symbol search 的唯一边界：窄屏压页面栈，宽屏挂弹窗。各入口只提供
+ * `render` 与标题，不再各自判断宽度或拼页面栈参数。
+ */
+export {
+  openSymbolSearchSurface,
+  preferSymbolSearchPage,
+  SYMBOL_SEARCH_PAGE_KIND,
+  SYMBOL_SEARCH_PAGE_MAX_WIDTH,
+  SymbolSearchSurfacePage,
+} from './symbol-search/surface.tsx';
+export type {
+  OpenSymbolSearchOptions,
+  SymbolSearchSurfaceCloseInfo,
+  SymbolSearchSurfaceHandle,
+  SymbolSearchSurfaceMode,
+  SymbolSearchSurfacePageParams,
+  SymbolSearchSurfaceRender,
+  SymbolSearchSurfaceRenderProps,
+} from './symbol-search/surface.tsx';

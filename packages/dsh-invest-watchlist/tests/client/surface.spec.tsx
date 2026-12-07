@@ -11,7 +11,7 @@ import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { WATCHLIST_CSS } from '../../src/client/styles.ts';
 import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
 import { watchlistCache } from '../../src/client/cache.ts';
-import { INVEST_SOURCES_STORAGE_KEY, resetSourcesStore } from 'dsh-invest/client';
+import { INVEST_SOURCES_STORAGE_KEY, resetSourcesStore, SYMBOL_SEARCH_PAGE_KIND } from 'dsh-invest/client';
 import { GROUP_ALL, GROUP_POSITIONS } from '../../src/client/query.ts';
 import { WATCHLIST_DYNAMIC_PAGE } from '../../src/client/constants.ts';
 import { clearDynamicPageFace, dynamicPageFace, WatchlistDynamicPage } from '../../src/client/dynamic-page.tsx';
@@ -28,6 +28,7 @@ import type {
   InstrumentDetailFace,
   InstrumentDetailInstance,
   InstrumentDetailSnapshot,
+  InvestPagesApi,
   WatchlistDocument,
   WatchlistGroup,
 } from 'dsh-invest/client/service';
@@ -2401,6 +2402,38 @@ describe('表格样式契约', () => {
 
 
 describe('批量加入', () => {
+  it('窄屏且有页面栈时压 symbol-search 页,不挂弹窗', async () => {
+    makeFetch();
+    const open = vi.fn(() => 'page:1');
+    const pages = {
+      open,
+      hasSeat: () => true,
+      seat: () => 'tab',
+      subscribe: () => () => undefined,
+      stack: () => [],
+      top: () => undefined,
+      back: () => false,
+      closeAll: () => undefined,
+      register: () => () => undefined,
+      registration: () => undefined,
+      retainSeat: () => () => undefined,
+      setSeat: () => undefined,
+    } as unknown as InvestPagesApi;
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      const { view } = render({ pages });
+      await flush(async () => { await Promise.resolve(); });
+      await click(part(view, 'batch-add-button'));
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ kind: SYMBOL_SEARCH_PAGE_KIND }));
+      expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
+      view.unmount();
+    } finally {
+      if (descriptor === undefined) delete (window as { innerWidth?: number }).innerWidth;
+      else Object.defineProperty(window, 'innerWidth', descriptor);
+    }
+  });
+
   it('手动输入 tencent:600519 直接加入当前分组', async () => {
     const fake = makeFetch();
     const { view } = render();

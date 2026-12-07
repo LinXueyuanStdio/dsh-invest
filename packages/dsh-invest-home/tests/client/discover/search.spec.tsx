@@ -11,7 +11,8 @@ import { act, createElement } from 'react';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
 import { HomePage } from '../../../src/client/components/home-page.tsx';
 import { createInvestHomeRegistry } from '../../../src/client/account.ts';
-import { HOME_SEARCH_PAGE_KIND, HOME_TABS_SLOT } from '../../../src/client/constants.ts';
+import { HOME_TABS_SLOT } from '../../../src/client/constants.ts';
+import { SYMBOL_SEARCH_PAGE_KIND } from 'dsh-invest/client';
 import {
   createCatalogSearchProvider,
   createSearchHub,
@@ -483,7 +484,7 @@ describe('首页头部', () => {
       await flush();
       const button = mounted.query('[aria-label="Search"]');
       await flush(() => { (button as HTMLElement).click(); });
-      expect(opened).toEqual([{ kind: HOME_SEARCH_PAGE_KIND, params: {} }]);
+      expect(opened).toEqual([{ kind: SYMBOL_SEARCH_PAGE_KIND, params: expect.any(Object), title: 'pick.title' }]);
       expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
     } finally {
       if (descriptor === undefined) delete (window as { innerWidth?: number }).innerWidth;

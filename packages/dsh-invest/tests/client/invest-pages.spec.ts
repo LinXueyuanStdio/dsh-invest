@@ -20,6 +20,28 @@ describe('pages', () => {
     expect(pages.stack()).toEqual([]);
   });
 
+  it('过渡页在栈顶时 open 替换它，栈深度不变', () => {
+    const pages = createPages();
+    pages.register({ kind: 'pick', transient: true, component });
+    pages.register({ kind: 'detail', component });
+    const pick = pages.open({ kind: 'pick', params: {} });
+    const detail = pages.open({ kind: 'detail', params: {} });
+    expect(pages.stack().map((entry) => entry.id)).toEqual([detail]);
+    expect(pages.top()?.kind).toBe('detail');
+    expect(pick).not.toBe(detail);
+  });
+
+  it('非过渡页仍叠在栈上；过渡页只替换自己所在的那一格', () => {
+    const pages = createPages();
+    pages.register({ kind: 'base', component });
+    pages.register({ kind: 'pick', transient: true, component });
+    pages.register({ kind: 'detail', component });
+    pages.open({ kind: 'base', params: {} });
+    pages.open({ kind: 'pick', params: {} });
+    pages.open({ kind: 'detail', params: {} });
+    expect(pages.stack().map((entry) => entry.kind)).toEqual(['base', 'detail']);
+  });
+
   it('open 可显式覆盖标题；未知 kind 抛错且不压栈', () => {
     const pages = createPages();
     pages.register(reg);

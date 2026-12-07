@@ -8,14 +8,17 @@
  * @module dsh-invest/client/chart/symbol-search/panel
  */
 
-import { createElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { createElement, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { SymbolSearchPanel, type SymbolSearchEntry, type SymbolSearchGroup } from '../../components/symbol-search-panel.tsx';
 import { createSymbolCatalogApi, loadSymbolQuotes } from '../../symbol-catalog.ts';
 import { quoteSparkUri } from '../../spark.ts';
 import type { Translate } from '../../i18n.ts';
 import type { SymbolSearchContext } from '../../../shared/chart-contributions/types.ts';
 import { withSessionHeader } from '../../session.ts';
+import {
+  openSymbolSearchSurface,
+  type SymbolSearchSurfaceHandle,
+} from '../../symbol-search/surface.tsx';
 
 /** 一次打开可以覆盖的候选过滤与选中回调（叠加面板用）。 */
 export interface ChartSymbolSearchPick {
@@ -89,6 +92,50 @@ async function addToWatchlist(
   }
 }
 
+/** 面板正文：分组异步到达后自己重画，不重建整页/整窗。 */
+function ChartSymbolSearchContent(props: {
+  readonly mode: 'dialog' | 'panel';
+  readonly onClose: () => void;
+  readonly onPick: (entry: SymbolSearchEntry) => void;
+  readonly t: Translate;
+  readonly locale?: string;
+  readonly query?: string;
+  readonly watchlist?: readonly string[];
+  readonly groups?: readonly SymbolSearchGroup[];
+  readonly writeGroup: NonNullable<SymbolSearchContext['onAddToGroup']>;
+  readonly acceptEntry?: (entry: SymbolSearchEntry) => boolean;
+}): ReactElement {
+  const api = useMemo(() => createSymbolCatalogApi(), []);
+  const [groups, setGroups] = useState(props.groups);
+  useEffect(() => {
+    if (props.groups !== undefined) {
+      setGroups(props.groups);
+      return undefined;
+    }
+    let alive = true;
+    void readGroups().then((loaded) => {
+      if (alive && loaded.length > 0) setGroups(loaded);
+    });
+    return () => { alive = false; };
+  }, [props.groups]);
+  return createElement(SymbolSearchPanel, {
+    t: props.t,
+    api,
+    mode: props.mode,
+    selection: 'single',
+    ...(props.query === undefined || props.query === '' ? {} : { initialQuery: props.query }),
+    ...(props.locale === undefined ? {} : { locale: props.locale }),
+    ...(props.watchlist === undefined ? {} : { watchlistIds: new Set(props.watchlist) }),
+    ...(groups === undefined || groups.length === 0 ? {} : { groups }),
+    loadQuotes: loadSymbolQuotes,
+    sparkFor: (quote) => quoteSparkUri(quote),
+    onAddToGroup: props.writeGroup,
+    ...(props.acceptEntry === undefined ? {} : { acceptEntry: props.acceptEntry }),
+    onPick: props.onPick,
+    onClose: props.onClose,
+  });
+}
+
 export interface ChartSymbolSearchPanelOptions {
   readonly t: () => Translate;
   readonly locale?: string;
@@ -104,74 +151,39 @@ export interface ChartSymbolSearchPanelHandle {
 export function createChartSymbolSearchPanel(
   options: ChartSymbolSearchPanelOptions,
 ): ChartSymbolSearchPanelHandle {
-  let root: Root | undefined;
-  let host: HTMLDivElement | undefined;
+  let surface: SymbolSearchSurfaceHandle | undefined;
   let context: SymbolSearchContext | undefined;
 
   const close = (): void => {
-    const current = root;
-    const element = host;
-    root = undefined;
-    host = undefined;
-    if (current !== undefined) current.unmount();
-    // React 的 unmount 会异步清理子树：先摘 root，再让宿主在下一拍移除，
-    // 否则会把仍在 React 手里的节点直接摘掉。
-    if (element !== undefined) setTimeout(() => { element.remove(); }, 0);
-    options.onOpenChange?.(false);
+    const current = surface;
+    surface = undefined;
+    current?.close();
   };
 
   const mount = (query?: string, pick?: ChartSymbolSearchPick): void => {
-    host = document.createElement('div');
-    document.body.appendChild(host);
-    root = createRoot(host);
-    const api = createSymbolCatalogApi();
-    const watchlist = context?.watchlist;
-    let groups = context?.groups;
-    const writeGroup = context?.onAddToGroup ?? addToWatchlist;
-    root.render(createElement(SymbolSearchPanel, {
-      t: options.t(),
-      api,
-      mode: 'dialog',
-      selection: 'single',
-      ...(query === undefined || query === '' ? {} : { initialQuery: query }),
-      ...(options.locale === undefined ? {} : { locale: options.locale }),
-      ...(watchlist === undefined ? {} : { watchlistIds: new Set(watchlist) }),
-      ...(groups === undefined ? {} : { groups }),
-      loadQuotes: loadSymbolQuotes,
-      sparkFor: (quote) => quoteSparkUri(quote),
-      onAddToGroup: writeGroup,
-      ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
-      onPick: (entry: SymbolSearchEntry) => {
-        (pick?.onPick ?? options.onPick)(entry);
-        close();
+    const current = context;
+    const watchlist = current?.watchlist;
+    const handle = openSymbolSearchSurface({
+      title: options.t()('pick.title'),
+      onClose: () => {
+        if (surface === handle) surface = undefined;
+        options.onOpenChange?.(false);
       },
-      onClose: close,
-    }));
+      render: ({ mode, close: closeSurface, pick: wrapPick }) => createElement(ChartSymbolSearchContent, {
+        mode,
+        onClose: closeSurface,
+        onPick: wrapPick((entry: SymbolSearchEntry) => { (pick?.onPick ?? options.onPick)(entry); }),
+        t: options.t(),
+        ...(options.locale === undefined ? {} : { locale: options.locale }),
+        ...(query === undefined || query === '' ? {} : { query }),
+        ...(watchlist === undefined ? {} : { watchlist }),
+        ...(current?.groups === undefined ? {} : { groups: current.groups }),
+        writeGroup: current?.onAddToGroup ?? addToWatchlist,
+        ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
+      }),
+    });
+    surface = handle;
     options.onOpenChange?.(true);
-    if (groups === undefined) {
-      void readGroups().then((loaded) => {
-        if (loaded.length === 0 || root === undefined) return;
-        groups = loaded;
-        root.render(createElement(SymbolSearchPanel, {
-          t: options.t(),
-          api,
-          mode: 'dialog',
-          selection: 'single',
-          ...(query === undefined || query === '' ? {} : { initialQuery: query }),
-          ...(options.locale === undefined ? {} : { locale: options.locale }),
-          groups: loaded,
-          loadQuotes: loadSymbolQuotes,
-          sparkFor: (quote) => quoteSparkUri(quote),
-          onAddToGroup: writeGroup,
-          ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
-          onPick: (entry: SymbolSearchEntry) => {
-            (pick?.onPick ?? options.onPick)(entry);
-            close();
-          },
-          onClose: close,
-        }));
-      });
-    }
   };
 
   return {

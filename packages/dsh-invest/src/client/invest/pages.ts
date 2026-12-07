@@ -51,12 +51,23 @@ export interface PageRegistration<P = unknown> {
   readonly actions?: (params: P, env: PageEnv) => ReactNode;
   /** 共享元素 layoutId（卡片标题/图标 ↔ 页面 header）；不填则不做共享元素。 */
   readonly sharedId?: (params: P) => string;
+  /**
+   * 过渡页：栈顶是它时，`open` **替换**它而不是压新页。
+   *
+   * 搜索/选择这类页面本身不是目的地，选中后由后续动作（打开详情、切图）接管。
+   * 替换保持栈深度不变，浏览器历史桥因此不会把「打开详情」记成两次前进。
+   */
+  readonly transient?: boolean;
 }
 
 /** `ctx.invest.pages`。 */
 export interface InvestPagesApi {
   register<P>(reg: PageRegistration<P>): () => void;
-  /** 压栈；返回 entry id。未知 kind 抛错。 */
+  /**
+   * 压栈；返回 entry id。未知 kind 抛错。
+   *
+   * 栈顶是过渡页（`transient`）时**替换**它，栈深度不变。
+   */
   open<P>(args: { kind: string; params: P; title?: string; sharedId?: string }): string;
   /** 弹栈顶；空栈返回 false。 */
   back(): boolean;
@@ -147,7 +158,9 @@ export function createPages(options: CreatePagesOptions = {}): InvestPagesApi {
         title,
         ...(sharedId === undefined ? {} : { sharedId }),
       };
-      stack = [...stack, entry];
+      const top = stack[stack.length - 1];
+      const replacesTop = top !== undefined && registry.get(top.kind)?.transient === true;
+      stack = replacesTop ? [...stack.slice(0, -1), entry] : [...stack, entry];
       notify();
       return entry.id;
     },

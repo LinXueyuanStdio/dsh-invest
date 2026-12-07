@@ -43,14 +43,6 @@ export const HOME_CARD_DETAILS_SLOT = 'dsh-invest-home.card-details';
  */
 export const HOME_RANKINGS_SLOT = 'dsh-invest-home.rankings';
 
-/**
- * 搜索页面的 kind(页面栈)。
- *
- * 窄屏点首页头部的搜索框时压这一页;正文是核心 `SymbolSearchPanel` 的 panel
- * 模式。退栈/返回手势归核心的 `PageStackView`。
- */
-export const HOME_SEARCH_PAGE_KIND = 'home-search';
-
 /** 声明 tab 席位的那个空条目的 id(挂在 `shell.overlay` 里,什么都不画)。 */
 export const HOME_SLOT_OWNER_ID = 'dsh-invest-home.slots';
 

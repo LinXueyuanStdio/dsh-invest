@@ -296,6 +296,8 @@ import {
 import { applyColorScheme, clearColorScheme } from '../../../src/client/color-scheme.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
 import { configureVelaExtensions } from '../../../src/client/chart/extensions.ts';
+import { setCurrentInvestService } from '../../../src/client/invest/current.ts';
+import { SYMBOL_SEARCH_PAGE_KIND } from '../../../src/client/symbol-search/surface.tsx';
 import { chartContributionRegistry } from '../../../src/client/chart/contributions/registry.ts';
 import { sidePanels, widgetActions } from '@luxalgo/vela/plugin';
 import { registerClientChartProvider } from '../../../src/client/chart/provider-registry.ts';
@@ -1570,6 +1572,35 @@ describe('标的搜索弹窗接线', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle();
     expect(workspace().keymapScopes).toEqual([]);
+  });
+
+  it('窄屏把搜索压进页面栈，不挂弹窗', async () => {
+    const open = vi.fn(() => 'page:1');
+    setCurrentInvestService({
+      pages: {
+        open,
+        hasSeat: () => true,
+        seat: () => 'tab',
+        subscribe: () => () => undefined,
+        stack: () => [],
+        top: () => undefined,
+        back: () => false,
+      },
+    } as never);
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      const { controller } = mounted();
+      controller.openSymbolSearch?.('btc');
+      await settle();
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ kind: SYMBOL_SEARCH_PAGE_KIND }));
+      expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
+      controller.destroy();
+    } finally {
+      setCurrentInvestService(undefined);
+      if (descriptor === undefined) delete (window as { innerWidth?: number }).innerWidth;
+      else Object.defineProperty(window, 'innerWidth', descriptor);
+    }
   });
 
   it('destroy 把弹窗一起拆掉', async () => {

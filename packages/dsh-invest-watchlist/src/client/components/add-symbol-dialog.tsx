@@ -24,6 +24,8 @@ import { parseManualInstrument } from '../manual.ts';
 /** 自选页「添加标的」弹窗入参。 */
 export interface AddSymbolDialogProps {
   readonly t: Translate;
+  /** 宽屏弹窗 / 窄屏页面栈整页。 */
+  readonly mode: 'dialog' | 'panel';
   /** 核心命名空间的翻译;缺席时退回 `t`(单元测试里文案不参与断言)。 */
   readonly symbolT?: Translate;
   readonly api: WatchlistApi;
@@ -64,7 +66,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       {...(props.onReloadSources === undefined ? {} : { onReloadSources: props.onReloadSources })}
       loadQuotes={loadSymbolQuotes}
       selection="multiple"
-      mode="dialog"
+      mode={props.mode}
       existingIds={props.existingIds}
       watchlistIds={props.watchlistIds}
       onAdd={props.onAdd}
