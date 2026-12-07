@@ -15,7 +15,12 @@ import type { ExecutorTurnView } from './view.ts';
 import { turnsOf } from './turn-outline.ts';
 
 /** 检查点里的状态版本；投影/裁剪口径变了就 +1。 */
-export const PROJECTION_STATE_VERSION = 2;
+/*
+ * 3：持仓/订单/成交的 instrument 从展示串改成结构化 { venue, ticker, market? }。
+ * 2 的检查点里还是字符串，复用会让组合视图在 instrumentKeyOf 上炸；版本不匹配
+ * 就回落到全量重放。
+ */
+export const PROJECTION_STATE_VERSION: number = 3;
 
 const LIVE_ORDER_KEEP = 500;
 const LIVE_FILL_KEEP = 500;
@@ -27,7 +32,7 @@ const LIVE_RECONCILE_KEEP = 300;
 const OPEN_ORDER = new Set(['intent', 'ack', 'partial', 'unknown']);
 
 export interface ProjectionCheckpointState {
-  readonly version: 2;
+  readonly version: number;
   readonly snapshot: ExecutorSessionSnapshot;
   readonly turns: readonly ExecutorTurnView[];
   readonly cycleIndex: Readonly<Record<string, number>>;
