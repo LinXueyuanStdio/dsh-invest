@@ -1252,6 +1252,13 @@ const CSS = `
   word-break: break-word;
 }
 
+.dsh-invest-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-self: flex-start;
+}
+
 .dsh-invest-retry {
   align-self: flex-start;
   padding: 5px 12px;
@@ -1266,6 +1273,16 @@ const CSS = `
 
 .dsh-invest-retry:hover {
   background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-brand-primary, currentColor));
+}
+
+.dsh-invest-retry[data-variant='secondary'] {
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-retry[data-variant='secondary']:hover {
+  background: var(--dsw-alias-bg-layer-2, transparent);
 }
 
 .dsh-invest-retry:focus-visible {

@@ -592,7 +592,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
                 data-executor-session-error-home
                 onClick={onHome}
               >
-                {translate('executor.page.backHome')}
+                {translate('error.backHome')}
               </Button>
             )}
           </div>
