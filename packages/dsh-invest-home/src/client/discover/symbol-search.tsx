@@ -16,6 +16,7 @@ import {
   quoteSparkUri,
   type SymbolCatalogPort,
   type SymbolSearchEntry,
+  type SymbolSearchSurfaceRenderProps,
 } from 'dsh-invest/client';
 import type { Translate } from '../i18n.ts';
 
@@ -38,6 +39,8 @@ export interface HomeSymbolSearchProps {
   readonly openInstrument: (target: HomeOpenTarget, template?: string, name?: string) => boolean;
   /** 关闭弹窗/退栈。 */
   readonly onClose: () => void;
+  /** 页面栈/弹窗的收尾（来自核心 surface）；缺席时选中后自己关。 */
+  readonly pick?: SymbolSearchSurfaceRenderProps['pick'];
 }
 
 /**
@@ -56,11 +59,18 @@ export function HomeSymbolSearch(props: HomeSymbolSearchProps): ReactElement {
     loadQuotes: loadSymbolQuotes,
     sparkFor: (quote) => quoteSparkUri(quote),
     onPick: (entry: SymbolSearchEntry) => {
-      props.openInstrument({
-        venue: entry.venue,
-        ticker: entry.ticker,
-        ...(entry.market === undefined ? {} : { market: entry.market }),
-      }, undefined, entry.name ?? entry.ticker);
+      const open = (): void => {
+        props.openInstrument({
+          venue: entry.venue,
+          ticker: entry.ticker,
+          ...(entry.market === undefined ? {} : { market: entry.market }),
+        }, undefined, entry.name ?? entry.ticker);
+      };
+      if (props.pick !== undefined) {
+        props.pick(() => { open(); })(entry);
+        return;
+      }
+      open();
       props.onClose();
     },
     onClose: props.onClose,

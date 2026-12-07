@@ -93,7 +93,7 @@ type PageSeat = 'tab' | 'main';
 
 interface PageEntry<P = unknown> {
   readonly id: string;            // `page:<n>`，open 时生成
-  readonly kind: string;          // 'home-card' | 'instrument' | 'market:instrument' | 'executor-session' | 'onboarding'
+  readonly kind: string;          // 'home-card' | 'instrument' | 'market:instrument' | 'executor-session' | 'onboarding' | 'symbol-search'
   readonly params: P;
   readonly title: string;         // 已解析的标题
   readonly sharedId?: string;     // 共享元素 layoutId（卡片标题 ↔ 页面 header）
@@ -134,6 +134,10 @@ interface InvestPagesApi {
 
 - **数据仍由页面所属插件取**：`pages` 只管栈与渲染；卡详情用 home 的 `useCardData`，
   标的详情用 detail API。页面组件是插件的组件，`params` 足以定位。
+- **过渡页（`transient`）**：注册时写 `transient: true` 的页（标的搜索）不是目的地。
+  栈顶是它时，下一次 `open` **替换**它而不是压新页：栈深度不变，焦点/滚动由新的
+  整页接管，浏览器历史桥也不会把「选中 → 打开详情」记成两次前进。搜索页自己的
+  `pick` 包装先跑回调、再判断是否还在栈顶 —— 回调没有压页才退栈。
 - **注册按 kind**：home 注册 `home-card`（内部按 cardId 分发到 `HOME_CARD_DETAILS_SLOT`）；
   core 注册 `instrument` / `executor-session` / `onboarding`；market 注册 `market:instrument`
   （自己注册而不是复用 `instrument`，为了把卡上已有的报价作为 `quoteHint` 带进首屏）。

@@ -1277,28 +1277,6 @@ export const HOME_CSS = `
   font-size: 13px;
 }
 
-/*
- * symbol search 页面(页面栈):核心通用面板铺满正文,标题/返回由 PageHeader 画。
- */
-.dsh-invest-home-symbol-search-page {
-  box-sizing: border-box;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--dsw-alias-bg-base, #fff);
-  container-type: inline-size;
-}
-
-.dsh-invest-home-symbol-search-page-body {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-}
-
-
 .dsh-invest-home-account-body {
   display: flex;
   flex-direction: column;

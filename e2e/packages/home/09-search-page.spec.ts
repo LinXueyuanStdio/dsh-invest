@@ -11,7 +11,27 @@ import { openDiscover } from '../../support/home.ts';
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 test('US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选', async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
   const root = await openDiscover(page);
+
+  // 目录索引是异步建的:先等 600519 真的落库,再开搜索页。否则面板会在
+  // 索引就绪前给出「没有匹配」的确定空态,后面的行断言就只能怪网络。
+  const indexed = await page.evaluate(async () => {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      try {
+        const response = await fetch('/dsh-invest/catalog/search?q=600519&limit=5');
+        if (response.ok) {
+          const body = await response.json() as { rows?: unknown };
+          if (Array.isArray(body.rows) && body.rows.length > 0) return true;
+        }
+      } catch {
+        /* 索引还没开张 */
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    }
+    return false;
+  });
+  expect(indexed).toBe(true);
 
   const trigger = root.getByTestId('home-search-trigger');
   await expect(trigger).toBeVisible();
@@ -54,7 +74,6 @@ test('US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选'
   const stack = page.locator('[data-dsh-invest-page-stack]');
   await expect(stack).toBeVisible({ timeout: 15_000 });
   await expect(stack).toHaveAttribute('aria-label', /搜索标的|Search symbol/);
-  await expect(stack.getByTestId('home-search-page')).toBeVisible();
   await expect(stack.locator('.dsh-invest-watchlist-adddialog.is-panel')).toBeVisible();
   // 窄屏走页面栈,不是带遮罩的弹窗。
   await expect(page.locator('.dsh-invest-watchlist-add-backdrop')).toHaveCount(0);
@@ -101,12 +120,19 @@ test('US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选'
   }, { timeout: 90_000 }).not.toBe('pending');
   // 股票行主文案是名称,代码在副行;tablist 已收紧。
   await expect(rows.first().locator('.dsh-invest-watchlist-add-name strong')).toHaveText('贵州茅台');
-  await expect(rows.first().locator('.dsh-invest-watchlist-add-name small')).toContainText('600519.SS');
+  await expect(rows.first().locator('.dsh-invest-watchlist-add-name small')).toContainText('600519');
   const tabsHeight = await stack.locator('.dsh-invest-watchlist-add-tabs').evaluate((element) =>
     element.getBoundingClientRect().height);
   expect(tabsHeight).toBeLessThanOrEqual(41);
   await page.screenshot({ path: testInfo.outputPath('mobile-search-page.png') });
 
+  // 单选模式:左列是聚合行,右列才是可点的交易所行。点一只票:搜索页被
+  // 标的详情替换,不是「详情压在搜索页上」,也不把详情退掉。
+  await stack.locator('.dsh-invest-watchlist-add-venue').first().click();
+  await expect(page.locator('[data-testid="instrument-detail-page"][data-variant="page"]').last())
+    .toBeVisible({ timeout: 20_000 });
+  await expect(stack.locator('.dsh-invest-watchlist-adddialog.is-panel')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('mobile-search-picked.png') });
   await page.keyboard.press('Escape');
   await expect(stack).toHaveCount(0, { timeout: 15_000 });
   await expect(trigger).toBeFocused();

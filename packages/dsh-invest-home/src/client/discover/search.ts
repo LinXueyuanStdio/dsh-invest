@@ -83,31 +83,6 @@ export class SearchUnavailable extends Error {
   }
 }
 
-/**
- * 视口窄于此值时把搜索做成页面栈的一整页;宽于它则用弹窗。
- *
- * 判据是视口宽度:窄屏整页有返回手势与更多结果空间,宽屏弹窗不打断当前页面。
- */
-export const SEARCH_PAGE_MAX_WIDTH = 640;
-
-/** 当前视口宽度(没有 window 时 0)。 */
-function viewportWidth(): number {
-  try {
-    return typeof window === 'undefined' ? 0 : window.innerWidth;
-  } catch {
-    return 0;
-  }
-}
-
-/**
- * 这次点击该开整页还是弹窗。
- * @param width - 视口宽度;缺省读 `window.innerWidth`。
- * @returns 窄屏为 true。
- */
-export function preferSearchPage(width: number = viewportWidth()): boolean {
-  return width > 0 && width < SEARCH_PAGE_MAX_WIDTH;
-}
-
 /** 目录来源的 id。 */
 export const CATALOG_SEARCH_PROVIDER_ID = 'catalog';
 

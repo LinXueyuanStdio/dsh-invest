@@ -20,7 +20,7 @@
  * @module dsh-invest/client/components/session-launcher
  */
 
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { Button, Checkbox, Input, Modal, SegmentedControl, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo } from '../../shared/backtest/engines.ts';
@@ -41,10 +41,12 @@ import { instrumentKeyOf, instrumentLabelOf, riskLimitsOf, type OrderInstrumentR
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import type { InstallationView } from '../downloads-api.ts';
+import type { InvestPagesApi } from '../invest/pages.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import { sourceLabel } from '../trading-format.ts';
 import { accountVenueOf } from '../trading-account.ts';
 import { SymbolSearchPanel, type SymbolSearchEntry } from './symbol-search-panel.tsx';
+import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from '../symbol-search/surface.tsx';
 
 /** 启动器的两种模式。 */
 export type ExecutorSessionLauncherMode = 'live' | 'backtest';
@@ -80,6 +82,8 @@ export interface ExecutorSessionLauncherProps {
   readonly availableExecutors?: readonly InstallationView[];
   /** 全不可用时跳转管理页；缺省不显示按钮。 */
   readonly onOpenSimulator?: () => void;
+  /** 页面栈；缺省读当前工作台服务。 */
+  readonly pages?: InvestPagesApi;
 }
 
 /** 一项成本缺失时的占位符(与交易页其它缺失值同一套记号)。 */
@@ -166,7 +170,7 @@ function accountModeLabel(t: Translate, mode: string): string {
  * @param props - 见 {@link ExecutorSessionLauncherProps}。
  * @returns 对话框。
  */
-export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted, sourceLabels, availableExecutors, onOpenSimulator }: ExecutorSessionLauncherProps): ReactElement {
+export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted, sourceLabels, availableExecutors, onOpenSimulator, pages }: ExecutorSessionLauncherProps): ReactElement {
   // 账户列表里没有 paper：paper 的账本属于每条 Executor Session，不在这里选全局账户。
   const accounts = (providedAccounts ?? strategy.accounts).filter((item) => item.mode !== 'paper');
   const [mode, setMode] = useState<ExecutorSessionLauncherMode>(initialMode);
@@ -218,8 +222,6 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const [riskRulesNonce, setRiskRulesNonce] = useState(0);
   /** 用户亲手选过的规则;没选过时跟着策略/账户的默认值走。 */
   const [riskRuleChoice, setRiskRuleChoice] = useState<string | undefined>(undefined);
-  /** 打开的是哪个模式的标的搜索;undefined = 关着。 */
-  const [pickerOpen, setPickerOpen] = useState<ExecutorSessionLauncherMode | undefined>(undefined);
   /** live/testnet 账户的执行器场馆(异步查 `/executors`;paper 自带 venue)。 */
   const [accountVenue, setAccountVenue] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -300,6 +302,63 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
     : (accountVenue === undefined ? [] : [accountVenue]);
   /* 回测没有执行目标,行情从策略的第一个数据源读,所以候选按同一个 venue 收窄。 */
   const backtestVenues: readonly string[] = sources.length === 0 ? [] : [sources[0]!.toLowerCase()];
+
+  const pickerSurface = useRef<SymbolSearchSurfaceHandle | null>(null);
+  const [pickerShowing, setPickerShowing] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+    pickerSurface.current?.close();
+    pickerSurface.current = null;
+  }, []);
+  const openPicker = useCallback((target: ExecutorSessionLauncherMode): void => {
+    pickerSurface.current?.close();
+    const handle = openSymbolSearchSurface({
+      title: t('pick.title'),
+      ...(pages === undefined ? {} : { pages }),
+      onClose: () => {
+        pickerSurface.current = null;
+        if (alive.current) setPickerShowing(false);
+      },
+      render: ({ mode, close, pick }) => (
+        <SymbolSearchPanel
+          t={t}
+          mode={mode}
+          selection={target === 'live' ? 'multiple' : 'single'}
+          venues={target === 'live' ? targetVenues : backtestVenues}
+          {...(sourceLabels === undefined ? {} : { venueLabels: sourceLabels })}
+          initialSelected={target === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestInstrument === undefined ? [] : [backtestInstrument.ticker])}
+          {...(target === 'live' ? { confirmLabel: t('trading.session.symbolSearch.confirm') } : {})}
+          search={async ({ q, venues, limit, offset }) => {
+            const page = await searchSymbols({
+              venues,
+              ...(q === '' ? {} : { q }),
+              limit: Math.min(2_000, offset + limit),
+            });
+            return { rows: page.rows.slice(offset), total: page.total };
+          }}
+          {...(target === 'live' ? {} : {
+            onPick: pick((entry: SymbolSearchEntry) => {
+              setBacktestInstrument(orderInstrumentOf(entry));
+            }),
+          })}
+          onConfirm={target === 'live'
+            ? (entries) => {
+              setSymbols(entries.map(orderInstrumentOf));
+            }
+            : undefined}
+          onClose={close}
+        />
+      ),
+    });
+    pickerSurface.current = handle;
+    /*
+     * 页面栈(工作台内)在宿主 Modal 的遮罩(1000)之下:整页模式打开时先收起
+     * 启动器，等它关了再原样回来（状态在这个组件里，不在 Modal 子树里）。弹窗
+     * 模式的 z-index 本来就高于 Modal，桌面观感不变。
+     */
+    if (handle.mode === 'panel') setPickerShowing(true);
+  }, [backtestInstrument, backtestVenues, pages, sourceLabels, symbols, t, targetVenues]);
 
   /* 账户场馆:异步查一次执行器;查不到就退回账户自带的 venue。 */
   const accountExecutorId = account?.executorId;
@@ -488,7 +547,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    */
   return (
     <Modal
-      open
+      open={!pickerShowing}
       title={t('trading.session.title')}
       closeLabel={t('trading.session.close')}
       // 创建请求进行中不关弹窗:关掉既看不到错误,也会把成功回调丢到已卸载的组件上。
@@ -645,7 +704,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                   data-testid="session-symbol-pick"
                   disabled={busy || targetVenues.length === 0}
                   title={targetVenues.length === 0 ? t('trading.session.check.noTarget') : undefined}
-                  onClick={() => { setPickerOpen('live'); }}
+                  onClick={() => { openPicker('live'); }}
                 >
                   {t('trading.session.chooseSymbols')}
                 </Button>
@@ -736,7 +795,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                   className="dsh-invest-session-pick"
                   data-testid="session-backtest-symbol"
                   disabled={busy || backtestVenues.length === 0}
-                  onClick={() => { setPickerOpen('backtest'); }}
+                  onClick={() => { openPicker('backtest'); }}
                 >
                   {t('trading.session.chooseSymbols')}
                 </Button>
@@ -857,39 +916,6 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
         {mode === 'backtest' ? <p className="dsh-invest-session-caveat">{t('trading.backtest.note')}</p> : null}
 
         {/* 实盘 + 自动模式:启动即下单。确认必须是勾选(不是默认值),否则禁用启动。 */}
-        {pickerOpen === undefined ? null : (
-          <SymbolSearchPanel
-            t={t}
-            mode="dialog"
-            selection={pickerOpen === 'live' ? 'multiple' : 'single'}
-            venues={pickerOpen === 'live' ? targetVenues : backtestVenues}
-            {...(sourceLabels === undefined ? {} : { venueLabels: sourceLabels })}
-            initialSelected={pickerOpen === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestInstrument === undefined ? [] : [backtestInstrument.ticker])}
-            {...(pickerOpen === 'live' ? { confirmLabel: t('trading.session.symbolSearch.confirm') } : {})}
-            search={async ({ q, venues, limit, offset }) => {
-              const page = await searchSymbols({
-                venues,
-                ...(q === '' ? {} : { q }),
-                limit: Math.min(2_000, offset + limit),
-              });
-              return { rows: page.rows.slice(offset), total: page.total };
-            }}
-            {...(pickerOpen === 'live' ? {} : {
-              onPick: (entry: SymbolSearchEntry) => {
-                setBacktestInstrument(orderInstrumentOf(entry));
-                setPickerOpen(undefined);
-              },
-            })}
-            onConfirm={pickerOpen === 'live'
-              ? (entries) => {
-                setSymbols(entries.map(orderInstrumentOf));
-                setPickerOpen(undefined);
-              }
-              : undefined}
-            onClose={() => { setPickerOpen(undefined); }}
-          />
-        )}
-
         <div className="dsh-invest-session-footer">
           {/* 闸门贴着按钮:它要读的东西和它挡住的按钮在同一屏,滚不走。 */}
           {needsLiveApproval ? (

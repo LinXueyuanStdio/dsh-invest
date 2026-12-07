@@ -50,6 +50,7 @@ import type { Translate } from '../../i18n.ts';
 import type { ExecutorInfo } from '../../trading-api.ts';
 import { addDays, endOfDay, formatDay, parseDay, startOfDay } from './date.ts';
 import { SymbolSearchPanel } from '../symbol-search-panel.tsx';
+import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from '../../symbol-search/surface.tsx';
 
 /** 起点预设(天);顺序就是按钮顺序。 */
 const PRESET_DAYS = [7, 30, 90] as const;
@@ -179,6 +180,11 @@ export function NewDownloadDialog({
   const [rankText, setRankText] = useState('100');
   const [symbols, setSymbols] = useState<readonly string[]>([]);
   const [picking, setPicking] = useState<'symbols' | undefined>(undefined);
+  const symbolSurface = useRef<SymbolSearchSurfaceHandle | null>(null);
+  useEffect(() => () => {
+    symbolSurface.current?.close();
+    symbolSurface.current = null;
+  }, []);
   /** 下载目录按 cursor 翻页；面板按 offset 要行，所以在这里把已取过的页缓存下来。 */
   const symbolPages = useRef(new Map<string, { rows: string[]; total: number; cursor: string | null; done: boolean }>());
   const [error, setError] = useState<string | undefined>(undefined);
@@ -481,7 +487,53 @@ export function NewDownloadDialog({
                           size="sm"
                           variant="outline"
                           data-action="pick-symbols"
-                          onClick={() => { setPicking('symbols'); }}
+                          onClick={() => {
+                            if (market === undefined) return;
+                            symbolSurface.current?.close();
+                            setPicking('symbols');
+                            symbolSurface.current = openSymbolSearchSurface({
+                              title: t('pick.title'),
+                              onClose: () => { symbolSurface.current = null; setPicking(undefined); },
+                              render: ({ mode, close }) => (
+                                <SymbolSearchPanel
+                                  t={t}
+                                  mode={mode}
+                                  selection="multiple"
+                                  venues={[market.venue]}
+                                  initialSelected={symbols}
+                                  confirmLabel={t('downloads.symbol.apply')}
+                                  search={async ({ q, limit, offset }) => {
+                                    const cacheKey = `${market.venue}\u0000${market.marketType}\u0000${q}`;
+                                    let cache = symbolPages.current.get(cacheKey);
+                                    if (cache === undefined) {
+                                      cache = { rows: [], total: 0, cursor: null, done: false };
+                                      symbolPages.current.set(cacheKey, cache);
+                                    }
+                                    while (!cache.done && cache.rows.length < offset + limit) {
+                                      const page = await api.listSymbols({
+                                        venue: market.venue,
+                                        marketType: market.marketType,
+                                        order: 'symbol',
+                                        limit: 200,
+                                        ...(q === '' ? {} : { q }),
+                                        ...(cache.cursor === null ? {} : { cursor: cache.cursor }),
+                                      });
+                                      cache.rows.push(...page.symbols);
+                                      cache.total = page.total;
+                                      cache.cursor = page.nextCursor;
+                                      cache.done = page.nextCursor === null || page.symbols.length === 0;
+                                    }
+                                    return {
+                                      rows: cache.rows.slice(offset, offset + limit).map((ticker) => ({ venue: market.venue, ticker })),
+                                      total: cache.total,
+                                    };
+                                  }}
+                                  onClose={close}
+                                  onConfirm={(entries) => { setSymbols(entries.map((entry) => entry.ticker)); setError(undefined); }}
+                                />
+                              ),
+                            });
+                          }}
                         >
                           {t('downloads.new.selector.pick')}
                         </Button>
@@ -550,44 +602,6 @@ export function NewDownloadDialog({
         </div>
       </Modal>
 
-      {picking === 'symbols' && market !== undefined ? (
-        <SymbolSearchPanel
-          t={t}
-          mode="dialog"
-          selection="multiple"
-          venues={[market.venue]}
-          initialSelected={symbols}
-          confirmLabel={t('downloads.symbol.apply')}
-          search={async ({ q, limit, offset }) => {
-            const cacheKey = `${market.venue}\u0000${market.marketType}\u0000${q}`;
-            let cache = symbolPages.current.get(cacheKey);
-            if (cache === undefined) {
-              cache = { rows: [], total: 0, cursor: null, done: false };
-              symbolPages.current.set(cacheKey, cache);
-            }
-            while (!cache.done && cache.rows.length < offset + limit) {
-              const page = await api.listSymbols({
-                venue: market.venue,
-                marketType: market.marketType,
-                order: 'symbol',
-                limit: 200,
-                ...(q === '' ? {} : { q }),
-                ...(cache.cursor === null ? {} : { cursor: cache.cursor }),
-              });
-              cache.rows.push(...page.symbols);
-              cache.total = page.total;
-              cache.cursor = page.nextCursor;
-              cache.done = page.nextCursor === null || page.symbols.length === 0;
-            }
-            return {
-              rows: cache.rows.slice(offset, offset + limit).map((ticker) => ({ venue: market.venue, ticker })),
-              total: cache.total,
-            };
-          }}
-          onClose={() => { setPicking(undefined); }}
-          onConfirm={(entries) => { setSymbols(entries.map((entry) => entry.ticker)); setPicking(undefined); setError(undefined); }}
-        />
-      ) : null}
     </>
   );
 }

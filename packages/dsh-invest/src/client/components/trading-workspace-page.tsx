@@ -1080,6 +1080,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             accounts={state.accounts.items}
             sourceLabels={sourceLabels}
             availableExecutors={availableInstallations}
+            {...(pages === undefined ? {} : { pages })}
             onOpenSimulator={() => { setBacktest(undefined); setSimulatorRow(undefined); setSimulatorOpen(true); }}
             // 默认停在「实时 / 模拟盘」;回测是用户的显式选择(输入 66)。
             mode="live"

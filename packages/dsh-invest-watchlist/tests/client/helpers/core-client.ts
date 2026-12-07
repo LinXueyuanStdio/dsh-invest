@@ -29,6 +29,11 @@ export function PageHeader(props: {
 }
 
 export { SymbolSearchPanel } from '../../../../dsh-invest/src/client/components/symbol-search-panel.tsx';
+export { openSymbolSearchSurface, SYMBOL_SEARCH_PAGE_KIND } from '../../../../dsh-invest/src/client/symbol-search/surface.tsx';
+export type {
+  SymbolSearchSurfaceHandle,
+  SymbolSearchSurfaceRender,
+} from '../../../../dsh-invest/src/client/symbol-search/surface.tsx';
 export { loadSymbolQuotes } from '../../../../dsh-invest/src/client/symbol-catalog.ts';
 export { quoteSparkUri, sparkDataUri } from '../../../../dsh-invest/src/client/spark.ts';
 export {

@@ -85,6 +85,7 @@ import {
   Search,
   Settings2,
 } from 'lucide-react';
+import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle, type SymbolSearchSurfaceRender } from 'dsh-invest/client';
 import type {
   InstrumentDetailInstance,
   InstrumentDetailTarget,
@@ -100,6 +101,27 @@ import type {
 import { WATCHLIST_DYNAMIC_PAGE, WATCHLIST_WINDOW_ID } from '../constants.ts';
 import { clearDynamicPageFace, setDynamicPageFace } from '../dynamic-page.tsx';
 
+/** 「添加标的」打开时需要的自选侧数据；每次渲染刷新，供页面/弹窗重画。 */
+interface AddSymbolSurfaceState {
+  readonly t: Translate;
+  readonly symbolT: Translate;
+  readonly api: WatchlistApi;
+  readonly groupId: string | undefined;
+  readonly locale: string | undefined;
+  readonly sources: readonly WatchlistSourceInfo[] | undefined;
+  readonly sourcesFailed: boolean;
+  readonly reloadSources: () => Promise<readonly WatchlistSourceInfo[] | undefined>;
+  readonly watchlistIds: ReadonlySet<string>;
+  readonly existingIds: ReadonlySet<string>;
+  readonly onAdd: (items: ReadonlyArray<{
+    venue: string;
+    ticker: string;
+    market?: string;
+    name?: string;
+    groupId: string;
+  }>) => Promise<boolean>;
+}
+
 /**
  * 行情无关的视图用这一份空表,而不是每次 `new Map()`。
  *
@@ -109,7 +131,7 @@ import { clearDynamicPageFace, setDynamicPageFace } from '../dynamic-page.tsx';
 const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 
 import { instrumentRefKey } from 'dsh-invest/identity';
-import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
+import { createWatchlistApi, type FetchLike, type WatchlistApi, type WatchlistSourceInfo } from '../api.ts';
 
 
 import { observePanelVisibility } from '../visibility.ts';
@@ -698,7 +720,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [rowView, setRowViewState] = useState<RowView>(() => readRowView());
   const [rowModeOpen, setRowModeOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
   const [dynamicOpen, setDynamicOpen] = useState(false);
   /** 窄屏时表单在核心页面栈里；此时不画弹窗。 */
   const [dynamicPageOpen, setDynamicPageOpen] = useState(false);
@@ -1066,6 +1087,39 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, [registry]);
 
   const document = state.document;
+  /*
+   * 「添加标的」的面板可能挂在页面上（窄屏）也挂在弹窗里（宽屏）。句柄与最新
+   * 数据都放在 ref 里：打开动作在工具栏回调里调用，数据随渲染更新。
+   */
+  const addSurface = useRef<SymbolSearchSurfaceHandle | null>(null);
+  const addState = useRef<AddSymbolSurfaceState | undefined>(undefined);
+  const openAddDialogRef = useRef<() => void>(() => { /* 依赖就绪后赋值 */ });
+  const buildAddRender = useCallback((): SymbolSearchSurfaceRender => ({ mode, close }) => {
+    const current = addState.current;
+    if (current === undefined) return createElement('div');
+    return createElement(AddSymbolDialog, {
+      t: current.t,
+      symbolT: current.symbolT,
+      mode,
+      api: current.api,
+      ...(current.groupId === undefined ? {} : { groupId: current.groupId }),
+      locale: current.locale,
+      ...(current.sources === undefined ? {} : { sources: current.sources }),
+      sourcesFailed: current.sourcesFailed,
+      onReloadSources: current.reloadSources,
+      watchlistIds: current.watchlistIds,
+      existingIds: current.existingIds,
+      onAdd: current.onAdd,
+      onClose: close,
+    });
+  }, []);
+  useEffect(() => {
+    addSurface.current?.update(buildAddRender());
+  }, [buildAddRender, sources, sourcesFailed]);
+  useEffect(() => () => {
+    addSurface.current?.close();
+    addSurface.current = null;
+  }, []);
   const groups = document?.groups ?? [];
   /*
    * 持仓服务可能晚到（插件注册顺序不归我们管）:订阅它，到了才画「持仓」页签。
@@ -1801,7 +1855,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       stack.pop();
       focusGrid();
     },
-    search: () => { setAddOpen(true); },
+    search: () => { openAddDialogRef.current(); },
   };
 
   /**
@@ -2646,7 +2700,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'data-testid': 'batch-add-button',
       'aria-label': t('batch.open'),
       title: t('batch.open'),
-      onClick: () => { setAddOpen(true); },
+      onClick: () => { openAddDialogRef.current(); },
     }, createElement(Plus, { className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true' })))
     : null;
   const settingsButton = createElement('div', {
@@ -2796,26 +2850,32 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     .filter((key) => !hotbar[key])
     .map((key) => ` hotbar-no-${key}`)
     .join('');
-  const addDialog = addOpen
-    ? createPortal(createElement(AddSymbolDialog, {
-      t,
-      symbolT,
-      api,
-      ...(addGroupId === undefined ? {} : { groupId: addGroupId }),
-      locale,
-      ...(sources === undefined ? {} : { sources }),
-      sourcesFailed,
-      onReloadSources: reloadSources,
-      watchlistIds: new Set((document?.items ?? []).map((item) => instrumentRefKey(item))),
-      existingIds: addExisting,
-      onAdd: async (list) => {
-        const ok = await store.add(list);
-        if (ok) notify(t('batch.added', { n: list.length }));
-        return ok;
-      },
-      onClose: () => setAddOpen(false),
-    }), globalThis.document.body)
-    : null;
+  addState.current = {
+    t,
+    symbolT,
+    api,
+    groupId: addGroupId,
+    locale,
+    sources,
+    sourcesFailed,
+    reloadSources,
+    watchlistIds: new Set((document?.items ?? []).map((item) => instrumentRefKey(item))),
+    existingIds: addExisting,
+    onAdd: async (list) => {
+      const ok = await store.add(list);
+      if (ok) notify(t('batch.added', { n: list.length }));
+      return ok;
+    },
+  };
+  openAddDialogRef.current = (): void => {
+    addSurface.current?.close();
+    addSurface.current = openSymbolSearchSurface({
+      title: symbolT('add.title'),
+      ...(props.pages === undefined ? {} : { pages: props.pages }),
+      onClose: () => { addSurface.current = null; },
+      render: buildAddRender(),
+    });
+  };
 
   const toastNode = toast === undefined
     ? null
@@ -3136,7 +3196,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClose: closeDynamic,
     })
     : null,
-  addDialog,
   settingsOpen
     ? createElement(TableSettings, {
       t,
