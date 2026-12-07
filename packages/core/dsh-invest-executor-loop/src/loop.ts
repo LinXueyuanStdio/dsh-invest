@@ -498,6 +498,13 @@ class ExecutorLoopImpl implements ExecutorLoop {
     item: InboxItem,
     refs: Record<string, string> | undefined,
   ): Promise<AuthorizeDecision> {
+    /*
+     * 同一 action 已经有一条在等裁决的请求：只把 item 继续挂着，不再写第二条
+     * approval/request。每次 tick 都用新 cycleId 生成新 approvalId 的话，人会
+     * 看到同一张单挂出多张审批卡，pendingApprovals 也会跟着涨。
+     */
+    const waiting = this.deferred.get(item.actionId);
+    if (waiting !== undefined) return { outcome: 'ask', request: waiting.request, defer: true };
     const approvalId = this.approvalIdOf(item);
     await this.write({
       v: 2,
