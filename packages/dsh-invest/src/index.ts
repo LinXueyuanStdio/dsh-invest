@@ -4005,6 +4005,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         const feed = await routerFeedFor({ cwd: root });
         const result = await feed.bars({
           venue: query.venue,
+          ...(query.market === undefined ? {} : { market: query.market }),
           ticker: query.ticker,
           timeframe: query.timeframe,
           limit,
@@ -4021,6 +4022,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         const sub = live.subscribe(
           {
             venue: query.venue,
+            ...(query.market === undefined ? {} : { market: query.market }),
             ticker: query.ticker,
             timeframe: query.timeframe,
             ...(query.session === undefined ? {} : { session: query.session }),

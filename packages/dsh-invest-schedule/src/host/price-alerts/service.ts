@@ -128,7 +128,17 @@ function specOf(record: PriceAlertRecord): PriceAlertSpec {
 }
 
 function subjectOf(rule: PriceAlertRule): InvestMarketWatchSubject {
-  return { venue: rule.venue, ticker: rule.ticker, timeframe: rule.timeframe };
+  return {
+    venue: rule.venue,
+    ...(rule.marketType === undefined ? {} : { market: rule.marketType }),
+    ticker: rule.ticker,
+    timeframe: rule.timeframe,
+  };
+}
+
+/** 出错时的标的身份：`binance/linear-usdt NVDAUSDT (60m)`。 */
+function identityOf(rule: PriceAlertRule): string {
+  return `${rule.venue}${rule.marketType === undefined ? '' : `/${rule.marketType}`} ${rule.ticker} (${rule.timeframe})`;
 }
 
 function promptOf(record: PriceAlertRecord, bar: InvestMarketWatchBar): string {
@@ -461,7 +471,7 @@ export class PriceAlertService {
       });
     } catch (error) {
       if (this.tokens.get(id) !== token) return;
-      this.fail(id, record, errorOf(error), true);
+      this.fail(id, record, `${identityOf(record.rule)}: ${errorOf(error)}`, true);
       return;
     }
     if (this.tokens.get(id) !== token) return;

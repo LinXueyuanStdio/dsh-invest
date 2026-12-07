@@ -25,6 +25,8 @@ import {
 /** 一次上游读取。端口由 core 注入。 */
 export interface MarketWatchReadQuery {
   readonly venue: string;
+  /** 规范市场键；缺省时由行情面按 ticker 形状推断。 */
+  readonly market?: string;
   readonly ticker: string;
   /** Vela 写法；由本模块翻译。 */
   readonly timeframe: string;
@@ -115,6 +117,7 @@ export function createInvestMarketWatch(deps: InvestMarketWatchDeps): InvestMark
   const rootOf = (workspace: string | undefined): string => workspace ?? deps.defaultRoot();
   const queryOf = (subject: InvestMarketWatchSubject, timeframe: string): MarketWatchReadQuery => ({
     venue: subject.venue,
+    ...(subject.market === undefined ? {} : { market: subject.market }),
     ticker: subject.ticker,
     timeframe,
     ...(subject.session === undefined ? {} : { session: subject.session }),
