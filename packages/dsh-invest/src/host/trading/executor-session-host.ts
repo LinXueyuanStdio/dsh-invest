@@ -47,6 +47,32 @@ import {
  * - **读侧只读日志**。`read`/`list`/`inspect` 直接走 persistence：不打开句柄、不占写者，
  *   所以另一个进程持锁时列表照样能读；代价是每次都要把日志读一遍（折叠状态本来就需要）。
  */
+/** 一次审批裁决的通知内容。 */
+export interface ApprovalDecision {
+  readonly approvalId: string;
+  readonly actionId?: string;
+  readonly outcome: 'approved' | 'rejected';
+  readonly by?: string;
+}
+
+/** `approval/decided` → 通知内容；形状不对就当没有。actionId 在 refs 上。 */
+function approvalDecisionOf(data: unknown, refs: unknown): ApprovalDecision | undefined {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return undefined;
+  const row = data as Record<string, unknown>;
+  const approvalId = typeof row['approvalId'] === 'string' ? row['approvalId'] : undefined;
+  const outcome = row['outcome'] === 'approved' ? 'approved' as const : row['outcome'] === 'rejected' ? 'rejected' as const : undefined;
+  if (approvalId === undefined || outcome === undefined) return undefined;
+  const action = refs !== null && typeof refs === 'object' && !Array.isArray(refs)
+    ? (refs as Record<string, unknown>)['action']
+    : undefined;
+  return {
+    approvalId,
+    outcome,
+    ...(typeof action === 'string' ? { actionId: action } : {}),
+    ...(typeof row['by'] === 'string' ? { by: row['by'] } : {}),
+  };
+}
+
 export interface ExecutorSessionHostOptions {
   readonly persistence: ExecutorSessionPersistence;
   /**
@@ -97,6 +123,15 @@ export interface ExecutorSessionHostOptions {
     fire: TriggerFire,
     definition: TriggerDefinition,
   ) => Promise<TriggerOutcome> | TriggerOutcome;
+  /**
+   * 一次审批裁决之后的通知；缺席 = 不通知。
+   *
+   * 裁决只落在日志里，agent 靠它才知道「批了还是拒了」。
+   */
+  readonly onApprovalDecided?: (
+    handle: ExecutorSessionHandle,
+    decision: ApprovalDecision,
+  ) => void;
   /** 注入恢复端口；缺席 = 不恢复（不猜 agent inbox 的形状）。 */
   readonly injections?: (executorSessionId: string) => {
     recover(input: {
@@ -338,7 +373,13 @@ export function createExecutorSessionHost(
     }
     const pending = building.get(handle.id);
     if (pending !== undefined && pending.handle === handle) return pending.promise;
-    const append = (event: PendingExecutorEvent): Promise<void> => service.append(handle, event);
+    const append = (event: PendingExecutorEvent): Promise<void> => {
+      const written = service.append(handle, event);
+      if (event.type !== 'approval/decided') return written;
+      const decision = approvalDecisionOf(event.data, event.refs);
+      if (decision === undefined) return written;
+      return written.then(() => { options.onApprovalDecided?.(handle, decision); });
+    };
     const readEvents = async (): Promise<readonly ExecutorEvent[]> => {
       const events: ExecutorEvent[] = [];
       for await (const event of handle.events()) events.push(event);

@@ -293,12 +293,59 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           basis: { type: 'string' },
         },
       },
+      examples: [{
+        instrument: { venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt' },
+        side: 'buy',
+        type: 'limit',
+        qty: '0.5',
+        price: '130',
+      }, {
+        instrument: { venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt' },
+        side: 'sell',
+        type: 'stop-market',
+        qty: '0.5',
+        stopPrice: '133.9',
+        referencePrice: '137.3',
+        reduceOnly: true,
+      }],
+      returns: {
+        type: 'object',
+        description: '受理回执；成交与否由 order.sync / snapshot 收敛',
+        properties: {
+          clientOrderId: { type: 'string' },
+          status: { type: 'string', enum: ['accepted', 'rejected'] },
+          data: { type: 'object' },
+        },
+      },
+      errors: [
+        'bad-args', 'rejected', 'authorize-denied', 'symbol-not-allowed',
+        'max-order-notional', 'max-position-notional', 'max-daily-notional',
+        'max-daily-orders', 'order-too-small', 'instrument-identity-missing',
+      ],
     },
     ...(typeof input.trading.cancel === 'function'
-      ? [{ name: 'order.cancel', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const }]
+      ? [{
+        name: 'order.cancel', owner: 'executor' as const, riskClass: 'write' as const,
+        inputSchema: {
+          type: 'object',
+          required: ['clientOrderId'],
+          properties: {
+            clientOrderId: { type: 'string', description: '下单回执里的 clientOrderId。' },
+          },
+        },
+        examples: [{ clientOrderId: 'es_xxx-<下单时的 actionId>' }],
+        returns: { type: 'object', properties: { cancelled: { type: 'boolean' } } },
+        errors: ['bad-args', 'unknown-order'],
+      }]
       : []),
     ...(typeof input.trading.openOrders === 'function' && typeof input.trading.orderStatus === 'function'
-      ? [{ name: 'order.sync', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const }]
+      ? [{
+        name: 'order.sync', owner: 'executor' as const, riskClass: 'write' as const,
+        inputSchema: { type: 'object', properties: {} },
+        examples: [{}],
+        returns: { type: 'object', description: '把已成交/已撤的单收口；没有新填充也返回成功' },
+        errors: ['bad-args'],
+      }]
       : []),
     ...(typeof input.trading.configureAccount === 'function'
       ? [

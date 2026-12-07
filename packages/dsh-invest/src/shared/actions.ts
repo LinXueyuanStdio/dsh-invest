@@ -9,6 +9,8 @@
  * @module dsh-invest/shared/actions
  */
 
+import { ACTION_DOCS } from './actions/docs.ts';
+
 /** 动作在哪一侧执行。路由只看这一个字段。 */
 export type ActionSide = 'client' | 'host';
 
@@ -145,6 +147,14 @@ export interface InvestActionInfo {
   readonly idempotency: 'pure' | 'mutable';
   /** 超过这个时间就是 unknown,不是失败。 */
   readonly timeoutMs?: number;
+  /** 成功时返回值的形状;进 `list_actions` / `view_action`,agent 不用跑一次才知道。 */
+  readonly returns?: ActionArgsSchema;
+  /** 一条可直接照抄的参数示例。 */
+  readonly examples?: readonly unknown[];
+  /** 这个动作会返回的失败码。 */
+  readonly errors?: readonly ActionErrorCode[];
+  /** 联动：这一步前后通常接哪些动作。 */
+  readonly links?: readonly string[];
 }
 
 /**
@@ -294,6 +304,7 @@ export function actionClassOf(
  * @returns 元数据(不含 `run`;`class` 一定已物化,agent 不必再推)。
  */
 export function actionInfo(action: InvestAction): InvestActionInfo {
+  const doc = ACTION_DOCS[action.name];
   const info: InvestActionInfo = {
     name: action.name,
     side: action.side,
@@ -304,6 +315,16 @@ export function actionInfo(action: InvestAction): InvestActionInfo {
     ...(action.autoOpen === undefined ? {} : { autoOpen: action.autoOpen }),
     ...(action.displayAt === undefined ? {} : { displayAt: action.displayAt }),
     ...(action.timeoutMs === undefined ? {} : { timeoutMs: action.timeoutMs }),
+    ...(action.returns === undefined ? {} : { returns: action.returns }),
+    ...(action.examples === undefined ? {} : { examples: action.examples }),
+    ...(action.errors === undefined ? {} : { errors: action.errors }),
+    ...(action.links === undefined ? {} : { links: action.links }),
+    ...(doc === undefined ? {} : {
+      ...(action.returns !== undefined || doc.returns === undefined ? {} : { returns: doc.returns }),
+      ...(action.examples !== undefined || doc.examples === undefined ? {} : { examples: doc.examples }),
+      ...(action.errors !== undefined || doc.errors === undefined ? {} : { errors: doc.errors as readonly ActionErrorCode[] }),
+      ...(action.links !== undefined || doc.links === undefined ? {} : { links: doc.links }),
+    }),
   };
   return info;
 }

@@ -118,6 +118,7 @@ export const TOOL_DESCRIPTION =
   + '· list_actions —— 列出动作名/title/side/class/args schema;args.query 按名称或标题过滤,args.auto_open_path 把面板停在 chart / watchlist / strategy 或插件页。没有页面时也返回清单,并在 reminder 里说明原因;客户端动作只在画着本会话的页面 ready 后出现。\n'
   + '· view_action —— 读一个动作的完整参数 schema、示例与副作用;args.name 是动作名(如 chart.run_script)。清单被截断或参数不确定时先查它。\n'
   + '2) 其余 name 都是正常动作调用:args 按该动作的 schema 填;先 list_actions / view_action 查清楚,不要猜参数名。\n'
+  + '· 每个动作带 returns(成功结果形状)、examples(可照抄的参数)、links(联动:下一步常接哪个动作);错误码在 errors 里。\n'
   + '执行面:动作默认在后台执行,不需要打开面板。class=render(截图类)必须由画着本会话的页面执行;class=display 只把结果建议到某个页面。\n'
   + '返回:成功是 完成(...);业务拒绝是 未完成(code);工具/路由失败是 失败(code):说明。bad-args / action-unknown 按提示修正;client-unavailable / blocked-session 不要连环重试;timeout 先读状态确认,不要直接重试。\n'
   + '本部署可能在末尾追加动作分组说明;具体动作与参数仍以 list_actions / view_action 为准。';

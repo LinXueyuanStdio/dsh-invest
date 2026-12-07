@@ -158,13 +158,45 @@ function argsOf(call: ActionCall): Record<string, unknown> | undefined {
   return plain(call.args);
 }
 
+/**
+ * 一条触发器的参数契约。世界里每种 kind 的 params 都不一样，动作面必须点名，
+ * 否则 agent 只能读代码或先犯错再改。
+ */
 const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
   type: 'object',
   required: ['kind', 'params'],
   properties: {
     triggerId: { type: 'string', minLength: 1 },
-    kind: { type: 'string', minLength: 1 },
-    params: { type: 'object' },
+    kind: { type: 'string', enum: [...TRIGGER_KINDS], description: '触发器种类；params 的形状由它决定' },
+    params: {
+      description: '按 kind 选择对应的参数；market.watch 的价格穿越是唯一有固定契约的一种',
+      oneOf: [
+        {
+          type: 'object',
+          description: 'market.watch：收盘价穿过 level 时 fire',
+          required: ['channel', 'venue', 'instrument', 'level', 'direction'],
+          properties: {
+            channel: { type: 'string', enum: ['price-cross'] },
+            venue: { type: 'string', description: '数据源 id，例如 binance' },
+            instrument: { type: 'string', description: '行情面标的 key，例如 binance:linear-usdt:NVDA/USDT:USDT' },
+            timeframe: { type: 'string', description: '只在这一档频率上判；缺省不筛' },
+            level: { type: 'number' },
+            direction: { type: 'string', enum: ['above', 'below'] },
+            subscriptionKind: { type: 'string', description: '投递到哪条通道；缺省用会话信号通道' },
+            subscriptionKey: { description: '与 subscriptionKind 配套的 key' },
+          },
+          examples: [{
+            channel: 'price-cross',
+            venue: 'binance',
+            instrument: 'binance:linear-usdt:NVDA/USDT:USDT',
+            timeframe: '60m',
+            level: 142.8,
+            direction: 'above',
+          }],
+        },
+        { type: 'object', description: 'market.pine / financial.event / external.webhook：参数由对应世界源自己定义' },
+      ],
+    },
   },
 });
 
@@ -178,7 +210,19 @@ const ID_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
 export function createTriggerActions(port: TriggerPort): OwnAction[] {
   return [
     {
-      descriptor: { name: 'trigger.define', owner: 'compose', riskClass: 'write', inputSchema: DEFINE_SCHEMA },
+      descriptor: {
+        name: 'trigger.define', owner: 'compose', riskClass: 'write', inputSchema: DEFINE_SCHEMA,
+        examples: [{
+          kind: 'market.watch',
+          params: {
+            channel: 'price-cross', venue: 'binance',
+            instrument: 'binance:linear-usdt:NVDA/USDT:USDT',
+            timeframe: '60m', level: 142.8, direction: 'above',
+          },
+        }],
+        returns: { type: 'object', properties: { triggerId: { type: 'string' } } },
+        errors: ['bad-args', 'bad-kind', 'duplicate-trigger'],
+      },
       async execute(call) {
         const args = argsOf(call);
         if (args === undefined) return rejected('bad-args', 'trigger.define args must be a plain object');
@@ -201,7 +245,12 @@ export function createTriggerActions(port: TriggerPort): OwnAction[] {
       },
     },
     {
-      descriptor: { name: 'trigger.arm', owner: 'compose', riskClass: 'write', inputSchema: ID_SCHEMA },
+      descriptor: {
+        name: 'trigger.arm', owner: 'compose', riskClass: 'write', inputSchema: ID_SCHEMA,
+        examples: [{ triggerId: 'trg_xxx' }],
+        returns: { type: 'object', properties: { triggerId: { type: 'string' }, armed: { type: 'boolean' } } },
+        errors: ['bad-args', 'unknown-trigger'],
+      },
       async execute(call) {
         const args = argsOf(call);
         const triggerId = args?.['triggerId'];
@@ -211,7 +260,12 @@ export function createTriggerActions(port: TriggerPort): OwnAction[] {
       },
     },
     {
-      descriptor: { name: 'trigger.disarm', owner: 'compose', riskClass: 'write', inputSchema: ID_SCHEMA },
+      descriptor: {
+        name: 'trigger.disarm', owner: 'compose', riskClass: 'write', inputSchema: ID_SCHEMA,
+        examples: [{ triggerId: 'trg_xxx' }],
+        returns: { type: 'object', properties: { triggerId: { type: 'string' }, armed: { type: 'boolean' } } },
+        errors: ['bad-args', 'unknown-trigger'],
+      },
       async execute(call) {
         const args = argsOf(call);
         const triggerId = args?.['triggerId'];
