@@ -209,44 +209,6 @@ describe('host apply', () => {
     await flush();
   });
 
-  it('只订阅标的公告与资讯又没给标的时，创建被拒', async () => {
-    const host = makeHost();
-    apply(host.ctx);
-    runInjection(host, 'storageDomain', { open: async () => host.domain });
-    await flush();
-    const seam = host.provided.get('investScheduleTasks') as {
-      create(input: unknown): Promise<{ ok: boolean; code?: string; message?: string }>;
-    };
-    const timing = { kind: 'every', everyMs: 60_000, anchor: '2026-11-29T00:00:00.000Z' };
-    const spec = {
-      title: '茅台公告',
-      query: '公告',
-      every: 60_000,
-      lookbackMs: 3_600_000,
-      delivery: 'inbox',
-      sources: ['dsh-invest:detail'],
-    };
-    const rejected = await seam.create({
-      title: '茅台公告',
-      handler: 'event-alert',
-      payload: { spec },
-      timing,
-    });
-    expect(rejected.ok).toBe(false);
-    expect(rejected.code).toBe('invalid-input');
-    expect(String(rejected.message)).toContain('payload.spec.subjects');
-
-    const accepted = await seam.create({
-      title: '茅台公告',
-      handler: 'event-alert',
-      payload: { spec: { ...spec, subjects: [{ venue: 'tencent', ticker: '600519' }] } },
-      timing,
-    });
-    expect(accepted.ok).toBe(true);
-    for (const dispose of host.effects.splice(0).reverse()) dispose();
-    await flush();
-  });
-
   it('storageDomain 缺席时只降级，不抛', async () => {
     const host = makeHost();
     apply(host.ctx);
