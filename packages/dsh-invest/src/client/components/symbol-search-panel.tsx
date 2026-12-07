@@ -284,6 +284,7 @@ export type SymbolManualParser = (raw: string, sources?: readonly SymbolSourceIn
 
 /** 一个可添加/可选的标的(来自某个源的真实目录)。 */
 export interface SymbolSearchEntry {
+  /** 同一浮层里的 UI key（`venue:market:ticker`）；身份传参用 venue/ticker/market。 */
   readonly instrumentId: string;
   readonly venue: string;
   /** 数据源 id:加入自选时随条目一起存下来,读取期不再按来源顺序猜。 */
