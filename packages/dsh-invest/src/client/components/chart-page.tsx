@@ -326,17 +326,6 @@ const FLUSH_TIMEOUT_MS = 1000;
  * @param pluginVenueIds - `/sources` 里带 venue 的源 id。
  * @returns provider id 列表。
  */
-/**
- * 从标的里取 provider 段(`binance:BTCUSDT` → `binance`)。
- *
- * 委托给页面唯一的串→结构入口，不再自己按冒号切。
- * @param symbol - 图表里的标的。
- * @returns provider 段;写法不认识时空串。
- */
-function venueOfSymbol(symbol: string): string {
-  return instrumentOfSymbolText(symbol)?.venue ?? '';
-}
-
 
 /**
  * 这张图**真正用到**的 venue。
@@ -374,7 +363,7 @@ function providerIdsOf(
     if (canonical === undefined || used.includes(canonical)) return;
     used.push(canonical);
   };
-  for (const symbol of symbols) push(venueOfSymbol(symbol));
+  for (const symbol of symbols) push(instrumentOfVelaSymbol(symbol)?.venue ?? '');
   /*
    * 一张图都没有的时候仍然要能画默认视图,但**不编一个 venue**:取当前可用源里
    * 的第一个(设置顺序 → `/sources` 顺序)。一个源都没有时保持空表 —— 空态由
@@ -467,18 +456,6 @@ function defaultInstrumentChoice(
     && sources.some((source) => sourceMatchesVenue(source, instrument.venue));
   if (served) return instrument;
   return defaultInstrumentOf(sources) ?? instrument;
-}
-
-/** 字符串标的 → 结构化身份（页面这一侧的外部输入只有这一个入口）。 */
-function instrumentOfSymbolText(symbol: string): ChartInstrument | undefined {
-  const parts = instrumentOfVelaSymbol(symbol);
-  return parts === undefined
-    ? undefined
-    : {
-      venue: parts.venue,
-      ...(parts.market === undefined ? {} : { market: parts.market }),
-      ticker: parts.ticker,
-    };
 }
 
 /**
@@ -1473,7 +1450,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
          * `priceStyle`（文档里存了）仍然优先，已有 workspace 的图也完全不动。
          */
         const initialPriceStyle = document.priceStyle
-          ?? (hostVenueIsPrediction(venueOfSymbol(symbol)) ? 'line' : undefined);
+          ?? (hostVenueIsPrediction(instrumentOfVelaSymbol(symbol)?.venue ?? '') ? 'line' : undefined);
 
         // 容器由本组件同步渲染,effect 运行时一定在。
         const canvas = canvasRef.current!;
@@ -1559,7 +1536,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           engine: indicatorEngines.get('pine'),
           onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
           onActiveCellChange: (symbol, timeframe, activeInstrument, cellId) => {
-            const identity = activeInstrument ?? instrumentOfSymbolText(symbol) ?? documentStateRef.current.instrument;
+            const identity = activeInstrument ?? instrumentOfVelaSymbol(symbol) ?? documentStateRef.current.instrument;
             documentStateRef.current = { ...documentStateRef.current, instrument: identity, timeframe };
             setDocumentState(documentStateRef.current);
             const target = controllerRef.current;
@@ -1586,7 +1563,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           onMarketChange: (symbol, timeframe, nextInstrument) => {
             setVenueMissing(false);
             const previous = documentStateRef.current;
-            const identity = nextInstrument ?? instrumentOfSymbolText(symbol) ?? previous.instrument;
+            const identity = nextInstrument ?? instrumentOfVelaSymbol(symbol) ?? previous.instrument;
             documentStateRef.current = { ...previous, instrument: identity, timeframe };
             setDocumentState(documentStateRef.current);
             /*
