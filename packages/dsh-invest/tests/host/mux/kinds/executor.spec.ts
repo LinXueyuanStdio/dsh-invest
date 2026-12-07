@@ -178,6 +178,39 @@ describe('exec-equity', () => {
     handle.stop();
   });
 
+  test('页面自报的工作区带给 API 与权益合成，并进身份', async () => {
+    const api = {
+      async snapshot() { return { asOfSeq: 0 } as unknown as { asOfSeq: number }; },
+      journal: async function* () { /* 空闲日志 */ },
+      eventStream: async function* () { /* 未用 */ },
+    } as unknown as ExecutorSessionApi;
+    const apiCalls: Array<[string | undefined, string | undefined]> = [];
+    const equityCalls: Array<[string, string | undefined, string | undefined]> = [];
+    const planners = createExecutorPlanners({
+      apiFor: async (sessionId, workspace) => { apiCalls.push([sessionId, workspace]); return api; },
+      schedule: manualSchedule().schedule,
+      equityOf: async (sessionId, agentSessionId, workspace) => {
+        equityCalls.push([sessionId, agentSessionId, workspace]);
+        return { points: [], hasOlder: false };
+      },
+    });
+    const rec = recorder();
+    const plan = await planners.get('exec-equity')!({
+      kind: 'exec-equity',
+      key: { sessionId: 'es_1' },
+      workspace: '/ws/a',
+      sink: rec.sink,
+      signal: new AbortController().signal,
+    });
+    expect(plan.identity).toBe('exec-equity\u0000\u0000es_1\u00000\u0000/ws/a');
+    const handle = await plan.open(rec.sink);
+    await flush();
+    expect(apiCalls).toEqual([[undefined, '/ws/a']]);
+    expect(equityCalls).toEqual([['es_1', undefined, '/ws/a']]);
+    expect(rec.frames).toEqual([{ points: [], hasOlder: false }]);
+    handle.stop();
+  });
+
   test('没有 equityOf 时给 not-implemented', async () => {
     const planners = createExecutorPlanners({
       apiFor: async () => ({} as ExecutorSessionApi),
