@@ -49,7 +49,7 @@ import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import { INTRADAY_PRICE_STYLE } from './intraday-vela.ts';
 import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
-import { providerOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { velaProviderOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import { reportToHost } from '../diagnostics.ts';
@@ -341,7 +341,7 @@ function barKeysFor(
   const resolved = resolve(symbol);
   if (resolved === null) return [];
   const keys: string[] = [];
-  const venue = providerOfSymbol(symbol);
+  const venue = velaProviderOfSymbol(symbol);
   if (venue !== symbol) {
     keys.push(seriesKey(venue.toLowerCase(), symbol.slice(venue.length + 1), timeframe));
   }
@@ -1243,7 +1243,7 @@ export function createVelaController(
        */
       const rootInstrument = options.instrument ?? instrumentOfText(options.symbol);
       for (const instrument of Object.values(options.workspaceInstruments ?? {})) seedInstrument(instrument);
-      const rootProvider = rootInstrument === undefined ? undefined : providerOfSymbol(options.symbol);
+      const rootProvider = rootInstrument === undefined ? undefined : velaProviderOfSymbol(options.symbol);
       const initialSymbol = rootInstrument === undefined
         ? options.symbol
         : options.instrument !== undefined

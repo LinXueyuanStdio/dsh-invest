@@ -300,7 +300,7 @@ export function splitTickerMarketGlobal(ticker: string): { readonly ticker: stri
  * @param symbol - `VENUE[:MARKET]:TICKER` 或裸 ticker。
  * @returns provider 段；没有冒号时返回原串。
  */
-export function providerOfSymbol(symbol: string): string {
+export function velaProviderOfSymbol(symbol: string): string {
   return colonSplit(symbol)?.head ?? symbol.trim();
 }
 
