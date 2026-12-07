@@ -12,7 +12,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AiTurnstilePoll } from '../shared/wire.ts';
 import type { AiAccount } from './account.ts';
 
@@ -77,7 +77,7 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
 }
 
 /** 发一页 HTML。 */
-function sendHtml(res: import('node:http').ServerResponse, status: number, html: string): void {
+function sendHtml(res: ServerResponse, status: number, html: string): void {
   res.statusCode = status;
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.setHeader('cache-control', 'no-store');
@@ -138,7 +138,7 @@ export function createTurnstileFlow(options: {
     if (pending.size >= maxPending) return { ok: false, code: 'busy' };
     const state = randomBytes(16).toString('base64url');
     const record = {} as Pending;
-    const server = createServer(async (request, response) => {
+    const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       if (url.pathname !== '/turnstile') {
         sendHtml(response, 404, page(false, '找不到这个验证回调。'));
@@ -177,6 +177,11 @@ export function createTurnstileFlow(options: {
         finish(record, 'error', 'server');
         sendHtml(response, 500, page(false, '登录没有完成，请回到 DSH 重试。'));
       }
+    };
+    const server = createServer((request, response) => {
+      void handle(request, response).catch((error: unknown) => {
+        warn(`Turnstile 回调失败:${error instanceof Error ? error.message : String(error)}`);
+      });
     });
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

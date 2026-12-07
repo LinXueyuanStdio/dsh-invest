@@ -14,7 +14,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import { instrumentTargetOf, SOURCE_ID, type InstrumentRowTarget } from '../../shared/descriptor.ts';
+import { instrumentTargetOf, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,
   formatPct,

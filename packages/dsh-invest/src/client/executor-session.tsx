@@ -17,7 +17,7 @@ export interface ExecutorSessionSurfaceProps {
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
   onStop?(): void;
-  onApprovalPolicy?(actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void;
+  onApprovalPolicy?(actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void | Promise<void>;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
   onSubmitTicket?(call: ActionCall): void;

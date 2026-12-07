@@ -59,7 +59,6 @@ import {
   INVERSE_MARKET,
   LINEAR_MARKET,
   SPOT_MARKET,
-  binanceCoinmSymbol,
   canonicalSymbolOf,
   isInverseTicker,
   isPerpTicker,

@@ -32,7 +32,6 @@ import {
   builtinEventSources,
   sourceInfo,
   type EventSource,
-  type EventSourceSearchInput,
 } from './sources.ts';
 
 export type { HostScheduleLike } from '../alert-delivery.ts';
@@ -68,12 +67,6 @@ export class EventWatchError extends Error {
     super(message);
     this.name = 'EventWatchError';
   }
-}
-
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined;
 }
 
 function textOf(value: unknown): string | undefined {

@@ -197,7 +197,7 @@ import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
-import type { ExecutionMode, OrderInstrumentRef, Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
+import type { ExecutionMode, OrderInstrumentRef } from './shared/trading/index.ts';
 import { instrumentKeyOf } from './shared/trading/index.ts';
 import {
   type ActionCall, type ActionTarget, type ClaimableAdmission, type ComposeExecutor,

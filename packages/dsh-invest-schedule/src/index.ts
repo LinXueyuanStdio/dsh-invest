@@ -44,13 +44,12 @@ import type {
 import { BUILTIN_HANDLERS, SCHEDULE_DOMAIN_NAME } from './shared/schedule.ts';
 import {
   eventAlertPayloadSchema,
-  type EventHit,
   type EventSourceInfo,
   type EventWatchHandle,
   type EventWatchInfo,
   type EventWatchSpec,
 } from './shared/event-alert.ts';
-import { Config, resolveConfig, type ConfigInput } from './config.ts';
+import { resolveConfig, type ConfigInput } from './config.ts';
 import {
   EventWatchError,
   EventWatchRuntime,

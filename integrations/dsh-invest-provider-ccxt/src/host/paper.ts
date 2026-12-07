@@ -157,7 +157,6 @@ function parseState(raw: unknown, derivative: boolean): ExecutorSessionBook | un
     const instrumentRow = rawInstrument as Record<string, unknown>;
     const venue = instrumentRow['venue'];
     const ticker = instrumentRow['ticker'];
-    const market = instrumentRow['market'];
     if (typeof venue !== 'string' || typeof ticker !== 'string' || venue === '' || ticker === '') continue;
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];

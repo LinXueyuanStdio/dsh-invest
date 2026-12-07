@@ -493,7 +493,6 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       ? maxNotional / referencePrice
       : undefined;
   const margin = leverage !== undefined && leverage > 0 && orderValue !== undefined ? orderValue / leverage : undefined;
-  const priceReady = LIMIT_LIKE.has(draft.type) ? explicitPrice !== undefined && explicitPrice > 0 : true;
 
   /*
    * 首帧盘口/报价到达时把限价填成中间价：币安下单页也是带默认价的。用户一改

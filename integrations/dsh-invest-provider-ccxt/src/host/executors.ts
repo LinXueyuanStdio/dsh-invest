@@ -26,7 +26,6 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
-import { unifiedSymbolOf } from '../shared/symbols.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';

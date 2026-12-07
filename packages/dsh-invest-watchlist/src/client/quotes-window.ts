@@ -9,7 +9,6 @@
 import type {
   InvestWorkbenchServiceLike,
   QuotesDeltaFrame,
-  WatchlistQuote,
 } from 'dsh-invest/client/service';
 import type { ResolvedColumn } from './columns.ts';
 import type { WatchlistQuotesStream } from './store.ts';

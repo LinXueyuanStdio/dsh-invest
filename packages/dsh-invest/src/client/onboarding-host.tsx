@@ -27,7 +27,7 @@ import type { InvestPagesApi } from './invest/pages.ts';
 import { ONBOARDING_PAGE } from '../shared/pages.ts';
 import { buildOnboardingPrompt, buildOnboardingTemplatePrompt } from './onboarding-prompt.ts';
 import { prefillOnboardingSession, type OnboardingServices } from './onboarding-flow.ts';
-import { createOnboardingApi, snapshotOf, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
+import { snapshotOf, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
 import { getShell } from './shell.ts';
 import { coachSeen, markCoachSeen, touchCoachActive } from './coach-storage.ts';
 import {
