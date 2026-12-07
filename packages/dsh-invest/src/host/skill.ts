@@ -40,6 +40,31 @@ export const SKILL_CONTENT = `# 用 invest_action 走完一次交易
 建账户（带上限）→ 建策略（写正文）→ 建执行会话或恢复执行会话 → 下单 → 收尾**。
 paper 是默认；live 只有用户明确要求时才碰。
 
+## 0a. 上下文速查（动作面没写、但下单一定会用到的）
+
+- **paper 账户不是 \`account.create\` 建的**：\`mode:"paper"\` 会回
+  \`paper-account-removed\`。paper 账户属于每条执行会话，\`executor.create\` 的
+  \`initialCash\` 就是它的钱；只有 testnet/live 才走 \`account.create\`。
+- **\`executor.create\` 的 \`accounts[]\` 是执行体，不是账户列表**：每项至少
+  \`executorId/accountId/accountRef/pluginId/venue/kind/mode\`，其中 \`accountId\` 与
+  \`accountRef\` 必须是 1–200 字符的非空串（不会替你生成）；paper 再给 \`initialCash\`。
+- **标的三种写法别混**：下单 \`instrument = { venue, ticker, market }\`（binance 永续
+  ticker 是 \`BTC/USDT\`，market 是 \`linear-usdt\`）；账户的 \`instruments\` 也是这个形状；
+  持仓/订单行把它们拼成 \`binance:linear-usdt:BTC/USDT:USDT\`，那只是展示串。
+- **venue 有最小名义与步长**：binance 永续当前 BTC/USDT 50 USDT、ETH/USDT 20、
+  SOL/USDT 5，步长 0.001 / 0.001 / 0.01。低于最小名义回 \`order-too-small\`（不是数量
+  或价格写错）。paper 的市价/条件单还需要 \`referencePrice\`（或已收盘 K 线），否则会回
+  \`binance-paper-price-required\`。
+- **执行会话的动作面不是全局动作面**：\`executor.actions\` 才列这条会话能提交的
+  \`subscribe / unsubscribe / trigger.* / order.place / order.cancel / order.sync /
+  account.setMarginMode / account.setPositionMode\`。不要到全局 \`list_actions\` 里找
+  \`order.place\`。
+- **\`executor.submit\` 的返回只是排队回执**（\`ok:true, status:"queued"\`），不是成交/拒单
+  结果。真实结果读 \`executor.inbox\`（settled 行带 \`result\` 与 \`reason\`）或
+  \`executor.snapshot\` 的 orders/positions；不要因为 \`ok:true\` 就宣布成交。
+- **没有全局「读现价」动作**：现价用 \`chart.bars\`（要先有图表 slug）或自己从数据源取；
+  不要为了读价去下试探单。
+
 ## 0. 先把面板打开（第一步就要做）
 
 \`\`\`
@@ -142,7 +167,7 @@ ask_user_question { "questions": [{
 }] }
 \`\`\`
 
-## 4. 缺账户就建（paper 默认；上限属于策略规则配置）
+## 4. 缺账户就建（paper 不是建账户；testnet/live 才建）
 
 ⚠️ 账户不再携带硬上限。上限与白名单是**策略选中的 risk rule 的配置**
 （\`riskRuleConfig.limits\`）；\`symbolAllowlist\` 为空 = 不限制标的（其余上限照常生效）。
@@ -151,12 +176,18 @@ ask_user_question { "questions": [{
 \`full-access\` 只表示「不额外问人」，不是「没有上限」——它的规则实现仍然执行
 \`riskRuleConfig.limits\`。
 
+**paper 默认，但不要调 \`account.create\`**：paper 账户属于每一条执行会话，
+\`account.create { mode: "paper" }\` 会直接回 \`paper-account-removed\`。paper 的钱
+在下一步 \`executor.create\` 的 \`initialCash\` 里给。
+
+testnet/live 才建账户：
+
 \`\`\`
 invest_action { "name": "account.create", "args": {
-  "label": "主账户", "mode": "paper", "balance": 10000 } }
+  "label": "主账户", "mode": "live", "executorId": "live:binance:linear-usdt",
+  "balance": 10000, "credentials": { "apiKey": "…", "apiSecret": "…" } } }
 \`\`\`
 
-- \`mode: "paper"\` 不需要 \`executorId\`、不需要凭据，**默认就选它**。
 - 上限/白名单给少了会被规则拒（\`symbol-not-allowed\` / \`max-order-notional\`）——
   **之后用 \`strategy.update\` 补 \`riskRuleConfig\`，不要重建账户或执行会话**。
 - testnet/live 需要 \`executorId\`（用 \`executor.list\` 查，它会一并告诉你该执行器要哪几个
@@ -269,26 +300,39 @@ invest_action { "name": "settings.set", "args": { "settings": { "proxy": { "enab
 ## 7. 跑一个执行会话（默认 paper）
 
 执行会话创建后自动 attach 并开始 loop；没有单独的 start / resume。
+\`accounts[]\` 的每一项是**执行体**：\`accountId\` 与 \`accountRef\` 必须显式给非空串
+（1–200 字符，不会替你生成），paper 再给 \`initialCash\`。
 
 \`\`\`
 invest_action { "name": "executor.create", "args": {
   "strategyId": "strat_btc-breakout",
   "riskMode": "full-access",
+  "purpose": "strategy",
+  "timezone": "Asia/Shanghai",
   "accounts": [{
-    "executorId": "paper:binance:spot",
+    "executorId": "paper:binance:linear-usdt",
+    "accountId": "paper:paper-binance-linear-usdt-20261207",
+    "accountRef": "paper:paper-binance-linear-usdt-20261207",
     "pluginId": "binance",
-    "kind": "spot",
+    "kind": "perp",
     "mode": "paper",
     "venue": "binance",
-    "initialCash": 10000
+    "initialCash": 10000,
+    "leverage": 5,
+    "marginMode": "cross",
+    "positionMode": "one-way"
   }]
 } }
 \`\`\`
 
 - \`executorId\` 用 \`executor.list\` 查；\`mode: paper\` 时不需要全局账户，\`initialCash\` 随会话走。
-- \`testnet\` / \`live\` 用真实账户的 \`executorId\`、\`venue\` 与 \`accountId\`。
+- \`testnet\` / \`live\` 用真实账户的 \`executorId\`、\`venue\` 与 \`accountId\`（以及 \`accountRef\`）。
 - 建完已经连到当前会话；要接管别人建的会话用 \`executor.link { executorSessionId }\`。
 - 读事实：\`executor.sessions\` 列会话，\`executor.snapshot { executorSessionId }\` 读完整视图。
+  返回里的 \`portfolio\` 是权益/敞口，\`positions\`/\`orders\`/\`fills\` 是权威成交事实，
+  \`inbox\` 是动作回执（settled 行有 \`result\` 与 \`reason\`），\`policy\` 是冻结的风控快照。
+- \`executor.actions { executorSessionId }\` 才是这条会话能提交的动作；动作的 \`target\`
+  原样抄回 \`executor.submit\`（\`kind: "executor"\` 或 \`"compose"\`）。
 - 停止：\`executor.stop { executorSessionId }\`。已停止的会话不能复活，重新建一条。
 - 同一个账户同时只应有一条未结束会话；先 \`executor.sessions\` 找到旧的并 \`executor.stop\`，再建新的。
 - \`strategy-in-use\` 仍然按「问人 → detach → attach」处理，不要新建同名策略绕开。
@@ -296,11 +340,56 @@ invest_action { "name": "executor.create", "args": {
 ## 8. 数据与叫醒
 
 先读 \`executor.actions { executorSessionId }\` 看这条会话暴露了哪些 action、参数 schema 与 target。
+它是**这条会话的技能表**，不是全局 \`list_actions\` 的一份拷贝：
 
-- 订阅行情/动作：\`executor.submit\` 提交 \`subscribe\`，退订提交 \`unsubscribe\`。行情只能订 \`bars\`（按根推送）；
-  盘口/逐笔/报价是每秒多次的推送，agent 消费不过来，订阅会被拒。信号与成交提示走 \`dataset\`。
+| 动作 | owner | 用途 |
+|---|---|---|
+| \`subscribe\` / \`unsubscribe\` | compose | 把行情/信号投给 agent；返回 \`subscriptionId\`，退订要用它 |
+| \`trigger.define\` / \`trigger.arm\` / \`trigger.disarm\` | compose | 价格穿越、外部 webhook 等触发器 |
+| \`order.place\` / \`order.cancel\` / \`order.sync\` | executor | 下单、撤单、把已成交/已撤收口 |
+| \`account.setMarginMode\` / \`account.setPositionMode\` | executor | 逐标的改全仓/逐仓、单向/双向 |
+
+**订阅通道与节奏**（kind 是白名单；不在表里的会被拒）：
+
+- \`bars\`：**一根 K 线只投一条**。订阅后不会立刻刷屏：要等这一根收盘（流式源的
+  \`closed\`）或下一根开始，才把上一根的最后快照投给你。1m 订阅每分钟最多一条。
+  想读当下的价格/持仓，直接读 \`executor.snapshot\`，不要靠 bars 追。
+- \`dataset\`：会话信号/表格类（例如 \`{"dataset":"dsh-invest:session-signals","params":{"sessionId":"es_…"}}\`）；
+  每条都可能不同，按有界队列投递，队列满时**丢最旧的**。
+- \`alerts\` / \`orders\` / \`positions\` / \`balance\` / \`portfolios\` / \`myTrades\` / \`catalog\` / \`watchlist\` / \`detail\`：
+  状态/列表类；投递慢时只保留最新快照（最新值胜出）。
+- **会被拒**：\`quotes\` / \`ticker\` / \`orderbook\` / \`trades\`（每秒多次，agent 消费不过来）、
+  \`bars\` 的 \`timeframe: "tick"\`。被拒时 \`executor.inbox\` 的 settled 行会是
+  \`result:"rejected"\` 且带 \`reason\`（例如「改订 bars」）。不要反复重试。
+- 退订：先读 \`executor.snapshot\` 的 \`subscriptions\`（只留 \`status:"open"\` 的
+  \`subscriptionId\`），再 \`executor.submit { name:"unsubscribe", target:{"kind":"compose"},
+  args:{"subscriptionId":"sub_1"} }\`，或直接用 \`executor.unsubscribe\`。退订是**立即**的，
+  但已经排进 agent 队列的消息无法收回。
+- **背压**：宿主对每条订阅做有界队列 + 合并（K 线按 bar，最新值 kind 只留最后一帧，
+  其它 kind 队列满丢最旧）。所以 agent 看到的不是上游每 tick 一帧；不要用订阅条数
+  估上游吞吐。真正的逐 tick 行情属于页面（图表/盘口），不属于 agent。
+
+触发器：
+
+\`\`\`
+invest_action { "name": "executor.submit", "args": {
+  "executorSessionId": "es_…", "name": "trigger.define",
+  "target": { "kind": "compose" },
+  "args": { "kind": "market.watch", "params": {
+    "channel": "price-cross", "venue": "binance",
+    "instrument": "binance:linear-usdt:BTC/USDT:USDT",
+    "timeframe": "1m", "level": 47000, "direction": "above"
+  } } } }
+\`\`\`
+
+- kind 只能是 \`market.watch\` / \`market.pine\` / \`financial.event\` / \`external.webhook\`；
+  只有 \`market.watch\` 的 \`price-cross\` 有固定参数契约（上面的例子）。
+- \`external.webhook\` 定义后可以用
+  \`POST /dsh-invest/executor-sessions/<id>/triggers/<triggerId>/webhook\` 触发，
+  body 带 \`occurrenceKey\`（或在 params 里声明 \`dedupeHeader\` 用请求头去重）。
+- 触发后以一条注入消息叫醒 agent；没有 \`trigger.observe\` 这类由 agent 手喂的动作。
+
 - 只信 \`executor.snapshot\` 里的权威状态；不要从界面文案推断订单或持仓。
-- 触发器和定时由执行会话自己管理；没有 \`trigger.observe\` 这类由 agent 手喂的动作。
 
 ## 9. 下单
 
@@ -310,16 +399,41 @@ invest_action { "name": "executor.create", "args": {
 invest_action { "name": "executor.submit", "args": {
   "executorSessionId": "es_7f2a",
   "name": "order.place",
-  "target": { "kind": "executor", "executorId": "paper:binance:spot", "accountId": "paper:...", "mode": "paper", "venue": "binance" },
-  "args": { "instrument": "BTCUSDT", "side": "buy", "type": "limit", "qty": "0.001", "price": "10000" }
+  "target": { "kind": "executor", "executorId": "paper:binance:linear-usdt",
+    "accountId": "paper:…", "pluginId": "binance", "mode": "paper", "kindLabel": "perp" },
+  "args": {
+    "instrument": { "venue": "binance", "ticker": "BTC/USDT", "market": "linear-usdt" },
+    "side": "buy", "type": "limit", "qty": "0.002", "price": "46000",
+    "timeInForce": "GTC"
+  }
 } }
 \`\`\`
 
-- \`args\` 的字段以 \`executor.actions\` 里 \`order.place\` 的 schema 为准；不同 provider 的 instrument 写法不同。
-- \`human-approval\` 的订单会停在 \`executor.inbox\` 里等人；你没有批准动作，也不能把 approval 塞进 args。
-- 查挂单/成交/历史：\`executor.snapshot\`。\`ok\` 只代表受理；没有成交记录就是**未完成**。
-- 撤单：\`executor.submit\` 的 \`order.cancel\`，\`clientOrderId\` 从 snapshot 里取。
+\`order.place\` 的参数（以 \`executor.actions\` 的 schema 为准）：
+
+- 必填 \`instrument/side/type/qty\`。\`side\` = buy/sell；\`type\` = \`limit\` / \`market\` /
+  \`stop-limit\` / \`stop-market\` / \`take-profit-limit\` / \`take-profit-market\` / \`trailing-stop\`。
+- \`price\` 是限价；\`stopPrice\` 是条件单触发价；\`referencePrice\` 是市价单的参考价
+  （paper 没给会回 \`binance-paper-price-required\`）；\`trailingStop = { percent, activationPrice }\`。
+- \`reduceOnly\` 只减仓；\`timeInForce\` = GTC/IOC/FOK；\`postOnly\`；\`leverage\`；\`clientOrderId\`。
+- 名义必须 ≥ venue 的最小名义、数量必须落在步长上，否则 \`order-too-small\` /
+  \`qty-not-on-step\`。用实际价格 × 数量估一下，别拿 0.001 BTC 当 50 USDT。
+- \`ok:true, status:"queued"\` 只代表**排进队列**；没有成交记录就是**未完成**。
+  成交看 \`executor.snapshot\` 的 \`orders\`（filled / partial）与 \`fills\`/\`positions\`，
+  被拒看 \`executor.inbox\` 的 \`result:"rejected"\` + \`reason\`（如 \`order-too-small\` /
+  \`max-order-notional\` / \`symbol-not-allowed\`）。
+- 撤单：\`executor.submit\` 的 \`order.cancel\`，\`clientOrderId\` 从 snapshot 的 orders 取
+  （形状是 \`<executorSessionId>-<actionId>\`）。
+- 条件单落地后是 \`status:"ack"\` 的挂单，出现在 snapshot.orders 与 \`openOrders\` 计数里；
+  触发/成交后再变 filled。别把 ack 当已成交。
+- \`human-approval\` 的订单会停在 \`executor.inbox\`（\`status:"pending"\`）里等人；
+  你没有批准动作，也不能把 approval 塞进 args。等人批准后订单才会继续走。
+- \`account.setMarginMode\` / \`account.setPositionMode\` 的 args 是
+  \`{ marginMode: "cross"|"isolated" }\` / \`{ positionMode: "one-way"|"hedge" }\`，
+  可带 \`instrument\` 只改一个标的。
 - 止损/保护：执行会话没有独立的保护单动作；用 provider 支持的止损/条件单，或在成交后立即减仓。
+- 读不到拒单原因时，先查 \`executor.inbox\`（settled 行带 \`reason\`）；还读不到就不要猜，
+  把 \`ok\` 与 snapshot 里那条 order 的 \`status\` 原样报给用户。
 
 ## 10. 停手与收尾
 
@@ -334,6 +448,11 @@ invest_action { "name": "executor.submit", "args": {
 
 | 码 / 现象 | 真正的原因 | 怎么修 |
 |---|---|---|
+| \`order-too-small\` | 名义 < 该 venue/标的的**最小名义**（binance 永续 BTC 50 / ETH 20 / SOL 5 USDT），不是数量或价格填错 | 加数量到最小名义以上，或换更便宜的标的 |
+| \`binance-paper-price-required\` | paper 的市价/条件单没有 \`referencePrice\`，也没有可用的已收盘 K 线 | 市价单给 \`referencePrice\`；条件单给 \`stopPrice\` + \`referencePrice\` |
+| \`paper-account-removed\` | 调了 \`account.create { mode:"paper" }\`；paper 账户属于执行会话 | 跳过 \`account.create\`，在 \`executor.create\` 的 account 项里给 \`initialCash\` |
+| \`ok:true\` 但没成交也没拒单 | \`executor.submit\` 只回排队回执，动作可能还在队列里或已挂单 | 读 \`executor.inbox\`（settled 行）与 \`executor.snapshot.orders\` |
+| 改了 \`riskRuleConfig\` 但下单仍按旧上限判 | **执行会话的风控快照在创建时冻结** | \`strategy.update\` 后**新建执行会话**（旧执行会话需要先 stop） |
 | \`binance-order-too-small\`，可数量与名义都够 | 永续 \`exchangeInfo\` **不认** \`?symbol=\`，回整张表且首行是 BTCUSDT；执行器若取首行，所有标的都按 BTC 的 tick/步长/最小名义校验（DOGE 的 0.0775 会被 tick 0.1 取整成 0） | 检查执行器的过滤器是否**按 symbol 匹配那一行**。已修；诊断时先打 \`exchangeInfo\` 看返回是几行 |
 | \`binance-error--4061\` position side 不匹配 | 账户是**双向持仓**，订单必须带 \`positionSide\`，而 \`reduceOnly\` 在双向模式下会被交易所拒 | \`account.update { positionMode: "hedge" }\`；平仓用「反向 + 同一条腿」，不要发 reduceOnly |
 | \`binance-error--4028\` Leverage is not valid | 账户杠杆高于**该标的**的档位上限（BTC 125、DOGE 75） | 执行器会按 \`leverageBracket\` 自动收敛；逐标的期望值写 \`strategy.symbolLeverage\`，账户上的只是建议值 |
@@ -369,6 +488,9 @@ invest_action { "name": "executor.submit", "args": {
 - 不要用 \`settings.set\` 手拼整份设置去开关一个源：用 \`source.configure\`（它只能改已有的源；
   要新增源才动 \`settings.set\`）。
 - 不要把 \`ask_user_question\` 和 \`invest_action\` 混起来：前者是宿主工具，后者才是交易动作。
+- **不要把 bars 当逐 tick 行情用**：它一根只投一条；要现价读 \`executor.snapshot\`，
+  要逐 tick 看页面。订完记得退订（\`subscriptions\` 里 \`status:"open"\` 的那些），
+  不要重复订同一 kind+key。
 `;
 
 
