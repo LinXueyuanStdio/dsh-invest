@@ -341,7 +341,7 @@ invest_action { "name": "executor.create", "args": {
 
 ## 8. 数据与叫醒
 
-先读 \`executor.actions { executorSessionId }\` 看这条会话暴露了哪些 action、参数 schema 与 target。
+先读 \`executor.actions { executorSessionId }\` 看这条会话暴露了哪些 action（默认摘要；某一条的完整 schema 加 \`name\`）。
 它是**这条会话的技能表**，不是全局 \`list_actions\` 的一份拷贝：
 
 | 动作 | owner | 用途 |
