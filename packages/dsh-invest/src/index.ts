@@ -3922,7 +3922,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const cached = liveBarsByRoot.get(root);
     if (cached !== undefined) return cached;
     const base = createLiveBars({
-      bars: async ({ venue, ticker, timeframe, limit, session }) => {
+      bars: async ({ venue, ticker, timeframe, market, limit, session }) => {
         const settings = settingsRuntime;
         if (settings === undefined) return [];
         const feed = await routerFeedFor({ cwd: root });
@@ -3930,6 +3930,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           venue,
           ticker,
           timeframe,
+          ...(market === undefined ? {} : { market }),
           limit,
           ...(session === undefined ? {} : { session }),
         })).bars;
@@ -3970,6 +3971,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         venue: string;
         ticker: string;
         timeframe: string;
+        market?: string;
         session?: 'regular' | 'extended';
       },
       onBar: (event: LiveBarEvent) => void,
@@ -6051,6 +6053,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                   venue: query.venue,
                   ticker: query.ticker,
                   timeframe: query.timeframe,
+                  ...(query.market === undefined ? {} : { market: query.market }),
                   ...(query.workspace === undefined ? {} : { workspace: query.workspace }),
                 },
                 onBar,

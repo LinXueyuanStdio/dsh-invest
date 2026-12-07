@@ -27,7 +27,7 @@ export interface IntradayWatchQuery {
 export interface IntradayWatchOptions {
   /** 订阅 1m bars；返回退订。 */
   readonly subscribe: (
-    query: { readonly venue: string; readonly ticker: string; readonly timeframe: string; readonly workspace?: string },
+    query: { readonly venue: string; readonly ticker: string; readonly timeframe: string; readonly market?: string; readonly workspace?: string },
     onBar: (event: LiveBarEvent) => void,
   ) => { stop(): void };
   /** 落盘（走 `LiveBarRecorder`）。 */

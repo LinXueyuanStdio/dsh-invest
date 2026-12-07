@@ -172,5 +172,8 @@ describe('sse:margin-trading', () => {
     expect(url).toContain('queryMargin.do?');
     expect(url).toContain('detailsDate=20261203');
     expect(url).toContain('pageHelp.pageNo=2');
+    // 服务端按 beginPage/endPage 回页；写死 1 会让第 2 页重复返回第 1 页。
+    expect(url).toContain('pageHelp.beginPage=2');
+    expect(url).toContain('pageHelp.endPage=2');
   });
 });

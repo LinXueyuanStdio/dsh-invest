@@ -71,7 +71,16 @@ export interface VenueLakeMap {
   /** 行情面的 ticker → 湖里落盘的 symbol。 */
   readonly ticker: (ticker: string) => string;
   /**
-   * 多市场 venue：按 ticker 选湖身份（ticker 已经过 `ticker()`）。
+   * 多市场 venue：按查询自带的市场键选湖身份。
+   *
+   * 比 `marketOf` 更可靠：后者拿到的 ticker 可能已经是上游写法
+   * （`NVDAUSDT`），永续的 `:USDT` 段没了就只能猜成现货。
+   */
+  readonly markets?: Readonly<Record<string, { readonly venue: string; readonly marketType: string }>>;
+  /**
+   * 多市场 venue：按 ticker 选湖身份。
+   *
+   * 调用方优先传规范写法（保留 `:USDT` 这类市场段），拿不到时才会传上游写法。
    * 缺省 = 用上面的 `venue/marketType`。
    */
   readonly marketOf?: (ticker: string) => { readonly venue: string; readonly marketType: string } | undefined;

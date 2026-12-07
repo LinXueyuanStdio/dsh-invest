@@ -575,9 +575,10 @@ export function marginUrl(date: string, page: number): string {
     detailsDate: date.replaceAll('-', ''),
     'pageHelp.pageSize': String(MARGIN_PAGE_SIZE),
     'pageHelp.pageNo': String(page),
-    'pageHelp.beginPage': '1',
+    // 服务端按 beginPage/endPage 回页；写死 1 会让第 2 页重复返回第 1 页。
+    'pageHelp.beginPage': String(page),
     'pageHelp.cacheSize': '1',
-    'pageHelp.endPage': '1',
+    'pageHelp.endPage': String(page),
   });
   return `${MARGIN_BASE}/marketdata/tradedata/queryMargin.do?${params.toString()}`;
 }

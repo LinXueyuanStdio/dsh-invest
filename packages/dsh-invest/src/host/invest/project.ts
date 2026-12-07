@@ -201,9 +201,12 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
       ? undefined
       : {
         // 多市场：`VenueLakeMap` 仍需一个静态 venue/marketType 占位，真正选谁由
-        // `marketOf` 按 ticker 决定（每个市场的 symbols 语法互斥）。
+        // 查询的市场键（首选）或 ticker 语法决定。
         venue: Object.values(lakeMaps)[0]!.venue,
         marketType: Object.values(lakeMaps)[0]!.marketType,
+        markets: Object.fromEntries(
+          Object.entries(lakeMaps).map(([market, map]) => [market, { venue: map.venue, marketType: map.marketType }]),
+        ),
         ticker: (ticker: string) => {
           const entry = entries.find((one) => one.matcher(ticker));
           const map = entry === undefined ? undefined : lakeMaps[entry.id];

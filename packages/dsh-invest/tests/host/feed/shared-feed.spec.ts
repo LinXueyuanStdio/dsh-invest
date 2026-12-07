@@ -56,6 +56,56 @@ describe('shared feed', () => {
     expect(seen).toEqual(['spot', 'linear-usdt']);
   });
 
+  it('多市场 venue 用查询的市场键选湖序列，不从上游 symbol 反推', async () => {
+    /*
+     * 永续的规范写法是 `NVDA/USDT:USDT`，落湖时变成 `NVDAUSDT` —— 永续的
+     * `:USDT` 段已经没了。只按上游写法推断市场会把它当成现货。
+     */
+    const { inner } = fakeInner();
+    const seen: Array<{ marketType?: string; symbol?: string }> = [];
+    const venue = {
+      ...VENUE,
+      lake: {
+        venue: 'binance',
+        marketType: 'spot',
+        markets: {
+          spot: { venue: 'binance', marketType: 'spot' },
+          'linear-usdt': { venue: 'binance', marketType: 'linear-usdt' },
+        },
+        ticker: (ticker: string) => ticker.replace('/', '').replace(':USDT', ''),
+        marketOf: (ticker: string) => ticker.includes(':')
+          ? { venue: 'binance', marketType: 'linear-usdt' }
+          : { venue: 'binance', marketType: 'spot' },
+        timeframe: (tf: string) => (tf === '1' ? '1m' : undefined),
+      },
+    } as Venue;
+    const feed = createSharedFeed({
+      inner: { ...inner, venues: [venue] } as HostFeed,
+      lake: () => ({
+        supportsSeries: () => true,
+        readSeries: async (key: { marketType?: string; symbol?: string }) => {
+          seen.push(key);
+          return [{ eventTime: 60_000, open: 1, high: 1, low: 1, close: 1 }];
+        },
+        coverage: async () => undefined,
+        touch: async () => {},
+        ensure: async () => ({ complete: true, missing: [] }),
+      }) as never,
+      now: () => 120_000,
+    });
+    await feed.bars({
+      venue: 'binance',
+      ticker: 'NVDA/USDT:USDT',
+      market: 'linear-usdt',
+      timeframe: '1',
+      from: 60_000,
+      to: 120_000,
+      limit: 2,
+    });
+    expect(seen[0]?.marketType).toBe('linear-usdt');
+    expect(seen[0]?.symbol).toBe('NVDAUSDT');
+  });
+
   it('marketOf 返回 undefined 时不回退到第一个湖市场', async () => {
     const { calls, inner } = fakeInner([{ time: 60_000, open: 1, high: 2, low: 1, close: 1.5 }]);
     let reads = 0;

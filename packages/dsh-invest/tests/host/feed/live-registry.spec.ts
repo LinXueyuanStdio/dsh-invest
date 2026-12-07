@@ -1,5 +1,5 @@
 /**
- * 共享实时订阅:同一个 (root, venue, ticker, timeframe) 只允许一条上游订阅。
+ * 共享实时订阅:同一个 (root, venue, market, ticker, timeframe) 只允许一条上游订阅。
  *
  * @module tests/host/feed/live-registry
  */
@@ -12,10 +12,10 @@ const KEY = { root: '/ws', venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }
 
 /** 一个记下 subscribe/stop 的假实时源。 */
 function fakeSource() {
-  const calls: Array<{ query: { ticker: string }; stopped: boolean }> = [];
+  const calls: Array<{ query: { ticker: string; market?: string }; stopped: boolean }> = [];
   const listeners: Array<(event: LiveBarEvent) => void> = [];
   const source = {
-    subscribe: (query: { ticker: string }, onBar: (event: LiveBarEvent) => void) => {
+    subscribe: (query: { ticker: string; market?: string }, onBar: (event: LiveBarEvent) => void) => {
       const record = { query, stopped: false };
       calls.push(record);
       listeners.push(onBar);
@@ -36,6 +36,17 @@ describe('live registry', () => {
     expect(registry.stats()).toEqual({ keys: 1, listeners: 2 });
     first.stop();
     second.stop();
+    registry.stop();
+  });
+
+  it('同一 ticker 的不同市场分开(现货与永续是两条上游)', () => {
+    const { calls, source } = fakeSource();
+    const registry = createLiveRegistry({ liveFor: () => source });
+    registry.subscribe({ ...KEY, ticker: 'NVDAUSDT', market: 'spot' }, () => {});
+    registry.subscribe({ ...KEY, ticker: 'NVDAUSDT', market: 'linear-usdt' }, () => {});
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.query.market).toBe('spot');
+    expect(calls[1]?.query.market).toBe('linear-usdt');
     registry.stop();
   });
 
