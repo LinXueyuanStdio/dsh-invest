@@ -24,6 +24,12 @@ export const SCENE_FINANCIALS = 'instrument:financials';
 /** 个股分红。 */
 export const SCENE_DIVIDEND = 'instrument:dividend';
 
+/** ETF 持仓（A 股 ETF 与美股 ETF 同一槽位）。 */
+export const SCENE_ETF_HOLDINGS = 'instrument:etf-holdings';
+
+/** 个股股东户数。 */
+export const SCENE_SHAREHOLDER_COUNT = 'instrument:shareholder-count';
+
 /**
  * 成分股的一行。
  *
@@ -51,6 +57,50 @@ export interface IndexConstituentsPayload {
   readonly rows: readonly ConstituentRow[];
 }
 
+/** `instrument:etf-holdings` 的载荷。 */
+export interface EtfHoldingsPayload {
+  /** ETF 代码；有的上游不重复给。 */
+  readonly ticker?: string;
+  /** 持仓截止日。 */
+  readonly asOf?: string;
+  readonly rows: readonly ConstituentRow[];
+}
+
+/** 股东户数的一行。 */
+export interface ShareholderCountRow {
+  /** 公告日或报告期，`YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 股东户数。 */
+  readonly holderNum: number;
+  /** 环比变化百分数；上游没有时省略。 */
+  readonly changeRatio?: number;
+}
+
+/** `instrument:shareholder-count` 的载荷。 */
+export interface ShareholderCountPayload {
+  /** 6 位 A 股代码。 */
+  readonly ticker: string;
+  readonly rows: readonly ShareholderCountRow[];
+}
+
+/** 校验一行成分/持仓。 */
+function validateConstituentRow(row: unknown): true | string {
+  if (typeof row !== 'object' || row === null || Array.isArray(row)) return 'rows 的元素不是对象';
+  const one = row as Record<string, unknown>;
+  if (typeof one['code'] !== 'string' || one['code'].trim() === '') return 'row.code 不是字符串';
+  if (typeof one['name'] !== 'string' || one['name'].trim() === '') return 'row.name 不是字符串';
+  if (one['market'] !== undefined && (typeof one['market'] !== 'number' || !Number.isFinite(one['market']))) {
+    return 'row.market 不是有限数';
+  }
+  if (one['exchange'] !== undefined && typeof one['exchange'] !== 'string') return 'row.exchange 不是字符串';
+  if (one['weightPercent'] !== undefined
+    && (typeof one['weightPercent'] !== 'number' || !Number.isFinite(one['weightPercent']))) {
+    return 'row.weightPercent 不是有限数';
+  }
+  if (one['includedAt'] !== undefined && typeof one['includedAt'] !== 'string') return 'row.includedAt 不是字符串';
+  return true;
+}
+
 /** 校验：`index` 非空；`rows` 每行有 code/name，可选字段有值时类型正确。 */
 export function validateIndexConstituents(data: unknown): true | string {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return '载荷不是对象';
@@ -58,19 +108,43 @@ export function validateIndexConstituents(data: unknown): true | string {
   if (typeof payload['index'] !== 'string' || payload['index'].trim() === '') return 'index 不是字符串';
   if (!Array.isArray(payload['rows'])) return 'rows 不是数组';
   for (const row of payload['rows']) {
+    const verdict = validateConstituentRow(row);
+    if (verdict !== true) return verdict;
+  }
+  return true;
+}
+
+/** 校验 ETF 持仓：`rows` 每行有 code/name；可选字段有值时类型正确。 */
+export function validateEtfHoldings(data: unknown): true | string {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return '载荷不是对象';
+  const payload = data as Record<string, unknown>;
+  if (payload['ticker'] !== undefined && typeof payload['ticker'] !== 'string') return 'ticker 不是字符串';
+  if (payload['asOf'] !== undefined && typeof payload['asOf'] !== 'string') return 'asOf 不是字符串';
+  if (!Array.isArray(payload['rows'])) return 'rows 不是数组';
+  for (const row of payload['rows']) {
+    const verdict = validateConstituentRow(row);
+    if (verdict !== true) return verdict;
+  }
+  return true;
+}
+
+/** 校验股东户数：`ticker` 非空、每行有 date 与有限数的 holderNum。 */
+export function validateShareholderCount(data: unknown): true | string {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return '载荷不是对象';
+  const payload = data as Record<string, unknown>;
+  if (typeof payload['ticker'] !== 'string' || payload['ticker'].trim() === '') return 'ticker 不是字符串';
+  if (!Array.isArray(payload['rows'])) return 'rows 不是数组';
+  for (const row of payload['rows']) {
     if (typeof row !== 'object' || row === null || Array.isArray(row)) return 'rows 的元素不是对象';
     const one = row as Record<string, unknown>;
-    if (typeof one['code'] !== 'string' || one['code'].trim() === '') return 'row.code 不是字符串';
-    if (typeof one['name'] !== 'string' || one['name'].trim() === '') return 'row.name 不是字符串';
-    if (one['market'] !== undefined && (typeof one['market'] !== 'number' || !Number.isFinite(one['market']))) {
-      return 'row.market 不是有限数';
+    if (typeof one['date'] !== 'string' || one['date'].trim() === '') return 'row.date 不是字符串';
+    if (typeof one['holderNum'] !== 'number' || !Number.isFinite(one['holderNum'])) {
+      return 'row.holderNum 不是有限数';
     }
-    if (one['exchange'] !== undefined && typeof one['exchange'] !== 'string') return 'row.exchange 不是字符串';
-    if (one['weightPercent'] !== undefined
-      && (typeof one['weightPercent'] !== 'number' || !Number.isFinite(one['weightPercent']))) {
-      return 'row.weightPercent 不是有限数';
+    if (one['changeRatio'] !== undefined
+      && (typeof one['changeRatio'] !== 'number' || !Number.isFinite(one['changeRatio']))) {
+      return 'row.changeRatio 不是有限数';
     }
-    if (one['includedAt'] !== undefined && typeof one['includedAt'] !== 'string') return 'row.includedAt 不是字符串';
   }
   return true;
 }
@@ -109,6 +183,22 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
     title: scenePath('index', { zh: '个股分红', en: 'Company dividends' }),
     validate: validateDividend,
     order: ['lixinger:company-dividend', 'tushare:dividend'],
+  },
+  {
+    id: SCENE_ETF_HOLDINGS,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('etf', { zh: 'ETF 持仓', en: 'ETF holdings' }),
+    validate: validateEtfHoldings,
+    // 东财覆盖 A 股；美股由 FMP / Finnhub 按市场自荐。
+    order: ['eastmoney:etf-holdings', 'fmp:etf-holdings', 'finnhub:etf-holdings'],
+  },
+  {
+    id: SCENE_SHAREHOLDER_COUNT,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '股东户数', en: 'Shareholder count' }),
+    validate: validateShareholderCount,
+    // 东财的「资金与股东」bundle 里带着这段；TuShare 是需要 Token 的第二源。
+    order: ['eastmoney:stock-ownership', 'tushare:holder-number'],
   },
 ];
 

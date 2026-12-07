@@ -94,7 +94,7 @@ describe('market:etf 模板', () => {
   it('画基金身份、净值折溢价、当日区间与 facts', async () => {
     cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     const fake = framesData({
-      'eastmoney:etf-quotes': { rows: [ROW] },
+      'market:etf-ranking': { rows: [ROW] },
       'lixinger:fund-profile': PROFILE,
       'lixinger:fund-net-value': NAV,
     });
@@ -139,7 +139,7 @@ describe('market:etf 模板', () => {
     cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     const { table, registry } = templateTable();
     registerMarketTemplates(registry as never, createLocaleSource(), {
-      data: framesData({ 'eastmoney:etf-quotes': { rows: [] } }).api,
+      data: framesData({ 'market:etf-ranking': { rows: [] } }).api,
       cache,
     });
     const etf = table.get('market:etf');

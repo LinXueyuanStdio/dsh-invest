@@ -1,5 +1,5 @@
 /**
- * 全球指数报价 tab：读 sina:world-indices，按模板给「有图/无图」说明。
+ * 全球指数报价 tab：订阅 market:world-indices 场景，按模板给「有图/无图」说明。
  *
  * @module dsh-invest-market/tests/client/detail-tabs/world-quote
  */
@@ -22,9 +22,14 @@ afterEach(() => {
   cache = undefined;
 });
 
-/** 固定载荷的 data 替身，记录订阅。 */
-function fakeData(payload: unknown): { readonly api: InvestDataApi; readonly calls: Array<{ id: string }> } {
+/** 固定载荷的 data 替身，分别记录 dataset 与场景订阅。 */
+function fakeData(payload: unknown): {
+  readonly api: InvestDataApi;
+  readonly calls: Array<{ id: string }>;
+  readonly sceneCalls: Array<{ id: string; params: unknown }>;
+} {
   const calls: Array<{ id: string }> = [];
+  const sceneCalls: Array<{ id: string; params: unknown }> = [];
   const api = {
     subscribe(id: string, _params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
       calls.push({ id });
@@ -35,8 +40,18 @@ function fakeData(payload: unknown): { readonly api: InvestDataApi; readonly cal
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    scene: {
+      subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
+        sceneCalls.push({ id, params });
+        onStatus?.('live');
+        onData({ data: payload, asOf: 1 });
+        return () => {};
+      },
+      refresh: vi.fn(),
+      peek: () => undefined,
+    },
   } as unknown as InvestDataApi;
-  return { api, calls };
+  return { api, calls, sceneCalls };
 }
 
 /** 挂 tab。 */
@@ -54,11 +69,12 @@ const PAYLOAD = {
 };
 
 describe('market:world-quote', () => {
-  it('tencent.index 的指数页：读 sina:world-indices，显示报价并说明两段来源', async () => {
+  it('tencent.index 的指数页：订阅 market:world-indices 场景，显示报价并说明两段来源', async () => {
     const fake = fakeData(PAYLOAD);
     mounted = mount(tab(fake.api, { venue: 'tencent.index.world', ticker: 'hkHSI' }, 'market:index'));
     await settle();
-    expect(fake.calls[0]?.id).toBe('sina:world-indices');
+    expect(fake.sceneCalls[0]).toEqual({ id: 'market:world-indices', params: {} });
+    expect(fake.calls).toEqual([]);
     expect(mounted.text()).toContain('22,410.8');
     expect(mounted.text()).toContain('-1.89%');
     expect(mounted.text()).toContain(DICT_EN['globalQuote.worldSource']);

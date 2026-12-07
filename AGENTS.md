@@ -417,6 +417,18 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   不要把这两个开关合并 —— 部署方需要能整体关掉,用户需要能单独退出。
   详见 [`docs/architecture/20-observability.md`](docs/architecture/20-observability.md)。
 
+## 订阅与选源
+
+**同义多源的槽位由应用声明 scene，客户端只订阅 scene id。** 候选 dataset id 只出现在
+`provideSceneBinding` 里；客户端不得硬编码某个候选 id，也不得自己排来源顺序或写回退。
+单源 dataset 仍可直订；后端已经包了选源的门面 dataset（`dsh-invest:detail-news` 等）
+也按单源面处理。
+
+scene 的选源发生在宿主读路径，每次读都可能换候选；帧上的 `source` 是这次实际供数的
+dataset id，不是订阅身份。应用客户端直订 dataset 的白名单与判据在
+`packages/dsh-invest/tests/build/application-dataset-ids.spec.ts`，新增直订要么是单源，
+要么改用 scene。
+
 ## 数据态约定
 
 **设置与行情都已经是活的请求**（见「这是什么」）。设置面按上表分：图表页是展示面

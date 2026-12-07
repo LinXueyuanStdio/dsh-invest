@@ -282,9 +282,9 @@ export function lixingerCompanyOf(target: InstrumentTargetLike): LixingerCompany
   return bare === undefined ? undefined : { market: 'cn', ticker: bare };
 }
 
-/** ETF 持仓来源。 */
+/** ETF 持仓槽位的身份；具体 source 由 `instrument:etf-holdings` 场景选。 */
 export interface EtfHoldingsRef {
-  readonly id: 'eastmoney:etf-holdings' | 'fmp:etf-holdings';
+  readonly market: 'cn' | 'us';
   readonly ticker: string;
   readonly venue?: string;
 }
@@ -292,9 +292,9 @@ export interface EtfHoldingsRef {
 /**
  * 详情 target → ETF 持仓来源。
  *
- * A 股 ETF 走天天基金 F10（`eastmoney.sh.etf` / `sse` 等），美股 ETF 走 FMP。
+ * 只返回槽位身份（市场 + 代码）；A 股/美股的 dataset 候选由场景选源器决定。
  * @param target - 结构化目标。
- * @returns 来源 + ticker；不是 ETF 时 undefined。
+ * @returns 市场 + ticker；不是 ETF 时 undefined。
  */
 export function etfHoldingsOf(target: { readonly venue?: string; readonly ticker?: string }): EtfHoldingsRef | undefined {
   const venue = (target.venue ?? '').trim().toLowerCase();
@@ -312,10 +312,10 @@ export function etfHoldingsOf(target: { readonly venue?: string; readonly ticker
     const fundCode = /^(?:5|15|16|18)/.test(bare);
     const etfVenue = /\.etf$/.test(venue) || venue === 'sse' || venue === 'szse';
     if (!fundCode && !etfVenue) return undefined;
-    return { id: 'eastmoney:etf-holdings', ticker: bare, ...(venue === '' ? {} : { venue }) };
+    return { market: 'cn', ticker: bare, ...(venue === '' ? {} : { venue }) };
   }
   if (venue === 'fmp' && /^[A-Z0-9.^-]{1,16}$/.test(ticker)) {
-    return { id: 'fmp:etf-holdings', ticker };
+    return { market: 'us', ticker, venue: 'fmp' };
   }
   return undefined;
 }

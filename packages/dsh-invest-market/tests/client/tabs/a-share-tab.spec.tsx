@@ -45,7 +45,7 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       }),
     'market:breadth': { rising: 315, falling: 4953, flat: 25 },
     'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
-    'eastmoney:movers': {
+    'market:a-share-movers': {
       gainers: [{ ticker: '600519', name: '贵州茅台', price: 1500, changePct: 3.5 }],
       losers: [{ ticker: '600000', name: '浦发银行', price: 9.9, changePct: -2.5 }],
       netInflow: [{ ticker: '300502', name: '新易盛', price: 59.16, changePct: -4.93, netInflow: 1_020_000_000 }],

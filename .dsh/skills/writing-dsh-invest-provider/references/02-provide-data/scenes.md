@@ -139,16 +139,19 @@ ctx.inject(['invest'], (injected) => {
 
 ## 5 · 界面怎么消费
 
-行情页把 scene id **当 dataset id 订阅**（同一条 mux `dataset` kind）：
+浏览器侧有两个**显式**入口，不按 id 形状猜：
 
 ```ts
-data.subscribe(SCENE_GLOBAL, {}, onData, onError, onStatus);
+data.subscribe(datasetId, {}, onData, onError, onStatus);          // 只收 dataset id
+data.scene.subscribe(sceneId, {}, onData, onError, onStatus);      // 只收 scene id
 ```
 
-传输入口只有一条：mux 的 `dataset` kind → `DatasetHub.subscribe` 先按场景解析，
-没有同名场景才回落 dataset provider。因此：
+两者都落到 mux 的 `dataset` kind；场景那条的 wire key 带 `scene: true`。
+`DatasetHub.subscribe` 的 `via` 是显式参数，没有「先按场景解析、没有同名场景再回落
+dataset」这条规则。因此：
 
-- 订阅侧**看不出** scene 与 dataset 的区别；
+- **应用客户端不得直订同义多源槽位的候选 dataset id**，也不得自己排来源顺序/写回退；
+  候选 id 只出现在 `provideSceneBinding` 里。单源 dataset 仍可直订。
 - 帧上的 `source`（实际供数的 dataset id）与 `degraded`（现场发生了回退）只有场景路径
   才有；
 - **`GET /dsh-invest/datasets/:id` 读不到 scene id**（那只是 dataset 诊断口）；

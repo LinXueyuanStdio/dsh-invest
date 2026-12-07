@@ -1,5 +1,5 @@
 /**
- * ETF 持仓 tab：A 股走天天基金、美股走 FMP，权重与点行。
+ * ETF 持仓 tab：A 股/美股的 source 由 instrument:etf-holdings 场景选，权重与点行。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +23,7 @@ afterEach(() => {
 
 function fakeData(payload: unknown) {
   const calls: Array<{ id: string; params: unknown }> = [];
+  const sceneCalls: Array<{ id: string; params: unknown }> = [];
   const api = {
     subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
       calls.push({ id, params });
@@ -33,8 +34,18 @@ function fakeData(payload: unknown) {
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    scene: {
+      subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
+        sceneCalls.push({ id, params });
+        onStatus?.('live');
+        onData({ data: payload, asOf: 1 });
+        return () => {};
+      },
+      refresh: vi.fn(),
+      peek: () => undefined,
+    },
   } as unknown as InvestDataApi;
-  return { api, calls };
+  return { api, calls, sceneCalls };
 }
 
 function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
@@ -52,18 +63,19 @@ function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
 }
 
 describe('etfHoldingsOf', () => {
-  it('只挑数据源，不改写 venue；股票不算 ETF', () => {
-    // venue 原样透传（数据集只认 6 位代码），不再拼 `eastmoney.*.etf`。
+  it('只返回市场与代码，不再挑数据源；股票不算 ETF', () => {
+    // venue 原样透传（场景只把市场与代码交给选源器）。
     expect(etfHoldingsOf({ venue: 'eastmoney.sh.etf', ticker: '510050' }))
-      .toEqual({ id: 'eastmoney:etf-holdings', ticker: '510050', venue: 'eastmoney.sh.etf' });
+      .toEqual({ market: 'cn', ticker: '510050', venue: 'eastmoney.sh.etf' });
     expect(etfHoldingsOf({ venue: 'sse', ticker: '510050' }))
-      .toEqual({ id: 'eastmoney:etf-holdings', ticker: '510050', venue: 'sse' });
+      .toEqual({ market: 'cn', ticker: '510050', venue: 'sse' });
     // 腾讯的 ETF 可以是带前缀的写法。
     expect(etfHoldingsOf({ venue: 'tencent', ticker: 'sh510300' }))
-      .toEqual({ id: 'eastmoney:etf-holdings', ticker: '510300', venue: 'tencent' });
+      .toEqual({ market: 'cn', ticker: '510300', venue: 'tencent' });
     expect(etfHoldingsOf({ venue: 'tencent', ticker: '159919' }))
-      .toEqual({ id: 'eastmoney:etf-holdings', ticker: '159919', venue: 'tencent' });
-    expect(etfHoldingsOf({ venue: 'fmp', ticker: 'SPY' })).toEqual({ id: 'fmp:etf-holdings', ticker: 'SPY' });
+      .toEqual({ market: 'cn', ticker: '159919', venue: 'tencent' });
+    expect(etfHoldingsOf({ venue: 'fmp', ticker: 'SPY' }))
+      .toEqual({ market: 'us', ticker: 'SPY', venue: 'fmp' });
     expect(etfHoldingsOf({ venue: 'eastmoney.sh.stock', ticker: '600519' })).toBeUndefined();
     expect(etfHoldingsOf({ venue: 'longbridge', ticker: '0700.HK' })).toBeUndefined();
   });
@@ -78,10 +90,12 @@ describe('market:etf-holdings', () => {
     const open = vi.fn();
     mounted = mount(tab(fake.api, 'eastmoney.sh.etf:510050', open));
     await settle();
-    expect(fake.calls[0]).toMatchObject({
-      id: 'eastmoney:etf-holdings',
-      params: { venue: 'eastmoney.sh.etf', ticker: '510050' },
+    expect(fake.sceneCalls[0]).toMatchObject({
+      id: 'instrument:etf-holdings',
+      params: { market: 'cn', venue: 'eastmoney.sh.etf', ticker: '510050' },
     });
+    expect(fake.calls.map((one) => one.id)).not.toContain('eastmoney:etf-holdings');
+    expect(fake.calls.map((one) => one.id)).toContain('tencent:quotes');
     expect(mounted.text()).toContain('9.12%');
     expect(mounted.query('.dsh-invest-market-constituent-column-price')).not.toBeNull();
     await flush(() => {
@@ -95,7 +109,11 @@ describe('market:etf-holdings', () => {
     const open = vi.fn();
     mounted = mount(tab(fake.api, 'fmp:SPY', open));
     await settle();
-    expect(fake.calls[0]).toMatchObject({ id: 'fmp:etf-holdings', params: { ticker: 'SPY' } });
+    expect(fake.sceneCalls[0]).toMatchObject({
+      id: 'instrument:etf-holdings',
+      params: { market: 'us', venue: 'fmp', ticker: 'SPY' },
+    });
+    expect(fake.calls).toEqual([]);
     expect(mounted.text()).toContain('Apple');
     expect(mounted.text()).toContain('7.10%');
     expect(mounted.query('.dsh-invest-market-constituent-column-price')).toBeNull();

@@ -1,5 +1,5 @@
 /**
- * 把 TuShare 的原始表格映射成详情页场景（财务 / 分红）的载荷。
+ * 把 TuShare 的原始表格映射成详情页场景（财务 / 分红 / 股东户数）的载荷。
  *
  * TuShare 的列名与理杏仁完全不同（`end_date` / `total_revenue` / `cash_div_tax`），
  * 而场景契约归应用所有 —— 映射放在绑定里，dataset 保持原始表格形状。
@@ -84,4 +84,34 @@ export function toDividendScene(data: unknown): { ticker: string; rows: Array<Re
     });
   }
   return { ticker, rows: out };
+}
+
+
+/**
+ * `tushare:holder-number` → `instrument:shareholder-count`。
+ *
+ * 上游按公告日给户数；场景按日期升序，并算环比。缺日期/户数的行丢掉。
+ * @param data - dataset 载荷。
+ * @returns 场景载荷。
+ */
+export function toHolderCountScene(data: unknown): { ticker: string; rows: Array<Record<string, unknown>> } {
+  const { ticker, rows } = rowsOf(data);
+  const points: Array<{ date: string; holderNum: number }> = [];
+  for (const row of rows) {
+    const date = day(row['end_date']) ?? day(row['ann_date']);
+    const holderNum = num(row['holder_num']);
+    if (date === undefined || holderNum === undefined) continue;
+    points.push({ date, holderNum });
+  }
+  points.sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    ticker,
+    rows: points.map((point, index) => {
+      const previous = points[index - 1];
+      const changeRatio = previous !== undefined && previous.holderNum > 0
+        ? ((point.holderNum - previous.holderNum) / previous.holderNum) * 100
+        : undefined;
+      return { ...point, ...(changeRatio === undefined ? {} : { changeRatio }) };
+    }),
+  };
 }

@@ -73,6 +73,9 @@ Hub 的物理连接键是 `slotKey = workspace + venue + connKey`（`hub/slots.t
 | `bars:history:<plane>` | 核心内建（`bars-selection.ts`）；分组由 provider 的 `history.caps.planes` 声明，缺省是市场键 | venue id（`synthetic` 的不进平面） | `Router.tryBars` |
 | `detail:<section>:<plane>`，如 `detail:news:crypto:spot` | 核心内建（`detail/selection.ts`）；plane 由 detail 切面的 `caps.planes` / `planeOf` 声明 | `<venue>:<section>`，如 `coindesk:news` | `DetailService.read` |
 
+场景 plane 的候选 dataset id 只由 provider 绑定声明；应用客户端只发 scene id，不硬编码
+候选 id，也不自己写回退顺序。
+
 打分与选择（`scenes/score.ts`、`scenes/select.ts`、`scenes/arbiter.ts`）：
 
 - `utility = reliability × speed × freshness`；

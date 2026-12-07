@@ -182,7 +182,7 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(6);
+    expect(missing.bindings).toHaveLength(7);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -198,7 +198,7 @@ describe('场景自荐', () => {
     expect(await lhbScene!.available!()).toBe(false);
 
     // 详情页财务 / 分红：理杏仁是主源，TuShare 只在失败时接（列名不同，走 adapt）。
-    for (const scene of ['instrument:financials', 'instrument:dividend']) {
+    for (const scene of ['instrument:financials', 'instrument:dividend', 'instrument:shareholder-count']) {
       const found = missing.bindings.find((one) => one.scene === scene);
       expect(found).toMatchObject({ sceneVersion: 1, plugin: name });
       expect(typeof found?.adapt).toBe('function');

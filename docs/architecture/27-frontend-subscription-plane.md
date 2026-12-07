@@ -105,6 +105,11 @@ WS 上没有任何 dataset 目录（旧 `stream-channel.ts` 的 `hello` 分支�
 
 **后果**：插件 API 冻结；facade 不许有自己的状态机。
 
+**消费侧规则**：同义多源的槽位由应用声明 scene，客户端只订阅 scene id；候选 dataset id
+只出现在 `provideSceneBinding` 里，客户端不得硬编码候选 id 或自己排来源顺序/回退。单源
+dataset 仍可直订；后端已经包了选源的门面 dataset（`dsh-invest:detail-news` 等）按单源面
+处理。落地门禁是 `packages/dsh-invest/tests/build/application-dataset-ids.spec.ts`。
+
 ### D-56 · 动作通道并轨、socket 进程级、`apply` 即连
 
 **决定**：`/ws` 的 `req`/`res`/`evt` 成为 mux 的控制车道子协议；socket 归属从 `apply` 级上移到进程级

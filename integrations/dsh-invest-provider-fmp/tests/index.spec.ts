@@ -21,11 +21,21 @@ function harness(): {
   ctx: InvestHostCtx;
   manifests: VenueManifest[];
   datasets: Array<{ id: string }>;
-  bindings: Array<{ scene: string; source: string; available?: () => boolean | Promise<boolean> }>;
+  bindings: Array<{
+    scene: string;
+    source: string;
+    available?: () => boolean | Promise<boolean>;
+    supports?: (input: { params: unknown }) => boolean | Promise<boolean>;
+  }>;
 } {
   const manifests: VenueManifest[] = [];
   const datasets: Array<{ id: string }> = [];
-  const bindings: Array<{ scene: string; source: string; available?: () => boolean | Promise<boolean> }> = [];
+  const bindings: Array<{
+    scene: string;
+    source: string;
+    available?: () => boolean | Promise<boolean>;
+    supports?: (input: { params: unknown }) => boolean | Promise<boolean>;
+  }> = [];
   const ctx = {
     get: () => undefined,
     effect: (fn: () => (() => void) | void) => { fn(); },
@@ -38,7 +48,12 @@ function harness(): {
         datasets.push(...batch);
         return () => {};
       },
-      provideSceneBinding(binding: { scene: string; source: string; available?: () => boolean | Promise<boolean> }) {
+      provideSceneBinding(binding: {
+        scene: string;
+        source: string;
+        available?: () => boolean | Promise<boolean>;
+        supports?: (input: { params: unknown }) => boolean | Promise<boolean>;
+      }) {
         bindings.push(binding);
         return () => {};
       },
@@ -65,7 +80,7 @@ describe('apply', () => {
     expect(manifests[0]!.facets.lake).toBeDefined();
   });
 
-  it('注册活跃榜 dataset 与首页美股涨跌两条绑定', async () => {
+  it('注册活跃榜 dataset、首页美股涨跌与 ETF 持仓绑定', async () => {
     vi.stubEnv('FMP_API_KEY', '');
     const host = harness();
     apply(host.ctx);
@@ -73,8 +88,13 @@ describe('apply', () => {
     expect(host.bindings.map((one) => one.scene)).toEqual([
       'home:ranking:eastmoney.us-gainers',
       'home:ranking:eastmoney.us-losers',
+      'instrument:etf-holdings',
     ]);
     expect(await host.bindings[0]!.available!()).toBe(false);
+    const holdings = host.bindings.find((one) => one.scene === 'instrument:etf-holdings')!;
+    expect(holdings.source).toBe('fmp:etf-holdings');
+    expect(await holdings.supports!({ params: { market: 'us', ticker: 'SPY' } })).toBe(true);
+    expect(await holdings.supports!({ params: { market: 'cn', ticker: '510050' } })).toBe(false);
     vi.unstubAllEnvs();
   });
 

@@ -20,7 +20,7 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
-import { fmpDatasets } from './host/datasets.ts';
+import { FMP_ETF_HOLDINGS_DATASET, fmpDatasets } from './host/datasets.ts';
 import { createMoversDataset, FMP_MOVERS_DATASET } from './host/movers.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
@@ -168,15 +168,29 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
     ctx.effect(() => {
       if (typeof ctx.invest.provideSceneBinding !== 'function') return undefined;
       const disposers = [
-        'home:ranking:eastmoney.us-gainers',
-        'home:ranking:eastmoney.us-losers',
-      ].map((scene) => ctx.invest.provideSceneBinding!({
-        scene,
-        sceneVersion: 1,
-        source: FMP_MOVERS_DATASET,
-        plugin: PLUGIN_NAME,
-        available: configured,
-      }));
+        ...['home:ranking:eastmoney.us-gainers', 'home:ranking:eastmoney.us-losers']
+          .map((scene) => ctx.invest.provideSceneBinding!({
+            scene,
+            sceneVersion: 1,
+            source: FMP_MOVERS_DATASET,
+            plugin: PLUGIN_NAME,
+            available: configured,
+          })),
+        ctx.invest.provideSceneBinding!({
+          scene: 'instrument:etf-holdings',
+          sceneVersion: 1,
+          source: FMP_ETF_HOLDINGS_DATASET,
+          plugin: PLUGIN_NAME,
+          available: configured,
+          supports: ({ params }) => {
+            if (typeof params !== 'object' || params === null) return false;
+            const record = params as { readonly market?: unknown; readonly ticker?: unknown };
+            return record.market === 'us'
+              && typeof record.ticker === 'string'
+              && /^[A-Z0-9.^-]{1,16}$/u.test(record.ticker);
+          },
+        }),
+      ];
       return () => {
         for (const dispose of disposers) {
           if (typeof dispose === 'function') dispose();
