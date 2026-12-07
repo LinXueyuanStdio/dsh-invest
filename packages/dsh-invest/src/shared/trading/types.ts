@@ -223,8 +223,7 @@ export interface TradingAccount {
   /**
    * 行情 venue;`/trading/state` 按执行器注册表派生，不落 `accounts.json`。
    *
-   * 没有它时界面只能拆 `executorId` 的前缀，而前缀读不出「同一个 marketplace
-   * 下两个不同 venue」这种差异。
+   * 没有它说明执行器已卸载，界面退到 label；不从 `executorId` 推导。
    */
   readonly venue?: string;
   readonly createdAt: number;

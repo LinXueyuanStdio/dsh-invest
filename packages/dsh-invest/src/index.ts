@@ -229,7 +229,6 @@ import { paperTradingAccountOf } from './host/trading/executor-session-paper-acc
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
 import { executorIdentityOf } from './host/trading/executor-host.ts';
-import { modeOfExecutorId, parseExecutorId } from './shared/trading/executor-id.ts';
 import {
   DEFAULT_CLOCK_EVERY_MS,
   type ComposedAccount,
@@ -4094,17 +4093,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           if (factories.some((factory) => factory.id === executorId)) return undefined;
           /*
            * 只说「插件未加载或已卸载」会把「id 已变更」也归到同一句里 —— 2026-11
-           * 的 Binance 市场段改名就因此看起来像插件没装。同 venue 的现存 id 直接列出来。
+           * 的 Binance 市场段改名就因此看起来像插件没装。现存的 id 直接列出来；
+           * 从 executorId 里拆 venue 会把这句诊断变成一次隐式协议解析。
            */
-          const venue = parseExecutorId(executorId).venue;
-          /* 工厂声明了 venue 就用它；旧工厂没有这个字段才从 id 读。 */
-          const alternatives = factories
-            .filter((factory) => (factory.venue ?? parseExecutorId(factory.id).venue) === venue)
-            .map((factory) => factory.id);
+          const alternatives = factories.map((factory) => factory.id);
           if (alternatives.length === 0) {
-            return `没有注册执行器工厂 ${executorId}（该交易所的执行器未加载，插件可能未安装或已卸载）`;
+            return `没有注册执行器工厂 ${executorId}（执行器插件可能未安装或已卸载）`;
           }
-          return `没有注册执行器工厂 ${executorId}（该交易所现有 ${alternatives.slice(0, 4).join(' / ')}${alternatives.length > 4 ? ' 等' : ''}）`;
+          return `没有注册执行器工厂 ${executorId}（现有执行器：${alternatives.slice(0, 4).join(' / ')}${alternatives.length > 4 ? ' 等' : ''}）`;
         },
         warn: (message) => log.warn(`${message}`),
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
@@ -5353,20 +5349,31 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     // 目录服务在更晚处才构造,所以这里是 getter 而不是实例。
     catalog: { get: (key) => catalogService?.get(key) },
   });
+  /*
+   * 报价面的市场键：逐标的映射优先，其次 venue 声明的唯一市场，最后是它声明的
+   * 缺省市场。都没有就不给键 —— 订阅退回轮询，不拿 `spot` 冒充。
+   */
+  const quoteMarketOf = (venue: string, ticker: string): string | undefined => {
+    const found = investRuntime.venueObjects().find((one) => one.id === venue);
+    if (found === undefined) return undefined;
+    const explicit = found.marketOf?.(ticker);
+    if (explicit !== undefined) return explicit;
+    const declared = found.markets ?? [];
+    return declared.length === 1 ? declared[0] : found.defaultMarket;
+  };
   const quoteService: QuoteService = createQuoteService({
     facetOf: (venue) => investRuntime.quoteOf(venue),
     aggregator: createTickerAggregator({
       hub: investHub,
       now: Date.now,
-      marketOf: (venue, ticker) => investRuntime.venueObjects().find((one) => one.id === venue)?.marketOf?.(ticker),
+      marketOf: quoteMarketOf,
       bars: async (target, workspace) => {
         const scope = workspace === undefined ? { kind: 'global' as const } : { kind: 'workspace' as const, workspace };
         /*
          * 聚合器已经把市场键放进 target（显式 market 优先，缺省才问 venue 表）；
          * 这里只用结构字段，不再从 ticker 形状反推。
          */
-        const market = target.market
-          ?? investRuntime.venueObjects().find((one) => one.id === target.venue)?.marketOf?.(target.ticker);
+        const market = target.market ?? quoteMarketOf(target.venue, target.ticker);
         let quote;
         try {
           quote = (await barQuotes.quote({
@@ -5396,7 +5403,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
     }),
     portFor: async (workspace) => hubPortFor?.(workspace) ?? hubFallbackPort,
-    marketOf: (venue, ticker) => investRuntime.venueObjects().find((one) => one.id === venue)?.marketOf?.(ticker),
+    marketOf: quoteMarketOf,
     now: Date.now,
   });
   const watchlist = createWatchlistService({
@@ -5964,7 +5971,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         paperExecutorOf: (venue, marketType) => executorsForRoot(lakeProcessRoot()).list()
           .find((executor) => executor.venue === venue
             && executor.marketType === marketType
-            && (executor.mode ?? modeOfExecutorId(executor.id)) === 'paper')?.id,
+            && executor.mode === 'paper')?.id,
         http: lakeHttp,
         registry: lakeVenueRegistry,
         warn: (message) => { log.warn(message); },
@@ -6308,7 +6315,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               streamOf: (venue) => investRuntime.streamOf(venue),
               hub: investHub,
               quoteService,
-              marketOf: (venue, ticker) => investRuntime.venueObjects().find((one) => one.id === venue)?.marketOf?.(ticker),
+              marketOf: quoteMarketOf,
               /*
                * 只有日线的场所(SSE 的 ETF 等)不需要按 refreshSec 轮询:分时价格
                * 不会变,日线本身缓存 60 秒。查询不到 venue 时按有分时处理。

@@ -33,7 +33,6 @@ import type {
   SymbolSearchQuery,
   TradingApi,
 } from '../trading-api.ts';
-import { venueOfExecutorId } from '../../shared/trading/executor-id.ts';
 import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAccountOf } from '../executor-session-create.ts';
 import { useExecutorPager } from '../executor-pager.ts';
 import { DEFAULT_CLOCK_EVERY_MS, type SessionInstrument } from 'dsh-invest-executor-session-format';
@@ -286,9 +285,9 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const needsLiveApproval = !paperTarget && account !== undefined && account.mode === 'live' && autoApproves;
   const hasTarget = account !== undefined || paperTarget;
 
-  /* 标的候选按执行器的场馆收窄:paper 自带 venue,账户要按 executorId 反查。 */
+  /* 标的候选按执行器的场馆收窄；场馆由 /executors 声明。 */
   const targetVenues: readonly string[] = paperTarget
-    ? [...new Set(paperSelected.map((item) => item.venue ?? venueOfExecutorId(item.id)).filter((venue) => venue !== ''))]
+    ? [...new Set(paperSelected.flatMap((item) => (item.venue === undefined || item.venue === '' ? [] : [item.venue])))]
     : (accountVenue === undefined ? [] : [accountVenue]);
   /* 回测没有执行目标,行情从策略的第一个数据源读,所以候选按同一个 venue 收窄。 */
   const backtestVenues: readonly string[] = sources.length === 0 ? [] : [sources[0]!.toLowerCase()];
