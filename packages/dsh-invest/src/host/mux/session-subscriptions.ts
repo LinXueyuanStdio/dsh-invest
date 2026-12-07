@@ -194,7 +194,7 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
   }
 
   /** 帧的合并键：最新值语义的 kind 同一时刻只留最后一帧。 */
-  function coalesceKeyOf(kind: KindId, payload: unknown): string | undefined {
+  function coalesceKeyOf(kind: KindId): string | undefined {
     return LATEST_KINDS.has(kind) ? 'latest' : undefined;
   }
 
@@ -298,7 +298,7 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
         enqueue(record, {
           payload,
           ...(meta === undefined ? {} : { meta }),
-          ...(coalesceKeyOf(record.kind, payload) === undefined ? {} : { coalesceKey: 'latest' }),
+          ...(coalesceKeyOf(record.kind) === undefined ? {} : { coalesceKey: 'latest' }),
         });
         return true;
       },
