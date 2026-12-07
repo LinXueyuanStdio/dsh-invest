@@ -19,7 +19,7 @@ import {
   type ClientFrame,
   type HostFrame,
 } from '../../../src/shared/mux/wire.ts';
-import { DEFAULT_MUX_LIMITS } from '../../../src/shared/mux/limits.ts';
+import { DEFAULT_MUX_LIMITS, MUX_PROTOCOL } from '../../../src/shared/mux/limits.ts';
 
 /** 合法帧 → 期望解析结果（`undefined` 表示必须被拒）。 */
 function asJson(value: unknown): string {
@@ -131,10 +131,9 @@ describe('客户端帧', () => {
 describe('宿主帧', () => {
   const ready: HostFrame = {
     ch: 'ready',
-    protocol: 1,
+    protocol: MUX_PROTOCOL,
     epoch: 1,
     kinds: [],
-    datasets: [],
     limits: DEFAULT_MUX_LIMITS,
   };
 
@@ -142,34 +141,18 @@ describe('宿主帧', () => {
     expect(parseHostFrame(asJson(ready))).toEqual(ready);
   });
 
-  test('ready 带 kind 与 dataset', () => {
+  test('ready 带 kind', () => {
     const frame: HostFrame = {
       ...ready,
       kinds: [{ id: 'bars', title: { zh: 'K 线', en: 'Bars' }, key: 'structured', delivery: 'journal', version: 1 }],
-      datasets: [{
-        id: 'ths:hot-list',
-        current: 2,
-        versions: [1, 2],
-        schemas: { '1': { type: 'object' }, '2': { type: 'object' } },
-        columns: { '2': [{ key: 'name', label: { zh: '名称', en: 'Name' }, type: 'string' }] },
-        control: false,
-        hasSubscribe: false,
-      }],
     };
     expect(parseHostFrame(asJson(frame))).toEqual(frame);
-    expect(parseHostFrame(asJson({ ...ready, datasets: [{
-      id: 'legacy:x', current: 1, versions: [1], schemas: 'opaque', control: false, hasSubscribe: false,
-    }] }))).toMatchObject({ ch: 'ready', datasets: [{ schemas: 'opaque' }] });
   });
 
   test('ready 的畸形变体', () => {
     expect(parseHostFrame(asJson({ ...ready, protocol: '1' }))).toBeUndefined();
     expect(parseHostFrame(asJson({ ...ready, kinds: [{ id: 'bars' }] }))).toBeUndefined();
-    expect(parseHostFrame(asJson({ ...ready, datasets: [{ id: 'x' }] }))).toBeUndefined();
     expect(parseHostFrame(asJson({ ...ready, limits: null }))).toBeUndefined();
-    expect(parseHostFrame(asJson({ ...ready, datasets: [{
-      id: 'x', current: 1, versions: [1], schemas: 'nope', control: false, hasSubscribe: false,
-    }] }))).toBeUndefined();
   });
 
   test('ack / status / err / req', () => {

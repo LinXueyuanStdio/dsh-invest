@@ -9,8 +9,7 @@
  * 覆盖：
  *  1. v1 与 v2 同时订阅 → 两个 `ack.version` 各自正确、`payload` 形状各自正确；
  *  2. 上游只读一次（两个版本共用一份读数）；
- *  3. 不存在的版本 → `err(schema-version-unsupported)`，details 带可选版本；
- *  4. `ready.datasets` 与目录是同一份投影（含 `versions`/`schemas`）。
+ *  3. 不存在的版本 → `err(schema-version-unsupported)`，details 带可选版本。
  */
 
 import { describe, expect, test, vi } from 'vitest';
@@ -126,8 +125,6 @@ describe('dataset 多版本：真客户端 ↔ 真 server', () => {
     const server = createMuxServer({
       open: (request) => broker.subscribe(request),
       kinds: () => kinds.kinds(),
-      // `ready.datasets` 要的是目录投影（`DatasetInfo`），不是 provider 本体。
-      datasets: () => [],
       warn: () => {},
     });
 
@@ -199,8 +196,6 @@ describe('dataset 多版本：真客户端 ↔ 真 server', () => {
     const server = createMuxServer({
       open: (request) => broker.subscribe(request),
       kinds: () => kinds.kinds(),
-      // `ready.datasets` 要的是目录投影（`DatasetInfo`），不是 provider 本体。
-      datasets: () => [],
       warn: () => {},
     });
     const pair = linkedPair();

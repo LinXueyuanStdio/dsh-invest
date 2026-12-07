@@ -1133,7 +1133,7 @@ refcount 到零后保留一小段宽限，并把最后一帧留在 <code>last</c
   <div class="codebar"><span class="where">src/shared/mux/wire.ts（建议新增）</span><span>浏览器 → 宿主</span></div>
 <pre><code>export type ClientFrame =
   // 连接级：一次，且必须在任何 sub 之前。protocol 是整条 socket 的信封版本
-  | { ch: 'hello'; protocol: 1; sessionId?: string; revision: string; wants: readonly KindId[] }
+  | { ch: 'hello'; protocol: 2; sessionId?: string; revision: string; wants: readonly KindId[] }
   // 订阅生命周期。schemaVersion 只对 dataset 有意义：应用层钉住它要的载荷版本
   | { ch: 'sub'; id: SubId; kind: KindId; key: unknown; schemaVersion?: number }
   | { ch: 'unsub'; id: SubId }
@@ -1147,7 +1147,7 @@ refcount 到零后保留一小段宽限，并把最后一帧留在 <code>last</c
   <div class="codebar"><span class="where">src/shared/mux/wire.ts（建议新增）</span><span>宿主 → 浏览器</span></div>
 <pre><code>export type HostFrame =
   // 连接级：能力发现。W1 的 ready 与 W2/W3 的 hello 在这里统一
-  | { ch: 'ready'; protocol: 1; epoch: number; kinds: readonly KindInfo[]; datasets: readonly DatasetInfo[]; limits: MuxLimits }
+  | { ch: 'ready'; protocol: 2; epoch: number; kinds: readonly KindInfo[]; limits: MuxLimits }
   // 订阅生命周期。version 是宿主实际服务的版本，必须等于请求的 schemaVersion
   | { ch: 'ack'; id: SubId; mode: 'stream' | 'poll'; version?: number; intervalMs?: number; resumedFrom?: number }
   | { ch: 'frame'; id: SubId; seq: number; payload: unknown; asOf?: number; stale?: true; replay?: true }
@@ -1213,7 +1213,7 @@ refcount 到零后保留一小段宽限，并把最后一帧留在 <code>last</c
 没有它，通用组件不敢渲染没见过的数据，插件也无法判断该降级还是该报错。</p>
 
 <div class="codewrap">
-  <div class="codebar"><span class="where">src/shared/mux/wire.ts（建议新增）</span><span>目录帧</span></div>
+  <div class="codebar"><span class="where">src/shared/mux/wire.ts · src/shared/invest/dataset.ts</span><span>目录投影 / ready</span></div>
 <pre><code>export interface KindInfo {
   readonly id: KindId                       // 'market.bars' | 'dataset' | 'detail' | …
   readonly title: LocalizedText
@@ -1232,7 +1232,7 @@ export interface DatasetInfo {
   readonly hasSubscribe: boolean
 }
 
-// ready = { protocol: 1, epoch, kinds: KindInfo[], datasets: DatasetInfo[], limits }</code></pre>
+// /datasets = DatasetInfo[]；ready = { protocol: 2, epoch, kinds: KindInfo[], limits }</code></pre>
 </div>
 
 <table>
@@ -1248,6 +1248,12 @@ export interface DatasetInfo {
 <blockquote>
   <p><strong>目录是投影，不是第二份真源。</strong><code>ready.datasets</code> 与 HTTP 的 <code>/datasets</code> 必须由<strong>同一份</strong>
   <code>DatasetInfo</code> 投影生成，测试用同一 fixture 比对（<a href="#slices">W1</a> 的验收项）。</p>
+</blockquote>
+
+<blockquote>
+  <p><strong>2026-12 修订：</strong><code>ready.datasets</code> 已按 D-71 删除（浏览器侧没有消费者）。目录仍只由
+  <code>investRuntime.datasets()</code> 一份投影生成，按需走 <code>GET /datasets</code>；<code>ready</code> 只保留
+  <code>protocol</code> / <code>epoch</code> / <code>kinds</code> / <code>limits</code>。</p>
 </blockquote>
 
 <p><strong>zod 只活在宿主侧，线上传的是 JSON Schema。</strong>provider 与核心用 <code>z.object(…)</code> 写 schema、
@@ -1954,7 +1960,7 @@ W0–W6 是本次范围（随 <code>0.5.0</code> 发布），W7 是同一份设�
     <tr><td><code>project</code> 产出坏形状 → <code>err(dataset-invalid)</code>，该帧不发布、旧值保留、其他订阅不受影响</td><td>host 集成测试</td></tr>
     <tr><td>订阅不存在的版本 → <code>err(schema-version-unsupported)</code>，details 带可选版本列表</td><td>帧级断言</td></tr>
     <tr><td>两个消费者（v1、v2）同时在线：上游只读一次，扇出两次投影；<code>last</code> 两个版本都命中</td><td><code>sources.size === 1</code> + 两帧形状比对</td></tr>
-    <tr><td><code>catalog()</code>、<code>/datasets</code>、<code>ready.datasets</code> 三处是同一份投影（含 <code>versions</code>/<code>schemas</code>）</td><td>同一 fixture 比对</td></tr>
+    <tr><td><code>catalog()</code>、<code>/datasets</code>、<code>ready.datasets</code> 三处是同一份投影（含 <code>versions</code>/<code>schemas</code>；<code>ready.datasets</code> 已于 2026-12 删除）</td><td>同一 fixture 比对</td></tr>
     <tr><td>首帧等待超过 12s → 该卡片进 <code>error</code> 并给重试；订阅不拆，下一帧自愈</td><td>沿用 <code>use-dataset</code> 既有用例 + 新 hook</td></tr>
   </tbody>
 </table>

@@ -45,6 +45,13 @@
   不再带市场段，市场写在 `VenueSymbol.market`；`instrumentIdOf` 增加可选 `market`。
   客户端删除 `chart-avatar.tickerOf` / `symbol-search-picker.tickerOf`，改用结构字段。
 
+### Removed
+
+- **`ready` 帧不再携带 dataset 目录**：浏览器侧没有消费者，但每条 WS 连接都要重新
+  投影整份目录，并传输约 145KB 未压缩 JSON（其中 `title`/`description`/`params`
+  在客户端解析时又被丢掉）。mux 信封版本升到 2；`GET /datasets` 与
+  `GET /datasets/:id` 保留，诊断与按需目录读取走 HTTP。
+
 ### Fixed
 
 - **执行会话的前端路径按工作区记忆**：记忆键里同时带 workspace 与 agent session，

@@ -67,6 +67,10 @@ WS 上没有任何 dataset 目录（旧 `stream-channel.ts` 的 `hello` 分支�
 
 **后果**：`/datasets`、`ready.datasets`、`catalog()` 必须由同一份 `DatasetInfo` 投影生成。
 
+**2026-12 修订（D-71 落地）**：`ready` 不再携带 `datasets`，信封版本升到 2。浏览器侧没有消费者，
+每次连接却要重新投影并传输整份目录；目录改由 `GET /datasets` 按需读，投影仍来自
+`investRuntime.datasets()`。D-53 的「能力发现」只保留 `kinds`。
+
 ### D-54 · dataset 用 zod 按版本声明，旧版本由 provider 供数
 
 **决定**：`DatasetProvider` 增加 `current`、`versions: { [n]: { schema: z.ZodType, columns? } }`、可选 `project(data, to)`。
@@ -166,7 +170,7 @@ W1 的 `ready` 与 mux 的 `ready` **方向相反、内容不同**，合并不�
 
 | 帧 | 方向 | 内容 |
 |---|---|---|
-| mux `ready`（`wire.ts` 已有） | 宿主 → 浏览器 | `protocol`、`epoch`、`kinds`、`datasets`、`limits` —— 能力发现 |
+| mux `ready`（`wire.ts` 已有） | 宿主 → 浏览器 | `protocol`、`epoch`、`kinds`、`limits` —— 能力发现（原含 `datasets`，2026-12 按 D-71 删除） |
 | W1 `ready`（`host/channel/server.ts` 的 `Entry.ready`） | 浏览器 → 宿主 | 当前 `path`、可选 `paths`、`actions`、`indicatorEngines`、`epoch` —— **这一页现在是什么** |
 
 所以 T6 要补三处信封（都在 `shared/mux/wire.ts`，客户端帧）：

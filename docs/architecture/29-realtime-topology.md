@@ -276,9 +276,9 @@ mux 的返回帧：
   `framesOut`、`kinds`、`datasets`。W7 已删 `mode` 与 `legacy`。
 - W7 已删 `cordis.yml` 的 `mux: off`；mux 是唯一 WebSocket，没有旧三条可回退。
 
-一个容易忽略的边界：`ready.datasets` 来自 `investRuntime.datasets()`，只列
+一个容易忽略的边界：`/datasets` 来自 `investRuntime.datasets()`，只列
 **dataset provider**，不列 scene。scene 可以订阅，但不在目录里；要发现它只能走
-`GET /dsh-invest/scenes`。
+`GET /dsh-invest/scenes`。`ready.datasets` 已于 2026-12 按 D-71 删除。
 
 ### 4.5 provider 出站 WS
 
@@ -354,7 +354,7 @@ topic 账本、`DatasetHub` 的 source 账本是同构的。D-66 已把它记为
 
 ### 6.5 其他已知边界
 
-- `ready.datasets` 不列 scene（见 §4.4）。
+- `/datasets` 不列 scene（见 §4.4）。
 - mux `dataset` planner 先查 provider、再查 scene；`DatasetHub.subscribe` 先查 scene、
   再查 provider。同 id 同时注册两者时，两条传输会选到不同实现。目前靠命名约定避免。
 - 私有四个 kind 与行情四个扩展 kind 已有消费者：图表交易面板的「实时」页与
@@ -412,7 +412,7 @@ topic 账本、`DatasetHub` 的 source 账本是同构的。D-66 已把它记为
 
 收益：
 
-- `ready.datasets` 能列全，`/datasets` 能按 section 给 schema/版本；
+- `/datasets` 能列全（含 `versions`/`schemas`），`/datasets/:id` 能按 id 读一份；
 - 复用 `DatasetHub` 的 dedupe、5s 地板、宽限、`last`、`source/degraded/stale`；
 - 旧 `/stream` 与 mux 的 detail 订阅可共享同一份上游，消掉 §6.5 的双轮询；
 - `subscribe` 能接 `DetailService.live`，顺带修掉 mux detail 丢原生盘口推送；

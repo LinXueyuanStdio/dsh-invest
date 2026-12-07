@@ -8,6 +8,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import { createMuxClient, type MuxHandlers } from '../../../src/client/mux/client.ts';
+import { MUX_PROTOCOL } from '../../../src/shared/mux/limits.ts';
 import type {
   MuxTransport,
   MuxTransportHandlers,
@@ -49,7 +50,7 @@ class FakeTransport implements MuxTransport {
 
 /** 造一条 ready + 一帧的宿主帧。 */
 function readyFrame(): HostFrame {
-  return { ch: 'ready', protocol: 1, epoch: 1, kinds: [], datasets: [], limits: {
+  return { ch: 'ready', protocol: MUX_PROTOCOL, epoch: 1, kinds: [], limits: {
     maxSubscriptions: 10,
     maxFrameBytes: 1024,
     controlHighWaterBytes: 1024,
