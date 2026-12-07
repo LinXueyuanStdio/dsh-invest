@@ -38,7 +38,10 @@ jobs:
       - name: 构建
         run: pnpm --filter dsh-invest-docs build
         env:
-          DOCS_SITE: https://linxueyuan.online
+          DOCS_SITE: https://docs.dsh-invest.com
+          DOCS_BASE: /
+      - name: 写入 CNAME
+        run: echo "docs.dsh-invest.com" > apps/docs/dist/CNAME
       - name: 校验产物
         run: |
           test -f apps/docs/dist/index.html
