@@ -17,7 +17,7 @@
 
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { applyFill } from '../../shared/trading/portfolio.ts';
-import { instrumentKeyOf } from '../../shared/trading/types.ts';
+import { instrumentKeyOf, type OrderInstrumentRef } from '../../shared/trading/types.ts';
 
 /** 一个账户在某时刻的权益。 */
 export interface AccountEquityPoint {
@@ -43,7 +43,7 @@ export interface EquityHistoryInput {
   readonly events: readonly ExecutorEvent[];
   readonly accounts: readonly EquityAccount[];
   /** 某个账户某个标的历史收盘价；没有数据时返回空表。 */
-  readonly marksOf: (accountId: string, instrument: string) => Promise<readonly EquityMark[]>;
+  readonly marksOf: (accountId: string, instrument: OrderInstrumentRef) => Promise<readonly EquityMark[]>;
   readonly now: number;
   /** 时间轴上限；超出时等距抽样，保留首尾。 */
   readonly maxPoints?: number;
@@ -386,37 +386,36 @@ function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
  */
 export async function buildEquityHistory(input: EquityHistoryInput): Promise<readonly AccountEquityPoint[]> {
   const { fills, snapshots, sessionStart } = parseLog(input.events);
-  const instrumentsByAccount = new Map<string, Set<string>>();
-  for (const fill of fills) {
-    const set = instrumentsByAccount.get(fill.accountId) ?? new Set<string>();
-    set.add(instrumentKeyOf(fill.instrument));
-    instrumentsByAccount.set(fill.accountId, set);
-  }
+  const instrumentsByAccount = new Map<string, Map<string, OrderInstrumentRef>>();
+  const remember = (accountId: string, instrument: OrderInstrumentRef): void => {
+    const map = instrumentsByAccount.get(accountId) ?? new Map<string, OrderInstrumentRef>();
+    map.set(instrumentKeyOf(instrument), instrument);
+    instrumentsByAccount.set(accountId, map);
+  };
+  for (const fill of fills) remember(fill.accountId, fill.instrument);
   for (const snapshot of snapshots) {
-    const set = instrumentsByAccount.get(snapshot.accountId) ?? new Set<string>();
-    for (const position of snapshot.positions) set.add(instrumentKeyOf(position.instrument));
-    instrumentsByAccount.set(snapshot.accountId, set);
+    for (const position of snapshot.positions) remember(snapshot.accountId, position.instrument);
   }
 
   const marksByAccount = new Map<string, Map<string, MarkSeries>>();
   const allTimes = new Set<number>();
   for (const account of input.accounts) {
     const series = new Map<string, MarkSeries>();
-    for (const instrument of instrumentsByAccount.get(account.accountId) ?? []) {
+    for (const [key, instrument] of instrumentsByAccount.get(account.accountId) ?? []) {
       const bars = await input.marksOf(account.accountId, instrument).catch(() => []);
       const marks: EquityMark[] = [...bars];
       for (const snapshot of snapshots) {
         if (snapshot.accountId !== account.accountId) continue;
-        const position = snapshot.positions.find((row) => instrumentKeyOf(row.instrument) === instrument);
+        const position = snapshot.positions.find((row) => instrumentKeyOf(row.instrument) === key);
         if (position?.mark !== undefined) marks.push({ at: snapshot.at, price: position.mark });
       }
       for (const fill of fills) {
-        if (fill.accountId === account.accountId && instrumentKeyOf(fill.instrument) === instrument) {
+        if (fill.accountId === account.accountId && instrumentKeyOf(fill.instrument) === key) {
           marks.push({ at: fill.at, price: fill.price });
         }
       }
       const merged = mergeMarks(marks);
-      series.set(instrument, merged);
+      series.set(key, merged);
       for (const time of merged.times) if (time <= input.now) allTimes.add(time);
     }
     marksByAccount.set(account.accountId, series);

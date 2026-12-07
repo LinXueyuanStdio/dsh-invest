@@ -78,22 +78,21 @@ describe('bars cache', () => {
     });
   });
 
-  it('derives marks from bar closes at the bar close time, across sources and timeframes', async () => {
+  it('derives marks from bar closes at the bar close time, per source and timeframe', async () => {
     const { cache } = await makeCache();
     await cache.write(key, [bar(3_600_000, 100)], 1);
     await cache.write({ source: 'coinbase', symbol: 'BTCUSDT', timeframe: '1' }, [bar(3_600_000, 100.5)], 1);
-    const marks = await cache.marks('BTC/USDT');
-    expect(marks.map((one) => [one.at, one.price])).toEqual([
-      [3_660_000, 100.5],
-      [7_200_000, 100],
-    ]);
+    expect((await cache.marks({ source: 'binance', symbol: 'BTC/USDT' })).map((one) => [one.at, one.price]))
+      .toEqual([[7_200_000, 100]]);
+    expect((await cache.marks({ source: 'coinbase', symbol: 'BTCUSDT' })).map((one) => [one.at, one.price]))
+      .toEqual([[3_660_000, 100.5]]);
   });
 
   it('answers a miss with undefined and never throws on a corrupt database', async () => {
     const { cache, root } = await makeCache();
     expect(await cache.read(key)).toBeUndefined();
     expect(await cache.info('binance', 'BTCUSDT')).toBeUndefined();
-    expect(await cache.marks('BTCUSDT')).toEqual([]);
+    expect(await cache.marks({ source: 'binance', symbol: 'BTCUSDT' })).toEqual([]);
     // 坏库要在打开时被发现；开着连接去改文件只会改到 WAL 外面。
     cache.close?.();
     for (const suffix of ['-wal', '-shm']) await rm(join(root, `bars.sqlite${suffix}`), { force: true });

@@ -17,8 +17,10 @@ function intent(id: string, venue = 'binance', marketType = 'usdm'): Intent {
 }
 
 function state(seriesId: string, lastTs: number, bytes = 100): never {
+  const [venue = '', marketType = '', symbol = '', kind = '', tf = ''] = seriesId.split(':');
   return {
-    seriesId, firstTs: lastTs - HOUR, lastTs,
+    seriesId, venue, marketType, symbol, kind, tf,
+    firstTs: lastTs - HOUR, lastTs,
     parts: 1, tailRows: 0, tailBytes: 0, tailMtime: 0, hotRows: 0, bytes,
     lastCompactedAt: 0, touchedAt: NOW,
   } as never;

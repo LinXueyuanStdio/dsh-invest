@@ -9,7 +9,7 @@
  * 行情页照后者办。
  *
  * 这里自己注册 kind 而不是复用核心的 `instrument` 页，只为一件事：行情卡手里
- * 已经有价格与涨跌幅（`quoteHint`）。核心页只收 `instrumentId`/`template`，
+ * 已经有价格与涨跌幅（`quoteHint`）。核心详情页只收结构化标的与 `template`，
  * 走它会让首屏先画一个「—」。除此之外两者完全同构：`variant: 'page'`、非模态、
  * header 与返回键由详情视图自己画，焦点/滚动/Esc 归 `PageStackView`。
  *

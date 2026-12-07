@@ -16,7 +16,7 @@
 import { readdir, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { thresholdReached } from './compact.ts';
-import { marketKeyOf, parseSeriesId, seriesIdOf } from './paths.ts';
+import { marketKeyOf, seriesIdOf, seriesKeyOf } from './paths.ts';
 import type { LakeCache, SeriesKey } from './types.ts';
 
 /** 存储汇总依赖。 */
@@ -112,12 +112,8 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
   for (const row of deps.cache.storageRows()) {
     const seriesId = row.seriesId;
     seen.add(seriesId);
-    let key;
-    try {
-      key = parseSeriesId(seriesId);
-    } catch {
-      continue;
-    }
+    const key = seriesKeyOf(row);
+    if (key === undefined) continue;
     const parts = row.partBytes;
     const tail = row.tailBytes;
     const tailRows = row.tailRows;

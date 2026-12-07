@@ -1303,7 +1303,7 @@ describe('lake 事实读接口', () => {
     // 只有缓存水位、目录暂时读不出的序列也要能列出（读接口的并集口径）。
     cache.setFacts('binance:usdm:CCC:trade:5m', {
       firstTs: FROM, lastTs: TO, parts: 0, tailRows: 0, tailBytes: 0, tailMtime: 0,
-    });
+    }, { venue: 'binance', marketType: 'usdm', symbol: 'CCC', kind: 'trade', tf: '5m' });
     const deps = lakeDeps(root, cache);
 
     const all = fakeRes();

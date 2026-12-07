@@ -96,6 +96,7 @@ async function quarantine(part: PartFile): Promise<string> {
 }
 
 async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string): Promise<IndexResult> {
+  deps.cache.ensureSeriesIdentity(seriesId, key);
   const dir = seriesDir(deps.root, key);
   const listing = await listPartsDetailed(dir);
   const cached = new Map(deps.cache.partsOf(seriesId).map((part) => [part.file, part]));

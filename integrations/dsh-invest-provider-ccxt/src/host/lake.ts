@@ -20,6 +20,7 @@ import type {
   InstrumentFile,
   VenueErrorKind,
 } from 'dsh-invest';
+import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
@@ -240,7 +241,7 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
         const minNotional = market.limits?.cost?.min;
         const file = instrumentFileOf({
           schemaVersion: 1,
-          instrumentId: `${options.id}:${marketType}:${symbol}`,
+          instrumentId: instrumentSymbolOf({ venue: options.id, market: marketType, ticker: symbol }),
           venue: options.id,
           marketType,
           symbol,

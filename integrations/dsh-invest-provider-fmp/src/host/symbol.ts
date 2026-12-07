@@ -28,12 +28,3 @@ export function fmpSymbolOf(raw: string): string | undefined {
   const text = raw.trim().toUpperCase();
   return SYMBOL.test(text) ? text : undefined;
 }
-
-/**
- * 标的 id(湖与自选里的 `venue:marketType:symbol`)。
- * @param symbol - 已归一化的 FMP symbol。
- * @returns 稳定的 instrumentId。
- */
-export function instrumentIdOf(symbol: string): string {
-  return `fmp:stock:${symbol}`;
-}

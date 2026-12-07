@@ -221,7 +221,7 @@ export interface TradingRuntimeOptions {
    * 由装配侧接到行情落盘缓存(见 `host/feed/bars-cache.ts`);不注入时 NAV 只剩
    * 成交点 —— 那是**诚实的降级**,而不是拿某个假价格把曲线补齐。
    */
-  readonly marks?: (instrumentId: string) => Promise<readonly { at: number; price: number }[]>;
+  readonly marks?: (instrument: import('../../shared/trading/types.ts').OrderInstrumentRef) => Promise<readonly { at: number; price: number }[]>;
   /**
    * 执行器工厂实例化失败的原因。`snapshotOf` 用它把 `executor-missing` 变成
    * 可读的失败说明,而不是静默回落到 paper。
@@ -1817,7 +1817,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         for (const [key, instrument] of instruments) {
           let points: readonly { at: number; price: number }[] = [];
           try {
-            points = await source(key);
+            points = await source(instrument);
           } catch (error) {
             warn(`读 ${key} 的 mark 失败:${String(error)}`);
             continue;

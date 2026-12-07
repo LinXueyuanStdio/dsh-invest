@@ -139,8 +139,7 @@ export interface CanvasCardProps {
  * 卡片打开标的的结构化目标。
  *
  * 配置里存的就是它；展示、报价与打开详情都直接读这三个字段，不再从串里反解。
- * 核心的 `InstrumentOpenTarget` 比它多一个可选的 `instrumentId`，所以这份目标
- * 可以直接交给 `openInstrument`（结构上是它的子类型）。
+ * 核心的 `InstrumentOpenTarget` 与它同形，可以直接交给 `openInstrument`。
  */
 export interface CanvasOpenTarget {
   readonly venue: string;

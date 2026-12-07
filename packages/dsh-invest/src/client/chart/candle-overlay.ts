@@ -17,7 +17,7 @@ import {
 import { Eye, EyeOff, X, createElement as lucideElement } from 'lucide';
 import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
-import { tickerWithoutMarket } from './venue-market.ts';
+import { instrumentSymbolOf } from '../../shared/invest/identity.ts';
 import { velaSymbolOf } from '../../shared/invest/identity.ts';
 
 /** 原生指标类型，也是 chart.json 里 `natives[].type`。 */
@@ -124,7 +124,7 @@ export interface OverlayInstrument {
  */
 export function overlayInstrumentKey(parts: OverlayInstrument): string {
   const venue = parts.venue.trim().toLowerCase();
-  const ticker = tickerWithoutMarket(parts.ticker.trim()).toUpperCase();
+  const ticker = parts.ticker.trim().toUpperCase();
   if (venue === '' || ticker === '') return '';
   const market = (parts.market ?? '').trim().toLowerCase();
   return market === '' ? `${venue}:${ticker}` : `${venue}:${market}:${ticker}`;
@@ -340,7 +340,7 @@ function createCandleOverlay(): NativeIndicator {
         : { time: bar.time, open: source.open, high: source.high, low: source.low, close: source.close };
     });
     const colors = overlayCandleColors(instrument);
-    const label = tickerWithoutMarket(instrument.ticker);
+    const label = instrument.ticker;
     current.emit({
       title: label,
       paneHint: 'price',
@@ -705,10 +705,10 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     for (const row of current) {
       const line = element('div', 'dsh-invest-ext-list-row dsh-invest-ext-overlay-row');
       line.dataset['testid'] = 'candle-overlay-row';
-      line.dataset['symbol'] = `${row.venue}:${row.ticker}`;
+      line.dataset['symbol'] = instrumentSymbolOf(row);
       const swatch = element('span', 'dsh-invest-ext-swatch');
       swatch.style.background = overlayColorOf(row);
-      const title = element('span', 'dsh-invest-ext-title', tickerWithoutMarket(row.ticker));
+      const title = element('span', 'dsh-invest-ext-title', row.ticker);
       const venue = element('span', 'dsh-invest-ext-caption', row.venue);
       const controls = element('span', 'dsh-invest-ext-row-actions');
       const toggle = rowAction(

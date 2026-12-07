@@ -254,39 +254,6 @@ export interface ExecutorPageInfo {
   readonly nextCursor?: string;
 }
 
-/** 保护单方向。 */
-export type ProtectiveDirection = 'above' | 'below';
-
-/** 挂保护单入参。 */
-export interface ProtectiveOrderInput {
-  readonly executorSessionId: string;
-  readonly instrumentId: string;
-  readonly side: 'sell';
-  readonly qty: number;
-  readonly triggerPrice: number;
-  readonly direction: ProtectiveDirection;
-  readonly ocoGroup?: string;
-  readonly clientOrderId?: string;
-}
-
-/** 保护单视图。 */
-export interface ProtectiveOrderView {
-  readonly id: string;
-  readonly executorSessionId: string;
-  readonly accountId: string;
-  readonly instrumentId: string;
-  readonly side: 'sell';
-  readonly qty: number;
-  readonly triggerPrice: number;
-  readonly direction: ProtectiveDirection;
-  readonly ocoGroup?: string;
-  readonly clientOrderId: string;
-  readonly createdAt: number;
-  readonly status: 'armed' | 'triggered' | 'cancelled' | 'failed';
-  readonly triggeredAt?: number;
-  readonly failureCode?: string;
-}
-
 /** 加触发器入参。 */
 
 /** 策略信号脚本的读取结果:`configured:false` 是「还没有 signal.pine」,不是失败。 */

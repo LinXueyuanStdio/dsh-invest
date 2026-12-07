@@ -89,10 +89,10 @@ describe('lake paths', () => {
 });
 
 
-it('身份列与 seriesId 冲突时回退到解析 id', () => {
+it('身份列与 seriesId 冲突时判为坏行', () => {
   const row = {
     seriesId: seriesIdOf({ venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT', kind: 'trade', tf: '1m' }),
     venue: 'okx', marketType: 'spot', symbol: 'ETHUSDT', kind: 'trade', tf: '5m',
   };
-  expect(seriesKeyOf(row)).toEqual({ venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT', kind: 'trade', tf: '1m' });
+  expect(seriesKeyOf(row)).toBeUndefined();
 });

@@ -37,7 +37,7 @@ function account(balance = 100_000): TradingAccount {
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', executorSessionId: 's1', accountId: 'a1',
-    instrumentId: 'sh600519', instrument: { venue: 'test', ticker: 'sh600519' }, side: 'buy', type: 'market', qty: 100, referencePrice: 10,
+    instrument: { venue: 'test', ticker: 'sh600519' }, side: 'buy', type: 'market', qty: 100, referencePrice: 10,
     basis: 'test', ...overrides,
   } as OrderIntent;
 }
@@ -94,7 +94,7 @@ describe('cash paper 执行器', () => {
     const snapshot = await ex.snapshotExecutorSession(account(), 's1');
     expect(snapshot.cash).toBeCloseTo(98_994.99, 8);
     expect(snapshot.equity).toBeCloseTo(99_994.99, 8);
-    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'sh600519', qty: 100, avgPrice: 10 });
+    expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'test', ticker: 'sh600519' }, qty: 100, avgPrice: 10 });
   });
 
   it('同一只票的不同写法归一到同一个持仓', async () => {

@@ -268,6 +268,19 @@ export interface SeriesTailIndex {
 /**
  * SQLite 缓存的门面（实现见 T11；类型提前放在这里，避免任务顺序上的前向依赖）。
  */
+export interface SeriesStorageRow {
+  readonly seriesId: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbol: string;
+  readonly kind: string;
+  readonly tf: string;
+  readonly partBytes: number;
+  readonly tailBytes: number;
+  readonly tailRows: number;
+  readonly lastCompactedAt: number;
+}
+
 export interface LakeCache {
   quickCheck(): boolean;
   meta(key: string): string | undefined;
@@ -287,7 +300,9 @@ export interface LakeCache {
    *
    * 不给「先列 id 再逐条查 state」的接口 —— 那会变成 N+1 查询。
    */
-  storageRows(): { seriesId: string; partBytes: number; tailBytes: number; tailRows: number; lastCompactedAt: number }[];
+  /** 索引一条序列时先落五段身份，part-only 行也能从列读回。 */
+  ensureSeriesIdentity(seriesId: string, key: SeriesKey): void;
+  storageRows(): SeriesStorageRow[];
   removePart(seriesId: string, file: string): void;
   tailIndex(seriesId: string): SeriesTailIndex | undefined;
   setTailIndex(seriesId: string, tail: SeriesTailIndex): void;

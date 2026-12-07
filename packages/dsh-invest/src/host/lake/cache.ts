@@ -17,7 +17,7 @@ import { parseSeriesId } from './paths.ts';
 import type { Segment } from './segments.ts';
 import {
   bar, HOT_BARS, LAKE_SCHEMA_VERSION, type Bar, type LakeCache, type SeriesFacts, type SeriesKey, type SeriesPart,
-  type SeriesState, type SeriesTailIndex,
+  type SeriesState, type SeriesStorageRow, type SeriesTailIndex,
 } from './types.ts';
 
 interface Options {
@@ -417,14 +417,27 @@ export function openLakeCache(options: Options): LakeCache {
         .all(seriesId, from, to) as Row[];
       return rows.map(rowToBar);
     },
+    ensureSeriesIdentity(seriesId: string, key: SeriesKey): void {
+      db.prepare(`INSERT INTO series_state(series_id, venue, market_type, symbol, kind, tf, first_ts, last_ts, touched_at)
+        VALUES(?,?,?,?,?,?,0,0,?)
+        ON CONFLICT(series_id) DO UPDATE SET venue=excluded.venue, market_type=excluded.market_type,
+          symbol=excluded.symbol, kind=excluded.kind, tf=excluded.tf`)
+        .run(seriesId, key.venue, key.marketType, key.symbol, key.kind, key.tf, now());
+    },
+
     putPart(seriesId: string, part: SeriesPart): void {
       db.prepare(`INSERT OR REPLACE INTO series_part(series_id, file, segments, rows, bytes, mtime, indexed_at)
         VALUES(?,?,?,?,?,?,?)`)
         .run(seriesId, part.file, segmentsToJson(part.segments), part.rows, part.bytes, part.mtime, part.indexedAt);
     },
-    storageRows(): { seriesId: string; partBytes: number; tailBytes: number; tailRows: number; lastCompactedAt: number }[] {
+    storageRows(): SeriesStorageRow[] {
       const rows = db.prepare(`
         SELECT ids.series_id AS series_id,
+               COALESCE(s.venue, '') AS venue,
+               COALESCE(s.market_type, '') AS market_type,
+               COALESCE(s.symbol, '') AS symbol,
+               COALESCE(s.kind, '') AS kind,
+               COALESCE(s.tf, '') AS tf,
                COALESCE(p.bytes, 0) AS part_bytes,
                COALESCE(t.bytes, 0) AS tail_bytes,
                COALESCE(t.rows, 0) AS tail_rows,
@@ -439,6 +452,11 @@ export function openLakeCache(options: Options): LakeCache {
         ORDER BY ids.series_id`).all() as Row[];
       return rows.map((row) => ({
         seriesId: String(row['series_id']),
+        venue: String(row['venue']),
+        marketType: String(row['market_type']),
+        symbol: String(row['symbol']),
+        kind: String(row['kind']),
+        tf: String(row['tf']),
         partBytes: Number(row['part_bytes']),
         tailBytes: Number(row['tail_bytes']),
         tailRows: Number(row['tail_rows']),

@@ -13,7 +13,6 @@
 import type { DataProvider, OHLCV } from '@luxalgo/vela';
 import { barsHistory, isClosedBar, type BarsHistory } from './bars-store.ts';
 import { cachedBarsFor } from './query.ts';
-import { splitTickerMarketGlobal } from '../../shared/invest/identity.ts';
 import { isCacheableTimeframe, type HistoryIdentity } from './types.ts';
 
 /** 包装参数。 */
@@ -49,7 +48,8 @@ export function withHistory(
   const store = (): BarsHistory => options.store ?? barsHistory();
   const now = options.now ?? Date.now;
   const identityOf = (ticker: string, timeframe: string, session?: string): HistoryIdentity => {
-    const split = options.identityOf?.(ticker) ?? splitTickerMarketGlobal(ticker);
+    // 没有数据面解析器（插件直连的 provider）时，ticker 就是它自己的写法，原样入键。
+    const split = options.identityOf?.(ticker) ?? { ticker };
     return {
       venue,
       ...(split.market === undefined ? {} : { market: split.market }),

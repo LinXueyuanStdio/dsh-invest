@@ -503,7 +503,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       if (bar === undefined || !(bar.at > order.barAt)) continue;
       order.barAt = bar.at;
       const orderLimitBps = order.limitBps
-        ?? priceLimitBpsOf(ref ?? { key: order.instrumentKey, code: order.instrumentKey, exchange: '' }, undefined);
+        ?? (ref === undefined ? undefined : priceLimitBpsOf(ref, undefined));
       if (lockedOf(bar, order.side, orderLimitBps) !== undefined) continue;
       const crossed = order.side === 'buy' ? bar.low <= order.price : bar.high >= order.price;
       if (!crossed) continue;
@@ -633,7 +633,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     for (const [key, position] of Object.entries(book.positions)) {
       if (position.qty <= 1e-9) continue;
       const ref = refOf(key);
-      const mark = await markOf(ref ?? { key, code: key.split(':').at(-1) ?? key, exchange: '' }, book.marks[key] ?? position.avgPrice);
+      const fallback = book.marks[key] ?? position.avgPrice;
+      const mark = ref === undefined ? fallback : await markOf(ref, fallback);
       book.marks[key] = mark;
       const notional = position.qty * mark;
       positionsValue += notional;
