@@ -21,6 +21,7 @@ import {
   eastmoneyDatasetProviders,
 } from './host/datasets.ts';
 import { popularityItemsOf } from './host/rankings.ts';
+import { toHolderCountScene } from './host/scene-adapt.ts';
 import { eastmoneyManifests } from './shared/manifest.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -287,6 +288,42 @@ export function apply(ctx: HostCtx): void {
               return typeof index === 'string' && /^\d{6}$/u.test(index);
             },
           });
+          // 详情页「ETF 持仓」：东财只供 A 股 ETF；美股由 FMP / Finnhub 自荐。
+          const etfHoldingsDispose = invest.provideSceneBinding!({
+            scene: 'instrument:etf-holdings',
+            sceneVersion: 1,
+            source: 'eastmoney:etf-holdings',
+            plugin: name,
+            supports: ({ params }) => {
+              if (typeof params !== 'object' || params === null) return false;
+              const record = params as { readonly market?: unknown; readonly ticker?: unknown };
+              return record.market === 'cn'
+                && typeof record.ticker === 'string'
+                && /^\d{6}$/u.test(record.ticker);
+            },
+          });
+          // 详情页「股东户数」：从五段 bundle 里挑出 holders 段。
+          const holderCountDispose = invest.provideSceneBinding!({
+            scene: 'instrument:shareholder-count',
+            sceneVersion: 1,
+            source: 'eastmoney:stock-ownership',
+            plugin: name,
+            supports: ({ params }) => {
+              if (typeof params !== 'object' || params === null) return false;
+              const record = params as { readonly market?: unknown; readonly ticker?: unknown };
+              return record.market === 'cn'
+                && typeof record.ticker === 'string'
+                && /^\d{6}$/u.test(record.ticker);
+            },
+            adapt: toHolderCountScene,
+          });
+          // 行情页 A 股「个股四榜」：结构化口径，四张榜都有。
+          const moversDispose = invest.provideSceneBinding!({
+            scene: 'market:a-share-movers',
+            sceneVersion: 1,
+            source: 'eastmoney:movers',
+            plugin: name,
+          });
           // 首页「人气」榜原源是同花顺；东财人气榜是第二家，行形状不同，走 adapt。
           const popularityDispose = invest.provideSceneBinding!({
             scene: 'home:ranking:dsh-invest-home.ths-hot',
@@ -319,6 +356,9 @@ export function apply(ctx: HostCtx): void {
           return () => {
             if (typeof breadthDispose === 'function') breadthDispose();
             if (typeof constituentsDispose === 'function') constituentsDispose();
+            if (typeof etfHoldingsDispose === 'function') etfHoldingsDispose();
+            if (typeof holderCountDispose === 'function') holderCountDispose();
+            if (typeof moversDispose === 'function') moversDispose();
             if (typeof lhbDispose === 'function') lhbDispose();
             if (typeof limitUpDispose === 'function') limitUpDispose();
             if (typeof indexDispose === 'function') indexDispose();

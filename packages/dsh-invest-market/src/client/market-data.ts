@@ -56,23 +56,11 @@ export interface TurnoverPayload {
 
 // ── eastmoney:movers / capital-flow ────────────────────────────────────────
 
-export interface MoverRow {
-  readonly ticker: string;
-  readonly name: string;
-  readonly price: number;
-  readonly changePct: number;
-  readonly netInflow?: number;
-}
-
-export type MoverSection = 'gainers' | 'losers' | 'netInflow' | 'netOutflow';
-
-export interface MoversPayload {
-  readonly gainers: readonly MoverRow[];
-  readonly losers: readonly MoverRow[];
-  readonly netInflow: readonly MoverRow[];
-  readonly netOutflow: readonly MoverRow[];
-  readonly unavailable: readonly MoverSection[];
-}
+export type {
+  MoverRow,
+  MoverSection,
+  MoversPayload,
+} from '../shared/movers-scene.ts';
 
 // ── eastmoney:hotspots ─────────────────────────────────────────────────────
 
@@ -497,12 +485,11 @@ export interface StockOwnershipPayload {
 }
 
 
-export interface EtfHoldingsPayload {
-  readonly venue?: string;
-  readonly ticker?: string;
-  readonly asOf?: string;
-  readonly rows: readonly IndexConstituent[];
-}
+export type {
+  EtfHoldingsPayload,
+  ShareholderCountPayload,
+  ShareholderCountRow,
+} from '../shared/instrument-scenes.ts';
 
 
 

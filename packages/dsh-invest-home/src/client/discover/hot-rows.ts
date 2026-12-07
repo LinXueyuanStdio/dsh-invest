@@ -10,9 +10,6 @@
 import { aShareInstrumentOf } from '../instrument-link.ts';
 import type { HomeOpenTarget } from '../../shared/cards.ts';
 
-/** 人气榜 dataset(同花顺)。 */
-export const HOT_RANK_DATASET = 'ths:hot-list';
-
 /** 整页榜单的默认行数(dataset 上限之内)。 */
 export const RANK_PAGE_LIMIT = 50;
 

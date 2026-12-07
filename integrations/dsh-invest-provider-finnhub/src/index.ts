@@ -14,7 +14,9 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { readPlan, type ConfigInput } from './config.ts';
 import type { FinnhubAuthOptions } from './host/auth.ts';
+import { resolveKey } from './host/auth.ts';
 import { finnhubDatasets } from './host/datasets/index.ts';
+import { finnhubEtfHoldingsOf } from './host/scene-adapt.ts';
 import { finnhubDownloadAction } from './host/actions.ts';
 import { createTokenGate } from './host/gate.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
@@ -86,6 +88,27 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
       finnhubDatasets({ auth, gate }).map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
     );
   }, 'finnhub:datasets');
+
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(
+      () => ctx.invest.provideSceneBinding!({
+        scene: 'instrument:etf-holdings',
+        sceneVersion: 1,
+        source: 'finnhub:etf-holdings',
+        plugin: PLUGIN_NAME,
+        available: async () => (await resolveKey(auth)) !== undefined,
+        supports: ({ params }) => {
+          if (typeof params !== 'object' || params === null) return false;
+          const record = params as { readonly market?: unknown; readonly ticker?: unknown };
+          return record.market === 'us'
+            && typeof record.ticker === 'string'
+            && /^[A-Z0-9.^-]{1,16}$/u.test(record.ticker);
+        },
+        adapt: finnhubEtfHoldingsOf,
+      }),
+      'finnhub:scene-etf-holdings',
+    );
+  }
 
   registerProviderConfig(ctx, (message) => log.warn(message));
 

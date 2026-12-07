@@ -16,8 +16,11 @@ import type { Translate } from '../i18n.ts';
 import { aShareParamsOf } from '../instrument-link.ts';
 import type {
   OwnershipSection,
+  ShareholderCountRow,
+  ShareholderCountPayload,
   StockOwnershipPayload,
 } from '../market-data.ts';
+import { SCENE_SHAREHOLDER_COUNT } from '../../shared/instrument-scenes.ts';
 
 /** 金额 → 亿/万。 */
 function money(value: number | undefined): string {
@@ -64,9 +67,23 @@ function OwnershipBody(props: {
   const state = useDetailDataset<StockOwnershipPayload>(
     props.deps.data,
     props.deps.cache,
-    { id: 'eastmoney:stock-ownership', params: { venue: props.stock.venue, ticker: props.stock.ticker } },
+    { id: 'eastmoney:stock-ownership', params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker } },
+  );
+  const holders = useDetailDataset<ShareholderCountPayload>(
+    props.deps.data,
+    props.deps.cache,
+    { id: SCENE_SHAREHOLDER_COUNT, params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker }, scene: true },
   );
   const sections = state.status === 'ready' ? state.value.sections : undefined;
+  const holderSection: OwnershipSection<ShareholderCountRow> | undefined = holders.status === 'ready'
+    ? { status: holders.value.rows.length === 0 ? 'empty' : 'ready', rows: holders.value.rows }
+    : holders.status === 'empty'
+      ? { status: 'empty', rows: [] }
+      : holders.status === 'error'
+        ? { status: 'error', rows: [], message: holders.message }
+        : holders.status === 'unconfigured'
+          ? { status: 'error', rows: [], message: t('state.unconfigured') }
+          : undefined;
   return (
     <DetailTabFrame
       state={state}
@@ -103,11 +120,11 @@ function OwnershipBody(props: {
               </tbody>
             </table>
           </Section>
-          <Section title={t('ownership.holders')} section={sections.holders as OwnershipSection<unknown>} t={t}>
+          <Section title={t('ownership.holders')} section={holderSection as OwnershipSection<unknown> | undefined} t={t}>
             <table className="dsh-invest-market-data-table">
               <thead><tr><th>{t('ownership.date')}</th><th>{t('ownership.holderNum')}</th><th>{t('ownership.change')}</th></tr></thead>
               <tbody>
-                {sections.holders.rows.map((row) => (
+                {(holderSection?.rows ?? []).map((row) => (
                   <tr key={row.date}>
                     <td>{row.date}</td><td>{row.holderNum.toLocaleString()}</td>
                     <td className={(row.changeRatio ?? 0) <= 0 ? 'is-down' : 'is-up'}>

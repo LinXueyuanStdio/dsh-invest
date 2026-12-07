@@ -22,10 +22,10 @@ import type { DatasetCache } from '../dataset-cache.ts';
 import type { LocaleSource } from '../i18n.ts';
 import type { MarketTabProps } from '../types.ts';
 import type {
-  EtfQuotesPayload,
   FundNetValuePayload,
   FundProfilePayload,
 } from '../market-data.ts';
+import { SCENE_ETF_RANKING, type RankingPayload } from '../../shared/board-scenes.ts';
 import { formatAmount, formatEtfPrice, formatPct, toneOf } from '../format.ts';
 import { exchangeLabel, fundTypeLabel } from '../etf-labels.ts';
 import { listOf, toneClass, useLocale } from './modules/shared.tsx';
@@ -116,13 +116,13 @@ export function EtfDetailHero(props: {
   const holding = etfHoldingsOf(ctx.target);
   const code = holding?.ticker;
   const exchange = code === undefined ? undefined : exchangeOf(code);
-  const amount = useDataset<EtfQuotesPayload>(
+  const amount = useDataset<RankingPayload>(
     data,
-    'eastmoney:etf-quotes',
+    SCENE_ETF_RANKING,
     ETF_AMOUNT_PARAMS,
     0,
     cache,
-    { enabled: code !== undefined },
+    { enabled: code !== undefined, scene: true },
   );
   const row = amount.status !== 'ready' || code === undefined
     ? undefined

@@ -212,3 +212,85 @@ describe('涨停池场景校验', () => {
     expect(validate({ rows: [{ ticker: '600212', name: 'x', price: '1' }] })).toMatch(/price/u);
   });
 });
+
+describe('ETF 持仓场景校验', () => {
+  it('instrument:etf-holdings 接受东财/FMP 形状，也接受不带 ticker 的上游', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'instrument:etf-holdings');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual([
+      'eastmoney:etf-holdings',
+      'fmp:etf-holdings',
+      'finnhub:etf-holdings',
+    ]);
+    const validate = scene!.validate;
+    expect(validate({
+      ticker: '510050',
+      asOf: '2026-09-30',
+      rows: [{ code: '600519', name: '贵州茅台', weightPercent: 9.12 }],
+    })).toBe(true);
+    expect(validate({ rows: [{ code: 'AAPL', name: 'Apple', weightPercent: 7.1 }] })).toBe(true);
+    expect(validate({ rows: [] })).toBe(true);
+  });
+
+  it('instrument:etf-holdings 挡掉缺 code/name 或非数值权重', () => {
+    const validate = MARKET_SCENES.find((one) => one.id === 'instrument:etf-holdings')!.validate;
+    expect(validate(null)).toMatch(/对象/u);
+    expect(validate({})).toMatch(/rows/u);
+    expect(validate({ rows: [{ name: '缺代码' }] })).toMatch(/code/u);
+    expect(validate({ rows: [{ code: '600519' }] })).toMatch(/name/u);
+    expect(validate({ rows: [{ code: '600519', name: 'x', weightPercent: '9' }] })).toMatch(/weightPercent/u);
+  });
+});
+
+describe('股东户数场景校验', () => {
+  it('instrument:shareholder-count 接受东财与 TuShare 形状', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'instrument:shareholder-count');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['eastmoney:stock-ownership', 'tushare:holder-number']);
+    const validate = scene!.validate;
+    expect(validate({
+      ticker: '600519',
+      rows: [{ date: '2026-09-30', holderNum: 120000, changeRatio: -3.2 }],
+    })).toBe(true);
+    expect(validate({ ticker: '600519', rows: [{ date: '2026-06-30', holderNum: 130000 }] })).toBe(true);
+    expect(validate({ ticker: '600519', rows: [] })).toBe(true);
+  });
+
+  it('instrument:shareholder-count 挡掉缺字段或非数值', () => {
+    const validate = MARKET_SCENES.find((one) => one.id === 'instrument:shareholder-count')!.validate;
+    expect(validate(null)).toMatch(/对象/u);
+    expect(validate({ rows: [] })).toMatch(/ticker/u);
+    expect(validate({ ticker: '600519' })).toMatch(/rows/u);
+    expect(validate({ ticker: '600519', rows: [{ holderNum: 1 }] })).toMatch(/date/u);
+    expect(validate({ ticker: '600519', rows: [{ date: '2026-09-30', holderNum: '1' }] })).toMatch(/holderNum/u);
+    expect(validate({ ticker: '600519', rows: [{ date: '2026-09-30', holderNum: 1, changeRatio: '1' }] }))
+      .toMatch(/changeRatio/u);
+  });
+});
+
+describe('个股四榜场景校验', () => {
+  it('market:a-share-movers 接受东财四榜与新浪的部分兜底', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'market:a-share-movers');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['eastmoney:movers', 'sina:a-share-movers']);
+    const validate = scene!.validate;
+    const row = { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 3.5, netInflow: 1 };
+    expect(validate({
+      gainers: [row], losers: [], netInflow: [row], netOutflow: [], unavailable: [],
+    })).toBe(true);
+    expect(validate({
+      gainers: [row], losers: [], netInflow: [], netOutflow: [],
+      unavailable: ['losers', 'netInflow', 'netOutflow'],
+    })).toBe(true);
+  });
+
+  it('market:a-share-movers 挡掉缺行字段或非法 unavailable', () => {
+    const validate = MARKET_SCENES.find((one) => one.id === 'market:a-share-movers')!.validate;
+    const empty = { gainers: [], losers: [], netInflow: [], netOutflow: [], unavailable: [] };
+    expect(validate(null)).toMatch(/对象/u);
+    expect(validate({ ...empty, gainers: [{ name: '缺代码', price: 1, changePct: 1 }] })).toMatch(/ticker/u);
+    expect(validate({ ...empty, losers: [{ ticker: '600519', name: 'x', price: 1, changePct: '1' }] }))
+      .toMatch(/changePct/u);
+    expect(validate({ ...empty, unavailable: ['nope'] })).toMatch(/unavailable/u);
+  });
+});

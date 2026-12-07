@@ -21,10 +21,16 @@ import type { InvestHostCtx } from 'dsh-invest';
 import { tushareDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { resolveToken } from './host/auth.ts';
-import { DIVIDEND_DATASET, FINANCIALS_DATASET, INDEX_VALUATION_DATASET, TOP_LIST_DATASET } from './shared/dataset.ts';
+import {
+  DIVIDEND_DATASET,
+  FINANCIALS_DATASET,
+  HOLDER_NUMBER_DATASET,
+  INDEX_VALUATION_DATASET,
+  TOP_LIST_DATASET,
+} from './shared/dataset.ts';
 import { lhbRowsOf } from './host/rankings.ts';
 import { toLhbScene } from './host/lhb-scene.ts';
-import { toDividendScene, toFinancialsScene } from './host/scene-adapt.ts';
+import { toDividendScene, toFinancialsScene, toHolderCountScene } from './host/scene-adapt.ts';
 import { createBreadthDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
@@ -207,10 +213,11 @@ export function apply(ctx: InvestHostCtx): void {
       }
     }, 'tushare:scene-lhb-scene');
 
-    // 详情页「财务」「分红」：理杏仁是主源，TuShare 是免费兜底（列名不同，走 adapt）。
+    // 详情页「财务」「分红」「股东户数」：同义槽位，TuShare 是第二源（列名不同，走 adapt）。
     const detailScenes = [
       { scene: 'instrument:financials', source: FINANCIALS_DATASET, adapt: toFinancialsScene, label: 'tushare:scene-financials' },
       { scene: 'instrument:dividend', source: DIVIDEND_DATASET, adapt: toDividendScene, label: 'tushare:scene-dividend' },
+      { scene: 'instrument:shareholder-count', source: HOLDER_NUMBER_DATASET, adapt: toHolderCountScene, label: 'tushare:scene-holder-count' },
     ] as const;
     for (const one of detailScenes) {
       ctx.effect(() => {

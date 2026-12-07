@@ -1,5 +1,5 @@
 /**
- * ETF「持仓」tab：A 股走天天基金 F10，美股走 FMP。
+ * ETF「持仓」tab：订阅 `instrument:etf-holdings`，A 股/美股的 source 由场景选。
  *
  * 与指数成分股共用同一份名单版式（`constituent-list.tsx`）：A 股持仓当前页
  * 叠腾讯批量报价（现价/涨跌幅），美股持仓暂时没有批量报价源，只画权重。
@@ -23,14 +23,15 @@ import {
 import { useConstituentQuotes } from './constituent-quotes.tsx';
 import type { DetailTabDeps } from './types.ts';
 import { etfHoldingsOf, tickerOfConstituent } from '../instrument-link.ts';
-import type { EtfHoldingsPayload, IndexConstituent } from '../market-data.ts';
+import type { EtfHoldingsPayload } from '../market-data.ts';
+import { SCENE_ETF_HOLDINGS, type ConstituentRow } from '../../shared/instrument-scenes.ts';
 
 /** FMP 的 ticker 形状（与 provider 的校验一致）。 */
 const FMP_TICKER = /^[A-Z0-9.^-]{1,16}$/;
 
 /** 一份持仓 → 列表行。 */
 function listRowsOf(
-  rows: readonly IndexConstituent[],
+  rows: readonly ConstituentRow[],
   fmp: boolean,
   t: ReturnType<typeof useDetailLocale>['t'],
 ): ConstituentListRow[] {
@@ -67,11 +68,19 @@ function EtfHoldingsBody(props: {
   locale: string;
 }): ReactNode {
   const { t, holding, locale } = props;
-  const fmp = holding.id === 'fmp:etf-holdings';
+  const fmp = holding.market === 'us';
   const state = useDetailDataset<EtfHoldingsPayload>(
     props.deps.data,
     props.deps.cache,
-    { id: holding.id, params: fmp ? { ticker: holding.ticker } : { venue: holding.venue, ticker: holding.ticker } },
+    {
+      id: SCENE_ETF_HOLDINGS,
+      params: {
+        market: holding.market,
+        ...(holding.venue === undefined ? {} : { venue: holding.venue }),
+        ticker: holding.ticker,
+      },
+      scene: true,
+    },
   );
   const { quotes, onSymbolsChange, feed } = useConstituentQuotes(props.deps.data);
   const rows = state.status === 'ready' ? state.value.rows : [];
@@ -100,7 +109,7 @@ function EtfHoldingsBody(props: {
             </span>
           </div>
           <ConstituentList
-            key={`${holding.id}:${holding.ticker}`}
+            key={`${holding.market}:${holding.ticker}`}
             rows={listRows}
             t={t}
             locale={locale}

@@ -20,6 +20,7 @@ import { INSTRUMENT_SCENES } from './instrument-scenes.ts';
 import { LHB_SCENES } from './lhb-scene.ts';
 import { LIMIT_UP_SCENES } from './limit-up-scene.ts';
 import { MARGIN_SCENES } from './margin-scene.ts';
+import { MOVERS_SCENES } from './movers-scene.ts';
 import { scenePath } from './scene-title.ts';
 
 /*
@@ -233,4 +234,5 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...LHB_SCENES,
   ...MARGIN_SCENES,
   ...LIMIT_UP_SCENES,
+  ...MOVERS_SCENES,
 ];
