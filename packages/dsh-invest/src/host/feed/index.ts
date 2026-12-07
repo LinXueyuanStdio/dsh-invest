@@ -693,6 +693,16 @@ export interface VenueSymbol {
   status?: string;
   /** 目录里的最新价（预测市场用概率）；`/symbols` 会带上它。 */
   price?: number;
+  /** 总市值（上游计价币种的基本单位）；没有该字段的源不写。 */
+  marketCap?: number;
+  /** 流通市值；单位同 {@link marketCap}。 */
+  floatMarketCap?: number;
+  /** 成交额（基本单位）。 */
+  turnover?: number;
+  /** 成交量（上游口径）。 */
+  volume?: number;
+  /** 涨跌幅（百分数）。 */
+  changePct?: number;
   /** 多 outcome 事件 id；`/symbols` 会带上它。 */
   eventId?: string;
   /** 事件标题。 */

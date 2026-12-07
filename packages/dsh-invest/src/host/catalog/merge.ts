@@ -45,6 +45,11 @@ function fieldOf(row: CatalogRow, field: CatalogField): unknown {
     case 'status': return row.status;
     case 'mintick': return row.mintick;
     case 'price': return row.price;
+    case 'marketCap': return row.marketCap;
+    case 'floatMarketCap': return row.floatMarketCap;
+    case 'turnover': return row.turnover;
+    case 'volume': return row.volume;
+    case 'changePct': return row.changePct;
     case 'event': return row.eventId;
     default: return undefined;
   }
@@ -62,6 +67,11 @@ function fill(row: CatalogRow, field: CatalogField, from: CatalogRow): CatalogRo
     case 'status': return { ...row, status: from.status };
     case 'mintick': return { ...row, mintick: from.mintick };
     case 'price': return { ...row, price: from.price };
+    case 'marketCap': return { ...row, marketCap: from.marketCap };
+    case 'floatMarketCap': return { ...row, floatMarketCap: from.floatMarketCap };
+    case 'turnover': return { ...row, turnover: from.turnover };
+    case 'volume': return { ...row, volume: from.volume };
+    case 'changePct': return { ...row, changePct: from.changePct };
     case 'event': return { ...row, eventId: from.eventId, eventTitle: from.eventTitle };
     default: return row;
   }

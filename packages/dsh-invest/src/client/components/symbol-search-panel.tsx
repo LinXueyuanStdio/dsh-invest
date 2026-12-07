@@ -198,7 +198,18 @@ export interface SymbolCatalogRow {
   readonly eventId?: string;
   readonly eventTitle?: string;
   readonly outcomeIndex?: number;
+  /** 上游的最新价（预测市场是概率）。 */
   readonly price?: number;
+  /** 总市值（上游计价币种的基本单位）；只用于排序。 */
+  readonly marketCap?: number;
+  /** 流通市值；单位同 `marketCap`。 */
+  readonly floatMarketCap?: number;
+  /** 成交额（基本单位）。 */
+  readonly turnover?: number;
+  /** 成交量（上游口径）。 */
+  readonly volume?: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct?: number;
 }
 
 /** 目录预热进度。 */
@@ -307,6 +318,12 @@ export interface SymbolSearchEntry {
   readonly eventTitle?: string;
   readonly outcomeIndex?: number;
   readonly price?: number;
+  /** 上游行情标量:排序降级链用;缺失时下一档接手。 */
+  readonly marketCap?: number;
+  readonly floatMarketCap?: number;
+  readonly turnover?: number;
+  readonly volume?: number;
+  readonly changePct?: number;
   /** 源的声明顺序;只用于让代表条目稳定,不显示。 */
   readonly sourceOrder?: number;
 }
@@ -780,6 +797,11 @@ function entryOf(
     readonly eventTitle?: string;
     readonly outcomeIndex?: number;
     readonly price?: number;
+    readonly marketCap?: number;
+    readonly floatMarketCap?: number;
+    readonly turnover?: number;
+    readonly volume?: number;
+    readonly changePct?: number;
   },
 ): SymbolSearchEntry {
   const description = row.description?.trim() ?? '';
@@ -815,6 +837,11 @@ function entryOf(
     ...(row.eventTitle === undefined ? {} : { eventTitle: row.eventTitle }),
     ...(row.outcomeIndex === undefined ? {} : { outcomeIndex: row.outcomeIndex }),
     ...(row.price === undefined ? {} : { price: row.price }),
+    ...(row.marketCap === undefined ? {} : { marketCap: row.marketCap }),
+    ...(row.floatMarketCap === undefined ? {} : { floatMarketCap: row.floatMarketCap }),
+    ...(row.turnover === undefined ? {} : { turnover: row.turnover }),
+    ...(row.volume === undefined ? {} : { volume: row.volume }),
+    ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
     ...(source.order === undefined ? {} : { sourceOrder: source.order }),
   };
   return { ...entry, region: regionOfEntry(entry, source) };

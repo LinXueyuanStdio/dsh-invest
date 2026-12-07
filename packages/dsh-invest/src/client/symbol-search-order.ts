@@ -2,10 +2,10 @@
  * 标的搜索的跨交易所排序。
  *
  * 结果先按查询相关度分档（exact ticker/代码 > 前缀 > 包含 > 名称 > 场馆），
- * 同档再按人类习惯排：股票市场优先、加密里的主流币优先。
- * 股票按交易所代码顺序浏览（A 股沪深、港股蓝筹的代码都从 1 开始），
- * 特别处理/退市整理的 A 股（`*ST` / `ST` / `PT` / `退`）一律垫到同档最后，
- * 默认列表不该以这类名字开场。只做展示排序，不改变分组身份或候选字段。
+ * 同档按上游带下来的行情标量排：总市值 → 流通市值 → 成交额 → 成交量 → 最新价，
+ * 某一行缺哪一档就落到下一档，全缺时按代码。A 股的特别处理/退市整理名
+ * （`*ST` / `ST` / `PT` / `退`）垫到同档最后。加密仍按主流币名次。
+ * 只做展示排序，不改变分组身份或候选字段。
  *
  * @module dsh-invest/client/symbol-search-order
  */
@@ -40,6 +40,12 @@ export interface SymbolOrderEntry {
   readonly region?: string;
   readonly sourceOrder?: number;
   readonly eventId?: string;
+  /** 上游行情标量：排序降级链用。 */
+  readonly marketCap?: number;
+  readonly floatMarketCap?: number;
+  readonly turnover?: number;
+  readonly volume?: number;
+  readonly price?: number;
 }
 
 /** 按代码聚合后的一行；`entries` 的顺序即代表条目顺序。 */
@@ -67,12 +73,6 @@ function isCrypto(entry: SymbolOrderEntry | undefined): boolean {
   return asset === 'crypto' || type === 'crypto';
 }
 
-function regionRankOf(row: SymbolOrderRow): number {
-  const region = (primaryOf(row)?.region ?? 'other').trim();
-  const index = (MARKET_ORDER as readonly string[]).indexOf(region);
-  return index === -1 ? MARKET_ORDER.length : index;
-}
-
 function majorRankOf(row: SymbolOrderRow): number {
   return isCrypto(primaryOf(row)) ? majorRankOfBase(row.base) : Number.MAX_SAFE_INTEGER;
 }
@@ -86,22 +86,37 @@ function displayNameOf(row: SymbolOrderRow): string {
   return row.eventTitle ?? row.name ?? row.base;
 }
 
-/** 有代码概念的股票地区：这些行按代码顺序浏览，不按名称拼音。 */
-const STOCK_REGIONS: ReadonlySet<string> = new Set([
-  'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg', 'equity',
-]);
-
 /** A 股的特别处理/退市整理前缀；港股与美股的同名公司前缀（如 STMicroelectronics）不在此列。 */
 const SPECIAL_TREATMENT = /^(?:\*?ST|S\*?ST|PT|退市|退)/u;
-
-function isStockRow(row: SymbolOrderRow): boolean {
-  return STOCK_REGIONS.has((primaryOf(row)?.region ?? '').trim());
-}
 
 /** 特别处理名次：只对 A 股生效，0 在前、1 垫底。 */
 function specialTreatmentRankOf(row: SymbolOrderRow): number {
   if ((primaryOf(row)?.region ?? '').trim() !== 'cn') return 0;
   return SPECIAL_TREATMENT.test((row.name ?? '').trim()) ? 1 : 0;
+}
+
+/** 浏览排序的降级链：前一项为空（或不是有限数）就看下一项。 */
+const BROWSE_FIELDS = ['marketCap', 'floatMarketCap', 'turnover', 'volume', 'price'] as const;
+
+type BrowseField = (typeof BROWSE_FIELDS)[number];
+
+/** 同一代码在多个源里出现时，取最有利的那个值；缺失=undefined。 */
+function bestOf(row: SymbolOrderRow, field: BrowseField): number | undefined {
+  let best: number | undefined;
+  for (const entry of row.entries) {
+    const value = entry[field];
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    if (best === undefined || value > best) best = value;
+  }
+  return best;
+}
+
+/** 缺值排在有值之后；其余按数值倒序。 */
+function compareDesc(left: number | undefined, right: number | undefined): number {
+  if (left === undefined || right === undefined) {
+    return left === right ? 0 : left === undefined ? 1 : -1;
+  }
+  return right - left;
 }
 
 /**
@@ -137,16 +152,29 @@ export function matchTierOf(query: string, row: SymbolOrderRow): number {
 export function compareSymbolSearchRows(query: string, left: SymbolOrderRow, right: SymbolOrderRow): number {
   const tier = matchTierOf(query, left) - matchTierOf(query, right);
   if (tier !== 0) return tier;
-  const region = regionRankOf(left) - regionRankOf(right);
-  if (region !== 0) return region;
-  const major = majorRankOf(left) - majorRankOf(right);
-  if (major !== 0) return major;
-  if (isStockRow(left) && isStockRow(right)) {
-    const special = specialTreatmentRankOf(left) - specialTreatmentRankOf(right);
-    if (special !== 0) return special;
-    const byCode = left.base.localeCompare(right.base, undefined, { numeric: true, sensitivity: 'base' });
-    if (byCode !== 0) return byCode;
+  const special = specialTreatmentRankOf(left) - specialTreatmentRankOf(right);
+  if (special !== 0) return special;
+  // 股票/ETF/指数用市值降级链；加密没有市值口径，继续按主流币名次。
+  const leftCrypto = isCrypto(primaryOf(left));
+  const rightCrypto = isCrypto(primaryOf(right));
+  if (leftCrypto !== rightCrypto) return leftCrypto ? 1 : -1;
+  if (leftCrypto) {
+    const major = majorRankOf(left) - majorRankOf(right);
+    if (major !== 0) return major;
+    return compareByNameThenSource(left, right);
   }
+  for (const field of BROWSE_FIELDS) {
+    const order = compareDesc(bestOf(left, field), bestOf(right, field));
+    if (order !== 0) return order;
+  }
+  // 股票/ETF/指数与后端一致：先按代码，再按名称，最后才是源顺序。
+  const byCode = left.base.localeCompare(right.base, undefined, { numeric: true, sensitivity: 'base' });
+  if (byCode !== 0) return byCode;
+  return compareByNameThenSource(left, right);
+}
+
+/** 名称 → 源顺序；同名同代码的稳定兜底。 */
+function compareByNameThenSource(left: SymbolOrderRow, right: SymbolOrderRow): number {
   const byName = displayNameOf(left).localeCompare(displayNameOf(right), undefined, { numeric: true });
   if (byName !== 0) return byName;
   return sourceRankOf(left) - sourceRankOf(right);

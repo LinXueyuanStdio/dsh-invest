@@ -127,6 +127,12 @@ export function tencentCatalogFacet(catalogBase: string = CATALOG_BASE): Catalog
           ...(row.description === undefined ? {} : { description: row.description }),
           ...(row.type === undefined ? {} : { type: row.type }),
           ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+          ...(row.price === undefined ? {} : { price: row.price }),
+          ...(row.marketCap === undefined ? {} : { marketCap: row.marketCap }),
+          ...(row.floatMarketCap === undefined ? {} : { floatMarketCap: row.floatMarketCap }),
+          ...(row.turnover === undefined ? {} : { turnover: row.turnover }),
+          ...(row.volume === undefined ? {} : { volume: row.volume }),
+          ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
         };
       });
     },

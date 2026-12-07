@@ -553,6 +553,53 @@ describe('SymbolSearchPanel 的市场分类', () => {
 });
 
 describe('SymbolSearchPanel 的结果顺序', () => {
+  it('默认列表按市值降级链排序，缺市值落到下一档', async () => {
+    const rows: SymbolCatalogRow[] = [
+      { venue: 'tencent', market: 'stock', ticker: '000002', name: '万科A', base: '000002', turnover: 5e8 },
+      { venue: 'tencent', market: 'stock', ticker: '000001', name: '平安银行', base: '000001', marketCap: 2.4e11 },
+      { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', base: '600519', marketCap: 1.9e12 },
+      { venue: 'tencent', market: 'stock', ticker: '601398', name: '工商银行', base: '601398', marketCap: 2.5e12 },
+    ];
+    const api: SymbolCatalogPort = {
+      async sources() {
+        return [{
+          id: 'tencent', label: { zh: '腾讯行情', en: 'Tencent Finance' },
+          assetClass: 'equity', marketType: 'stock', order: 0,
+          venue: { capabilities: { enumerate: true } },
+        }];
+      },
+      async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
+      async catalogSearch(q, limit, offset) {
+        const start = offset ?? 0;
+        return {
+          ok: true, q,
+          rows: rows.slice(start, start + (limit ?? 500)),
+          total: rows.length,
+          limit: limit ?? 500,
+        };
+      },
+      async catalogWarm() {
+        return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
+      },
+    };
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={api}
+        mode="dialog"
+        selection="single"
+        loadQuotes={async () => new Map()}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+    const names = view.queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong')
+      .map((node) => node.textContent);
+    expect(names).toEqual(['工商银行', '贵州茅台', '平安银行', '万科A']);
+    view.unmount();
+  });
+
   it('先按相关度，再按市场与主流币', async () => {
     const rows: SymbolCatalogRow[] = [
       { venue: 'binance', market: 'spot', ticker: 'ADA/USDT', base: 'ADA', quote: 'USDT', name: 'Cardano' },
