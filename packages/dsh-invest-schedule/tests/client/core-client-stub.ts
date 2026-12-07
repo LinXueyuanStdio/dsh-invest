@@ -9,8 +9,10 @@
 
 export { PageHeader } from '../../../dsh-invest/src/client/pages/page-header.tsx';
 
+import type { SymbolSearchPick } from '../../../dsh-invest/src/client/symbol-picker.ts';
+
 /** 测试里不打开真实弹窗；需要选标的的用例自己注入。 */
-export async function openSymbolPicker(): Promise<string | undefined> {
+export async function openSymbolPicker(): Promise<SymbolSearchPick | undefined> {
   return undefined;
 }
 

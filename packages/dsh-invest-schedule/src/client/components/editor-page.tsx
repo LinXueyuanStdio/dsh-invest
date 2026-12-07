@@ -46,6 +46,9 @@ interface SubjectDraft {
   venue: string;
   ticker: string;
   market?: string;
+  /** spec 带来、表单不编辑的结构化元数据；身份不变时原样带回。 */
+  assetClass?: string;
+  family?: string;
 }
 
 /** 表单草稿。 */
@@ -181,6 +184,8 @@ function draftOf(task: ScheduleTaskView, locale: 'zh' | 'en'): Draft {
         venue: one.venue,
         ticker: one.ticker,
         ...(one.market === undefined ? {} : { market: one.market }),
+        ...(one.assetClass === undefined ? {} : { assetClass: one.assetClass }),
+        ...(one.family === undefined ? {} : { family: one.family }),
       })),
       sources: spec.sources ?? [],
       eventEveryMinutes: minutesOf(spec.every),
@@ -245,6 +250,8 @@ function eventOf(draft: Draft, t: Translate): { ok: true; spec: EventWatchSpec; 
     venue: one.venue.trim(),
     ticker: one.ticker.trim(),
     ...(one.market === undefined ? {} : { market: one.market }),
+    ...(one.assetClass === undefined ? {} : { assetClass: one.assetClass }),
+    ...(one.family === undefined ? {} : { family: one.family }),
   }));
   // 缺代码的标的以前被静默丢掉，订阅会悄悄变成全市场；这里直接拦下。
   const missingTicker = subjects.findIndex((one) => one.ticker === '');
@@ -320,10 +327,19 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
   const pickSubject = useCallback((index: number, venue: string): void => {
     const current = draft?.subjects[index]?.ticker;
     void openSymbolPicker({ venue, ...(current === undefined ? {} : { current }), t: coreT })
-      .then((ticker) => {
-        if (ticker === undefined) return;
+      .then((pick) => {
+        if (pick === undefined) return;
         patch({
-          subjects: (draft?.subjects ?? []).map((one, at) => (at === index ? { ...one, venue, ticker } : one)),
+          subjects: (draft?.subjects ?? []).map((one, at) => (at === index
+            ? {
+              ...one,
+              venue: pick.venue,
+              ticker: pick.ticker,
+              market: pick.market,
+              assetClass: pick.assetClass,
+              family: undefined,
+            }
+            : one)),
         });
       })
       .catch(() => { /* 目录读不到时保持原值，用户仍可手填 */ });
@@ -648,7 +664,7 @@ function EventFields(props: {
                 className="dsh-invest-schedule-select"
                 aria-label={t('form.event.subject.venue')}
                 value={subject.venue}
-                onChange={(event) => { setSubject(index, { venue: event.target.value }); }}
+                onChange={(event) => { setSubject(index, { venue: event.target.value, assetClass: undefined, family: undefined }); }}
               >
                 {venueChoices.every((one) => one.id !== subject.venue) && subject.venue !== '' && (
                   <option value={subject.venue}>{subject.venue}</option>
@@ -660,7 +676,11 @@ function EventFields(props: {
                 aria-label={t('form.event.subject.ticker')}
                 value={subject.ticker}
                 placeholder={t('form.event.subject.ticker')}
-                onChange={(event) => { setSubject(index, { ticker: event.target.value }); }}
+                onChange={(event) => {
+                  const ticker = event.target.value;
+                  // 换了标的，旧的 assetClass / family 就不属于它了。
+                  setSubject(index, ticker === subject.ticker ? { ticker } : { ticker, assetClass: undefined, family: undefined });
+                }}
               />
               <input
                 className="dsh-invest-schedule-input dsh-invest-schedule-mono"

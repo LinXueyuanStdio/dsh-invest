@@ -2,18 +2,24 @@
  * 在任意页面里打开核心的 `SymbolSearchPanel`，等用户选一行。
  *
  * 执行会话的票据只需要一个 venue 的 ticker；这里把目录读成面板的搜索行，
- * 选中后交回裸 ticker，不改当前图表标的。弹窗挂到 `document.body`，
- * 避免页面/侧栏的 `container-type` 成为 fixed 后代的包含块。
+ * 选中后交回结构化选择（venue/ticker/market），不改当前图表标的。弹窗挂到
+ * `document.body`，避免页面/侧栏的 `container-type` 成为 fixed 后代的包含块。
  *
  * @module dsh-invest/client/symbol-picker
  */
 
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { SymbolSearchPicker, type SymbolSearchPickerRow } from './components/symbol-search-picker.tsx';
+import {
+  SymbolSearchPicker,
+  type SymbolSearchPick,
+  type SymbolSearchPickerRow,
+} from './components/symbol-search-picker.tsx';
 import { readCatalog } from './chart/symbol-search/catalog.ts';
 import { reportToHost } from './diagnostics.ts';
 import type { Translate } from './i18n.ts';
+
+export type { SymbolSearchPick } from './components/symbol-search-picker.tsx';
 
 /** 一次选择需要的上下文。 */
 export interface SymbolPickerOptions {
@@ -50,15 +56,14 @@ interface CachedRows {
 const CACHE_TTL_MS = 60_000;
 const cache = new Map<string, CachedRows>();
 
-async function rowsFor(options: SymbolPickerOptions): Promise<readonly SymbolSearchPickerRow[]> {
-  const cached = cache.get(options.venue);
-  if (cached !== undefined && Date.now() - cached.at < CACHE_TTL_MS) return cached.rows;
-  const snapshot = await readCatalog({
-    venue: options.venue,
-    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-  });
-  const kindType = rowTypeOf(options.kind);
-  const rows = snapshot.rows.flatMap((row): SymbolSearchPickerRow[] => {
+/** 目录 wire 行 → 弹窗行；结构化字段原样带过去，`market` 是多市场 venue 的关键。 */
+export function pickerRowsOf(
+  rows: readonly Record<string, unknown>[],
+  venue: string,
+  kind?: string,
+): readonly SymbolSearchPickerRow[] {
+  const kindType = rowTypeOf(kind);
+  return rows.flatMap((row): SymbolSearchPickerRow[] => {
     const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : '';
     if (ticker === '') return [];
     const name = typeof row['name'] === 'string'
@@ -68,15 +73,27 @@ async function rowsFor(options: SymbolPickerOptions): Promise<readonly SymbolSea
     const assetClass = typeof row['assetClass'] === 'string' && row['assetClass'] !== ''
       ? row['assetClass']
       : undefined;
+    const market = typeof row['market'] === 'string' && row['market'] !== '' ? row['market'] : undefined;
     const type = typeof row['type'] === 'string' && row['type'] !== '' ? row['type'] : kindType;
     return [{
-      venue: options.venue,
+      venue,
       ticker,
       ...(name === undefined ? {} : { name }),
       ...(assetClass === undefined ? {} : { assetClass }),
+      ...(market === undefined ? {} : { market }),
       ...(type === '' ? {} : { type }),
     }];
   });
+}
+
+async function rowsFor(options: SymbolPickerOptions): Promise<readonly SymbolSearchPickerRow[]> {
+  const cached = cache.get(options.venue);
+  if (cached !== undefined && Date.now() - cached.at < CACHE_TTL_MS) return cached.rows;
+  const snapshot = await readCatalog({
+    venue: options.venue,
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+  });
+  const rows = pickerRowsOf(snapshot.rows, options.venue, options.kind);
   cache.set(options.venue, { at: Date.now(), rows });
   return rows;
 }
@@ -84,16 +101,16 @@ async function rowsFor(options: SymbolPickerOptions): Promise<readonly SymbolSea
 /**
  * 打开弹窗并等待选择。
  * @param options - 市场、当前标的、品种与翻译。
- * @returns 选中的 ticker；取消/关闭为 undefined。
+ * @returns 选中的结构化标的；取消/关闭为 undefined。
  */
-export function openSymbolPicker(options: SymbolPickerOptions): Promise<string | undefined> {
+export function openSymbolPicker(options: SymbolPickerOptions): Promise<SymbolSearchPick | undefined> {
   let settled = false;
-  let resolvePick: ((value: string | undefined) => void) | undefined;
-  const picked = new Promise<string | undefined>((resolve) => { resolvePick = resolve; });
+  let resolvePick: ((value: SymbolSearchPick | undefined) => void) | undefined;
+  const picked = new Promise<SymbolSearchPick | undefined>((resolve) => { resolvePick = resolve; });
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
-  const finish = (value: string | undefined): void => {
+  const finish = (value: SymbolSearchPick | undefined): void => {
     if (settled) return;
     settled = true;
     resolvePick?.(value);
@@ -118,7 +135,7 @@ export function openSymbolPicker(options: SymbolPickerOptions): Promise<string |
       };
     },
     onCancel: () => { finish(undefined); },
-    onConfirm: (picks) => { finish(picks[0]?.ticker); },
+    onConfirm: (picks) => { finish(picks[0]); },
   }));
   return picked;
 }

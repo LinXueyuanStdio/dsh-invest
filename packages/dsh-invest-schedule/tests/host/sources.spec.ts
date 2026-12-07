@@ -54,6 +54,38 @@ describe('内置事件源', () => {
     expect(notes).toEqual([]);
   });
 
+  it('detail 源把标的的 assetClass / family 一起交给读面', async () => {
+    const queries: Array<Record<string, unknown>> = [];
+    const reads: InvestReadsService = {
+      async dataset() { return { ok: true, data: { rows: [] } }; },
+      async detail(_section, query) {
+        queries.push(query as unknown as Record<string, unknown>);
+        return { ok: true, data: { items: [] } };
+      },
+      hasDataset: () => false,
+      hasDetail: () => true,
+    };
+    const detail = builtinEventSources(() => reads).find((source) => source.id === 'dsh-invest:detail');
+    await detail!.search({
+      spec: spec({
+        subjects: [{ venue: 'longbridge', ticker: 'BTCUSDT', market: 'spot', assetClass: 'crypto', family: 'spot' }],
+      }),
+      since: '2026-11-01T00:00:00.000Z',
+      signal: new AbortController().signal,
+    });
+    const seen = queries.map((one) => ({
+      venue: one['venue'],
+      ticker: one['ticker'],
+      market: one['market'],
+      assetClass: one['assetClass'],
+      family: one['family'],
+    }));
+    expect(seen).toEqual([
+      { venue: 'longbridge', ticker: 'BTCUSDT', market: 'spot', assetClass: 'crypto', family: 'spot' },
+      { venue: 'longbridge', ticker: 'BTCUSDT', market: 'spot', assetClass: 'crypto', family: 'spot' },
+    ]);
+  });
+
   it('detail 源按 spec.locale 取数', async () => {
     const seen: Array<string | undefined> = [];
     const reads: InvestReadsService = {

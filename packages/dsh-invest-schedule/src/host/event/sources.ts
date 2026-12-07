@@ -8,7 +8,7 @@
  */
 
 import type { EventCandidate, EventSourceInfo, EventWatchSpec } from '../../shared/event-alert.ts';
-import type { InvestReadsService } from 'dsh-invest';
+import type { InvestReadDetailQuery, InvestReadsService } from 'dsh-invest';
 
 /** 一个事件源。 */
 export interface EventSource {
@@ -136,7 +136,14 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
       const sinceMs = Date.parse(since);
       const out: EventCandidate[] = [];
       for (const subject of subjects) {
-        const ref = { venue: subject.venue, ticker: subject.ticker, ...(subject.market === undefined ? {} : { market: subject.market }) };
+        // 身份字段全部原样带回读面；provider 的 accepts 会看 assetClass / family。
+        const ref: InvestReadDetailQuery = {
+          venue: subject.venue,
+          ticker: subject.ticker,
+          ...(subject.market === undefined ? {} : { market: subject.market }),
+          ...(subject.assetClass === undefined ? {} : { assetClass: subject.assetClass as NonNullable<InvestReadDetailQuery['assetClass']> }),
+          ...(subject.family === undefined ? {} : { family: subject.family as NonNullable<InvestReadDetailQuery['family']> }),
+        };
         for (const section of ['announcements', 'news'] as const) {
           const result = await service.detail(
             section,

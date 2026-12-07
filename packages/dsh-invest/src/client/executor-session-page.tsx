@@ -701,7 +701,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       .finally(() => setBusy(false));
   };
   const pickSymbol = (venue: string, current: string, kind: string): Promise<string | undefined> =>
-    openSymbolPicker({ venue, current, kind, t: t ?? fallbackTranslate });
+    openSymbolPicker({ venue, current, kind, t: t ?? fallbackTranslate }).then((pick) => pick?.ticker);
   const onBrowsePlugins = (): void => { openPluginList(); };
   const onCreatePlugin = (): void => {
     const started = startAgentSession('Create a DSH Invest plugin: first ask what data or page it should provide, then implement and test it following the repository conventions.');
