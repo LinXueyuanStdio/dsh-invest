@@ -156,6 +156,28 @@ it('folds a tail onto a checkpoint to the same state as a cold fold', async () =
   expect(warm.snapshot).toEqual(cold.snapshot);
 });
 
+it('folds the cycle closers duration and step count onto the turn', () => {
+  const events = [
+    ...BASE,
+    event(20, 'scheduler/tick', { at: 1_020, scheduledAt: 1_020, cause: 'schedule', evaluated: 1, fired: 1 }),
+    event(21, 'cycle/start', { cycleId: 'c1', stimulus: { kind: 'clock', cause: 'schedule', tickSeq: 20 } }),
+    event(22, 'cycle/end', { cycleId: 'c1', reason: 'completed', counts: { steps: 3, evaluated: 1, fired: 1 } }),
+  ];
+  const state = checkpointStateOf(events);
+  expect(state.turns).toEqual([{
+    turn: 1,
+    anchorSeq: 20,
+    turnSeq: 21,
+    tickSeq: 20,
+    endSeq: 22,
+    time: 1_020,
+    endTime: 1_022,
+    steps: 3,
+    status: 'closed',
+    reason: 'completed',
+  }]);
+});
+
 it('bounds live turns and inbox actions', async () => {
   const events = [...BASE];
   let seq = 10;

@@ -384,6 +384,10 @@ export interface ExecutorTurnView {
   readonly tickSeq: number | null;
   readonly endSeq?: number;
   readonly time: number;
+  /** cycle/end 落下的时刻；进行中的 Turn 没有。 */
+  readonly endTime?: number;
+  /** cycle/end 报告的步数；进行中的 Turn 与旧日志没有。 */
+  readonly steps?: number;
   readonly status: ExecutorTurnStatus;
   readonly reason?: string;
 }

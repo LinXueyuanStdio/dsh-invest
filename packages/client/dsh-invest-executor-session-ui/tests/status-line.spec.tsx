@@ -13,13 +13,9 @@ function viewWithTurns() {
   const base = sessionView();
   return {
     ...base,
-    activity: [
-      { seq: 1, time: 1_000_000, type: 'cycle/start', data: { turn: 1 } },
-      { seq: 2, time: 1_010_000, type: 'step/start', data: { turn: 1, step: 1 } },
-      { seq: 3, time: 1_020_000, type: 'step/start', data: { turn: 1, step: 2 } },
-      { seq: 4, time: 1_060_000, type: 'cycle/end', data: { turn: 1 } },
-      { seq: 5, time: 1_100_000, type: 'cycle/start', data: { turn: 2 } },
-      { seq: 6, time: 1_120_000, type: 'step/start', data: { turn: 2, step: 1 } },
+    turns: [
+      { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, endSeq: 4, time: 1_000_000, endTime: 1_010_000, status: 'closed' as const, reason: 'completed', steps: 2 },
+      { turn: 2, anchorSeq: 5, turnSeq: 6, tickSeq: 5, time: 1_020_000, status: 'open' as const, steps: 1 },
     ],
     clock: { ...base.clock, status: 'running' as const, nextAt: 1_272_000 },
   };
