@@ -140,6 +140,14 @@ export interface SchedulerOptions {
     marketType: string,
   ) => Promise<readonly string[] | undefined>;
   /**
+   * reader 自建的 Intent（`lake-reader:`）遇到致命错误时删掉它。
+   *
+   * 这类 Intent 是读派生的需求，下一次读会重建；留着只会让每一拍对同一个坏序列
+   * 重发一次注定失败的请求（`binance:spot:NVDAUSDT` 每 5 分钟一次 400）。
+   * 没接这个端口时保持旧行为：只停本拍，不删 Intent。
+   */
+  readonly dropReaderIntent?: (intent: Intent) => Promise<void> | void;
+  /**
    * 取数之间的最小间隔（毫秒）；缺省按驱动权重算 `60000 / weightPerMinute`。
    *
    * 权重桶只保证「每分钟不超过 N 个」，但允许 N 个在 tick 开头一起打出去 ——
@@ -465,6 +473,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     error: unknown,
     marketKey: string,
     state: TickState,
+    intent: Intent | undefined,
   ): Promise<void> {
     const classified = classify(driver, error);
     if (classified.kind === 'fatal') {
@@ -496,6 +505,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         warn(`[lake] ${seriesId} 的致命错误写不进尝试日志：${messageOf(writeError)}`);
       }
       warn(`[lake] ${seriesId} 致命错误，本拍停止该序列：${messageOf(error)}`);
+      if (intent !== undefined && (intent.requestId ?? '').startsWith('lake-reader:')) {
+        try {
+          await options.dropReaderIntent?.(intent);
+        } catch (dropError) {
+          warn(`[lake] 删除 reader Intent ${intent.id} 失败：${messageOf(dropError)}`);
+        }
+      }
       return;
     }
     if (classified.kind === 'rate-limit') {
@@ -540,7 +556,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         const bulk = pages === 0 && allowBulk ? driver.bars.fetchBulk : undefined;
         page = (bulk === undefined ? undefined : await bulk(current)) ?? await driver.bars.fetchBars(current);
       } catch (error) {
-        await handleFetchError(item, seriesId, driver, error, marketKey, state);
+        await handleFetchError(item, seriesId, driver, error, marketKey, state, intent);
         return pages;
       }
       // 本地写入单独一层：磁盘满 / 只读不是上游错误，不能交给 classifyError。

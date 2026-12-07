@@ -263,6 +263,11 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       suppressions: () => readSuppressions(root),
       completions: () => readCompletions(root),
       attempts: () => readAttempts(root),
+      /*
+       * reader Intent 是读派生的需求：坏的序列（例如被记成 spot 的永续）每拍重试
+       * 都只换一次 400。删掉它，下一读若还需要会自己重建。
+       */
+      dropReaderIntent: async (intent) => { await removeIntent(root, intent.id); },
       now,
       warn,
       symbolsOf: async (intent) => {
