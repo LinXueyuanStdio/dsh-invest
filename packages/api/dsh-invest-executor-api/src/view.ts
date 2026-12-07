@@ -878,7 +878,16 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     };
   });
 
-  const approvals: ApprovalView[] = snapshot.approvals.map((approval) => {
+  /*
+   * 同一 action 可能因为每个 tick 都重开审批而留下多条 request（旧日志/旧版本）。
+   * 只展示**最新一条**；已经过期且没裁决的请求不再是「待审批」，不再画卡/计数。
+   */
+  const latestApproval = new Map<string, (typeof snapshot.approvals)[number]>();
+  for (const approval of snapshot.approvals) {
+    const previous = latestApproval.get(approval.actionId);
+    if (previous === undefined || approval.dueAt > previous.dueAt) latestApproval.set(approval.actionId, approval);
+  }
+  const approvals: ApprovalView[] = [...latestApproval.values()].map((approval) => {
     const action = actionsFacts.get(approval.actionId);
     const target = action?.target ?? { kind: 'compose' };
     const decided = approval.status !== 'pending';
@@ -899,7 +908,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(approval.status === 'withdrawn' ? { decisionSource: 'withdrawn' } : approval.by === undefined ? {} : { decisionSource: approval.by }),
       deadline: approval.dueAt,
     };
-  });
+  }).filter((approval) => approval.outcome !== undefined || approval.remainingMs > 0);
 
   const reconcile: ReconcileView[] = snapshot.reconcile.map((row) => {
     const local = displayText(row.local);
@@ -947,7 +956,11 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
 
   const openStatuses = new Set(['intent', 'ack', 'partial', 'unknown']);
   const openOrders = orders.filter((order) => openStatuses.has(order.status)).length;
-  const pendingApprovals = approvals.filter((approval) => approval.outcome === undefined).length;
+  const pendingApprovals = approvals.filter((approval) => approval.outcome === undefined && approval.remainingMs > 0).length;
+  const activeApprovalIds = new Set(approvals
+    .filter((approval) => approval.outcome === undefined && approval.remainingMs > 0)
+    .map((approval) => approval.orderView?.clientOrderId)
+    .filter((id): id is string => id !== undefined));
   const currencies = [...new Set(accounts.flatMap((account) => account.currency === null ? [] : [account.currency]))];
   const equityTotal = accounts.reduce((sum, account) => sum + (Number(account.equity) || 0), 0);
   /*
@@ -1033,12 +1046,14 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     reconcile,
     subscriptions,
     injects,
-    attention: snapshot.attention.map((row) => ({
-      kind: row.kind,
-      id: row.id,
-      since: row.since,
-      ...(row.actionId === undefined ? {} : { actionId: row.actionId }),
-    })),
+    attention: snapshot.attention
+      .filter((row) => row.kind !== 'approval' || activeApprovalIds.has(row.id))
+      .map((row) => ({
+        kind: row.kind,
+        id: row.id,
+        since: row.since,
+        ...(row.actionId === undefined ? {} : { actionId: row.actionId }),
+      })),
     connectivity: snapshot.connectivity,
     link,
     ...(policy === undefined ? {} : { policy }),
