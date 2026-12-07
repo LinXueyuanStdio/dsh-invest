@@ -23,6 +23,7 @@ export const DICT_ZH = {
   'asset.timeout': '宿主没有回应，可以重试。',
   'asset.quotes.stopped': '现价已停，持仓按账本价格显示。',
   'asset.notify.refreshed': '资产已刷新。',
+  'asset.connectAccount': '连接交易账户',
 
   'asset.slices.label': '分类',
   'asset.slice.account': '账户',

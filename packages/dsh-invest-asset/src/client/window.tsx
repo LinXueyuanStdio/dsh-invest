@@ -46,6 +46,7 @@ export function makeAssetWindow(
 ): (props: WindowComponentProps) => ReactElement {
   return function AssetWindow(props: WindowComponentProps): ReactElement {
     const { invest, scope, win } = props;
+    const preferences = invest.features.includes('preferences') ? invest.preferences : undefined;
     const liveSession = useMemo(() => deps.liveSession ?? createLiveSessionApi({
       sessionId: () => scope.sessionId ?? undefined,
     }), [deps.liveSession, scope.sessionId]);
@@ -58,6 +59,10 @@ export function makeAssetWindow(
       ...(deps.portfolios === undefined ? {} : { portfolios: deps.portfolios }),
       ...(deps.quotes === undefined ? {} : { quotes: deps.quotes }),
       ...(deps.onNotify === undefined ? {} : { onNotify: deps.onNotify }),
+      ...(preferences === undefined ? {} : {
+        // 窗口层挂在右栏 tab 的 overlay 上，所以请求也归那个席位。
+        onConnectAccount: () => { preferences.open('trading', 'tab'); },
+      }),
       onOpenExecutorSession: () => {
         invest.pages?.open({
           kind: EXECUTOR_SESSION_PAGE,

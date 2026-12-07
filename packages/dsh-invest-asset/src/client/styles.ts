@@ -87,6 +87,7 @@ export const ASSET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+.dsh-invest-asset-connect-button,
 .dsh-invest-asset-live-button {
   display: inline-flex;
   align-items: center;
@@ -136,6 +137,7 @@ export const ASSET_CSS = `
 }
 
 @media (hover: hover) {
+  .dsh-invest-asset-connect-button:hover,
   .dsh-invest-asset-live-button:hover:not(:disabled) {
     color: var(--asset-text);
     background: var(--asset-hover);
@@ -181,6 +183,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-icon-button:focus-visible,
+.dsh-invest-asset-connect-button:focus-visible,
 .dsh-invest-asset-live-button:focus-visible,
 .dsh-invest-asset-tab:focus-visible,
 .dsh-invest-asset-book-row:focus-visible,
@@ -1185,6 +1188,17 @@ export const ASSET_CSS = `
 @container (max-width: 480px) {
   .dsh-invest-asset-header {
     gap: 6px;
+  }
+
+  /* 窄档只留图标：文字标签会把页头挤到折行，按钮本身仍是可聚焦的完整控件。 */
+  .dsh-invest-asset-connect-button {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .dsh-invest-asset-connect-button .dsh-invest-asset-connect-label {
+    display: none;
   }
 
   .dsh-invest-asset-hero {

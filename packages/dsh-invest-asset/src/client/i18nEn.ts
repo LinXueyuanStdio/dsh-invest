@@ -24,6 +24,7 @@ export const DICT_EN = {
   'asset.timeout': 'The host did not respond; try again.',
   'asset.quotes.stopped': 'Live prices stopped; positions show ledger marks.',
   'asset.notify.refreshed': 'Assets refreshed.',
+  'asset.connectAccount': 'Connect trading account',
 
   'asset.slices.label': 'Categories',
   'asset.slice.account': 'Accounts',

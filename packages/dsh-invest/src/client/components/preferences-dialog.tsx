@@ -65,6 +65,7 @@ import {
 } from '../../shared/settings.ts';
 import type { ProxyTestResult } from '../../host/feed/egress.ts';
 import type { Translate } from '../i18n.ts';
+import { PREFERENCES_TABS, type PreferencesTabId } from '../invest/preferences.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { ExchangeConnections, type ExchangeConnectedEvent, type GlobalKeySuggestion } from './exchange-connections.tsx';
 import { ProviderSettings } from './provider-settings.tsx';
@@ -72,18 +73,26 @@ import type { ProviderConfigApi } from '../provider-config-api.ts';
 import type { ProviderStatusApi } from '../provider-status-api.ts';
 import type { ProviderConfigPanel } from '../../shared/provider-config.ts';
 
-/** 分区页签;顺序即渲染顺序。 */
-const TABS = [
-  { id: 'general', label: 'prefs.tab.general', Icon: SlidersHorizontal },
-  { id: 'replay', label: 'prefs.tab.replay', Icon: History },
-  { id: 'proxy', label: 'prefs.tab.proxy', Icon: Network },
-  { id: 'providers', label: 'prefs.tab.providers', Icon: Plug },
-  { id: 'trading', label: 'prefs.tab.trading', Icon: Wallet },
-  { id: 'about', label: 'prefs.tab.about', Icon: Info },
-] as const;
+/**
+ * 每个页签的标题与图标。
+ *
+ * 用 `Record` 而不是一张数组：漏一个页签是编译错误，`PREFERENCES_TABS` 里的
+ * 每个 id 都必须在这里有内容。
+ */
+const TAB_META: Record<PreferencesTabId, { label: string; Icon: typeof SlidersHorizontal }> = {
+  general: { label: 'prefs.tab.general', Icon: SlidersHorizontal },
+  replay: { label: 'prefs.tab.replay', Icon: History },
+  proxy: { label: 'prefs.tab.proxy', Icon: Network },
+  providers: { label: 'prefs.tab.providers', Icon: Plug },
+  trading: { label: 'prefs.tab.trading', Icon: Wallet },
+  about: { label: 'prefs.tab.about', Icon: Info },
+};
+
+/** 分区页签；顺序即渲染顺序。 */
+const TABS = PREFERENCES_TABS.map((id) => ({ id, ...TAB_META[id] }));
 
 /** tab id。 */
-export type SettingsTabId = (typeof TABS)[number]['id'];
+export type SettingsTabId = PreferencesTabId;
 type TabId = SettingsTabId;
 
 /**

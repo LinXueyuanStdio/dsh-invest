@@ -31,6 +31,7 @@ import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
 import { createPages, type InvestPagesApi } from './pages.ts';
+import { createInvestPreferences, type InvestPreferencesApi } from './preferences.ts';
 import { createOnboardingRequest, type OnboardingRequest } from '../onboarding-request.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
 import { createWatchlistRegistry } from './watchlist.ts';
@@ -135,6 +136,8 @@ export const INVEST_FEATURES = [
   'marks',
   /** `ctx.invest.onboarding`：请求重新打开首次引导。 */
   'onboarding',
+  /** `ctx.invest.preferences.open()`：从任意页面打开偏好对话框。 */
+  'preferences',
   /** `ctx.invest.data`：WS 推送的 dataset 订阅面（**没有 `read`**）。 */
   'datasets',
   /** `ctx.invest.data.scene`：同一份推送面上的场景订阅面。 */
@@ -196,6 +199,8 @@ export interface InvestWorkbenchOptions {
   /** 解析失败（目录里找不到）：调用方据此提示「未覆盖」。 */
   /** 行情历史面；不传时 `ctx.invest.history` 缺席（子插件保留自己的载荷缓存）。 */
   readonly history?: InvestHistoryApi;
+  /** 偏好对话框请求面；不传时自建一份（对话框宿主总有一条可用的入口）。 */
+  readonly preferences?: InvestPreferencesApi;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -272,6 +277,7 @@ export function createInvestWorkbenchService(
    */
   const nav = createInvestNav(warn);
   const onboarding = options.onboarding ?? createOnboardingRequest();
+  const preferences = options.preferences ?? createInvestPreferences();
   const listeners = new Set<() => void>();
   const scopes = new Map<string, ScopeState>();
 
@@ -433,6 +439,7 @@ export function createInvestWorkbenchService(
     watchlist,
     nav,
     onboarding,
+    preferences,
     report: (event, fields) => { reportToHost(event, fields ?? {}); },
     instrumentDetail: options.instrumentDetail,
     providerConfigPanels,

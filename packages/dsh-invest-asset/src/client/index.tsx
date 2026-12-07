@@ -257,6 +257,9 @@ export function apply(ctx: ClientCtx): void {
    */
   function AssetsPage(props: InvestNavPageProps): ReactElement {
     const invest = investHolder.getSnapshot();
+    const preferences = invest !== undefined && invest.features.includes('preferences')
+      ? invest.preferences
+      : undefined;
     const liveSession = useMemo(() => createLiveSessionApi({
       sessionId: () => props.sessionId,
       workspace: () => props.workspace,
@@ -270,6 +273,9 @@ export function apply(ctx: ClientCtx): void {
       ...(invest?.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
       ...(invest?.quotes === undefined ? {} : { quotes: invest.quotes }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      ...(preferences === undefined ? {} : {
+        onConnectAccount: () => { preferences.open('trading', props.seat ?? 'tab'); },
+      }),
       onOpenExecutorSession: () => {
         const current = investHolder.getSnapshot();
         current?.pages?.open({

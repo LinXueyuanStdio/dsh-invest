@@ -58,14 +58,17 @@ interface FakeInvest {
   readonly instruments: string[];
   readonly pages: unknown[];
   readonly guides: number;
+  /** 请求打开偏好对话框时记下的页签。 */
+  readonly preferenceTabs: string[];
 }
 
-function fakeInvest(): FakeInvest {
+function fakeInvest(options: { readonly preferences?: boolean } = {}): FakeInvest {
   const instruments: string[] = [];
   const pages: unknown[] = [];
+  const preferenceTabs: string[] = [];
   let guides = 0;
   const value = {
-    features: [],
+    features: options.preferences === true ? ['preferences'] : [],
     pages: {
       open: (page: unknown) => { pages.push(page); return 'page:1'; },
     },
@@ -78,11 +81,22 @@ function fakeInvest(): FakeInvest {
     onboarding: {
       request: () => { guides += 1; },
     },
+    ...(options.preferences === true
+      ? {
+        preferences: {
+          open: (tab: string, seat = 'tab') => { preferenceTabs.push(`${tab}@${seat}`); },
+          close: () => undefined,
+          getSnapshot: () => ({ open: false, tab: 'general' }),
+          subscribe: () => () => undefined,
+        },
+      }
+      : {}),
   } as unknown as InvestWorkbenchServiceLike;
   return {
     value,
     instruments,
     pages,
+    preferenceTabs,
     get guides() { return guides; },
   };
 }
@@ -92,8 +106,9 @@ function renderWindow(options: {
   readonly frame?: PortfoliosFrameFixture;
   readonly liveSession?: LiveSessionApi;
   readonly sessionId?: string | null;
+  readonly preferences?: boolean;
 } = {}): { view: Mounted; invest: FakeInvest; live: { reads: number; opened: (string | undefined)[] } } {
-  const invest = fakeInvest();
+  const invest = fakeInvest({ ...(options.preferences === true ? { preferences: true } : {}) });
   const readCalls: string[] = [];
   let reads = 0;
   const liveSession: LiveSessionApi = options.liveSession ?? {
@@ -175,5 +190,16 @@ describe('资产窗口', () => {
     const button = view.query('.dsh-invest-asset-live-button') as HTMLElement | null;
     await flush(() => { button?.click(); });
     expect(live.opened).toEqual(['']);
+  });
+});
+
+describe('资产窗口 · 连接交易账户', () => {
+  it('窗口里也画入口,并请求交易账户页', async () => {
+    const { view, invest } = renderWindow({ preferences: true });
+    await settle();
+    const button = view.query('[data-testid="asset-connect-account"]') as HTMLElement | null;
+    expect(button).not.toBeNull();
+    await flush(() => { button?.click(); });
+    expect(invest.preferenceTabs).toEqual(['trading@tab']);
   });
 });

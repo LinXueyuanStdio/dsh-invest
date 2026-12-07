@@ -16,11 +16,12 @@ import type { Translate } from '../i18n.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import { getShell } from '../shell.ts';
 import { currentInvestService } from '../invest/current.ts';
+import type { PreferencesTabId } from '../invest/preferences.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 
-/** 能从这里打开的两个页签;向导第 3 步需要的那两个。 */
-export type SettingsDialogTab = 'providers' | 'trading';
+/** 打开的页签。 */
+export type SettingsDialogTab = PreferencesTabId;
 
 /** 入参。 */
 export interface SettingsDialogProps {
@@ -43,6 +44,8 @@ export interface SettingsDialogProps {
  */
 export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }: SettingsDialogProps): ReactElement | null {
   const client = api ?? getShell()?.settings;
+  /** 交易运行时默认取壳上的那个;页面显式注入时以注入的为准。 */
+  const tradingApi = trading ?? getShell()?.trading;
   const [settings, setSettings] = useState<InvestSettings | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   /** 重试时 +1:重新读一次设置(对话框的「重试」入口)。 */
@@ -89,9 +92,9 @@ export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }
       onSave={save}
       {...(currentInvestService()?.update === undefined ? {} : { update: currentInvestService()!.update })}
       testProxy={(proxy) => client.testProxy(proxy)}
-      {...(trading === undefined ? {} : { trading })}
+      {...(tradingApi === undefined ? {} : { trading: tradingApi })}
       {...(getShell()?.providerConfigs === undefined ? {} : { providerConfigs: getShell()!.providerConfigs })}
-          {...(getShell()?.providerStatus === undefined ? {} : { providerStatus: getShell()!.providerStatus })}
+      {...(getShell()?.providerStatus === undefined ? {} : { providerStatus: getShell()!.providerStatus })}
       {...(currentInvestService()?.providerConfigPanels.list() === undefined
         ? {}
         : { providerPanels: currentInvestService()!.providerConfigPanels.list() })}
