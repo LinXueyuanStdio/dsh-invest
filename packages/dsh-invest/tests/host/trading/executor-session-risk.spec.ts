@@ -16,7 +16,7 @@ const SESSION = 'r1';
 
 function header(mode: string, allowlist: readonly OrderInstrumentRef[], limits: Record<string, number> = {}): ExecutorSessionHeader {
   return {
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId: SESSION,
     seq: 0,
@@ -33,7 +33,7 @@ function header(mode: string, allowlist: readonly OrderInstrumentRef[], limits: 
       venue: 'binance',
       accountId: TARGET.kind === 'executor' ? TARGET.accountId : '',
       accountRef: 'paper:r1',
-      instruments: allowlist.map((instrument) => instrument.ticker),
+      instruments: allowlist.map((instrument) => ({ venue: instrument.venue, ticker: instrument.ticker, ...(instrument.market === undefined ? {} : { market: instrument.market }) })),
       initialCash: 10000,
       leverage: 3,
     }],

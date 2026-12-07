@@ -22,6 +22,11 @@ export interface WithHistoryOptions {
   readonly store?: BarsHistory;
   /** 时钟；缺省 `Date.now`。 */
   readonly now?: () => number;
+  /**
+   * Vela ticker → 结构化身份。给了就用数据面同一份解析（控制器登记的市场事实、
+   * venue 声明的市场表），不再由这一层另按全局词表猜一次。
+   */
+  readonly identityOf?: (ticker: string) => { readonly ticker: string; readonly market?: string } | undefined;
 }
 
 /** 这次读取是不是实时轮询（不能吃缓存）。 */
@@ -44,7 +49,7 @@ export function withHistory(
   const store = (): BarsHistory => options.store ?? barsHistory();
   const now = options.now ?? Date.now;
   const identityOf = (ticker: string, timeframe: string, session?: string): HistoryIdentity => {
-    const split = splitTickerMarketGlobal(ticker);
+    const split = options.identityOf?.(ticker) ?? splitTickerMarketGlobal(ticker);
     return {
       venue,
       ...(split.market === undefined ? {} : { market: split.market }),

@@ -13,7 +13,6 @@ import type { ProviderConfigPanel, ProviderConfigPanelRegistry } from '../../sha
 import type { ReactNode } from 'react';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
-import type { SymbolKey } from '../../shared/invest/identity.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import type { AsOf, Resolution } from '../../shared/market/time.ts';
 import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
@@ -189,7 +188,7 @@ export interface WidgetComponentProps {
 /** 数据视图在构造请求时能看到的上下文。 */
 export interface DataViewState {
   /** 本视图绑定的标的(`null` 时用活动标的)。 */
-  readonly instrumentId: SymbolKey | null;
+  readonly instrument: ChartInstrument | null;
   /** 当前活动标的(结构);窗口联动按它对齐。 */
   readonly activeInstrument: ChartInstrument | null;
   /** 频率。 */

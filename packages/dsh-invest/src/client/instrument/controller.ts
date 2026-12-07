@@ -131,7 +131,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   };
   let snapshot: InstrumentDetailSnapshot = {
     id: deps.id,
-    target: { instrumentId: '', ticker: '' },
+    target: { ticker: '' },
     symbols: [],
     template: { id: 'default', resolvedBy: 'default', status: 'pending' },
     tab: DEFAULT_TAB,

@@ -567,7 +567,7 @@ function mainManifest(execution: ExecutionFacet | undefined, privateStream?: Str
     marketType: 'spot',
     order: 0,
     defaultMarket: SPOT_MARKET,
-    defaultInstrument: 'BINANCE:spot:BTC/USDT',
+    defaultInstrument: { market: SPOT_MARKET, ticker: 'BTC/USDT' },
     markets: [
       {
         family: 'spot',

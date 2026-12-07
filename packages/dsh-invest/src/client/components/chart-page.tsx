@@ -433,12 +433,16 @@ function sourceMatchesVenue(source: PluginSourceInfo, venue: string): boolean {
  * @param sources - 当前 `/sources` 投影。
  * @returns 可用的默认标的；没有时 undefined。
  */
-export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): string | undefined {
+export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): ChartInstrument | undefined {
   for (const source of sources) {
-    const instrument = source.defaultInstrument?.trim();
-    if (instrument === undefined || instrument === '') continue;
+    const instrument = source.defaultInstrument;
+    if (instrument === undefined || instrument.ticker.trim() === '') continue;
     if (!servesHistoryOf(source)) continue;
-    return instrument;
+    return {
+      venue: source.id,
+      ticker: instrument.ticker,
+      ...(instrument.market === undefined ? {} : { market: instrument.market }),
+    };
   }
   return undefined;
 }
@@ -450,8 +454,7 @@ export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): strin
  * 不能删；但它只在 binance 源在场时画得出来。一个源都没有时保留原标的（空态），
  * 不编一个不存在的 venue。
  *
- * 只在真换源时才把 `defaultInstrument`（源声明的**串**）解析回结构；当前 venue
- * 有源时原样保留结构，不绕一圈「结构 → 串 → 结构」。
+ * 当前 venue 有源时原样保留结构；没有才换用源声明的结构化默认标的。
  * @param instrument - 文档里的结构化标的。
  * @param sources - 当前 `/sources` 投影。
  * @returns 实际交给控制器的标的。
@@ -463,9 +466,7 @@ function defaultInstrumentChoice(
   const served = instrument.venue !== ''
     && sources.some((source) => sourceMatchesVenue(source, instrument.venue));
   if (served) return instrument;
-  const fallback = defaultInstrumentOf(sources);
-  const derived = fallback === undefined ? undefined : instrumentOfSymbolText(fallback);
-  return derived ?? instrument;
+  return defaultInstrumentOf(sources) ?? instrument;
 }
 
 /** 字符串标的 → 结构化身份（页面这一侧的外部输入只有这一个入口）。 */

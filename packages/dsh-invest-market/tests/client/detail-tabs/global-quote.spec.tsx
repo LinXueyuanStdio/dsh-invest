@@ -45,7 +45,7 @@ function fakeData(payload: unknown) {
 function tab(data: InvestDataApi) {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(GlobalQuoteTab, {
-    ctx: { target: { instrumentId: 'sina-global:kospi' } } as unknown as DetailContext,
+    ctx: { target: { venue: 'sina-global', ticker: 'kospi' } } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }

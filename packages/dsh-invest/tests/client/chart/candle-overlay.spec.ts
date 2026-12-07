@@ -18,18 +18,18 @@ const BAR = (time: number, close: number) => ({ time, open: close, high: close, 
 
 describe('叠加 K 线的兼容判据', () => {
   it('预测市场/宏观/事件 outcome 不是价格 K 线', () => {
-    expect(isPriceCandleCandidate({ instrumentId: 'polymarket:1', venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(false);
-    expect(isPriceCandleCandidate({ instrumentId: 'x:1', venue: 'x', market: 'prediction', ticker: '1' })).toBe(false);
-    expect(isPriceCandleCandidate({ instrumentId: 'x:1', venue: 'x', sourceAssetClass: 'macro', ticker: '1' })).toBe(false);
-    expect(isPriceCandleCandidate({ instrumentId: 'x:1', venue: 'x', ticker: '1', eventId: 'e' })).toBe(false);
+    expect(isPriceCandleCandidate({ venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(false);
+    expect(isPriceCandleCandidate({ venue: 'x', market: 'prediction', ticker: '1' })).toBe(false);
+    expect(isPriceCandleCandidate({ venue: 'x', sourceAssetClass: 'macro', ticker: '1' })).toBe(false);
+    expect(isPriceCandleCandidate({ venue: 'x', ticker: '1', eventId: 'e' })).toBe(false);
   });
 
   it('股票/ETF/加密/外汇与未知来源都算价格 K 线', () => {
-    expect(isPriceCandleCandidate({ instrumentId: 'tencent:600519', venue: 'tencent', sourceAssetClass: 'equity', ticker: '600519' })).toBe(true);
-    expect(isPriceCandleCandidate({ instrumentId: 'eastmoney:510300', venue: 'eastmoney', sourceAssetClass: 'etf', ticker: '510300' })).toBe(true);
-    expect(isPriceCandleCandidate({ instrumentId: 'binance:BTCUSDT', venue: 'binance', sourceAssetClass: 'crypto', ticker: 'BTCUSDT' })).toBe(true);
-    expect(isPriceCandleCandidate({ instrumentId: 'ecb:EURUSD', venue: 'ecb', sourceAssetClass: 'fx', ticker: 'EURUSD' })).toBe(true);
-    expect(isPriceCandleCandidate({ instrumentId: 'custom:ABC', venue: 'custom', ticker: 'ABC' })).toBe(true);
+    expect(isPriceCandleCandidate({ venue: 'tencent', sourceAssetClass: 'equity', ticker: '600519' })).toBe(true);
+    expect(isPriceCandleCandidate({ venue: 'eastmoney', sourceAssetClass: 'etf', ticker: '510300' })).toBe(true);
+    expect(isPriceCandleCandidate({ venue: 'binance', sourceAssetClass: 'crypto', ticker: 'BTCUSDT' })).toBe(true);
+    expect(isPriceCandleCandidate({ venue: 'ecb', sourceAssetClass: 'fx', ticker: 'EURUSD' })).toBe(true);
+    expect(isPriceCandleCandidate({ venue: 'custom', ticker: 'ABC' })).toBe(true);
   });
 
   it('规范键直接由结构字段生成：venue 小写、ticker 大写', () => {
@@ -258,7 +258,7 @@ describe('叠加面板', () => {
     const view = makePanel();
     (view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement).click();
     expect(view.picker()).toBeDefined();
-    view.picker()!.onPick({ instrumentId: 'sse:510500', venue: 'sse', ticker: '510500' });
+    view.picker()!.onPick({ venue: 'sse', ticker: '510500' });
     expect(view.addNativeIndicator).toHaveBeenCalledWith(CANDLE_OVERLAY_TYPE, {
       inputs: { venue: 'sse', ticker: '510500' },
     });
@@ -274,9 +274,9 @@ describe('叠加面板', () => {
     const view = makePanel();
     const add = view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement;
     add.click();
-    view.picker()!.onPick({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
+    view.picker()!.onPick({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
     add.click();
-    view.picker()!.onPick({ instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
+    view.picker()!.onPick({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
     expect(view.addNativeIndicator).toHaveBeenNthCalledWith(1, CANDLE_OVERLAY_TYPE, {
       inputs: { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
     });
@@ -291,9 +291,9 @@ describe('叠加面板', () => {
     const view = makePanel();
     (view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement).click();
     const accept = view.picker()!.accept;
-    expect(accept({ instrumentId: 'polymarket:1', venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(false);
-    expect(accept({ instrumentId: 'tencent:stock:600519', venue: 'tencent', ticker: '600519', market: 'stock' })).toBe(false);
-    expect(accept({ instrumentId: 'eastmoney:510300', venue: 'eastmoney', sourceAssetClass: 'etf', ticker: '510300' })).toBe(true);
+    expect(accept({ venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(false);
+    expect(accept({ venue: 'tencent', ticker: '600519', market: 'stock' })).toBe(false);
+    expect(accept({ venue: 'eastmoney', sourceAssetClass: 'etf', ticker: '510300' })).toBe(true);
     view.panel.destroy();
   });
 

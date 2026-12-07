@@ -40,10 +40,10 @@ function fakeData(payload: unknown): { readonly api: InvestDataApi; readonly cal
 }
 
 /** 挂 tab。 */
-function tab(data: InvestDataApi, instrumentId: string, template: string): ReturnType<typeof createElement> {
+function tab(data: InvestDataApi, target: { readonly venue: string; readonly ticker: string }, template: string): ReturnType<typeof createElement> {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(WorldQuoteTab, {
-    ctx: { target: { instrumentId }, template } as unknown as DetailContext,
+    ctx: { target, template } as unknown as DetailContext,
     deps: { data, cache, localeSource: createLocaleSource() },
   });
 }
@@ -56,7 +56,7 @@ const PAYLOAD = {
 describe('market:world-quote', () => {
   it('tencent.index 的指数页：读 sina:world-indices，显示报价并说明两段来源', async () => {
     const fake = fakeData(PAYLOAD);
-    mounted = mount(tab(fake.api, 'tencent.index:hkHSI', 'market:index'));
+    mounted = mount(tab(fake.api, { venue: 'tencent.index.world', ticker: 'hkHSI' }, 'market:index'));
     await settle();
     expect(fake.calls[0]?.id).toBe('sina:world-indices');
     expect(mounted.text()).toContain('22,410.8');
@@ -66,13 +66,13 @@ describe('market:world-quote', () => {
 
   it('quote-only 页：说清没有可用的 K 线', async () => {
     const nikkei = { ...PAYLOAD, quotes: [{ ...PAYLOAD.quotes[0]!, id: 'nikkei', price: 44946.64 }] };
-    mounted = mount(tab(fakeData(nikkei).api, 'sina:world-indices:nikkei', 'market:quote'));
+    mounted = mount(tab(fakeData(nikkei).api, { venue: 'sina.world-indices', ticker: 'nikkei' }, 'market:quote'));
     await settle();
     expect(mounted.text()).toContain(DICT_EN['globalQuote.worldNoChart']);
   });
 
   it('不是全球指数时不画', async () => {
-    mounted = mount(tab(fakeData(PAYLOAD).api, 'sina:hk:00700', 'market:quote'));
+    mounted = mount(tab(fakeData(PAYLOAD).api, { venue: 'sina', ticker: 'hk:00700' }, 'market:quote'));
     await settle();
     expect(mounted.text()).toContain(DICT_EN['globalQuote.notGlobal']);
   });

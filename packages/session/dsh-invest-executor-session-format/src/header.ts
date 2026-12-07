@@ -25,6 +25,17 @@ export function executorSessionStateOf(type: string): ExecutorSessionState | und
   }
 }
 
+/**
+ * 账户出生时点名的一个标的。
+ *
+ * 三段都是结构字段：落盘存这三个字段，读侧不再从 `venue:market:ticker` 串里拆。
+ */
+export interface SessionInstrument {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+}
+
 /** header.accounts[] 的一项。instruments 是该账户出生时点名的标的，不随订阅变化。 */
 export interface ComposedAccount {
   readonly executorId: string;
@@ -34,7 +45,7 @@ export interface ComposedAccount {
   readonly venue: string;
   readonly accountId: string;
   readonly accountRef: string;
-  readonly instruments: readonly string[];
+  readonly instruments: readonly SessionInstrument[];
   /** paper 账户的起始现金；live/testnet 忽略（那里的现金是交易所事实）。 */
   readonly initialCash?: number;
   /** 衍生品账户的杠杆；paper 是建会话时填的，live/testnet 来自账户配置。 */
@@ -58,7 +69,7 @@ export interface SessionPolicy {
 
 /** 不可变的 session header；header 只写出生事实。 */
 export interface ExecutorSessionHeader {
-  readonly v: 3;
+  readonly v: 4;
   readonly kind: 'header';
   readonly sessionId: string;
   readonly seq: 0;
@@ -132,11 +143,35 @@ function stringArray(value: unknown, label: string): string[] {
   return value.map((entry, index) => stringField(entry, `${label}[${String(index)}]`));
 }
 
+/** 标的必须带 venue 与 ticker；market 可选。 */
+function instrumentArray(value: unknown, label: string): SessionInstrument[] {
+  if (!Array.isArray(value)) invalid(`${label} must be an array`);
+  return Array.from(value, (entry, index) => {
+    const at = `${label}[${String(index)}]`;
+    if (!isPlain(entry)) invalid(`${at} must be a plain object`);
+    assertKeys(entry, ['venue', 'ticker'], ['market'], at);
+    return Object.freeze({
+      venue: stringField(entry['venue'], `${at}.venue`),
+      ticker: stringField(entry['ticker'], `${at}.ticker`),
+      ...(entry['market'] === undefined ? {} : { market: stringField(entry['market'], `${at}.market`) }),
+    });
+  });
+}
+
 function assertUnique(values: readonly string[], label: string, kind: string): void {
   const seen = new Set<string>();
   for (const entry of values) {
     if (seen.has(entry)) invalid(`${label} has duplicate ${kind} ${entry}`);
     seen.add(entry);
+  }
+}
+
+function assertUniqueInstruments(values: readonly SessionInstrument[], label: string): void {
+  const seen = new Set<string>();
+  for (const entry of values) {
+    const key = `${entry.venue}\u0000${entry.market ?? ''}\u0000${entry.ticker}`;
+    if (seen.has(key)) invalid(`${label} has duplicate instrument ${entry.venue}:${entry.market ?? ''}:${entry.ticker}`);
+    seen.add(key);
   }
 }
 
@@ -160,8 +195,8 @@ function parseAccount(value: unknown, index: number): ComposedAccount {
   if (mode !== 'paper' && mode !== 'live' && mode !== 'testnet' && mode !== 'backtest') {
     invalid(`${label}.mode must be paper, live, testnet or backtest`);
   }
-  const instruments = stringArray(value['instruments'], `${label}.instruments`);
-  assertUnique(instruments, `${label}.instruments`, 'instrument');
+  const instruments = instrumentArray(value['instruments'], `${label}.instruments`);
+  assertUniqueInstruments(instruments, `${label}.instruments`);
   const initialCash = value['initialCash'];
   if (initialCash !== undefined
     && (typeof initialCash !== 'number' || !Number.isFinite(initialCash) || initialCash < 0)) {
@@ -238,7 +273,7 @@ export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeade
   scanSecrets(value, '$');
   assertKeys(value, HEADER_KEYS, HEADER_OPTIONAL_KEYS, 'header');
 
-  if (value['v'] !== 3) invalid('v must be 3');
+  if (value['v'] !== 4) invalid('v must be 4');
   if (value['kind'] !== 'header') invalid('kind must be header');
   if (value['seq'] !== 0) invalid('seq must be 0');
   const sessionId = stringField(value['sessionId'], 'sessionId', 512);
@@ -274,7 +309,7 @@ export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeade
   const generation = integerField(value['generation'], 'generation', 1);
 
   const parsed: ExecutorSessionHeader = {
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId,
     seq: 0,

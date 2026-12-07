@@ -37,8 +37,8 @@ export interface InstrumentDetailTarget {
   readonly code?: string;
 }
 
-/** 详情上下文里的目标；归一化后 `instrumentId` 一定在场。 */
-export type DetailTarget = InstrumentDetailTarget & { readonly instrumentId: string };
+/** 详情上下文里的目标；身份就是 `venue` / `ticker` / `market` 三个字段。 */
+export type DetailTarget = InstrumentDetailTarget;
 
 /** 主表已经拿到的价格：首屏不必等 ticker。不是身份，ticker 到了就让位。 */
 export interface QuoteHint {

@@ -5,12 +5,12 @@ import { assertEventRefs, createEventIndex } from '../src/refs.ts';
 
 function header(): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 3, kind: 'header', sessionId: 'exs_1', seq: 0, createdAt: 1,
+    v: 4, kind: 'header', sessionId: 'exs_1', seq: 0, createdAt: 1,
     by: 'human:lxy', timezone: 'Asia/Shanghai', restore: 'auto',
     agents: ['agent-1'],
     accounts: [{
       executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper',
-      venue: 'binance', accountId: 'acc-1', accountRef: 'vault:acc-1', instruments: ['BTCUSDT'],
+      venue: 'binance', accountId: 'acc-1', accountRef: 'vault:acc-1', instruments: [{ venue: 'binance', ticker: 'BTCUSDT' }],
     }],
     policies: {}, generation: 1,
   });

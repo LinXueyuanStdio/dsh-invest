@@ -101,6 +101,11 @@ export interface HostProvider extends DataProvider {
    * 与 `noteSymbolFacts` 的 ticker 键不同。这里让图标也能读结构化的类别/区域。
    */
   noteInstrument?(symbol: string, instrument: ChartInstrument): void;
+  /**
+   * Vela ticker → 这次读取的结构化身份。历史缓存包装层用同一份解析建键，
+   * 不再按全局市场词表另猜一次。
+   */
+  resolveIdentity(ticker: string): { readonly ticker: string; readonly market?: string };
   /** Vela 的状态栏/对象树回传完整串，其余面回传 descriptor；两种都要接。 */
   resolveSymbolIcon?(symbol: SymbolDescriptor | string): string | undefined;
   /**
@@ -676,17 +681,25 @@ export function createHostProvider(
    * 按 venue 声明的市场键拆前缀。请求发裸 ticker + `market`/`type`，不再把市场
    * 塞进 `VENUE:MARKET:TICKER` 让宿主重新拆一遍。
    */
-  const identityOf = (ticker: string): { ticker: string; market?: string; type?: string } => {
+  const resolveIdentity = (ticker: string): { ticker: string; market?: string } => {
     const facts = symbolFacts.get(ticker);
     const meta = symbolMeta.get(ticker);
     const split = facts === undefined
       ? splitTickerMarket(ticker, metaOf(venueId)?.markets)
       : { ticker: facts.ticker, market: facts.market };
     const market = split.market ?? meta?.market;
-    const type = facts?.type ?? meta?.type;
     return {
       ticker: split.ticker,
       ...(market === undefined ? {} : { market }),
+    };
+  };
+  const identityOf = (ticker: string): { ticker: string; market?: string; type?: string } => {
+    const facts = symbolFacts.get(ticker);
+    const meta = symbolMeta.get(ticker);
+    const resolved = resolveIdentity(ticker);
+    const type = facts?.type ?? meta?.type;
+    return {
+      ...resolved,
       ...(type === undefined ? {} : { type }),
     };
   };
@@ -939,6 +952,8 @@ export function createHostProvider(
     noteInstrument(symbol, instrument) {
       symbolInstruments.set(symbol, instrument);
     },
+
+    resolveIdentity,
 
     async getSymbolInfo(ticker: string): Promise<SymbolInfo | undefined> {
       const meta = metaOf(venueId);

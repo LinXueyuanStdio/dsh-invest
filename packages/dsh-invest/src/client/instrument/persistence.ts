@@ -116,10 +116,7 @@ export function createDetailPersistence(options: DetailPersistenceOptions = {}):
       };
     },
     writeLast(target: InstrumentDetailTarget) {
-      /* 页面键是派生值，不落盘；读回时由详情层重新派生。 */
-      const record: Record<string, unknown> = { ...target };
-      delete record['instrumentId'];
-      write(keyOf(`${prefix}:${LAST_KEY}`), JSON.stringify(record));
+      write(keyOf(`${prefix}:${LAST_KEY}`), JSON.stringify(target));
     },
   };
 }

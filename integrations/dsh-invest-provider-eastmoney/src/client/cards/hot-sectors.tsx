@@ -60,7 +60,7 @@ function sectorsOf(value: unknown): readonly SectorRow[] | undefined {
     const inflow = numberOf(row['inflow']);
     parsed.push({
       code,
-      target: { instrumentId: `eastmoney.board:${code.toUpperCase()}`, venue: 'eastmoney.board', ticker: code.toUpperCase() },
+      target: { venue: 'eastmoney.board', ticker: code.toUpperCase() },
       name,
       changePct,
       ...(leader === undefined ? {} : { leader }),

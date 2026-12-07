@@ -36,7 +36,7 @@ import type {
 import { venueOfExecutorId } from '../../shared/trading/executor-id.ts';
 import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAccountOf } from '../executor-session-create.ts';
 import { useExecutorPager } from '../executor-pager.ts';
-import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
+import { DEFAULT_CLOCK_EVERY_MS, type SessionInstrument } from 'dsh-invest-executor-session-format';
 import { createExecutorSession } from '../executor-session-api.ts';
 import { instrumentKeyOf, instrumentLabelOf, riskLimitsOf, type OrderInstrumentRef, type TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
@@ -204,7 +204,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   /* 标的与风控都是这条会话的安全边界:标的进会话风控白名单,风控规则决定要不要人确认。 */
   const strategyLimits = riskLimitsOf(strategy.strategy.riskRuleConfig);
   const [symbols, setSymbols] = useState<readonly OrderInstrumentRef[]>(strategyLimits.symbolAllowlist);
-  const [backtestSymbol, setBacktestSymbol] = useState<string | undefined>(strategyLimits.symbolAllowlist[0]?.ticker);
+  const [backtestInstrument, setBacktestInstrument] = useState<SessionInstrument | undefined>(strategyLimits.symbolAllowlist[0]);
   const [riskRules, setRiskRules] = useState<readonly RiskRuleInfo[]>([]);
   const [riskRulesError, setRiskRulesError] = useState<string | undefined>(undefined);
   const [riskRulesNonce, setRiskRulesNonce] = useState(0);
@@ -261,7 +261,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const cashOk = Number(cash) > 0;
   /* 会话风控白名单为空 = 任何标的都不放行:至少要选一个。 */
   const symbolsOk = symbols.length > 0;
-  const backtestSymbolOk = backtestSymbol !== undefined && backtestSymbol !== '';
+  const backtestSymbolOk = backtestInstrument !== undefined;
   const canRun = engine !== undefined && backtestSymbolOk
     && api.readBars !== undefined
     && api.createExecutorBacktest !== undefined && api.runBacktest !== undefined
@@ -340,18 +340,18 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
     ...(sources.length === 0
       ? [{ id: 'source' as const, ok: false, note: t('trading.session.check.noSource') }]
       : sources.map((entry) => ({ id: 'source' as const, ok: engine !== undefined, note: sourceLabel(entry, sourceLabels) }))),
-    { id: 'instrument', ok: backtestSymbolOk, note: backtestSymbol ?? t('trading.session.check.noInstrument') },
+    { id: 'instrument', ok: backtestSymbolOk, note: backtestInstrument?.ticker ?? t('trading.session.check.noInstrument') },
     { id: 'range', ok: datesOk, note: datesOk ? `${startDate} → ${endDate}` : t('trading.backtest.badRange') },
   ];
 
   async function runBacktest(): Promise<void> {
-    if (!canRun || engine === undefined || backtestSymbol === undefined || from === undefined || to === undefined) return;
+    if (!canRun || engine === undefined || backtestInstrument === undefined || from === undefined || to === undefined) return;
     setBusy(true);
     setError(undefined);
     try {
       const bars = await api.readBars!({
-        venue: sources[0]!.toLowerCase(),
-        ticker: backtestSymbol.replace('/', ''),
+        venue: backtestInstrument.venue,
+        ticker: backtestInstrument.ticker,
         timeframe,
         // 30 天 × 1h 是 720 根,比默认的 500 大;上限由行情路由校验(5000)。
         limit: 1000,
@@ -368,7 +368,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
         pnl: result.pnl,
         pnlPct: result.pnlPct,
         maxDrawdownPct: result.maxDrawdownPct,
-        instrumentId: backtestSymbol,
+        instrument: backtestInstrument,
         trades: result.trades,
       });
       onStarted(created.executorSessionId);
@@ -720,7 +720,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
               <div className="dsh-invest-session-symbol-field">
                 <div className="dsh-invest-session-field-copy">
                   <span>{t('trading.backtest.instrument')}</span>
-                  <strong>{backtestSymbol ?? t('trading.session.noSymbols')}</strong>
+                  <strong>{backtestInstrument?.ticker ?? t('trading.session.noSymbols')}</strong>
                 </div>
                 <Button
                   variant="ghost"
@@ -854,7 +854,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
             t={t}
             venues={pickerOpen === 'live' ? targetVenues : backtestVenues}
             {...(sourceLabels === undefined ? {} : { venueLabels: sourceLabels })}
-            selected={pickerOpen === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestSymbol === undefined ? [] : [backtestSymbol])}
+            selected={pickerOpen === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestInstrument === undefined ? [] : [backtestInstrument.ticker])}
             multiple={pickerOpen === 'live'}
             confirmLabel={t('trading.session.symbolSearch.confirm')}
             search={async ({ q, venues, limit, offset }) => {
@@ -868,7 +868,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
             onCancel={() => { setPickerOpen(undefined); }}
             onConfirm={(next) => {
               if (pickerOpen === 'live') setSymbols(next);
-              else setBacktestSymbol(next[0]?.ticker);
+              else setBacktestInstrument(next[0]);
               setPickerOpen(undefined);
             }}
           />

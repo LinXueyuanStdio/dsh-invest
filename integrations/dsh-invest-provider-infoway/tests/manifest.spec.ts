@@ -29,7 +29,7 @@ describe('infoway manifest', () => {
       expect(manifest.facets.lake).toBeUndefined();
       expect(manifest.requiresApiKey).toBe(true);
       expect(manifest.plugin).toBe(PLUGIN_NAME);
-      expect(manifest.defaultInstrument?.startsWith(`${manifest.id}:`)).toBe(true);
+      expect(manifest.defaultInstrument?.ticker).toBeTruthy();
       assertVenue(manifest);
     }
   });
@@ -55,8 +55,8 @@ describe('infoway manifest', () => {
     expect(us.markets[0]!.family).toBe('stock');
     expect(us.marketType).toBe('stock');
     expect(us.assetClass).toBe('equity');
-    expect(us.defaultInstrument).toBe('infoway.us:AAPL.US');
-    expect(manifestOf('infoway.cn').defaultInstrument).toBe('infoway.cn:600519.SH');
+    expect(us.defaultInstrument).toEqual({ ticker: 'AAPL.US' });
+    expect(manifestOf('infoway.cn').defaultInstrument).toEqual({ ticker: '600519.SH' });
   });
 
   it('符号语法互不重叠:各市场只认自己的后缀', () => {

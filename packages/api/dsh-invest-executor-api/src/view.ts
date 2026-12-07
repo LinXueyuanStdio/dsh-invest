@@ -5,6 +5,7 @@ import type {
   ComposedAccount,
   ExecutorEvent,
   ExecutorSessionHeader,
+  SessionInstrument,
 } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionSnapshot, OrderKind } from 'dsh-invest-executor-session-projection';
 import { actionFactsOf, type ActionFact } from './action-facts.ts';
@@ -47,7 +48,7 @@ export interface AccountView {
    * 本市场不存在的标的，盘口订阅静默无帧。账户自带的这份名单永远属于本执行器
    * 的市场，可以给默认值兜底。
    */
-  readonly instruments?: readonly string[];
+  readonly instruments?: readonly SessionInstrument[];
   readonly equity: string | null;
   readonly currency: string | null;
   /** 现金账户的现金。 */
@@ -315,7 +316,7 @@ export interface ExecutorBacktestCreateInput {
   readonly pnl: number;
   readonly pnlPct: number;
   readonly maxDrawdownPct: number;
-  readonly instrumentId?: string;
+  readonly instrument?: SessionInstrument;
   readonly trades?: readonly {
     readonly side: 'buy' | 'sell';
     readonly time: number;
@@ -334,7 +335,7 @@ export interface ExecutorSessionAccountInput {
   readonly venue: string;
   readonly accountId: string;
   readonly accountRef: string;
-  readonly instruments?: readonly string[];
+  readonly instruments?: readonly SessionInstrument[];
   readonly initialCash?: number;
   readonly leverage?: number;
   readonly marginMode?: 'cross' | 'isolated';

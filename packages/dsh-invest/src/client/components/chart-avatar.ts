@@ -8,13 +8,11 @@
  */
 
 import type { ChartSummary } from '../../shared/charts.ts';
-import { instrumentSymbolOf } from '../../shared/invest/identity.ts';
 import { peekSources } from '../sources-store.ts';
 import {
   categoryMarkOf,
   markGlyphSize,
   type CategoryMark,
-  type SymbolSearchEntry,
   type SymbolSourceInfo,
 } from './symbol-search-panel.tsx';
 
@@ -57,21 +55,14 @@ export function markOfChart(chart: ChartSummary): CategoryMark | undefined {
   if (instrument === undefined) return undefined;
   const type = instrument.type ?? instrument.assetClass;
   const source = venueSourceOf(instrument.venue);
-  const entry: SymbolSearchEntry = {
-    instrumentId: instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker, ...(instrument.market === undefined ? {} : { market: instrument.market }) }),
+  const mark = categoryMarkOf({
     venue: instrument.venue,
-    provider: instrument.venue,
-    venueLabel: instrument.venue,
     ticker: instrument.ticker,
-    base: instrument.ticker,
-    quote: '',
     ...(instrument.market === undefined ? {} : { market: instrument.market }),
     ...(type === undefined ? {} : { type }),
     ...(instrument.assetClass === undefined ? {} : { sourceAssetClass: instrument.assetClass }),
     ...(instrument.region === undefined ? {} : { region: instrument.region }),
-    ...(instrument.name === undefined ? {} : { name: instrument.name }),
-  };
-  const mark = categoryMarkOf(entry, source);
+  }, source);
   return mark.key === 'other' ? undefined : mark;
 }
 

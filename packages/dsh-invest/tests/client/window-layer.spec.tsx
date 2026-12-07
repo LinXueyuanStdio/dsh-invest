@@ -381,7 +381,8 @@ describe('窗口层', () => {
     expect(view.queryAll('[data-dsh-invest-window]')).toHaveLength(0);
     act(() => { invest.setActiveInstrument({ venue: 'test', ticker: 'inst-1' }, globalScope()); });
     open('test:chart');
-    expect(view.query('[data-dsh-invest-window]')?.getAttribute('data-dsh-invest-window-instrument'))
-      .toBe('test:inst-1');
+    const node = view.query('[data-dsh-invest-window]');
+    expect(node?.getAttribute('data-instrument-venue')).toBe('test');
+    expect(node?.getAttribute('data-instrument-ticker')).toBe('inst-1');
   });
 });

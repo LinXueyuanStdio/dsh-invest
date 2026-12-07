@@ -79,16 +79,17 @@ function sameSymbols(left: readonly string[], right: readonly string[]): boolean
  */
 export function useConstituentQuotes(data: InvestDataApi): {
   readonly quotes: ReadonlyMap<string, BatchQuote>;
-  readonly onSymbolsChange: (instrumentIds: readonly string[]) => void;
+  readonly onSymbolsChange: (rows: readonly { readonly venue?: string; readonly ticker: string }[]) => void;
   readonly feed: ReactNode;
 } {
   const [symbols, setSymbols] = useState<readonly string[]>([]);
   const [quotes, setQuotes] = useState<ReadonlyMap<string, BatchQuote>>(() => new Map());
 
-  const onSymbolsChange = useCallback((instrumentIds: readonly string[]) => {
-    const next = instrumentIds
-      .filter((id) => id.startsWith('tencent:'))
-      .map((id) => id.slice('tencent:'.length))
+  const onSymbolsChange = useCallback((rows: readonly { readonly venue?: string; readonly ticker: string }[]) => {
+    const next = [...new Set(rows
+      .filter((row) => row.venue === 'tencent')
+      .map((row) => row.ticker)
+      .filter((ticker) => ticker !== ''))]
       .slice(0, CONSTITUENT_QUOTES_MAX);
     setSymbols((previous) => (sameSymbols(previous, next) ? previous : next));
   }, []);
@@ -112,11 +113,7 @@ export function useConstituentQuotes(data: InvestDataApi): {
     });
   }, []);
 
-  const quoteMap = useMemo(() => {
-    const map = new Map<string, BatchQuote>();
-    for (const [symbol, quote] of quotes) map.set(`tencent:${symbol}`, quote);
-    return map;
-  }, [quotes]);
+  const quoteMap = useMemo(() => new Map(quotes), [quotes]);
 
   const feed = symbols.length === 0
     ? null

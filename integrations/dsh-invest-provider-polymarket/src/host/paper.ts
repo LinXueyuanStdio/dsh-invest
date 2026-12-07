@@ -13,7 +13,7 @@
  * @module dsh-invest-provider-polymarket/host/paper
  */
 
-import { instrumentKeyOf } from 'dsh-invest';
+import { instrumentKeyOf } from 'dsh-invest/identity';
 import type {
   ExecutorScope,
   HoldingView,

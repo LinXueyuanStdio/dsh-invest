@@ -51,8 +51,7 @@ export type HomeCardTarget =
   | { readonly kind: 'detail' }
   | {
     readonly kind: 'instrument';
-    readonly instrumentId: string;
-    /** 源侧 ticker；必填，下游不再拆 `instrumentId`。 */
+    /** 源侧 ticker；身份由 venue/ticker/market 直接给。 */
     readonly ticker: string;
     readonly venue?: string;
     readonly market?: string;

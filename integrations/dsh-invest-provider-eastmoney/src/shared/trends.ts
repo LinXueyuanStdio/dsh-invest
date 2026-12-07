@@ -48,13 +48,11 @@ export interface TrendTicker {
 /**
  * 详情 target → 源侧 ticker。
  *
- * `target.ticker` 是核心补齐的结构字段；provider 不再拆 `instrumentId`
- * （旧目标由核心的 `detailTargetOf` 在入口解析一次）。
+ * 只读 `target.ticker`；provider 不拆任何身份串。
  * @param target - 详情的结构化身份。
  * @returns ticker；空串时为 undefined。
  */
 export function tickerOfTarget(target: {
-  readonly instrumentId: string;
   readonly ticker: string;
 }): string | undefined {
   const ticker = target.ticker.trim();

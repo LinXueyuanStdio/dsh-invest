@@ -92,7 +92,7 @@ function shortDateOf(date: string): string {
  * @param row - 一行事件。
  * @returns instrument id、展示名与代码；没有代码时 undefined。
  */
-function listedOf(row: EventRow): { readonly target: { readonly instrumentId: string; readonly venue?: string; readonly ticker: string }; readonly name: string; readonly code: string } | undefined {
+function listedOf(row: EventRow): { readonly target: { readonly venue?: string; readonly ticker: string }; readonly name: string; readonly code: string } | undefined {
   if (row.code === undefined) return undefined;
   return {
     target: instrumentTargetOf(row.code),
@@ -106,7 +106,7 @@ function MaLine(props: {
   readonly row: EventRow;
   readonly index: number;
   readonly locale?: string;
-  openInstrument(target: { readonly instrumentId: string; readonly venue?: string; readonly ticker: string }, template?: string, name?: string): void;
+  openInstrument(target: { readonly venue?: string; readonly ticker: string }, template?: string, name?: string): void;
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;

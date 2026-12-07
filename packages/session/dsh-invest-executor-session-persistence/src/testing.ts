@@ -9,7 +9,7 @@ import type { ExecutorSessionPersistence } from './contract.ts';
 /** 契约套件共用的有效 header。 */
 export function sampleHeader(sessionId = 'exs_1', createdAt = 1762596180000): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -26,7 +26,7 @@ export function sampleHeader(sessionId = 'exs_1', createdAt = 1762596180000): Ex
       venue: 'binance',
       accountId: 'acc-1',
       accountRef: 'vault:binance-paper-01',
-      instruments: ['BTC/USDT'],
+      instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
     }],
     policies: {},
     generation: 1,

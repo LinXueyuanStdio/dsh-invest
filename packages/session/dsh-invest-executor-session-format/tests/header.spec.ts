@@ -9,12 +9,12 @@ const account = (patch: Record<string, unknown> = {}): Record<string, unknown> =
   venue: 'binance',
   accountId: 'a1',
   accountRef: 'vault:a1',
-  instruments: ['BTCUSDT'],
+  instruments: [{ venue: 'binance', ticker: 'BTCUSDT' }],
   ...patch,
 });
 
 const header = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
-  v: 3,
+  v: 4,
   kind: 'header',
   sessionId: 'exs_1',
   seq: 0,
@@ -40,7 +40,7 @@ const codeOf = (value: unknown): unknown => {
 
 test('parses agents/accounts/policies', () => {
   const parsed = parseExecutorSessionHeader(header());
-  expect(parsed.v).toBe(3);
+  expect(parsed.v).toBe(4);
   expect(parsed.kind).toBe('header');
   expect(parsed.sessionId).toBe('exs_1');
   expect(parsed.seq).toBe(0);
@@ -127,7 +127,7 @@ test('requires unique executorId and accountId across accounts', () => {
   }))).toThrow('duplicate accountId');
   const second = account({
     executorId: 'paper:binance:spot', mode: 'paper', accountId: 'a2', accountRef: 'paper:a2',
-    instruments: ['ETHUSDT'],
+    instruments: [{ venue: 'binance', ticker: 'ETHUSDT' }],
   });
   expect(parseExecutorSessionHeader(header({ accounts: [account(), second] })).accounts).toHaveLength(2);
 });
@@ -142,7 +142,7 @@ test('validates composed accounts but leaves cardinality to session creation', (
   expect(() => parseExecutorSessionHeader(header({ accounts: [{ ...account(), extra: 1 }] }))).toThrow('unknown');
   expect(() => parseExecutorSessionHeader(header({ accounts: [account({ instruments: 'BTCUSDT' })] }))).toThrow('instruments');
   expect(() => parseExecutorSessionHeader(header({
-    accounts: [account({ instruments: ['BTCUSDT', 'BTCUSDT'] })],
+    accounts: [account({ instruments: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'binance', ticker: 'BTCUSDT' }] })],
   }))).toThrow('duplicate');
   const missing = account();
   delete missing['accountRef'];
@@ -238,7 +238,9 @@ test('rejects arrays that cannot survive a JSON round-trip', () => {
   const sparse = ['s1', 's2'];
   sparse.length = 3;
   expect(() => parseExecutorSessionHeader(header({ agents: sparse }))).toThrow('invalid-header');
-  expect(() => parseExecutorSessionHeader(header({ accounts: [account({ instruments: sparse })] }))).toThrow('invalid-header');
+  const sparseInstruments = [{ venue: 'binance', ticker: 'BTCUSDT' }];
+  sparseInstruments.length = 2;
+  expect(() => parseExecutorSessionHeader(header({ accounts: [account({ instruments: sparseInstruments })] }))).toThrow('invalid-header');
 });
 
 test('keeps a literal __proto__ policy without polluting the prototype', () => {
@@ -257,7 +259,7 @@ test('reports invalid-header on .code', () => {
 
 test('freezes the result and detaches it from the input', () => {
   const agents = ['s1'];
-  const instruments = ['BTCUSDT'];
+  const instruments = [{ venue: 'binance', ticker: 'BTCUSDT' }];
   const policies = { approval: { version: 1, value: { mode: 'policy' } } };
   const parsed = parseExecutorSessionHeader(header({
     agents,
@@ -276,11 +278,11 @@ test('freezes the result and detaches it from the input', () => {
   expect(Object.isFrozen(parsed.policies['approval']?.value)).toBe(true);
 
   agents.push('s2');
-  instruments.push('ETHUSDT');
+  instruments.push({ venue: 'binance', ticker: 'ETHUSDT' });
   (policies['approval'] as { version: number }).version = 9;
   (policies['approval'].value as { mode: string }).mode = 'always';
   expect(parsed.agents).toEqual(['s1']);
-  expect(parsed.accounts[0]?.instruments).toEqual(['BTCUSDT']);
+  expect(parsed.accounts[0]?.instruments).toEqual([{ venue: 'binance', ticker: 'BTCUSDT' }]);
   expect(parsed.policies['approval']?.version).toBe(1);
   expect(parsed.policies['approval']?.value).toEqual({ mode: 'policy' });
 });

@@ -1281,4 +1281,5 @@ export type { CatalogEvent } from '../shared/invest/catalog.ts';
  * 一直用它；自动化任务的「标的」字段也复用它，不再各写一份目录搜索弹窗。
  */
 export { openSymbolPicker } from './symbol-picker.ts';
+export { instrumentRefKey } from '../shared/invest/identity.ts';
 export type { SymbolPickerOptions } from './symbol-picker.ts';

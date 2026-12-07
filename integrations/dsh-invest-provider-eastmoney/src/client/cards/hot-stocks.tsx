@@ -14,7 +14,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import type { UseQuoteBatch, WatchlistQuote } from 'dsh-invest/client/service';
+import type { QuoteBatchState, UseQuoteBatch } from 'dsh-invest/client/service';
 import { instrumentTargetOf, SOURCE_ID, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,
@@ -116,13 +116,13 @@ function StocksTable(props: {
 function StockRows(props: {
   readonly rows: readonly StockRow[];
   readonly locale?: string;
-  readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
+  readonly quotes?: QuoteBatchState;
   openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   return (
     <div className="dsh-invest-eastmoney-stock-list">
       {props.rows.map((row, index) => {
-        const quote = props.quotes?.get(row.target.instrumentId);
+        const quote = props.quotes?.quoteOf({ venue: row.target.venue ?? SOURCE_ID, ticker: row.target.ticker });
         const price = quote?.price ?? row.price;
         const changePct = quote?.pct ?? row.changePct;
         return (
@@ -174,7 +174,7 @@ function StocksWithQuotes({
     <StockRows
       rows={rows}
       {...(locale === undefined ? {} : { locale })}
-      {...(quotes.status === 'ready' ? { quotes: quotes.byId } : {})}
+      quotes={quotes}
       openInstrument={openInstrument}
     />
   );

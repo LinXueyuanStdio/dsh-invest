@@ -69,35 +69,35 @@ function text(key: string, zh: string, en: string, tier: RankingColumn['tier'] =
 }
 
 function rankingTargetOf(venue: string, ticker: string) {
-  return { instrumentId: `${venue}:${ticker}`, venue, ticker };
+  return { venue, ticker };
 }
 
 function aShareInstrument(row: Readonly<Record<string, unknown>>) {
   const ticker = textOf(row['ticker']);
   if (ticker === undefined) return undefined;
   const target = instrumentTargetOf(ticker);
-  return { id: target.instrumentId, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+  return { id: target.ticker, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
 function etfInstrument(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
   if (code === undefined) return undefined;
   const target = instrumentTargetOf(code);
-  return { id: target.instrumentId, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+  return { id: target.ticker, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
 function hkInstrument(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
   if (code === undefined || !/^\d{5}$/.test(code)) return undefined;
   const target = rankingTargetOf('eastmoney.hk.stock', code);
-  return { id: target.instrumentId, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+  return { id: target.ticker, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
 function usInstrument(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
   if (code === undefined || !/^[A-Za-z][A-Za-z0-9.-]{0,9}$/.test(code)) return undefined;
   const target = rankingTargetOf('eastmoney.us.stock', code.toUpperCase());
-  return { id: target.instrumentId, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+  return { id: target.ticker, target, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
 function indexInstrument(row: Readonly<Record<string, unknown>>) {
@@ -107,7 +107,7 @@ function indexInstrument(row: Readonly<Record<string, unknown>>) {
   const exchange = ticker.startsWith('399') ? 'sz' : 'sh';
   const target = rankingTargetOf('tencent.index', `${exchange}${ticker}`);
   return {
-    id: target.instrumentId,
+    id: target.ticker,
     target,
     template: 'market:index',
     ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }),
@@ -119,7 +119,7 @@ function boardInstrument(row: Readonly<Record<string, unknown>>) {
   if (code === undefined || !/^BK\d{4}$/i.test(code)) return undefined;
   const target = rankingTargetOf('eastmoney.board', code.toUpperCase());
   return {
-    id: target.instrumentId,
+    id: target.ticker,
     target,
     template: 'market:board',
     ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }),

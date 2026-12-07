@@ -87,7 +87,7 @@ export const EXCHANGE_VENUES: readonly ExchangeVenue[] = Object.freeze([
     display: { zh: 'TuShare·沪市股票', en: 'TuShare · Shanghai stocks' },
     description: { zh: '沪市 A 股的目录与日/周/月 K 线（前复权/后复权）', en: 'Shanghai A-share catalog and daily/weekly/monthly K-lines (forward/backward adjusted)' },
     order: 41,
-    defaultTicker: 'tushare.sh.stock:600519',
+    defaultTicker: '600519',
   },
   {
     venue: 'tushare.sz.stock',
@@ -97,7 +97,7 @@ export const EXCHANGE_VENUES: readonly ExchangeVenue[] = Object.freeze([
     display: { zh: 'TuShare·深市股票', en: 'TuShare · Shenzhen stocks' },
     description: { zh: '深市 A 股的目录与日/周/月 K 线（前复权/后复权）', en: 'Shenzhen A-share catalog and daily/weekly/monthly K-lines (forward/backward adjusted)' },
     order: 42,
-    defaultTicker: 'tushare.sz.stock:000001',
+    defaultTicker: '000001',
   },
   {
     venue: 'tushare.bj.stock',
@@ -107,7 +107,7 @@ export const EXCHANGE_VENUES: readonly ExchangeVenue[] = Object.freeze([
     display: { zh: 'TuShare·北交所', en: 'TuShare · Beijing' },
     description: { zh: '北交所股票的目录与日/周/月 K 线（前复权/后复权）', en: 'Beijing Stock Exchange catalog and daily/weekly/monthly K-lines (forward/backward adjusted)' },
     order: 43,
-    defaultTicker: 'tushare.bj.stock:920982',
+    defaultTicker: '920982',
   },
 ]);
 

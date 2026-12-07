@@ -11,7 +11,7 @@ import { TAB_ID } from '../constants.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getSessionId, subscribeSessionId } from '../session.ts';
 import { getShell as currentShell, type Shell } from '../shell.ts';
-import { detailTargetOf } from './target.ts';
+import { detailSymbolOf, detailTargetOf } from './target.ts';
 import type {
   InstrumentDetailCreateOptions,
   InstrumentDetailFace,
@@ -182,7 +182,7 @@ export function createInstrumentDetailFace(deps: InstrumentDetailFaceDeps): Inst
        * provider 侧的白名单决定。
        */
       reportToHost('ui.instrument.open', {
-        instrument: target.instrumentId,
+        instrument: detailSymbolOf(target),
         template: snapshot.template.id,
         ...(raw.tab === undefined ? {} : { tab: raw.tab }),
       });

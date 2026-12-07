@@ -40,7 +40,7 @@ const ACCOUNT: ExecutorAccount = {
 
 function header(sessionId = SESSION, createdAt = 1762596180000): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -57,7 +57,7 @@ function header(sessionId = SESSION, createdAt = 1762596180000): ExecutorSession
       venue: 'binance',
       accountId: ACCOUNT.accountId,
       accountRef: ACCOUNT.accountRef,
-      instruments: ['BTC/USDT'],
+      instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
     }],
     policies: {},
     generation: 1,

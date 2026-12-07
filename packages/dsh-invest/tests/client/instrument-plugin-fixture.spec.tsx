@@ -37,7 +37,7 @@ describe('下游详情插件夹具', () => {
       id: 'demo:notes',
       title: '笔记',
       order: 100,
-      render: (ctx) => createElement('div', { 'data-testid': 'demo-tab' }, ctx.target.instrumentId),
+      render: (ctx) => createElement('div', { 'data-testid': 'demo-tab' }, ctx.target.ticker),
     });
     slots.registerTabFilter({
       id: 'demo:hide-depth',
@@ -101,7 +101,7 @@ describe('下游详情插件夹具', () => {
 
     await flush(() => { (view.query('[data-testid="instrument-detail-tab-demo:notes"]') as HTMLElement).click(); });
     await settle();
-    expect(view.query('[data-testid="demo-tab"]')?.textContent).toBe('binance:BTCUSDT');
+    expect(view.query('[data-testid="demo-tab"]')?.textContent).toBe('BTCUSDT');
 
     view.unmount();
     instance.dispose();

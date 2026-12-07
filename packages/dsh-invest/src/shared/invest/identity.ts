@@ -319,10 +319,10 @@ export function velaSymbolOf(parts: {
 }
 
 /**
- * 结构化标的 → 文档/动作里的 `VENUE[:MARKET]:TICKER` 串。
+ * 结构化标的 → `VENUE[:MARKET]:TICKER` 串。
  *
- * 这是 `parseInstrumentRef` 的对称方向:结构 → 串。图表与工作台只收字符串,
- * 调用方从条目自带的三个字段拼出来,读侧不再从串里反解。
+ * 只给 UI key、data 属性、遥测这类只能是字符串的出口用；落盘与跨模块传参一律
+ * 直接传三个结构字段；串只用于出口。
  * @param ref - venue、可选规范市场键与源侧 ticker。
  * @returns 标的串。
  */

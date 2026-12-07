@@ -18,7 +18,7 @@
  * @module dsh-invest-provider-infoway/host/paper
  */
 
-import { instrumentKeyOf } from 'dsh-invest';
+import { instrumentKeyOf } from 'dsh-invest/identity';
 import type {
   EgressPort,
   ExecutorScope,

@@ -69,8 +69,8 @@ export interface VenueSpec {
   readonly business: InfowayBusiness;
   /** 日/周/月的本地日界换算用它;crypto / fx 是 UTC。 */
   readonly timezone: string;
-  /** 打开图表时的默认标的(`VENUE:TICKER`)。 */
-  readonly defaultInstrument: string;
+  /** 打开图表时的默认标的；venue 是 manifest id。 */
+  readonly defaultInstrument: { readonly ticker: string; readonly market?: string };
   /** 记账币(`USD` / `CNY` / `USDT` …):模拟盘账户显示余额与费用时不用再猜。 */
   readonly settleCurrency: string;
   readonly timeframes: readonly Resolution[];
@@ -189,7 +189,7 @@ function stockVenue(input: {
     order: input.order,
     business: input.business,
     timezone: input.timezone,
-    defaultInstrument: `${input.id}:${input.defaultTicker}`,
+    defaultInstrument: { ticker: input.defaultTicker },
     settleCurrency: input.settleCurrency,
     timeframes: EQUITY_TIMEFRAMES,
     // 身份就是 `infoway.<region>`：区域直接读 id 的后半段，不另留一份会写错的表。
@@ -306,7 +306,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     dynamicScreen: true,
     business: BUSINESS.crypto,
     timezone: 'UTC',
-    defaultInstrument: 'infoway.crypto:BTCUSDT',
+    defaultInstrument: { market: 'spot', ticker: 'BTCUSDT' },
     settleCurrency: 'USDT',
     timeframes: EQUITY_TIMEFRAMES,
     markets: [
@@ -350,7 +350,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     order: 58,
     business: BUSINESS.common,
     timezone: 'UTC',
-    defaultInstrument: 'infoway.fx:EURUSD',
+    defaultInstrument: { ticker: 'EURUSD' },
     settleCurrency: 'USD',
     timeframes: FX_TIMEFRAMES,
     markets: [{

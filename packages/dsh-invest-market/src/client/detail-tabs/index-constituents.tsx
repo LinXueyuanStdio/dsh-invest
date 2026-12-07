@@ -56,7 +56,6 @@ function listRowsOf(rows: readonly IndexConstituent[], t: Translate): Constituen
       code: row.code,
       market: marketLabelOfConstituent(row, t),
       weightPercent: row.weightPercent,
-      instrumentId: ticker === undefined ? undefined : `tencent:${ticker}`,
       ...(ticker === undefined ? {} : { venue: 'tencent', ticker }),
     };
   });

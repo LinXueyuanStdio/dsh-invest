@@ -152,7 +152,11 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
       height: '100%',
       bars: depth,
     });
-    chart.data.registerProvider(venue, withHistory(venue, provider()));
+    const resolved = provider();
+    const resolveIdentity = (resolved as { resolveIdentity?: (ticker: string) => { readonly ticker: string; readonly market?: string } }).resolveIdentity;
+    chart.data.registerProvider(venue, withHistory(venue, resolved, resolveIdentity === undefined
+      ? {}
+      : { identityOf: resolveIdentity.bind(resolved) }));
   } catch (caught) {
     status({ kind: 'error', message: caught instanceof Error ? caught.message : String(caught) });
     return placeholder;

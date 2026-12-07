@@ -14,7 +14,7 @@
 export const ECB_FX_VENUE = 'ecb.fx';
 
 /** 打开图表时的默认标的。 */
-export const ECB_FX_DEFAULT_INSTRUMENT = `${ECB_FX_VENUE}:EURUSD`;
+export const ECB_FX_DEFAULT_INSTRUMENT = { ticker: 'EURUSD' } as const;
 
 /** 能由日线聚合出来的周期。 */
 export const ECB_FX_TIMEFRAMES = ['1d', '1w', '1M'] as const;

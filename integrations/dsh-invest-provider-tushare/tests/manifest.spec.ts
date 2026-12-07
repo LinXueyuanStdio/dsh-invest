@@ -18,7 +18,7 @@ describe('tushare manifest', () => {
       expect(one.markets).toHaveLength(1);
       expect(one.markets[0]!.family).toBe('stock');
       expect(one.defaultMarket).toBe('stock');
-      expect(one.defaultInstrument).toBe(`${one.id}:${one.defaultInstrument!.split(':')[1]}`);
+      expect(one.defaultInstrument?.ticker).toMatch(/^\d{6}$/);
     }
   });
 

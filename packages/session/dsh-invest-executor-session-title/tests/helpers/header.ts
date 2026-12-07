@@ -10,7 +10,7 @@ export const LIVE_HK: ComposedAccount = {
 
 export function headerWith(accounts: readonly ComposedAccount[]): ExecutorSessionHeader {
   return {
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId: 'exs_1',
     seq: 0,

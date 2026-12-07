@@ -9,6 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionInput, BacktestExecutorSessionResult } from '../shared/backtest/engines.ts';
+import type { SessionInstrument } from 'dsh-invest-executor-session-format';
 import type { CredentialField, ExecutionMode, OrderEntryType, OrderType, TimeInForce, CreateExecutorSessionExecution, Strategy, RiskRuleConfig, ReconcilePolicyConfig, StrategyFileEntry, StrategyFiles, TradingAccount, ExecutorSession } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
@@ -319,7 +320,7 @@ export interface TradingApi {
     readonly pnl: number;
     readonly pnlPct: number;
     readonly maxDrawdownPct: number;
-    readonly instrumentId?: string;
+    readonly instrument?: SessionInstrument;
     readonly trades?: readonly {
       readonly side: 'buy' | 'sell'; readonly time: number;
       readonly price: number; readonly qty: number; readonly fee: number;

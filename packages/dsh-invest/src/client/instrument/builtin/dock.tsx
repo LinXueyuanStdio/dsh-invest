@@ -28,7 +28,6 @@ export function DockLayout(props: InstrumentDetailTemplateProps): ReactNode {
   return createElement('section', {
     className: 'dsh-invest-instrument-detail is-dock',
     'data-testid': 'stock-detail-panel',
-    'data-symbol': ctx.target.instrumentId,
     'data-variant': 'dock',
     'data-venue': parsed.venue,
     'data-ticker': parsed.ticker,

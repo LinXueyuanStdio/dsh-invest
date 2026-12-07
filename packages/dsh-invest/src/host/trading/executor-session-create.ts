@@ -13,16 +13,15 @@
  * @module dsh-invest/host/trading/executor-session-create
  */
 
-import type { SessionPolicy } from 'dsh-invest-executor-session-format';
+import type { SessionInstrument, SessionPolicy } from 'dsh-invest-executor-session-format';
 import type { OrderInstrumentRef, Strategy } from '../../shared/trading/index.ts';
-import { sessionInstrumentTextOf } from './session-instrument.ts';
 
 /** 派生输入。 */
 export interface StrategySessionDefaultsInput {
   /** 策略（只读创建所需的两个字段）；缺省表示不是策略会话。 */
   readonly strategy: Pick<Strategy, 'riskRuleId' | 'riskRuleConfig'> | undefined;
   /** 调用方显式给的标的清单；`undefined` 才回落到策略 allowlist。 */
-  readonly accountInstruments: readonly string[] | undefined;
+  readonly accountInstruments: readonly SessionInstrument[] | undefined;
   /**
    * 这个账户的 venue；回落到策略 allowlist 时只取同 venue 的项。
    * 缺省表示不过滤（调用方没有账户上下文）。
@@ -36,7 +35,7 @@ export interface StrategySessionDefaultsInput {
 
 /** 派生结果。 */
 export interface StrategySessionDefaults {
-  readonly instruments: readonly string[];
+  readonly instruments: readonly SessionInstrument[];
   readonly risk: SessionPolicy;
 }
 
@@ -49,20 +48,24 @@ function plainRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * 策略白名单 → 账户的标的串。
+ * 策略白名单 → 账户的标的。
  * @param allowlist - 结构化白名单。
  * @param venue - 账户的 venue；空串或缺省时取全部。
- * @returns header 里的标的串。
+ * @returns header 里的结构化标的。
  */
 function sessionInstrumentsOf(
   allowlist: readonly OrderInstrumentRef[] | undefined,
   venue: string | undefined,
-): readonly string[] {
+): readonly SessionInstrument[] {
   if (allowlist === undefined) return [];
   const wanted = venue?.trim().toLowerCase() ?? '';
   return allowlist
     .filter((instrument) => wanted === '' || instrument.venue.toLowerCase() === wanted)
-    .map(sessionInstrumentTextOf);
+    .map((instrument) => ({
+      venue: instrument.venue,
+      ticker: instrument.ticker,
+      ...(instrument.market === undefined ? {} : { market: instrument.market }),
+    }));
 }
 
 /**

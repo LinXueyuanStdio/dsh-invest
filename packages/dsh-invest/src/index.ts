@@ -956,7 +956,6 @@ export interface InvestHandlerExtras {
    */
   quotes?: (
     target: {
-      readonly instrumentId: string;
       readonly venue: string;
       readonly ticker: string;
       readonly market?: string;
@@ -4862,7 +4861,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           accounts: [{
             executorId, pluginId: 'backtest', kind: 'backtest', mode: 'backtest',
             accountId, venue: 'backtest', accountRef: `backtest:${executorSessionId}`,
-            instruments: input.instrumentId === undefined ? [] : [input.instrumentId],
+            instruments: input.instrument === undefined ? [] : [input.instrument],
             initialCash: input.initialCash,
           }],
           strategy: {
@@ -4892,7 +4891,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             data: {
               engineId: input.engineId, initialCash: input.initialCash, finalEquity: input.finalEquity,
               pnl: input.pnl, pnlPct: input.pnlPct, maxDrawdownPct: input.maxDrawdownPct,
-              ...(input.instrumentId === undefined ? {} : { instrumentId: input.instrumentId }),
+              ...(input.instrument === undefined ? {} : { instrument: input.instrument }),
               ...(input.trades === undefined ? {} : { trades: input.trades }),
             },
           },

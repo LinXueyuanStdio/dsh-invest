@@ -43,23 +43,22 @@ const MAX_TICKERS = 3;
  *
  * 与 provider 的 `instrumentIdOf` 同一套代码段：沪 5/6/9/11/12、北 4/8、其余深市。
  * @param code - 裸 6 位 A 股代码。
- * @returns 结构化目标（`instrumentId` + `venue` + `ticker`）。
+ * @returns 结构化目标（`venue` + `ticker`）。
  */
 function aShareInstrumentOf(code: string): {
-  readonly instrumentId: string;
   readonly venue: string;
   readonly ticker: string;
 } {
   if (/^(5|15|16|18)/.test(code)) {
     const venue = `eastmoney.${/^5/.test(code) ? 'sh' : 'sz'}.etf`;
-    return { instrumentId: `${venue}:${code}`, venue, ticker: code };
+    return { venue, ticker: code };
   }
   const venue = /^(92)/.test(code) ? 'eastmoney.bj.stock' : /^(6|11|12)/.test(code)
     ? 'eastmoney.sh.stock'
     : /^(4|8)/.test(code)
       ? 'eastmoney.bj.stock'
       : 'eastmoney.sz.stock';
-  return { instrumentId: `${venue}:${code}`, venue, ticker: code };
+  return { venue, ticker: code };
 }
 
 /** 文案函数(与首页外框一样只认 `en`,否则 `en-US` 下会出现英文 body + 中文标题)。 */

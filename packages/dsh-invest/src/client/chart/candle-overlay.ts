@@ -28,7 +28,6 @@ export const MAX_CANDLE_OVERLAYS = 4;
 
 /** 面板里一条候选只需要这几个字段（与标的搜索的 entry 结构兼容）。 */
 export interface OverlayCandidate {
-  readonly instrumentId: string;
   readonly venue: string;
   readonly market?: string;
   readonly sourceAssetClass?: string;

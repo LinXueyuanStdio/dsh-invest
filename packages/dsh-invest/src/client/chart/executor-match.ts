@@ -31,9 +31,9 @@ export interface ChartSubject {
 
 /** 执行器属于现货还是衍生品；账户条按它收窄到图表同一类市场。 */
 export function executorMarketOf(executor: ExecutorInfo): 'spot' | 'perp' {
-  if (executor.market === 'perp' || executor.kind === 'perp') return 'perp';
-  if (executor.marketType !== undefined && marketOfKey(executor.marketType)?.family === 'perp') return 'perp';
-  return 'spot';
+  if (executor.market === 'perp' || executor.kind === 'perp' || executor.marketType === 'perp') return 'perp';
+  const family = executor.marketType === undefined ? undefined : marketOfKey(executor.marketType)?.family;
+  return family === 'perp' || family === 'future' || family === 'option' ? 'perp' : 'spot';
 }
 
 /** 规范市场键 → 票据口径的 `spot` / `perp`；键不认识时 undefined（不猜）。 */

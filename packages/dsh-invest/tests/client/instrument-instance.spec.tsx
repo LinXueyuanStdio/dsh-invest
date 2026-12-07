@@ -165,10 +165,10 @@ describe('createInstrumentDetailInstance', () => {
     const a = createInstrumentDetailInstance(first.deps, { target: { venue: 'binance', ticker: 'BTCUSDT' }, visible: true });
     const b = createInstrumentDetailInstance(second.deps, { target: { venue: 'binance', ticker: 'ETHUSDT' }, visible: true });
     await settle();
-    expect(a.controller.getSnapshot().target.instrumentId).toBe('binance:BTCUSDT');
-    expect(b.controller.getSnapshot().target.instrumentId).toBe('binance:ETHUSDT');
+    expect(a.controller.getSnapshot().target).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(b.controller.getSnapshot().target).toMatchObject({ venue: 'binance', ticker: 'ETHUSDT' });
     await flush(() => { a.controller.setTarget({ venue: 'binance', ticker: 'SOLUSDT' }); });
-    expect(b.controller.getSnapshot().target.instrumentId).toBe('binance:ETHUSDT');
+    expect(b.controller.getSnapshot().target).toMatchObject({ venue: 'binance', ticker: 'ETHUSDT' });
     a.dispose();
     b.dispose();
   });

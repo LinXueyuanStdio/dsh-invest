@@ -31,7 +31,7 @@ import type {
   NewsFeed,
   ProfileDocument,
 } from '../detail.ts';
-import type { PluginIcon, PluginLink } from '../sources.ts';
+import type { DefaultInstrument, PluginIcon, PluginLink } from '../sources.ts';
 import type { VenueClock } from '../venue-clock.ts';
 import type {
   Adjust,
@@ -574,7 +574,7 @@ export interface VenueManifest {
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
   readonly order?: number;
   readonly dynamicScreen?: boolean;
-  readonly defaultInstrument?: string;
+  readonly defaultInstrument?: DefaultInstrument;
   readonly aliases?: readonly string[];
   /** 未限定市场时用哪个市场解析 `VENUE:TICKER`；缺省 = 唯一匹配（多匹配则 bad-args）。 */
   readonly defaultMarket?: MarketKey;

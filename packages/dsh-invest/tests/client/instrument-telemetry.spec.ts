@@ -15,7 +15,7 @@ beforeEach(() => {
 
 describe('详情 tab 埋点', () => {
   it('切换时报 instrument 与目标 tab', () => {
-    reportDetailTab('TENCENT:600519', 'core:chart', 'core:news');
+    reportDetailTab({ venue: 'TENCENT', ticker: '600519' }, 'core:chart', 'core:news');
     expect(reportToHost).toHaveBeenCalledWith('ui.instrument.tab', {
       instrument: 'TENCENT:600519',
       tab: 'core:news',
@@ -23,12 +23,12 @@ describe('详情 tab 埋点', () => {
   });
 
   it('同一个 tab 不报(点当前 tab 不是浏览行为)', () => {
-    reportDetailTab('TENCENT:600519', 'core:news', 'core:news');
+    reportDetailTab({ venue: 'TENCENT', ticker: '600519' }, 'core:news', 'core:news');
     expect(reportToHost).not.toHaveBeenCalled();
   });
 
   it('没有标的不报', () => {
-    reportDetailTab('', 'core:chart', 'core:news');
+    reportDetailTab({ ticker: '' }, 'core:chart', 'core:news');
     expect(reportToHost).not.toHaveBeenCalled();
   });
 });

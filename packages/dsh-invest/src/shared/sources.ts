@@ -79,6 +79,12 @@ export interface ProviderVenueInfo {
   readonly caps?: ProviderVenueCaps;
 }
 
+/** 源声明的默认标的；venue 就是源自己的 id。 */
+export interface DefaultInstrument {
+  readonly ticker: string;
+  readonly market?: string;
+}
+
 /** 一条数据源。核心内置源与插件源共用同一形状。 */
 export interface PluginSourceInfo {
   /** 稳定 id;同一插件重复注册由注册表拒绝。 */
@@ -104,8 +110,8 @@ export interface PluginSourceInfo {
   readonly icon?: PluginIcon;
   /** 外链:官网 / 文档 / 申请 API Key / 状态页。 */
   readonly links?: readonly PluginLink[];
-  /** 新工作区的默认标的(`VENUE:TICKER`);缺省不猜。 */
-  readonly defaultInstrument?: string;
+  /** 新工作区的默认标的；缺省不猜。 */
+  readonly defaultInstrument?: DefaultInstrument;
   /** 旧 venue id / 旧 provider 段;只用于读迁移期数据。 */
   readonly aliases?: readonly string[];
   /**

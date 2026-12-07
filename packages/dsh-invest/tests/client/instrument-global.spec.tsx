@@ -18,7 +18,7 @@ import type {
 function snapshot(template = 'stock', visible = false): InstrumentDetailSnapshot {
   return {
     id: 'detail:1',
-    target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
+    target: { venue: 'binance', ticker: 'BTCUSDT' },
     symbols: [],
     template: { id: template, resolvedBy: 'default', status: 'ready' },
     tab: 'core:depth',
@@ -107,7 +107,7 @@ describe('createInstrumentDetailFace', () => {
     expect(face.focused()).toBe(instances[0]);
     expect(face.global()).toBe(instances[0]);
     await face.open({ venue: 'binance', ticker: 'ETHUSDT' });
-    expect(instances[0]?.controller.setTarget).toHaveBeenLastCalledWith({ instrumentId: 'binance:ETHUSDT', venue: 'binance', ticker: 'ETHUSDT' }, undefined);
+    expect(instances[0]?.controller.setTarget).toHaveBeenLastCalledWith({ venue: 'binance', ticker: 'ETHUSDT' }, undefined);
     expect(createInstance).toHaveBeenCalledTimes(1);
   });
 
@@ -115,7 +115,7 @@ describe('createInstrumentDetailFace', () => {
     const { face, instances } = setup();
     await face.open({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
     expect(instances[0]?.controller.setTarget).toHaveBeenCalledWith({
-      instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
+      venue: 'binance', ticker: 'BTCUSDT', market: 'spot',
     }, undefined);
   });
 
@@ -130,7 +130,7 @@ describe('createInstrumentDetailFace', () => {
     await expect(empty.face.open({})).resolves.toMatchObject({ ok: false, code: 'bad-args' });
     const withLast = setup({ last: { venue: 'binance', ticker: 'SOLUSDT' } });
     await expect(withLast.face.open({})).resolves.toMatchObject({ ok: true });
-    expect(withLast.instances[0]?.controller.setTarget).toHaveBeenCalledWith({ instrumentId: 'binance:SOLUSDT', venue: 'binance', ticker: 'SOLUSDT' }, undefined);
+    expect(withLast.instances[0]?.controller.setTarget).toHaveBeenCalledWith({ venue: 'binance', ticker: 'SOLUSDT' }, undefined);
   });
 
   test('ensureSession 失败 → ui-not-ready，不创建实例', async () => {
