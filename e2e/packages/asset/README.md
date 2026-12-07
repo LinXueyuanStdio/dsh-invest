@@ -9,6 +9,7 @@
 | US-5 | [`05-asset-notices.spec.ts`](./05-asset-notices.spec.ts) | 读取失败、逐条 failures 与对账残差共用一套页边批注；亮/暗/390 都成立 |
 | US-6 | [`06-asset-push.spec.ts`](./06-asset-push.spec.ts) | 订阅推送到达即更新，不需要手动刷新；全程没有 `/trading/portfolios` 的 HTTP 请求 |
 | US-7 | [`07-live-session.spec.ts`](./07-live-session.spec.ts) | 右上角「实盘」按钮；没有 live 连接时点击弹出宿主弹窗（标题 + 服务端说明 + 重试/关闭），关掉后按钮回到可点状态；锁被另一个实例持有时弹窗给「强制接管」，点击带 `force` 再请求并压页 |
+| US-8 | [`08-connect-account.spec.ts`](./08-connect-account.spec.ts) | 右上角「连接交易账户」打开核心的偏好对话框，并停在交易账户页；Esc 关闭 |
 
 ## 前置数据
 

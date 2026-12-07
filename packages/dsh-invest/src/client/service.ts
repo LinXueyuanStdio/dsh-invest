@@ -25,6 +25,7 @@ export type * from './instrument/types.ts';
 export type * from './invest/nav.ts';
 export type * from './invest/nav-geometry.ts';
 export type * from './invest/pages.ts';
+export type * from './invest/preferences.ts';
 export type * from './invest/watchlist.ts';
 export type * from './invest/scope.ts';
 export type * from './types.ts';

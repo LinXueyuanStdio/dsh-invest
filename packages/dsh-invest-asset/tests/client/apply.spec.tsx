@@ -3,10 +3,12 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
 import { apply } from '../../src/client/index.tsx';
 import { ASSET_NAV_ID, ASSET_WINDOW_ID, SETTINGS_SLOT } from '../../src/client/constants.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import type { LocaleFace, SettingsScopeLike } from '../../src/client/types.ts';
+import { flush, mount, settle } from './helpers/kit.ts';
 
 /** 一个够真的宿主替身。 */
 function makeHost(options: { omit?: readonly string[]; investPatch?: Record<string, unknown> } = {}) {
@@ -253,5 +255,48 @@ describe('apply', () => {
     apply(host.ctx as never);
     expect(host.navEntries).toEqual([]);
     expect(host.windows).toEqual([]);
+  });
+});
+
+/*
+ * 资产页右上角的「连接交易账户」不是自己画对话框:它把请求交给核心的偏好请求面,
+ * 对话框由核心的宿主统一画。老核心没有这一面时按钮就不该出现。
+ */
+describe('连接交易账户', () => {
+  it('页头按钮请求打开偏好对话框的交易账户页', async () => {
+    const open = vi.fn();
+    const host = makeHost({
+      investPatch: {
+        features: ['windowType', 'nav', 'preferences'],
+        preferences: {
+          open,
+          close: vi.fn(),
+          getSnapshot: () => ({ open: false, tab: 'general' }),
+          subscribe: () => () => undefined,
+        },
+      },
+    });
+    apply(host.ctx as never);
+    const entry = host.navEntries.find((one) => one['id'] === ASSET_NAV_ID);
+    expect(entry).toBeDefined();
+
+    const view = mount(createElement(entry!['component'] as never, { t: (key: string) => key, seat: 'main' }));
+    const button = view.query('[data-testid="asset-connect-account"]') as HTMLElement | null;
+    expect(button).not.toBeNull();
+
+    await flush(() => { button?.click(); });
+    expect(open).toHaveBeenCalledWith('trading', 'main');
+    await settle();
+    view.unmount();
+  });
+
+  it('核心没有偏好请求面时不画按钮', async () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const entry = host.navEntries.find((one) => one['id'] === ASSET_NAV_ID);
+    const view = mount(createElement(entry!['component'] as never, { t: (key: string) => key }));
+    await settle();
+    expect(view.query('[data-testid="asset-connect-account"]')).toBeNull();
+    view.unmount();
   });
 });

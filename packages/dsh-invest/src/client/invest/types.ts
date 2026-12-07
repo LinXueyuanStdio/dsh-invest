@@ -25,6 +25,7 @@ import type { InvestAlertEvent } from '../../shared/invest/alerts.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
 import type { InvestPagesApi } from './pages.ts';
+import type { InvestPreferencesApi } from './preferences.ts';
 import type { InvestScope, InvestScopeKind } from './scope.ts';
 import type { WatchlistRegistry } from './watchlist.ts';
 
@@ -371,6 +372,14 @@ export interface InvestWorkbenchServiceLike {
   readonly nav: InvestNavRegistry;
   /** 请求重新打开首次引导（首页/自选空态与设置卡片共用）。 */
   readonly onboarding: import('../onboarding-request.ts').OnboardingRequest;
+  /**
+   * 偏好对话框的打开请求面。
+   *
+   * 页面可以请求打开某个页签（例如资产页的「连接交易账户」要停在交易账户页），
+   * 对话框本体由核心的宿主统一画。老核心没有这一面时子插件按 `features` 里的
+   * `preferences` 探测并隐藏入口。
+   */
+  readonly preferences?: InvestPreferencesApi;
   /**
    * 报一条浏览器侧行为事件。
    *

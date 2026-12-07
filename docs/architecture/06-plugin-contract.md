@@ -529,6 +529,13 @@ const off = ctx.invest.nav.register({
 整页（页面栈）打开时导航条让位：整页层 `z-index: 20` 盖住它，`InvestApp` 同时把
 导航条标成 `covered`（`inert` + 不画），键盘也摸不到它。
 
+**偏好对话框。** 页面不自己装设置面：`ctx.invest.preferences.open(tab, seat)` 发出打开请求
+（能力 `preferences`），核心在 tab 根统一画一份 `PreferencesDialog`。`tab` 是
+`general / replay / proxy / providers / trading / about`；`seat`（`tab` / `main`）决定
+画在哪一席，页面传自己的 `props.seat`——左右两个席位同时挂着时各认各的请求。
+典型用例是资产页的「连接交易账户」停在 `trading`。老核心没有这一面，插件的入口按
+`features.includes('preferences')` 隐藏。
+
 ## 6.8 · 凭据与提供商配置（provider 自己读写）
 
 核心**不再有** `.dsh/invest/credentials.json`。凭据与配置都走 provider 自己的实现，

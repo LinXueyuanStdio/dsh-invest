@@ -584,7 +584,6 @@ describe('现价订阅', () => {
       providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
     });
     const api: InvestQuotesApi = {
-      subscribe() { return undefined; },
       subscribeRows(need, next) {
         subscribes += 1;
         rows = need.rows;
@@ -644,7 +643,6 @@ describe('现价订阅', () => {
 
   it('报价订阅被宿主判死时给一句说明,不装作现价还在', async () => {
     const api: InvestQuotesApi = {
-      subscribe() { return undefined; },
       subscribeRows(_need, handlers) {
         queueMicrotask(() => { handlers.onStatus?.('down'); });
         return () => undefined;
@@ -1070,5 +1068,34 @@ describe('实盘入口', () => {
     expect(opened).toBe(true);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     view.unmount();
+  });
+});
+
+describe('连接交易账户', () => {
+  it('页头画出入口,点击交给宿主打开偏好对话框', async () => {
+    const onConnectAccount = vi.fn();
+    const view = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi().api,
+      onConnectAccount,
+    }));
+    await settle();
+
+    const button = view.query('[data-testid="asset-connect-account"]') as HTMLElement | null;
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute('aria-label')).toBe(DICT_EN['asset.connectAccount']);
+    expect(button?.textContent).toContain(DICT_EN['asset.connectAccount']);
+
+    await flush(() => { button?.click(); });
+    expect(onConnectAccount).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('旧核心没有偏好请求面时不画按钮', async () => {
+    const view = render(fakeApi());
+    await settle();
+    expect(view.query('[data-testid="asset-connect-account"]')).toBeNull();
   });
 });

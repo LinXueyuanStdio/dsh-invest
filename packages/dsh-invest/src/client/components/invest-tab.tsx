@@ -57,6 +57,7 @@ import {
   type NavGeometry,
 } from '../invest/nav-geometry.ts';
 import { OnboardingHost } from '../onboarding-host.tsx';
+import { PreferencesHost } from './preferences-host.tsx';
 
 /**
  * tab 正文根的入参。
@@ -283,6 +284,7 @@ export function InvestTab({
                 {...(pages === undefined ? {} : { pages })}
                 narrow={narrow}
               />
+              <PreferencesHost t={kit.t} seat={seat} />
             </>
           )}
     </InvestErrorBoundary>

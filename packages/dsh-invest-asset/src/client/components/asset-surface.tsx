@@ -21,7 +21,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { Play, RefreshCw } from 'lucide-react';
+import { Play, RefreshCw, Wallet } from 'lucide-react';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import type { LiveSessionApi, LiveSessionOwner, LiveSessionTakeoverReason } from '../live-session-api.ts';
 import type { AssetInstrumentTarget } from '../types.ts';
@@ -135,6 +135,8 @@ export interface AssetSurfaceProps {
   readonly sessionId?: string;
   /** 打开实盘执行会话整页。 */
   readonly onOpenExecutorSession?: () => void;
+  /** 打开偏好对话框的交易账户页；旧核心没有偏好请求面时不传。 */
+  readonly onConnectAccount?: () => void;
 }
 
 /** 一次成功读取的数据。 */
@@ -781,6 +783,19 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       <header className="dsh-invest-asset-header">
         <h2 className="dsh-invest-asset-title">{t('nav.title')}</h2>
         <div className="dsh-invest-asset-actions">
+          {props.onConnectAccount === undefined ? null : (
+            <button
+              type="button"
+              className="dsh-invest-asset-connect-button"
+              data-testid="asset-connect-account"
+              aria-label={t('asset.connectAccount')}
+              title={t('asset.connectAccount')}
+              onClick={props.onConnectAccount}
+            >
+              <Wallet size={12} aria-hidden="true" />
+              <span className="dsh-invest-asset-connect-label">{t('asset.connectAccount')}</span>
+            </button>
+          )}
           {props.liveSession === undefined ? null : (
             <button
               type="button"
