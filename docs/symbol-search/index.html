@@ -122,7 +122,7 @@
 <p><b>本轮对象</b>是 <code>createSymbolSearch</code> 及其三个真实入口：</p>
 <ul>
   <li>图表贡献接缝 <code>api.openSymbolSearch</code> —— 自选面板的「搜索全部标的」按钮（<a href="../../packages/dsh-invest/src/client/chart/extensions.ts#L1113">extensions.ts:1113</a>）。</li>
-  <li>执行票据的 <code>openSymbolPicker</code>（<a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L114">symbol-picker.ts:114</a>）。</li>
+  <li>执行票据的 <code>openSymbolPicker</code>（<a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L49">symbol-picker.ts:49</a>）。</li>
   <li>图表贡献 API 的 <code>openSymbolSearch</code>（<a href="../../packages/dsh-invest/src/client/chart/vela-controller.ts#L1015">vela-controller.ts:1015</a>）。</li>
 </ul>
 <p><b>明确不在本轮对象里</b>（2026-11-29 已确认）：自选页的「添加标的」多选弹窗 <code>add-symbol-dialog.tsx</code>、下载页的 <code>SymbolPickerDialog</code>、Vela 内置 <code>SymbolPicker</code> 本体的重写。它们是另外的数据路径和交互模型；M5 只抽 <code>createSymbolSearch</code> 与票据的共享层，不把这些并入。</p>
@@ -148,7 +148,7 @@
     <tr>
       <td>执行票据「选择标的」</td>
       <td><code>openSymbolPicker</code></td>
-      <td><code>/catalog/search</code> 前 2000 行；失败/空则 <code>/data/:venue/symbols</code></td>
+      <td><code>/catalog/search?q=…&amp;venues=…</code>，每次查询都走服务端；面板不再预拉全量目录</td>
       <td>我们的弹窗；有当前标记、目录覆盖、失败态三类真问题。</td>
     </tr>
     <tr>

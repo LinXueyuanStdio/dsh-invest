@@ -49,7 +49,7 @@ import {
 import type { Translate } from '../../i18n.ts';
 import type { ExecutorInfo } from '../../trading-api.ts';
 import { addDays, endOfDay, formatDay, parseDay, startOfDay } from './date.ts';
-import { SymbolSearchPicker } from '../symbol-search-picker.tsx';
+import { SymbolSearchPanel } from '../symbol-search-panel.tsx';
 
 /** 起点预设(天);顺序就是按钮顺序。 */
 const PRESET_DAYS = [7, 30, 90] as const;
@@ -551,11 +551,12 @@ export function NewDownloadDialog({
       </Modal>
 
       {picking === 'symbols' && market !== undefined ? (
-        <SymbolSearchPicker
+        <SymbolSearchPanel
           t={t}
+          mode="dialog"
+          selection="multiple"
           venues={[market.venue]}
-          selected={symbols}
-          multiple
+          initialSelected={symbols}
           confirmLabel={t('downloads.symbol.apply')}
           search={async ({ q, limit, offset }) => {
             const cacheKey = `${market.venue}\u0000${market.marketType}\u0000${q}`;
@@ -583,8 +584,8 @@ export function NewDownloadDialog({
               total: cache.total,
             };
           }}
-          onCancel={() => { setPicking(undefined); }}
-          onConfirm={(next) => { setSymbols(next.map((pick) => pick.ticker)); setPicking(undefined); setError(undefined); }}
+          onClose={() => { setPicking(undefined); }}
+          onConfirm={(entries) => { setSymbols(entries.map((entry) => entry.ticker)); setPicking(undefined); setError(undefined); }}
         />
       ) : null}
     </>

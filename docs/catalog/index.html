@@ -205,10 +205,9 @@
 <h3>1.1 七个具体症状</h3>
 <ol>
   <li>
-    <b>轮询。</b>自选弹窗每 1.2s 打一次 <code>/catalog/status</code>；票据的 <code>openSymbolPicker</code>
-    每 1.5s 打一次；<code>/catalog/search</code> 的每个响应还顺带塞一份 <code>warming</code>。
-    进度不是推送，是客户端猜。
-    <span class="note">（<a href="../../packages/dsh-invest-watchlist/src/client/components/add-symbol-dialog.tsx#L772">add-symbol-dialog.tsx:772</a>、<a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L117">symbol-picker.ts:117</a>）</span>
+    <b>轮询。</b>自选弹窗每 1.2s 打一次 <code>/catalog/status</code>；<code>/catalog/search</code>
+    的每个响应还顺带塞一份 <code>warming</code>。进度不是推送，是客户端猜。
+    <span class="note">（<a href="../../packages/dsh-invest-watchlist/src/client/components/add-symbol-dialog.tsx#L772">add-symbol-dialog.tsx:772</a>）</span>
   </li>
   <li>
     <b>时钟分裂。</b>1h 内存、24h 磁盘、24h 索引、24h 湖、infoway 6h；同一个上游事实有五个“多久算新”的答案。
