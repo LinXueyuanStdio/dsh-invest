@@ -662,7 +662,7 @@ const EDGE_CASES: readonly UiCase[] = [
         ev(6, 'fill/fill', { fillId: 'f-late', orderId: 'co-stop', executorId: HM, accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', side: 'buy', qty: '0.01', price: '68,420', fee: '0.34', source: 'external' }),
       ],
       approvals: [approval({ outcome: 'rejected', decidedBy: 'session', decisionSource: 'withdrawn', remainingMs: 0, deadline: at(3) })],
-    }), expectText: ['审批撤回', '执行会话已停止', '已撤销'],
+    }), expectText: ['审批撤回', '执行会话已停止', '已撤销', '对账完成 · 无差异'],
   },
   {
     id: 'edge-compact-approval', label: '精简模式待审批', group: '密度', mode: 'compact',
