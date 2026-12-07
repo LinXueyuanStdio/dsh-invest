@@ -186,6 +186,22 @@ export function marketKey(family: MarketFamily, contract?: ContractSpec): Market
   return `option-${contract.margin}-${settle}-${day}-${contract.strike}-${right}`;
 }
 
+/**
+ * 与 {@link marketKey} 相同，声明不完整时返回 undefined（不抛）。
+ *
+ * 声明来自 wire 时用它：一条坏声明只该丢掉自己，不该让整份投影解析失败。
+ * @param family - 交易机制。
+ * @param contract - 合约条款；只有 perp / future / option 接受。
+ * @returns 规范市场键，或 undefined。
+ */
+export function marketKeyOf(family: MarketFamily, contract?: ContractSpec): MarketKey | undefined {
+  try {
+    return marketKey(family, contract);
+  } catch {
+    return undefined;
+  }
+}
+
 /** 第一次出现的冒号；`VENUE:TICKER` 这一族语法只在这里定位冒号。 */
 function colonSplit(text: string): { readonly head: string; readonly rest: string } | undefined {
   const value = text.trim();

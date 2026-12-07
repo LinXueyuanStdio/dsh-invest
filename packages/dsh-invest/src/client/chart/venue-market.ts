@@ -12,7 +12,7 @@
  * @module dsh-invest/client/chart/venue-market
  */
 
-import { marketKey, marketOfKey, splitTickerMarketGlobal, type MarketIdentity } from '../../shared/invest/identity.ts';
+import { marketKeyOf, marketOfKey, splitTickerMarketGlobal, type MarketIdentity } from '../../shared/invest/identity.ts';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
 import { tickerOfVelaSymbol } from './vela-symbol.ts';
 
@@ -29,15 +29,6 @@ export type VenueMarketIdentity = MarketIdentity;
  */
 export function marketIdentityOfKey(key: string): VenueMarketIdentity | undefined {
   return marketOfKey(key);
-}
-
-/** 一个市场声明的规范键；声明不完整时 undefined。 */
-function marketKeyOf(market: MarketIdentity): string | undefined {
-  try {
-    return marketKey(market.family, market.contract);
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -57,7 +48,7 @@ export function marketIdentityIn(
   const declared = info?.markets;
   return declared === undefined
     ? marketOfKey(trimmed)
-    : declared.find((market) => marketKeyOf(market) === trimmed);
+    : declared.find((market) => marketKeyOf(market.family, market.contract) === trimmed);
 }
 
 /**
@@ -68,7 +59,7 @@ export function marketIdentityIn(
 export function marketKeysOf(info: Pick<ProviderVenueInfo, 'markets'>): readonly string[] {
   const seen = new Set<string>();
   for (const market of info.markets ?? []) {
-    const key = marketKeyOf(market);
+    const key = marketKeyOf(market.family, market.contract);
     if (key !== undefined && key !== '') seen.add(key);
   }
   return [...seen];

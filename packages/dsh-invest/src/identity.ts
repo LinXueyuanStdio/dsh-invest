@@ -22,6 +22,7 @@ export {
   instrumentRefKey,
   instrumentSymbolOf,
   marketKey,
+  marketKeyOf,
   marketOfKey,
   parseInstrument,
   parseInstrumentRef,

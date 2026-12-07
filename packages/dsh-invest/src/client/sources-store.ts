@@ -22,7 +22,7 @@
 import { withSessionHeader } from './session.ts';
 import type { DefaultInstrument, PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
 import { normalizeVenueClock, type ProviderVenueCapabilities } from '../shared/venue-clock.ts';
-import { MARKET_FAMILIES, marketKey, type ContractSpec, type MarketFamily, type MarketIdentity } from '../shared/invest/identity.ts';
+import { MARKET_FAMILIES, marketKeyOf, type ContractSpec, type MarketFamily, type MarketIdentity } from '../shared/invest/identity.ts';
 import type { VenueCaps } from '../shared/invest/projection.ts';
 import type { LocalizedText } from '../shared/locale.ts';
 
@@ -307,11 +307,8 @@ function marketIdentitiesOf(value: unknown): readonly MarketIdentity[] {
 function marketKeysOf(value: unknown): string[] {
   const keys: string[] = [];
   for (const identity of marketIdentitiesOf(value)) {
-    try {
-      keys.push(marketKey(identity.family, identity.contract));
-    } catch {
-      // 合约字段缺失的声明不构成一个可寻址的市场。
-    }
+    const key = marketKeyOf(identity.family, identity.contract);
+    if (key !== undefined) keys.push(key);
   }
   return [...new Set(keys)];
 }
