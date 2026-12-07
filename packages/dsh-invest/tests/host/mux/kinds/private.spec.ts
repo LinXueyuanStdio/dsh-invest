@@ -27,6 +27,26 @@ describe('createPrivatePlanners', () => {
     expect(call[3]).toEqual({ delivery: 'journal', maxQueue: 64, overflow: 'reset' });
   });
 
+  it('没有会话时用页面自报的工作区授权；不问会话解析器', async () => {
+    const workspaceOf = vi.fn(() => '/host/profile-cwd');
+    const authorizeCredential = vi.fn(() => true);
+    const planners = createPrivatePlanners({
+      hub: { subscribe: async () => ({ stop: () => {} }) } as unknown as InvestHub,
+      workspaceOf,
+      authorizeCredential,
+    });
+    const plan = await planners.get('balance')!({
+      kind: 'balance',
+      key: { venue: 'ccxt.okx', credential: 'conn-1' },
+      workspace: '/ws/from-page',
+      sink,
+      signal: new AbortController().signal,
+    });
+    expect(workspaceOf).not.toHaveBeenCalled();
+    expect(authorizeCredential).toHaveBeenCalledWith('/ws/from-page', 'conn-1', 'balance');
+    await plan.open(sink);
+  });
+
   it('没有授权回调或授权失败都拒绝，且不碰 Hub', async () => {
     const subscribe = vi.fn();
     const denied = createPrivatePlanners({

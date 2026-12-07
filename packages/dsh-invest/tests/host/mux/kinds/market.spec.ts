@@ -236,12 +236,34 @@ describe('落到 Hub', () => {
     expect(calls[0]?.request.workspace).toBe('/ws/page');
   });
 
+  test('没有会话时不问会话解析器；它的进程 cwd 回退不能盖掉页面工作区', async () => {
+    /*
+     * 真实宿主的 `workspaceOf` 是 `createWorkspaceResolver`：拿不到会话时它会回退到
+     * 进程 cwd（桌面端是 profile 目录），而不是返回 undefined。那一份 cwd 没有用户
+     * 工作区里的代理设置，盘口于是直连超时。
+     */
+    const { hub, calls } = fakeHub();
+    const workspaceOf = vi.fn(async () => '/host/profile-cwd');
+    const planners = createMarketPlanners({ hub, workspaceOf });
+    const plan = await planners.get('orderbook')!({
+      kind: 'orderbook',
+      key: { venue: 'binance', symbol: 'BTC/USDT:USDT', timeframe: '1m', family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, depth: 10 },
+      workspace: '/ws/from-page',
+      sink: recorder().sink,
+      signal: new AbortController().signal,
+    });
+    await plan.open(recorder().sink);
+    expect(calls[0]?.request.workspace).toBe('/ws/from-page');
+    expect(workspaceOf).not.toHaveBeenCalled();
+  });
+
   test('会话解析到工作区时，页面自报的工作区不覆盖它', async () => {
     const { hub, calls } = fakeHub();
     const planners = createMarketPlanners({ hub, workspaceOf: async () => 'ws-from-session' });
     const plan = await planners.get('bars')!({
       kind: 'bars',
       key: { venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' },
+      sessionId: 's1',
       workspace: '/ws/from-page',
       sink: recorder().sink,
       signal: new AbortController().signal,

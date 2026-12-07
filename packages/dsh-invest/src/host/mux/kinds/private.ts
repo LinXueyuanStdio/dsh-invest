@@ -19,6 +19,7 @@ import type { KindId, KindInfo } from '../../../shared/mux/wire.ts';
 import type { InvestHub } from '../../invest/hub/index.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
+import { resolveWorkspace } from './workspace.ts';
 
 /** 本文件负责的四个 kind。 */
 export const PRIVATE_KIND_IDS = ['balance', 'orders', 'positions', 'myTrades'] as const;
@@ -131,12 +132,11 @@ export function createPrivatePlanners(options: PrivatePlannerOptions): ReadonlyM
   for (const kind of PRIVATE_KIND_IDS) {
     planners.set(kind, async (request) => {
       const key = normalizePrivateKey(request.key);
-      let workspace: string | undefined;
-      try {
-        workspace = await options.workspaceOf?.(request.sessionId);
-      } catch {
-        workspace = undefined;
-      }
+      /*
+       * 与公开行情同一条工作区规则：有会话按会话解析，没有会话用页面自报的。
+       * 没有会话时问解析器会拿到进程 cwd，凭据归属校验于是拒绝一条本该成立的订阅。
+       */
+      const workspace = await resolveWorkspace(request, options.workspaceOf);
       if (options.authorizeCredential === undefined) forbidden('这个部署没有开放私有流');
       let allowed = false;
       try {
