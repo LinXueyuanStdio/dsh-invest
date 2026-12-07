@@ -59,40 +59,40 @@ describe('动态分组弹窗', () => {
       />,
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const model = view.query('[data-testid="dynamic-model"]') as HTMLSelectElement;
+    const model = document.querySelector('[data-testid="dynamic-model"]') as HTMLSelectElement;
     expect(model.value).toBe('p2::m2');
     // 候选池延迟到创建时再拉取。
-    expect(view.text()).toContain('Market data is loaded when you create the group');
-    const binance = view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
-    const coinbase = view.query('[data-testid="dynamic-source-coinbase"]') as HTMLInputElement;
+    expect((document.body.textContent ?? '')).toContain('Market data is loaded when you create the group');
+    const binance = document.querySelector('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
+    const coinbase = document.querySelector('[data-testid="dynamic-source-coinbase"]') as HTMLInputElement;
     // 没有默认源:不勾就不发 create。
     expect(binance.checked).toBe(false);
     expect(coinbase.checked).toBe(false);
     expect(binance.closest('label')?.textContent).toContain('SPOT');
-    expect((view.query('[data-testid="dynamic-source-hyperliquid"]') as HTMLInputElement)
+    expect((document.querySelector('[data-testid="dynamic-source-hyperliquid"]') as HTMLInputElement)
       .closest('label')?.textContent).toContain('PERP');
     await flush(() => binance.click());
     await flush(() => coinbase.click());
 
     await flush(async () => {
-      const prompt = view.query('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement;
+      const prompt = document.querySelector('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement;
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'top volume');
       prompt.dispatchEvent(new Event('input', { bubbles: true }));
-      const name = view.query('[data-testid="dynamic-name"]') as HTMLInputElement;
+      const name = document.querySelector('[data-testid="dynamic-name"]') as HTMLInputElement;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Volume');
       name.dispatchEvent(new Event('input', { bubbles: true }));
-      const auto = view.query('[data-testid="dynamic-auto"]') as HTMLInputElement;
+      const auto = document.querySelector('[data-testid="dynamic-auto"]') as HTMLInputElement;
       auto.click();
-      const interval = view.query('[data-testid="dynamic-interval"]') as HTMLSelectElement;
+      const interval = document.querySelector('[data-testid="dynamic-interval"]') as HTMLSelectElement;
       interval.value = '900';
       interval.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(view.text()).not.toContain('Enter a screen prompt.');
-    const button = view.query('[data-testid="dynamic-create"]') as HTMLButtonElement;
+    expect((document.body.textContent ?? '')).not.toContain('Enter a screen prompt.');
+    const button = document.querySelector('[data-testid="dynamic-create"]') as HTMLButtonElement;
     await flush(() => button.click());
-    expect(view.query('[data-testid="dynamic-steps"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="dynamic-steps"]')).not.toBeNull();
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
-    expect(view.text()).toContain('Done');
+    expect((document.body.textContent ?? '')).toContain('Done');
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Volume',
       prompt: 'top volume',
@@ -126,11 +126,11 @@ describe('动态分组弹窗', () => {
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     // 历史分组没有 sources:不预勾任何源,由用户重新选。
-    expect((view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement).checked).toBe(false);
-    expect((view.query('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement).value).toBe('top volume');
-    await flush(() => (view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click());
+    expect((document.querySelector('[data-testid="dynamic-source-binance"]') as HTMLInputElement).checked).toBe(false);
+    expect((document.querySelector('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement).value).toBe('top volume');
+    await flush(() => (document.querySelector('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click());
     await flush(async () => {});
-    (view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
+    (document.querySelector('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'g-old', sources: ['binance'] }));
     expect(updated).toContain('g-old');
@@ -149,7 +149,7 @@ describe('动态分组弹窗', () => {
         />,
       );
       await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      const binance = view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
+      const binance = document.querySelector('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
       expect(binance.closest('label')?.textContent, locale).toContain(expected);
       view.unmount();
     }
@@ -166,12 +166,12 @@ describe('动态分组弹窗', () => {
       />,
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const prompt = view.query('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement;
+    const prompt = document.querySelector('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'top volume');
     prompt.dispatchEvent(new Event('input', { bubbles: true }));
-    await flush(() => { (view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click(); });
+    await flush(() => { (document.querySelector('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click(); });
     await flush(async () => {});
-    (view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
+    (document.querySelector('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(create).toHaveBeenCalledWith(expect.not.objectContaining({ name: expect.anything() }));
     view.unmount();
@@ -187,8 +187,8 @@ describe('动态分组弹窗', () => {
       />,
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(view.text()).toContain(t('dynamic.noSources'));
-    expect((view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((document.body.textContent ?? '')).toContain(t('dynamic.noSources'));
+    expect((document.querySelector('[data-testid="dynamic-create"]') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
 
@@ -202,8 +202,8 @@ describe('动态分组弹窗', () => {
       />,
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect((view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).disabled).toBe(true);
-    expect(view.text()).toContain('No host model available');
+    expect((document.querySelector('[data-testid="dynamic-create"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((document.body.textContent ?? '')).toContain('No host model available');
     view.unmount();
 
     const view2 = mount(
@@ -215,10 +215,10 @@ describe('动态分组弹窗', () => {
       />,
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    await flush(() => { (view2.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click(); });
-    (view2.query('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
+    await flush(() => { (document.querySelector('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click(); });
+    (document.querySelector('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
     await flush(async () => {});
-    expect(view2.text()).toContain('Enter a screen prompt.');
+    expect((document.body.textContent ?? '')).toContain('Enter a screen prompt.');
     view2.unmount();
   });
 });

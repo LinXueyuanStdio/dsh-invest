@@ -209,6 +209,7 @@ import {
 import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
+import { GroupDialog } from './group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
 import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
 import { Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
@@ -715,8 +716,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     hotbarOrder,
     summaryRow,
   } = tablePrefs;
-  /** `null` = 没在新建;字符串 = 正在输入的分组名。 */
-  const [groupDraft, setGroupDraft] = useState<string | null>(null);
+  /** 新建分组弹窗:名称输入与创建都交给宿主 Modal。 */
+  const [groupCreateOpen, setGroupCreateOpen] = useState(false);
   const [toast, setToast] = useState<string | undefined>(undefined);
   /** 设置弹层里的导入结果(见 `announceImport`);关掉弹层就清空。 */
   const [importNotice, setImportNotice] = useState<string | undefined>(undefined);
@@ -2681,7 +2682,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       listClassName: 'dsh-invest-watchlist-grouptabsmenu',
       onSelect: (id: string) => {
         setCreateOpen(false);
-        if (id === 'new') { setGroupDraft(''); return; }
+        if (id === 'new') { setGroupCreateOpen(true); return; }
         if (id === 'dynamic') {
           setDynamicEditing(false);
           setDynamicOpen(true);
@@ -2691,47 +2692,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
       onClose: () => setCreateOpen(false),
     })));
-  const groupDraftRow = groupDraft === null
-    ? null
-    : createElement('div', { className: 'dsh-invest-watchlist-group-draft' },
-      createElement('input', {
-        autoFocus: true,
-        value: groupDraft,
-        placeholder: t('group.namePlaceholder'),
-        'aria-label': t('group.namePlaceholder'),
-        'data-testid': 'group-draft-input',
-        onChange: (event: { target: { value: string } }) => setGroupDraft(event.target.value),
-        onKeyDown: (event: { key: string }) => {
-          if (event.key === 'Escape') { setGroupDraft(null); return; }
-          if (event.key !== 'Enter') return;
-          const name = groupDraft.trim();
-          if (name === '') return;
-          void store.createGroup(name).then((id) => {
-            setGroupDraft(null);
-            if (id !== undefined) chooseGroup(id);
-          });
-        },
-      }),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-manager-primary',
-        'data-testid': 'group-draft-create',
-        onClick: () => {
-          const name = groupDraft.trim();
-          if (name === '') return;
-          void store.createGroup(name).then((id) => {
-            setGroupDraft(null);
-            if (id !== undefined) chooseGroup(id);
-          });
-        },
-      }, t('group.create')),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-icon-button',
-        'aria-label': t('group.cancel'),
-        onClick: () => setGroupDraft(null),
-      }, createElement(ChevronDown, { size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' })));
-  const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs, groupDraftRow, toolbar);
+  const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs, toolbar);
 
   /*
    * 根的呈现类(密度 / 涨跌配色 / 图标画法 / 工具栏显隐)。
@@ -3069,8 +3030,20 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
       onClose: () => { setMenu(null); focusGrid(); },
     }),
+  groupCreateOpen
+    ? createElement(GroupDialog, {
+      t,
+      onClose: () => setGroupCreateOpen(false),
+      onCreate: (name) => {
+        setGroupCreateOpen(false);
+        void store.createGroup(name).then((id) => {
+          if (id !== undefined) chooseGroup(id);
+        });
+      },
+    })
+    : null,
   dynamicOpen
-    ? createPortal(createElement(DynamicGroupDialog, {
+    ? createElement(DynamicGroupDialog, {
       t,
       locale,
       dynamicApi,
@@ -3090,7 +3063,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         void store.refresh();
       },
       onClose: () => { setDynamicOpen(false); setDynamicEditing(false); },
-    }), globalThis.document.body)
+    })
     : null,
   addDialog,
   settingsOpen
