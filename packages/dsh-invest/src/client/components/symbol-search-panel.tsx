@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { ArrowLeft, ChevronDown, Search, Star } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
-import { instrumentRefKey, instrumentSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
 import { MARKET_ORDER, compareSymbolSearchRows, foldSearchText, quoteRankOf, type MarketOrderKey } from '../symbol-search-order.ts';
@@ -295,7 +295,7 @@ export type SymbolManualParser = (raw: string, sources?: readonly SymbolSourceIn
 
 /** 一个可添加/可选的标的(来自某个源的真实目录)。 */
 export interface SymbolSearchEntry {
-  /** 同一浮层里的 UI key（`venue:market:ticker`）；身份传参用 venue/ticker/market。 */
+  /** 同一浮层里的 UI key（`instrumentRefKey`）；身份传参用 venue/ticker/market。 */
   readonly key: string;
   readonly venue: string;
   /** 数据源 id:加入自选时随条目一起存下来,读取期不再按来源顺序猜。 */
@@ -413,11 +413,6 @@ function addItemOf(entry: SymbolSearchEntry, groupId: string): SymbolSearchAddIt
     ...(name === undefined ? {} : { name }),
     groupId,
   };
-}
-
-/** 目录候选的报价对齐键(与报价回包、自选集合同一份规则)。 */
-function quoteKeyOf(entry: { readonly venue: string; readonly ticker: string; readonly market?: string }): string {
-  return instrumentRefKey(entry);
 }
 
 /** 一条要取报价的标的:宿主按 venue/ticker(+market) 取 K 线与日线。 */
@@ -815,7 +810,7 @@ function entryOf(
   const rowAssetClass = row.assetClass?.trim();
   const assetClass = rowAssetClass !== undefined && rowAssetClass !== '' ? rowAssetClass : source.assetClass;
   const entry: SymbolSearchEntry = {
-    key: instrumentSymbolOf({
+    key: instrumentRefKey({
       venue: source.id,
       ticker: row.ticker,
       ...(row.market === undefined || row.market.trim() === '' ? {} : { market: row.market }),
@@ -1487,7 +1482,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       ? tab
       : undefined;
     const list = symbols.filter((symbol) => {
-      if (star && !symbol.entries.some((entry) => watchlistIds.has(quoteKeyOf(entry)))) return false;
+      if (star && !symbol.entries.some((entry) => watchlistIds.has(instrumentRefKey(entry)))) return false;
       if (tab !== 'all' && !symbol.entries.some((entry) =>
         tabVenueSet.has(entry.venue) && (regionTab === undefined || entry.region === regionTab))) return false;
       if (needle === '') return true;
@@ -1682,7 +1677,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const ids = selected.size > 0 ? [...selected] : [primary.key];
     const saved = ids.every((id) => {
       const entry = id === primary.key ? primary : undefined;
-      return savedIds.has(id) || (entry !== undefined && watchlistIds.has(quoteKeyOf(entry)));
+      return savedIds.has(id) || (entry !== undefined && watchlistIds.has(instrumentRefKey(entry)));
     });
     const menuOpen = saveMenuFor === symbol.base;
     const defaultGroup = groups[0]!;
@@ -1748,11 +1743,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const targets = [...pendingQuotes.current.values()];
     pendingQuotes.current.clear();
     if (load === undefined || targets.length === 0) return;
-    for (const target of targets) QUOTE_INFLIGHT.add(quoteKeyOf(target));
+    for (const target of targets) QUOTE_INFLIGHT.add(instrumentRefKey(target));
     void load(targets).then((next) => {
       const now = Date.now();
       for (const target of targets) {
-        const key = quoteKeyOf(target);
+        const key = instrumentRefKey(target);
         QUOTE_INFLIGHT.delete(key);
         const quote = next.get(key);
         if (quote === undefined) {
@@ -1771,7 +1766,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     }).catch(() => {
       const now = Date.now();
       for (const target of targets) {
-        const key = quoteKeyOf(target);
+        const key = instrumentRefKey(target);
         QUOTE_INFLIGHT.delete(key);
         QUOTE_FAILED.set(key, now);
       }
@@ -1790,7 +1785,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (loadQuotesRef.current === undefined) return;
     const now = Date.now();
     for (const target of targets) {
-      const id = quoteKeyOf(target);
+      const id = instrumentRefKey(target);
       if (pendingQuotes.current.has(id) || QUOTE_INFLIGHT.has(id)) continue;
       if (quoteOf(id) !== undefined) continue;
       const missedAt = QUOTE_MISSED.get(id);
@@ -1828,12 +1823,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const toggleEvent = (symbol: CatalogSymbol): void => {
     const entries = eventOutcomeRows(symbol.entries);
     const allSelected = entries.every((entry) => selected.has(entry.key)
-      || existingIds.has(quoteKeyOf(entry)));
+      || existingIds.has(instrumentRefKey(entry)));
     setSelected((current) => {
       const next = new Set(current);
       for (const entry of entries) {
         if (allSelected) next.delete(entry.key);
-        else if (!existingIds.has(quoteKeyOf(entry))) next.add(entry.key);
+        else if (!existingIds.has(instrumentRefKey(entry))) next.add(entry.key);
       }
       return next;
     });
@@ -2193,10 +2188,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 {visible.map((symbol) => {
                   const primary = primaryOf(symbol);
                   if (primary === undefined) return null;
-                  const quote = symbol.eventId === undefined ? quoteOf(quoteKeyOf(primary)) : undefined;
+                  const quote = symbol.eventId === undefined ? quoteOf(instrumentRefKey(primary)) : undefined;
                   const checked = symbol.eventId === undefined
                     ? symbol.entries.some((entry) => selected.has(entry.key))
-                    : eventOutcomeRows(symbol.entries).every((entry) => selected.has(entry.key) || existingIds.has(quoteKeyOf(entry)));
+                    : eventOutcomeRows(symbol.entries).every((entry) => selected.has(entry.key) || existingIds.has(instrumentRefKey(entry)));
                   const rowCount = symbol.eventId === undefined
                     ? symbol.entries.length
                     : eventOutcomeRows(symbol.entries).length;
@@ -2215,8 +2210,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                       {pick ? null : (
                         <input
                           type="checkbox"
-                          checked={checked || existingIds.has(quoteKeyOf(primary)) || selected.has(primary.ticker)}
-                          disabled={existingIds.has(quoteKeyOf(primary))}
+                          checked={checked || existingIds.has(instrumentRefKey(primary)) || selected.has(primary.ticker)}
+                          disabled={existingIds.has(instrumentRefKey(primary))}
                           aria-label={primary.ticker}
                           onClick={(event) => event.stopPropagation()}
                           onChange={() => symbol.eventId === undefined ? toggleSymbol(symbol) : toggleEvent(symbol)}
@@ -2298,7 +2293,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 </div>
                 <div className="dsh-invest-watchlist-add-venues">
                   {venueRows.map((row) => {
-                    const quote = row.eventId === undefined ? quoteOf(quoteKeyOf(row)) : undefined;
+                    const quote = row.eventId === undefined ? quoteOf(instrumentRefKey(row)) : undefined;
                     const checked = selected.has(row.key);
                     const probability = row.eventId === undefined
                       ? undefined
@@ -2324,8 +2319,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         {pick ? null : (
                           <input
                             type="checkbox"
-                            checked={checked || existingIds.has(quoteKeyOf(row))}
-                            disabled={existingIds.has(quoteKeyOf(row))}
+                            checked={checked || existingIds.has(instrumentRefKey(row))}
+                            disabled={existingIds.has(instrumentRefKey(row))}
                             onChange={() => toggle(row.key)}
                           />
                         )}

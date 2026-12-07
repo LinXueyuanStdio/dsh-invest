@@ -90,6 +90,30 @@ function staleAllowsAt(root: string): Entry[] {
   })) as Entry[];
 }
 
+/** 跑一次拼串调用扫描：白名单之外的 `instrumentSymbolOf`。 */
+function scanSymbolCallsAt(root: string): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--root', root, '--symbols'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
+/** 指定扫描根的拼串白名单失效项。 */
+function staleSymbolAllowsAt(root: string): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--root', root, '--stale-symbol-allows'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
+/** 仓库里的拼串白名单失效项。 */
+function staleSymbolAllows(): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--stale-symbol-allows'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })) as Entry[];
+}
+
 describe('标的身份解析', () => {
   test('没有 baseline 之外的新增解析', { timeout: 30_000 }, () => {
     const known = new Set(baseline.map(keyOf));
@@ -124,6 +148,30 @@ describe('标的身份解析', () => {
   test('规范解析器只在边界文件里调用', { timeout: 30_000 }, () => {
     const offenders = scanParsers();
     expect(offenders, offenders.map((entry) => `${entry.file}:${entry.line}: ${entry.text}`).join('\n')).toEqual([]);
+  });
+
+  test('拼串调用只在出口白名单里', () => {
+    const root = mkdtempSync(join(tmpdir(), 'identity-symbol-'));
+    try {
+      const file = join(root, 'packages/dsh-invest/src/client/instrument/target.ts');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'return instrumentSymbolOf({\n');
+      expect(scanSymbolCallsAt(root)).toEqual([]);
+
+      writeFileSync(file, 'return instrumentSymbolOf({\nconst extra = instrumentSymbolOf(other);\n');
+      expect(scanSymbolCallsAt(root)).toHaveLength(1);
+
+      writeFileSync(file, 'export function instrumentSymbolOf(ref: string) { return ref; }\n');
+      writeFileSync(join(root, 'packages/dsh-invest/src/client/a.ts'), 'export function instrumentSymbolOf(ref: string) { return ref; }\n');
+      expect(scanSymbolCallsAt(root)).toEqual([]);
+      expect(staleSymbolAllowsAt(root).length).toBeGreaterThan(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('拼串调用白名单没有失效条目', { timeout: 30_000 }, () => {
+    expect(staleSymbolAllows()).toEqual([]);
   });
 
   test('没有 baseline 之外的新增形状推断', { timeout: 30_000 }, () => {

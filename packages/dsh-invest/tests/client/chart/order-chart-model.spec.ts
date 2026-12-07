@@ -29,12 +29,16 @@ function viewOf(patch: Partial<ExecutorSessionView> = {}): ExecutorSessionView {
 }
 
 describe('orderChartRef', () => {
-  it('结构化 ref 与字符串同源；已带前缀时保留原大小写', () => {
+  it('结构字段优先；没有 ref 时用执行器的 venue 与市场', () => {
     expect(orderChartRef(subject)).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
-    expect(orderChartRef({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toEqual({
-      venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT',
-    });
-    expect(orderChartProviderKey({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE');
+    expect(orderChartRef({
+      ...subject,
+      instrumentRef: { venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT' },
+    })).toEqual({ venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT' });
+    expect(orderChartProviderKey({
+      ...subject,
+      instrumentRef: { venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT' },
+    })).toBe('BINANCE');
   });
 });
 
@@ -43,13 +47,16 @@ describe('orderChartSymbol', () => {
     expect(orderChartSymbol(subject)).toBe('binance:BTC/USDT');
     expect(orderChartSymbol({ ...subject, instrument: 'ANT/USDT:USDT', marketType: 'linear-usdt' }))
       .toBe('binance:ANT/USDT:USDT');
-    expect(orderChartSymbol({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE:BTC/USDT');
+    expect(orderChartSymbol({
+      ...subject,
+      instrumentRef: { venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT' },
+    })).toBe('BINANCE:BTC/USDT');
   });
 
-  it('不把结算段当 venue；市场键不认识时退回 venue:instrument', () => {
+  it('不带 ref 的冒号串按 ticker 处理；市场键不认识时不写市场', () => {
     expect(orderChartSymbol({ ...subject, instrument: 'ANT/USDT:USDT', marketType: 'usdm' }))
       .toBe('binance:ANT/USDT:USDT');
-    expect(orderChartProviderKey({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE');
+    expect(orderChartProviderKey({ ...subject, instrument: 'ANT/USDT:USDT', marketType: 'usdm' })).toBe('binance');
   });
 
   it('没有 venue 或标的时 undefined', () => {

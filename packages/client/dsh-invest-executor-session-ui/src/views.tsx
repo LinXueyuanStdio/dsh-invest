@@ -1,4 +1,4 @@
-import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
+import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, InstrumentRef, PositionView } from 'dsh-invest-executor-api';
 import { PositionCardFrame, resolveExecutorUi, type TicketIntent } from 'dsh-invest-executor-ui';
 import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type OrderBookLevel, type TicketModel } from 'dsh-invest-executor-ticket';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
@@ -24,10 +24,19 @@ export interface OrderChartSubject {
   readonly executorId: string;
   readonly accountId: string;
   readonly instrument: string;
+  /** 结构化标的；有它时 `instrument` 只用于显示。 */
+  readonly instrumentRef?: InstrumentRef;
   readonly pluginId: string;
   readonly venue: string;
   readonly marketType?: string;
 }
+
+/** 票据标的的扁平形状；结构化身份随行一起带，不再从 `symbol` 拆。 */
+type TicketInstrumentRow = {
+  readonly symbol: string;
+  readonly label?: string;
+  readonly instrumentRef?: InstrumentRef;
+};
 
 /** 从持仓跳到下单时带过去的一份草稿；nonce 变了就重挂表单。 */
 export interface TicketSeed {
@@ -383,7 +392,7 @@ export function buildDockViews(input: {
   subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: import('dsh-invest-executor-ui').TicketTicker) => void) => () => void;
   subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: import('dsh-invest-executor-ui').TicketMarkPrice) => void) => () => void;
   subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: import('dsh-invest-executor-ui').TicketFundingRate) => void) => () => void;
-  onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string }): void;
+  onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string; readonly instrumentRef?: InstrumentRef }): void;
   onOpenInstrument?(subject: OrderChartSubject): void;
 }): DockViews {
   const t = input.t ?? LOCAL_TRANSLATE;
@@ -411,21 +420,34 @@ export function buildDockViews(input: {
       orderKind = 'prompt'; orderPrompt = 'loading-instruments';
       order = promptOf(t, 'loading-instruments');
     } else {
-      const known = new Set<string>();
-      for (const existing of view.orders) if (existing.executorId === executorId && existing.instrument !== undefined) known.add(existing.instrument);
-      for (const position of view.positions) if (position.executorId === executorId) known.add(position.instrument);
+      const known: TicketInstrumentRow[] = [];
+      for (const existing of view.orders) {
+        if (existing.executorId !== executorId) continue;
+        const symbol = existing.instrumentRef?.ticker ?? existing.instrument;
+        if (symbol === undefined || symbol === '') continue;
+        known.push({ symbol, ...(existing.instrumentRef === undefined ? {} : { instrumentRef: existing.instrumentRef }) });
+      }
+      for (const position of view.positions) {
+        if (position.executorId !== executorId) continue;
+        const symbol = position.instrumentRef?.ticker ?? position.instrument;
+        if (symbol === '') continue;
+        known.push({ symbol, ...(position.instrumentRef === undefined ? {} : { instrumentRef: position.instrumentRef }) });
+      }
       const capabilityInstruments = action.capabilities?.instruments ?? [];
       /*
        * 能力清单常常只是目录的一页（执行会话页取前 80 行），而持仓/挂单里的标的是
        * 事实：BTC/USDT 不在那一页时，平仓 seed 会匹配不到、票据回落到清单第一行，
        * 把一张 BTC 的卖单发成别的票。事实标的必须并进清单，图表 ticker 才不并。
        */
-      const instruments = capabilityInstruments.length > 0
+      const instruments: TicketInstrumentRow[] = capabilityInstruments.length > 0
         ? [...capabilityInstruments]
         : [];
-      for (const symbol of known) {
-        if (!instruments.some((entry) => looseSymbolKey(entry.symbol) === looseSymbolKey(symbol))) {
-          instruments.push({ symbol });
+      for (const row of known) {
+        const index = instruments.findIndex((entry) => looseSymbolKey(entry.symbol) === looseSymbolKey(row.symbol));
+        if (index < 0) {
+          instruments.push(row);
+        } else if (instruments[index]!.instrumentRef === undefined && row.instrumentRef !== undefined) {
+          instruments[index] = { ...instruments[index]!, instrumentRef: row.instrumentRef };
         }
       }
       const rawSeed = input.ticketSeed?.executorId === executorId ? input.ticketSeed : undefined;
@@ -447,20 +469,32 @@ export function buildDockViews(input: {
       const executor = view.executors.find((entry) => entry.executorId === executorId);
       const account = view.accounts.find((entry) => entry.accountId === accountId);
       const subjectInstrument = seeded ?? instruments[0]?.symbol ?? '';
+      const refOf = (symbol: string): InstrumentRef | undefined =>
+        instruments.find((entry) => entry.symbol === symbol)?.instrumentRef;
+      const subjectRef = refOf(subjectInstrument);
       orderSubject = {
         executorId,
         accountId: accountId ?? executor?.accountId ?? '',
         instrument: subjectInstrument,
+        ...(subjectRef === undefined ? {} : { instrumentRef: subjectRef }),
         pluginId: executor?.pluginId ?? enriched.pluginId,
         venue: executor?.venue ?? enriched.pluginId,
         ...(executor?.marketType === undefined ? {} : { marketType: executor.marketType }),
       };
       const notifyInstrument = input.onOrderInstrumentChange === undefined
         ? undefined
-        : (instrument: string): void => { input.onOrderInstrumentChange!({ executorId, instrument }); };
+        : (instrument: string, instrumentRef?: InstrumentRef): void => {
+          input.onOrderInstrumentChange!({ executorId, instrument, ...(instrumentRef === undefined ? {} : { instrumentRef }) });
+        };
       const openInstrument = input.onOpenInstrument === undefined
         ? undefined
-        : (instrument: string): void => { input.onOpenInstrument!({ ...orderSubject!, instrument }); };
+        : (instrument: string): void => {
+          const instrumentRef = refOf(instrument);
+          input.onOpenInstrument!({ ...orderSubject!, instrument, ...(instrumentRef === undefined ? {} : { instrumentRef }) });
+        };
+      const notifyTicketInstrument = notifyInstrument === undefined
+        ? undefined
+        : (instrument: string): void => { notifyInstrument(instrument, refOf(instrument)); };
       const PluginTicket = resolveExecutorUi(enriched.pluginId, action.kind).Ticket;
       /*
        * 标的目录是异步到的；把它拼进 key 会在目录到达时重挂票据，把用户刚在弹窗里
@@ -488,7 +522,7 @@ export function buildDockViews(input: {
             {...(input.subscribeTicker === undefined ? {} : { subscribeTicker: input.subscribeTicker })}
             {...(input.subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice: input.subscribeMarkPrice })}
             {...(input.subscribeFundingRate === undefined ? {} : { subscribeFundingRate: input.subscribeFundingRate })}
-            {...(notifyInstrument === undefined ? {} : { onInstrumentChange: notifyInstrument })}
+            {...(notifyTicketInstrument === undefined ? {} : { onInstrumentChange: notifyTicketInstrument })}
             {...(openInstrument === undefined ? {} : { onOpenInstrument: openInstrument })}
           />
         );
@@ -513,7 +547,7 @@ export function buildDockViews(input: {
                   ? {}
                   : { availableCash: account.availableCash ?? account.cash }),
               })}
-              {...(notifyInstrument === undefined ? {} : { onInstrumentChange: notifyInstrument })}
+              {...(notifyTicketInstrument === undefined ? {} : { onInstrumentChange: notifyTicketInstrument })}
               {...(openInstrument === undefined ? {} : { onOpenInstrument: openInstrument })}
             />
           );
@@ -554,7 +588,8 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   onOpenInstrument?(instrument: string): void;
 }): ReactElement {
   const instrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
-  const position = positions.find((entry) => entry.executorId === executor.executorId && entry.instrument === instrument);
+  const position = positions.find((entry) => entry.executorId === executor.executorId
+    && (entry.instrumentRef?.ticker ?? entry.instrument) === instrument);
   const submitIntent = (intent: TicketIntent): void => {
     onSubmitTicket({
       actionId: nextActionId(),
@@ -574,7 +609,7 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
       action={action}
       instruments={instruments}
       {...(seed === undefined ? {} : { seed })}
-      {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
+      {...(position === undefined ? {} : { position: { instrument: position.instrumentRef?.ticker ?? position.instrument, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
       {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(action.pluginId, current, action.kind) })}
       submit={submitIntent}
       {...(loadBook === undefined ? {} : { loadBook })}
@@ -635,7 +670,8 @@ function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbo
       };
     });
   }, [draft.instrument, model]);
-  const position = positions.find((entry) => entry.executorId === model.executorId && entry.instrument === draft.instrument);
+  const position = positions.find((entry) => entry.executorId === model.executorId
+    && (entry.instrumentRef?.ticker ?? entry.instrument) === draft.instrument);
   const Renderer = resolveTicketVariant(model.pluginId, model.kind) ?? Ticket;
   return (
     <Renderer
@@ -644,7 +680,7 @@ function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbo
       draft={draft}
       {...(market === undefined ? {} : { market })}
       book={[]}
-      {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
+      {...(position === undefined ? {} : { position: { instrument: position.instrumentRef?.ticker ?? position.instrument, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
       {...(availableCash === undefined ? {} : { availableCash })}
       {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(model.pluginId, current, model.kind) })}
       onChange={setDraft}

@@ -21,6 +21,8 @@
  *   node scripts/identity-parsing.mjs --templates        # 只看模板拼 identity
  *   node scripts/identity-parsing.mjs --write-templates  # 重写模板基线
  *   node scripts/identity-parsing.mjs --stale-allows     # 只查失效的解析器白名单
+ *   node scripts/identity-parsing.mjs --symbols          # 只看把结构拼成身份串的调用
+ *   node scripts/identity-parsing.mjs --stale-symbol-allows  # 只查失效的拼串白名单
  *
  * @module scripts/identity-parsing
  */
@@ -88,6 +90,67 @@ export async function staleParserAllows(root = ROOT) {
 }
 
 const PARSER_KEYS = new Set(PARSER_ALLOW.map((entry) => parserKey(entry.file, entry.text)));
+
+/** 把结构拼成 `VENUE[:MARKET]:TICKER` 的调用；只允许展示、诊断与输入回显。 */
+const SYMBOL_CALL = /\binstrumentSymbolOf\s*\(/;
+
+/** 允许的拼串调用：file + 归一化后的行文本 + 理由。 */
+export const SYMBOL_ALLOW = [
+  { file: 'packages/dsh-invest-canvas/src/client/cards/target.ts', text: 'return instrumentSymbolOf({', reason: '编辑框回显' },
+  { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'return instrumentSymbolOf({ ...target, venue: target.venue.trim().toLowerCase() });', reason: '诊断标签' },
+  { file: 'packages/dsh-invest/src/shared/trading/types.ts', text: 'return instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker });', reason: '人读标签' },
+  { file: 'packages/dsh-invest-asset/src/client/format.ts', text: 'return instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker });', reason: '人读标签' },
+  { file: 'packages/dsh-invest/src/client/instrument/target.ts', text: 'return instrumentSymbolOf({', reason: '展示与遥测' },
+  { file: 'packages/dsh-invest/src/client/chart/candle-overlay.ts', text: "line.dataset['symbol'] = instrumentSymbolOf(row);", reason: '测试钩子' },
+];
+
+const SYMBOL_KEYS = new Set(SYMBOL_ALLOW.map((entry) => parserKey(entry.file, entry.text)));
+
+/**
+ * 白名单里已经找不到的拼串调用。
+ * @param {string} [root] - 扫描根（默认仓库根；测试用临时目录）。
+ * @returns {Promise<Array<{ file: string, text: string, reason?: string }>>} 失效项。
+ */
+export async function staleSymbolAllows(root = ROOT) {
+  const stale = [];
+  for (const entry of SYMBOL_ALLOW) {
+    let source;
+    try {
+      source = await readFile(join(root, entry.file), 'utf8');
+    } catch {
+      stale.push(entry);
+      continue;
+    }
+    const wanted = parserKey(entry.file, entry.text);
+    if (!source.split('\n').some((line) => parserKey(entry.file, line.trim()) === wanted)) {
+      stale.push(entry);
+    }
+  }
+  return stale;
+}
+
+/**
+ * 白名单之外的「把结构拼成身份串」调用。
+ * @param {string} [root] - 扫描根（默认仓库根；测试用临时目录）。
+ * @returns {Promise<Array<{ file: string, line: number, text: string }>>} 违规项。
+ */
+export async function scanSymbolCalls(root = ROOT) {
+  const offenders = [];
+  for (const area of ['packages', 'integrations', 'apps']) {
+    for (const file of await sourcesOf(join(root, area))) {
+      const relativePath = relative(root, file).split('\\').join('/');
+      const source = await readFile(file, 'utf8');
+      for (const [index, line] of source.split('\n').entries()) {
+        if (!SYMBOL_CALL.test(line)) continue;
+        if (/^\s*(?:export\s+)?function\s+instrumentSymbolOf\b/.test(line)) continue;
+        const text = line.trim();
+        if (SYMBOL_KEYS.has(parserKey(relativePath, text))) continue;
+        offenders.push({ file: relativePath, line: index + 1, text });
+      }
+    }
+  }
+  return offenders;
+}
 
 /**
  * 收集一个目录下的源码。
@@ -362,6 +425,14 @@ async function main() {
     process.stdout.write(`${JSON.stringify(await staleParserAllows(root))}\n`);
     return;
   }
+  if (args.has('--symbols')) {
+    process.stdout.write(`${JSON.stringify(await scanSymbolCalls(root))}\n`);
+    return;
+  }
+  if (args.has('--stale-symbol-allows')) {
+    process.stdout.write(`${JSON.stringify(await staleSymbolAllows(root))}\n`);
+    return;
+  }
   if (args.has('--write-templates')) {
     const previous = await templateBaselineOf();
     const reasons = new Map(previous.map((entry) => [`${entry.file}\u0000${entry.text}`, entry.reason ?? '']));
@@ -422,6 +493,20 @@ async function main() {
   if (staleAllows.length > 0) {
     process.stderr.write(`identity-parsing: ${staleAllows.length} 条解析器白名单已失效，删掉对应条目\n`);
     for (const entry of staleAllows) process.stderr.write(`  ${entry.file}: ${entry.text}\n`);
+    process.exitCode = 1;
+  }
+
+  const symbolCalls = await scanSymbolCalls();
+  if (symbolCalls.length > 0) {
+    process.stderr.write(`identity-parsing: ${symbolCalls.length} 条拼串调用不在出口白名单\n`);
+    for (const entry of symbolCalls) process.stderr.write(`  ${entry.file}:${entry.line}: ${entry.text}\n`);
+    process.exitCode = 1;
+  }
+
+  const staleSymbols = await staleSymbolAllows();
+  if (staleSymbols.length > 0) {
+    process.stderr.write(`identity-parsing: ${staleSymbols.length} 条拼串白名单已失效，删掉对应条目\n`);
+    for (const entry of staleSymbols) process.stderr.write(`  ${entry.file}: ${entry.text}\n`);
     process.exitCode = 1;
   }
 

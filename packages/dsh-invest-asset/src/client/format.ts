@@ -8,18 +8,16 @@
  * @module dsh-invest-asset/client/format
  */
 
+import { instrumentSymbolOf } from 'dsh-invest/identity';
 import type { AssetInstrumentRef } from './types.ts';
 
 /**
  * 人读的标的标签。
- *
- * 镜像核心的 `instrumentLabelOf`：子插件的构建门禁禁止 value-import 核心，
- * 所以本包只保留这一个纯格式化函数，不做任何逆向拆串。
  * @param instrument - 结构化标的。
  * @returns `venue:ticker`。
  */
 export function instrumentLabelOf(instrument: AssetInstrumentRef): string {
-  return `${instrument.venue}:${instrument.ticker}`;
+  return instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker });
 }
 
 /** 缺失指标的占位符(设计稿用破折号,不用 0)。 */

@@ -17,8 +17,7 @@ import {
 import { Eye, EyeOff, X, createElement as lucideElement } from 'lucide';
 import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
-import { instrumentSymbolOf } from '../../shared/invest/identity.ts';
-import { velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentRefKey, instrumentSymbolOf, velaSymbolOf } from '../../shared/invest/identity.ts';
 
 /** 原生指标类型，也是 chart.json 里 `natives[].type`。 */
 export const CANDLE_OVERLAY_TYPE = 'dsh-invest-candle-overlay';
@@ -127,7 +126,7 @@ export function overlayInstrumentKey(parts: OverlayInstrument): string {
   const ticker = parts.ticker.trim().toUpperCase();
   if (venue === '' || ticker === '') return '';
   const market = (parts.market ?? '').trim().toLowerCase();
-  return market === '' ? `${venue}:${ticker}` : `${venue}:${market}:${ticker}`;
+  return instrumentRefKey({ venue, ticker, ...(market === '' ? {} : { market }) });
 }
 
 /** 叠加色板：避开主图的涨跌绿/红，靠色相区分不同标的。 */

@@ -299,7 +299,7 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
     event(20, 'book/snapshot', {
       executorId: PERP, accountId: 'a-perp', source: 'venue',
       positions: [
-        { instrument: 'BTCUSDT', qty: 0.01, avg: 68_000, mark: 69_000, notional: 690 },
+        { instrument: 'binance:BTC/USDT', instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.01, avg: 68_000, mark: 69_000, notional: 690 },
       ],
       balances: { currency: 'USDT', cash: 100, equity: 790 },
     }),
@@ -313,7 +313,8 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
     now: 2_000,
   });
   expect(view.positions[0]).toMatchObject({
-    instrument: 'BTCUSDT', qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
+    instrument: 'binance:BTC/USDT', instrumentRef: { venue: 'binance', ticker: 'BTC/USDT' },
+    qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
   });
   expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
@@ -359,6 +360,23 @@ it('成交带上标的与方向：成交自己没写标的时按订单补', () =
     }),
   ]);
   expect(view.fills[0]).toMatchObject({ fillId: 'f1', instrument: 'BTC/USDT', side: 'buy', qty: '1' });
+});
+
+it('订单与成交把 instrumentRef 一起带进视图', () => {
+  const ref = { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' };
+  const view = viewOf([
+    ...BASE,
+    event(10, 'order/intent', {
+      clientOrderId: 'c1', status: 'intent', instrument: 'binance:BTC/USDT', instrumentRef: ref,
+      side: 'buy', executorId: PERP, accountId: 'a-perp',
+    }),
+    event(11, 'fill/fill', {
+      fillId: 'f1', orderId: 'c1', qty: 1, price: 100, source: 'session',
+      executorId: PERP, accountId: 'a-perp',
+    }),
+  ]);
+  expect(view.orders[0]?.instrumentRef).toEqual(ref);
+  expect(view.fills[0]?.instrumentRef).toEqual(ref);
 });
 
 it('订单 kind 透传 liquidation', () => {
