@@ -16,6 +16,7 @@ import type { PageRenderProps } from '../invest/pages.ts';
 import { ExecutorSessionPage } from '../executor-session-page.tsx';
 import { ExecutorSessionBoundary } from '../executor-session-boundary.tsx';
 import { leavePageStackToHome } from './leave-home.ts';
+import { usePageExit } from './page-exit.ts';
 
 /**
  * 页面 kind（`pages.register` / `pages.open` / 宿主 `ViewRequest` 的同一个值）。
@@ -37,10 +38,18 @@ export interface ExecutorSessionPageParams {
  * @returns 执行会话正文；返回键由 surface 标题行画。
  */
 export function ExecutorSessionPageView({ params, back, t, locale }: PageRenderProps<ExecutorSessionPageParams>): ReactElement {
-  return createElement(ExecutorSessionBoundary, { t, onLeave: back, onHome: leavePageStackToHome }, createElement(ExecutorSessionPage, {
+  /*
+   * 退出口优先用页面栈通过 context 给的那一份：它直接拿到这个栈实例，
+   * 不依赖 `currentInvestService()` 是否已经就位。独立挂载（测试/旧宿主）时退回
+   * 服务单例。
+   */
+  const exit = usePageExit();
+  const leave = exit?.back ?? back;
+  const home = exit?.home ?? leavePageStackToHome;
+  return createElement(ExecutorSessionBoundary, { t, onLeave: leave, onHome: home }, createElement(ExecutorSessionPage, {
     executorSessionId: params.executorSessionId,
-    onBack: back,
-    onHome: leavePageStackToHome,
+    onBack: leave,
+    onHome: home,
     t,
     ...(locale === undefined ? {} : { locale }),
   }));

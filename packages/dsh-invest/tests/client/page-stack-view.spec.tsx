@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { createPages } from '../../src/client/invest/pages.ts';
 import { PageStackView } from '../../src/client/pages/page-stack-view.tsx';
+import { usePageExit } from '../../src/client/pages/page-exit.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -53,6 +54,21 @@ describe('PageStackView', () => {
     const back = container.querySelector<HTMLButtonElement>('[data-page-back]');
     expect(back).toBeTruthy();
     act(() => { back!.click(); });
+    expect(pages.stack()).toEqual([]);
+  });
+
+  it('页面内部从 context 拿到同一组退出口', () => {
+    const pages = createPages();
+    function Probe(): ReactElement {
+      const exit = usePageExit();
+      return createElement('div', null,
+        createElement('button', { type: 'button', 'data-page-exit-back': '', onClick: () => { exit?.back(); } }, 'back'),
+        createElement('button', { type: 'button', 'data-page-exit-home': '', onClick: () => { exit?.home(); } }, 'home'));
+    }
+    pages.register({ kind: 'x', title: () => 'T', component: Probe });
+    act(() => { pages.open({ kind: 'x', params: {} }); pages.setSeat('tab'); });
+    renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
+    act(() => { (container.querySelector('[data-page-exit-home]') as HTMLButtonElement).click(); });
     expect(pages.stack()).toEqual([]);
   });
 
