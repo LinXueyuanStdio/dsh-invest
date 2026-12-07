@@ -144,6 +144,18 @@ describe('sources-store', () => {
     expect(projectSourceInfo({ id: 'x', label: { zh: '', en: '' } })?.label).toEqual({ zh: 'x', en: 'x' });
   });
 
+  it('说明文字随清单一起保留：展示名认不出市场时（通达信盘后包）靠它兜底', () => {
+    const info = projectSourceInfo({
+      id: 'tdx',
+      label: { zh: '通达信盘后包', en: 'TDX end-of-day packages' },
+      description: { zh: '沪深京 A 股盘后包', en: 'whole-market A-share end-of-day quotes' },
+    });
+    expect(info?.description).toEqual({
+      zh: '沪深京 A 股盘后包',
+      en: 'whole-market A-share end-of-day quotes',
+    });
+  });
+
   it('venue 的市场声明随清单一起留给手动输入', () => {
     const info = projectSourceInfo({
       id: 'binance',

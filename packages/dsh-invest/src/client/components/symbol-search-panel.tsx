@@ -170,6 +170,8 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
 export interface SymbolSourceInfo {
   readonly id: string;
   readonly label: { readonly zh: string; readonly en: string };
+  /** 源的一句话说明;展示名认不出地区时(如 `通达信盘后包`)靠它兜底。 */
+  readonly description?: { readonly zh: string; readonly en: string };
   readonly assetClass?: string;
   readonly marketType?: string;
   readonly order?: number;
@@ -560,11 +562,62 @@ function sourceLabelOf(source: SymbolSourceInfo, locale: string | undefined): st
 
 type MarketKey = MarketOrderKey | 'all';
 
+/** 一个源/一段文本里出现的股票地区；`港美股` 就是一种同时包含港股与美股的写法。 */
+const COMBINED_EQUITY = /(港美股|hk\s*\/\s*us)/u;
+
+/** 地区关键词按优先级排列：同一个名字里出现多个词时先认靠前的（`hkUs` 另行先认）。 */
+const REGION_PATTERNS: ReadonlyArray<{ readonly key: MarketOrderKey; readonly pattern: RegExp }> = [
+  { key: 'hk', pattern: /(港股|hong\s*kong|\bhk\b)/u },
+  { key: 'us', pattern: /(美股|us\s+equities|united\s+states|\bus\b|nasdaq|nyse)/u },
+  { key: 'cn', pattern: /(a\s*股|a-shares|china\s+a|沪市|深市|沪股|深股|沪深|北交所|\bcn\b|\bsse\b|\bszse\b|\bbse\b|tencent|eastmoney|cninfo|tushare)/u },
+  { key: 'jp', pattern: /(日股|japan|\bjp\b|tse)/u },
+  { key: 'in', pattern: /(印股|india|\bin\b|nse)/u },
+  { key: 'kr', pattern: /(韩股|korea|\bkr\b|krx)/u },
+  { key: 'tw', pattern: /(台股|taiwan|\btw\b|twse)/u },
+  { key: 'sg', pattern: /(新加坡|singapore|\bsg\b)/u },
+];
+
+const REGION_KEYS: ReadonlySet<string> = new Set([
+  'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
+]);
+
+/** 源 id + 展示名 + alias,用于认市场;统一小写。 */
+function sourceTextOf(source: SymbolSourceInfo): string {
+  return [source.id, source.label.zh, source.label.en, ...(source.aliases ?? [])]
+    .join(' ').toLowerCase();
+}
+
+/** 源的说明文字：展示名认不出地区时（`通达信盘后包`）用它兜底。 */
+function sourceDescriptionOf(source: SymbolSourceInfo): string {
+  return source.description === undefined
+    ? ''
+    : `${source.description.zh} ${source.description.en}`.toLowerCase();
+}
+
+/**
+ * 一段文本能认出的市场 tab。
+ *
+ * `hkUs` 先认：一个源同时写「港股/美股」时，先被当成跨市场源，再由
+ * {@link marketKeysOfSource} 拆成两席，而不是留在「港美股」这一席里重复。
+ * @param text - 已小写的源文本。
+ * @returns 市场键；认不出时 undefined。
+ */
+function marketKeyOfText(text: string): Exclude<MarketKey, 'all'> | undefined {
+  if (COMBINED_EQUITY.test(text)) return 'hkUs';
+  for (const { key, pattern } of REGION_PATTERNS) {
+    if (pattern.test(text)) return key;
+  }
+  // 没声明 assetClass 的指数源（旧宿主）：展示名里的「指数」是最后一档。
+  if (/(指数|indices|index)/u.test(text)) return 'index';
+  return undefined;
+}
+
 /**
  * 一个源归到哪个市场 tab。
  *
  * 先看 `assetClass`(ETF / 加密 / 期货…),股票再按源 id、展示名与 alias 认
- * A 股 / 港股 / 美股 / 日股…。认不出的股票落到「股票」,不硬塞进某个市场。
+ * A 股 / 港股 / 美股 / 日股…；展示名认不出时才读说明文字（`通达信盘后包` 的
+ * 「沪深京 A 股」在那里）。两处都认不出的股票落到「股票」。
  */
 function marketKeyOfSource(source: SymbolSourceInfo): Exclude<MarketKey, 'all'> {
   const asset = (source.assetClass ?? '').toLowerCase();
@@ -578,46 +631,43 @@ function marketKeyOfSource(source: SymbolSourceInfo): Exclude<MarketKey, 'all'> 
   if (asset === 'bond' || asset === 'convertible') return 'bond';
   if (asset === 'fund') return 'fund';
   if (asset === 'index') return 'index';
-  const text = [
-    source.id,
-    source.label.zh,
-    source.label.en,
-    ...(source.aliases ?? []),
-  ].join(' ').toLowerCase();
-  if (/(港美股|hk\s*\/\s*us)/u.test(text)) return 'hkUs';
-  if (/(港股|hong\s*kong|\bhk\b)/u.test(text)) return 'hk';
-  if (/(美股|us\s+equities|united\s+states|\bus\b|nasdaq|nyse)/u.test(text)) return 'us';
-  if (/(a\s*股|a-shares|china\s+a|沪市|深市|北交所|\bcn\b|\bsse\b|\bszse\b|\bbse\b|tencent|eastmoney|cninfo|tushare)/u.test(text)) return 'cn';
-  if (/(日股|japan|\bjp\b|tse)/u.test(text)) return 'jp';
-  if (/(印股|india|\bin\b|nse)/u.test(text)) return 'in';
-  if (/(韩股|korea|\bkr\b|krx)/u.test(text)) return 'kr';
-  if (/(台股|taiwan|\btw\b|twse)/u.test(text)) return 'tw';
-  if (/(新加坡|singapore|\bsg\b)/u.test(text)) return 'sg';
-  if (/(指数|indices|index)/u.test(text)) return 'index';
-  return 'equity';
+  return marketKeyOfText(sourceTextOf(source))
+    ?? marketKeyOfText(sourceDescriptionOf(source))
+    ?? 'equity';
 }
 
-const REGION_KEYS: ReadonlySet<string> = new Set([
-  'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
-]);
-
-/** 源 id + 展示名 + alias,用于认市场;统一小写。 */
-function sourceTextOf(source: SymbolSourceInfo): string {
-  return [source.id, source.label.zh, source.label.en, ...(source.aliases ?? [])]
-    .join(' ').toLowerCase();
+/**
+ * 一个源占哪几个市场 tab。
+ *
+ * 单市场源占一席；跨市场的源（`港美股`）按它在展示名里写明的地区拆开，
+ * 于是搜索结果里港股与美股各归各的 tab，不再多出一个「港美股」。
+ * 拆不出地区时保留它自己的市场键（至少不丢内容）。
+ * @param source - `/sources` 的一条源。
+ * @returns 至少一项的市场键。
+ */
+function marketKeysOfSource(source: SymbolSourceInfo): readonly Exclude<MarketKey, 'all'>[] {
+  const key = marketKeyOfSource(source);
+  if (key !== 'hkUs') return [key];
+  const text = sourceTextOf(source);
+  const keys = new Set<MarketOrderKey>();
+  if (COMBINED_EQUITY.test(text)) {
+    keys.add('hk');
+    keys.add('us');
+  }
+  for (const { key: region, pattern } of REGION_PATTERNS) {
+    if (pattern.test(text)) keys.add(region);
+  }
+  return keys.size === 0
+    ? ['hkUs']
+    : MARKET_ORDER.filter((region) => keys.has(region));
 }
 
 /** 从文本认地区;港美股先认,避免被「港股」抢先。 */
 function regionOfText(text: string): string | undefined {
-  if (/(港美股|hk\s*\/\s*us)/u.test(text)) return 'hkUs';
-  if (/(港股|hong\s*kong|\bhk\b)/u.test(text)) return 'hk';
-  if (/(美股|us\s+equities|united\s+states|\bus\b|nasdaq|nyse)/u.test(text)) return 'us';
-  if (/(a\s*股|a-shares|china\s+a|沪市|深市|北交所|\bcn\b|\bsse\b|\bszse\b|\bbse\b|tencent|eastmoney|cninfo|tushare)/u.test(text)) return 'cn';
-  if (/(日股|japan|\bjp\b|tse)/u.test(text)) return 'jp';
-  if (/(印股|india|\bin\b|nse)/u.test(text)) return 'in';
-  if (/(韩股|korea|\bkr\b|krx)/u.test(text)) return 'kr';
-  if (/(台股|taiwan|\btw\b|twse)/u.test(text)) return 'tw';
-  if (/(新加坡|singapore|\bsg\b)/u.test(text)) return 'sg';
+  if (COMBINED_EQUITY.test(text)) return 'hkUs';
+  for (const { key, pattern } of REGION_PATTERNS) {
+    if (pattern.test(text)) return key;
+  }
   return undefined;
 }
 
@@ -628,7 +678,7 @@ function regionOfTicker(ticker: string): string | undefined {
     const key = prefix[1]!.toUpperCase();
     return key === 'HK' ? 'hk' : key === 'US' ? 'us' : 'cn';
   }
-  const suffix = /\.(HK|SZ|SS|SH|BJ|US|T|KS|KQ|TW|NS|BO)$/iu.exec(ticker);
+  const suffix = /\.(HK|SZ|SS|SH|BJ|US|T|KS|KQ|TW|NS|BO|SG)$/iu.exec(ticker);
   if (suffix === null) return undefined;
   const key = suffix[1]!.toUpperCase();
   if (key === 'HK') return 'hk';
@@ -638,6 +688,7 @@ function regionOfTicker(ticker: string): string | undefined {
   if (key === 'KS' || key === 'KQ') return 'kr';
   if (key === 'TW') return 'tw';
   if (key === 'NS' || key === 'BO') return 'in';
+  if (key === 'SG') return 'sg';
   return undefined;
 }
 
@@ -668,7 +719,7 @@ function regionOfEntry(entry: CategoryMarkEntry, source: SymbolSourceInfo | unde
 function canonicalCode(base: string, region: string): string {
   let code = base.trim().toUpperCase();
   code = code.replace(/^(HK|SH|SZ|BJ)(?=\d)/u, '');
-  code = code.replace(/\.(HK|SZ|SS|SH|BJ|US|T|KS|KQ|TW|NS|BO)$/u, '');
+  code = code.replace(/\.(HK|SZ|SS|SH|BJ|US|T|KS|KQ|TW|NS|BO|SG)$/u, '');
   if (region === 'hk') {
     const digits = code.replace(/^0+(?=\d)/u, '');
     return digits === '' ? code : digits;
@@ -929,8 +980,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   /**
    * 扁平市场 tab:由当前源列表直接生成(A 股 / 港股 / 美股 / ETF / 加密…)。
    *
-   * 一个市场可以对应多个源;tab 的源子集必须下推给宿主索引,不能在已加载的
-   * 几百行里筛,否则目标源排在字母序后面时永远看不到内容。
+   * 一个市场可以对应多个源;跨市场的源（长桥的「港股/美股」）按标题里写明的
+   * 地区各占一席，而不是集中到一个「港美股」tab。tab 的源子集必须下推给宿主
+   * 索引,不能在已加载的几百行里筛,否则目标源排在字母序后面时永远看不到内容;
+   * 跨市场源下推后还要按标的地区筛一次（见 `filtered`）。
    */
   const marketTabs = useMemo((): ReadonlyArray<{
     readonly id: string;
@@ -939,10 +992,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const byMarket = new Map<string, string[]>();
     for (const source of sources ?? []) {
       if (source.venue?.capabilities?.enumerate !== true) continue;
-      const key = marketKeyOfSource(source);
-      const list = byMarket.get(key) ?? [];
-      list.push(source.id);
-      byMarket.set(key, list);
+      for (const key of marketKeysOfSource(source)) {
+        const list = byMarket.get(key) ?? [];
+        list.push(source.id);
+        byMarket.set(key, list);
+      }
     }
     const tabs = MARKET_ORDER
       .filter((key) => byMarket.has(key))
@@ -1372,9 +1426,18 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const filtered = useMemo(() => {
     const needle = foldSearchText(query);
     const tabVenueSet = new Set(tabVenues ?? []);
+    /*
+     * 跨市场源（长桥）同时出现在港股与美股 tab 的源子集里，下推之后还要按
+     * 标的地区筛一次，否则港股 tab 会混进它的美股行。`hkUs` / `equity` 是
+     * 拆不出地区的兜底席，不能按地区筛（那会把混合源整段筛掉）。
+     */
+    const regionTab = tab !== 'all' && tab !== 'hkUs' && tab !== 'equity' && REGION_KEYS.has(tab)
+      ? tab
+      : undefined;
     const list = symbols.filter((symbol) => {
       if (star && !symbol.entries.some((entry) => watchlistIds.has(quoteKeyOf(entry)))) return false;
-      if (tab !== 'all' && !symbol.entries.some((entry) => tabVenueSet.has(entry.venue))) return false;
+      if (tab !== 'all' && !symbol.entries.some((entry) =>
+        tabVenueSet.has(entry.venue) && (regionTab === undefined || entry.region === regionTab))) return false;
       if (needle === '') return true;
       if (foldSearchText(symbol.name ?? '').includes(needle)) return true;
       if (foldSearchText(symbol.eventTitle ?? '').includes(needle)) return true;

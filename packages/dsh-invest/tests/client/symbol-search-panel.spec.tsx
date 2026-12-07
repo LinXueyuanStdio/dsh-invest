@@ -370,6 +370,120 @@ describe('SymbolSearchPanel 的跨搜索多选', () => {
 });
 
 
+describe('SymbolSearchPanel 的市场分类', () => {
+  function source(
+    id: string,
+    zh: string,
+    en: string,
+    extra: Partial<SymbolSourceInfo> = {},
+  ): SymbolSourceInfo {
+    return {
+      id,
+      label: { zh, en },
+      assetClass: 'equity',
+      marketType: 'stock',
+      venue: { capabilities: { enumerate: true } },
+      ...extra,
+    };
+  }
+
+  it('港美股按标的地区拆成港股与美股；展示名认不出的 A 股源按说明归到 A 股', async () => {
+    const rows: SymbolCatalogRow[] = [
+      { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', base: '600519' },
+      { venue: 'tdx', market: 'stock', ticker: '000001', name: '平安银行', base: '000001' },
+      { venue: 'futu.sh', market: 'stock', ticker: '600036.SH', name: '招商银行', base: '600036.SH' },
+      { venue: 'longbridge', market: 'stock', ticker: '700.HK', name: '腾讯控股', base: '700.HK' },
+      { venue: 'longbridge', market: 'stock', ticker: 'AAPL.US', name: 'Apple', base: 'AAPL.US' },
+      { venue: 'binance', market: 'spot', ticker: 'BTC/USDT', name: 'Bitcoin', base: 'BTC', quote: 'USDT' },
+    ];
+    const searches: (readonly string[] | undefined)[] = [];
+    const sources: readonly SymbolSourceInfo[] = [
+      source('tencent', '腾讯行情', 'Tencent Finance'),
+      source('futu.sh', 'Futu 沪股', 'Futu Shanghai'),
+      source('tdx', '通达信盘后包', 'TDX end-of-day packages', {
+        description: {
+          zh: '通达信官网按日发布的沪深京 A 股盘后包：全市场日行情',
+          en: 'TDX daily packages: whole-market A-share end-of-day quotes',
+        },
+      }),
+      source('longbridge', '长桥 港股/美股', 'Longbridge HK/US'),
+      {
+        id: 'binance',
+        label: { zh: '币安', en: 'Binance' },
+        assetClass: 'crypto',
+        marketType: 'spot',
+        venue: { capabilities: { enumerate: true } },
+      },
+    ];
+    const api: SymbolCatalogPort = {
+      async sources() { return sources; },
+      async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
+      async catalogSearch(q, limit, offset, venues) {
+        searches.push(venues);
+        const scoped = venues === undefined ? rows : rows.filter((row) => venues.includes(row.venue));
+        const start = offset ?? 0;
+        const take = limit ?? 500;
+        return { ok: true, q, rows: scoped.slice(start, start + take), total: scoped.length, limit: take };
+      },
+      async catalogWarm() {
+        return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
+      },
+    };
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={api}
+        mode="dialog"
+        selection="single"
+        loadQuotes={async () => new Map()}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+
+    const tabs = (): readonly (string | null)[] => view
+      .queryAll('.dsh-invest-watchlist-add-tab')
+      .map((node) => node.textContent);
+    // 没有「港美股」也没有「股票」：长桥拆到港股/美股，通达信与 Futu 沪股归 A 股。
+    expect(tabs()).toEqual([
+      'add.tabAll',
+      'add.market.cn',
+      'add.market.hk',
+      'add.market.us',
+      'add.market.crypto',
+    ]);
+
+    const names = (): readonly (string | null)[] => view
+      .queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong')
+      .map((node) => node.textContent);
+    const clickTab = async (id: string): Promise<void> => {
+      const button = view.queryAll('.dsh-invest-watchlist-add-tab')
+        .find((node) => node.textContent === id) as HTMLButtonElement | undefined;
+      expect(button).toBeDefined();
+      await act(async () => { button!.click(); });
+      await settle(600);
+    };
+    const lastVenues = (): readonly string[] => searches[searches.length - 1] ?? [];
+
+    await clickTab('add.market.hk');
+    // 港股 tab 下推长桥（它同时有港/美行），但只画港股那几行。
+    expect(lastVenues()).toContain('longbridge');
+    expect(lastVenues()).not.toContain('tdx');
+    expect(names()).toEqual(['腾讯控股']);
+
+    await clickTab('add.market.us');
+    expect(names()).toEqual(['Apple']);
+
+    await clickTab('add.market.cn');
+    // 说明文字里的「沪深京 A 股」把通达信归到 A 股；股票按代码排。
+    expect(lastVenues()).toEqual(['futu.sh', 'tdx', 'tencent']);
+    expect(names()).toEqual(['平安银行', '招商银行', '贵州茅台']);
+
+    view.unmount();
+  });
+});
+
 describe('SymbolSearchPanel 的结果顺序', () => {
   it('先按相关度，再按市场与主流币', async () => {
     const rows: SymbolCatalogRow[] = [
