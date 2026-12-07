@@ -82,7 +82,7 @@ for (const marker of ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-roo
 }
 
 // 入口/页面 id 与 dataset / 场景 id 必须在产物里:改错一个字的表现是「装了但没有这一项」。
-for (const marker of ['market', 'dsh-invest-market', 'market:global', 'market:a-share-indices', 'eastmoney:movers']) {
+for (const marker of ['market', 'dsh-invest-market', 'market:global', 'market:a-share-indices', 'eastmoney:a-share-movers']) {
   if (!bothJs.includes(marker)) problems.push(`客户端产物里没有「${marker}」`);
 }
 

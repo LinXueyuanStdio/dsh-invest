@@ -54,7 +54,7 @@ export interface TurnoverPayload {
 // ── eastmoney:breadth ──────────────────────────────────────────────────────
 // MarketBreadth 在 `shared/scenes.ts`。
 
-// ── eastmoney:movers / capital-flow ────────────────────────────────────────
+// ── eastmoney:a-share-movers / capital-flow ────────────────────────────────────────
 
 export type {
   MoverRow,

@@ -508,7 +508,7 @@ describe('eastmoney:breadth', () => {
   });
 });
 
-describe('eastmoney:movers', () => {
+describe('eastmoney:a-share-movers', () => {
   it('四张榜各一次请求；行里保留净流入（可缺）', async () => {
     const { port, urls } = fakePort(moversBody);
     const payload = await read(providerOf(MOVERS_DATASET), { limit: 5 }, port);
