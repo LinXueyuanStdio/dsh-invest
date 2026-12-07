@@ -341,11 +341,6 @@ export function binanceExecutionFacet(
     credential: BINANCE_CREDENTIAL_FIELDS,
     adapter: createBinanceExchange(credentialStore === undefined ? {} : { credentialStore }),
     executorId: binanceExecutorId,
-    /*
-     * 图表下单的标的身份：行情面 `BTCUSD_PERP` / `linear-usdt:BTCUSDT` 折成交易面
-     * `BTC/USD:BTC` / `BTC/USDT`。执行器的 `binanceSymbol()` / `binanceCoinmSymbol()`
-     * 都认这个形式，持仓与风控白名单也从这里对齐 —— 不要在客户端再拼一遍。
-     */
     // COIN-M 没有 paper；全局 caps.modes 表达不了，必须按市场收窄。
     modesFor: binanceModesFor,
     createIn(mode, market, scope) {

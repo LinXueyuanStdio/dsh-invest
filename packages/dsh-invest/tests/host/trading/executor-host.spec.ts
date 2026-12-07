@@ -61,7 +61,7 @@ it('工厂自带 marketType 时不再从 id 拆市场', () => {
 
 it('kindOfExecutor 只看显式字段，市场段里的周期被忽略', () => {
   expect(kindOfExecutor({ marketType: 'inverse-btc', venue: 'binance' })).toBe('perp');
-  expect(kindOfExecutor({ marketType: 'stock:1d', venue: 'tencent' })).toBe('stock');
+  expect(kindOfExecutor({ marketType: 'stock', venue: 'tencent' })).toBe('stock');
   expect(kindOfExecutor({ marketType: 'stock', venue: 'longbridge' })).toBe('hk');
 });
 

@@ -41,7 +41,7 @@ const MAX_TICKERS = 3;
 /**
  * 代码 → eastmoney 的 instrument id（venue 按市场拆分后）。
  *
- * 与 provider 的 `instrumentIdOf` 同一套代码段：沪 5/6/9/11/12、北 4/8、其余深市。
+ * 与东财的目录号段同一套判据：沪 5/6/9/11/12、北 4/8、其余深市。
  * @param code - 裸 6 位 A 股代码。
  * @returns 结构化目标（`venue` + `ticker`）。
  */

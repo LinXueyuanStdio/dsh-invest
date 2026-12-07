@@ -49,7 +49,7 @@ describe('lake legacy routes under read-only', () => {
     for (const [method, route] of cases) {
       const res = fakeRes();
       await runtime.handle(fakeReq(method, route, JSON.stringify({
-        seriesIds: ['fake:spot:AAA:trade:5m'], from: NOW - DAY, id: 1, venue: 'fake',
+        series: [{ venue: 'fake', marketType: 'spot', symbol: 'AAA', kind: 'trade', tf: '5m' }], from: NOW - DAY, id: 1, venue: 'fake',
       })), res as never, route);
       expect(res.statusCode, `${method} ${route}`).toBe(409);
       expect(JSON.parse(res.body).code).toBe('lake-read-only');
@@ -67,7 +67,7 @@ describe('lake legacy routes under read-only', () => {
 
     const res = fakeRes();
     const handled = await runtime.handle(fakeReq('POST', '/lake/backfill', JSON.stringify({
-      seriesIds: ['fake:spot:AAA:trade:5m'], from: NOW - DAY, to: NOW,
+      series: [{ venue: 'fake', marketType: 'spot', symbol: 'AAA', kind: 'trade', tf: '5m' }], from: NOW - DAY, to: NOW,
     })), res as never, '/lake/backfill');
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(202);

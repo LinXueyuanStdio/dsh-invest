@@ -322,7 +322,10 @@ describe('lake routes', () => {
     const res = fakeRes();
     await handleLakeRoute(
       req('POST', '/lake/backfill', JSON.stringify({
-        seriesIds: ['binance:usdm:BTCUSDT:trade:5m', 'binance:usdm:BTCUSDT:trade:1h'],
+        series: [
+          { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' },
+          { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '1h' },
+        ],
         from: NOW - 86_400_000,
         to: NOW,
       })),
@@ -928,12 +931,14 @@ describe('lake download intents', () => {
 describe('lake routes backfill validation', () => {
   it('非法 seriesId 或条数超限返回 400', async () => {
     const bad = fakeRes();
-    await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ seriesIds: ['a'], from: 10, to: 10 })), bad, '/lake/backfill', deps());
+    await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ series: [{ venue: 'binance', marketType: 'usdm', symbol: '', kind: 'trade', tf: '5m' }], from: 10, to: 10 })), bad, '/lake/backfill', deps());
     expect(bad.status).toBe(400);
 
     const many = fakeRes();
-    const seriesIds = Array.from({ length: 101 }, (_, i) => `binance:usdm:S${i}:trade:5m`);
-    await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ seriesIds, from: 1, to: 10 })), many, '/lake/backfill', deps());
+    const series = Array.from({ length: 101 }, (_, i) => ({
+      venue: 'binance', marketType: 'usdm', symbol: `S${i}`, kind: 'trade', tf: '5m',
+    }));
+    await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ series, from: 1, to: 10 })), many, '/lake/backfill', deps());
     expect(many.status).toBe(400);
   });
 });
