@@ -150,6 +150,7 @@ export const DICT_ZH = {
   'form.event.subject.remove': '删除',
   'form.event.subject.venue': '市场',
   'form.event.subject.ticker': '代码',
+  'form.event.subject.ticker.missing': '第 {row} 个标的缺少代码',
   'form.event.subject.market': '市场键（可选）',
   'form.event.subject.empty': '没有标的；全市场检索类事件可以不填',
   'form.event.keywords': '判定关键词',

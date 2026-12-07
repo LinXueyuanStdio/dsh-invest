@@ -236,14 +236,21 @@ function keywordsOf(text: string): string[] {
 }
 
 /** 草稿 → 事件订阅 spec + 任务 timing；校验失败返回一句带字段的说明。 */
-function eventOf(draft: Draft): { ok: true; spec: EventWatchSpec; timing: ScheduleRuleInput } | { ok: false; message: string } {
+function eventOf(draft: Draft, t: Translate): { ok: true; spec: EventWatchSpec; timing: ScheduleRuleInput } | { ok: false; message: string } {
   const title = draft.title.trim();
   const query = draft.query.trim();
   const everyMinutes = Number(draft.eventEveryMinutes);
   const lookbackMinutes = Number(draft.lookbackMinutes);
-  const subjects = draft.subjects
-    .map((one) => ({ venue: one.venue.trim(), ticker: one.ticker.trim(), ...(one.market === undefined ? {} : { market: one.market }) }))
-    .filter((one) => one.ticker !== '');
+  const subjects = draft.subjects.map((one) => ({
+    venue: one.venue.trim(),
+    ticker: one.ticker.trim(),
+    ...(one.market === undefined ? {} : { market: one.market }),
+  }));
+  // 缺代码的标的以前被静默丢掉，订阅会悄悄变成全市场；这里直接拦下。
+  const missingTicker = subjects.findIndex((one) => one.ticker === '');
+  if (missingTicker >= 0) {
+    return { ok: false, message: t('form.event.subject.ticker.missing', { row: String(missingTicker + 1) }) };
+  }
   const keywords = keywordsOf(draft.keywordsText);
   const prompt = draft.judgePrompt.trim();
   const spec = {
@@ -335,7 +342,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     // 编辑同一种处理器时保留它的 payload；换处理器则不把旧 payload 带过去。
     const sameHandler = draft.mode === 'edit' && task !== undefined && task.handler === draft.handler;
     if (draft.handler === EVENT_ALERT_HANDLER) {
-      const event = eventOf(draft);
+      const event = eventOf(draft, t);
       if (!event.ok) { setError(event.message); return; }
       timing = event.timing;
       // cursor / occurrenceKey 窗口属于这条订阅的运行状态，编辑 spec 不该把它清掉。

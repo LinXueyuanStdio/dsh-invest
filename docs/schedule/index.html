@@ -583,7 +583,7 @@ ctx.investEventWatch.list() → EventWatchInfo[]</code></pre>
             <tr><td><code>title</code></td><td>1..120</td><td>提醒标题；也是宿主投递任务的标题前缀。</td></tr>
             <tr><td><code>subjects</code></td><td><code>{ venue, ticker, market? }[]</code></td>
               <td>结构化标的；<b>不解析 instrument 串</b>。表单给 venue / ticker / 可选市场键；
-                全市场检索类事件可以省略。</td></tr>
+                全市场检索类事件可以省略；只订阅 <code>dsh-invest:detail</code> 时必填。</td></tr>
             <tr><td><code>query</code></td><td>1..2000</td><td>自然语言查询；关键词/模型判定的主输入。</td></tr>
             <tr><td><code>sources</code></td><td>string[]，可省</td><td>只跑这些源；缺省 = 全部已注册源。</td></tr>
             <tr><td><code>every</code></td><td>≥60s，整分钟</td><td>轮询节奏；任务 timing 也由它生成。</td></tr>
