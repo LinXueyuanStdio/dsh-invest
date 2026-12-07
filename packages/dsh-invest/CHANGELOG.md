@@ -14,6 +14,20 @@
 - **图表标签页支持右键重命名**：改名写进 `chart.json` 的 `name`，之后不再跟随标的；
   没改过名的标签默认显示标的名称，换标的后自动更新，同名时按标签位置编号。
 
+- **执行会话的操作面按需展开**：`executor.snapshot` / `executor.actions` 默认回摘要
+  （快照不带 `actions` / `activity` / `turns`，`orders` / `fills` / `inbox` 只回尾页；
+  动作只回名字与参数名），要全量用 `detail=full` 或 `name` / `include`。新增
+  `executor.market`（现价与 `minNotional` / `stepSize` 等合约规格）、`executor.events`
+  （脱敏后的原始事件，按 `type` / `seq` 收窄）与 `executor.paths`（`session.sqlite`
+  与锁的真实路径）。
+
+- **动作面自描述**：每个动作声明 `returns` / `examples` / `errors` / `links`；
+  `list_actions` 裸调用回按前缀分组的索引，带 `query` 时按正则匹配并附完整参数
+  schema，`view_action` 看单个动作。不带 `auto_open_path` 时不再打开面板。
+
+- **执行会话的卡片仪表盘改用 masonry 网格**：与发现页共用同一套 8px 自动行布局，
+  ≥680 / 1200 / 1900px 逐档加列；动作页的固定主/侧栏换成窄卡、双列与整行。
+
 ### Changed
 
 - **执行会话的持仓/订单/成交完全结构化**：`ExecutorSessionView` 与 `session.log` 上的
@@ -49,6 +63,19 @@
   不再带市场段，市场写在 `VenueSymbol.market`；`instrumentIdOf` 增加可选 `market`。
   客户端删除 `chart-avatar.tickerOf` / `symbol-search-picker.tickerOf`，改用结构字段。
 
+- **行情页的同义多源槽位改订阅场景**：ETF 持仓、股东户数、个股四榜、全球指数与 ETF
+  排行不再由客户端直订候选 dataset；新增 `instrument:etf-holdings` /
+  `instrument:shareholder-count` / `market:a-share-movers` 等场景与 provider 绑定。
+  东财的 `movers` dataset 改名 `a-share-movers`，与新浪及场景 id 对齐。
+
+- **价格预警与事件提醒改订阅推送**：前端去掉 `tasks` / `alerts` 轮询，改由 mux
+  推送；页面不在时错过的命中在回来时补发 toast。
+
+- **旧 binance 执行器 id 完全迁移**：`usdm` / `coinm` 兼容分支删除，核心与 provider
+  只认 `linear-usdt` / `inverse-btc`。旧会话用
+  `node packages/dsh-invest/scripts/migrate-executor-session-id.mjs <workspace...> --write`
+  一次性改写（先停会话；脚本用 `VACUUM INTO` 留备份）。
+
 ### Removed
 
 - **`ready` 帧不再携带 dataset 目录**：浏览器侧没有消费者，但每条 WS 连接都要重新
@@ -77,6 +104,29 @@
   `ChartDocument.instrument` 与新增的 `workspaceInstruments`（按 cell id）携带；
   provider 的市场事实与 Vela 状态栏/对象树图标都从结构字段来。旧的
   `VENUE:MARKET:TICKER` 只在读旧文档/外部字符串时解析一次。
+- **审批不再重复与过期**：同一个 action 已有待裁决审批时不再重复挂卡；视图只画每个
+  action 的最新一条，过期且未裁决的请求从 `approvals` / `pendingApprovals` /
+  `attention` 里移除。
+- **空轮次不再进 chat**：纯行情推送且没有可执行项时不再开空 cycle；历史日志里的
+  「行情推送 / 已完成」空轮次不再画轮次头。
+- **页面失败时仍有退路**：执行会话页与页面栈在渲染失败时给出「重试 / 返回 / 返回
+  首页」；退出口经 context 下发给页面内部，独立挂载时退回服务单例。
+- **订阅投递有背压**：K 线按 bar time 只投已收盘或被下一根替换的那一根，最新值
+  kind 只留最后一帧，其余队列满丢最旧；action/result 的失败原因带进 `inbox` 与
+  `activity`，agent 不必翻事件日志才知道为什么被拒。
+- **整份设置不再被拆成两个文件**：工作区根是 `$DSH_HOME` 的父目录时，全局与工作区
+  指向同一个 `settings.json`；判据落在真实路径（含符号链接）上，命中时退回单文件
+  读写并作废全局 store 的内存缓存。
+- **组合视图跳过旧检查点里的展示串标的**：`PROJECTION_STATE_VERSION` 升到 3，旧
+  检查点回落到事件重放，`portfolio.list` / `status` 不再整片不可用。
+- **触发器与 agent 订阅的 key 对齐**：`session-signals` 的投递形状改成
+  `{ dataset, params: { sessionId } }`，webhook 不再永远 `no-agent`。
+- **执行器身份补回**：ccxt 的 live/testnet 执行器补回 venue 与账户能力，binance
+  testnet/实盘补回凭据环境变量名；执行器身份与账户能力纳入一致性检查。
+- **湖与两融**：湖身份按市场键选，两融翻页与腾讯子 venue 修复；reader 自建的
+  Intent 遇致命错误后删除。
+- **symbol search 的 venue 范围下沉到服务端**：查询带 `q + venues` 走
+  `/catalog/search`，不再先拉整份目录在浏览器里过滤。
 
 ## [0.5.0] - 2026-12-04
 
