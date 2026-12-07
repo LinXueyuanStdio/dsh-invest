@@ -9,7 +9,8 @@ import type { DepthSnapshot } from '../shared/detail.ts';
 import { marketOfKey } from '../shared/invest/identity.ts';
 import type { BookQuery, PushQuery } from './stream-types.ts';
 import type { MarketStream } from './chart/market-stream.ts';
-import { marketIdentityOfTicker } from './chart/venue-market.ts';
+import { marketIdentityIn, marketIdentityOfTicker } from './chart/venue-market.ts';
+import { hostVenueInfo } from './chart/host-provider.ts';
 import { withSessionHeader } from './session.ts';
 
 /** 盘口首帧的等待上限：页面 socket 握手 + 宿主建上游都要时间。 */
@@ -30,7 +31,11 @@ const BOOK_FIRST_TIMEOUT_MS = 10_000;
  * 那一行就被判 `not-covered`，盘口永远空着。
  */
 export function pushQueryOf(venue: string, instrument: string, market: string): PushQuery {
-  const identity = marketIdentityOfTicker(instrument) ?? marketOfKey(market.trim().toLowerCase());
+  const info = hostVenueInfo(venue);
+  /* ticker 自带的市场键优先于执行器的粗 marketType（旧口径以 ticker 为准）。 */
+  const identity = marketIdentityOfTicker(instrument, info)
+    ?? marketIdentityIn(info, market)
+    ?? marketOfKey(market.trim().toLowerCase());
   return {
     venue,
     ticker: instrument,
