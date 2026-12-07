@@ -248,7 +248,7 @@ function callFor(messages) {
   if (calls.length === 0 || last === undefined) return list;
   // 客户端 shell 还没连上时导航是 no-op（broker 的 connected=false），重试一次。
   if (/"connected"\s*:\s*false/.test(last)) return list;
-  if (last.includes('"actions"')) {
+  if (last.includes('"groups"')) {
     return {
       action: 'account.create',
       args: {

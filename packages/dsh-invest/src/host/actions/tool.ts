@@ -115,8 +115,8 @@ export const TOOL_NAME = 'invest_action';
 export const TOOL_DESCRIPTION =
   '调用 dsh-invest 的一个动作或元操作。参数只有 name 与 args。\n'
   + '1) 元操作(只发现,不执行):\n'
-  + '· list_actions —— 列出动作名/title/side/class/args schema;args.query 按名称或标题过滤,args.auto_open_path 把面板停在 chart / watchlist / strategy 或插件页。没有页面时也返回清单,并在 reminder 里说明原因;客户端动作只在画着本会话的页面 ready 后出现。\n'
-  + '· view_action —— 读一个动作的完整参数 schema、示例与副作用;args.name 是动作名(如 chart.run_script)。清单被截断或参数不确定时先查它。\n'
+  + '· list_actions —— 发现动作。不带 query 时只回索引(动作名按前缀分组,不含参数 schema);args.query 是不区分大小写的正则,匹配动作名与标题,命中项带完整参数 schema(如 {"query":"executor|会话"})。args.auto_open_path 把面板停在 chart / watchlist / strategy 或插件页。没有页面时也返回索引,并在 reminder 里说明原因;客户端动作只在画着本会话的页面 ready 后出现。\n'
+  + '· view_action —— 读一个动作的完整参数 schema、示例与副作用;args.name 是动作名(如 chart.run_script)。索引里看不出参数时用它,不要猜参数名。\n'
   + '2) 其余 name 都是正常动作调用:args 按该动作的 schema 填;先 list_actions / view_action 查清楚,不要猜参数名。\n'
   + '· 每个动作带 returns(成功结果形状)、examples(可照抄的参数)、links(联动:下一步常接哪个动作);错误码在 errors 里。\n'
   + '执行面:动作默认在后台执行,不需要打开面板。class=render(截图类)必须由画着本会话的页面执行;class=display 只把结果建议到某个页面。\n'
@@ -241,37 +241,44 @@ export async function invoke(
      */
     const autoOpenPath = args?.auto_open_path;
     const target = typeof autoOpenPath === 'string' ? autoOpenPath : undefined;
-    const query = typeof args?.query === 'string' ? args.query.trim().toLowerCase() : '';
+    const rawQuery = args?.query;
+    if (rawQuery !== undefined && typeof rawQuery !== 'string') {
+      return failure('bad-args', 'query 必须是字符串形式的正则表达式,例如 {"query":"executor|会话"}');
+    }
+    const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
+    let matcher: RegExp | undefined;
+    if (query !== '') {
+      try {
+        matcher = new RegExp(query, 'i');
+      } catch (error) {
+        return failure(
+          'bad-args',
+          `query 不是合法的正则表达式:${query}(${error instanceof Error ? error.message : String(error)})`,
+        );
+      }
+    }
     const ensured = await broker.ensurePage(target, context);
     // 清单在**摆好之后**取:页面刚 ready 时它就是新页面的自报,agent 不必再猜。
     const manifest = broker.manifest(context);
     /*
-     * `query` 是清单的窄化入口,不是新动作:动作数量已经过百,而参数 schema 是
-     * 正文里最占体积的部分。按名称/标题做子串过滤,让 agent 只读它要用的那一组。
+     * 两层披露:
+     *  · 裸调用只回**索引**(动作名按前缀分组),不带参数 schema —— 动作数已过百,
+     *    正文里最占体积的就是 schema;索引让「有哪些能力」这一步保持便宜。
+     *  · 带 query 才回命中动作的完整 schema:query 是正则,同时匹配名字与标题,
+     *    agent 既能按域缩窄,也能用中文标题找能力。
      */
-    const body = query === ''
-      ? manifest
-      : {
-        ...manifest,
-        actions: manifest.actions.filter((action) =>
-          `${action.name} ${action.title}`.toLowerCase().includes(query)),
-      };
+    const body: Record<string, unknown> = matcher === undefined
+      ? indexManifest(manifest)
+      : boundedManifest(queryManifest(manifest, matcher, query), query);
+    if (ensured.opened) return { ok: true, result: body };
     /*
-     * 预算兜底:动作再涨下去,完整清单迟早会超。超了就把参数 schema 摘掉并明说
-     * 「用 query 读」——名字与标题仍然一条不少,绝不让后半张清单被静默截掉。
-     */
-    const bounded = JSON.stringify(body).length > MAX_MANIFEST_CHARS
-      ? compactManifest(body)
-      : body;
-    if (ensured.opened) return { ok: true, result: bounded };
-    /*
-     * `reminder` 必须排在 `actions` **前面**:渲染层按预算截断(普通结果 4000;
+     * `reminder` 必须排在正文 **前面**:渲染层按预算截断(普通结果 4000;
      * 清单有自己的一档),清单越长越可能被截。写在最后等于写进被截掉的那一半 ——
      * agent 只会看到清单、看不到「面板没开」。
      */
     return {
       ok: true,
-      result: { reminder: autoOpenReminder(target, ensured), ...bounded },
+      result: { reminder: autoOpenReminder(target, ensured), ...body },
     };
   }
   if (input.name === 'view_action') {
@@ -359,6 +366,74 @@ function placeholderOf(property: unknown): unknown {
   }
 }
 
+/** 索引里的分组:同一前缀的动作名。 */
+interface ActionGroup {
+  readonly prefix: string;
+  readonly count: number;
+  readonly actions: readonly string[];
+}
+
+/** 裸调用返回的索引提示。写成一句话,agent 不用从字段名反推下一步。 */
+const INDEX_HINT =
+  '这是动作索引(只有动作名,没有参数 schema)。'
+  + '用 {"name":"list_actions","args":{"query":"<正则>"}} 读某一组的完整参数 schema:'
+  + 'query 不区分大小写,按动作名与标题做正则匹配,例如 "executor|会话";'
+  + '单条完整定义用 {"name":"view_action","args":{"name":"<动作名>"}}。';
+
+/**
+ * 把清单压成索引:动作名按前缀分组,其余(schema/示例/返回形状/联动)一律不带。
+ *
+ * 这是清单的第一层。发现调用最常见的用途是「这台机器能做什么」,而不是「这个动作
+ * 要哪些参数」;把 schema 放在第一层会让每次发现都背上一百多条参数定义。
+ * @param manifest - 运行期清单。
+ * @returns 索引正文,字段顺序把 `client` 放最前(渲染层可能截断)。
+ */
+function indexManifest(manifest: ActionManifest): Record<string, unknown> {
+  const groups = new Map<string, string[]>();
+  for (const action of manifest.actions) {
+    const dot = action.name.indexOf('.');
+    const prefix = dot <= 0 ? action.name : action.name.slice(0, dot);
+    const names = groups.get(prefix);
+    if (names === undefined) groups.set(prefix, [action.name]);
+    else names.push(action.name);
+  }
+  const rows: ActionGroup[] = [...groups].map(([prefix, names]) => ({
+    prefix,
+    count: names.length,
+    actions: names,
+  }));
+  return {
+    client: manifest.client,
+    indicatorEngines: manifest.indicatorEngines,
+    actionCount: manifest.actions.length,
+    hint: INDEX_HINT,
+    groups: rows,
+  };
+}
+
+/**
+ * 按正则窄化清单,命中项保留完整定义。
+ * @param manifest - 运行期清单。
+ * @param matcher - 已编译的正则(带 `i`)。
+ * @param query - 原始查询串,只用于提示文案。
+ * @returns 命中清单;没有命中时附一句可操作的提示。
+ */
+function queryManifest(
+  manifest: ActionManifest,
+  matcher: RegExp,
+  query: string,
+): ActionManifest & { readonly hint?: string } {
+  const actions = manifest.actions.filter((action) =>
+    matcher.test(action.name) || matcher.test(action.title));
+  if (actions.length > 0) return { ...manifest, actions };
+  return {
+    ...manifest,
+    actions,
+    hint: `没有动作匹配 /${query}/i;query 是正则,匹配动作名与标题。`
+      + '换个更短的关键词,或先看裸清单里的分组名。',
+  };
+}
+
 /** 普通结果正文最多带这么多字符;再长就截断,别把一次动作撑满模型上下文。 */
 const MAX_RESULT_CHARS = 4000;
 
@@ -371,8 +446,26 @@ const MAX_RESULT_CHARS = 4000;
  */
 const MAX_MANIFEST_CHARS = 32_000;
 
+/**
+ * 一组命中超出预算时退回名字+标题,否则原样返回完整 schema。
+ * @param manifest - 带 query 的清单。
+ * @param query - 原始查询串,写进降级提示。
+ * @returns 有界正文。
+ */
+function boundedManifest(
+  manifest: ActionManifest & { readonly hint?: string },
+  query: string,
+): Record<string, unknown> {
+  return JSON.stringify(manifest).length > MAX_MANIFEST_CHARS
+    ? compactManifest(manifest, query)
+    : { ...manifest };
+}
+
 /** 超预算时的降级清单:名字与标题保留,参数 schema 靠 `query` 按需读。 */
-function compactManifest(manifest: ActionManifest): Record<string, unknown> {
+function compactManifest(
+  manifest: ActionManifest,
+  query?: string,
+): Record<string, unknown> {
   return {
     ...manifest,
     actions: manifest.actions.map((action) => ({
@@ -383,8 +476,8 @@ function compactManifest(manifest: ActionManifest): Record<string, unknown> {
       idempotency: action.idempotency,
       ...(action.displayAt === undefined ? {} : { displayAt: action.displayAt }),
     })),
-    hint: '清单超出单次渲染预算:上面只有动作名/标题/执行侧。'
-      + '用 {"name":"list_actions","args":{"query":"<关键词>"}} 读某一组的参数 schema,'
+    hint: '这一组超出单次渲染预算:上面只有动作名/标题/执行侧。'
+      + (query === undefined ? '' : `把 query 的 /${query}/i 收窄,`)
       + '或用 {"name":"view_action","args":{"name":"<动作名>"}} 读单条。',
   };
 }
@@ -591,7 +684,7 @@ export function registerInvestActionTool(
         },
         args: {
           type: 'object',
-          description: '动作参数,缺省为空对象。元操作参数:list_actions 用 query / auto_open_path;view_action 用 name。具体动作按其 args schema 填',
+          description: '动作参数,缺省为空对象。元操作参数:list_actions 用 query(正则) / auto_open_path;view_action 用 name。具体动作按其 args schema 填',
           properties: {
             auto_open_path: {
               type: 'string',
@@ -599,7 +692,7 @@ export function registerInvestActionTool(
             },
             query: {
               type: 'string',
-              description: '仅 list_actions:按动作名/标题的子串过滤(如 detail / download / trade)',
+              description: '仅 list_actions:不区分大小写的正则,匹配动作名与标题,返回命中动作的完整参数 schema(如 executor|会话);省略 = 只回按前缀分组的动作名索引',
             },
             name: {
               type: 'string',

@@ -469,7 +469,10 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   check(registeredTools.length === 1, 'apply 注册了 invest_action 工具', String(registeredTools.length));
   check(registeredTools[0]?.name === 'invest_action', '工具名是 invest_action',
     String(registeredTools[0]?.name));
-  const appliedToolResult = await registeredTools[0].execute({ name: 'list_actions' });
+  const appliedToolResult = await registeredTools[0].execute({
+    name: 'list_actions',
+    args: { query: '^backtest\\.run$' },
+  });
   check(appliedToolResult?.ok === true, 'invest_action 的 list_actions 可执行',
     JSON.stringify(appliedToolResult));
   check(
@@ -478,14 +481,21 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     'apply 注册了 backtest.run 宿主动作(没有页面也能发现)',
     JSON.stringify(appliedToolResult?.result?.actions?.map((action) => action.name)),
   );
+  const appliedIndex = await registeredTools[0].execute({ name: 'list_actions' });
+  check(
+    Array.isArray(appliedIndex?.result?.groups)
+      && appliedIndex.result.groups.some((group) => group.actions?.includes('backtest.run')),
+    '裸 list_actions 只回按前缀分组的索引',
+    JSON.stringify(appliedIndex?.result?.groups),
+  );
   const appliedToolLine = registeredTools[0].output.render(
     { name: 'list_actions' },
-    appliedToolResult,
+    appliedIndex,
   );
   check(
     typeof appliedToolLine?.[0]?.text === 'string'
       && appliedToolLine[0].text.includes('"connected"')
-      && appliedToolLine[0].text.includes('"actions"'),
+      && appliedToolLine[0].text.includes('"groups"'),
     '工具 render(args, value) 把清单正文带到模型',
     JSON.stringify(appliedToolLine),
   );

@@ -37,9 +37,23 @@ import {
 } from '../../../src/shared/actions.ts';
 import type { IndicatorEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
-/** `list_actions` 返回的清单形状。 */
+/** `list_actions` 带 query 时返回的清单形状。 */
 interface Manifest {
   readonly actions: readonly InvestActionInfo[];
+  readonly client: { readonly connected: boolean; readonly paths: readonly string[]; readonly path?: string };
+  readonly indicatorEngines: readonly IndicatorEngineInfo[];
+  readonly hint?: string;
+}
+
+/** 裸 `list_actions` 返回的索引形状。 */
+interface IndexManifest {
+  readonly actionCount: number;
+  readonly groups: readonly {
+    readonly prefix: string;
+    readonly count: number;
+    readonly actions: readonly string[];
+  }[];
+  readonly hint?: string;
   readonly client: { readonly connected: boolean; readonly paths: readonly string[]; readonly path?: string };
   readonly indicatorEngines: readonly IndicatorEngineInfo[];
 }
@@ -87,9 +101,24 @@ function makeBroker(options: {
 }
 
 /** 取成功结果的 `result`;失败时让用例带着码失败。 */
-function manifestOf(result: ActionResult): Manifest {
+function resultOf(result: ActionResult): Record<string, unknown> {
   if (!result.ok) throw new Error(`预期成功,实际是 ${result.code}: ${result.message}`);
-  return result.result as Manifest;
+  return result.result as Record<string, unknown>;
+}
+
+/** 取成功结果并断言是 query 清单。 */
+function manifestOf(result: ActionResult): Manifest {
+  return resultOf(result) as unknown as Manifest;
+}
+
+/** 取成功结果并断言是裸索引。 */
+function indexOf(result: ActionResult): IndexManifest {
+  return resultOf(result) as unknown as IndexManifest;
+}
+
+/** 索引里全部动作名(按分组顺序摊平)。 */
+function indexedNames(index: IndexManifest): string[] {
+  return index.groups.flatMap((group) => [...group.actions]);
 }
 
 /** 断言失败码,并把失败结果返回给后续断言。 */
@@ -101,20 +130,25 @@ function expectCode(result: ActionResult, code: ActionErrorCode): Extract<Action
 }
 
 describe('list_actions 与合并清单', () => {
-  test('合并两侧清单,宿主动作只暴露元数据,没有客户端时如实说 false', async () => {
+  test('裸调用只回索引:按前缀分组动作名,不带参数 schema', async () => {
     const broker = makeBroker({
       host: [hostAction('backtest.run')],
       client: [clientAction('chart.get_state')],
     });
-    const manifest = manifestOf(await invoke(broker, { name: 'list_actions' }));
+    const index = indexOf(await invoke(broker, { name: 'list_actions' }));
 
-    expect(manifest.actions.map((action) => action.name)).toEqual(['backtest.run', 'chart.get_state']);
-    expect(manifest.actions[0]).not.toHaveProperty('run');
-    expect(manifest.client).toEqual({ connected: false, paths: [] });
-    expect(manifest.indicatorEngines).toEqual([]);
+    expect(index.actionCount).toBe(2);
+    expect(index.groups).toEqual([
+      { prefix: 'backtest', count: 1, actions: ['backtest.run'] },
+      { prefix: 'chart', count: 1, actions: ['chart.get_state'] },
+    ]);
+    expect(index.hint).toContain('query');
+    expect(index.hint).toContain('view_action');
+    expect(index.client).toEqual({ connected: false, paths: [] });
+    expect(index.indicatorEngines).toEqual([]);
   });
 
-  test('query 按名称/标题过滤,匹配到的动作仍带完整参数 schema', async () => {
+  test('query 是正则,匹配名称或标题,命中项带完整参数 schema', async () => {
     const broker = makeBroker({
       host: [
         hostAction('detail.read', { title: '读一个标的的详情' }),
@@ -122,15 +156,28 @@ describe('list_actions 与合并清单', () => {
         hostAction('trade.place', { title: '下一张订单' }),
       ],
     });
-    const byName = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'detail' } }));
+    const byName = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: '^detail\\.' } }));
     expect(byName.actions.map((action) => action.name)).toEqual(['detail.read', 'detail.providers']);
     expect(byName.actions[0]?.args).toEqual({ type: 'object' });
+    // 清单里只有元数据,执行体不出宿主。
+    expect(byName.actions[0]).not.toHaveProperty('run');
     // 标题也参与匹配:agent 不需要知道确切的动作名才能找到能力。
     const byTitle = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: '订单' } }));
     expect(byTitle.actions.map((action) => action.name)).toEqual(['trade.place']);
-    // 没有命中时是一份空清单,而不是把全部动作倒出来。
+    // 正则的或与分组也照常工作。
+    const byRegex = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'detail|trade' } }));
+    expect(byRegex.actions.map((action) => action.name)).toEqual(['detail.read', 'detail.providers', 'trade.place']);
+    // 没有命中时是一份空清单,而不是把全部动作倒出来;并给下一步提示。
     const none = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'zzz' } }));
     expect(none.actions).toEqual([]);
+    expect(none.hint).toContain('正则');
+  });
+
+  test('query 不是合法正则时回 bad-args,并给出形状', async () => {
+    const broker = makeBroker({ host: [hostAction('detail.read')] });
+    const invalid = expectCode(await invoke(broker, { name: 'list_actions', args: { query: '[' } }), 'bad-args');
+    expect(invalid.message).toContain('正则');
+    expectCode(await invoke(broker, { name: 'list_actions', args: { query: 42 } }), 'bad-args');
   });
 
   test('清单超预算时降级为名字+标题并明说用 query,而不是静默截断', async () => {
@@ -138,7 +185,7 @@ describe('list_actions 与合并清单', () => {
     const host = Array.from({ length: 80 }, (_, index) =>
       hostAction(`bulk.${index}`, { args: bulkArgs }));
     const broker = makeBroker({ host });
-    const result = await invoke(broker, { name: 'list_actions' });
+    const result = await invoke(broker, { name: 'list_actions', args: { query: '^bulk\\.' } });
     if (!result.ok) throw new Error(result.message);
     const body = result.result as {
       actions: Array<Record<string, unknown>>;
@@ -433,8 +480,8 @@ describe('invoke(工具参数的形状)', () => {
   test('list_actions 是工具内处理的伪动作,不要求注册', async () => {
     const broker = makeBroker();
     const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'invest' } });
-    expect(manifestOf(result).actions).toEqual([]);
-    expect(manifestOf(await invoke(broker, { name: 'list_actions' })).actions).toEqual([]);
+    expect(indexOf(result).groups).toEqual([]);
+    expect(indexOf(await invoke(broker, { name: 'list_actions' })).groups).toEqual([]);
   });
 
   test('list_actions 的 auto_open_path 在返回清单前触发导航', async () => {
@@ -653,9 +700,11 @@ describe('registerInvestActionTool', () => {
     const [block] = definition.output.render(args, ok);
     expect(block).toMatchObject({ type: 'text' });
     expect(block?.type === 'text' ? block.text : '').toContain('完成(');
-    // 只有 render 的输出到得了模型:清单正文必须真的在里面。
+    // 只有 render 的输出到得了模型:索引正文必须真的在里面。
     expect(block?.type === 'text' ? block.text : '').toContain('backtest.run');
-    expect(block?.type === 'text' ? block.text : '').toContain('"args"');
+    // 裸调用只回索引,不背参数 schema。
+    expect(block?.type === 'text' ? block.text : '').toContain('"groups"');
+    expect(block?.type === 'text' ? block.text : '').not.toContain('"args"');
     expect(block?.type === 'text' ? block.text : '').toContain('"connected"');
 
     const bad = await definition.execute({ name: 'nope' });
@@ -980,10 +1029,10 @@ describe('apply 的接线', () => {
     expect(host.tools).toHaveLength(1);
     expect(host.tools[0]!.name).toBe(TOOL_NAME);
     const result = await host.tools[0]!.execute({ name: 'list_actions' });
-    const manifest = manifestOf(result);
-    // 回测是 apply 自带的宿主动作:没有页面时也必须在清单里。
+    const index = indexOf(result);
+    // 回测是 apply 自带的宿主动作:没有页面时也必须在索引里。
     // 顺序不是契约(登记的先后),所以只钉「该在的都在、且没有重名」。
-    const names = manifest.actions.map((action) => action.name);
+    const names = indexedNames(index);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual(expect.arrayContaining([
       'account.list', 'account.status', 'account.create', 'strategy.list', 'strategy.status',
@@ -992,8 +1041,19 @@ describe('apply 的接线', () => {
       'allocation.list', 'allocation.replace', 'audit.list', 'network.egress_ip', 'backtest.run',
       'detail.read', 'detail.providers',
     ]));
-    expect(manifest.client).toEqual({ connected: false, paths: [] });
-    expect(manifest.indicatorEngines).toEqual([]);
+    expect(index.client).toEqual({ connected: false, paths: [] });
+    expect(index.indicatorEngines).toEqual([]);
+
+    // agent 的典型用法:query 一个域,拿回这一组的完整 schema。
+    const executor = manifestOf(await host.tools[0]!.execute({
+      name: 'list_actions',
+      args: { query: 'executor' },
+    }));
+    expect(executor.actions.map((action) => action.name)).toEqual(
+      expect.arrayContaining(['executor.list', 'executor.create']),
+    );
+    expect(executor.actions.find((action) => action.name === 'executor.list')?.args)
+      .toBeDefined();
 
     // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
     host.cleanups.at(-1)?.();
@@ -1001,19 +1061,29 @@ describe('apply 的接线', () => {
     expect(host.tools).toHaveLength(0);
   });
 
-  test('清单渲染有自己的预算:动作过百时后半张清单(详情/下载)仍在', async () => {
+  test('裸索引装下全部动作名;query 结果按清单自己的预算渲染', async () => {
     const host = fakeHost();
     apply(host.ctx as never);
     const tool = host.tools[0]!;
-    const args = { name: 'list_actions' };
-    const result = await tool.execute(args);
-    const [block] = tool.output.render(args, result);
-    const text = block?.type === 'text' ? block.text : '';
-    // 普通结果 4000 字符的预算下,这张清单只剩前十几条;详情/下载都在尾部。
-    expect(text.length).toBeGreaterThan(4000);
-    expect(text).not.toContain('已截断');
-    expect(text).toContain('detail.read');
-    expect(text).toContain('download.markets');
+
+    // 裸调用:索引很小,连尾部动作名也在,不会被 4000 字符的普通预算截掉。
+    const indexArgs = { name: 'list_actions' };
+    const indexResult = await tool.execute(indexArgs);
+    const [indexBlock] = tool.output.render(indexArgs, indexResult);
+    const indexText = indexBlock?.type === 'text' ? indexBlock.text : '';
+    expect(indexText).toContain('"groups"');
+    expect(indexText).not.toContain('已截断');
+    expect(indexText).toContain('detail.read');
+    expect(indexText).toContain('download.markets');
+
+    // query:整组完整 schema 超过普通结果的 4000 字符,但清单有自己的预算。
+    const queryArgs = { name: 'list_actions', args: { query: 'strategy|executor' } };
+    const queryResult = await tool.execute(queryArgs);
+    const [queryBlock] = tool.output.render(queryArgs, queryResult);
+    const queryText = queryBlock?.type === 'text' ? queryBlock.text : '';
+    expect(queryText.length).toBeGreaterThan(4000);
+    expect(queryText).not.toContain('已截断');
+    expect(queryText).toContain('"args"');
     host.cleanups.at(-1)?.();
   });
 

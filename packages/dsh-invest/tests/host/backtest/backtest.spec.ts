@@ -1047,14 +1047,14 @@ function captureApply(): CapturedApply {
   return captured;
 }
 
-/** 从 `list_actions` 的清单里取动作名。 */
+/** 从 `list_actions` 的索引里取动作名。 */
 async function actionNames(
   tool: { execute(args: unknown, exec?: unknown): Promise<unknown> },
 ): Promise<string[]> {
   const result = (await tool.execute({ name: 'list_actions' })) as ActionResult;
   if (!result.ok) throw new Error(result.message);
-  return (result.result as { actions: Array<{ name: string }> }).actions
-    .map((action) => action.name);
+  return (result.result as { groups: Array<{ actions: string[] }> }).groups
+    .flatMap((group) => group.actions);
 }
 
 describe('经 apply 注册的宿主动作', () => {
@@ -1141,7 +1141,10 @@ describe('经 apply 注册的宿主动作', () => {
     apply(captured.ctx);
     const tool = captured.tools[0];
     if (tool === undefined) throw new Error('invest_action 没有注册');
-    const result = (await tool.execute({ name: 'list_actions' })) as ActionResult;
+    const result = (await tool.execute({
+      name: 'list_actions',
+      args: { query: '^backtest\\.run$' },
+    })) as ActionResult;
     if (!result.ok) throw new Error(result.message);
     const action = (result.result as { actions: Array<Record<string, unknown>> }).actions
       .find((entry) => entry.name === 'backtest.run');

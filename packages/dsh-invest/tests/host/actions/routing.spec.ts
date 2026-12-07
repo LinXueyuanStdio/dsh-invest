@@ -848,7 +848,7 @@ describe('list_actions 的 auto_open_path', () => {
     const broker = makeBroker({ face: face({ shellRequest }) });
 
     const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
-    const manifest = resultOf(result) as { actions: unknown[]; client: { path?: string } };
+    const manifest = resultOf(result) as { groups: unknown[]; client: { path?: string } };
     expect(manifest.client.path).toBe('chart');
     expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, { path: 'chart' }, expect.any(Number), undefined);
   });
@@ -865,7 +865,7 @@ describe('list_actions 的 auto_open_path', () => {
     const broker = makeBroker();
     const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
     expect(result.ok).toBe(true);
-    expect((resultOf(result) as { actions: unknown[] }).actions).toEqual([]);
+    expect((resultOf(result) as { groups: unknown[] }).groups).toEqual([]);
   });
 
   /*
@@ -902,9 +902,9 @@ describe('list_actions 的 auto_open_path', () => {
     });
     const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'strategy' } });
     expect(result.ok).toBe(true);
-    const body = resultOf(result) as { actions: unknown[]; reminder?: string };
+    const body = resultOf(result) as { groups: unknown[]; reminder?: string };
     // 清单还是那份清单（宿主动作照常可发现）。
-    expect(Array.isArray(body.actions)).toBe(true);
+    expect(Array.isArray(body.groups)).toBe(true);
     const reminder = body.reminder ?? '';
     expect(reminder).toContain('右侧栏');
     expect(reminder).toContain('strategy');
@@ -912,7 +912,7 @@ describe('list_actions 的 auto_open_path', () => {
     expect(reminder).toContain('client-unavailable');
     // 重试在「请用户手动打开」之前：一次没开成多半是页面还在加载。
     expect(reminder.indexOf('重试')).toBeLessThan(reminder.indexOf('手动打开'));
-    // 提醒必须排在 actions **前面**：渲染层按预算截断（普通结果 4000；清单有自己的一档），写在末尾等于没写。
+    // 提醒必须排在正文 **前面**：渲染层按预算截断（普通结果 4000；清单有自己的一档），写在末尾等于没写。
     expect(Object.keys(body)[0]).toBe('reminder');
   });
 
@@ -1181,10 +1181,10 @@ describe('按会话路由(P0a)', () => {
 
     const result = await invoke(broker, { name: 'list_actions' }, { sessionId: 'A' });
     const manifest = resultOf(result) as {
-      actions: readonly InvestActionInfo[];
+      groups: readonly { readonly actions: readonly string[] }[];
       client: Record<string, unknown>;
     };
-    expect(manifest.actions.map((action) => action.name)).toEqual(['chart.run_script']);
+    expect(manifest.groups.flatMap((group) => [...group.actions])).toEqual(['chart.run_script']);
     expect(manifest.client).toEqual({
       connected: true,
       paths: ['chart'],
