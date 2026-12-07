@@ -120,6 +120,28 @@ describe('manifest 盯盘桥', () => {
     handle.stop();
   });
 
+  it('LiveBars 的 Vela 周期在进 Router 前翻成契约写法', async () => {
+    const { open, query: seen } = fakeOpen();
+    const live = createManifestLive({ open });
+    const hourly = live.subscribe({ ...query, timeframe: '60' }, () => {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen().timeframe).toBe('60m');
+    hourly.stop();
+
+    const daily = live.subscribe({ ...query, timeframe: 'D' }, () => {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen().timeframe).toBe('1d');
+    daily.stop();
+
+    const literal = live.subscribe({ ...query, timeframe: '5m' }, () => {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen().timeframe).toBe('5m');
+    literal.stop();
+  });
+
   it('stop 之后不再把迟到的订阅留在 Hub 里', async () => {
     const { open, stopped } = fakeOpen();
     const live = createManifestLive({

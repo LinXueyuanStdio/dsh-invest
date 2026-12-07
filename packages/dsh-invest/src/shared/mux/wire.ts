@@ -131,6 +131,13 @@ export type ClientFrame =
       /** 只对 dataset 有意义：应用层钉住的载荷版本。 */
       readonly schemaVersion?: number;
       /**
+       * 订阅所属的工作区（页面当下的绑定）。
+       *
+       * `page.workspace` 是连接级兜底，可能晚于首条订阅；订阅自己带一份，
+       * 宿主才能在建连那一刻选对代理与分片。
+       */
+      readonly workspace?: string;
+      /**
        * 页面此刻是否可见（缺省 true）。
        *
        * 同一个 id 再发一次 `sub`（kind 相同）表示**只更新这个标记**，不是重复订阅：
@@ -162,7 +169,7 @@ export type ClientFrame =
    *
    * 与宿主 → 浏览器的 `ready` 方向相反、内容不同：那条是能力发现，这条是
    * 「这一页现在画着什么」——宿主据此挑动作的落点、判 `superseded`。
-   * `sessionId` 不在这里：它由 `hello` 给出，宿主按连接记。
+   * `sessionId` 是页面此刻的绑定，可能晚于 `hello`（侧栏在 socket 之后才渲染）。
    */
   | {
       readonly ch: 'page';
@@ -315,15 +322,17 @@ function parseSub(value: Record<string, unknown>): ClientFrame | undefined {
   if (!isText(value.id)) return undefined;
   if (!isKindId(value.kind)) return undefined;
   const schemaVersion = optionalPositiveInt(value.schemaVersion);
+  const workspace = optionalText(value.workspace);
   const active = value.active;
   if (active !== undefined && typeof active !== 'boolean') return undefined;
-  if (schemaVersion === null) return undefined;
+  if (schemaVersion === null || workspace === null) return undefined;
   return {
     ch: 'sub',
     id: value.id,
     kind: value.kind,
     key: value.key,
     ...(schemaVersion === undefined ? {} : { schemaVersion }),
+    ...(workspace === undefined ? {} : { workspace }),
     ...(active === undefined ? {} : { active }),
   };
 }

@@ -96,6 +96,19 @@ describe('订阅与帧路由', () => {
     client.dispose();
   });
 
+  test('sub 帧带上页面当下的工作区，空值不发', () => {
+    const transport = new FakeTransport();
+    let workspace: string | undefined = ' /ws/a ';
+    const client = createMuxClient({ transport, uuid: () => 'x1', workspace: () => workspace });
+    transport.start();
+    client.subscribe({ kind: 'bars', key: {} }, { onFrame: () => {} });
+    expect(transport.subs()[0]).toMatchObject({ workspace: '/ws/a' });
+    workspace = undefined;
+    client.subscribe({ kind: 'ticker', key: {} }, { onFrame: () => {} });
+    expect(transport.subs()[1]).not.toHaveProperty('workspace');
+    client.dispose();
+  });
+
   test('frame 只送到对应 id；status 只改那一条', () => {
     const a = setup();
     const b = setup();

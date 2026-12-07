@@ -115,6 +115,13 @@ export interface MuxClientOptions {
   readonly transport: MuxTransport;
   /** id 后缀生成器（测试可注入确定性实现）。 */
   readonly uuid?: () => string;
+  /**
+   * 页面当下的工作区；每次发 `sub` 现读。
+   *
+   * 不缓存、也不等 `page` 帧：页面绑定发生在渲染期，而首条行情订阅紧接着
+   * 就发出去了。宿主靠它选代理与分片。
+   */
+  readonly workspace?: () => string | undefined;
 }
 
 /** 一条订阅的内部状态。 */
@@ -143,6 +150,7 @@ function randomSuffix(): string {
 export function createMuxClient(options: MuxClientOptions): MuxClient {
   const transport = options.transport;
   const uuid = options.uuid ?? randomSuffix;
+  const workspaceOf = options.workspace ?? (() => undefined);
   const subs = new Map<string, Sub>();
   const statusListeners = new Set<(connected: boolean) => void>();
   /** 连接级事件（无 id 的 err/status）：与逐订阅回调分开。 */
@@ -178,12 +186,14 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
   /** 发一条 `sub`。 */
   function sendSub(sub: Sub, active?: boolean): void {
     sub.sentGeneration = generation;
+    const workspace = workspaceOf()?.trim();
     transport.send({
       ch: 'sub',
       id: sub.id,
       kind: sub.need.kind,
       key: sub.need.key,
       ...(sub.need.schemaVersion === undefined ? {} : { schemaVersion: sub.need.schemaVersion }),
+      ...(workspace === undefined || workspace === '' ? {} : { workspace }),
       ...(active === undefined ? {} : { active }),
     });
   }

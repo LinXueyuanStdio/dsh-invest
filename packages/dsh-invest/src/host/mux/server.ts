@@ -255,6 +255,11 @@ function copyMeta(meta: { asOf?: number; stale?: true; replay?: true; source?: s
 /** 一条订阅的内部状态。 */
 interface Subscription {
   readonly kind: KindId;
+  /** 开这条订阅时的身份；页面晚报 workspace 时按它重建。 */
+  readonly key: unknown;
+  readonly schemaVersion?: number;
+  /** 这条订阅实际用的工作区（`sub.workspace` 或 `page.workspace`）。 */
+  readonly workspace?: string;
   delivery: 'latest' | 'journal';
   readonly abort: AbortController;
   /** 已写出的最大序号；`latest` 可以跳号。 */
@@ -620,10 +625,13 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
     return options.kinds?.().find((info) => info.id === kind)?.delivery ?? 'journal';
   }
 
-  function startSubscription(conn: Connection, frame: { id: string; kind: KindId; key: unknown; schemaVersion?: number; active?: boolean }, sessionId: string | undefined): void {
+  function startSubscription(conn: Connection, frame: { id: string; kind: KindId; key: unknown; schemaVersion?: number; active?: boolean }, sessionId: string | undefined, workspace: string | undefined): void {
     const abort = new AbortController();
     const sub: Subscription = {
       kind: frame.kind,
+      key: frame.key,
+      ...(frame.schemaVersion === undefined ? {} : { schemaVersion: frame.schemaVersion }),
+      ...(workspace === undefined ? {} : { workspace }),
       delivery: deliveryOf(frame.kind),
       abort,
       seq: 0,
@@ -737,7 +745,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
           key: frame.key,
           ...(frame.schemaVersion === undefined ? {} : { schemaVersion: frame.schemaVersion }),
           ...(sessionId === undefined ? {} : { sessionId }),
-          ...(conn.pageWorkspace === undefined ? {} : { workspace: conn.pageWorkspace }),
+          ...(workspace === undefined ? {} : { workspace }),
           sink,
           signal: abort.signal,
         });
@@ -772,6 +780,29 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
     })();
   }
 
+  /**
+   * 页面晚报的工作区：把此前按别的（通常是空的）工作区开的订阅按新值重建。
+   *
+   * 代理与分片在 `open` 时定格，只更新 `conn.pageWorkspace` 不会迁移已经建好的
+   * 上游。订阅自己留着 key/kind，所以可以在同一 sub id 上重启；客户端句柄不变。
+   */
+  function reopenForWorkspace(conn: Connection): void {
+    const workspace = conn.pageWorkspace;
+    if (workspace === undefined) return;
+    for (const [id, sub] of [...conn.subscriptions]) {
+      if (sub.stopped || sub.workspace === workspace) continue;
+      const active = sub.active;
+      stopSubscription(sub);
+      startSubscription(conn, {
+        id,
+        kind: sub.kind,
+        key: sub.key,
+        ...(sub.schemaVersion === undefined ? {} : { schemaVersion: sub.schemaVersion }),
+        ...(active ? {} : { active: false }),
+      }, conn.sessionId, workspace);
+    }
+  }
+
   /** 处理一条入站文本。 */
   function receive(conn: Connection, text: string): void {
     /*
@@ -796,7 +827,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
       case 'hello': {
         if (conn.helloed) return;
         conn.helloed = true;
-        conn.sessionId = frame.sessionId;
+        conn.sessionId = frame.sessionId ?? conn.sessionId;
         conn.wants = frame.wants;
         conn.epoch = ++epochSeq;
         enqueue(conn, 'control', serializeHostFrame(readyFrame(conn, conn.epoch)));
@@ -823,6 +854,19 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
             closeConnection(conn, 1008, 'duplicate-sub');
             return;
           }
+          const workspace = frame.workspace ?? conn.pageWorkspace;
+          if (workspace !== undefined && existing.workspace !== workspace) {
+            const active = existing.active;
+            stopSubscription(existing);
+            startSubscription(conn, {
+              id: frame.id,
+              kind: frame.kind,
+              key: frame.key,
+              ...(frame.schemaVersion === undefined ? {} : { schemaVersion: frame.schemaVersion }),
+              ...(active ? {} : { active: false }),
+            }, conn.sessionId, workspace);
+            return;
+          }
           existing.setActive(frame.active !== false);
           return;
         }
@@ -834,7 +878,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
           errorFrame(conn, frame.id, 'too-many-subscriptions', `一条连接最多 ${String(limits.maxSubscriptions)} 条订阅`);
           return;
         }
-        startSubscription(conn, frame, conn.sessionId);
+        startSubscription(conn, frame, conn.sessionId, frame.workspace ?? conn.pageWorkspace);
         return;
       }
       case 'unsub': {
@@ -867,14 +911,23 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
          * 页面自报的工作区随手记下来：这条连接可能没有会话（`hello` 早于侧栏渲染），
          * 而市场/数据集订阅需要它来选代理与分片。空串不覆盖已知值。
          */
-        if (typeof frame.workspace === 'string' && frame.workspace.trim() !== '') {
-          conn.pageWorkspace = frame.workspace.trim();
+        const workspace = typeof frame.workspace === 'string' ? frame.workspace.trim() : '';
+        const moved = workspace !== '' && workspace !== conn.pageWorkspace;
+        if (workspace !== '') conn.pageWorkspace = workspace;
+        /*
+         * 页面绑定的会话比 `hello` 的新：`hello` 在侧栏渲染之前就发出去了，常常
+         * 没有会话。订阅的代理/分片要按页面此刻画着的那个会话来解析。
+         */
+        if (typeof frame.sessionId === 'string' && frame.sessionId.trim() !== '') {
+          conn.sessionId = frame.sessionId.trim();
         }
         if (!conn.helloed) {
           conn.pendingPage = frame;
           return;
         }
         conn.lane?.deliver(JSON.stringify(readyOfPage(conn, frame)));
+        // 工作区晚到：此前按空工作区开的订阅要按新值重建（代理在 open 时定格）。
+        if (moved) reopenForWorkspace(conn);
         return;
       }
       default: {
