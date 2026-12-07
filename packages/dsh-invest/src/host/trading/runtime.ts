@@ -45,7 +45,6 @@ import {
   instrumentLabelOf,
   orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
-import { parseExecutorId } from '../../shared/trading/executor-id.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
 import type { OrderInstrumentRef } from '../../shared/trading/types.ts';

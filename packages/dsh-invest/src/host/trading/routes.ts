@@ -6,8 +6,7 @@
  *
  * @module dsh-invest/host/trading/routes
  */
-import { kindOfExecutor, kindOfExecutorId } from './execution-kind.ts';
-import { parseExecutorId } from '../../shared/trading/executor-id.ts';
+import { kindOfExecutor } from './execution-kind.ts';
 
 import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, type Allocation, type TradingAccount } from '../../shared/trading/index.ts';
 import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
@@ -417,12 +416,10 @@ export async function handleTradingRoute(
         readonly marketType: string | undefined;
         readonly mode: string | undefined;
       } => {
-        const parsed = parseExecutorId(executor.id);
         return {
-          // 裸 id 不是执行器 id：宁可没有 venue，也不要拿整串顶替。
-          venue: executor.venue ?? (parsed.mode === undefined ? undefined : parsed.venue),
+          venue: executor.venue,
           marketType: executor.marketType,
-          mode: executor.mode ?? parsed.mode,
+          mode: executor.mode,
         };
       };
       const selectable = runtime.executors.list().filter((executor) => executor.selectable !== false);
@@ -483,9 +480,7 @@ export async function handleTradingRoute(
         const doneSymbols = bucket?.done.size ?? 0;
         return {
           id: executor.id,
-          kind: executor.marketType === undefined
-            ? kindOfExecutorId(executor.id)
-            : kindOfExecutor({ marketType: executor.marketType, venue }),
+          kind: kindOfExecutor({ marketType: executor.marketType ?? executor.market, venue }),
           modes: executor.modes,
           orderTypes: executor.orderTypes ?? ['limit'],
           orderEntryTypes: executor.orderEntryTypes ?? (executor.modes.includes('paper') ? ORDER_ENTRY_TYPES : (executor.orderTypes ?? ['limit'])),

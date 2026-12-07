@@ -4743,8 +4743,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       events,
       accounts: header.accounts.map((account) => ({
         accountId: account.accountId,
-        // 执行器没加载时退回 id 的市场段（`live:binance:spot`）；未知按衍生品处理。
-        market: (executors.get(account.executorId)?.marketType ?? parseExecutorId(account.executorId).marketType) === 'spot'
+        // 执行器没加载时不知道市场；未知按衍生品处理。
+        market: executors.get(account.executorId)?.marketType === 'spot'
           ? 'spot'
           : 'perp',
         ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),

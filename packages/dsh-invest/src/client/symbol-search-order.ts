@@ -15,7 +15,7 @@ import { majorRankOfBase } from './market-majors.ts';
 /** 市场 tab 的展示顺序；同时用作搜索结果的同档排序。 */
 export const MARKET_ORDER = [
   'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
-  'etf', 'index', 'futures', 'fx', 'crypto', 'prediction',
+  'etf', 'index', 'futures', 'commodity', 'fx', 'crypto', 'prediction',
   'bond', 'fund', 'macro', 'equity', 'other',
 ] as const;
 
