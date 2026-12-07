@@ -127,6 +127,7 @@ describe('执行器工厂', () => {
     expect(executor.id).toBe('live:ccxt.gate:linear-usdt');
     expect(executor.venue).toBe('ccxt.gate');
     expect(executor.market).toBe('perp');
+    expect(executor.mode).toBe('live');
     expect(executor.modes).toEqual(['live']);
     expect(executor).toMatchObject({
       accountKind: 'derivative', supportsLeverage: true, supportsShort: true, settleCurrency: 'USDT',

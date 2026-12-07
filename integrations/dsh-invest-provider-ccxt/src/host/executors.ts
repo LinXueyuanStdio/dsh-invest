@@ -193,6 +193,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     // 行情身份与工厂同一个 venue：执行会话的账户/票据/盘口都按它找数据源。
     venue: venueIdOfExchange(info.id),
     // 一个工厂只服务一个 mode：live 与 testnet 是两个注册项，不是同一个执行器的两种用法。
+    mode,
     modes: [mode],
     // 核心的 `market` 只有 spot/perp 两档；真实身份是自带的市场键。
     market: derivative ? 'perp' : 'spot',

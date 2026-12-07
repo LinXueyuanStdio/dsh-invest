@@ -2,8 +2,9 @@
  * provider 一致性套件（`dsh-invest/testing`）。
  *
  * 文档把「一个新 provider 合不合格」从人工审查变成一次 `describeVenue(manifest)`。
- * 这里只做**纯数据**检查：不建连接、不打网络、不造定时器，所以它能在任何
- * provider 的单元测试里跑，也能在 CI 里对每个 manifest 跑一遍。
+ * 这里只做**纯数据**检查：不建连接、不打网络、不造定时器；execution 检查会构造
+ * 工厂返回的执行器对象，但构造本身必须是无副作用的。所以它能在任何 provider 的
+ * 单元测试里跑，也能在 CI 里对每个 manifest 跑一遍。
  *
  * 用法（provider 测试里）:
  *
@@ -18,7 +19,8 @@
 
 import { DETAIL_SECTIONS, type DetailSection } from './shared/detail.ts';
 import { InvestError } from './shared/invest/errors.ts';
-import { marketKey, type MarketKey } from './shared/invest/identity.ts';
+import { marketKey, marketOfKey, type MarketKey } from './shared/invest/identity.ts';
+import type { ExecutorScope, TradingExecutor } from './host/trading/executors.ts';
 import { executorIdOf } from './shared/trading/executor-id.ts';
 import type { Facets, MarketDecl, VenueManifest } from './shared/invest/manifest.ts';
 import { velaTimeframe } from './shared/invest/timeframe.ts';
@@ -277,6 +279,61 @@ export function describeVenue(
           execution.executorId?.(mode, suffix) ?? executorIdOf(mode, manifest.id, suffix));
       for (const id of projected) {
         if (!adapter.executorIds.includes(id)) fail(manifest, `executor '${id}' 没有被 adapter 声明`);
+      }
+    },
+  });
+
+  checks.push({
+    name: 'execution 执行器带齐身份与账户能力',
+    run() {
+      const execution = manifest.facets.execution;
+      if (execution === undefined) return;
+      const suffix = execution.caps.markets[0];
+      if (suffix === undefined) return;
+      const scope = {
+        root: '/tmp/dsh-invest-conformance',
+        now: () => 1_700_000_000_000,
+        egress: async () => async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' }),
+        warn: () => { /* 审计不收集日志 */ },
+      } as unknown as ExecutorScope;
+      const projected = execution.perMarket === true
+        ? execution.caps.markets.flatMap((market) => (execution.modesFor?.(market) ?? execution.caps.modes).map((mode) => ({
+          mode, market, id: execution.executorId?.(mode, market) ?? executorIdOf(mode, manifest.id, market),
+        })))
+        : (execution.modesFor?.(suffix) ?? execution.caps.modes).map((mode) => ({
+          mode, market: suffix, id: execution.executorId?.(mode, suffix) ?? executorIdOf(mode, manifest.id, suffix),
+        }));
+      for (const entry of projected) {
+        let executor: TradingExecutor | undefined;
+        try {
+          executor = execution.perMarket === true
+            ? execution.createIn?.(entry.mode, entry.market, scope)
+            : execution.create?.(entry.mode, scope);
+        } catch (error) {
+          fail(manifest, `executor '${entry.id}' 构造失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (executor === undefined) fail(manifest, `executor '${entry.id}' 没有构造出来`);
+        if (executor.id !== entry.id) fail(manifest, `executor '${entry.id}' 返回的 id 是 '${executor.id}'`);
+        requireText(manifest, `executor '${entry.id}'.venue`, executor.venue);
+        requireText(manifest, `executor '${entry.id}'.mode`, executor.mode);
+        if (executor.mode !== entry.mode) fail(manifest, `executor '${entry.id}' 的 mode 是 '${executor.mode}'`);
+        if (!executor.modes.includes(entry.mode)) fail(manifest, `executor '${entry.id}' 的 modes 不包含 '${entry.mode}'`);
+        if (executor.marketType !== entry.market) fail(manifest, `executor '${entry.id}' 的 marketType 是 '${executor.marketType ?? ''}'`);
+        const family = marketOfKey(entry.market)?.family;
+        const derivative = family === 'perp' || family === 'future' || family === 'option';
+        if (executor.market !== (derivative ? 'perp' : 'spot')) {
+          fail(manifest, `executor '${entry.id}' 的 market 是 '${executor.market ?? ''}'，应为 '${derivative ? 'perp' : 'spot'}'`);
+        }
+        if (executor.accountKind !== 'cash' && executor.accountKind !== 'margin' && executor.accountKind !== 'derivative') {
+          fail(manifest, `executor '${entry.id}' 缺 accountKind`);
+        }
+        if (typeof executor.supportsLeverage !== 'boolean') fail(manifest, `executor '${entry.id}' 缺 supportsLeverage`);
+        if (typeof executor.supportsShort !== 'boolean') fail(manifest, `executor '${entry.id}' 缺 supportsShort`);
+        if (!derivative) continue;
+        if (executor.accountKind !== 'derivative') fail(manifest, `executor '${entry.id}' 是衍生品但 accountKind 不是 derivative`);
+        if (executor.supportsLeverage !== true) fail(manifest, `executor '${entry.id}' 是衍生品但不支持杠杆`);
+        if (executor.supportsShort !== true) fail(manifest, `executor '${entry.id}' 是衍生品但不支持做空`);
+        requireText(manifest, `executor '${entry.id}'.settleCurrency`, executor.settleCurrency);
       }
     },
   });
