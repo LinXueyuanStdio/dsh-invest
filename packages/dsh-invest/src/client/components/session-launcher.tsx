@@ -44,7 +44,7 @@ import type { InstallationView } from '../downloads-api.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import { sourceLabel } from '../trading-format.ts';
 import { accountVenueOf } from '../trading-account.ts';
-import { SymbolSearchPicker } from './symbol-search-picker.tsx';
+import { SymbolSearchPanel, type SymbolSearchEntry } from './symbol-search-panel.tsx';
 
 /** 启动器的两种模式。 */
 export type ExecutorSessionLauncherMode = 'live' | 'backtest';
@@ -120,6 +120,15 @@ function riskLabel(t: Translate, ruleId: string): string {
   if (ruleId === 'full-access') return t('trading.risk.fullAccess');
   if (ruleId === 'autonomous') return t('trading.risk.autonomous');
   return ruleId;
+}
+
+/** 目录选中项 → 白名单/回测使用的结构化标的。 */
+function orderInstrumentOf(entry: SymbolSearchEntry): OrderInstrumentRef {
+  return {
+    venue: entry.venue,
+    ticker: entry.ticker,
+    ...(entry.market === undefined ? {} : { market: entry.market }),
+  };
 }
 
 /** 品种展示名（未识别时保留原值）。 */
@@ -849,13 +858,14 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
 
         {/* 实盘 + 自动模式:启动即下单。确认必须是勾选(不是默认值),否则禁用启动。 */}
         {pickerOpen === undefined ? null : (
-          <SymbolSearchPicker
+          <SymbolSearchPanel
             t={t}
+            mode="dialog"
+            selection={pickerOpen === 'live' ? 'multiple' : 'single'}
             venues={pickerOpen === 'live' ? targetVenues : backtestVenues}
             {...(sourceLabels === undefined ? {} : { venueLabels: sourceLabels })}
-            selected={pickerOpen === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestInstrument === undefined ? [] : [backtestInstrument.ticker])}
-            multiple={pickerOpen === 'live'}
-            confirmLabel={t('trading.session.symbolSearch.confirm')}
+            initialSelected={pickerOpen === 'live' ? symbols.map((symbol) => symbol.ticker) : (backtestInstrument === undefined ? [] : [backtestInstrument.ticker])}
+            {...(pickerOpen === 'live' ? { confirmLabel: t('trading.session.symbolSearch.confirm') } : {})}
             search={async ({ q, venues, limit, offset }) => {
               const page = await searchSymbols({
                 venues,
@@ -864,12 +874,19 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
               });
               return { rows: page.rows.slice(offset), total: page.total };
             }}
-            onCancel={() => { setPickerOpen(undefined); }}
-            onConfirm={(next) => {
-              if (pickerOpen === 'live') setSymbols(next);
-              else setBacktestInstrument(next[0]);
-              setPickerOpen(undefined);
-            }}
+            {...(pickerOpen === 'live' ? {} : {
+              onPick: (entry: SymbolSearchEntry) => {
+                setBacktestInstrument(orderInstrumentOf(entry));
+                setPickerOpen(undefined);
+              },
+            })}
+            onConfirm={pickerOpen === 'live'
+              ? (entries) => {
+                setSymbols(entries.map(orderInstrumentOf));
+                setPickerOpen(undefined);
+              }
+              : undefined}
+            onClose={() => { setPickerOpen(undefined); }}
           />
         )}
 

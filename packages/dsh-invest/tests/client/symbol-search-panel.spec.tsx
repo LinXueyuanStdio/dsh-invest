@@ -14,6 +14,7 @@ import {
   type SymbolSearchAddItem,
   type SymbolCatalogRow,
   type SymbolQuoteTarget,
+  type SymbolScopedSearch,
   type SymbolSourceInfo,
 } from '../../src/client/components/symbol-search-panel.tsx';
 import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
@@ -622,11 +623,16 @@ describe('SymbolSearchPanel 的结果顺序', () => {
       },
       async catalogSearch(q, limit, offset) {
         const take = limit ?? 500;
+        const needle = q.trim().toUpperCase();
+        // 服务端按 q 过滤；面板不再二次过滤，所以替身也要按同一契约收窄。
+        const matches = needle === ''
+          ? rows
+          : rows.filter((row) => `${row.ticker} ${row.name ?? ''}`.toUpperCase().includes(needle));
         return {
           ok: true,
           q,
-          rows: rows.slice(offset ?? 0, (offset ?? 0) + take),
-          total: rows.length,
+          rows: matches.slice(offset ?? 0, (offset ?? 0) + take),
+          total: matches.length,
           limit: take,
         };
       },
@@ -658,6 +664,48 @@ describe('SymbolSearchPanel 的结果顺序', () => {
     });
     await settle(500);
     expect(names().slice(0, 2)).toEqual(['Ethereum', 'ether.fi']);
+    view.unmount();
+  });
+});
+
+describe('SymbolSearchPanel 的限定 venue 模式', () => {
+  it('把查询交给回调，服务端命中的行原样显示', async () => {
+    const calls: Array<{ q: string; venues: readonly string[]; offset: number }> = [];
+    const rows: SymbolCatalogRow[] = [
+      { venue: 'binance', ticker: 'XYZ/USDT', market: 'spot', name: 'Unknown token', description: 'btc proxy' },
+    ];
+    const search: SymbolScopedSearch = async ({ q, venues, offset }) => {
+      calls.push({ q, venues, offset });
+      const needle = q.trim().toLowerCase();
+      const matches = needle === ''
+        ? rows
+        : rows.filter((row) => `${row.name ?? ''} ${row.description ?? ''}`.toLowerCase().includes(needle));
+      return { rows: matches, total: matches.length };
+    };
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        mode="dialog"
+        selection="single"
+        venues={['binance']}
+        search={search}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+    expect(calls[0]).toMatchObject({ q: '', venues: ['binance'], offset: 0 });
+
+    const input = view.query('[data-testid="batch-input"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setter?.call(input, 'BTC');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await settle(600);
+    expect(calls.some((one) => one.q === 'BTC')).toBe(true);
+    // 名字与 ticker 都不含 BTC，只有服务端按 description 命中；前端不再过滤。
+    expect(view.text()).toContain('Unknown token');
     view.unmount();
   });
 });

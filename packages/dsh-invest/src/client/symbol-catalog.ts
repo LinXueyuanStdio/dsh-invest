@@ -90,6 +90,7 @@ function rowOf(value: unknown): SymbolCatalogRow | undefined {
     ...(typeof row['market'] === 'string' ? { market: row['market'] } : {}),
     ...(typeof row['description'] === 'string' ? { description: row['description'] } : {}),
     ...(typeof row['type'] === 'string' ? { type: row['type'] } : {}),
+    ...(typeof row['assetClass'] === 'string' && row['assetClass'] !== '' ? { assetClass: row['assetClass'] } : {}),
     ...(typeof row['base'] === 'string' ? { base: row['base'] } : {}),
     ...(typeof row['quote'] === 'string' ? { quote: row['quote'] } : {}),
     ...(typeof row['name'] === 'string' ? { name: row['name'] } : {}),

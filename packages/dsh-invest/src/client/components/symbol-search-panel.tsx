@@ -422,10 +422,26 @@ export interface SymbolQuoteTarget {
   readonly market?: string;
 }
 
-/** 通用搜索面板入参。 */
-export interface SymbolSearchPanelProps {
+/** scoped 模式的一次搜索入参。 */
+export interface SymbolScopedSearchQuery {
+  readonly q: string;
+  readonly venues: readonly string[];
+  readonly limit: number;
+  readonly offset: number;
+}
+
+/** scoped 模式的一页结果。 */
+export interface SymbolScopedSearchPage {
+  readonly rows: readonly SymbolCatalogRow[];
+  readonly total: number;
+}
+
+/** 限定 venue 的搜索回调；给出它时面板不需要目录端口。 */
+export type SymbolScopedSearch = (query: SymbolScopedSearchQuery) => Promise<SymbolScopedSearchPage>;
+
+/** 通用搜索面板的公共入参。 */
+interface SymbolSearchPanelBaseProps {
   readonly t: Translate;
-  readonly api: SymbolCatalogPort;
   /** 当前语言:数据源 label 是双语的,只在这里折平。 */
   readonly locale?: string;
   /** 打开时预填的查询词(图表弹窗用;关闭后状态自然丢弃)。 */
@@ -482,6 +498,30 @@ export interface SymbolSearchPanelProps {
   readonly manual?: SymbolManualParser;
   readonly onClose: () => void;
 }
+
+/**
+ * 通用搜索面板入参。
+ *
+ * 目录端口与「限定 venue + 搜索回调」二选一；后者把查询交给回调（服务端），
+ * 面板不预先拉全量目录。
+ */
+export type SymbolSearchPanelProps = SymbolSearchPanelBaseProps & (
+  | {
+    readonly api: SymbolCatalogPort;
+    readonly search?: undefined;
+    readonly venues?: undefined;
+    readonly venueLabels?: undefined;
+  }
+  | {
+    /** 限定这些 venue；面板把它们当作唯一的源集合。 */
+    readonly venues: readonly string[];
+    /** venue 的显示名；缺省用 id。 */
+    readonly venueLabels?: Readonly<Record<string, string>>;
+    /** 每次查询的搜索回调；过滤交给它。 */
+    readonly search: SymbolScopedSearch;
+    readonly api?: undefined;
+  }
+);
 
 /** 资产类别标记:列表里没有真实 logo 时,显示「A / HK / ETF」而不是代码首字。 */
 export interface CategoryMark {
@@ -867,9 +907,55 @@ function quoteTargetOf(entry: SymbolSearchEntry): SymbolQuoteTarget {
   };
 }
 
+/** 限定 venue 的面板端口：把面板的目录查询折成调用方的搜索回调。 */
+function scopedCatalogPort(
+  venues: readonly string[],
+  labels: Readonly<Record<string, string>> | undefined,
+  search: SymbolScopedSearch,
+): SymbolCatalogPort {
+  const sources: readonly SymbolSourceInfo[] = venues.map((venue) => ({
+    id: venue,
+    label: { zh: labels?.[venue] ?? venue, en: labels?.[venue] ?? venue },
+    venue: { id: venue, capabilities: { enumerate: true } },
+  }));
+  return {
+    async sources() { return sources; },
+    async catalogSearch(q, limit, offset, selected) {
+      const pageLimit = limit ?? 500;
+      const pageOffset = offset ?? 0;
+      try {
+        const page = await search({
+          q,
+          venues: selected === undefined || selected.length === 0 ? venues : selected,
+          limit: pageLimit,
+          offset: pageOffset,
+        });
+        return { ok: true, q, rows: page.rows, total: page.total, limit: pageLimit };
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'unavailable',
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    },
+    async catalogStatus() { return { ok: true, index: { available: true } }; },
+    async catalogWarm() {
+      return {
+        ok: true,
+        warming: { running: false, total: sources.length, done: sources.length, failed: 0, pending: 0, active: 0 },
+      };
+    },
+  };
+}
+
 /** 通用 symbol search 面板:多选添加(自选页)或单选(首页搜索)。 */
 export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const { t } = props;
+  const api = useMemo<SymbolCatalogPort>(
+    () => props.api ?? scopedCatalogPort(props.venues, props.venueLabels, props.search),
+    [props.api, props.venues, props.venueLabels, props.search],
+  );
   const priceText = (value: number): string => props.formatPrice?.(value) ?? String(value);
   const pick = (props.selection ?? 'multiple') === 'single';
   const panel = props.mode === 'panel';
@@ -884,13 +970,13 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const parentOwnsSources = props.sources !== undefined || props.onReloadSources !== undefined;
   const loadSources = useCallback(async (): Promise<void> => {
     try {
-      const rows = await props.api.sources();
+      const rows = await api.sources();
       setOwnSources(rows);
       setOwnSourcesFailed(false);
     } catch {
       setOwnSourcesFailed(true);
     }
-  }, [props.api]);
+  }, [api]);
   useEffect(() => {
     if (!parentOwnsSources && ownSources === undefined) void loadSources();
   }, [parentOwnsSources, ownSources, loadSources]);
@@ -1137,13 +1223,13 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const known = [...seenEntries.current.values()].find(matches);
     if (known !== undefined) return known;
     try {
-      const result = await props.api.catalogSearch(ticker, 8, 0, [venue]);
+      const result = await api.catalogSearch(ticker, 8, 0, [venue]);
       if (!result.ok) return undefined;
       return rowsToEntries(result.rows).find(matches);
     } catch {
       return undefined;
     }
-  }, [props.api, rowsToEntries]);
+  }, [api, rowsToEntries]);
 
   /** 预热进度存两份:轮询要比较上一刻的 running,不能等下一次渲染。 */
   const applyWarming = useCallback((info: SymbolWarmInfo | undefined): void => {
@@ -1162,12 +1248,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (modeRef.current !== 'index' || longTailAsked.current) return;
     if (longTailRef.current.length === 0) return;
     longTailAsked.current = true;
-    void props.api.catalogWarm(longTailRef.current.map((source) => source.id)).then((result) => {
+    void api.catalogWarm(longTailRef.current.map((source) => source.id)).then((result) => {
       if (!alive.current) return;
       if (!result.ok) { longTailAsked.current = false; return; }
       applyWarming(result.warming);
     }).catch(() => { longTailAsked.current = false; });
-  }, [applyWarming, props.api]);
+  }, [applyWarming, api]);
 
   /** 取下一页目录行。偏移由 `pageRef` 记住,重复调用不会取到同一页。 */
   const loadNextPage = useCallback(async (): Promise<void> => {
@@ -1182,7 +1268,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setLoadMoreFailed(false);
     const offset = page.offset;
     try {
-      const result = await props.api.catalogSearch(q, PAGE_LIMIT, offset, venues);
+      const result = await api.catalogSearch(q, PAGE_LIMIT, offset, venues);
       if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
       if (!result.ok) { setLoadMoreFailed(true); return; }
       const pageIds = result.rows.map((row) => `${row.venue}:${row.ticker}`);
@@ -1206,7 +1292,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       if (alive.current) setLoadingMore(false);
       if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
     }
-  }, [appendEntries, applyWarming, datasetKeyOf, props.api, rowsToEntries]);
+  }, [appendEntries, applyWarming, datasetKeyOf, api, rowsToEntries]);
 
   /**
    * 预热期间只重取表头一页。
@@ -1227,7 +1313,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const gen = generation.current;
     page.busy = true;
     try {
-      const result = await props.api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues);
+      const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues);
       if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
       if (!result.ok) return;
       appendEntries(rowsToEntries(result.rows));
@@ -1236,18 +1322,18 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       page.busy = false;
       if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
     }
-  }, [appendEntries, applyWarming, datasetKeyOf, props.api, rowsToEntries]);
+  }, [appendEntries, applyWarming, datasetKeyOf, api, rowsToEntries]);
 
   refreshRef.current = () => { void refreshHead(); };
 
   /** 重试预热失败的源(它们没成功过,不需要 force)。 */
   const retryFailedSources = useCallback((venues: readonly string[]): void => {
     if (venues.length === 0) return;
-    void props.api.catalogWarm(venues).then((result) => {
+    void api.catalogWarm(venues).then((result) => {
       if (!alive.current) return;
       if (result.ok) applyWarming(result.warming);
     }).catch(() => { /* 下一次预热还会再试 */ });
-  }, [applyWarming, props.api]);
+  }, [applyWarming, api]);
 
   /** 「加载更多」按钮与滚动到底共用的入口。 */
   const requestMore = useCallback((): void => {
@@ -1265,7 +1351,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const seq = ++searchSeq.current;
     const venues = queryVenuesRef.current;
     const key = datasetKeyOf(q);
-    const cached = searchCacheFor(props.api).get(key);
+    const cached = searchCacheFor(api).get(key);
     const at = Date.now();
     if (cached !== undefined && at - cached.at < SEARCH_CACHE_TTL_MS && alive.current && gen === generation.current) {
       rememberEntries(rowsToEntries(cached.rows));
@@ -1273,7 +1359,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setCatalogFailed(false);
       setCatalogLoading(false);
     }
-    const result = await props.api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues);
+    const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues);
     if (!alive.current || gen !== generation.current || seq !== searchSeq.current) return;
     if (!result.ok) {
       setCatalogFailed(true);
@@ -1292,7 +1378,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setExhausted(page.exhausted);
     }
     {
-      const cache = searchCacheFor(props.api);
+      const cache = searchCacheFor(api);
       cache.set(key, { at: Date.now(), rows: result.rows, total: result.total });
       while (cache.size > SEARCH_CACHE_MAX) {
         const oldest = cache.keys().next().value;
@@ -1306,7 +1392,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     // 索引还在补且一条都没有:继续显示 loading,别先闪一下「无结果」。
     setCatalogLoading(entries.length === 0 && stillWarming);
     if (!stillWarming) warmLongTail();
-  }, [applyWarming, datasetKeyOf, props.api, rememberEntries, rowsToEntries, warmLongTail]);
+  }, [applyWarming, datasetKeyOf, api, rememberEntries, rowsToEntries, warmLongTail]);
 
   /*
    * 打开弹窗时探测宿主目录索引,并按需预热主源。
@@ -1346,12 +1432,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       return () => { cancelled = true; };
     }
     void (async () => {
-      const status = await props.api.catalogStatus();
+      const status = await api.catalogStatus();
       if (cancelled || generation.current !== gen) return;
       if (status.ok && status.index.available) {
         // 记住此刻的行数:同一个数字的 revision 事件不必再重取表头。
         lastRefreshRows.current = status.index.rows ?? -1;
-        const warm = await props.api.catalogWarm(primaryRef.current.map((source) => source.id));
+        const warm = await api.catalogWarm(primaryRef.current.map((source) => source.id));
         if (cancelled || generation.current !== gen) return;
         modeRef.current = 'index';
         setMode('index');
@@ -1367,7 +1453,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setCatalogLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [applyWarming, props.api, props.locale, retryToken, sources, venueFilter, warmLongTail]);
+  }, [applyWarming, api, props.locale, retryToken, sources, venueFilter, warmLongTail]);
 
   /* 索引模式:查询词或市场 tab 变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
   useEffect(() => {
@@ -1379,6 +1465,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       lastPageIds.current = [];
       setExhausted(false);
       setLoadMoreFailed(false);
+      // 查询交给服务端；旧查询的行不能继续显示。
+      setCatalog([]);
+      setCatalogLoading(true);
     }
     const timer = setTimeout(() => { void runIndexSearch(q); }, 200);
     return () => { clearTimeout(timer); };
@@ -1388,12 +1477,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   useEffect(() => {
     if (mode !== 'index' || query.trim().length < 2 || longTailAsked.current) return;
     longTailAsked.current = true;
-    void props.api.catalogWarm(allIdsRef.current).then((result) => {
+    void api.catalogWarm(allIdsRef.current).then((result) => {
       if (!alive.current) return;
       if (result.ok) applyWarming(result.warming);
       else longTailAsked.current = false;
     });
-  }, [applyWarming, mode, props.api, query]);
+  }, [applyWarming, mode, api, query]);
 
   /*
    * 索引模式:监听核心的 catalog DOM 事件。
@@ -1419,7 +1508,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       timer = setTimeout(() => {
         timer = undefined;
         void (async () => {
-          const status = await props.api.catalogStatus();
+          const status = await api.catalogStatus();
           if (!alive.current || modeRef.current !== 'index') return;
           lastRefreshAt.current = Date.now();
           if (!status.ok) return;
@@ -1438,7 +1527,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       window.removeEventListener('dsh-invest:catalog', onEvent);
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [applyWarming, mode, props.api, refreshHead]);
+  }, [applyWarming, mode, api, refreshHead]);
 
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();
@@ -1485,6 +1574,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       if (star && !symbol.entries.some((entry) => watchlistIds.has(instrumentRefKey(entry)))) return false;
       if (tab !== 'all' && !symbol.entries.some((entry) =>
         tabVenueSet.has(entry.venue) && (regionTab === undefined || entry.region === regionTab))) return false;
+      // 索引模式的服务端结果已经按 q 过滤；前端不再二次过滤，否则会丢掉
+      // 只命中 description 的行。无索引回退仍然本地过滤。
+      if (mode === 'index') return true;
       if (needle === '') return true;
       if (foldSearchText(symbol.name ?? '').includes(needle)) return true;
       if (foldSearchText(symbol.eventTitle ?? '').includes(needle)) return true;
@@ -1495,7 +1587,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         || foldSearchText(entry.venueLabel).includes(needle));
     });
     return [...list].sort((left, right) => compareSymbolSearchRows(query, left, right));
-  }, [symbols, query, tab, tabVenues, star, watchlistIds]);
+  }, [mode, symbols, query, tab, tabVenues, star, watchlistIds]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
   const eventRows = focusedSymbol === undefined || focusedSymbol.eventId === undefined
@@ -1872,7 +1964,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   /** 空态的重试:既重读源列表,也重读目录。 */
   const retry = (): void => {
     void reloadSources();
-    searchCacheFor(props.api).clear();
+    searchCacheFor(api).clear();
     longTailAsked.current = false;
     fingerprintRef.current = '';
     pageRef.current = { key: '', offset: 0, started: false, exhausted: false, busy: false };
