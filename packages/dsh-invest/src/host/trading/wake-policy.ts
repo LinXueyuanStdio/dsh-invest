@@ -55,12 +55,39 @@ function isExecutorKind(kind: KindId): kind is ExecutorKindId {
 }
 
 /**
+ * 高频行情通道：agent 不能订。
+ *
+ * 一帧只在那一刻有意义，而 agent 的消费单位是一轮模型调用 —— 两个频率差两个数量级。
+ * 2026-12-07 桌面版就崩在一条订阅了 binance 盘口的 agent 会话上：上游每秒多次推送，
+ * agent 追不上，两万多条注入堆在它的 inbox 里（host 的 JS heap 到 3.9GB 后 OOM）。
+ * 要看行情就订 `bars`（按根推送）；盘口/逐笔由页面消费。
+ */
+export const AGENT_DENIED_MARKET_KINDS = [
+  'orderbook', 'ticker', 'trades', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks', 'quotes',
+] as const satisfies readonly KindId[];
+
+const DENIED_MARKET: ReadonlySet<string> = new Set(AGENT_DENIED_MARKET_KINDS);
+
+/**
+ * 这个通道能不能给 agent 订（只看 kind，不看 key）。
+ * @param kind - 已校验的 kind id。
+ * @returns false 表示 agent 的订阅动作不该列出它。
+ */
+export function agentKindAllowed(kind: KindId): boolean {
+  if (isExecutorKind(kind)) return AGENT_KIND_DECISIONS[kind] !== 'deny';
+  return !DENIED_MARKET.has(kind);
+}
+
+/**
  * agent 订阅端口的准入：返回说明即拒绝，`undefined` 表示放行。
  * @param kind - 已校验的 kind id。
  * @param key - 客户端给的原始 key（dataset 只在对象里看 `dataset`）。
  * @returns 拒绝原因；放行时 undefined。
  */
 export function agentDenyOf(kind: KindId, key: unknown): string | undefined {
+  if (DENIED_MARKET.has(kind)) {
+    return `${kind} 是每秒多次的推送，agent 的消费是一轮模型调用；订了只会把消息堆在 inbox 里。改订 bars（按根推送），盘口交给页面`;
+  }
   if (isExecutorKind(kind) && AGENT_KIND_DECISIONS[kind] === 'deny') {
     return '执行会话的视图与日志是页面/排障面；agent 请用 executor.snapshot，信号订 dsh-invest:session-signals';
   }
