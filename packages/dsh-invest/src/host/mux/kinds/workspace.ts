@@ -21,6 +21,10 @@ export interface WorkspaceHints {
 
 /**
  * 会话 → 工作区；解析不到时用页面自报的工作区。
+ *
+ * **没有会话时不能问 `workspaceOf`**：宿主的会话解析器在拿不到会话时会回退到
+ * 进程 cwd（`createWorkspaceResolver` 的最后一级），那不是页面的工作区。用一个
+ * 假的 cwd 去找代理/凭据，表现就是「页面的 HTTP 一切正常，订阅却直连失败」。
  * @param hints - 会话与工作区提示。
  * @param workspaceOf - 宿主按会话解析工作区的端口。
  * @returns 工作区绝对路径；都没有时 undefined。
@@ -29,11 +33,16 @@ export async function resolveWorkspace(
   hints: WorkspaceHints,
   workspaceOf?: (sessionId?: string) => Promise<string | undefined> | string | undefined,
 ): Promise<string | undefined> {
-  try {
-    const resolved = await workspaceOf?.(hints.sessionId);
-    if (resolved !== undefined && resolved.trim() !== '') return resolved;
-  } catch {
-    // 会话目录读不到不是订阅失败的理由：页面自报的工作区仍然可用。
+  const sessionId = typeof hints.sessionId === 'string' && hints.sessionId.trim() !== ''
+    ? hints.sessionId.trim()
+    : undefined;
+  if (sessionId !== undefined) {
+    try {
+      const resolved = await workspaceOf?.(sessionId);
+      if (resolved !== undefined && resolved.trim() !== '') return resolved;
+    } catch {
+      // 会话目录读不到不是订阅失败的理由：页面自报的工作区仍然可用。
+    }
   }
   const hint = hints.workspace?.trim();
   return hint === undefined || hint === '' ? undefined : hint;
