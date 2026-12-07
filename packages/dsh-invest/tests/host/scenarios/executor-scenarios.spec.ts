@@ -419,7 +419,7 @@ test('C1 / F3 没订阅：信号留痕为 no-agent，不创建 inject', async ()
 test('C1b 定义没点名投递目标：信号走 session-signals，订阅了才收得到', async () => {
   const h = await harness();
   await subscribe(h, AGENT1, 'dataset', {
-    dataset: 'dsh-invest:session-signals', sessionId: h.sessionId,
+    dataset: 'dsh-invest:session-signals', params: { sessionId: h.sessionId },
   });
   const define = call('trigger.define', { kind: 'market.pine', params: {} }, COMPOSE);
   await h.submit(define);
