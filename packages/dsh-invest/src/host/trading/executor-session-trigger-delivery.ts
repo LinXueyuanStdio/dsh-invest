@@ -25,7 +25,8 @@ function targetOf(input: TriggerDeliveryInput): { kind: KindId; key: unknown } |
   const kind = input.definition.params['subscriptionKind'];
   const key = input.definition.params['subscriptionKey'];
   if (kind === undefined && key === undefined) {
-    return { kind: 'dataset', key: { dataset: SESSION_SIGNALS_DATASET_ID, sessionId: input.sessionId } };
+    // 与 agent 订阅时的 key 形状一致：sessionId 在 params 里，不是顶层。
+    return { kind: 'dataset', key: { dataset: SESSION_SIGNALS_DATASET_ID, params: { sessionId: input.sessionId } } };
   }
   if (typeof kind !== 'string' || !isKindId(kind) || key === undefined) return undefined;
   return { kind, key };
