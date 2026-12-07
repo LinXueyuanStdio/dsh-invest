@@ -283,17 +283,36 @@ function checkpointOf(executorSession: ExecutorSession, lastSeq: Record<string, 
 
 /** 有限数才算有值;`0` 是真实值,不能当缺失。 */
 
-/** FillView → 组合成交；数字解析失败就丢掉这一条。 */
+/**
+ * 结构化标的的运行时守卫。
+ *
+ * 类型上已经是 `InstrumentRef`，但旧检查点/旧事件里可能还留着展示串；
+ * 组合视图宁可跳过这一条，也不能让一条旧数据把整个 portfolio 读炸。
+ */
+function structuredInstrumentOf(value: unknown): OrderInstrumentRef | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : '';
+  if (ticker.trim() === '') return undefined;
+  return {
+    venue: typeof row['venue'] === 'string' ? row['venue'] : '',
+    ticker,
+    ...(typeof row['market'] === 'string' && row['market'] !== '' ? { market: row['market'] } : {}),
+  };
+}
+
+/** FillView → 组合成交；数字或标的解析失败就丢掉这一条。 */
 function projectionFillOf(
   fill: ExecutorProjection['fills'][number],
 ): PortfolioFill | undefined {
-  if (fill.instrument === undefined || fill.side === undefined) return undefined;
+  const instrument = structuredInstrumentOf(fill.instrument);
+  if (instrument === undefined || fill.side === undefined) return undefined;
   const qty = Number(fill.qty);
   const price = Number(fill.price);
   if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return undefined;
   const fee = fill.fee === undefined ? 0 : Number(fill.fee);
   return {
-    instrument: fill.instrument,
+    instrument,
     side: fill.side,
     qty,
     price,
@@ -1657,7 +1676,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const qty = Number(raw.qty);
           if (!Number.isFinite(qty) || qty === 0) continue;
           const avg = Number(raw.avg);
-          const instrument = withVenue(raw.instrument, venueByAccount.get(raw.accountId));
+          const parsed = structuredInstrumentOf(raw.instrument);
+          if (parsed === undefined) continue;
+          const instrument = withVenue(parsed, venueByAccount.get(raw.accountId));
           const book = sessionBooks.get(raw.accountId) ?? new Map<string, BookPosition>();
           book.set(instrumentKeyOf(instrument), { qty, avgPrice: Number.isFinite(avg) ? avg : 0, instrument });
           sessionBooks.set(raw.accountId, book);

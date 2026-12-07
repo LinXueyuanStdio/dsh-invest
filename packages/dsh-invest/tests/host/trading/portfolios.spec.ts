@@ -246,3 +246,28 @@ describe('组合视图', () => {
   });
 
 });
+
+describe('旧检查点的结构化标的守卫', () => {
+  it('展示串标的不会让组合视图崩，整条旧记录被跳过', async () => {
+    runtime = createTestRuntime({
+      root,
+      now: () => 1000,
+      executorSessions: async () => [{
+        executorSessionId: 'es-old',
+        strategyId: 'pf1',
+        createdAt: 900,
+        accounts: [{ accountId: 'paper:es-old:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
+        positions: [{ accountId: 'paper:es-old:1', instrument: 'binance:spot:BTC/USDT' as never, qty: '0.5', avg: '100' }],
+        fills: [{
+          accountId: 'paper:es-old:1', instrument: 'binance:spot:BTC/USDT' as never,
+          side: 'buy' as const, qty: '0.5', price: '100', fee: '0', time: 950,
+        }],
+      }],
+    });
+    await seed();
+    const { portfolios, failures } = await runtime.portfolioViews();
+    expect(failures).toEqual([]);
+    const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
+    expect(strategy.positions).toEqual([]);
+  });
+});
