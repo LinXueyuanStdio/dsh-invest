@@ -3,9 +3,12 @@
  *
  * ## 为什么不是页面里的 useEffect + 乐观更新
  *
- * 宿主的 `domain/changed` 是唯一的“写已落地”信号。页面订阅 SSE,收到后**重读**
- * 整份目录;写被拒时没有事件,界面自然保留旧值。这样不存在“先画成功、失败再回滚”
- * 的中间态,也不需要每个动作各写一份回滚逻辑。
+ * 宿主的 `domain/changed` 是唯一的“写已落地”信号。SSE 的 `changed` 直接带整份
+ * 目录，store 用它替换快照；写被拒时没有事件，界面自然保留旧值。这样不存在
+ * “先画成功、失败再回滚”的中间态，也不需要每个动作各写一份回滚逻辑。
+ *
+ * 目录的节拍全在宿主：存储变更由 `domain/changed` 触发，内置声明的
+ * `nextAt/lastRun` 由宿主的分钟级投影比较触发。浏览器没有定时刷新。
  *
  * @module dsh-invest-schedule/client/store
  */
@@ -14,7 +17,7 @@ import { SCHEDULE_ROUTE_PREFIX } from '../shared/constants.ts';
 import type { ScheduleHandlerInfo, ScheduleTaskView } from '../shared/schedule.ts';
 import type { EventSourceInfo } from '../shared/event-alert.ts';
 import type { DeclaredScheduleSummary } from '../shared/declared.ts';
-import { createScheduleApi, type ScheduleApi } from './api.ts';
+import { createScheduleApi, type ScheduleApi, type TaskListPayload } from './api.ts';
 
 /** 目录快照。 */
 export interface ScheduleSnapshot {
@@ -43,6 +46,23 @@ const INITIAL: ScheduleSnapshot = {
   revision: 0,
 };
 
+/** SSE `changed` 的载荷：与 `GET /tasks` 同形，解析失败时返回 undefined。 */
+function payloadOf(data: unknown): TaskListPayload | undefined {
+  if (typeof data !== 'string' || data === '') return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    return undefined;
+  }
+  const envelope = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : undefined;
+  const value = envelope?.['value'];
+  const record = typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
+  if (record === undefined) return undefined;
+  if (!Array.isArray(record['tasks']) || !Array.isArray(record['handlers']) || !Array.isArray(record['declared'])) return undefined;
+  return value as unknown as TaskListPayload;
+}
+
 /** 一个可观察的任务目录。 */
 export class ScheduleStore {
   private snapshot: ScheduleSnapshot = INITIAL;
@@ -50,6 +70,7 @@ export class ScheduleStore {
   private readonly api: ScheduleApi;
   private source: EventSource | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private opened = false;
   private inFlight = false;
   private pending = false;
   private disposed = false;
@@ -141,7 +162,20 @@ export class ScheduleStore {
     if (typeof EventSource === 'undefined') return;
     try {
       const source = new EventSource(`${SCHEDULE_ROUTE_PREFIX}/events`);
-      source.addEventListener('changed', () => { void this.refresh(); });
+      source.addEventListener('changed', (event) => {
+        const payload = payloadOf((event as MessageEvent).data);
+        if (payload === undefined) {
+          // 老宿主只写空 data：退回一次重读。
+          void this.refresh();
+          return;
+        }
+        this.applyPayload(payload);
+      });
+      source.onopen = () => {
+        // 重连后补一次：断开期间错过的事件不会重发；首次连上但首读失败也补一次。
+        if (this.opened || this.snapshot.status !== 'ready') void this.refresh();
+        this.opened = true;
+      };
       source.onerror = () => {
         // 404/网关未就绪时 EventSource 不会重试;关掉后按固定间隔重开。
         source.close();
@@ -150,10 +184,7 @@ export class ScheduleStore {
         if (this.retryTimer !== undefined) return;
         this.retryTimer = setTimeout(() => {
           this.retryTimer = undefined;
-          if (!this.disposed) {
-            this.openEvents();
-            void this.refresh();
-          }
+          if (!this.disposed) this.openEvents();
         }, 5_000);
         (this.retryTimer as { unref?: () => void }).unref?.();
       };
@@ -161,5 +192,17 @@ export class ScheduleStore {
     } catch {
       this.source = undefined;
     }
+  }
+
+  private applyPayload(value: TaskListPayload): void {
+    this.publish({
+      status: 'ready',
+      tasks: value.tasks,
+      handlers: value.handlers,
+      sources: value.sources ?? [],
+      declared: value.declared,
+      storage: value.storage !== false,
+      revision: this.snapshot.revision + 1,
+    });
   }
 }

@@ -57,7 +57,8 @@ describe('price alert event publish', () => {
     const created = await service.create(input());
     if (!created.ok) throw new Error('create failed');
     const id = created.value.record.id;
-    expect(events.map((event) => event.type)).toContain('changed');
+    const createdChange = events.find((event) => event.type === 'changed');
+    expect(createdChange?.payload).toMatchObject({ reason: 'created', view: { record: { id } } });
     expect(events.map((event) => event.type)).toContain('status');
 
     const emit = (globalThis as { __emitAlert?: (event: InvestMarketWatchEvent) => void }).__emitAlert;
@@ -70,10 +71,13 @@ describe('price alert event publish', () => {
     await flush();
     const hit = events.find((event) => event.type === 'hit');
     expect(hit).toMatchObject({ alertId: id, payload: { title: 'BTC 上破' } });
+    const barStatus = events.filter((event) => event.type === 'status').at(-1);
+    expect(barStatus?.payload).toMatchObject({ lastClose: 101 });
 
     const paused = await service.pause(id, created.value.record.updatedAt);
     expect(paused.ok).toBe(true);
-    expect(events.some((event) => event.type === 'changed' && (event.payload as { reason?: string }).reason === 'paused')).toBe(true);
+    const pausedChange = events.find((event) => event.type === 'changed' && (event.payload as { reason?: string }).reason === 'paused');
+    expect(pausedChange?.payload).toMatchObject({ view: { record: { id, enabled: false } } });
     service.dispose();
   });
 });

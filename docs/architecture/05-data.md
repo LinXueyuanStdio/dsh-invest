@@ -444,8 +444,8 @@ core 在 host 侧把两条既有读路折成同一份只读结果，作为 `ctx.
 
 agent 订阅走 executor session 已有的 `subscribe` action（`kind: 'alerts'`，
 `key: { alertId? }`），由 `MuxSessionSubscriptions` 把帧折成 inject 投递；
-浏览器走 `ctx.invest.alerts.subscribe`。价格预警页面收到事件后只做一次合并
-`refresh()`，HTTP 仍是内容真源，10 秒轮询保留为断线兜底。事件日志仍是
+浏览器走 `ctx.invest.alerts.subscribe`。价格预警页面直接合并事件里的
+`view`/`status`/`hit`，首读之外不再发 HTTP，没有 10 秒轮询。事件日志仍是
 `price_hits`，mux 不承担回放。
 
 ## 7 · 为什么这些决定是回测的前置条件

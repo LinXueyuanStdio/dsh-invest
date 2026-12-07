@@ -176,8 +176,8 @@ export interface ScheduleDeclaration {
 ### 5.3 通知
 
 页面的重读信号仍走 SSE。注册表在 `declare` / 撤销 / `dispose` 时通知，host 半把它转成
-`event: changed`；页面另外每分钟重读一次，因为 `nextAt` / `lastRun` 由声明方现算，
-不经过本包 domain 的 `domain/changed`。
+`event: changed` 并带上整份目录；内置声明的 `nextAt` / `lastRun` 由声明方现算，
+host 每分钟比较一次投影，变了才推。页面自己不再重读。
 
 ### 5.4 聚合与分组
 
@@ -325,7 +325,7 @@ ctx.inject(['investSchedule'], (injected) => {
 - `GET /dsh-invest-schedule/tasks` 多返回 `declared`（不含 children）；新增
   `GET /declared/:id` 展开子项。`declare` 的增删经同一条 SSE 通知页面。
 - 页面新增「应用内置」分节与只读详情：状态、节奏、下次、上次结果、子项表；
-  每分钟重读一次（`nextAt` / `lastRun` 由 owner 现算，不走本包 domain 的变更事件）。
+  宿主每分钟比较一次 `nextAt` / `lastRun` 投影，变化时推送，页面不自己重读。
 - core 的五条声明：`core:catalog:refresh`、`core:executor-schedules`、`core:lake:sync`、
   `core:market-watch`、`core:account-sampler`。都在 `apply` 里经一次
   `ctx.inject(['investSchedule'], ...)` 注册；没装本包时注入不触发，各循环照常。

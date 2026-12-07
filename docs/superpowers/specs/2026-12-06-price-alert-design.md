@@ -189,9 +189,10 @@ interface PriceAlertStatus {
 - `PriceAlertService` 在内存维护；`list/view` 把记录 + 运行时状态 + 最近一条
   `price_hits` 合并成给界面的 view。
 - 重启后状态从 `starting` 开始，arm 成功后变 `active`；不需要把状态写盘。
-- 因为不写盘，状态变化不触发 `domain/changed`：列表/详情页在可见时**每 10 秒轮询
-  `/alerts` 与 `/alerts/:id`**（定义/命中的写仍走 SSE 刷新）。这是有意的：
-  50 条 1m 预警每分钟 50 次记录写会把 SSE 打成噪声。
+- 因为不写盘，状态变化不触发 `domain/changed`：arm 成功/失败/每根收盘都从宿主
+  publish 完整 `PriceAlertStatusView` 到 mux `alerts`，界面订阅后直接合并。
+  定义/命中的写仍走 `domain/changed`。这是有意的：50 条 1m 预警每分钟 50 次
+  记录写会把 SSE 打成噪声，内存状态只推视图。
 
 ### 5.3 `price_hits`
 
@@ -234,7 +235,7 @@ interface PriceHitRecord {
 - 工作区：`workspace` 可选；创建/恢复/编辑时给了才校验存在。不可用 → 创建拒绝；
   运行中变没 → 运行时 `disabled`（内存状态，不落盘），用户 resume/edit 时重新校验。
 - `domain/changed`：定义/命中的写仍由现有 SSE 通知界面重读；运行时状态变化不写盘，
-  由页面可见时轮询（见 5.2）。
+  由 mux `alerts` 的 status 推送（见 5.2）。
 
 ### 6.2 arm / 订阅
 
@@ -340,8 +341,8 @@ deliverAlert({ title, prompt, at, sessionId? }, deps): Promise<
 - 筛选：运行中 / 已暂停 / 异常 / 全部；搜索标题或标的。
 - 行：标题、`venue:ticker`、`向上突破/向下跌破 level`、周期、状态徽章
   （运行中/已暂停/异常/已停用）、最近收盘与时间、最近触发时间与投递回执。
-- 运行时状态不落盘，所以页面可见时每 10 秒轮询一次列表/详情；定义与命中的写
-  仍由 `domain/changed` 的 SSE 立即刷新。
+- 运行时状态不落盘，所以宿主在 arm/失败/每根收盘时推 mux `alerts`，页面订阅合并；
+  定义与命中的写仍由 `domain/changed` 的 SSE 立即刷新。
 - 行内动作：暂停/恢复、编辑、删除（删除确认）。
 
 ### 8.2 编辑器
@@ -378,7 +379,7 @@ deliverAlert({ title, prompt, at, sessionId? }, deps): Promise<
   - 重启：已存 active 记录重新 arm，第一根重新播种；
   - delivery inbox / host（`ctx.schedule` 假实现）；hostPage=false 拒绝。
 - 路由/动作：CRUD、CAS、分页/筛选、坏参数；编辑 paused 不自动恢复。
-- 客户端：列表状态、编辑器校验、详情 hits、窄屏；可见时 10 秒轮询状态。
+- 客户端：列表状态、编辑器校验、详情 hits、窄屏；推送合并状态，没有定时器。
 - bar-close timer：11:30 / 15:00 最后一根不必等下一交易日；同一 bar 不重复。
 - 事务性 arm：read 失败/没有已收盘 bar → error + 退避，不建立订阅。
 - 状态只在内存：并发编辑不会因为每根 bar 的状态写而 CAS 冲突。
@@ -399,7 +400,7 @@ deliverAlert({ title, prompt, at, sessionId? }, deps): Promise<
 - `liveSourceFor` 的 root 决定设置/代理；工作区可选，但绑定错 root 会拿错代理。
 - 长驻订阅必须在 edit/pause/delete/dispose 全部释放；泄漏的表现是进程里多一条 WS
   或轮询 timer。bar-close timer 也要在 disarm/新 bar 到达时清掉。
-- 运行时状态不落盘，页面必须轮询；不要把“最近收盘”误当成历史事实存进 hits。
+- 运行时状态不落盘，必须由宿主推给界面；不要把“最近收盘”误当成历史事实存进 hits。
 - `alerts`/`price_hits` 是同一 domain 的新表；版本保持 1 的 additive 处理与 `hits` 一致。
 - 一条预警一条规则是 v1 的明确边界；多规则需要重新设计 hits/状态聚合。
 - 重启不补发停机期间的穿线；第一根收盘只播种。

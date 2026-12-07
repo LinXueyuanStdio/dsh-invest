@@ -17,7 +17,7 @@ export interface InvestAlertEvent {
   readonly alertId: string;
   /** 事件发生时刻（ISO）。 */
   readonly at: string;
-  /** 事件载荷；hit 带 title/rule/hit，changed/status 是轻量信息。 */
+  /** 事件载荷；hit 带 title/rule/hit，changed 带完整 view，status 就是状态视图。 */
   readonly payload: unknown;
 }
 

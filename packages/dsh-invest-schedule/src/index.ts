@@ -531,11 +531,27 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   ctx.inject(['investSchedule'], (injected) => {
     coreScheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
     if (service !== undefined && coreScheduler !== undefined) service.attachScheduler(coreScheduler);
-    // 内置声明的增删只活在 core 的注册表里，不经过本包 domain；没有这条订阅，
-    // 页面要等下一分钟轮询才看到新声明。
-    const stopDeclared = coreScheduler?.subscribe(() => { notifyChange(); });
+    /*
+     * 内置声明的 nextAt/lastRun 由各自的 owner 现算，没有变更事件。宿主每分钟比
+     * 一次投影，变了才叫醒 SSE 订阅者 —— 节拍留在后端，浏览器不轮询。
+     */
+    const digest = (): string => JSON.stringify(coreScheduler?.list() ?? []);
+    let declaredDigest = digest();
+    const stopDeclared = coreScheduler?.subscribe(() => {
+      declaredDigest = digest();
+      notifyChange();
+    });
+    const timer = setInterval(() => {
+      if (disposed) return;
+      const next = digest();
+      if (next === declaredDigest) return;
+      declaredDigest = next;
+      notifyChange();
+    }, 60_000);
+    (timer as { unref?: () => void }).unref?.();
     return () => {
       stopDeclared?.();
+      clearInterval(timer);
       coreScheduler = undefined;
       service?.attachScheduler(undefined);
     };
@@ -565,7 +581,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return () => { investMarketWatch = undefined; };
   });
 
-  // 预警事件流：mux `alerts` kind 的上游。缺席时界面只轮询。
+  // 预警事件流：mux `alerts` kind 的上游。缺席时界面只有首读。
   ctx.inject(['investAlertStream'], (injected) => {
     investAlertStream = injected.get('investAlertStream') as InvestAlertStream | undefined;
     return () => { investAlertStream = undefined; };

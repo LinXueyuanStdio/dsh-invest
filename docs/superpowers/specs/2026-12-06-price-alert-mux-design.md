@@ -14,8 +14,8 @@ Related: [price-alert design](./2026-12-06-price-alert-design.md)、[mux 协议]
 3. agent 只能 `me.schedule.alert.*` 改定义，不能像 executor session 那样订阅命中。
 
 用户选择：**只加 `alerts` kind**；行情 bars 继续走 `liveSourceFor`/`liveRegistry`；
-agent 订阅**参考 executor session** 的 `subscribe` 语义；浏览器页面改成推送 +
-轮询兜底。
+agent 订阅**参考 executor session** 的 `subscribe` 语义；浏览器页面改成纯推送，
+不再轮询。
 
 ## 2. 决定
 
@@ -79,9 +79,9 @@ export interface InvestAlertStream {
   ```
   底层是 mux `alerts` port；mux 不可用时返回 `undefined`。
 - schedule 的 `PriceAlertStore`：`connect(alerts)` 订阅 `{}`；收到
-  `hit/changed/status` 后做一次 120ms 合并的 `refresh()`。保留现有 10 秒轮询作为
-  断线/老核心兜底。
-- 详情页仍按 store revision 重取；因此 push 只负责“叫醒”，不复制一整套本地账本。
+  `hit/changed/status` 后把载荷合并进快照，不再发 HTTP。首读只做一次；
+  端口晚到时短暂重试。
+- 详情页的运行时状态取自 store 快照；命中历史只在 lastEvent 变化时重取。
 
 ### 2.5 发布点
 
@@ -90,10 +90,11 @@ export interface InvestAlertStream {
 | 事件 | 时机 | payload |
 |---|---|---|
 | `hit` | `price_hits` 写入成功后 | `{ title, rule, hit }` |
-| `changed` | create/update/pause/resume/remove 成功后 | `{ reason, enabled? }` |
-| `status` | arm 成功、arm 失败、disabled | `{ state, lastError?, lastBarAt?, lastClose? }` |
+| `changed` | create/update/pause/resume/remove 成功后 | `{ reason, enabled?, view? }`；删除为 `{ reason, deleted: true }` |
+| `status` | arm 成功、arm 失败、disabled、每根收盘 | 完整的 `PriceAlertStatusView` |
 
-每根 bar 不 publish（lastBarAt/lastClose 仍靠 10 秒轮询），避免把 mux 打成高频状态流。
+每根收盘也 publish 一次 status（1m 预警最多每分钟一次），界面不再靠轮询补
+`lastBarAt/lastClose`。
 
 ## 3. 非目标
 
@@ -107,6 +108,7 @@ export interface InvestAlertStream {
 
 - core：alert stream 过滤/多订阅/停止；alerts planner 的 key/identity/帧；
   `MuxSessionSubscriptions` 用 kind=alerts 开订阅、publish 后投递一次、unsubscribe。
-- schedule：hit/changed/status 发布到 fake stream；浏览器 store 的 push 触发 refresh；
-  e2e 价格预警故事把首帧等待收紧到 5s，证明不是等 10s 轮询。
+- schedule：hit/changed/status 发布到 fake stream；浏览器 store 的推送直接合并
+  视图/状态/命中，没有定时器；e2e 价格预警故事把首帧等待收紧到 5s，证明不是等
+  轮询。
 - 现有 125 个 schedule 测试与 5 个 e2e 故事继续通过。

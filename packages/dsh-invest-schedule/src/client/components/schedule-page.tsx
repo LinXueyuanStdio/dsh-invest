@@ -126,15 +126,13 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     void store.refresh();
   }, [store]);
 
-  // 相对时间每分钟走一次;同时重读内置任务（它们的 nextAt/lastRun 由 owner 计算，
-  // 不经过本包的 domain/changed）。
+  // 相对时间每分钟走一次；目录变化由宿主推送，不在这里重读。
   useEffect(() => {
     const timer = setInterval(() => {
       setNow(Date.now());
-      void store.refresh();
     }, 60_000);
     return () => { clearInterval(timer); };
-  }, [store]);
+  }, []);
 
   const visibleDeclared = useMemo(() => {
     const needle = search.trim().toLowerCase();
