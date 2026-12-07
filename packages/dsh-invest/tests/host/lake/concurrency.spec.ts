@@ -60,7 +60,7 @@ describe('lake concurrency', () => {
     const old = [bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2)];
     parquetWriteFile({
       filename: join(seriesDir(root, key), partName(T0, T0 + 300_000)),
-      columnData: dataFor('trade', old, 'binance:usdm:BTCUSDT') as never,
+      columnData: dataFor('trade', old) as never,
     });
     await appendTail(tailPath(root, key), [bar(T0 + 300_000, 3, 3, 3, 3), bar(T0 + 600_000, 4, 4, 4, 4)]);
 

@@ -5,7 +5,7 @@ import { parquetWriteFile } from 'hyparquet-writer';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { indexSeries } from '../../../src/host/lake/indexer.ts';
-import { instrumentKeyOf, partName, seriesDir, tailPath } from '../../../src/host/lake/paths.ts';
+import { partName, seriesDir, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { storageSnapshot } from '../../../src/host/lake/storage.ts';
 import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
@@ -35,7 +35,7 @@ async function writePart(target: SeriesKey, bars: readonly Bar[]): Promise<strin
   const dir = seriesDir(root, target);
   await mkdir(dir, { recursive: true });
   const file = join(dir, partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime));
-  parquetWriteFile({ filename: file, columnData: dataFor(target.kind, bars, instrumentKeyOf(target)) as never });
+  parquetWriteFile({ filename: file, columnData: dataFor(target.kind, bars) as never });
   return file;
 }
 

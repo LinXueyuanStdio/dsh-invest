@@ -14,7 +14,7 @@ import { readChecks } from '../../../src/host/lake/checks.ts';
 import type { InstrumentFile } from '../../../src/host/lake/instrument.ts';
 import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/intents.ts';
 import { createMarket } from '../../../src/host/lake/market.ts';
-import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
+import { partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
 import { readSettlements, settleOnce, settlementsPath } from '../../../src/host/lake/settlements.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
@@ -199,7 +199,7 @@ async function writePart(root: string, key: SeriesKey, bars: readonly Bar[]): Pr
   const dir = seriesDir(root, key);
   await mkdir(dir, { recursive: true });
   const file = join(dir, partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime));
-  parquetWriteFile({ filename: file, columnData: dataFor(key.kind, bars, instrumentKeyOf(key)) as never });
+  parquetWriteFile({ filename: file, columnData: dataFor(key.kind, bars) as never });
 }
 
 /** 一条合法的建 Intent body。 */
@@ -1184,7 +1184,6 @@ describe('lake 事实读接口', () => {
     const cache = openCache(root);
     const instruments: InstrumentFile[] = ['BTCUSDT', 'ETHUSDT', 'AAVEUSDT'].map((symbol) => ({
       schemaVersion: 1,
-      instrumentId: `binance:usdm:${symbol}`,
       venue: 'binance',
       marketType: 'usdm',
       symbol,
@@ -1238,7 +1237,6 @@ describe('lake 事实读接口', () => {
     const cache = openCache(root);
     const instruments: InstrumentFile[] = ['BTCUSDT', 'ETHUSDT', 'AAVEUSDT'].map((symbol) => ({
       schemaVersion: 1,
-      instrumentId: `binance:usdm:${symbol}`,
       venue: 'binance',
       marketType: 'usdm',
       symbol,
@@ -1623,7 +1621,7 @@ describe('symbol wire：HTTP 收原始写法，湖内存编码写法', () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const instrument = (symbol: string) => ({
-      schemaVersion: 1 as const, instrumentId: `ccxt.okx:spot:${symbol}`, venue: 'ccxt.okx', marketType: 'spot',
+      schemaVersion: 1 as const, venue: 'ccxt.okx', marketType: 'spot',
       symbol, status: 'TRADING', listings: [{ validFrom: 0 }],
     });
     cache.replaceInstruments([instrument('BTC%2FUSDT'), instrument('ETH%2FUSDT')], NOW);

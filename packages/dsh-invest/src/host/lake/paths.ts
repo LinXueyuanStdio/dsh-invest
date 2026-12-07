@@ -2,8 +2,7 @@
  * 湖的路径与 part 命名。
  *
  * 所有会进路径的字符串都在 {@link assertSegment} 一处做围栏（`../`、分隔符、控制字符），
- * 于是「读到湖外」不可能在某个拼接点被忘掉。身份由 {@link SeriesKey} 的显式字段给出，
- * `instrumentId` 只写不反解。
+ * 于是「读到湖外」不可能在某个拼接点被忘掉。身份由 {@link SeriesKey} 的显式字段给出。
  *
  * @module dsh-invest/host/lake/paths
  */
@@ -150,11 +149,6 @@ export function seriesKeyOf(state: {
     tf: state.tf as Timeframe,
   };
   return seriesIdOf(fromColumns) === state.seriesId ? fromColumns : undefined;
-}
-
-/** 写进 part 列的不透明身份（**不**反解）。 */
-export function instrumentKeyOf(key: SeriesKey): string {
-  return [key.venue, key.marketType, key.symbol].map((part) => assertSegment(part)).join(':');
 }
 
 /** 市场目录（一个市场一份台账与日历）。 */

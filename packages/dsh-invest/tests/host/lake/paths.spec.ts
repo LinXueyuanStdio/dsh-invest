@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  instrumentKeyOf, isPortableSegment, lakeRoot, listParts, marketKeyOf, parsePartName, parseSeriesId, partName, seriesDir, seriesIdOf, seriesKeyOf, seriesKeyOfParts, tailPath,
+  isPortableSegment, lakeRoot, listParts, marketKeyOf, parsePartName, parseSeriesId, partName, seriesDir, seriesIdOf, seriesKeyOf, seriesKeyOfParts, tailPath,
 } from '../../../src/host/lake/paths.ts';
 import type { SeriesKey } from '../../../src/host/lake/types.ts';
 
@@ -50,10 +50,6 @@ describe('lake paths', () => {
     expect(() => seriesKeyOfParts({ ...key, kind: 'nope' as never })).toThrow(/未知 kind/);
     expect(() => seriesKeyOfParts({ ...key, tf: '9q' as never })).toThrow(/未知 tf/);
     expect(marketKeyOf('binance', 'usdm')).toBe('binance:usdm');
-  });
-
-  it('instrumentKey 不解析 id', () => {
-    expect(instrumentKeyOf(key)).toBe('binance:usdm:BTCUSDT');
   });
 
   it('part 名可往返', () => {

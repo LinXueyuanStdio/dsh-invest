@@ -61,7 +61,6 @@ describe('binance spot 湖驱动', () => {
 
     expect(files.map((file) => file.symbol)).toEqual(['BTCUSDT', 'OLDUSDT', 'ETHUSDT', 'NOFILTERUSDT']);
     expect(files[0]).toMatchObject({
-      instrumentId: 'binance:spot:BTCUSDT',
       venue: 'binance',
       marketType: 'spot',
       symbol: 'BTCUSDT',

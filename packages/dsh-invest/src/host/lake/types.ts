@@ -15,7 +15,7 @@ import type { InstrumentFile, InstrumentMarketCount } from './instrument.ts';
 import type { Segment } from './segments.ts';
 
 /** 湖的文件/表结构版本。 */
-export const LAKE_SCHEMA_VERSION = 1 as const;
+export const LAKE_SCHEMA_VERSION = 2 as const;
 
 /** 每个序列在热表里保留的根数。 */
 export const HOT_BARS = 500 as const;
@@ -39,7 +39,7 @@ export {
 /**
  * 一个序列的键。
  *
- * 身份由**显式字段**给出，不从 `instrumentId` 反解（`ids.ts` 明令「解析 id」是反模式）。
+ * 身份由**显式字段**给出，不从拼出来的串反解（`ids.ts` 明令「解析 id」是反模式）。
  */
 export interface SeriesKey {
   readonly venue: string;
@@ -71,7 +71,6 @@ export function columnsFor(_kind: DataKind): readonly ColumnSpec[] {
 
 /** 每个 part 都有的公共列，排在 kind 列之后。`rev`/`kt` v1 恒 `-1`。 */
 export const COMMON_COLUMNS: readonly ColumnSpec[] = [
-  { name: 'instrumentId', type: 'STRING' },
   { name: 'rev', type: 'INT64' },
   { name: 'kt', type: 'INT64' },
 ];
@@ -170,7 +169,6 @@ export interface ColumnData {
 export function dataFor(
   kind: DataKind,
   rows: readonly Bar[],
-  instrumentId: string,
 ): ColumnData[] {
   const pick = (row: Bar, name: string): number | undefined => {
     const value = (row as unknown as Record<string, number | undefined>)[name];
@@ -187,9 +185,7 @@ export function dataFor(
     };
   });
   for (const spec of COMMON_COLUMNS) {
-    if (spec.name === 'instrumentId') {
-      columns.push({ name: spec.name, type: spec.type, data: rows.map(() => instrumentId) });
-    } else if (spec.name === 'rev' || spec.name === 'kt') {
+    if (spec.name === 'rev' || spec.name === 'kt') {
       columns.push({ name: spec.name, type: spec.type, data: rows.map(() => -1n) });
     }
   }
@@ -329,8 +325,6 @@ export interface LakeCache {
   findInstrument(venue: string, symbol: string, marketType?: string): InstrumentFile | undefined;
   /** 名录刷新：按 (venue, marketType, symbol) upsert，整批一个事务。 */
   replaceInstruments(instruments: readonly InstrumentFile[], fetchedAt: number): void;
-  /** 删掉该市场里本轮目录没有的标的（退市/改名留下的脏行）。 */
-  pruneInstruments(venue: string, marketType: string, keepIds: readonly string[]): void;
   close(): void;
 }
 

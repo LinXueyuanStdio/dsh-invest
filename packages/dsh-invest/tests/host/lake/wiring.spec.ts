@@ -82,7 +82,7 @@ describe('lake runtime rebuild', () => {
       calendar: ALWAYS_OPEN_CALENDAR,
       limits: { weightPerMinute: 100, cost: () => 1 },
       listInstruments: async () => [{
-        schemaVersion: 1 as const, instrumentId: 'fake:spot:AAA', venue: 'fake', marketType: 'spot',
+        schemaVersion: 1 as const, venue: 'fake', marketType: 'spot',
         symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: 0 }],
       }],
       fetchBars: async () => ({ records: [bar(T, 1, 1, 1, 1)] }),
@@ -147,7 +147,7 @@ function fakeDriver() {
     calendar: ALWAYS_OPEN_CALENDAR,
     limits: { weightPerMinute: 100, cost: () => 1 },
     listInstruments: async () => [{
-      schemaVersion: 1 as const, instrumentId: 'fake:spot:AAA', venue: 'fake', marketType: 'spot',
+      schemaVersion: 1 as const, venue: 'fake', marketType: 'spot',
       symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: 0 }],
     }],
     fetchBars: async () => ({ records: [bar(T, 1, 1, 1, 1)] }),
@@ -301,7 +301,7 @@ describe('selector 解析走名录索引', () => {
   it('索引里有的市场不再问上游，清单按名字稳定排序', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-wire-'));
     const listed = vi.fn(async () => [{
-      schemaVersion: 1 as const, instrumentId: 'fake:spot:ZZZ', venue: 'fake', marketType: 'spot',
+      schemaVersion: 1 as const, venue: 'fake', marketType: 'spot',
       symbol: 'ZZZ', status: 'TRADING', listings: [{ validFrom: 0 }],
     }]);
     const driver = {
@@ -313,7 +313,7 @@ describe('selector 解析走名录索引', () => {
       classifyError: () => ({ kind: 'fatal' as const }),
     };
     const instrument = (symbol: string) => ({
-      schemaVersion: 1 as const, instrumentId: `fake:spot:${symbol}`, venue: 'fake', marketType: 'spot',
+      schemaVersion: 1 as const, venue: 'fake', marketType: 'spot',
       symbol, status: 'TRADING', listings: [{ validFrom: 0 }],
     });
     // 名录在 `_cache/lake.sqlite`：写好后关掉，运行时自己再开同一条连接。
@@ -342,7 +342,7 @@ describe('selector 解析走名录索引', () => {
       classifyError: () => ({ kind: 'fatal' as const }),
     };
     const instrument = (symbol: string) => ({
-      schemaVersion: 1 as const, instrumentId: `fake:spot:${symbol}`, venue: 'fake', marketType: 'spot',
+      schemaVersion: 1 as const, venue: 'fake', marketType: 'spot',
       symbol, status: 'TRADING', listings: [{ validFrom: 0 }],
     });
     const seed = openLakeCache({ path: join(root, '_cache', 'lake.sqlite'), lakeRoot: root, now: () => 1, warn: () => {} });

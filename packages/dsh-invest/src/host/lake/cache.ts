@@ -72,7 +72,7 @@ function ddl(): string {
      */
     CREATE TABLE IF NOT EXISTS instrument(
       venue TEXT NOT NULL, market_type TEXT NOT NULL, symbol TEXT NOT NULL,
-      instrument_id TEXT NOT NULL, status TEXT NOT NULL, name TEXT,
+      status TEXT NOT NULL, name TEXT,
       tick_size REAL, step_size REAL, min_qty REAL, min_notional REAL,
       price_precision REAL, quantity_precision REAL, listed_at REAL,
       listings TEXT NOT NULL, adjustments TEXT,
@@ -235,7 +235,6 @@ function rowToInstrument(row: Row): InstrumentFile {
   const adjustments = row['adjustments'];
   return {
     schemaVersion: 1,
-    instrumentId: String(row['instrument_id']),
     venue: String(row['venue']),
     marketType: String(row['market_type']),
     symbol: String(row['symbol']),
@@ -580,15 +579,15 @@ export function openLakeCache(options: Options): LakeCache {
     },
     replaceInstruments(instruments: readonly InstrumentFile[], fetchedAt: number): void {
       const statement = db.prepare(`INSERT OR REPLACE INTO instrument(
-        venue, market_type, symbol, instrument_id, status, name,
+        venue, market_type, symbol, status, name,
         tick_size, step_size, min_qty, min_notional,
         price_precision, quantity_precision, listed_at,
-        listings, adjustments, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+        listings, adjustments, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
       db.exec('BEGIN IMMEDIATE');
       try {
         for (const value of instruments) {
           statement.run(
-            value.venue, value.marketType, value.symbol, value.instrumentId, value.status,
+            value.venue, value.marketType, value.symbol, value.status,
             value.name ?? null,
             value.tickSize ?? null, value.stepSize ?? null, value.minQty ?? null, value.minNotional ?? null,
             value.pricePrecision ?? null, value.quantityPrecision ?? null, value.listedAt ?? null,
@@ -596,36 +595,6 @@ export function openLakeCache(options: Options): LakeCache {
             value.adjustments === undefined ? null : JSON.stringify(value.adjustments),
             fetchedAt,
           );
-        }
-        db.exec('COMMIT');
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
-    /**
-     * 删掉这个市场里本轮目录**没有**的标的。
-     *
-     * 只 upsert 不删的话，退市/改名的标的会永远留在 `symbolsOf` 里：排序下载会
-     * 把它们当正常标的，取数 400。分批删是因为 SQLite 的变量上限（默认 999），
-     * 五千标的的 NOT IN 一次放不下。
-     */
-    pruneInstruments(venue: string, marketType: string, keepIds: readonly string[]): void {
-      const existing = db
-        .prepare('SELECT instrument_id FROM instrument WHERE venue=? AND market_type=?')
-        .all(venue, marketType) as Row[];
-      const keep = new Set(keepIds);
-      const stale = existing
-        .map((row) => String(row['instrument_id']))
-        .filter((id) => !keep.has(id));
-      if (stale.length === 0) return;
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        for (let start = 0; start < stale.length; start += 500) {
-          const chunk = stale.slice(start, start + 500);
-          const marks = chunk.map(() => '?').join(',');
-          db.prepare(`DELETE FROM instrument WHERE venue=? AND market_type=? AND instrument_id IN (${marks})`)
-            .run(venue, marketType, ...chunk);
         }
         db.exec('COMMIT');
       } catch (error) {

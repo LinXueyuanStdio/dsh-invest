@@ -27,7 +27,7 @@ import type {
   ProfileSection,
 } from 'dsh-invest';
 import { COINM_BASE, FUTURES_BASE, SPOT_DATA_BASE, SPOT_TESTNET_BASE } from '../shared/descriptor.ts';
-import { binanceCoinmInstrument, INVERSE_MARKET, upstreamSymbolOf } from '../shared/market.ts';
+import { binanceCoinmInstrument, upstreamSymbolOf } from '../shared/market.ts';
 import { marketOfKey } from 'dsh-invest/identity';
 
 /** 注册表 id（`<plugin>:<local>`）。 */
@@ -132,7 +132,6 @@ const QUOTES = [
 const QUOTES_BY_LENGTH = [...QUOTES].sort((left, right) => right.length - left.length);
 
 /** 交易对形状：大写字母/数字，长度覆盖 `1INCHUSDT` 与 `1000SHIBUSDT`。 */
-const SYMBOL_SHAPE = /^[A-Z0-9]{4,24}$/;
 
 /** 对象但不是数组。 */
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -154,15 +153,6 @@ function numberOf(value: unknown): number | undefined {
 /** 按界面语言选一句。 */
 function say(locale: 'zh' | 'en', zh: string, en: string): string {
   return locale === 'en' ? en : zh;
-}
-
-/** 交易对归一化；不是 Binance 形状就 undefined。 */
-function binanceSymbolOf(raw: string): string | undefined {
-  const symbol = raw.trim().toUpperCase();
-  if (!SYMBOL_SHAPE.test(symbol)) return undefined;
-  // 报价后缀必须比整个符号短：`USDT` 自己不是交易对。
-  const quoted = QUOTES_BY_LENGTH.some((quote) => symbol.length > quote.length && symbol.endsWith(quote));
-  return quoted ? symbol : undefined;
 }
 
 /** 从交易对推计价货币；不认识就省略，不猜。 */

@@ -89,7 +89,7 @@ function fakeDriver() {
     calendar: ALWAYS_OPEN_CALENDAR,
     limits: { weightPerMinute: 100, cost: () => 1 },
     listInstruments: async () => [{
-      schemaVersion: 1 as const, instrumentId: 'fake:spot:AAA', venue: 'fake', marketType: 'spot',
+      schemaVersion: 1 as const, venue: 'fake', marketType: 'spot',
       symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: 0 }],
     }],
     fetchBars: async () => ({ records: [bar(NOW - DAY, 1, 1, 1, 1)] }),

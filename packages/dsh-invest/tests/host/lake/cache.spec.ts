@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
-import { bar, type SeriesFacts, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { bar, LAKE_SCHEMA_VERSION, type SeriesFacts, type SeriesKey } from '../../../src/host/lake/types.ts';
 import { seriesIdOf } from '../../../src/host/lake/paths.ts';
 
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
@@ -27,7 +27,7 @@ describe('lake sqlite base', () => {
     const path = await makePath();
     const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
     expect(cache.quickCheck()).toBe(true);
-    expect(cache.meta('schema_version')).toBe('1');
+    expect(cache.meta('schema_version')).toBe(String(LAKE_SCHEMA_VERSION));
     expect(cache.meta('lake_root')).toBe(root);
     expect(cache.dbBytes()).toBeGreaterThan(0);
     cache.close();

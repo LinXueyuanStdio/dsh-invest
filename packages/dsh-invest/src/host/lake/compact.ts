@@ -12,7 +12,7 @@ import { open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
 import { parquetWriteFile } from 'hyparquet-writer';
-import { instrumentKeyOf, listParts, partName, seriesDir, seriesIdOf, tailPath, type PartFile } from './paths.ts';
+import { listParts, partName, seriesDir, seriesIdOf, tailPath, type PartFile } from './paths.ts';
 import { segmentsOf } from './segments.ts';
 import { withSeriesLock } from './serial.ts';
 import { clearTail, readTail } from './tail.ts';
@@ -136,7 +136,7 @@ async function compactUnlocked(deps: CompactDeps, key: SeriesKey): Promise<PartF
 
   const tmp = `${final}.tmp`;
   try {
-    io.writeParquet(tmp, dataFor(key.kind, mergedBars, instrumentKeyOf(key)));
+    io.writeParquet(tmp, dataFor(key.kind, mergedBars));
     await io.syncFile(tmp);
     await io.rename(tmp, final);
   } catch (error) {
@@ -286,7 +286,7 @@ async function mergeUnlocked(deps: MergeDeps, key: SeriesKey): Promise<readonly 
     const final = join(dir, name);
     const tmp = `${final}.tmp`;
     try {
-      io.writeParquet(tmp, dataFor(key.kind, bars, instrumentKeyOf(key)));
+      io.writeParquet(tmp, dataFor(key.kind, bars));
       await io.syncFile(tmp);
       await io.rename(tmp, final);
       await verify(final, bars.length, bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);

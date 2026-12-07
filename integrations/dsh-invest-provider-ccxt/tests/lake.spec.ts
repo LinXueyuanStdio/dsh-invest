@@ -81,7 +81,6 @@ describe('listInstruments', () => {
     expect(files).toEqual([
       {
         schemaVersion: 1,
-        instrumentId: 'gate:spot:BTC%2FUSDT',
         venue: 'gate',
         marketType: 'spot',
         symbol: 'BTC%2FUSDT',
@@ -93,7 +92,6 @@ describe('listInstruments', () => {
       },
       {
         schemaVersion: 1,
-        instrumentId: 'gate:linear-usdt:ETH%2FUSDT%3AUSDT',
         venue: 'gate',
         marketType: 'linear-usdt',
         symbol: 'ETH%2FUSDT%3AUSDT',
@@ -103,7 +101,6 @@ describe('listInstruments', () => {
       },
       {
         schemaVersion: 1,
-        instrumentId: 'gate:inverse-btc:BTC%2FUSD%3ABTC',
         venue: 'gate',
         marketType: 'inverse-btc',
         symbol: 'BTC%2FUSD%3ABTC',
@@ -135,7 +132,7 @@ describe('listInstruments', () => {
     const files = await source.listInstruments();
     expect(source.id).toBe('ccxt.polymarket');
     expect(seen).toEqual(['polymarket']);
-    expect(files[0]?.instrumentId).toBe('ccxt.polymarket:linear-pusd:SP500%2FUSD%3APUSD');
+    expect(files[0]).toMatchObject({ venue: 'ccxt.polymarket', marketType: 'linear-pusd', symbol: 'SP500%2FUSD%3APUSD' });
   });
 
 

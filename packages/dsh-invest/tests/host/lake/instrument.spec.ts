@@ -18,7 +18,6 @@ afterEach(async () => {
 
 const file = {
   schemaVersion: 1 as const,
-  instrumentId: 'binance:usdm:BTCUSDT',
   venue: 'binance',
   marketType: 'usdm',
   symbol: 'BTCUSDT',
@@ -50,7 +49,6 @@ describe('lake instrument', () => {
     const c = await open();
     const precise = {
       ...file,
-      instrumentId: 'gate:future-linear-usdt-20250328:BTC%2FUSDT%3AUSDT',
       venue: 'gate',
       marketType: 'future-linear-usdt-20250328',
       symbol: 'BTC%2FUSDT%3AUSDT',
@@ -92,7 +90,7 @@ describe('lake instrument', () => {
     const c = await open();
     expect(c.instrumentCount()).toBe(0);
     expect(c.instrumentFetchedAt()).toBe(0);
-    c.replaceInstruments([file, { ...file, instrumentId: 'binance:usdm:ETHUSDT', symbol: 'ETHUSDT' }], 7);
+    c.replaceInstruments([file, { ...file, symbol: 'ETHUSDT' }], 7);
     expect(c.instrumentCount()).toBe(2);
     expect(c.instrumentFetchedAt()).toBe(7);
     expect(c.symbolsOf('binance', 'usdm')).toEqual(['BTCUSDT', 'ETHUSDT']);
@@ -111,7 +109,6 @@ describe('lake instrument', () => {
       ...file,
       venue: 'gate',
       marketType: 'future-linear-usdt-20250328',
-      instrumentId: 'gate:future-linear-usdt-20250328:BTCUSDT',
     };
     c.replaceInstruments([precise], 1);
     expect(c.symbolsOf('gate', 'future-usdt')).toEqual(['BTCUSDT']);
@@ -125,7 +122,7 @@ describe('lake instrument', () => {
   it('upsert 不删别的市场：spot 与 usdm 各占各的行', async () => {
     const c = await open();
     c.replaceInstruments([file], 1);
-    c.replaceInstruments([{ ...file, marketType: 'spot', instrumentId: 'binance:spot:BTCUSDT' }], 2);
+    c.replaceInstruments([{ ...file, marketType: 'spot' }], 2);
     expect(c.instrumentCount()).toBe(2);
     expect(c.instrumentsOf('binance', 'spot')).toHaveLength(1);
     expect(c.instrumentsOf('binance', 'usdm')).toHaveLength(1);

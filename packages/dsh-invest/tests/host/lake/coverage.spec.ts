@@ -7,7 +7,7 @@ import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import type { CheckRow } from '../../../src/host/lake/checks.ts';
 import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageDeps } from '../../../src/host/lake/coverage.ts';
 import { createMarket, type Market } from '../../../src/host/lake/market.ts';
-import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
+import { partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
 import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
@@ -40,7 +40,7 @@ async function writePart(target: SeriesKey, bars: readonly Bar[]): Promise<strin
   const dir = seriesDir(root, target);
   await mkdir(dir, { recursive: true });
   const file = join(dir, partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime));
-  parquetWriteFile({ filename: file, columnData: dataFor(target.kind, bars, instrumentKeyOf(target)) as never });
+  parquetWriteFile({ filename: file, columnData: dataFor(target.kind, bars) as never });
   return file;
 }
 

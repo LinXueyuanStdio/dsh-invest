@@ -22,7 +22,7 @@ async function writePart(bars: ReturnType<typeof bar>[]): Promise<void> {
   const dir = seriesDir(root, key);
   await mkdir(dir, { recursive: true });
   const name = partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);
-  parquetWriteFile({ filename: join(dir, name), columnData: dataFor('trade', bars, 'binance:usdm:BTCUSDT') as never });
+  parquetWriteFile({ filename: join(dir, name), columnData: dataFor('trade', bars) as never });
 }
 
 describe('lake read', () => {
