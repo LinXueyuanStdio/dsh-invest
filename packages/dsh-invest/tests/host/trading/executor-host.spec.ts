@@ -9,26 +9,38 @@ const rules = [
   { pluginId: 'longbridge', marketType: 'stock', kind: 'hk' },
 ];
 
-function legacyFactory(id: string): ExecutorFactory {
-  const trading = { id, modes: [id.split(':')[0] as 'paper'], place: async () => ({ orderId: 'o-1' }) } as TradingExecutor;
-  return { id, venue: id.split(':')[1], mode: id.split(':')[0] as 'paper', create: () => trading };
+function legacyFactory(
+  id: string,
+  venue: string,
+  mode: 'paper' | 'live' | 'testnet',
+  marketType?: string,
+): ExecutorFactory {
+  const trading = { id, modes: [mode], place: async () => ({ orderId: 'o-1' }) } as TradingExecutor;
+  return {
+    id,
+    venue,
+    mode,
+    ...(marketType === undefined ? {} : { marketType }),
+    create: () => trading,
+  };
 }
 
-it('falls back to the id-derived kind for providers without an explicit rule', () => {
-  expect(kindOfExecution(legacyFactory('paper:tencent:stock:1d'), rules)).toBe('stock');
-  expect(kindOfExecution(legacyFactory('paper:ccxt.hyperliquid:linear-usdc'), rules)).toBe('perp');
+it('没有显式市场时不从 id 猜 kind', () => {
+  expect(kindOfExecution(legacyFactory('paper:tencent:stock:1d', 'tencent', 'paper'), rules)).toBe('tencent');
+  expect(kindOfExecution(legacyFactory('paper:ccxt.hyperliquid:linear-usdc', 'ccxt.hyperliquid', 'paper'), rules))
+    .toBe('ccxt.hyperliquid');
 });
 
-it('matches kinds by plugin and market segment only', () => {
-  expect(kindOfExecution(legacyFactory('paper:binance:usdm'), rules)).toBe('perp');
-  expect(kindOfExecution(legacyFactory('live:binance:spot'), rules)).toBe('spot');
-  expect(kindOfExecution(legacyFactory('paper:mystery:thing'), rules)).toBe('thing');
+it('matches kinds by explicit plugin and market', () => {
+  expect(kindOfExecution(legacyFactory('paper:binance:usdm', 'binance', 'paper', 'usdm'), rules)).toBe('perp');
+  expect(kindOfExecution(legacyFactory('live:binance:spot', 'binance', 'live', 'spot'), rules)).toBe('spot');
+  expect(kindOfExecution(legacyFactory('paper:mystery:thing', 'mystery', 'paper', 'thing'), rules)).toBe('thing');
 });
 
 it('picks the factory by explicit id first, then by plugin/kind/mode', () => {
-  const paper = legacyFactory('paper:binance:usdm');
-  const live = legacyFactory('live:binance:usdm');
-  const testnet = legacyFactory('testnet:binance:usdm');
+  const paper = legacyFactory('paper:binance:usdm', 'binance', 'paper', 'usdm');
+  const live = legacyFactory('live:binance:usdm', 'binance', 'live', 'usdm');
+  const testnet = legacyFactory('testnet:binance:usdm', 'binance', 'testnet', 'usdm');
   expect(legacyFactoryOf([paper, live, testnet], rules, { pluginId: 'binance', kind: 'perp', mode: 'live' })?.id)
     .toBe('live:binance:usdm');
   expect(legacyFactoryOf([paper, testnet], rules, { pluginId: 'binance', kind: 'perp', mode: 'testnet' })?.id)
@@ -53,11 +65,11 @@ it('kindOfExecutor 只看显式字段，市场段里的周期被忽略', () => {
   expect(kindOfExecutor({ marketType: 'stock', venue: 'longbridge' })).toBe('hk');
 });
 
-it('executorIdentityOf 用注册表字段，注册不上的裸 id 返回 undefined', () => {
+it('executorIdentityOf 用注册表字段，注册不上就返回 undefined', () => {
   const registry = { get: (id: string) => (id === 'paper:binance:spot'
     ? { id, venue: 'binance', marketType: 'spot' } as TradingExecutor
     : undefined) };
   expect(executorIdentityOf(registry, 'paper:binance:spot')).toEqual({ venue: 'binance', kind: 'spot' });
-  expect(executorIdentityOf(registry, 'live:mystery:thing')).toEqual({ venue: 'mystery', kind: 'thing' });
+  expect(executorIdentityOf(registry, 'live:mystery:thing')).toBeUndefined();
   expect(executorIdentityOf(registry, 'binance')).toBeUndefined();
 });

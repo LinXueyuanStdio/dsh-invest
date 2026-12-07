@@ -1,5 +1,4 @@
-import { kindOfExecutor, kindOfExecutorId, marketSegmentOf } from './execution-kind.ts';
-import { parseExecutorId } from '../../shared/trading/executor-id.ts';
+import { kindOfExecutor } from './execution-kind.ts';
 import type { ExecutionMode, TradingAccount } from '../../shared/trading/index.ts';
 import type { ExecutorFactory as LegacyExecutorFactory, TradingExecutor } from './executors.ts';
 
@@ -15,15 +14,15 @@ export interface OpenedExecution {
 }
 
 export function marketTypeOf(factory: LegacyExecutorFactory): string | undefined {
-  return factory.marketType ?? marketSegmentOf(factory.id);
+  return factory.marketType;
 }
 
 function pluginOf(factory: LegacyExecutorFactory): string {
-  return factory.venue ?? parseExecutorId(factory.id).venue;
+  return factory.venue ?? '';
 }
 
 function modeOf(factory: LegacyExecutorFactory): ExecutionMode | undefined {
-  return factory.mode ?? parseExecutorId(factory.id).mode;
+  return factory.mode;
 }
 
 export function kindOfExecution(factory: LegacyExecutorFactory, rules: readonly ExecutionKindRule[]): string | undefined {
@@ -33,10 +32,7 @@ export function kindOfExecution(factory: LegacyExecutorFactory, rules: readonly 
     && (rule.marketType === undefined || rule.marketType === market));
   const fromRules = matches.find((rule) => rule.marketType !== undefined)?.kind ?? matches[0]?.kind;
   if (fromRules !== undefined) return fromRules;
-  // 显式 marketType 是权威；没有它才回退到 id 段（旧插件）。
-  return factory.marketType === undefined
-    ? kindOfExecutorId(factory.id)
-    : kindOfExecutor({ marketType: factory.marketType, venue: pluginId });
+  return kindOfExecutor({ marketType: factory.marketType, venue: pluginId });
 }
 
 /**
@@ -53,15 +49,11 @@ export function executorIdentityOf(
   executorId: string,
 ): { readonly venue: string; readonly kind: string } | undefined {
   const executor = registry.get(executorId);
-  const parsed = parseExecutorId(executorId);
-  // 没有模式前缀的串不是执行器 id（裸 venue、账户 id），不要拿整串当 venue。
-  const venue = executor?.venue ?? (parsed.mode === undefined ? '' : parsed.venue);
+  const venue = executor?.venue ?? '';
   if (venue === '') return undefined;
   return {
     venue,
-    kind: executor?.marketType === undefined
-      ? kindOfExecutorId(executorId)
-      : kindOfExecutor({ marketType: executor.marketType, venue }),
+    kind: kindOfExecutor({ marketType: executor?.marketType, venue }),
   };
 }
 

@@ -20,7 +20,7 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 | `10-scene-second-sources` | 逐个场景排除主源、钉住第二源 → 打开榜单/行情卡 | 宿主 `/scenes` 的 next 换成第二源；榜单出数且主列有值。⚠️ 隔离 e2e 里首页控制 dataset 不到页面，榜单会回落到主源，页面侧只有 `market:breadth` 是真正的换源 | `<slug>.png`，如 `etf-amount-sina.png`、`breadth-tushare.png` |
 | `11-ranking-layout` | 1960 宽进「热榜」→ 看类目条与表格几何 → 点最右齿轮 | 类目齐全（e2e profile 装了的源）；类目条在可用区水平居中；榜单根距面板左边 8px、表格只再缩进 ≤6px；齿轮贴右并能打开设置弹窗 | `ranking-layout.png`、`ranking-settings.png` |
 | `12-page-stack-gesture` | 390×844 触摸屏：点开热股卡详情 → 从左缘右滑（不松手看跟手）→ 松手退栈 → 重开 → 从中间右滑不误触 → `history.back()` 退栈 | 跟手时 `data-dragging="true"` 且 sheet 右移、页面仍在；松手后整页层消失、底页不再 `inert`；非左缘手势不退栈；浏览器后退退栈 | `mobile-swipe-following.png` |
-| `13-search-tabs` | 1440 打开 symbol search → 看市场分类 → 切「港股」 | 分类是 A 股/港股/美股 各一席，没有「港美股」「股票」兜底席；港股 tab 的 `/catalog/search` 源子集含 `tencent.hk` 而不含 A 股的 `tencent`（下推而不是在已加载行里筛） | `search-tabs-split.png`、`search-tabs-hk.png` |
+| `13-search-tabs` | 1440 打开 symbol search → 看市场分类 → 切「港股」→ 切「大宗商品」 | 分类是 A 股/港股/美股 各一席，没有「港美股」「股票」兜底席；港股 tab 的 `/catalog/search` 源子集含 `tencent.hk` 而不含 A 股的 `tencent`；大宗商品 tab 按行把 `sina.futures` 的商品行与期货行分开 | `search-tabs-split.png`、`search-tabs-hk.png`、`search-tabs-commodities.png` |
 
 
 ## 跑

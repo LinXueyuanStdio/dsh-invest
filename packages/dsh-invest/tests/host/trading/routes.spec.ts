@@ -463,22 +463,9 @@ describe('trading routes', () => {
     }
   });
 
-  it('falls back to the id segment only for executors without marketType', async () => {
-    const dispose = runtime.executors.register({
-      id: 'paper:legacy:spot', modes: ['paper'],
-      async place() { return { ok: true }; },
-    });
-    try {
-      const listed = await call('/trading/executors?venue=legacy');
-      expect(listed.body.executors).toMatchObject([{ id: 'paper:legacy:spot', kind: 'spot', venue: 'legacy' }]);
-    } finally {
-      dispose();
-    }
-  });
-
   it('pages /trading/executors with a cursor and filters', async () => {
     const disposers = [0, 1, 2, 3, 4].map((index) => runtime.executors.register({
-      id: `paper:bench:${index}`, modes: ['paper'], venue: 'bench', marketType: 'spot',
+      id: `paper:bench:${index}`, modes: ['paper'], mode: 'paper', venue: 'bench', marketType: 'spot',
       async place() { return { ok: true }; },
     }));
     try {

@@ -565,6 +565,12 @@ type MarketKey = MarketOrderKey | 'all';
 /** 一个源/一段文本里出现的股票地区；`港美股` 就是一种同时包含港股与美股的写法。 */
 const COMBINED_EQUITY = /(港美股|hk\s*\/\s*us)/u;
 
+/** 期货源的说明里出现这些词，说明它同时供大宗商品：商品行与股指/国债行要分席。 */
+const COMMODITY_TEXT = /(商品|commodit)/u;
+
+/** 行自己的品种类别：同一个源里商品与股指/国债是两种行。 */
+const COMMODITY_ROW = 'commodity';
+
 /** 地区关键词按优先级排列：同一个名字里出现多个词时先认靠前的（`hkUs` 另行先认）。 */
 const REGION_PATTERNS: ReadonlyArray<{ readonly key: MarketOrderKey; readonly pattern: RegExp }> = [
   { key: 'hk', pattern: /(港股|hong\s*kong|\bhk\b)/u },
@@ -580,6 +586,14 @@ const REGION_PATTERNS: ReadonlyArray<{ readonly key: MarketOrderKey; readonly pa
 const REGION_KEYS: ReadonlySet<string> = new Set([
   'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
 ]);
+
+/**
+ * 下推之后还要按行自己的 region 筛的 tab。
+ *
+ * 这些 tab 的源可能同时产出两种行：跨市场源的港股/美股行，期货源的商品/
+ * 股指国债行。其余 tab 一个源只产一种行，venue 子集已经够用。
+ */
+const ROW_SPLIT_TABS: ReadonlySet<string> = new Set([...REGION_KEYS, 'futures', 'commodity']);
 
 /** 源 id + 展示名 + alias,用于认市场;统一小写。 */
 function sourceTextOf(source: SymbolSourceInfo): string {
@@ -639,27 +653,33 @@ function marketKeyOfSource(source: SymbolSourceInfo): Exclude<MarketKey, 'all'> 
 /**
  * 一个源占哪几个市场 tab。
  *
- * 单市场源占一席；跨市场的源（`港美股`）按它在展示名里写明的地区拆开，
- * 于是搜索结果里港股与美股各归各的 tab，不再多出一个「港美股」。
- * 拆不出地区时保留它自己的市场键（至少不丢内容）。
+ * 单市场源占一席；跨市场的源按它自己声明的地区/品种拆开：
+ *  · `港美股` 按展示名里的港股/美股各占一席；
+ *  · 同时供商品与股指/国债的期货源（`国内商品…`）拆出大宗商品一席。
+ * 拆不出时保留它自己的市场键（至少不丢内容）。
  * @param source - `/sources` 的一条源。
  * @returns 至少一项的市场键。
  */
 function marketKeysOfSource(source: SymbolSourceInfo): readonly Exclude<MarketKey, 'all'>[] {
   const key = marketKeyOfSource(source);
-  if (key !== 'hkUs') return [key];
-  const text = sourceTextOf(source);
-  const keys = new Set<MarketOrderKey>();
-  if (COMBINED_EQUITY.test(text)) {
-    keys.add('hk');
-    keys.add('us');
+  if (key === 'hkUs') {
+    const text = sourceTextOf(source);
+    const keys = new Set<MarketOrderKey>();
+    if (COMBINED_EQUITY.test(text)) {
+      keys.add('hk');
+      keys.add('us');
+    }
+    for (const { key: region, pattern } of REGION_PATTERNS) {
+      if (pattern.test(text)) keys.add(region);
+    }
+    return keys.size === 0
+      ? ['hkUs']
+      : MARKET_ORDER.filter((region) => keys.has(region));
   }
-  for (const { key: region, pattern } of REGION_PATTERNS) {
-    if (pattern.test(text)) keys.add(region);
+  if (key === 'futures' && COMMODITY_TEXT.test(`${sourceTextOf(source)} ${sourceDescriptionOf(source)}`)) {
+    return ['futures', 'commodity'];
   }
-  return keys.size === 0
-    ? ['hkUs']
-    : MARKET_ORDER.filter((region) => keys.has(region));
+  return [key];
 }
 
 /** 从文本认地区;港美股先认,避免被「港股」抢先。 */
@@ -692,8 +712,10 @@ function regionOfTicker(ticker: string): string | undefined {
   return undefined;
 }
 
-/** 一条候选属于哪个市场:代码前缀/后缀 → 行 market → 源文本 → 源的资产类别。 */
+/** 一条候选属于哪个市场:行自己的品种类别 → 代码前缀/后缀 → 行 market → 源文本 → 源的资产类别。 */
 function regionOfEntry(entry: CategoryMarkEntry, source: SymbolSourceInfo | undefined): string {
+  // 商品行优先于源的 `future`：新浪期货一个源里既有商品也有股指/国债。
+  if ((entry.type ?? '').trim().toLowerCase() === COMMODITY_ROW) return COMMODITY_ROW;
   // ETF / 指数 / 期货 / 加密等按资产类别分桶;股票再按代码与地区分。
   const sourceMarket = source === undefined ? undefined : marketKeyOfSource(source);
   if (sourceMarket !== undefined && !REGION_KEYS.has(sourceMarket)
@@ -980,10 +1002,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   /**
    * 扁平市场 tab:由当前源列表直接生成(A 股 / 港股 / 美股 / ETF / 加密…)。
    *
-   * 一个市场可以对应多个源;跨市场的源（长桥的「港股/美股」）按标题里写明的
-   * 地区各占一席，而不是集中到一个「港美股」tab。tab 的源子集必须下推给宿主
-   * 索引,不能在已加载的几百行里筛,否则目标源排在字母序后面时永远看不到内容;
-   * 跨市场源下推后还要按标的地区筛一次（见 `filtered`）。
+   * 一个市场可以对应多个源;跨市场/跨品种的源（长桥的「港股/美股」、新浪期货的
+   * 商品+股指）按标题或说明里写明的类别各占一席，而不是集中到一个混合 tab。
+   * tab 的源子集必须下推给宿主索引,不能在已加载的几百行里筛,否则目标源排在
+   * 字母序后面时永远看不到内容;混合源下推后还要按行自己的 region 筛一次
+   * （见 `filtered`）。
    */
   const marketTabs = useMemo((): ReadonlyArray<{
     readonly id: string;
@@ -1427,11 +1450,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const needle = foldSearchText(query);
     const tabVenueSet = new Set(tabVenues ?? []);
     /*
-     * 跨市场源（长桥）同时出现在港股与美股 tab 的源子集里，下推之后还要按
-     * 标的地区筛一次，否则港股 tab 会混进它的美股行。`hkUs` / `equity` 是
-     * 拆不出地区的兜底席，不能按地区筛（那会把混合源整段筛掉）。
+     * 跨市场/跨品种源（长桥的港股+美股、新浪期货的商品+股指）同时出现在
+     * 两个 tab 的源子集里，下推之后还要按行自己的 region 筛一次，否则港股
+     * tab 会混进美股行、期货 tab 会混进商品行。`hkUs` / `equity` 是拆不出
+     * 地区的兜底席，不能按地区筛（那会把混合源整段筛掉）。
      */
-    const regionTab = tab !== 'all' && tab !== 'hkUs' && tab !== 'equity' && REGION_KEYS.has(tab)
+    const regionTab = tab !== 'all' && tab !== 'hkUs' && tab !== 'equity' && ROW_SPLIT_TABS.has(tab)
       ? tab
       : undefined;
     const list = symbols.filter((symbol) => {

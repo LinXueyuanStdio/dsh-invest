@@ -482,6 +482,74 @@ describe('SymbolSearchPanel 的市场分类', () => {
 
     view.unmount();
   });
+
+  it('同一个期货源里，股指/国债与大宗商品分席', async () => {
+    const rows: SymbolCatalogRow[] = [
+      { venue: 'sina.futures', market: 'stock', ticker: 'if', name: '沪深 300 股指主连', type: 'futures', assetClass: 'future' },
+      { venue: 'sina.futures', market: 'stock', ticker: 'au', name: '沪金主连', type: 'commodity', assetClass: 'future' },
+      { venue: 'sina.futures', market: 'stock', ticker: 'cu', name: '沪铜主连', type: 'commodity', assetClass: 'future' },
+    ];
+    const futuresSource = source('sina.futures', '新浪期货', 'Sina futures', {
+      assetClass: 'future',
+      marketType: 'future',
+      description: {
+        zh: '中金所 / 国内商品连续合约与纽约、伦敦、新加坡外盘期货的日线',
+        en: 'Daily candles for CFFEX / domestic continuous contracts and overseas futures',
+      },
+    });
+    const searches: (readonly string[] | undefined)[] = [];
+    const api: SymbolCatalogPort = {
+      async sources() { return [futuresSource]; },
+      async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
+      async catalogSearch(q, limit, offset, venues) {
+        searches.push(venues);
+        const scoped = venues === undefined ? rows : rows.filter((row) => venues.includes(row.venue));
+        const start = offset ?? 0;
+        const take = limit ?? 500;
+        return { ok: true, q, rows: scoped.slice(start, start + take), total: scoped.length, limit: take };
+      },
+      async catalogWarm() {
+        return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
+      },
+    };
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={api}
+        mode="dialog"
+        selection="single"
+        loadQuotes={async () => new Map()}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+
+    const tabs = (): readonly (string | null)[] => view
+      .queryAll('.dsh-invest-watchlist-add-tab')
+      .map((node) => node.textContent);
+    expect(tabs()).toEqual(['add.tabAll', 'add.market.futures', 'add.market.commodity']);
+
+    const names = (): readonly (string | null)[] => view
+      .queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong')
+      .map((node) => node.textContent);
+    const clickTab = async (id: string): Promise<void> => {
+      const button = view.queryAll('.dsh-invest-watchlist-add-tab')
+        .find((node) => node.textContent === id) as HTMLButtonElement | undefined;
+      expect(button).toBeDefined();
+      await act(async () => { button!.click(); });
+      await settle(600);
+    };
+
+    await clickTab('add.market.commodity');
+    expect(searches[searches.length - 1]).toEqual(['sina.futures']);
+    expect(names()).toEqual(['沪金主连', '沪铜主连']);
+
+    await clickTab('add.market.futures');
+    expect(names()).toEqual(['沪深 300 股指主连']);
+
+    view.unmount();
+  });
 });
 
 describe('SymbolSearchPanel 的结果顺序', () => {

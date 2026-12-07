@@ -383,6 +383,7 @@ export const DICT_EN = {
   'add.market.etf': 'ETF',
   'add.market.index': 'Indices',
   'add.market.futures': 'Futures',
+  'add.market.commodity': 'Commodities',
   'add.market.fx': 'FX',
   'add.market.crypto': 'Crypto',
   'add.market.prediction': 'Predictions',

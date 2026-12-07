@@ -380,6 +380,7 @@ export const DICT_ZH = {
   'add.market.etf': 'ETF',
   'add.market.index': '指数',
   'add.market.futures': '期货',
+  'add.market.commodity': '大宗商品',
   'add.market.fx': '外汇',
   'add.market.crypto': '加密',
   'add.market.prediction': '预测',
