@@ -33,7 +33,7 @@ import { createBinanceOnlineFunding } from './host/binance-online-funding.ts';
 import { createBinancePaperPublic } from './host/binance-paper-public.ts';
 import { createBinancePaperAccountData } from './host/binance-paper-account.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
-import { binanceCredentials } from './host/binance-credentials.ts';
+import { binanceCredentialFields, binanceCredentials } from './host/binance-credentials.ts';
 import { SPOT_PREFIXES } from './host/binance-spot.ts';
 import { FUTURES_PREFIXES } from './host/binance-futures.ts';
 import { COINM_PREFIXES } from './host/binance-coinm.ts';
@@ -153,6 +153,7 @@ function spotExecutor(
     accountKind: 'cash' as const,
     supportsLeverage: false,
     supportsShort: false,
+    credentialFields: binanceCredentialFields(mode, SPOT_PREFIXES),
     settlementDays: 0,
     description: { zh: 'Binance 现货（testnet/live）', en: 'Binance spot (testnet/live)' },
     mode,
@@ -205,6 +206,7 @@ function usdmExecutor(
     supportsLeverage: true,
     supportsShort: true,
     settleCurrency: 'USDT',
+    credentialFields: binanceCredentialFields(mode, FUTURES_PREFIXES),
     settlementDays: 0,
     description: { zh: 'Binance USDⓈ-M 永续（testnet/live）', en: 'Binance USDⓈ-M perpetual (testnet/live)' },
     mode,
@@ -256,6 +258,7 @@ function coinmExecutor(
     supportsLeverage: true,
     supportsShort: true,
     settleCurrency: 'BTC',
+    credentialFields: binanceCredentialFields(mode, COINM_PREFIXES),
     settlementDays: 0,
     description: { zh: 'Binance COIN-M 反向永续（testnet/live）', en: 'Binance COIN-M inverse perpetual (testnet/live)' },
     mode,
