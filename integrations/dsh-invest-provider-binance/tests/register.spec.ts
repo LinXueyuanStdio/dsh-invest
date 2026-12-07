@@ -108,9 +108,11 @@ describe('apply', () => {
     const spot = execution.createIn!('testnet', 'spot', scope);
     expect(spot.id).toBe('testnet:binance:spot');
     expect(spot.venue).toBe('binance');
+    expect(spot.credentialFields?.find((field) => field.key === 'apiKey')?.env).toBe('BINANCE_TESTNET_API_KEY');
     const futures = execution.createIn!('testnet', 'linear-usdt', scope);
     expect(futures.id).toBe('testnet:binance:linear-usdt');
     expect(futures.venue).toBe('binance');
+    expect(futures.credentialFields?.find((field) => field.key === 'apiKey')?.env).toBe('BINANCE_FUTURES_TESTNET_API_KEY');
     const coinm = execution.createIn!('testnet', 'inverse-btc', scope);
     expect(coinm.id).toBe('testnet:binance:inverse-btc');
     expect(coinm.mode).toBe('testnet');
@@ -120,6 +122,7 @@ describe('apply', () => {
     const liveCoinm = execution.createIn!('live', 'inverse-btc', scope);
     expect(liveCoinm.id).toBe('live:binance:inverse-btc');
     expect(liveCoinm.mode).toBe('live');
+    expect(liveCoinm.credentialFields?.find((field) => field.key === 'apiKey')?.env).toBe('BINANCE_COINM_API_KEY');
 
     const paperCoinm = execution.createIn!('paper', 'inverse-btc', scope);
     expect(paperCoinm.id).toBe('paper:binance:inverse-btc');
