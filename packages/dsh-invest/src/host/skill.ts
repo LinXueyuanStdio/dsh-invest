@@ -73,10 +73,10 @@ paper 是默认；live 只有用户明确要求时才碰。
 invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" } }
 \`\`\`
 
-\`list_actions\` 会**自己把面板打开**：先展开右侧栏，再打开/切到目标 tab
-（\`strategy\` = 「投资策略」tab；不传 \`auto_open_path\` 就打开投资 tab），
-然后才返回 \`groups\` / \`client.paths\` / \`indicatorEngines\`。**每次开始新的交易任务都先调它**：
-清单是运行期事实，用户可能刚装/禁了子插件。
+\`list_actions\` 只有在**显式给了 \`auto_open_path\`** 时才动窗口：先展开右侧栏，再打开/切到
+目标 tab（\`strategy\` = 「投资策略」tab），然后才返回 \`groups\` / \`client.paths\` /
+\`indicatorEngines\`。**不带它只读清单，不会打开面板**。**每次开始新的交易任务都先带
+\`auto_open_path\` 调它**：清单是运行期事实，用户可能刚装/禁了子插件。
 
 - 返回里**带 \`reminder\`** = 这一次没开成（页面还在加载、用户关了那一页、或部署里
   没有右侧栏）。先按提醒里的建议**重试一次 list_actions**；只有连续失败，才把
