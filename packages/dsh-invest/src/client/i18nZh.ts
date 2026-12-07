@@ -60,6 +60,7 @@ export const DICT_ZH = {
   'page.footer':
     '{name} · v{v} · 行情、持仓与交易记录尚未接入;后续在这里把它们接到这张阶段表上。',
   'page.pending': '正在准备图表…',
+  'page.renderFailedTitle': '这一页没能画出来',
   'page.readonly': '本页已被更新的连接接管,现在是只读的。',
   'pageStack.back': '返回',
   'browserPage.title': '外部链接',
@@ -1261,6 +1262,7 @@ export const DICT_ZH = {
   'chart.trading.live.fee': '手续费',
 
   'error.title': '这一块没能画出来',
+  'error.backHome': '返回首页',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
 
@@ -1898,7 +1900,6 @@ export const DICT_ZH = {
   'executor.page.httpFailed': '宿主返回 HTTP {status}。',
   'executor.page.actionFailedTitle': '操作没有完成',
   'executor.page.renderFailedTitle': '执行会话没能画出来',
-  'executor.page.backHome': '返回首页',
   'executor.page.submitFailed': '提交动作失败：{error}',
   'executor.page.stopFailed': '停止失败：{error}',
   'executor.page.fallbackNotice': '执行会话读取失败（{error}），当前显示旧详情。',

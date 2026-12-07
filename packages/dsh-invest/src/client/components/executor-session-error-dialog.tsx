@@ -45,7 +45,7 @@ export interface ExecutorSessionErrorDialogProps {
  */
 export function ExecutorSessionErrorDialog({ t, title, message, onClose, onRetry, onLeave, onHome }: ExecutorSessionErrorDialogProps): ReactElement {
   const exit = onHome ?? onLeave;
-  const exitLabel = onHome === undefined ? t('back') : t('executor.page.backHome');
+  const exitLabel = onHome === undefined ? t('back') : t('error.backHome');
   return (
     <Modal
       open

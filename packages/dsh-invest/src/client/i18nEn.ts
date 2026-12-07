@@ -64,6 +64,7 @@ export const DICT_EN = {
     '{name} · v{v} · Quotes, positions and trade records are not connected yet; '
     + 'they will attach to this stage table here.',
   'page.pending': 'Preparing the chart…',
+  'page.renderFailedTitle': 'This page failed to render',
   'page.readonly': 'A newer connection took over; this page is read-only.',
   'pageStack.back': 'Back',
   'browserPage.title': 'External link',
@@ -1358,6 +1359,7 @@ export const DICT_EN = {
   'chart.trading.live.fee': 'Fee',
 
   'error.title': 'This panel failed to render',
+  'error.backHome': 'Back to home',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
 
@@ -1898,7 +1900,6 @@ export const DICT_EN = {
   'executor.page.httpFailed': 'The host returned HTTP {status}.',
   'executor.page.actionFailedTitle': 'The action did not complete',
   'executor.page.renderFailedTitle': 'The executor session could not be rendered',
-  'executor.page.backHome': 'Back to home',
   'executor.page.submitFailed': 'Could not submit the action: {error}',
   'executor.page.stopFailed': 'Could not stop the session: {error}',
   'executor.page.fallbackNotice': 'The executor session could not be read ({error}); showing the legacy detail.',

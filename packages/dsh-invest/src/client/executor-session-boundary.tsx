@@ -55,7 +55,7 @@ export class ExecutorSessionBoundary extends Component<Props, State> {
     const onHome = this.props.onHome;
     const onLeave = onHome === undefined ? this.props.onLeave : undefined;
     const exit = onHome ?? onLeave;
-    const exitLabel = onHome === undefined ? t('back') : t('executor.page.backHome');
+    const exitLabel = onHome === undefined ? t('back') : t('error.backHome');
     const title = t('executor.page.renderFailedTitle');
     return (
       <div className="dsh-invest-executor-session-error" data-session-render-error>

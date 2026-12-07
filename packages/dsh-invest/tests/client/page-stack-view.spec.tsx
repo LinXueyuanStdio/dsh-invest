@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
@@ -54,6 +54,27 @@ describe('PageStackView', () => {
     expect(back).toBeTruthy();
     act(() => { back!.click(); });
     expect(pages.stack()).toEqual([]);
+  });
+
+  it('页面渲染抛错时留在栈里，退出口是返回与首页', () => {
+    const pages = createPages();
+    pages.register({ kind: 'boom', title: () => 'T', component: () => { throw new Error('page boom'); } });
+    act(() => { pages.open({ kind: 'boom', params: {} }); pages.setSeat('tab'); });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => { /* React 会重复上报 */ });
+    try {
+      renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
+      expect(container.querySelector('[data-dsh-invest-page-stack]')).toBeTruthy();
+      expect(container.textContent).toContain('page.renderFailedTitle');
+      expect(container.textContent).toContain('page boom');
+      const home = container.querySelector<HTMLButtonElement>('[data-page-error-home]');
+      expect(container.querySelector('[data-page-error-back]')).toBeTruthy();
+      expect(home).toBeTruthy();
+      // 首页出口清掉整条栈：不再依赖上一页能不能画。
+      act(() => { home!.click(); });
+      expect(pages.stack()).toEqual([]);
+    } finally {
+      quiet.mockRestore();
+    }
   });
 
   it('Esc 只弹栈顶；焦点落在整页层上', () => {

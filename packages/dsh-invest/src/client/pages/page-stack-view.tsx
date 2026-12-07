@@ -25,6 +25,8 @@ import type { InvestPagesApi } from '../invest/pages.ts';
 import type { HTMLMotionProps, Variants } from 'motion/react';
 import { AnimatePresence, motion, useReducedMotion } from './motion.ts';
 import { useBackSwipe } from './back-swipe.ts';
+import { leavePageStackToHome } from './leave-home.ts';
+import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import type { Translate } from '../i18n.ts';
 
 /** 整页层的入参。 */
@@ -52,6 +54,7 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
   const top = stack[stack.length - 1];
   const registration = top === undefined ? undefined : pages.registration(top.kind);
   const back = useCallback(() => { pages.back(); }, [pages]);
+  const home = useCallback(() => { leavePageStackToHome(pages); }, [pages]);
   const sectionRef = useRef<HTMLElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
   /*
@@ -129,6 +132,14 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
       ...(workspace === undefined ? {} : { workspace }),
       ...(top.sharedId === undefined ? {} : { sharedId: top.sharedId }),
     });
+    // 页面自己画的返回键只在正常渲染时存在；崩了要由这一层给同一组出口。
+    const guarded = createElement(InvestErrorBoundary, {
+      t,
+      title: t('page.renderFailedTitle'),
+      body: null,
+      onBack: back,
+      onHome: home,
+    }, body);
     page = createElement(
       motion.section,
       {
@@ -150,7 +161,7 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
       createElement(
         'div',
         { ref: retainSheet, className: 'dsh-invest-page-stack-sheet' },
-        createElement('div', { className: 'dsh-invest-page-stack-body' }, body),
+        createElement('div', { className: 'dsh-invest-page-stack-body' }, guarded),
       ),
     );
   }
