@@ -48,3 +48,50 @@ test('US-14 symbol search 的市场分类：港股/美股各一席，没有港�
   expect(commodityVenues).toContain('sina.futures');
   await shot(page, testInfo, 'search-tabs-commodities');
 });
+
+test('US-15 默认列表按市值降级链：A 股首屏按总市值从大到小', async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  const root = await openDiscover(page);
+
+  await root.getByRole('button', { name: /^搜索$|^Search$/ }).click();
+  const dialog = page.locator('.dsh-invest-watchlist-adddialog');
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+
+  // 目录索引按需预热；等到腾讯 A 股目录真的带上市值（真实上游，不 mock）。
+  await expect.poll(async () => page.evaluate(async () => {
+    const response = await fetch('/dsh-invest/catalog/search?q=&limit=30&venues=tencent&market=stock');
+    if (!response.ok) return 0;
+    const body = await response.json() as { rows?: Array<Record<string, unknown>> };
+    return (body.rows ?? []).filter((row) => typeof row.marketCap === 'number').length;
+  }), { timeout: 120_000 }).toBeGreaterThan(10);
+
+  const rows = await page.evaluate(async () => {
+    const response = await fetch('/dsh-invest/catalog/search?q=&limit=30&venues=tencent&market=stock');
+    const body = await response.json() as { rows?: Array<Record<string, unknown>> };
+    return (body.rows ?? []).map((row) => ({
+      ticker: String(row['ticker'] ?? ''),
+      name: String(row['name'] ?? ''),
+      marketCap: typeof row['marketCap'] === 'number' ? row['marketCap'] : null,
+    }));
+  });
+  expect(rows.length).toBeGreaterThan(10);
+  // 有市值的行在前且严格不增；缺市值的只允许垫在后面。
+  const caps = rows.map((row) => row.marketCap);
+  const firstNull = caps.findIndex((cap) => cap === null);
+  const ranked = firstNull === -1 ? caps : caps.slice(0, firstNull);
+  expect(firstNull === -1 || caps.slice(firstNull).every((cap) => cap === null)).toBe(true);
+  for (let index = 1; index < ranked.length; index += 1) {
+    expect(ranked[index - 1]!).toBeGreaterThanOrEqual(ranked[index]!);
+  }
+  // ST 不占开头（市值排序本身已把它们压下去，这里再钉一次人之常情）。
+  expect(rows[0]!.name).not.toMatch(/^(?:\*?ST|PT|退)/u);
+
+  // 面板的 A 股 tab 用同一份目录：首行必须就是市值最高的那只。
+  const tabs = dialog.locator('.dsh-invest-watchlist-add-tab');
+  const cnTab = tabs.filter({ hasText: /^A股$|^A-shares$/ });
+  await cnTab.click();
+  const firstName = dialog.locator('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong').first();
+  await expect.poll(async () => firstName.textContent().catch(() => '')).not.toBe('');
+  expect(rows.slice(0, 3).map((row) => row.name)).toContain(await firstName.textContent());
+  await shot(page, testInfo, 'search-market-cap-order');
+});
