@@ -8,7 +8,7 @@ import { translatorFor } from '../src/i18n.ts';
 import { SESSION_UI_CSS } from '../src/styles.ts';
 import { account, executor, HK, HM, sessionView, SPOT } from './helpers.ts';
 
-export type ChatCaseId = 'main' | 'risk' | 'rejected' | 'approval' | 'reconcile' | 'stop' | 'external' | 'agent' | 'agentOffline' | 'failed';
+export type ChatCaseId = 'main' | 'risk' | 'rejected' | 'approval' | 'reconcile' | 'reconcileOrder' | 'stop' | 'external' | 'agent' | 'agentOffline' | 'failed';
 
 export interface ChatCase {
   readonly id: ChatCaseId;
@@ -19,7 +19,7 @@ export interface ChatCase {
 }
 
 /**
- * 十个用例都从真实的 ExecutorSessionView / activity 事件形状出发，
+ * 十一个用例都从真实的 ExecutorSessionView / activity 事件形状出发，
  * 而不是给 ChatView 塞一段演示 HTML：这样用例同时守住投影→行的映射。
  * 设计稿的第四条执行器/账户在这里补齐（fixture 基数只有 3 条）。
  */
@@ -70,8 +70,11 @@ const driftOf = (overrides: Partial<ExecutorSessionView['reconcile'][number]>): 
   policyId: 'reconcile-escalate',
   executorId: HK,
   accountId: 'a3',
+  driftClass: 'external-position',
+  instrument: 'ETHUSDT',
   diff: [{ field: 'qty', local: '1.20', external: '0.80' }],
   outstanding: true,
+  detectedAt: at(25),
   seq: at(30),
   ...overrides,
 });
@@ -212,21 +215,17 @@ const approvalActivity = [
   event(7, 246, 'cycle/end', { cycleId: 'cy1', turn: 1, reason: 'completed' }),
 ];
 
-/* ── reconcile：运行中拉取快照失败，差异未决 ────────────────────────── */
+/* ── reconcile：运行中拉取快照失败（failed 事件不带 driftId，也不带差异） ── */
 const reconcileActivity = [
   event(1, 0, 'session/created', { by: 'agent' }),
   event(2, 300, 'cycle/start', { cycleId: 'cy1', turn: 1, stimulus: { cause: 'schedule' } }),
   event(3, 301, 'reconcile/started', { executorId: HK, accountId: 'a3', turn: 1 }),
-  event(4, 305, 'reconcile/drift', {
-    driftId: 'rec-3f2', executorId: HK, accountId: 'a3', field: 'qty', local: '1.20', venue: '',
-    decision: 'halt', policyId: 'reconcile-halt', outstanding: true, turn: 1,
+  event(4, 310, 'reconcile/failed', {
+    executorId: HK, accountId: 'a3', reason: 'venue timeout：本轮拉取仓位快照失败', retryable: true, turn: 1,
   }),
-  event(5, 310, 'reconcile/failed', {
-    driftId: 'rec-3f2', executorId: HK, accountId: 'a3', reason: 'venue timeout：本轮拉取仓位快照失败', retryable: true, turn: 1,
-  }),
-  event(6, 311, 'inject/failed', { ...failedInject, turn: 1 }),
-  event(7, 312, 'risk/kill-switch', { latched: true, reason: '新订单暂停', turn: 1 }),
-  event(8, 320, 'cycle/end', { cycleId: 'cy1', turn: 1, reason: 'error' }),
+  event(5, 311, 'inject/failed', { ...failedInject, turn: 1 }),
+  event(6, 312, 'risk/kill-switch', { latched: true, reason: '新订单暂停', turn: 1 }),
+  event(7, 320, 'cycle/end', { cycleId: 'cy1', turn: 1, reason: 'error' }),
 ];
 
 /* ── stop：停止会话、撤单、终局对账、审批撤回 ───────────────────────── */
@@ -350,10 +349,35 @@ export const CHAT_CASES: readonly ChatCase[] = [
       status: 'running',
       turns: [{ ...turnOf(1, 300, 320, 2, 8), status: 'error', reason: 'error' }],
       activity: reconcileActivity,
-      reconcile: [driftOf({ driftId: 'rec-3f2', decision: 'halt', diff: [{ field: 'qty', local: '1.20', external: '—' }], seq: at(305) })],
+      reconcile: [],
       injects: [failedInject],
     }),
-    expectKind: 'reconcile', expectText: ['对账失败', '拉闸', '平仓'],
+    expectKind: 'reconcile', expectText: ['对账失败', 'venue timeout', '拉闸', '平仓'],
+  },
+  {
+    id: 'reconcileOrder', label: '对账仍有未决（挂单缺失）',
+    view: view({
+      status: 'running',
+      turns: [turnOf(1, 330, 350, 2, 6)],
+      activity: [
+        event(1, 330, 'cycle/start', { cycleId: 'cr1', turn: 1, stimulus: { cause: 'schedule' } }),
+        event(2, 335, 'reconcile/drift', {
+          driftId: 'drift-miss', executorId: HK, accountId: 'a3', class: 'missing-order',
+          field: 'open-order', local: 'aos_XuXQzyETz2KJQYtBjspT', venue: 'missing',
+          decision: 'escalate', policyId: 'record', severity: 'warn', turn: 1,
+        }),
+        event(3, 336, 'reconcile/resolved', { driftId: 'drift-miss', decision: 'escalate', policyId: 'record', by: 'policy', outstanding: true, turn: 1 }),
+        event(4, 350, 'cycle/end', { cycleId: 'cr1', turn: 1, reason: 'completed' }),
+      ],
+      reconcile: [driftOf({
+        driftId: 'drift-miss', status: 'resolved', decision: 'escalate', policyId: 'record',
+        driftClass: 'missing-order', instrument: 'BTCUSDT',
+        diff: [{ field: 'open-order', local: 'aos_XuXQzyETz2KJQYtBjspT', external: 'missing' }],
+        outstanding: true, resolvedBy: 'policy', detectedAt: at(335), seq: at(336),
+      })],
+    }),
+    expectKind: 'reconcile',
+    expectText: ['需要你处理', '挂单在交易所查不到', 'BTCUSDT', '本地挂单', '交易所挂单', '没有', '决策', '升级待处理', '策略', '仅记录', '未决', '是', '拉闸', '平仓'],
   },
   {
     id: 'stop', label: '停止会话',

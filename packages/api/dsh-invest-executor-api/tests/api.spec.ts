@@ -51,6 +51,7 @@ it('maps reconcile rows with their account attribution and decision', () => {
   expect(view.reconcile[0]).toMatchObject({
     driftId: 'd1', status: 'resolved', decision: 'escalate', policyId: 'record',
     executorId: PERP, accountId: 'a-perp', outstanding: true,
+    driftClass: 'external-order', detectedAt: 1_011,
   });
   expect(view.reconcile[0]?.diff[0]).toEqual({ field: 'open-order', local: 'missing', external: 'venue-1' });
 });

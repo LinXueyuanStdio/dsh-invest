@@ -204,6 +204,16 @@ export interface ReconcileView {
   readonly executorId?: string;
   readonly accountId?: string;
   readonly diff: readonly { readonly field: string; readonly local: string; readonly external: string }[];
+  /**
+   * 差异种类：`missing-order` / `external-order` / `external-position` / `venue-mismatch`。
+   *
+   * 界面靠它把「本地 = 单号、交易所 = missing」翻成人话；旧日志没有这个字段。
+   */
+  readonly driftClass?: string;
+  /** 持仓差异的标的；挂单差异由消费方拿本地单号去订单里找。 */
+  readonly instrument?: string;
+  /** 差异第一次被发现的时刻；卡片正文的时间是最近一次事件，不是它。 */
+  readonly detectedAt?: number;
   readonly outstanding?: boolean;
   readonly resolvedBy?: string;
   readonly seq: number;
@@ -818,6 +828,9 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(row.executorId === undefined ? {} : { executorId: row.executorId }),
       ...(row.accountId === undefined ? {} : { accountId: row.accountId }),
       diff: field === '' && local === '' && external === '' ? [] : [{ field, local, external }],
+      ...(row.class === undefined ? {} : { driftClass: row.class }),
+      ...(row.instrument === undefined ? {} : { instrument: row.instrument }),
+      ...(row.at === undefined ? {} : { detectedAt: row.at }),
       ...(row.outstanding === undefined ? {} : { outstanding: row.outstanding }),
       ...(row.resolvedBy === undefined ? {} : { resolvedBy: row.resolvedBy }),
       seq: row.asOfSeq,

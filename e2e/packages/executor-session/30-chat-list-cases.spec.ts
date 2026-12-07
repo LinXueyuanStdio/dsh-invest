@@ -26,12 +26,12 @@ const outDir = join(root, 'artifacts', 'e2e', 'chat-cases');
 
 test.describe.configure({ retries: 0 });
 
-test.describe('US-42 Chat 列表 10 个用例', () => {
+test.describe('US-42 Chat 列表 11 个用例', () => {
   test('each case renders with its key content', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     execFileSync(process.execPath, [join(root, 'scripts', 'chat-case-fixtures.mjs')], { cwd: root, stdio: 'pipe' });
     const manifest = JSON.parse(readFileSync(join(outDir, 'manifest.json'), 'utf8')) as readonly ManifestRow[];
-    expect(manifest).toHaveLength(10);
+    expect(manifest).toHaveLength(11);
     await page.setViewportSize({ width: 780, height: 900 });
     for (const row of manifest) {
       await page.goto('file://' + join(outDir, `${row.id}.html`), { waitUntil: 'load' });

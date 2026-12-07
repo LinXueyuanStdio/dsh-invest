@@ -12,6 +12,13 @@ it('keeps the original diff after it resolves', () => {
   expect(html).toContain('处理人 policy');
 });
 
+it('names the drift kind and the instrument it belongs to', () => {
+  const html = renderToStaticMarkup(<ReconcileThread view={reconcile({ driftClass: 'missing-order', instrument: '0700.HK' })} />);
+  expect(html).toContain('本地挂单缺失');
+  expect(html).toContain('标的 0700.HK');
+  expect(renderToStaticMarkup(<ReconcileThread view={reconcile({ driftClass: 'custom-kind' })} />)).toContain('custom-kind');
+});
+
 it('shows the policy decision and never hides an unresolved drift', () => {
   const drift = renderToStaticMarkup(<ReconcileThread view={reconcile()} />);
   expect(drift).toContain('发现差异');
