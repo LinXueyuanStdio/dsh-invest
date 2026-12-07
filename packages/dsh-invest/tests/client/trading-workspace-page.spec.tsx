@@ -95,6 +95,7 @@ describe('TradingWorkspacePage', () => {
   test('会话列表推送一到就重读状态,不再按秒轮询', async () => {
     vi.useFakeTimers();
     try {
+      setRequestWorkspace('/Users/lxy/project');
       const client = api();
       const readState = vi.spyOn(client, 'readState');
       let push: ((event: { readonly data: unknown; readonly asOf: number }) => void) | undefined;
@@ -133,6 +134,28 @@ describe('TradingWorkspacePage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('工作区未解析时用 HTTP 读会话列表，不订可能回空帧的 dataset', async () => {
+    setSessionId('session-a');
+    setRequestWorkspace(undefined);
+    const subscribe = vi.fn(() => () => undefined);
+    const data = {
+      subscribe,
+      refresh: () => undefined,
+      peek: () => undefined,
+      status: () => 'live',
+      scene: {},
+    } as unknown as InvestDataApi;
+    const view = mount(<TradingWorkspacePage t={t} api={api()} data={data} />);
+    await flush(() => {});
+    expect(subscribe).not.toHaveBeenCalled();
+    await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    // fixture 的 JSONL 列表在 HTTP 读里；没有工作区也不能显示成空。
+    expect(view.query('[data-testid="detail-session-r1"]')).not.toBeNull();
+    view.unmount();
+    setSessionId(undefined);
   });
 
   test('retries an empty first projection instead of showing an empty list', async () => {

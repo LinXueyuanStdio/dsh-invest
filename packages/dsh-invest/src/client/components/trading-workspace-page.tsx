@@ -480,8 +480,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       if (openPage.current !== undefined) return;
       // 必须 force：复用一轮在途轮询就会把「动作之前」的状态画回来。
       void load({ force: true });
+      // 没有 dataset（工作区未解析）时列表只读过一次，动作后要跟着重读。
+      void loadJsonlSessions();
     });
-  }, [load]);
+  }, [load, loadJsonlSessions]);
 
   /*
    * 切换 agent session/工作区时先把上一份状态收起:否则新会话的首屏会短暂
@@ -507,6 +509,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    * 立刻把它退掉（一开一关）。新订阅的第一帧回来之前，列表就是「还没读到」。
    */
   useEffect(() => {
+    // 工作区从「不知道」变成已知时才需要收起；反过来的 undefined 帧不能抹掉 HTTP 读到的列表。
+    if (workspace === undefined) return;
     jsonlFrameKey.current = undefined;
     setJsonlSessions((previous) => (previous.length === 0 ? previous : []));
     setJsonlLoaded(false);
@@ -518,7 +522,12 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    * 订阅不可用(没有 mux / 旧宿主)时退回一次 HTTP 读取,不轮询。
    */
   useEffect(() => {
-    if (data === undefined) {
+    /*
+     * 工作区还没解析出来时不订 dataset：mux 的连接工作区可能是上一次的/进程 cwd，
+     * 宿主会照那个目录回一帧空列表，把 HTTP 已经读到的行覆盖掉。等工作区到了
+     * （effect 重跑）再订。
+     */
+    if (data === undefined || workspace === undefined) {
       void loadJsonlSessions();
       return undefined;
     }
@@ -580,9 +589,11 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       setState(undefined);
       setError(undefined);
       void load();
+      // 会话头/工作区晚到：第一拍可能是在没有身份时读的，列表也要重读。
+      void loadJsonlSessions();
     }, 250);
     return () => { window.clearInterval(timer); };
-  }, [load, pollNow]);
+  }, [load, loadJsonlSessions, pollNow]);
 
   /*
    * tab 从后台切回/窗口重新聚焦时立刻重读,不等下一次推送;同一身份
