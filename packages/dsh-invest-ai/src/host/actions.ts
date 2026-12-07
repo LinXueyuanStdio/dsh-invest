@@ -57,12 +57,6 @@ function requiredText(args: Record<string, unknown>, key: string): string {
   return value;
 }
 
-/** 可选字符串。 */
-function optionalText(args: Record<string, unknown>, key: string): string | undefined {
-  const value = args[key];
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
-}
-
 /** 必填正整数。 */
 function requiredNumber(args: Record<string, unknown>, key: string): number {
   const value = args[key];

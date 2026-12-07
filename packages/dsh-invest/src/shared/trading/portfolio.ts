@@ -289,13 +289,10 @@ export function buildStrategyPortfolio(input: {
   const { book, realizedPnl } = bookFromFills(input.fills);
   const { positions, unrealizedPnl } = valueBook(book, input.marks);
   const exposure = exposureOf(positions);
-  const weighted = positions.map((position) => {
-    const venue = input.venues?.get(instrumentKeyOf(position.instrument));
-    return {
-      ...position,
-      weight: exposure.gross === 0 ? 0 : position.notional / exposure.gross,
-    };
-  });
+  const weighted = positions.map((position) => ({
+    ...position,
+    weight: exposure.gross === 0 ? 0 : position.notional / exposure.gross,
+  }));
   const scope: PortfolioScope = { kind: 'strategy', strategyId: input.strategyId };
   return {
     id: portfolioViewId(scope),

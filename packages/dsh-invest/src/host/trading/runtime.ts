@@ -58,7 +58,7 @@ import { executorIdentityOf } from './executor-host.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
 import { createExecutorSessionJournal, type ExecutorSessionJournal } from './journal.ts';
-import { isOrderOpen, reduceOrderState, type OrderRecord } from './order-state.ts';
+import { reduceOrderState, type OrderRecord } from './order-state.ts';
 import { createOrderGate, type ApprovalOutcome } from './order-gate.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { createProtectiveOrderStore } from './protective.ts';
@@ -288,7 +288,6 @@ function checkpointOf(executorSession: ExecutorSession, lastSeq: Record<string, 
 /** FillView → 组合成交；数字解析失败就丢掉这一条。 */
 function projectionFillOf(
   fill: ExecutorProjection['fills'][number],
-  venue: string | undefined,
 ): PortfolioFill | undefined {
   if (fill.instrumentRef === undefined || fill.side === undefined) return undefined;
   const qty = Number(fill.qty);
@@ -828,36 +827,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    */
   function riskConfigOf(executorSession: ExecutorSession): RiskRuleConfig {
     return executorSession.riskRuleConfigSnapshot ?? DEFAULT_RISK_RULE_CONFIG;
-  }
-
-  async function riskSnapshot(executorSession: ExecutorSession, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrument: OrderInstrumentRef; notional: number }>; drawdownPct: number; consecutiveLosses: number; equity: number }; day: { filledNotional: number; openNotional: number; acceptedOrders: number; pnl: number } }> {
-    // 风控必须读**这条 Executor Session** 的账本；账户当前 Executor Session 可能已经是下一条了。
-    const accountSnapshot = await snapshotOf(account, executorSession);
-    const positions = accountSnapshot.positions.map((position) => ({ instrument: position.instrument, notional: position.notional }));
-    const positionsValue = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
-    // 与 accountSummary 同一个口径：衍生品用执行器给的权益，现货用现金 + 持仓。
-    const equity = accountSnapshot.equity ?? accountSnapshot.cash + positionsValue;
-    // 必须传 executorSession:否则重放基数会退化为纸面 10,000,回撤门失效（见 accountStats 的注释）。
-    const stats = await accountStats(account, executorSession);
-    /*
-     * 挂单占用的名义也要算进当日上限。按**剩余数量 × 限价**计：部分成交的部分已经
-     * 在 filledNotional 里，重复计入会让用户以为额度用完了。
-     */
-    let openNotional = 0;
-    for (const record of (await orderStateOf(executorSession)).values()) {
-      if (!isOrderOpen(record) || record.status === 'intent' || record.resting === undefined) continue;
-      openNotional += Math.max(0, record.qty - record.filledQty) * record.resting.price;
-    }
-    return {
-      exposure: { positions, drawdownPct: stats.drawdownPct, consecutiveLosses: stats.consecutiveLosses, equity },
-      day: { filledNotional: stats.filledNotional, openNotional, acceptedOrders: stats.acceptedOrders, pnl: stats.pnl },
-    };
-  }
-
-  /** 从 journal 重建这个 Executor Session 的订单表。 */
-  async function orderStateOf(executorSession: ExecutorSession): Promise<Map<string, OrderRecord>> {
-    const transactions = await journalOf(executorSession).read('transactions');
-    return reduceOrderState(transactions.records);
   }
 
   /** 本地订单记录 → 挂单表一行。 */
@@ -1675,7 +1644,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const venueByAccount = new Map(projection.accounts.map((entry) => [entry.accountId, entry.venue]));
         for (const raw of projection.fills) {
           const venue = venueByAccount.get(raw.accountId);
-          const fill = projectionFillOf(raw, venue);
+          const fill = projectionFillOf(raw);
           if (fill === undefined) continue;
           if (venue !== undefined && venue.trim() !== '') venueByInstrument.set(instrumentKeyOf(fill.instrument), venue.trim());
           const accountFills = byAccount.get(raw.accountId) ?? [];
@@ -1795,9 +1764,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const projections = await options.executorSessions?.() ?? [];
       for (const projection of projections) {
         if (projection.strategyId !== strategyId) continue;
-        const venueByAccount = new Map(projection.accounts.map((entry) => [entry.accountId, entry.venue]));
         for (const raw of projection.fills) {
-          const fill = projectionFillOf(raw, venueByAccount.get(raw.accountId));
+          const fill = projectionFillOf(raw);
           if (fill === undefined || raw.time === undefined || !Number.isFinite(raw.time)) continue;
           fills.push({ ...fill, at: raw.time });
         }

@@ -233,7 +233,6 @@ function ChatOperator({ row, t, mode, operatorTarget }: ChatRowViewProps & { rea
 }
 
 function AgentFollowup({ view, row, t }: ChatRowViewProps): ReactElement | null {
-  const actions = useChatAgentActions();
   const reconcile = view.reconcile.find((entry) => entry.status === 'drift' && (row.driftId === undefined || entry.driftId === row.driftId))
     ?? view.reconcile.find((entry) => entry.status === 'drift');
   const injects = view.injects.filter((entry) => entry.source.kind === 'reconcile'

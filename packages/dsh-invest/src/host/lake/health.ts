@@ -179,7 +179,7 @@ function buildErrorIndex(attempts: readonly AttemptEvent[]): ErrorIndex {
     }
   }
   const byMarket = new Map<string, ErrorEvent>();
-  for (const [seriesId, event] of latest) {
+  for (const event of latest.values()) {
     /*
      * error 不再新写（只进日志）；fatal 现在记成带 code 的 empty。两者都要能说清
      * 「这个市场最近为什么取不到数据」，而普通无 code 的 empty 只是「这段没有 bar」。
