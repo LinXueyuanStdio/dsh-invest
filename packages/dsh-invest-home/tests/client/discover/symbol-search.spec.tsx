@@ -98,7 +98,7 @@ describe('home-search 页面', () => {
       locale: 'en',
     }));
 
-    await waitFor(() => document.querySelector('[data-instrument-id="tencent:600519"]') !== null);
+    await waitFor(() => document.querySelector('[data-instrument-id$="600519"]') !== null);
     expect(document.querySelector('.dsh-invest-watchlist-adddialog.is-panel')).not.toBeNull();
     // 搜索框在页头:没有独立标题,左侧是返回键。
     expect(document.querySelector('.dsh-invest-page-header')).toBeNull();
@@ -109,7 +109,7 @@ describe('home-search 页面', () => {
     expect(document.querySelector('[data-testid="batch-manual-input"]')).toBeNull();
 
     await flush(() => {
-      (document.querySelector('[data-instrument-id="tencent:600519"]') as HTMLElement).click();
+      (document.querySelector('[data-instrument-id$="600519"]') as HTMLElement).click();
     });
     expect(openInstrument).toHaveBeenCalledWith({ venue: 'tencent', ticker: '600519' }, undefined, '贵州茅台');
     expect(back).toHaveBeenCalledTimes(1);
@@ -125,7 +125,7 @@ describe('home-search 页面', () => {
       t: (key: string) => key,
       locale: 'en',
     }));
-    await waitFor(() => document.querySelector('[data-instrument-id="tencent:600519"]') !== null);
+    await waitFor(() => document.querySelector('[data-instrument-id$="600519"]') !== null);
     await flush(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
