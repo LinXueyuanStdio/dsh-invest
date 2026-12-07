@@ -2519,9 +2519,7 @@ export function createInvestHandler(
         readEquity: (id: string, query: EquityQuery) =>
           extras?.executorEquity === undefined
             ? Promise.resolve({ points: [], hasOlder: false })
-            : extras.executorEquity({
-              ...(sessionHintOf(req) === undefined ? {} : { sessionId: sessionHintOf(req) }),
-            }, id, query),
+            : extras.executorEquity(sessionHintOf(req), id, query),
       })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
       if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
@@ -4775,13 +4773,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /**
    * mux 的 `exec-equity`：首帧只给最近一段（按账户），更早的由 HTTP `before` 分页补。
    * 账户筛选留在客户端。
+   *
+   * `workspace` 是页面自报的工作区。侧栏可能在拿到会话之前就建立了 mux 连接，
+   * 这时连接上没有 `agentSessionId`；只按它解析会退回 `process.cwd()`，读到别的工作区，
+   * 于是首帧是一条空曲线（界面上看起来像「没有采样点」）。
    */
   const executorEquitySeriesFor = async (
     agentSessionId: string | undefined,
     executorSessionId: string,
+    workspace?: string,
   ): Promise<EquityPage> => {
     const root = await resolveWorkspace.resolve({
       ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }),
+      ...(workspace === undefined ? {} : { workspace }),
     });
     const points = await equityHistoryFor(root, executorSessionId);
     const times = [...new Set(points.map((point) => point.at))].sort((left, right) => left - right);
@@ -6348,8 +6352,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             }),
           });
           const executorPlanners = createExecutorPlanners({
-            apiFor: (sessionId) => executorSessionsFor(sessionId === undefined ? {} : { sessionId }),
-            equityOf: (sessionId, agentSessionId) => executorEquitySeriesFor(agentSessionId, sessionId),
+            apiFor: (sessionId, workspace) => executorSessionsFor({
+              ...(sessionId === undefined ? {} : { sessionId }),
+              ...(workspace === undefined ? {} : { workspace }),
+            }),
+            equityOf: (sessionId, agentSessionId, workspace) => executorEquitySeriesFor(agentSessionId, sessionId, workspace),
           });
           /*
            * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后由成交 append 与

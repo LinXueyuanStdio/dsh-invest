@@ -47,17 +47,22 @@ export interface ExecutorKey {
 
 /** 构造参数。 */
 export interface ExecutorPlannerOptions {
-  /** 按浏览器会话解析执行会话 API（与旧 HTTP 路由同一个解析器）。 */
-  readonly apiFor: (sessionId?: string) => Promise<ExecutorSessionApi | undefined>;
+  /**
+   * 按浏览器会话解析执行会话 API（与旧 HTTP 路由同一个解析器）。
+   * `workspace` 是页面自报的工作区：`hello` 可能早于侧栏渲染、这时连接上没有会话，
+   * 没有它就只能回退到 `process.cwd()`，而那不是页面的工作区。
+   */
+  readonly apiFor: (sessionId?: string, workspace?: string) => Promise<ExecutorSessionApi | undefined>;
   /** 重连调度；缺省 `setTimeout`。测试注入它来免掉真实等待。 */
   readonly schedule?: (fn: () => void, ms: number) => () => void;
   /** 第 n 次重连前的等待；缺省 1s 起、上限 10s。 */
   readonly retryDelayMs?: (attempt: number) => number;
   /**
-   * 合成权益历史；`agentSessionId` 是发起订阅的连接所属的 agent session（解析工作区用）。
+   * 合成权益历史；`agentSessionId` 是发起订阅的连接所属的 agent session（解析工作区用），
+   * `workspace` 是页面自报的工作区（按会话解析不到时的兜底）。
    * 缺席时这条 kind 报 `not-implemented`。
    */
-  readonly equityOf?: (sessionId: string, agentSessionId?: string) => Promise<EquityPage | undefined>;
+  readonly equityOf?: (sessionId: string, agentSessionId?: string, workspace?: string) => Promise<EquityPage | undefined>;
 }
 
 /** 造一个 `bad-args`：server 会把它折成一条 `err(bad-args)`。 */
@@ -277,12 +282,19 @@ export function createExecutorPlanners(
     fallbackFromSeq: number,
   ): Promise<{ api: ExecutorSessionApi; key: ExecutorKey; identity: string }> => {
     const key = normalizeExecutorKey(request.key, fallbackFromSeq);
-    const api = await options.apiFor(request.sessionId);
+    const api = await options.apiFor(request.sessionId, request.workspace);
     if (api === undefined) {
       throw Object.assign(new Error('这个部署没有接执行会话'), { code: 'not-implemented' });
     }
-    // `request.sessionId` 进身份：它决定工作区，而工作区决定读哪本日志。
-    const identity = [kind, request.sessionId ?? '', key.sessionId, String(key.fromSeq)].join('\u0000');
+    // 会话与页面工作区都进身份：它们决定读哪本日志。同一会话 id 在不同工作区
+    // （尤其是固定的实盘 id `live`）不是同一本账，不能共用上游。
+    const identity = [
+      kind,
+      request.sessionId ?? '',
+      key.sessionId,
+      String(key.fromSeq),
+      ...(request.workspace === undefined ? [] : [request.workspace]),
+    ].join('\u0000');
     return { api, key, identity };
   };
 
@@ -332,7 +344,7 @@ export function createExecutorPlanners(
         const push = async (): Promise<void> => {
           if (stopped) return;
           try {
-            const page = await options.equityOf!(base.key.sessionId, request.sessionId);
+            const page = await options.equityOf!(base.key.sessionId, request.sessionId, request.workspace);
             if (stopped || page === undefined) return;
             sink.status('live');
             sink.push({ points: page.points, hasOlder: page.hasOlder });
